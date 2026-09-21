@@ -80,7 +80,7 @@ export function Skills({
         description="把业务方法保存为标准技能，让 Agent 在需要时学习和使用。"
       >
         <Button
-          variant="outline"
+          variant="secondary"
           onClick={() =>
             download("/skills/example", "SKILL.md").catch((e) =>
               toast.error(e.message),
@@ -140,7 +140,7 @@ export function Skills({
               </div>
             </div>
             <div className="actions">
-              <Button size="sm" variant="outline" onClick={() => show(s)}>
+              <Button size="sm" variant="secondary" onClick={() => show(s)}>
                 <Eye size={14} />
                 查看
               </Button>
@@ -255,7 +255,7 @@ export function Skills({
               {preview.data.files.map((f: any) => (
                 <Button
                   key={f.path}
-                  variant={selectedPath === f.path ? "secondary" : "outline"}
+                  variant={selectedPath === f.path ? "secondary" : "secondary"}
                   size="sm"
                   onClick={() => show(preview, f.path)}
                 >
@@ -462,7 +462,7 @@ export function Connections({
             <div className="actions">
               {kind === "mcp" && r.data.auth === "oauth" && (
                 <Button
-                  variant="outline"
+                  variant="secondary"
                   size="sm"
                   disabled={!owner || authorizing === r.id}
                   onClick={() => authorize(r)}
@@ -474,7 +474,7 @@ export function Connections({
               {kind === "mcp" && (
                 <>
                   <Button
-                    variant="outline"
+                    variant="secondary"
                     size="sm"
                     disabled={!owner || discovering === r.id}
                     onClick={() => discover(r)}
@@ -487,7 +487,7 @@ export function Connections({
                   </Button>
                   {r.data.tools.length > 0 && (
                     <Button
-                      variant="outline"
+                      variant="secondary"
                       size="sm"
                       onClick={() => setInspecting(r)}
                     >
@@ -497,7 +497,7 @@ export function Connections({
                 </>
               )}
               <Button
-                variant="outline"
+                variant="secondary"
                 size="sm"
                 onClick={() => void openHistory(r)}
                 disabled={!owner}
@@ -506,7 +506,7 @@ export function Connections({
                 历史
               </Button>
               <Button
-                variant="outline"
+                variant="secondary"
                 size="sm"
                 onClick={() => setEdit(r)}
                 disabled={!owner}
@@ -580,7 +580,7 @@ export function Connections({
                 </div>
                 <Button
                   size="sm"
-                  variant="outline"
+                  variant="secondary"
                   disabled={!owner || rollingBack === v.version}
                   onClick={async () => {
                     setRollingBack(v.version);
@@ -999,7 +999,7 @@ function ConnectionForm({
         <div className="form-actions">
           <Button
             type="button"
-            variant="outline"
+            variant="secondary"
             onClick={onClose}
             disabled={busy}
           >

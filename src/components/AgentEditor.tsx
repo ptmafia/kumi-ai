@@ -128,7 +128,7 @@ export default function AgentEditor({
             </Button>
           )}
           <Button
-            variant="outline"
+            variant="secondary"
             onClick={() => save(true)}
             disabled={busy || readOnly}
           >
@@ -248,7 +248,7 @@ export default function AgentEditor({
                   <div className="section-bar">
                     <h3 className="section-h3">绑定 Agent Skills</h3>
                     <Button
-                      variant="outline"
+                      variant="secondary"
                       size="sm"
                       onClick={() => navigate("skills")}
                     >
@@ -394,7 +394,7 @@ export default function AgentEditor({
                       </div>
                       <Button
                         size="sm"
-                        variant="outline"
+                        variant="secondary"
                         onClick={() =>
                           set(
                             "autoApprove",
@@ -445,7 +445,7 @@ export default function AgentEditor({
                       关闭长期记忆不会删除已有记忆。需要移除内容时，请前往记忆管理。
                     </Notice>
                     <Button
-                      variant="outline"
+                      variant="secondary"
                       className="self-start"
                       onClick={() => navigate("memory")}
                     >
@@ -583,7 +583,7 @@ export default function AgentEditor({
                       </Field>
                     </div>
                     <Button
-                      variant="outline"
+                      variant="secondary"
                       className="self-start"
                       onClick={() => navigate("settings")}
                     >

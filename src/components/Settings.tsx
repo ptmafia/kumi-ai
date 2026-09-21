@@ -124,7 +124,7 @@ export default function Settings({
                 <div className="actions">
                   <Button
                     size="sm"
-                    variant="outline"
+                    variant="secondary"
                     disabled={!owner || testing === p.id}
                     onClick={async () => {
                       setTesting(p.id);
@@ -286,7 +286,7 @@ export default function Settings({
                 {!k.revokedAt && (
                   <Button
                     size="sm"
-                    variant="outline"
+                    variant="secondary"
                     disabled={!owner}
                     onClick={() => setKeyRevoke(k)}
                   >
@@ -315,7 +315,7 @@ export default function Settings({
             </p>
             <div className="form-actions">
               <Button
-                variant="outline"
+                variant="secondary"
                 disabled={!owner}
                 onClick={async () => {
                   await loadAudit();
@@ -387,7 +387,7 @@ export default function Settings({
             <h2>工作空间成员</h2>
             <Button
               size="sm"
-              variant="outline"
+              variant="secondary"
               onClick={() => setMemberOpen(true)}
             >
               <Plus size={14} />
@@ -494,7 +494,7 @@ export default function Settings({
               >
                 复制
               </Button>
-              <Button variant="outline" onClick={() => setFreshKey("")}>
+              <Button variant="secondary" onClick={() => setFreshKey("")}>
                 我已保存
               </Button>
             </div>
@@ -617,7 +617,7 @@ function ApiKeyForm({
         </Field>
         <div className="form-actions">
           <Submit busy={busy} label="创建" />
-          <Button type="button" variant="outline" onClick={onClose}>
+          <Button type="button" variant="secondary" onClick={onClose}>
             取消
           </Button>
         </div>

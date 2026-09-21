@@ -255,7 +255,7 @@ export default function Conversations({
       : {
           label: "停止运行",
           icon: <Square size={12} />,
-          variant: "outline" as const,
+          variant: "secondary" as const,
           hint: "立即中断当前任务",
           disabled: !canEdit,
           run: () =>
@@ -318,7 +318,7 @@ export default function Conversations({
       <div className="session-rail-head">
         <Button
           className="w-full"
-          variant="outline"
+          variant="secondary"
           disabled={!canEdit}
           onClick={() => setNewOpen(true)}
         >
@@ -633,7 +633,7 @@ export default function Conversations({
                         </Button>
                         <Button
                           size="sm"
-                          variant="outline"
+                          variant="secondary"
                           disabled={!canEdit}
                           onClick={() => void decide(false)}
                         >

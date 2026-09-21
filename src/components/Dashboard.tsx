@@ -141,7 +141,7 @@ export default function Dashboard({
                   </span>
                   <Button
                     size="sm"
-                    variant="outline"
+                    variant="secondary"
                     onClick={() => run(a.id)}
                     disabled={data.workspace.role === "viewer"}
                   >
@@ -170,7 +170,7 @@ export default function Dashboard({
         </div>
         <aside className="dashboard-aside">
           <div className="quickstart">
-            <Boxes size={27} color="#9bb0ff" />
+            <Boxes size={27} />
             <h3>从一个任务开始</h3>
             <p>定义目标、连接能力，然后在对话中验证效果。</p>
             {[

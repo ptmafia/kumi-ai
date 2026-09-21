@@ -16,6 +16,7 @@ import {
   Pencil,
   Check,
   AlertCircle,
+  AlertTriangle,
   Menu,
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
@@ -25,6 +26,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Spinner } from "@/components/ui/spinner";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import {
   Collapsible,
@@ -567,9 +569,10 @@ export default function Conversations({
                         <h2>{agent?.name}</h2>
                         <p>{agent?.data.description}</p>
                         {agent?.data.providerId === "demo" && (
-                          <span className="tag amber">
+                          <Badge variant="warning" className="gap-1">
+                            <AlertTriangle size={12} />
                             演示模式 · 固定示例流程 · 未调用大模型
-                          </span>
+                          </Badge>
                         )}
                         <div className="suggestions">
                           {[

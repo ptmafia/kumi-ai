@@ -385,7 +385,9 @@ export default function AgentEditor({
                     <div className="grow">
                       <h4>
                         {s.name}
-                        <span className="tag ml-2">v{s.data.version}</span>
+                        <Badge variant="secondary" className="ml-2">
+                          v{s.data.version}
+                        </Badge>
                       </h4>
                       <p>{s.data.description}</p>
                       <span className="field-help">
@@ -418,11 +420,11 @@ export default function AgentEditor({
                     <div className="grow">
                       <h4>{t.name}</h4>
                       <p>{t.data.description}</p>
-                      <span className="tag mt-2">
+                      <Badge variant="secondary" className="mt-2">
                         {t.data.type === "builtin"
                           ? "内置工具"
                           : t.data.method + " API"}
-                      </span>
+                      </Badge>
                       {t.data.approval && (
                         <StatusBadge
                           icon={AlertTriangle}

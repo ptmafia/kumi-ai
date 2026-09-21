@@ -255,7 +255,10 @@ export function Skills({
               {preview.data.files.map((f: any) => (
                 <Button
                   key={f.path}
-                  variant={selectedPath === f.path ? "secondary" : "secondary"}
+                  variant={selectedPath === f.path ? "tertiary" : "ghost"}
+                  className={
+                    selectedPath === f.path ? "font-medium" : undefined
+                  }
                   size="sm"
                   onClick={() => show(preview, f.path)}
                 >

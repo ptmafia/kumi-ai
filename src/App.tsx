@@ -237,7 +237,15 @@ export default function App() {
           </div>
         </SidebarFooter>
       </Sidebar>
-      <SidebarInset className="min-w-0 bg-background">
+      {/* B8: `bg-background` used to be silently ignored — SidebarInset is
+          a library component and appearance className overrides on library
+          components don't take effect (only layout classes like min-w-0
+          do); the design-lint gate just couldn't see it because ui/
+          sidebar.tsx used `export *`, which put the whole Sidebar family
+          outside rule 4's component list. Dropped rather than kept, since
+          it was dead weight — the library's own default background is
+          already correct here. */}
+      <SidebarInset className="min-w-0">
         <header className="topbar">
           <SidebarTrigger className="mobile-only" label="切换侧边栏" />
           <div className="breadcrumb">

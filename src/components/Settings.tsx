@@ -23,11 +23,6 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import {
-  Field as UiField,
-  FieldLabel,
-  FieldDescription,
-} from "@/components/ui/field";
-import {
   Dialog,
   DialogContent,
   DialogHeader,
@@ -36,17 +31,16 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogCancel,
-  AlertDialogAction,
-} from "@/components/ui/alert-dialog";
-import { buttonVariants } from "@/components/ui/button";
-import { Button, Pick, Submit, Notice, Empty, Modal, PageTitle } from "./common";
+  Button,
+  Field,
+  Pick,
+  Submit,
+  Notice,
+  Empty,
+  Modal,
+  PageTitle,
+  Confirm,
+} from "./common";
 import { api, post, put, patch, del } from "@/api";
 import type { Bootstrap, OpenRouterModel, Resource } from "../../shared/types";
 
@@ -73,94 +67,6 @@ function StatusBadge({
       <Icon size={12} />
       {children}
     </Badge>
-  );
-}
-
-// Thin wrapper over the library's Field/FieldLabel/FieldDescription trio so
-// every call site below keeps the same {label, help, children} shape the
-// file already used. `htmlFor` wires real label<->control association for
-// plain <Input>/<Checkbox> children; Select-based fields (`Pick`, from
-// common.tsx) don't forward an id, so those omit it — label stays adjacent
-// text rather than a clickable association until Pick grows id support.
-function Field({
-  label,
-  help,
-  htmlFor,
-  children,
-}: {
-  label: string;
-  help?: string;
-  htmlFor?: string;
-  children: ReactNode;
-}) {
-  return (
-    <UiField>
-      <FieldLabel htmlFor={htmlFor}>{label}</FieldLabel>
-      {children}
-      {help && <FieldDescription>{help}</FieldDescription>}
-    </UiField>
-  );
-}
-
-// Two-tier destructive confirmation: both revoking an API Key and deleting a
-// model connection are permanent server-side (hard DELETE / a revokedAt that
-// the UI never offers to undo), so they keep an AlertDialog gate instead of
-// the "act now + undo toast" pattern used for reversible actions. The confirm
-// button uses the library's own `buttonVariants({variant:"destructive"})` —
-// AlertDialogAction has no `variant` prop of its own (verified against the
-// compiled source: it always calls `buttonVariants()` with no arguments and
-// only merges className), so buttonVariants() is the *only* way to get the
-// real destructive skin here. A hand-written `bg-destructive` className on
-// AlertDialogAction was verified (real browser, this task) to render a fully
-// transparent, invisible button — see task-7-report for the reproduction.
-function DestructiveConfirm({
-  open,
-  title,
-  description,
-  errorPrefix,
-  confirmLabel = "确认删除",
-  onClose,
-  onConfirm,
-}: {
-  open: boolean;
-  title: string;
-  description: string;
-  errorPrefix: string;
-  confirmLabel?: string;
-  onClose: () => void;
-  onConfirm: () => Promise<void>;
-}) {
-  const [busy, setBusy] = useState(false);
-  return (
-    <AlertDialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{title}</AlertDialogTitle>
-          <AlertDialogDescription>{description}</AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={busy}>取消</AlertDialogCancel>
-          <AlertDialogAction
-            disabled={busy}
-            className={buttonVariants({ variant: "destructive" })}
-            onClick={async (e) => {
-              e.preventDefault();
-              setBusy(true);
-              try {
-                await onConfirm();
-                onClose();
-              } catch (err) {
-                toast.error(errorPrefix + (err as Error).message);
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            {busy ? "处理中…" : confirmLabel}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
   );
 }
 
@@ -601,7 +507,7 @@ export default function Settings({
           }}
         />
       )}
-      <DestructiveConfirm
+      <Confirm
         open={!!remove}
         onClose={() => setRemove(null)}
         title={`删除模型连接『${remove?.name ?? ""}』？`}
@@ -621,7 +527,7 @@ export default function Settings({
           }}
         />
       )}
-      <DestructiveConfirm
+      <Confirm
         open={!!memberRemove}
         onClose={() => setMemberRemove(null)}
         title={`移除成员『${memberRemove?.name ?? ""}』？`}
@@ -694,7 +600,7 @@ export default function Settings({
           </div>
         </Modal>
       )}
-      <DestructiveConfirm
+      <Confirm
         open={!!keyRevoke}
         onClose={() => setKeyRevoke(null)}
         title={`吊销 API Key『${keyRevoke?.name ?? ""}』？`}

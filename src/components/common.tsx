@@ -30,23 +30,44 @@ import {
   AlertDialogAction,
 } from "@/components/ui/alert-dialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import {
+  Field as UiField,
+  FieldLabel,
+  FieldDescription,
+} from "@/components/ui/field";
 import { toast } from "sonner";
 export { Button };
+// B4 fix: this used to be a bare <label className="field"><span
+// className="field-label">…, and Task 4 deleted the CSS for
+// .field-label/.field-help along with the rest of style.css's observed-only
+// rules, with nothing added back — so the label and its own help text
+// rendered identically (16px/400/black), giving the label zero visual
+// priority over 34 call sites. Settings.tsx had already solved this for
+// itself with a local wrapper over the library's Field/FieldLabel/
+// FieldDescription (14px/500/rgb(16,28,31,.9), verified in task-7-report);
+// this replaces the broken common.tsx implementation with that same
+// approach instead of hand-writing the CSS back, so the whole app shares
+// one form-field implementation. `className="field"` is kept on the
+// wrapper only for its layout rules (display/flex-direction/gap — no
+// appearance) and so the existing `.field textarea.prompt` descendant
+// selector (AgentEditor's system-prompt textarea) keeps matching.
 export function Field({
   label,
   help,
+  htmlFor,
   children,
 }: {
   label: string;
   help?: string;
+  htmlFor?: string;
   children: ReactNode;
 }) {
   return (
-    <label className="field">
-      <span className="field-label">{label}</span>
+    <UiField className="field">
+      <FieldLabel htmlFor={htmlFor}>{label}</FieldLabel>
       {children}
-      {help && <span className="field-help">{help}</span>}
-    </label>
+      {help && <FieldDescription>{help}</FieldDescription>}
+    </UiField>
   );
 }
 export function Pick({
@@ -193,16 +214,32 @@ export function Submit({
     </Button>
   );
 }
+// B9: this used to be two near-identical implementations — this one (5
+// call sites: Resources ×3, Conversations, AgentEditor) and Settings.tsx's
+// local `DestructiveConfirm` (3 call sites), differing only by
+// `errorPrefix`/`confirmLabel`. Merged into the one with more capability;
+// both optional so the 5 existing bare callers (title has no object name,
+// generic "确认删除" label, raw error message) keep compiling and behaving
+// the same until updated. The riskiest of the 5 — AgentEditor's delete
+// Agent, which cascades to deleting all of that Agent's memories and
+// sessions and cannot be undone — previously showed "删除这个 Agent？"
+// with no name, so a workspace with several Agents couldn't tell which one
+// was about to be deleted; that call site (and the other 4) now pass the
+// object's name into `title`, matching what Settings already did.
 export function Confirm({
   open,
   title,
   description,
+  errorPrefix = "",
+  confirmLabel = "确认删除",
   onClose,
   onConfirm,
 }: {
   open: boolean;
   title: string;
   description: string;
+  errorPrefix?: string;
+  confirmLabel?: string;
   onClose: () => void;
   onConfirm: () => Promise<void>;
 }) {
@@ -226,13 +263,13 @@ export function Confirm({
                 await onConfirm();
                 onClose();
               } catch (e) {
-                toast.error((e as Error).message);
+                toast.error(errorPrefix + (e as Error).message);
               } finally {
                 setBusy(false);
               }
             }}
           >
-            {busy ? "处理中…" : "确认删除"}
+            {busy ? "处理中…" : confirmLabel}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

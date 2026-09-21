@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import {
   Bot,
   Plus,
@@ -10,14 +10,12 @@ import {
   BookOpen,
   Wrench,
   ChevronRight,
-  Loader2,
   Download,
   Archive,
   Trash2,
   Pencil,
   Check,
   AlertCircle,
-  Brain,
   Menu,
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
@@ -26,6 +24,35 @@ import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Spinner } from "@/components/ui/spinner";
+import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
+import {
+  Collapsible,
+  CollapsibleTrigger,
+  CollapsibleContent,
+} from "@/components/ui/collapsible";
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+} from "@/components/ui/dropdown-menu";
+import { ButtonGroup } from "@/components/ui/button-group";
+import {
+  Message,
+  MessageAvatar,
+  MessageContent,
+  MessageHeader,
+} from "@/components/ui/message";
+import {
+  MessageScroller,
+  MessageScrollerViewport,
+  MessageScrollerContent,
+  MessageScrollerItem,
+  MessageScrollerButton,
+} from "@/components/ui/message-scroller";
+import { Bubble, BubbleContent } from "@/components/ui/bubble";
+import { cn } from "@/lib/utils";
 import {
   Button,
   Pick,
@@ -76,8 +103,6 @@ export default function Conversations({
     [activeTools, setActiveTools] = useState<Record<string, any>>({}),
     [error, setError] = useState(""),
     [notes, setNotes] = useState<string[]>([]);
-  const bottom = useRef<HTMLDivElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
   const canEdit = data.workspace.role !== "viewer";
   const agent = data.resources.find((r) => r.id === session?.agentId);
   const list = data.sessions.filter((s) =>
@@ -117,9 +142,6 @@ export default function Conversations({
       cancelled = true;
     };
   }, [sessionId]);
-  useEffect(() => {
-    bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [messages, partial, pending, activeTools]);
   useEffect(() => {
     if (!activeRun) return;
     const controller = new AbortController();
@@ -273,14 +295,6 @@ export default function Conversations({
       };
   const hasMenu = !!activeRun && hasDraft;
   useEffect(() => {
-    if (!menuOpen) return;
-    const close = (e: MouseEvent) => {
-      if (!menuRef.current?.contains(e.target as Node)) setMenuOpen(false);
-    };
-    document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
-  }, [menuOpen]);
-  useEffect(() => {
     if (!hasMenu) setMenuOpen(false);
   }, [hasMenu]);
   const steer = async (mode: "steer" | "followUp") => {
@@ -327,36 +341,70 @@ export default function Conversations({
         </Button>
         <div className="session-filter">
           <button
-            className={!showArchived ? "active" : ""}
+            className={cn(
+              "group relative overflow-hidden rounded-md px-2.5 py-1 text-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+              !showArchived ? "bg-muted text-foreground" : "text-muted-foreground",
+            )}
             onClick={() => setShowArchived(false)}
           >
-            全部会话
+            {/* Real two-layer state layer, not a background-color swap: a
+                separate overlay element composites on hover, so hovering the
+                already-selected tab reads visibly darker than either state
+                alone (~16% vs ~8%), per the design system's overlay rule. */}
+            <span
+              aria-hidden
+              className="pointer-events-none absolute inset-0 rounded-md bg-foreground/[0.08] opacity-0 transition-opacity group-hover:opacity-100"
+            />
+            <span className={cn("relative", !showArchived && "font-semibold")}>
+              全部会话
+            </span>
           </button>
           <button
-            className={showArchived ? "active" : ""}
+            className={cn(
+              "group relative overflow-hidden rounded-md px-2.5 py-1 text-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+              showArchived ? "bg-muted text-foreground" : "text-muted-foreground",
+            )}
             onClick={() => setShowArchived(true)}
           >
-            已归档
+            <span
+              aria-hidden
+              className="pointer-events-none absolute inset-0 rounded-md bg-foreground/[0.08] opacity-0 transition-opacity group-hover:opacity-100"
+            />
+            <span className={cn("relative", showArchived && "font-semibold")}>
+              已归档
+            </span>
           </button>
         </div>
       </div>
       <div className="session-list">
         {list.map((s) => (
           <button
-            className={"session-item " + (s.id === sessionId ? "active" : "")}
+            className={cn(
+              "session-item group relative overflow-hidden rounded-md transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+              s.id === sessionId && "bg-muted",
+            )}
             key={s.id}
             onClick={() => chooseSession(s.id)}
           >
-            <strong>
-              {s.activeRun && (
-                <Loader2 size={12} className="spin inline mr-1" />
-              )}
-              {s.name}
-            </strong>
-            <small>
-              {data.resources.find((a) => a.id === s.agentId)?.name} ·{" "}
-              {time(s.updatedAt)}
-            </small>
+            <span
+              aria-hidden
+              className="pointer-events-none absolute inset-0 rounded-md bg-foreground/[0.08] opacity-0 transition-opacity group-hover:opacity-100"
+            />
+            <span className="relative block">
+              <strong>
+                {s.activeRun && (
+                  <Spinner
+                    className="mr-1 inline-block size-[12px]"
+                    label="运行中"
+                  />
+                )}
+                {s.name}
+              </strong>
+              <small>
+                {data.resources.find((a) => a.id === s.agentId)?.name} ·{" "}
+                {time(s.updatedAt)}
+              </small>
+            </span>
           </button>
         ))}
         {!list.length && (
@@ -459,10 +507,12 @@ export default function Conversations({
               </div>
             )}
           </header>
-          <div className="chat-body">
-            {loading ? (
+          {loading ? (
+            <div className="chat-body flex-1 min-h-0 overflow-y-auto px-[30px] py-[25px]">
               <Empty title="正在读取会话…" />
-            ) : !session ? (
+            </div>
+          ) : !session ? (
+            <div className="chat-body flex-1 min-h-0 overflow-y-auto px-[30px] py-[25px]">
               <div className="chat-welcome">
                 <div className="agent-icon">
                   <MessageSquare size={28} />
@@ -476,217 +526,263 @@ export default function Conversations({
                   新建会话
                 </Button>
               </div>
-            ) : (
-              <>
-                {!messages.length && !activeRun && (
-                  <div className="chat-welcome">
-                    <div className={"agent-icon " + agent?.data.color}>
-                      <Bot size={30} />
-                    </div>
-                    <h2>{agent?.name}</h2>
-                    <p>{agent?.data.description}</p>
-                    {agent?.data.providerId === "demo" && (
-                      <span className="tag amber">
-                        演示模式 · 固定示例流程 · 未调用大模型
-                      </span>
-                    )}
-                    <div className="suggestions">
-                      {[
-                        "帮我分析落地页转化率下降的原因",
-                        "你有哪些技能和工具？",
-                        "如何验证这次营销优化有效？",
-                      ].map((s) => (
-                        <button
-                          key={s}
-                          onClick={() => setInput(s)}
-                          disabled={!canEdit}
-                        >
-                          {s}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-                {messages.map((m) =>
-                  m.role === "toolResult" ? (
-                    <details
-                      className={
-                        "tool-event " + (m.data.isError ? "error" : "")
-                      }
-                      key={m.id}
-                    >
-                      <summary>
-                        <Wrench size={13} />
-                        {toolLabel(m.data.toolName)}
-                        <span className="ml-auto">
-                          {m.data.isError ? "失败 / 被阻止" : "已完成"}
-                        </span>
-                        <ChevronRight size={13} />
-                      </summary>
-                      <pre>{m.content}</pre>
-                    </details>
-                  ) : m.content ? (
-                    <div className={"message " + m.role} key={m.id}>
-                      <div className="message-avatar">
-                        {m.role === "user" ? (
-                          data.user.name[0]
-                        ) : (
-                          <Bot size={17} />
-                        )}
-                      </div>
-                      <div className="message-content">
-                        <div className="message-author">
-                          {m.role === "user"
-                            ? data.user.name
-                            : agent?.name || "Agent"}
-                          <span>{time(m.createdAt)}</span>
+            </div>
+          ) : (
+            <MessageScroller className="flex-1 min-h-0">
+              <MessageScrollerViewport>
+                <MessageScrollerContent className="mx-auto w-full max-w-[760px] px-[30px] py-[25px]">
+                  {!messages.length && !activeRun && (
+                    <MessageScrollerItem>
+                      <div className="chat-welcome">
+                        <div className={"agent-icon " + agent?.data.color}>
+                          <Bot size={30} />
                         </div>
-                        {m.role === "user" ? (
-                          <div className="message-text">{m.content}</div>
-                        ) : (
+                        <h2>{agent?.name}</h2>
+                        <p>{agent?.data.description}</p>
+                        {agent?.data.providerId === "demo" && (
+                          <span className="tag amber">
+                            演示模式 · 固定示例流程 · 未调用大模型
+                          </span>
+                        )}
+                        <div className="suggestions">
+                          {[
+                            "帮我分析落地页转化率下降的原因",
+                            "你有哪些技能和工具？",
+                            "如何验证这次营销优化有效？",
+                          ].map((s) => (
+                            <button
+                              key={s}
+                              onClick={() => setInput(s)}
+                              disabled={!canEdit}
+                            >
+                              {s}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </MessageScrollerItem>
+                  )}
+                  {messages.map((m) =>
+                    m.role === "toolResult" ? (
+                      <MessageScrollerItem key={m.id}>
+                        <Collapsible className="tool-event">
+                          <CollapsibleTrigger className="group flex w-full items-center gap-2 rounded-md border px-3 py-2.5 text-left text-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
+                            <Wrench size={13} />
+                            {toolLabel(m.data.toolName)}
+                            <span className="ml-auto text-xs text-muted-foreground">
+                              {m.data.isError ? "失败 / 被阻止" : "已完成"}
+                            </span>
+                            <ChevronRight
+                              size={13}
+                              className="transition-transform group-data-[state=open]:rotate-90"
+                            />
+                          </CollapsibleTrigger>
+                          <CollapsibleContent>
+                            <pre>{m.content}</pre>
+                          </CollapsibleContent>
+                        </Collapsible>
+                      </MessageScrollerItem>
+                    ) : m.content ? (
+                      <MessageScrollerItem key={m.id}>
+                        <Message align={m.role === "user" ? "end" : "start"}>
+                          <MessageAvatar>
+                            {m.role === "user" ? (
+                              data.user.name[0]
+                            ) : (
+                              <Bot size={16} />
+                            )}
+                          </MessageAvatar>
+                          <MessageContent>
+                            <MessageHeader>
+                              {m.role === "user"
+                                ? data.user.name
+                                : agent?.name || "Agent"}
+                              <span className="ml-2">
+                                {time(m.createdAt)}
+                              </span>
+                            </MessageHeader>
+                            {m.role === "user" ? (
+                              <Bubble variant="muted" align="end">
+                                <BubbleContent className="whitespace-pre-wrap">
+                                  {m.content}
+                                </BubbleContent>
+                              </Bubble>
+                            ) : (
+                              <div className="markdown">
+                                <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                                  {m.content}
+                                </ReactMarkdown>
+                              </div>
+                            )}
+                          </MessageContent>
+                        </Message>
+                      </MessageScrollerItem>
+                    ) : null,
+                  )}
+                  {Object.values(activeTools)
+                    .filter((t: any) => t.status === "running")
+                    .map((t: any) => (
+                      <MessageScrollerItem key={t.callId}>
+                        <div className="tool-event flex items-center gap-2 rounded-md border px-3 py-2.5 text-sm">
+                          <Spinner className="size-[13px]" label="执行中" />
+                          {t.name}
+                          <span className="ml-auto text-xs text-muted-foreground">
+                            执行中
+                          </span>
+                        </div>
+                      </MessageScrollerItem>
+                    ))}
+                  {pending.map((p) => {
+                    const decide = async (approved: boolean) => {
+                      try {
+                        if (approved && alwaysAllow[p.actionId] && p.tool)
+                          await post("/agents/" + p.agentId + "/auto-approve", {
+                            tool: p.tool,
+                            enabled: true,
+                          });
+                        await post("/actions/" + p.actionId + "/decision", {
+                          approved,
+                          reason: (reasons[p.actionId] || "").trim(),
+                        });
+                        setPending((q) =>
+                          q.filter((x) => x.actionId !== p.actionId),
+                        );
+                      } catch (e) {
+                        toast.error((e as Error).message);
+                      }
+                    };
+                    return (
+                      <MessageScrollerItem key={p.actionId}>
+                        <Card className="approval-card overflow-hidden">
+                          <CardHeader className="flex-row items-center gap-2 space-y-0 bg-amber-50 py-3 dark:bg-amber-950/40">
+                            <AlertCircle
+                              size={17}
+                              className="text-amber-600 dark:text-amber-400"
+                            />
+                            <CardTitle className="text-sm text-amber-800 dark:text-amber-300">
+                              确认工具调用
+                            </CardTitle>
+                          </CardHeader>
+                          <CardContent className="flex flex-col gap-3 pt-4">
+                            <p className="m-0 font-medium">{p.name}</p>
+                            <pre className="code">
+                              {JSON.stringify(p.args, null, 2)}
+                            </pre>
+                            <Textarea
+                              rows={2}
+                              maxLength={500}
+                              disabled={!canEdit}
+                              value={reasons[p.actionId] || ""}
+                              placeholder="可选：说明批准或拒绝的理由，模型会看到"
+                              onChange={(e) =>
+                                setReasons((r) => ({
+                                  ...r,
+                                  [p.actionId]: e.target.value,
+                                }))
+                              }
+                            />
+                            {p.tool && (
+                              <label className="approval-remember">
+                                <Checkbox
+                                  disabled={!canEdit}
+                                  checked={!!alwaysAllow[p.actionId]}
+                                  onCheckedChange={(v) =>
+                                    setAlwaysAllow((a) => ({
+                                      ...a,
+                                      [p.actionId]: !!v,
+                                    }))
+                                  }
+                                />
+                                <span>以后自动允许这个工具，不再询问</span>
+                              </label>
+                            )}
+                            <div className="actions">
+                              <Button
+                                size="sm"
+                                disabled={!canEdit}
+                                onClick={() => void decide(true)}
+                              >
+                                <Check size={14} />
+                                允许本次执行
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                disabled={!canEdit}
+                                onClick={() => void decide(false)}
+                              >
+                                拒绝
+                              </Button>
+                            </div>
+                          </CardContent>
+                        </Card>
+                      </MessageScrollerItem>
+                    );
+                  })}
+                  {partial && (
+                    <MessageScrollerItem>
+                      <Message align="start">
+                        <MessageAvatar>
+                          <Bot size={16} />
+                        </MessageAvatar>
+                        <MessageContent>
+                          <MessageHeader>{agent?.name}</MessageHeader>
                           <div className="markdown">
                             <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                              {m.content}
+                              {partial}
                             </ReactMarkdown>
                           </div>
-                        )}
-                      </div>
-                    </div>
-                  ) : null,
-                )}
-                {Object.values(activeTools)
-                  .filter((t: any) => t.status === "running")
-                  .map((t: any) => (
-                    <div className="tool-event" key={t.callId}>
-                      <summary>
-                        <Loader2 size={13} className="spin" />
-                        {t.name}
-                        <span className="ml-auto">执行中</span>
-                      </summary>
-                    </div>
-                  ))}
-                {pending.map((p) => {
-                  const decide = async (approved: boolean) => {
-                    try {
-                      if (approved && alwaysAllow[p.actionId] && p.tool)
-                        await post("/agents/" + p.agentId + "/auto-approve", {
-                          tool: p.tool,
-                          enabled: true,
-                        });
-                      await post("/actions/" + p.actionId + "/decision", {
-                        approved,
-                        reason: (reasons[p.actionId] || "").trim(),
-                      });
-                      setPending((q) =>
-                        q.filter((x) => x.actionId !== p.actionId),
-                      );
-                    } catch (e) {
-                      toast.error((e as Error).message);
-                    }
-                  };
-                  return (
-                    <div className="approval-card" key={p.actionId}>
-                      <div className="flex items-center gap-2">
-                        <AlertCircle size={17} />
-                        <strong>确认工具调用</strong>
-                      </div>
-                      <p>{p.name}</p>
-                      <pre className="code">
-                        {JSON.stringify(p.args, null, 2)}
-                      </pre>
-                      <Textarea
-                        rows={2}
-                        maxLength={500}
-                        disabled={!canEdit}
-                        value={reasons[p.actionId] || ""}
-                        placeholder="可选：说明批准或拒绝的理由，模型会看到"
-                        onChange={(e) =>
-                          setReasons((r) => ({
-                            ...r,
-                            [p.actionId]: e.target.value,
-                          }))
-                        }
-                      />
-                      {p.tool && (
-                        <label className="approval-remember">
-                          <Checkbox
-                            disabled={!canEdit}
-                            checked={!!alwaysAllow[p.actionId]}
-                            onCheckedChange={(v) =>
-                              setAlwaysAllow((a) => ({
-                                ...a,
-                                [p.actionId]: !!v,
-                              }))
-                            }
-                          />
-                          <span>以后自动允许这个工具，不再询问</span>
-                        </label>
-                      )}
-                      <div className="actions">
-                        <Button
-                          size="sm"
-                          disabled={!canEdit}
-                          onClick={() => void decide(true)}
-                        >
-                          <Check size={14} />
-                          允许本次执行
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          disabled={!canEdit}
-                          onClick={() => void decide(false)}
-                        >
-                          拒绝
-                        </Button>
-                      </div>
-                    </div>
-                  );
-                })}
-                {partial && (
-                  <div className="message">
-                    <div className="message-avatar">
-                      <Bot size={17} />
-                    </div>
-                    <div className="message-content">
-                      <div className="message-author">{agent?.name}</div>
-                      <div className="markdown">
-                        <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                          {partial}
-                        </ReactMarkdown>
-                      </div>
-                    </div>
-                  </div>
-                )}
-                {activeRun &&
-                  !partial &&
-                  !pending.length &&
-                  !Object.values(activeTools).some(
-                    (t: any) => t.status === "running",
-                  ) && (
-                    <div className="thinking">
-                      <Loader2 size={15} className="spin" />
-                      Agent 正在处理任务…
-                    </div>
+                        </MessageContent>
+                      </Message>
+                    </MessageScrollerItem>
                   )}
-                {notes.length > 0 && (
-                  <div className="run-notes">
-                    {notes.map((n, i) => (
-                      <span key={i}>
-                        <BookOpen size={12} />
-                        {n}
-                      </span>
-                    ))}
-                  </div>
-                )}
-                {error && <Notice warning>{error}</Notice>}
-                <div ref={bottom} />
-              </>
-            )}
-          </div>
+                  {activeRun &&
+                    !partial &&
+                    !pending.length &&
+                    !Object.values(activeTools).some(
+                      (t: any) => t.status === "running",
+                    ) && (
+                      <MessageScrollerItem>
+                        <div className="thinking">
+                          <Spinner
+                            className="size-[15px]"
+                            label="Agent 正在处理任务"
+                          />
+                          Agent 正在处理任务…
+                        </div>
+                      </MessageScrollerItem>
+                    )}
+                  {notes.length > 0 && (
+                    <MessageScrollerItem>
+                      <div className="run-notes">
+                        {notes.map((n, i) => (
+                          <span key={i}>
+                            <BookOpen size={12} />
+                            {n}
+                          </span>
+                        ))}
+                      </div>
+                    </MessageScrollerItem>
+                  )}
+                  {error && (
+                    <MessageScrollerItem>
+                      <Notice warning>{error}</Notice>
+                    </MessageScrollerItem>
+                  )}
+                </MessageScrollerContent>
+              </MessageScrollerViewport>
+              <MessageScrollerButton label="回到底部" />
+            </MessageScroller>
+          )}
           {session && (
             <div className="composer">
-              <div className="composer-box">
+              {/* Not named "composer-box": that selector's leftover
+                  ".composer-box textarea" rule in style.css (out of this
+                  task's editable scope) would collapse the library
+                  Textarea's own padding to 2px/4px. Same 12px padding is
+                  reproduced inline instead so the field keeps its default
+                  border + focus ring at full size. */}
+              <div className="mx-auto flex max-w-[760px] flex-col p-[12px]">
                 <Textarea
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
@@ -719,66 +815,64 @@ export default function Conversations({
                         : "Agent 运行中，可以直接输入补充要求"
                       : "Enter 发送 · Shift + Enter 换行"}
                   </span>
-                  <div className="composer-send" ref={menuRef}>
+                  <ButtonGroup>
                     <Button
                       size="sm"
                       variant={primary.variant}
-                      className={hasMenu ? "composer-send-main" : undefined}
                       onClick={primary.run}
                       disabled={primary.disabled}
                       title={primary.hint}
                     >
                       {busy ? (
-                        <Loader2 size={15} className="spin" />
+                        <Spinner className="size-[15px]" label="处理中" />
                       ) : (
                         primary.icon
                       )}
                       {primary.label}
                     </Button>
                     {hasMenu && (
-                      <button
-                        type="button"
-                        className="composer-send-more"
-                        aria-label="其他发送方式"
-                        aria-expanded={menuOpen}
-                        onClick={() => setMenuOpen((v) => !v)}
-                      >
-                        <ChevronUp size={14} />
-                      </button>
+                      <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={primary.variant}
+                            aria-label="其他发送方式"
+                            aria-expanded={menuOpen}
+                          >
+                            <ChevronUp size={14} />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" side="top">
+                          <DropdownMenuItem
+                            onSelect={() => void steer("followUp")}
+                          >
+                            <div className="flex flex-col gap-0.5">
+                              <span className="text-sm font-medium">
+                                排队
+                              </span>
+                              <span className="text-xs text-muted-foreground">
+                                等这次任务收尾之后再执行
+                              </span>
+                            </div>
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            className="text-destructive focus:text-destructive"
+                            onSelect={() => {
+                              post("/runs/" + activeRun + "/cancel").catch(
+                                (e) => toast.error((e as Error).message),
+                              );
+                            }}
+                          >
+                            停止运行
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     )}
-                    {hasMenu && menuOpen && (
-                      <div className="composer-menu" role="menu">
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setMenuOpen(false);
-                            void steer("followUp");
-                          }}
-                        >
-                          <strong>排队</strong>
-                          <span>等这次任务收尾之后再执行</span>
-                        </button>
-                        <button
-                          type="button"
-                          role="menuitem"
-                          className="danger"
-                          onClick={() => {
-                            setMenuOpen(false);
-                            post("/runs/" + activeRun + "/cancel").catch((e) =>
-                              toast.error(e.message),
-                            );
-                          }}
-                        >
-                          <strong>停止运行</strong>
-                          <span>立即中断当前任务</span>
-                        </button>
-                      </div>
-                    )}
-                  </div>
+                  </ButtonGroup>
                 </div>
               </div>
-              <div className="run-bar">
+              <div className="run-bar mx-auto max-w-[760px]">
                 <span>
                   {agent?.data.providerId === "demo"
                     ? "演示模型 · 无真实 API 调用"

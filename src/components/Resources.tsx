@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   BookOpen,
   Upload,
@@ -10,27 +10,50 @@ import {
   Plug,
   Brain,
   Check,
+  Clock,
+  X,
+  AlertTriangle,
   RefreshCw,
   ShieldCheck,
   History,
   Eye,
   Pencil,
-  File,
-  FolderOpen,
+  MoreHorizontal,
   Search,
+  type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Badge } from "@/components/ui/badge";
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+} from "@/components/ui/dropdown-menu";
+// `src/components/ui/empty.tsx` only re-exports the bare `Empty` container
+// (added in an earlier task for a simpler use case). This task's brief pins
+// the edit scope to this file alone, so the sub-parts needed for a proper
+// title+description+action empty state are imported straight from the
+// library here rather than extending that re-export file. See task-6-report
+// for the tradeoff.
+import {
+  Empty,
+  EmptyHeader,
+  EmptyTitle,
+  EmptyDescription,
+  EmptyContent,
+} from "@ptengine/design-components";
 import {
   Button,
   Field,
   Pick,
   Submit,
   Notice,
-  Empty,
   Confirm,
   Modal,
   PageTitle,
@@ -38,6 +61,66 @@ import {
 } from "./common";
 import { api, post, put, del, download } from "@/api";
 import type { Bootstrap, Resource, Kind } from "../../shared/types";
+
+// Badge variant + inline lucide icon, so state is never carried by color
+// alone (design-system rule: color is a third layer, never the only one).
+function StatusBadge({
+  icon: Icon,
+  variant,
+  children,
+}: {
+  icon: LucideIcon;
+  variant:
+    | "default"
+    | "secondary"
+    | "destructive"
+    | "success"
+    | "warning"
+    | "information"
+    | "ai";
+  children: ReactNode;
+}) {
+  return (
+    <Badge variant={variant} className="gap-1">
+      <Icon size={12} />
+      {children}
+    </Badge>
+  );
+}
+
+// The library Textarea's font-family/size are pinned by the library's own
+// triple-repeated-selector CSS and can't be overridden via className (see
+// task-6-report for the measurement that proved this). JSON Schema and
+// header editors need a monospace font so indentation actually lines up, so
+// these two spots use a plain native <textarea> instead, styled with the
+// project's own Tailwind semantic tokens (not the library's). No new CSS is
+// added to style.css; these are ordinary utility classes already proven to
+// work on native form elements elsewhere in this codebase (see
+// Conversations.tsx), because style.css already layers the
+// `button,textarea,input{font:inherit}` reset under `@layer base` so
+// Tailwind's utilities win.
+function CodeArea({
+  value,
+  onChange,
+  rows,
+  ariaLabel,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  rows: number;
+  ariaLabel: string;
+}) {
+  return (
+    <textarea
+      className="flex w-full rounded-md border border-input bg-transparent px-3 py-2 text-xs font-mono leading-relaxed placeholder:text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+      rows={rows}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      aria-label={ariaLabel}
+      spellCheck={false}
+    />
+  );
+}
 
 export function Skills({
   data,
@@ -59,6 +142,7 @@ export function Skills({
       r.kind === "skill" &&
       (r.name + r.data.description).toLowerCase().includes(q.toLowerCase()),
   );
+  const totalSkills = data.resources.filter((r) => r.kind === "skill").length;
   const canEdit = data.workspace.role !== "viewer";
   const show = async (s: Resource, path = "SKILL.md") => {
     setPreview(s);
@@ -123,9 +207,11 @@ export function Skills({
               <h3>{s.name}</h3>
               <p>{s.data.description}</p>
               <div className="tags">
-                <span className="tag">v{s.data.version}</span>
-                <span className="tag">{s.data.files.length} 个文件</span>
-                <span className="tag blue">
+                <Badge variant="secondary">v{s.data.version}</Badge>
+                <Badge variant="secondary">
+                  {s.data.files.length} 个文件
+                </Badge>
+                <Badge variant="information">
                   {
                     data.resources.filter(
                       (a) =>
@@ -133,10 +219,14 @@ export function Skills({
                     ).length
                   }{" "}
                   个 Agent 使用
-                </span>
+                </Badge>
                 {s.data.files.some((f: any) =>
                   f.path.startsWith("scripts/"),
-                ) && <span className="tag amber">含脚本</span>}
+                ) && (
+                  <StatusBadge icon={AlertTriangle} variant="warning">
+                    含脚本
+                  </StatusBadge>
+                )}
               </div>
             </div>
             <div className="actions">
@@ -171,16 +261,37 @@ export function Skills({
           </div>
         ))}
       </div>
-      {!items.length && (
-        <Empty
-          title="添加你的第一个 Skill"
-          description="将团队的分析方法、业务知识或操作规范整理为 SKILL.md，然后上传并绑定给 Agent。"
-        >
-          <Button onClick={() => setUpload(true)} disabled={!canEdit}>
-            上传技能
-          </Button>
-        </Empty>
-      )}
+      {!items.length &&
+        (totalSkills === 0 ? (
+          <Empty>
+            <EmptyHeader>
+              <EmptyTitle>添加你的第一个 Skill</EmptyTitle>
+              <EmptyDescription>
+                将团队的分析方法、业务知识或操作规范整理为
+                SKILL.md，然后上传并绑定给 Agent。
+              </EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>
+              <Button onClick={() => setUpload(true)} disabled={!canEdit}>
+                上传技能
+              </Button>
+            </EmptyContent>
+          </Empty>
+        ) : (
+          <Empty>
+            <EmptyHeader>
+              <EmptyTitle>没有匹配“{q}”的技能</EmptyTitle>
+              <EmptyDescription>
+                换个关键词，或者清空搜索查看全部 {totalSkills} 个技能。
+              </EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>
+              <Button variant="secondary" onClick={() => setQ("")}>
+                清空搜索
+              </Button>
+            </EmptyContent>
+          </Empty>
+        ))}
       <Modal
         open={upload}
         onClose={() => !busy && setUpload(false)}
@@ -329,6 +440,14 @@ export function Connections({
     [inspecting, setInspecting] = useState<Resource | null>(null),
     [discovering, setDiscovering] = useState(""),
     [authorizing, setAuthorizing] = useState(""),
+    // Server persists only `status: "error"`, not the reason (see
+    // server/api.ts's /mcp/:id/discover handler — the catch block saves the
+    // status but discards the caught error). This keeps the message from
+    // the most recent failed test in this session so the row can show a
+    // real cause instead of a generic "operation failed"; it resets on a
+    // full page reload since there's nowhere server-side to persist it
+    // without a server change, which is out of this task's scope.
+    [lastError, setLastError] = useState<Record<string, string>>({}),
     [history, setHistory] = useState<{
       resource: Resource;
       versions: any[];
@@ -369,8 +488,14 @@ export function Connections({
       const result = await post("/mcp/" + r.id + "/discover");
       await refresh();
       setInspecting(result);
+      setLastError((m) => {
+        if (!(r.id in m)) return m;
+        const { [r.id]: _dropped, ...rest } = m;
+        return rest;
+      });
       toast.success(`已发现 ${result.data.tools.length} 个工具`);
     } catch (e) {
+      setLastError((m) => ({ ...m, [r.id]: (e as Error).message }));
       toast.error((e as Error).message);
       await refresh();
     } finally {
@@ -400,146 +525,253 @@ export function Connections({
         </Notice>
       )}
       <div className="resource-list">
-        {list.map((r) => (
-          <div className="resource-row" key={r.id}>
-            <div className="resource-mark">
-              {kind === "tool" ? <Wrench size={22} /> : <Plug size={22} />}
-            </div>
-            <div className="resource-info">
-              <h3>{r.name}</h3>
-              <p>
-                {r.data.description ||
-                  (kind === "mcp" ? r.data.url : "暂无描述")}
-              </p>
-              <div className="tags">
-                {kind === "tool" ? (
-                  <>
-                    <span className="tag">
-                      {r.data.type === "builtin"
-                        ? "内置工具"
-                        : r.data.method + " API"}
-                    </span>
-                    <span className={"tag " + (r.data.enabled ? "green" : "")}>
-                      {r.data.enabled ? "已启用" : "已停用"}
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <span className="tag">
-                      {r.data.transport === "sse" ? "SSE" : "Streamable HTTP"}
-                    </span>
-                    {r.data.auth === "oauth" && (
-                      <span
-                        className={"tag " + (r.hasSecret ? "green" : "amber")}
-                      >
-                        {r.hasSecret ? "OAuth 已授权" : "OAuth 待授权"}
-                      </span>
-                    )}
-                    <span
-                      className={
-                        "tag " +
-                        (r.data.status === "connected"
-                          ? "green"
-                          : r.data.status === "error"
-                            ? "red"
-                            : "")
-                      }
-                    >
-                      {r.data.status === "connected"
-                        ? "已连接"
-                        : r.data.status === "error"
-                          ? "连接失败"
-                          : "未验证"}
-                    </span>
-                    <span className="tag blue">
-                      {r.data.enabledTools?.length || 0} /{" "}
-                      {r.data.tools?.length || 0} 个工具已选
-                    </span>
-                  </>
-                )}
-                {r.data.approval && (
-                  <span className="tag amber">调用前确认</span>
-                )}
-              </div>
-            </div>
-            <div className="actions">
-              {kind === "mcp" && r.data.auth === "oauth" && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={!owner || authorizing === r.id}
-                  onClick={() => authorize(r)}
-                >
-                  <ShieldCheck size={14} />
-                  {authorizing === r.id ? "准备中…" : "授权"}
-                </Button>
-              )}
-              {kind === "mcp" && (
-                <>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    disabled={!owner || discovering === r.id}
-                    onClick={() => discover(r)}
-                  >
+        {list.map((r) => {
+          const oauthPending =
+            kind === "mcp" && r.data.auth === "oauth" && !r.hasSecret;
+          const connFailed = kind === "mcp" && r.data.status === "error";
+          const hasTools = kind === "mcp" && r.data.tools.length > 0;
+          const isAuthorizing = authorizing === r.id;
+          const isDiscovering = discovering === r.id;
+          const authorizeAction =
+            kind === "mcp" && r.data.auth === "oauth"
+              ? {
+                  key: "authorize",
+                  label: isAuthorizing
+                    ? "准备中…"
+                    : r.hasSecret
+                      ? "重新授权"
+                      : "授权",
+                  icon: <ShieldCheck size={14} />,
+                  onClick: () => void authorize(r),
+                  disabled: !owner || isAuthorizing,
+                }
+              : null;
+          const discoverAction =
+            kind === "mcp"
+              ? {
+                  key: "discover",
+                  label: isDiscovering
+                    ? "连接中…"
+                    : connFailed
+                      ? "重新测试"
+                      : "连接测试",
+                  icon: (
                     <RefreshCw
                       size={14}
-                      className={discovering === r.id ? "spin" : ""}
+                      className={isDiscovering ? "spin" : ""}
                     />
-                    {discovering === r.id ? "连接中…" : "连接测试"}
-                  </Button>
-                  {r.data.tools.length > 0 && (
+                  ),
+                  onClick: () => void discover(r),
+                  disabled: !owner || isDiscovering,
+                }
+              : null;
+          const toolsAction = hasTools
+            ? {
+                key: "tools",
+                label: "选择工具",
+                icon: <Wrench size={14} />,
+                onClick: () => setInspecting(r),
+                disabled: false,
+              }
+            : null;
+          const editAction = {
+            key: "edit",
+            label: "编辑",
+            icon: <Pencil size={14} />,
+            onClick: () => setEdit(r),
+            disabled: !owner,
+          };
+          const historyAction = {
+            key: "history",
+            label: "历史",
+            icon: <History size={14} />,
+            onClick: () => void openHistory(r),
+            disabled: !owner,
+          };
+          // 主操作按当前状态选一个：OAuth 待授权 > 连接失败 > 有工具可选 >
+          // 其余（mcp 尚未连接过 → 连接测试；tool 没有这套状态 → 编辑）。
+          const primaryKey = oauthPending
+            ? "authorize"
+            : connFailed
+              ? "discover"
+              : toolsAction
+                ? "tools"
+                : kind === "mcp"
+                  ? "discover"
+                  : "edit";
+          const primary =
+            primaryKey === "authorize"
+              ? authorizeAction!
+              : primaryKey === "discover"
+                ? discoverAction!
+                : primaryKey === "tools"
+                  ? toolsAction!
+                  : editAction;
+          const primaryVariant = primaryKey === "authorize" ? "default" : "secondary";
+          const menuActions = [
+            authorizeAction,
+            discoverAction,
+            toolsAction,
+            editAction,
+          ].filter((a) => a && a.key !== primaryKey) as NonNullable<
+            typeof authorizeAction
+          >[];
+          menuActions.push(historyAction);
+          return (
+            <div className="resource-row" key={r.id}>
+              <div className="resource-mark">
+                {kind === "tool" ? <Wrench size={22} /> : <Plug size={22} />}
+              </div>
+              <div className="resource-info">
+                <h3>{r.name}</h3>
+                <p>
+                  {r.data.description ||
+                    (kind === "mcp" ? r.data.url : "暂无描述")}
+                </p>
+                <div className="tags">
+                  {kind === "tool" ? (
+                    <>
+                      <Badge variant="secondary">
+                        {r.data.type === "builtin"
+                          ? "内置工具"
+                          : r.data.method + " API"}
+                      </Badge>
+                      {r.data.enabled ? (
+                        <StatusBadge icon={Check} variant="success">
+                          已启用
+                        </StatusBadge>
+                      ) : (
+                        <StatusBadge icon={X} variant="destructive">
+                          已停用
+                        </StatusBadge>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <Badge variant="secondary">
+                        {r.data.transport === "sse"
+                          ? "SSE"
+                          : "Streamable HTTP"}
+                      </Badge>
+                      {r.data.auth === "oauth" &&
+                        (r.hasSecret ? (
+                          <StatusBadge icon={Check} variant="success">
+                            OAuth 已授权
+                          </StatusBadge>
+                        ) : (
+                          <StatusBadge icon={Clock} variant="warning">
+                            OAuth 待授权
+                          </StatusBadge>
+                        ))}
+                      {r.data.status === "connected" && (
+                        <StatusBadge icon={Check} variant="success">
+                          已连接
+                        </StatusBadge>
+                      )}
+                      {r.data.status === "error" && (
+                        <StatusBadge icon={X} variant="destructive">
+                          连接失败
+                        </StatusBadge>
+                      )}
+                      {r.data.status === "unverified" && (
+                        <StatusBadge icon={Clock} variant="secondary">
+                          未验证
+                        </StatusBadge>
+                      )}
+                      <Badge variant="information">
+                        {r.data.enabledTools?.length || 0} /{" "}
+                        {r.data.tools?.length || 0} 个工具已选
+                      </Badge>
+                    </>
+                  )}
+                  {r.data.approval && (
+                    <StatusBadge icon={AlertTriangle} variant="warning">
+                      调用前确认
+                    </StatusBadge>
+                  )}
+                </div>
+                {connFailed && (
+                  <p className="field-help text-destructive">
+                    {lastError[r.id]
+                      ? `连接测试失败：${lastError[r.id]}。检查服务地址与认证信息后点击「重新测试」。`
+                      : `上次连接测试未通过${r.data.lastChecked ? "（" + time(r.data.lastChecked) + "）" : ""}。检查服务地址与认证信息是否正确，然后点击「重新测试」。`}
+                  </p>
+                )}
+              </div>
+              <div className="actions">
+                <Button
+                  variant={primaryVariant}
+                  size="sm"
+                  disabled={primary.disabled}
+                  onClick={primary.onClick}
+                >
+                  {primary.icon}
+                  {primary.label}
+                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
                     <Button
                       variant="secondary"
-                      size="sm"
-                      onClick={() => setInspecting(r)}
+                      size="icon-sm"
+                      aria-label={"更多操作 · " + r.name}
                     >
-                      选择工具
+                      <MoreHorizontal size={16} />
                     </Button>
-                  )}
-                </>
-              )}
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => void openHistory(r)}
-                disabled={!owner}
-              >
-                <History size={14} />
-                历史
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => setEdit(r)}
-                disabled={!owner}
-              >
-                <Pencil size={14} />
-                编辑
-              </Button>
-              {owner && (
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={"删除 " + r.name}
-                  onClick={() => setRemove(r)}
-                >
-                  <Trash2 size={16} />
-                </Button>
-              )}
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    {menuActions.map((a) => (
+                      <DropdownMenuItem
+                        key={a.key}
+                        disabled={a.disabled}
+                        onSelect={a.onClick}
+                      >
+                        {a.icon}
+                        {a.label}
+                      </DropdownMenuItem>
+                    ))}
+                    {owner && (
+                      <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem asChild>
+                          <Button
+                            variant="ghost-destructive"
+                            size="sm"
+                            className="w-full justify-start"
+                            aria-label={"删除 " + r.name}
+                            onClick={() => setRemove(r)}
+                          >
+                            <Trash2 size={14} />
+                            删除
+                          </Button>
+                        </DropdownMenuItem>
+                      </>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
       {!list.length && (
-        <Empty
-          title={kind === "tool" ? "还没有集成工具" : "还没有 MCP 连接"}
-          description={
-            kind === "tool"
-              ? "添加一个带参数定义的 HTTP 工具，即可让 Agent 调用你的业务接口。"
-              : "填写服务地址、连接方式和认证密钥，然后发现可用工具。"
-          }
-        />
+        <Empty>
+          <EmptyHeader>
+            <EmptyTitle>
+              {kind === "tool" ? "还没有集成工具" : "还没有 MCP 连接"}
+            </EmptyTitle>
+            <EmptyDescription>
+              {kind === "tool"
+                ? "添加一个带参数定义的 HTTP 工具，即可让 Agent 调用你的业务接口。"
+                : "填写服务地址、连接方式和认证密钥，保存后连接测试即可发现可用工具。"}
+            </EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button onClick={() => setEdit(null)} disabled={!owner}>
+              <Plus size={16} />
+              {kind === "tool" ? "添加工具" : "添加 MCP 服务"}
+            </Button>
+          </EmptyContent>
+        </Empty>
       )}
       {edit !== undefined && (
         <ConnectionForm
@@ -562,10 +794,14 @@ export function Connections({
         >
           <div className="resource-list">
             {!history.versions.length && (
-              <Empty
-                title="还没有历史版本"
-                description="这个资源自创建后还没有被修改过。"
-              />
+              <Empty>
+                <EmptyHeader>
+                  <EmptyTitle>还没有历史版本</EmptyTitle>
+                  <EmptyDescription>
+                    这个资源自创建后还没有被修改过。保存一次改动后，这里会出现可以回滚的历史版本。
+                  </EmptyDescription>
+                </EmptyHeader>
+              </Empty>
             )}
             {history.versions.map((v: any) => (
               <div className="choice-row" key={v.id}>
@@ -953,11 +1189,11 @@ function ConnectionForm({
               label="额外请求头（JSON）"
               help="这里仅填写非敏感请求头。认证密钥使用上方独立字段。"
             >
-              <Textarea
-                className="font-mono text-xs"
+              <CodeArea
                 rows={3}
                 value={headers}
-                onChange={(e) => setHeaders(e.target.value)}
+                onChange={setHeaders}
+                ariaLabel="额外请求头（JSON）"
               />
             </Field>
           </>
@@ -967,11 +1203,11 @@ function ConnectionForm({
             label="参数定义（JSON Schema）"
             help="根类型必须为 object。模型会根据此定义生成工具参数。"
           >
-            <Textarea
-              className="font-mono text-xs"
+            <CodeArea
               rows={8}
               value={schema}
-              onChange={(e) => setSchema(e.target.value)}
+              onChange={setSchema}
+              ariaLabel="参数定义（JSON Schema）"
             />
           </Field>
         )}
@@ -1030,6 +1266,9 @@ export function Memories({
       r.kind === "memory" &&
       (r.name + r.data.content).toLowerCase().includes(q.toLowerCase()),
   );
+  const totalMemories = data.resources.filter(
+    (r) => r.kind === "memory",
+  ).length;
   const canEdit = data.workspace.role !== "viewer";
   return (
     <div className="page">
@@ -1085,15 +1324,15 @@ export function Memories({
             <div className="panel-body">
               <p className="memory-content">{m.data.content}</p>
               <div className="tags">
-                <span className="tag blue">
+                <Badge variant="information">
                   {m.data.scope === "workspace"
                     ? "工作空间共享"
                     : data.resources.find((a) => a.id === m.data.agentId)
                         ?.name || "Agent 专属"}
-                </span>
-                <span className="tag">
+                </Badge>
+                <Badge variant="secondary">
                   {m.data.source === "agent" ? "Agent 保存" : "手动添加"}
-                </span>
+                </Badge>
               </div>
               <div className="memory-footer">
                 <span className="field-help">{time(m.updatedAt)}</span>
@@ -1122,12 +1361,36 @@ export function Memories({
           </div>
         ))}
       </div>
-      {!items.length && (
-        <Empty
-          title="还没有长期记忆"
-          description="添加品牌背景、指标口径、目标受众或输出偏好。会话历史会单独保存，不会自动变成长期记忆。"
-        />
-      )}
+      {!items.length &&
+        (totalMemories === 0 ? (
+          <Empty>
+            <EmptyHeader>
+              <EmptyTitle>还没有长期记忆</EmptyTitle>
+              <EmptyDescription>
+                添加品牌背景、指标口径、目标受众或输出偏好。会话历史会单独保存，不会自动变成长期记忆。
+              </EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>
+              <Button disabled={!canEdit} onClick={() => setEdit(null)}>
+                添加记忆
+              </Button>
+            </EmptyContent>
+          </Empty>
+        ) : (
+          <Empty>
+            <EmptyHeader>
+              <EmptyTitle>没有匹配“{q}”的记忆</EmptyTitle>
+              <EmptyDescription>
+                换个关键词，或者清空搜索查看全部 {totalMemories} 条记忆。
+              </EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>
+              <Button variant="secondary" onClick={() => setQ("")}>
+                清空搜索
+              </Button>
+            </EmptyContent>
+          </Empty>
+        ))}
       {edit !== undefined && (
         <MemoryForm
           resource={edit}

@@ -29,6 +29,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
+import { Card } from "@/components/ui/card";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -393,8 +394,9 @@ export function Skills({
       <Confirm
         open={!!remove}
         onClose={() => setRemove(null)}
-        title="删除技能？"
+        title={`删除技能『${remove?.name ?? ""}』？`}
         description="技能包文件会从本地移除。已绑定给 Agent 的技能需要先解除绑定。"
+        errorPrefix="删除技能失败："
         onConfirm={async () => {
           await del("/resources/" + remove!.id);
           await refresh();
@@ -920,8 +922,9 @@ export function Connections({
       <Confirm
         open={!!remove}
         onClose={() => setRemove(null)}
-        title="删除这个连接？"
+        title={`删除连接『${remove?.name ?? ""}』？`}
         description="需要先从引用它的 Agent 中解除绑定。"
+        errorPrefix="删除连接失败："
         onConfirm={async () => {
           await del("/resources/" + remove!.id);
           await refresh();
@@ -1313,7 +1316,7 @@ export function Memories({
       </div>
       <div className="memory-grid">
         {items.map((m) => (
-          <div className="panel memory-card" key={m.id}>
+          <Card className="memory-card" key={m.id}>
             <div className="panel-head">
               <div className="flex items-center gap-2">
                 <Brain size={17} className="text-primary" />
@@ -1374,7 +1377,7 @@ export function Memories({
                 )}
               </div>
             </div>
-          </div>
+          </Card>
         ))}
       </div>
       {!items.length &&
@@ -1421,8 +1424,9 @@ export function Memories({
       <Confirm
         open={!!remove}
         onClose={() => setRemove(null)}
-        title="删除这条记忆？"
+        title={`删除记忆『${remove?.name ?? ""}』？`}
         description="删除后将不再注入新的运行。已经存在的历史会话不会被重写。"
+        errorPrefix="删除记忆失败："
         onConfirm={async () => {
           await del("/resources/" + remove!.id);
           await refresh();

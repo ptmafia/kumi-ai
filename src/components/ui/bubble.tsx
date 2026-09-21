@@ -1,1 +1,6 @@
-export { Bubble, BubbleContent } from "@ptengine/design-components";
+export {
+  BubbleGroup,
+  Bubble,
+  BubbleContent,
+  BubbleReactions,
+} from "@ptengine/design-components";

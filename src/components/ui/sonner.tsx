@@ -1,1 +1,1 @@
-export { Toaster } from "@ptengine/design-components";
+export { Toaster, toast } from "@ptengine/design-components";

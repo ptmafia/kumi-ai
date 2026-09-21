@@ -1,1 +1,6 @@
-export { ButtonGroup } from "@ptengine/design-components";
+export {
+  ButtonGroup,
+  ButtonGroupSeparator,
+  ButtonGroupText,
+  buttonGroupVariants,
+} from "@ptengine/design-components";

@@ -35,19 +35,13 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
-// `src/components/ui/empty.tsx` only re-exports the bare `Empty` container
-// (added in an earlier task for a simpler use case). This task's brief pins
-// the edit scope to this file alone, so the sub-parts needed for a proper
-// title+description+action empty state are imported straight from the
-// library here rather than extending that re-export file. See task-6-report
-// for the tradeoff.
 import {
   Empty,
   EmptyHeader,
   EmptyTitle,
   EmptyDescription,
   EmptyContent,
-} from "@ptengine/design-components";
+} from "@/components/ui/empty";
 import {
   Button,
   Field,

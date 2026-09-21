@@ -72,6 +72,38 @@
   --font-sans: Inter, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   --font-mono: "SFMono-Regular", Consolas, monospace;
 }
+/* PT design system's type scale (12/16 · 13/20 · 14/20 · 16/24 · 18/28 ·
+   20/32 · 24/36 · 28/40 · 32/48, font-size/line-height in px) diverges from
+   Tailwind's own built-in scale at a few steps. Confirmed against the
+   library's own compiled output (`.ptx-text-xs{font-size:13px}`,
+   `.ptx-text-sm{font-size:14px}`, `.ptx-text-base{font-size:16px}`,
+   `.ptx-text-lg{font-size:18px}`, plus the `--ptx-lh-*` line-height
+   variables for every step including the sizes the library doesn't emit a
+   utility class for). `sm`/`base`/`lg` already match Tailwind's default
+   1:1 and are left alone; only the steps that actually diverge are
+   overridden here so every `text-*` utility in the app — current and
+   future — reads the same size the library's own text does, without
+   editing each usage site by hand.
+     xs   Tailwind default 12/16 → PT 13/20 (mismatch, override)
+     sm   Tailwind default 14/20 → PT 14/20 (already matches)
+     base Tailwind default 16/24 → PT 16/24 (already matches)
+     lg   Tailwind default 18/28 → PT 18/28 (already matches)
+     xl   Tailwind default 20/28 → PT 20/32 (line-height mismatch, override)
+     2xl  Tailwind default 24/32 → PT 24/36 (line-height mismatch, override)
+     3xl  Tailwind default 30/36 → PT 28/40 (both mismatch, override)
+     4xl  Tailwind default 36/40 → PT 32/48 (both mismatch, override) */
+@theme {
+  --text-xs: 13px;
+  --text-xs--line-height: 20px;
+  --text-xl: 20px;
+  --text-xl--line-height: 32px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 36px;
+  --text-3xl: 28px;
+  --text-3xl--line-height: 40px;
+  --text-4xl: 32px;
+  --text-4xl--line-height: 48px;
+}
 * {
   box-sizing: border-box;
 }

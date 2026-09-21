@@ -12,6 +12,7 @@ import {
   Check,
   Clock,
   X,
+  CircleSlash,
   AlertTriangle,
   RefreshCw,
   ShieldCheck,
@@ -98,19 +99,27 @@ function CodeArea({
   onChange,
   rows,
   ariaLabel,
+  disabled,
 }: {
   value: string;
   onChange: (v: string) => void;
   rows: number;
   ariaLabel: string;
+  disabled?: boolean;
 }) {
   return (
     <textarea
-      className="flex w-full rounded-md border border-input bg-transparent px-3 py-2 text-xs font-mono leading-relaxed placeholder:text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+      // Mirrors the library Textarea's four interaction states one-for-one
+      // (enabled default / enabled:hover / focus-visible / disabled), plus
+      // the aria-invalid treatment for whenever inline JSON validation gets
+      // wired up later — none of it lives in style.css, all ordinary
+      // Tailwind utilities already used elsewhere in this codebase.
+      className="flex w-full rounded-md border border-input bg-transparent px-3 py-2 text-xs font-mono placeholder:text-muted-foreground transition-colors enabled:hover:border-foreground/20 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-destructive aria-[invalid=true]:enabled:hover:border-destructive aria-[invalid=true]:focus-visible:ring-destructive/30"
       rows={rows}
       value={value}
       onChange={(e) => onChange(e.target.value)}
       aria-label={ariaLabel}
+      disabled={disabled}
       spellCheck={false}
     />
   );
@@ -635,7 +644,13 @@ export function Connections({
                           已启用
                         </StatusBadge>
                       ) : (
-                        <StatusBadge icon={X} variant="destructive">
+                        // Deliberately not destructive/X: "已停用" is a
+                        // user-chosen off switch, not a detected failure.
+                        // Reusing red+X here would read as a broken
+                        // connection at a glance and get confused with the
+                        // real "连接失败" state below — kept neutral so red
+                        // stays reserved for actual faults.
+                        <StatusBadge icon={CircleSlash} variant="secondary">
                           已停用
                         </StatusBadge>
                       )}
@@ -1188,6 +1203,7 @@ function ConnectionForm({
                 value={headers}
                 onChange={setHeaders}
                 ariaLabel="额外请求头（JSON）"
+                disabled={busy}
               />
             </Field>
           </>
@@ -1202,6 +1218,7 @@ function ConnectionForm({
               value={schema}
               onChange={setSchema}
               ariaLabel="参数定义（JSON Schema）"
+              disabled={busy}
             />
           </Field>
         )}

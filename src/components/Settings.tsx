@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, type ReactNode } from "react";
 import {
   Plus,
   Server,
@@ -6,28 +6,164 @@ import {
   Pencil,
   Trash2,
   FlaskConical,
-  Users,
   ShieldCheck,
   Terminal,
   FolderLock,
   ScrollText,
+  AlertTriangle,
+  Check,
+  Ban,
+  HardDrive,
+  Copy,
+  type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import {
-  Button,
-  Field,
-  Pick,
-  Submit,
-  Notice,
-  Empty,
-  Confirm,
-  Modal,
-  PageTitle,
-} from "./common";
+  Field as UiField,
+  FieldLabel,
+  FieldDescription,
+} from "@/components/ui/field";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogCancel,
+  AlertDialogAction,
+} from "@/components/ui/alert-dialog";
+import { buttonVariants } from "@/components/ui/button";
+import { Button, Pick, Submit, Notice, Empty, Modal, PageTitle } from "./common";
 import { api, post, put, patch, del } from "@/api";
 import type { Bootstrap, OpenRouterModel, Resource } from "../../shared/types";
+
+// Badge variant + inline lucide icon, so state is never carried by color
+// alone (design-system rule: color is a third layer, never the only one).
+function StatusBadge({
+  icon: Icon,
+  variant,
+  children,
+}: {
+  icon: LucideIcon;
+  variant:
+    | "default"
+    | "secondary"
+    | "destructive"
+    | "success"
+    | "warning"
+    | "information"
+    | "ai";
+  children: ReactNode;
+}) {
+  return (
+    <Badge variant={variant} className="gap-1">
+      <Icon size={12} />
+      {children}
+    </Badge>
+  );
+}
+
+// Thin wrapper over the library's Field/FieldLabel/FieldDescription trio so
+// every call site below keeps the same {label, help, children} shape the
+// file already used. `htmlFor` wires real label<->control association for
+// plain <Input>/<Checkbox> children; Select-based fields (`Pick`, from
+// common.tsx) don't forward an id, so those omit it — label stays adjacent
+// text rather than a clickable association until Pick grows id support.
+function Field({
+  label,
+  help,
+  htmlFor,
+  children,
+}: {
+  label: string;
+  help?: string;
+  htmlFor?: string;
+  children: ReactNode;
+}) {
+  return (
+    <UiField>
+      <FieldLabel htmlFor={htmlFor}>{label}</FieldLabel>
+      {children}
+      {help && <FieldDescription>{help}</FieldDescription>}
+    </UiField>
+  );
+}
+
+// Two-tier destructive confirmation: both revoking an API Key and deleting a
+// model connection are permanent server-side (hard DELETE / a revokedAt that
+// the UI never offers to undo), so they keep an AlertDialog gate instead of
+// the "act now + undo toast" pattern used for reversible actions. The confirm
+// button uses the library's own `buttonVariants({variant:"destructive"})` —
+// AlertDialogAction has no `variant` prop of its own (verified against the
+// compiled source: it always calls `buttonVariants()` with no arguments and
+// only merges className), so buttonVariants() is the *only* way to get the
+// real destructive skin here. A hand-written `bg-destructive` className on
+// AlertDialogAction was verified (real browser, this task) to render a fully
+// transparent, invisible button — see task-7-report for the reproduction.
+function DestructiveConfirm({
+  open,
+  title,
+  description,
+  errorPrefix,
+  confirmLabel = "确认删除",
+  onClose,
+  onConfirm,
+}: {
+  open: boolean;
+  title: string;
+  description: string;
+  errorPrefix: string;
+  confirmLabel?: string;
+  onClose: () => void;
+  onConfirm: () => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <AlertDialog open={open} onOpenChange={(v) => !v && onClose()}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{title}</AlertDialogTitle>
+          <AlertDialogDescription>{description}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={busy}>取消</AlertDialogCancel>
+          <AlertDialogAction
+            disabled={busy}
+            className={buttonVariants({ variant: "destructive" })}
+            onClick={async (e) => {
+              e.preventDefault();
+              setBusy(true);
+              try {
+                await onConfirm();
+                onClose();
+              } catch (err) {
+                toast.error(errorPrefix + (err as Error).message);
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            {busy ? "处理中…" : confirmLabel}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
 export default function Settings({
   data,
   refresh,
@@ -56,19 +192,27 @@ export default function Settings({
     owner
       ? api("/members")
           .then(setMembers)
-          .catch((e) => toast.error(e.message))
+          .catch((e) =>
+            toast.error("成员列表加载失败：" + e.message + "，请刷新页面重试"),
+          )
       : Promise.resolve();
   const loadKeys = () =>
     owner
       ? api("/api-keys")
           .then(setKeys)
-          .catch((e) => toast.error(e.message))
+          .catch((e) =>
+            toast.error(
+              "API Key 列表加载失败：" + e.message + "，请刷新页面重试",
+            ),
+          )
       : Promise.resolve();
   const loadAudit = () =>
     owner
       ? api("/audit?limit=100")
           .then((r) => setAuditLog(r.entries))
-          .catch((e) => toast.error(e.message))
+          .catch((e) =>
+            toast.error("审计日志加载失败：" + e.message + "，请刷新页面重试"),
+          )
       : Promise.resolve();
   useEffect(() => {
     void loadMembers();
@@ -80,17 +224,19 @@ export default function Settings({
         title="模型与设置"
         description="管理模型连接、脚本执行服务和工作空间成员。"
       >
-        <span className="tag blue">本地存储</span>
+        <StatusBadge icon={HardDrive} variant="secondary">
+          本地存储
+        </StatusBadge>
       </PageTitle>
-      <div className="panel mb-6">
-        <div className="panel-head">
-          <h2>模型连接</h2>
+      <Card className="mb-6">
+        <CardHeader className="flex-row items-center justify-between space-y-0">
+          <CardTitle>模型连接</CardTitle>
           <Button size="sm" onClick={() => setEdit(null)} disabled={!owner}>
             <Plus size={14} />
             添加模型
           </Button>
-        </div>
-        <div className="panel-body">
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
           <Notice>
             支持 OpenAI、Anthropic 和 OpenAI 兼容接口。保存后，需要在 Agent
             的运行设置里选择该连接；不会自动切换已有 Agent。
@@ -107,18 +253,22 @@ export default function Settings({
                     {p.data.model} · {p.data.baseUrl}
                   </p>
                   <div className="tags">
-                    <span className="tag">
+                    <Badge variant="secondary">
                       {p.data.protocol === "anthropic"
                         ? "Anthropic"
                         : p.data.protocol === "openrouter"
                           ? "OpenRouter"
                           : "OpenAI 兼容"}
-                    </span>
-                    <span
-                      className={"tag " + (p.hasSecret ? "green" : "amber")}
-                    >
-                      {p.hasSecret ? "密钥已加密保存" : "尚未设置密钥"}
-                    </span>
+                    </Badge>
+                    {p.hasSecret ? (
+                      <StatusBadge icon={ShieldCheck} variant="success">
+                        密钥已加密保存
+                      </StatusBadge>
+                    ) : (
+                      <StatusBadge icon={AlertTriangle} variant="warning">
+                        尚未设置密钥
+                      </StatusBadge>
+                    )}
                   </div>
                 </div>
                 <div className="actions">
@@ -136,7 +286,11 @@ export default function Settings({
                           "连接成功：" + result.message.slice(0, 70),
                         );
                       } catch (e) {
-                        toast.error((e as Error).message);
+                        toast.error(
+                          "连接测试失败：" +
+                            (e as Error).message +
+                            "，请检查 Base URL、API Key 与网络连通性",
+                        );
                       } finally {
                         setTesting("");
                       }
@@ -173,15 +327,15 @@ export default function Settings({
               description="未配置模型时，可以用明确标注的演示模式体验技能加载和会话流程。"
             />
           )}
-        </div>
-      </div>
+        </CardContent>
+      </Card>
       <div className="settings-grid">
-        <div className="panel">
-          <div className="panel-head">
-            <h2>技能脚本执行</h2>
+        <Card>
+          <CardHeader className="flex-row items-center justify-between space-y-0">
+            <CardTitle>技能脚本执行</CardTitle>
             <Terminal size={18} className="muted" />
-          </div>
-          <div className="panel-body">
+          </CardHeader>
+          <CardContent>
             <form
               className="form-section"
               onSubmit={async (e) => {
@@ -196,7 +350,11 @@ export default function Settings({
                   await refresh();
                   toast.success("执行服务已保存");
                 } catch (e) {
-                  toast.error((e as Error).message);
+                  toast.error(
+                    "执行服务保存失败：" +
+                      (e as Error).message +
+                      "，请检查 URL 格式后重试",
+                  );
                 } finally {
                   setSaving(false);
                 }
@@ -206,8 +364,9 @@ export default function Settings({
                 Agent Skills
                 中的脚本通过独立服务执行。留空时仍可使用技能正文和引用文件。
               </p>
-              <Field label="执行服务 URL">
+              <Field label="执行服务 URL" htmlFor="settings-sandbox-url">
                 <Input
+                  id="settings-sandbox-url"
                   value={sandboxUrl}
                   onChange={(e) => setSandboxUrl(e.target.value)}
                   placeholder="https://sandbox.example.com/execute"
@@ -217,6 +376,7 @@ export default function Settings({
               </Field>
               <Field
                 label="认证 Token"
+                htmlFor="settings-sandbox-key"
                 help={
                   data.settings.hasSandboxKey
                     ? "密钥已保存，留空保持不变。"
@@ -224,6 +384,7 @@ export default function Settings({
                 }
               >
                 <Input
+                  id="settings-sandbox-key"
                   type="password"
                   value={sandboxKey}
                   onChange={(e) => setSandboxKey(e.target.value)}
@@ -239,14 +400,14 @@ export default function Settings({
                 <Submit busy={saving} disabled={!owner} label="保存执行设置" />
               </div>
             </form>
-          </div>
-        </div>
-        <div className="panel">
-          <div className="panel-head">
-            <h2>API Key</h2>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="flex-row items-center justify-between space-y-0">
+            <CardTitle>API Key</CardTitle>
             <KeyRound size={18} className="muted" />
-          </div>
-          <div className="panel-body">
+          </CardHeader>
+          <CardContent>
             <p className="panel-note">
               供外部系统调用 Agent。明文只在创建时显示一次，之后只存哈希。
             </p>
@@ -273,14 +434,18 @@ export default function Settings({
                       : " · 尚未使用"}
                   </p>
                   <div className="tags">
-                    <span className="tag">
+                    <Badge variant="secondary">
                       {k.role === "editor" ? "可编辑" : "只读"}
-                    </span>
-                    <span
-                      className={"tag " + (k.revokedAt ? "amber" : "green")}
-                    >
-                      {k.revokedAt ? "已吊销" : "启用中"}
-                    </span>
+                    </Badge>
+                    {k.revokedAt ? (
+                      <StatusBadge icon={Ban} variant="destructive">
+                        已吊销
+                      </StatusBadge>
+                    ) : (
+                      <StatusBadge icon={Check} variant="success">
+                        启用中
+                      </StatusBadge>
+                    )}
                   </div>
                 </div>
                 {!k.revokedAt && (
@@ -302,14 +467,14 @@ export default function Settings({
                 创建 API Key
               </Button>
             </div>
-          </div>
-        </div>
-        <div className="panel">
-          <div className="panel-head">
-            <h2>操作审计</h2>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="flex-row items-center justify-between space-y-0">
+            <CardTitle>操作审计</CardTitle>
             <ScrollText size={18} className="muted" />
-          </div>
-          <div className="panel-body">
+          </CardHeader>
+          <CardContent>
             <p className="panel-note">
               记录资源增删改、成员变更、API Key 与执行服务配置的每一次操作。
             </p>
@@ -326,14 +491,14 @@ export default function Settings({
                 查看审计日志
               </Button>
             </div>
-          </div>
-        </div>
-        <div className="panel">
-          <div className="panel-head">
-            <h2>工作空间与数据</h2>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="flex-row items-center justify-between space-y-0">
+            <CardTitle>工作空间与数据</CardTitle>
             <FolderLock size={18} className="muted" />
-          </div>
-          <div className="panel-body">
+          </CardHeader>
+          <CardContent>
             <div className="config-list">
               <div className="config-row">
                 <span>当前工作空间</span>
@@ -378,13 +543,13 @@ export default function Settings({
               连接本地 MCP 或 Ollama 等服务时，在 .env 中设置
               ALLOW_PRIVATE_INTEGRATIONS 与 PRIVATE_INTEGRATION_HOSTS 后重启。
             </p>
-          </div>
-        </div>
+          </CardContent>
+        </Card>
       </div>
       {owner && (
-        <div className="panel mt-6">
-          <div className="panel-head">
-            <h2>工作空间成员</h2>
+        <Card className="mt-6">
+          <CardHeader className="flex-row items-center justify-between space-y-0">
+            <CardTitle>工作空间成员</CardTitle>
             <Button
               size="sm"
               variant="secondary"
@@ -393,8 +558,8 @@ export default function Settings({
               <Plus size={14} />
               添加成员
             </Button>
-          </div>
-          <div className="panel-body">
+          </CardHeader>
+          <CardContent>
             <div className="resource-list">
               {members.map((m) => (
                 <div className="member-row" key={m.id}>
@@ -403,13 +568,13 @@ export default function Settings({
                     <strong>{m.name}</strong>
                     <span>{m.email}</span>
                   </div>
-                  <span className="tag">
+                  <Badge variant="secondary">
                     {
                       { owner: "所有者", editor: "编辑者", viewer: "查看者" }[
                         m.role as "owner"
                       ]
                     }
-                  </span>
+                  </Badge>
                   {m.role !== "owner" && (
                     <Button
                       variant="ghost"
@@ -423,8 +588,8 @@ export default function Settings({
                 </div>
               ))}
             </div>
-          </div>
-        </div>
+          </CardContent>
+        </Card>
       )}
       {edit !== undefined && (
         <ProviderForm
@@ -436,11 +601,12 @@ export default function Settings({
           }}
         />
       )}
-      <Confirm
+      <DestructiveConfirm
         open={!!remove}
         onClose={() => setRemove(null)}
-        title="删除模型连接？"
-        description="先在引用它的 Agent 中选择其他模型连接。"
+        title={`删除模型连接『${remove?.name ?? ""}』？`}
+        description="删除后无法恢复。若仍有 Agent 引用这个连接，删除会被拒绝并提示具体是哪些 Agent；请先在它们的运行设置里切换到其他连接，再回来删除。"
+        errorPrefix="删除模型连接失败："
         onConfirm={async () => {
           await del("/resources/" + remove!.id);
           await refresh();
@@ -455,11 +621,12 @@ export default function Settings({
           }}
         />
       )}
-      <Confirm
+      <DestructiveConfirm
         open={!!memberRemove}
         onClose={() => setMemberRemove(null)}
-        title="移除成员？"
-        description="该用户将失去当前工作空间的访问权。"
+        title={`移除成员『${memberRemove?.name ?? ""}』？`}
+        description="移除后该账户立刻失去当前工作空间的访问权；需要恢复时可以用同一邮箱重新添加。"
+        errorPrefix="移除成员失败："
         onConfirm={async () => {
           await del("/members/" + memberRemove.id);
           await loadMembers();
@@ -476,31 +643,41 @@ export default function Settings({
           }}
         />
       )}
-      {freshKey && (
-        <Modal open onClose={() => setFreshKey("")} title="保存好这个 API Key">
-          <div className="form-section">
-            <Notice>
+      <Dialog open={!!freshKey} onOpenChange={(v) => !v && setFreshKey("")}>
+        <DialogContent closeLabel="关闭">
+          <DialogHeader>
+            <DialogTitle>保存好这个 API Key</DialogTitle>
+            <DialogDescription>
               这是唯一一次显示明文。关闭后无法再次查看，请立刻存进你的密钥管理器。
-            </Notice>
+            </DialogDescription>
+          </DialogHeader>
+          <div className="form-section">
             <pre className="code">{freshKey}</pre>
-            <div className="form-actions">
+            <DialogFooter>
               <Button
                 onClick={() => {
                   void navigator.clipboard
                     ?.writeText(freshKey)
-                    .then(() => toast.success("已复制"))
-                    .catch(() => toast.error("复制失败，请手动选中"));
+                    .then(() =>
+                      toast.success("已复制到剪贴板", { duration: 2500 }),
+                    )
+                    .catch(() =>
+                      toast.error(
+                        "复制失败，浏览器拒绝了剪贴板权限，请手动选中文本后按 Cmd/Ctrl+C 复制",
+                      ),
+                    );
                 }}
               >
+                <Copy size={15} />
                 复制
               </Button>
               <Button variant="secondary" onClick={() => setFreshKey("")}>
                 我已保存
               </Button>
-            </div>
+            </DialogFooter>
           </div>
-        </Modal>
-      )}
+        </DialogContent>
+      </Dialog>
       {auditOpen && (
         <Modal open onClose={() => setAuditOpen(false)} title="操作审计">
           <div className="audit-list">
@@ -517,11 +694,13 @@ export default function Settings({
           </div>
         </Modal>
       )}
-      <Confirm
+      <DestructiveConfirm
         open={!!keyRevoke}
         onClose={() => setKeyRevoke(null)}
-        title="吊销这个 API Key？"
-        description="使用它的外部集成会立刻收到 401，且无法恢复。"
+        title={`吊销 API Key『${keyRevoke?.name ?? ""}』？`}
+        description="吊销立刻生效且无法恢复，使用这个 Key 的外部集成会马上开始收到 401。之后需要继续使用时，只能创建一个新的 Key 并更新调用方的配置。"
+        errorPrefix="吊销 API Key 失败："
+        confirmLabel="确认吊销"
         onConfirm={async () => {
           await del("/api-keys/" + keyRevoke.id);
           await loadKeys();
@@ -560,14 +739,19 @@ function ApiKeyForm({
             });
             await onCreated(r.key);
           } catch (e) {
-            toast.error((e as Error).message);
+            toast.error("创建 API Key 失败：" + (e as Error).message);
           } finally {
             setBusy(false);
           }
         }}
       >
-        <Field label="用途名称" help="写清楚谁在用，方便日后吊销。">
+        <Field
+          label="用途名称"
+          htmlFor="apikey-name"
+          help="写清楚谁在用，方便日后吊销。"
+        >
           <Input
+            id="apikey-name"
             value={name}
             onChange={(e) => setName(e.target.value)}
             required
@@ -606,8 +790,9 @@ function ApiKeyForm({
             {!agents.length && <span className="muted">还没有 Agent</span>}
           </div>
         </Field>
-        <Field label="有效天数" help="填 0 表示长期有效。">
+        <Field label="有效天数" htmlFor="apikey-expires" help="填 0 表示长期有效。">
           <Input
+            id="apikey-expires"
             type="number"
             min={0}
             max={3650}
@@ -696,14 +881,15 @@ function ProviderForm({
             await onSaved();
             toast.success("模型连接已保存");
           } catch (e) {
-            toast.error((e as Error).message);
+            toast.error("保存模型连接失败：" + (e as Error).message);
           } finally {
             setBusy(false);
           }
         }}
       >
-        <Field label="连接名称">
+        <Field label="连接名称" htmlFor="provider-name">
           <Input
+            id="provider-name"
             value={name}
             onChange={(e) => setName(e.target.value)}
             required
@@ -732,8 +918,13 @@ function ProviderForm({
             ]}
           />
         </Field>
-        <Field label="Base URL" help="OpenAI 兼容接口通常以 /v1 结尾。">
+        <Field
+          label="Base URL"
+          htmlFor="provider-baseurl"
+          help="OpenAI 兼容接口通常以 /v1 结尾。"
+        >
           <Input
+            id="provider-baseurl"
             value={baseUrl}
             onChange={(e) => setBaseUrl(e.target.value)}
             type="url"
@@ -742,6 +933,7 @@ function ProviderForm({
         </Field>
         <Field
           label="模型 ID"
+          htmlFor="provider-model"
           help={
             protocol === "openrouter"
               ? catalogue.length
@@ -751,6 +943,7 @@ function ProviderForm({
           }
         >
           <Input
+            id="provider-model"
             value={model}
             onChange={(e) => {
               setModel(e.target.value);
@@ -777,6 +970,7 @@ function ProviderForm({
         </Field>
         <Field
           label="API Key"
+          htmlFor="provider-secret"
           help={
             r?.hasSecret
               ? "已保存，留空保持原密钥。"
@@ -786,6 +980,7 @@ function ProviderForm({
           }
         >
           <Input
+            id="provider-secret"
             type="password"
             autoComplete="new-password"
             value={secret}
@@ -796,9 +991,11 @@ function ProviderForm({
         </Field>
         <Field
           label="上下文窗口 Tokens"
+          htmlFor="provider-context"
           help="用于限制传给模型的历史上下文，请按实际模型填写。"
         >
           <Input
+            id="provider-context"
             type="number"
             min={4096}
             max={2000000}
@@ -808,9 +1005,11 @@ function ProviderForm({
         </Field>
         <Field
           label="输入单价"
+          htmlFor="provider-input-cost"
           help="每百万 token 的价格，用于成本统计。不清楚可留 0。"
         >
           <Input
+            id="provider-input-cost"
             type="number"
             min={0}
             max={10000}
@@ -819,8 +1018,13 @@ function ProviderForm({
             onChange={(e) => setInputCost(Number(e.target.value))}
           />
         </Field>
-        <Field label="输出单价" help="每百万 token 的价格。">
+        <Field
+          label="输出单价"
+          htmlFor="provider-output-cost"
+          help="每百万 token 的价格。"
+        >
           <Input
+            id="provider-output-cost"
             type="number"
             min={0}
             max={10000}
@@ -845,9 +1049,11 @@ function ProviderForm({
         </Field>
         <Field
           label="失败重试次数"
+          htmlFor="provider-max-retries"
           help="遇到限流或服务端错误时自动重试，0 表示立即失败。"
         >
           <Input
+            id="provider-max-retries"
             type="number"
             min={0}
             max={5}
@@ -909,21 +1115,23 @@ function MemberForm({
             await onSaved();
             toast.success("成员已添加");
           } catch (e) {
-            toast.error((e as Error).message);
+            toast.error("添加成员失败：" + (e as Error).message);
           } finally {
             setBusy(false);
           }
         }}
       >
-        <Field label="姓名">
+        <Field label="姓名" htmlFor="member-name">
           <Input
+            id="member-name"
             required
             value={name}
             onChange={(e) => setName(e.target.value)}
           />
         </Field>
-        <Field label="邮箱">
+        <Field label="邮箱" htmlFor="member-email">
           <Input
+            id="member-email"
             type="email"
             required
             value={email}
@@ -932,9 +1140,11 @@ function MemberForm({
         </Field>
         <Field
           label="初始密码"
+          htmlFor="member-password"
           help="至少 10 个字符。如果邮箱已存在，不会修改其原密码。"
         >
           <Input
+            id="member-password"
             type="password"
             required
             minLength={10}

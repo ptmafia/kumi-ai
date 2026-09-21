@@ -1,0 +1,199 @@
+# Pi Studio · 本地多工作空间 Agent 工作台
+
+基于 **Pi Core Agent SDK** 的可运行项目。包含中文管理界面、Node.js API 服务和本地 SQLite 数据库。适合用来验证 Martech Agent 产品，以及继续开发自己的多租户系统。
+
+## 1. 本地启动
+
+需要 **Node.js 22.19 或更高版本**（推荐 Node.js 24）。首次安装依赖需要联网；不需要部署平台、云数据库或 Docker。
+
+解压后，在 `pi-agent-studio-local` 文件夹中打开终端：
+
+```bash
+npx --yes pnpm@11.25.0 install --frozen-lockfile
+npm start
+```
+
+打开 **http://127.0.0.1:3008**。第一次访问时创建自己的初始账户，密码至少 10 个字符。项目没有预设账户或 API Key。
+
+压缩包包含已经构建好的 `dist/`。如需修改代码，使用：
+
+```bash
+npm run dev
+```
+
+前端修改会热更新；修改 `server/` 后需要停止并重新运行。修改完成后执行 `npm run build`，再用 `npm start` 运行构建版本。按 `Ctrl+C` 停止。
+
+也可以运行 `npm run setup` 安装依赖。请保留 `pnpm-lock.yaml` 与 `pnpm-workspace.yaml`，以使用锁定版本及依赖安装策略。
+
+## 2. 第一次使用
+
+1. 创建初始账户，进入自动生成的 Martech 工作空间。
+2. 打开默认的「营销分析助手」，点击「运行」，发送一条消息。
+3. 默认 Agent 使用**明确标注的演示模式**：实际经过 Pi Core 的多轮执行和工具调用，但模型回复及营销指标是固定示例，不调用大模型、不消耗模型额度。
+4. 在「模型与设置」添加自己的模型连接，填写 API URL、模型 ID 和 API Key，保存后测试连接。
+5. 编辑 Agent，把模型连接切换为新配置，保存后新建会话，即可使用真实模型。
+
+真实模式支持 OpenAI Chat Completions 兼容协议、Anthropic Messages 协议和 OpenRouter。走的是 pi-ai 的 `streamSimple`，所以「推理档位」这一个 Agent 设置在两类后端上都能生效，由 SDK 映射成各家的具体参数。网关需同时支持流式输出和工具调用。模型 ID 请填写你的账户实际可用的 ID。OpenAI 使用 `https://api.openai.com/v1`；Anthropic 使用 `https://api.anthropic.com`；OpenRouter 使用 `https://openrouter.ai/api/v1`。选择 OpenRouter 协议时，模型 ID 输入框会加载 OpenRouter 的模型目录供选择，选中后自动带出上下文窗口；目录只是候选项，仍可直接输入任意模型 ID。尚未实现 Responses 专属模型或 OAuth 登录。
+
+## 3. 已实现的功能
+
+| 模块         | 功能                                                                                                                                                              |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Agent 构建   | 创建、编辑、删除；系统提示词；模型；Skill、工具、MCP、子 Agent 绑定；温度、输出长度、最大轮数、超时                                                               |
+| Agent Skills | 上传单个 `.md` 或 ZIP；校验 YAML 元数据；保留目录和资源；查看、下载、删除；按需加载                                                                               |
+| 工具集成     | 内置计算器、当前时间、明确标注的示例指标；配置 HTTP API 和 JSON Schema；Bearer 认证；调用确认                                                                     |
+| MCP          | Streamable HTTP / SSE；Bearer 或 OAuth 2.1 授权；连接测试；工具发现；工具白名单；实际工具调用                                                                     |
+| 外部调用     | API Key（哈希存储、Agent 作用域、限流、吊销）；一步式发起运行；SSE 流式返回；请求幂等                                                                             |
+| 记忆         | 工作空间记忆、Agent 专属记忆；手动管理；关键词检索；Agent 可写入、更新与停用（同名自动合并）                                                                      |
+| 会话         | 创建、继续、重命名、归档、删除、JSON 导出；消息持久化；运行状态恢复查看                                                                                           |
+| 运行         | Pi Core Agent loop；流式响应；运行中插话与排队；工具结果；人工确认（可带理由、可设免审批白名单、单独超时）；子 Agent 委派；停止；超时；轮数上限；token 与成本计数 |
+| 上下文管理   | 用 Pi Core 的 token 估算判断阈值；超限时把早前对话压成滚动摘要保留在系统提示词，而不是直接丢弃                                                                    |
+| 模型能力     | 提示词缓存（短期/长期）；失败重试；统一推理档位（off→max，跨 OpenAI 与 Anthropic）；模型能力声明（推理、图片）                                                    |
+| 工作空间     | 登录后创建与切换；所有者、编辑者、查看者；服务端成员校验；资源和文件按工作空间隔离                                                                                |
+| 本地持久化   | SQLite；Skill 文件；模型与连接密钥加密；运行事件和工具操作记录；资源版本历史与回滚；操作审计                                                                      |
+
+「就绪 / 草稿」是 Agent 的管理标签；草稿也可以试运行。模型 token 计数来自上游 usage；本项目不计算模型费用。
+
+## 4. 使用标准 Agent Skills
+
+单文件可以直接上传 `SKILL.md`。包含参考资料或脚本时，上传 ZIP，内容示例：
+
+```text
+campaign-analysis/
+  SKILL.md
+  references/metrics.md
+  assets/report-template.md
+  scripts/analyze.py
+```
+
+`SKILL.md` 示例：
+
+```markdown
+---
+name: campaign-analysis
+description: 分析营销活动表现，核对指标口径并给出可验证的优化建议。
+metadata:
+  version: "1.0.0"
+---
+
+先确认活动目标、时间范围、归因窗口和转化定义。
+按需读取 references/metrics.md 中的指标口径。
+通过已授权工具读取真实数据；没有数据时说明缺口。
+分别列出事实、假设、建议，以及下一步验证方法。
+```
+
+ZIP 根目录名需与 `name` 一致。每包只包含一个 `SKILL.md`；上限为压缩文件 4 MB、解压总计 8 MB、80 个文件、每个文件 1 MB；`SKILL.md` 最大 120 KB。
+
+上传后，在 Agent 的 Skills 页签中勾选并保存。模型首先获得技能名称和描述，匹配任务后通过 `load_skill` 加载正文，通过 `read_skill_file` 读取引用文件。二进制资产可保存和下载，目前不会作为图片或多模态输入送入模型。
+
+`allowed-tools`、`compatibility` 等元数据会保留；**技能文本不能自行授予工具权限**。依赖特定 IDE、宿主机路径、联网命令或特定工具名称的 Skill 需要适配本项目的运行环境。
+
+脚本支持通过已配置的隔离执行服务运行：在「模型与设置」填写服务地址和认证信息后，Agent 获得 `run_skill_script` 工具，每次执行均需确认。项目**不直接执行上传文件中的宿主机 shell 命令**，也不附带 Docker 执行服务；接口约定和接入方法见 [docs/SANDBOX.md](docs/SANDBOX.md)。不需要脚本的 Skills 无需配置此项。
+
+同名技能需先从 Agent 解除绑定并删除，再上传替换版本。当前版本记录元数据与内容摘要，未实现多版本并存和自动升级。
+
+## 5. 连接业务 API 与 MCP
+
+HTTP 工具支持 GET、POST、PUT、PATCH、DELETE：GET 将模型生成的参数放入查询字符串，其余方法发送 JSON。工具参数必须使用根类型为 `object` 的 JSON Schema。凭证填写在独立 Bearer Token 字段中；额外请求头仅用于非敏感字段。需要其他鉴权方式、参数重组、OAuth 刷新或签名的业务服务，可以通过自己的 API 适配层或 MCP 服务接入。
+
+外部写入建议保留默认的「调用前确认」。会话会显示实际工具名称和参数；确认后才执行。HTTP 工具携带 `X-Idempotency-Key`；是否真正去重取决于你的业务接口是否实现该约定。
+
+MCP 支持远程 HTTP / SSE 工具服务。先保存连接、测试并发现工具，再选择允许使用的工具，最后绑定到 Agent。
+
+认证方式有三种：无认证、Bearer Token、OAuth 2.1。选择 OAuth 后保存连接，在列表里点「授权」会打开授权服务器页面，完成后凭证加密落库并由 SDK 自动续期；支持动态客户端注册与 PKCE。授权回调地址是 `/api/mcp/oauth/callback`，`state` 绑定工作空间与连接且 10 分钟过期。
+
+未实现 stdio 进程启动与 resources/prompts 功能；stdio MCP 需要你提供 HTTP 桥接。
+
+## 5.1 从外部系统调用 Agent
+
+在「模型与设置」创建 API Key，明文只在创建时显示一次，库中只存哈希。Key 可以限定为只能访问指定 Agent，也可以设置有效期，随时吊销。
+
+```bash
+# 发起一次运行，直接以 SSE 流式返回全过程
+curl -N -X POST "http://127.0.0.1:3008/api/agents/<agentId>/runs?stream=1" \
+  -H "Authorization: Bearer pi_xxx" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: your-unique-key" \
+  -d '{"input":"帮我分析这周的投放数据"}'
+```
+
+去掉 `?stream=1` 则立即返回 `{runId, sessionId}`，之后用 `GET /api/runs/<runId>/events` 订阅，断线可用 `Last-Event-ID` 或 `?after=` 续传。带上 `Idempotency-Key` 时，同一个 key 会返回同一个 runId 而不是重复发起。
+
+Bearer 请求不做 Origin 校验（CSRF 只对浏览器 Cookie 有意义），但每个 Key 每分钟限 60 次请求。需要工具审批的运行会停在 `awaiting_approval`：要么在 Agent 的「审批」页把该工具加入免审批白名单，要么由你的系统调用审批接口决策。
+
+## 6. 连接本地模型或本地 MCP
+
+默认只允许连接公网服务。复制 `.env.example` 为 `.env`，显式允许本地主机，例如：
+
+```dotenv
+HOST=127.0.0.1
+PORT=3008
+DATA_DIR=./data
+ALLOW_PRIVATE_INTEGRATIONS=true
+PRIVATE_INTEGRATION_HOSTS=localhost,127.0.0.1
+```
+
+修改 `.env` 后重启应用。需要访问内网服务时，把确切主机名加入白名单，不支持通配符。可使用提供 OpenAI 兼容接口且支持工具调用的本地模型服务。当前模型连接要求非空 API Key；若本地服务不验证认证，可填写它允许的占位值。
+
+## 7. 数据、账号与备份
+
+运行数据保存在 `data/`（可通过 `DATA_DIR` 修改）：
+
+- `studio.sqlite` 及其 WAL 文件：账户、工作空间、Agent、会话、记忆、运行与操作记录。
+- `.encryption-key`：本机生成的主密钥，用于 AES-256-GCM 加密模型和连接凭证。
+- `skills/`：按工作空间和技能 ID 保存的技能包文件。
+
+**先停止服务，再备份整个数据目录，包括主密钥。** 恢复时也恢复整个目录。主密钥丢失后，已保存的 API Key 无法解密。磁盘整体保护仍由你的操作系统负责；消息、提示词、工具输入输出并未全盘加密。
+
+默认关闭开放注册。所有者可以在设置中创建或添加成员；已有用户加入工作空间时不会修改其原有密码。所有工作空间成员可读取本空间资源与历史，编辑者可构建和运行 Agent，只有所有者可管理模型凭证、连接和成员。
+
+本地使用保持 `HOST=127.0.0.1`。同一个数据目录只运行一个服务实例。若服务异常退出并出现陈旧锁提示，确认没有任何实例在使用该目录后，再删除其中的 `.server-lock`。服务重启会把未完成运行标为中断，不会自动重放外部动作。
+
+## 8. 验证与开发
+
+```bash
+npm test
+npm run check
+npm run build
+npm run smoke
+```
+
+集成测试覆盖：登录与权限、跨工作空间访问拒绝、密钥加密、Pi Core 多轮工具执行、会话保存、标准 Skill 包校验、模型协议适配、MCP 发现与调用、工具确认和拒绝、确认期间权限撤销、取消运行、引用文件加载、记忆写入、异常会话修复。
+
+真实协议适配使用本地 HTTP 测试服务验证；没有使用用户模型密钥，也没有向实际广告平台发送请求。Anthropic 适配已通过类型检查和构建，但未连接真实账户验收。构建版本另有首次启动、静态资源、SSE 和服务重启后数据恢复的端到端接口检查。当前环境未完成浏览器逐项点击和视觉验收。
+
+主要代码：
+
+| 路径                | 职责                                           |
+| ------------------- | ---------------------------------------------- |
+| `src/`              | React + TypeScript 中文管理界面                |
+| `server/runtime.ts` | Pi Core 运行、工具映射、确认、记忆、事件持久化 |
+| `server/skills.ts`  | Agent Skills 解析、ZIP 校验、文件读写          |
+| `server/mcp.ts`     | MCP 官方客户端接入                             |
+| `server/api.ts`     | API 路由与权限检查                             |
+| `server/store.ts`   | SQLite 模型、租户查询、加密                    |
+| `server/network.ts` | 外部请求、地址检查、DNS 绑定                   |
+| `tests/`            | 集成测试                                       |
+| `docs/`             | 架构、API 与脚本执行服务约定                   |
+
+## 9. 用于正式多租户 SaaS 时
+
+Pi Core 负责模型与工具循环；本项目补上了工作空间、身份、持久化和运行管理。它是可运行的本地产品基础，并非已经完成生产隔离认证的平台。
+
+已经具备的：API Key 与作用域、请求幂等、按 Key 限流、操作审计、资源版本与回滚、工具执行幂等账本、提示词缓存与重试、上下文摘要压缩、运行中插话。
+
+正式 SaaS 仍需要按业务补齐：你的 SSO / 租户身份映射、密钥托管、队列与独立 Worker、每租户 token 配额与熔断、持久化的跨实例锁、审计保留与导出策略、数据保留策略及监控。工作空间当前属于应用层隔离，不是进程或容器隔离。运行状态放在内存 `liveRuns`，重启会中断进行中的运行与待批审批。记忆使用文本和关键词检索；尚未实现向量库或 RAG 知识库。评测（数据集、回归对比）尚未实现。图片输入已有模型能力开关，但前端上传链路尚未接通。Pi Core 的 telemetry、跨会话搜索与 harness 内置工具集仍未接入。大量历史记录需要分页和上下文预算改进。
+
+架构说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。API 概览见 [docs/API.md](docs/API.md)。
+
+## 10. 版本与参考
+
+Pi Agent Core 与 Pi AI 固定为 `0.85.1`，使用该版本的真实 `Agent`、`StreamFn`、工具执行与事件 API，不依赖 Pi CLI。依赖由锁文件固定。升级 SDK 前请运行协议和工具回归测试。
+
+- [Pi SDK 文档](https://pi.dev/docs/latest/sdk)
+- [Pi 官方仓库](https://github.com/earendil-works/pi)
+- [Agent Skills 规范](https://agentskills.io/specification)
+- [Agent Skills 客户端集成](https://agentskills.io/client-implementation/adding-skills-support)
+- [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk)
+
+第三方组件的许可证见 `THIRD_PARTY_NOTICES.txt` 和安装后的各依赖目录。

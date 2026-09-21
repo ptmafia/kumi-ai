@@ -1,0 +1,76 @@
+# API 概览
+
+前缀 `/api`，JSON 请求与响应。认证有两种：
+
+- **登录 cookie**（管理界面）：工作空间请求带 `x-workspace-id`。该头只是工作空间选择，服务端必须同时验证登录用户的成员关系。
+- **API Key**（外部系统）：`Authorization: Bearer pi_...`。Key 自带工作空间、角色与 Agent 作用域，不需要 `x-workspace-id`。Bearer 请求跳过 Origin 校验（CSRF 只对浏览器 Cookie 有意义），但受每分钟 60 次的限流。
+
+| 方法                 | 路径                         | 用途                                     |
+| -------------------- | ---------------------------- | ---------------------------------------- |
+| GET                  | /auth/status                 | 是否需要初始化及当前用户                 |
+| POST                 | /auth/setup                  | 首次创建账户：name、email、password      |
+| POST                 | /auth/login                  | email、password                          |
+| POST                 | /auth/logout                 | 退出                                     |
+| POST                 | /auth/signup                 | 仅 ALLOW_SIGNUP=true 时开放              |
+| GET                  | /bootstrap                   | 当前用户、工作空间、资源与最近会话、运行 |
+| POST                 | /workspaces                  | 创建工作空间：name                       |
+| GET / POST           | /members                     | 所有者读取 / 添加成员                    |
+| DELETE               | /members/:userId             | 所有者移除成员                           |
+| PATCH                | /settings                    | 所有者配置脚本隔离服务                   |
+| GET / POST           | /resources                   | 读取 / 创建资源                          |
+| GET / PUT / DELETE   | /resources/:id               | 读取 / 更新 / 删除资源                   |
+| POST                 | /skills                      | filename + base64 上传 Skill             |
+| GET                  | /skills/example              | 下载示例 SKILL.md                        |
+| GET                  | /skills/:id/content?path=…   | 读取技能文件文本                         |
+| GET                  | /skills/:id/file?path=…      | 下载技能文件                             |
+| GET                  | /skills/:id/download         | 下载完整技能 ZIP                         |
+| POST                 | /mcp/:id/discover            | 初始化 MCP、发现工具                     |
+| POST                 | /providers/:id/test          | 对配置的模型发起小型真实请求             |
+| POST                 | /sessions                    | 用 agentId 创建会话                      |
+| GET / PATCH / DELETE | /sessions/:id                | 读取、重命名或归档、删除                 |
+| GET                  | /sessions/:id/export         | JSON 导出                                |
+| POST                 | /sessions/:id/runs           | input 字符串开始运行，返回 runId         |
+| GET                  | /runs/:id                    | 运行状态、快照、工具操作记录             |
+| GET                  | /runs/:id/events?after=…     | SSE 事件流，可按事件序号重连             |
+| POST                 | /runs/:id/cancel             | 停止运行                                 |
+| POST                 | /actions/:id/decision        | approved 布尔值确认或拒绝，可带 reason   |
+| POST                 | /agents/:id/runs             | 一步式发起运行，`?stream=1` 直接回 SSE   |
+| POST                 | /agents/:id/auto-approve     | 把工具加入或移出免审批白名单             |
+| GET / POST           | /api-keys                    | 列出、创建 API Key（明文只回一次）       |
+| DELETE               | /api-keys/:id                | 吊销 API Key                             |
+| GET                  | /resources/:id/versions      | 列出资源修改历史                         |
+| POST                 | /resources/:id/rollback      | 回滚到指定 version                       |
+| POST                 | /mcp/:id/authorize           | 发起 MCP OAuth，返回授权跳转地址         |
+| GET                  | /mcp/oauth/callback          | OAuth 回调，用 state + code 换取 token   |
+| GET                  | /audit?limit=&before=        | 操作审计日志，仅所有者                   |
+| GET                  | /providers/openrouter/models | OpenRouter 模型目录，仅所有者            |
+
+创建资源格式为 `{ "kind": "agent|tool|mcp|memory|provider", "name": "名称", "data": {…}, "secret": "可选密钥" }`。精确字段和范围以 `server/store.ts` 中的 Zod schema、`shared/types.ts` 为准。Skills 必须通过上传接口创建。
+
+省略 secret 表示保持原密钥；显式传空字符串表示清除。读取只返回 hasSecret，不返回原文或密文。模型、工具和 MCP 的创建及修改仅允许所有者。
+
+主要 SSE 事件包括 run_started、turn_started、assistant_started、text_delta、message_saved、tool_started、tool_finished、approval_required、approval_decided、skill_loaded、memory_saved、memory_forgotten、subagent_finished、steered、context_compacted、context_trimmed、run_finished。事件 id 单调递增且保存在数据库中。
+
+`approval_required` 带 `actionId`、`name`（展示名）、`tool`（内部工具名，用于加白名单）、`agentId` 和 `args`。
+
+`context_compacted` 表示早前对话被压成摘要保留，带 `droppedMessages` 与 `summaryChars`；只有在摘要生成不可用（演示模式或模型报错）时才会退回 `context_trimmed`，即真正丢弃。
+
+`/runs/:id/steer` 的 `steer` 会在当前这步之后进入本轮，`followUp` 排到整次任务收尾之后；运行已结束时返回 409。
+
+错误返回 `{ "error": "说明" }`。跨空间资源返回 404，没有工作空间成员身份返回 403，未登录返回 401，并发运行和仍被引用的资源删除返回 409。工具返回的业务错误也会作为模型可见的工具结果保存。
+
+### 外部调用
+
+```bash
+curl -N -X POST "http://127.0.0.1:3008/api/agents/<agentId>/runs?stream=1" \
+  -H "Authorization: Bearer pi_xxx" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: your-unique-key" \
+  -d '{"input":"帮我分析这周的投放数据"}'
+```
+
+带 `Idempotency-Key` 时同一个 key 返回同一个 runId（`reused: true`），不会重复发起。去掉 `?stream=1` 返回 `{runId, sessionId}`，之后订阅 `/runs/:id/events`。
+
+需要审批的工具会让运行停在 `awaiting_approval`。外部调用场景下，把工具加入 Agent 的 `autoApprove` 白名单，或由你的系统调 `/actions/:id/decision`。
+
+仍未提供 CORS 与 Webhook 回调。集成现有系统时可以复用 runtime；不要把来自客户端的 tenantId 直接当作授权。

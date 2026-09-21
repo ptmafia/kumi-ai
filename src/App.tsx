@@ -1,0 +1,383 @@
+import { useState, useEffect } from "react";
+import {
+  Bot,
+  MessageSquare,
+  BookOpen,
+  Wrench,
+  Plug,
+  Brain,
+  Settings as SettingsIcon,
+  Layers,
+  ChevronDown,
+  ChevronRight,
+  Plus,
+  LogOut,
+  Loader2,
+} from "lucide-react";
+import {
+  SidebarProvider,
+  Sidebar,
+  SidebarHeader,
+  SidebarContent,
+  SidebarFooter,
+  SidebarMenu,
+  SidebarMenuItem,
+  SidebarMenuButton,
+  SidebarInset,
+  SidebarTrigger,
+  useSidebar,
+} from "@/components/ui/sidebar";
+import { Input } from "@/components/ui/input";
+import { Toaster } from "@/components/ui/sonner";
+import { toast } from "sonner";
+import { Button, Modal, Field, Submit, Empty } from "@/components/common";
+import Auth from "@/components/Auth";
+import Dashboard from "@/components/Dashboard";
+import AgentEditor from "@/components/AgentEditor";
+import { Skills, Connections, Memories } from "@/components/Resources";
+import Conversations from "@/components/Conversations";
+import Settings from "@/components/Settings";
+import { api, post, setWorkspace, workspaceId } from "./api";
+import type { Bootstrap } from "../shared/types";
+
+const nav = [
+  { key: "agents", label: "Agent 构建", icon: Bot },
+  { key: "sessions", label: "会话管理", icon: MessageSquare },
+  { key: "skills", label: "Agent Skills", icon: BookOpen },
+  { key: "tools", label: "工具集成", icon: Wrench },
+  { key: "mcp", label: "MCP 连接", icon: Plug },
+  { key: "memory", label: "记忆管理", icon: Brain },
+];
+export default function App() {
+  const [data, setData] = useState<Bootstrap | null>(null),
+    [auth, setAuth] = useState<any>(null),
+    [loading, setLoading] = useState(true),
+    [error, setError] = useState(""),
+    [route, setRoute] = useState(() => location.hash.slice(1).split("/")),
+    [workspaceOpen, setWorkspaceOpen] = useState(false),
+    [newName, setNewName] = useState(""),
+    [creating, setCreating] = useState(false);
+  const view = route[0] || "agents",
+    selectedId = route[1] || "";
+  const navigate = (v: string, id = "") => {
+    location.hash = v + (id ? "/" + id : "");
+  };
+  const refresh = async () => {
+    try {
+      const r = await api<Bootstrap>("/bootstrap");
+      setData(r);
+      setWorkspace(r.workspace.id);
+      setError("");
+    } catch (e: any) {
+      if (e.status === 403 && workspaceId) {
+        setWorkspace("");
+        const r = await api<Bootstrap>("/bootstrap");
+        setData(r);
+        setWorkspace(r.workspace.id);
+      } else if (e.status === 401) {
+        setData(null);
+        const status = await api("/auth/status");
+        setAuth(status);
+      } else throw e;
+    }
+  };
+  const init = async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const a = await api("/auth/status");
+      setAuth(a);
+      if (a.user) await refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  };
+  useEffect(() => {
+    void init();
+    const fn = () => setRoute(location.hash.slice(1).split("/"));
+    window.addEventListener("hashchange", fn);
+    return () => window.removeEventListener("hashchange", fn);
+  }, []);
+  const start = async (aid: string) => {
+    try {
+      const s = await post("/sessions", { agentId: aid });
+      await refresh();
+      navigate("sessions", s.id);
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+  if (loading)
+    return (
+      <div className="boot">
+        <div className="brandmark">π</div>
+        <Loader2 className="spin" size={20} />
+        <p>正在打开 Pi Studio…</p>
+      </div>
+    );
+  if (!data)
+    return (
+      <>
+        <Toaster richColors position="top-right" />
+        {error ? (
+          <Empty title="暂时无法连接本地服务" description={error}>
+            <Button onClick={init}>重新连接</Button>
+          </Empty>
+        ) : (
+          <Auth
+            setup={!!auth?.setupRequired}
+            done={() => {
+              setWorkspace("");
+              void init();
+            }}
+          />
+        )}
+      </>
+    );
+  const currentLabel =
+    view === "agent"
+      ? "Agent 配置"
+      : view === "settings"
+        ? "模型与设置"
+        : nav.find((x) => x.key === view)?.label || "Agent 构建";
+  return (
+    <SidebarProvider
+      style={{ "--sidebar-width": "236px" } as React.CSSProperties}
+    >
+      <Sidebar>
+        <SidebarHeader className="p-0">
+          <div className="brand">
+            <span className="brandmark">π</span>
+            <div>
+              Pi Studio<small>AGENT WORKSPACE</small>
+            </div>
+          </div>
+          <button
+            className="workspace-button"
+            onClick={() => setWorkspaceOpen(true)}
+          >
+            <Layers size={19} />
+            <div>
+              <strong>{data.workspace.name}</strong>
+              <small>
+                {
+                  { owner: "所有者", editor: "编辑者", viewer: "查看者" }[
+                    data.workspace.role
+                  ]
+                }{" "}
+                · 本地工作空间
+              </small>
+            </div>
+            <ChevronDown size={14} className="ml-auto" />
+          </button>
+        </SidebarHeader>
+        <SidebarContent className="px-3">
+          <div className="nav-label">工作台</div>
+          <SidebarMenu>
+            {nav.map((n) => (
+              <NavigationButton
+                key={n.key}
+                active={
+                  view === n.key || (view === "agent" && n.key === "agents")
+                }
+                onClick={() => navigate(n.key)}
+              >
+                <n.icon size={18} />
+                <span>{n.label}</span>
+                {n.key === "agents" && (
+                  <span className="nav-count">
+                    {data.resources.filter((r) => r.kind === "agent").length}
+                  </span>
+                )}
+              </NavigationButton>
+            ))}
+          </SidebarMenu>
+          <div className="nav-label">工作空间</div>
+          <SidebarMenu>
+            <NavigationButton
+              active={view === "settings"}
+              onClick={() => navigate("settings")}
+            >
+              <SettingsIcon size={18} />
+              模型与设置
+            </NavigationButton>
+          </SidebarMenu>
+        </SidebarContent>
+        <SidebarFooter className="p-0">
+          <div className="side-footer">
+            <strong>Pi Core</strong> · Agent runtime
+            <br />
+            <span>你的工具，你的工作流。</span>
+          </div>
+          <div className="side-user">
+            <div className="avatar">{data.user.name[0]}</div>
+            <div>
+              <strong>{data.user.name}</strong>
+              <small>本地账户</small>
+            </div>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="ml-auto text-slate-400 hover:text-white hover:bg-slate-700"
+              aria-label="退出登录"
+              onClick={async () => {
+                await post("/auth/logout");
+                setData(null);
+                await init();
+              }}
+            >
+              <LogOut size={16} />
+            </Button>
+          </div>
+        </SidebarFooter>
+      </Sidebar>
+      <SidebarInset className="min-w-0 bg-background">
+        <header className="topbar">
+          <SidebarTrigger className="mobile-only" />
+          <div className="breadcrumb">
+            工作空间
+            <ChevronRight size={13} />
+            <strong>{currentLabel}</strong>
+          </div>
+          <div className="topbar-right">
+            <span className="workspace-pill">{data.workspace.name}</span>
+            <span className="avatar">{data.user.name[0]}</span>
+          </div>
+        </header>
+        {view === "agent" ? (
+          <AgentEditor
+            key={selectedId}
+            agentId={selectedId || "new"}
+            data={data}
+            navigate={navigate}
+            refresh={refresh}
+            run={start}
+          />
+        ) : view === "sessions" ? (
+          <Conversations
+            key={data.workspace.id}
+            data={data}
+            sessionId={selectedId}
+            navigate={navigate}
+            refresh={refresh}
+            run={start}
+          />
+        ) : view === "skills" ? (
+          <Skills data={data} refresh={refresh} />
+        ) : view === "tools" || view === "mcp" ? (
+          <Connections
+            key={view + data.workspace.id}
+            kind={view === "tools" ? "tool" : "mcp"}
+            data={data}
+            refresh={refresh}
+          />
+        ) : view === "memory" ? (
+          <Memories data={data} refresh={refresh} />
+        ) : view === "settings" ? (
+          <Settings key={data.workspace.id} data={data} refresh={refresh} />
+        ) : (
+          <Dashboard data={data} navigate={navigate} run={start} />
+        )}
+      </SidebarInset>
+      <Modal
+        open={workspaceOpen}
+        onClose={() => setWorkspaceOpen(false)}
+        title="工作空间"
+        description="每个工作空间独立保存 Agent、凭证、记忆与会话。"
+      >
+        <div className="form-section">
+          <div className="workspace-list">
+            {data.workspaces.map((w) => (
+              <button
+                className={
+                  "workspace-choice " +
+                  (w.id === data.workspace.id ? "active" : "")
+                }
+                key={w.id}
+                onClick={async () => {
+                  setWorkspace(w.id);
+                  try {
+                    await refresh();
+                    navigate("agents");
+                    setWorkspaceOpen(false);
+                  } catch (e) {
+                    toast.error((e as Error).message);
+                  }
+                }}
+              >
+                <Layers size={18} />
+                <span>{w.name}</span>
+                <span className="tag ml-auto">
+                  {
+                    { owner: "所有者", editor: "编辑者", viewer: "查看者" }[
+                      w.role
+                    ]
+                  }
+                </span>
+              </button>
+            ))}
+          </div>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setCreating(true);
+              try {
+                const w = await post("/workspaces", { name: newName });
+                setWorkspace(w.id);
+                await refresh();
+                navigate("agents");
+                setWorkspaceOpen(false);
+                setNewName("");
+              } catch (e) {
+                toast.error((e as Error).message);
+              } finally {
+                setCreating(false);
+              }
+            }}
+          >
+            <Field label="创建新的工作空间">
+              <Input
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                required
+                maxLength={60}
+                placeholder="工作空间名称"
+              />
+            </Field>
+            <div className="form-actions">
+              <Submit busy={creating} label="创建工作空间" />
+            </div>
+          </form>
+        </div>
+      </Modal>
+      <Toaster richColors position="top-right" />
+    </SidebarProvider>
+  );
+}
+function NavigationButton({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  const { setOpenMobile } = useSidebar();
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton
+        isActive={active}
+        className="h-11 px-3 text-[14px] gap-3"
+        onClick={() => {
+          onClick();
+          setOpenMobile(false);
+        }}
+      >
+        {children}
+      </SidebarMenuButton>
+    </SidebarMenuItem>
+  );
+}

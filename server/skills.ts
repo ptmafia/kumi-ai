@@ -1,0 +1,245 @@
+import { Unzip, UnzipInflate, zipSync } from "fflate";
+import { parseDocument } from "yaml";
+import { mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { join, dirname } from "node:path";
+import {
+  dataDir,
+  db,
+  fail,
+  resource,
+  resources,
+  addResource,
+  sha,
+  type Context,
+} from "./store";
+import type { SkillConfig } from "../shared/types";
+
+export function safePath(path: string) {
+  const p = path.replaceAll("\\", "/");
+  if (
+    !p ||
+    p.startsWith("/") ||
+    p.includes("\0") ||
+    p.includes(":") ||
+    p.split("/").some((x) => x === ".." || x === "." || !x) ||
+    p.length > 240
+  )
+    fail(400, "技能包包含不安全的文件路径");
+  return p;
+}
+export function parseSkill(text: string) {
+  const normalized = text.replace(/^\uFEFF/, "").replaceAll("\r\n", "\n");
+  const match = normalized.match(/^---\n([\s\S]*?)\n---(?:\n|$)([\s\S]*)$/);
+  if (!match)
+    fail(
+      400,
+      "SKILL.md 需要以 YAML frontmatter 开头，包含 name 和 description",
+    );
+  const doc = parseDocument(match![1], { uniqueKeys: true });
+  if (doc.errors.length) fail(400, "SKILL.md 的 YAML 格式不正确");
+  const meta = doc.toJS({ maxAliasCount: 20 });
+  if (!meta || typeof meta !== "object" || Array.isArray(meta))
+    fail(400, "技能元信息必须是对象");
+  if (
+    typeof meta.name !== "string" ||
+    !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(meta.name) ||
+    meta.name.length > 64
+  )
+    fail(400, "技能 name 需为 1–64 位小写字母、数字和单个连字符");
+  if (
+    typeof meta.description !== "string" ||
+    !meta.description.trim() ||
+    meta.description.length > 1024
+  )
+    fail(400, "技能 description 需为 1–1024 个字符");
+  if (
+    meta.compatibility &&
+    (typeof meta.compatibility !== "string" || meta.compatibility.length > 500)
+  )
+    fail(400, "compatibility 不能超过 500 个字符");
+  if (meta["allowed-tools"] && typeof meta["allowed-tools"] !== "string")
+    fail(400, "allowed-tools 必须为字符串");
+  if (
+    meta.metadata &&
+    (typeof meta.metadata !== "object" ||
+      Array.isArray(meta.metadata) ||
+      !Object.values(meta.metadata).every((x) => typeof x === "string"))
+  )
+    fail(400, "metadata 的值必须为字符串");
+  if (!match![2].trim()) fail(400, "请补充技能正文");
+  return {
+    name: meta.name,
+    description: meta.description,
+    body: match![2].trim(),
+    frontmatter: meta,
+  };
+}
+export function unpackSkill(filename: string, bytes: Uint8Array) {
+  if (bytes.length > 4 * 1024 * 1024) fail(400, "技能包上传上限为 4 MB");
+  let files: Record<string, Uint8Array> = Object.create(null);
+  if (filename.toLowerCase().endsWith(".md")) files["SKILL.md"] = bytes;
+  else if (filename.toLowerCase().endsWith(".zip")) {
+    let total = 0,
+      count = 0,
+      error: Error | undefined;
+    const unzip = new Unzip((file) => {
+      if (
+        file.name.endsWith("/") ||
+        file.name.startsWith("__MACOSX/") ||
+        file.name.endsWith("/.DS_Store")
+      )
+        return;
+      let name: string;
+      try {
+        name = safePath(file.name);
+      } catch (e) {
+        error = e as Error;
+        file.terminate();
+        return;
+      }
+      if (++count > 80) {
+        error = new Error("一个技能包最多包含 80 个文件");
+        file.terminate();
+        return;
+      }
+      // Enforce limits on decompressed chunks, not untrusted ZIP metadata.
+      const chunks: Uint8Array[] = [];
+      let fileSize = 0;
+      file.ondata = (err, chunk, final) => {
+        if (error) return;
+        if (err) {
+          error = err;
+          return;
+        }
+        fileSize += chunk.length;
+        total += chunk.length;
+        if (fileSize > 1024 * 1024 || total > 8 * 1024 * 1024) {
+          error = new Error(
+            "解压后单文件不能超过 1 MB，整个技能包不能超过 8 MB",
+          );
+          file.terminate();
+          return;
+        }
+        chunks.push(chunk);
+        if (final) {
+          if (files[name!]) {
+            error = new Error("技能包包含重复文件");
+            return;
+          }
+          files[name!] = Buffer.concat(chunks);
+        }
+      };
+      file.start();
+    });
+    unzip.register(UnzipInflate);
+    for (let offset = 0; offset < bytes.length && !error; offset += 16384)
+      unzip.push(
+        bytes.subarray(offset, offset + 16384),
+        offset + 16384 >= bytes.length,
+      );
+    if (error) fail(400, error.message);
+  } else fail(400, "请上传 SKILL.md 或 ZIP 技能包");
+  const roots = Object.keys(files).filter(
+    (p) => p === "SKILL.md" || p.endsWith("/SKILL.md"),
+  );
+  if (roots.length !== 1) fail(400, "每个技能包需要且只能包含一个 SKILL.md");
+  const root = roots[0].slice(0, -"SKILL.md".length);
+  if (root) {
+    const scoped: typeof files = Object.create(null);
+    for (const [p, content] of Object.entries(files))
+      if (p.startsWith(root)) scoped[safePath(p.slice(root.length))] = content;
+      else fail(400, "所有文件必须放在技能根目录内");
+    files = scoped;
+  }
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(files["SKILL.md"]);
+  } catch {
+    fail(400, "SKILL.md 必须使用 UTF-8 编码");
+  }
+  if (files["SKILL.md"].length > 120_000)
+    fail(400, "SKILL.md 正文过长，请将参考资料拆分到 references/");
+  const meta = parseSkill(text);
+  if (root && root.split("/").filter(Boolean).at(-1) !== meta.name)
+    fail(400, "技能包目录名必须与 frontmatter 的 name 一致");
+  return { meta, files };
+}
+const media = (name: string) =>
+  /\.(md|txt|csv|json|ya?ml|py|js|ts|sh|html|css|sql)$/i.test(name)
+    ? "text/plain"
+    : /\.png$/i.test(name)
+      ? "image/png"
+      : /\.jpe?g$/i.test(name)
+        ? "image/jpeg"
+        : "application/octet-stream";
+export function importSkill(ctx: Context, filename: string, bytes: Uint8Array) {
+  const { meta, files } = unpackSkill(filename, bytes);
+  if (resources(ctx, "skill").some((s) => s.name === meta.name))
+    fail(409, "已有同名技能。请先移除旧版本，或使用新的技能名称");
+  const config: SkillConfig = {
+    description: meta.description,
+    body: meta.body,
+    frontmatter: meta.frontmatter,
+    files: Object.entries(files).map(([path, b]) => ({
+      path,
+      size: b.length,
+      type: media(path),
+    })),
+    version: String(meta.frontmatter.metadata?.version || "1.0"),
+    digest: sha(
+      Buffer.concat(
+        Object.keys(files)
+          .sort()
+          .flatMap((p) => [Buffer.from(p), Buffer.from(files[p])]),
+      ),
+    ),
+  };
+  const r = addResource(ctx, "skill", meta.name, config);
+  try {
+    for (const [p, b] of Object.entries(files)) {
+      const target = join(
+        dataDir,
+        "skills",
+        ctx.workspaceId,
+        r.id,
+        safePath(p),
+      );
+      mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
+      writeFileSync(target, b, { mode: 0o600 });
+    }
+  } catch (e) {
+    db.prepare("DELETE FROM resources WHERE id=? AND workspaceId=?").run(
+      r.id,
+      ctx.workspaceId,
+    );
+    rmSync(join(dataDir, "skills", ctx.workspaceId, r.id), {
+      recursive: true,
+      force: true,
+    });
+    throw e;
+  }
+  return r;
+}
+export function skillFile(ctx: Context, sid: string, path: string) {
+  const s = resource(ctx, sid, "skill");
+  const p = safePath(path);
+  const f = s.data.files.find((x: any) => x.path === p);
+  if (!f) fail(404, "技能文件不存在");
+  return {
+    bytes: readFileSync(join(dataDir, "skills", ctx.workspaceId, sid, p)),
+    type: f.type,
+  };
+}
+export function skillArchive(ctx: Context, sid: string) {
+  const s = resource(ctx, sid, "skill");
+  const files: Record<string, Uint8Array> = {};
+  for (const f of s.data.files)
+    files[`${s.name}/${f.path}`] = skillFile(ctx, sid, f.path).bytes;
+  return zipSync(files);
+}
+export function removeSkillFiles(ctx: Context, sid: string) {
+  rmSync(join(dataDir, "skills", ctx.workspaceId, sid), {
+    recursive: true,
+    force: true,
+  });
+}

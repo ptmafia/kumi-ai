@@ -1,0 +1,851 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { z } from "zod";
+import {
+  db,
+  id,
+  now,
+  resources,
+  resource,
+  addResource,
+  updateResource,
+  validateResource,
+  parse,
+  fail,
+  ApiError,
+  requireEdit,
+  requireOwner,
+  authorize,
+  ownSession,
+  apiKeys,
+  createApiKey,
+  revokeApiKey,
+  requireAgentScope,
+  audit,
+  auditEntries,
+  resourceVersions,
+  rollbackResource,
+  ownRun,
+  workspaces,
+  encrypt,
+  hashPassword,
+  transaction,
+  type Context,
+} from "./store";
+import {
+  getUser,
+  requireUser,
+  bearerToken,
+  requestContext,
+  signUp,
+  signIn,
+  setLogin,
+  logout,
+  limitLogin,
+  accountSchema,
+} from "./auth";
+import { createWorkspace, exampleSkill } from "./seed";
+import {
+  importSkill,
+  skillFile,
+  skillArchive,
+  removeSkillFiles,
+} from "./skills";
+import {
+  createRun,
+  cancelRun,
+  steerRun,
+  decideAction,
+  testProvider,
+  openrouterModels,
+  safeError,
+  liveRuns,
+} from "./runtime";
+import { connectMcp } from "./mcp";
+import { auth as mcpAuth } from "@modelcontextprotocol/sdk/client/auth.js";
+import { oauthProviderFor, takePendingAuth } from "./oauth";
+import { validateUrl, safeHeaders, safeFetch } from "./network";
+import type { Kind } from "../shared/types";
+
+const send = (res: ServerResponse, data: any, status = 200) => {
+  res.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+  });
+  res.end(JSON.stringify(data));
+};
+async function json(req: IncomingMessage, max = 6 * 1024 * 1024) {
+  let size = 0;
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > max) fail(413, "请求内容过大");
+    chunks.push(chunk);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString() || "{}");
+  } catch {
+    fail(400, "请求必须是有效 JSON");
+  }
+}
+function ensureOrigin(req: IncomingMessage) {
+  const origin = req.headers.origin;
+  if (origin) {
+    let u: URL;
+    try {
+      u = new URL(origin);
+    } catch {
+      fail(403, "无效 Origin");
+    }
+    if (u!.host !== req.headers.host) fail(403, "拒绝跨站请求");
+  }
+  if (req.headers["sec-fetch-site"] === "cross-site") fail(403, "拒绝跨站请求");
+}
+function streamRunEvents(
+  ctx: Context,
+  res: ServerResponse,
+  runId: string,
+  after = 0,
+) {
+  res.writeHead(200, {
+    "Content-Type": "text/event-stream",
+    "Cache-Control": "no-cache, no-transform",
+    Connection: "keep-alive",
+    "X-Accel-Buffering": "no",
+  });
+  res.flushHeaders();
+  let cursor = Math.max(0, after);
+  let closed = false;
+  const stop = () => {
+    closed = true;
+    clearInterval(timer);
+    res.end();
+  };
+  const tick = () => {
+    if (closed) return;
+    try {
+      // API-key contexts have no membership row; their access was already
+      // settled when the key resolved, so only re-check cookie sessions.
+      if (!ctx.apiKeyId) authorize(ctx.userId, ctx.workspaceId);
+      const events = db
+        .prepare(
+          "SELECT id,type,data,createdAt FROM events WHERE runId=? AND workspaceId=? AND id>? ORDER BY id LIMIT 300",
+        )
+        .all(runId, ctx.workspaceId, cursor) as any[];
+      for (const e of events) {
+        cursor = e.id;
+        res.write(
+          `id: ${e.id}\ndata: ${JSON.stringify({ id: e.id, type: e.type, data: JSON.parse(e.data), createdAt: e.createdAt })}\n\n`,
+        );
+      }
+      const status = (
+        db.prepare("SELECT status FROM runs WHERE id=?").get(runId) as any
+      )?.status;
+      if (
+        !["running", "awaiting_approval"].includes(status) &&
+        events.length < 300
+      )
+        stop();
+    } catch {
+      stop();
+    }
+  };
+  const timer = setInterval(tick, 180);
+  res.on("close", () => {
+    closed = true;
+    clearInterval(timer);
+  });
+  tick();
+}
+function createSession(ctx: Context, agentId: string, name: string) {
+  const a = resource(ctx, agentId, "agent"),
+    sid = id("session");
+  db.prepare(
+    "INSERT INTO sessions(id,workspaceId,agentId,name,createdAt,updatedAt) VALUES(?,?,?,?,?,?)",
+  ).run(sid, ctx.workspaceId, a.id, name, now(), now());
+  return ownSession(ctx, sid);
+}
+function workspaceData(ctx: Context) {
+  const w = db
+    .prepare("SELECT settings,secret FROM workspaces WHERE id=?")
+    .get(ctx.workspaceId) as any;
+  return {
+    ...JSON.parse(w.settings),
+    hasSandboxKey: !!w.secret,
+    allowPrivateIntegrations: process.env.ALLOW_PRIVATE_INTEGRATIONS === "true",
+  };
+}
+export async function handleApi(req: IncomingMessage, res: ServerResponse) {
+  try {
+    const url = new URL(
+        req.url || "/",
+        `http://${req.headers.host || "localhost"}`,
+      ),
+      parts = url.pathname.slice(5).split("/").filter(Boolean);
+    const method = req.method || "GET";
+    const viaApiKey = !!bearerToken(req);
+    // CSRF only applies to ambient cookie auth; a bearer token is never sent automatically.
+    if (!viaApiKey && !["GET", "HEAD"].includes(method)) ensureOrigin(req);
+    if (parts[0] === "auth") {
+      if (method === "GET" && parts[1] === "status")
+        return send(res, {
+          setupRequired: !db.prepare("SELECT id FROM users LIMIT 1").get(),
+          user: getUser(req) || null,
+          allowSignup: process.env.ALLOW_SIGNUP === "true",
+        });
+      if (
+        method === "POST" &&
+        ["setup", "login", "signup"].includes(parts[1])
+      ) {
+        limitLogin(req);
+        const body = await json(req, 10000);
+        const user =
+          parts[1] === "login"
+            ? signIn(body)
+            : signUp(body, parts[1] === "setup");
+        if (!workspaces(user.id).length)
+          createWorkspace(user.id, "Martech 工作空间");
+        setLogin(res, user.id);
+        return send(res, { user });
+      }
+      if (method === "POST" && parts[1] === "logout") {
+        logout(req, res);
+        return send(res, { ok: true });
+      }
+      fail(404, "接口不存在");
+    }
+    if (
+      parts[0] === "mcp" &&
+      parts[1] === "oauth" &&
+      parts[2] === "callback" &&
+      method === "GET"
+    ) {
+      const state = url.searchParams.get("state") || "";
+      const code = url.searchParams.get("code") || "";
+      const entry = takePendingAuth(state);
+      if (!entry) fail(400, "授权状态无效或已过期，请重新发起授权");
+      if (!code) fail(400, "授权服务器未返回 code");
+      const authCtx = authorize(entry.userId, entry.workspaceId);
+      const r = resource(authCtx, entry.resourceId, "mcp");
+      const provider = oauthProviderFor(
+        authCtx,
+        entry.resourceId,
+        `http://${req.headers.host || "localhost"}`,
+      );
+      await mcpAuth(provider, {
+        serverUrl: r.data.url,
+        authorizationCode: code,
+        fetchFn: safeFetch as any,
+      });
+      audit(authCtx, "mcp.authorize.complete", entry.resourceId);
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      res.end(
+        '<!doctype html><meta charset=utf-8><title>授权完成</title><body style="font-family:system-ui;padding:3rem;text-align:center"><h1>授权完成</h1><p>可以关闭此窗口，回到 Pi Studio 继续操作。</p></body>',
+      );
+      return;
+    }
+    const user = viaApiKey ? { id: "", email: "", name: "" } : requireUser(req);
+    if (parts[0] === "workspaces" && method === "POST" && parts.length === 1) {
+      const body = parse(
+        z.object({ name: z.string().trim().min(1).max(60) }),
+        await json(req, 5000),
+      );
+      return send(res, createWorkspace(user.id, body.name), 201);
+    }
+    const ctx = requestContext(req);
+    if (parts[0] === "bootstrap" && method === "GET") {
+      const list = workspaces(user.id);
+      return send(res, {
+        user,
+        workspaces: list,
+        workspace: list.find((w) => w.id === ctx.workspaceId),
+        resources: resources(ctx),
+        sessions: db
+          .prepare(
+            "SELECT id,agentId,name,archived,activeRun,createdAt,updatedAt FROM sessions WHERE workspaceId=? ORDER BY updatedAt DESC LIMIT 300",
+          )
+          .all(ctx.workspaceId),
+        runs: db
+          .prepare(
+            "SELECT id,sessionId,status,mode,inputTokens,outputTokens,turns,toolCalls,error,createdAt,finishedAt FROM runs WHERE workspaceId=? ORDER BY createdAt DESC LIMIT 100",
+          )
+          .all(ctx.workspaceId),
+        settings: workspaceData(ctx),
+      });
+    }
+    if (parts[0] === "members") {
+      requireOwner(ctx);
+      if (method === "GET")
+        return send(
+          res,
+          db
+            .prepare(
+              "SELECT u.id,u.name,u.email,m.role FROM memberships m JOIN users u ON m.userId=u.id WHERE workspaceId=?",
+            )
+            .all(ctx.workspaceId),
+        );
+      if (method === "POST") {
+        const body = parse(
+          accountSchema.extend({ role: z.enum(["editor", "viewer"]) }),
+          await json(req, 10000),
+        );
+        let uid = "";
+        transaction(() => {
+          const existing = db
+            .prepare("SELECT id FROM users WHERE email=?")
+            .get(body.email) as any;
+          uid = existing?.id || id("usr");
+          if (!existing)
+            db.prepare("INSERT INTO users VALUES(?,?,?,?,?)").run(
+              uid,
+              body.email,
+              body.name,
+              hashPassword(body.password),
+              now(),
+            );
+          if (
+            db
+              .prepare(
+                "SELECT role FROM memberships WHERE workspaceId=? AND userId=?",
+              )
+              .get(ctx.workspaceId, uid)
+          )
+            fail(409, "此用户已经是成员");
+          db.prepare("INSERT INTO memberships VALUES(?,?,?)").run(
+            ctx.workspaceId,
+            uid,
+            body.role,
+          );
+        });
+        audit(ctx, "member.add", uid, { role: body.role });
+        return send(res, { ok: true });
+      }
+      if (method === "DELETE") {
+        const uid = parts[1];
+        if (uid === user.id) fail(400, "不能移除自己");
+        db.prepare(
+          "DELETE FROM memberships WHERE workspaceId=? AND userId=? AND role!=?",
+        ).run(ctx.workspaceId, uid, "owner");
+        audit(ctx, "member.remove", uid);
+        return send(res, { ok: true });
+      }
+    }
+    if (parts[0] === "settings" && method === "PATCH") {
+      requireOwner(ctx);
+      const body = parse(
+        z.object({
+          sandboxUrl: z.string().max(2048).default(""),
+          sandboxKey: z.string().max(5000).optional(),
+        }),
+        await json(req, 10000),
+      );
+      if (body.sandboxUrl) await validateUrl(body.sandboxUrl);
+      db.prepare("UPDATE workspaces SET settings=? WHERE id=?").run(
+        JSON.stringify({ sandboxUrl: body.sandboxUrl }),
+        ctx.workspaceId,
+      );
+      if (body.sandboxKey !== undefined)
+        db.prepare("UPDATE workspaces SET secret=? WHERE id=?").run(
+          body.sandboxKey ? encrypt(body.sandboxKey) : null,
+          ctx.workspaceId,
+        );
+      audit(ctx, "settings.update", ctx.workspaceId, {
+        sandboxUrl: body.sandboxUrl,
+        keyChanged: body.sandboxKey !== undefined,
+      });
+      return send(res, workspaceData(ctx));
+    }
+    if (parts[0] === "resources" && parts[2] === "versions" && method === "GET")
+      return send(res, resourceVersions(ctx, parts[1]));
+    if (
+      parts[0] === "resources" &&
+      parts[2] === "rollback" &&
+      method === "POST"
+    ) {
+      requireEdit(ctx);
+      const r = resource(ctx, parts[1]);
+      if (["mcp", "tool", "provider"].includes(r.kind)) requireOwner(ctx);
+      const b = parse(
+        z.object({ version: z.number().int().min(1) }),
+        await json(req, 5000),
+      );
+      const rolled = rollbackResource(ctx, parts[1], b.version);
+      audit(ctx, "resource.rollback", parts[1], { version: b.version });
+      return send(res, rolled);
+    }
+    if (parts[0] === "resources") {
+      if (method === "GET" && parts.length === 1)
+        return send(res, resources(ctx));
+      if (method === "GET" && parts[1])
+        return send(res, resource(ctx, parts[1]));
+      requireEdit(ctx);
+      if (method === "POST" || method === "PUT") {
+        const b = parse(
+          z.object({
+            kind: z.enum(["agent", "tool", "mcp", "memory", "provider"]),
+            name: z.string().trim().min(1).max(80),
+            data: z.any(),
+            secret: z.string().max(12000).optional(),
+          }),
+          await json(req, 150000),
+        );
+        if (["mcp", "tool", "provider"].includes(b.kind)) requireOwner(ctx);
+        const old =
+          method === "PUT" ? resource(ctx, parts[1], b.kind as Kind) : null;
+        const data = validateResource(ctx, b.kind as Kind, b.data);
+        if (b.kind === "provider") await validateUrl(data.baseUrl);
+        if ((b.kind === "tool" && data.type === "http") || b.kind === "mcp") {
+          await validateUrl(data.url);
+          safeHeaders(data.headers);
+          if (
+            Object.keys(data.headers).some((k) =>
+              /authorization|token|secret|api.?key|password/i.test(k),
+            )
+          )
+            fail(400, "敏感认证信息请填写到单独的密钥栏，不要放入自定义请求头");
+        }
+        if (b.kind === "mcp") {
+          data.tools = old?.data.tools || [];
+          data.status =
+            old?.data.url === data.url
+              ? old?.data.status || "unverified"
+              : "unverified";
+          const names = new Set(data.tools.map((x: any) => x.name));
+          data.enabledTools = data.enabledTools.filter((x: string) =>
+            names.has(x),
+          );
+        }
+        // The OAuth envelope (tokens, client info, PKCE verifier) lives in the
+        // same secret column as a bearer token. While a connection stays on
+        // OAuth its secret is owned by the authorization flow, so an edit form
+        // must never write it — clearing it would silently revoke the grant.
+        // Switching auth mode does change ownership, so the secret is reset.
+        let secret = b.secret;
+        if (b.kind === "mcp") {
+          const wasOauth = old?.data.auth === "oauth";
+          const isOauth = data.auth === "oauth";
+          if (isOauth && wasOauth) secret = undefined;
+          else if (isOauth && !wasOauth) secret = "";
+          else if (!isOauth && wasOauth && secret === undefined) secret = "";
+        }
+        const saved =
+          method === "POST"
+            ? addResource(ctx, b.kind as Kind, b.name, data, secret)
+            : updateResource(ctx, parts[1], b.name, data, secret);
+        audit(
+          ctx,
+          method === "POST" ? "resource.create" : "resource.update",
+          saved.id,
+          { kind: b.kind, name: b.name },
+        );
+        return send(res, saved, method === "POST" ? 201 : 200);
+      }
+      if (method === "DELETE") {
+        const r = resource(ctx, parts[1]);
+        if (["mcp", "tool", "provider"].includes(r.kind)) requireOwner(ctx);
+        const refs = resources(ctx, "agent").filter(
+          (a) =>
+            a.data.providerId === r.id ||
+            [...a.data.skillIds, ...a.data.toolIds, ...a.data.mcpIds].includes(
+              r.id,
+            ),
+        );
+        if (refs.length)
+          fail(409, `请先在 ${refs.map((a) => a.name).join("、")} 中解除绑定`);
+        if (r.kind === "agent") {
+          const active = db
+            .prepare(
+              "SELECT id FROM sessions WHERE workspaceId=? AND agentId=? AND activeRun IS NOT NULL",
+            )
+            .get(ctx.workspaceId, r.id);
+          if (active) fail(409, "请先停止这个 Agent 的运行");
+          transaction(() => {
+            db.prepare(
+              "DELETE FROM sessions WHERE workspaceId=? AND agentId=?",
+            ).run(ctx.workspaceId, r.id);
+            db.prepare(
+              "DELETE FROM resources WHERE workspaceId=? AND kind=? AND json_extract(data,?)=?",
+            ).run(ctx.workspaceId, "memory", "$.agentId", r.id);
+          });
+        }
+        db.prepare("DELETE FROM resources WHERE id=? AND workspaceId=?").run(
+          r.id,
+          ctx.workspaceId,
+        );
+        if (r.kind === "skill") removeSkillFiles(ctx, r.id);
+        audit(ctx, "resource.delete", r.id, { kind: r.kind, name: r.name });
+        return send(res, { ok: true });
+      }
+    }
+    if (parts[0] === "skills") {
+      if (method === "GET" && parts[1] === "example") {
+        res.writeHead(200, {
+          "Content-Type": "text/markdown; charset=utf-8",
+          "Content-Disposition": 'attachment; filename="SKILL.md"',
+        });
+        return res.end(exampleSkill);
+      }
+      if (method === "POST" && parts.length === 1) {
+        requireEdit(ctx);
+        const b = parse(
+          z.object({
+            filename: z.string().max(200),
+            base64: z.string().max(5600000),
+          }),
+          await json(req),
+        );
+        return send(
+          res,
+          importSkill(ctx, b.filename, Buffer.from(b.base64, "base64")),
+          201,
+        );
+      }
+      if (method === "GET" && parts[2] === "file") {
+        const f = skillFile(
+          ctx,
+          parts[1],
+          url.searchParams.get("path") || "SKILL.md",
+        );
+        res.writeHead(200, {
+          "Content-Type": "application/octet-stream",
+          "Content-Disposition": 'attachment; filename="skill-resource"',
+          "X-Content-Type-Options": "nosniff",
+        });
+        return res.end(f.bytes);
+      }
+      if (method === "GET" && parts[2] === "content") {
+        const f = skillFile(
+          ctx,
+          parts[1],
+          url.searchParams.get("path") || "SKILL.md",
+        );
+        return send(res, {
+          content: f.type.startsWith("image/")
+            ? "[图片资源，请下载查看]"
+            : f.bytes.toString("utf8"),
+          type: f.type,
+        });
+      }
+      if (method === "GET" && parts[2] === "download") {
+        const r = resource(ctx, parts[1], "skill");
+        res.writeHead(200, {
+          "Content-Type": "application/zip",
+          "Content-Disposition": `attachment; filename="${r.name}.zip"`,
+        });
+        return res.end(skillArchive(ctx, r.id));
+      }
+    }
+    if (parts[0] === "mcp" && parts[2] === "discover" && method === "POST") {
+      requireOwner(ctx);
+      const r = resource(ctx, parts[1], "mcp");
+      try {
+        const c = await connectMcp(ctx, r.id);
+        const tools = c.tools.map((t) => ({
+          name: t.name,
+          description: t.description || "",
+          inputSchema: t.inputSchema,
+          annotations: t.annotations,
+        }));
+        await c.close();
+        const kept = (r.data.enabledTools || []).filter((n: string) =>
+          tools.some((t) => t.name === n),
+        );
+        const updated = updateResource(ctx, r.id, r.name, {
+          ...r.data,
+          tools,
+          enabledTools: kept,
+          status: "connected",
+          lastChecked: now(),
+        });
+        return send(res, updated);
+      } catch (e) {
+        updateResource(ctx, r.id, r.name, {
+          ...r.data,
+          status: "error",
+          lastChecked: now(),
+        });
+        throw e;
+      }
+    }
+    if (
+      parts[0] === "providers" &&
+      parts[1] === "openrouter" &&
+      parts[2] === "models" &&
+      method === "GET"
+    )
+      return send(res, { models: await openrouterModels(ctx) });
+    if (parts[0] === "providers" && parts[2] === "test" && method === "POST") {
+      requireOwner(ctx);
+      return send(res, await testProvider(ctx, parts[1]));
+    }
+    if (parts[0] === "sessions") {
+      if (method === "POST" && parts.length === 1) {
+        requireEdit(ctx);
+        const b = parse(
+          z.object({
+            agentId: z.string(),
+            name: z.string().max(120).optional(),
+          }),
+          await json(req, 5000),
+        );
+        return send(
+          res,
+          createSession(ctx, b.agentId, b.name || "新会话"),
+          201,
+        );
+      }
+      const s = ownSession(ctx, parts[1]);
+      if (method === "GET") {
+        const messages = (
+          db
+            .prepare(
+              "SELECT id,role,content,data,runId,createdAt FROM messages WHERE workspaceId=? AND sessionId=? ORDER BY rowid",
+            )
+            .all(ctx.workspaceId, s.id) as any[]
+        ).map((m) => ({ ...m, data: JSON.parse(m.data) }));
+        const runs = db
+          .prepare(
+            "SELECT id,sessionId,status,mode,inputTokens,outputTokens,turns,toolCalls,error,createdAt,finishedAt FROM runs WHERE workspaceId=? AND sessionId=? ORDER BY createdAt",
+          )
+          .all(ctx.workspaceId, s.id);
+        const result = { session: s, messages, runs };
+        if (parts[2] === "export") {
+          res.setHeader(
+            "Content-Disposition",
+            `attachment; filename="${s.id}.json"`,
+          );
+        }
+        return send(res, result);
+      }
+      requireEdit(ctx);
+      if (method === "PATCH") {
+        const b = parse(
+          z.object({
+            name: z.string().trim().min(1).max(120).optional(),
+            archived: z.boolean().optional(),
+          }),
+          await json(req, 5000),
+        );
+        if (b.archived && s.activeRun) fail(409, "请先停止运行再归档");
+        db.prepare(
+          "UPDATE sessions SET name=?,archived=?,updatedAt=? WHERE id=? AND workspaceId=?",
+        ).run(
+          b.name ?? s.name,
+          b.archived === undefined ? s.archived : b.archived ? 1 : 0,
+          now(),
+          s.id,
+          ctx.workspaceId,
+        );
+        return send(res, ownSession(ctx, s.id));
+      }
+      if (method === "DELETE") {
+        if (s.activeRun) fail(409, "请先停止当前运行");
+        db.prepare("DELETE FROM sessions WHERE id=? AND workspaceId=?").run(
+          s.id,
+          ctx.workspaceId,
+        );
+        return send(res, { ok: true });
+      }
+      if (method === "POST" && parts[2] === "runs") {
+        const b = parse(
+          z.object({ input: z.string().trim().min(1).max(30000) }),
+          await json(req, 100000),
+        );
+        if (s.name === "新会话")
+          db.prepare(
+            "UPDATE sessions SET name=? WHERE id=? AND workspaceId=?",
+          ).run(b.input.slice(0, 32), s.id, ctx.workspaceId);
+        return send(res, { runId: createRun(ctx, s.id, b.input) }, 201);
+      }
+    }
+    if (parts[0] === "runs") {
+      const r = ownRun(ctx, parts[1]);
+      if (method === "POST" && parts[2] === "cancel")
+        return send(res, cancelRun(ctx, r.id));
+      if (method === "POST" && parts[2] === "steer") {
+        const b = parse(
+          z.object({
+            input: z.string().trim().min(1).max(4000),
+            mode: z.enum(["steer", "followUp"]).optional(),
+          }),
+          await json(req, 20000),
+        );
+        return send(res, steerRun(ctx, r.id, b.input, b.mode ?? "steer"));
+      }
+      if (method === "GET" && parts[2] === "events")
+        return streamRunEvents(
+          ctx,
+          res,
+          r.id,
+          Number(
+            url.searchParams.get("after") || req.headers["last-event-id"] || 0,
+          ) || 0,
+        );
+      if (method === "GET")
+        return send(res, {
+          ...r,
+          snapshot: JSON.parse(r.snapshot),
+          actions: (
+            db
+              .prepare(
+                "SELECT * FROM actions WHERE runId=? AND workspaceId=? ORDER BY createdAt",
+              )
+              .all(r.id, ctx.workspaceId) as any[]
+          ).map((a) => ({
+            ...a,
+            args: JSON.parse(a.args),
+            result: a.result ? JSON.parse(a.result) : null,
+          })),
+        });
+    }
+    if (parts[0] === "audit" && method === "GET")
+      return send(
+        res,
+        auditEntries(
+          ctx,
+          Math.min(Number(url.searchParams.get("limit")) || 100, 500),
+          Number(url.searchParams.get("before")) || 0,
+        ),
+      );
+    if (parts[0] === "mcp" && parts[2] === "authorize" && method === "POST") {
+      requireOwner(ctx);
+      const r = resource(ctx, parts[1], "mcp");
+      const origin = `http://${req.headers.host || "localhost"}`;
+      const provider = oauthProviderFor(ctx, r.id, origin);
+      const outcome = await mcpAuth(provider, {
+        serverUrl: r.data.url,
+        fetchFn: safeFetch as any,
+      });
+      if (outcome === "AUTHORIZED")
+        return send(res, { authorized: true, authorizationUrl: null });
+      if (!provider.authorizationUrl) fail(502, "授权服务器未返回跳转地址");
+      audit(ctx, "mcp.authorize.start", r.id);
+      return send(res, {
+        authorized: false,
+        authorizationUrl: provider.authorizationUrl.toString(),
+      });
+    }
+    if (parts[0] === "api-keys") {
+      if (method === "GET" && parts.length === 1)
+        return send(res, apiKeys(ctx));
+      if (method === "POST" && parts.length === 1) {
+        const b = parse(
+          z.object({
+            name: z.string().trim().min(1).max(80),
+            role: z.enum(["editor", "viewer"]).optional(),
+            agentIds: z.array(z.string()).max(50).default([]),
+            expiresInDays: z.number().int().min(1).max(3650).optional(),
+          }),
+          await json(req, 5000),
+        );
+        const issued = createApiKey(
+          ctx,
+          b.name,
+          b.role ?? "editor",
+          b.agentIds ?? [],
+          b.expiresInDays ? Date.now() + b.expiresInDays * 86400000 : null,
+        );
+        audit(ctx, "apikey.create", issued.record.id, {
+          name: b.name,
+          role: issued.record.role,
+        });
+        return send(res, issued, 201);
+      }
+      if (method === "DELETE" && parts.length === 2) {
+        const revoked = revokeApiKey(ctx, parts[1]);
+        audit(ctx, "apikey.revoke", parts[1]);
+        return send(res, revoked);
+      }
+      fail(404, "接口不存在");
+    }
+    if (parts[0] === "agents" && parts[2] === "runs" && method === "POST") {
+      requireEdit(ctx);
+      requireAgentScope(ctx, parts[1]);
+      const agent = resource(ctx, parts[1], "agent");
+      const b = parse(
+        z.object({
+          input: z.string().trim().min(1).max(20000),
+          sessionId: z.string().optional(),
+          sessionName: z.string().max(120).optional(),
+        }),
+        await json(req, 100000),
+      );
+      const idempotencyKey = String(req.headers["idempotency-key"] || "");
+      if (idempotencyKey) {
+        const seen = db
+          .prepare(
+            "SELECT runId,sessionId FROM idempotency WHERE key=? AND workspaceId=?",
+          )
+          .get(idempotencyKey, ctx.workspaceId) as any;
+        if (seen)
+          return send(res, {
+            runId: seen.runId,
+            sessionId: seen.sessionId,
+            reused: true,
+          });
+      }
+      const session = b.sessionId
+        ? ownSession(ctx, b.sessionId)
+        : createSession(ctx, agent.id, b.sessionName || "外部调用");
+      const startedRunId = createRun(ctx, session.id, b.input);
+      if (idempotencyKey)
+        db.prepare(
+          "INSERT OR IGNORE INTO idempotency(key,workspaceId,runId,sessionId,createdAt) VALUES(?,?,?,?,?)",
+        ).run(
+          idempotencyKey,
+          ctx.workspaceId,
+          startedRunId,
+          session.id,
+          Date.now(),
+        );
+      if (url.searchParams.get("stream"))
+        return streamRunEvents(ctx, res, startedRunId);
+      return send(res, { runId: startedRunId, sessionId: session.id }, 201);
+    }
+    if (
+      parts[0] === "agents" &&
+      parts[2] === "auto-approve" &&
+      method === "POST"
+    ) {
+      requireEdit(ctx);
+      const b = parse(
+        z.object({
+          tool: z.string().min(1).max(80),
+          enabled: z.boolean().default(true),
+        }),
+        await json(req, 5000),
+      );
+      const a = resource(ctx, parts[1], "agent");
+      const current: string[] = a.data.autoApprove || [];
+      const next = b.enabled
+        ? [...new Set([...current, b.tool])].slice(0, 40)
+        : current.filter((t) => t !== b.tool);
+      return send(
+        res,
+        updateResource(ctx, a.id, a.name, { ...a.data, autoApprove: next }),
+      );
+    }
+    if (
+      parts[0] === "actions" &&
+      parts[2] === "decision" &&
+      method === "POST"
+    ) {
+      const b = parse(
+        z.object({
+          approved: z.boolean(),
+          reason: z.string().max(500).default(""),
+        }),
+        await json(req, 5000),
+      );
+      return send(res, decideAction(ctx, parts[1], b.approved, b.reason));
+    }
+    fail(404, "接口不存在");
+  } catch (e) {
+    if (!res.headersSent)
+      send(
+        res,
+        { error: safeError(e) },
+        e instanceof ApiError ? e.status : 500,
+      );
+    else res.end();
+  }
+}

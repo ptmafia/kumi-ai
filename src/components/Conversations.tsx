@@ -1004,8 +1004,9 @@ export default function Conversations({
       <Confirm
         open={confirm}
         onClose={() => setConfirm(false)}
-        title="删除这段会话？"
+        title={`删除会话『${session?.name ?? ""}』？`}
         description="消息、运行记录和工具操作记录都将删除，无法撤销。"
+        errorPrefix="删除会话失败："
         onConfirm={async () => {
           await del("/sessions/" + session!.id);
           await refresh();

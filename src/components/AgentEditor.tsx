@@ -815,8 +815,9 @@ export default function AgentEditor({
       <Confirm
         open={confirm}
         onClose={() => setConfirm(false)}
-        title="删除这个 Agent？"
+        title={`删除 Agent『${name}』？`}
         description="它的专属记忆和全部会话也会被删除。此操作无法撤销。"
+        errorPrefix="删除 Agent 失败："
         onConfirm={async () => {
           await del("/resources/" + original!.id);
           await refresh();

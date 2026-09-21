@@ -208,14 +208,9 @@ grep -rl 'variant="outline"' src/ | xargs sed -i '' 's/variant="outline"/variant
 
 - [ ] **Step 4: 清理业务代码里的硬编码色值**
 
-按门禁第二条的报错逐个改：用库的语义类名（`text-strong` / `text-weak` / `bg-selected` / `border-neutral` 等）替换。需要 preset 才能用这些类名，因此同时在 `tailwind.config` 接入：
+侦察结果：业务代码只有 `src/components/Dashboard.tsx` 一处硬编码色值。把它改成继承自库组件的默认色（去掉该 style 声明，或换成库的 `Badge` / `Progress` 等自带配色的组件）。
 
-```js
-import preset from '@ptengine/design-components/tailwind-preset';
-export default { presets: [preset], content: ['./src/**/*.{ts,tsx}'] };
-```
-
-项目用 Tailwind 4 + `@tailwindcss/vite`，若无独立 config 文件则新建 `tailwind.config.js` 并确认 vite 插件会读取它。
+**不接入库的 tailwind preset**：项目是 Tailwind 4 + `@tailwindcss/vite`（CSS-first 配置），库的 preset 是 v3 格式；且只有 1 处色值要处理，没有使用库语义类名的实际需求。
 
 - [ ] **Step 5: 全绿**
 
@@ -228,13 +223,17 @@ git add -A
 git commit -m "refactor(ui): variant 词汇迁移，加设计规范门禁"
 ```
 
-## Task 4：全局样式瘦身
+## Task 4：全局样式大幅删除
 
-**Files:** `src/style.css`
+**Files:** `src/style.css`（当前 1803 行 / 202 处硬编码色值 / 6 处 box-shadow）
 
 - [ ] **Step 1: 删除被库接管的部分**
 
-逐条删除 `src/style.css` 中的：颜色变量定义、按钮/输入框/卡片的观感样式、所有卡片与控件上的 `box-shadow`。保留：页面级布局类（`.page` `.panel-body` `.resource-list` `.composer` 等）的 flex/grid/间距声明。
+这些样式绝大多数是当初手抄 shadcn 时带进来的组件观感，现在由库接管，应整体删除而非翻译成语义类名。
+
+删除：全部颜色变量定义与色值声明、按钮/输入框/卡片/标签/弹窗的观感样式、所有 `box-shadow`、所有字号与圆角的自定义声明。
+保留：纯布局类的 flex/grid/间距/尺寸声明（`.page` `.panel-body` `.resource-list` `.composer` `.message` 等的结构部分）。
+例外：`.composer-menu` 由 Task 5 删除，此处不动 —— Task 5 之前它仍在使用。
 
 - [ ] **Step 2: 确认没有阴影残留在卡片与控件上**
 

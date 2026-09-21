@@ -11,10 +11,44 @@ import {
   Boxes,
   Brain,
   Settings2,
+  CircleCheck,
+  PenLine,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
+import { Card } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 import { Button, PageTitle, Empty, time } from "./common";
+import { cn } from "@/lib/utils";
 import type { Bootstrap, Resource } from "../../shared/types";
+
+// Agent 标识色。与 AgentEditor.tsx 的 AGENT_COLORS/agentSwatch 同一约定
+// （Tailwind 内置调色板类名，不是硬编码色值，design-lint 的十六进制门禁不会命中）——
+// 各文件各自持有一份，不跨文件共享私有实现。样式清理时 .agent-icon 的配色 CSS
+// （.blue/.violet/.teal）被整体删除，这里顺带补上：之前每张 Agent 卡片的标识色图标
+// 都是无色的（灰底），现在换成库 Card 的同时一并修好。
+const AGENT_SWATCH: Record<string, string> = {
+  blue: "bg-blue-500",
+  violet: "bg-violet-500",
+  teal: "bg-teal-500",
+};
+const agentSwatch = (color: string) =>
+  AGENT_SWATCH[color] || "bg-muted-foreground";
+
+// 状态三重编码（图标 + 文字 + 颜色），与 Resources.tsx / AgentEditor.tsx 里同名的
+// 本地组件同一约定，各文件各自持有一份，不跨文件共享私有实现。
+function StatusBadge({ ready }: { ready: boolean }) {
+  return ready ? (
+    <Badge variant="success" className="gap-1">
+      <CircleCheck size={12} />
+      已就绪
+    </Badge>
+  ) : (
+    <Badge variant="secondary" className="gap-1">
+      <PenLine size={12} />
+      草稿
+    </Badge>
+  );
+}
 export default function Dashboard({
   data,
   navigate,
@@ -58,21 +92,24 @@ export default function Dashboard({
             "每一次工作的完整记录",
           ],
         ].map(([label, n, Icon, caption]: any) => (
-          <div className="stat" key={label}>
+          <Card className="stat" key={label}>
             <div className="stat-top">
               {label}
               <Icon size={17} />
             </div>
             <strong>{n}</strong>
             <small>{caption}</small>
-          </div>
+          </Card>
         ))}
       </div>
       <div className="work-grid">
         <div>
           <div className="section-bar">
             <h2>
-              全部 Agent <span className="muted small">{count("agent")}</span>
+              全部 Agent{" "}
+              <span className="text-sm font-normal text-muted-foreground">
+                {count("agent")}
+              </span>
             </h2>
             <div className="search">
               <Search />
@@ -86,20 +123,27 @@ export default function Dashboard({
           </div>
           <div className="agent-grid">
             {agents.map((a) => (
-              <div className="agent-card" key={a.id}>
+              <Card className="agent-card group relative" key={a.id}>
+                {/* 悬浮态：状态层叠加中性 8% + 边框加深，不用阴影表达浮起（阴影在
+                    暗色模式下失效）。库 Card 组件不吃观感 className，所以用一层
+                    绝对定位的纯 div 叠在上面——与 Conversations.tsx 会话列表项的
+                    悬浮叠层是同一手法。 */}
+                <div
+                  aria-hidden
+                  className="pointer-events-none absolute inset-0 rounded-[inherit] border border-transparent transition-colors group-hover:border-foreground/20 group-hover:bg-foreground/[0.08]"
+                />
                 <div className="agent-top">
-                  <div className={"agent-icon " + a.data.color}>
+                  <div
+                    className={cn(
+                      "agent-icon rounded-full text-white",
+                      agentSwatch(a.data.color),
+                    )}
+                  >
                     <Bot size={24} />
                   </div>
                   <div>
                     <h3>{a.name}</h3>
-                    <span
-                      className={
-                        "tag " + (a.data.status === "ready" ? "green" : "")
-                      }
-                    >
-                      {a.data.status === "ready" ? "已就绪" : "草稿"}
-                    </span>
+                    <StatusBadge ready={a.data.status === "ready"} />
                   </div>
                   <Button
                     variant="ghost"
@@ -149,11 +193,11 @@ export default function Dashboard({
                     运行
                   </Button>
                 </div>
-              </div>
+              </Card>
             ))}
             {data.workspace.role !== "viewer" && (
               <button
-                className="add-agent"
+                className="add-agent rounded-xl border border-dashed text-muted-foreground transition-colors hover:border-foreground/30 hover:bg-foreground/[0.04] hover:text-foreground"
                 onClick={() => navigate("agent", "new")}
               >
                 <Plus size={27} />
@@ -169,7 +213,7 @@ export default function Dashboard({
           )}
         </div>
         <aside className="dashboard-aside">
-          <div className="quickstart">
+          <Card className="quickstart">
             <Boxes size={27} />
             <h3>从一个任务开始</h3>
             <p>定义目标、连接能力，然后在对话中验证效果。</p>
@@ -190,8 +234,8 @@ export default function Dashboard({
               管理 Agent Skills
               <ArrowUpRight size={14} />
             </button>
-          </div>
-          <div className="panel">
+          </Card>
+          <Card className="panel">
             <div className="panel-head">
               <h3>最近会话</h3>
               <Button
@@ -213,7 +257,10 @@ export default function Dashboard({
                     key={s.id}
                     onClick={() => navigate("sessions", s.id)}
                   >
-                    <MessageSquare size={15} className="mt-1 muted" />
+                    <MessageSquare
+                      size={15}
+                      className="mt-1 text-muted-foreground"
+                    />
                     <div>
                       <strong>{s.name}</strong>
                       <small>{time(s.updatedAt)}</small>
@@ -228,7 +275,7 @@ export default function Dashboard({
                 />
               )}
             </div>
-          </div>
+          </Card>
         </aside>
       </div>
     </div>

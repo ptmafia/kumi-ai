@@ -556,9 +556,10 @@ p {
   padding-top: 18px;
   margin-top: 6px;
 }
-.form-error {
-  margin: 0;
-}
+/* .form-error removed: Auth.tsx's inline error <p role="alert"> was replaced by the
+   shared Notice component (library Alert, which already provides role="alert" +
+   its own spacing/icon layout — see .notice above), so this selector has zero
+   remaining usages (verified: grep -rn "form-error" src/ before deleting). */
 .choice-row {
   display: flex;
   gap: 14px;

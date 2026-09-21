@@ -28,8 +28,10 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
 import { Toaster } from "@/components/ui/sonner";
 import { toast } from "sonner";
+import { cn } from "@/lib/utils";
 import { Button, Modal, Field, Submit, Empty } from "@/components/common";
 import Auth from "@/components/Auth";
 import Dashboard from "@/components/Dashboard";
@@ -106,7 +108,9 @@ export default function App() {
       await refresh();
       navigate("sessions", s.id);
     } catch (e) {
-      toast.error((e as Error).message);
+      toast.error(
+        `启动会话失败：${(e as Error).message}，请检查网络连接后重试。`,
+      );
     }
   };
   if (loading)
@@ -220,7 +224,7 @@ export default function App() {
             <Button
               variant="ghost"
               size="icon-sm"
-              className="ml-auto text-slate-400 hover:text-white hover:bg-slate-700"
+              className="ml-auto"
               aria-label="退出登录"
               onClick={async () => {
                 await post("/auth/logout");
@@ -235,7 +239,7 @@ export default function App() {
       </Sidebar>
       <SidebarInset className="min-w-0 bg-background">
         <header className="topbar">
-          <SidebarTrigger className="mobile-only" />
+          <SidebarTrigger className="mobile-only" label="切换侧边栏" />
           <div className="breadcrumb">
             工作空间
             <ChevronRight size={13} />
@@ -289,35 +293,45 @@ export default function App() {
       >
         <div className="form-section">
           <div className="workspace-list">
-            {data.workspaces.map((w) => (
-              <button
-                className={
-                  "workspace-choice " +
-                  (w.id === data.workspace.id ? "active" : "")
-                }
-                key={w.id}
-                onClick={async () => {
-                  setWorkspace(w.id);
-                  try {
-                    await refresh();
-                    navigate("agents");
-                    setWorkspaceOpen(false);
-                  } catch (e) {
-                    toast.error((e as Error).message);
-                  }
-                }}
-              >
-                <Layers size={18} />
-                <span>{w.name}</span>
-                <span className="tag ml-auto">
-                  {
-                    { owner: "所有者", editor: "编辑者", viewer: "查看者" }[
-                      w.role
-                    ]
-                  }
-                </span>
-              </button>
-            ))}
+            {data.workspaces.map((w) => {
+              const active = w.id === data.workspace.id;
+              return (
+                <button
+                  className={cn(
+                    "workspace-choice rounded-md transition-colors",
+                    active
+                      ? "bg-foreground/[0.08]"
+                      : "hover:bg-foreground/[0.08]",
+                  )}
+                  key={w.id}
+                  aria-current={active ? "true" : undefined}
+                  onClick={async () => {
+                    setWorkspace(w.id);
+                    try {
+                      await refresh();
+                      navigate("agents");
+                      setWorkspaceOpen(false);
+                    } catch (e) {
+                      toast.error(
+                        `切换工作空间失败：${(e as Error).message}，请重试或刷新页面。`,
+                      );
+                    }
+                  }}
+                >
+                  <Layers size={18} />
+                  <span className={active ? "font-semibold" : undefined}>
+                    {w.name}
+                  </span>
+                  <Badge variant="secondary" className="ml-auto">
+                    {
+                      { owner: "所有者", editor: "编辑者", viewer: "查看者" }[
+                        w.role
+                      ]
+                    }
+                  </Badge>
+                </button>
+              );
+            })}
           </div>
           <form
             onSubmit={async (e) => {
@@ -331,7 +345,9 @@ export default function App() {
                 setWorkspaceOpen(false);
                 setNewName("");
               } catch (e) {
-                toast.error((e as Error).message);
+                toast.error(
+                  `创建工作空间失败：${(e as Error).message}，请检查名称后重试。`,
+                );
               } finally {
                 setCreating(false);
               }
@@ -370,7 +386,7 @@ function NavigationButton({
     <SidebarMenuItem>
       <SidebarMenuButton
         isActive={active}
-        className="h-11 px-3 text-[14px] gap-3"
+        className="h-11 px-3 gap-3"
         onClick={() => {
           onClick();
           setOpenMobile(false);

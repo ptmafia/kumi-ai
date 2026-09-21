@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { ArrowUpRight, ShieldCheck } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
 import { Input } from "@/components/ui/input";
-import { Field, Submit } from "./common";
+import { Badge } from "@/components/ui/badge";
+import { Field, Submit, Notice } from "./common";
 import { post } from "@/api";
 export default function Auth({
   setup,
@@ -17,39 +18,57 @@ export default function Auth({
     [error, setError] = useState("");
   return (
     <main className="auth-page">
-      <section className="auth-story">
+      {/* 深色故事面板：设计稿要求深色底（--primary，PT bg-strong token）配反白文字，
+          用项目已对齐 PT token 的语义 utility 实现
+          （bg-primary/text-primary-foreground = --primary/--primary-foreground，
+          见 style.css :root），不硬编码色值。这是原生 <section>，不受「库组件不吃观感
+          className」限制。 */}
+      <section className="auth-story bg-primary text-primary-foreground">
         <div className="brand">
           <span className="brandmark">π</span>
           <div>
-            Pi Studio<small>AGENT WORKSPACE</small>
+            Pi Studio
+            <small className="text-primary-foreground/60">
+              AGENT WORKSPACE
+            </small>
           </div>
         </div>
         <div className="auth-copy">
-          <span className="auth-eyebrow">BUILD. CONNECT. RUN.</span>
-          <h1>
+          <span className="auth-eyebrow text-xs font-semibold tracking-[0.2em] text-primary-foreground/60">
+            BUILD. CONNECT. RUN.
+          </span>
+          <h1 className="text-3xl font-semibold">
             把业务能力
             <br />
             交给你的 Agent。
           </h1>
-          <p>
+          <p className="text-primary-foreground/70">
             从一句职责描述开始，连接技能、工具与记忆，
             <br />
             在每一次对话里完成真正的工作。
           </p>
           <div className="auth-features">
-            <span>Agent Skills</span>
-            <span>MCP</span>
-            <span>Pi Core</span>
+            <span className="rounded-full border border-primary-foreground/20 bg-primary-foreground/10 text-xs font-medium">
+              Agent Skills
+            </span>
+            <span className="rounded-full border border-primary-foreground/20 bg-primary-foreground/10 text-xs font-medium">
+              MCP
+            </span>
+            <span className="rounded-full border border-primary-foreground/20 bg-primary-foreground/10 text-xs font-medium">
+              Pi Core
+            </span>
           </div>
         </div>
-        <p className="auth-foot">本地运行 · 数据自主保存 · 工作空间隔离</p>
+        <p className="auth-foot text-primary-foreground/50">
+          本地运行 · 数据自主保存 · 工作空间隔离
+        </p>
       </section>
       <section className="auth-form">
         <div className="auth-box">
           <div className="mobile-brand brandmark">π</div>
-          <span className="tag blue">本地工作台</span>
+          <Badge variant="information">本地工作台</Badge>
           <h2>{setup ? "创建你的初始账户" : "欢迎回来"}</h2>
-          <p className="muted">
+          <p className="text-muted-foreground">
             {setup
               ? "这个账户将成为第一个工作空间的所有者。"
               : "登录后继续构建和运行你的 Agent。"}
@@ -67,7 +86,14 @@ export default function Auth({
                 });
                 done();
               } catch (e) {
-                setError((e as Error).message);
+                // 服务端消息本身已经说明原因（如「邮箱或密码不正确」「登录尝试过于
+                // 频繁，请稍后重试」），这里只补一句「下一步该做什么」，不堆砌空话。
+                const reason = (e as Error).message;
+                setError(
+                  setup
+                    ? `创建账户失败：${reason}，请检查填写内容后重试。`
+                    : `登录失败：${reason}，请确认邮箱与密码后重试。`,
+                );
               } finally {
                 setBusy(false);
               }
@@ -113,11 +139,7 @@ export default function Auth({
                 placeholder={setup ? "设置登录密码" : "输入密码"}
               />
             </Field>
-            {error && (
-              <p className="form-error" role="alert">
-                {error}
-              </p>
-            )}
+            {error && <Notice variant="destructive">{error}</Notice>}
             <Submit
               busy={busy}
               label={setup ? "创建账户并进入" : "登录工作台"}

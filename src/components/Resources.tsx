@@ -1017,6 +1017,7 @@ function ConnectionForm({
           <>
             <Field label="连接方式">
               <Pick
+                label="连接方式"
                 value={config.transport}
                 onChange={(v) => set("transport", v)}
                 options={[
@@ -1039,6 +1040,7 @@ function ConnectionForm({
               }
             >
               <Pick
+                label="认证方式"
                 value={config.auth || "bearer"}
                 onChange={(v) => set("auth", v)}
                 options={[
@@ -1052,6 +1054,7 @@ function ConnectionForm({
         ) : (
           <Field label="工具类型">
             <Pick
+              label="工具类型"
               value={config.type}
               onChange={(v) => {
                 set("type", v);
@@ -1080,6 +1083,7 @@ function ConnectionForm({
         {kind === "tool" && config.type === "builtin" ? (
           <Field label="内置能力">
             <Pick
+              label="内置能力"
               value={config.builtin || "current_time"}
               onChange={(v) => {
                 set("builtin", v);
@@ -1147,6 +1151,7 @@ function ConnectionForm({
             {kind === "tool" && (
               <Field label="请求方法">
                 <Pick
+                  label="请求方法"
                   value={config.method}
                   onChange={(v) => set("method", v)}
                   options={["GET", "POST", "PUT", "PATCH", "DELETE"].map(
@@ -1497,6 +1502,7 @@ function MemoryForm({
         </Field>
         <Field label="适用范围">
           <Pick
+            label="适用范围"
             value={scope}
             onChange={setScope}
             options={[
@@ -1508,6 +1514,7 @@ function MemoryForm({
         {scope === "agent" && (
           <Field label="选择 Agent">
             <Pick
+              label="选择 Agent"
               value={agentId}
               onChange={setAgentId}
               options={data.resources

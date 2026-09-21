@@ -804,7 +804,7 @@ export default function Conversations({
                   )}
                   {error && (
                     <MessageScrollerItem>
-                      <Notice warning>{error}</Notice>
+                      <Notice variant="destructive">{error}</Notice>
                     </MessageScrollerItem>
                   )}
                 </MessageScrollerContent>
@@ -942,6 +942,7 @@ export default function Conversations({
         <div className="form-section">
           <Field label="Agent">
             <Pick
+              label="Agent"
               value={newAgent}
               onChange={setNewAgent}
               options={data.resources

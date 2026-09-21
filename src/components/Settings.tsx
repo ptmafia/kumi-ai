@@ -761,6 +761,7 @@ function ApiKeyForm({
         </Field>
         <Field label="权限" help="只读 Key 无法发起运行。">
           <Pick
+            label="权限"
             value={role}
             onChange={setRole}
             options={[
@@ -899,6 +900,7 @@ function ProviderForm({
         </Field>
         <Field label="接口协议">
           <Pick
+            label="接口协议"
             value={protocol}
             onChange={(v) => {
               setProtocol(v);
@@ -1038,6 +1040,7 @@ function ProviderForm({
           help="系统提示词、技能和记忆每轮重复发送，开启缓存能显著降低成本。服务不支持时会被忽略。"
         >
           <Pick
+            label="提示词缓存"
             value={cacheRetention}
             onChange={setCacheRetention}
             options={[
@@ -1155,6 +1158,7 @@ function MemberForm({
         </Field>
         <Field label="角色">
           <Pick
+            label="角色"
             value={role}
             onChange={setRole}
             options={[

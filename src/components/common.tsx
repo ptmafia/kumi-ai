@@ -1,5 +1,9 @@
-import { useState, type ReactNode } from "react";
-import { Loader2, Plus, Inbox, Info } from "lucide-react";
+import {
+  useState,
+  type ComponentPropsWithoutRef,
+  type ReactNode,
+} from "react";
+import { Loader2, Plus, Inbox, Info, AlertTriangle } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Select,
@@ -25,6 +29,7 @@ import {
   AlertDialogCancel,
   AlertDialogAction,
 } from "@/components/ui/alert-dialog";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { toast } from "sonner";
 export { Button };
 export function Field({
@@ -48,22 +53,34 @@ export function Pick({
   value,
   onChange,
   options,
-  label = "选择",
+  label,
   disabled = false,
+  ...triggerProps
 }: {
   value: string;
   onChange: (v: string) => void;
   options: { value: string; label: string }[];
-  label?: string;
+  /** Required, not defaulted: this becomes the trigger's aria-label, and a
+      shared default (the old "选择") made every dropdown on a screen read
+      identically to a screen reader. Callers must say what the control is. */
+  label: string;
   disabled?: boolean;
-}) {
+} & Omit<
+  ComponentPropsWithoutRef<typeof SelectTrigger>,
+  "value" | "children" | "className" | "disabled" | "onChange"
+>) {
   return (
     <Select
       value={value || "__none"}
       onValueChange={onChange}
       disabled={disabled}
     >
-      <SelectTrigger className="w-full" aria-label={label}>
+      {/* Extra props (aria-disabled, onPointerDownCapture/onClickCapture/
+          onKeyDownCapture for the viewer read-only guard, id, …) land on the
+          trigger itself — the role="combobox" element — not on a wrapping
+          <div>. A screen reader focuses the combobox, so that's where
+          aria-disabled has to live for it to be announced. */}
+      <SelectTrigger className="w-full" aria-label={label} {...triggerProps}>
         <SelectValue placeholder={label} />
       </SelectTrigger>
       <SelectContent position="popper">
@@ -93,7 +110,10 @@ export function Modal({
 }) {
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className={wide ? "modal-wide" : ""}>
+      <DialogContent
+        className={wide ? "modal-wide" : ""}
+        closeLabel="关闭"
+      >
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
@@ -127,16 +147,28 @@ export function Empty({
 }
 export function Notice({
   children,
-  warning = false,
+  variant = "default",
 }: {
   children: ReactNode;
-  warning?: boolean;
+  /** Was a `warning` boolean. It rendered a `.amber` class that a prior
+      round's CSS cleanup already deleted (dead — the prop compiled but had
+      zero visual effect, see task-9a-report.md). The library's Alert has
+      only two real variants, "default" and "destructive" — there's no
+      warning/amber variant to route it to, so callers that genuinely need
+      an error/warning look use "destructive" (a real library variant,
+      verified to render), and callers that were passing `warning` for a
+      merely cautionary (non-error) note now render as "default". */
+  variant?: "default" | "destructive";
 }) {
   return (
-    <div className={"notice " + (warning ? "amber" : "")}>
-      <Info size={16} />
-      <div>{children}</div>
-    </div>
+    <Alert variant={variant} className="notice">
+      {variant === "destructive" ? (
+        <AlertTriangle size={16} />
+      ) : (
+        <Info size={16} />
+      )}
+      <AlertDescription>{children}</AlertDescription>
+    </Alert>
   );
 }
 export function Submit({

@@ -293,16 +293,16 @@ export default function AgentEditor({
                       />
                     </Field>
                     <Field label="状态">
-                      <div {...guard}>
-                        <Pick
-                          value={config.status}
-                          onChange={(v) => set("status", v)}
-                          options={[
-                            { value: "draft", label: "草稿" },
-                            { value: "ready", label: "已就绪" },
-                          ]}
-                        />
-                      </div>
+                      <Pick
+                        label="状态"
+                        value={config.status}
+                        onChange={(v) => set("status", v)}
+                        options={[
+                          { value: "draft", label: "草稿" },
+                          { value: "ready", label: "已就绪" },
+                        ]}
+                        {...guard}
+                      />
                     </Field>
                   </div>
                   <Field label="描述" help="用一句话说明它能完成什么任务。">
@@ -589,25 +589,25 @@ export default function AgentEditor({
               <TabsContent value="settings">
                 <div className="form-section">
                   <Field label="模型连接">
-                    <div {...guard}>
-                      <Pick
-                        value={config.providerId}
-                        onChange={(v) => set("providerId", v)}
-                        options={[
-                          {
-                            value: "demo",
-                            label: "演示模型 · 固定流程，无真实模型调用",
-                          },
-                          ...list("provider").map((p) => ({
-                            value: p.id,
-                            label: p.name + " · " + p.data.model,
-                          })),
-                        ]}
-                      />
-                    </div>
+                    <Pick
+                      label="模型连接"
+                      value={config.providerId}
+                      onChange={(v) => set("providerId", v)}
+                      options={[
+                        {
+                          value: "demo",
+                          label: "演示模型 · 固定流程，无真实模型调用",
+                        },
+                        ...list("provider").map((p) => ({
+                          value: p.id,
+                          label: p.name + " · " + p.data.model,
+                        })),
+                      ]}
+                      {...guard}
+                    />
                   </Field>
                   {config.providerId === "demo" ? (
-                    <Notice warning>
+                    <Notice>
                       演示模式只用于验证技能加载、工具调用和会话流程。要处理真实任务，请选择已配置的模型连接。
                     </Notice>
                   ) : (
@@ -673,21 +673,21 @@ export default function AgentEditor({
                       label="推理档位"
                       help="仅在模型连接勾选了「支持推理」时生效。档位越高思考越久、成本越高。"
                     >
-                      <div {...guard}>
-                        <Pick
-                          value={config.reasoningLevel || "off"}
-                          onChange={(v) => set("reasoningLevel", v)}
-                          options={[
-                            { value: "off", label: "关闭" },
-                            { value: "minimal", label: "最少" },
-                            { value: "low", label: "低" },
-                            { value: "medium", label: "中" },
-                            { value: "high", label: "高" },
-                            { value: "xhigh", label: "很高" },
-                            { value: "max", label: "最大" },
-                          ]}
-                        />
-                      </div>
+                      <Pick
+                        label="推理档位"
+                        value={config.reasoningLevel || "off"}
+                        onChange={(v) => set("reasoningLevel", v)}
+                        options={[
+                          { value: "off", label: "关闭" },
+                          { value: "minimal", label: "最少" },
+                          { value: "low", label: "低" },
+                          { value: "medium", label: "中" },
+                          { value: "high", label: "高" },
+                          { value: "xhigh", label: "很高" },
+                          { value: "max", label: "最大" },
+                        ]}
+                        {...guard}
+                      />
                     </Field>
                     <Field
                       label="单次审批等待上限（秒）"

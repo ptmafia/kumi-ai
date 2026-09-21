@@ -108,8 +108,15 @@ const FORBIDDEN_CATEGORIES: { label: string; re: RegExp }[] = [
   },
 ];
 
-// 已知例外基线（本条规则新增时就已存在，且都不在本任务的可改文件范围内，逐条用真实浏览器
-// getComputedStyle 验证过，不是"猜它可能没事"）：
+// 已知例外基线：每一条都用真实浏览器 getComputedStyle 验证过"确认无害"，不是"猜它可能
+// 没事"。这份名单曾经混进过两条真违规（common.tsx 的 SelectTrigger bg-white、
+// AlertDialogAction bg-destructive）——起初以为"改这两个文件不在任务范围内"就能豁免，
+// 复盘后发现站不住：AlertDialogAction 是本批重构把它从项目自有组件换成库组件才产生的
+// 回归（换库组件前吃 className 是正常的，换完不吃了，默认又是无底色），根源就是这批改动，
+// 不是"既有债"，必须当场修，不能进基线。两处都已在 common.tsx 里修掉（分别改用
+// `buttonVariants({variant:"destructive"})` 和去掉不生效的 h-10/bg-white），现在
+// common.tsx 对这条规则零命中。教训：例外基线只收"确认这个 className 真的生效"的项，
+// 不收"这是别的任务的锅"——后者要么当场修，要么算门禁失败，不能靠基线绕过去。
 //   - Conversations.tsx CardHeader/CardTitle 的 bg-muted/text-sm：CardHeader/CardTitle
 //     库源码里完全没有自己的 ptx-bg-*/ptx-text-*（字号）类，没有竞争对象，className 干净
 //     生效（实测 CardTitle text-sm：fontSize 16px→14px）。
@@ -118,19 +125,13 @@ const FORBIDDEN_CATEGORIES: { label: string; re: RegExp }[] = [
 //     className，不存在"覆盖无效"这回事。
 //   - Conversations.tsx DropdownMenuItem 的 text-destructive：静息态库没有设置文字颜色类，
 //     没有竞争对象。
-//   - common.tsx SelectTrigger 的 bg-white、AlertDialogAction 的 bg-destructive：这两处
-//     库组件内部确实有同类竞争 class（ptx-bg-transparent / ptx-bg-primary），实测证实
-//     className 覆盖不生效（AlertDialogAction 那处渲染成完全透明、不可见的按钮，见
-//     task-7-report 的复现记录）——是真违规，但改动这两个文件不在本任务范围内，作为已知
-//     债务留给触碰这些文件的后续任务修，不在此拦。
-// 新代码不得再往这份名单里加——新增一行前，先按上面的方法真实验证，不能靠猜测。
+// 新代码不得再往这份名单里加——新增一行前，先按上面的方法真实验证，不能靠猜测；如果验证
+// 结果是"不生效"，去修那处代码，不要塞进这份名单。
 const KNOWN_EXCEPTIONS = new Set([
   "Conversations.tsx:CardHeader",
   "Conversations.tsx:CardTitle",
   "Conversations.tsx:CollapsibleTrigger",
   "Conversations.tsx:DropdownMenuItem",
-  "common.tsx:SelectTrigger",
-  "common.tsx:AlertDialogAction",
 ]);
 
 function scanLibComponentClassName(file: { p: string; s: string }) {

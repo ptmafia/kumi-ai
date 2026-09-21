@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Loader2, Plus, Inbox, Info } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Select,
   SelectTrigger,
@@ -63,7 +63,7 @@ export function Pick({
       onValueChange={onChange}
       disabled={disabled}
     >
-      <SelectTrigger className="w-full h-10 bg-white" aria-label={label}>
+      <SelectTrigger className="w-full" aria-label={label}>
         <SelectValue placeholder={label} />
       </SelectTrigger>
       <SelectContent position="popper">
@@ -186,7 +186,7 @@ export function Confirm({
           <AlertDialogCancel disabled={busy}>取消</AlertDialogCancel>
           <AlertDialogAction
             disabled={busy}
-            className="bg-destructive hover:bg-destructive/90"
+            className={buttonVariants({ variant: "destructive" })}
             onClick={async (e) => {
               e.preventDefault();
               setBusy(true);

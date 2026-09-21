@@ -126,6 +126,9 @@
 body {
   margin: 0;
   font-family: var(--font-sans);
+  font-size: 16px;
+  background: var(--background);
+  color: var(--foreground);
 }
 button,
 a,
@@ -261,7 +264,13 @@ p {
 }
 .page {
   max-width: 1600px;
-  margin: auto;
+  /* B3 fix: was `margin: auto`. The library's SidebarInset renders as a
+     flex column, and `auto` on both the top and bottom margin of a flex
+     item absorbs the container's leftover cross-axis space, vertically
+     centering short pages instead of pinning them to the top (measured
+     ~200px of dead top padding on the shorter main screens). Horizontal
+     centering only. */
+  margin: 0 auto;
   padding: 36px 38px 42px;
   width: 100%;
 }
@@ -274,9 +283,19 @@ p {
 }
 .page-title h1 {
   margin: 0 0 8px;
+  /* B2: Tailwind Preflight resets h1..h6 to font-size:inherit/font-weight:
+     inherit, so without this the page title collapsed to the body's 16px/
+     400. Size/weight from the PT type scale (28/40), not the pre-Task-4
+     baseline's 650/-0.65px letter-spacing. */
+  font-size: 28px;
+  line-height: 40px;
+  font-weight: 600;
 }
 .page-title p {
   margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--muted-foreground);
 }
 .actions {
   display: flex;
@@ -297,6 +316,9 @@ p {
 .panel-head h2,
 .panel-head h3 {
   margin: 0;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
 }
 .panel-body {
   padding: 23px;
@@ -330,6 +352,9 @@ p {
 .stat strong {
   display: block;
   margin: 12px 0 5px;
+  font-size: 28px;
+  line-height: 40px;
+  font-weight: 600;
 }
 .work-grid {
   display: grid;
@@ -345,6 +370,9 @@ p {
 }
 .section-bar h2 {
   margin: 0;
+  font-size: 18px;
+  line-height: 28px;
+  font-weight: 600;
 }
 .section-h3 {
   margin: 0 0 16px;
@@ -492,10 +520,27 @@ p {
 }
 .empty h3 {
   margin: 4px 0 0;
+  font-size: 18px;
+  line-height: 28px;
+  font-weight: 600;
 }
 .empty p {
   max-width: 440px;
   margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--muted-foreground);
+}
+/* B7: .notice-inline lost all styling in Task 4's CSS cleanup (the class
+   was still referenced from Resources.tsx, so the DOM node stayed but
+   rendered at the body default — 16px/black — instead of a quiet inline
+   note). Baseline was 13px/#8794a9; #8794a9 isn't a design-system token,
+   so this uses the same neutral 70% tier as the rest of the app's
+   secondary text instead of reintroducing a one-off gray. */
+.notice-inline {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--muted-foreground);
 }
 .empty.compact {
   padding: 28px 12px;
@@ -530,8 +575,23 @@ p {
   flex-direction: column;
   gap: 8px;
 }
+/* B4 side-effect: .field-help is also used standalone outside Field (as a
+   plain <span>/<p>) in Resources.tsx and Settings.tsx, so it needs its own
+   typography restored, not just the Field component's internal
+   FieldDescription. The compound rule below keeps the one call site that
+   deliberately overrides to destructive/red (Resources.tsx's connection
+   test failure notice) working — a plain `.field-help { color }` here
+   would otherwise always beat the layered `text-destructive` Tailwind
+   utility, since unlayered rules win over layered ones regardless of
+   selector order or specificity. */
 .field-help {
   margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted-foreground);
+}
+.field-help.text-destructive {
+  color: var(--destructive);
 }
 /* .field input { height: 40px } removed: selectivity (0,1,1) beat the
    library Input's own .ptx-h-[32px] utility (0,1,0), so every Field-wrapped
@@ -758,9 +818,15 @@ p {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
 }
 .chat-head p {
   margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted-foreground);
 }
 .chat-body {
   flex: 1;
@@ -866,6 +932,16 @@ p {
 .tool-event {
   margin: 8px 0 14px;
   overflow: hidden;
+  /* B6: Collapsible/CollapsibleTrigger are library components, and the
+     library ignores appearance className overrides on its own components
+     (confirmed by design-lint rule 4 and prior tasks' browser testing) —
+     so the "rounded-md border" Tailwind classes handed to
+     CollapsibleTrigger in Conversations.tsx are dead code, and this plain
+     (unlayered) rule is what actually has to supply the border/radius for
+     a tool-call entry to read as a distinct card instead of bare text.
+     No box-shadow (cards/controls don't get shadows in this system). */
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
 }
 .tool-event summary {
   padding: 10px 12px;
@@ -901,11 +977,22 @@ p {
   gap: 8px;
   margin-top: 8px;
 }
+/* B6: full rule was deleted in Task 4 (the "composer box" cleanup mistook
+   it for observed-only appearance); Conversations.tsx still renders
+   <span className="composer-hint">, which fell back to the body default
+   (16px black) and read as loud as the agent's own reply. */
+.composer-hint {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted-foreground);
+}
 .run-bar {
   display: flex;
   gap: 14px;
   flex-wrap: wrap;
   margin-top: 9px;
+  font-size: 12px;
+  color: var(--muted-foreground);
 }
 .thinking {
   display: flex;

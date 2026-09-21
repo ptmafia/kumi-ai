@@ -156,17 +156,15 @@ function walk(dir: string): string[] {
 }
 const files = walk(SRC).map((p) => ({ p, s: readFileSync(p, "utf8") }));
 
-test("不得使用 shadcn 官方的 variant 词汇", () => {
+test("不得使用本库没有的 shadcn 官方 variant 词汇", () => {
   // 本库把官方 outline 叫 secondary、官方 secondary 叫 tertiary。
-  // 沿用官方词汇不会报错，只会静默渲染成另一种样式。
-  const bad = files.filter(
-    (f) =>
-      f.s.includes('variant="outline"') || f.s.includes('variant="secondary"'),
-  );
+  // 写 variant="outline" 不会报错，只会静默落回 default 样式。
+  // 注意 secondary 在本库是合法词汇（= 官方 outline），不在禁止之列。
+  const bad = files.filter((f) => f.s.includes('variant="outline"'));
   assert.deepEqual(
     bad.map((f) => f.p.replace(SRC, "")),
     [],
-    "outline → secondary，secondary → tertiary",
+    "官方 outline 在本库叫 secondary",
   );
 });
 

@@ -18,7 +18,11 @@
   --destructive: #d44050;
   --border: #e2e7f0;
   --input: #dce3ef;
-  --ring: #6283f0;
+  /* Aligned to the design system's neutral 90% focus ring (same channel
+     triple as the library's own --ptx-ring), not the old brand blue —
+     every hand-written `ring-ring` in business code should read as the
+     same neutral ring the library's own form controls show. */
+  --ring: rgb(16 28 31 / 0.9);
   --radius: 0.65rem;
   --sidebar: #111b30;
   --sidebar-foreground: #d3dcee;
@@ -88,10 +92,21 @@ button:not(:disabled),
 button:disabled {
   cursor: not-allowed;
 }
-button,
-textarea,
-input {
-  font: inherit;
+/* Layered under base, unlike the rest of this reset block. This is a
+   font shorthand, so it also resets font-size, line-height and weight,
+   not only font-family. Left unlayered it beat Tailwind's text-*, font-*
+   and leading-* utilities on native button, textarea and input elements
+   unconditionally, regardless of class specificity, because an unlayered
+   rule always wins over anything in an at-layer block per the CSS
+   cascade layers spec. Putting it in base lets those utilities win
+   normally while it still applies as the default otherwise. See
+   Conversations.tsx for the case this was caught on. */
+@layer base {
+  button,
+  textarea,
+  input {
+    font: inherit;
+  }
 }
 a {
   text-underline-offset: 3px;

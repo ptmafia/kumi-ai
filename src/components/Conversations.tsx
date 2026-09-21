@@ -340,9 +340,16 @@ export default function Conversations({
           新建会话
         </Button>
         <div className="session-filter">
+          {/* text-sm lives on the inner span, not the <button>: the
+              unlayered "button,textarea,input{font:inherit}" reset in
+              style.css hits font-size too (it's the `font` shorthand, not
+              just font-weight) and would silently collapse it to the
+              inherited size. color utilities (text-foreground /
+              text-muted-foreground) aren't part of that shorthand, so
+              those stay on the button. */}
           <button
             className={cn(
-              "group relative overflow-hidden rounded-md px-2.5 py-1 text-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+              "group relative overflow-hidden rounded-md px-2.5 py-1 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
               !showArchived ? "bg-muted text-foreground" : "text-muted-foreground",
             )}
             onClick={() => setShowArchived(false)}
@@ -355,13 +362,18 @@ export default function Conversations({
               aria-hidden
               className="pointer-events-none absolute inset-0 rounded-md bg-foreground/[0.08] opacity-0 transition-opacity group-hover:opacity-100"
             />
-            <span className={cn("relative", !showArchived && "font-semibold")}>
+            <span
+              className={cn(
+                "relative text-sm",
+                !showArchived && "font-semibold",
+              )}
+            >
               全部会话
             </span>
           </button>
           <button
             className={cn(
-              "group relative overflow-hidden rounded-md px-2.5 py-1 text-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+              "group relative overflow-hidden rounded-md px-2.5 py-1 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
               showArchived ? "bg-muted text-foreground" : "text-muted-foreground",
             )}
             onClick={() => setShowArchived(true)}
@@ -370,7 +382,12 @@ export default function Conversations({
               aria-hidden
               className="pointer-events-none absolute inset-0 rounded-md bg-foreground/[0.08] opacity-0 transition-opacity group-hover:opacity-100"
             />
-            <span className={cn("relative", showArchived && "font-semibold")}>
+            <span
+              className={cn(
+                "relative text-sm",
+                showArchived && "font-semibold",
+              )}
+            >
               已归档
             </span>
           </button>
@@ -391,7 +408,17 @@ export default function Conversations({
               className="pointer-events-none absolute inset-0 rounded-md bg-foreground/[0.08] opacity-0 transition-opacity group-hover:opacity-100"
             />
             <span className="relative block">
-              <strong>
+              {/* Kept as <strong> (style.css's ".session-item strong" owns
+                  the block/ellipsis layout) but weight is now conditional:
+                  the UA default bolds every <strong> regardless of
+                  selection, which erased the "selected = bg-muted + text
+                  加重" distinction the design system asks for. font-normal/
+                  font-semibold here are author-origin rules, so they
+                  override the user-agent <strong> default cleanly — no
+                  button{font:inherit} trap, this isn't a button/input. */}
+              <strong
+                className={s.id === sessionId ? "font-semibold" : "font-normal"}
+              >
                 {s.activeRun && (
                   <Spinner
                     className="mr-1 inline-block size-[12px]"
@@ -566,9 +593,18 @@ export default function Conversations({
                     m.role === "toolResult" ? (
                       <MessageScrollerItem key={m.id}>
                         <Collapsible className="tool-event">
-                          <CollapsibleTrigger className="group flex w-full items-center gap-2 rounded-md border px-3 py-2.5 text-left text-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
+                          {/* text-sm moved off the trigger itself: Radix
+                              CollapsibleTrigger renders a native <button>,
+                              which style.css's unlayered
+                              "button,textarea,input{font:inherit}" reset
+                              hits (font shorthand also resets font-size /
+                              line-height, not just weight) — text-align
+                              (text-left) is unaffected so it stays here. */}
+                          <CollapsibleTrigger className="group flex w-full items-center gap-2 rounded-md border px-3 py-2.5 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
                             <Wrench size={13} />
-                            {toolLabel(m.data.toolName)}
+                            <span className="text-sm">
+                              {toolLabel(m.data.toolName)}
+                            </span>
                             <span className="ml-auto text-xs text-muted-foreground">
                               {m.data.isError ? "失败 / 被阻止" : "已完成"}
                             </span>
@@ -654,14 +690,16 @@ export default function Conversations({
                     return (
                       <MessageScrollerItem key={p.actionId}>
                         <Card className="approval-card overflow-hidden">
-                          <CardHeader className="flex-row items-center gap-2 space-y-0 bg-amber-50 py-3 dark:bg-amber-950/40">
-                            <AlertCircle
-                              size={17}
-                              className="text-amber-600 dark:text-amber-400"
-                            />
-                            <CardTitle className="text-sm text-amber-800 dark:text-amber-300">
-                              确认工具调用
-                            </CardTitle>
+                          {/* Project has no dark mode (no .dark class, no
+                              data-theme switch, no @custom-variant dark) —
+                              Tailwind's dark: falls back to the OS media
+                              query, so a themed header would silently go
+                              near-black while the rest of the page stays
+                              light. Warning semantics come from the icon +
+                              wording, not a color-only accent. */}
+                          <CardHeader className="flex-row items-center gap-2 space-y-0 bg-muted py-3">
+                            <AlertCircle size={17} />
+                            <CardTitle className="text-sm">确认工具调用</CardTitle>
                           </CardHeader>
                           <CardContent className="flex flex-col gap-3 pt-4">
                             <p className="m-0 font-medium">{p.name}</p>

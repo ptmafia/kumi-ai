@@ -127,7 +127,7 @@ new AgentHarness({
 
 当前的人在回路能力（拒绝理由、免审批白名单、独立超时、决策落库）**必须保留**，它们是 B 端客户的合规要求。
 
-做法：审批不再写自建的 actions 表，而是挂在 Harness 的操作生命周期上。工具的 `execute` 在真正执行前 `await requestApproval(...)`，该函数：
+做法：审批挂在 Harness 的 `before_tool` 钩子上（**不是**工具的 `execute` 内部，理由见 §3.2.1）。钩子内 `await requestApproval(...)`，该函数：
 
 1. 查 agent 的 `autoApprove` 白名单，命中则直接放行并记 `decidedBy: "auto"`
 2. 否则写一条 `approval` 记录到 SQLite（保留现有表，作为审批的权威记录与审计来源）
@@ -137,11 +137,30 @@ new AgentHarness({
 
 **幂等由 Harness 的操作模型承担**，不再需要自己算 sha 键。审批表只记决策，不再兼任幂等账本 —— 这解决了当前 `actions` 表身兼二职的问题。
 
+### 3.2.1 审批为什么挂 `before_tool` 而不是 `execute`（实测修正，2026-09-22）
+
+本节修正本文档早期版本的一个错误假设。Task 5 实测（报告见 SDD 工作区 `task-5-report.md` 第 169-226 行）确认两个挂载点的**崩溃语义相反**：
+
+| 挂载点 | 相对 `publishToolIntent()` 的位置 | 进程在等待审批时崩溃后的行为 |
+|---|---|---|
+| `before_tool` 钩子 | **之前**（这次调用尚未进入 `effect_pending`） | 钩子在每次准备执行该工具调用时重跑，等价于**重新问一遍人类** |
+| 工具 `execute()` 内部 | **之后**（已持久化为 `effect_pending`） | 默认 `replay: "never"` 时 `recoverToolInvocation()` **不重调** `execute`，而是读上次 `onUpdate(..., {checkpoint:true})` 的检查点，合成一个"执行被中断"的工具结果回传模型 —— **等待中的审批被直接放弃** |
+
+只有工具显式声明 `replay: "safe"`，`execute()` 方案才会在恢复时真的被重新调用（复用同一 `invocationId`，`setMemo` 的内容仍可读），但那需要每个需审批的工具自己设计"审批中"的 memo 读写协议。
+
+**结论：挂 `before_tool`**，并叠加一层项目已有的资产 —— 审批决策本就持久在 `actions` 表（含 `decidedBy` / `reason`）。崩溃重启后钩子重跑时**先查表**：已有决策直接采用，无决策才向人发起。这既避免了 `replay: "safe"` 与 memo 去重协议的复杂度，又不会让用户重复批准同一个动作。
+
+**前提（第 2 期必须先验证，不得假定）**：`before_tool` 钩子内能否拿到一个**跨进程崩溃保持稳定**的标识用于查表。
+- 能拿到 → 实现"崩溃后不重复问"
+- 拿不到 → 退化为"崩溃后重新问"。这仍然显著优于现状（现状是重启时把残留 `awaiting_approval` 一律标 `expired`、彻底丢弃）
+
 ### 3.3 运行恢复
 
 `harness.resume(context)` 在进程启动时对每个有未完成运行的会话调用一次。需要在 SQLite 的 `sessions` 索引表加 `needsResume` 标记，启动时扫描。
 
-这同时解决了 HITL 最脆的一环：待批审批的决策已落库，恢复后 Harness 重建操作状态，审批可以继续。
+这同时改善了 HITL 最脆的一环 —— 但**改善的程度取决于审批的挂载点**，不是自动获得的。
+
+早期版本此处断言"待批审批的决策已落库，恢复后 Harness 重建操作状态，审批可以继续"，**这条已被 Task 5 实测证伪**：`open[]` 恢复的是"哪个 run 操作没跑完"这一粗粒度事实，而"某个工具调用正卡在等审批"是**另一个粒度**，Harness 并不单独持久化它。审批能否继续，完全取决于 §3.2.1 选择的挂载点。
 
 ---
 

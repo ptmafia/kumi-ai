@@ -1,0 +1,235 @@
+import test, { before, after } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createServer, type Server } from "node:http";
+
+process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-studio-harness-"));
+// 这台 fixture 服务器跑在 127.0.0.1 上，跟 tests/integration.test.ts 的做法一致：
+// 显式允许私有地址，否则 safeFetch 会在建立连接前就拒绝（这正是
+// tests/studio-models.test.ts 反过来验证的行为）。
+process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
+process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
+
+const { db, now, addResource } = await import("../server/store");
+const { createHarness } = await import("../server/studio/harness");
+const { openSessionStore } = await import("../server/studio/sessions");
+const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
+import type { Context } from "../server/store";
+import type { AgentConfig } from "../shared/types";
+
+const workspaceId = "ws_studio_harness_fixture";
+db.prepare("INSERT INTO workspaces(id,name,createdAt) VALUES(?,?,?)").run(
+  workspaceId,
+  "Studio Harness Fixture",
+  now(),
+);
+const ctx: Context = { workspaceId, userId: "u_fixture", role: "owner" };
+
+// ---- fixture HTTP 服务器：仿 tests/integration.test.ts 的 /v1/chat/completions 分支 ----
+// 记录每次请求的系统提示词与请求头，供下面的测试断言；固定回复一段不带工具调用的
+// 助手文本（本任务不注册任何业务工具，见 harness.ts 顶部注释）。
+let fixture: Server;
+let fixtureBase = "";
+let lastSystemPrompt = "";
+let lastHeaders: Record<string, string | string[] | undefined> = {};
+
+before(async () => {
+  fixture = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c);
+    const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+    if (req.url === "/v1/chat/completions") {
+      lastHeaders = req.headers;
+      const messages = body.messages || [];
+      const system = messages.find(
+        (m: any) => m.role === "system" || m.role === "developer",
+      );
+      lastSystemPrompt =
+        typeof system?.content === "string"
+          ? system.content
+          : (system?.content || [])
+              .map((x: any) => x.text || "")
+              .join("\n");
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      const chunk = (delta: any, finish: any = null) =>
+        res.write(
+          "data: " +
+            JSON.stringify({
+              id: "chatcmpl-fixture",
+              object: "chat.completion.chunk",
+              created: 1,
+              model: body.model,
+              choices: [{ index: 0, delta, finish_reason: finish }],
+            }) +
+            "\n\n",
+        );
+      chunk({ role: "assistant" });
+      chunk({ content: "Harness 接线测试完成。" });
+      chunk({}, "stop");
+      res.write(
+        "data: " +
+          JSON.stringify({
+            id: "chatcmpl-fixture",
+            object: "chat.completion.chunk",
+            created: 1,
+            model: body.model,
+            choices: [],
+            usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+          }) +
+          "\n\n",
+      );
+      res.end("data: [DONE]\n\n");
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise<void>((r) => fixture.listen(0, "127.0.0.1", r));
+  fixtureBase = "http://127.0.0.1:" + (fixture.address() as any).port;
+});
+
+after(async () => {
+  await new Promise<void>((r) => fixture.close(() => r()));
+});
+
+let providerCounter = 0;
+async function makeProvider(
+  protocol: "openai" | "anthropic" | "openrouter",
+  overrides: Partial<Record<string, unknown>> = {},
+) {
+  providerCounter++;
+  return addResource(
+    ctx,
+    "provider",
+    `Fixture provider ${providerCounter}`,
+    {
+      protocol,
+      baseUrl: fixtureBase + "/v1",
+      model: `fixture-model-${providerCounter}`,
+      contextWindow: 16000,
+      inputCost: 0,
+      outputCost: 0,
+      cacheRetention: "short",
+      supportsReasoning: false,
+      supportsImages: false,
+      maxRetries: 2,
+      ...overrides,
+    },
+    "fixture-only-key",
+  );
+}
+
+async function makeAgent(
+  providerId: string,
+  overrides: Partial<AgentConfig> = {},
+) {
+  const cfg: AgentConfig = {
+    description: "",
+    prompt: "你是测试助手，负责验证 harness 接线是否打通。",
+    color: "blue",
+    providerId,
+    model: "",
+    skillIds: [],
+    toolIds: [],
+    mcpIds: [],
+    memoryEnabled: false,
+    memoryWrite: false,
+    maxTurns: 12,
+    maxTokens: 4096,
+    timeoutSeconds: 180,
+    approvalTimeoutSeconds: 300,
+    autoApprove: [],
+    subAgentIds: [],
+    reasoningLevel: "off",
+    temperature: 0.3,
+    status: "ready",
+    ...overrides,
+  };
+  return addResource(ctx, "agent", "Fixture agent", cfg);
+}
+
+test("Harness 能跑通一次单轮对话并把消息写进会话", async () => {
+  const provider = await makeProvider("openai");
+  const agent = await makeAgent(provider.id);
+
+  const harness = await createHarness(ctx, agent, "session_h1");
+  const lane = await harness.lane("main", BACKGROUND_CONTEXT);
+  // brief 原始示例代码写的是 harness.prompt(...)，但 AgentHarness 本身没有 prompt()
+  // 方法（只有 harness.lane(name, ctx) 返回的 AgentLane 才有，见
+  // node_modules/.../harness/agent-harness.d.ts 里 AgentLane 与 AgentHarness 两个
+  // 接口的定义，以及 spike-findings.md Q3 的实测结论）。这里改成先取 lane 再
+  // prompt，断言意图（"跑一次单轮对话"）不变。
+  const result = await lane.prompt("你好", undefined, BACKGROUND_CONTEXT);
+  assert.ok(
+    result.ok,
+    "prompt 应返回成功的 RunResult：" + JSON.stringify(result),
+  );
+
+  const entries = await (
+    await openSessionStore(ctx, "session_h1")
+  ).findEntries(undefined, BACKGROUND_CONTEXT);
+  assert.ok(entries.length >= 2, "至少应有用户消息与助手回复两条");
+  const roles = entries
+    .map((e: any) => e.message?.role)
+    .filter((r: unknown) => typeof r === "string");
+  assert.ok(roles.includes("user"), "应包含用户消息");
+  assert.ok(roles.includes("assistant"), "应包含助手回复");
+});
+
+test("Harness 的系统提示词包含 Agent 配置的提示词", async () => {
+  const provider = await makeProvider("openai");
+  const agent = await makeAgent(provider.id, {
+    prompt: "你是测试助手，负责验证系统提示词是否来自 agent 配置。",
+  });
+
+  const harness = await createHarness(ctx, agent, "session_h2");
+  const lane = await harness.lane("main", BACKGROUND_CONTEXT);
+  await lane.prompt("你好", undefined, BACKGROUND_CONTEXT);
+
+  assert.ok(
+    lastSystemPrompt.includes("你是测试助手"),
+    "系统提示词应来自 agent 配置，实际收到：" + lastSystemPrompt,
+  );
+});
+
+test("Harness 按 agent 的 cfg.maxTokens 构造模型，而不是 Models 目录里 workspace 级的兜底值", async () => {
+  // models.ts 的 CATALOG_MAX_TOKENS 兜底值是 4096（workspace 级构造拿不到某个具体
+  // agent 的 maxTokens，见 models.ts 顶部注释与 task-3-report.md 的顾虑 1）。这里
+  // 特意选一个远离 4096 的 maxTokens，用来验证 harness.ts 是否真的按 agent 覆盖了
+  // 它——如果没覆盖，下面的断言会读到 4096 而不是 12345。
+  const provider = await makeProvider("openai");
+  const agent = await makeAgent(provider.id, { maxTokens: 12345 });
+
+  const harness = await createHarness(ctx, agent, "session_maxtokens");
+  const lane = await harness.lane("main", BACKGROUND_CONTEXT);
+  // lane.getModel() 是 AgentHarness 公开接口的一部分（不是内部实现细节）：它每次都
+  // 重新从 Harness 自己的 Models 实例里查一次模型（跟真实生成轮用的是同一条路径，
+  // 见 node_modules/.../harness/runtime/lane.js 的 getModel() 实现），所以这条断言
+  // 反映的正是一次真实对话轮会用到的 model.maxTokens，而不是构造时的快照。
+  const model = await lane.getModel(BACKGROUND_CONTEXT);
+  assert.ok(model, "应能取到当前配置的模型");
+  assert.equal(
+    model!.maxTokens,
+    12345,
+    "应使用 agent 的 cfg.maxTokens，而不是 Models 目录里的兜底值 4096",
+  );
+});
+
+test("OpenRouter 归属 header 真的出现在了出站请求上", async () => {
+  const provider = await makeProvider("openrouter");
+  const agent = await makeAgent(provider.id);
+
+  const harness = await createHarness(ctx, agent, "session_openrouter");
+  const lane = await harness.lane("main", BACKGROUND_CONTEXT);
+  await lane.prompt("你好", undefined, BACKGROUND_CONTEXT);
+
+  // 与 server/runtime.ts 里 openrouterHeaders 常量的字面量一致（该常量未导出，这里
+  // 按其真实值复核，而不是只检查 header 名存在）。
+  assert.equal(
+    lastHeaders["http-referer"],
+    "https://github.com/earendil-works/pi-agent-studio-local",
+  );
+  assert.equal(lastHeaders["x-title"], "Pi Agent Studio");
+});

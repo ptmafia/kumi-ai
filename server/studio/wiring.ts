@@ -1,0 +1,343 @@
+// 接线层：把 studio 各层（Task 3-12 建好、至今没有任何生产调用方驱动过的
+// createStudioModels / openSessionStore / compileAllTools / createHarness /
+// createApprovalHook / subscribeLaneEvents）接成一个 server/api.ts 可以直接调用
+// 的单一入口 runWithHarness。
+//
+// 接口语义（与 server/runtime.ts 的 createRun 对齐，这是执行期间被订正过的一处
+// 设计错误，记录下来避免下一个任务重蹈）：
+//
+//   createRun（server/runtime.ts:374）是同步函数：做完鉴权/并发上限/会话互斥/
+//   建 run 行这几件"必须在 HTTP 响应前就确定"的事情后立即返回 runId，真正的模型
+//   对话在后台 `void executeRun(...)` 里跑，进度全靠 SSE（events 表）推送给前端。
+//   本文件最初的实现把 runWithHarness 写成了"await 到 lane.drive() 落定才
+//   resolve"——这与 createRun 的对外语义不等价：一次含审批等待（默认超时 300 秒）
+//   的运行会把发起它的 HTTP 请求活活拖住到审批处理完或超时，是一次实质性的行为
+//   回归，不是"更简单的实现"。修正后的版本只 await 那几件必须在返回前确定的同步
+//   校验/占位，然后把真正的 lane.accept/drive 丢给 driveStudioRun() 在后台跑，
+//   不 await 它，立即返回 { runId, status: "running" }。
+//
+// 本文件必须逐条处理设计文档「接线必须处理的五个前置项」，每一条在代码里都有对应
+// 注释标注，测试见 tests/studio-wiring.test.ts。
+import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core";
+import {
+  db,
+  resource,
+  resourceSecret,
+  ownSession,
+  requireEdit,
+  transaction,
+  fail,
+  id,
+  now,
+  type Context,
+} from "../store";
+import { liveRuns, decideAction, emit } from "../runtime";
+import { createHarness } from "./harness";
+import {
+  compileAllTools,
+  toolNeedsApproval,
+  type StudioToolContext,
+  type McpConfig,
+} from "./tools";
+import { decideApproval } from "./approval";
+import { subscribeLaneEvents } from "./events";
+import { openSessionStore } from "./sessions";
+import type { AgentConfig, Resource, SkillConfig } from "../../shared/types";
+
+/** runId -> 后台驱动 Promise，运行落定（成功/失败都算）后自己从这张表里删除。
+ * 不只是测试脚手架：未来 api.ts 接 cancel/steer 时大概率也需要知道"这个 runId
+ * 是否还在新运行时里飞行"，且这张表天然给出了新旧运行时并发上限的合计入口（见
+ * runWithHarness 里的并发检查）。 */
+const inFlightRuns = new Map<string, Promise<void>>();
+
+/** 等待某次运行真正落定（成功/失败都算）。如果这个 runId 已经不在飞行中（要么
+ * 从未启动过、要么早就跑完了），返回 undefined——调用方应改为直接查 runs 表当前
+ * 状态，那才是权威来源。 */
+export function whenRunSettles(runId: string): Promise<void> | undefined {
+  return inFlightRuns.get(runId);
+}
+
+/** 仅供测试观察：这次运行建立/关闭了一个 MCP 连接（与 server/studio/approval.ts
+ * 的 onApprovalRequired 同一个先例，那里已经解释过这类"生产代码不应订阅"的观察
+ * 点为什么值得留在正式模块里，而不是散落在测试文件里手搓）。用于验证前置项 4：
+ * MCP 连接必须在 try/finally 里全部关闭，包括异常路径、包括长期运行多轮之后
+ * 连接数不应递增。 */
+const mcpLifecycleListeners = new Set<
+  (event: { kind: "opened" | "closed"; runId: string }) => void
+>();
+export function onMcpConnectionLifecycle(
+  cb: (event: { kind: "opened" | "closed"; runId: string }) => void,
+): () => void {
+  mcpLifecycleListeners.add(cb);
+  return () => mcpLifecycleListeners.delete(cb);
+}
+function notifyMcp(kind: "opened" | "closed", runId: string) {
+  for (const cb of mcpLifecycleListeners) cb({ kind, runId });
+}
+
+/**
+ * 前置项 5 —— 统一审批决策入口。server/runtime.ts 的 decideAction（旧）与
+ * server/studio/approval.ts 的 decideApproval（新）各自维护独立的内存等待表，
+ * HTTP 决策入口（server/api.ts 的 `POST /actions/:id/decision`）目前只调用
+ * 前者。本任务不改 api.ts（那是 Task 15 的范围），这里把"该唤醒哪一套"的判断
+ * 准备好：Task 15 只需要把 api.ts 里对 decideAction 的调用换成这个函数即可。
+ *
+ * 判断依据：旧运行时的每一次运行从 createRun 到 executeRun 真正结束全程都在
+ * liveRuns 里挂着一条记录——哪怕正在等审批，`liveRuns.delete(rid)` 只在
+ * executeRun 的最后才发生（runtime.ts:1367）。新运行时（本文件的
+ * runWithHarness/driveStudioRun）从不写 liveRuns。两者的 runId 因此互斥，
+ * `liveRuns.has(a.runId)` 足以分辨这个待批动作属于哪一套运行时。
+ *
+ * 没有选择"两套决策函数都尝试"：decideApproval 内部一旦发现 `pending` 里没有
+ * 对应的 resolver，会把 actions 行的状态直接改写成 'expired'（这是它在跨进程
+ * 重启场景下的正确行为）——如果先调用它、再调用 decideAction，后者会因为
+ * `status !== 'awaiting_approval'` 直接报错；反过来也一样。两套状态机必须精确
+ * 分发到恰好一套，不能都试一遍。
+ *
+ * 对旧运行时而言，这是与直接调用 decideAction 完全等价的替换：旧 runId 永远落在
+ * `liveRuns.has` 为 true 的分支，返回值、副作用与直接调用 decideAction 完全相同。
+ */
+export function decideStudioAction(
+  ctx: Context,
+  actionId: string,
+  approved: boolean,
+  reason = "",
+) {
+  const a = db
+    .prepare("SELECT runId FROM actions WHERE id=? AND workspaceId=?")
+    .get(actionId, ctx.workspaceId) as { runId: string } | undefined;
+  if (!a) fail(404, "审批不存在");
+  return liveRuns.has(a.runId)
+    ? decideAction(ctx, actionId, approved, reason)
+    : decideApproval(ctx, actionId, approved, reason);
+}
+
+/**
+ * 发起一次运行：完成全部"必须在 HTTP 响应前就确定"的同步校验与占位后立即返回
+ * `{ runId, status: "running" }`，真正的模型对话在 driveStudioRun() 里后台跑
+ * （见文件头关于接口语义的注释）。与 createRun（server/runtime.ts:374）逐条对齐
+ * 的五件事：
+ *   1. requireEdit(ctx) 鉴权。
+ *   2. 归档检查：会话已归档时拒绝。
+ *   3. 非 demo provider 时的 API Key 预检——在建 run 行之前就拦住，避免产生一个
+ *      注定失败的运行。
+ *   4. 全局并发上限：旧运行时的 liveRuns 与新运行时的 inFlightRuns 合计不超过
+ *      12——两套运行时迁移期间共享同一个资源上限，不能因为切到新运行时就让这个
+ *      上限形同虚设。
+ *   5. 会话级互斥：与建 run 行在同一个事务里原子占用 `sessions.activeRun`
+ *      （`WHERE activeRun IS NULL` 保证并发安全），运行结束时释放（见
+ *      driveStudioRun 结尾）。
+ *
+ * runId 在这个事务里就已经写入 runs 表，随后原样作为 operationId 传给
+ * `lane.accept`/`lane.drive`（前置项 1）——次序不能反，否则 actions 表的外键仍会
+ * 失败。
+ */
+export async function runWithHarness(
+  ctx: Context,
+  agentId: string,
+  sessionId: string,
+  input: string,
+): Promise<{ runId: string; status: string }> {
+  requireEdit(ctx);
+  const session = ownSession(ctx, sessionId);
+  if (session.archived) fail(409, "请先取消归档再继续会话");
+  const agent = resource(ctx, agentId, "agent") as Resource<AgentConfig>;
+  const cfg = agent.data;
+  if (cfg.providerId !== "demo") {
+    const p = resource(ctx, cfg.providerId, "provider");
+    if (!resourceSecret(ctx, p.id)) fail(400, "该模型连接尚未设置 API Key");
+  }
+  if (liveRuns.size + inFlightRuns.size >= 12)
+    fail(429, "当前运行数量已达上限，请稍后重试");
+
+  const runId = id("run");
+  transaction(() => {
+    const changed = db
+      .prepare(
+        "UPDATE sessions SET activeRun=?,updatedAt=? WHERE id=? AND workspaceId=? AND activeRun IS NULL",
+      )
+      .run(runId, now(), sessionId, ctx.workspaceId);
+    if (!changed.changes)
+      fail(409, "这个会话正在运行，请等待完成或停止当前任务");
+    db.prepare(
+      "INSERT INTO runs(id,workspaceId,sessionId,status,mode,snapshot,createdAt) VALUES(?,?,?,?,?,?,?)",
+    ).run(
+      runId,
+      ctx.workspaceId,
+      sessionId,
+      "running",
+      cfg.providerId === "demo" ? "demo" : "live",
+      JSON.stringify(agent),
+      now(),
+    );
+  });
+
+  const driving = driveStudioRun(ctx, runId, sessionId, agent, input).finally(
+    () => {
+      inFlightRuns.delete(runId);
+    },
+  );
+  inFlightRuns.set(runId, driving);
+
+  return { runId, status: "running" };
+}
+
+/**
+ * 真正驱动一次运行到底：编译工具、构造 harness、用固定的 operationId=runId
+ * 接受并驱动这一轮 prompt，无论成功/失败/中途抛出异常，都在 finally 里关闭这次
+ * 运行建立的全部 MCP 连接，最后把结果落库、发 run_finished、释放会话互斥锁。
+ *
+ * 这个函数自己不对外抛错——所有异常都被最外层 catch 住转成 `runs.status='failed'`
+ * 并记录错误文案，避免一个无人 await 的后台 Promise 变成 unhandledRejection
+ * （runWithHarness 不 await 这个函数，只是把它的 Promise 挂进 inFlightRuns）。
+ */
+async function driveStudioRun(
+  ctx: Context,
+  runId: string,
+  sessionId: string,
+  agent: Resource<AgentConfig>,
+  input: string,
+): Promise<void> {
+  const cfg = agent.data;
+  emit(ctx, runId, "run_started", {
+    runId,
+    mode: cfg.providerId === "demo" ? "demo" : "live",
+    agentName: agent.name,
+  });
+
+  const tc: StudioToolContext = {
+    ctx,
+    agentId: agent.id,
+    runId,
+    sessionId,
+    skills: (cfg.skillIds || []).map((sid) =>
+      resource(ctx, sid, "skill"),
+    ) as Resource<SkillConfig>[],
+    activated: new Map(),
+    labels: new Map(),
+    approvalPolicy: new Map(),
+    depth: 0,
+    chain: [agent.id],
+    mcpServers: (cfg.mcpIds || []).map((mid) =>
+      resource(ctx, mid, "mcp"),
+    ) as Resource<McpConfig>[],
+    mcpConnections: [],
+  };
+
+  let finalStatus = "failed";
+  let finalError = "";
+  let inputTokens = 0;
+  let outputTokens = 0;
+  let unsubscribe: (() => void) | undefined;
+
+  try {
+    try {
+      // 前置项 4 的一个具体坑（计划文档订正过）：compileAllTools(tc) 必须纳入
+      // try 范围——它在建立 MCP 连接之后、harness 创建之前，放在 try 外面的话，
+      // 一旦它中途抛出，已建立的连接就没人清理。
+      const tools = await compileAllTools(tc);
+      for (const _conn of tc.mcpConnections || []) notifyMcp("opened", runId);
+
+      const harness = await createHarness(
+        ctx,
+        agent,
+        sessionId,
+        tools,
+        (name) => toolNeedsApproval(tc, name),
+        // 前置项 2：createHarness 必须传 toolContext，否则所有编译出的工具一进
+        // harness 就崩 `Cannot read properties of undefined (reading 'ctx')`，
+        // 且这个崩溃会被 pi-agent-core 包成 isError 的 toolResult 静默吞掉——
+        // 对话仍会"正常"收尾，不传这个参数不会有任何显式报错。
+        tc,
+      );
+      const lane = await harness.lane("main", BACKGROUND_CONTEXT);
+      // 前置项 3：StudioToolContext.lane 必须接到真实顶层 lane，否则 call_agent
+      // 的用量上卷会静默变成空操作——父运行的 token 统计悄悄少算，不报错。
+      tc.lane = lane;
+
+      unsubscribe = await subscribeLaneEvents(lane, ctx, runId);
+
+      // 前置项 1：operationId 必须与上面 runWithHarness 已经插入的 runs.id 完全
+      // 一致，且必须用 accept+drive、不能用 lane.prompt()——它内部会自己生成一个
+      // 与 runs.id 无关的 operationId，审批钩子往 actions 表插入时会因为
+      // `runId REFERENCES runs(id)` 外键约束静默失败（pi-agent-core 把这类异常
+      // 包成 isError 的 toolResult，对话仍会"正常"收尾）。
+      const admission = await lane.accept(
+        { kind: "prompt", operationId: runId, prompt: input },
+        BACKGROUND_CONTEXT,
+      );
+      if (!admission.ok) {
+        finalError = `运行接受失败：${admission.error._tag}`;
+      } else {
+        const driven = await lane.drive(
+          { operationId: runId, waitForRetry: true },
+          BACKGROUND_CONTEXT,
+        );
+        if (!driven.ok) {
+          finalError = `运行驱动失败：${driven.error._tag}`;
+        } else if (driven.value.kind !== "settled") {
+          finalError = "运行未能在同步等待窗口内完成（存在挂起的延迟操作）";
+        } else {
+          finalStatus = driven.value.outcome.status;
+          finalError = driven.value.outcome.error?.message || "";
+        }
+      }
+
+      const session = await openSessionStore(ctx, sessionId);
+      const stats = await session.getStats(BACKGROUND_CONTEXT);
+      inputTokens = stats.usage.input || 0;
+      outputTokens = stats.usage.output || 0;
+    } finally {
+      if (unsubscribe) unsubscribe();
+      // 前置项 4：MCP 连接必须由调用方在 try/finally 里关闭——AgentHarness 没有
+      // "这次运行彻底结束"的生命周期钩子（before_run_end 在结束前触发且允许
+      // followUp 续接；AgentHarness/AgentLane 都没有 close/dispose 方法），
+      // tc.mcpConnections 是唯一的清理线索，且这里无论 try 块因为什么原因结束
+      // 都会执行，异常路径同样会关闭。
+      for (const conn of tc.mcpConnections || []) {
+        try {
+          await conn.close();
+          notifyMcp("closed", runId);
+        } catch (e) {
+          console.warn(
+            "[wiring] 关闭 MCP 连接失败：" +
+              (e instanceof Error ? e.message : String(e)),
+          );
+        }
+      }
+    }
+  } catch (e) {
+    finalStatus = "failed";
+    finalError = e instanceof Error ? e.message : String(e);
+  }
+
+  const toolCalls = (
+    db
+      .prepare(
+        "SELECT COUNT(*) c FROM events WHERE runId=? AND type='tool_started'",
+      )
+      .get(runId) as { c: number }
+  ).c;
+
+  db.prepare(
+    "UPDATE runs SET status=?,inputTokens=?,outputTokens=?,toolCalls=?,error=?,finishedAt=? WHERE id=?",
+  ).run(
+    finalStatus,
+    inputTokens,
+    outputTokens,
+    toolCalls,
+    finalError || null,
+    now(),
+    runId,
+  );
+  db.prepare(
+    "UPDATE sessions SET activeRun=NULL,updatedAt=? WHERE id=? AND activeRun=?",
+  ).run(now(), sessionId, runId);
+  emit(ctx, runId, "run_finished", {
+    status: finalStatus,
+    error: finalError || null,
+    inputTokens,
+    outputTokens,
+    toolCalls,
+  });
+}

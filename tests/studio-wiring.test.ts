@@ -1,0 +1,574 @@
+import test, { before, after } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createServer, type Server } from "node:http";
+
+process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-studio-wiring-"));
+// 跟 tests/studio-harness.test.ts / studio-tools.test.ts 一致：fixture 服务器跑在
+// 127.0.0.1 上，需要显式允许私有地址，否则 safeFetch 会在建立连接前就拒绝。
+process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
+process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
+
+const { db, id, now, sha, addResource } = await import("../server/store");
+const {
+  runWithHarness,
+  whenRunSettles,
+  onMcpConnectionLifecycle,
+  decideStudioAction,
+} = await import("../server/studio/wiring");
+import type { Context } from "../server/store";
+import type { AgentConfig } from "../shared/types";
+
+// ---- 公共 fixture：单一工作空间 + 用户，满足外键约束 ----
+const workspaceId = "ws_studio_wiring_fixture";
+db.prepare("INSERT INTO workspaces(id,name,createdAt) VALUES(?,?,?)").run(
+  workspaceId,
+  "Studio Wiring Fixture",
+  now(),
+);
+db.prepare(
+  "INSERT INTO users(id,email,name,password,createdAt) VALUES(?,?,?,?,?)",
+).run("u_fixture", "u_fixture@example.com", "u_fixture", "x", now());
+db.prepare(
+  "INSERT INTO memberships(workspaceId,userId,role) VALUES(?,?,?)",
+).run(workspaceId, "u_fixture", "owner");
+const ctx: Context = { workspaceId, userId: "u_fixture", role: "owner" };
+
+function makeSession(agentId: string, label: string): string {
+  const sessionId = "session_" + label + "_" + id("run");
+  db.prepare(
+    "INSERT INTO sessions(id,workspaceId,agentId,name,createdAt,updatedAt) VALUES(?,?,?,?,?,?)",
+  ).run(sessionId, workspaceId, agentId, label, now(), now());
+  return sessionId;
+}
+
+let providerCounter = 0;
+async function makeProvider(baseUrl: string) {
+  providerCounter++;
+  return addResource(
+    ctx,
+    "provider",
+    `Wiring fixture provider ${providerCounter}`,
+    {
+      protocol: "openai" as const,
+      baseUrl,
+      model: `wiring-fixture-model-${providerCounter}`,
+      contextWindow: 16000,
+      inputCost: 0,
+      outputCost: 0,
+      cacheRetention: "short" as const,
+      supportsReasoning: false,
+      supportsImages: false,
+      maxRetries: 0,
+    },
+    "fixture-only-key",
+  );
+}
+
+function makeAgent(providerId: string, overrides: Partial<AgentConfig> = {}) {
+  const cfg: AgentConfig = {
+    description: "",
+    prompt: "你是接线测试助手",
+    color: "blue",
+    providerId,
+    model: "",
+    skillIds: [],
+    toolIds: [],
+    mcpIds: [],
+    memoryEnabled: false,
+    memoryWrite: false,
+    maxTurns: 12,
+    maxTokens: 4096,
+    timeoutSeconds: 180,
+    approvalTimeoutSeconds: 5,
+    autoApprove: [],
+    subAgentIds: [],
+    reasoningLevel: "off",
+    temperature: 0.3,
+    status: "ready",
+    ...overrides,
+  };
+  return addResource(ctx, "agent", "Wiring fixture agent " + id("run"), cfg);
+}
+
+/** 等待某次运行真正落定（成功/失败都算）：优先用 whenRunSettles() 拿到的后台
+ * Promise（精确、不用轮询）；如果这个 runId 已经不在飞行中（早跑完了），退化成
+ * 轮询 runs 表，作为对"whenRunSettles 到底有没有正确登记"这件事本身的防御，而
+ * 不是假设它一定命中。 */
+async function waitForRunSettled(runId: string, timeoutMs = 10000): Promise<any> {
+  const inFlight = whenRunSettles(runId);
+  if (inFlight) await inFlight;
+  const start = Date.now();
+  for (;;) {
+    const row = db.prepare("SELECT * FROM runs WHERE id=?").get(runId) as any;
+    if (row && row.status !== "running") return row;
+    if (Date.now() - start > timeoutMs)
+      throw new Error("等待运行结束超时：runId=" + runId);
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+
+async function waitForAwaitingApproval(runId: string, timeoutMs = 5000): Promise<any> {
+  const start = Date.now();
+  for (;;) {
+    const row = db
+      .prepare(
+        "SELECT * FROM actions WHERE runId=? AND status='awaiting_approval' ORDER BY createdAt DESC LIMIT 1",
+      )
+      .get(runId) as any;
+    if (row) return row;
+    if (Date.now() - start > timeoutMs)
+      throw new Error("等待 awaiting_approval 超时：runId=" + runId);
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+
+// ---- MCP JSON-RPC fixture：与 tests/studio-tools.test.ts 完全同一套最小实现，
+// 只实现 connectMcp 真正会用到的 initialize/tools/list/tools/call 三个方法。----
+let mcpFixture: Server;
+let mcpFixtureBase = "";
+before(async () => {
+  mcpFixture = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c);
+    const b = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+    if (b.id == null) {
+      res.writeHead(202);
+      res.end();
+      return;
+    }
+    let result: any = {};
+    if (b.method === "initialize") {
+      result = {
+        protocolVersion: b.params?.protocolVersion,
+        capabilities: { tools: {} },
+        serverInfo: { name: "fixture-mcp", version: "1.0" },
+      };
+    } else if (b.method === "tools/list") {
+      result = {
+        tools: [
+          {
+            name: "fixture_echo",
+            description: "回显输入内容",
+            inputSchema: {
+              type: "object",
+              properties: { message: { type: "string" } },
+              required: ["message"],
+            },
+          },
+        ],
+      };
+    } else if (b.method === "tools/call") {
+      const message = b.params?.arguments?.message;
+      result = { content: [{ type: "text", text: "echo:" + message }] };
+    }
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify({ jsonrpc: "2.0", id: b.id, result }));
+  });
+  await new Promise<void>((r) => mcpFixture.listen(0, "127.0.0.1", r));
+  mcpFixtureBase = "http://127.0.0.1:" + (mcpFixture.address() as any).port;
+});
+after(async () => {
+  await new Promise<void>((r) => mcpFixture.close(() => r()));
+});
+
+let mcpResourceCounter = 0;
+function makeMcpResource(approval: boolean) {
+  mcpResourceCounter++;
+  return addResource(ctx, "mcp", `Wiring fixture MCP ${mcpResourceCounter}`, {
+    url: mcpFixtureBase + "/mcp",
+    transport: "streamable-http" as const,
+    auth: "none" as const,
+    headers: {},
+    tools: [],
+    enabledTools: ["fixture_echo"],
+    approval,
+    status: "unverified" as const,
+  });
+}
+function expectedMcpToolName(mcpId: string): string {
+  return "mcp_" + mcpId.slice(-8) + "_" + sha("fixture_echo").slice(0, 8);
+}
+
+// ---- 聊天补全 fixture：驱动模型在第一轮调用可用的 mcp_* 工具，第二轮给出纯文本
+// 收尾。用于前置项 1/2/4/5 与"连接数不递增"测试。 ----
+let chatFixture: Server;
+let chatFixtureBase = "";
+before(async () => {
+  chatFixture = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c);
+    const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+    const messages = body.messages || [];
+    const hasToolResult = messages.some((m: any) => m.role === "tool");
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    const chunk = (delta: any, finish: any = null) =>
+      res.write(
+        "data: " +
+          JSON.stringify({
+            id: "chatcmpl-wiring",
+            object: "chat.completion.chunk",
+            created: 1,
+            model: body.model,
+            choices: [{ index: 0, delta, finish_reason: finish }],
+          }) +
+          "\n\n",
+      );
+    chunk({ role: "assistant" });
+    if (!hasToolResult) {
+      const mcpTool = (body.tools || [])
+        .map((t: any) => t.function)
+        .find((f: any) => f?.name?.startsWith("mcp_"));
+      chunk({
+        tool_calls: [
+          {
+            index: 0,
+            id: "call_wiring_1",
+            type: "function",
+            function: {
+              name: mcpTool?.name,
+              arguments: JSON.stringify({ message: "hello-from-wiring" }),
+            },
+          },
+        ],
+      });
+      chunk({}, "tool_calls");
+    } else {
+      chunk({ content: "运行完成" });
+      chunk({}, "stop");
+    }
+    res.write(
+      "data: " +
+        JSON.stringify({
+          id: "chatcmpl-wiring",
+          object: "chat.completion.chunk",
+          created: 1,
+          model: body.model,
+          choices: [],
+          usage: { prompt_tokens: 9, completion_tokens: 4, total_tokens: 13 },
+        }) +
+        "\n\n",
+    );
+    res.end("data: [DONE]\n\n");
+  });
+  await new Promise<void>((r) => chatFixture.listen(0, "127.0.0.1", r));
+  chatFixtureBase = "http://127.0.0.1:" + (chatFixture.address() as any).port;
+});
+after(async () => {
+  await new Promise<void>((r) => chatFixture.close(() => r()));
+});
+
+// ---- 父/子 Agent 聊天 fixture：专供前置项 3（call_agent 用量上卷）使用。父
+// fixture 故意不发送 usage 数据，父运行自己的两轮生成因此贡献 0 token——这样
+// 最终 runs 行里非零的 inputTokens/outputTokens 就必然全部来自子运行用量的上卷，
+// 不会和父运行自己的用量混在一起，断言可以做到精确相等而不只是 ">0"。 ----
+let childNameForCallAgent = "";
+let parentFixture: Server;
+let parentFixtureBase = "";
+before(async () => {
+  parentFixture = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c);
+    const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+    const messages = body.messages || [];
+    const hasToolResult = messages.some((m: any) => m.role === "tool");
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    const chunk = (delta: any, finish: any = null) =>
+      res.write(
+        "data: " +
+          JSON.stringify({
+            id: "chatcmpl-parent",
+            object: "chat.completion.chunk",
+            created: 1,
+            model: body.model,
+            choices: [{ index: 0, delta, finish_reason: finish }],
+          }) +
+          "\n\n",
+      );
+    chunk({ role: "assistant" });
+    if (!hasToolResult) {
+      chunk({
+        tool_calls: [
+          {
+            index: 0,
+            id: "call_parent_1",
+            type: "function",
+            function: {
+              name: "call_agent",
+              arguments: JSON.stringify({
+                name: childNameForCallAgent,
+                input: "帮我处理一下子任务",
+              }),
+            },
+          },
+        ],
+      });
+      chunk({}, "tool_calls");
+    } else {
+      chunk({ content: "父运行完成" });
+      chunk({}, "stop");
+    }
+    // 故意不写 usage 数据行。
+    res.end("data: [DONE]\n\n");
+  });
+  await new Promise<void>((r) => parentFixture.listen(0, "127.0.0.1", r));
+  parentFixtureBase =
+    "http://127.0.0.1:" + (parentFixture.address() as any).port;
+});
+after(async () => {
+  await new Promise<void>((r) => parentFixture.close(() => r()));
+});
+
+let childFixture: Server;
+let childFixtureBase = "";
+before(async () => {
+  childFixture = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c);
+    const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+    const messages = body.messages || [];
+    const lastUser = [...messages].reverse().find((m: any) => m.role === "user");
+    const userText =
+      typeof lastUser?.content === "string"
+        ? lastUser.content
+        : (lastUser?.content || []).map((c: any) => c.text || "").join("");
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    const chunk = (delta: any, finish: any = null) =>
+      res.write(
+        "data: " +
+          JSON.stringify({
+            id: "chatcmpl-child",
+            object: "chat.completion.chunk",
+            created: 1,
+            model: body.model,
+            choices: [{ index: 0, delta, finish_reason: finish }],
+          }) +
+          "\n\n",
+      );
+    chunk({ role: "assistant" });
+    chunk({ content: "子回复:" + userText });
+    chunk({}, "stop");
+    res.write(
+      "data: " +
+        JSON.stringify({
+          id: "chatcmpl-child",
+          object: "chat.completion.chunk",
+          created: 1,
+          model: body.model,
+          choices: [],
+          usage: { prompt_tokens: 7, completion_tokens: 3, total_tokens: 10 },
+        }) +
+        "\n\n",
+    );
+    res.end("data: [DONE]\n\n");
+  });
+  await new Promise<void>((r) => childFixture.listen(0, "127.0.0.1", r));
+  childFixtureBase = "http://127.0.0.1:" + (childFixture.address() as any).port;
+});
+after(async () => {
+  await new Promise<void>((r) => childFixture.close(() => r()));
+});
+
+// ============================================================
+// 一次完整运行：前置项 1（actions.runId 外键）+ 前置项 2（工具真的成功，不是被
+// 包成 isError 吞掉）+ 消息只进 JSONL，不再写 messages 表。
+// ============================================================
+test("一次完整运行：工具能执行、消息落 JSONL、SSE 事件齐全", async () => {
+  const mcp = makeMcpResource(true); // 需要审批
+  const toolName = expectedMcpToolName(mcp.id);
+  const provider = await makeProvider(chatFixtureBase + "/v1");
+  const agent = makeAgent(provider.id, {
+    mcpIds: [mcp.id],
+    autoApprove: [toolName], // 自动批准，验证 actions 表仍然落一条 approved 记录
+  });
+  const sessionId = makeSession(agent.id, "w1");
+
+  const beforeMessages = (
+    db.prepare("SELECT COUNT(*) c FROM messages").get() as any
+  ).c;
+
+  const r = await runWithHarness(ctx, agent.id, sessionId, "请调用一次工具");
+  assert.equal(
+    r.status,
+    "running",
+    "runWithHarness 必须立即返回 running，不能等整轮跑完——否则 HTTP 请求会被" +
+      "阻塞到审批超时窗口",
+  );
+  const finalRow = await waitForRunSettled(r.runId);
+  assert.equal(finalRow.status, "completed", JSON.stringify(finalRow));
+
+  // 前置项 1：审批钩子往 actions 表插入的 runId 必须指向真实存在的 runs 行，
+  // 且这个测试场景下必须真的有至少一条记录（工具需要审批），不能是"因为没有
+  // 任何工具走审批所以循环体从没执行过"这种トリビアル通过。
+  const acts = db.prepare("SELECT * FROM actions WHERE runId=?").all(r.runId) as any[];
+  assert.ok(acts.length >= 1, "这次运行应当至少产生一条 action 记录");
+  for (const a of acts)
+    assert.ok(
+      db.prepare("SELECT id FROM runs WHERE id=?").get(a.runId),
+      "actions.runId 必须指向真实存在的 runs 行，否则外键会让工具调用静默失败",
+    );
+  assert.equal(acts[0].status, "approved");
+  assert.equal(acts[0].decidedBy, "auto");
+
+  // 前置项 2：工具真的跑成功了，不是被 pi-agent-core 包成 isError 吞掉。
+  const events = db
+    .prepare("SELECT type,data FROM events WHERE runId=? ORDER BY id")
+    .all(r.runId) as any[];
+  const toolEvents = events
+    .filter((e) => e.type === "tool_finished")
+    .map((e) => JSON.parse(e.data));
+  assert.ok(toolEvents.length >= 1, "应至少有一次工具调用");
+  for (const e of toolEvents)
+    assert.notEqual(
+      e.isError,
+      true,
+      "工具调用不应失败：" + JSON.stringify(e).slice(0, 300),
+    );
+  assert.match(JSON.stringify(toolEvents), /echo:hello-from-wiring/);
+
+  // 消息只进 JSONL，不再写 messages 表——第 3 期的数据迁移要靠这个假设成立。
+  const afterMessages = (
+    db.prepare("SELECT COUNT(*) c FROM messages").get() as any
+  ).c;
+  assert.equal(
+    afterMessages,
+    beforeMessages,
+    "新运行时不得再往 messages 表写入",
+  );
+});
+
+// ============================================================
+// 前置项 3：call_agent 的用量真的上卷到父运行。
+// ============================================================
+test("前置项 3：call_agent 的用量真的上卷到父运行", async () => {
+  const childProvider = await makeProvider(childFixtureBase + "/v1");
+  const child = makeAgent(childProvider.id, { model: "child-model-" + id("run") });
+  childNameForCallAgent = child.name;
+
+  const parentProvider = await makeProvider(parentFixtureBase + "/v1");
+  const parent = makeAgent(parentProvider.id, { subAgentIds: [child.id] });
+  const sessionId = makeSession(parent.id, "w2");
+
+  const r = await runWithHarness(ctx, parent.id, sessionId, "请委派给子 Agent");
+  const finalRow = await waitForRunSettled(r.runId);
+  assert.equal(finalRow.status, "completed", JSON.stringify(finalRow));
+
+  assert.ok(
+    finalRow.inputTokens > 0 && finalRow.outputTokens > 0,
+    "父运行的用量必须包含子运行的部分，否则是 lane 没接上导致的静默 no-op",
+  );
+  // 父运行自己的两轮生成故意不带 usage（见 parentFixture 注释），所以这里可以
+  // 断言精确相等，而不只是 ">0"——不相等就说明上卷的不是子运行真实的用量。
+  assert.equal(finalRow.inputTokens, 7, JSON.stringify(finalRow));
+  assert.equal(finalRow.outputTokens, 3, JSON.stringify(finalRow));
+});
+
+// ============================================================
+// 前置项 4：运行结束后 MCP 连接被关闭，异常路径也不泄漏。
+// ============================================================
+test("前置项 4：运行结束后 MCP 连接被关闭，异常路径也不泄漏", async () => {
+  const opened: string[] = [];
+  const closed: string[] = [];
+  const off = onMcpConnectionLifecycle((e) => {
+    (e.kind === "opened" ? opened : closed).push(e.runId);
+  });
+  try {
+    // 正常路径
+    const mcp1 = makeMcpResource(false);
+    const provider1 = await makeProvider(chatFixtureBase + "/v1");
+    const agent1 = makeAgent(provider1.id, { mcpIds: [mcp1.id] });
+    const session1 = makeSession(agent1.id, "w3");
+    const r1 = await runWithHarness(ctx, agent1.id, session1, "你好");
+    const row1 = await waitForRunSettled(r1.runId);
+    assert.equal(row1.status, "completed", JSON.stringify(row1));
+    assert.deepEqual(
+      opened.filter((x) => x === r1.runId).sort(),
+      closed.filter((x) => x === r1.runId).sort(),
+      "打开的连接必须全部被关闭",
+    );
+
+    // 异常路径：providerId="demo" 会让 createHarness 在 compileAllTools 已经
+    // 建立 MCP 连接之后抛出（"演示模式暂不支持通过 Harness 运行"），验证这条
+    // 失败路径下连接同样不能泄漏。
+    const mcp2 = makeMcpResource(false);
+    const agent2 = makeAgent("demo", { mcpIds: [mcp2.id] });
+    const session2 = makeSession(agent2.id, "w4");
+    const r2 = await runWithHarness(ctx, agent2.id, session2, "触发失败");
+    const row2 = await waitForRunSettled(r2.runId);
+    assert.equal(row2.status, "failed", JSON.stringify(row2));
+    assert.match(row2.error || "", /演示模式暂不支持/);
+    assert.deepEqual(
+      opened.filter((x) => x === r2.runId).sort(),
+      closed.filter((x) => x === r2.runId).sort(),
+      "异常路径下连接同样不能泄漏",
+    );
+    assert.ok(
+      opened.includes(r2.runId),
+      "前提：异常路径应当先真的建立过一次连接，否则这条测试没有测到任何东西",
+    );
+  } finally {
+    off();
+  }
+});
+
+// ============================================================
+// 前置项 5：HTTP 决策入口（server/api.ts 未来会换成 decideStudioAction）能唤醒
+// 新运行时的审批等待，而不是只唤醒旧的 decideAction。
+// ============================================================
+test("前置项 5：决策入口能唤醒新运行时的审批等待", async () => {
+  const mcp = makeMcpResource(true); // 需要审批，且不在 autoApprove 里，会真的等人
+  const provider = await makeProvider(chatFixtureBase + "/v1");
+  const agent = makeAgent(provider.id, { mcpIds: [mcp.id] });
+  const sessionId = makeSession(agent.id, "w5");
+
+  const r = await runWithHarness(ctx, agent.id, sessionId, "请执行需审批的工具");
+  const pendingAction = await waitForAwaitingApproval(r.runId);
+
+  const result = decideStudioAction(ctx, pendingAction.id, true, "");
+  assert.equal(
+    result.resumed,
+    true,
+    "决策必须唤醒新运行时的等待，而不是命中旧 decideAction 落空（resumed:false）",
+  );
+
+  const finalRow = await waitForRunSettled(r.runId);
+  assert.equal(
+    finalRow.status,
+    "completed",
+    "HTTP 决策必须能唤醒新运行时的等待，而不是只唤醒旧的：" +
+      JSON.stringify(finalRow),
+  );
+});
+
+// ============================================================
+// 反复运行 5 轮后 MCP 连接数不递增（审查建议：唯一能拦住"某次改动破坏了
+// finally"的集成测试）。
+// ============================================================
+test("反复运行后 MCP 连接数不递增", async () => {
+  const opened: string[] = [];
+  const closed: string[] = [];
+  const off = onMcpConnectionLifecycle((e) => {
+    (e.kind === "opened" ? opened : closed).push(e.runId);
+  });
+  try {
+    const mcp = makeMcpResource(false);
+    const provider = await makeProvider(chatFixtureBase + "/v1");
+    const agent = makeAgent(provider.id, { mcpIds: [mcp.id] });
+    for (let i = 0; i < 5; i++) {
+      const sessionId = makeSession(agent.id, "leak_" + i);
+      const r = await runWithHarness(ctx, agent.id, sessionId, "你好");
+      const row = await waitForRunSettled(r.runId);
+      assert.equal(row.status, "completed", JSON.stringify(row));
+    }
+    assert.equal(
+      opened.length,
+      closed.length,
+      `跑了 5 轮，开了 ${opened.length} 个连接只关了 ${closed.length} 个`,
+    );
+    assert.ok(opened.length >= 5, "前提：5 轮至少应该各开一次连接");
+  } finally {
+    off();
+  }
+});

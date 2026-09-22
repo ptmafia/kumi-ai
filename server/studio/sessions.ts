@@ -33,6 +33,7 @@
 // 提交格式之后全部交给 Core 处理，我们没有重新发明 JSONL 存储格式，只是跳过了
 // `create()` 这一层有缺陷的路径计算。
 import { join } from "node:path";
+import { randomBytes } from "node:crypto";
 import {
   BACKGROUND_CONTEXT,
   JsonlSessionRepo,
@@ -72,8 +73,66 @@ function cacheKey(workspaceId: string, sessionId: string): string {
   return `${workspaceId}\0${sessionId}`;
 }
 
-/** 会话正文 jsonl 文件相对 data/sessions/ 的路径：`<workspaceId>/<sessionId>.jsonl`。 */
+/** 把 openSessions 缓存的失效钩到 Session.close() 上：Core 的 close() 本身没有
+ * "通知调用方我关闭了、把我从你的缓存里删掉"这个机制（repo 内部有自己独立的
+ * openSessions 登记表，靠 StorageBackedSession 构造时传入的 onClose 回调清理，
+ * 但那是 repo 私有状态，我们这层的 openSessions 缓存够不着）。不挂这个钩子，
+ * close() 之后再次 openSessionStore 会命中缓存、返回同一个已关闭的死实例，
+ * 后续任何操作都抛 "Session is closed"，且没有自我修复路径。
+ *
+ * 在真正关闭完成后（而不是调用 close() 的那一刻）才清缓存，是为了跟 Core 自己
+ * repo.openSessions 的清理时机保持一致：真正的存储关闭需要时间，过早清缓存会
+ * 让并发的 openSessionStore 在 repo 内部状态还没清理干净时就去重新 open，撞上
+ * repo 自己的 "Session is already open" 保护。
+ *
+ * 不比较缓存里是不是"还是这同一个 promise"就直接删——本模块对同一个 key 永远
+ * 只有一个在途的 open（cache miss 才会新建 promise，新建之前旧 key 必然已经
+ * 被这里删掉或被失败分支删掉），所以不存在"删错了别人刚放进去的新 entry"的
+ * 竞态，不需要额外的身份校验来自证。 */
+function invalidateCacheOnClose<S extends { close(context: ChordContext): Promise<void> }>(
+  session: S,
+  key: string,
+): S {
+  const originalClose = session.close.bind(session);
+  session.close = ((context: ChordContext) => {
+    const closed = originalClose(context);
+    closed.finally(() => {
+      openSessions.delete(key);
+    });
+    return closed;
+  }) as S["close"];
+  return session;
+}
+
+/** 校验 workspaceId/sessionId 不能被用来做路径穿越或跨工作空间转移。
+ *
+ * sessionIndexPath 是纯字符串拼接，靠调用方保证两个片段各自都是"一段安全的
+ * 目录/文件名"。只在 filesystem.ts 的 root 边界上做防护不够：那只保证不逃出
+ * data/sessions/ 整体，守不住"每个工作空间一个目录"这个更细的隔离粒度——
+ * 例如 sessionId="../ws_a/same_id" 拼接后 normalize 会净落进另一个工作空间的
+ * 目录，而不会留下越出 data/sessions/ 根目录的残余 "../"，所以骗得过 root 边界
+ * 检查。必须在这里就地拒绝，不能指望下游巧合挡住。 */
+function assertSafePathSegment(value: string, label: string): void {
+  if (typeof value !== "string" || value.length === 0) {
+    throw new Error(`${label}不能为空`);
+  }
+  if (value.includes("/") || value.includes("\\")) {
+    throw new Error(`${label}不能包含路径分隔符`);
+  }
+  if (value === "." || value === "..") {
+    throw new Error(`${label}不能是 "." 或 ".."`);
+  }
+  if (value.startsWith(".")) {
+    throw new Error(`${label}不能以 "." 开头`);
+  }
+}
+
+/** 会话正文 jsonl 文件相对 data/sessions/ 的路径：`<workspaceId>/<sessionId>.jsonl`。
+ * workspaceId 与 sessionId 都必须是"一段安全的名字"，两者都要校验（见
+ * assertSafePathSegment 的注释）。 */
 export function sessionIndexPath(workspaceId: string, sessionId: string): string {
+  assertSafePathSegment(workspaceId, "workspaceId");
+  assertSafePathSegment(sessionId, "sessionId");
   return `${workspaceId}/${sessionId}.jsonl`;
 }
 
@@ -137,13 +196,33 @@ export async function openSessionStore(
         createdAt,
         cwd: workspaceId,
       };
+      // 与 Core 自己的 JsonlStorage.create()（写 tmp 再 renameFile 原子发布）
+      // 保持一致：不直接 writeFile 到最终路径。窗口虽窄（只是全新会话首次创建
+      // 的几十字节 header），但直接写在崩溃时会在目标路径留下半截文件；tmp+rename
+      // 保证目标路径要么不存在、要么是完整的一行 header，不会有中间态。
+      //
+      // tmp 文件放在同一个工作空间目录下（而不是系统临时目录），保证和最终路径
+      // 在同一个文件系统上——renameFile 遇跨设备会如实报 EXDEV/not_supported
+      // 而不是退化成 copy+delete（filesystem.ts 的刻意设计），同目录内 rename
+      // 不会触发这个分支。
+      const tmpPath = `${path}.tmp-${randomBytes(6).toString("hex")}`;
       const writeResult = await sessionsFileSystem.writeFile(
-        path,
+        tmpPath,
         `${JSON.stringify(header)}\n`,
         BACKGROUND_CONTEXT,
       );
       if (!writeResult.ok) {
-        throw new Error(`创建会话文件失败: ${writeResult.error.message}`);
+        throw new Error(`创建会话文件失败(写入临时文件): ${writeResult.error.message}`);
+      }
+      const renameResult = await sessionsFileSystem.renameFile(
+        tmpPath,
+        path,
+        BACKGROUND_CONTEXT,
+      );
+      if (!renameResult.ok) {
+        // 尽力清理 tmp 文件，不掩盖原始错误——清理失败与否都不影响下面抛出的错误。
+        await sessionsFileSystem.remove(tmpPath, { force: true }, BACKGROUND_CONTEXT);
+        throw new Error(`创建会话文件失败(重命名发布): ${renameResult.error.message}`);
       }
     }
 
@@ -155,7 +234,11 @@ export async function openSessionStore(
       path,
       modifiedAt: createdAt,
     };
-    return repoFor(workspaceId).open(metadata, BACKGROUND_CONTEXT as ChordContext);
+    const session = await repoFor(workspaceId).open(
+      metadata,
+      BACKGROUND_CONTEXT as ChordContext,
+    );
+    return invalidateCacheOnClose(session, key);
   })();
 
   openSessions.set(key, promise);

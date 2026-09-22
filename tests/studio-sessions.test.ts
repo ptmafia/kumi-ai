@@ -1,6 +1,6 @@
-import test from "node:test";
+import test, { mock } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, promises as fsp } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -23,6 +23,15 @@ db.prepare("INSERT INTO workspaces(id,name,createdAt) VALUES(?,?,?)").run(
   now(),
 );
 const ctx: Context = { workspaceId, userId: "u_fixture", role: "owner" };
+
+// Fix 1（路径注入）用到的第二个真实工作空间：用来验证恶意 sessionId/workspaceId
+// 无法把文件写进这个目录。
+const workspaceIdA = "ws_studio_sessions_a";
+db.prepare("INSERT INTO workspaces(id,name,createdAt) VALUES(?,?,?)").run(
+  workspaceIdA,
+  "Studio Sessions Fixture A",
+  now(),
+);
 
 test("sessionIndexPath 按 workspaceId/sessionId.jsonl 拼路径", () => {
   assert.equal(
@@ -90,5 +99,138 @@ test("不同工作空间的同名会话互不可见", async () => {
     existsResult.value,
     false,
     "other 工作空间的同名会话文件不应该因为 ctx 写入而被创建/共享",
+  );
+});
+
+// ---- Fix 1: sessionId / workspaceId 路径注入 ----
+
+test("sessionIndexPath 拒绝非法 sessionId（空、'..'、'.'、含分隔符、以 . 开头）", () => {
+  const badSessionIds = ["", "..", ".", "a/b", "a\\b", ".hidden", "../escaped_file"];
+  for (const bad of badSessionIds) {
+    assert.throws(
+      () => sessionIndexPath("ws_ok", bad),
+      `sessionId=${JSON.stringify(bad)} 应被拒绝`,
+    );
+  }
+});
+
+test("sessionIndexPath 拒绝非法 workspaceId（空、'..'、'.'、含分隔符、以 . 开头）", () => {
+  const badWorkspaceIds = ["", "..", ".", "a/b", "a\\b", ".hidden", "../ws_a"];
+  for (const bad of badWorkspaceIds) {
+    assert.throws(
+      () => sessionIndexPath(bad, "session_ok"),
+      `workspaceId=${JSON.stringify(bad)} 应被拒绝`,
+    );
+  }
+});
+
+test("恶意 sessionId 无法借 '../' 逃逸进入另一个工作空间目录", async () => {
+  // 复现审查者报告的场景：sessionId 里带 '../<其它 workspaceId>/<新 id>'，
+  // 字符串拼接后会落进 ws_studio_sessions_a 目录，且因为目标文件原本不存在，
+  // 身份校验(header.cwd)不会救场。
+  const maliciousSessionId = `../${workspaceIdA}/escaped_into_a`;
+  await assert.rejects(() => openSessionStore(ctx, maliciousSessionId));
+
+  const rootFs = createLocalFileSystem(join(dataDir, "sessions"));
+  const escapedExists = await rootFs.exists(
+    `${workspaceIdA}/escaped_into_a.jsonl`,
+    BACKGROUND_CONTEXT,
+  );
+  assert.ok(escapedExists.ok, "检查文件是否存在不应失败");
+  assert.equal(
+    escapedExists.value,
+    false,
+    "恶意 sessionId 不应能在另一个工作空间目录下创建出文件",
+  );
+});
+
+test("恶意 workspaceId 无法借 '../' 逃逸进入另一个工作空间目录", async () => {
+  // 构造成跟 sessionId 那个用例同样的"净位移落在别的工作空间目录里"模式：
+  // "<真实workspaceId>/../ws_studio_sessions_a" 拼上 sessionId 后 normalize 会
+  // 抵消掉前一段，残余部分不带开头的 '../'，所以不会被 filesystem.ts 已有的
+  // "净剩 ../ 才拒绝"边界检查碰巧挡住——专门验证 sessions.ts 自身对 workspaceId
+  // 的校验有没有生效，而不是靠外键或 filesystem.ts 的巧合防护。
+  // 直接注册一个 id 本身就带 '../' 的 workspace 行，绕开 sessions.workspaceId 的
+  // 外键约束。
+  const maliciousWorkspaceId = `${workspaceId}/../${workspaceIdA}`;
+  db.prepare("INSERT INTO workspaces(id,name,createdAt) VALUES(?,?,?)").run(
+    maliciousWorkspaceId,
+    "Malicious Workspace",
+    now(),
+  );
+  const maliciousCtx: Context = {
+    workspaceId: maliciousWorkspaceId,
+    userId: "u_fixture",
+    role: "owner",
+  };
+  await assert.rejects(() =>
+    openSessionStore(maliciousCtx, "escaped_via_workspace_id"),
+  );
+
+  const rootFs = createLocalFileSystem(join(dataDir, "sessions"));
+  const escapedExists = await rootFs.exists(
+    `${workspaceIdA}/escaped_via_workspace_id.jsonl`,
+    BACKGROUND_CONTEXT,
+  );
+  assert.ok(escapedExists.ok, "检查文件是否存在不应失败");
+  assert.equal(
+    escapedExists.value,
+    false,
+    "恶意 workspaceId 不应能在另一个工作空间目录下创建出文件",
+  );
+});
+
+// ---- Fix 3: 会话缓存无失效钩子，close() 后应能重新 open ----
+
+test("会话 close() 后再次 openSessionStore 应返回一个可用的新实例，而不是缓存住的死实例", async () => {
+  const sid = "session_close_then_reopen";
+  const a = await openSessionStore(ctx, sid);
+  await a.close(BACKGROUND_CONTEXT);
+
+  const b = await openSessionStore(ctx, sid);
+  assert.notEqual(b, a, "close 之后重开必须拿到一个新的 Session 实例");
+
+  // 副作用验证：新实例必须真的可用，而不仅仅是"看起来不是同一个对象"——
+  // 用一次真实的写操作（建分支）证明它没有立刻抛 "Session is closed"。
+  const branch = await b.createBranch("main", null, BACKGROUND_CONTEXT);
+  assert.ok(branch, "重开后的实例应能正常创建分支");
+});
+
+// ---- Fix 4: 初始 header 写入应是 tmp + rename 原子发布，不是直接 writeFile ----
+
+test("header 写入经由 renameFile 原子发布：rename 失败时不得在目标路径留下任何文件", async () => {
+  // 用 node:test 的 mock 劫持 node:fs 的 promises.rename——filesystem.ts 的
+  // renameFile() 就是调用这同一个单例对象的 rename 方法（import { promises as
+  // fsp } from "node:fs" 在整个进程里是同一份引用），所以这里能强制让"重命名
+  // 发布"这一步失败，而不影响普通的 writeFile。
+  //
+  // 如果实现仍是直接 writeFile（未修复前），这个 mock 完全不会被触发：写入会
+  // 直接成功，openSessionStore 不会拒绝，目标文件会被创建——测试就会在两处
+  // 断言上都失败，而不是因为编译/运行错误。
+  const sid = "session_atomic_header_write";
+  const path = sessionIndexPath(workspaceId, sid);
+
+  const renameMock = mock.method(fsp, "rename", async () => {
+    const err = new Error("模拟 rename 失败") as NodeJS.ErrnoException;
+    err.code = "EXDEV";
+    throw err;
+  });
+  try {
+    await assert.rejects(
+      () => openSessionStore(ctx, sid),
+      "rename 失败时 openSessionStore 必须拒绝，不能吞掉错误",
+    );
+  } finally {
+    renameMock.mock.restore();
+  }
+
+  const rootFs = createLocalFileSystem(join(dataDir, "sessions"));
+  const exists = await rootFs.exists(path, BACKGROUND_CONTEXT);
+  assert.ok(exists.ok, "检查文件是否存在不应失败");
+  assert.equal(
+    exists.value,
+    false,
+    "rename 失败时目标路径不应该出现一个（哪怕是部分写入的）文件——" +
+      "这正是 tmp+rename 相对直接 writeFile 的原子性保证",
   );
 });

@@ -12,12 +12,14 @@ process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-studio-tools-"));
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 
-const { db, id, now, addResource, updateResource, resources } = await import(
+const { db, id, now, addResource, updateResource, resources, encrypt } = await import(
   "../server/store"
 );
 const { importSkill } = await import("../server/skills");
 const { compileTools, toolNeedsApproval } = await import("../server/studio/tools");
 const { createHarness } = await import("../server/studio/harness");
+const { computeActionId } = await import("../server/studio/approval");
+const { subscribeLaneEvents } = await import("../server/studio/events");
 const { openSessionStore } = await import("../server/studio/sessions");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
@@ -979,5 +981,513 @@ test("子 Agent 自己编译出的不需要审批的工具（search_memory）在
     actionsForSearchMemory.length,
     0,
     "被豁免审批的工具不应在 actions 表留下任何记录（完全不经过审批流程，而不是自动批准）",
+  );
+});
+
+// ---- Task 10：run_skill_script ----
+//
+// 与 call_agent 一样，真正的风险不在本地断言而在"真的打了一次到隔离执行服务的
+// HTTP 请求"；本节额外起一个独立的 fixture HTTP 服务器扮演"隔离执行服务"
+// （settings.sandboxUrl 指向它），并复用文件顶部已有的 fixture 聊天补全服务器
+// 走一条真实的 harness accept/drive 驱动路径。
+
+const scriptSkillZip = zipSync({
+  "script-skill/SKILL.md": strToU8(
+    "---\nname: script-skill\ndescription: 用于测试脚本执行的技能\n---\n技能正文\n",
+  ),
+  "script-skill/scripts/run.sh": strToU8("#!/bin/sh\necho hello\n"),
+  "script-skill/references/note.md": strToU8("不是脚本，不应被允许执行"),
+});
+const scriptSkillFixture = importSkill(ctx, "script-skill.zip", scriptSkillZip);
+
+let sandboxFixture: Server;
+let sandboxBase = "";
+let sandboxMode: "ok" | "fail" = "ok";
+let lastSandboxBody: any = null;
+let lastSandboxAuth: string | undefined;
+
+before(async () => {
+  sandboxFixture = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c);
+    lastSandboxBody = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+    lastSandboxAuth = req.headers.authorization as string | undefined;
+    if (sandboxMode === "fail") {
+      res.writeHead(500, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "隔离执行服务内部错误（fixture 强制）" }));
+      return;
+    }
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(
+      JSON.stringify({ output: "脚本执行完成：" + lastSandboxBody.path }),
+    );
+  });
+  await new Promise<void>((r) => sandboxFixture.listen(0, "127.0.0.1", r));
+  sandboxBase = "http://127.0.0.1:" + (sandboxFixture.address() as any).port;
+});
+
+after(async () => {
+  await new Promise<void>((r) => sandboxFixture.close(() => r()));
+});
+
+function setWorkspaceSandbox(url: string, key?: string) {
+  db.prepare("UPDATE workspaces SET settings=? WHERE id=?").run(
+    JSON.stringify({ sandboxUrl: url }),
+    workspaceId,
+  );
+  db.prepare("UPDATE workspaces SET secret=? WHERE id=?").run(
+    key ? encrypt(key) : null,
+    workspaceId,
+  );
+}
+
+/** run_skill_script 的技能权限校验（checkSkill）要求 agent.skillIds 真的包含这个
+ * 技能，与顶部的 agentFixture（绑定的是另一个 skillFixture）无关，专门开一个。 */
+function makeScriptAgent(overrides: Partial<AgentConfig> = {}) {
+  return makeAgent({ skillIds: [scriptSkillFixture.id], ...overrides });
+}
+
+test("compileTools 在未配置 sandboxUrl 时不产出 run_skill_script", () => {
+  setWorkspaceSandbox("");
+  const tc: StudioToolContext = {
+    ...baseToolContext,
+    skills: [scriptSkillFixture],
+  };
+  assert.equal(
+    compileTools(tc).find((t) => t.name === "run_skill_script"),
+    undefined,
+  );
+});
+
+test("compileTools 配置了 sandboxUrl 但没有技能绑定时不产出 run_skill_script", () => {
+  setWorkspaceSandbox(sandboxBase, "k");
+  const tc: StudioToolContext = { ...baseToolContext, skills: [] };
+  assert.equal(
+    compileTools(tc).find((t) => t.name === "run_skill_script"),
+    undefined,
+  );
+});
+
+test("配置齐全后产出 run_skill_script，且标记为总是需要审批", () => {
+  setWorkspaceSandbox(sandboxBase, "k");
+  const tc: StudioToolContext = {
+    ...baseToolContext,
+    skills: [scriptSkillFixture],
+    approvalPolicy: new Map(),
+  };
+  const tool = compileTools(tc).find((t) => t.name === "run_skill_script");
+  assert.ok(tool, "应产出 run_skill_script");
+  assert.equal(
+    toolNeedsApproval(tc, "run_skill_script"),
+    true,
+    "旧架构里 run_skill_script 总是需要审批（runtime.ts:1040 perform 的 approval=true）",
+  );
+});
+
+test("run_skill_script 在技能未加载时拒绝", async () => {
+  setWorkspaceSandbox(sandboxBase, "k");
+  const agent = makeScriptAgent();
+  const tc: StudioToolContext = {
+    ...baseToolContext,
+    agentId: agent.id,
+    skills: [scriptSkillFixture],
+    activated: new Map(),
+  };
+  const tool = compileTools(tc).find((t) => t.name === "run_skill_script")!;
+  await assert.rejects(
+    () =>
+      tool.execute(
+        "tc-rss-notloaded",
+        { name: scriptSkillFixture.name, path: "scripts/run.sh", arguments: [] },
+        () => {},
+        tc,
+        invocationStub,
+        chordContext,
+      ),
+    /请先加载此技能/,
+  );
+});
+
+test("run_skill_script 拒绝执行 scripts/ 之外的路径", async () => {
+  setWorkspaceSandbox(sandboxBase, "k");
+  const agent = makeScriptAgent();
+  const tc: StudioToolContext = {
+    ...baseToolContext,
+    agentId: agent.id,
+    skills: [scriptSkillFixture],
+    activated: new Map([[scriptSkillFixture.id, "已加载占位正文"]]),
+  };
+  const tool = compileTools(tc).find((t) => t.name === "run_skill_script")!;
+  await assert.rejects(
+    () =>
+      tool.execute(
+        "tc-rss-badpath",
+        { name: scriptSkillFixture.name, path: "references/note.md", arguments: [] },
+        () => {},
+        tc,
+        invocationStub,
+        chordContext,
+      ),
+    /只能执行 scripts\/ 下的文件/,
+  );
+});
+
+test("隔离执行服务返回非 2xx 时报错，报错文案带上真实 HTTP 状态码", async () => {
+  setWorkspaceSandbox(sandboxBase, "k");
+  sandboxMode = "fail";
+  const agent = makeScriptAgent();
+  const tc: StudioToolContext = {
+    ...baseToolContext,
+    agentId: agent.id,
+    skills: [scriptSkillFixture],
+    activated: new Map([[scriptSkillFixture.id, "已加载占位正文"]]),
+  };
+  const tool = compileTools(tc).find((t) => t.name === "run_skill_script")!;
+  try {
+    await assert.rejects(
+      () =>
+        tool.execute(
+          "tc-rss-http500",
+          { name: scriptSkillFixture.name, path: "scripts/run.sh", arguments: [] },
+          () => {},
+          tc,
+          invocationStub,
+          chordContext,
+        ),
+      /隔离执行服务返回 HTTP 500/,
+    );
+  } finally {
+    sandboxMode = "ok";
+  }
+});
+
+test("workspace 配置在运行期间发生漂移（settings 或 secret 改变）时拒绝执行", async () => {
+  setWorkspaceSandbox(sandboxBase, "k");
+  const agent = makeScriptAgent();
+  const tc: StudioToolContext = {
+    ...baseToolContext,
+    agentId: agent.id,
+    skills: [scriptSkillFixture],
+    activated: new Map([[scriptSkillFixture.id, "已加载占位正文"]]),
+  };
+  // compileTools 在这里捕获"运行开始时"的 workspace 快照。
+  const tool = compileTools(tc).find((t) => t.name === "run_skill_script")!;
+  // 漂移：运行期间 workspace 的 sandboxUrl 被改掉了。
+  setWorkspaceSandbox(sandboxBase + "/changed", "k");
+  try {
+    await assert.rejects(
+      () =>
+        tool.execute(
+          "tc-rss-drift",
+          { name: scriptSkillFixture.name, path: "scripts/run.sh", arguments: [] },
+          () => {},
+          tc,
+          invocationStub,
+          chordContext,
+        ),
+      /脚本执行服务配置已变更，请重新发起任务/,
+    );
+  } finally {
+    setWorkspaceSandbox(sandboxBase, "k");
+  }
+});
+
+test("run_skill_script 发往隔离执行服务的请求经过 safeFetch：未加白名单的私有地址会被拦截", async () => {
+  // 这条测试专门针对"是否真的用了 safeFetch"这一约束：文件顶部的
+  // PRIVATE_INTEGRATION_HOSTS 只放行了 127.0.0.1，这里故意把 sandboxUrl 指向另一个
+  // 私有地址（10.x），safeFetch 的 validateUrl 应当在真正发起连接之前就拒绝它。如果
+  // 有人把 safeFetch 换成裸的全局 fetch，这条测试会变成请求真的发出去（对
+  // 10.42.42.42 大概率是连接失败或挂起，而不是这句中文错误），从而失败或超时。
+  setWorkspaceSandbox("http://10.42.42.42/exec", "k");
+  const agent = makeScriptAgent();
+  const tc: StudioToolContext = {
+    ...baseToolContext,
+    agentId: agent.id,
+    skills: [scriptSkillFixture],
+    activated: new Map([[scriptSkillFixture.id, "已加载占位正文"]]),
+  };
+  const tool = compileTools(tc).find((t) => t.name === "run_skill_script")!;
+  try {
+    await assert.rejects(
+      () =>
+        tool.execute(
+          "tc-rss-privateblock",
+          { name: scriptSkillFixture.name, path: "scripts/run.sh", arguments: [] },
+          () => {},
+          tc,
+          invocationStub,
+          chordContext,
+        ),
+      /本地或私有网络/,
+    );
+  } finally {
+    setWorkspaceSandbox(sandboxBase, "k");
+  }
+});
+
+test("run_skill_script 正常执行：打包全部技能文件、携带解密后的密钥，返回隔离服务结果", async () => {
+  setWorkspaceSandbox(sandboxBase, "sandbox-secret-key");
+  sandboxMode = "ok";
+  const agent = makeScriptAgent();
+  const tc: StudioToolContext = {
+    ...baseToolContext,
+    agentId: agent.id,
+    skills: [scriptSkillFixture],
+    activated: new Map([[scriptSkillFixture.id, "已加载占位正文"]]),
+  };
+  const tool = compileTools(tc).find((t) => t.name === "run_skill_script")!;
+  const params = {
+    name: scriptSkillFixture.name,
+    path: "scripts/run.sh",
+    arguments: ["--flag", "value"],
+  };
+  const result = await tool.execute(
+    "tc-rss-ok",
+    params,
+    () => {},
+    tc,
+    invocationStub,
+    chordContext,
+  );
+  assert.match(JSON.stringify(result), /脚本执行完成/);
+
+  assert.equal(lastSandboxBody.skill, scriptSkillFixture.name);
+  assert.equal(lastSandboxBody.path, "scripts/run.sh");
+  assert.deepEqual(lastSandboxBody.args, ["--flag", "value"]);
+  assert.equal(
+    lastSandboxBody.files.length,
+    scriptSkillFixture.data.files.length,
+    "应打包技能的全部文件，不只是被执行的那一个",
+  );
+  const scriptFile = lastSandboxBody.files.find(
+    (f: any) => f.path === "scripts/run.sh",
+  );
+  assert.equal(
+    Buffer.from(scriptFile.base64, "base64").toString("utf8"),
+    "#!/bin/sh\necho hello\n",
+  );
+  assert.equal(lastSandboxAuth, "Bearer sandbox-secret-key");
+
+  // executionId 必须与 approval.ts 的 computeActionId 用同一公式、同一个
+  // operationId 算出来的值完全一致——见 tools.ts 里 run_skill_script 的注释。
+  const expectedId = computeActionId(
+    invocationStub.operationId,
+    "run_skill_script",
+    params,
+  );
+  assert.equal(lastSandboxBody.executionId, expectedId);
+});
+
+// ---- 真实 harness 驱动路径：run_skill_script 真的被模型调用一次 ----
+//
+// 与顶部纯本地 tool.execute() 断言不同，这里必须走 createHarness + lane.accept +
+// lane.drive 的完整路径——Task 9 复审已经发现"Task 7/8 编译的工具从未在真实
+// harness 流程里跑过"这个系统性盲区（所有测试直接调 execute()，绕过了
+// AgentHarnessOptions.toolContext 的接线），且 pi-agent-core 会把 execute()
+// 内部抛出的异常包装成一条 isError 的 toolResult、对话仍会继续给出最终文本——
+// 所以断言不能只看"最终有没有文本回复"，必须直接检查这次工具调用对应的
+// tool_finished 事件没有 isError:true。
+
+let rssChatFixture: Server;
+let rssChatFixtureBase = "";
+
+before(async () => {
+  rssChatFixture = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c);
+    const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+    const messages = body.messages || [];
+    const hasToolResult = messages.some((m: any) => m.role === "tool");
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    const chunk = (delta: any, finish: any = null) =>
+      res.write(
+        "data: " +
+          JSON.stringify({
+            id: "chatcmpl-rss",
+            object: "chat.completion.chunk",
+            created: 1,
+            model: body.model,
+            choices: [{ index: 0, delta, finish_reason: finish }],
+          }) +
+          "\n\n",
+      );
+    chunk({ role: "assistant" });
+    if (!hasToolResult) {
+      chunk({
+        tool_calls: [
+          {
+            index: 0,
+            id: "call_rss_1",
+            type: "function",
+            function: {
+              name: "run_skill_script",
+              arguments: JSON.stringify({
+                name: "script-skill",
+                path: "scripts/run.sh",
+                arguments: [],
+              }),
+            },
+          },
+        ],
+      });
+      chunk({}, "tool_calls");
+    } else {
+      chunk({ content: "已完成脚本执行。" });
+      chunk({}, "stop");
+    }
+    res.write(
+      "data: " +
+        JSON.stringify({
+          id: "chatcmpl-rss",
+          object: "chat.completion.chunk",
+          created: 1,
+          model: body.model,
+          choices: [],
+          usage: { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 },
+        }) +
+        "\n\n",
+    );
+    res.end("data: [DONE]\n\n");
+  });
+  await new Promise<void>((r) => rssChatFixture.listen(0, "127.0.0.1", r));
+  rssChatFixtureBase = "http://127.0.0.1:" + (rssChatFixture.address() as any).port;
+});
+
+after(async () => {
+  await new Promise<void>((r) => rssChatFixture.close(() => r()));
+});
+
+test("run_skill_script 在真实 harness 驱动（accept/drive）下被模型调用一次：工具调用本身无 isError，executionId 与 actions 表落库一致", async () => {
+  setWorkspaceSandbox(sandboxBase, "sandbox-secret-key-2");
+  sandboxMode = "ok";
+
+  realProviderCounter++;
+  const provider = await addResource(
+    ctx,
+    "provider",
+    `RSS harness fixture provider ${realProviderCounter}`,
+    {
+      protocol: "openai",
+      baseUrl: rssChatFixtureBase + "/v1",
+      model: `rss-harness-fixture-model-${realProviderCounter}`,
+      contextWindow: 16000,
+      inputCost: 0,
+      outputCost: 0,
+      cacheRetention: "short",
+      supportsReasoning: false,
+      supportsImages: false,
+      maxRetries: 0,
+    },
+    "fixture-only-key",
+  );
+  const agent = makeRealAgent(provider.id, "脚本执行体_" + id("run"), {
+    skillIds: [scriptSkillFixture.id],
+    // autoApprove：本测试要验证的是"工具真的跑成功了"，不是审批等待流程本身
+    // （审批流程已由 tests/studio-approval.test.ts 覆盖）；run_skill_script 仍然
+    // 通过 approvalPolicy 登记为需要审批，只是这里选择自动批准放行。
+    autoApprove: ["run_skill_script"],
+  });
+
+  const runId = "run_rss_harness_" + id("run");
+  const sessionId = "session_rss_harness_" + id("run");
+  db.prepare(
+    "INSERT INTO sessions(id,workspaceId,agentId,name,createdAt,updatedAt) VALUES(?,?,?,?,?,?)",
+  ).run(sessionId, workspaceId, agent.id, "rss harness fixture", now(), now());
+  db.prepare(
+    "INSERT INTO runs(id,workspaceId,sessionId,status,mode,snapshot,createdAt) VALUES(?,?,?,?,?,?,?)",
+  ).run(runId, workspaceId, sessionId, "running", "live", "{}", now());
+
+  const tc: StudioToolContext = {
+    ctx,
+    agentId: agent.id,
+    runId,
+    sessionId,
+    skills: [scriptSkillFixture],
+    // 预置为"已加载"：本测试只验证 run_skill_script 本身在 harness 里能否真的
+    // 跑通，不重复验证 load_skill（Task 7 已覆盖）。
+    activated: new Map([[scriptSkillFixture.id, "已加载占位正文"]]),
+    labels: new Map(),
+    approvalPolicy: new Map(),
+    depth: 0,
+    chain: [agent.id],
+    mcpServers: [],
+  };
+  const tools = compileTools(tc);
+  assert.ok(
+    tools.find((t) => t.name === "run_skill_script"),
+    "前提：run_skill_script 应该被编译出来",
+  );
+
+  const harness = await createHarness(
+    ctx,
+    agent,
+    sessionId,
+    tools,
+    (name) => toolNeedsApproval(tc, name),
+    tc,
+  );
+  const lane = await harness.lane("main", chordContext);
+  const stop = await subscribeLaneEvents(lane, ctx, runId);
+
+  const admission = await lane.accept(
+    { kind: "prompt", operationId: runId, prompt: "请执行技能里的脚本" },
+    chordContext,
+  );
+  assert.ok(admission.ok, "accept 应成功：" + JSON.stringify(admission));
+  const driven = await lane.drive(
+    { operationId: runId, waitForRetry: true },
+    chordContext,
+  );
+  await stop();
+  assert.ok(driven.ok, "drive 应成功：" + JSON.stringify(driven));
+  if (driven.ok) {
+    assert.equal(
+      driven.value.kind,
+      "settled",
+      "应在同步等待窗口内完成：" + JSON.stringify(driven.value),
+    );
+    assert.equal(
+      (driven.value as any).outcome.status,
+      "completed",
+      "整轮运行应当成功完成：" + JSON.stringify((driven.value as any).outcome),
+    );
+  }
+
+  // 核心断言：直接检查这次工具调用对应的 tool_finished 事件，而不是只看最终文本
+  // 回复——pi-agent-core 会把 execute() 内部抛出的异常包装成一条 isError 的
+  // toolResult，对话仍会继续给出最终文本，只看"有没有最终回复"测不出工具本身是
+  // 否真的执行成功。
+  const events = db
+    .prepare("SELECT type,data FROM events WHERE runId=? ORDER BY id")
+    .all(runId) as any[];
+  const toolFinished = events
+    .map((e) => ({ type: e.type, data: JSON.parse(e.data) }))
+    .find((e) => e.type === "tool_finished" && e.data.name === "run_skill_script");
+  assert.ok(toolFinished, "应有一条 run_skill_script 的 tool_finished 事件");
+  assert.equal(
+    toolFinished!.data.isError,
+    false,
+    "run_skill_script 这次调用本身不应该失败：" + JSON.stringify(toolFinished),
+  );
+  assert.match(
+    JSON.stringify(toolFinished!.data.result),
+    /脚本执行完成/,
+    "工具结果应包含隔离执行服务返回的真实内容",
+  );
+
+  // executionId 一致性：隔离执行服务收到的 executionId，必须与 before_tool 审批
+  // 钩子真正落库的 actions.id 完全一致——这是本任务最重要的一条断言，直接证明
+  // execute() 内部用 invocation.operationId 重算的 actionId 与钩子当初算的是
+  // 同一个值，而不是本文件单方面的假设。
+  const actionRow = db
+    .prepare("SELECT * FROM actions WHERE runId=? AND name=?")
+    .get(runId, "run_skill_script") as any;
+  assert.ok(actionRow, "审批钩子应当为 run_skill_script 落一条 actions 记录");
+  assert.equal(actionRow.status, "approved");
+  assert.equal(actionRow.decidedBy, "auto");
+  assert.equal(
+    lastSandboxBody.executionId,
+    actionRow.id,
+    "隔离执行服务收到的 executionId 必须与审批钩子落库的 actionId 完全一致",
   );
 });

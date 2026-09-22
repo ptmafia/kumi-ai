@@ -40,11 +40,14 @@ import {
   authorize,
   ownSession,
   fail,
+  decrypt,
   type Context as StudioContext,
 } from "../store";
 import { skillFile } from "../skills";
+import { safeFetch, readLimited } from "../network";
 import { emit, searchMemories, checkLineage } from "../runtime";
 import { createHarness } from "./harness";
+import { computeActionId } from "./approval";
 import { openSessionStore } from "./sessions";
 import type { AgentConfig, Resource, SkillConfig } from "../../shared/types";
 
@@ -283,6 +286,15 @@ const forgetMemoryParams = Type.Object({ id: Type.String() });
 // 不是任何计划草稿里写的 `{ agentId, input }`：查找子 Agent 用的是名字
 // （`subAgents.find(a => a.name === args.name)`），不是 id。
 const callAgentParams = Type.Object({ name: Type.String(), input: Type.String() });
+
+// 与 runtime.ts:1028-1032 完全相同的形状——字段名是 `arguments`，不是 `args`，
+// 因为 `args` 是转给隔离执行服务的请求体里的字段名（见下方 execute() 里
+// `args: params.arguments`），两者不能混用。
+const runSkillScriptParams = Type.Object({
+  name: Type.String(),
+  path: Type.String(),
+  arguments: Type.Array(Type.String(), { maxItems: 30 }),
+});
 
 /**
  * 与 runtime.ts 里 `const subAgents = (cfg.subAgentIds || []).map(...)` 逐行一致：
@@ -739,6 +751,108 @@ export function compileTools(
       },
     };
     tools.push(callAgent);
+  }
+
+  // Task 10：run_skill_script——业务逻辑照搬 runtime.ts:1019-1084，只是把 perform()
+  // 的审批/幂等外壳换成了 before_tool 钩子（server/studio/approval.ts）：审批本身
+  // 不再由这个工具处理，只需要（a）在 approvalPolicy 里把自己登记成「总是需要审批」
+  // （旧架构 runtime.ts:1040 perform(...,approval=true,...)，四类调用点里唯二总是
+  // 需要审批的两个之一，另一个是 MCP 工具，本任务不涉及），（b）算出与审批钩子
+  // 完全一致的 executionId 传给隔离执行服务做幂等——旧架构里这个值就是 perform()
+  // 传给 fn 的 aid（`perform` 内部的 `"act_" + sha(rid + name + stableStringify(args))
+  // .slice(0,40)`）；新架构里同一个值由 approval.ts 的 computeActionId 在 before_tool
+  // 钩子里算出（`rid` 换成 event.runId = drive.operationId）。已用 pi-agent-core dist
+  // 源码核实：execute() 的第 5 参 invocation.operationId 与 before_tool 钩子的
+  // event.runId 是同一个值（均等于 drive.operationId，见
+  // dist/harness/runtime/drive/tools.js:48-49 与 :316——invocation 由
+  // `{invocationId: call.resultEntryId, operationId: drive.operationId, ...}`
+  // 构造，钩子的 event.runId 同样取自 `drive.operationId`），且 before_tool 放行时
+  // 未改写 args（本文件的钩子只返回 undefined 或 {block}，从不返回 {args}），所以
+  // execute() 收到的 params 与钩子算 actionId 时用的 args 是同一份数据，
+  // `computeActionId(invocation.operationId, "run_skill_script", params)` 与钩子算
+  // 出的 actionId 必然相等——已在 tests/studio-tools.test.ts 的真实 harness 驱动测试
+  // 里，用「隔离执行服务收到的 executionId」与「actions 表里 run_skill_script 那行
+  // 的 id」两者比对，端到端验证过这条断言，不是只在本文件内部自证。
+  //
+  // workspace 的 settings/secret 在 compileTools 被调用（即这次运行开始）时读取一次
+  // 并闭包捕获，execute() 内部重新查一遍做漂移检测——与 runtime.ts:1019-1022
+  // 在 executeRun() 顶层读一次 workspace、perform() 的 fn 内部重新查一遍完全对应
+  // （旧架构里 executeRun() 每次运行只调用一次，效果上就是「运行开始时的快照」）。
+  const workspaceRow = db
+    .prepare("SELECT settings,secret FROM workspaces WHERE id=?")
+    .get(tc.ctx.workspaceId) as { settings: string; secret: string | null };
+  const sandboxSettings = JSON.parse(workspaceRow.settings) as {
+    sandboxUrl?: string;
+  };
+
+  if (sandboxSettings.sandboxUrl && tc.skills.length) {
+    tc.labels.set("run_skill_script", "执行技能脚本");
+    tc.approvalPolicy.set("run_skill_script", () => true);
+    const runSkillScript: AgentHarnessTool<
+      StudioToolContext,
+      typeof runSkillScriptParams,
+      Record<string, never>
+    > = {
+      name: "run_skill_script",
+      label: "执行技能脚本",
+      description:
+        "将已加载技能的脚本交给配置的隔离执行服务，需要用户批准。",
+      parameters: runSkillScriptParams,
+      executionMode: "sequential",
+      async execute(_toolCallId, params, _onUpdate, toolContext, invocation, context) {
+        check(toolContext, context);
+        const s = toolContext.skills.find((x) => x.name === params.name);
+        if (!s || !toolContext.activated.has(s.id)) fail(403, "请先加载此技能");
+        if (!params.path.startsWith("scripts/"))
+          fail(400, "只能执行 scripts/ 下的文件");
+        skillFile(toolContext.ctx, s.id, params.path);
+        checkSkill(toolContext, context, s.id);
+
+        const currentWorkspace = db
+          .prepare("SELECT settings,secret FROM workspaces WHERE id=?")
+          .get(toolContext.ctx.workspaceId) as {
+          settings: string;
+          secret: string | null;
+        };
+        if (
+          currentWorkspace.settings !== workspaceRow.settings ||
+          currentWorkspace.secret !== workspaceRow.secret
+        )
+          fail(403, "脚本执行服务配置已变更，请重新发起任务");
+
+        const files = s.data.files.map((f) => ({
+          path: f.path,
+          base64: skillFile(toolContext.ctx, s.id, f.path).bytes.toString(
+            "base64",
+          ),
+        }));
+        const key = decrypt(workspaceRow.secret);
+        const executionId = computeActionId(
+          invocation.operationId,
+          "run_skill_script",
+          params,
+        );
+        const result = await safeFetch(sandboxSettings.sandboxUrl!, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(key ? { Authorization: `Bearer ${key}` } : {}),
+          },
+          body: JSON.stringify({
+            executionId,
+            skill: s.name,
+            path: params.path,
+            args: params.arguments,
+            files,
+          }),
+          signal: context.abortSignal,
+        });
+        if (!result.ok)
+          throw new Error(`隔离执行服务返回 HTTP ${result.status}`);
+        return textResult(await readLimited(result, 120000));
+      },
+    };
+    tools.push(runSkillScript);
   }
 
   return tools;

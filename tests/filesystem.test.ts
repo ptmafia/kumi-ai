@@ -136,6 +136,30 @@ test("createTempDir 的 prefix 含 '..' 时不能越界（且不能在 root 之�
   );
 });
 
+// ---- Fix 2: 绝对路径不应被无条件拒绝，只要解析后仍在 root 内 ----
+
+test("root 内的绝对路径可以正常写入并读回（Core 接口允许调用方传绝对路径）", async () => {
+  const absPath = resolve(root, "abs-inside/inside.txt");
+  const w = await fs.writeFile(absPath, "绝对路径内容", BACKGROUND_CONTEXT);
+  assert.equal(w.ok, true, `root 内的绝对路径写入应成功，实际: ${JSON.stringify(w)}`);
+  const r = await fs.readTextFile(absPath, BACKGROUND_CONTEXT);
+  assert.ok(r.ok, "root 内的绝对路径读取应成功");
+  assert.equal(r.value, "绝对路径内容");
+});
+
+test("root 之外的绝对路径仍然被拒绝（不能因为放开绝对路径就丢了 root 边界）", async () => {
+  const r = await fs.writeFile("/etc/passwd", "x", BACKGROUND_CONTEXT);
+  assert.equal(r.ok, false, "root 之外的绝对路径必须被拒绝");
+});
+
+test("前缀混淆的绝对路径（root 的兄弟目录，共享字符串前缀）被拒绝", async () => {
+  // 例如 root=/tmp/pi-fs-root-XYZ 时，/tmp/pi-fs-root-XYZ-evil/x.txt 是裸
+  // startsWith(absRoot) 会误判为"在 root 内"的经典前缀混淆陷阱。
+  const confusingPath = `${resolve(root)}-evil/x.txt`;
+  const r = await fs.writeFile(confusingPath, "x", BACKGROUND_CONTEXT);
+  assert.equal(r.ok, false, "前缀混淆的绝对路径必须被拒绝");
+});
+
 test("createTempFile 的 prefix/suffix 含 '..' 时同样不越界（护栏：防止两个方法被顺手改坏）", async () => {
   const r = await fs.createTempFile(
     { prefix: "..", suffix: ".." },

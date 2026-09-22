@@ -5,7 +5,9 @@
 // 归档后上云），本文件之外不需要改一行。
 //
 // 路径安全是本文件的核心职责：所有路径必须被限制在构造时给定的 root 之内。
-// 复用 server/skills.ts 的 safePath() 思路（拒绝 `..`、绝对路径、非法字符），
+// 复用 server/skills.ts 的 safePath() 思路（拒绝 `..` 穿越、非法字符）；
+// 绝对路径不拒绝——Core 接口文档明示调用方可传绝对或相对路径——而是解析后
+// 用带分隔符的前缀比较判定是否越界，越界才拒绝。
 // 并在此基础上增加两层这里独有的防护：
 //   1. 文本层面用 posix.normalize 判断穿越（safePath 是在解压场景下逐段比较，
 //      这里的输入可能是 "a/../../escape.txt" 这种会在 normalize 后才显形的路径）
@@ -86,7 +88,15 @@ function checkAborted(context: Context, path?: string): FileError | undefined {
   return undefined;
 }
 
-/** 校验并规范化一个相对路径：拒绝绝对路径、`..` 穿越、空字节与冒号（同 skills.ts:safePath 的思路）。 */
+/** 校验并规范化一个路径：拒绝 `..` 穿越、空字节与冒号（同 skills.ts:safePath 的思路）。
+ *
+ * 绝对路径不再无条件拒绝——Core 的接口文档明示「Paths passed to methods may be
+ * absolute or relative to cwd」（pi-agent-core/dist/harness/types.d.ts:161-165），
+ * 无条件拒绝违背了这个契约（JsonlSessionRepo.create() 会把 absolutePath() 拿到
+ * 的绝对路径原样传回 joinPath()，无条件拒绝会导致它必现崩溃）。是否越界交给
+ * resolveTextual 在 resolve(absRoot, ...) 之后用带分隔符的前缀比较判定——这里
+ * 只做文本层面的基本校验，以及"相对路径净剩 .. 前缀"的穿越检查（绝对路径
+ * normalize 后必然以 "/" 开头，不会落进这个分支，不受影响）。 */
 function safeRelative(inputPath: string): { rel: string } | { error: string } {
   if (typeof inputPath !== "string" || inputPath.length === 0) {
     return { error: "路径不能为空" };
@@ -98,14 +108,10 @@ function safeRelative(inputPath: string): { rel: string } | { error: string } {
   if (slashed.includes(":")) {
     return { error: "路径包含非法字符" };
   }
-  if (posixPath.isAbsolute(slashed)) {
-    return { error: "路径不能是绝对路径" };
-  }
   const normalized = posixPath.normalize(slashed);
   if (
-    normalized === ".." ||
-    normalized.startsWith("../") ||
-    posixPath.isAbsolute(normalized)
+    !posixPath.isAbsolute(normalized) &&
+    (normalized === ".." || normalized.startsWith("../"))
   ) {
     return { error: "路径不能越出根目录" };
   }

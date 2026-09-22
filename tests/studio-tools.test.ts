@@ -12,8 +12,17 @@ process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-studio-tools-"));
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 
-const { db, id, now, sha, addResource, updateResource, resources, encrypt } =
-  await import("../server/store");
+const {
+  db,
+  id,
+  now,
+  sha,
+  addResource,
+  updateResource,
+  resources,
+  resource,
+  encrypt,
+} = await import("../server/store");
 const { importSkill } = await import("../server/skills");
 const { compileTools, compileAllTools, toolNeedsApproval } = await import(
   "../server/studio/tools"
@@ -315,6 +324,47 @@ test("会话被删除后 read_skill_file 不应静默返回文件内容", async 
       ),
     /会话不存在/,
     "read_skill_file 不调用 emit()，此前会话被删后没有任何检查能拦住它，必须靠 check() 里的 ownSession 兜底",
+  );
+});
+
+/** 把某个技能从某个 agent 的 skillIds 里摘掉，模拟"运行期间技能与 Agent 解绑"
+ * （比如另一个人在 Agent 设置页把这个技能取消勾选）。 */
+function unbindSkillFromAgent(context: Context, agentId: string, skillId: string) {
+  const agent = resource(context, agentId, "agent");
+  const cfg = agent.data as AgentConfig;
+  updateResource(context, agentId, agent.name, {
+    ...cfg,
+    skillIds: cfg.skillIds.filter((sid) => sid !== skillId),
+  });
+}
+
+// 缺口 3（Task 10 审查发现，见 task-13-brief.md）：checkSkill() 在 read_skill_file/
+// load_skill/run_skill_script 三个工具的 execute() 里都会被调用一次，专门用来复核
+// "这个技能是不是仍然绑定在这个 agent 身上"——如果整段调用被删掉，此前没有任何测试
+// 会失败（技能一旦加载过就一直允许读，没有测试专门验证"运行期间解绑"这个场景）。
+// 用一个独立的 agent（不复用共享的 agentFixture，避免解绑影响其它测试），把技能
+// 已经标记为 activated（已加载）之后再解绑，验证 read_skill_file 仍然会被拒绝。
+test("运行期间技能与 Agent 解绑后，工具调用被拒", async () => {
+  const agent = makeAgent(); // 默认 skillIds: [skillFixture.id]
+  const tc: StudioToolContext = {
+    ...baseToolContext,
+    agentId: agent.id,
+    skills: [skillFixture],
+    activated: new Map([[skillFixture.id, "已加载"]]),
+  };
+  const tool = compileTools(tc).find((t) => t.name === "read_skill_file")!;
+  unbindSkillFromAgent(ctx, agent.id, skillFixture.id);
+  await assert.rejects(
+    () =>
+      tool.execute(
+        "tc-checkskill-unbound",
+        { name: skillFixture.name, path: "references/a.md" },
+        () => {},
+        tc,
+        invocationStub,
+        chordContext,
+      ),
+    /技能权限已撤销/,
   );
 });
 
@@ -985,6 +1035,96 @@ test("子 Agent 自己编译出的不需要审批的工具（search_memory）在
   );
 });
 
+// 缺口 1（Task 9 审查发现，见 task-13-brief.md）：上面这条测试只断言了"最终文本回复
+// 匹配 /子回复:/"和"actions 表没有留痕"，而 pi-agent-core 会把子 harness 里
+// execute() 抛出的异常包装成一条 isError:true 的 toolResult、对话仍然正常继续到
+// 最终文本——也就是说，即便 call_agent 传给子 harness 的 createHarness(...) 第六参
+// （childToolContext）被误删，子 Agent 的 search_memory 工具会在 checkMemoryRead
+// 里炸成 TypeError（见 server/studio/harness.ts 对第六参的注释），但上面那条测试
+// 依然会通过。这里额外打开子会话本身，直接检查它历史里的 toolResult 消息，而不是
+// 只看最终回复。
+test("子 Agent 里 search_memory 这次工具调用本身必须真的成功，不能只看最终回复", async () => {
+  const childProvider = await makeRealProvider();
+  const parentProvider = await makeRealProvider();
+  const child = makeRealAgent(childProvider.id, "会查记忆的子助手2", {
+    memoryEnabled: true,
+    approvalTimeoutSeconds: 0.2,
+  });
+  const parent = makeRealAgent(parentProvider.id, "调度员3", {
+    subAgentIds: [child.id],
+  });
+  toolCallOnFirstTurn.set(childProvider.data.model, "search_memory");
+
+  const parentTc = makeChainToolContext(parent, [parent.id], 0);
+  const tool = compileTools(parentTc).find((t) => t.name === "call_agent")!;
+  const result = await tool.execute(
+    "tc-cg-toolmustsucceed",
+    { name: child.name, input: "帮我查查有没有记住什么" },
+    () => {},
+    parentTc,
+    invocationStub,
+    chordContext,
+  );
+  assert.match(JSON.stringify(result), /子回复:/);
+
+  const childSessionRow = db
+    .prepare(
+      "SELECT * FROM sessions WHERE agentId=? ORDER BY createdAt DESC LIMIT 1",
+    )
+    .get(child.id) as any;
+  assert.ok(childSessionRow, "前提：应当为子 Agent 创建了一个会话");
+
+  // 复用同一个已缓存的 Session（openSessionStore 按 workspaceId+sessionId 缓存，
+  // 不会重复 open 报错），另起一个只读用途的 harness 来查询子会话的完整历史。
+  const readHarness = await createHarness(ctx, child, childSessionRow.id);
+  const readLane = await readHarness.lane("main", chordContext);
+  const entries = await readLane.findEntries(undefined, chordContext);
+  const toolResults = entries.filter(
+    (e) => e.type === "message" && (e as any).message?.role === "toolResult",
+  ) as { message: any }[];
+  assert.ok(
+    toolResults.length >= 1,
+    "子会话历史里应至少有一条 search_memory 的 toolResult 消息",
+  );
+  for (const tr of toolResults)
+    assert.notEqual(
+      tr.message.isError,
+      true,
+      `search_memory 这次调用本身不应该失败：${JSON.stringify(tr.message).slice(0, 300)}`,
+    );
+});
+
+// 缺口 2（Task 9 审查发现，见 task-13-brief.md）：toolContext.lane 缺失时，
+// call_agent 里 `if (toolContext.lane) { ... }` 静默跳过用量上卷这个分支，现有测试
+// 从未专门断言过它——上面几条测试要么显式传了 lane（812 行那条），要么根本没提到
+// lane（946 行那条只是恰好没传，不是在验证这一点）。这里显式构造一个不传 lane 的
+// toolContext，确认 call_agent 依然能跑完整个调用。
+test("toolContext.lane 缺失时 call_agent 仍能完成，只是不上卷用量", async () => {
+  const childProvider = await makeRealProvider();
+  const child = makeRealAgent(childProvider.id, "无 lane 的子助手");
+  const parentProvider = await makeRealProvider();
+  const parent = makeRealAgent(parentProvider.id, "无 lane 的调度员", {
+    subAgentIds: [child.id],
+  });
+
+  const tc = makeChainToolContext(parent, [parent.id], 0);
+  assert.equal(tc.lane, undefined, "前提：toolContext.lane 未设置");
+  const tool = compileTools(tc).find((t) => t.name === "call_agent")!;
+  const result = await tool.execute(
+    "tc-cg-nolane",
+    { name: child.name, input: "你好" },
+    () => {},
+    tc,
+    invocationStub,
+    chordContext,
+  );
+  assert.match(
+    JSON.stringify(result),
+    /子回复:你好/,
+    "lane 缺失不应导致调用失败",
+  );
+});
+
 // ---- Task 10：run_skill_script ----
 //
 // 与 call_agent 一样，真正的风险不在本地断言而在"真的打了一次到隔离执行服务的
@@ -1006,9 +1146,14 @@ let sandboxBase = "";
 let sandboxMode: "ok" | "fail" = "ok";
 let lastSandboxBody: any = null;
 let lastSandboxAuth: string | undefined;
+// 缺口 4（见下方"run_skill_script 对不存在的脚本路径报错"测试）专用的请求计数器：
+// 用来证明文件不存在时，run_skill_script 的 skillFile() 存在性预检真的在
+// safeFetch 发起之前就短路了，而不是把请求发出去之后才在某处报错。
+let sandboxHitCount = 0;
 
 before(async () => {
   sandboxFixture = createServer(async (req, res) => {
+    sandboxHitCount++;
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c);
     lastSandboxBody = JSON.parse(Buffer.concat(chunks).toString() || "{}");
@@ -1130,6 +1275,46 @@ test("run_skill_script 拒绝执行 scripts/ 之外的路径", async () => {
         chordContext,
       ),
     /只能执行 scripts\/ 下的文件/,
+  );
+});
+
+// 缺口 4（Task 10 审查发现，见 task-13-brief.md）：run_skill_script 里
+// `skillFile(toolContext.ctx, s.id, params.path)` 这行是纯粹的存在性预检——它先于
+// checkSkill()、也先于真正打包文件/发起 safeFetch 调用；删掉它之后没有任何测试会
+// 失败，因为此前没有一条测试用过不存在的脚本路径。这里显式验证：路径不存在时，
+// 既要报中文错误，也不能真的向隔离执行服务发出请求（不能先发请求、服务端 404 之后
+// 才报错——那是完全不同的失败模式，且会把不受信任的文件内容之外的东西发出去）。
+test("run_skill_script 对不存在的脚本路径报错，且不向隔离执行服务发请求", async () => {
+  setWorkspaceSandbox(sandboxBase, "k");
+  const agent = makeScriptAgent();
+  const tc: StudioToolContext = {
+    ...baseToolContext,
+    agentId: agent.id,
+    skills: [scriptSkillFixture],
+    activated: new Map([[scriptSkillFixture.id, "已加载占位正文"]]),
+  };
+  const tool = compileTools(tc).find((t) => t.name === "run_skill_script")!;
+  const hitsBefore = sandboxHitCount;
+  await assert.rejects(
+    () =>
+      tool.execute(
+        "tc-rss-missing",
+        {
+          name: scriptSkillFixture.name,
+          path: "scripts/does-not-exist.sh",
+          arguments: [],
+        },
+        () => {},
+        tc,
+        invocationStub,
+        chordContext,
+      ),
+    /技能文件不存在/,
+  );
+  assert.equal(
+    sandboxHitCount,
+    hitsBefore,
+    "文件不存在时不应向隔离执行服务发请求",
   );
 });
 

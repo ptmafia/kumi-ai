@@ -51,6 +51,7 @@ import { connectMcp } from "../mcp";
 import { createHarness } from "./harness";
 import { computeActionId } from "./approval";
 import { openSessionStore } from "./sessions";
+import { harnessRuns, totalRunCount, MAX_CONCURRENT_RUNS } from "./concurrency";
 import type { AgentConfig, Resource, SkillConfig } from "../../shared/types";
 
 /**
@@ -250,7 +251,11 @@ function check(tc: StudioToolContext, context: ChordContext) {
 
 /** 与 runtime.ts:561 附近的 checkSkill 逐行一致：权限复核 + 技能仍绑定在这个 agent
  * 上（防止运行期间被撤销）+ 技能资源本身仍存在。 */
-function checkSkill(tc: StudioToolContext, context: ChordContext, skillId: string) {
+function checkSkill(
+  tc: StudioToolContext,
+  context: ChordContext,
+  skillId: string,
+) {
   check(tc, context);
   const cfg = resource(tc.ctx, tc.agentId, "agent").data as AgentConfig;
   if (!cfg.skillIds.includes(skillId)) fail(403, "技能权限已撤销");
@@ -262,7 +267,10 @@ function checkSkill(tc: StudioToolContext, context: ChordContext, skillId: strin
  * memoryEnabled 是否被实时撤销（compileTools 编译时机和 execute() 调用时机不保证
  * 是同一次读取，见文件头注释）。
  */
-function checkMemoryRead(tc: StudioToolContext, context: ChordContext): AgentConfig {
+function checkMemoryRead(
+  tc: StudioToolContext,
+  context: ChordContext,
+): AgentConfig {
   check(tc, context);
   const cfg = resource(tc.ctx, tc.agentId, "agent").data as AgentConfig;
   if (!cfg.memoryEnabled) fail(403, "记忆读取权限已撤销");
@@ -272,7 +280,10 @@ function checkMemoryRead(tc: StudioToolContext, context: ChordContext): AgentCon
 /** 与 runtime.ts 里 remember/update_memory/forget_memory 的权限复核逐行一致：
  * memoryEnabled 和 memoryWrite 任一被撤销都报同一句"记忆写入权限已撤销"（不拆成
  * 两句话，保持与原实现完全一致的错误文案）。 */
-function checkMemoryWrite(tc: StudioToolContext, context: ChordContext): AgentConfig {
+function checkMemoryWrite(
+  tc: StudioToolContext,
+  context: ChordContext,
+): AgentConfig {
   check(tc, context);
   const cfg = resource(tc.ctx, tc.agentId, "agent").data as AgentConfig;
   if (!cfg.memoryEnabled || !cfg.memoryWrite) fail(403, "记忆写入权限已撤销");
@@ -328,7 +339,10 @@ const forgetMemoryParams = Type.Object({ id: Type.String() });
 // runtime.ts:977（`Type.Object({ name: Type.String(), input: Type.String() })`），
 // 不是任何计划草稿里写的 `{ agentId, input }`：查找子 Agent 用的是名字
 // （`subAgents.find(a => a.name === args.name)`），不是 id。
-const callAgentParams = Type.Object({ name: Type.String(), input: Type.String() });
+const callAgentParams = Type.Object({
+  name: Type.String(),
+  input: Type.String(),
+});
 
 // 与 runtime.ts:1028-1032 完全相同的形状——字段名是 `arguments`，不是 `args`，
 // 因为 `args` 是转给隔离执行服务的请求体里的字段名（见下方 execute() 里
@@ -406,14 +420,23 @@ export function compileTools(
         "按名称读取已授权技能的完整指令及文件列表。执行相关任务前必须先加载匹配技能。",
       parameters: loadSkillParams,
       executionMode: "sequential",
-      async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
+      async execute(
+        _toolCallId,
+        params,
+        _onUpdate,
+        toolContext,
+        _invocation,
+        context,
+      ) {
         check(toolContext, context);
         const s = toolContext.skills.find((x) => x.name === params.name);
         if (!s) fail(403, "该技能未绑定到此 Agent");
         checkSkill(toolContext, context, s.id);
-        const content = skillFile(toolContext.ctx, s.id, "SKILL.md").bytes.toString(
-          "utf8",
-        );
+        const content = skillFile(
+          toolContext.ctx,
+          s.id,
+          "SKILL.md",
+        ).bytes.toString("utf8");
         toolContext.activated.set(s.id, content);
         emit(toolContext.ctx, toolContext.runId, "skill_loaded", {
           name: s.name,
@@ -442,7 +465,14 @@ export function compileTools(
         "读取已加载技能包内的 references、scripts 或 assets 文件。path 必须是技能根目录下的相对路径。",
       parameters: readSkillFileParams,
       executionMode: "sequential",
-      async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
+      async execute(
+        _toolCallId,
+        params,
+        _onUpdate,
+        toolContext,
+        _invocation,
+        context,
+      ) {
         check(toolContext, context);
         const s = toolContext.skills.find((x) => x.name === params.name);
         if (!s || !toolContext.activated.has(s.id)) fail(403, "请先加载此技能");
@@ -486,7 +516,14 @@ export function compileTools(
         "按关键词检索当前工作空间和 Agent 的有效记忆。可以一次给多个关键词，用空格分隔，命中越多排越前；query 留空则列出全部记忆。",
       parameters: searchMemoryParams,
       executionMode: "sequential",
-      async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
+      async execute(
+        _toolCallId,
+        params,
+        _onUpdate,
+        toolContext,
+        _invocation,
+        context,
+      ) {
         checkMemoryRead(toolContext, context);
         return textResult(
           searchMemories(memoryList(toolContext), params.query).map((m) => ({
@@ -523,7 +560,14 @@ export function compileTools(
         "保存用户明确要求记住的长期业务事实。不得保存密钥或凭证，不能根据推测创建事实。",
       parameters: rememberParams,
       executionMode: "sequential",
-      async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
+      async execute(
+        _toolCallId,
+        params,
+        _onUpdate,
+        toolContext,
+        _invocation,
+        context,
+      ) {
         checkMemoryWrite(toolContext, context);
         const title = params.title;
         const existing = memoryList(toolContext).find((x) => x.name === title);
@@ -567,7 +611,14 @@ export function compileTools(
         "修正一条已有记忆的标题或内容。事实发生变化时用它改写，不要再写一条新的。",
       parameters: updateMemoryParams,
       executionMode: "sequential",
-      async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
+      async execute(
+        _toolCallId,
+        params,
+        _onUpdate,
+        toolContext,
+        _invocation,
+        context,
+      ) {
         const m = writableMemory(toolContext, context, params.id);
         const name = params.title || m.name;
         updateResource(toolContext.ctx, m.id, name, {
@@ -595,7 +646,14 @@ export function compileTools(
         "把一条不再成立的记忆停用。记录会保留但不再注入提示词，也不会被检索到。",
       parameters: forgetMemoryParams,
       executionMode: "sequential",
-      async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
+      async execute(
+        _toolCallId,
+        params,
+        _onUpdate,
+        toolContext,
+        _invocation,
+        context,
+      ) {
         const m = writableMemory(toolContext, context, params.id);
         updateResource(toolContext.ctx, m.id, m.name, {
           ...m.data,
@@ -632,10 +690,23 @@ export function compileTools(
         subAgents.map((a) => a.name).join("、"),
       parameters: callAgentParams,
       executionMode: "sequential",
-      async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
+      async execute(
+        _toolCallId,
+        params,
+        _onUpdate,
+        toolContext,
+        _invocation,
+        context,
+      ) {
         check(toolContext, context);
-        const parentAgent = resource(toolContext.ctx, toolContext.agentId, "agent");
-        const target = subAgentList(toolContext).find((a) => a.name === params.name);
+        const parentAgent = resource(
+          toolContext.ctx,
+          toolContext.agentId,
+          "agent",
+        );
+        const target = subAgentList(toolContext).find(
+          (a) => a.name === params.name,
+        );
         if (!target) fail(403, "该子 Agent 未绑定到此 Agent");
 
         // 血缘/深度检查：与 runtime.ts 里的 checkLineage(chain, targetAgentId) 完全
@@ -644,6 +715,15 @@ export function compileTools(
         // 不应再依赖它。
         const refusal = checkLineage(toolContext.chain, target.id);
         if (refusal) fail(409, refusal);
+
+        // 全局并发上限：这个子运行必须计入与顶层运行（server/studio/wiring.ts 的
+        // runWithHarness）、旧运行时（liveRuns）共享的同一个上限——旧运行时的
+        // call_agent（runtime.ts:993）调用的是真正的 createRun，子运行天然计入
+        // liveRuns；这里如果不专门检查，级联委派（MAX_AGENT_DEPTH=3 允许 A→B→C，
+        // 每层又能调多个子 Agent）就能无视上限。跟"建 run 行之前先做会失败的预检"
+        // 是同一模式：检查放在创建子会话/子运行行之前，被拒绝时不留孤儿记录。
+        if (totalRunCount() >= MAX_CONCURRENT_RUNS)
+          fail(429, "当前运行数量已达上限，请稍后重试");
 
         const childSessionId = id("session");
         const childRunId = id("run");
@@ -666,131 +746,176 @@ export function compileTools(
         // actions 表时会直接抛 FOREIGN KEY constraint failed（已实测确认）。
         db.prepare(
           "INSERT INTO runs(id,workspaceId,sessionId,status,mode,snapshot,createdAt) VALUES(?,?,?,?,?,?,?)",
-        ).run(childRunId, toolContext.ctx.workspaceId, childSessionId, "running", "live", "{}", now());
-
-        const childToolContext: StudioToolContext = {
-          ctx: toolContext.ctx,
-          agentId: target.id,
-          runId: childRunId,
-          sessionId: childSessionId,
-          skills: (target.data.skillIds || []).map((sid) =>
-            resource(toolContext.ctx, sid, "skill"),
-          ) as Resource<SkillConfig>[],
-          activated: new Map(),
-          labels: new Map(),
-          approvalPolicy: new Map(),
-          depth: toolContext.depth + 1,
-          chain: [...toolContext.chain, target.id],
-          mcpServers: [],
-        };
-        const childTools = compileTools(childToolContext);
-
-        let finalStatus: string = "failed";
-        let finalError = "";
-        const harness = await createHarness(
-          toolContext.ctx,
-          target,
-          childSessionId,
-          childTools,
-          // 子 Agent 自己编译出的工具各自登记了 approvalPolicy（load_skill/记忆工具/
-          // 它自己的 call_agent 都不需要审批）；把这份判定传给子 harness 的审批钩子，
-          // 否则子 Agent 调用这些工具会被当成"总是需要审批"，而子运行从未被任何
-          // UI/HTTP 端点观测到，审批请求只会一直等到超时才被拒绝——见 harness.ts
-          // 对第五参的注释。
-          (name) => toolNeedsApproval(childToolContext, name),
-          // 第六参：这些工具的 execute() 全都靠第 4 参 toolContext 拿 ctx/agentId/
-          // runId/chain/depth，不传这个就会实测炸成
-          // `Cannot read properties of undefined (reading 'ctx')`——见 harness.ts
-          // 对第六参的注释。
-          childToolContext,
-        );
-        const lane = await harness.lane("main", context);
-
-        const admission = await lane.accept(
-          { kind: "prompt", operationId: childRunId, prompt: params.input },
-          context,
-        );
-        if (!admission.ok) {
-          finalError = `子 Agent 接受调用失败：${admission.error._tag}`;
-        } else {
-          const driven = await lane.drive(
-            { operationId: childRunId, waitForRetry: true },
-            context,
-          );
-          if (!driven.ok) {
-            finalError = `子 Agent 驱动失败：${driven.error._tag}`;
-          } else if (driven.value.kind !== "settled") {
-            finalError = "子 Agent 未能在同步等待窗口内完成（存在挂起的延迟操作）";
-          } else {
-            finalStatus = driven.value.outcome.status;
-            finalError = driven.value.outcome.error?.message || "";
-          }
-        }
-
-        // lane.findEntries(undefined, context) 默认按 "newestFirst" 排序（见
-        // pi-agent-core dist/harness/runtime/lane.js 的 findEntries 实现：
-        // `order: query.order ?? "newestFirst"`），所以第一条匹配到的 assistant
-        // 消息就是时间上最新的一条——不需要（也不能）先 reverse()，那样反而会找到
-        // 最早的一条（比如带 tool_calls 但没有文本内容的那一轮），导致 output 恒为
-        // 空字符串（已实测踩过这个坑）。
-        const entries = await lane.findEntries(undefined, context);
-        const lastAssistant = entries.find(
-          (e) => e.type === "message" && (e as any).message?.role === "assistant",
-        ) as { message: any } | undefined;
-        const output = lastAssistant ? messageText(lastAssistant.message) : "";
-        const toolCallCount = entries.filter(
-          (e) => e.type === "message" && (e as any).message?.role === "toolResult",
-        ).length;
-
-        const childSession = await openSessionStore(toolContext.ctx, childSessionId);
-        const stats = await childSession.getStats(context);
-        const childInputTokens = stats.usage.input || 0;
-        const childOutputTokens = stats.usage.output || 0;
-
-        // 子运行用量上卷，父运行才能报告真实总量。旧 runtime.ts 里这是三行闭包变量
-        // 累加（inputTokens += / outputTokens += / toolCalls +=）；Harness 下没有
-        // 这样的闭包，父运行自己的 usage 由它自己的 AgentLane/Session 统计，唯一
-        // 能把子运行的贡献并进父运行统计的入口是 `AgentLane.recordUsage()`——它会给
-        // 父运行的会话写一条 adjustment 用量行，`getStats().usage` 会把它加总进去
-        // （已用 dist 源码 in-memory-storage-state.js 的 addUsage 调用点核实）。
-        // toolContext.lane 未提供时静默跳过——见 StudioToolContext.lane 字段注释。
-        if (toolContext.lane) {
-          await toolContext.lane.recordUsage(
-            {
-              input: childInputTokens,
-              output: childOutputTokens,
-              cacheRead: 0,
-              cacheWrite: 0,
-              totalTokens: childInputTokens + childOutputTokens,
-              cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-            },
-            { details: { subagent: target.name, runId: childRunId } },
-            context,
-          );
-        }
-
-        db.prepare(
-          "UPDATE runs SET status=?,inputTokens=?,outputTokens=?,toolCalls=?,error=?,finishedAt=? WHERE id=?",
         ).run(
-          finalStatus,
-          childInputTokens,
-          childOutputTokens,
-          toolCallCount,
-          finalError || null,
-          now(),
           childRunId,
+          toolContext.ctx.workspaceId,
+          childSessionId,
+          "running",
+          "live",
+          "{}",
+          now(),
         );
 
-        emit(toolContext.ctx, toolContext.runId, "subagent_finished", {
-          agent: target.name,
-          runId: childRunId,
-          status: finalStatus,
-        });
+        // 把这个子运行挂进 harnessRuns，让它在整个驱动期间都计入并发上限（见上面
+        // 的预检注释）——不像顶层运行那样"登记后立即返回、后台跑"，call_agent 是
+        // 同步等到子运行落定才返回给父运行的对话，所以这里存的 Promise 只是一个
+        // 占位（在 finally 里手动 resolve），单纯用于让 harnessRuns.size 在这段
+        // 时间内正确反映占用，不代表可以被 whenRunSettles 等待。
+        let releaseChildSlot: () => void = () => {};
+        harnessRuns.set(
+          childRunId,
+          new Promise<void>((resolve) => {
+            releaseChildSlot = resolve;
+          }),
+        );
+        try {
+          const childToolContext: StudioToolContext = {
+            ctx: toolContext.ctx,
+            agentId: target.id,
+            runId: childRunId,
+            sessionId: childSessionId,
+            skills: (target.data.skillIds || []).map((sid) =>
+              resource(toolContext.ctx, sid, "skill"),
+            ) as Resource<SkillConfig>[],
+            activated: new Map(),
+            labels: new Map(),
+            approvalPolicy: new Map(),
+            depth: toolContext.depth + 1,
+            chain: [...toolContext.chain, target.id],
+            mcpServers: [],
+          };
+          const childTools = compileTools(childToolContext);
 
-        if (finalStatus !== "completed")
-          fail(409, `子 Agent「${target.name}」未能完成：${finalError || finalStatus}`);
+          let finalStatus: string = "failed";
+          let finalError = "";
+          const harness = await createHarness(
+            toolContext.ctx,
+            target,
+            childSessionId,
+            childTools,
+            // 子 Agent 自己编译出的工具各自登记了 approvalPolicy（load_skill/记忆工具/
+            // 它自己的 call_agent 都不需要审批）；把这份判定传给子 harness 的审批钩子，
+            // 否则子 Agent 调用这些工具会被当成"总是需要审批"，而子运行从未被任何
+            // UI/HTTP 端点观测到，审批请求只会一直等到超时才被拒绝——见 harness.ts
+            // 对第五参的注释。
+            (name) => toolNeedsApproval(childToolContext, name),
+            // 第六参：这些工具的 execute() 全都靠第 4 参 toolContext 拿 ctx/agentId/
+            // runId/chain/depth，不传这个就会实测炸成
+            // `Cannot read properties of undefined (reading 'ctx')`——见 harness.ts
+            // 对第六参的注释。
+            childToolContext,
+          );
+          const lane = await harness.lane("main", context);
 
-        return textResult({ agent: target.name, output });
+          const admission = await lane.accept(
+            { kind: "prompt", operationId: childRunId, prompt: params.input },
+            context,
+          );
+          if (!admission.ok) {
+            finalError = `子 Agent 接受调用失败：${admission.error._tag}`;
+          } else {
+            const driven = await lane.drive(
+              { operationId: childRunId, waitForRetry: true },
+              context,
+            );
+            if (!driven.ok) {
+              finalError = `子 Agent 驱动失败：${driven.error._tag}`;
+            } else if (driven.value.kind !== "settled") {
+              finalError =
+                "子 Agent 未能在同步等待窗口内完成（存在挂起的延迟操作）";
+            } else {
+              finalStatus = driven.value.outcome.status;
+              finalError = driven.value.outcome.error?.message || "";
+            }
+          }
+
+          // lane.findEntries(undefined, context) 默认按 "newestFirst" 排序（见
+          // pi-agent-core dist/harness/runtime/lane.js 的 findEntries 实现：
+          // `order: query.order ?? "newestFirst"`），所以第一条匹配到的 assistant
+          // 消息就是时间上最新的一条——不需要（也不能）先 reverse()，那样反而会找到
+          // 最早的一条（比如带 tool_calls 但没有文本内容的那一轮），导致 output 恒为
+          // 空字符串（已实测踩过这个坑）。
+          const entries = await lane.findEntries(undefined, context);
+          const lastAssistant = entries.find(
+            (e) =>
+              e.type === "message" && (e as any).message?.role === "assistant",
+          ) as { message: any } | undefined;
+          const output = lastAssistant
+            ? messageText(lastAssistant.message)
+            : "";
+          const toolCallCount = entries.filter(
+            (e) =>
+              e.type === "message" && (e as any).message?.role === "toolResult",
+          ).length;
+
+          const childSession = await openSessionStore(
+            toolContext.ctx,
+            childSessionId,
+          );
+          const stats = await childSession.getStats(context);
+          const childInputTokens = stats.usage.input || 0;
+          const childOutputTokens = stats.usage.output || 0;
+
+          // 子运行用量上卷，父运行才能报告真实总量。旧 runtime.ts 里这是三行闭包变量
+          // 累加（inputTokens += / outputTokens += / toolCalls +=）；Harness 下没有
+          // 这样的闭包，父运行自己的 usage 由它自己的 AgentLane/Session 统计，唯一
+          // 能把子运行的贡献并进父运行统计的入口是 `AgentLane.recordUsage()`——它会给
+          // 父运行的会话写一条 adjustment 用量行，`getStats().usage` 会把它加总进去
+          // （已用 dist 源码 in-memory-storage-state.js 的 addUsage 调用点核实）。
+          // toolContext.lane 未提供时静默跳过——见 StudioToolContext.lane 字段注释。
+          if (toolContext.lane) {
+            await toolContext.lane.recordUsage(
+              {
+                input: childInputTokens,
+                output: childOutputTokens,
+                cacheRead: 0,
+                cacheWrite: 0,
+                totalTokens: childInputTokens + childOutputTokens,
+                cost: {
+                  input: 0,
+                  output: 0,
+                  cacheRead: 0,
+                  cacheWrite: 0,
+                  total: 0,
+                },
+              },
+              { details: { subagent: target.name, runId: childRunId } },
+              context,
+            );
+          }
+
+          db.prepare(
+            "UPDATE runs SET status=?,inputTokens=?,outputTokens=?,toolCalls=?,error=?,finishedAt=? WHERE id=?",
+          ).run(
+            finalStatus,
+            childInputTokens,
+            childOutputTokens,
+            toolCallCount,
+            finalError || null,
+            now(),
+            childRunId,
+          );
+
+          emit(toolContext.ctx, toolContext.runId, "subagent_finished", {
+            agent: target.name,
+            runId: childRunId,
+            status: finalStatus,
+          });
+
+          if (finalStatus !== "completed")
+            fail(
+              409,
+              `子 Agent「${target.name}」未能完成：${finalError || finalStatus}`,
+            );
+
+          return textResult({ agent: target.name, output });
+        } finally {
+          // 无论子运行成功、失败（fail() 抛出）还是中途异常，都要释放并发槽位——
+          // 与顶层运行 driveStudioRun 的 finally 释放会话互斥锁同理，失败路径不
+          // 释放会让并发计数只增不减，最终把整个工作空间的运行能力锁死。
+          harnessRuns.delete(childRunId);
+          releaseChildSlot();
+        }
       },
     };
     tools.push(callAgent);
@@ -838,11 +963,17 @@ export function compileTools(
     > = {
       name: "run_skill_script",
       label: "执行技能脚本",
-      description:
-        "将已加载技能的脚本交给配置的隔离执行服务，需要用户批准。",
+      description: "将已加载技能的脚本交给配置的隔离执行服务，需要用户批准。",
       parameters: runSkillScriptParams,
       executionMode: "sequential",
-      async execute(_toolCallId, params, _onUpdate, toolContext, invocation, context) {
+      async execute(
+        _toolCallId,
+        params,
+        _onUpdate,
+        toolContext,
+        invocation,
+        context,
+      ) {
         check(toolContext, context);
         const s = toolContext.skills.find((x) => x.name === params.name);
         if (!s || !toolContext.activated.has(s.id)) fail(403, "请先加载此技能");
@@ -981,7 +1112,10 @@ export async function compileAllTools(
       // approval 按这个 MCP 资源自己的字段实时判定，不在编译期固化成快照——见
       // approvalPolicy 字段注释；与自定义工具 tool_* 用同一个模式，运行时改了这个
       // MCP 资源的 approval，下一次调用就该立即生效。
-      tc.approvalPolicy.set(name, () => resource(tc.ctx, mid, "mcp").data.approval);
+      tc.approvalPolicy.set(
+        name,
+        () => resource(tc.ctx, mid, "mcp").data.approval,
+      );
 
       tools.push({
         name,
@@ -1001,8 +1135,11 @@ export async function compileAllTools(
 
           // 第二层：调用时权限复核（不比对注册时快照，只看"现在"）。
           const current = resource(toolContext.ctx, mid, "mcp");
-          const agentCfg = resource(toolContext.ctx, toolContext.agentId, "agent")
-            .data as AgentConfig;
+          const agentCfg = resource(
+            toolContext.ctx,
+            toolContext.agentId,
+            "agent",
+          ).data as AgentConfig;
           if (
             !current.data.enabledTools.includes(mt.name) ||
             !agentCfg.mcpIds.includes(mid)
@@ -1032,7 +1169,10 @@ export async function compileAllTools(
             throw new Error(JSON.stringify(result.content).slice(0, 2000));
           const text = JSON.stringify(result);
           if (text.length > 120000)
-            return textResult({ truncated: true, content: text.slice(0, 120000) });
+            return textResult({
+              truncated: true,
+              content: text.slice(0, 120000),
+            });
           return textResult(result);
         },
       });

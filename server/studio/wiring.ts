@@ -42,19 +42,16 @@ import {
 import { decideApproval } from "./approval";
 import { subscribeLaneEvents } from "./events";
 import { openSessionStore } from "./sessions";
+import { harnessRuns, totalRunCount, MAX_CONCURRENT_RUNS } from "./concurrency";
 import type { AgentConfig, Resource, SkillConfig } from "../../shared/types";
-
-/** runId -> 后台驱动 Promise，运行落定（成功/失败都算）后自己从这张表里删除。
- * 不只是测试脚手架：未来 api.ts 接 cancel/steer 时大概率也需要知道"这个 runId
- * 是否还在新运行时里飞行"，且这张表天然给出了新旧运行时并发上限的合计入口（见
- * runWithHarness 里的并发检查）。 */
-const inFlightRuns = new Map<string, Promise<void>>();
 
 /** 等待某次运行真正落定（成功/失败都算）。如果这个 runId 已经不在飞行中（要么
  * 从未启动过、要么早就跑完了），返回 undefined——调用方应改为直接查 runs 表当前
- * 状态，那才是权威来源。 */
+ * 状态，那才是权威来源。 harnessRuns 这张表定义在 ./concurrency（不是本文件），
+ * 因为 call_agent（server/studio/tools.ts）的子运行也要挂进同一张表参与并发计数
+ * ——见该模块文件头注释。 */
 export function whenRunSettles(runId: string): Promise<void> | undefined {
-  return inFlightRuns.get(runId);
+  return harnessRuns.get(runId);
 }
 
 /** 仅供测试观察：这次运行建立/关闭了一个 MCP 连接（与 server/studio/approval.ts
@@ -121,9 +118,10 @@ export function decideStudioAction(
  *   2. 归档检查：会话已归档时拒绝。
  *   3. 非 demo provider 时的 API Key 预检——在建 run 行之前就拦住，避免产生一个
  *      注定失败的运行。
- *   4. 全局并发上限：旧运行时的 liveRuns 与新运行时的 inFlightRuns 合计不超过
- *      12——两套运行时迁移期间共享同一个资源上限，不能因为切到新运行时就让这个
- *      上限形同虚设。
+ *   4. 全局并发上限：旧运行时的 liveRuns、新运行时顶层运行与 call_agent 派生的
+ *      子运行（server/studio/tools.ts）三者合计不超过 MAX_CONCURRENT_RUNS（见
+ *      ./concurrency）——三方共享同一个资源上限，不能因为切到新运行时、或因为是
+ *      子运行而不是顶层运行，就让这个上限形同虚设。
  *   5. 会话级互斥：与建 run 行在同一个事务里原子占用 `sessions.activeRun`
  *      （`WHERE activeRun IS NULL` 保证并发安全），运行结束时释放（见
  *      driveStudioRun 结尾）。
@@ -147,7 +145,7 @@ export async function runWithHarness(
     const p = resource(ctx, cfg.providerId, "provider");
     if (!resourceSecret(ctx, p.id)) fail(400, "该模型连接尚未设置 API Key");
   }
-  if (liveRuns.size + inFlightRuns.size >= 12)
+  if (totalRunCount() >= MAX_CONCURRENT_RUNS)
     fail(429, "当前运行数量已达上限，请稍后重试");
 
   const runId = id("run");
@@ -174,10 +172,10 @@ export async function runWithHarness(
 
   const driving = driveStudioRun(ctx, runId, sessionId, agent, input).finally(
     () => {
-      inFlightRuns.delete(runId);
+      harnessRuns.delete(runId);
     },
   );
-  inFlightRuns.set(runId, driving);
+  harnessRuns.set(runId, driving);
 
   return { runId, status: "running" };
 }
@@ -187,9 +185,14 @@ export async function runWithHarness(
  * 接受并驱动这一轮 prompt，无论成功/失败/中途抛出异常，都在 finally 里关闭这次
  * 运行建立的全部 MCP 连接，最后把结果落库、发 run_finished、释放会话互斥锁。
  *
- * 这个函数自己不对外抛错——所有异常都被最外层 catch 住转成 `runs.status='failed'`
- * 并记录错误文案，避免一个无人 await 的后台 Promise 变成 unhandledRejection
- * （runWithHarness 不 await 这个函数，只是把它的 Promise 挂进 inFlightRuns）。
+ * 这个函数自己不对外抛错——这是本函数返回的 Promise 永不 reject 的硬约束，不是
+ * 顺带效果：runWithHarness 不 await 这个函数，只是把它的 Promise 挂进
+ * harnessRuns，生产环境 server/api.ts 也不会 await，一旦这里 reject 就是一次无人
+ * 捕获的 unhandledRejection（Node 现代版本默认会让整个进程崩溃）。主体部分的
+ * 异常都被最外层 catch 住转成 `runs.status='failed'` 并记录错误文案；尾部落库/
+ * 释放会话锁/发 run_finished 那几行同样可能抛出（本地同步 SQLite 写入失败、或
+ * emit() 内部异常），因此单独包了一层 try/catch，出错时只 console.error，不让
+ * 异常带着这个函数的 Promise 一起 reject（见该段落自己的注释）。
  */
 async function driveStudioRun(
   ctx: Context,
@@ -311,33 +314,52 @@ async function driveStudioRun(
     finalError = e instanceof Error ? e.message : String(e);
   }
 
-  const toolCalls = (
-    db
-      .prepare(
-        "SELECT COUNT(*) c FROM events WHERE runId=? AND type='tool_started'",
-      )
-      .get(runId) as { c: number }
-  ).c;
+  // 收尾：查 toolCalls 计数 + 落库 runs/sessions + 发 run_finished。这段本身也可能
+  // 抛出（本地同步 SQLite 写入失败、或 emit() 内部异常），且它就是本函数的最后一段
+  // 代码——不包一层 try/catch 的话，异常会让 driveStudioRun() 返回的 Promise 真的
+  // reject。runWithHarness 从不 await 这个函数（只是把它的 Promise 挂进
+  // harnessRuns），生产环境 server/api.ts 也不会 await，于是这会是一次无人捕获的
+  // unhandledRejection——Node 现代版本默认会让整个进程崩溃。触发条件很窄，且旧
+  // runtime.ts 的 executeRun 尾部（同样在最外层 try/catch 的 finally 块里）有对称
+  // 的既有风险，不是本次改动新引入的回归；但下一步就是不可逆切换，这种"极端情况下
+  // 整个服务被拖下水"的缺口值得用几行代码堵上：出错时至少 console.error 记录，
+  // 而不是让整个进程崩溃。
+  try {
+    const toolCalls = (
+      db
+        .prepare(
+          "SELECT COUNT(*) c FROM events WHERE runId=? AND type='tool_started'",
+        )
+        .get(runId) as { c: number }
+    ).c;
 
-  db.prepare(
-    "UPDATE runs SET status=?,inputTokens=?,outputTokens=?,toolCalls=?,error=?,finishedAt=? WHERE id=?",
-  ).run(
-    finalStatus,
-    inputTokens,
-    outputTokens,
-    toolCalls,
-    finalError || null,
-    now(),
-    runId,
-  );
-  db.prepare(
-    "UPDATE sessions SET activeRun=NULL,updatedAt=? WHERE id=? AND activeRun=?",
-  ).run(now(), sessionId, runId);
-  emit(ctx, runId, "run_finished", {
-    status: finalStatus,
-    error: finalError || null,
-    inputTokens,
-    outputTokens,
-    toolCalls,
-  });
+    db.prepare(
+      "UPDATE runs SET status=?,inputTokens=?,outputTokens=?,toolCalls=?,error=?,finishedAt=? WHERE id=?",
+    ).run(
+      finalStatus,
+      inputTokens,
+      outputTokens,
+      toolCalls,
+      finalError || null,
+      now(),
+      runId,
+    );
+    db.prepare(
+      "UPDATE sessions SET activeRun=NULL,updatedAt=? WHERE id=? AND activeRun=?",
+    ).run(now(), sessionId, runId);
+    emit(ctx, runId, "run_finished", {
+      status: finalStatus,
+      error: finalError || null,
+      inputTokens,
+      outputTokens,
+      toolCalls,
+    });
+  } catch (e) {
+    console.error(
+      "[wiring] 运行收尾失败（结果落库/释放会话锁/发 run_finished 事件）：runId=" +
+        runId +
+        " " +
+        (e instanceof Error ? e.message : String(e)),
+    );
+  }
 }

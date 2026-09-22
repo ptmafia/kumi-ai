@@ -31,6 +31,10 @@ const { createHarness } = await import("../server/studio/harness");
 const { computeActionId } = await import("../server/studio/approval");
 const { subscribeLaneEvents } = await import("../server/studio/events");
 const { openSessionStore } = await import("../server/studio/sessions");
+const { harnessRuns, totalRunCount, MAX_CONCURRENT_RUNS } = await import(
+  "../server/studio/concurrency"
+);
+const { liveRuns } = await import("../server/runtime");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
@@ -991,6 +995,167 @@ test("call_agent 的 depth/chain 逐层真实累加：A→B、B→C 成功，C�
       ),
     /Agent 调用深度已达上限 3/,
   );
+});
+
+// ============================================================
+// Task 14b 修复 3：call_agent 的子运行必须计入全局并发上限（server/studio/
+// concurrency.ts 的 harnessRuns/totalRunCount），否则级联委派（MAX_AGENT_DEPTH=3
+// 允许 A→B→C，每层又能调多个子 Agent）可以无视上限——这是旧运行时（runtime.ts:993
+// 的 call_agent 走真正的 createRun，天然计入 liveRuns）与新运行时之间一个真实的
+// 行为不对称。用 liveRuns 塞假记录模拟"已经有这么多运行在飞行中"，不需要真的跑满
+// 12 个完整的 Harness 对话。
+// ============================================================
+
+/** 往 liveRuns 里塞 n 条假记录，模拟"已经有这么多运行在飞行中"。返回的 id 列表
+ * 必须在 finally 里用 clearFakeLiveRuns 清理，否则会污染后续测试的并发计数。 */
+function fillLiveRuns(n: number): string[] {
+  const ids: string[] = [];
+  for (let i = 0; i < n; i++) {
+    const fid = "fake_cap_" + id("run");
+    liveRuns.set(fid, {
+      controller: new AbortController(),
+      approvals: new Map(),
+    } as any);
+    ids.push(fid);
+  }
+  return ids;
+}
+function clearFakeLiveRuns(ids: string[]) {
+  for (const fid of ids) liveRuns.delete(fid);
+}
+
+test("call_agent 的子运行计入全局并发上限：占满后被拒绝 429，且不留孤儿子会话/子运行", async () => {
+  const child = makeAgent();
+  const parent = makeAgent({ subAgentIds: [child.id] });
+  const tc = makeChainToolContext(parent, [parent.id], 0);
+  const tool = compileTools(tc).find((t) => t.name === "call_agent")!;
+
+  assert.equal(totalRunCount(), 0, "前提：测试开始时不应有遗留的在途运行");
+  const fakeIds = fillLiveRuns(MAX_CONCURRENT_RUNS);
+  try {
+    const sessionsBefore = (
+      db.prepare("SELECT COUNT(*) c FROM sessions").get() as any
+    ).c;
+    const runsBefore = (db.prepare("SELECT COUNT(*) c FROM runs").get() as any)
+      .c;
+    await assert.rejects(
+      () =>
+        tool.execute(
+          "tc-cg-cap",
+          { name: child.name, input: "占满上限后的委派" },
+          () => {},
+          tc,
+          invocationStub,
+          chordContext,
+        ),
+      (err: any) => {
+        assert.equal(err.status, 429);
+        assert.match(err.message, /当前运行数量已达上限，请稍后重试/);
+        return true;
+      },
+    );
+    const sessionsAfter = (
+      db.prepare("SELECT COUNT(*) c FROM sessions").get() as any
+    ).c;
+    const runsAfter = (db.prepare("SELECT COUNT(*) c FROM runs").get() as any)
+      .c;
+    assert.equal(
+      sessionsAfter,
+      sessionsBefore,
+      "并发上限检查应在创建子会话之前就拒绝，不留下孤儿会话",
+    );
+    assert.equal(runsAfter, runsBefore, "同理不应留下孤儿子运行行");
+  } finally {
+    clearFakeLiveRuns(fakeIds);
+  }
+});
+
+test("并发上限接近饱和时的委派链：还有余量时逐跳成功且释放槽位，恰好打满时下一跳返回 429 而不是挂起（验证不会自我死锁）", async () => {
+  const providerA = await makeRealProvider();
+  const providerB = await makeRealProvider();
+  const providerC = await makeRealProvider();
+  const c = makeRealAgent(providerC.id, "CapChain_C_" + id("run"));
+  const b = makeRealAgent(providerB.id, "CapChain_B_" + id("run"), {
+    subAgentIds: [c.id],
+  });
+  const a = makeRealAgent(providerA.id, "CapChain_A_" + id("run"), {
+    subAgentIds: [b.id],
+  });
+
+  assert.equal(totalRunCount(), 0, "前提：测试开始时不应有遗留的在途运行");
+  // 先把 liveRuns 填到只剩 2 个空位，模拟"已经有别的运行占用了绝大多数并发槽位"：
+  // 父运行（A、B 各自的顶层运行，本测试没有真的通过 runWithHarness 发起，故不占
+  // 槽位）不重要，重要的是子运行申请槽位这一步——验证它不会因为"没有余量就一直等"
+  // 而卡死，只会立即成功或立即被拒绝。
+  const fakeIds = fillLiveRuns(MAX_CONCURRENT_RUNS - 2);
+  try {
+    const tcA = makeChainToolContext(a, [a.id], 0);
+    const toolA = compileTools(tcA).find((t) => t.name === "call_agent")!;
+    const r1 = await toolA.execute(
+      "tc-cap-chain-1",
+      { name: b.name, input: "第一跳" },
+      () => {},
+      tcA,
+      invocationStub,
+      chordContext,
+    );
+    assert.match(JSON.stringify(r1), /子回复:第一跳/, "还有余量时 A→B 应当成功");
+    assert.equal(
+      totalRunCount(),
+      MAX_CONCURRENT_RUNS - 2,
+      "A→B 落定后应当释放子运行占用的槽位，不应该有残留",
+    );
+
+    const tcB = makeChainToolContext(b, [a.id, b.id], 1);
+    const toolB = compileTools(tcB).find((t) => t.name === "call_agent")!;
+    const r2 = await toolB.execute(
+      "tc-cap-chain-2",
+      { name: c.name, input: "第二跳" },
+      () => {},
+      tcB,
+      invocationStub,
+      chordContext,
+    );
+    assert.match(JSON.stringify(r2), /子回复:第二跳/, "还有余量时 B→C 也应当成功");
+    assert.equal(
+      totalRunCount(),
+      MAX_CONCURRENT_RUNS - 2,
+      "B→C 落定后同样应当释放槽位",
+    );
+
+    // 现在把剩下的空位也占满，再试一次 B→C：必须立即返回 429，而不是挂起等待槽位
+    // 释放——这正是"不会自我死锁"的证据：申请失败就是一次普通的工具错误（fail()
+    // 同步抛出），调用方能立刻看到并处理，不存在"等一个永远不会被释放的槽位"这种
+    // 悬挂状态。
+    const moreFakeIds = fillLiveRuns(2);
+    try {
+      assert.equal(
+        totalRunCount(),
+        MAX_CONCURRENT_RUNS,
+        "前提：这次应当已经打满上限",
+      );
+      await assert.rejects(
+        () =>
+          toolB.execute(
+            "tc-cap-chain-3",
+            { name: c.name, input: "打满上限后的第三次尝试" },
+            () => {},
+            tcB,
+            invocationStub,
+            chordContext,
+          ),
+        (err: any) => {
+          assert.equal(err.status, 429);
+          assert.match(err.message, /当前运行数量已达上限，请稍后重试/);
+          return true;
+        },
+      );
+    } finally {
+      clearFakeLiveRuns(moreFakeIds);
+    }
+  } finally {
+    clearFakeLiveRuns(fakeIds);
+  }
 });
 
 test("子 Agent 自己编译出的不需要审批的工具（search_memory）在子 harness 里真的被豁免，不会卡在审批等待上", async () => {

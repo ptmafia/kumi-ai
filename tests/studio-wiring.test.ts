@@ -18,6 +18,8 @@ const {
   onMcpConnectionLifecycle,
   decideStudioAction,
 } = await import("../server/studio/wiring");
+const { liveRuns } = await import("../server/runtime");
+const { MAX_CONCURRENT_RUNS } = await import("../server/studio/concurrency");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
 
@@ -45,7 +47,9 @@ function makeSession(agentId: string, label: string): string {
 }
 
 let providerCounter = 0;
-async function makeProvider(baseUrl: string) {
+/** withSecret=false 造一个没有设置 API Key 的 provider——用于验证 runWithHarness
+ * 的 API Key 预检（修复 1 第 3 条）。 */
+async function makeProvider(baseUrl: string, withSecret = true) {
   providerCounter++;
   return addResource(
     ctx,
@@ -63,8 +67,27 @@ async function makeProvider(baseUrl: string) {
       supportsImages: false,
       maxRetries: 0,
     },
-    "fixture-only-key",
+    withSecret ? "fixture-only-key" : "",
   );
+}
+
+/** 往 liveRuns 里塞 n 条假记录，模拟"已经有这么多运行在飞行中"——用于测试
+ * runWithHarness 的全局并发上限检查，不需要真的跑满 12 个完整的 Harness 对话。
+ * 返回的 id 列表必须在 finally 里用 clearFakeLiveRuns 清理，否则会污染后续测试。 */
+function fillLiveRuns(n: number): string[] {
+  const ids: string[] = [];
+  for (let i = 0; i < n; i++) {
+    const fid = "fake_cap_" + id("run");
+    liveRuns.set(fid, {
+      controller: new AbortController(),
+      approvals: new Map(),
+    } as any);
+    ids.push(fid);
+  }
+  return ids;
+}
+function clearFakeLiveRuns(ids: string[]) {
+  for (const fid of ids) liveRuns.delete(fid);
 }
 
 function makeAgent(providerId: string, overrides: Partial<AgentConfig> = {}) {
@@ -571,4 +594,177 @@ test("反复运行后 MCP 连接数不递增", async () => {
   } finally {
     off();
   }
+});
+
+// ============================================================
+// Task 14b 修复 1：createRun 的五项职责（server/runtime.ts:374-400）在
+// runWithHarness 里逐条复刻，但官方测试套件此前一条都没覆盖——审查逐一删掉这五处
+// 判断，tests/studio-wiring.test.ts 都是 5/5 全绿。以下五组测试逐条补齐，外加两条
+// activeRun 释放的测试（正常结束 / 异常失败）。
+// ============================================================
+
+test("修复 1-1 鉴权：viewer 角色发起运行应返回 403，且不产生新的运行", async () => {
+  const provider = await makeProvider(chatFixtureBase + "/v1");
+  const agent = makeAgent(provider.id);
+  const sessionId = makeSession(agent.id, "viewer");
+  const viewerCtx: Context = { ...ctx, role: "viewer" };
+
+  const runsBefore = (db.prepare("SELECT COUNT(*) c FROM runs").get() as any)
+    .c;
+  await assert.rejects(
+    () => runWithHarness(viewerCtx, agent.id, sessionId, "尝试运行"),
+    (err: any) => {
+      assert.equal(err.status, 403);
+      assert.match(err.message, /当前成员只有查看权限/);
+      return true;
+    },
+  );
+  const runsAfter = (db.prepare("SELECT COUNT(*) c FROM runs").get() as any).c;
+  assert.equal(runsAfter, runsBefore, "viewer 被拒绝的尝试不应产生新的 run 行");
+});
+
+test("修复 1-2 归档检查：已归档会话发起运行应返回 409，文案为「请先取消归档再继续会话」", async () => {
+  const provider = await makeProvider(chatFixtureBase + "/v1");
+  const agent = makeAgent(provider.id);
+  const sessionId = makeSession(agent.id, "archived");
+  db.prepare("UPDATE sessions SET archived=1 WHERE id=?").run(sessionId);
+
+  await assert.rejects(
+    () => runWithHarness(ctx, agent.id, sessionId, "尝试运行"),
+    (err: any) => {
+      assert.equal(err.status, 409);
+      assert.match(err.message, /请先取消归档再继续会话/);
+      return true;
+    },
+  );
+});
+
+test("修复 1-3 API Key 预检且顺序正确：未设密钥的 provider 返回 400，且预检发生在建 run 行之前", async () => {
+  const provider = await makeProvider(chatFixtureBase + "/v1", false); // 不设密钥
+  const agent = makeAgent(provider.id);
+  const sessionId = makeSession(agent.id, "nokey");
+
+  const runsBefore = (db.prepare("SELECT COUNT(*) c FROM runs").get() as any)
+    .c;
+  await assert.rejects(
+    () => runWithHarness(ctx, agent.id, sessionId, "触发预检"),
+    (err: any) => {
+      assert.equal(err.status, 400);
+      assert.match(err.message, /该模型连接尚未设置 API Key/);
+      return true;
+    },
+  );
+  const runsAfter = (db.prepare("SELECT COUNT(*) c FROM runs").get() as any).c;
+  assert.equal(
+    runsAfter,
+    runsBefore,
+    "API Key 预检失败不应产生新的 run 行——预检必须发生在建 run 行之前",
+  );
+  const session = db
+    .prepare("SELECT activeRun FROM sessions WHERE id=?")
+    .get(sessionId) as any;
+  assert.equal(
+    session.activeRun,
+    null,
+    "API Key 预检失败不应占用 sessions.activeRun",
+  );
+});
+
+test("修复 1-4 全局并发上限：占满槽位后新的运行返回 429", async () => {
+  const provider = await makeProvider(chatFixtureBase + "/v1");
+  const agent = makeAgent(provider.id);
+  const sessionId = makeSession(agent.id, "cap");
+
+  const fakeIds = fillLiveRuns(MAX_CONCURRENT_RUNS);
+  try {
+    const runsBefore = (db.prepare("SELECT COUNT(*) c FROM runs").get() as any)
+      .c;
+    await assert.rejects(
+      () => runWithHarness(ctx, agent.id, sessionId, "触发上限"),
+      (err: any) => {
+        assert.equal(err.status, 429);
+        assert.match(err.message, /当前运行数量已达上限，请稍后重试/);
+        return true;
+      },
+    );
+    const runsAfter = (
+      db.prepare("SELECT COUNT(*) c FROM runs").get() as any
+    ).c;
+    assert.equal(runsAfter, runsBefore, "被拒绝的尝试不应产生新的 run 行");
+    const session = db
+      .prepare("SELECT activeRun FROM sessions WHERE id=?")
+      .get(sessionId) as any;
+    assert.equal(session.activeRun, null, "被拒绝的尝试不应占用会话互斥锁");
+  } finally {
+    clearFakeLiveRuns(fakeIds);
+  }
+});
+
+test("修复 1-5 会话级互斥（真并发）：同一会话同时发起两次运行，恰好一个成功一个 409", async () => {
+  const provider = await makeProvider(chatFixtureBase + "/v1");
+  const agent = makeAgent(provider.id);
+  const sessionId = makeSession(agent.id, "mutex");
+
+  const results = await Promise.allSettled([
+    runWithHarness(ctx, agent.id, sessionId, "并发请求 1"),
+    runWithHarness(ctx, agent.id, sessionId, "并发请求 2"),
+  ]);
+
+  const fulfilled = results.filter(
+    (r): r is PromiseFulfilledResult<{ runId: string; status: string }> =>
+      r.status === "fulfilled",
+  );
+  const rejected = results.filter(
+    (r): r is PromiseRejectedResult => r.status === "rejected",
+  );
+  assert.equal(fulfilled.length, 1, "同一会话并发发起运行，必须恰好一个成功");
+  assert.equal(rejected.length, 1, "另一个必须被拒绝");
+  const reason: any = rejected[0].reason;
+  assert.equal(reason.status, 409);
+  assert.match(reason.message, /这个会话正在运行，请等待完成或停止当前任务/);
+
+  // 让成功的那次真正落定，避免脏状态污染后续测试。
+  const row = await waitForRunSettled(fulfilled[0].value.runId);
+  assert.equal(row.status, "completed", JSON.stringify(row));
+});
+
+test("修复 1-6 正常结束后释放会话互斥锁：同一会话可以再次发起运行", async () => {
+  const provider = await makeProvider(chatFixtureBase + "/v1");
+  const agent = makeAgent(provider.id);
+  const sessionId = makeSession(agent.id, "release-ok");
+
+  const r1 = await runWithHarness(ctx, agent.id, sessionId, "第一次");
+  const row1 = await waitForRunSettled(r1.runId);
+  assert.equal(row1.status, "completed", JSON.stringify(row1));
+
+  const r2 = await runWithHarness(ctx, agent.id, sessionId, "第二次");
+  const row2 = await waitForRunSettled(r2.runId);
+  assert.equal(row2.status, "completed", JSON.stringify(row2));
+});
+
+test("修复 1-7 异常失败后释放会话互斥锁：失败路径不释放会永久锁死会话，这条最重要", async () => {
+  // 用 demo provider 触发 harness 层的失败（createHarness 对 providerId==='demo'
+  // 无条件 fail(400)），与本文件"前置项 4"测试的失败路径同一手法。
+  const agent = makeAgent("demo");
+  const sessionId = makeSession(agent.id, "release-fail");
+
+  const r1 = await runWithHarness(ctx, agent.id, sessionId, "触发失败");
+  const row1 = await waitForRunSettled(r1.runId);
+  assert.equal(row1.status, "failed", JSON.stringify(row1));
+
+  const session = db
+    .prepare("SELECT activeRun FROM sessions WHERE id=?")
+    .get(sessionId) as any;
+  assert.equal(
+    session.activeRun,
+    null,
+    "失败之后 activeRun 必须被释放，否则会话被永久锁死",
+  );
+
+  // 再来一次真实可用的运行，证明这个会话确实还能用，不只是字段层面看起来是 null。
+  const provider2 = await makeProvider(chatFixtureBase + "/v1");
+  const agent2 = makeAgent(provider2.id);
+  const r2 = await runWithHarness(ctx, agent2.id, sessionId, "第二次尝试");
+  const row2 = await waitForRunSettled(r2.runId);
+  assert.equal(row2.status, "completed", JSON.stringify(row2));
 });

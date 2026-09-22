@@ -1323,9 +1323,17 @@ export async function compileAllTools(
     try {
       connection = await connectMcp(tc.ctx, r.id);
     } catch (e) {
+      // Task 17c：与 Task 17a 的 P1 修复同一类缺口在第二个出口（服务器日志）上的
+      // 表现——MCP 资源配置了 bearer 密钥时，远端认证失败若在响应体/异常信息里
+      // 回显收到的 Authorization 头（真实场景，已用能复现的 fixture 服务器验证：
+      // @modelcontextprotocol/sdk 的 StreamableHTTPClientTransport 在没有
+      // authProvider 的非 2xx 响应上，会把响应体原文拼进抛出的异常 message），
+      // 未脱敏的原文会直接进 console.warn -> 服务器日志。落库/emit 前已经统一
+      // 经过 redactSecrets（见上面 driveStudioRun/call_agent 两处），这里同一套
+      // 脱敏也要盖住，日志不该出现明文密钥。
       console.warn(
         `[mcp] 连接 MCP 服务器「${r.name}」失败，本次运行跳过它的全部工具：` +
-          (e instanceof Error ? e.message : String(e)),
+          redactSecrets(e instanceof Error ? e.message : String(e)),
       );
       continue;
     }

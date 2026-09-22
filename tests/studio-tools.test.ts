@@ -2485,6 +2485,121 @@ test("MCP 连接失败时其它工具仍可用（不整体失败），且记一�
   );
 });
 
+// ---- Task 17c：compileAllTools 里 MCP 连接失败的 console.warn 密钥回显 ----
+//
+// 与 Task 17a 的 P1 修复同一类缺口在第二个出口（服务器日志，而不是 runs.error/SSE）
+// 上的表现：MCP 资源配置了 bearer 密钥时（server/mcp.ts:26-28 的
+// `headers.Authorization = \`Bearer ${key}\``），若远端认证失败并在响应体里把
+// 收到的 Authorization 头原样回显（真实场景：@modelcontextprotocol/sdk 的
+// StreamableHTTPClientTransport 在没有 authProvider 的 401/非 2xx 响应上，会把
+// 响应体原文拼进 `Streamable HTTP error: Error POSTing to endpoint: ${text}` 这个
+// 异常 message——见 node_modules/@modelcontextprotocol/sdk 的
+// dist/esm/client/streamableHttp.js:364——不是臆造场景），compileAllTools 的
+// catch 块此前直接 `(e instanceof Error ? e.message : String(e))` 塞进
+// console.warn，未脱敏地进服务器日志。
+//
+// 三个子场景把同一个真实配置的 bearer 密钥分别放在响应体的开头（不带引号）/
+// 中间（被双引号包裹）/结尾（不带引号，对齐真实观察到的 `...Bearer sk-XXX`
+// 形态）——只用一种位置/引号形态验证的话，"检查捕获到的 console.warn 文本里没有
+// 明文密钥"这条断言本身可能因为凑巧只在一种字符串形态下起作用而有盲区（这是本
+// 项目已经吃过的教训：靶向篡改验证要覆盖多种写法，不只是构造的那一种）。
+async function startLeakyMcpAuthServer(
+  errorBodyMessage: string,
+): Promise<{ base: string; close: () => Promise<void> }> {
+  const server = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c);
+    res.writeHead(401, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ error: { message: errorBodyMessage } }));
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const base = "http://127.0.0.1:" + (server.address() as any).port;
+  return {
+    base,
+    close: () => new Promise<void>((r) => server.close(() => r())),
+  };
+}
+
+test("MCP 连接失败且错误体回显 Bearer token 时，console.warn 不应包含明文密钥（Task 17c）", async () => {
+  const cases: {
+    label: string;
+    secret: string;
+    body: (s: string) => string;
+  }[] = [
+    {
+      label: "结尾-不带引号（对齐真实观察到的形态）",
+      secret: "sk-REALMCP_SECRET_98765ZYXW",
+      body: (s) =>
+        `Unauthorized: invalid credentials, received Authorization: Bearer ${s}`,
+    },
+    {
+      label: "中间-被双引号包裹",
+      secret: "sk-MIDSECRET11223344",
+      body: (s) =>
+        `Rejected header "Authorization: Bearer ${s}" for this resource, please retry`,
+    },
+    {
+      label: "开头-不带引号",
+      secret: "sk-STARTSECRETAAAABBBBCCCC",
+      body: (s) => `${s} was already used once, request denied`,
+    },
+  ];
+
+  for (const c of cases) {
+    const leaky = await startLeakyMcpAuthServer(c.body(c.secret));
+    try {
+      const mcp = addResource(
+        ctx,
+        "mcp",
+        `Leaky MCP ${c.label}`,
+        {
+          url: leaky.base + "/mcp",
+          transport: "streamable-http",
+          auth: "bearer",
+          headers: {},
+          tools: [],
+          enabledTools: ["fixture_echo"],
+          approval: true,
+          status: "unverified",
+        },
+        c.secret,
+      );
+      const agent = makeAgent({ mcpIds: [mcp.id] });
+      const tc = makeChainToolContext(agent, [agent.id], 0, {
+        skills: [],
+        mcpServers: [mcp],
+      });
+
+      const warnings = await captureWarnings(async () => {
+        const tools = await compileAllTools(tc);
+        assert.equal(
+          tools.find((t) => t.name.startsWith("mcp_")),
+          undefined,
+          `[${c.label}] 连接失败的服务器不应贡献任何工具`,
+        );
+      });
+      const joined = warnings.join("\n");
+
+      assert.ok(
+        joined.includes(mcp.name),
+        `[${c.label}] 应记录一条包含服务器名的可见警告：` + joined,
+      );
+      assert.equal(
+        joined.includes(c.secret),
+        false,
+        `[${c.label}] console.warn 不应包含明文密钥：` + joined,
+      );
+      assert.match(
+        joined,
+        /\[redacted\]/,
+        `[${c.label}] 应能看到脱敏占位符（不能只是巧合般不包含密钥）：` + joined,
+      );
+    } finally {
+      await leaky.close();
+    }
+  }
+});
+
 test("enabledTools 为空时跳过注册，压根不建立连接", async () => {
   const mcp = makeMcpResource([], {
     // 故意指向一个不存在的主机：如果代码误判"仍要连接"，会在这里连接失败并记警告；

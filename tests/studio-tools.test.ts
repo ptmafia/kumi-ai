@@ -12,11 +12,12 @@ process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-studio-tools-"));
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 
-const { db, id, now, addResource, updateResource, resources, encrypt } = await import(
-  "../server/store"
-);
+const { db, id, now, sha, addResource, updateResource, resources, encrypt } =
+  await import("../server/store");
 const { importSkill } = await import("../server/skills");
-const { compileTools, toolNeedsApproval } = await import("../server/studio/tools");
+const { compileTools, compileAllTools, toolNeedsApproval } = await import(
+  "../server/studio/tools"
+);
 const { createHarness } = await import("../server/studio/harness");
 const { computeActionId } = await import("../server/studio/approval");
 const { subscribeLaneEvents } = await import("../server/studio/events");
@@ -1490,4 +1491,581 @@ test("run_skill_script 在真实 harness 驱动（accept/drive）下被模型调
     actionRow.id,
     "隔离执行服务收到的 executionId 必须与审批钩子落库的 actionId 完全一致",
   );
+});
+
+// ---- Task 11：compileAllTools / MCP 动态工具编译 ----
+//
+// fixture MCP 服务器完全照抄 tests/integration.test.ts 里已经验证能被
+// server/mcp.ts 的 connectMcp（StreamableHTTPClientTransport）正确对话的最小
+// JSON-RPC over HTTP 实现：不用 @modelcontextprotocol/sdk 的 Server 类，手写
+// initialize/tools/list/tools/call 三个方法的响应——connectMcp 只关心这三个方法，
+// 用一个真的能被 Client.connect() 连上的 HTTP 服务器，比伪造 connectMcp 本身更贴近
+// 生产行为，也顺带验证了本任务没有改动 server/mcp.ts（它仍然是被真实调用、而不是
+// 被 mock 掉的那一层）。
+//
+// tools/list 固定返回三个工具：
+//   - fixture_echo：正常回显 {message} 参数，用于大多数测试。
+//   - dup_tool（两条完全独立的定义，描述不同）：只有当 enabledTools 包含
+//     "dup_tool" 时才会被 filter 选中，两条都会被选中——用来在不依赖"伪造 MCP 资源
+//     id 后缀相同"这种脆弱手法的前提下，稳定复现"同一个 MCP 服务器把同名工具报了
+//     两遍"这种真实会发生的冲突场景（本任务对冲突处理的测试基于这个场景，理由见
+//     下面冲突测试用例自己的注释）。
+let mcpFixture: Server;
+let mcpFixtureBase = "";
+let mcpToolCalls: any[] = [];
+
+before(async () => {
+  mcpFixture = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c);
+    const b = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+    if (b.id == null) {
+      res.writeHead(202);
+      res.end();
+      return;
+    }
+    let result: any = {};
+    if (b.method === "initialize") {
+      result = {
+        protocolVersion: b.params?.protocolVersion,
+        capabilities: { tools: {} },
+        serverInfo: { name: "fixture-mcp", version: "1.0" },
+      };
+    } else if (b.method === "tools/list") {
+      result = {
+        tools: [
+          {
+            name: "fixture_echo",
+            description: "回显输入内容",
+            inputSchema: {
+              type: "object",
+              properties: { message: { type: "string" } },
+              required: ["message"],
+            },
+          },
+          {
+            name: "dup_tool",
+            description: "重复工具定义 A",
+            inputSchema: { type: "object", properties: {} },
+          },
+          {
+            name: "dup_tool",
+            description: "重复工具定义 B",
+            inputSchema: { type: "object", properties: {} },
+          },
+        ],
+      };
+    } else if (b.method === "tools/call") {
+      mcpToolCalls.push(b.params);
+      const message = b.params?.arguments?.message;
+      if (message === "__error__")
+        result = {
+          isError: true,
+          content: [{ type: "text", text: "远端工具执行失败" }],
+        };
+      else if (message === "__huge__")
+        result = { content: [{ type: "text", text: "x".repeat(200000) }] };
+      else result = { content: [{ type: "text", text: "echo:" + message }] };
+    }
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify({ jsonrpc: "2.0", id: b.id, result }));
+  });
+  await new Promise<void>((r) => mcpFixture.listen(0, "127.0.0.1", r));
+  mcpFixtureBase = "http://127.0.0.1:" + (mcpFixture.address() as any).port;
+});
+
+after(async () => {
+  await new Promise<void>((r) => mcpFixture.close(() => r()));
+});
+
+let mcpResourceCounter = 0;
+function makeMcpResource(
+  enabledTools: string[],
+  overrides: { url?: string; approval?: boolean } = {},
+) {
+  mcpResourceCounter++;
+  return addResource(ctx, "mcp", `Fixture MCP ${mcpResourceCounter}`, {
+    url: overrides.url ?? mcpFixtureBase + "/mcp",
+    transport: "streamable-http",
+    auth: "none",
+    headers: {},
+    tools: [],
+    enabledTools,
+    approval: overrides.approval ?? true,
+    status: "unverified",
+  });
+}
+
+/** 捕获 console.warn 输出，测试结束后自动还原——用于断言"连接失败/名字冲突"确实
+ * 记了一条可见警告，而不是静默吞掉。 */
+async function captureWarnings(fn: () => Promise<void>): Promise<string[]> {
+  const original = console.warn;
+  const messages: string[] = [];
+  console.warn = (...args: any[]) => {
+    messages.push(args.map(String).join(" "));
+  };
+  try {
+    await fn();
+  } finally {
+    console.warn = original;
+  }
+  return messages;
+}
+
+test("能把远端 MCP 工具编译进工具列表", async () => {
+  const mcp = makeMcpResource(["fixture_echo"]);
+  const agent = makeAgent({ mcpIds: [mcp.id] });
+  const tc = makeChainToolContext(agent, [agent.id], 0, {
+    skills: [],
+    mcpServers: [mcp],
+  });
+  const tools = await compileAllTools(tc);
+  const expectedName =
+    "mcp_" + mcp.id.slice(-8) + "_" + sha("fixture_echo").slice(0, 8);
+  const found = tools.find((t) => t.name === expectedName);
+  assert.ok(found, "远端发现的工具应按约定的哈希命名规则出现在列表里");
+  assert.equal(found!.label, `${mcp.name} / fixture_echo`);
+  assert.match(found!.description!, /回显输入内容/);
+  assert.match(found!.description!, new RegExp(mcp.name));
+});
+
+test("MCP 连接失败时其它工具仍可用（不整体失败），且记一条可见警告", async () => {
+  const mcp = makeMcpResource(["fixture_echo"], {
+    url: "http://127.0.0.1:1/mcp", // 端口 1：本机几乎必然拒绝连接，快速失败不用等超时
+  });
+  const agent = makeAgent({ mcpIds: [mcp.id] });
+  const tc = makeChainToolContext(agent, [agent.id], 0, {
+    skills: [skillFixture],
+    mcpServers: [mcp],
+  });
+  const warnings = await captureWarnings(async () => {
+    const tools = await compileAllTools(tc);
+    assert.ok(
+      tools.find((t) => t.name === "load_skill"),
+      "一个 MCP 服务器连不上，不应导致内置工具也编译不出来",
+    );
+    assert.equal(
+      tools.find((t) => t.name.startsWith("mcp_")),
+      undefined,
+      "连接失败的服务器不应贡献任何工具",
+    );
+  });
+  assert.ok(
+    warnings.some((w) => w.includes(mcp.name)),
+    "连接失败应当记一条可见警告：" + JSON.stringify(warnings),
+  );
+});
+
+test("enabledTools 为空时跳过注册，压根不建立连接", async () => {
+  const mcp = makeMcpResource([], {
+    // 故意指向一个不存在的主机：如果代码误判"仍要连接"，会在这里连接失败并记警告；
+    // 用它反证"根本没有尝试连接"。
+    url: "http://127.0.0.1:1/mcp",
+  });
+  const agent = makeAgent({ mcpIds: [mcp.id] });
+  const tc = makeChainToolContext(agent, [agent.id], 0, {
+    skills: [],
+    mcpServers: [mcp],
+  });
+  const warnings = await captureWarnings(async () => {
+    const tools = await compileAllTools(tc);
+    assert.equal(
+      tools.find((t) => t.name.startsWith("mcp_")),
+      undefined,
+    );
+  });
+  assert.equal(
+    warnings.length,
+    0,
+    "enabledTools 为空应跳过整个连接尝试，不应有任何连接失败警告：" +
+      JSON.stringify(warnings),
+  );
+});
+
+test("MCP 工具名冲突时，先注册的保留、后来者丢弃并记录警告；不做自动改名", async () => {
+  // 真实命名规则是 `mcp_${mid.slice(-8)}_${sha(mt.name).slice(0,8)}`，固定 21 个
+  // 字符、"mcp_" 前缀 + 定长十六进制——结构上永远不可能等于任何内置工具的字面量
+  // 名字（如 "load_skill"）,所以"MCP 工具撞上内置工具名"这个具体场景在真实命名
+  // 规则下不可能发生（brief 里的示例伪代码假设了一种更简单、非哈希的命名方式,
+  // 与本任务确认要保留的真实实现——server/runtime.ts:803 的哈希命名——不一致）。
+  // 这里改用一个结构上真的会发生、且不需要伪造资源 id 的场景来验证同一段冲突处理
+  // 代码：同一个 MCP 服务器的 tools/list 报告了两个同名工具（fixture 的 dup_tool，
+  // 见文件顶部注释）——两者的 mid 和 mt.name 完全相同，必然计算出相同的本地工具名。
+  // 冲突处理逻辑（先到先得、后来者丢弃并警告、不改名）与"MCP 工具撞上内置工具名"
+  // 会走的是同一段代码（`taken` 集合从 compileTools() 的内置工具名开始播种，
+  // 因此内置工具在结构上总是"先到"的那一个，永远不会被 MCP 工具顶替）。
+  const mcp = makeMcpResource(["dup_tool"]);
+  const agent = makeAgent({ mcpIds: [mcp.id] });
+  const tc = makeChainToolContext(agent, [agent.id], 0, {
+    skills: [skillFixture],
+    mcpServers: [mcp],
+  });
+  const expectedName =
+    "mcp_" + mcp.id.slice(-8) + "_" + sha("dup_tool").slice(0, 8);
+  const warnings = await captureWarnings(async () => {
+    const tools = await compileAllTools(tc);
+    const matches = tools.filter((t) => t.name === expectedName);
+    assert.equal(matches.length, 1, "同名工具只能保留一个");
+    assert.match(matches[0].description!, /重复工具定义 A/, "应保留先出现的那个定义");
+    // 内置工具不受影响：load_skill 依然存在，证明"内置工具优先"在结构上成立
+    // （compileAllTools 内部的 taken 集合从 compileTools(tc) 的产出开始播种）。
+    assert.ok(tools.find((t) => t.name === "load_skill"));
+  });
+  assert.ok(
+    warnings.some((w) => w.includes(expectedName)),
+    "应记一条可见警告：" + JSON.stringify(warnings),
+  );
+});
+
+test("调用时权限复核：agent 已不再绑定这个 MCP 服务器时拒绝（MCP 工具权限已撤销）", async () => {
+  const mcp = makeMcpResource(["fixture_echo"]);
+  // 故意不把 mcp.id 放进 agent.mcpIds——模拟"编译工具列表时还绑定着，调用这一刻已经
+  // 被撤销"。
+  const agent = makeAgent({ mcpIds: [] });
+  const tc = makeChainToolContext(agent, [agent.id], 0, {
+    skills: [],
+    mcpServers: [mcp],
+  });
+  const tools = await compileAllTools(tc);
+  const expectedName =
+    "mcp_" + mcp.id.slice(-8) + "_" + sha("fixture_echo").slice(0, 8);
+  const tool = tools.find((t) => t.name === expectedName)!;
+  assert.ok(tool, "前提：工具应该被编译出来");
+  await assert.rejects(
+    () =>
+      tool.execute(
+        "tc-mcp-1",
+        { message: "hi" },
+        () => {},
+        tc,
+        invocationStub,
+        chordContext,
+      ),
+    /MCP 工具权限已撤销/,
+  );
+});
+
+test("执行前权限复核：MCP 资源在注册之后被编辑过（updatedAt 漂移）时拒绝，要求重新发起任务", async () => {
+  const mcp = makeMcpResource(["fixture_echo"]);
+  const agent = makeAgent({ mcpIds: [mcp.id] });
+  const tc = makeChainToolContext(agent, [agent.id], 0, {
+    skills: [],
+    mcpServers: [mcp],
+  });
+  const tools = await compileAllTools(tc);
+  const expectedName =
+    "mcp_" + mcp.id.slice(-8) + "_" + sha("fixture_echo").slice(0, 8);
+  const tool = tools.find((t) => t.name === expectedName)!;
+  assert.ok(tool, "前提：工具应该被编译出来");
+
+  // 直接改 updatedAt（而不是内容）：即便 enabledTools/agent.mcpIds 都没变，这个
+  // MCP 资源本身被编辑过，也必须强制要求重新发起任务——不能静默复用可能已经过时的
+  // 连接。
+  db.prepare("UPDATE resources SET updatedAt=? WHERE id=?").run(
+    mcp.updatedAt + 1000,
+    mcp.id,
+  );
+
+  await assert.rejects(
+    () =>
+      tool.execute(
+        "tc-mcp-2",
+        { message: "hi" },
+        () => {},
+        tc,
+        invocationStub,
+        chordContext,
+      ),
+    /MCP 权限或配置已变更，请重新发起任务/,
+  );
+});
+
+test("远端工具返回 isError 时，execute() 应该抛出（不能被吞掉当成功处理）", async () => {
+  const mcp = makeMcpResource(["fixture_echo"]);
+  const agent = makeAgent({ mcpIds: [mcp.id] });
+  const tc = makeChainToolContext(agent, [agent.id], 0, {
+    skills: [],
+    mcpServers: [mcp],
+  });
+  const tools = await compileAllTools(tc);
+  const expectedName =
+    "mcp_" + mcp.id.slice(-8) + "_" + sha("fixture_echo").slice(0, 8);
+  const tool = tools.find((t) => t.name === expectedName)!;
+  await assert.rejects(
+    () =>
+      tool.execute(
+        "tc-mcp-3",
+        { message: "__error__" },
+        () => {},
+        tc,
+        invocationStub,
+        chordContext,
+      ),
+    /远端工具执行失败/,
+  );
+});
+
+test("超长响应被截断，返回 truncated:true 而不是原样吐回巨量文本", async () => {
+  const mcp = makeMcpResource(["fixture_echo"]);
+  const agent = makeAgent({ mcpIds: [mcp.id] });
+  const tc = makeChainToolContext(agent, [agent.id], 0, {
+    skills: [],
+    mcpServers: [mcp],
+  });
+  const tools = await compileAllTools(tc);
+  const expectedName =
+    "mcp_" + mcp.id.slice(-8) + "_" + sha("fixture_echo").slice(0, 8);
+  const tool = tools.find((t) => t.name === expectedName)!;
+  const r = await tool.execute(
+    "tc-mcp-4",
+    { message: "__huge__" },
+    () => {},
+    tc,
+    invocationStub,
+    chordContext,
+  );
+  const payload = JSON.parse((r.content[0] as any).text);
+  assert.equal(payload.truncated, true);
+  assert.equal(payload.content.length, 120000);
+});
+
+test("approvalPolicy 里 MCP 工具的审批判定实时读取资源最新的 approval 字段（不在编译期固化）", async () => {
+  const mcp = makeMcpResource(["fixture_echo"], { approval: true });
+  const agent = makeAgent({ mcpIds: [mcp.id] });
+  const tc = makeChainToolContext(agent, [agent.id], 0, {
+    skills: [],
+    mcpServers: [mcp],
+  });
+  const tools = await compileAllTools(tc);
+  const expectedName =
+    "mcp_" + mcp.id.slice(-8) + "_" + sha("fixture_echo").slice(0, 8);
+  assert.ok(tools.find((t) => t.name === expectedName), "前提：工具应该被编译出来");
+  assert.equal(
+    toolNeedsApproval(tc, expectedName),
+    true,
+    "approval:true 时应判定需要审批",
+  );
+
+  updateResource(ctx, mcp.id, mcp.name, { ...(mcp.data as any), approval: false });
+  assert.equal(
+    toolNeedsApproval(tc, expectedName),
+    false,
+    "运行时把 approval 改成 false 后，同一个已编译的 approvalPolicy 判定应立即变化，" +
+      "证明它不是编译期固化的静态布尔值",
+  );
+
+  updateResource(ctx, mcp.id, mcp.name, { ...(mcp.data as any), approval: true });
+  assert.equal(
+    toolNeedsApproval(tc, expectedName),
+    true,
+    "改回 true 后也应立即反映",
+  );
+});
+
+// ---- 真实 harness 驱动路径：MCP 工具真的被模型调用一次 ----
+//
+// 与上面纯本地 tool.execute() 断言不同，这里走 createHarness + lane.accept +
+// lane.drive 的完整路径，并直接检查 tool_finished 事件没有 isError:true——
+// 理由与文件里 run_skill_script 的真实 harness 测试完全一致（Task 9 复审发现的
+// 系统性盲区）。
+//
+// 顺带验证本任务给出的 MCP 连接清理方案：`tc.mcpConnections` 在 compileAllTools
+// 内部被追加，真正驱动这次运行的调用方（这里就是本测试自己）在 lane.drive() 落定
+// 之后、finally 块里逐个调用 close()——这是 compileAllTools/StudioToolContext 目前
+// 唯一能提供的清理钩子，AgentHarness 本身没有"这次运行彻底结束"的生命周期钩子（见
+// server/studio/tools.ts 里 StudioToolContext.mcpConnections 字段的注释）。
+
+let mcpChatFixture: Server;
+let mcpChatFixtureBase = "";
+
+before(async () => {
+  mcpChatFixture = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c);
+    const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+    const messages = body.messages || [];
+    const hasToolResult = messages.some((m: any) => m.role === "tool");
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    const chunk = (delta: any, finish: any = null) =>
+      res.write(
+        "data: " +
+          JSON.stringify({
+            id: "chatcmpl-mcp",
+            object: "chat.completion.chunk",
+            created: 1,
+            model: body.model,
+            choices: [{ index: 0, delta, finish_reason: finish }],
+          }) +
+          "\n\n",
+      );
+    chunk({ role: "assistant" });
+    if (!hasToolResult) {
+      const available = (body.tools || []).map((t: any) => t.function);
+      const mcpToolName = available.find((t: any) =>
+        t.name.startsWith("mcp_"),
+      )?.name;
+      chunk({
+        tool_calls: [
+          {
+            index: 0,
+            id: "call_mcp_1",
+            type: "function",
+            function: {
+              name: mcpToolName,
+              arguments: JSON.stringify({ message: "hello-from-harness" }),
+            },
+          },
+        ],
+      });
+      chunk({}, "tool_calls");
+    } else {
+      chunk({ content: "已完成 MCP 工具调用。" });
+      chunk({}, "stop");
+    }
+    res.write(
+      "data: " +
+        JSON.stringify({
+          id: "chatcmpl-mcp",
+          object: "chat.completion.chunk",
+          created: 1,
+          model: body.model,
+          choices: [],
+          usage: { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 },
+        }) +
+        "\n\n",
+    );
+    res.end("data: [DONE]\n\n");
+  });
+  await new Promise<void>((r) => mcpChatFixture.listen(0, "127.0.0.1", r));
+  mcpChatFixtureBase =
+    "http://127.0.0.1:" + (mcpChatFixture.address() as any).port;
+});
+
+after(async () => {
+  await new Promise<void>((r) => mcpChatFixture.close(() => r()));
+});
+
+test("MCP 工具在真实 harness 驱动（accept/drive）下被模型调用一次：工具调用本身无 isError；调用后按方案关闭 MCP 连接", async () => {
+  // approval:false——跳过审批流程本身不是本测试要验证的东西（人工审批已由
+  // tests/studio-approval.test.ts 覆盖），这里只关心"MCP 工具在真实 harness 里能
+  // 否真的跑通"。
+  const mcp = makeMcpResource(["fixture_echo"], { approval: false });
+
+  realProviderCounter++;
+  const provider = await addResource(
+    ctx,
+    "provider",
+    `MCP harness fixture provider ${realProviderCounter}`,
+    {
+      protocol: "openai",
+      baseUrl: mcpChatFixtureBase + "/v1",
+      model: `mcp-harness-fixture-model-${realProviderCounter}`,
+      contextWindow: 16000,
+      inputCost: 0,
+      outputCost: 0,
+      cacheRetention: "short",
+      supportsReasoning: false,
+      supportsImages: false,
+      maxRetries: 0,
+    },
+    "fixture-only-key",
+  );
+  const agent = makeRealAgent(provider.id, "MCP 工具体_" + id("run"), {
+    mcpIds: [mcp.id],
+  });
+
+  const runId = "run_mcp_harness_" + id("run");
+  const sessionId = "session_mcp_harness_" + id("run");
+  db.prepare(
+    "INSERT INTO sessions(id,workspaceId,agentId,name,createdAt,updatedAt) VALUES(?,?,?,?,?,?)",
+  ).run(sessionId, workspaceId, agent.id, "mcp harness fixture", now(), now());
+  db.prepare(
+    "INSERT INTO runs(id,workspaceId,sessionId,status,mode,snapshot,createdAt) VALUES(?,?,?,?,?,?,?)",
+  ).run(runId, workspaceId, sessionId, "running", "live", "{}", now());
+
+  const tc: StudioToolContext = {
+    ctx,
+    agentId: agent.id,
+    runId,
+    sessionId,
+    skills: [],
+    activated: new Map(),
+    labels: new Map(),
+    approvalPolicy: new Map(),
+    depth: 0,
+    chain: [agent.id],
+    mcpServers: [mcp],
+  };
+  const tools = await compileAllTools(tc);
+  assert.ok(
+    tools.find((t) => t.name.startsWith("mcp_")),
+    "前提：MCP 工具应该被编译出来",
+  );
+  assert.ok(
+    tc.mcpConnections && tc.mcpConnections.length === 1,
+    "compileAllTools 应该把建立的连接登记进 tc.mcpConnections，供调用方后续关闭",
+  );
+
+  try {
+    const harness = await createHarness(
+      ctx,
+      agent,
+      sessionId,
+      tools,
+      (name) => toolNeedsApproval(tc, name),
+      tc,
+    );
+    const lane = await harness.lane("main", chordContext);
+    const stop = await subscribeLaneEvents(lane, ctx, runId);
+
+    const admission = await lane.accept(
+      { kind: "prompt", operationId: runId, prompt: "请调用 MCP 工具" },
+      chordContext,
+    );
+    assert.ok(admission.ok, "accept 应成功：" + JSON.stringify(admission));
+    const driven = await lane.drive(
+      { operationId: runId, waitForRetry: true },
+      chordContext,
+    );
+    await stop();
+    assert.ok(driven.ok, "drive 应成功：" + JSON.stringify(driven));
+    if (driven.ok) {
+      assert.equal(driven.value.kind, "settled");
+      assert.equal(
+        (driven.value as any).outcome.status,
+        "completed",
+        "整轮运行应当成功完成：" + JSON.stringify((driven.value as any).outcome),
+      );
+    }
+
+    // 核心断言：直接检查这次工具调用对应的 tool_finished 事件，不能只看最终文本
+    // 回复是否存在（pi-agent-core 会把 execute() 内部抛出的异常包装成一条 isError
+    // 的 toolResult，对话仍会继续给出最终文本）。
+    const events = db
+      .prepare("SELECT type,data FROM events WHERE runId=? ORDER BY id")
+      .all(runId) as any[];
+    const toolFinished = events
+      .map((e) => ({ type: e.type, data: JSON.parse(e.data) }))
+      .find((e) => e.type === "tool_finished" && e.data.name.startsWith("mcp_"));
+    assert.ok(toolFinished, "应有一条 MCP 工具的 tool_finished 事件");
+    assert.equal(
+      toolFinished!.data.isError,
+      false,
+      "MCP 工具这次调用本身不应该失败：" + JSON.stringify(toolFinished),
+    );
+    assert.match(
+      JSON.stringify(toolFinished!.data.result),
+      /echo:hello-from-harness/,
+      "工具结果应包含远端 MCP 服务器真实返回的内容",
+    );
+  } finally {
+    // MCP 连接清理方案：AgentHarness 没有"这次运行彻底结束"的生命周期钩子
+    // （before_run_end 在运行结束之前触发，且允许通过 followUp 继续；
+    // AgentHarness/AgentLane 都没有 close/dispose 方法——已用 dist 类型定义核实，
+    // 见 tools.ts 里 StudioToolContext.mcpConnections 的注释），所以清理责任只能
+    // 落在真正驱动这次运行的调用方身上：在 try/finally 里、drive() 落定之后，
+    // 遍历 tc.mcpConnections 逐个关闭。这里用这次测试自己扮演"调用方"的角色，
+    // 证明这条清理路径确实可行、不会抛错。
+    await Promise.all((tc.mcpConnections || []).map((c) => c.close()));
+  }
 });

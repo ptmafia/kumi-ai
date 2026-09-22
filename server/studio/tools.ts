@@ -32,6 +32,7 @@ import {
   db,
   id,
   now,
+  sha,
   resource,
   resources,
   addResource,
@@ -46,6 +47,7 @@ import {
 import { skillFile } from "../skills";
 import { safeFetch, readLimited } from "../network";
 import { emit, searchMemories, checkLineage } from "../runtime";
+import { connectMcp } from "../mcp";
 import { createHarness } from "./harness";
 import { computeActionId } from "./approval";
 import { openSessionStore } from "./sessions";
@@ -55,15 +57,24 @@ import type { AgentConfig, Resource, SkillConfig } from "../../shared/types";
  * MCP 服务器资源的数据形状。目前 shared/types.ts 还没有为 "mcp" 这个 Kind 定义具体
  * 类型（server/mcp.ts 里全程用 Resource<any> 隐式读取 r.data.url/headers/auth/
  * transport）。这里按它的真实读取字段给一个最小占位类型，只为了让 Task 7 就要落地的
- * `StudioToolContext.mcpServers` 字段有类型可用；Task 11（真正编译 MCP 工具那个任务）
- * 如果需要更多字段，应当在那里扩展/替换这个类型，而不是反过来要求这里预判它的全部
- * 需求。
+ * `StudioToolContext.mcpServers` 字段有类型可用。
+ *
+ * Task 11 在此基础上补了 `enabledTools`/`approval` 两个字段（照抄
+ * server/store.ts 的 mcpSchema，见 mcpSchema 的字段列表），并把 transport 的取值
+ * 改成与 mcpSchema 一致的 "streamable-http" | "sse"（原来的 "http" 是错的，从未被
+ * server/mcp.ts 实际使用过）——这两个字段是 compileAllTools 的三层权限检查（见下面
+ * 函数）都要读的：
+ *   - enabledTools：这个 MCP 服务器上，哪些远端工具被允许暴露给 agent。
+ *   - approval：这个 MCP 服务器的工具调用是否需要人工审批（运行时可编辑，
+ *     approvalPolicy 里登记的判定函数必须每次都重新读，见该字段注释）。
  */
 export type McpConfig = {
   url: string;
-  transport?: "sse" | "http";
-  auth?: "bearer" | "oauth";
+  transport?: "sse" | "streamable-http";
+  auth?: "none" | "bearer" | "oauth";
   headers?: Record<string, string>;
+  enabledTools: string[];
+  approval: boolean;
 };
 
 /**
@@ -117,8 +128,15 @@ export type StudioToolContext = {
    *     `resource(ctx, tid, "tool")` 读最新的 r.data.approval 字段（该字段运行时
    *     可被编辑），而不是在 compileTools 编译的这一刻就把当时的值固化成快照——
    *     这正是 thunk 而不是布尔值的意义所在。
-   *   - 未来的 MCP 工具 mcp_*、run_skill_script：登记的 thunk 恒定返回 true（照旧
-   *     架构总是需要审批）。
+   *   - run_skill_script（Task 10）：登记的 thunk 恒定返回 true（旧架构里唯一一处
+   *     真正"总是需要审批"、与具体资源配置无关的调用点）。
+   *   - MCP 工具 mcp_*（Task 11）：**不是**恒定 true——旧架构 `perform(name, label,
+   *     args, r.data.approval, true, call, fn)` 第 4 参传的是这个 MCP 资源自己的
+   *     `approval` 字段（第 5 参 `true` 是 `external`，跟审批需求无关，是两个不同
+   *     的参数，早期台账把这两者记混了）。跟自定义工具 tool_* 一样，登记的 thunk
+   *     必须每次都重新 `resource(ctx, mid, "mcp")` 读最新的 r.data.approval，不能
+   *     编译期固化——运行时把某个 MCP 资源的 approval 改成 false，下一次调用就该
+   *     立即免审批，反之亦然。
    * 用 `toolNeedsApproval(tc, toolName)` 读取；未登记的工具名一律按"需要审批"处理
    * （安全默认值，见该函数实现）。
    */
@@ -130,6 +148,29 @@ export type StudioToolContext = {
    * agentId）。传给 `checkLineage(chain, targetAgentId)` 做环检测/深度上限判定。 */
   chain: string[];
   mcpServers: Resource<McpConfig>[];
+  /**
+   * `compileAllTools`（Task 11）连接过的 MCP 客户端连接，供调用方在这次运行彻底
+   * 结束后逐个关闭。这是一个已知的架构缺口的权宜之计，不是理想设计：
+   *
+   * 实测确认 AgentHarness（`@earendil-works/pi-agent-core` dist 里的
+   * `HookMap`/`Hooks`/`AgentHarness` 类型定义）没有任何"这次运行彻底结束、不会再
+   * 被复用"的生命周期钩子——`before_run_end` 在运行结束*之前*触发且允许通过
+   * `followUp` 继续对话，之后没有对应的"确定结束"事件；`AgentHarness`/`AgentLane`
+   * 也没有 `close`/`dispose` 一类方法。旧架构里 MCP 连接由 `cleanup.push(
+   * connection.close)` 交给 executeRun() 统一收尾，Harness 下没有这个位置。
+   *
+   * 权宜方案：compileAllTools 把每个成功建立的连接 push 进这个数组（同一个
+   * toolContext 引用会被同一个 harness 反复传入，见文件头"三条模式"），真正驱动
+   * 这次 lane.accept/drive 的调用方必须在 try/finally 里、drive() 落定后遍历这个
+   * 数组逐个 `close()`。本文件自己不做这一步——compileAllTools 只负责"编译出可用
+   * 的工具列表"，不负责"驱动一次运行"，把清理时机强行塞进编译函数里反而会在
+   * "同一个 toolContext 被多次 drive（比如同一个会话的下一轮消息）"的场景下过早
+   * 关闭仍在使用的连接。代价很明确：如果未来接线这套 Harness 的代码忘记做这一步，
+   * 连接会一直不关闭（真实的 HTTP/SSE 客户端连接，可能还持有 OAuth 会话），在长期
+   * 运行的服务里逐步累积成资源泄漏——这不是本任务能在 compileAllTools 内部就地
+   * 补上的缺口，见 task-11-report.md。
+   */
+  mcpConnections?: Awaited<ReturnType<typeof connectMcp>>[];
   /**
    * 这次运行自身的 lane（Task 9 新增，可选）。`AgentHarnessToolInvocation` 不携带
    * lane 引用，toolContext 是唯一能把"当前这次运行挂在哪个 AgentLane 上"传给
@@ -150,8 +191,10 @@ export type StudioToolContext = {
  * 把 `tc.approvalPolicy` 转成可以直接传给 `createApprovalHook(ctx, agent, policy)`
  * 第三参 / `createHarness(ctx, agent, sessionId, tools, policy)` 第五参的判定函数。
  * 未登记的工具名默认需要审批——这既是"没编译过的工具一律从严"的安全默认值，也
- * 精确对应 MCP 工具/run_skill_script 在旧架构里"总是需要审批"的语义（它们编译时会
- * 显式登记一个恒真 thunk，但即便遗漏登记，默认值本身也已经是正确答案）。
+ * 精确对应 run_skill_script 在旧架构里"总是需要审批"的语义（编译时会显式登记一个
+ * 恒真 thunk，但即便遗漏登记，默认值本身也已经是正确答案）。MCP 工具不适用这条
+ * "默认值恰好正确"的论证——它按各自资源的 approval 字段登记，可能是 false，见
+ * approvalPolicy 字段注释；只是同样会显式登记，不依赖默认值兜底。
  *
  * Task 9 起，本文件自己的 call_agent 工具就是第一个真实调用点：递归构造子 Agent 的
  * harness 时，把 `(name) => toolNeedsApproval(childToolContext, name)` 传给
@@ -855,5 +898,145 @@ export function compileTools(
     tools.push(runSkillScript);
   }
 
+  return tools;
+}
+
+/**
+ * Task 11：在 compileTools(tc) 的同步骨架之上，并入 tc.mcpServers 里每个 MCP 资源
+ * 动态发现的远端工具。之所以单独提供这个异步函数而不是把 compileTools 本身改成
+ * 异步：内置工具的编译纯粹是构造对象、不需要任何 I/O，MCP 工具需要先真的连上远端
+ * 拿一次工具列表（`connectMcp` 是异步的）——见本文件对 compileTools 的注释。
+ *
+ * 业务逻辑照搬 server/runtime.ts:794-850（executeRun 里 `for (const mid of
+ * cfg.mcpIds)` 这一段），行为上唯一的调整是把原来"整段跑在一次 executeRun 里、
+ * 任何一步失败都会让整次运行连同内置工具一起崩掉"的隐式耦合拆开，显式处理三种
+ * "不应让整个编译失败"的情况（brief 明确要求，不留给实现者临场发挥）：
+ *
+ *   1. 单个 MCP 服务器连接失败（网络不通/鉴权失败/协议握手失败……）：记一条可见
+ *      警告，跳过这个服务器，其它 MCP 服务器与全部内置工具不受影响。
+ *   2. `enabledTools` 为空：跳过，连接都不建立——这是最常见的情况（MCP 资源刚创建
+ *      还没勾选任何工具），不值得为它建立一次连接，与旧 runtime.ts 的
+ *      `if (!r.data.enabledTools?.length) continue` 完全一致。
+ *   3. 远端工具名与已产出的工具（内置工具，或更早处理的另一个 MCP 服务器）冲突：
+ *      内置工具优先，远端同名工具被丢弃并记一条可见警告；不做自动改名——改名会让
+ *      模型拿到一个与 MCP 服务器自己文档不一致的工具名，调用时更容易出错。
+ *
+ * 三层权限检查全部保留在下面每个工具各自的 execute() 里（对照 runtime.ts 三处）：
+ *   - 注册时（本函数）：`enabledTools` 非空才建立连接、才产出工具。
+ *   - 调用时（execute 开头）：重新读一次 mcp 资源 + agent 资源，
+ *     `enabledTools.includes(mt.name) && agent.mcpIds.includes(mid)`，否则
+ *     `fail(403, "MCP 工具权限已撤销")`。
+ *   - 执行时（真正调用 connection.client.callTool 之前）：再查一次，且额外比对
+ *     `latest.updatedAt !== r.updatedAt`（r 是本函数注册这个工具时的资源快照）——
+ *     哪怕 enabledTools/mcpIds 都没变，只要这个 MCP 资源本身被编辑过（url、headers、
+ *     transport……），也应该强制重新发起任务，而不是静默复用一个可能已经指向旧
+ *     配置的连接对象。否则 fail(403, "MCP 权限或配置已变更，请重新发起任务")。
+ *   （这两层在旧架构里分别对应 perform() 调用前的检查、和 perform() 的 fn 内部
+ *   "latest" 检查；本架构里 execute() 只在 before_tool 审批钩子放行之后才会被调用，
+ *   所以两层检查在单次 execute() 内部紧挨着执行、之间通常没有实际的时间流逝——但
+ *   仍然分别保留，因为第二层多比对的 updatedAt 是相对"注册时刻"的漂移，覆盖的是
+ *   "compileAllTools 编译出的工具列表被沿用了很久（同一个会话的后续多轮对话）、
+ *   期间这个 MCP 资源被编辑过"这种场景，不是单次 execute() 内部的竞态。）
+ *
+ * MCP 连接的生命周期与清理：见 StudioToolContext.mcpConnections 字段注释——本函数
+ * 只负责把连接建立起来、注册进 tc.mcpConnections，不负责关闭；关闭的责任在调用方
+ * （真正驱动这次运行的代码）。
+ */
+export async function compileAllTools(
+  tc: StudioToolContext,
+): Promise<AgentHarnessTool<StudioToolContext>[]> {
+  const tools = compileTools(tc);
+  const taken = new Set(tools.map((t) => t.name));
+
+  for (const r of tc.mcpServers) {
+    if (!r.data.enabledTools?.length) continue;
+
+    let connection: Awaited<ReturnType<typeof connectMcp>>;
+    try {
+      connection = await connectMcp(tc.ctx, r.id);
+    } catch (e) {
+      console.warn(
+        `[mcp] 连接 MCP 服务器「${r.name}」失败，本次运行跳过它的全部工具：` +
+          (e instanceof Error ? e.message : String(e)),
+      );
+      continue;
+    }
+    (tc.mcpConnections ??= []).push(connection);
+
+    const mid = r.id;
+    for (const mt of connection.tools.filter((t: any) =>
+      r.data.enabledTools.includes(t.name),
+    )) {
+      const name = "mcp_" + mid.slice(-8) + "_" + sha(mt.name).slice(0, 8);
+      const label = `${r.name} / ${mt.name}`;
+      if (taken.has(name)) {
+        console.warn(
+          `[mcp] MCP 工具「${label}」的工具名 ${name} 与已编译的工具冲突，` +
+            "已丢弃这个远端工具，保留原有工具（内置工具优先，本任务不做自动改名）。",
+        );
+        continue;
+      }
+      taken.add(name);
+      tc.labels.set(name, label);
+      // approval 按这个 MCP 资源自己的字段实时判定，不在编译期固化成快照——见
+      // approvalPolicy 字段注释；与自定义工具 tool_* 用同一个模式，运行时改了这个
+      // MCP 资源的 approval，下一次调用就该立即生效。
+      tc.approvalPolicy.set(name, () => resource(tc.ctx, mid, "mcp").data.approval);
+
+      tools.push({
+        name,
+        label,
+        description: `${mt.description || mt.name} [MCP: ${r.name}]`,
+        parameters: Type.Unsafe(mt.inputSchema),
+        executionMode: "sequential",
+        async execute(
+          _toolCallId,
+          params,
+          _onUpdate,
+          toolContext: StudioToolContext,
+          _invocation,
+          context,
+        ) {
+          check(toolContext, context);
+
+          // 第二层：调用时权限复核（不比对注册时快照，只看"现在"）。
+          const current = resource(toolContext.ctx, mid, "mcp");
+          const agentCfg = resource(toolContext.ctx, toolContext.agentId, "agent")
+            .data as AgentConfig;
+          if (
+            !current.data.enabledTools.includes(mt.name) ||
+            !agentCfg.mcpIds.includes(mid)
+          )
+            fail(403, "MCP 工具权限已撤销");
+
+          // 第三层：执行前再查一次，且额外比对 updatedAt 相对注册时刻（r）的漂移。
+          const latest = resource(toolContext.ctx, mid, "mcp");
+          const latestAgentCfg = resource(
+            toolContext.ctx,
+            toolContext.agentId,
+            "agent",
+          ).data as AgentConfig;
+          if (
+            !latest.data.enabledTools.includes(mt.name) ||
+            !latestAgentCfg.mcpIds.includes(mid) ||
+            latest.updatedAt !== r.updatedAt
+          )
+            fail(403, "MCP 权限或配置已变更，请重新发起任务");
+
+          const result: any = await connection.client.callTool(
+            { name: mt.name, arguments: params as Record<string, unknown> },
+            undefined,
+            { signal: context.abortSignal, timeout: 45000 },
+          );
+          if (result.isError)
+            throw new Error(JSON.stringify(result.content).slice(0, 2000));
+          const text = JSON.stringify(result);
+          if (text.length > 120000)
+            return textResult({ truncated: true, content: text.slice(0, 120000) });
+          return textResult(result);
+        },
+      });
+    }
+  }
   return tools;
 }

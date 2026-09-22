@@ -196,9 +196,25 @@ git commit -m "feat(studio): 审批挂到 before_tool 钩子，崩溃后不重�
 
 **Interfaces:**
 - Produces:
-  - `type StudioToolContext = { ctx: StudioContext; agentId: string; runId: string; skills: Resource<SkillConfig>[]; activated: Map<string, string>; labels: Map<string, string> }`
-  - `compileTools(tc: StudioToolContext): AgentHarnessTool<StudioToolContext>[]`
+  - ```ts
+    type StudioToolContext = {
+      ctx: StudioContext;              // server/store.ts 的 Context
+      agentId: string;
+      runId: string;
+      skills: Resource<SkillConfig>[];
+      activated: Map<string, string>;  // skillId -> 已加载的 SKILL.md 正文
+      labels: Map<string, string>;     // 工具名 -> 中文展示名
+      depth: number;                   // 当前 Agent 嵌套深度，根为 0（Task 9 用）
+      chain: string[];                 // 调用链上的 agentId，根在前（Task 9 血缘检查用）
+      mcpServers: Resource<McpConfig>[]; // Task 11 用；Task 7-10 阶段传空数组
+    };
+    ```
+  - `compileTools(tc: StudioToolContext): AgentHarnessTool<StudioToolContext>[]` —— **同步**，只编译内置工具
 - Consumes: 无（骨架任务）
+
+**关于 `depth` / `chain` / `mcpServers`：** 这三个字段在 Task 7 就要写进类型定义（否则 Task 9、11 无处落脚），但 Task 7 自己不使用它们。`depth` 初始为 `0`，`chain` 初始为 `[agentId]`，`mcpServers` 初始为 `[]`。
+
+**关于同步与异步：** `compileTools` 保持同步——内置工具的编译只是构造对象。Task 11 的 MCP 工具需要先连接远端拿工具列表，那是异步的，因此 Task 11 会**另外新增** `compileAllTools(tc): Promise<AgentHarnessTool<StudioToolContext>[]>`（内部先调 `compileTools` 再并入 MCP 工具），而不是把 `compileTools` 改成异步。调用方按需选择。
 
 **外壳变化（对所有工具通用，后续 Task 8-11 照此模式）：**
 
@@ -384,16 +400,18 @@ test("循环调用（A→B→A）被血缘检查拒绝", async () => {
   );
 });
 
-test("子 Agent 的 depth 与 chain 在 toolContext 里正确累加", async () => {
-  let captured: StudioToolContext | undefined;
-  const tc = { ...baseToolContext, agentId: parentAgent.id, depth: 0,
-               chain: [parentAgent.id], onChildContext: (c) => { captured = c; } };
+test("depth 逐层真实累加：A→B→C 可以，第四层被拒", async () => {
+  // 四个 agent 各自都绑定了 call_agent，链式调用下去。
+  // 断言真实的递归行为，不引入测试专用的观测钩子去污染生产类型。
+  const tc = { ...baseToolContext, agentId: agentA.id, depth: 0, chain: [agentA.id] };
   const tool = compileTools(tc).find((t) => t.name === "call_agent")!;
-  await tool.execute("tc4", { agentId: childAgent.id, input: "你好" },
-                     () => {}, tc, invocationStub, chordContext);
-  assert.equal(captured?.depth, 1, "子 Agent 的 depth 应为父 +1");
-  assert.deepEqual(captured?.chain, [parentAgent.id, childAgent.id],
-                   "chain 应把子 Agent 追加进去");
+  const r = await tool.execute("tc4",
+    { agentId: agentB.id, input: "请继续往下调用两层" },
+    () => {}, tc, invocationStub, chordContext);
+  // A(0) → B(1) → C(2) → D(3) 越界：最深的那次调用必须被拒，
+  // 且错误要一路冒泡到这里可见，而不是被中间层吞掉。
+  assert.match(JSON.stringify(r), /层级|深度/,
+               "第四层越界的拒绝必须可见，证明 depth 是逐层累加而非恒为 0");
 });
 ```
 
@@ -469,7 +487,8 @@ test("context.abortSignal 触发时子进程被终止，不留孤儿", async () 
 - Test: `tests/studio-tools.test.ts`（追加）
 
 **Interfaces:**
-- Consumes: `connectMcp`（`server/mcp.ts`，已支持 OAuth，已对真实服务验证通过，不要改动它）
+- Consumes: `connectMcp`（`server/mcp.ts`，已支持 OAuth，已对真实服务验证通过，不要改动它）；`compileTools` 与 `StudioToolContext.mcpServers`（Task 7）
+- Produces: `compileAllTools(tc: StudioToolContext): Promise<AgentHarnessTool<StudioToolContext>[]>` —— **新增函数，不要把 Task 7 的同步 `compileTools` 改成异步**。内部先调 `compileTools(tc)` 拿内置工具，再连接 `tc.mcpServers` 并入远端工具。
 
 **注意：** MCP 工具是**运行时动态发现**的，数量和名字都不固定。编译函数要能处理「连接失败」「工具列表为空」「工具名与内置工具冲突」三种情况。现实现在 `server/runtime.ts:723` 与 `:804` 附近。
 
@@ -478,7 +497,7 @@ test("context.abortSignal 触发时子进程被终止，不留孤儿", async () 
 ```ts
 test("能把远端 MCP 工具编译进工具列表", async () => {
   const tc = { ...baseToolContext, mcpServers: [fixtureMcpServer] };
-  const tools = await compileToolsAsync(tc);
+  const tools = await compileAllTools(tc);
   assert.ok(tools.find((t) => t.name.includes("fixture_echo")),
             "远端发现的工具应出现在列表里");
 });
@@ -486,7 +505,7 @@ test("能把远端 MCP 工具编译进工具列表", async () => {
 test("MCP 连接失败时其它工具仍可用（不整体失败）", async () => {
   const tc = { ...baseToolContext, skills: [skillFixture],
                mcpServers: [unreachableMcpServer] };
-  const tools = await compileToolsAsync(tc);
+  const tools = await compileAllTools(tc);
   assert.ok(tools.find((t) => t.name === "load_skill"),
             "一个 MCP 服务器连不上，不应导致内置工具也编译不出来");
 });
@@ -494,7 +513,7 @@ test("MCP 连接失败时其它工具仍可用（不整体失败）", async () =
 test("MCP 工具名与内置工具冲突时，内置工具优先且冲突被记录", async () => {
   const tc = { ...baseToolContext, skills: [skillFixture],
                mcpServers: [mcpServerExposingLoadSkill] };
-  const tools = await compileToolsAsync(tc);
+  const tools = await compileAllTools(tc);
   const matches = tools.filter((t) => t.name === "load_skill");
   assert.equal(matches.length, 1, "同名工具只能保留一个");
   assert.equal(matches[0].description, builtinLoadSkillDescription,

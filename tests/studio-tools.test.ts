@@ -1235,6 +1235,179 @@ test("call_agent 正常调用子 Agent：真实往返拿回回复，子会话/�
   );
 });
 
+// ============================================================
+// 切换前最后一批修复·问题 1：call_agent 自己构造子 harness 时，与
+// server/studio/wiring.ts 的 driveStudioRun 同一处坑——AgentHarness.lane(
+// "main", ctx) 只在 lane 第一次建立时把当前 model/provider 写进持久化配置。
+//
+// 这里的子会话（childSessionId = id("session")，见 server/studio/tools.ts 的
+// call_agent execute()）每次调用都是全新生成的 id，天然不会撞上"同一个 lane
+// 被跨次运行复用、进而读到过期持久化配置"这个可观察前置条件——不像
+// driveStudioRun 面对的是同一个会话反复对话。所以下面这条测试证明不了"这里曾经
+// 复现过打错地址的 bug"，只能证明：(a) 按要求接上的同一份防御代码没有破坏正常
+// 调用链路，(b) 每次独立委派确实各自打中了当时正确的 provider，子 harness 的
+// lane 配置与目标子 Agent 当时的真实配置一致。这个结论与差异已经写进任务报告。
+// ============================================================
+async function startCountingChildServer(
+  replyTag: string,
+): Promise<{ base: string; count: () => number; close: () => Promise<void> }> {
+  let n = 0;
+  const server = createServer(async (req, res) => {
+    n++;
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c);
+    const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    const chunk = (delta: any, finish: any = null) =>
+      res.write(
+        "data: " +
+          JSON.stringify({
+            id: "chatcmpl-" + replyTag,
+            object: "chat.completion.chunk",
+            created: 1,
+            model: body.model,
+            choices: [{ index: 0, delta, finish_reason: finish }],
+          }) +
+          "\n\n",
+      );
+    chunk({ role: "assistant" });
+    chunk({ content: "子回复来自:" + replyTag });
+    chunk({}, "stop");
+    res.write(
+      "data: " +
+        JSON.stringify({
+          id: "chatcmpl-" + replyTag,
+          object: "chat.completion.chunk",
+          created: 1,
+          model: body.model,
+          choices: [],
+          usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+        }) +
+        "\n\n",
+    );
+    res.end("data: [DONE]\n\n");
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const base = "http://127.0.0.1:" + (server.address() as any).port;
+  return {
+    base,
+    count: () => n,
+    close: () => new Promise<void>((r) => server.close(() => r())),
+  };
+}
+
+test("问题 1 防御代码验证：把子 Agent 的 provider 从 A 改成 B 后再次委派，call_agent 必须真的打 provider B，且子 harness 的 lane 配置与当时的真实配置一致", async () => {
+  const childProviderA = await startCountingChildServer("child-providerA");
+  const childProviderB = await startCountingChildServer("child-providerB");
+  try {
+    const providerA = await addResource(
+      ctx,
+      "provider",
+      "Call-agent 防御测试 provider A",
+      {
+        protocol: "openai",
+        baseUrl: childProviderA.base + "/v1",
+        model: "child-model-a",
+        contextWindow: 16000,
+        inputCost: 0,
+        outputCost: 0,
+        cacheRetention: "short",
+        supportsReasoning: false,
+        supportsImages: false,
+        maxRetries: 0,
+      },
+      "fixture-only-key",
+    );
+    const child = makeRealAgent(providerA.id, "可切换 provider 的小助手");
+    const parentProvider = await makeRealProvider();
+    const parent = makeRealAgent(parentProvider.id, "调度员 2", {
+      subAgentIds: [child.id],
+    });
+    const parentTc = makeChainToolContext(parent, [parent.id], 0);
+    const parentHarness = await createHarness(ctx, parent, parentTc.sessionId);
+    const parentLane = await parentHarness.lane("main", chordContext);
+    const tc: StudioToolContext = { ...parentTc, lane: parentLane };
+    const tool = compileTools(tc).find((t) => t.name === "call_agent")!;
+
+    const result1 = await tool.execute(
+      "tc-cg-switch-1",
+      { name: child.name, input: "第一次委派" },
+      () => {},
+      tc,
+      invocationStub,
+      chordContext,
+    );
+    assert.match(JSON.stringify(result1), /子回复来自:child-providerA/);
+    assert.equal(childProviderA.count(), 1, "第一次委派应当打 provider A 恰好一次");
+    assert.equal(childProviderB.count(), 0);
+
+    const childSessionRow1 = db
+      .prepare("SELECT * FROM sessions WHERE agentId=? ORDER BY createdAt DESC LIMIT 1")
+      .get(child.id) as any;
+    const readHarness1 = await createHarness(ctx, child, childSessionRow1.id);
+    const readLane1 = await readHarness1.lane("main", chordContext);
+    const info1 = await readLane1.inspectExecution(chordContext);
+    assert.equal(info1.configuredModel.provider, providerA.id);
+
+    // 编辑子 Agent：只切换 providerId。
+    const providerB = await addResource(
+      ctx,
+      "provider",
+      "Call-agent 防御测试 provider B",
+      {
+        protocol: "openai",
+        baseUrl: childProviderB.base + "/v1",
+        model: "child-model-b",
+        contextWindow: 16000,
+        inputCost: 0,
+        outputCost: 0,
+        cacheRetention: "short",
+        supportsReasoning: false,
+        supportsImages: false,
+        maxRetries: 0,
+      },
+      "fixture-only-key",
+    );
+    const updatedChild = updateResource(ctx, child.id, child.name, {
+      ...(child.data as AgentConfig),
+      providerId: providerB.id,
+    });
+
+    const result2 = await tool.execute(
+      "tc-cg-switch-2",
+      { name: updatedChild.name, input: "第二次委派" },
+      () => {},
+      tc,
+      invocationStub,
+      chordContext,
+    );
+    assert.match(JSON.stringify(result2), /子回复来自:child-providerB/);
+    assert.equal(
+      childProviderB.count(),
+      1,
+      "换了 provider 之后再次委派，必须真的打 provider B",
+    );
+    assert.equal(
+      childProviderA.count(),
+      1,
+      "provider A 不应该再收到第二次委派的请求",
+    );
+
+    const childSessionRow2 = db
+      .prepare(
+        "SELECT * FROM sessions WHERE agentId=? AND id<>? ORDER BY createdAt DESC LIMIT 1",
+      )
+      .get(child.id, childSessionRow1.id) as any;
+    const readHarness2 = await createHarness(ctx, updatedChild, childSessionRow2.id);
+    const readLane2 = await readHarness2.lane("main", chordContext);
+    const info2 = await readLane2.inspectExecution(chordContext);
+    assert.equal(info2.configuredModel.provider, providerB.id);
+  } finally {
+    await childProviderA.close();
+    await childProviderB.close();
+  }
+});
+
 test("call_agent 的 depth/chain 逐层真实累加：A→B、B→C 成功，C→D 因深度上限被拒绝", async () => {
   const providerA = await makeRealProvider();
   const providerB = await makeRealProvider();

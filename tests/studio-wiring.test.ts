@@ -11,15 +11,20 @@ process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-studio-wiring-"));
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 
-const { db, id, now, sha, addResource } = await import("../server/store");
+const { db, id, now, sha, addResource, updateResource, dataDir } =
+  await import("../server/store");
 const {
   runWithHarness,
   whenRunSettles,
   onMcpConnectionLifecycle,
   decideStudioAction,
+  cancelStudioRun,
+  steerStudioRun,
 } = await import("../server/studio/wiring");
 const { liveRuns } = await import("../server/runtime");
 const { MAX_CONCURRENT_RUNS } = await import("../server/studio/concurrency");
+const { sessionIndexPath } = await import("../server/studio/sessions");
+const { readFileSync } = await import("node:fs");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
 
@@ -114,6 +119,108 @@ function makeAgent(providerId: string, overrides: Partial<AgentConfig> = {}) {
     ...overrides,
   };
   return addResource(ctx, "agent", "Wiring fixture agent " + id("run"), cfg);
+}
+
+// ============================================================
+// 问题 1 修复的测试基础设施：需要能精确统计"哪个 provider 真的收到了几次请求"，
+// 才能区分"打对了地址"和"打错了地址但侥幸也跑成功了"。
+// ============================================================
+
+/** 造一个能统计请求数、返回一段可断言的 SSE 补全的最小聊天 fixture 服务器。
+ * 与本文件顶部模块级的 chatFixture 不同——那一个是共享的、不计数的；这里每个
+ * 测试需要一个独立可数、用完即关的服务器，好断言"这个 provider 收到了几次
+ * 请求"。回复文案里带上 replyTag，方便同一个测试里区分是哪个 provider 应答的。 */
+async function startCountingChatServer(
+  replyTag: string,
+): Promise<{ base: string; count: () => number; close: () => Promise<void> }> {
+  let n = 0;
+  const server = createServer(async (req, res) => {
+    n++;
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c);
+    const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    const chunk = (delta: any, finish: any = null) =>
+      res.write(
+        "data: " +
+          JSON.stringify({
+            id: "chatcmpl-" + replyTag,
+            object: "chat.completion.chunk",
+            created: 1,
+            model: body.model,
+            choices: [{ index: 0, delta, finish_reason: finish }],
+          }) +
+          "\n\n",
+      );
+    chunk({ role: "assistant" });
+    chunk({ content: "回复来自:" + replyTag });
+    chunk({}, "stop");
+    res.write(
+      "data: " +
+        JSON.stringify({
+          id: "chatcmpl-" + replyTag,
+          object: "chat.completion.chunk",
+          created: 1,
+          model: body.model,
+          choices: [],
+          usage: { prompt_tokens: 5, completion_tokens: 2, total_tokens: 7 },
+        }) +
+        "\n\n",
+    );
+    res.end("data: [DONE]\n\n");
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const base = "http://127.0.0.1:" + (server.address() as any).port;
+  return {
+    base,
+    count: () => n,
+    close: () => new Promise<void>((r) => server.close(() => r())),
+  };
+}
+
+/** 造一个 127.0.0.1 上"连不上"的地址：先监听一个临时端口拿到空闲端口号，立刻
+ * 关掉服务器——此后这个端口上没有任何进程监听，请求必然 ECONNREFUSED，且不需要
+ * 依赖任何外部网络/DNS 行为，在 CI 里同样稳定可复现。 */
+async function unreachableBaseUrl(): Promise<string> {
+  const probe = createServer();
+  await new Promise<void>((r) => probe.listen(0, "127.0.0.1", r));
+  const port = (probe.address() as any).port;
+  await new Promise<void>((r) => probe.close(() => r()));
+  return "http://127.0.0.1:" + port + "/v1";
+}
+
+// ============================================================
+// 问题 2/3 修复的测试基础设施：一个"接受连接、发完 SSE 响应头，但永不写任何数据、
+// 永不 end()"的 fixture 服务器——精确复现审查报告里"provider 只建立连接但永不
+// 返回数据"的场景，用于验证整体超时（问题 2）与 cancel（问题 3）。
+// ============================================================
+async function startHangingChatServer(): Promise<{
+  base: string;
+  requests: () => number;
+  close: () => Promise<void>;
+}> {
+  let n = 0;
+  const sockets = new Set<import("node:net").Socket>();
+  const server = createServer((_req, res) => {
+    n++;
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    // 故意不写任何数据、不 end()：模拟"接受连接但永不返回数据"。
+  });
+  server.on("connection", (socket) => {
+    sockets.add(socket);
+    socket.on("close", () => sockets.delete(socket));
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const base = "http://127.0.0.1:" + (server.address() as any).port;
+  return {
+    base,
+    requests: () => n,
+    close: () =>
+      new Promise<void>((r) => {
+        for (const s of sockets) s.destroy();
+        server.close(() => r());
+      }),
+  };
 }
 
 /** 等待某次运行真正落定（成功/失败都算）：优先用 whenRunSettles() 拿到的后台
@@ -876,4 +983,344 @@ test("Task 15 修复 3(a)：收尾阶段落库失败时，activeRun 仍必须被
   const r2 = await runWithHarness(ctx, agent2.id, sessionId, "会话应当仍可用");
   const row2 = await waitForRunSettled(r2.runId);
   assert.equal(row2.status, "completed", JSON.stringify(row2));
+});
+
+// ============================================================
+// 切换前最后一批修复·问题 1：lane 配置固化——AgentHarness.lane("main", ctx) 只在
+// 会话第一次建 lane 时把当前 model/provider 写进持久化的 pi.lane.config，之后
+// 每次调用只读这份持久化配置，完全忽略这次 createHarness() 新传入的 model。
+// 三个场景逐条对应审查报告实测复现的三个脚本。
+// ============================================================
+
+test("问题 1 场景 1：provider1 连不上失败后切到 provider2 重试，第二次必须真的打 provider2（不是仍打 provider1 的坏地址）", async () => {
+  const badUrl = await unreachableBaseUrl();
+  const provider1 = await makeProvider(badUrl);
+  const agent1 = makeAgent(provider1.id);
+  const sessionId = makeSession(agent1.id, "p1s1");
+
+  const r1 = await runWithHarness(ctx, agent1.id, sessionId, "第一次尝试");
+  const row1 = await waitForRunSettled(r1.runId);
+  assert.equal(
+    row1.status,
+    "failed",
+    "provider1 连不上，第一次运行必须失败：" + JSON.stringify(row1),
+  );
+
+  const good = await startCountingChatServer("provider2");
+  try {
+    const provider2 = await makeProvider(good.base + "/v1");
+    // 只切换 providerId：与真实"编辑 Agent 的模型连接"操作对齐。
+    updateResource(ctx, agent1.id, agent1.name, {
+      ...(agent1.data as AgentConfig),
+      providerId: provider2.id,
+    });
+
+    const r2 = await runWithHarness(ctx, agent1.id, sessionId, "重试");
+    const row2 = await waitForRunSettled(r2.runId);
+    assert.equal(
+      row2.status,
+      "completed",
+      "切到好的 provider2 后重试应当成功：" + JSON.stringify(row2),
+    );
+    assert.equal(
+      good.count(),
+      1,
+      "provider2 必须真的收到这次请求——旧 bug 下 provider2 会收到 0 个请求，" +
+        "因为 lane 仍然用着 provider1 的持久化配置",
+    );
+  } finally {
+    await good.close();
+  }
+});
+
+test("问题 1 场景 2（最日常的路径）：没有任何失败，只是把 Agent 的 provider 从 A 改成 B、在已有会话继续对话，第二次必须打 provider B，不能沿用 provider A", async () => {
+  const fixtureA = await startCountingChatServer("providerA");
+  const fixtureB = await startCountingChatServer("providerB");
+  try {
+    const providerA = await makeProvider(fixtureA.base + "/v1");
+    const agent = makeAgent(providerA.id);
+    const sessionId = makeSession(agent.id, "p1s2");
+
+    const r1 = await runWithHarness(ctx, agent.id, sessionId, "第一轮");
+    const row1 = await waitForRunSettled(r1.runId);
+    assert.equal(row1.status, "completed", JSON.stringify(row1));
+    assert.equal(fixtureA.count(), 1, "第一轮应当打 provider A 恰好一次");
+    assert.equal(fixtureB.count(), 0, "第一轮不应该碰到 provider B");
+
+    // 编辑 Agent：只切换 providerId，其余不变——对应"改了 Agent 的模型连接"这个
+    // 日常操作，不是重建会话、不是任何失败重试。
+    const providerB = await makeProvider(fixtureB.base + "/v1");
+    updateResource(ctx, agent.id, agent.name, {
+      ...(agent.data as AgentConfig),
+      providerId: providerB.id,
+    });
+
+    const r2 = await runWithHarness(ctx, agent.id, sessionId, "第二轮，换了模型连接");
+    const row2 = await waitForRunSettled(r2.runId);
+    assert.equal(row2.status, "completed", JSON.stringify(row2));
+
+    assert.equal(
+      fixtureB.count(),
+      1,
+      "编辑 Agent 换 provider 后，第二轮必须真的打 provider B——" +
+        "旧 bug 下这里会是 0（provider B 从未被联系过）",
+    );
+    assert.equal(
+      fixtureA.count(),
+      1,
+      "provider A 不应该再收到第二轮的请求——旧 bug 下这里会变成 2" +
+        "（lane 仍然沿用 provider A 的持久化配置）",
+    );
+  } finally {
+    await fixtureA.close();
+    await fixtureB.close();
+  }
+});
+
+test("问题 1 场景 3：场景 2 的坏状态是持久化进会话 JSONL 文件本身的，不是内存态——直接读磁盘字节验证", async () => {
+  const fixtureA = await startCountingChatServer("providerA-restart");
+  const fixtureB = await startCountingChatServer("providerB-restart");
+  try {
+    const providerA = await makeProvider(fixtureA.base + "/v1");
+    const agent = makeAgent(providerA.id);
+    const sessionId = makeSession(agent.id, "p1s3");
+
+    const r1 = await runWithHarness(ctx, agent.id, sessionId, "第一轮");
+    const row1 = await waitForRunSettled(r1.runId);
+    assert.equal(row1.status, "completed", JSON.stringify(row1));
+
+    // 直接读会话正文 JSONL 文件的原始字节（不经过任何进程内 Session/Harness 对象），
+    // 证明 provider A 的标识确实被写进了磁盘上的持久化存储，不只是活在某个
+    // in-memory 对象里。
+    const filePath = join(dataDir, "sessions", sessionIndexPath(workspaceId, sessionId));
+    const rawAfterRun1 = readFileSync(filePath, "utf8");
+    assert.ok(
+      rawAfterRun1.includes(providerA.id),
+      "第一轮结束后，磁盘上的会话文件必须已经包含 provider A 的标识（持久化的" +
+        " lane 配置），不然后面无法证明这是个持久化 bug 而不是内存态 bug",
+    );
+
+    const providerB = await makeProvider(fixtureB.base + "/v1");
+    updateResource(ctx, agent.id, agent.name, {
+      ...(agent.data as AgentConfig),
+      providerId: providerB.id,
+    });
+
+    const r2 = await runWithHarness(ctx, agent.id, sessionId, "第二轮");
+    const row2 = await waitForRunSettled(r2.runId);
+    assert.equal(row2.status, "completed", JSON.stringify(row2));
+    assert.equal(
+      fixtureB.count(),
+      1,
+      "即便坏状态已经落进磁盘上的 JSONL 文件，修复后第二轮仍必须打 provider B",
+    );
+
+    // 修复生效后，磁盘上的持久化配置也必须被真正更新成 provider B——这是
+    // lane.setModel() 真的把新配置提交进了持久化存储的直接证据，不是只在这次
+    // 调用的内存对象里生效。
+    const rawAfterRun2 = readFileSync(filePath, "utf8");
+    assert.ok(
+      rawAfterRun2.includes(providerB.id),
+      "第二轮结束后，磁盘上的会话文件必须已经更新为 provider B 的标识",
+    );
+  } finally {
+    await fixtureA.close();
+    await fixtureB.close();
+  }
+});
+
+// ============================================================
+// 切换前最后一批修复·问题 2：cfg.timeoutSeconds 在 harness 路径下此前完全没有
+// 实现——用"接受连接但永不返回数据"的 fixture 服务器复现审查报告的实测场景。
+// ============================================================
+
+test("问题 2：harness 路径下整体运行超时到期后，运行被强制终止，不会永久锁死会话", async () => {
+  const hang = await startHangingChatServer();
+  try {
+    const provider = await makeProvider(hang.base + "/v1");
+    const agent = makeAgent(provider.id, { timeoutSeconds: 1 });
+    const sessionId = makeSession(agent.id, "p2timeout");
+
+    const r = await runWithHarness(ctx, agent.id, sessionId, "这次请求永远不会有响应");
+    const row = await waitForRunSettled(r.runId, 8000);
+
+    assert.notEqual(
+      row.status,
+      "running",
+      "超时之后 runs.status 不应该永远停在 running：" + JSON.stringify(row),
+    );
+    assert.equal(row.status, "cancelled", JSON.stringify(row));
+    assert.match(
+      String(row.error || ""),
+      /运行时间上限/,
+      "错误文案应当说明是超时触发的：" + JSON.stringify(row),
+    );
+
+    const session = db
+      .prepare("SELECT activeRun FROM sessions WHERE id=?")
+      .get(sessionId) as any;
+    assert.equal(
+      session.activeRun,
+      null,
+      "超时之后 activeRun 必须被释放，否则会话被永久锁死",
+    );
+
+    // 最有说服力的证明：会话真的还能用。
+    const good = await startCountingChatServer("after-timeout");
+    try {
+      const provider2 = await makeProvider(good.base + "/v1");
+      const agent2 = makeAgent(provider2.id);
+      const r2 = await runWithHarness(ctx, agent2.id, sessionId, "超时后还能继续用");
+      const row2 = await waitForRunSettled(r2.runId);
+      assert.equal(row2.status, "completed", JSON.stringify(row2));
+    } finally {
+      await good.close();
+    }
+  } finally {
+    await hang.close();
+  }
+});
+
+// ============================================================
+// 切换前最后一批修复·问题 3：cancel/steer 对 harness 运行此前是静默空操作——
+// server/api.ts 硬编码只调用旧运行时的 cancelRun/steerRun，harness 运行永远不在
+// liveRuns 表里，函数直接返回 {ok:true} 但什么也不做。
+// ============================================================
+
+test("问题 3：cancelStudioRun 能真正中止一次挂起的 harness 运行，不再是静默空操作", async () => {
+  const hang = await startHangingChatServer();
+  try {
+    const provider = await makeProvider(hang.base + "/v1");
+    // 超时设得足够长，确保下面观察到的终止一定是 cancelStudioRun 触发的，不是
+    // 问题 2 的超时计时器抢先触发的。
+    const agent = makeAgent(provider.id, { timeoutSeconds: 900 });
+    const sessionId = makeSession(agent.id, "p3cancel");
+
+    const r = await runWithHarness(ctx, agent.id, sessionId, "这次请求永远不会有响应");
+
+    // 等到 fixture 真的收到了这次请求（运行确实卡在等响应上），再点停止——
+    // 不是在请求还没发出去之前就调用 cancel，那样测不出"真的能打断一次进行中的
+    // 网络请求"这件事。
+    const start = Date.now();
+    while (hang.requests() < 1) {
+      if (Date.now() - start > 5000) throw new Error("等待 fixture 收到请求超时");
+      await new Promise((res) => setTimeout(res, 5));
+    }
+
+    const cancelResult = cancelStudioRun(ctx, r.runId);
+    assert.equal(cancelResult.ok, true, JSON.stringify(cancelResult));
+
+    const row = await waitForRunSettled(r.runId, 5000);
+    assert.equal(row.status, "cancelled", JSON.stringify(row));
+    assert.match(String(row.error || ""), /用户停止了运行/, JSON.stringify(row));
+
+    const session = db
+      .prepare("SELECT activeRun FROM sessions WHERE id=?")
+      .get(sessionId) as any;
+    assert.equal(session.activeRun, null, "cancel 之后 activeRun 必须被释放");
+  } finally {
+    await hang.close();
+  }
+});
+
+test("问题 3：cancelStudioRun 对已经结束/从未在本进程飞行过的 harness runId 是安全的空操作（幂等，不报错）", async () => {
+  const provider = await makeProvider(chatFixtureBase + "/v1");
+  const agent = makeAgent(provider.id);
+  const sessionId = makeSession(agent.id, "p3cancel-noop");
+  const r = await runWithHarness(ctx, agent.id, sessionId, "正常跑完");
+  await waitForRunSettled(r.runId);
+
+  const result = cancelStudioRun(ctx, r.runId);
+  assert.deepEqual(result, { ok: true });
+});
+
+test("问题 3：steerStudioRun 能对飞行中的 harness 运行成功插话（steer 模式），不再是静默空操作", async () => {
+  let released: (() => void) | undefined;
+  const gate = new Promise<void>((resolve) => {
+    released = resolve;
+  });
+  let requestCount = 0;
+  const server = createServer(async (req, res) => {
+    requestCount++;
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c);
+    const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+    // 第一次请求：故意晾着，直到测试代码调用 steerStudioRun 之后再放行——给出一个
+    // 真实的、可控的并发窗口，而不是靠 setTimeout 赌时序。
+    if (requestCount === 1) await gate;
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    const chunk = (delta: any, finish: any = null) =>
+      res.write(
+        "data: " +
+          JSON.stringify({
+            id: "chatcmpl-steer",
+            object: "chat.completion.chunk",
+            created: 1,
+            model: body.model,
+            choices: [{ index: 0, delta, finish_reason: finish }],
+          }) +
+          "\n\n",
+      );
+    chunk({ role: "assistant" });
+    chunk({ content: "收到:" + requestCount });
+    chunk({}, "stop");
+    res.end("data: [DONE]\n\n");
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const base = "http://127.0.0.1:" + (server.address() as any).port;
+
+  try {
+    const provider = await makeProvider(base + "/v1");
+    const agent = makeAgent(provider.id, { timeoutSeconds: 900 });
+    const sessionId = makeSession(agent.id, "p3steer");
+
+    const r = await runWithHarness(ctx, agent.id, sessionId, "第一句话");
+
+    const start = Date.now();
+    while (requestCount < 1) {
+      if (Date.now() - start > 5000) throw new Error("等待第一次请求超时");
+      await new Promise((res) => setTimeout(res, 5));
+    }
+
+    const steerResult = await steerStudioRun(ctx, r.runId, "插一句话", "steer");
+    assert.deepEqual(steerResult, { ok: true, mode: "steer" });
+
+    const steeredEvent = db
+      .prepare(
+        "SELECT * FROM events WHERE runId=? AND type='steered' ORDER BY id DESC LIMIT 1",
+      )
+      .get(r.runId) as any;
+    assert.ok(steeredEvent, "应当发出一条 steered 事件");
+    const payload = JSON.parse(steeredEvent.data);
+    assert.equal(payload.mode, "steer");
+    assert.equal(payload.input, "插一句话");
+
+    released!();
+    const row = await waitForRunSettled(r.runId, 5000);
+    assert.equal(
+      row.status,
+      "completed",
+      "steer 不应该破坏这次运行的正常收尾：" + JSON.stringify(row),
+    );
+  } finally {
+    released?.();
+    await new Promise<void>((r) => server.close(() => r()));
+  }
+});
+
+test("问题 3：steerStudioRun 对已经结束的 harness 运行返回 409（镜像旧 steerRun 语义）", async () => {
+  const provider = await makeProvider(chatFixtureBase + "/v1");
+  const agent = makeAgent(provider.id);
+  const sessionId = makeSession(agent.id, "p3steer-finished");
+  const r = await runWithHarness(ctx, agent.id, sessionId, "正常跑完");
+  await waitForRunSettled(r.runId);
+
+  await assert.rejects(
+    () => steerStudioRun(ctx, r.runId, "太晚了", "steer"),
+    (e: any) => {
+      assert.equal(e.status, 409, JSON.stringify(e));
+      assert.match(String(e.message || ""), /已经结束/);
+      return true;
+    },
+  );
 });

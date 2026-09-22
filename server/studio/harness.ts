@@ -37,6 +37,7 @@ import {
   BACKGROUND_CONTEXT,
   type AgentHarnessStreamOptions,
   type AgentHarnessTool,
+  type ModelIdentity,
 } from "@earendil-works/pi-agent-core";
 import {
   createModels,
@@ -64,6 +65,48 @@ import type { AgentConfig, Resource } from "../../shared/types";
  * 的 api 映射表里查真正调用哪个 stream 函数（pi-ai 的 Api 类型是
  * `KnownApi | (string & {})`，允许任意字符串，不要求是内置协议名）。 */
 const DEMO_PROVIDER_ID = "studio-demo";
+
+/**
+ * 切换前最后一批修复·问题 1：AgentHarness.lane("main", ctx) 只在会话第一次建
+ * lane 时把当前 model/provider 写进持久化的 pi.lane.config（已用源码实测定位：
+ * dist/harness/runtime/harness.js:73-82，`stored.kind === "lane"` 分支直接复用
+ * 已持久化的旧配置，只有 `stored.kind === "absent"`（首次建 lane）分支才写
+ * `this.seed.model`）。之后每次调用只读这份持久化配置，完全忽略这次
+ * createHarness() 新传入的 model——换 provider/model 后在已有会话继续对话，或者
+ * provider 失败切换重试，都会因此继续打旧地址，且这个坏状态是持久化进 JSONL 的，
+ * 不是内存态，重启进程依然复现。
+ *
+ * 修法：调用方（wiring.ts driveStudioRun / tools.ts call_agent）在拿到 lane 之后，
+ * 用这个函数独立算出"这次调用真正应该用哪个 model/provider"，与 lane 当前配置
+ * （`lane.inspectExecution(ctx).configuredModel`）比对，不同就调用
+ * `lane.setModel()` 覆盖。
+ *
+ * 这里没有让 createHarness 顺带把解析出的 Model 一起返回（那样调用方就不用重新
+ * 算一遍）：createHarness 现在的返回值就是裸 AgentHarness 实例，
+ * tests/studio-harness.test.ts 等一大批既有测试都在用
+ * `const harness = await createHarness(...)` 这种写法直接拿 harness 用；改成
+ * `{harness, model}` 会连带改掉一大片与本次改动无关的测试断言写法，得不偿失。
+ * 独立导出这个函数，让它与 createHarness 内部 resolveAgentModel() /
+ * buildDemoModels() 计算 provider/modelId 的逻辑保持同一份真相来源（demo 固定用
+ * 两次 DEMO_PROVIDER_ID；非 demo 用 providerResource.id 作 provider、
+ * cfg.model || providerResource.data.model 作 modelId，与 resolveAgentModel()
+ * 的 `provider: providerResource.id` 覆盖、modelFor() 的
+ * `id: modelId || provider.data.model` 逐字段对应）。
+ */
+export function resolveModelIdentity(
+  ctx: Context,
+  agent: Resource<AgentConfig>,
+): ModelIdentity {
+  const cfg = agent.data;
+  if (cfg.providerId === "demo") {
+    return { provider: DEMO_PROVIDER_ID, modelId: DEMO_PROVIDER_ID };
+  }
+  const providerResource = resource(ctx, cfg.providerId, "provider");
+  return {
+    provider: providerResource.id,
+    modelId: cfg.model || providerResource.data.model,
+  };
+}
 
 /**
  * 构造一份只包含 demo 模型的 Models 注册表，stream/streamSimple 都直接复用

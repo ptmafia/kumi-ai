@@ -18,12 +18,13 @@
 //
 // 本文件必须逐条处理设计文档「接线必须处理的五个前置项」，每一条在代码里都有对应
 // 注释标注，测试见 tests/studio-wiring.test.ts。
-import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core";
+import { BACKGROUND_CONTEXT, type AgentLane } from "@earendil-works/pi-agent-core";
 import {
   db,
   resource,
   resourceSecret,
   ownSession,
+  ownRun,
   requireEdit,
   transaction,
   fail,
@@ -31,8 +32,8 @@ import {
   now,
   type Context,
 } from "../store";
-import { liveRuns, decideAction, emit } from "../runtime";
-import { createHarness } from "./harness";
+import { liveRuns, decideAction, cancelRun, steerRun, emit } from "../runtime";
+import { createHarness, resolveModelIdentity } from "./harness";
 import {
   compileAllTools,
   toolNeedsApproval,
@@ -107,6 +108,92 @@ export function decideStudioAction(
   return liveRuns.has(a.runId)
     ? decideAction(ctx, actionId, approved, reason)
     : decideApproval(ctx, actionId, approved, reason);
+}
+
+/**
+ * 问题 3 修复（切换前最后一批修复）：cancel/steer 对 harness 运行此前是静默空
+ * 操作——server/api.ts 硬编码只调用旧运行时的 cancelRun/steerRun，它们只查旧的
+ * liveRuns 表，harness 运行永远不在那张表里，函数直接返回 {ok:true} 但什么也不做，
+ * 用户点"停止"界面显示成功、运行照跑。
+ *
+ * 这张表登记"顶层 harness 运行 runId -> 它正在使用的 AgentLane"，供 cancel/steer
+ * 的 HTTP 端点（发生在另一次调用里，与 driveStudioRun 不是同一个调用栈）找到目标
+ * lane，以及 driveStudioRun 顶部的整体超时计时器（问题 2）复用同一个入口触发
+ * 取消。只登记顶层运行——call_agent（server/studio/tools.ts）派生的子运行不在
+ * 这张表里，也就不能被单独 cancel/steer；这是本次改动明确不覆盖的已知缺口（旧
+ * 运行时的子运行走真正的 createRun，天然可被单独 cancel/steer，两者在这一点上
+ * 不对等），见任务报告。
+ */
+const harnessRunLanes = new Map<string, AgentLane>();
+/** 记录一次 requestAbort 的触发原因（超时/用户停止），供 driveStudioRun 收尾时
+ * 决定 runs.error 的文案——镜像旧运行时 LiveRun.cancelReason 的角色（见
+ * server/runtime.ts 的 LiveRun 类型与 cancelRun/executeRun 里对它的读写）。 */
+const harnessCancelReasons = new Map<string, string>();
+
+/**
+ * cancel 对新旧运行时的分发，模式与上面的 decideStudioAction 完全一致：
+ * `liveRuns.has(runId)` 足以分辨这个 runId 属于哪一套运行时（两者的 runId 互斥，
+ * 理由见 decideStudioAction 的注释）。
+ *
+ * harness 分支：调用 `AgentLane.requestAbort(runId, ctx)`——库内部经
+ * `drive.gate.signal` 一路传导到具体的 provider fetch 的 AbortSignal（已用
+ * pi-agent-core dist/harness/runtime/drive/generation.js:133-137 的源码核实），
+ * 与旧运行时 `AbortController.abort()` 中断网络请求的效果等价，是同一层级的取消
+ * 原语。不 await 它落定（镜像旧 cancelRun 的"发信号就返回"语义）——真正让
+ * driveStudioRun 里那次 `lane.drive()` 落定的是它自己内部的 await，不是这里。
+ *
+ * 镜像旧 cancelRun 的容错策略：找不到对应运行（已经跑完/这次进程从未跑过这个
+ * runId 的 harness 运行）时静默返回 {ok:true}，不报错——"停止一个可能已经结束的
+ * 运行"是幂等语义，不是存在性校验（存在性由 ownRun 负责，找不到运行本身会在那里
+ * fail(404)）。
+ */
+export function cancelStudioRun(ctx: Context, runId: string) {
+  const run = ownRun(ctx, runId);
+  if (liveRuns.has(run.id)) return cancelRun(ctx, run.id);
+  requireEdit(ctx);
+  const lane = harnessRunLanes.get(run.id);
+  if (lane) {
+    harnessCancelReasons.set(run.id, "用户停止了运行");
+    void lane.requestAbort(run.id, BACKGROUND_CONTEXT).catch(() => {});
+  }
+  return { ok: true };
+}
+
+/**
+ * steer 对新旧运行时的分发，同样支持 steer/followUp 两种模式。
+ *
+ * 语义核对（旧实现 server/runtime.ts:420-435）：旧运行时的 `Agent.steer`/
+ * `Agent.followUp` 与 AgentLane 的 `steer`/`followUp` 是同名同义的方法——两者
+ * 都是"把一条消息塞进当前运行的待处理队列"：steer 尝试在当前轮次的下一个可打断点
+ * 插入（能否立即打断取决于 steeringMode，本仓库 createHarness 未覆盖这个选项，
+ * 使用库默认值 "all"，即歧义最小的"总是接受"策略），followUp 排到当前轮次结束
+ * 之后。两种模式在 Harness 下都有名字、语义都对应的方法，不存在"某种模式没有
+ * 对应机制"的情况，不需要退化实现。
+ *
+ * 运行已结束（harnessRunLanes 里查不到）时 fail(409)——镜像旧 steerRun 的
+ * `if (!live?.agent) fail(409, "这个运行已经结束，无法继续插话")`：旧实现要求
+ * `live.agent` 存在（这个 runId 还在本进程飞行中），harnessRunLanes 里存在一条
+ * 记录同样意味着"这个 runId 的 driveStudioRun 还没跑到 finally 清理这一步"，是
+ * 对等的存在性判定。
+ */
+export async function steerStudioRun(
+  ctx: Context,
+  runId: string,
+  input: string,
+  mode: "steer" | "followUp",
+) {
+  const run = ownRun(ctx, runId);
+  if (liveRuns.has(run.id)) return steerRun(ctx, run.id, input, mode);
+  requireEdit(ctx);
+  const lane = harnessRunLanes.get(run.id);
+  if (!lane) fail(409, "这个运行已经结束，无法继续插话");
+  const result =
+    mode === "followUp"
+      ? await lane.followUp(input, undefined, BACKGROUND_CONTEXT)
+      : await lane.steer(input, undefined, BACKGROUND_CONTEXT);
+  if (!result.ok) fail(409, `插话失败：${result.error._tag}`);
+  emit(ctx, run.id, "steered", { mode, input });
+  return { ok: true, mode };
 }
 
 /**
@@ -233,6 +320,35 @@ async function driveStudioRun(
   let outputTokens = 0;
   let unsubscribe: (() => void) | undefined;
 
+  // 问题 2 修复（切换前最后一批修复）：cfg.timeoutSeconds 在 harness 路径下此前
+  // 完全没有实现——旧运行时 server/runtime.ts:506-512 有一个 setTimeout 在
+  // cfg.timeoutSeconds 后强制中止运行（controller.abort() + agent.abort()），
+  // harness 路径下没有对应物：一旦某次运行卡住（provider 只建立连接但永不返回
+  // 数据、或单纯网络挂起），runs.status 会永远停在 "running"、
+  // sessions.activeRun 永远不释放，会话被永久锁死，唯一恢复手段是重启整个服务。
+  //
+  // 计时器覆盖从这里开始到 lane.drive() 落定为止的整个窗口（与旧实现"从
+  // executeRun 顶部就开始计时"对齐）。触发时调用与问题 3（cancel）完全同一条取消
+  // 原语——AgentLane.requestAbort()，不额外发明一套"超时专用"的中止机制：
+  //   - 如果这时 lane 已经建好、已经挂进 harnessRunLanes（下面 accept/drive 之前
+  //     那几行），直接 requestAbort，会唤醒正在 `lane.drive()` 里等待的这次调用，
+  //     使其带着 "aborted" outcome 落定（见下面 driven.value.outcome.status 的
+  //     映射）。
+  //   - 如果这时 lane 还没建好（compileAllTools/createHarness 阶段本身就卡住，
+  //     比如某个 MCP 资源不可达）：timedOut 标记会在拿到 lane 后被读到，直接跳过
+  //     accept/drive（这时还没有 active operation 可以 requestAbort，发了也是
+  //     no-op），避免再发起一整轮永远不会被外部信号打断的网络请求。这个分支下
+  //     用户这一轮的输入不会被写进会话历史——可接受的取舍：能救回会话可用性，比
+  //     "这一条消息有没有被记录"更要紧，与本文件另一处"统计数字算错是小事，会话
+  //     被锁死用户完全没法用才是不可接受的"取舍一致。
+  let timedOut = false;
+  const timeoutTimer = setTimeout(() => {
+    timedOut = true;
+    harnessCancelReasons.set(runId, "已达到运行时间上限");
+    const lane = harnessRunLanes.get(runId);
+    if (lane) void lane.requestAbort(runId, BACKGROUND_CONTEXT).catch(() => {});
+  }, cfg.timeoutSeconds * 1000);
+
   try {
     try {
       // 前置项 4 的一个具体坑（计划文档订正过）：compileAllTools(tc) 必须纳入
@@ -258,6 +374,29 @@ async function driveStudioRun(
       // 的用量上卷会静默变成空操作——父运行的 token 统计悄悄少算，不报错。
       tc.lane = lane;
 
+      // 问题 1 修复：AgentHarness.lane("main", ctx) 只在会话第一次建 lane 时把
+      // 当前 model/provider 写进持久化的 pi.lane.config，之后每次调用只读这份
+      // 持久化配置，完全忽略这次 createHarness() 新传入的 model——换
+      // provider/model 后在已有会话继续对话，或者 provider 失败切换重试，都会
+      // 因此继续打旧地址，且这个坏状态是持久化进 JSONL 的，不是内存态，重启进程
+      // 依然复现（见 harness.ts resolveModelIdentity 的详细注释）。这里用
+      // lane.inspectExecution() 读到的 configuredModel（lane 状态里的原始
+      // ModelIdentity，不经 Models 注册表解析，不受"旧 provider 是否还能在这次
+      // 的 Models 实例里查到"影响）与这次调用真正应该用的 model 比对，不同才
+      // setModel——避免每次运行都发一次无意义的配置写入。
+      const wantModel = resolveModelIdentity(ctx, agent);
+      const laneInfo = await lane.inspectExecution(BACKGROUND_CONTEXT);
+      if (
+        laneInfo.configuredModel.provider !== wantModel.provider ||
+        laneInfo.configuredModel.modelId !== wantModel.modelId
+      ) {
+        await lane.setModel(wantModel, BACKGROUND_CONTEXT);
+      }
+
+      // 问题 2/3 支撑：登记这次运行的 lane，供上面的超时计时器、以及另一次调用里
+      // 的 cancelStudioRun/steerStudioRun（本文件上方）找到它。
+      harnessRunLanes.set(runId, lane);
+
       // P1-1 修复：把 compileAllTools(tc) 边编译边 populate 的 tc.labels 接进事件
       // 映射层，tool_started/tool_finished 的 name 字段才会是人类可读标签，不是
       // 内部原始工具名（镜像 server/runtime.ts 的 labels.get(...) || event.toolName）。
@@ -265,37 +404,61 @@ async function driveStudioRun(
         tc.labels.get(name) ?? name,
       );
 
-      // 前置项 1：operationId 必须与上面 runWithHarness 已经插入的 runs.id 完全
-      // 一致，且必须用 accept+drive、不能用 lane.prompt()——它内部会自己生成一个
-      // 与 runs.id 无关的 operationId，审批钩子往 actions 表插入时会因为
-      // `runId REFERENCES runs(id)` 外键约束静默失败（pi-agent-core 把这类异常
-      // 包成 isError 的 toolResult，对话仍会"正常"收尾）。
-      const admission = await lane.accept(
-        { kind: "prompt", operationId: runId, prompt: input },
-        BACKGROUND_CONTEXT,
-      );
-      if (!admission.ok) {
-        finalError = `运行接受失败：${admission.error._tag}`;
+      if (timedOut) {
+        // 超时发生在拿到 lane 之前——见上面计时器回调的注释，此时还没有
+        // active operation 可以 requestAbort，直接跳过 accept/drive。
+        finalStatus = "cancelled";
+        finalError = harnessCancelReasons.get(runId) || "已达到运行时间上限";
       } else {
-        const driven = await lane.drive(
-          { operationId: runId, waitForRetry: true },
+        // 前置项 1：operationId 必须与上面 runWithHarness 已经插入的 runs.id 完全
+        // 一致，且必须用 accept+drive、不能用 lane.prompt()——它内部会自己生成一个
+        // 与 runs.id 无关的 operationId，审批钩子往 actions 表插入时会因为
+        // `runId REFERENCES runs(id)` 外键约束静默失败（pi-agent-core 把这类异常
+        // 包成 isError 的 toolResult，对话仍会"正常"收尾）。
+        const admission = await lane.accept(
+          { kind: "prompt", operationId: runId, prompt: input },
           BACKGROUND_CONTEXT,
         );
-        if (!driven.ok) {
-          finalError = `运行驱动失败：${driven.error._tag}`;
-        } else if (driven.value.kind !== "settled") {
-          finalError = "运行未能在同步等待窗口内完成（存在挂起的延迟操作）";
+        if (!admission.ok) {
+          finalError = `运行接受失败：${admission.error._tag}`;
         } else {
-          finalStatus = driven.value.outcome.status;
-          finalError = driven.value.outcome.error?.message || "";
+          const driven = await lane.drive(
+            { operationId: runId, waitForRetry: true },
+            BACKGROUND_CONTEXT,
+          );
+          if (!driven.ok) {
+            finalError = `运行驱动失败：${driven.error._tag}`;
+          } else if (driven.value.kind !== "settled") {
+            finalError = "运行未能在同步等待窗口内完成（存在挂起的延迟操作）";
+          } else if (driven.value.outcome.status === "aborted") {
+            // 问题 2/3 落地：requestAbort（无论是超时计时器还是用户点停止触发）
+            // 会让这次 drive() 以 "aborted" outcome 落定——统一映射成旧运行时的
+            // "cancelled" 词汇（server/runtime.ts:1323/1333 用的就是这个词），
+            // 前端/既有测试对 runs.status 的期望不用因为切运行时而分裂成两套
+            // 词汇。错误文案优先用 harnessCancelReasons 记录的触发原因（"用户
+            // 停止了运行"/"已达到运行时间上限"），镜像旧运行时
+            // `failure = live.cancelReason || safeError(e)` 的优先级；两者都没有
+            // 时退化到库自己的错误信息，最后兜底一个通用文案。
+            finalStatus = "cancelled";
+            finalError =
+              harnessCancelReasons.get(runId) ||
+              driven.value.outcome.error?.message ||
+              "运行已停止";
+          } else {
+            finalStatus = driven.value.outcome.status;
+            finalError = driven.value.outcome.error?.message || "";
+          }
         }
-      }
 
-      const session = await openSessionStore(ctx, sessionId);
-      const stats = await session.getStats(BACKGROUND_CONTEXT);
-      inputTokens = stats.usage.input || 0;
-      outputTokens = stats.usage.output || 0;
+        const session = await openSessionStore(ctx, sessionId);
+        const stats = await session.getStats(BACKGROUND_CONTEXT);
+        inputTokens = stats.usage.input || 0;
+        outputTokens = stats.usage.output || 0;
+      }
     } finally {
+      clearTimeout(timeoutTimer);
+      harnessRunLanes.delete(runId);
+      harnessCancelReasons.delete(runId);
       if (unsubscribe) unsubscribe();
       // 前置项 4：MCP 连接必须由调用方在 try/finally 里关闭——AgentHarness 没有
       // "这次运行彻底结束"的生命周期钩子（before_run_end 在结束前触发且允许

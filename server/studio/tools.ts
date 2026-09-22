@@ -49,7 +49,7 @@ import { skillFile } from "../skills";
 import { safeFetch, safeHeaders, readLimited } from "../network";
 import { emit, searchMemories, checkLineage, executeBuiltin } from "../runtime";
 import { connectMcp } from "../mcp";
-import { createHarness } from "./harness";
+import { createHarness, resolveModelIdentity } from "./harness";
 import { computeActionId } from "./approval";
 import { openSessionStore } from "./sessions";
 import { harnessRuns, totalRunCount, MAX_CONCURRENT_RUNS } from "./concurrency";
@@ -945,6 +945,25 @@ export function compileTools(
             childToolContext,
           );
           const lane = await harness.lane("main", context);
+
+          // 问题 1 修复（切换前最后一批修复）：与 server/studio/wiring.ts 的
+          // driveStudioRun 同一处坑——AgentHarness.lane("main", ctx) 只在
+          // lane 第一次建立时把当前 model/provider 写进持久化配置，之后每次
+          // 调用只读旧配置，忽略这次 createHarness() 新传入的 model。这里的
+          // 子会话（childSessionId）虽然每次 call_agent 调用都是全新
+          // id("session")，天然不会撞上"同一个 lane 被跨运行复用"的可观察
+          // 前置条件（详见任务报告"顾虑"一节），但仍按要求接上同一份防御代码：
+          // 与目标子 Agent 当前配置比对，不一致就 setModel，保持这条路径与
+          // driveStudioRun 行为一致、不因为"目前巧合不会触发"就留一个隐性的
+          // 不对称实现。
+          const wantModel = resolveModelIdentity(toolContext.ctx, target);
+          const laneInfo = await lane.inspectExecution(context);
+          if (
+            laneInfo.configuredModel.provider !== wantModel.provider ||
+            laneInfo.configuredModel.modelId !== wantModel.modelId
+          ) {
+            await lane.setModel(wantModel, context);
+          }
 
           const admission = await lane.accept(
             { kind: "prompt", operationId: childRunId, prompt: params.input },

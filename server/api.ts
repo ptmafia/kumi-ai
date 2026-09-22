@@ -52,14 +52,17 @@ import {
 } from "./skills";
 import {
   createRun,
-  cancelRun,
-  steerRun,
   testProvider,
   openrouterModels,
   safeError,
   liveRuns,
 } from "./runtime";
-import { runWithHarness, decideStudioAction } from "./studio/wiring";
+import {
+  runWithHarness,
+  decideStudioAction,
+  cancelStudioRun,
+  steerStudioRun,
+} from "./studio/wiring";
 import { openSessionStore } from "./studio/sessions";
 import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core";
 import { connectMcp } from "./mcp";
@@ -767,8 +770,12 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     }
     if (parts[0] === "runs") {
       const r = ownRun(ctx, parts[1]);
+      // cancel/steer 按 STUDIO_RUNTIME 分发新旧运行时——与 decideStudioAction
+      // 同一个模式，见 cancelStudioRun/steerStudioRun（server/studio/wiring.ts）
+      // 的注释：liveRuns.has(runId) 足以分辨这个运行属于哪一套运行时，旧运行时
+      // 的行为通过原样转发保持完全不变。
       if (method === "POST" && parts[2] === "cancel")
-        return send(res, cancelRun(ctx, r.id));
+        return send(res, cancelStudioRun(ctx, r.id));
       if (method === "POST" && parts[2] === "steer") {
         const b = parse(
           z.object({
@@ -777,7 +784,10 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           }),
           await json(req, 20000),
         );
-        return send(res, steerRun(ctx, r.id, b.input, b.mode ?? "steer"));
+        return send(
+          res,
+          await steerStudioRun(ctx, r.id, b.input, b.mode ?? "steer"),
+        );
       }
       if (method === "GET" && parts[2] === "events")
         return streamRunEvents(

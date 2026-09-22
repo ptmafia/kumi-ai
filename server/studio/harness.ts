@@ -40,8 +40,9 @@ import {
 import type { Api, Model, MutableModels, RetryPolicy } from "@earendil-works/pi-ai";
 import { openSessionStore } from "./sessions";
 import { createStudioModels } from "./models";
+import { createApprovalHook } from "./approval";
 import { modelFor, streamOptionsFor, compactionSettingsFor } from "../runtime";
-import { resource, fail, type Context } from "../store";
+import { resource, fail, id, type Context } from "../store";
 import type { AgentConfig, Resource } from "../../shared/types";
 
 /**
@@ -121,6 +122,14 @@ export async function createHarness(
   const retry: RetryPolicy = {
     enabled: true,
     maxRetries: providerResource.data.maxRetries ?? 2,
+    // Task 6 审查建议从框架的 DEFAULT_RETRY_POLICY 导入这个字面量，避免将来框架调整
+    // 默认值时这里静默失配。实测发现行不通：DEFAULT_RETRY_POLICY 定义在
+    // pi-agent-core/dist/harness/config.js，但该文件既不在包根 index.d.ts 的
+    // re-export 列表里，也没有出现在 package.json 的 "exports" 字段里——两种方式
+    // 导入都会失败（根导入拿不到这个名字；直接按 dist 路径导入会被 Node 的 exports
+    // 白名单拒绝，报 ERR_PACKAGE_PATH_NOT_EXPORTED）。这个值目前只能作为字面量常量
+    // 维护，与框架当前的 DEFAULT_RETRY_POLICY.baseDelayMs（同为 1000）手动保持一致；
+    // 一旦框架把这个默认值放进公开导出，再切回导入。
     baseDelayMs: 1000,
   };
 
@@ -137,6 +146,18 @@ export async function createHarness(
       retry,
     },
     BACKGROUND_CONTEXT,
+  );
+
+  // 人在回路审批：挂在 before_tool 钩子上，而不是传给 AgentHarness.create() 的
+  // options（AgentHarnessOptions 这个接口本身就没有 hooks 字段——构造完 harness 后
+  // 才能拿到 harness.hooks.on(...) 去注册，见 server/studio/approval.ts 顶部注释里
+  // 的接口事实 3）。这里生成的 runId 只用于审批记录自身的记账；钩子内部判定与落库
+  // 一律读 before_tool 事件自带的 event.runId（drive.operationId），所以即便未来
+  // 同一个 harness 实例被复用于多次 lane.prompt() 调用（各自有不同的 operationId），
+  // 审批的正确性也不依赖这里生成的值。
+  harness.hooks.on(
+    "before_tool",
+    createApprovalHook(ctx, agent, id("run")).handler,
   );
   return harness;
 }

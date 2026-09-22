@@ -126,12 +126,69 @@ function CodeArea({
   );
 }
 
+/**
+ * 设计稿把工具 / MCP 服务 / Skills / 记忆画成同一张「连接与资源」页，用一排
+ * 下划线 Tab 切换，而不是四个各带页头的独立屏。路由仍是 #tools / #mcp /
+ * #skills / #memory 四个（深链接与 Dashboard 的跳转都不受影响），只是共用
+ * 这层外壳；Tab 切换即导航。
+ */
+function ResourcesShell({
+  view,
+  navigate,
+  data,
+  action,
+  children,
+}: {
+  view: string;
+  navigate: (v: string, id?: string) => void;
+  data: Bootstrap;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
+  const count = (kind: string) =>
+    data.resources.filter((r) => r.kind === kind).length;
+  const tabs = [
+    { key: "tools", label: "工具", n: count("tool") },
+    { key: "mcp", label: "MCP 服务", n: count("mcp") },
+    { key: "skills", label: "Skills", n: count("skill") },
+    { key: "memory", label: "记忆", n: count("memory") },
+  ];
+  return (
+    <div className="page">
+      <PageTitle
+        title="连接与资源"
+        description="Agent 能调用的外部能力。绑定到 Agent 后才会生效。"
+      >
+        {action}
+      </PageTitle>
+      <div className="resource-tabs" role="tablist">
+        {tabs.map((t) => (
+          <button
+            key={t.key}
+            role="tab"
+            type="button"
+            aria-selected={view === t.key}
+            className={view === t.key ? "is-active" : undefined}
+            onClick={() => navigate(t.key)}
+          >
+            {t.label}
+            <span>{t.n}</span>
+          </button>
+        ))}
+      </div>
+      {children}
+    </div>
+  );
+}
+
 export function Skills({
   data,
   refresh,
+  navigate,
 }: {
   data: Bootstrap;
   refresh: () => Promise<void>;
+  navigate: (v: string, id?: string) => void;
 }) {
   const [upload, setUpload] = useState(false),
     [file, setFile] = useState<File | null>(null),
@@ -162,27 +219,30 @@ export function Skills({
     }
   };
   return (
-    <div className="page">
-      <PageTitle
-        title="Agent Skills"
-        description="把业务方法保存为标准技能，让 Agent 在需要时学习和使用。"
-      >
-        <Button
-          variant="secondary"
-          onClick={() =>
-            download("/skills/example", "SKILL.md").catch((e) =>
-              toast.error(e.message),
-            )
-          }
-        >
-          <Download size={15} />
-          示例 SKILL.md
-        </Button>
-        <Button onClick={() => setUpload(true)} disabled={!canEdit}>
-          <Upload size={15} />
-          上传技能
-        </Button>
-      </PageTitle>
+    <ResourcesShell
+      view="skills"
+      navigate={navigate}
+      data={data}
+      action={
+        <>
+          <Button
+            variant="secondary"
+            onClick={() =>
+              download("/skills/example", "SKILL.md").catch((e) =>
+                toast.error(e.message),
+              )
+            }
+          >
+            <Download size={15} />
+            示例 SKILL.md
+          </Button>
+          <Button onClick={() => setUpload(true)} disabled={!canEdit}>
+            <Upload size={15} />
+            上传技能
+          </Button>
+        </>
+      }
+    >
       <Notice>
         支持标准 SKILL.md 和 ZIP 技能包，保留 references/、assets/ 与
         scripts/。先加载目录，再按需读取正文和资源。
@@ -234,13 +294,13 @@ export function Skills({
               </div>
             </div>
             <div className="actions">
-              <Button size="sm" variant="secondary" onClick={() => show(s)}>
+              <Button size="default" variant="secondary" onClick={() => show(s)}>
                 <Eye size={14} />
                 查看
               </Button>
               <Button
                 variant="ghost"
-                size="icon-sm"
+                size="icon"
                 aria-label={"下载 " + s.name}
                 onClick={() =>
                   download(
@@ -254,7 +314,7 @@ export function Skills({
               {canEdit && (
                 <Button
                   variant="ghost"
-                  size="icon-sm"
+                  size="icon"
                   aria-label={"删除 " + s.name}
                   onClick={() => setRemove(s)}
                 >
@@ -402,7 +462,7 @@ export function Skills({
           await refresh();
         }}
       />
-    </div>
+    </ResourcesShell>
   );
 }
 
@@ -435,10 +495,12 @@ export function Connections({
   kind,
   data,
   refresh,
+  navigate,
 }: {
   kind: "tool" | "mcp";
   data: Bootstrap;
   refresh: () => Promise<void>;
+  navigate: (v: string, id?: string) => void;
 }) {
   const [edit, setEdit] = useState<Resource | null | undefined>(undefined),
     [remove, setRemove] = useState<Resource | null>(null),
@@ -508,20 +570,17 @@ export function Connections({
     }
   };
   return (
-    <div className="page">
-      <PageTitle
-        title={kind === "tool" ? "工具集成" : "MCP 连接"}
-        description={
-          kind === "tool"
-            ? "连接业务 API，让 Agent 查询数据或完成实际操作。"
-            : "连接 MCP 服务，发现并选择允许 Agent 使用的工具。"
-        }
-      >
+    <ResourcesShell
+      view={kind === "tool" ? "tools" : "mcp"}
+      navigate={navigate}
+      data={data}
+      action={
         <Button onClick={() => setEdit(null)} disabled={!owner}>
           <Plus size={16} />
           {kind === "tool" ? "添加工具" : "添加 MCP 服务"}
         </Button>
-      </PageTitle>
+      }
+    >
       {kind === "mcp" && (
         <Notice>
           支持远程 Streamable HTTP 与
@@ -712,7 +771,7 @@ export function Connections({
               <div className="actions">
                 <Button
                   variant={primaryVariant}
-                  size="sm"
+                  size="default"
                   disabled={primary.disabled}
                   onClick={primary.onClick}
                 >
@@ -723,7 +782,7 @@ export function Connections({
                   <DropdownMenuTrigger asChild>
                     <Button
                       variant="secondary"
-                      size="icon-sm"
+                      size="icon"
                       aria-label={"更多操作 · " + r.name}
                     >
                       <MoreHorizontal size={16} />
@@ -930,7 +989,7 @@ export function Connections({
           await refresh();
         }}
       />
-    </div>
+    </ResourcesShell>
   );
 }
 function ConnectionForm({
@@ -1273,9 +1332,11 @@ function ConnectionForm({
 export function Memories({
   data,
   refresh,
+  navigate,
 }: {
   data: Bootstrap;
   refresh: () => Promise<void>;
+  navigate: (v: string, id?: string) => void;
 }) {
   const [edit, setEdit] = useState<Resource | null | undefined>(undefined),
     [remove, setRemove] = useState<Resource | null>(null),
@@ -1290,16 +1351,17 @@ export function Memories({
   ).length;
   const canEdit = data.workspace.role !== "viewer";
   return (
-    <div className="page">
-      <PageTitle
-        title="记忆管理"
-        description="沉淀长期业务事实，让 Agent 在后续任务中保留上下文。"
-      >
+    <ResourcesShell
+      view="memory"
+      navigate={navigate}
+      data={data}
+      action={
         <Button disabled={!canEdit} onClick={() => setEdit(null)}>
           <Plus size={16} />
           添加记忆
         </Button>
-      </PageTitle>
+      }
+    >
       <div className="section-bar">
         <div className="notice-inline">
           工作空间记忆可被当前租户的 Agent 使用；专属记忆仅对指定 Agent 生效。
@@ -1358,7 +1420,7 @@ export function Memories({
                 {canEdit && (
                   <div className="actions">
                     <Button
-                      size="icon-sm"
+                      size="icon"
                       variant="ghost"
                       aria-label={"编辑 " + m.name}
                       onClick={() => setEdit(m)}
@@ -1366,7 +1428,7 @@ export function Memories({
                       <Pencil size={14} />
                     </Button>
                     <Button
-                      size="icon-sm"
+                      size="icon"
                       variant="ghost"
                       aria-label={"删除 " + m.name}
                       onClick={() => setRemove(m)}
@@ -1432,7 +1494,7 @@ export function Memories({
           await refresh();
         }}
       />
-    </div>
+    </ResourcesShell>
   );
 }
 function MemoryForm({

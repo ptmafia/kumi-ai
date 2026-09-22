@@ -12,6 +12,7 @@ import {
   Play,
   Trash2,
   Check,
+  PenLine,
   ExternalLink,
   AlertTriangle,
   type LucideIcon,
@@ -28,7 +29,16 @@ import {
   CardTitle,
   CardContent,
 } from "@/components/ui/card";
-import { Button, Field, Pick, Submit, Notice, Empty, Confirm } from "./common";
+import {
+  Button,
+  Field,
+  Pick,
+  Submit,
+  Notice,
+  Empty,
+  Confirm,
+  time,
+} from "./common";
 import { post, put, del } from "@/api";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -137,6 +147,17 @@ export default function AgentEditor({
   const set = (key: keyof AgentConfig, value: any) =>
     setConfig((c) => ({ ...c, [key]: value }));
   const list = (kind: string) => data.resources.filter((r) => r.kind === kind);
+  // 左侧分区导航右侧的计数（设计稿有），全部从当前表单值派生
+  const sectionCount = (value: string) =>
+    value === "skills"
+      ? config.skillIds.length
+      : value === "tools"
+        ? config.toolIds.length + config.mcpIds.length
+        : value === "agents"
+          ? config.subAgentIds.length
+          : value === "approvals"
+            ? (config.autoApprove || []).length
+            : 0;
   const toggle = (
     key: "skillIds" | "toolIds" | "mcpIds" | "subAgentIds",
     id: string,
@@ -211,9 +232,29 @@ export default function AgentEditor({
           >
             <ArrowLeft size={19} />
           </Button>
-          <div>
-            <h1>{original ? "配置 Agent" : "创建 Agent"}</h1>
-            <p>定义职责，连接能力，让 Agent 按你的方式工作。</p>
+          {/* 设计稿的 Agent 配置顶栏是「正在编辑的 Agent 名（16/600）+ 状态
+              徽章 + 保存信息」，不是通用的页面大标题 + 一句说明。 */}
+          <div className="editor-heading">
+            <h1>
+              {original ? name || "未命名 Agent" : "创建 Agent"}
+            </h1>
+            {original && (
+              <Badge
+                variant={config.status === "ready" ? "success" : "secondary"}
+              >
+                {config.status === "ready" ? (
+                  <Check size={12} />
+                ) : (
+                  <PenLine size={12} />
+                )}
+                {config.status === "ready" ? "已就绪" : "草稿"}
+              </Badge>
+            )}
+            <p>
+              {original
+                ? "上次保存 " + time(original.updatedAt)
+                : "定义职责，连接能力，让 Agent 按你的方式工作。"}
+            </p>
           </div>
         </div>
         <div className="actions">
@@ -257,22 +298,29 @@ export default function AgentEditor({
                 key={value}
                 onClick={() => setTab(value)}
                 aria-current={active ? "page" : undefined}
+                // 设计稿的分区导航是 32px 行高、13px 文字、8px 圆角
                 className={cn(
-                  "flex shrink-0 items-center gap-2 rounded-md px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring lg:w-full",
+                  "flex h-[32px] shrink-0 items-center gap-2 rounded-lg px-[10px] text-left transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring lg:w-full",
                   active
                     ? "bg-foreground/[0.08]"
                     : "text-muted-foreground hover:bg-foreground/[0.08]",
                 )}
               >
-                <Icon size={15} className="shrink-0" />
+                <Icon size={16} className="shrink-0" />
                 <span
                   className={cn(
-                    "text-sm",
-                    active ? "font-semibold text-foreground" : "font-normal",
+                    "text-xs",
+                    active ? "font-medium text-foreground" : "font-normal",
                   )}
                 >
                   {label}
                 </span>
+                {/* 设计稿在分区名右侧带一个已配置数量的计数，12px 次要色 */}
+                {sectionCount(value) > 0 && (
+                  <span className="ml-auto text-[12px] leading-4 text-subtle-foreground">
+                    {sectionCount(value)}
+                  </span>
+                )}
               </button>
             );
           })}

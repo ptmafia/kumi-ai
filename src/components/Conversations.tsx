@@ -15,9 +15,12 @@ import {
   Trash2,
   Pencil,
   Check,
+  FlaskConical,
   AlertCircle,
   AlertTriangle,
   Menu,
+  Search,
+  Sparkles,
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -95,6 +98,7 @@ export default function Conversations({
       data.resources.find((r) => r.kind === "agent")?.id || "",
     ),
     [showArchived, setShowArchived] = useState(false),
+    [query, setQuery] = useState(""),
     [rename, setRename] = useState(false),
     [title, setTitle] = useState(""),
     [confirm, setConfirm] = useState(false),
@@ -107,9 +111,16 @@ export default function Conversations({
     [notes, setNotes] = useState<string[]>([]);
   const canEdit = data.workspace.role !== "viewer";
   const agent = data.resources.find((r) => r.id === session?.agentId);
-  const list = data.sessions.filter((s) =>
-    showArchived ? !!s.archived : !s.archived,
-  );
+  const needle = query.trim().toLowerCase();
+  const list = data.sessions
+    .filter((s) => (showArchived ? !!s.archived : !s.archived))
+    .filter((s) => !needle || s.name.toLowerCase().includes(needle));
+  // 设计稿的会话栏按时间分组（「今天」/「更早」），不是一条平铺的列表。
+  const dayStart = new Date().setHours(0, 0, 0, 0);
+  const groups = [
+    { label: "今天", items: list.filter((s) => s.updatedAt >= dayStart) },
+    { label: "更早", items: list.filter((s) => s.updatedAt < dayStart) },
+  ].filter((g) => g.items.length);
   const load = async () => {
     if (!sessionId) return;
     const r = await api("/sessions/" + sessionId);
@@ -332,9 +343,10 @@ export default function Conversations({
   const sessionList = (
     <>
       <div className="session-rail-head">
+        {/* 设计稿里「新建会话」是会话栏唯一的主操作，用深色 primary；
+            secondary（白底描边）会让它在灰底上退成一个次要按钮。 */}
         <Button
           className="w-full"
-          variant="secondary"
           disabled={!canEdit}
           onClick={() => setNewOpen(true)}
         >
@@ -395,12 +407,28 @@ export default function Conversations({
           </button>
         </div>
       </div>
+      {/* 设计稿的会话栏自带一个 32px 搜索框（图标 + 输入），不是只有列表 */}
+      <div className="session-search">
+        <Search size={16} aria-hidden />
+        <input
+          type="search"
+          aria-label="搜索会话"
+          placeholder="搜索会话"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+      </div>
       <div className="session-list">
-        {list.map((s) => (
+        {groups.map((g) => (
+          <div key={g.label} className="session-group">
+            <div className="session-group-label">{g.label}</div>
+            {g.items.map((s) => (
           <button
             className={cn(
               "session-item group relative overflow-hidden rounded-md transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
-              s.id === sessionId && "bg-muted",
+              // 选中态是"在原底色上叠中性 8%"（--accent），不是 bg-muted：
+              // 会话栏本身就是 muted 灰底，用 bg-muted 会和底色同色而消失。
+              s.id === sessionId && "bg-accent",
             )}
             key={s.id}
             onClick={() => chooseSession(s.id)}
@@ -421,25 +449,32 @@ export default function Conversations({
               <strong
                 className={s.id === sessionId ? "font-semibold" : "font-normal"}
               >
-                {s.activeRun && (
-                  <Spinner
-                    className="mr-1 inline-block size-[12px]"
-                    label="运行中"
-                  />
-                )}
+                {/* 设计稿用一个 6px 的品牌绿圆点标运行中；颜色不单独承载
+                    含义——次要行同时写出「运行中」三个字。 */}
+                {s.activeRun && <span className="session-dot" aria-hidden />}
                 {s.name}
               </strong>
               <small>
-                {data.resources.find((a) => a.id === s.agentId)?.name} ·{" "}
-                {time(s.updatedAt)}
+                {s.activeRun
+                  ? "运行中"
+                  : data.resources.find((a) => a.id === s.agentId)?.name}{" "}
+                · {time(s.updatedAt)}
               </small>
             </span>
           </button>
+            ))}
+          </div>
         ))}
         {!list.length && (
           <Empty
             compact
-            title={showArchived ? "没有已归档会话" : "还没有会话"}
+            title={
+              needle
+                ? "没有匹配的会话"
+                : showArchived
+                  ? "没有已归档会话"
+                  : "还没有会话"
+            }
           />
         )}
       </div>
@@ -460,28 +495,36 @@ export default function Conversations({
             >
               <Menu size={18} />
             </Button>
-            <div className={"agent-icon " + (agent?.data.color || "")}>
-              <Bot size={21} />
-            </div>
-            <div className="min-w-0">
+            {/* 设计稿的会话顶栏只有标题 + Agent 名 + 状态徽章 + 操作，
+                没有 Agent 图标块 */}
+            <div className="chat-head-title min-w-0">
               <h2>{session?.name || "开始新的会话"}</h2>
               <p>
                 {agent?.name || "选择一个 Agent 开始任务"}
-                {agent && (
-                  <>
-                    {" "}
-                    ·{" "}
-                    {agent.data.providerId === "demo" ? "演示模式" : "真实模型"}
-                    {session?.archived ? " · 已归档" : ""}
-                  </>
-                )}
+                {agent && session?.archived ? " · 已归档" : ""}
               </p>
             </div>
+            {/* 运行模式按设计稿是徽章，不是标题下那行灰字里的一段：状态要
+                「图标 + 文字 + 颜色」三重编码，拿掉颜色信息仍在。 */}
+            {agent && (
+              <Badge
+                variant={
+                  agent.data.providerId === "demo" ? "secondary" : "success"
+                }
+              >
+                {agent.data.providerId === "demo" ? (
+                  <FlaskConical size={12} />
+                ) : (
+                  <Check size={12} />
+                )}
+                {agent.data.providerId === "demo" ? "演示模式" : "真实模型"}
+              </Badge>
+            )}
             {session && (
-              <div className="actions ml-auto">
+              <div className="actions chat-head-actions">
                 <Button
                   variant="ghost"
-                  size="icon-sm"
+                  size="icon"
                   aria-label="导出会话"
                   onClick={() =>
                     download(
@@ -494,7 +537,7 @@ export default function Conversations({
                 </Button>
                 <Button
                   variant="ghost"
-                  size="icon-sm"
+                  size="icon"
                   aria-label="重命名会话"
                   disabled={!canEdit}
                   onClick={() => {
@@ -506,7 +549,7 @@ export default function Conversations({
                 </Button>
                 <Button
                   variant="ghost"
-                  size="icon-sm"
+                  size="icon"
                   aria-label={session.archived ? "取消归档" : "归档会话"}
                   disabled={!canEdit || !!activeRun}
                   onClick={async () => {
@@ -526,7 +569,7 @@ export default function Conversations({
                 </Button>
                 <Button
                   variant="ghost"
-                  size="icon-sm"
+                  size="icon"
                   aria-label="删除会话"
                   disabled={!canEdit || !!activeRun}
                   onClick={() => setConfirm(true)}
@@ -603,12 +646,15 @@ export default function Conversations({
                               hits (font shorthand also resets font-size /
                               line-height, not just weight) — text-align
                               (text-left) is unaffected so it stays here. */}
-                          <CollapsibleTrigger className="group flex w-full items-center gap-2 rounded-md border px-3 py-2.5 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
+                          {/* 这里原本带 `rounded-md border`：Tailwind v4 的裸
+                              `border` 只设宽度，颜色取 currentColor，于是描出
+                              一圈近黑边框，套在 .tool-event 自己的浅灰边框里成
+                              了双层框。外框由 .tool-event 提供，触发器不再自带
+                              边框与圆角。 */}
+                          <CollapsibleTrigger className="group flex w-full items-center gap-2 px-3 py-2.5 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
                             <Wrench size={13} />
-                            <span className="text-sm">
-                              {toolLabel(m.data.toolName)}
-                            </span>
-                            <span className="ml-auto text-xs text-muted-foreground">
+                            <span>{toolLabel(m.data.toolName)}</span>
+                            <span className="tool-event-status">
                               {m.data.isError ? "失败 / 被阻止" : "已完成"}
                             </span>
                             <ChevronRight
@@ -623,12 +669,18 @@ export default function Conversations({
                       </MessageScrollerItem>
                     ) : m.content ? (
                       <MessageScrollerItem key={m.id}>
-                        <Message align={m.role === "user" ? "end" : "start"}>
-                          <MessageAvatar>
+                        {/* 设计稿里两种消息都是左对齐、头像在左：用户消息
+                            靠"灰底气泡"区分，不是靠换边。 */}
+                        <Message align="start">
+                          <MessageAvatar
+                            className={
+                              m.role === "user" ? undefined : "avatar-ai"
+                            }
+                          >
                             {m.role === "user" ? (
                               data.user.name[0]
                             ) : (
-                              <Bot size={16} />
+                              <Sparkles size={15} />
                             )}
                           </MessageAvatar>
                           <MessageContent>
@@ -641,7 +693,7 @@ export default function Conversations({
                               </span>
                             </MessageHeader>
                             {m.role === "user" ? (
-                              <Bubble variant="muted" align="end">
+                              <Bubble variant="muted" align="start">
                                 <BubbleContent className="whitespace-pre-wrap">
                                   {m.content}
                                 </BubbleContent>
@@ -662,12 +714,12 @@ export default function Conversations({
                     .filter((t: any) => t.status === "running")
                     .map((t: any) => (
                       <MessageScrollerItem key={t.callId}>
-                        <div className="tool-event flex items-center gap-2 rounded-md border px-3 py-2.5 text-sm">
+                        {/* 同上：边框与圆角由 .tool-event 提供，裸 `border`
+                            会描出 currentColor 的近黑边。 */}
+                        <div className="tool-event flex items-center gap-2 px-3 py-2.5">
                           <Spinner className="size-[13px]" label="执行中" />
                           {t.name}
-                          <span className="ml-auto text-xs text-muted-foreground">
-                            执行中
-                          </span>
+                          <span className="tool-event-status">执行中</span>
                         </div>
                       </MessageScrollerItem>
                     ))}
@@ -693,16 +745,15 @@ export default function Conversations({
                     return (
                       <MessageScrollerItem key={p.actionId}>
                         <Card className="approval-card overflow-hidden">
-                          {/* Project has no dark mode (no .dark class, no
-                              data-theme switch, no @custom-variant dark) —
-                              Tailwind's dark: falls back to the OS media
-                              query, so a themed header would silently go
-                              near-black while the rest of the page stays
-                              light. Warning semantics come from the icon +
-                              wording, not a color-only accent. */}
-                          <CardHeader className="flex-row items-center gap-2 space-y-0 bg-muted py-3">
+                          {/* 头部的警示底与图标色在 style.css 的
+                              .approval-card 里给（设计稿是橙 6% 的一层淡底，
+                              不是中性灰）。项目没有 dark mode，所以不用
+                              Tailwind 的 dark: 变体——它会退到系统媒体查询，
+                              让这块在浅色页面里独自变近黑。语义仍由图标 +
+                              措辞承担，颜色只是第三重。 */}
+                          <CardHeader className="flex-row items-center gap-2 space-y-0 py-3">
                             <AlertCircle size={17} />
-                            <CardTitle className="text-sm">确认工具调用</CardTitle>
+                            <CardTitle className="text-xs">确认工具调用</CardTitle>
                           </CardHeader>
                           <CardContent className="flex flex-col gap-3 pt-4">
                             <p className="m-0 font-medium">{p.name}</p>
@@ -817,13 +868,12 @@ export default function Conversations({
           )}
           {session && (
             <div className="composer">
-              {/* Not named "composer-box": that selector's leftover
-                  ".composer-box textarea" rule in style.css (out of this
-                  task's editable scope) would collapse the library
-                  Textarea's own padding to 2px/4px. Same 12px padding is
-                  reproduced inline instead so the field keeps its default
-                  border + focus ring at full size. */}
-              <div className="mx-auto flex max-w-[760px] flex-col p-[12px]">
+              {/* 设计稿的输入区是"一张 12px 圆角的卡片，里面是无边框的
+                  textarea + 底部一行"，而不是"一个带边框的 textarea 外加
+                  下面一排按钮"。边框、圆角、focus 态都由 .composer-shell
+                  供给（见 style.css）。不叫 .composer-box：那个旧选择器
+                  残留的 ".composer-box textarea" 会把内边距压成 2px/4px。 */}
+              <div className="composer-shell">
                 <Textarea
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
@@ -857,8 +907,8 @@ export default function Conversations({
                       : "Enter 发送 · Shift + Enter 换行"}
                   </span>
                   <ButtonGroup>
+                    {/* 设计稿的发送按钮是 32px 主控件档，不是 24px */}
                     <Button
-                      size="sm"
                       variant={primary.variant}
                       onClick={primary.run}
                       disabled={primary.disabled}
@@ -876,7 +926,6 @@ export default function Conversations({
                         <DropdownMenuTrigger asChild>
                           <Button
                             type="button"
-                            size="sm"
                             variant={primary.variant}
                             aria-label="其他发送方式"
                             aria-expanded={menuOpen}

@@ -42,13 +42,15 @@ import Settings from "@/components/Settings";
 import { api, post, setWorkspace, workspaceId } from "./api";
 import type { Bootstrap } from "../shared/types";
 
+// 设计稿把工具 / MCP / Skills / 记忆合成一张「连接与资源」页（页内用 Tab
+// 切换），所以导航里也是一个入口，不再是四条。四个路由都还在，深链接与
+// Dashboard 的跳转不受影响；resourceViews 用来让这一条在其中任意一个路由下
+// 都保持选中。
+const resourceViews = ["tools", "mcp", "skills", "memory"];
 const nav = [
   { key: "agents", label: "Agent 构建", icon: Bot },
   { key: "sessions", label: "会话管理", icon: MessageSquare },
-  { key: "skills", label: "Agent Skills", icon: BookOpen },
-  { key: "tools", label: "工具集成", icon: Wrench },
-  { key: "mcp", label: "MCP 连接", icon: Plug },
-  { key: "memory", label: "记忆管理", icon: Brain },
+  { key: "tools", label: "连接与资源", icon: Plug },
 ];
 export default function App() {
   const [data, setData] = useState<Bootstrap | null>(null),
@@ -145,7 +147,11 @@ export default function App() {
       ? "Agent 配置"
       : view === "settings"
         ? "模型与设置"
-        : nav.find((x) => x.key === view)?.label || "Agent 构建";
+        : // 四个资源路由共用一条导航项，nav 里只有 "tools" 一条，所以
+          // 其余三个要显式落到同一个标签上，否则会掉进兜底值。
+          resourceViews.includes(view)
+          ? "连接与资源"
+          : nav.find((x) => x.key === view)?.label || "Agent 构建";
   return (
     <SidebarProvider
       style={{ "--sidebar-width": "236px" } as React.CSSProperties}
@@ -184,7 +190,9 @@ export default function App() {
               <NavigationButton
                 key={n.key}
                 active={
-                  view === n.key || (view === "agent" && n.key === "agents")
+                  view === n.key ||
+                  (view === "agent" && n.key === "agents") ||
+                  (n.key === "tools" && resourceViews.includes(view))
                 }
                 onClick={() => navigate(n.key)}
               >
@@ -277,16 +285,17 @@ export default function App() {
             run={start}
           />
         ) : view === "skills" ? (
-          <Skills data={data} refresh={refresh} />
+          <Skills data={data} refresh={refresh} navigate={navigate} />
         ) : view === "tools" || view === "mcp" ? (
           <Connections
             key={view + data.workspace.id}
             kind={view === "tools" ? "tool" : "mcp"}
             data={data}
             refresh={refresh}
+            navigate={navigate}
           />
         ) : view === "memory" ? (
-          <Memories data={data} refresh={refresh} />
+          <Memories data={data} refresh={refresh} navigate={navigate} />
         ) : view === "settings" ? (
           <Settings key={data.workspace.id} data={data} refresh={refresh} />
         ) : (

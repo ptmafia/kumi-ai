@@ -26,6 +26,10 @@
   --secondary-foreground: rgb(16 28 31 / 0.9);
   --muted: #f3f4f4; /* --ptx-bg-secondary */
   --muted-foreground: rgb(16 28 31 / 0.7); /* --ptx-text-standard */
+  /* 设计稿的灰阶第三档「次要 40%」——时间戳、辅助说明、地址、占位符。
+     --muted-foreground(70%) 是正文档，两者在设计稿里是分开的两级；此前
+     项目只有 70% 一档，导致消息头的名字与时间、资源名与描述都挤在同一级。 */
+  --subtle-foreground: rgb(16 28 31 / 0.4); /* --ptx-text-weak */
   --accent: rgb(16 28 31 / 0.08); /* --ptx-interaction-hover */
   --accent-foreground: rgb(16 28 31 / 0.9);
   --destructive: #cf3e3f; /* --ptx-bg-danger-standard (red-600) */
@@ -67,6 +71,7 @@
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
+  --color-subtle-foreground: var(--subtle-foreground);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
@@ -231,6 +236,31 @@ p {
   display: block;
   margin-top: 4px;
 }
+/* 徽章按设计稿的规格：6px 圆角、20px 高、12/16、字重 500、内边距 6px。
+   库自己的 Badge 是药丸形（rounded-full）、13px、字重 600、26px 高——它是
+   "按 token 手写"的设计稿与组件库实现之间唯一一处真正对不上的地方，这里
+   以设计稿为准。选择器匹配 Badge 基类里那组独有的组合（rounded-full +
+   px-[10px] + text-xs），三段属性选择器同时用来打平库的三重类名特异性。 */
+[class*="ptx-rounded-full"][class*="ptx-px-[10px]"][class*="ptx-text-xs"] {
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  gap: 4px;
+}
+/* 全局导航栏的面：库 Sidebar 的底色来自它私有的 --ptx-sidebar（白），而
+   --ptx-* 命名空间业务侧不允许占用（只有 --ptx-host-* 开放，且没有颜色项），
+   所以只能用选择器覆盖。三段属性选择器是为了打平库 `.ptx-bg-sidebar` 的
+   三重类名特异性 (0,3,0)——同 message-header 那处的手法。
+   层次：外壳灰（导航栏 + 会话栏同为次级面）→ 内容白（对话区 / 各屏正文），
+   靠 1px 分隔线区分两栏。此前导航栏是全透明且无边框，在宽屏上和右侧留白
+   连成一整片白，导航项像浮在空白里。 */
+div[class*="ptx-bg-sidebar"][class*="ptx-h-full"][class*="ptx-flex-col"] {
+  background: var(--muted);
+  border-right: 1px solid var(--border);
+}
 .topbar {
   height: 72px;
   display: flex;
@@ -283,12 +313,13 @@ p {
 }
 .page-title h1 {
   margin: 0 0 8px;
-  /* B2: Tailwind Preflight resets h1..h6 to font-size:inherit/font-weight:
+  /* Tailwind Preflight resets h1..h6 to font-size:inherit/font-weight:
      inherit, so without this the page title collapsed to the body's 16px/
-     400. Size/weight from the PT type scale (28/40), not the pre-Task-4
-     baseline's 650/-0.65px letter-spacing. */
-  font-size: 28px;
-  line-height: 40px;
+     400. 24/36 is the step the design boards actually use for a page title
+     (Resources.dc.html); 28/40 is a legal step of the scale but appears
+     nowhere in the boards, which is how it drifted in. */
+  font-size: 24px;
+  line-height: 36px;
   font-weight: 600;
 }
 .page-title p {
@@ -296,6 +327,26 @@ p {
   font-size: 14px;
   line-height: 20px;
   color: var(--muted-foreground);
+}
+/* Agent 配置屏的顶栏在设计稿里是编辑器形态：Agent 名 16/600 与状态徽章、
+   保存信息排在同一行 baseline 上，不是 24/36 的页面大标题加一句说明。 */
+.editor-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.editor-title .editor-heading h1 {
+  margin: 0;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+}
+.editor-title .editor-heading p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--subtle-foreground);
 }
 .actions {
   display: flex;
@@ -684,33 +735,94 @@ p {
   flex-direction: column;
   gap: 14px;
 }
+/* 「连接与资源」页的下划线 Tab：36px 高，激活态是文字加重 + 一条 2px 的
+   底线（inset 阴影当下划线用，不是投影，所以不违反"卡片与控件不加阴影"），
+   计数跟在标签后面，用更弱的一档灰。 */
+.resource-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--border);
+}
+.resource-tabs button {
+  height: 36px;
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: none;
+  background: transparent;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--subtle-foreground);
+  transition: color 0.12s;
+}
+.resource-tabs button:hover {
+  color: var(--muted-foreground);
+}
+.resource-tabs button.is-active {
+  font-weight: 600;
+  color: var(--foreground);
+  box-shadow: inset 0 -2px 0 var(--foreground);
+}
+.resource-tabs button span {
+  font-weight: 400;
+  color: var(--subtle-foreground);
+}
+/* 资源行在设计稿里是一张独立卡片（1px 边框 + 10px 圆角 + 白底，无阴影），
+   Task 4 的 style.css 瘦身把整套观感当成"手抄 shadcn 的残留"删掉了，只留下
+   flex/gap/padding，于是三屏的资源行都退化成裸文本。hover 按规范叠中性层 +
+   加深边框，不用阴影表达浮起。 */
 .resource-row {
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 20px 22px;
+  gap: 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+  transition:
+    border-color 0.12s,
+    background 0.12s;
+}
+.resource-row + .resource-row {
+  margin-top: 10px;
+}
+.resource-row:hover {
+  border-color: rgb(16 28 31 / 0.2);
+  background: rgb(16 28 31 / 0.02);
 }
 .resource-info {
   flex: 1;
   min-width: 0;
 }
 .resource-info h3 {
-  margin: 0 0 7px;
+  margin: 0 0 4px;
   overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
 }
 .resource-info p {
   margin: 0;
   overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--muted-foreground);
 }
 .resource-info .tags {
-  margin-top: 10px;
+  margin-top: 6px;
 }
 .resource-mark {
-  width: 43px;
-  height: 43px;
+  width: 36px;
+  height: 36px;
   display: grid;
   place-items: center;
   flex-shrink: 0;
+  border-radius: 8px;
+  background: var(--muted);
 }
 .code {
   padding: 16px;
@@ -757,48 +869,114 @@ p {
   margin-top: 20px;
   padding-top: 10px;
 }
+/* 会话屏是"外壳 + 三栏"，不是文档型页面：`.page` 的 max-width 居中会在超宽
+   屏上把整块内容推离导航栏（实测 2560 下裂开 252px 的空白带，1440 下因为
+   没触发上限所以看不出来）。三栏铺满整幅宽度，可读行宽由消息流自己的
+   760px 负责，与设计稿一致。 */
 .chat-page {
-  max-width: 1800px;
-  padding: 27px 30px;
+  max-width: none;
+  padding: 0;
 }
 .chat-layout {
   display: grid;
-  grid-template-columns: 250px minmax(0, 1fr);
-  height: calc(100svh - 126px);
+  grid-template-columns: 260px minmax(0, 1fr);
+  /* 只减 topbar 的 72px：.chat-page 不再有上下 padding */
+  height: calc(100svh - 72px);
   min-height: 580px;
   overflow: hidden;
 }
+/* 设计稿的会话栏是次级面 #F3F4F4 配一条右分隔线，与右侧白色对话区分开；
+   Task 4 删观感时把底色和分隔线一起删了，两栏于是糊成一片白。 */
 .session-rail {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
+  background: var(--muted);
+  border-right: 1px solid var(--border);
 }
 .session-rail-head {
-  padding: 18px 15px 10px;
+  padding: 16px 16px 12px;
 }
 .session-filter {
   display: flex;
   gap: 16px;
-  padding: 19px 4px 5px;
+  padding: 12px 4px 0;
+}
+/* 设计稿的会话栏搜索框：32px 高、8px 圆角、白底描边，图标在左 */
+.session-search {
+  margin: 0 16px 8px;
+  height: 32px;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background);
+}
+.session-search svg {
+  color: var(--subtle-foreground);
+}
+.session-search input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--muted-foreground);
+}
+.session-search input::placeholder {
+  color: var(--subtle-foreground);
+}
+.session-search input::-webkit-search-cancel-button {
+  cursor: pointer;
 }
 .session-list {
-  padding: 9px;
+  padding: 8px;
+}
+.session-group + .session-group {
+  margin-top: 12px;
+}
+.session-group-label {
+  padding: 8px 8px 4px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--subtle-foreground);
+}
+/* 运行中的 6px 品牌绿圆点（次要行同时写出「运行中」，颜色不单独承载含义） */
+.session-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 9999px;
+  background: var(--chart-1);
+  vertical-align: middle;
 }
 .session-item {
   width: 100%;
   text-align: left;
-  padding: 13px 11px;
-  margin-bottom: 3px;
+  padding: 8px;
+  margin-bottom: 1px;
 }
 .session-item strong {
   display: block;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
 }
 .session-item small {
   display: block;
-  margin-top: 6px;
+  margin-top: 3px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--subtle-foreground);
 }
 .chat-main {
   display: flex;
@@ -806,15 +984,29 @@ p {
   min-width: 0;
   overflow: hidden;
 }
+/* 设计稿的会话顶栏是 56px 高的一条，标题与 Agent 名在同一行 baseline 对齐，
+   下边一条分隔线；此前是 78px 双行 + 43px 大图标，比设计稿高出近一半。 */
 .chat-head {
-  padding: 17px 22px;
+  padding: 0 20px;
   display: flex;
-  gap: 12px;
+  gap: 10px;
   align-items: center;
-  min-height: 78px;
+  min-height: 56px;
+  border-bottom: 1px solid var(--border);
+}
+.chat-head .agent-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+}
+.chat-head-title {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex: 1;
 }
 .chat-head h2 {
-  margin: 0 0 5px;
+  margin: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -824,9 +1016,16 @@ p {
 }
 .chat-head p {
   margin: 0;
+  flex: none;
+  white-space: nowrap;
   font-size: 12px;
   line-height: 16px;
-  color: var(--muted-foreground);
+  color: var(--subtle-foreground);
+}
+/* 徽章与操作按钮之间的分隔竖线（设计稿 1px × 20px） */
+.chat-head-actions {
+  padding-left: 10px;
+  border-left: 1px solid var(--border);
 }
 .chat-body {
   flex: 1;
@@ -894,13 +1093,28 @@ p {
 .markdown {
   overflow-wrap: anywhere;
 }
+/* 设计稿的 Agent 正文是 14/22；Tailwind Preflight 把 h1..h6 重置成
+   font-size/weight: inherit，所以回复里的 Markdown 小标题此前与正文
+   完全同字号同字重，读不出层级。 */
 .markdown p {
   margin: 0 0 13px;
+  line-height: 22px;
 }
 .markdown h1,
 .markdown h2,
 .markdown h3 {
   margin: 19px 0 10px;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+.markdown h1 {
+  font-size: 16px;
+  line-height: 24px;
+}
+.markdown li {
+  line-height: 22px;
 }
 .markdown ul,
 .markdown ol {
@@ -929,6 +1143,40 @@ p {
 .markdown a {
   text-decoration: underline;
 }
+/* 库的 MessageHeader 把发言人与时间戳压成同一档（13/500 的同一个灰），
+   设计稿是两档：名字 13/600 强调色，时间 12/16 次要色。库组件不吃外部的
+   观感 className（与 .tool-event 同一情况），所以这里用普通规则供给。 */
+/* 选择器为什么要凑够三段：库把自己的工具类重复三次编译
+   （`.ptx-font-medium.ptx-font-medium.ptx-font-medium{font-weight:500}`）来
+   把特异性顶到 (0,3,0)，好让外部覆盖不掉。项目样式表排在库之后，所以打平
+   (0,3,0) 即可胜出，不必动用 !important；少一段就会被库盖回去。 */
+[data-slot="message"][data-align] [data-slot="message-header"] {
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+[data-slot="message"][data-align] [data-slot="message-header"] > span {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 400;
+  color: var(--subtle-foreground);
+}
+/* 库的头像是 w-fit + min-w-[32px] 且不设高度，装一个字母或 16px 图标时
+   高度塌到 16~20px，渲染成一条扁圆角而不是圆形头像。设计稿是 28×28 圆。 */
+/* Agent 头像用设计稿的 AI 色（紫）底 + 同色图标，与用户头像的中性底区分 */
+[data-slot="message"][data-align] [data-slot="message-avatar"].avatar-ai {
+  background: color-mix(in srgb, var(--chart-5) 12%, transparent);
+  color: var(--chart-5);
+}
+[data-slot="message"][data-align] [data-slot="message-avatar"] {
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  /* 库把头像 self-end 贴在气泡底边（适合纯气泡式聊天）；设计稿里头像与
+     发言人那一行顶对齐，长回复时才不会掉到几百像素以下的末尾。 */
+  align-self: flex-start;
+}
 .tool-event {
   margin: 8px 0 14px;
   overflow: hidden;
@@ -941,7 +1189,10 @@ p {
      a tool-call entry to read as a distinct card instead of bare text.
      No box-shadow (cards/controls don't get shadows in this system). */
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  /* 设计稿里工具卡/审批卡是 10px 圆角（卡片与弹窗档），并从 Agent 头像的
+     文本列起算左缩进 40px，让它读作"这条回复里发生的事"而不是另一条消息。 */
+  border-radius: 10px;
+  margin-left: 40px;
 }
 .tool-event summary {
   padding: 10px 12px;
@@ -949,6 +1200,17 @@ p {
   display: flex;
   gap: 8px;
   align-items: center;
+}
+/* 工具卡在设计稿里是 13px 的行 + 12px 次要色的状态，整条 40px 高 */
+.tool-event {
+  font-size: 13px;
+  line-height: 20px;
+}
+.tool-event-status {
+  margin-left: auto;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--subtle-foreground);
 }
 .tool-event pre {
   margin: 0;
@@ -960,7 +1222,34 @@ p {
   overflow-wrap: anywhere;
 }
 .composer {
-  padding: 16px 23px;
+  padding: 0 24px 16px;
+}
+/* 输入区外壳：设计稿是一张 12px 圆角卡片，textarea 嵌在里面且自身无边框 */
+.composer-shell {
+  margin: 0 auto;
+  max-width: 760px;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 12px 8px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  transition: border-color 0.12s;
+}
+.composer-shell:focus-within {
+  border-color: var(--ring);
+}
+/* 三段选择器打平库 Textarea 自己的三重类名（同 message-header 那处） */
+.composer-shell textarea[class*="ptx-border"][class*="ptx-rounded"] {
+  border: none;
+  background: transparent;
+  padding: 0;
+  min-height: 46px;
+  resize: none;
+  font-size: 14px;
+  line-height: 22px;
+  box-shadow: none;
+  outline: none;
 }
 .composer-box {
   padding: 12px;
@@ -986,13 +1275,21 @@ p {
   line-height: 16px;
   color: var(--muted-foreground);
 }
+/* 设计稿的状态条：12/16 次要色，各段之间用 1px 竖线分隔 */
 .run-bar {
   display: flex;
-  gap: 14px;
+  align-items: center;
+  gap: 10px;
   flex-wrap: wrap;
-  margin-top: 9px;
+  margin-top: 8px;
+  padding: 0 2px;
   font-size: 12px;
-  color: var(--muted-foreground);
+  line-height: 16px;
+  color: var(--subtle-foreground);
+}
+.run-bar span + span {
+  padding-left: 10px;
+  border-left: 1px solid var(--border);
 }
 .thinking {
   display: flex;
@@ -1014,6 +1311,18 @@ p {
 .approval-card {
   padding: 19px;
   margin: 14px 0;
+  /* 与工具卡同一缩进与圆角：都是"这条回复里发生的事" */
+  margin-left: 40px;
+  border-radius: 10px;
+}
+/* 设计稿的审批卡头部是一层很淡的警示底（橙 6%），配警示色图标 —— 颜色只是
+   第三重编码，图标与"确认工具调用"的措辞本身已经说清了状态。 */
+.approval-card [data-slot="card-header"] {
+  background: rgb(255 144 59 / 0.06);
+  border-bottom: 1px solid var(--border);
+}
+.approval-card [data-slot="card-header"] > svg {
+  color: var(--chart-3);
 }
 .approval-card p {
   margin: 10px 0;
@@ -1141,6 +1450,11 @@ p {
 @media (min-width: 1700px) {
   .page {
     padding: 40px 48px;
+  }
+  /* 会话屏是铺满的三栏外壳，不吃这层宽屏内边距（否则整块内容会离开
+     导航栏 48px，在 1920+ 上重新裂出一条空白带） */
+  .chat-page {
+    padding: 0;
   }
   .agent-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));

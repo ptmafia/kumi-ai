@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, symlinkSync, mkdirSync } from "node:fs";
+import { mkdtempSync, symlinkSync, mkdirSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, dirname, resolve, sep } from "node:path";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-fs-"));
 const { createLocalFileSystem } = await import("../server/studio/filesystem");
@@ -110,4 +110,45 @@ test("符号链接穿越根目录被拒绝（即便文本路径本身不含 ..�
     BACKGROUND_CONTEXT,
   );
   assert.equal(w.ok, false, "经符号链接指向根目录之外的写入必须被拒绝");
+});
+
+test("createTempDir 的 prefix 含 '..' 时不能越界（且不能在 root 之外真的建出目录）", async () => {
+  // 用一个独立的 root，这样才能精确地对"root 之外"的目录做前后快照对比，
+  // 不受共享 root 上其它用例的干扰。
+  const tempRoot = mkdtempSync(join(tmpdir(), "pi-fs-tempdir-esc-"));
+  const testFs = createLocalFileSystem(tempRoot);
+  const absTempRoot = resolve(tempRoot);
+
+  // 漏洞触发时，resolve(absRoot, "..") 会先解析成 absRoot 的父目录，
+  // mkdtemp 随后把随机后缀直接拼到这个父目录路径的最后一段上，
+  // 也就是在"父目录的父目录"里真的多出一个条目——快照这一层来验证副作用。
+  const grandparent = dirname(dirname(absTempRoot));
+  const before = new Set(readdirSync(grandparent));
+
+  const r = await testFs.createTempDir("..", BACKGROUND_CONTEXT);
+  assert.equal(r.ok, false, "prefix 为 '..' 时必须被拒绝");
+
+  const after = new Set(readdirSync(grandparent));
+  assert.deepEqual(
+    after,
+    before,
+    "不允许在 root 之外真的创建出临时目录（哪怕返回值已经报错）",
+  );
+});
+
+test("createTempFile 的 prefix/suffix 含 '..' 时同样不越界（护栏：防止两个方法被顺手改坏）", async () => {
+  const r = await fs.createTempFile(
+    { prefix: "..", suffix: ".." },
+    BACKGROUND_CONTEXT,
+  );
+  assert.ok(r.ok, "prefix/suffix 含 '..' 时 createTempFile 仍应成功（因为它天然不越界）");
+  if (r.ok) {
+    const rootWithSep = resolve(root).endsWith(sep)
+      ? resolve(root)
+      : resolve(root) + sep;
+    assert.ok(
+      r.value.startsWith(rootWithSep),
+      `结果必须仍在 root 之内，实际是: ${r.value}`,
+    );
+  }
 });

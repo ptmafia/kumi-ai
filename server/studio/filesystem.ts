@@ -401,8 +401,31 @@ export function createLocalFileSystem(root: string): FileSystem {
       const aborted = checkAborted(context);
       if (aborted) return err(aborted);
       const base = sanitizeNamePart(prefix ?? "tmp-");
+      // sanitizeNamePart 只替换了 \、/、\0，不会拒绝字面量 ".." 或 "."：当
+      // base === ".." 时，下面这次 resolve 在 mkdtemp 之前就会把它解析成
+      // absRoot 的父目录；mkdtemp 会在 root 之外真的建出目录。这里复用与
+      // 其它方法一致的边界校验思路（同 resolveTextual 的前缀比较），越界
+      // 则直接拒绝，绝不把 base 交给 mkdtemp。
+      //
+      // 注意这里不能像 resolveTextual 那样把 "等于 absRoot" 也当作合法：
+      // resolveTextual 解析的是最终目标路径，等于 root 本身没问题；但
+      // mkdtemp 是把随机后缀直接拼在 mkdtempPrefix 最后一段上（不插入分隔
+      // 符），如果 mkdtempPrefix 恰好等于 absRoot（比如 base 是 "" 或 "."），
+      // 新目录会变成 root 的兄弟目录、建在 root 之外。因此这里要求严格
+      // startsWith，把"等于 absRoot"也当作越界拒绝。
+      const mkdtempPrefix = resolve(absRoot, base);
+      const absRootWithSep = absRoot.endsWith(sep) ? absRoot : absRoot + sep;
+      if (!mkdtempPrefix.startsWith(absRootWithSep)) {
+        return err(
+          new FileError(
+            "permission_denied",
+            `临时目录前缀不能越出根目录: ${prefix}`,
+            absRoot,
+          ),
+        );
+      }
       try {
-        const dir = await fsp.mkdtemp(resolve(absRoot, base));
+        const dir = await fsp.mkdtemp(mkdtempPrefix);
         return ok(dir);
       } catch (e) {
         return err(toFileError(e, absRoot));

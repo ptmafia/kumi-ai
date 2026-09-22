@@ -31,8 +31,29 @@
 | 1 | `actions.runId` 有 `REFERENCES runs(id)` 外键（`store.ts:43`，`PRAGMA foreign_keys=ON`），而审批钩子写入的是 Harness 的 `operationId` | 驱动时若用 `lane.prompt()`（内部自生成 operationId），审批钩子插 `actions` 抛 `FOREIGN KEY constraint failed`，但 pi-agent-core 会把它包成 `isError` 的 `toolResult`，**对话照常收尾、该次工具调用静默失败** | Task 9 双向实测；Task 12 审查核实 |
 | 2 | `createHarness` 必须传 `toolContext` | 所有编译出的工具一进 harness 就崩 `Cannot read properties of undefined (reading 'ctx')`，同样被包成 `isError` 静默吞掉 | Task 9 实测（第 6 参已加，但接线方必须真的传） |
 | 3 | `StudioToolContext.lane` 必须接到真实顶层 `AgentLane` | `call_agent` 的用量上卷**静默 no-op**，父运行的 token 统计悄悄少算，不报错 | Task 9 实现者自陈 + 审查确认 |
-| 4 | MCP 连接由**调用方**负责在 `try/finally` 里关闭 | 泄漏真实 HTTP/SSE 连接，长期运行累积。pi-agent-core **没有**任何"运行真正结束后"的生命周期钩子（`before_run_end` 在结束前触发且允许 `followUp`，无 `close`/`dispose`） | Task 11 查证 pi-agent-core 类型定义 |
+| 4 | MCP 连接由**调用方**负责在 `try/finally` 里关闭 | 泄漏真实 HTTP/SSE 连接，长期运行累积 | Task 11 查证 + 其审查订正 |
 | 5 | 两套审批决策实现并存：`approval.ts` 的 `decideApproval`（新）与 `runtime.ts` 的 `decideAction`（旧），各自维护内存态 | HTTP 决策入口只会命中其中一套，另一套的等待永远不会被唤醒 | Task 6 实现者自陈 |
+
+### 关于前置项 4 的准确表述（Task 11 审查订正了一处事实错误）
+
+`AgentHarness` **有** `close(context): Promise<void>`（`agent-harness.d.ts:704`，实现见 `dist/harness/runtime/harness.js:246-256`：seal 所有 lane、关闭 hooks/events、调用 `session.close()`）。`AgentLane` 确实没有 close/dispose。
+
+但它解决不了 MCP 连接的清理问题，原因是：
+
+1. 它关闭的是**整个 harness 与其绑定的 session**，不是"这一次 `drive()` 结束"的信号
+2. 它由调用方手动调用，**不是框架自动触发**
+3. 它与 `tc.mcpConnections`（游离在 harness 之外的普通字段）**没有任何自动关联**
+
+所以结论不变：清理仍然靠接线代码自觉。但接线时若决定"每轮一个新 harness"，应把 `tc.mcpConnections` 的关闭与 `harness.close()` 放进**同一个 `finally`**。
+
+**另一个审查发现的脆弱点：** Task 11 的示范写法把 `compileAllTools(tc)` 放在 `try` **之外**：
+
+```js
+const tools = await compileAllTools(tc);   // ← 在 try 外
+try { /* harness / drive */ } finally { close(tc.mcpConnections) }
+```
+
+审查实测了两种能让它中途失败的场景（畸形远端响应、第一个连上第二个失败），确认当前都不泄漏——`connectMcp` 自身的 zod 校验会在内部把异常吃掉。但只要将来 `compileAllTools` 变成可能在建立一个以上连接后才抛出，这种写法就会让已建立的连接在异常传播时无人清理，因为 `try` 根本没进去。**接线时把 `compileAllTools(tc)` 一并纳入 `try` 范围。**
 
 ## 一处已知的行为差异（不是缺陷，但要知道）
 
@@ -227,7 +248,21 @@ test("前置项 5：HTTP 决策入口能唤醒新运行时的审批等待", asyn
 
 每个前置项对应的处理逐一破坏，确认对应测试变红。特别是前置项 1 和 2——它们的故障形态是**静默失败**（工具调用被包成 `isError`、对话照常收尾），如果测试只断言"运行完成"就抓不住。写出每次观察到的失败信息。
 
-- [ ] **Step 5: 提交**
+- [ ] **Step 5: 补一条连接数不递增的集成测试**
+
+审查建议：长时间运行、多次 `compileAllTools` 调用后，MCP 连接数不应递增。这是唯一能拦住"某次接线改动破坏了 finally"的测试。
+
+```ts
+test("反复运行后 MCP 连接数不递增", async () => {
+  const { opened, closed } = trackMcpConnections();
+  for (let i = 0; i < 5; i++)
+    await runWithHarness(ctx, agentWithMcp.id, `session_leak_${i}`, "你好");
+  assert.equal(opened.length, closed.length,
+    `跑了 5 轮，开了 ${opened.length} 个连接只关了 ${closed.length} 个`);
+});
+```
+
+- [ ] **Step 6: 提交**
 
 ```bash
 git add server/studio/wiring.ts tests/studio-wiring.test.ts

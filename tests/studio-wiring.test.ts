@@ -1558,3 +1558,72 @@ test("问题2(第四轮)：父运行整体超时时，卡住的子运行同样�
     await hang.close();
   }
 });
+
+// ---- Task 17a P1 修复：driveStudioRun 落库/emit 前的密钥脱敏 ----
+//
+// 只读分析（task-17-analysis.md D3 一节）指出：safeError() 的脱敏正则只覆盖
+// server/api.ts 的 HTTP 层同步异常，driveStudioRun 把 finalError 落进
+// runs.error / run_finished 事件之前从未脱敏。这里用一台会在错误响应体里回显
+// Authorization 头的 fixture provider（真实场景：provider 或中间代理把收到的
+// 无效凭证原样写进错误诊断信息——已用 openai 协议的真实错误体格式核实过这不是
+// 臆造场景）复现——落库前必须经过与旧运行时 safeError() 等价的脱敏，明文密钥不
+// 能出现在 runs.error 或 SSE run_finished 事件里。
+async function startLeakyAuthErrorServer(
+  secret: string,
+): Promise<{ base: string; close: () => Promise<void> }> {
+  const server = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c);
+    res.writeHead(401, { "Content-Type": "application/json" });
+    res.end(
+      JSON.stringify({
+        error: {
+          message: `Invalid credentials, got Authorization: Bearer ${secret}`,
+        },
+      }),
+    );
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const base = "http://127.0.0.1:" + (server.address() as any).port;
+  return { base, close: () => new Promise<void>((r) => server.close(() => r())) };
+}
+
+test("Task 17a P1：provider 错误体回显的 API Key 不会未脱敏地进 runs.error / run_finished 事件", async () => {
+  const secret = "sk-REALSECRETKEY1234567890ABCDEF";
+  const leaky = await startLeakyAuthErrorServer(secret);
+  try {
+    const provider = await makeProvider(leaky.base + "/v1");
+    const agent = makeAgent(provider.id);
+    const sessionId = makeSession(agent.id, "p1-key-leak");
+
+    const r = await runWithHarness(ctx, agent.id, sessionId, "你好");
+    const row = await waitForRunSettled(r.runId, 5000);
+
+    assert.equal(row.status, "failed", JSON.stringify(row));
+    assert.ok(row.error, "应该有错误文案：" + JSON.stringify(row));
+    assert.equal(
+      String(row.error).includes(secret),
+      false,
+      "runs.error 不应包含明文 API Key：" + row.error,
+    );
+    assert.match(
+      String(row.error),
+      /\[redacted\]/,
+      "应能看到脱敏后的占位符：" + row.error,
+    );
+
+    const finishedEvent = db
+      .prepare(
+        "SELECT data FROM events WHERE runId=? AND type='run_finished' ORDER BY rowid DESC LIMIT 1",
+      )
+      .get(r.runId) as { data: string } | undefined;
+    assert.ok(finishedEvent, "应有 run_finished 事件");
+    assert.equal(
+      finishedEvent!.data.includes(secret),
+      false,
+      "run_finished SSE 事件不应包含明文 API Key：" + finishedEvent!.data,
+    );
+  } finally {
+    await leaky.close();
+  }
+});

@@ -32,7 +32,14 @@ import {
   now,
   type Context,
 } from "../store";
-import { liveRuns, decideAction, cancelRun, steerRun, emit } from "../runtime";
+import {
+  liveRuns,
+  decideAction,
+  cancelRun,
+  steerRun,
+  emit,
+  redactSecrets,
+} from "../runtime";
 import { createHarness, resolveModelIdentity } from "./harness";
 import {
   compileAllTools,
@@ -552,6 +559,15 @@ async function driveStudioRun(
           )
           .get(runId) as { c: number }
       ).c;
+
+      // Task 17a（P1 修复）：finalError 在落库/emit 之前统一脱敏一次——它可能来自
+      // provider 错误体里回显的 Authorization 头（已实测复现：401 响应体带
+      // `Bearer <真实 key>` 原样传到这里），镜像旧运行时
+      // `failure = live.cancelReason || safeError(e)` 落库前必经 safeError() 脱敏
+      // 的行为（server/runtime.ts:1447 附近）。只在这里脱敏一次、不在每个赋值点分
+      // 别脱敏：finalError 在这之后只被下面这两处读取，单点脱敏既够用也不会漏改
+      // 某个赋值分支。
+      finalError = redactSecrets(finalError);
 
       db.prepare(
         "UPDATE runs SET status=?,inputTokens=?,outputTokens=?,turns=?,toolCalls=?,error=?,finishedAt=? WHERE id=?",

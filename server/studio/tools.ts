@@ -47,7 +47,13 @@ import {
 } from "../store";
 import { skillFile } from "../skills";
 import { safeFetch, safeHeaders, readLimited } from "../network";
-import { emit, searchMemories, checkLineage, executeBuiltin } from "../runtime";
+import {
+  emit,
+  searchMemories,
+  checkLineage,
+  executeBuiltin,
+  redactSecrets,
+} from "../runtime";
 import { connectMcp } from "../mcp";
 import { createHarness, resolveModelIdentity } from "./harness";
 import { computeActionId } from "./approval";
@@ -1101,6 +1107,13 @@ export function compileTools(
             finalStatus = "failed";
             finalError = e instanceof Error ? e.message : String(e);
           }
+
+          // Task 17a（P1 修复）：与 wiring.ts driveStudioRun 同理，finalError 落库/
+          // emit/fail() 之前统一脱敏一次——子运行这里比顶层运行多一条泄漏路径：
+          // 下面 `fail(409, ...finalError...)` 会把未脱敏的错误文本喂回父 Agent 的
+          // 工具结果，即模型自己也可能读到密钥；单点脱敏覆盖了这条路径连同落库/
+          // emit 两处。
+          finalError = redactSecrets(finalError);
 
           db.prepare(
             "UPDATE runs SET status=?,inputTokens=?,outputTokens=?,toolCalls=?,error=?,finishedAt=? WHERE id=?",

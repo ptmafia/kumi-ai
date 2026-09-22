@@ -51,7 +51,13 @@ import {
 import { openSessionStore } from "./sessions";
 import { createStudioModels } from "./models";
 import { createApprovalHook, type ApprovalPolicy, type ToolLabelFor } from "./approval";
-import { modelFor, streamOptionsFor, compactionSettingsFor } from "../runtime";
+import {
+  modelFor,
+  streamOptionsFor,
+  compactionSettingsFor,
+  buildSystemPrompt,
+  agentMemories,
+} from "../runtime";
 import { demoStream } from "../demo";
 import { resource, fail, type Context } from "../store";
 import type { AgentConfig, Resource } from "../../shared/types";
@@ -248,6 +254,20 @@ export async function createHarness(
   const cfg = agent.data;
   const isDemo = cfg.providerId === "demo";
 
+  // Task 17a（P0 修复）：只读分析发现本函数此前把 AgentHarnessOptions.systemPrompt
+  // 直接设成裸 cfg.prompt——运行约束防注入文案、技能目录、记忆注入这三段完全缺失
+  // （详见 .superpowers/sdd/2026-09-22-harness-migration-phase3/task-17-analysis.md
+  // D2 一节）。这里把 skills 的计算提到 isDemo 分支之外（原来只有 demo 分支算过
+  // 一次，供 demoStream() 的 skillName 参数用），因为系统提示词的技能目录在 demo/
+  // 非 demo 两条路径下都需要；下面 buildDemoModels() 调用处改为直接复用这份已经
+  // 算好的 skills，不再各算一次。memories 同理，两条路径都要塞进系统提示词。
+  const skills = (cfg.skillIds || []).map((sid) => resource(ctx, sid, "skill"));
+  const memories = cfg.memoryEnabled
+    ? agentMemories(ctx, agent.id)
+        .slice(0, 20)
+        .map((m) => ({ name: m.name, content: m.data.content }))
+    : [];
+
   const session = await openSessionStore(ctx, sessionId);
 
   let models: MutableModels;
@@ -282,7 +302,6 @@ export async function createHarness(
     //     标记，cfg.toolIds 才是唯一权威来源。若绑定的 tool 资源已失效
     //     （被删除），compileAllTools 在这之前已经会因为同样的 resource() 查找
     //     失败而抛错，不会走到这里——两处对同一份 cfg.toolIds 的假设是一致的。
-    const skills = (cfg.skillIds || []).map((sid) => resource(ctx, sid, "skill"));
     const metricsToolResource = (cfg.toolIds || [])
       .map((tid) => ({ tid, r: resource(ctx, tid, "tool") }))
       .find(({ r }) => r.data.builtin === "metrics_demo");
@@ -350,7 +369,10 @@ export async function createHarness(
       session,
       models,
       model,
-      systemPrompt: cfg.prompt,
+      // Task 17a（P0 修复）：四段拼接（cfg.prompt + 运行约束 + 技能目录 + 记忆
+      // 注入），公式与旧运行时逐字符一致——buildSystemPrompt() 现在是两条运行时
+      // 共用的同一份实现（server/runtime.ts），不是这里另抄的一份。
+      systemPrompt: buildSystemPrompt(cfg, skills, memories),
       streamOptions,
       thinkingLevel,
       compaction: compactionSettingsFor(model.contextWindow, cfg.maxTokens),

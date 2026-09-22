@@ -15,6 +15,7 @@ process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 const { db, now, addResource } = await import("../server/store");
 const { createHarness } = await import("../server/studio/harness");
 const { openSessionStore } = await import("../server/studio/sessions");
+const { buildSystemPrompt } = await import("../server/runtime");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
@@ -285,4 +286,125 @@ test("createHarness 对 providerId===\"demo\" 时 cfg.maxTokens 仍然生效在�
   const model = await lane.getModel(BACKGROUND_CONTEXT);
   assert.ok(model, "应能取到 demo 演示模型");
   assert.equal(model!.maxTokens, 54321);
+});
+
+// ---- Task 17a P0 修复：系统提示词四段拼接（Agent 指令 + 运行约束防注入文案 +
+// 技能目录 + 记忆注入）----
+//
+// 只读分析（task-17-analysis.md D2 一节）发现 createHarness 曾经只传
+// `systemPrompt: cfg.prompt`——运行约束文案、技能目录、记忆注入这三段全部缺失。
+// 上面"Harness 的系统提示词包含 Agent 配置的提示词"那条测试只断言 includes()，
+// 不会发现"技能目录/记忆注入整段消失"这类回归（技能目录缺失时模型根本不知道有
+// 哪些技能名字可以传给 load_skill，但不会报错，只是"恰好不知道"）。
+//
+// 这里直接对 wire 上收到的系统提示词做逐字符比较：期望值由 buildSystemPrompt()
+// 算出——这个函数现在是 server/runtime.ts（旧运行时 executeRun 的 prompt 拼接）与
+// server/studio/harness.ts（新运行时 createHarness）共用的同一份实现，不是测试
+// 自己另抄一份公式；两条运行时按定义不可能在这个函数之外再各自漂移一次。
+//
+// 记忆资源统一用 scope:"agent" 并绑定到本测试专属的 agent id，避免与本文件其它
+// 测试共享同一个 workspace 造成"记忆列表包含了别的测试建的记忆"的串扰（技能资源
+// 天然按 skillIds 显式引用，不存在这个问题）。
+let promptSkillCounter = 0;
+async function makeSkill(description: string) {
+  promptSkillCounter++;
+  return addResource(ctx, "skill", `提示词测试技能_${promptSkillCounter}`, {
+    description,
+    body: "技能正文占位",
+    frontmatter: {},
+    files: [],
+    version: "1.0",
+    digest: "fixture-digest-" + promptSkillCounter,
+  });
+}
+function makeAgentMemory(agentId: string, content: string) {
+  return addResource(ctx, "memory", content.slice(0, 20), {
+    content,
+    scope: "agent" as const,
+    agentId,
+    enabled: true,
+    source: "test-seed",
+  });
+}
+
+test("系统提示词四段拼接：有技能有记忆，与 buildSystemPrompt() 逐字符相同", async () => {
+  const provider = await makeProvider("openai");
+  const skill = await makeSkill(
+    "这是一个用于验证系统提示词技能目录拼接的测试技能。",
+  );
+  const agent = await makeAgent(provider.id, {
+    skillIds: [skill.id],
+    memoryEnabled: true,
+  });
+  const memory = makeAgentMemory(agent.id, "用户偏好使用简体中文回复。");
+
+  const harness = await createHarness(ctx, agent, "session_prompt_both");
+  const lane = await harness.lane("main", BACKGROUND_CONTEXT);
+  await lane.prompt("你好", undefined, BACKGROUND_CONTEXT);
+
+  const expected = buildSystemPrompt(agent.data as AgentConfig, [skill], [
+    { name: memory.name, content: (memory.data as any).content },
+  ]);
+  assert.equal(lastSystemPrompt, expected, "实际收到：" + lastSystemPrompt);
+  assert.match(lastSystemPrompt, /## 运行约束/);
+  assert.match(lastSystemPrompt, /## 可用 Agent Skills/);
+  assert.match(lastSystemPrompt, /## 已授权记忆/);
+});
+
+test("系统提示词四段拼接：有技能无记忆，与 buildSystemPrompt() 逐字符相同", async () => {
+  const provider = await makeProvider("openai");
+  const skill = await makeSkill(
+    "另一个用于验证技能目录拼接、但不启用记忆的测试技能。",
+  );
+  const agent = await makeAgent(provider.id, {
+    skillIds: [skill.id],
+    memoryEnabled: false,
+  });
+
+  const harness = await createHarness(ctx, agent, "session_prompt_skill_only");
+  const lane = await harness.lane("main", BACKGROUND_CONTEXT);
+  await lane.prompt("你好", undefined, BACKGROUND_CONTEXT);
+
+  const expected = buildSystemPrompt(agent.data as AgentConfig, [skill], []);
+  assert.equal(lastSystemPrompt, expected, "实际收到：" + lastSystemPrompt);
+  assert.match(lastSystemPrompt, /## 可用 Agent Skills/);
+  assert.doesNotMatch(lastSystemPrompt, /## 已授权记忆/);
+});
+
+test("系统提示词四段拼接：无技能有记忆，与 buildSystemPrompt() 逐字符相同", async () => {
+  const provider = await makeProvider("openai");
+  const agent = await makeAgent(provider.id, {
+    skillIds: [],
+    memoryEnabled: true,
+  });
+  const memory = makeAgentMemory(agent.id, "用户所在时区是 Asia/Tokyo。");
+
+  const harness = await createHarness(ctx, agent, "session_prompt_memory_only");
+  const lane = await harness.lane("main", BACKGROUND_CONTEXT);
+  await lane.prompt("你好", undefined, BACKGROUND_CONTEXT);
+
+  const expected = buildSystemPrompt(agent.data as AgentConfig, [], [
+    { name: memory.name, content: (memory.data as any).content },
+  ]);
+  assert.equal(lastSystemPrompt, expected, "实际收到：" + lastSystemPrompt);
+  assert.doesNotMatch(lastSystemPrompt, /## 可用 Agent Skills/);
+  assert.match(lastSystemPrompt, /## 已授权记忆/);
+});
+
+test("系统提示词四段拼接：都没有技能也没有记忆，只有 agent 指令 + 运行约束", async () => {
+  const provider = await makeProvider("openai");
+  const agent = await makeAgent(provider.id, {
+    skillIds: [],
+    memoryEnabled: false,
+  });
+
+  const harness = await createHarness(ctx, agent, "session_prompt_neither");
+  const lane = await harness.lane("main", BACKGROUND_CONTEXT);
+  await lane.prompt("你好", undefined, BACKGROUND_CONTEXT);
+
+  const expected = buildSystemPrompt(agent.data as AgentConfig, [], []);
+  assert.equal(lastSystemPrompt, expected, "实际收到：" + lastSystemPrompt);
+  assert.match(lastSystemPrompt, /## 运行约束/);
+  assert.doesNotMatch(lastSystemPrompt, /## 可用 Agent Skills/);
+  assert.doesNotMatch(lastSystemPrompt, /## 已授权记忆/);
 });

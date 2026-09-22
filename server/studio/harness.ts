@@ -36,6 +36,7 @@ import {
   AgentHarness,
   BACKGROUND_CONTEXT,
   type AgentHarnessStreamOptions,
+  type AgentHarnessTool,
 } from "@earendil-works/pi-agent-core";
 import type { Api, Model, MutableModels, RetryPolicy } from "@earendil-works/pi-ai";
 import { openSessionStore } from "./sessions";
@@ -85,6 +86,11 @@ export async function createHarness(
   ctx: Context,
   agent: Resource<AgentConfig>,
   sessionId: string,
+  // 业务工具编译（server/studio/tools.ts）尚未接进本函数——那是另一批任务的范围
+  // （见 progress.md 对 harness.ts 尚缺 StudioToolContext.sessionId 真实调用点的
+  // 记录）。这里先加一个可选参数，只为让 Task 12 的事件映射测试能构造出真实的
+  // tool_start/tool_end 场景，不改变现有 3 参调用点的行为（默认空数组）。
+  tools: AgentHarnessTool<any>[] = [],
 ): Promise<AgentHarness> {
   const cfg = agent.data;
   if (cfg.providerId === "demo")
@@ -143,6 +149,7 @@ export async function createHarness(
       thinkingLevel,
       compaction: compactionSettingsFor(model.contextWindow, cfg.maxTokens),
       toolExecution: "sequential",
+      tools,
       retry,
     },
     BACKGROUND_CONTEXT,

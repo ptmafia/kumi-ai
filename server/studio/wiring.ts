@@ -324,36 +324,50 @@ async function driveStudioRun(
   // 的既有风险，不是本次改动新引入的回归；但下一步就是不可逆切换，这种"极端情况下
   // 整个服务被拖下水"的缺口值得用几行代码堵上：出错时至少 console.error 记录，
   // 而不是让整个进程崩溃。
+  //
+  // Task 15 修复 3(a)：仅仅"不崩进程"不够——上一版把 activeRun 的释放和
+  // toolCalls 统计/runs 落库放在同一个 try 里，任何一步先抛出（toolCalls 的
+  // SELECT、runs 的 UPDATE、甚至 emit() 内部异常）都会导致 activeRun 永远不被
+  // 释放，会话从此被永久锁死（用户再也发不出消息，只能重启服务或手改数据库）。
+  // 修法：把"释放会话互斥锁"放进内层 try 的 finally，让它独立于统计数字/
+  // run_finished 事件是否成功，无条件执行；外层 try/catch 仍然兜住一切（含释放
+  // 本身抛出的情况），保证这个函数的 Promise 永不 reject。统计数字算错是小事，
+  // 会话被锁死用户完全没法用才是不可接受的。
   try {
-    const toolCalls = (
-      db
-        .prepare(
-          "SELECT COUNT(*) c FROM events WHERE runId=? AND type='tool_started'",
-        )
-        .get(runId) as { c: number }
-    ).c;
+    try {
+      const toolCalls = (
+        db
+          .prepare(
+            "SELECT COUNT(*) c FROM events WHERE runId=? AND type='tool_started'",
+          )
+          .get(runId) as { c: number }
+      ).c;
 
-    db.prepare(
-      "UPDATE runs SET status=?,inputTokens=?,outputTokens=?,toolCalls=?,error=?,finishedAt=? WHERE id=?",
-    ).run(
-      finalStatus,
-      inputTokens,
-      outputTokens,
-      toolCalls,
-      finalError || null,
-      now(),
-      runId,
-    );
-    db.prepare(
-      "UPDATE sessions SET activeRun=NULL,updatedAt=? WHERE id=? AND activeRun=?",
-    ).run(now(), sessionId, runId);
-    emit(ctx, runId, "run_finished", {
-      status: finalStatus,
-      error: finalError || null,
-      inputTokens,
-      outputTokens,
-      toolCalls,
-    });
+      db.prepare(
+        "UPDATE runs SET status=?,inputTokens=?,outputTokens=?,toolCalls=?,error=?,finishedAt=? WHERE id=?",
+      ).run(
+        finalStatus,
+        inputTokens,
+        outputTokens,
+        toolCalls,
+        finalError || null,
+        now(),
+        runId,
+      );
+      emit(ctx, runId, "run_finished", {
+        status: finalStatus,
+        error: finalError || null,
+        inputTokens,
+        outputTokens,
+        toolCalls,
+      });
+    } finally {
+      // 无条件释放：哪怕上面任何一步（toolCalls 统计、runs 落库、run_finished
+      // 事件）抛出，这一行也必须跑到，否则这个会话就再也没有自救的办法。
+      db.prepare(
+        "UPDATE sessions SET activeRun=NULL,updatedAt=? WHERE id=? AND activeRun=?",
+      ).run(now(), sessionId, runId);
+    }
   } catch (e) {
     console.error(
       "[wiring] 运行收尾失败（结果落库/释放会话锁/发 run_finished 事件）：runId=" +

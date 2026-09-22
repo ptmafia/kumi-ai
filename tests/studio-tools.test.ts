@@ -738,7 +738,16 @@ function makeRealAgent(
 }
 
 /** 构造一个"根"toolContext：真实的 sessions/runs 行（满足 events/actions 的外键），
- * 指定的 chain/depth，其余字段用 Task 7/8 已有的默认值。 */
+ * 指定的 chain/depth，其余字段用 Task 7/8 已有的默认值。
+ *
+ * 注意：这里故意不设 `lane` 字段（StudioToolContext.lane 目前是可选的——
+ * server/studio/tools.ts 里 `if (toolContext.lane) recordUsage(...)` 会在缺省时
+ * 静默跳过用量上卷，不抛错）。以下至少 3 条依赖 makeChainToolContext 的测试
+ * （depth/chain 累加、审批豁免那几组）因此隐式依赖"没有 lane 也能正常跑完
+ * call_agent 链路"这件事。如果日后 `lane` 从可选变必填，这 3 条会连带报错，但
+ * 报错信息会是类似 "Cannot read properties of undefined (reading 'recordUsage')"
+ * 这种和测试名称（depth/chain 累加、审批豁免）完全对不上的低层异常，容易把人导向
+ * 错误的排查方向——留这条注释，提醒那时候先看这里，不是真的测试逻辑坏了。 */
 function makeChainToolContext(
   agent: { id: string },
   chain: string[],

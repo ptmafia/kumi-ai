@@ -54,12 +54,12 @@ import {
   createRun,
   cancelRun,
   steerRun,
-  decideAction,
   testProvider,
   openrouterModels,
   safeError,
   liveRuns,
 } from "./runtime";
+import { runWithHarness, decideStudioAction } from "./studio/wiring";
 import { connectMcp } from "./mcp";
 import { auth as mcpAuth } from "@modelcontextprotocol/sdk/client/auth.js";
 import { oauthProviderFor, takePendingAuth } from "./oauth";
@@ -163,6 +163,30 @@ function createSession(ctx: Context, agentId: string, name: string) {
     "INSERT INTO sessions(id,workspaceId,agentId,name,createdAt,updatedAt) VALUES(?,?,?,?,?,?)",
   ).run(sid, ctx.workspaceId, a.id, name, now(), now());
   return ownSession(ctx, sid);
+}
+/**
+ * 按 STUDIO_RUNTIME 环境变量分发到新旧运行时——默认（未设置或不等于 "harness"）
+ * 仍是旧运行时 createRun，这是切到新运行时之前的最后一个可回滚状态（第 3 期
+ * 计划 Task 15）。
+ *
+ * 归一化 createRun / runWithHarness 的签名差异：createRun 是同步函数，直接返回
+ * runId；runWithHarness 是异步函数，返回 `Promise<{runId,status}>`，但它内部只
+ * await 了"必须在 HTTP 响应前确定"的同步校验与占位，真正的模型对话在后台
+ * driveStudioRun() 里跑，不会阻塞这次 await（见 server/studio/wiring.ts 文件头
+ * 的接口语义注释）。这里 await 它得到的 runId 与 createRun 直接返回的 runId
+ * 在"HTTP 响应仍然立即返回"这一点上是等价的。
+ */
+async function dispatchRun(
+  ctx: Context,
+  agentId: string,
+  sessionId: string,
+  input: string,
+): Promise<string> {
+  if (process.env.STUDIO_RUNTIME === "harness") {
+    const { runId } = await runWithHarness(ctx, agentId, sessionId, input);
+    return runId;
+  }
+  return createRun(ctx, sessionId, input);
 }
 function workspaceData(ctx: Context) {
   const w = db
@@ -654,7 +678,11 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           db.prepare(
             "UPDATE sessions SET name=? WHERE id=? AND workspaceId=?",
           ).run(b.input.slice(0, 32), s.id, ctx.workspaceId);
-        return send(res, { runId: createRun(ctx, s.id, b.input) }, 201);
+        return send(
+          res,
+          { runId: await dispatchRun(ctx, s.agentId, s.id, b.input) },
+          201,
+        );
       }
     }
     if (parts[0] === "runs") {
@@ -786,7 +814,12 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       const session = b.sessionId
         ? ownSession(ctx, b.sessionId)
         : createSession(ctx, agent.id, b.sessionName || "外部调用");
-      const startedRunId = createRun(ctx, session.id, b.input);
+      const startedRunId = await dispatchRun(
+        ctx,
+        agent.id,
+        session.id,
+        b.input,
+      );
       if (idempotencyKey)
         db.prepare(
           "INSERT OR IGNORE INTO idempotency(key,workspaceId,runId,sessionId,createdAt) VALUES(?,?,?,?,?)",
@@ -836,7 +869,10 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         }),
         await json(req, 5000),
       );
-      return send(res, decideAction(ctx, parts[1], b.approved, b.reason));
+      return send(
+        res,
+        decideStudioAction(ctx, parts[1], b.approved, b.reason),
+      );
     }
     fail(404, "接口不存在");
   } catch (e) {

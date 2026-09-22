@@ -768,3 +768,68 @@ test("修复 1-7 异常失败后释放会话互斥锁：失败路径不释放会
   const row2 = await waitForRunSettled(r2.runId);
   assert.equal(row2.status, "completed", JSON.stringify(row2));
 });
+
+// ============================================================
+// Task 15 修复 3(a)：driveStudioRun 收尾阶段（落库/发 run_finished）本身抛出时，
+// activeRun 仍必须被释放，不能只是"不崩进程"。用注入的 db.prepare 失败模拟"本地
+// SQLite 写入失败"这类极端情况——正常测试路径永远走不到这里，必须主动构造。
+// ============================================================
+test("Task 15 修复 3(a)：收尾阶段落库失败时，activeRun 仍必须被释放（finally 兜底，不能只是 console.error 完事）", async () => {
+  const provider = await makeProvider(chatFixtureBase + "/v1");
+  const agent = makeAgent(provider.id);
+  const sessionId = makeSession(agent.id, "tail-throws");
+
+  const r = await runWithHarness(ctx, agent.id, sessionId, "你好");
+
+  // 注入失败：让收尾阶段那条 "UPDATE runs SET status=..." 语句对这次运行抛出，
+  // 模拟"本地同步 SQLite 写入失败"。这条 SQL 是 driveStudioRun 尾部所有运行共用
+  // 的同一段代码，因此测试期间不能有其它运行并发跑在这条语句上——本文件里的测试
+  // 都是顺序 await 执行的，不存在这个风险。
+  const originalPrepare = db.prepare.bind(db);
+  (db as any).prepare = (sql: string) => {
+    if (sql.startsWith("UPDATE runs SET status=?,inputTokens=?")) {
+      throw new Error("注入失败：模拟收尾阶段本地 SQLite 写入异常");
+    }
+    return originalPrepare(sql);
+  };
+
+  try {
+    // driveStudioRun 的 Promise 硬约束是"永不 reject"（见该函数注释），哪怕尾部
+    // 落库失败，也应该正常 resolve（不是抛出/挂起），这里用 whenRunSettles 直接
+    // 等它落定，而不是 waitForRunSettled（后者轮询 runs 表状态——这次注入失败
+    // 恰好会让 runs 表的 status 停在 "running"，永远等不到变化，会误报超时）。
+    const settling = whenRunSettles(r.runId);
+    assert.ok(settling, "runWithHarness 应当把这次运行登记进 harnessRuns");
+    await settling;
+  } finally {
+    (db as any).prepare = originalPrepare;
+  }
+
+  const session = db
+    .prepare("SELECT activeRun FROM sessions WHERE id=?")
+    .get(sessionId) as any;
+  assert.equal(
+    session.activeRun,
+    null,
+    "收尾阶段落库失败，activeRun 也必须被释放——否则这个会话被永久锁死，" +
+      "用户再也发不出消息，只能重启服务或手改数据库",
+  );
+
+  // 副作用说明：注入的失败发生在 runs 表 UPDATE 之前，所以这次运行的 runs.status
+  // 会停留在旧值 "running"（统计数字没能落库），这是"活下去"与"这次统计完全
+  // 准确"之间可以接受的取舍——见 driveStudioRun 尾部注释：统计数字算错是小事，
+  // 会话被永久锁死用户完全没法用才是不可接受的。
+  const staleRun = db.prepare("SELECT status FROM runs WHERE id=?").get(r.runId) as any;
+  assert.equal(
+    staleRun.status,
+    "running",
+    "调试信息：本条断言只是记录注入失败的已知副作用，不是本测试要验证的行为",
+  );
+
+  // 最有说服力的证明：会话真的还能用，不只是字段层面看起来是 null。
+  const provider2 = await makeProvider(chatFixtureBase + "/v1");
+  const agent2 = makeAgent(provider2.id);
+  const r2 = await runWithHarness(ctx, agent2.id, sessionId, "会话应当仍可用");
+  const row2 = await waitForRunSettled(r2.runId);
+  assert.equal(row2.status, "completed", JSON.stringify(row2));
+});

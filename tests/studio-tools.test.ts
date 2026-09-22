@@ -24,6 +24,18 @@ db.prepare("INSERT INTO workspaces(id,name,createdAt) VALUES(?,?,?)").run(
   "Studio Tools Fixture",
   now(),
 );
+// check() 现在会对没有 apiKeyId 的（cookie 会话）上下文重新查 memberships 表
+// （见 server/studio/tools.ts 的 check()），所以这里必须有一条真实的 membership
+// 行（以及它外键指向的 users 行），测试用的 ctx.role 才不只是个摆设。
+function makeMember(userId: string, role: "owner" | "editor" | "viewer" = "owner") {
+  db.prepare(
+    "INSERT INTO users(id,email,name,password,createdAt) VALUES(?,?,?,?,?)",
+  ).run(userId, userId + "@example.com", userId, "x", now());
+  db.prepare(
+    "INSERT INTO memberships(workspaceId,userId,role) VALUES(?,?,?)",
+  ).run(workspaceId, userId, role);
+}
+makeMember("u_fixture", "owner");
 const ctx: Context = { workspaceId, userId: "u_fixture", role: "owner" };
 const chordContext = BACKGROUND_CONTEXT;
 
@@ -93,6 +105,7 @@ const baseToolContext: StudioToolContext = {
   ctx,
   agentId: agentFixture.id,
   runId,
+  sessionId: sessionIdForRun,
   skills: [],
   activated: new Map(),
   labels: new Map(),
@@ -151,6 +164,134 @@ test("read_skill_file 在技能未加载时拒绝", async () => {
         chordContext,
       ),
     /请先加载此技能/,
+  );
+});
+
+test("撤权后（memberships 行被删除）工具调用应被拒绝，而不是继续放行", async () => {
+  // 用独立的 userId，只影响这一条 membership 行，不干扰其它测试共用的
+  // u_fixture。ctx.role 仍标 "owner"——这正是要验证的场景：闭包里的 role 快照
+  // 是陈旧的，必须靠重新查库才能感知到撤权。
+  const revokedUserId = "u_revoked_mid_run";
+  makeMember(revokedUserId, "owner");
+  const revokedCtx: Context = {
+    workspaceId,
+    userId: revokedUserId,
+    role: "owner",
+  };
+  const tc: StudioToolContext = {
+    ...baseToolContext,
+    ctx: revokedCtx,
+    skills: [skillFixture],
+    activated: new Map(),
+  };
+  const tool = compileTools(tc).find((t) => t.name === "load_skill")!;
+
+  // 撤权前：调用应当成功。
+  const ok = await tool.execute(
+    "tc-before-revoke",
+    { name: skillFixture.name },
+    () => {},
+    tc,
+    invocationStub,
+    chordContext,
+  );
+  assert.match(JSON.stringify(ok), /技能正文标记/);
+
+  // 撤权：删除 membership 行，模拟运行期间被踢出工作空间。
+  db.prepare(
+    "DELETE FROM memberships WHERE workspaceId=? AND userId=?",
+  ).run(workspaceId, revokedUserId);
+
+  await assert.rejects(
+    () =>
+      tool.execute(
+        "tc-after-revoke",
+        { name: skillFixture.name },
+        () => {},
+        tc,
+        invocationStub,
+        chordContext,
+      ),
+    /你无权访问这个工作空间/,
+    "运行期间撤权后，工具调用必须被实时拒绝",
+  );
+});
+
+test("会话被删除后 load_skill 返回干净的中文 404，而不是外键错误", async () => {
+  const deletedSessionId = "session_deleted_" + runId;
+  const orphanRunId = "run_orphan_session";
+  db.prepare(
+    "INSERT INTO sessions(id,workspaceId,agentId,name,createdAt,updatedAt) VALUES(?,?,?,?,?,?)",
+  ).run(deletedSessionId, workspaceId, agentFixture.id, "will be deleted", now(), now());
+  db.prepare(
+    "INSERT INTO runs(id,workspaceId,sessionId,status,mode,snapshot,createdAt) VALUES(?,?,?,?,?,?,?)",
+  ).run(orphanRunId, workspaceId, deletedSessionId, "running", "live", "{}", now());
+
+  const tc: StudioToolContext = {
+    ...baseToolContext,
+    runId: orphanRunId,
+    sessionId: deletedSessionId,
+    skills: [skillFixture],
+    activated: new Map(),
+  };
+  const tool = compileTools(tc).find((t) => t.name === "load_skill")!;
+
+  // 删除会话：sessions -> runs -> events 是级联外键，删会话会把 run 一并冲掉。
+  db.prepare("DELETE FROM sessions WHERE id=?").run(deletedSessionId);
+  assert.equal(
+    db.prepare("SELECT 1 FROM runs WHERE id=?").get(orphanRunId),
+    undefined,
+    "级联删除应当已经把 run 一并清掉（confirms the FK-cascade premise）",
+  );
+
+  await assert.rejects(
+    () =>
+      tool.execute(
+        "tc-deleted-session",
+        { name: skillFixture.name },
+        () => {},
+        tc,
+        invocationStub,
+        chordContext,
+      ),
+    /会话不存在/,
+    "应得到 ownSession 的干净 404，而不是 emit() 触发的 FOREIGN KEY constraint failed",
+  );
+});
+
+test("会话被删除后 read_skill_file 不应静默返回文件内容", async () => {
+  const deletedSessionId = "session_deleted_2_" + runId;
+  const orphanRunId = "run_orphan_session_2";
+  db.prepare(
+    "INSERT INTO sessions(id,workspaceId,agentId,name,createdAt,updatedAt) VALUES(?,?,?,?,?,?)",
+  ).run(deletedSessionId, workspaceId, agentFixture.id, "will be deleted", now(), now());
+  db.prepare(
+    "INSERT INTO runs(id,workspaceId,sessionId,status,mode,snapshot,createdAt) VALUES(?,?,?,?,?,?,?)",
+  ).run(orphanRunId, workspaceId, deletedSessionId, "running", "live", "{}", now());
+
+  const tc: StudioToolContext = {
+    ...baseToolContext,
+    runId: orphanRunId,
+    sessionId: deletedSessionId,
+    skills: [skillFixture],
+    activated: new Map([[skillFixture.id, "已加载占位正文"]]),
+  };
+  const tool = compileTools(tc).find((t) => t.name === "read_skill_file")!;
+
+  db.prepare("DELETE FROM sessions WHERE id=?").run(deletedSessionId);
+
+  await assert.rejects(
+    () =>
+      tool.execute(
+        "tc-deleted-session-read",
+        { name: skillFixture.name, path: "references/a.md" },
+        () => {},
+        tc,
+        invocationStub,
+        chordContext,
+      ),
+    /会话不存在/,
+    "read_skill_file 不调用 emit()，此前会话被删后没有任何检查能拦住它，必须靠 check() 里的 ownSession 兜底",
   );
 });
 

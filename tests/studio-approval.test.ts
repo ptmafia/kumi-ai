@@ -9,6 +9,7 @@ process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-studio-approval-"));
 const { db, now, id, addResource } = await import("../server/store");
 const {
   createApprovalHook,
+  computeActionId,
   decideApproval,
   onApprovalRequired,
 } = await import("../server/studio/approval");
@@ -24,6 +25,15 @@ db.prepare("INSERT INTO workspaces(id,name,createdAt) VALUES(?,?,?)").run(
   "Studio Approval Fixture",
   now(),
 );
+// before_tool 钩子现在会对没有 apiKeyId 的（cookie 会话）上下文重新查 memberships
+// 表（与 server/studio/tools.ts 的 check() 用同一个模式），所以这里需要一条真实的
+// membership 行（以及它外键指向的 users 行）。
+db.prepare(
+  "INSERT INTO users(id,email,name,password,createdAt) VALUES(?,?,?,?,?)",
+).run("u_fixture", "u_fixture@example.com", "u_fixture", "x", now());
+db.prepare(
+  "INSERT INTO memberships(workspaceId,userId,role) VALUES(?,?,?)",
+).run(workspaceId, "u_fixture", "owner");
 const ctx: Context = { workspaceId, userId: "u_fixture", role: "owner" };
 const chordContext = BACKGROUND_CONTEXT;
 
@@ -92,7 +102,7 @@ test("命中 autoApprove 白名单的工具直接放行并记 decidedBy=auto", a
   makeRun(runId);
   const agent = makeAgent({ autoApprove: ["safe_tool"] });
 
-  const hook = createApprovalHook(ctx, agent, runId);
+  const hook = createApprovalHook(ctx, agent);
   const r = await hook.handler(
     {
       lane: "main",
@@ -116,7 +126,7 @@ test("拒绝审批时返回 block 并带上理由，理由落库", async () => {
   makeRun(runId);
   const agent = makeAgent();
 
-  const hook = createApprovalHook(ctx, agent, runId);
+  const hook = createApprovalHook(ctx, agent);
   const p = hook.handler(
     {
       lane: "main",
@@ -143,7 +153,7 @@ test("超时未处理按拒绝处理", async () => {
   makeRun(runId);
   const agent = makeAgent({ approvalTimeoutSeconds: 0.05 });
 
-  const hook = createApprovalHook(ctx, agent, runId);
+  const hook = createApprovalHook(ctx, agent);
   const r = await hook.handler(
     {
       lane: "main",
@@ -175,7 +185,7 @@ test("崩溃重启后钩子重跑，已有决策直接采用，不重复询问",
   };
 
   // 第一次：人工批准。
-  const hook1 = createApprovalHook(ctx, agent, runId);
+  const hook1 = createApprovalHook(ctx, agent);
   const p1 = hook1.handler(event, chordContext);
   const pending = await waitForAwaitingApproval(runId);
   decideApproval(ctx, pending.id, true, "");
@@ -183,7 +193,7 @@ test("崩溃重启后钩子重跑，已有决策直接采用，不重复询问",
 
   // 模拟进程重启：全新的钩子实例（内存态——pending Map、in-flight Promise——全丢），
   // 同一个 event 重放。
-  const hook2 = createApprovalHook(ctx, agent, runId);
+  const hook2 = createApprovalHook(ctx, agent);
   let asked = false;
   const off = onApprovalRequired(() => {
     asked = true;
@@ -192,6 +202,107 @@ test("崩溃重启后钩子重跑，已有决策直接采用，不重复询问",
     const r2 = await hook2.handler(event, chordContext);
     assert.equal(r2?.block, undefined, "已批准过的动作重放时应直接放行");
     assert.equal(asked, false, "不应再次向用户发起审批");
+  } finally {
+    off();
+  }
+});
+
+test("工作空间成员权限被撤销后，审批钩子必须实时拒绝，而不是继续放行", async () => {
+  const runId = id("run");
+  makeRun(runId);
+  // approvalTimeoutSeconds 故意设很短：如果修复缺失，钩子不会在进入等待前就
+  // 拒绝，而是走到"向人发起审批"分支，此时靠短超时让测试能在合理时间内失败，
+  // 而不是挂到默认的 300s。
+  const agent = makeAgent({ approvalTimeoutSeconds: 0.05 });
+
+  // 独立的 userId，只影响这一条 membership 行，不干扰其它测试共用的 u_fixture。
+  const revokedUserId = "u_revoked_mid_run_approval";
+  db.prepare(
+    "INSERT INTO users(id,email,name,password,createdAt) VALUES(?,?,?,?,?)",
+  ).run(revokedUserId, revokedUserId + "@example.com", revokedUserId, "x", now());
+  db.prepare(
+    "INSERT INTO memberships(workspaceId,userId,role) VALUES(?,?,?)",
+  ).run(workspaceId, revokedUserId, "owner");
+  const revokedCtx: Context = {
+    workspaceId,
+    userId: revokedUserId,
+    role: "owner",
+  };
+
+  const hook = createApprovalHook(revokedCtx, agent);
+
+  // 撤权：删除 membership 行，模拟运行期间被踢出工作空间。
+  db.prepare(
+    "DELETE FROM memberships WHERE workspaceId=? AND userId=?",
+  ).run(workspaceId, revokedUserId);
+
+  await assert.rejects(
+    async () => {
+      await hook.handler(
+        {
+          lane: "main",
+          runId,
+          toolCallId: "tc-revoked",
+          toolName: "safe_tool",
+          args: {},
+        },
+        chordContext,
+      );
+    },
+    /你无权访问这个工作空间/,
+    "运行期间撤权后，审批钩子必须实时拒绝",
+  );
+});
+
+test("old.status 为非终态（崩溃恰好发生在等待人类决策的当口）时重新发起审批", async () => {
+  const runId = id("run");
+  makeRun(runId);
+  const agent = makeAgent();
+  const event = {
+    lane: "main",
+    runId,
+    toolCallId: "tc5",
+    toolName: "risky_tool",
+    args: { w: 5 },
+  };
+  const aid = computeActionId(runId, event.toolName, event.args);
+
+  // 模拟"崩溃恰好发生在等待人类决策的当口"：actions 表里已经有一条记录，但状态
+  // 停留在 awaiting_approval——决策从未真正落地（不同于"approved"/"rejected"两种
+  // 已有决策的分支）。
+  db.prepare(
+    "INSERT INTO actions(id,workspaceId,runId,toolCallId,name,args,status,result,createdAt,updatedAt) VALUES(?,?,?,?,?,?,?,?,?,?)",
+  ).run(
+    aid,
+    workspaceId,
+    runId,
+    "tc-crashed",
+    event.toolName,
+    JSON.stringify(event.args),
+    "awaiting_approval",
+    null,
+    now(),
+    now(),
+  );
+
+  const hook = createApprovalHook(ctx, agent);
+  let asked = false;
+  const off = onApprovalRequired(() => {
+    asked = true;
+  });
+  try {
+    const p = hook.handler(event, chordContext);
+    const pending = await waitForAwaitingApproval(runId);
+    assert.equal(
+      pending.id,
+      aid,
+      "应当继续等待同一个 actionId 的决策，而不是新建一条（id 是主键，重复 INSERT 会冲突）",
+    );
+    assert.equal(asked, true, "没有决策可复用时，必须重新向用户发起一轮审批");
+
+    decideApproval(ctx, pending.id, true, "");
+    const r = await p;
+    assert.equal(r?.block, undefined, "人工批准后应当放行");
   } finally {
     off();
   }

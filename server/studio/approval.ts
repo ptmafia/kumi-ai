@@ -51,18 +51,24 @@
 // 历史坑：INSERT INTO actions(...) 必须写显式列名（曾经用 VALUES(?,?,...) 省略列
 // 名，给表加列后导致全部工具执行中断）。
 
-import { db, resource, sha, now, fail, requireEdit, type Context } from "../store";
+import {
+  db,
+  resource,
+  sha,
+  now,
+  fail,
+  requireEdit,
+  authorize,
+  type Context,
+} from "../store";
 import { emit } from "../runtime";
 import type { AgentConfig, Resource as ResourceRecord } from "../../shared/types";
 import type { HookHandler } from "@earendil-works/pi-agent-core";
 
 export type ApprovalVerdict = { approved: boolean; reason: string };
 
-/** 可以直接传给 `harness.hooks.on("before_tool", registration.handler)` 的注册体。
- * `runId` 只用于调用方（harness.ts）自己的记账/日志，判定逻辑一律读
- * event.runId——见上面接口事实 1 与下方 handler 内注释。*/
+/** 可以直接传给 `harness.hooks.on("before_tool", registration.handler)` 的注册体。 */
 export type HookRegistration = {
-  runId: string;
   handler: HookHandler<"before_tool">;
 };
 
@@ -107,15 +113,26 @@ export function onApprovalRequired(cb: () => void): () => void {
  * 构造一份挂到某个 agent 执行上的 before_tool 审批钩子。
  *
  * ctx 是这次工具调用所在运行的上下文（workspaceId 等），agent 提供 autoApprove 白
- * 名单与 approvalTimeoutSeconds；runId 仅用于 HookRegistration 自身的记账（见上面
- * HookRegistration 的注释），钩子内部的判定与落库一律读 event.runId。
+ * 名单与 approvalTimeoutSeconds；钩子内部的判定与落库一律读 event.runId。
+ *
+ * （历史记录：这个函数曾经接受第三个 `runId` 参数，只被塞进 HookRegistration 记账，
+ * handler 内部从不读它——判定用的 aid 始终由 event.runId 算出。这个死参数已经造成
+ * 过实际的误导（让人误以为"构造参数与真实 operationId 需要对齐"是一个待解决的问
+ * 题），所以直接删掉了，而不是留着加注释。）
  */
 export function createApprovalHook(
   ctx: Context,
   agent: ResourceRecord<AgentConfig>,
-  runId: string,
 ): HookRegistration {
   const handler: HookHandler<"before_tool"> = async (event) => {
+    // 与 server/studio/tools.ts 的 check() 用同一个模式（也与 server/api.ts:126-128
+    // 的 SSE 长连接循环一致）：API Key 上下文没有 memberships 行，访问权在 key 解析
+    // 时已经裁定过；cookie 会话上下文必须重新查一遍 memberships 表——审批是比工具
+    // 执行更敏感的路径，运行期间被撤权必须能被这里感知到，不能只信任闭包捕获的
+    // ctx.role 快照。
+    if (ctx.apiKeyId) requireEdit(ctx);
+    else requireEdit(authorize(ctx.userId, ctx.workspaceId));
+
     const rid = event.runId;
     const name = event.toolName;
     const args = event.args;
@@ -196,7 +213,7 @@ export function createApprovalHook(
     }
     return undefined;
   };
-  return { runId, handler };
+  return { handler };
 }
 
 /**

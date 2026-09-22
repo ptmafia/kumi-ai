@@ -30,6 +30,8 @@ import type {
 import {
   resource,
   requireEdit,
+  authorize,
+  ownSession,
   fail,
   type Context as StudioContext,
 } from "../store";
@@ -66,6 +68,9 @@ export type StudioToolContext = {
   ctx: StudioContext;
   agentId: string;
   runId: string;
+  /** 这次运行背后的会话 id。check() 用它复核会话（进而是这次运行）在调用期间
+   * 没有被删除——见 check() 内注释。 */
+  sessionId: string;
   skills: Resource<SkillConfig>[];
   /** skillId -> 已加载的 SKILL.md 正文。加载即写入，供 read_skill_file 校验"是否已加载"。 */
   activated: Map<string, string>;
@@ -91,22 +96,28 @@ function textResult(value: unknown): AgentToolResult<Record<string, never>> {
 }
 
 /**
- * 镜像 runtime.ts 里 executeRun() 内部的 `check()`：中断信号 + 权限复核 + 确认 agent
- * 资源仍然存在。两处刻意差异，都已记录在 task-7-report.md，不是遗漏：
+ * 镜像 runtime.ts 里 executeRun() 内部的 `check()`：中断信号 + 权限复核 + 会话仍
+ * 存在 + 确认 agent 资源仍然存在。
  *
- *   1. 丢掉了原来的 `ownSession(ctx, sid)`——StudioToolContext 按 brief 定义的形状
- *      里没有 sessionId 字段，工具层不再持有会话归属信息（会话归属由 Harness/
- *      SessionStore 自己的层面保证）。
- *   2. 权限复核从"重新查库的 authorize(ctx.userId, ctx.workspaceId)"改成直接
- *      `requireEdit(tc.ctx)`——只校验调用方已经带着的 ctx.role，不再重新查
- *      memberships 表。这与 server/studio/approval.ts（Task 6）里 decideApproval
- *      的做法一致（那里也是直接 `requireEdit(ctx)`，before_tool 钩子本身甚至不做
- *      这一步复核），是这次迁移里已经存在的既定简化，不是本任务另起的减法：运行期间
- *      被撤权这类场景，目前这层不再重新打库确认。
+ * 权限复核与 server/api.ts:126-128 的 SSE 长连接循环用同一个模式，按
+ * `ctx.apiKeyId` 分支：
+ *   - API Key 上下文没有 memberships 行，它的访问权在 key 解析时已经裁定过，这里
+ *     只信任 tc.ctx.role。
+ *   - cookie 会话上下文必须重新 `authorize(ctx.userId, ctx.workspaceId)` 查一遍
+ *     memberships 表——工具执行可能发生在一次很长的运行期间，只信任闭包捕获的
+ *     role 快照会让运行期间的撤权不被感知（曾经的行为差异，已通过实测确认并修复）。
+ *
+ * `ownSession(tc.ctx, tc.sessionId)` 校验的不是"跨会话越权"（sessions 表没有
+ * userId 字段，这种场景不存在），而是"这次运行背后的会话/运行是否在调用期间被
+ * 删除"：不校验的话，会依工具而异地表现为要么被 events.runId 外键意外挡住抛出
+ * 一句原始的 FOREIGN KEY constraint failed（load_skill），要么完全没有防护、静默
+ * 继续执行（read_skill_file）。
  */
 function check(tc: StudioToolContext, context: ChordContext) {
   context.abortSignal?.throwIfAborted();
-  requireEdit(tc.ctx);
+  if (tc.ctx.apiKeyId) requireEdit(tc.ctx);
+  else requireEdit(authorize(tc.ctx.userId, tc.ctx.workspaceId));
+  ownSession(tc.ctx, tc.sessionId);
   resource(tc.ctx, tc.agentId, "agent");
 }
 

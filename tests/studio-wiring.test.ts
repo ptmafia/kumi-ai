@@ -512,25 +512,43 @@ test("前置项 4：运行结束后 MCP 连接被关闭，异常路径也不泄�
       "打开的连接必须全部被关闭",
     );
 
-    // 异常路径：providerId="demo" 会让 createHarness 在 compileAllTools 已经
-    // 建立 MCP 连接之后抛出（"演示模式暂不支持通过 Harness 运行"），验证这条
-    // 失败路径下连接同样不能泄漏。
+    // 异常路径：此前这里用 providerId="demo" 触发 createHarness 在
+    // compileAllTools 已经建立 MCP 连接之后抛出——Task 15b 修复 P0-2 后，demo
+    // 是 Harness 下的合法运行模式（种子 Agent 默认就是 demo provider，切换后
+    // 新用户第一次进来就得能用），不会再无条件失败，这个触发手法失效了。
+    // 换一个不依赖 demo 特判、触发失败位置完全等价的手法：用
+    // onMcpConnectionLifecycle 的 "opened" 回调——它在 wiring.ts 里恰好卡在
+    // compileAllTools() 已经建立连接之后、createHarness() 调用之前那一刻同步
+    // 触发——在这个时间点把 createHarness 马上要查的 provider 资源删掉，让
+    // createHarness 里 `resource(ctx, cfg.providerId, "provider")` 抛出
+    // 404。触发原因变了（缺失的 provider vs. demo 特判），但抛出的代码位置、
+    // "MCP 已连接、随后 createHarness 抛出"这条时序断言，与改动前完全一致。
     const mcp2 = makeMcpResource(false);
-    const agent2 = makeAgent("demo", { mcpIds: [mcp2.id] });
+    const provider2 = await makeProvider(chatFixtureBase + "/v1");
+    const agent2 = makeAgent(provider2.id, { mcpIds: [mcp2.id] });
     const session2 = makeSession(agent2.id, "w4");
-    const r2 = await runWithHarness(ctx, agent2.id, session2, "触发失败");
-    const row2 = await waitForRunSettled(r2.runId);
-    assert.equal(row2.status, "failed", JSON.stringify(row2));
-    assert.match(row2.error || "", /演示模式暂不支持/);
-    assert.deepEqual(
-      opened.filter((x) => x === r2.runId).sort(),
-      closed.filter((x) => x === r2.runId).sort(),
-      "异常路径下连接同样不能泄漏",
-    );
-    assert.ok(
-      opened.includes(r2.runId),
-      "前提：异常路径应当先真的建立过一次连接，否则这条测试没有测到任何东西",
-    );
+    const offDeleteProvider = onMcpConnectionLifecycle((e) => {
+      if (e.kind === "opened")
+        db.prepare("DELETE FROM resources WHERE id=?").run(provider2.id);
+    });
+    let row2: any;
+    try {
+      const r2 = await runWithHarness(ctx, agent2.id, session2, "触发失败");
+      row2 = await waitForRunSettled(r2.runId);
+      assert.equal(row2.status, "failed", JSON.stringify(row2));
+      assert.match(row2.error || "", /找不到资源/);
+      assert.deepEqual(
+        opened.filter((x) => x === r2.runId).sort(),
+        closed.filter((x) => x === r2.runId).sort(),
+        "异常路径下连接同样不能泄漏",
+      );
+      assert.ok(
+        opened.includes(r2.runId),
+        "前提：异常路径应当先真的建立过一次连接，否则这条测试没有测到任何东西",
+      );
+    } finally {
+      offDeleteProvider();
+    }
   } finally {
     off();
   }
@@ -743,14 +761,40 @@ test("修复 1-6 正常结束后释放会话互斥锁：同一会话可以再次
 });
 
 test("修复 1-7 异常失败后释放会话互斥锁：失败路径不释放会永久锁死会话，这条最重要", async () => {
-  // 用 demo provider 触发 harness 层的失败（createHarness 对 providerId==='demo'
-  // 无条件 fail(400)），与本文件"前置项 4"测试的失败路径同一手法。
-  const agent = makeAgent("demo");
+  // 此前这里用 demo provider 触发 harness 层的失败（createHarness 对
+  // providerId==="demo" 无条件 fail(400)）；Task 15b 修复 P0-2 后 demo 是
+  // Harness 下的合法运行模式，不会再失败，这个触发手法失效了。
+  //
+  // 改用与"前置项 4"同一个触发手法（onMcpConnectionLifecycle 的 "opened"
+  // 回调，在 createHarness 即将查 provider 资源前把它删掉，让 createHarness
+  // 抛出 404）——不是随手选的替代方案：这里特意*不*用"指向一个连不上的地址
+  // 触发真实网络失败"这种看起来更直接的手法，是因为已经用一次性脚本实测确认
+  // 那条路径会撞上一个独立于本任务范围的真实问题（写进了任务报告的"新发现的
+  // 差异"部分）：同一个会话上，一次真正把请求发到了坏地址、导致模型生成本身
+  // 失败（而不是在 createHarness 建立连接之前就失败）的运行，会让*同一个会话*
+  // 后续调用不同 provider 的运行也立刻用同样的坏地址失败——怀疑是 Harness 的
+  // lane 级重试/续接状态跨了不同 operationId 泄漏，不是这里要验证的"activeRun
+  // 释放"逻辑本身的问题，但会让这条测试的第二部分（"证明会话还能用"）变得不可靠、
+  // 且掩盖真正要测的东西。onMcpConnectionLifecycle 的触发点在 createHarness
+  // 连 lane.accept() 都还没调用之前就抛出，不会让 lane 进入任何生成/重试状态，
+  // 干净地只测"try 块失败 -> activeRun 被释放"这一条因果链。
+  const mcp1 = makeMcpResource(false);
+  const provider = await makeProvider(chatFixtureBase + "/v1");
+  const agent = makeAgent(provider.id, { mcpIds: [mcp1.id] });
   const sessionId = makeSession(agent.id, "release-fail");
 
-  const r1 = await runWithHarness(ctx, agent.id, sessionId, "触发失败");
-  const row1 = await waitForRunSettled(r1.runId);
-  assert.equal(row1.status, "failed", JSON.stringify(row1));
+  const offDeleteProvider = onMcpConnectionLifecycle((e) => {
+    if (e.kind === "opened") db.prepare("DELETE FROM resources WHERE id=?").run(provider.id);
+  });
+  let row1: any;
+  try {
+    const r1 = await runWithHarness(ctx, agent.id, sessionId, "触发失败");
+    row1 = await waitForRunSettled(r1.runId);
+    assert.equal(row1.status, "failed", JSON.stringify(row1));
+    assert.match(row1.error || "", /找不到资源/);
+  } finally {
+    offDeleteProvider();
+  }
 
   const session = db
     .prepare("SELECT activeRun FROM sessions WHERE id=?")

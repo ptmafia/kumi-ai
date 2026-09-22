@@ -163,10 +163,26 @@ export type ApprovalPolicy = (toolName: string) => boolean;
  * 过实际的误导（让人误以为"构造参数与真实 operationId 需要对齐"是一个待解决的问
  * 题），所以直接删掉了，而不是留着加注释。）
  */
+/**
+ * 工具名 -> 人类可读标签的查询函数（Task 15b 修复 P1-1）。省略时默认恒等函数
+ * （原样返回工具名），保持这个参数加入前的行为不变——`actions.name` 与
+ * `approval_required` 事件的 `name` 字段会退回内部原始工具名。
+ *
+ * 旧运行时（server/runtime.ts 的 perform()）把 label（人类可读标签，如
+ * "<mcp 资源名> / <远程工具名>"）写进 actions.name 列与 approval_required 事件的
+ * name 字段，`tool` 字段才是原始工具名（两者从不相同）。Harness 下这两处此前都
+ * 直接用了 event.toolName（原始工具名）：`StudioToolContext.labels`（Task 8b 起
+ * 就已经边编译边 populate）从未被这里读过。用户在审批弹窗里看到的因此是
+ * "mcp_74ca3248_519bd67e" 这样的哈希，而不是"Ptengine / 查询指标"——直接可见的
+ * 体验退化，对比测试（tests/runtime-parity.test.ts）已实测确认。
+ */
+export type ToolLabelFor = (toolName: string) => string;
+
 export function createApprovalHook(
   ctx: Context,
   agent: ResourceRecord<AgentConfig>,
   needsApproval: ApprovalPolicy = () => true,
+  labelFor: ToolLabelFor = (toolName) => toolName,
 ): HookRegistration {
   const handler: HookHandler<"before_tool"> = async (event) => {
     const name = event.toolName;
@@ -212,7 +228,7 @@ export function createApprovalHook(
         ctx.workspaceId,
         rid,
         event.toolCallId,
-        name,
+        labelFor(name),
         JSON.stringify(args),
         autoApproved ? "approved" : "awaiting_approval",
         null,
@@ -234,7 +250,7 @@ export function createApprovalHook(
     );
     emit(ctx, rid, "approval_required", {
       actionId: aid,
-      name,
+      name: labelFor(name),
       tool: name,
       agentId: agent.id,
       args,

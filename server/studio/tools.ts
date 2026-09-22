@@ -42,11 +42,12 @@ import {
   ownSession,
   fail,
   decrypt,
+  resourceSecret,
   type Context as StudioContext,
 } from "../store";
 import { skillFile } from "../skills";
-import { safeFetch, readLimited } from "../network";
-import { emit, searchMemories, checkLineage } from "../runtime";
+import { safeFetch, safeHeaders, readLimited } from "../network";
+import { emit, searchMemories, checkLineage, executeBuiltin } from "../runtime";
 import { connectMcp } from "../mcp";
 import { createHarness } from "./harness";
 import { computeActionId } from "./approval";
@@ -76,6 +77,32 @@ export type McpConfig = {
   headers?: Record<string, string>;
   enabledTools: string[];
   approval: boolean;
+};
+
+/**
+ * 自定义工具资源（kind: "tool"）的数据形状。照抄 server/store.ts 的 toolSchema
+ * （字段列表见 toolSchema 定义），只为了让下面 cfg.toolIds 的编译逻辑有类型可用。
+ *
+ * 迁移中发现的差异（不在原 brief 列出的 6 处已知差异里，任务报告已详细记录）：
+ * server/studio/tools.ts 在本次修复之前，从未读过 cfg.toolIds——compileTools 只
+ * 编译了技能/记忆/call_agent/run_skill_script 四类内置工具，compileAllTools 只
+ * 额外并入了 MCP 工具（kind:"mcp"）。这意味着任何绑定了自定义工具（kind:"tool"，
+ * 不论是 builtin 还是 http 类型）的 Agent，切到 Harness 后这些工具会从模型的工具
+ * 列表里彻底消失，模型既不知道有这些工具、更没法调用——这不只是 demo 模式的问题
+ * （种子 Agent 的 metrics_demo/calculator 恰好都是这类工具，demo 模式的第二步"调用
+ * 示例指标工具"正是依赖这个编译路径才能工作），而是所有使用了自定义工具的 Agent
+ * 在切换后都会静默丢失这部分能力。修复：照 runtime.ts:718-793 的业务逻辑补上这里。
+ */
+export type ToolConfig = {
+  description: string;
+  type: "builtin" | "http";
+  builtin?: "metrics_demo" | "calculator" | "current_time";
+  url: string;
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  schema: Record<string, unknown>;
+  headers: Record<string, string>;
+  approval: boolean;
+  enabled: boolean;
 };
 
 /**
@@ -667,6 +694,118 @@ export function compileTools(
       },
     };
     tools.push(forgetMemory);
+  }
+
+  // 自定义工具（kind:"tool"，cfg.toolIds 绑定）——业务逻辑照搬 runtime.ts:718-793
+  // 的 `for (const tid of cfg.toolIds)` 循环。三层权限检查沿用与 MCP 工具
+  // （compileAllTools 下方）完全一致的模式：
+  //   - 编译时（这里）：!r.data.enabled 直接跳过，不产出工具——与 runtime.ts 的
+  //     `if (!r.data.enabled) continue;` 一致。
+  //   - 调用时（execute 开头）：重新读一次 tool 资源 + agent 资源，
+  //     `current.data.enabled && agentCfg.toolIds.includes(tid)`，否则
+  //     fail(403,"工具权限已撤销")——对应 runtime.ts:731-735 在调用 perform() 之前
+  //     的检查。
+  //   - 执行前（真正发起副作用之前）：再查一次，且额外比对 `latest.updatedAt !==
+  //     r.updatedAt`（r 是本函数注册这个工具时的资源快照）——对应 runtime.ts 里
+  //     perform() 的 fn 内部 `latest.updatedAt !== r.updatedAt` 检查
+  //     （runtime.ts:750）。Harness 下 before_tool 审批钩子已经在 execute() 之前
+  //     跑完并等待人类决策，execute() 内部不再有 runtime.ts 那样"调用前/审批后"
+  //     两个自然分离的时间点，所以这里只留一次针对编译时快照 r 的漂移检查，覆盖的
+  //     场景是"同一个已编译的工具列表被沿用了很久（同一会话后续多轮对话），期间
+  //     这个 tool 资源被编辑过"。
+  // approval 字段同样按资源最新值实时判定，不在编译期固化（与 MCP 工具的
+  // approvalPolicy 同一模式）——runtime.ts 里这就是直接传给 perform() 的第 4 参。
+  for (const tid of memoryCfg.toolIds || []) {
+    const r = resource(tc.ctx, tid, "tool") as Resource<ToolConfig>;
+    if (!r.data.enabled) continue;
+    const name = "tool_" + tid.slice(-12);
+    tc.labels.set(name, r.name);
+    tc.approvalPolicy.set(
+      name,
+      () => (resource(tc.ctx, tid, "tool") as Resource<ToolConfig>).data.approval,
+    );
+    tools.push({
+      name,
+      label: r.name,
+      description: r.data.description,
+      parameters: Type.Unsafe(r.data.schema),
+      executionMode: "sequential",
+      async execute(
+        _toolCallId,
+        params,
+        _onUpdate,
+        toolContext: StudioToolContext,
+        invocation,
+        context,
+      ) {
+        check(toolContext, context);
+
+        const current = resource(toolContext.ctx, tid, "tool") as Resource<ToolConfig>;
+        const agentCfg = resource(
+          toolContext.ctx,
+          toolContext.agentId,
+          "agent",
+        ).data as AgentConfig;
+        if (!current.data.enabled || !agentCfg.toolIds.includes(tid))
+          fail(403, "工具权限已撤销");
+
+        const latest = resource(toolContext.ctx, tid, "tool") as Resource<ToolConfig>;
+        if (
+          !latest.data.enabled ||
+          !agentCfg.toolIds.includes(tid) ||
+          latest.updatedAt !== r.updatedAt
+        )
+          fail(403, "工具权限或配置已变更，请重新发起任务");
+
+        if (r.data.type === "builtin")
+          return textResult(executeBuiltin(r.data.builtin as string, params));
+
+        const headers = safeHeaders(r.data.headers || {});
+        const key = resourceSecret(toolContext.ctx, tid);
+        if (key) headers.Authorization = `Bearer ${key}`;
+        // 与 run_skill_script（server/studio/approval.ts 的 computeActionId 同一
+        // 公式，invocation.operationId 与 before_tool 钩子的 event.runId 是同一个
+        // 值，见 run_skill_script 的注释）保持一致的幂等键，镜像 runtime.ts:758 的
+        // `headers["X-Idempotency-Key"] = aid`。
+        headers["X-Idempotency-Key"] = computeActionId(
+          invocation.operationId,
+          name,
+          params,
+        );
+        let url = r.data.url;
+        let body: string | undefined;
+        if (r.data.method === "GET") {
+          const u = new URL(url);
+          for (const [k, v] of Object.entries(params as Record<string, unknown>))
+            u.searchParams.set(k, typeof v === "string" ? v : JSON.stringify(v));
+          url = u.toString();
+        } else {
+          body = JSON.stringify(params);
+          headers["Content-Type"] = "application/json";
+        }
+        const response = await safeFetch(url, {
+          method: r.data.method,
+          headers,
+          body,
+          // 与 runtime.ts:777 的 30 秒硬超时保持一致；context.abortSignal 在
+          // AgentHarnessTool 的 execute() 里是可选字段，这里做一次判空，避免
+          // AbortSignal.any() 收到 undefined 元素直接抛错。
+          signal: context.abortSignal
+            ? AbortSignal.any([context.abortSignal, AbortSignal.timeout(30000)])
+            : AbortSignal.timeout(30000),
+        });
+        const content = await readLimited(response, 120000);
+        if (!response.ok)
+          throw new Error(
+            `工具请求失败（HTTP ${response.status}）：${content.slice(0, 500)}`,
+          );
+        try {
+          return textResult(JSON.parse(content));
+        } catch {
+          return textResult(content);
+        }
+      },
+    });
   }
 
   // Task 9：call_agent——业务逻辑照搬 runtime.ts:972-1023，只是把 createRun/awaitRun

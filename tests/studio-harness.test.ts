@@ -34,9 +34,13 @@ let fixture: Server;
 let fixtureBase = "";
 let lastSystemPrompt = "";
 let lastHeaders: Record<string, string | string[] | undefined> = {};
+// Task 15b 新增：统计真实发到这台 fixture 服务器的请求数，供 demo 模式的测试
+// 断言"完全没有发起过网络请求"。
+let fixtureRequestCount = 0;
 
 before(async () => {
   fixture = createServer(async (req, res) => {
+    fixtureRequestCount++;
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c);
     const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
@@ -232,4 +236,53 @@ test("OpenRouter 归属 header 真的出现在了出站请求上", async () => {
     "https://github.com/earendil-works/pi-agent-studio-local",
   );
   assert.equal(lastHeaders["x-title"], "Pi Agent Studio");
+});
+
+// ---- Task 15b 修复 P0-2：demo provider 在 Harness 下不再被 fail(400) 拒绝 ----
+//
+// 这里只验证最基础的一层：createHarness 对 providerId==="demo" 不再抛出，
+// lane.prompt() 能跑通一整轮，且给出的是 demoStream() 的固定说明文案，完全不
+// 触达 fixture HTTP 服务器（demo 模式压根不应该发起任何真实网络请求）。skill/
+// metricsTool 两条分支（demoStream 先加载技能、再调用示例指标工具）需要完整的
+// compileTools/compileAllTools 编译出的工具列表 + 一条真实的 runs 行（skill_loaded
+// 事件要写 events 表，runId 外键要求），这一层裸调用 createHarness 的测试文件不
+// 具备这个条件（本文件其它用例也都不传 tools 参数）——这部分留给
+// tests/runtime-parity.test.ts 走完整的 wiring.ts/api.ts 路径验证。
+
+test("createHarness 对 providerId===\"demo\" 不再拒绝，且完全不发起真实网络请求", async () => {
+  const requestsBefore = fixtureRequestCount;
+  const agent = await makeAgent("demo");
+
+  const harness = await createHarness(ctx, agent, "session_demo_basic");
+  const lane = await harness.lane("main", BACKGROUND_CONTEXT);
+  const result = await lane.prompt("你好", undefined, BACKGROUND_CONTEXT);
+  assert.ok(result.ok, "demo 模式下 prompt 应成功：" + JSON.stringify(result));
+
+  const entries = await (
+    await openSessionStore(ctx, "session_demo_basic")
+  ).findEntries(undefined, BACKGROUND_CONTEXT);
+  const assistantMsg = entries.find(
+    (e: any) => e.type === "message" && e.message?.role === "assistant",
+  ) as any;
+  assert.ok(assistantMsg, "应有一条助手回复");
+  const text = (assistantMsg.message.content || [])
+    .filter((x: any) => x.type === "text")
+    .map((x: any) => x.text)
+    .join("");
+  assert.match(text, /演示模式/, "demo 模式的回复应说明这是演示模式：" + text);
+
+  assert.equal(
+    fixtureRequestCount,
+    requestsBefore,
+    "demo 模式不应发起任何真实的 HTTP 请求（demoStream 完全在内存里合成回复）",
+  );
+});
+
+test("createHarness 对 providerId===\"demo\" 时 cfg.maxTokens 仍然生效在合成的演示模型上", async () => {
+  const agent = await makeAgent("demo", { maxTokens: 54321 });
+  const harness = await createHarness(ctx, agent, "session_demo_maxtokens");
+  const lane = await harness.lane("main", BACKGROUND_CONTEXT);
+  const model = await lane.getModel(BACKGROUND_CONTEXT);
+  assert.ok(model, "应能取到 demo 演示模型");
+  assert.equal(model!.maxTokens, 54321);
 });

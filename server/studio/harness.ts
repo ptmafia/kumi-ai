@@ -38,13 +38,98 @@ import {
   type AgentHarnessStreamOptions,
   type AgentHarnessTool,
 } from "@earendil-works/pi-agent-core";
-import type { Api, Model, MutableModels, RetryPolicy } from "@earendil-works/pi-ai";
+import {
+  createModels,
+  createProvider,
+  type Api,
+  type Model,
+  type MutableModels,
+  type ProviderStreams,
+  type RetryPolicy,
+} from "@earendil-works/pi-ai";
 import { openSessionStore } from "./sessions";
 import { createStudioModels } from "./models";
-import { createApprovalHook, type ApprovalPolicy } from "./approval";
+import { createApprovalHook, type ApprovalPolicy, type ToolLabelFor } from "./approval";
 import { modelFor, streamOptionsFor, compactionSettingsFor } from "../runtime";
+import { demoStream } from "../demo";
 import { resource, fail, type Context } from "../store";
 import type { AgentConfig, Resource } from "../../shared/types";
+
+/** studio-demo provider/model 的固定 id，与 server/runtime.ts:1104-1120 里旧运行时
+ * 兜底 demo 模型的字段完全一致（id/name/api/provider/baseUrl/reasoning/input/cost/
+ * contextWindow 逐项照抄，只是 maxTokens 换成 cfg.maxTokens）。
+ * 唯一有意义的差异：api 字段旧代码写的是 "openai-completions"（对旧架构的 Agent
+ * 类无意义——它直接拿 streamFn 字面量，根本不查 provider.api 表），这里必须改成
+ * 一个专属的协议名，因为 Harness 下的 Models/Provider 会按 model.api 去 provider
+ * 的 api 映射表里查真正调用哪个 stream 函数（pi-ai 的 Api 类型是
+ * `KnownApi | (string & {})`，允许任意字符串，不要求是内置协议名）。 */
+const DEMO_PROVIDER_ID = "studio-demo";
+
+/**
+ * 构造一份只包含 demo 模型的 Models 注册表，stream/streamSimple 都直接复用
+ * server/demo.ts 的 demoStream()——它的签名 `(model, context, options) =>
+ * AssistantMessageEventStream` 与 pi-ai `ProviderStreams.stream`/`streamSimple`
+ * 完全一致（demoStream 的类型注解用的是 pi-agent-core 的 StreamFn，但两个包的
+ * `Model`/`Context`/`AssistantMessageEventStream` 都从同一处 `@earendil-works/pi-ai`
+ * 类型重新导出，是同一个类型，不是需要适配的两套接口），因此不需要任何适配层，
+ * 直接把它注册进 provider 的 api 映射表即可。
+ *
+ * demo 不需要任何 API Key——auth.apiKey.resolve() 恒定返回一个占位凭据，只为满足
+ * `ProviderAuth` 接口"每个 provider 至少要有一种 auth 方式，哪怕是无密钥的本地/
+ * 环境凭据"的约束（models.ts 顶部注释同一句话的另一处体现）；这个占位值从不会被
+ * demoStream 使用（demoStream 完全不发起网络请求）。
+ */
+function buildDemoModels(
+  cfg: AgentConfig,
+  skillName: string | undefined,
+  metricsTool: string | undefined,
+): { models: MutableModels; model: Model<Api> } {
+  const models = createModels() as MutableModels;
+  const demoModel: Model<Api> = {
+    id: DEMO_PROVIDER_ID,
+    name: "演示模型",
+    api: DEMO_PROVIDER_ID,
+    provider: DEMO_PROVIDER_ID,
+    baseUrl: "",
+    reasoning: false,
+    input: ["text"],
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    contextWindow: 128000,
+    maxTokens: cfg.maxTokens,
+  };
+  // demoStream() 的类型注解（pi-agent-core 的 StreamFn）允许返回值是
+  // `AssistantMessageEventStream | Promise<AssistantMessageEventStream>`，比
+  // pi-ai 的 `ProviderStreams["stream"/"streamSimple"]`（只允许同步返回
+  // AssistantMessageEventStream）更宽——但看它的真实实现（server/demo.ts）：从来
+  // 只会同步返回 `new AssistantMessageEventStream()` 这个对象本身，内部靠一个不被
+  // 外部 await 的 `void (async () => {...})()` 异步任务往里推事件，函数体自己永远
+  // 不会经过任何 `await` 才 return，因此实际运行时值必然是同步的
+  // AssistantMessageEventStream，从未也不可能是 Promise。这里的类型断言只是让
+  // 两个包各自的类型注解（宽窄不同但运行时行为完全兼容）对齐，不掩盖真实的行为
+  // 差异。
+  const stream = demoStream(skillName, metricsTool) as unknown as ProviderStreams["stream"];
+  models.setProvider(
+    createProvider({
+      id: DEMO_PROVIDER_ID,
+      name: "演示模式",
+      auth: {
+        apiKey: {
+          name: "演示模式",
+          async resolve() {
+            return { auth: { apiKey: "demo" }, source: "resource-secret" };
+          },
+        },
+      },
+      models: [demoModel],
+      api: {
+        [DEMO_PROVIDER_ID]: { stream, streamSimple: stream },
+      },
+    }),
+  );
+  const resolved = models.getModel(DEMO_PROVIDER_ID, DEMO_PROVIDER_ID);
+  if (!resolved) fail(500, "演示模型注册失败");
+  return { models, model: resolved };
+}
 
 /**
  * 在（本次调用私有的）Models 实例上，把这个 agent 实际要用的 provider 的模型列表
@@ -118,51 +203,104 @@ export async function createHarness(
   toolContext?: unknown,
 ): Promise<AgentHarness> {
   const cfg = agent.data;
-  if (cfg.providerId === "demo")
-    fail(400, "演示模式暂不支持通过 Harness 运行，请先配置真实的模型连接");
-  const providerResource = resource(ctx, cfg.providerId, "provider");
+  const isDemo = cfg.providerId === "demo";
 
   const session = await openSessionStore(ctx, sessionId);
-  // createStudioModels(ctx) 每次调用都构造全新的 Models/Provider/Model 对象（不是
-  // 缓存共享实例），所以下面对这份实例的 setProvider 覆盖只影响这次 createHarness
-  // 调用，不会串扰到其它并发会话/agent。
-  const models = createStudioModels(ctx) as MutableModels;
-  const model = resolveAgentModel(models, providerResource, cfg);
 
-  const rawStreamOptions = streamOptionsFor(providerResource, cfg);
-  // streamOptionsFor() 的返回类型是 pi-ai 的 SimpleStreamOptions（给旧运行时的
-  // streamFn 用），字段集合比 AgentHarnessStreamOptions 更宽——尤其 headers 的类型
-  // 是 ProviderHeaders（值允许 string|null，用 null 表示删除某个 header），而
-  // AgentHarnessStreamOptions.headers 要求纯 Record<string,string>。这里逐字段
-  // 显式挑出 Harness 认识的那几个，而不是整体展开/断言，避免类型不匹配掩盖真实的
-  // 字段差异。reasoning 属于 AgentHarnessOptions 顶层的 thinkingLevel，不是
-  // AgentHarnessStreamOptions 的字段——两者是不同的选项面，必须拆开传。
-  const streamOptions: AgentHarnessStreamOptions = {
-    ...(rawStreamOptions.cacheRetention !== undefined
-      ? { cacheRetention: rawStreamOptions.cacheRetention }
-      : {}),
-    ...(rawStreamOptions.maxRetries !== undefined
-      ? { maxRetries: rawStreamOptions.maxRetries }
-      : {}),
-    ...(rawStreamOptions.headers
-      ? { headers: rawStreamOptions.headers as Record<string, string> }
-      : {}),
-  };
-  const thinkingLevel = rawStreamOptions.reasoning;
+  let models: MutableModels;
+  let model: Model<Api>;
+  let streamOptions: AgentHarnessStreamOptions;
+  let thinkingLevel: ReturnType<typeof streamOptionsFor>["reasoning"];
+  let retry: RetryPolicy;
 
-  const retry: RetryPolicy = {
-    enabled: true,
-    maxRetries: providerResource.data.maxRetries ?? 2,
-    // Task 6 审查建议从框架的 DEFAULT_RETRY_POLICY 导入这个字面量，避免将来框架调整
-    // 默认值时这里静默失配。实测发现行不通：DEFAULT_RETRY_POLICY 定义在
-    // pi-agent-core/dist/harness/config.js，但该文件既不在包根 index.d.ts 的
-    // re-export 列表里，也没有出现在 package.json 的 "exports" 字段里——两种方式
-    // 导入都会失败（根导入拿不到这个名字；直接按 dist 路径导入会被 Node 的 exports
-    // 白名单拒绝，报 ERR_PACKAGE_PATH_NOT_EXPORTED）。这个值目前只能作为字面量常量
-    // 维护，与框架当前的 DEFAULT_RETRY_POLICY.baseDelayMs（同为 1000）手动保持一致；
-    // 一旦框架把这个默认值放进公开导出，再切回导入。
-    baseDelayMs: 1000,
-  };
+  if (isDemo) {
+    // P0-2 修复：demo provider 在 Harness 下曾被这里的 `fail(400, ...)` 直接拒绝——
+    // 而新工作空间的种子 Agent（server/seed.ts 的"落地页诊断助手"）默认就是
+    // providerId==="demo"，切换后新用户第一次进来就用不了，连试都试不了。
+    //
+    // 接入方式：mirror 旧运行时 server/runtime.ts:1103-1143 的做法——demo 模式压根
+    // 不经过任何真实 provider/HTTP 请求，`demoStream()` 直接在内存里合成一段
+    // AssistantMessageEventStream。旧架构里这靠"Agent 类接受一个字面量 streamFn，
+    // 完全绕过 provider/model 的 api 查找表"做到；Harness 没有对应的"绕过 Models
+    // 查找表，直接给一个 streamFn"的入口（AgentHarnessOptions 只接受 model+models，
+    // 没有 streamFn 字段），所以这里改用注册一个专属的"studio-demo"协议 Provider/
+    // Model（buildDemoModels()），把 demoStream() 接进 provider.api 映射表——
+    // 已确认 demoStream() 的签名与 pi-ai 的 ProviderStreams.stream/streamSimple
+    // 完全一致（见 buildDemoModels 的注释），不需要任何适配层。
+    //
+    // skillName/metricsTool 两个参数的计算逐行对应旧运行时：
+    //   - skillName = skills[0]?.name（runtime.ts:1143 的 `skills[0]?.name`）。
+    //   - metricsTool：旧运行时在编译 cfg.toolIds 时，遇到
+    //     `r.data.builtin === "metrics_demo"` 就把这个工具的编译期工具名记下来
+    //     （runtime.ts:722）。Harness 下同一条自定义工具编译逻辑现在也搬到了
+    //     server/studio/tools.ts 的 compileTools（"tool_" + tid.slice(-12)，
+    //     与这里的命名公式完全一致）——这里独立重新计算一遍（而不是从 tools 参数
+    //     反查），因为 AgentHarnessTool 对象本身不携带"这是不是 metrics_demo"这个
+    //     标记，cfg.toolIds 才是唯一权威来源。若绑定的 tool 资源已失效
+    //     （被删除），compileAllTools 在这之前已经会因为同样的 resource() 查找
+    //     失败而抛错，不会走到这里——两处对同一份 cfg.toolIds 的假设是一致的。
+    const skills = (cfg.skillIds || []).map((sid) => resource(ctx, sid, "skill"));
+    const metricsToolResource = (cfg.toolIds || [])
+      .map((tid) => ({ tid, r: resource(ctx, tid, "tool") }))
+      .find(({ r }) => r.data.builtin === "metrics_demo");
+    const metricsTool = metricsToolResource
+      ? "tool_" + metricsToolResource.tid.slice(-12)
+      : undefined;
+
+    const built = buildDemoModels(cfg, skills[0]?.name, metricsTool);
+    models = built.models;
+    model = built.model;
+    streamOptions = {};
+    thinkingLevel = undefined;
+    // demo 从不发起真实网络请求，重试没有意义；保持字段齐全只是满足
+    // RetryPolicy 的类型要求（{enabled, maxRetries, baseDelayMs} 三个字段都是
+    // 必填，见 harness.ts 顶部 [T5-C] 的注释）。
+    retry = { enabled: true, maxRetries: 0, baseDelayMs: 1000 };
+  } else {
+    const providerResource = resource(ctx, cfg.providerId, "provider");
+    // createStudioModels(ctx) 每次调用都构造全新的 Models/Provider/Model 对象
+    // （不是缓存共享实例），所以下面对这份实例的 setProvider 覆盖只影响这次
+    // createHarness 调用，不会串扰到其它并发会话/agent。
+    models = createStudioModels(ctx) as MutableModels;
+    model = resolveAgentModel(models, providerResource, cfg);
+
+    const rawStreamOptions = streamOptionsFor(providerResource, cfg);
+    // streamOptionsFor() 的返回类型是 pi-ai 的 SimpleStreamOptions（给旧运行时的
+    // streamFn 用），字段集合比 AgentHarnessStreamOptions 更宽——尤其 headers 的
+    // 类型是 ProviderHeaders（值允许 string|null，用 null 表示删除某个
+    // header），而 AgentHarnessStreamOptions.headers 要求纯
+    // Record<string,string>。这里逐字段显式挑出 Harness 认识的那几个，而不是
+    // 整体展开/断言，避免类型不匹配掩盖真实的字段差异。reasoning 属于
+    // AgentHarnessOptions 顶层的 thinkingLevel，不是 AgentHarnessStreamOptions
+    // 的字段——两者是不同的选项面，必须拆开传。
+    streamOptions = {
+      ...(rawStreamOptions.cacheRetention !== undefined
+        ? { cacheRetention: rawStreamOptions.cacheRetention }
+        : {}),
+      ...(rawStreamOptions.maxRetries !== undefined
+        ? { maxRetries: rawStreamOptions.maxRetries }
+        : {}),
+      ...(rawStreamOptions.headers
+        ? { headers: rawStreamOptions.headers as Record<string, string> }
+        : {}),
+    };
+    thinkingLevel = rawStreamOptions.reasoning;
+
+    retry = {
+      enabled: true,
+      maxRetries: providerResource.data.maxRetries ?? 2,
+      // Task 6 审查建议从框架的 DEFAULT_RETRY_POLICY 导入这个字面量，避免将来
+      // 框架调整默认值时这里静默失配。实测发现行不通：DEFAULT_RETRY_POLICY
+      // 定义在 pi-agent-core/dist/harness/config.js，但该文件既不在包根
+      // index.d.ts 的 re-export 列表里，也没有出现在 package.json 的
+      // "exports" 字段里——两种方式导入都会失败（根导入拿不到这个名字；直接按
+      // dist 路径导入会被 Node 的 exports 白名单拒绝，报
+      // ERR_PACKAGE_PATH_NOT_EXPORTED）。这个值目前只能作为字面量常量维护，
+      // 与框架当前的 DEFAULT_RETRY_POLICY.baseDelayMs（同为 1000）手动保持
+      // 一致；一旦框架把这个默认值放进公开导出，再切回导入。
+      baseDelayMs: 1000,
+    };
+  }
 
   const { harness } = await AgentHarness.create(
     {
@@ -181,6 +319,19 @@ export async function createHarness(
     BACKGROUND_CONTEXT,
   );
 
+  // P1-1 修复：`actions.name` / `approval_required` 事件的 name 字段应当是人类
+  // 可读标签（镜像 server/runtime.ts 的 perform()），不是内部原始工具名。
+  // `StudioToolContext.labels` 已经在 compileTools 编译期边编译边 populate
+  // （server/studio/tools.ts），但此前从未有人读过它。这里用一个 duck-typing
+  // 的方式从 toolContext 里取 labels——不直接 import StudioToolContext 类型，
+  // 保持本文件与 server/studio/tools.ts 的解耦（call_agent 递归构造子 harness
+  // 时传的是 childToolContext，同样具备 .labels 字段，同一套读取逻辑天然适用）。
+  const labelFor: ToolLabelFor = (toolName) => {
+    const labels = (toolContext as { labels?: Map<string, string> } | undefined)
+      ?.labels;
+    return labels?.get(toolName) ?? toolName;
+  };
+
   // 人在回路审批：挂在 before_tool 钩子上，而不是传给 AgentHarness.create() 的
   // options（AgentHarnessOptions 这个接口本身就没有 hooks 字段——构造完 harness 后
   // 才能拿到 harness.hooks.on(...) 去注册，见 server/studio/approval.ts 顶部注释里
@@ -189,7 +340,7 @@ export async function createHarness(
   // lane.prompt() 调用（各自有不同的 operationId），审批的正确性也不受影响。
   harness.hooks.on(
     "before_tool",
-    createApprovalHook(ctx, agent, needsApproval).handler,
+    createApprovalHook(ctx, agent, needsApproval, labelFor).handler,
   );
   return harness;
 }

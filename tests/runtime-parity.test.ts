@@ -20,16 +20,22 @@
 //   只对每个 harness 用例做一次"确实没有出现"的断言，不重新构造一次完整的
 //   压缩失败场景。
 //
-// 本次对比测试额外发现的、brief 没有预料到的差异，逐条标注在对应断言旁：
-//   1. runs.turns 列：driveStudioRun 尾部落库从不写 turns，harness 路径下永远是
-//      0；前端 Conversations.tsx:937 用这个字段显示"最近运行 N 轮"。
-//   2. actions.name / approval_required 事件的 name·tool 字段：legacy 下是人类
-//      可读标签（"<mcp 资源名> / <远程工具名>"），harness 下是内部原始工具名
-//      （"mcp_<8位id>_<8位hash>"）——approval.ts/events.ts 都只用 event.toolName
-//      原样透传，从没读过 Task 8b 已经建好且确实 populate 的 tc.labels。
+// 上一个任务（Task 15）跑这套对比测试时额外发现了 4 处 brief 没有预料到的差异
+// （P0-1/P0-2/P1-1/P1-2，详见 .superpowers/sdd/2026-09-22-harness-migration-phase3/
+// task-15b-report.md），本任务（Task 15b，切换前最后一批修复）已经修完其中 4 处：
+//   - P0-1（会话历史）、P0-2（demo 模式）：这两处不是 SSE/actions 层面能直接断言
+//     的差异，覆盖在别处（server/api.ts 的会话读取路径、server/studio/harness.ts
+//     的 demo provider 支持），本文件不重复断言，见对应的单元测试。
+//   - P1-1（actions.name / tool_finished.name 应为人类可读标签）、P1-2
+//     （runs.turns 应正确计数）：这两处是本文件断言覆盖的差异，已经从"已知差异，
+//     断言与 legacy 不同"改成"两套运行时现在断言相同"，不再保留"已知差异"分支。
+//
+// 仍然保留、评估后判定"不需要改"的差异（P2-1，详见任务报告）：
 //   3. SSE 事件顺序：harness 下"用户消息的 message_saved"出现在"turn_started"
-//      之前，legacy 相反。纯粹的顺序差异（两边事件类型的集合与计数完全相同），
-//      目前看不出会影响前端渲染，仍然值得留意。
+//      之前，legacy 相反；工具调用场景下 tool_started 相对 approval_required/
+//      approval_decided 的先后也不同。纯粹的顺序差异（两边事件类型的集合与计数
+//      完全相同），已核对 src/components/Conversations.tsx 的消费逻辑，判定不
+//      依赖具体顺序，不需要修。
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
@@ -272,6 +278,79 @@ after(async () => {
   await new Promise<void>((r) => toolFixture.close(() => r()));
 });
 
+// ---- 自定义内置工具（kind:"tool", type:"builtin"）调用 fixture：第一轮调用可用
+// 的 tool_* 工具（计算器），第二轮收尾。Task 15b 在修复 P0-2 过程中发现的新差异
+// （详见任务报告）：server/studio/tools.ts 在本次修复之前从未编译 cfg.toolIds
+// 绑定的自定义工具（builtin 或 http 类型都没有），不只是 demo 模式的
+// metrics_demo/calculator 用不了——任何绑定了自定义工具的 Agent 切到 Harness 后
+// 都会静默丢失这部分能力，模型的工具列表里压根不会出现这些工具。这个 fixture 与
+// 下面的测试专门钉住这条新修的能力，用的是与 demo 无关的普通实时 Agent。 ----
+let builtinToolFixture: Server;
+let builtinToolFixtureBase = "";
+before(async () => {
+  builtinToolFixture = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c);
+    const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+    const messages = body.messages || [];
+    const hasToolResult = messages.some((m: any) => m.role === "tool");
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    const chunk = (delta: any, finish: any = null) =>
+      res.write(
+        "data: " +
+          JSON.stringify({
+            id: "parity-builtin-tool",
+            object: "chat.completion.chunk",
+            created: 1,
+            model: body.model,
+            choices: [{ index: 0, delta, finish_reason: finish }],
+          }) +
+          "\n\n",
+      );
+    chunk({ role: "assistant" });
+    if (!hasToolResult) {
+      const builtinTool = (body.tools || [])
+        .map((t: any) => t.function)
+        .find((f: any) => f?.name?.startsWith("tool_"));
+      chunk({
+        tool_calls: [
+          {
+            index: 0,
+            id: "call_parity_builtin",
+            type: "function",
+            function: {
+              name: builtinTool?.name,
+              arguments: JSON.stringify({ operation: "add", a: 2, b: 3 }),
+            },
+          },
+        ],
+      });
+      chunk({}, "tool_calls");
+    } else {
+      chunk({ content: "计算完成" });
+      chunk({}, "stop");
+    }
+    res.write(
+      "data: " +
+        JSON.stringify({
+          id: "parity-builtin-tool",
+          object: "chat.completion.chunk",
+          created: 1,
+          model: body.model,
+          choices: [],
+          usage: { prompt_tokens: 3, completion_tokens: 3, total_tokens: 6 },
+        }) +
+        "\n\n",
+    );
+    res.end("data: [DONE]\n\n");
+  });
+  await new Promise<void>((r) => builtinToolFixture.listen(0, "127.0.0.1", r));
+  builtinToolFixtureBase = "http://127.0.0.1:" + (builtinToolFixture.address() as any).port;
+});
+after(async () => {
+  await new Promise<void>((r) => builtinToolFixture.close(() => r()));
+});
+
 let providerCounter = 0;
 async function makeProvider(baseUrl: string) {
   providerCounter++;
@@ -424,17 +503,11 @@ for (const runtime of ["legacy", "harness"] as const) {
       assert.equal(finalRow.turns, 1, JSON.stringify(finalRow));
     } else {
       assert.equal(after_, before_, "harness 不应再往 messages 表写入（消息只进 JSONL）");
-      // 差异 1（本次对比测试新发现，不在原 brief 已知差异列表里）：
-      // driveStudioRun 尾部落库从不写 runs.turns，harness 路径下这一列永远是 0，
-      // 而 src/components/Conversations.tsx:937 用这个字段显示"最近运行 N 轮"。
-      // 不属于本任务（Task 15：仅 api.ts + 本测试文件）的修复范围，wiring.ts 已
-      // 经过两轮审查，这里只如实记录，留给切换前的后续任务处理。
-      assert.equal(
-        finalRow.turns,
-        0,
-        "已知差异（新发现）：harness 路径下 runs.turns 永远是 0，前端「最近运行 N 轮」" +
-          "会一直显示 0，见本文件顶部注释与任务报告",
-      );
+      // Task 15b 修复 P1-2：driveStudioRun 尾部此前从未写 runs.turns，harness
+      // 路径下这一列永远是 0（前端 Conversations.tsx 用它显示"最近运行 N
+      // 轮"）。修复后口径与 legacy 完全一致（本运行产生的 turn_started SSE
+      // 事件条数），单轮对话应当是 1，与 legacy 分支的断言相同。
+      assert.equal(finalRow.turns, 1, JSON.stringify(finalRow));
       assert.ok(
         !types.includes("context_trimmed"),
         "已知差异（brief 已预期）：harness 下没有 context_trimmed 的自然触发点",
@@ -528,6 +601,9 @@ for (const runtime of ["legacy", "harness"] as const) {
     assert.equal(finalRow.toolCalls, 1, JSON.stringify(finalRow));
     assert.equal(finalRow.inputTokens, 12, JSON.stringify(finalRow));
     assert.equal(finalRow.outputTokens, 8, JSON.stringify(finalRow));
+    // Task 15b 修复 P1-2：两轮对话（先调工具，再收尾）应产生 2 次 turn_started，
+    // 两套运行时口径一致。
+    assert.equal(finalRow.turns, 2, JSON.stringify(finalRow));
 
     // 不管走哪条运行时，工具调用本身都必须真的执行成功——用 tool_finished 事件
     // 核对（两边都会发这个事件），而不是 actions.result，因为这一列在两套运行时
@@ -543,6 +619,13 @@ for (const runtime of ["legacy", "harness"] as const) {
       JSON.stringify(toolFinished[0].result),
       /echo:parity-hello/,
       "工具调用结果应真的执行成功，不是被吞成 isError",
+    );
+    // Task 15b 修复 P1-1：tool_finished 事件的 name 字段两套运行时都应是人类可读
+    // 标签（"<mcp 资源名> / <远程工具名>"），不是内部原始工具名。
+    assert.match(
+      toolFinished[0].name,
+      /^parity mcp .* \/ fixture_echo$/,
+      `[${runtime}] tool_finished.name 应为人类可读标签：` + JSON.stringify(toolFinished[0]),
     );
 
     const acts = actionsFor(runId);
@@ -584,30 +667,19 @@ for (const runtime of ["legacy", "harness"] as const) {
       `[${runtime}] SSE 事件类型序列不符合预期：` + JSON.stringify(types),
     );
 
-    if (runtime === "legacy") {
-      assert.match(
-        acts[0].name,
-        /^parity mcp .* \/ fixture_echo$/,
-        "legacy 下 actions.name 应为人类可读标签",
-      );
-    } else {
-      // 差异 2（本次对比测试新发现，不在原 brief 已知差异列表里）：harness 下
-      // actions.name / approval_required 事件的 name·tool 字段是内部原始工具名，
-      // 不是 tc.labels 里已经准备好的人类可读标签。人工审批时看到的会是一串无
-      // 意义的哈希，而不是"我的 MCP 服务 / 工具名"这种可读文案——建议在正式切换
-      // 前修复 server/studio/approval.ts 与 server/studio/events.ts，让它们读
-      // tc.labels。
-      assert.match(
-        acts[0].name,
-        /^mcp_[0-9a-f]{8}_[0-9a-f]{8}$/,
-        "已知差异（新发现）：harness 下 actions.name 是内部原始工具名，不是人类可读" +
-          "标签，见本文件顶部注释与任务报告",
-      );
+    // Task 15b 修复 P1-1：actions.name 两套运行时现在都应为人类可读标签
+    // （"<mcp 资源名> / <远程工具名>"），不再是 harness 下的内部原始工具名
+    // （此前是 "mcp_<8位id>_<8位hash>"——人工审批时看到的是一串无意义的哈希）。
+    assert.match(
+      acts[0].name,
+      /^parity mcp .* \/ fixture_echo$/,
+      `[${runtime}] actions.name 应为人类可读标签：` + JSON.stringify(acts[0]),
+    );
+    if (runtime === "harness")
       assert.ok(
         !types.includes("context_trimmed"),
         "已知差异（brief 已预期）：harness 下没有 context_trimmed 的自然触发点",
       );
-    }
   });
 }
 
@@ -655,5 +727,210 @@ for (const runtime of ["legacy", "harness"] as const) {
 
     const finalRow = await waitRun(runId);
     assert.equal(finalRow.status, "completed", JSON.stringify(finalRow));
+  });
+}
+
+// ============================================================
+// 场景 4（Task 15b 新增，P0-1）：会话跑完之后重新打开（GET /sessions/:id），
+// 历史必须完整显示——harness 下的消息只进 JSONL，不进 messages 表（见
+// server/studio/events.ts entry_added 分支注释），GET 接口此前无条件只读
+// messages 表，harness 会话重开后历史是空的，已实测确认（见任务报告）。
+//
+// 两套运行时用完全相同的断言（不是"harness 单独测，形状看起来一样就算过"）：
+//   - messages[].role 的取值集合必须逐字相同，不只是字段形状相同——两套运行时
+//     底层都用 pi-agent-core/pi-ai 的 AgentMessage 类型，但这条假设本身也应该
+//     被测试钉住，而不是靠读代码猜。
+//   - sessions.updatedAt 运行结束后必须真的推进（前端会话列表按 updatedAt 与
+//     当天零点分「今天/更早」两组，停在旧时间戳会让刚聊完的会话被分到"更早"）。
+//   - /export 分支同样要能正常工作，返回的消息数与 GET 一致。
+// ============================================================
+for (const runtime of ["legacy", "harness"] as const) {
+  test(`[${runtime}] 会话跑完后重新打开，历史正常显示（P0-1）；role 取值与 sessions.updatedAt 两套运行时一致`, async () => {
+    setRuntime(runtime);
+    const provider = await makeProvider(simpleFixtureBase + "/v1");
+    const agent = makeAgent(provider.id);
+    const s = await request("/sessions", "POST", { agentId: agent.id });
+    assert.equal(s.status, 201, JSON.stringify(s.result));
+    const sessionId = s.result.id;
+
+    const beforeUpdatedAt = (
+      db.prepare("SELECT updatedAt FROM sessions WHERE id=?").get(sessionId) as any
+    ).updatedAt;
+    // 保证下面 updatedAt 断言不会因为"同一毫秒内跑完"而误报——真实浏览器场景里
+    // 网络往返本身也会有这个量级的间隔，这里用一次最小 sleep 显式拉开时间戳。
+    await new Promise((r) => setTimeout(r, 5));
+
+    const started = await request(`/sessions/${sessionId}/runs`, "POST", {
+      input: "你好，这是重开会话测试",
+    });
+    assert.equal(started.status, 201, JSON.stringify(started.result));
+    const runId = started.result.runId;
+    await waitRun(runId);
+
+    // ---- P0-1：重新打开会话，历史必须完整显示，返回形状与旧接口完全一致 ----
+    const reopened = await request(`/sessions/${sessionId}`);
+    assert.equal(reopened.status, 200, JSON.stringify(reopened.result));
+    const messages = reopened.result.messages;
+    assert.ok(
+      messages.length >= 2,
+      `[${runtime}] 重新打开会话应看到完整历史（用户+助手）：` + JSON.stringify(messages),
+    );
+    for (const m of messages) {
+      assert.equal(typeof m.id, "string", JSON.stringify(m));
+      assert.equal(typeof m.role, "string", JSON.stringify(m));
+      assert.equal(typeof m.content, "string", JSON.stringify(m));
+      assert.ok(m.data && typeof m.data === "object", "data 应为已解析的对象：" + JSON.stringify(m));
+      assert.equal(typeof m.runId, "string", JSON.stringify(m));
+      assert.equal(typeof m.createdAt, "number", JSON.stringify(m));
+    }
+
+    // ---- role 取值：两套运行时必须是完全相同的字面量集合，不只是字段形状相同。
+    // 前端消息气泡靠 role==="user" 左/右对齐渲染，取值一旦不一致就是直接可见的
+    // 渲染错误。----
+    const roles = [...new Set(messages.map((m: any) => m.role))].sort();
+    assert.deepEqual(
+      roles,
+      ["assistant", "user"],
+      `[${runtime}] messages[].role 取值集合必须是 {"assistant","user"}，实际：` +
+        JSON.stringify(roles),
+    );
+
+    // ---- export 分支同样要能正常工作 ----
+    const exported = await request(`/sessions/${sessionId}/export`);
+    assert.equal(exported.status, 200, JSON.stringify(exported.result));
+    assert.equal(
+      exported.result.messages.length,
+      messages.length,
+      "export 分支应返回与 GET 相同数量的消息",
+    );
+
+    // ---- sessions.updatedAt 必须照常推进 ----
+    const afterUpdatedAt = (
+      db.prepare("SELECT updatedAt FROM sessions WHERE id=?").get(sessionId) as any
+    ).updatedAt;
+    assert.ok(
+      afterUpdatedAt > beforeUpdatedAt,
+      `[${runtime}] 运行结束后 sessions.updatedAt 必须推进（before=${beforeUpdatedAt}, after=${afterUpdatedAt}），` +
+        "否则前端「今天/更早」分组会把刚聊完的会话分到更早",
+    );
+  });
+}
+
+// ============================================================
+// 场景 5（Task 15b 新增，P0-2）：demo provider 在 harness 下必须能完整对话——
+// 新工作空间的种子 Agent（server/seed.ts 的"落地页诊断助手"）默认就是
+// providerId==="demo"，切换后新用户第一次进来就得能用。用 /bootstrap 自带的
+// 种子 Agent（真正体现新用户第一次打开产品会看到的东西），走完整的
+// 先加载技能、再调用示例指标工具、最终给出说明这三步，同时顺带覆盖 P0-1
+// （跑完重新打开）。legacy 侧同样跑一遍作为对照——demo 模式在两套运行时下都应该
+// 可用，这不是只属于 harness 的新能力。
+// ============================================================
+for (const runtime of ["legacy", "harness"] as const) {
+  test(`[${runtime}] demo 模式（种子 Agent）可以完整对话：加载技能→调用示例指标工具→给出说明（P0-2）`, async () => {
+    setRuntime(runtime);
+    const boot = await request("/bootstrap");
+    assert.equal(boot.status, 200, JSON.stringify(boot.result));
+    const demoAgent = boot.result.resources.find(
+      (r: any) => r.kind === "agent" && r.data.providerId === "demo",
+    );
+    assert.ok(demoAgent, "种子工作空间应当有一个 providerId=demo 的 Agent");
+
+    const s = await request("/sessions", "POST", { agentId: demoAgent.id });
+    assert.equal(s.status, 201, JSON.stringify(s.result));
+    const sessionId = s.result.id;
+
+    const started = await request(`/sessions/${sessionId}/runs`, "POST", {
+      input: "帮我看看转化率为什么下降了",
+    });
+    assert.equal(started.status, 201, JSON.stringify(started.result));
+    const runId = started.result.runId;
+
+    const finalRow = await waitRun(runId);
+    assert.equal(finalRow.status, "completed", JSON.stringify(finalRow));
+
+    const types = eventTypes(runId);
+    assert.ok(
+      types.includes("skill_loaded"),
+      `[${runtime}] demo 模式应先加载绑定的技能：` + types.join(","),
+    );
+
+    const reopened = await request(`/sessions/${sessionId}`);
+    assert.equal(reopened.status, 200, JSON.stringify(reopened.result));
+    const finalText = reopened.result.messages
+      .filter((m: any) => m.role === "assistant")
+      .map((m: any) => m.content)
+      .join("\n");
+    assert.match(
+      finalText,
+      /演示模式/,
+      `[${runtime}] demo 模式的最终回复应说明这是演示模式：` + finalText,
+    );
+  });
+}
+
+// ============================================================
+// 场景 6（Task 15b 新增，修复 P0-2 过程中发现的新差异）：自定义内置工具
+// （kind:"tool", toolIds 绑定，非 MCP）在一个普通实时 Agent 下能被正确编译并
+// 调用——不只是 demo 模式的问题，见上面 builtinToolFixture 的注释与任务报告。
+// 顺带验证 P1-1：tool_finished 事件与 actions.name 都应是人类可读标签
+// （这个工具资源自己的 name），不是内部原始工具名 "tool_<12位id后缀>"。
+// ============================================================
+for (const runtime of ["legacy", "harness"] as const) {
+  test(`[${runtime}] 自定义内置工具（kind:"tool"，toolIds 绑定，非 MCP）在实时 Agent 下能被正确编译并调用`, async () => {
+    setRuntime(runtime);
+    const calc = addResource(ctx, "tool", "parity calculator " + id("run"), {
+      description: "加减乘除计算",
+      type: "builtin",
+      builtin: "calculator",
+      url: "",
+      method: "POST",
+      schema: {
+        type: "object",
+        properties: {
+          operation: { type: "string" },
+          a: { type: "number" },
+          b: { type: "number" },
+        },
+        required: ["operation", "a", "b"],
+        additionalProperties: false,
+      },
+      headers: {},
+      approval: false,
+      enabled: true,
+    });
+    const provider = await makeProvider(builtinToolFixtureBase + "/v1");
+    const agent = makeAgent(provider.id, { toolIds: [calc.id] });
+    const s = await request("/sessions", "POST", { agentId: agent.id });
+    assert.equal(s.status, 201, JSON.stringify(s.result));
+    const sessionId = s.result.id;
+
+    const started = await request(`/sessions/${sessionId}/runs`, "POST", {
+      input: "帮我算 2+3",
+    });
+    assert.equal(started.status, 201, JSON.stringify(started.result));
+    const runId = started.result.runId;
+
+    const finalRow = await waitRun(runId);
+    assert.equal(finalRow.status, "completed", JSON.stringify(finalRow));
+    assert.equal(finalRow.toolCalls, 1, JSON.stringify(finalRow));
+
+    const toolFinished = (
+      db
+        .prepare("SELECT data FROM events WHERE runId=? AND type='tool_finished'")
+        .all(runId) as any[]
+    ).map((e) => JSON.parse(e.data));
+    assert.equal(toolFinished.length, 1, JSON.stringify(toolFinished));
+    assert.notEqual(toolFinished[0].isError, true, JSON.stringify(toolFinished[0]));
+    assert.match(
+      JSON.stringify(toolFinished[0].result),
+      /result\\?"\s*:\s*5/,
+      `[${runtime}] 计算器应正确算出 2+3=5：` + JSON.stringify(toolFinished[0]),
+    );
+    assert.equal(
+      toolFinished[0].name,
+      calc.name,
+      `[${runtime}] tool_finished.name 应为人类可读标签（这个工具资源的 name），不是内部工具名：` +
+        JSON.stringify(toolFinished[0]),
+    );
   });
 }

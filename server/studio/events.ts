@@ -66,6 +66,11 @@ export async function subscribeLaneEvents(
   lane: AgentLane,
   ctx: Context,
   runId: string,
+  // Task 15b 修复 P1-1：tool_started/tool_finished 的 name 字段同样应该是人类可读
+  // 标签（镜像 server/runtime.ts:1309/1316 的 `labels.get(event.toolName) ||
+  // event.toolName`），此前这里一直原样透传 event.toolName（内部原始工具名）。
+  // 省略时默认恒等函数，保持加入前的行为不变。
+  labelFor: (toolName: string) => string = (toolName) => toolName,
 ): Promise<() => void> {
   let turnCounter = 0;
   const watch = await lane.watch(BACKGROUND_CONTEXT);
@@ -111,7 +116,7 @@ export async function subscribeLaneEvents(
       case "tool_start": {
         emit(ctx, runId, "tool_started", {
           callId: event.toolCallId,
-          name: event.toolName,
+          name: labelFor(event.toolName),
           args: event.args,
         });
         break;
@@ -119,7 +124,7 @@ export async function subscribeLaneEvents(
       case "tool_end": {
         emit(ctx, runId, "tool_finished", {
           callId: event.toolCallId,
-          name: event.toolName,
+          name: labelFor(event.toolName),
           isError: event.isError,
           result: event.result,
         });

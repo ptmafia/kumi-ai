@@ -258,7 +258,12 @@ async function driveStudioRun(
       // 的用量上卷会静默变成空操作——父运行的 token 统计悄悄少算，不报错。
       tc.lane = lane;
 
-      unsubscribe = await subscribeLaneEvents(lane, ctx, runId);
+      // P1-1 修复：把 compileAllTools(tc) 边编译边 populate 的 tc.labels 接进事件
+      // 映射层，tool_started/tool_finished 的 name 字段才会是人类可读标签，不是
+      // 内部原始工具名（镜像 server/runtime.ts 的 labels.get(...) || event.toolName）。
+      unsubscribe = await subscribeLaneEvents(lane, ctx, runId, (name) =>
+        tc.labels.get(name) ?? name,
+      );
 
       // 前置项 1：operationId 必须与上面 runWithHarness 已经插入的 runs.id 完全
       // 一致，且必须用 accept+drive、不能用 lane.prompt()——它内部会自己生成一个
@@ -342,13 +347,27 @@ async function driveStudioRun(
           )
           .get(runId) as { c: number }
       ).c;
+      // P1-2 修复：driveStudioRun 尾部此前从未写 runs.turns，harness 路径下这一列
+      // 永远是 0（server/api.ts 的 runs 查询带着这一列，前端 Conversations.tsx
+      // 用它显示"最近运行 N 轮"）。口径与旧运行时（server/runtime.ts:1263-1264，
+      // 每次 "turn_start" 事件 `turns++`）完全一致：本运行产生的 turn_started SSE
+      // 事件条数——server/studio/events.ts 的 subscribeLaneEvents 在每个
+      // "turn_start" HarnessEvent 上都会 emit 恰好一条 turn_started，两者一一对应。
+      const turns = (
+        db
+          .prepare(
+            "SELECT COUNT(*) c FROM events WHERE runId=? AND type='turn_started'",
+          )
+          .get(runId) as { c: number }
+      ).c;
 
       db.prepare(
-        "UPDATE runs SET status=?,inputTokens=?,outputTokens=?,toolCalls=?,error=?,finishedAt=? WHERE id=?",
+        "UPDATE runs SET status=?,inputTokens=?,outputTokens=?,turns=?,toolCalls=?,error=?,finishedAt=? WHERE id=?",
       ).run(
         finalStatus,
         inputTokens,
         outputTokens,
+        turns,
         toolCalls,
         finalError || null,
         now(),

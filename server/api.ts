@@ -60,6 +60,8 @@ import {
   liveRuns,
 } from "./runtime";
 import { runWithHarness, decideStudioAction } from "./studio/wiring";
+import { openSessionStore } from "./studio/sessions";
+import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core";
 import { connectMcp } from "./mcp";
 import { auth as mcpAuth } from "@modelcontextprotocol/sdk/client/auth.js";
 import { oauthProviderFor, takePendingAuth } from "./oauth";
@@ -188,6 +190,73 @@ async function dispatchRun(
   }
   return createRun(ctx, sessionId, input);
 }
+/** 与 server/studio/events.ts / server/studio/tools.ts 里同名的私有函数逐行一致
+ * （那两处的注释已经解释过这份小工具函数为什么在每个文件里各自维护一份，而不是
+ * from "../runtime" 导入：runtime.ts 第 3 期就要整体删除，不值得为了复用去改它的
+ * 导出面）。 */
+function messageText(m: any): string {
+  return typeof m.content === "string"
+    ? m.content
+    : (m.content || [])
+        .filter((x: any) => x.type === "text")
+        .map((x: any) => x.text)
+        .join("\n");
+}
+
+/** 按时间戳找出这条消息最可能归属的那次运行——JSONL 里的 Entry 不携带 runId（见
+ * pi-agent-core 的 EntryBase 定义：{id,parentId,seq,timestamp,type,customType}，
+ * 没有 runId 字段），只能用时间区间反推。前端从未读过 messages[].runId 字段（已
+ * 核实 src/ 下没有任何 `.runId` 访问落在消息对象上），这里只是为了让返回形状
+ * 与旧接口保持字段级一致，不是什么关键信息——查不到落在任何运行区间内时，退化为
+ * "这条消息发生前最近一次开始的运行"，再查不到就返回空字符串。 */
+function runIdForTimestamp(runs: any[], ts: number): string {
+  const within = runs.find(
+    (r) => ts >= r.createdAt && ts <= (r.finishedAt ?? Number.MAX_SAFE_INTEGER),
+  );
+  if (within) return within.id;
+  const before = runs
+    .filter((r) => r.createdAt <= ts)
+    .sort((a, b) => b.createdAt - a.createdAt);
+  return before[0]?.id ?? "";
+}
+
+/**
+ * P0-1 修复：切到 STUDIO_RUNTIME=harness 后，一次运行产生的消息只落进会话 JSONL
+ * （data/sessions/<workspaceId>/<sessionId>.jsonl，见 server/studio/sessions.ts 文件头
+ * 注释），不再写 messages 表（这是刻意的——否则第 3 期的数据迁移会产生重复数据，见
+ * server/studio/events.ts 的 entry_added 分支注释）。而这个 GET 接口此前无条件只读
+ * messages 表，用户重开一个跑过 harness 的会话时历史显示为空。
+ *
+ * 只在 `s.storagePath` 非空（这个会话曾经被 openSessionStore 打开过，即至少跑过
+ * 一次 harness 运行）时才去读 JSONL——纯粹只跑过旧运行时的会话不会有这一列，直接
+ * 跳过，不触发 openSessionStore 的任何副作用（不会给一个从未碰过 harness 的会话
+ * 意外创建 JSONL 文件）。
+ *
+ * 返回形状与 messages 表查出来的那些行完全一致：{id, role, content, data, runId,
+ * createdAt}，data 是解析后的对象——前端因此不需要任何改动。
+ */
+async function jsonlMessages(
+  ctx: Context,
+  sessionId: string,
+  runs: any[],
+): Promise<any[]> {
+  const session = await openSessionStore(ctx, sessionId);
+  const entries = await session.findEntries(
+    { type: "message", order: "asc" },
+    BACKGROUND_CONTEXT as any,
+  );
+  return entries
+    .filter((e: any) => e.type === "message")
+    .map((e: any) => ({
+      id: e.id,
+      role: e.message.role,
+      content: messageText(e.message),
+      data: e.message,
+      runId: runIdForTimestamp(runs, e.timestamp),
+      createdAt: e.timestamp,
+    }));
+}
+
 function workspaceData(ctx: Context) {
   const w = db
     .prepare("SELECT settings,secret FROM workspaces WHERE id=?")
@@ -619,7 +688,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       }
       const s = ownSession(ctx, parts[1]);
       if (method === "GET") {
-        const messages = (
+        const legacyMessages = (
           db
             .prepare(
               "SELECT id,role,content,data,runId,createdAt FROM messages WHERE workspaceId=? AND sessionId=? ORDER BY rowid",
@@ -630,7 +699,18 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           .prepare(
             "SELECT id,sessionId,status,mode,inputTokens,outputTokens,turns,toolCalls,error,createdAt,finishedAt FROM runs WHERE workspaceId=? AND sessionId=? ORDER BY createdAt",
           )
-          .all(ctx.workspaceId, s.id);
+          .all(ctx.workspaceId, s.id) as any[];
+        // s.storagePath 非空 <=> 这个会话至少被 harness 运行时打开过一次（见
+        // server/studio/sessions.ts 的 upsertSessionRow）。切换期间同一个工作空间
+        // 会同时存在"只在 messages 表里有数据的老会话"（storagePath 为空，跳过下面
+        // 这段，行为与改动前完全一致）与"只在 JSONL 里有数据的新会话"，两者都要能
+        // 正确读出；理论上还可能出现两边都有数据的会话（同一个会话历经运行时切换），
+        // 合并后按 createdAt 排序即可正确还原时间顺序。
+        const messages = s.storagePath
+          ? [...legacyMessages, ...(await jsonlMessages(ctx, s.id, runs))].sort(
+              (a, b) => a.createdAt - b.createdAt,
+            )
+          : legacyMessages;
         const result = { session: s, messages, runs };
         if (parts[2] === "export") {
           res.setHeader(

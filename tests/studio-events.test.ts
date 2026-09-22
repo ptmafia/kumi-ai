@@ -294,6 +294,46 @@ test("一次带工具调用的运行，产生的 SSE 事件序列与现有格式
   assert.equal(toolFinished.isError, false, "tool_finished 不应带错误：" + JSON.stringify(toolFinished));
 });
 
+test("Task 15b 修复 P1-1：传入 labelFor 时，tool_started/tool_finished 的 name 字段换成人类可读标签", async () => {
+  mode = "tool-once";
+  toolCalled = false;
+  const provider = await makeProvider();
+  const agent = await makeAgent(provider.id, { autoApprove: ["get_fixed_string"] });
+  const harness = await createHarness(ctx, agent, "session_e_label", [fixedStringTool]);
+  const lane = await harness.lane("main", BACKGROUND_CONTEXT);
+  const runId = makeRun();
+  const labelFor = (name: string) => (name === "get_fixed_string" ? "固定字符串工具" : name);
+  const stop = await subscribeLaneEvents(lane, ctx, runId, labelFor);
+  const outcome = await promptWithRunId(lane, "请调用一次工具", runId);
+  assert.ok(outcome.ok, "promptWithRunId 应成功：" + JSON.stringify(outcome));
+  await stop();
+
+  const seen = eventsFor(runId);
+  const toolStarted = seen.find((e) => e.type === "tool_started")!.data;
+  assert.equal(toolStarted.name, "固定字符串工具", "tool_started.name 应换成 labelFor 给出的标签");
+  const toolFinished = seen.find((e) => e.type === "tool_finished")!.data;
+  assert.equal(toolFinished.name, "固定字符串工具", "tool_finished.name 应换成 labelFor 给出的标签");
+});
+
+test("不传 labelFor 时默认恒等函数：tool_started/tool_finished 的 name 字段仍是原始工具名，行为与加入前一致", async () => {
+  mode = "tool-once";
+  toolCalled = false;
+  const provider = await makeProvider();
+  const agent = await makeAgent(provider.id, { autoApprove: ["get_fixed_string"] });
+  const harness = await createHarness(ctx, agent, "session_e_label_default", [fixedStringTool]);
+  const lane = await harness.lane("main", BACKGROUND_CONTEXT);
+  const runId = makeRun();
+  // 不传第四参，与 studio-events.test.ts 其它既有测试一致。
+  const stop = await subscribeLaneEvents(lane, ctx, runId);
+  const outcome = await promptWithRunId(lane, "请调用一次工具", runId);
+  assert.ok(outcome.ok, "promptWithRunId 应成功：" + JSON.stringify(outcome));
+  await stop();
+
+  const seen = eventsFor(runId);
+  const toolStarted = seen.find((e) => e.type === "tool_started")!.data;
+  assert.equal(toolStarted.name, "get_fixed_string");
+});
+
 test("turn_started 带的是递增数字序号，不是 Harness 的 turnId 字符串", async () => {
   mode = "tool-once";
   toolCalled = false;

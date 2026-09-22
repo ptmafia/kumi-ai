@@ -778,6 +778,292 @@ function makeChainToolContext(
   };
 }
 
+// ---- Task 15b 修复 P0-2 过程中发现的新差异：自定义工具（kind:"tool"，
+// cfg.toolIds 绑定，builtin 或 http 类型）在本次修复之前从未被编译进 Harness 的
+// 工具列表——不只是 demo 模式用不了 metrics_demo/calculator，任何绑定了自定义
+// 工具的 Agent 切到 Harness 后都会静默丢失这部分能力。业务逻辑照搬
+// runtime.ts:718-793，三层权限检查与 MCP 工具（下方 compileAllTools 测试）用
+// 同一个模式。 ----
+
+function makeToolAgent(toolIds: string[], overrides: Partial<AgentConfig> = {}) {
+  return makeRealAgent("provider_placeholder", "Tool-bound fixture agent " + id("run"), {
+    toolIds,
+    ...overrides,
+  });
+}
+
+function makeBuiltinToolResource(
+  builtin: "metrics_demo" | "calculator" | "current_time",
+  overrides: Partial<Record<string, unknown>> = {},
+) {
+  return addResource(ctx, "tool", "内置工具 " + id("run"), {
+    description: "内置工具 fixture",
+    type: "builtin",
+    builtin,
+    url: "",
+    method: "POST",
+    schema: { type: "object", properties: {} },
+    headers: {},
+    approval: false,
+    enabled: true,
+    ...overrides,
+  });
+}
+
+test("compileTools 在没有绑定自定义工具时不产出任何 tool_* 工具", () => {
+  const tools = compileTools({ ...baseToolContext, skills: [] });
+  assert.equal(
+    tools.find((t) => t.name.startsWith("tool_")),
+    undefined,
+  );
+});
+
+test("compileTools 编译出 builtin 类型的自定义工具：命名规则、label、description、schema 都正确", () => {
+  const toolRes = makeBuiltinToolResource("calculator", {
+    description: "对输入数字进行计算",
+  });
+  const agent = makeToolAgent([toolRes.id]);
+  const tc = makeChainToolContext(agent, [agent.id], 0, { skills: [] });
+  const tools = compileTools(tc);
+  const expectedName = "tool_" + toolRes.id.slice(-12);
+  const found = tools.find((t) => t.name === expectedName);
+  assert.ok(found, "应按 tool_<12位id后缀> 的命名规则出现在工具列表里");
+  assert.equal(found!.label, toolRes.name);
+  assert.equal(found!.description, "对输入数字进行计算");
+  assert.equal(tc.labels.get(expectedName), toolRes.name, "labels 应登记人类可读标签");
+});
+
+test("compileTools 对 enabled:false 的自定义工具不产出", () => {
+  const toolRes = makeBuiltinToolResource("calculator", { enabled: false });
+  const agent = makeToolAgent([toolRes.id]);
+  const tc = makeChainToolContext(agent, [agent.id], 0, { skills: [] });
+  assert.equal(
+    compileTools(tc).find((t) => t.name.startsWith("tool_")),
+    undefined,
+  );
+});
+
+test("builtin 类型工具的 execute() 调用 executeBuiltin，返回真实计算结果", async () => {
+  const toolRes = makeBuiltinToolResource("calculator");
+  const agent = makeToolAgent([toolRes.id]);
+  const tc = makeChainToolContext(agent, [agent.id], 0, { skills: [] });
+  const name = "tool_" + toolRes.id.slice(-12);
+  const tool = compileTools(tc).find((t) => t.name === name)!;
+  const result = await tool.execute(
+    "tc-calc",
+    { operation: "add", a: 2, b: 3 },
+    () => {},
+    tc,
+    invocationStub,
+    chordContext,
+  );
+  assert.match(JSON.stringify(result), /result\\?"\s*:\s*5/);
+});
+
+test("自定义工具的 approvalPolicy 实时读取 r.data.approval（不在编译期固化）", async () => {
+  const toolRes = makeBuiltinToolResource("calculator", { approval: false });
+  const agent = makeToolAgent([toolRes.id]);
+  const tc = makeChainToolContext(agent, [agent.id], 0, { skills: [] });
+  const name = "tool_" + toolRes.id.slice(-12);
+  compileTools(tc);
+  assert.equal(toolNeedsApproval(tc, name), false, "approval:false 时不应要求审批");
+
+  updateResource(ctx, toolRes.id, toolRes.name, { ...toolRes.data, approval: true });
+  assert.equal(
+    toolNeedsApproval(tc, name),
+    true,
+    "运行期间把 approval 改成 true 后，下一次调用就该立即要求审批",
+  );
+});
+
+test("调用时权限复核：agent 已不再绑定这个自定义工具时拒绝（工具权限已撤销）", async () => {
+  const toolRes = makeBuiltinToolResource("calculator");
+  const agent = makeToolAgent([toolRes.id]);
+  const tc = makeChainToolContext(agent, [agent.id], 0, { skills: [] });
+  const name = "tool_" + toolRes.id.slice(-12);
+  const tool = compileTools(tc).find((t) => t.name === name)!;
+
+  updateResource(ctx, agent.id, agent.name, { ...(agent.data as AgentConfig), toolIds: [] });
+  await assert.rejects(
+    tool.execute("tc-revoked", { operation: "add", a: 1, b: 1 }, () => {}, tc, invocationStub, chordContext),
+    /工具权限已撤销/,
+  );
+});
+
+test("调用时权限复核：自定义工具资源被禁用时拒绝", async () => {
+  const toolRes = makeBuiltinToolResource("calculator");
+  const agent = makeToolAgent([toolRes.id]);
+  const tc = makeChainToolContext(agent, [agent.id], 0, { skills: [] });
+  const name = "tool_" + toolRes.id.slice(-12);
+  const tool = compileTools(tc).find((t) => t.name === name)!;
+
+  updateResource(ctx, toolRes.id, toolRes.name, { ...toolRes.data, enabled: false });
+  await assert.rejects(
+    tool.execute("tc-disabled", { operation: "add", a: 1, b: 1 }, () => {}, tc, invocationStub, chordContext),
+    /工具权限已撤销/,
+  );
+});
+
+test("执行前权限复核：自定义工具资源在注册之后被编辑过（updatedAt 漂移）时拒绝，要求重新发起任务", async () => {
+  const toolRes = makeBuiltinToolResource("calculator");
+  const agent = makeToolAgent([toolRes.id]);
+  const tc = makeChainToolContext(agent, [agent.id], 0, { skills: [] });
+  const name = "tool_" + toolRes.id.slice(-12);
+  const tool = compileTools(tc).find((t) => t.name === name)!;
+
+  // 直接改 updatedAt（不经过 updateResource 的 now()）：与
+  // "执行前权限复核：MCP 资源在注册之后被编辑过..." 用同一个手法——保证漂移量
+  // 确定为 1000ms，不依赖两次 Date.now() 调用之间是否跨过毫秒边界（编译与更新
+  // 之间的同步代码非常快，同一毫秒内完成是完全可能的，会让这条测试偶发不稳定）。
+  db.prepare("UPDATE resources SET updatedAt=? WHERE id=?").run(
+    toolRes.updatedAt + 1000,
+    toolRes.id,
+  );
+  await assert.rejects(
+    tool.execute("tc-drift", { operation: "add", a: 1, b: 1 }, () => {}, tc, invocationStub, chordContext),
+    /工具权限或配置已变更，请重新发起任务/,
+  );
+});
+
+// ---- http 类型自定义工具：真实发起 safeFetch 请求 ----
+let toolHttpFixture: Server;
+let toolHttpFixtureBase = "";
+let lastToolHttpRequest: {
+  method: string;
+  url: string;
+  headers: Record<string, string | string[] | undefined>;
+  body: string;
+} | null = null;
+let toolHttpResponseMode: "ok" | "error" | "not-json" = "ok";
+before(async () => {
+  toolHttpFixture = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c);
+    lastToolHttpRequest = {
+      method: req.method || "GET",
+      url: req.url || "",
+      headers: req.headers,
+      body: Buffer.concat(chunks).toString("utf8"),
+    };
+    if (toolHttpResponseMode === "error") {
+      res.writeHead(502, { "Content-Type": "text/plain" });
+      res.end("上游服务暂时不可用");
+      return;
+    }
+    if (toolHttpResponseMode === "not-json") {
+      res.writeHead(200, { "Content-Type": "text/plain" });
+      res.end("纯文本响应，不是 JSON");
+      return;
+    }
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ ok: true, echoed: true }));
+  });
+  await new Promise<void>((r) => toolHttpFixture.listen(0, "127.0.0.1", r));
+  toolHttpFixtureBase = "http://127.0.0.1:" + (toolHttpFixture.address() as any).port;
+});
+after(async () => {
+  await new Promise<void>((r) => toolHttpFixture.close(() => r()));
+});
+
+function makeHttpToolResource(overrides: Partial<Record<string, unknown>> = {}) {
+  return addResource(
+    ctx,
+    "tool",
+    "HTTP 工具 " + id("run"),
+    {
+      description: "http 类型工具 fixture",
+      type: "http",
+      url: toolHttpFixtureBase + "/echo",
+      method: "POST",
+      schema: { type: "object", properties: { q: { type: "string" } } },
+      headers: {},
+      approval: false,
+      enabled: true,
+      ...overrides,
+    },
+    "http-tool-secret",
+  );
+}
+
+test("http 类型工具：POST 请求带 JSON body、Authorization（来自解密后的密钥）、X-Idempotency-Key，返回体按 JSON 解析", async () => {
+  toolHttpResponseMode = "ok";
+  const toolRes = makeHttpToolResource();
+  const agent = makeToolAgent([toolRes.id]);
+  const tc = makeChainToolContext(agent, [agent.id], 0, { skills: [] });
+  const name = "tool_" + toolRes.id.slice(-12);
+  const tool = compileTools(tc).find((t) => t.name === name)!;
+
+  const result = await tool.execute(
+    "tc-http-post",
+    { q: "hello" },
+    () => {},
+    tc,
+    invocationStub,
+    chordContext,
+  );
+  assert.match(JSON.stringify(result), /echoed\\?"\s*:\s*true/);
+
+  assert.ok(lastToolHttpRequest, "应该真的发起了一次 HTTP 请求");
+  assert.equal(lastToolHttpRequest!.method, "POST");
+  assert.deepEqual(JSON.parse(lastToolHttpRequest!.body), { q: "hello" });
+  assert.equal(lastToolHttpRequest!.headers.authorization, "Bearer http-tool-secret");
+  assert.equal(
+    typeof lastToolHttpRequest!.headers["x-idempotency-key"],
+    "string",
+    "应带上幂等键，与 before_tool 审批钩子算出的 actionId 同一公式",
+  );
+  const expectedId = computeActionId(invocationStub.operationId, name, { q: "hello" });
+  assert.equal(lastToolHttpRequest!.headers["x-idempotency-key"], expectedId);
+});
+
+test("http 类型工具：GET 请求把参数编码进查询串，不带请求体", async () => {
+  toolHttpResponseMode = "ok";
+  const toolRes = makeHttpToolResource({ method: "GET" });
+  const agent = makeToolAgent([toolRes.id]);
+  const tc = makeChainToolContext(agent, [agent.id], 0, { skills: [] });
+  const name = "tool_" + toolRes.id.slice(-12);
+  const tool = compileTools(tc).find((t) => t.name === name)!;
+
+  await tool.execute("tc-http-get", { q: "world" }, () => {}, tc, invocationStub, chordContext);
+  assert.ok(lastToolHttpRequest, "应该真的发起了一次 HTTP 请求");
+  assert.equal(lastToolHttpRequest!.method, "GET");
+  assert.equal(lastToolHttpRequest!.body, "");
+  assert.match(lastToolHttpRequest!.url, /[?&]q=world(&|$)/);
+});
+
+test("http 类型工具：响应不是合法 JSON 时原样返回文本，不报错", async () => {
+  toolHttpResponseMode = "not-json";
+  const toolRes = makeHttpToolResource();
+  const agent = makeToolAgent([toolRes.id]);
+  const tc = makeChainToolContext(agent, [agent.id], 0, { skills: [] });
+  const name = "tool_" + toolRes.id.slice(-12);
+  const tool = compileTools(tc).find((t) => t.name === name)!;
+
+  const result = await tool.execute(
+    "tc-http-notjson",
+    { q: "x" },
+    () => {},
+    tc,
+    invocationStub,
+    chordContext,
+  );
+  assert.match(JSON.stringify(result), /纯文本响应，不是 JSON/);
+});
+
+test("http 类型工具：上游返回非 2xx 时报错，文案带真实 HTTP 状态码", async () => {
+  toolHttpResponseMode = "error";
+  const toolRes = makeHttpToolResource();
+  const agent = makeToolAgent([toolRes.id]);
+  const tc = makeChainToolContext(agent, [agent.id], 0, { skills: [] });
+  const name = "tool_" + toolRes.id.slice(-12);
+  const tool = compileTools(tc).find((t) => t.name === name)!;
+
+  await assert.rejects(
+    tool.execute("tc-http-error", { q: "x" }, () => {}, tc, invocationStub, chordContext),
+    /工具请求失败（HTTP 502）/,
+  );
+});
+
 test("compileTools 在无子 Agent 绑定时不产出 call_agent", () => {
   const tools = compileTools({ ...baseToolContext, chain: [agentFixture.id] });
   assert.equal(tools.find((t) => t.name === "call_agent"), undefined);
@@ -1839,10 +2125,21 @@ test("run_skill_script 在真实 harness 驱动（accept/drive）下被模型调
   // 钩子真正落库的 actions.id 完全一致——这是本任务最重要的一条断言，直接证明
   // execute() 内部用 invocation.operationId 重算的 actionId 与钩子当初算的是
   // 同一个值，而不是本文件单方面的假设。
+  //
+  // Task 15b 修复 P1-1 后，actions.name 落库的是人类可读标签（"执行技能脚本"），
+  // 不再是内部原始工具名——createHarness 把 tc（本测试第 1787 行传入的 toolContext）
+  // 的 labels 接进了审批钩子，与 server/runtime.ts 的 perform() 行为对齐（旧运行时
+  // actions.name 存的同样是 label，不是原始工具名）。这里只有这一条 action 记录，
+  // 直接按 runId 查，不再依赖 name 过滤条件区分内部工具名字符串。
   const actionRow = db
-    .prepare("SELECT * FROM actions WHERE runId=? AND name=?")
-    .get(runId, "run_skill_script") as any;
+    .prepare("SELECT * FROM actions WHERE runId=?")
+    .get(runId) as any;
   assert.ok(actionRow, "审批钩子应当为 run_skill_script 落一条 actions 记录");
+  assert.equal(
+    actionRow.name,
+    "执行技能脚本",
+    "actions.name 应为人类可读标签（P1-1），而不是内部工具名 run_skill_script",
+  );
   assert.equal(actionRow.status, "approved");
   assert.equal(actionRow.decidedBy, "auto");
   assert.equal(

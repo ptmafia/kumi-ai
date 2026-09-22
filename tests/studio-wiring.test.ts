@@ -20,13 +20,21 @@ const {
   decideStudioAction,
   cancelStudioRun,
   steerStudioRun,
+  LANE_RESUME_TIMEOUT_MS,
 } = await import("../server/studio/wiring");
 const { liveRuns } = await import("../server/runtime");
 const { MAX_CONCURRENT_RUNS, harnessRuns } = await import(
   "../server/studio/concurrency"
 );
-const { sessionIndexPath } = await import("../server/studio/sessions");
+const { sessionIndexPath, openSessionStore } = await import(
+  "../server/studio/sessions"
+);
+const { createHarness } = await import("../server/studio/harness");
+const { compileAllTools, toolNeedsApproval } = await import(
+  "../server/studio/tools"
+);
 const { readFileSync } = await import("node:fs");
+const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
 
@@ -1625,5 +1633,513 @@ test("Task 17a P1：provider 错误体回显的 API Key 不会未脱敏地进 ru
     );
   } finally {
     await leaky.close();
+  }
+});
+
+// ============================================================
+// Task 17b：工具执行中途崩溃 -> lane.accept() 永久 LaneBusy -> 会话永久不可用。
+//
+// 机制（见 server/studio/wiring.ts 顶部 acceptPromptWithLaneBusyRecovery 的详细
+// 注释）：LaneBusy 的触发条件 `state.operation !== null` 是持久化进会话 JSONL 的
+// 状态，server/index.ts 启动时的清理只是纯 SQL，完全不碰这份状态——所以进程一旦
+// 在"工具已经开始执行、还没有 toolResult"这个窗口内被杀死/重启（`npm run dev` 用
+// `node --watch`，工具执行期间改一行代码就会撞上这个窗口），这个会话之后的每一条
+// 新消息都会在 accept() 这一步直接失败，且重启服务也救不了（这与内存态的旧运行时
+// 相反）。
+//
+// 下面两个测试真实构造这个状态（不是靠猜测/mock），且全程用生产代码真正会走的
+// 编译路径（compileAllTools + 真实 MCP 连接），不是一个绕开 compileAllTools 的
+// 手搓工具——第一版曾经用一个不挂在任何资源上的手搓工具模拟"陈旧操作"，结果在
+// 修复接上后暴露了一个更真实的问题（见下方 startHangOnceMcpServer 的注释）：
+// resume() 要求这次进程里重新编译出的工具集里得有同名工具可用，手搓工具在
+// driveStudioRun 真正走 compileAllTools(cfg.mcpIds) 时根本不存在，会直接报
+// "One or more configured tools are unavailable in this process"——这本身就是
+// Task 17a P2 分析时没有覆盖到的一个真实边界，倒逼这里改用真实的 MCP 资源
+// （cfg.mcpIds 是持久化配置，"进程重启后重新编译"天然能找到同名工具），才是与
+// 生产场景对齐的构造方式。
+// ============================================================
+
+let lanebusyMcpCounter = 0;
+function makeMcpResourceAt(baseUrl: string, toolName: string, approval: boolean) {
+  lanebusyMcpCounter++;
+  return addResource(ctx, "mcp", `Wiring lanebusy MCP ${lanebusyMcpCounter}`, {
+    url: baseUrl + "/mcp",
+    transport: "streamable-http" as const,
+    auth: "none" as const,
+    headers: {},
+    tools: [],
+    enabledTools: [toolName],
+    approval,
+    status: "unverified" as const,
+  });
+}
+
+/** 一个"第一次调用永不返回、第二次开始正常返回"的 MCP 服务器：模拟"进程本身没
+ * 问题，只是重启了"这种最常见的场景——resume() 让框架给那次中断的调用合成一条
+ * "工具被中断"的 toolResult 后，通常会再发起一轮真实的模型请求，模型这次即便
+ * 又选择调用同一个工具，这次也应当能正常返回。 */
+async function startHangOnceMcpServer(toolName: string): Promise<{
+  base: string;
+  callCount: () => number;
+  close: () => Promise<void>;
+}> {
+  let callCount = 0;
+  const sockets = new Set<import("node:net").Socket>();
+  const server = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c);
+    const b = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+    if (b.id == null) {
+      res.writeHead(202);
+      res.end();
+      return;
+    }
+    if (b.method === "initialize") {
+      res.setHeader("Content-Type", "application/json");
+      res.end(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: b.id,
+          result: {
+            protocolVersion: b.params?.protocolVersion,
+            capabilities: { tools: {} },
+            serverInfo: { name: "lanebusy-hang-once-mcp", version: "1.0" },
+          },
+        }),
+      );
+      return;
+    }
+    if (b.method === "tools/list") {
+      res.setHeader("Content-Type", "application/json");
+      res.end(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: b.id,
+          result: {
+            tools: [
+              {
+                name: toolName,
+                description: "崩溃恢复测试专用工具",
+                inputSchema: { type: "object", properties: {}, required: [] },
+              },
+            ],
+          },
+        }),
+      );
+      return;
+    }
+    if (b.method === "tools/call") {
+      callCount++;
+      if (callCount === 1) {
+        // 故意不响应、不 end()：模拟"这次调用永久卡住"。
+        return;
+      }
+      res.setHeader("Content-Type", "application/json");
+      res.end(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: b.id,
+          result: {
+            content: [{ type: "text", text: "崩溃恢复后的调用结果:" + callCount }],
+          },
+        }),
+      );
+      return;
+    }
+    res.writeHead(202);
+    res.end();
+  });
+  server.on("connection", (socket) => {
+    sockets.add(socket);
+    socket.on("close", () => sockets.delete(socket));
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const base = "http://127.0.0.1:" + (server.address() as any).port;
+  return {
+    base,
+    callCount: () => callCount,
+    close: () =>
+      new Promise<void>((r) => {
+        for (const s of sockets) s.destroy();
+        server.close(() => r());
+      }),
+  };
+}
+
+/** 无论第几次调用，永远不响应——模拟"这个工具/MCP 端点本身就是永久性地不返回"
+ * 这种病态场景：resume() 合成中断标记、再发起下一轮模型请求后，模型仍然选择
+ * 调用同一个（真的会永久挂起的）工具，这次是在当前进程里真实执行、不是"崩溃
+ * 恢复"，会真的再挂起一次。用于验证 resume() 的等待预算能兜底，不会把这次全新
+ * 的用户消息也拖进无限等待。 */
+async function startAlwaysHangMcpServer(toolName: string): Promise<{
+  base: string;
+  callCount: () => number;
+  close: () => Promise<void>;
+}> {
+  let callCount = 0;
+  const sockets = new Set<import("node:net").Socket>();
+  const server = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c);
+    const b = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+    if (b.id == null) {
+      res.writeHead(202);
+      res.end();
+      return;
+    }
+    if (b.method === "initialize") {
+      res.setHeader("Content-Type", "application/json");
+      res.end(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: b.id,
+          result: {
+            protocolVersion: b.params?.protocolVersion,
+            capabilities: { tools: {} },
+            serverInfo: { name: "lanebusy-always-hang-mcp", version: "1.0" },
+          },
+        }),
+      );
+      return;
+    }
+    if (b.method === "tools/list") {
+      res.setHeader("Content-Type", "application/json");
+      res.end(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: b.id,
+          result: {
+            tools: [
+              {
+                name: toolName,
+                description: "永久卡死测试专用工具",
+                inputSchema: { type: "object", properties: {}, required: [] },
+              },
+            ],
+          },
+        }),
+      );
+      return;
+    }
+    if (b.method === "tools/call") {
+      callCount++;
+      // 故意永远不响应。
+      return;
+    }
+    res.writeHead(202);
+    res.end();
+  });
+  server.on("connection", (socket) => {
+    sockets.add(socket);
+    socket.on("close", () => sockets.delete(socket));
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const base = "http://127.0.0.1:" + (server.address() as any).port;
+  return {
+    base,
+    callCount: () => callCount,
+    close: () =>
+      new Promise<void>((r) => {
+        for (const s of sockets) s.destroy();
+        server.close(() => r());
+      }),
+  };
+}
+
+/** 永远调用可用的 mcp_* 工具、不管消息历史里有没有工具结果——搭配"永久卡死"的
+ * MCP 服务器使用：共享的 chatFixtureBase 会在出现过一次工具结果之后就改口纯文本
+ * 收尾，测不出"resume() 触发的续接请求，模型仍然选择再调用一次同一个坏工具"这种
+ * 病态场景，所以这里需要一个不会"学乖"的聊天 fixture。
+ *
+ * 注意：不能直接把 MCP 资源自己的原始工具名（比如 toolName 参数）当函数名传给
+ * 模型——compileAllTools 编译出的真实工具名是 `"mcp_" + mid.slice(-8) + "_" +
+ * sha(原始工具名).slice(0,8)`（见 server/studio/tools.ts 的 compileAllTools），
+ * 跟旧运行时的注释一样：直接用原始名会调用一个框架里根本不存在的工具名，模型的
+ * 这次"工具调用"会被当成未知工具直接报错收尾，压根不会真的联系到 MCP 服务器。
+ * 与共享的 chatFixtureBase 用同一个技巧：从请求体的 body.tools 里找以 "mcp_"
+ * 开头的那个真实工具名。 */
+async function startAlwaysCallToolChatServer(): Promise<{
+  base: string;
+  count: () => number;
+  close: () => Promise<void>;
+}> {
+  let n = 0;
+  const server = createServer(async (req, res) => {
+    n++;
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c);
+    const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+    const mcpTool = (body.tools || [])
+      .map((t: any) => t.function)
+      .find((f: any) => f?.name?.startsWith("mcp_"));
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    const chunk = (delta: any, finish: any = null) =>
+      res.write(
+        "data: " +
+          JSON.stringify({
+            id: "chatcmpl-lanebusy-always",
+            object: "chat.completion.chunk",
+            created: 1,
+            model: body.model,
+            choices: [{ index: 0, delta, finish_reason: finish }],
+          }) +
+          "\n\n",
+      );
+    chunk({ role: "assistant" });
+    chunk({
+      tool_calls: [
+        {
+          index: 0,
+          id: "call_lanebusy_" + n,
+          type: "function",
+          function: { name: mcpTool?.name, arguments: "{}" },
+        },
+      ],
+    });
+    chunk({}, "tool_calls");
+    res.end("data: [DONE]\n\n");
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const base = "http://127.0.0.1:" + (server.address() as any).port;
+  return {
+    base,
+    count: () => n,
+    close: () => new Promise<void>((r) => server.close(() => r())),
+  };
+}
+
+/** 真实构造"工具执行中途崩溃"这个具体状态：绕开 runWithHarness（那正是要被测试的
+ * 恢复路径本身，不能既用来搭场景又用来验证结果），直接走生产代码真正会用的编译
+ * 路径（compileAllTools，基于这个 agent 持久化的 cfg.mcpIds——不是一个绕开编译
+ * 路径的手搓工具，见本节文件头的说明），手动 accept 一个 prompt、等工具真的开始
+ * 执行、再强制关闭这次用到的 session——此后不会再有任何写入，对应"进程崩溃，
+ * in-flight 的 drive() Promise 被直接抛弃"。返回这个陈旧操作的 operationId，供
+ * 调用方之后用 lane.getResult() 核实它确实被 resume() 落定，而不只是"新消息碰巧
+ * 绕过了它"。 */
+async function crashMidToolExecution(
+  agent: { id: string; name: string; data: AgentConfig },
+  sessionId: string,
+  mcpResource: any,
+  toolCallStarted: () => boolean,
+): Promise<string> {
+  const tc: any = {
+    ctx,
+    agentId: agent.id,
+    runId: id("run"),
+    sessionId,
+    skills: [],
+    activated: new Map(),
+    labels: new Map(),
+    approvalPolicy: new Map(),
+    depth: 0,
+    chain: [agent.id],
+    mcpServers: [mcpResource],
+    mcpConnections: [],
+  };
+  const tools = await compileAllTools(tc);
+  const harness = await createHarness(
+    ctx,
+    agent as any,
+    sessionId,
+    tools,
+    (name: string) => toolNeedsApproval(tc, name),
+    tc,
+  );
+  const lane = await harness.lane("main", BACKGROUND_CONTEXT);
+  const staleRunId = id("run");
+  const admission = await lane.accept(
+    { kind: "prompt", operationId: staleRunId, prompt: "请调用一次工具" },
+    BACKGROUND_CONTEXT,
+  );
+  assert.equal(
+    admission.ok,
+    true,
+    "崩溃场景搭建失败：这一步的 accept 本身应当成功：" + JSON.stringify(admission),
+  );
+  // 不 await：崩溃场景下没有人会再等它落定。加 .catch 只是防止测试进程报
+  // unhandled rejection 警告，不代表我们关心它的结果。
+  lane
+    .drive({ operationId: staleRunId, waitForRetry: true }, BACKGROUND_CONTEXT)
+    .catch(() => {});
+
+  const start = Date.now();
+  while (!toolCallStarted()) {
+    if (Date.now() - start > 5000) throw new Error("等待工具开始执行超时");
+    await new Promise((r) => setTimeout(r, 5));
+  }
+
+  // 模拟进程崩溃：强制关闭这次用到的 session。下一次 openSessionStore(同一个
+  // sessionId) 会构造一个全新的 Session 实例，从磁盘重新读取——对应"进程重启后
+  // 重新打开会话"。
+  const session = await openSessionStore(ctx, sessionId);
+  await session.close(BACKGROUND_CONTEXT);
+  for (const conn of tc.mcpConnections || []) {
+    try {
+      await conn.close();
+    } catch {
+      // 崩溃场景下没有人会等它优雅关闭；这里只是为了不让测试自己的 MCP 客户端
+      // 连接泄漏，失败也无所谓。
+    }
+  }
+  return staleRunId;
+}
+
+test("Task 17b：工具执行中途崩溃后，lane.resume() 能落定陈旧操作，会话不再永久不可用（正常恢复路径）", async () => {
+  const toolName = "lanebusy_recovery_tool";
+  const mcp = await startHangOnceMcpServer(toolName);
+  try {
+    const mcpResource = makeMcpResourceAt(mcp.base, toolName, false);
+    const provider = await makeProvider(chatFixtureBase + "/v1");
+    const agent = makeAgent(provider.id, {
+      mcpIds: [mcpResource.id],
+      timeoutSeconds: 60,
+    });
+    const sessionId = makeSession(agent.id, "lanebusy-recover");
+
+    const staleRunId = await crashMidToolExecution(
+      agent,
+      sessionId,
+      mcpResource,
+      () => mcp.callCount() >= 1,
+    );
+
+    // 第 1/2 步：先核实问题真实存在——崩溃后，不做任何兜底的话，这个会话此刻确实
+    // 处于 LaneBusy 状态，不是靠猜测。
+    const probeHarness = await createHarness(ctx, agent, sessionId, []);
+    const probeLane = await probeHarness.lane("main", BACKGROUND_CONTEXT);
+    const probeAdmission = await probeLane.accept(
+      { kind: "prompt", operationId: id("run"), prompt: "探测" },
+      BACKGROUND_CONTEXT,
+    );
+    assert.equal(
+      probeAdmission.ok,
+      false,
+      "核实前提：崩溃后不做任何处理，accept 应当失败",
+    );
+    assert.equal(
+      (probeAdmission as any).error?._tag,
+      "LaneBusy",
+      "核实前提：失败原因应当是 LaneBusy，不是别的：" +
+        JSON.stringify(probeAdmission),
+    );
+
+    // 第 3/4 步：生产入口 runWithHarness（内部走 acceptPromptWithLaneBusyRecovery）
+    // 应当能自愈——这里不再手搓第二个探针，直接验证真正的生产路径。
+    const r = await runWithHarness(ctx, agent.id, sessionId, "崩溃后的新消息");
+    const row = await waitForRunSettled(r.runId, 15000);
+    assert.equal(
+      row.status,
+      "completed",
+      "崩溃后会话应当能恢复可用，不能永久卡在 LaneBusy：" + JSON.stringify(row),
+    );
+    // 不要求工具被再调用一次：框架给那次中断的调用合成 toolResult 之后，紧接着
+    // 的续接请求里消息历史已经带上了一次工具结果，共享的 chatFixtureBase 一旦看到
+    // 历史里出现过 role==="tool" 的消息就会直接给纯文本收尾、不会再调用工具——
+    // 这正是"正常路径"该有的样子（模型消化完中断说明就继续往下走，不是傻乎乎地
+    // 重试同一个坏调用）。真正证明走了 resume() 恢复路径的是下面对陈旧操作结果 +
+    // 中断标记的核实，不是工具调用次数。
+    assert.equal(
+      mcp.callCount(),
+      1,
+      "这次运行不应该真的再调用一次工具（框架合成中断标记即可，不需要重新执行）：" +
+        mcp.callCount(),
+    );
+
+    // 更精确的核实：陈旧操作本身确实被 resume() 落定了（不是这次新消息碰巧绕过了
+    // 它），且落定路径上确实出现了框架合成的"工具被中断"标记——证明走的是
+    // resume() 恢复路径，不是别的巧合。
+    const inspectHarness = await createHarness(ctx, agent, sessionId, []);
+    const inspectLane = await inspectHarness.lane("main", BACKGROUND_CONTEXT);
+    const staleResult = await inspectLane.getResult(
+      staleRunId,
+      BACKGROUND_CONTEXT,
+    );
+    assert.ok(staleResult, "陈旧操作应当有一条落定的结果记录：" + staleRunId);
+    assert.notEqual(
+      (staleResult as any).status,
+      "running",
+      "陈旧操作不应该还停留在 running：" + JSON.stringify(staleResult),
+    );
+    const entries = await inspectLane.findEntries(undefined, BACKGROUND_CONTEXT);
+    const hasInterruptionMarker = entries.some((e: any) => {
+      if (e.type !== "message") return false;
+      const content = e.message?.content;
+      const text = Array.isArray(content)
+        ? content.map((c: any) => c.text || "").join("")
+        : String(content ?? "");
+      return text.includes("Tool execution was interrupted");
+    });
+    assert.ok(
+      hasInterruptionMarker,
+      "应当能在会话里找到框架为这次中断合成的 toolResult 标记，证明确实走的是" +
+        " resume() 恢复路径",
+    );
+  } finally {
+    await mcp.close();
+  }
+});
+
+test("Task 17b：如果陈旧操作本身也长期卡死（比如工具/MCP 端点永久不响应），resume() 有限等待后放弃，给出能看懂的中文错误，而不是无限挂起", async () => {
+  const toolName = "lanebusy_stuck_tool";
+  const mcp = await startAlwaysHangMcpServer(toolName);
+  const chat = await startAlwaysCallToolChatServer();
+  try {
+    const mcpResource = makeMcpResourceAt(mcp.base, toolName, false);
+    const provider = await makeProvider(chat.base + "/v1");
+    // 超时设得足够长：必须确认观察到的失败是 acceptPromptWithLaneBusyRecovery
+    // 自己的等待预算（LANE_RESUME_TIMEOUT_MS）触发的，不是 driveStudioRun 顶部
+    // 那个覆盖 cfg.timeoutSeconds 的整体超时计时器抢先触发的（何况那个计时器此刻
+    // 也起不到作用——它 abortRunCascade 时用的是这次新运行的 runId，跟 lane 上真正
+    // 活跃的陈旧 operationId 对不上，见 wiring.ts 里 acceptPromptWithLaneBusyRecovery
+    // 头部注释）。
+    const agent = makeAgent(provider.id, {
+      mcpIds: [mcpResource.id],
+      timeoutSeconds: 120,
+    });
+    const sessionId = makeSession(agent.id, "lanebusy-stuck");
+
+    await crashMidToolExecution(agent, sessionId, mcpResource, () => mcp.callCount() >= 1);
+
+    const startedAt = Date.now();
+    const r = await runWithHarness(
+      ctx,
+      agent.id,
+      sessionId,
+      "崩溃后的新消息（但这次工具本身也是坏的）",
+    );
+    const row = await waitForRunSettled(r.runId, LANE_RESUME_TIMEOUT_MS + 20000);
+    const elapsed = Date.now() - startedAt;
+
+    assert.equal(row.status, "failed", JSON.stringify(row));
+    assert.match(
+      String(row.error || ""),
+      /没有正常结束|自动恢复但未成功|新建一个会话/,
+      "应当是给用户看得懂的中文提示，不是裸的 LaneBusy 技术术语：" + row.error,
+    );
+    assert.equal(
+      String(row.error || "").includes("LaneBusy"),
+      false,
+      "不应该把内部错误 tag 原样甩给用户：" + row.error,
+    );
+    assert.ok(
+      elapsed >= LANE_RESUME_TIMEOUT_MS - 1000,
+      "必须真的等过 resume 的等待预算，不能提前放弃：耗时 " + elapsed + "ms",
+    );
+    assert.ok(
+      elapsed < LANE_RESUME_TIMEOUT_MS + 20000,
+      "但也不能无限挂起，必须在有限时间内给出结果：耗时 " + elapsed + "ms",
+    );
+
+    const session = db
+      .prepare("SELECT activeRun FROM sessions WHERE id=?")
+      .get(sessionId) as any;
+    assert.equal(
+      session.activeRun,
+      null,
+      "即使恢复未成功，activeRun 也必须被释放，不能连带锁死后续操作",
+    );
+  } finally {
+    await mcp.close();
+    await chat.close();
   }
 });

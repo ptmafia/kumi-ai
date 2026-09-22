@@ -18,7 +18,11 @@
 //
 // 本文件必须逐条处理设计文档「接线必须处理的五个前置项」，每一条在代码里都有对应
 // 注释标注，测试见 tests/studio-wiring.test.ts。
-import { BACKGROUND_CONTEXT, type AgentLane } from "@earendil-works/pi-agent-core";
+import {
+  BACKGROUND_CONTEXT,
+  withAbortSignal,
+  type AgentLane,
+} from "@earendil-works/pi-agent-core";
 import {
   db,
   resource,
@@ -143,6 +147,106 @@ const harnessRunLanes = new Map<string, AgentLane>();
  * 决定 runs.error 的文案——镜像旧运行时 LiveRun.cancelReason 的角色（见
  * server/runtime.ts 的 LiveRun 类型与 cancelRun/executeRun 里对它的读写）。 */
 const harnessCancelReasons = new Map<string, string>();
+
+/**
+ * Task 17b 兜底——修复"工具执行中途崩溃后会话永久不可用"。
+ *
+ * 背景（详见 task-17a-report.md P2 一节 + task-17-analysis.md D1）：`LaneBusy` 的
+ * 触发条件是 `state.operation !== null`（pi-agent-core
+ * dist/harness/runtime/lane.js:393），这是持久化进会话 JSONL 的状态，不是内存态。
+ * `server/index.ts` 启动时的清理只是纯 SQL（清 `runs.status`/`sessions.activeRun`），
+ * 完全不碰 JSONL 里的 lane 状态——所以如果进程恰好在"assistant 的 tool_calls 消息
+ * 已经落盘、工具已经开始执行、但还没有任何 toolResult"这个窗口内被杀死/重启（最
+ * 常见的触发路径：`npm run dev` 用 `node --watch`，工具执行期间改一行 server/ 下的
+ * 代码就会重启，这在日常开发里很常见，不是罕见崩溃），此后这个会话的每一次新消息
+ * 都会在 `lane.accept()` 这一步直接拿到 `LaneBusy`，会话从此再也发不出任何新消息，
+ * 唯一出路是新建会话——这是切到 Harness 才有的新失败模式，旧运行时（内存态
+ * LiveRun）重启即清空，不会有这个问题。
+ *
+ * 修法：Core 提供 `AgentLane.resume(context)`——对同一个 lane 上那个陈旧的
+ * operation 重新调用一次 `drive()`，让它落定（已用真实探针核实：这正是
+ * `resume()` 内部的实现，见 dist/harness/runtime/lane.js:1014）。落定后
+ * `state.operation` 会被清空（reducer.js:205/224），后续 `accept()` 才能成功。
+ *
+ * 但 `resume()` 不是万能药，已用真实探针核实过两种结果都会发生：
+ *
+ *   1.（最常见——日常开发 `--watch` 重启这种"进程本身没问题，只是重启了"的场景）
+ *      框架会给那个中断的工具调用合成一条 `[Tool execution was interrupted...]`
+ *      的 toolResult（这一步不需要再联系模型），但**随后通常会真的再发起一轮
+ *      模型请求**，让模型消化这条"工具被打断"的结果、给出后续回复——这一步探针
+ *      实测在几十毫秒内就落定（正常网络往返），`resume()` 很快返回
+ *      `status: "completed"`，紧接着的 `accept()` 立即成功。
+ *
+ *   2.（病态情况——比如那个工具/MCP 端点本身就是永久性地不返回，不是偶然崩溃碰上
+ *      的坏时机）第 1 条里"随后再发起一轮模型请求"这一步，如果模型仍然选择调用
+ *      同一个（真的会永久挂起的）工具，工具这次是在当前进程里真实执行、不是
+ *      "崩溃恢复"，会真的再挂起一次——探针实测 `resume()` 在这种情况下会一直不
+ *      落定，没有自己的超时。如果不加防御，这里会把这次全新的用户消息也拖进一个
+ *      无限等待，比直接报 LaneBusy 更糟（原来至少会快速失败）。
+ *
+ * 因此这里必须给 `resume()` 一个独立的、有限的等待预算——不能复用
+ * `driveStudioRun` 顶部那个覆盖 `cfg.timeoutSeconds` 的整体超时计时器：那个计时器
+ * 触发时调用 `abortRunCascade(runId)`，内部会用**这次新运行的 runId** 去
+ * `requestAbort`，但此刻 lane 上真正活跃的 operationId 是那个陈旧运行的 id，两者
+ * 对不上，`requestAbort` 会直接返回不匹配的错误、什么也不会被中止——探针已验证
+ * `awaitWithContext`（chord/context，被 `lane.drive()`/`lane.resume()` 内部用来
+ * 等待 `activeDrive.completion`）在 `context.abortSignal` 触发时会让**等待者自己
+ * 的 Promise reject**，且明确不会连带取消被等待的那个操作本身——这正是这里需要的
+ * 语义："放弃等它，但不强行打断它"，不会把一个可能还在正常进行的工具执行链路
+ * 腰斩。
+ *
+ * 超时之后不再重试 `resume()`，直接重试一次 `accept()`——如果 `resume()` 确实已经
+ * 让陈旧操作落定（哪怕是在我们放弃等待之后才落定），这次 `accept()` 依然会成功；
+ * 如果陈旧操作还在忙（病态情况），`accept()` 会立即再次拿到 `LaneBusy`，调用方据此
+ * 给用户一个说人话的中文错误，而不是让这次调用悬在那里，也不是把裸的 `LaneBusy`
+ * 这个技术术语直接展示给用户（任务要求：给用户一个能理解的失败，比给一个技术
+ * 术语要好）。
+ *
+ * 已知的、本任务明确不解决的残留风险（记录在任务报告"顾虑"一节，不是本函数的
+ * 缺陷，是"最小兜底"这个范围本身的边界）：
+ *   - 病态情况下，我们放弃等待的那次 `resume()` 仍然会在后台继续跑（`resume()`
+ *     内部没有真的被取消，只是我们不再等它），如果用户反复对着同一个坏会话重发
+ *     消息，每次都会在后台再叠加一次真实的工具调用尝试，不会自动收敛。真正修复
+ *     需要 spec 第 8 期"resume() 接入 + 启动扫描"的完整设计（比如给陈旧操作单独
+ *     计一个"最多重试几次就永久标记该会话需要人工介入"的状态），超出本任务"最小
+ *     兜底"的范围。
+ *   - 只覆盖顶层运行（driveStudioRun）。call_agent（server/studio/tools.ts）的子
+ *     运行经核实不需要这个兜底：每次调用都会新建 `childSessionId = id("session")`
+ *     （随机 UUID），子会话的 lane 是全新会话第一次被 accept，不可能携带任何陈旧
+ *     操作，见任务报告。
+ */
+export const LANE_RESUME_TIMEOUT_MS = 20_000;
+
+async function acceptPromptWithLaneBusyRecovery(
+  lane: AgentLane,
+  runId: string,
+  input: string,
+): Promise<Awaited<ReturnType<AgentLane["accept"]>>> {
+  const admission = await lane.accept(
+    { kind: "prompt", operationId: runId, prompt: input },
+    BACKGROUND_CONTEXT,
+  );
+  if (admission.ok || admission.error._tag !== "LaneBusy") return admission;
+
+  const resumeAbort = new AbortController();
+  const resumeTimer = setTimeout(
+    () => resumeAbort.abort(new Error("恢复陈旧操作超过等待预算，放弃等待")),
+    LANE_RESUME_TIMEOUT_MS,
+  );
+  try {
+    await lane.resume(withAbortSignal(resumeAbort.signal, BACKGROUND_CONTEXT));
+  } catch {
+    // 恢复超时，或恢复本身失败（NothingToResume/Closed）：两种情况都不特殊处理，
+    // 统一交给下面的重试 accept 去判定最终能不能用——见本函数上方的大段注释。
+  } finally {
+    clearTimeout(resumeTimer);
+  }
+
+  return lane.accept(
+    { kind: "prompt", operationId: runId, prompt: input },
+    BACKGROUND_CONTEXT,
+  );
+}
 
 /**
  * cancel 对新旧运行时的分发，模式与上面的 decideStudioAction 完全一致：
@@ -447,12 +551,23 @@ async function driveStudioRun(
         // 与 runs.id 无关的 operationId，审批钩子往 actions 表插入时会因为
         // `runId REFERENCES runs(id)` 外键约束静默失败（pi-agent-core 把这类异常
         // 包成 isError 的 toolResult，对话仍会"正常"收尾）。
-        const admission = await lane.accept(
-          { kind: "prompt", operationId: runId, prompt: input },
-          BACKGROUND_CONTEXT,
-        );
+        //
+        // Task 17b：不直接调 lane.accept()——改用 acceptPromptWithLaneBusyRecovery
+        // （本文件上方），它在拿到 LaneBusy 时会先尝试 lane.resume() 落定这个 lane
+        // 上残留的陈旧操作（工具执行中途崩溃留下的），成功后再重试一次 accept，见
+        // 该函数头部的详细说明。
+        const admission = await acceptPromptWithLaneBusyRecovery(lane, runId, input);
         if (!admission.ok) {
-          finalError = `运行接受失败：${admission.error._tag}`;
+          // LaneBusy 单独给一句人话：这是用户能理解、能照做的下一步（"稍后重试/
+          // 新建会话"），不是让他们去猜 LaneBusy 这个内部技术术语是什么意思——
+          // 任务要求"给用户一个能理解的失败，比给一个技术术语要好"。其它错误
+          // tag（InvalidMessage/UnknownSkill/UnknownTemplate/Closed）维持原样，
+          // 那些不是本任务要解决的问题，且信息量对排查更有用。
+          finalError =
+            admission.error._tag === "LaneBusy"
+              ? "这个会话上一次运行没有正常结束（可能是服务重启或进程异常退出），" +
+                "系统已尝试自动恢复但未成功。请稍后重试；如果反复出现，建议新建一个会话继续。"
+              : `运行接受失败：${admission.error._tag}`;
         } else {
           const driven = await lane.drive(
             { operationId: runId, waitForRetry: true },

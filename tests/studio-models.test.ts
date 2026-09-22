@@ -103,52 +103,63 @@ test("两个同协议的 provider 不会互相覆盖（spike 实测的真实故�
 // 地址（本文件没有设置 ALLOW_PRIVATE_INTEGRATIONS），如果 safeFetch 真的生效，
 // 请求应该在到达网络之前就被拒绝；如果实现绕开 safeFetch 直接用了全局 fetch，
 // 这条会挂在网络层的连接失败上，而不是 safeFetch 特有的中文错误文案上。
-test("provider 的请求把 safeFetch 烘焙进了闭包（私有地址请求根本不会打到网络上）", async () => {
-  // 不依赖 openai SDK 对错误信息的包装（它会把任何 fetch 失败原因都抹成通用的
-  // "Connection error."），改成直接验证效果：safeFetch 在发起 socket 连接之前
-  // 就会因为私有地址被拒绝，所以下面这台本地 fixture 服务器应该完全收不到请求；
-  // 如果实现绕开 safeFetch 直接用了全局 fetch，请求会真的打过去，计数就不是 0。
-  const { createServer } = await import("node:http");
-  let requestCount = 0;
-  const fixture = createServer((_req, res) => {
-    requestCount++;
-    res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({ choices: [] }));
-  });
-  await new Promise<void>((r) => fixture.listen(0, "127.0.0.1", r));
-  const fixtureBaseUrl =
-    "http://127.0.0.1:" + (fixture.address() as any).port;
-  try {
-    const p = await resource(
-      "provider",
-      "受限地址",
-      {
-        protocol: "openai",
-        baseUrl: fixtureBaseUrl + "/v1",
-        model: "safe-fetch-check",
-        contextWindow: 4096,
-      },
-      "some-key",
-    );
-    const models = createStudioModels(ctx);
-    const model = models.getModel(p.id, "safe-fetch-check");
-    assert.ok(model, "模型应已注册");
-    const reply = await models.completeSimple(
-      model!,
-      {
-        systemPrompt: "",
-        messages: [{ role: "user", content: "hi", timestamp: Date.now() }],
-      } as any,
-      { maxTokens: 16 },
-    );
-    assert.equal(reply.stopReason, "error", "本地私有地址应当请求失败");
-    assert.equal(
-      requestCount,
-      0,
-      "safeFetch 应在建立连接前就拦截私有地址；命中这台 fixture 服务器说明用的是未经改造的全局 fetch",
-    );
-  } finally {
-    fixture.closeAllConnections();
-    await new Promise<void>((r) => fixture.close(() => r()));
-  }
-});
+// 两个协议分支（openai-completions / anthropic-messages）的 stream/streamSimple
+// 闭包是各自独立写的（models.ts 里 isAnthropic 的三元分支），safeFetch 要在两条
+// 分支里分别烘焙进去，缺一个都不会被上面已有的测试发现——因为整个测试套件此前
+// 只用过 protocol: "openai" 的 fixture，anthropic 分支的闭包从未被实际调用过。
+// 所以这里对两个协议各跑一遍同样的校验。
+for (const protocol of ["openai", "anthropic"] as const) {
+  test(
+    `provider 的请求把 safeFetch 烘焙进了闭包（私有地址请求根本不会打到网络上，protocol=${protocol}）`,
+    async () => {
+      // 不依赖 openai SDK 对错误信息的包装（它会把任何 fetch 失败原因都抹成通用的
+      // "Connection error."），改成直接验证效果：safeFetch 在发起 socket 连接之前
+      // 就会因为私有地址被拒绝，所以下面这台本地 fixture 服务器应该完全收不到请求；
+      // 如果实现绕开 safeFetch 直接用了全局 fetch，请求会真的打过去，计数就不是 0。
+      const { createServer } = await import("node:http");
+      let requestCount = 0;
+      const fixture = createServer((_req, res) => {
+        requestCount++;
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ choices: [] }));
+      });
+      await new Promise<void>((r) => fixture.listen(0, "127.0.0.1", r));
+      const fixtureBaseUrl =
+        "http://127.0.0.1:" + (fixture.address() as any).port;
+      const modelName = `safe-fetch-check-${protocol}`;
+      try {
+        const p = await resource(
+          "provider",
+          `受限地址-${protocol}`,
+          {
+            protocol,
+            baseUrl: fixtureBaseUrl + "/v1",
+            model: modelName,
+            contextWindow: 4096,
+          },
+          "some-key",
+        );
+        const models = createStudioModels(ctx);
+        const model = models.getModel(p.id, modelName);
+        assert.ok(model, "模型应已注册");
+        const reply = await models.completeSimple(
+          model!,
+          {
+            systemPrompt: "",
+            messages: [{ role: "user", content: "hi", timestamp: Date.now() }],
+          } as any,
+          { maxTokens: 16 },
+        );
+        assert.equal(reply.stopReason, "error", "本地私有地址应当请求失败");
+        assert.equal(
+          requestCount,
+          0,
+          "safeFetch 应在建立连接前就拦截私有地址；命中这台 fixture 服务器说明用的是未经改造的全局 fetch",
+        );
+      } finally {
+        fixture.closeAllConnections();
+        await new Promise<void>((r) => fixture.close(() => r()));
+      }
+    },
+  );
+}

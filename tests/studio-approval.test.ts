@@ -254,6 +254,48 @@ test("工作空间成员权限被撤销后，审批钩子必须实时拒绝，�
   );
 });
 
+test("API Key 上下文（无 membership 行）审批钩子应正常放行，不应被误伤", async () => {
+  // 复审的靶向篡改点：createApprovalHook 里 `ctx.apiKeyId ? requireEdit(ctx) :
+  // requireEdit(authorize(...))` 这个分支专门保护 API Key 路径不被要求一条它本来
+  // 就没有的 memberships 行。这里构造一个只有 apiKeyId、workspaces 里没有对应
+  // membership 的 Context，验证它能正常放行，而不是被 authorize() 误伤成 403。
+  const runId = id("run");
+  makeRun(runId);
+  const agent = makeAgent({ autoApprove: ["safe_tool"] });
+
+  const apiKeyUserId = "u_api_key_no_membership";
+  assert.equal(
+    db
+      .prepare("SELECT 1 FROM memberships WHERE workspaceId=? AND userId=?")
+      .get(workspaceId, apiKeyUserId),
+    undefined,
+    "前提：这个 userId 确实没有 membership 行",
+  );
+  const apiKeyCtx: Context = {
+    workspaceId,
+    userId: apiKeyUserId,
+    role: "editor",
+    apiKeyId: "key_fixture_no_membership",
+  };
+
+  const hook = createApprovalHook(apiKeyCtx, agent);
+  const r = await hook.handler(
+    {
+      lane: "main",
+      runId,
+      toolCallId: "tc-apikey",
+      toolName: "safe_tool",
+      args: { x: 1 },
+    },
+    chordContext,
+  );
+  assert.equal(r?.block, undefined, "API Key 上下文不应被误伤拒绝");
+
+  const row = db.prepare("SELECT * FROM actions WHERE runId=?").get(runId) as any;
+  assert.ok(row, "应在 actions 表留下一条记录");
+  assert.equal(row.status, "approved");
+});
+
 test("old.status 为非终态（崩溃恰好发生在等待人类决策的当口）时重新发起审批", async () => {
   const runId = id("run");
   makeRun(runId);

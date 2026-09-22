@@ -7,7 +7,9 @@ import { zipSync, strToU8 } from "fflate";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-studio-tools-"));
 
-const { db, now, addResource } = await import("../server/store");
+const { db, now, addResource, updateResource, resources } = await import(
+  "../server/store"
+);
 const { importSkill } = await import("../server/skills");
 const { compileTools } = await import("../server/studio/tools");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
@@ -78,6 +80,16 @@ function makeAgent(overrides: Partial<AgentConfig> = {}) {
   return addResource(ctx, "agent", "Fixture agent", cfg);
 }
 const agentFixture = makeAgent();
+// Task 8：记忆工具按 AgentConfig.memoryEnabled/memoryWrite 在编译期门控（见
+// server/studio/tools.ts 的 compileTools()），makeAgent() 的默认值把两者都关掉了
+// （给技能测试用，跟记忆无关）。这里补开，好让下面 compileTools(baseToolContext)
+// 真的能编译出 search_memory/remember/update_memory/forget_memory 这四个工具——
+// 不影响已有的技能相关测试，它们不读这两个字段。
+updateResource(ctx, agentFixture.id, agentFixture.name, {
+  ...(agentFixture.data as AgentConfig),
+  memoryEnabled: true,
+  memoryWrite: true,
+});
 
 // load_skill 会调用 emit() 写 events 表，events.runId -> runs(id) -> runs.sessionId
 // -> sessions(id) 这条外键链需要真实存在，跟 tests/studio-approval.test.ts 的
@@ -314,4 +326,146 @@ test("工具执行遵守 context.abortSignal", async () => {
       { ...chordContext, abortSignal: ac.signal },
     ),
   );
+});
+
+// ---- Task 8：记忆工具 ----
+//
+// listMemories() 只看"有效"记忆（data.enabled），不是 resources(ctx,"memory") 的
+// 全部原始行——这跟 forget_memory 的真实语义对齐：它是软删除（"记录会保留但不再
+// 注入提示词，也不会被检索到"，见 server/studio/tools.ts 的 forgetMemory 工具描述
+// 和 server/runtime.ts 原版同名工具），不是硬删除。断言"forget 之后存储里确实没有
+// 了"，落地到这个语义上就是"不再出现在有效记忆列表里"，而不是"这一行从数据库物理
+// 消失"。
+function listMemories(c: Context) {
+  return resources(c, "memory").filter((m) => m.data.enabled);
+}
+async function seedMemory(c: Context, content: string): Promise<string> {
+  const m = addResource(c, "memory", content.slice(0, 80), {
+    content,
+    scope: "workspace",
+    agentId: "",
+    enabled: true,
+    source: "test-seed",
+  });
+  return m.id;
+}
+
+test("search_memory 多关键词查询能命中（回归：曾整串匹配导致永远为空）", async () => {
+  await seedMemory(ctx, "用户偏好深色主题");
+  const tool = compileTools(baseToolContext).find(
+    (t) => t.name === "search_memory",
+  )!;
+  const r = await tool.execute(
+    "tc-mem-search",
+    { query: "用户偏好 历史对话 分析" },
+    () => {},
+    baseToolContext,
+    invocationStub,
+    chordContext,
+  );
+  assert.match(
+    JSON.stringify(r),
+    /深色主题/,
+    "多词查询必须能命中单词匹配的记忆",
+  );
+});
+
+test("remember 写入后能在存储里查到（断言存储，不是断言返回值）", async () => {
+  const tools = compileTools(baseToolContext);
+  const remember = tools.find((t) => t.name === "remember")!;
+  await remember.execute(
+    "tc-mem-remember",
+    { content: "用户常用东京时区" },
+    () => {},
+    baseToolContext,
+    invocationStub,
+    chordContext,
+  );
+  const stored = listMemories(ctx);
+  assert.ok(
+    stored.some((m) => m.data.content.includes("东京时区")),
+    "remember 之后存储里必须真的多出这条记忆",
+  );
+});
+
+test("update_memory 改写已有条目而不是新增一条", async () => {
+  const id = await seedMemory(ctx, "用户偏好浅色主题");
+  const before = listMemories(ctx).length;
+  const tool = compileTools(baseToolContext).find(
+    (t) => t.name === "update_memory",
+  )!;
+  await tool.execute(
+    "tc-mem-update",
+    { id, content: "用户偏好深色主题" },
+    () => {},
+    baseToolContext,
+    invocationStub,
+    chordContext,
+  );
+  const after = listMemories(ctx);
+  assert.equal(after.length, before, "update 不应新增条目");
+  assert.ok(
+    after.find((m) => m.id === id)!.data.content.includes("深色"),
+    "原条目内容应被改写",
+  );
+});
+
+test("forget_memory 删除后存储里确实没有了", async () => {
+  const id = await seedMemory(ctx, "一条待删除的记忆");
+  const tool = compileTools(baseToolContext).find(
+    (t) => t.name === "forget_memory",
+  )!;
+  await tool.execute(
+    "tc-mem-forget",
+    { id },
+    () => {},
+    baseToolContext,
+    invocationStub,
+    chordContext,
+  );
+  assert.equal(
+    listMemories(ctx).find((m) => m.id === id),
+    undefined,
+    "forget 之后存储里不应再有这条",
+  );
+  // 软删除：底层行仍在，只是 enabled 变成了 false——用未经 listMemories 过滤的原始
+  // resources() 查询确认这一点，把"确实没有了（对 listMemories/检索而言）"和
+  // "被物理删除（对数据库而言）"两件事分清楚。
+  assert.equal(
+    resources(ctx, "memory").find((m) => m.id === id)?.data.enabled,
+    false,
+  );
+});
+
+test("API Key 上下文（无 membership 行）应能正常调用记忆工具，不应被误伤", async () => {
+  // 复审的靶向篡改点：check() 里 `ctx.apiKeyId ? requireEdit(tc.ctx) : requireEdit(authorize(...))`
+  // 这个分支专门保护 API Key 路径不被要求一条它本来就没有的 memberships 行。这里
+  // 构造一个只有 apiKeyId、workspaces 里没有对应 membership 的 Context，验证它能
+  // 正常放行，而不是被 authorize() 误伤成 403。
+  const apiKeyCtx: Context = {
+    workspaceId,
+    userId: "u_no_such_member",
+    role: "editor",
+    apiKeyId: "key_fixture_no_membership",
+  };
+  assert.equal(
+    db
+      .prepare(
+        "SELECT 1 FROM memberships WHERE workspaceId=? AND userId=?",
+      )
+      .get(workspaceId, apiKeyCtx.userId),
+    undefined,
+    "前提：这个 userId 确实没有 membership 行",
+  );
+  const tc: StudioToolContext = { ...baseToolContext, ctx: apiKeyCtx };
+  const tool = compileTools(tc).find((t) => t.name === "search_memory")!;
+  const r = await tool.execute(
+    "tc-mem-apikey",
+    { query: "" },
+    () => {},
+    tc,
+    invocationStub,
+    chordContext,
+  );
+  assert.doesNotMatch(JSON.stringify(r), /你无权访问这个工作空间/);
 });

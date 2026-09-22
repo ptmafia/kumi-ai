@@ -29,6 +29,9 @@ import type {
 } from "@earendil-works/pi-agent-core";
 import {
   resource,
+  resources,
+  addResource,
+  updateResource,
   requireEdit,
   authorize,
   ownSession,
@@ -36,7 +39,7 @@ import {
   type Context as StudioContext,
 } from "../store";
 import { skillFile } from "../skills";
-import { emit } from "../runtime";
+import { emit, searchMemories } from "../runtime";
 import type { AgentConfig, Resource, SkillConfig } from "../../shared/types";
 
 /**
@@ -52,6 +55,21 @@ export type McpConfig = {
   transport?: "sse" | "http";
   auth?: "bearer" | "oauth";
   headers?: Record<string, string>;
+};
+
+/**
+ * 记忆资源（kind: "memory"）的数据形状。跟上面的 McpConfig 是同一个理由：
+ * shared/types.ts 里没有为 "memory" 这个 Kind 定义具体类型（server/store.ts 的
+ * `validateResource` 用 zod 的 memorySchema 校验，但没有导出对应的 TS 类型）。这里
+ * 照抄 memorySchema（server/store.ts:367-373）的五个字段，只为了让本文件的记忆工具
+ * 有类型可用。
+ */
+export type MemoryConfig = {
+  content: string;
+  scope: "workspace" | "agent";
+  agentId: string;
+  enabled: boolean;
+  source: string;
 };
 
 /**
@@ -130,11 +148,72 @@ function checkSkill(tc: StudioToolContext, context: ChordContext, skillId: strin
   resource(tc.ctx, skillId, "skill");
 }
 
+/**
+ * 与 runtime.ts 里 search_memory 的权限复核逐行一致：`check()` 之后单独再看一次
+ * memoryEnabled 是否被实时撤销（compileTools 编译时机和 execute() 调用时机不保证
+ * 是同一次读取，见文件头注释）。
+ */
+function checkMemoryRead(tc: StudioToolContext, context: ChordContext): AgentConfig {
+  check(tc, context);
+  const cfg = resource(tc.ctx, tc.agentId, "agent").data as AgentConfig;
+  if (!cfg.memoryEnabled) fail(403, "记忆读取权限已撤销");
+  return cfg;
+}
+
+/** 与 runtime.ts 里 remember/update_memory/forget_memory 的权限复核逐行一致：
+ * memoryEnabled 和 memoryWrite 任一被撤销都报同一句"记忆写入权限已撤销"（不拆成
+ * 两句话，保持与原实现完全一致的错误文案）。 */
+function checkMemoryWrite(tc: StudioToolContext, context: ChordContext): AgentConfig {
+  check(tc, context);
+  const cfg = resource(tc.ctx, tc.agentId, "agent").data as AgentConfig;
+  if (!cfg.memoryEnabled || !cfg.memoryWrite) fail(403, "记忆写入权限已撤销");
+  return cfg;
+}
+
+/** 与 runtime.ts 里 memoryList() 逐行一致：只看启用中的、且属于工作空间共享或绑定在
+ * 当前 agent 上的记忆。 */
+function memoryList(tc: StudioToolContext): Resource<MemoryConfig>[] {
+  return (resources(tc.ctx, "memory") as Resource<MemoryConfig>[]).filter(
+    (m) =>
+      m.data.enabled &&
+      (m.data.scope === "workspace" || m.data.agentId === tc.agentId),
+  );
+}
+
+/** 与 runtime.ts 里 writableMemory() 逐行一致：写权限复核 + 这条记忆确实存在 +
+ * 这条记忆要么是工作空间共享的，要么就属于当前 agent（不能改别的 agent 私有的记忆）。 */
+function writableMemory(
+  tc: StudioToolContext,
+  context: ChordContext,
+  id: string,
+): Resource<MemoryConfig> {
+  checkMemoryWrite(tc, context);
+  const m = resource(tc.ctx, id, "memory") as Resource<MemoryConfig>;
+  if (m.data.scope !== "workspace" && m.data.agentId !== tc.agentId)
+    fail(403, "该记忆不属于此 Agent");
+  return m;
+}
+
 const loadSkillParams = Type.Object({ name: Type.String() });
 const readSkillFileParams = Type.Object({
   name: Type.String(),
   path: Type.String(),
 });
+const searchMemoryParams = Type.Object({ query: Type.String() });
+// title 在这里改成了 Optional：runtime.ts 原版要求调用方总是提供 title（最长 80
+// 字），但迁移到 harness 之后没有理由强制模型每次都想出一个标题——省略时用内容的
+// 前 80 个字符当标题，同时复用下面"按标题去重"的旧逻辑，不需要新写一套按内容去重
+// 的机制。
+const rememberParams = Type.Object({
+  title: Type.Optional(Type.String({ maxLength: 80 })),
+  content: Type.String({ maxLength: 4000 }),
+});
+const updateMemoryParams = Type.Object({
+  id: Type.String(),
+  title: Type.Optional(Type.String({ maxLength: 80 })),
+  content: Type.Optional(Type.String({ maxLength: 4000 })),
+});
+const forgetMemoryParams = Type.Object({ id: Type.String() });
 
 /**
  * 同步编译内置工具。之所以保持同步：内置工具的编译只是构造对象，不需要任何 I/O。
@@ -221,6 +300,149 @@ export function compileTools(
       },
     };
     tools.push(readSkillFile);
+  }
+
+  // Task 8：记忆工具同样按 AgentConfig 的开关在编译期门控，而不是只在 execute() 里
+  // 拒绝——Agent 关闭记忆时，模型的工具列表里根本不该出现 search_memory，跟 runtime.ts
+  // 原本 `if (cfg.memoryEnabled) { tool("search_memory", ...) }` 的行为一致。
+  // 这里对 tc 的第二次读取（tc.skills.length 是给技能工具用的门控）——两个门控各自
+  // 独立判断"要不要编译出某个工具"，仍然符合文件头注释第 1 条：execute() 内部一律
+  // 只读运行时传入的 toolContext，不读这里算出的 memoryCfg。
+  const memoryCfg = resource(tc.ctx, tc.agentId, "agent").data as AgentConfig;
+
+  if (memoryCfg.memoryEnabled) {
+    tc.labels.set("search_memory", "检索记忆");
+    const searchMemory: AgentHarnessTool<
+      StudioToolContext,
+      typeof searchMemoryParams,
+      Record<string, never>
+    > = {
+      name: "search_memory",
+      label: "检索记忆",
+      description:
+        "按关键词检索当前工作空间和 Agent 的有效记忆。可以一次给多个关键词，用空格分隔，命中越多排越前；query 留空则列出全部记忆。",
+      parameters: searchMemoryParams,
+      executionMode: "sequential",
+      async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
+        checkMemoryRead(toolContext, context);
+        return textResult(
+          searchMemories(memoryList(toolContext), params.query).map((m) => ({
+            id: m.id,
+            name: m.name,
+            content: m.data.content,
+          })),
+        );
+      },
+    };
+    tools.push(searchMemory);
+  }
+
+  if (memoryCfg.memoryEnabled && memoryCfg.memoryWrite) {
+    tc.labels.set("remember", "保存记忆");
+    tc.labels.set("update_memory", "更新记忆");
+    tc.labels.set("forget_memory", "停用记忆");
+
+    // 幂等性说明（invocation.getMemo/setMemo 没有在这三个写工具里使用，理由写在
+    // Task 8 报告里）：remember 按标题去重做 upsert、update_memory/forget_memory
+    // 都是按 id 的定向 UPDATE——三者都是"以同样的参数重放，落地状态不变"的操作，
+    // 不需要额外一层"是否已经执行过"的备忘录来防重复。
+    const remember: AgentHarnessTool<
+      StudioToolContext,
+      typeof rememberParams,
+      Record<string, never>
+    > = {
+      name: "remember",
+      label: "保存记忆",
+      description:
+        "保存用户明确要求记住的长期业务事实。不得保存密钥或凭证，不能根据推测创建事实。",
+      parameters: rememberParams,
+      executionMode: "sequential",
+      async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
+        checkMemoryWrite(toolContext, context);
+        const title = params.title?.trim() || params.content.slice(0, 80);
+        const existing = memoryList(toolContext).find((x) => x.name === title);
+        if (existing) {
+          updateResource(toolContext.ctx, existing.id, title, {
+            ...existing.data,
+            content: params.content,
+            enabled: true,
+          });
+          emit(toolContext.ctx, toolContext.runId, "memory_saved", {
+            id: existing.id,
+            name: title,
+            updated: true,
+          });
+          return textResult({ saved: true, updated: true, id: existing.id });
+        }
+        const m = addResource(toolContext.ctx, "memory", title, {
+          content: params.content,
+          scope: "agent",
+          agentId: toolContext.agentId,
+          enabled: true,
+          source: "agent",
+        });
+        emit(toolContext.ctx, toolContext.runId, "memory_saved", {
+          id: m.id,
+          name: m.name,
+        });
+        return textResult({ saved: true, id: m.id });
+      },
+    };
+    tools.push(remember);
+
+    const updateMemory: AgentHarnessTool<
+      StudioToolContext,
+      typeof updateMemoryParams,
+      Record<string, never>
+    > = {
+      name: "update_memory",
+      label: "更新记忆",
+      description:
+        "修正一条已有记忆的标题或内容。事实发生变化时用它改写，不要再写一条新的。",
+      parameters: updateMemoryParams,
+      executionMode: "sequential",
+      async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
+        const m = writableMemory(toolContext, context, params.id);
+        const name = params.title || m.name;
+        updateResource(toolContext.ctx, m.id, name, {
+          ...m.data,
+          content: params.content ?? m.data.content,
+        });
+        emit(toolContext.ctx, toolContext.runId, "memory_saved", {
+          id: m.id,
+          name,
+          updated: true,
+        });
+        return textResult({ updated: true, id: m.id, name });
+      },
+    };
+    tools.push(updateMemory);
+
+    const forgetMemory: AgentHarnessTool<
+      StudioToolContext,
+      typeof forgetMemoryParams,
+      Record<string, never>
+    > = {
+      name: "forget_memory",
+      label: "停用记忆",
+      description:
+        "把一条不再成立的记忆停用。记录会保留但不再注入提示词，也不会被检索到。",
+      parameters: forgetMemoryParams,
+      executionMode: "sequential",
+      async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
+        const m = writableMemory(toolContext, context, params.id);
+        updateResource(toolContext.ctx, m.id, m.name, {
+          ...m.data,
+          enabled: false,
+        });
+        emit(toolContext.ctx, toolContext.runId, "memory_forgotten", {
+          id: m.id,
+          name: m.name,
+        });
+        return textResult({ forgotten: true, id: m.id });
+      },
+    };
+    tools.push(forgetMemory);
   }
 
   return tools;

@@ -61,6 +61,13 @@ function addColumn(table: string, column: string, definition: string) {
 }
 addColumn("actions", "decidedBy", "TEXT");
 addColumn("actions", "reason", "TEXT");
+// 会话正文迁往 JSONL（server/studio/sessions.ts），这四列是 SQLite 侧的索引/元数据：
+// storagePath 是 jsonl 相对路径，activeBranch/lastPreview/needsResume 都是可从会话
+// 正文重建的派生数据，不是权威来源（见 docs/superpowers/specs/2026-09-21-harness-migration-design.md §4.1）。
+addColumn("sessions", "storagePath", "TEXT");
+addColumn("sessions", "activeBranch", "TEXT");
+addColumn("sessions", "lastPreview", "TEXT");
+addColumn("sessions", "needsResume", "INTEGER NOT NULL DEFAULT 0");
 db.exec("PRAGMA user_version=2;");
 try {
   chmodSync(join(dataDir, "studio.sqlite"), 0o600);

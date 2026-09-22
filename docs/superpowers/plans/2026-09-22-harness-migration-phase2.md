@@ -59,7 +59,7 @@
 
 **Interfaces:**
 - Consumes: `createHarness(ctx, agent, sessionId)`（第 1 期产出）
-- Produces: `createApprovalHook(ctx: StudioContext, agent: Resource<AgentConfig>, runId: string): HookRegistration` —— 可直接注册进 `AgentHarnessOptions.hooks`
+- Produces: `createApprovalHook(ctx: StudioContext, agent: Resource<AgentConfig>, runId: string): HookRegistration` —— 构造完 harness 后用 `harness.hooks.on(...)` 注册（**不是**传 `AgentHarnessOptions.hooks`，Task 6 实测纠正）
 
 **已确认的接口事实（实测得出，不要再猜）：**
 
@@ -165,11 +165,11 @@ Expected: FAIL，`createApprovalHook is not a function`
 | 拒绝 → `throw new Error("用户拒绝了本次工具调用，理由：...")` | 改为 `return { block: { reason: verdict.reason || "用户拒绝了本次工具调用" } }` |
 | `UPDATE runs SET status='awaiting_approval'` | 不变 |
 
-- [ ] **Step 4: 在 `harness.ts` 注册钩子，并顺手消除一处重复字面量**
+- [ ] **Step 4: 在 `harness.ts` 注册钩子**
 
-把 `createApprovalHook(...)` 注册进 `AgentHarnessOptions.hooks`。不要改动第 1 期已验证的其它构造参数（`model.maxTokens` 覆盖、`streamOptions` 的 OpenRouter header / `cacheRetention` / `maxRetries`）。
+钩子的注册方式是**构造完 harness 之后调 `harness.hooks.on(...)`**，不是传 `AgentHarnessOptions.hooks`（Task 6 实测纠正，本计划早期版本写错了）。不要改动第 1 期已验证的其它构造参数（`model.maxTokens` 覆盖、`streamOptions` 的 OpenRouter header / `cacheRetention` / `maxRetries`）。
 
-顺手改一处（Task 5 审查提出，不阻塞但成本极低）：`harness.ts` 里 `retry.baseDelayMs` 目前是字面量 `1000`，与框架的 `DEFAULT_RETRY_POLICY`（`pi-agent-core/dist/harness/config.js`，值为 `{enabled: true, maxRetries: 3, baseDelayMs: 1000}`）完全一致。改成从框架导入该常量取 `.baseDelayMs`，避免将来框架调整默认值时这里静默失配。
+~~顺手把 `retry.baseDelayMs` 的字面量改成从框架导入 `DEFAULT_RETRY_POLICY`~~ —— **本条已取消**。Task 6 实测确认该常量既不在包根导出、也不在包的 `exports` 白名单里，**无法导入**；保留字面量 `1000` 并加注释说明它与框架默认值一致即可。（这条建议原出自 Task 5 的审查意见，未经实测就被写进计划 —— 记录于此提醒后续任务：**审查者的建议同样需要实测**，不能因为出自审查就直接采信。）
 
 **注意历史坑：** `RetryPolicy` 的字段是 `{enabled, maxRetries, baseDelayMs}`（`pi-ai/dist/utils/retry.d.ts`），**没有 `maxAttempts`**。早期文档写过 `maxAttempts`，照抄会导致运行时 `RangeError`。
 
@@ -541,6 +541,8 @@ test("MCP 工具名与内置工具冲突时，内置工具优先且冲突被记�
 - Produces: `subscribeLaneEvents(lane, ctx: StudioContext, runId: string): () => void`（返回取消订阅函数）
 
 **用 `lane.watch()`，不是 `harness.events`**（spec §3.1.3）。`WatchHandle = {snapshot, start(listener), resnapshot(ctx), unsubscribe()}`。
+
+**注意注册时机：** Task 6 实测发现钩子要在 harness 构造完成后用 `harness.hooks.on(...)` 挂，而不是通过构造参数传入。`lane.watch()` 的订阅同理，请先核实实际 API 再写，不要照搬本计划的假设。
 
 **已确认能对上的映射：**
 

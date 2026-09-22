@@ -91,9 +91,37 @@ new AgentHarness({
   compaction: compactionSettingsFor(model.contextWindow, cfg.maxTokens),
   toolExecution: cfg.parallelTools ? "parallel" : "sequential",
   steeringMode: "drain",
-  retry: { maxAttempts: provider.data.maxRetries ?? 2 },
+  retry: { enabled: true, maxRetries: provider.data.maxRetries ?? 2, baseDelayMs: 1000 },
 })
 ```
+
+### 3.1.1 实测修正（spike 结论，2026-09-22）
+
+以下四点由 Task 1 的探路实测得出，推翻或细化了本节原先基于类型定义的推断：
+
+1. **`RetryPolicy` 没有 `maxAttempts` 字段**。原文档写的 `{ maxAttempts: N }` 会在运行时抛 `RangeError`。真实形状是 `{ enabled, maxRetries, baseDelayMs }`，上面的代码已修正。
+
+2. **`model.provider` 必须是 provider 资源 id，不能是协议名**。现有 `modelFor()` 填的是 `provider.data.protocol`（`"openai"`/`"anthropic"`/`"openrouter"`）——在旧运行时这是死字段，无人读取，调度靠 `streamFor(provider)` 按协议选函数。但 `Models.getModel(providerId, modelId)` 与 `setProvider()` 都**以 provider 资源 id 为注册表主键**。实测不改会直接报 `model_unavailable`。
+
+   更要紧的是第二层后果：**两个同协议的 provider 会互相覆盖**。用户同时配 OpenRouter 与自建 vLLM（都是 openai 协议）时，用协议名做键会导致其中一个不可用。`StudioModels` 必须以资源 id 为键逐个注册 Provider。
+
+3. **`Models` 每一轮推理都会被重新查询**，不只 compaction。`AgentHarnessOptions.model` 只用于给 lane 播种初始身份，实际每次调用都走 `models.getModel()` 重新解析。因此 `StudioModels` 必须保证查找在整个会话生命周期内稳定可用——**provider 资源被删除或改名会导致运行中的会话报错**，这是迁移后新增的失败模式，需要在 §3.2 的审批/运行保护里一并考虑。
+
+4. **`AgentHarnessStreamOptions` 没有 `fetch` 字段**，所以 `safeFetch` 无法从 harness 层透传下去，必须在构造 Provider 时就烘焙进它自己的 `stream`/`streamSimple` 闭包里。
+
+### 3.1.2 工具契约的实际差异（spike 结论）
+
+`AgentHarnessTool` 与项目现用的 `AgentTool` **契约完全不同**，第 2 期的工具编译层要按实测形状写：
+- `execute` 签名变化
+- `onUpdate` 现在是必填
+- `signal` 参数被 `context.abortSignal` 取代
+- 新增 `toolContext` 与 `invocation` 参数（用于幂等重放——这正是取代项目手写 action ledger 的机制）
+
+### 3.1.3 构造与调用方式（spike 结论）
+
+- `AgentHarness.create(options, chordContext)` 返回 `{ harness, open }`，不是直接 new
+- 必须经 `harness.lane(name, ctx)` 拿到 lane，再 `lane.prompt(...)`，不能直接在 harness 上 prompt
+- **流式事件订阅用 `lane.watch()`**，不是更粗粒度的 `harness.events`——第 2 期把 Harness 事件映射成现有 SSE 事件时以此为准
 
 ### 3.2 审批如何保留
 

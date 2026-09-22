@@ -205,6 +205,21 @@ test("demo provider 不进入模型列表", async () => {
   const models = createStudioModels(ctx);
   assert.equal(models.getModels().some((x) => x.provider === "studio-demo"), false);
 });
+
+test("两个同协议的 provider 不会互相覆盖（spike 实测的真实故障）", async () => {
+  // 用户同时配 OpenRouter 与自建 vLLM 都是 openai 协议，
+  // 若用协议名做注册表主键，其中一个会不可用。
+  const a = await resource("provider", "端点甲", {
+    protocol: "openai", baseUrl: remote + "/v1", model: "m-a", contextWindow: 16000,
+  }, "key-a");
+  const b = await resource("provider", "端点乙", {
+    protocol: "openai", baseUrl: remote + "/v1", model: "m-b", contextWindow: 16000,
+  }, "key-b");
+  const models = createStudioModels(ctx);
+  const ids = models.getModels().map((m) => m.provider);
+  assert.ok(ids.includes(a.id), "端点甲应以资源 id 注册");
+  assert.ok(ids.includes(b.id), "端点乙应以资源 id 注册");
+});
 ```
 
 - [ ] **Step 2: 运行确认失败**
@@ -214,9 +229,21 @@ Expected: FAIL
 
 - [ ] **Step 3: 实现**
 
-`createStudioModels(ctx)` 读取工作空间下全部 `provider` 资源，对每个调用已有的 `modelFor(provider, "", maxTokens)` 得到 `Model`，apiKey 在 stream 调用时才经 `resourceSecret()` 解密注入（不放进 Model 对象）。
-stream 分发按 protocol：`anthropic` → `anthropic-messages` 的 `streamSimple`，其余 → `openai-completions` 的 `streamSimple`。
-所有请求必须传 `fetch: safeFetch`，并合并 `streamOptionsFor(provider, cfg)` 的结果。
+`createStudioModels(ctx)` 读取工作空间下全部 `provider` 资源，用 `createModels()` + 每个资源一个 `createProvider()` 注册。
+
+**三条来自 spike 实测的必须遵守项**（详见 `spike-findings.md`）：
+
+1. **`model.provider` 必须覆盖成 provider 资源 id**，不能用 `modelFor()` 默认填的协议名：
+   ```ts
+   const model = { ...modelFor(providerResource, modelId, maxTokens), provider: providerResource.id };
+   ```
+   不改会直接报 `model_unavailable`；更要紧的是两个同协议的 provider（如 OpenRouter + 自建 vLLM）会互相覆盖。
+
+2. **`safeFetch` 必须烘焙进 Provider 自己的 `stream`/`streamSimple` 闭包**，因为 `AgentHarnessStreamOptions` 没有 `fetch` 字段，无法从 harness 层透传。
+
+3. apiKey 经 `resourceSecret()` 解密，在闭包里注入，**不放进 Model 对象**（测试会断言模型定义里搜不到密钥）。
+
+stream 分发按 protocol：`anthropic` → `anthropic-messages` 的 `streamSimple`，其余 → `openai-completions` 的 `streamSimple`，并合并 `streamOptionsFor(provider, cfg)` 的结果。
 
 - [ ] **Step 4: 验证并提交**
 

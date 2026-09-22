@@ -341,6 +341,67 @@ test("entry_added 只转发，不再往 messages 表插行", async () => {
   assert.ok(roles.includes("assistant"));
 });
 
+// ---- 复审靶向篡改发现的两处守卫，此前没有测试覆盖（去掉守卫后回归测试仍然全绿）----
+//
+// 1. message_start 的 `event.message.role === "assistant"` 守卫：每次运行最开头都
+//    有一个 role="user" 的 message_start（在 turn_start 之前，用于把用户输入记入
+//    transcript），去掉守卫会让它也误发 assistant_started，前端会提前显示
+//    "assistant 正在输入"。
+// 2. entry_added 的 `entry.type === "message"` 守卫：compaction/branch_summary/
+//    custom 条目不是消息，去掉守卫会被误发成 message_saved。
+//
+// 上面"entry_added 只转发"那个测试只断言 `saved.length >= 2`（用 >=，不是精确值），
+// 多发出来的伪造条目抓不到；下面两个测试改用精确计数/精确角色集合，专门堵住这两处。
+
+test("message_start 只在 role==='assistant' 时才发 assistant_started：user 消息的 message_start 不应误触发", async () => {
+  mode = "plain";
+  const provider = await makeProvider();
+  const agent = await makeAgent(provider.id);
+  const harness = await createHarness(ctx, agent, "session_e_assistant_started_guard");
+  const lane = await harness.lane("main", BACKGROUND_CONTEXT);
+  const runId = makeRun();
+  const stop = await subscribeLaneEvents(lane, ctx, runId);
+  await lane.prompt("你好", undefined, BACKGROUND_CONTEXT);
+  await stop();
+
+  const seen = eventsFor(runId);
+  const assistantStartedCount = seen.filter((e) => e.type === "assistant_started").length;
+  assert.equal(
+    assistantStartedCount,
+    1,
+    "一轮不带工具调用的对话（一条 user 消息 + 一条 assistant 回复）应当恰好触发一次" +
+      " assistant_started；如果 user 消息的 message_start 也被误判成 assistant，这里会变成 2",
+  );
+});
+
+test("entry_added 只在 entry.type==='message' 时才转发为 message_saved：compaction 条目不会被误当成消息", async () => {
+  mode = "plain";
+  const provider = await makeProvider();
+  const agent = await makeAgent(provider.id);
+  const harness = await createHarness(ctx, agent, "session_e_compaction_entry_guard");
+  const lane = await harness.lane("main", BACKGROUND_CONTEXT);
+  const runId = makeRun();
+  const stop = await subscribeLaneEvents(lane, ctx, runId);
+  await lane.prompt("你好", undefined, BACKGROUND_CONTEXT);
+  const compacted = await lane.compact(undefined, BACKGROUND_CONTEXT);
+  assert.ok(compacted.ok, "手动压缩应成功，确保这次调用真的产生了一条 entry.type==='compaction' 的条目：" + JSON.stringify(compacted));
+  await stop();
+
+  const seen = eventsFor(runId);
+  assert.ok(
+    seen.some((e) => e.type === "context_compacted"),
+    "前提：确实发生了一次成功的 compaction（否则下面的精确计数没有意义）",
+  );
+  const saved = seen.filter((e) => e.type === "message_saved");
+  assert.equal(
+    saved.length,
+    2,
+    "只应有用户消息与助手回复两条 message_saved；compaction 条目不应被误发成第三条",
+  );
+  const roles = saved.map((e) => e.data.role).sort();
+  assert.deepEqual(roles, ["assistant", "user"]);
+});
+
 test("compaction_end 成功完成时映射为 context_compacted，manual/threshold/overflow 三种 reason 一致", async () => {
   // ---- reason=manual：直接调用 lane.compact() ----
   {

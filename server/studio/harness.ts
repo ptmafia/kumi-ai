@@ -41,7 +41,7 @@ import {
 import type { Api, Model, MutableModels, RetryPolicy } from "@earendil-works/pi-ai";
 import { openSessionStore } from "./sessions";
 import { createStudioModels } from "./models";
-import { createApprovalHook } from "./approval";
+import { createApprovalHook, type ApprovalPolicy } from "./approval";
 import { modelFor, streamOptionsFor, compactionSettingsFor } from "../runtime";
 import { resource, fail, type Context } from "../store";
 import type { AgentConfig, Resource } from "../../shared/types";
@@ -91,6 +91,31 @@ export async function createHarness(
   // 记录）。这里先加一个可选参数，只为让 Task 12 的事件映射测试能构造出真实的
   // tool_start/tool_end 场景，不改变现有 3 参调用点的行为（默认空数组）。
   tools: AgentHarnessTool<any>[] = [],
+  // Task 9 新增：call_agent 递归构造子 Agent 的 harness 时，子 Agent 自己编译出的
+  // 工具（compileTools(childToolContext)）各自登记了自己的 approvalPolicy（哪些
+  // 工具不需要审批，见 server/studio/tools.ts 的 toolNeedsApproval）。若这里不把
+  // 这份判定传下去，下面的 createApprovalHook 调用会退回默认的 `() => true`——
+  // 子 Agent 的 search_memory/load_skill 等工具会被当成"总是需要审批"，而子运行
+  // 从未被任何 UI/HTTP 端点观测到（这一层观测线路是后续阶段的工作），审批请求会
+  // 一直等到 approvalTimeoutSeconds 超时才被拒绝——这是一次实质性的行为倒退，不是
+  // 无害的保守默认值。省略此参数时仍默认 undefined，createApprovalHook 自己的默认
+  // 参数会接管，行为与本参数加入前完全一致，现有三参/四参调用点不受影响。
+  needsApproval?: ApprovalPolicy,
+  // Task 9 新增：`AgentHarnessOptions.toolContext` 此前从未被本函数设置过——
+  // Task 12 的事件映射测试用的 fixedStringTool 从不读它的 4 参 toolContext（签名里
+  // 干脆写成 `_toolContext`），这条线路缺失一直没被撞到。call_agent 撞上了：
+  // compileTools(childToolContext) 编译出的每个工具（load_skill/记忆工具/它自己的
+  // call_agent）的 execute() 全都依赖第 4 参 toolContext 拿真实的 ctx/agentId/
+  // runId/chain/depth/lane 等信息（见 server/studio/tools.ts 文件头"三条模式"的第
+  // 1 条）；不传这个字段，Harness 会以 `toolContext: undefined` 调用它们的
+  // execute()，实测直接在 checkMemoryRead 里炸成
+  // `TypeError: Cannot read properties of undefined (reading 'ctx')`。
+  // 传一个返回同一个引用的函数（而不是直接传值）：跟 tools.ts 文件头注释里说的
+  // "activated/labels 这类要跨调用累积状态的字段都在 toolContext 里，因为
+  // toolContext 就是那个会被同一份 harness 反复传入的引用"对齐——用函数形式而不是
+  // 静态值，保证 Harness 每次都解析到同一个对象引用，而不是（哪怕语义上等价）每次
+  // 都拷贝出一个新对象，跨调用累积的 Map 字段才不会被悄悄断开。
+  toolContext?: unknown,
 ): Promise<AgentHarness> {
   const cfg = agent.data;
   if (cfg.providerId === "demo")
@@ -150,6 +175,7 @@ export async function createHarness(
       compaction: compactionSettingsFor(model.contextWindow, cfg.maxTokens),
       toolExecution: "sequential",
       tools,
+      ...(toolContext === undefined ? {} : { toolContext: () => toolContext }),
       retry,
     },
     BACKGROUND_CONTEXT,
@@ -161,6 +187,9 @@ export async function createHarness(
   // 的接口事实 3）。钩子内部判定与落库一律读 before_tool 事件自带的 event.runId
   // （drive.operationId），所以即便未来同一个 harness 实例被复用于多次
   // lane.prompt() 调用（各自有不同的 operationId），审批的正确性也不受影响。
-  harness.hooks.on("before_tool", createApprovalHook(ctx, agent).handler);
+  harness.hooks.on(
+    "before_tool",
+    createApprovalHook(ctx, agent, needsApproval).handler,
+  );
   return harness;
 }

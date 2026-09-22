@@ -1,17 +1,24 @@
-import test from "node:test";
+import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createServer, type Server } from "node:http";
 import { zipSync, strToU8 } from "fflate";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-studio-tools-"));
+// Task 9 的 call_agent 测试需要真的跑通子 Agent 的一次 Harness 对话（走 fixture HTTP
+// 服务器），跟 tests/studio-harness.test.ts 一致：显式允许私有地址。
+process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
+process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 
-const { db, now, addResource, updateResource, resources } = await import(
+const { db, id, now, addResource, updateResource, resources } = await import(
   "../server/store"
 );
 const { importSkill } = await import("../server/skills");
 const { compileTools, toolNeedsApproval } = await import("../server/studio/tools");
+const { createHarness } = await import("../server/studio/harness");
+const { openSessionStore } = await import("../server/studio/sessions");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
@@ -527,5 +534,450 @@ test("未登记在 approvalPolicy 里的工具名默认需要审批（安全默�
     toolNeedsApproval(tc, "tool_123456789012"),
     true,
     "自定义工具同理，默认必须需要审批",
+  );
+});
+
+// ---- Task 9：call_agent ----
+//
+// 跟上面纯本地断言的技能/记忆工具不同，call_agent 的核心风险恰恰在于"递归构造子
+// harness 是否真的能跑通"，所以这一节需要真的驱动一次子 Agent 的 Harness 对话——
+// 走一个真实的 fixture HTTP 服务器（跟 tests/studio-harness.test.ts 同一套模式），
+// 而不能只靠本地断言蒙混过关。
+
+let fixture: Server;
+let fixtureBase = "";
+// model -> 只在第一轮（请求里还没有 role="tool" 的消息）时要求模型"调用"这个工具，
+// 参数固定为 search_memory 期望的 {query:""}（当前只有一个用例需要这个分支，见
+// 下面"子 Agent 自己的工具真的被豁免审批"那个测试，硬编码即可，不必做成通用参数
+// 表）。第二轮（已经有 tool 结果）一律回一段可断言的纯文本，格式为
+// `子回复:<最后一条 user 消息的文本>`，用来证明这次调用真的打了一次完整的模型
+// 往返，而不是本地编造的结果。
+const toolCallOnFirstTurn = new Map<string, string>();
+
+before(async () => {
+  fixture = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c);
+    const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+    if (req.url === "/v1/chat/completions") {
+      const messages = body.messages || [];
+      const hasToolResult = messages.some((m: any) => m.role === "tool");
+      const chunk = (delta: any, finish: any = null) =>
+        res.write(
+          "data: " +
+            JSON.stringify({
+              id: "chatcmpl-fixture",
+              object: "chat.completion.chunk",
+              created: 1,
+              model: body.model,
+              choices: [{ index: 0, delta, finish_reason: finish }],
+            }) +
+            "\n\n",
+        );
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      const behaviorTool = toolCallOnFirstTurn.get(body.model);
+      if (behaviorTool && !hasToolResult) {
+        chunk({ role: "assistant" });
+        chunk({
+          tool_calls: [
+            {
+              index: 0,
+              id: "call_fixture_1",
+              type: "function",
+              function: { name: behaviorTool, arguments: '{"query":""}' },
+            },
+          ],
+        });
+        chunk({}, "tool_calls");
+      } else {
+        const lastUser = [...messages].reverse().find((m: any) => m.role === "user");
+        const userText =
+          typeof lastUser?.content === "string"
+            ? lastUser.content
+            : (lastUser?.content || []).map((c: any) => c.text || "").join("");
+        chunk({ role: "assistant" });
+        chunk({ content: "子回复:" + userText });
+        chunk({}, "stop");
+      }
+      res.write(
+        "data: " +
+          JSON.stringify({
+            id: "chatcmpl-fixture",
+            object: "chat.completion.chunk",
+            created: 1,
+            model: body.model,
+            choices: [],
+            usage: { prompt_tokens: 7, completion_tokens: 3, total_tokens: 10 },
+          }) +
+          "\n\n",
+      );
+      res.end("data: [DONE]\n\n");
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise<void>((r) => fixture.listen(0, "127.0.0.1", r));
+  fixtureBase = "http://127.0.0.1:" + (fixture.address() as any).port;
+});
+
+after(async () => {
+  await new Promise<void>((r) => fixture.close(() => r()));
+});
+
+let realProviderCounter = 0;
+async function makeRealProvider() {
+  realProviderCounter++;
+  return addResource(
+    ctx,
+    "provider",
+    `Call-agent fixture provider ${realProviderCounter}`,
+    {
+      protocol: "openai",
+      baseUrl: fixtureBase + "/v1",
+      model: `call-agent-fixture-model-${realProviderCounter}`,
+      contextWindow: 16000,
+      inputCost: 0,
+      outputCost: 0,
+      cacheRetention: "short",
+      supportsReasoning: false,
+      supportsImages: false,
+      maxRetries: 0,
+    },
+    "fixture-only-key",
+  );
+}
+
+/** name 是资源的展示名（call_agent 按名字查找子 Agent，见 params.name），不是
+ * cfg.description。 */
+function makeRealAgent(
+  providerId: string,
+  name: string,
+  overrides: Partial<AgentConfig> = {},
+) {
+  const cfg: AgentConfig = {
+    description: "",
+    prompt: "你是测试子 Agent",
+    color: "blue",
+    providerId,
+    model: "",
+    skillIds: [],
+    toolIds: [],
+    mcpIds: [],
+    memoryEnabled: false,
+    memoryWrite: false,
+    maxTurns: 12,
+    maxTokens: 4096,
+    timeoutSeconds: 180,
+    approvalTimeoutSeconds: 300,
+    autoApprove: [],
+    subAgentIds: [],
+    reasoningLevel: "off",
+    temperature: 0.3,
+    status: "ready",
+    ...overrides,
+  };
+  return addResource(ctx, "agent", name, cfg);
+}
+
+/** 构造一个"根"toolContext：真实的 sessions/runs 行（满足 events/actions 的外键），
+ * 指定的 chain/depth，其余字段用 Task 7/8 已有的默认值。 */
+function makeChainToolContext(
+  agent: { id: string },
+  chain: string[],
+  depth: number,
+  extra: Partial<StudioToolContext> = {},
+): StudioToolContext {
+  const sessionId = "session_chain_" + id("run");
+  const runId = "run_chain_" + id("run");
+  db.prepare(
+    "INSERT INTO sessions(id,workspaceId,agentId,name,createdAt,updatedAt) VALUES(?,?,?,?,?,?)",
+  ).run(sessionId, workspaceId, agent.id, "call_agent chain fixture", now(), now());
+  db.prepare(
+    "INSERT INTO runs(id,workspaceId,sessionId,status,mode,snapshot,createdAt) VALUES(?,?,?,?,?,?,?)",
+  ).run(runId, workspaceId, sessionId, "running", "live", "{}", now());
+  return {
+    ctx,
+    agentId: agent.id,
+    runId,
+    sessionId,
+    skills: [],
+    activated: new Map(),
+    labels: new Map(),
+    approvalPolicy: new Map(),
+    depth,
+    chain,
+    mcpServers: [],
+    ...extra,
+  };
+}
+
+test("compileTools 在无子 Agent 绑定时不产出 call_agent", () => {
+  const tools = compileTools({ ...baseToolContext, chain: [agentFixture.id] });
+  assert.equal(tools.find((t) => t.name === "call_agent"), undefined);
+});
+
+test("绑定子 Agent 后产出 call_agent，列出子 Agent 名称，且标记为不需要审批", () => {
+  const child = makeAgent();
+  const parent = makeAgent({ subAgentIds: [child.id] });
+  const tc: StudioToolContext = {
+    ...baseToolContext,
+    agentId: parent.id,
+    chain: [parent.id],
+    approvalPolicy: new Map(),
+  };
+  const tools = compileTools(tc);
+  const callAgent = tools.find((t) => t.name === "call_agent");
+  assert.ok(callAgent, "绑定了子 Agent 后应该产出 call_agent 工具");
+  assert.match(callAgent!.description, new RegExp(child.name));
+  assert.equal(
+    toolNeedsApproval(tc, "call_agent"),
+    false,
+    "旧架构里 call_agent 不调用 perform()，天然不需要审批",
+  );
+});
+
+test("call_agent 对未绑定的子 Agent 名称返回 403", async () => {
+  const child = makeAgent();
+  const parent = makeAgent({ subAgentIds: [child.id] });
+  const tc: StudioToolContext = {
+    ...baseToolContext,
+    agentId: parent.id,
+    chain: [parent.id],
+    approvalPolicy: new Map(),
+  };
+  const tool = compileTools(tc).find((t) => t.name === "call_agent")!;
+  await assert.rejects(
+    () =>
+      tool.execute(
+        "tc-cg-404",
+        { name: "不存在的子Agent", input: "随便什么" },
+        () => {},
+        tc,
+        invocationStub,
+        chordContext,
+      ),
+    /该子 Agent 未绑定到此 Agent/,
+  );
+});
+
+test("call_agent 超过 MAX_AGENT_DEPTH 时被拒绝，且不创建子会话", async () => {
+  const child = makeAgent();
+  const parent = makeAgent({ subAgentIds: [child.id] });
+  // chain 长度已经是 3（MAX_AGENT_DEPTH），target 本身并不在 chain 里——专门验证
+  // "深度上限"这一支单独也能触发拒绝，不是靠"环检测"顺带兜住的。
+  const tc = makeChainToolContext(parent, ["root_a", "root_b", parent.id], 2);
+  const tool = compileTools(tc).find((t) => t.name === "call_agent")!;
+  const before = (db.prepare("SELECT COUNT(*) c FROM sessions").get() as any).c;
+  await assert.rejects(
+    () =>
+      tool.execute(
+        "tc-cg-depth",
+        { name: child.name, input: "随便什么" },
+        () => {},
+        tc,
+        invocationStub,
+        chordContext,
+      ),
+    /Agent 调用深度已达上限 3/,
+  );
+  const after = (db.prepare("SELECT COUNT(*) c FROM sessions").get() as any).c;
+  assert.equal(after, before, "深度检查应在创建子会话之前就拒绝，不留下孤儿会话");
+});
+
+test("call_agent 检测到调用环（目标 Agent 已出现在 chain 里）时被拒绝", async () => {
+  const a = makeAgent();
+  // b 把 a 绑定为子 Agent，模拟 A→B→A 的环：这里的 tc 代表"B 正在处理 A 委派的任务，
+  // 尝试再调用回 A"。
+  const b = makeAgent({ subAgentIds: [a.id] });
+  const tc = makeChainToolContext(b, [a.id, b.id], 1);
+  const tool = compileTools(tc).find((t) => t.name === "call_agent")!;
+  await assert.rejects(
+    () =>
+      tool.execute(
+        "tc-cg-cycle",
+        { name: a.name, input: "随便什么" },
+        () => {},
+        tc,
+        invocationStub,
+        chordContext,
+      ),
+    /检测到 Agent 调用环/,
+  );
+});
+
+test("call_agent 正常调用子 Agent：真实往返拿回回复，子会话/子运行落库正确，且用量累加回父运行", async () => {
+  const childProvider = await makeRealProvider();
+  const child = makeRealAgent(childProvider.id, "小助手");
+  const parentProvider = await makeRealProvider();
+  const parent = makeRealAgent(parentProvider.id, "调度员", {
+    subAgentIds: [child.id],
+  });
+
+  const parentTc = makeChainToolContext(parent, [parent.id], 0);
+  const parentHarness = await createHarness(ctx, parent, parentTc.sessionId);
+  const parentLane = await parentHarness.lane("main", chordContext);
+  const statsBefore = await (
+    await openSessionStore(ctx, parentTc.sessionId)
+  ).getStats(chordContext);
+  assert.deepEqual(
+    { input: statsBefore.usage.input, output: statsBefore.usage.output },
+    { input: 0, output: 0 },
+    "前提：父运行自己的 lane 还没有跑过任何一次生成，usage 应当是 0",
+  );
+
+  const tc: StudioToolContext = { ...parentTc, lane: parentLane };
+  const tool = compileTools(tc).find((t) => t.name === "call_agent")!;
+  const result = await tool.execute(
+    "tc-cg-roundtrip",
+    { name: child.name, input: "帮我查一下今天的天气" },
+    () => {},
+    tc,
+    invocationStub,
+    chordContext,
+  );
+  assert.match(
+    JSON.stringify(result),
+    /子回复:帮我查一下今天的天气/,
+    "应当拿到子 Agent 真实的模型回复，而不是本地编造的文本",
+  );
+
+  const childSessionRow = db
+    .prepare(
+      "SELECT * FROM sessions WHERE agentId=? ORDER BY createdAt DESC LIMIT 1",
+    )
+    .get(child.id) as any;
+  assert.ok(childSessionRow, "应当为子 Agent 创建一个新会话");
+  assert.equal(childSessionRow.name, `${parent.name} 委派`);
+  const childRunRow = db
+    .prepare("SELECT * FROM runs WHERE sessionId=?")
+    .get(childSessionRow.id) as any;
+  assert.ok(childRunRow, "应当为子会话创建一个新运行");
+  assert.equal(childRunRow.status, "completed");
+  assert.equal(childRunRow.inputTokens, 7);
+  assert.equal(childRunRow.outputTokens, 3);
+  assert.equal(childRunRow.toolCalls, 0);
+
+  const events = db
+    .prepare(
+      "SELECT * FROM events WHERE runId=? AND type='subagent_finished'",
+    )
+    .all(parentTc.runId) as any[];
+  assert.equal(events.length, 1, "父运行应当收到一条 subagent_finished 事件");
+  const eventData = JSON.parse(events[0].data);
+  assert.equal(eventData.agent, child.name);
+  assert.equal(eventData.status, "completed");
+
+  const statsAfter = await (
+    await openSessionStore(ctx, parentTc.sessionId)
+  ).getStats(chordContext);
+  assert.equal(
+    statsAfter.usage.input,
+    7,
+    "子运行的 inputTokens 应当通过 AgentLane.recordUsage() 累加回父运行自己的会话统计",
+  );
+  assert.equal(
+    statsAfter.usage.output,
+    3,
+    "子运行的 outputTokens 同理应当累加回父运行",
+  );
+});
+
+test("call_agent 的 depth/chain 逐层真实累加：A→B、B→C 成功，C→D 因深度上限被拒绝", async () => {
+  const providerA = await makeRealProvider();
+  const providerB = await makeRealProvider();
+  const providerC = await makeRealProvider();
+  const providerD = await makeRealProvider();
+  const d = makeRealAgent(providerD.id, "D_" + id("run"));
+  const c = makeRealAgent(providerC.id, "C_" + id("run"), { subAgentIds: [d.id] });
+  const b = makeRealAgent(providerB.id, "B_" + id("run"), { subAgentIds: [c.id] });
+  const a = makeRealAgent(providerA.id, "A_" + id("run"), { subAgentIds: [b.id] });
+
+  // 第一跳：A → B，depth 0 → 1，chain=[A] 里没有 B，长度 1 < 3，应当成功且真的打了
+  // 一次到 B 的 fixture 往返。
+  const tcA = makeChainToolContext(a, [a.id], 0);
+  const toolA = compileTools(tcA).find((t) => t.name === "call_agent")!;
+  const r1 = await toolA.execute(
+    "tc-chain-1",
+    { name: b.name, input: "第一跳" },
+    () => {},
+    tcA,
+    invocationStub,
+    chordContext,
+  );
+  assert.match(JSON.stringify(r1), /子回复:第一跳/, "A→B 应当成功");
+
+  // 第二跳：B → C（模拟 B 正处理 A 委派的任务，chain 已经是 [A,B]，depth=1），
+  // 长度 2 < 3，应当成功且真的打了一次到 C 的 fixture 往返。
+  const tcB = makeChainToolContext(b, [a.id, b.id], 1);
+  const toolB = compileTools(tcB).find((t) => t.name === "call_agent")!;
+  const r2 = await toolB.execute(
+    "tc-chain-2",
+    { name: c.name, input: "第二跳" },
+    () => {},
+    tcB,
+    invocationStub,
+    chordContext,
+  );
+  assert.match(JSON.stringify(r2), /子回复:第二跳/, "B→C 应当成功");
+
+  // 第三跳：C → D。此时 chain=[A,B,C]，长度已经是 3（MAX_AGENT_DEPTH），必须被拒绝——
+  // 且恰好只在这一跳失败（前两跳都真实成功过），证明深度是逐跳累加的真实计数，
+  // 不是编译期就恒定的值。
+  const tcC = makeChainToolContext(c, [a.id, b.id, c.id], 2);
+  const toolC = compileTools(tcC).find((t) => t.name === "call_agent")!;
+  await assert.rejects(
+    () =>
+      toolC.execute(
+        "tc-chain-3",
+        { name: d.name, input: "第三跳" },
+        () => {},
+        tcC,
+        invocationStub,
+        chordContext,
+      ),
+    /Agent 调用深度已达上限 3/,
+  );
+});
+
+test("子 Agent 自己编译出的不需要审批的工具（search_memory）在子 harness 里真的被豁免，不会卡在审批等待上", async () => {
+  const childProvider = await makeRealProvider();
+  const parentProvider = await makeRealProvider();
+  const child = makeRealAgent(childProvider.id, "会查记忆的子助手", {
+    memoryEnabled: true,
+    // 故意设一个很短的审批超时：如果 harness.ts 的第五参没有把子 Agent 自己的
+    // approvalPolicy 真正传给 createApprovalHook，search_memory 会被当成"总是
+    // 需要审批"，钩子会在这个短窗口后自动拒绝——用短超时让失败能在合理时间内被
+    // 观察到，而不是拖到默认的 300 秒。
+    approvalTimeoutSeconds: 0.2,
+  });
+  const parent = makeRealAgent(parentProvider.id, "调度员2", {
+    subAgentIds: [child.id],
+  });
+  toolCallOnFirstTurn.set(childProvider.data.model, "search_memory");
+
+  const parentTc = makeChainToolContext(parent, [parent.id], 0);
+  const tool = compileTools(parentTc).find((t) => t.name === "call_agent")!;
+  const result = await tool.execute(
+    "tc-cg-noapproval",
+    { name: child.name, input: "帮我查查有没有记住什么" },
+    () => {},
+    parentTc,
+    invocationStub,
+    chordContext,
+  );
+  assert.match(
+    JSON.stringify(result),
+    /子回复:/,
+    "工具执行完后模型的最终回复应当正常返回，而不是卡在审批超时上",
+  );
+
+  const actionsForSearchMemory = db
+    .prepare("SELECT * FROM actions WHERE name='search_memory'")
+    .all();
+  assert.equal(
+    actionsForSearchMemory.length,
+    0,
+    "被豁免审批的工具不应在 actions 表留下任何记录（完全不经过审批流程，而不是自动批准）",
   );
 });

@@ -24,10 +24,14 @@
 import { Type } from "typebox";
 import type {
   AgentHarnessTool,
+  AgentLane,
   AgentToolResult,
   Context as ChordContext,
 } from "@earendil-works/pi-agent-core";
 import {
+  db,
+  id,
+  now,
   resource,
   resources,
   addResource,
@@ -39,7 +43,9 @@ import {
   type Context as StudioContext,
 } from "../store";
 import { skillFile } from "../skills";
-import { emit, searchMemories } from "../runtime";
+import { emit, searchMemories, checkLineage } from "../runtime";
+import { createHarness } from "./harness";
+import { openSessionStore } from "./sessions";
 import type { AgentConfig, Resource, SkillConfig } from "../../shared/types";
 
 /**
@@ -114,18 +120,40 @@ export type StudioToolContext = {
    * （安全默认值，见该函数实现）。
    */
   approvalPolicy: Map<string, () => boolean>;
+  /** 当前 Agent 嵌套深度，根 Agent 为 0（Task 9 起真正被 call_agent 使用）。 */
   depth: number;
+  /** 调用链上的 agentId 列表，根在前、当前 agent 在最后（Task 9 起真正被 call_agent
+   * 使用：初始为 `[根 agentId]`，长度 1；每递归一层 call_agent 就 push 一个子
+   * agentId）。传给 `checkLineage(chain, targetAgentId)` 做环检测/深度上限判定。 */
   chain: string[];
   mcpServers: Resource<McpConfig>[];
+  /**
+   * 这次运行自身的 lane（Task 9 新增，可选）。`AgentHarnessToolInvocation` 不携带
+   * lane 引用，toolContext 是唯一能把"当前这次运行挂在哪个 AgentLane 上"传给
+   * execute() 的地方。目前唯一的用途：call_agent 用它把子 Agent 的用量通过
+   * `AgentLane.recordUsage()` 写回父运行自己的会话统计（`session.getStats().usage`
+   * 会把这类 adjustment 行加总进去），对应旧 runtime.ts 里"子运行用量上卷，父运行
+   * 才能报告真实总量"的注释与行为。
+   *
+   * 可选是因为 Task 7-8 编译的工具都不需要它；一旦真正把 compileTools 接到某个正在
+   * 跑的 lane 上（后续阶段的接线任务），必须把这个字段填成那个真实的 AgentLane，
+   * 否则 call_agent 的用量上卷会静默变成空操作——不会报错，只是父运行的 usage 统计
+   * 不会包含子 Agent 的贡献，是需要在接线时特别小心的一点。
+   */
+  lane?: AgentLane;
 };
 
 /**
- * 供 server/studio/harness.ts（不在本任务范围内，由另一份工作树上的任务接线）读取
- * `tc.approvalPolicy` 并转成可以直接传给 `createApprovalHook(ctx, agent, policy)`
- * 第三参的判定函数。未登记的工具名默认需要审批——这既是"没编译过的工具一律从严"
- * 的安全默认值，也精确对应 MCP 工具/run_skill_script 在旧架构里"总是需要审批"的
- * 语义（它们编译时会显式登记一个恒真 thunk，但即便遗漏登记，默认值本身也已经是
- * 正确答案）。
+ * 把 `tc.approvalPolicy` 转成可以直接传给 `createApprovalHook(ctx, agent, policy)`
+ * 第三参 / `createHarness(ctx, agent, sessionId, tools, policy)` 第五参的判定函数。
+ * 未登记的工具名默认需要审批——这既是"没编译过的工具一律从严"的安全默认值，也
+ * 精确对应 MCP 工具/run_skill_script 在旧架构里"总是需要审批"的语义（它们编译时会
+ * 显式登记一个恒真 thunk，但即便遗漏登记，默认值本身也已经是正确答案）。
+ *
+ * Task 9 起，本文件自己的 call_agent 工具就是第一个真实调用点：递归构造子 Agent 的
+ * harness 时，把 `(name) => toolNeedsApproval(childToolContext, name)` 传给
+ * createHarness 的第五参。顶层 Agent 的运行何时接上这套判定，仍然是后续接线任务的
+ * 范围（本文件不假设自己会被谁调用）。
  */
 export function toolNeedsApproval(
   tc: StudioToolContext,
@@ -249,6 +277,46 @@ const updateMemoryParams = Type.Object({
   content: Type.Optional(Type.String({ maxLength: 4000 })),
 });
 const forgetMemoryParams = Type.Object({ id: Type.String() });
+
+// title 是子 Agent 的 `name`，input 是交给它的自然语言子任务——真实参数 schema 见
+// runtime.ts:977（`Type.Object({ name: Type.String(), input: Type.String() })`），
+// 不是任何计划草稿里写的 `{ agentId, input }`：查找子 Agent 用的是名字
+// （`subAgents.find(a => a.name === args.name)`），不是 id。
+const callAgentParams = Type.Object({ name: Type.String(), input: Type.String() });
+
+/**
+ * 与 runtime.ts 里 `const subAgents = (cfg.subAgentIds || []).map(...)` 逐行一致：
+ * 按 cfg.subAgentIds 解析出仍然真实存在的子 Agent 资源，查不到的静默丢弃（try/catch），
+ * 不因为单个失效绑定就让整个工具编译/调用失败。
+ *
+ * 每次调用都重新 `resource(tc.ctx, tc.agentId, "agent")` 读最新的 cfg，而不是复用
+ * compileTools 编译期的快照——这与 checkMemoryRead/checkMemoryWrite 同一个理由：
+ * execute() 里的判定要能感知到运行期间对 subAgentIds 的修改。
+ */
+function subAgentList(tc: StudioToolContext): Resource<AgentConfig>[] {
+  const cfg = resource(tc.ctx, tc.agentId, "agent").data as AgentConfig;
+  return (cfg.subAgentIds || [])
+    .map((aid) => {
+      try {
+        return resource(tc.ctx, aid, "agent") as Resource<AgentConfig>;
+      } catch {
+        return null;
+      }
+    })
+    .filter((a): a is Resource<AgentConfig> => a !== null);
+}
+
+/** 从 AgentMessage 里抽取纯文本。与 server/studio/events.ts 里同名的私有函数、以及
+ * runtime.ts 未导出的 messageText 三份逐行一致——都不值得为了复用去改各自的导出面
+ * （events.ts 的注释已经解释过这一点：runtime.ts 第 3 期就要整体删除）。 */
+function messageText(m: any): string {
+  return typeof m.content === "string"
+    ? m.content
+    : (m.content || [])
+        .filter((x: any) => x.type === "text")
+        .map((x: any) => x.text)
+        .join("\n");
+}
 
 /**
  * 同步编译内置工具。之所以保持同步：内置工具的编译只是构造对象，不需要任何 I/O。
@@ -486,6 +554,191 @@ export function compileTools(
       },
     };
     tools.push(forgetMemory);
+  }
+
+  // Task 9：call_agent——业务逻辑照搬 runtime.ts:972-1023，只是把 createRun/awaitRun
+  // 换成了 Harness 的 accept/drive（旧的两个函数第 3 期就要整体删除，见任务交底）。
+  const subAgents = subAgentList(tc);
+  if (subAgents.length) {
+    tc.labels.set("call_agent", "调用子 Agent");
+    // 旧架构里 call_agent 根本不调 perform()，天然不需要审批（与 load_skill 等同理，
+    // 见任务交底表格）。不登记的话会落到 toolNeedsApproval 的安全默认值 true 上，
+    // 变成每次委派子 Agent 都要人工点确认——是一次实质性的行为倒退。
+    tc.approvalPolicy.set("call_agent", () => false);
+    const callAgent: AgentHarnessTool<
+      StudioToolContext,
+      typeof callAgentParams,
+      Record<string, never>
+    > = {
+      name: "call_agent",
+      label: "调用子 Agent",
+      description:
+        "把一个子任务交给指定的子 Agent 处理，并拿回它的最终答复。可用子 Agent：" +
+        subAgents.map((a) => a.name).join("、"),
+      parameters: callAgentParams,
+      executionMode: "sequential",
+      async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
+        check(toolContext, context);
+        const parentAgent = resource(toolContext.ctx, toolContext.agentId, "agent");
+        const target = subAgentList(toolContext).find((a) => a.name === params.name);
+        if (!target) fail(403, "该子 Agent 未绑定到此 Agent");
+
+        // 血缘/深度检查：与 runtime.ts 里的 checkLineage(chain, targetAgentId) 完全
+        // 一致，只是 chain 现在来自 toolContext.chain（Task 7 预留的字段），而不是
+        // 只在进程内存里存活的 runLineage Map——那张表跨进程不存活，Harness 迁移后
+        // 不应再依赖它。
+        const refusal = checkLineage(toolContext.chain, target.id);
+        if (refusal) fail(409, refusal);
+
+        const childSessionId = id("session");
+        const childRunId = id("run");
+        db.prepare(
+          "INSERT INTO sessions(id,workspaceId,agentId,name,createdAt,updatedAt) VALUES(?,?,?,?,?,?)",
+        ).run(
+          childSessionId,
+          toolContext.ctx.workspaceId,
+          target.id,
+          `${parentAgent.name} 委派`,
+          now(),
+          now(),
+        );
+        // runs.id 必须与下面 accept/drive 用的 operationId 完全一致：actions 表有
+        // `runId TEXT NOT NULL REFERENCES runs(id)` 外键（store.ts:43）且
+        // `PRAGMA foreign_keys=ON`（store.ts:26）真正生效——子运行里任何一次工具调用
+        // 触发审批钩子，都会往 actions 表插一行 `runId=event.runId`（也就是这里传下去
+        // 的 operationId）。如果不显式传 operationId，`lane.accept()` 会用
+        // `session.idGenerator.next(...)` 自己生成一个跟 runs.id 无关的 id，插入
+        // actions 表时会直接抛 FOREIGN KEY constraint failed（已实测确认）。
+        db.prepare(
+          "INSERT INTO runs(id,workspaceId,sessionId,status,mode,snapshot,createdAt) VALUES(?,?,?,?,?,?,?)",
+        ).run(childRunId, toolContext.ctx.workspaceId, childSessionId, "running", "live", "{}", now());
+
+        const childToolContext: StudioToolContext = {
+          ctx: toolContext.ctx,
+          agentId: target.id,
+          runId: childRunId,
+          sessionId: childSessionId,
+          skills: (target.data.skillIds || []).map((sid) =>
+            resource(toolContext.ctx, sid, "skill"),
+          ) as Resource<SkillConfig>[],
+          activated: new Map(),
+          labels: new Map(),
+          approvalPolicy: new Map(),
+          depth: toolContext.depth + 1,
+          chain: [...toolContext.chain, target.id],
+          mcpServers: [],
+        };
+        const childTools = compileTools(childToolContext);
+
+        let finalStatus: string = "failed";
+        let finalError = "";
+        const harness = await createHarness(
+          toolContext.ctx,
+          target,
+          childSessionId,
+          childTools,
+          // 子 Agent 自己编译出的工具各自登记了 approvalPolicy（load_skill/记忆工具/
+          // 它自己的 call_agent 都不需要审批）；把这份判定传给子 harness 的审批钩子，
+          // 否则子 Agent 调用这些工具会被当成"总是需要审批"，而子运行从未被任何
+          // UI/HTTP 端点观测到，审批请求只会一直等到超时才被拒绝——见 harness.ts
+          // 对第五参的注释。
+          (name) => toolNeedsApproval(childToolContext, name),
+          // 第六参：这些工具的 execute() 全都靠第 4 参 toolContext 拿 ctx/agentId/
+          // runId/chain/depth，不传这个就会实测炸成
+          // `Cannot read properties of undefined (reading 'ctx')`——见 harness.ts
+          // 对第六参的注释。
+          childToolContext,
+        );
+        const lane = await harness.lane("main", context);
+
+        const admission = await lane.accept(
+          { kind: "prompt", operationId: childRunId, prompt: params.input },
+          context,
+        );
+        if (!admission.ok) {
+          finalError = `子 Agent 接受调用失败：${admission.error._tag}`;
+        } else {
+          const driven = await lane.drive(
+            { operationId: childRunId, waitForRetry: true },
+            context,
+          );
+          if (!driven.ok) {
+            finalError = `子 Agent 驱动失败：${driven.error._tag}`;
+          } else if (driven.value.kind !== "settled") {
+            finalError = "子 Agent 未能在同步等待窗口内完成（存在挂起的延迟操作）";
+          } else {
+            finalStatus = driven.value.outcome.status;
+            finalError = driven.value.outcome.error?.message || "";
+          }
+        }
+
+        // lane.findEntries(undefined, context) 默认按 "newestFirst" 排序（见
+        // pi-agent-core dist/harness/runtime/lane.js 的 findEntries 实现：
+        // `order: query.order ?? "newestFirst"`），所以第一条匹配到的 assistant
+        // 消息就是时间上最新的一条——不需要（也不能）先 reverse()，那样反而会找到
+        // 最早的一条（比如带 tool_calls 但没有文本内容的那一轮），导致 output 恒为
+        // 空字符串（已实测踩过这个坑）。
+        const entries = await lane.findEntries(undefined, context);
+        const lastAssistant = entries.find(
+          (e) => e.type === "message" && (e as any).message?.role === "assistant",
+        ) as { message: any } | undefined;
+        const output = lastAssistant ? messageText(lastAssistant.message) : "";
+        const toolCallCount = entries.filter(
+          (e) => e.type === "message" && (e as any).message?.role === "toolResult",
+        ).length;
+
+        const childSession = await openSessionStore(toolContext.ctx, childSessionId);
+        const stats = await childSession.getStats(context);
+        const childInputTokens = stats.usage.input || 0;
+        const childOutputTokens = stats.usage.output || 0;
+
+        // 子运行用量上卷，父运行才能报告真实总量。旧 runtime.ts 里这是三行闭包变量
+        // 累加（inputTokens += / outputTokens += / toolCalls +=）；Harness 下没有
+        // 这样的闭包，父运行自己的 usage 由它自己的 AgentLane/Session 统计，唯一
+        // 能把子运行的贡献并进父运行统计的入口是 `AgentLane.recordUsage()`——它会给
+        // 父运行的会话写一条 adjustment 用量行，`getStats().usage` 会把它加总进去
+        // （已用 dist 源码 in-memory-storage-state.js 的 addUsage 调用点核实）。
+        // toolContext.lane 未提供时静默跳过——见 StudioToolContext.lane 字段注释。
+        if (toolContext.lane) {
+          await toolContext.lane.recordUsage(
+            {
+              input: childInputTokens,
+              output: childOutputTokens,
+              cacheRead: 0,
+              cacheWrite: 0,
+              totalTokens: childInputTokens + childOutputTokens,
+              cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+            },
+            { details: { subagent: target.name, runId: childRunId } },
+            context,
+          );
+        }
+
+        db.prepare(
+          "UPDATE runs SET status=?,inputTokens=?,outputTokens=?,toolCalls=?,error=?,finishedAt=? WHERE id=?",
+        ).run(
+          finalStatus,
+          childInputTokens,
+          childOutputTokens,
+          toolCallCount,
+          finalError || null,
+          now(),
+          childRunId,
+        );
+
+        emit(toolContext.ctx, toolContext.runId, "subagent_finished", {
+          agent: target.name,
+          runId: childRunId,
+          status: finalStatus,
+        });
+
+        if (finalStatus !== "completed")
+          fail(409, `子 Agent「${target.name}」未能完成：${finalError || finalStatus}`);
+
+        return textResult({ agent: target.name, output });
+      },
+    };
+    tools.push(callAgent);
   }
 
   return tools;

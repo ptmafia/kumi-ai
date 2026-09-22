@@ -111,6 +111,64 @@ export function computeActionId(
  * 表随进程一起清空——"崩溃后不重复问"靠的是查 actions 表，不靠这张内存表。 */
 const pending = new Map<string, (verdict: ApprovalVerdict) => void>();
 
+/** aid -> runId，与 pending 同步维护，只用于 forceRejectPendingApprovals 按 runId
+ * 批量查找——actionId 本身是内容寻址哈希，反推不出 runId，所以需要这张额外的
+ * 索引。一个 aid 进/出 pending 的同时也进/出这张表（见下面 createApprovalHook
+ * 里两处对称的 set/delete）。 */
+const pendingRunIds = new Map<string, string>();
+
+/**
+ * 强制拒绝某个 runId 名下所有仍在等待人工决策的审批（切换前最后一批修复·第四轮
+ * ·问题 1）。
+ *
+ * 根因：createApprovalHook 里的审批等待是一个裸 Promise（见下面 `await new
+ * Promise<ApprovalVerdict>(...)`），只被 decideApproval()（人工决策）或它自己的
+ * approvalTimeoutSeconds 计时器（默认 300s）resolve——从不读取
+ * context.abortSignal。lane.requestAbort() 经 drive.gate.signal 传导，但已用
+ * pi-agent-core dist/harness/execution/effect-gate.js 的 createGate() 源码确认：
+ * `gate.admit(invoke) { check(); return invoke(); }` 只在调用发起那一刻做一次同步
+ * check()，之后直接执行 invoke()，不会把已经进入 invoke() 的 Promise 去 race 一个
+ * 后来才触发的 abort。一旦某次工具调用已经通过 admit() 进入这个 before_tool 钩子、
+ * 卡在等待人工审批的这个 await 上，之后无论调用多少次 requestAbort，这个 await
+ * 本身都不会被打断。
+ *
+ * 与旧实现（server/runtime.ts:445/511，cancelRun 与 executeRun 里那个整体超时
+ * 计时器）逐字对齐：两处都是
+ * `for (const resolve of live.approvals.values()) resolve({approved:false,
+ * reason:"运行已终止"})`——固定字面量"运行已终止"，不随触发原因（超时/用户停止）
+ * 变化；`runs.error` 那条不同原因的文案（"已达到运行时间上限"/"用户停止了运行"）
+ * 是另一个字段，由调用方（wiring.ts 的 harnessCancelReasons）自己写，不经过这里。
+ *
+ * 调用方（wiring.ts 的取消分支与超时分支，经 concurrency.ts 的 abortRunCascade）
+ * 必须把这个函数与 lane.requestAbort() 一起调用，缺一不可：requestAbort 让*下一次*
+ * 被 gate 挡住的操作（比如这次工具调用结束后 after_tool 钩子的 gate 检查、或再往后
+ * 一轮的模型请求）真正落定为 aborted outcome；这个函数负责解除*当前*正卡在审批
+ * 等待里的这一次调用，让 before_tool 钩子的 await 能继续往下走、把这次工具调用
+ * 标记为 rejected 并返回 block，工具调用"完成"后代理循环才会走到下一次 gate
+ * 检查、被 requestAbort 设置的中止信号真正拦住。两者缺一，运行都会继续卡住。
+ *
+ * 审计完整性：解除等待后，createApprovalHook 里等待这个 Promise 的那段代码会
+ * 按原有逻辑把 actions 行的 status 落成 "rejected"、reason 落成这里传入的
+ * reason——不是"只 resolve 内存 Promise 不落库"，人在回路的审计记录照常完整。
+ *
+ * 返回值：实际唤醒了多少条等待中的审批，仅供测试/日志观察，调用方不需要据此分支。
+ */
+export function forceRejectPendingApprovals(
+  runId: string,
+  reason: string,
+): number {
+  let count = 0;
+  for (const [aid, rid] of pendingRunIds) {
+    if (rid !== runId) continue;
+    const resolve = pending.get(aid);
+    if (resolve) {
+      resolve({ approved: false, reason });
+      count++;
+    }
+  }
+  return count;
+}
+
 /** 仅供测试观察："这一次是否真的向人发起了一轮新的审批请求"（跳过了 auto-approve
  * 与崩溃去重复用旧决策的路径）。生产代码不应订阅这个——SSE 的 approval_required
  * 事件才是真正的通知通道，这里只是给 before_tool 钩子补一个可观察点，方便验证
@@ -260,6 +318,7 @@ export function createApprovalHook(
     let timer: ReturnType<typeof setTimeout> | undefined;
     const verdict = await new Promise<ApprovalVerdict>((resolvePromise) => {
       pending.set(aid, resolvePromise);
+      pendingRunIds.set(aid, rid);
       timer = setTimeout(
         () => resolvePromise({ approved: false, reason: "审批超时未处理" }),
         windowMs,
@@ -267,6 +326,7 @@ export function createApprovalHook(
     });
     clearTimeout(timer);
     pending.delete(aid);
+    pendingRunIds.delete(aid);
     db.prepare("UPDATE runs SET status=? WHERE id=?").run("running", rid);
 
     if (!verdict.approved) {
@@ -320,6 +380,7 @@ export function decideApproval(
     };
   }
   pending.delete(actionId);
+  pendingRunIds.delete(actionId);
   resolve({ approved, reason: reason || "" });
   emit(ctx, a.runId, "approval_decided", { actionId, approved, reason });
   return { ok: true, resumed: true };

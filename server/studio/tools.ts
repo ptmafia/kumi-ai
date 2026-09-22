@@ -52,7 +52,13 @@ import { connectMcp } from "../mcp";
 import { createHarness, resolveModelIdentity } from "./harness";
 import { computeActionId } from "./approval";
 import { openSessionStore } from "./sessions";
-import { harnessRuns, totalRunCount, MAX_CONCURRENT_RUNS } from "./concurrency";
+import {
+  harnessRuns,
+  totalRunCount,
+  MAX_CONCURRENT_RUNS,
+  cascadeLanes,
+  cascadeParent,
+} from "./concurrency";
 import type { AgentConfig, Resource, SkillConfig } from "../../shared/types";
 
 /**
@@ -927,119 +933,173 @@ export function compileTools(
 
           let finalStatus: string = "failed";
           let finalError = "";
-          const harness = await createHarness(
-            toolContext.ctx,
-            target,
-            childSessionId,
-            childTools,
-            // 子 Agent 自己编译出的工具各自登记了 approvalPolicy（load_skill/记忆工具/
-            // 它自己的 call_agent 都不需要审批）；把这份判定传给子 harness 的审批钩子，
-            // 否则子 Agent 调用这些工具会被当成"总是需要审批"，而子运行从未被任何
-            // UI/HTTP 端点观测到，审批请求只会一直等到超时才被拒绝——见 harness.ts
-            // 对第五参的注释。
-            (name) => toolNeedsApproval(childToolContext, name),
-            // 第六参：这些工具的 execute() 全都靠第 4 参 toolContext 拿 ctx/agentId/
-            // runId/chain/depth，不传这个就会实测炸成
-            // `Cannot read properties of undefined (reading 'ctx')`——见 harness.ts
-            // 对第六参的注释。
-            childToolContext,
-          );
-          const lane = await harness.lane("main", context);
+          let childInputTokens = 0;
+          let childOutputTokens = 0;
+          let toolCallCount = 0;
+          let output = "";
+          try {
+            const harness = await createHarness(
+              toolContext.ctx,
+              target,
+              childSessionId,
+              childTools,
+              // 子 Agent 自己编译出的工具各自登记了 approvalPolicy（load_skill/记忆
+              // 工具/它自己的 call_agent 都不需要审批）；把这份判定传给子 harness 的
+              // 审批钩子，否则子 Agent 调用这些工具会被当成"总是需要审批"，而子
+              // 运行从未被任何 UI/HTTP 端点观测到，审批请求只会一直等到超时才被
+              // 拒绝——见 harness.ts 对第五参的注释。
+              (name) => toolNeedsApproval(childToolContext, name),
+              // 第六参：这些工具的 execute() 全都靠第 4 参 toolContext 拿 ctx/
+              // agentId/runId/chain/depth，不传这个就会实测炸成
+              // `Cannot read properties of undefined (reading 'ctx')`——见 harness.ts
+              // 对第六参的注释。
+              childToolContext,
+            );
+            const lane = await harness.lane("main", context);
 
-          // 问题 1 修复（切换前最后一批修复）：与 server/studio/wiring.ts 的
-          // driveStudioRun 同一处坑——AgentHarness.lane("main", ctx) 只在
-          // lane 第一次建立时把当前 model/provider 写进持久化配置，之后每次
-          // 调用只读旧配置，忽略这次 createHarness() 新传入的 model。这里的
-          // 子会话（childSessionId）虽然每次 call_agent 调用都是全新
-          // id("session")，天然不会撞上"同一个 lane 被跨运行复用"的可观察
-          // 前置条件（详见任务报告"顾虑"一节），但仍按要求接上同一份防御代码：
-          // 与目标子 Agent 当前配置比对，不一致就 setModel，保持这条路径与
-          // driveStudioRun 行为一致、不因为"目前巧合不会触发"就留一个隐性的
-          // 不对称实现。
-          const wantModel = resolveModelIdentity(toolContext.ctx, target);
-          const laneInfo = await lane.inspectExecution(context);
-          if (
-            laneInfo.configuredModel.provider !== wantModel.provider ||
-            laneInfo.configuredModel.modelId !== wantModel.modelId
-          ) {
-            await lane.setModel(wantModel, context);
-          }
+            // 问题 1 修复（切换前最后一批修复）：与 server/studio/wiring.ts 的
+            // driveStudioRun 同一处坑——AgentHarness.lane("main", ctx) 只在
+            // lane 第一次建立时把当前 model/provider 写进持久化配置，之后每次
+            // 调用只读旧配置，忽略这次 createHarness() 新传入的 model。这里的
+            // 子会话（childSessionId）虽然每次 call_agent 调用都是全新
+            // id("session")，天然不会撞上"同一个 lane 被跨运行复用"的可观察
+            // 前置条件（详见任务报告"顾虑"一节），但仍按要求接上同一份防御代码：
+            // 与目标子 Agent 当前配置比对，不一致就 setModel，保持这条路径与
+            // driveStudioRun 行为一致、不因为"目前巧合不会触发"就留一个隐性的
+            // 不对称实现。
+            const wantModel = resolveModelIdentity(toolContext.ctx, target);
+            const laneInfo = await lane.inspectExecution(context);
+            if (
+              laneInfo.configuredModel.provider !== wantModel.provider ||
+              laneInfo.configuredModel.modelId !== wantModel.modelId
+            ) {
+              await lane.setModel(wantModel, context);
+            }
 
-          const admission = await lane.accept(
-            { kind: "prompt", operationId: childRunId, prompt: params.input },
-            context,
-          );
-          if (!admission.ok) {
-            finalError = `子 Agent 接受调用失败：${admission.error._tag}`;
-          } else {
-            const driven = await lane.drive(
-              { operationId: childRunId, waitForRetry: true },
+            // 切换前最后一批修复·第四轮·问题 2：把这个子运行的 lane 登记进
+            // concurrency.ts 的级联表，并记录它的父运行 runId（toolContext.runId，
+            // 即当前正在执行这次 call_agent 调用的那个运行——可能是顶层运行，也
+            // 可能是更深一层委派链上的另一个子运行）。父运行终止（cancel/超时）
+            // 时，wiring.ts/本文件会通过 abortRunCascade 顺着这条父子关系把这个
+            // 子运行也连带中止，否则它会变成孤儿：requestAbort 只作用于它自己
+            // 所属的 lane，父运行的中止完全不触达这里手写的这个独立 AgentLane；
+            // 而这个子运行早已登记进 harnessRuns（并发计数表）参与 12 并发上限，
+            // 释放动作在下面的 finally 里——只有 lane.drive() 落定后才会跑，父运行
+            // 的中止不会让它落定，不连带中止就会导致并发槽位泄漏（见任务报告
+            // "问题 2"）。与 harnessRunLanes（wiring.ts 私有，只登记顶层运行）不同，
+            // 这里登记的是子运行，范围与用途都不同：不用于"能否单独 cancel/steer"
+            // 的判定（那仍然不支持，是本次改动明确不覆盖的已知缺口），只用于级联
+            // 中止。
+            cascadeLanes.set(childRunId, lane);
+            cascadeParent.set(childRunId, toolContext.runId);
+
+            const admission = await lane.accept(
+              { kind: "prompt", operationId: childRunId, prompt: params.input },
               context,
             );
-            if (!driven.ok) {
-              finalError = `子 Agent 驱动失败：${driven.error._tag}`;
-            } else if (driven.value.kind !== "settled") {
-              finalError =
-                "子 Agent 未能在同步等待窗口内完成（存在挂起的延迟操作）";
+            if (!admission.ok) {
+              finalError = `子 Agent 接受调用失败：${admission.error._tag}`;
             } else {
-              finalStatus = driven.value.outcome.status;
-              finalError = driven.value.outcome.error?.message || "";
+              const driven = await lane.drive(
+                { operationId: childRunId, waitForRetry: true },
+                context,
+              );
+              if (!driven.ok) {
+                finalError = `子 Agent 驱动失败：${driven.error._tag}`;
+              } else if (driven.value.kind !== "settled") {
+                finalError =
+                  "子 Agent 未能在同步等待窗口内完成（存在挂起的延迟操作）";
+              } else {
+                finalStatus = driven.value.outcome.status;
+                finalError = driven.value.outcome.error?.message || "";
+              }
             }
-          }
 
-          // lane.findEntries(undefined, context) 默认按 "newestFirst" 排序（见
-          // pi-agent-core dist/harness/runtime/lane.js 的 findEntries 实现：
-          // `order: query.order ?? "newestFirst"`），所以第一条匹配到的 assistant
-          // 消息就是时间上最新的一条——不需要（也不能）先 reverse()，那样反而会找到
-          // 最早的一条（比如带 tool_calls 但没有文本内容的那一轮），导致 output 恒为
-          // 空字符串（已实测踩过这个坑）。
-          const entries = await lane.findEntries(undefined, context);
-          const lastAssistant = entries.find(
-            (e) =>
-              e.type === "message" && (e as any).message?.role === "assistant",
-          ) as { message: any } | undefined;
-          const output = lastAssistant
-            ? messageText(lastAssistant.message)
-            : "";
-          const toolCallCount = entries.filter(
-            (e) =>
-              e.type === "message" && (e as any).message?.role === "toolResult",
-          ).length;
+            // lane.findEntries(undefined, context) 默认按 "newestFirst" 排序（见
+            // pi-agent-core dist/harness/runtime/lane.js 的 findEntries 实现：
+            // `order: query.order ?? "newestFirst"`），所以第一条匹配到的
+            // assistant 消息就是时间上最新的一条——不需要（也不能）先
+            // reverse()，那样反而会找到最早的一条（比如带 tool_calls 但没有
+            // 文本内容的那一轮），导致 output 恒为空字符串（已实测踩过这个坑）。
+            const entries = await lane.findEntries(undefined, context);
+            const lastAssistant = entries.find(
+              (e) =>
+                e.type === "message" &&
+                (e as any).message?.role === "assistant",
+            ) as { message: any } | undefined;
+            output = lastAssistant ? messageText(lastAssistant.message) : "";
+            toolCallCount = entries.filter(
+              (e) =>
+                e.type === "message" &&
+                (e as any).message?.role === "toolResult",
+            ).length;
 
-          const childSession = await openSessionStore(
-            toolContext.ctx,
-            childSessionId,
-          );
-          const stats = await childSession.getStats(context);
-          const childInputTokens = stats.usage.input || 0;
-          const childOutputTokens = stats.usage.output || 0;
+            const childSession = await openSessionStore(
+              toolContext.ctx,
+              childSessionId,
+            );
+            const stats = await childSession.getStats(context);
+            childInputTokens = stats.usage.input || 0;
+            childOutputTokens = stats.usage.output || 0;
 
-          // 子运行用量上卷，父运行才能报告真实总量。旧 runtime.ts 里这是三行闭包变量
-          // 累加（inputTokens += / outputTokens += / toolCalls +=）；Harness 下没有
-          // 这样的闭包，父运行自己的 usage 由它自己的 AgentLane/Session 统计，唯一
-          // 能把子运行的贡献并进父运行统计的入口是 `AgentLane.recordUsage()`——它会给
-          // 父运行的会话写一条 adjustment 用量行，`getStats().usage` 会把它加总进去
-          // （已用 dist 源码 in-memory-storage-state.js 的 addUsage 调用点核实）。
-          // toolContext.lane 未提供时静默跳过——见 StudioToolContext.lane 字段注释。
-          if (toolContext.lane) {
-            await toolContext.lane.recordUsage(
-              {
-                input: childInputTokens,
-                output: childOutputTokens,
-                cacheRead: 0,
-                cacheWrite: 0,
-                totalTokens: childInputTokens + childOutputTokens,
-                cost: {
-                  input: 0,
-                  output: 0,
+            // 子运行用量上卷，父运行才能报告真实总量。旧 runtime.ts 里这是三行
+            // 闭包变量累加（inputTokens += / outputTokens += / toolCalls +=）；
+            // Harness 下没有这样的闭包，父运行自己的 usage 由它自己的
+            // AgentLane/Session 统计，唯一能把子运行的贡献并进父运行统计的入口是
+            // `AgentLane.recordUsage()`——它会给父运行的会话写一条 adjustment
+            // 用量行，`getStats().usage` 会把它加总进去（已用 dist 源码
+            // in-memory-storage-state.js 的 addUsage 调用点核实）。
+            // toolContext.lane 未提供时静默跳过——见 StudioToolContext.lane
+            // 字段注释。
+            if (toolContext.lane) {
+              await toolContext.lane.recordUsage(
+                {
+                  input: childInputTokens,
+                  output: childOutputTokens,
                   cacheRead: 0,
                   cacheWrite: 0,
-                  total: 0,
+                  totalTokens: childInputTokens + childOutputTokens,
+                  cost: {
+                    input: 0,
+                    output: 0,
+                    cacheRead: 0,
+                    cacheWrite: 0,
+                    total: 0,
+                  },
                 },
-              },
-              { details: { subagent: target.name, runId: childRunId } },
-              context,
-            );
+                { details: { subagent: target.name, runId: childRunId } },
+                context,
+              );
+            }
+          } catch (e) {
+            // 切换前最后一批修复·第四轮·问题 2 补充：上面 lane.accept/
+            // lane.drive/lane.findEntries/childSession.getStats/recordUsage
+            // 全部把 context（call_agent 这次调用自身的 AgentContext，由框架从
+            // 父运行的 drive.gate.signal 派生）原样透传下去——已用
+            // @earendil-works/chord dist/context/index.js 的 awaitWithContext
+            // 源码 + 实测确认：`AgentLane.drive()` 内部用
+            // `awaitWithContext(claim.drive.completion, context)` 把子运行的
+            // 真正落定 race 一个"这个 context 自己的 abortSignal 先触发"；父运行
+            // 一旦被 requestAbort（cancel 或超时命中问题 2 的整体超时计时器），
+            // 这条 context 的 abortSignal 几乎立刻变为 aborted，于是这里会在
+            // 子运行的 lane.drive() 还没真正落定时就直接抛出
+            // `AbortRequested: Abort requested`——不会走 driven.ok /
+            // driven.value.outcome 的正常返回路径。
+            //
+            // 这是框架"祖先运行的取消经共享 context 自动传导到子运行"的内建
+            // 机制，与上面 cascadeLanes 的显式 requestAbort 是两条独立生效、缺一
+            // 不可的通路：这里这条走 context.abortSignal 的 race，只让*这次
+            // call_agent 调用*提前放弃等待，不会让子运行底层的网络请求真的
+            // 断开——子运行会在后台继续独立驱动，直到 cascadeLanes 那条直接对
+            // 子 lane 调用 requestAbort 的通路（已用 safeFetch 层面的实测确认：
+            // 请求真的被 AbortError 中断）真正掐断它。
+            //
+            // 如果这里不接住直接让异常穿透到下面的 UPDATE runs SET status=...，
+            // 那一行就永远不会执行——子运行的 runs 行会永远停在 "running"，即使
+            // harnessRuns/cascadeLanes 已经在 finally 里正确释放，也会留下一条
+            // 永远查不到终态的孤儿运行记录（问题 2 的第二个观察现象）。
+            finalStatus = "failed";
+            finalError = e instanceof Error ? e.message : String(e);
           }
 
           db.prepare(
@@ -1073,6 +1133,12 @@ export function compileTools(
           // 释放会让并发计数只增不减，最终把整个工作空间的运行能力锁死。
           harnessRuns.delete(childRunId);
           releaseChildSlot();
+          // 第四轮问题 2 支撑：同样无条件清理级联表登记，镜像上面两行——否则
+          // cascadeLanes 会越攒越多（内存泄漏），且一个早已落定的 runId 若被
+          // 后来另一次级联中止误查到，会对一个已经无效的 lane 调用
+          // requestAbort（虽是无害的幂等调用，但仍是清理该做的事）。
+          cascadeLanes.delete(childRunId);
+          cascadeParent.delete(childRunId);
         }
       },
     };

@@ -43,7 +43,14 @@ import {
 import { decideApproval } from "./approval";
 import { subscribeLaneEvents } from "./events";
 import { openSessionStore } from "./sessions";
-import { harnessRuns, totalRunCount, MAX_CONCURRENT_RUNS } from "./concurrency";
+import {
+  harnessRuns,
+  totalRunCount,
+  MAX_CONCURRENT_RUNS,
+  cascadeLanes,
+  cascadeParent,
+  abortRunCascade,
+} from "./concurrency";
 import type { AgentConfig, Resource, SkillConfig } from "../../shared/types";
 
 /** 等待某次运行真正落定（成功/失败都算）。如果这个 runId 已经不在飞行中（要么
@@ -142,6 +149,16 @@ const harnessCancelReasons = new Map<string, string>();
  * 原语。不 await 它落定（镜像旧 cancelRun 的"发信号就返回"语义）——真正让
  * driveStudioRun 里那次 `lane.drive()` 落定的是它自己内部的 await，不是这里。
  *
+ * 切换前最后一批修复·第四轮·问题 1/2：这里不能只调 `lane.requestAbort()`，
+ * 必须换成 `abortRunCascade()`（./concurrency）——原因两条：(a) 如果这次运行
+ * 正卡在等待人工审批，`requestAbort` 单独发出去毫无作用（gate.admit() 只在调用
+ * 发起那一刻做同步检查，不会去 race 一个已经在途、卡在裸 Promise 里的审批
+ * 等待，见 approval.ts 的 forceRejectPendingApprovals 注释），必须同时强制拒绝
+ * 该 runId 名下所有待决审批；(b) 如果这次运行卡在 call_agent 派生的子运行上，
+ * 子运行用的是 tools.ts 自建的另一个独立 AgentLane，只对父运行的 lane 调用
+ * requestAbort 完全触达不到它，子运行会变成孤儿、永久占用并发槽位。
+ * abortRunCascade 把这两件事、以及对多层委派子孙的递归都做了。
+ *
  * 镜像旧 cancelRun 的容错策略：找不到对应运行（已经跑完/这次进程从未跑过这个
  * runId 的 harness 运行）时静默返回 {ok:true}，不报错——"停止一个可能已经结束的
  * 运行"是幂等语义，不是存在性校验（存在性由 ownRun 负责，找不到运行本身会在那里
@@ -154,7 +171,7 @@ export function cancelStudioRun(ctx: Context, runId: string) {
   const lane = harnessRunLanes.get(run.id);
   if (lane) {
     harnessCancelReasons.set(run.id, "用户停止了运行");
-    void lane.requestAbort(run.id, BACKGROUND_CONTEXT).catch(() => {});
+    abortRunCascade(run.id);
   }
   return { ok: true };
 }
@@ -341,12 +358,15 @@ async function driveStudioRun(
   //     用户这一轮的输入不会被写进会话历史——可接受的取舍：能救回会话可用性，比
   //     "这一条消息有没有被记录"更要紧，与本文件另一处"统计数字算错是小事，会话
   //     被锁死用户完全没法用才是不可接受的"取舍一致。
+  // 切换前最后一批修复·第四轮·问题 1/2：与上面 cancelStudioRun 同一处修正——
+  // 单独 requestAbort 在"卡在审批等待"或"卡在 call_agent 子运行"这两种状态下
+  // 都不够，必须换成 abortRunCascade（见该函数与 approval.ts
+  // forceRejectPendingApprovals 的注释）。
   let timedOut = false;
   const timeoutTimer = setTimeout(() => {
     timedOut = true;
     harnessCancelReasons.set(runId, "已达到运行时间上限");
-    const lane = harnessRunLanes.get(runId);
-    if (lane) void lane.requestAbort(runId, BACKGROUND_CONTEXT).catch(() => {});
+    if (harnessRunLanes.has(runId)) abortRunCascade(runId);
   }, cfg.timeoutSeconds * 1000);
 
   try {
@@ -396,6 +416,11 @@ async function driveStudioRun(
       // 问题 2/3 支撑：登记这次运行的 lane，供上面的超时计时器、以及另一次调用里
       // 的 cancelStudioRun/steerStudioRun（本文件上方）找到它。
       harnessRunLanes.set(runId, lane);
+      // 第四轮问题 2 支撑：同时登记进 concurrency.ts 的级联表——顶层运行也要能
+      // 被 abortRunCascade 从自己开始摁停（它内部统一从 cascadeLanes 查 lane，
+      // 不区分顶层/子运行），且需要作为 cascadeParent 的查找起点（某个 runId
+      // 是不是别人的父运行）。
+      cascadeLanes.set(runId, lane);
 
       // P1-1 修复：把 compileAllTools(tc) 边编译边 populate 的 tc.labels 接进事件
       // 映射层，tool_started/tool_finished 的 name 字段才会是人类可读标签，不是
@@ -458,6 +483,10 @@ async function driveStudioRun(
     } finally {
       clearTimeout(timeoutTimer);
       harnessRunLanes.delete(runId);
+      cascadeLanes.delete(runId);
+      // 顶层运行永远不会作为 cascadeParent 的 key 出现（那张表只登记"子运行 ->
+      // 父运行"），这里删除是无害的兜底，不依赖它一定命中。
+      cascadeParent.delete(runId);
       harnessCancelReasons.delete(runId);
       if (unsubscribe) unsubscribe();
       // 前置项 4：MCP 连接必须由调用方在 try/finally 里关闭——AgentHarness 没有

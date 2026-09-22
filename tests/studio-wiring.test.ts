@@ -22,7 +22,9 @@ const {
   steerStudioRun,
 } = await import("../server/studio/wiring");
 const { liveRuns } = await import("../server/runtime");
-const { MAX_CONCURRENT_RUNS } = await import("../server/studio/concurrency");
+const { MAX_CONCURRENT_RUNS, harnessRuns } = await import(
+  "../server/studio/concurrency"
+);
 const { sessionIndexPath } = await import("../server/studio/sessions");
 const { readFileSync } = await import("node:fs");
 import type { Context } from "../server/store";
@@ -1323,4 +1325,236 @@ test("问题 3：steerStudioRun 对已经结束的 harness 运行返回 409（�
       return true;
     },
   );
+});
+
+// ============================================================
+// 切换前最后一批修复（第四轮）·问题 1：运行卡在"等待人工审批"状态时，问题 2/3
+// 的修复完全失效——lane.requestAbort() 经 drive.gate.signal 传导，但
+// gate.admit() 只在调用发起那一刻做同步检查，不会把已经在途的 Promise 去 race
+// 一个后来才触发的 abort；createApprovalHook 内部的审批等待是一个裸 Promise，
+// 只被 decideApproval() 或它自己的 approvalTimeoutSeconds（默认 300s）resolve，
+// 从不读 context.abortSignal。approvalTimeoutSeconds 在下面两个测试里都调得
+// 远大于观察窗口，确保观察到的终止确实是问题 1 的修复触发的，不是审批自己的
+// 超时抢跑。
+// ============================================================
+
+test("问题1(第四轮)：审批等待期间整体运行超时依然生效，不会被 approvalTimeoutSeconds 掩盖", async () => {
+  const mcp = makeMcpResource(true); // 需要审批，且不在 autoApprove 里，会真的等人
+  const provider = await makeProvider(chatFixtureBase + "/v1");
+  const agent = makeAgent(provider.id, {
+    mcpIds: [mcp.id],
+    timeoutSeconds: 1,
+    approvalTimeoutSeconds: 300,
+  });
+  const sessionId = makeSession(agent.id, "p1-approval-timeout");
+
+  const r = await runWithHarness(ctx, agent.id, sessionId, "请执行需审批的工具");
+  const pendingAction = await waitForAwaitingApproval(r.runId);
+
+  const row = await waitForRunSettled(r.runId, 8000);
+  assert.equal(row.status, "cancelled", JSON.stringify(row));
+  assert.match(
+    String(row.error || ""),
+    /运行时间上限/,
+    "错误文案应当说明是超时触发的：" + JSON.stringify(row),
+  );
+
+  const session = db
+    .prepare("SELECT activeRun FROM sessions WHERE id=?")
+    .get(sessionId) as any;
+  assert.equal(
+    session.activeRun,
+    null,
+    "超时之后 activeRun 必须被释放，否则会话被永久锁死",
+  );
+
+  const actionRow = db
+    .prepare("SELECT * FROM actions WHERE id=?")
+    .get(pendingAction.id) as any;
+  assert.equal(
+    actionRow.status,
+    "rejected",
+    "待决审批必须被强制结算，不能一直停在 awaiting_approval：" +
+      JSON.stringify(actionRow),
+  );
+  assert.match(
+    String(actionRow.reason || ""),
+    /运行已终止/,
+    "强制拒绝的审批理由应当与旧运行时逐字对齐：" + JSON.stringify(actionRow),
+  );
+});
+
+test("问题1(第四轮)：卡在审批等待时调用 cancelStudioRun 能真正终止运行，不再是静默空操作", async () => {
+  const mcp = makeMcpResource(true);
+  const provider = await makeProvider(chatFixtureBase + "/v1");
+  const agent = makeAgent(provider.id, {
+    mcpIds: [mcp.id],
+    // 超时设得足够长，确保下面观察到的终止一定是 cancelStudioRun 触发的，不是
+    // 问题 2 的超时计时器、也不是审批自己的超时抢先触发的。
+    timeoutSeconds: 900,
+    approvalTimeoutSeconds: 300,
+  });
+  const sessionId = makeSession(agent.id, "p1-approval-cancel");
+
+  const r = await runWithHarness(ctx, agent.id, sessionId, "请执行需审批的工具");
+  const pendingAction = await waitForAwaitingApproval(r.runId);
+
+  const cancelResult = cancelStudioRun(ctx, r.runId);
+  assert.equal(cancelResult.ok, true, JSON.stringify(cancelResult));
+
+  const row = await waitForRunSettled(r.runId, 5000);
+  assert.equal(row.status, "cancelled", JSON.stringify(row));
+  assert.match(String(row.error || ""), /用户停止了运行/, JSON.stringify(row));
+
+  const session = db
+    .prepare("SELECT activeRun FROM sessions WHERE id=?")
+    .get(sessionId) as any;
+  assert.equal(session.activeRun, null, "cancel 之后 activeRun 必须被释放");
+
+  const actionRow = db
+    .prepare("SELECT * FROM actions WHERE id=?")
+    .get(pendingAction.id) as any;
+  assert.equal(
+    actionRow.status,
+    "rejected",
+    "待决审批必须被强制结算：" + JSON.stringify(actionRow),
+  );
+  assert.match(
+    String(actionRow.reason || ""),
+    /运行已终止/,
+    "强制拒绝的审批理由应当与旧运行时逐字对齐：" + JSON.stringify(actionRow),
+  );
+});
+
+// ============================================================
+// 切换前最后一批修复（第四轮）·问题 2：父运行终止时，call_agent 派生的子运行
+// 变成孤儿——requestAbort 只作用于它自己所属的 lane，子运行用的是
+// server/studio/tools.ts 里 call_agent 自建的另一个独立 AgentLane，父运行的
+// 中止完全不触达它。子运行早已登记进 harnessRuns（并发表，上限 12），释放动作
+// 在 tools.ts 的 finally 里——只有子运行自己的 lane.drive() 落定后才会跑，父运行
+// 终止不会让它落定，于是并发槽位泄漏。
+// ============================================================
+
+test("问题2(第四轮)：父运行被 cancel 时，卡住的子运行被连带中止，不再是并发槽位孤儿", async () => {
+  const hang = await startHangingChatServer();
+  try {
+    const childProvider = await makeProvider(hang.base + "/v1");
+    const child = makeAgent(childProvider.id, {
+      model: "child-cascade-cancel-" + id("run"),
+    });
+    childNameForCallAgent = child.name;
+
+    const parentProvider = await makeProvider(parentFixtureBase + "/v1");
+    const parent = makeAgent(parentProvider.id, {
+      subAgentIds: [child.id],
+      // 排除问题 2 的整体超时计时器抢跑，确认下面观察到的终止确实是 cancel 触发的。
+      timeoutSeconds: 900,
+    });
+    const sessionId = makeSession(parent.id, "p2cascade-cancel");
+
+    const r = await runWithHarness(ctx, parent.id, sessionId, "请委派给子 Agent");
+
+    const start = Date.now();
+    while (hang.requests() < 1) {
+      if (Date.now() - start > 5000) throw new Error("等待子运行发出请求超时");
+      await new Promise((res) => setTimeout(res, 5));
+    }
+
+    const childSession = db
+      .prepare(
+        "SELECT id FROM sessions WHERE workspaceId=? AND agentId=? ORDER BY createdAt DESC LIMIT 1",
+      )
+      .get(workspaceId, child.id) as any;
+    const childRunBefore = db
+      .prepare(
+        "SELECT * FROM runs WHERE sessionId=? ORDER BY createdAt DESC LIMIT 1",
+      )
+      .get(childSession.id) as any;
+    assert.equal(
+      childRunBefore.status,
+      "running",
+      "前提：子运行此时应当仍在飞行中，否则测不出连带中止",
+    );
+    assert.ok(
+      harnessRuns.has(childRunBefore.id),
+      "前提：子运行此时应当仍占用并发槽位",
+    );
+
+    const cancelResult = cancelStudioRun(ctx, r.runId);
+    assert.equal(cancelResult.ok, true, JSON.stringify(cancelResult));
+
+    const row = await waitForRunSettled(r.runId, 8000);
+    assert.equal(row.status, "cancelled", JSON.stringify(row));
+
+    // 父运行的 lane.drive() 在这次工具调用自己也被 abort 时可能提前"放弃等待"
+    // 落定（与旧运行时 awaitRun 靠 signal.throwIfAborted() 提前放弃等待、但不
+    // 直接等价于子运行本身已经落定是同一类时序特征），子运行自己settling(真正
+    // 中止网络请求、finally 释放槽位)是另一条独立的异步链，不一定与父运行同时
+    // 完成——所以这里必须像等父运行一样轮询等待子运行落定，不能在父运行落定的
+    // 同一时刻就直接查库断言。
+    const childRunAfter = await waitForRunSettled(childRunBefore.id, 5000);
+    assert.notEqual(
+      childRunAfter.status,
+      "running",
+      "父运行终止后子运行不应永远停在 running（孤儿）：" +
+        JSON.stringify(childRunAfter),
+    );
+    assert.equal(
+      harnessRuns.has(childRunBefore.id),
+      false,
+      "子运行必须释放并发槽位，否则会逐步耗尽全局并发上限",
+    );
+  } finally {
+    await hang.close();
+  }
+});
+
+test("问题2(第四轮)：父运行整体超时时，卡住的子运行同样被连带中止", async () => {
+  const hang = await startHangingChatServer();
+  try {
+    const childProvider = await makeProvider(hang.base + "/v1");
+    const child = makeAgent(childProvider.id, {
+      model: "child-cascade-timeout-" + id("run"),
+    });
+    childNameForCallAgent = child.name;
+
+    const parentProvider = await makeProvider(parentFixtureBase + "/v1");
+    const parent = makeAgent(parentProvider.id, {
+      subAgentIds: [child.id],
+      timeoutSeconds: 1,
+    });
+    const sessionId = makeSession(parent.id, "p2cascade-timeout");
+
+    const r = await runWithHarness(ctx, parent.id, sessionId, "请委派给子 Agent");
+    const row = await waitForRunSettled(r.runId, 8000);
+    assert.equal(row.status, "cancelled", JSON.stringify(row));
+    assert.match(String(row.error || ""), /运行时间上限/, JSON.stringify(row));
+
+    const childSession = db
+      .prepare(
+        "SELECT id FROM sessions WHERE workspaceId=? AND agentId=? ORDER BY createdAt DESC LIMIT 1",
+      )
+      .get(workspaceId, child.id) as any;
+    const childRunBefore = db
+      .prepare(
+        "SELECT * FROM runs WHERE sessionId=? ORDER BY createdAt DESC LIMIT 1",
+      )
+      .get(childSession.id) as any;
+    // 见上一条测试的注释：子运行落定是独立于父运行的另一条异步链，需要单独轮询
+    // 等待，不能假设父运行落定的同一时刻子运行也已经落定。
+    const childRun = await waitForRunSettled(childRunBefore.id, 5000);
+    assert.notEqual(
+      childRun.status,
+      "running",
+      "父运行超时后子运行不应永远停在 running（孤儿）：" +
+        JSON.stringify(childRun),
+    );
+    assert.equal(
+      harnessRuns.has(childRun.id),
+      false,
+      "超时后子运行的并发槽位必须释放",
+    );
+  } finally {
+    await hang.close();
+  }
 });

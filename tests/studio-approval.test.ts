@@ -13,9 +13,13 @@ const {
   decideApproval,
   onApprovalRequired,
 } = await import("../server/studio/approval");
+const { compileTools, toolNeedsApproval } = await import(
+  "../server/studio/tools"
+);
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
+import type { StudioToolContext } from "../server/studio/tools";
 
 // 跟 tests/studio-harness.test.ts 一致的写法：单一共享工作空间，只是为了满足外键
 // 约束（actions.runId -> runs.id -> runs.sessionId -> sessions.id -> workspaceId）。
@@ -345,6 +349,160 @@ test("old.status 为非终态（崩溃恰好发生在等待人类决策的当口
     decideApproval(ctx, pending.id, true, "");
     const r = await p;
     assert.equal(r?.block, undefined, "人工批准后应当放行");
+  } finally {
+    off();
+  }
+});
+
+// ---- Task 8b：审批需求映射（架构级缺口修复）----
+//
+// createApprovalHook 现在接受第三个可选参数 needsApproval(toolName)：不传时默认
+// () => true（与迁移前完全一致——所有工具都走审批流程，只有 autoApprove 能跳过），
+// 保持 harness.ts 现有调用点 `createApprovalHook(ctx, agent)` 不用修改就仍是旧行为。
+// compileTools（server/studio/tools.ts）另外产出 tc.approvalPolicy，登记哪些工具
+// 不需要审批；toolNeedsApproval(tc, name) 把它转成一个可以直接喂给 needsApproval
+// 的判定函数。
+
+test("needsApproval 返回 false 时，工具调用完全放行：不查/写 actions 表、不发 approval_required、不阻塞", { timeout: 3000 }, async () => {
+  const runId = id("run");
+  makeRun(runId);
+  // approvalTimeoutSeconds 故意设很短：如果豁免机制没有生效，钩子会走到"向人发起
+  // 审批"分支并挂起等待，用短超时让测试能在合理时间内失败，而不是拖到默认 300s。
+  const agent = makeAgent({ approvalTimeoutSeconds: 0.05 });
+
+  let asked = false;
+  const off = onApprovalRequired(() => {
+    asked = true;
+  });
+  const hook = createApprovalHook(ctx, agent, (name) => name !== "search_memory");
+  try {
+    const r = await hook.handler(
+      {
+        lane: "main",
+        runId,
+        toolCallId: "tc-exempt",
+        toolName: "search_memory",
+        args: { query: "" },
+      },
+      chordContext,
+    );
+    assert.equal(r?.block, undefined, "不需要审批的工具应直接放行");
+    assert.equal(asked, false, "不应向用户发起审批");
+    const row = db.prepare("SELECT * FROM actions WHERE runId=?").get(runId);
+    assert.equal(
+      row,
+      undefined,
+      "不需要审批的工具不应在 actions 表留下任何记录（不是自动批准，是完全不经过这条流程）",
+    );
+  } finally {
+    off();
+  }
+});
+
+test("needsApproval 返回 true 的工具（未被豁免）仍然正常走完整审批流程", async () => {
+  const runId = id("run");
+  makeRun(runId);
+  const agent = makeAgent();
+
+  const hook = createApprovalHook(ctx, agent, (name) => name !== "search_memory");
+  const p = hook.handler(
+    {
+      lane: "main",
+      runId,
+      toolCallId: "tc-not-exempt",
+      toolName: "risky_tool",
+      args: {},
+    },
+    chordContext,
+  );
+  const pending = await waitForAwaitingApproval(runId);
+  decideApproval(ctx, pending.id, true, "");
+  const r = await p;
+  assert.equal(r?.block, undefined, "人工批准后应当放行");
+  const row = db.prepare("SELECT * FROM actions WHERE runId=?").get(runId) as any;
+  assert.equal(row.status, "approved");
+  assert.notEqual(row.decidedBy, "auto", "人工批准不应记成 auto");
+});
+
+test("不传 needsApproval 时默认所有工具都走审批（迁移前的旧行为不变）", async () => {
+  const runId = id("run");
+  makeRun(runId);
+  const agent = makeAgent({ autoApprove: ["search_memory"] });
+
+  // 不传第三参：应表现得跟"所有工具都需要审批，只有 autoApprove 能跳过"完全一致。
+  const hook = createApprovalHook(ctx, agent);
+  const r = await hook.handler(
+    {
+      lane: "main",
+      runId,
+      toolCallId: "tc-default-policy",
+      toolName: "search_memory",
+      args: { query: "" },
+    },
+    chordContext,
+  );
+  assert.equal(r?.block, undefined);
+  const row = db.prepare("SELECT * FROM actions WHERE runId=?").get(runId) as any;
+  assert.ok(row, "默认策略下，即便是 search_memory 也应在 actions 表留痕");
+  assert.equal(row.decidedBy, "auto", "命中 autoApprove 才放行，走的是白名单分支");
+});
+
+test("集成：compileTools 产出的 approvalPolicy 接入 createApprovalHook 后，search_memory 调用不再触发审批", { timeout: 5000 }, async () => {
+  const runId = id("run");
+  makeRun(runId);
+  const agent = makeAgent({ memoryEnabled: true, memoryWrite: false });
+  const sessionId = "session_for_" + runId;
+
+  const tc: StudioToolContext = {
+    ctx,
+    agentId: agent.id,
+    runId,
+    sessionId,
+    skills: [],
+    activated: new Map(),
+    labels: new Map(),
+    depth: 0,
+    chain: [agent.id],
+    mcpServers: [],
+    approvalPolicy: new Map(),
+  };
+  compileTools(tc);
+
+  let asked = false;
+  const off = onApprovalRequired(() => {
+    asked = true;
+  });
+  const hook = createApprovalHook(ctx, agent, (name) => toolNeedsApproval(tc, name));
+  try {
+    const r = await hook.handler(
+      {
+        lane: "main",
+        runId,
+        toolCallId: "tc-integration",
+        toolName: "search_memory",
+        args: { query: "" },
+      },
+      chordContext,
+    );
+    assert.equal(r?.block, undefined);
+    assert.equal(asked, false, "search_memory 经由 compileTools 的策略应被完全豁免");
+
+    // 对照组：一个 compileTools 从未产出、也没有登记进 approvalPolicy 的工具名，
+    // 必须仍然走完整审批流程（默认安全值），证明豁免是"点名单"而不是"放过一切"。
+    const p2 = hook.handler(
+      {
+        lane: "main",
+        runId,
+        toolCallId: "tc-integration-2",
+        toolName: "mcp_未来才会有的工具",
+        args: {},
+      },
+      chordContext,
+    );
+    const pending = await waitForAwaitingApproval(runId);
+    decideApproval(ctx, pending.id, true, "");
+    const r2 = await p2;
+    assert.equal(r2?.block, undefined);
   } finally {
     off();
   }

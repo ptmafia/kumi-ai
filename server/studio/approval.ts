@@ -44,6 +44,18 @@
 //     INSERT（id 是主键，重复 INSERT 会冲突）。
 //   - 拒绝从 `throw new Error(...)` 改成 `return {block:{reason}}`。
 //
+// Task 8b 补的一处架构级缺口：createApprovalHook 最初把"是否需要审批"焊死成
+// "所有工具都需要，只有 autoApprove 能跳过"，这跟 runtime.ts 的 perform() 不等价——
+// 后者的 approval 是调用方按工具类别传入的布尔参数，load_skill/read_skill_file/
+// 四个记忆工具/call_agent 根本不调 perform，天然不需要审批。接入 compileTools 编译
+// 出的真实工具后，若照旧对每次调用都走审批，会是每次 search_memory 都要人工点确认
+// 的严重体验倒退。修法：createApprovalHook 新增第三个可选参数 needsApproval
+// (toolName) => boolean，返回 false 时钩子在最前面直接 `return undefined`——不做权限
+// 复核、不查/写 actions 表、不发 approval_required、不进入等待，是"这类工具压根不
+// 经过审批流程"，不是"自动批准"（自动批准专指 autoApprove 命中，仍会落一条
+// decidedBy='auto' 的记录）。省略第三参时默认 `() => true`，所以 harness.ts 现有的
+// `createApprovalHook(ctx, agent)` 调用点不用跟着改，行为保持原样。
+//
 // 必须原样保留的四项人在回路能力（B 端合规要求）：拒绝理由、autoApprove 白名单、
 // 单动作审批超时（approvalTimeoutSeconds，默认 300s）、决策落库（actions 表的
 // decidedBy / reason 两列）。
@@ -110,10 +122,41 @@ export function onApprovalRequired(cb: () => void): () => void {
 }
 
 /**
+ * 判定某次工具调用是否需要走人工审批。默认（不传，或省略第三参）恒为 true——即
+ * "所有工具都需要审批，只有 autoApprove 白名单能跳过"，这是迁移前 runtime.ts 的
+ * perform() 从未被跳过时的行为，也是本文件在 Task 8b 之前唯一支持的行为。
+ *
+ * 旧架构里 approval 是 perform() 的一个布尔参数，四类调用点各自不同（不是一个统一
+ * 常量）：
+ *   - load_skill / read_skill_file / 四个记忆工具 / call_agent：根本不调 perform，
+ *     天然不需要审批。
+ *   - 自定义工具 tool_*：按每个工具资源自己的 r.data.approval 字段，且这个字段运行
+ *     时可被编辑——调用方（未来的 harness.ts）如果要覆盖这一类工具，判定函数内部
+ *     应当每次调用都重新 `resource(ctx, tid, "tool")` 读最新值，不能在构造判定函数
+ *     时就把结果固化成快照（server/studio/tools.ts 的 toolNeedsApproval 就是照这个
+ *     约束设计的：它接受的是一个可能会变的 tc.approvalPolicy，而不是一份编译期定死
+ *     的布尔表）。
+ *   - MCP 工具 / run_skill_script：总是需要审批。
+ * 这四类里，第一类已经由 server/studio/tools.ts 的 compileTools 产出（Task 8b），
+ * 其余三类要等各自的编译任务落地后才会有真实的工具名可判定；在那之前，任何未登记
+ * 的工具名都必须落到"需要审批"这个安全默认值上，本函数的默认参数 `() => true`
+ * 正是这个安全默认值。
+ */
+export type ApprovalPolicy = (toolName: string) => boolean;
+
+/**
  * 构造一份挂到某个 agent 执行上的 before_tool 审批钩子。
  *
  * ctx 是这次工具调用所在运行的上下文（workspaceId 等），agent 提供 autoApprove 白
  * 名单与 approvalTimeoutSeconds；钩子内部的判定与落库一律读 event.runId。
+ *
+ * needsApproval（第三参，可选）：对 event.toolName 判一次"这次调用是否需要走审批
+ * 流程"。返回 false 时钩子完全放行——不查/写 actions 表、不发 approval_required、
+ * 不进入等待，这是"这类工具压根不经过审批流程"，不是"自动批准"（自动批准专指
+ * autoApprove 白名单命中，会落一条 decidedBy='auto' 的 actions 记录；完全放行不落
+ * 任何记录，因为旧架构里这类工具根本不调 perform()，没有"记一笔"这个动作）。省略
+ * 时默认为 `() => true`，与 Task 8b 之前的行为完全一致，harness.ts 现有的调用点
+ * `createApprovalHook(ctx, agent)` 不需要跟着改就仍是原来的行为。
  *
  * （历史记录：这个函数曾经接受第三个 `runId` 参数，只被塞进 HookRegistration 记账，
  * handler 内部从不读它——判定用的 aid 始终由 event.runId 算出。这个死参数已经造成
@@ -123,8 +166,16 @@ export function onApprovalRequired(cb: () => void): () => void {
 export function createApprovalHook(
   ctx: Context,
   agent: ResourceRecord<AgentConfig>,
+  needsApproval: ApprovalPolicy = () => true,
 ): HookRegistration {
   const handler: HookHandler<"before_tool"> = async (event) => {
+    const name = event.toolName;
+    // 完全放行分支必须排在最前面，早于下面的权限复核：这类工具（目前是
+    // load_skill/read_skill_file/四个记忆工具）在旧架构里根本不经过 perform()，
+    // 它们自己的 execute() 里有独立的权限检查（server/studio/tools.ts 的 check()
+    // 及其变体），这里不重复做一次，也不产生任何 actions/事件副作用。
+    if (!needsApproval(name)) return undefined;
+
     // 与 server/studio/tools.ts 的 check() 用同一个模式（也与 server/api.ts:126-128
     // 的 SSE 长连接循环一致）：API Key 上下文没有 memberships 行，访问权在 key 解析
     // 时已经裁定过；cookie 会话上下文必须重新查一遍 memberships 表——审批是比工具
@@ -134,7 +185,6 @@ export function createApprovalHook(
     else requireEdit(authorize(ctx.userId, ctx.workspaceId));
 
     const rid = event.runId;
-    const name = event.toolName;
     const args = event.args;
     // 每次都重新读 agent 资源的最新配置（而不是闭包捕获的 agent.data），与
     // runtime.ts 里 perform 内部 `resource(ctx, definition.id, "agent").data` 的

@@ -11,7 +11,7 @@ const { db, now, addResource, updateResource, resources } = await import(
   "../server/store"
 );
 const { importSkill } = await import("../server/skills");
-const { compileTools } = await import("../server/studio/tools");
+const { compileTools, toolNeedsApproval } = await import("../server/studio/tools");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
@@ -124,6 +124,7 @@ const baseToolContext: StudioToolContext = {
   depth: 0,
   chain: [agentFixture.id],
   mcpServers: [],
+  approvalPolicy: new Map(),
 };
 
 test("compileTools 在无技能绑定时不产出技能工具", () => {
@@ -375,7 +376,7 @@ test("remember 写入后能在存储里查到（断言存储，不是断言返�
   const remember = tools.find((t) => t.name === "remember")!;
   await remember.execute(
     "tc-mem-remember",
-    { content: "用户常用东京时区" },
+    { title: "用户时区偏好", content: "用户常用东京时区" },
     () => {},
     baseToolContext,
     invocationStub,
@@ -468,4 +469,63 @@ test("API Key 上下文（无 membership 行）应能正常调用记忆工具，
     chordContext,
   );
   assert.doesNotMatch(JSON.stringify(r), /你无权访问这个工作空间/);
+});
+
+// ---- Task 8b：审批需求映射（架构级缺口修复）----
+//
+// 旧架构里 approval 是 perform() 的一个布尔参数，三处调用点各不相同（见任务交底）：
+// load_skill/read_skill_file/四个记忆工具/call_agent 根本不调 perform，天然不需要
+// 审批。迁移到 before_tool 钩子后，如果对所有工具一视同仁地走审批流程，会是严重的
+// 体验倒退（每次 search_memory 都要人工点确认）。compileTools 现在需要同时产出一份
+// "工具名 -> 是否需要审批"的信息（tc.approvalPolicy），交给 createApprovalHook 使用。
+
+test("compileTools 编译出的技能工具与记忆工具都标记为不需要审批", () => {
+  const tc: StudioToolContext = {
+    ...baseToolContext,
+    skills: [skillFixture],
+    activated: new Map(),
+    approvalPolicy: new Map(),
+  };
+  compileTools(tc);
+  assert.equal(toolNeedsApproval(tc, "load_skill"), false, "load_skill 不需要审批");
+  assert.equal(
+    toolNeedsApproval(tc, "read_skill_file"),
+    false,
+    "read_skill_file 不需要审批",
+  );
+  assert.equal(
+    toolNeedsApproval(tc, "search_memory"),
+    false,
+    "search_memory 不需要审批",
+  );
+  assert.equal(toolNeedsApproval(tc, "remember"), false, "remember 不需要审批");
+  assert.equal(
+    toolNeedsApproval(tc, "update_memory"),
+    false,
+    "update_memory 不需要审批",
+  );
+  assert.equal(
+    toolNeedsApproval(tc, "forget_memory"),
+    false,
+    "forget_memory 不需要审批",
+  );
+});
+
+test("未登记在 approvalPolicy 里的工具名默认需要审批（安全默认值，覆盖未来的 MCP/脚本/自定义工具）", () => {
+  const tc: StudioToolContext = { ...baseToolContext, approvalPolicy: new Map() };
+  assert.equal(
+    toolNeedsApproval(tc, "mcp_abc12345_deadbeef"),
+    true,
+    "MCP 工具本任务还没编译，未登记时必须默认需要审批，不能被误判为放行",
+  );
+  assert.equal(
+    toolNeedsApproval(tc, "run_skill_script"),
+    true,
+    "脚本执行工具同理，默认必须需要审批",
+  );
+  assert.equal(
+    toolNeedsApproval(tc, "tool_123456789012"),
+    true,
+    "自定义工具同理，默认必须需要审批",
+  );
 });

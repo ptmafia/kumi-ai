@@ -94,10 +94,45 @@ export type StudioToolContext = {
   activated: Map<string, string>;
   /** 工具名 -> 中文展示名，供 UI 渲染工具调用时使用（镜像旧 runtime.ts 的 labels）。 */
   labels: Map<string, string>;
+  /**
+   * 工具名 -> "这个工具是否需要人工审批"的判定函数（Task 8b）。跟 labels 一样由
+   * compileTools 边编译边写入，而不是编译完再统一算一遍——理由也一样：这里只是给
+   * "要不要产出某个工具"的门控决策附带产出对应的审批判定，两者在同一处代码里天然
+   * 就该一起定。
+   *
+   * 每个工具登记的是一个 thunk（`() => boolean`），而不是一个静态布尔值，是为了
+   * 容纳后续任务里"运行时可变"的判定：
+   *   - 本文件目前编译出的 load_skill/read_skill_file/四个记忆工具：登记的 thunk
+   *     恒定返回 false（不需要审批），因为它们在旧架构里根本不调 perform()。
+   *   - 未来的自定义工具 tool_*：登记的 thunk 应当在每次被调用时都重新
+   *     `resource(ctx, tid, "tool")` 读最新的 r.data.approval 字段（该字段运行时
+   *     可被编辑），而不是在 compileTools 编译的这一刻就把当时的值固化成快照——
+   *     这正是 thunk 而不是布尔值的意义所在。
+   *   - 未来的 MCP 工具 mcp_*、run_skill_script：登记的 thunk 恒定返回 true（照旧
+   *     架构总是需要审批）。
+   * 用 `toolNeedsApproval(tc, toolName)` 读取；未登记的工具名一律按"需要审批"处理
+   * （安全默认值，见该函数实现）。
+   */
+  approvalPolicy: Map<string, () => boolean>;
   depth: number;
   chain: string[];
   mcpServers: Resource<McpConfig>[];
 };
+
+/**
+ * 供 server/studio/harness.ts（不在本任务范围内，由另一份工作树上的任务接线）读取
+ * `tc.approvalPolicy` 并转成可以直接传给 `createApprovalHook(ctx, agent, policy)`
+ * 第三参的判定函数。未登记的工具名默认需要审批——这既是"没编译过的工具一律从严"
+ * 的安全默认值，也精确对应 MCP 工具/run_skill_script 在旧架构里"总是需要审批"的
+ * 语义（它们编译时会显式登记一个恒真 thunk，但即便遗漏登记，默认值本身也已经是
+ * 正确答案）。
+ */
+export function toolNeedsApproval(
+  tc: StudioToolContext,
+  toolName: string,
+): boolean {
+  return tc.approvalPolicy.get(toolName)?.() ?? true;
+}
 
 /** 与 runtime.ts:65 完全相同的包装，独立维护一份，见文件头注释。 */
 function textResult(value: unknown): AgentToolResult<Record<string, never>> {
@@ -200,12 +235,12 @@ const readSkillFileParams = Type.Object({
   path: Type.String(),
 });
 const searchMemoryParams = Type.Object({ query: Type.String() });
-// title 在这里改成了 Optional：runtime.ts 原版要求调用方总是提供 title（最长 80
-// 字），但迁移到 harness 之后没有理由强制模型每次都想出一个标题——省略时用内容的
-// 前 80 个字符当标题，同时复用下面"按标题去重"的旧逻辑，不需要新写一套按内容去重
-// 的机制。
+// title 与 runtime.ts:880 原版一致地保持必填（最长 80 字）：本期是"行为等价迁移"，
+// 放宽成 Optional 曾经是一处未经要求的契约漂移（复审已指出并要求改回）——中文场景
+// 下用 content.slice(0, 80) 兜底标题极易在词中间硬切出没有语义边界的字符串，且一旦
+// 模型发现可以不传，大概率就不会再费心想标题，标题质量会整体下降。
 const rememberParams = Type.Object({
-  title: Type.Optional(Type.String({ maxLength: 80 })),
+  title: Type.String({ maxLength: 80 }),
   content: Type.String({ maxLength: 4000 }),
 });
 const updateMemoryParams = Type.Object({
@@ -235,6 +270,8 @@ export function compileTools(
 
   if (tc.skills.length) {
     tc.labels.set("load_skill", "加载 Agent Skill");
+    // 旧架构里 load_skill 根本不调 perform()，天然不需要审批（见任务交底表格）。
+    tc.approvalPolicy.set("load_skill", () => false);
     const loadSkill: AgentHarnessTool<
       StudioToolContext,
       typeof loadSkillParams,
@@ -270,6 +307,7 @@ export function compileTools(
     tools.push(loadSkill);
 
     tc.labels.set("read_skill_file", "读取技能资源");
+    tc.approvalPolicy.set("read_skill_file", () => false);
     const readSkillFile: AgentHarnessTool<
       StudioToolContext,
       typeof readSkillFileParams,
@@ -312,6 +350,8 @@ export function compileTools(
 
   if (memoryCfg.memoryEnabled) {
     tc.labels.set("search_memory", "检索记忆");
+    // 四个记忆工具同理：旧架构里全部不调 perform()，天然不需要审批。
+    tc.approvalPolicy.set("search_memory", () => false);
     const searchMemory: AgentHarnessTool<
       StudioToolContext,
       typeof searchMemoryParams,
@@ -341,6 +381,9 @@ export function compileTools(
     tc.labels.set("remember", "保存记忆");
     tc.labels.set("update_memory", "更新记忆");
     tc.labels.set("forget_memory", "停用记忆");
+    tc.approvalPolicy.set("remember", () => false);
+    tc.approvalPolicy.set("update_memory", () => false);
+    tc.approvalPolicy.set("forget_memory", () => false);
 
     // 幂等性说明（invocation.getMemo/setMemo 没有在这三个写工具里使用，理由写在
     // Task 8 报告里）：remember 按标题去重做 upsert、update_memory/forget_memory
@@ -359,7 +402,7 @@ export function compileTools(
       executionMode: "sequential",
       async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
         checkMemoryWrite(toolContext, context);
-        const title = params.title?.trim() || params.content.slice(0, 80);
+        const title = params.title;
         const existing = memoryList(toolContext).find((x) => x.name === title);
         if (existing) {
           updateResource(toolContext.ctx, existing.id, title, {

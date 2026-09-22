@@ -68,6 +68,12 @@ addColumn("sessions", "storagePath", "TEXT");
 addColumn("sessions", "activeBranch", "TEXT");
 addColumn("sessions", "lastPreview", "TEXT");
 addColumn("sessions", "needsResume", "INTEGER NOT NULL DEFAULT 0");
+// migratedAt 不是派生数据，是权威标记：非空表示 scripts/migrate-sessions.ts 已经把
+// 这个会话的 messages 表历史整体搬进了 JSONL（同一批数据，不是新增的轮次）。
+// server/api.ts 的 GET /sessions/:id 读取会话历史时，靠这一列区分"两边都有数据"
+// 的两种场景——历经运行时切换（不同轮次，合并读）与迁移过（同一批数据，只读
+// JSONL 一边）——见该文件对应位置的注释。
+addColumn("sessions", "migratedAt", "INTEGER");
 db.exec("PRAGMA user_version=2;");
 try {
   chmodSync(join(dataDir, "studio.sqlite"), 0o600);

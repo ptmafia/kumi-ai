@@ -691,29 +691,48 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       }
       const s = ownSession(ctx, parts[1]);
       if (method === "GET") {
-        const legacyMessages = (
-          db
-            .prepare(
-              "SELECT id,role,content,data,runId,createdAt FROM messages WHERE workspaceId=? AND sessionId=? ORDER BY rowid",
-            )
-            .all(ctx.workspaceId, s.id) as any[]
-        ).map((m) => ({ ...m, data: JSON.parse(m.data) }));
         const runs = db
           .prepare(
             "SELECT id,sessionId,status,mode,inputTokens,outputTokens,turns,toolCalls,error,createdAt,finishedAt FROM runs WHERE workspaceId=? AND sessionId=? ORDER BY createdAt",
           )
           .all(ctx.workspaceId, s.id) as any[];
+        // 查 messages 表这一步做成惰性函数：s.migratedAt 非空的分支根本不需要查它
+        // （见下方注释），避免对已迁移会话做一次注定用不上的查询。
+        const legacyMessages = () =>
+          (
+            db
+              .prepare(
+                "SELECT id,role,content,data,runId,createdAt FROM messages WHERE workspaceId=? AND sessionId=? ORDER BY rowid",
+              )
+              .all(ctx.workspaceId, s.id) as any[]
+          ).map((m) => ({ ...m, data: JSON.parse(m.data) }));
         // s.storagePath 非空 <=> 这个会话至少被 harness 运行时打开过一次（见
         // server/studio/sessions.ts 的 upsertSessionRow）。切换期间同一个工作空间
-        // 会同时存在"只在 messages 表里有数据的老会话"（storagePath 为空，跳过下面
-        // 这段，行为与改动前完全一致）与"只在 JSONL 里有数据的新会话"，两者都要能
-        // 正确读出；理论上还可能出现两边都有数据的会话（同一个会话历经运行时切换），
-        // 合并后按 createdAt 排序即可正确还原时间顺序。
-        const messages = s.storagePath
-          ? [...legacyMessages, ...(await jsonlMessages(ctx, s.id, runs))].sort(
-              (a, b) => a.createdAt - b.createdAt,
-            )
-          : legacyMessages;
+        // 会同时存在下面四种情况，读法各不相同：
+        //   1. 只在 messages 表里有数据的老会话（storagePath 为空）——只读
+        //      messages 表，行为与改动前完全一致。
+        //   2. 只在 JSONL 里有数据的新会话（storagePath 非空、messages 表本来就
+        //      没有这个会话的行）——只读 JSONL。
+        //   3. 两边都有数据、且是不同轮次的会话（同一个会话历经运行时切换：先在
+        //      旧运行时跑一段，切到 harness 后继续跑）——合并后按 createdAt 排序
+        //      即可正确还原时间顺序。这是这段合并逻辑最初要处理的场景。
+        //   4. 两边都有数据、但是同一批数据的老会话——被
+        //      scripts/migrate-sessions.ts 迁移过（storagePath 非空且 migratedAt
+        //      非空）。迁移脚本按硬约束不能删除 messages 表的行，只是把它们原样
+        //      复制进了 JSONL，所以这不是"两段不同的历史"，而是"同一段历史的两份
+        //      拷贝"——情况 3 的合并排序逻辑套用在这里会让每条消息显示两遍（已
+        //      实测：23 条变 46 条，见 task-16 系列报告）。更麻烦的是 Core 写
+        //      JSONL 用的是写入时刻的时间戳、不是原始历史时间，复制的那份会整块
+        //      堆在原始历史后面，连"交错重复"都看不出来，容易被误判成情况 3。
+        //      migratedAt 就是用来把情况 4 从情况 3 里挑出来的标记：非空时只读
+        //      JSONL 一边，不查 messages 表、不合并。
+        const messages = s.migratedAt
+          ? await jsonlMessages(ctx, s.id, runs)
+          : s.storagePath
+            ? [...legacyMessages(), ...(await jsonlMessages(ctx, s.id, runs))].sort(
+                (a, b) => a.createdAt - b.createdAt,
+              )
+            : legacyMessages();
         const result = { session: s, messages, runs };
         if (parts[2] === "export") {
           res.setHeader(

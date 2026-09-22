@@ -26,12 +26,20 @@
 //
 // ---- 幂等 ----
 //
-// 每个会话独立判断：JSONL 里 "main" 分支上已有的 message 条目数 >= messages
-// 表里这个会话的行数，就认为已经迁移完，整体跳过。如果只有一部分（0 < 已有数
-// < 表行数），只追加缺的那一段——但追加前会校验已有条目的 role 是否与 messages
-// 表对应位置逐条一致，不一致就直接报错拒绝，而不是悄悄在错位的地方续写（这种
-// 半吊子状态理论上不该出现在"迁移脚本是这批会话唯一写入方"的场景下，但迁移
-// 不可逆，宁可报错人工核查，不可静默写坏数据）。
+// 幂等判断以 sessions.migratedAt 这一列为准，不是启发式：这一列非空就说明这个
+// 会话此前已经被本脚本完整迁移过，直接整体跳过，不再打开 JSONL、不再比较条目数
+// （早期版本用的是"JSONL 里已有的 message 条目数 >= messages 表行数"这种启发式
+// 判断，问题是它只回答"迁移是否已经追上"，不区分"追上是因为迁移过"还是"追上是
+// 因为这个会话本来就在 harness 下正常跑过、JSONL 天然有数据"——这个区分正是
+// server/api.ts 的 GET /sessions/:id 用来决定"只读 JSONL 还是合并 messages 表"
+// 的关键，混在一起会导致读取时把同一批数据当成两段不同历史合并，每条消息显示
+// 两遍。见该文件对应位置的注释）。
+//
+// migratedAt 为空、但 JSONL 已有部分条目（0 < 已有数 < 表行数，理论上不该出现
+// 在"迁移脚本是这批会话唯一写入方"的场景下，但迁移不可逆，留一道安全网）时，只
+// 追加缺的那一段——追加前会校验已有条目的 role 是否与 messages 表对应位置逐条
+// 一致，不一致就直接报错拒绝，而不是悄悄在错位的地方续写。迁移追上（或者原本
+// 就已经追上）之后，无论是新追加的还是本来就有的，都会打上 migratedAt 标记。
 //
 // ---- 不删除任何东西 ----
 //
@@ -47,14 +55,15 @@
 // 大概率报错拦下来，但更稳妥的做法是只在切换运行时之前、对着确定还没被 harness
 // 碰过的旧会话跑这个脚本。
 //
-// ---- 已知但本脚本范围之外的问题（见 task-16-report.md）----
+// ---- 曾经的阻塞性问题，已在 Task 16b 修复（见 task-16-report.md / task-16b-report.md）----
 //
-// server/api.ts 的 `GET /sessions/:id` 在 `s.storagePath` 非空时会把
-// legacyMessages（查 messages 表）和 jsonlMessages（读 JSONL）拼在一起返回。
-// 这个合并逻辑假设两边的消息互不重叠（典型场景：会话在运行时切换前后各产生一段
-// 历史）。本脚本执行后，被迁移的会话会同时出现在两边、内容重复——这不是本脚本
-// 能在自己的文件范围内修的（改动面在 server/api.ts，超出 Task 16 的文件列表），
-// 已经在报告里作为阻塞性发现单独说明，需要在对真实数据执行迁移前由人决定怎么处理。
+// server/api.ts 的 `GET /sessions/:id` 曾经在 `s.storagePath` 非空时无条件把
+// legacyMessages（查 messages 表）和 jsonlMessages（读 JSONL）拼在一起返回，隐含
+// 假设两边的消息互不重叠（典型场景：会话在运行时切换前后各产生一段历史）。本脚本
+// 执行后，被迁移的会话会同时出现在两边、内容重复——副本演练实测 23 条变 46 条。
+// 现在这个脚本每迁移完一个会话就会打上 sessions.migratedAt 标记（见下方
+// migrateSession()），server/api.ts 靠这个标记单独识别"已迁移、两边是同一批数据"
+// 这一种情况，只读 JSONL、不再合并，不会再翻倍。
 
 import { copyFileSync } from "node:fs";
 import { join } from "node:path";
@@ -97,6 +106,13 @@ export interface MigrationSessionResult {
   existingCount: number;
   migratedCount: number;
   skipped: boolean;
+  /** 跳过的原因，仅在 skipped 为 true 时有意义：
+   * "marker" —— sessions.migratedAt 已经打上标记，走了快速通道，没有实际打开
+   *   JSONL、existingCount 只是照抄 legacyCount 的占位值，不代表真的比对过条目数。
+   * "count" —— 打开并读取了 JSONL，条目数已经追上 messages 表行数（可能是本次
+   *   顺带打上标记，也可能是上一次迁移做的），existingCount 是真实读到的条目数。
+   * undefined —— 没有跳过（本次实际迁移了 migratedCount 条）。 */
+  skipReason?: "marker" | "count";
 }
 
 export interface MigrationReport {
@@ -173,11 +189,43 @@ function isMessageEntry(
   return entry.type === "message";
 }
 
+/** 幂等判断的权威来源：sessions.migratedAt 非空就说明这个会话已经被本脚本完整
+ * 迁移过。见文件头"幂等"一节。 */
+function sessionMigratedAt(workspaceId: string, sessionId: string): number | null {
+  const row = db
+    .prepare("SELECT migratedAt FROM sessions WHERE id=? AND workspaceId=?")
+    .get(sessionId, workspaceId) as { migratedAt: number | null } | undefined;
+  return row?.migratedAt ?? null;
+}
+
+/** 打上迁移完成标记。server/api.ts 的 GET /sessions/:id 靠这一列区分"迁移过、
+ * 两边同一批数据"和"历经运行时切换、两边不同轮次"——非空只读 JSONL，不合并。 */
+function markMigrated(workspaceId: string, sessionId: string): void {
+  db.prepare(
+    "UPDATE sessions SET migratedAt=? WHERE id=? AND workspaceId=?",
+  ).run(now(), sessionId, workspaceId);
+}
+
 async function migrateSession(
   ctx: Context,
   item: SessionPlanItem,
 ): Promise<MigrationSessionResult> {
   const rows = messageRowsFor(item.workspaceId, item.sessionId);
+
+  // 幂等快速通道：标记已经存在，直接跳过，不打开 JSONL、不比较条目数（哪怕条目
+  // 数字面上看着对不上也不再触碰——标记就是唯一依据，见文件头"幂等"一节）。
+  if (sessionMigratedAt(item.workspaceId, item.sessionId) !== null) {
+    return {
+      workspaceId: item.workspaceId,
+      sessionId: item.sessionId,
+      legacyCount: rows.length,
+      existingCount: rows.length,
+      migratedCount: 0,
+      skipped: true,
+      skipReason: "marker",
+    };
+  }
+
   const session = await openSessionStore(ctx, item.sessionId);
   let branch = await session.branch(MAIN_BRANCH, BACKGROUND_CONTEXT as ChordContext);
   if (!branch) {
@@ -210,6 +258,9 @@ async function migrateSession(
   }
 
   if (existingEntries.length >= rows.length) {
+    // 条目数已经追上，但标记还没打（比如这个会话在本脚本支持 migratedAt 标记
+    // 之前就已经迁移完）——补上标记，下次直接走上面的快速通道。
+    markMigrated(item.workspaceId, item.sessionId);
     return {
       workspaceId: item.workspaceId,
       sessionId: item.sessionId,
@@ -217,6 +268,7 @@ async function migrateSession(
       existingCount: existingEntries.length,
       migratedCount: 0,
       skipped: true,
+      skipReason: "count",
     };
   }
 
@@ -224,6 +276,7 @@ async function migrateSession(
     const message = JSON.parse(rows[i].data);
     await branch.appendMessage(message, BACKGROUND_CONTEXT as ChordContext);
   }
+  markMigrated(item.workspaceId, item.sessionId);
 
   return {
     workspaceId: item.workspaceId,
@@ -263,9 +316,11 @@ export async function migrate(
     const result = await migrateSession(ctx, item);
     results.push(result);
     console.log(
-      result.skipped
-        ? `[migrate-sessions] ${item.workspaceId}/${item.sessionId}: 跳过（JSONL 已有 ${result.existingCount} 条，>= messages 表 ${result.legacyCount} 条）`
-        : `[migrate-sessions] ${item.workspaceId}/${item.sessionId}: 迁移了 ${result.migratedCount} 条（此前已有 ${result.existingCount} 条）`,
+      !result.skipped
+        ? `[migrate-sessions] ${item.workspaceId}/${item.sessionId}: 迁移了 ${result.migratedCount} 条（此前已有 ${result.existingCount} 条）`
+        : result.skipReason === "marker"
+          ? `[migrate-sessions] ${item.workspaceId}/${item.sessionId}: 跳过（migratedAt 标记已存在，未重新打开 JSONL 核对）`
+          : `[migrate-sessions] ${item.workspaceId}/${item.sessionId}: 跳过（JSONL 已有 ${result.existingCount} 条，>= messages 表 ${result.legacyCount} 条，已补打 migratedAt 标记）`,
     );
   }
 

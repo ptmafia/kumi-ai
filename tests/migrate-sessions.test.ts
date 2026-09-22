@@ -232,6 +232,66 @@ test("迁移不会删除或修改 messages 表里的任何一行", async () => {
   assert.deepEqual(after, before, "messages 表的行必须原样保留");
 });
 
+test("迁移成功后会在 sessions.migratedAt 写入标记（server/api.ts 靠它判断只读 JSONL）", async () => {
+  const SID = "session_migrate_marker";
+  seedSession(SID, ["user", "assistant"]);
+
+  const before = (
+    db.prepare("SELECT migratedAt FROM sessions WHERE id=? AND workspaceId=?").get(SID, workspaceId) as any
+  ).migratedAt;
+  assert.equal(before, null, "迁移前 migratedAt 应为空");
+
+  await migrate({ yes: true });
+
+  const after = (
+    db.prepare("SELECT migratedAt FROM sessions WHERE id=? AND workspaceId=?").get(SID, workspaceId) as any
+  ).migratedAt;
+  assert.equal(typeof after, "number", `迁移后 migratedAt 应写入一个时间戳数字，实际：${JSON.stringify(after)}`);
+  assert.ok(after > 0, "migratedAt 应是一个正的时间戳");
+});
+
+test("幂等判断以 migratedAt 标记为准，不是条目数启发式——标记已存在时即使 JSONL 条目数少于 messages 表也不会被补齐", async () => {
+  const SID = "session_migrate_marker_priority";
+  seedSession(SID, ["user", "assistant", "toolResult"]);
+
+  // 靶向构造一种理论上不该出现、但要验证标记优先级的状态：只手写 1 条 JSONL
+  // 条目（远少于 messages 表的 3 条），却直接打上 migratedAt 标记（模拟"标记
+  // 与实际条目数不同步"的边缘情况）。如果脚本仍然按旧的"条目数 >= 表行数"
+  // 启发式判断幂等，会认为没迁移完、继续追加剩下 2 条；新逻辑应该完全信任标记，
+  // 直接跳过、不碰这个会话。
+  const session = await openSessionStore(ctx, SID);
+  let branch = await session.branch("main", BACKGROUND_CONTEXT as any);
+  if (!branch)
+    branch = await session.createBranch("main", null, BACKGROUND_CONTEXT as any);
+  const firstRow = db
+    .prepare(
+      "SELECT data FROM messages WHERE sessionId=? ORDER BY createdAt,rowid LIMIT 1",
+    )
+    .get(SID) as any;
+  await branch.appendMessage(JSON.parse(firstRow.data), BACKGROUND_CONTEXT as any);
+  db.prepare(
+    "UPDATE sessions SET migratedAt=? WHERE id=? AND workspaceId=?",
+  ).run(now(), SID, workspaceId);
+
+  const entriesBefore = await readJsonlEntries(SID);
+  assert.equal(entriesBefore.length, 1, "构造状态：JSONL 只有 1 条，明显少于 messages 表的 3 条");
+
+  const report = await migrate({ yes: true });
+  const result = report.results!.find(
+    (r) => r.sessionId === SID && r.workspaceId === workspaceId,
+  );
+  assert.ok(result, "报告里应包含这个会话的结果");
+  assert.equal(result!.skipped, true, "migratedAt 已标记的会话应被跳过，不管条目数是否对得上");
+  assert.equal(result!.migratedCount, 0, "不应尝试补齐缺的条目");
+
+  const entriesAfter = await readJsonlEntries(SID);
+  assert.equal(
+    entriesAfter.length,
+    1,
+    "JSONL 条目数不应发生任何变化——标记优先于条目数比较，脚本完全不应该再碰这个会话",
+  );
+});
+
 test("执行时会先做一次带时间戳的数据库备份，dry-run 不会", async () => {
   const SID = "session_migrate_backup";
   seedSession(SID, ["user"]);

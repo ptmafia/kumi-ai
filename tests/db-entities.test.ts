@@ -76,7 +76,7 @@ test("bigint 列（如 createdAt）读回是 number 而非 string", async () => 
       password: "x",
       createdAt: 1700000000000,
     });
-    const row = await repo.findOneByOrFail({ id: "u_1" } as any);
+    const row = await repo.findOneByOrFail({ id: "u_1" });
     assert.equal(typeof row.createdAt, "number", "createdAt 必须读回 number");
     assert.equal(row.createdAt, 1700000000000);
   } finally {

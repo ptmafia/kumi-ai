@@ -7,3 +7,4 @@ data/
 .sites-runtime/
 *.log
 *.zip
+.claude/worktrees/

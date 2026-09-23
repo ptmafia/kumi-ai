@@ -35,11 +35,15 @@
 
 顺序不能反，理由不是「避免冲突」而是**避免做废工**：Task 17 要删掉 `runtime.ts` 里被 AgentHarness 取代的一大块代码，而本计划 Task 8 要改的调用点中，`runtime.ts` 占 18 处。对方先删，这 18 处根本不需要改；本计划先改，那部分工作全部作废，还要额外处理一次合并冲突。
 
-**Task 8 的调用点数字必须在删除落地后重新测量。** 计划里写的「`runtime.ts` 18 处、server 合计 ~130 处、加测试共 ~220 处」是 2026-09-23 上午数的，删除之后即作废。沿用旧数字的后果不只是估算偏差——实现者会去找一批**已经不存在的调用点**，然后怀疑自己的搜索方式不对、反复扩大搜索面，而不是怀疑数字本身。这种失败很难查。重测命令：
+**Task 8 的调用点数字必须在删除落地后重新测量。** 实测基线（2026-09-23，worktree `7360d60`）：**server 84 处**（`runtime.ts` 18、`store.ts` 17、`api.ts` 15、`studio/approval.ts` 8、`auth.ts` 7、`oauth.ts` 5、`studio/wiring.ts` 3、`studio/tools.ts` 3、`index.ts` 3、`studio/sessions.ts` 2、`seed.ts` 2、`skills.ts` 1）、**tests 105 处**、**scripts 2 处**，合计 191。`runtime.ts` 删除之后这些数字即作废。沿用旧数字的后果不只是估算偏差——实现者会去找一批**已经不存在的调用点**，然后怀疑自己的搜索方式不对、反复扩大搜索面，而不是怀疑数字本身。这种失败很难查。重测命令：
 
 ```bash
 grep -rn "db\.prepare\|db\.exec" --include="*.ts" server | awk -F: '{print $1}' | sort | uniq -c | sort -rn
 ```
+
+> **这些数字是实测的，不是估算的。** 本计划初稿 server 侧写的是「~130 处」——逐文件数字全部正确（相加恰为 84），唯独聚合值是凭印象写的、从未相加。另一会话按上面这条命令核对时发现差了 46 处才暴露出来。差 46 足以让实现者以为自己漏了一大片，进而扩大搜索面去改一些本不该改的东西。**逐文件量过 ≠ 聚合值可信。**
+>
+> 同理，`tests/` 侧初稿写「~90 处」，实测 105——期间另两个会话新增了测试文件。**任何跨会话并发的仓库里，昨天测的数字今天就可能不准。**
 
 ---
 
@@ -2114,7 +2118,7 @@ EOF
 
 ### Task 12: 测试夹具层与三方言参数化
 
-10 个既有测试文件里约 90 处直接 `db.prepare(...)`，全部假设同步 API + sqlite 方言。抽到夹具层，用例本身不再含 SQL。
+11 个既有测试文件里 105 处直接 `db.prepare(...)`，全部假设同步 API + sqlite 方言。抽到夹具层，用例本身不再含 SQL。
 
 **Files:**
 - Create: `tests/helpers/db.ts`
@@ -2268,7 +2272,7 @@ git add tests/helpers/db.ts
 git commit -F- -- tests/helpers/db.ts tests/studio-tools.test.ts tests/studio-wiring.test.ts tests/studio-approval.test.ts tests/studio-events.test.ts tests/migrate-sessions.test.ts tests/runtime-parity.test.ts tests/studio-sessions.test.ts tests/session-migration-read.test.ts tests/integration.test.ts tests/studio-models.test.ts tests/studio-harness.test.ts package.json <<'EOF'
 test: 抽出三方言测试夹具，用例不再含 SQL
 
-约 90 处直接 db.prepare(...) 收进 tests/helpers/db.ts，用例通过
+105 处直接 db.prepare(...) 收进 tests/helpers/db.ts，用例通过
 seedWorkspace / messagesOfSession / countRows 等夹具函数取数据。
 按 rowid 排序的断言一律换成按 seq。
 

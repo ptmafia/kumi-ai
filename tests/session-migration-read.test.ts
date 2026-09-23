@@ -175,6 +175,20 @@ function markMigrated(sessionId: string) {
   ).run(now(), sessionId, workspaceId);
 }
 
+/** 造一条 runs 表记录，createdAt/finishedAt 可以显式指定，用来构造
+ * runIdForTimestamp 需要匹配的时间区间。 */
+function insertRun(
+  sessionId: string,
+  createdAt: number,
+  finishedAt: number,
+): string {
+  const runId = id("run");
+  db.prepare(
+    "INSERT INTO runs(id,workspaceId,sessionId,status,mode,snapshot,createdAt,finishedAt) VALUES(?,?,?,?,?,?,?,?)",
+  ).run(runId, workspaceId, sessionId, "finished", "live", "{}", createdAt, finishedAt);
+  return runId;
+}
+
 // ---- 情况 1：老会话，未迁移 ----
 test("老会话未迁移（storagePath、migratedAt 都为空）：只读 messages 表", async () => {
   const sessionId = id("sess");
@@ -328,4 +342,106 @@ test("历经运行时切换（两边数据不同、未打迁移标记）：合�
       `第 ${i} 条的 createdAt 应不小于前一条：${JSON.stringify(messages)}`,
     );
   }
+});
+
+// ---- Task 17e：迁移后所有消息的时间戳变成迁移执行时刻 ----
+//
+// jsonlMessages() 此前无条件读 e.timestamp（entry 层，Core 用 idGenerator.next()
+// 生成的写入时刻），而不是 e.message.timestamp（消息自身携带的原始时间）。对已
+// 迁移会话（migratedAt 非空）而言，entry 是被 scripts/migrate-sessions.ts 在迁移
+// 那一刻写入的，e.timestamp 因而全部约等于"迁移执行的那一刻"，不是消息真实发生
+// 的时间；同时 runIdForTimestamp() 拿着这个错误的时间去匹配 runs 表的区间，必然
+// 落在区间外，退化成"这条消息发生前最近一次开始的运行"（甚至更晚的运行，只要它
+// 的 createdAt 仍早于迁移执行时刻）或空串。
+//
+// 下面构造一个"消息真实发生时间"远早于"条目写入时刻"的场景（用 replayIntoJsonl
+// 模拟迁移脚本的效果，而不是真的跑 scripts/migrate-sessions.ts），并且故意造两个
+// 历史运行区间——只有 run1 覆盖消息的真实发生时间，run2 更晚但仍早于"现在"——
+// 这样"错误地退化成最近一次运行"和"正确关联回 run1"两种结果是可区分的，不会
+// 因为凑巧只有一个候选运行而看不出差异。
+
+/** 构造迁移场景：session + 两个历史运行区间（只有 run1 覆盖消息真实发生时间）+
+ * 一条已经"迁移"进 JSONL 的消息（messages 表和 JSONL 里是同一条数据，
+ * migratedAt 已标记）。 */
+async function setupMigratedSessionWithRuns() {
+  const sessionId = id("sess");
+  insertSessionRow(sessionId);
+  const T0 = now() - 500_000; // 明显早于"现在"（也就是下面 replayIntoJsonl 的写入时刻）
+  const run1Id = insertRun(sessionId, T0, T0 + 1_000);
+  const run2Id = insertRun(sessionId, T0 + 50_000, T0 + 51_000);
+  const originalTs = T0 + 500; // 落在 run1 的 [T0, T0+1000] 区间内，不落在 run2 区间
+  const message = agentMessageFor("assistant", "老消息，原始时间应保留", originalTs);
+  db.prepare("INSERT INTO messages VALUES(?,?,?,?,?,?,?,?)").run(
+    id("msg"),
+    workspaceId,
+    sessionId,
+    run1Id,
+    "assistant",
+    messageText(message),
+    JSON.stringify(message),
+    originalTs,
+  );
+  await replayIntoJsonl(sessionId, null, message);
+  markMigrated(sessionId);
+  return { sessionId, run1Id, run2Id, originalTs, T0 };
+}
+
+test("迁移场景：GET /sessions/:id 返回的 createdAt 是原始消息时间，不是迁移写入 JSONL 那一刻", async () => {
+  const { sessionId, originalTs } = await setupMigratedSessionWithRuns();
+
+  const res = await request(`/sessions/${sessionId}`);
+  assert.equal(res.status, 200, JSON.stringify(res.result));
+  const messages = res.result.messages;
+  assert.equal(messages.length, 1, JSON.stringify(messages));
+  assert.equal(
+    messages[0].createdAt,
+    originalTs,
+    `createdAt 应该等于原始消息时间 ${originalTs}，而不是迁移把这条消息写入 JSONL ` +
+      `那一刻的时间戳。实际拿到：${messages[0].createdAt}`,
+  );
+  assert.ok(
+    messages[0].createdAt < now() - 100_000,
+    "这条消息本来就发生在很久以前（比现在早 50 万毫秒），createdAt 理应明显早于" +
+      `当前时间；如果接近当前时间，说明读到的是写入时刻而不是原始时间。实际：${messages[0].createdAt}，` +
+      `当前：${now()}`,
+  );
+});
+
+test("迁移场景：runId 应根据原始消息时间正确关联回归属的运行，而不是退化成更晚的运行或空串", async () => {
+  const { sessionId, run1Id, run2Id } = await setupMigratedSessionWithRuns();
+
+  const res = await request(`/sessions/${sessionId}`);
+  assert.equal(res.status, 200, JSON.stringify(res.result));
+  const messages = res.result.messages;
+  assert.equal(messages.length, 1, JSON.stringify(messages));
+  assert.equal(
+    messages[0].runId,
+    run1Id,
+    `runId 应该是消息真实发生时间落在的那次运行（run1=${run1Id}），而不是退化成` +
+      `更晚但仍早于"现在"的另一次运行（run2=${run2Id}）或空串。实际拿到：` +
+      `${JSON.stringify(messages[0].runId)}`,
+  );
+});
+
+test("正常场景不回归：新运行时正常跑出来的会话（未迁移），createdAt 仍然是消息自身的时间戳", async () => {
+  const sessionId = id("sess");
+  insertSessionRow(sessionId);
+  const ts = now() - 37; // 与"写入时刻"故意错开一点，用来分辨读到的到底是哪一个 timestamp
+  const message = agentMessageFor("user", "刚跑出来的会话消息", ts);
+  const session = await openSessionStore(ctx, sessionId);
+  let branch = await session.branch("main", BACKGROUND_CONTEXT as any);
+  if (!branch)
+    branch = await session.createBranch("main", null, BACKGROUND_CONTEXT as any);
+  await branch.appendMessage(message as any, BACKGROUND_CONTEXT as any);
+
+  const res = await request(`/sessions/${sessionId}`);
+  assert.equal(res.status, 200, JSON.stringify(res.result));
+  const messages = res.result.messages;
+  assert.equal(messages.length, 1, JSON.stringify(messages));
+  assert.equal(
+    messages[0].createdAt,
+    ts,
+    `新运行时正常写入（未迁移）的会话，createdAt 也应该等于消息自身的时间戳 ${ts}，` +
+      `而不是条目写入那一刻的时间戳。实际拿到：${messages[0].createdAt}`,
+  );
 });

@@ -250,14 +250,26 @@ async function jsonlMessages(
   );
   return entries
     .filter((e: any) => e.type === "message")
-    .map((e: any) => ({
-      id: e.id,
-      role: e.message.role,
-      content: messageText(e.message),
-      data: e.message,
-      runId: runIdForTimestamp(runs, e.timestamp),
-      createdAt: e.timestamp,
-    }));
+    .map((e: any) => {
+      // Task 17e 修复：e.timestamp 是这条 Entry 写入 JSONL 那一刻的时间戳（Core
+      // 的 appendToBranch() 用不带参数的 idGenerator.next() 生成，见
+      // pi-agent-core session.js），对正常运行时产生的消息而言两者几乎相同（消息
+      // 构造和落盘在同一次调用里），但对 scripts/migrate-sessions.ts 迁移过来的
+      // 历史消息而言，e.timestamp 全部约等于"迁移脚本执行的那一刻"，与消息真实
+      // 发生的时间无关——会导致 createdAt 集体失真，也会让下面 runIdForTimestamp
+      // 按错误的时间点去匹配 runs 表的区间，必然失配。消息真实发生的时间完整保留
+      // 在 e.message.timestamp 里（AgentMessage 自身携带的时间戳），优先读它；
+      // 只有极少数消息类型缺失这个字段时才回退到 e.timestamp，避免变成 undefined。
+      const ts = e.message?.timestamp ?? e.timestamp;
+      return {
+        id: e.id,
+        role: e.message.role,
+        content: messageText(e.message),
+        data: e.message,
+        runId: runIdForTimestamp(runs, ts),
+        createdAt: ts,
+      };
+    });
 }
 
 function workspaceData(ctx: Context) {

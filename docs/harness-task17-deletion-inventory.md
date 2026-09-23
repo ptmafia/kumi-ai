@@ -77,9 +77,10 @@ server/api.ts             ← createRun, testProvider, openrouterModels, safeErr
 > 后果接上本仓库另一份文档里的限制 A：工具执行到一半被硬杀 → lane 状态留在 JSONL
 > →下次用户发消息触发 `resume()` → **那个工具被重跑一遍**。
 >
-> 需要的工具函数都已经存在，缺的只是在 `index.ts` 里接上：
-> `concurrency.ts` 导出了 `harnessRuns` 和 `abortRunCascade(runId)`，
-> `approval.ts` 导出了 `forceRejectPendingApprovals`。
+> **这一半已经做完了**：`stop()` 现在调用 `drainHarnessRuns()`，面向 `harnessRuns`
+> 发信号并等待落定。所以 `liveRuns` 那个循环可以放心删除，不会带走停机能力。
+>
+> **顺序依赖**：改停机逻辑必须在删 `liveRuns` 之前——现在这个前提已经满足。
 
 ---
 
@@ -124,6 +125,24 @@ grep -rn "db\.prepare\|db\.exec" --include="*.ts" server | wc -l
    ```
    我盘点依赖时正是在这里差点翻车：写的正则只匹配静态 `import {...} from`，
    `server/studio/` 下恰好全是静态的所以结论没错，`server/index.ts` 那处却被整个跳过。
+
+   **指向 `runtime` 的动态 import 共 10 处**（静态 import 另有 10 处），
+   删除时每一处都要单独决定是保留、搬迁，还是连同调用点一起删：
+
+   | 位置 | 引用的符号 |
+   |---|---|
+   | `server/index.ts:16` | `liveRuns` |
+   | `tests/unit.test.ts:8` | `packMemories` |
+   | `tests/unit.test.ts:49` | `modelFor` |
+   | `tests/unit.test.ts:105` | `checkLineage`, `MAX_AGENT_DEPTH` |
+   | `tests/unit.test.ts:126` | `streamOptionsFor` |
+   | `tests/unit.test.ts:213` | `searchMemories` |
+   | `tests/studio-wiring.test.ts:25` | `liveRuns` |
+   | `tests/studio-harness.test.ts:18` | `buildSystemPrompt` |
+   | `tests/integration.test.ts:18` | `liveRuns`, `repairTranscript` |
+   | `tests/studio-tools.test.ts:37` | `liveRuns` |
+
+   `liveRuns` 出现 4 次最值得注意。
 2. `npm test` —— 基线 268 passed / 0 failed / 2 skipped（2 skipped 需要 playwright）
 3. 测试文件里引用旧符号的地方要一并处理：`tests/runtime-parity.test.ts` 整个文件的
    存在意义就是比对新旧两条路径，旧路径删除后它**应当整体删除**，而不是改到能过

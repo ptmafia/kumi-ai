@@ -26,7 +26,8 @@ import {
   stream as anthropicStream,
   streamSimple as anthropicStreamSimple,
 } from "@earendil-works/pi-ai/api/anthropic-messages";
-import { modelFor, withMandatoryReasoningRetry } from "../runtime";
+import { modelFor } from "../runtime";
+import { withMandatoryReasoningRetry } from "./model-retry";
 import { resources, resourceSecret, type Context } from "../store";
 import { safeFetch } from "../network";
 import type { Resource } from "../../shared/types";

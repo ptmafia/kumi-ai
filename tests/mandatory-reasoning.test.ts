@@ -33,13 +33,11 @@ process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-studio-reasoning-"));
 const { AssistantMessageEventStream } = await import(
   "@earendil-works/pi-ai/utils/event-stream"
 );
-const {
-  isMandatoryReasoningError,
-  withMandatoryReasoningRetry,
-  streamFor,
-  modelFor,
-  streamOptionsFor,
-} = await import("../server/runtime");
+const { isMandatoryReasoningError, withMandatoryReasoningRetry } =
+  await import("../server/studio/model-retry");
+const { streamFor, modelFor, streamOptionsFor } = await import(
+  "../server/runtime"
+);
 
 const MANDATORY_MESSAGE =
   '400: {"message":"Reasoning is mandatory for this endpoint and cannot be disabled.","code":400,"metadata":{"provider_name":null}}';

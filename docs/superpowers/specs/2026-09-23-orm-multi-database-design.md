@@ -214,6 +214,37 @@ if (!s) fail(404, "会话不存在");   // 永远不触发 —— Promise 恒为
 
 先 `server/db/` 与 `store.ts`（持久层自身），再按依赖顺序推 `auth.ts` → `oauth.ts` → `studio/*` → `api.ts` → `runtime.ts`，最后测试夹具。每步保持 `npm run check` 绿。
 
+### 6.3 事务语义在三方言下不等价（check-then-act 必须显式加固）
+
+`transaction()` 现在发的是 `BEGIN IMMEDIATE`——sqlite 专有的「开事务即抢写锁」。它在
+pg 和 mysql **没有等价物**，TypeORM 的 `dataSource.transaction()` 发的是普通 `BEGIN`。
+
+更关键的是第二层保护会随异步化一起消失：**同步执行时 JS 事件循环整个被阻塞，事务块内
+的多条语句根本无法与其他请求交错**。改成 async 回调后，块内每个 `await` 都是一个调度
+点，交错成为可能，此时只剩数据库自身的隔离级别兜底（pg 默认 READ COMMITTED，mysql 默认
+REPEATABLE READ，sqlite 是 SERIALIZABLE）。
+
+6 个 `transaction()` 调用点分两类：
+
+| 调用点 | 模式 | 异步化后 |
+|---|---|---|
+| `runtime.ts:520`、`studio/wiring.ts:367` | `UPDATE ... WHERE activeRun IS NULL` + 检查影响行数 | **安全**。原子性来自单条 UPDATE 语句本身，与事件循环无关，三方言一致 |
+| `api.ts:564`、`seed.ts:35` | 纯写入（DELETE / INSERT） | **安全**。无读后判断 |
+| **`auth.ts:128`** | `SELECT COUNT(*)` → 判 → `SELECT ... WHERE email=?` → 判 → `INSERT` | **不安全**，见下 |
+| **`api.ts:388`** | `SELECT id FROM users WHERE email=?` → 判 → 条件 `INSERT` | **不安全**，见下 |
+
+后两处是 **check-then-act**：并发下两个事务可能都读到「邮箱不存在」而双双 INSERT。
+`users.email UNIQUE` 会兜住数据正确性，但错误形态从干净的 `409 此邮箱已注册` 退化成
+未捕获的约束冲突异常，返回 500。
+
+**加固方式**：依赖唯一约束而非先读后判——捕获唯一键冲突并映射回原有的 409 与中文提示。
+不用 `SELECT ... FOR UPDATE`，因为 sqlite 不支持该语法，会重新引入方言分支。
+
+`server/index.ts:42` 启动时的 `UPDATE sessions SET activeRun=NULL WHERE activeRun IS
+NOT NULL`（崩溃恢复清理）是单条语句，不受影响。
+
+---
+
 ---
 
 ## 7. 存量数据迁移
@@ -270,6 +301,7 @@ TEST_DB=mysql npm test  # 需新起 mysql:8 容器
 | `messages` / `audit` 重建时数据丢失 | **高** | 单事务 + 执行前自动备份；`seq` 继承 `rowid` 有专项测试 |
 | TypeORM 列类型映射与预期不符 | 中 | 同 §4.3，最先证伪 |
 | 改动面过大（~220 处调用点）导致长时间半成品状态 | 中 | §6.2 的分步顺序，每步保持 `npm run check` 绿 |
+| 异步化后 check-then-act 事务失去事件循环保护 | **高**（并发注册返回 500 而非 409） | §6.3，改为依赖唯一约束 + 冲突映射回 409 |
 | `idempotency.key` 超 255 在 mysql 报错 | 中 | §4.2，超长一律返回 400 拒绝，不截断 |
 
 **主要取舍**：接受 ~220 处调用点的异步化改造成本，换取三数据库支持。没有更省的路径——同步/异步的鸿沟是驱动层面的，不能靠适配绕开；唯一的「省事」方案是 worker 线程 + `Atomics.wait` 把异步包成同步，那会阻塞事件循环并卡死 SSE 流，明确排除。
@@ -283,6 +315,6 @@ TEST_DB=mysql npm test  # 需新起 mysql:8 容器
 | 0 | mysql 容器就位；实测 TypeORM 三方言列类型映射（§4.3） | 大字段映射假设被证实或修正 |
 | 1 | `server/db/`：config、15 张 EntitySchema、data-source、基线 migration | 三方言均能从零建表 |
 | 2 | `store.ts` 换 TypeORM 并异步化 | `npm run check` 绿 |
-| 3 | `auth.ts` / `oauth.ts` / `studio/*` / `api.ts` / `runtime.ts` 加 `await`；§6.1 清单核对 | `npm run check` 绿 |
+| 3 | `auth.ts` / `oauth.ts` / `studio/*` / `api.ts` / `runtime.ts` 加 `await`；§6.1 清单核对；§6.3 两处 check-then-act 加固 | `npm run check` 绿；并发注册返回 409 有测试覆盖 |
 | 4 | `messages` / `audit` 的 `seq` 改造 + 存量 sqlite 重建迁移 | 存量库迁移后顺序与内容一致 |
 | 5 | 测试夹具层 + 三方言参数化 | 三方言全量测试均绿 |

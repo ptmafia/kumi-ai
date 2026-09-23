@@ -21,6 +21,7 @@ import {
   Menu,
   Search,
   Sparkles,
+  FileCode,
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -59,6 +60,8 @@ import {
 } from "@/components/ui/message-scroller";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { cn } from "@/lib/utils";
+import { detectArtifact } from "@/lib/artifact";
+import ArtifactPanel from "./ArtifactPanel";
 import {
   Button,
   Pick,
@@ -142,7 +145,11 @@ export default function Conversations({
     [alwaysAllow, setAlwaysAllow] = useState<Record<string, boolean>>({}),
     [activeTools, setActiveTools] = useState<Record<string, any>>({}),
     [error, setError] = useState(""),
-    [notes, setNotes] = useState<string[]>([]);
+    [notes, setNotes] = useState<string[]>([]),
+    [openArtifact, setOpenArtifact] = useState<{
+      title: string;
+      content: string;
+    } | null>(null);
   const canEdit = data.workspace.role !== "viewer";
   const agent = data.resources.find((r) => r.id === session?.agentId);
   const needle = query.trim().toLowerCase();
@@ -745,11 +752,38 @@ export default function Conversations({
                                 </BubbleContent>
                               </Bubble>
                             ) : (
-                              <div className="markdown">
-                                <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                                  {m.content}
-                                </ReactMarkdown>
-                              </div>
+                              <>
+                                <div className="markdown">
+                                  <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                                    {m.content}
+                                  </ReactMarkdown>
+                                </div>
+                                {(() => {
+                                  // 只在消息落库后识别。流式过程中半截 HTML 会
+                                  // 反复触发渲染，等完整内容到位再判定。
+                                  const art = detectArtifact(m.content);
+                                  if (!art) return null;
+                                  return (
+                                    <button
+                                      type="button"
+                                      className="artifact-card"
+                                      onClick={() => setOpenArtifact(art)}
+                                    >
+                                      <FileCode size={16} />
+                                      <span className="artifact-card-title">
+                                        {art.title}
+                                      </span>
+                                      <span className="artifact-card-meta">
+                                        HTML ·{" "}
+                                        {Math.ceil(art.content.length / 1024)} KB
+                                      </span>
+                                      <span className="artifact-card-open">
+                                        打开
+                                      </span>
+                                    </button>
+                                  );
+                                })()}
+                              </>
                             )}
                           </MessageContent>
                         </Message>
@@ -1029,6 +1063,13 @@ export default function Conversations({
                 )}
               </div>
             </div>
+          )}
+          {openArtifact && (
+            <ArtifactPanel
+              title={openArtifact.title}
+              content={openArtifact.content}
+              onClose={() => setOpenArtifact(null)}
+            />
           )}
         </section>
       </div>

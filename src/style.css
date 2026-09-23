@@ -1976,3 +1976,45 @@ div[class*="ptx-bg-sidebar"][class*="ptx-h-full"][class*="ptx-flex-col"] {
 .page {
   position: relative;
 }
+
+/* 消息流里的 artifact 卡片：一行，点开才看内容 */
+.artifact-card {
+  margin-top: 10px;
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+  text-align: left;
+  font-size: 13px;
+  line-height: 20px;
+  transition:
+    border-color 0.12s,
+    background 0.12s;
+}
+.artifact-card:hover {
+  border-color: rgb(16 28 31 / 0.2);
+  background: rgb(16 28 31 / 0.02);
+}
+.artifact-card-title {
+  font-weight: 500;
+  color: var(--foreground);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.artifact-card-meta {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--subtle-foreground);
+}
+.artifact-card-open {
+  margin-left: auto;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted-foreground);
+}

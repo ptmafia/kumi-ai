@@ -168,7 +168,7 @@ export default function App() {
             className="workspace-button"
             onClick={() => setWorkspaceOpen(true)}
           >
-            <Layers size={19} />
+            <Layers size={16} />
             <div>
               <strong>{data.workspace.name}</strong>
               <small>
@@ -183,7 +183,7 @@ export default function App() {
             <ChevronDown size={14} className="ml-auto" />
           </button>
         </SidebarHeader>
-        <SidebarContent className="px-3">
+        <SidebarContent className="app-nav">
           <div className="nav-label">工作台</div>
           <SidebarMenu>
             {nav.map((n) => (
@@ -196,7 +196,7 @@ export default function App() {
                 }
                 onClick={() => navigate(n.key)}
               >
-                <n.icon size={18} />
+                <n.icon size={16} />
                 <span>{n.label}</span>
                 {n.key === "agents" && (
                   <span className="nav-count">
@@ -212,7 +212,7 @@ export default function App() {
               active={view === "settings"}
               onClick={() => navigate("settings")}
             >
-              <SettingsIcon size={18} />
+              <SettingsIcon size={16} />
               模型与设置
             </NavigationButton>
           </SidebarMenu>
@@ -232,7 +232,7 @@ export default function App() {
             <Button
               variant="ghost"
               size="icon-sm"
-              className="ml-auto"
+              className="app-signout"
               aria-label="退出登录"
               onClick={async () => {
                 await post("/auth/logout");
@@ -403,7 +403,10 @@ function NavigationButton({
     <SidebarMenuItem>
       <SidebarMenuButton
         isActive={active}
-        className="h-11 px-3 gap-3"
+        // 导航项按同类工具的密度：36px 行高、13px、500 字重。
+        // 内边距走 .app-nav-item（见 style.css）：库的 ptx- reset 会把
+        // 这里传的 px-* 清零，只有类名本身留得住。
+        className="app-nav-item h-9 gap-2.5 text-xs font-medium"
         onClick={() => {
           onClick();
           setOpenMobile(false);

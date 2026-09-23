@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   Bot,
   Plus,
@@ -55,6 +55,7 @@ import {
   MessageScrollerContent,
   MessageScrollerItem,
   MessageScrollerButton,
+  useMessageScroller,
 } from "@/components/ui/message-scroller";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { cn } from "@/lib/utils";
@@ -70,6 +71,39 @@ import {
 } from "./common";
 import { api, post, patch, del, download, workspaceId } from "@/api";
 import type { Bootstrap, ChatMessage, Run, Session } from "../../shared/types";
+/**
+ * 流式输出时跟随滚动到底部。
+ *
+ * 库的 MessageScrollerViewport 自带一套 ResizeObserver 贴底逻辑，但它有竞态：
+ * 内容变高的那一帧，浏览器先派发 scroll 事件触发库的 measure()，此时新内容
+ * 已撑高 scrollHeight 而 scrollTop 还没动，于是算出「距底部 314px」把
+ * stickToEnd 置为 false；随后 ResizeObserver 回调读到 false 就不再贴底——
+ * 一旦失手，整轮流式输出都不会再跟随（实测：内容从 593 涨到 907，scrollTop
+ * 始终是 0）。
+ *
+ * 这里自己维护"是否跟随"：只有用户主动上滚离开底部才停下，内容变化一律贴底。
+ * 阈值放宽到 64px，避免流式过程中的一两像素抖动误判成"用户想往上看"。
+ */
+function StickToBottom() {
+  const { viewportRef } = useMessageScroller();
+  const stick = useRef(true);
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const onScroll = () => {
+      stick.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 64;
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => el.removeEventListener("scroll", onScroll);
+  }, [viewportRef]);
+  // 无依赖数组：每次渲染后都检查一遍，流式的每个 token 都会走到这里
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (el && stick.current) el.scrollTop = el.scrollHeight;
+  });
+  return null;
+}
+
 export default function Conversations({
   data,
   sessionId,
@@ -654,9 +688,21 @@ export default function Conversations({
                           <CollapsibleTrigger className="group flex w-full items-center gap-2 px-3 py-2.5 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
                             <Wrench size={13} />
                             <span>{toolLabel(m.data.toolName)}</span>
-                            <span className="tool-event-status">
-                              {m.data.isError ? "失败 / 被阻止" : "已完成"}
-                            </span>
+                            {/* 成功是默认预期，不值得占一个文字标签——一个次要色
+                                的勾就够了（保留 aria-label 给读屏）。失败才需要
+                                文字 + 警示色把注意力拉过来。 */}
+                            {m.data.isError ? (
+                              <span className="tool-event-status is-error">
+                                <AlertTriangle size={12} />
+                                失败
+                              </span>
+                            ) : (
+                              <Check
+                                size={13}
+                                className="tool-event-done"
+                                aria-label="已完成"
+                              />
+                            )}
                             <ChevronRight
                               size={13}
                               className="transition-transform group-data-[state=open]:rotate-90"
@@ -861,6 +907,7 @@ export default function Conversations({
                       <Notice variant="destructive">{error}</Notice>
                     </MessageScrollerItem>
                   )}
+                  <StickToBottom />
                 </MessageScrollerContent>
               </MessageScrollerViewport>
               <MessageScrollerButton label="回到底部" />

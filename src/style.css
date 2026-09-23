@@ -131,7 +131,12 @@
 body {
   margin: 0;
   font-family: var(--font-sans);
-  font-size: 16px;
+  /* 正文基准是 14/20，不是 16/24。16px 在这套字阶里是「区块标题」档，
+     把它当默认值会让每一处没显式指定字号的文字都高出一档——外壳此前
+     就是这么整体偏大的。同类工具实测主导字号：Vercel 14/20、
+     Supabase 13/19。 */
+  font-size: 14px;
+  line-height: 20px;
   background: var(--background);
   color: var(--foreground);
 }
@@ -176,38 +181,75 @@ h3,
 p {
   margin-top: 0;
 }
+/* ── 应用外壳的排版 ──────────────────────────────────────────
+   设计稿只画了四块内容画板，没画外壳，于是 Task 4 删掉观感之后，外壳的
+   每一处文字都退回 body 的 16px：logo、工作空间名、导航分组标题、页脚、
+   用户名、面包屑全是 16px。实测 1440×900 首屏 11 个 16px 文本节点全在
+   外壳里，内容区一个都没有——这就是"整体偏大偏松"的来源，而不是设计稿
+   本身的取值有问题。
+
+   档位向同类开发者工具看齐（同一把尺子实测：Vercel Docs 主导 14/20、
+   Supabase Docs 13/19，而我们是 16/24）：
+     正文/主要标识 14/20 · 次要与导航项 13/20 · 标签与辅助 12/16
+   小字号下用 500 字重撑可读性，而不是靠加大字号。 */
 .brand {
   display: flex;
   align-items: center;
-  gap: 11px;
-  padding: 27px 22px 30px;
+  gap: 10px;
+  padding: 14px 12px 10px;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
 }
 .brandmark {
-  width: 34px;
-  height: 34px;
+  width: 28px;
+  height: 28px;
   display: grid;
   place-items: center;
   font-family: Georgia, serif;
   flex-shrink: 0;
 }
+/* "AGENT WORKSPACE" 是标签，不是正文 */
 .brand small {
   display: block;
-  margin-top: 2px;
+  margin-top: 1px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 400;
+  color: var(--subtle-foreground);
 }
+/* 分组标题此前 16px，比它底下的导航项（14px）还大，层级是反的 */
 .nav-label {
-  margin: 18px 14px 10px;
+  margin: 14px 12px 4px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--subtle-foreground);
 }
 .nav-count {
   margin-left: auto;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--subtle-foreground);
 }
 .workspace-button {
-  margin: 0 14px 15px;
-  width: calc(100% - 28px);
+  margin: 0 12px 10px;
+  width: calc(100% - 24px);
   display: flex;
-  gap: 10px;
+  gap: 8px;
   align-items: center;
   text-align: left;
-  padding: 11px;
+  padding: 8px;
+}
+.workspace-button strong {
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+}
+.workspace-button small {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--subtle-foreground);
 }
 .workspace-button strong {
   display: block;
@@ -220,14 +262,28 @@ p {
   display: block;
   margin-top: 4px;
 }
+/* 侧栏页脚是一句说明文字，此前 16px 两行，是整屏最大的正文块之一 */
 .side-footer {
-  padding: 18px 20px;
+  padding: 10px 14px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--subtle-foreground);
 }
 .side-user {
   display: flex;
-  gap: 9px;
+  gap: 8px;
   align-items: center;
-  padding: 15px 19px;
+  padding: 10px 14px;
+}
+.side-user strong {
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+}
+.side-user small {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--subtle-foreground);
 }
 .side-user strong {
   display: block;
@@ -250,6 +306,22 @@ p {
   font-weight: 500;
   gap: 4px;
 }
+/* 徽章底色统一到设计稿的取值。库的中性徽章用 rgba(135,141,143,.2)（偏冷的
+   灰），而界面其它地方的"中性次级底"是 rgb(16 28 31 / .08)——同一个语义在
+   同一屏里出现两个不同的值，是多出来的那一层面。语义色同理：设计稿是 10%
+   底，库是 20%。 */
+[class*="ptx-rounded-full"][class*="ptx-px-[10px]"][class*="ptx-bg-neutral-subtler"] {
+  background: var(--accent);
+}
+[class*="ptx-rounded-full"][class*="ptx-px-[10px]"][class*="ptx-bg-positive-subtler"] {
+  background: color-mix(in srgb, var(--chart-1) 10%, transparent);
+}
+[class*="ptx-rounded-full"][class*="ptx-px-[10px]"][class*="ptx-bg-warning-subtler"] {
+  background: color-mix(in srgb, var(--chart-3) 12%, transparent);
+}
+[class*="ptx-rounded-full"][class*="ptx-px-[10px]"][class*="ptx-bg-danger-subtler"] {
+  background: color-mix(in srgb, var(--destructive) 10%, transparent);
+}
 /* 全局导航栏的面：库 Sidebar 的底色来自它私有的 --ptx-sidebar（白），而
    --ptx-* 命名空间业务侧不允许占用（只有 --ptx-host-* 开放，且没有颜色项），
    所以只能用选择器覆盖。三段属性选择器是为了打平库 `.ptx-bg-sidebar` 的
@@ -262,11 +334,11 @@ div[class*="ptx-bg-sidebar"][class*="ptx-h-full"][class*="ptx-flex-col"] {
   border-right: 1px solid var(--border);
 }
 .topbar {
-  height: 72px;
+  height: 52px;
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 0 34px;
+  padding: 0 20px;
   position: sticky;
   top: 0;
   z-index: 15;
@@ -274,7 +346,14 @@ div[class*="ptx-bg-sidebar"][class*="ptx-h-full"][class*="ptx-flex-col"] {
 .breadcrumb {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--subtle-foreground);
+}
+.breadcrumb strong {
+  font-weight: 600;
+  color: var(--foreground);
 }
 .topbar-right {
   margin-left: auto;
@@ -283,11 +362,16 @@ div[class*="ptx-bg-sidebar"][class*="ptx-h-full"][class*="ptx-flex-col"] {
   gap: 14px;
 }
 .workspace-pill {
-  padding: 5px 10px;
+  padding: 0 8px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted-foreground);
 }
 .avatar {
-  width: 31px;
-  height: 31px;
+  width: 24px;
+  height: 24px;
+  font-size: 12px;
+  font-weight: 500;
   display: grid;
   place-items: center;
   flex-shrink: 0;
@@ -301,7 +385,7 @@ div[class*="ptx-bg-sidebar"][class*="ptx-h-full"][class*="ptx-flex-col"] {
      ~200px of dead top padding on the shorter main screens). Horizontal
      centering only. */
   margin: 0 auto;
-  padding: 36px 38px 42px;
+  padding: 24px 24px 32px;
   width: 100%;
 }
 .page-title {
@@ -309,7 +393,7 @@ div[class*="ptx-bg-sidebar"][class*="ptx-h-full"][class*="ptx-flex-col"] {
   gap: 16px;
   align-items: flex-start;
   justify-content: space-between;
-  margin-bottom: 27px;
+  margin-bottom: 20px;
 }
 .page-title h1 {
   margin: 0 0 8px;
@@ -778,8 +862,8 @@ div[class*="ptx-bg-sidebar"][class*="ptx-h-full"][class*="ptx-flex-col"] {
 .resource-row {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 14px 16px;
+  gap: 12px;
+  padding: 12px 14px;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--card);
@@ -788,7 +872,7 @@ div[class*="ptx-bg-sidebar"][class*="ptx-h-full"][class*="ptx-flex-col"] {
     background 0.12s;
 }
 .resource-row + .resource-row {
-  margin-top: 10px;
+  margin-top: 8px;
 }
 .resource-row:hover {
   border-color: rgb(16 28 31 / 0.2);
@@ -799,7 +883,7 @@ div[class*="ptx-bg-sidebar"][class*="ptx-h-full"][class*="ptx-flex-col"] {
   min-width: 0;
 }
 .resource-info h3 {
-  margin: 0 0 4px;
+  margin: 0 0 2px;
   overflow-wrap: anywhere;
   font-size: 14px;
   line-height: 20px;
@@ -813,7 +897,7 @@ div[class*="ptx-bg-sidebar"][class*="ptx-h-full"][class*="ptx-flex-col"] {
   color: var(--muted-foreground);
 }
 .resource-info .tags {
-  margin-top: 6px;
+  margin-top: 5px;
 }
 .resource-mark {
   width: 36px;
@@ -1093,17 +1177,25 @@ div[class*="ptx-bg-sidebar"][class*="ptx-h-full"][class*="ptx-flex-col"] {
 .markdown {
   overflow-wrap: anywhere;
 }
+/* 首尾不留多余外边距，否则每条消息的上下都会多出一截空白，消息之间的
+   节奏就不受消息流自己的 gap 控制了。 */
+.markdown > *:first-child {
+  margin-top: 0;
+}
+.markdown > *:last-child {
+  margin-bottom: 0;
+}
 /* 设计稿的 Agent 正文是 14/22；Tailwind Preflight 把 h1..h6 重置成
    font-size/weight: inherit，所以回复里的 Markdown 小标题此前与正文
    完全同字号同字重，读不出层级。 */
 .markdown p {
-  margin: 0 0 13px;
+  margin: 0 0 12px;
   line-height: 22px;
 }
 .markdown h1,
 .markdown h2,
 .markdown h3 {
-  margin: 19px 0 10px;
+  margin: 20px 0 8px;
   font-size: 14px;
   line-height: 20px;
   font-weight: 600;
@@ -1119,29 +1211,105 @@ div[class*="ptx-bg-sidebar"][class*="ptx-h-full"][class*="ptx-flex-col"] {
 .markdown ul,
 .markdown ol {
   padding-left: 22px;
-  margin: 8px 0 16px;
+  margin: 8px 0 12px;
   list-style: revert;
 }
+/* Agent 回复里的代码块与行内代码：此前只有 padding，没有底色也没有圆角，
+   与正文完全混在一起。规格取设计稿审批卡里的参数块（次级面 + 8px 圆角 +
+   12/18 等宽）。 */
 .markdown pre {
-  padding: 14px;
+  padding: 12px;
   overflow: auto;
-  margin: 10px 0;
+  margin: 12px 0;
+  background: var(--muted);
+  border-radius: 8px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 18px;
+}
+.markdown pre code {
+  padding: 0;
+  background: none;
+  font-size: inherit;
 }
 .markdown code {
   font-family: var(--font-mono);
-  padding: 2px 4px;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: var(--accent);
+  font-size: 12px;
 }
+/* 表格此前是浏览器默认样式：无边框、表头 700 字重且居中、数据左对齐，
+   所以一张表里两种对齐、没有任何分隔线。表头改左对齐（markdown 源码若用
+   |---:| 指定了对齐，remark-gfm 生成的 inline style 仍会覆盖这里）。 */
 .markdown table {
   display: block;
   overflow: auto;
   margin: 12px 0;
+  border-collapse: collapse;
+  font-size: 13px;
+  line-height: 20px;
 }
-.markdown th,
+.markdown thead {
+  border-bottom: 1px solid var(--border);
+}
+.markdown th {
+  padding: 6px 24px 6px 0;
+  text-align: left;
+  font-weight: 500;
+  color: var(--subtle-foreground);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}
 .markdown td {
-  padding: 8px 12px;
+  padding: 7px 24px 7px 0;
+  border-bottom: 1px solid var(--border);
+}
+.markdown tbody tr:last-child td {
+  border-bottom: none;
+}
+.markdown blockquote {
+  margin: 10px 0;
+  padding: 2px 0 2px 12px;
+  border-left: 2px solid var(--border);
+  color: var(--muted-foreground);
+}
+.markdown hr {
+  margin: 16px 0;
+  border: none;
+  border-top: 1px solid var(--border);
 }
 .markdown a {
   text-decoration: underline;
+  color: var(--foreground);
+}
+/* ⚠️ 库的样式表里有一条 **无 layer** 的 reset：
+     [class^="ptx-"], [class*=" ptx-"] { margin: 0; padding: 0 }
+   按 CSS 层叠层规范，无 layer 的规则胜过任何 @layer 里的规则，与特异性
+   无关——而 Tailwind 的外边距与内边距工具类都在 @layer utilities 里。所以
+   给任何库组件传的间距类都会被它静默清零，className 看着写了却不生效。
+   design-lint 的第 4 条只拦 text/font/bg/rounded/shadow/border-color 六类，
+   margin/padding 是它的盲区，这类失效一直没被发现。
+
+   实测后果：消息流容器的 mx-auto 失效，760px 的内容贴着对话区左边缘，与
+   同样 760px 却真正居中的输入区差了 362px（2000px 视口下）。凡是库组件需要
+   的间距，都必须像下面这样用普通规则补，不能指望 className。 */
+[data-slot="message-scroller-content"] {
+  margin-inline: auto;
+  padding: 24px 30px;
+}
+/* 同一个坑的其余几处：这些间距原本写成传给库组件的 Tailwind 类，全部被上面
+   那条 reset 清零了——导航项的选中块因此通栏贴边、退出按钮的 ml-auto 失效
+   而紧跟在用户名后面。类名本身不受影响，所以改用语义类名在这里供给。 */
+.app-nav {
+  padding-inline: 12px;
+}
+.app-nav-item {
+  padding-inline: 10px;
+}
+.side-user .app-signout {
+  margin-left: auto;
 }
 /* 库的 MessageHeader 把发言人与时间戳压成同一档（13/500 的同一个灰），
    设计稿是两档：名字 13/600 强调色，时间 12/16 次要色。库组件不吃外部的
@@ -1178,7 +1346,7 @@ div[class*="ptx-bg-sidebar"][class*="ptx-h-full"][class*="ptx-flex-col"] {
   align-self: flex-start;
 }
 .tool-event {
-  margin: 8px 0 14px;
+  margin: 0;
   overflow: hidden;
   /* B6: Collapsible/CollapsibleTrigger are library components, and the
      library ignores appearance className overrides on its own components
@@ -1208,9 +1376,25 @@ div[class*="ptx-bg-sidebar"][class*="ptx-h-full"][class*="ptx-flex-col"] {
 }
 .tool-event-status {
   margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: 12px;
   line-height: 16px;
   color: var(--subtle-foreground);
+}
+.tool-event-status.is-error {
+  color: var(--destructive);
+}
+.tool-event-done {
+  margin-left: auto;
+  color: var(--subtle-foreground);
+}
+/* 连续的工具调用是同一组事件，之间不该拉开整段消息的间距。消息流容器的
+   gap 是 32px，这里用负外边距把相邻两张工具卡收到 8px。 */
+[data-slot="message-scroller-item"]:has(> .tool-event)
+  + [data-slot="message-scroller-item"]:has(> .tool-event) {
+  margin-top: -24px;
 }
 .tool-event pre {
   margin: 0;
@@ -1250,6 +1434,16 @@ div[class*="ptx-bg-sidebar"][class*="ptx-h-full"][class*="ptx-flex-col"] {
   line-height: 22px;
   box-shadow: none;
   outline: none;
+}
+/* 聚焦反馈只保留外层卡片的一条边框。库的 Textarea 在 :focus-visible 下自带
+   一圈 box-shadow 焦点环（8px 圆角），叠在外层 12px 圆角的卡片边框里，看上去
+   就是一个框套着另一个框。这里把内环关掉——伪类要带上，否则盖不住带伪类的
+   规则；属性选择器用来打平库的三重类名特异性。 */
+.composer-shell textarea[class*="ptx-border"][class*="ptx-rounded"]:focus,
+.composer-shell textarea[class*="ptx-border"][class*="ptx-rounded"]:focus-visible {
+  box-shadow: none;
+  outline: none;
+  border: none;
 }
 .composer-box {
   padding: 12px;

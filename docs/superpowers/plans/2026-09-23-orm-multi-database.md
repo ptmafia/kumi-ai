@@ -27,6 +27,16 @@
   4. **编辑到提交之间也是窗口**：pathspec 只保证「我不拿走别人的」，不保证「我的未提交改动不被别人的 `git add -A` 拿走」。把编辑与提交压进同一条链。
   5. `-m` 必须在 `--` 前面——`--` 之后的一切都被当成 pathspec，包括 `-m` 和消息本身。
   6. 做过 `git add -p` 部分暂存时不能用这个形式（它取整份工作区文件，会覆盖你挑出来的那部分）。
+- **实体常量必须在 `initDb()` 之后才能解构。** `buildEntities()` 在 `initDb()` 内部才给 `server/db/entities.ts` 的模块级 `let` 导出赋值，而 `const { Users } = await import(...)` 是**快照**而非活绑定——在 `initDb()` 之前解构拿到的是 `undefined`。实测：
+
+  ```
+  const { X } = await import(m); init();   →  X 是 undefined   ← 坏
+  const ns = await import(m);    init();   →  ns.X 是活的      ← 可以
+  import { X } from m;                     →  X 是活的         ← 可以
+  ```
+
+  这个 bug 最阴的地方在于**它伪装成预期失败**：Task 4 与 Task 5 的 Step 4 本来就写着「此时预期 FAIL（还没 migration，建不出表）」，而 `undefined` 导致的失败看起来一模一样。任何时候看到预期中的失败，**都要核实失败原因是不是你预期的那个**。
+
 - **不要动**：`server/studio/sessions.ts` 的 JSONL 会话正文存储、`sessions.migratedAt` 语义、`storagePath` / `activeBranch` / `lastPreview` / `needsResume` 四个派生列的用途。本次只换持久层。
 
 ## 前置条件
@@ -959,8 +969,10 @@ legacy.prepare("INSERT INTO users VALUES(?,?,?,?,?)").run("u_legacy", "old@x.com
 legacy.close();
 
 const { initDb, closeDb, repo } = await import("../server/db/data-source.ts");
-const { Users, Workspaces } = await import("../server/db/entities.ts");
+// initDb() 必须在解构实体之前——buildEntities() 在 initDb() 内部才给那些模块级
+// 导出赋值，提前解构拿到的是 undefined 快照（见 Global Constraints 的 ESM 那条）。
 await initDb();
+const { Users, Workspaces } = await import("../server/db/entities.ts");
 after(async () => { await closeDb(); });
 
 test("存量库里的行没有被迁移动过", async () => {
@@ -1169,11 +1181,12 @@ process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-studio-store-"));
 delete process.env.DATABASE_URL;
 
 const { initDb, closeDb, repo } = await import("../server/db/data-source.ts");
+// initDb() 必须在解构实体之前，理由同 Global Constraints 的 ESM 那条。
+await initDb();
 const { Workspaces, Memberships } = await import("../server/db/entities.ts");
 const store = await import("../server/store.ts");
 
 before(async () => {
-  await initDb();
   await repo(Workspaces).insert({
     id: "ws1", name: "W", createdAt: store.now(), settings: "{}", secret: null,
   });
@@ -1378,12 +1391,13 @@ process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-studio-keys-"));
 delete process.env.DATABASE_URL;
 
 const { initDb, closeDb, repo } = await import("../server/db/data-source.ts");
+// initDb() 必须在解构实体之前，理由同 Global Constraints 的 ESM 那条。
+await initDb();
 const { Workspaces, Memberships, Users } = await import("../server/db/entities.ts");
 const store = await import("../server/store.ts");
 
 const ctx = { workspaceId: "ws1", userId: "u1", role: "owner" as const };
 before(async () => {
-  await initDb();
   await repo(Users).insert({ id: "u1", email: "a@b.c", name: "n", password: "p", createdAt: store.now() });
   await repo(Workspaces).insert({ id: "ws1", name: "W", createdAt: store.now(), settings: "{}", secret: null });
   await repo(Memberships).insert({ workspaceId: "ws1", userId: "u1", role: "owner" });

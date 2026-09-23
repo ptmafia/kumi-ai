@@ -477,7 +477,14 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       if (method === "POST" || method === "PUT") {
         const b = parse(
           z.object({
-            kind: z.enum(["agent", "tool", "mcp", "memory", "provider"]),
+            kind: z.enum([
+              "agent",
+              "tool",
+              "mcp",
+              "memory",
+              "provider",
+              "artifact",
+            ]),
             name: z.string().trim().min(1).max(80),
             data: z.any(),
             secret: z.string().max(12000).optional(),

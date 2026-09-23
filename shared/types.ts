@@ -1,4 +1,11 @@
-export type Kind = "agent" | "skill" | "tool" | "mcp" | "memory" | "provider";
+export type Kind =
+  | "agent"
+  | "skill"
+  | "tool"
+  | "mcp"
+  | "memory"
+  | "provider"
+  | "artifact";
 export type Resource<T = any> = {
   id: string;
   workspaceId: string;
@@ -44,6 +51,22 @@ export type SkillConfig = {
   files: { path: string; size: number; type: string }[];
   version: string;
   digest: string;
+};
+/**
+ * 资产：Agent 在会话里产出、可以被留存复用的成品（目前只有 HTML）。
+ *
+ * 与其它 kind 的区别在于它不是"配置"而是"产物"——由 Agent 生成而非用户填写，
+ * 因此带上来源（哪个 Agent、哪次会话）以便回溯。format 预留给将来的 markdown /
+ * svg 等类型，现在只接受 html。
+ */
+export type ArtifactConfig = {
+  format: "html";
+  content: string;
+  description: string;
+  /** 产出它的 Agent；手工创建或来源已删除时为空 */
+  agentId: string;
+  /** 产出它的会话；同上 */
+  sessionId: string;
 };
 export type Session = {
   id: string;

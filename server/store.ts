@@ -377,6 +377,18 @@ export const memorySchema = z.object({
   enabled: z.boolean().default(true),
   source: z.string().max(100).default("manual"),
 });
+/**
+ * 资产（Agent 产出的成品）。content 上限 1MB：HTML 页面带内联样式脚本很容易到
+ * 几百 KB，但再大就不该走资源表了——resources.data 会随 bootstrap 全量下发，
+ * 放超大正文会拖垮首屏。
+ */
+export const artifactSchema = z.object({
+  format: z.literal("html"),
+  content: z.string().min(1).max(1_000_000),
+  description: z.string().max(500).default(""),
+  agentId: z.string().max(100).default(""),
+  sessionId: z.string().max(100).default(""),
+});
 export const providerSchema = z.object({
   protocol: z.enum(["openai", "anthropic", "openrouter"]),
   baseUrl: z.string().max(2048),
@@ -413,6 +425,11 @@ export function validateResource(ctx: Context, kind: Kind, input: any) {
     data = parse(memorySchema, input);
     if (data.scope === "agent") resource(ctx, data.agentId, "agent");
     else data.agentId = "";
+  } else if (kind === "artifact") {
+    data = parse(artifactSchema, input);
+    // 来源可选，但填了就必须真的存在——否则资产详情会指向一个已删除的 Agent。
+    // sessionId 不校验：会话可以归档或删除，资产不该因此失效。
+    if (data.agentId) resource(ctx, data.agentId, "agent");
   } else fail(400, "Skills 请通过技能上传接口管理");
   return data;
 }

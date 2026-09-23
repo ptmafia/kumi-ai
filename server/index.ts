@@ -14,6 +14,11 @@ if (existsSync(".env")) process.loadEnvFile(".env");
 const { handleApi } = await import("./api");
 const { db, dataDir, now } = await import("./store");
 const { liveRuns } = await import("./runtime");
+const { drainHarnessRuns } = await import("./studio/concurrency");
+
+/** 停机时给在途的 harness 运行多少时间落定。见下面 stop() 里的说明。
+ * 可以用环境变量覆盖，主要是给「工具普遍很慢、希望多等一会」的部署留个口子。 */
+const SHUTDOWN_GRACE_MS = Number(process.env.SHUTDOWN_GRACE_MS) || 5_000;
 const lock = join(dataDir, ".server-lock");
 if (existsSync(lock)) {
   const old = Number(readFileSync(lock, "utf8"));
@@ -111,7 +116,26 @@ server.on("error", (e) => {
   process.exit(1);
 });
 let stopping = false;
-const stop = () => {
+/**
+ * 优雅停机。两条运行时路径都要收：`liveRuns` 是旧运行时的表，`harnessRuns`
+ * （在 studio/concurrency.ts）是新运行时的。
+ *
+ * ## 为什么新路径不能照搬旧路径的写法
+ *
+ * 旧路径的 `controller.abort()` 是同步生效的——abort 之后那次运行就地结束，
+ * 没有需要等待的收尾。新路径不是：`abortRunCascade` 只**发信号**就返回
+ * （见它自己的注释），真正让运行落定的是各自 `lane.drive()` 内部的 await。
+ *
+ * 所以如果这里照搬「发信号 → 立刻 exit」，对一个正在飞行中的工具调用（HTTP
+ * 请求已发出、MCP 调用进行中）来说，和完全不发信号没有本质区别：lane 状态照样
+ * 停在「调用已发出、无结果」，用户下次发消息触发 `resume()` 时那个工具会被
+ * **重跑一遍**（docs/harness-switch-known-limitations.md 的限制 A）。
+ *
+ * `drainHarnessRuns` 做的就是发完信号之后**真的等**，最多等 SHUTDOWN_GRACE_MS。
+ * 这一步才是真正降低限制 A 概率的部分——而限制 A 是这次迁移里唯一可能造成
+ * 对外副作用（非幂等工具被重复触发）的问题。
+ */
+const stop = async () => {
   if (stopping) return;
   stopping = true;
   for (const r of liveRuns.values()) {
@@ -123,6 +147,15 @@ const stop = () => {
   }
   server.close();
   void vite?.close();
+  const drained = await drainHarnessRuns(SHUTDOWN_GRACE_MS);
+  if (drained.total > 0) {
+    console.log(
+      drained.settled
+        ? `停机：${drained.total} 个在途运行已全部落定`
+        : `停机：${drained.total} 个在途运行未能在 ${SHUTDOWN_GRACE_MS}ms 内落定，` +
+          `将强制退出——这些运行下次恢复时可能重跑最后一次工具调用`,
+    );
+  }
   setTimeout(() => {
     try {
       unlinkSync(lock);
@@ -131,8 +164,11 @@ const stop = () => {
     process.exit(0);
   }, 700).unref();
 };
-process.on("SIGINT", stop);
-process.on("SIGTERM", stop);
+// stop() 是 async：signal handler 忽略它返回的 Promise，但 drainHarnessRuns
+// 内部的等待仍然有效——等待期间 event loop 里有 pending 的定时器/驱动 Promise，
+// 进程不会提前退出。
+process.on("SIGINT", () => void stop());
+process.on("SIGTERM", () => void stop());
 process.on("exit", () => {
   try {
     if (readFileSync(lock, "utf8") === String(process.pid)) unlinkSync(lock);

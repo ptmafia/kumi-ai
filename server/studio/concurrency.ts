@@ -82,3 +82,47 @@ export function abortRunCascade(runId: string): void {
     if (parentId === runId) abortRunCascade(childId);
   }
 }
+
+/**
+ * 停机时排空在途的 harness 运行：先给每个发中止信号，再**等它们真正落定**，
+ * 最多等 `graceMs` 毫秒。返回等了几个、以及是全部落定还是等到超时。
+ *
+ * ## 为什么不能只发信号
+ *
+ * `abortRunCascade` 是「发信号就返回」（见它自己的注释），而 server/index.ts 的
+ * `stop()` 紧接着就 `process.exit`。对一个**正在飞行中的工具调用**（HTTP 请求已
+ * 发出、MCP 调用进行中），发个信号然后立刻强杀进程，结果和完全不发信号没有本质
+ * 区别：lane 状态照样停在「调用已发出、无结果」，用户下次发消息触发 `resume()`
+ * 时那个工具会被**重跑一遍**（docs/harness-switch-known-limitations.md 的限制 A）。
+ *
+ * 所以真正降低限制 A 概率的是**等待**这一步，不是发信号那一步。
+ *
+ * ## 为什么 await harnessRuns 的值是对的等待点
+ *
+ * 这张表的值是每次运行的后台驱动 Promise，落定即代表这次运行已经收尾（成功、
+ * 失败、被中止都算）。它就是 wiring.ts 的 `whenRunSettles` 用的那个等待点，
+ * 不需要轮询。
+ *
+ * ## 超时之后
+ *
+ * 等满 `graceMs` 仍未落定的运行（典型情况：工具发出的 HTTP 请求没有接
+ * abort signal，中止信号对它无效）只能放弃，调用方照常强杀——那时至少已经给过
+ * 落定的机会，而不是像原来那样一次机会都不给。
+ */
+export async function drainHarnessRuns(
+  graceMs: number,
+): Promise<{ total: number; settled: boolean }> {
+  const ids = [...harnessRuns.keys()];
+  for (const rid of ids) abortRunCascade(rid);
+  const pending = [...harnessRuns.values()];
+  if (pending.length === 0) return { total: ids.length, settled: true };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const settled = await Promise.race([
+    Promise.allSettled(pending).then(() => true),
+    new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => resolve(false), graceMs);
+    }),
+  ]);
+  if (timer) clearTimeout(timer);
+  return { total: ids.length, settled };
+}

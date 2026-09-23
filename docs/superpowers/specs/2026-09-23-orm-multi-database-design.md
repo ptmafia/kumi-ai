@@ -143,6 +143,37 @@ const bigText = options.type === "mysql" ? "longtext" : "text";
 
 **验证要求：实现的第一步就用真实 mysql 容器 `SHOW CREATE TABLE` 核对建出来的实际列类型**，不依赖对 TypeORM 默认映射的推断。这一条是本设计中唯一未经实测确认的映射假设，必须最先证伪。
 
+#### 实测结论（2026-09-23）
+
+用 `scripts/verify-column-types.ts` 对 mysql 8（容器 `pi-studio-mysql`，端口 3307）与 postgres 16（容器 `mastra-ai-lp-service-postgres-1` 的独立 `studio` 库）各建一张探针表，写读 100KB 字符串。假设**被证实**：
+
+**mysql**（`SHOW CREATE TABLE` 原文）：
+
+```
+CREATE TABLE `column_type_probe` (
+  `id` varchar(255) NOT NULL,
+  `plain` text NOT NULL,
+  `big` longtext NOT NULL,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+```
+
+- `plain`（TypeORM 可移植写法 `type: "text"`）落成 mysql 的 `text`，64KB 上限。100KB 写入**不是静默截断，而是 insert 直接报错**：`QueryFailedError: Data too long for column 'plain' at row 1`（mysql 8 默认 `sql_mode` 含 `STRICT_TRANS_TABLES`，超限数据在严格模式下拒绝写入而非截断保存）。这比 spec 原文预判的“静默截断”更安全，但仍然是**运行时错误**，业务代码必须按 `bigText` 分支避免碰到它，不能依赖“至少会报错”兜底。
+  （单独重跑一次仅验证 `big`、`plain` 用短字符串的探针，确认上面的报错是 `plain` 单独触发的，不是 `big` 拖累的假阳性。）
+- `big`（显式 `type: "longtext"`）落成 mysql 的 `longtext`，100KB 完整往返（`big 写入 100000 读回 100000 完整`）。
+
+**postgres**（`information_schema.columns`）：
+
+```
+id character varying
+plain text
+big text
+```
+
+（探针脚本按 §4.3 的 `bigText` 表达式取值——postgres 分支用 `"text"` 而非 `"longtext"`，因为 `longtext` 是 mysql 专有类型，TypeORM 在 postgres 上会在建表前的元数据校验阶段直接抛 `DataTypeNotSupportedError`，这一点在实测中先于列类型探测本身被发现。）`plain` 与 `big` 100KB 均完整往返（postgres 的 `text` 本就无长度上限）。
+
+**结论对 Task 3 的影响**：`bigText = options.type === "mysql" ? "longtext" : "text"` 分支按原设计保留，不简化——`plain` 在 postgres 上碰巧完整，但在 mysql 上确认会出问题（报错而非静默截断，但同样不可接受），两个方言必须区别对待。
+
 ---
 
 ## 5. 方言差异的落点

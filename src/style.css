@@ -1910,3 +1910,69 @@ div[class*="ptx-bg-sidebar"][class*="ptx-h-full"][class*="ptx-flex-col"] {
   margin-left: 1px;
   cursor: pointer;
 }
+
+/* ── artifact ────────────────────────────────────────────────
+   Agent 产出的 HTML 在会话里的查看面板。用覆盖层而不是第四栏：实测 1440 宽下
+   对话区只剩 924px，再切一刀会挤到不可用，覆盖层在窄屏上也成立。 */
+.artifact-panel {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  background: var(--background);
+}
+.artifact-panel-head {
+  flex: none;
+  height: 52px;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: 14px;
+  line-height: 20px;
+}
+.artifact-panel-kind {
+  height: 20px;
+  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 6px;
+  background: var(--accent);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+.artifact-panel-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.artifact-frame {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  border: none;
+  background: #fff;
+}
+.artifact-source {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 16px;
+  overflow: auto;
+  background: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* 覆盖层用 absolute 定位，这两处是它的包含块 */
+.chat-main,
+.page {
+  position: relative;
+}

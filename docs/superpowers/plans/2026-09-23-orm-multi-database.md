@@ -19,7 +19,7 @@
 - **时间戳保持毫秒整数**，不转 `Date` / `timestamp`。`shared/types.ts` 里全是 `number`。
 - **用户可见错误文案保持中文**，与现有 `fail(404, "会话不存在")` 一致。改造中不得把中文提示换成英文或 ORM 原始错误。
 - **所有 key 列 `length: 255`**（主键 / 唯一 / 外键 / 索引列）。mysql 的 `TEXT` 不能做主键或唯一索引。
-- **大 JSON 列在 mysql 上必须是 `longtext`**：`runs.snapshot`、`messages.data`、`messages.content`、`events.data`、`actions.args`、`actions.result`、`resource_versions.data`。
+- **大 JSON 列在 mysql 上必须是 `longtext`**：`runs.snapshot`、`messages.data`、`messages.content`、`events.data`、`actions.args`、`actions.result`、`resource_versions.data`、`resources.data`（8 列，spec §4.3 已订正为 8，此处曾遗漏 `resources.data`，一并订正）。
 - **提交纪律（本仓库有多个 Claude 会话与子代理并发工作，每条都已实测）：**
   1. 用 `git commit -- <路径>` 形式，不要 `git add` 后裸 `git commit`——index 是共享的（主检出一份，每个 worktree 各一份，**同一 worktree 内的控制者与子代理共用**），裸提交会把整个 index 打包，带走他人暂存的文件。
   2. **逐个列出文件，绝不写目录。** `git commit -- server/` 会从工作区取走该目录下**所有人**的未提交改动，等价于范围缩小版的 `git add -A`。pathspec 匹配面有多大它就拿多大——单文件时是保护，目录时是武器。这个坑比裸提交更危险，因为它伪装成了解药：用了「正确的命令形式」反而更不会怀疑自己。
@@ -1124,10 +1124,16 @@ Expected: 两个文件全绿
 - [ ] **Step 5: 三方言冒烟**
 
 ```bash
-DATABASE_URL="postgres://postgres:postgres@127.0.0.1:5432/studio" npx tsx --test tests/db-data-source.test.ts
-DATABASE_URL="mysql://root:studio@127.0.0.1:3307/studio" npx tsx --test tests/db-data-source.test.ts
+npx tsx --test tests/db-data-source.test.ts   # 默认 sqlite，不需要 DB_SMOKE
+DB_SMOKE=1 DATABASE_URL="postgres://postgres:postgres@127.0.0.1:5432/studio" npx tsx --test tests/db-data-source.test.ts
+DB_SMOKE=1 DATABASE_URL="mysql://root:studio@127.0.0.1:3307/studio" npx tsx --test tests/db-data-source.test.ts
 ```
-Expected: 两者均绿。**若 mysql 报索引或列长度错误，回 Task 3 修 `length`，不要在 migration 里打补丁绕过。**
+Expected: 三者均绿。**若 mysql 报索引或列长度错误，回 Task 3 修 `length`，不要在 migration 里打补丁绕过。**
+
+> `DB_SMOKE=1` 是显式确认：本文件对外部传入的 `DATABASE_URL` 会执行
+> `dropSchema`，仅凭 `DATABASE_URL` 存在就清库是个坑——本地 shell 里若导出过
+> `DATABASE_URL`（哪怕指向别的项目），裸跑 `npm test` 就会在不知情的情况下
+> 清空那个库。缺这个 flag 时文件直接拒绝执行，不会静默清库或半途失败。
 
 - [ ] **Step 6: 提交**
 

@@ -10,6 +10,7 @@ export const BIG_TEXT_COLUMNS: ReadonlyArray<readonly [string, string]> = [
   ["actions", "args"],
   ["actions", "result"],
   ["resource_versions", "data"],
+  ["resources", "data"],
 ];
 
 // bigint 在 TypeORM 里映射到 JS 时是 string，不是 number（官方文档明确）。本仓库的

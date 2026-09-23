@@ -1,6 +1,6 @@
 import "reflect-metadata";
 import { DataSource, type EntityManager, type EntitySchema, type ObjectLiteral, type Repository } from "typeorm";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, chmodSync } from "node:fs";
 import { dirname } from "node:path";
 import { resolveDbConfig } from "./config.ts";
 import { buildEntities } from "./entities.ts";
@@ -40,10 +40,15 @@ export async function initDb(opts: { dropSchema?: boolean } = {}): Promise<DataS
   });
   initializing = (async () => {
     await source.initialize();
-    if (cfg.type === "better-sqlite3")
+    if (cfg.type === "better-sqlite3") {
       // 原 store.ts:26 的连接初始化，sqlite 专有语法，其他方言不执行
       for (const p of ["PRAGMA journal_mode=WAL", "PRAGMA foreign_keys=ON", "PRAGMA busy_timeout=5000"])
         await source.query(p);
+      // 原 store.ts:79 的权限收紧：库文件里存着加密后的 secret，不能留成新建
+      // 文件默认的 0644。initialize() 之后文件必然已存在，才能在这里 chmod。
+      // 失败（比如某些文件系统不支持 chmod）不应该阻止启动，只做 best-effort。
+      try { chmodSync(cfg.database, 0o600); } catch {}
+    }
     await source.runMigrations();
     ds = source;
     initializing = null;

@@ -21,7 +21,7 @@
     "@earendil-works/pi-ai": "0.85.1",
     "@modelcontextprotocol/sdk": "1.27.1",
     "@ptengine/design-components": "^0.9.0",
-    "better-sqlite3": "^13.0.3",
+    "better-sqlite3": "13.0.3",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "fflate": "0.8.2",

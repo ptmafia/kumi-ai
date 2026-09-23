@@ -67,12 +67,13 @@ import {
   Pick,
   Field,
   Modal,
+  Submit,
   Empty,
   Notice,
   Confirm,
   time,
 } from "./common";
-import { api, post, patch, del, download, workspaceId } from "@/api";
+import { api, post, put, patch, del, download, workspaceId } from "@/api";
 import type { Bootstrap, ChatMessage, Run, Session } from "../../shared/types";
 /**
  * 流式输出时跟随滚动到底部。
@@ -149,7 +150,12 @@ export default function Conversations({
     [openArtifact, setOpenArtifact] = useState<{
       title: string;
       content: string;
-    } | null>(null);
+    } | null>(null),
+    [saving, setSaving] = useState(false),
+    [saveName, setSaveName] = useState(""),
+    [saveDesc, setSaveDesc] = useState(""),
+    [saveTarget, setSaveTarget] = useState("new"),
+    [savingBusy, setSavingBusy] = useState(false);
   const canEdit = data.workspace.role !== "viewer";
   const agent = data.resources.find((r) => r.id === session?.agentId);
   const needle = query.trim().toLowerCase();
@@ -376,6 +382,42 @@ export default function Conversations({
         (r) => r.kind === "tool" && name === "tool_" + r.id.slice(-12),
       )?.name || name
     );
+  };
+  // 同一会话里已经保存过的资产。版本归属由用户选择而不是自动判断：前端识别方案
+  // 下，前端无从知道第二次产出是"上一个的新版本"还是"一个全新的页面"。按会话
+  // 自动归并会在一次会话做两个页面时出错；按标题匹配依赖 Agent 随口起的标题。
+  const sessionArtifacts = data.resources.filter(
+    (r) => r.kind === "artifact" && r.data.sessionId === sessionId,
+  );
+  const saveArtifact = async () => {
+    if (!openArtifact) return;
+    if (!saveName.trim()) {
+      toast.error("请输入资产名称");
+      return;
+    }
+    setSavingBusy(true);
+    try {
+      const body = {
+        kind: "artifact",
+        name: saveName.trim(),
+        data: {
+          format: "html",
+          content: openArtifact.content,
+          description: saveDesc.trim(),
+          agentId: session?.agentId || "",
+          sessionId: sessionId || "",
+        },
+      };
+      if (saveTarget === "new") await post("/resources", body);
+      else await put("/resources/" + saveTarget, body);
+      await refresh();
+      toast.success(saveTarget === "new" ? "已保存到资产库" : "已保存为新版本");
+      setSaving(false);
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setSavingBusy(false);
+    }
   };
   const chooseSession = (id: string) => {
     navigate("sessions", id);
@@ -1069,10 +1111,62 @@ export default function Conversations({
               title={openArtifact.title}
               content={openArtifact.content}
               onClose={() => setOpenArtifact(null)}
+              onSave={
+                canEdit
+                  ? () => {
+                      setSaveName(openArtifact.title);
+                      setSaveDesc("");
+                      setSaveTarget("new");
+                      setSaving(true);
+                    }
+                  : undefined
+              }
             />
           )}
         </section>
       </div>
+      <Modal
+        open={saving}
+        onClose={() => setSaving(false)}
+        title="保存到资产库"
+        description="留存这份产出，之后可以在「连接与资源 → 资产」里找到它。"
+      >
+        <div className="form-section">
+          {sessionArtifacts.length > 0 && (
+            <Field label="保存方式">
+              <Pick
+                label="保存方式"
+                value={saveTarget}
+                onChange={setSaveTarget}
+                options={[
+                  { value: "new", label: "新建资产" },
+                  ...sessionArtifacts.map((r) => ({
+                    value: r.id,
+                    label: "更新到「" + r.name + "」",
+                  })),
+                ]}
+              />
+            </Field>
+          )}
+          <Field label="名称">
+            <Input
+              value={saveName}
+              onChange={(e) => setSaveName(e.target.value)}
+              placeholder="给这份资产起个名字"
+            />
+          </Field>
+          <Field label="描述" help="一句话说明它是什么，方便以后找到它。">
+            <Input
+              value={saveDesc}
+              onChange={(e) => setSaveDesc(e.target.value)}
+              placeholder="可留空"
+            />
+          </Field>
+          <div className="form-actions">
+            <Submit busy={savingBusy} onClick={saveArtifact} label="保存" />
+          </div>
+        </div>
+      </Modal>
       <Modal
         open={newOpen}
         onClose={() => setNewOpen(false)}

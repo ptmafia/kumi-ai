@@ -20,7 +20,13 @@
 - **用户可见错误文案保持中文**，与现有 `fail(404, "会话不存在")` 一致。改造中不得把中文提示换成英文或 ORM 原始错误。
 - **所有 key 列 `length: 255`**（主键 / 唯一 / 外键 / 索引列）。mysql 的 `TEXT` 不能做主键或唯一索引。
 - **大 JSON 列在 mysql 上必须是 `longtext`**：`runs.snapshot`、`messages.data`、`messages.content`、`events.data`、`actions.args`、`actions.result`、`resource_versions.data`。
-- **提交一律用 `git commit -- <路径>` 形式**（不是 `git add` 后 `git commit`）。本仓库有多个 Claude 会话并发工作，`.git/index` 是共享的，`git commit` 会提交整个 index 而带走他人暂存的文件。已实测：`git commit -- <path>` 绕过 index，只提交指定路径。
+- **提交纪律（本仓库有多个 Claude 会话与子代理并发工作，每条都已实测）：**
+  1. 用 `git commit -- <路径>` 形式，不要 `git add` 后裸 `git commit`——index 是共享的（主检出一份，每个 worktree 各一份，**同一 worktree 内的控制者与子代理共用**），裸提交会把整个 index 打包，带走他人暂存的文件。
+  2. **逐个列出文件，绝不写目录。** `git commit -- server/` 会从工作区取走该目录下**所有人**的未提交改动，等价于范围缩小版的 `git add -A`。pathspec 匹配面有多大它就拿多大——单文件时是保护，目录时是武器。这个坑比裸提交更危险，因为它伪装成了解药：用了「正确的命令形式」反而更不会怀疑自己。
+  3. 新建文件必须先 `git add <精确路径>`（pathspec 匹配不上未跟踪文件，会报 `did not match any file(s) known to git`），但要和提交写成**同一条命令链**。
+  4. **编辑到提交之间也是窗口**：pathspec 只保证「我不拿走别人的」，不保证「我的未提交改动不被别人的 `git add -A` 拿走」。把编辑与提交压进同一条链。
+  5. `-m` 必须在 `--` 前面——`--` 之后的一切都被当成 pathspec，包括 `-m` 和消息本身。
+  6. 做过 `git add -p` 部分暂存时不能用这个形式（它取整份工作区文件，会覆盖你挑出来的那部分）。
 - **不要动**：`server/studio/sessions.ts` 的 JSONL 会话正文存储、`sessions.migratedAt` 语义、`storagePath` / `activeBranch` / `lastPreview` / `needsResume` 四个派生列的用途。本次只换持久层。
 
 ## 前置条件
@@ -1594,7 +1600,8 @@ Expected: `npm run check` 零错误；`npm test` 全绿（若测试夹具尚未�
 - [ ] **Step 6: 提交**
 
 ```bash
-git commit -F- -- server/ docs/superpowers/plans/2026-09-23-await-audit.md <<'EOF'
+git add docs/superpowers/plans/2026-09-23-await-audit.md
+git commit -F- -- server/auth.ts server/oauth.ts server/seed.ts server/index.ts server/skills.ts server/studio/sessions.ts server/studio/tools.ts server/studio/approval.ts server/studio/wiring.ts server/api.ts server/runtime.ts docs/superpowers/plans/2026-09-23-await-audit.md <<'EOF'
 refactor(server): 调用方异步化，收口三处方言专有 SQL
 
 按依赖顺序逐文件加 await（auth → oauth → seed → index → skills →
@@ -2257,7 +2264,8 @@ Expected: 三者全绿
 - [ ] **Step 5: 提交**
 
 ```bash
-git commit -F- -- tests/ package.json <<'EOF'
+git add tests/helpers/db.ts
+git commit -F- -- tests/helpers/db.ts tests/studio-tools.test.ts tests/studio-wiring.test.ts tests/studio-approval.test.ts tests/studio-events.test.ts tests/migrate-sessions.test.ts tests/runtime-parity.test.ts tests/studio-sessions.test.ts tests/session-migration-read.test.ts tests/integration.test.ts tests/studio-models.test.ts tests/studio-harness.test.ts package.json <<'EOF'
 test: 抽出三方言测试夹具，用例不再含 SQL
 
 约 90 处直接 db.prepare(...) 收进 tests/helpers/db.ts，用例通过

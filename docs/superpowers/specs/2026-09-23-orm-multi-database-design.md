@@ -233,6 +233,12 @@ REPEATABLE READ，sqlite 是 SERIALIZABLE）。
 | **`auth.ts:128`** | `SELECT COUNT(*)` → 判 → `SELECT ... WHERE email=?` → 判 → `INSERT` | **不安全**，见下 |
 | **`api.ts:388`** | `SELECT id FROM users WHERE email=?` → 判 → 条件 `INSERT` | **不安全**，见下 |
 
+「单条条件更新在 async 化后仍然安全」这一条有实测支撑：harness 迁移线上对会话互斥做过
+真并发验证——`Promise.allSettled` 同时发起两次运行，结果恰好一个成功、一个 409；把同一
+逻辑改成「先 SELECT 再 UPDATE」引入竞态窗口后，两个**都成功**（`actual:2 !== expected:1`）。
+那个由 `await` 制造的交错窗口，正是本节所说「同步执行保护消失」的直接模拟，而条件更新
+照样守住了。
+
 后两处是 **check-then-act**：并发下两个事务可能都读到「邮箱不存在」而双双 INSERT。
 `users.email UNIQUE` 会兜住数据正确性，但错误形态从干净的 `409 此邮箱已注册` 退化成
 未捕获的约束冲突异常，返回 500。

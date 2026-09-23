@@ -47,14 +47,28 @@ try {
   console.log("=== 实际列类型 ===");
   console.log(ddl);
 
-  // 100KB 往返：mysql 的 TEXT 上限 64KB，若 plain 落成 TEXT 会在这里暴露
+  // 100KB 往返：mysql 的 TEXT 上限 64KB，若 plain 落成 TEXT 会在这里暴露。
+  // plain 与 big 分成两条独立 insert（各自一行，另一列填占位短字符串），
+  // 不是同一条语句写两列——mysql 严格模式下 plain 超限会让整条语句直接
+  // 报错中断，若两列同写一条语句，big 那一半永远不会被观察到。拆开后
+  // plain 预期在 mysql 上报错、在 postgres 上成功，这本身就是要验证的
+  // 事实之一，因此包 try/catch 但如实打印错误，不吞掉也不美化成功。
   const payload = "x".repeat(100_000);
+  const placeholder = "short";
   const r = ds.getRepository(probe);
-  await r.insert({ id: "probe1", plain: payload, big: payload });
-  const back = await r.findOneByOrFail({ id: "probe1" });
   console.log("=== 100KB 往返 ===");
-  console.log(`plain 写入 ${payload.length} 读回 ${back.plain.length}`, back.plain.length === payload.length ? "完整" : "**被截断**");
-  console.log(`big   写入 ${payload.length} 读回 ${back.big.length}`, back.big.length === payload.length ? "完整" : "**被截断**");
+
+  try {
+    await r.insert({ id: "probe-plain", plain: payload, big: placeholder });
+    const back = await r.findOneByOrFail({ id: "probe-plain" });
+    console.log(`plain 写入 ${payload.length} 读回 ${back.plain.length}`, back.plain.length === payload.length ? "完整" : "**被截断**");
+  } catch (err) {
+    console.log(`plain 写入 ${payload.length} **失败**（mysql TEXT 上限 64KB 触发，非吞错）：${(err as Error).message}`);
+  }
+
+  await r.insert({ id: "probe-big", plain: placeholder, big: payload });
+  const backBig = await r.findOneByOrFail({ id: "probe-big" });
+  console.log(`big   写入 ${payload.length} 读回 ${backBig.big.length}`, backBig.big.length === payload.length ? "完整" : "**被截断**");
 } finally {
   await ds.query("DROP TABLE IF EXISTS column_type_probe");
   await ds.destroy();

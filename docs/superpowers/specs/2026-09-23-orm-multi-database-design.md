@@ -158,9 +158,15 @@ CREATE TABLE `column_type_probe` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
 ```
 
+`plain` 与 `big` 各自单独 insert 一行（`scripts/verify-column-types.ts` 把两列拆成两条独立语句，避免同一条语句里 `plain` 超限连带让 `big` 那半永远测不到）：
+
+```
+plain 写入 100000 **失败**（mysql TEXT 上限 64KB 触发，非吞错）：Data too long for column 'plain' at row 1
+big   写入 100000 读回 100000 完整
+```
+
 - `plain`（TypeORM 可移植写法 `type: "text"`）落成 mysql 的 `text`，64KB 上限。100KB 写入**不是静默截断，而是 insert 直接报错**：`QueryFailedError: Data too long for column 'plain' at row 1`（mysql 8 默认 `sql_mode` 含 `STRICT_TRANS_TABLES`，超限数据在严格模式下拒绝写入而非截断保存）。这比 spec 原文预判的“静默截断”更安全，但仍然是**运行时错误**，业务代码必须按 `bigText` 分支避免碰到它，不能依赖“至少会报错”兜底。
-  （单独重跑一次仅验证 `big`、`plain` 用短字符串的探针，确认上面的报错是 `plain` 单独触发的，不是 `big` 拖累的假阳性。）
-- `big`（显式 `type: "longtext"`）落成 mysql 的 `longtext`，100KB 完整往返（`big 写入 100000 读回 100000 完整`）。
+- `big`（显式 `type: "longtext"`）落成 mysql 的 `longtext`，100KB 完整往返。
 
 **postgres**（`information_schema.columns`）：
 
@@ -168,6 +174,11 @@ CREATE TABLE `column_type_probe` (
 id character varying
 plain text
 big text
+```
+
+```
+plain 写入 100000 读回 100000 完整
+big   写入 100000 读回 100000 完整
 ```
 
 （探针脚本按 §4.3 的 `bigText` 表达式取值——postgres 分支用 `"text"` 而非 `"longtext"`，因为 `longtext` 是 mysql 专有类型，TypeORM 在 postgres 上会在建表前的元数据校验阶段直接抛 `DataTypeNotSupportedError`，这一点在实测中先于列类型探测本身被发现。）`plain` 与 `big` 100KB 均完整往返（postgres 的 `text` 本就无长度上限）。

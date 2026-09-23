@@ -24,6 +24,28 @@
 
 ---
 
+## ⚠️ 先读这段：符号有三类，不是两类
+
+反向统计"谁在引用这个符号"会得出一个**误导性的结论**，因为
+`createRun` / `steerRun` / `cancelRun` / `decideAction` 这四个确实**正在被
+`server/studio/` 引用**——于是看起来"必须保留"。
+
+但引用它们的代码**本身就在删除范围内**：那些引用全部位于新旧共存期的分派逻辑里
+（`liveRuns.has(...) ? 旧 : 新`）。删掉分派，引用随之消失。
+
+所以正确的分类是三类：
+
+| 类别 | 处理 |
+|---|---|
+| 新路径真正依赖 | **保留**（下一节的 21 个） |
+| 旧路径独有，无人引用 | **删除**（`executeRun` 等） |
+| **当前被引用，但引用方也在删除范围内** | **删除**，且必须先改调用点 |
+
+第三类是这次删除里唯一需要按顺序操作的部分：**先改调用点，再删符号**。
+反过来做会得到一堆编译错误，然后在修错误的过程中很容易把不该保留的又加回来。
+
+---
+
 ## 必须保留（新路径正在使用）
 
 各文件真实的 import：
@@ -59,7 +81,7 @@ server/api.ts             ← createRun, testProvider, openrouterModels, safeErr
 | 位置 | 现状 | 改成 |
 |---|---|---|
 | `server/api.ts:189` | `if (process.env.STUDIO_RUNTIME === "harness") {...} return createRun(...)` | 直接调 `runWithHarness` |
-| `server/studio/wiring.ts:126` | `liveRuns.has(a.runId) ? decideAction(...) : <新>` | 只留新路径 |
+| `server/studio/wiring.ts:126` | `liveRuns.has(a.runId) ? decideAction(...) : decideApproval(...)` | **见下方警告**，改成直接 `return decideApproval(...)` |
 | `server/studio/wiring.ts:280` | `if (liveRuns.has(run.id)) return cancelRun(...)` | 删掉这一行 |
 | `server/studio/wiring.ts:314` | `if (liveRuns.has(run.id)) return steerRun(...)` | 删掉这一行 |
 | `server/studio/concurrency.ts:29` | `return liveRuns.size + harnessRuns.size` | `return harnessRuns.size` |
@@ -68,6 +90,23 @@ server/api.ts             ← createRun, testProvider, openrouterModels, safeErr
 
 上面七处改完，`liveRuns` 就没有引用了，可以连同 `LiveRun` 类型一起删除。
 
+> ### ⚠️ `wiring.ts:126` 的 `liveRuns.has()` 是个分辨器，不是开关
+>
+> 那不是"要不要走新路径"的开关，而是**分辨这个待批动作属于哪一套运行时的状态机**，
+> 然后精确分发到恰好一套。`wiring.ts:107-111` 的注释解释了为什么不能两套都试：
+>
+> > `decideApproval` 内部一旦发现 `pending` 里没有对应的 resolver，会把 actions 行
+> > 的状态直接改写成 `'expired'`……如果先调用它、再调用 `decideAction`，后者会因为
+> > `status !== 'awaiting_approval'` 直接报错；反过来也一样。
+>
+> 旧路径删除后所有待批动作都属于新运行时，所以**正确的改法是直接
+> `return decideApproval(ctx, actionId, approved, reason)`**，连同那段解释分辨依据的
+> 注释一起简化。
+>
+> **改错的症状很隐蔽**：把 `liveRuns.has(...)` 机械替换成 `true` 会让所有审批落到
+> 已被删除的旧状态机上；替换成 `false` 碰巧是对的，但那是运气不是判断。症状不是
+> 崩溃，而是审批决策报错或把 actions 行静默改成 `expired`。
+>
 > ### ⚠️ `index.ts:117` 不是单纯的删除，是一处漏接的线
 >
 > 那个循环是**优雅停机**：把在途运行逐个 abort、拒掉待审批。它只遍历 `liveRuns`，

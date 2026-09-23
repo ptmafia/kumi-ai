@@ -4,12 +4,17 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-studio-ds-"));
-delete process.env.DATABASE_URL;
+// 外部传入 DATABASE_URL 时尊重它（三方言冒烟用），否则临时目录跑 sqlite。
+if (!process.env.DATABASE_URL) {
+  process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-studio-ds-"));
+}
 
 const { initDb, closeDb, repo, tx, isUniqueViolation } = await import("../server/db/data-source.ts");
 
-await initDb();
+// pg/mysql 的 studio 库是持久的，本文件会插入固定 id（ws_a/ws_ok/u1...），
+// 外部传入 URL 时必须先清库，否则第二次跑会撞主键；sqlite 分支走的是全新
+// 临时目录，本来就是空库，不需要也不传 dropSchema。
+await initDb({ dropSchema: !!process.env.DATABASE_URL });
 after(async () => { await closeDb(); });
 
 // 注意：Users/Workspaces 必须在 initDb() 之后才 import ——entities.ts 用模块级

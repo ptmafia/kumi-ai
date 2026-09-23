@@ -131,7 +131,9 @@ mysql 的 `TEXT` **不能直接做主键或唯一索引**，必须是 `varchar(n
 
 ### 4.3 大 JSON 列必须是 `longtext`
 
-mysql 的 `TEXT` 上限 64KB。以下列明确会超过：`runs.snapshot`、`messages.data`、`messages.content`、`events.data`、`actions.args`、`actions.result`、`resource_versions.data`。
+mysql 的 `TEXT` 上限 64KB。以下 **8** 列明确会超过：`runs.snapshot`、`messages.data`、`messages.content`、`events.data`、`actions.args`、`actions.result`、`resources.data`、`resource_versions.data`。
+
+> `resources.data` 是执行期补上的——本节初稿漏了它，却列进了它的副本 `resource_versions.data`，内部自相矛盾。它装的是 agent 配置（`prompt` 上限 40000 字符）与 MCP 工具数组（`tools` 最多 200 个任意 JSON Schema），200 个工具定义轻松超过 64KB。副本需要 `longtext`，原件当然也需要。
 
 用错类型的后果取决于 mysql 的 `sql_mode`：**严格模式（5.7 起为默认）下是 INSERT 期报错并整条回滚；关掉严格模式则静默截断**。两者都不可接受——前者是运行时故障，后者是数据损坏。已由 Task 1 实测确认，见下方「实测结论」。处理方式是一个按方言取值的表达式：
 

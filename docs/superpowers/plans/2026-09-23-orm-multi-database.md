@@ -198,7 +198,7 @@ EOF
 - Test: `tests/db-config.test.ts`
 
 **Interfaces:**
-- Produces: `resolveDbConfig(env: NodeJS.ProcessEnv): DbConfig`，其中
+- Produces: `resolveDbConfig(env: NodeJS.ProcessEnv = process.env): DbConfig`——**默认参数是必须的**，Task 4 的 `initDb()` 与 Task 11 的迁移都零参数调用它；其中
   `type DbConfig = { type: "better-sqlite3"; database: string } | { type: "mysql"; url: string } | { type: "postgres"; url: string }`
 
 - [ ] **Step 1: 写失败的测试**

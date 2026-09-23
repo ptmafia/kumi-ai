@@ -758,9 +758,10 @@ process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-studio-ds-"));
 delete process.env.DATABASE_URL;
 
 const { initDb, closeDb, repo, tx, isUniqueViolation } = await import("../server/db/data-source.ts");
-const { Users, Workspaces } = await import("../server/db/entities.ts");
-
+// initDb() 必须在解构实体之前——buildEntities() 在 initDb() 内部才给那些模块级
+// 导出赋值，提前解构拿到的是 undefined 快照（见 Global Constraints 的 ESM 那条）。
 await initDb();
+const { Users, Workspaces } = await import("../server/db/entities.ts");
 after(async () => { await closeDb(); });
 
 test("initDb 幂等，重复调用返回同一实例", async () => {
@@ -829,6 +830,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { resolveDbConfig } from "./config.ts";
 import { buildEntities } from "./entities.ts";
+import { Baseline1758000000000 } from "./migrations/1758000000000-Baseline.ts";
 
 let ds: DataSource | null = null;
 let initializing: Promise<DataSource> | null = null;
@@ -852,7 +854,10 @@ export async function initDb(opts: { dropSchema?: boolean } = {}): Promise<DataS
     entities,
     synchronize: false,
     dropSchema: opts.dropSchema === true,
-    migrations: ["server/db/migrations/*.ts"],
+    // 显式 import 迁移类，不能用 glob：esbuild 打包时看不见 glob 字符串指向哪些
+    // 文件，迁移类不会进 bundle；生产环境跑 dist/server.js 时那个路径也不存在。
+    // 后果是开发环境迁移正常、生产环境一张表都不建且不报错。
+    migrations: [Baseline1758000000000],
     logging: process.env.DB_LOGGING === "true",
   });
   initializing = (async () => {

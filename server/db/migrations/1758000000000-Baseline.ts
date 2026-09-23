@@ -1,24 +1,231 @@
 import type { MigrationInterface, QueryRunner } from "typeorm";
 
 /**
- * 骨架占位：Task 4 需要 data-source.ts 显式 import 一个迁移类才能让
- * `tsc` 通过、结构完整，但真正的建表逻辑属于 Task 5（本类会在那时被
- * 原地补上 up()/down()，文件名与类名不变，因此这里先不建任何表）。
+ * 基线迁移。对全新库建出 15 张表；对存量 sqlite（data/studio.sqlite 已有 2.2MB
+ * 真实数据）逐表判断是否存在，存在则跳过，一行数据不动（spec §7）。
  *
- * 之所以不用 glob（`migrations: ["server/db/migrations/*.ts"]`）：esbuild
- * 打包时 glob 只是字符串，看不到它指向哪些文件，迁移类不会被打进
- * dist/server.js；生产环境 `node dist/server.js` 时该路径相对 cwd 也不
- * 存在。结果是开发环境迁移正常、生产环境一张表都不建，且不报错。改为
- * 显式 import 类并以数组传入，才能让 esbuild 把迁移代码打进 bundle。
+ * 建表 SQL 按方言分支手写，而不是交给 synchronize —— synchronize 会对存量库做
+ * 破坏性重建。列定义与 server/db/entities.ts 必须保持一致，改列时两处同改。
+ *
+ * 每个标识符（表名、列名、REFERENCES 目标）一律加引号：postgres 对不加引号的
+ * 标识符会折叠成小写存储，而 TypeORM 生成的查询永远带引号、保留原始大小写，
+ * 建表时若不加引号，camelCase 列（workspaceId/createdAt/...）建出来是全小写，
+ * 之后所有读写都会报 "column \"workspaceId\" does not exist"。mysql/sqlite
+ * 的标识符比较本来就大小写不敏感，加引号不影响语义，所以三方言统一加引号，
+ * 不必对哪列特殊处理（连 idempotency.key 这个保留字也不用单独hack）。
  */
 export class Baseline1758000000000 implements MigrationInterface {
   name = "Baseline1758000000000";
 
-  async up(_queryRunner: QueryRunner): Promise<void> {
-    // Task 5 填充：15 张表的建表 DDL。
+  public async up(q: QueryRunner): Promise<void> {
+    const d = q.connection.options.type;
+    const KEY = d === "mysql" ? "VARCHAR(255)" : "TEXT";
+    const BIG = d === "mysql" ? "LONGTEXT" : "TEXT";
+    const TXT = "TEXT";
+    const MS = d === "postgres" ? "BIGINT" : d === "mysql" ? "BIGINT" : "INTEGER";
+    const INT = "INTEGER";
+    const BOOL = d === "postgres" ? "BOOLEAN" : "INTEGER";
+    const FALSE = d === "postgres" ? "FALSE" : "0";
+    const SEQ =
+      d === "postgres" ? "BIGSERIAL PRIMARY KEY"
+      : d === "mysql" ? "BIGINT AUTO_INCREMENT PRIMARY KEY"
+      : "INTEGER PRIMARY KEY AUTOINCREMENT";
+
+    // 统一的引号：postgres/sqlite 用双引号，mysql 用反引号。
+    const QUOTE = d === "mysql" ? "`" : '"';
+    const Q = (name: string) => `${QUOTE}${name}${QUOTE}`;
+    // 列定义：`c("workspaceId", "TEXT NOT NULL")` -> `"workspaceId" TEXT NOT NULL`
+    const c = (name: string, rest: string) => `${Q(name)} ${rest}`;
+    // REFERENCES 目标表(列)，两端都要加引号
+    const ref = (table: string, col = "id") => `REFERENCES ${Q(table)}(${Q(col)}) ON DELETE CASCADE`;
+    // mysql（8.0.13+）不允许 TEXT/BLOB/JSON 列直接 `DEFAULT '字面量'`，报 1101
+    // (ER_BLOB_CANT_HAVE_DEFAULT)；必须写成带括号的表达式默认值
+    // `DEFAULT ('字面量')` 才被接受。postgres/sqlite 不认这种括号写法对 TEXT
+    // 列是必需的，但两者都只接受普通 `DEFAULT '字面量'`，所以按方言分支。
+    const txtDefault = (lit: string) => d === "mysql" ? `DEFAULT (${lit})` : `DEFAULT ${lit}`;
+
+    const has = async (t: string) => {
+      if (d === "better-sqlite3")
+        return (await q.query("SELECT name FROM sqlite_master WHERE type='table' AND name=?", [t])).length > 0;
+      return await q.hasTable(t);
+    };
+    const table = async (name: string, cols: string[]) => {
+      if (await has(name)) return;
+      await q.query(`CREATE TABLE ${Q(name)}(${cols.join(",")})`);
+    };
+    const index = async (name: string, onTable: string, cols: string[]) => {
+      const on = `${Q(onTable)}(${cols.map(Q).join(",")})`;
+      const stmt = d === "mysql"
+        ? `CREATE INDEX ${name} ON ${on}`
+        : `CREATE INDEX IF NOT EXISTS ${name} ON ${on}`;
+      try { await q.query(stmt); } catch (e: any) {
+        // mysql 没有 IF NOT EXISTS，重复建索引报 1061，忽略即可
+        if (!/1061|Duplicate key name/i.test(String(e?.message))) throw e;
+      }
+    };
+
+    await table("users", [
+      c("id", `${KEY} PRIMARY KEY`),
+      c("email", `${KEY} NOT NULL UNIQUE`),
+      c("name", `${TXT} NOT NULL`),
+      c("password", `${TXT} NOT NULL`),
+      c("createdAt", `${MS} NOT NULL`),
+    ]);
+    await table("auth_sessions", [
+      c("token", `${KEY} PRIMARY KEY`),
+      c("userId", `${KEY} NOT NULL ${ref("users")}`),
+      c("expiresAt", `${MS} NOT NULL`),
+    ]);
+    await table("workspaces", [
+      c("id", `${KEY} PRIMARY KEY`),
+      c("name", `${TXT} NOT NULL`),
+      c("createdAt", `${MS} NOT NULL`),
+      c("settings", `${TXT} NOT NULL ${txtDefault("'{}'")}`),
+      c("secret", `${TXT}`),
+    ]);
+    await table("memberships", [
+      c("workspaceId", `${KEY} NOT NULL ${ref("workspaces")}`),
+      c("userId", `${KEY} NOT NULL ${ref("users")}`),
+      c("role", `${KEY} NOT NULL`),
+      `PRIMARY KEY(${Q("workspaceId")},${Q("userId")})`,
+    ]);
+    await table("resources", [
+      c("id", `${KEY} PRIMARY KEY`),
+      c("workspaceId", `${KEY} NOT NULL ${ref("workspaces")}`),
+      c("kind", `${KEY} NOT NULL`),
+      c("name", `${TXT} NOT NULL`),
+      c("data", `${BIG} NOT NULL`),
+      c("secret", `${TXT}`),
+      c("createdAt", `${MS} NOT NULL`),
+      c("updatedAt", `${MS} NOT NULL`),
+    ]);
+    await table("sessions", [
+      c("id", `${KEY} PRIMARY KEY`),
+      c("workspaceId", `${KEY} NOT NULL ${ref("workspaces")}`),
+      c("agentId", `${KEY} NOT NULL`),
+      c("name", `${TXT} NOT NULL`),
+      c("archived", `${BOOL} NOT NULL DEFAULT ${FALSE}`),
+      c("activeRun", `${KEY}`),
+      c("createdAt", `${MS} NOT NULL`),
+      c("updatedAt", `${MS} NOT NULL`),
+      c("storagePath", `${TXT}`),
+      c("activeBranch", `${TXT}`),
+      c("lastPreview", `${TXT}`),
+      c("needsResume", `${BOOL} NOT NULL DEFAULT ${FALSE}`),
+      c("migratedAt", `${MS}`),
+    ]);
+    await table("runs", [
+      c("id", `${KEY} PRIMARY KEY`),
+      c("workspaceId", `${KEY} NOT NULL ${ref("workspaces")}`),
+      c("sessionId", `${KEY} NOT NULL ${ref("sessions")}`),
+      c("status", `${KEY} NOT NULL`),
+      c("mode", `${KEY} NOT NULL`),
+      c("snapshot", `${BIG} NOT NULL`),
+      c("inputTokens", `${INT} NOT NULL DEFAULT 0`),
+      c("outputTokens", `${INT} NOT NULL DEFAULT 0`),
+      c("turns", `${INT} NOT NULL DEFAULT 0`),
+      c("toolCalls", `${INT} NOT NULL DEFAULT 0`),
+      c("error", `${TXT}`),
+      c("createdAt", `${MS} NOT NULL`),
+      c("finishedAt", `${MS}`),
+    ]);
+    // seq 当主键、id 降为唯一列（spec §5.2），与 entities.ts 的 seqPk() 对应。
+    await table("messages", [
+      c("seq", SEQ),
+      c("id", `${KEY} NOT NULL UNIQUE`),
+      c("workspaceId", `${KEY} NOT NULL`),
+      c("sessionId", `${KEY} NOT NULL`),
+      c("runId", `${KEY} NOT NULL`),
+      c("role", `${KEY} NOT NULL`),
+      c("content", `${BIG} NOT NULL`),
+      c("data", `${BIG} NOT NULL`),
+      c("createdAt", `${MS} NOT NULL`),
+    ]);
+    await table("events", [
+      c("id", SEQ),
+      c("workspaceId", `${KEY} NOT NULL`),
+      c("runId", `${KEY} NOT NULL`),
+      c("type", `${KEY} NOT NULL`),
+      c("data", `${BIG} NOT NULL`),
+      c("createdAt", `${MS} NOT NULL`),
+    ]);
+    await table("actions", [
+      c("id", `${KEY} PRIMARY KEY`),
+      c("workspaceId", `${KEY} NOT NULL`),
+      c("runId", `${KEY} NOT NULL`),
+      c("toolCallId", `${KEY} NOT NULL`),
+      c("name", `${TXT} NOT NULL`),
+      c("args", `${BIG} NOT NULL`),
+      c("status", `${KEY} NOT NULL`),
+      c("result", `${BIG}`),
+      c("createdAt", `${MS} NOT NULL`),
+      c("updatedAt", `${MS} NOT NULL`),
+      c("decidedBy", `${TXT}`),
+      c("reason", `${TXT}`),
+    ]);
+    await table("api_keys", [
+      c("id", `${KEY} PRIMARY KEY`),
+      c("workspaceId", `${KEY} NOT NULL ${ref("workspaces")}`),
+      c("userId", `${KEY} NOT NULL ${ref("users")}`),
+      c("name", `${TXT} NOT NULL`),
+      c("hash", `${KEY} NOT NULL UNIQUE`),
+      c("role", `${KEY} NOT NULL`),
+      c("agentIds", `${TXT} NOT NULL ${txtDefault("'[]'")}`),
+      c("createdAt", `${MS} NOT NULL`),
+      c("lastUsedAt", `${MS}`),
+      c("expiresAt", `${MS}`),
+      c("revokedAt", `${MS}`),
+    ]);
+    await table("oauth_states", [
+      c("state", `${KEY} PRIMARY KEY`),
+      c("workspaceId", `${KEY} NOT NULL`),
+      c("resourceId", `${KEY} NOT NULL`),
+      c("userId", `${KEY} NOT NULL`),
+      c("expiresAt", `${MS} NOT NULL`),
+    ]);
+    await table("audit", [
+      c("seq", SEQ),
+      c("id", `${KEY} NOT NULL UNIQUE`),
+      c("workspaceId", `${KEY} NOT NULL`),
+      c("userId", `${KEY} NOT NULL`),
+      c("action", `${KEY} NOT NULL`),
+      c("target", `${KEY} NOT NULL`),
+      c("detail", `${TXT} NOT NULL ${txtDefault("'{}'")}`),
+      c("createdAt", `${MS} NOT NULL`),
+    ]);
+    await table("resource_versions", [
+      c("id", `${KEY} PRIMARY KEY`),
+      c("resourceId", `${KEY} NOT NULL`),
+      c("workspaceId", `${KEY} NOT NULL`),
+      c("version", `${INT} NOT NULL`),
+      c("name", `${TXT} NOT NULL`),
+      c("data", `${BIG} NOT NULL`),
+      c("createdAt", `${MS} NOT NULL`),
+      c("createdBy", `${KEY} NOT NULL`),
+    ]);
+    // key 是 SQL 保留字，靠上面统一加引号解决，不需要再单独处理。
+    await table("idempotency", [
+      c("key", `${KEY} PRIMARY KEY`),
+      c("workspaceId", `${KEY} NOT NULL`),
+      c("runId", `${KEY} NOT NULL`),
+      c("sessionId", `${KEY} NOT NULL`),
+      c("createdAt", `${MS} NOT NULL`),
+    ]);
+
+    await index("idx_resources_workspace_kind", "resources", ["workspaceId", "kind"]);
+    await index("idx_sessions_workspace", "sessions", ["workspaceId", "updatedAt"]);
+    await index("idx_runs_workspace", "runs", ["workspaceId", "createdAt"]);
+    await index("idx_messages_session", "messages", ["sessionId", "createdAt"]);
+    await index("idx_events_run", "events", ["runId", "id"]);
+    await index("idx_actions_run", "actions", ["runId"]);
+    await index("idx_api_keys_workspace", "api_keys", ["workspaceId"]);
+    await index("idx_audit_workspace", "audit", ["workspaceId", "seq"]);
+    await index("idx_resource_versions", "resource_versions", ["resourceId", "version"]);
+    await index("idx_auth_sessions_user", "auth_sessions", ["userId"]);
   }
 
-  async down(_queryRunner: QueryRunner): Promise<void> {
-    // Task 5 填充。
+  public async down(): Promise<void> {
+    // 基线不提供回滚：它可能作用在有真实数据的库上，drop 掉就没了。
+    throw new Error("基线迁移不支持回滚，请从备份恢复");
   }
 }

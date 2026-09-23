@@ -1,0 +1,51 @@
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
+const dir = mkdtempSync(join(tmpdir(), "pi-studio-baseline-"));
+process.env.DATA_DIR = dir;
+delete process.env.DATABASE_URL;
+
+// 预先造一个"存量库"：用旧的建表语句建出 users 表并塞一行，
+// 验证基线迁移不会重建它、数据还在。
+const legacy = new DatabaseSync(join(dir, "studio.sqlite"));
+legacy.exec(
+  "CREATE TABLE users(id TEXT PRIMARY KEY,email TEXT NOT NULL UNIQUE,name TEXT NOT NULL,password TEXT NOT NULL,createdAt INTEGER NOT NULL)",
+);
+legacy.prepare("INSERT INTO users VALUES(?,?,?,?,?)").run("u_legacy", "old@x.com", "老用户", "h", 1);
+legacy.close();
+
+const { initDb, closeDb, repo } = await import("../server/db/data-source.ts");
+// initDb() 必须在解构实体之前——buildEntities() 在 initDb() 内部才给那些模块级
+// 导出赋值，提前解构拿到的是 undefined 快照（见 Global Constraints 的 ESM 那条）。
+await initDb();
+const { Users, Workspaces } = await import("../server/db/entities.ts");
+after(async () => { await closeDb(); });
+
+test("存量库里的行没有被迁移动过", async () => {
+  const u = await repo(Users).findOneBy({ id: "u_legacy" });
+  assert.ok(u, "存量用户必须还在");
+  assert.equal(u!.name, "老用户");
+});
+
+test("存量库缺的表被补建出来", async () => {
+  await repo(Workspaces).insert({
+    id: "ws_new", name: "N", createdAt: Date.now(), settings: "{}", secret: null,
+  });
+  assert.ok(await repo(Workspaces).findOneBy({ id: "ws_new" }));
+});
+
+test("15 张表全部存在", async () => {
+  const { getDataSource } = await import("../server/db/data-source.ts");
+  const rows: any[] = await getDataSource().query(
+    "SELECT name FROM sqlite_master WHERE type='table'",
+  );
+  const names = new Set(rows.map((r) => r.name));
+  for (const t of ["users", "auth_sessions", "workspaces", "memberships", "resources",
+    "sessions", "runs", "messages", "events", "actions", "api_keys", "oauth_states",
+    "audit", "resource_versions", "idempotency"])
+    assert.ok(names.has(t), `缺表 ${t}`);
+});

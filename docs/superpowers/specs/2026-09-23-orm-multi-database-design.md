@@ -133,7 +133,7 @@ mysql 的 `TEXT` **不能直接做主键或唯一索引**，必须是 `varchar(n
 
 mysql 的 `TEXT` 上限 64KB。以下列明确会超过：`runs.snapshot`、`messages.data`、`messages.content`、`events.data`、`actions.args`、`actions.result`、`resource_versions.data`。
 
-用错类型的后果是**运行中静默截断**，不是报错。处理方式是一个按方言取值的表达式：
+用错类型的后果取决于 mysql 的 `sql_mode`：**严格模式（5.7 起为默认）下是 INSERT 期报错并整条回滚；关掉严格模式则静默截断**。两者都不可接受——前者是运行时故障，后者是数据损坏。已由 Task 1 实测确认，见下方「实测结论」。处理方式是一个按方言取值的表达式：
 
 ```ts
 const bigText = options.type === "mysql" ? "longtext" : "text";
@@ -378,7 +378,7 @@ TEST_DB=mysql npm test  # 需新起 mysql:8 容器
 
 | 风险 | 严重度 | 对策 |
 |---|---|---|
-| mysql 大字段静默截断 | **高**（数据损坏且不报错） | §4.3 首步用真实容器 `SHOW CREATE TABLE` 实测验证 |
+| mysql 大字段超限 | **高**（严格模式下运行时报错；非严格模式下静默截断、数据损坏） | **已由 Task 1 实测确认并关闭**（commit `4a06416`）：`bigText` 分支保留，`longtext` 实测可完整往返 100KB |
 | 漏 `await` 导致 truthy 检查失效 | **高**（鉴权/存在性检查静默失效） | §6.1 的人工清单核对，不依赖编译器 |
 | `messages` / `audit` 重建时数据丢失 | **高** | 单事务 + 执行前自动备份；`seq` 继承 `rowid` 有专项测试 |
 | TypeORM 列类型映射与预期不符 | 中 | 同 §4.3，最先证伪 |

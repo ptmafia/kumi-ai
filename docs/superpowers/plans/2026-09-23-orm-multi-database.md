@@ -63,7 +63,7 @@ grep -rn "db\.prepare\|db\.exec" --include="*.ts" server | awk -F: '{print $1}' 
 
 ### Task 1: 依赖就位、mysql 容器、列类型实测
 
-这是 spec §4.3 点名的**唯一未经实测的假设**，必须最先证伪：TypeORM 在 mysql 上对大字段的默认列类型映射。放在第一个任务，避免写到一半才发现数据会被静默截断。
+这是 spec §4.3 点名的**唯一未经实测的假设**，必须最先证伪：TypeORM 在 mysql 上对大字段的默认列类型映射。放在第一个任务，避免写到一半才发现数据写不进去（严格模式）或被静默截断（非严格模式）。
 
 **Files:**
 - Modify: `package.json`
@@ -447,7 +447,7 @@ export let Idempotency: EntitySchema<IdempotencyRow>;
 
 /**
  * 一份实体定义，三方言共用。dialect 参数只用来给 BIG_TEXT_COLUMNS 选列类型
- * （mysql 的 TEXT 上限 64KB，超出会静默截断），不是为每种方言建一套 schema。
+ * （mysql 的 TEXT 上限 64KB，严格模式下超出即报错、非严格模式下静默截断），不是为每种方言建一套 schema。
  */
 export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
   const bigText = dialect === "mysql" ? "longtext" : "text";
@@ -705,7 +705,7 @@ git commit -F- -- server/db/entities.ts tests/db-entities.test.ts <<'EOF'
 feat(db): 15 张表的 EntitySchema，一份定义跨三方言
 
 dialect 参数只用于给大 JSON 列选 longtext（mysql 的 TEXT 上限 64KB，
-超出静默截断），不是每方言一套 schema。测试断言三方言产出的表集合与
+严格模式下超出即报错、非严格模式下静默截断），不是每方言一套 schema。测试断言三方言产出的表集合与
 列集合完全一致，防止将来加列只改一处而漂移。
 
 messages / audit 改为 seq 自增主键、id 降唯一列：sqlite 的自增必须是

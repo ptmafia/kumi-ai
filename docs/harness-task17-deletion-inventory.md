@@ -84,6 +84,14 @@ server/api.ts             ← createRun, testProvider, openrouterModels, safeErr
 grep -rn "db\.prepare\|db\.exec" --include="*.ts" server | wc -l
 ```
 
+> **这些数字已验证不含注释行**：同样的 grep 排除掉纯注释行之后仍然是 84 / 18 / 17，
+> 污染率 0%。作为对照，`grep -rn "\bcreateRun\b" server` 是 16 行，排除注释只剩
+> 4 行——污染率 75%。
+>
+> 区别在于模式的形状：`db.prepare` 这类**带点号的表达式**在注释里很少被原样写出，
+> 而 `createRun` 这类**裸标识符**在讨论它的注释里就是直接写名字。这个项目注释密度很高，
+> 按裸符号名 grep 统计引用会严重高估。
+
 **ORM 那条线必须在本次删除完成之后重新测量**，沿用旧数字会让实现者去找一批已经
 不存在的调用点——而那种失败很难诊断：执行者会以为自己搜索方式不对，反复扩大搜索面，
 而不是怀疑数字本身。

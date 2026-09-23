@@ -1,0 +1,288 @@
+# Pi Studio 持久层设计：引入 ORM，一份定义支持 sqlite / mysql / postgres
+
+**日期：** 2026-09-23
+**状态：** 待评审
+**目标：** 用一份实体定义同时支持三种数据库，默认 sqlite 零配置，通过环境变量切换到 mysql 或 postgres
+
+---
+
+## 1. 背景
+
+### 1.1 现状
+
+持久层是 `node:sqlite` 的 `DatabaseSync`，全部裸 SQL，15 张表的建表语句压在 `server/store.ts` 顶部一个 `db.exec()` 里。
+
+| 范围 | 规模 |
+|---|---|
+| `server/` 的 SQL 调用点 | ~130 处（`runtime.ts` 18、`store.ts` 17、`api.ts` 15、`studio/approval.ts` 8、`auth.ts` 7、`oauth.ts` 5…） |
+| `tests/` 直接操作 `db` | ~90 处，跨 10 个测试文件 |
+| `transaction()` 同步回调 | 6 处 |
+| 表数量 | 15 |
+| 存量数据 | `data/studio.sqlite`，2.2MB 真实数据 |
+
+### 1.2 本次要解决的问题
+
+只支持 sqlite。部署到需要 mysql 或 postgres 的环境时无路可走，而 `DatabaseSync` 是**同步 API**，与这两者的异步驱动在接口形态上不兼容，无法靠加一层适配绕过。
+
+### 1.3 核心诉求
+
+**一份实体定义，多种数据库。** 这是选型的首要标准，其余（贴近现有 SQL 风格、打包体积、迁移工具链成熟度）都是次要。
+
+### 1.4 明确不在本次范围
+
+- **会话正文存储**：JSONL + `migratedAt` 标记 + `storagePath` 等 4 个派生列是 harness 迁移刚交付的设计（见 `2026-09-21-harness-migration-design.md` §4.1），本次只换持久层，不动那套设计。
+- **表结构优化**：时间戳不改成原生 `timestamp`、布尔不改语义，一切服从「存量数据无缝延续」。唯一的结构改动是 §5.2 的 `seq` 列，那是跨方言正确性的硬需求，不是优化。
+- **连接池调优、读写分离、分库分表**：本次只做单库多方言。
+
+---
+
+## 2. 选型
+
+### 2.1 判定标准与结果
+
+「一份定义跑多库」是硬标准。按此逐个核实（2026-09-23 查证）：
+
+| ORM | 版本 | 一份定义跑多库 | 依据 |
+|---|---|---|---|
+| **Drizzle** | 0.45.3 | **✗** | schema 方言绑定，`sqliteTable` / `pgTable` / `mysqlTable` 是三套独立构造器 |
+| **Prisma** | 8.0.0-rc.15（7.10 稳定） | **✗** | `datasource.provider` 必须是字面量，**不支持 `env()`**；官方在 issue #1487 明确表态不做 |
+| **TypeORM** | 1.1.1 | **✓** | 一套 entity，`DataSource({ type })` 运行时选驱动 |
+| **MikroORM** | 7.2.1 | **✓** | 一套 entity，驱动包分离，平台差异由 ORM 生成对应 SQL |
+| **Sequelize** | 6.37.8 | ✓ | 一套 model + `dialect` 配置；TS 类型推导弱，v7 长期未稳 |
+
+**Prisma 也不满足**这一点容易被误判——provider 写死在 schema 里，切库要改文件重新 `generate`，与「一份配置」是两回事。
+
+### 2.2 决定：TypeORM 1.x + `EntitySchema`
+
+真正的候选只有 TypeORM 和 MikroORM。选 TypeORM，三个理由：
+
+1. **装饰器会直接搞挂现有构建。** 项目用 `esbuild --bundle` 打包（`package.json` 的 `build` 脚本），而 **esbuild 不支持 `emitDecoratorMetadata`**；`tsconfig.json` 也未开启任何 decorator 选项。TypeORM 的 `EntitySchema` 是纯对象声明 API，完全绕开该问题，也贴合本项目无装饰器的函数式风格。
+2. **MikroORM 的 Unit of Work 会改变写入语义。** 它要 `em.flush()` 才落库，而现有代码是「写了就落」的命令式风格——`audit()` 靠 try/catch 吞异常保证不打断请求、`transaction()` 是同步块、`contextForApiKey()` 顺手更新 `lastUsedAt`，全部建立在立即写入的假设上。TypeORM 的 Repository 立即写入，迁移时语义不变。
+3. TypeORM 1.0（2026-06）重启维护，且原生改用 **better-sqlite3 + mysql2**，正好是本项目需要的三个驱动。
+
+**`EntitySchema` API 形态**（已查证）：
+
+```ts
+new EntitySchema<T>({
+  name: "...",
+  columns: { id: { type: String, primary: true, length: 255 }, ... },
+  indices: [{ name: "...", unique: true, columns: ["..."] }],
+  relations: { ... },
+})
+// → new DataSource({ type, entities: [XSchema] })
+// → dataSource.getRepository<T>(XSchema)
+```
+
+---
+
+## 3. 配置
+
+### 3.1 单一环境变量，天然互斥
+
+```
+（不配置）                                             → sqlite，${DATA_DIR}/studio.sqlite
+DATABASE_URL=file:./data/studio.sqlite                → better-sqlite3
+DATABASE_URL=postgres://user:pw@localhost:5432/studio → postgres
+DATABASE_URL=mysql://user:pw@localhost:3306/studio    → mysql
+```
+
+用**单变量**实现互斥，而不是 `DB_DIALECT` + 多套分离的 host/port/user 变量。后者配得出「声明 mysql 却填了 pg 参数」的矛盾状态；单变量物理上不可能出现两个方言同时生效。
+
+**scheme 不认识就启动即失败**，不静默回退 sqlite——静默降级会让生产环境误以为在用 pg，是比启动失败严重得多的故障模式。
+
+### 3.2 目录
+
+```
+server/db/
+  config.ts       解析 DATABASE_URL → DataSourceOptions；无配置时给 sqlite 默认值
+  entities.ts     15 张表的 EntitySchema —— 唯一的表结构真相源
+  data-source.ts  建 DataSource、导出 repository 取用与 tx()
+  migrations/     TypeORM migration 文件
+```
+
+`server/store.ts` **保留全部现有导出**（`authorize` / `resource` / `resources` / `addResource` / `updateResource` / `ownSession` / `ownRun` / `createApiKey` / `contextForApiKey` / `audit` / `auditEntries` …），签名不变、只加 `async`，内部换成 TypeORM Repository。`api.ts` / `runtime.ts` / `studio/*` 只需加 `await`，不需要认识新持久层。
+
+---
+
+## 4. 实体定义
+
+15 张表各一个 `EntitySchema`，**不分方言**：`users`、`auth_sessions`、`workspaces`、`memberships`、`resources`、`sessions`、`runs`、`messages`、`events`、`actions`、`api_keys`、`oauth_states`、`audit`、`resource_versions`、`idempotency`。
+
+### 4.1 列类型映射
+
+TypeORM 官方明确写着 **"Column types are database-type specific"**——它**不做**列类型的跨方言归一。用 JS 原生类型是可移植路径：
+
+| 现有 SQL | EntitySchema | 说明 |
+|---|---|---|
+| `id TEXT PRIMARY KEY` | `{ type: String, primary: true, length: 255 }` | 见 §4.2 |
+| `createdAt INTEGER NOT NULL` | `{ type: "bigint", nullable: false }` | **保持毫秒整数，不转 `Date`** |
+| `archived INTEGER NOT NULL DEFAULT 0` | `{ type: Boolean, default: false }` | |
+| `data TEXT NOT NULL`（JSON 字符串） | 见 §4.3 | |
+
+时间戳保持整数，是因为存量数据是毫秒整数且 `shared/types` 里全部声明为 `number`；转类型会同时破坏存量延续和类型契约。
+
+### 4.2 为什么所有 key 列都要 `length: 255`
+
+mysql 的 `TEXT` **不能直接做主键或唯一索引**，必须是 `varchar(n)`。255 × 4 字节（utf8mb4）= 1020 字节，远低于 InnoDB 单列索引 3072 字节上限；`memberships` 的复合主键 `(workspaceId, userId)` 合计 2040 字节，同样安全。
+
+受影响的列包括所有 `id`、`workspaceId`、`userId`、`sessionId`、`runId`、`resourceId`、`auth_sessions.token`、`api_keys.hash`（sha256 十六进制 64 字符）、`oauth_states.state`、`idempotency.key`。
+
+**`idempotency.key` 需额外注意**：它来自外部调用方的请求头（`api.ts` 的 `Idempotency-Key`），长度不可控。**超过 255 字符一律拒绝并返回 400，不截断。**截断会把两个不同的幂等键折叠成同一个，使幂等保证失效——这比报错严重。不加此限制时 mysql 会报错而 sqlite 静默接受，正是方言差异导致的线上不一致。
+
+### 4.3 大 JSON 列必须是 `longtext`
+
+mysql 的 `TEXT` 上限 64KB。以下列明确会超过：`runs.snapshot`、`messages.data`、`messages.content`、`events.data`、`actions.args`、`actions.result`、`resource_versions.data`。
+
+用错类型的后果是**运行中静默截断**，不是报错。处理方式是一个按方言取值的表达式：
+
+```ts
+const bigText = options.type === "mysql" ? "longtext" : "text";
+```
+
+约 5 行，不是为此重建一层方言工厂。
+
+**验证要求：实现的第一步就用真实 mysql 容器 `SHOW CREATE TABLE` 核对建出来的实际列类型**，不依赖对 TypeORM 默认映射的推断。这一条是本设计中唯一未经实测确认的映射假设，必须最先证伪。
+
+---
+
+## 5. 方言差异的落点
+
+### 5.1 五处方言敏感 SQL
+
+| 位置 | 现状 | 处理 |
+|---|---|---|
+| `store.ts:41` | `events.id INTEGER PRIMARY KEY AUTOINCREMENT` | ORM `generated: "increment"` |
+| `oauth.ts:47` | `INSERT OR REPLACE INTO oauth_states` | QueryBuilder `.orUpdate()` |
+| `api.ts:934` | `INSERT OR IGNORE INTO idempotency` | QueryBuilder `.orIgnore()` |
+| `store.ts:26,132` | `PRAGMA` / `BEGIN IMMEDIATE` | `dataSource.transaction()`；PRAGMA 收进 sqlite 分支的连接初始化 |
+| `api.ts:562` | `json_extract(data,'$.agentId')` | **下沉到应用层**，见下 |
+
+`json_extract` 那处的作用是删除某 agent 名下的 memory 资源。跨方言 JSON 路径查询在三方言语法完全不同（`json_extract` / `jsonb #>>` / `JSON_EXTRACT`），而 memory 资源在单个工作空间内数量级很小。因此改为：查出该工作空间的 memory 资源 → 在 JS 里过滤 `agentId` → `DELETE ... WHERE id IN (...)`。零方言依赖，比维护三份 JSON 路径 SQL 干净。
+
+### 5.2 `rowid` 是消息顺序的权威依据，必须替换
+
+`rowid` 是 **sqlite 专有伪列**，pg 和 mysql 都没有。现有代码有 6 处（`server/` 5 处 + `scripts/` 1 处）+ 5 处测试依赖它：
+
+| 位置 | 用途 |
+|---|---|
+| `api.ts:705` | 读会话历史 `ORDER BY rowid` |
+| `runtime.ts:1261` | 重建对话上下文 `ORDER BY rowid` |
+| `runtime.ts:488` | 取最后一条 assistant 消息 `ORDER BY rowid DESC LIMIT 1` |
+| `store.ts:542-543` | **审计日志分页游标就是 `rowid`** |
+| `scripts/migrate-sessions.ts:128` | 按 `(createdAt, rowid)` 重建对话链 |
+| `tests/` 5 处 | 同上语义的断言 |
+
+这不是可绕过的细节：`messages` 和 `audit` 都是 TEXT 随机主键、`createdAt` 只到毫秒，**同毫秒内写入的多条消息，没有 `rowid` 就没有确定顺序**——对话链的正确性直接依赖它。
+
+**方案：把这两张表的主键换成自增 `seq`，原 `id` 降为唯一列。**
+
+```
+sqlite:  seq INTEGER PRIMARY KEY AUTOINCREMENT,  id TEXT UNIQUE
+pg:      seq BIGSERIAL PRIMARY KEY,              id TEXT UNIQUE
+mysql:   seq BIGINT AUTO_INCREMENT PRIMARY KEY,  id VARCHAR(255) UNIQUE
+```
+
+这个形态是被两个硬约束同时逼出来的，不是偏好：
+
+- **sqlite 的自增列必须是 `INTEGER PRIMARY KEY`**——sqlite 不支持非主键的自增列；
+- **mysql 的 `AUTO_INCREMENT` 列必须被索引**，且每表至多一个。
+
+`seq` 当主键同时满足两者。
+
+**安全性已核对：没有任何外键引用 `messages.id` 或 `audit.id`**（`messages` 被 `sessionId` / `workspaceId` 反向引用，`audit` 无入边），改主键不波及其他表。
+
+---
+
+## 6. 同步 → 异步级联
+
+这是改动量最大的部分，且**不可避免**：`node:sqlite` 是同步 API，mysql2 与 pg 只有异步接口。`store.ts` 的每个导出函数变 `async`，沿 `api.ts` / `runtime.ts` / `studio/*` 一路传染，`transaction()` 改成 async 回调。
+
+### 6.1 Promise truthy 陷阱
+
+函数变 `async` 后：
+
+```ts
+const s = ownSession(ctx, sid);   // 漏了 await，s 是 Promise
+if (!s) fail(404, "会话不存在");   // 永远不触发 —— Promise 恒为 truthy
+```
+
+**TypeScript 不会报错。** 绝大多数漏 `await` 会被 `npm run check`（`tsc --noEmit`）抓到，因为后续属性访问会产生类型错误；但**纯 truthy 检查这一类不会**。
+
+**对策**：不依赖编译器。把 `server/` 中所有对 store 返回值做 `if (!x)` / `if (x)` / 三元判断的位置单独列成清单逐条核对。这份清单是实现阶段的交付物之一。
+
+### 6.2 改造顺序
+
+先 `server/db/` 与 `store.ts`（持久层自身），再按依赖顺序推 `auth.ts` → `oauth.ts` → `studio/*` → `api.ts` → `runtime.ts`，最后测试夹具。每步保持 `npm run check` 绿。
+
+---
+
+## 7. 存量数据迁移
+
+目标：`data/studio.sqlite`（2.2MB）继续使用，**不导出、不重建**。
+
+1. **基线迁移。** TypeORM migration 的第一支对 sqlite 只做校验：表已存在则跳过建表，把现有 15 张表 + 6 个 `addColumn` 补列（`actions.decidedBy`、`actions.reason`、`sessions.storagePath`、`sessions.activeBranch`、`sessions.lastPreview`、`sessions.needsResume`、`sessions.migratedAt`）认作已应用状态。
+2. **`synchronize` 全程保持 `false`。** 它会对现有库做破坏性重建，在任何环境都不开。
+3. **`messages` / `audit` 重建。** 单事务内「建新表 → `INSERT ... SELECT rowid AS seq, ...` → `DROP` → `RENAME`」，**`seq` 直接继承原 `rowid` 值**，历史排序与迁移前逐条一致。执行前自动备份 `studio.sqlite`（`data/` 下已有 `studio.sqlite.bak` 先例）。
+4. **新库（pg / mysql）** 跑全套 migration 从零建表，无存量负担。
+
+---
+
+## 8. 测试
+
+### 8.1 三方言参数化
+
+`TEST_DB` 环境变量切换，**默认 sqlite**（本地与 CI 零依赖）：
+
+```bash
+npm test                # sqlite
+TEST_DB=pg npm test     # 复用 docker 中已运行的 postgres:16-alpine
+TEST_DB=mysql npm test  # 需新起 mysql:8 容器
+```
+
+三方言跑**同一批用例**，用以抓出占位符、大小写、自增主键、布尔值、`RETURNING`、大字段截断等方言差异。
+
+### 8.2 测试夹具层
+
+10 个测试文件里 ~90 处直接 `db.prepare(...)` 建数据与断言，全部假设同步 API + sqlite 方言。这些抽到一个夹具层（建库 / 清库 / 塞种子数据 / 断言查询），夹具内部按方言分派，**用例本身不再含 SQL**。这是测试改造的主体工作量。
+
+### 8.3 环境缺口
+
+当前 docker 运行着 `postgres:16-alpine`（5432）与 `redis:7-alpine`（6379），**没有 mysql**。三方言全量测试需新起 `mysql:8` 容器，映射 3306，使用独立库名避免与现有服务冲突。
+
+### 8.4 重点回归项
+
+- `messages` 顺序：同毫秒连续写入多条，三方言下读回顺序一致（§5.2 的直接验证）
+- `auditEntries` 分页：游标从 `rowid` 换成 `seq` 后翻页结果正确
+- 大字段：mysql 下写入 >64KB 的 `runs.snapshot` 与 `messages.data`，读回完整无截断（§4.3 的直接验证）
+- 事务回滚：`transaction()` 改 async 后，三方言下失败路径确实回滚
+- 级联删除：删工作空间时子表连带清理，三方言一致
+- 加密字段：`resources.secret` / `workspaces.secret` 的 AES-GCM 密文在三方言下往返一致
+- 存量库：迁移后原有会话历史、审计记录、API Key 全部可读且顺序不变
+
+---
+
+## 9. 风险与取舍
+
+| 风险 | 严重度 | 对策 |
+|---|---|---|
+| mysql 大字段静默截断 | **高**（数据损坏且不报错） | §4.3 首步用真实容器 `SHOW CREATE TABLE` 实测验证 |
+| 漏 `await` 导致 truthy 检查失效 | **高**（鉴权/存在性检查静默失效） | §6.1 的人工清单核对，不依赖编译器 |
+| `messages` / `audit` 重建时数据丢失 | **高** | 单事务 + 执行前自动备份；`seq` 继承 `rowid` 有专项测试 |
+| TypeORM 列类型映射与预期不符 | 中 | 同 §4.3，最先证伪 |
+| 改动面过大（~220 处调用点）导致长时间半成品状态 | 中 | §6.2 的分步顺序，每步保持 `npm run check` 绿 |
+| `idempotency.key` 超 255 在 mysql 报错 | 中 | §4.2，超长一律返回 400 拒绝，不截断 |
+
+**主要取舍**：接受 ~220 处调用点的异步化改造成本，换取三数据库支持。没有更省的路径——同步/异步的鸿沟是驱动层面的，不能靠适配绕开；唯一的「省事」方案是 worker 线程 + `Atomics.wait` 把异步包成同步，那会阻塞事件循环并卡死 SSE 流，明确排除。
+
+---
+
+## 10. 分期
+
+| 阶段 | 内容 | 完成标志 |
+|---|---|---|
+| 0 | mysql 容器就位；实测 TypeORM 三方言列类型映射（§4.3） | 大字段映射假设被证实或修正 |
+| 1 | `server/db/`：config、15 张 EntitySchema、data-source、基线 migration | 三方言均能从零建表 |
+| 2 | `store.ts` 换 TypeORM 并异步化 | `npm run check` 绿 |
+| 3 | `auth.ts` / `oauth.ts` / `studio/*` / `api.ts` / `runtime.ts` 加 `await`；§6.1 清单核对 | `npm run check` 绿 |
+| 4 | `messages` / `audit` 的 `seq` 改造 + 存量 sqlite 重建迁移 | 存量库迁移后顺序与内容一致 |
+| 5 | 测试夹具层 + 三方言参数化 | 三方言全量测试均绿 |

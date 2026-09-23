@@ -18,6 +18,7 @@ import {
   ShieldCheck,
   History,
   Eye,
+  FileCode,
   Pencil,
   MoreHorizontal,
   Search,
@@ -55,6 +56,7 @@ import {
   PageTitle,
   time,
 } from "./common";
+import ArtifactPanel from "./ArtifactPanel";
 import { api, post, put, del, download } from "@/api";
 import type { Bootstrap, Resource, Kind } from "../../shared/types";
 
@@ -152,6 +154,7 @@ function ResourcesShell({
     { key: "mcp", label: "MCP 服务", n: count("mcp") },
     { key: "skills", label: "Skills", n: count("skill") },
     { key: "memory", label: "记忆", n: count("memory") },
+    { key: "artifacts", label: "资产", n: count("artifact") },
   ];
   return (
     <div className="page">
@@ -1594,5 +1597,123 @@ function MemoryForm({
         </div>
       </form>
     </Modal>
+  );
+}
+
+export function Artifacts({
+  data,
+  refresh,
+  navigate,
+}: {
+  data: Bootstrap;
+  refresh: () => Promise<void>;
+  navigate: (v: string, id?: string) => void;
+}) {
+  const [preview, setPreview] = useState<Resource | null>(null),
+    [remove, setRemove] = useState<Resource | null>(null),
+    [q, setQ] = useState("");
+  const canEdit = data.workspace.role !== "viewer";
+  const items = data.resources.filter(
+    (r) =>
+      r.kind === "artifact" &&
+      (r.name + r.data.description).toLowerCase().includes(q.toLowerCase()),
+  );
+  const agentName = (id: string) =>
+    data.resources.find((a) => a.id === id)?.name || "";
+  return (
+    <ResourcesShell view="artifacts" navigate={navigate} data={data}>
+      <Notice>
+        Agent 在会话里产出的 HTML 页面。保存后可以反复查看、下载；更新会保留历史
+        版本。
+      </Notice>
+      <div className="section-bar">
+        <h2>
+          资产 <span className="muted small">{items.length}</span>
+        </h2>
+        <div className="search">
+          <Search />
+          <Input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="搜索资产…"
+            aria-label="搜索资产"
+          />
+        </div>
+      </div>
+      <div className="resource-list">
+        {items.map((r) => (
+          <div className="resource-row" key={r.id}>
+            <div className="resource-mark">
+              <FileCode size={18} />
+            </div>
+            <div className="resource-info">
+              <h3>{r.name}</h3>
+              <p>{r.data.description || "没有描述"}</p>
+              <div className="tags">
+                <Badge variant="secondary">HTML</Badge>
+                <Badge variant="secondary">
+                  {Math.ceil((r.data.content || "").length / 1024)} KB
+                </Badge>
+                {agentName(r.data.agentId) && (
+                  <Badge variant="secondary">
+                    来自 {agentName(r.data.agentId)}
+                  </Badge>
+                )}
+              </div>
+            </div>
+            <div className="actions">
+              <Button variant="secondary" onClick={() => setPreview(r)}>
+                <Eye size={14} />
+                查看
+              </Button>
+              {canEdit && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={"删除 " + r.name}
+                  onClick={() => setRemove(r)}
+                >
+                  <Trash2 size={16} />
+                </Button>
+              )}
+            </div>
+          </div>
+        ))}
+        {!items.length && (
+          <Empty>
+            <EmptyHeader>
+              <EmptyTitle>
+                {q ? "没有匹配“" + q + "”的资产" : "还没有资产"}
+              </EmptyTitle>
+              <EmptyDescription>
+                {q
+                  ? "换个关键词，或者清空搜索查看全部。"
+                  : "在会话里让 Agent 产出 HTML 页面，打开后点「保存到资产库」，就会留存在这里。"}
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        )}
+      </div>
+      {preview && (
+        <ArtifactPanel
+          title={preview.name}
+          content={preview.data.content}
+          onClose={() => setPreview(null)}
+        />
+      )}
+      <Confirm
+        open={!!remove}
+        onClose={() => setRemove(null)}
+        title={"删除资产「" + (remove?.name || "") + "」？"}
+        description="删除后无法恢复，历史版本一并移除。"
+        errorPrefix="删除资产失败"
+        onConfirm={async () => {
+          if (!remove) return;
+          await del("/resources/" + remove.id);
+          setRemove(null);
+          await refresh();
+        }}
+      />
+    </ResourcesShell>
   );
 }

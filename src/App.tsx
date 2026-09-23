@@ -36,7 +36,12 @@ import { Button, Modal, Field, Submit, Empty } from "@/components/common";
 import Auth from "@/components/Auth";
 import Dashboard from "@/components/Dashboard";
 import AgentEditor from "@/components/AgentEditor";
-import { Skills, Connections, Memories } from "@/components/Resources";
+import {
+  Skills,
+  Connections,
+  Memories,
+  Artifacts,
+} from "@/components/Resources";
 import Conversations from "@/components/Conversations";
 import Settings from "@/components/Settings";
 import { api, post, setWorkspace, workspaceId } from "./api";
@@ -46,7 +51,7 @@ import type { Bootstrap } from "../shared/types";
 // 切换），所以导航里也是一个入口，不再是四条。四个路由都还在，深链接与
 // Dashboard 的跳转不受影响；resourceViews 用来让这一条在其中任意一个路由下
 // 都保持选中。
-const resourceViews = ["tools", "mcp", "skills", "memory"];
+const resourceViews = ["tools", "mcp", "skills", "memory", "artifacts"];
 const nav = [
   { key: "agents", label: "Agent 构建", icon: Bot },
   { key: "sessions", label: "会话管理", icon: MessageSquare },
@@ -296,6 +301,8 @@ export default function App() {
           />
         ) : view === "memory" ? (
           <Memories data={data} refresh={refresh} navigate={navigate} />
+        ) : view === "artifacts" ? (
+          <Artifacts data={data} refresh={refresh} navigate={navigate} />
         ) : view === "settings" ? (
           <Settings key={data.workspace.id} data={data} refresh={refresh} />
         ) : (

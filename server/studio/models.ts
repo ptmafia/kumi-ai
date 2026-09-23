@@ -12,7 +12,12 @@
 //   3. apiKey 只在 ApiKeyAuth.resolve() 闭包里现取现用，绝不写进 Model 对象——
 //      Model 会被序列化/日志化，密钥不能进去。
 import { createModels, createProvider } from "@earendil-works/pi-ai";
-import type { ApiKeyAuth, Model, Models, Provider } from "@earendil-works/pi-ai";
+import type {
+  ApiKeyAuth,
+  Model,
+  Models,
+  Provider,
+} from "@earendil-works/pi-ai";
 import {
   stream as openaiStream,
   streamSimple as openaiStreamSimple,
@@ -21,7 +26,7 @@ import {
   stream as anthropicStream,
   streamSimple as anthropicStreamSimple,
 } from "@earendil-works/pi-ai/api/anthropic-messages";
-import { modelFor } from "../runtime";
+import { modelFor, withMandatoryReasoningRetry } from "../runtime";
 import { resources, resourceSecret, type Context } from "../store";
 import { safeFetch } from "../network";
 import type { Resource } from "../../shared/types";
@@ -59,27 +64,39 @@ function buildProvider(ctx: Context, providerResource: Resource): Provider {
     auth: { apiKey: apiKeyAuth },
     models: [model],
     // 硬约束 2：safeFetch 烘焙进闭包，而不是等 Harness/Models 透传 fetch 选项。
+    //
+    // withMandatoryReasoningRetry 必须包在最外层（而不是只包 openaiStream）：它要
+    // 能用同样的 options 重新走一遍这个带 safeFetch 的闭包，否则重试就绕过了受控
+    // 网络出口。旧运行时在 server/runtime.ts 的 streamFor() 里接同一层，两条路径
+    // 对强制推理端点的行为因此保持一致。
     api: isAnthropic
       ? {
           "anthropic-messages": {
-            stream: (m, c, opts) =>
-              anthropicStream(m as any, c, { ...opts, fetch: safeFetch as any }),
-            streamSimple: (m, c, opts) =>
+            stream: withMandatoryReasoningRetry((m, c, opts) =>
+              anthropicStream(m as any, c, {
+                ...opts,
+                fetch: safeFetch as any,
+              }),
+            ),
+            streamSimple: withMandatoryReasoningRetry((m, c, opts) =>
               anthropicStreamSimple(m as any, c, {
                 ...opts,
                 fetch: safeFetch as any,
               }),
+            ),
           },
         }
       : {
           "openai-completions": {
-            stream: (m, c, opts) =>
+            stream: withMandatoryReasoningRetry((m, c, opts) =>
               openaiStream(m as any, c, { ...opts, fetch: safeFetch as any }),
-            streamSimple: (m, c, opts) =>
+            ),
+            streamSimple: withMandatoryReasoningRetry((m, c, opts) =>
               openaiStreamSimple(m as any, c, {
                 ...opts,
                 fetch: safeFetch as any,
               }),
+            ),
           },
         },
   });

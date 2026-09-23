@@ -80,10 +80,25 @@ function readAuth(rid: string): StoredAuth {
     return {};
   }
 }
+/**
+ * 只写 secret，**不动 updatedAt**。
+ *
+ * updatedAt 在本项目里表示"这份资源的配置被人改过"，工具层拿它做运行中的
+ * 权限复核：注册工具时快照一次，每次调用前比对，不一致就中断本次运行
+ * （server/studio/tools.ts 的第三层检查、server/runtime.ts 同处）。
+ *
+ * 而这个函数是 OAuth 凭证的写入口，saveTokens / saveClientInformation /
+ * saveCodeVerifier 都走它——其中 saveTokens 会在 access token 到期时被 SDK
+ * 自动调用。以前这里连 updatedAt 一起更新，等于每次静默续期都被复核判定成
+ * "用户改了配置"：长会话跑到 token 到期就必然 403「MCP 权限或配置已变更，
+ * 请重新发起任务」，新开会话重新快照才恢复，然后到期再犯。
+ *
+ * 凭证轮换不是配置变更。store.ts 的 updateResource 早就是这么区分的：改
+ * data 才更新 updatedAt，单独写 secret 时不碰它。这里与之对齐。
+ */
 function writeAuth(rid: string, value: StoredAuth) {
-  db.prepare("UPDATE resources SET secret=?,updatedAt=? WHERE id=?").run(
+  db.prepare("UPDATE resources SET secret=? WHERE id=?").run(
     encrypt(JSON.stringify(value)),
-    now(),
     rid,
   );
 }

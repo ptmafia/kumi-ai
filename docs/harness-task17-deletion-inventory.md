@@ -63,8 +63,23 @@ server/api.ts             ← createRun, testProvider, openrouterModels, safeErr
 | `server/studio/wiring.ts:280` | `if (liveRuns.has(run.id)) return cancelRun(...)` | 删掉这一行 |
 | `server/studio/wiring.ts:314` | `if (liveRuns.has(run.id)) return steerRun(...)` | 删掉这一行 |
 | `server/studio/concurrency.ts:29` | `return liveRuns.size + harnessRuns.size` | `return harnessRuns.size` |
+| `server/index.ts:16` | `const { liveRuns } = await import("./runtime")` | 删掉这行 import |
+| `server/index.ts:117` | `stop()` 里 `for (const r of liveRuns.values())` | **改成遍历 `harnessRuns`**，见下方警告 |
 
-上面五处改完，`liveRuns` 就没有引用了，可以连同 `LiveRun` 类型一起删除。
+上面七处改完，`liveRuns` 就没有引用了，可以连同 `LiveRun` 类型一起删除。
+
+> ### ⚠️ `index.ts:117` 不是单纯的删除，是一处漏接的线
+>
+> 那个循环是**优雅停机**：把在途运行逐个 abort、拒掉待审批。它只遍历 `liveRuns`，
+> 而 `index.ts` 对 `server/studio/` 下的东西一个引用都没有——也就是说
+> **切换之后，服务停止时 harness 的在途运行完全不被通知，直接被 `setTimeout` 强杀**。
+>
+> 后果接上本仓库另一份文档里的限制 A：工具执行到一半被硬杀 → lane 状态留在 JSONL
+> →下次用户发消息触发 `resume()` → **那个工具被重跑一遍**。
+>
+> 需要的工具函数都已经存在，缺的只是在 `index.ts` 里接上：
+> `concurrency.ts` 导出了 `harnessRuns` 和 `abortRunCascade(runId)`，
+> `approval.ts` 导出了 `forceRejectPendingApprovals`。
 
 ---
 
@@ -100,7 +115,15 @@ grep -rn "db\.prepare\|db\.exec" --include="*.ts" server | wc -l
 
 ## 删除后的验证
 
-1. `npx tsc --noEmit` —— 捕捉遗漏的引用
+1. `npx tsc --noEmit` —— 捕捉遗漏的引用。
+   **但它抓不到动态 import**：本仓库的测试和 `server/index.ts` 用的是
+   `const { X } = await import("../server/runtime")`，删除后要到运行时才炸。
+   删完必须另外跑一遍：
+   ```bash
+   grep -rn 'await import(.*runtime\|require(.*runtime' --include="*.ts" server tests scripts
+   ```
+   我盘点依赖时正是在这里差点翻车：写的正则只匹配静态 `import {...} from`，
+   `server/studio/` 下恰好全是静态的所以结论没错，`server/index.ts` 那处却被整个跳过。
 2. `npm test` —— 基线 268 passed / 0 failed / 2 skipped（2 skipped 需要 playwright）
 3. 测试文件里引用旧符号的地方要一并处理：`tests/runtime-parity.test.ts` 整个文件的
    存在意义就是比对新旧两条路径，旧路径删除后它**应当整体删除**，而不是改到能过

@@ -37,6 +37,8 @@
 
   这个 bug 最阴的地方在于**它伪装成预期失败**：Task 4 与 Task 5 的 Step 4 本来就写着「此时预期 FAIL（还没 migration，建不出表）」，而 `undefined` 导致的失败看起来一模一样。任何时候看到预期中的失败，**都要核实失败原因是不是你预期的那个**。
 
+- **TypeORM 1.x 拒绝 `where` 对象里的 `null`。** `repo.update({ activeRun: null }, …)` 会抛 `Null value encountered in property 'activeRun'… IsNull() must be used`。这直接关系到 spec §6.3 赖以成立的那条会话互斥语句（`runtime.ts:520`、`studio/wiring.ts:367` 的 `activeRun IS NULL`）。两种可用写法：`IsNull()` 辅助函数，或 QueryBuilder 的原始字符串条件 `.where("activeRun IS NULL")`。**不要**用 `{ activeRun: null }`。
+
 - **不要动**：`server/studio/sessions.ts` 的 JSONL 会话正文存储、`sessions.migratedAt` 语义、`storagePath` / `activeBranch` / `lastPreview` / `needsResume` 四个派生列的用途。本次只换持久层。
 
 ## 前置条件
@@ -54,6 +56,47 @@ grep -rn "db\.prepare\|db\.exec" --include="*.ts" server | awk -F: '{print $1}' 
 > **这些数字是实测的，不是估算的。** 本计划初稿 server 侧写的是「~130 处」——逐文件数字全部正确（相加恰为 84），唯独聚合值是凭印象写的、从未相加。另一会话按上面这条命令核对时发现差了 46 处才暴露出来。差 46 足以让实现者以为自己漏了一大片，进而扩大搜索面去改一些本不该改的东西。**逐文件量过 ≠ 聚合值可信。**
 >
 > 同理，`tests/` 侧初稿写「~90 处」，实测 105——期间另两个会话新增了测试文件。**任何跨会话并发的仓库里，昨天测的数字今天就可能不准。**
+
+## 执行顺序修正（最终全分支审查后，2026-09-23）
+
+**任务编号不等于执行顺序。** 按编号顺序执行会让应用对着真实数据库坏掉四个任务之久。必须按下列顺序：
+
+```
+Task 1 → 2 → 3 → 4 → 5        （已完成：server/db/ 基础层）
+   ↓
+Task 5A（新增，见下）          位置 INSERT 改具名列
+   ↓
+Task 11                        存量 sqlite 的 seq 改造
+   ↓
+Task 6 → 7 → 8 → 9 → 10 → 12 → 13
+```
+
+### 为什么不能按编号走
+
+两个问题其实是同一个：
+
+1. **Task 7 的 `auditEntries` 要按 `seq` 分页，而 `seq` 要到 Task 11 才存在。** 实测确认：对现役库执行会得到 `no such column: audit.seq`。按编号走的话，应用从 Task 7 到 Task 11 之间一直是坏的。
+2. **加上 `seq` 会让 4 处位置 INSERT 立刻失效**：`server/runtime.ts:1320`、`tests/session-migration-read.test.ts:130`、`tests/session-migration-read.test.ts:374`、`tests/migrate-sessions.test.ts:90` 都写的是 `INSERT INTO messages VALUES(?,?,?,?,?,?,?,?)`——8 个占位符，而加 `seq` 后 `messages` 变成 9 列。
+
+所以既不能先加 `seq`（位置 INSERT 会炸），也不能先改 `auditEntries`（列还不存在）。**先拆掉位置依赖，再加列。**
+
+### Task 5A：位置 INSERT 改具名列
+
+**Files:** Modify `server/runtime.ts:1320`、`tests/session-migration-read.test.ts:130,374`、`tests/migrate-sessions.test.ts:90`
+
+把 4 处 `INSERT INTO messages VALUES(?,?,?,?,?,?,?,?)` 改成显式列名形式：
+
+```sql
+INSERT INTO messages(id,workspaceId,sessionId,runId,role,content,data,createdAt) VALUES(?,?,?,?,?,?,?,?)
+```
+
+**这个改动在新旧两种 schema 下都正确**，与 ORM 改造完全解耦，可以独立交付、独立回滚。它也是 Task 11 能安全提前的前提。
+
+验收：`npm test` 全绿；改完后对着一份 `data/studio.sqlite` 的**副本**跑一次现有应用路径，确认消息仍能正常写入读出。
+
+> `seq` 落地后 `rowid` 依然可用且与 `seq` 相等（sqlite 的 `INTEGER PRIMARY KEY` 就是 rowid 别名），所以旧路径里 `ORDER BY rowid` 的读取不受影响——只有位置 INSERT 有依赖。
+
+---
 
 ---
 

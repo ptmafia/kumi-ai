@@ -1,0 +1,311 @@
+import { EntitySchema, type EntitySchemaColumnOptions } from "typeorm";
+import type { DbConfig } from "./config.ts";
+
+/** 这些列存放的 JSON / 正文会超过 mysql TEXT 的 64KB 上限，必须是 longtext（spec §4.3）。 */
+export const BIG_TEXT_COLUMNS: ReadonlyArray<readonly [string, string]> = [
+  ["runs", "snapshot"],
+  ["messages", "data"],
+  ["messages", "content"],
+  ["events", "data"],
+  ["actions", "args"],
+  ["actions", "result"],
+  ["resource_versions", "data"],
+];
+
+// bigint 在 TypeORM 里映射到 JS 时是 string，不是 number（官方文档明确）。本仓库的
+// 时间戳与自增列必须保持毫秒整数（shared/types.ts 全部声明为 number，存量数据也是
+// 整数），所以每个 bigint 列都挂这个 transformer，把读回的字符串转回数字——否则
+// `row.createdAt > Date.now()` 会退化成字典序比较，不报错、结果错。
+const bigintToNumber = {
+  to: (v: number | null) => v,
+  from: (v: string | number | null) =>
+    v === null || v === undefined ? null : Number(v),
+};
+
+export type UserRow = { id: string; email: string; name: string; password: string; createdAt: number };
+export type AuthSessionRow = { token: string; userId: string; expiresAt: number };
+export type WorkspaceRow = { id: string; name: string; createdAt: number; settings: string; secret: string | null };
+export type MembershipRow = { workspaceId: string; userId: string; role: string };
+export type ResourceRow = { id: string; workspaceId: string; kind: string; name: string; data: string; secret: string | null; createdAt: number; updatedAt: number };
+export type SessionRow = { id: string; workspaceId: string; agentId: string; name: string; archived: boolean; activeRun: string | null; createdAt: number; updatedAt: number; storagePath: string | null; activeBranch: string | null; lastPreview: string | null; needsResume: boolean; migratedAt: number | null };
+export type RunRow = { id: string; workspaceId: string; sessionId: string; status: string; mode: string; snapshot: string; inputTokens: number; outputTokens: number; turns: number; toolCalls: number; error: string | null; createdAt: number; finishedAt: number | null };
+export type MessageRow = { seq: number; id: string; workspaceId: string; sessionId: string; runId: string; role: string; content: string; data: string; createdAt: number };
+export type EventRow = { id: number; workspaceId: string; runId: string; type: string; data: string; createdAt: number };
+export type ActionRow = { id: string; workspaceId: string; runId: string; toolCallId: string; name: string; args: string; status: string; result: string | null; createdAt: number; updatedAt: number; decidedBy: string | null; reason: string | null };
+export type ApiKeyRow = { id: string; workspaceId: string; userId: string; name: string; hash: string; role: string; agentIds: string; createdAt: number; lastUsedAt: number | null; expiresAt: number | null; revokedAt: number | null };
+export type OAuthStateRow = { state: string; workspaceId: string; resourceId: string; userId: string; expiresAt: number };
+export type AuditRow = { seq: number; id: string; workspaceId: string; userId: string; action: string; target: string; detail: string; createdAt: number };
+export type ResourceVersionRow = { id: string; resourceId: string; workspaceId: string; version: number; name: string; data: string; createdAt: number; createdBy: string };
+export type IdempotencyRow = { key: string; workspaceId: string; runId: string; sessionId: string; createdAt: number };
+
+// 各 EntitySchema 由 buildEntities 内部构造后赋给这些导出，供 store.ts 取 Repository。
+export let Users: EntitySchema<UserRow>;
+export let AuthSessions: EntitySchema<AuthSessionRow>;
+export let Workspaces: EntitySchema<WorkspaceRow>;
+export let Memberships: EntitySchema<MembershipRow>;
+export let Resources: EntitySchema<ResourceRow>;
+export let Sessions: EntitySchema<SessionRow>;
+export let Runs: EntitySchema<RunRow>;
+export let Messages: EntitySchema<MessageRow>;
+export let Events: EntitySchema<EventRow>;
+export let Actions: EntitySchema<ActionRow>;
+export let ApiKeys: EntitySchema<ApiKeyRow>;
+export let OAuthStates: EntitySchema<OAuthStateRow>;
+export let Audit: EntitySchema<AuditRow>;
+export let ResourceVersions: EntitySchema<ResourceVersionRow>;
+export let Idempotency: EntitySchema<IdempotencyRow>;
+
+/**
+ * 一份实体定义，三方言共用。dialect 参数只用来给大 JSON 列选 `longtext`（spec §4.3），
+ * 不是为每种方言建一套 schema。
+ */
+export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
+  const bigText = dialect === "mysql" ? "longtext" : "text";
+  // 键列（主键/唯一/外键/索引）在 mysql 上不能是 TEXT，必须 varchar(n)。
+  const key = (o: Partial<EntitySchemaColumnOptions> = {}): EntitySchemaColumnOptions =>
+    ({ type: String, length: 255, ...o }) as EntitySchemaColumnOptions;
+  const text = (o: Partial<EntitySchemaColumnOptions> = {}): EntitySchemaColumnOptions =>
+    ({ type: "text", ...o }) as EntitySchemaColumnOptions;
+  const big = (o: Partial<EntitySchemaColumnOptions> = {}): EntitySchemaColumnOptions =>
+    ({ type: bigText, ...o }) as EntitySchemaColumnOptions;
+  // 毫秒时间戳保持整数，不转 Date：存量数据与 shared/types.ts 都是 number。
+  // bigint 在 TypeORM 里运行时读回是 string，挂 transformer 转回 number（见上方注释）。
+  const ms = (o: Partial<EntitySchemaColumnOptions> = {}): EntitySchemaColumnOptions =>
+    ({ type: "bigint", transformer: bigintToNumber, ...o }) as EntitySchemaColumnOptions;
+  const int = (o: Partial<EntitySchemaColumnOptions> = {}): EntitySchemaColumnOptions =>
+    ({ type: "int", ...o }) as EntitySchemaColumnOptions;
+  const bool = (o: Partial<EntitySchemaColumnOptions> = {}): EntitySchemaColumnOptions =>
+    ({ type: Boolean, ...o }) as EntitySchemaColumnOptions;
+  // messages.seq / audit.seq / events.id 是自增主键，语义上同样是 bigint（同样需要
+  // transformer 把读回的字符串转回 number）。但 sqlite 的 AUTOINCREMENT 要求声明类型
+  // 逐字是 INTEGER（仅有 INTEGER 亲和性不够，SQLite 会拒绝 "bigint PRIMARY KEY
+  // AUTOINCREMENT"），所以底层 SQL 类型按方言区分：sqlite 用 integer，mysql/postgres
+  // 用 bigint（两者的 AUTO_INCREMENT / bigserial 对 bigint 都原生支持）。这不是又建了
+  // 一套 schema——列名、可空性、transformer 三方言完全一致，唯一差异是这一个类型字符串。
+  const seqType = dialect === "better-sqlite3" ? "integer" : "bigint";
+  const seqPk = (o: Partial<EntitySchemaColumnOptions> = {}): EntitySchemaColumnOptions =>
+    ({ type: seqType, primary: true, generated: "increment", transformer: bigintToNumber, ...o }) as EntitySchemaColumnOptions;
+
+  Users = new EntitySchema<UserRow>({
+    name: "users",
+    columns: {
+      id: key({ primary: true }),
+      email: key({ unique: true, nullable: false }),
+      name: text({ nullable: false }),
+      password: text({ nullable: false }),
+      createdAt: ms({ nullable: false }),
+    },
+  });
+
+  AuthSessions = new EntitySchema<AuthSessionRow>({
+    name: "auth_sessions",
+    columns: {
+      token: key({ primary: true }),
+      userId: key({ nullable: false }),
+      expiresAt: ms({ nullable: false }),
+    },
+    indices: [{ name: "idx_auth_sessions_user", columns: ["userId"] }],
+  });
+
+  Workspaces = new EntitySchema<WorkspaceRow>({
+    name: "workspaces",
+    columns: {
+      id: key({ primary: true }),
+      name: text({ nullable: false }),
+      createdAt: ms({ nullable: false }),
+      settings: text({ nullable: false, default: "{}" }),
+      secret: text({ nullable: true }),
+    },
+  });
+
+  Memberships = new EntitySchema<MembershipRow>({
+    name: "memberships",
+    columns: {
+      workspaceId: key({ primary: true }),
+      userId: key({ primary: true }),
+      role: key({ nullable: false }),
+    },
+  });
+
+  Resources = new EntitySchema<ResourceRow>({
+    name: "resources",
+    columns: {
+      id: key({ primary: true }),
+      workspaceId: key({ nullable: false }),
+      kind: key({ nullable: false }),
+      name: text({ nullable: false }),
+      data: big({ nullable: false }),
+      secret: text({ nullable: true }),
+      createdAt: ms({ nullable: false }),
+      updatedAt: ms({ nullable: false }),
+    },
+    indices: [{ name: "idx_resources_workspace_kind", columns: ["workspaceId", "kind"] }],
+  });
+
+  Sessions = new EntitySchema<SessionRow>({
+    name: "sessions",
+    columns: {
+      id: key({ primary: true }),
+      workspaceId: key({ nullable: false }),
+      agentId: key({ nullable: false }),
+      name: text({ nullable: false }),
+      archived: bool({ nullable: false, default: false }),
+      activeRun: key({ nullable: true }),
+      createdAt: ms({ nullable: false }),
+      updatedAt: ms({ nullable: false }),
+      // 以下四列是 harness 迁移引入的派生数据/索引列，语义见
+      // docs/superpowers/specs/2026-09-21-harness-migration-design.md §4.1
+      storagePath: text({ nullable: true }),
+      activeBranch: text({ nullable: true }),
+      lastPreview: text({ nullable: true }),
+      needsResume: bool({ nullable: false, default: false }),
+      // migratedAt 不是派生数据，是权威标记，不要动它的语义
+      migratedAt: ms({ nullable: true }),
+    },
+    indices: [{ name: "idx_sessions_workspace", columns: ["workspaceId", "updatedAt"] }],
+  });
+
+  Runs = new EntitySchema<RunRow>({
+    name: "runs",
+    columns: {
+      id: key({ primary: true }),
+      workspaceId: key({ nullable: false }),
+      sessionId: key({ nullable: false }),
+      status: key({ nullable: false }),
+      mode: key({ nullable: false }),
+      snapshot: big({ nullable: false }),
+      inputTokens: int({ nullable: false, default: 0 }),
+      outputTokens: int({ nullable: false, default: 0 }),
+      turns: int({ nullable: false, default: 0 }),
+      toolCalls: int({ nullable: false, default: 0 }),
+      error: text({ nullable: true }),
+      createdAt: ms({ nullable: false }),
+      finishedAt: ms({ nullable: true }),
+    },
+    indices: [{ name: "idx_runs_workspace", columns: ["workspaceId", "createdAt"] }],
+  });
+
+  // seq 当主键、id 降为唯一列：sqlite 的自增必须是 INTEGER PRIMARY KEY，
+  // mysql 的 AUTO_INCREMENT 必须被索引，seq 当主键同时满足两者（spec §5.2）。
+  // 没有任何外键引用 messages.id / audit.id，改主键不波及其他表。
+  Messages = new EntitySchema<MessageRow>({
+    name: "messages",
+    columns: {
+      seq: seqPk(),
+      id: key({ unique: true, nullable: false }),
+      workspaceId: key({ nullable: false }),
+      sessionId: key({ nullable: false }),
+      runId: key({ nullable: false }),
+      role: key({ nullable: false }),
+      content: big({ nullable: false }),
+      data: big({ nullable: false }),
+      createdAt: ms({ nullable: false }),
+    },
+    indices: [{ name: "idx_messages_session", columns: ["sessionId", "createdAt"] }],
+  });
+
+  Events = new EntitySchema<EventRow>({
+    name: "events",
+    columns: {
+      id: seqPk(),
+      workspaceId: key({ nullable: false }),
+      runId: key({ nullable: false }),
+      type: key({ nullable: false }),
+      data: big({ nullable: false }),
+      createdAt: ms({ nullable: false }),
+    },
+    indices: [{ name: "idx_events_run", columns: ["runId", "id"] }],
+  });
+
+  Actions = new EntitySchema<ActionRow>({
+    name: "actions",
+    columns: {
+      id: key({ primary: true }),
+      workspaceId: key({ nullable: false }),
+      runId: key({ nullable: false }),
+      toolCallId: key({ nullable: false }),
+      name: text({ nullable: false }),
+      args: big({ nullable: false }),
+      status: key({ nullable: false }),
+      result: big({ nullable: true }),
+      createdAt: ms({ nullable: false }),
+      updatedAt: ms({ nullable: false }),
+      decidedBy: text({ nullable: true }),
+      reason: text({ nullable: true }),
+    },
+    indices: [{ name: "idx_actions_run", columns: ["runId"] }],
+  });
+
+  ApiKeys = new EntitySchema<ApiKeyRow>({
+    name: "api_keys",
+    columns: {
+      id: key({ primary: true }),
+      workspaceId: key({ nullable: false }),
+      userId: key({ nullable: false }),
+      name: text({ nullable: false }),
+      hash: key({ unique: true, nullable: false }),
+      role: key({ nullable: false }),
+      agentIds: text({ nullable: false, default: "[]" }),
+      createdAt: ms({ nullable: false }),
+      lastUsedAt: ms({ nullable: true }),
+      expiresAt: ms({ nullable: true }),
+      revokedAt: ms({ nullable: true }),
+    },
+    indices: [{ name: "idx_api_keys_workspace", columns: ["workspaceId"] }],
+  });
+
+  OAuthStates = new EntitySchema<OAuthStateRow>({
+    name: "oauth_states",
+    columns: {
+      state: key({ primary: true }),
+      workspaceId: key({ nullable: false }),
+      resourceId: key({ nullable: false }),
+      userId: key({ nullable: false }),
+      expiresAt: ms({ nullable: false }),
+    },
+  });
+
+  Audit = new EntitySchema<AuditRow>({
+    name: "audit",
+    columns: {
+      seq: seqPk(),
+      id: key({ unique: true, nullable: false }),
+      workspaceId: key({ nullable: false }),
+      userId: key({ nullable: false }),
+      action: key({ nullable: false }),
+      target: key({ nullable: false }),
+      detail: text({ nullable: false, default: "{}" }),
+      createdAt: ms({ nullable: false }),
+    },
+    indices: [{ name: "idx_audit_workspace", columns: ["workspaceId", "seq"] }],
+  });
+
+  ResourceVersions = new EntitySchema<ResourceVersionRow>({
+    name: "resource_versions",
+    columns: {
+      id: key({ primary: true }),
+      resourceId: key({ nullable: false }),
+      workspaceId: key({ nullable: false }),
+      version: int({ nullable: false }),
+      name: text({ nullable: false }),
+      data: big({ nullable: false }),
+      createdAt: ms({ nullable: false }),
+      createdBy: key({ nullable: false }),
+    },
+    indices: [{ name: "idx_resource_versions", columns: ["resourceId", "version"] }],
+  });
+
+  Idempotency = new EntitySchema<IdempotencyRow>({
+    name: "idempotency",
+    columns: {
+      key: key({ primary: true }),
+      workspaceId: key({ nullable: false }),
+      runId: key({ nullable: false }),
+      sessionId: key({ nullable: false }),
+      createdAt: ms({ nullable: false }),
+    },
+  });
+
+  return [Users, AuthSessions, Workspaces, Memberships, Resources, Sessions, Runs,
+    Messages, Events, Actions, ApiKeys, OAuthStates, Audit, ResourceVersions, Idempotency];
+}

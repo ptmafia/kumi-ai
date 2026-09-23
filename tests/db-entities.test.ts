@@ -1,0 +1,85 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DataSource } from "typeorm";
+import { buildEntities, BIG_TEXT_COLUMNS, Users } from "../server/db/entities.ts";
+
+test("三方言产出同样的表集合与列集合", () => {
+  const shape = (d: any) =>
+    buildEntities(d)
+      .map((e: any) => `${e.options.name}:${Object.keys(e.options.columns).sort().join(",")}`)
+      .sort();
+  const sqlite = shape("better-sqlite3");
+  assert.deepEqual(shape("mysql"), sqlite);
+  assert.deepEqual(shape("postgres"), sqlite);
+});
+
+test("共 15 张表", () => {
+  assert.equal(buildEntities("better-sqlite3").length, 15);
+});
+
+test("大 JSON 列在 mysql 上是 longtext，其余方言是 text", () => {
+  const byName = (d: any) =>
+    Object.fromEntries(buildEntities(d).map((e: any) => [e.options.name, e.options.columns]));
+  const my = byName("mysql");
+  const lite = byName("better-sqlite3");
+  for (const [table, col] of BIG_TEXT_COLUMNS) {
+    assert.equal(my[table][col].type, "longtext", `${table}.${col} 在 mysql 上必须是 longtext`);
+    assert.equal(lite[table][col].type, "text", `${table}.${col} 在 sqlite 上应为 text`);
+  }
+});
+
+test("所有主键与唯一列都带 length，否则 mysql 建不出索引", () => {
+  for (const e of buildEntities("mysql") as any[]) {
+    for (const [name, col] of Object.entries<any>(e.options.columns)) {
+      if ((col.primary || col.unique) && col.type === String)
+        assert.ok(col.length, `${e.options.name}.${name} 是键列，必须指定 length`);
+    }
+  }
+});
+
+test("messages 与 audit 以自增 seq 为主键，id 降为唯一列", () => {
+  const byName = Object.fromEntries(
+    buildEntities("better-sqlite3").map((e: any) => [e.options.name, e.options.columns]),
+  );
+  for (const t of ["messages", "audit"]) {
+    assert.equal(byName[t].seq.primary, true, `${t}.seq 必须是主键`);
+    assert.equal(byName[t].seq.generated, "increment");
+    assert.ok(!byName[t].id.primary, `${t}.id 不再是主键`);
+    assert.equal(byName[t].id.unique, true);
+  }
+});
+
+// bigint 列在 TypeORM 里映射到 JS 运行时是 string，不是 number（官方文档明确）。
+// 本仓库的 shared/types.ts 全部把时间戳声明为 number，存量数据也是整数，所以每个
+// bigint 列必须挂 transformer 把读回的字符串转回数字——否则 `row.createdAt > x`
+// 会退化成字典序比较，不报错、结果错。这条测试直接验证 transformer 生效，
+// 而不是信任行类型声明。用真实的 sqlite DataSource（synchronize: true）建库读写，
+// 因为这里还没有 Task 4 的 DataSource 工厂可用。
+test("bigint 列（如 createdAt）读回是 number 而非 string", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-db-entities-bigint-"));
+  const ds = new DataSource({
+    type: "better-sqlite3",
+    database: join(dir, "test.sqlite"),
+    entities: buildEntities("better-sqlite3"),
+    synchronize: true,
+  });
+  await ds.initialize();
+  try {
+    const repo = ds.getRepository(Users);
+    await repo.insert({
+      id: "u_1",
+      email: "a@example.com",
+      name: "A",
+      password: "x",
+      createdAt: 1700000000000,
+    });
+    const row = await repo.findOneByOrFail({ id: "u_1" } as any);
+    assert.equal(typeof row.createdAt, "number", "createdAt 必须读回 number");
+    assert.equal(row.createdAt, 1700000000000);
+  } finally {
+    await ds.destroy();
+  }
+});

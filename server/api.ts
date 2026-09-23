@@ -63,7 +63,7 @@ import {
   cancelStudioRun,
   steerStudioRun,
 } from "./studio/wiring";
-import { openSessionStore } from "./studio/sessions";
+import { openSessionStore, deleteSessionStorage } from "./studio/sessions";
 import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core";
 import { connectMcp } from "./mcp";
 import { auth as mcpAuth } from "@modelcontextprotocol/sdk/client/auth.js";
@@ -784,6 +784,14 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       }
       if (method === "DELETE") {
         if (s.activeRun) fail(409, "请先停止当前运行");
+        // 正文先删、会话行后删，顺序不能反：deleteSessionStorage 要从 sessions 行
+        // 读 storagePath 拿权威路径。万一删文件失败就在这里抛出、行保留不动——
+        // 宁可两样都留着让用户重试，也不要删了行、把正文变成谁也管不到的孤儿文件。
+        //
+        // 迁移前这里不需要任何代码：正文在 messages 表，靠
+        // `sessionId REFERENCES sessions(id) ON DELETE CASCADE` 由 SQLite 连带删掉。
+        // 改存 jsonl 之后级联失效，必须显式删。
+        await deleteSessionStorage(ctx, s.id);
         db.prepare("DELETE FROM sessions WHERE id=? AND workspaceId=?").run(
           s.id,
           ctx.workspaceId,

@@ -7,9 +7,8 @@ import { join } from "node:path";
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-studio-sessions-"));
 
 const { db, now, dataDir } = await import("../server/store");
-const { openSessionStore, sessionIndexPath } = await import(
-  "../server/studio/sessions"
-);
+const { openSessionStore, sessionIndexPath, deleteSessionStorage } =
+  await import("../server/studio/sessions");
 const { createLocalFileSystem } = await import("../server/studio/filesystem");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
@@ -233,4 +232,50 @@ test("header 写入经由 renameFile 原子发布：rename 失败时不得在目
     "rename 失败时目标路径不应该出现一个（哪怕是部分写入的）文件——" +
       "这正是 tmp+rename 相对直接 writeFile 的原子性保证",
   );
+});
+
+/**
+ * 迁移引入的缺陷：删会话没有删正文。
+ *
+ * 迁移前，对话正文在 `messages` 表里，`sessionId REFERENCES sessions(id) ON DELETE
+ * CASCADE`——删掉 sessions 行，消息由 SQLite 连带删除，没人需要写一行代码。迁移后
+ * 正文改存 `data/sessions/<ws>/<sid>.jsonl`，级联随之失效，而没有任何一处补上文件
+ * 删除（修复前 `grep -rn "unlink\|rmSync" server/` 只命中 skills.ts 与 index.ts 的
+ * 锁文件）。结果是用户在界面上删掉会话，完整对话记录永久留在磁盘上——这是隐私
+ * 问题，不只是占空间。发现时本机已有 3 个孤儿 jsonl（sessions 表无对应行）。
+ *
+ * 一并清 openSessions 缓存：那是 `Promise<Session>` 的登记表，不清的话文件删了、
+ * 缓存里还攥着一个指向已删文件的 Session，后续任何一次写入都会把文件重新变出来。
+ */
+test("deleteSessionStorage 删除正文文件并清掉缓存", async () => {
+  const sid = "session_delete_storage";
+  const path = sessionIndexPath(workspaceId, sid);
+  const rootFs = createLocalFileSystem(join(dataDir, "sessions"));
+
+  const opened = await openSessionStore(ctx, sid);
+  assert.ok(opened, "前置：会话应能打开");
+  const before = await rootFs.exists(path, BACKGROUND_CONTEXT);
+  assert.ok(before.ok, "检查文件是否存在不应失败");
+  assert.equal(before.value, true, "前置：正文文件应已存在");
+
+  await deleteSessionStorage(ctx, sid);
+
+  const after = await rootFs.exists(path, BACKGROUND_CONTEXT);
+  assert.ok(after.ok, "检查文件是否存在不应失败");
+  assert.equal(after.value, false, "删除后正文文件必须消失");
+
+  // 缓存若没清，这次 open 会拿到旧的 Session 实例（指向已删文件）而不是重建一个。
+  const reopened = await openSessionStore(ctx, sid);
+  assert.notEqual(
+    reopened,
+    opened,
+    "缓存必须已失效——重新打开应得到新实例，而不是攥着已删文件的旧实例",
+  );
+  await deleteSessionStorage(ctx, sid);
+});
+
+test("deleteSessionStorage 对不存在的会话是安全的空操作", async () => {
+  // 删除路径必须容忍"文件本就不在"：会话建好但从未跑过任何一次运行时，
+  // storagePath 还是 NULL、jsonl 也还没被创建出来，删会话不该因此报错。
+  await deleteSessionStorage(ctx, "session_never_existed_at_all");
 });

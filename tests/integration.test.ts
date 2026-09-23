@@ -1770,3 +1770,54 @@ test("OAuth 凭证不会被资源更新覆盖，切换认证方式才清空", as
     .get(mcp.id) as any;
   assert.equal(decrypt(row.secret), "new-bearer-token");
 });
+
+/**
+ * 迁移回归：删会话必须连带删掉 jsonl 正文。
+ *
+ * 迁移前 `messages.sessionId REFERENCES sessions(id) ON DELETE CASCADE` 让 SQLite
+ * 自动清掉正文；迁移到 `data/sessions/<ws>/<sid>.jsonl` 之后这条级联失效，而删除
+ * 端点没有补上文件删除，用户删掉的会话正文会永久留在磁盘上。
+ *
+ * 这条测试必须走真实的 HTTP DELETE 端点，不能只测 deleteSessionStorage 本身——
+ * 缺陷的形态正是"函数存在但端点没调用它"，单测那个函数永远抓不到。
+ */
+test("删除会话时 jsonl 正文一并删除", async () => {
+  const { openSessionStore } = await import("../server/studio/sessions");
+  const { dataDir } = await import("../server/store");
+  const { existsSync } = await import("node:fs");
+
+  const s = (
+    await request(
+      "/sessions",
+      "POST",
+      { agentId: demoAgent.id, name: "待删除会话" },
+      accountA,
+      workspaceA,
+    )
+  ).result;
+
+  // 让正文文件真实存在：openSessionStore 会创建 jsonl 并回填 storagePath。
+  await openSessionStore(
+    { workspaceId: workspaceA, userId: accountA.id, role: "owner" } as any,
+    s.id,
+  );
+  const file = join(dataDir, "sessions", workspaceA, s.id + ".jsonl");
+  assert.equal(existsSync(file), true, "前置：正文文件应已被创建");
+
+  assert.equal(
+    (await request("/sessions/" + s.id, "DELETE", undefined, accountA, workspaceA))
+      .status,
+    200,
+  );
+
+  assert.equal(
+    db.prepare("SELECT id FROM sessions WHERE id=?").get(s.id),
+    undefined,
+    "会话行应已删除",
+  );
+  assert.equal(
+    existsSync(file),
+    false,
+    "会话正文 jsonl 必须一并删除——留在磁盘上等于用户以为删掉了、实际没删",
+  );
+});

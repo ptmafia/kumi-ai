@@ -25,7 +25,15 @@
 
 ## 前置条件
 
-**本计划不得在 harness 迁移第 3 期（会话 `pi-agent-studio-local-04` 的 Task 16/17）完成前开始 Task 6 及之后的任务。** 那边要删 `server/runtime.ts` 大量代码并修改 `server/api.ts`，与本计划的 ~220 处调用点改造正面冲突。Task 1–5 只新增 `server/db/` 下的文件，不碰既有代码，可以先做。
+**Task 6 及之后的任务，必须先确认 harness 迁移第 3 期（会话 `pi-agent-studio-local-04` 的 Task 16/17）的 `server/runtime.ts` 删除已经落地——以对方确认为准，不按时间推断。** Task 1–5 只新增 `server/db/` 下的文件，不碰既有代码，可以先做。
+
+顺序不能反，理由不是「避免冲突」而是**避免做废工**：Task 17 要删掉 `runtime.ts` 里被 AgentHarness 取代的一大块代码，而本计划 Task 8 要改的调用点中，`runtime.ts` 占 18 处。对方先删，这 18 处根本不需要改；本计划先改，那部分工作全部作废，还要额外处理一次合并冲突。
+
+**Task 8 的调用点数字必须在删除落地后重新测量。** 计划里写的「`runtime.ts` 18 处、server 合计 ~130 处、加测试共 ~220 处」是 2026-09-23 上午数的，删除之后即作废。沿用旧数字的后果不只是估算偏差——实现者会去找一批**已经不存在的调用点**，然后怀疑自己的搜索方式不对、反复扩大搜索面，而不是怀疑数字本身。这种失败很难查。重测命令：
+
+```bash
+grep -rn "db\.prepare\|db\.exec" --include="*.ts" server | awk -F: '{print $1}' | sort | uniq -c | sort -rn
+```
 
 ---
 

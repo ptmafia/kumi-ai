@@ -1853,7 +1853,27 @@ export const harnessRuns = new Map<string, Promise<void> | "reserved">();
 grep -rn "harnessRuns" --include="*.ts" server tests
 ```
 
-逐个确认 —— 特别是 `whenRunSettles`（`await` 取出的值）与任何 `Promise.all([...harnessRuns.values()])` 形态。`tsc` 会抓到大部分（`Promise<void> | "reserved"` 不能直接 await 成 void），但**用 `.then()` 或传给 `Promise.race` 的地方可能漏过**。
+已知消费者与各自的处理（由 harness 迁移线提供，实现时仍需 grep 复核有无新增）：
+
+| 消费者 | 位置 | 处理 |
+|---|---|---|
+| `whenRunSettles(runId)` | `studio/wiring.ts` | `await` 取出值，`tsc` 能抓到类型变化。`"reserved"` 需等待到被替换，或直接视为未落定 |
+| `totalRunCount()` | `studio/concurrency.ts:28` | 只数 `size` 不取值，**不受影响**；但必须确认它把 `"reserved"` 也计入——这正是占位的目的 |
+| `cancelStudioRun` / `steerStudioRun` | `studio/wiring.ts` | 只判存在性（按 `liveRuns.has` 分发新旧运行时），不取值 |
+| `abortRunCascade` | `studio/concurrency.ts` | **重点核查**：遍历取 lane，是最可能漏掉 `"reserved"` 的地方 |
+| `call_agent` 子运行 | `studio/tools.ts` | 自己登记/释放，见下方警告 |
+
+> **`call_agent` 的占位泄漏风险（必须覆盖）**：子运行的释放写在 `finally` 里，而那个
+> `finally` **只有子运行自己的 `drive()` 落定后才会跑**。父运行终止时不会让它落定——
+> 这正是 `abortRunCascade` 存在的原因（见 `studio/concurrency.ts` 顶部注释关于"孤儿子
+> 运行导致槽位泄漏"的那段）。改成占位形态后，**`"reserved"` 状态下被父运行连带中止的
+> 路径要一并释放**，否则会留下永远不被替换也不被删除的占位条目，槽位永久泄漏，表现
+> 是反复触发后全新的合法运行开始收到 429。
+>
+> 对应测试：在 `tests/concurrency-limit.test.ts` 里补一条——子运行处于 `"reserved"`
+> 状态时中止父运行，断言 `totalRunCount()` 回落到中止前的值。
+
+`tsc` 会抓到大部分（`Promise<void> | "reserved"` 不能直接 await 成 void），但**用 `.then()` 或传给 `Promise.race` 的地方可能漏过**，这几处必须人工看。
 
 - [ ] **Step 5: 跑测试确认通过**
 

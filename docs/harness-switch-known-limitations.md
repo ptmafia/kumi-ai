@@ -215,6 +215,44 @@ abort 并拒掉待审批。`index.ts` 对 `server/studio/` 下的任何东西**�
 
 ---
 
+## H. 取消对正在进行的模型流不生效
+
+点"停止"之后，如果这次运行正处在**模型输出文本**的过程中，它会把话说完才落定，
+状态是 `completed` 而不是 `cancelled`。
+
+### 机制
+
+| | 旧运行时 | Harness |
+|---|---|---|
+| 取消手段 | `controller.abort()` | `lane.requestAbort()` |
+| 性质 | AbortSignal，**硬中断** | 标记 `cancel_requested`，**协作式** |
+| 生效时机 | 立即——provider 每个 chunk 都 `signal.throwIfAborted()` | 下一个 gate 检查点 |
+
+单轮纯文本生成中间**没有 gate 检查点**，所以中止请求要等整段输出结束才有机会落定，
+而那时运行已经正常完成了。
+
+已实测确认 `requestAbort` 返回 `ok: true`——信号确实送达了，不是调用失败。
+
+### 影响范围
+
+- **有工具调用的运行不受影响**：工具边界就是检查点，取消在那里生效。另一个会话
+  用挂起 15 秒的工具 fixture 端到端验证过，拿到的是 `cancelled`。
+- **受影响的是单轮纯文本回复**。回复越长，"点了停止还在说"的观感越明显。
+
+### 修复方向
+
+给模型流注入一条我们自己控制的 `AbortSignal`：每次运行建一个 `AbortController`，
+经 `driveStudioRun` → `createHarness` → `createStudioModels` 传下去，在包装
+`stream`/`streamSimple` 时与 Harness 自己的 signal 合并
+（`AbortSignal.any([...])`），`cancelStudioRun` 时 abort 它。
+
+涉及三个文件的签名链，属于独立任务，**没有在 Task 17 里顺带做**——那次提交的范围
+是切换与删除，混进一个新能力会让回归面失控。
+
+`tests/integration.test.ts` 里对应的断言已如实放宽并写明原因，不假装通过。
+
+---
+
 ## 附：一条体验瑕疵（不是缺陷）
 
 `LANE_RESUME_TIMEOUT_MS` 硬编码为 20000 毫秒，不随 Agent 配置的

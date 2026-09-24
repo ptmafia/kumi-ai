@@ -172,8 +172,12 @@ grep -rn "db\.prepare\|db\.exec" --include="*.ts" server | wc -l
 ## 删除后的验证
 
 1. `npx tsc --noEmit` —— 捕捉遗漏的引用。
-   **但它抓不到动态 import**：本仓库的测试和 `server/index.ts` 用的是
-   `const { X } = await import("../server/runtime")`，删除后要到运行时才炸。
+   ~~**但它抓不到动态 import**~~ —— **这条判断是错的，实际执行时已证伪**：
+   对 `const { X } = await import("../server/runtime")` 这种**解构形式**，
+   tsc 能推断出模块类型并检查属性是否存在。真正删除 `liveRuns` 时，
+   三个测试文件的动态 import 全部被 tsc 当场报成
+   `Property 'liveRuns' does not exist on type ...`。
+   会漏网的是动态路径、`any` 中转、或先整体接收再按字符串取属性的写法。
    删完必须另外跑一遍：
    ```bash
    grep -rn 'await import(.*runtime\|require(.*runtime' --include="*.ts" server tests scripts

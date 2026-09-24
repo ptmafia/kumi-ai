@@ -17,7 +17,7 @@ import type {
   ThinkingLevel,
 } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
-import { repo } from "./db/data-source.ts";
+import { repo, outsideTx } from "./db/data-source.ts";
 import { Events, Runs, Messages } from "./db/entities.ts";
 import {
   resource,
@@ -82,17 +82,29 @@ export function enqueueRunWrite(
   write: () => Promise<unknown>,
 ): void {
   const prev = emitChains.get(runId) ?? Promise.resolve();
-  const next = prev.then(write).then(
+  // then 回调继承的是"登记那一刻"的 AsyncLocalStorage 上下文。在 outsideTx 里登记，
+  // 写入就不会经 repo() 并进调用方恰好所在的 tx()——否则事务回滚时事件跟着消失，
+  // pg/mysql 下事务提交后还可能落到已释放的 queryRunner 上（Ruling AA / Minor 3）。
+  const next = outsideTx(() => prev.then(write).then(
     () => undefined,
     (e) => {
       console.error("[emit] 事件写入失败", runId, label, e);
     },
-  );
+  ));
   emitChains.set(runId, next);
   void next.finally(() => {
     if (emitChains.get(runId) === next) emitChains.delete(runId);
   });
 }
+/**
+ * 按 runId 串行排队写一条事件，立即返回（不等落库）。
+ *
+ * 约束：**不要在 tx() / transaction() 的事务体内调用 emit。** 写入已脱离调用方的
+ * 事务上下文（见 enqueueRunWrite），不会随事务回滚——事务体里 emit 意味着"事务
+ * 失败了事件却已经发出"。更不能在事务体里 await eventsFlushed()：sqlite 下这次
+ * 写入要等本事务释放进程锁，会自己等自己。需要随业务写入一起提交的事件，应在事务
+ * 提交之后再 emit。
+ */
 export function emit(ctx: Context, runId: string, type: string, data: any): void {
   // JSON.stringify 与 createdAt 在调用时就地求值：与原先同步写入时一致，
   // 不受之后调用方修改 data 对象或排队延迟影响。

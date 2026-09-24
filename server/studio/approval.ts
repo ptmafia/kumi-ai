@@ -273,43 +273,12 @@ export function createApprovalHook(
     const cfg = (await resource(ctx, agent.id, "agent")).data as AgentConfig;
     const aid = computeActionId(rid, name, args);
 
-    const old = await repo(Actions).findOneBy({ id: aid });
-    if (old) {
-      if (old.status === "approved") return undefined;
-      if (old.status === "rejected")
-        return {
-          block: { reason: old.reason || "用户拒绝了本次工具调用" },
-        };
-      // 其它状态（崩溃发生在真正等人类决策的当口，决策从未落地）：不能重新
-      // INSERT（id 是主键），落到下面统一的"向人发起审批"分支继续等待。
-    } else {
-      const autoApproved = (cfg.autoApprove || []).includes(name);
-      await repo(Actions).insert({
-        id: aid,
-        workspaceId: ctx.workspaceId,
-        runId: rid,
-        toolCallId: event.toolCallId,
-        name: labelFor(name),
-        args: JSON.stringify(args),
-        status: autoApproved ? "approved" : "awaiting_approval",
-        result: null,
-        createdAt: now(),
-        updatedAt: now(),
-      });
-      if (autoApproved) {
-        await repo(Actions).update(
-          { id: aid },
-          { status: "approved", decidedBy: "auto", updatedAt: now() },
-        );
-        return undefined;
-      }
-    }
-
-    // ★ resolver 必须在「行已以 awaiting_approval 可见」之后的第一个 await 之前
-    // 登记（Ruling P / N3）。原先整段同步执行，INSERT 与 pending.set 之间没有调度
-    // 点；异步化后如果还像原来那样排在 UPDATE runs 与两次 emit 之后，决策来得够快
-    // 就会落进 decideApproval 的 `!resolve` 分支、被改成 expired。所以 Promise 与
-    // resolver 提前在这里构造，下面的落库/发事件都排在它之后。
+    // ★ resolver 必须在 actions 行以 awaiting_approval 可见**之前**登记（Ruling P /
+    // N3，Task 9 / Ruling AA Minor 4 再前移）。原先整段同步执行，INSERT 与
+    // pending.set 之间没有调度点；异步化后哪怕只排在 `await insert` 之后，决策也
+    // 可能在钩子从 await 继续之前就查到这一行、落进 decideApproval 的 `!resolve`
+    // 分支被改成 expired。所以先构造 Promise 与 settle、登记进 pending，再 INSERT；
+    // INSERT 失败则撤销登记。行还不可见时 decideApproval 只会 404，不会误取 resolver。
     //
     // settle 是唯一的落定入口：计时器、forceRejectPendingApprovals、
     // decideApproval 都经它 resolve，重复调用无害。计时器只在 resolver 仍登记在
@@ -327,48 +296,99 @@ export function createApprovalHook(
       settled = true;
       resolveVerdict(verdict);
     };
-    pending.set(aid, settle);
-    pendingRunIds.set(aid, rid);
+    const register = () => {
+      pending.set(aid, settle);
+      pendingRunIds.set(aid, rid);
+    };
+    const unregister = () => {
+      if (pending.get(aid) === settle) {
+        pending.delete(aid);
+        pendingRunIds.delete(aid);
+      }
+    };
+
+    const old = await repo(Actions).findOneBy({ id: aid });
+    if (old) {
+      if (old.status === "approved") return undefined;
+      if (old.status === "rejected")
+        return {
+          block: { reason: old.reason || "用户拒绝了本次工具调用" },
+        };
+      // 其它状态（崩溃发生在真正等人类决策的当口，决策从未落地）：不能重新
+      // INSERT（id 是主键），落到下面统一的"向人发起审批"分支继续等待。行早已
+      // 可见，登记与上面的 findOneBy 之间没有 await。
+      register();
+    } else {
+      const autoApproved = (cfg.autoApprove || []).includes(name);
+      if (!autoApproved) register();
+      try {
+        await repo(Actions).insert({
+          id: aid,
+          workspaceId: ctx.workspaceId,
+          runId: rid,
+          toolCallId: event.toolCallId,
+          name: labelFor(name),
+          args: JSON.stringify(args),
+          status: autoApproved ? "approved" : "awaiting_approval",
+          result: null,
+          createdAt: now(),
+          updatedAt: now(),
+        });
+      } catch (e) {
+        unregister();
+        throw e;
+      }
+      if (autoApproved) {
+        await repo(Actions).update(
+          { id: aid },
+          { status: "approved", decidedBy: "auto", updatedAt: now() },
+        );
+        return undefined;
+      }
+    }
+
     timer = setTimeout(() => {
       if (pending.get(aid) === settle)
         settle({ approved: false, reason: "审批超时未处理" });
     }, windowMs);
 
-    for (const cb of listeners) cb();
-    // 限制 C：前端只订阅顶层运行的事件流。call_agent 子运行里的审批只发在子
-    // runId 上的话，没人看得见、也就没人能批，只能干等到超时被拒——所以同时
-    // 发到顶层运行。决策接口按 actionId 定位，不关心事件挂在哪个 runId 上。
-    //
-    // emit 排在 UPDATE runs 的 await 之前：emit 按 runId 串行入队，这样
-    // approval_required 一定排在同一运行后续的 approval_decided 之前，哪怕决策
-    // 在 UPDATE runs 落库期间就已经到达。
-    const required = {
-      actionId: aid,
-      name: labelFor(name),
-      tool: name,
-      agentId: agent.id,
-      args,
-    };
-    emit(ctx, rid, "approval_required", required);
-    const root = rootRunOf(rid);
-    // 转发到顶层时标签加子 Agent 名前缀，与 events.ts 转发工具事件的口径一致——
-    // 否则审批卡片看不出是哪个子 Agent 要执行这个工具。
-    if (root !== rid)
-      emit(ctx, root, "approval_required", {
-        ...required,
-        name: `${agent.name} · ${required.name}`,
-      });
+    // 决策已经在 INSERT 之后、这里之前落定（只有机器客户端能这么快）：
+    // approval_decided 已经入队，再发 approval_required 会排在它后面，前端会留下
+    // 一张点了只能 409 的过期卡片，所以不再发起通知。
+    if (!settled) {
+      for (const cb of listeners) cb();
+      // 限制 C：前端只订阅顶层运行的事件流。call_agent 子运行里的审批只发在子
+      // runId 上的话，没人看得见、也就没人能批，只能干等到超时被拒——所以同时
+      // 发到顶层运行。决策接口按 actionId 定位，不关心事件挂在哪个 runId 上。
+      //
+      // emit 排在 UPDATE runs 的 await 之前：emit 按 runId 串行入队，这样
+      // approval_required 一定排在同一运行后续的 approval_decided 之前，哪怕决策
+      // 在 UPDATE runs 落库期间就已经到达。
+      const required = {
+        actionId: aid,
+        name: labelFor(name),
+        tool: name,
+        agentId: agent.id,
+        args,
+      };
+      emit(ctx, rid, "approval_required", required);
+      const root = rootRunOf(rid);
+      // 转发到顶层时标签加子 Agent 名前缀，与 events.ts 转发工具事件的口径一致——
+      // 否则审批卡片看不出是哪个子 Agent 要执行这个工具。
+      if (root !== rid)
+        emit(ctx, root, "approval_required", {
+          ...required,
+          name: `${agent.name} · ${required.name}`,
+        });
+    }
 
     let verdict: ApprovalVerdict;
     try {
-      await repo(Runs).update({ id: rid }, { status: "awaiting_approval" });
+      if (!settled) await repo(Runs).update({ id: rid }, { status: "awaiting_approval" });
       verdict = await verdictPromise;
     } finally {
       clearTimeout(timer);
-      if (pending.get(aid) === settle) {
-        pending.delete(aid);
-        pendingRunIds.delete(aid);
-      }
+      unregister();
     }
     await repo(Runs).update({ id: rid }, { status: "running" });
 

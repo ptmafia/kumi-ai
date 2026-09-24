@@ -563,3 +563,34 @@ test("compaction_end 的摘要请求本身失败（status=failed）时不映射�
       types.join(","),
   );
 });
+
+// Ruling AA / Minor 3（ORM 迁移 Task 9）：emit() 的链式写入必须脱离调用方的
+// AsyncLocalStorage 上下文。否则在 tx() 体内调用 emit 时，排队的 INSERT 会经
+// repo() 并进那个事务，事务一回滚事件就跟着消失。
+test("emit 在 tx() 体内调用、随后事务回滚：事件仍然落库", async () => {
+  const { tx } = await import("../server/db/data-source.ts");
+  const { emit, eventsFlushed } = await import("../server/runtime.ts");
+  const sessionId = "session_emit_detached";
+  const runId = "run_emit_detached";
+  (await db.prepare(
+    "INSERT INTO sessions(id,workspaceId,agentId,name,createdAt,updatedAt) VALUES(?,?,?,?,?,?)",
+  ).run(sessionId, workspaceId, "agent_placeholder", "emit fixture", now(), now()));
+  (await db.prepare(
+    "INSERT INTO runs(id,workspaceId,sessionId,status,mode,snapshot,createdAt) VALUES(?,?,?,?,?,?,?)",
+  ).run(runId, workspaceId, sessionId, "running", "live", "{}", now()));
+  const { repo } = await import("../server/db/data-source.ts");
+  const { Runs } = await import("../server/db/entities.ts");
+  await assert.rejects(
+    tx(async () => {
+      emit(ctx, runId, "detached_probe", { n: 1 });
+      // 事务体里再做几次数据库调用，给排队的写入足够的调度点——
+      // 若它继承了本事务的上下文，就会在这期间并进事务
+      for (let i = 0; i < 3; i++) await repo(Runs).findOneBy({ id: runId });
+      throw new Error("故意回滚");
+    }),
+    /故意回滚/,
+  );
+  await eventsFlushed(runId);
+  const rows = (await db.prepare("SELECT type FROM events WHERE runId=? AND type=?").all(runId, "detached_probe")) as any[];
+  assert.equal(rows.length, 1, "事件不能随调用方的事务一起回滚");
+});

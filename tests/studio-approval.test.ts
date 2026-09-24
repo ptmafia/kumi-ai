@@ -808,3 +808,51 @@ test(
     assert.equal(actionRow.result, null);
   },
 );
+
+// Ruling AA / Minor 4（ORM 迁移 Task 9）：resolver 必须在 actions 行变得可见之前
+// 就登记好。用 afterInsert 订阅者在 INSERT 语句执行完的那一刻（钩子还没从
+// await insert 返回）就发出决策、并让 insert() 等它做完——这是决策所能到达的
+// 最早时刻，也把竞态的最坏情况变成确定性的复现。resolver 若排在
+// INSERT 之后才登记，decideApproval 会落进"本进程里没有等待者"分支，把行改成
+// expired，钩子只能干等到超时。
+test("决策在 actions 行刚可见时就到达：仍被采用（approved），不会被当成 expired", { timeout: 5000 }, async () => {
+  const runId = id("run");
+  await makeRun(runId);
+  const agent = await makeAgent({ approvalTimeoutSeconds: 2 });
+  const { getDataSource } = await import("../server/db/data-source.ts");
+  const ds = getDataSource();
+  let decided: Promise<any> | undefined;
+  const subscriber = {
+    // EntitySchema 的 metadata.target 不是 Actions 对象本身，listenTo 对不上，改按表名过滤
+    afterInsert(e: any) {
+      if (e.metadata?.tableName === "actions" && e.entity?.runId === runId && !decided) {
+        decided = decideApproval(ctx, e.entity.id, true, "");
+        // TypeORM 会 await 订阅者返回的 Promise 之后，insert() 才返回给钩子：这就把
+        // "决策抢在钩子从 await insert 继续之前完成"这个微任务竞态的最坏情况固定下来
+        return decided.catch(() => {});
+      }
+    },
+  };
+  ds.subscribers.push(subscriber as any);
+  try {
+    const r = await createApprovalHook(ctx, agent).handler(
+      { lane: "main", runId, toolCallId: "tc_fast", toolName: "fast_tool", args: { f: 1 } },
+      chordContext,
+    );
+    assert.ok(decided, "前提：订阅者应当在 INSERT 时发出了决策");
+    const d = await decided;
+    assert.equal(d.resumed, true, "决策应唤醒等待方，而不是 resumed:false：" + JSON.stringify(d));
+    assert.equal(r?.block, undefined, "决策已批准，钩子不应 block：" + JSON.stringify(r));
+    const row = (await db.prepare("SELECT * FROM actions WHERE runId=?").get(runId)) as any;
+    assert.equal(row.status, "approved", "不应被改成 expired");
+    // 决策早于通知时，不能在 approval_decided 之后再补发 approval_required——
+    // 前端会留下一张只能点出 409 的过期卡片
+    const types = ((await db.prepare("SELECT type FROM events WHERE runId=? ORDER BY id").all(runId)) as any[])
+      .map((e) => e.type).filter((t) => t.startsWith("approval_"));
+    const decidedAt = types.indexOf("approval_decided");
+    assert.ok(decidedAt >= 0, "应有 approval_decided：" + types.join(","));
+    assert.ok(!types.slice(decidedAt).includes("approval_required"), "approval_required 不能排在 approval_decided 之后：" + types.join(","));
+  } finally {
+    ds.subscribers.splice(ds.subscribers.indexOf(subscriber as any), 1);
+  }
+});

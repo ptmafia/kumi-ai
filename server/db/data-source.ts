@@ -1,8 +1,8 @@
 import "reflect-metadata";
 import { DataSource, type EntityManager, type EntitySchema, type ObjectLiteral, type Repository } from "typeorm";
-import { mkdirSync, chmodSync } from "node:fs";
+import { mkdirSync, chmodSync, existsSync, statSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
-import { resolveDbConfig } from "./config.ts";
+import { resolveDbConfig, preSeqBackupPath } from "./config.ts";
 import { buildEntities } from "./entities.ts";
 import { Baseline1758000000000 } from "./migrations/1758000000000-Baseline.ts";
 import { MessageAuditSeq1758000001000 } from "./migrations/1758000001000-MessageAuditSeq.ts";
@@ -40,26 +40,53 @@ export async function initDb(opts: { dropSchema?: boolean } = {}): Promise<DataS
     logging: process.env.DB_LOGGING === "true",
   });
   initializing = (async () => {
-    await source.initialize();
-    if (cfg.type === "better-sqlite3") {
-      // 原 store.ts:26 的连接初始化，sqlite 专有语法，其他方言不执行
-      for (const p of ["PRAGMA journal_mode=WAL", "PRAGMA foreign_keys=ON", "PRAGMA busy_timeout=5000"])
-        await source.query(p);
-      // 原 store.ts:79 的权限收紧：库文件里存着加密后的 secret，不能留成新建
-      // 文件默认的 0644。initialize() 之后文件必然已存在，才能在这里 chmod。
-      // 失败（比如某些文件系统不支持 chmod）不应该阻止启动，只做 best-effort。
-      try { chmodSync(cfg.database, 0o600); } catch {}
-      // seq 迁移会 copyFileSync 主文件做备份；WAL 里已提交的数据必须先并回主文件，
-      // 否则备份会漏掉它们。此时还没有打开的事务，checkpoint 才能做完整——迁移的
-      // up() 已经在事务里，在那里做不完整（先例：scripts/migrate-sessions.ts:178）。
-      const [ck] = await source.query("PRAGMA wal_checkpoint(TRUNCATE)");
-      if (ck && Number(ck.busy) !== 0)
-        throw new Error("sqlite WAL checkpoint 未完成（有其他连接占用），拒绝在不完整备份的前提下迁移");
+    try {
+      await source.initialize();
+      if (cfg.type === "better-sqlite3") {
+        // 原 store.ts:26 的连接初始化，sqlite 专有语法，其他方言不执行
+        for (const p of ["PRAGMA journal_mode=WAL", "PRAGMA foreign_keys=ON", "PRAGMA busy_timeout=5000"])
+          await source.query(p);
+        // 原 store.ts:79 的权限收紧：库文件里存着加密后的 secret，不能留成新建
+        // 文件默认的 0644。initialize() 之后文件必然已存在，才能在这里 chmod。
+        // 失败（比如某些文件系统不支持 chmod）不应该阻止启动，只做 best-effort。
+        try { chmodSync(cfg.database, 0o600); } catch {}
+        // 迁移前备份（2026-09-24 Ruling X，取代原来的 wal_checkpoint(TRUNCATE)
+        // + copyFileSync）：只有确实存在待跑迁移时才备份，用 VACUUM INTO 而不是
+        // "先 checkpoint 再复制主文件"——VACUUM INTO 自己就是一份内部一致的
+        // 完整快照，含 WAL 里已提交但未 checkpoint 的数据，不需要先取得独占锁，
+        // 不会被其他连接的只读事务卡住（旧方案被 reviewer 实测复现：另一进程
+        // 开着只读事务时 wal_checkpoint(TRUNCATE) 卡住/拒绝启动，见 finding 1）。
+        // VACUUM INTO 不能在事务里跑，这里在 runMigrations() 之前、还没有打开
+        // 事务时执行；没有待跑迁移的库完全跳过，既不备份也不 checkpoint。
+        if (await source.showMigrations()) {
+          const bak = preSeqBackupPath(cfg.database);
+          try {
+            // 目标文件已存在时 VACUUM INTO 会直接报错拒绝覆盖；这里只清掉"是
+            // 普通文件"的旧备份（比如上一轮迁移留下的），不动其他情况（比如
+            // 被占用/是目录），那种情况就应该让下面的 VACUUM INTO 原样失败。
+            if (existsSync(bak) && statSync(bak).isFile()) rmSync(bak);
+            await source.query(`VACUUM INTO '${bak.replace(/'/g, "''")}'`);
+          } catch (e) {
+            throw new Error(
+              `sqlite 迁移前备份失败（${bak}），拒绝在没有备份的前提下迁移：${(e as Error).message}`,
+            );
+          }
+        }
+      }
+      await source.runMigrations();
+      ds = source;
+      initializing = null;
+      return source;
+    } catch (e) {
+      // 初始化失败不能让 initializing 停在一个已经 reject 的 promise 上：不
+      // 清掉的话，后续任何一次 initDb() 调用都会命中 `if (initializing) return
+      // initializing;`，永远重放同一个错误，即便起因已经排除也没法重试
+      // （review finding 2）。已经建立的连接也要关掉，否则每次失败重试都会
+      // 再泄漏一个连接。
+      initializing = null;
+      if (source.isInitialized) await source.destroy();
+      throw e;
     }
-    await source.runMigrations();
-    ds = source;
-    initializing = null;
-    return source;
   })();
   return initializing;
 }

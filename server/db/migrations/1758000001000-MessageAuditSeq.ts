@@ -1,6 +1,5 @@
 import type { MigrationInterface, QueryRunner } from "typeorm";
-import { copyFileSync, existsSync } from "node:fs";
-import { resolveDbConfig } from "../config.ts";
+import { resolveDbConfig, preSeqBackupPath } from "../config.ts";
 
 /**
  * 给存量 sqlite 的 messages / audit 加自增 seq 主键，值继承原 rowid（spec §5.2、§7）。
@@ -9,6 +8,11 @@ import { resolveDbConfig } from "../config.ts";
  * 建新表 → INSERT…SELECT rowid AS seq → DROP → RENAME，在单事务里完成。
  *
  * 新库（含 pg / mysql）的这两张表在基线里已是新结构，本迁移直接跳过。
+ *
+ * 迁移前的完整备份不再由本迁移自己做（2026-09-24 Ruling X，取代原来的
+ * copyFileSync 方案）：改由 `server/db/data-source.ts` 的 initDb() 在
+ * runMigrations() 之前、只要 showMigrations() 判断有待跑迁移时统一用
+ * VACUUM INTO 快照一次。这里不需要也不应该重复备份。
  */
 export class MessageAuditSeq1758000001000 implements MigrationInterface {
   name = "MessageAuditSeq1758000001000";
@@ -38,19 +42,14 @@ export class MessageAuditSeq1758000001000 implements MigrationInterface {
       const cols: any[] = await q.query(`PRAGMA table_info(${t})`);
       return cols.length > 0 && !cols.some((c) => c.name === "seq");
     };
-    const todo = (await Promise.all([
-      (await needs("messages")) ? "messages" : null,
-      (await needs("audit")) ? "audit" : null,
-    ])).filter(Boolean) as string[];
+    // 两次判断彼此没有依赖，写成两个独立的 if 就够了；原来用 Promise.all 包一个
+    // 数组，数组里的每个元素其实已经各自 await 过、是普通值不是 Promise，包
+    // Promise.all 完全没有并发效果，只会让读者误以为这里在并发查两次
+    // （review finding 4，本次一并理顺）。
+    const todo: string[] = [];
+    if (await needs("messages")) todo.push("messages");
+    if (await needs("audit")) todo.push("audit");
     if (!todo.length) return;
-
-    // 重建表是不可逆操作，动手前留一份完整备份（data/ 下已有 .bak 先例）。
-    // 只拷主文件是安全的，前提是 initDb() 已在 runMigrations() 之前做过
-    // PRAGMA wal_checkpoint(TRUNCATE)（见下方 data-source.ts 改动）：WAL 里已提交的
-    // 数据此时已并入主文件；本事务自己的未提交改动在 WAL / 页缓存里，不在主文件。
-    const cfg = resolveDbConfig();
-    if (cfg.type === "better-sqlite3" && existsSync(cfg.database))
-      copyFileSync(cfg.database, `${cfg.database}.pre-seq.bak`);
 
     if (todo.includes("messages")) {
       await q.query(`CREATE TABLE messages_new(
@@ -85,6 +84,13 @@ export class MessageAuditSeq1758000001000 implements MigrationInterface {
   }
 
   public async down(): Promise<void> {
-    throw new Error("seq 迁移不支持回滚，请从 studio.sqlite.pre-seq.bak 恢复");
+    // 备份路径与 data-source.ts 的 VACUUM INTO 目标共用同一个常量来源
+    // （preSeqBackupPath），不在这里另写一份字面量文件名（review finding 4）。
+    const cfg = resolveDbConfig();
+    const hint =
+      cfg.type === "better-sqlite3"
+        ? `请从 ${preSeqBackupPath(cfg.database)} 恢复`
+        : "请从迁移前备份恢复";
+    throw new Error(`seq 迁移不支持回滚，${hint}`);
   }
 }

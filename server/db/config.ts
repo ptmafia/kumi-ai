@@ -27,3 +27,14 @@ export function resolveDbConfig(env: NodeJS.ProcessEnv = process.env): DbConfig 
       `不配置 DATABASE_URL 则默认使用 sqlite。`,
   );
 }
+
+/**
+ * seq 迁移前备份的固定路径（2026-09-24 Ruling X）。data-source.ts 的
+ * initDb() 用它做 VACUUM INTO 的目标，migrations/1758000001000-
+ * MessageAuditSeq.ts 的 down() 报错文案引用同一个路径——两处共用这一个
+ * 常量来源，不各写一份字面量，改一处忘了改另一处。只对 sqlite 有意义
+ * （pg/mysql 没有单文件可拷贝）。
+ */
+export function preSeqBackupPath(database: string): string {
+  return `${database}.pre-seq.bak`;
+}

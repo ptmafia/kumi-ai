@@ -17,7 +17,7 @@ const { initDb, repo, tx, isUniqueViolation } = await import("../server/db/data-
 // `let` 导出这些 EntitySchema，buildEntities()（initDb 内部调用）会重新赋值它们。
 // dynamic import 的解构在赋值发生的那一刻取值：initDb() 之前解构会永远拿到
 // undefined（不是活绑定），与是否已建表无关。
-const { Users, Workspaces } = await import("../server/db/entities.ts");
+const { Users, Workspaces, AuthSessions } = await import("../server/db/entities.ts");
 
 test("initDb 幂等，重复调用返回同一实例", async () => {
   const a = await initDb();
@@ -67,4 +67,42 @@ test("isUniqueViolation 能识别唯一键冲突", async () => {
 
 test("普通错误不被误判成唯一键冲突", () => {
   assert.equal(isUniqueViolation(new Error("random")), false);
+});
+
+// Minor 3（final review batch 2）：isUniqueViolation 只认唯一键 / 主键冲突。
+// 以前 sqlite 用 startsWith("SQLITE_CONSTRAINT")，把外键 / NOT NULL / CHECK 都
+// 当成唯一冲突；还有一条 /unique|duplicate/ 的错误信息兜底。
+async function violation(p: Promise<unknown>): Promise<unknown> {
+  try {
+    await p;
+  } catch (e) {
+    return e;
+  }
+  assert.fail("应当因约束而失败");
+}
+
+test("isUniqueViolation：主键冲突也算唯一冲突", async () => {
+  await repo(Workspaces).insert({ id: "ws_pk", name: "PK", createdAt: Date.now(), settings: "{}", secret: null });
+  const e = await violation(repo(Workspaces).insert({
+    id: "ws_pk", name: "PK2", createdAt: Date.now(), settings: "{}", secret: null,
+  }));
+  assert.equal(isUniqueViolation(e), true);
+});
+
+test("isUniqueViolation：NOT NULL 违反不是唯一冲突", async () => {
+  const e = await violation(repo(Users).insert({
+    id: "u_nn", email: "nn@b.c", name: null as any, password: "p", createdAt: Date.now(),
+  }));
+  assert.equal(isUniqueViolation(e), false, `被误判：${(e as Error).message}`);
+});
+
+test("isUniqueViolation：外键违反不是唯一冲突", async () => {
+  const e = await violation(repo(AuthSessions).insert({
+    token: "t_fk", userId: "no_such_user", expiresAt: Date.now(),
+  }));
+  assert.equal(isUniqueViolation(e), false, `被误判：${(e as Error).message}`);
+});
+
+test("isUniqueViolation：错误信息里带 unique/duplicate 字样但不是驱动冲突码，不算", () => {
+  assert.equal(isUniqueViolation(new Error("duplicate key value violates unique constraint")), false);
 });

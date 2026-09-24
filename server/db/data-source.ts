@@ -293,13 +293,16 @@ type DriverErrorLike = {
 export function isUniqueViolation(e: unknown): boolean {
   if (!e || typeof e !== "object") return false;
   const x = e as DriverErrorLike;
-  // pg: 23505 | mysql: ER_DUP_ENTRY / 1062 | better-sqlite3: SQLITE_CONSTRAINT_UNIQUE
+  // pg: 23505 | mysql: ER_DUP_ENTRY / 1062 | better-sqlite3: SQLITE_CONSTRAINT_UNIQUE /
+  // SQLITE_CONSTRAINT_PRIMARYKEY（扩展结果码）。只认这几个精确的码：sqlite 的
+  // SQLITE_CONSTRAINT_* 还包括 FOREIGNKEY / NOTNULL / CHECK，以前用 startsWith
+  // 会把它们都误判成唯一冲突，被翻译成 409。也不再按错误信息文本兜底：三个驱动
+  // 都稳定地给出上述码（tests/db-data-source.test.ts 三方言实测），文本匹配只会
+  // 把碰巧含 unique/duplicate 字样的其他错误误吞。
   const code = String(x.code ?? x.driverError?.code ?? "");
   if (code === "23505" || code === "ER_DUP_ENTRY") return true;
-  if (code.startsWith("SQLITE_CONSTRAINT")) return true;
-  if (Number(x.errno ?? x.driverError?.errno) === 1062) return true;
-  // 兜底：某个驱动版本换了错误码形状时，仍能靠错误信息文本识别。
-  return /unique|duplicate/i.test(String(x.message ?? ""));
+  if (code === "SQLITE_CONSTRAINT_UNIQUE" || code === "SQLITE_CONSTRAINT_PRIMARYKEY") return true;
+  return Number(x.errno ?? x.driverError?.errno) === 1062;
 }
 
 /**

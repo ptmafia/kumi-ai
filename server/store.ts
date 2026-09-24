@@ -1,10 +1,8 @@
-import { DatabaseSync } from "node:sqlite";
 import {
   mkdirSync,
   existsSync,
   readFileSync,
   writeFileSync,
-  chmodSync,
 } from "node:fs";
 import { resolve, join } from "node:path";
 import {
@@ -17,67 +15,21 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import { z } from "zod";
+import { LessThanOrEqual } from "typeorm";
 import type { Resource, Kind, Workspace } from "../shared/types";
+import { repo, tx, initDb } from "./db/data-source.ts";
+import {
+  Resources,
+  Memberships,
+  Sessions,
+  Runs,
+  ResourceVersions,
+} from "./db/entities.ts";
+
+export { initDb };
 
 export const dataDir = resolve(process.env.DATA_DIR || "./data");
 mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-export const db = new DatabaseSync(join(dataDir, "studio.sqlite"));
-db.exec(
-  "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;",
-);
-db.exec(`
- CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,email TEXT NOT NULL UNIQUE,name TEXT NOT NULL,password TEXT NOT NULL,createdAt INTEGER NOT NULL);
- CREATE TABLE IF NOT EXISTS auth_sessions(token TEXT PRIMARY KEY,userId TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,expiresAt INTEGER NOT NULL);
- CREATE TABLE IF NOT EXISTS workspaces(id TEXT PRIMARY KEY,name TEXT NOT NULL,createdAt INTEGER NOT NULL,settings TEXT NOT NULL DEFAULT '{}',secret TEXT);
- CREATE TABLE IF NOT EXISTS memberships(workspaceId TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,userId TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,role TEXT NOT NULL,PRIMARY KEY(workspaceId,userId));
- CREATE TABLE IF NOT EXISTS resources(id TEXT PRIMARY KEY,workspaceId TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,kind TEXT NOT NULL,name TEXT NOT NULL,data TEXT NOT NULL,secret TEXT,createdAt INTEGER NOT NULL,updatedAt INTEGER NOT NULL);
- CREATE INDEX IF NOT EXISTS idx_resources_workspace_kind ON resources(workspaceId,kind);
- CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY,workspaceId TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,agentId TEXT NOT NULL,name TEXT NOT NULL,archived INTEGER NOT NULL DEFAULT 0,activeRun TEXT,createdAt INTEGER NOT NULL,updatedAt INTEGER NOT NULL);
- CREATE INDEX IF NOT EXISTS idx_sessions_workspace ON sessions(workspaceId,updatedAt);
- CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY,workspaceId TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,sessionId TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,status TEXT NOT NULL,mode TEXT NOT NULL,snapshot TEXT NOT NULL,inputTokens INTEGER NOT NULL DEFAULT 0,outputTokens INTEGER NOT NULL DEFAULT 0,turns INTEGER NOT NULL DEFAULT 0,toolCalls INTEGER NOT NULL DEFAULT 0,error TEXT,createdAt INTEGER NOT NULL,finishedAt INTEGER);
- CREATE INDEX IF NOT EXISTS idx_runs_workspace ON runs(workspaceId,createdAt);
- CREATE TABLE IF NOT EXISTS messages(id TEXT PRIMARY KEY,workspaceId TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,sessionId TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,runId TEXT NOT NULL,role TEXT NOT NULL,content TEXT NOT NULL,data TEXT NOT NULL,createdAt INTEGER NOT NULL);
- CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(sessionId,createdAt);
- CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT,workspaceId TEXT NOT NULL,runId TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,type TEXT NOT NULL,data TEXT NOT NULL,createdAt INTEGER NOT NULL);
- CREATE INDEX IF NOT EXISTS idx_events_run ON events(runId,id);
- CREATE TABLE IF NOT EXISTS actions(id TEXT PRIMARY KEY,workspaceId TEXT NOT NULL,runId TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,toolCallId TEXT NOT NULL,name TEXT NOT NULL,args TEXT NOT NULL,status TEXT NOT NULL,result TEXT,createdAt INTEGER NOT NULL,updatedAt INTEGER NOT NULL);
- CREATE INDEX IF NOT EXISTS idx_actions_run ON actions(runId);
- CREATE TABLE IF NOT EXISTS api_keys(id TEXT PRIMARY KEY,workspaceId TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,userId TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,name TEXT NOT NULL,hash TEXT NOT NULL UNIQUE,role TEXT NOT NULL,agentIds TEXT NOT NULL DEFAULT '[]',createdAt INTEGER NOT NULL,lastUsedAt INTEGER,expiresAt INTEGER,revokedAt INTEGER);
- CREATE INDEX IF NOT EXISTS idx_api_keys_workspace ON api_keys(workspaceId);
- CREATE TABLE IF NOT EXISTS oauth_states(state TEXT PRIMARY KEY,workspaceId TEXT NOT NULL,resourceId TEXT NOT NULL,userId TEXT NOT NULL,expiresAt INTEGER NOT NULL);
- CREATE TABLE IF NOT EXISTS audit(id TEXT PRIMARY KEY,workspaceId TEXT NOT NULL,userId TEXT NOT NULL,action TEXT NOT NULL,target TEXT NOT NULL,detail TEXT NOT NULL DEFAULT '{}',createdAt INTEGER NOT NULL);
- CREATE INDEX IF NOT EXISTS idx_audit_workspace ON audit(workspaceId,id);
- CREATE TABLE IF NOT EXISTS resource_versions(id TEXT PRIMARY KEY,resourceId TEXT NOT NULL,workspaceId TEXT NOT NULL,version INTEGER NOT NULL,name TEXT NOT NULL,data TEXT NOT NULL,createdAt INTEGER NOT NULL,createdBy TEXT NOT NULL);
- CREATE INDEX IF NOT EXISTS idx_resource_versions ON resource_versions(resourceId,version);
- CREATE TABLE IF NOT EXISTS idempotency(key TEXT PRIMARY KEY,workspaceId TEXT NOT NULL,runId TEXT NOT NULL,sessionId TEXT NOT NULL,createdAt INTEGER NOT NULL);
- PRAGMA user_version=1;
-`);
-function addColumn(table: string, column: string, definition: string) {
-  const present = (
-    db.prepare(`PRAGMA table_info(${table})`).all() as any[]
-  ).some((c) => c.name === column);
-  if (!present)
-    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
-}
-addColumn("actions", "decidedBy", "TEXT");
-addColumn("actions", "reason", "TEXT");
-// 会话正文迁往 JSONL（server/studio/sessions.ts），这四列是 SQLite 侧的索引/元数据：
-// storagePath 是 jsonl 相对路径，activeBranch/lastPreview/needsResume 都是可从会话
-// 正文重建的派生数据，不是权威来源（见 docs/superpowers/specs/2026-09-21-harness-migration-design.md §4.1）。
-addColumn("sessions", "storagePath", "TEXT");
-addColumn("sessions", "activeBranch", "TEXT");
-addColumn("sessions", "lastPreview", "TEXT");
-addColumn("sessions", "needsResume", "INTEGER NOT NULL DEFAULT 0");
-// migratedAt 不是派生数据，是权威标记：非空表示 scripts/migrate-sessions.ts 已经把
-// 这个会话的 messages 表历史整体搬进了 JSONL（同一批数据，不是新增的轮次）。
-// server/api.ts 的 GET /sessions/:id 读取会话历史时，靠这一列区分"两边都有数据"
-// 的两种场景——历经运行时切换（不同轮次，合并读）与迁移过（同一批数据，只读
-// JSONL 一边）——见该文件对应位置的注释。
-addColumn("sessions", "migratedAt", "INTEGER");
-db.exec("PRAGMA user_version=2;");
-try {
-  chmodSync(join(dataDir, "studio.sqlite"), 0o600);
-} catch {}
 const keyPath = join(dataDir, ".encryption-key");
 if (!existsSync(keyPath))
   writeFileSync(keyPath, randomBytes(32), { mode: 0o600, flag: "wx" });
@@ -128,16 +80,12 @@ export class ApiError extends Error {
 export function fail(status: number, message: string): never {
   throw new ApiError(status, message);
 }
-export function transaction<T>(fn: () => T) {
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    const value = fn();
-    db.exec("COMMIT");
-    return value;
-  } catch (e) {
-    db.exec("ROLLBACK");
-    throw e;
-  }
+export function transaction<T>(fn: () => Promise<T>): Promise<T> {
+  // 保留原函数名与调用形态，内部转调 Task 4 的 TypeORM 事务。不传 manager 也正确：
+  // 块内的 repo() 经 AsyncLocalStorage 自动落进本事务，嵌套调用加入外层事务。
+  // 与同步版不同，块内每个 await 都是调度点，check-then-act 必须另行加固（spec §6.3）；
+  // 块内禁止 await 非数据库操作（Global Constraints）。
+  return tx(async () => fn());
 }
 export type Context = {
   workspaceId: string;
@@ -147,12 +95,10 @@ export type Context = {
   agentScope?: string[];
   apiKeyId?: string;
 };
-export function authorize(userId: string, workspaceId: string): Context {
-  const row = db
-    .prepare("SELECT role FROM memberships WHERE workspaceId=? AND userId=?")
-    .get(workspaceId, userId) as any;
+export async function authorize(userId: string, workspaceId: string): Promise<Context> {
+  const row = await repo(Memberships).findOneBy({ workspaceId, userId });
   if (!row) fail(403, "你无权访问这个工作空间");
-  return { workspaceId, userId, role: row.role };
+  return { workspaceId, userId, role: row.role as Context["role"] };
 }
 export function requireEdit(ctx: Context) {
   if (ctx.role === "viewer") fail(403, "当前成员只有查看权限");
@@ -168,15 +114,15 @@ export function requireAgentScope(ctx: Context, agentId: string) {
   )
     fail(403, "此 API Key 无权访问该 Agent");
 }
-export function resource(ctx: Context, rid: string, kind?: Kind): Resource {
-  const row = db
-    .prepare("SELECT * FROM resources WHERE id=? AND workspaceId=?")
-    .get(rid, ctx.workspaceId) as any;
+export async function resource(ctx: Context, rid: string, kind?: Kind): Promise<Resource> {
+  const row = await repo(Resources).findOneBy({ id: rid, workspaceId: ctx.workspaceId });
   if (!row || (kind && row.kind !== kind))
     fail(404, "找不到资源或资源不属于当前工作空间");
   return unpack(row);
 }
 export function unpack(row: any): Resource {
+  // bigint 列（createdAt/updatedAt 等）已经在 entities.ts 的 bigintToNumber
+  // transformer 里转回 number，repo() 读回的行不需要再转一次（Task 3）。
   return {
     ...row,
     data: JSON.parse(row.data),
@@ -184,136 +130,125 @@ export function unpack(row: any): Resource {
     secret: undefined,
   };
 }
-export function resources(ctx: Context, kind?: Kind): Resource[] {
-  const rows = kind
-    ? db
-        .prepare(
-          "SELECT * FROM resources WHERE workspaceId=? AND kind=? ORDER BY updatedAt DESC",
-        )
-        .all(ctx.workspaceId, kind)
-    : db
-        .prepare(
-          "SELECT * FROM resources WHERE workspaceId=? ORDER BY updatedAt DESC",
-        )
-        .all(ctx.workspaceId);
+export async function resources(ctx: Context, kind?: Kind): Promise<Resource[]> {
+  const rows = await repo(Resources).find({
+    where: kind ? { workspaceId: ctx.workspaceId, kind } : { workspaceId: ctx.workspaceId },
+    order: { updatedAt: "DESC" },
+  });
   return rows.map(unpack);
 }
-export function resourceSecret(ctx: Context, rid: string) {
-  const row = db
-    .prepare("SELECT secret FROM resources WHERE id=? AND workspaceId=?")
-    .get(rid, ctx.workspaceId) as any;
+export async function resourceSecret(ctx: Context, rid: string): Promise<string> {
+  const row = await repo(Resources).findOneBy({ id: rid, workspaceId: ctx.workspaceId });
   if (!row) fail(404, "资源不存在");
   return decrypt(row.secret);
 }
-export function addResource(
+export async function addResource(
   ctx: Context,
   kind: Kind,
   name: string,
   data: any,
   secret = "",
-): Resource {
+): Promise<Resource> {
   const rid = id(kind),
     t = now();
-  db.prepare("INSERT INTO resources VALUES(?,?,?,?,?,?,?,?)").run(
-    rid,
-    ctx.workspaceId,
+  await repo(Resources).insert({
+    id: rid,
+    workspaceId: ctx.workspaceId,
     kind,
     name,
-    JSON.stringify(data),
-    secret ? encrypt(secret) : null,
-    t,
-    t,
-  );
+    data: JSON.stringify(data),
+    secret: secret ? encrypt(secret) : null,
+    createdAt: t,
+    updatedAt: t,
+  });
   return resource(ctx, rid);
 }
 const VERSION_HISTORY_LIMIT = 20;
-export function archiveResource(ctx: Context, r: Resource) {
-  const next =
-    Number(
-      (
-        db
-          .prepare(
-            "SELECT MAX(version) AS v FROM resource_versions WHERE resourceId=?",
-          )
-          .get(r.id) as any
-      )?.v,
-    ) + 1 || 1;
-  db.prepare(
-    "INSERT INTO resource_versions(id,resourceId,workspaceId,version,name,data,createdAt,createdBy) VALUES(?,?,?,?,?,?,?,?)",
-  ).run(
-    id("ver"),
-    r.id,
-    ctx.workspaceId,
-    next,
-    r.name,
-    JSON.stringify(r.data),
-    now(),
-    ctx.userId || "api-key",
-  );
-  db.prepare(
-    "DELETE FROM resource_versions WHERE resourceId=? AND version<=?",
-  ).run(r.id, next - VERSION_HISTORY_LIMIT);
+export async function archiveResource(ctx: Context, r: Resource): Promise<number> {
+  const maxRow = await repo(ResourceVersions)
+    .createQueryBuilder("rv")
+    .select("MAX(rv.version)", "v")
+    .where("rv.resourceId = :rid", { rid: r.id })
+    .getRawOne();
+  const next = Number(maxRow?.v) + 1 || 1;
+  await repo(ResourceVersions).insert({
+    id: id("ver"),
+    resourceId: r.id,
+    workspaceId: ctx.workspaceId,
+    version: next,
+    name: r.name,
+    data: JSON.stringify(r.data),
+    createdAt: now(),
+    createdBy: ctx.userId || "api-key",
+  });
+  await repo(ResourceVersions).delete({
+    resourceId: r.id,
+    version: LessThanOrEqual(next - VERSION_HISTORY_LIMIT),
+  });
   return next;
 }
-export function resourceVersions(ctx: Context, rid: string) {
-  resource(ctx, rid);
-  return (
-    db
-      .prepare(
-        "SELECT id,version,name,data,createdAt,createdBy FROM resource_versions WHERE resourceId=? AND workspaceId=? ORDER BY version DESC",
-      )
-      .all(rid, ctx.workspaceId) as any[]
-  ).map((row) => ({ ...row, data: JSON.parse(row.data) }));
+export async function resourceVersions(ctx: Context, rid: string) {
+  await resource(ctx, rid);
+  const rows = await repo(ResourceVersions).find({
+    where: { resourceId: rid, workspaceId: ctx.workspaceId },
+    order: { version: "DESC" },
+  });
+  return rows.map((row) => ({ ...row, data: JSON.parse(row.data) }));
 }
-export function rollbackResource(ctx: Context, rid: string, version: number) {
-  const current = resource(ctx, rid);
-  const target = db
-    .prepare(
-      "SELECT name,data FROM resource_versions WHERE resourceId=? AND workspaceId=? AND version=?",
-    )
-    .get(rid, ctx.workspaceId, version) as any;
+export async function rollbackResource(ctx: Context, rid: string, version: number): Promise<Resource> {
+  const current = await resource(ctx, rid);
+  const target = await repo(ResourceVersions).findOneBy({
+    resourceId: rid,
+    workspaceId: ctx.workspaceId,
+    version,
+  });
   if (!target) fail(404, "该版本不存在");
-  const data = validateResource(ctx, current.kind, JSON.parse(target.data));
+  const data = await validateResource(ctx, current.kind, JSON.parse(target.data));
   return updateResource(ctx, rid, target.name, data);
 }
-export function updateResource(
+export async function updateResource(
   ctx: Context,
   rid: string,
   name: string,
   data: any,
   secret?: string,
-) {
-  const old = resource(ctx, rid);
-  archiveResource(ctx, old);
-  db.prepare(
-    "UPDATE resources SET name=?,data=?,updatedAt=? WHERE id=? AND workspaceId=?",
-  ).run(name, JSON.stringify(data), now(), rid, ctx.workspaceId);
-  if (secret !== undefined)
-    db.prepare(
-      "UPDATE resources SET secret=? WHERE id=? AND workspaceId=?",
-    ).run(secret ? encrypt(secret) : null, rid, ctx.workspaceId);
-  return resource(ctx, rid, old.kind);
+): Promise<Resource> {
+  // archiveResource 的 MAX(version)+1 再 INSERT 是 check-then-act，并发更新同一
+  // 资源会产生重复版本号；整体包进 transaction，sqlite 下由 Task 4B 的进程内锁
+  // 串行（Ruling S / N5，pg/mysql 的并发覆盖留给 Task 12）。
+  return transaction(async () => {
+    const old = await resource(ctx, rid);
+    await archiveResource(ctx, old);
+    await repo(Resources).update(
+      { id: rid, workspaceId: ctx.workspaceId },
+      { name, data: JSON.stringify(data), updatedAt: now() },
+    );
+    if (secret !== undefined)
+      await repo(Resources).update(
+        { id: rid, workspaceId: ctx.workspaceId },
+        { secret: secret ? encrypt(secret) : null },
+      );
+    return resource(ctx, rid, old.kind);
+  });
 }
-export function ownSession(ctx: Context, sid: string) {
-  const s = db
-    .prepare("SELECT * FROM sessions WHERE id=? AND workspaceId=?")
-    .get(sid, ctx.workspaceId) as any;
+export async function ownSession(ctx: Context, sid: string) {
+  const s = await repo(Sessions).findOneBy({ id: sid, workspaceId: ctx.workspaceId });
   if (!s) fail(404, "会话不存在");
   return s;
 }
-export function ownRun(ctx: Context, rid: string) {
-  const r = db
-    .prepare("SELECT * FROM runs WHERE id=? AND workspaceId=?")
-    .get(rid, ctx.workspaceId) as any;
+export async function ownRun(ctx: Context, rid: string) {
+  const r = await repo(Runs).findOneBy({ id: rid, workspaceId: ctx.workspaceId });
   if (!r) fail(404, "运行不存在");
   return r;
 }
-export function workspaces(userId: string): Workspace[] {
-  return db
-    .prepare(
-      "SELECT w.id,w.name,m.role FROM workspaces w JOIN memberships m ON m.workspaceId=w.id WHERE m.userId=? ORDER BY w.createdAt",
-    )
-    .all(userId) as any;
+export async function workspaces(userId: string): Promise<Workspace[]> {
+  return (await repo(Memberships)
+    .createQueryBuilder("m")
+    .innerJoin("workspaces", "w", "w.id = m.workspaceId")
+    .select(["w.id AS id", "w.name AS name", "m.role AS role"])
+    .where("m.userId = :userId", { userId })
+    .orderBy("w.createdAt", "ASC")
+    .getRawMany()) as Workspace[];
 }
 export const parse = <T>(schema: z.ZodType<T>, value: unknown): T => {
   const r = schema.safeParse(value);
@@ -402,7 +337,7 @@ export const providerSchema = z.object({
   supportsImages: z.boolean().default(false),
   maxRetries: z.number().int().min(0).max(5).default(2),
 });
-export function validateResource(ctx: Context, kind: Kind, input: any) {
+export async function validateResource(ctx: Context, kind: Kind, input: any): Promise<any> {
   let data: any;
   if (kind === "agent") {
     data = parse(agentSchema, input);
@@ -412,8 +347,8 @@ export function validateResource(ctx: Context, kind: Kind, input: any) {
       ["mcpIds", "mcp"],
       ["subAgentIds", "agent"],
     ] as const)
-      for (const rid of data[key]) resource(ctx, rid, k);
-    if (data.providerId !== "demo") resource(ctx, data.providerId, "provider");
+      for (const rid of data[key]) await resource(ctx, rid, k);
+    if (data.providerId !== "demo") await resource(ctx, data.providerId, "provider");
   } else if (kind === "tool") {
     data = parse(toolSchema, input);
     if (data.type === "http" && !data.url) fail(400, "请输入工具 URL");
@@ -424,13 +359,13 @@ export function validateResource(ctx: Context, kind: Kind, input: any) {
   else if (kind === "provider") data = parse(providerSchema, input);
   else if (kind === "memory") {
     data = parse(memorySchema, input);
-    if (data.scope === "agent") resource(ctx, data.agentId, "agent");
+    if (data.scope === "agent") await resource(ctx, data.agentId, "agent");
     else data.agentId = "";
   } else if (kind === "artifact") {
     data = parse(artifactSchema, input);
     // 来源可选，但填了就必须真的存在——否则资产详情会指向一个已删除的 Agent。
     // sessionId 不校验：会话可以归档或删除，资产不该因此失效。
-    if (data.agentId) resource(ctx, data.agentId, "agent");
+    if (data.agentId) await resource(ctx, data.agentId, "agent");
   } else fail(400, "Skills 请通过技能上传接口管理");
   return data;
 }

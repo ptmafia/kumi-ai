@@ -5,6 +5,7 @@ import { dirname } from "node:path";
 import { resolveDbConfig } from "./config.ts";
 import { buildEntities } from "./entities.ts";
 import { Baseline1758000000000 } from "./migrations/1758000000000-Baseline.ts";
+import { MessageAuditSeq1758000001000 } from "./migrations/1758000001000-MessageAuditSeq.ts";
 
 let ds: DataSource | null = null;
 let initializing: Promise<DataSource> | null = null;
@@ -35,7 +36,7 @@ export async function initDb(opts: { dropSchema?: boolean } = {}): Promise<DataS
     // --packages=external）看不到 glob 指向哪些文件，迁移类不会被打进
     // dist/server.js；生产环境 node dist/server.js 时该路径相对 cwd 也不存在，
     // 结果是开发环境迁移正常、生产环境一张表都不建，且不报错。
-    migrations: [Baseline1758000000000],
+    migrations: [Baseline1758000000000, MessageAuditSeq1758000001000],
     logging: process.env.DB_LOGGING === "true",
   });
   initializing = (async () => {
@@ -48,6 +49,12 @@ export async function initDb(opts: { dropSchema?: boolean } = {}): Promise<DataS
       // 文件默认的 0644。initialize() 之后文件必然已存在，才能在这里 chmod。
       // 失败（比如某些文件系统不支持 chmod）不应该阻止启动，只做 best-effort。
       try { chmodSync(cfg.database, 0o600); } catch {}
+      // seq 迁移会 copyFileSync 主文件做备份；WAL 里已提交的数据必须先并回主文件，
+      // 否则备份会漏掉它们。此时还没有打开的事务，checkpoint 才能做完整——迁移的
+      // up() 已经在事务里，在那里做不完整（先例：scripts/migrate-sessions.ts:178）。
+      const [ck] = await source.query("PRAGMA wal_checkpoint(TRUNCATE)");
+      if (ck && Number(ck.busy) !== 0)
+        throw new Error("sqlite WAL checkpoint 未完成（有其他连接占用），拒绝在不完整备份的前提下迁移");
     }
     await source.runMigrations();
     ds = source;

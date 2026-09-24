@@ -17,7 +17,7 @@ import {
 import { z } from "zod";
 import { LessThanOrEqual } from "typeorm";
 import type { Resource, Kind, Workspace } from "../shared/types";
-import { repo, tx, initDb } from "./db/data-source.ts";
+import { repo, tx, initDb, getDataSource } from "./db/data-source.ts";
 import {
   Resources,
   Memberships,
@@ -220,8 +220,19 @@ export async function updateResource(
 ): Promise<Resource> {
   // archiveResource 的 MAX(version)+1 再 INSERT 是 check-then-act，并发更新同一
   // 资源会产生重复版本号；整体包进 transaction，sqlite 下由 Task 4B 的进程内锁
-  // 串行（Ruling S / N5，pg/mysql 的并发覆盖留给 Task 12）。
+  // 串行（Ruling S / N5）。pg/mysql 的事务本身不串行（默认 READ COMMITTED /
+  // REPEATABLE READ），Task 12 的三方言测试实测会出现重复版本号：事务一开始先对
+  // 资源行加写锁（SELECT … FOR UPDATE），并发更新同一资源在这里排队，之后读旧值与
+  // MAX(version) 都看到前一个事务已提交的结果（mysql 的一致性快照在第一条普通
+  // SELECT 才建立，晚于拿到锁）。sqlite 已由进程锁串行，TypeORM 的 sqlite 驱动也
+  // 不支持悲观锁，跳过。
   return transaction(async () => {
+    if (getDataSource().options.type !== "better-sqlite3")
+      await repo(Resources)
+        .createQueryBuilder("r")
+        .setLock("pessimistic_write")
+        .where("r.id = :rid AND r.workspaceId = :ws", { rid, ws: ctx.workspaceId })
+        .getOne();
     const old = await resource(ctx, rid);
     await archiveResource(ctx, old);
     await repo(Resources).update(

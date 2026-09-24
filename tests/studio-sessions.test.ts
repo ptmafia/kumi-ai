@@ -8,7 +8,7 @@ await setupTestDb("sessions");
 after(async () => { await teardownTestDb(); });
 
 const { dataDir } = await import("../server/store");
-const { openSessionStore, sessionIndexPath, deleteSessionStorage } =
+const { openSessionStore, sessionIndexPath, deleteSessionStorage, upsertSessionRow } =
   await import("../server/studio/sessions");
 const { createLocalFileSystem } = await import("../server/studio/filesystem");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
@@ -265,4 +265,25 @@ test("deleteSessionStorage 对不存在的会话是安全的空操作", async ()
   // 删除路径必须容忍"文件本就不在"：会话建好但从未跑过任何一次运行时，
   // storagePath 还是 NULL、jsonl 也还没被创建出来，删会话不该因此报错。
   await deleteSessionStorage(ctx, "session_never_existed_at_all");
+});
+
+// final review batch 2, Minor 2：openSessionStore 在同一进程内按 key 去重，但会话行的
+// "查不到就插"本身是 check-then-act。pg/mysql 的默认隔离级别不串行：两个并发调用都
+// 查不到行，后插的一方撞主键报错。这里直接并发调用 upsertSessionRow 覆盖这条路径。
+test("并发 upsertSessionRow 同一个新会话：都成功，只落一行", async () => {
+  for (let round = 0; round < 5; round++) {
+    const sid = `session_concurrent_${round}`;
+    const path = sessionIndexPath(workspaceId, sid);
+    const results = await Promise.all([1, 2, 3].map(() => upsertSessionRow(workspaceId, sid, path)));
+    // 恰好一个调用真正插入（返回 undefined），其余看到已存在的行
+    assert.equal(results.filter((r) => r === undefined).length, 1, `第 ${round} 轮：${JSON.stringify(results)}`);
+    const row = await findRow("sessions", { id: sid });
+    assert.equal(row?.storagePath, path);
+  }
+});
+
+test("upsertSessionRow：同一 id 已属于别的工作空间时仍然报错，不被当成并发重试吞掉", async () => {
+  const sid = "session_owned_by_a";
+  await upsertSessionRow(workspaceIdA, sid, sessionIndexPath(workspaceIdA, sid));
+  await assert.rejects(() => upsertSessionRow(workspaceId, sid, sessionIndexPath(workspaceId, sid)));
 });

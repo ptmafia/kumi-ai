@@ -45,7 +45,7 @@ import {
 import { createLocalFileSystem } from "./filesystem";
 import { dataDir, now, type Context } from "../store";
 // 本文件已有局部变量 repo（JsonlSessionRepo），ORM 的 repo() 换个名字避免遮蔽
-import { repo as dbRepo, tx } from "../db/data-source.ts";
+import { repo as dbRepo, tx, isUniqueViolation } from "../db/data-source.ts";
 import { Sessions } from "../db/entities.ts";
 
 /** JsonlStorageHeader.v 的字面量版本号。包没有导出这个常量（见文件头注释），
@@ -141,12 +141,39 @@ export function sessionIndexPath(workspaceId: string, sessionId: string): string
 
 type SessionRow = { storagePath: string | null; createdAt: number } | undefined;
 
-function upsertSessionRow(
+/**
+ * 确保会话行存在并记录 storagePath。返回已存在行的旧值；本次新插入时返回 undefined。
+ * 导出仅供测试直接覆盖并发路径。
+ *
+ * 并发语义（final review batch 2, Minor 2）：查-改-插放在一个事务里，但事务本身
+ * 只在 sqlite 上串行（tx() 持进程锁）。pg/mysql 的默认隔离级别下，两个并发调用
+ * 可以都查不到行、都去 INSERT，后插的一方撞主键——事务挡不住这种 check-then-act。
+ * 这里让主键做裁决：撞了唯一冲突就在**事务之外**重跑一遍（此时行已由对方提交，
+ * 走"已存在"分支）。不能在同一个事务里 catch 了接着查：pg 上失败的语句会让整个
+ * 事务进入 aborted 状态（25P02），后续语句全部失败。因此本函数也不能在外层 tx()
+ * 里调用（openSessionStore 还要做文件 IO，本来就不会在事务里调用）。
+ *
+ * 只重试一次：如果重跑仍然撞冲突，说明这个 id 已被别的工作空间占用（sessions.id
+ * 是全局主键，查询条件却带 workspaceId），那是真错误，照常抛出。
+ */
+export async function upsertSessionRow(
   workspaceId: string,
   sessionId: string,
   storagePath: string,
 ): Promise<SessionRow> {
-  // 查-改-插在同一事务里：原先同步执行天然原子，异步化后不能让两次并发打开交错
+  try {
+    return await upsertSessionRowOnce(workspaceId, sessionId, storagePath);
+  } catch (e) {
+    if (!isUniqueViolation(e)) throw e;
+    return await upsertSessionRowOnce(workspaceId, sessionId, storagePath);
+  }
+}
+
+function upsertSessionRowOnce(
+  workspaceId: string,
+  sessionId: string,
+  storagePath: string,
+): Promise<SessionRow> {
   return tx(async (): Promise<SessionRow> => {
     const existing = (await dbRepo(Sessions).findOne({
       where: { id: sessionId, workspaceId },

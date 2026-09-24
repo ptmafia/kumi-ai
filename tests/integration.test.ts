@@ -782,7 +782,17 @@ test("OpenAI-compatible adapter, tool approval, MCP discovery/call, skill refere
 test("cancellation ends run, expiry prevents approval, and transcript repair never re-executes tools", async () => {
   const s = await sessionFor(demoAgent.id),
     rid = await begin(s.id, "取消测试");
-  await request("/runs/" + rid + "/cancel", "POST", {}, accountA, workspaceA);
+  // 限制 H 把下面的终态断言放宽成了"cancelled 或 completed"，而那两个值覆盖了
+  // 除 failed 之外的几乎所有终态——也就是说，即使 cancel 端点返回 404/500 或者
+  // 什么都不做，那条断言照样会绿。所以这里必须单独守住"信号确实送达"这一层：
+  // 限制 H 说的是取消【不打断已在飞的文本流】，不是【取消接口可以不工作】。
+  // 将来 H 修好时，要收紧的是下面那条断言，这一条不受影响。
+  assert.equal(
+    (await request("/runs/" + rid + "/cancel", "POST", {}, accountA, workspaceA))
+      .status,
+    200,
+    "取消接口本身必须成功——限制 H 只解释流为何不被打断，不豁免接口可用性",
+  );
   // ⚠️ 已知倒退，不是这条断言写松了——详见
   // docs/harness-switch-known-limitations.md 的限制 H。
   //

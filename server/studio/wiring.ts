@@ -36,14 +36,7 @@ import {
   now,
   type Context,
 } from "../store";
-import {
-  liveRuns,
-  decideAction,
-  cancelRun,
-  steerRun,
-  emit,
-  redactSecrets,
-} from "../runtime";
+import { emit, redactSecrets } from "../runtime";
 import { createHarness, resolveModelIdentity } from "./harness";
 import {
   compileAllTools,
@@ -92,26 +85,15 @@ function notifyMcp(kind: "opened" | "closed", runId: string) {
 }
 
 /**
- * 前置项 5 —— 统一审批决策入口。server/runtime.ts 的 decideAction（旧）与
- * server/studio/approval.ts 的 decideApproval（新）各自维护独立的内存等待表，
- * HTTP 决策入口（server/api.ts 的 `POST /actions/:id/decision`）目前只调用
- * 前者。本任务不改 api.ts（那是 Task 15 的范围），这里把"该唤醒哪一套"的判断
- * 准备好：Task 15 只需要把 api.ts 里对 decideAction 的调用换成这个函数即可。
+ * 统一审批决策入口。第 3 期删除旧运行时之前，这里需要用 `liveRuns.has(a.runId)`
+ * 分辨待批动作属于哪一套状态机，再精确分发到 runtime.ts 的 decideAction（旧）或
+ * approval.ts 的 decideApproval（新）——两套决策函数不能"都试一遍"：decideApproval
+ * 一旦发现 pending 里没有对应 resolver，会把 actions 行直接改写成 'expired'，
+ * 后调用的 decideAction 就会因为 status !== 'awaiting_approval' 报错。
  *
- * 判断依据：旧运行时的每一次运行从 createRun 到 executeRun 真正结束全程都在
- * liveRuns 里挂着一条记录——哪怕正在等审批，`liveRuns.delete(rid)` 只在
- * executeRun 的最后才发生（runtime.ts:1367）。新运行时（本文件的
- * runWithHarness/driveStudioRun）从不写 liveRuns。两者的 runId 因此互斥，
- * `liveRuns.has(a.runId)` 足以分辨这个待批动作属于哪一套运行时。
- *
- * 没有选择"两套决策函数都尝试"：decideApproval 内部一旦发现 `pending` 里没有
- * 对应的 resolver，会把 actions 行的状态直接改写成 'expired'（这是它在跨进程
- * 重启场景下的正确行为）——如果先调用它、再调用 decideAction，后者会因为
- * `status !== 'awaiting_approval'` 直接报错；反过来也一样。两套状态机必须精确
- * 分发到恰好一套，不能都试一遍。
- *
- * 对旧运行时而言，这是与直接调用 decideAction 完全等价的替换：旧 runId 永远落在
- * `liveRuns.has` 为 true 的分支，返回值、副作用与直接调用 decideAction 完全相同。
+ * 旧运行时删除后只剩一套状态机，分辨器失去意义，这里直接调用 decideApproval。
+ * 保留上面这段说明是因为：如果将来再次引入第二套审批状态机，"不能都试一遍"
+ * 这个约束会重新生效，而它不是从代码本身能看出来的。
  */
 export function decideStudioAction(
   ctx: Context,
@@ -123,9 +105,7 @@ export function decideStudioAction(
     .prepare("SELECT runId FROM actions WHERE id=? AND workspaceId=?")
     .get(actionId, ctx.workspaceId) as { runId: string } | undefined;
   if (!a) fail(404, "审批不存在");
-  return liveRuns.has(a.runId)
-    ? decideAction(ctx, actionId, approved, reason)
-    : decideApproval(ctx, actionId, approved, reason);
+  return decideApproval(ctx, actionId, approved, reason);
 }
 
 /**
@@ -277,7 +257,6 @@ async function acceptPromptWithLaneBusyRecovery(
  */
 export function cancelStudioRun(ctx: Context, runId: string) {
   const run = ownRun(ctx, runId);
-  if (liveRuns.has(run.id)) return cancelRun(ctx, run.id);
   requireEdit(ctx);
   const lane = harnessRunLanes.get(run.id);
   if (lane) {
@@ -311,7 +290,6 @@ export async function steerStudioRun(
   mode: "steer" | "followUp",
 ) {
   const run = ownRun(ctx, runId);
-  if (liveRuns.has(run.id)) return steerRun(ctx, run.id, input, mode);
   requireEdit(ctx);
   const lane = harnessRunLanes.get(run.id);
   if (!lane) fail(409, "这个运行已经结束，无法继续插话");
@@ -604,12 +582,6 @@ async function driveStudioRun(
       }
     } finally {
       clearTimeout(timeoutTimer);
-      harnessRunLanes.delete(runId);
-      cascadeLanes.delete(runId);
-      // 顶层运行永远不会作为 cascadeParent 的 key 出现（那张表只登记"子运行 ->
-      // 父运行"），这里删除是无害的兜底，不依赖它一定命中。
-      cascadeParent.delete(runId);
-      harnessCancelReasons.delete(runId);
       if (unsubscribe) unsubscribe();
       // 前置项 4：MCP 连接必须由调用方在 try/finally 里关闭——AgentHarness 没有
       // "这次运行彻底结束"的生命周期钩子（before_run_end 在结束前触发且允许
@@ -627,6 +599,26 @@ async function driveStudioRun(
           );
         }
       }
+
+      // ★ 这四张内存表必须在本 finally 的【最后】清理，尤其要排在上面那圈
+      // `await conn.close()` 之后——它们的存在与否就是 cancelStudioRun /
+      // steerStudioRun 判断"这次运行还在飞行中"的依据。
+      //
+      // 顺序写反会开出一个真实的竞态窗口：lane 一旦从表里删掉，而 runs 表的终态
+      // 还要等下面的收尾段落才落库，这中间用户点"停止"会走进
+      // `harnessRunLanes.get(runId) === undefined` 的分支，静默返回 {ok:true}
+      // 什么也不做，界面上却显示着 running。窗口的宽度等于这之间所有代码的耗时，
+      // 而 MCP 连接关闭是网络操作，可以长达几百毫秒。
+      //
+      // 这不是假想：Task 17 切换默认运行时之后，integration 的取消用例变成
+      // flaky，诊断日志打出 `lane存在=false` 而 DB 状态仍是 running，才定位到
+      // 删除排在了 MCP 关闭之前。现在窗口只剩下面几行同步代码。
+      harnessRunLanes.delete(runId);
+      cascadeLanes.delete(runId);
+      // 顶层运行永远不会作为 cascadeParent 的 key 出现（那张表只登记"子运行 ->
+      // 父运行"），这里删除是无害的兜底，不依赖它一定命中。
+      cascadeParent.delete(runId);
+      harnessCancelReasons.delete(runId);
     }
   } catch (e) {
     finalStatus = "failed";

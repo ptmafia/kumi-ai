@@ -34,7 +34,6 @@ const { openSessionStore } = await import("../server/studio/sessions");
 const { harnessRuns, totalRunCount, MAX_CONCURRENT_RUNS } = await import(
   "../server/studio/concurrency"
 );
-const { liveRuns } = await import("../server/runtime");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
@@ -1480,16 +1479,13 @@ function fillLiveRuns(n: number): string[] {
   const ids: string[] = [];
   for (let i = 0; i < n; i++) {
     const fid = "fake_cap_" + id("run");
-    liveRuns.set(fid, {
-      controller: new AbortController(),
-      approvals: new Map(),
-    } as any);
+    harnessRuns.set(fid, new Promise<void>(() => {}));
     ids.push(fid);
   }
   return ids;
 }
 function clearFakeLiveRuns(ids: string[]) {
-  for (const fid of ids) liveRuns.delete(fid);
+  for (const fid of ids) harnessRuns.delete(fid);
 }
 
 test("call_agent 的子运行计入全局并发上限：占满后被拒绝 429，且不留孤儿子会话/子运行", async () => {
@@ -2313,7 +2309,9 @@ test("run_skill_script 在真实 harness 驱动（accept/drive）下被模型调
     "执行技能脚本",
     "actions.name 应为人类可读标签（P1-1），而不是内部工具名 run_skill_script",
   );
-  assert.equal(actionRow.status, "approved");
+  // "completed" 而不是 "approved"——理由同 tests/studio-wiring.test.ts 里那条：
+  // approved 是 autoApprove 落库时的初始状态，工具执行完要进终态。
+  assert.equal(actionRow.status, "completed");
   assert.equal(actionRow.decidedBy, "auto");
   assert.equal(
     lastSandboxBody.executionId,

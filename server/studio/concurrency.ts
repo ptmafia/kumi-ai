@@ -1,18 +1,18 @@
-// 全局并发上限的合计入口，新旧运行时 + call_agent 派生的子运行三方共享。
+// 全局并发上限的合计入口，顶层运行与 call_agent 派生的子运行共享。
 //
 // 独立成一个文件，是为了避免循环引用：server/studio/wiring.ts 依赖
 // server/studio/tools.ts（拿 compileAllTools/toolNeedsApproval），如果这张表定义在
 // wiring.ts 里，tools.ts 的 call_agent 想把子运行计入同一个上限时反过来 import
 // wiring.ts 就会成环。两边都只依赖这个更底层的小模块。
 //
-// 为什么 call_agent 的子运行必须计入：旧运行时（server/runtime.ts:993）的
-// call_agent 调用的是真正的 createRun，子运行天然写进 liveRuns，受 12 并发上限
-// 约束；新运行时如果只在 runWithHarness（顶层入口）里计数，call_agent 在
-// server/studio/tools.ts 里手写的 accept/drive 完全绕开 runWithHarness，子运行
-// 既不计入 liveRuns 也不计入这张表——级联委派（call_agent 允许 A→B→C 三层，每层
-// 又可以调多个子 Agent）可以无视 12 并发上限，是一次真实的新旧行为不对称。
+// 为什么 call_agent 的子运行必须计入：如果只在 runWithHarness（顶层入口）里计数，
+// call_agent 在 server/studio/tools.ts 里手写的 accept/drive 完全绕开
+// runWithHarness，子运行就不会计入这张表——级联委派（call_agent 允许 A→B→C 三层，
+// 每层又可以调多个子 Agent）便可以无视 12 并发上限。
+//
+// 这一条在旧运行时下是天然成立的（它的 call_agent 调的是真正的 createRun，子运行
+// 自动进 liveRuns），迁移到 harness 后必须手动维护，否则就是一次静默的行为倒退。
 import { BACKGROUND_CONTEXT, type AgentLane } from "@earendil-works/pi-agent-core";
-import { liveRuns } from "../runtime";
 import { forceRejectPendingApprovals } from "./approval";
 
 export const MAX_CONCURRENT_RUNS = 12;
@@ -24,9 +24,9 @@ export const MAX_CONCURRENT_RUNS = 12;
  * 记录，不区分顶层/子运行。 */
 export const harnessRuns = new Map<string, Promise<void>>();
 
-/** 新旧运行时 + 新运行时子运行三者合计的当前在途运行数。 */
+/** 顶层运行与 call_agent 子运行合计的当前在途运行数。 */
 export function totalRunCount(): number {
-  return liveRuns.size + harnessRuns.size;
+  return harnessRuns.size;
 }
 
 // ============================================================

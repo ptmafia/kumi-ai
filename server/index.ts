@@ -13,7 +13,6 @@ import { fileURLToPath } from "node:url";
 if (existsSync(".env")) process.loadEnvFile(".env");
 const { handleApi } = await import("./api");
 const { db, dataDir, now } = await import("./store");
-const { liveRuns } = await import("./runtime");
 const { drainHarnessRuns } = await import("./studio/concurrency");
 
 /** 停机时给在途的 harness 运行多少时间落定。见下面 stop() 里的说明。
@@ -117,14 +116,14 @@ server.on("error", (e) => {
 });
 let stopping = false;
 /**
- * 优雅停机。两条运行时路径都要收：`liveRuns` 是旧运行时的表，`harnessRuns`
- * （在 studio/concurrency.ts）是新运行时的。
+ * 优雅停机：中止所有在途运行并等它们落定，然后退出。
  *
- * ## 为什么新路径不能照搬旧路径的写法
+ * ## 为什么必须等，不能发完信号就 exit
  *
- * 旧路径的 `controller.abort()` 是同步生效的——abort 之后那次运行就地结束，
- * 没有需要等待的收尾。新路径不是：`abortRunCascade` 只**发信号**就返回
- * （见它自己的注释），真正让运行落定的是各自 `lane.drive()` 内部的 await。
+ * 旧运行时的 `controller.abort()` 是同步生效的——abort 之后那次运行就地结束，
+ * 没有需要等待的收尾，所以它的停机可以「发信号 → 立刻退出」。harness 不是：
+ * `abortRunCascade` 只**发信号**就返回（见它自己的注释），真正让运行落定的是
+ * 各自 `lane.drive()` 内部的 await。
  *
  * 所以如果这里照搬「发信号 → 立刻 exit」，对一个正在飞行中的工具调用（HTTP
  * 请求已发出、MCP 调用进行中）来说，和完全不发信号没有本质区别：lane 状态照样
@@ -138,13 +137,6 @@ let stopping = false;
 const stop = async () => {
   if (stopping) return;
   stopping = true;
-  for (const r of liveRuns.values()) {
-    r.cancelReason = "服务正在停止";
-    r.controller.abort();
-    r.agent?.abort();
-    for (const resolve of r.approvals.values())
-      resolve({ approved: false, reason: "服务正在停止" });
-  }
   server.close();
   void vite?.close();
   const drained = await drainHarnessRuns(SHUTDOWN_GRACE_MS);

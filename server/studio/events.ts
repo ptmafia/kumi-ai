@@ -36,7 +36,7 @@
 //   编造一条 context_trimmed 反而会掩盖真实错误）。
 import { BACKGROUND_CONTEXT, type AgentLane, type HarnessEvent } from "@earendil-works/pi-agent-core";
 import { emit } from "../runtime";
-import type { Context } from "../store";
+import { db, now, type Context } from "../store";
 
 /** 从 AgentMessage 里抽取纯文本，与 server/runtime.ts 里未导出的 messageText 逻辑
  * 等价（那个不是导出成员，且 runtime.ts 第 3 期要整体删除，不值得为了复用去改它
@@ -122,6 +122,37 @@ export async function subscribeLaneEvents(
         break;
       }
       case "tool_end": {
+        // 工具执行完毕，把 actions 表里对应那行从 "approved" 推进到终态。
+        //
+        // 为什么这一步必须有：审批通过只是「允许执行」，actions 行停在 approved；
+        // 真正执行完之后要落终态，否则界面上那条审批记录会永远显示成「已批准」而
+        // 不是「已完成」，也拿不到 result。旧运行时在 perform() 的 try/catch 里做
+        // 这件事（runtime.ts 的 `UPDATE actions SET status='completed',result=...`），
+        // 迁移到 harness 后工具由 Harness 自己调用，perform() 那层外壳不复存在，
+        // 这一步一度整个丢失——直到 Task 17 把默认运行时切过来、integration 测试
+        // 第一次真正跑新路径才暴露出来（在那之前那些端到端用例跑的一直是旧路径）。
+        //
+        // 用 toolCallId 定位而不是重算 actionId：actions 表本来就存了 toolCallId，
+        // 而 tool_end 事件正好带这个字段，不需要再拿 args 去做一次 sha。
+        //
+        // 只更新 status='approved' 的行：rejected / expired 的行不该被执行结果覆盖
+        // （被拒绝的调用压根不会走到 tool_end，但万一状态机出别的岔子，限定条件能
+        // 保证这里不会把一条「已拒绝」改写成「已完成」）。不需要审批的工具没有
+        // actions 行，这条 UPDATE 影响 0 行，无副作用。
+        //
+        // 与旧实现的一处已知差异：旧的 perform() 对「对外有副作用的工具」失败时
+        // 落 "unknown"（意为无法确定远端是否已经生效）而不是 "failed"，而 tool_end
+        // 事件不携带「这个工具是否对外」的信息，这里统一落 "failed"。
+        db.prepare(
+          "UPDATE actions SET status=?,result=?,updatedAt=? WHERE runId=? AND toolCallId=? AND status=?",
+        ).run(
+          event.isError ? "failed" : "completed",
+          JSON.stringify(event.result),
+          now(),
+          runId,
+          event.toolCallId,
+          "approved",
+        );
         emit(ctx, runId, "tool_finished", {
           callId: event.toolCallId,
           name: labelFor(event.toolName),

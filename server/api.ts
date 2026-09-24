@@ -51,11 +51,9 @@ import {
   removeSkillFiles,
 } from "./skills";
 import {
-  createRun,
   testProvider,
   openrouterModels,
   safeError,
-  liveRuns,
 } from "./runtime";
 import {
   runWithHarness,
@@ -170,16 +168,12 @@ function createSession(ctx: Context, agentId: string, name: string) {
   return ownSession(ctx, sid);
 }
 /**
- * 按 STUDIO_RUNTIME 环境变量分发到新旧运行时——默认（未设置或不等于 "harness"）
- * 仍是旧运行时 createRun，这是切到新运行时之前的最后一个可回滚状态（第 3 期
- * 计划 Task 15）。
+ * 发起一次运行。
  *
- * 归一化 createRun / runWithHarness 的签名差异：createRun 是同步函数，直接返回
- * runId；runWithHarness 是异步函数，返回 `Promise<{runId,status}>`，但它内部只
- * await 了"必须在 HTTP 响应前确定"的同步校验与占位，真正的模型对话在后台
- * driveStudioRun() 里跑，不会阻塞这次 await（见 server/studio/wiring.ts 文件头
- * 的接口语义注释）。这里 await 它得到的 runId 与 createRun 直接返回的 runId
- * 在"HTTP 响应仍然立即返回"这一点上是等价的。
+ * 这里 await 不会拖慢 HTTP 响应：`runWithHarness` 内部只 await 了"必须在 HTTP
+ * 响应前确定"的同步校验与占位（鉴权、归档检查、API key 预检、并发上限、会话
+ * 互斥事务），真正的模型对话在后台 `driveStudioRun()` 里跑（见
+ * server/studio/wiring.ts 文件头的接口语义注释）。
  */
 async function dispatchRun(
   ctx: Context,
@@ -187,11 +181,8 @@ async function dispatchRun(
   sessionId: string,
   input: string,
 ): Promise<string> {
-  if (process.env.STUDIO_RUNTIME === "harness") {
-    const { runId } = await runWithHarness(ctx, agentId, sessionId, input);
-    return runId;
-  }
-  return createRun(ctx, sessionId, input);
+  const { runId } = await runWithHarness(ctx, agentId, sessionId, input);
+  return runId;
 }
 /** 与 server/studio/events.ts / server/studio/tools.ts 里同名的私有函数逐行一致
  * （那两处的注释已经解释过这份小工具函数为什么在每个文件里各自维护一份，而不是
@@ -816,10 +807,6 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     }
     if (parts[0] === "runs") {
       const r = ownRun(ctx, parts[1]);
-      // cancel/steer 按 STUDIO_RUNTIME 分发新旧运行时——与 decideStudioAction
-      // 同一个模式，见 cancelStudioRun/steerStudioRun（server/studio/wiring.ts）
-      // 的注释：liveRuns.has(runId) 足以分辨这个运行属于哪一套运行时，旧运行时
-      // 的行为通过原样转发保持完全不变。
       if (method === "POST" && parts[2] === "cancel")
         return send(res, cancelStudioRun(ctx, r.id));
       if (method === "POST" && parts[2] === "steer") {

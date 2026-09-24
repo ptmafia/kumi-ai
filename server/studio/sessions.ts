@@ -248,3 +248,54 @@ export async function openSessionStore(
   });
   return promise;
 }
+
+/**
+ * 删除一个会话的正文文件，并清掉它在 openSessions 里的缓存。
+ *
+ * 为什么需要这个函数：迁移前对话正文在 `messages` 表，靠
+ * `sessionId REFERENCES sessions(id) ON DELETE CASCADE` 由 SQLite 连带删除；迁移到
+ * jsonl 之后这条级联失效了，而删除路径没有补上对应的文件删除。缺了它，用户在界面上
+ * 删掉的会话，正文仍然完整留在磁盘上。
+ *
+ * 优先用 sessions 行里记的 storagePath（那是权威值），行已经不在或从未落过
+ * storagePath（会话建好但从未跑过运行）时回退到按约定重算路径——两种情况下文件都
+ * 可能本就不存在，所以一律 force，不存在不算错误。
+ *
+ * 调用时机：必须在删除 sessions 行**之前**读 storagePath，或者由调用方先把路径取好。
+ * 这里自己读，所以调用方应在 DELETE 之前调用本函数（见 server/api.ts 的会话删除分支）。
+ */
+export async function deleteSessionStorage(
+  ctx: Context,
+  sessionId: string,
+): Promise<void> {
+  const workspaceId = ctx.workspaceId;
+  const row = db
+    .prepare("SELECT storagePath FROM sessions WHERE id=? AND workspaceId=?")
+    .get(sessionId, workspaceId) as { storagePath: string | null } | undefined;
+  // 回退路径同样要过 sessionIndexPath 的路径段校验，不能直接拼字符串。
+  const path = row?.storagePath || sessionIndexPath(workspaceId, sessionId);
+
+  // 先清缓存再删文件：反过来的话，两步之间任何一次 openSessionStore 都会拿到
+  // 缓存里那个指向已删文件的 Session，后续写入会把文件重新变出来。
+  const key = cacheKey(workspaceId, sessionId);
+  const cached = openSessions.get(key);
+  openSessions.delete(key);
+  if (cached) {
+    // 关掉底层存储句柄，别让它在文件已删之后还持有 fd。close() 失败不影响删除
+    // 这件事本身（文件照删），所以只吞掉异常，不让它冒泡打断删除流程。
+    try {
+      await (await cached).close(BACKGROUND_CONTEXT);
+    } catch {
+      /* 关闭失败不阻断删除 */
+    }
+  }
+
+  const removed = await sessionsFileSystem.remove(
+    path,
+    { force: true },
+    BACKGROUND_CONTEXT,
+  );
+  if (!removed.ok) {
+    throw new Error(`删除会话正文失败: ${removed.error.message}`);
+  }
+}

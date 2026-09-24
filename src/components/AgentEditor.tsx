@@ -626,6 +626,21 @@ export default function AgentEditor({
                   <Notice>
                     关闭长期记忆不会删除已有记忆。需要移除内容时，请前往记忆管理。
                   </Notice>
+                  <div className="choice-row">
+                    <div className="grow">
+                      <h4>允许 Agent 产出资产</h4>
+                      <p>
+                        允许 Agent 把它生成的 HTML
+                        页面（图表、报表、看板等）直接存进资产库，你可以在那里预览、下载和长期保管。
+                      </p>
+                    </div>
+                    <Switch
+                      checked={config.artifactEnabled !== false}
+                      onCheckedChange={(v) => set("artifactEnabled", v)}
+                      aria-label="允许 Agent 产出资产"
+                      {...guard}
+                    />
+                  </div>
                   <Button
                     variant="secondary"
                     className="self-start"
@@ -836,6 +851,12 @@ export default function AgentEditor({
                 <div className="config-row">
                   <span>长期记忆</span>
                   <strong>{config.memoryEnabled ? "已开启" : "未开启"}</strong>
+                </div>
+                <div className="config-row">
+                  <span>产出资产</span>
+                  <strong>
+                    {config.artifactEnabled !== false ? "已开启" : "未开启"}
+                  </strong>
                 </div>
                 <div className="config-row">
                   <span>运行模式</span>

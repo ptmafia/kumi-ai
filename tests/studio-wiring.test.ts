@@ -22,7 +22,6 @@ const {
   steerStudioRun,
   LANE_RESUME_TIMEOUT_MS,
 } = await import("../server/studio/wiring");
-const { liveRuns } = await import("../server/runtime");
 const { MAX_CONCURRENT_RUNS, harnessRuns } = await import(
   "../server/studio/concurrency"
 );
@@ -86,23 +85,23 @@ async function makeProvider(baseUrl: string, withSecret = true) {
   );
 }
 
-/** 往 liveRuns 里塞 n 条假记录，模拟"已经有这么多运行在飞行中"——用于测试
+/** 往 harnessRuns 里塞 n 条假记录，模拟"已经有这么多运行在飞行中"——用于测试
  * runWithHarness 的全局并发上限检查，不需要真的跑满 12 个完整的 Harness 对话。
- * 返回的 id 列表必须在 finally 里用 clearFakeLiveRuns 清理，否则会污染后续测试。 */
+ * 返回的 id 列表必须在 finally 里用 clearFakeLiveRuns 清理，否则会污染后续测试。
+ *
+ * 值是一个永不落定的 Promise：并发计数只看 harnessRuns.size，不关心 Promise 的
+ * 状态，而永不落定能保证这些假记录不会自己从表里消失。 */
 function fillLiveRuns(n: number): string[] {
   const ids: string[] = [];
   for (let i = 0; i < n; i++) {
     const fid = "fake_cap_" + id("run");
-    liveRuns.set(fid, {
-      controller: new AbortController(),
-      approvals: new Map(),
-    } as any);
+    harnessRuns.set(fid, new Promise<void>(() => {}));
     ids.push(fid);
   }
   return ids;
 }
 function clearFakeLiveRuns(ids: string[]) {
-  for (const fid of ids) liveRuns.delete(fid);
+  for (const fid of ids) harnessRuns.delete(fid);
 }
 
 function makeAgent(providerId: string, overrides: Partial<AgentConfig> = {}) {
@@ -117,6 +116,7 @@ function makeAgent(providerId: string, overrides: Partial<AgentConfig> = {}) {
     mcpIds: [],
     memoryEnabled: false,
     memoryWrite: false,
+    artifactEnabled: true,
     maxTurns: 12,
     maxTokens: 4096,
     timeoutSeconds: 180,
@@ -549,7 +549,13 @@ test("一次完整运行：工具能执行、消息落 JSONL、SSE 事件齐全"
       db.prepare("SELECT id FROM runs WHERE id=?").get(a.runId),
       "actions.runId 必须指向真实存在的 runs 行，否则外键会让工具调用静默失败",
     );
-  assert.equal(acts[0].status, "approved");
+  // "completed" 而不是 "approved"：approved 是 autoApprove 在 before_tool 钩子里
+  // 落库时的【初始】状态（"允许执行"），工具真正执行完之后 events.ts 的 tool_end
+  // 分支会把它推进到终态。这条断言原本写的是 approved——因为新运行时一度整个漏掉了
+  // 那次终态更新（旧运行时在 perform() 的 try/catch 里做这件事），于是测试把缺陷
+  // 当成了正确行为固化下来。Task 17 切换默认运行时后 integration 用例（它断言的
+  // 一直是 completed）才把这个缺口顶出来。
+  assert.equal(acts[0].status, "completed");
   assert.equal(acts[0].decidedBy, "auto");
 
   // 前置项 2：工具真的跑成功了，不是被 pi-agent-core 包成 isError 吞掉。

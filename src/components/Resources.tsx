@@ -98,12 +98,14 @@ function StatusBadge({
 // `button,textarea,input{font:inherit}` reset under `@layer base` so
 // Tailwind's utilities win.
 function CodeArea({
+  id,
   value,
   onChange,
   rows,
   ariaLabel,
   disabled,
 }: {
+  id?: string;
   value: string;
   onChange: (v: string) => void;
   rows: number;
@@ -118,6 +120,7 @@ function CodeArea({
       // wired up later — none of it lives in style.css, all ordinary
       // Tailwind utilities already used elsewhere in this codebase.
       className="flex w-full rounded-md border border-input bg-transparent px-3 py-2 text-xs font-mono placeholder:text-muted-foreground transition-colors enabled:hover:border-foreground/20 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-destructive aria-[invalid=true]:enabled:hover:border-destructive aria-[invalid=true]:focus-visible:ring-destructive/30"
+      id={id}
       rows={rows}
       value={value}
       onChange={(e) => onChange(e.target.value)}

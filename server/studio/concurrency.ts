@@ -1,19 +1,20 @@
-// 全局并发上限的合计入口，新旧运行时 + call_agent 派生的子运行三方共享。
+// 全局并发上限的合计入口，顶层运行与 call_agent 派生的子运行共享。
 //
 // 独立成一个文件，是为了避免循环引用：server/studio/wiring.ts 依赖
 // server/studio/tools.ts（拿 compileAllTools/toolNeedsApproval），如果这张表定义在
 // wiring.ts 里，tools.ts 的 call_agent 想把子运行计入同一个上限时反过来 import
 // wiring.ts 就会成环。两边都只依赖这个更底层的小模块。
 //
-// 为什么 call_agent 的子运行必须计入：旧运行时（server/runtime.ts:993）的
-// call_agent 调用的是真正的 createRun，子运行天然写进 liveRuns，受 12 并发上限
-// 约束；新运行时如果只在 runWithHarness（顶层入口）里计数，call_agent 在
-// server/studio/tools.ts 里手写的 accept/drive 完全绕开 runWithHarness，子运行
-// 既不计入 liveRuns 也不计入这张表——级联委派（call_agent 允许 A→B→C 三层，每层
-// 又可以调多个子 Agent）可以无视 12 并发上限，是一次真实的新旧行为不对称。
+// 为什么 call_agent 的子运行必须计入：如果只在 runWithHarness（顶层入口）里计数，
+// call_agent 在 server/studio/tools.ts 里手写的 accept/drive 完全绕开
+// runWithHarness，子运行就不会计入这张表——级联委派（call_agent 允许 A→B→C 三层，
+// 每层又可以调多个子 Agent）便可以无视 12 并发上限。
+//
+// 这一条在旧运行时下是天然成立的（它的 call_agent 调的是真正的 createRun，子运行
+// 自动进 liveRuns），迁移到 harness 后必须手动维护，否则就是一次静默的行为倒退。
 import { BACKGROUND_CONTEXT, type AgentLane } from "@earendil-works/pi-agent-core";
-import { liveRuns } from "../runtime";
 import { forceRejectPendingApprovals } from "./approval";
+import { cascadeParent } from "./run-tree";
 
 export const MAX_CONCURRENT_RUNS = 12;
 
@@ -24,9 +25,9 @@ export const MAX_CONCURRENT_RUNS = 12;
  * 记录，不区分顶层/子运行。 */
 export const harnessRuns = new Map<string, Promise<void>>();
 
-/** 新旧运行时 + 新运行时子运行三者合计的当前在途运行数。 */
+/** 顶层运行与 call_agent 子运行合计的当前在途运行数。 */
 export function totalRunCount(): number {
-  return liveRuns.size + harnessRuns.size;
+  return harnessRuns.size;
 }
 
 // ============================================================
@@ -54,11 +55,8 @@ export function totalRunCount(): number {
  * 生命周期与各自的 lane 完全对应）。 */
 export const cascadeLanes = new Map<string, AgentLane>();
 
-/** 子运行 runId -> 它的父运行 runId，只有 call_agent 派生的子运行才会在这张表里
- * 有记录（tools.ts 负责 set/delete）；顶层运行永远不会作为 key 出现。A→B→C 这样
- * 的多层委派下，C 的父是 B、B 的父是 A，abortRunCascade 靠反查这张表递归实现
- * "从任意一层往下摁停全部还在飞行中的后代"。 */
-export const cascadeParent = new Map<string, string>();
+// cascadeParent（子运行 -> 父运行）定义在 ./run-tree，理由见该文件头部。
+export { cascadeParent };
 
 /**
  * 级联中止：对 runId 自身（如果它此刻还挂着一条 lane）依次做 (1)
@@ -81,4 +79,48 @@ export function abortRunCascade(runId: string): void {
   for (const [childId, parentId] of cascadeParent) {
     if (parentId === runId) abortRunCascade(childId);
   }
+}
+
+/**
+ * 停机时排空在途的 harness 运行：先给每个发中止信号，再**等它们真正落定**，
+ * 最多等 `graceMs` 毫秒。返回等了几个、以及是全部落定还是等到超时。
+ *
+ * ## 为什么不能只发信号
+ *
+ * `abortRunCascade` 是「发信号就返回」（见它自己的注释），而 server/index.ts 的
+ * `stop()` 紧接着就 `process.exit`。对一个**正在飞行中的工具调用**（HTTP 请求已
+ * 发出、MCP 调用进行中），发个信号然后立刻强杀进程，结果和完全不发信号没有本质
+ * 区别：lane 状态照样停在「调用已发出、无结果」，用户下次发消息触发 `resume()`
+ * 时那个工具会被**重跑一遍**（docs/harness-switch-known-limitations.md 的限制 A）。
+ *
+ * 所以真正降低限制 A 概率的是**等待**这一步，不是发信号那一步。
+ *
+ * ## 为什么 await harnessRuns 的值是对的等待点
+ *
+ * 这张表的值是每次运行的后台驱动 Promise，落定即代表这次运行已经收尾（成功、
+ * 失败、被中止都算）。它就是 wiring.ts 的 `whenRunSettles` 用的那个等待点，
+ * 不需要轮询。
+ *
+ * ## 超时之后
+ *
+ * 等满 `graceMs` 仍未落定的运行（典型情况：工具发出的 HTTP 请求没有接
+ * abort signal，中止信号对它无效）只能放弃，调用方照常强杀——那时至少已经给过
+ * 落定的机会，而不是像原来那样一次机会都不给。
+ */
+export async function drainHarnessRuns(
+  graceMs: number,
+): Promise<{ total: number; settled: boolean }> {
+  const ids = [...harnessRuns.keys()];
+  for (const rid of ids) abortRunCascade(rid);
+  const pending = [...harnessRuns.values()];
+  if (pending.length === 0) return { total: ids.length, settled: true };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const settled = await Promise.race([
+    Promise.allSettled(pending).then(() => true),
+    new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => resolve(false), graceMs);
+    }),
+  ]);
+  if (timer) clearTimeout(timer);
+  return { total: ids.length, settled };
 }

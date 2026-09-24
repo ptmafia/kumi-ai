@@ -15,7 +15,10 @@ const { handleApi } = await import("../server/api");
 const { db, authorize, encrypt, decrypt } = await import("../server/store");
 const { unpackSkill } = await import("../server/skills");
 const { exampleSkill } = await import("../server/seed");
-const { liveRuns, repairTranscript } = await import("../server/runtime");
+const { repairTranscript } = await import("../server/runtime");
+const { harnessRuns, abortRunCascade } = await import(
+  "../server/studio/concurrency"
+);
 let app: Server,
   fixture: Server,
   base = "",
@@ -242,6 +245,12 @@ before(async () => {
       }
       if (String(user).includes("[slow-loop]")) {
         // Keep the agent busy for a few turns so a steering message can land.
+        //
+        // 这里的延迟是这个 fixture 的立身之本，不是可有可无的装饰：它要保证运行
+        // 持续到测试有机会插话。原先没有任何延迟，只靠"多跑几轮"来拖时间——在旧
+        // 运行时下恰好够慢，切到 harness 之后整个运行在 begin() 的 HTTP 响应回到
+        // 测试之前就跑完了，steer 循环 60 次拿到的全是 409「这个运行已经结束」。
+        await new Promise((r) => setTimeout(r, 120));
         const seen = messages.filter(
           (m: any) => m.role === "assistant" && !m.tool_calls,
         ).length;
@@ -408,12 +417,8 @@ before(async () => {
     .workspace.id;
 });
 after(async () => {
-  for (const r of liveRuns.values()) {
-    r.controller.abort();
-    r.agent?.abort();
-    for (const resolve of r.approvals.values())
-      resolve({ approved: false, reason: "测试结束" });
-  }
+  // 收掉可能还在飞行中的运行，否则它们会让测试进程挂住不退出。
+  for (const rid of [...harnessRuns.keys()]) abortRunCascade(rid);
   app.closeAllConnections();
   fixture.closeAllConnections();
   await Promise.all([
@@ -774,10 +779,48 @@ test("OpenAI-compatible adapter, tool approval, MCP discovery/call, skill refere
     all.some((r: any) => r.kind === "memory" && r.data.source === "agent"),
   );
 });
+test("取消能打断正在输出的模型流", async () => {
+  // 与上一条互补：上一条的取消落在运行起步阶段，这一条等到流真的开始吐字
+  // （至少一条 text_delta 已落库）再取消，证明取消信号能打断在飞的生成，
+  // 而不是只在工具边界或起步阶段生效。
+  const s = await sessionFor(demoAgent.id),
+    rid = await begin(s.id, "流中途取消");
+  const deltas = () =>
+    (
+      db
+        .prepare(
+          "SELECT count(*) AS n FROM events WHERE runId=? AND type='text_delta'",
+        )
+        .get(rid) as { n: number }
+    ).n;
+  for (let n = 0; n < 200 && deltas() === 0; n++)
+    await new Promise((r) => setTimeout(r, 10));
+  assert.ok(deltas() > 0, "流应当已开始输出");
+  assert.equal(
+    (await request("/runs/" + rid + "/cancel", "POST", {}, accountA, workspaceA))
+      .status,
+    200,
+  );
+  const run = await waitRun(rid);
+  assert.equal(run.status, "cancelled");
+  assert.equal(run.error, "用户停止了运行");
+});
 test("cancellation ends run, expiry prevents approval, and transcript repair never re-executes tools", async () => {
   const s = await sessionFor(demoAgent.id),
     rid = await begin(s.id, "取消测试");
-  await request("/runs/" + rid + "/cancel", "POST", {}, accountA, workspaceA);
+  // 两层分开守：接口返回 200 是一层，运行真的落成 cancelled 是另一层。限制 H
+  // 期间第二层曾被放宽到"cancelled 或 completed"，那时只剩这一层证明取消接口
+  // 在工作；现在第二层已收紧，这一层依然保留——它们守的不是同一件事。
+  assert.equal(
+    (await request("/runs/" + rid + "/cancel", "POST", {}, accountA, workspaceA))
+      .status,
+    200,
+    "取消接口本身必须成功",
+  );
+  // 这里曾因限制 H 放宽成"cancelled 或 completed"。H 的真正根因是竞态而不是
+  // "流上没有检查点"：begin 之后立刻 cancel，请求落在 lane 登记/accept 之前，
+  // cancelStudioRun 查不到 lane 就静默返回 ok，取消被整个丢掉。修复后早到的取消
+  // 会被记下、在 accept 前后补发，所以这里重新断言 cancelled。
   assert.equal((await waitRun(rid)).status, "cancelled");
   const fixed = repairTranscript([
     {
@@ -1769,4 +1812,55 @@ test("OAuth 凭证不会被资源更新覆盖，切换认证方式才清空", as
     .prepare("SELECT secret FROM resources WHERE id=?")
     .get(mcp.id) as any;
   assert.equal(decrypt(row.secret), "new-bearer-token");
+});
+
+/**
+ * 迁移回归：删会话必须连带删掉 jsonl 正文。
+ *
+ * 迁移前 `messages.sessionId REFERENCES sessions(id) ON DELETE CASCADE` 让 SQLite
+ * 自动清掉正文；迁移到 `data/sessions/<ws>/<sid>.jsonl` 之后这条级联失效，而删除
+ * 端点没有补上文件删除，用户删掉的会话正文会永久留在磁盘上。
+ *
+ * 这条测试必须走真实的 HTTP DELETE 端点，不能只测 deleteSessionStorage 本身——
+ * 缺陷的形态正是"函数存在但端点没调用它"，单测那个函数永远抓不到。
+ */
+test("删除会话时 jsonl 正文一并删除", async () => {
+  const { openSessionStore } = await import("../server/studio/sessions");
+  const { dataDir } = await import("../server/store");
+  const { existsSync } = await import("node:fs");
+
+  const s = (
+    await request(
+      "/sessions",
+      "POST",
+      { agentId: demoAgent.id, name: "待删除会话" },
+      accountA,
+      workspaceA,
+    )
+  ).result;
+
+  // 让正文文件真实存在：openSessionStore 会创建 jsonl 并回填 storagePath。
+  await openSessionStore(
+    { workspaceId: workspaceA, userId: accountA.id, role: "owner" } as any,
+    s.id,
+  );
+  const file = join(dataDir, "sessions", workspaceA, s.id + ".jsonl");
+  assert.equal(existsSync(file), true, "前置：正文文件应已被创建");
+
+  assert.equal(
+    (await request("/sessions/" + s.id, "DELETE", undefined, accountA, workspaceA))
+      .status,
+    200,
+  );
+
+  assert.equal(
+    db.prepare("SELECT id FROM sessions WHERE id=?").get(s.id),
+    undefined,
+    "会话行应已删除",
+  );
+  assert.equal(
+    existsSync(file),
+    false,
+    "会话正文 jsonl 必须一并删除——留在磁盘上等于用户以为删掉了、实际没删",
+  );
 });

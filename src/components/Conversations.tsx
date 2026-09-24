@@ -233,6 +233,11 @@ export default function Conversations({
         setPending((p) => p.filter((x) => x.actionId !== d.actionId));
       if (e.type === "context_trimmed" || e.type === "context_compacted")
         setNotes((p) => (p.includes(d.message) ? p : [...p, d.message]));
+      if (e.type === "subagent_started")
+        setNotes((p) => {
+          const line = `子 Agent「${d.agent}」开始处理`;
+          return p.includes(line) ? p : [...p, line];
+        });
       if (e.type === "subagent_finished")
         setNotes((p) => {
           const line = `子 Agent「${d.agent}」已${d.status === "completed" ? "完成" : "结束：" + d.status}`;

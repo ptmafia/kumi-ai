@@ -27,6 +27,11 @@ export type AgentConfig = {
   mcpIds: string[];
   memoryEnabled: boolean;
   memoryWrite: boolean;
+  /** 是否给这个 Agent 装上 create_artifact 平台工具。默认开。
+   * 注意读取方式：切换上线之前保存过的 Agent，data 里根本没有这个键，读出来是
+   * undefined。所以门控必须写成 `!== false` 而不是直接取真值，否则所有存量
+   * Agent 会静默失去这个工具——「默认开」就名存实亡了。 */
+  artifactEnabled: boolean;
   maxTurns: number;
   maxTokens: number;
   timeoutSeconds: number;
@@ -128,6 +133,7 @@ export const defaultAgent: AgentConfig = {
   mcpIds: [],
   memoryEnabled: true,
   memoryWrite: false,
+  artifactEnabled: true,
   maxTurns: 12,
   maxTokens: 4096,
   timeoutSeconds: 180,

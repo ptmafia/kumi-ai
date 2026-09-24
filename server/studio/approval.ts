@@ -74,6 +74,7 @@ import {
   type Context,
 } from "../store";
 import { emit } from "../runtime";
+import { rootRunOf } from "./run-tree";
 import type { AgentConfig, Resource as ResourceRecord } from "../../shared/types";
 import type { HookHandler } from "@earendil-works/pi-agent-core";
 
@@ -306,13 +307,25 @@ export function createApprovalHook(
       "awaiting_approval",
       rid,
     );
-    emit(ctx, rid, "approval_required", {
+    // 限制 C：前端只订阅顶层运行的事件流。call_agent 子运行里的审批只发在子
+    // runId 上的话，没人看得见、也就没人能批，只能干等到超时被拒——所以同时
+    // 发到顶层运行。决策接口按 actionId 定位，不关心事件挂在哪个 runId 上。
+    const required = {
       actionId: aid,
       name: labelFor(name),
       tool: name,
       agentId: agent.id,
       args,
-    });
+    };
+    emit(ctx, rid, "approval_required", required);
+    const root = rootRunOf(rid);
+    // 转发到顶层时标签加子 Agent 名前缀，与 events.ts 转发工具事件的口径一致——
+    // 否则审批卡片看不出是哪个子 Agent 要执行这个工具。
+    if (root !== rid)
+      emit(ctx, root, "approval_required", {
+        ...required,
+        name: `${agent.name} · ${required.name}`,
+      });
 
     const windowMs = (cfg.approvalTimeoutSeconds || 300) * 1000;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -383,5 +396,9 @@ export function decideApproval(
   pendingRunIds.delete(actionId);
   resolve({ approved, reason: reason || "" });
   emit(ctx, a.runId, "approval_decided", { actionId, approved, reason });
+  // 与 approval_required 对称：顶层也要收到，前端才会把这条待批项移除。
+  const root = rootRunOf(a.runId);
+  if (root !== a.runId)
+    emit(ctx, root, "approval_decided", { actionId, approved, reason });
   return { ok: true, resumed: true };
 }

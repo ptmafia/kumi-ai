@@ -36,14 +36,7 @@ import {
   now,
   type Context,
 } from "../store";
-import {
-  liveRuns,
-  decideAction,
-  cancelRun,
-  steerRun,
-  emit,
-  redactSecrets,
-} from "../runtime";
+import { emit, redactSecrets } from "../runtime";
 import { createHarness, resolveModelIdentity } from "./harness";
 import {
   compileAllTools,
@@ -92,26 +85,15 @@ function notifyMcp(kind: "opened" | "closed", runId: string) {
 }
 
 /**
- * 前置项 5 —— 统一审批决策入口。server/runtime.ts 的 decideAction（旧）与
- * server/studio/approval.ts 的 decideApproval（新）各自维护独立的内存等待表，
- * HTTP 决策入口（server/api.ts 的 `POST /actions/:id/decision`）目前只调用
- * 前者。本任务不改 api.ts（那是 Task 15 的范围），这里把"该唤醒哪一套"的判断
- * 准备好：Task 15 只需要把 api.ts 里对 decideAction 的调用换成这个函数即可。
+ * 统一审批决策入口。第 3 期删除旧运行时之前，这里需要用 `liveRuns.has(a.runId)`
+ * 分辨待批动作属于哪一套状态机，再精确分发到 runtime.ts 的 decideAction（旧）或
+ * approval.ts 的 decideApproval（新）——两套决策函数不能"都试一遍"：decideApproval
+ * 一旦发现 pending 里没有对应 resolver，会把 actions 行直接改写成 'expired'，
+ * 后调用的 decideAction 就会因为 status !== 'awaiting_approval' 报错。
  *
- * 判断依据：旧运行时的每一次运行从 createRun 到 executeRun 真正结束全程都在
- * liveRuns 里挂着一条记录——哪怕正在等审批，`liveRuns.delete(rid)` 只在
- * executeRun 的最后才发生（runtime.ts:1367）。新运行时（本文件的
- * runWithHarness/driveStudioRun）从不写 liveRuns。两者的 runId 因此互斥，
- * `liveRuns.has(a.runId)` 足以分辨这个待批动作属于哪一套运行时。
- *
- * 没有选择"两套决策函数都尝试"：decideApproval 内部一旦发现 `pending` 里没有
- * 对应的 resolver，会把 actions 行的状态直接改写成 'expired'（这是它在跨进程
- * 重启场景下的正确行为）——如果先调用它、再调用 decideAction，后者会因为
- * `status !== 'awaiting_approval'` 直接报错；反过来也一样。两套状态机必须精确
- * 分发到恰好一套，不能都试一遍。
- *
- * 对旧运行时而言，这是与直接调用 decideAction 完全等价的替换：旧 runId 永远落在
- * `liveRuns.has` 为 true 的分支，返回值、副作用与直接调用 decideAction 完全相同。
+ * 旧运行时删除后只剩一套状态机，分辨器失去意义，这里直接调用 decideApproval。
+ * 保留上面这段说明是因为：如果将来再次引入第二套审批状态机，"不能都试一遍"
+ * 这个约束会重新生效，而它不是从代码本身能看出来的。
  */
 export function decideStudioAction(
   ctx: Context,
@@ -123,9 +105,7 @@ export function decideStudioAction(
     .prepare("SELECT runId FROM actions WHERE id=? AND workspaceId=?")
     .get(actionId, ctx.workspaceId) as { runId: string } | undefined;
   if (!a) fail(404, "审批不存在");
-  return liveRuns.has(a.runId)
-    ? decideAction(ctx, actionId, approved, reason)
-    : decideApproval(ctx, actionId, approved, reason);
+  return decideApproval(ctx, actionId, approved, reason);
 }
 
 /**
@@ -147,6 +127,11 @@ const harnessRunLanes = new Map<string, AgentLane>();
  * 决定 runs.error 的文案——镜像旧运行时 LiveRun.cancelReason 的角色（见
  * server/runtime.ts 的 LiveRun 类型与 cancelRun/executeRun 里对它的读写）。 */
 const harnessCancelReasons = new Map<string, string>();
+/** 本进程里还在飞行的顶层运行 runId，从 runWithHarness 登记到驱动 Promise 落定。
+ * 比 harnessRunLanes 登记得早：lane 要等 compileAllTools/createHarness/setModel
+ * 都跑完才有，这段窗口里到达的取消只能靠这张表认出"是个在途的顶层运行"，先把
+ * 原因记进 harnessCancelReasons，由 driveStudioRun 在 accept 前后补发。 */
+const harnessTopLevelRuns = new Set<string>();
 
 /**
  * Task 17b 兜底——修复"工具执行中途崩溃后会话永久不可用"。
@@ -277,12 +262,14 @@ async function acceptPromptWithLaneBusyRecovery(
  */
 export function cancelStudioRun(ctx: Context, runId: string) {
   const run = ownRun(ctx, runId);
-  if (liveRuns.has(run.id)) return cancelRun(ctx, run.id);
   requireEdit(ctx);
-  const lane = harnessRunLanes.get(run.id);
-  if (lane) {
+  // 不能只看 harnessRunLanes：lane 登记之前到达的取消曾经在这里被静默丢弃——
+  // 接口照样返回 ok，运行却一路跑到 completed（这就是限制 H 的真正根因，不是
+  // "流上没有检查点"）。现在只要运行还在途就记下原因，lane 已在就立即级联中止，
+  // 还没有 lane 的由 driveStudioRun 读到原因后处理。
+  if (harnessTopLevelRuns.has(run.id)) {
     harnessCancelReasons.set(run.id, "用户停止了运行");
-    abortRunCascade(run.id);
+    if (harnessRunLanes.has(run.id)) abortRunCascade(run.id);
   }
   return { ok: true };
 }
@@ -311,7 +298,6 @@ export async function steerStudioRun(
   mode: "steer" | "followUp",
 ) {
   const run = ownRun(ctx, runId);
-  if (liveRuns.has(run.id)) return steerRun(ctx, run.id, input, mode);
   requireEdit(ctx);
   const lane = harnessRunLanes.get(run.id);
   if (!lane) fail(409, "这个运行已经结束，无法继续插话");
@@ -385,9 +371,14 @@ export async function runWithHarness(
     );
   });
 
+  harnessTopLevelRuns.add(runId);
   const driving = driveStudioRun(ctx, runId, sessionId, agent, input).finally(
     () => {
       harnessRuns.delete(runId);
+      harnessTopLevelRuns.delete(runId);
+      // driveStudioRun 的 finally 已经删过一次；这里兜住在那之后、收尾落库期间
+      // 到达的取消重新写入的那一条，否则会永久留在表里。
+      harnessCancelReasons.delete(runId);
     },
   );
   harnessRuns.set(runId, driving);
@@ -463,7 +454,7 @@ async function driveStudioRun(
   //     使其带着 "aborted" outcome 落定（见下面 driven.value.outcome.status 的
   //     映射）。
   //   - 如果这时 lane 还没建好（compileAllTools/createHarness 阶段本身就卡住，
-  //     比如某个 MCP 资源不可达）：timedOut 标记会在拿到 lane 后被读到，直接跳过
+  //     比如某个 MCP 资源不可达）：harnessCancelReasons 里的原因会在拿到 lane 后被读到，直接跳过
   //     accept/drive（这时还没有 active operation 可以 requestAbort，发了也是
   //     no-op），避免再发起一整轮永远不会被外部信号打断的网络请求。这个分支下
   //     用户这一轮的输入不会被写进会话历史——可接受的取舍：能救回会话可用性，比
@@ -473,9 +464,7 @@ async function driveStudioRun(
   // 单独 requestAbort 在"卡在审批等待"或"卡在 call_agent 子运行"这两种状态下
   // 都不够，必须换成 abortRunCascade（见该函数与 approval.ts
   // forceRejectPendingApprovals 的注释）。
-  let timedOut = false;
   const timeoutTimer = setTimeout(() => {
-    timedOut = true;
     harnessCancelReasons.set(runId, "已达到运行时间上限");
     if (harnessRunLanes.has(runId)) abortRunCascade(runId);
   }, cfg.timeoutSeconds * 1000);
@@ -540,11 +529,12 @@ async function driveStudioRun(
         tc.labels.get(name) ?? name,
       );
 
-      if (timedOut) {
-        // 超时发生在拿到 lane 之前——见上面计时器回调的注释，此时还没有
-        // active operation 可以 requestAbort，直接跳过 accept/drive。
+      if (harnessCancelReasons.has(runId)) {
+        // 超时或用户停止发生在拿到 lane 之前——见上面计时器回调与
+        // cancelStudioRun 的注释，此时还没有 active operation 可以
+        // requestAbort，直接跳过 accept/drive。
         finalStatus = "cancelled";
-        finalError = harnessCancelReasons.get(runId) || "已达到运行时间上限";
+        finalError = harnessCancelReasons.get(runId)!;
       } else {
         // 前置项 1：operationId 必须与上面 runWithHarness 已经插入的 runs.id 完全
         // 一致，且必须用 accept+drive、不能用 lane.prompt()——它内部会自己生成一个
@@ -569,6 +559,13 @@ async function driveStudioRun(
                 "系统已尝试自动恢复但未成功。请稍后重试；如果反复出现，建议新建一个会话继续。"
               : `运行接受失败：${admission.error._tag}`;
         } else {
+          // lane 登记之后、accept 落定之前到达的取消：那时 lane 上还没有这个
+          // operation，requestAbort 返回 mismatch、什么也没中止。现在 operation
+          // 已存在，补发一次并等它提交——drive 每一步开始前都检查
+          // cancel_requested 标记，于是会直接落定为 aborted。必须 await：不等
+          // 的话 drive 可能先读到未标记的状态、进入生成，这一轮又会跑完。
+          if (harnessCancelReasons.has(runId))
+            await lane.requestAbort(runId, BACKGROUND_CONTEXT).catch(() => {});
           const driven = await lane.drive(
             { operationId: runId, waitForRetry: true },
             BACKGROUND_CONTEXT,
@@ -604,12 +601,6 @@ async function driveStudioRun(
       }
     } finally {
       clearTimeout(timeoutTimer);
-      harnessRunLanes.delete(runId);
-      cascadeLanes.delete(runId);
-      // 顶层运行永远不会作为 cascadeParent 的 key 出现（那张表只登记"子运行 ->
-      // 父运行"），这里删除是无害的兜底，不依赖它一定命中。
-      cascadeParent.delete(runId);
-      harnessCancelReasons.delete(runId);
       if (unsubscribe) unsubscribe();
       // 前置项 4：MCP 连接必须由调用方在 try/finally 里关闭——AgentHarness 没有
       // "这次运行彻底结束"的生命周期钩子（before_run_end 在结束前触发且允许
@@ -627,6 +618,26 @@ async function driveStudioRun(
           );
         }
       }
+
+      // ★ 这四张内存表必须在本 finally 的【最后】清理，尤其要排在上面那圈
+      // `await conn.close()` 之后——它们的存在与否就是 cancelStudioRun /
+      // steerStudioRun 判断"这次运行还在飞行中"的依据。
+      //
+      // 顺序写反会开出一个真实的竞态窗口：lane 一旦从表里删掉，而 runs 表的终态
+      // 还要等下面的收尾段落才落库，这中间用户点"停止"会走进
+      // `harnessRunLanes.get(runId) === undefined` 的分支，静默返回 {ok:true}
+      // 什么也不做，界面上却显示着 running。窗口的宽度等于这之间所有代码的耗时，
+      // 而 MCP 连接关闭是网络操作，可以长达几百毫秒。
+      //
+      // 这不是假想：Task 17 切换默认运行时之后，integration 的取消用例变成
+      // flaky，诊断日志打出 `lane存在=false` 而 DB 状态仍是 running，才定位到
+      // 删除排在了 MCP 关闭之前。现在窗口只剩下面几行同步代码。
+      harnessRunLanes.delete(runId);
+      cascadeLanes.delete(runId);
+      // 顶层运行永远不会作为 cascadeParent 的 key 出现（那张表只登记"子运行 ->
+      // 父运行"），这里删除是无害的兜底，不依赖它一定命中。
+      cascadeParent.delete(runId);
+      harnessCancelReasons.delete(runId);
     }
   } catch (e) {
     finalStatus = "failed";
@@ -654,6 +665,9 @@ async function driveStudioRun(
   // 会话被锁死用户完全没法用才是不可接受的。
   try {
     try {
+      // 顶层 runId 下的 tool_started 也包含 call_agent 子孙运行转发上来的那些
+      // （events.ts 的 forward），于是这个数就是整棵委派树的工具调用总数——与旧
+      // 运行时 `toolCalls += child.toolCalls` 的上卷口径一致。改转发逻辑时留意。
       const toolCalls = (
         db
           .prepare(

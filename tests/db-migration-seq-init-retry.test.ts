@@ -3,6 +3,11 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { testDialect } from "./helpers/db.ts";
+
+// sqlite 专属：本文件直接造旧版 sqlite 库文件、验证 sqlite 存量库的迁移/备份行为，
+// pg/mysql 没有对应的存量形态，非 sqlite 方言下整文件跳过（test:pg / test:mysql）。
+const sqliteOnly = { skip: testDialect() !== "sqlite" && "sqlite 专属" };
 
 // review round 1, finding 2：initDb() 失败后不能污染进程。修复前，`initializing`
 // 变量只在成功路径上被清空；一旦异步 IIFE 抛错，`initializing` 会一直指向那个
@@ -26,7 +31,7 @@ mkdirSync(tmpPath, { recursive: true });
 
 const { initDb, closeDb, getDataSource } = await import("../server/db/data-source.ts");
 
-test("initDb() 第一次因备份失败被拒绝后不会污染进程：移除起因后重试能成功", async () => {
+test("initDb() 第一次因备份失败被拒绝后不会污染进程：移除起因后重试能成功", sqliteOnly, async () => {
   // 全新库，baseline + seq 都待跑，会走到 VACUUM INTO 这一步——临时目标路径被
   // 占用，必然失败。
   await assert.rejects(() => initDb());

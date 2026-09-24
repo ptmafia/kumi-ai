@@ -1,15 +1,11 @@
-import test from "node:test";
+import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { setupTestDb, teardownTestDb, seedWorkspace } from "./helpers/db.ts";
 
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-studio-models-"));
+await setupTestDb("models");
+after(async () => { await teardownTestDb(); });
 
-const { now, addResource } = await import("../server/store");
-const { legacyDb: db } = await import("./helpers/db.ts");
-// store 不再在 import 时建连接（ORM 迁移 Task 6-8），先 initDb 再碰任何表
-await (await import("../server/db/data-source.ts")).initDb();
+const { addResource } = await import("../server/store");
 const { createStudioModels } = await import("../server/studio/models");
 import type { Context } from "../server/store";
 import type { Kind } from "../shared/types";
@@ -17,11 +13,7 @@ import type { Kind } from "../shared/types";
 // 单一共享工作空间：跟 tests/integration.test.ts 的写法一致，各测试的资源在同一
 // 工作空间里累积，断言用 find()/includes() 而不是精确计数。
 const workspaceId = "ws_studio_models_fixture";
-await db.prepare("INSERT INTO workspaces(id,name,createdAt) VALUES(?,?,?)").run(
-  workspaceId,
-  "Studio Models Fixture",
-  now(),
-);
+await seedWorkspace({ workspaceId, name: "Studio Models Fixture", member: false });
 const ctx: Context = { workspaceId, userId: "u_fixture", role: "owner" };
 
 // 从不实际发出网络请求：下面的测试要么只读 Models 的静态目录（不 stream），

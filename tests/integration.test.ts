@@ -1,21 +1,17 @@
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer, type Server } from "node:http";
 import { zipSync, strToU8 } from "fflate";
 
-const dir = mkdtempSync(join(tmpdir(), "pi-studio-test-"));
-process.env.DATA_DIR = dir;
+import { setupTestDb, teardownTestDb, findRow, updateRows, countRows } from "./helpers/db.ts";
+
+await setupTestDb("test");
 process.env.ALLOW_SIGNUP = "true";
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 const { handleApi } = await import("../server/api");
 const { authorize, encrypt, decrypt } = await import("../server/store");
-const { legacyDb: db } = await import("./helpers/db.ts");
-// store 不再在 import 时建连接（ORM 迁移 Task 6-8），先 initDb 再碰任何表
-await (await import("../server/db/data-source.ts")).initDb();
 const { unpackSkill } = await import("../server/skills");
 const { exampleSkill } = await import("../server/seed");
 const { repairTranscript } = await import("../server/runtime");
@@ -428,8 +424,8 @@ after(async () => {
     new Promise<void>((r) => app.close(() => r())),
     new Promise<void>((r) => fixture.close(() => r())),
   ]);
-  await (await import("../server/db/data-source.ts")).closeDb();
-  rmSync(dir, { recursive: true, force: true });
+  // 关库并删掉 setupTestDb 建的临时 DATA_DIR
+  await teardownTestDb();
 });
 
 test("authentication, workspace boundaries, encrypted secrets and viewer permissions", async () => {
@@ -572,8 +568,7 @@ test("OpenAI-compatible adapter, tool approval, MCP discovery/call, skill refere
   assert.equal("secret" in p, false);
   assert.ok(
     !String(
-      ((await db.prepare("SELECT secret FROM resources WHERE id=?").get(p.id)) as any)
-        .secret,
+      ((await findRow("resources", { id: p.id })) as any).secret,
     ).includes("fixture-only-key"),
   );
   assert.equal(
@@ -788,14 +783,7 @@ test("取消能打断正在输出的模型流", async () => {
   // 而不是只在工具边界或起步阶段生效。
   const s = await sessionFor(demoAgent.id),
     rid = await begin(s.id, "流中途取消");
-  const deltas = async () =>
-    (
-      (await db
-        .prepare(
-          "SELECT count(*) AS n FROM events WHERE runId=? AND type='text_delta'",
-        )
-        .get(rid)) as { n: number }
-    ).n;
+  const deltas = () => countRows("events", { runId: rid, type: "text_delta" });
   for (let n = 0; n < 200 && (await deltas()) === 0; n++)
     await new Promise((r) => setTimeout(r, 10));
   assert.ok((await deltas()) > 0, "流应当已开始输出");
@@ -1154,9 +1142,7 @@ test("API Key 可从外部驱动 Agent：作用域、幂等、吊销与跨站放
   assert.ok(
     !String(
       (
-        (await db
-          .prepare("SELECT hash FROM api_keys WHERE id=?")
-          .get(created.result.record.id)) as any
+        (await findRow("api_keys", { id: created.result.record.id })) as any
       ).hash,
     ).includes(secret),
     "库中只存哈希",
@@ -1555,9 +1541,7 @@ test("MCP OAuth：发起授权、回调换取 token，凭证加密落库", async
   );
   assert.equal(oauthTokenCalls, before + 1, "应调用一次 token 端点");
 
-  const row = (await db
-    .prepare("SELECT secret FROM resources WHERE id=?")
-    .get(mcp.id)) as any;
+  const row = (await findRow("resources", { id: mcp.id })) as any;
   assert.ok(row.secret, "凭证应落库");
   assert.ok(
     !String(row.secret).includes("fixture-access-token-abc"),
@@ -1753,10 +1737,11 @@ test("OAuth 凭证不会被资源更新覆盖，切换认证方式才清空", as
     auth: "oauth",
   });
   // 模拟授权完成：OAuth 信封写进 secret。
-  (await db.prepare("UPDATE resources SET secret=? WHERE id=?").run(
-    encrypt(JSON.stringify({ tokens: { access_token: "live-token-123" } })),
-    mcp.id,
-  ));
+  await updateRows(
+    "resources",
+    { id: mcp.id },
+    { secret: encrypt(JSON.stringify({ tokens: { access_token: "live-token-123" } })) },
+  );
 
   const save = async (data: any, secret?: string) =>
     await request(
@@ -1772,9 +1757,7 @@ test("OAuth 凭证不会被资源更新覆盖，切换认证方式才清空", as
       workspaceA,
     );
   const envelope = async () => {
-    const row = (await db
-      .prepare("SELECT secret FROM resources WHERE id=?")
-      .get(mcp.id)) as any;
+    const row = (await findRow("resources", { id: mcp.id })) as any;
     return row.secret ? JSON.parse(decrypt(row.secret)) : null;
   };
 
@@ -1811,9 +1794,7 @@ test("OAuth 凭证不会被资源更新覆盖，切换认证方式才清空", as
     (await save({ ...oauthData, auth: "bearer" }, "new-bearer-token")).status,
     200,
   );
-  const row = (await db
-    .prepare("SELECT secret FROM resources WHERE id=?")
-    .get(mcp.id)) as any;
+  const row = (await findRow("resources", { id: mcp.id })) as any;
   assert.equal(decrypt(row.secret), "new-bearer-token");
 });
 
@@ -1857,8 +1838,8 @@ test("删除会话时 jsonl 正文一并删除", async () => {
   );
 
   assert.equal(
-    (await db.prepare("SELECT id FROM sessions WHERE id=?").get(s.id)),
-    undefined,
+    await findRow("sessions", { id: s.id }),
+    null,
     "会话行应已删除",
   );
   assert.equal(

@@ -1,11 +1,14 @@
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer, type Server } from "node:http";
+import {
+  setupTestDb, teardownTestDb, seedWorkspace, insertRow, findRow, findRows, deleteRows,
+  actionsOfRun, eventsOfRun, lastEventOfType,
+} from "./helpers/db.ts";
 
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-studio-approval-"));
+await setupTestDb("approval");
+after(async () => { await teardownTestDb(); });
 // P2-2 崩溃恢复验证需要一台真实的 fixture 聊天补全服务器（跑在 127.0.0.1），
 // 与 tests/studio-harness.test.ts / studio-events.test.ts 一致：显式放行
 // safeFetch 的私有地址守卫。
@@ -13,9 +16,6 @@ process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 
 const { now, id, addResource } = await import("../server/store");
-const { legacyDb: db } = await import("./helpers/db.ts");
-// store 不再在 import 时建连接（ORM 迁移 Task 6-8），先 initDb 再碰任何表
-await (await import("../server/db/data-source.ts")).initDb();
 const {
   createApprovalHook,
   computeActionId,
@@ -36,20 +36,10 @@ import { Type } from "typebox";
 // 跟 tests/studio-harness.test.ts 一致的写法：单一共享工作空间，只是为了满足外键
 // 约束（actions.runId -> runs.id -> runs.sessionId -> sessions.id -> workspaceId）。
 const workspaceId = "ws_studio_approval_fixture";
-(await db.prepare("INSERT INTO workspaces(id,name,createdAt) VALUES(?,?,?)").run(
-  workspaceId,
-  "Studio Approval Fixture",
-  now(),
-));
+await seedWorkspace({ workspaceId, userId: "u_fixture", name: "Studio Approval Fixture" });
 // before_tool 钩子现在会对没有 apiKeyId 的（cookie 会话）上下文重新查 memberships
 // 表（与 server/studio/tools.ts 的 check() 用同一个模式），所以这里需要一条真实的
 // membership 行（以及它外键指向的 users 行）。
-(await db.prepare(
-  "INSERT INTO users(id,email,name,password,createdAt) VALUES(?,?,?,?,?)",
-).run("u_fixture", "u_fixture@example.com", "u_fixture", "x", now()));
-(await db.prepare(
-  "INSERT INTO memberships(workspaceId,userId,role) VALUES(?,?,?)",
-).run(workspaceId, "u_fixture", "owner"));
 const ctx: Context = { workspaceId, userId: "u_fixture", role: "owner" };
 const chordContext = BACKGROUND_CONTEXT;
 
@@ -60,12 +50,23 @@ const chordContext = BACKGROUND_CONTEXT;
 // 这一层，是因为它只是"意图说明"，不是可直接运行的代码，见任务交底）。
 async function makeRun(runId: string): Promise<void> {
   const sessionId = "session_for_" + runId;
-  (await db.prepare(
-    "INSERT INTO sessions(id,workspaceId,agentId,name,createdAt,updatedAt) VALUES(?,?,?,?,?,?)",
-  ).run(sessionId, workspaceId, "agent_placeholder", "fixture session", now(), now()));
-  (await db.prepare(
-    "INSERT INTO runs(id,workspaceId,sessionId,status,mode,snapshot,createdAt) VALUES(?,?,?,?,?,?,?)",
-  ).run(runId, workspaceId, sessionId, "running", "live", "{}", now()));
+  await insertRow("sessions", {
+    id: sessionId,
+    workspaceId,
+    agentId: "agent_placeholder",
+    name: "fixture session",
+    createdAt: now(),
+    updatedAt: now(),
+  });
+  await insertRow("runs", {
+    id: runId,
+    workspaceId,
+    sessionId,
+    status: "running",
+    mode: "live",
+    snapshot: "{}",
+    createdAt: now(),
+  });
 }
 
 async function makeAgent(overrides: Partial<AgentConfig> = {}) {
@@ -102,11 +103,7 @@ async function makeAgent(overrides: Partial<AgentConfig> = {}) {
 async function waitForAwaitingApproval(runId: string, timeoutMs = 2000) {
   const start = Date.now();
   for (;;) {
-    const row = (await db
-      .prepare(
-        "SELECT * FROM actions WHERE runId=? AND status='awaiting_approval' ORDER BY createdAt DESC LIMIT 1",
-      )
-      .get(runId)) as any;
+    const [row] = await findRows("actions", { runId, status: "awaiting_approval" }, { createdAt: "DESC" });
     if (row) return row;
     if (Date.now() - start > timeoutMs)
       throw new Error("等待 awaiting_approval 超时：runId=" + runId);
@@ -132,7 +129,7 @@ test("命中 autoApprove 白名单的工具直接放行并记 decidedBy=auto", a
   );
   assert.equal(r?.block, undefined, "白名单工具不应被 block");
 
-  const row = (await db.prepare("SELECT * FROM actions WHERE runId=?").get(runId)) as any;
+  const row = (await actionsOfRun(runId))[0] as any;
   assert.ok(row, "应在 actions 表留下一条记录");
   assert.equal(row.status, "approved");
   assert.equal(row.decidedBy, "auto", "应记 decidedBy=auto");
@@ -160,7 +157,7 @@ test("拒绝审批时返回 block 并带上理由，理由落库", async () => {
 
   assert.equal(r?.block?.reason, "参数不对", "block.reason 应带上拒绝理由");
 
-  const row = (await db.prepare("SELECT * FROM actions WHERE runId=?").get(runId)) as any;
+  const row = (await actionsOfRun(runId))[0] as any;
   assert.equal(row.status, "rejected");
   assert.equal(row.reason, "参数不对", "拒绝理由必须落库");
 });
@@ -185,7 +182,7 @@ test("超时未处理按拒绝处理", async () => {
   assert.ok(r?.block, "超时应 block");
   assert.match(r!.block!.reason, /超时/);
 
-  const row = (await db.prepare("SELECT * FROM actions WHERE runId=?").get(runId)) as any;
+  const row = (await actionsOfRun(runId))[0] as any;
   assert.equal(row.status, "rejected");
 });
 
@@ -234,12 +231,14 @@ test("工作空间成员权限被撤销后，审批钩子必须实时拒绝，�
 
   // 独立的 userId，只影响这一条 membership 行，不干扰其它测试共用的 u_fixture。
   const revokedUserId = "u_revoked_mid_run_approval";
-  (await db.prepare(
-    "INSERT INTO users(id,email,name,password,createdAt) VALUES(?,?,?,?,?)",
-  ).run(revokedUserId, revokedUserId + "@example.com", revokedUserId, "x", now()));
-  (await db.prepare(
-    "INSERT INTO memberships(workspaceId,userId,role) VALUES(?,?,?)",
-  ).run(workspaceId, revokedUserId, "owner"));
+  await insertRow("users", {
+    id: revokedUserId,
+    email: revokedUserId + "@example.com",
+    name: revokedUserId,
+    password: "x",
+    createdAt: now(),
+  });
+  await insertRow("memberships", { workspaceId, userId: revokedUserId, role: "owner" });
   const revokedCtx: Context = {
     workspaceId,
     userId: revokedUserId,
@@ -249,9 +248,7 @@ test("工作空间成员权限被撤销后，审批钩子必须实时拒绝，�
   const hook = createApprovalHook(revokedCtx, agent);
 
   // 撤权：删除 membership 行，模拟运行期间被踢出工作空间。
-  (await db.prepare(
-    "DELETE FROM memberships WHERE workspaceId=? AND userId=?",
-  ).run(workspaceId, revokedUserId));
+  await deleteRows("memberships", { workspaceId, userId: revokedUserId });
 
   await assert.rejects(
     async () => {
@@ -282,10 +279,8 @@ test("API Key 上下文（无 membership 行）审批钩子应正常放行，不
 
   const apiKeyUserId = "u_api_key_no_membership";
   assert.equal(
-    (await db
-      .prepare("SELECT 1 FROM memberships WHERE workspaceId=? AND userId=?")
-      .get(workspaceId, apiKeyUserId)),
-    undefined,
+    await findRow("memberships", { workspaceId, userId: apiKeyUserId }),
+    null,
     "前提：这个 userId 确实没有 membership 行",
   );
   const apiKeyCtx: Context = {
@@ -308,7 +303,7 @@ test("API Key 上下文（无 membership 行）审批钩子应正常放行，不
   );
   assert.equal(r?.block, undefined, "API Key 上下文不应被误伤拒绝");
 
-  const row = (await db.prepare("SELECT * FROM actions WHERE runId=?").get(runId)) as any;
+  const row = (await actionsOfRun(runId))[0] as any;
   assert.ok(row, "应在 actions 表留下一条记录");
   assert.equal(row.status, "approved");
 });
@@ -329,20 +324,18 @@ test("old.status 为非终态（崩溃恰好发生在等待人类决策的当口
   // 模拟"崩溃恰好发生在等待人类决策的当口"：actions 表里已经有一条记录，但状态
   // 停留在 awaiting_approval——决策从未真正落地（不同于"approved"/"rejected"两种
   // 已有决策的分支）。
-  (await db.prepare(
-    "INSERT INTO actions(id,workspaceId,runId,toolCallId,name,args,status,result,createdAt,updatedAt) VALUES(?,?,?,?,?,?,?,?,?,?)",
-  ).run(
-    aid,
+  await insertRow("actions", {
+    id: aid,
     workspaceId,
     runId,
-    "tc-crashed",
-    event.toolName,
-    JSON.stringify(event.args),
-    "awaiting_approval",
-    null,
-    now(),
-    now(),
-  ));
+    toolCallId: "tc-crashed",
+    name: event.toolName,
+    args: JSON.stringify(event.args),
+    status: "awaiting_approval",
+    result: null,
+    createdAt: now(),
+    updatedAt: now(),
+  });
 
   const hook = createApprovalHook(ctx, agent);
   let asked = false;
@@ -404,7 +397,7 @@ test("needsApproval 返回 false 时，工具调用完全放行：不查/写 act
     );
     assert.equal(r?.block, undefined, "不需要审批的工具应直接放行");
     assert.equal(asked, false, "不应向用户发起审批");
-    const row = await db.prepare("SELECT * FROM actions WHERE runId=?").get(runId);
+    const [row] = await actionsOfRun(runId);
     assert.equal(
       row,
       undefined,
@@ -435,7 +428,7 @@ test("needsApproval 返回 true 的工具（未被豁免）仍然正常走完整
   await decideApproval(ctx, pending.id, true, "");
   const r = await p;
   assert.equal(r?.block, undefined, "人工批准后应当放行");
-  const row = (await db.prepare("SELECT * FROM actions WHERE runId=?").get(runId)) as any;
+  const row = (await actionsOfRun(runId))[0] as any;
   assert.equal(row.status, "approved");
   assert.notEqual(row.decidedBy, "auto", "人工批准不应记成 auto");
 });
@@ -458,7 +451,7 @@ test("不传 needsApproval 时默认所有工具都走审批（迁移前的旧�
     chordContext,
   );
   assert.equal(r?.block, undefined);
-  const row = (await db.prepare("SELECT * FROM actions WHERE runId=?").get(runId)) as any;
+  const row = (await actionsOfRun(runId))[0] as any;
   assert.ok(row, "默认策略下，即便是 search_memory 也应在 actions 表留痕");
   assert.equal(row.decidedBy, "auto", "命中 autoApprove 才放行，走的是白名单分支");
 });
@@ -555,11 +548,7 @@ test("labelFor（第四参）把 actions.name 与 approval_required 事件的 na
     "actions.name 应落库人类可读标签，不是内部工具名",
   );
 
-  const event = (await db
-    .prepare(
-      "SELECT data FROM events WHERE runId=? AND type='approval_required' ORDER BY id DESC LIMIT 1",
-    )
-    .get(runId)) as any;
+  const event = (await lastEventOfType(runId, "approval_required")) as any;
   const eventData = JSON.parse(event.data);
   assert.equal(
     eventData.name,
@@ -593,7 +582,7 @@ test("不传 labelFor（第四参）时默认恒等函数：actions.name 仍是�
     },
     chordContext,
   );
-  const row = (await db.prepare("SELECT * FROM actions WHERE runId=?").get(runId)) as any;
+  const row = (await actionsOfRun(runId))[0] as any;
   assert.equal(row.name, "safe_tool", "省略 labelFor 时应保持加入前的行为：原样使用工具名");
 });
 
@@ -718,12 +707,23 @@ test(
 
     const sessionId = "session_p22_" + id("run");
     const runId = id("run");
-    (await db.prepare(
-      "INSERT INTO sessions(id,workspaceId,agentId,name,createdAt,updatedAt) VALUES(?,?,?,?,?,?)",
-    ).run(sessionId, workspaceId, agent.id, "p22 fixture session", now(), now()));
-    (await db.prepare(
-      "INSERT INTO runs(id,workspaceId,sessionId,status,mode,snapshot,createdAt) VALUES(?,?,?,?,?,?,?)",
-    ).run(runId, workspaceId, sessionId, "running", "live", "{}", now()));
+    await insertRow("sessions", {
+      id: sessionId,
+      workspaceId,
+      agentId: agent.id,
+      name: "p22 fixture session",
+      createdAt: now(),
+      updatedAt: now(),
+    });
+    await insertRow("runs", {
+      id: runId,
+      workspaceId,
+      sessionId,
+      status: "running",
+      mode: "live",
+      snapshot: "{}",
+      createdAt: now(),
+    });
 
     // ---- 第一个 harness：审批通过后工具开始执行，永远卡住（模拟外部副作用发起
     // 但结果未知），我们不等它到底，直接晾在一边。----
@@ -803,7 +803,7 @@ test(
     // ---- actions 表的既有设计（Task 15b 文档化的差异）：永远停在 approved，
     // 从不被工具的执行结果回填——这是刻意的（幂等由 Harness 自己的操作模型承担），
     // 上面的断言已经证明这个设计在崩溃恢复场景下确实成立，不产生重复副作用。----
-    const actionRow = (await db.prepare("SELECT * FROM actions WHERE runId=?").get(runId)) as any;
+    const actionRow = (await actionsOfRun(runId))[0] as any;
     assert.equal(actionRow.status, "approved");
     assert.equal(actionRow.result, null);
   },
@@ -843,11 +843,11 @@ test("决策在 actions 行刚可见时就到达：仍被采用（approved），
     const d = await decided;
     assert.equal(d.resumed, true, "决策应唤醒等待方，而不是 resumed:false：" + JSON.stringify(d));
     assert.equal(r?.block, undefined, "决策已批准，钩子不应 block：" + JSON.stringify(r));
-    const row = (await db.prepare("SELECT * FROM actions WHERE runId=?").get(runId)) as any;
+    const row = (await actionsOfRun(runId))[0] as any;
     assert.equal(row.status, "approved", "不应被改成 expired");
     // 决策早于通知时，不能在 approval_decided 之后再补发 approval_required——
     // 前端会留下一张只能点出 409 的过期卡片
-    const types = ((await db.prepare("SELECT type FROM events WHERE runId=? ORDER BY id").all(runId)) as any[])
+    const types = (await eventsOfRun(runId))
       .map((e) => e.type).filter((t) => t.startsWith("approval_"));
     const decidedAt = types.indexOf("approval_decided");
     assert.ok(decidedAt >= 0, "应有 approval_decided：" + types.join(","));

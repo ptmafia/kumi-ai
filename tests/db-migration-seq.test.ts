@@ -4,6 +4,11 @@ import { mkdtempSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
+import { testDialect } from "./helpers/db.ts";
+
+// sqlite 专属：本文件直接造旧版 sqlite 库文件、验证 sqlite 存量库的迁移/备份行为，
+// pg/mysql 没有对应的存量形态，非 sqlite 方言下整文件跳过（test:pg / test:mysql）。
+const sqliteOnly = { skip: testDialect() !== "sqlite" && "sqlite 专属" };
 
 const dir = mkdtempSync(join(tmpdir(), "pi-studio-seq-"));
 process.env.DATA_DIR = dir;
@@ -51,7 +56,7 @@ await initDb();
 walWriter.close();
 after(async () => { await closeDb(); });
 
-test("seq 继承原 rowid，同毫秒的历史顺序完全保留", async () => {
+test("seq 继承原 rowid，同毫秒的历史顺序完全保留", sqliteOnly, async () => {
   const rows: any[] = await getDataSource().query(
     "SELECT id, seq FROM messages ORDER BY seq",
   );
@@ -59,14 +64,14 @@ test("seq 继承原 rowid，同毫秒的历史顺序完全保留", async () => {
   assert.deepEqual(rows.map((r) => Number(r.seq)), [1, 2, 3, 4]);
 });
 
-test("正文一字未改", async () => {
+test("正文一字未改", sqliteOnly, async () => {
   const rows: any[] = await getDataSource().query(
     "SELECT content FROM messages ORDER BY seq",
   );
   assert.deepEqual(rows.map((r) => r.content), ["第1条", "第2条", "第3条", "WAL里的"]);
 });
 
-test("迁移前自动留了备份（VACUUM INTO），且包含 WAL 里已提交的行", () => {
+test("迁移前自动留了备份（VACUUM INTO），且包含 WAL 里已提交的行", sqliteOnly, () => {
   const bak = join(dir, "studio.sqlite.pre-seq.bak");
   assert.ok(existsSync(bak), "必须有迁移前备份");
   // （2026-09-24 Ruling X）initDb() 用 VACUUM INTO 代替 wal_checkpoint+cp；
@@ -78,7 +83,7 @@ test("迁移前自动留了备份（VACUUM INTO），且包含 WAL 里已提交�
   assert.equal(Number(n), 4, "备份必须包含 WAL 里已提交的数据");
 });
 
-test("重建后的 messages 保留两个级联外键（F4）", async () => {
+test("重建后的 messages 保留两个级联外键（F4）", sqliteOnly, async () => {
   const fks: any[] = await getDataSource().query("PRAGMA foreign_key_list(messages)");
   assert.equal(fks.length, 2);
   assert.deepEqual(fks.map((f) => `${f.from}->${f.table}:${f.on_delete}`).sort(),
@@ -87,7 +92,7 @@ test("重建后的 messages 保留两个级联外键（F4）", async () => {
   assert.equal(bad.length, 0);
 });
 
-test("旧库缺的 7 列已幂等补上（原 store.ts addColumn 段，N6）", async () => {
+test("旧库缺的 7 列已幂等补上（原 store.ts addColumn 段，N6）", sqliteOnly, async () => {
   const cols = async (t: string) =>
     ((await getDataSource().query(`PRAGMA table_info(${t})`)) as any[]).map((c) => c.name);
   const actions = await cols("actions"), sessions = await cols("sessions");
@@ -96,7 +101,7 @@ test("旧库缺的 7 列已幂等补上（原 store.ts addColumn 段，N6）", a
     assert.ok(sessions.includes(c), `sessions 缺 ${c}`);
 });
 
-test("新插入的行 seq 继续自增且不与历史冲突", async () => {
+test("新插入的行 seq 继续自增且不与历史冲突", sqliteOnly, async () => {
   await getDataSource().query(
     "INSERT INTO messages(id,workspaceId,sessionId,runId,role,content,data,createdAt) VALUES('m_new','ws1','s1','r1','user','新','{}',1700000000001)",
   );

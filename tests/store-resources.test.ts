@@ -1,15 +1,10 @@
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { setupTestDb, teardownTestDb } from "./helpers/db.ts";
 
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-studio-store-"));
-delete process.env.DATABASE_URL;
-
-const { initDb, closeDb, repo } = await import("../server/db/data-source.ts");
-// initDb() 必须在解构实体之前，理由同 Global Constraints 的 ESM 那条。
-await initDb();
+await setupTestDb("store");
+const { repo } = await import("../server/db/data-source.ts");
+// setupTestDb()（内部 initDb）之后才解构实体，理由同 Global Constraints 的 ESM 那条。
 const { Workspaces, Memberships, Users } = await import("../server/db/entities.ts");
 const store = await import("../server/store.ts");
 
@@ -25,7 +20,7 @@ before(async () => {
   });
   await repo(Memberships).insert({ workspaceId: "ws1", userId: "u1", role: "owner" });
 });
-after(async () => { await closeDb(); });
+after(async () => { await teardownTestDb(); });
 
 const ctx = { workspaceId: "ws1", userId: "u1", role: "owner" as const };
 

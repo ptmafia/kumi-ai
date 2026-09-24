@@ -11,30 +11,22 @@
 // 对象），这样重构 models.ts 的内部实现也不会绕开这条测试。
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { createServer, type Server } from "node:http";
+import { setupTestDb, teardownTestDb, seedWorkspace } from "./helpers/db.ts";
 
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-studio-models-retry-"));
+await setupTestDb("models-retry");
+after(async () => { await teardownTestDb(); });
 // fixture 服务器跑在 127.0.0.1 上，需要显式允许私有地址（与
 // tests/studio-harness.test.ts 的做法一致）。
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 
-const { now, addResource } = await import("../server/store");
-const { legacyDb: db } = await import("./helpers/db.ts");
-// store 不再在 import 时建连接（ORM 迁移 Task 6-8），先 initDb 再碰任何表
-await (await import("../server/db/data-source.ts")).initDb();
+const { addResource } = await import("../server/store");
 const { createStudioModels } = await import("../server/studio/models");
 import type { Context } from "../server/store";
 
 const workspaceId = "ws_studio_models_retry_fixture";
-(await db.prepare("INSERT INTO workspaces(id,name,createdAt) VALUES(?,?,?)").run(
-  workspaceId,
-  "Studio Models Retry Fixture",
-  now(),
-));
+await seedWorkspace({ workspaceId, name: "Studio Models Retry Fixture", member: false });
 const ctx: Context = { workspaceId, userId: "u_fixture", role: "owner" };
 
 // ---- fixture HTTP 服务器 ----

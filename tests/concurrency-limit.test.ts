@@ -42,8 +42,25 @@ function fillTo(n: number) {
   }
 }
 const realRuns = () => [...harnessRuns.keys()].filter((k) => !k.startsWith("filler_"));
-async function settleAll() {
-  for (const rid of realRuns()) await whenRunSettles(rid);
+/**
+ * 等所有真实运行落定，但有上限：泄漏的占位（永不 resolve 的 deferred）若让这里
+ * 无限等下去，回归会表现为整个测试文件挂死，而不是一条看得懂的失败。超时就带上
+ * 仍未落定的 runId 直接失败。
+ */
+async function settleAll(timeoutMs = 10_000) {
+  const pending = realRuns();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<"timeout">((r) => { timer = setTimeout(() => r("timeout"), timeoutMs); });
+  try {
+    const outcome = await Promise.race([
+      Promise.all(pending.map((rid) => whenRunSettles(rid))).then(() => "settled" as const),
+      timeout,
+    ]);
+    if (outcome === "timeout")
+      assert.fail(`${timeoutMs}ms 内仍有运行未落定（疑似占位泄漏）：${realRuns().join(",")}`);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** 在 harnessRuns.set 上挂一个同步观察点，返回还原函数。 */

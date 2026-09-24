@@ -1,20 +1,20 @@
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer, type Server } from "node:http";
+import {
+  setupTestDb, teardownTestDb, seedWorkspace, insertRow, findRow, findRows, updateRows, deleteRows,
+  countRows, eventsOfRun, actionsOfRun, actionById, lastEventOfType,
+} from "./helpers/db.ts";
 
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-studio-wiring-"));
+await setupTestDb("wiring");
+after(async () => { await teardownTestDb(); });
 // 跟 tests/studio-harness.test.ts / studio-tools.test.ts 一致：fixture 服务器跑在
 // 127.0.0.1 上，需要显式允许私有地址，否则 safeFetch 会在建立连接前就拒绝。
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 
 const { id, now, sha, addResource, updateResource, dataDir } = await import("../server/store");
-const { legacyDb: db } = await import("./helpers/db.ts");
-// store 不再在 import 时建连接（ORM 迁移 Task 6-8），先 initDb 再碰任何表
-await (await import("../server/db/data-source.ts")).initDb();
 const {
   runWithHarness,
   whenRunSettles,
@@ -41,24 +41,19 @@ import type { AgentConfig } from "../shared/types";
 
 // ---- 公共 fixture：单一工作空间 + 用户，满足外键约束 ----
 const workspaceId = "ws_studio_wiring_fixture";
-(await db.prepare("INSERT INTO workspaces(id,name,createdAt) VALUES(?,?,?)").run(
-  workspaceId,
-  "Studio Wiring Fixture",
-  now(),
-));
-(await db.prepare(
-  "INSERT INTO users(id,email,name,password,createdAt) VALUES(?,?,?,?,?)",
-).run("u_fixture", "u_fixture@example.com", "u_fixture", "x", now()));
-(await db.prepare(
-  "INSERT INTO memberships(workspaceId,userId,role) VALUES(?,?,?)",
-).run(workspaceId, "u_fixture", "owner"));
+await seedWorkspace({ workspaceId, userId: "u_fixture", name: "Studio Wiring Fixture" });
 const ctx: Context = { workspaceId, userId: "u_fixture", role: "owner" };
 
 async function makeSession(agentId: string, label: string): Promise<string> {
   const sessionId = "session_" + label + "_" + id("run");
-  (await db.prepare(
-    "INSERT INTO sessions(id,workspaceId,agentId,name,createdAt,updatedAt) VALUES(?,?,?,?,?,?)",
-  ).run(sessionId, workspaceId, agentId, label, now(), now()));
+  await insertRow("sessions", {
+    id: sessionId,
+    workspaceId,
+    agentId,
+    name: label,
+    createdAt: now(),
+    updatedAt: now(),
+  });
   return sessionId;
 }
 
@@ -244,7 +239,7 @@ async function waitForRunSettled(runId: string, timeoutMs = 10000): Promise<any>
   if (inFlight) await inFlight;
   const start = Date.now();
   for (;;) {
-    const row = (await db.prepare("SELECT * FROM runs WHERE id=?").get(runId)) as any;
+    const row = (await findRow("runs", { id: runId })) as any;
     if (row && row.status !== "running") return row;
     if (Date.now() - start > timeoutMs)
       throw new Error("等待运行结束超时：runId=" + runId);
@@ -255,11 +250,7 @@ async function waitForRunSettled(runId: string, timeoutMs = 10000): Promise<any>
 async function waitForAwaitingApproval(runId: string, timeoutMs = 5000): Promise<any> {
   const start = Date.now();
   for (;;) {
-    const row = (await db
-      .prepare(
-        "SELECT * FROM actions WHERE runId=? AND status='awaiting_approval' ORDER BY createdAt DESC LIMIT 1",
-      )
-      .get(runId)) as any;
+    const [row] = await findRows("actions", { runId, status: "awaiting_approval" }, { createdAt: "DESC" });
     if (row) return row;
     if (Date.now() - start > timeoutMs)
       throw new Error("等待 awaiting_approval 超时：runId=" + runId);
@@ -527,9 +518,7 @@ test("一次完整运行：工具能执行、消息落 JSONL、SSE 事件齐全"
   }));
   const sessionId = await makeSession(agent.id, "w1");
 
-  const beforeMessages = (
-    (await db.prepare("SELECT COUNT(*) c FROM messages").get()) as any
-  ).c;
+  const beforeMessages = await countRows("messages");
 
   const r = await runWithHarness(ctx, agent.id, sessionId, "请调用一次工具");
   assert.equal(
@@ -544,11 +533,11 @@ test("一次完整运行：工具能执行、消息落 JSONL、SSE 事件齐全"
   // 前置项 1：审批钩子往 actions 表插入的 runId 必须指向真实存在的 runs 行，
   // 且这个测试场景下必须真的有至少一条记录（工具需要审批），不能是"因为没有
   // 任何工具走审批所以循环体从没执行过"这种トリビアル通过。
-  const acts = (await db.prepare("SELECT * FROM actions WHERE runId=?").all(r.runId)) as any[];
+  const acts = await actionsOfRun(r.runId);
   assert.ok(acts.length >= 1, "这次运行应当至少产生一条 action 记录");
   for (const a of acts)
     assert.ok(
-      (await db.prepare("SELECT id FROM runs WHERE id=?").get(a.runId)),
+      await findRow("runs", { id: a.runId }),
       "actions.runId 必须指向真实存在的 runs 行，否则外键会让工具调用静默失败",
     );
   // "completed" 而不是 "approved"：approved 是 autoApprove 在 before_tool 钩子里
@@ -561,9 +550,7 @@ test("一次完整运行：工具能执行、消息落 JSONL、SSE 事件齐全"
   assert.equal(acts[0].decidedBy, "auto");
 
   // 前置项 2：工具真的跑成功了，不是被 pi-agent-core 包成 isError 吞掉。
-  const events = (await db
-    .prepare("SELECT type,data FROM events WHERE runId=? ORDER BY id")
-    .all(r.runId)) as any[];
+  const events = await eventsOfRun(r.runId);
   const toolEvents = events
     .filter((e) => e.type === "tool_finished")
     .map((e) => JSON.parse(e.data));
@@ -577,9 +564,7 @@ test("一次完整运行：工具能执行、消息落 JSONL、SSE 事件齐全"
   assert.match(JSON.stringify(toolEvents), /echo:hello-from-wiring/);
 
   // 消息只进 JSONL，不再写 messages 表——第 3 期的数据迁移要靠这个假设成立。
-  const afterMessages = (
-    (await db.prepare("SELECT COUNT(*) c FROM messages").get()) as any
-  ).c;
+  const afterMessages = await countRows("messages");
   assert.equal(
     afterMessages,
     beforeMessages,
@@ -654,7 +639,7 @@ test("前置项 4：运行结束后 MCP 连接被关闭，异常路径也不泄�
     const session2 = await makeSession(agent2.id, "w4");
     const offDeleteProvider = onMcpConnectionLifecycle(async (e) => {
       if (e.kind === "opened")
-        (await db.prepare("DELETE FROM resources WHERE id=?").run(provider2.id));
+        await deleteRows("resources", { id: provider2.id });
     });
     let row2: any;
     try {
@@ -752,8 +737,7 @@ test("修复 1-1 鉴权：viewer 角色发起运行应返回 403，且不产生�
   const sessionId = await makeSession(agent.id, "viewer");
   const viewerCtx: Context = { ...ctx, role: "viewer" };
 
-  const runsBefore = ((await db.prepare("SELECT COUNT(*) c FROM runs").get()) as any)
-    .c;
+  const runsBefore = await countRows("runs");
   await assert.rejects(
     () => runWithHarness(viewerCtx, agent.id, sessionId, "尝试运行"),
     (err: any) => {
@@ -762,7 +746,7 @@ test("修复 1-1 鉴权：viewer 角色发起运行应返回 403，且不产生�
       return true;
     },
   );
-  const runsAfter = ((await db.prepare("SELECT COUNT(*) c FROM runs").get()) as any).c;
+  const runsAfter = await countRows("runs");
   assert.equal(runsAfter, runsBefore, "viewer 被拒绝的尝试不应产生新的 run 行");
 });
 
@@ -770,7 +754,7 @@ test("修复 1-2 归档检查：已归档会话发起运行应返回 409，文�
   const provider = await makeProvider(chatFixtureBase + "/v1");
   const agent = await makeAgent(provider.id);
   const sessionId = await makeSession(agent.id, "archived");
-  await db.prepare("UPDATE sessions SET archived=1 WHERE id=?").run(sessionId);
+  await updateRows("sessions", { id: sessionId }, { archived: true });
 
   await assert.rejects(
     () => runWithHarness(ctx, agent.id, sessionId, "尝试运行"),
@@ -787,8 +771,7 @@ test("修复 1-3 API Key 预检且顺序正确：未设密钥的 provider 返回
   const agent = await makeAgent(provider.id);
   const sessionId = await makeSession(agent.id, "nokey");
 
-  const runsBefore = ((await db.prepare("SELECT COUNT(*) c FROM runs").get()) as any)
-    .c;
+  const runsBefore = await countRows("runs");
   await assert.rejects(
     () => runWithHarness(ctx, agent.id, sessionId, "触发预检"),
     (err: any) => {
@@ -797,15 +780,13 @@ test("修复 1-3 API Key 预检且顺序正确：未设密钥的 provider 返回
       return true;
     },
   );
-  const runsAfter = ((await db.prepare("SELECT COUNT(*) c FROM runs").get()) as any).c;
+  const runsAfter = await countRows("runs");
   assert.equal(
     runsAfter,
     runsBefore,
     "API Key 预检失败不应产生新的 run 行——预检必须发生在建 run 行之前",
   );
-  const session = (await db
-    .prepare("SELECT activeRun FROM sessions WHERE id=?")
-    .get(sessionId)) as any;
+  const session = (await findRow("sessions", { id: sessionId })) as any;
   assert.equal(
     session.activeRun,
     null,
@@ -820,8 +801,7 @@ test("修复 1-4 全局并发上限：占满槽位后新的运行返回 429", as
 
   const fakeIds = fillLiveRuns(MAX_CONCURRENT_RUNS);
   try {
-    const runsBefore = ((await db.prepare("SELECT COUNT(*) c FROM runs").get()) as any)
-      .c;
+    const runsBefore = await countRows("runs");
     await assert.rejects(
       () => runWithHarness(ctx, agent.id, sessionId, "触发上限"),
       (err: any) => {
@@ -830,13 +810,9 @@ test("修复 1-4 全局并发上限：占满槽位后新的运行返回 429", as
         return true;
       },
     );
-    const runsAfter = (
-      (await db.prepare("SELECT COUNT(*) c FROM runs").get()) as any
-    ).c;
+    const runsAfter = await countRows("runs");
     assert.equal(runsAfter, runsBefore, "被拒绝的尝试不应产生新的 run 行");
-    const session = (await db
-      .prepare("SELECT activeRun FROM sessions WHERE id=?")
-      .get(sessionId)) as any;
+    const session = (await findRow("sessions", { id: sessionId })) as any;
     assert.equal(session.activeRun, null, "被拒绝的尝试不应占用会话互斥锁");
   } finally {
     clearFakeLiveRuns(fakeIds);
@@ -909,7 +885,7 @@ test("修复 1-7 异常失败后释放会话互斥锁：失败路径不释放会
   const sessionId = await makeSession(agent.id, "release-fail");
 
   const offDeleteProvider = onMcpConnectionLifecycle(async (e) => {
-    if (e.kind === "opened") (await db.prepare("DELETE FROM resources WHERE id=?").run(provider.id));
+    if (e.kind === "opened") await deleteRows("resources", { id: provider.id });
   });
   let row1: any;
   try {
@@ -921,9 +897,7 @@ test("修复 1-7 异常失败后释放会话互斥锁：失败路径不释放会
     offDeleteProvider();
   }
 
-  const session = (await db
-    .prepare("SELECT activeRun FROM sessions WHERE id=?")
-    .get(sessionId)) as any;
+  const session = (await findRow("sessions", { id: sessionId })) as any;
   assert.equal(
     session.activeRun,
     null,
@@ -955,17 +929,24 @@ test("Task 15 修复 3(a)：收尾阶段落库失败时，activeRun 仍必须被
   // 的同一段代码，因此测试期间不能有其它运行并发跑在这条语句上——本文件里的测试
   // 都是顺序 await 执行的，不存在这个风险。
   //
-  // ORM 迁移 Task 8：store 不再导出裸连接，改为在 sqlite 单例 queryRunner 的
-  // query() 上注入——Repository/事务的语句最终都经它执行（见 data-source.ts
-  // installSqliteStatementLock 的说明）。匹配 TypeORM 为收尾那条 update 生成的 SQL。
+  // ORM 迁移 Task 8 / 12：store 不再导出裸连接，改为在当前方言 QueryRunner 的
+  // query() 上注入——Repository/事务的语句最终都经它执行。sqlite 全进程只有一个
+  // queryRunner 实例（且 data-source.ts 已在实例上包了一层语句锁，原型上的 query
+  // 走不到），注入在那个实例上；pg/mysql 每个连接/事务各一个 queryRunner，注入在
+  // 原型上，事务里的语句也拦得到。匹配 TypeORM 生成的 SQL：标识符引号（" 或 `）
+  // 与占位符（? 或 $1）随方言不同。
   const { getDataSource } = await import("../server/db/data-source.ts");
-  const qr = getDataSource().createQueryRunner();
-  const originalQuery = qr.query;
-  (qr as any).query = (sql: string, ...rest: unknown[]) => {
-    if (/^UPDATE "runs" SET "status" = \?, "inputTokens" = /.test(sql)) {
+  const sqliteSingleton = getDataSource().options.type === "better-sqlite3";
+  const probe = getDataSource().createQueryRunner();
+  const proto: any = sqliteSingleton ? probe : Object.getPrototypeOf(probe);
+  if (!sqliteSingleton) await probe.release();
+  const originalQuery = proto.query;
+  const tailUpdate = /^UPDATE ["`]runs["`] SET ["`]status["`] = (\?|\$1), ["`]inputTokens["`] = /;
+  proto.query = function (this: unknown, sql: string, ...rest: unknown[]) {
+    if (tailUpdate.test(sql)) {
       return Promise.reject(new Error("注入失败：模拟收尾阶段本地 SQLite 写入异常"));
     }
-    return (originalQuery as any).call(qr, sql, ...rest);
+    return originalQuery.call(this, sql, ...rest);
   };
   try {
     // driveStudioRun 的 Promise 硬约束是"永不 reject"（见该函数注释），哪怕尾部
@@ -976,12 +957,10 @@ test("Task 15 修复 3(a)：收尾阶段落库失败时，activeRun 仍必须被
     assert.ok(settling, "runWithHarness 应当把这次运行登记进 harnessRuns");
     await settling;
   } finally {
-    (qr as any).query = originalQuery;
+    proto.query = originalQuery;
   }
 
-  const session = (await db
-    .prepare("SELECT activeRun FROM sessions WHERE id=?")
-    .get(sessionId)) as any;
+  const session = (await findRow("sessions", { id: sessionId })) as any;
   assert.equal(
     session.activeRun,
     null,
@@ -993,7 +972,7 @@ test("Task 15 修复 3(a)：收尾阶段落库失败时，activeRun 仍必须被
   // 会停留在旧值 "running"（统计数字没能落库），这是"活下去"与"这次统计完全
   // 准确"之间可以接受的取舍——见 driveStudioRun 尾部注释：统计数字算错是小事，
   // 会话被永久锁死用户完全没法用才是不可接受的。
-  const staleRun = (await db.prepare("SELECT status FROM runs WHERE id=?").get(r.runId)) as any;
+  const staleRun = (await findRow("runs", { id: r.runId })) as any;
   assert.equal(
     staleRun.status,
     "running",
@@ -1179,9 +1158,7 @@ test("问题 2：harness 路径下整体运行超时到期后，运行被强制�
       "错误文案应当说明是超时触发的：" + JSON.stringify(row),
     );
 
-    const session = (await db
-      .prepare("SELECT activeRun FROM sessions WHERE id=?")
-      .get(sessionId)) as any;
+    const session = (await findRow("sessions", { id: sessionId })) as any;
     assert.equal(
       session.activeRun,
       null,
@@ -1237,9 +1214,7 @@ test("问题 3：cancelStudioRun 能真正中止一次挂起的 harness 运行�
     assert.equal(row.status, "cancelled", JSON.stringify(row));
     assert.match(String(row.error || ""), /用户停止了运行/, JSON.stringify(row));
 
-    const session = (await db
-      .prepare("SELECT activeRun FROM sessions WHERE id=?")
-      .get(sessionId)) as any;
+    const session = (await findRow("sessions", { id: sessionId })) as any;
     assert.equal(session.activeRun, null, "cancel 之后 activeRun 必须被释放");
   } finally {
     await hang.close();
@@ -1308,11 +1283,7 @@ test("问题 3：steerStudioRun 能对飞行中的 harness 运行成功插话（
     const steerResult = await steerStudioRun(ctx, r.runId, "插一句话", "steer");
     assert.deepEqual(steerResult, { ok: true, mode: "steer" });
 
-    const steeredEvent = (await db
-      .prepare(
-        "SELECT * FROM events WHERE runId=? AND type='steered' ORDER BY id DESC LIMIT 1",
-      )
-      .get(r.runId)) as any;
+    const steeredEvent = (await lastEventOfType(r.runId, "steered")) as any;
     assert.ok(steeredEvent, "应当发出一条 steered 事件");
     const payload = JSON.parse(steeredEvent.data);
     assert.equal(payload.mode, "steer");
@@ -1380,18 +1351,14 @@ test("问题1(第四轮)：审批等待期间整体运行超时依然生效，�
     "错误文案应当说明是超时触发的：" + JSON.stringify(row),
   );
 
-  const session = (await db
-    .prepare("SELECT activeRun FROM sessions WHERE id=?")
-    .get(sessionId)) as any;
+  const session = (await findRow("sessions", { id: sessionId })) as any;
   assert.equal(
     session.activeRun,
     null,
     "超时之后 activeRun 必须被释放，否则会话被永久锁死",
   );
 
-  const actionRow = (await db
-    .prepare("SELECT * FROM actions WHERE id=?")
-    .get(pendingAction.id)) as any;
+  const actionRow = (await actionById(pendingAction.id)) as any;
   assert.equal(
     actionRow.status,
     "rejected",
@@ -1427,14 +1394,10 @@ test("问题1(第四轮)：卡在审批等待时调用 cancelStudioRun 能真正
   assert.equal(row.status, "cancelled", JSON.stringify(row));
   assert.match(String(row.error || ""), /用户停止了运行/, JSON.stringify(row));
 
-  const session = (await db
-    .prepare("SELECT activeRun FROM sessions WHERE id=?")
-    .get(sessionId)) as any;
+  const session = (await findRow("sessions", { id: sessionId })) as any;
   assert.equal(session.activeRun, null, "cancel 之后 activeRun 必须被释放");
 
-  const actionRow = (await db
-    .prepare("SELECT * FROM actions WHERE id=?")
-    .get(pendingAction.id)) as any;
+  const actionRow = (await actionById(pendingAction.id)) as any;
   assert.equal(
     actionRow.status,
     "rejected",
@@ -1481,16 +1444,8 @@ test("问题2(第四轮)：父运行被 cancel 时，卡住的子运行被连带
       await new Promise((res) => setTimeout(res, 5));
     }
 
-    const childSession = (await db
-      .prepare(
-        "SELECT id FROM sessions WHERE workspaceId=? AND agentId=? ORDER BY createdAt DESC LIMIT 1",
-      )
-      .get(workspaceId, child.id)) as any;
-    const childRunBefore = (await db
-      .prepare(
-        "SELECT * FROM runs WHERE sessionId=? ORDER BY createdAt DESC LIMIT 1",
-      )
-      .get(childSession.id)) as any;
+    const childSession = (await findRows("sessions", { workspaceId, agentId: child.id }, { createdAt: "DESC" }))[0] as any;
+    const childRunBefore = (await findRows("runs", { sessionId: childSession.id }, { createdAt: "DESC" }))[0] as any;
     assert.equal(
       childRunBefore.status,
       "running",
@@ -1551,16 +1506,8 @@ test("问题2(第四轮)：父运行整体超时时，卡住的子运行同样�
     assert.equal(row.status, "cancelled", JSON.stringify(row));
     assert.match(String(row.error || ""), /运行时间上限/, JSON.stringify(row));
 
-    const childSession = (await db
-      .prepare(
-        "SELECT id FROM sessions WHERE workspaceId=? AND agentId=? ORDER BY createdAt DESC LIMIT 1",
-      )
-      .get(workspaceId, child.id)) as any;
-    const childRunBefore = (await db
-      .prepare(
-        "SELECT * FROM runs WHERE sessionId=? ORDER BY createdAt DESC LIMIT 1",
-      )
-      .get(childSession.id)) as any;
+    const childSession = (await findRows("sessions", { workspaceId, agentId: child.id }, { createdAt: "DESC" }))[0] as any;
+    const childRunBefore = (await findRows("runs", { sessionId: childSession.id }, { createdAt: "DESC" }))[0] as any;
     // 见上一条测试的注释：子运行落定是独立于父运行的另一条异步链，需要单独轮询
     // 等待，不能假设父运行落定的同一时刻子运行也已经落定。
     const childRun = await waitForRunSettled(childRunBefore.id, 5000);
@@ -1633,11 +1580,8 @@ test("Task 17a P1：provider 错误体回显的 API Key 不会未脱敏地进 ru
       "应能看到脱敏后的占位符：" + row.error,
     );
 
-    const finishedEvent = (await db
-      .prepare(
-        "SELECT data FROM events WHERE runId=? AND type='run_finished' ORDER BY rowid DESC LIMIT 1",
-      )
-      .get(r.runId)) as { data: string } | undefined;
+    // 原先 ORDER BY rowid DESC：events.id 是自增主键，按 id 取最后一条，三方言通用
+    const finishedEvent = (await lastEventOfType(r.runId, "run_finished")) as { data: string } | null;
     assert.ok(finishedEvent, "应有 run_finished 事件");
     assert.equal(
       finishedEvent!.data.includes(secret),
@@ -2143,9 +2087,7 @@ test("Task 17b：如果陈旧操作本身也长期卡死（比如工具/MCP 端�
       "但也不能无限挂起，必须在有限时间内给出结果：耗时 " + elapsed + "ms",
     );
 
-    const session = (await db
-      .prepare("SELECT activeRun FROM sessions WHERE id=?")
-      .get(sessionId)) as any;
+    const session = (await findRow("sessions", { id: sessionId })) as any;
     assert.equal(
       session.activeRun,
       null,

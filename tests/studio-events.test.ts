@@ -1,20 +1,17 @@
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer, type Server } from "node:http";
+import { setupTestDb, teardownTestDb, seedWorkspace, insertRow, countRows, eventsOfRun } from "./helpers/db.ts";
 
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-studio-events-"));
+await setupTestDb("events");
+after(async () => { await teardownTestDb(); });
 // 与 tests/studio-harness.test.ts 一致：fixture 服务器跑在 127.0.0.1，需要显式放行
 // safeFetch 的私有地址守卫。
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 
 const { now, addResource } = await import("../server/store");
-const { legacyDb: db } = await import("./helpers/db.ts");
-// store 不再在 import 时建连接（ORM 迁移 Task 6-8），先 initDb 再碰任何表
-await (await import("../server/db/data-source.ts")).initDb();
 const { createHarness } = await import("../server/studio/harness");
 const { subscribeLaneEvents } = await import("../server/studio/events");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
@@ -24,21 +21,11 @@ import type { AgentHarnessTool } from "@earendil-works/pi-agent-core";
 import { Type } from "typebox";
 
 const workspaceId = "ws_studio_events_fixture";
-(await db.prepare("INSERT INTO workspaces(id,name,createdAt) VALUES(?,?,?)").run(
-  workspaceId,
-  "Studio Events Fixture",
-  now(),
-));
+await seedWorkspace({ workspaceId, userId: "u_fixture", name: "Studio Events Fixture" });
 // 审批钩子（before_tool，见 server/studio/approval.ts:134）对 cookie 会话上下文会
 // 重新查 memberships 表鉴权，需要一条真实的 users/memberships 行，否则任何工具调用
 // 都会被拒（"你无权访问这个工作空间"），与 tests/studio-tools.test.ts 的
 // makeMember() 做法一致。
-(await db.prepare(
-  "INSERT INTO users(id,email,name,password,createdAt) VALUES(?,?,?,?,?)",
-).run("u_fixture", "u_fixture@example.com", "u_fixture", "x", now()));
-(await db.prepare(
-  "INSERT INTO memberships(workspaceId,userId,role) VALUES(?,?,?)",
-).run(workspaceId, "u_fixture", "owner"));
 const ctx: Context = { workspaceId, userId: "u_fixture", role: "owner" };
 
 // ---- fixture HTTP 服务器：按请求里的模式返回不同内容 ----
@@ -225,19 +212,28 @@ async function makeRun(): Promise<string> {
   runCounter++;
   const runId = "run_events_" + runCounter;
   const sessionIdForRun = "session_for_" + runId;
-  (await db.prepare(
-    "INSERT INTO sessions(id,workspaceId,agentId,name,createdAt,updatedAt) VALUES(?,?,?,?,?,?)",
-  ).run(sessionIdForRun, workspaceId, "agent_placeholder", "fixture session", now(), now()));
-  (await db.prepare(
-    "INSERT INTO runs(id,workspaceId,sessionId,status,mode,snapshot,createdAt) VALUES(?,?,?,?,?,?,?)",
-  ).run(runId, workspaceId, sessionIdForRun, "running", "live", "{}", now()));
+  await insertRow("sessions", {
+    id: sessionIdForRun,
+    workspaceId,
+    agentId: "agent_placeholder",
+    name: "fixture session",
+    createdAt: now(),
+    updatedAt: now(),
+  });
+  await insertRow("runs", {
+    id: runId,
+    workspaceId,
+    sessionId: sessionIdForRun,
+    status: "running",
+    mode: "live",
+    snapshot: "{}",
+    createdAt: now(),
+  });
   return runId;
 }
 
 async function eventsFor(runId: string): Promise<{ type: string; data: any }[]> {
-  return (
-    (await db.prepare("SELECT type,data FROM events WHERE runId=? ORDER BY id").all(runId)) as any[]
-  ).map((r) => ({ type: r.type, data: JSON.parse(r.data) }));
+  return (await eventsOfRun(runId)).map((r) => ({ type: r.type, data: JSON.parse(r.data) }));
 }
 
 /**
@@ -363,14 +359,14 @@ test("entry_added 只转发，不再往 messages 表插行", async () => {
   mode = "plain";
   const provider = await makeProvider();
   const agent = await makeAgent(provider.id);
-  const before_ = ((await db.prepare("SELECT COUNT(*) c FROM messages").get()) as any).c;
+  const before_ = await countRows("messages");
   const harness = await createHarness(ctx, agent, "session_e3");
   const lane = await harness.lane("main", BACKGROUND_CONTEXT);
   const runId = await makeRun();
   const stop = await subscribeLaneEvents(lane, ctx, runId);
   await lane.prompt("你好", undefined, BACKGROUND_CONTEXT);
   await stop();
-  const after_ = ((await db.prepare("SELECT COUNT(*) c FROM messages").get()) as any).c;
+  const after_ = await countRows("messages");
   assert.equal(
     after_,
     before_,
@@ -572,12 +568,23 @@ test("emit 在 tx() 体内调用、随后事务回滚：事件仍然落库", asy
   const { emit, eventsFlushed } = await import("../server/runtime.ts");
   const sessionId = "session_emit_detached";
   const runId = "run_emit_detached";
-  (await db.prepare(
-    "INSERT INTO sessions(id,workspaceId,agentId,name,createdAt,updatedAt) VALUES(?,?,?,?,?,?)",
-  ).run(sessionId, workspaceId, "agent_placeholder", "emit fixture", now(), now()));
-  (await db.prepare(
-    "INSERT INTO runs(id,workspaceId,sessionId,status,mode,snapshot,createdAt) VALUES(?,?,?,?,?,?,?)",
-  ).run(runId, workspaceId, sessionId, "running", "live", "{}", now()));
+  await insertRow("sessions", {
+    id: sessionId,
+    workspaceId,
+    agentId: "agent_placeholder",
+    name: "emit fixture",
+    createdAt: now(),
+    updatedAt: now(),
+  });
+  await insertRow("runs", {
+    id: runId,
+    workspaceId,
+    sessionId,
+    status: "running",
+    mode: "live",
+    snapshot: "{}",
+    createdAt: now(),
+  });
   const { repo } = await import("../server/db/data-source.ts");
   const { Runs } = await import("../server/db/entities.ts");
   await assert.rejects(
@@ -591,6 +598,6 @@ test("emit 在 tx() 体内调用、随后事务回滚：事件仍然落库", asy
     /故意回滚/,
   );
   await eventsFlushed(runId);
-  const rows = (await db.prepare("SELECT type FROM events WHERE runId=? AND type=?").all(runId, "detached_probe")) as any[];
+  const rows = await eventsOfRun(runId, "detached_probe");
   assert.equal(rows.length, 1, "事件不能随调用方的事务一起回滚");
 });

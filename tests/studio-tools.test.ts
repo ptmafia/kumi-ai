@@ -1,21 +1,21 @@
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer, type Server } from "node:http";
+import {
+  setupTestDb, teardownTestDb, seedWorkspace, seedUser, insertRow, findRow, findRows, updateRows,
+  deleteRows, countRows, eventsOfRun, actionsOfRun, actionById,
+} from "./helpers/db.ts";
 import { zipSync, strToU8 } from "fflate";
 
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-studio-tools-"));
+await setupTestDb("tools");
+after(async () => { await teardownTestDb(); });
 // Task 9 的 call_agent 测试需要真的跑通子 Agent 的一次 Harness 对话（走 fixture HTTP
 // 服务器），跟 tests/studio-harness.test.ts 一致：显式允许私有地址。
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 
 const { id, now, sha, addResource, updateResource, resources, resource, encrypt } = await import("../server/store");
-const { legacyDb: db } = await import("./helpers/db.ts");
-// store 不再在 import 时建连接（ORM 迁移 Task 6-8），先 initDb 再碰任何表
-await (await import("../server/db/data-source.ts")).initDb();
 const { importSkill } = await import("../server/skills");
 const { compileTools, compileAllTools, toolNeedsApproval } = await import(
   "../server/studio/tools"
@@ -38,21 +38,13 @@ import type { AgentHarnessToolInvocation } from "@earendil-works/pi-agent-core";
 // 与 tests/studio-approval.test.ts / tests/studio-harness.test.ts 一致：单一共享
 // 工作空间，只为满足外键/资源归属约束。
 const workspaceId = "ws_studio_tools_fixture";
-(await db.prepare("INSERT INTO workspaces(id,name,createdAt) VALUES(?,?,?)").run(
-  workspaceId,
-  "Studio Tools Fixture",
-  now(),
-));
+await seedWorkspace({ workspaceId, name: "Studio Tools Fixture", member: false });
 // check() 现在会对没有 apiKeyId 的（cookie 会话）上下文重新查 memberships 表
 // （见 server/studio/tools.ts 的 check()），所以这里必须有一条真实的 membership
 // 行（以及它外键指向的 users 行），测试用的 ctx.role 才不只是个摆设。
 async function makeMember(userId: string, role: "owner" | "editor" | "viewer" = "owner") {
-  (await db.prepare(
-    "INSERT INTO users(id,email,name,password,createdAt) VALUES(?,?,?,?,?)",
-  ).run(userId, userId + "@example.com", userId, "x", now()));
-  (await db.prepare(
-    "INSERT INTO memberships(workspaceId,userId,role) VALUES(?,?,?)",
-  ).run(workspaceId, userId, role));
+  await seedUser(userId);
+  await insertRow("memberships", { workspaceId, userId, role });
 }
 await makeMember("u_fixture", "owner");
 const ctx: Context = { workspaceId, userId: "u_fixture", role: "owner" };
@@ -114,12 +106,23 @@ const agentFixture = await makeAgent();
 // makeRun() 做法一致。
 const runId = "run_fixture";
 const sessionIdForRun = "session_for_" + runId;
-(await db.prepare(
-  "INSERT INTO sessions(id,workspaceId,agentId,name,createdAt,updatedAt) VALUES(?,?,?,?,?,?)",
-).run(sessionIdForRun, workspaceId, agentFixture.id, "fixture session", now(), now()));
-(await db.prepare(
-  "INSERT INTO runs(id,workspaceId,sessionId,status,mode,snapshot,createdAt) VALUES(?,?,?,?,?,?,?)",
-).run(runId, workspaceId, sessionIdForRun, "running", "live", "{}", now()));
+await insertRow("sessions", {
+  id: sessionIdForRun,
+  workspaceId,
+  agentId: agentFixture.id,
+  name: "fixture session",
+  createdAt: now(),
+  updatedAt: now(),
+});
+await insertRow("runs", {
+  id: runId,
+  workspaceId,
+  sessionId: sessionIdForRun,
+  status: "running",
+  mode: "live",
+  snapshot: "{}",
+  createdAt: now(),
+});
 
 const invocationStub: AgentHarnessToolInvocation = {
   invocationId: "inv_fixture",
@@ -229,9 +232,7 @@ test("撤权后（memberships 行被删除）工具调用应被拒绝，而不�
   assert.match(JSON.stringify(ok), /技能正文标记/);
 
   // 撤权：删除 membership 行，模拟运行期间被踢出工作空间。
-  (await db.prepare(
-    "DELETE FROM memberships WHERE workspaceId=? AND userId=?",
-  ).run(workspaceId, revokedUserId));
+  await deleteRows("memberships", { workspaceId, userId: revokedUserId });
 
   await assert.rejects(
     () =>
@@ -251,12 +252,23 @@ test("撤权后（memberships 行被删除）工具调用应被拒绝，而不�
 test("会话被删除后 load_skill 返回干净的中文 404，而不是外键错误", async () => {
   const deletedSessionId = "session_deleted_" + runId;
   const orphanRunId = "run_orphan_session";
-  (await db.prepare(
-    "INSERT INTO sessions(id,workspaceId,agentId,name,createdAt,updatedAt) VALUES(?,?,?,?,?,?)",
-  ).run(deletedSessionId, workspaceId, agentFixture.id, "will be deleted", now(), now()));
-  (await db.prepare(
-    "INSERT INTO runs(id,workspaceId,sessionId,status,mode,snapshot,createdAt) VALUES(?,?,?,?,?,?,?)",
-  ).run(orphanRunId, workspaceId, deletedSessionId, "running", "live", "{}", now()));
+  await insertRow("sessions", {
+    id: deletedSessionId,
+    workspaceId,
+    agentId: agentFixture.id,
+    name: "will be deleted",
+    createdAt: now(),
+    updatedAt: now(),
+  });
+  await insertRow("runs", {
+    id: orphanRunId,
+    workspaceId,
+    sessionId: deletedSessionId,
+    status: "running",
+    mode: "live",
+    snapshot: "{}",
+    createdAt: now(),
+  });
 
   const tc: StudioToolContext = {
     ...baseToolContext,
@@ -268,10 +280,10 @@ test("会话被删除后 load_skill 返回干净的中文 404，而不是外键�
   const tool = (await compileTools(tc)).find((t) => t.name === "load_skill")!;
 
   // 删除会话：sessions -> runs -> events 是级联外键，删会话会把 run 一并冲掉。
-  await db.prepare("DELETE FROM sessions WHERE id=?").run(deletedSessionId);
+  await deleteRows("sessions", { id: deletedSessionId });
   assert.equal(
-    (await db.prepare("SELECT 1 FROM runs WHERE id=?").get(orphanRunId)),
-    undefined,
+    await findRow("runs", { id: orphanRunId }),
+    null,
     "级联删除应当已经把 run 一并清掉（confirms the FK-cascade premise）",
   );
 
@@ -293,12 +305,23 @@ test("会话被删除后 load_skill 返回干净的中文 404，而不是外键�
 test("会话被删除后 read_skill_file 不应静默返回文件内容", async () => {
   const deletedSessionId = "session_deleted_2_" + runId;
   const orphanRunId = "run_orphan_session_2";
-  (await db.prepare(
-    "INSERT INTO sessions(id,workspaceId,agentId,name,createdAt,updatedAt) VALUES(?,?,?,?,?,?)",
-  ).run(deletedSessionId, workspaceId, agentFixture.id, "will be deleted", now(), now()));
-  (await db.prepare(
-    "INSERT INTO runs(id,workspaceId,sessionId,status,mode,snapshot,createdAt) VALUES(?,?,?,?,?,?,?)",
-  ).run(orphanRunId, workspaceId, deletedSessionId, "running", "live", "{}", now()));
+  await insertRow("sessions", {
+    id: deletedSessionId,
+    workspaceId,
+    agentId: agentFixture.id,
+    name: "will be deleted",
+    createdAt: now(),
+    updatedAt: now(),
+  });
+  await insertRow("runs", {
+    id: orphanRunId,
+    workspaceId,
+    sessionId: deletedSessionId,
+    status: "running",
+    mode: "live",
+    snapshot: "{}",
+    createdAt: now(),
+  });
 
   const tc: StudioToolContext = {
     ...baseToolContext,
@@ -309,7 +332,7 @@ test("会话被删除后 read_skill_file 不应静默返回文件内容", async 
   };
   const tool = (await compileTools(tc)).find((t) => t.name === "read_skill_file")!;
 
-  await db.prepare("DELETE FROM sessions WHERE id=?").run(deletedSessionId);
+  await deleteRows("sessions", { id: deletedSessionId });
 
   await assert.rejects(
     () =>
@@ -509,12 +532,8 @@ test("API Key 上下文（无 membership 行）应能正常调用记忆工具，
     apiKeyId: "key_fixture_no_membership",
   };
   assert.equal(
-    (await db
-      .prepare(
-        "SELECT 1 FROM memberships WHERE workspaceId=? AND userId=?",
-      )
-      .get(workspaceId, apiKeyCtx.userId)),
-    undefined,
+    await findRow("memberships", { workspaceId, userId: apiKeyCtx.userId }),
+    null,
     "前提：这个 userId 确实没有 membership 行",
   );
   const tc: StudioToolContext = { ...baseToolContext, ctx: apiKeyCtx };
@@ -766,12 +785,23 @@ async function makeChainToolContext(
 ): Promise<StudioToolContext> {
   const sessionId = "session_chain_" + id("run");
   const runId = "run_chain_" + id("run");
-  (await db.prepare(
-    "INSERT INTO sessions(id,workspaceId,agentId,name,createdAt,updatedAt) VALUES(?,?,?,?,?,?)",
-  ).run(sessionId, workspaceId, agent.id, "call_agent chain fixture", now(), now()));
-  (await db.prepare(
-    "INSERT INTO runs(id,workspaceId,sessionId,status,mode,snapshot,createdAt) VALUES(?,?,?,?,?,?,?)",
-  ).run(runId, workspaceId, sessionId, "running", "live", "{}", now()));
+  await insertRow("sessions", {
+    id: sessionId,
+    workspaceId,
+    agentId: agent.id,
+    name: "call_agent chain fixture",
+    createdAt: now(),
+    updatedAt: now(),
+  });
+  await insertRow("runs", {
+    id: runId,
+    workspaceId,
+    sessionId,
+    status: "running",
+    mode: "live",
+    snapshot: "{}",
+    createdAt: now(),
+  });
   return {
     ctx,
     agentId: agent.id,
@@ -925,10 +955,7 @@ test("执行前权限复核：自定义工具资源在注册之后被编辑过�
   // "执行前权限复核：MCP 资源在注册之后被编辑过..." 用同一个手法——保证漂移量
   // 确定为 1000ms，不依赖两次 Date.now() 调用之间是否跨过毫秒边界（编译与更新
   // 之间的同步代码非常快，同一毫秒内完成是完全可能的，会让这条测试偶发不稳定）。
-  (await db.prepare("UPDATE resources SET updatedAt=? WHERE id=?").run(
-    toolRes.updatedAt + 1000,
-    toolRes.id,
-  ));
+  await updateRows("resources", { id: toolRes.id }, { updatedAt: toolRes.updatedAt + 1000 });
   await assert.rejects(
     tool.execute("tc-drift", { operation: "add", a: 1, b: 1 }, () => {}, tc, invocationStub, chordContext),
     /工具权限或配置已变更，请重新发起任务/,
@@ -1130,7 +1157,7 @@ test("call_agent 超过 MAX_AGENT_DEPTH 时被拒绝，且不创建子会话", a
   // "深度上限"这一支单独也能触发拒绝，不是靠"环检测"顺带兜住的。
   const tc = await makeChainToolContext(parent, ["root_a", "root_b", parent.id], 2);
   const tool = (await compileTools(tc)).find((t) => t.name === "call_agent")!;
-  const before = ((await db.prepare("SELECT COUNT(*) c FROM sessions").get()) as any).c;
+  const before = await countRows("sessions");
   await assert.rejects(
     () =>
       tool.execute(
@@ -1143,7 +1170,7 @@ test("call_agent 超过 MAX_AGENT_DEPTH 时被拒绝，且不创建子会话", a
       ),
     /Agent 调用深度已达上限 3/,
   );
-  const after = ((await db.prepare("SELECT COUNT(*) c FROM sessions").get()) as any).c;
+  const after = await countRows("sessions");
   assert.equal(after, before, "深度检查应在创建子会话之前就拒绝，不留下孤儿会话");
 });
 
@@ -1204,27 +1231,17 @@ test("call_agent 正常调用子 Agent：真实往返拿回回复，子会话/�
     "应当拿到子 Agent 真实的模型回复，而不是本地编造的文本",
   );
 
-  const childSessionRow = (await db
-    .prepare(
-      "SELECT * FROM sessions WHERE agentId=? ORDER BY createdAt DESC LIMIT 1",
-    )
-    .get(child.id)) as any;
+  const childSessionRow = (await findRows("sessions", { agentId: child.id }, { createdAt: "DESC" }))[0] as any;
   assert.ok(childSessionRow, "应当为子 Agent 创建一个新会话");
   assert.equal(childSessionRow.name, `${parent.name} 委派`);
-  const childRunRow = (await db
-    .prepare("SELECT * FROM runs WHERE sessionId=?")
-    .get(childSessionRow.id)) as any;
+  const [childRunRow] = await findRows("runs", { sessionId: childSessionRow.id });
   assert.ok(childRunRow, "应当为子会话创建一个新运行");
   assert.equal(childRunRow.status, "completed");
   assert.equal(childRunRow.inputTokens, 7);
   assert.equal(childRunRow.outputTokens, 3);
   assert.equal(childRunRow.toolCalls, 0);
 
-  const events = (await db
-    .prepare(
-      "SELECT * FROM events WHERE runId=? AND type='subagent_finished'",
-    )
-    .all(parentTc.runId)) as any[];
+  const events = await eventsOfRun(parentTc.runId, "subagent_finished");
   assert.equal(events.length, 1, "父运行应当收到一条 subagent_finished 事件");
   const eventData = JSON.parse(events[0].data);
   assert.equal(eventData.agent, child.name);
@@ -1351,9 +1368,7 @@ test("问题 1 防御代码验证：把子 Agent 的 provider 从 A 改成 B 后
     assert.equal(childProviderA.count(), 1, "第一次委派应当打 provider A 恰好一次");
     assert.equal(childProviderB.count(), 0);
 
-    const childSessionRow1 = (await db
-      .prepare("SELECT * FROM sessions WHERE agentId=? ORDER BY createdAt DESC LIMIT 1")
-      .get(child.id)) as any;
+    const childSessionRow1 = (await findRows("sessions", { agentId: child.id }, { createdAt: "DESC" }))[0] as any;
     const readHarness1 = await createHarness(ctx, child, childSessionRow1.id);
     const readLane1 = await readHarness1.lane("main", chordContext);
     const info1 = await readLane1.inspectExecution(chordContext);
@@ -1403,11 +1418,9 @@ test("问题 1 防御代码验证：把子 Agent 的 provider 从 A 改成 B 后
       "provider A 不应该再收到第二次委派的请求",
     );
 
-    const childSessionRow2 = (await db
-      .prepare(
-        "SELECT * FROM sessions WHERE agentId=? AND id<>? ORDER BY createdAt DESC LIMIT 1",
-      )
-      .get(child.id, childSessionRow1.id)) as any;
+    const childSessionRow2 = (
+      await findRows("sessions", { agentId: child.id }, { createdAt: "DESC" })
+    ).find((r) => r.id !== childSessionRow1.id);
     const readHarness2 = await createHarness(ctx, updatedChild, childSessionRow2.id);
     const readLane2 = await readHarness2.lane("main", chordContext);
     const info2 = await readLane2.inspectExecution(chordContext);
@@ -1508,11 +1521,8 @@ test("call_agent 的子运行计入全局并发上限：占满后被拒绝 429�
   assert.equal(totalRunCount(), 0, "前提：测试开始时不应有遗留的在途运行");
   const fakeIds = fillLiveRuns(MAX_CONCURRENT_RUNS);
   try {
-    const sessionsBefore = (
-      (await db.prepare("SELECT COUNT(*) c FROM sessions").get()) as any
-    ).c;
-    const runsBefore = ((await db.prepare("SELECT COUNT(*) c FROM runs").get()) as any)
-      .c;
+    const sessionsBefore = await countRows("sessions");
+    const runsBefore = await countRows("runs");
     await assert.rejects(
       () =>
         tool.execute(
@@ -1529,11 +1539,8 @@ test("call_agent 的子运行计入全局并发上限：占满后被拒绝 429�
         return true;
       },
     );
-    const sessionsAfter = (
-      (await db.prepare("SELECT COUNT(*) c FROM sessions").get()) as any
-    ).c;
-    const runsAfter = ((await db.prepare("SELECT COUNT(*) c FROM runs").get()) as any)
-      .c;
+    const sessionsAfter = await countRows("sessions");
+    const runsAfter = await countRows("runs");
     assert.equal(
       sessionsAfter,
       sessionsBefore,
@@ -1833,9 +1840,7 @@ test("子 Agent 自己编译出的不需要审批的工具（search_memory）在
     "工具执行完后模型的最终回复应当正常返回，而不是卡在审批超时上",
   );
 
-  const actionsForSearchMemory = (await db
-    .prepare("SELECT * FROM actions WHERE name='search_memory'")
-    .all());
+  const actionsForSearchMemory = await findRows("actions", { name: "search_memory" });
   assert.equal(
     actionsForSearchMemory.length,
     0,
@@ -1875,11 +1880,7 @@ test("子 Agent 里 search_memory 这次工具调用本身必须真的成功，�
   );
   assert.match(JSON.stringify(result), /子回复:/);
 
-  const childSessionRow = (await db
-    .prepare(
-      "SELECT * FROM sessions WHERE agentId=? ORDER BY createdAt DESC LIMIT 1",
-    )
-    .get(child.id)) as any;
+  const childSessionRow = (await findRows("sessions", { agentId: child.id }, { createdAt: "DESC" }))[0] as any;
   assert.ok(childSessionRow, "前提：应当为子 Agent 创建了一个会话");
 
   // 复用同一个已缓存的 Session（openSessionStore 按 workspaceId+sessionId 缓存，
@@ -1985,14 +1986,8 @@ after(async () => {
 });
 
 async function setWorkspaceSandbox(url: string, key?: string) {
-  (await db.prepare("UPDATE workspaces SET settings=? WHERE id=?").run(
-    JSON.stringify({ sandboxUrl: url }),
-    workspaceId,
-  ));
-  (await db.prepare("UPDATE workspaces SET secret=? WHERE id=?").run(
-    key ? encrypt(key) : null,
-    workspaceId,
-  ));
+  await updateRows("workspaces", { id: workspaceId }, { settings: JSON.stringify({ sandboxUrl: url }) });
+  await updateRows("workspaces", { id: workspaceId }, { secret: key ? encrypt(key) : null });
 }
 
 /** run_skill_script 的技能权限校验（checkSkill）要求 agent.skillIds 真的包含这个
@@ -2384,12 +2379,23 @@ test("run_skill_script 在真实 harness 驱动（accept/drive）下被模型调
 
   const runId = "run_rss_harness_" + id("run");
   const sessionId = "session_rss_harness_" + id("run");
-  (await db.prepare(
-    "INSERT INTO sessions(id,workspaceId,agentId,name,createdAt,updatedAt) VALUES(?,?,?,?,?,?)",
-  ).run(sessionId, workspaceId, agent.id, "rss harness fixture", now(), now()));
-  (await db.prepare(
-    "INSERT INTO runs(id,workspaceId,sessionId,status,mode,snapshot,createdAt) VALUES(?,?,?,?,?,?,?)",
-  ).run(runId, workspaceId, sessionId, "running", "live", "{}", now()));
+  await insertRow("sessions", {
+    id: sessionId,
+    workspaceId,
+    agentId: agent.id,
+    name: "rss harness fixture",
+    createdAt: now(),
+    updatedAt: now(),
+  });
+  await insertRow("runs", {
+    id: runId,
+    workspaceId,
+    sessionId,
+    status: "running",
+    mode: "live",
+    snapshot: "{}",
+    createdAt: now(),
+  });
 
   const tc: StudioToolContext = {
     ctx,
@@ -2451,9 +2457,7 @@ test("run_skill_script 在真实 harness 驱动（accept/drive）下被模型调
   // 回复——pi-agent-core 会把 execute() 内部抛出的异常包装成一条 isError 的
   // toolResult，对话仍会继续给出最终文本，只看"有没有最终回复"测不出工具本身是
   // 否真的执行成功。
-  const events = (await db
-    .prepare("SELECT type,data FROM events WHERE runId=? ORDER BY id")
-    .all(runId)) as any[];
+  const events = await eventsOfRun(runId);
   const toolFinished = events
     .map((e) => ({ type: e.type, data: JSON.parse(e.data) }))
     .find((e) => e.type === "tool_finished" && e.data.name === "run_skill_script");
@@ -2479,9 +2483,7 @@ test("run_skill_script 在真实 harness 驱动（accept/drive）下被模型调
   // 的 labels 接进了审批钩子，与 server/runtime.ts 的 perform() 行为对齐（旧运行时
   // actions.name 存的同样是 label，不是原始工具名）。这里只有这一条 action 记录，
   // 直接按 runId 查，不再依赖 name 过滤条件区分内部工具名字符串。
-  const actionRow = (await db
-    .prepare("SELECT * FROM actions WHERE runId=?")
-    .get(runId)) as any;
+  const [actionRow] = await actionsOfRun(runId);
   assert.ok(actionRow, "审批钩子应当为 run_skill_script 落一条 actions 记录");
   assert.equal(
     actionRow.name,
@@ -2882,10 +2884,7 @@ test("执行前权限复核：MCP 资源在注册之后被编辑过（updatedAt 
   // 直接改 updatedAt（而不是内容）：即便 enabledTools/agent.mcpIds 都没变，这个
   // MCP 资源本身被编辑过，也必须强制要求重新发起任务——不能静默复用可能已经过时的
   // 连接。
-  (await db.prepare("UPDATE resources SET updatedAt=? WHERE id=?").run(
-    mcp.updatedAt + 1000,
-    mcp.id,
-  ));
+  await updateRows("resources", { id: mcp.id }, { updatedAt: mcp.updatedAt + 1000 });
 
   await assert.rejects(
     () =>
@@ -3097,12 +3096,23 @@ test("MCP 工具在真实 harness 驱动（accept/drive）下被模型调用一�
 
   const runId = "run_mcp_harness_" + id("run");
   const sessionId = "session_mcp_harness_" + id("run");
-  (await db.prepare(
-    "INSERT INTO sessions(id,workspaceId,agentId,name,createdAt,updatedAt) VALUES(?,?,?,?,?,?)",
-  ).run(sessionId, workspaceId, agent.id, "mcp harness fixture", now(), now()));
-  (await db.prepare(
-    "INSERT INTO runs(id,workspaceId,sessionId,status,mode,snapshot,createdAt) VALUES(?,?,?,?,?,?,?)",
-  ).run(runId, workspaceId, sessionId, "running", "live", "{}", now()));
+  await insertRow("sessions", {
+    id: sessionId,
+    workspaceId,
+    agentId: agent.id,
+    name: "mcp harness fixture",
+    createdAt: now(),
+    updatedAt: now(),
+  });
+  await insertRow("runs", {
+    id: runId,
+    workspaceId,
+    sessionId,
+    status: "running",
+    mode: "live",
+    snapshot: "{}",
+    createdAt: now(),
+  });
 
   const tc: StudioToolContext = {
     ctx,
@@ -3162,9 +3172,7 @@ test("MCP 工具在真实 harness 驱动（accept/drive）下被模型调用一�
     // 核心断言：直接检查这次工具调用对应的 tool_finished 事件，不能只看最终文本
     // 回复是否存在（pi-agent-core 会把 execute() 内部抛出的异常包装成一条 isError
     // 的 toolResult，对话仍会继续给出最终文本）。
-    const events = (await db
-      .prepare("SELECT type,data FROM events WHERE runId=? ORDER BY id")
-      .all(runId)) as any[];
+    const events = await eventsOfRun(runId);
     const toolFinished = events
       .map((e) => ({ type: e.type, data: JSON.parse(e.data) }))
       .find((e) => e.type === "tool_finished" && e.data.name.startsWith("mcp_"));
@@ -3237,10 +3245,7 @@ test("存量 Agent（data 里没有 artifactEnabled）仍然默认开", async ()
   const { agent, tc } = await artifactAgentCtx();
   const stripped = { ...(agent.data as AgentConfig) } as Record<string, unknown>;
   delete stripped.artifactEnabled;
-  (await db.prepare("UPDATE resources SET data=? WHERE id=?").run(
-    JSON.stringify(stripped),
-    agent.id,
-  ));
+  await updateRows("resources", { id: agent.id }, { data: JSON.stringify(stripped) });
   assert.ok(
     (await compileTools(tc)).map((t) => t.name).includes("create_artifact"),
     "字段缺失必须视为开启，不能视为关闭",
@@ -3354,11 +3359,9 @@ test("call_agent 的子 Agent 能用自己绑定的 MCP 工具（限制 B）", a
   const calls = mcpToolCalls.slice(before);
   assert.equal(calls.length, 1, "子 Agent 应当真的调用了一次 MCP 工具");
   assert.equal(calls[0].arguments.message, "来自子 Agent");
-  const childRun = (await db
-    .prepare(
-      "SELECT r.* FROM runs r JOIN sessions s ON s.id=r.sessionId WHERE s.agentId=?",
-    )
-    .get(child.id)) as any;
+  // 原先是 runs JOIN sessions ON agentId：先取子 Agent 的会话，再取挂在其下的运行
+  const childSessionIds = (await findRows("sessions", { agentId: child.id })).map((r) => r.id);
+  const childRun = (await findRows("runs")).find((r) => childSessionIds.includes(r.sessionId));
   assert.equal(childRun.status, "completed");
   assert.equal(childRun.toolCalls, 1);
 });
@@ -3411,9 +3414,7 @@ test("三层委派 A→B→C 时孙运行的用量一路上卷到顶层（限制
 
 async function waitForEvent(runId: string, type: string) {
   for (let n = 0; n < 300; n++) {
-    const row = (await db
-      .prepare("SELECT * FROM events WHERE runId=? AND type=? ORDER BY id LIMIT 1")
-      .get(runId, type)) as any;
+    const [row] = await findRows("events", { runId, type }, { id: "ASC" });
     if (row) return { ...row, data: JSON.parse(row.data) };
     await new Promise((r) => setTimeout(r, 10));
   }
@@ -3455,9 +3456,7 @@ test("子运行的审批出现在顶层运行的事件流上，批准后子 Agen
 
   assert.equal(mcpToolCalls.length - before, 1, "批准后子 Agent 应真的调用了 MCP 工具");
   await waitForEvent(tc.runId, "approval_decided");
-  const action = (await db
-    .prepare("SELECT status FROM actions WHERE id=?")
-    .get(required.data.actionId)) as any;
+  const action = (await actionById(required.data.actionId)) as any;
   assert.equal(action.status, "completed", "执行完的动作应推进到终态，而不是停在 approved");
 });
 
@@ -3486,7 +3485,7 @@ test("子运行的工具调用转发到顶层，文本与消息不转发（限�
   );
   const types = async (runId: string) =>
     (
-      (await db.prepare("SELECT type,data FROM events WHERE runId=?").all(runId)) as any[]
+      await eventsOfRun(runId)
     ).map((e) => ({ type: e.type, data: JSON.parse(e.data) }));
 
   const onParent = await types(tc.runId);

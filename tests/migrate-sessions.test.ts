@@ -1,16 +1,18 @@
-import test from "node:test";
+import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, promises as fsp } from "node:fs";
-import { tmpdir } from "node:os";
+import { promises as fsp } from "node:fs";
 import { join, relative } from "node:path";
 import { createHash } from "node:crypto";
+import { setupTestDb, teardownTestDb, testDialect, seedWorkspace, insertRow, findRow, findRows, updateRows } from "./helpers/db.ts";
 
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-studio-migrate-"));
+await setupTestDb("migrate");
+// sqlite 专属：scripts/migrate-sessions.ts 只面向存量 sqlite 库（直连 node:sqlite、
+// 复制 studio.sqlite 做备份），pg/mysql 下直接拒绝执行。夹具仍按当前方言建库，
+// 但用例在非 sqlite 方言下一律跳过。
+const sqliteOnly = { skip: testDialect() !== "sqlite" && "sqlite 专属" };
+after(async () => { await teardownTestDb(); });
 
 const { now, id, dataDir } = await import("../server/store");
-const { legacyDb: db } = await import("./helpers/db.ts");
-// store 不再在 import 时建连接（ORM 迁移 Task 6-8），先 initDb 再碰任何表
-await (await import("../server/db/data-source.ts")).initDb();
 const { openSessionStore } = await import("../server/studio/sessions");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 const migrateModule = await import("../scripts/migrate-sessions");
@@ -21,17 +23,18 @@ import type { Entry } from "@earendil-works/pi-agent-core";
 // 与其它 tests/studio-*.test.ts 一致：一个共享工作空间，满足 sessions.workspaceId
 // 的外键约束。
 const workspaceId = "ws_migrate_fixture";
-(await db.prepare("INSERT INTO workspaces(id,name,createdAt) VALUES(?,?,?)").run(
-  workspaceId,
-  "Migrate Sessions Fixture",
-  now(),
-));
+await seedWorkspace({ workspaceId: workspaceId, name: "Migrate Sessions Fixture", member: false });
 const ctx: Context = { workspaceId, userId: "u_fixture", role: "owner" };
 
 async function insertSessionRow(sessionId: string, name: string) {
-  (await db.prepare(
-    "INSERT INTO sessions(id,workspaceId,agentId,name,createdAt,updatedAt) VALUES(?,?,?,?,?,?)",
-  ).run(sessionId, workspaceId, "agent_fixture", name, now(), now()));
+  await insertRow("sessions", {
+    id: sessionId,
+    workspaceId,
+    agentId: "agent_fixture",
+    name,
+    createdAt: now(),
+    updatedAt: now(),
+  });
 }
 
 /** 按 role 造一条形状合法的 AgentMessage（跟 server/runtime.ts 实际写库时的
@@ -89,18 +92,16 @@ async function seedSession(sessionId: string, roles: ("user" | "assistant" | "to
     const ts = base + i;
     const text = `${role}-content-${sessionId}-${i}`;
     const m = agentMessageFor(role, text, ts);
-    (await db.prepare(
-      "INSERT INTO messages(id,workspaceId,sessionId,runId,role,content,data,createdAt) VALUES(?,?,?,?,?,?,?,?)",
-    ).run(
-      id("msg"),
+    await insertRow("messages", {
+      id: id("msg"),
       workspaceId,
       sessionId,
       runId,
       role,
-      messageText(m),
-      JSON.stringify(m),
-      ts,
-    ));
+      content: messageText(m),
+      data: JSON.stringify(m),
+      createdAt: ts,
+    });
   }
 }
 
@@ -148,25 +149,19 @@ async function snapshotDataDir() {
     }
   }
   await walk(dataDir);
-  const sessionsRows = (await db
-    .prepare("SELECT * FROM sessions ORDER BY id")
-    .all());
-  const messagesRows = (await db
-    .prepare("SELECT * FROM messages ORDER BY id")
-    .all());
+  const sessionsRows = await findRows("sessions", {}, { id: "ASC" });
+  const messagesRows = await findRows("messages", {}, { id: "ASC" });
   return { files, sessionsRows, messagesRows };
 }
 
-test("迁移后 JSONL 内容与 messages 表逐条一致（条数、role、content）", async () => {
+test("迁移后 JSONL 内容与 messages 表逐条一致（条数、role、content）", sqliteOnly, async () => {
   const SID = "session_migrate_parity";
   await seedSession(SID, ["user", "assistant", "toolResult", "assistant"]);
 
   const report = await migrate({ yes: true });
   assert.equal(report.dryRun, false);
 
-  const rows = (await db
-    .prepare("SELECT * FROM messages WHERE sessionId=? ORDER BY createdAt,rowid")
-    .all(SID)) as any[];
+  const rows = await findRows("messages", { sessionId: SID }, { createdAt: "ASC", seq: "ASC" });
   const entries = await readJsonlEntries(SID);
   assert.equal(entries.length, rows.length, "条数必须一致");
   for (let i = 0; i < rows.length; i++) {
@@ -175,15 +170,13 @@ test("迁移后 JSONL 内容与 messages 表逐条一致（条数、role、conte
   }
 });
 
-test("role 取值逐条保持一致（user/assistant/toolResult 都不能错位或被归一化）", async () => {
+test("role 取值逐条保持一致（user/assistant/toolResult 都不能错位或被归一化）", sqliteOnly, async () => {
   const SID = "session_migrate_role_pin";
   await seedSession(SID, ["user", "assistant", "toolResult", "assistant", "user"]);
 
   await migrate({ yes: true });
 
-  const rows = (await db
-    .prepare("SELECT role FROM messages WHERE sessionId=? ORDER BY createdAt,rowid")
-    .all(SID)) as any[];
+  const rows = await findRows("messages", { sessionId: SID }, { createdAt: "ASC", seq: "ASC" });
   const entries = await readJsonlEntries(SID);
   assert.deepEqual(
     entries.map((e) => e.role),
@@ -196,7 +189,7 @@ test("role 取值逐条保持一致（user/assistant/toolResult 都不能错位�
   assert.ok(rows.some((r) => r.role === "assistant"));
 });
 
-test("迁移是幂等的：重复执行不产生重复条目", async () => {
+test("迁移是幂等的：重复执行不产生重复条目", sqliteOnly, async () => {
   const SID = "session_migrate_idempotent";
   await seedSession(SID, ["user", "assistant", "toolResult"]);
 
@@ -208,7 +201,7 @@ test("迁移是幂等的：重复执行不产生重复条目", async () => {
   assert.equal(first, 3, "第一次迁移应写入全部 3 条");
 });
 
-test("dry-run 不修改任何东西（文件与数据库快照前后必须完全一致）", async () => {
+test("dry-run 不修改任何东西（文件与数据库快照前后必须完全一致）", sqliteOnly, async () => {
   const SID = "session_migrate_dry_run";
   await seedSession(SID, ["user", "assistant"]);
 
@@ -220,40 +213,36 @@ test("dry-run 不修改任何东西（文件与数据库快照前后必须完全
   assert.deepEqual(after, before, "dry-run 必须零副作用");
 });
 
-test("迁移不会删除或修改 messages 表里的任何一行", async () => {
+test("迁移不会删除或修改 messages 表里的任何一行", sqliteOnly, async () => {
   const SID = "session_migrate_preserve";
   await seedSession(SID, ["user", "assistant", "toolResult"]);
-  const before = (await db
-    .prepare("SELECT * FROM messages WHERE sessionId=? ORDER BY id")
-    .all(SID));
+  const before = await findRows("messages", { sessionId: SID }, { id: "ASC" });
 
   await migrate({ yes: true });
 
-  const after = (await db
-    .prepare("SELECT * FROM messages WHERE sessionId=? ORDER BY id")
-    .all(SID));
+  const after = await findRows("messages", { sessionId: SID }, { id: "ASC" });
   assert.deepEqual(after, before, "messages 表的行必须原样保留");
 });
 
-test("迁移成功后会在 sessions.migratedAt 写入标记（server/api.ts 靠它判断只读 JSONL）", async () => {
+test("迁移成功后会在 sessions.migratedAt 写入标记（server/api.ts 靠它判断只读 JSONL）", sqliteOnly, async () => {
   const SID = "session_migrate_marker";
   await seedSession(SID, ["user", "assistant"]);
 
   const before = (
-    (await db.prepare("SELECT migratedAt FROM sessions WHERE id=? AND workspaceId=?").get(SID, workspaceId)) as any
+    (await findRow("sessions", { id: SID, workspaceId })) as any
   ).migratedAt;
   assert.equal(before, null, "迁移前 migratedAt 应为空");
 
   await migrate({ yes: true });
 
   const after = (
-    (await db.prepare("SELECT migratedAt FROM sessions WHERE id=? AND workspaceId=?").get(SID, workspaceId)) as any
+    (await findRow("sessions", { id: SID, workspaceId })) as any
   ).migratedAt;
   assert.equal(typeof after, "number", `迁移后 migratedAt 应写入一个时间戳数字，实际：${JSON.stringify(after)}`);
   assert.ok(after > 0, "migratedAt 应是一个正的时间戳");
 });
 
-test("幂等判断以 migratedAt 标记为准，不是条目数启发式——标记已存在时即使 JSONL 条目数少于 messages 表也不会被补齐", async () => {
+test("幂等判断以 migratedAt 标记为准，不是条目数启发式——标记已存在时即使 JSONL 条目数少于 messages 表也不会被补齐", sqliteOnly, async () => {
   const SID = "session_migrate_marker_priority";
   await seedSession(SID, ["user", "assistant", "toolResult"]);
 
@@ -266,15 +255,9 @@ test("幂等判断以 migratedAt 标记为准，不是条目数启发式——�
   let branch = await session.branch("main", BACKGROUND_CONTEXT as any);
   if (!branch)
     branch = await session.createBranch("main", null, BACKGROUND_CONTEXT as any);
-  const firstRow = (await db
-    .prepare(
-      "SELECT data FROM messages WHERE sessionId=? ORDER BY createdAt,rowid LIMIT 1",
-    )
-    .get(SID)) as any;
+  const [firstRow] = await findRows("messages", { sessionId: SID }, { createdAt: "ASC", seq: "ASC" });
   await branch.appendMessage(JSON.parse(firstRow.data), BACKGROUND_CONTEXT as any);
-  (await db.prepare(
-    "UPDATE sessions SET migratedAt=? WHERE id=? AND workspaceId=?",
-  ).run(now(), SID, workspaceId));
+  await updateRows("sessions", { id: SID, workspaceId }, { migratedAt: now() });
 
   const entriesBefore = await readJsonlEntries(SID);
   assert.equal(entriesBefore.length, 1, "构造状态：JSONL 只有 1 条，明显少于 messages 表的 3 条");
@@ -295,7 +278,7 @@ test("幂等判断以 migratedAt 标记为准，不是条目数启发式——�
   );
 });
 
-test("执行时会先做一次带时间戳的数据库备份，dry-run 不会", async () => {
+test("执行时会先做一次带时间戳的数据库备份，dry-run 不会", sqliteOnly, async () => {
   const SID = "session_migrate_backup";
   await seedSession(SID, ["user"]);
 

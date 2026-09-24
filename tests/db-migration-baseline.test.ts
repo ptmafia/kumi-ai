@@ -4,6 +4,11 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { testDialect } from "./helpers/db.ts";
+
+// sqlite 专属：本文件直接造旧版 sqlite 库文件、验证 sqlite 存量库的迁移/备份行为，
+// pg/mysql 没有对应的存量形态，非 sqlite 方言下整文件跳过（test:pg / test:mysql）。
+const sqliteOnly = { skip: testDialect() !== "sqlite" && "sqlite 专属" };
 
 const dir = mkdtempSync(join(tmpdir(), "pi-studio-baseline-"));
 process.env.DATA_DIR = dir;
@@ -25,20 +30,20 @@ await initDb();
 const { Users, Workspaces } = await import("../server/db/entities.ts");
 after(async () => { await closeDb(); });
 
-test("存量库里的行没有被迁移动过", async () => {
+test("存量库里的行没有被迁移动过", sqliteOnly, async () => {
   const u = await repo(Users).findOneBy({ id: "u_legacy" });
   assert.ok(u, "存量用户必须还在");
   assert.equal(u!.name, "老用户");
 });
 
-test("存量库缺的表被补建出来", async () => {
+test("存量库缺的表被补建出来", sqliteOnly, async () => {
   await repo(Workspaces).insert({
     id: "ws_new", name: "N", createdAt: Date.now(), settings: "{}", secret: null,
   });
   assert.ok(await repo(Workspaces).findOneBy({ id: "ws_new" }));
 });
 
-test("15 张表全部存在", async () => {
+test("15 张表全部存在", sqliteOnly, async () => {
   const { getDataSource } = await import("../server/db/data-source.ts");
   const rows: any[] = await getDataSource().query(
     "SELECT name FROM sqlite_master WHERE type='table'",

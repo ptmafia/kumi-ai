@@ -22,20 +22,16 @@
 // 覆盖，这里只测 server/api.ts 读取端对"migratedAt 标记"的响应，两者关注点分离。
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer, type Server } from "node:http";
+import { setupTestDb, teardownTestDb, insertRow, findRows, updateRows } from "./helpers/db.ts";
 
-const dir = mkdtempSync(join(tmpdir(), "pi-session-migration-read-"));
-process.env.DATA_DIR = dir;
+await setupTestDb("session-migration-read");
+after(async () => { await teardownTestDb(); });
 process.env.ALLOW_SIGNUP = "true";
 
 const { handleApi } = await import("../server/api");
 const { now, id } = await import("../server/store");
-const { legacyDb: db } = await import("./helpers/db.ts");
-// store 不再在 import 时建连接（ORM 迁移 Task 6-8），先 initDb 再碰任何表
-await (await import("../server/db/data-source.ts")).initDb();
 const { openSessionStore } = await import("../server/studio/sessions");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
@@ -84,9 +80,14 @@ after(async () => {
 });
 
 async function insertSessionRow(sessionId: string) {
-  (await db.prepare(
-    "INSERT INTO sessions(id,workspaceId,agentId,name,createdAt,updatedAt) VALUES(?,?,?,?,?,?)",
-  ).run(sessionId, workspaceId, "agent_test", sessionId, now(), now()));
+  await insertRow("sessions", {
+    id: sessionId,
+    workspaceId,
+    agentId: "agent_test",
+    name: sessionId,
+    createdAt: now(),
+    updatedAt: now(),
+  });
 }
 
 /** 与 tests/migrate-sessions.test.ts 的同名 helper 一致：按 role 造一条形状
@@ -130,16 +131,16 @@ async function insertMessage(
   ts: number,
 ) {
   const m = agentMessageFor(role, text, ts);
-  (await db.prepare("INSERT INTO messages(id,workspaceId,sessionId,runId,role,content,data,createdAt) VALUES(?,?,?,?,?,?,?,?)").run(
-    id("msg"),
+  await insertRow("messages", {
+    id: id("msg"),
     workspaceId,
     sessionId,
     runId,
     role,
-    messageText(m),
-    JSON.stringify(m),
-    ts,
-  ));
+    content: messageText(m),
+    data: JSON.stringify(m),
+    createdAt: ts,
+  });
   return { role, content: messageText(m), createdAt: ts };
 }
 
@@ -173,9 +174,7 @@ async function replayIntoJsonl(sessionId: string, messageId: string | null, data
 }
 
 async function markMigrated(sessionId: string) {
-  (await db.prepare(
-    "UPDATE sessions SET migratedAt=? WHERE id=? AND workspaceId=?",
-  ).run(now(), sessionId, workspaceId));
+  await updateRows("sessions", { id: sessionId, workspaceId }, { migratedAt: now() });
 }
 
 /** 造一条 runs 表记录，createdAt/finishedAt 可以显式指定，用来构造
@@ -186,9 +185,16 @@ async function insertRun(
   finishedAt: number,
 ): Promise<string> {
   const runId = id("run");
-  (await db.prepare(
-    "INSERT INTO runs(id,workspaceId,sessionId,status,mode,snapshot,createdAt,finishedAt) VALUES(?,?,?,?,?,?,?,?)",
-  ).run(runId, workspaceId, sessionId, "finished", "live", "{}", createdAt, finishedAt));
+  await insertRow("runs", {
+    id: runId,
+    workspaceId,
+    sessionId,
+    status: "finished",
+    mode: "live",
+    snapshot: "{}",
+    createdAt,
+    finishedAt,
+  });
   return runId;
 }
 
@@ -267,11 +273,8 @@ test("老会话已迁移（migratedAt 非空）：只读 JSONL，条数不翻倍
   ];
   // 把 messages 表这几行的完整 data 原样重放进 JSONL——这正是迁移脚本做的事：
   // 两边现在是同一批数据，不是不同轮次。
-  const dataRows = (await db
-    .prepare(
-      "SELECT id,data FROM messages WHERE sessionId=? ORDER BY createdAt,rowid",
-    )
-    .all(sessionId)) as any[];
+  // 原先 ORDER BY createdAt,rowid：seq 继承 rowid（MessageAuditSeq 迁移），三方言通用
+  const dataRows = await findRows("messages", { sessionId }, { createdAt: "ASC", seq: "ASC" });
   for (const d of dataRows) {
     await replayIntoJsonl(sessionId, d.id, JSON.parse(d.data));
   }
@@ -374,16 +377,16 @@ async function setupMigratedSessionWithRuns() {
   const run2Id = await insertRun(sessionId, T0 + 50_000, T0 + 51_000);
   const originalTs = T0 + 500; // 落在 run1 的 [T0, T0+1000] 区间内，不落在 run2 区间
   const message = agentMessageFor("assistant", "老消息，原始时间应保留", originalTs);
-  (await db.prepare("INSERT INTO messages(id,workspaceId,sessionId,runId,role,content,data,createdAt) VALUES(?,?,?,?,?,?,?,?)").run(
-    id("msg"),
+  await insertRow("messages", {
+    id: id("msg"),
     workspaceId,
     sessionId,
-    run1Id,
-    "assistant",
-    messageText(message),
-    JSON.stringify(message),
-    originalTs,
-  ));
+    runId: run1Id,
+    role: "assistant",
+    content: messageText(message),
+    data: JSON.stringify(message),
+    createdAt: originalTs,
+  });
   await replayIntoJsonl(sessionId, null, message);
   await markMigrated(sessionId);
   return { sessionId, run1Id, run2Id, originalTs, T0 };

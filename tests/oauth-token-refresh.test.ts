@@ -15,18 +15,15 @@
  * （updatedAt 漂移）时拒绝」的分工：那条测的是**真的改了配置**要中断，行为正确、
  * 保持不变；这里测的是**凭证轮换**不算配置变更。两者必须同时成立。
  */
-import test from "node:test";
+import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setupTestDb, teardownTestDb, seedWorkspace, insertRow, findRow } from "./helpers/db.ts";
 
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-studio-oauth-refresh-"));
+await setupTestDb("oauth-refresh");
+after(async () => { await teardownTestDb(); });
 
 const { id, now, encrypt } = await import("../server/store");
-const { legacyDb: db } = await import("./helpers/db.ts");
-// store 不再在 import 时建连接（ORM 迁移 Task 6-8），先 initDb 再碰任何表
-await (await import("../server/db/data-source.ts")).initDb();
 const { StudioOAuthProvider } = await import("../server/oauth");
 
 /** 直接落一条 mcp 资源，避开上层的鉴权与校验——这里只关心 updatedAt 的行为 */
@@ -34,26 +31,22 @@ async function seedMcpResource() {
   const wsId = id("ws");
   const rid = id("mcp");
   const at = now() - 60_000; // 明显早于"现在"，这样被推动时一定看得出来
-  (await db.prepare(
-    "INSERT INTO workspaces(id,name,createdAt,settings,secret) VALUES(?,?,?,?,?)",
-  ).run(wsId, "oauth-refresh-fixture", at, "{}", null));
-  (await db.prepare(
-    "INSERT INTO resources(id,workspaceId,kind,name,data,secret,createdAt,updatedAt) VALUES(?,?,?,?,?,?,?,?)",
-  ).run(
-    rid,
-    wsId,
-    "mcp",
-    "fixture mcp",
-    JSON.stringify({ url: "https://example.com/mcp", enabledTools: ["echo"] }),
-    encrypt(JSON.stringify({})),
-    at,
-    at,
-  ));
+  await seedWorkspace({ workspaceId: wsId, name: "oauth-refresh-fixture", createdAt: at, member: false });
+  await insertRow("resources", {
+    id: rid,
+    workspaceId: wsId,
+    kind: "mcp",
+    name: "fixture mcp",
+    data: JSON.stringify({ url: "https://example.com/mcp", enabledTools: ["echo"] }),
+    secret: encrypt(JSON.stringify({})),
+    createdAt: at,
+    updatedAt: at,
+  });
   return { wsId, rid, at };
 }
 
 const readRow = async (rid: string) =>
-  (await db.prepare("SELECT secret,updatedAt FROM resources WHERE id=?").get(rid)) as {
+  (await findRow("resources", { id: rid })) as {
     secret: string;
     updatedAt: number;
   };

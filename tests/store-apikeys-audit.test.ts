@@ -1,15 +1,10 @@
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { setupTestDb, teardownTestDb } from "./helpers/db.ts";
 
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-studio-keys-"));
-delete process.env.DATABASE_URL;
-
-const { initDb, closeDb, repo } = await import("../server/db/data-source.ts");
-// initDb() 必须在解构实体之前，理由同 Global Constraints 的 ESM 那条。
-await initDb();
+await setupTestDb("keys");
+const { repo } = await import("../server/db/data-source.ts");
+// setupTestDb()（内部 initDb）之后才解构实体，理由同 Global Constraints 的 ESM 那条。
 const { Workspaces, Memberships, Users } = await import("../server/db/entities.ts");
 const store = await import("../server/store.ts");
 
@@ -19,7 +14,7 @@ before(async () => {
   await repo(Workspaces).insert({ id: "ws1", name: "W", createdAt: store.now(), settings: "{}", secret: null });
   await repo(Memberships).insert({ workspaceId: "ws1", userId: "u1", role: "owner" });
 });
-after(async () => { await closeDb(); });
+after(async () => { await teardownTestDb(); });
 
 test("创建的 Key 明文只返回一次，落库的是 sha 哈希", async () => {
   const { key, record } = await store.createApiKey(ctx, "k1", "editor", [], null);

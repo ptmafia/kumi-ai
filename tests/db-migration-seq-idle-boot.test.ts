@@ -4,6 +4,11 @@ import { mkdtempSync, statSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
+import { testDialect } from "./helpers/db.ts";
+
+// sqlite 专属：本文件直接造旧版 sqlite 库文件、验证 sqlite 存量库的迁移/备份行为，
+// pg/mysql 没有对应的存量形态，非 sqlite 方言下整文件跳过（test:pg / test:mysql）。
+const sqliteOnly = { skip: testDialect() !== "sqlite" && "sqlite 专属" };
 
 // review round 1, finding 1：原来的 wal_checkpoint(TRUNCATE) 在每次启动时都会跑，
 // 且会被别的连接持有的只读事务卡住/拒绝启动（reviewer 实测复现）。Ruling X 把它
@@ -15,7 +20,7 @@ delete process.env.DATABASE_URL;
 
 const { initDb, closeDb } = await import("../server/db/data-source.ts");
 
-test("第二次启动时若无待跑迁移，不做备份，也不会被其他连接的只读事务卡住", async () => {
+test("第二次启动时若无待跑迁移，不做备份，也不会被其他连接的只读事务卡住", sqliteOnly, async () => {
   // 第一次：全新库，baseline + seq 都要跑，会做一次 VACUUM INTO 备份。
   await initDb();
   await closeDb();

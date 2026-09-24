@@ -4,6 +4,11 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
+import { testDialect } from "./helpers/db.ts";
+
+// sqlite 专属：本文件直接造旧版 sqlite 库文件、验证 sqlite 存量库的迁移/备份行为，
+// pg/mysql 没有对应的存量形态，非 sqlite 方言下整文件跳过（test:pg / test:mysql）。
+const sqliteOnly = { skip: testDialect() !== "sqlite" && "sqlite 专属" };
 
 // review round 2, finding 1：备份轮换必须是原子的。修复前是"存在就先删掉旧备份，
 // 再 VACUUM INTO 写目标路径"——如果 VACUUM INTO 失败、或者进程在删除之后、写完
@@ -49,7 +54,7 @@ mkdirSync(tmpPath, { recursive: true });
 
 const { initDb, closeDb, getDataSource } = await import("../server/db/data-source.ts");
 
-test("VACUUM INTO 失败时旧备份原封不动（原子轮换）", async () => {
+test("VACUUM INTO 失败时旧备份原封不动（原子轮换）", sqliteOnly, async () => {
   await assert.rejects(() => initDb());
 
   const stillThere = readFileSync(bakPath);
@@ -59,7 +64,7 @@ test("VACUUM INTO 失败时旧备份原封不动（原子轮换）", async () =>
   );
 });
 
-test("移除阻塞后重试成功：旧备份被原子替换成新快照", async () => {
+test("移除阻塞后重试成功：旧备份被原子替换成新快照", sqliteOnly, async () => {
   // 我们自己占位用的目录，不是 VACUUM INTO 写坏的半成品，测试夹具自己清理。
   rmSync(tmpPath, { recursive: true, force: true });
 

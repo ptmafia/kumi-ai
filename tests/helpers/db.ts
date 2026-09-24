@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Context } from "../../server/store.ts";
@@ -27,9 +27,11 @@ export function testDbUrl(): string | undefined {
   return process.env.TEST_MYSQL_URL || "mysql://root:studio@127.0.0.1:3307/studio";
 }
 
+let createdDataDir: string | null = null;
+
 export async function setupTestDb(label: string): Promise<void> {
   // DATA_DIR 一律 mkdtemp：pg/mysql 下 JSONL 会话文件等仍写 DATA_DIR，不能落进真实 ./data
-  process.env.DATA_DIR = mkdtempSync(join(tmpdir(), `pi-studio-${label}-`));
+  process.env.DATA_DIR = createdDataDir = mkdtempSync(join(tmpdir(), `pi-studio-${label}-`));
   const url = testDbUrl();
   if (url) process.env.DATABASE_URL = url;
   else delete process.env.DATABASE_URL;
@@ -39,8 +41,17 @@ export async function setupTestDb(label: string): Promise<void> {
 }
 
 export async function teardownTestDb(): Promise<void> {
+  // 先等所有已排队的事件写入落库，再关库：否则 pg/mysql 连接池关掉后队列里的
+  // INSERT 会报 "Connection is not established" 之类的噪音（与 server/index.ts 停机顺序一致）
+  const { allEventsFlushed } = await import("../../server/runtime.ts");
+  await allEventsFlushed();
   const { closeDb } = await import("../../server/db/data-source.ts");
   await closeDb();
+  // setupTestDb 建的临时 DATA_DIR 一并清掉，不在 $TMPDIR 里越积越多
+  if (createdDataDir) {
+    rmSync(createdDataDir, { recursive: true, force: true });
+    createdDataDir = null;
+  }
 }
 
 export async function seedUser(id: string, email = `${id}@example.com`): Promise<void> {
@@ -49,8 +60,12 @@ export async function seedUser(id: string, email = `${id}@example.com`): Promise
   await repo(Users).insert({ id, email, name: id, password: "x", createdAt: Date.now() });
 }
 
+/**
+ * 种一个工作空间。默认连同用户与 owner 成员关系一起建（审批钩子等会回查 memberships）；
+ * member:false 只建 workspaces 这一行，给只需要工作空间外键的用例用。
+ */
 export async function seedWorkspace(
-  opts: { workspaceId?: string; userId?: string; name?: string } = {},
+  opts: { workspaceId?: string; userId?: string; name?: string; createdAt?: number; member?: boolean } = {},
 ): Promise<{ ctx: Context; workspaceId: string; userId: string }> {
   const workspaceId = opts.workspaceId ?? "ws_fixture";
   const userId = opts.userId ?? "u_fixture";
@@ -58,22 +73,110 @@ export async function seedWorkspace(
   const { Workspaces, Memberships } = await import("../../server/db/entities.ts");
   // 调用方已在 tx() 里时，这个 tx() 直接加入外层事务（Task 4B 的嵌套语义）
   await tx(async () => {
-    await seedUser(userId);
+    if (opts.member !== false) await seedUser(userId);
     await repo(Workspaces).insert({
       id: workspaceId, name: opts.name ?? "Fixture",
-      createdAt: Date.now(), settings: "{}", secret: null,
+      createdAt: opts.createdAt ?? Date.now(), settings: "{}", secret: null,
     });
-    await repo(Memberships).insert({ workspaceId, userId, role: "owner" });
+    if (opts.member !== false) await repo(Memberships).insert({ workspaceId, userId, role: "owner" });
   });
   return { ctx: { workspaceId, userId, role: "owner" }, workspaceId, userId };
 }
 
-export async function countRows(table: string): Promise<number> {
+/** 表名 → 实体。测试按表名取数，不写 SQL；实体在 initDb() 之后才有值，所以每次现取。 */
+const TABLE_ENTITY = {
+  users: "Users",
+  auth_sessions: "AuthSessions",
+  workspaces: "Workspaces",
+  memberships: "Memberships",
+  resources: "Resources",
+  sessions: "Sessions",
+  runs: "Runs",
+  messages: "Messages",
+  events: "Events",
+  actions: "Actions",
+  api_keys: "ApiKeys",
+  oauth_states: "OAuthStates",
+  audit: "Audit",
+  resource_versions: "ResourceVersions",
+  idempotency: "Idempotency",
+} as const;
+export type TableName = keyof typeof TABLE_ENTITY;
+
+async function repoOf(table: TableName) {
   const { repo } = await import("../../server/db/data-source.ts");
-  const { Users } = await import("../../server/db/entities.ts");
-  // 经 repo().manager 取当前上下文的 manager：在调用方的 tx() 里时能看到未提交的行
-  const r: any[] = await repo(Users).manager.query(`SELECT COUNT(*) AS c FROM ${table}`);
-  return Number(r[0].c ?? r[0].count);
+  const entities: any = await import("../../server/db/entities.ts");
+  const schema = entities[TABLE_ENTITY[table]];
+  if (!schema) throw new Error(`未知表 ${table}，或 initDb() 尚未调用`);
+  return repo(schema) as import("typeorm").Repository<any>;
+}
+
+/**
+ * 行数。where 省略时数全表。经 repo() 取当前上下文的 manager：在调用方的 tx()
+ * 里时能看到未提交的行。
+ */
+export async function countRows(table: TableName, where: Record<string, unknown> = {}): Promise<number> {
+  return (await repoOf(table)).count({ where });
+}
+
+/** 按条件取一行（没有则 null）。where 里不要放 null：TypeORM 1.x 会抛错，用 IsNull()。 */
+export async function findRow<T = any>(table: TableName, where: Record<string, unknown>): Promise<T | null> {
+  return (await repoOf(table)).findOne({ where });
+}
+
+/** 按条件取多行，可指定排序。 */
+export async function findRows<T = any>(
+  table: TableName,
+  where: Record<string, unknown> = {},
+  order?: Record<string, "ASC" | "DESC">,
+): Promise<T[]> {
+  return (await repoOf(table)).find({ where, order });
+}
+
+export async function insertRow(table: TableName, row: Record<string, unknown>): Promise<void> {
+  await (await repoOf(table)).insert(row);
+}
+
+/** 返回受影响行数。 */
+export async function updateRows(
+  table: TableName,
+  where: Record<string, unknown>,
+  patch: Record<string, unknown>,
+): Promise<number> {
+  return Number((await (await repoOf(table)).update(where, patch)).affected ?? 0);
+}
+
+/** 返回受影响行数。 */
+export async function deleteRows(table: TableName, where: Record<string, unknown>): Promise<number> {
+  return Number((await (await repoOf(table)).delete(where)).affected ?? 0);
+}
+
+/**
+ * 某次运行的事件，按 id 升序（取代 ORDER BY rowid）。emit() 是按 runId 异步排队
+ * 落库的，先 await eventsFlushed(runId)，与原先同步写入时"驱动完立刻可见"一致。
+ */
+export async function eventsOfRun(runId: string, type?: string): Promise<EventRowT[]> {
+  const { eventsFlushed } = await import("../../server/runtime.ts");
+  await eventsFlushed(runId);
+  return findRows("events", type ? { runId, type } : { runId }, { id: "ASC" });
+}
+type EventRowT = import("../../server/db/entities.ts").EventRow;
+type ActionRowT = import("../../server/db/entities.ts").ActionRow;
+
+/** 某次运行的审批/工具动作。终态更新走同一条 runId 写入链，先 eventsFlushed(runId)。 */
+export async function actionsOfRun(runId: string): Promise<ActionRowT[]> {
+  const { eventsFlushed } = await import("../../server/runtime.ts");
+  await eventsFlushed(runId);
+  return findRows("actions", { runId });
+}
+
+/** 按 id 取动作：先读出 runId，等该运行的写入链落库后再读一次终态。 */
+export async function actionById(id: string): Promise<ActionRowT | null> {
+  const first = await findRow<ActionRowT>("actions", { id });
+  if (!first) return null;
+  const { eventsFlushed } = await import("../../server/runtime.ts");
+  await eventsFlushed(first.runId);
+  return findRow<ActionRowT>("actions", { id });
 }
 
 export async function messagesOfSession(sessionId: string) {
@@ -84,42 +187,10 @@ export async function messagesOfSession(sessionId: string) {
 }
 
 export async function lastEventOfType(runId: string, type: string) {
+  const { eventsFlushed } = await import("../../server/runtime.ts");
+  await eventsFlushed(runId);
   const { repo } = await import("../../server/db/data-source.ts");
   const { Events } = await import("../../server/db/entities.ts");
   return repo(Events).findOne({ where: { runId, type }, order: { id: "DESC" } });
 }
 
-/**
- * 过渡期适配（ORM 迁移 Task 8 / Ruling M）：store.ts 不再导出同步的裸连接 `db`，
- * 旧测试里大量 `db.prepare(sql).get/all/run(...)` 先换成这个异步等价物、补上 await，
- * 只求回归网恢复可跑。SQL 原样透传给当前连接（`?` 占位符，只保证 sqlite），
- * 方言参数化与 rowid 断言的清理留给 Task 12。
- * run() 返回 { changes }，与 node:sqlite 的 StatementResultingChanges 对齐。
- */
-export const legacyDb = {
-  prepare(sql: string) {
-    const exec = async (params: unknown[]) => {
-      // emit() 与 actions 终态更新改为按 runId 异步排队落库（ORM 迁移 Task 8）；旧测试
-      // 普遍"驱动完立刻查表"，这里先等所有已排队的写入落库，保持原先同步写入时的可见性。
-      const { allEventsFlushed } = await import("../../server/runtime.ts");
-      await allEventsFlushed();
-      const { getDataSource } = await import("../../server/db/data-source.ts");
-      const ds = getDataSource();
-      const qr = ds.createQueryRunner();
-      try {
-        return await qr.query(sql, params, true);
-      } finally {
-        // better-sqlite3 驱动全进程共用一个 queryRunner，不能 release；其他方言要还回池
-        if (ds.options.type !== "better-sqlite3") await qr.release();
-      }
-    };
-    const rows = (r: any): any[] => (Array.isArray(r.records) ? r.records : Array.isArray(r.raw) ? r.raw : []);
-    return {
-      get: async (...params: unknown[]): Promise<any> => rows(await exec(params))[0],
-      all: async (...params: unknown[]): Promise<any[]> => rows(await exec(params)),
-      run: async (...params: unknown[]): Promise<{ changes: number }> => ({
-        changes: Number((await exec(params)).affected ?? 0),
-      }),
-    };
-  },
-};

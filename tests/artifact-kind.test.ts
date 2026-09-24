@@ -7,24 +7,18 @@
  *
  * 这里只测数据层：schema 校验、落库读回、外键约束、与既有 kind 不串味。
  */
-import test from "node:test";
+import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { setupTestDb, teardownTestDb, seedWorkspace as seedWorkspaceRow } from "./helpers/db.ts";
 
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-studio-artifact-"));
+await setupTestDb("artifact");
+after(async () => { await teardownTestDb(); });
 
-const { id, now, addResource, resource, validateResource, resources } = await import("../server/store");
-const { legacyDb: db } = await import("./helpers/db.ts");
-// store 不再在 import 时建连接（ORM 迁移 Task 6-8），先 initDb 再碰任何表
-await (await import("../server/db/data-source.ts")).initDb();
+const { id, addResource, resource, validateResource, resources } = await import("../server/store");
 
 async function seedWorkspace() {
   const wsId = id("ws");
-  (await db.prepare(
-    "INSERT INTO workspaces(id,name,createdAt,settings,secret) VALUES(?,?,?,?,?)",
-  ).run(wsId, "artifact-fixture", now(), "{}", null));
+  await seedWorkspaceRow({ workspaceId: wsId, name: "artifact-fixture", member: false });
   return { workspaceId: wsId, userId: "usr_fixture", role: "owner" } as never;
 }
 

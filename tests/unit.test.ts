@@ -1,10 +1,9 @@
-import test from "node:test";
+import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { setupTestDb, teardownTestDb, findRow } from "./helpers/db.ts";
 
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-studio-unit-"));
+await setupTestDb("unit");
+after(async () => { await teardownTestDb(); });
 const { packMemories } = await import("../server/runtime");
 
 const memory = (name: string, size: number) => ({
@@ -256,8 +255,6 @@ test("searchMemories 忽略大小写并裁剪到上限", () => {
 const { rememberPendingAuth, takePendingAuth, pendingAuthCount } = await import(
   "../server/oauth"
 );
-// store 不再在 import 时建连接（ORM 迁移 Task 6-8）：OAuth state 落库前先 initDb
-await (await import("../server/db/data-source.ts")).initDb();
 
 test("OAuth state 落库，进程重启后回调仍能兑换", async () => {
   const state = "state-" + Math.random().toString(36).slice(2);
@@ -267,10 +264,7 @@ test("OAuth state 落库，进程重启后回调仍能兑换", async () => {
     userId: "usr_1",
   }));
   // 直接查库：不依赖任何进程内缓存，这正是重启后能活下来的前提。
-  const { legacyDb: db } = await import("./helpers/db.ts");
-  const row = (await db
-    .prepare("SELECT workspaceId,resourceId FROM oauth_states WHERE state=?")
-    .get(state)) as any;
+  const row = await findRow("oauth_states", { state });
   assert.equal(row?.workspaceId, "ws_1");
   assert.equal(row?.resourceId, "mcp_1");
 });

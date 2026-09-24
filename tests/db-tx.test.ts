@@ -1,20 +1,14 @@
 // tests/db-tx.test.ts
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { setupTestDb, teardownTestDb, testDialect } from "./helpers/db.ts";
 
-// 与 tests/db-data-source.test.ts 同一道闸：外部 DATABASE_URL 会被 dropSchema，
-// 必须显式 DB_SMOKE=1 才跑，否则拒绝执行。
-if (process.env.DATABASE_URL && process.env.DB_SMOKE !== "1")
-  throw new Error("检测到 DATABASE_URL 但未显式传 DB_SMOKE=1：本文件会对该库执行 dropSchema，拒绝执行。");
+// 方言由 TEST_DB 选；pg/mysql 会被 dropSchema，夹具要求显式 DB_SMOKE=1 才执行。
 // DATA_DIR 一律 mkdtemp：pg/mysql 下应用仍可能往 DATA_DIR 写 JSONL，不能落进真实 ./data
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-studio-tx-"));
+await setupTestDb("tx");
+after(async () => { await teardownTestDb(); });
 
-const { initDb, closeDb, repo, tx } = await import("../server/db/data-source.ts");
-await initDb({ dropSchema: !!process.env.DATABASE_URL });
-after(async () => { await closeDb(); });
+const { repo, tx } = await import("../server/db/data-source.ts");
 // initDb() 之后才解构实体（Global Constraints 的 ESM 那条）
 const { Workspaces } = await import("../server/db/entities.ts");
 
@@ -60,7 +54,7 @@ test("事务回滚期间，另一请求的非事务写入必须留存", async ()
   await outside;
   assert.equal(await exists("ws_rb"), false);
   assert.equal(await exists("ws_outside"), true, "别人的非事务写入不能随这个事务一起回滚");
-  if (!process.env.DATABASE_URL)
+  if (testDialect() === "sqlite")
     assert.deepEqual(order, ["tx-rolled-back", "outside-done"], "sqlite 下事务外语句必须排在持锁事务之后");
 });
 
@@ -91,7 +85,7 @@ test("事务结束后，从事务体里漏出去的异步回调不再被视为�
 });
 
 // —— Ruling Y 第 1 条：TypeORM 隐式事务（save/remove 等）不能绕过 sqlite 锁 ——
-test("sqlite：tx() 之外的 save() 隐式事务被拒绝，并发 tx() 的写入完好", { skip: !!process.env.DATABASE_URL }, async () => {
+test("sqlite：tx() 之外的 save() 隐式事务被拒绝，并发 tx() 的写入完好", { skip: testDialect() !== "sqlite" && "sqlite 专属" }, async () => {
   const [saved, inTx] = await Promise.allSettled([
     repo(Workspaces).save(ws("ws_implicit")),
     tx(async () => { await repo(Workspaces).insert(ws("ws_tx_ok")); }),
@@ -111,7 +105,7 @@ test("tx() 之外 save(row, { transaction: false }) 照常可用；tx() 里的 s
 });
 
 // —— Ruling Y 第 2 条：等锁看门狗 ——
-test("sqlite：等锁超过阈值时 console.error 一次，带等待方与持有方调用栈，不抛错", { skip: !!process.env.DATABASE_URL }, async (t) => {
+test("sqlite：等锁超过阈值时 console.error 一次，带等待方与持有方调用栈，不抛错", { skip: testDialect() !== "sqlite" && "sqlite 专属" }, async (t) => {
   const prev = process.env.DB_LOCK_WARN_MS;
   process.env.DB_LOCK_WARN_MS = "30";
   t.after(() => { if (prev === undefined) delete process.env.DB_LOCK_WARN_MS; else process.env.DB_LOCK_WARN_MS = prev; });

@@ -1,21 +1,18 @@
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer, type Server } from "node:http";
+import { setupTestDb, teardownTestDb, seedWorkspace } from "./helpers/db.ts";
 
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-studio-harness-"));
+await setupTestDb("harness");
+after(async () => { await teardownTestDb(); });
 // 这台 fixture 服务器跑在 127.0.0.1 上，跟 tests/integration.test.ts 的做法一致：
 // 显式允许私有地址，否则 safeFetch 会在建立连接前就拒绝（这正是
 // tests/studio-models.test.ts 反过来验证的行为）。
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 
-const { now, addResource } = await import("../server/store");
-const { legacyDb: db } = await import("./helpers/db.ts");
-// store 不再在 import 时建连接（ORM 迁移 Task 6-8），先 initDb 再碰任何表
-await (await import("../server/db/data-source.ts")).initDb();
+const { addResource } = await import("../server/store");
 const { createHarness } = await import("../server/studio/harness");
 const { openSessionStore } = await import("../server/studio/sessions");
 const { buildSystemPrompt } = await import("../server/runtime");
@@ -24,11 +21,7 @@ import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
 
 const workspaceId = "ws_studio_harness_fixture";
-(await db.prepare("INSERT INTO workspaces(id,name,createdAt) VALUES(?,?,?)").run(
-  workspaceId,
-  "Studio Harness Fixture",
-  now(),
-));
+await seedWorkspace({ workspaceId, name: "Studio Harness Fixture", member: false });
 const ctx: Context = { workspaceId, userId: "u_fixture", role: "owner" };
 
 // ---- fixture HTTP 服务器：仿 tests/integration.test.ts 的 /v1/chat/completions 分支 ----

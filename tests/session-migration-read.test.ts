@@ -127,7 +127,7 @@ function insertMessage(
   ts: number,
 ) {
   const m = agentMessageFor(role, text, ts);
-  db.prepare("INSERT INTO messages VALUES(?,?,?,?,?,?,?,?)").run(
+  db.prepare("INSERT INTO messages(id,workspaceId,sessionId,runId,role,content,data,createdAt) VALUES(?,?,?,?,?,?,?,?)").run(
     id("msg"),
     workspaceId,
     sessionId,
@@ -371,7 +371,7 @@ async function setupMigratedSessionWithRuns() {
   const run2Id = insertRun(sessionId, T0 + 50_000, T0 + 51_000);
   const originalTs = T0 + 500; // 落在 run1 的 [T0, T0+1000] 区间内，不落在 run2 区间
   const message = agentMessageFor("assistant", "老消息，原始时间应保留", originalTs);
-  db.prepare("INSERT INTO messages VALUES(?,?,?,?,?,?,?,?)").run(
+  db.prepare("INSERT INTO messages(id,workspaceId,sessionId,runId,role,content,data,createdAt) VALUES(?,?,?,?,?,?,?,?)").run(
     id("msg"),
     workspaceId,
     sessionId,

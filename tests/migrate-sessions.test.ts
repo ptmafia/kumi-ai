@@ -87,7 +87,7 @@ function seedSession(sessionId: string, roles: ("user" | "assistant" | "toolResu
     const text = `${role}-content-${sessionId}-${i}`;
     const m = agentMessageFor(role, text, ts);
     db.prepare(
-      "INSERT INTO messages VALUES(?,?,?,?,?,?,?,?)",
+      "INSERT INTO messages(id,workspaceId,sessionId,runId,role,content,data,createdAt) VALUES(?,?,?,?,?,?,?,?)",
     ).run(
       id("msg"),
       workspaceId,

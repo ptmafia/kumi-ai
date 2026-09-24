@@ -82,12 +82,15 @@ export class ApiError extends Error {
 export function fail(status: number, message: string): never {
   throw new ApiError(status, message);
 }
-export function transaction<T>(fn: () => Promise<T>): Promise<T> {
+export function transaction<T>(
+  fn: () => Promise<T>,
+  opts: { serializable?: boolean } = {},
+): Promise<T> {
   // 保留原函数名与调用形态，内部转调 Task 4 的 TypeORM 事务。不传 manager 也正确：
   // 块内的 repo() 经 AsyncLocalStorage 自动落进本事务，嵌套调用加入外层事务。
   // 与同步版不同，块内每个 await 都是调度点，check-then-act 必须另行加固（spec §6.3）；
   // 块内禁止 await 非数据库操作（Global Constraints）。
-  return tx(async () => fn());
+  return tx(async () => fn(), opts);
 }
 export type Context = {
   workspaceId: string;

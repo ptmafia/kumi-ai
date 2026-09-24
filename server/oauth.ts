@@ -58,7 +58,7 @@ export async function takePendingAuth(state: string): Promise<PendingAuth | null
     const row = await repo(OAuthStates).findOneBy({ state });
     if (!row) return null;
     const del = await repo(OAuthStates).delete({ state });
-    if (!del.affected) return null;
+    if (del.affected !== 1) return null;
     return {
       workspaceId: row.workspaceId,
       resourceId: row.resourceId,

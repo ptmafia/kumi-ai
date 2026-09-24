@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { LessThan } from "typeorm";
-import { repo } from "./db/data-source.ts";
+import { repo, isUniqueViolation, isSerializationFailure } from "./db/data-source.ts";
 import { Users, AuthSessions } from "./db/entities.ts";
 import {
   id,
@@ -132,23 +132,42 @@ export async function signUp(input: any, isSetup = false) {
   const data = parse(accountSchema, input);
   // scrypt 是同步 CPU 计算，放在事务外先算好，事务体内只剩数据库调用
   const password = hashPassword(data.password);
-  return transaction(async () => {
-    const count = await repo(Users).count();
-    if (isSetup && count > 0) fail(409, "初始账户已经创建");
-    if (!isSetup && process.env.ALLOW_SIGNUP !== "true")
-      fail(403, "开放注册未启用，请由工作空间所有者添加成员");
-    if (await repo(Users).findOne({ where: { email: data.email }, select: { id: true } }))
-      fail(409, "此邮箱已注册");
-    const uid = id("usr");
-    await repo(Users).insert({
-      id: uid,
-      email: data.email,
-      name: data.name,
-      password,
-      createdAt: now(),
-    });
-    return { id: uid, name: data.name, email: data.email };
-  });
+  const attempt = () =>
+    transaction(async () => {
+      // isSetup：COUNT 与下面的 INSERT 同在一个事务里（N17）。sqlite 下整个事务持锁
+      // 串行，两个请求不可能都读到 0；pg/mysql 的默认隔离级别挡不住（两边都读到 0、
+      // 各插各的邮箱，实测建出两个初始账户），所以这里开 SERIALIZABLE，由数据库把
+      // 后到的一方判为序列化失败，重试时它就会读到 1。
+      const count = await repo(Users).count();
+      if (isSetup && count > 0) fail(409, "初始账户已经创建");
+      if (!isSetup && process.env.ALLOW_SIGNUP !== "true")
+        fail(403, "开放注册未启用，请由工作空间所有者添加成员");
+      const uid = id("usr");
+      try {
+        // 不先 SELECT 再判断：并发下两个事务会同时读到"邮箱不存在"。直接 INSERT，
+        // 让 users.email 的 UNIQUE 约束裁决，冲突翻译回原有的 409。这是本事务的
+        // 最后一条语句，捕获后直接 fail 让事务回滚，不在 pg 已 aborted 的事务里
+        // 继续发查询（25P02）。
+        await repo(Users).insert({
+          id: uid,
+          email: data.email,
+          name: data.name,
+          password,
+          createdAt: now(),
+        });
+      } catch (e) {
+        if (isUniqueViolation(e)) fail(409, "此邮箱已注册");
+        throw e;
+      }
+      return { id: uid, name: data.name, email: data.email };
+    }, { serializable: isSetup });
+  for (let i = 0; ; i++) {
+    try {
+      return await attempt();
+    } catch (e) {
+      if (!isSetup || i >= 4 || !isSerializationFailure(e)) throw e;
+    }
+  }
 }
 export async function signIn(input: any) {
   const x = parse(

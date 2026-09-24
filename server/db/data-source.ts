@@ -243,18 +243,38 @@ export function repo<T extends ObjectLiteral>(schema: EntitySchema<T>): Reposito
  * - sqlite 下 tx() 之外不能开隐式事务（save/remove 等），见 installSqliteStatementLock。
  * check-then-act 仍须另行加固（spec §6.3、本计划 Task 9）。
  */
-export function tx<T>(fn: (m: EntityManager) => Promise<T>): Promise<T> {
+export function tx<T>(
+  fn: (m: EntityManager) => Promise<T>,
+  opts: { serializable?: boolean } = {},
+): Promise<T> {
   const outer = liveCtx();
   if (outer?.manager) return fn(outer.manager);
   const source = getDataSource();
   const needLock = isSqlite(source) && !outer?.holdsSqliteLock;
+  // serializable（Task 9 / N17）：pg/mysql 用 SERIALIZABLE 隔离级别开事务，供"先
+  // COUNT/EXISTS 再写入、且没有唯一约束可以裁决"的少数场景用；冲突的一方以
+  // isSerializationFailure() 可识别的错误失败，由调用方重试。sqlite 整个事务本就
+  // 持进程锁串行，不需要也不传隔离级别。嵌套调用加入外层事务，沿用外层的隔离级别。
+  const level = opts.serializable && !isSqlite(source) ? ("SERIALIZABLE" as const) : undefined;
   const run = () => {
     const ctx: TxCtx = { manager: null, holdsSqliteLock: isSqlite(source), active: true, isTx: true };
+    const body = (m: EntityManager) => { ctx.manager = m; return fn(m); };
     return txContext
-      .run(ctx, () => source.transaction((m) => { ctx.manager = m; return fn(m); }))
+      .run(ctx, () => (level ? source.transaction(level, body) : source.transaction(body)))
       .finally(() => { ctx.active = false; });
   };
   return needLock ? withSqliteLock(run, { label: "tx()", origin: new Error("tx() 入口调用栈") }) : run();
+}
+
+/**
+ * 在"不属于任何事务"的异步上下文里执行 fn（txContext.exit）。fn 及其内部登记的
+ * then/await 回调都看不到调用方的 tx()：repo() 落到全局 manager，sqlite 下单独排锁。
+ * 用于调用方可能身处事务体、但写入本身必须独立提交的场景（runtime.ts 的 emit 写入
+ * 队列）。注意：在持锁事务体里 await 这样发出的数据库调用会自己等自己——只能
+ * fire-and-forget，由事务结束后再落库。
+ */
+export function outsideTx<T>(fn: () => T): T {
+  return txContext.exit(fn);
 }
 
 // 三方言的驱动错误形状不同，且 TypeORM 的 QueryFailedError 会把原始驱动错误包在
@@ -280,4 +300,17 @@ export function isUniqueViolation(e: unknown): boolean {
   if (Number(x.errno ?? x.driverError?.errno) === 1062) return true;
   // 兜底：某个驱动版本换了错误码形状时，仍能靠错误信息文本识别。
   return /unique|duplicate/i.test(String(x.message ?? ""));
+}
+
+/**
+ * 可重试的并发冲突：pg 的 serialization_failure（40001）/ deadlock_detected（40P01），
+ * mysql 的 ER_LOCK_DEADLOCK（1213）。SERIALIZABLE 事务（tx 的 serializable 选项）
+ * 在并发下的正常失败形态——整个事务已回滚，重新执行一遍即可。
+ */
+export function isSerializationFailure(e: unknown): boolean {
+  if (!e || typeof e !== "object") return false;
+  const x = e as DriverErrorLike;
+  const code = String(x.code ?? x.driverError?.code ?? "");
+  if (code === "40001" || code === "40P01" || code === "ER_LOCK_DEADLOCK") return true;
+  return Number(x.errno ?? x.driverError?.errno) === 1213;
 }

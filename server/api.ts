@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { In, IsNull, Not, MoreThan } from "typeorm";
-import { repo } from "./db/data-source.ts";
+import { repo, isUniqueViolation } from "./db/data-source.ts";
 import {
   Actions,
   Events,
@@ -450,30 +450,29 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           accountSchema.extend({ role: z.enum(["editor", "viewer"]) }),
           await json(req, 10000),
         );
-        let uid = "";
         // scrypt 是同步 CPU 计算，事务体内只允许数据库调用，所以先算好
         const password = hashPassword(body.password);
-        await transaction(async () => {
-          const existing = await repo(Users).findOne({
-            where: { email: body.email },
-            select: { id: true },
-          });
-          uid = existing?.id || id("usr");
-          if (!existing)
-            await repo(Users).insert({
-              id: uid,
-              email: body.email,
-              name: body.name,
-              password,
-              createdAt: now(),
-            });
-          if (await repo(Memberships).existsBy({ workspaceId: ctx.workspaceId, userId: uid }))
-            fail(409, "此用户已经是成员");
-          await repo(Memberships).insert({
-            workspaceId: ctx.workspaceId,
-            userId: uid,
-            role: body.role,
-          });
+        const uid = await transaction(async () => {
+          // 1) 用户"存在则复用"：INSERT … 冲突时什么都不做（三方言分别生成
+          //    ON CONFLICT DO NOTHING / INSERT IGNORE / INSERT OR IGNORE）。不能"INSERT
+          //    捕获冲突后在同一事务里回查"：pg 上语句一失败整个事务进入 aborted，之后的
+          //    查询都报 25P02，而给第二个工作空间加已存在用户是正常业务（F9）。
+          await repo(Users)
+            .createQueryBuilder()
+            .insert()
+            .values({ id: id("usr"), email: body.email, name: body.name, password, createdAt: now() })
+            .orIgnore()
+            .execute();
+          // 2) 再 SELECT 取 id——无论刚插入的还是既有的
+          const u = await repo(Users).findOneOrFail({ where: { email: body.email }, select: { id: true } });
+          // 3) memberships 的唯一冲突放在最后一条语句，映射为 409；不再先查再插
+          try {
+            await repo(Memberships).insert({ workspaceId: ctx.workspaceId, userId: u.id, role: body.role });
+          } catch (e) {
+            if (isUniqueViolation(e)) fail(409, "此用户已经是成员");
+            throw e;
+          }
+          return u.id;
         });
         await audit(ctx, "member.add", uid, { role: body.role });
         return send(res, { ok: true });
@@ -620,14 +619,18 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         if (refs.length)
           fail(409, `请先在 ${refs.map((a) => a.name).join("、")} 中解除绑定`);
         if (r.kind === "agent") {
-          const active = await repo(Sessions).existsBy({
-            workspaceId: ctx.workspaceId,
-            agentId: r.id,
-            activeRun: Not(IsNull()),
-          });
-          if (active) fail(409, "请先停止这个 Agent 的运行");
+          // "有活跃会话"检查与删除必须是同一个原子操作（Ruling AA / Minor 5）：原先先
+          // existsBy 再开事务删除，中间插进一次起跑（wiring.ts 的 `UPDATE sessions SET
+          // activeRun … WHERE activeRun IS NULL`），就会把正在运行的会话连同 Agent 一起删掉。
+          // 改为事务里先只删空闲会话（DELETE 带 activeRun IS NULL 条件），再查还剩没剩
+          // 活跃会话，剩了就 409 回滚。pg/mysql 下 DELETE 按最新提交版本判定条件、并对
+          // 删掉的行加锁：起跑先提交的，它的会话不满足 IS NULL、不会被删，随后的查询
+          // 看得见它；起跑后到的，UPDATE 等本事务提交后发现行已删除，affected=0 → 409。
+          // sqlite 下整个事务持锁串行，两种顺序都成立。
           await transaction(async () => {
-            await repo(Sessions).delete({ workspaceId: ctx.workspaceId, agentId: r.id });
+            await repo(Sessions).delete({ workspaceId: ctx.workspaceId, agentId: r.id, activeRun: IsNull() });
+            if (await repo(Sessions).existsBy({ workspaceId: ctx.workspaceId, agentId: r.id }))
+              fail(409, "请先停止这个 Agent 的运行");
             // json_extract 是 sqlite 专有，三方言语法完全不同。memory 资源在单个工作空间内
             // 数量级很小，改为查出后在 JS 里过滤，零方言依赖。
             const memories = await repo(Resources).find({
@@ -638,9 +641,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
               .filter((m) => { try { return JSON.parse(m.data).agentId === r.id; } catch { return false; } })
               .map((m) => m.id);
             if (doomed.length) await repo(Resources).delete({ id: In(doomed) });
+            await repo(Resources).delete({ id: r.id, workspaceId: ctx.workspaceId });
           });
-        }
-        await repo(Resources).delete({ id: r.id, workspaceId: ctx.workspaceId });
+        } else await repo(Resources).delete({ id: r.id, workspaceId: ctx.workspaceId });
         if (r.kind === "skill") removeSkillFiles(ctx, r.id);
         await audit(ctx, "resource.delete", r.id, { kind: r.kind, name: r.name });
         return send(res, { ok: true });

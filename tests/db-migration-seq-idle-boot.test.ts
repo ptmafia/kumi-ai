@@ -1,6 +1,6 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, statSync, readFileSync } from "node:fs";
+import { mkdtempSync, statSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
@@ -18,10 +18,15 @@ const dir = mkdtempSync(join(tmpdir(), "pi-studio-seq-idle-"));
 process.env.DATA_DIR = dir;
 delete process.env.DATABASE_URL;
 
+// 预先放一个空库文件（0 字节即合法的空 sqlite 库）：全新安装（库文件原本不存在）
+// 不做迁移前备份（final review batch 2, Minor 4），本文件要验证的是"已有库、有待跑
+// 迁移"时的备份行为，所以让库文件在 initDb() 之前就存在。
+writeFileSync(join(dir, "studio.sqlite"), "");
+
 const { initDb, closeDb } = await import("../server/db/data-source.ts");
 
 test("第二次启动时若无待跑迁移，不做备份，也不会被其他连接的只读事务卡住", sqliteOnly, async () => {
-  // 第一次：全新库，baseline + seq 都要跑，会做一次 VACUUM INTO 备份。
+  // 第一次：空库（文件已存在），baseline + seq 都要跑，会做一次 VACUUM INTO 备份。
   await initDb();
   await closeDb();
 

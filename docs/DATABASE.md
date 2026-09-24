@@ -44,7 +44,9 @@ esbuild 打包，glob 字符串在打包后找不到迁移文件所在目录）�
 ### 存量 sqlite 升级注意事项
 
 只有当 `showMigrations()` 判断确实有待执行的迁移时，`initDb()` 才会在跑迁移之前对 sqlite
-库做一次备份；没有待跑迁移的库完全跳过，既不备份也不做任何 checkpoint。
+库做一次备份；没有待跑迁移的库完全跳过，既不备份也不做任何 checkpoint。全新安装（本次启动
+前库文件还不存在）同样不备份——没有可丢的数据，留一份空库备份只会让人误以为那是可用的备份。
+备份文件与库文件一样收紧为 `0600`（它是库的完整副本，含加密后的 secret）。
 
 备份用 `VACUUM INTO`（不是简单复制文件）快照到 `${database}.pre-seq.bak`
 （`server/db/config.ts` 的 `preSeqBackupPath`），过程：先 `VACUUM INTO` 到同目录下的

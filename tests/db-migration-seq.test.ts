@@ -1,6 +1,6 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, existsSync } from "node:fs";
+import { mkdtempSync, existsSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
@@ -81,6 +81,12 @@ test("迁移前自动留了备份（VACUUM INTO），且包含 WAL 里已提交�
   const n = (b.prepare("SELECT COUNT(*) c FROM messages").get() as any).c;
   b.close();
   assert.equal(Number(n), 4, "备份必须包含 WAL 里已提交的数据");
+});
+
+test("迁移前备份与库文件同为 0600（含加密后的 secret，不能留成 0644）", sqliteOnly, () => {
+  const bak = join(dir, "studio.sqlite.pre-seq.bak");
+  assert.equal(statSync(bak).mode & 0o777, 0o600);
+  assert.equal(statSync(join(dir, "studio.sqlite")).mode & 0o777, 0o600);
 });
 
 test("重建后的 messages 保留两个级联外键（F4）", sqliteOnly, async () => {

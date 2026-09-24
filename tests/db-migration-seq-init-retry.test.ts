@@ -1,6 +1,6 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { testDialect } from "./helpers/db.ts";
@@ -29,10 +29,15 @@ const bakPath = join(dir, "studio.sqlite.pre-seq.bak");
 const tmpPath = `${bakPath}.tmp`;
 mkdirSync(tmpPath, { recursive: true });
 
+// 预先放一个空库文件（0 字节即合法的空 sqlite 库）：全新安装（库文件原本不存在）
+// 不做迁移前备份（final review batch 2, Minor 4），本文件要验证的是"已有库、有待跑
+// 迁移"时的备份行为，所以让库文件在 initDb() 之前就存在。
+writeFileSync(join(dir, "studio.sqlite"), "");
+
 const { initDb, closeDb, getDataSource } = await import("../server/db/data-source.ts");
 
 test("initDb() 第一次因备份失败被拒绝后不会污染进程：移除起因后重试能成功", sqliteOnly, async () => {
-  // 全新库，baseline + seq 都待跑，会走到 VACUUM INTO 这一步——临时目标路径被
+  // 空库（文件已存在），baseline + seq 都待跑，会走到 VACUUM INTO 这一步——临时目标路径被
   // 占用，必然失败。
   await assert.rejects(() => initDb());
 

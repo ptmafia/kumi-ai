@@ -119,6 +119,10 @@ export async function initDb(opts: { dropSchema?: boolean } = {}): Promise<DataS
   if (initializing) return initializing;
   const cfg = resolveDbConfig();
   if (cfg.type === "better-sqlite3") mkdirSync(dirname(cfg.database), { recursive: true, mode: 0o700 });
+  // 全新安装（本次启动前库文件还不存在）没有可丢的数据，迁移前备份跳过：否则会
+  // 留下一份空库的 .pre-seq.bak，看上去像一份可用的备份（final review batch 2,
+  // Minor 4）。必须在 initialize() 之前取——initialize() 会把文件建出来。
+  const sqliteFileExisted = cfg.type === "better-sqlite3" && existsSync(cfg.database);
   const entities = buildEntities(cfg.type);
   const source = new DataSource({
     ...(cfg.type === "better-sqlite3"
@@ -155,7 +159,7 @@ export async function initDb(opts: { dropSchema?: boolean } = {}): Promise<DataS
         // 开着只读事务时 wal_checkpoint(TRUNCATE) 卡住/拒绝启动，见 finding 1）。
         // VACUUM INTO 不能在事务里跑，这里在 runMigrations() 之前、还没有打开
         // 事务时执行；没有待跑迁移的库完全跳过，既不备份也不 checkpoint。
-        if (await source.showMigrations()) {
+        if (sqliteFileExisted && (await source.showMigrations())) {
           const bak = preSeqBackupPath(cfg.database);
           // 备份轮换必须是原子的（2026-09-24 review round 2, finding 1）：
           // 先 VACUUM INTO 到同目录下的临时文件，只有整个 VACUUM INTO 成功了
@@ -170,6 +174,10 @@ export async function initDb(opts: { dropSchema?: boolean } = {}): Promise<DataS
             // 直接报错。
             if (existsSync(tmp)) rmSync(tmp);
             await source.query(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`);
+            // 备份是库的完整副本（含加密后的 secret），权限与库文件一致收紧到
+            // 0600；VACUUM INTO 按 umask 建文件（通常 0644）。在 rename 之前改
+            // tmp，最终路径上从一出现就是 0600。与库文件同样 best-effort。
+            try { chmodSync(tmp, 0o600); } catch {}
             renameSync(tmp, bak);
           } catch (e) {
             try { if (existsSync(tmp)) rmSync(tmp); } catch {}

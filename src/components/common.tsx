@@ -1,6 +1,11 @@
 import {
+  Children,
+  cloneElement,
+  isValidElement,
+  useId,
   useState,
   type ComponentPropsWithoutRef,
+  type ReactElement,
   type ReactNode,
 } from "react";
 import { Loader2, Plus, Inbox, Info, AlertTriangle } from "lucide-react";
@@ -62,10 +67,31 @@ export function Field({
   htmlFor?: string;
   children: ReactNode;
 }) {
+  // The label↔control link is <label for> === control id; the old bare
+  // <label> wrapper got it implicitly, the library FieldLabel doesn't, and
+  // only 5 of 34 call sites passed htmlFor. So when the single child is a
+  // control (a component, or input/textarea/select) we give it an id —
+  // keeping one it already has — instead of touching every call site.
+  // Containers (the color swatches, checkbox lists) get neither id nor for:
+  // a for pointing at a <div> would be a dangling association.
+  const autoId = useId();
+  let control = children;
+  let target = htmlFor;
+  if (!target && Children.count(children) === 1 && isValidElement(children)) {
+    const { type } = children;
+    const props = children.props as { id?: string };
+    if (typeof type !== "string" || /^(input|textarea|select)$/.test(type)) {
+      target = props.id ?? autoId;
+      if (!props.id)
+        control = cloneElement(children as ReactElement<{ id?: string }>, {
+          id: autoId,
+        });
+    }
+  }
   return (
     <UiField className="field">
-      <FieldLabel htmlFor={htmlFor}>{label}</FieldLabel>
-      {children}
+      <FieldLabel htmlFor={target}>{label}</FieldLabel>
+      {control}
       {help && <FieldDescription>{help}</FieldDescription>}
     </UiField>
   );

@@ -88,6 +88,7 @@ function makeAgent(overrides: Partial<AgentConfig> = {}) {
     mcpIds: [],
     memoryEnabled: false,
     memoryWrite: false,
+    artifactEnabled: true,
     maxTurns: 12,
     maxTokens: 4096,
     timeoutSeconds: 180,
@@ -722,6 +723,7 @@ function makeRealAgent(
     mcpIds: [],
     memoryEnabled: false,
     memoryWrite: false,
+    artifactEnabled: true,
     maxTurns: 12,
     maxTokens: 4096,
     timeoutSeconds: 180,
@@ -3010,4 +3012,134 @@ test("MCP 工具在真实 harness 驱动（accept/drive）下被模型调用一�
     // 证明这条清理路径确实可行、不会抛错。
     await Promise.all((tc.mcpConnections || []).map((c) => c.close()));
   }
+});
+
+// ============================================================
+// create_artifact：把模型产出的 HTML 落成资产库里的一条资产。
+//
+// 设计文档（docs/superpowers/specs/2026-09-23-artifacts-design.md）当初把这个工具
+// 排到第二期，理由是它要改本文件而 harness 迁移正在这里做不可逆切换。切换已完成。
+//
+// 三条固化的判断（用户已确认）：平台工具、默认开、不需要审批。
+// ============================================================
+
+function artifactAgentCtx(overrides: Partial<AgentConfig> = {}) {
+  const a = makeAgent({ memoryEnabled: false, memoryWrite: false, ...overrides });
+  return {
+    agent: a,
+    tc: { ...baseToolContext, agentId: a.id } as StudioToolContext,
+  };
+}
+
+test("create_artifact 默认装上，且不需要审批", () => {
+  const { tc } = artifactAgentCtx();
+  const names = compileTools(tc).map((t) => t.name);
+  assert.ok(
+    names.includes("create_artifact"),
+    "默认配置下必须装上 create_artifact",
+  );
+  assert.equal(
+    toolNeedsApproval(tc, "create_artifact"),
+    false,
+    "用户已确认这个工具不需要审批——落到默认值 true 会变成每次产出都要人工点确认",
+  );
+  assert.equal(tc.labels.get("create_artifact"), "创建资产");
+});
+
+test("artifactEnabled 关掉后不装这个工具", () => {
+  const { tc } = artifactAgentCtx({ artifactEnabled: false });
+  assert.ok(
+    !compileTools(tc).map((t) => t.name).includes("create_artifact"),
+    "显式关掉时不能再装",
+  );
+});
+
+test("存量 Agent（data 里没有 artifactEnabled）仍然默认开", () => {
+  // 切换上线前保存的 Agent，data 里根本没有这个键。门控若写成直接取真值，
+  // 这些 Agent 会静默失去工具——「默认开」就名存实亡。这条守的正是那个写法。
+  const { agent, tc } = artifactAgentCtx();
+  const stripped = { ...(agent.data as AgentConfig) } as Record<string, unknown>;
+  delete stripped.artifactEnabled;
+  db.prepare("UPDATE resources SET data=? WHERE id=?").run(
+    JSON.stringify(stripped),
+    agent.id,
+  );
+  assert.ok(
+    compileTools(tc).map((t) => t.name).includes("create_artifact"),
+    "字段缺失必须视为开启，不能视为关闭",
+  );
+});
+
+test("create_artifact 落一条 artifact 资源，并带上来源 agent/session", async () => {
+  const { agent, tc } = artifactAgentCtx();
+  const tool = compileTools(tc).find((t) => t.name === "create_artifact")!;
+  const html = "<!doctype html><html><body><h1>转化漏斗</h1></body></html>";
+
+  const before = resources(ctx, "artifact").length;
+  const out = await tool.execute(
+    "call_artifact_1",
+    { title: "漏斗速览", content: html, description: "本周转化漏斗" },
+    () => {},
+    tc,
+    invocationStub,
+    chordContext,
+  );
+  assert.match(
+    out.content[0].type === "text" ? out.content[0].text : "",
+    /"created": true/,
+    "应把创建结果回给模型",
+  );
+
+  const list = resources(ctx, "artifact");
+  assert.equal(list.length, before + 1, "必须新增一条资产");
+  const made = list.find((r) => r.name === "漏斗速览")!;
+  assert.ok(made, "资产应按 title 命名");
+  assert.equal(made.data.format, "html");
+  assert.equal(made.data.content, html);
+  assert.equal(made.data.description, "本周转化漏斗");
+  assert.equal(made.data.agentId, agent.id, "必须记录产出它的 Agent");
+  assert.equal(
+    made.data.sessionId,
+    baseToolContext.sessionId,
+    "必须记录产出它的会话",
+  );
+});
+
+test("create_artifact 拒绝不像 HTML 文档的内容", async () => {
+  // 防的是模型把一段普通文字/代码片段当成 artifact 存进资产库。资产库是给人看的
+  // 成品页面，不是草稿箱。
+  const { tc } = artifactAgentCtx();
+  const tool = compileTools(tc).find((t) => t.name === "create_artifact")!;
+  // 框架靠捕获异常把失败转成模型看得见的错误结果——AgentToolResult 这个接口本身
+  // 没有 isError 字段（pi-agent-core types.d.ts:317），所以这里断言的是抛出。
+  await assert.rejects(
+    () =>
+      tool.execute(
+        "call_artifact_bad",
+        { title: "不是页面", content: "这只是一段说明文字，没有任何 HTML 结构。" },
+        () => {},
+        tc,
+        invocationStub,
+        chordContext,
+      ),
+    /HTML/,
+    "非 HTML 文档必须被拒绝，且错误里要说清原因",
+  );
+  assert.ok(
+    !resources(ctx, "artifact").some((r) => r.name === "不是页面"),
+    "被拒绝时不能留下半条资产",
+  );
+});
+
+test("create_artifact 的说明必须写明什么时候不要用它", () => {
+  // 隔壁 run_skill_script 的教训：描述只说「能做什么」时，模型会把「这个脚本
+  // 是干什么的」当成「请执行它」。产出类工具同理——用户只是让它解释一段 HTML
+  // 时不该在资产库里留下记录。这条断言守的是那句负面约束别在重构里被删掉。
+  const { tc } = artifactAgentCtx();
+  const tool = compileTools(tc).find((t) => t.name === "create_artifact")!;
+  assert.match(
+    tool.description,
+    /不要|不得|不用/,
+    "描述里必须含有明确的『什么时候不要调用』",
+  );
 });

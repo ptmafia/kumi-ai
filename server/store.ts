@@ -335,6 +335,7 @@ export const agentSchema = z.object({
   mcpIds: z.array(z.string()).max(10).default([]),
   memoryEnabled: z.boolean().default(true),
   memoryWrite: z.boolean().default(false),
+  artifactEnabled: z.boolean().default(true),
   maxTurns: z.number().int().min(1).max(40).default(12),
   maxTokens: z.number().int().min(256).max(32000).default(4096),
   timeoutSeconds: z.number().int().min(15).max(900).default(180),

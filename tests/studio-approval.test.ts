@@ -77,6 +77,7 @@ function makeAgent(overrides: Partial<AgentConfig> = {}) {
     mcpIds: [],
     memoryEnabled: false,
     memoryWrite: false,
+    artifactEnabled: true,
     maxTurns: 12,
     maxTokens: 4096,
     timeoutSeconds: 180,

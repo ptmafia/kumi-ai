@@ -374,6 +374,19 @@ const updateMemoryParams = Type.Object({
 });
 const forgetMemoryParams = Type.Object({ id: Type.String() });
 
+const createArtifactParams = Type.Object({
+  title: Type.String({ maxLength: 80 }),
+  // 上限与 server/store.ts 的 artifactSchema 保持一致（1MB）。resources.data 随
+  // bootstrap 全量下发，超大正文会拖垮首屏——这是设计文档里已固化的判断。
+  content: Type.String({ maxLength: 1_000_000 }),
+  description: Type.Optional(Type.String({ maxLength: 500 })),
+});
+
+/** 与前端 src/lib/artifact.ts 的 LOOKS_LIKE_DOCUMENT 同一条判据，两边必须一致：
+ * 前端靠它从回复正文里认出 artifact，这里靠它挡住"把一段普通文字当成页面存进
+ * 资产库"。资产库放的是给人看的成品页面，不是草稿箱。 */
+const LOOKS_LIKE_DOCUMENT = /<!doctype\s+html|<html[\s>]|<body[\s>]/i;
+
 // title 是子 Agent 的 `name`，input 是交给它的自然语言子任务——真实参数 schema 见
 // runtime.ts:977（`Type.Object({ name: Type.String(), input: Type.String() })`），
 // 不是任何计划草稿里写的 `{ agentId, input }`：查找子 Agent 用的是名字
@@ -727,6 +740,75 @@ export function compileTools(
   //     这个 tool 资源被编辑过"。
   // approval 字段同样按资源最新值实时判定，不在编译期固化（与 MCP 工具的
   // approvalPolicy 同一模式）——runtime.ts 里这就是直接传给 perform() 的第 4 参。
+  // create_artifact：把模型产出的 HTML 直接落成资产库里的一条资产。
+  //
+  // 门控写成 `!== false` 而不是直接取真值：本工具上线之前保存过的 Agent，data 里
+  // 根本没有 artifactEnabled 这个键，读出来是 undefined。取真值会让所有存量 Agent
+  // 静默失去这个工具，「默认开」就名存实亡了（shared/types.ts 的字段注释同此）。
+  if ((memoryCfg as AgentConfig).artifactEnabled !== false) {
+    tc.labels.set("create_artifact", "创建资产");
+    // 用户已确认不需要审批。不登记的话会落到 toolNeedsApproval 的安全默认值 true
+    // 上，变成每产出一个页面都要人工点一次确认。
+    tc.approvalPolicy.set("create_artifact", () => false);
+
+    const createArtifact: AgentHarnessTool<
+      StudioToolContext,
+      typeof createArtifactParams,
+      Record<string, never>
+    > = {
+      name: "create_artifact",
+      label: "创建资产",
+      // 描述必须写明「什么时候不要用」，不能只写「能做什么」。教训来自
+      // run_skill_script：描述只讲能力时，模型会把「这个脚本是干什么的」理解成
+      // 「请执行它」。产出类工具同理——用户只是想看看一段 HTML 怎么写，不该在
+      // 资产库里多出一条他没要的记录。tests/studio-tools.test.ts 有一条测试专门
+      // 守这句负面约束不被重构删掉。
+      description:
+        "把一份完整的 HTML 页面保存为资产，用户可以在资产库里预览、下载和长期保管。" +
+        "只在用户明确要一个可查看的成品页面时调用，比如图表、报表、看板、交互演示。" +
+        "用户只是让你解释 HTML、给一段代码片段、或者讨论页面该怎么写时，" +
+        "直接在回复里用代码块作答，不要调用本工具——那会在资产库里留下一条他没要的记录。",
+      parameters: createArtifactParams,
+      executionMode: "sequential",
+      async execute(
+        _toolCallId,
+        params,
+        _onUpdate,
+        toolContext,
+        _invocation,
+        context,
+      ) {
+        // 与记忆写工具同一套权限判定：API Key 上下文在解析时已裁定，cookie 会话
+        // 必须重新查 memberships——运行期间被撤权必须能被感知到。
+        check(toolContext, context);
+        const content = params.content.trim();
+        // 用 fail() 抛出而不是返回一个带错误标记的结果：AgentToolResult 这个接口
+        // 本身没有 isError 字段（已核对 pi-agent-core 的 types.d.ts:317），框架就是
+        // 靠捕获异常把失败转成模型能看见的错误结果的。文案要写清"为什么被拒、正确
+        // 做法是什么"，模型据此自我纠正的成功率比一句干巴巴的技术错误高得多。
+        if (!LOOKS_LIKE_DOCUMENT.test(content))
+          fail(
+            400,
+            "内容不像一份完整的 HTML 文档（需要含 <!doctype html>、<html> 或 <body>）。" +
+              "资产库放的是能直接打开的成品页面；片段和说明请直接写在回复里。",
+          );
+        const a = addResource(toolContext.ctx, "artifact", params.title, {
+          format: "html",
+          content,
+          description: params.description || "",
+          agentId: toolContext.agentId,
+          sessionId: toolContext.sessionId,
+        });
+        emit(toolContext.ctx, toolContext.runId, "artifact_created", {
+          id: a.id,
+          name: a.name,
+        });
+        return textResult({ created: true, id: a.id, name: a.name });
+      },
+    };
+    tools.push(createArtifact);
+  }
+
   for (const tid of memoryCfg.toolIds || []) {
     const r = resource(tc.ctx, tid, "tool") as Resource<ToolConfig>;
     if (!r.data.enabled) continue;

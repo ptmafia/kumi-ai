@@ -665,6 +665,9 @@ async function driveStudioRun(
   // 会话被锁死用户完全没法用才是不可接受的。
   try {
     try {
+      // 顶层 runId 下的 tool_started 也包含 call_agent 子孙运行转发上来的那些
+      // （events.ts 的 forward），于是这个数就是整棵委派树的工具调用总数——与旧
+      // 运行时 `toolCalls += child.toolCalls` 的上卷口径一致。改转发逻辑时留意。
       const toolCalls = (
         db
           .prepare(

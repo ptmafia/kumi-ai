@@ -3287,6 +3287,7 @@ test("子运行的审批出现在顶层运行的事件流上，批准后子 Agen
   );
 
   const required = await waitForEvent(tc.runId, "approval_required");
+  assert.ok(required.data.name.includes(child.name), "审批卡片应注明是哪个子 Agent");
   assert.equal(mcpToolCalls.length, before, "批准之前不应执行");
   decideApproval(ctx, required.data.actionId, true);
   await running;

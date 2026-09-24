@@ -319,7 +319,13 @@ export function createApprovalHook(
     };
     emit(ctx, rid, "approval_required", required);
     const root = rootRunOf(rid);
-    if (root !== rid) emit(ctx, root, "approval_required", required);
+    // 转发到顶层时标签加子 Agent 名前缀，与 events.ts 转发工具事件的口径一致——
+    // 否则审批卡片看不出是哪个子 Agent 要执行这个工具。
+    if (root !== rid)
+      emit(ctx, root, "approval_required", {
+        ...required,
+        name: `${agent.name} · ${required.name}`,
+      });
 
     const windowMs = (cfg.approvalTimeoutSeconds || 300) * 1000;
     let timer: ReturnType<typeof setTimeout> | undefined;

@@ -94,44 +94,67 @@ MCP 认证失败时密钥进服务器日志 → 824a861）。
 
 ---
 
-## B. call_agent 子运行拿不到 MCP 工具
+## B. call_agent 子运行拿不到 MCP 工具（已修）
 
-`server/studio/tools.ts:936` 把子运行的 `mcpServers` 硬编码成 `[]`。顶层运行已经
-接上了真实的 `mcpIds`（`server/studio/wiring.ts:439`），只有子运行没接。
+`server/studio/tools.ts` 把子运行的 `mcpServers` 硬编码成 `[]`，而且用的是同步的
+`compileTools`，根本不建立 MCP 连接。主 Agent 能用 MCP 工具，它委派出去的子 Agent
+用不了，并且**没有任何报错**，那些工具在子 Agent 眼里直接不存在。
 
-**表现**：主 Agent 能正常使用 MCP 工具，它通过 `call_agent` 调起的子 Agent 用不了
-——而且**没有任何报错**，那些工具在子 Agent 眼里直接不存在。
+已修：`mcpServers` 取目标子 Agent 自己的 `mcpIds`，改用 `compileAllTools`，连接在
+`call_agent` 的 finally 里关闭。测试让子 Agent 的模型真的去调用 fixture MCP 工具，
+断言远端收到调用、子运行 `toolCalls = 1`。
 
-这是本清单里最难排查的一条，因为它是静默的行为变化。
-
----
-
-## C. call_agent 子运行的工具调用不出现在 SSE 流上
-
-`subscribeLaneEvents` 只在 `server/studio/wiring.ts:539` 被调用一次（顶层
-`driveStudioRun`），`tools.ts` 里的子运行路径没有调用它。
-
-**表现**：子 Agent 内部做了什么，前端完全看不见，只能看到 `call_agent` 这一条
-工具调用的最终返回值。
+> ⚠️ 连接关闭这一步没有专门的断言，只是照 `driveStudioRun` 的同一写法接上。
 
 ---
 
-## D. 多层用量不上卷
+## C. call_agent 子运行的事件没人订阅（已修）
 
-`childToolContext` 没有 `lane` 字段，子运行消耗的 token 不计入父运行的用量统计。
+原先的描述是"子运行的工具调用不出现在 SSE 流上"，只说对了表象。实际后果有三层：
+
+1. **子运行里的审批没人能批**。`approval_required` 只发在子 runId 上，前端只订阅
+   顶层 runId。子运行里任何要审批的工具（自定义工具、技能脚本，B 修好后还有默认
+   `approval: true` 的 MCP 工具）都会干等到 `approvalTimeoutSeconds` 被拒
+2. **批准过的动作停在 approved**。`tool_end` 负责把 actions 行推进到终态，靠的就是
+   `subscribeLaneEvents`，子运行从没调用过它
+3. 看不见子 Agent 在做什么
+
+已修：
+
+- 新增 `server/studio/run-tree.ts`，存放 `cascadeParent`（从 concurrency.ts 挪过来）和
+  `rootRunOf`。单独成文件是因为 concurrency.ts 已经 import 了 approval.ts，approval.ts
+  反过来 import 就会成环
+- `approval_required` / `approval_decided` 除了发给子 runId，也发给顶层 runId
+- 子 lane 调用 `subscribeLaneEvents`，事件完整记在子 runId 下；`tool_started` /
+  `tool_finished` 额外转发到顶层，标签加 `子 Agent 名 · ` 前缀。**`text_delta`、
+  `message_saved`、`assistant_started` 不转发**，否则子 Agent 的话会混进父 Agent 的
+  回复里
+- 父运行收到 `subagent_started { agent, runId }`，前端显示一条提示
+
+测试：子运行审批出现在顶层 → 批准 → MCP 真的被调用 → actions 行落 `completed`；
+工具事件转发、文本不转发、子运行自己的事件记在子 runId 下。三处转发分别做了靶向
+篡改，各自精确打中对应用例。
+
+**仍未覆盖**：子运行依然不能被单独 cancel/steer（只能随父运行级联中止），这一点
+没变。
 
 ---
 
-> **B / C / D 同源**：`call_agent` 和 `driveStudioRun` 是两份独立的驱动逻辑，而不是
-> 共享同一个"把一次 lane 操作驱动到底"的内部函数。
->
-> 正确的收敛方式是抽出共享驱动函数并参数化，让 `driveStudioRun` 做
-> fire-and-forget 包装、`call_agent` 做同步 await 包装（不能简单让 `call_agent`
-> 直接调 `runWithHarness`——语义不对：后者立即返回不等待，而 `call_agent` 的工具
-> 结果就是子运行的最终答复，必须同步等它落定）。
->
-> 这项重构被列为**切换后的第一个硬性后续任务**，并且明确**不建议在切换前做**
-> ——重构本身有引入新回归的风险，不应该和切换叠加在一起。
+## D. 多层用量不上卷（已修）
+
+第一层子运行的用量一直是上卷的（`toolContext.lane.recordUsage`，有测试守着）。缺的是
+`childToolContext` 没有 `lane`，所以**孙运行**的用量在子运行那一层就断了。
+
+已修：拿到子 lane 后赋给 `childToolContext.lane`。测试构造真实的 A→B→C 三层委派
+（B 的模型真的去调 `call_agent`），断言 A 的会话用量是 21/9（B 两轮 14/6 + C 一轮
+7/3），修复前停在 14/6。
+
+---
+
+> **关于 B / C / D 同源**：原计划的收敛方式是把 `call_agent` 和 `driveStudioRun`
+> 抽成一个共享驱动函数。这次**没有做这项重构**，三条都是定点修复。原因是修复本身
+> 只需要十几行，而重构要把两条已经各自打过多轮补丁的路径合并，回归面大得多。
+> 两份驱动逻辑重复的问题仍然存在：以后改其中一条路径，要记得对照另一条。
 
 ---
 

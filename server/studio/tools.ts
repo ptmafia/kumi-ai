@@ -58,6 +58,8 @@ import { connectMcp } from "../mcp";
 import { createHarness, resolveModelIdentity } from "./harness";
 import { computeActionId } from "./approval";
 import { openSessionStore } from "./sessions";
+import { subscribeLaneEvents } from "./events";
+import { rootRunOf } from "./run-tree";
 import {
   harnessRuns,
   totalRunCount,
@@ -1001,6 +1003,11 @@ export function compileTools(
             releaseChildSlot = resolve;
           }),
         );
+        // 提到 try 外面，下面的 finally 才能关闭子运行建立的 MCP 连接。
+        const childConnections: NonNullable<
+          StudioToolContext["mcpConnections"]
+        > = [];
+        let unsubscribeChild: (() => void) | undefined;
         try {
           const childToolContext: StudioToolContext = {
             ctx: toolContext.ctx,
@@ -1015,9 +1022,13 @@ export function compileTools(
             approvalPolicy: new Map(),
             depth: toolContext.depth + 1,
             chain: [...toolContext.chain, target.id],
-            mcpServers: [],
+            // 限制 B：这里曾写死 []，子 Agent 静默失去全部 MCP 工具。与顶层
+            // driveStudioRun 一样取目标 Agent 自己绑定的 mcpIds。
+            mcpServers: (target.data.mcpIds || []).map((mid) =>
+              resource(toolContext.ctx, mid, "mcp"),
+            ) as Resource<McpConfig>[],
+            mcpConnections: childConnections,
           };
-          const childTools = compileTools(childToolContext);
 
           let finalStatus: string = "failed";
           let finalError = "";
@@ -1026,6 +1037,9 @@ export function compileTools(
           let toolCallCount = 0;
           let output = "";
           try {
+            // 必须在 try 里：compileAllTools 会建立 MCP 连接，中途抛出时已建立的
+            // 连接要靠外层 finally 关闭（与 driveStudioRun 同一处坑）。
+            const childTools = await compileAllTools(childToolContext);
             const harness = await createHarness(
               toolContext.ctx,
               target,
@@ -1044,6 +1058,10 @@ export function compileTools(
               childToolContext,
             );
             const lane = await harness.lane("main", context);
+            // 限制 D：子运行自己的 call_agent 靠 toolContext.lane 把孙运行的用量
+            // 记到这一层；不设的话孙运行的用量在这里就断了，下面 getStats 读到
+            // 的子运行用量也就不含孙运行，顶层只看得到第一层。
+            childToolContext.lane = lane;
 
             // 问题 1 修复（切换前最后一批修复）：与 server/studio/wiring.ts 的
             // driveStudioRun 同一处坑——AgentHarness.lane("main", ctx) 只在
@@ -1080,6 +1098,22 @@ export function compileTools(
             // 中止。
             cascadeLanes.set(childRunId, lane);
             cascadeParent.set(childRunId, toolContext.runId);
+
+            // 限制 C：子运行此前完全没人订阅事件——看不见它在做什么只是表象，
+            // 更实际的后果是 tool_end 负责把 actions 行推进到终态，子运行里批准
+            // 过的动作会永远停在 approved。必须在 cascadeParent 登记之后：转发
+            // 目标要顺着它找到顶层运行。
+            unsubscribeChild = await subscribeLaneEvents(
+              lane,
+              toolContext.ctx,
+              childRunId,
+              (name) => childToolContext.labels.get(name) ?? name,
+              { runId: rootRunOf(childRunId), agentName: target.name },
+            );
+            emit(toolContext.ctx, toolContext.runId, "subagent_started", {
+              agent: target.name,
+              runId: childRunId,
+            });
 
             const admission = await lane.accept(
               { kind: "prompt", operationId: childRunId, prompt: params.input },
@@ -1223,6 +1257,19 @@ export function compileTools(
 
           return textResult({ agent: target.name, output });
         } finally {
+          unsubscribeChild?.();
+          // 子运行建立的 MCP 连接由这里关闭——AgentHarness 没有运行结束的生命周期
+          // 钩子，见 driveStudioRun 的同一处注释。
+          for (const conn of childConnections) {
+            try {
+              await conn.close();
+            } catch (e) {
+              console.warn(
+                "[call_agent] 关闭子运行的 MCP 连接失败：" +
+                  (e instanceof Error ? e.message : String(e)),
+              );
+            }
+          }
           // 无论子运行成功、失败（fail() 抛出）还是中途异常，都要释放并发槽位——
           // 与顶层运行 driveStudioRun 的 finally 释放会话互斥锁同理，失败路径不
           // 释放会让并发计数只增不减，最终把整个工作空间的运行能力锁死。

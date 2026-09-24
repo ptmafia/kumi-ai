@@ -14,6 +14,7 @@
 // 自动进 liveRuns），迁移到 harness 后必须手动维护，否则就是一次静默的行为倒退。
 import { BACKGROUND_CONTEXT, type AgentLane } from "@earendil-works/pi-agent-core";
 import { forceRejectPendingApprovals } from "./approval";
+import { cascadeParent } from "./run-tree";
 
 export const MAX_CONCURRENT_RUNS = 12;
 
@@ -54,11 +55,8 @@ export function totalRunCount(): number {
  * 生命周期与各自的 lane 完全对应）。 */
 export const cascadeLanes = new Map<string, AgentLane>();
 
-/** 子运行 runId -> 它的父运行 runId，只有 call_agent 派生的子运行才会在这张表里
- * 有记录（tools.ts 负责 set/delete）；顶层运行永远不会作为 key 出现。A→B→C 这样
- * 的多层委派下，C 的父是 B、B 的父是 A，abortRunCascade 靠反查这张表递归实现
- * "从任意一层往下摁停全部还在飞行中的后代"。 */
-export const cascadeParent = new Map<string, string>();
+// cascadeParent（子运行 -> 父运行）定义在 ./run-tree，理由见该文件头部。
+export { cascadeParent };
 
 /**
  * 级联中止：对 runId 自身（如果它此刻还挂着一条 lane）依次做 (1)

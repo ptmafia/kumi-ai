@@ -71,7 +71,19 @@ export async function subscribeLaneEvents(
   // event.toolName`），此前这里一直原样透传 event.toolName（内部原始工具名）。
   // 省略时默认恒等函数，保持加入前的行为不变。
   labelFor: (toolName: string) => string = (toolName) => toolName,
+  // 限制 C：call_agent 子运行订阅时传入。子运行的全部事件照常记在它自己的
+  // runId 下；另外把工具开始/结束转发到顶层运行（前端只订阅那一条流），标签
+  // 前缀子 Agent 名，让人看得出是谁在调用。文本增量与消息不转发——它们会混进
+  // 父 Agent 自己的回复里。
+  forward?: { runId: string; agentName: string },
 ): Promise<() => void> {
+  const forwardTool = (type: string, data: { name: string }) => {
+    if (forward)
+      emit(ctx, forward.runId, type, {
+        ...data,
+        name: `${forward.agentName} · ${data.name}`,
+      });
+  };
   let turnCounter = 0;
   const watch = await lane.watch(BACKGROUND_CONTEXT);
 
@@ -114,11 +126,13 @@ export async function subscribeLaneEvents(
         break;
       }
       case "tool_start": {
-        emit(ctx, runId, "tool_started", {
+        const started = {
           callId: event.toolCallId,
           name: labelFor(event.toolName),
           args: event.args,
-        });
+        };
+        emit(ctx, runId, "tool_started", started);
+        forwardTool("tool_started", started);
         break;
       }
       case "tool_end": {
@@ -153,12 +167,14 @@ export async function subscribeLaneEvents(
           event.toolCallId,
           "approved",
         );
-        emit(ctx, runId, "tool_finished", {
+        const finished = {
           callId: event.toolCallId,
           name: labelFor(event.toolName),
           isError: event.isError,
           result: event.result,
-        });
+        };
+        emit(ctx, runId, "tool_finished", finished);
+        forwardTool("tool_finished", finished);
         break;
       }
       case "compaction_end": {

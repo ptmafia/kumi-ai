@@ -28,7 +28,9 @@ const { compileTools, compileAllTools, toolNeedsApproval } = await import(
   "../server/studio/tools"
 );
 const { createHarness } = await import("../server/studio/harness");
-const { computeActionId } = await import("../server/studio/approval");
+const { computeActionId, decideApproval } = await import(
+  "../server/studio/approval"
+);
 const { subscribeLaneEvents } = await import("../server/studio/events");
 const { openSessionStore } = await import("../server/studio/sessions");
 const { harnessRuns, totalRunCount, MAX_CONCURRENT_RUNS } = await import(
@@ -609,7 +611,14 @@ let fixtureBase = "";
 // 表）。第二轮（已经有 tool 结果）一律回一段可断言的纯文本，格式为
 // `子回复:<最后一条 user 消息的文本>`，用来证明这次调用真的打了一次完整的模型
 // 往返，而不是本地编造的结果。
-const toolCallOnFirstTurn = new Map<string, string>();
+//
+// 值也可以是 { pick, args }：pick 从这次请求带上的工具名里挑一个（MCP 工具名含
+// 资源 id 与哈希，测试里不好直接写死），args 是任意参数——call_agent 多层委派与
+// 子 Agent 调 MCP 工具两个用例需要。
+type FirstTurnCall =
+  | string
+  | { pick: (toolNames: string[]) => string | undefined; args: unknown };
+const toolCallOnFirstTurn = new Map<string, FirstTurnCall>();
 
 before(async () => {
   fixture = createServer(async (req, res) => {
@@ -632,7 +641,14 @@ before(async () => {
             "\n\n",
         );
       res.writeHead(200, { "Content-Type": "text/event-stream" });
-      const behaviorTool = toolCallOnFirstTurn.get(body.model);
+      const behavior = toolCallOnFirstTurn.get(body.model);
+      const offered = (body.tools || []).map((t: any) => t.function?.name);
+      const behaviorTool =
+        typeof behavior === "object" ? behavior.pick(offered) : behavior;
+      const behaviorArgs =
+        typeof behavior === "object"
+          ? JSON.stringify(behavior.args)
+          : '{"query":""}';
       if (behaviorTool && !hasToolResult) {
         chunk({ role: "assistant" });
         chunk({
@@ -641,7 +657,7 @@ before(async () => {
               index: 0,
               id: "call_fixture_1",
               type: "function",
-              function: { name: behaviorTool, arguments: '{"query":""}' },
+              function: { name: behaviorTool, arguments: behaviorArgs },
             },
           ],
         });
@@ -3142,4 +3158,189 @@ test("create_artifact 的说明必须写明什么时候不要用它", () => {
     /不要|不得|不用/,
     "描述里必须含有明确的『什么时候不要调用』",
   );
+});
+
+// ============================================================
+// 限制 B / D：call_agent 的子运行此前 mcpServers 写死为 []、childToolContext 不带
+// lane。前者让子 Agent 静默失去全部 MCP 工具（没有任何报错，工具在它眼里根本
+// 不存在）；后者让孙运行的用量在子运行那一层就断了，顶层只看得到第一层的用量。
+// ============================================================
+
+test("call_agent 的子 Agent 能用自己绑定的 MCP 工具（限制 B）", async () => {
+  const mcp = makeMcpResource(["fixture_echo"], { approval: false });
+  const childProvider = await makeRealProvider();
+  toolCallOnFirstTurn.set(childProvider.data.model, {
+    pick: (names) => names.find((n) => n.startsWith("mcp_")),
+    args: { message: "来自子 Agent" },
+  });
+  const child = makeRealAgent(childProvider.id, "MCP子_" + id("run"), {
+    mcpIds: [mcp.id],
+  });
+  const parent = makeRealAgent((await makeRealProvider()).id, "MCP父_" + id("run"), {
+    subAgentIds: [child.id],
+  });
+  const tc = makeChainToolContext(parent, [parent.id], 0);
+  const tool = compileTools(tc).find((t) => t.name === "call_agent")!;
+  const before = mcpToolCalls.length;
+  await tool.execute(
+    "tc-cg-mcp",
+    { name: child.name, input: "用 MCP 回显一下" },
+    () => {},
+    tc,
+    invocationStub,
+    chordContext,
+  );
+  const calls = mcpToolCalls.slice(before);
+  assert.equal(calls.length, 1, "子 Agent 应当真的调用了一次 MCP 工具");
+  assert.equal(calls[0].arguments.message, "来自子 Agent");
+  const childRun = db
+    .prepare(
+      "SELECT r.* FROM runs r JOIN sessions s ON s.id=r.sessionId WHERE s.agentId=?",
+    )
+    .get(child.id) as any;
+  assert.equal(childRun.status, "completed");
+  assert.equal(childRun.toolCalls, 1);
+});
+
+test("三层委派 A→B→C 时孙运行的用量一路上卷到顶层（限制 D）", async () => {
+  const providerC = await makeRealProvider();
+  const c = makeRealAgent(providerC.id, "孙_" + id("run"));
+  const providerB = await makeRealProvider();
+  toolCallOnFirstTurn.set(providerB.data.model, {
+    pick: (names) => names.find((n) => n === "call_agent"),
+    args: { name: c.name, input: "孙任务" },
+  });
+  const b = makeRealAgent(providerB.id, "子_" + id("run"), {
+    subAgentIds: [c.id],
+  });
+  const a = makeRealAgent((await makeRealProvider()).id, "父_" + id("run"), {
+    subAgentIds: [b.id],
+  });
+  const aTc = makeChainToolContext(a, [a.id], 0);
+  const aLane = await (await createHarness(ctx, a, aTc.sessionId)).lane(
+    "main",
+    chordContext,
+  );
+  const tc: StudioToolContext = { ...aTc, lane: aLane };
+  const tool = compileTools(tc).find((t) => t.name === "call_agent")!;
+  await tool.execute(
+    "tc-cg-nested",
+    { name: b.name, input: "子任务" },
+    () => {},
+    tc,
+    invocationStub,
+    chordContext,
+  );
+  // fixture 每次模型往返固定报 7/3。B 跑了两轮（发 call_agent、拿结果后作答），
+  // C 跑一轮：B 自己 14/6，加上 C 的 7/3 才是 21/9。缺了上卷就停在 14/6。
+  const stats = await (
+    await openSessionStore(ctx, aTc.sessionId)
+  ).getStats(chordContext);
+  assert.deepEqual(
+    { input: stats.usage.input, output: stats.usage.output },
+    { input: 21, output: 9 },
+  );
+});
+
+// ============================================================
+// 限制 C：子运行的事件此前完全没人订阅。直接后果不止"看不见子 Agent 在做什么"：
+// approval_required 只发在子 runId 上，而前端只订阅顶层 runId，子运行里任何需要
+// 审批的工具都会干等到超时被拒；tool_end 负责把 actions 行推进到终态，也没人触发。
+// ============================================================
+
+async function waitForEvent(runId: string, type: string) {
+  for (let n = 0; n < 300; n++) {
+    const row = db
+      .prepare("SELECT * FROM events WHERE runId=? AND type=? ORDER BY id LIMIT 1")
+      .get(runId, type) as any;
+    if (row) return { ...row, data: JSON.parse(row.data) };
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  assert.fail(`等不到 ${runId} 上的 ${type} 事件`);
+}
+
+test("子运行的审批出现在顶层运行的事件流上，批准后子 Agent 继续执行（限制 C）", async () => {
+  const mcp = makeMcpResource(["fixture_echo"], { approval: true });
+  const childProvider = await makeRealProvider();
+  toolCallOnFirstTurn.set(childProvider.data.model, {
+    pick: (names) => names.find((n) => n.startsWith("mcp_")),
+    args: { message: "要审批的调用" },
+  });
+  // 审批超时调短：修复前审批永远到不了人手里，不调短的话失败路径要干等 300 秒。
+  const child = makeRealAgent(childProvider.id, "审批子_" + id("run"), {
+    mcpIds: [mcp.id],
+    approvalTimeoutSeconds: 4,
+  });
+  const parent = makeRealAgent((await makeRealProvider()).id, "审批父_" + id("run"), {
+    subAgentIds: [child.id],
+  });
+  const tc = makeChainToolContext(parent, [parent.id], 0);
+  const tool = compileTools(tc).find((t) => t.name === "call_agent")!;
+  const before = mcpToolCalls.length;
+  const running = tool.execute(
+    "tc-cg-approval",
+    { name: child.name, input: "需要审批" },
+    () => {},
+    tc,
+    invocationStub,
+    chordContext,
+  );
+
+  const required = await waitForEvent(tc.runId, "approval_required");
+  assert.equal(mcpToolCalls.length, before, "批准之前不应执行");
+  decideApproval(ctx, required.data.actionId, true);
+  await running;
+
+  assert.equal(mcpToolCalls.length - before, 1, "批准后子 Agent 应真的调用了 MCP 工具");
+  await waitForEvent(tc.runId, "approval_decided");
+  const action = db
+    .prepare("SELECT status FROM actions WHERE id=?")
+    .get(required.data.actionId) as any;
+  assert.equal(action.status, "completed", "执行完的动作应推进到终态，而不是停在 approved");
+});
+
+test("子运行的工具调用转发到顶层，文本与消息不转发（限制 C）", async () => {
+  const mcp = makeMcpResource(["fixture_echo"], { approval: false });
+  const childProvider = await makeRealProvider();
+  toolCallOnFirstTurn.set(childProvider.data.model, {
+    pick: (names) => names.find((n) => n.startsWith("mcp_")),
+    args: { message: "可见性" },
+  });
+  const child = makeRealAgent(childProvider.id, "可见子_" + id("run"), {
+    mcpIds: [mcp.id],
+  });
+  const parent = makeRealAgent((await makeRealProvider()).id, "可见父_" + id("run"), {
+    subAgentIds: [child.id],
+  });
+  const tc = makeChainToolContext(parent, [parent.id], 0);
+  const tool = compileTools(tc).find((t) => t.name === "call_agent")!;
+  await tool.execute(
+    "tc-cg-visible",
+    { name: child.name, input: "看得见吗" },
+    () => {},
+    tc,
+    invocationStub,
+    chordContext,
+  );
+  const types = (runId: string) =>
+    (
+      db.prepare("SELECT type,data FROM events WHERE runId=?").all(runId) as any[]
+    ).map((e) => ({ type: e.type, data: JSON.parse(e.data) }));
+
+  const onParent = types(tc.runId);
+  const started = onParent.filter((e) => e.type === "tool_started");
+  assert.equal(started.length, 1, "子 Agent 的工具调用应出现在顶层");
+  assert.ok(started[0].data.name.includes(child.name), "标签应注明是哪个子 Agent");
+  assert.ok(onParent.some((e) => e.type === "tool_finished"));
+  for (const t of ["text_delta", "message_saved", "assistant_started"])
+    assert.ok(
+      !onParent.some((e) => e.type === t),
+      `子 Agent 的 ${t} 不能混进父运行的事件流`,
+    );
+
+  const started2 = onParent.find((e) => e.type === "subagent_started");
+  assert.ok(started2, "父运行应收到 subagent_started，带上子 runId");
+  const onChild = types(started2!.data.runId).map((e) => e.type);
+  for (const t of ["tool_started", "tool_finished", "message_saved"])
+    assert.ok(onChild.includes(t), `子运行自己的 ${t} 应记在子 runId 下`);
 });

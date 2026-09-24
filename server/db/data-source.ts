@@ -1,5 +1,7 @@
 import "reflect-metadata";
-import { DataSource, type EntityManager, type EntitySchema, type ObjectLiteral, type Repository } from "typeorm";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { DataSource, type EntityManager, type EntitySchema, type ObjectLiteral,
+  type QueryRunner, type Repository } from "typeorm";
 import { mkdirSync, chmodSync, existsSync, rmSync, renameSync } from "node:fs";
 import { dirname } from "node:path";
 import { resolveDbConfig, preSeqBackupPath } from "./config.ts";
@@ -9,6 +11,48 @@ import { MessageAuditSeq1758000001000 } from "./migrations/1758000001000-Message
 
 let ds: DataSource | null = null;
 let initializing: Promise<DataSource> | null = null;
+
+/**
+ * 当前异步上下文所在的事务。manager 在 ds.transaction() 回调里才拿到，
+ * 所以先建 ctx、进 ALS，再在回调里回填——BEGIN 发出时 ALS 里已经有 ctx，
+ * sqlite 的语句锁才能认出 BEGIN 属于持锁事务。
+ * active 在事务落定后置 false：事务体里漏出去的 fire-and-forget 回调仍会继承
+ * 这个 ctx，不能让它在事务结束后还被当成"事务内"（绕过锁、用已结束的 manager）。
+ */
+type TxCtx = { manager: EntityManager | null; holdsSqliteLock: boolean; active: boolean };
+const txContext = new AsyncLocalStorage<TxCtx>();
+
+/** sqlite 进程内互斥锁：一条 promise 链。尾巴吞掉 rejection，前一个失败不影响后一个。 */
+let sqliteTail: Promise<unknown> = Promise.resolve();
+function withSqliteLock<T>(fn: () => Promise<T>): Promise<T> {
+  const run = sqliteTail.then(() => fn());
+  sqliteTail = run.then(() => undefined, () => undefined);
+  return run;
+}
+
+const isSqlite = (s: DataSource) => s.options.type === "better-sqlite3";
+const liveCtx = () => { const c = txContext.getStore(); return c?.active ? c : undefined; };
+
+/**
+ * sqlite 专有：把单例 queryRunner 的 query() 包一层，让事务外的单条语句也排进
+ * 同一把锁。better-sqlite3 驱动全进程只有一个 queryRunner（BetterSqlite3Driver
+ * createQueryRunner 的 `??=`），Repository / QueryBuilder / ds.query / 事务的
+ * BEGIN/COMMIT 最终都调它的 query()——这是唯一收口点。
+ * 调用方处在持锁事务的 ALS 上下文里 → 直通；否则为这一条语句单独取锁。
+ * 单条语句执行期间也进一个 holdsSqliteLock 的 ctx，防止 TypeORM 内部在 query()
+ * 里再调 this.query()（如 loadTableRecords）时自己等自己。
+ */
+function installSqliteStatementLock(source: DataSource): void {
+  const qr = source.createQueryRunner();
+  if (qr !== source.createQueryRunner())
+    throw new Error("better-sqlite3 驱动不再复用单个 queryRunner，sqlite 串行化的前提失效，请复核 data-source.ts");
+  const original = qr.query.bind(qr) as QueryRunner["query"];
+  qr.query = ((...args: Parameters<QueryRunner["query"]>) => {
+    if (liveCtx()?.holdsSqliteLock) return original(...args);
+    return withSqliteLock(() =>
+      txContext.run({ manager: null, holdsSqliteLock: true, active: true }, () => original(...args)));
+  }) as QueryRunner["query"];
+}
 
 /**
  * 幂等初始化。并发调用共享同一个 Promise，避免重复建连接——这不仅是为了不重复
@@ -83,6 +127,9 @@ export async function initDb(opts: { dropSchema?: boolean } = {}): Promise<DataS
         }
       }
       await source.runMigrations();
+      // 迁移期间 ds 尚未发布，不可能有并发访问；迁移本身不走 tx()，所以拦截装在
+      // runMigrations() 之后、发布 ds 之前（Task 4B）。
+      if (cfg.type === "better-sqlite3") installSqliteStatementLock(source);
       ds = source;
       initializing = null;
       return source;
@@ -127,16 +174,30 @@ export function getDataSource(): DataSource {
 }
 
 export function repo<T extends ObjectLiteral>(schema: EntitySchema<T>): Repository<T> {
-  return getDataSource().getRepository(schema);
+  return (liveCtx()?.manager ?? getDataSource().manager).getRepository(schema);
 }
 
 /**
- * 事务。注意与旧的同步 transaction() 有语义差别：同步版执行期间事件循环整个被
- * 阻塞，块内语句无法与其他请求交错；async 版每个 await 都是调度点，只剩数据库
- * 自身的隔离级别兜底。check-then-act 模式必须另行加固（spec §6.3、本计划 Task 9）。
+ * 事务。与旧的同步 transaction() 有语义差别：async 版每个 await 都是调度点。
+ * - 块内的 repo() 经 ALS 自动落进本事务（不必显式用参数 m）。
+ * - 嵌套调用直接加入外层事务，不开 SAVEPOINT：内层抛错会让整个外层回滚。
+ * - sqlite：整个事务持有进程内互斥锁，事务外的语句也排同一把锁（见
+ *   installSqliteStatementLock），所以事务体内禁止 await 任何非数据库操作
+ *   （Global Constraints）。pg/mysql：由数据库自身隔离级别兜底。
+ * check-then-act 仍须另行加固（spec §6.3、本计划 Task 9）。
  */
 export function tx<T>(fn: (m: EntityManager) => Promise<T>): Promise<T> {
-  return getDataSource().transaction(fn);
+  const outer = liveCtx();
+  if (outer?.manager) return fn(outer.manager);
+  const source = getDataSource();
+  const needLock = isSqlite(source) && !outer?.holdsSqliteLock;
+  const run = () => {
+    const ctx: TxCtx = { manager: null, holdsSqliteLock: isSqlite(source), active: true };
+    return txContext
+      .run(ctx, () => source.transaction((m) => { ctx.manager = m; return fn(m); }))
+      .finally(() => { ctx.active = false; });
+  };
+  return needLock ? withSqliteLock(run) : run();
 }
 
 // 三方言的驱动错误形状不同，且 TypeORM 的 QueryFailedError 会把原始驱动错误包在

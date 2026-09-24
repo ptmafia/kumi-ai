@@ -1,6 +1,6 @@
 import "reflect-metadata";
 import { DataSource, type EntityManager, type EntitySchema, type ObjectLiteral, type Repository } from "typeorm";
-import { mkdirSync, chmodSync, existsSync, statSync, rmSync } from "node:fs";
+import { mkdirSync, chmodSync, existsSync, rmSync, renameSync } from "node:fs";
 import { dirname } from "node:path";
 import { resolveDbConfig, preSeqBackupPath } from "./config.ts";
 import { buildEntities } from "./entities.ts";
@@ -60,13 +60,22 @@ export async function initDb(opts: { dropSchema?: boolean } = {}): Promise<DataS
         // 事务时执行；没有待跑迁移的库完全跳过，既不备份也不 checkpoint。
         if (await source.showMigrations()) {
           const bak = preSeqBackupPath(cfg.database);
+          // 备份轮换必须是原子的（2026-09-24 review round 2, finding 1）：
+          // 先 VACUUM INTO 到同目录下的临时文件，只有整个 VACUUM INTO 成功了
+          // 才 renameSync 原地替换旧备份——同一文件系统内的 rename 是原子操作，
+          // 不会出现"旧备份已经被删、新备份还没写完"这种两头都没有效备份的
+          // 中间状态。VACUUM INTO 半路失败或者进程在这中间被杀掉，旧备份都
+          // 原封不动。
+          const tmp = `${bak}.tmp`;
           try {
-            // 目标文件已存在时 VACUUM INTO 会直接报错拒绝覆盖；这里只清掉"是
-            // 普通文件"的旧备份（比如上一轮迁移留下的），不动其他情况（比如
-            // 被占用/是目录），那种情况就应该让下面的 VACUUM INTO 原样失败。
-            if (existsSync(bak) && statSync(bak).isFile()) rmSync(bak);
-            await source.query(`VACUUM INTO '${bak.replace(/'/g, "''")}'`);
+            // tmp 只是一次性中间产物、不是权威备份，可以放心覆盖：清掉上一次
+            // 失败/崩溃残留的同名文件，VACUUM INTO 遇到已存在的目标文件会
+            // 直接报错。
+            if (existsSync(tmp)) rmSync(tmp);
+            await source.query(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`);
+            renameSync(tmp, bak);
           } catch (e) {
+            try { if (existsSync(tmp)) rmSync(tmp); } catch {}
             throw new Error(
               `sqlite 迁移前备份失败（${bak}），拒绝在没有备份的前提下迁移：${(e as Error).message}`,
             );
@@ -83,8 +92,23 @@ export async function initDb(opts: { dropSchema?: boolean } = {}): Promise<DataS
       // initializing;`，永远重放同一个错误，即便起因已经排除也没法重试
       // （review finding 2）。已经建立的连接也要关掉，否则每次失败重试都会
       // 再泄漏一个连接。
+      //
+      // 顺序很重要（2026-09-24 review round 2, finding 2）：必须先把这个失败
+      // 的连接销毁完，再清空 initializing。如果先清空 initializing 再
+      // await destroy()，中间有一个窗口期——一次并发的 initDb() 调用会看到
+      // initializing 已经是 null，从而在这个失败的连接还没销毁完的时候就去
+      // 新建一个连接（pg/mysql 上是真实存在的竞态：两个连接同时抢着操作同一份
+      // migrations 表）。destroy() 本身失败要吞掉（只记日志），不能让它盖过
+      // 原始错误——调用方真正需要看到的是"迁移前置检查为什么失败"，不是
+      // "关闭连接又失败了一次"。
+      if (source.isInitialized) {
+        try {
+          await source.destroy();
+        } catch (destroyErr) {
+          console.error("[db] initDb 失败后清理连接也失败（不影响原始错误上抛）：", destroyErr);
+        }
+      }
       initializing = null;
-      if (source.isInitialized) await source.destroy();
       throw e;
     }
   })();

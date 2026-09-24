@@ -366,6 +366,9 @@ test("entry_added 只转发，不再往 messages 表插行", async () => {
   const stop = await subscribeLaneEvents(lane, ctx, runId);
   await lane.prompt("你好", undefined, BACKGROUND_CONTEXT);
   await stop();
+  // 事件层的写入按 runId 异步排队：先等它们落库再数，否则"事件层偷偷插了 messages
+  // 行"这种回归可能在计数之后才落库、漏检
+  await (await import("../server/runtime.ts")).eventsFlushed(runId);
   const after_ = await countRows("messages");
   assert.equal(
     after_,

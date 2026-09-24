@@ -360,9 +360,11 @@ pg 用**本项目自己的容器与端口**：5432 上跑的是别的项目的�
 docker ps --format '{{.Names}}' | grep -qx pi-studio-pg || \
   docker run -d --name pi-studio-pg -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=studio \
     -p 5433:5432 postgres:16-alpine
-DB_SMOKE=1 DATABASE_URL="postgres://postgres:postgres@127.0.0.1:5433/studio" npx tsx --test tests/db-tx.test.ts
-DB_SMOKE=1 DATABASE_URL="mysql://root:studio@127.0.0.1:3307/studio" npx tsx --test tests/db-tx.test.ts
+TEST_DB=pg DB_SMOKE=1 npx tsx --test tests/db-tx.test.ts      # 127.0.0.1:5433（pi-studio-pg）
+TEST_DB=mysql DB_SMOKE=1 npx tsx --test tests/db-tx.test.ts   # 127.0.0.1:3307（pi-studio-mysql）
 ```
+
+> （2026-09-24 Task 12 修正）冒烟改为经 `tests/helpers/db.ts` 的 `TEST_DB` 选方言，默认连 5433 / 3307，可用 `TEST_PG_URL` / `TEST_MYSQL_URL` 覆盖。旧写法 `DB_SMOKE=1 DATABASE_URL=… npx tsx --test …`（不设 `TEST_DB`）现在会被夹具拒绝执行——否则它会静默跑 sqlite 并报绿。
 Expected: 两者全绿。**第二条（全局 `repo()` 写入后回滚）是 F1 的真正验证**，它在 sqlite 上测不出来；这里任何一方失败都说明 ALS 没有把 manager 带进事务体，停下排查。
 
 - [ ] **Step 6: 提交**
@@ -616,7 +618,7 @@ npx --yes pnpm@11.25.0 add -D @types/better-sqlite3 @types/pg
 
 - [ ] **Step 2: 起 mysql 容器**
 
-宿主已有 `postgres:16-alpine`（5432）与 `redis:7-alpine`（6379），缺 mysql。用 3307 避开可能存在的本机 mysql：
+宿主已有 `postgres:16-alpine`（5432，属于别的项目，禁止连接；本项目 pg 冒烟用 Task 4B 建的 5433 `pi-studio-pg`）与 `redis:7-alpine`（6379），缺 mysql。用 3307 避开可能存在的本机 mysql：
 
 ```bash
 docker run -d --name pi-studio-mysql \
@@ -704,7 +706,7 @@ try {
 
 ```bash
 npx tsx scripts/verify-column-types.ts "mysql://root:studio@127.0.0.1:3307/studio"
-npx tsx scripts/verify-column-types.ts "postgres://postgres:postgres@127.0.0.1:5432/studio"
+npx tsx scripts/verify-column-types.ts "postgres://postgres:postgres@127.0.0.1:5433/studio"   # （2026-09-24 Task 12 修正）原为 5432，属于别的项目，禁止连接；改连本项目 pi-studio-pg
 ```
 
 **预期**：mysql 下 `plain` 落成 `text`、100KB 往返**被截断**（或 insert 直接报错），`big` 落成 `longtext`、往返完整。
@@ -1652,12 +1654,14 @@ Expected: 两个文件全绿
 
 ```bash
 npx tsx --test tests/db-data-source.test.ts   # 默认 sqlite，不需要 DB_SMOKE
-DB_SMOKE=1 DATABASE_URL="postgres://postgres:postgres@127.0.0.1:5432/studio" npx tsx --test tests/db-data-source.test.ts
-DB_SMOKE=1 DATABASE_URL="mysql://root:studio@127.0.0.1:3307/studio" npx tsx --test tests/db-data-source.test.ts
+TEST_DB=pg DB_SMOKE=1 npx tsx --test tests/db-data-source.test.ts      # 127.0.0.1:5433（pi-studio-pg）
+TEST_DB=mysql DB_SMOKE=1 npx tsx --test tests/db-data-source.test.ts   # 127.0.0.1:3307（pi-studio-mysql）
 ```
+
+> （2026-09-24 Task 12 修正）原写法 `DB_SMOKE=1 DATABASE_URL=…:5432…` 已作废：5432 属于别的项目，禁止连接（Ruling R）；方言改由 `TEST_DB` 选择，只设 `DATABASE_URL` 不设 `TEST_DB` 会被夹具拒绝执行。
 Expected: 三者均绿。**若 mysql 报索引或列长度错误，回 Task 3 修 `length`，不要在 migration 里打补丁绕过。**
 
-> `DB_SMOKE=1` 是显式确认：本文件对外部传入的 `DATABASE_URL` 会执行
+> `DB_SMOKE=1` 是显式确认：本文件对目标库（现经 `TEST_DB` 选择，见上）会执行
 > `dropSchema`，仅凭 `DATABASE_URL` 存在就清库是个坑——本地 shell 里若导出过
 > `DATABASE_URL`（哪怕指向别的项目），裸跑 `npm test` 就会在不知情的情况下
 > 清空那个库。缺这个 flag 时文件直接拒绝执行，不会静默清库或半途失败。

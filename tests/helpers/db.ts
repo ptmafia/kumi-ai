@@ -15,8 +15,29 @@ export function testDialect(): "sqlite" | "pg" | "mysql" {
   throw new Error(`TEST_DB 只支持 sqlite | pg | mysql，收到 ${kind}`);
 }
 
+/** DATABASE_URL 的 scheme 对应的测试方言；file: / 未设置 → sqlite；认不出返回 null。 */
+function dialectOfUrl(url: string | undefined): "sqlite" | "pg" | "mysql" | null {
+  if (!url || url.startsWith("file:")) return "sqlite";
+  if (/^postgres(ql)?:/.test(url)) return "pg";
+  if (url.startsWith("mysql:")) return "mysql";
+  return null;
+}
+
 export function testDbUrl(): string | undefined {
   const kind = testDialect();
+  // 旧的冒烟写法（`DB_SMOKE=1 DATABASE_URL=postgres://… npx tsx --test …`）不设 TEST_DB。
+  // 这时若静默删掉 DATABASE_URL 改跑 sqlite，会得到一份"pg 冒烟全绿"的假报告——
+  // 拒绝执行，而不是回退 sqlite。TEST_DB 与 DATABASE_URL 的 scheme 不一致同样拒绝。
+  // DATABASE_URL 未设置时不检查：方言完全由 TEST_DB 决定。
+  const envUrl = process.env.DATABASE_URL;
+  const envKind = dialectOfUrl(envUrl);
+  if (envUrl && envKind !== kind)
+    throw new Error(
+      `测试方言由 TEST_DB 选择（当前 ${process.env.TEST_DB ? `TEST_DB=${process.env.TEST_DB}` : "未设置，即 sqlite"}），` +
+        `但环境里的 DATABASE_URL 指向 ${envKind ?? "无法识别的数据库"}（${envUrl}）。为避免把 sqlite 的结果误当成 ` +
+        `pg/mysql 冒烟，拒绝执行。跑 pg/mysql 请改用：TEST_DB=pg DB_SMOKE=1 …（或 TEST_DB=mysql），` +
+        `目标库用 TEST_PG_URL / TEST_MYSQL_URL 覆盖；只跑 sqlite 请 unset DATABASE_URL。`,
+    );
   if (kind === "sqlite") return undefined;
   // 与 tests/db-data-source.test.ts 同一道闸：共享库会被 dropSchema，必须显式确认
   if (process.env.DB_SMOKE !== "1")
@@ -34,6 +55,7 @@ export async function setupTestDb(label: string): Promise<void> {
   process.env.DATA_DIR = createdDataDir = mkdtempSync(join(tmpdir(), `pi-studio-${label}-`));
   const url = testDbUrl();
   if (url) process.env.DATABASE_URL = url;
+  // sqlite：testDbUrl 已保证 DATABASE_URL 未设置或是 file:，删掉它让 sqlite 落进临时 DATA_DIR
   else delete process.env.DATABASE_URL;
   const { initDb } = await import("../../server/db/data-source.ts");
   // initDb 内部已 runMigrations()，不再重复调用。共享库每次跑前清空，sqlite 用新临时目录

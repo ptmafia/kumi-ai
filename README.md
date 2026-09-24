@@ -1,6 +1,6 @@
 # Pi Studio · 本地多工作空间 Agent 工作台
 
-基于 **Pi Core Agent SDK** 的可运行项目。包含中文管理界面、Node.js API 服务和本地 SQLite 数据库。适合用来验证 Martech Agent 产品，以及继续开发自己的多租户系统。
+基于 **Pi Core Agent SDK** 的可运行项目。包含中文管理界面、Node.js API 服务和持久层（默认本地 SQLite 数据库，通过 `DATABASE_URL` 可切换到 PostgreSQL 或 MySQL，见 [docs/DATABASE.md](docs/DATABASE.md)）。适合用来验证 Martech Agent 产品，以及继续开发自己的多租户系统。
 
 ## 1. 本地启动
 
@@ -50,7 +50,7 @@ npm run dev
 | 上下文管理   | 用 Pi Core 的 token 估算判断阈值；超限时把早前对话压成滚动摘要保留在系统提示词，而不是直接丢弃                                                                    |
 | 模型能力     | 提示词缓存（短期/长期）；失败重试；统一推理档位（off→max，跨 OpenAI 与 Anthropic）；模型能力声明（推理、图片）                                                    |
 | 工作空间     | 登录后创建与切换；所有者、编辑者、查看者；服务端成员校验；资源和文件按工作空间隔离                                                                                |
-| 本地持久化   | SQLite；Skill 文件；模型与连接密钥加密；运行事件和工具操作记录；资源版本历史与回滚；操作审计                                                                      |
+| 本地持久化   | 默认 SQLite，可通过 `DATABASE_URL` 切换 PostgreSQL / MySQL；Skill 文件；模型与连接密钥加密；运行事件和工具操作记录；资源版本历史与回滚；操作审计                    |
 
 「就绪 / 草稿」是 Agent 的管理标签；草稿也可以试运行。模型 token 计数来自上游 usage；本项目不计算模型费用。
 
@@ -139,11 +139,11 @@ PRIVATE_INTEGRATION_HOSTS=localhost,127.0.0.1
 
 运行数据保存在 `data/`（可通过 `DATA_DIR` 修改）：
 
-- `studio.sqlite` 及其 WAL 文件：账户、工作空间、Agent、会话、记忆、运行与操作记录。
+- `studio.sqlite` 及其 WAL 文件：账户、工作空间、Agent、会话、记忆、运行与操作记录（默认持久层；配置 `DATABASE_URL` 后改为连接 PostgreSQL 或 MySQL，此时本机不再生成这些文件，配置说明见 [docs/DATABASE.md](docs/DATABASE.md)）。
 - `.encryption-key`：本机生成的主密钥，用于 AES-256-GCM 加密模型和连接凭证。
 - `skills/`：按工作空间和技能 ID 保存的技能包文件。
 
-**先停止服务，再备份整个数据目录，包括主密钥。** 恢复时也恢复整个目录。主密钥丢失后，已保存的 API Key 无法解密。磁盘整体保护仍由你的操作系统负责；消息、提示词、工具输入输出并未全盘加密。
+**先停止服务，再备份整个数据目录，包括主密钥。** 恢复时也恢复整个目录。主密钥丢失后，已保存的 API Key 无法解密。磁盘整体保护仍由你的操作系统负责；消息、提示词、工具输入输出并未全盘加密。启动时会自动执行数据库迁移；sqlite 下如果检测到待执行的迁移，会先用 `VACUUM INTO` 生成一份迁移前的完整备份（`studio.sqlite.pre-seq.bak`），详见 [docs/DATABASE.md](docs/DATABASE.md)。
 
 默认关闭开放注册。所有者可以在设置中创建或添加成员；已有用户加入工作空间时不会修改其原有密码。所有工作空间成员可读取本空间资源与历史，编辑者可构建和运行 Agent，只有所有者可管理模型凭证、连接和成员。
 
@@ -171,7 +171,8 @@ npm run smoke
 | `server/skills.ts`  | Agent Skills 解析、ZIP 校验、文件读写          |
 | `server/mcp.ts`     | MCP 官方客户端接入                             |
 | `server/api.ts`     | API 路由与权限检查                             |
-| `server/store.ts`   | SQLite 模型、租户查询、加密                    |
+| `server/store.ts`   | 数据模型、租户查询、加密                       |
+| `server/db/`        | TypeORM 数据源、实体、迁移（sqlite/postgres/mysql，见 [docs/DATABASE.md](docs/DATABASE.md)） |
 | `server/network.ts` | 外部请求、地址检查、DNS 绑定                   |
 | `tests/`            | 集成测试                                       |
 | `docs/`             | 架构、API 与脚本执行服务约定                   |
@@ -184,7 +185,7 @@ Pi Core 负责模型与工具循环；本项目补上了工作空间、身份、
 
 正式 SaaS 仍需要按业务补齐：你的 SSO / 租户身份映射、密钥托管、队列与独立 Worker、每租户 token 配额与熔断、持久化的跨实例锁、审计保留与导出策略、数据保留策略及监控。工作空间当前属于应用层隔离，不是进程或容器隔离。运行状态放在内存 `liveRuns`，重启会中断进行中的运行与待批审批。记忆使用文本和关键词检索；尚未实现向量库或 RAG 知识库。评测（数据集、回归对比）尚未实现。图片输入已有模型能力开关，但前端上传链路尚未接通。Pi Core 的 telemetry、跨会话搜索与 harness 内置工具集仍未接入。大量历史记录需要分页和上下文预算改进。
 
-架构说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。API 概览见 [docs/API.md](docs/API.md)。
+架构说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。API 概览见 [docs/API.md](docs/API.md)。数据库配置与三方言细节见 [docs/DATABASE.md](docs/DATABASE.md)。
 
 ## 10. 版本与参考
 

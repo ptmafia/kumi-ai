@@ -5,7 +5,7 @@
 ```mermaid
 flowchart TD
   UI[React 管理与会话界面] --> API[Node API 与身份校验]
-  API --> DB[SQLite 与技能文件]
+  API --> DB[数据库（默认 SQLite，可选 Postgres/MySQL）与技能文件]
   API --> Runtime[Pi Core Agent 运行器]
   Runtime --> Model[Pi AI 模型适配]
   Runtime --> Tools[受控工具与确认记录]
@@ -35,7 +35,7 @@ flowchart TD
 6. 需要确认的工具先写操作记录，再暂停等待。确认后重新校验用户、Agent 绑定和连接配置，才发出实际请求。
 7. 完成、失败、达到限制或取消后写最终状态、清除会话锁并关闭 MCP 客户端。
 
-模型上下文会按完整用户轮次移除较早历史，原始会话仍在 SQLite；这是近似字符预算，不是 token 精确计数或自动摘要。当前提示词与已加载 Skill 大小需要合理控制。
+模型上下文会按完整用户轮次移除较早历史，原始会话仍在数据库；这是近似字符预算，不是 token 精确计数或自动摘要。当前提示词与已加载 Skill 大小需要合理控制。
 
 ## Agent Skills
 
@@ -63,4 +63,4 @@ Skill 元数据先进入提示词，正文通过 load_skill 按需加载，引�
 | actions                  | 工具参数、确认状态、执行结果               |
 | data/skills              | 原始技能包文件                             |
 
-所有持久化数据共享本地 SQLite 文件和同一进程。迁移到正式 SaaS 时，应将身份 Context 接入现有系统，并让数据层、密钥层和执行层分别遵守现有租户边界。
+默认所有持久化数据共享本地 SQLite 文件和同一进程；持久层基于 TypeORM（`server/db/`），设置 `DATABASE_URL` 可切换到 PostgreSQL 或 MySQL 而不改代码，方言判定与已知差异见 [DATABASE.md](DATABASE.md)。迁移到正式 SaaS 时，应将身份 Context 接入现有系统，并让数据层、密钥层和执行层分别遵守现有租户边界。

@@ -17,8 +17,9 @@ import type {
   ThinkingLevel,
 } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
+import { repo } from "./db/data-source.ts";
+import { Events, Runs, Messages } from "./db/entities.ts";
 import {
-  db,
   resource,
   resources,
   resourceSecret,
@@ -65,10 +66,53 @@ const textResult = (value: any) => ({
   ],
   details: {},
 });
-export function emit(ctx: Context, runId: string, type: string, data: any) {
-  db.prepare(
-    "INSERT INTO events(workspaceId,runId,type,data,createdAt) VALUES(?,?,?,?,?)",
-  ).run(ctx.workspaceId, runId, type, JSON.stringify(data), now());
+// pg/mysql 连接池下，fire-and-forget 的并发 INSERT 提交顺序不等于 id 顺序，
+// api.ts 的 `id > ?` 游标会永久跳过晚提交的小 id。同一 runId 的事件排成一条
+// 链串行写入，保证提交顺序与 id 顺序一致。跨 runId 仍并行。
+// 同步签名不变：多数调用方在同步的事件订阅回调里，没法 await。
+const emitChains = new Map<string, Promise<void>>();
+/**
+ * 把一次写入排进某个 runId 的事件链：与该运行的 emit() 严格按调用顺序落库，
+ * 失败只记日志、不打断链条。供同步事件回调里必须与事件保持先后顺序的写入使用
+ * （events.ts 的 tool_end 先推进 actions 终态、再发 tool_finished）。
+ */
+export function enqueueRunWrite(
+  runId: string,
+  label: string,
+  write: () => Promise<unknown>,
+): void {
+  const prev = emitChains.get(runId) ?? Promise.resolve();
+  const next = prev.then(write).then(
+    () => undefined,
+    (e) => {
+      console.error("[emit] 事件写入失败", runId, label, e);
+    },
+  );
+  emitChains.set(runId, next);
+  void next.finally(() => {
+    if (emitChains.get(runId) === next) emitChains.delete(runId);
+  });
+}
+export function emit(ctx: Context, runId: string, type: string, data: any): void {
+  // JSON.stringify 与 createdAt 在调用时就地求值：与原先同步写入时一致，
+  // 不受之后调用方修改 data 对象或排队延迟影响。
+  const row = {
+    workspaceId: ctx.workspaceId,
+    runId,
+    type,
+    data: JSON.stringify(data),
+    createdAt: now(),
+  };
+  enqueueRunWrite(runId, type, () => repo(Events).insert(row));
+}
+/** 等某个 runId 当前已提交的事件全部落库。测试在 emit 之后立即读 events 表时用。 */
+export function eventsFlushed(runId: string): Promise<void> {
+  return emitChains.get(runId) ?? Promise.resolve();
+}
+/** 等所有运行当前已排队的事件写入全部落库。停机关库前用（server/index.ts），
+ * 否则进程退出时队列里还没落库的事件会丢。 */
+export async function allEventsFlushed(): Promise<void> {
+  await Promise.all([...emitChains.values()]);
 }
 const messageText = (m: any) =>
   typeof m.content === "string"
@@ -190,8 +234,8 @@ export function memorySection(memories: { name: string; content: string }[]) {
  * 保持一致，但服务于不同层——工具那份读的是 StudioToolContext，这份读裸
  * ctx+agentId，供构造 harness 时的系统提示词组装使用）。
  */
-export function agentMemories(ctx: Context, agentId: string): Resource[] {
-  return resources(ctx, "memory").filter(
+export async function agentMemories(ctx: Context, agentId: string): Promise<Resource[]> {
+  return (await resources(ctx, "memory")).filter(
     (m) => m.data.enabled && (m.data.scope === "workspace" || m.data.agentId === agentId),
   );
 }
@@ -353,9 +397,9 @@ export async function openrouterModels(
   }
 }
 export async function testProvider(ctx: Context, rid: string) {
-  const p = resource(ctx, rid, "provider"),
+  const p = await resource(ctx, rid, "provider"),
     model = modelFor(p, "", 32);
-  const apiKey = resourceSecret(ctx, rid);
+  const apiKey = await resourceSecret(ctx, rid);
   if (!apiKey) fail(400, "请先保存模型 API Key");
   const result = await streamFor(p)(
     model as any,
@@ -390,11 +434,11 @@ async function awaitRun(
 ): Promise<ChildResult> {
   while (true) {
     signal.throwIfAborted();
-    const row = db
-      .prepare(
-        "SELECT status,error,inputTokens,outputTokens,toolCalls,sessionId FROM runs WHERE id=?",
-      )
-      .get(runId) as any;
+    const row = await repo(Runs).findOne({
+      where: { id: runId },
+      select: { id: true, status: true, error: true, inputTokens: true,
+        outputTokens: true, toolCalls: true, sessionId: true },
+    });
     if (!row)
       return {
         status: "failed",
@@ -405,11 +449,12 @@ async function awaitRun(
         toolCalls: 0,
       };
     if (!["running", "awaiting_approval"].includes(row.status)) {
-      const last = db
-        .prepare(
-          "SELECT content FROM messages WHERE runId=? AND role='assistant' ORDER BY rowid DESC LIMIT 1",
-        )
-        .get(runId) as any;
+      // 原先按 sqlite 专有的 rowid 排序，换成 messages.seq（spec §5.2）
+      const last = await repo(Messages).findOne({
+        where: { runId, role: "assistant" },
+        select: { seq: true, content: true },
+        order: { seq: "DESC" },
+      });
       runLineage.delete(runId);
       return {
         status: row.status,

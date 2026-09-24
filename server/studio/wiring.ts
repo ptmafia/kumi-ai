@@ -23,8 +23,10 @@ import {
   withAbortSignal,
   type AgentLane,
 } from "@earendil-works/pi-agent-core";
+import { IsNull } from "typeorm";
+import { repo } from "../db/data-source.ts";
+import { Actions, Events, Runs, Sessions } from "../db/entities.ts";
 import {
-  db,
   resource,
   resourceSecret,
   ownSession,
@@ -36,7 +38,7 @@ import {
   now,
   type Context,
 } from "../store";
-import { emit, redactSecrets } from "../runtime";
+import { emit, eventsFlushed, redactSecrets } from "../runtime";
 import { createHarness, resolveModelIdentity } from "./harness";
 import {
   compileAllTools,
@@ -95,15 +97,16 @@ function notifyMcp(kind: "opened" | "closed", runId: string) {
  * 保留上面这段说明是因为：如果将来再次引入第二套审批状态机，"不能都试一遍"
  * 这个约束会重新生效，而它不是从代码本身能看出来的。
  */
-export function decideStudioAction(
+export async function decideStudioAction(
   ctx: Context,
   actionId: string,
   approved: boolean,
   reason = "",
 ) {
-  const a = db
-    .prepare("SELECT runId FROM actions WHERE id=? AND workspaceId=?")
-    .get(actionId, ctx.workspaceId) as { runId: string } | undefined;
+  const a = await repo(Actions).findOne({
+    where: { id: actionId, workspaceId: ctx.workspaceId },
+    select: { id: true, runId: true },
+  });
   if (!a) fail(404, "审批不存在");
   return decideApproval(ctx, actionId, approved, reason);
 }
@@ -260,8 +263,8 @@ async function acceptPromptWithLaneBusyRecovery(
  * 运行"是幂等语义，不是存在性校验（存在性由 ownRun 负责，找不到运行本身会在那里
  * fail(404)）。
  */
-export function cancelStudioRun(ctx: Context, runId: string) {
-  const run = ownRun(ctx, runId);
+export async function cancelStudioRun(ctx: Context, runId: string) {
+  const run = await ownRun(ctx, runId);
   requireEdit(ctx);
   // 不能只看 harnessRunLanes：lane 登记之前到达的取消曾经在这里被静默丢弃——
   // 接口照样返回 ok，运行却一路跑到 completed（这就是限制 H 的真正根因，不是
@@ -297,7 +300,7 @@ export async function steerStudioRun(
   input: string,
   mode: "steer" | "followUp",
 ) {
-  const run = ownRun(ctx, runId);
+  const run = await ownRun(ctx, runId);
   requireEdit(ctx);
   const lane = harnessRunLanes.get(run.id);
   if (!lane) fail(409, "这个运行已经结束，无法继续插话");
@@ -338,37 +341,45 @@ export async function runWithHarness(
   input: string,
 ): Promise<{ runId: string; status: string }> {
   requireEdit(ctx);
-  const session = ownSession(ctx, sessionId);
+  const session = await ownSession(ctx, sessionId);
   if (session.archived) fail(409, "请先取消归档再继续会话");
-  const agent = resource(ctx, agentId, "agent") as Resource<AgentConfig>;
+  const agent = (await resource(ctx, agentId, "agent")) as Resource<AgentConfig>;
   const cfg = agent.data;
   if (cfg.providerId !== "demo") {
-    const p = resource(ctx, cfg.providerId, "provider");
-    if (!resourceSecret(ctx, p.id)) fail(400, "该模型连接尚未设置 API Key");
+    const p = await resource(ctx, cfg.providerId, "provider");
+    // 必须 await：resourceSecret 是 async，漏掉的话 Promise 恒为 truthy，这道预检永不触发
+    if (!(await resourceSecret(ctx, p.id))) fail(400, "该模型连接尚未设置 API Key");
   }
   if (totalRunCount() >= MAX_CONCURRENT_RUNS)
     fail(429, "当前运行数量已达上限，请稍后重试");
 
   const runId = id("run");
-  transaction(() => {
-    const changed = db
-      .prepare(
-        "UPDATE sessions SET activeRun=?,updatedAt=? WHERE id=? AND workspaceId=? AND activeRun IS NULL",
-      )
-      .run(runId, now(), sessionId, ctx.workspaceId);
-    if (!changed.changes)
-      fail(409, "这个会话正在运行，请等待完成或停止当前任务");
-    db.prepare(
-      "INSERT INTO runs(id,workspaceId,sessionId,status,mode,snapshot,createdAt) VALUES(?,?,?,?,?,?,?)",
-    ).run(
-      runId,
-      ctx.workspaceId,
-      sessionId,
-      "running",
-      cfg.providerId === "demo" ? "demo" : "live",
-      JSON.stringify(agent),
-      now(),
+  // 会话互斥的唯一防线（spec §6.3）：一条带 `activeRun IS NULL` 条件的 UPDATE，
+  // 以受影响行数裁决谁抢到会话；与 runs 的 INSERT 在同一事务里，抢到了但 INSERT
+  // 失败时占位一并回滚。不能拆成"先查再改"——那是 check-then-act。
+  // IsNull()：TypeORM 1.x 拒绝 where 对象里的 null。
+  await transaction(async () => {
+    const changed = await repo(Sessions).update(
+      { id: sessionId, workspaceId: ctx.workspaceId, activeRun: IsNull() },
+      { activeRun: runId, updatedAt: now() },
     );
+    if (!changed.affected)
+      fail(409, "这个会话正在运行，请等待完成或停止当前任务");
+    await repo(Runs).insert({
+      id: runId,
+      workspaceId: ctx.workspaceId,
+      sessionId,
+      status: "running",
+      mode: cfg.providerId === "demo" ? "demo" : "live",
+      snapshot: JSON.stringify(agent),
+      inputTokens: 0,
+      outputTokens: 0,
+      turns: 0,
+      toolCalls: 0,
+      error: null,
+      createdAt: now(),
+      finishedAt: null,
+    });
   });
 
   harnessTopLevelRuns.add(runId);
@@ -419,17 +430,14 @@ async function driveStudioRun(
     agentId: agent.id,
     runId,
     sessionId,
-    skills: (cfg.skillIds || []).map((sid) =>
-      resource(ctx, sid, "skill"),
-    ) as Resource<SkillConfig>[],
+    // skills / mcpServers 在下面 try 里、compileAllTools 之前填充，见那里的注释
+    skills: [],
     activated: new Map(),
     labels: new Map(),
     approvalPolicy: new Map(),
     depth: 0,
     chain: [agent.id],
-    mcpServers: (cfg.mcpIds || []).map((mid) =>
-      resource(ctx, mid, "mcp"),
-    ) as Resource<McpConfig>[],
+    mcpServers: [],
     mcpConnections: [],
   };
 
@@ -474,6 +482,14 @@ async function driveStudioRun(
       // 前置项 4 的一个具体坑（计划文档订正过）：compileAllTools(tc) 必须纳入
       // try 范围——它在建立 MCP 连接之后、harness 创建之前，放在 try 外面的话，
       // 一旦它中途抛出，已建立的连接就没人清理。
+      //
+      // 技能 / MCP 资源查找原先在本函数顶部同步执行（try 之外），查不到时 404
+      // 会让本函数的 Promise reject——违反上面"永不 reject"的硬约束，且会话锁不
+      // 释放。async 化时挪进 try：失败按普通运行失败落库，与其它异常同一条路径。
+      for (const sid of cfg.skillIds || [])
+        tc.skills.push((await resource(ctx, sid, "skill")) as Resource<SkillConfig>);
+      for (const mid of cfg.mcpIds || [])
+        tc.mcpServers.push((await resource(ctx, mid, "mcp")) as Resource<McpConfig>);
       const tools = await compileAllTools(tc);
       for (const _conn of tc.mcpConnections || []) notifyMcp("opened", runId);
 
@@ -504,7 +520,7 @@ async function driveStudioRun(
       // ModelIdentity，不经 Models 注册表解析，不受"旧 provider 是否还能在这次
       // 的 Models 实例里查到"影响）与这次调用真正应该用的 model 比对，不同才
       // setModel——避免每次运行都发一次无意义的配置写入。
-      const wantModel = resolveModelIdentity(ctx, agent);
+      const wantModel = await resolveModelIdentity(ctx, agent);
       const laneInfo = await lane.inspectExecution(BACKGROUND_CONTEXT);
       if (
         laneInfo.configuredModel.provider !== wantModel.provider ||
@@ -663,31 +679,42 @@ async function driveStudioRun(
   // run_finished 事件是否成功，无条件执行；外层 try/catch 仍然兜住一切（含释放
   // 本身抛出的情况），保证这个函数的 Promise 永不 reject。统计数字算错是小事，
   // 会话被锁死用户完全没法用才是不可接受的。
+  //
+  // async 化（ORM 迁移 Task 8）后的两处调整：
+  // - emit() 不再同步落库，而是按 runId 串行排队。下面按 events 表计数前必须先
+  //   await eventsFlushed(runId)，否则会漏数尚在队列里的 tool_started/turn_started
+  //   （以及 events.ts 排在同一条链上的 actions 终态更新）。
+  // - 原先 runs 落库、run_finished、会话释放三步同步连续执行，外部观察不到中间态。
+  //   现在把三者放进同一个事务同时可见：SSE 循环（api.ts streamRunEvents）先读到
+  //   终态再读事件时，run_finished 必然已经在表里，不会提前断流漏掉它；前端看到
+  //   run_finished 立即再发消息时，会话锁也必然已经释放，不会误报 409。
+  //   run_finished 因此不走 emit() 的排队链，而是在 eventsFlushed 之后于事务内直接
+  //   INSERT（此时本运行的链已清空，id 顺序仍在所有先前事件之后）。事务失败时仍在
+  //   finally 里单独释放（无条件释放的硬约束不变）。
+  const releaseSession = () =>
+    repo(Sessions).update(
+      { id: sessionId, activeRun: runId },
+      { activeRun: null, updatedAt: now() },
+    );
   try {
+    let released = false;
     try {
+      await eventsFlushed(runId);
       // 顶层 runId 下的 tool_started 也包含 call_agent 子孙运行转发上来的那些
       // （events.ts 的 forward），于是这个数就是整棵委派树的工具调用总数——与旧
       // 运行时 `toolCalls += child.toolCalls` 的上卷口径一致。改转发逻辑时留意。
-      const toolCalls = (
-        db
-          .prepare(
-            "SELECT COUNT(*) c FROM events WHERE runId=? AND type='tool_started'",
-          )
-          .get(runId) as { c: number }
-      ).c;
+      const toolCalls = await repo(Events).count({
+        where: { runId, type: "tool_started" },
+      });
       // P1-2 修复：driveStudioRun 尾部此前从未写 runs.turns，harness 路径下这一列
       // 永远是 0（server/api.ts 的 runs 查询带着这一列，前端 Conversations.tsx
       // 用它显示"最近运行 N 轮"）。口径与旧运行时（server/runtime.ts:1263-1264，
       // 每次 "turn_start" 事件 `turns++`）完全一致：本运行产生的 turn_started SSE
       // 事件条数——server/studio/events.ts 的 subscribeLaneEvents 在每个
       // "turn_start" HarnessEvent 上都会 emit 恰好一条 turn_started，两者一一对应。
-      const turns = (
-        db
-          .prepare(
-            "SELECT COUNT(*) c FROM events WHERE runId=? AND type='turn_started'",
-          )
-          .get(runId) as { c: number }
-      ).c;
+      const turns = await repo(Events).count({
+        where: { runId, type: "turn_started" },
+      });
 
       // Task 17a（P1 修复）：finalError 在落库/emit 之前统一脱敏一次——它可能来自
       // provider 错误体里回显的 Authorization 头（已实测复现：401 响应体带
@@ -698,32 +725,44 @@ async function driveStudioRun(
       // 某个赋值分支。
       finalError = redactSecrets(finalError);
 
-      db.prepare(
-        "UPDATE runs SET status=?,inputTokens=?,outputTokens=?,turns=?,toolCalls=?,error=?,finishedAt=? WHERE id=?",
-      ).run(
-        finalStatus,
-        inputTokens,
-        outputTokens,
-        turns,
-        toolCalls,
-        finalError || null,
-        now(),
-        runId,
-      );
-      emit(ctx, runId, "run_finished", {
-        status: finalStatus,
-        error: finalError || null,
-        inputTokens,
-        outputTokens,
-        toolCalls,
+      await transaction(async () => {
+        await repo(Runs).update(
+          { id: runId },
+          {
+            status: finalStatus,
+            inputTokens,
+            outputTokens,
+            turns,
+            toolCalls,
+            error: finalError || null,
+            finishedAt: now(),
+          },
+        );
+        await releaseSession();
+        await repo(Events).insert({
+          workspaceId: ctx.workspaceId,
+          runId,
+          type: "run_finished",
+          data: JSON.stringify({
+            status: finalStatus,
+            error: finalError || null,
+            inputTokens,
+            outputTokens,
+            toolCalls,
+          }),
+          createdAt: now(),
+        });
       });
+      released = true;
     } finally {
-      // 无条件释放：哪怕上面任何一步（toolCalls 统计、runs 落库、run_finished
-      // 事件）抛出，这一行也必须跑到，否则这个会话就再也没有自救的办法。
-      db.prepare(
-        "UPDATE sessions SET activeRun=NULL,updatedAt=? WHERE id=? AND activeRun=?",
-      ).run(now(), sessionId, runId);
+      // 无条件释放：哪怕上面任何一步（toolCalls 统计、runs 落库）抛出，这一行也
+      // 必须跑到，否则这个会话就再也没有自救的办法。
+      if (!released) await releaseSession();
     }
+    // 兜底：收尾期间若还有迟到的 emit（理论上 lane 已落定、订阅已退订），也等它们
+    // 落库再让 Promise 落定——whenRunSettles() 的调用方（停机等待、测试）落定之后
+    // 读 events/actions 表，看到的必须是完整结果。
+    await eventsFlushed(runId);
   } catch (e) {
     console.error(
       "[wiring] 运行收尾失败（结果落库/释放会话锁/发 run_finished 事件）：runId=" +

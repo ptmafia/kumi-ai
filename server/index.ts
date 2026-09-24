@@ -12,8 +12,11 @@ import { fileURLToPath } from "node:url";
 // Environment must be loaded before importing the database.
 if (existsSync(".env")) process.loadEnvFile(".env");
 const { handleApi } = await import("./api");
-const { db, dataDir, now } = await import("./store");
+const { dataDir, now } = await import("./store");
+const { initDb, closeDb, repo } = await import("./db/data-source.ts");
+const { In, IsNull, Not } = await import("typeorm");
 const { drainHarnessRuns } = await import("./studio/concurrency");
+const { allEventsFlushed } = await import("./runtime");
 
 /** 停机时给在途的 harness 运行多少时间落定。见下面 stop() 里的说明。
  * 可以用环境变量覆盖，主要是给「工具普遍很慢、希望多等一会」的部署留个口子。 */
@@ -30,21 +33,22 @@ if (existsSync(lock)) {
   unlinkSync(lock);
 }
 writeFileSync(lock, String(process.pid), { flag: "wx", mode: 0o600 });
-db.prepare(
-  "UPDATE runs SET status=?,error=?,finishedAt=? WHERE status IN (?,?)",
-).run(
-  "interrupted",
-  "服务在上次运行期间退出；外部动作不会自动重试，请核实执行记录。",
-  now(),
-  "running",
-  "awaiting_approval",
+await initDb();
+// 实体常量必须在 initDb() 之后才解构（Global Constraints：buildEntities 在 initDb 内部才赋值）
+const { Runs, Actions, Sessions } = await import("./db/entities.ts");
+await repo(Runs).update(
+  { status: In(["running", "awaiting_approval"]) },
+  {
+    status: "interrupted",
+    error: "服务在上次运行期间退出；外部动作不会自动重试，请核实执行记录。",
+    finishedAt: now(),
+  },
 );
-db.prepare(
-  "UPDATE actions SET status=?,updatedAt=? WHERE status IN (?,?,?)",
-).run("unknown", now(), "executing", "approved", "awaiting_approval");
-db.prepare(
-  "UPDATE sessions SET activeRun=NULL WHERE activeRun IS NOT NULL",
-).run();
+await repo(Actions).update(
+  { status: In(["executing", "approved", "awaiting_approval"]) },
+  { status: "unknown", updatedAt: now() },
+);
+await repo(Sessions).update({ activeRun: Not(IsNull()) }, { activeRun: null });
 const production = process.argv.includes("--production");
 const vite = production
   ? null
@@ -152,8 +156,10 @@ const stop = async () => {
     try {
       unlinkSync(lock);
     } catch {}
-    db.close();
-    process.exit(0);
+    // emit() 异步排队写入：关库前等队列里的事件落完，不然最后几条会丢
+    void allEventsFlushed()
+      .then(() => closeDb())
+      .finally(() => process.exit(0));
   }, 700).unref();
 };
 // stop() 是 async：signal handler 忽略它返回的 Promise，但 drainHarnessRuns

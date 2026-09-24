@@ -63,8 +63,9 @@
 // 历史坑：INSERT INTO actions(...) 必须写显式列名（曾经用 VALUES(?,?,...) 省略列
 // 名，给表加列后导致全部工具执行中断）。
 
+import { repo } from "../db/data-source.ts";
+import { Actions, Runs } from "../db/entities.ts";
 import {
-  db,
   resource,
   sha,
   now,
@@ -117,6 +118,11 @@ const pending = new Map<string, (verdict: ApprovalVerdict) => void>();
  * 索引。一个 aid 进/出 pending 的同时也进/出这张表（见下面 createApprovalHook
  * 里两处对称的 set/delete）。 */
 const pendingRunIds = new Map<string, string>();
+
+/** 正在被 decideApproval 处理的 actionId。decideApproval 异步化后，读行、取
+ * resolver、落库之间有调度点：同一审批的两次并发决策必须只让一次生效（原先同步
+ * 执行天然互斥），另一次按"已经处理"返回 409。 */
+const deciding = new Set<string>();
 
 /**
  * 强制拒绝某个 runId 名下所有仍在等待人工决策的审批（切换前最后一批修复·第四轮
@@ -201,7 +207,7 @@ export function onApprovalRequired(cb: () => void): () => void {
  * 的工具名都必须落到"需要审批"这个安全默认值上，本函数的默认参数 `() => true`
  * 正是这个安全默认值。
  */
-export type ApprovalPolicy = (toolName: string) => boolean;
+export type ApprovalPolicy = (toolName: string) => boolean | Promise<boolean>;
 
 /**
  * 构造一份挂到某个 agent 执行上的 before_tool 审批钩子。
@@ -249,7 +255,7 @@ export function createApprovalHook(
     // load_skill/read_skill_file/四个记忆工具）在旧架构里根本不经过 perform()，
     // 它们自己的 execute() 里有独立的权限检查（server/studio/tools.ts 的 check()
     // 及其变体），这里不重复做一次，也不产生任何 actions/事件副作用。
-    if (!needsApproval(name)) return undefined;
+    if (!(await needsApproval(name))) return undefined;
 
     // 与 server/studio/tools.ts 的 check() 用同一个模式（也与 server/api.ts:126-128
     // 的 SSE 长连接循环一致）：API Key 上下文没有 memberships 行，访问权在 key 解析
@@ -257,19 +263,17 @@ export function createApprovalHook(
     // 执行更敏感的路径，运行期间被撤权必须能被这里感知到，不能只信任闭包捕获的
     // ctx.role 快照。
     if (ctx.apiKeyId) requireEdit(ctx);
-    else requireEdit(authorize(ctx.userId, ctx.workspaceId));
+    else requireEdit(await authorize(ctx.userId, ctx.workspaceId));
 
     const rid = event.runId;
     const args = event.args;
     // 每次都重新读 agent 资源的最新配置（而不是闭包捕获的 agent.data），与
     // runtime.ts 里 perform 内部 `resource(ctx, definition.id, "agent").data` 的
     // 做法一致：autoApprove 白名单可能在运行期间被编辑过。
-    const cfg = resource(ctx, agent.id, "agent").data as AgentConfig;
+    const cfg = (await resource(ctx, agent.id, "agent")).data as AgentConfig;
     const aid = computeActionId(rid, name, args);
 
-    const old = db.prepare("SELECT * FROM actions WHERE id=?").get(aid) as
-      | { status: string; reason: string | null }
-      | undefined;
+    const old = await repo(Actions).findOneBy({ id: aid });
     if (old) {
       if (old.status === "approved") return undefined;
       if (old.status === "rejected")
@@ -280,36 +284,64 @@ export function createApprovalHook(
       // INSERT（id 是主键），落到下面统一的"向人发起审批"分支继续等待。
     } else {
       const autoApproved = (cfg.autoApprove || []).includes(name);
-      db.prepare(
-        "INSERT INTO actions(id,workspaceId,runId,toolCallId,name,args,status,result,createdAt,updatedAt) VALUES(?,?,?,?,?,?,?,?,?,?)",
-      ).run(
-        aid,
-        ctx.workspaceId,
-        rid,
-        event.toolCallId,
-        labelFor(name),
-        JSON.stringify(args),
-        autoApproved ? "approved" : "awaiting_approval",
-        null,
-        now(),
-        now(),
-      );
+      await repo(Actions).insert({
+        id: aid,
+        workspaceId: ctx.workspaceId,
+        runId: rid,
+        toolCallId: event.toolCallId,
+        name: labelFor(name),
+        args: JSON.stringify(args),
+        status: autoApproved ? "approved" : "awaiting_approval",
+        result: null,
+        createdAt: now(),
+        updatedAt: now(),
+      });
       if (autoApproved) {
-        db.prepare(
-          "UPDATE actions SET status=?,decidedBy=?,updatedAt=? WHERE id=?",
-        ).run("approved", "auto", now(), aid);
+        await repo(Actions).update(
+          { id: aid },
+          { status: "approved", decidedBy: "auto", updatedAt: now() },
+        );
         return undefined;
       }
     }
 
+    // ★ resolver 必须在「行已以 awaiting_approval 可见」之后的第一个 await 之前
+    // 登记（Ruling P / N3）。原先整段同步执行，INSERT 与 pending.set 之间没有调度
+    // 点；异步化后如果还像原来那样排在 UPDATE runs 与两次 emit 之后，决策来得够快
+    // 就会落进 decideApproval 的 `!resolve` 分支、被改成 expired。所以 Promise 与
+    // resolver 提前在这里构造，下面的落库/发事件都排在它之后。
+    //
+    // settle 是唯一的落定入口：计时器、forceRejectPendingApprovals、
+    // decideApproval 都经它 resolve，重复调用无害。计时器只在 resolver 仍登记在
+    // pending 里时才生效——decideApproval 取走 resolver（正在落库决策）期间计时器
+    // 到点不抢跑，决策方保证之后一定会调用 settle。
+    const windowMs = (cfg.approvalTimeoutSeconds || 300) * 1000;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let resolveVerdict!: (verdict: ApprovalVerdict) => void;
+    const verdictPromise = new Promise<ApprovalVerdict>((r) => {
+      resolveVerdict = r;
+    });
+    let settled = false;
+    const settle = (verdict: ApprovalVerdict) => {
+      if (settled) return;
+      settled = true;
+      resolveVerdict(verdict);
+    };
+    pending.set(aid, settle);
+    pendingRunIds.set(aid, rid);
+    timer = setTimeout(() => {
+      if (pending.get(aid) === settle)
+        settle({ approved: false, reason: "审批超时未处理" });
+    }, windowMs);
+
     for (const cb of listeners) cb();
-    db.prepare("UPDATE runs SET status=? WHERE id=?").run(
-      "awaiting_approval",
-      rid,
-    );
     // 限制 C：前端只订阅顶层运行的事件流。call_agent 子运行里的审批只发在子
     // runId 上的话，没人看得见、也就没人能批，只能干等到超时被拒——所以同时
     // 发到顶层运行。决策接口按 actionId 定位，不关心事件挂在哪个 runId 上。
+    //
+    // emit 排在 UPDATE runs 的 await 之前：emit 按 runId 串行入队，这样
+    // approval_required 一定排在同一运行后续的 approval_decided 之前，哪怕决策
+    // 在 UPDATE runs 落库期间就已经到达。
     const required = {
       actionId: aid,
       name: labelFor(name),
@@ -327,25 +359,24 @@ export function createApprovalHook(
         name: `${agent.name} · ${required.name}`,
       });
 
-    const windowMs = (cfg.approvalTimeoutSeconds || 300) * 1000;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const verdict = await new Promise<ApprovalVerdict>((resolvePromise) => {
-      pending.set(aid, resolvePromise);
-      pendingRunIds.set(aid, rid);
-      timer = setTimeout(
-        () => resolvePromise({ approved: false, reason: "审批超时未处理" }),
-        windowMs,
-      );
-    });
-    clearTimeout(timer);
-    pending.delete(aid);
-    pendingRunIds.delete(aid);
-    db.prepare("UPDATE runs SET status=? WHERE id=?").run("running", rid);
+    let verdict: ApprovalVerdict;
+    try {
+      await repo(Runs).update({ id: rid }, { status: "awaiting_approval" });
+      verdict = await verdictPromise;
+    } finally {
+      clearTimeout(timer);
+      if (pending.get(aid) === settle) {
+        pending.delete(aid);
+        pendingRunIds.delete(aid);
+      }
+    }
+    await repo(Runs).update({ id: rid }, { status: "running" });
 
     if (!verdict.approved) {
-      db.prepare(
-        "UPDATE actions SET status=?,reason=?,updatedAt=? WHERE id=?",
-      ).run("rejected", verdict.reason || null, now(), aid);
+      await repo(Actions).update(
+        { id: aid },
+        { status: "rejected", reason: verdict.reason || null, updatedAt: now() },
+      );
       return {
         block: { reason: verdict.reason || "用户拒绝了本次工具调用" },
       };
@@ -362,43 +393,62 @@ export function createApprovalHook(
  * 没有等待者了（崩溃重启后，等待方是新进程里重跑的钩子，不是这个 resolver），
  * 就把状态改回 expired，决策仍然留痕，只是这次决策唤不醒任何东西。
  */
-export function decideApproval(
+export async function decideApproval(
   ctx: Context,
   actionId: string,
   approved: boolean,
   reason = "",
 ) {
   requireEdit(ctx);
-  const a = db
-    .prepare("SELECT * FROM actions WHERE id=? AND workspaceId=?")
-    .get(actionId, ctx.workspaceId) as
-    | { runId: string; status: string }
-    | undefined;
+  const a = await repo(Actions).findOneBy({ id: actionId, workspaceId: ctx.workspaceId });
   if (!a) fail(404, "审批不存在");
-  if (a.status !== "awaiting_approval") fail(409, "该审批已经处理或过期");
+  if (a.status !== "awaiting_approval" || deciding.has(actionId))
+    fail(409, "该审批已经处理或过期");
+  // 从这里到 resolve 之间有 await：先同步占住这次决策、取走 resolver（计时器与
+  // forceRejectPendingApprovals 只认仍登记在 pending 里的 resolver，取走后不会
+  // 抢跑），保证决策先落库、再唤醒等待方——等待方醒来就会执行工具，
+  // events.ts 的 tool_end 只推进 status='approved' 的行，决策必须已经可见。
+  deciding.add(actionId);
   const resolve = pending.get(actionId);
-  db.prepare(
-    "UPDATE actions SET status=?,decidedBy=?,reason=?,updatedAt=? WHERE id=?",
-  ).run(approved ? "approved" : "rejected", ctx.userId, reason || null, now(), actionId);
-  if (!resolve) {
-    db.prepare("UPDATE actions SET status=?,updatedAt=? WHERE id=?").run(
-      "expired",
-      now(),
-      actionId,
-    );
-    return {
-      ok: true,
-      resumed: false,
-      message: "该运行已不在当前进程，决策已记录但无法继续执行",
-    };
+  if (resolve) {
+    pending.delete(actionId);
+    pendingRunIds.delete(actionId);
   }
-  pending.delete(actionId);
-  pendingRunIds.delete(actionId);
+  try {
+    // 条件更新 + 受影响行数：行已不是 awaiting_approval（被别处改过）就按已处理返回
+    const changed = await repo(Actions).update(
+      { id: actionId, status: "awaiting_approval" },
+      {
+        status: approved ? "approved" : "rejected",
+        decidedBy: ctx.userId,
+        reason: reason || null,
+        updatedAt: now(),
+      },
+    );
+    if (!changed.affected) {
+      resolve?.({ approved: false, reason: "该审批已经处理或过期" });
+      fail(409, "该审批已经处理或过期");
+    }
+    if (!resolve) {
+      await repo(Actions).update({ id: actionId }, { status: "expired", updatedAt: now() });
+      return {
+        ok: true,
+        resumed: false,
+        message: "该运行已不在当前进程，决策已记录但无法继续执行",
+      };
+    }
+  } catch (e) {
+    // 决策没能落库：等待方仍在等，不能让它挂到永远（计时器已经不认它了），按拒绝放行
+    resolve?.({ approved: false, reason: "审批决策未能保存，本次工具调用已拒绝" });
+    throw e;
+  } finally {
+    deciding.delete(actionId);
+  }
   resolve({ approved, reason: reason || "" });
-  emit(ctx, a.runId, "approval_decided", { actionId, approved, reason });
+  emit(ctx, a!.runId, "approval_decided", { actionId, approved, reason });
   // 与 approval_required 对称：顶层也要收到，前端才会把这条待批项移除。
-  const root = rootRunOf(a.runId);
-  if (root !== a.runId)
+  const root = rootRunOf(a!.runId);
+  if (root !== a!.runId)
     emit(ctx, root, "approval_decided", { actionId, approved, reason });
   return { ok: true, resumed: true };
 }

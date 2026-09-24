@@ -28,8 +28,9 @@ import type {
   AgentToolResult,
   Context as ChordContext,
 } from "@earendil-works/pi-agent-core";
+import { repo } from "../db/data-source.ts";
+import { Runs, Sessions, Workspaces } from "../db/entities.ts";
 import {
-  db,
   id,
   now,
   sha,
@@ -43,12 +44,14 @@ import {
   fail,
   decrypt,
   resourceSecret,
+  transaction,
   type Context as StudioContext,
 } from "../store";
 import { skillFile } from "../skills";
 import { safeFetch, safeHeaders, readLimited } from "../network";
 import {
   emit,
+  eventsFlushed,
   searchMemories,
   checkLineage,
   executeBuiltin,
@@ -182,7 +185,7 @@ export type StudioToolContext = {
    * 用 `toolNeedsApproval(tc, toolName)` 读取；未登记的工具名一律按"需要审批"处理
    * （安全默认值，见该函数实现）。
    */
-  approvalPolicy: Map<string, () => boolean>;
+  approvalPolicy: Map<string, () => boolean | Promise<boolean>>;
   /** 当前 Agent 嵌套深度，根 Agent 为 0（Task 9 起真正被 call_agent 使用）。 */
   depth: number;
   /** 调用链上的 agentId 列表，根在前、当前 agent 在最后（Task 9 起真正被 call_agent
@@ -243,11 +246,12 @@ export type StudioToolContext = {
  * createHarness 的第五参。顶层 Agent 的运行何时接上这套判定，仍然是后续接线任务的
  * 范围（本文件不假设自己会被谁调用）。
  */
-export function toolNeedsApproval(
+export async function toolNeedsApproval(
   tc: StudioToolContext,
   toolName: string,
-): boolean {
-  return tc.approvalPolicy.get(toolName)?.() ?? true;
+): Promise<boolean> {
+  // 自定义工具 / MCP 工具的判定要实时读资源（async），其余是同步常量
+  return (await tc.approvalPolicy.get(toolName)?.()) ?? true;
 }
 
 /** 与 runtime.ts:65 完全相同的包装，独立维护一份，见文件头注释。 */
@@ -282,25 +286,25 @@ function textResult(value: unknown): AgentToolResult<Record<string, never>> {
  * 一句原始的 FOREIGN KEY constraint failed（load_skill），要么完全没有防护、静默
  * 继续执行（read_skill_file）。
  */
-function check(tc: StudioToolContext, context: ChordContext) {
+async function check(tc: StudioToolContext, context: ChordContext) {
   context.abortSignal?.throwIfAborted();
   if (tc.ctx.apiKeyId) requireEdit(tc.ctx);
-  else requireEdit(authorize(tc.ctx.userId, tc.ctx.workspaceId));
-  ownSession(tc.ctx, tc.sessionId);
-  resource(tc.ctx, tc.agentId, "agent");
+  else requireEdit(await authorize(tc.ctx.userId, tc.ctx.workspaceId));
+  await ownSession(tc.ctx, tc.sessionId);
+  await resource(tc.ctx, tc.agentId, "agent");
 }
 
 /** 与 runtime.ts:561 附近的 checkSkill 逐行一致：权限复核 + 技能仍绑定在这个 agent
  * 上（防止运行期间被撤销）+ 技能资源本身仍存在。 */
-function checkSkill(
+async function checkSkill(
   tc: StudioToolContext,
   context: ChordContext,
   skillId: string,
 ) {
-  check(tc, context);
-  const cfg = resource(tc.ctx, tc.agentId, "agent").data as AgentConfig;
+  await check(tc, context);
+  const cfg = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
   if (!cfg.skillIds.includes(skillId)) fail(403, "技能权限已撤销");
-  resource(tc.ctx, skillId, "skill");
+  await resource(tc.ctx, skillId, "skill");
 }
 
 /**
@@ -308,12 +312,12 @@ function checkSkill(
  * memoryEnabled 是否被实时撤销（compileTools 编译时机和 execute() 调用时机不保证
  * 是同一次读取，见文件头注释）。
  */
-function checkMemoryRead(
+async function checkMemoryRead(
   tc: StudioToolContext,
   context: ChordContext,
-): AgentConfig {
-  check(tc, context);
-  const cfg = resource(tc.ctx, tc.agentId, "agent").data as AgentConfig;
+): Promise<AgentConfig> {
+  await check(tc, context);
+  const cfg = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
   if (!cfg.memoryEnabled) fail(403, "记忆读取权限已撤销");
   return cfg;
 }
@@ -321,20 +325,20 @@ function checkMemoryRead(
 /** 与 runtime.ts 里 remember/update_memory/forget_memory 的权限复核逐行一致：
  * memoryEnabled 和 memoryWrite 任一被撤销都报同一句"记忆写入权限已撤销"（不拆成
  * 两句话，保持与原实现完全一致的错误文案）。 */
-function checkMemoryWrite(
+async function checkMemoryWrite(
   tc: StudioToolContext,
   context: ChordContext,
-): AgentConfig {
-  check(tc, context);
-  const cfg = resource(tc.ctx, tc.agentId, "agent").data as AgentConfig;
+): Promise<AgentConfig> {
+  await check(tc, context);
+  const cfg = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
   if (!cfg.memoryEnabled || !cfg.memoryWrite) fail(403, "记忆写入权限已撤销");
   return cfg;
 }
 
 /** 与 runtime.ts 里 memoryList() 逐行一致：只看启用中的、且属于工作空间共享或绑定在
  * 当前 agent 上的记忆。 */
-function memoryList(tc: StudioToolContext): Resource<MemoryConfig>[] {
-  return (resources(tc.ctx, "memory") as Resource<MemoryConfig>[]).filter(
+async function memoryList(tc: StudioToolContext): Promise<Resource<MemoryConfig>[]> {
+  return ((await resources(tc.ctx, "memory")) as Resource<MemoryConfig>[]).filter(
     (m) =>
       m.data.enabled &&
       (m.data.scope === "workspace" || m.data.agentId === tc.agentId),
@@ -343,13 +347,13 @@ function memoryList(tc: StudioToolContext): Resource<MemoryConfig>[] {
 
 /** 与 runtime.ts 里 writableMemory() 逐行一致：写权限复核 + 这条记忆确实存在 +
  * 这条记忆要么是工作空间共享的，要么就属于当前 agent（不能改别的 agent 私有的记忆）。 */
-function writableMemory(
+async function writableMemory(
   tc: StudioToolContext,
   context: ChordContext,
   id: string,
-): Resource<MemoryConfig> {
-  checkMemoryWrite(tc, context);
-  const m = resource(tc.ctx, id, "memory") as Resource<MemoryConfig>;
+): Promise<Resource<MemoryConfig>> {
+  await checkMemoryWrite(tc, context);
+  const m = (await resource(tc.ctx, id, "memory")) as Resource<MemoryConfig>;
   if (m.data.scope !== "workspace" && m.data.agentId !== tc.agentId)
     fail(403, "该记忆不属于此 Agent");
   return m;
@@ -416,17 +420,18 @@ const runSkillScriptParams = Type.Object({
  * compileTools 编译期的快照——这与 checkMemoryRead/checkMemoryWrite 同一个理由：
  * execute() 里的判定要能感知到运行期间对 subAgentIds 的修改。
  */
-function subAgentList(tc: StudioToolContext): Resource<AgentConfig>[] {
-  const cfg = resource(tc.ctx, tc.agentId, "agent").data as AgentConfig;
-  return (cfg.subAgentIds || [])
-    .map((aid) => {
-      try {
-        return resource(tc.ctx, aid, "agent") as Resource<AgentConfig>;
-      } catch {
-        return null;
-      }
-    })
-    .filter((a): a is Resource<AgentConfig> => a !== null);
+async function subAgentList(tc: StudioToolContext): Promise<Resource<AgentConfig>[]> {
+  const cfg = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
+  // 逐个 await，保持原先同步 map 的顺序与"查不到就静默丢弃"的语义
+  const out: Resource<AgentConfig>[] = [];
+  for (const aid of cfg.subAgentIds || []) {
+    try {
+      out.push((await resource(tc.ctx, aid, "agent")) as Resource<AgentConfig>);
+    } catch {
+      /* 失效绑定静默丢弃 */
+    }
+  }
+  return out;
 }
 
 /** 从 AgentMessage 里抽取纯文本。与 server/studio/events.ts 里同名的私有函数、以及
@@ -454,9 +459,9 @@ function messageText(m: any): string {
  * 逆变的上下文类型推断，execute() 里的 params 就会被推成 `unknown`，而不是
  * `Static<typeof loadSkillParams>`——哪怕 `parameters` 字段就写在同一个字面量里。
  */
-export function compileTools(
+export async function compileTools(
   tc: StudioToolContext,
-): AgentHarnessTool<StudioToolContext>[] {
+): Promise<AgentHarnessTool<StudioToolContext>[]> {
   const tools: AgentHarnessTool<StudioToolContext>[] = [];
 
   if (tc.skills.length) {
@@ -482,15 +487,15 @@ export function compileTools(
         _invocation,
         context,
       ) {
-        check(toolContext, context);
+        await check(toolContext, context);
         const s = toolContext.skills.find((x) => x.name === params.name);
         if (!s) fail(403, "该技能未绑定到此 Agent");
-        checkSkill(toolContext, context, s.id);
-        const content = skillFile(
+        await checkSkill(toolContext, context, s.id);
+        const content = (await skillFile(
           toolContext.ctx,
           s.id,
           "SKILL.md",
-        ).bytes.toString("utf8");
+        )).bytes.toString("utf8");
         toolContext.activated.set(s.id, content);
         emit(toolContext.ctx, toolContext.runId, "skill_loaded", {
           name: s.name,
@@ -527,11 +532,11 @@ export function compileTools(
         _invocation,
         context,
       ) {
-        check(toolContext, context);
+        await check(toolContext, context);
         const s = toolContext.skills.find((x) => x.name === params.name);
         if (!s || !toolContext.activated.has(s.id)) fail(403, "请先加载此技能");
-        checkSkill(toolContext, context, s.id);
-        const f = skillFile(toolContext.ctx, s.id, params.path);
+        await checkSkill(toolContext, context, s.id);
+        const f = await skillFile(toolContext.ctx, s.id, params.path);
         if (
           f.type === "application/octet-stream" ||
           f.type.startsWith("image/")
@@ -553,7 +558,7 @@ export function compileTools(
   // 这里对 tc 的第二次读取（tc.skills.length 是给技能工具用的门控）——两个门控各自
   // 独立判断"要不要编译出某个工具"，仍然符合文件头注释第 1 条：execute() 内部一律
   // 只读运行时传入的 toolContext，不读这里算出的 memoryCfg。
-  const memoryCfg = resource(tc.ctx, tc.agentId, "agent").data as AgentConfig;
+  const memoryCfg = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
 
   if (memoryCfg.memoryEnabled) {
     tc.labels.set("search_memory", "检索记忆");
@@ -578,9 +583,9 @@ export function compileTools(
         _invocation,
         context,
       ) {
-        checkMemoryRead(toolContext, context);
+        await checkMemoryRead(toolContext, context);
         return textResult(
-          searchMemories(memoryList(toolContext), params.query).map((m) => ({
+          searchMemories(await memoryList(toolContext), params.query).map((m) => ({
             id: m.id,
             name: m.name,
             content: m.data.content,
@@ -622,11 +627,11 @@ export function compileTools(
         _invocation,
         context,
       ) {
-        checkMemoryWrite(toolContext, context);
+        await checkMemoryWrite(toolContext, context);
         const title = params.title;
-        const existing = memoryList(toolContext).find((x) => x.name === title);
+        const existing = (await memoryList(toolContext)).find((x) => x.name === title);
         if (existing) {
-          updateResource(toolContext.ctx, existing.id, title, {
+          await updateResource(toolContext.ctx, existing.id, title, {
             ...existing.data,
             content: params.content,
             enabled: true,
@@ -638,13 +643,13 @@ export function compileTools(
           });
           return textResult({ saved: true, updated: true, id: existing.id });
         }
-        const m = addResource(toolContext.ctx, "memory", title, {
+        const m = (await addResource(toolContext.ctx, "memory", title, {
           content: params.content,
           scope: "agent",
           agentId: toolContext.agentId,
           enabled: true,
           source: "agent",
-        });
+        }));
         emit(toolContext.ctx, toolContext.runId, "memory_saved", {
           id: m.id,
           name: m.name,
@@ -673,9 +678,9 @@ export function compileTools(
         _invocation,
         context,
       ) {
-        const m = writableMemory(toolContext, context, params.id);
+        const m = await writableMemory(toolContext, context, params.id);
         const name = params.title || m.name;
-        updateResource(toolContext.ctx, m.id, name, {
+        await updateResource(toolContext.ctx, m.id, name, {
           ...m.data,
           content: params.content ?? m.data.content,
         });
@@ -708,8 +713,8 @@ export function compileTools(
         _invocation,
         context,
       ) {
-        const m = writableMemory(toolContext, context, params.id);
-        updateResource(toolContext.ctx, m.id, m.name, {
+        const m = await writableMemory(toolContext, context, params.id);
+        await updateResource(toolContext.ctx, m.id, m.name, {
           ...m.data,
           enabled: false,
         });
@@ -782,7 +787,7 @@ export function compileTools(
       ) {
         // 与记忆写工具同一套权限判定：API Key 上下文在解析时已裁定，cookie 会话
         // 必须重新查 memberships——运行期间被撤权必须能被感知到。
-        check(toolContext, context);
+        await check(toolContext, context);
         const content = params.content.trim();
         // 用 fail() 抛出而不是返回一个带错误标记的结果：AgentToolResult 这个接口
         // 本身没有 isError 字段（已核对 pi-agent-core 的 types.d.ts:317），框架就是
@@ -794,13 +799,13 @@ export function compileTools(
             "内容不像一份完整的 HTML 文档（需要含 <!doctype html>、<html> 或 <body>）。" +
               "资产库放的是能直接打开的成品页面；片段和说明请直接写在回复里。",
           );
-        const a = addResource(toolContext.ctx, "artifact", params.title, {
+        const a = (await addResource(toolContext.ctx, "artifact", params.title, {
           format: "html",
           content,
           description: params.description || "",
           agentId: toolContext.agentId,
           sessionId: toolContext.sessionId,
-        });
+        }));
         emit(toolContext.ctx, toolContext.runId, "artifact_created", {
           id: a.id,
           name: a.name,
@@ -812,13 +817,14 @@ export function compileTools(
   }
 
   for (const tid of memoryCfg.toolIds || []) {
-    const r = resource(tc.ctx, tid, "tool") as Resource<ToolConfig>;
+    const r = (await resource(tc.ctx, tid, "tool")) as Resource<ToolConfig>;
     if (!r.data.enabled) continue;
     const name = "tool_" + tid.slice(-12);
     tc.labels.set(name, r.name);
     tc.approvalPolicy.set(
       name,
-      () => (resource(tc.ctx, tid, "tool") as Resource<ToolConfig>).data.approval,
+      async () =>
+        ((await resource(tc.ctx, tid, "tool")) as Resource<ToolConfig>).data.approval,
     );
     tools.push({
       name,
@@ -834,18 +840,18 @@ export function compileTools(
         invocation,
         context,
       ) {
-        check(toolContext, context);
+        await check(toolContext, context);
 
-        const current = resource(toolContext.ctx, tid, "tool") as Resource<ToolConfig>;
-        const agentCfg = resource(
+        const current = (await resource(toolContext.ctx, tid, "tool")) as Resource<ToolConfig>;
+        const agentCfg = (await resource(
           toolContext.ctx,
           toolContext.agentId,
           "agent",
-        ).data as AgentConfig;
+        )).data as AgentConfig;
         if (!current.data.enabled || !agentCfg.toolIds.includes(tid))
           fail(403, "工具权限已撤销");
 
-        const latest = resource(toolContext.ctx, tid, "tool") as Resource<ToolConfig>;
+        const latest = (await resource(toolContext.ctx, tid, "tool")) as Resource<ToolConfig>;
         if (
           !latest.data.enabled ||
           !agentCfg.toolIds.includes(tid) ||
@@ -857,7 +863,7 @@ export function compileTools(
           return textResult(executeBuiltin(r.data.builtin as string, params));
 
         const headers = safeHeaders(r.data.headers || {});
-        const key = resourceSecret(toolContext.ctx, tid);
+        const key = await resourceSecret(toolContext.ctx, tid);
         if (key) headers.Authorization = `Bearer ${key}`;
         // 与 run_skill_script（server/studio/approval.ts 的 computeActionId 同一
         // 公式，invocation.operationId 与 before_tool 钩子的 event.runId 是同一个
@@ -906,7 +912,7 @@ export function compileTools(
 
   // Task 9：call_agent——业务逻辑照搬 runtime.ts:972-1023，只是把 createRun/awaitRun
   // 换成了 Harness 的 accept/drive（旧的两个函数第 3 期就要整体删除，见任务交底）。
-  const subAgents = subAgentList(tc);
+  const subAgents = await subAgentList(tc);
   if (subAgents.length) {
     tc.labels.set("call_agent", "调用子 Agent");
     // 旧架构里 call_agent 根本不调 perform()，天然不需要审批（与 load_skill 等同理，
@@ -933,13 +939,13 @@ export function compileTools(
         _invocation,
         context,
       ) {
-        check(toolContext, context);
-        const parentAgent = resource(
+        await check(toolContext, context);
+        const parentAgent = (await resource(
           toolContext.ctx,
           toolContext.agentId,
           "agent",
-        );
-        const target = subAgentList(toolContext).find(
+        ));
+        const target = (await subAgentList(toolContext)).find(
           (a) => a.name === params.name,
         );
         if (!target) fail(403, "该子 Agent 未绑定到此 Agent");
@@ -962,34 +968,46 @@ export function compileTools(
 
         const childSessionId = id("session");
         const childRunId = id("run");
-        db.prepare(
-          "INSERT INTO sessions(id,workspaceId,agentId,name,createdAt,updatedAt) VALUES(?,?,?,?,?,?)",
-        ).run(
-          childSessionId,
-          toolContext.ctx.workspaceId,
-          target.id,
-          `${parentAgent.name} 委派`,
-          now(),
-          now(),
-        );
-        // runs.id 必须与下面 accept/drive 用的 operationId 完全一致：actions 表有
-        // `runId TEXT NOT NULL REFERENCES runs(id)` 外键（store.ts:43）且
-        // `PRAGMA foreign_keys=ON`（store.ts:26）真正生效——子运行里任何一次工具调用
-        // 触发审批钩子，都会往 actions 表插一行 `runId=event.runId`（也就是这里传下去
-        // 的 operationId）。如果不显式传 operationId，`lane.accept()` 会用
-        // `session.idGenerator.next(...)` 自己生成一个跟 runs.id 无关的 id，插入
-        // actions 表时会直接抛 FOREIGN KEY constraint failed（已实测确认）。
-        db.prepare(
-          "INSERT INTO runs(id,workspaceId,sessionId,status,mode,snapshot,createdAt) VALUES(?,?,?,?,?,?,?)",
-        ).run(
-          childRunId,
-          toolContext.ctx.workspaceId,
-          childSessionId,
-          "running",
-          "live",
-          "{}",
-          now(),
-        );
+        // 子会话与子运行两行原先是两条独立的同步 INSERT；放进同一事务，子运行行
+        // 写失败时不留孤儿会话。事务体内只有数据库调用。
+        await transaction(async () => {
+          await repo(Sessions).insert({
+            id: childSessionId,
+            workspaceId: toolContext.ctx.workspaceId,
+            agentId: target.id,
+            name: `${parentAgent.name} 委派`,
+            archived: false,
+            activeRun: null,
+            createdAt: now(),
+            updatedAt: now(),
+            storagePath: null,
+            activeBranch: null,
+            lastPreview: null,
+            needsResume: false,
+          });
+          // runs.id 必须与下面 accept/drive 用的 operationId 完全一致：actions 表有
+          // `runId TEXT NOT NULL REFERENCES runs(id)` 外键（store.ts:43）且
+          // `PRAGMA foreign_keys=ON`（store.ts:26）真正生效——子运行里任何一次工具调用
+          // 触发审批钩子，都会往 actions 表插一行 `runId=event.runId`（也就是这里传下去
+          // 的 operationId）。如果不显式传 operationId，`lane.accept()` 会用
+          // `session.idGenerator.next(...)` 自己生成一个跟 runs.id 无关的 id，插入
+          // actions 表时会直接抛 FOREIGN KEY constraint failed（已实测确认）。
+          await repo(Runs).insert({
+            id: childRunId,
+            workspaceId: toolContext.ctx.workspaceId,
+            sessionId: childSessionId,
+            status: "running",
+            mode: "live",
+            snapshot: "{}",
+            inputTokens: 0,
+            outputTokens: 0,
+            turns: 0,
+            toolCalls: 0,
+            error: null,
+            createdAt: now(),
+            finishedAt: null,
+          });
+        });
 
         // 把这个子运行挂进 harnessRuns，让它在整个驱动期间都计入并发上限（见上面
         // 的预检注释）——不像顶层运行那样"登记后立即返回、后台跑"，call_agent 是
@@ -1014,9 +1032,8 @@ export function compileTools(
             agentId: target.id,
             runId: childRunId,
             sessionId: childSessionId,
-            skills: (target.data.skillIds || []).map((sid) =>
-              resource(toolContext.ctx, sid, "skill"),
-            ) as Resource<SkillConfig>[],
+            // 逐个 await，保持原先同步 map 的顺序（第一个失效的绑定先 404）
+            skills: [] as Resource<SkillConfig>[],
             activated: new Map(),
             labels: new Map(),
             approvalPolicy: new Map(),
@@ -1024,11 +1041,17 @@ export function compileTools(
             chain: [...toolContext.chain, target.id],
             // 限制 B：这里曾写死 []，子 Agent 静默失去全部 MCP 工具。与顶层
             // driveStudioRun 一样取目标 Agent 自己绑定的 mcpIds。
-            mcpServers: (target.data.mcpIds || []).map((mid) =>
-              resource(toolContext.ctx, mid, "mcp"),
-            ) as Resource<McpConfig>[],
+            mcpServers: [] as Resource<McpConfig>[],
             mcpConnections: childConnections,
           };
+          for (const sid of target.data.skillIds || [])
+            childToolContext.skills.push(
+              (await resource(toolContext.ctx, sid, "skill")) as Resource<SkillConfig>,
+            );
+          for (const mid of target.data.mcpIds || [])
+            childToolContext.mcpServers.push(
+              (await resource(toolContext.ctx, mid, "mcp")) as Resource<McpConfig>,
+            );
 
           let finalStatus: string = "failed";
           let finalError = "";
@@ -1073,7 +1096,7 @@ export function compileTools(
             // 与目标子 Agent 当前配置比对，不一致就 setModel，保持这条路径与
             // driveStudioRun 行为一致、不因为"目前巧合不会触发"就留一个隐性的
             // 不对称实现。
-            const wantModel = resolveModelIdentity(toolContext.ctx, target);
+            const wantModel = await resolveModelIdentity(toolContext.ctx, target);
             const laneInfo = await lane.inspectExecution(context);
             if (
               laneInfo.configuredModel.provider !== wantModel.provider ||
@@ -1231,16 +1254,19 @@ export function compileTools(
           // emit 两处。
           finalError = redactSecrets(finalError);
 
-          db.prepare(
-            "UPDATE runs SET status=?,inputTokens=?,outputTokens=?,toolCalls=?,error=?,finishedAt=? WHERE id=?",
-          ).run(
-            finalStatus,
-            childInputTokens,
-            childOutputTokens,
-            toolCallCount,
-            finalError || null,
-            now(),
-            childRunId,
+          // 子运行排队中的事件（含 events.ts 排在同一链上的 actions 终态更新）先全部
+          // 落库，再写子运行终态——与原先同步写入时"终态落库时一切已可见"一致。
+          await eventsFlushed(childRunId);
+          await repo(Runs).update(
+            { id: childRunId },
+            {
+              status: finalStatus,
+              inputTokens: childInputTokens,
+              outputTokens: childOutputTokens,
+              toolCalls: toolCallCount,
+              error: finalError || null,
+              finishedAt: now(),
+            },
           );
 
           emit(toolContext.ctx, toolContext.runId, "subagent_finished", {
@@ -1312,9 +1338,10 @@ export function compileTools(
   // 并闭包捕获，execute() 内部重新查一遍做漂移检测——与 runtime.ts:1019-1022
   // 在 executeRun() 顶层读一次 workspace、perform() 的 fn 内部重新查一遍完全对应
   // （旧架构里 executeRun() 每次运行只调用一次，效果上就是「运行开始时的快照」）。
-  const workspaceRow = db
-    .prepare("SELECT settings,secret FROM workspaces WHERE id=?")
-    .get(tc.ctx.workspaceId) as { settings: string; secret: string | null };
+  const workspaceRow = (await repo(Workspaces).findOne({
+    where: { id: tc.ctx.workspaceId },
+    select: { id: true, settings: true, secret: true },
+  })) as { settings: string; secret: string | null };
   const sandboxSettings = JSON.parse(workspaceRow.settings) as {
     sandboxUrl?: string;
   };
@@ -1340,32 +1367,32 @@ export function compileTools(
         invocation,
         context,
       ) {
-        check(toolContext, context);
+        await check(toolContext, context);
         const s = toolContext.skills.find((x) => x.name === params.name);
         if (!s || !toolContext.activated.has(s.id)) fail(403, "请先加载此技能");
         if (!params.path.startsWith("scripts/"))
           fail(400, "只能执行 scripts/ 下的文件");
-        skillFile(toolContext.ctx, s.id, params.path);
-        checkSkill(toolContext, context, s.id);
+        await skillFile(toolContext.ctx, s.id, params.path);
+        await checkSkill(toolContext, context, s.id);
 
-        const currentWorkspace = db
-          .prepare("SELECT settings,secret FROM workspaces WHERE id=?")
-          .get(toolContext.ctx.workspaceId) as {
-          settings: string;
-          secret: string | null;
-        };
+        const currentWorkspace = (await repo(Workspaces).findOne({
+          where: { id: toolContext.ctx.workspaceId },
+          select: { id: true, settings: true, secret: true },
+        })) as { settings: string; secret: string | null };
         if (
           currentWorkspace.settings !== workspaceRow.settings ||
           currentWorkspace.secret !== workspaceRow.secret
         )
           fail(403, "脚本执行服务配置已变更，请重新发起任务");
 
-        const files = s.data.files.map((f) => ({
-          path: f.path,
-          base64: skillFile(toolContext.ctx, s.id, f.path).bytes.toString(
-            "base64",
-          ),
-        }));
+        const files: { path: string; base64: string }[] = [];
+        for (const f of s.data.files)
+          files.push({
+            path: f.path,
+            base64: (await skillFile(toolContext.ctx, s.id, f.path)).bytes.toString(
+              "base64",
+            ),
+          });
         const key = decrypt(workspaceRow.secret);
         const executionId = computeActionId(
           invocation.operationId,
@@ -1442,7 +1469,7 @@ export function compileTools(
 export async function compileAllTools(
   tc: StudioToolContext,
 ): Promise<AgentHarnessTool<StudioToolContext>[]> {
-  const tools = compileTools(tc);
+  const tools = await compileTools(tc);
   const taken = new Set(tools.map((t) => t.name));
 
   for (const r of tc.mcpServers) {
@@ -1488,7 +1515,7 @@ export async function compileAllTools(
       // MCP 资源的 approval，下一次调用就该立即生效。
       tc.approvalPolicy.set(
         name,
-        () => resource(tc.ctx, mid, "mcp").data.approval,
+        async () => (await resource(tc.ctx, mid, "mcp")).data.approval,
       );
 
       tools.push({
@@ -1505,15 +1532,15 @@ export async function compileAllTools(
           _invocation,
           context,
         ) {
-          check(toolContext, context);
+          await check(toolContext, context);
 
           // 第二层：调用时权限复核（不比对注册时快照，只看"现在"）。
-          const current = resource(toolContext.ctx, mid, "mcp");
-          const agentCfg = resource(
+          const current = await resource(toolContext.ctx, mid, "mcp");
+          const agentCfg = (await resource(
             toolContext.ctx,
             toolContext.agentId,
             "agent",
-          ).data as AgentConfig;
+          )).data as AgentConfig;
           if (
             !current.data.enabledTools.includes(mt.name) ||
             !agentCfg.mcpIds.includes(mid)
@@ -1521,12 +1548,12 @@ export async function compileAllTools(
             fail(403, "MCP 工具权限已撤销");
 
           // 第三层：执行前再查一次，且额外比对 updatedAt 相对注册时刻（r）的漂移。
-          const latest = resource(toolContext.ctx, mid, "mcp");
-          const latestAgentCfg = resource(
+          const latest = await resource(toolContext.ctx, mid, "mcp");
+          const latestAgentCfg = (await resource(
             toolContext.ctx,
             toolContext.agentId,
             "agent",
-          ).data as AgentConfig;
+          )).data as AgentConfig;
           if (
             !latest.data.enabledTools.includes(mt.name) ||
             !latestAgentCfg.mcpIds.includes(mid) ||

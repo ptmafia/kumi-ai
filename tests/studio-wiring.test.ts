@@ -11,8 +11,10 @@ process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-studio-wiring-"));
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 
-const { db, id, now, sha, addResource, updateResource, dataDir } =
-  await import("../server/store");
+const { id, now, sha, addResource, updateResource, dataDir } = await import("../server/store");
+const { legacyDb: db } = await import("./helpers/db.ts");
+// store 不再在 import 时建连接（ORM 迁移 Task 6-8），先 initDb 再碰任何表
+await (await import("../server/db/data-source.ts")).initDb();
 const {
   runWithHarness,
   whenRunSettles,
@@ -39,24 +41,24 @@ import type { AgentConfig } from "../shared/types";
 
 // ---- 公共 fixture：单一工作空间 + 用户，满足外键约束 ----
 const workspaceId = "ws_studio_wiring_fixture";
-db.prepare("INSERT INTO workspaces(id,name,createdAt) VALUES(?,?,?)").run(
+(await db.prepare("INSERT INTO workspaces(id,name,createdAt) VALUES(?,?,?)").run(
   workspaceId,
   "Studio Wiring Fixture",
   now(),
-);
-db.prepare(
+));
+(await db.prepare(
   "INSERT INTO users(id,email,name,password,createdAt) VALUES(?,?,?,?,?)",
-).run("u_fixture", "u_fixture@example.com", "u_fixture", "x", now());
-db.prepare(
+).run("u_fixture", "u_fixture@example.com", "u_fixture", "x", now()));
+(await db.prepare(
   "INSERT INTO memberships(workspaceId,userId,role) VALUES(?,?,?)",
-).run(workspaceId, "u_fixture", "owner");
+).run(workspaceId, "u_fixture", "owner"));
 const ctx: Context = { workspaceId, userId: "u_fixture", role: "owner" };
 
-function makeSession(agentId: string, label: string): string {
+async function makeSession(agentId: string, label: string): Promise<string> {
   const sessionId = "session_" + label + "_" + id("run");
-  db.prepare(
+  (await db.prepare(
     "INSERT INTO sessions(id,workspaceId,agentId,name,createdAt,updatedAt) VALUES(?,?,?,?,?,?)",
-  ).run(sessionId, workspaceId, agentId, label, now(), now());
+  ).run(sessionId, workspaceId, agentId, label, now(), now()));
   return sessionId;
 }
 
@@ -65,7 +67,7 @@ let providerCounter = 0;
  * 的 API Key 预检（修复 1 第 3 条）。 */
 async function makeProvider(baseUrl: string, withSecret = true) {
   providerCounter++;
-  return addResource(
+  return (await addResource(
     ctx,
     "provider",
     `Wiring fixture provider ${providerCounter}`,
@@ -82,7 +84,7 @@ async function makeProvider(baseUrl: string, withSecret = true) {
       maxRetries: 0,
     },
     withSecret ? "fixture-only-key" : "",
-  );
+  ));
 }
 
 /** 往 harnessRuns 里塞 n 条假记录，模拟"已经有这么多运行在飞行中"——用于测试
@@ -104,7 +106,7 @@ function clearFakeLiveRuns(ids: string[]) {
   for (const fid of ids) harnessRuns.delete(fid);
 }
 
-function makeAgent(providerId: string, overrides: Partial<AgentConfig> = {}) {
+async function makeAgent(providerId: string, overrides: Partial<AgentConfig> = {}) {
   const cfg: AgentConfig = {
     description: "",
     prompt: "你是接线测试助手",
@@ -128,7 +130,7 @@ function makeAgent(providerId: string, overrides: Partial<AgentConfig> = {}) {
     status: "ready",
     ...overrides,
   };
-  return addResource(ctx, "agent", "Wiring fixture agent " + id("run"), cfg);
+  return await addResource(ctx, "agent", "Wiring fixture agent " + id("run"), cfg);
 }
 
 // ============================================================
@@ -242,7 +244,7 @@ async function waitForRunSettled(runId: string, timeoutMs = 10000): Promise<any>
   if (inFlight) await inFlight;
   const start = Date.now();
   for (;;) {
-    const row = db.prepare("SELECT * FROM runs WHERE id=?").get(runId) as any;
+    const row = (await db.prepare("SELECT * FROM runs WHERE id=?").get(runId)) as any;
     if (row && row.status !== "running") return row;
     if (Date.now() - start > timeoutMs)
       throw new Error("等待运行结束超时：runId=" + runId);
@@ -253,11 +255,11 @@ async function waitForRunSettled(runId: string, timeoutMs = 10000): Promise<any>
 async function waitForAwaitingApproval(runId: string, timeoutMs = 5000): Promise<any> {
   const start = Date.now();
   for (;;) {
-    const row = db
+    const row = (await db
       .prepare(
         "SELECT * FROM actions WHERE runId=? AND status='awaiting_approval' ORDER BY createdAt DESC LIMIT 1",
       )
-      .get(runId) as any;
+      .get(runId)) as any;
     if (row) return row;
     if (Date.now() - start > timeoutMs)
       throw new Error("等待 awaiting_approval 超时：runId=" + runId);
@@ -315,9 +317,9 @@ after(async () => {
 });
 
 let mcpResourceCounter = 0;
-function makeMcpResource(approval: boolean) {
+async function makeMcpResource(approval: boolean) {
   mcpResourceCounter++;
-  return addResource(ctx, "mcp", `Wiring fixture MCP ${mcpResourceCounter}`, {
+  return (await addResource(ctx, "mcp", `Wiring fixture MCP ${mcpResourceCounter}`, {
     url: mcpFixtureBase + "/mcp",
     transport: "streamable-http" as const,
     auth: "none" as const,
@@ -326,7 +328,7 @@ function makeMcpResource(approval: boolean) {
     enabledTools: ["fixture_echo"],
     approval,
     status: "unverified" as const,
-  });
+  }));
 }
 function expectedMcpToolName(mcpId: string): string {
   return "mcp_" + mcpId.slice(-8) + "_" + sha("fixture_echo").slice(0, 8);
@@ -516,17 +518,17 @@ after(async () => {
 // 包成 isError 吞掉）+ 消息只进 JSONL，不再写 messages 表。
 // ============================================================
 test("一次完整运行：工具能执行、消息落 JSONL、SSE 事件齐全", async () => {
-  const mcp = makeMcpResource(true); // 需要审批
+  const mcp = (await makeMcpResource(true)); // 需要审批
   const toolName = expectedMcpToolName(mcp.id);
   const provider = await makeProvider(chatFixtureBase + "/v1");
-  const agent = makeAgent(provider.id, {
+  const agent = (await makeAgent(provider.id, {
     mcpIds: [mcp.id],
     autoApprove: [toolName], // 自动批准，验证 actions 表仍然落一条 approved 记录
-  });
-  const sessionId = makeSession(agent.id, "w1");
+  }));
+  const sessionId = await makeSession(agent.id, "w1");
 
   const beforeMessages = (
-    db.prepare("SELECT COUNT(*) c FROM messages").get() as any
+    (await db.prepare("SELECT COUNT(*) c FROM messages").get()) as any
   ).c;
 
   const r = await runWithHarness(ctx, agent.id, sessionId, "请调用一次工具");
@@ -542,11 +544,11 @@ test("一次完整运行：工具能执行、消息落 JSONL、SSE 事件齐全"
   // 前置项 1：审批钩子往 actions 表插入的 runId 必须指向真实存在的 runs 行，
   // 且这个测试场景下必须真的有至少一条记录（工具需要审批），不能是"因为没有
   // 任何工具走审批所以循环体从没执行过"这种トリビアル通过。
-  const acts = db.prepare("SELECT * FROM actions WHERE runId=?").all(r.runId) as any[];
+  const acts = (await db.prepare("SELECT * FROM actions WHERE runId=?").all(r.runId)) as any[];
   assert.ok(acts.length >= 1, "这次运行应当至少产生一条 action 记录");
   for (const a of acts)
     assert.ok(
-      db.prepare("SELECT id FROM runs WHERE id=?").get(a.runId),
+      (await db.prepare("SELECT id FROM runs WHERE id=?").get(a.runId)),
       "actions.runId 必须指向真实存在的 runs 行，否则外键会让工具调用静默失败",
     );
   // "completed" 而不是 "approved"：approved 是 autoApprove 在 before_tool 钩子里
@@ -559,9 +561,9 @@ test("一次完整运行：工具能执行、消息落 JSONL、SSE 事件齐全"
   assert.equal(acts[0].decidedBy, "auto");
 
   // 前置项 2：工具真的跑成功了，不是被 pi-agent-core 包成 isError 吞掉。
-  const events = db
+  const events = (await db
     .prepare("SELECT type,data FROM events WHERE runId=? ORDER BY id")
-    .all(r.runId) as any[];
+    .all(r.runId)) as any[];
   const toolEvents = events
     .filter((e) => e.type === "tool_finished")
     .map((e) => JSON.parse(e.data));
@@ -576,7 +578,7 @@ test("一次完整运行：工具能执行、消息落 JSONL、SSE 事件齐全"
 
   // 消息只进 JSONL，不再写 messages 表——第 3 期的数据迁移要靠这个假设成立。
   const afterMessages = (
-    db.prepare("SELECT COUNT(*) c FROM messages").get() as any
+    (await db.prepare("SELECT COUNT(*) c FROM messages").get()) as any
   ).c;
   assert.equal(
     afterMessages,
@@ -590,12 +592,12 @@ test("一次完整运行：工具能执行、消息落 JSONL、SSE 事件齐全"
 // ============================================================
 test("前置项 3：call_agent 的用量真的上卷到父运行", async () => {
   const childProvider = await makeProvider(childFixtureBase + "/v1");
-  const child = makeAgent(childProvider.id, { model: "child-model-" + id("run") });
+  const child = await makeAgent(childProvider.id, { model: "child-model-" + id("run") });
   childNameForCallAgent = child.name;
 
   const parentProvider = await makeProvider(parentFixtureBase + "/v1");
-  const parent = makeAgent(parentProvider.id, { subAgentIds: [child.id] });
-  const sessionId = makeSession(parent.id, "w2");
+  const parent = await makeAgent(parentProvider.id, { subAgentIds: [child.id] });
+  const sessionId = await makeSession(parent.id, "w2");
 
   const r = await runWithHarness(ctx, parent.id, sessionId, "请委派给子 Agent");
   const finalRow = await waitForRunSettled(r.runId);
@@ -622,10 +624,10 @@ test("前置项 4：运行结束后 MCP 连接被关闭，异常路径也不泄�
   });
   try {
     // 正常路径
-    const mcp1 = makeMcpResource(false);
+    const mcp1 = await makeMcpResource(false);
     const provider1 = await makeProvider(chatFixtureBase + "/v1");
-    const agent1 = makeAgent(provider1.id, { mcpIds: [mcp1.id] });
-    const session1 = makeSession(agent1.id, "w3");
+    const agent1 = await makeAgent(provider1.id, { mcpIds: [mcp1.id] });
+    const session1 = await makeSession(agent1.id, "w3");
     const r1 = await runWithHarness(ctx, agent1.id, session1, "你好");
     const row1 = await waitForRunSettled(r1.runId);
     assert.equal(row1.status, "completed", JSON.stringify(row1));
@@ -646,13 +648,13 @@ test("前置项 4：运行结束后 MCP 连接被关闭，异常路径也不泄�
     // createHarness 里 `resource(ctx, cfg.providerId, "provider")` 抛出
     // 404。触发原因变了（缺失的 provider vs. demo 特判），但抛出的代码位置、
     // "MCP 已连接、随后 createHarness 抛出"这条时序断言，与改动前完全一致。
-    const mcp2 = makeMcpResource(false);
+    const mcp2 = await makeMcpResource(false);
     const provider2 = await makeProvider(chatFixtureBase + "/v1");
-    const agent2 = makeAgent(provider2.id, { mcpIds: [mcp2.id] });
-    const session2 = makeSession(agent2.id, "w4");
-    const offDeleteProvider = onMcpConnectionLifecycle((e) => {
+    const agent2 = await makeAgent(provider2.id, { mcpIds: [mcp2.id] });
+    const session2 = await makeSession(agent2.id, "w4");
+    const offDeleteProvider = onMcpConnectionLifecycle(async (e) => {
       if (e.kind === "opened")
-        db.prepare("DELETE FROM resources WHERE id=?").run(provider2.id);
+        (await db.prepare("DELETE FROM resources WHERE id=?").run(provider2.id));
     });
     let row2: any;
     try {
@@ -682,15 +684,15 @@ test("前置项 4：运行结束后 MCP 连接被关闭，异常路径也不泄�
 // 新运行时的审批等待，而不是只唤醒旧的 decideAction。
 // ============================================================
 test("前置项 5：决策入口能唤醒新运行时的审批等待", async () => {
-  const mcp = makeMcpResource(true); // 需要审批，且不在 autoApprove 里，会真的等人
+  const mcp = (await makeMcpResource(true)); // 需要审批，且不在 autoApprove 里，会真的等人
   const provider = await makeProvider(chatFixtureBase + "/v1");
-  const agent = makeAgent(provider.id, { mcpIds: [mcp.id] });
-  const sessionId = makeSession(agent.id, "w5");
+  const agent = await makeAgent(provider.id, { mcpIds: [mcp.id] });
+  const sessionId = await makeSession(agent.id, "w5");
 
   const r = await runWithHarness(ctx, agent.id, sessionId, "请执行需审批的工具");
   const pendingAction = await waitForAwaitingApproval(r.runId);
 
-  const result = decideStudioAction(ctx, pendingAction.id, true, "");
+  const result = await decideStudioAction(ctx, pendingAction.id, true, "");
   assert.equal(
     result.resumed,
     true,
@@ -717,11 +719,11 @@ test("反复运行后 MCP 连接数不递增", async () => {
     (e.kind === "opened" ? opened : closed).push(e.runId);
   });
   try {
-    const mcp = makeMcpResource(false);
+    const mcp = await makeMcpResource(false);
     const provider = await makeProvider(chatFixtureBase + "/v1");
-    const agent = makeAgent(provider.id, { mcpIds: [mcp.id] });
+    const agent = await makeAgent(provider.id, { mcpIds: [mcp.id] });
     for (let i = 0; i < 5; i++) {
-      const sessionId = makeSession(agent.id, "leak_" + i);
+      const sessionId = await makeSession(agent.id, "leak_" + i);
       const r = await runWithHarness(ctx, agent.id, sessionId, "你好");
       const row = await waitForRunSettled(r.runId);
       assert.equal(row.status, "completed", JSON.stringify(row));
@@ -746,11 +748,11 @@ test("反复运行后 MCP 连接数不递增", async () => {
 
 test("修复 1-1 鉴权：viewer 角色发起运行应返回 403，且不产生新的运行", async () => {
   const provider = await makeProvider(chatFixtureBase + "/v1");
-  const agent = makeAgent(provider.id);
-  const sessionId = makeSession(agent.id, "viewer");
+  const agent = await makeAgent(provider.id);
+  const sessionId = await makeSession(agent.id, "viewer");
   const viewerCtx: Context = { ...ctx, role: "viewer" };
 
-  const runsBefore = (db.prepare("SELECT COUNT(*) c FROM runs").get() as any)
+  const runsBefore = ((await db.prepare("SELECT COUNT(*) c FROM runs").get()) as any)
     .c;
   await assert.rejects(
     () => runWithHarness(viewerCtx, agent.id, sessionId, "尝试运行"),
@@ -760,15 +762,15 @@ test("修复 1-1 鉴权：viewer 角色发起运行应返回 403，且不产生�
       return true;
     },
   );
-  const runsAfter = (db.prepare("SELECT COUNT(*) c FROM runs").get() as any).c;
+  const runsAfter = ((await db.prepare("SELECT COUNT(*) c FROM runs").get()) as any).c;
   assert.equal(runsAfter, runsBefore, "viewer 被拒绝的尝试不应产生新的 run 行");
 });
 
 test("修复 1-2 归档检查：已归档会话发起运行应返回 409，文案为「请先取消归档再继续会话」", async () => {
   const provider = await makeProvider(chatFixtureBase + "/v1");
-  const agent = makeAgent(provider.id);
-  const sessionId = makeSession(agent.id, "archived");
-  db.prepare("UPDATE sessions SET archived=1 WHERE id=?").run(sessionId);
+  const agent = await makeAgent(provider.id);
+  const sessionId = await makeSession(agent.id, "archived");
+  await db.prepare("UPDATE sessions SET archived=1 WHERE id=?").run(sessionId);
 
   await assert.rejects(
     () => runWithHarness(ctx, agent.id, sessionId, "尝试运行"),
@@ -782,10 +784,10 @@ test("修复 1-2 归档检查：已归档会话发起运行应返回 409，文�
 
 test("修复 1-3 API Key 预检且顺序正确：未设密钥的 provider 返回 400，且预检发生在建 run 行之前", async () => {
   const provider = await makeProvider(chatFixtureBase + "/v1", false); // 不设密钥
-  const agent = makeAgent(provider.id);
-  const sessionId = makeSession(agent.id, "nokey");
+  const agent = await makeAgent(provider.id);
+  const sessionId = await makeSession(agent.id, "nokey");
 
-  const runsBefore = (db.prepare("SELECT COUNT(*) c FROM runs").get() as any)
+  const runsBefore = ((await db.prepare("SELECT COUNT(*) c FROM runs").get()) as any)
     .c;
   await assert.rejects(
     () => runWithHarness(ctx, agent.id, sessionId, "触发预检"),
@@ -795,15 +797,15 @@ test("修复 1-3 API Key 预检且顺序正确：未设密钥的 provider 返回
       return true;
     },
   );
-  const runsAfter = (db.prepare("SELECT COUNT(*) c FROM runs").get() as any).c;
+  const runsAfter = ((await db.prepare("SELECT COUNT(*) c FROM runs").get()) as any).c;
   assert.equal(
     runsAfter,
     runsBefore,
     "API Key 预检失败不应产生新的 run 行——预检必须发生在建 run 行之前",
   );
-  const session = db
+  const session = (await db
     .prepare("SELECT activeRun FROM sessions WHERE id=?")
-    .get(sessionId) as any;
+    .get(sessionId)) as any;
   assert.equal(
     session.activeRun,
     null,
@@ -813,12 +815,12 @@ test("修复 1-3 API Key 预检且顺序正确：未设密钥的 provider 返回
 
 test("修复 1-4 全局并发上限：占满槽位后新的运行返回 429", async () => {
   const provider = await makeProvider(chatFixtureBase + "/v1");
-  const agent = makeAgent(provider.id);
-  const sessionId = makeSession(agent.id, "cap");
+  const agent = await makeAgent(provider.id);
+  const sessionId = await makeSession(agent.id, "cap");
 
   const fakeIds = fillLiveRuns(MAX_CONCURRENT_RUNS);
   try {
-    const runsBefore = (db.prepare("SELECT COUNT(*) c FROM runs").get() as any)
+    const runsBefore = ((await db.prepare("SELECT COUNT(*) c FROM runs").get()) as any)
       .c;
     await assert.rejects(
       () => runWithHarness(ctx, agent.id, sessionId, "触发上限"),
@@ -829,12 +831,12 @@ test("修复 1-4 全局并发上限：占满槽位后新的运行返回 429", as
       },
     );
     const runsAfter = (
-      db.prepare("SELECT COUNT(*) c FROM runs").get() as any
+      (await db.prepare("SELECT COUNT(*) c FROM runs").get()) as any
     ).c;
     assert.equal(runsAfter, runsBefore, "被拒绝的尝试不应产生新的 run 行");
-    const session = db
+    const session = (await db
       .prepare("SELECT activeRun FROM sessions WHERE id=?")
-      .get(sessionId) as any;
+      .get(sessionId)) as any;
     assert.equal(session.activeRun, null, "被拒绝的尝试不应占用会话互斥锁");
   } finally {
     clearFakeLiveRuns(fakeIds);
@@ -843,8 +845,8 @@ test("修复 1-4 全局并发上限：占满槽位后新的运行返回 429", as
 
 test("修复 1-5 会话级互斥（真并发）：同一会话同时发起两次运行，恰好一个成功一个 409", async () => {
   const provider = await makeProvider(chatFixtureBase + "/v1");
-  const agent = makeAgent(provider.id);
-  const sessionId = makeSession(agent.id, "mutex");
+  const agent = await makeAgent(provider.id);
+  const sessionId = await makeSession(agent.id, "mutex");
 
   const results = await Promise.allSettled([
     runWithHarness(ctx, agent.id, sessionId, "并发请求 1"),
@@ -871,8 +873,8 @@ test("修复 1-5 会话级互斥（真并发）：同一会话同时发起两次
 
 test("修复 1-6 正常结束后释放会话互斥锁：同一会话可以再次发起运行", async () => {
   const provider = await makeProvider(chatFixtureBase + "/v1");
-  const agent = makeAgent(provider.id);
-  const sessionId = makeSession(agent.id, "release-ok");
+  const agent = await makeAgent(provider.id);
+  const sessionId = await makeSession(agent.id, "release-ok");
 
   const r1 = await runWithHarness(ctx, agent.id, sessionId, "第一次");
   const row1 = await waitForRunSettled(r1.runId);
@@ -901,13 +903,13 @@ test("修复 1-7 异常失败后释放会话互斥锁：失败路径不释放会
   // 且掩盖真正要测的东西。onMcpConnectionLifecycle 的触发点在 createHarness
   // 连 lane.accept() 都还没调用之前就抛出，不会让 lane 进入任何生成/重试状态，
   // 干净地只测"try 块失败 -> activeRun 被释放"这一条因果链。
-  const mcp1 = makeMcpResource(false);
+  const mcp1 = await makeMcpResource(false);
   const provider = await makeProvider(chatFixtureBase + "/v1");
-  const agent = makeAgent(provider.id, { mcpIds: [mcp1.id] });
-  const sessionId = makeSession(agent.id, "release-fail");
+  const agent = await makeAgent(provider.id, { mcpIds: [mcp1.id] });
+  const sessionId = await makeSession(agent.id, "release-fail");
 
-  const offDeleteProvider = onMcpConnectionLifecycle((e) => {
-    if (e.kind === "opened") db.prepare("DELETE FROM resources WHERE id=?").run(provider.id);
+  const offDeleteProvider = onMcpConnectionLifecycle(async (e) => {
+    if (e.kind === "opened") (await db.prepare("DELETE FROM resources WHERE id=?").run(provider.id));
   });
   let row1: any;
   try {
@@ -919,9 +921,9 @@ test("修复 1-7 异常失败后释放会话互斥锁：失败路径不释放会
     offDeleteProvider();
   }
 
-  const session = db
+  const session = (await db
     .prepare("SELECT activeRun FROM sessions WHERE id=?")
-    .get(sessionId) as any;
+    .get(sessionId)) as any;
   assert.equal(
     session.activeRun,
     null,
@@ -930,7 +932,7 @@ test("修复 1-7 异常失败后释放会话互斥锁：失败路径不释放会
 
   // 再来一次真实可用的运行，证明这个会话确实还能用，不只是字段层面看起来是 null。
   const provider2 = await makeProvider(chatFixtureBase + "/v1");
-  const agent2 = makeAgent(provider2.id);
+  const agent2 = await makeAgent(provider2.id);
   const r2 = await runWithHarness(ctx, agent2.id, sessionId, "第二次尝试");
   const row2 = await waitForRunSettled(r2.runId);
   assert.equal(row2.status, "completed", JSON.stringify(row2));
@@ -943,8 +945,8 @@ test("修复 1-7 异常失败后释放会话互斥锁：失败路径不释放会
 // ============================================================
 test("Task 15 修复 3(a)：收尾阶段落库失败时，activeRun 仍必须被释放（finally 兜底，不能只是 console.error 完事）", async () => {
   const provider = await makeProvider(chatFixtureBase + "/v1");
-  const agent = makeAgent(provider.id);
-  const sessionId = makeSession(agent.id, "tail-throws");
+  const agent = await makeAgent(provider.id);
+  const sessionId = await makeSession(agent.id, "tail-throws");
 
   const r = await runWithHarness(ctx, agent.id, sessionId, "你好");
 
@@ -952,14 +954,19 @@ test("Task 15 修复 3(a)：收尾阶段落库失败时，activeRun 仍必须被
   // 模拟"本地同步 SQLite 写入失败"。这条 SQL 是 driveStudioRun 尾部所有运行共用
   // 的同一段代码，因此测试期间不能有其它运行并发跑在这条语句上——本文件里的测试
   // 都是顺序 await 执行的，不存在这个风险。
-  const originalPrepare = db.prepare.bind(db);
-  (db as any).prepare = (sql: string) => {
-    if (sql.startsWith("UPDATE runs SET status=?,inputTokens=?")) {
-      throw new Error("注入失败：模拟收尾阶段本地 SQLite 写入异常");
+  //
+  // ORM 迁移 Task 8：store 不再导出裸连接，改为在 sqlite 单例 queryRunner 的
+  // query() 上注入——Repository/事务的语句最终都经它执行（见 data-source.ts
+  // installSqliteStatementLock 的说明）。匹配 TypeORM 为收尾那条 update 生成的 SQL。
+  const { getDataSource } = await import("../server/db/data-source.ts");
+  const qr = getDataSource().createQueryRunner();
+  const originalQuery = qr.query;
+  (qr as any).query = (sql: string, ...rest: unknown[]) => {
+    if (/^UPDATE "runs" SET "status" = \?, "inputTokens" = /.test(sql)) {
+      return Promise.reject(new Error("注入失败：模拟收尾阶段本地 SQLite 写入异常"));
     }
-    return originalPrepare(sql);
+    return (originalQuery as any).call(qr, sql, ...rest);
   };
-
   try {
     // driveStudioRun 的 Promise 硬约束是"永不 reject"（见该函数注释），哪怕尾部
     // 落库失败，也应该正常 resolve（不是抛出/挂起），这里用 whenRunSettles 直接
@@ -969,12 +976,12 @@ test("Task 15 修复 3(a)：收尾阶段落库失败时，activeRun 仍必须被
     assert.ok(settling, "runWithHarness 应当把这次运行登记进 harnessRuns");
     await settling;
   } finally {
-    (db as any).prepare = originalPrepare;
+    (qr as any).query = originalQuery;
   }
 
-  const session = db
+  const session = (await db
     .prepare("SELECT activeRun FROM sessions WHERE id=?")
-    .get(sessionId) as any;
+    .get(sessionId)) as any;
   assert.equal(
     session.activeRun,
     null,
@@ -986,7 +993,7 @@ test("Task 15 修复 3(a)：收尾阶段落库失败时，activeRun 仍必须被
   // 会停留在旧值 "running"（统计数字没能落库），这是"活下去"与"这次统计完全
   // 准确"之间可以接受的取舍——见 driveStudioRun 尾部注释：统计数字算错是小事，
   // 会话被永久锁死用户完全没法用才是不可接受的。
-  const staleRun = db.prepare("SELECT status FROM runs WHERE id=?").get(r.runId) as any;
+  const staleRun = (await db.prepare("SELECT status FROM runs WHERE id=?").get(r.runId)) as any;
   assert.equal(
     staleRun.status,
     "running",
@@ -995,7 +1002,7 @@ test("Task 15 修复 3(a)：收尾阶段落库失败时，activeRun 仍必须被
 
   // 最有说服力的证明：会话真的还能用，不只是字段层面看起来是 null。
   const provider2 = await makeProvider(chatFixtureBase + "/v1");
-  const agent2 = makeAgent(provider2.id);
+  const agent2 = await makeAgent(provider2.id);
   const r2 = await runWithHarness(ctx, agent2.id, sessionId, "会话应当仍可用");
   const row2 = await waitForRunSettled(r2.runId);
   assert.equal(row2.status, "completed", JSON.stringify(row2));
@@ -1011,8 +1018,8 @@ test("Task 15 修复 3(a)：收尾阶段落库失败时，activeRun 仍必须被
 test("问题 1 场景 1：provider1 连不上失败后切到 provider2 重试，第二次必须真的打 provider2（不是仍打 provider1 的坏地址）", async () => {
   const badUrl = await unreachableBaseUrl();
   const provider1 = await makeProvider(badUrl);
-  const agent1 = makeAgent(provider1.id);
-  const sessionId = makeSession(agent1.id, "p1s1");
+  const agent1 = await makeAgent(provider1.id);
+  const sessionId = await makeSession(agent1.id, "p1s1");
 
   const r1 = await runWithHarness(ctx, agent1.id, sessionId, "第一次尝试");
   const row1 = await waitForRunSettled(r1.runId);
@@ -1026,10 +1033,10 @@ test("问题 1 场景 1：provider1 连不上失败后切到 provider2 重试，
   try {
     const provider2 = await makeProvider(good.base + "/v1");
     // 只切换 providerId：与真实"编辑 Agent 的模型连接"操作对齐。
-    updateResource(ctx, agent1.id, agent1.name, {
+    (await updateResource(ctx, agent1.id, agent1.name, {
       ...(agent1.data as AgentConfig),
       providerId: provider2.id,
-    });
+    }));
 
     const r2 = await runWithHarness(ctx, agent1.id, sessionId, "重试");
     const row2 = await waitForRunSettled(r2.runId);
@@ -1054,8 +1061,8 @@ test("问题 1 场景 2（最日常的路径）：没有任何失败，只是把
   const fixtureB = await startCountingChatServer("providerB");
   try {
     const providerA = await makeProvider(fixtureA.base + "/v1");
-    const agent = makeAgent(providerA.id);
-    const sessionId = makeSession(agent.id, "p1s2");
+    const agent = await makeAgent(providerA.id);
+    const sessionId = await makeSession(agent.id, "p1s2");
 
     const r1 = await runWithHarness(ctx, agent.id, sessionId, "第一轮");
     const row1 = await waitForRunSettled(r1.runId);
@@ -1066,10 +1073,10 @@ test("问题 1 场景 2（最日常的路径）：没有任何失败，只是把
     // 编辑 Agent：只切换 providerId，其余不变——对应"改了 Agent 的模型连接"这个
     // 日常操作，不是重建会话、不是任何失败重试。
     const providerB = await makeProvider(fixtureB.base + "/v1");
-    updateResource(ctx, agent.id, agent.name, {
+    (await updateResource(ctx, agent.id, agent.name, {
       ...(agent.data as AgentConfig),
       providerId: providerB.id,
-    });
+    }));
 
     const r2 = await runWithHarness(ctx, agent.id, sessionId, "第二轮，换了模型连接");
     const row2 = await waitForRunSettled(r2.runId);
@@ -1098,8 +1105,8 @@ test("问题 1 场景 3：场景 2 的坏状态是持久化进会话 JSONL 文�
   const fixtureB = await startCountingChatServer("providerB-restart");
   try {
     const providerA = await makeProvider(fixtureA.base + "/v1");
-    const agent = makeAgent(providerA.id);
-    const sessionId = makeSession(agent.id, "p1s3");
+    const agent = await makeAgent(providerA.id);
+    const sessionId = await makeSession(agent.id, "p1s3");
 
     const r1 = await runWithHarness(ctx, agent.id, sessionId, "第一轮");
     const row1 = await waitForRunSettled(r1.runId);
@@ -1117,10 +1124,10 @@ test("问题 1 场景 3：场景 2 的坏状态是持久化进会话 JSONL 文�
     );
 
     const providerB = await makeProvider(fixtureB.base + "/v1");
-    updateResource(ctx, agent.id, agent.name, {
+    (await updateResource(ctx, agent.id, agent.name, {
       ...(agent.data as AgentConfig),
       providerId: providerB.id,
-    });
+    }));
 
     const r2 = await runWithHarness(ctx, agent.id, sessionId, "第二轮");
     const row2 = await waitForRunSettled(r2.runId);
@@ -1154,8 +1161,8 @@ test("问题 2：harness 路径下整体运行超时到期后，运行被强制�
   const hang = await startHangingChatServer();
   try {
     const provider = await makeProvider(hang.base + "/v1");
-    const agent = makeAgent(provider.id, { timeoutSeconds: 1 });
-    const sessionId = makeSession(agent.id, "p2timeout");
+    const agent = await makeAgent(provider.id, { timeoutSeconds: 1 });
+    const sessionId = await makeSession(agent.id, "p2timeout");
 
     const r = await runWithHarness(ctx, agent.id, sessionId, "这次请求永远不会有响应");
     const row = await waitForRunSettled(r.runId, 8000);
@@ -1172,9 +1179,9 @@ test("问题 2：harness 路径下整体运行超时到期后，运行被强制�
       "错误文案应当说明是超时触发的：" + JSON.stringify(row),
     );
 
-    const session = db
+    const session = (await db
       .prepare("SELECT activeRun FROM sessions WHERE id=?")
-      .get(sessionId) as any;
+      .get(sessionId)) as any;
     assert.equal(
       session.activeRun,
       null,
@@ -1185,7 +1192,7 @@ test("问题 2：harness 路径下整体运行超时到期后，运行被强制�
     const good = await startCountingChatServer("after-timeout");
     try {
       const provider2 = await makeProvider(good.base + "/v1");
-      const agent2 = makeAgent(provider2.id);
+      const agent2 = await makeAgent(provider2.id);
       const r2 = await runWithHarness(ctx, agent2.id, sessionId, "超时后还能继续用");
       const row2 = await waitForRunSettled(r2.runId);
       assert.equal(row2.status, "completed", JSON.stringify(row2));
@@ -1209,8 +1216,8 @@ test("问题 3：cancelStudioRun 能真正中止一次挂起的 harness 运行�
     const provider = await makeProvider(hang.base + "/v1");
     // 超时设得足够长，确保下面观察到的终止一定是 cancelStudioRun 触发的，不是
     // 问题 2 的超时计时器抢先触发的。
-    const agent = makeAgent(provider.id, { timeoutSeconds: 900 });
-    const sessionId = makeSession(agent.id, "p3cancel");
+    const agent = await makeAgent(provider.id, { timeoutSeconds: 900 });
+    const sessionId = await makeSession(agent.id, "p3cancel");
 
     const r = await runWithHarness(ctx, agent.id, sessionId, "这次请求永远不会有响应");
 
@@ -1223,16 +1230,16 @@ test("问题 3：cancelStudioRun 能真正中止一次挂起的 harness 运行�
       await new Promise((res) => setTimeout(res, 5));
     }
 
-    const cancelResult = cancelStudioRun(ctx, r.runId);
+    const cancelResult = await cancelStudioRun(ctx, r.runId);
     assert.equal(cancelResult.ok, true, JSON.stringify(cancelResult));
 
     const row = await waitForRunSettled(r.runId, 5000);
     assert.equal(row.status, "cancelled", JSON.stringify(row));
     assert.match(String(row.error || ""), /用户停止了运行/, JSON.stringify(row));
 
-    const session = db
+    const session = (await db
       .prepare("SELECT activeRun FROM sessions WHERE id=?")
-      .get(sessionId) as any;
+      .get(sessionId)) as any;
     assert.equal(session.activeRun, null, "cancel 之后 activeRun 必须被释放");
   } finally {
     await hang.close();
@@ -1241,12 +1248,12 @@ test("问题 3：cancelStudioRun 能真正中止一次挂起的 harness 运行�
 
 test("问题 3：cancelStudioRun 对已经结束/从未在本进程飞行过的 harness runId 是安全的空操作（幂等，不报错）", async () => {
   const provider = await makeProvider(chatFixtureBase + "/v1");
-  const agent = makeAgent(provider.id);
-  const sessionId = makeSession(agent.id, "p3cancel-noop");
+  const agent = await makeAgent(provider.id);
+  const sessionId = await makeSession(agent.id, "p3cancel-noop");
   const r = await runWithHarness(ctx, agent.id, sessionId, "正常跑完");
   await waitForRunSettled(r.runId);
 
-  const result = cancelStudioRun(ctx, r.runId);
+  const result = await cancelStudioRun(ctx, r.runId);
   assert.deepEqual(result, { ok: true });
 });
 
@@ -1287,8 +1294,8 @@ test("问题 3：steerStudioRun 能对飞行中的 harness 运行成功插话（
 
   try {
     const provider = await makeProvider(base + "/v1");
-    const agent = makeAgent(provider.id, { timeoutSeconds: 900 });
-    const sessionId = makeSession(agent.id, "p3steer");
+    const agent = await makeAgent(provider.id, { timeoutSeconds: 900 });
+    const sessionId = await makeSession(agent.id, "p3steer");
 
     const r = await runWithHarness(ctx, agent.id, sessionId, "第一句话");
 
@@ -1301,11 +1308,11 @@ test("问题 3：steerStudioRun 能对飞行中的 harness 运行成功插话（
     const steerResult = await steerStudioRun(ctx, r.runId, "插一句话", "steer");
     assert.deepEqual(steerResult, { ok: true, mode: "steer" });
 
-    const steeredEvent = db
+    const steeredEvent = (await db
       .prepare(
         "SELECT * FROM events WHERE runId=? AND type='steered' ORDER BY id DESC LIMIT 1",
       )
-      .get(r.runId) as any;
+      .get(r.runId)) as any;
     assert.ok(steeredEvent, "应当发出一条 steered 事件");
     const payload = JSON.parse(steeredEvent.data);
     assert.equal(payload.mode, "steer");
@@ -1326,8 +1333,8 @@ test("问题 3：steerStudioRun 能对飞行中的 harness 运行成功插话（
 
 test("问题 3：steerStudioRun 对已经结束的 harness 运行返回 409（镜像旧 steerRun 语义）", async () => {
   const provider = await makeProvider(chatFixtureBase + "/v1");
-  const agent = makeAgent(provider.id);
-  const sessionId = makeSession(agent.id, "p3steer-finished");
+  const agent = await makeAgent(provider.id);
+  const sessionId = await makeSession(agent.id, "p3steer-finished");
   const r = await runWithHarness(ctx, agent.id, sessionId, "正常跑完");
   await waitForRunSettled(r.runId);
 
@@ -1353,14 +1360,14 @@ test("问题 3：steerStudioRun 对已经结束的 harness 运行返回 409（�
 // ============================================================
 
 test("问题1(第四轮)：审批等待期间整体运行超时依然生效，不会被 approvalTimeoutSeconds 掩盖", async () => {
-  const mcp = makeMcpResource(true); // 需要审批，且不在 autoApprove 里，会真的等人
+  const mcp = (await makeMcpResource(true)); // 需要审批，且不在 autoApprove 里，会真的等人
   const provider = await makeProvider(chatFixtureBase + "/v1");
-  const agent = makeAgent(provider.id, {
+  const agent = (await makeAgent(provider.id, {
     mcpIds: [mcp.id],
     timeoutSeconds: 1,
     approvalTimeoutSeconds: 300,
-  });
-  const sessionId = makeSession(agent.id, "p1-approval-timeout");
+  }));
+  const sessionId = await makeSession(agent.id, "p1-approval-timeout");
 
   const r = await runWithHarness(ctx, agent.id, sessionId, "请执行需审批的工具");
   const pendingAction = await waitForAwaitingApproval(r.runId);
@@ -1373,18 +1380,18 @@ test("问题1(第四轮)：审批等待期间整体运行超时依然生效，�
     "错误文案应当说明是超时触发的：" + JSON.stringify(row),
   );
 
-  const session = db
+  const session = (await db
     .prepare("SELECT activeRun FROM sessions WHERE id=?")
-    .get(sessionId) as any;
+    .get(sessionId)) as any;
   assert.equal(
     session.activeRun,
     null,
     "超时之后 activeRun 必须被释放，否则会话被永久锁死",
   );
 
-  const actionRow = db
+  const actionRow = (await db
     .prepare("SELECT * FROM actions WHERE id=?")
-    .get(pendingAction.id) as any;
+    .get(pendingAction.id)) as any;
   assert.equal(
     actionRow.status,
     "rejected",
@@ -1399,35 +1406,35 @@ test("问题1(第四轮)：审批等待期间整体运行超时依然生效，�
 });
 
 test("问题1(第四轮)：卡在审批等待时调用 cancelStudioRun 能真正终止运行，不再是静默空操作", async () => {
-  const mcp = makeMcpResource(true);
+  const mcp = await makeMcpResource(true);
   const provider = await makeProvider(chatFixtureBase + "/v1");
-  const agent = makeAgent(provider.id, {
+  const agent = (await makeAgent(provider.id, {
     mcpIds: [mcp.id],
     // 超时设得足够长，确保下面观察到的终止一定是 cancelStudioRun 触发的，不是
     // 问题 2 的超时计时器、也不是审批自己的超时抢先触发的。
     timeoutSeconds: 900,
     approvalTimeoutSeconds: 300,
-  });
-  const sessionId = makeSession(agent.id, "p1-approval-cancel");
+  }));
+  const sessionId = await makeSession(agent.id, "p1-approval-cancel");
 
   const r = await runWithHarness(ctx, agent.id, sessionId, "请执行需审批的工具");
   const pendingAction = await waitForAwaitingApproval(r.runId);
 
-  const cancelResult = cancelStudioRun(ctx, r.runId);
+  const cancelResult = await cancelStudioRun(ctx, r.runId);
   assert.equal(cancelResult.ok, true, JSON.stringify(cancelResult));
 
   const row = await waitForRunSettled(r.runId, 5000);
   assert.equal(row.status, "cancelled", JSON.stringify(row));
   assert.match(String(row.error || ""), /用户停止了运行/, JSON.stringify(row));
 
-  const session = db
+  const session = (await db
     .prepare("SELECT activeRun FROM sessions WHERE id=?")
-    .get(sessionId) as any;
+    .get(sessionId)) as any;
   assert.equal(session.activeRun, null, "cancel 之后 activeRun 必须被释放");
 
-  const actionRow = db
+  const actionRow = (await db
     .prepare("SELECT * FROM actions WHERE id=?")
-    .get(pendingAction.id) as any;
+    .get(pendingAction.id)) as any;
   assert.equal(
     actionRow.status,
     "rejected",
@@ -1453,18 +1460,18 @@ test("问题2(第四轮)：父运行被 cancel 时，卡住的子运行被连带
   const hang = await startHangingChatServer();
   try {
     const childProvider = await makeProvider(hang.base + "/v1");
-    const child = makeAgent(childProvider.id, {
+    const child = (await makeAgent(childProvider.id, {
       model: "child-cascade-cancel-" + id("run"),
-    });
+    }));
     childNameForCallAgent = child.name;
 
     const parentProvider = await makeProvider(parentFixtureBase + "/v1");
-    const parent = makeAgent(parentProvider.id, {
+    const parent = (await makeAgent(parentProvider.id, {
       subAgentIds: [child.id],
       // 排除问题 2 的整体超时计时器抢跑，确认下面观察到的终止确实是 cancel 触发的。
       timeoutSeconds: 900,
-    });
-    const sessionId = makeSession(parent.id, "p2cascade-cancel");
+    }));
+    const sessionId = await makeSession(parent.id, "p2cascade-cancel");
 
     const r = await runWithHarness(ctx, parent.id, sessionId, "请委派给子 Agent");
 
@@ -1474,16 +1481,16 @@ test("问题2(第四轮)：父运行被 cancel 时，卡住的子运行被连带
       await new Promise((res) => setTimeout(res, 5));
     }
 
-    const childSession = db
+    const childSession = (await db
       .prepare(
         "SELECT id FROM sessions WHERE workspaceId=? AND agentId=? ORDER BY createdAt DESC LIMIT 1",
       )
-      .get(workspaceId, child.id) as any;
-    const childRunBefore = db
+      .get(workspaceId, child.id)) as any;
+    const childRunBefore = (await db
       .prepare(
         "SELECT * FROM runs WHERE sessionId=? ORDER BY createdAt DESC LIMIT 1",
       )
-      .get(childSession.id) as any;
+      .get(childSession.id)) as any;
     assert.equal(
       childRunBefore.status,
       "running",
@@ -1494,7 +1501,7 @@ test("问题2(第四轮)：父运行被 cancel 时，卡住的子运行被连带
       "前提：子运行此时应当仍占用并发槽位",
     );
 
-    const cancelResult = cancelStudioRun(ctx, r.runId);
+    const cancelResult = await cancelStudioRun(ctx, r.runId);
     assert.equal(cancelResult.ok, true, JSON.stringify(cancelResult));
 
     const row = await waitForRunSettled(r.runId, 8000);
@@ -1527,33 +1534,33 @@ test("问题2(第四轮)：父运行整体超时时，卡住的子运行同样�
   const hang = await startHangingChatServer();
   try {
     const childProvider = await makeProvider(hang.base + "/v1");
-    const child = makeAgent(childProvider.id, {
+    const child = (await makeAgent(childProvider.id, {
       model: "child-cascade-timeout-" + id("run"),
-    });
+    }));
     childNameForCallAgent = child.name;
 
     const parentProvider = await makeProvider(parentFixtureBase + "/v1");
-    const parent = makeAgent(parentProvider.id, {
+    const parent = (await makeAgent(parentProvider.id, {
       subAgentIds: [child.id],
       timeoutSeconds: 1,
-    });
-    const sessionId = makeSession(parent.id, "p2cascade-timeout");
+    }));
+    const sessionId = await makeSession(parent.id, "p2cascade-timeout");
 
     const r = await runWithHarness(ctx, parent.id, sessionId, "请委派给子 Agent");
     const row = await waitForRunSettled(r.runId, 8000);
     assert.equal(row.status, "cancelled", JSON.stringify(row));
     assert.match(String(row.error || ""), /运行时间上限/, JSON.stringify(row));
 
-    const childSession = db
+    const childSession = (await db
       .prepare(
         "SELECT id FROM sessions WHERE workspaceId=? AND agentId=? ORDER BY createdAt DESC LIMIT 1",
       )
-      .get(workspaceId, child.id) as any;
-    const childRunBefore = db
+      .get(workspaceId, child.id)) as any;
+    const childRunBefore = (await db
       .prepare(
         "SELECT * FROM runs WHERE sessionId=? ORDER BY createdAt DESC LIMIT 1",
       )
-      .get(childSession.id) as any;
+      .get(childSession.id)) as any;
     // 见上一条测试的注释：子运行落定是独立于父运行的另一条异步链，需要单独轮询
     // 等待，不能假设父运行落定的同一时刻子运行也已经落定。
     const childRun = await waitForRunSettled(childRunBefore.id, 5000);
@@ -1607,8 +1614,8 @@ test("Task 17a P1：provider 错误体回显的 API Key 不会未脱敏地进 ru
   const leaky = await startLeakyAuthErrorServer(secret);
   try {
     const provider = await makeProvider(leaky.base + "/v1");
-    const agent = makeAgent(provider.id);
-    const sessionId = makeSession(agent.id, "p1-key-leak");
+    const agent = await makeAgent(provider.id);
+    const sessionId = await makeSession(agent.id, "p1-key-leak");
 
     const r = await runWithHarness(ctx, agent.id, sessionId, "你好");
     const row = await waitForRunSettled(r.runId, 5000);
@@ -1626,11 +1633,11 @@ test("Task 17a P1：provider 错误体回显的 API Key 不会未脱敏地进 ru
       "应能看到脱敏后的占位符：" + row.error,
     );
 
-    const finishedEvent = db
+    const finishedEvent = (await db
       .prepare(
         "SELECT data FROM events WHERE runId=? AND type='run_finished' ORDER BY rowid DESC LIMIT 1",
       )
-      .get(r.runId) as { data: string } | undefined;
+      .get(r.runId)) as { data: string } | undefined;
     assert.ok(finishedEvent, "应有 run_finished 事件");
     assert.equal(
       finishedEvent!.data.includes(secret),
@@ -1666,9 +1673,9 @@ test("Task 17a P1：provider 错误体回显的 API Key 不会未脱敏地进 ru
 // ============================================================
 
 let lanebusyMcpCounter = 0;
-function makeMcpResourceAt(baseUrl: string, toolName: string, approval: boolean) {
+async function makeMcpResourceAt(baseUrl: string, toolName: string, approval: boolean) {
   lanebusyMcpCounter++;
-  return addResource(ctx, "mcp", `Wiring lanebusy MCP ${lanebusyMcpCounter}`, {
+  return (await addResource(ctx, "mcp", `Wiring lanebusy MCP ${lanebusyMcpCounter}`, {
     url: baseUrl + "/mcp",
     transport: "streamable-http" as const,
     auth: "none" as const,
@@ -1677,7 +1684,7 @@ function makeMcpResourceAt(baseUrl: string, toolName: string, approval: boolean)
     enabledTools: [toolName],
     approval,
     status: "unverified" as const,
-  });
+  }));
 }
 
 /** 一个"第一次调用永不返回、第二次开始正常返回"的 MCP 服务器：模拟"进程本身没
@@ -1948,7 +1955,7 @@ async function crashMidToolExecution(
     agent as any,
     sessionId,
     tools,
-    (name: string) => toolNeedsApproval(tc, name),
+    async (name: string) => (await toolNeedsApproval(tc, name)),
     tc,
   );
   const lane = await harness.lane("main", BACKGROUND_CONTEXT);
@@ -1994,13 +2001,13 @@ test("Task 17b：工具执行中途崩溃后，lane.resume() 能落定陈旧操�
   const toolName = "lanebusy_recovery_tool";
   const mcp = await startHangOnceMcpServer(toolName);
   try {
-    const mcpResource = makeMcpResourceAt(mcp.base, toolName, false);
+    const mcpResource = await makeMcpResourceAt(mcp.base, toolName, false);
     const provider = await makeProvider(chatFixtureBase + "/v1");
-    const agent = makeAgent(provider.id, {
+    const agent = (await makeAgent(provider.id, {
       mcpIds: [mcpResource.id],
       timeoutSeconds: 60,
-    });
-    const sessionId = makeSession(agent.id, "lanebusy-recover");
+    }));
+    const sessionId = await makeSession(agent.id, "lanebusy-recover");
 
     const staleRunId = await crashMidToolExecution(
       agent,
@@ -2090,7 +2097,7 @@ test("Task 17b：如果陈旧操作本身也长期卡死（比如工具/MCP 端�
   const mcp = await startAlwaysHangMcpServer(toolName);
   const chat = await startAlwaysCallToolChatServer();
   try {
-    const mcpResource = makeMcpResourceAt(mcp.base, toolName, false);
+    const mcpResource = await makeMcpResourceAt(mcp.base, toolName, false);
     const provider = await makeProvider(chat.base + "/v1");
     // 超时设得足够长：必须确认观察到的失败是 acceptPromptWithLaneBusyRecovery
     // 自己的等待预算（LANE_RESUME_TIMEOUT_MS）触发的，不是 driveStudioRun 顶部
@@ -2098,11 +2105,11 @@ test("Task 17b：如果陈旧操作本身也长期卡死（比如工具/MCP 端�
     // 也起不到作用——它 abortRunCascade 时用的是这次新运行的 runId，跟 lane 上真正
     // 活跃的陈旧 operationId 对不上，见 wiring.ts 里 acceptPromptWithLaneBusyRecovery
     // 头部注释）。
-    const agent = makeAgent(provider.id, {
+    const agent = (await makeAgent(provider.id, {
       mcpIds: [mcpResource.id],
       timeoutSeconds: 120,
-    });
-    const sessionId = makeSession(agent.id, "lanebusy-stuck");
+    }));
+    const sessionId = await makeSession(agent.id, "lanebusy-stuck");
 
     await crashMidToolExecution(agent, sessionId, mcpResource, () => mcp.callCount() >= 1);
 
@@ -2136,9 +2143,9 @@ test("Task 17b：如果陈旧操作本身也长期卡死（比如工具/MCP 端�
       "但也不能无限挂起，必须在有限时间内给出结果：耗时 " + elapsed + "ms",
     );
 
-    const session = db
+    const session = (await db
       .prepare("SELECT activeRun FROM sessions WHERE id=?")
-      .get(sessionId) as any;
+      .get(sessionId)) as any;
     assert.equal(
       session.activeRun,
       null,

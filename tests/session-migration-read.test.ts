@@ -32,7 +32,10 @@ process.env.DATA_DIR = dir;
 process.env.ALLOW_SIGNUP = "true";
 
 const { handleApi } = await import("../server/api");
-const { db, now, id } = await import("../server/store");
+const { now, id } = await import("../server/store");
+const { legacyDb: db } = await import("./helpers/db.ts");
+// store 不再在 import 时建连接（ORM 迁移 Task 6-8），先 initDb 再碰任何表
+await (await import("../server/db/data-source.ts")).initDb();
 const { openSessionStore } = await import("../server/studio/sessions");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
@@ -80,10 +83,10 @@ after(async () => {
   await new Promise<void>((resolve) => app.close(() => resolve()));
 });
 
-function insertSessionRow(sessionId: string) {
-  db.prepare(
+async function insertSessionRow(sessionId: string) {
+  (await db.prepare(
     "INSERT INTO sessions(id,workspaceId,agentId,name,createdAt,updatedAt) VALUES(?,?,?,?,?,?)",
-  ).run(sessionId, workspaceId, "agent_test", sessionId, now(), now());
+  ).run(sessionId, workspaceId, "agent_test", sessionId, now(), now()));
 }
 
 /** 与 tests/migrate-sessions.test.ts 的同名 helper 一致：按 role 造一条形状
@@ -119,7 +122,7 @@ function messageText(m: any): string {
 }
 
 /** 往 messages 表插一行，返回插入的 {role, content, createdAt}，供断言时对照。 */
-function insertMessage(
+async function insertMessage(
   sessionId: string,
   runId: string,
   role: "user" | "assistant",
@@ -127,7 +130,7 @@ function insertMessage(
   ts: number,
 ) {
   const m = agentMessageFor(role, text, ts);
-  db.prepare("INSERT INTO messages(id,workspaceId,sessionId,runId,role,content,data,createdAt) VALUES(?,?,?,?,?,?,?,?)").run(
+  (await db.prepare("INSERT INTO messages(id,workspaceId,sessionId,runId,role,content,data,createdAt) VALUES(?,?,?,?,?,?,?,?)").run(
     id("msg"),
     workspaceId,
     sessionId,
@@ -136,7 +139,7 @@ function insertMessage(
     messageText(m),
     JSON.stringify(m),
     ts,
-  );
+  ));
   return { role, content: messageText(m), createdAt: ts };
 }
 
@@ -169,35 +172,35 @@ async function replayIntoJsonl(sessionId: string, messageId: string | null, data
   await branch.appendMessage(data, BACKGROUND_CONTEXT as any);
 }
 
-function markMigrated(sessionId: string) {
-  db.prepare(
+async function markMigrated(sessionId: string) {
+  (await db.prepare(
     "UPDATE sessions SET migratedAt=? WHERE id=? AND workspaceId=?",
-  ).run(now(), sessionId, workspaceId);
+  ).run(now(), sessionId, workspaceId));
 }
 
 /** 造一条 runs 表记录，createdAt/finishedAt 可以显式指定，用来构造
  * runIdForTimestamp 需要匹配的时间区间。 */
-function insertRun(
+async function insertRun(
   sessionId: string,
   createdAt: number,
   finishedAt: number,
-): string {
+): Promise<string> {
   const runId = id("run");
-  db.prepare(
+  (await db.prepare(
     "INSERT INTO runs(id,workspaceId,sessionId,status,mode,snapshot,createdAt,finishedAt) VALUES(?,?,?,?,?,?,?,?)",
-  ).run(runId, workspaceId, sessionId, "finished", "live", "{}", createdAt, finishedAt);
+  ).run(runId, workspaceId, sessionId, "finished", "live", "{}", createdAt, finishedAt));
   return runId;
 }
 
 // ---- 情况 1：老会话，未迁移 ----
 test("老会话未迁移（storagePath、migratedAt 都为空）：只读 messages 表", async () => {
   const sessionId = id("sess");
-  insertSessionRow(sessionId);
+  await insertSessionRow(sessionId);
   const runId = id("run");
   const rows = [
-    insertMessage(sessionId, runId, "user", "你好", now() - 300),
-    insertMessage(sessionId, runId, "assistant", "你好，有什么可以帮你", now() - 200),
-    insertMessage(sessionId, runId, "user", "帮我查一下数据", now() - 100),
+    (await insertMessage(sessionId, runId, "user", "你好", now() - 300)),
+    (await insertMessage(sessionId, runId, "assistant", "你好，有什么可以帮你", now() - 200)),
+    (await insertMessage(sessionId, runId, "user", "帮我查一下数据", now() - 100)),
   ];
 
   const res = await request(`/sessions/${sessionId}`);
@@ -223,7 +226,7 @@ test("老会话未迁移（storagePath、migratedAt 都为空）：只读 messag
 // ---- 情况 2：新会话（harness 跑出来的），messages 表本来就没有它的行 ----
 test("新会话（从未落过 messages 表）：只读 JSONL", async () => {
   const sessionId = id("sess");
-  insertSessionRow(sessionId);
+  await insertSessionRow(sessionId);
   const entries: { role: "user" | "assistant"; text: string }[] = [
     { role: "user", text: "新运行时你好" },
     { role: "assistant", text: "收到，有什么可以帮你" },
@@ -253,26 +256,26 @@ test("新会话（从未落过 messages 表）：只读 JSONL", async () => {
 // ---- 情况 3：老会话，已迁移（两边是同一批数据）——本任务要修的核心场景 ----
 test("老会话已迁移（migratedAt 非空）：只读 JSONL，条数不翻倍，内容/顺序/role 与 messages 表逐条一致", async () => {
   const sessionId = id("sess");
-  insertSessionRow(sessionId);
+  await insertSessionRow(sessionId);
   const runId = id("run");
   const base = now() - 10000;
   const rows = [
-    insertMessage(sessionId, runId, "user", "老会话消息一", base),
-    insertMessage(sessionId, runId, "assistant", "老会话回复一", base + 1),
-    insertMessage(sessionId, runId, "user", "老会话消息二", base + 2),
-    insertMessage(sessionId, runId, "assistant", "老会话回复二", base + 3),
+    (await insertMessage(sessionId, runId, "user", "老会话消息一", base)),
+    (await insertMessage(sessionId, runId, "assistant", "老会话回复一", base + 1)),
+    (await insertMessage(sessionId, runId, "user", "老会话消息二", base + 2)),
+    (await insertMessage(sessionId, runId, "assistant", "老会话回复二", base + 3)),
   ];
   // 把 messages 表这几行的完整 data 原样重放进 JSONL——这正是迁移脚本做的事：
   // 两边现在是同一批数据，不是不同轮次。
-  const dataRows = db
+  const dataRows = (await db
     .prepare(
       "SELECT id,data FROM messages WHERE sessionId=? ORDER BY createdAt,rowid",
     )
-    .all(sessionId) as any[];
+    .all(sessionId)) as any[];
   for (const d of dataRows) {
     await replayIntoJsonl(sessionId, d.id, JSON.parse(d.data));
   }
-  markMigrated(sessionId);
+  await markMigrated(sessionId);
 
   const res = await request(`/sessions/${sessionId}`);
   assert.equal(res.status, 200, JSON.stringify(res.result));
@@ -303,12 +306,12 @@ test("老会话已迁移（migratedAt 非空）：只读 JSONL，条数不翻倍
 // ---- 情况 4：历经运行时切换，两边是不同轮次——现有行为必须保持 ----
 test("历经运行时切换（两边数据不同、未打迁移标记）：合并后按 createdAt 排序，条数为两者之和", async () => {
   const sessionId = id("sess");
-  insertSessionRow(sessionId);
+  await insertSessionRow(sessionId);
   const runId = id("run");
   const base = now() - 1_000_000; // 明显早于下面 JSONL 消息的写入时刻（写入时刻是 now()）
   const legacyRows = [
-    insertMessage(sessionId, runId, "user", "旧运行时消息一", base),
-    insertMessage(sessionId, runId, "assistant", "旧运行时回复一", base + 1),
+    (await insertMessage(sessionId, runId, "user", "旧运行时消息一", base)),
+    (await insertMessage(sessionId, runId, "assistant", "旧运行时回复一", base + 1)),
   ];
   const newEntries: { role: "user" | "assistant"; text: string }[] = [
     { role: "user", text: "切换到新运行时后的消息" },
@@ -365,13 +368,13 @@ test("历经运行时切换（两边数据不同、未打迁移标记）：合�
  * migratedAt 已标记）。 */
 async function setupMigratedSessionWithRuns() {
   const sessionId = id("sess");
-  insertSessionRow(sessionId);
+  await insertSessionRow(sessionId);
   const T0 = now() - 500_000; // 明显早于"现在"（也就是下面 replayIntoJsonl 的写入时刻）
-  const run1Id = insertRun(sessionId, T0, T0 + 1_000);
-  const run2Id = insertRun(sessionId, T0 + 50_000, T0 + 51_000);
+  const run1Id = await insertRun(sessionId, T0, T0 + 1_000);
+  const run2Id = await insertRun(sessionId, T0 + 50_000, T0 + 51_000);
   const originalTs = T0 + 500; // 落在 run1 的 [T0, T0+1000] 区间内，不落在 run2 区间
   const message = agentMessageFor("assistant", "老消息，原始时间应保留", originalTs);
-  db.prepare("INSERT INTO messages(id,workspaceId,sessionId,runId,role,content,data,createdAt) VALUES(?,?,?,?,?,?,?,?)").run(
+  (await db.prepare("INSERT INTO messages(id,workspaceId,sessionId,runId,role,content,data,createdAt) VALUES(?,?,?,?,?,?,?,?)").run(
     id("msg"),
     workspaceId,
     sessionId,
@@ -380,9 +383,9 @@ async function setupMigratedSessionWithRuns() {
     messageText(message),
     JSON.stringify(message),
     originalTs,
-  );
+  ));
   await replayIntoJsonl(sessionId, null, message);
-  markMigrated(sessionId);
+  await markMigrated(sessionId);
   return { sessionId, run1Id, run2Id, originalTs, T0 };
 }
 
@@ -425,7 +428,7 @@ test("迁移场景：runId 应根据原始消息时间正确关联回归属的�
 
 test("正常场景不回归：新运行时正常跑出来的会话（未迁移），createdAt 仍然是消息自身的时间戳", async () => {
   const sessionId = id("sess");
-  insertSessionRow(sessionId);
+  await insertSessionRow(sessionId);
   const ts = now() - 37; // 与"写入时刻"故意错开一点，用来分辨读到的到底是哪一个 timestamp
   const message = agentMessageFor("user", "刚跑出来的会话消息", ts);
   const session = await openSessionStore(ctx, sessionId);

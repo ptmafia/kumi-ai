@@ -6,7 +6,10 @@ import { join } from "node:path";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-studio-sessions-"));
 
-const { db, now, dataDir } = await import("../server/store");
+const { now, dataDir } = await import("../server/store");
+const { legacyDb: db } = await import("./helpers/db.ts");
+// store 不再在 import 时建连接（ORM 迁移 Task 6-8），先 initDb 再碰任何表
+await (await import("../server/db/data-source.ts")).initDb();
 const { openSessionStore, sessionIndexPath, deleteSessionStorage } =
   await import("../server/studio/sessions");
 const { createLocalFileSystem } = await import("../server/studio/filesystem");
@@ -16,21 +19,21 @@ import type { Context } from "../server/store";
 // 跟 tests/studio-models.test.ts 一致的写法：单一共享工作空间，注册进 workspaces 表
 // 只是为了满足 sessions.workspaceId 的外键约束。
 const workspaceId = "ws_studio_sessions_fixture";
-db.prepare("INSERT INTO workspaces(id,name,createdAt) VALUES(?,?,?)").run(
+(await db.prepare("INSERT INTO workspaces(id,name,createdAt) VALUES(?,?,?)").run(
   workspaceId,
   "Studio Sessions Fixture",
   now(),
-);
+));
 const ctx: Context = { workspaceId, userId: "u_fixture", role: "owner" };
 
 // Fix 1（路径注入）用到的第二个真实工作空间：用来验证恶意 sessionId/workspaceId
 // 无法把文件写进这个目录。
 const workspaceIdA = "ws_studio_sessions_a";
-db.prepare("INSERT INTO workspaces(id,name,createdAt) VALUES(?,?,?)").run(
+(await db.prepare("INSERT INTO workspaces(id,name,createdAt) VALUES(?,?,?)").run(
   workspaceIdA,
   "Studio Sessions Fixture A",
   now(),
-);
+));
 
 test("sessionIndexPath 按 workspaceId/sessionId.jsonl 拼路径", () => {
   assert.equal(
@@ -42,9 +45,9 @@ test("sessionIndexPath 按 workspaceId/sessionId.jsonl 拼路径", () => {
 test("会话正文落在按工作空间隔离的 jsonl 路径下", async () => {
   const s = await openSessionStore(ctx, "session_abc");
   assert.ok(s, "应返回 Core 的 Session 实例");
-  const row = db
+  const row = (await db
     .prepare("SELECT storagePath FROM sessions WHERE id=?")
-    .get("session_abc") as any;
+    .get("session_abc")) as any;
   assert.match(
     row.storagePath,
     /^[^/]+\/session_abc\.jsonl$/,
@@ -152,11 +155,11 @@ test("恶意 workspaceId 无法借 '../' 逃逸进入另一个工作空间目录
   // 直接注册一个 id 本身就带 '../' 的 workspace 行，绕开 sessions.workspaceId 的
   // 外键约束。
   const maliciousWorkspaceId = `${workspaceId}/../${workspaceIdA}`;
-  db.prepare("INSERT INTO workspaces(id,name,createdAt) VALUES(?,?,?)").run(
+  (await db.prepare("INSERT INTO workspaces(id,name,createdAt) VALUES(?,?,?)").run(
     maliciousWorkspaceId,
     "Malicious Workspace",
     now(),
-  );
+  ));
   const maliciousCtx: Context = {
     workspaceId: maliciousWorkspaceId,
     userId: "u_fixture",

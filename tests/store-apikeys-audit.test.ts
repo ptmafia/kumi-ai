@@ -49,6 +49,23 @@ test("API Key 不能授予 owner 权限", async () => {
   });
 });
 
+test("agentIds 里有不存在的 Agent 时拒绝创建：404 原文案，且不落任何 Key 行", async () => {
+  // Task 7 修复时没有随附测试（Task 8 补上）：async 化后 agentIds 的存在性校验
+  // 必须仍在 INSERT 之前被 await，否则校验失败也已经留下一把可用的 Key。
+  const { ApiKeys } = await import("../server/db/entities.ts");
+  const before = await repo(ApiKeys).count();
+  await assert.rejects(
+    store.createApiKey(ctx, "k-unknown-agent", "editor", ["agent_does_not_exist"], null),
+    (e: any) => {
+      assert.equal(e.status, 404);
+      assert.equal(e.message, "找不到资源或资源不属于当前工作空间");
+      return true;
+    },
+  );
+  assert.equal(await repo(ApiKeys).count(), before, "校验失败不能留下 Key 行");
+  assert.equal(await repo(ApiKeys).countBy({ name: "k-unknown-agent" }), 0);
+});
+
 test("audit 写入失败时绝不抛错", async () => {
   // workspaceId 为 null 触发 NOT NULL 约束——三方言都会稳定失败，audit 必须吞掉。
   // （2026-09-24 预检修正，Ruling S / N8：原写法用超长 target，sqlite 的 TEXT 没有

@@ -6,7 +6,10 @@ import { join } from "node:path";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-studio-models-"));
 
-const { db, now, addResource } = await import("../server/store");
+const { now, addResource } = await import("../server/store");
+const { legacyDb: db } = await import("./helpers/db.ts");
+// store 不再在 import 时建连接（ORM 迁移 Task 6-8），先 initDb 再碰任何表
+await (await import("../server/db/data-source.ts")).initDb();
 const { createStudioModels } = await import("../server/studio/models");
 import type { Context } from "../server/store";
 import type { Kind } from "../shared/types";
@@ -14,7 +17,7 @@ import type { Kind } from "../shared/types";
 // 单一共享工作空间：跟 tests/integration.test.ts 的写法一致，各测试的资源在同一
 // 工作空间里累积，断言用 find()/includes() 而不是精确计数。
 const workspaceId = "ws_studio_models_fixture";
-db.prepare("INSERT INTO workspaces(id,name,createdAt) VALUES(?,?,?)").run(
+await db.prepare("INSERT INTO workspaces(id,name,createdAt) VALUES(?,?,?)").run(
   workspaceId,
   "Studio Models Fixture",
   now(),
@@ -26,7 +29,7 @@ const ctx: Context = { workspaceId, userId: "u_fixture", role: "owner" };
 const remote = "http://127.0.0.1:38173";
 
 async function resource(kind: Kind, name: string, data: any, secret?: string) {
-  return addResource(ctx, kind, name, data, secret);
+  return await addResource(ctx, kind, name, data, secret);
 }
 
 test("StudioModels 把 provider 资源解析成可用的 Model", async () => {
@@ -42,7 +45,7 @@ test("StudioModels 把 provider 资源解析成可用的 Model", async () => {
     },
     "fixture-only-key",
   );
-  const models = createStudioModels(ctx);
+  const models = await createStudioModels(ctx);
   const m = models.getModels().find((x) => x.id === "fixture-model");
   assert.ok(m, "已配置的 provider 应出现在模型列表里");
   assert.equal(m.baseUrl, remote + "/v1");
@@ -50,7 +53,7 @@ test("StudioModels 把 provider 资源解析成可用的 Model", async () => {
 });
 
 test("StudioModels 不把 apiKey 暴露在模型对象上", async () => {
-  const models = createStudioModels(ctx);
+  const models = await createStudioModels(ctx);
   const dumped = JSON.stringify(models.getModels());
   assert.ok(
     !dumped.includes("fixture-only-key"),
@@ -59,7 +62,7 @@ test("StudioModels 不把 apiKey 暴露在模型对象上", async () => {
 });
 
 test("demo provider 不进入模型列表", async () => {
-  const models = createStudioModels(ctx);
+  const models = await createStudioModels(ctx);
   assert.equal(
     models.getModels().some((x) => x.provider === "studio-demo"),
     false,
@@ -91,7 +94,7 @@ test("两个同协议的 provider 不会互相覆盖（spike 实测的真实故�
     },
     "key-b",
   );
-  const models = createStudioModels(ctx);
+  const models = await createStudioModels(ctx);
   const ids = models.getModels().map((m) => m.provider);
   assert.ok(ids.includes(a.id), "端点甲应以资源 id 注册");
   assert.ok(ids.includes(b.id), "端点乙应以资源 id 注册");
@@ -139,7 +142,7 @@ for (const protocol of ["openai", "anthropic"] as const) {
           },
           "some-key",
         );
-        const models = createStudioModels(ctx);
+        const models = await createStudioModels(ctx);
         const model = models.getModel(p.id, modelName);
         assert.ok(model, "模型应已注册");
         const reply = await models.completeSimple(

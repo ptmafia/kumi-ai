@@ -4,7 +4,6 @@ import { mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import {
   dataDir,
-  db,
   fail,
   resource,
   resources,
@@ -13,6 +12,8 @@ import {
   type Context,
 } from "./store";
 import type { SkillConfig } from "../shared/types";
+import { repo } from "./db/data-source.ts";
+import { Resources } from "./db/entities.ts";
 
 export function safePath(path: string) {
   const p = path.replaceAll("\\", "/");
@@ -172,9 +173,9 @@ const media = (name: string) =>
       : /\.jpe?g$/i.test(name)
         ? "image/jpeg"
         : "application/octet-stream";
-export function importSkill(ctx: Context, filename: string, bytes: Uint8Array) {
+export async function importSkill(ctx: Context, filename: string, bytes: Uint8Array) {
   const { meta, files } = unpackSkill(filename, bytes);
-  if (resources(ctx, "skill").some((s) => s.name === meta.name))
+  if ((await resources(ctx, "skill")).some((s) => s.name === meta.name))
     fail(409, "已有同名技能。请先移除旧版本，或使用新的技能名称");
   const config: SkillConfig = {
     description: meta.description,
@@ -194,7 +195,7 @@ export function importSkill(ctx: Context, filename: string, bytes: Uint8Array) {
       ),
     ),
   };
-  const r = addResource(ctx, "skill", meta.name, config);
+  const r = await addResource(ctx, "skill", meta.name, config);
   try {
     for (const [p, b] of Object.entries(files)) {
       const target = join(
@@ -208,10 +209,7 @@ export function importSkill(ctx: Context, filename: string, bytes: Uint8Array) {
       writeFileSync(target, b, { mode: 0o600 });
     }
   } catch (e) {
-    db.prepare("DELETE FROM resources WHERE id=? AND workspaceId=?").run(
-      r.id,
-      ctx.workspaceId,
-    );
+    await repo(Resources).delete({ id: r.id, workspaceId: ctx.workspaceId });
     rmSync(join(dataDir, "skills", ctx.workspaceId, r.id), {
       recursive: true,
       force: true,
@@ -220,8 +218,8 @@ export function importSkill(ctx: Context, filename: string, bytes: Uint8Array) {
   }
   return r;
 }
-export function skillFile(ctx: Context, sid: string, path: string) {
-  const s = resource(ctx, sid, "skill");
+export async function skillFile(ctx: Context, sid: string, path: string) {
+  const s = await resource(ctx, sid, "skill");
   const p = safePath(path);
   const f = s.data.files.find((x: any) => x.path === p);
   if (!f) fail(404, "技能文件不存在");
@@ -230,11 +228,11 @@ export function skillFile(ctx: Context, sid: string, path: string) {
     type: f.type,
   };
 }
-export function skillArchive(ctx: Context, sid: string) {
-  const s = resource(ctx, sid, "skill");
+export async function skillArchive(ctx: Context, sid: string) {
+  const s = await resource(ctx, sid, "skill");
   const files: Record<string, Uint8Array> = {};
   for (const f of s.data.files)
-    files[`${s.name}/${f.path}`] = skillFile(ctx, sid, f.path).bytes;
+    files[`${s.name}/${f.path}`] = (await skillFile(ctx, sid, f.path)).bytes;
   return zipSync(files);
 }
 export function removeSkillFiles(ctx: Context, sid: string) {

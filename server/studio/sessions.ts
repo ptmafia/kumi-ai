@@ -43,7 +43,10 @@ import {
   type Session,
 } from "@earendil-works/pi-agent-core";
 import { createLocalFileSystem } from "./filesystem";
-import { dataDir, db, now, type Context } from "../store";
+import { dataDir, now, type Context } from "../store";
+// 本文件已有局部变量 repo（JsonlSessionRepo），ORM 的 repo() 换个名字避免遮蔽
+import { repo as dbRepo, tx } from "../db/data-source.ts";
+import { Sessions } from "../db/entities.ts";
 
 /** JsonlStorageHeader.v 的字面量版本号。包没有导出这个常量（见文件头注释），
  * 但它是稳定的公开线上格式标记，跟 JsonlSessionRepo.create() 内部写的值一致。 */
@@ -142,28 +145,43 @@ function upsertSessionRow(
   workspaceId: string,
   sessionId: string,
   storagePath: string,
-): SessionRow {
-  const existing = db
-    .prepare("SELECT storagePath, createdAt FROM sessions WHERE id=? AND workspaceId=?")
-    .get(sessionId, workspaceId) as SessionRow;
-  const ts = now();
-  if (existing) {
-    if (existing.storagePath !== storagePath) {
-      db.prepare(
-        "UPDATE sessions SET storagePath=?,updatedAt=? WHERE id=? AND workspaceId=?",
-      ).run(storagePath, ts, sessionId, workspaceId);
+): Promise<SessionRow> {
+  // 查-改-插在同一事务里：原先同步执行天然原子，异步化后不能让两次并发打开交错
+  return tx(async (): Promise<SessionRow> => {
+    const existing = (await dbRepo(Sessions).findOne({
+      where: { id: sessionId, workspaceId },
+      select: { id: true, storagePath: true, createdAt: true },
+    })) as SessionRow;
+    const ts = now();
+    if (existing) {
+      if (existing.storagePath !== storagePath) {
+        await dbRepo(Sessions).update(
+          { id: sessionId, workspaceId },
+          { storagePath, updatedAt: ts },
+        );
+      }
+      return { storagePath: existing.storagePath, createdAt: existing.createdAt };
     }
-    return existing;
-  }
-  // 会话行不存在：这是一个全新会话（更常见的路径是上层「创建会话」接口已经插过一行，
-  // 这里只是补 storagePath；但本仓库模块要能独立工作——测试里就是直接调
-  // openSessionStore 而不先建行——所以缺行时自己插一条，agentId/name 留空，
-  // 交给上层在自己的创建流程里回填）。
-  db.prepare(
-    `INSERT INTO sessions(id,workspaceId,agentId,name,archived,activeRun,createdAt,updatedAt,storagePath,activeBranch,lastPreview,needsResume)
-     VALUES(?,?,?,?,0,NULL,?,?,?,NULL,NULL,0)`,
-  ).run(sessionId, workspaceId, "", "", ts, ts, storagePath);
-  return undefined;
+    // 会话行不存在：这是一个全新会话（更常见的路径是上层「创建会话」接口已经插过一行，
+    // 这里只是补 storagePath；但本仓库模块要能独立工作——测试里就是直接调
+    // openSessionStore 而不先建行——所以缺行时自己插一条，agentId/name 留空，
+    // 交给上层在自己的创建流程里回填）。
+    await dbRepo(Sessions).insert({
+      id: sessionId,
+      workspaceId,
+      agentId: "",
+      name: "",
+      archived: false,
+      activeRun: null,
+      createdAt: ts,
+      updatedAt: ts,
+      storagePath,
+      activeBranch: null,
+      lastPreview: null,
+      needsResume: false,
+    });
+    return undefined;
+  });
 }
 
 /** 打开（或创建）一个会话，返回 Core 的 Session。会话正文按
@@ -180,7 +198,7 @@ export async function openSessionStore(
 
   const promise = (async (): Promise<Session<JsonlSessionMetadata>> => {
     const path = sessionIndexPath(workspaceId, sessionId);
-    const existing = upsertSessionRow(workspaceId, sessionId, path);
+    const existing = await upsertSessionRow(workspaceId, sessionId, path);
 
     const existsResult = await sessionsFileSystem.exists(path, BACKGROUND_CONTEXT);
     if (!existsResult.ok) {
@@ -269,9 +287,10 @@ export async function deleteSessionStorage(
   sessionId: string,
 ): Promise<void> {
   const workspaceId = ctx.workspaceId;
-  const row = db
-    .prepare("SELECT storagePath FROM sessions WHERE id=? AND workspaceId=?")
-    .get(sessionId, workspaceId) as { storagePath: string | null } | undefined;
+  const row = await dbRepo(Sessions).findOne({
+    where: { id: sessionId, workspaceId },
+    select: { id: true, storagePath: true },
+  });
   // 回退路径同样要过 sessionIndexPath 的路径段校验，不能直接拼字符串。
   const path = row?.storagePath || sessionIndexPath(workspaceId, sessionId);
 

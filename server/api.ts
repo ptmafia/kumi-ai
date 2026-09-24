@@ -1,7 +1,21 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
+import { In, IsNull, Not, MoreThan } from "typeorm";
+import { repo } from "./db/data-source.ts";
 import {
-  db,
+  Actions,
+  Events,
+  Idempotency,
+  Memberships,
+  Messages,
+  Resources,
+  Runs,
+  Sessions,
+  Users,
+  Workspaces,
+  type SessionRow,
+} from "./db/entities.ts";
+import {
   id,
   now,
   resources,
@@ -123,33 +137,46 @@ function streamRunEvents(
     clearInterval(timer);
     res.end();
   };
-  const tick = () => {
-    if (closed) return;
+  // tick 异步化后，上一轮的查询可能还没回来下一轮定时器就到了：用 busy 防止
+  // 两轮并发推进同一个 cursor（重复推送或乱序）。
+  let busy = false;
+  const tick = async () => {
+    if (closed || busy) return;
+    busy = true;
     try {
       // API-key contexts have no membership row; their access was already
       // settled when the key resolved, so only re-check cookie sessions.
-      if (!ctx.apiKeyId) authorize(ctx.userId, ctx.workspaceId);
-      const events = db
-        .prepare(
-          "SELECT id,type,data,createdAt FROM events WHERE runId=? AND workspaceId=? AND id>? ORDER BY id LIMIT 300",
-        )
-        .all(runId, ctx.workspaceId, cursor) as any[];
+      if (!ctx.apiKeyId) await authorize(ctx.userId, ctx.workspaceId);
+      // 先读状态、再读事件（原先的顺序相反）：原先同步执行时两次读之间不可能插进
+      // 写入；异步化后插得进来。先读到终态、再读事件，就保证终态之前落库的事件
+      // （含 run_finished，见 wiring.ts 收尾段）都在这一批里，不会断流漏掉。
+      const run = await repo(Runs).findOne({
+        where: { id: runId },
+        select: { id: true, status: true },
+      });
+      const events = await repo(Events).find({
+        where: { runId, workspaceId: ctx.workspaceId, id: MoreThan(cursor) },
+        select: { id: true, type: true, data: true, createdAt: true },
+        order: { id: "ASC" },
+        take: 300,
+      });
+      if (closed) return;
       for (const e of events) {
         cursor = e.id;
         res.write(
           `id: ${e.id}\ndata: ${JSON.stringify({ id: e.id, type: e.type, data: JSON.parse(e.data), createdAt: e.createdAt })}\n\n`,
         );
       }
-      const status = (
-        db.prepare("SELECT status FROM runs WHERE id=?").get(runId) as any
-      )?.status;
+      const status = run?.status;
       if (
-        !["running", "awaiting_approval"].includes(status) &&
+        !["running", "awaiting_approval"].includes(status as string) &&
         events.length < 300
       )
         stop();
     } catch {
       stop();
+    } finally {
+      busy = false;
     }
   };
   const timer = setInterval(tick, 180);
@@ -157,14 +184,37 @@ function streamRunEvents(
     closed = true;
     clearInterval(timer);
   });
-  tick();
+  void tick();
 }
-function createSession(ctx: Context, agentId: string, name: string) {
-  const a = resource(ctx, agentId, "agent"),
+/**
+ * sessions 行对外的线上形状保持不变：archived / needsResume 在实体里是 boolean
+ * （TypeORM 按 Boolean 列读回），改造前 `SELECT *` 读出的是 sqlite 的 0/1 整数，
+ * shared/types.ts 的 Session.archived 也声明为 number。这里转回 0/1。
+ */
+function wireSession<T extends Partial<SessionRow>>(s: T) {
+  return {
+    ...s,
+    ...(s.archived !== undefined ? { archived: s.archived ? 1 : 0 } : {}),
+    ...(s.needsResume !== undefined ? { needsResume: s.needsResume ? 1 : 0 } : {}),
+  };
+}
+async function createSession(ctx: Context, agentId: string, name: string) {
+  const a = await resource(ctx, agentId, "agent"),
     sid = id("session");
-  db.prepare(
-    "INSERT INTO sessions(id,workspaceId,agentId,name,createdAt,updatedAt) VALUES(?,?,?,?,?,?)",
-  ).run(sid, ctx.workspaceId, a.id, name, now(), now());
+  await repo(Sessions).insert({
+    id: sid,
+    workspaceId: ctx.workspaceId,
+    agentId: a.id,
+    name,
+    archived: false,
+    activeRun: null,
+    createdAt: now(),
+    updatedAt: now(),
+    storagePath: null,
+    activeBranch: null,
+    lastPreview: null,
+    needsResume: false,
+  });
   return ownSession(ctx, sid);
 }
 /**
@@ -175,6 +225,12 @@ function createSession(ctx: Context, agentId: string, name: string) {
  * 互斥事务），真正的模型对话在后台 `driveStudioRun()` 里跑（见
  * server/studio/wiring.ts 文件头的接口语义注释）。
  */
+/** runs 列表接口返回的列（不含 snapshot），与改造前 SELECT 的列清单一致。 */
+const RUN_SUMMARY_COLUMNS = {
+  id: true, sessionId: true, status: true, mode: true, inputTokens: true,
+  outputTokens: true, turns: true, toolCalls: true, error: true,
+  createdAt: true, finishedAt: true,
+} as const;
 async function dispatchRun(
   ctx: Context,
   agentId: string,
@@ -263,10 +319,11 @@ async function jsonlMessages(
     });
 }
 
-function workspaceData(ctx: Context) {
-  const w = db
-    .prepare("SELECT settings,secret FROM workspaces WHERE id=?")
-    .get(ctx.workspaceId) as any;
+async function workspaceData(ctx: Context) {
+  const w = (await repo(Workspaces).findOne({
+    where: { id: ctx.workspaceId },
+    select: { id: true, settings: true, secret: true },
+  })) as any;
   return {
     ...JSON.parse(w.settings),
     hasSandboxKey: !!w.secret,
@@ -287,8 +344,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     if (parts[0] === "auth") {
       if (method === "GET" && parts[1] === "status")
         return send(res, {
-          setupRequired: !db.prepare("SELECT id FROM users LIMIT 1").get(),
-          user: getUser(req) || null,
+          setupRequired: !(await repo(Users).exists()),
+          user: (await getUser(req)) || null,
           allowSignup: process.env.ALLOW_SIGNUP === "true",
         });
       if (
@@ -299,15 +356,15 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const body = await json(req, 10000);
         const user =
           parts[1] === "login"
-            ? signIn(body)
-            : signUp(body, parts[1] === "setup");
-        if (!workspaces(user.id).length)
-          createWorkspace(user.id, "Martech 工作空间");
-        setLogin(res, user.id);
+            ? (await signIn(body))
+            : (await signUp(body, parts[1] === "setup"));
+        if (!(await workspaces(user.id)).length)
+          await createWorkspace(user.id, "Martech 工作空间");
+        await setLogin(res, user.id);
         return send(res, { user });
       }
       if (method === "POST" && parts[1] === "logout") {
-        logout(req, res);
+        await logout(req, res);
         return send(res, { ok: true });
       }
       fail(404, "接口不存在");
@@ -320,55 +377,60 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     ) {
       const state = url.searchParams.get("state") || "";
       const code = url.searchParams.get("code") || "";
-      const entry = takePendingAuth(state);
+      const entry = await takePendingAuth(state);
       if (!entry) fail(400, "授权状态无效或已过期，请重新发起授权");
       if (!code) fail(400, "授权服务器未返回 code");
-      const authCtx = authorize(entry.userId, entry.workspaceId);
-      const r = resource(authCtx, entry.resourceId, "mcp");
-      const provider = oauthProviderFor(
+      const authCtx = await authorize(entry.userId, entry.workspaceId);
+      const r = await resource(authCtx, entry.resourceId, "mcp");
+      const provider = (await oauthProviderFor(
         authCtx,
         entry.resourceId,
         `http://${req.headers.host || "localhost"}`,
-      );
+      ));
       await mcpAuth(provider, {
         serverUrl: r.data.url,
         authorizationCode: code,
         fetchFn: safeFetch as any,
       });
-      audit(authCtx, "mcp.authorize.complete", entry.resourceId);
+      await audit(authCtx, "mcp.authorize.complete", entry.resourceId);
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
       res.end(
         '<!doctype html><meta charset=utf-8><title>授权完成</title><body style="font-family:system-ui;padding:3rem;text-align:center"><h1>授权完成</h1><p>可以关闭此窗口，回到 Pi Studio 继续操作。</p></body>',
       );
       return;
     }
-    const user = viaApiKey ? { id: "", email: "", name: "" } : requireUser(req);
+    const user = viaApiKey ? { id: "", email: "", name: "" } : (await requireUser(req));
     if (parts[0] === "workspaces" && method === "POST" && parts.length === 1) {
       const body = parse(
         z.object({ name: z.string().trim().min(1).max(60) }),
         await json(req, 5000),
       );
-      return send(res, createWorkspace(user.id, body.name), 201);
+      return send(res, (await createWorkspace(user.id, body.name)), 201);
     }
-    const ctx = requestContext(req);
+    const ctx = await requestContext(req);
     if (parts[0] === "bootstrap" && method === "GET") {
-      const list = workspaces(user.id);
+      const list = await workspaces(user.id);
       return send(res, {
         user,
         workspaces: list,
         workspace: list.find((w) => w.id === ctx.workspaceId),
-        resources: resources(ctx),
-        sessions: db
-          .prepare(
-            "SELECT id,agentId,name,archived,activeRun,createdAt,updatedAt FROM sessions WHERE workspaceId=? ORDER BY updatedAt DESC LIMIT 300",
-          )
-          .all(ctx.workspaceId),
-        runs: db
-          .prepare(
-            "SELECT id,sessionId,status,mode,inputTokens,outputTokens,turns,toolCalls,error,createdAt,finishedAt FROM runs WHERE workspaceId=? ORDER BY createdAt DESC LIMIT 100",
-          )
-          .all(ctx.workspaceId),
-        settings: workspaceData(ctx),
+        resources: (await resources(ctx)),
+        sessions: (
+          await repo(Sessions).find({
+            where: { workspaceId: ctx.workspaceId },
+            select: { id: true, agentId: true, name: true, archived: true,
+              activeRun: true, createdAt: true, updatedAt: true },
+            order: { updatedAt: "DESC" },
+            take: 300,
+          })
+        ).map(wireSession),
+        runs: await repo(Runs).find({
+          where: { workspaceId: ctx.workspaceId },
+          select: RUN_SUMMARY_COLUMNS,
+          order: { createdAt: "DESC" },
+          take: 100,
+        }),
+        settings: (await workspaceData(ctx)),
       });
     }
     if (parts[0] === "members") {
@@ -376,11 +438,12 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       if (method === "GET")
         return send(
           res,
-          db
-            .prepare(
-              "SELECT u.id,u.name,u.email,m.role FROM memberships m JOIN users u ON m.userId=u.id WHERE workspaceId=?",
-            )
-            .all(ctx.workspaceId),
+          await repo(Memberships)
+            .createQueryBuilder("m")
+            .innerJoin("users", "u", "m.userId = u.id")
+            .select(["u.id AS id", "u.name AS name", "u.email AS email", "m.role AS role"])
+            .where("m.workspaceId = :ws", { ws: ctx.workspaceId })
+            .getRawMany(),
         );
       if (method === "POST") {
         const body = parse(
@@ -388,43 +451,42 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           await json(req, 10000),
         );
         let uid = "";
-        transaction(() => {
-          const existing = db
-            .prepare("SELECT id FROM users WHERE email=?")
-            .get(body.email) as any;
+        // scrypt 是同步 CPU 计算，事务体内只允许数据库调用，所以先算好
+        const password = hashPassword(body.password);
+        await transaction(async () => {
+          const existing = await repo(Users).findOne({
+            where: { email: body.email },
+            select: { id: true },
+          });
           uid = existing?.id || id("usr");
           if (!existing)
-            db.prepare("INSERT INTO users VALUES(?,?,?,?,?)").run(
-              uid,
-              body.email,
-              body.name,
-              hashPassword(body.password),
-              now(),
-            );
-          if (
-            db
-              .prepare(
-                "SELECT role FROM memberships WHERE workspaceId=? AND userId=?",
-              )
-              .get(ctx.workspaceId, uid)
-          )
+            await repo(Users).insert({
+              id: uid,
+              email: body.email,
+              name: body.name,
+              password,
+              createdAt: now(),
+            });
+          if (await repo(Memberships).existsBy({ workspaceId: ctx.workspaceId, userId: uid }))
             fail(409, "此用户已经是成员");
-          db.prepare("INSERT INTO memberships VALUES(?,?,?)").run(
-            ctx.workspaceId,
-            uid,
-            body.role,
-          );
+          await repo(Memberships).insert({
+            workspaceId: ctx.workspaceId,
+            userId: uid,
+            role: body.role,
+          });
         });
-        audit(ctx, "member.add", uid, { role: body.role });
+        await audit(ctx, "member.add", uid, { role: body.role });
         return send(res, { ok: true });
       }
       if (method === "DELETE") {
         const uid = parts[1];
         if (uid === user.id) fail(400, "不能移除自己");
-        db.prepare(
-          "DELETE FROM memberships WHERE workspaceId=? AND userId=? AND role!=?",
-        ).run(ctx.workspaceId, uid, "owner");
-        audit(ctx, "member.remove", uid);
+        await repo(Memberships).delete({
+          workspaceId: ctx.workspaceId,
+          userId: uid,
+          role: Not("owner"),
+        });
+        await audit(ctx, "member.remove", uid);
         return send(res, { ok: true });
       }
     }
@@ -438,44 +500,44 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         await json(req, 10000),
       );
       if (body.sandboxUrl) await validateUrl(body.sandboxUrl);
-      db.prepare("UPDATE workspaces SET settings=? WHERE id=?").run(
-        JSON.stringify({ sandboxUrl: body.sandboxUrl }),
-        ctx.workspaceId,
+      await repo(Workspaces).update(
+        { id: ctx.workspaceId },
+        { settings: JSON.stringify({ sandboxUrl: body.sandboxUrl }) },
       );
       if (body.sandboxKey !== undefined)
-        db.prepare("UPDATE workspaces SET secret=? WHERE id=?").run(
-          body.sandboxKey ? encrypt(body.sandboxKey) : null,
-          ctx.workspaceId,
+        await repo(Workspaces).update(
+          { id: ctx.workspaceId },
+          { secret: body.sandboxKey ? encrypt(body.sandboxKey) : null },
         );
-      audit(ctx, "settings.update", ctx.workspaceId, {
+      await audit(ctx, "settings.update", ctx.workspaceId, {
         sandboxUrl: body.sandboxUrl,
         keyChanged: body.sandboxKey !== undefined,
       });
-      return send(res, workspaceData(ctx));
+      return send(res, (await workspaceData(ctx)));
     }
     if (parts[0] === "resources" && parts[2] === "versions" && method === "GET")
-      return send(res, resourceVersions(ctx, parts[1]));
+      return send(res, (await resourceVersions(ctx, parts[1])));
     if (
       parts[0] === "resources" &&
       parts[2] === "rollback" &&
       method === "POST"
     ) {
       requireEdit(ctx);
-      const r = resource(ctx, parts[1]);
+      const r = await resource(ctx, parts[1]);
       if (["mcp", "tool", "provider"].includes(r.kind)) requireOwner(ctx);
       const b = parse(
         z.object({ version: z.number().int().min(1) }),
         await json(req, 5000),
       );
-      const rolled = rollbackResource(ctx, parts[1], b.version);
-      audit(ctx, "resource.rollback", parts[1], { version: b.version });
+      const rolled = await rollbackResource(ctx, parts[1], b.version);
+      await audit(ctx, "resource.rollback", parts[1], { version: b.version });
       return send(res, rolled);
     }
     if (parts[0] === "resources") {
       if (method === "GET" && parts.length === 1)
-        return send(res, resources(ctx));
+        return send(res, (await resources(ctx)));
       if (method === "GET" && parts[1])
-        return send(res, resource(ctx, parts[1]));
+        return send(res, (await resource(ctx, parts[1])));
       requireEdit(ctx);
       if (method === "POST" || method === "PUT") {
         const b = parse(
@@ -496,8 +558,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         );
         if (["mcp", "tool", "provider"].includes(b.kind)) requireOwner(ctx);
         const old =
-          method === "PUT" ? resource(ctx, parts[1], b.kind as Kind) : null;
-        const data = validateResource(ctx, b.kind as Kind, b.data);
+          method === "PUT" ? (await resource(ctx, parts[1], b.kind as Kind)) : null;
+        const data = await validateResource(ctx, b.kind as Kind, b.data);
         if (b.kind === "provider") await validateUrl(data.baseUrl);
         if ((b.kind === "tool" && data.type === "http") || b.kind === "mcp") {
           await validateUrl(data.url);
@@ -535,9 +597,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         }
         const saved =
           method === "POST"
-            ? addResource(ctx, b.kind as Kind, b.name, data, secret)
-            : updateResource(ctx, parts[1], b.name, data, secret);
-        audit(
+            ? (await addResource(ctx, b.kind as Kind, b.name, data, secret))
+            : (await updateResource(ctx, parts[1], b.name, data, secret));
+        await audit(
           ctx,
           method === "POST" ? "resource.create" : "resource.update",
           saved.id,
@@ -546,9 +608,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         return send(res, saved, method === "POST" ? 201 : 200);
       }
       if (method === "DELETE") {
-        const r = resource(ctx, parts[1]);
+        const r = await resource(ctx, parts[1]);
         if (["mcp", "tool", "provider"].includes(r.kind)) requireOwner(ctx);
-        const refs = resources(ctx, "agent").filter(
+        const refs = (await resources(ctx, "agent")).filter(
           (a) =>
             a.data.providerId === r.id ||
             [...a.data.skillIds, ...a.data.toolIds, ...a.data.mcpIds].includes(
@@ -558,27 +620,29 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         if (refs.length)
           fail(409, `请先在 ${refs.map((a) => a.name).join("、")} 中解除绑定`);
         if (r.kind === "agent") {
-          const active = db
-            .prepare(
-              "SELECT id FROM sessions WHERE workspaceId=? AND agentId=? AND activeRun IS NOT NULL",
-            )
-            .get(ctx.workspaceId, r.id);
+          const active = await repo(Sessions).existsBy({
+            workspaceId: ctx.workspaceId,
+            agentId: r.id,
+            activeRun: Not(IsNull()),
+          });
           if (active) fail(409, "请先停止这个 Agent 的运行");
-          transaction(() => {
-            db.prepare(
-              "DELETE FROM sessions WHERE workspaceId=? AND agentId=?",
-            ).run(ctx.workspaceId, r.id);
-            db.prepare(
-              "DELETE FROM resources WHERE workspaceId=? AND kind=? AND json_extract(data,?)=?",
-            ).run(ctx.workspaceId, "memory", "$.agentId", r.id);
+          await transaction(async () => {
+            await repo(Sessions).delete({ workspaceId: ctx.workspaceId, agentId: r.id });
+            // json_extract 是 sqlite 专有，三方言语法完全不同。memory 资源在单个工作空间内
+            // 数量级很小，改为查出后在 JS 里过滤，零方言依赖。
+            const memories = await repo(Resources).find({
+              where: { workspaceId: ctx.workspaceId, kind: "memory" },
+              select: { id: true, data: true },
+            });
+            const doomed = memories
+              .filter((m) => { try { return JSON.parse(m.data).agentId === r.id; } catch { return false; } })
+              .map((m) => m.id);
+            if (doomed.length) await repo(Resources).delete({ id: In(doomed) });
           });
         }
-        db.prepare("DELETE FROM resources WHERE id=? AND workspaceId=?").run(
-          r.id,
-          ctx.workspaceId,
-        );
+        await repo(Resources).delete({ id: r.id, workspaceId: ctx.workspaceId });
         if (r.kind === "skill") removeSkillFiles(ctx, r.id);
-        audit(ctx, "resource.delete", r.id, { kind: r.kind, name: r.name });
+        await audit(ctx, "resource.delete", r.id, { kind: r.kind, name: r.name });
         return send(res, { ok: true });
       }
     }
@@ -601,16 +665,16 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         );
         return send(
           res,
-          importSkill(ctx, b.filename, Buffer.from(b.base64, "base64")),
+          await importSkill(ctx, b.filename, Buffer.from(b.base64, "base64")),
           201,
         );
       }
       if (method === "GET" && parts[2] === "file") {
-        const f = skillFile(
+        const f = (await skillFile(
           ctx,
           parts[1],
           url.searchParams.get("path") || "SKILL.md",
-        );
+        ));
         res.writeHead(200, {
           "Content-Type": "application/octet-stream",
           "Content-Disposition": 'attachment; filename="skill-resource"',
@@ -619,11 +683,11 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         return res.end(f.bytes);
       }
       if (method === "GET" && parts[2] === "content") {
-        const f = skillFile(
+        const f = (await skillFile(
           ctx,
           parts[1],
           url.searchParams.get("path") || "SKILL.md",
-        );
+        ));
         return send(res, {
           content: f.type.startsWith("image/")
             ? "[图片资源，请下载查看]"
@@ -632,17 +696,17 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         });
       }
       if (method === "GET" && parts[2] === "download") {
-        const r = resource(ctx, parts[1], "skill");
+        const r = await resource(ctx, parts[1], "skill");
         res.writeHead(200, {
           "Content-Type": "application/zip",
           "Content-Disposition": `attachment; filename="${r.name}.zip"`,
         });
-        return res.end(skillArchive(ctx, r.id));
+        return res.end((await skillArchive(ctx, r.id)));
       }
     }
     if (parts[0] === "mcp" && parts[2] === "discover" && method === "POST") {
       requireOwner(ctx);
-      const r = resource(ctx, parts[1], "mcp");
+      const r = await resource(ctx, parts[1], "mcp");
       try {
         const c = await connectMcp(ctx, r.id);
         const tools = c.tools.map((t) => ({
@@ -655,16 +719,16 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const kept = (r.data.enabledTools || []).filter((n: string) =>
           tools.some((t) => t.name === n),
         );
-        const updated = updateResource(ctx, r.id, r.name, {
+        const updated = (await updateResource(ctx, r.id, r.name, {
           ...r.data,
           tools,
           enabledTools: kept,
           status: "connected",
           lastChecked: now(),
-        });
+        }));
         return send(res, updated);
       } catch (e) {
-        updateResource(ctx, r.id, r.name, {
+        await updateResource(ctx, r.id, r.name, {
           ...r.data,
           status: "error",
           lastChecked: now(),
@@ -695,27 +759,30 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         );
         return send(
           res,
-          createSession(ctx, b.agentId, b.name || "新会话"),
+          wireSession(await createSession(ctx, b.agentId, b.name || "新会话")),
           201,
         );
       }
-      const s = ownSession(ctx, parts[1]);
+      const s = await ownSession(ctx, parts[1]);
       if (method === "GET") {
-        const runs = db
-          .prepare(
-            "SELECT id,sessionId,status,mode,inputTokens,outputTokens,turns,toolCalls,error,createdAt,finishedAt FROM runs WHERE workspaceId=? AND sessionId=? ORDER BY createdAt",
-          )
-          .all(ctx.workspaceId, s.id) as any[];
+        const runs = (await repo(Runs).find({
+          where: { workspaceId: ctx.workspaceId, sessionId: s.id },
+          select: RUN_SUMMARY_COLUMNS,
+          order: { createdAt: "ASC" },
+        })) as any[];
         // 查 messages 表这一步做成惰性函数：s.migratedAt 非空的分支根本不需要查它
         // （见下方注释），避免对已迁移会话做一次注定用不上的查询。
-        const legacyMessages = () =>
+        // 原先按 sqlite 专有的 rowid 排序，换成 messages.seq（spec §5.2）；seq 只
+        // 用来排序，不出现在返回里，保持原来的六个字段。
+        const legacyMessages = async () =>
           (
-            db
-              .prepare(
-                "SELECT id,role,content,data,runId,createdAt FROM messages WHERE workspaceId=? AND sessionId=? ORDER BY rowid",
-              )
-              .all(ctx.workspaceId, s.id) as any[]
-          ).map((m) => ({ ...m, data: JSON.parse(m.data) }));
+            await repo(Messages).find({
+              where: { workspaceId: ctx.workspaceId, sessionId: s.id },
+              select: { seq: true, id: true, role: true, content: true, data: true,
+                runId: true, createdAt: true },
+              order: { seq: "ASC" },
+            })
+          ).map(({ seq: _seq, ...m }) => ({ ...m, data: JSON.parse(m.data) }));
         // s.storagePath 非空 <=> 这个会话至少被 harness 运行时打开过一次（见
         // server/studio/sessions.ts 的 upsertSessionRow）。切换期间同一个工作空间
         // 会同时存在下面四种情况，读法各不相同：
@@ -739,11 +806,11 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const messages = s.migratedAt
           ? await jsonlMessages(ctx, s.id, runs)
           : s.storagePath
-            ? [...legacyMessages(), ...(await jsonlMessages(ctx, s.id, runs))].sort(
+            ? [...(await legacyMessages()), ...(await jsonlMessages(ctx, s.id, runs))].sort(
                 (a, b) => a.createdAt - b.createdAt,
               )
-            : legacyMessages();
-        const result = { session: s, messages, runs };
+            : await legacyMessages();
+        const result = { session: wireSession(s), messages, runs };
         if (parts[2] === "export") {
           res.setHeader(
             "Content-Disposition",
@@ -762,16 +829,17 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           await json(req, 5000),
         );
         if (b.archived && s.activeRun) fail(409, "请先停止运行再归档");
-        db.prepare(
-          "UPDATE sessions SET name=?,archived=?,updatedAt=? WHERE id=? AND workspaceId=?",
-        ).run(
-          b.name ?? s.name,
-          b.archived === undefined ? s.archived : b.archived ? 1 : 0,
-          now(),
-          s.id,
-          ctx.workspaceId,
+        // archived 在实体里是 boolean：原样写回 s.archived（不是 0/1），
+        // 与请求里的 boolean 同一类型
+        await repo(Sessions).update(
+          { id: s.id, workspaceId: ctx.workspaceId },
+          {
+            name: b.name ?? s.name,
+            archived: b.archived === undefined ? s.archived : b.archived,
+            updatedAt: now(),
+          },
         );
-        return send(res, ownSession(ctx, s.id));
+        return send(res, wireSession(await ownSession(ctx, s.id)));
       }
       if (method === "DELETE") {
         if (s.activeRun) fail(409, "请先停止当前运行");
@@ -783,10 +851,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         // `sessionId REFERENCES sessions(id) ON DELETE CASCADE` 由 SQLite 连带删掉。
         // 改存 jsonl 之后级联失效，必须显式删。
         await deleteSessionStorage(ctx, s.id);
-        db.prepare("DELETE FROM sessions WHERE id=? AND workspaceId=?").run(
-          s.id,
-          ctx.workspaceId,
-        );
+        await repo(Sessions).delete({ id: s.id, workspaceId: ctx.workspaceId });
         return send(res, { ok: true });
       }
       if (method === "POST" && parts[2] === "runs") {
@@ -795,9 +860,10 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           await json(req, 100000),
         );
         if (s.name === "新会话")
-          db.prepare(
-            "UPDATE sessions SET name=? WHERE id=? AND workspaceId=?",
-          ).run(b.input.slice(0, 32), s.id, ctx.workspaceId);
+          await repo(Sessions).update(
+            { id: s.id, workspaceId: ctx.workspaceId },
+            { name: b.input.slice(0, 32) },
+          );
         return send(
           res,
           { runId: await dispatchRun(ctx, s.agentId, s.id, b.input) },
@@ -806,9 +872,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       }
     }
     if (parts[0] === "runs") {
-      const r = ownRun(ctx, parts[1]);
+      const r = await ownRun(ctx, parts[1]);
       if (method === "POST" && parts[2] === "cancel")
-        return send(res, cancelStudioRun(ctx, r.id));
+        return send(res, (await cancelStudioRun(ctx, r.id)));
       if (method === "POST" && parts[2] === "steer") {
         const b = parse(
           z.object({
@@ -836,11 +902,10 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           ...r,
           snapshot: JSON.parse(r.snapshot),
           actions: (
-            db
-              .prepare(
-                "SELECT * FROM actions WHERE runId=? AND workspaceId=? ORDER BY createdAt",
-              )
-              .all(r.id, ctx.workspaceId) as any[]
+            await repo(Actions).find({
+              where: { runId: r.id, workspaceId: ctx.workspaceId },
+              order: { createdAt: "ASC" },
+            })
           ).map((a) => ({
             ...a,
             args: JSON.parse(a.args),
@@ -851,7 +916,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     if (parts[0] === "audit" && method === "GET")
       return send(
         res,
-        auditEntries(
+        await auditEntries(
           ctx,
           Math.min(Number(url.searchParams.get("limit")) || 100, 500),
           Number(url.searchParams.get("before")) || 0,
@@ -859,9 +924,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       );
     if (parts[0] === "mcp" && parts[2] === "authorize" && method === "POST") {
       requireOwner(ctx);
-      const r = resource(ctx, parts[1], "mcp");
+      const r = await resource(ctx, parts[1], "mcp");
       const origin = `http://${req.headers.host || "localhost"}`;
-      const provider = oauthProviderFor(ctx, r.id, origin);
+      const provider = await oauthProviderFor(ctx, r.id, origin);
       const outcome = await mcpAuth(provider, {
         serverUrl: r.data.url,
         fetchFn: safeFetch as any,
@@ -869,7 +934,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       if (outcome === "AUTHORIZED")
         return send(res, { authorized: true, authorizationUrl: null });
       if (!provider.authorizationUrl) fail(502, "授权服务器未返回跳转地址");
-      audit(ctx, "mcp.authorize.start", r.id);
+      await audit(ctx, "mcp.authorize.start", r.id);
       return send(res, {
         authorized: false,
         authorizationUrl: provider.authorizationUrl.toString(),
@@ -877,7 +942,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     }
     if (parts[0] === "api-keys") {
       if (method === "GET" && parts.length === 1)
-        return send(res, apiKeys(ctx));
+        return send(res, (await apiKeys(ctx)));
       if (method === "POST" && parts.length === 1) {
         const b = parse(
           z.object({
@@ -888,22 +953,22 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           }),
           await json(req, 5000),
         );
-        const issued = createApiKey(
+        const issued = (await createApiKey(
           ctx,
           b.name,
           b.role ?? "editor",
           b.agentIds ?? [],
           b.expiresInDays ? Date.now() + b.expiresInDays * 86400000 : null,
-        );
-        audit(ctx, "apikey.create", issued.record.id, {
+        ));
+        await audit(ctx, "apikey.create", issued.record.id, {
           name: b.name,
           role: issued.record.role,
         });
         return send(res, issued, 201);
       }
       if (method === "DELETE" && parts.length === 2) {
-        const revoked = revokeApiKey(ctx, parts[1]);
-        audit(ctx, "apikey.revoke", parts[1]);
+        const revoked = await revokeApiKey(ctx, parts[1]);
+        await audit(ctx, "apikey.revoke", parts[1]);
         return send(res, revoked);
       }
       fail(404, "接口不存在");
@@ -911,7 +976,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     if (parts[0] === "agents" && parts[2] === "runs" && method === "POST") {
       requireEdit(ctx);
       requireAgentScope(ctx, parts[1]);
-      const agent = resource(ctx, parts[1], "agent");
+      const agent = await resource(ctx, parts[1], "agent");
       const b = parse(
         z.object({
           input: z.string().trim().min(1).max(20000),
@@ -921,12 +986,16 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         await json(req, 100000),
       );
       const idempotencyKey = String(req.headers["idempotency-key"] || "");
+      // 幂等键来自外部请求头，长度不可控。超过 255 一律拒绝，不截断——截断会把两个
+      // 不同的键折叠成同一个，使幂等保证失效（spec §4.2）。必须在 dispatchRun 之前：
+      // 运行启动后才返回 400，客户端重试会再起一个重复运行。
+      if (idempotencyKey.length > 255)
+        fail(400, "Idempotency-Key 长度不能超过 255 个字符");
       if (idempotencyKey) {
-        const seen = db
-          .prepare(
-            "SELECT runId,sessionId FROM idempotency WHERE key=? AND workspaceId=?",
-          )
-          .get(idempotencyKey, ctx.workspaceId) as any;
+        const seen = await repo(Idempotency).findOne({
+          where: { key: idempotencyKey, workspaceId: ctx.workspaceId },
+          select: { key: true, runId: true, sessionId: true },
+        });
         if (seen)
           return send(res, {
             runId: seen.runId,
@@ -935,8 +1004,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           });
       }
       const session = b.sessionId
-        ? ownSession(ctx, b.sessionId)
-        : createSession(ctx, agent.id, b.sessionName || "外部调用");
+        ? (await ownSession(ctx, b.sessionId))
+        : (await createSession(ctx, agent.id, b.sessionName || "外部调用"));
       const startedRunId = await dispatchRun(
         ctx,
         agent.id,
@@ -944,15 +1013,18 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         b.input,
       );
       if (idempotencyKey)
-        db.prepare(
-          "INSERT OR IGNORE INTO idempotency(key,workspaceId,runId,sessionId,createdAt) VALUES(?,?,?,?,?)",
-        ).run(
-          idempotencyKey,
-          ctx.workspaceId,
-          startedRunId,
-          session.id,
-          Date.now(),
-        );
+        await repo(Idempotency)
+          .createQueryBuilder()
+          .insert()
+          .values({
+            key: idempotencyKey,
+            workspaceId: ctx.workspaceId,
+            runId: startedRunId,
+            sessionId: session.id,
+            createdAt: Date.now(),
+          })
+          .orIgnore()
+          .execute();
       if (url.searchParams.get("stream"))
         return streamRunEvents(ctx, res, startedRunId);
       return send(res, { runId: startedRunId, sessionId: session.id }, 201);
@@ -970,14 +1042,14 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         }),
         await json(req, 5000),
       );
-      const a = resource(ctx, parts[1], "agent");
+      const a = await resource(ctx, parts[1], "agent");
       const current: string[] = a.data.autoApprove || [];
       const next = b.enabled
         ? [...new Set([...current, b.tool])].slice(0, 40)
         : current.filter((t) => t !== b.tool);
       return send(
         res,
-        updateResource(ctx, a.id, a.name, { ...a.data, autoApprove: next }),
+        await updateResource(ctx, a.id, a.name, { ...a.data, autoApprove: next }),
       );
     }
     if (
@@ -994,7 +1066,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       );
       return send(
         res,
-        decideStudioAction(ctx, parts[1], b.approved, b.reason),
+        await decideStudioAction(ctx, parts[1], b.approved, b.reason),
       );
     }
     fail(404, "接口不存在");

@@ -5,8 +5,10 @@ import type {
   OAuthClientMetadata,
   OAuthTokens,
 } from "@modelcontextprotocol/sdk/shared/auth.js";
+import { LessThanOrEqual } from "typeorm";
+import { repo, tx } from "./db/data-source.ts";
+import { OAuthStates, Resources } from "./db/entities.ts";
 import {
-  db,
   now,
   encrypt,
   decrypt,
@@ -34,43 +36,46 @@ export type PendingAuth = {
 };
 const STATE_TTL = 10 * 60 * 1000;
 
-function sweep() {
-  db.prepare("DELETE FROM oauth_states WHERE expiresAt<=?").run(now());
+async function sweep() {
+  await repo(OAuthStates).delete({ expiresAt: LessThanOrEqual(now()) });
 }
-export function rememberPendingAuth(
+export async function rememberPendingAuth(
   state: string,
   entry: PendingAuth,
   ttl = STATE_TTL,
 ) {
-  sweep();
-  db.prepare(
-    "INSERT OR REPLACE INTO oauth_states(state,workspaceId,resourceId,userId,expiresAt) VALUES(?,?,?,?,?)",
-  ).run(state, entry.workspaceId, entry.resourceId, entry.userId, now() + ttl);
-}
-export function takePendingAuth(state: string): PendingAuth | null {
-  sweep();
-  const row = db
-    .prepare("SELECT * FROM oauth_states WHERE state=?")
-    .get(state) as any;
-  if (!row) return null;
-  db.prepare("DELETE FROM oauth_states WHERE state=?").run(state);
-  return {
-    workspaceId: row.workspaceId,
-    resourceId: row.resourceId,
-    userId: row.userId,
-  };
-}
-export function pendingAuthCount() {
-  sweep();
-  return Number(
-    (db.prepare("SELECT count(*) AS n FROM oauth_states").get() as any)?.n || 0,
+  await sweep();
+  await repo(OAuthStates).upsert(
+    { state, workspaceId: entry.workspaceId, resourceId: entry.resourceId,
+      userId: entry.userId, expiresAt: now() + ttl },
+    ["state"],
   );
 }
+export async function takePendingAuth(state: string): Promise<PendingAuth | null> {
+  // 读取与删除放在同一事务里，并以 DELETE 的受影响行数为准：state 只能兑现一次
+  return tx(async () => {
+    await sweep();
+    const row = await repo(OAuthStates).findOneBy({ state });
+    if (!row) return null;
+    const del = await repo(OAuthStates).delete({ state });
+    if (!del.affected) return null;
+    return {
+      workspaceId: row.workspaceId,
+      resourceId: row.resourceId,
+      userId: row.userId,
+    };
+  });
+}
+export async function pendingAuthCount() {
+  await sweep();
+  return repo(OAuthStates).count();
+}
 
-function readAuth(rid: string): StoredAuth {
-  const row = db
-    .prepare("SELECT secret FROM resources WHERE id=?")
-    .get(rid) as any;
+async function readAuth(rid: string): Promise<StoredAuth> {
+  const row = await repo(Resources).findOne({
+    where: { id: rid },
+    select: { id: true, secret: true },
+  });
   if (!row?.secret) return {};
   try {
     const raw = decrypt(row.secret);
@@ -96,11 +101,14 @@ function readAuth(rid: string): StoredAuth {
  * 凭证轮换不是配置变更。store.ts 的 updateResource 早就是这么区分的：改
  * data 才更新 updatedAt，单独写 secret 时不碰它。这里与之对齐。
  */
-function writeAuth(rid: string, value: StoredAuth) {
-  db.prepare("UPDATE resources SET secret=? WHERE id=?").run(
-    encrypt(JSON.stringify(value)),
-    rid,
-  );
+async function writeAuth(rid: string, value: StoredAuth) {
+  await repo(Resources).update({ id: rid }, { secret: encrypt(JSON.stringify(value)) });
+}
+/** 读-改-写放进同一事务：原先同步执行天然原子，异步化后不能让两次写入交错丢字段。 */
+function patchAuth(rid: string, patch: Partial<StoredAuth>) {
+  return tx(async () => {
+    await writeAuth(rid, { ...(await readAuth(rid)), ...patch });
+  });
 }
 
 export class StudioOAuthProvider implements OAuthClientProvider {
@@ -127,10 +135,10 @@ export class StudioOAuthProvider implements OAuthClientProvider {
     };
   }
 
-  state() {
+  async state() {
     if (!this.stateValue) {
       this.stateValue = randomBytes(24).toString("base64url");
-      rememberPendingAuth(this.stateValue, {
+      await rememberPendingAuth(this.stateValue, {
         workspaceId: this.ctx.workspaceId,
         resourceId: this.resourceId,
         userId: this.ctx.userId,
@@ -139,29 +147,23 @@ export class StudioOAuthProvider implements OAuthClientProvider {
     return this.stateValue;
   }
 
-  clientInformation() {
-    return readAuth(this.resourceId).clientInformation;
+  async clientInformation() {
+    return (await readAuth(this.resourceId)).clientInformation;
   }
-  saveClientInformation(info: OAuthClientInformationMixed) {
-    writeAuth(this.resourceId, {
-      ...readAuth(this.resourceId),
-      clientInformation: info,
-    });
+  async saveClientInformation(info: OAuthClientInformationMixed) {
+    await patchAuth(this.resourceId, { clientInformation: info });
   }
-  tokens() {
-    return readAuth(this.resourceId).tokens;
+  async tokens() {
+    return (await readAuth(this.resourceId)).tokens;
   }
-  saveTokens(tokens: OAuthTokens) {
-    writeAuth(this.resourceId, { ...readAuth(this.resourceId), tokens });
+  async saveTokens(tokens: OAuthTokens) {
+    await patchAuth(this.resourceId, { tokens });
   }
-  saveCodeVerifier(codeVerifier: string) {
-    writeAuth(this.resourceId, {
-      ...readAuth(this.resourceId),
-      codeVerifier,
-    });
+  async saveCodeVerifier(codeVerifier: string) {
+    await patchAuth(this.resourceId, { codeVerifier });
   }
-  codeVerifier() {
-    const stored = readAuth(this.resourceId).codeVerifier;
+  async codeVerifier() {
+    const stored = (await readAuth(this.resourceId)).codeVerifier;
     if (!stored) fail(409, "授权流程已失效，请重新发起授权");
     return stored!;
   }
@@ -174,12 +176,12 @@ export class StudioOAuthProvider implements OAuthClientProvider {
   }
 }
 
-export function oauthProviderFor(
+export async function oauthProviderFor(
   ctx: Context,
   resourceId: string,
   baseUrl: string,
 ) {
-  const r = resource(ctx, resourceId, "mcp");
+  const r = await resource(ctx, resourceId, "mcp");
   if (r.data.auth !== "oauth") fail(400, "该 MCP 连接未启用 OAuth");
   return new StudioOAuthProvider(ctx, resourceId, baseUrl);
 }

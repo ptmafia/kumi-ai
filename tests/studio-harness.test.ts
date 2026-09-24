@@ -12,7 +12,10 @@ process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-studio-harness-"));
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 
-const { db, now, addResource } = await import("../server/store");
+const { now, addResource } = await import("../server/store");
+const { legacyDb: db } = await import("./helpers/db.ts");
+// store 不再在 import 时建连接（ORM 迁移 Task 6-8），先 initDb 再碰任何表
+await (await import("../server/db/data-source.ts")).initDb();
 const { createHarness } = await import("../server/studio/harness");
 const { openSessionStore } = await import("../server/studio/sessions");
 const { buildSystemPrompt } = await import("../server/runtime");
@@ -21,11 +24,11 @@ import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
 
 const workspaceId = "ws_studio_harness_fixture";
-db.prepare("INSERT INTO workspaces(id,name,createdAt) VALUES(?,?,?)").run(
+(await db.prepare("INSERT INTO workspaces(id,name,createdAt) VALUES(?,?,?)").run(
   workspaceId,
   "Studio Harness Fixture",
   now(),
-);
+));
 const ctx: Context = { workspaceId, userId: "u_fixture", role: "owner" };
 
 // ---- fixture HTTP 服务器：仿 tests/integration.test.ts 的 /v1/chat/completions 分支 ----
@@ -105,7 +108,7 @@ async function makeProvider(
   overrides: Partial<Record<string, unknown>> = {},
 ) {
   providerCounter++;
-  return addResource(
+  return (await addResource(
     ctx,
     "provider",
     `Fixture provider ${providerCounter}`,
@@ -123,7 +126,7 @@ async function makeProvider(
       ...overrides,
     },
     "fixture-only-key",
-  );
+  ));
 }
 
 async function makeAgent(
@@ -153,7 +156,7 @@ async function makeAgent(
     status: "ready",
     ...overrides,
   };
-  return addResource(ctx, "agent", "Fixture agent", cfg);
+  return await addResource(ctx, "agent", "Fixture agent", cfg);
 }
 
 test("Harness 能跑通一次单轮对话并把消息写进会话", async () => {
@@ -309,23 +312,23 @@ test("createHarness 对 providerId===\"demo\" 时 cfg.maxTokens 仍然生效在�
 let promptSkillCounter = 0;
 async function makeSkill(description: string) {
   promptSkillCounter++;
-  return addResource(ctx, "skill", `提示词测试技能_${promptSkillCounter}`, {
+  return (await addResource(ctx, "skill", `提示词测试技能_${promptSkillCounter}`, {
     description,
     body: "技能正文占位",
     frontmatter: {},
     files: [],
     version: "1.0",
     digest: "fixture-digest-" + promptSkillCounter,
-  });
+  }));
 }
-function makeAgentMemory(agentId: string, content: string) {
-  return addResource(ctx, "memory", content.slice(0, 20), {
+async function makeAgentMemory(agentId: string, content: string) {
+  return (await addResource(ctx, "memory", content.slice(0, 20), {
     content,
     scope: "agent" as const,
     agentId,
     enabled: true,
     source: "test-seed",
-  });
+  }));
 }
 
 test("系统提示词四段拼接：有技能有记忆，与 buildSystemPrompt() 逐字符相同", async () => {
@@ -337,7 +340,7 @@ test("系统提示词四段拼接：有技能有记忆，与 buildSystemPrompt()
     skillIds: [skill.id],
     memoryEnabled: true,
   });
-  const memory = makeAgentMemory(agent.id, "用户偏好使用简体中文回复。");
+  const memory = await makeAgentMemory(agent.id, "用户偏好使用简体中文回复。");
 
   const harness = await createHarness(ctx, agent, "session_prompt_both");
   const lane = await harness.lane("main", BACKGROUND_CONTEXT);
@@ -378,7 +381,7 @@ test("系统提示词四段拼接：无技能有记忆，与 buildSystemPrompt()
     skillIds: [],
     memoryEnabled: true,
   });
-  const memory = makeAgentMemory(agent.id, "用户所在时区是 Asia/Tokyo。");
+  const memory = await makeAgentMemory(agent.id, "用户所在时区是 Asia/Tokyo。");
 
   const harness = await createHarness(ctx, agent, "session_prompt_memory_only");
   const lane = await harness.lane("main", BACKGROUND_CONTEXT);

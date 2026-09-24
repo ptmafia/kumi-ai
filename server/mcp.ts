@@ -10,21 +10,21 @@ export async function connectMcp(
   rid: string,
   signal?: AbortSignal,
 ) {
-  const r = resource(ctx, rid, "mcp");
+  const r = await resource(ctx, rid, "mcp");
   await validateUrl(r.data.url);
   const headers = safeHeaders(r.data.headers || {});
   const mode = r.data.auth || "bearer";
   // OAuth connections let the SDK attach and refresh the token itself.
   const authProvider =
     mode === "oauth"
-      ? oauthProviderFor(
+      ? await oauthProviderFor(
           ctx,
           rid,
           `http://${process.env.HOST || "127.0.0.1"}:${process.env.PORT || 3008}`,
         )
       : undefined;
   if (mode === "bearer") {
-    const key = resourceSecret(ctx, rid);
+    const key = await resourceSecret(ctx, rid);
     if (key) headers.Authorization = `Bearer ${key}`;
   }
   const client = new Client(

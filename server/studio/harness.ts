@@ -99,15 +99,15 @@ const DEMO_PROVIDER_ID = "studio-demo";
  * 的 `provider: providerResource.id` 覆盖、modelFor() 的
  * `id: modelId || provider.data.model` 逐字段对应）。
  */
-export function resolveModelIdentity(
+export async function resolveModelIdentity(
   ctx: Context,
   agent: Resource<AgentConfig>,
-): ModelIdentity {
+): Promise<ModelIdentity> {
   const cfg = agent.data;
   if (cfg.providerId === "demo") {
     return { provider: DEMO_PROVIDER_ID, modelId: DEMO_PROVIDER_ID };
   }
-  const providerResource = resource(ctx, cfg.providerId, "provider");
+  const providerResource = await resource(ctx, cfg.providerId, "provider");
   return {
     provider: providerResource.id,
     modelId: cfg.model || providerResource.data.model,
@@ -261,9 +261,11 @@ export async function createHarness(
   // 一次，供 demoStream() 的 skillName 参数用），因为系统提示词的技能目录在 demo/
   // 非 demo 两条路径下都需要；下面 buildDemoModels() 调用处改为直接复用这份已经
   // 算好的 skills，不再各算一次。memories 同理，两条路径都要塞进系统提示词。
-  const skills = (cfg.skillIds || []).map((sid) => resource(ctx, sid, "skill"));
+  // 逐个 await，保持原先同步 map 的查找顺序（第一个失效的技能先报 404）
+  const skills: Resource[] = [];
+  for (const sid of cfg.skillIds || []) skills.push(await resource(ctx, sid, "skill"));
   const memories = cfg.memoryEnabled
-    ? agentMemories(ctx, agent.id)
+    ? (await agentMemories(ctx, agent.id))
         .slice(0, 20)
         .map((m) => ({ name: m.name, content: m.data.content }))
     : [];
@@ -302,9 +304,12 @@ export async function createHarness(
     //     标记，cfg.toolIds 才是唯一权威来源。若绑定的 tool 资源已失效
     //     （被删除），compileAllTools 在这之前已经会因为同样的 resource() 查找
     //     失败而抛错，不会走到这里——两处对同一份 cfg.toolIds 的假设是一致的。
-    const metricsToolResource = (cfg.toolIds || [])
-      .map((tid) => ({ tid, r: resource(ctx, tid, "tool") }))
-      .find(({ r }) => r.data.builtin === "metrics_demo");
+    const toolResources: { tid: string; r: Resource }[] = [];
+    for (const tid of cfg.toolIds || [])
+      toolResources.push({ tid, r: await resource(ctx, tid, "tool") });
+    const metricsToolResource = toolResources.find(
+      ({ r }) => r.data.builtin === "metrics_demo",
+    );
     const metricsTool = metricsToolResource
       ? "tool_" + metricsToolResource.tid.slice(-12)
       : undefined;
@@ -319,11 +324,11 @@ export async function createHarness(
     // 必填，见 harness.ts 顶部 [T5-C] 的注释）。
     retry = { enabled: true, maxRetries: 0, baseDelayMs: 1000 };
   } else {
-    const providerResource = resource(ctx, cfg.providerId, "provider");
+    const providerResource = await resource(ctx, cfg.providerId, "provider");
     // createStudioModels(ctx) 每次调用都构造全新的 Models/Provider/Model 对象
     // （不是缓存共享实例），所以下面对这份实例的 setProvider 覆盖只影响这次
     // createHarness 调用，不会串扰到其它并发会话/agent。
-    models = createStudioModels(ctx) as MutableModels;
+    models = (await createStudioModels(ctx)) as MutableModels;
     model = resolveAgentModel(models, providerResource, cfg);
 
     const rawStreamOptions = streamOptionsFor(providerResource, cfg);

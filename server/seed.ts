@@ -1,5 +1,7 @@
 import { defaultAgent } from "../shared/types";
-import { db, id, now, transaction, addResource, type Context } from "./store";
+import { id, now, transaction, addResource, type Context } from "./store";
+import { repo } from "./db/data-source.ts";
+import { Workspaces, Memberships } from "./db/entities.ts";
 import { importSkill } from "./skills";
 
 export const exampleSkill = `---
@@ -25,28 +27,26 @@ metadata:
 - 没有页面内容时，不推断具体设计问题。
 - 涉及投放、预算、消息发送时，先提出建议并等待业务授权。
 `;
-export function createWorkspace(
+export async function createWorkspace(
   userId: string,
   name: string,
   withExample = true,
 ) {
   const wid = id("ws"),
     ctx: Context = { workspaceId: wid, userId, role: "owner" };
-  transaction(() => {
-    db.prepare("INSERT INTO workspaces(id,name,createdAt) VALUES(?,?,?)").run(
-      wid,
+  await transaction(async () => {
+    await repo(Workspaces).insert({
+      id: wid,
       name,
-      now(),
-    );
-    db.prepare("INSERT INTO memberships VALUES(?,?,?)").run(
-      wid,
-      userId,
-      "owner",
-    );
+      createdAt: now(),
+      settings: "{}",
+      secret: null,
+    });
+    await repo(Memberships).insert({ workspaceId: wid, userId, role: "owner" });
   });
   if (withExample) {
-    const skill = importSkill(ctx, "SKILL.md", Buffer.from(exampleSkill));
-    const metrics = addResource(ctx, "tool", "示例营销指标", {
+    const skill = await importSkill(ctx, "SKILL.md", Buffer.from(exampleSkill));
+    const metrics = await addResource(ctx, "tool", "示例营销指标", {
       description:
         "返回明确标注为示例的落地页与渠道数据，用来验证工具调用流程。",
       type: "builtin",
@@ -62,7 +62,7 @@ export function createWorkspace(
       approval: false,
       enabled: true,
     });
-    const calculator = addResource(ctx, "tool", "指标计算器", {
+    const calculator = await addResource(ctx, "tool", "指标计算器", {
       description: "对输入数字进行加减乘除、转化率和变化率计算。",
       type: "builtin",
       builtin: "calculator",
@@ -85,7 +85,7 @@ export function createWorkspace(
       approval: false,
       enabled: true,
     });
-    addResource(ctx, "agent", "落地页诊断助手", {
+    await addResource(ctx, "agent", "落地页诊断助手", {
       ...defaultAgent,
       description: "分析转化漏斗与流量质量，给出有依据、可验证的优化建议。",
       skillIds: [skill.id],

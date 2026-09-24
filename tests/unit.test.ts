@@ -256,54 +256,56 @@ test("searchMemories 忽略大小写并裁剪到上限", () => {
 const { rememberPendingAuth, takePendingAuth, pendingAuthCount } = await import(
   "../server/oauth"
 );
+// store 不再在 import 时建连接（ORM 迁移 Task 6-8）：OAuth state 落库前先 initDb
+await (await import("../server/db/data-source.ts")).initDb();
 
 test("OAuth state 落库，进程重启后回调仍能兑换", async () => {
   const state = "state-" + Math.random().toString(36).slice(2);
-  rememberPendingAuth(state, {
+  (await rememberPendingAuth(state, {
     workspaceId: "ws_1",
     resourceId: "mcp_1",
     userId: "usr_1",
-  });
+  }));
   // 直接查库：不依赖任何进程内缓存，这正是重启后能活下来的前提。
-  const { db } = await import("../server/store");
-  const row = db
+  const { legacyDb: db } = await import("./helpers/db.ts");
+  const row = (await db
     .prepare("SELECT workspaceId,resourceId FROM oauth_states WHERE state=?")
-    .get(state) as any;
+    .get(state)) as any;
   assert.equal(row?.workspaceId, "ws_1");
   assert.equal(row?.resourceId, "mcp_1");
 });
 
-test("takePendingAuth 一次性消费，重放被拒", () => {
+test("takePendingAuth 一次性消费，重放被拒", async () => {
   const state = "state-once-" + Math.random().toString(36).slice(2);
-  rememberPendingAuth(state, {
+  (await rememberPendingAuth(state, {
     workspaceId: "ws_2",
     resourceId: "mcp_2",
     userId: "usr_2",
-  });
-  assert.equal(takePendingAuth(state)?.resourceId, "mcp_2");
-  assert.equal(takePendingAuth(state), null, "同一个 state 不能用第二次");
+  }));
+  assert.equal((await takePendingAuth(state))?.resourceId, "mcp_2");
+  assert.equal((await takePendingAuth(state)), null, "同一个 state 不能用第二次");
 });
 
-test("takePendingAuth 拒绝未知与过期的 state", () => {
-  assert.equal(takePendingAuth("never-issued"), null);
+test("takePendingAuth 拒绝未知与过期的 state", async () => {
+  assert.equal((await takePendingAuth("never-issued")), null);
   const state = "state-old-" + Math.random().toString(36).slice(2);
-  rememberPendingAuth(
+  (await rememberPendingAuth(
     state,
     { workspaceId: "ws_3", resourceId: "mcp_3", userId: "usr_3" },
     -1000,
-  );
-  assert.equal(takePendingAuth(state), null, "过期的 state 必须被拒");
+  ));
+  assert.equal((await takePendingAuth(state)), null, "过期的 state 必须被拒");
 });
 
-test("pendingAuthCount 清理过期项", () => {
+test("pendingAuthCount 清理过期项", async () => {
   const fresh = "state-fresh-" + Math.random().toString(36).slice(2);
-  rememberPendingAuth(fresh, {
+  (await rememberPendingAuth(fresh, {
     workspaceId: "ws_4",
     resourceId: "mcp_4",
     userId: "usr_4",
-  });
-  const before = pendingAuthCount();
+  }));
+  const before = await pendingAuthCount();
   assert.ok(before >= 1);
-  assert.ok(takePendingAuth(fresh));
-  assert.equal(pendingAuthCount(), before - 1);
+  assert.ok((await takePendingAuth(fresh)));
+  assert.equal((await pendingAuthCount()), before - 1);
 });

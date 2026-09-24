@@ -88,3 +88,38 @@ export async function lastEventOfType(runId: string, type: string) {
   const { Events } = await import("../../server/db/entities.ts");
   return repo(Events).findOne({ where: { runId, type }, order: { id: "DESC" } });
 }
+
+/**
+ * 过渡期适配（ORM 迁移 Task 8 / Ruling M）：store.ts 不再导出同步的裸连接 `db`，
+ * 旧测试里大量 `db.prepare(sql).get/all/run(...)` 先换成这个异步等价物、补上 await，
+ * 只求回归网恢复可跑。SQL 原样透传给当前连接（`?` 占位符，只保证 sqlite），
+ * 方言参数化与 rowid 断言的清理留给 Task 12。
+ * run() 返回 { changes }，与 node:sqlite 的 StatementResultingChanges 对齐。
+ */
+export const legacyDb = {
+  prepare(sql: string) {
+    const exec = async (params: unknown[]) => {
+      // emit() 与 actions 终态更新改为按 runId 异步排队落库（ORM 迁移 Task 8）；旧测试
+      // 普遍"驱动完立刻查表"，这里先等所有已排队的写入落库，保持原先同步写入时的可见性。
+      const { allEventsFlushed } = await import("../../server/runtime.ts");
+      await allEventsFlushed();
+      const { getDataSource } = await import("../../server/db/data-source.ts");
+      const ds = getDataSource();
+      const qr = ds.createQueryRunner();
+      try {
+        return await qr.query(sql, params, true);
+      } finally {
+        // better-sqlite3 驱动全进程共用一个 queryRunner，不能 release；其他方言要还回池
+        if (ds.options.type !== "better-sqlite3") await qr.release();
+      }
+    };
+    const rows = (r: any): any[] => (Array.isArray(r.records) ? r.records : Array.isArray(r.raw) ? r.raw : []);
+    return {
+      get: async (...params: unknown[]): Promise<any> => rows(await exec(params))[0],
+      all: async (...params: unknown[]): Promise<any[]> => rows(await exec(params)),
+      run: async (...params: unknown[]): Promise<{ changes: number }> => ({
+        changes: Number((await exec(params)).affected ?? 0),
+      }),
+    };
+  },
+};

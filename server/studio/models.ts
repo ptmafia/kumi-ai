@@ -52,7 +52,7 @@ function buildProvider(ctx: Context, providerResource: Resource): Provider {
     name: providerResource.name,
     // 硬约束 3：apiKey 只在这里现取现用，不落进 model/provider 对象。
     async resolve() {
-      const key = resourceSecret(ctx, providerResource.id);
+      const key = await resourceSecret(ctx, providerResource.id);
       return key
         ? { auth: { apiKey: key }, source: "resource-secret" }
         : undefined;
@@ -104,9 +104,9 @@ function buildProvider(ctx: Context, providerResource: Resource): Provider {
 }
 
 /** 把当前工作空间下的全部 provider 资源注册成一份 pi-ai Models 集合。 */
-export function createStudioModels(ctx: Context): Models {
+export async function createStudioModels(ctx: Context): Promise<Models> {
   const models = createModels();
-  for (const providerResource of resources(ctx, "provider"))
+  for (const providerResource of await resources(ctx, "provider"))
     models.setProvider(buildProvider(ctx, providerResource));
   return models;
 }

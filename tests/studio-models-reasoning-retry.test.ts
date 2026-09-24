@@ -22,16 +22,19 @@ process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-studio-models-retry-"));
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 
-const { db, now, addResource } = await import("../server/store");
+const { now, addResource } = await import("../server/store");
+const { legacyDb: db } = await import("./helpers/db.ts");
+// store 不再在 import 时建连接（ORM 迁移 Task 6-8），先 initDb 再碰任何表
+await (await import("../server/db/data-source.ts")).initDb();
 const { createStudioModels } = await import("../server/studio/models");
 import type { Context } from "../server/store";
 
 const workspaceId = "ws_studio_models_retry_fixture";
-db.prepare("INSERT INTO workspaces(id,name,createdAt) VALUES(?,?,?)").run(
+(await db.prepare("INSERT INTO workspaces(id,name,createdAt) VALUES(?,?,?)").run(
   workspaceId,
   "Studio Models Retry Fixture",
   now(),
-);
+));
 const ctx: Context = { workspaceId, userId: "u_fixture", role: "owner" };
 
 // ---- fixture HTTP 服务器 ----
@@ -107,7 +110,7 @@ test("createStudioModels 编译出的 Models 在强制推理端点上会自动�
     "fixture-only-key",
   );
 
-  const models = createStudioModels(ctx);
+  const models = await createStudioModels(ctx);
   const model = models.getModel(provider.id, "reasoning-fixture-model");
   assert.ok(model, "模型应已注册");
 

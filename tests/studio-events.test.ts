@@ -11,7 +11,10 @@ process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-studio-events-"));
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 
-const { db, now, addResource } = await import("../server/store");
+const { now, addResource } = await import("../server/store");
+const { legacyDb: db } = await import("./helpers/db.ts");
+// store 不再在 import 时建连接（ORM 迁移 Task 6-8），先 initDb 再碰任何表
+await (await import("../server/db/data-source.ts")).initDb();
 const { createHarness } = await import("../server/studio/harness");
 const { subscribeLaneEvents } = await import("../server/studio/events");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
@@ -21,21 +24,21 @@ import type { AgentHarnessTool } from "@earendil-works/pi-agent-core";
 import { Type } from "typebox";
 
 const workspaceId = "ws_studio_events_fixture";
-db.prepare("INSERT INTO workspaces(id,name,createdAt) VALUES(?,?,?)").run(
+(await db.prepare("INSERT INTO workspaces(id,name,createdAt) VALUES(?,?,?)").run(
   workspaceId,
   "Studio Events Fixture",
   now(),
-);
+));
 // 审批钩子（before_tool，见 server/studio/approval.ts:134）对 cookie 会话上下文会
 // 重新查 memberships 表鉴权，需要一条真实的 users/memberships 行，否则任何工具调用
 // 都会被拒（"你无权访问这个工作空间"），与 tests/studio-tools.test.ts 的
 // makeMember() 做法一致。
-db.prepare(
+(await db.prepare(
   "INSERT INTO users(id,email,name,password,createdAt) VALUES(?,?,?,?,?)",
-).run("u_fixture", "u_fixture@example.com", "u_fixture", "x", now());
-db.prepare(
+).run("u_fixture", "u_fixture@example.com", "u_fixture", "x", now()));
+(await db.prepare(
   "INSERT INTO memberships(workspaceId,userId,role) VALUES(?,?,?)",
-).run(workspaceId, "u_fixture", "owner");
+).run(workspaceId, "u_fixture", "owner"));
 const ctx: Context = { workspaceId, userId: "u_fixture", role: "owner" };
 
 // ---- fixture HTTP 服务器：按请求里的模式返回不同内容 ----
@@ -152,7 +155,7 @@ after(async () => {
 let providerCounter = 0;
 async function makeProvider(overrides: Partial<Record<string, unknown>> = {}) {
   providerCounter++;
-  return addResource(
+  return (await addResource(
     ctx,
     "provider",
     `Events fixture provider ${providerCounter}`,
@@ -170,7 +173,7 @@ async function makeProvider(overrides: Partial<Record<string, unknown>> = {}) {
       ...overrides,
     },
     "fixture-only-key",
-  );
+  ));
 }
 
 async function makeAgent(
@@ -200,7 +203,7 @@ async function makeAgent(
     status: "ready",
     ...overrides,
   };
-  return addResource(ctx, "agent", "Events fixture agent", cfg);
+  return await addResource(ctx, "agent", "Events fixture agent", cfg);
 }
 
 // 一个最简单的固定工具，供工具调用场景使用；与 spike-findings.md Q3 的最小可用
@@ -218,22 +221,22 @@ const fixedStringTool: AgentHarnessTool<any> = {
 let runCounter = 0;
 /** emit() 写事件表要求 runId 能在 runs 表里查到（外键约束），这里造一条最小的
  * sessions+runs 行，和 tests/studio-tools.test.ts 的 makeRun 做法一致。 */
-function makeRun(): string {
+async function makeRun(): Promise<string> {
   runCounter++;
   const runId = "run_events_" + runCounter;
   const sessionIdForRun = "session_for_" + runId;
-  db.prepare(
+  (await db.prepare(
     "INSERT INTO sessions(id,workspaceId,agentId,name,createdAt,updatedAt) VALUES(?,?,?,?,?,?)",
-  ).run(sessionIdForRun, workspaceId, "agent_placeholder", "fixture session", now(), now());
-  db.prepare(
+  ).run(sessionIdForRun, workspaceId, "agent_placeholder", "fixture session", now(), now()));
+  (await db.prepare(
     "INSERT INTO runs(id,workspaceId,sessionId,status,mode,snapshot,createdAt) VALUES(?,?,?,?,?,?,?)",
-  ).run(runId, workspaceId, sessionIdForRun, "running", "live", "{}", now());
+  ).run(runId, workspaceId, sessionIdForRun, "running", "live", "{}", now()));
   return runId;
 }
 
-function eventsFor(runId: string): { type: string; data: any }[] {
+async function eventsFor(runId: string): Promise<{ type: string; data: any }[]> {
   return (
-    db.prepare("SELECT type,data FROM events WHERE runId=? ORDER BY id").all(runId) as any[]
+    (await db.prepare("SELECT type,data FROM events WHERE runId=? ORDER BY id").all(runId)) as any[]
   ).map((r) => ({ type: r.type, data: JSON.parse(r.data) }));
 }
 
@@ -272,13 +275,13 @@ test("一次带工具调用的运行，产生的 SSE 事件序列与现有格式
   const agent = await makeAgent(provider.id, { autoApprove: ["get_fixed_string"] });
   const harness = await createHarness(ctx, agent, "session_e1", [fixedStringTool]);
   const lane = await harness.lane("main", BACKGROUND_CONTEXT);
-  const runId = makeRun();
+  const runId = await makeRun();
   const stop = await subscribeLaneEvents(lane, ctx, runId);
   const outcome = await promptWithRunId(lane, "请调用一次工具", runId);
   assert.ok(outcome.ok, "promptWithRunId 应成功：" + JSON.stringify(outcome));
   await stop();
 
-  const seen = eventsFor(runId);
+  const seen = await eventsFor(runId);
   const types = seen.map((e) => e.type);
   assert.ok(types.includes("assistant_started"), "应有 assistant_started，实际：" + types.join(","));
   assert.ok(types.includes("text_delta"), "应有 text_delta");
@@ -302,14 +305,14 @@ test("Task 15b 修复 P1-1：传入 labelFor 时，tool_started/tool_finished �
   const agent = await makeAgent(provider.id, { autoApprove: ["get_fixed_string"] });
   const harness = await createHarness(ctx, agent, "session_e_label", [fixedStringTool]);
   const lane = await harness.lane("main", BACKGROUND_CONTEXT);
-  const runId = makeRun();
+  const runId = await makeRun();
   const labelFor = (name: string) => (name === "get_fixed_string" ? "固定字符串工具" : name);
   const stop = await subscribeLaneEvents(lane, ctx, runId, labelFor);
   const outcome = await promptWithRunId(lane, "请调用一次工具", runId);
   assert.ok(outcome.ok, "promptWithRunId 应成功：" + JSON.stringify(outcome));
   await stop();
 
-  const seen = eventsFor(runId);
+  const seen = await eventsFor(runId);
   const toolStarted = seen.find((e) => e.type === "tool_started")!.data;
   assert.equal(toolStarted.name, "固定字符串工具", "tool_started.name 应换成 labelFor 给出的标签");
   const toolFinished = seen.find((e) => e.type === "tool_finished")!.data;
@@ -323,14 +326,14 @@ test("不传 labelFor 时默认恒等函数：tool_started/tool_finished 的 nam
   const agent = await makeAgent(provider.id, { autoApprove: ["get_fixed_string"] });
   const harness = await createHarness(ctx, agent, "session_e_label_default", [fixedStringTool]);
   const lane = await harness.lane("main", BACKGROUND_CONTEXT);
-  const runId = makeRun();
+  const runId = await makeRun();
   // 不传第四参，与 studio-events.test.ts 其它既有测试一致。
   const stop = await subscribeLaneEvents(lane, ctx, runId);
   const outcome = await promptWithRunId(lane, "请调用一次工具", runId);
   assert.ok(outcome.ok, "promptWithRunId 应成功：" + JSON.stringify(outcome));
   await stop();
 
-  const seen = eventsFor(runId);
+  const seen = await eventsFor(runId);
   const toolStarted = seen.find((e) => e.type === "tool_started")!.data;
   assert.equal(toolStarted.name, "get_fixed_string");
 });
@@ -342,14 +345,14 @@ test("turn_started 带的是递增数字序号，不是 Harness 的 turnId 字�
   const agent = await makeAgent(provider.id, { autoApprove: ["get_fixed_string"] });
   const harness = await createHarness(ctx, agent, "session_e2", [fixedStringTool]);
   const lane = await harness.lane("main", BACKGROUND_CONTEXT);
-  const runId = makeRun();
+  const runId = await makeRun();
   const stop = await subscribeLaneEvents(lane, ctx, runId);
   // tool-once 场景下一次 prompt() 内部会有两轮（先调工具，再收尾），产生两次 turn_started。
   const outcome = await promptWithRunId(lane, "跑两轮", runId);
   assert.ok(outcome.ok, "promptWithRunId 应成功：" + JSON.stringify(outcome));
   await stop();
 
-  const seen = eventsFor(runId).filter((e) => e.type === "turn_started").map((e) => e.data);
+  const seen = (await eventsFor(runId)).filter((e) => e.type === "turn_started").map((e) => e.data);
   assert.ok(seen.length >= 2, "应至少有两次 turn_started，实际：" + seen.length);
   assert.equal(typeof seen[0].turn, "number", "现有前端要的是数字序号");
   assert.equal(seen[0].turn, 1);
@@ -360,21 +363,21 @@ test("entry_added 只转发，不再往 messages 表插行", async () => {
   mode = "plain";
   const provider = await makeProvider();
   const agent = await makeAgent(provider.id);
-  const before_ = (db.prepare("SELECT COUNT(*) c FROM messages").get() as any).c;
+  const before_ = ((await db.prepare("SELECT COUNT(*) c FROM messages").get()) as any).c;
   const harness = await createHarness(ctx, agent, "session_e3");
   const lane = await harness.lane("main", BACKGROUND_CONTEXT);
-  const runId = makeRun();
+  const runId = await makeRun();
   const stop = await subscribeLaneEvents(lane, ctx, runId);
   await lane.prompt("你好", undefined, BACKGROUND_CONTEXT);
   await stop();
-  const after_ = (db.prepare("SELECT COUNT(*) c FROM messages").get() as any).c;
+  const after_ = ((await db.prepare("SELECT COUNT(*) c FROM messages").get()) as any).c;
   assert.equal(
     after_,
     before_,
     "消息已在会话 JSONL 里，事件层不得再往 messages 表写（否则第 3 期迁移会产生重复数据）",
   );
 
-  const seen = eventsFor(runId);
+  const seen = await eventsFor(runId);
   const saved = seen.filter((e) => e.type === "message_saved");
   assert.ok(saved.length >= 2, "应至少转发用户消息与助手回复两条 message_saved");
   const roles = saved.map((e) => e.data.role);
@@ -400,12 +403,12 @@ test("message_start 只在 role==='assistant' 时才发 assistant_started：user
   const agent = await makeAgent(provider.id);
   const harness = await createHarness(ctx, agent, "session_e_assistant_started_guard");
   const lane = await harness.lane("main", BACKGROUND_CONTEXT);
-  const runId = makeRun();
+  const runId = await makeRun();
   const stop = await subscribeLaneEvents(lane, ctx, runId);
   await lane.prompt("你好", undefined, BACKGROUND_CONTEXT);
   await stop();
 
-  const seen = eventsFor(runId);
+  const seen = await eventsFor(runId);
   const assistantStartedCount = seen.filter((e) => e.type === "assistant_started").length;
   assert.equal(
     assistantStartedCount,
@@ -421,14 +424,14 @@ test("entry_added 只在 entry.type==='message' 时才转发为 message_saved：
   const agent = await makeAgent(provider.id);
   const harness = await createHarness(ctx, agent, "session_e_compaction_entry_guard");
   const lane = await harness.lane("main", BACKGROUND_CONTEXT);
-  const runId = makeRun();
+  const runId = await makeRun();
   const stop = await subscribeLaneEvents(lane, ctx, runId);
   await lane.prompt("你好", undefined, BACKGROUND_CONTEXT);
   const compacted = await lane.compact(undefined, BACKGROUND_CONTEXT);
   assert.ok(compacted.ok, "手动压缩应成功，确保这次调用真的产生了一条 entry.type==='compaction' 的条目：" + JSON.stringify(compacted));
   await stop();
 
-  const seen = eventsFor(runId);
+  const seen = await eventsFor(runId);
   assert.ok(
     seen.some((e) => e.type === "context_compacted"),
     "前提：确实发生了一次成功的 compaction（否则下面的精确计数没有意义）",
@@ -451,14 +454,14 @@ test("compaction_end 成功完成时映射为 context_compacted，manual/thresho
     const agent = await makeAgent(provider.id);
     const harness = await createHarness(ctx, agent, "session_e4_manual");
     const lane = await harness.lane("main", BACKGROUND_CONTEXT);
-    const runId = makeRun();
+    const runId = await makeRun();
     const stop = await subscribeLaneEvents(lane, ctx, runId);
     await lane.prompt("你好", undefined, BACKGROUND_CONTEXT);
     const compacted = await lane.compact(undefined, BACKGROUND_CONTEXT);
     assert.ok(compacted.ok, "手动压缩应成功：" + JSON.stringify(compacted));
     await stop();
 
-    const seen = eventsFor(runId);
+    const seen = await eventsFor(runId);
     const note = seen.find((e) => e.type === "context_compacted");
     assert.ok(note, "reason=manual 应映射为 context_compacted");
     assert.equal(
@@ -475,7 +478,7 @@ test("compaction_end 成功完成时映射为 context_compacted，manual/thresho
     const agent = await makeAgent(provider.id, { maxTokens: 200 });
     const harness = await createHarness(ctx, agent, "session_e4_threshold");
     const lane = await harness.lane("main", BACKGROUND_CONTEXT);
-    const runId = makeRun();
+    const runId = await makeRun();
     const stop = await subscribeLaneEvents(lane, ctx, runId);
     let sawCompaction = false;
     for (let i = 0; i < 10 && !sawCompaction; i++) {
@@ -484,7 +487,7 @@ test("compaction_end 成功完成时映射为 context_compacted，manual/thresho
         undefined,
         BACKGROUND_CONTEXT,
       );
-      sawCompaction = eventsFor(runId).some((e) => e.type === "context_compacted");
+      sawCompaction = (await eventsFor(runId)).some((e) => e.type === "context_compacted");
     }
     await stop();
     assert.ok(sawCompaction, "reason=threshold 应映射为 context_compacted");
@@ -498,13 +501,13 @@ test("compaction_end 成功完成时映射为 context_compacted，manual/thresho
     const agent = await makeAgent(provider.id);
     const harness = await createHarness(ctx, agent, "session_e4_overflow");
     const lane = await harness.lane("main", BACKGROUND_CONTEXT);
-    const runId = makeRun();
+    const runId = await makeRun();
     const stop = await subscribeLaneEvents(lane, ctx, runId);
     const result = await lane.prompt("触发 overflow", undefined, BACKGROUND_CONTEXT);
     assert.ok(result.ok, "overflow 之后应自动重试并最终完成：" + JSON.stringify(result));
     await stop();
 
-    const note = eventsFor(runId).find((e) => e.type === "context_compacted");
+    const note = (await eventsFor(runId)).find((e) => e.type === "context_compacted");
     assert.ok(note, "reason=overflow 应映射为 context_compacted");
   }
 });
@@ -515,7 +518,7 @@ test("手动 compact() 在没有新内容可摘要时不产生任何 compaction 
   const agent = await makeAgent(provider.id);
   const harness = await createHarness(ctx, agent, "session_e5");
   const lane = await harness.lane("main", BACKGROUND_CONTEXT);
-  const runId = makeRun();
+  const runId = await makeRun();
   const stop = await subscribeLaneEvents(lane, ctx, runId);
   await lane.prompt("你好", undefined, BACKGROUND_CONTEXT);
   const first = await lane.compact(undefined, BACKGROUND_CONTEXT);
@@ -524,7 +527,7 @@ test("手动 compact() 在没有新内容可摘要时不产生任何 compaction 
   assert.equal(second.ok, false, "紧接着再压缩一次，此时没有新内容，应返回 NothingToCompact");
   await stop();
 
-  const compactedCount = eventsFor(runId).filter((e) => e.type === "context_compacted").length;
+  const compactedCount = (await eventsFor(runId)).filter((e) => e.type === "context_compacted").length;
   assert.equal(compactedCount, 1, "第二次 compact() 失败且未产生新的 compaction_end，不应多出一条 context_compacted");
 });
 
@@ -535,7 +538,7 @@ test("compaction_end 的摘要请求本身失败（status=failed）时不映射�
   const agent = await makeAgent(provider.id);
   const harness = await createHarness(ctx, agent, "session_e6");
   const lane = await harness.lane("main", BACKGROUND_CONTEXT);
-  const runId = makeRun();
+  const runId = await makeRun();
   const stop = await subscribeLaneEvents(lane, ctx, runId);
   // 先正常跑一轮，产生可摘要的内容；再让"摘要请求"这一类请求失败。
   await lane.prompt("你好", undefined, BACKGROUND_CONTEXT);
@@ -553,7 +556,7 @@ test("compaction_end 的摘要请求本身失败（status=failed）时不映射�
   );
   await stop();
 
-  const types = eventsFor(runId).map((e) => e.type);
+  const types = (await eventsFor(runId)).map((e) => e.type);
   assert.ok(
     !types.includes("context_compacted"),
     "压缩失败（status=failed）不应伪造出一条 context_compacted，那会掩盖真实错误。实际事件：" +

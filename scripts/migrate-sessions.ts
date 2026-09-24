@@ -67,14 +67,37 @@
 
 import { copyFileSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import {
   BACKGROUND_CONTEXT,
   type Context as ChordContext,
   type Entry,
 } from "@earendil-works/pi-agent-core";
-import { db, dataDir, now, type Context } from "../server/store";
+import { dataDir, now, initDb, type Context } from "../server/store";
+import { resolveDbConfig } from "../server/db/config.ts";
 import { openSessionStore, sessionIndexPath } from "../server/studio/sessions";
 import { createLocalFileSystem } from "../server/studio/filesystem";
+
+/**
+ * 本脚本是 sqlite 专属的一次性迁移工具，只面向存量 sqlite 库（ORM 迁移 Task 8 /
+ * Ruling P）：server/store.ts 不再导出裸连接 `db`，这里保留自己的 node:sqlite
+ * 直连，继续用 `ORDER BY createdAt,rowid` 与 `PRAGMA wal_checkpoint(FULL)` 这两处
+ * sqlite 专有语法。openSessionStore 走的 ORM 连接（upsertSessionRow）指向同一个
+ * 库文件，WAL 模式下两个连接并存没有问题。
+ * 连接惰性打开：测试会先 import 本模块再准备数据。
+ */
+let sqlite: DatabaseSync | null = null;
+function db(): DatabaseSync {
+  if (sqlite) return sqlite;
+  const cfg = resolveDbConfig();
+  if (cfg.type !== "better-sqlite3")
+    throw new Error("migrate-sessions 只支持 sqlite 存量库（DATABASE_URL 指向了 pg/mysql）");
+  // 默认配置下 cfg.database 就是 join(dataDir, "studio.sqlite")；DATABASE_URL=file:…
+  // 时跟随它，保证与 ORM 连接打开的是同一个文件。
+  sqlite = new DatabaseSync(cfg.database);
+  sqlite.exec("PRAGMA busy_timeout=5000;");
+  return sqlite;
+}
 
 const MAIN_BRANCH = "main";
 
@@ -123,7 +146,7 @@ export interface MigrationReport {
 }
 
 function messageRowsFor(workspaceId: string, sessionId: string): MessageRow[] {
-  return db
+  return db()
     .prepare(
       "SELECT id,role,content,data,createdAt FROM messages WHERE workspaceId=? AND sessionId=? ORDER BY createdAt,rowid",
     )
@@ -131,11 +154,11 @@ function messageRowsFor(workspaceId: string, sessionId: string): MessageRow[] {
 }
 
 async function buildPlan(): Promise<SessionPlanItem[]> {
-  const rows = db
+  const rows = db()
     .prepare(
       "SELECT sessionId,workspaceId,COUNT(*) as messageCount FROM messages GROUP BY sessionId,workspaceId ORDER BY sessionId",
     )
-    .all() as { sessionId: string; workspaceId: string; messageCount: number }[];
+    .all() as unknown as { sessionId: string; workspaceId: string; messageCount: number }[];
   const plan: SessionPlanItem[] = [];
   for (const row of rows) {
     const path = sessionIndexPath(row.workspaceId, row.sessionId);
@@ -175,8 +198,9 @@ function printPlan(plan: SessionPlanItem[]): void {
  * checkpoint 再复制。studio.sqlite 本身不是会话正文——用 node:fs 直接复制是
  * 任务约束里明确允许的例外，不违反"业务层不得直接用 node:fs"的规则。 */
 function backupDatabase(): string {
-  db.exec("PRAGMA wal_checkpoint(FULL);");
-  const dbPath = join(dataDir, "studio.sqlite");
+  db().exec("PRAGMA wal_checkpoint(FULL);");
+  const cfg = resolveDbConfig();
+  const dbPath = cfg.type === "better-sqlite3" ? cfg.database : join(dataDir, "studio.sqlite");
   const stamp = new Date(now()).toISOString().replace(/[:.]/g, "-");
   const backupPath = join(dataDir, `studio.sqlite.bak-${stamp}`);
   copyFileSync(dbPath, backupPath);
@@ -192,7 +216,7 @@ function isMessageEntry(
 /** 幂等判断的权威来源：sessions.migratedAt 非空就说明这个会话已经被本脚本完整
  * 迁移过。见文件头"幂等"一节。 */
 function sessionMigratedAt(workspaceId: string, sessionId: string): number | null {
-  const row = db
+  const row = db()
     .prepare("SELECT migratedAt FROM sessions WHERE id=? AND workspaceId=?")
     .get(sessionId, workspaceId) as { migratedAt: number | null } | undefined;
   return row?.migratedAt ?? null;
@@ -201,7 +225,7 @@ function sessionMigratedAt(workspaceId: string, sessionId: string): number | nul
 /** 打上迁移完成标记。server/api.ts 的 GET /sessions/:id 靠这一列区分"迁移过、
  * 两边同一批数据"和"历经运行时切换、两边不同轮次"——非空只读 JSONL，不合并。 */
 function markMigrated(workspaceId: string, sessionId: string): void {
-  db.prepare(
+  db().prepare(
     "UPDATE sessions SET migratedAt=? WHERE id=? AND workspaceId=?",
   ).run(now(), sessionId, workspaceId);
 }
@@ -305,6 +329,9 @@ export async function migrate(
 
   const backupPath = backupDatabase();
   console.log(`[migrate-sessions] 已备份数据库到 ${backupPath}`);
+  // openSessionStore 走 ORM 连接，执行阶段才初始化（幂等，已初始化时直接返回）；
+  // dry-run 不碰它，保持零副作用（initDb 可能对存量库跑 schema 迁移）。
+  await initDb();
 
   const results: MigrationSessionResult[] = [];
   for (const item of plan) {

@@ -23,18 +23,21 @@ import { join } from "node:path";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-studio-oauth-refresh-"));
 
-const { db, id, now, encrypt } = await import("../server/store");
+const { id, now, encrypt } = await import("../server/store");
+const { legacyDb: db } = await import("./helpers/db.ts");
+// store 不再在 import 时建连接（ORM 迁移 Task 6-8），先 initDb 再碰任何表
+await (await import("../server/db/data-source.ts")).initDb();
 const { StudioOAuthProvider } = await import("../server/oauth");
 
 /** 直接落一条 mcp 资源，避开上层的鉴权与校验——这里只关心 updatedAt 的行为 */
-function seedMcpResource() {
+async function seedMcpResource() {
   const wsId = id("ws");
   const rid = id("mcp");
   const at = now() - 60_000; // 明显早于"现在"，这样被推动时一定看得出来
-  db.prepare(
+  (await db.prepare(
     "INSERT INTO workspaces(id,name,createdAt,settings,secret) VALUES(?,?,?,?,?)",
-  ).run(wsId, "oauth-refresh-fixture", at, "{}", null);
-  db.prepare(
+  ).run(wsId, "oauth-refresh-fixture", at, "{}", null));
+  (await db.prepare(
     "INSERT INTO resources(id,workspaceId,kind,name,data,secret,createdAt,updatedAt) VALUES(?,?,?,?,?,?,?,?)",
   ).run(
     rid,
@@ -45,12 +48,12 @@ function seedMcpResource() {
     encrypt(JSON.stringify({})),
     at,
     at,
-  );
+  ));
   return { wsId, rid, at };
 }
 
-const readRow = (rid: string) =>
-  db.prepare("SELECT secret,updatedAt FROM resources WHERE id=?").get(rid) as {
+const readRow = async (rid: string) =>
+  (await db.prepare("SELECT secret,updatedAt FROM resources WHERE id=?").get(rid)) as {
     secret: string;
     updatedAt: number;
   };
@@ -62,18 +65,18 @@ const providerFor = (wsId: string, rid: string) =>
     "http://127.0.0.1:3008",
   );
 
-test("saveTokens（access token 自动续期）不推动 updatedAt", () => {
-  const { wsId, rid, at } = seedMcpResource();
-  const before = readRow(rid);
+test("saveTokens（access token 自动续期）不推动 updatedAt", async () => {
+  const { wsId, rid, at } = await seedMcpResource();
+  const before = await readRow(rid);
   assert.equal(before.updatedAt, at, "前提：初始 updatedAt 就是种下的值");
 
-  providerFor(wsId, rid).saveTokens({
+  await providerFor(wsId, rid).saveTokens({
     access_token: "at-1",
     token_type: "Bearer",
     refresh_token: "rt-1",
   } as never);
 
-  const after = readRow(rid);
+  const after = await readRow(rid);
   assert.equal(
     after.updatedAt,
     at,
@@ -82,52 +85,52 @@ test("saveTokens（access token 自动续期）不推动 updatedAt", () => {
   assert.notEqual(after.secret, before.secret, "前提：凭证本身确实写进去了");
 });
 
-test("连续多次续期都不推动 updatedAt", () => {
-  const { wsId, rid, at } = seedMcpResource();
+test("连续多次续期都不推动 updatedAt", async () => {
+  const { wsId, rid, at } = await seedMcpResource();
   const provider = providerFor(wsId, rid);
   for (let i = 0; i < 3; i++)
-    provider.saveTokens({
+    await provider.saveTokens({
       access_token: "at-" + i,
       token_type: "Bearer",
     } as never);
-  assert.equal(readRow(rid).updatedAt, at);
+  assert.equal((await readRow(rid)).updatedAt, at);
 });
 
-test("saveClientInformation 与 saveCodeVerifier 同样不推动 updatedAt", () => {
-  const { wsId, rid, at } = seedMcpResource();
+test("saveClientInformation 与 saveCodeVerifier 同样不推动 updatedAt", async () => {
+  const { wsId, rid, at } = await seedMcpResource();
   const provider = providerFor(wsId, rid);
 
-  provider.saveClientInformation({
+  await provider.saveClientInformation({
     client_id: "cid-1",
     redirect_uris: ["http://127.0.0.1:3008/api/mcp/oauth/callback"],
   } as never);
-  assert.equal(readRow(rid).updatedAt, at, "动态注册写入不应算作配置变更");
+  assert.equal((await readRow(rid)).updatedAt, at, "动态注册写入不应算作配置变更");
 
-  provider.saveCodeVerifier("verifier-1");
-  assert.equal(readRow(rid).updatedAt, at, "PKCE verifier 写入不应算作配置变更");
+  await provider.saveCodeVerifier("verifier-1");
+  assert.equal((await readRow(rid)).updatedAt, at, "PKCE verifier 写入不应算作配置变更");
 });
 
-test("续期后凭证可以正常读回（没有为了不动 updatedAt 而写坏 secret）", () => {
-  const { wsId, rid } = seedMcpResource();
+test("续期后凭证可以正常读回（没有为了不动 updatedAt 而写坏 secret）", async () => {
+  const { wsId, rid } = await seedMcpResource();
   const provider = providerFor(wsId, rid);
-  provider.saveTokens({
+  await provider.saveTokens({
     access_token: "at-roundtrip",
     token_type: "Bearer",
   } as never);
-  assert.equal((provider.tokens() as { access_token: string }).access_token, "at-roundtrip");
+  assert.equal(((await provider.tokens()) as { access_token: string }).access_token, "at-roundtrip");
 });
 
 test("真正改配置仍然会推动 updatedAt（对照组，确保没把复核机制整个废掉）", async () => {
-  const { wsId, rid, at } = seedMcpResource();
+  const { wsId, rid, at } = await seedMcpResource();
   const { updateResource } = await import("../server/store");
-  updateResource(
+  (await updateResource(
     { workspaceId: wsId, userId: "usr_fixture", role: "owner" } as never,
     rid,
     "fixture mcp",
     { url: "https://changed.example.com/mcp", enabledTools: ["echo"] },
-  );
+  ));
   assert.ok(
-    readRow(rid).updatedAt > at,
+    (await readRow(rid)).updatedAt > at,
     "改 data 属于真正的配置变更，必须推动 updatedAt，运行中的复核要靠它中断",
   );
 });

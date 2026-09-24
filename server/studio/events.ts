@@ -35,8 +35,10 @@
 //   没发生，不需要通知前端；failed 会随 run 失败一起体现在 run 的失败状态里，
 //   编造一条 context_trimmed 反而会掩盖真实错误）。
 import { BACKGROUND_CONTEXT, type AgentLane, type HarnessEvent } from "@earendil-works/pi-agent-core";
-import { emit } from "../runtime";
-import { db, now, type Context } from "../store";
+import { emit, enqueueRunWrite } from "../runtime";
+import { now, type Context } from "../store";
+import { repo } from "../db/data-source.ts";
+import { Actions } from "../db/entities.ts";
 
 /** 从 AgentMessage 里抽取纯文本，与 server/runtime.ts 里未导出的 messageText 逻辑
  * 等价（那个不是导出成员，且 runtime.ts 第 3 期要整体删除，不值得为了复用去改它
@@ -157,15 +159,19 @@ export async function subscribeLaneEvents(
         // 与旧实现的一处已知差异：旧的 perform() 对「对外有副作用的工具」失败时
         // 落 "unknown"（意为无法确定远端是否已经生效）而不是 "failed"，而 tool_end
         // 事件不携带「这个工具是否对外」的信息，这里统一落 "failed"。
-        db.prepare(
-          "UPDATE actions SET status=?,result=?,updatedAt=? WHERE runId=? AND toolCallId=? AND status=?",
-        ).run(
-          event.isError ? "failed" : "completed",
-          JSON.stringify(event.result),
-          now(),
-          runId,
-          event.toolCallId,
-          "approved",
+        //
+        // 这里是同步的事件回调，没法 await：写入排进本运行的事件链
+        // （enqueueRunWrite），保证它先于下面的 tool_finished 落库——与原先同步
+        // 写入时"先落终态、再发事件"的先后一致；运行收尾处 await eventsFlushed
+        // 之后，这条更新也必然已经落库。
+        const values = {
+          status: event.isError ? "failed" : "completed",
+          result: JSON.stringify(event.result),
+          updatedAt: now(),
+        };
+        const toolCallId = event.toolCallId;
+        enqueueRunWrite(runId, "actions.tool_end", () =>
+          repo(Actions).update({ runId, toolCallId, status: "approved" }, values),
         );
         const finished = {
           callId: event.toolCallId,

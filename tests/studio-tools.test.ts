@@ -12,17 +12,10 @@ process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-studio-tools-"));
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 
-const {
-  db,
-  id,
-  now,
-  sha,
-  addResource,
-  updateResource,
-  resources,
-  resource,
-  encrypt,
-} = await import("../server/store");
+const { id, now, sha, addResource, updateResource, resources, resource, encrypt } = await import("../server/store");
+const { legacyDb: db } = await import("./helpers/db.ts");
+// store 不再在 import 时建连接（ORM 迁移 Task 6-8），先 initDb 再碰任何表
+await (await import("../server/db/data-source.ts")).initDb();
 const { importSkill } = await import("../server/skills");
 const { compileTools, compileAllTools, toolNeedsApproval } = await import(
   "../server/studio/tools"
@@ -45,23 +38,23 @@ import type { AgentHarnessToolInvocation } from "@earendil-works/pi-agent-core";
 // 与 tests/studio-approval.test.ts / tests/studio-harness.test.ts 一致：单一共享
 // 工作空间，只为满足外键/资源归属约束。
 const workspaceId = "ws_studio_tools_fixture";
-db.prepare("INSERT INTO workspaces(id,name,createdAt) VALUES(?,?,?)").run(
+(await db.prepare("INSERT INTO workspaces(id,name,createdAt) VALUES(?,?,?)").run(
   workspaceId,
   "Studio Tools Fixture",
   now(),
-);
+));
 // check() 现在会对没有 apiKeyId 的（cookie 会话）上下文重新查 memberships 表
 // （见 server/studio/tools.ts 的 check()），所以这里必须有一条真实的 membership
 // 行（以及它外键指向的 users 行），测试用的 ctx.role 才不只是个摆设。
-function makeMember(userId: string, role: "owner" | "editor" | "viewer" = "owner") {
-  db.prepare(
+async function makeMember(userId: string, role: "owner" | "editor" | "viewer" = "owner") {
+  (await db.prepare(
     "INSERT INTO users(id,email,name,password,createdAt) VALUES(?,?,?,?,?)",
-  ).run(userId, userId + "@example.com", userId, "x", now());
-  db.prepare(
+  ).run(userId, userId + "@example.com", userId, "x", now()));
+  (await db.prepare(
     "INSERT INTO memberships(workspaceId,userId,role) VALUES(?,?,?)",
-  ).run(workspaceId, userId, role);
+  ).run(workspaceId, userId, role));
 }
-makeMember("u_fixture", "owner");
+await makeMember("u_fixture", "owner");
 const ctx: Context = { workspaceId, userId: "u_fixture", role: "owner" };
 const chordContext = BACKGROUND_CONTEXT;
 
@@ -75,10 +68,10 @@ const skillZip = zipSync({
   ),
   "test-skill/references/a.md": strToU8("参考资料内容"),
 });
-const skillFixture = importSkill(ctx, "test-skill.zip", skillZip);
+const skillFixture = await importSkill(ctx, "test-skill.zip", skillZip);
 
 // 技能权限校验（checkSkill）需要一个真实存在、且 skillIds 包含该技能的 agent 资源。
-function makeAgent(overrides: Partial<AgentConfig> = {}) {
+async function makeAgent(overrides: Partial<AgentConfig> = {}) {
   const cfg: AgentConfig = {
     description: "",
     prompt: "你是测试助手",
@@ -102,31 +95,31 @@ function makeAgent(overrides: Partial<AgentConfig> = {}) {
     status: "ready",
     ...overrides,
   };
-  return addResource(ctx, "agent", "Fixture agent", cfg);
+  return await addResource(ctx, "agent", "Fixture agent", cfg);
 }
-const agentFixture = makeAgent();
+const agentFixture = await makeAgent();
 // Task 8：记忆工具按 AgentConfig.memoryEnabled/memoryWrite 在编译期门控（见
 // server/studio/tools.ts 的 compileTools()），makeAgent() 的默认值把两者都关掉了
 // （给技能测试用，跟记忆无关）。这里补开，好让下面 compileTools(baseToolContext)
 // 真的能编译出 search_memory/remember/update_memory/forget_memory 这四个工具——
 // 不影响已有的技能相关测试，它们不读这两个字段。
-updateResource(ctx, agentFixture.id, agentFixture.name, {
+(await updateResource(ctx, agentFixture.id, agentFixture.name, {
   ...(agentFixture.data as AgentConfig),
   memoryEnabled: true,
   memoryWrite: true,
-});
+}));
 
 // load_skill 会调用 emit() 写 events 表，events.runId -> runs(id) -> runs.sessionId
 // -> sessions(id) 这条外键链需要真实存在，跟 tests/studio-approval.test.ts 的
 // makeRun() 做法一致。
 const runId = "run_fixture";
 const sessionIdForRun = "session_for_" + runId;
-db.prepare(
+(await db.prepare(
   "INSERT INTO sessions(id,workspaceId,agentId,name,createdAt,updatedAt) VALUES(?,?,?,?,?,?)",
-).run(sessionIdForRun, workspaceId, agentFixture.id, "fixture session", now(), now());
-db.prepare(
+).run(sessionIdForRun, workspaceId, agentFixture.id, "fixture session", now(), now()));
+(await db.prepare(
   "INSERT INTO runs(id,workspaceId,sessionId,status,mode,snapshot,createdAt) VALUES(?,?,?,?,?,?,?)",
-).run(runId, workspaceId, sessionIdForRun, "running", "live", "{}", now());
+).run(runId, workspaceId, sessionIdForRun, "running", "live", "{}", now()));
 
 const invocationStub: AgentHarnessToolInvocation = {
   invocationId: "inv_fixture",
@@ -152,8 +145,8 @@ const baseToolContext: StudioToolContext = {
   approvalPolicy: new Map(),
 };
 
-test("compileTools 在无技能绑定时不产出技能工具", () => {
-  const tools = compileTools({ ...baseToolContext, skills: [] });
+test("compileTools 在无技能绑定时不产出技能工具", async () => {
+  const tools = await compileTools({ ...baseToolContext, skills: [] });
   assert.equal(
     tools.find((t) => t.name === "load_skill"),
     undefined,
@@ -170,7 +163,7 @@ test("load_skill 读出技能正文并写入 activated", async () => {
     skills: [skillFixture],
     activated: new Map(),
   };
-  const tool = compileTools(tc).find((t) => t.name === "load_skill")!;
+  const tool = (await compileTools(tc)).find((t) => t.name === "load_skill")!;
   const r = await tool.execute(
     "tc1",
     { name: skillFixture.name },
@@ -190,7 +183,7 @@ test("read_skill_file 在技能未加载时拒绝", async () => {
     skills: [skillFixture],
     activated: new Map(),
   };
-  const tool = compileTools(tc).find((t) => t.name === "read_skill_file")!;
+  const tool = (await compileTools(tc)).find((t) => t.name === "read_skill_file")!;
   await assert.rejects(
     () =>
       tool.execute(
@@ -210,7 +203,7 @@ test("撤权后（memberships 行被删除）工具调用应被拒绝，而不�
   // u_fixture。ctx.role 仍标 "owner"——这正是要验证的场景：闭包里的 role 快照
   // 是陈旧的，必须靠重新查库才能感知到撤权。
   const revokedUserId = "u_revoked_mid_run";
-  makeMember(revokedUserId, "owner");
+  await makeMember(revokedUserId, "owner");
   const revokedCtx: Context = {
     workspaceId,
     userId: revokedUserId,
@@ -222,7 +215,7 @@ test("撤权后（memberships 行被删除）工具调用应被拒绝，而不�
     skills: [skillFixture],
     activated: new Map(),
   };
-  const tool = compileTools(tc).find((t) => t.name === "load_skill")!;
+  const tool = (await compileTools(tc)).find((t) => t.name === "load_skill")!;
 
   // 撤权前：调用应当成功。
   const ok = await tool.execute(
@@ -236,9 +229,9 @@ test("撤权后（memberships 行被删除）工具调用应被拒绝，而不�
   assert.match(JSON.stringify(ok), /技能正文标记/);
 
   // 撤权：删除 membership 行，模拟运行期间被踢出工作空间。
-  db.prepare(
+  (await db.prepare(
     "DELETE FROM memberships WHERE workspaceId=? AND userId=?",
-  ).run(workspaceId, revokedUserId);
+  ).run(workspaceId, revokedUserId));
 
   await assert.rejects(
     () =>
@@ -258,12 +251,12 @@ test("撤权后（memberships 行被删除）工具调用应被拒绝，而不�
 test("会话被删除后 load_skill 返回干净的中文 404，而不是外键错误", async () => {
   const deletedSessionId = "session_deleted_" + runId;
   const orphanRunId = "run_orphan_session";
-  db.prepare(
+  (await db.prepare(
     "INSERT INTO sessions(id,workspaceId,agentId,name,createdAt,updatedAt) VALUES(?,?,?,?,?,?)",
-  ).run(deletedSessionId, workspaceId, agentFixture.id, "will be deleted", now(), now());
-  db.prepare(
+  ).run(deletedSessionId, workspaceId, agentFixture.id, "will be deleted", now(), now()));
+  (await db.prepare(
     "INSERT INTO runs(id,workspaceId,sessionId,status,mode,snapshot,createdAt) VALUES(?,?,?,?,?,?,?)",
-  ).run(orphanRunId, workspaceId, deletedSessionId, "running", "live", "{}", now());
+  ).run(orphanRunId, workspaceId, deletedSessionId, "running", "live", "{}", now()));
 
   const tc: StudioToolContext = {
     ...baseToolContext,
@@ -272,12 +265,12 @@ test("会话被删除后 load_skill 返回干净的中文 404，而不是外键�
     skills: [skillFixture],
     activated: new Map(),
   };
-  const tool = compileTools(tc).find((t) => t.name === "load_skill")!;
+  const tool = (await compileTools(tc)).find((t) => t.name === "load_skill")!;
 
   // 删除会话：sessions -> runs -> events 是级联外键，删会话会把 run 一并冲掉。
-  db.prepare("DELETE FROM sessions WHERE id=?").run(deletedSessionId);
+  await db.prepare("DELETE FROM sessions WHERE id=?").run(deletedSessionId);
   assert.equal(
-    db.prepare("SELECT 1 FROM runs WHERE id=?").get(orphanRunId),
+    (await db.prepare("SELECT 1 FROM runs WHERE id=?").get(orphanRunId)),
     undefined,
     "级联删除应当已经把 run 一并清掉（confirms the FK-cascade premise）",
   );
@@ -300,12 +293,12 @@ test("会话被删除后 load_skill 返回干净的中文 404，而不是外键�
 test("会话被删除后 read_skill_file 不应静默返回文件内容", async () => {
   const deletedSessionId = "session_deleted_2_" + runId;
   const orphanRunId = "run_orphan_session_2";
-  db.prepare(
+  (await db.prepare(
     "INSERT INTO sessions(id,workspaceId,agentId,name,createdAt,updatedAt) VALUES(?,?,?,?,?,?)",
-  ).run(deletedSessionId, workspaceId, agentFixture.id, "will be deleted", now(), now());
-  db.prepare(
+  ).run(deletedSessionId, workspaceId, agentFixture.id, "will be deleted", now(), now()));
+  (await db.prepare(
     "INSERT INTO runs(id,workspaceId,sessionId,status,mode,snapshot,createdAt) VALUES(?,?,?,?,?,?,?)",
-  ).run(orphanRunId, workspaceId, deletedSessionId, "running", "live", "{}", now());
+  ).run(orphanRunId, workspaceId, deletedSessionId, "running", "live", "{}", now()));
 
   const tc: StudioToolContext = {
     ...baseToolContext,
@@ -314,9 +307,9 @@ test("会话被删除后 read_skill_file 不应静默返回文件内容", async 
     skills: [skillFixture],
     activated: new Map([[skillFixture.id, "已加载占位正文"]]),
   };
-  const tool = compileTools(tc).find((t) => t.name === "read_skill_file")!;
+  const tool = (await compileTools(tc)).find((t) => t.name === "read_skill_file")!;
 
-  db.prepare("DELETE FROM sessions WHERE id=?").run(deletedSessionId);
+  await db.prepare("DELETE FROM sessions WHERE id=?").run(deletedSessionId);
 
   await assert.rejects(
     () =>
@@ -335,13 +328,13 @@ test("会话被删除后 read_skill_file 不应静默返回文件内容", async 
 
 /** 把某个技能从某个 agent 的 skillIds 里摘掉，模拟"运行期间技能与 Agent 解绑"
  * （比如另一个人在 Agent 设置页把这个技能取消勾选）。 */
-function unbindSkillFromAgent(context: Context, agentId: string, skillId: string) {
-  const agent = resource(context, agentId, "agent");
+async function unbindSkillFromAgent(context: Context, agentId: string, skillId: string) {
+  const agent = await resource(context, agentId, "agent");
   const cfg = agent.data as AgentConfig;
-  updateResource(context, agentId, agent.name, {
+  (await updateResource(context, agentId, agent.name, {
     ...cfg,
     skillIds: cfg.skillIds.filter((sid) => sid !== skillId),
-  });
+  }));
 }
 
 // 缺口 3（Task 10 审查发现，见 task-13-brief.md）：checkSkill() 在 read_skill_file/
@@ -351,15 +344,15 @@ function unbindSkillFromAgent(context: Context, agentId: string, skillId: string
 // 用一个独立的 agent（不复用共享的 agentFixture，避免解绑影响其它测试），把技能
 // 已经标记为 activated（已加载）之后再解绑，验证 read_skill_file 仍然会被拒绝。
 test("运行期间技能与 Agent 解绑后，工具调用被拒", async () => {
-  const agent = makeAgent(); // 默认 skillIds: [skillFixture.id]
+  const agent = (await makeAgent()); // 默认 skillIds: [skillFixture.id]
   const tc: StudioToolContext = {
     ...baseToolContext,
     agentId: agent.id,
     skills: [skillFixture],
     activated: new Map([[skillFixture.id, "已加载"]]),
   };
-  const tool = compileTools(tc).find((t) => t.name === "read_skill_file")!;
-  unbindSkillFromAgent(ctx, agent.id, skillFixture.id);
+  const tool = (await compileTools(tc)).find((t) => t.name === "read_skill_file")!;
+  await unbindSkillFromAgent(ctx, agent.id, skillFixture.id);
   await assert.rejects(
     () =>
       tool.execute(
@@ -382,7 +375,7 @@ test("工具执行遵守 context.abortSignal", async () => {
     skills: [skillFixture],
     activated: new Map(),
   };
-  const tool = compileTools(tc).find((t) => t.name === "load_skill")!;
+  const tool = (await compileTools(tc)).find((t) => t.name === "load_skill")!;
   await assert.rejects(() =>
     tool.execute(
       "tc3",
@@ -403,23 +396,23 @@ test("工具执行遵守 context.abortSignal", async () => {
 // 和 server/runtime.ts 原版同名工具），不是硬删除。断言"forget 之后存储里确实没有
 // 了"，落地到这个语义上就是"不再出现在有效记忆列表里"，而不是"这一行从数据库物理
 // 消失"。
-function listMemories(c: Context) {
-  return resources(c, "memory").filter((m) => m.data.enabled);
+async function listMemories(c: Context) {
+  return (await resources(c, "memory")).filter((m) => m.data.enabled);
 }
 async function seedMemory(c: Context, content: string): Promise<string> {
-  const m = addResource(c, "memory", content.slice(0, 80), {
+  const m = (await addResource(c, "memory", content.slice(0, 80), {
     content,
     scope: "workspace",
     agentId: "",
     enabled: true,
     source: "test-seed",
-  });
+  }));
   return m.id;
 }
 
 test("search_memory 多关键词查询能命中（回归：曾整串匹配导致永远为空）", async () => {
   await seedMemory(ctx, "用户偏好深色主题");
-  const tool = compileTools(baseToolContext).find(
+  const tool = (await compileTools(baseToolContext)).find(
     (t) => t.name === "search_memory",
   )!;
   const r = await tool.execute(
@@ -438,7 +431,7 @@ test("search_memory 多关键词查询能命中（回归：曾整串匹配导致
 });
 
 test("remember 写入后能在存储里查到（断言存储，不是断言返回值）", async () => {
-  const tools = compileTools(baseToolContext);
+  const tools = await compileTools(baseToolContext);
   const remember = tools.find((t) => t.name === "remember")!;
   await remember.execute(
     "tc-mem-remember",
@@ -448,7 +441,7 @@ test("remember 写入后能在存储里查到（断言存储，不是断言返�
     invocationStub,
     chordContext,
   );
-  const stored = listMemories(ctx);
+  const stored = await listMemories(ctx);
   assert.ok(
     stored.some((m) => m.data.content.includes("东京时区")),
     "remember 之后存储里必须真的多出这条记忆",
@@ -457,8 +450,8 @@ test("remember 写入后能在存储里查到（断言存储，不是断言返�
 
 test("update_memory 改写已有条目而不是新增一条", async () => {
   const id = await seedMemory(ctx, "用户偏好浅色主题");
-  const before = listMemories(ctx).length;
-  const tool = compileTools(baseToolContext).find(
+  const before = (await listMemories(ctx)).length;
+  const tool = (await compileTools(baseToolContext)).find(
     (t) => t.name === "update_memory",
   )!;
   await tool.execute(
@@ -469,7 +462,7 @@ test("update_memory 改写已有条目而不是新增一条", async () => {
     invocationStub,
     chordContext,
   );
-  const after = listMemories(ctx);
+  const after = await listMemories(ctx);
   assert.equal(after.length, before, "update 不应新增条目");
   assert.ok(
     after.find((m) => m.id === id)!.data.content.includes("深色"),
@@ -479,7 +472,7 @@ test("update_memory 改写已有条目而不是新增一条", async () => {
 
 test("forget_memory 删除后存储里确实没有了", async () => {
   const id = await seedMemory(ctx, "一条待删除的记忆");
-  const tool = compileTools(baseToolContext).find(
+  const tool = (await compileTools(baseToolContext)).find(
     (t) => t.name === "forget_memory",
   )!;
   await tool.execute(
@@ -491,7 +484,7 @@ test("forget_memory 删除后存储里确实没有了", async () => {
     chordContext,
   );
   assert.equal(
-    listMemories(ctx).find((m) => m.id === id),
+    (await listMemories(ctx)).find((m) => m.id === id),
     undefined,
     "forget 之后存储里不应再有这条",
   );
@@ -499,7 +492,7 @@ test("forget_memory 删除后存储里确实没有了", async () => {
   // resources() 查询确认这一点，把"确实没有了（对 listMemories/检索而言）"和
   // "被物理删除（对数据库而言）"两件事分清楚。
   assert.equal(
-    resources(ctx, "memory").find((m) => m.id === id)?.data.enabled,
+    (await resources(ctx, "memory")).find((m) => m.id === id)?.data.enabled,
     false,
   );
 });
@@ -516,16 +509,16 @@ test("API Key 上下文（无 membership 行）应能正常调用记忆工具，
     apiKeyId: "key_fixture_no_membership",
   };
   assert.equal(
-    db
+    (await db
       .prepare(
         "SELECT 1 FROM memberships WHERE workspaceId=? AND userId=?",
       )
-      .get(workspaceId, apiKeyCtx.userId),
+      .get(workspaceId, apiKeyCtx.userId)),
     undefined,
     "前提：这个 userId 确实没有 membership 行",
   );
   const tc: StudioToolContext = { ...baseToolContext, ctx: apiKeyCtx };
-  const tool = compileTools(tc).find((t) => t.name === "search_memory")!;
+  const tool = (await compileTools(tc)).find((t) => t.name === "search_memory")!;
   const r = await tool.execute(
     "tc-mem-apikey",
     { query: "" },
@@ -545,52 +538,52 @@ test("API Key 上下文（无 membership 行）应能正常调用记忆工具，
 // 体验倒退（每次 search_memory 都要人工点确认）。compileTools 现在需要同时产出一份
 // "工具名 -> 是否需要审批"的信息（tc.approvalPolicy），交给 createApprovalHook 使用。
 
-test("compileTools 编译出的技能工具与记忆工具都标记为不需要审批", () => {
+test("compileTools 编译出的技能工具与记忆工具都标记为不需要审批", async () => {
   const tc: StudioToolContext = {
     ...baseToolContext,
     skills: [skillFixture],
     activated: new Map(),
     approvalPolicy: new Map(),
   };
-  compileTools(tc);
-  assert.equal(toolNeedsApproval(tc, "load_skill"), false, "load_skill 不需要审批");
+  await compileTools(tc);
+  assert.equal((await toolNeedsApproval(tc, "load_skill")), false, "load_skill 不需要审批");
   assert.equal(
-    toolNeedsApproval(tc, "read_skill_file"),
+    (await toolNeedsApproval(tc, "read_skill_file")),
     false,
     "read_skill_file 不需要审批",
   );
   assert.equal(
-    toolNeedsApproval(tc, "search_memory"),
+    (await toolNeedsApproval(tc, "search_memory")),
     false,
     "search_memory 不需要审批",
   );
-  assert.equal(toolNeedsApproval(tc, "remember"), false, "remember 不需要审批");
+  assert.equal((await toolNeedsApproval(tc, "remember")), false, "remember 不需要审批");
   assert.equal(
-    toolNeedsApproval(tc, "update_memory"),
+    (await toolNeedsApproval(tc, "update_memory")),
     false,
     "update_memory 不需要审批",
   );
   assert.equal(
-    toolNeedsApproval(tc, "forget_memory"),
+    (await toolNeedsApproval(tc, "forget_memory")),
     false,
     "forget_memory 不需要审批",
   );
 });
 
-test("未登记在 approvalPolicy 里的工具名默认需要审批（安全默认值，覆盖未来的 MCP/脚本/自定义工具）", () => {
+test("未登记在 approvalPolicy 里的工具名默认需要审批（安全默认值，覆盖未来的 MCP/脚本/自定义工具）", async () => {
   const tc: StudioToolContext = { ...baseToolContext, approvalPolicy: new Map() };
   assert.equal(
-    toolNeedsApproval(tc, "mcp_abc12345_deadbeef"),
+    (await toolNeedsApproval(tc, "mcp_abc12345_deadbeef")),
     true,
     "MCP 工具本任务还没编译，未登记时必须默认需要审批，不能被误判为放行",
   );
   assert.equal(
-    toolNeedsApproval(tc, "run_skill_script"),
+    (await toolNeedsApproval(tc, "run_skill_script")),
     true,
     "脚本执行工具同理，默认必须需要审批",
   );
   assert.equal(
-    toolNeedsApproval(tc, "tool_123456789012"),
+    (await toolNeedsApproval(tc, "tool_123456789012")),
     true,
     "自定义工具同理，默认必须需要审批",
   );
@@ -701,7 +694,7 @@ after(async () => {
 let realProviderCounter = 0;
 async function makeRealProvider() {
   realProviderCounter++;
-  return addResource(
+  return (await addResource(
     ctx,
     "provider",
     `Call-agent fixture provider ${realProviderCounter}`,
@@ -718,12 +711,12 @@ async function makeRealProvider() {
       maxRetries: 0,
     },
     "fixture-only-key",
-  );
+  ));
 }
 
 /** name 是资源的展示名（call_agent 按名字查找子 Agent，见 params.name），不是
  * cfg.description。 */
-function makeRealAgent(
+async function makeRealAgent(
   providerId: string,
   name: string,
   overrides: Partial<AgentConfig> = {},
@@ -751,7 +744,7 @@ function makeRealAgent(
     status: "ready",
     ...overrides,
   };
-  return addResource(ctx, "agent", name, cfg);
+  return await addResource(ctx, "agent", name, cfg);
 }
 
 /** 构造一个"根"toolContext：真实的 sessions/runs 行（满足 events/actions 的外键），
@@ -765,20 +758,20 @@ function makeRealAgent(
  * 报错信息会是类似 "Cannot read properties of undefined (reading 'recordUsage')"
  * 这种和测试名称（depth/chain 累加、审批豁免）完全对不上的低层异常，容易把人导向
  * 错误的排查方向——留这条注释，提醒那时候先看这里，不是真的测试逻辑坏了。 */
-function makeChainToolContext(
+async function makeChainToolContext(
   agent: { id: string },
   chain: string[],
   depth: number,
   extra: Partial<StudioToolContext> = {},
-): StudioToolContext {
+): Promise<StudioToolContext> {
   const sessionId = "session_chain_" + id("run");
   const runId = "run_chain_" + id("run");
-  db.prepare(
+  (await db.prepare(
     "INSERT INTO sessions(id,workspaceId,agentId,name,createdAt,updatedAt) VALUES(?,?,?,?,?,?)",
-  ).run(sessionId, workspaceId, agent.id, "call_agent chain fixture", now(), now());
-  db.prepare(
+  ).run(sessionId, workspaceId, agent.id, "call_agent chain fixture", now(), now()));
+  (await db.prepare(
     "INSERT INTO runs(id,workspaceId,sessionId,status,mode,snapshot,createdAt) VALUES(?,?,?,?,?,?,?)",
-  ).run(runId, workspaceId, sessionId, "running", "live", "{}", now());
+  ).run(runId, workspaceId, sessionId, "running", "live", "{}", now()));
   return {
     ctx,
     agentId: agent.id,
@@ -802,18 +795,18 @@ function makeChainToolContext(
 // runtime.ts:718-793，三层权限检查与 MCP 工具（下方 compileAllTools 测试）用
 // 同一个模式。 ----
 
-function makeToolAgent(toolIds: string[], overrides: Partial<AgentConfig> = {}) {
-  return makeRealAgent("provider_placeholder", "Tool-bound fixture agent " + id("run"), {
+async function makeToolAgent(toolIds: string[], overrides: Partial<AgentConfig> = {}) {
+  return (await makeRealAgent("provider_placeholder", "Tool-bound fixture agent " + id("run"), {
     toolIds,
     ...overrides,
-  });
+  }));
 }
 
-function makeBuiltinToolResource(
+async function makeBuiltinToolResource(
   builtin: "metrics_demo" | "calculator" | "current_time",
   overrides: Partial<Record<string, unknown>> = {},
 ) {
-  return addResource(ctx, "tool", "内置工具 " + id("run"), {
+  return (await addResource(ctx, "tool", "内置工具 " + id("run"), {
     description: "内置工具 fixture",
     type: "builtin",
     builtin,
@@ -824,24 +817,24 @@ function makeBuiltinToolResource(
     approval: false,
     enabled: true,
     ...overrides,
-  });
+  }));
 }
 
-test("compileTools 在没有绑定自定义工具时不产出任何 tool_* 工具", () => {
-  const tools = compileTools({ ...baseToolContext, skills: [] });
+test("compileTools 在没有绑定自定义工具时不产出任何 tool_* 工具", async () => {
+  const tools = await compileTools({ ...baseToolContext, skills: [] });
   assert.equal(
     tools.find((t) => t.name.startsWith("tool_")),
     undefined,
   );
 });
 
-test("compileTools 编译出 builtin 类型的自定义工具：命名规则、label、description、schema 都正确", () => {
-  const toolRes = makeBuiltinToolResource("calculator", {
+test("compileTools 编译出 builtin 类型的自定义工具：命名规则、label、description、schema 都正确", async () => {
+  const toolRes = (await makeBuiltinToolResource("calculator", {
     description: "对输入数字进行计算",
-  });
-  const agent = makeToolAgent([toolRes.id]);
-  const tc = makeChainToolContext(agent, [agent.id], 0, { skills: [] });
-  const tools = compileTools(tc);
+  }));
+  const agent = await makeToolAgent([toolRes.id]);
+  const tc = await makeChainToolContext(agent, [agent.id], 0, { skills: [] });
+  const tools = await compileTools(tc);
   const expectedName = "tool_" + toolRes.id.slice(-12);
   const found = tools.find((t) => t.name === expectedName);
   assert.ok(found, "应按 tool_<12位id后缀> 的命名规则出现在工具列表里");
@@ -850,22 +843,22 @@ test("compileTools 编译出 builtin 类型的自定义工具：命名规则、l
   assert.equal(tc.labels.get(expectedName), toolRes.name, "labels 应登记人类可读标签");
 });
 
-test("compileTools 对 enabled:false 的自定义工具不产出", () => {
-  const toolRes = makeBuiltinToolResource("calculator", { enabled: false });
-  const agent = makeToolAgent([toolRes.id]);
-  const tc = makeChainToolContext(agent, [agent.id], 0, { skills: [] });
+test("compileTools 对 enabled:false 的自定义工具不产出", async () => {
+  const toolRes = await makeBuiltinToolResource("calculator", { enabled: false });
+  const agent = await makeToolAgent([toolRes.id]);
+  const tc = await makeChainToolContext(agent, [agent.id], 0, { skills: [] });
   assert.equal(
-    compileTools(tc).find((t) => t.name.startsWith("tool_")),
+    (await compileTools(tc)).find((t) => t.name.startsWith("tool_")),
     undefined,
   );
 });
 
 test("builtin 类型工具的 execute() 调用 executeBuiltin，返回真实计算结果", async () => {
-  const toolRes = makeBuiltinToolResource("calculator");
-  const agent = makeToolAgent([toolRes.id]);
-  const tc = makeChainToolContext(agent, [agent.id], 0, { skills: [] });
+  const toolRes = await makeBuiltinToolResource("calculator");
+  const agent = await makeToolAgent([toolRes.id]);
+  const tc = await makeChainToolContext(agent, [agent.id], 0, { skills: [] });
   const name = "tool_" + toolRes.id.slice(-12);
-  const tool = compileTools(tc).find((t) => t.name === name)!;
+  const tool = (await compileTools(tc)).find((t) => t.name === name)!;
   const result = await tool.execute(
     "tc-calc",
     { operation: "add", a: 2, b: 3 },
@@ -878,29 +871,29 @@ test("builtin 类型工具的 execute() 调用 executeBuiltin，返回真实计�
 });
 
 test("自定义工具的 approvalPolicy 实时读取 r.data.approval（不在编译期固化）", async () => {
-  const toolRes = makeBuiltinToolResource("calculator", { approval: false });
-  const agent = makeToolAgent([toolRes.id]);
-  const tc = makeChainToolContext(agent, [agent.id], 0, { skills: [] });
+  const toolRes = await makeBuiltinToolResource("calculator", { approval: false });
+  const agent = await makeToolAgent([toolRes.id]);
+  const tc = await makeChainToolContext(agent, [agent.id], 0, { skills: [] });
   const name = "tool_" + toolRes.id.slice(-12);
-  compileTools(tc);
-  assert.equal(toolNeedsApproval(tc, name), false, "approval:false 时不应要求审批");
+  await compileTools(tc);
+  assert.equal((await toolNeedsApproval(tc, name)), false, "approval:false 时不应要求审批");
 
-  updateResource(ctx, toolRes.id, toolRes.name, { ...toolRes.data, approval: true });
+  await updateResource(ctx, toolRes.id, toolRes.name, { ...toolRes.data, approval: true });
   assert.equal(
-    toolNeedsApproval(tc, name),
+    (await toolNeedsApproval(tc, name)),
     true,
     "运行期间把 approval 改成 true 后，下一次调用就该立即要求审批",
   );
 });
 
 test("调用时权限复核：agent 已不再绑定这个自定义工具时拒绝（工具权限已撤销）", async () => {
-  const toolRes = makeBuiltinToolResource("calculator");
-  const agent = makeToolAgent([toolRes.id]);
-  const tc = makeChainToolContext(agent, [agent.id], 0, { skills: [] });
+  const toolRes = await makeBuiltinToolResource("calculator");
+  const agent = await makeToolAgent([toolRes.id]);
+  const tc = await makeChainToolContext(agent, [agent.id], 0, { skills: [] });
   const name = "tool_" + toolRes.id.slice(-12);
-  const tool = compileTools(tc).find((t) => t.name === name)!;
+  const tool = (await compileTools(tc)).find((t) => t.name === name)!;
 
-  updateResource(ctx, agent.id, agent.name, { ...(agent.data as AgentConfig), toolIds: [] });
+  await updateResource(ctx, agent.id, agent.name, { ...(agent.data as AgentConfig), toolIds: [] });
   await assert.rejects(
     tool.execute("tc-revoked", { operation: "add", a: 1, b: 1 }, () => {}, tc, invocationStub, chordContext),
     /工具权限已撤销/,
@@ -908,13 +901,13 @@ test("调用时权限复核：agent 已不再绑定这个自定义工具时拒�
 });
 
 test("调用时权限复核：自定义工具资源被禁用时拒绝", async () => {
-  const toolRes = makeBuiltinToolResource("calculator");
-  const agent = makeToolAgent([toolRes.id]);
-  const tc = makeChainToolContext(agent, [agent.id], 0, { skills: [] });
+  const toolRes = await makeBuiltinToolResource("calculator");
+  const agent = await makeToolAgent([toolRes.id]);
+  const tc = await makeChainToolContext(agent, [agent.id], 0, { skills: [] });
   const name = "tool_" + toolRes.id.slice(-12);
-  const tool = compileTools(tc).find((t) => t.name === name)!;
+  const tool = (await compileTools(tc)).find((t) => t.name === name)!;
 
-  updateResource(ctx, toolRes.id, toolRes.name, { ...toolRes.data, enabled: false });
+  await updateResource(ctx, toolRes.id, toolRes.name, { ...toolRes.data, enabled: false });
   await assert.rejects(
     tool.execute("tc-disabled", { operation: "add", a: 1, b: 1 }, () => {}, tc, invocationStub, chordContext),
     /工具权限已撤销/,
@@ -922,20 +915,20 @@ test("调用时权限复核：自定义工具资源被禁用时拒绝", async ()
 });
 
 test("执行前权限复核：自定义工具资源在注册之后被编辑过（updatedAt 漂移）时拒绝，要求重新发起任务", async () => {
-  const toolRes = makeBuiltinToolResource("calculator");
-  const agent = makeToolAgent([toolRes.id]);
-  const tc = makeChainToolContext(agent, [agent.id], 0, { skills: [] });
+  const toolRes = await makeBuiltinToolResource("calculator");
+  const agent = await makeToolAgent([toolRes.id]);
+  const tc = await makeChainToolContext(agent, [agent.id], 0, { skills: [] });
   const name = "tool_" + toolRes.id.slice(-12);
-  const tool = compileTools(tc).find((t) => t.name === name)!;
+  const tool = (await compileTools(tc)).find((t) => t.name === name)!;
 
   // 直接改 updatedAt（不经过 updateResource 的 now()）：与
   // "执行前权限复核：MCP 资源在注册之后被编辑过..." 用同一个手法——保证漂移量
   // 确定为 1000ms，不依赖两次 Date.now() 调用之间是否跨过毫秒边界（编译与更新
   // 之间的同步代码非常快，同一毫秒内完成是完全可能的，会让这条测试偶发不稳定）。
-  db.prepare("UPDATE resources SET updatedAt=? WHERE id=?").run(
+  (await db.prepare("UPDATE resources SET updatedAt=? WHERE id=?").run(
     toolRes.updatedAt + 1000,
     toolRes.id,
-  );
+  ));
   await assert.rejects(
     tool.execute("tc-drift", { operation: "add", a: 1, b: 1 }, () => {}, tc, invocationStub, chordContext),
     /工具权限或配置已变更，请重新发起任务/,
@@ -982,8 +975,8 @@ after(async () => {
   await new Promise<void>((r) => toolHttpFixture.close(() => r()));
 });
 
-function makeHttpToolResource(overrides: Partial<Record<string, unknown>> = {}) {
-  return addResource(
+async function makeHttpToolResource(overrides: Partial<Record<string, unknown>> = {}) {
+  return (await addResource(
     ctx,
     "tool",
     "HTTP 工具 " + id("run"),
@@ -999,16 +992,16 @@ function makeHttpToolResource(overrides: Partial<Record<string, unknown>> = {}) 
       ...overrides,
     },
     "http-tool-secret",
-  );
+  ));
 }
 
 test("http 类型工具：POST 请求带 JSON body、Authorization（来自解密后的密钥）、X-Idempotency-Key，返回体按 JSON 解析", async () => {
   toolHttpResponseMode = "ok";
-  const toolRes = makeHttpToolResource();
-  const agent = makeToolAgent([toolRes.id]);
-  const tc = makeChainToolContext(agent, [agent.id], 0, { skills: [] });
+  const toolRes = await makeHttpToolResource();
+  const agent = await makeToolAgent([toolRes.id]);
+  const tc = await makeChainToolContext(agent, [agent.id], 0, { skills: [] });
   const name = "tool_" + toolRes.id.slice(-12);
-  const tool = compileTools(tc).find((t) => t.name === name)!;
+  const tool = (await compileTools(tc)).find((t) => t.name === name)!;
 
   const result = await tool.execute(
     "tc-http-post",
@@ -1035,11 +1028,11 @@ test("http 类型工具：POST 请求带 JSON body、Authorization（来自解�
 
 test("http 类型工具：GET 请求把参数编码进查询串，不带请求体", async () => {
   toolHttpResponseMode = "ok";
-  const toolRes = makeHttpToolResource({ method: "GET" });
-  const agent = makeToolAgent([toolRes.id]);
-  const tc = makeChainToolContext(agent, [agent.id], 0, { skills: [] });
+  const toolRes = await makeHttpToolResource({ method: "GET" });
+  const agent = await makeToolAgent([toolRes.id]);
+  const tc = await makeChainToolContext(agent, [agent.id], 0, { skills: [] });
   const name = "tool_" + toolRes.id.slice(-12);
-  const tool = compileTools(tc).find((t) => t.name === name)!;
+  const tool = (await compileTools(tc)).find((t) => t.name === name)!;
 
   await tool.execute("tc-http-get", { q: "world" }, () => {}, tc, invocationStub, chordContext);
   assert.ok(lastToolHttpRequest, "应该真的发起了一次 HTTP 请求");
@@ -1050,11 +1043,11 @@ test("http 类型工具：GET 请求把参数编码进查询串，不带请求�
 
 test("http 类型工具：响应不是合法 JSON 时原样返回文本，不报错", async () => {
   toolHttpResponseMode = "not-json";
-  const toolRes = makeHttpToolResource();
-  const agent = makeToolAgent([toolRes.id]);
-  const tc = makeChainToolContext(agent, [agent.id], 0, { skills: [] });
+  const toolRes = await makeHttpToolResource();
+  const agent = await makeToolAgent([toolRes.id]);
+  const tc = await makeChainToolContext(agent, [agent.id], 0, { skills: [] });
   const name = "tool_" + toolRes.id.slice(-12);
-  const tool = compileTools(tc).find((t) => t.name === name)!;
+  const tool = (await compileTools(tc)).find((t) => t.name === name)!;
 
   const result = await tool.execute(
     "tc-http-notjson",
@@ -1069,11 +1062,11 @@ test("http 类型工具：响应不是合法 JSON 时原样返回文本，不报
 
 test("http 类型工具：上游返回非 2xx 时报错，文案带真实 HTTP 状态码", async () => {
   toolHttpResponseMode = "error";
-  const toolRes = makeHttpToolResource();
-  const agent = makeToolAgent([toolRes.id]);
-  const tc = makeChainToolContext(agent, [agent.id], 0, { skills: [] });
+  const toolRes = await makeHttpToolResource();
+  const agent = await makeToolAgent([toolRes.id]);
+  const tc = await makeChainToolContext(agent, [agent.id], 0, { skills: [] });
   const name = "tool_" + toolRes.id.slice(-12);
-  const tool = compileTools(tc).find((t) => t.name === name)!;
+  const tool = (await compileTools(tc)).find((t) => t.name === name)!;
 
   await assert.rejects(
     tool.execute("tc-http-error", { q: "x" }, () => {}, tc, invocationStub, chordContext),
@@ -1081,41 +1074,41 @@ test("http 类型工具：上游返回非 2xx 时报错，文案带真实 HTTP �
   );
 });
 
-test("compileTools 在无子 Agent 绑定时不产出 call_agent", () => {
-  const tools = compileTools({ ...baseToolContext, chain: [agentFixture.id] });
+test("compileTools 在无子 Agent 绑定时不产出 call_agent", async () => {
+  const tools = await compileTools({ ...baseToolContext, chain: [agentFixture.id] });
   assert.equal(tools.find((t) => t.name === "call_agent"), undefined);
 });
 
-test("绑定子 Agent 后产出 call_agent，列出子 Agent 名称，且标记为不需要审批", () => {
-  const child = makeAgent();
-  const parent = makeAgent({ subAgentIds: [child.id] });
+test("绑定子 Agent 后产出 call_agent，列出子 Agent 名称，且标记为不需要审批", async () => {
+  const child = await makeAgent();
+  const parent = await makeAgent({ subAgentIds: [child.id] });
   const tc: StudioToolContext = {
     ...baseToolContext,
     agentId: parent.id,
     chain: [parent.id],
     approvalPolicy: new Map(),
   };
-  const tools = compileTools(tc);
+  const tools = await compileTools(tc);
   const callAgent = tools.find((t) => t.name === "call_agent");
   assert.ok(callAgent, "绑定了子 Agent 后应该产出 call_agent 工具");
   assert.match(callAgent!.description, new RegExp(child.name));
   assert.equal(
-    toolNeedsApproval(tc, "call_agent"),
+    (await toolNeedsApproval(tc, "call_agent")),
     false,
     "旧架构里 call_agent 不调用 perform()，天然不需要审批",
   );
 });
 
 test("call_agent 对未绑定的子 Agent 名称返回 403", async () => {
-  const child = makeAgent();
-  const parent = makeAgent({ subAgentIds: [child.id] });
+  const child = await makeAgent();
+  const parent = await makeAgent({ subAgentIds: [child.id] });
   const tc: StudioToolContext = {
     ...baseToolContext,
     agentId: parent.id,
     chain: [parent.id],
     approvalPolicy: new Map(),
   };
-  const tool = compileTools(tc).find((t) => t.name === "call_agent")!;
+  const tool = (await compileTools(tc)).find((t) => t.name === "call_agent")!;
   await assert.rejects(
     () =>
       tool.execute(
@@ -1131,13 +1124,13 @@ test("call_agent 对未绑定的子 Agent 名称返回 403", async () => {
 });
 
 test("call_agent 超过 MAX_AGENT_DEPTH 时被拒绝，且不创建子会话", async () => {
-  const child = makeAgent();
-  const parent = makeAgent({ subAgentIds: [child.id] });
+  const child = await makeAgent();
+  const parent = await makeAgent({ subAgentIds: [child.id] });
   // chain 长度已经是 3（MAX_AGENT_DEPTH），target 本身并不在 chain 里——专门验证
   // "深度上限"这一支单独也能触发拒绝，不是靠"环检测"顺带兜住的。
-  const tc = makeChainToolContext(parent, ["root_a", "root_b", parent.id], 2);
-  const tool = compileTools(tc).find((t) => t.name === "call_agent")!;
-  const before = (db.prepare("SELECT COUNT(*) c FROM sessions").get() as any).c;
+  const tc = await makeChainToolContext(parent, ["root_a", "root_b", parent.id], 2);
+  const tool = (await compileTools(tc)).find((t) => t.name === "call_agent")!;
+  const before = ((await db.prepare("SELECT COUNT(*) c FROM sessions").get()) as any).c;
   await assert.rejects(
     () =>
       tool.execute(
@@ -1150,17 +1143,17 @@ test("call_agent 超过 MAX_AGENT_DEPTH 时被拒绝，且不创建子会话", a
       ),
     /Agent 调用深度已达上限 3/,
   );
-  const after = (db.prepare("SELECT COUNT(*) c FROM sessions").get() as any).c;
+  const after = ((await db.prepare("SELECT COUNT(*) c FROM sessions").get()) as any).c;
   assert.equal(after, before, "深度检查应在创建子会话之前就拒绝，不留下孤儿会话");
 });
 
 test("call_agent 检测到调用环（目标 Agent 已出现在 chain 里）时被拒绝", async () => {
-  const a = makeAgent();
+  const a = await makeAgent();
   // b 把 a 绑定为子 Agent，模拟 A→B→A 的环：这里的 tc 代表"B 正在处理 A 委派的任务，
   // 尝试再调用回 A"。
-  const b = makeAgent({ subAgentIds: [a.id] });
-  const tc = makeChainToolContext(b, [a.id, b.id], 1);
-  const tool = compileTools(tc).find((t) => t.name === "call_agent")!;
+  const b = await makeAgent({ subAgentIds: [a.id] });
+  const tc = await makeChainToolContext(b, [a.id, b.id], 1);
+  const tool = (await compileTools(tc)).find((t) => t.name === "call_agent")!;
   await assert.rejects(
     () =>
       tool.execute(
@@ -1177,13 +1170,13 @@ test("call_agent 检测到调用环（目标 Agent 已出现在 chain 里）时�
 
 test("call_agent 正常调用子 Agent：真实往返拿回回复，子会话/子运行落库正确，且用量累加回父运行", async () => {
   const childProvider = await makeRealProvider();
-  const child = makeRealAgent(childProvider.id, "小助手");
+  const child = await makeRealAgent(childProvider.id, "小助手");
   const parentProvider = await makeRealProvider();
-  const parent = makeRealAgent(parentProvider.id, "调度员", {
+  const parent = (await makeRealAgent(parentProvider.id, "调度员", {
     subAgentIds: [child.id],
-  });
+  }));
 
-  const parentTc = makeChainToolContext(parent, [parent.id], 0);
+  const parentTc = await makeChainToolContext(parent, [parent.id], 0);
   const parentHarness = await createHarness(ctx, parent, parentTc.sessionId);
   const parentLane = await parentHarness.lane("main", chordContext);
   const statsBefore = await (
@@ -1196,7 +1189,7 @@ test("call_agent 正常调用子 Agent：真实往返拿回回复，子会话/�
   );
 
   const tc: StudioToolContext = { ...parentTc, lane: parentLane };
-  const tool = compileTools(tc).find((t) => t.name === "call_agent")!;
+  const tool = (await compileTools(tc)).find((t) => t.name === "call_agent")!;
   const result = await tool.execute(
     "tc-cg-roundtrip",
     { name: child.name, input: "帮我查一下今天的天气" },
@@ -1211,27 +1204,27 @@ test("call_agent 正常调用子 Agent：真实往返拿回回复，子会话/�
     "应当拿到子 Agent 真实的模型回复，而不是本地编造的文本",
   );
 
-  const childSessionRow = db
+  const childSessionRow = (await db
     .prepare(
       "SELECT * FROM sessions WHERE agentId=? ORDER BY createdAt DESC LIMIT 1",
     )
-    .get(child.id) as any;
+    .get(child.id)) as any;
   assert.ok(childSessionRow, "应当为子 Agent 创建一个新会话");
   assert.equal(childSessionRow.name, `${parent.name} 委派`);
-  const childRunRow = db
+  const childRunRow = (await db
     .prepare("SELECT * FROM runs WHERE sessionId=?")
-    .get(childSessionRow.id) as any;
+    .get(childSessionRow.id)) as any;
   assert.ok(childRunRow, "应当为子会话创建一个新运行");
   assert.equal(childRunRow.status, "completed");
   assert.equal(childRunRow.inputTokens, 7);
   assert.equal(childRunRow.outputTokens, 3);
   assert.equal(childRunRow.toolCalls, 0);
 
-  const events = db
+  const events = (await db
     .prepare(
       "SELECT * FROM events WHERE runId=? AND type='subagent_finished'",
     )
-    .all(parentTc.runId) as any[];
+    .all(parentTc.runId)) as any[];
   assert.equal(events.length, 1, "父运行应当收到一条 subagent_finished 事件");
   const eventData = JSON.parse(events[0].data);
   assert.equal(eventData.agent, child.name);
@@ -1335,16 +1328,16 @@ test("问题 1 防御代码验证：把子 Agent 的 provider 从 A 改成 B 后
       },
       "fixture-only-key",
     );
-    const child = makeRealAgent(providerA.id, "可切换 provider 的小助手");
+    const child = await makeRealAgent(providerA.id, "可切换 provider 的小助手");
     const parentProvider = await makeRealProvider();
-    const parent = makeRealAgent(parentProvider.id, "调度员 2", {
+    const parent = (await makeRealAgent(parentProvider.id, "调度员 2", {
       subAgentIds: [child.id],
-    });
-    const parentTc = makeChainToolContext(parent, [parent.id], 0);
+    }));
+    const parentTc = await makeChainToolContext(parent, [parent.id], 0);
     const parentHarness = await createHarness(ctx, parent, parentTc.sessionId);
     const parentLane = await parentHarness.lane("main", chordContext);
     const tc: StudioToolContext = { ...parentTc, lane: parentLane };
-    const tool = compileTools(tc).find((t) => t.name === "call_agent")!;
+    const tool = (await compileTools(tc)).find((t) => t.name === "call_agent")!;
 
     const result1 = await tool.execute(
       "tc-cg-switch-1",
@@ -1358,9 +1351,9 @@ test("问题 1 防御代码验证：把子 Agent 的 provider 从 A 改成 B 后
     assert.equal(childProviderA.count(), 1, "第一次委派应当打 provider A 恰好一次");
     assert.equal(childProviderB.count(), 0);
 
-    const childSessionRow1 = db
+    const childSessionRow1 = (await db
       .prepare("SELECT * FROM sessions WHERE agentId=? ORDER BY createdAt DESC LIMIT 1")
-      .get(child.id) as any;
+      .get(child.id)) as any;
     const readHarness1 = await createHarness(ctx, child, childSessionRow1.id);
     const readLane1 = await readHarness1.lane("main", chordContext);
     const info1 = await readLane1.inspectExecution(chordContext);
@@ -1385,10 +1378,10 @@ test("问题 1 防御代码验证：把子 Agent 的 provider 从 A 改成 B 后
       },
       "fixture-only-key",
     );
-    const updatedChild = updateResource(ctx, child.id, child.name, {
+    const updatedChild = (await updateResource(ctx, child.id, child.name, {
       ...(child.data as AgentConfig),
       providerId: providerB.id,
-    });
+    }));
 
     const result2 = await tool.execute(
       "tc-cg-switch-2",
@@ -1410,11 +1403,11 @@ test("问题 1 防御代码验证：把子 Agent 的 provider 从 A 改成 B 后
       "provider A 不应该再收到第二次委派的请求",
     );
 
-    const childSessionRow2 = db
+    const childSessionRow2 = (await db
       .prepare(
         "SELECT * FROM sessions WHERE agentId=? AND id<>? ORDER BY createdAt DESC LIMIT 1",
       )
-      .get(child.id, childSessionRow1.id) as any;
+      .get(child.id, childSessionRow1.id)) as any;
     const readHarness2 = await createHarness(ctx, updatedChild, childSessionRow2.id);
     const readLane2 = await readHarness2.lane("main", chordContext);
     const info2 = await readLane2.inspectExecution(chordContext);
@@ -1430,15 +1423,15 @@ test("call_agent 的 depth/chain 逐层真实累加：A→B、B→C 成功，C�
   const providerB = await makeRealProvider();
   const providerC = await makeRealProvider();
   const providerD = await makeRealProvider();
-  const d = makeRealAgent(providerD.id, "D_" + id("run"));
-  const c = makeRealAgent(providerC.id, "C_" + id("run"), { subAgentIds: [d.id] });
-  const b = makeRealAgent(providerB.id, "B_" + id("run"), { subAgentIds: [c.id] });
-  const a = makeRealAgent(providerA.id, "A_" + id("run"), { subAgentIds: [b.id] });
+  const d = await makeRealAgent(providerD.id, "D_" + id("run"));
+  const c = await makeRealAgent(providerC.id, "C_" + id("run"), { subAgentIds: [d.id] });
+  const b = await makeRealAgent(providerB.id, "B_" + id("run"), { subAgentIds: [c.id] });
+  const a = await makeRealAgent(providerA.id, "A_" + id("run"), { subAgentIds: [b.id] });
 
   // 第一跳：A → B，depth 0 → 1，chain=[A] 里没有 B，长度 1 < 3，应当成功且真的打了
   // 一次到 B 的 fixture 往返。
-  const tcA = makeChainToolContext(a, [a.id], 0);
-  const toolA = compileTools(tcA).find((t) => t.name === "call_agent")!;
+  const tcA = await makeChainToolContext(a, [a.id], 0);
+  const toolA = (await compileTools(tcA)).find((t) => t.name === "call_agent")!;
   const r1 = await toolA.execute(
     "tc-chain-1",
     { name: b.name, input: "第一跳" },
@@ -1451,8 +1444,8 @@ test("call_agent 的 depth/chain 逐层真实累加：A→B、B→C 成功，C�
 
   // 第二跳：B → C（模拟 B 正处理 A 委派的任务，chain 已经是 [A,B]，depth=1），
   // 长度 2 < 3，应当成功且真的打了一次到 C 的 fixture 往返。
-  const tcB = makeChainToolContext(b, [a.id, b.id], 1);
-  const toolB = compileTools(tcB).find((t) => t.name === "call_agent")!;
+  const tcB = await makeChainToolContext(b, [a.id, b.id], 1);
+  const toolB = (await compileTools(tcB)).find((t) => t.name === "call_agent")!;
   const r2 = await toolB.execute(
     "tc-chain-2",
     { name: c.name, input: "第二跳" },
@@ -1466,8 +1459,8 @@ test("call_agent 的 depth/chain 逐层真实累加：A→B、B→C 成功，C�
   // 第三跳：C → D。此时 chain=[A,B,C]，长度已经是 3（MAX_AGENT_DEPTH），必须被拒绝——
   // 且恰好只在这一跳失败（前两跳都真实成功过），证明深度是逐跳累加的真实计数，
   // 不是编译期就恒定的值。
-  const tcC = makeChainToolContext(c, [a.id, b.id, c.id], 2);
-  const toolC = compileTools(tcC).find((t) => t.name === "call_agent")!;
+  const tcC = await makeChainToolContext(c, [a.id, b.id, c.id], 2);
+  const toolC = (await compileTools(tcC)).find((t) => t.name === "call_agent")!;
   await assert.rejects(
     () =>
       toolC.execute(
@@ -1507,18 +1500,18 @@ function clearFakeLiveRuns(ids: string[]) {
 }
 
 test("call_agent 的子运行计入全局并发上限：占满后被拒绝 429，且不留孤儿子会话/子运行", async () => {
-  const child = makeAgent();
-  const parent = makeAgent({ subAgentIds: [child.id] });
-  const tc = makeChainToolContext(parent, [parent.id], 0);
-  const tool = compileTools(tc).find((t) => t.name === "call_agent")!;
+  const child = await makeAgent();
+  const parent = await makeAgent({ subAgentIds: [child.id] });
+  const tc = await makeChainToolContext(parent, [parent.id], 0);
+  const tool = (await compileTools(tc)).find((t) => t.name === "call_agent")!;
 
   assert.equal(totalRunCount(), 0, "前提：测试开始时不应有遗留的在途运行");
   const fakeIds = fillLiveRuns(MAX_CONCURRENT_RUNS);
   try {
     const sessionsBefore = (
-      db.prepare("SELECT COUNT(*) c FROM sessions").get() as any
+      (await db.prepare("SELECT COUNT(*) c FROM sessions").get()) as any
     ).c;
-    const runsBefore = (db.prepare("SELECT COUNT(*) c FROM runs").get() as any)
+    const runsBefore = ((await db.prepare("SELECT COUNT(*) c FROM runs").get()) as any)
       .c;
     await assert.rejects(
       () =>
@@ -1537,9 +1530,9 @@ test("call_agent 的子运行计入全局并发上限：占满后被拒绝 429�
       },
     );
     const sessionsAfter = (
-      db.prepare("SELECT COUNT(*) c FROM sessions").get() as any
+      (await db.prepare("SELECT COUNT(*) c FROM sessions").get()) as any
     ).c;
-    const runsAfter = (db.prepare("SELECT COUNT(*) c FROM runs").get() as any)
+    const runsAfter = ((await db.prepare("SELECT COUNT(*) c FROM runs").get()) as any)
       .c;
     assert.equal(
       sessionsAfter,
@@ -1556,13 +1549,13 @@ test("并发上限接近饱和时的委派链：还有余量时逐跳成功且�
   const providerA = await makeRealProvider();
   const providerB = await makeRealProvider();
   const providerC = await makeRealProvider();
-  const c = makeRealAgent(providerC.id, "CapChain_C_" + id("run"));
-  const b = makeRealAgent(providerB.id, "CapChain_B_" + id("run"), {
+  const c = await makeRealAgent(providerC.id, "CapChain_C_" + id("run"));
+  const b = (await makeRealAgent(providerB.id, "CapChain_B_" + id("run"), {
     subAgentIds: [c.id],
-  });
-  const a = makeRealAgent(providerA.id, "CapChain_A_" + id("run"), {
+  }));
+  const a = (await makeRealAgent(providerA.id, "CapChain_A_" + id("run"), {
     subAgentIds: [b.id],
-  });
+  }));
 
   assert.equal(totalRunCount(), 0, "前提：测试开始时不应有遗留的在途运行");
   // 先把 liveRuns 填到只剩 2 个空位，模拟"已经有别的运行占用了绝大多数并发槽位"：
@@ -1571,8 +1564,8 @@ test("并发上限接近饱和时的委派链：还有余量时逐跳成功且�
   // 而卡死，只会立即成功或立即被拒绝。
   const fakeIds = fillLiveRuns(MAX_CONCURRENT_RUNS - 2);
   try {
-    const tcA = makeChainToolContext(a, [a.id], 0);
-    const toolA = compileTools(tcA).find((t) => t.name === "call_agent")!;
+    const tcA = await makeChainToolContext(a, [a.id], 0);
+    const toolA = (await compileTools(tcA)).find((t) => t.name === "call_agent")!;
     const r1 = await toolA.execute(
       "tc-cap-chain-1",
       { name: b.name, input: "第一跳" },
@@ -1588,8 +1581,8 @@ test("并发上限接近饱和时的委派链：还有余量时逐跳成功且�
       "A→B 落定后应当释放子运行占用的槽位，不应该有残留",
     );
 
-    const tcB = makeChainToolContext(b, [a.id, b.id], 1);
-    const toolB = compileTools(tcB).find((t) => t.name === "call_agent")!;
+    const tcB = await makeChainToolContext(b, [a.id, b.id], 1);
+    const toolB = (await compileTools(tcB)).find((t) => t.name === "call_agent")!;
     const r2 = await toolB.execute(
       "tc-cap-chain-2",
       { name: c.name, input: "第二跳" },
@@ -1643,21 +1636,21 @@ test("并发上限接近饱和时的委派链：还有余量时逐跳成功且�
 test("子 Agent 自己编译出的不需要审批的工具（search_memory）在子 harness 里真的被豁免，不会卡在审批等待上", async () => {
   const childProvider = await makeRealProvider();
   const parentProvider = await makeRealProvider();
-  const child = makeRealAgent(childProvider.id, "会查记忆的子助手", {
+  const child = (await makeRealAgent(childProvider.id, "会查记忆的子助手", {
     memoryEnabled: true,
     // 故意设一个很短的审批超时：如果 harness.ts 的第五参没有把子 Agent 自己的
     // approvalPolicy 真正传给 createApprovalHook，search_memory 会被当成"总是
     // 需要审批"，钩子会在这个短窗口后自动拒绝——用短超时让失败能在合理时间内被
     // 观察到，而不是拖到默认的 300 秒。
     approvalTimeoutSeconds: 0.2,
-  });
-  const parent = makeRealAgent(parentProvider.id, "调度员2", {
+  }));
+  const parent = (await makeRealAgent(parentProvider.id, "调度员2", {
     subAgentIds: [child.id],
-  });
+  }));
   toolCallOnFirstTurn.set(childProvider.data.model, "search_memory");
 
-  const parentTc = makeChainToolContext(parent, [parent.id], 0);
-  const tool = compileTools(parentTc).find((t) => t.name === "call_agent")!;
+  const parentTc = await makeChainToolContext(parent, [parent.id], 0);
+  const tool = (await compileTools(parentTc)).find((t) => t.name === "call_agent")!;
   const result = await tool.execute(
     "tc-cg-noapproval",
     { name: child.name, input: "帮我查查有没有记住什么" },
@@ -1672,9 +1665,9 @@ test("子 Agent 自己编译出的不需要审批的工具（search_memory）在
     "工具执行完后模型的最终回复应当正常返回，而不是卡在审批超时上",
   );
 
-  const actionsForSearchMemory = db
+  const actionsForSearchMemory = (await db
     .prepare("SELECT * FROM actions WHERE name='search_memory'")
-    .all();
+    .all());
   assert.equal(
     actionsForSearchMemory.length,
     0,
@@ -1693,17 +1686,17 @@ test("子 Agent 自己编译出的不需要审批的工具（search_memory）在
 test("子 Agent 里 search_memory 这次工具调用本身必须真的成功，不能只看最终回复", async () => {
   const childProvider = await makeRealProvider();
   const parentProvider = await makeRealProvider();
-  const child = makeRealAgent(childProvider.id, "会查记忆的子助手2", {
+  const child = (await makeRealAgent(childProvider.id, "会查记忆的子助手2", {
     memoryEnabled: true,
     approvalTimeoutSeconds: 0.2,
-  });
-  const parent = makeRealAgent(parentProvider.id, "调度员3", {
+  }));
+  const parent = (await makeRealAgent(parentProvider.id, "调度员3", {
     subAgentIds: [child.id],
-  });
+  }));
   toolCallOnFirstTurn.set(childProvider.data.model, "search_memory");
 
-  const parentTc = makeChainToolContext(parent, [parent.id], 0);
-  const tool = compileTools(parentTc).find((t) => t.name === "call_agent")!;
+  const parentTc = await makeChainToolContext(parent, [parent.id], 0);
+  const tool = (await compileTools(parentTc)).find((t) => t.name === "call_agent")!;
   const result = await tool.execute(
     "tc-cg-toolmustsucceed",
     { name: child.name, input: "帮我查查有没有记住什么" },
@@ -1714,11 +1707,11 @@ test("子 Agent 里 search_memory 这次工具调用本身必须真的成功，�
   );
   assert.match(JSON.stringify(result), /子回复:/);
 
-  const childSessionRow = db
+  const childSessionRow = (await db
     .prepare(
       "SELECT * FROM sessions WHERE agentId=? ORDER BY createdAt DESC LIMIT 1",
     )
-    .get(child.id) as any;
+    .get(child.id)) as any;
   assert.ok(childSessionRow, "前提：应当为子 Agent 创建了一个会话");
 
   // 复用同一个已缓存的 Session（openSessionStore 按 workspaceId+sessionId 缓存，
@@ -1748,15 +1741,15 @@ test("子 Agent 里 search_memory 这次工具调用本身必须真的成功，�
 // toolContext，确认 call_agent 依然能跑完整个调用。
 test("toolContext.lane 缺失时 call_agent 仍能完成，只是不上卷用量", async () => {
   const childProvider = await makeRealProvider();
-  const child = makeRealAgent(childProvider.id, "无 lane 的子助手");
+  const child = await makeRealAgent(childProvider.id, "无 lane 的子助手");
   const parentProvider = await makeRealProvider();
-  const parent = makeRealAgent(parentProvider.id, "无 lane 的调度员", {
+  const parent = (await makeRealAgent(parentProvider.id, "无 lane 的调度员", {
     subAgentIds: [child.id],
-  });
+  }));
 
-  const tc = makeChainToolContext(parent, [parent.id], 0);
+  const tc = await makeChainToolContext(parent, [parent.id], 0);
   assert.equal(tc.lane, undefined, "前提：toolContext.lane 未设置");
-  const tool = compileTools(tc).find((t) => t.name === "call_agent")!;
+  const tool = (await compileTools(tc)).find((t) => t.name === "call_agent")!;
   const result = await tool.execute(
     "tc-cg-nolane",
     { name: child.name, input: "你好" },
@@ -1786,7 +1779,7 @@ const scriptSkillZip = zipSync({
   "script-skill/scripts/run.sh": strToU8("#!/bin/sh\necho hello\n"),
   "script-skill/references/note.md": strToU8("不是脚本，不应被允许执行"),
 });
-const scriptSkillFixture = importSkill(ctx, "script-skill.zip", scriptSkillZip);
+const scriptSkillFixture = await importSkill(ctx, "script-skill.zip", scriptSkillZip);
 
 let sandboxFixture: Server;
 let sandboxBase = "";
@@ -1823,70 +1816,70 @@ after(async () => {
   await new Promise<void>((r) => sandboxFixture.close(() => r()));
 });
 
-function setWorkspaceSandbox(url: string, key?: string) {
-  db.prepare("UPDATE workspaces SET settings=? WHERE id=?").run(
+async function setWorkspaceSandbox(url: string, key?: string) {
+  (await db.prepare("UPDATE workspaces SET settings=? WHERE id=?").run(
     JSON.stringify({ sandboxUrl: url }),
     workspaceId,
-  );
-  db.prepare("UPDATE workspaces SET secret=? WHERE id=?").run(
+  ));
+  (await db.prepare("UPDATE workspaces SET secret=? WHERE id=?").run(
     key ? encrypt(key) : null,
     workspaceId,
-  );
+  ));
 }
 
 /** run_skill_script 的技能权限校验（checkSkill）要求 agent.skillIds 真的包含这个
  * 技能，与顶部的 agentFixture（绑定的是另一个 skillFixture）无关，专门开一个。 */
-function makeScriptAgent(overrides: Partial<AgentConfig> = {}) {
-  return makeAgent({ skillIds: [scriptSkillFixture.id], ...overrides });
+async function makeScriptAgent(overrides: Partial<AgentConfig> = {}) {
+  return await makeAgent({ skillIds: [scriptSkillFixture.id], ...overrides });
 }
 
-test("compileTools 在未配置 sandboxUrl 时不产出 run_skill_script", () => {
-  setWorkspaceSandbox("");
+test("compileTools 在未配置 sandboxUrl 时不产出 run_skill_script", async () => {
+  await setWorkspaceSandbox("");
   const tc: StudioToolContext = {
     ...baseToolContext,
     skills: [scriptSkillFixture],
   };
   assert.equal(
-    compileTools(tc).find((t) => t.name === "run_skill_script"),
+    (await compileTools(tc)).find((t) => t.name === "run_skill_script"),
     undefined,
   );
 });
 
-test("compileTools 配置了 sandboxUrl 但没有技能绑定时不产出 run_skill_script", () => {
-  setWorkspaceSandbox(sandboxBase, "k");
+test("compileTools 配置了 sandboxUrl 但没有技能绑定时不产出 run_skill_script", async () => {
+  await setWorkspaceSandbox(sandboxBase, "k");
   const tc: StudioToolContext = { ...baseToolContext, skills: [] };
   assert.equal(
-    compileTools(tc).find((t) => t.name === "run_skill_script"),
+    (await compileTools(tc)).find((t) => t.name === "run_skill_script"),
     undefined,
   );
 });
 
-test("配置齐全后产出 run_skill_script，且标记为总是需要审批", () => {
-  setWorkspaceSandbox(sandboxBase, "k");
+test("配置齐全后产出 run_skill_script，且标记为总是需要审批", async () => {
+  await setWorkspaceSandbox(sandboxBase, "k");
   const tc: StudioToolContext = {
     ...baseToolContext,
     skills: [scriptSkillFixture],
     approvalPolicy: new Map(),
   };
-  const tool = compileTools(tc).find((t) => t.name === "run_skill_script");
+  const tool = (await compileTools(tc)).find((t) => t.name === "run_skill_script");
   assert.ok(tool, "应产出 run_skill_script");
   assert.equal(
-    toolNeedsApproval(tc, "run_skill_script"),
+    (await toolNeedsApproval(tc, "run_skill_script")),
     true,
     "旧架构里 run_skill_script 总是需要审批（runtime.ts:1040 perform 的 approval=true）",
   );
 });
 
 test("run_skill_script 在技能未加载时拒绝", async () => {
-  setWorkspaceSandbox(sandboxBase, "k");
-  const agent = makeScriptAgent();
+  await setWorkspaceSandbox(sandboxBase, "k");
+  const agent = await makeScriptAgent();
   const tc: StudioToolContext = {
     ...baseToolContext,
     agentId: agent.id,
     skills: [scriptSkillFixture],
     activated: new Map(),
   };
-  const tool = compileTools(tc).find((t) => t.name === "run_skill_script")!;
+  const tool = (await compileTools(tc)).find((t) => t.name === "run_skill_script")!;
   await assert.rejects(
     () =>
       tool.execute(
@@ -1902,15 +1895,15 @@ test("run_skill_script 在技能未加载时拒绝", async () => {
 });
 
 test("run_skill_script 拒绝执行 scripts/ 之外的路径", async () => {
-  setWorkspaceSandbox(sandboxBase, "k");
-  const agent = makeScriptAgent();
+  await setWorkspaceSandbox(sandboxBase, "k");
+  const agent = await makeScriptAgent();
   const tc: StudioToolContext = {
     ...baseToolContext,
     agentId: agent.id,
     skills: [scriptSkillFixture],
     activated: new Map([[scriptSkillFixture.id, "已加载占位正文"]]),
   };
-  const tool = compileTools(tc).find((t) => t.name === "run_skill_script")!;
+  const tool = (await compileTools(tc)).find((t) => t.name === "run_skill_script")!;
   await assert.rejects(
     () =>
       tool.execute(
@@ -1932,15 +1925,15 @@ test("run_skill_script 拒绝执行 scripts/ 之外的路径", async () => {
 // 既要报中文错误，也不能真的向隔离执行服务发出请求（不能先发请求、服务端 404 之后
 // 才报错——那是完全不同的失败模式，且会把不受信任的文件内容之外的东西发出去）。
 test("run_skill_script 对不存在的脚本路径报错，且不向隔离执行服务发请求", async () => {
-  setWorkspaceSandbox(sandboxBase, "k");
-  const agent = makeScriptAgent();
+  await setWorkspaceSandbox(sandboxBase, "k");
+  const agent = await makeScriptAgent();
   const tc: StudioToolContext = {
     ...baseToolContext,
     agentId: agent.id,
     skills: [scriptSkillFixture],
     activated: new Map([[scriptSkillFixture.id, "已加载占位正文"]]),
   };
-  const tool = compileTools(tc).find((t) => t.name === "run_skill_script")!;
+  const tool = (await compileTools(tc)).find((t) => t.name === "run_skill_script")!;
   const hitsBefore = sandboxHitCount;
   await assert.rejects(
     () =>
@@ -1966,16 +1959,16 @@ test("run_skill_script 对不存在的脚本路径报错，且不向隔离执行
 });
 
 test("隔离执行服务返回非 2xx 时报错，报错文案带上真实 HTTP 状态码", async () => {
-  setWorkspaceSandbox(sandboxBase, "k");
+  await setWorkspaceSandbox(sandboxBase, "k");
   sandboxMode = "fail";
-  const agent = makeScriptAgent();
+  const agent = await makeScriptAgent();
   const tc: StudioToolContext = {
     ...baseToolContext,
     agentId: agent.id,
     skills: [scriptSkillFixture],
     activated: new Map([[scriptSkillFixture.id, "已加载占位正文"]]),
   };
-  const tool = compileTools(tc).find((t) => t.name === "run_skill_script")!;
+  const tool = (await compileTools(tc)).find((t) => t.name === "run_skill_script")!;
   try {
     await assert.rejects(
       () =>
@@ -1995,8 +1988,8 @@ test("隔离执行服务返回非 2xx 时报错，报错文案带上真实 HTTP 
 });
 
 test("workspace 配置在运行期间发生漂移（settings 或 secret 改变）时拒绝执行", async () => {
-  setWorkspaceSandbox(sandboxBase, "k");
-  const agent = makeScriptAgent();
+  await setWorkspaceSandbox(sandboxBase, "k");
+  const agent = await makeScriptAgent();
   const tc: StudioToolContext = {
     ...baseToolContext,
     agentId: agent.id,
@@ -2004,9 +1997,9 @@ test("workspace 配置在运行期间发生漂移（settings 或 secret 改变�
     activated: new Map([[scriptSkillFixture.id, "已加载占位正文"]]),
   };
   // compileTools 在这里捕获"运行开始时"的 workspace 快照。
-  const tool = compileTools(tc).find((t) => t.name === "run_skill_script")!;
+  const tool = (await compileTools(tc)).find((t) => t.name === "run_skill_script")!;
   // 漂移：运行期间 workspace 的 sandboxUrl 被改掉了。
-  setWorkspaceSandbox(sandboxBase + "/changed", "k");
+  await setWorkspaceSandbox(sandboxBase + "/changed", "k");
   try {
     await assert.rejects(
       () =>
@@ -2021,7 +2014,7 @@ test("workspace 配置在运行期间发生漂移（settings 或 secret 改变�
       /脚本执行服务配置已变更，请重新发起任务/,
     );
   } finally {
-    setWorkspaceSandbox(sandboxBase, "k");
+    await setWorkspaceSandbox(sandboxBase, "k");
   }
 });
 
@@ -2031,15 +2024,15 @@ test("run_skill_script 发往隔离执行服务的请求经过 safeFetch：未�
   // 私有地址（10.x），safeFetch 的 validateUrl 应当在真正发起连接之前就拒绝它。如果
   // 有人把 safeFetch 换成裸的全局 fetch，这条测试会变成请求真的发出去（对
   // 10.42.42.42 大概率是连接失败或挂起，而不是这句中文错误），从而失败或超时。
-  setWorkspaceSandbox("http://10.42.42.42/exec", "k");
-  const agent = makeScriptAgent();
+  await setWorkspaceSandbox("http://10.42.42.42/exec", "k");
+  const agent = await makeScriptAgent();
   const tc: StudioToolContext = {
     ...baseToolContext,
     agentId: agent.id,
     skills: [scriptSkillFixture],
     activated: new Map([[scriptSkillFixture.id, "已加载占位正文"]]),
   };
-  const tool = compileTools(tc).find((t) => t.name === "run_skill_script")!;
+  const tool = (await compileTools(tc)).find((t) => t.name === "run_skill_script")!;
   try {
     await assert.rejects(
       () =>
@@ -2054,21 +2047,21 @@ test("run_skill_script 发往隔离执行服务的请求经过 safeFetch：未�
       /本地或私有网络/,
     );
   } finally {
-    setWorkspaceSandbox(sandboxBase, "k");
+    await setWorkspaceSandbox(sandboxBase, "k");
   }
 });
 
 test("run_skill_script 正常执行：打包全部技能文件、携带解密后的密钥，返回隔离服务结果", async () => {
-  setWorkspaceSandbox(sandboxBase, "sandbox-secret-key");
+  await setWorkspaceSandbox(sandboxBase, "sandbox-secret-key");
   sandboxMode = "ok";
-  const agent = makeScriptAgent();
+  const agent = await makeScriptAgent();
   const tc: StudioToolContext = {
     ...baseToolContext,
     agentId: agent.id,
     skills: [scriptSkillFixture],
     activated: new Map([[scriptSkillFixture.id, "已加载占位正文"]]),
   };
-  const tool = compileTools(tc).find((t) => t.name === "run_skill_script")!;
+  const tool = (await compileTools(tc)).find((t) => t.name === "run_skill_script")!;
   const params = {
     name: scriptSkillFixture.name,
     path: "scripts/run.sh",
@@ -2191,7 +2184,7 @@ after(async () => {
 });
 
 test("run_skill_script 在真实 harness 驱动（accept/drive）下被模型调用一次：工具调用本身无 isError，executionId 与 actions 表落库一致", async () => {
-  setWorkspaceSandbox(sandboxBase, "sandbox-secret-key-2");
+  await setWorkspaceSandbox(sandboxBase, "sandbox-secret-key-2");
   sandboxMode = "ok";
 
   realProviderCounter++;
@@ -2213,22 +2206,22 @@ test("run_skill_script 在真实 harness 驱动（accept/drive）下被模型调
     },
     "fixture-only-key",
   );
-  const agent = makeRealAgent(provider.id, "脚本执行体_" + id("run"), {
+  const agent = (await makeRealAgent(provider.id, "脚本执行体_" + id("run"), {
     skillIds: [scriptSkillFixture.id],
     // autoApprove：本测试要验证的是"工具真的跑成功了"，不是审批等待流程本身
     // （审批流程已由 tests/studio-approval.test.ts 覆盖）；run_skill_script 仍然
     // 通过 approvalPolicy 登记为需要审批，只是这里选择自动批准放行。
     autoApprove: ["run_skill_script"],
-  });
+  }));
 
   const runId = "run_rss_harness_" + id("run");
   const sessionId = "session_rss_harness_" + id("run");
-  db.prepare(
+  (await db.prepare(
     "INSERT INTO sessions(id,workspaceId,agentId,name,createdAt,updatedAt) VALUES(?,?,?,?,?,?)",
-  ).run(sessionId, workspaceId, agent.id, "rss harness fixture", now(), now());
-  db.prepare(
+  ).run(sessionId, workspaceId, agent.id, "rss harness fixture", now(), now()));
+  (await db.prepare(
     "INSERT INTO runs(id,workspaceId,sessionId,status,mode,snapshot,createdAt) VALUES(?,?,?,?,?,?,?)",
-  ).run(runId, workspaceId, sessionId, "running", "live", "{}", now());
+  ).run(runId, workspaceId, sessionId, "running", "live", "{}", now()));
 
   const tc: StudioToolContext = {
     ctx,
@@ -2245,7 +2238,7 @@ test("run_skill_script 在真实 harness 驱动（accept/drive）下被模型调
     chain: [agent.id],
     mcpServers: [],
   };
-  const tools = compileTools(tc);
+  const tools = await compileTools(tc);
   assert.ok(
     tools.find((t) => t.name === "run_skill_script"),
     "前提：run_skill_script 应该被编译出来",
@@ -2256,7 +2249,7 @@ test("run_skill_script 在真实 harness 驱动（accept/drive）下被模型调
     agent,
     sessionId,
     tools,
-    (name) => toolNeedsApproval(tc, name),
+    async (name) => (await toolNeedsApproval(tc, name)),
     tc,
   );
   const lane = await harness.lane("main", chordContext);
@@ -2290,9 +2283,9 @@ test("run_skill_script 在真实 harness 驱动（accept/drive）下被模型调
   // 回复——pi-agent-core 会把 execute() 内部抛出的异常包装成一条 isError 的
   // toolResult，对话仍会继续给出最终文本，只看"有没有最终回复"测不出工具本身是
   // 否真的执行成功。
-  const events = db
+  const events = (await db
     .prepare("SELECT type,data FROM events WHERE runId=? ORDER BY id")
-    .all(runId) as any[];
+    .all(runId)) as any[];
   const toolFinished = events
     .map((e) => ({ type: e.type, data: JSON.parse(e.data) }))
     .find((e) => e.type === "tool_finished" && e.data.name === "run_skill_script");
@@ -2318,9 +2311,9 @@ test("run_skill_script 在真实 harness 驱动（accept/drive）下被模型调
   // 的 labels 接进了审批钩子，与 server/runtime.ts 的 perform() 行为对齐（旧运行时
   // actions.name 存的同样是 label，不是原始工具名）。这里只有这一条 action 记录，
   // 直接按 runId 查，不再依赖 name 过滤条件区分内部工具名字符串。
-  const actionRow = db
+  const actionRow = (await db
     .prepare("SELECT * FROM actions WHERE runId=?")
-    .get(runId) as any;
+    .get(runId)) as any;
   assert.ok(actionRow, "审批钩子应当为 run_skill_script 落一条 actions 记录");
   assert.equal(
     actionRow.name,
@@ -2424,12 +2417,12 @@ after(async () => {
 });
 
 let mcpResourceCounter = 0;
-function makeMcpResource(
+async function makeMcpResource(
   enabledTools: string[],
   overrides: { url?: string; approval?: boolean } = {},
 ) {
   mcpResourceCounter++;
-  return addResource(ctx, "mcp", `Fixture MCP ${mcpResourceCounter}`, {
+  return (await addResource(ctx, "mcp", `Fixture MCP ${mcpResourceCounter}`, {
     url: overrides.url ?? mcpFixtureBase + "/mcp",
     transport: "streamable-http",
     auth: "none",
@@ -2438,7 +2431,7 @@ function makeMcpResource(
     enabledTools,
     approval: overrides.approval ?? true,
     status: "unverified",
-  });
+  }));
 }
 
 /** 捕获 console.warn 输出，测试结束后自动还原——用于断言"连接失败/名字冲突"确实
@@ -2458,12 +2451,12 @@ async function captureWarnings(fn: () => Promise<void>): Promise<string[]> {
 }
 
 test("能把远端 MCP 工具编译进工具列表", async () => {
-  const mcp = makeMcpResource(["fixture_echo"]);
-  const agent = makeAgent({ mcpIds: [mcp.id] });
-  const tc = makeChainToolContext(agent, [agent.id], 0, {
+  const mcp = await makeMcpResource(["fixture_echo"]);
+  const agent = await makeAgent({ mcpIds: [mcp.id] });
+  const tc = (await makeChainToolContext(agent, [agent.id], 0, {
     skills: [],
     mcpServers: [mcp],
-  });
+  }));
   const tools = await compileAllTools(tc);
   const expectedName =
     "mcp_" + mcp.id.slice(-8) + "_" + sha("fixture_echo").slice(0, 8);
@@ -2475,14 +2468,14 @@ test("能把远端 MCP 工具编译进工具列表", async () => {
 });
 
 test("MCP 连接失败时其它工具仍可用（不整体失败），且记一条可见警告", async () => {
-  const mcp = makeMcpResource(["fixture_echo"], {
+  const mcp = (await makeMcpResource(["fixture_echo"], {
     url: "http://127.0.0.1:1/mcp", // 端口 1：本机几乎必然拒绝连接，快速失败不用等超时
-  });
-  const agent = makeAgent({ mcpIds: [mcp.id] });
-  const tc = makeChainToolContext(agent, [agent.id], 0, {
+  }));
+  const agent = await makeAgent({ mcpIds: [mcp.id] });
+  const tc = (await makeChainToolContext(agent, [agent.id], 0, {
     skills: [skillFixture],
     mcpServers: [mcp],
-  });
+  }));
   const warnings = await captureWarnings(async () => {
     const tools = await compileAllTools(tc);
     assert.ok(
@@ -2564,7 +2557,7 @@ test("MCP 连接失败且错误体回显 Bearer token 时，console.warn 不应�
   for (const c of cases) {
     const leaky = await startLeakyMcpAuthServer(c.body(c.secret));
     try {
-      const mcp = addResource(
+      const mcp = (await addResource(
         ctx,
         "mcp",
         `Leaky MCP ${c.label}`,
@@ -2579,12 +2572,12 @@ test("MCP 连接失败且错误体回显 Bearer token 时，console.warn 不应�
           status: "unverified",
         },
         c.secret,
-      );
-      const agent = makeAgent({ mcpIds: [mcp.id] });
-      const tc = makeChainToolContext(agent, [agent.id], 0, {
+      ));
+      const agent = await makeAgent({ mcpIds: [mcp.id] });
+      const tc = (await makeChainToolContext(agent, [agent.id], 0, {
         skills: [],
         mcpServers: [mcp],
-      });
+      }));
 
       const warnings = await captureWarnings(async () => {
         const tools = await compileAllTools(tc);
@@ -2617,16 +2610,16 @@ test("MCP 连接失败且错误体回显 Bearer token 时，console.warn 不应�
 });
 
 test("enabledTools 为空时跳过注册，压根不建立连接", async () => {
-  const mcp = makeMcpResource([], {
+  const mcp = (await makeMcpResource([], {
     // 故意指向一个不存在的主机：如果代码误判"仍要连接"，会在这里连接失败并记警告；
     // 用它反证"根本没有尝试连接"。
     url: "http://127.0.0.1:1/mcp",
-  });
-  const agent = makeAgent({ mcpIds: [mcp.id] });
-  const tc = makeChainToolContext(agent, [agent.id], 0, {
+  }));
+  const agent = await makeAgent({ mcpIds: [mcp.id] });
+  const tc = (await makeChainToolContext(agent, [agent.id], 0, {
     skills: [],
     mcpServers: [mcp],
-  });
+  }));
   const warnings = await captureWarnings(async () => {
     const tools = await compileAllTools(tc);
     assert.equal(
@@ -2654,12 +2647,12 @@ test("MCP 工具名冲突时，先注册的保留、后来者丢弃并记录警�
   // 冲突处理逻辑（先到先得、后来者丢弃并警告、不改名）与"MCP 工具撞上内置工具名"
   // 会走的是同一段代码（`taken` 集合从 compileTools() 的内置工具名开始播种，
   // 因此内置工具在结构上总是"先到"的那一个，永远不会被 MCP 工具顶替）。
-  const mcp = makeMcpResource(["dup_tool"]);
-  const agent = makeAgent({ mcpIds: [mcp.id] });
-  const tc = makeChainToolContext(agent, [agent.id], 0, {
+  const mcp = await makeMcpResource(["dup_tool"]);
+  const agent = await makeAgent({ mcpIds: [mcp.id] });
+  const tc = (await makeChainToolContext(agent, [agent.id], 0, {
     skills: [skillFixture],
     mcpServers: [mcp],
-  });
+  }));
   const expectedName =
     "mcp_" + mcp.id.slice(-8) + "_" + sha("dup_tool").slice(0, 8);
   const warnings = await captureWarnings(async () => {
@@ -2678,14 +2671,14 @@ test("MCP 工具名冲突时，先注册的保留、后来者丢弃并记录警�
 });
 
 test("调用时权限复核：agent 已不再绑定这个 MCP 服务器时拒绝（MCP 工具权限已撤销）", async () => {
-  const mcp = makeMcpResource(["fixture_echo"]);
+  const mcp = await makeMcpResource(["fixture_echo"]);
   // 故意不把 mcp.id 放进 agent.mcpIds——模拟"编译工具列表时还绑定着，调用这一刻已经
   // 被撤销"。
-  const agent = makeAgent({ mcpIds: [] });
-  const tc = makeChainToolContext(agent, [agent.id], 0, {
+  const agent = await makeAgent({ mcpIds: [] });
+  const tc = (await makeChainToolContext(agent, [agent.id], 0, {
     skills: [],
     mcpServers: [mcp],
-  });
+  }));
   const tools = await compileAllTools(tc);
   const expectedName =
     "mcp_" + mcp.id.slice(-8) + "_" + sha("fixture_echo").slice(0, 8);
@@ -2706,12 +2699,12 @@ test("调用时权限复核：agent 已不再绑定这个 MCP 服务器时拒绝
 });
 
 test("执行前权限复核：MCP 资源在注册之后被编辑过（updatedAt 漂移）时拒绝，要求重新发起任务", async () => {
-  const mcp = makeMcpResource(["fixture_echo"]);
-  const agent = makeAgent({ mcpIds: [mcp.id] });
-  const tc = makeChainToolContext(agent, [agent.id], 0, {
+  const mcp = await makeMcpResource(["fixture_echo"]);
+  const agent = await makeAgent({ mcpIds: [mcp.id] });
+  const tc = (await makeChainToolContext(agent, [agent.id], 0, {
     skills: [],
     mcpServers: [mcp],
-  });
+  }));
   const tools = await compileAllTools(tc);
   const expectedName =
     "mcp_" + mcp.id.slice(-8) + "_" + sha("fixture_echo").slice(0, 8);
@@ -2721,10 +2714,10 @@ test("执行前权限复核：MCP 资源在注册之后被编辑过（updatedAt 
   // 直接改 updatedAt（而不是内容）：即便 enabledTools/agent.mcpIds 都没变，这个
   // MCP 资源本身被编辑过，也必须强制要求重新发起任务——不能静默复用可能已经过时的
   // 连接。
-  db.prepare("UPDATE resources SET updatedAt=? WHERE id=?").run(
+  (await db.prepare("UPDATE resources SET updatedAt=? WHERE id=?").run(
     mcp.updatedAt + 1000,
     mcp.id,
-  );
+  ));
 
   await assert.rejects(
     () =>
@@ -2741,12 +2734,12 @@ test("执行前权限复核：MCP 资源在注册之后被编辑过（updatedAt 
 });
 
 test("远端工具返回 isError 时，execute() 应该抛出（不能被吞掉当成功处理）", async () => {
-  const mcp = makeMcpResource(["fixture_echo"]);
-  const agent = makeAgent({ mcpIds: [mcp.id] });
-  const tc = makeChainToolContext(agent, [agent.id], 0, {
+  const mcp = await makeMcpResource(["fixture_echo"]);
+  const agent = await makeAgent({ mcpIds: [mcp.id] });
+  const tc = (await makeChainToolContext(agent, [agent.id], 0, {
     skills: [],
     mcpServers: [mcp],
-  });
+  }));
   const tools = await compileAllTools(tc);
   const expectedName =
     "mcp_" + mcp.id.slice(-8) + "_" + sha("fixture_echo").slice(0, 8);
@@ -2766,12 +2759,12 @@ test("远端工具返回 isError 时，execute() 应该抛出（不能被吞掉�
 });
 
 test("超长响应被截断，返回 truncated:true 而不是原样吐回巨量文本", async () => {
-  const mcp = makeMcpResource(["fixture_echo"]);
-  const agent = makeAgent({ mcpIds: [mcp.id] });
-  const tc = makeChainToolContext(agent, [agent.id], 0, {
+  const mcp = await makeMcpResource(["fixture_echo"]);
+  const agent = await makeAgent({ mcpIds: [mcp.id] });
+  const tc = (await makeChainToolContext(agent, [agent.id], 0, {
     skills: [],
     mcpServers: [mcp],
-  });
+  }));
   const tools = await compileAllTools(tc);
   const expectedName =
     "mcp_" + mcp.id.slice(-8) + "_" + sha("fixture_echo").slice(0, 8);
@@ -2790,33 +2783,33 @@ test("超长响应被截断，返回 truncated:true 而不是原样吐回巨量�
 });
 
 test("approvalPolicy 里 MCP 工具的审批判定实时读取资源最新的 approval 字段（不在编译期固化）", async () => {
-  const mcp = makeMcpResource(["fixture_echo"], { approval: true });
-  const agent = makeAgent({ mcpIds: [mcp.id] });
-  const tc = makeChainToolContext(agent, [agent.id], 0, {
+  const mcp = await makeMcpResource(["fixture_echo"], { approval: true });
+  const agent = await makeAgent({ mcpIds: [mcp.id] });
+  const tc = (await makeChainToolContext(agent, [agent.id], 0, {
     skills: [],
     mcpServers: [mcp],
-  });
+  }));
   const tools = await compileAllTools(tc);
   const expectedName =
     "mcp_" + mcp.id.slice(-8) + "_" + sha("fixture_echo").slice(0, 8);
   assert.ok(tools.find((t) => t.name === expectedName), "前提：工具应该被编译出来");
   assert.equal(
-    toolNeedsApproval(tc, expectedName),
+    (await toolNeedsApproval(tc, expectedName)),
     true,
     "approval:true 时应判定需要审批",
   );
 
-  updateResource(ctx, mcp.id, mcp.name, { ...(mcp.data as any), approval: false });
+  await updateResource(ctx, mcp.id, mcp.name, { ...(mcp.data as any), approval: false });
   assert.equal(
-    toolNeedsApproval(tc, expectedName),
+    (await toolNeedsApproval(tc, expectedName)),
     false,
     "运行时把 approval 改成 false 后，同一个已编译的 approvalPolicy 判定应立即变化，" +
       "证明它不是编译期固化的静态布尔值",
   );
 
-  updateResource(ctx, mcp.id, mcp.name, { ...(mcp.data as any), approval: true });
+  await updateResource(ctx, mcp.id, mcp.name, { ...(mcp.data as any), approval: true });
   assert.equal(
-    toolNeedsApproval(tc, expectedName),
+    (await toolNeedsApproval(tc, expectedName)),
     true,
     "改回 true 后也应立即反映",
   );
@@ -2909,7 +2902,7 @@ test("MCP 工具在真实 harness 驱动（accept/drive）下被模型调用一�
   // approval:false——跳过审批流程本身不是本测试要验证的东西（人工审批已由
   // tests/studio-approval.test.ts 覆盖），这里只关心"MCP 工具在真实 harness 里能
   // 否真的跑通"。
-  const mcp = makeMcpResource(["fixture_echo"], { approval: false });
+  const mcp = await makeMcpResource(["fixture_echo"], { approval: false });
 
   realProviderCounter++;
   const provider = await addResource(
@@ -2930,18 +2923,18 @@ test("MCP 工具在真实 harness 驱动（accept/drive）下被模型调用一�
     },
     "fixture-only-key",
   );
-  const agent = makeRealAgent(provider.id, "MCP 工具体_" + id("run"), {
+  const agent = (await makeRealAgent(provider.id, "MCP 工具体_" + id("run"), {
     mcpIds: [mcp.id],
-  });
+  }));
 
   const runId = "run_mcp_harness_" + id("run");
   const sessionId = "session_mcp_harness_" + id("run");
-  db.prepare(
+  (await db.prepare(
     "INSERT INTO sessions(id,workspaceId,agentId,name,createdAt,updatedAt) VALUES(?,?,?,?,?,?)",
-  ).run(sessionId, workspaceId, agent.id, "mcp harness fixture", now(), now());
-  db.prepare(
+  ).run(sessionId, workspaceId, agent.id, "mcp harness fixture", now(), now()));
+  (await db.prepare(
     "INSERT INTO runs(id,workspaceId,sessionId,status,mode,snapshot,createdAt) VALUES(?,?,?,?,?,?,?)",
-  ).run(runId, workspaceId, sessionId, "running", "live", "{}", now());
+  ).run(runId, workspaceId, sessionId, "running", "live", "{}", now()));
 
   const tc: StudioToolContext = {
     ctx,
@@ -2972,7 +2965,7 @@ test("MCP 工具在真实 harness 驱动（accept/drive）下被模型调用一�
       agent,
       sessionId,
       tools,
-      (name) => toolNeedsApproval(tc, name),
+      async (name) => (await toolNeedsApproval(tc, name)),
       tc,
     );
     const lane = await harness.lane("main", chordContext);
@@ -3001,9 +2994,9 @@ test("MCP 工具在真实 harness 驱动（accept/drive）下被模型调用一�
     // 核心断言：直接检查这次工具调用对应的 tool_finished 事件，不能只看最终文本
     // 回复是否存在（pi-agent-core 会把 execute() 内部抛出的异常包装成一条 isError
     // 的 toolResult，对话仍会继续给出最终文本）。
-    const events = db
+    const events = (await db
       .prepare("SELECT type,data FROM events WHERE runId=? ORDER BY id")
-      .all(runId) as any[];
+      .all(runId)) as any[];
     const toolFinished = events
       .map((e) => ({ type: e.type, data: JSON.parse(e.data) }))
       .find((e) => e.type === "tool_finished" && e.data.name.startsWith("mcp_"));
@@ -3039,59 +3032,59 @@ test("MCP 工具在真实 harness 驱动（accept/drive）下被模型调用一�
 // 三条固化的判断（用户已确认）：平台工具、默认开、不需要审批。
 // ============================================================
 
-function artifactAgentCtx(overrides: Partial<AgentConfig> = {}) {
-  const a = makeAgent({ memoryEnabled: false, memoryWrite: false, ...overrides });
+async function artifactAgentCtx(overrides: Partial<AgentConfig> = {}) {
+  const a = await makeAgent({ memoryEnabled: false, memoryWrite: false, ...overrides });
   return {
     agent: a,
     tc: { ...baseToolContext, agentId: a.id } as StudioToolContext,
   };
 }
 
-test("create_artifact 默认装上，且不需要审批", () => {
-  const { tc } = artifactAgentCtx();
-  const names = compileTools(tc).map((t) => t.name);
+test("create_artifact 默认装上，且不需要审批", async () => {
+  const { tc } = await artifactAgentCtx();
+  const names = (await compileTools(tc)).map((t) => t.name);
   assert.ok(
     names.includes("create_artifact"),
     "默认配置下必须装上 create_artifact",
   );
   assert.equal(
-    toolNeedsApproval(tc, "create_artifact"),
+    (await toolNeedsApproval(tc, "create_artifact")),
     false,
     "用户已确认这个工具不需要审批——落到默认值 true 会变成每次产出都要人工点确认",
   );
   assert.equal(tc.labels.get("create_artifact"), "创建资产");
 });
 
-test("artifactEnabled 关掉后不装这个工具", () => {
-  const { tc } = artifactAgentCtx({ artifactEnabled: false });
+test("artifactEnabled 关掉后不装这个工具", async () => {
+  const { tc } = await artifactAgentCtx({ artifactEnabled: false });
   assert.ok(
-    !compileTools(tc).map((t) => t.name).includes("create_artifact"),
+    !(await compileTools(tc)).map((t) => t.name).includes("create_artifact"),
     "显式关掉时不能再装",
   );
 });
 
-test("存量 Agent（data 里没有 artifactEnabled）仍然默认开", () => {
+test("存量 Agent（data 里没有 artifactEnabled）仍然默认开", async () => {
   // 切换上线前保存的 Agent，data 里根本没有这个键。门控若写成直接取真值，
   // 这些 Agent 会静默失去工具——「默认开」就名存实亡。这条守的正是那个写法。
-  const { agent, tc } = artifactAgentCtx();
+  const { agent, tc } = await artifactAgentCtx();
   const stripped = { ...(agent.data as AgentConfig) } as Record<string, unknown>;
   delete stripped.artifactEnabled;
-  db.prepare("UPDATE resources SET data=? WHERE id=?").run(
+  (await db.prepare("UPDATE resources SET data=? WHERE id=?").run(
     JSON.stringify(stripped),
     agent.id,
-  );
+  ));
   assert.ok(
-    compileTools(tc).map((t) => t.name).includes("create_artifact"),
+    (await compileTools(tc)).map((t) => t.name).includes("create_artifact"),
     "字段缺失必须视为开启，不能视为关闭",
   );
 });
 
 test("create_artifact 落一条 artifact 资源，并带上来源 agent/session", async () => {
-  const { agent, tc } = artifactAgentCtx();
-  const tool = compileTools(tc).find((t) => t.name === "create_artifact")!;
+  const { agent, tc } = await artifactAgentCtx();
+  const tool = (await compileTools(tc)).find((t) => t.name === "create_artifact")!;
   const html = "<!doctype html><html><body><h1>转化漏斗</h1></body></html>";
 
-  const before = resources(ctx, "artifact").length;
+  const before = (await resources(ctx, "artifact")).length;
   const out = await tool.execute(
     "call_artifact_1",
     { title: "漏斗速览", content: html, description: "本周转化漏斗" },
@@ -3106,7 +3099,7 @@ test("create_artifact 落一条 artifact 资源，并带上来源 agent/session"
     "应把创建结果回给模型",
   );
 
-  const list = resources(ctx, "artifact");
+  const list = await resources(ctx, "artifact");
   assert.equal(list.length, before + 1, "必须新增一条资产");
   const made = list.find((r) => r.name === "漏斗速览")!;
   assert.ok(made, "资产应按 title 命名");
@@ -3124,8 +3117,8 @@ test("create_artifact 落一条 artifact 资源，并带上来源 agent/session"
 test("create_artifact 拒绝不像 HTML 文档的内容", async () => {
   // 防的是模型把一段普通文字/代码片段当成 artifact 存进资产库。资产库是给人看的
   // 成品页面，不是草稿箱。
-  const { tc } = artifactAgentCtx();
-  const tool = compileTools(tc).find((t) => t.name === "create_artifact")!;
+  const { tc } = await artifactAgentCtx();
+  const tool = (await compileTools(tc)).find((t) => t.name === "create_artifact")!;
   // 框架靠捕获异常把失败转成模型看得见的错误结果——AgentToolResult 这个接口本身
   // 没有 isError 字段（pi-agent-core types.d.ts:317），所以这里断言的是抛出。
   await assert.rejects(
@@ -3142,17 +3135,17 @@ test("create_artifact 拒绝不像 HTML 文档的内容", async () => {
     "非 HTML 文档必须被拒绝，且错误里要说清原因",
   );
   assert.ok(
-    !resources(ctx, "artifact").some((r) => r.name === "不是页面"),
+    !(await resources(ctx, "artifact")).some((r) => r.name === "不是页面"),
     "被拒绝时不能留下半条资产",
   );
 });
 
-test("create_artifact 的说明必须写明什么时候不要用它", () => {
+test("create_artifact 的说明必须写明什么时候不要用它", async () => {
   // 隔壁 run_skill_script 的教训：描述只说「能做什么」时，模型会把「这个脚本
   // 是干什么的」当成「请执行它」。产出类工具同理——用户只是让它解释一段 HTML
   // 时不该在资产库里留下记录。这条断言守的是那句负面约束别在重构里被删掉。
-  const { tc } = artifactAgentCtx();
-  const tool = compileTools(tc).find((t) => t.name === "create_artifact")!;
+  const { tc } = await artifactAgentCtx();
+  const tool = (await compileTools(tc)).find((t) => t.name === "create_artifact")!;
   assert.match(
     tool.description,
     /不要|不得|不用/,
@@ -3167,20 +3160,20 @@ test("create_artifact 的说明必须写明什么时候不要用它", () => {
 // ============================================================
 
 test("call_agent 的子 Agent 能用自己绑定的 MCP 工具（限制 B）", async () => {
-  const mcp = makeMcpResource(["fixture_echo"], { approval: false });
+  const mcp = await makeMcpResource(["fixture_echo"], { approval: false });
   const childProvider = await makeRealProvider();
   toolCallOnFirstTurn.set(childProvider.data.model, {
     pick: (names) => names.find((n) => n.startsWith("mcp_")),
     args: { message: "来自子 Agent" },
   });
-  const child = makeRealAgent(childProvider.id, "MCP子_" + id("run"), {
+  const child = (await makeRealAgent(childProvider.id, "MCP子_" + id("run"), {
     mcpIds: [mcp.id],
-  });
-  const parent = makeRealAgent((await makeRealProvider()).id, "MCP父_" + id("run"), {
+  }));
+  const parent = (await makeRealAgent((await makeRealProvider()).id, "MCP父_" + id("run"), {
     subAgentIds: [child.id],
-  });
-  const tc = makeChainToolContext(parent, [parent.id], 0);
-  const tool = compileTools(tc).find((t) => t.name === "call_agent")!;
+  }));
+  const tc = await makeChainToolContext(parent, [parent.id], 0);
+  const tool = (await compileTools(tc)).find((t) => t.name === "call_agent")!;
   const before = mcpToolCalls.length;
   await tool.execute(
     "tc-cg-mcp",
@@ -3193,36 +3186,36 @@ test("call_agent 的子 Agent 能用自己绑定的 MCP 工具（限制 B）", a
   const calls = mcpToolCalls.slice(before);
   assert.equal(calls.length, 1, "子 Agent 应当真的调用了一次 MCP 工具");
   assert.equal(calls[0].arguments.message, "来自子 Agent");
-  const childRun = db
+  const childRun = (await db
     .prepare(
       "SELECT r.* FROM runs r JOIN sessions s ON s.id=r.sessionId WHERE s.agentId=?",
     )
-    .get(child.id) as any;
+    .get(child.id)) as any;
   assert.equal(childRun.status, "completed");
   assert.equal(childRun.toolCalls, 1);
 });
 
 test("三层委派 A→B→C 时孙运行的用量一路上卷到顶层（限制 D）", async () => {
   const providerC = await makeRealProvider();
-  const c = makeRealAgent(providerC.id, "孙_" + id("run"));
+  const c = await makeRealAgent(providerC.id, "孙_" + id("run"));
   const providerB = await makeRealProvider();
   toolCallOnFirstTurn.set(providerB.data.model, {
     pick: (names) => names.find((n) => n === "call_agent"),
     args: { name: c.name, input: "孙任务" },
   });
-  const b = makeRealAgent(providerB.id, "子_" + id("run"), {
+  const b = (await makeRealAgent(providerB.id, "子_" + id("run"), {
     subAgentIds: [c.id],
-  });
-  const a = makeRealAgent((await makeRealProvider()).id, "父_" + id("run"), {
+  }));
+  const a = (await makeRealAgent((await makeRealProvider()).id, "父_" + id("run"), {
     subAgentIds: [b.id],
-  });
-  const aTc = makeChainToolContext(a, [a.id], 0);
+  }));
+  const aTc = await makeChainToolContext(a, [a.id], 0);
   const aLane = await (await createHarness(ctx, a, aTc.sessionId)).lane(
     "main",
     chordContext,
   );
   const tc: StudioToolContext = { ...aTc, lane: aLane };
-  const tool = compileTools(tc).find((t) => t.name === "call_agent")!;
+  const tool = (await compileTools(tc)).find((t) => t.name === "call_agent")!;
   await tool.execute(
     "tc-cg-nested",
     { name: b.name, input: "子任务" },
@@ -3250,9 +3243,9 @@ test("三层委派 A→B→C 时孙运行的用量一路上卷到顶层（限制
 
 async function waitForEvent(runId: string, type: string) {
   for (let n = 0; n < 300; n++) {
-    const row = db
+    const row = (await db
       .prepare("SELECT * FROM events WHERE runId=? AND type=? ORDER BY id LIMIT 1")
-      .get(runId, type) as any;
+      .get(runId, type)) as any;
     if (row) return { ...row, data: JSON.parse(row.data) };
     await new Promise((r) => setTimeout(r, 10));
   }
@@ -3260,22 +3253,22 @@ async function waitForEvent(runId: string, type: string) {
 }
 
 test("子运行的审批出现在顶层运行的事件流上，批准后子 Agent 继续执行（限制 C）", async () => {
-  const mcp = makeMcpResource(["fixture_echo"], { approval: true });
+  const mcp = await makeMcpResource(["fixture_echo"], { approval: true });
   const childProvider = await makeRealProvider();
   toolCallOnFirstTurn.set(childProvider.data.model, {
     pick: (names) => names.find((n) => n.startsWith("mcp_")),
     args: { message: "要审批的调用" },
   });
   // 审批超时调短：修复前审批永远到不了人手里，不调短的话失败路径要干等 300 秒。
-  const child = makeRealAgent(childProvider.id, "审批子_" + id("run"), {
+  const child = (await makeRealAgent(childProvider.id, "审批子_" + id("run"), {
     mcpIds: [mcp.id],
     approvalTimeoutSeconds: 4,
-  });
-  const parent = makeRealAgent((await makeRealProvider()).id, "审批父_" + id("run"), {
+  }));
+  const parent = (await makeRealAgent((await makeRealProvider()).id, "审批父_" + id("run"), {
     subAgentIds: [child.id],
-  });
-  const tc = makeChainToolContext(parent, [parent.id], 0);
-  const tool = compileTools(tc).find((t) => t.name === "call_agent")!;
+  }));
+  const tc = await makeChainToolContext(parent, [parent.id], 0);
+  const tool = (await compileTools(tc)).find((t) => t.name === "call_agent")!;
   const before = mcpToolCalls.length;
   const running = tool.execute(
     "tc-cg-approval",
@@ -3289,32 +3282,32 @@ test("子运行的审批出现在顶层运行的事件流上，批准后子 Agen
   const required = await waitForEvent(tc.runId, "approval_required");
   assert.ok(required.data.name.includes(child.name), "审批卡片应注明是哪个子 Agent");
   assert.equal(mcpToolCalls.length, before, "批准之前不应执行");
-  decideApproval(ctx, required.data.actionId, true);
+  await decideApproval(ctx, required.data.actionId, true);
   await running;
 
   assert.equal(mcpToolCalls.length - before, 1, "批准后子 Agent 应真的调用了 MCP 工具");
   await waitForEvent(tc.runId, "approval_decided");
-  const action = db
+  const action = (await db
     .prepare("SELECT status FROM actions WHERE id=?")
-    .get(required.data.actionId) as any;
+    .get(required.data.actionId)) as any;
   assert.equal(action.status, "completed", "执行完的动作应推进到终态，而不是停在 approved");
 });
 
 test("子运行的工具调用转发到顶层，文本与消息不转发（限制 C）", async () => {
-  const mcp = makeMcpResource(["fixture_echo"], { approval: false });
+  const mcp = await makeMcpResource(["fixture_echo"], { approval: false });
   const childProvider = await makeRealProvider();
   toolCallOnFirstTurn.set(childProvider.data.model, {
     pick: (names) => names.find((n) => n.startsWith("mcp_")),
     args: { message: "可见性" },
   });
-  const child = makeRealAgent(childProvider.id, "可见子_" + id("run"), {
+  const child = (await makeRealAgent(childProvider.id, "可见子_" + id("run"), {
     mcpIds: [mcp.id],
-  });
-  const parent = makeRealAgent((await makeRealProvider()).id, "可见父_" + id("run"), {
+  }));
+  const parent = (await makeRealAgent((await makeRealProvider()).id, "可见父_" + id("run"), {
     subAgentIds: [child.id],
-  });
-  const tc = makeChainToolContext(parent, [parent.id], 0);
-  const tool = compileTools(tc).find((t) => t.name === "call_agent")!;
+  }));
+  const tc = await makeChainToolContext(parent, [parent.id], 0);
+  const tool = (await compileTools(tc)).find((t) => t.name === "call_agent")!;
   await tool.execute(
     "tc-cg-visible",
     { name: child.name, input: "看得见吗" },
@@ -3323,12 +3316,12 @@ test("子运行的工具调用转发到顶层，文本与消息不转发（限�
     invocationStub,
     chordContext,
   );
-  const types = (runId: string) =>
+  const types = async (runId: string) =>
     (
-      db.prepare("SELECT type,data FROM events WHERE runId=?").all(runId) as any[]
+      (await db.prepare("SELECT type,data FROM events WHERE runId=?").all(runId)) as any[]
     ).map((e) => ({ type: e.type, data: JSON.parse(e.data) }));
 
-  const onParent = types(tc.runId);
+  const onParent = await types(tc.runId);
   const started = onParent.filter((e) => e.type === "tool_started");
   assert.equal(started.length, 1, "子 Agent 的工具调用应出现在顶层");
   assert.ok(started[0].data.name.includes(child.name), "标签应注明是哪个子 Agent");
@@ -3341,7 +3334,7 @@ test("子运行的工具调用转发到顶层，文本与消息不转发（限�
 
   const started2 = onParent.find((e) => e.type === "subagent_started");
   assert.ok(started2, "父运行应收到 subagent_started，带上子 runId");
-  const onChild = types(started2!.data.runId).map((e) => e.type);
+  const onChild = (await types(started2!.data.runId)).map((e) => e.type);
   for (const t of ["tool_started", "tool_finished", "message_saved"])
     assert.ok(onChild.includes(t), `子运行自己的 ${t} 应记在子 runId 下`);
 });

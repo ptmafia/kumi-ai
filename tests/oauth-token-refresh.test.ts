@@ -113,6 +113,28 @@ test("续期后凭证可以正常读回（没有为了不动 updatedAt 而写坏
   assert.equal(((await provider.tokens()) as { access_token: string }).access_token, "at-roundtrip");
 });
 
+test("并发写入不同凭证字段互不覆盖（patchAuth 读-改-写不丢字段）", async () => {
+  // final review batch 2, Minor 1：patchAuth 是"读出整份 JSON → 合并一个字段 →
+  // 整份写回"。sqlite 下 tx() 持进程锁串行；pg/mysql 的默认隔离级别不串行，两个
+  // 事务都先读到旧值，后提交的一方把先提交一方写的字段覆盖掉（丢失更新）。
+  // 多轮放大竞态窗口：每轮三个字段同时写，最终三个字段都必须在。
+  for (let round = 0; round < 8; round++) {
+    const { wsId, rid } = await seedMcpResource();
+    const p1 = providerFor(wsId, rid);
+    const p2 = providerFor(wsId, rid);
+    const p3 = providerFor(wsId, rid);
+    await Promise.all([
+      p1.saveTokens({ access_token: "at-c" + round, token_type: "Bearer" } as never),
+      p2.saveClientInformation({ client_id: "cid-c" + round, redirect_uris: ["http://x/cb"] } as never),
+      p3.saveCodeVerifier("verifier-c" + round),
+    ]);
+    const p = providerFor(wsId, rid);
+    assert.equal(((await p.tokens()) as { access_token: string } | undefined)?.access_token, "at-c" + round, `第 ${round} 轮 tokens 丢失`);
+    assert.equal(((await p.clientInformation()) as { client_id: string } | undefined)?.client_id, "cid-c" + round, `第 ${round} 轮 clientInformation 丢失`);
+    assert.equal(await p.codeVerifier().catch(() => undefined), "verifier-c" + round, `第 ${round} 轮 codeVerifier 丢失`);
+  }
+});
+
 test("真正改配置仍然会推动 updatedAt（对照组，确保没把复核机制整个废掉）", async () => {
   const { wsId, rid, at } = await seedMcpResource();
   const { updateResource } = await import("../server/store");

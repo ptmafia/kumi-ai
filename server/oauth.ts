@@ -6,7 +6,7 @@ import type {
   OAuthTokens,
 } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { LessThanOrEqual } from "typeorm";
-import { repo, tx } from "./db/data-source.ts";
+import { repo, tx, getDataSource } from "./db/data-source.ts";
 import { OAuthStates, Resources } from "./db/entities.ts";
 import {
   now,
@@ -104,9 +104,25 @@ async function readAuth(rid: string): Promise<StoredAuth> {
 async function writeAuth(rid: string, value: StoredAuth) {
   await repo(Resources).update({ id: rid }, { secret: encrypt(JSON.stringify(value)) });
 }
-/** 读-改-写放进同一事务：原先同步执行天然原子，异步化后不能让两次写入交错丢字段。 */
+/**
+ * 读-改-写放进同一事务：原先同步执行天然原子，异步化后不能让两次写入交错丢字段。
+ *
+ * 光有事务只在 sqlite 上够用（tx() 持进程锁串行）。pg/mysql 的默认隔离级别
+ * （READ COMMITTED / REPEATABLE READ）不串行：并发的两次 patch 都先读到旧 JSON，
+ * 后提交的一方把先提交一方合并进去的字段整份覆盖掉（丢失更新，三方言测试实测
+ * 稳定复现）。所以先对资源行 SELECT … FOR UPDATE，同一资源的并发 patch 在这里
+ * 排队，之后的 readAuth 读到的是前一个事务已提交的结果（mysql 的一致性快照在
+ * 第一条普通 SELECT 才建立，晚于拿到锁）。与 store.ts 的 updateResource 同一做法；
+ * sqlite 已串行、TypeORM 的 sqlite 驱动也不支持悲观锁，跳过。
+ */
 function patchAuth(rid: string, patch: Partial<StoredAuth>) {
   return tx(async () => {
+    if (getDataSource().options.type !== "better-sqlite3")
+      await repo(Resources)
+        .createQueryBuilder("r")
+        .setLock("pessimistic_write")
+        .where("r.id = :rid", { rid })
+        .getOne();
     await writeAuth(rid, { ...(await readAuth(rid)), ...patch });
   });
 }

@@ -43,11 +43,13 @@
 
 ## 前置条件
 
-**Task 6 及之后的任务，必须先确认 harness 迁移第 3 期（会话 `pi-agent-studio-local-04` 的 Task 16/17）的 `server/runtime.ts` 删除已经落地——以对方确认为准，不按时间推断。** Task 1–5 只新增 `server/db/` 下的文件，不碰既有代码，可以先做。
+**前置条件已满足（2026-09-24）。** harness 迁移第 3 期的 `server/runtime.ts` 删除已落地于 `feat/harness-migration` 的 `158b946`，1478 → 483 行；本方已独立复测确认，未采信对方自述。 Task 1–5 只新增 `server/db/` 下的文件，不碰既有代码，可以先做。
 
 顺序不能反，理由不是「避免冲突」而是**避免做废工**：Task 17 要删掉 `runtime.ts` 里被 AgentHarness 取代的一大块代码，而本计划 Task 8 要改的调用点中，`runtime.ts` 占 18 处。对方先删，这 18 处根本不需要改；本计划先改，那部分工作全部作废，还要额外处理一次合并冲突。
 
-**Task 8 的调用点数字必须在删除落地后重新测量。** 实测基线（2026-09-23，worktree `7360d60`）：**server 84 处**（`runtime.ts` 18、`store.ts` 17、`api.ts` 15、`studio/approval.ts` 8、`auth.ts` 7、`oauth.ts` 5、`studio/wiring.ts` 3、`studio/tools.ts` 3、`index.ts` 3、`studio/sessions.ts` 2、`seed.ts` 2、`skills.ts` 1）、**tests 105 处**、**scripts 2 处**，合计 191。`runtime.ts` 删除之后这些数字即作废。沿用旧数字的后果不只是估算偏差——实现者会去找一批**已经不存在的调用点**，然后怀疑自己的搜索方式不对、反复扩大搜索面，而不是怀疑数字本身。这种失败很难查。重测命令：
+**Task 8 的调用点数字必须在删除落地后重新测量。** **删除后重测（2026-09-24，对 `feat/harness-migration`）：server 68 处**——`store.ts` 17、`api.ts` 15、`studio/approval.ts` 8、`auth.ts` 7、`oauth.ts` 5、`studio/wiring.ts` 3、`studio/tools.ts` 3、`index.ts` 3、`studio/sessions.ts` 2、`seed.ts` 2、`studio/events.ts` 1、`skills.ts` 1、**`runtime.ts` 1**（删除前 18）。**tests 102 处**（`runtime-parity.test.ts` 936 行已整体删除）、**scripts 2 处**。合计 172。
+
+删除前的旧值是 server 84 / tests 105 / 合计 191，已作废——留在这里只为说明重测确实改变了结论：`runtime.ts` 从 18 处降到 1 处。沿用旧数字的后果不只是估算偏差——实现者会去找一批**已经不存在的调用点**，然后怀疑自己的搜索方式不对、反复扩大搜索面，而不是怀疑数字本身。这种失败很难查。重测命令：
 
 ```bash
 grep -rn "db\.prepare\|db\.exec" --include="*.ts" server | awk -F: '{print $1}' | sort | uniq -c | sort -rn
@@ -62,7 +64,7 @@ grep -rn "db\.prepare\|db\.exec" --include="*.ts" server | awk -F: '{print $1}' 
 **任务编号不等于执行顺序。** 按编号顺序执行会让应用对着真实数据库坏掉四个任务之久。必须按下列顺序：
 
 ```
-Task 1 → 2 → 3 → 4 → 5        （已完成：server/db/ 基础层）
+Task 1 → 2 → 3 → 4 → 5        （已完成：server/db/ 基础层，最终审查 clean）
    ↓
 Task 5A（新增，见下）          位置 INSERT 改具名列
    ↓
@@ -82,9 +84,11 @@ Task 6 → 7 → 8 → 9 → 10 → 12 → 13
 
 ### Task 5A：位置 INSERT 改具名列
 
-**Files:** Modify `server/runtime.ts:1320`、`tests/session-migration-read.test.ts:130,374`、`tests/migrate-sessions.test.ts:90`
+> **范围已塌缩（2026-09-24 复测）。** `server/runtime.ts:1320` 那处位置 INSERT **随 `executeRun` 一起被删除了**——消息写入现在走 `branch.appendMessage()`，`server` 目录里 `INSERT INTO messages` 已一处不剩。本任务现在只剩 3 处测试文件。
 
-把 4 处 `INSERT INTO messages VALUES(?,?,?,?,?,?,?,?)` 改成显式列名形式：
+**Files:** Modify `tests/session-migration-read.test.ts:130,374`、`tests/migrate-sessions.test.ts:90`
+
+把这 3 处 `INSERT INTO messages VALUES(?,?,?,?,?,?,?,?)` 改成显式列名形式：
 
 ```sql
 INSERT INTO messages(id,workspaceId,sessionId,runId,role,content,data,createdAt) VALUES(?,?,?,?,?,?,?,?)

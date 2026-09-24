@@ -350,48 +350,75 @@ export async function runWithHarness(
     // 必须 await：resourceSecret 是 async，漏掉的话 Promise 恒为 truthy，这道预检永不触发
     if (!(await resourceSecret(ctx, p.id))) fail(400, "该模型连接尚未设置 API Key");
   }
+  // ↓ 从并发检查到预留槽位必须在同一个同步区间内完成（spec §6.3 第三类）：上限是
+  // 纯内存聚合判断（harnessRuns.size），数据库约束表达不了。下面的建行事务是让出
+  // 点，若等它提交后才登记，并发请求会同时读到旧的 totalRunCount 双双通过、静默
+  // 超限。所以检查通过后立刻写入占位，事务提交后再换成真正的驱动 Promise。
   if (totalRunCount() >= MAX_CONCURRENT_RUNS)
     fail(429, "当前运行数量已达上限，请稍后重试");
-
   const runId = id("run");
+  // 占位是 deferred Promise（与 tools.ts call_agent 的先例一致），不是特殊值：
+  // whenRunSettles / drainHarnessRuns 在占位期间拿到它都会正确等待，它在运行落定
+  // 或预留失败时 resolve。
+  let resolveReserved: () => void = () => {};
+  harnessRuns.set(
+    runId,
+    new Promise<void>((resolve) => {
+      resolveReserved = resolve;
+    }),
+  );
+  // 与占位同一 tick 登记为在途顶层运行：事务提交后、驱动开始前到达的取消靠这张表
+  // 认出来并记下原因（限制 H 的修复，584fa91）；若等事务提交后才登记，恰好落在
+  // 那个间隙里的取消会被静默丢弃。
+  harnessTopLevelRuns.add(runId);
+  // ↑ 以上不得有 await
+  const release = () => {
+    harnessRuns.delete(runId);
+    harnessTopLevelRuns.delete(runId);
+    // driveStudioRun 的 finally 已经删过一次；这里兜住在那之后、收尾落库期间
+    // 到达的取消重新写入的那一条，否则会永久留在表里。
+    harnessCancelReasons.delete(runId);
+    resolveReserved();
+  };
+
   // 会话互斥的唯一防线（spec §6.3）：一条带 `activeRun IS NULL` 条件的 UPDATE，
   // 以受影响行数裁决谁抢到会话；与 runs 的 INSERT 在同一事务里，抢到了但 INSERT
   // 失败时占位一并回滚。不能拆成"先查再改"——那是 check-then-act。
   // IsNull()：TypeORM 1.x 拒绝 where 对象里的 null。
-  await transaction(async () => {
-    const changed = await repo(Sessions).update(
-      { id: sessionId, workspaceId: ctx.workspaceId, activeRun: IsNull() },
-      { activeRun: runId, updatedAt: now() },
-    );
-    if (!changed.affected)
-      fail(409, "这个会话正在运行，请等待完成或停止当前任务");
-    await repo(Runs).insert({
-      id: runId,
-      workspaceId: ctx.workspaceId,
-      sessionId,
-      status: "running",
-      mode: cfg.providerId === "demo" ? "demo" : "live",
-      snapshot: JSON.stringify(agent),
-      inputTokens: 0,
-      outputTokens: 0,
-      turns: 0,
-      toolCalls: 0,
-      error: null,
-      createdAt: now(),
-      finishedAt: null,
+  // 预留必须在每条失败路径上释放（409、写库失败），否则槽位泄漏。
+  try {
+    await transaction(async () => {
+      const changed = await repo(Sessions).update(
+        { id: sessionId, workspaceId: ctx.workspaceId, activeRun: IsNull() },
+        { activeRun: runId, updatedAt: now() },
+      );
+      if (!changed.affected)
+        fail(409, "这个会话正在运行，请等待完成或停止当前任务");
+      await repo(Runs).insert({
+        id: runId,
+        workspaceId: ctx.workspaceId,
+        sessionId,
+        status: "running",
+        mode: cfg.providerId === "demo" ? "demo" : "live",
+        snapshot: JSON.stringify(agent),
+        inputTokens: 0,
+        outputTokens: 0,
+        turns: 0,
+        toolCalls: 0,
+        error: null,
+        createdAt: now(),
+        finishedAt: null,
+      });
     });
-  });
+  } catch (e) {
+    release();
+    throw e;
+  }
 
-  harnessTopLevelRuns.add(runId);
   const driving = driveStudioRun(ctx, runId, sessionId, agent, input).finally(
-    () => {
-      harnessRuns.delete(runId);
-      harnessTopLevelRuns.delete(runId);
-      // driveStudioRun 的 finally 已经删过一次；这里兜住在那之后、收尾落库期间
-      // 到达的取消重新写入的那一条，否则会永久留在表里。
-      harnessCancelReasons.delete(runId);
-    },
+    release,
   );
+  // 用真正的驱动 Promise 替换占位；此前已拿到占位的等待方由 release 一并放行。
   harnessRuns.set(runId, driving);
 
   return { runId, status: "running" };

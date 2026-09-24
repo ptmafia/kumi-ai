@@ -968,52 +968,15 @@ export async function compileTools(
 
         const childSessionId = id("session");
         const childRunId = id("run");
-        // 子会话与子运行两行原先是两条独立的同步 INSERT；放进同一事务，子运行行
-        // 写失败时不留孤儿会话。事务体内只有数据库调用。
-        await transaction(async () => {
-          await repo(Sessions).insert({
-            id: childSessionId,
-            workspaceId: toolContext.ctx.workspaceId,
-            agentId: target.id,
-            name: `${parentAgent.name} 委派`,
-            archived: false,
-            activeRun: null,
-            createdAt: now(),
-            updatedAt: now(),
-            storagePath: null,
-            activeBranch: null,
-            lastPreview: null,
-            needsResume: false,
-          });
-          // runs.id 必须与下面 accept/drive 用的 operationId 完全一致：actions 表有
-          // `runId TEXT NOT NULL REFERENCES runs(id)` 外键（store.ts:43）且
-          // `PRAGMA foreign_keys=ON`（store.ts:26）真正生效——子运行里任何一次工具调用
-          // 触发审批钩子，都会往 actions 表插一行 `runId=event.runId`（也就是这里传下去
-          // 的 operationId）。如果不显式传 operationId，`lane.accept()` 会用
-          // `session.idGenerator.next(...)` 自己生成一个跟 runs.id 无关的 id，插入
-          // actions 表时会直接抛 FOREIGN KEY constraint failed（已实测确认）。
-          await repo(Runs).insert({
-            id: childRunId,
-            workspaceId: toolContext.ctx.workspaceId,
-            sessionId: childSessionId,
-            status: "running",
-            mode: "live",
-            snapshot: "{}",
-            inputTokens: 0,
-            outputTokens: 0,
-            turns: 0,
-            toolCalls: 0,
-            error: null,
-            createdAt: now(),
-            finishedAt: null,
-          });
-        });
-
         // 把这个子运行挂进 harnessRuns，让它在整个驱动期间都计入并发上限（见上面
         // 的预检注释）——不像顶层运行那样"登记后立即返回、后台跑"，call_agent 是
         // 同步等到子运行落定才返回给父运行的对话，所以这里存的 Promise 只是一个
         // 占位（在 finally 里手动 resolve），单纯用于让 harnessRuns.size 在这段
         // 时间内正确反映占用，不代表可以被 whenRunSettles 等待。
+        //
+        // 占位必须紧跟上面的并发检查、同一 tick 登记（spec §6.3 第三类）：下面的
+        // 建行事务是让出点，若等它提交后才登记，并发委派会同时通过检查、静默超限。
+        // 释放在下方 try 的 finally 里；建行事务本身失败时在这里的 catch 释放。
         let releaseChildSlot: () => void = () => {};
         harnessRuns.set(
           childRunId,
@@ -1021,6 +984,54 @@ export async function compileTools(
             releaseChildSlot = resolve;
           }),
         );
+        // ↑ 并发检查到这里不得有 await
+        // 子会话与子运行两行原先是两条独立的同步 INSERT；放进同一事务，子运行行
+        // 写失败时不留孤儿会话。事务体内只有数据库调用。
+        try {
+          await transaction(async () => {
+            await repo(Sessions).insert({
+              id: childSessionId,
+              workspaceId: toolContext.ctx.workspaceId,
+              agentId: target.id,
+              name: `${parentAgent.name} 委派`,
+              archived: false,
+              activeRun: null,
+              createdAt: now(),
+              updatedAt: now(),
+              storagePath: null,
+              activeBranch: null,
+              lastPreview: null,
+              needsResume: false,
+            });
+            // runs.id 必须与下面 accept/drive 用的 operationId 完全一致：actions 表有
+            // `runId TEXT NOT NULL REFERENCES runs(id)` 外键（store.ts:43）且
+            // `PRAGMA foreign_keys=ON`（store.ts:26）真正生效——子运行里任何一次工具调用
+            // 触发审批钩子，都会往 actions 表插一行 `runId=event.runId`（也就是这里传下去
+            // 的 operationId）。如果不显式传 operationId，`lane.accept()` 会用
+            // `session.idGenerator.next(...)` 自己生成一个跟 runs.id 无关的 id，插入
+            // actions 表时会直接抛 FOREIGN KEY constraint failed（已实测确认）。
+            await repo(Runs).insert({
+              id: childRunId,
+              workspaceId: toolContext.ctx.workspaceId,
+              sessionId: childSessionId,
+              status: "running",
+              mode: "live",
+              snapshot: "{}",
+              inputTokens: 0,
+              outputTokens: 0,
+              turns: 0,
+              toolCalls: 0,
+              error: null,
+              createdAt: now(),
+              finishedAt: null,
+            });
+          });
+        } catch (e) {
+          harnessRuns.delete(childRunId);
+          releaseChildSlot();
+          throw e;
+        }
+
         // 提到 try 外面，下面的 finally 才能关闭子运行建立的 MCP 连接。
         const childConnections: NonNullable<
           StudioToolContext["mcpConnections"]

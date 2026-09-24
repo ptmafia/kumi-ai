@@ -1633,6 +1633,174 @@ test("并发上限接近饱和时的委派链：还有余量时逐跳成功且�
   }
 });
 
+// ============================================================
+// Task 10（ORM 迁移）：call_agent 的并发上限检查与占位之间曾隔着建子会话/子运行的
+// await transaction(...)——并发委派会同时通过检查、静默超限。占位现在紧跟检查、
+// 同一 tick 登记；下面两条分别验证"不超限"和"占位期间父运行被中止时槽位不泄漏"。
+// ============================================================
+
+/** 在 harnessRuns.set 上挂一个同步观察点，返回还原函数。 */
+function onHarnessRunsSet(cb: (key: string) => void): () => void {
+  const orig = harnessRuns.set;
+  harnessRuns.set = function (k: string, v: Promise<void>) {
+    cb(k);
+    return orig.call(this, k, v);
+  };
+  return () => {
+    harnessRuns.set = orig;
+  };
+}
+
+test("两个父运行同时委派、抢最后一个槽位：恰好一个子运行成功，另一个 429，结束后槽位全部归还", async () => {
+  const childProvider = await makeRealProvider();
+  const child = await makeRealAgent(childProvider.id, "抢槽位的子助手_" + id("run"));
+  const parents = await Promise.all(
+    [1, 2].map(async (i) => {
+      const p = await makeRealAgent(
+        (await makeRealProvider()).id,
+        `抢槽位的调度员${i}_` + id("run"),
+        { subAgentIds: [child.id] },
+      );
+      const tc = await makeChainToolContext(p, [p.id], 0);
+      const tool = (await compileTools(tc)).find((t) => t.name === "call_agent")!;
+      return { tc, tool };
+    }),
+  );
+
+  assert.equal(totalRunCount(), 0, "前提：测试开始时不应有遗留的在途运行");
+  const fakeIds = fillLiveRuns(MAX_CONCURRENT_RUNS - 1);
+  try {
+    const results = await Promise.allSettled(
+      parents.map(({ tc, tool }, i) =>
+        tool.execute(
+          "tc-cg-race-" + i,
+          { name: child.name, input: "抢最后一个槽位" },
+          () => {},
+          tc,
+          invocationStub,
+          chordContext,
+        ),
+      ),
+    );
+    const ok = results.filter((r) => r.status === "fulfilled");
+    const rejected = results.filter(
+      (r) => r.status === "rejected",
+    ) as PromiseRejectedResult[];
+    assert.equal(
+      ok.length,
+      1,
+      JSON.stringify(
+        results.map((r) => (r.status === "rejected" ? String(r.reason) : "ok")),
+      ),
+    );
+    assert.equal(rejected.length, 1);
+    assert.equal(rejected[0].reason?.status, 429, "失败的一方必须是 429");
+    assert.equal(
+      rejected[0].reason?.message,
+      "当前运行数量已达上限，请稍后重试",
+    );
+    assert.equal(
+      totalRunCount(),
+      MAX_CONCURRENT_RUNS - 1,
+      "两次委派都已落定：成功的释放了槽位，429 的不应占用槽位",
+    );
+  } finally {
+    clearFakeLiveRuns(fakeIds);
+  }
+  assert.equal(totalRunCount(), 0);
+});
+
+test("call_agent 子运行在占位状态下（lane 尚未建好）父运行被中止：槽位释放，totalRunCount() 回落", async () => {
+  const { transaction } = await import("../server/store");
+  const { repo } = await import("../server/db/data-source.ts");
+  const entities = await import("../server/db/entities.ts");
+  const { cascadeLanes, abortRunCascade } = await import(
+    "../server/studio/concurrency"
+  );
+  const isSqlite =
+    (await import("../server/db/data-source.ts")).getDataSource().options.type ===
+    "better-sqlite3";
+
+  const childProvider = await makeRealProvider();
+  const child = await makeRealAgent(childProvider.id, "占位期被中止的子助手_" + id("run"));
+  const parent = await makeRealAgent(
+    (await makeRealProvider()).id,
+    "占位期被中止的调度员_" + id("run"),
+    { subAgentIds: [child.id] },
+  );
+  const tc = await makeChainToolContext(parent, [parent.id], 0);
+  const tool = (await compileTools(tc)).find((t) => t.name === "call_agent")!;
+  const baseline = totalRunCount();
+
+  // 占位登记的那一刻（同步回调里）立即开一个持锁事务：sqlite 下所有数据库访问按
+  // 进程锁 FIFO 排队，这个事务排在 call_agent 随后发起的建子会话/子运行事务之前，
+  // 于是子运行被真实地卡在"已占位、未建行、未建 lane"的窗口里，直到放行。
+  let childRunId: string | undefined;
+  let rowAtReserve: unknown = "未读取";
+  let releaseGate!: () => void;
+  const gate = new Promise<void>((r) => (releaseGate = r));
+  let held: Promise<void> | undefined;
+  const restore = onHarnessRunsSet((k) => {
+    if (childRunId) return;
+    childRunId = k;
+    held = transaction(async () => {
+      rowAtReserve = await repo(entities.Runs).findOneBy({ id: k });
+      await gate;
+    });
+  });
+  const ac = new AbortController();
+  let outcome: PromiseSettledResult<unknown> | undefined;
+  try {
+    const pending = tool
+      .execute(
+        "tc-cg-abort-in-reserve",
+        { name: child.name, input: "你会在占位期被中止" },
+        () => {},
+        tc,
+        invocationStub,
+        { ...chordContext, abortSignal: ac.signal },
+      )
+      .then(
+        (value) => (outcome = { status: "fulfilled", value }),
+        (reason) => (outcome = { status: "rejected", reason }),
+      );
+    for (let i = 0; i < 200 && !childRunId; i++)
+      await new Promise((r) => setImmediate(r));
+    assert.ok(childRunId, "子运行应已登记占位");
+    if (isSqlite) {
+      // 持锁事务里第一条查询已跑完 → 读到的是占位那一刻的库状态
+      for (let i = 0; i < 200 && rowAtReserve === "未读取"; i++)
+        await new Promise((r) => setImmediate(r));
+      assert.equal(
+        rowAtReserve,
+        null,
+        "占位必须在建子运行行之前登记（并发检查与占位之间不得有 await）",
+      );
+      assert.equal(outcome, undefined, "放行之前子运行应仍卡在占位窗口里");
+    }
+    assert.equal(totalRunCount(), baseline + 1, "占位期间计入并发上限");
+    assert.equal(cascadeLanes.has(childRunId!), false, "前提：子运行此时还没有 lane");
+
+    // 父运行被中止：生产路径上两条通路同时生效——父 context 的 abortSignal（框架
+    // 从父运行的 drive gate 派生）与 abortRunCascade（此刻够不着子运行，没有 lane）。
+    ac.abort();
+    abortRunCascade(tc.runId);
+    releaseGate();
+    await held;
+    await pending;
+  } finally {
+    releaseGate();
+    restore();
+  }
+
+  assert.equal(outcome?.status, "rejected", "父运行已中止，委派不应报告成功");
+  assert.equal(totalRunCount(), baseline, "占位期间被中止后必须释放槽位，否则反复触发会耗尽上限");
+  assert.equal(harnessRuns.has(childRunId!), false);
+  assert.equal(cascadeLanes.has(childRunId!), false);
+  const childRow = await repo(entities.Runs).findOneBy({ id: childRunId! });
+  assert.notEqual(childRow?.status, "running", "子运行行应已落到终态，不留孤儿运行");
+});
+
 test("子 Agent 自己编译出的不需要审批的工具（search_memory）在子 harness 里真的被豁免，不会卡在审批等待上", async () => {
   const childProvider = await makeRealProvider();
   const parentProvider = await makeRealProvider();

@@ -26,6 +26,27 @@ host/port/user 变量：
 本地开发默认零依赖：不配置 `DATABASE_URL` 时用 sqlite（`better-sqlite3`），不需要额外启动
 任何数据库服务。
 
+连接池与 TLS 没有单独的配置项：连接池用驱动默认值（pg 与 mysql2 都是最多 10 个连接）；
+postgres 的 TLS 只能写在 URL 的查询参数里（如 `?sslmode=require`，由 `pg` 解析连接串）；
+mysql 的 URL 被 TypeORM 拆成主机/端口/用户/密码/库名，查询参数被丢弃，目前无法开启 TLS。
+
+### `DATA_DIR` 在所有方言下都必须是持久存储
+
+`DATABASE_URL` 只把**表数据**换到外部数据库，`DATA_DIR`（默认 `./data`）里仍有三样东西
+不在数据库里，丢了就无法恢复：
+
+| 路径 | 内容 | 代码位置 |
+| --- | --- | --- |
+| `${DATA_DIR}/.encryption-key` | 32 字节主密钥，首次启动自动生成。`resources.secret`（模型 / 连接凭证、OAuth 令牌）与 `workspaces.secret` 都用它做 AES-256-GCM 加密——数据库备份里只有密文，没有这把密钥就解不开 | `server/store.ts` 的 `keyPath` |
+| `${DATA_DIR}/sessions/<workspaceId>/<sessionId>.jsonl` | 会话正文（对话条目、分支）。数据库的 `sessions` 行只记元数据和 `storagePath` | `server/studio/sessions.ts` 的 `sessionsFileSystem` |
+| `${DATA_DIR}/skills/<workspaceId>/<skillId>/…` | 上传的技能包文件。数据库里只有技能资源的元数据 | `server/skills.ts` |
+
+此外还有进程锁文件 `${DATA_DIR}/.server-lock`（见 §3「只能运行一个实例」）。因此：
+
+- 用 pg / mysql 时，`DATA_DIR` 同样必须挂在持久卷上（容器部署尤其注意：不能留在容器的可写层）。
+- 备份要**同时**覆盖数据库和整个 `DATA_DIR`（含 `.encryption-key`），并在同一个停机窗口里
+  做，保证两边一致；恢复时两边一起恢复。
+
 ## 2. 迁移
 
 启动时（`initDb()`，`server/db/data-source.ts`）自动执行 `source.runMigrations()`，不需要
@@ -80,6 +101,23 @@ esbuild 打包，glob 字符串在打包后找不到迁移文件所在目录）�
   约束可以裁决冲突"的场景使用，冲突方以 `isSerializationFailure()` 识别错误后由调用方
   重试。
 
+### 只能运行一个实例（pg / mysql 也一样）
+
+换成 pg / mysql 并不意味着可以多实例横向扩展：**同一个数据库只能连一个应用实例**。部署新版本
+时必须先停掉旧实例、再启动新实例，不能滚动发布或蓝绿并行（新旧实例哪怕只重叠几秒也不行）。原因：
+
+- **启动时会重置全库的运行状态**（`server/index.ts` 启动段）：把整个库里所有 `running` /
+  `awaiting_approval` 的运行标成 `interrupted`，所有 `executing` / `approved` /
+  `awaiting_approval` 的动作标成 `unknown`，并清空所有会话的 `activeRun`。它不区分是哪个实例
+  发起的运行——新实例一启动，旧实例上还在跑的运行就被判成中断。
+- **运行期的协调状态全在进程内存里**，其他实例看不见：待批审批的回调表
+  （`server/studio/approval.ts`）、并发上限计数 `harnessRuns` 与级联队列
+  （`server/studio/concurrency.ts`）、事件写入链 `emitChains`（`server/runtime.ts`）、
+  按 API Key 限流与登录失败计数（`server/auth.ts`）。两个实例各算各的：并发上限和限流形同
+  放大一倍，审批请求落到另一个实例上找不到等待方。
+- **`.server-lock` 只防同一个 `DATA_DIR`**：它是 `DATA_DIR` 里的一个 PID 文件，挡不住两台机器
+  （或两个挂载不同目录的容器）连同一个数据库。
+
 ## 4. 测试
 
 四条命令，脚本已内置各自需要的环境变量：
@@ -108,9 +146,16 @@ pg/mysql。
   `resource_versions.data`、`resources.data` 共 8 列。mysql 的 `TEXT` 只有 64KB 上限，
   这些列的内容（完整消息结构、运行快照等）可能超过，所以 mysql 下一律用 `longtext`；
   sqlite / postgres 下是普通 `text`，没有这个上限问题。
-- **所有 key 列（主键 / 唯一 / 外键 / 索引列）统一 `length: 255`**：mysql 的 `TEXT` 不能
-  做主键或唯一索引，必须是定长 `varchar(n)`；为了三方言用同一份 schema，sqlite / postgres
-  下这些列也一样是 `varchar(255)`。
-- **`Idempotency-Key` 请求头限长 255 个字符**（`server/api.ts`）：直接对应上面的 key 列
+- **key 列（主键 / 唯一 / 外键 / 索引列）只在 mysql 上是 `VARCHAR(255)`**：mysql 的 `TEXT`
+  不能做主键或唯一索引，必须是定长 `varchar(n)`。sqlite / postgres 下基线迁移建的是
+  `TEXT`（`1758000000000-Baseline.ts` 的 `KEY`），实体定义里的 `length: 255` 只是元数据，
+  不改变这两个方言的实际列类型，数据库本身不限长。
+- **`Idempotency-Key` 请求头限长 255 个字符**（`server/api.ts`）：直接对应上面 mysql 的 key 列
   长度上限，幂等表的 `key` 列存不下更长的值，超过会在应用层直接返回 400，而不是等数据库
-  报错。
+  报错（三方言统一按这个上限校验）。
+- **mysql 的字符集与排序规则取数据库默认值**：基线迁移建表时不指定 `CHARSET` / `COLLATE`，
+  表继承所在数据库的默认值。数据库必须是 `utf8mb4`（`utf8mb3` / `latin1` 存不下 emoji 等
+  4 字节字符，写入会报错或截断）。MySQL 8 的默认排序规则 `utf8mb4_0900_ai_ci` 对大小写和
+  重音不敏感，所以在 mysql 上所有 key 列的比较与唯一约束都不区分大小写：`Idempotency-Key`
+  `abc` 与 `ABC` 被当成同一个键，`users.email` 的唯一约束也不区分大小写；sqlite / postgres
+  上区分大小写。需要一致行为的，建库时自行指定 `utf8mb4_bin` 之类的排序规则。

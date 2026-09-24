@@ -139,9 +139,12 @@ PRIVATE_INTEGRATION_HOSTS=localhost,127.0.0.1
 
 运行数据保存在 `data/`（可通过 `DATA_DIR` 修改）：
 
-- `studio.sqlite` 及其 WAL 文件：账户、工作空间、Agent、会话、记忆、运行与操作记录（默认持久层；配置 `DATABASE_URL` 后改为连接 PostgreSQL 或 MySQL，此时本机不再生成这些文件，配置说明见 [docs/DATABASE.md](docs/DATABASE.md)）。
-- `.encryption-key`：本机生成的主密钥，用于 AES-256-GCM 加密模型和连接凭证。
+- `studio.sqlite` 及其 WAL 文件：账户、工作空间、Agent、会话元数据、记忆、运行与操作记录（默认持久层；配置 `DATABASE_URL` 后这些表数据改存 PostgreSQL 或 MySQL，本机不再生成 `studio.sqlite`，配置说明见 [docs/DATABASE.md](docs/DATABASE.md)）。
+- `.encryption-key`：本机生成的主密钥，用于 AES-256-GCM 加密模型和连接凭证（数据库里存的是密文）。
+- `sessions/`：按工作空间和会话 ID 保存的会话正文（`.jsonl`）。
 - `skills/`：按工作空间和技能 ID 保存的技能包文件。
+
+后三项在任何数据库配置下都存在本机 `DATA_DIR`：即使用了 PostgreSQL / MySQL，`DATA_DIR` 也必须放在持久存储上，备份要同时覆盖数据库与整个 `DATA_DIR`（含主密钥），详见 [docs/DATABASE.md](docs/DATABASE.md) §1。
 
 **先停止服务，再备份整个数据目录，包括主密钥。** 恢复时也恢复整个目录。主密钥丢失后，已保存的 API Key 无法解密。磁盘整体保护仍由你的操作系统负责；消息、提示词、工具输入输出并未全盘加密。启动时会自动执行数据库迁移；sqlite 下如果检测到待执行的迁移，会先用 `VACUUM INTO` 生成一份迁移前的完整备份（`studio.sqlite.pre-seq.bak`），详见 [docs/DATABASE.md](docs/DATABASE.md)。
 
@@ -183,7 +186,7 @@ Pi Core 负责模型与工具循环；本项目补上了工作空间、身份、
 
 已经具备的：API Key 与作用域、请求幂等、按 Key 限流、操作审计、资源版本与回滚、工具执行幂等账本、提示词缓存与重试、上下文摘要压缩、运行中插话。
 
-正式 SaaS 仍需要按业务补齐：你的 SSO / 租户身份映射、密钥托管、队列与独立 Worker、每租户 token 配额与熔断、持久化的跨实例锁、审计保留与导出策略、数据保留策略及监控。工作空间当前属于应用层隔离，不是进程或容器隔离。运行状态放在内存 `liveRuns`，重启会中断进行中的运行与待批审批。记忆使用文本和关键词检索；尚未实现向量库或 RAG 知识库。评测（数据集、回归对比）尚未实现。图片输入已有模型能力开关，但前端上传链路尚未接通。Pi Core 的 telemetry、跨会话搜索与 harness 内置工具集仍未接入。大量历史记录需要分页和上下文预算改进。
+正式 SaaS 仍需要按业务补齐：你的 SSO / 租户身份映射、密钥托管、队列与独立 Worker、每租户 token 配额与熔断、持久化的跨实例锁（当前无论 sqlite 还是 PostgreSQL / MySQL，同一个数据库都只能运行一个应用实例，发布时须先停旧实例再起新实例，原因见 [docs/DATABASE.md](docs/DATABASE.md) §3「只能运行一个实例」）、审计保留与导出策略、数据保留策略及监控。工作空间当前属于应用层隔离，不是进程或容器隔离。运行状态放在内存 `liveRuns`，重启会中断进行中的运行与待批审批。记忆使用文本和关键词检索；尚未实现向量库或 RAG 知识库。评测（数据集、回归对比）尚未实现。图片输入已有模型能力开关，但前端上传链路尚未接通。Pi Core 的 telemetry、跨会话搜索与 harness 内置工具集仍未接入。大量历史记录需要分页和上下文预算改进。
 
 架构说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。API 概览见 [docs/API.md](docs/API.md)。数据库配置与三方言细节见 [docs/DATABASE.md](docs/DATABASE.md)。
 

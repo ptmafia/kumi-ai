@@ -12,9 +12,8 @@ import { fileURLToPath } from "node:url";
 // Environment must be loaded before importing the database.
 if (existsSync(".env")) process.loadEnvFile(".env");
 const { handleApi } = await import("./api");
-const { dataDir, now } = await import("./store");
-const { initDb, closeDb, repo } = await import("./db/data-source.ts");
-const { In, IsNull, Not } = await import("typeorm");
+const { dataDir } = await import("./store");
+const { initDb, closeDb } = await import("./db/data-source.ts");
 const { drainHarnessRuns } = await import("./studio/concurrency");
 const { allEventsFlushed } = await import("./runtime");
 
@@ -34,21 +33,22 @@ if (existsSync(lock)) {
 }
 writeFileSync(lock, String(process.pid), { flag: "wx", mode: 0o600 });
 await initDb();
-// 实体常量必须在 initDb() 之后才解构（Global Constraints：buildEntities 在 initDb 内部才赋值）
-const { Runs, Actions, Sessions } = await import("./db/entities.ts");
-await repo(Runs).update(
-  { status: In(["running", "awaiting_approval"]) },
-  {
-    status: "interrupted",
-    error: "服务在上次运行期间退出；外部动作不会自动重试，请核实执行记录。",
-    finishedAt: now(),
-  },
-);
-await repo(Actions).update(
-  { status: In(["executing", "approved", "awaiting_approval"]) },
-  { status: "unknown", updatedAt: now() },
-);
-await repo(Sessions).update({ activeRun: Not(IsNull()) }, { activeRun: null });
+// 启动收尾（限制 A）：查出上次退出时还在跑的运行，保持"运行 → interrupted、未决
+// 动作 → unknown、清 activeRun"的原有语义，并在 server.listen 之前用 lane.abort()
+// 把这些会话 JSONL 里的陈旧操作落定——不重跑工具、不联系模型。整体有时间预算
+// （STARTUP_SETTLE_BUDGET_MS，默认 10 秒），逐会话 try/catch；没处理完的会话留着
+// sessions.needsResume，下次发消息时懒收尾。见 server/studio/recovery.ts。
+const { settleInterruptedRunsAtStartup } = await import("./studio/recovery");
+// 查询/标记这一步失败说明数据库本身有问题，与原先纯 SQL 清理失败时一样让启动失败；
+// 单个会话的落定失败在函数内部吞掉，不影响启动。
+const settled = await settleInterruptedRunsAtStartup();
+if (settled.settled + settled.failed + settled.pending > 0)
+  console.log(
+    `启动收尾：${settled.settled} 个会话已落定` +
+      (settled.failed ? `，${settled.failed} 个失败` : "") +
+      (settled.pending ? `，${settled.pending} 个超出预算` : "") +
+      (settled.failed || settled.pending ? "（将在下次发消息时再处理）" : ""),
+  );
 const production = process.argv.includes("--production");
 const vite = production
   ? null
@@ -131,12 +131,12 @@ let stopping = false;
  *
  * 所以如果这里照搬「发信号 → 立刻 exit」，对一个正在飞行中的工具调用（HTTP
  * 请求已发出、MCP 调用进行中）来说，和完全不发信号没有本质区别：lane 状态照样
- * 停在「调用已发出、无结果」，用户下次发消息触发 `resume()` 时那个工具会被
- * **重跑一遍**（docs/harness-switch-known-limitations.md 的限制 A）。
+ * 停在「调用已发出、无结果」，外部结果未知（docs/harness-switch-known-limitations.md
+ * 的限制 A）。下次启动时 settleInterruptedRunsAtStartup 会用 abort 落定它、不重跑，
+ * 但那次调用到底生效没有，仍然只能靠人去核实。
  *
- * `drainHarnessRuns` 做的就是发完信号之后**真的等**，最多等 SHUTDOWN_GRACE_MS。
- * 这一步才是真正降低限制 A 概率的部分——而限制 A 是这次迁移里唯一可能造成
- * 对外副作用（非幂等工具被重复触发）的问题。
+ * `drainHarnessRuns` 做的就是发完信号之后**真的等**，最多等 SHUTDOWN_GRACE_MS，
+ * 让能响应中止的工具在停机前自己落定，尽量不留下"结果未知"的调用。
  */
 const stop = async () => {
   if (stopping) return;
@@ -149,7 +149,7 @@ const stop = async () => {
       drained.settled
         ? `停机：${drained.total} 个在途运行已全部落定`
         : `停机：${drained.total} 个在途运行未能在 ${SHUTDOWN_GRACE_MS}ms 内落定，` +
-          `将强制退出——这些运行下次恢复时可能重跑最后一次工具调用`,
+          `将强制退出——这些运行最后一次工具调用的结果未知，下次启动时会标记为中断`,
     );
   }
   setTimeout(() => {

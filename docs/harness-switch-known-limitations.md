@@ -9,34 +9,68 @@ MCP 认证失败时密钥进服务器日志 → 824a861）。
 
 ---
 
-## A. 非幂等工具可能被重复触发
+## A. 非幂等工具可能被重复触发（收尾路径已修；模型自行重试待 A-2）
 
 **严重度：最高。这是本清单里唯一可能造成对外副作用的一条。**
 
 ### 机制
 
-不是幂等重放的判定不够严格，而是**根本没有重放去重这一层**。完整链条：
+原先这里写的是"`resume()` 继续驱动就意味着重新执行那个工具"——**机制写错了**。
+对照 pi-agent-core 源码（`node_modules/@earendil-works/pi-agent-core/dist/harness/runtime/`）
+核实后的完整链条：
 
-1. 服务器在某个工具执行到一半时终止（崩溃、重启、`--watch` 触发的热重启）
-2. 该 lane 的状态停在"工具调用已发出、结果未回"，并且这个状态是
-   **持久化在 JSONL 里的**，不是内存——所以重启并不会清除它
-3. 用户下次在这个会话发消息，`lane.accept()` 返回 `LaneBusy`
-4. `acceptPromptWithLaneBusyRecovery`（`server/studio/wiring.ts:220`）调用
-   `lane.resume()` 试图让陈旧操作落定
-5. `resume()` 的语义是"继续驱动这个操作"。对一个挂在未完成工具调用上的操作，
-   **继续驱动就意味着重新执行那个工具**
-6. 等待预算 `LANE_RESUME_TIMEOUT_MS`（20 秒）耗尽后我们放弃等待，但
-   **后台那次 `resume()` 不会因为我们 abort 而停止**（见 wiring.ts:207 的注释）
-   ——工具此时已经真的发出去了
-7. 用户看到超时报错，再点一次重发 → 回到第 3 步，工具再执行一次
+1. 服务器在某个工具执行到一半时终止（崩溃、`SIGKILL`、工具不响应中止信号被强杀）
+2. 该 lane 的状态停在"工具调用已发出、结果未回"（`effect_pending`），并且这个状态是
+   **持久化在 JSONL 里的**，重启不会清除它；此后 `lane.accept()` 返回 `LaneBusy`
+3. **恢复本身不会重跑工具**：工具的 `replay` 默认是 `"never"`（`drive/tools.js:338`），
+   恢复时只有调用与工具都标了 `"safe"` 才重跑（`:345-359`），否则合成一条
+   `isError` 的中断结果，文案是 "the external outcome is unknown"（`:7`、`:103-109`）。
+   本仓库没有任何工具设置 `replay`
+4. 重复执行来自**别处**：
+   - **`resume()` 继续驱动**（`lane.js:1014-1048`）：合成中断结果之后循环会**再发一轮
+     模型请求**，模型可能再次调用同一个工具——这是一次全新的真实执行。A-1 之前
+     `acceptPromptWithLaneBusyRecovery` 正是用 `resume()` 收尾的；探针
+     （`mcpCallCount` 1→2）测到的就是这一步，模型"爱重试"时次数还会继续涨
+   - **崩溃发生在等审批时**（调用还是 `planned`）：`resume()` 会从审批钩子重新开始，
+     `approval_required` 发在**旧** runId 上，前端只跟新运行，卡片看不见，卡满审批超时
+   - **用户的下一条消息**：模型看到"结果未知"，可能自己在新运行里重试同一个调用；
+     幂等键（`computeActionId(operationId, …)`）随运行变化，远端无法去重
 
-### 实测
+### 修复（A-1）
+
+- **收尾改用 `lane.abort()`**（`server/studio/recovery.ts` 的 `settleStaleOperation`）。
+  abort 把操作标成 `cancel_requested` 再驱动（`lane.js:1050-1085`），驱动器对它一律走
+  `reconcileOperation`（`drive.js:35-36`、`drive/reconcile.js:102-139`）：`effect_pending`
+  的调用落为中断结果、`planned` 的调用落为 "cancelled before completion"
+  （`drive/tools.js:372-381`、`:437-438`），**不需要工具定义、不联系模型**。所以收尾
+  阶段不会再有任何模型请求，也不会有看不见的审批卡片；毫秒级落定，原先 20 秒的
+  `LANE_RESUME_TIMEOUT_MS` 与"放弃等待后 resume 仍在后台跑"的问题一并删除
+- 收尾前从 `lane.watch().snapshot.operation.runningTools` 读出执行中被打断的调用，
+  陈旧运行的 `runs.error` 点名这些工具（"……的结果未知，系统不会自动重试"），并在
+  陈旧 runId 下记一条 `interrupted_effects` 事件
+- **启动时主动收尾**：`server/index.ts` 在 `server.listen` 之前调用
+  `settleInterruptedRunsAtStartup`——先查出 running / awaiting_approval 的运行所在会话、
+  标 `sessions.needsResume`，保持"运行 → interrupted、未决动作 → unknown"的原语义，
+  然后在时间预算内（`STARTUP_SETTLE_BUDGET_MS`，默认 10 秒）逐会话落定，逐会话
+  try/catch，坏 JSONL 不挡启动。没处理完的会话保留 `needsResume`，下次发消息时由
+  `driveStudioRun` 懒收尾（与启动收尾共用同一个进行中的 Promise）
+- 懒收尾发生在订阅事件**之前**，旧运行的工具事件不会出现在新运行的事件流里
+
+测试：`tests/studio-wiring.test.ts` 的"限制 A(a)/(a')/(b)/(c)/(d)"。
+
+### 剩余风险
+
+**用户下一条消息之后，模型可能自己重试**那个结果未知的调用（上面第 4 条的最后一种）。
+A-1 只保证"收尾"这一步不会重复执行；新运行里模型再次调用是一次正常的工具调用，
+不经过任何去重。由任务 A-2 处理（给模型可见的中断提示 + 对非幂等工具的重试强制审批）。
+
+### 实测（A-1 之前）
 
 探针复现：`mcpCallCount` 从 1 变成 2。
 
 - **并发**重发不会叠加：会话级互斥（`activeRun IS NULL`）在 `resume()` 开始等待
-  **之前**就同步占位，第二次请求被 409 直接拦住，不会在 20 秒窗口里堆积多个恢复尝试
-- **顺序**重发会叠加：等超时失败后再点，每一次都触发独立的 `resume()`，各自重跑一遍
+  **之前**就同步占位，第二次请求被 409 直接拦住
+- **顺序**重发会叠加：等超时失败后再点，每一次都触发独立的 `resume()`
 
 ### 影响面
 
@@ -81,10 +115,9 @@ MCP 认证失败时密钥进服务器日志 → 824a861）。
 
 ### 缓解
 
-目前没有自动缓解手段。彻底解决需要给陈旧操作单独标记 + 服务启动时主动扫描恢复
-（目前完全是被动的，只靠下一条用户消息触发），属于第 8 期的设计范围。
-
-眼下只能靠提示用户：**重发之前先确认上一次是不是其实已经生效了。**
+收尾路径的重复执行已由 A-1 修掉（见上）。剩下的"模型在下一条消息后自行重试"目前
+仍只能靠提示用户：**重发之前先确认上一次是不是其实已经生效了**——`runs.error` 现在会
+点名是哪个工具的结果未知。
 
 ### 与旧运行时的对比
 

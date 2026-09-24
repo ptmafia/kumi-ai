@@ -89,3 +89,45 @@ test("事务结束后，从事务体里漏出去的异步回调不再被视为�
   await late;   // 不应抛 "Transaction is not started" / QueryRunnerAlreadyReleased
   assert.equal(await exists("ws_late"), true);
 });
+
+// —— Ruling Y 第 1 条：TypeORM 隐式事务（save/remove 等）不能绕过 sqlite 锁 ——
+test("sqlite：tx() 之外的 save() 隐式事务被拒绝，并发 tx() 的写入完好", { skip: !!process.env.DATABASE_URL }, async () => {
+  const [saved, inTx] = await Promise.allSettled([
+    repo(Workspaces).save(ws("ws_implicit")),
+    tx(async () => { await repo(Workspaces).insert(ws("ws_tx_ok")); }),
+  ]);
+  assert.equal(saved.status, "rejected");
+  assert.match(String((saved as PromiseRejectedResult).reason), /tx\(\).*transaction: false/);
+  assert.equal(inTx.status, "fulfilled");
+  assert.equal(await exists("ws_tx_ok"), true, "并发 tx() 的写入不能被别人的隐式事务回滚");
+  assert.equal(await exists("ws_implicit"), false);
+});
+
+test("tx() 之外 save(row, { transaction: false }) 照常可用；tx() 里的 save() 也可用", async () => {
+  await repo(Workspaces).save(ws("ws_notx"), { transaction: false });
+  assert.equal(await exists("ws_notx"), true);
+  await tx(async () => { await repo(Workspaces).save(ws("ws_save_in_tx")); });
+  assert.equal(await exists("ws_save_in_tx"), true);
+});
+
+// —— Ruling Y 第 2 条：等锁看门狗 ——
+test("sqlite：等锁超过阈值时 console.error 一次，带等待方与持有方调用栈，不抛错", { skip: !!process.env.DATABASE_URL }, async (t) => {
+  const prev = process.env.DB_LOCK_WARN_MS;
+  process.env.DB_LOCK_WARN_MS = "30";
+  t.after(() => { if (prev === undefined) delete process.env.DB_LOCK_WARN_MS; else process.env.DB_LOCK_WARN_MS = prev; });
+  const errors: string[] = [];
+  t.mock.method(console, "error", (...a: unknown[]) => { errors.push(a.map(String).join(" ")); });
+  const g = gate();
+  const holding = tx(async () => { await repo(Workspaces).insert(ws("ws_hold")); await g.p; });
+  await new Promise((r) => setImmediate(r));
+  const waiting = repo(Workspaces).insert(ws("ws_wait"));
+  await new Promise((r) => setTimeout(r, 120));
+  g.open();
+  await holding; await waiting;
+  assert.equal(errors.length, 1, errors.join("\n---\n"));
+  assert.match(errors[0], /等待 sqlite 进程内锁已超过 30ms/);
+  assert.match(errors[0], /等待方：INSERT/);
+  assert.match(errors[0], /持有方（已持有 \d+ms）：tx\(\)/);
+  assert.match(errors[0], /tx\(\) 入口调用栈[\s\S]*db-tx\.test\.ts/, "持有方调用栈应指向发起 tx() 的位置");
+  assert.equal(await exists("ws_wait"), true);
+});

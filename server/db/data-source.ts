@@ -19,13 +19,48 @@ let initializing: Promise<DataSource> | null = null;
  * active 在事务落定后置 false：事务体里漏出去的 fire-and-forget 回调仍会继承
  * 这个 ctx，不能让它在事务结束后还被当成"事务内"（绕过锁、用已结束的 manager）。
  */
-type TxCtx = { manager: EntityManager | null; holdsSqliteLock: boolean; active: boolean };
+type TxCtx = { manager: EntityManager | null; holdsSqliteLock: boolean; active: boolean; isTx: boolean };
 const txContext = new AsyncLocalStorage<TxCtx>();
 
-/** sqlite 进程内互斥锁：一条 promise 链。尾巴吞掉 rejection，前一个失败不影响后一个。 */
+/**
+ * sqlite 进程内互斥锁：一条 promise 链。尾巴吞掉 rejection，前一个失败不影响后一个。
+ *
+ * 看门狗（Ruling Y 第 2 条）：等锁超过阈值（默认 5s，DB_LOCK_WARN_MS 可调，
+ * 仅供测试/排障）时 console.error 一次，打印等待方与当前持有方的调用栈，只记日志、
+ * 从不抛错。开销控制：
+ * - 持有方调用栈只在 tx() 入口采集（一个事务一个 Error 对象）；单条语句持有方只
+ *   记 SQL 文本，不采集栈——单条语句在 better-sqlite3 上是同步执行的，不会长时间
+ *   持锁，真正会卡住全站的只有事务体里 await 了外部操作的 tx()。
+ * - 等待方只在锁确实被占用时才采集调用栈、挂定时器；无竞争的语句零额外开销。
+ *   tx() 等待方复用入口处已有的 Error。Error 的 .stack 字符串到打印时才格式化。
+ */
+type LockHolder = { label: string; origin?: Error };
 let sqliteTail: Promise<unknown> = Promise.resolve();
-function withSqliteLock<T>(fn: () => Promise<T>): Promise<T> {
-  const run = sqliteTail.then(() => fn());
+let sqlitePending = 0;
+let sqliteHolder: (LockHolder & { since: number }) | null = null;
+const lockWarnMs = () => { const n = Number(process.env.DB_LOCK_WARN_MS); return n > 0 ? n : 5000; };
+function withSqliteLock<T>(fn: () => Promise<T>, who: LockHolder): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  if (sqlitePending > 0) {
+    const waiter = who.origin ?? new Error("sqlite 锁等待方");
+    const ms = lockWarnMs(), t0 = Date.now();
+    timer = setTimeout(() => {
+      const h = sqliteHolder;
+      console.error(
+        `[db] 等待 sqlite 进程内锁已超过 ${ms}ms（实际 ${Date.now() - t0}ms），疑似某个事务体在 await 非数据库操作。\n` +
+        `等待方：${who.label.slice(0, 200)}\n${waiter.stack}\n` +
+        (h ? `持有方（已持有 ${Date.now() - h.since}ms）：${h.label.slice(0, 200)}\n${h.origin?.stack ?? "（单条语句持有方不采集调用栈）"}`
+           : "持有方：（定时器触发时锁恰好空闲）"),
+      );
+    }, ms);
+    timer.unref?.();
+  }
+  sqlitePending++;
+  const run = sqliteTail.then(async () => {
+    if (timer) clearTimeout(timer);
+    sqliteHolder = { ...who, since: Date.now() };
+    try { return await fn(); } finally { sqliteHolder = null; sqlitePending--; }
+  });
   sqliteTail = run.then(() => undefined, () => undefined);
   return run;
 }
@@ -41,6 +76,14 @@ const liveCtx = () => { const c = txContext.getStore(); return c?.active ? c : u
  * 调用方处在持锁事务的 ALS 上下文里 → 直通；否则为这一条语句单独取锁。
  * 单条语句执行期间也进一个 holdsSqliteLock 的 ctx，防止 TypeORM 内部在 query()
  * 里再调 this.query()（如 loadTableRecords）时自己等自己。
+ *
+ * startTransaction 也要收口（Ruling Y 第 1 条）：TypeORM 会自己开隐式事务——
+ * save()/remove()/softRemove()（EntityPersistExecutor 在 !isTransactionActive 时
+ * startTransaction）、ds.transaction()/manager.transaction()、QueryBuilder 的
+ * useTransaction(true)。这些事务的 BEGIN/语句/COMMIT 各自单独取锁，别的 tx()
+ * 会插进中间、落进 SAVEPOINT 分支，最后被人家的 ROLLBACK 一起撤掉。所以不在
+ * tx() 持锁上下文里的 startTransaction 一律拒绝：要么用 tx()，要么显式
+ * { transaction: false }。
  */
 function installSqliteStatementLock(source: DataSource): void {
   const qr = source.createQueryRunner();
@@ -50,8 +93,18 @@ function installSqliteStatementLock(source: DataSource): void {
   qr.query = ((...args: Parameters<QueryRunner["query"]>) => {
     if (liveCtx()?.holdsSqliteLock) return original(...args);
     return withSqliteLock(() =>
-      txContext.run({ manager: null, holdsSqliteLock: true, active: true }, () => original(...args)));
+      txContext.run({ manager: null, holdsSqliteLock: true, active: true, isTx: false }, () => original(...args)),
+      { label: String(args[0]) });
   }) as QueryRunner["query"];
+  const originalStart = qr.startTransaction.bind(qr);
+  qr.startTransaction = async (...args: Parameters<QueryRunner["startTransaction"]>) => {
+    const c = liveCtx();
+    if (!(c?.isTx && c.holdsSqliteLock))
+      throw new Error(
+        "sqlite 下禁止在 tx() 之外开启事务（save/remove 等方法会隐式开事务）：请把调用放进 tx()，或显式传 { transaction: false }",
+      );
+    return originalStart(...args);
+  };
 }
 
 /**
@@ -184,6 +237,10 @@ export function repo<T extends ObjectLiteral>(schema: EntitySchema<T>): Reposito
  * - sqlite：整个事务持有进程内互斥锁，事务外的语句也排同一把锁（见
  *   installSqliteStatementLock），所以事务体内禁止 await 任何非数据库操作
  *   （Global Constraints）。pg/mysql：由数据库自身隔离级别兜底。
+ * - 事务体里的每一次数据库调用都必须 await。发出了却没 await 的调用：事务还没
+ *   结束时执行，就会被并进本事务（随它提交或回滚）；pg/mysql 下如果它在提交之后
+ *   才真正执行，还可能落到已释放的 queryRunner 上报错。
+ * - sqlite 下 tx() 之外不能开隐式事务（save/remove 等），见 installSqliteStatementLock。
  * check-then-act 仍须另行加固（spec §6.3、本计划 Task 9）。
  */
 export function tx<T>(fn: (m: EntityManager) => Promise<T>): Promise<T> {
@@ -192,12 +249,12 @@ export function tx<T>(fn: (m: EntityManager) => Promise<T>): Promise<T> {
   const source = getDataSource();
   const needLock = isSqlite(source) && !outer?.holdsSqliteLock;
   const run = () => {
-    const ctx: TxCtx = { manager: null, holdsSqliteLock: isSqlite(source), active: true };
+    const ctx: TxCtx = { manager: null, holdsSqliteLock: isSqlite(source), active: true, isTx: true };
     return txContext
       .run(ctx, () => source.transaction((m) => { ctx.manager = m; return fn(m); }))
       .finally(() => { ctx.active = false; });
   };
-  return needLock ? withSqliteLock(run) : run();
+  return needLock ? withSqliteLock(run, { label: "tx()", origin: new Error("tx() 入口调用栈") }) : run();
 }
 
 // 三方言的驱动错误形状不同，且 TypeORM 的 QueryFailedError 会把原始驱动错误包在

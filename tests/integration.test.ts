@@ -779,40 +779,49 @@ test("OpenAI-compatible adapter, tool approval, MCP discovery/call, skill refere
     all.some((r: any) => r.kind === "memory" && r.data.source === "agent"),
   );
 });
-test("cancellation ends run, expiry prevents approval, and transcript repair never re-executes tools", async () => {
+test("取消能打断正在输出的模型流", async () => {
+  // 与上一条互补：上一条的取消落在运行起步阶段，这一条等到流真的开始吐字
+  // （至少一条 text_delta 已落库）再取消，证明取消信号能打断在飞的生成，
+  // 而不是只在工具边界或起步阶段生效。
   const s = await sessionFor(demoAgent.id),
-    rid = await begin(s.id, "取消测试");
-  // 限制 H 把下面的终态断言放宽成了"cancelled 或 completed"，而那两个值覆盖了
-  // 除 failed 之外的几乎所有终态——也就是说，即使 cancel 端点返回 404/500 或者
-  // 什么都不做，那条断言照样会绿。所以这里必须单独守住"信号确实送达"这一层：
-  // 限制 H 说的是取消【不打断已在飞的文本流】，不是【取消接口可以不工作】。
-  // 将来 H 修好时，要收紧的是下面那条断言，这一条不受影响。
+    rid = await begin(s.id, "流中途取消");
+  const deltas = () =>
+    (
+      db
+        .prepare(
+          "SELECT count(*) AS n FROM events WHERE runId=? AND type='text_delta'",
+        )
+        .get(rid) as { n: number }
+    ).n;
+  for (let n = 0; n < 200 && deltas() === 0; n++)
+    await new Promise((r) => setTimeout(r, 10));
+  assert.ok(deltas() > 0, "流应当已开始输出");
   assert.equal(
     (await request("/runs/" + rid + "/cancel", "POST", {}, accountA, workspaceA))
       .status,
     200,
-    "取消接口本身必须成功——限制 H 只解释流为何不被打断，不豁免接口可用性",
   );
-  // ⚠️ 已知倒退，不是这条断言写松了——详见
-  // docs/harness-switch-known-limitations.md 的限制 H。
-  //
-  // 旧运行时的取消是 `controller.abort()`，AbortSignal 能【硬中断】正在进行的
-  // 模型流（demo provider 每个 chunk 都 signal.throwIfAborted()），所以这里原本
-  // 断言的是 "cancelled"。Harness 的 `lane.requestAbort()` 是【协作式】的：它把
-  // 操作标记成 cancel_requested，在下一个 gate 检查点才落定，【不会打断已经在飞
-  // 的那一次文本生成】。已实测确认 requestAbort 返回 ok=true（信号确实送达），
-  // 但单轮纯文本运行会一路跑完，最终落 completed。
-  //
-  // 对有工具调用的运行，取消在工具边界处生效（另一个会话用挂起 15 秒的工具
-  // fixture 端到端验证过，那里拿到的就是 cancelled）。
-  //
-  // 所以这里只断言"运行最终会落定"，不断言它被中止。修复方向是给模型流注入一条
-  // 我们自己的 AbortSignal，需要改 driveStudioRun → createHarness →
-  // createStudioModels 的签名链，属于独立任务，不在 Task 17 范围内。
-  assert.ok(
-    ["cancelled", "completed"].includes((await waitRun(rid)).status),
-    "取消后运行必须落定到终态",
+  const run = await waitRun(rid);
+  assert.equal(run.status, "cancelled");
+  assert.equal(run.error, "用户停止了运行");
+});
+test("cancellation ends run, expiry prevents approval, and transcript repair never re-executes tools", async () => {
+  const s = await sessionFor(demoAgent.id),
+    rid = await begin(s.id, "取消测试");
+  // 两层分开守：接口返回 200 是一层，运行真的落成 cancelled 是另一层。限制 H
+  // 期间第二层曾被放宽到"cancelled 或 completed"，那时只剩这一层证明取消接口
+  // 在工作；现在第二层已收紧，这一层依然保留——它们守的不是同一件事。
+  assert.equal(
+    (await request("/runs/" + rid + "/cancel", "POST", {}, accountA, workspaceA))
+      .status,
+    200,
+    "取消接口本身必须成功",
   );
+  // 这里曾因限制 H 放宽成"cancelled 或 completed"。H 的真正根因是竞态而不是
+  // "流上没有检查点"：begin 之后立刻 cancel，请求落在 lane 登记/accept 之前，
+  // cancelStudioRun 查不到 lane 就静默返回 ok，取消被整个丢掉。修复后早到的取消
+  // 会被记下、在 accept 前后补发，所以这里重新断言 cancelled。
+  assert.equal((await waitRun(rid)).status, "cancelled");
   const fixed = repairTranscript([
     {
       role: "assistant",

@@ -215,52 +215,53 @@ abort 并拒掉待审批。`index.ts` 对 `server/studio/` 下的任何东西**�
 
 ---
 
-## H. 取消对正在进行的模型流不生效
+## H. 早到的取消被静默丢弃（已修；原标题"取消对正在进行的模型流不生效"是误诊）
 
-点"停止"之后，如果这次运行正处在**模型输出文本**的过程中，它会把话说完才落定，
-状态是 `completed` 而不是 `cancelled`。
+### 原先的诊断是错的
 
-### 机制
+本条最初写的是"单轮纯文本生成中间没有 gate 检查点，所以取消要等整段输出结束"。
+**这个机制判断不成立**：`requestAbort` 在库内部会 `drive.signalAbort()`，直接 abort
+传给 `streamSimple` 的 `gate.signal`（`pi-agent-core` `lane.js` 的
+`requestOperationAbort` → `effect-gate.js` 的 `signalAbort`），provider 的 fetch 与
+demo provider 的逐 chunk `throwIfAborted()` 都接着这条信号。新增的用例
+"取消能打断正在输出的模型流"在修复前就是绿的——等到第一条 `text_delta` 落库后再
+取消，拿到的就是 `cancelled`。
 
-| | 旧运行时 | Harness |
+### 真正的根因：两个竞态窗口
+
+集成测试里的取消是 `begin` 之后**立刻**发出的，落在运行起步阶段：
+
+| 窗口 | 当时的状态 | 旧行为 |
 |---|---|---|
-| 取消手段 | `controller.abort()` | `lane.requestAbort()` |
-| 性质 | AbortSignal，**硬中断** | 标记 `cancel_requested`，**协作式** |
-| 生效时机 | 立即——provider 每个 chunk 都 `signal.throwIfAborted()` | 下一个 gate 检查点 |
+| ① lane 登记之前（`compileAllTools` / `createHarness` / `setModel` 期间） | `harnessRunLanes` 里查不到 | `cancelStudioRun` 什么都不做，返回 `{ok:true}` |
+| ② lane 已登记、`accept` 未落定 | lane 上还没有这个 operation | `requestAbort` 返回 mismatch，被 `.catch` 吞掉 |
 
-单轮纯文本生成中间**没有 gate 检查点**，所以中止请求要等整段输出结束才有机会落定，
-而那时运行已经正常完成了。
+两种情况接口都返回 200，运行却一路跑到 `completed`。**超时计时器有同样的问题**：
+超时恰好在窗口 ② 触发时同样被吞，那次运行就失去了时限保护。
 
-已实测确认 `requestAbort` 返回 `ok: true`——信号确实送达了，不是调用失败。
+### 修法
 
-### 影响范围
+- `harnessTopLevelRuns`：从 `runWithHarness` 登记到驱动 Promise 落定，比 lane 早。
+  `cancelStudioRun` 据此认出在途运行，**先记原因**，有 lane 才立即级联中止
+- `driveStudioRun` 在 accept 之前检查 `harnessCancelReasons`（原先只检查超时专用的
+  `timedOut` 标记，现合并），有原因就跳过 accept/drive，直接落 `cancelled`
+- accept 成功之后、drive 之前再检查一次，有原因就 **await** 补发 `requestAbort`——
+  drive 循环每一步开始前都检查 `cancel_requested` 标记，于是直接落定为 aborted
 
-- **有工具调用的运行不受影响**：工具边界就是检查点，取消在那里生效。另一个会话
-  用挂起 15 秒的工具 fixture 端到端验证过，拿到的是 `cancelled`。
-- **受影响的是单轮纯文本回复**。回复越长，"点了停止还在说"的观感越明显。
+### 测试覆盖
 
-### 修复方向
+- 集成测试的取消用例重新断言 `cancelled`（原先因 H 放宽成 `cancelled` 或 `completed`）；
+  "取消接口返回 200"那一层保持不变
+- 新增"流中途取消"用例，守住"信号能打断在飞的生成"
+- 靶向篡改：`cancelStudioRun` 退回只看 lane → 用例红；accept 前检查与 accept 后补发
+  **同时**去掉 → 用例红
 
-给模型流注入一条我们自己控制的 `AbortSignal`：每次运行建一个 `AbortController`，
-经 `driveStudioRun` → `createHarness` → `createStudioModels` 传下去，在包装
-`stream`/`streamSimple` 时与 Harness 自己的 signal 合并
-（`AbortSignal.any([...])`），`cancelStudioRun` 时 abort 它。
+> ⚠️ **两处检查单独去掉任意一处都不会变红**。它们互为兜底：对窗口 ① 的取消，
+> accept 后补发也能接住。只由 accept 后补发处理的窗口 ② 在集成测试里构造不出来
+> （那段只隔着几个 await），没有专门的测试守它。
 
-涉及三个文件的签名链，属于独立任务，**没有在 Task 17 里顺带做**——那次提交的范围
-是切换与删除，混进一个新能力会让回归面失控。
-
-### 测试如何守这条
-
-`tests/integration.test.ts` 的取消用例分两层守，**放宽的只有第二层**：
-
-| 层 | 断言 | 与 H 的关系 |
-|---|---|---|
-| 取消接口可用 | cancel 端点必须返回 200 | **不放宽**。H 解释的是流为何不被打断，不是接口可以不工作 |
-| 运行被中止 | 终态是 `cancelled` **或** `completed` | 因 H 放宽，并写明原因 |
-
-这两层必须分开:第二层的集合覆盖了除 `failed` 外几乎所有终态，如果第一层不单独守，
-cancel 端点返回 404 或者干脆不存在，用例照样跑绿。**H 修好之后要收紧的是第二层，
-第一层不受影响。**
+仍然存在的一条极窄窗口：取消恰好在 `lane.drive()` 已被调用、但库内部还没把这次
+drive 设为 active 的瞬间到达。这时是否会生效，取决于库内部命令的提交顺序，没有验证过。
 
 ---
 

@@ -127,6 +127,11 @@ const harnessRunLanes = new Map<string, AgentLane>();
  * 决定 runs.error 的文案——镜像旧运行时 LiveRun.cancelReason 的角色（见
  * server/runtime.ts 的 LiveRun 类型与 cancelRun/executeRun 里对它的读写）。 */
 const harnessCancelReasons = new Map<string, string>();
+/** 本进程里还在飞行的顶层运行 runId，从 runWithHarness 登记到驱动 Promise 落定。
+ * 比 harnessRunLanes 登记得早：lane 要等 compileAllTools/createHarness/setModel
+ * 都跑完才有，这段窗口里到达的取消只能靠这张表认出"是个在途的顶层运行"，先把
+ * 原因记进 harnessCancelReasons，由 driveStudioRun 在 accept 前后补发。 */
+const harnessTopLevelRuns = new Set<string>();
 
 /**
  * Task 17b 兜底——修复"工具执行中途崩溃后会话永久不可用"。
@@ -258,10 +263,13 @@ async function acceptPromptWithLaneBusyRecovery(
 export function cancelStudioRun(ctx: Context, runId: string) {
   const run = ownRun(ctx, runId);
   requireEdit(ctx);
-  const lane = harnessRunLanes.get(run.id);
-  if (lane) {
+  // 不能只看 harnessRunLanes：lane 登记之前到达的取消曾经在这里被静默丢弃——
+  // 接口照样返回 ok，运行却一路跑到 completed（这就是限制 H 的真正根因，不是
+  // "流上没有检查点"）。现在只要运行还在途就记下原因，lane 已在就立即级联中止，
+  // 还没有 lane 的由 driveStudioRun 读到原因后处理。
+  if (harnessTopLevelRuns.has(run.id)) {
     harnessCancelReasons.set(run.id, "用户停止了运行");
-    abortRunCascade(run.id);
+    if (harnessRunLanes.has(run.id)) abortRunCascade(run.id);
   }
   return { ok: true };
 }
@@ -363,9 +371,14 @@ export async function runWithHarness(
     );
   });
 
+  harnessTopLevelRuns.add(runId);
   const driving = driveStudioRun(ctx, runId, sessionId, agent, input).finally(
     () => {
       harnessRuns.delete(runId);
+      harnessTopLevelRuns.delete(runId);
+      // driveStudioRun 的 finally 已经删过一次；这里兜住在那之后、收尾落库期间
+      // 到达的取消重新写入的那一条，否则会永久留在表里。
+      harnessCancelReasons.delete(runId);
     },
   );
   harnessRuns.set(runId, driving);
@@ -441,7 +454,7 @@ async function driveStudioRun(
   //     使其带着 "aborted" outcome 落定（见下面 driven.value.outcome.status 的
   //     映射）。
   //   - 如果这时 lane 还没建好（compileAllTools/createHarness 阶段本身就卡住，
-  //     比如某个 MCP 资源不可达）：timedOut 标记会在拿到 lane 后被读到，直接跳过
+  //     比如某个 MCP 资源不可达）：harnessCancelReasons 里的原因会在拿到 lane 后被读到，直接跳过
   //     accept/drive（这时还没有 active operation 可以 requestAbort，发了也是
   //     no-op），避免再发起一整轮永远不会被外部信号打断的网络请求。这个分支下
   //     用户这一轮的输入不会被写进会话历史——可接受的取舍：能救回会话可用性，比
@@ -451,9 +464,7 @@ async function driveStudioRun(
   // 单独 requestAbort 在"卡在审批等待"或"卡在 call_agent 子运行"这两种状态下
   // 都不够，必须换成 abortRunCascade（见该函数与 approval.ts
   // forceRejectPendingApprovals 的注释）。
-  let timedOut = false;
   const timeoutTimer = setTimeout(() => {
-    timedOut = true;
     harnessCancelReasons.set(runId, "已达到运行时间上限");
     if (harnessRunLanes.has(runId)) abortRunCascade(runId);
   }, cfg.timeoutSeconds * 1000);
@@ -518,11 +529,12 @@ async function driveStudioRun(
         tc.labels.get(name) ?? name,
       );
 
-      if (timedOut) {
-        // 超时发生在拿到 lane 之前——见上面计时器回调的注释，此时还没有
-        // active operation 可以 requestAbort，直接跳过 accept/drive。
+      if (harnessCancelReasons.has(runId)) {
+        // 超时或用户停止发生在拿到 lane 之前——见上面计时器回调与
+        // cancelStudioRun 的注释，此时还没有 active operation 可以
+        // requestAbort，直接跳过 accept/drive。
         finalStatus = "cancelled";
-        finalError = harnessCancelReasons.get(runId) || "已达到运行时间上限";
+        finalError = harnessCancelReasons.get(runId)!;
       } else {
         // 前置项 1：operationId 必须与上面 runWithHarness 已经插入的 runs.id 完全
         // 一致，且必须用 accept+drive、不能用 lane.prompt()——它内部会自己生成一个
@@ -547,6 +559,13 @@ async function driveStudioRun(
                 "系统已尝试自动恢复但未成功。请稍后重试；如果反复出现，建议新建一个会话继续。"
               : `运行接受失败：${admission.error._tag}`;
         } else {
+          // lane 登记之后、accept 落定之前到达的取消：那时 lane 上还没有这个
+          // operation，requestAbort 返回 mismatch、什么也没中止。现在 operation
+          // 已存在，补发一次并等它提交——drive 每一步开始前都检查
+          // cancel_requested 标记，于是会直接落定为 aborted。必须 await：不等
+          // 的话 drive 可能先读到未标记的状态、进入生成，这一轮又会跑完。
+          if (harnessCancelReasons.has(runId))
+            await lane.requestAbort(runId, BACKGROUND_CONTEXT).catch(() => {});
           const driven = await lane.drive(
             { operationId: runId, waitForRetry: true },
             BACKGROUND_CONTEXT,

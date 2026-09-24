@@ -24,6 +24,8 @@ import {
   Sessions,
   Runs,
   ResourceVersions,
+  ApiKeys,
+  Audit,
 } from "./db/entities.ts";
 
 export { initDb };
@@ -389,12 +391,12 @@ const unpackKey = (row: any): ApiKeyRecord => ({
   name: row.name,
   role: row.role,
   agentIds: JSON.parse(row.agentIds || "[]"),
-  createdAt: row.createdAt,
-  lastUsedAt: row.lastUsedAt,
-  expiresAt: row.expiresAt,
-  revokedAt: row.revokedAt,
+  createdAt: Number(row.createdAt),
+  lastUsedAt: row.lastUsedAt === null ? null : Number(row.lastUsedAt),
+  expiresAt: row.expiresAt === null ? null : Number(row.expiresAt),
+  revokedAt: row.revokedAt === null ? null : Number(row.revokedAt),
 });
-export function createApiKey(
+export async function createApiKey(
   ctx: Context,
   name: string,
   role: "owner" | "editor" | "viewer",
@@ -403,102 +405,90 @@ export function createApiKey(
 ) {
   requireOwner(ctx);
   if (role === "owner") fail(400, "API Key 不能授予所有者权限");
-  for (const aid of agentIds) resource(ctx, aid, "agent");
+  for (const aid of agentIds) await resource(ctx, aid, "agent");
   const secret = "pi_" + randomBytes(32).toString("base64url");
   const rid = id("key");
-  db.prepare(
-    "INSERT INTO api_keys(id,workspaceId,userId,name,hash,role,agentIds,createdAt,lastUsedAt,expiresAt,revokedAt) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-  ).run(
-    rid,
-    ctx.workspaceId,
-    ctx.userId,
+  await repo(ApiKeys).insert({
+    id: rid,
+    workspaceId: ctx.workspaceId,
+    userId: ctx.userId,
     name,
-    sha(secret),
+    hash: sha(secret),
     role,
-    JSON.stringify(agentIds),
-    now(),
-    null,
+    agentIds: JSON.stringify(agentIds),
+    createdAt: now(),
+    lastUsedAt: null,
     expiresAt,
-    null,
-  );
-  return { key: secret, record: apiKey(ctx, rid) };
+    revokedAt: null,
+  });
+  return { key: secret, record: await apiKey(ctx, rid) };
 }
-export function apiKey(ctx: Context, rid: string): ApiKeyRecord {
-  const row = db
-    .prepare("SELECT * FROM api_keys WHERE id=? AND workspaceId=?")
-    .get(rid, ctx.workspaceId) as any;
+export async function apiKey(ctx: Context, rid: string): Promise<ApiKeyRecord> {
+  const row = await repo(ApiKeys).findOneBy({ id: rid, workspaceId: ctx.workspaceId });
   if (!row) fail(404, "API Key 不存在");
   return unpackKey(row);
 }
-export function apiKeys(ctx: Context): ApiKeyRecord[] {
+export async function apiKeys(ctx: Context): Promise<ApiKeyRecord[]> {
   requireOwner(ctx);
-  return (
-    db
-      .prepare(
-        "SELECT * FROM api_keys WHERE workspaceId=? ORDER BY createdAt DESC",
-      )
-      .all(ctx.workspaceId) as any[]
-  ).map(unpackKey);
+  const rows = await repo(ApiKeys).find({
+    where: { workspaceId: ctx.workspaceId },
+    order: { createdAt: "DESC" },
+  });
+  return rows.map(unpackKey);
 }
-export function revokeApiKey(ctx: Context, rid: string) {
+export async function revokeApiKey(ctx: Context, rid: string) {
   requireOwner(ctx);
-  apiKey(ctx, rid);
-  db.prepare(
-    "UPDATE api_keys SET revokedAt=? WHERE id=? AND workspaceId=?",
-  ).run(now(), rid, ctx.workspaceId);
+  await apiKey(ctx, rid);
+  await repo(ApiKeys).update({ id: rid, workspaceId: ctx.workspaceId }, { revokedAt: now() });
   return { ok: true };
 }
 /** Resolves a raw bearer token into a workspace context, or null when unknown. */
-export function contextForApiKey(token: string): Context | null {
-  const row = db
-    .prepare("SELECT * FROM api_keys WHERE hash=?")
-    .get(sha(token)) as any;
+export async function contextForApiKey(token: string): Promise<Context | null> {
+  const row = await repo(ApiKeys).findOneBy({ hash: sha(token) });
   if (!row) return null;
   if (row.revokedAt) return null;
-  if (row.expiresAt && row.expiresAt < now()) return null;
-  db.prepare("UPDATE api_keys SET lastUsedAt=? WHERE id=?").run(now(), row.id);
+  if (row.expiresAt && Number(row.expiresAt) < now()) return null;
+  await repo(ApiKeys).update({ id: row.id }, { lastUsedAt: now() });
   return {
     workspaceId: row.workspaceId,
     userId: row.userId,
-    role: row.role,
+    role: row.role as Context["role"],
     agentScope: JSON.parse(row.agentIds || "[]"),
     apiKeyId: row.id,
   };
 }
 
 /** Records an operator action. Never throws: an audit failure must not break the request. */
-export function audit(
+export async function audit(
   ctx: Context,
   action: string,
   target: string,
   detail: Record<string, any> = {},
-) {
+): Promise<void> {
+  // 与改造前一致：审计失败绝不打断请求。异步化后要捕获的是 rejected Promise，
+  // 所以必须 await 在 try 内，不能漏掉 await——否则 rejection 会逃逸成
+  // unhandledRejection 并可能终止进程。
   try {
-    db.prepare(
-      "INSERT INTO audit(id,workspaceId,userId,action,target,detail,createdAt) VALUES(?,?,?,?,?,?,?)",
-    ).run(
-      id("aud"),
-      ctx.workspaceId,
-      ctx.userId || `api-key:${ctx.apiKeyId || "unknown"}`,
-      action,
-      target,
-      JSON.stringify(detail),
-      now(),
-    );
+    await repo(Audit).insert({
+      id: id("aud"),
+      workspaceId: ctx.workspaceId,
+      userId: ctx.userId || `api-key:${ctx.apiKeyId || "unknown"}`,
+      action, target, detail: JSON.stringify(detail), createdAt: now(),
+    } as any);
   } catch {}
 }
-export function auditEntries(ctx: Context, limit = 100, before = 0) {
+export async function auditEntries(ctx: Context, limit = 100, before = 0) {
   requireOwner(ctx);
-  const rows = db
-    .prepare(
-      before
-        ? "SELECT * FROM audit WHERE workspaceId=? AND rowid<? ORDER BY rowid DESC LIMIT ?"
-        : "SELECT * FROM audit WHERE workspaceId=? ORDER BY rowid DESC LIMIT ?",
-    )
-    .all(
-      ...(before ? [ctx.workspaceId, before, limit] : [ctx.workspaceId, limit]),
-    ) as any[];
+  // 游标从 sqlite 专有的 rowid 换成 seq（spec §5.2）
+  const qb = repo(Audit).createQueryBuilder("a")
+    .where("a.workspaceId = :ws", { ws: ctx.workspaceId })
+    .orderBy("a.seq", "DESC")
+    .limit(limit);
+  if (before) qb.andWhere("a.seq < :before", { before });
+  const rows = await qb.getMany();
   return {
-    entries: rows.map((r) => ({ ...r, detail: JSON.parse(r.detail) })),
+    entries: rows.map((r) => ({
+      ...r, seq: Number(r.seq), createdAt: Number(r.createdAt), detail: JSON.parse(r.detail),
+    })),
   };
 }

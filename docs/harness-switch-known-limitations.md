@@ -249,7 +249,32 @@ abort 并拒掉待审批。`index.ts` 对 `server/studio/` 下的任何东西**�
 涉及三个文件的签名链，属于独立任务，**没有在 Task 17 里顺带做**——那次提交的范围
 是切换与删除，混进一个新能力会让回归面失控。
 
-`tests/integration.test.ts` 里对应的断言已如实放宽并写明原因，不假装通过。
+### 测试如何守这条
+
+`tests/integration.test.ts` 的取消用例分两层守，**放宽的只有第二层**：
+
+| 层 | 断言 | 与 H 的关系 |
+|---|---|---|
+| 取消接口可用 | cancel 端点必须返回 200 | **不放宽**。H 解释的是流为何不被打断，不是接口可以不工作 |
+| 运行被中止 | 终态是 `cancelled` **或** `completed` | 因 H 放宽，并写明原因 |
+
+这两层必须分开:第二层的集合覆盖了除 `failed` 外几乎所有终态，如果第一层不单独守，
+cancel 端点返回 404 或者干脆不存在，用例照样跑绿。**H 修好之后要收紧的是第二层，
+第一层不受影响。**
+
+---
+
+## I. 删除会话不删除对话正文（已修）
+
+迁移前 `messages.sessionId REFERENCES sessions(id) ON DELETE CASCADE`，删会话时数据库
+连带删消息。迁移后正文搬进 `data/sessions/<ws>/<sid>.jsonl`，而 `DELETE /api/sessions/:id`
+只执行 `DELETE FROM sessions`——**全仓库没有任何一处删除 JSONL 文件**。
+
+结果：用户删掉会话，完整对话记录永久留在磁盘上。**这是隐私问题，不只是占空间。**
+发现时本机就有 3 个孤儿 JSONL（sessions 表已无对应行）作为实证。
+
+已修：`78745bb`（`deleteSessionStorage` + DELETE 分支调用）。范围仅此一处——
+没有工作区删除端点，所以不存在"删工作区泄漏整个目录"的同类问题。
 
 ---
 

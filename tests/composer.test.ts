@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { composerMode, shouldSubmitOnKey } from "../src/features/conversation/composer.ts";
+import { composerMode, shouldSubmitOnKey } from "../src/features/conversation/composerMode.ts";
 import { Composer } from "../src/features/conversation/Composer.tsx";
 
 const base = { draft: "", running: false, sending: false, archived: false, canEdit: true };

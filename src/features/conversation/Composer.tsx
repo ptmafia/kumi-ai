@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
-import { COMPOSER_HINT, MAX_SEND, MAX_STEER, shouldSubmitOnKey, type ComposerMode } from "./composer";
+import { COMPOSER_HINT, MAX_SEND, MAX_STEER, shouldSubmitOnKey, type ComposerMode } from "./composerMode";
 
 type Props = {
   value: string;

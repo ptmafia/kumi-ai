@@ -13,10 +13,8 @@ import { detectArtifact } from "@/lib/artifact";
 import { ApprovalCard } from "./ApprovalCard";
 import { ArtifactCard } from "./ArtifactCard";
 import { ArtifactSplit, type OpenArtifact } from "./ArtifactSplit";
-// Composer.tsx 与 composer.ts 同目录只差大小写：不写扩展名时，大小写不敏感的文件系统（macOS）会把
-// "./Composer" 解析成 composer.ts（.ts 先于 .tsx 尝试），所以这两处必须写明扩展名
-import { Composer } from "./Composer.tsx";
-import { composerMode } from "./composer.ts";
+import { Composer } from "./Composer";
+import { composerMode } from "./composerMode";
 import { ConversationHeader } from "./ConversationHeader";
 import { AgentByline, AssistantText, Thinking, UserMessage } from "./Messages";
 import { buildTurns, stepArtifactIds } from "./model";

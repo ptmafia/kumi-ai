@@ -54,7 +54,7 @@ export function DropdownMenuCheckboxItem({ className, children, checked, ...prop
     >
       <span className="absolute left-2 flex size-3.5 items-center justify-center">
         <DropdownMenuPrimitive.ItemIndicator>
-          <Check className="size-4 text-accent-ink" />
+          <Check className="size-4 text-ink" />
         </DropdownMenuPrimitive.ItemIndicator>
       </span>
       {children}

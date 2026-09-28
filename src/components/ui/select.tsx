@@ -82,7 +82,7 @@ export function SelectItem({ className, children, ...props }: React.ComponentPro
     >
       <span className="absolute right-2 flex size-3.5 items-center justify-center">
         <SelectPrimitive.ItemIndicator>
-          <Check className="size-4 text-accent-ink" />
+          <Check className="size-4 text-ink" />
         </SelectPrimitive.ItemIndicator>
       </span>
       <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>

@@ -69,8 +69,21 @@
   margin: 0 0 10px;
   padding-left: 22px;
 }
+/* Tailwind preflight 把列表的 list-style 设成了 none，这里恢复序号与圆点 */
+.prose-chat ul {
+  list-style: disc;
+}
+.prose-chat ol {
+  list-style: decimal;
+}
+.prose-chat ul ul {
+  list-style: circle;
+}
 .prose-chat li {
   margin: 2px 0;
+}
+.prose-chat li::marker {
+  color: var(--ink-3);
 }
 .prose-chat a {
   color: var(--accent-ink);

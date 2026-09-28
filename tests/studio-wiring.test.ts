@@ -2523,6 +2523,7 @@ async function crashedRetryScene(
     approval?: boolean;
     annotations?: Record<string, unknown>;
     autoApproveTool?: boolean;
+    approvalTimeoutSeconds?: number;
   } = {},
 ) {
   const toolName = "a2_" + label.replace(/-/g, "_");
@@ -2534,7 +2535,7 @@ async function crashedRetryScene(
   const agent = await makeAgent(provider.id, {
     mcpIds: [mcpResource.id],
     timeoutSeconds: 30,
-    approvalTimeoutSeconds: 10,
+    approvalTimeoutSeconds: opts.approvalTimeoutSeconds ?? 10,
     autoApprove: opts.autoApproveTool ? [compiledName] : [],
   });
   const sessionId = await makeSession(agent.id, label);
@@ -2697,4 +2698,74 @@ test("限制 A-2：工具幂等性分类——内置读/记忆工具幂等，cre
     assert.equal(toolIsIdempotent(tc, n), false, n);
   }
   assert.equal(toolIsIdempotent(tc, "tool_never_compiled"), false, "未登记的工具按非幂等处理");
+});
+
+test("限制 A-2(e)：abort 已提交、写库前进程死掉——中断记录不丢，同参数重调仍被守卫拦下", async () => {
+  const { settleStaleOperation, recoveryTestHooks } = await import("../server/studio/recovery");
+  const s = await crashedRetryScene("a2-die-after-abort");
+  try {
+    recoveryTestHooks.afterAbort = () => {
+      throw new Error("模拟进程在 abort 之后、写库之前死掉");
+    };
+    await assert.rejects(settleStaleOperation(ctx, s.sessionId, s.agent), /模拟进程/);
+    recoveryTestHooks.afterAbort = undefined;
+
+    const [effect] = await findRows("interrupted_effects", { sessionId: s.sessionId });
+    assert.ok(effect, "中断记录必须在 abort 之前落库");
+    assert.equal(effect.tool, s.compiledName);
+
+    const r = await runWithHarness(ctx, s.agent.id, s.sessionId, "请调用一次工具（再试一次）");
+    const pendingAction = await waitForAwaitingApproval(r.runId, 8000);
+    assert.equal((await retryApprovalOf(r.runId))?.reason, "retry_after_interrupt");
+    assert.equal(s.mcp.callCount(), 1);
+    await decideStudioAction(ctx, pendingAction.id, false, "");
+    const row = await waitForRunSettled(r.runId, 15000);
+    assert.equal(row.status, "completed", JSON.stringify(row));
+    assert.equal(s.mcp.callCount(), 1);
+    assert.equal((await findRows("interrupted_effects", { sessionId: s.sessionId })).length, 1);
+  } finally {
+    recoveryTestHooks.afterAbort = undefined;
+    await s.mcp.close();
+    await s.chat.close();
+  }
+});
+
+test("限制 A-2(f)：审批超时不算确认——记录保留，下一次同参数调用仍被拦", async () => {
+  const s = await crashedRetryScene("a2-timeout", { approvalTimeoutSeconds: 1 });
+  try {
+    const r = await runWithHarness(ctx, s.agent.id, s.sessionId, "请调用一次工具（超时）");
+    await waitForAwaitingApproval(r.runId, 8000);
+    const row = await waitForRunSettled(r.runId, 15000);
+    assert.equal(row.status, "completed", JSON.stringify(row));
+    assert.equal(s.mcp.callCount(), 1, "超时按拒绝处理，不执行");
+    const [effect] = await findRows("interrupted_effects", { sessionId: s.sessionId });
+    assert.equal(effect.acknowledgedAt, null, "超时不是人的决定，不确认记录");
+
+    const r2 = await runWithHarness(ctx, s.agent.id, s.sessionId, "请调用一次工具（再来）");
+    const pendingAction = await waitForAwaitingApproval(r2.runId, 8000);
+    assert.equal((await retryApprovalOf(r2.runId))?.reason, "retry_after_interrupt");
+    await decideStudioAction(ctx, pendingAction.id, false, "");
+    await waitForRunSettled(r2.runId, 15000);
+    assert.equal(s.mcp.callCount(), 1);
+  } finally {
+    await s.mcp.close();
+    await s.chat.close();
+  }
+});
+
+test("限制 A-2(g)：运行被终止时的强制拒绝（forceRejectPendingApprovals）不算确认——记录保留", async () => {
+  const { forceRejectPendingApprovals } = await import("../server/studio/approval");
+  const s = await crashedRetryScene("a2-forcereject");
+  try {
+    const r = await runWithHarness(ctx, s.agent.id, s.sessionId, "请调用一次工具（被终止）");
+    await waitForAwaitingApproval(r.runId, 8000);
+    assert.equal(forceRejectPendingApprovals(r.runId, "运行已终止"), 1);
+    await waitForRunSettled(r.runId, 15000);
+    assert.equal(s.mcp.callCount(), 1);
+    const [effect] = await findRows("interrupted_effects", { sessionId: s.sessionId });
+    assert.equal(effect.acknowledgedAt, null, "强制拒绝不是人的决定，不确认记录");
+  } finally {
+    await s.mcp.close();
+    await s.chat.close();
+  }
 });

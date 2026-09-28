@@ -34,6 +34,9 @@ import { argsHashOf } from "./approval";
 import { staticToolIdempotency } from "./tools";
 import type { AgentConfig, Resource } from "../../shared/types";
 
+/** 仅供测试注入故障的钩子；生产代码从不设置。 */
+export const recoveryTestHooks: { afterAbort?: () => void | Promise<void> } = {};
+
 export type InterruptedTool = {
   toolName: string;
   label?: string;
@@ -153,10 +156,25 @@ async function doSettle(
     } finally {
       watch.unsubscribe();
     }
+    // 标签来自陈旧运行自己的 tool_started 事件（events.ts 记的是人类可读名）；
+    // 同进程内这些事件可能还在排队，先等它们落库。
+    await fillLabels(staleRunId, interrupted);
+    // 中断记录必须在 abort **之前**单独落库：abort 一旦提交，lane 就空闲了，之后
+    // 进程若在下面的状态更新之前死掉，下一次收尾看不到陈旧操作、interrupted 为空，
+    // 记录就永远补不回来，同参数重调也就不会被守卫拦下。先写再 abort：abort 失败时
+    // 操作仍是陈旧的，下次收尾会再算出同样的行——id 由 staleRunId + toolCallId 决定，
+    // effectRowsToInsert 滤掉已存在的，不会重复。
+    const effects = await effectRowsToInsert(ctx, sessionId, interrupted);
+    if (effects.length)
+      await transaction(async () => {
+        await repo(InterruptedEffects).insert(effects);
+      });
     const aborted = await lane.abort(BACKGROUND_CONTEXT);
     // NoActiveOperation：inspect 与 abort 之间别人已经落定了它，结果一样。
     if (!aborted.ok && aborted.error._tag !== "NoActiveOperation")
       throw new Error(`落定陈旧操作失败：${aborted.error._tag}`);
+    // 仅供测试：模拟"abort 已提交、进程在后续写库之前死掉"。
+    await recoveryTestHooks.afterAbort?.();
     if (aborted.ok) {
       // lane 此刻空闲（abort 已落定），在下一次 prompt 之前给模型留一条说明。
       await appendRetryNotice(lane, sessionId, interrupted);
@@ -178,26 +196,6 @@ async function doSettle(
     : null;
 
   if (runRow) {
-    // 标签来自陈旧运行自己的 tool_started 事件（events.ts 记的是人类可读名）；
-    // 同进程内这些事件可能还在排队，先等它们落库。
-    await eventsFlushed(runRow.id);
-    const started = await repo(Events).find({
-      where: { runId: runRow.id, type: "tool_started" },
-      select: { data: true },
-    });
-    const labels = new Map<string, string>();
-    for (const e of started) {
-      try {
-        const d = JSON.parse(e.data);
-        if (d?.callId && d?.name) labels.set(d.callId, d.name);
-      } catch {
-        /* 坏事件不影响收尾 */
-      }
-    }
-    for (const t of interrupted) {
-      const label = labels.get(t.toolCallId);
-      if (label) t.label = label;
-    }
     // 只在等审批的调用：懒收尾时还是 awaiting_approval；经过启动清理的已经是
     // expired（原因 NOT_EXECUTED_REASON）。两者都确定没有执行。
     const notExecuted = await repo(Actions).find({
@@ -214,9 +212,7 @@ async function doSettle(
     );
     // 与启动清理同一套语义：运行 → interrupted；等审批的动作 → expired（未执行），
     // 已批准/执行中的动作 → unknown（可能已经生效）。
-    const effects = await effectRowsToInsert(ctx, sessionId, interrupted);
     await transaction(async () => {
-      if (effects.length) await repo(InterruptedEffects).insert(effects);
       await repo(Runs).update(
         { id: runRow.id, status: In(RUNNING_STATUSES) },
         { status: "interrupted", finishedAt: now() },
@@ -251,19 +247,36 @@ async function doSettle(
     });
     await eventsFlushed(runRow.id);
   } else {
-    // 没有 runs 行（生产里不会发生：陈旧 operationId 就是 runs.id）也照样记下中断
-    // 调用——守卫只看会话、工具与参数，不依赖 runs 行。
-    const effects = await effectRowsToInsert(ctx, sessionId, interrupted);
-    await transaction(async () => {
-      if (effects.length) await repo(InterruptedEffects).insert(effects);
-      await repo(Sessions).update(
-        { id: sessionId, workspaceId: ctx.workspaceId },
-        { needsResume: false },
-      );
-    });
+    await repo(Sessions).update(
+      { id: sessionId, workspaceId: ctx.workspaceId },
+      { needsResume: false },
+    );
   }
 
   return { settled, staleRunId, interrupted, droppedQueued };
+}
+
+/** 从陈旧运行的 tool_started 事件补上人类可读标签（没有事件时保持工具名）。 */
+async function fillLabels(staleRunId: string, interrupted: InterruptedTool[]) {
+  if (!interrupted.length) return;
+  await eventsFlushed(staleRunId);
+  const started = await repo(Events).find({
+    where: { runId: staleRunId, type: "tool_started" },
+    select: { data: true },
+  });
+  const labels = new Map<string, string>();
+  for (const e of started) {
+    try {
+      const d = JSON.parse(e.data);
+      if (d?.callId && d?.name) labels.set(d.callId, d.name);
+    } catch {
+      /* 坏事件不影响收尾 */
+    }
+  }
+  for (const t of interrupted) {
+    const label = labels.get(t.toolCallId);
+    if (label) t.label = label;
+  }
 }
 
 /** 需要留作守卫依据的中断调用：明确幂等的内置工具（load_skill、search_memory、
@@ -325,9 +338,11 @@ async function appendRetryNotice(
   if (!guarded.length) return;
   // label 此时还没从事件里补上，用工具名（模型认识的正是工具名）。
   const names = [...new Set(guarded.map((t) => t.toolName))].map((x) => `「${x}」`).join("、");
+  // 措辞是有条件的：tool_* / mcp_* 在这里还分不出是否幂等（调用时才判定），
+  // 列出的工具里可能有只读的。
   const text =
-    `[系统说明] 上一次运行在执行工具${names}时服务中断，这些调用的结果未知` +
-    "（可能已经生效，也可能没有）。不要自动重试它们；如果需要再次执行，先向用户说明情况并征得确认。";
+    `[系统说明] 上一次运行在执行工具${names}时服务中断，结果未知（可能已经生效，也可能没有）。` +
+    "如需再次执行其中有副作用的操作，先向用户说明情况并征得确认，不要自动重试。";
   try {
     await lane.appendMessage(
       {
@@ -387,7 +402,7 @@ export async function announceInterruptedEffects(
     droppedQueued: 0,
     message:
       `上次运行执行${labels}时服务中断，结果未知。` +
-      "如果这次又要以同样的参数执行，会先请你确认。",
+      "如再次以同样的参数调用其中有副作用的工具，会先请你确认。",
   });
 }
 

@@ -38,3 +38,19 @@ export function resolveDbConfig(env: NodeJS.ProcessEnv = process.env): DbConfig 
 export function preSeqBackupPath(database: string): string {
   return `${database}.pre-seq.bak`;
 }
+
+/**
+ * 迁移前备份的路径，按**待跑迁移**决定（A-2 审查第一轮裁定）：一次迁移一份快照，
+ * 后来的迁移永远不覆盖前一次迁移留下的备份。
+ *   - MessageAuditSeq 在待跑之列：沿用 preSeqBackupPath（与既有文档/测试兼容）；
+ *   - 否则：`${database}.pre-<时间戳>-<迁移名>.bak`，取第一个待跑迁移。
+ * 迁移类名形如 `InterruptedEffects1758000002000`，这里还原成文件名习惯的
+ * `1758000002000-InterruptedEffects`。同一迁移重试时目标相同，由调用方原子替换。
+ */
+export function migrationBackupPath(database: string, pendingMigrationNames: string[]): string {
+  if (pendingMigrationNames.includes("MessageAuditSeq1758000001000")) return preSeqBackupPath(database);
+  const first = pendingMigrationNames[0] ?? "unknown";
+  const m = /^(.*?)(\d+)$/.exec(first);
+  const tag = m ? `${m[2]}-${m[1]}` : first;
+  return `${database}.pre-${tag}.bak`;
+}

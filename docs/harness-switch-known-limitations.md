@@ -69,7 +69,7 @@ A-1 之后剩下的是上面第 4 条的最后一种：用户发下一条消息�
 
 - **中断记录落库**：新表 `interrupted_effects`（迁移
   `server/db/migrations/1758000002000-InterruptedEffects.ts`，三方言）。
-  `settleStaleOperation` 在与状态更新同一个 `tx()` 里，为每个执行中被打断的调用写一行
+  `settleStaleOperation` 在 **`lane.abort` 之前**用单独的 `tx()` 为每个执行中被打断的调用写一行
   （工具名、参数的稳定哈希 `argsHashOf`、陈旧 runId、toolCallId）。明确幂等的内置
   工具不记；`tool_*` / `mcp_*` 收尾时不知道配置与 annotations，一律记下，由调用时判断
 - **工具幂等性分类**（`server/studio/tools.ts`，与 `approvalPolicy` 同处登记到
@@ -86,7 +86,7 @@ A-1 之后剩下的是上面第 4 条的最后一种：用户发下一条消息�
   的重调仍会问
 - **给模型的说明**：abort 落定后 lane 空闲，`lane.appendMessage`（`lane.js:1487-1520`，
   `state.operation === null` 时直接提交）追加一条 `role:"custom", display:false` 的消息
-  （"……结果未知，不要自动重试，先向用户说明并征得确认"）。Core 的 `convertToLlm`
+  （"……结果未知。如需再次执行其中有副作用的操作，先向用户说明情况并征得确认"——措辞有条件，因为 `tool_*` / `mcp_*` 要到调用时才分得出是否幂等）。Core 的 `convertToLlm`
   （`harness/messages.js:57-73`）把它作为 user 消息送给模型；会话详情接口与事件映射
   不展示 `display:false` 的消息。写入失败只记日志，守卫才是真正的防线
 - **前端**：陈旧 runId 上的 `interrupted_effects` 前端看不见（它只跟当前运行，启动
@@ -109,8 +109,9 @@ A-1 之后剩下的是上面第 4 条的最后一种：用户发下一条消息�
   不会被拦
 - **记录不会过期**：模型一直不重调，记录就一直在（守卫一直有效）；只有人对一次重调
   做出决定才会确认它
-- 收尾时 abort 成功、写库前进程又崩溃：这一次的中断记录（与 `runs.error`）会丢，
-  下次收尾 lane 已空闲、无从补记
+- 收尾时 abort 成功、写库前进程又崩溃：中断记录**不会**丢——它在 abort 之前单独落库
+  （id 由陈旧 runId + toolCallId 决定，重复收尾不重复写）；但陈旧运行的 `runs.error`
+  与动作状态更新在 abort 之后，这种情况下仍停在启动清理写的通用文案
 
 ### 实测（A-1 之前）
 

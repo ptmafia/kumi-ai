@@ -69,8 +69,15 @@ esbuild 打包，glob 字符串在打包后找不到迁移文件所在目录）�
 前库文件还不存在）同样不备份——没有可丢的数据，留一份空库备份只会让人误以为那是可用的备份。
 备份文件与库文件一样收紧为 `0600`（它是库的完整副本，含加密后的 secret）。
 
-备份用 `VACUUM INTO`（不是简单复制文件）快照到 `${database}.pre-seq.bak`
-（`server/db/config.ts` 的 `preSeqBackupPath`），过程：先 `VACUUM INTO` 到同目录下的
+备份路径按**待跑的迁移**决定（`server/db/config.ts` 的 `migrationBackupPath`），一次迁移
+一份快照，后来的迁移**永远不覆盖**前一次迁移留下的备份：
+
+- 待跑迁移里有 `1758000001000-MessageAuditSeq`：`${database}.pre-seq.bak`（沿用原路径）；
+- 否则取第一个待跑迁移：`${database}.pre-<时间戳>-<迁移名>.bak`，例如
+  `studio.sqlite.pre-1758000002000-InterruptedEffects.bak`。
+
+同一个迁移重试（上次备份成功、迁移本身失败）时目标文件相同，按下面的方式原子替换。
+备份用 `VACUUM INTO`（不是简单复制文件）做快照，过程：先 `VACUUM INTO` 到同目录下的
 `<备份路径>.tmp`，成功后 `renameSync` 原地替换为最终备份文件——同一文件系统内的 rename
 是原子操作，`VACUUM INTO` 半路失败或进程被杀掉，旧备份都不会丢，不会出现两头都没有效备份
 的中间状态。`VACUUM INTO` 本身是内部一致的完整快照，含 WAL 里已提交但未 checkpoint 的
@@ -78,8 +85,10 @@ esbuild 打包，glob 字符串在打包后找不到迁移文件所在目录）�
 没有备份的前提下改库。
 
 升级一个较老版本的存量 sqlite 库时，预期看到：启动日志里迁移执行、库同目录下出现
-`studio.sqlite.pre-seq.bak`、`messages` / `audit` 表多出 `seq` 列。之后重启（迁移已跑过）
-不会再生成新的备份文件。
+`studio.sqlite.pre-seq.bak`、`messages` / `audit` 表多出 `seq` 列。已经跑过 seq 迁移的库
+升级到带 `interrupted_effects` 的版本时，`pre-seq.bak` 保持原样，另外出现
+`studio.sqlite.pre-1758000002000-InterruptedEffects.bak`。之后重启（迁移已跑过）不会再生成
+新的备份文件。备份文件不会自动清理，确认升级无误后可以自行删除旧的。
 
 ## 3. 并发与锁语义
 

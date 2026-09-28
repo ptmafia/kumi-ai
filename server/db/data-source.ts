@@ -4,7 +4,7 @@ import { DataSource, type EntityManager, type EntitySchema, type ObjectLiteral,
   type QueryRunner, type Repository } from "typeorm";
 import { mkdirSync, chmodSync, existsSync, rmSync, renameSync } from "node:fs";
 import { dirname } from "node:path";
-import { resolveDbConfig, preSeqBackupPath } from "./config.ts";
+import { resolveDbConfig, migrationBackupPath } from "./config.ts";
 import { buildEntities } from "./entities.ts";
 import { Baseline1758000000000 } from "./migrations/1758000000000-Baseline.ts";
 import { MessageAuditSeq1758000001000 } from "./migrations/1758000001000-MessageAuditSeq.ts";
@@ -160,8 +160,12 @@ export async function initDb(opts: { dropSchema?: boolean } = {}): Promise<DataS
         // 开着只读事务时 wal_checkpoint(TRUNCATE) 卡住/拒绝启动，见 finding 1）。
         // VACUUM INTO 不能在事务里跑，这里在 runMigrations() 之前、还没有打开
         // 事务时执行；没有待跑迁移的库完全跳过，既不备份也不 checkpoint。
-        if (sqliteFileExisted && (await source.showMigrations())) {
-          const bak = preSeqBackupPath(cfg.database);
+        const pending = sqliteFileExisted ? await pendingMigrationNames(source) : [];
+        if (pending.length) {
+          // 备份路径跟着待跑迁移走（config.ts 的 migrationBackupPath）：一次迁移一份
+          // 快照，后来的迁移不覆盖前一次迁移的备份；同一迁移重试时目标相同，走下面
+          // 同一套 tmp + rename 原子替换。
+          const bak = migrationBackupPath(cfg.database, pending);
           // 备份轮换必须是原子的（2026-09-24 review round 2, finding 1）：
           // 先 VACUUM INTO 到同目录下的临时文件，只有整个 VACUUM INTO 成功了
           // 才 renameSync 原地替换旧备份——同一文件系统内的 rename 是原子操作，
@@ -325,4 +329,21 @@ export function isSerializationFailure(e: unknown): boolean {
   const code = String(x.code ?? x.driverError?.code ?? "");
   if (code === "40001" || code === "40P01" || code === "ER_LOCK_DEADLOCK") return true;
   return Number(x.errno ?? x.driverError?.errno) === 1213;
+}
+
+/**
+ * 尚未执行的迁移类名（按注册顺序）。与 showMigrations() 同一判据——对照 TypeORM 的
+ * `migrations` 记录表——但要名字，好决定备份写到哪个文件。记录表还不存在（存量库
+ * 第一次跑迁移）时全部待跑。只在 sqlite 分支里调用。
+ */
+async function pendingMigrationNames(source: DataSource): Promise<string[]> {
+  const table = source.options.migrationsTableName || "migrations";
+  const exists = (await source.query(
+    "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
+    [table],
+  )).length > 0;
+  const done = new Set<string>(
+    exists ? (await source.query(`SELECT name FROM "${table}"`)).map((r: any) => r.name) : [],
+  );
+  return source.migrations.map((m) => m.name ?? m.constructor.name).filter((n) => !done.has(n));
 }

@@ -1,0 +1,130 @@
+import { useState } from "react";
+import { Check, ChevronsUpDown, Plus, Settings } from "lucide-react";
+import { toast } from "sonner";
+import { post, setWorkspace } from "@/api";
+import type { Bootstrap } from "../../shared/types";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
+import { ROLE_LABEL } from "./permissions";
+import { go } from "./useRoute";
+
+function WorkspaceTile({ name, current }: { name: string; current?: boolean }) {
+  return (
+    <span
+      aria-hidden
+      className={
+        "inline-flex size-[22px] shrink-0 items-center justify-center rounded-[6px] text-caption font-semibold " +
+        (current ? "bg-ink text-ink-inverse" : "bg-neutral-bg text-neutral-fg")
+      }
+    >
+      {name.slice(0, 1)}
+    </span>
+  );
+}
+
+export function WorkspaceMenu({ data, refresh }: { data: Bootstrap; refresh: () => Promise<void> }) {
+  const [creating, setCreating] = useState(false);
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const switchTo = async (id: string) => {
+    if (id === data.workspace.id) return;
+    setWorkspace(id);
+    try {
+      await refresh();
+      go({ name: "home" });
+    } catch (e) {
+      toast.error(`切换工作空间失败：${(e as Error).message}，请重试或刷新页面。`);
+    }
+  };
+
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left outline-none transition-colors hover:bg-selected/60 focus-visible:shadow-focus data-[state=open]:bg-selected"
+          >
+            <WorkspaceTile name={data.workspace.name} current />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-ui font-medium text-ink">{data.workspace.name}</span>
+              <span className="block text-micro text-ink-3">{ROLE_LABEL[data.workspace.role]}</span>
+            </span>
+            <ChevronsUpDown className="size-3.5 text-ink-3" aria-hidden />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent side="top" align="start" className="w-60">
+          <DropdownMenuLabel>工作空间</DropdownMenuLabel>
+          {data.workspaces.map((w) => (
+            <DropdownMenuItem key={w.id} onSelect={() => void switchTo(w.id)}>
+              <WorkspaceTile name={w.name} current={w.id === data.workspace.id} />
+              <span className="min-w-0 flex-1 truncate">{w.name}</span>
+              <span className="text-micro text-ink-3">{ROLE_LABEL[w.role]}</span>
+              {w.id === data.workspace.id && <Check className="size-4 text-ink" aria-label="当前" />}
+            </DropdownMenuItem>
+          ))}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => setCreating(true)}>
+            <Plus />
+            新建工作空间
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => go({ name: "settings", tab: "models" })}>
+            <Settings />
+            工作空间设置
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+
+      <Dialog open={creating} onOpenChange={(v) => !v && !busy && setCreating(false)}>
+        <DialogContent className="w-[min(420px,calc(100vw-32px))]">
+          <DialogHeader>
+            <DialogTitle>新建工作空间</DialogTitle>
+            <DialogDescription>每个工作空间独立保存 Agent、凭证、记忆与会话。</DialogDescription>
+          </DialogHeader>
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setBusy(true);
+              try {
+                const w = await post("/workspaces", { name });
+                setWorkspace(w.id);
+                await refresh();
+                go({ name: "home" });
+                setCreating(false);
+                setName("");
+                toast.success("工作空间已创建");
+              } catch (err) {
+                toast.error(`创建工作空间失败：${(err as Error).message}，请检查名称后重试。`);
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            <Input value={name} onChange={(e) => setName(e.target.value)} required maxLength={60} placeholder="工作空间名称" aria-label="工作空间名称" autoFocus />
+            <DialogFooter>
+              <Button type="button" variant="secondary" disabled={busy} onClick={() => setCreating(false)}>
+                取消
+              </Button>
+              <Button type="submit" disabled={busy || !name.trim()}>
+                {busy && <Spinner label="创建中" />}
+                创建
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}

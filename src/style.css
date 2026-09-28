@@ -828,8 +828,8 @@ p {
 .chat-layout {
   display: grid;
   grid-template-columns: 260px minmax(0, 1fr);
-  /* 只减 topbar 的 72px：.chat-page 不再有上下 padding */
-  height: calc(100svh - 72px);
+  /* 新外壳没有全局顶栏（spec §5.1），三栏铺满整个视口高度；.chat-page 没有上下 padding */
+  height: 100svh;
   min-height: 580px;
   overflow: hidden;
 }

@@ -59,7 +59,7 @@ test("规则 3：不能再引用 @ptengine/design-components", () => {
 });
 
 // M1 新增资产预览与缩略图组件时，把它们的路径加进这个集合
-const IFRAME_ALLOWED = new Set(["src/components/ArtifactPanel.tsx"]);
+const IFRAME_ALLOWED = new Set(["src/components/ArtifactPanel.tsx", "src/components/AssetFrame.tsx"]);
 
 test("规则 5：iframe 只能出现在资产组件里，只给 allow-scripts", () => {
   const bad: string[] = [];
@@ -80,7 +80,7 @@ test("规则 5：iframe 只能出现在资产组件里，只给 allow-scripts", 
 const NEW_CODE = {
   dirs: ["src/app/", "src/features/", "src/components/ui/"],
   files: new Set(
-    ["StatusPill", "PageHeader", "EmptyState", "ConfirmDialog", "Drawer", "SearchInput", "CopyButton", "JsonView", "AgentAvatar"].map(
+    ["StatusPill", "PageHeader", "EmptyState", "ConfirmDialog", "Drawer", "SearchInput", "CopyButton", "JsonView", "AgentAvatar", "AssetFrame"].map(
       (n) => `src/components/${n}.tsx`,
     ),
   ),

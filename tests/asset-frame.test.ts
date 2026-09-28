@@ -1,0 +1,24 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { AssetFrame, assetWindowHtml } from "../src/components/AssetFrame.tsx";
+
+const doc = `<!doctype html><html><head><title>t</title></head><body><script>parent.x=1</script>"quoted"</body></html>`;
+
+test("AssetFrame：只给 allow-scripts，并在最前面插入 CSP", () => {
+  const html = renderToStaticMarkup(h(AssetFrame, { title: "报告", content: doc }));
+  assert.match(html, /sandbox="allow-scripts"/);
+  assert.doesNotMatch(html, /allow-same-origin/);
+  assert.match(html, /srcDoc="&lt;meta http-equiv=&quot;Content-Security-Policy&quot;|srcdoc="&lt;meta http-equiv=&quot;Content-Security-Policy&quot;/i);
+});
+
+test("新窗口打开：外层页面不执行资产脚本，资产放在同样沙箱的 iframe 里", () => {
+  const w = assetWindowHtml('报告 "A"', doc);
+  assert.match(w, /<iframe sandbox="allow-scripts" srcdoc="/);
+  assert.doesNotMatch(w, /allow-same-origin/);
+  // 资产里的 <script> 只以转义形式出现在 srcdoc 属性里，外层页面自身没有可执行的 <script>
+  assert.doesNotMatch(w, /<script/i);
+  assert.match(w, /&lt;script&gt;parent\.x=1&lt;\/script&gt;/);
+  assert.match(w, /<title>报告 &quot;A&quot;<\/title>/);
+});

@@ -30,29 +30,31 @@ server.stdout.on("data", (d) => (logs += d));
 server.stderr.on("data", (d) => (logs += d));
 for (let i = 0; i < 100 && !logs.includes(base); i++) await new Promise((r) => setTimeout(r, 100));
 
-const browser = await chromium.launch({ executablePath: CHROME, headless: true });
-const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+let browser;
 const errors = [];
-page.on("pageerror", (e) => errors.push(String(e)));
-page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
-let n = 0;
-const shot = async (name) => {
-  await page.waitForTimeout(600);
-  const file = join(out, `${String(++n).padStart(2, "0")}-${name}.png`);
-  await page.screenshot({ path: file });
-  console.log("截图", file);
-};
-const step = async (name, fn) => {
-  try {
-    await fn();
-    await shot(name);
-  } catch (e) {
-    errors.push(`[${name}] ${e.message}`);
-    await shot(name + "-失败");
-  }
-};
-
 try {
+  if (!logs.includes(base)) throw new Error("服务启动失败：\n" + logs);
+  browser = await chromium.launch({ executablePath: CHROME, headless: true });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  page.on("pageerror", (e) => errors.push(String(e)));
+  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  let n = 0;
+  const shot = async (name) => {
+    await page.waitForTimeout(600);
+    const file = join(out, `${String(++n).padStart(2, "0")}-${name}.png`);
+    await page.screenshot({ path: file });
+    console.log("截图", file);
+  };
+  const step = async (name, fn) => {
+    try {
+      await fn();
+      await shot(name);
+    } catch (e) {
+      errors.push(`[${name}] ${e.message}`);
+      await shot(name + "-失败");
+    }
+  };
+
   await page.goto(base);
   await step("初始化账户", async () => {
     await page.locator("input").first().waitFor();
@@ -100,7 +102,7 @@ try {
   });
   await page.keyboard.press("Escape");
 } finally {
-  await browser.close();
+  if (browser) await browser.close().catch(() => {});
   server.kill("SIGTERM");
   await new Promise((r) => setTimeout(r, 500));
   rmSync(dataDir, { recursive: true, force: true });

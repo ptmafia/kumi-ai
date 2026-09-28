@@ -1,0 +1,75 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { parseHash, toHash, fromLegacy, type Route } from "../src/app/routes.ts";
+
+const cases: [string, Route][] = [
+  ["", { name: "home" }],
+  ["#", { name: "home" }],
+  ["#/", { name: "home" }],
+  ["#/?agent=agent_1", { name: "home", agentId: "agent_1" }],
+  ["#/c/session_1", { name: "chat", sessionId: "session_1" }],
+  ["#/c", { name: "home" }],
+  ["#/sessions", { name: "sessions" }],
+  ["#/agents", { name: "agents" }],
+  ["#/agents/new", { name: "agent", agentId: "new" }],
+  ["#/agents/agent_1", { name: "agent", agentId: "agent_1" }],
+  ["#/connections", { name: "connections", tab: "tools" }],
+  ["#/connections/mcp", { name: "connections", tab: "mcp" }],
+  ["#/connections/bogus", { name: "connections", tab: "tools" }],
+  ["#/assets", { name: "assets" }],
+  ["#/assets/artifact_1", { name: "asset", assetId: "artifact_1" }],
+  ["#/settings", { name: "settings", tab: "models" }],
+  ["#/settings/api-keys", { name: "settings", tab: "api-keys" }],
+  ["#/settings/nope", { name: "settings", tab: "models" }],
+  ["#/whatever/deep", { name: "home" }],
+];
+
+test("parseHash 解析新格式路由", () => {
+  for (const [hash, route] of cases) assert.deepEqual(parseHash(hash), route, hash);
+});
+
+test("旧链接全部映射到新路由（spec §5.5）", () => {
+  const legacy: [string, Route][] = [
+    ["#agents", { name: "agents" }],
+    ["#agent/new", { name: "agent", agentId: "new" }],
+    ["#agent", { name: "agent", agentId: "new" }],
+    ["#agent/agent_9", { name: "agent", agentId: "agent_9" }],
+    ["#sessions", { name: "home" }],
+    ["#sessions/session_9", { name: "chat", sessionId: "session_9" }],
+    ["#tools", { name: "connections", tab: "tools" }],
+    ["#mcp", { name: "connections", tab: "mcp" }],
+    ["#skills", { name: "connections", tab: "skills" }],
+    ["#memory", { name: "connections", tab: "memory" }],
+    ["#artifacts", { name: "assets" }],
+    ["#settings", { name: "settings", tab: "models" }],
+    ["#unknown", { name: "home" }],
+  ];
+  for (const [hash, route] of legacy) assert.deepEqual(parseHash(hash), route, hash);
+});
+
+test("fromLegacy 覆盖旧页面里 navigate(view, id) 的全部调用形式", () => {
+  assert.deepEqual(fromLegacy("agent", "a1"), { name: "agent", agentId: "a1" });
+  assert.deepEqual(fromLegacy("agent"), { name: "agent", agentId: "new" });
+  assert.deepEqual(fromLegacy("agents"), { name: "agents" });
+  assert.deepEqual(fromLegacy("sessions", "s1"), { name: "chat", sessionId: "s1" });
+  assert.deepEqual(fromLegacy("sessions"), { name: "home" });
+  assert.deepEqual(fromLegacy("mcp"), { name: "connections", tab: "mcp" });
+  assert.deepEqual(fromLegacy("skills"), { name: "connections", tab: "skills" });
+  assert.deepEqual(fromLegacy("memory"), { name: "connections", tab: "memory" });
+  assert.deepEqual(fromLegacy("settings"), { name: "settings", tab: "models" });
+});
+
+test("toHash 与 parseHash 互逆", () => {
+  for (const [, route] of cases) assert.deepEqual(parseHash(toHash(route)), route, JSON.stringify(route));
+});
+
+test("toHash 对 id 做 URL 编码，parseHash 能还原", () => {
+  const r: Route = { name: "chat", sessionId: "a b/c" };
+  assert.equal(toHash(r), "#/c/a%20b%2Fc");
+  assert.deepEqual(parseHash(toHash(r)), r);
+});
+
+test("畸形的百分号编码不抛错，回落到首页", () => {
+  assert.deepEqual(parseHash("#/c/%E0%A4%A"), { name: "home" });
+  assert.deepEqual(parseHash("#sessions/%E0%A4%A"), { name: "home" });
+});

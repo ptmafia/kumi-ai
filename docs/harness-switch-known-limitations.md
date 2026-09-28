@@ -240,24 +240,73 @@ A-1 之后剩下的是上面第 4 条的最后一种：用户发下一条消息�
 
 ---
 
-## E. redactSecrets 不是通用密钥检测器
+## E. redactSecrets 不是通用密钥检测器（错误文案仍如此；展示层已另有脱敏，见 F）
 
-`redactSecrets` 只识别两种形状：`sk-` 前缀和 `Bearer <token>`，外加 1200 字符截断。
+`server/runtime.ts` 的 `redactSecrets` 只识别两种形状：`sk-` 前缀和 `Bearer <token>`，
+外加 1200 字符截断。它现在只用于错误文案（`runs.error`、`run_finished`、`call_agent`
+的失败消息、接口错误响应），这些地方的行为没有变。
 
-其他形状的凭据（自定义前缀的 API key、Basic 认证、URL 里的 query token 等）不会被
-脱敏。这条不是本次迁移引入的，但不要把它当成万能防护。
+工具输出、消息正文等展示路径改由 `server/redact.ts` 处理（见 F）：那边认识应用自己
+知道的全部密钥明文，外加 Basic、JWT、GitHub/Slack/AWS 令牌、`pi_` API Key、查询串
+token 等常见格式，且不截断。两者都不是万能防护：不在应用密钥清单里、又不符合任何
+常见格式的凭据仍会原样显示。
 
 ---
 
-## F. tool_finished 的工具输出未脱敏
+## F. 工具输出里的密钥进了事件流 / 数据库 / 会话接口（已修：展示层脱敏）
 
-`tool_finished` 事件的 `result` 字段原样进入 DB 的 events 表和 SSE 流，没有经过
-脱敏。
+原先 `tool_finished.result`、`message_saved` 的消息正文、`actions.result` 与
+`GET /sessions/:id` 都把工具输出原样交给浏览器。当初不修，是因为工具输出必须原样
+到达模型、盲目套用 `redactSecrets` 会改坏它。
 
-**这条是故意不修的**，理由是架构性的：工具输出是合法内容、必须原样到达模型。
-盲目套用 `redactSecrets` 会破坏正常输出——工具本来就可能返回含 `sk-` 字样的文本。
+### 修法：只在展示层脱敏，模型输入一字不变
 
-要正确处理需要单独设计事件映射层，属于独立任务。
+`server/redact.ts`：
+- `makeRedactor(secrets)`：递归遍历 JSON，只替换字符串叶子，保持形状、不截断、不原地
+  修改输入（输入常常就是模型那一侧的内存消息对象），幂等。替换成 `[已隐藏]`。
+- 已知密钥（≥ 8 字符，长的先换）：原值、URL 编码形式、base64 / base64url 形式。
+- 模式：`sk-…`、`Bearer …` / `Basic …`（保留前缀只遮值）、JWT、`gh[pousr]_` /
+  `github_pat_`、`xox[abpr]-`、`AKIA…`、`pi_…`（本应用 API Key，库里只存哈希）、
+  查询串里 `token/key/secret/password/api_key` 之类参数的值。
+- `collectWorkspaceSecrets(workspaceId)`：解密后的全部资源密钥（provider API Key、
+  HTTP 工具 bearer、MCP bearer）、OAuth JSON 里的 access/refresh/id token 与 client
+  secret、工作区沙箱密钥、工具与 MCP 资源 `data.headers` 的字面值。
+- 缓存：按工作区缓存，显式失效（`addResource` / `updateResource`、沙箱密钥写入、
+  `oauth.ts` 的 `patchAuth`，失效后在事务上下文之外后台重载）+ 60 秒 TTL 兜底（多实例
+  部署时别的进程改了密钥收不到通知）。事件回调是同步的，拿到的是"活"函数，每次调用都
+  读缓存里的最新条目。
+
+接入点（只动展示数据）：
+- `server/studio/events.ts` 的 `subscribeLaneEvents`：`tool_started.args`、
+  `tool_finished.result`、`message_saved.content/data`、`text_delta.delta`、写
+  `actions.result`。顶层运行（`wiring.ts`）与 `call_agent` 子运行（`tools.ts`）两个
+  调用点都经过它，转发到顶层运行的那份用的是同一个已脱敏对象。
+- `server/studio/approval.ts`：`approval_required.args`（含转发到顶层的那份）。
+  `actions.args` 列保留原文（重试守卫按原参数比对）。
+- `server/api.ts`：SSE `GET /runs/:id/events` 读出时再过一遍（幂等，兼顾历史事件）；`GET /sessions/:id`（含 `/export`）返回的每条消息的 `content/data`
+  （JSONL 与旧 messages 表两个来源都覆盖）；`GET /runs/:id` 的 `actions[].args/result`。
+- `interrupted_effects` 事件只带工具名 / 标签 / toolCallId，不带参数，无需处理；中断
+  说明消息是 `display:false` 的 custom 消息，本来就不推给浏览器。
+
+不动的（模型输入）：会话 JSONL、`lane.*` 调用、`after_tool`、`call_agent` 返回给父
+Agent 的文本。`tests/redact-display.test.ts` 用回显 Authorization 头的 HTTP 工具跑真实
+运行，断言密钥不出现在 events 表 / SSE / `actions.result` / 会话与运行接口，同时仍出现
+在 JSONL 的 toolResult 与聊天 fixture 下一轮收到的请求体里（顶层与 `call_agent` 两条
+路径）。
+
+### 边界
+
+- **JSONL 在磁盘上仍是原文**：那是模型每一轮重读的记录，不能改。它的保密性依赖
+  `DATA_DIR` 的文件权限（与 `.encryption-key` 同一目录）。
+- **只认识应用自己知道的密钥和常见格式**：工具从别处拿到、应用不知道的密钥，只有符合
+  上面某个模式才会被遮住。误伤只影响展示（例如一段长度 ≥ 8 的 header 值恰好出现在
+  普通文本里也会被遮），不影响模型。
+- `text_delta` 逐段脱敏：被拆在两段增量里的密钥遮不住，流式展示的那几秒可能露出；
+  消息落定后的 `message_saved` 与会话接口是完整文本脱敏，以它们为准。
+- 失效后到后台重载完成之间（毫秒级），新密钥只靠模式兜底；OAuth token 轮换后，旧
+  token 不再在已知清单里（它已失效）。
+- 本次改动之前落库的历史数据：SSE 回放、`GET /runs/:id` 与会话接口读出时会再脱敏一遍，
+  但 events / actions 表里存的仍是原文。
 
 ---
 

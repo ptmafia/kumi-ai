@@ -81,6 +81,7 @@ import { connectMcp } from "./mcp";
 import { auth as mcpAuth } from "@modelcontextprotocol/sdk/client/auth.js";
 import { oauthProviderFor, takePendingAuth } from "./oauth";
 import { validateUrl, safeHeaders, safeFetch } from "./network";
+import { invalidateWorkspaceSecrets, workspaceRedactor } from "./redact";
 import type { Kind } from "../shared/types";
 
 const send = (res: ServerResponse, data: any, status = 200) => {
@@ -161,10 +162,14 @@ function streamRunEvents(
         take: 300,
       });
       if (closed) return;
+      // 限制 F：事件写入时已脱敏；读出时再过一遍（幂等），把改动之前落库的历史事件
+      // 也遮住。
+      const hide = await workspaceRedactor(ctx.workspaceId);
+      if (closed) return;
       for (const e of events) {
         cursor = e.id;
         res.write(
-          `id: ${e.id}\ndata: ${JSON.stringify({ id: e.id, type: e.type, data: JSON.parse(e.data), createdAt: e.createdAt })}\n\n`,
+          `id: ${e.id}\ndata: ${JSON.stringify({ id: e.id, type: e.type, data: hide(JSON.parse(e.data)), createdAt: e.createdAt })}\n\n`,
         );
       }
       const status = run?.status;
@@ -511,6 +516,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           { id: ctx.workspaceId },
           { secret: body.sandboxKey ? encrypt(body.sandboxKey) : null },
         );
+      if (body.sandboxKey !== undefined) invalidateWorkspaceSecrets(ctx.workspaceId);
       await audit(ctx, "settings.update", ctx.workspaceId, {
         sandboxUrl: body.sandboxUrl,
         keyChanged: body.sandboxKey !== undefined,
@@ -816,7 +822,15 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
                 (a, b) => a.createdAt - b.createdAt,
               )
             : await legacyMessages();
-        const result = { session: wireSession(s), messages, runs };
+        // 限制 F：展示层脱敏。JSONL（与 messages 表）里保留原文——那是模型下一轮要
+        // 重读的记录；只有返回给浏览器的这一份遮掉密钥。只改 content/data，id 等字段不动。
+        const hide = await workspaceRedactor(ctx.workspaceId);
+        const shown = messages.map((m: any) => ({
+          ...m,
+          content: hide(m.content),
+          data: hide(m.data),
+        }));
+        const result = { session: wireSession(s), messages: shown, runs };
         if (parts[2] === "export") {
           res.setHeader(
             "Content-Disposition",
@@ -903,7 +917,10 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             url.searchParams.get("after") || req.headers["last-event-id"] || 0,
           ) || 0,
         );
-      if (method === "GET")
+      if (method === "GET") {
+        // 限制 F：actions.result 写入时已脱敏；actions.args 列保留原文（审批重试守卫
+        // 要按原参数比对），这里读出时再遮一遍，两者一并脱敏（幂等）。
+        const hide = await workspaceRedactor(ctx.workspaceId);
         return send(res, {
           ...r,
           snapshot: JSON.parse(r.snapshot),
@@ -914,10 +931,11 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             })
           ).map((a) => ({
             ...a,
-            args: JSON.parse(a.args),
-            result: a.result ? JSON.parse(a.result) : null,
+            args: hide(JSON.parse(a.args)),
+            result: a.result ? hide(JSON.parse(a.result)) : null,
           })),
         });
+      }
     }
     if (parts[0] === "audit" && method === "GET")
       return send(

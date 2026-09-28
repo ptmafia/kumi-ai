@@ -18,6 +18,7 @@ import { z } from "zod";
 import { LessThanOrEqual } from "typeorm";
 import type { Resource, Kind, Workspace } from "../shared/types";
 import { repo, tx, initDb, getDataSource } from "./db/data-source.ts";
+import { invalidateWorkspaceSecrets } from "./redact.ts";
 import {
   Resources,
   Memberships,
@@ -166,6 +167,8 @@ export async function addResource(
     createdAt: t,
     updatedAt: t,
   });
+  // 限制 F：新资源可能带新密钥或 header 字面值，展示层脱敏缓存重载
+  invalidateWorkspaceSecrets(ctx.workspaceId);
   return resource(ctx, rid);
 }
 const VERSION_HISTORY_LIMIT = 20;
@@ -226,7 +229,7 @@ export async function updateResource(
   // MAX(version) 都看到前一个事务已提交的结果（mysql 的一致性快照在第一条普通
   // SELECT 才建立，晚于拿到锁）。sqlite 已由进程锁串行，TypeORM 的 sqlite 驱动也
   // 不支持悲观锁，跳过。
-  return transaction(async () => {
+  const updated = await transaction(async () => {
     if (getDataSource().options.type !== "better-sqlite3")
       await repo(Resources)
         .createQueryBuilder("r")
@@ -246,6 +249,9 @@ export async function updateResource(
       );
     return resource(ctx, rid, old.kind);
   });
+  // 限制 F：事务提交之后再让展示层脱敏缓存重载（headers / 密钥可能变了）
+  invalidateWorkspaceSecrets(ctx.workspaceId);
+  return updated;
 }
 export async function ownSession(ctx: Context, sid: string) {
   const s = await repo(Sessions).findOneBy({ id: sid, workspaceId: ctx.workspaceId });

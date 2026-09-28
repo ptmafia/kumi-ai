@@ -39,6 +39,7 @@ import { emit, enqueueRunWrite } from "../runtime";
 import { now, type Context } from "../store";
 import { repo } from "../db/data-source.ts";
 import { Actions } from "../db/entities.ts";
+import { workspaceRedactor, type Redactor } from "../redact.ts";
 
 /** 从 AgentMessage 里抽取纯文本，与 server/runtime.ts 里未导出的 messageText 逻辑
  * 等价（那个不是导出成员，且 runtime.ts 第 3 期要整体删除，不值得为了复用去改它
@@ -78,7 +79,12 @@ export async function subscribeLaneEvents(
   // 前缀子 Agent 名，让人看得出是谁在调用。文本增量与消息不转发——它们会混进
   // 父 Agent 自己的回复里。
   forward?: { runId: string; agentName: string },
+  // 限制 F：展示层脱敏。只作用于写进 events 表 / SSE 的数据与 actions.result——
+  // 事件对象本身（模型那一侧的内存消息）不被修改，JSONL 与模型输入保持原文。
+  // 省略时用工作区的"活"脱敏函数（先在这里 await 加载一次密钥，事件回调本身是同步的）。
+  redact?: Redactor,
 ): Promise<() => void> {
+  const hide: Redactor = redact ?? (await workspaceRedactor(ctx.workspaceId));
   const forwardTool = (type: string, data: { name: string }) => {
     if (forward)
       emit(ctx, forward.runId, type, {
@@ -104,7 +110,8 @@ export async function subscribeLaneEvents(
       }
       case "message_update": {
         if (event.event.type === "text_delta") {
-          emit(ctx, runId, "text_delta", { delta: event.event.delta });
+          // 增量只能逐段脱敏：被拆在两段里的密钥遮不住，完整文本以 message_saved 为准
+          emit(ctx, runId, "text_delta", { delta: hide(event.event.delta) });
         }
         break;
       }
@@ -122,8 +129,8 @@ export async function subscribeLaneEvents(
           emit(ctx, runId, "message_saved", {
             id: event.entry.id,
             role: m.role,
-            content: messageText(m),
-            data: m,
+            content: hide(messageText(m)),
+            data: hide(m),
             runId,
             createdAt: event.entry.timestamp,
           });
@@ -134,7 +141,7 @@ export async function subscribeLaneEvents(
         const started = {
           callId: event.toolCallId,
           name: labelFor(event.toolName),
-          args: event.args,
+          args: hide(event.args),
         };
         emit(ctx, runId, "tool_started", started);
         forwardTool("tool_started", started);
@@ -169,7 +176,7 @@ export async function subscribeLaneEvents(
         // 之后，这条更新也必然已经落库。
         const values = {
           status: event.isError ? "failed" : "completed",
-          result: JSON.stringify(event.result),
+          result: JSON.stringify(hide(event.result)),
           updatedAt: now(),
         };
         const toolCallId = event.toolCallId;
@@ -180,7 +187,7 @@ export async function subscribeLaneEvents(
           callId: event.toolCallId,
           name: labelFor(event.toolName),
           isError: event.isError,
-          result: event.result,
+          result: hide(event.result),
         };
         emit(ctx, runId, "tool_finished", finished);
         forwardTool("tool_finished", finished);

@@ -8,6 +8,7 @@ import type {
 import { LessThanOrEqual } from "typeorm";
 import { repo, tx, getDataSource } from "./db/data-source.ts";
 import { OAuthStates, Resources } from "./db/entities.ts";
+import { invalidateWorkspaceSecrets } from "./redact.ts";
 import {
   now,
   encrypt,
@@ -115,8 +116,8 @@ async function writeAuth(rid: string, value: StoredAuth) {
  * 第一条普通 SELECT 才建立，晚于拿到锁）。与 store.ts 的 updateResource 同一做法；
  * sqlite 已串行、TypeORM 的 sqlite 驱动也不支持悲观锁，跳过。
  */
-function patchAuth(rid: string, patch: Partial<StoredAuth>) {
-  return tx(async () => {
+async function patchAuth(rid: string, patch: Partial<StoredAuth>) {
+  await tx(async () => {
     if (getDataSource().options.type !== "better-sqlite3")
       await repo(Resources)
         .createQueryBuilder("r")
@@ -125,6 +126,9 @@ function patchAuth(rid: string, patch: Partial<StoredAuth>) {
         .getOne();
     await writeAuth(rid, { ...(await readAuth(rid)), ...patch });
   });
+  // 限制 F：token 刷新 / 授权完成后 access/refresh token 变了，展示层脱敏缓存重载。
+  // 这里拿不到 workspaceId（只有资源 id），失效全部已缓存的工作区——重载很便宜。
+  invalidateWorkspaceSecrets();
 }
 
 export class StudioOAuthProvider implements OAuthClientProvider {

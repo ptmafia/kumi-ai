@@ -77,6 +77,7 @@ import {
 } from "../store";
 import { emit } from "../runtime";
 import { rootRunOf } from "./run-tree";
+import { liveRedactor } from "../redact.ts";
 import type { AgentConfig, Resource as ResourceRecord } from "../../shared/types";
 import type { HookHandler } from "@earendil-works/pi-agent-core";
 
@@ -423,7 +424,10 @@ export function createApprovalHook(
         name: labelFor(name),
         tool: name,
         agentId: agent.id,
-        args,
+        // 限制 F：审批卡片上的参数只做展示，脱敏；actions.args 列保留原文（重试守卫
+        // 按原参数比对，GET /runs/:id 读出时再脱敏）。缓存已由本运行的
+        // subscribeLaneEvents 预热，这里用同步版，不在"settled 检查 → emit"之间插 await。
+        args: liveRedactor(ctx.workspaceId)(args),
         // 前端据此在审批卡片上写明"上次执行结果未知"。
         ...(isRetry
           ? {

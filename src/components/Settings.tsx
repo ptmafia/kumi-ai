@@ -549,7 +549,7 @@ export default function Settings({
         />
       )}
       <Dialog open={!!freshKey} onOpenChange={(v) => !v && setFreshKey("")}>
-        <DialogContent closeLabel="关闭">
+        <DialogContent className="legacy-page" closeLabel="关闭">
           <DialogHeader>
             <DialogTitle>保存好这个 API Key</DialogTitle>
             <DialogDescription>

@@ -30,61 +30,44 @@
   --text-4xl: 32px;
   --text-4xl--line-height: 48px;
 }
-* {
-  box-sizing: border-box;
-}
-body {
-  margin: 0;
-  font-family: var(--font-sans);
-  /* 正文基准是 14/20，不是 16/24。16px 在这套字阶里是「区块标题」档，
-     把它当默认值会让每一处没显式指定字号的文字都高出一档——外壳此前
-     就是这么整体偏大的。同类工具实测主导字号：Vercel 14/20、
-     Supabase 13/19。 */
+/* 旧页面的正文基准 14/20（新页面用 base.css 的 13/20）。RouteView 把每个旧页面包进
+   <div class="legacy-page contents">：display: contents 不参与布局，字号照常继承。
+   以前这两个值写在 body 上，而这个文件没有 layer，body 规则会压过 base.css。 */
+.legacy-page {
   font-size: 14px;
   line-height: 20px;
-  background: var(--background);
-  color: var(--foreground);
 }
-button,
-a,
-input,
-textarea {
-  touch-action: manipulation;
-}
-button:not(:disabled),
-[role="button"] {
-  cursor: pointer;
-}
-button:disabled {
-  cursor: not-allowed;
-}
-/* Layered under base, unlike the rest of this reset block. This is a
-   font shorthand, so it also resets font-size, line-height and weight,
-   not only font-family. Left unlayered it beat Tailwind's text-*, font-*
-   and leading-* utilities on native button, textarea and input elements
-   unconditionally, regardless of class specificity, because an unlayered
-   rule always wins over anything in an at-layer block per the CSS
-   cascade layers spec. Putting it in base lets those utilities win
-   normally while it still applies as the default otherwise. See
-   Conversations.tsx for the case this was caught on. */
+/* 只由元素名组成的规则都放在 base 层：这个文件没有 layer，写在外面的裸元素规则会
+   压过 @layer utilities 里的所有工具类（与特异性无关），例如 p { margin-top: 0 }
+   曾让 mt-1 失效。与 Tailwind preflight 重复的 box-sizing、标题与段落外边距归零、
+   以及与 base.css 重复的 body 样式已删除。 */
 @layer base {
+  button,
+  a,
+  input,
+  textarea {
+    touch-action: manipulation;
+  }
+  button:not(:disabled),
+  [role="button"] {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+  /* font 是简写，会一并重置字号、行高和字重；放在 base 里工具类才能正常覆盖它。
+     见 Conversations.tsx 里抓到这个问题的地方。 */
   button,
   textarea,
   input {
     font: inherit;
   }
-}
-a {
-  text-underline-offset: 3px;
-}
-svg {
-  flex-shrink: 0;
-}
-h1,
-h2,
-h3,
-p {
-  margin-top: 0;
+  a {
+    text-underline-offset: 3px;
+  }
+  svg {
+    flex-shrink: 0;
+  }
 }
 /* ── 应用外壳的排版 ──────────────────────────────────────────
    设计稿只画了四块内容画板，没画外壳，于是 Task 4 删掉观感之后，外壳的

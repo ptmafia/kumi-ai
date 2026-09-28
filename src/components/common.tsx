@@ -148,8 +148,9 @@ export function Modal({
 }) {
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
+      {/* 弹窗渲染在 body 下的 portal 里，不在 RouteView 的 .legacy-page 之内，自己带上旧页面的 14/20 */}
       <DialogContent
-        className={wide ? "modal-wide" : ""}
+        className={wide ? "legacy-page modal-wide" : "legacy-page"}
         closeLabel="关闭"
       >
         <DialogHeader>

@@ -3,7 +3,7 @@ import { post, setWorkspace } from "@/api";
 import Auth from "@/components/Auth";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { RouteView } from "./RouteView";
+import { LegacyPage, RouteView } from "./RouteView";
 import { Shell } from "./Shell";
 import { BootScreen, OfflineScreen } from "./StatusScreens";
 import { useBootstrap } from "./useBootstrap";
@@ -18,13 +18,15 @@ export default function App() {
   if (state.status === "auth")
     return (
       <>
-        <Auth
-          setup={state.setupRequired}
-          done={() => {
-            setWorkspace("");
-            void init();
-          }}
-        />
+        <LegacyPage>
+          <Auth
+            setup={state.setupRequired}
+            done={() => {
+              setWorkspace("");
+              void init();
+            }}
+          />
+        </LegacyPage>
         <Toaster />
       </>
     );

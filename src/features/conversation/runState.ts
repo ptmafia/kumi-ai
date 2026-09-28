@@ -1,6 +1,9 @@
 /**
  * 一次会话的实时状态与 SSE 事件 reducer（纯函数）。事件目录见 .superpowers/sdd/m1-facts.md §2。
  * memory_saved 的 toast、artifact_created 的 refresh 属于副作用，放在 useRunStream 里，不在这里。
+ * epoch：每次 reset / sent 打开新一代事件订阅时自增。"event" action 必须带上派发方看到的 epoch；
+ * 与当前状态的 epoch 不一致（订阅已经过期——例如"重新连接"触发了新的 reset，旧订阅还在回放）
+ * 时整条事件被原样丢弃，避免过期订阅的回放污染当前这一代状态。
  */
 import type { ChatMessage } from "../../../shared/types";
 import type { ErrorKind, LiveNotice, LiveTool, PendingApproval } from "./types";
@@ -20,15 +23,21 @@ export type LiveState = {
   errorKind: ErrorKind | null;
   lastInput: string | null;
   cursor: number;
+  /** 当前这一代事件订阅的代次，reset/sent 时自增，见文件头注释 */
+  epoch: number;
+  /** 已发送但还没收到落库的 message_saved 确认的用户输入，用于乐观显示（Task 9 消费） */
+  pendingUser: string | null;
 };
 
 export type LiveAction =
   | { type: "reset"; messages: ChatMessage[]; runId: string | null }
   | { type: "messages"; messages: ChatMessage[] }
+  | { type: "sending"; input: string }
   | { type: "sent"; runId: string; input: string }
   | { type: "sendFailed"; input: string; message: string }
   | { type: "streamLost"; message: string }
-  | { type: "event"; event: RunEvent };
+  | { type: "dismissApproval"; actionId: string }
+  | { type: "event"; event: RunEvent; epoch: number };
 
 export const initialLive = (messages: ChatMessage[], runId: string | null): LiveState => ({
   runId,
@@ -42,6 +51,8 @@ export const initialLive = (messages: ChatMessage[], runId: string | null): Live
   errorKind: null,
   lastInput: null,
   cursor: 0,
+  epoch: 0,
+  pendingUser: null,
 });
 
 const COMPACTED = "较早的对话已压缩为摘要";
@@ -49,18 +60,26 @@ const COMPACTED = "较早的对话已压缩为摘要";
 export function liveReducer(s: LiveState, a: LiveAction): LiveState {
   switch (a.type) {
     case "reset":
-      return { ...initialLive(a.messages, a.runId), lastInput: s.lastInput };
+      return { ...initialLive(a.messages, a.runId), lastInput: s.lastInput, epoch: s.epoch + 1 };
     case "messages":
       return { ...s, messages: a.messages };
+    case "sending":
+      return { ...s, pendingUser: a.input };
     case "sent":
-      return { ...s, runId: a.runId, running: true, partial: "", tools: {}, approvals: [], notices: [], error: null, errorKind: null, lastInput: a.input, cursor: 0 };
+      return { ...s, runId: a.runId, running: true, partial: "", tools: {}, approvals: [], notices: [], error: null, errorKind: null, lastInput: a.input, cursor: 0, epoch: s.epoch + 1 };
     case "sendFailed":
       return { ...s, running: false, error: a.message, errorKind: "send", lastInput: a.input };
     case "streamLost":
       return { ...s, error: a.message, errorKind: "stream" };
+    case "dismissApproval":
+      return { ...s, approvals: s.approvals.filter((x) => x.actionId !== a.actionId) };
     case "event":
-      return reduceEvent({ ...s, cursor: Math.max(s.cursor, a.event.id) }, a.event);
+      return a.epoch !== s.epoch ? s : reduceEvent({ ...s, cursor: Math.max(s.cursor, a.event.id) }, a.event);
   }
+}
+
+function addNotice(s: LiveState, id: string, tone: LiveNotice["tone"], text: string): LiveState {
+  return s.notices.some((n) => n.id === id) ? s : { ...s, notices: [...s.notices, { id, tone, text }] };
 }
 
 function reduceEvent(s: LiveState, e: RunEvent): LiveState {
@@ -78,6 +97,7 @@ function reduceEvent(s: LiveState, e: RunEvent): LiveState {
         ...s,
         messages: exists ? s.messages : [...s.messages, d as ChatMessage],
         partial: d.role === "assistant" ? "" : s.partial,
+        pendingUser: d.role === "user" ? null : s.pendingUser,
       };
     }
     case "tool_started":
@@ -113,11 +133,11 @@ function reduceEvent(s: LiveState, e: RunEvent): LiveState {
     case "interrupted_effects": {
       const labels = (d.interrupted ?? []).map((t: { label: string }) => `「${t.label}」`).join("、");
       const text = d.message || `上次运行执行${labels}时服务中断，结果未知`;
-      return { ...s, notices: [...s.notices, { id: `notice-${e.id}`, tone: "warn", text }] };
+      return addNotice(s, `notice-${e.id}`, "warn", text);
     }
     case "run_finished": {
-      const base = { ...s, running: false, partial: "", approvals: [] as PendingApproval[] };
-      if (d.status === "cancelled") return { ...base, notices: [...s.notices, { id: `notice-${e.id}`, tone: "info", text: d.error || "已停止运行" }] };
+      const base = { ...s, running: false, partial: "", approvals: [] as PendingApproval[], pendingUser: null };
+      if (d.status === "cancelled") return addNotice(base, `notice-${e.id}`, "info", d.error || "已停止运行");
       return { ...base, error: d.error || null, errorKind: d.error ? "run" : null };
     }
     default:

@@ -4,7 +4,7 @@ import { initialLive, liveReducer, type RunEvent } from "../src/features/convers
 import { setOutbox, takeOutbox } from "../src/features/conversation/outbox.ts";
 
 let id = 0;
-const ev = (type: string, data: any = {}): { type: "event"; event: RunEvent } => ({ type: "event", event: { id: ++id, type, data, createdAt: Date.now() } });
+const ev = (type: string, data: any = {}, epoch = 0): { type: "event"; event: RunEvent; epoch: number } => ({ type: "event", event: { id: ++id, type, data, createdAt: Date.now() }, epoch });
 const run = (events: ReturnType<typeof ev>[], s = initialLive([], "r1")) => events.reduce(liveReducer, s);
 
 test("text_delta 累积成 partial；assistant 的 message_saved 落库后清空 partial，并按 id 去重", () => {
@@ -49,7 +49,7 @@ test("run_finished：失败时记下错误；被停止时是一条提示而不�
 });
 
 test("游标跟随事件 id；重复或更旧的事件不回退游标", () => {
-  const s = liveReducer(liveReducer(initialLive([], "r"), { type: "event", event: { id: 10, type: "turn_started", data: {}, createdAt: 0 } }), { type: "event", event: { id: 3, type: "turn_started", data: {}, createdAt: 0 } });
+  const s = liveReducer(liveReducer(initialLive([], "r"), { type: "event", event: { id: 10, type: "turn_started", data: {}, createdAt: 0 }, epoch: 0 }), { type: "event", event: { id: 3, type: "turn_started", data: {}, createdAt: 0 }, epoch: 0 });
   assert.equal(s.cursor, 10);
 });
 
@@ -76,6 +76,76 @@ test("reset：用接口返回的消息覆盖，并按 activeRun 决定是否处�
 test("messages：只替换消息列表，保留错误和提示（运行失败后重新拉取消息，不能把失败原因刷掉）", () => {
   const s = liveReducer({ ...initialLive([], null), error: "模型服务返回 429", notices: [{ id: "n", tone: "info", text: "x" }] }, { type: "messages", messages: [] });
   assert.deepEqual([s.error, s.notices.length], ["模型服务返回 429", 1]);
+});
+
+test("F1：reset 与 sent 都会让订阅代次 epoch 自增", () => {
+  const s0 = initialLive([], null);
+  const s1 = liveReducer(s0, { type: "reset", messages: [], runId: "r1" });
+  assert.equal(s1.epoch, s0.epoch + 1);
+  const s2 = liveReducer(s1, { type: "sent", runId: "r2", input: "再来" });
+  assert.equal(s2.epoch, s1.epoch + 1);
+});
+
+test("F1：带着过期 epoch 的事件被丢弃，不推进游标也不改动状态", () => {
+  const s0 = initialLive([], "r1");
+  const s1 = liveReducer(s0, { type: "reset", messages: [], runId: "r1" }); // epoch 变为 1
+  const stale = { type: "event" as const, event: { id: 99, type: "text_delta", data: { delta: "旧订阅" }, createdAt: 0 }, epoch: 0 };
+  const s2 = liveReducer(s1, stale);
+  assert.equal(s2.partial, "");
+  assert.equal(s2.cursor, s1.cursor);
+});
+
+test("F7：interrupted_effects 提示按事件 id 去重，重复派发同一个事件只保留一条", () => {
+  const e = { id: 42, type: "interrupted_effects", data: { interrupted: [{ label: "修改出价" }] }, createdAt: 0 };
+  const once = liveReducer(initialLive([], "r"), { type: "event", event: e, epoch: 0 });
+  const twice = liveReducer(once, { type: "event", event: e, epoch: 0 });
+  assert.equal(twice.notices.length, 1);
+});
+
+test("F9：dismissApproval 只移除对应的审批项，不改动游标", () => {
+  const req = { actionId: "a1", name: "x", agentId: "g", args: {} };
+  const withApproval = liveReducer(initialLive([], "r"), { type: "event", event: { id: 5, type: "approval_required", data: req, createdAt: 0 }, epoch: 0 });
+  const s = liveReducer(withApproval, { type: "dismissApproval", actionId: "a1" });
+  assert.equal(s.approvals.length, 0);
+  assert.equal(s.cursor, withApproval.cursor);
+});
+
+test("F10：sending 把 pendingUser 记为待发送输入", () => {
+  const s = liveReducer(initialLive([], null), { type: "sending", input: "你好" });
+  assert.equal(s.pendingUser, "你好");
+});
+
+test("F10：收到用户自己的 message_saved 后 pendingUser 清空", () => {
+  const s0 = liveReducer(initialLive([], null), { type: "sending", input: "你好" });
+  const msg = { id: "u1", role: "user", content: "你好", data: {}, runId: "r1", createdAt: 1 };
+  const s = liveReducer(s0, { type: "event", event: { id: 1, type: "message_saved", data: msg, createdAt: 0 }, epoch: 0 });
+  assert.equal(s.pendingUser, null);
+});
+
+test("F10：sendFailed 保留 pendingUser，失败时用户仍能看到自己发的内容", () => {
+  const s0 = liveReducer(initialLive([], null), { type: "sending", input: "诊断" });
+  const s = liveReducer(s0, { type: "sendFailed", input: "诊断", message: "请先配置模型 API Key" });
+  assert.equal(s.pendingUser, "诊断");
+});
+
+test("补充：reset 后回放一条已经在消息列表里的 message_saved，不重复追加", () => {
+  const existing = { id: "m1", role: "assistant", content: "你好", data: {}, runId: "r1", createdAt: 1 };
+  const s0 = liveReducer(initialLive([], null), { type: "reset", messages: [existing], runId: "r1" });
+  const s = liveReducer(s0, { type: "event", event: { id: 1, type: "message_saved", data: existing, createdAt: 0 }, epoch: s0.epoch });
+  assert.equal(s.messages.length, 1);
+});
+
+test("补充：reset 后回放进行中的流式输出，partial 只累积回放到的 delta", () => {
+  const existing = { id: "m0", role: "user", content: "你好", data: {}, runId: "r1", createdAt: 1 };
+  const s0 = liveReducer(initialLive([], null), { type: "reset", messages: [existing], runId: "r1" });
+  const epoch = s0.epoch;
+  const s = [
+    { type: "event" as const, event: { id: 1, type: "assistant_started", data: {}, createdAt: 0 }, epoch },
+    { type: "event" as const, event: { id: 2, type: "text_delta", data: { delta: "你" }, createdAt: 0 }, epoch },
+    { type: "event" as const, event: { id: 3, type: "text_delta", data: { delta: "好" }, createdAt: 0 }, epoch },
+  ].reduce(liveReducer, s0);
+  assert.equal(s.partial, "你好");
+  assert.equal(s.messages.length, 1);
 });
 
 test("outbox：取一次就清空", () => {

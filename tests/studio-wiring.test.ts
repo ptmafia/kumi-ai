@@ -1818,7 +1818,7 @@ async function crashMidToolExecution(
   // driveStudioRun 在 accept 之前已经订阅了事件（tool_started 带人类可读标签）。
   // 需要验证 runs.error / 审批 / 事件归属的用例打开它，搭出与生产一致的现场；
   // 不打开时保持原先"没有 runs 行、没有事件订阅"的最小现场。
-  opts: { productionLike?: boolean } = {},
+  opts: { productionLike?: boolean; steerBeforeCrash?: string } = {},
 ): Promise<string> {
   const tc: any = {
     ctx,
@@ -1885,6 +1885,10 @@ async function crashMidToolExecution(
   while (!(await toolCallStarted())) {
     if (Date.now() - start > 5000) throw new Error("等待工具开始执行超时");
     await new Promise((r) => setTimeout(r, 5));
+  }
+  if (opts.steerBeforeCrash) {
+    const q = await lane.steer(opts.steerBeforeCrash, undefined, BACKGROUND_CONTEXT);
+    assert.equal(q.ok, true, "搭场景：崩溃前的插话应当入队：" + JSON.stringify(q));
   }
 
   // 模拟进程崩溃：强制关闭这次用到的 session。下一次 openSessionStore(同一个
@@ -2307,5 +2311,111 @@ test("限制 A(d)：启动收尾——崩溃会话在启动时落定，lane 空�
   } finally {
     await mcp.close();
     await chat.close();
+  }
+});
+
+test("限制 A(e)：后台收尾仍在进行时发来新消息——必须等它落定后再建 harness，不能拿旧快照的 lane 去 accept/abort", async () => {
+  // 复现审查发现的问题：超出启动预算的收尾（harness H1）还在跑，driveStudioRun 自己
+  // 建的 harness H2 的 lane 快照仍以为陈旧操作在跑 → LaneBusy → 对 H2 的 lane
+  // abort 撞 SessionInvariantError（"missing persisted arguments"）→ 运行失败。
+  const { settleStaleOperation } = await import("../server/studio/recovery");
+  for (let i = 0; i < 3; i++) {
+    const toolName = "a1_inflight_tool_" + i;
+    const mcp = await startHangOnceMcpServer(toolName);
+    try {
+      const mcpResource = await makeMcpResourceAt(mcp.base, toolName, false);
+      const provider = await makeProvider(chatFixtureBase + "/v1");
+      const agent = await makeAgent(provider.id, { mcpIds: [mcpResource.id], timeoutSeconds: 30 });
+      const sessionId = await makeSession(agent.id, "a1-inflight-" + i);
+      const staleRunId = await crashMidToolExecution(
+        agent,
+        sessionId,
+        mcpResource,
+        () => mcp.callCount() >= 1,
+        { productionLike: true },
+      );
+      const bg = settleStaleOperation(ctx, sessionId, agent);
+      const r = await runWithHarness(ctx, agent.id, sessionId, "并发的新消息");
+      const row = await waitForRunSettled(r.runId, 15000);
+      assert.equal(row.status, "completed", `第 ${i} 轮：` + JSON.stringify(row.error));
+      const settled = await bg;
+      assert.equal(settled.staleRunId, staleRunId);
+      const r2 = await runWithHarness(ctx, agent.id, sessionId, "之后的消息");
+      const row2 = await waitForRunSettled(r2.runId, 15000);
+      assert.equal(row2.status, "completed", `第 ${i} 轮后续消息：` + JSON.stringify(row2.error));
+      assert.equal(mcp.callCount(), 1);
+    } finally {
+      await mcp.close();
+    }
+  }
+});
+
+test("限制 A(b')：等审批时崩溃，经启动收尾——动作落为 expired（未执行），runs.error 点名等审批的工具", async () => {
+  const { onApprovalRequired } = await import("../server/studio/approval");
+  const { settleInterruptedRunsAtStartup } = await import("../server/studio/recovery");
+  let asked = 0;
+  const off = onApprovalRequired(() => {
+    asked++;
+  });
+  try {
+    const mcpResource = await makeMcpResource(true);
+    const provider = await makeProvider(chatFixtureBase + "/v1");
+    const agent = await makeAgent(provider.id, {
+      mcpIds: [mcpResource.id],
+      timeoutSeconds: 30,
+      approvalTimeoutSeconds: 5,
+    });
+    const sessionId = await makeSession(agent.id, "a1-planned-boot");
+    const staleRunId = await crashMidToolExecution(agent, sessionId, mcpResource, () => asked >= 1, {
+      productionLike: true,
+    });
+    const summary = await settleInterruptedRunsAtStartup({ budgetMs: 10_000 });
+    assert.ok(summary.settled >= 1, JSON.stringify(summary));
+
+    const actions = await actionsOfRun(staleRunId);
+    assert.equal(actions.length, 1);
+    assert.equal(actions[0].status, "expired", "只在等审批的调用一定没执行，不应落为 unknown");
+    assert.match(String(actions[0].reason), /未执行/);
+    const run = (await findRow("runs", { id: staleRunId })) as any;
+    assert.equal(run.status, "interrupted");
+    assert.match(String(run.error), /等待审批/);
+    assert.ok(String(run.error).includes("fixture_echo"), "应点名等审批的工具：" + run.error);
+    assert.equal(String(run.error).includes("结果未知"), false, "没执行的调用不应说成结果未知：" + run.error);
+    const texts = await laneEntriesText(agent, sessionId);
+    assert.ok(texts.some((t) => t.includes("Tool execution was cancelled before completion")));
+
+    const r = await runWithHarness(ctx, agent.id, sessionId, "重启后的新消息");
+    const row = await waitForRunSettled(r.runId, 15000);
+    assert.equal(row.status, "completed", JSON.stringify(row));
+    assert.equal(asked, 1, "不得再发起审批");
+  } finally {
+    off();
+  }
+});
+
+test("限制 A(f)：陈旧运行里排队未送达的插话不被静默丢弃——runs.error 写明条数、提示重发", async () => {
+  const { settleStaleOperation } = await import("../server/studio/recovery");
+  const toolName = "a1_steer_tool";
+  const mcp = await startHangOnceMcpServer(toolName);
+  try {
+    const mcpResource = await makeMcpResourceAt(mcp.base, toolName, false);
+    const provider = await makeProvider(chatFixtureBase + "/v1");
+    const agent = await makeAgent(provider.id, { mcpIds: [mcpResource.id], timeoutSeconds: 30 });
+    const sessionId = await makeSession(agent.id, "a1-steer");
+    const staleRunId = await crashMidToolExecution(
+      agent,
+      sessionId,
+      mcpResource,
+      () => mcp.callCount() >= 1,
+      { productionLike: true, steerBeforeCrash: "顺便也查一下昨天的数据" },
+    );
+    const result = await settleStaleOperation(ctx, sessionId, agent);
+    assert.equal(result.droppedQueued, 1, JSON.stringify(result));
+    const run = (await findRow("runs", { id: staleRunId })) as any;
+    assert.match(String(run.error), /1 条插话消息没有送达/);
+    const [note] = await eventsOfRun(staleRunId, "interrupted_effects");
+    assert.equal(JSON.parse(note.data).droppedQueued, 1);
+  } finally {
+    await mcp.close();
   }
 });

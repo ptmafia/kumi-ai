@@ -45,12 +45,54 @@ export type SettleResult = {
   staleRunId: string | null;
   /** 执行中被打断、外部结果未知的调用。 */
   interrupted: InterruptedTool[];
+  /** abort 时仍排在陈旧运行队列里、因此没有送达的 steer/followUp 条数。 */
+  droppedQueued: number;
 };
 
 const RUNNING_STATUSES = ["running", "awaiting_approval"];
+/** 等审批时服务退出的动作：一定没有执行（审批钩子挡在 publishToolIntent 之前），
+ * 落为 expired 并写明原因，而不是 unknown。 */
+const NOT_EXECUTED_REASON = "服务重启，审批已失效，工具未执行";
 
 /** 启动收尾与懒收尾共用同一次落定：同一个会话同时只跑一个 settle。 */
 const inflight = new Map<string, Promise<SettleResult>>();
+
+const keyOf = (ctx: Context, sessionId: string) => `${ctx.workspaceId}:${sessionId}`;
+
+/**
+ * 等这个会话正在进行的收尾（如果有）结束，最多等 timeoutMs。
+ *
+ * 必须在建 harness **之前**调用：lane 状态是每个 harness 各自的内存快照。收尾
+ * 用的是另一个 harness 的 lane，它落定之后，此前建好的 harness 仍以为那个操作
+ * 在跑——拿它去 accept 会 LaneBusy，拿它去 abort 会撞 SessionInvariantError
+ * （"missing persisted arguments"）。收尾结束后再建的 harness 读到的才是新状态。
+ * 收尾本身失败不算在这里（返回 "done"），调用方随后 inspect 会发现操作仍在、
+ * 自己再收尾一次。
+ */
+export async function awaitInflightSettle(
+  ctx: Context,
+  sessionId: string,
+  timeoutMs: number,
+): Promise<"none" | "done" | "timeout"> {
+  const existing = inflight.get(keyOf(ctx, sessionId));
+  if (!existing) return "none";
+  return withTimeout(existing.then(() => "done" as const, () => "done" as const), timeoutMs);
+}
+
+/** 限时等待：超时返回 "timeout"，被等的 Promise 本身不受影响、继续在后台跑。 */
+export async function withTimeout<T>(p: Promise<T>, timeoutMs: number): Promise<T | "timeout"> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      p,
+      new Promise<"timeout">((r) => {
+        timer = setTimeout(() => r("timeout"), timeoutMs);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /**
  * 把某个会话 lane 上的陈旧操作用 abort 落定，并把结果写回数据库。
@@ -58,6 +100,11 @@ const inflight = new Map<string, Promise<SettleResult>>();
  * `lane` 可选：driveStudioRun 已经建好了带真实工具的 lane，直接复用（abort 路径
  * 用不到工具，复用只是省一次 createHarness）；启动收尾没有 lane，这里用空工具
  * 列表自建。
+ *
+ * 不传 lane 时，同一会话的并发调用共用进行中的那一次。传了 lane 时**不能**共用：
+ * 共用的那次落定的是别的 harness 的 lane，调用方手里这条 lane 的快照仍是旧的
+ * （见 awaitInflightSettle）。调用方应先 awaitInflightSettle 再建 harness；如果
+ * 走到这里仍有进行中的收尾，说明顺序被破坏了，直接报错而不是拿旧快照去 abort。
  */
 export function settleStaleOperation(
   ctx: Context,
@@ -65,9 +112,13 @@ export function settleStaleOperation(
   agent: Resource<AgentConfig>,
   lane?: AgentLane,
 ): Promise<SettleResult> {
-  const key = `${ctx.workspaceId}:${sessionId}`;
+  const key = keyOf(ctx, sessionId);
   const existing = inflight.get(key);
-  if (existing) return existing;
+  if (existing && !lane) return existing;
+  if (existing)
+    return Promise.reject(
+      new Error("这个会话的上一次运行正在收尾，请稍后重试"),
+    );
   const p = doSettle(ctx, sessionId, agent, lane).finally(() => {
     if (inflight.get(key) === p) inflight.delete(key);
   });
@@ -88,6 +139,7 @@ async function doSettle(
   const staleRunId = info.current?.id ?? null;
   const interrupted: InterruptedTool[] = [];
   let settled = false;
+  let droppedQueued = 0;
 
   if (staleRunId) {
     const watch = await lane.watch(BACKGROUND_CONTEXT);
@@ -103,6 +155,14 @@ async function doSettle(
     // NoActiveOperation：inspect 与 abort 之间别人已经落定了它，结果一样。
     if (!aborted.ok && aborted.error._tag !== "NoActiveOperation")
       throw new Error(`落定陈旧操作失败：${aborted.error._tag}`);
+    if (aborted.ok) {
+      droppedQueued = aborted.value.steer.length + aborted.value.followUp.length;
+      if (droppedQueued)
+        console.warn(
+          `[recovery] 会话 ${sessionId} 的陈旧运行 ${staleRunId} 被中止时还有 ` +
+            `${droppedQueued} 条插话排队未送达，已丢弃`,
+        );
+    }
     settled = true;
   }
 
@@ -134,15 +194,22 @@ async function doSettle(
       const label = labels.get(t.toolCallId);
       if (label) t.label = label;
     }
-    const cancelledApprovals = await repo(Actions).find({
-      where: { runId: runRow.id, status: In(["awaiting_approval", "approved", "executing"]) },
+    // 只在等审批的调用：懒收尾时还是 awaiting_approval；经过启动清理的已经是
+    // expired（原因 NOT_EXECUTED_REASON）。两者都确定没有执行。
+    const notExecuted = await repo(Actions).find({
+      where: [
+        { runId: runRow.id, status: "awaiting_approval" },
+        { runId: runRow.id, status: "expired", reason: NOT_EXECUTED_REASON },
+      ],
       select: { name: true },
     });
     const error = describeInterruption(
       interrupted,
-      cancelledApprovals.map((a) => a.name),
+      notExecuted.map((a) => a.name),
+      droppedQueued,
     );
-    // 与启动清理同一套语义：运行 → interrupted，未决动作 → unknown。
+    // 与启动清理同一套语义：运行 → interrupted；等审批的动作 → expired（未执行），
+    // 已批准/执行中的动作 → unknown（可能已经生效）。
     await transaction(async () => {
       await repo(Runs).update(
         { id: runRow.id, status: In(RUNNING_STATUSES) },
@@ -151,7 +218,11 @@ async function doSettle(
       // 只改写仍处于 interrupted 的行：陈旧运行若已被别处写成终态，不覆盖它。
       await repo(Runs).update({ id: runRow.id, status: "interrupted" }, { error });
       await repo(Actions).update(
-        { runId: runRow.id, status: In(["awaiting_approval", "approved", "executing"]) },
+        { runId: runRow.id, status: "awaiting_approval" },
+        { status: "expired", reason: NOT_EXECUTED_REASON, updatedAt: now() },
+      );
+      await repo(Actions).update(
+        { runId: runRow.id, status: In(["approved", "executing"]) },
         { status: "unknown", updatedAt: now() },
       );
       await repo(Sessions).update(
@@ -168,6 +239,8 @@ async function doSettle(
         label: label ?? toolName,
         toolCallId,
       })),
+      notExecuted: notExecuted.map((a) => a.name),
+      droppedQueued,
       message: error,
     });
     await eventsFlushed(runRow.id);
@@ -178,22 +251,36 @@ async function doSettle(
     );
   }
 
-  return { settled, staleRunId, interrupted };
+  return { settled, staleRunId, interrupted, droppedQueued };
 }
 
-function describeInterruption(interrupted: InterruptedTool[], pendingApprovals: string[]): string {
+function describeInterruption(
+  interrupted: InterruptedTool[],
+  notExecuted: string[],
+  droppedQueued: number,
+): string {
   const names = (xs: string[]) => [...new Set(xs)].map((x) => `「${x}」`).join("、");
-  if (interrupted.length) {
-    return (
+  const parts: string[] = [];
+  if (interrupted.length)
+    parts.push(
       `服务在上次运行执行工具${names(interrupted.map((t) => t.label ?? t.toolName))}期间退出，` +
-      "这些调用的结果未知，系统不会自动重试；请先核实它们是否已经生效。"
+        "这些调用的结果未知，系统不会自动重试；请先核实它们是否已经生效。",
     );
-  }
-  if (pendingApprovals.length) {
-    return `服务在上次运行等待审批${names(pendingApprovals)}时退出；这些调用尚未执行，已取消。`;
-  }
-  return "服务在上次运行期间退出；运行已中止，外部动作不会自动重试，请核实执行记录。";
+  if (notExecuted.length)
+    parts.push(
+      `${interrupted.length ? "另有" : "服务在上次运行"}等待审批的${names(notExecuted)}` +
+        `${interrupted.length ? "" : "时退出；"}尚未执行，审批已失效。`,
+    );
+  if (!parts.length)
+    parts.push("服务在上次运行期间退出；运行已中止，外部动作不会自动重试，请核实执行记录。");
+  if (droppedQueued)
+    parts.push(`运行中止时还有 ${droppedQueued} 条插话消息没有送达，如仍需要请重新发送。`);
+  return parts.join("");
 }
+
+/** driveStudioRun 等一次收尾的上限（与运行自身的 timeoutSeconds 取小者）。超过
+ * 就让这次运行失败、保留 needsResume，下一条消息再试。 */
+export const SETTLE_WAIT_MS = Number(process.env.SETTLE_WAIT_MS) || 30_000;
 
 /** 启动收尾的时间预算，可用环境变量覆盖。 */
 export const STARTUP_SETTLE_BUDGET_MS = Number(process.env.STARTUP_SETTLE_BUDGET_MS) || 10_000;
@@ -201,7 +288,8 @@ export const STARTUP_SETTLE_BUDGET_MS = Number(process.env.STARTUP_SETTLE_BUDGET
 /**
  * 服务启动时调用（server/index.ts，在 server.listen 之前）：
  *   1. 先**查出**处于 running / awaiting_approval 的运行所在的会话，标 needsResume；
- *   2. 保持原有语义：这些运行 → interrupted，未决动作 → unknown，清 activeRun；
+ *   2. 这些运行 → interrupted，清 activeRun；等审批的动作 → expired（一定未执行，
+ *      原因写明），已批准/执行中的动作 → unknown（可能已经生效）；
  *   3. 在时间预算内逐个 settleStaleOperation，逐会话 try/catch——一个坏 JSONL
  *      不能挡住启动。预算内没处理完或失败的会话保留 needsResume，下次发消息时
  *      由 driveStudioRun 懒收尾。
@@ -227,7 +315,11 @@ export async function settleInterruptedRunsAtStartup(
       },
     );
     await repo(Actions).update(
-      { status: In(["executing", "approved", "awaiting_approval"]) },
+      { status: "awaiting_approval" },
+      { status: "expired", reason: NOT_EXECUTED_REASON, updatedAt: now() },
+    );
+    await repo(Actions).update(
+      { status: In(["executing", "approved"]) },
       { status: "unknown", updatedAt: now() },
     );
   });
@@ -249,15 +341,9 @@ export async function settleInterruptedRunsAtStartup(
       continue;
     }
     const ctx: Context = { workspaceId: s.workspaceId, userId: "system", role: "owner" };
-    let timer: NodeJS.Timeout | undefined;
     try {
       const agent = (await resource(ctx, s.agentId, "agent")) as Resource<AgentConfig>;
-      const outcome = await Promise.race([
-        settleStaleOperation(ctx, s.id, agent).then(() => "done" as const),
-        new Promise<"timeout">((r) => {
-          timer = setTimeout(() => r("timeout"), left);
-        }),
-      ]);
+      const outcome = await withTimeout(settleStaleOperation(ctx, s.id, agent), left);
       // 超时的那一次仍在后台继续（登记在 inflight 里，懒收尾会复用它）。
       if (outcome === "timeout") pending++;
       else settled++;
@@ -267,8 +353,6 @@ export async function settleInterruptedRunsAtStartup(
         `[recovery] 启动收尾会话 ${s.id} 失败，留待下次发消息时再处理：` +
           (e instanceof Error ? e.message : String(e)),
       );
-    } finally {
-      clearTimeout(timer);
     }
   }
   return { settled, failed, pending };

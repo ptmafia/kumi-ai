@@ -48,7 +48,12 @@ import {
 import { decideApproval } from "./approval";
 import { subscribeLaneEvents } from "./events";
 import { openSessionStore } from "./sessions";
-import { settleStaleOperation } from "./recovery";
+import {
+  awaitInflightSettle,
+  settleStaleOperation,
+  withTimeout,
+  SETTLE_WAIT_MS,
+} from "./recovery";
 import {
   harnessRuns,
   totalRunCount,
@@ -449,8 +454,27 @@ async function driveStudioRun(
     if (harnessRunLanes.has(runId)) abortRunCascade(runId);
   }, cfg.timeoutSeconds * 1000);
 
+  // 限制 A：等收尾的上限。收尾卡住时让这次运行失败并保留 needsResume，而不是
+  // 让这个会话之后的每条消息都无限期卡在收尾上。
+  const settleWaitMs = Math.min(cfg.timeoutSeconds * 1000, SETTLE_WAIT_MS);
+  const settleTimedOut = async (): Promise<never> => {
+    await repo(Sessions).update(
+      { id: sessionId, workspaceId: ctx.workspaceId },
+      { needsResume: true },
+    );
+    throw new Error(
+      "这个会话上一次运行的收尾还没有完成（可能是服务刚重启），请稍后重试；" +
+        "如果反复出现，建议新建一个会话继续。",
+    );
+  };
+
   try {
     try {
+      // 限制 A：必须在建 harness **之前**等这个会话正在进行的收尾（典型是超出
+      // 启动预算、仍在后台跑的那次）。lane 状态是每个 harness 各自的内存快照，
+      // 收尾结束前建好的 harness 会一直以为陈旧操作还在——见 awaitInflightSettle。
+      if ((await awaitInflightSettle(ctx, sessionId, settleWaitMs)) === "timeout")
+        await settleTimedOut();
       // 前置项 4 的一个具体坑（计划文档订正过）：compileAllTools(tc) 必须纳入
       // try 范围——它在建立 MCP 连接之后、harness 创建之前，放在 try 外面的话，
       // 一旦它中途抛出，已建立的连接就没人清理。
@@ -504,8 +528,14 @@ async function driveStudioRun(
         where: { id: sessionId, workspaceId: ctx.workspaceId },
         select: { id: true, needsResume: true },
       });
-      if (laneInfo.current || sessionRow?.needsResume)
-        await settleStaleOperation(ctx, sessionId, agent, lane);
+      const settleOnLane = async () => {
+        const r = await withTimeout(
+          settleStaleOperation(ctx, sessionId, agent, lane),
+          settleWaitMs,
+        );
+        if (r === "timeout") await settleTimedOut();
+      };
+      if (laneInfo.current || sessionRow?.needsResume) await settleOnLane();
       if (
         laneInfo.configuredModel.provider !== wantModel.provider ||
         laneInfo.configuredModel.modelId !== wantModel.modelId
@@ -554,7 +584,7 @@ async function driveStudioRun(
             unsubscribe?.();
             unsubscribe = undefined;
             try {
-              await settleStaleOperation(ctx, sessionId, agent, lane);
+              await settleOnLane();
             } finally {
               unsubscribe = await subscribeLaneEvents(lane, ctx, runId, (name) =>
                 tc.labels.get(name) ?? name,

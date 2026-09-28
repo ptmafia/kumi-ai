@@ -33,8 +33,8 @@ if (existsSync(lock)) {
 }
 writeFileSync(lock, String(process.pid), { flag: "wx", mode: 0o600 });
 await initDb();
-// 启动收尾（限制 A）：查出上次退出时还在跑的运行，保持"运行 → interrupted、未决
-// 动作 → unknown、清 activeRun"的原有语义，并在 server.listen 之前用 lane.abort()
+// 启动收尾（限制 A）：查出上次退出时还在跑的运行，运行 → interrupted、清 activeRun；
+// 已批准/执行中的动作 → unknown，等审批的动作 → expired（未执行）；并在 server.listen 之前用 lane.abort()
 // 把这些会话 JSONL 里的陈旧操作落定——不重跑工具、不联系模型。整体有时间预算
 // （STARTUP_SETTLE_BUDGET_MS，默认 10 秒），逐会话 try/catch；没处理完的会话留着
 // sessions.needsResume，下次发消息时懒收尾。见 server/studio/recovery.ts。

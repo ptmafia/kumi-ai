@@ -50,10 +50,13 @@ MCP 认证失败时密钥进服务器日志 → 824a861）。
   陈旧 runId 下记一条 `interrupted_effects` 事件
 - **启动时主动收尾**：`server/index.ts` 在 `server.listen` 之前调用
   `settleInterruptedRunsAtStartup`——先查出 running / awaiting_approval 的运行所在会话、
-  标 `sessions.needsResume`，保持"运行 → interrupted、未决动作 → unknown"的原语义，
-  然后在时间预算内（`STARTUP_SETTLE_BUDGET_MS`，默认 10 秒）逐会话落定，逐会话
+  标 `sessions.needsResume`，运行 → interrupted；已批准/执行中的动作 → unknown
+  （可能已生效），等审批的动作 → `expired`（一定未执行，原因写明）；然后在时间预算内（`STARTUP_SETTLE_BUDGET_MS`，默认 10 秒）逐会话落定，逐会话
   try/catch，坏 JSONL 不挡启动。没处理完的会话保留 `needsResume`，下次发消息时由
-  `driveStudioRun` 懒收尾（与启动收尾共用同一个进行中的 Promise）
+  `driveStudioRun` 懒收尾。driveStudioRun 在建 harness **之前**先等这个会话仍在进行的
+  收尾（lane 状态是每个 harness 的内存快照，收尾结束前建好的 harness 会一直以为陈旧
+  操作还在），最多等 `SETTLE_WAIT_MS`
+- abort 时仍排在陈旧运行队列里的插话会丢失：`runs.error` 写明条数并提示重发
 - 懒收尾发生在订阅事件**之前**，旧运行的工具事件不会出现在新运行的事件流里
 
 测试：`tests/studio-wiring.test.ts` 的"限制 A(a)/(a')/(b)/(c)/(d)"。
@@ -227,7 +230,9 @@ abort 并拒掉待审批。`index.ts` 对 `server/studio/` 下的任何东西**�
 新路径只是没被接上。
 
 **它的真正危害是放大 A 条**：停机时工具执行到一半被硬杀，lane 状态留在 JSONL，
-下次用户发消息触发 `resume()` 时那个工具被重跑一遍。详见 A 条里的警告框。
+那次调用的外部结果就成了未知。A-1 之前，下次用户发消息会触发 `resume()`，续接的
+模型请求可能再调用一次同一个工具；A-1 之后改为用 `abort()` 落定（启动时或下次发消息
+时），不再重跑，但"上一次到底生效没有"仍然只能靠人核实。详见 A 条。
 
 ### 修法
 
@@ -263,8 +268,9 @@ abort 并拒掉待审批。`index.ts` 对 `server/studio/` 下的任何东西**�
 | 运行是否干净落定 | `status = cancelled`，`activeRun` 为空，会话未被锁死 |
 | **重发是否重跑工具** | **工具调用次数 = 0**，持续监控 50 秒；返回新 `runId` 而非 `LaneBusy` |
 
-第三项是决定性的：重发的消息明确要求不要调用任何工具。如果发生了 `resume()` 重跑，
-工具会被调用（重跑不经过模型决策）；工具没被调用，说明 lane 是干净的。
+第三项是决定性的：重发的消息明确要求不要调用任何工具。如果陈旧操作还挂在 lane 上，
+当时的 `resume()` 收尾会续接一轮模型请求并可能再调用工具；工具没被调用，说明 lane 是
+干净的。（这次验证早于 A-1；A-1 之后收尾改用 `abort()`，不再联系模型。）
 
 > ⚠️ **超时分支（`settled: false`）只有单元测试覆盖，未经端到端验证。**
 > 原因见 A 条里的说明：构造不出会走到那里的真实工具。
@@ -335,10 +341,13 @@ drive 设为 active 的瞬间到达。这时是否会生效，取决于库内部
 
 ---
 
-## 附：一条体验瑕疵（不是缺陷）
+## 附：一条体验瑕疵（A-1 已消除）
 
-`LANE_RESUME_TIMEOUT_MS` 硬编码为 20000 毫秒，不随 Agent 配置的
-`approvalTimeoutSeconds` / `timeoutSeconds` 变化。
+原先 `LANE_RESUME_TIMEOUT_MS` 硬编码为 20000 毫秒：服务器在审批等待窗口期间崩溃时，
+恢复分支必然走满这 20 秒然后超时，提示文案还写着"已尝试自动恢复"。
 
-如果服务器恰好在审批等待窗口期间崩溃，恢复分支必然会走满这 20 秒然后超时，而提示
-文案写的是"已尝试自动恢复"——措辞和实际发生的事情不贴切。功能上没有问题。
+A-1 把收尾改成 `lane.abort()`，毫秒级落定，这个常量随之删除；等审批的调用直接落为
+cancelled，对应的审批动作落为 `expired`（原因"服务重启，审批已失效，工具未执行"）。
+现在唯一的等待上限是 `SETTLE_WAIT_MS`（默认 30 秒，与运行自身的 `timeoutSeconds`
+取小者），只在收尾本身卡住时才会触发，超过就让这次运行失败并提示稍后重试，
+`needsResume` 保留给下一条消息再试。

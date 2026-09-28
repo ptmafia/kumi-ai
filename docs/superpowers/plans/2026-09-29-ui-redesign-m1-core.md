@@ -3211,6 +3211,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
         notices: live.notices,
         error: live.error,
         errorKind: live.errorKind,
+        pendingUser: live.pendingUser,
         label,
       }),
     [live, label],
@@ -3259,6 +3260,8 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
       await post(`/actions/${a.actionId}/decision`, { approved: d.approved, reason: d.reason });
       stream.dismissApproval(a.actionId);
     } catch (e) {
+      // 409：该审批已经处理或过期（例如等待超时后被自动拒绝，超时不会发 approval_decided）——移除卡片
+      if ((e as { status?: number }).status === 409) stream.dismissApproval(a.actionId);
       toast.error((e as Error).message);
     }
   };
@@ -3436,6 +3439,7 @@ function useApprovalInView(root: HTMLElement | null, count: number, deps: unknow
 - `-top-10`、`w-[56%]`、`max-w-[720px]`、`max-w-[960px]` 都是尺寸类的任意值，不受规则 6 限制。
 - 如果 `DropdownMenuItem` 渲染在 `SessionActionItems` 里时，TypeScript 对 `exclude` 等类型报错，按 Step 5 的接口修正。
 - 被取消归档之后，composer 会随 bootstrap 刷新自动恢复成可输入的状态，不需要额外处理。
+- Task 4 和 Task 5 的第 1 轮修复之后：`BuildInput` 多了 `pendingUser`，`LiveState` 多了 `pendingUser` 和 `epoch`，`dismissApproval` 改走一个专门的 action。本页只需要把 `live.pendingUser` 传给 buildTurns（上面的代码已经这样写了）。另外，审批决策返回 409 时，也要移除对应的卡片。
 
 - [ ] **Step 9：修改 `src/app/RouteView.tsx`，让 `chat` 路由改用新会话页**
 

@@ -218,3 +218,64 @@ M1 负责首页、会话页、全部会话页（spec §19）。
 - **`toHash` 没有 `default` / `assertNever`**（Task 5 延后项）。返回类型已声明为 `string`，TS 会在缺分支时报错，大概率不需要处理。
 - **vite 打包时 chunk 大于 500kB 的警告**：M0 之前就有，移除 PT 后从 1064kB 降到 692kB。
 - **design-lint 的 HEX 正则会误判纯数字编号**（Task 8 暂缓）：遇到时改写注释措辞即可。
+
+## 附录 A：最终评审与修复（Task 9 之后）
+
+- **全分支评审**（ac8ecfb..fcb8326）结论：修复后可以进入 M1。没有 Critical。有 4 条 Important：refresh 语义、旧 CSS 裸元素规则压过工具类、设计门禁不全、审计脚本未入库。
+- **修复波次**（fcb8326..d88bd92，共 5 个提交）：
+  - F1：新增 `src/app/bootstrapLoader.ts`。前台刷新会一直等到最新数据应用后才返回；后台刷新遇到在途请求时直接跳过；`init()` 会让所有在途请求失效；标签页隐藏时暂停轮询。
+  - F2：旧 CSS 的裸元素规则挪进 `@layer base`。旧页面的 14px 字号改由 `.legacy-page` 提供；弹窗是 portal 渲染的，所以自己带上 `.legacy-page`。
+  - F3：design-lint 新增规则 6，新代码禁止使用 Tailwind 自带的调色板、字号、阴影和不在刻度内的圆角；新增 `--radius-xs`；动效时长统一为 120 / 180ms；tokens.css 顶部加了命名对照。
+  - F4：`npm run audit:legacy` 覆盖旧页面的弹窗、菜单、toast、工具卡片、viewer 角色，共 17 条断言。
+  - F5：页面级错误边界（路由变化时重置）、选中项悬停保持选中色、"全部会话 ›"常驻、删除确认标题不再闪烁、UserMenu 的可访问名称、JsonView 按字节数折叠。
+- **测试**：351 个，全部通过，0 跳过。另外 `walkthrough` 和 `audit:legacy` 也全部通过。
+
+### 给 M1 作者的注意事项
+
+- 强调色的类名是 `accent-ink`。`bg-accent` / `text-accent` 是旧别名，指向米色的 `--selected`。控件边框用 `border-border-strong`，卡片和分隔线用 `border-border-soft` / `border-divider`。
+- 新页面放在 `src/features/**`，会自动纳入 design-lint 规则 6 的扫描范围。
+- 错误边界用 resetKey 重置，不用 key。原因是 home、sessions、chat 三个路由共用同一个 `Conversations` 实例，用 key 会导致重新挂载、丢失状态。
+- 用户气泡的圆角 spec 写的是 16/16/4/16，但 16px 不在圆角刻度内。M1 需要决定：新增一个 token，或者改用 `rounded-lg`（14px）。
+
+## 附录 B：执行过程中的全部判定（Rulings，来自 SDD 账本）
+
+- ## Rulings
+- Ruling 1: PT 库在 M0 的 Task 8 移除，不等到 M3。— 原因：ui/* 已全部换成自有实现，不会再有代码 import 它；design-lint 规则 3 同步提前启用。— 判断错的代价：几乎没有，要回退只需重新加回依赖。
+- Ruling 2: 每期结束时"由用户做视觉验收"（spec §18.4）改为由我自检：跑走查截图，与 mockup 对照；用户在所有期完成后统一验收。— 原因：用户明确要求中途不打扰、最后统一验收。— 判断错的代价：视觉偏差要到最终验收才被发现，返工集中在最后。
+- Ruling 3: 会话正文行高取 1.75（mockup 05 的值），不取 spec §7.2 写的 14/28。— 原因：两处数值矛盾，mockup 是用户实际看过并确认的。— 判断错的代价：行距略紧，只需改一个 CSS 值。
+- Ruling 4: 派发 Task 8 时一并交代：把 AgentEditor.tsx:320 的 `text-[12px]` 改为 `text-caption`；把 common.tsx:52 注释里的 `rgb(16,28,31,.9)` 改写为文字描述。门禁不做放宽。— 原因：这两处都是旧代码残留，改掉不影响行为。— 判断错的代价：旧编辑器里那个计数标签的行高可能差 2px。
+- Task 2: Ruling: Switch 滑块去掉 shadow-sm（计划文本里本来就写了它）。— spec 与 Global Constraints 规定"卡片与表单控件一律不加阴影"，spec 是最终依据；白色滑块放在 border-strong 底色的轨道上已经足够醒目。— 判断错的代价：开关的立体感稍弱，只需改一个 class。
+- Task 3: Ruling: 勾选指示图标（DropdownMenuCheckboxItem、SelectItem）改用 text-ink，Switch 开启态改用 bg-ink，三处都不再用 accent-ink。Task 7 计划里当前工作空间色块、会话运行转圈也同样改成中性色（计划文本已改）。— spec §4.1 规定强调色只用于五处，选中态用纸色加墨色。— 判断错的代价：开关呈黑色而不是 mockup 里的靛蓝，视觉略有出入；改回只需动两个 class。
+- Task 4: Ruling: 评审发现 ConfirmDialog 在处理中不能关闭（旧 Confirm 可以按 Esc 关掉），这是计划有意写的。保留新行为，不改。— 旧行为下，关掉弹窗时删除请求仍在后台进行，用户会误以为已经取消；spec §14.2 的统一确认框本来就是交互层面的重做，不属于 M0"只换皮"约束要保护的对象。— 判断错的代价：用户在请求挂住时得多等一会儿，拿不到"关掉"这个出口；要恢复旧行为只需删掉 `!busy` 这个条件。
+- Task 6: Ruling: 修复 401 分支的竞态（这个 bug 是计划文本本身带来的）。403 分支和 401 分支都改为沿用原始 token，在每个 await 之后、每个副作用（setWorkspace、setState）之前都重新检查 isLatest(token)，不再调用 gate.begin()。— 再 begin 一次会让比它更新、仍在进行中的请求被判为过期，丢掉有效数据；沿用原 token 才能保证"只有最新请求生效"。— 判断错的代价：极小，只是闸门判断的时机变了。
+- Ruling: 单独开 Task 7a 修复：用 extendTailwindMerge 把 micro/caption/ui/body/heading/title-sm/title/display 注册为 font-size 组，先写失败测试。— 这是组件层的根因，影响所有页面，修复范围只限 src/lib/utils.ts 和一个测试文件。— 判断错的代价：没有，这是必修项。
+- Task 7: Ruling: 侧栏收起后，"展开侧栏"浮动按钮会挡住旧页面的控件（这个问题是计划文本本身带来的）。改法：收起时渲染一条 48px 宽的窄栏（bg-surface-2），里面只放"展开侧栏"和"新对话"两个图标按钮，main 不再有任何绝对定位的浮层。— 修复后收起状态不会覆盖页面内容，也符合 spec §5.2"侧栏可以收起"。— 判断错的代价：收起后主区少了 48px 宽度，仍然明显比展开时宽。
+- Task 8: Ruling: 走查脚本的清理漏洞（chromium.launch/newPage 写在 try 外，一旦失败，服务进程变成孤儿、临时目录也留着）要修复，把启动浏览器挪进 try，finally 里对 browser 做判空。— 这个脚本每一期都要跑，残留的服务会占着端口和数据目录。— 判断错的代价：没有。
+- Task 8: parked — design-lint 规则 1 的 HEX 正则会把 `#123456` 这类纯数字编号误判为颜色 — Ruling: 保持现状。纯数字也可能是合法颜色（#000000、#111），无法简单排除；当前代码库里一处都没有，遇到时改写注释即可。— 判断错的代价：将来某条注释里写了 6 位工单号，需要改写一次措辞。
+- Ruling: 把 F1–F4 与 6 条奠基性的 Minor（F5：错误边界、选中项悬停、"全部会话"入口、删除标题闪烁、UserMenu 可访问名称、JsonView 字节数）一次性派给修复者，清单见 final-review-fixes.md。其余 Minor 按评审的分诊结果留到后续各期。— 这些都在 M1 要直接依赖的基础层上，现在修成本最低。— 判断错的代价：修复波次变大，复审面更宽。
+- Final review declined-to-judge rulings: 按评审列出的逐条确认，全部维持原判（Ruling 2、3，Switch 墨色，ConfirmDialog 忙碌锁，ghost-destructive 常红，#/ 暂落旧会话页，待审批与调试徽章不带图标，::selection 用 accent-soft）。— 这些都是已记录在案的设计决定。— 判断错的代价：见各自原始 Ruling。
+- Final: parked — bootstrapLoader 的 inFlight 可能卡住（在途请求一直不结束时，后台刷新会一直被跳过）— Ruling: 放进 M1 计划处理，给后台刷新加超时或"过期强制重发"。— 判断错的代价：设备休眠唤醒后侧栏状态暂时不更新，需要一次前台操作才恢复。
+- Final: parked — design-lint 规则 6 的漏判（带 /opacity 的调色板、ring-offset、inset-shadow、drop-shadow、任意值 shadow 等）— Ruling: 暂不处理，M3 把扫描范围扩大到整个 src 时一并补强。— 判断错的代价：新代码里可能混进少量非 token 的样式类。
+- Final: parked — App.start 在 refresh 失败时误报"启动会话失败"— Ruling: M1 首页重写发送流程时一并修掉（先跳转，再刷新并吞掉错误）。— 判断错的代价：M1 之前旧 Agent 列表的"运行"按钮偶尔误报。
+- Final: parked — bootstrap-loader 测试 (b) 没有锁定"数据先应用、再唤醒等待者"的顺序 — Ruling: 实现本身是对的，M1 如果改动 loader 再补。— 判断错的代价：将来有人改动 loader 时可能漏掉回归。
+
+## 附录 C：留到后续各期的次要问题（Minor，来自 SDD 账本）
+
+- Task 1: minor (deferred): src/style.css:1290、:1305 两处 composer 注释仍在描述已删除的属性选择器写法
+- Task 2: minor (deferred): ui-primitives 测试没有覆盖 Select / Card / Table / Field / Switch / Skeleton 等组件，这些只靠 check、build 和走查间接验证
+- Task 3: minor (deferred): bubble.tsx 用了 rounded-2xl，不在四档圆角内（兼容组件，M1 删除）；DropdownMenuCheckboxItem 的 checked 先解构又原样传回，多余
+- Task 4: minor (deferred): JsonView 里"点击展开"的 accent 文字没有下划线，和 link variant 的写法不一致；ConfirmDialog 的 busy 分支、Drawer、SearchInput、CopyButton 都没有测试；common.tsx 里残留一个未使用的 Plus import（旧代码遗留）
+- Task 5: minor (deferred): toHash 没有 default/assertNever。注：返回类型声明为 string，将来新增 Route 变体时 TS 会报"缺少返回语句"，所以已经有编译期保护，这条大概率不需要处理
+- Task 6: minor (deferred): 后台轮询失败被 .catch(()=>{}) 静默吞掉，界面没有任何提示
+- Task 7: minor (deferred): 在侧栏重命名或归档当前会话后，旧会话页显示的仍是旧状态（M1 会话页重写后消失）
+- Task 7: minor (deferred): 搜索结果里点 Agent 跳到 #/?agent=，但 M0 的首页还是旧会话页，会忽略这个参数（M1 首页会接上）
+- Task 7: minor (deferred): 删除会话成功、但随后 refresh 失败时，会误报"删除失败"，并且不跳转
+- Task 7: minor (deferred): 禁用原因的 tooltip 只能靠鼠标悬停看到，键盘用户看不到
+- Task 7: minor (deferred): WorkspaceMenu 用了 rounded-[6px]，不在圆角刻度内
+- Task 7: minor (deferred): 用户菜单按钮的 aria-label="个人菜单" 覆盖了可见的用户名（违反 WCAG 2.5.3）
+- Task 7: minor (deferred): BootScreen 的 Spinner label 和旁边的可见文字重复，读屏会念两遍
+- Task 7: minor (deferred): 搜索框的查询词、新建工作空间的名称，在关闭后没有清空
+- Task 7: minor (deferred): 当前选中的会话行和导航项在悬停时反而变浅（hover:bg-selected/60 覆盖了 bg-selected）
+- Task 7: minor (deferred): 新外壳组件没有提交任何组件测试（由 Task 8 的走查兜底）
+- Task 7: minor (deferred): vite 打包时的 chunk 大于 500kB 警告（原本就有）
+- Task 9: minor (deferred): .modal-wide 里的 max-width 与 width:min(720px,…) 重复，max-width 永远不会生效

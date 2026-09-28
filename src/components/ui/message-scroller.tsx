@@ -56,8 +56,9 @@ export function MessageScrollerViewport({ className, ...props }: React.Component
   );
 }
 
+// 间距 32px 与原 PT 实现一致：style.css 里"相邻工具卡收到 8px"的 -24px 负外边距按 32px 算。
 export function MessageScrollerContent({ className, ...props }: React.ComponentProps<"div">) {
-  return <div data-slot="message-scroller-content" className={cn("flex flex-col gap-4", className)} {...props} />;
+  return <div data-slot="message-scroller-content" className={cn("flex flex-col gap-8", className)} {...props} />;
 }
 
 export function MessageScrollerItem(props: React.ComponentProps<"div">) {

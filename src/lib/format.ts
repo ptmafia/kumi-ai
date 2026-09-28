@@ -2,10 +2,14 @@ export const formatTime = (ms: number) =>
   new Date(ms).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
 export function formatDuration(ms: number): string {
-  if (ms < 10000) return `${(ms / 1000).toFixed(1)}s`;
-  if (ms < 60000) return `${Math.round(ms / 1000)}s`;
-  const m = Math.floor(ms / 60000);
-  const s = Math.round((ms % 60000) / 1000);
+  // 先按目标精度四舍五入，再判断落在哪个分支，避免 9960ms 这种值先显示成
+  // "10.0s"（按毫秒判断仍 <10000，但四舍五入到一位小数后已经进位到 10）。
+  const tenths = Math.round(ms / 100);
+  if (tenths < 100) return `${(tenths / 10).toFixed(1)}s`;
+  const totalSeconds = Math.round(ms / 1000);
+  if (totalSeconds < 60) return `${totalSeconds}s`;
+  const m = Math.floor(totalSeconds / 60);
+  const s = totalSeconds % 60;
   return `${m}m${String(s).padStart(2, "0")}s`;
 }
 

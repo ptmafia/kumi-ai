@@ -9,6 +9,12 @@ test("formatDuration：10 秒内保留一位小数，60 秒内取整秒，更长
   assert.equal(formatDuration(125000), "2m05s");
 });
 
+test("F4 formatDuration：先四舍五入到对应精度再判断，避免进位溢出（如 10.0s）", () => {
+  assert.equal(formatDuration(9960), "10s");
+  assert.equal(formatDuration(59600), "1m00s");
+  assert.equal(formatDuration(119600), "2m00s");
+});
+
 test("formatTokens：千以上用 k", () => {
   assert.equal(formatTokens(999), "999");
   assert.equal(formatTokens(3400), "3.4k");

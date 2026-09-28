@@ -52,7 +52,8 @@ export function Composer(p: Props) {
     );
 
   const readonly = p.mode === "readonly";
-  const hint = p.hint === undefined ? COMPOSER_HINT[p.mode] : p.hint;
+  const tooLong = p.mode === "steer" && p.value.length > MAX_STEER;
+  const hint = tooLong ? `插话最多 ${MAX_STEER} 字（当前 ${p.value.length} 字）` : p.hint === undefined ? COMPOSER_HINT[p.mode] : p.hint;
   return (
     <div
       className={cn(
@@ -74,21 +75,21 @@ export function Composer(p: Props) {
           if (!shouldSubmitOnKey({ key: e.key, shiftKey: e.shiftKey, isComposing: e.nativeEvent.isComposing, keyCode: e.keyCode })) return;
           e.preventDefault();
           if (p.mode === "idle" && p.value.trim()) p.onSend();
-          else if (p.mode === "steer") p.onSteer("steer");
+          else if (p.mode === "steer" && !tooLong) p.onSteer("steer");
         }}
         className="block max-h-[40vh] min-h-6 w-full resize-none bg-transparent text-body text-ink outline-none placeholder:text-ink-4 disabled:cursor-not-allowed"
       />
       <div className="mt-2 flex items-center gap-2">
         {p.leading}
-        {hint && <span className="min-w-0 truncate text-caption text-ink-3">{hint}</span>}
+        {hint && <span className={cn("min-w-0 truncate text-caption", tooLong ? "text-err-fg" : "text-ink-3")}>{hint}</span>}
         <span className="ml-auto" />
-        <PrimaryAction {...p} />
+        <PrimaryAction {...p} tooLong={tooLong} />
       </div>
     </div>
   );
 }
 
-function PrimaryAction(p: Props) {
+function PrimaryAction(p: Props & { tooLong: boolean }) {
   switch (p.mode) {
     case "idle":
       return (
@@ -111,7 +112,7 @@ function PrimaryAction(p: Props) {
     case "steer":
       return (
         <ButtonGroup>
-          <Button variant="accent" onClick={() => p.onSteer("steer")}>
+          <Button variant="accent" disabled={p.tooLong} onClick={() => p.onSteer("steer")}>
             <CornerDownLeft />
             插话
           </Button>
@@ -122,7 +123,7 @@ function PrimaryAction(p: Props) {
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent side="top" align="end" className="w-60">
-              <DropdownMenuItem onSelect={() => p.onSteer("followUp")}>
+              <DropdownMenuItem disabled={p.tooLong} onSelect={() => p.onSteer("followUp")}>
                 <span className="flex flex-col">
                   <span className="font-medium">排队</span>
                   <span className="text-caption text-ink-3">等这次任务结束后再发送</span>

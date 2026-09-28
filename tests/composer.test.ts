@@ -58,3 +58,9 @@ test("Composer：查看者模式下输入框禁用，并显示说明", () => {
   assert.match(html, /<textarea[^>]*disabled/);
   assert.match(html, /你是查看者，无法发送消息/);
 });
+
+test("Composer：插话草稿超过 4000 字时禁用插话按钮，改显示超限提示", () => {
+  const html = render({ mode: "steer", value: "字".repeat(4001) });
+  assert.match(html, /插话最多 4000 字（当前 4001 字）/);
+  assert.match(html, /<button[^>]*\bdisabled\b[^>]*>(?:(?!<\/?button)[\s\S])*插话/);
+});

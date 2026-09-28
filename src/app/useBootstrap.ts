@@ -35,13 +35,13 @@ export function useBootstrap(currentSessionId: string | null) {
       if (!gate.isLatest(token)) return;
       if (e.status === 403 && workspaceId) {
         setWorkspace("");
-        const retry = gate.begin();
         const data = await api<Bootstrap>("/bootstrap");
-        if (!gate.isLatest(retry)) return;
+        if (!gate.isLatest(token)) return;
         setWorkspace(data.workspace.id);
         setState({ status: "ready", data });
       } else if (e.status === 401) {
         const s = await api<{ setupRequired: boolean }>("/auth/status");
+        if (!gate.isLatest(token)) return;
         setState({ status: "auth", setupRequired: !!s.setupRequired });
       } else throw e;
     }

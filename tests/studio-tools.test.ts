@@ -3121,6 +3121,90 @@ test("create_artifact 落一条 artifact 资源，并带上来源 agent/session"
   );
 });
 
+test("create_artifact 分段写入：中途不落库，收尾才产出一条完整资产", async () => {
+  // 动机：一次 tool call 的参数必须在模型的一次输出里写完，受 max_tokens 限制。
+  // 长 HTML 看板会在中间被截断，而截断后的字符串仍是合法字符串、schema 照过，
+  // 于是半成品被当成正式资产落库（真实发生过，资产库里留下两条不完整的页面）。
+  // 分段写入按文件操作的语义解决：写若干段，最后一段才落库。
+  const { tc } = artifactAgentCtx();
+  const tool = compileTools(tc).find((t) => t.name === "create_artifact")!;
+  const before = resources(ctx, "artifact").length;
+  const text = (r: any) => (r.content[0].type === "text" ? r.content[0].text : "");
+
+  const r1 = await tool.execute(
+    "call_seg_1",
+    {
+      title: "长看板",
+      content: "<!doctype html><html><body><h1>看板</h1>",
+      more: true,
+    } as any,
+    () => {},
+    tc,
+    invocationStub,
+    chordContext,
+  );
+  const draftId = JSON.parse(text(r1)).draftId;
+  assert.ok(draftId, "开头分段必须返回 draftId，否则模型无从追加");
+  assert.equal(
+    resources(ctx, "artifact").length,
+    before,
+    "写到一半绝不能落库——半成品进资产库正是这次要修的问题",
+  );
+
+  // 中间这一段本身不含 <html>/<body>，不能被完整性校验拦下：校验的对象是拼接
+  // 后的最终内容，不是每一个片段。
+  await tool.execute(
+    "call_seg_2",
+    { draftId, content: "<table><tr><td>1</td></tr></table>", more: true } as any,
+    () => {},
+    tc,
+    invocationStub,
+    chordContext,
+  );
+  assert.equal(
+    resources(ctx, "artifact").length,
+    before,
+    "追加阶段同样不得落库",
+  );
+
+  await tool.execute(
+    "call_seg_3",
+    { draftId, content: "</body></html>" } as any,
+    () => {},
+    tc,
+    invocationStub,
+    chordContext,
+  );
+  const list = resources(ctx, "artifact");
+  assert.equal(list.length, before + 1, "收尾后必须恰好新增一条，不是三条");
+  const made = list.find((r) => r.name === "长看板")!;
+  assert.equal(
+    made.data.content,
+    "<!doctype html><html><body><h1>看板</h1><table><tr><td>1</td></tr></table></body></html>",
+    "落库内容必须是各段按顺序拼接的结果",
+  );
+});
+
+test("create_artifact 分段写入：draftId 不存在时明确报错", async () => {
+  // 模型可能在新一次运行里沿用上一次的 draftId，或者干脆编一个。错误文案要告诉
+  // 它正确做法（重新从第一段开始），而不是只报一句技术错误。
+  const { tc } = artifactAgentCtx();
+  const tool = compileTools(tc).find((t) => t.name === "create_artifact")!;
+  await assert.rejects(
+    () =>
+      tool.execute(
+        "call_seg_missing",
+        { draftId: "draft_not_exist", content: "</body></html>" } as any,
+        () => {},
+        tc,
+        invocationStub,
+        chordContext,
+      ),
+    /草稿|draft/,
+    "draftId 找不到时必须报错，不能静默新建一条只含收尾片段的资产",
+  );
+});
+
 test("create_artifact 拒绝不像 HTML 文档的内容", async () => {
   // 防的是模型把一段普通文字/代码片段当成 artifact 存进资产库。资产库是给人看的
   // 成品页面，不是草稿箱。

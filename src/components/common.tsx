@@ -40,7 +40,7 @@ export { Button };
 // rendered identically (16px/400/black), giving the label zero visual
 // priority over 34 call sites. Settings.tsx had already solved this for
 // itself with a local wrapper over the library's Field/FieldLabel/
-// FieldDescription (14px/500/rgb(16,28,31,.9), verified in task-7-report);
+// FieldDescription（14px / 500 字重 / 90% 墨色，verified in task-7-report）;
 // this replaces the broken common.tsx implementation with that same
 // approach instead of hand-writing the CSS back, so the whole app shares
 // one form-field implementation. `className="field"` is kept on the

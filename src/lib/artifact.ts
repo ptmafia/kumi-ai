@@ -28,7 +28,7 @@ export function detectArtifact(markdown: string): DetectedArtifact | null {
 /**
  * 注入运行策略：允许内联脚本，禁止一切外部加载与外发连接。
  *
- * 配合 `<iframe sandbox="allow-scripts">`（**不给 allow-same-origin**，两者并存
+ * 配合 iframe 元素上的 `sandbox="allow-scripts"`（**不给 allow-same-origin**，两者并存
  * 时 iframe 内脚本可以移除自身的 sandbox 属性，隔离就形同虚设）。
  *
  * 注入到最前面有两个原因：一是它之前的脚本不受约束，二是多条 CSP 取交集——

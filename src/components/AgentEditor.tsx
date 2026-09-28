@@ -316,7 +316,7 @@ export default function AgentEditor({
                 </span>
                 {/* 设计稿在分区名右侧带一个已配置数量的计数，12px 次要色 */}
                 {sectionCount(value) > 0 && (
-                  <span className="ml-auto text-[12px] leading-4 text-subtle-foreground">
+                  <span className="ml-auto text-caption leading-4 text-subtle-foreground">
                     {sectionCount(value)}
                   </span>
                 )}

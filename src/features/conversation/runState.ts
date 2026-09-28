@@ -61,10 +61,15 @@ export function liveReducer(s: LiveState, a: LiveAction): LiveState {
   switch (a.type) {
     case "reset":
       return { ...initialLive(a.messages, a.runId), lastInput: s.lastInput, epoch: s.epoch + 1 };
-    case "messages":
-      return { ...s, messages: a.messages };
+    case "messages": {
+      // 重新拉取（运行结束 / 断线 / 发送失败后重新同步）时，待发送的那条已经落库：不再乐观显示
+      const lastUser = a.messages.filter((m) => m.role === "user").at(-1);
+      const landed = s.pendingUser !== null && lastUser !== undefined && (lastUser.content ?? "").trim() === s.pendingUser.trim();
+      return { ...s, messages: a.messages, pendingUser: landed ? null : s.pendingUser };
+    }
     case "sending":
-      return { ...s, pendingUser: a.input };
+      // 上一次的错误与提示要清掉，否则发送期间它们会被 buildTurns 挪到 pending 轮里再显示一次
+      return { ...s, pendingUser: a.input, error: null, errorKind: null, notices: [] };
     case "sent":
       return { ...s, runId: a.runId, running: true, partial: "", tools: {}, approvals: [], notices: [], error: null, errorKind: null, lastInput: a.input, cursor: 0, epoch: s.epoch + 1 };
     case "sendFailed":

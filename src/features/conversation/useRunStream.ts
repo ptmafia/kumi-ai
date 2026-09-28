@@ -16,6 +16,7 @@ import type { ChatMessage, Run, Session } from "../../../shared/types";
 import { initialLive, liveReducer, type RunEvent } from "./runState";
 
 export type SessionDetail = { session: Session; messages: ChatMessage[]; runs: Run[] };
+export type SendResult = { ok: true } | { ok: false; status?: number; message: string };
 
 export function useRunStream(opts: { sessionId: string; onFinished: () => void; onArtifactCreated: () => void }) {
   const { sessionId } = opts;
@@ -133,16 +134,21 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
     return () => controller.abort();
   }, [runId, running, epoch, reload]);
 
+  /**
+   * 失败时带回 HTTP status（网络错误没有 status）和错误文案：会话页据此决定要不要重新同步——
+   * 409（会话正在运行）或网络错误时，运行可能其实已经在服务端建好了。
+   */
   const send = useCallback(
-    async (input: string) => {
+    async (input: string): Promise<SendResult> => {
       dispatch({ type: "sending", input });
       try {
         const r = await post<{ runId: string }>(`/sessions/${sessionId}/runs`, { input });
         dispatch({ type: "sent", runId: r.runId, input });
-        return true;
+        return { ok: true };
       } catch (e) {
-        dispatch({ type: "sendFailed", input, message: (e as Error).message });
-        return false;
+        const message = (e as Error).message;
+        dispatch({ type: "sendFailed", input, message });
+        return { ok: false, status: (e as { status?: number }).status, message };
       }
     },
     [sessionId],

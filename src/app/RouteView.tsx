@@ -5,6 +5,7 @@ import AgentEditor from "@/components/AgentEditor";
 import Conversations from "@/components/Conversations";
 import Settings from "@/components/Settings";
 import { Artifacts, Connections, Memories, Skills } from "@/components/Resources";
+import { ConversationPage } from "@/features/conversation/ConversationPage";
 import { legacyNavigate } from "./useRoute";
 import type { Route } from "./routes";
 
@@ -40,7 +41,7 @@ export function RouteView({
     case "sessions":
       return legacy(<Conversations key={ws} {...common} sessionId="" run={start} />);
     case "chat":
-      return legacy(<Conversations key={ws} {...common} sessionId={route.sessionId} run={start} />);
+      return <ConversationPage key={route.sessionId} data={data} sessionId={route.sessionId} refresh={refresh} />;
     case "agents":
       return legacy(<Dashboard data={data} navigate={legacyNavigate} run={start} />);
     case "agent":

@@ -148,6 +148,26 @@ test("补充：reset 后回放进行中的流式输出，partial 只累积回放
   assert.equal(s.messages.length, 1);
 });
 
+test("sending：清掉上一次的错误与提示，否则发送期间它们会被挪到 pending 轮里再显示一次", () => {
+  const before = { ...initialLive([], null), error: "X", errorKind: "run" as const, notices: [{ id: "n", tone: "info" as const, text: "已停止运行" }] };
+  const s = liveReducer(before, { type: "sending", input: "再来一次" });
+  assert.equal(s.error, null);
+  assert.equal(s.errorKind, null);
+  assert.deepEqual(s.notices, []);
+  assert.equal(s.pendingUser, "再来一次");
+});
+
+test("messages：重新拉取的消息里最后一条用户消息就是 pendingUser 时，清掉 pendingUser（两边 trim 后比较）", () => {
+  const s0 = liveReducer(initialLive([], null), { type: "sending", input: "再来一次 " });
+  const user = { id: "u1", role: "user", content: " 再来一次", data: {}, runId: "r1", createdAt: 1 };
+  const reply = { id: "m1", role: "assistant", content: "好的", data: {}, runId: "r1", createdAt: 2 };
+  assert.equal(liveReducer(s0, { type: "messages", messages: [user, reply] }).pendingUser, null);
+  // 最后一条用户消息不是这段输入（例如更早的一轮恰好同文本）：保留
+  const other = { ...user, id: "u2", content: "别的", createdAt: 3 };
+  assert.equal(liveReducer(s0, { type: "messages", messages: [user, reply, other] }).pendingUser, "再来一次 ");
+  assert.equal(liveReducer(s0, { type: "messages", messages: [] }).pendingUser, "再来一次 ");
+});
+
 test("outbox：取一次就清空", () => {
   setOutbox("s1", "你好");
   assert.equal(takeOutbox("s1"), "你好");

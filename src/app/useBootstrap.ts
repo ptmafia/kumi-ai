@@ -1,62 +1,34 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, setWorkspace, workspaceId } from "@/api";
 import type { Bootstrap } from "../../shared/types";
-import { createLatestGate } from "./gate";
+import { createBootstrapLoader, type AppState } from "./bootstrapLoader";
 import { shouldPoll } from "./sessions";
 
-export type AppState =
-  | { status: "loading" }
-  | { status: "offline"; error: string }
-  | { status: "auth"; setupRequired: boolean }
-  | { status: "ready"; data: Bootstrap };
+export type { AppState } from "./bootstrapLoader";
 
 const POLL_MS = 5000;
 
 /**
- * 登录状态与 bootstrap 数据（从旧 App.tsx 的 init/refresh 逻辑平移过来，行为保持一致）：
- * - /bootstrap 返回 401 → 回到登录页；
- * - 返回 403 且本地记着一个工作空间 → 清掉它，再重试一次；
- * - 条件轮询：只有别的会话有运行时，才每 5 秒刷新（spec §5.4）；
- * - 窗口重新获得焦点时刷新一次；
- * - 每次请求都经过 latestGate，切换工作空间后旧请求晚到的响应会被丢弃。
+ * bootstrapLoader 的 React 薄封装。加载与刷新的语义都在 bootstrapLoader.ts 里。
+ * - refresh()：前台刷新，写操作之后调用；`await refresh()` 返回时 data 一定已是最新；
+ * - 条件轮询：只有别的会话有运行时，才每 5 秒做一次后台刷新（spec §5.4），标签页在后台时跳过；
+ * - 窗口重新获得焦点时做一次后台刷新。
  */
 export function useBootstrap(currentSessionId: string | null) {
   const [state, setState] = useState<AppState>({ status: "loading" });
-  const gate = useRef(createLatestGate()).current;
+  const loaderRef = useRef<ReturnType<typeof createBootstrapLoader> | null>(null);
+  if (!loaderRef.current)
+    loaderRef.current = createBootstrapLoader({
+      fetchBootstrap: () => api<Bootstrap>("/bootstrap"),
+      fetchAuthStatus: () => api<{ setupRequired: boolean; user: unknown }>("/auth/status"),
+      getWorkspaceId: () => workspaceId,
+      setWorkspace,
+      onState: setState,
+    });
+  const loader = loaderRef.current;
 
-  const fetchBootstrap = useCallback(async () => {
-    const token = gate.begin();
-    try {
-      const data = await api<Bootstrap>("/bootstrap");
-      if (!gate.isLatest(token)) return;
-      setWorkspace(data.workspace.id);
-      setState({ status: "ready", data });
-    } catch (e: any) {
-      if (!gate.isLatest(token)) return;
-      if (e.status === 403 && workspaceId) {
-        setWorkspace("");
-        const data = await api<Bootstrap>("/bootstrap");
-        if (!gate.isLatest(token)) return;
-        setWorkspace(data.workspace.id);
-        setState({ status: "ready", data });
-      } else if (e.status === 401) {
-        const s = await api<{ setupRequired: boolean }>("/auth/status");
-        if (!gate.isLatest(token)) return;
-        setState({ status: "auth", setupRequired: !!s.setupRequired });
-      } else throw e;
-    }
-  }, [gate]);
-
-  const init = useCallback(async () => {
-    setState({ status: "loading" });
-    try {
-      const s = await api<{ setupRequired: boolean; user: unknown }>("/auth/status");
-      if (!s.user) setState({ status: "auth", setupRequired: !!s.setupRequired });
-      else await fetchBootstrap();
-    } catch (e) {
-      setState({ status: "offline", error: (e as Error).message });
-    }
-  }, [fetchBootstrap]);
+  const init = useCallback(() => loader.init(), [loader]);
+  const refresh = useCallback(() => loader.refresh(), [loader]);
 
   useEffect(() => {
     void init();
@@ -65,17 +37,20 @@ export function useBootstrap(currentSessionId: string | null) {
   const polling = state.status === "ready" && shouldPoll(state.data.sessions, currentSessionId);
   useEffect(() => {
     if (!polling) return;
-    const t = setInterval(() => void fetchBootstrap().catch(() => {}), POLL_MS);
+    const t = setInterval(() => {
+      if (document.visibilityState === "hidden") return;
+      void loader.refresh({ background: true });
+    }, POLL_MS);
     return () => clearInterval(t);
-  }, [polling, fetchBootstrap]);
+  }, [polling, loader]);
 
   const ready = state.status === "ready";
   useEffect(() => {
     if (!ready) return;
-    const onFocus = () => void fetchBootstrap().catch(() => {});
+    const onFocus = () => void loader.refresh({ background: true });
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [ready, fetchBootstrap]);
+  }, [ready, loader]);
 
-  return { state, init, refresh: fetchBootstrap };
+  return { state, init, refresh };
 }

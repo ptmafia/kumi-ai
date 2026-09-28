@@ -111,8 +111,9 @@ export function SessionList({
         onConfirm={async () => {
           const id = deleting!.id;
           await del(`/sessions/${id}`);
-          await refresh();
+          // 删除已经成功：先离开被删的会话，再刷新；刷新失败不能被报成"删除失败"
           if (currentId === id) go({ name: "home" });
+          await refresh().catch(() => {});
         }}
       />
     </div>

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Check, ChevronsUpDown, Plus, Settings } from "lucide-react";
 import { toast } from "sonner";
-import { post, setWorkspace } from "@/api";
+import { post, setWorkspace, workspaceId } from "@/api";
 import type { Bootstrap } from "../../shared/types";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -39,11 +39,14 @@ export function WorkspaceMenu({ data, refresh }: { data: Bootstrap; refresh: () 
 
   const switchTo = async (id: string) => {
     if (id === data.workspace.id) return;
+    const prev = workspaceId;
     setWorkspace(id);
     try {
       await refresh();
       go({ name: "home" });
     } catch (e) {
+      // 切换失败时恢复原来的工作空间，否则之后的请求都会带着切换失败的那个 id
+      setWorkspace(prev);
       toast.error(`切换工作空间失败：${(e as Error).message}，请重试或刷新页面。`);
     }
   };

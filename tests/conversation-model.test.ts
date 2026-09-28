@@ -1,0 +1,148 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import {
+  createLabeler,
+  buildMcpNameMap,
+  splitForwardedName,
+} from "../src/features/conversation/labels.ts";
+import { argsSummary, buildTurns, summarizeSteps, stepArtifactIds } from "../src/features/conversation/model.ts";
+import type { ChatMessage } from "../shared/types";
+
+const resources: any[] = [
+  { id: "tool_aaaaaaaaaaaa_xyz123456789", kind: "tool", name: "示例营销指标", data: {} },
+  { id: "mcp_resource_12345678", kind: "mcp", name: "ads", data: { tools: [{ name: "update_bid" }] } },
+];
+const mcpKey = "mcp_" + "12345678" + "_" + createHash("sha256").update("update_bid").digest("hex").slice(0, 8);
+
+let seq = 0;
+const msg = (role: string, data: any, content = ""): ChatMessage => ({
+  id: `m${++seq}`,
+  role,
+  content,
+  data: { role, ...data },
+  runId: "",
+  createdAt: data.timestamp ?? 0,
+});
+const user = (text: string, ts: number) => msg("user", { content: [{ type: "text", text }], timestamp: ts }, text);
+const call = (id: string, name: string, args: any, ts: number) =>
+  msg("assistant", { content: [{ type: "toolCall", id, name, arguments: args }], stopReason: "toolUse", usage: { totalTokens: 0 }, timestamp: ts });
+const result = (id: string, name: string, text: string, ts: number, isError = false) =>
+  msg("toolResult", { toolCallId: id, toolName: name, content: [{ type: "text", text }], isError, timestamp: ts });
+const reply = (text: string, ts: number, tokens = 0) =>
+  msg("assistant", { content: [{ type: "text", text }], stopReason: "stop", usage: { totalTokens: tokens }, timestamp: ts }, text);
+
+const label = createLabeler(resources as any, new Map([[mcpKey, "ads / update_bid"]]));
+const empty = { running: false, partial: "", tools: {}, approvals: [], notices: [], error: null, label };
+
+test("labels：内置工具、业务工具、MCP、未知名", () => {
+  assert.deepEqual(label("load_skill", { name: "landing-page-diagnosis" }), { kind: "skill", kindLabel: "技能", name: "landing-page-diagnosis" });
+  assert.deepEqual(label("tool_" + "xyz123456789", {}), { kind: "tool", kindLabel: "工具", name: "示例营销指标" });
+  assert.deepEqual(label(mcpKey, {}), { kind: "mcp", kindLabel: "MCP", name: "ads / update_bid" });
+  assert.deepEqual(label("call_agent", { name: "投放执行员", input: "x" }), { kind: "subagent", kindLabel: "子 Agent", name: "投放执行员" });
+  assert.deepEqual(label("create_artifact", { title: "报告" }), { kind: "artifact", kindLabel: "资产", name: "报告" });
+  assert.deepEqual(label("weird_tool", {}), { kind: "tool", kindLabel: "工具", name: "weird_tool" });
+});
+
+test("buildMcpNameMap 用 SHA-256 前 8 位按后端的规则还原 MCP 工具名", async () => {
+  const map = await buildMcpNameMap(resources as any);
+  assert.equal(map.get(mcpKey), "ads / update_bid");
+});
+
+test("splitForwardedName 拆出子 Agent 前缀", () => {
+  assert.deepEqual(splitForwardedName("投放执行员 · ads / update_bid"), { agent: "投放执行员", name: "ads / update_bid" });
+  assert.equal(splitForwardedName("示例营销指标"), null);
+});
+
+test("argsSummary：取前两个参数，跳过 content、draftId、more 这类大字段", () => {
+  assert.equal(argsSummary("tool_x", { range: "7d", breakdown: "device", extra: 1 }), "range: 7d, breakdown: device");
+  assert.equal(argsSummary("create_artifact", { title: "报告", content: "<html>…", more: true }), "title: 报告");
+  assert.equal(argsSummary("call_agent", { name: "A", input: "将移动端出价下调 10%" }), "“将移动端出价下调 10%”");
+});
+
+test("buildTurns：一轮 = 一条用户消息 + 之后的回复；工具调用与结果配对成步骤并算耗时", () => {
+  const messages = [
+    user("诊断一下", 1000),
+    call("c1", "load_skill", { name: "landing-page-diagnosis" }, 1100),
+    result("c1", "load_skill", "{}", 1300),
+    call("c2", "tool_xyz123456789", { period: "7d" }, 1400),
+    result("c2", "tool_xyz123456789", '{"cvr":0.02}', 2200),
+    reply("访问增加了 20%", 2300, 120),
+  ];
+  const turns = buildTurns({ ...empty, messages });
+  assert.equal(turns.length, 1);
+  assert.equal(turns[0].user?.text, "诊断一下");
+  const [steps, text] = turns[0].items;
+  assert.equal(steps.type, "steps");
+  if (steps.type !== "steps") return;
+  assert.deepEqual(steps.steps.map((s) => [s.kind, s.name, s.status, s.durationMs]), [
+    ["skill", "landing-page-diagnosis", "done", 200],
+    ["tool", "示例营销指标", "done", 800],
+  ]);
+  assert.equal(steps.steps[1].result, '{"cvr":0.02}');
+  assert.deepEqual(text, { type: "text", id: text.id, markdown: "访问增加了 20%", streaming: false, tokens: 120, createdAt: 2300 });
+});
+
+test("buildTurns：失败的工具标为 error；运行已结束但没有结果的标为 stopped", () => {
+  const messages = [user("a", 1), call("c1", "tool_xyz123456789", {}, 2), result("c1", "tool_xyz123456789", "boom", 3, true), call("c2", "load_skill", { name: "s" }, 4)];
+  const turns = buildTurns({ ...empty, messages });
+  const steps = turns[0].items.filter((i) => i.type === "steps").flatMap((i: any) => i.steps);
+  assert.deepEqual(steps.map((s: any) => s.status), ["error", "stopped"]);
+});
+
+test("buildTurns：运行中，没有结果的步骤是 running；与待审批项参数一致的步骤是 awaiting，审批卡插在步骤后面", () => {
+  const messages = [user("调出价", 1), call("c1", "mcp_12345678_x", {}, 2), call("c2", "tool_xyz123456789", { bid: -10 }, 3)];
+  const approvals = [{ actionId: "a1", name: "示例营销指标", tool: "tool_xyz123456789", agentId: "ag", args: { bid: -10 } }];
+  const turns = buildTurns({ ...empty, messages, running: true, approvals });
+  const items = turns[0].items;
+  const steps = items.filter((i) => i.type === "steps").flatMap((i: any) => i.steps);
+  assert.deepEqual(steps.map((s: any) => s.status), ["running", "awaiting"]);
+  assert.equal(items[items.length - 1].type, "approvals");
+  assert.equal(turns[0].running, true);
+});
+
+test("buildTurns：子 Agent 转发来的工具事件缩进挂在对应的 call_agent 步骤下", () => {
+  const messages = [user("委派", 1), call("c1", "call_agent", { name: "投放执行员", input: "下调出价" }, 2)];
+  const tools = {
+    c1: { callId: "c1", name: "调用子 Agent", args: {}, status: "running", startedAt: 2 },
+    k1: { callId: "k1", name: "投放执行员 · ads / get_campaigns", args: {}, status: "done", startedAt: 3, finishedAt: 5 },
+  } as any;
+  const turns = buildTurns({ ...empty, messages, running: true, tools });
+  const step = (turns[0].items[0] as any).steps[0];
+  assert.equal(step.kind, "subagent");
+  assert.deepEqual(step.children.map((c: any) => [c.name, c.status, c.kind]), [["ads / get_campaigns", "done", "mcp"]]);
+});
+
+test("buildTurns：流式文本放在最后一轮末尾，标 streaming，不做资产识别", () => {
+  const partial = "```html\n<!doctype html><html><body>半截";
+  const turns = buildTurns({ ...empty, messages: [user("做个页面", 1)], running: true, partial });
+  const last = turns[0].items.at(-1) as any;
+  assert.equal(last.type, "text");
+  assert.equal(last.streaming, true);
+});
+
+test("buildTurns：运行错误追加在最后一轮；notice 追加在最后一轮", () => {
+  const notices = [{ id: "n1", tone: "info" as const, text: "较早的对话已压缩为摘要" }];
+  const turns = buildTurns({ ...empty, messages: [user("a", 1)], notices, error: "模型服务返回 429" });
+  assert.deepEqual(turns[0].items.map((i) => i.type), ["notice", "error"]);
+});
+
+test("buildTurns：没有消息但有错误时，单独生成一轮来显示错误", () => {
+  const turns = buildTurns({ ...empty, messages: [], error: "发送失败" });
+  assert.equal(turns.length, 1);
+  assert.equal(turns[0].user, null);
+  assert.equal(turns[0].items[0].type, "error");
+});
+
+test("buildTurns：create_artifact 成功后，从结果 JSON 里解析出资源 id", () => {
+  const messages = [user("存成资产", 1), call("c1", "create_artifact", { title: "报告", content: "<html>" }, 2), result("c1", "create_artifact", '{\n  "created": true,\n  "id": "artifact_9",\n  "name": "报告"\n}', 3)];
+  const turns = buildTurns({ ...empty, messages });
+  assert.equal((turns[0].items[0] as any).steps[0].artifactId, "artifact_9");
+  assert.deepEqual([...stepArtifactIds(turns)], ["artifact_9"]);
+});
+
+test("summarizeSteps：数量、前两项名称、总耗时、失败数", () => {
+  const s = (name: string, durationMs: number | undefined, status = "done") => ({ kindLabel: "工具", name, durationMs, status }) as any;
+  assert.deepEqual(summarizeSteps([s("A", 200), s("B", 800), s("C", 100, "error")]), { count: 3, names: "工具 A、工具 B", durationMs: 1100, failed: 1 });
+  assert.equal(summarizeSteps([s("A", undefined)]).durationMs, null);
+});

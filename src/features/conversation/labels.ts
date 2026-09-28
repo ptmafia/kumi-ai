@@ -1,0 +1,69 @@
+/**
+ * 工具名 → 步骤类型与显示名。
+ * 历史消息里的 toolCall.name / toolResult.toolName 是后端的内部名（.superpowers/sdd/m1-facts.md §3），
+ * 标签表只在运行期间存在于服务端内存，所以这里按后端相同的命名规则在前端重建：
+ * - 固定内置工具：静态表；
+ * - 业务工具 "tool_" + 资源 id 末 12 位；
+ * - MCP 工具 "mcp_" + MCP 资源 id 末 8 位 + "_" + sha256(远端工具名) 前 8 位 hex。
+ *   浏览器端用 Web Crypto 异步计算；非安全上下文里没有 crypto.subtle，就退回显示内部名。
+ */
+import type { Resource } from "../../../shared/types";
+import type { StepKind } from "./types";
+
+export type ToolInfo = { kind: StepKind; kindLabel: string; name: string };
+export type Labeler = (toolName: string, args: Record<string, unknown>) => ToolInfo;
+
+const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : "");
+
+const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
+  load_skill: (a) => ({ kind: "skill", kindLabel: "技能", name: str(a.name) || "加载技能" }),
+  read_skill_file: (a) => ({ kind: "skill", kindLabel: "技能文件", name: [str(a.name), str(a.path)].filter(Boolean).join(" / ") || "读取技能文件" }),
+  search_memory: () => ({ kind: "memory", kindLabel: "记忆", name: "检索记忆" }),
+  remember: (a) => ({ kind: "memory", kindLabel: "记忆", name: str(a.name) ? `保存「${str(a.name)}」` : "保存记忆" }),
+  update_memory: (a) => ({ kind: "memory", kindLabel: "记忆", name: str(a.name) ? `更新「${str(a.name)}」` : "更新记忆" }),
+  forget_memory: () => ({ kind: "memory", kindLabel: "记忆", name: "停用记忆" }),
+  create_artifact: (a) => ({ kind: "artifact", kindLabel: "资产", name: str(a.title) || "创建资产" }),
+  call_agent: (a) => ({ kind: "subagent", kindLabel: "子 Agent", name: str(a.name) || "子 Agent" }),
+  run_skill_script: (a) => ({ kind: "script", kindLabel: "脚本", name: [str(a.name), str(a.path)].filter(Boolean).join(" / ") || "执行技能脚本" }),
+};
+
+export function createLabeler(resources: Resource[], mcpNames: Map<string, string> = new Map()): Labeler {
+  const tools = new Map(
+    resources.filter((r) => r.kind === "tool").map((r) => ["tool_" + r.id.slice(-12), r.name] as const),
+  );
+  return (toolName, args) => {
+    const builtin = BUILTIN[toolName];
+    if (builtin) return builtin(args ?? {});
+    if (toolName.startsWith("mcp_")) return { kind: "mcp", kindLabel: "MCP", name: mcpNames.get(toolName) ?? toolName };
+    return { kind: "tool", kindLabel: "工具", name: tools.get(toolName) ?? toolName };
+  };
+}
+
+export async function sha256Hex(s: string): Promise<string> {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export async function buildMcpNameMap(
+  resources: Resource[],
+  digest: (s: string) => Promise<string> = sha256Hex,
+): Promise<Map<string, string>> {
+  const map = new Map<string, string>();
+  try {
+    for (const r of resources) {
+      if (r.kind !== "mcp") continue;
+      for (const t of ((r.data as { tools?: { name: string }[] })?.tools ?? [])) {
+        map.set("mcp_" + r.id.slice(-8) + "_" + (await digest(t.name)).slice(0, 8), `${r.name} / ${t.name}`);
+      }
+    }
+  } catch {
+    // 非安全上下文没有 crypto.subtle：退回显示内部名
+  }
+  return map;
+}
+
+/** 子 Agent 转发到顶层运行的事件，name 形如「子 Agent 名 · 标签」（m1-facts §2）。 */
+export function splitForwardedName(name: string): { agent: string; name: string } | null {
+  const i = name.indexOf(" · ");
+  return i > 0 ? { agent: name.slice(0, i), name: name.slice(i + 3) } : null;
+}

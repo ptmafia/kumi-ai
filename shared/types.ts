@@ -47,6 +47,8 @@ export type AgentConfig = {
     | "xhigh"
     | "max";
   temperature: number;
+  /** 首页显示的开场问题（spec §15.1），最多 4 条，每条 ≤120 字。老数据没有这个键，读取时写 `starters ?? []`。 */
+  starters: string[];
   status: "draft" | "ready";
 };
 export type SkillConfig = {
@@ -142,6 +144,7 @@ export const defaultAgent: AgentConfig = {
   subAgentIds: [],
   reasoningLevel: "off" as const,
   temperature: 0.3,
+  starters: [],
   status: "draft",
 };
 export type OpenRouterModel = {

@@ -125,6 +125,7 @@ function makeAgent(providerId: string, overrides: Partial<AgentConfig> = {}) {
     subAgentIds: [],
     reasoningLevel: "off",
     temperature: 0.3,
+    starters: [],
     status: "ready",
     ...overrides,
   };

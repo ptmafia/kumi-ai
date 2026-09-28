@@ -197,6 +197,7 @@ async function makeAgent(
     subAgentIds: [],
     reasoningLevel: "off",
     temperature: 0.3,
+    starters: [],
     status: "ready",
     ...overrides,
   };

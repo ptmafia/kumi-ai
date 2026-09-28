@@ -99,6 +99,7 @@ function makeAgent(overrides: Partial<AgentConfig> = {}) {
     subAgentIds: [],
     reasoningLevel: "off",
     temperature: 0.3,
+    starters: [],
     status: "ready",
     ...overrides,
   };
@@ -748,6 +749,7 @@ function makeRealAgent(
     subAgentIds: [],
     reasoningLevel: "off",
     temperature: 0.3,
+    starters: [],
     status: "ready",
     ...overrides,
   };

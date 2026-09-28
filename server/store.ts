@@ -346,6 +346,7 @@ export const agentSchema = z.object({
     .enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"])
     .default("off"),
   temperature: z.number().min(0).max(2).default(0.3),
+  starters: z.array(z.string().trim().min(1).max(120)).max(4).default([]),
   status: z.enum(["draft", "ready"]).default("draft"),
 });
 export const toolSchema = z.object({

@@ -23,7 +23,7 @@ function WorkspaceTile({ name, current }: { name: string; current?: boolean }) {
     <span
       aria-hidden
       className={
-        "inline-flex size-[22px] shrink-0 items-center justify-center rounded-[6px] text-caption font-semibold " +
+        "inline-flex size-[22px] shrink-0 items-center justify-center rounded-sm text-caption font-semibold " +
         (current ? "bg-ink text-ink-inverse" : "bg-neutral-bg text-neutral-fg")
       }
     >

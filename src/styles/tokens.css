@@ -2,6 +2,11 @@
  * 设计 tokens —— 全项目唯一允许出现色值字面量的文件（tests/design-lint.test.ts 规则 1）。
  * 取值来源：docs/superpowers/specs/2026-09-28-ui-redesign-design.md §4。
  * 业务代码只通过 Tailwind 语义类（bg-surface、text-ink-3 …）或 var(--*) 取色。
+ *
+ * 命名对照（新代码按左边的写）：
+ * - spec 的强调色 = accent-ink（bg-accent / text-accent 是旧别名，指向米色 --selected，新代码不要用）；
+ * - 控件边框 = border-border-strong；
+ * - 卡片/分隔边框 = border-border-soft / border-divider（border-border 是旧别名）。
  */
 :root {
   /* 表面：带暖调的纸色，不用纯灰 */
@@ -165,6 +170,8 @@
   --font-serif: "Songti SC", "Noto Serif SC", "Source Han Serif SC", Georgia, serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
+  /* xs 只给 checkbox 这类小控件 */
+  --radius-xs: 4px;
   --radius-sm: 8px;
   --radius-md: 9px;
   --radius-lg: 14px;

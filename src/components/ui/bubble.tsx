@@ -15,7 +15,7 @@ export function Bubble({
     <div
       data-slot="bubble"
       className={cn(
-        "w-fit max-w-[80%] rounded-2xl px-3.5 py-2 text-body",
+        "w-fit max-w-[80%] rounded-lg px-3.5 py-2 text-body",
         variant === "muted" ? "bg-user-bubble" : "border border-border-soft bg-surface",
         align === "end" ? "self-end" : "self-start",
         className,

@@ -74,8 +74,7 @@ function StatusBadge({
     | "destructive"
     | "success"
     | "warning"
-    | "information"
-    | "ai";
+    | "information";
   children: ReactNode;
 }) {
   return (

@@ -12,7 +12,7 @@ export function Switch({ className, ...props }: React.ComponentProps<typeof Swit
       )}
       {...props}
     >
-      <SwitchPrimitive.Thumb className="pointer-events-none block size-3.5 translate-x-px rounded-full bg-surface shadow-sm transition-transform data-[state=checked]:translate-x-[13px]" />
+      <SwitchPrimitive.Thumb className="pointer-events-none block size-3.5 translate-x-px rounded-full bg-surface transition-transform data-[state=checked]:translate-x-[13px]" />
     </SwitchPrimitive.Root>
   );
 }

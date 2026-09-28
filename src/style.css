@@ -1393,7 +1393,10 @@ p {
   overflow-y: auto;
   padding: 1px 2px;
 }
+/* 新 DialogContent 用固定 width（520px）而不是 max-width 定宽，只放宽
+   max-width 不会让弹窗变宽，所以这里同时改 width。 */
 .modal-wide {
+  width: min(720px, calc(100vw - 32px)) !important;
   max-width: 720px !important;
 }
 .settings-grid {
@@ -1839,6 +1842,12 @@ p {
 .chat-main,
 .page {
   position: relative;
+}
+/* 资产库页内容很短时，.page 只有内容那么高，覆盖层（和里面的 iframe）也跟着
+   只有两三百像素高。旧外壳是白底看不出来，新的纸色底下会露出一截白条。
+   打开预览时让 .page 撑满主区（主区是纵向 flex）。 */
+.page:has(> .artifact-panel) {
+  flex: 1 0 auto;
 }
 
 /* 消息流里的 artifact 卡片：一行，点开才看内容 */

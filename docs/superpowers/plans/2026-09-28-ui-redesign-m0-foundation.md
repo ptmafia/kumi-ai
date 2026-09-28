@@ -4293,7 +4293,7 @@ try {
   });
   await step("演示会话", async () => {
     await page.goto(base + "/#/agents");
-    await page.getByRole("button", { name: "运行" }).first().click();
+    await page.getByRole("button", { name: "运行", exact: true }).first().click();
     await page.waitForURL(/#\/c\//, { timeout: 15000 });
     const box = page.locator("textarea").first();
     await box.fill("帮我诊断一下这周落地页的转化漏斗");
@@ -4301,7 +4301,7 @@ try {
     await page.waitForTimeout(8000);
   });
   await step("搜索弹窗", async () => {
-    await page.getByRole("button", { name: "搜索" }).click();
+    await page.getByRole("button", { name: "搜索", exact: true }).click();
     await page.getByPlaceholder("搜索会话和 Agent…").fill("落地页");
   });
   await page.keyboard.press("Escape");

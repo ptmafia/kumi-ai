@@ -13,6 +13,7 @@ import {
   Plus,
   LogOut,
   Loader2,
+  FileCode,
 } from "lucide-react";
 import {
   SidebarProvider,
@@ -51,11 +52,15 @@ import type { Bootstrap } from "../shared/types";
 // 切换），所以导航里也是一个入口，不再是四条。四个路由都还在，深链接与
 // Dashboard 的跳转不受影响；resourceViews 用来让这一条在其中任意一个路由下
 // 都保持选中。
-const resourceViews = ["tools", "mcp", "skills", "memory", "artifacts"];
+// 「资产库」不在其中：资产是 Agent 的【产出物】，不是"能调用的外部能力"，
+// 也不需要绑定到 Agent。把它塞进这张表会让它跟工具/MCP/Skills/记忆共用
+// 「连接与资源」那个页头和 Tab 栏，概念上是错的，用户也找不到它。
+const resourceViews = ["tools", "mcp", "skills", "memory"];
 const nav = [
   { key: "agents", label: "Agent 构建", icon: Bot },
   { key: "sessions", label: "会话管理", icon: MessageSquare },
   { key: "tools", label: "连接与资源", icon: Plug },
+  { key: "artifacts", label: "资产库", icon: FileCode },
 ];
 export default function App() {
   const [data, setData] = useState<Bootstrap | null>(null),

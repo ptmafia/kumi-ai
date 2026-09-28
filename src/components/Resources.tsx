@@ -157,7 +157,6 @@ function ResourcesShell({
     { key: "mcp", label: "MCP 服务", n: count("mcp") },
     { key: "skills", label: "Skills", n: count("skill") },
     { key: "memory", label: "记忆", n: count("memory") },
-    { key: "artifacts", label: "资产", n: count("artifact") },
   ];
   return (
     <div className="page">
@@ -1624,11 +1623,11 @@ export function Artifacts({
   const agentName = (id: string) =>
     data.resources.find((a) => a.id === id)?.name || "";
   return (
-    <ResourcesShell view="artifacts" navigate={navigate} data={data}>
-      <Notice>
-        Agent 在会话里产出的 HTML 页面。保存后可以反复查看、下载；更新会保留历史
-        版本。
-      </Notice>
+    <div className="page">
+      <PageTitle
+        title="资产库"
+        description="Agent 在会话里产出的 HTML 页面。保存后可以反复查看、下载；更新会保留历史版本。"
+      />
       <div className="section-bar">
         <h2>
           资产 <span className="muted small">{items.length}</span>
@@ -1717,6 +1716,6 @@ export function Artifacts({
           await refresh();
         }}
       />
-    </ResourcesShell>
+    </div>
   );
 }

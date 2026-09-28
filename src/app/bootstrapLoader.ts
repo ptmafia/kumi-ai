@@ -13,9 +13,13 @@ export type BootstrapLoaderDeps = {
   getWorkspaceId: () => string;
   setWorkspace: (id: string) => void;
   onState: (s: AppState) => void;
+  now?: () => number;
 };
 
 type Waiter = { resolve: () => void; reject: (e: unknown) => void };
+
+/** 在途请求超过多久（毫秒）还没结束，就视为卡住，后台刷新会发新请求取代它。 */
+export const STALE_MS = 20000;
 
 /**
  * 登录状态与 bootstrap 数据的加载逻辑，不依赖 React（useBootstrap 只是薄封装）。
@@ -26,19 +30,23 @@ type Waiter = { resolve: () => void; reject: (e: unknown) => void };
  *    所以 `await refresh()` 之后，data 一定已经是新的。
  * 2. 后台 refresh({ background: true })（轮询、窗口获得焦点）：已有请求在途就跳过，
  *    不发新请求，也不让在途请求失效；出错不抛、不改 state，只写一行 console.warn。
+ *    在途请求超过 20 秒（STALE_MS）还没结束，视为卡住，后台刷新会发新请求取代它（例如系统休眠唤醒后 fetch 挂住）。
  * 3. /bootstrap 返回 401 → 回到登录页（setupRequired 取自 /auth/status）；
  *    返回 403 且本地记着工作空间 → 清掉它再重试一次。两者都按发起时的 token 判断是否仍是最新。
  * 4. init()（包括退出登录后重新初始化）让之前所有在途请求失效，它们晚到的结果一律丢弃。
  */
 export function createBootstrapLoader(deps: BootstrapLoaderDeps) {
   const gate = createLatestGate();
+  const clock = deps.now ?? Date.now;
   let inFlight = false;
+  let inFlightSince = 0;
   let waiters: Waiter[] = [];
 
   /** 开始一次新请求：之前所有在途请求随即失效。 */
   const begin = () => {
     const token = gate.begin();
     inFlight = true;
+    inFlightSince = clock();
     return () => gate.isLatest(token);
   };
   /** 最新的那次请求结束：唤醒所有在等它的前台调用。被取代的请求结束时什么都不做。 */
@@ -79,7 +87,7 @@ export function createBootstrapLoader(deps: BootstrapLoaderDeps) {
 
   function refresh(opts: { background?: boolean } = {}): Promise<void> {
     if (opts.background) {
-      if (inFlight) return Promise.resolve();
+      if (inFlight && clock() - inFlightSince < STALE_MS) return Promise.resolve();
       const fresh = begin();
       return load(fresh).then(
         () => finish(fresh),

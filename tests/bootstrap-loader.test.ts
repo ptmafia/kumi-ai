@@ -19,7 +19,7 @@ const boot = (id: string, ws = "w1") => ({ id, workspace: { id: ws } }) as any;
 const httpError = (status: number) => Object.assign(new Error("HTTP " + status), { status });
 
 /** 每次 fetchBootstrap / fetchAuthStatus 调用都返回一个新的 deferred，由测试决定何时返回。 */
-function setup(workspaceId = "w1") {
+function setup(workspaceId = "w1", overrides: { now?: () => number } = {}) {
   const boots: ReturnType<typeof deferred<any>>[] = [];
   const auths: ReturnType<typeof deferred<any>>[] = [];
   const states: AppState[] = [];
@@ -41,6 +41,7 @@ function setup(workspaceId = "w1") {
       ws.sets.push(id);
     },
     onState: (s) => states.push(s),
+    ...overrides,
   });
   const last = () => states[states.length - 1];
   return { loader, boots, auths, states, ws, last };
@@ -244,4 +245,32 @@ test("后台刷新进行中来了前台刷新：后台结果丢弃，前台照�
   await bg;
   assert.equal(states.length, 1);
   assert.deepEqual(last(), { status: "ready", data: boot("FG") });
+});
+
+test("后台刷新：在途请求未超过 20 秒时跳过", T, async () => {
+  const clock = { now: 0 };
+  const { loader, boots } = setup("w1", { now: () => clock.now });
+  const fg = track(loader.refresh());
+  clock.now = 19999;
+  await loader.refresh({ background: true });
+  assert.equal(boots.length, 1, "未超过 20 秒不应再发新请求");
+  boots[0].resolve(boot("A"));
+  await flush();
+  assert.equal(fg.settled, true);
+});
+
+test("后台刷新：在途请求超过 20 秒视为过期，发新请求并让旧请求失效", T, async () => {
+  const clock = { now: 0 };
+  const { loader, boots, last } = setup("w1", { now: () => clock.now });
+  const fg = track(loader.refresh());
+  clock.now = 20001;
+  const bg = loader.refresh({ background: true });
+  assert.equal(boots.length, 2, "超过 20 秒应发新请求，取代在途的旧请求");
+  boots[1].resolve(boot("B"));
+  await flush();
+  boots[0].resolve(boot("A"));
+  await flush();
+  await bg;
+  assert.equal(fg.settled, true, "前台 refresh() 应随最新（第二次）请求一起 resolve");
+  assert.deepEqual(last(), { status: "ready", data: boot("B") });
 });

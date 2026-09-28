@@ -1,5 +1,4 @@
-import { toast } from "sonner";
-import { post, setWorkspace } from "@/api";
+import { setWorkspace } from "@/api";
 import Auth from "@/components/Auth";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -31,16 +30,11 @@ export default function App() {
       </>
     );
 
-  /** 旧页面的"运行"按钮：新建会话并跳过去（与旧 App.start 行为一致）。 */
-  const start = async (agentId: string) => {
-    try {
-      const s = await post("/sessions", { agentId });
-      await refresh();
-      go({ name: "chat", sessionId: s.id });
-    } catch (e) {
-      toast.error(`启动会话失败：${(e as Error).message}，请检查网络连接后重试。`);
-    }
-  };
+  /**
+   * 旧页面（Agent 列表、编辑器）的"运行"按钮：带着这个 Agent 回到首页，由首页的 composer 发起会话（spec §8：
+   * "开始对话"不预先创建会话）。这样也不会再出现"会话已建好、但刷新失败被报成启动失败"的误报。
+   */
+  const start = (agentId: string) => go({ name: "home", agentId });
 
   return (
     <TooltipProvider>

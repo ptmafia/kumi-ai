@@ -204,7 +204,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
         quietRefresh();
       })
       .catch(() => toast.error("重新连接失败，请稍后再试"));
-  const card =(title: string, content: string, key: string) => (
+  const card = (title: string, content: string, key: string) => (
     <ArtifactCard
       key={key}
       title={title}

@@ -3,13 +3,12 @@ import {
   cloneElement,
   isValidElement,
   useId,
-  useState,
   type ComponentPropsWithoutRef,
   type ReactElement,
   type ReactNode,
 } from "react";
-import { Loader2, Plus, Inbox, Info, AlertTriangle } from "lucide-react";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Plus, Info, AlertTriangle } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectTrigger,
@@ -24,23 +23,15 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogCancel,
-  AlertDialogAction,
-} from "@/components/ui/alert-dialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   Field as UiField,
   FieldLabel,
   FieldDescription,
 } from "@/components/ui/field";
-import { toast } from "sonner";
+import { Spinner } from "@/components/ui/spinner";
+import { EmptyState } from "./EmptyState";
+import { ConfirmDialog } from "./ConfirmDialog";
 export { Button };
 // B4 fix: this used to be a bare <label className="field"><span
 // className="field-label">…, and Task 4 deleted the CSS for
@@ -183,14 +174,7 @@ export function Empty({
   children?: ReactNode;
   compact?: boolean;
 }) {
-  return (
-    <div className={"empty " + (compact ? "compact" : "")}>
-      <Inbox size={30} />
-      <h3>{title}</h3>
-      {description && <p>{description}</p>}
-      {children}
-    </div>
-  );
+  return <EmptyState title={title} description={description} action={children} compact={compact} />;
 }
 export function Notice({
   children,
@@ -230,12 +214,8 @@ export function Submit({
   disabled?: boolean;
 }) {
   return (
-    <Button
-      type={onClick ? "button" : "submit"}
-      disabled={busy || disabled}
-      onClick={onClick}
-    >
-      {busy ? <Loader2 size={16} className="spin" /> : null}
+    <Button type={onClick ? "button" : "submit"} disabled={busy || disabled} onClick={onClick}>
+      {busy ? <Spinner label="处理中" /> : null}
       {label}
     </Button>
   );
@@ -252,15 +232,7 @@ export function Submit({
 // with no name, so a workspace with several Agents couldn't tell which one
 // was about to be deleted; that call site (and the other 4) now pass the
 // object's name into `title`, matching what Settings already did.
-export function Confirm({
-  open,
-  title,
-  description,
-  errorPrefix = "",
-  confirmLabel = "确认删除",
-  onClose,
-  onConfirm,
-}: {
+export function Confirm(props: {
   open: boolean;
   title: string;
   description: string;
@@ -269,38 +241,7 @@ export function Confirm({
   onClose: () => void;
   onConfirm: () => Promise<void>;
 }) {
-  const [busy, setBusy] = useState(false);
-  return (
-    <AlertDialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{title}</AlertDialogTitle>
-          <AlertDialogDescription>{description}</AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={busy}>取消</AlertDialogCancel>
-          <AlertDialogAction
-            disabled={busy}
-            className={buttonVariants({ variant: "destructive" })}
-            onClick={async (e) => {
-              e.preventDefault();
-              setBusy(true);
-              try {
-                await onConfirm();
-                onClose();
-              } catch (e) {
-                toast.error(errorPrefix + (e as Error).message);
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            {busy ? "处理中…" : confirmLabel}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
+  return <ConfirmDialog {...props} />;
 }
 export const time = (value: number) =>
   new Date(value).toLocaleString("zh-CN", {
@@ -321,7 +262,7 @@ export function PageTitle({
   return (
     <div className="page-title">
       <div>
-        <h1>{title}</h1>
+        <h1 className="font-serif">{title}</h1>
         <p>{description}</p>
       </div>
       <div className="actions">{children}</div>

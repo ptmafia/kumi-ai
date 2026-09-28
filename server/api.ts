@@ -62,6 +62,7 @@ import {
   steerStudioRun,
 } from "./studio/wiring";
 import { openSessionStore, deleteSessionStorage } from "./studio/sessions";
+import { maybeGenerateTitle } from "./studio/session-title";
 import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core";
 import { connectMcp } from "./mcp";
 import { auth as mcpAuth } from "@modelcontextprotocol/sdk/client/auth.js";
@@ -794,15 +795,17 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           z.object({ input: z.string().trim().min(1).max(30000) }),
           await json(req, 100000),
         );
-        if (s.name === "新会话")
+        let provisional: string | null = null;
+        if (s.name === "新会话") {
+          provisional = b.input.slice(0, 32);
           db.prepare(
             "UPDATE sessions SET name=? WHERE id=? AND workspaceId=?",
-          ).run(b.input.slice(0, 32), s.id, ctx.workspaceId);
-        return send(
-          res,
-          { runId: await dispatchRun(ctx, s.agentId, s.id, b.input) },
-          201,
-        );
+          ).run(provisional, s.id, ctx.workspaceId);
+        }
+        const runId = await dispatchRun(ctx, s.agentId, s.id, b.input);
+        // spec §15.2：运行已成功发起后，异步生成标题；不 await，失败只记日志
+        if (provisional) void maybeGenerateTitle(ctx, s.id, s.agentId, b.input, provisional);
+        return send(res, { runId }, 201);
       }
     }
     if (parts[0] === "runs") {

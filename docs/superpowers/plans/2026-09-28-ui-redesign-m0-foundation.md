@@ -3414,7 +3414,7 @@ function SessionRow({
         aria-current={active ? "page" : undefined}
         className="flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-md pr-1 pl-2.5 text-left outline-none focus-visible:shadow-focus"
       >
-        {badges.running && <Spinner label="运行中" className="size-3 text-accent-ink" />}
+        {badges.running && <Spinner label="运行中" className="size-3 text-ink-3" />}
         <span className="min-w-0 flex-1 truncate">{session.name}</span>
         {badges.awaitingApproval && (
           <StatusPill tone="warn" icon={null} className="px-1.5 text-micro">
@@ -3564,7 +3564,7 @@ function WorkspaceTile({ name, current }: { name: string; current?: boolean }) {
       aria-hidden
       className={
         "inline-flex size-[22px] shrink-0 items-center justify-center rounded-[6px] text-caption font-semibold " +
-        (current ? "bg-accent-soft text-accent-ink" : "bg-neutral-bg text-neutral-fg")
+        (current ? "bg-ink text-ink-inverse" : "bg-neutral-bg text-neutral-fg")
       }
     >
       {name.slice(0, 1)}
@@ -3611,7 +3611,7 @@ export function WorkspaceMenu({ data, refresh }: { data: Bootstrap; refresh: () 
               <WorkspaceTile name={w.name} current={w.id === data.workspace.id} />
               <span className="min-w-0 flex-1 truncate">{w.name}</span>
               <span className="text-micro text-ink-3">{ROLE_LABEL[w.role]}</span>
-              {w.id === data.workspace.id && <Check className="size-4 text-accent-ink" aria-label="当前" />}
+              {w.id === data.workspace.id && <Check className="size-4 text-ink" aria-label="当前" />}
             </DropdownMenuItem>
           ))}
           <DropdownMenuSeparator />

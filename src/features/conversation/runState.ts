@@ -57,14 +57,19 @@ export const initialLive = (messages: ChatMessage[], runId: string | null): Live
 
 const COMPACTED = "较早的对话已压缩为摘要";
 
+/** 最后一条用户消息的文本（trim 后）；没有用户消息时为 null。判断"某段输入是否已经落库"都用它。 */
+export function lastUserText(messages: ChatMessage[]): string | null {
+  const m = messages.filter((x) => x.role === "user").at(-1);
+  return m ? (m.content ?? "").trim() : null;
+}
+
 export function liveReducer(s: LiveState, a: LiveAction): LiveState {
   switch (a.type) {
     case "reset":
       return { ...initialLive(a.messages, a.runId), lastInput: s.lastInput, epoch: s.epoch + 1 };
     case "messages": {
       // 重新拉取（运行结束 / 断线 / 发送失败后重新同步）时，待发送的那条已经落库：不再乐观显示
-      const lastUser = a.messages.filter((m) => m.role === "user").at(-1);
-      const landed = s.pendingUser !== null && lastUser !== undefined && (lastUser.content ?? "").trim() === s.pendingUser.trim();
+      const landed = s.pendingUser !== null && lastUserText(a.messages) === s.pendingUser.trim();
       return { ...s, messages: a.messages, pendingUser: landed ? null : s.pendingUser };
     }
     case "sending":

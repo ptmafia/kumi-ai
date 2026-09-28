@@ -17,10 +17,15 @@ export function useStickToBottom(el: HTMLElement | null) {
     };
     // 在内容里点开步骤等只改了局部状态、不会触发 scroll：点完按实际位置重新判断一次，
     // 否则之后任何一次无关的重新渲染（比如窗口回到前台刷新 bootstrap）都会把正在看的人拽回底部
-    const onClick = () => requestAnimationFrame(onScroll);
+    let frame = 0;
+    const onClick = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(onScroll);
+    };
     el.addEventListener("scroll", onScroll, { passive: true });
     el.addEventListener("click", onClick);
     return () => {
+      cancelAnimationFrame(frame);
       el.removeEventListener("scroll", onScroll);
       el.removeEventListener("click", onClick);
     };

@@ -17,6 +17,7 @@ import { initialLive, liveReducer, type RunEvent } from "./runState";
 
 export type SessionDetail = { session: Session; messages: ChatMessage[]; runs: Run[] };
 export type SendResult = { ok: true } | { ok: false; status?: number; message: string };
+export const NETWORK_SEND_FAILED = "网络连接失败，消息没有发出";
 
 export function useRunStream(opts: { sessionId: string; onFinished: () => void; onArtifactCreated: () => void }) {
   const { sessionId } = opts;
@@ -146,9 +147,11 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
         dispatch({ type: "sent", runId: r.runId, input });
         return { ok: true };
       } catch (e) {
-        const message = (e as Error).message;
+        const status = (e as { status?: number }).status;
+        // 没有 status 就是网络层失败（fetch 本身报错，浏览器给的是英文 "Failed to fetch"）
+        const message = status === undefined ? NETWORK_SEND_FAILED : (e as Error).message;
         dispatch({ type: "sendFailed", input, message });
-        return { ok: false, status: (e as { status?: number }).status, message };
+        return { ok: false, status, message };
       }
     },
     [sessionId],

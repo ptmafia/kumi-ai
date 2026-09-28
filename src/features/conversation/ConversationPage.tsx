@@ -9,7 +9,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/compon
 import { Skeleton } from "@/components/ui/skeleton";
 import { SessionActionItems, useSessionActions } from "@/app/sessionActions";
 import { go } from "@/app/useRoute";
-import { detectArtifact } from "@/lib/artifact";
+import { detectArtifact, type DetectedArtifact } from "@/lib/artifact";
 import { ApprovalCard } from "./ApprovalCard";
 import { ArtifactCard } from "./ArtifactCard";
 import { ArtifactSplit, type OpenArtifact } from "./ArtifactSplit";
@@ -20,6 +20,7 @@ import { AgentByline, AssistantText, Thinking, UserMessage } from "./Messages";
 import { buildTurns, stepArtifactIds } from "./model";
 import { NoticeLine, RunErrorItem } from "./Notices";
 import { takeOutbox } from "./outbox";
+import { resyncOutcome } from "./resync";
 import { SaveArtifactDialog } from "./SaveArtifactDialog";
 import { sessionTitle } from "./stats";
 import { StepGroup } from "./Steps";
@@ -29,6 +30,7 @@ import { useStickToBottom } from "./useStickToBottom";
 import { useToolLabeler } from "./useToolLabeler";
 
 const bytesOf = (s: string) => new Blob([s]).size;
+const contentOf = (r: Resource) => (r.data as { content: string }).content;
 
 export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap; sessionId: string; refresh: () => Promise<void> }) {
   const canEdit = data.workspace.role !== "viewer";
@@ -70,10 +72,13 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
           .then((d) => {
             setDetail(d);
             quietRefresh();
-            // 重新同步会清掉发送失败的提示：如果服务端既没有在途运行、这段输入也没落库，
-            // 说明确实没发出去——把输入还给输入框（输入框为空时），并再提示一次原因，不让它悄悄丢失。
-            const lastUser = d.messages.filter((m) => m.role === "user").at(-1);
-            if (!d.session.activeRun && (lastUser?.content ?? "").trim() !== input.trim()) {
+            // 重新同步会清掉发送失败的提示，所以按服务端的真实状态处理草稿（见 resync.ts）
+            const outcome = resyncOutcome(d, input, r.status);
+            if (outcome === "clear") {
+              // 其实已经发出去了：清空草稿——但用户已经接着改了草稿时不动它
+              setDraft((v) => (v.trim() === input.trim() ? "" : v));
+            } else if (outcome === "restore") {
+              // 确实没发出去：把输入还给输入框（输入框为空时），并再提示一次原因，不让它悄悄丢失
               setDraft((v) => v || input);
               toast.error(r.message);
             }
@@ -121,7 +126,29 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
     [live, label],
   );
   const { atBottom, scrollToBottom } = useStickToBottom(scrollEl);
-  const approvalInView = useApprovalInView(scrollEl, live.approvals.length, turns);
+  const approvalInView = useApprovalInView(scrollEl, live.approvals.map((a) => a.actionId).join());
+  // 资产卡片的位置（spec §7.5）：create_artifact 产出的挂在步骤下，消息里识别出的挂在消息下，其余（旧数据）放在末尾。
+  // 已落库的文本项和步骤里的 artifactId 都只由 messages 决定（流式 partial 不参与检测），所以只在消息或资源变化时
+  // 重算，不随每个流式 token 重跑 detectArtifact。
+  const artifacts = useMemo(() => {
+    const sessionArtifacts = data.resources.filter((r) => r.kind === "artifact" && (r.data as { sessionId?: string })?.sessionId === sessionId);
+    const inText = new Map<string, DetectedArtifact>(); // 文本项 id → 从中识别出的资产
+    for (const t of turns)
+      for (const i of t.items)
+        if (i.type === "text" && !i.streaming) {
+          const a = detectArtifact(i.markdown);
+          if (a) inText.set(i.id, a);
+        }
+    const inMessages = new Set([...inText.values()].map((a) => a.content));
+    const referenced = stepArtifactIds(turns);
+    return {
+      sessionArtifacts,
+      byId: new Map(sessionArtifacts.map((r) => [r.id, r])),
+      inText,
+      orphans: sessionArtifacts.filter((r) => !referenced.has(r.id) && !inMessages.has(contentOf(r))),
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- turns 里参与计算的部分只由 live.messages 决定
+  }, [live.messages, data.resources, sessionId]);
 
   if (notFound)
     return (
@@ -147,19 +174,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
   const session: Session = { ...detail.session, ...(bootSession ? { name: bootSession.name, archived: bootSession.archived } : {}) };
   const agent = data.resources.find((r) => r.id === session.agentId) as Resource<AgentConfig> | undefined;
   const agentOf = (id: string) => data.resources.find((r) => r.id === id) as Resource<AgentConfig> | undefined;
-  const contentOf = (r: Resource) => (r.data as { content: string }).content;
-  const sessionArtifacts = data.resources.filter((r) => r.kind === "artifact" && (r.data as { sessionId?: string })?.sessionId === sessionId);
-  const byId = new Map(sessionArtifacts.map((r) => [r.id, r]));
-  // 资产卡片的位置（spec §7.5）：create_artifact 产出的挂在步骤下，消息里识别出的挂在消息下，其余（旧数据）放在末尾
-  const referenced = stepArtifactIds(turns);
-  const inMessages = new Set<string>();
-  for (const t of turns)
-    for (const i of t.items)
-      if (i.type === "text" && !i.streaming) {
-        const a = detectArtifact(i.markdown);
-        if (a) inMessages.add(a.content);
-      }
-  const orphans = sessionArtifacts.filter((r) => !referenced.has(r.id) && !inMessages.has(contentOf(r)));
+  const { sessionArtifacts, byId, inText, orphans } = artifacts;
   const isSaved = (content: string) => sessionArtifacts.some((r) => contentOf(r) === content);
 
   const last = turns.at(-1);
@@ -188,8 +203,8 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
         setDetail(d);
         quietRefresh();
       })
-      .catch(() => {});
-  const card = (title: string, content: string, key: string) => (
+      .catch(() => toast.error("重新连接失败，请稍后再试"));
+  const card =(title: string, content: string, key: string) => (
     <ArtifactCard
       key={key}
       title={title}
@@ -225,7 +240,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
               </Fragment>
             );
           case "text": {
-            const art = i.streaming ? null : detectArtifact(i.markdown);
+            const art = i.streaming ? null : (inText.get(i.id) ?? null);
             return (
               <Fragment key={i.id}>
                 <AssistantText markdown={i.markdown} streaming={i.streaming} tokens={i.tokens} createdAt={i.createdAt} showTokens={canEdit} />
@@ -311,7 +326,8 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
             </Button>
           )}
           <div className="mx-auto w-full max-w-[720px]">
-            {live.approvals.length > 0 && !approvalInView && (
+            {/* 查看者处理不了审批，不提示"等你确认" */}
+            {canEdit && live.approvals.length > 0 && !approvalInView && (
               <button
                 type="button"
                 onClick={() => scrollEl?.querySelector("[data-approval]")?.scrollIntoView({ behavior: "smooth", block: "center" })}
@@ -359,11 +375,14 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
   );
 }
 
-/** 审批卡是否有至少一张在可视范围内（spec §7.4：卡片滚出视野时，composer 上方出现提示条）。 */
-function useApprovalInView(root: HTMLElement | null, count: number, deps: unknown) {
+/**
+ * 审批卡是否有至少一张在可视范围内（spec §7.4：卡片滚出视野时，composer 上方出现提示条）。
+ * approvalIds：当前待审批项的 actionId 拼起来——只有待审批的集合变了才重新观察，不随每个流式 token 重建。
+ */
+function useApprovalInView(root: HTMLElement | null, approvalIds: string) {
   const [inView, setInView] = useState(true);
   useEffect(() => {
-    if (!root || !count) {
+    if (!root || !approvalIds) {
       setInView(true);
       return;
     }
@@ -382,6 +401,6 @@ function useApprovalInView(root: HTMLElement | null, count: number, deps: unknow
     );
     els.forEach((el) => io.observe(el));
     return () => io.disconnect();
-  }, [root, count, deps]);
+  }, [root, approvalIds]);
   return inView;
 }

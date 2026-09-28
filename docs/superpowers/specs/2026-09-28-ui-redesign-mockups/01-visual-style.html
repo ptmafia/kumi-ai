@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>01-视觉方向（选定 B） · Pi Studio UI 重构 mockup</title>
+<style>
+    /*
+     * BRAINSTORM COMPANION FRAME TEMPLATE
+     *
+     * This template provides a consistent frame with:
+     * - OS-aware light/dark theming
+     * - Header branding and connection status
+     * - Scrollable main content area
+     * - CSS helpers for common UI patterns
+     *
+     * Content is injected via placeholder comment in #frame-content.
+     */
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; overflow: hidden; }
+
+    /* ===== THEME VARIABLES ===== */
+    :root {
+      --bg-primary: #f5f5f7;
+      --bg-secondary: #ffffff;
+      --bg-tertiary: #e5e5e7;
+      --border: #d1d1d6;
+      --text-primary: #1d1d1f;
+      --text-secondary: #86868b;
+      --text-tertiary: #aeaeb2;
+      --accent: #0071e3;
+      --accent-hover: #0077ed;
+      --success: #34c759;
+      --warning: #ff9f0a;
+      --error: #ff3b30;
+      --selected-bg: #e8f4fd;
+      --selected-border: #0071e3;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg-primary: #1d1d1f;
+        --bg-secondary: #2d2d2f;
+        --bg-tertiary: #3d3d3f;
+        --border: #424245;
+        --text-primary: #f5f5f7;
+        --text-secondary: #86868b;
+        --text-tertiary: #636366;
+        --accent: #0a84ff;
+        --accent-hover: #409cff;
+        --selected-bg: rgba(10, 132, 255, 0.15);
+        --selected-border: #0a84ff;
+      }
+    }
+
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--bg-primary);
+      color: var(--text-primary);
+      display: flex;
+      flex-direction: column;
+      line-height: 1.5;
+    }
+
+    /* ===== FRAME STRUCTURE ===== */
+    .brand { display: flex; align-items: center; min-width: 0; overflow: hidden; color: var(--text-secondary); line-height: 1; }
+    .brand a { color: inherit; text-decoration: none; display: flex; align-items: center; gap: 0.5rem; min-width: 0; max-width: 100%; line-height: 1; }
+    .brand-copy { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1; transform: translateY(-1px); }
+    .brand-logo { display: block; height: 1em; width: auto; max-width: 180px; flex-shrink: 0; filter: invert(1); }
+    @media (prefers-color-scheme: dark) {
+      .brand-logo { filter: none; }
+    }
+    .status { font-size: 0.7rem; color: var(--status-color, var(--success)); display: flex; align-items: center; gap: 0.4rem; justify-self: end; white-space: nowrap; line-height: 1; }
+    .status::before { content: ''; width: 6px; height: 6px; background: var(--status-color, var(--success)); border-radius: 50%; }
+
+    .main { flex: 1; overflow-y: auto; }
+    #frame-content { padding: 2rem; min-height: 100%; }
+
+    .header {
+      background: var(--bg-secondary);
+      border-bottom: 1px solid var(--border);
+      padding: 0.5rem 1.5rem;
+      flex-shrink: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 1rem;
+      min-height: 42px;
+    }
+    .header .brand { justify-self: start; width: 100%; font-size: 0.75rem; line-height: 1; }
+    .header .status { grid-column: 2; line-height: 1; }
+    .header span {
+      font-size: 0.75rem;
+      color: var(--text-secondary);
+    }
+    .header .selected-text {
+      color: var(--accent);
+      font-weight: 500;
+    }
+
+    /* ===== TYPOGRAPHY ===== */
+    h2 { font-size: 1.5rem; font-weight: 600; margin-bottom: 0.5rem; }
+    h3 { font-size: 1.1rem; font-weight: 600; margin-bottom: 0.25rem; }
+    .subtitle { color: var(--text-secondary); margin-bottom: 1.5rem; }
+    .section { margin-bottom: 2rem; }
+    .label { font-size: 0.7rem; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.5rem; }
+
+    /* ===== OPTIONS (for A/B/C choices) ===== */
+    .options { display: flex; flex-direction: column; gap: 0.75rem; }
+    .option {
+      background: var(--bg-secondary);
+      border: 2px solid var(--border);
+      border-radius: 12px;
+      padding: 1rem 1.25rem;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      display: flex;
+      align-items: flex-start;
+      gap: 1rem;
+    }
+    .option:hover { border-color: var(--accent); }
+    .option.selected { background: var(--selected-bg); border-color: var(--selected-border); }
+    .option .letter {
+      background: var(--bg-tertiary);
+      color: var(--text-secondary);
+      width: 1.75rem; height: 1.75rem;
+      border-radius: 6px;
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 600; font-size: 0.85rem; flex-shrink: 0;
+    }
+    .option.selected .letter { background: var(--accent); color: white; }
+    .option .content { flex: 1; }
+    .option .content h3 { font-size: 0.95rem; margin-bottom: 0.15rem; }
+    .option .content p { color: var(--text-secondary); font-size: 0.85rem; margin: 0; }
+
+    /* ===== CARDS (for showing designs/mockups) ===== */
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; }
+    .card {
+      background: var(--bg-secondary);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .card:hover { border-color: var(--accent); transform: translateY(-2px); box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
+    .card.selected { border-color: var(--selected-border); border-width: 2px; }
+    .card-image { background: var(--bg-tertiary); aspect-ratio: 16/10; display: flex; align-items: center; justify-content: center; }
+    .card-body { padding: 1rem; }
+    .card-body h3 { margin-bottom: 0.25rem; }
+    .card-body p { color: var(--text-secondary); font-size: 0.85rem; }
+
+    /* ===== MOCKUP CONTAINER ===== */
+    .mockup {
+      background: var(--bg-secondary);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      margin-bottom: 1.5rem;
+    }
+    .mockup-header {
+      background: var(--bg-tertiary);
+      padding: 0.5rem 1rem;
+      font-size: 0.75rem;
+      color: var(--text-secondary);
+      border-bottom: 1px solid var(--border);
+    }
+    .mockup-body { padding: 1.5rem; }
+
+    /* ===== SPLIT VIEW (side-by-side comparison) ===== */
+    .split { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }
+    @media (max-width: 700px) { .split { grid-template-columns: 1fr; } }
+
+    /* ===== PROS/CONS ===== */
+    .pros-cons { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin: 1rem 0; }
+    .pros, .cons { background: var(--bg-secondary); border-radius: 8px; padding: 1rem; }
+    .pros h4 { color: var(--success); font-size: 0.85rem; margin-bottom: 0.5rem; }
+    .cons h4 { color: var(--error); font-size: 0.85rem; margin-bottom: 0.5rem; }
+    .pros ul, .cons ul { margin-left: 1.25rem; font-size: 0.85rem; color: var(--text-secondary); }
+    .pros li, .cons li { margin-bottom: 0.25rem; }
+
+    /* ===== PLACEHOLDER (for mockup areas) ===== */
+    .placeholder {
+      background: var(--bg-tertiary);
+      border: 2px dashed var(--border);
+      border-radius: 8px;
+      padding: 2rem;
+      text-align: center;
+      color: var(--text-tertiary);
+    }
+
+    /* ===== INLINE MOCKUP ELEMENTS ===== */
+    .mock-nav { background: var(--accent); color: white; padding: 0.75rem 1rem; display: flex; gap: 1.5rem; font-size: 0.9rem; }
+    .mock-sidebar { background: var(--bg-tertiary); padding: 1rem; min-width: 180px; }
+    .mock-content { padding: 1.5rem; flex: 1; }
+    .mock-button { background: var(--accent); color: white; border: none; padding: 0.5rem 1rem; border-radius: 6px; font-size: 0.85rem; }
+    .mock-input { background: var(--bg-primary); border: 1px solid var(--border); border-radius: 6px; padding: 0.5rem; width: 100%; }
+  </style>
+<style>body{height:auto;overflow:auto} .main{overflow:visible}</style>
+</head><body><div class="main"><div id="frame-content">
+<p class="label">Pi Studio UI 重构 · mockup 01 · 01-视觉方向（选定 B） · 2026-09-28 · 配套 ../2026-09-28-ui-redesign-design.md</p>
+<h2>视觉方向：哪一种最接近你心中的「专业产品」？</h2>
+<p class="subtitle">三版用的是同一屏内容（会话页，也就是业务用户每天停留最久的地方），只换视觉语言。先别管布局细节，只看整体气质、色彩和字体。点选一个，也可以说"A 的克制 + B 的温度"这类混搭。</p>
+
+<style>
+  .vs-wrap { display:flex; flex-direction:column; gap:1.5rem; }
+  .vs-frame { border-radius:10px; overflow:hidden; height:400px; display:flex; font-size:13px; line-height:1.55; box-shadow:0 1px 3px rgba(0,0,0,.08); }
+  .vs-frame * { box-sizing:border-box; }
+  .vs-side { width:212px; flex-shrink:0; display:flex; flex-direction:column; padding:12px 10px; gap:2px; }
+  .vs-main { flex:1; display:flex; flex-direction:column; min-width:0; }
+  .vs-head { height:48px; display:flex; align-items:center; padding:0 20px; gap:10px; flex-shrink:0; }
+  .vs-body { flex:1; overflow:hidden; padding:18px 0; }
+  .vs-col { max-width:620px; margin:0 auto; padding:0 20px; display:flex; flex-direction:column; gap:14px; }
+  .vs-user { align-self:flex-end; max-width:78%; padding:9px 13px; }
+  .vs-steps { display:flex; flex-direction:column; gap:4px; font-size:12px; }
+  .vs-step { display:flex; align-items:center; gap:8px; }
+  .vs-table { border-collapse:collapse; font-size:12px; margin:6px 0; }
+  .vs-table td, .vs-table th { padding:4px 14px 4px 0; text-align:left; }
+  .vs-comp { margin:0 auto 14px; width:calc(100% - 40px); max-width:620px; padding:10px 12px; display:flex; flex-direction:column; gap:8px; }
+  .vs-comp-row { display:flex; align-items:center; gap:6px; }
+  .vs-send { margin-left:auto; width:28px; height:28px; display:flex; align-items:center; justify-content:center; }
+  .vs-navi { display:flex; align-items:center; gap:8px; padding:6px 8px; }
+  .vs-sess { padding:6px 8px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .vs-label { padding:10px 8px 4px; font-size:11px; }
+
+  /* ---------- A 精密工具 ---------- */
+  .A { background:#fff; color:#18181b; font-family: "Inter", -apple-system, "PingFang SC", sans-serif; border:1px solid #e4e4e7; }
+  .A .vs-side { background:#fafafa; border-right:1px solid #ececee; }
+  .A .brand-a { display:flex; align-items:center; gap:8px; padding:4px 8px 10px; font-weight:600; font-size:13px; }
+  .A .logo { width:20px; height:20px; border-radius:5px; background:#18181b; color:#fff; font-size:11px; display:flex; align-items:center; justify-content:center; }
+  .A .ws { font-size:12px; color:#71717a; font-weight:400; margin-left:auto; }
+  .A .vs-navi { border-radius:6px; color:#52525b; }
+  .A .vs-navi.on { background:#ededef; color:#18181b; font-weight:500; }
+  .A .kbd { margin-left:auto; font-size:10px; color:#a1a1aa; font-family: ui-monospace, monospace; }
+  .A .vs-label { color:#a1a1aa; }
+  .A .vs-sess { color:#52525b; border-radius:6px; font-size:12.5px; }
+  .A .vs-sess.on { background:#ededef; color:#18181b; }
+  .A .vs-head { border-bottom:1px solid #ececee; }
+  .A .title { font-weight:600; }
+  .A .chip { font-size:11.5px; color:#52525b; border:1px solid #e4e4e7; border-radius:5px; padding:1px 7px; display:inline-flex; gap:5px; align-items:center; }
+  .A .dot { width:6px; height:6px; border-radius:50%; background:#22c55e; display:inline-block; }
+  .A .vs-user { background:#f4f4f5; border-radius:8px; }
+  .A .vs-steps { border-left:1px solid #e4e4e7; padding-left:12px; color:#71717a; }
+  .A .mono { font-family: ui-monospace, "SF Mono", monospace; color:#18181b; font-size:11.5px; }
+  .A .ms { margin-left:auto; font-family: ui-monospace, monospace; font-size:11px; color:#a1a1aa; }
+  .A .vs-table th { color:#a1a1aa; font-weight:500; border-bottom:1px solid #ececee; }
+  .A .vs-table td { border-bottom:1px solid #f4f4f5; font-variant-numeric: tabular-nums; }
+  .A .vs-comp { border:1px solid #e4e4e7; border-radius:10px; }
+  .A .ph { color:#a1a1aa; }
+  .A .pick { font-size:11.5px; color:#52525b; border-radius:5px; padding:2px 6px; background:#f4f4f5; }
+  .A .vs-send { background:#18181b; color:#fff; border-radius:6px; }
+
+  /* ---------- B 温润对话 ---------- */
+  .B { background:#faf8f4; color:#2b2926; font-family: -apple-system, "PingFang SC", sans-serif; border:1px solid #e9e4da; }
+  .B .vs-side { background:#f3efe7; }
+  .B .brand-b { display:flex; align-items:center; gap:8px; padding:4px 8px 12px; font-family: "Songti SC", "Noto Serif SC", Georgia, serif; font-size:16px; font-weight:600; }
+  .B .logo { width:22px; height:22px; border-radius:50%; background:#c96442; color:#fff; font-size:12px; display:flex; align-items:center; justify-content:center; font-family: Georgia, serif; }
+  .B .newbtn { margin:0 0 8px; padding:7px 10px; border-radius:10px; background:#fff; border:1px solid #e6e0d4; font-size:12.5px; display:flex; gap:6px; align-items:center; }
+  .B .vs-navi { border-radius:8px; color:#5f5a52; }
+  .B .vs-navi.on { background:#e8e2d6; color:#2b2926; }
+  .B .vs-label { color:#9a9286; }
+  .B .vs-sess { color:#5f5a52; border-radius:8px; font-size:12.5px; }
+  .B .vs-sess.on { background:#e8e2d6; color:#2b2926; }
+  .B .vs-head { justify-content:center; }
+  .B .title { font-family: "Songti SC", "Noto Serif SC", Georgia, serif; font-size:14.5px; font-weight:600; }
+  .B .chip { font-size:11.5px; color:#8a8277; }
+  .B .vs-user { background:#ede7dc; border-radius:16px; }
+  .B .vs-steps { color:#8a8277; }
+  .B .vs-step .ic { width:16px; height:16px; border-radius:50%; background:#efe6da; color:#c96442; font-size:9px; display:flex; align-items:center; justify-content:center; }
+  .B .ms { color:#b3aa9d; font-size:11px; }
+  .B .answer { font-size:13.5px; line-height:1.75; }
+  .B .vs-table th { color:#9a9286; font-weight:500; border-bottom:1px solid #e6e0d4; }
+  .B .vs-table td { border-bottom:1px solid #efeae1; }
+  .B .vs-comp { background:#fff; border:1px solid #e6e0d4; border-radius:18px; box-shadow:0 2px 10px rgba(80,60,30,.06); padding:12px 14px; }
+  .B .ph { color:#aaa194; }
+  .B .pick { font-size:11.5px; color:#6d665c; border:1px solid #e6e0d4; border-radius:999px; padding:2px 9px; }
+  .B .vs-send { background:#c96442; color:#fff; border-radius:10px; }
+
+  /* ---------- C 品牌鲜明 ---------- */
+  .C { background:#fff; color:#111827; font-family: -apple-system, "PingFang SC", sans-serif; border:1px solid #e5e7eb; }
+  .C .vs-side { background:#f6f7fb; border-right:1px solid #eceef5; }
+  .C .brand-c { display:flex; align-items:center; gap:8px; padding:4px 8px 12px; font-weight:700; font-size:14px; }
+  .C .logo { width:24px; height:24px; border-radius:7px; background:linear-gradient(135deg,#6366f1,#8b5cf6); color:#fff; font-size:12px; display:flex; align-items:center; justify-content:center; }
+  .C .newbtn { margin:0 0 8px; padding:7px 10px; border-radius:8px; background:#4f46e5; color:#fff; font-size:12.5px; font-weight:500; display:flex; gap:6px; align-items:center; justify-content:center; }
+  .C .vs-navi { border-radius:8px; color:#4b5563; }
+  .C .vs-navi.on { background:#eef0ff; color:#4338ca; font-weight:600; }
+  .C .vs-label { color:#9ca3af; }
+  .C .vs-sess { color:#4b5563; border-radius:8px; font-size:12.5px; }
+  .C .vs-sess.on { background:#fff; color:#111827; box-shadow:0 1px 2px rgba(0,0,0,.06); }
+  .C .vs-head { border-bottom:1px solid #f0f1f5; }
+  .C .title { font-weight:600; }
+  .C .av { width:22px; height:22px; border-radius:7px; background:#dbeafe; color:#2563eb; font-size:11px; display:flex; align-items:center; justify-content:center; }
+  .C .chip { font-size:11px; color:#4338ca; background:#eef0ff; border-radius:999px; padding:1px 8px; }
+  .C .vs-user { background:#4f46e5; color:#fff; border-radius:14px 14px 4px 14px; }
+  .C .vs-steps { background:#f8f9fc; border:1px solid #eceef5; border-radius:10px; padding:8px 10px; color:#4b5563; }
+  .C .ok { color:#10b981; }
+  .C .tag { font-size:10.5px; background:#fff; border:1px solid #e5e7eb; border-radius:5px; padding:0 5px; }
+  .C .ms { margin-left:auto; color:#9ca3af; font-size:11px; }
+  .C .vs-table th { color:#6b7280; font-weight:500; background:#f8f9fc; }
+  .C .vs-table td { border-bottom:1px solid #f0f1f5; }
+  .C .up { color:#10b981; } .C .down { color:#ef4444; }
+  .C .vs-comp { border:1.5px solid #e0e3ff; border-radius:14px; box-shadow:0 4px 14px rgba(79,70,229,.08); }
+  .C .ph { color:#9ca3af; }
+  .C .pick { font-size:11.5px; color:#4338ca; background:#eef0ff; border-radius:999px; padding:2px 9px; }
+  .C .vs-send { background:#4f46e5; color:#fff; border-radius:8px; }
+</style>
+
+<div class="vs-wrap options">
+
+  <div class="option" data-choice="A" onclick="toggleSelect(this)">
+    <div class="letter">A</div>
+    <div class="content">
+      <h3>精密工具：Linear / Vercel 的路子</h3>
+      <p>近乎纯中性的黑白灰，靠细线、留白和字重建立层次；等宽字体用来显示工具名和耗时；信息密度偏高，一眼就是"严肃的生产力工具"。对构建者最友好，对业务用户稍显冷。</p>
+      <div class="vs-frame A" style="margin-top:12px">
+        <div class="vs-side">
+          <div class="brand-a"><span class="logo">π</span>Pi Studio<span class="ws">Martech ⌄</span></div>
+          <div class="vs-navi on">◌ 会话<span class="kbd">G C</span></div>
+          <div class="vs-navi">◇ Agent<span class="kbd">G A</span></div>
+          <div class="vs-navi">⌁ 连接<span class="kbd">G L</span></div>
+          <div class="vs-navi">▢ 资产</div>
+          <div class="vs-label">最近</div>
+          <div class="vs-sess on">落地页转化漏斗诊断</div>
+          <div class="vs-sess">Q3 投放复盘</div>
+          <div class="vs-sess">竞品落地页对比</div>
+        </div>
+        <div class="vs-main">
+          <div class="vs-head"><span class="title">落地页转化漏斗诊断</span><span class="chip"><span class="dot"></span>落地页诊断助手</span><span class="chip" style="margin-left:auto">1.2k tokens</span></div>
+          <div class="vs-body"><div class="vs-col">
+            <div class="vs-user">帮我诊断一下这周落地页的转化漏斗，并给出优化建议</div>
+            <div class="vs-steps">
+              <div class="vs-step">✓ 加载技能 <span class="mono">landing-page-diagnosis</span><span class="ms">0.2s</span></div>
+              <div class="vs-step">✓ 调用 <span class="mono">sample_metrics</span>（range: 7d）<span class="ms">0.8s</span></div>
+            </div>
+            <div>访问增加 20%，转化率从 3.2% 降到 2.5%。移动端下降更明显，建议先按设备拆分。
+              <table class="vs-table"><tr><th>指标</th><th>前 7 天</th><th>近 7 天</th></tr><tr><td>访问</td><td>10,000</td><td>12,000</td></tr><tr><td>转化率</td><td>3.2%</td><td>2.5%</td></tr></table>
+            </div>
+          </div></div>
+          <div class="vs-comp"><span class="ph">继续提问，或输入 / 调用技能…</span><div class="vs-comp-row"><span class="pick">落地页诊断助手 ⌄</span><span class="pick">GPT-5 ⌄</span><span class="vs-send">↑</span></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="option" data-choice="B" onclick="toggleSelect(this)">
+    <div class="letter">B</div>
+    <div class="content">
+      <h3>温润对话：Claude.ai / Notion 的路子</h3>
+      <p>暖白底色，标题用衬线体，只留一个低饱和强调色；对话居中、行距宽松，读起来像文档；工具调用弱化成一行"做了什么"。业务用户会觉得亲切可信，构建者要的细节得展开才看得到。</p>
+      <div class="vs-frame B" style="margin-top:12px">
+        <div class="vs-side">
+          <div class="brand-b"><span class="logo">π</span>Pi Studio</div>
+          <div class="newbtn">＋ 新对话</div>
+          <div class="vs-navi on">会话</div>
+          <div class="vs-navi">Agent</div>
+          <div class="vs-navi">连接</div>
+          <div class="vs-navi">资产</div>
+          <div class="vs-label">最近</div>
+          <div class="vs-sess on">落地页转化漏斗诊断</div>
+          <div class="vs-sess">Q3 投放复盘</div>
+        </div>
+        <div class="vs-main">
+          <div class="vs-head"><span class="title">落地页转化漏斗诊断</span><span class="chip">· 落地页诊断助手</span></div>
+          <div class="vs-body"><div class="vs-col">
+            <div class="vs-user">帮我诊断一下这周落地页的转化漏斗，并给出优化建议</div>
+            <div class="vs-steps">
+              <div class="vs-step"><span class="ic">✓</span>读取了「落地页诊断」技能，查询了近 7 天的营销指标 <span class="ms">· 1.0s ›</span></div>
+            </div>
+            <div class="answer">访问增加了 20%，但转化率从 3.2% 降到了 2.5%。移动端下降更明显，建议先按设备拆分看看。
+              <table class="vs-table"><tr><th>指标</th><th>前 7 天</th><th>近 7 天</th></tr><tr><td>访问</td><td>10,000</td><td>12,000</td></tr><tr><td>转化率</td><td>3.2%</td><td>2.5%</td></tr></table>
+            </div>
+          </div></div>
+          <div class="vs-comp"><span class="ph">回复落地页诊断助手…</span><div class="vs-comp-row"><span class="pick">落地页诊断助手</span><span class="pick">GPT-5</span><span class="vs-send">↑</span></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="option" data-choice="C" onclick="toggleSelect(this)">
+    <div class="letter">C</div>
+    <div class="content">
+      <h3>品牌鲜明：Coze / Intercom 的路子</h3>
+      <p>一个自信的品牌主色（这里用靛蓝示意，可换），主按钮、用户气泡、选中态都用它；Agent 有彩色头像，数据涨跌带颜色；圆角和轻阴影更多。辨识度最高，看起来像"一个有品牌的 SaaS"，但色彩要管得住，否则容易显得花。</p>
+      <div class="vs-frame C" style="margin-top:12px">
+        <div class="vs-side">
+          <div class="brand-c"><span class="logo">π</span>Pi Studio</div>
+          <div class="newbtn">＋ 新建会话</div>
+          <div class="vs-navi on">◉ 会话</div>
+          <div class="vs-navi">◇ Agent</div>
+          <div class="vs-navi">⌁ 连接</div>
+          <div class="vs-navi">▢ 资产</div>
+          <div class="vs-label">最近</div>
+          <div class="vs-sess on">落地页转化漏斗诊断</div>
+          <div class="vs-sess">Q3 投放复盘</div>
+        </div>
+        <div class="vs-main">
+          <div class="vs-head"><span class="av">◈</span><span class="title">落地页转化漏斗诊断</span><span class="chip">落地页诊断助手</span></div>
+          <div class="vs-body"><div class="vs-col">
+            <div class="vs-user">帮我诊断一下这周落地页的转化漏斗，并给出优化建议</div>
+            <div class="vs-steps">
+              <div class="vs-step"><span class="ok">●</span> 加载技能 <span class="tag">landing-page-diagnosis</span><span class="ms">0.2s</span></div>
+              <div class="vs-step"><span class="ok">●</span> 调用工具 <span class="tag">示例营销指标</span><span class="ms">0.8s</span></div>
+            </div>
+            <div>访问增加 20%，转化率从 3.2% 降到 2.5%。移动端下降更明显，建议先按设备拆分。
+              <table class="vs-table"><tr><th>指标</th><th>前 7 天</th><th>近 7 天</th></tr><tr><td>访问</td><td>10,000 <span class="up">↑20%</span></td><td>12,000</td></tr><tr><td>转化率</td><td>3.2%</td><td>2.5% <span class="down">↓0.7pt</span></td></tr></table>
+            </div>
+          </div></div>
+          <div class="vs-comp"><span class="ph">描述你希望 Agent 完成的任务…</span><div class="vs-comp-row"><span class="pick">◈ 落地页诊断助手</span><span class="pick">GPT-5</span><span class="vs-send">↑</span></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+</div></div></body></html>

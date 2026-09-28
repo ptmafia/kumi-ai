@@ -1,0 +1,466 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>06-其余各屏（编辑器选定 B） · Pi Studio UI 重构 mockup</title>
+<style>
+    /*
+     * BRAINSTORM COMPANION FRAME TEMPLATE
+     *
+     * This template provides a consistent frame with:
+     * - OS-aware light/dark theming
+     * - Header branding and connection status
+     * - Scrollable main content area
+     * - CSS helpers for common UI patterns
+     *
+     * Content is injected via placeholder comment in #frame-content.
+     */
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; overflow: hidden; }
+
+    /* ===== THEME VARIABLES ===== */
+    :root {
+      --bg-primary: #f5f5f7;
+      --bg-secondary: #ffffff;
+      --bg-tertiary: #e5e5e7;
+      --border: #d1d1d6;
+      --text-primary: #1d1d1f;
+      --text-secondary: #86868b;
+      --text-tertiary: #aeaeb2;
+      --accent: #0071e3;
+      --accent-hover: #0077ed;
+      --success: #34c759;
+      --warning: #ff9f0a;
+      --error: #ff3b30;
+      --selected-bg: #e8f4fd;
+      --selected-border: #0071e3;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg-primary: #1d1d1f;
+        --bg-secondary: #2d2d2f;
+        --bg-tertiary: #3d3d3f;
+        --border: #424245;
+        --text-primary: #f5f5f7;
+        --text-secondary: #86868b;
+        --text-tertiary: #636366;
+        --accent: #0a84ff;
+        --accent-hover: #409cff;
+        --selected-bg: rgba(10, 132, 255, 0.15);
+        --selected-border: #0a84ff;
+      }
+    }
+
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--bg-primary);
+      color: var(--text-primary);
+      display: flex;
+      flex-direction: column;
+      line-height: 1.5;
+    }
+
+    /* ===== FRAME STRUCTURE ===== */
+    .brand { display: flex; align-items: center; min-width: 0; overflow: hidden; color: var(--text-secondary); line-height: 1; }
+    .brand a { color: inherit; text-decoration: none; display: flex; align-items: center; gap: 0.5rem; min-width: 0; max-width: 100%; line-height: 1; }
+    .brand-copy { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1; transform: translateY(-1px); }
+    .brand-logo { display: block; height: 1em; width: auto; max-width: 180px; flex-shrink: 0; filter: invert(1); }
+    @media (prefers-color-scheme: dark) {
+      .brand-logo { filter: none; }
+    }
+    .status { font-size: 0.7rem; color: var(--status-color, var(--success)); display: flex; align-items: center; gap: 0.4rem; justify-self: end; white-space: nowrap; line-height: 1; }
+    .status::before { content: ''; width: 6px; height: 6px; background: var(--status-color, var(--success)); border-radius: 50%; }
+
+    .main { flex: 1; overflow-y: auto; }
+    #frame-content { padding: 2rem; min-height: 100%; }
+
+    .header {
+      background: var(--bg-secondary);
+      border-bottom: 1px solid var(--border);
+      padding: 0.5rem 1.5rem;
+      flex-shrink: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 1rem;
+      min-height: 42px;
+    }
+    .header .brand { justify-self: start; width: 100%; font-size: 0.75rem; line-height: 1; }
+    .header .status { grid-column: 2; line-height: 1; }
+    .header span {
+      font-size: 0.75rem;
+      color: var(--text-secondary);
+    }
+    .header .selected-text {
+      color: var(--accent);
+      font-weight: 500;
+    }
+
+    /* ===== TYPOGRAPHY ===== */
+    h2 { font-size: 1.5rem; font-weight: 600; margin-bottom: 0.5rem; }
+    h3 { font-size: 1.1rem; font-weight: 600; margin-bottom: 0.25rem; }
+    .subtitle { color: var(--text-secondary); margin-bottom: 1.5rem; }
+    .section { margin-bottom: 2rem; }
+    .label { font-size: 0.7rem; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.5rem; }
+
+    /* ===== OPTIONS (for A/B/C choices) ===== */
+    .options { display: flex; flex-direction: column; gap: 0.75rem; }
+    .option {
+      background: var(--bg-secondary);
+      border: 2px solid var(--border);
+      border-radius: 12px;
+      padding: 1rem 1.25rem;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      display: flex;
+      align-items: flex-start;
+      gap: 1rem;
+    }
+    .option:hover { border-color: var(--accent); }
+    .option.selected { background: var(--selected-bg); border-color: var(--selected-border); }
+    .option .letter {
+      background: var(--bg-tertiary);
+      color: var(--text-secondary);
+      width: 1.75rem; height: 1.75rem;
+      border-radius: 6px;
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 600; font-size: 0.85rem; flex-shrink: 0;
+    }
+    .option.selected .letter { background: var(--accent); color: white; }
+    .option .content { flex: 1; }
+    .option .content h3 { font-size: 0.95rem; margin-bottom: 0.15rem; }
+    .option .content p { color: var(--text-secondary); font-size: 0.85rem; margin: 0; }
+
+    /* ===== CARDS (for showing designs/mockups) ===== */
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; }
+    .card {
+      background: var(--bg-secondary);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .card:hover { border-color: var(--accent); transform: translateY(-2px); box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
+    .card.selected { border-color: var(--selected-border); border-width: 2px; }
+    .card-image { background: var(--bg-tertiary); aspect-ratio: 16/10; display: flex; align-items: center; justify-content: center; }
+    .card-body { padding: 1rem; }
+    .card-body h3 { margin-bottom: 0.25rem; }
+    .card-body p { color: var(--text-secondary); font-size: 0.85rem; }
+
+    /* ===== MOCKUP CONTAINER ===== */
+    .mockup {
+      background: var(--bg-secondary);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      margin-bottom: 1.5rem;
+    }
+    .mockup-header {
+      background: var(--bg-tertiary);
+      padding: 0.5rem 1rem;
+      font-size: 0.75rem;
+      color: var(--text-secondary);
+      border-bottom: 1px solid var(--border);
+    }
+    .mockup-body { padding: 1.5rem; }
+
+    /* ===== SPLIT VIEW (side-by-side comparison) ===== */
+    .split { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }
+    @media (max-width: 700px) { .split { grid-template-columns: 1fr; } }
+
+    /* ===== PROS/CONS ===== */
+    .pros-cons { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin: 1rem 0; }
+    .pros, .cons { background: var(--bg-secondary); border-radius: 8px; padding: 1rem; }
+    .pros h4 { color: var(--success); font-size: 0.85rem; margin-bottom: 0.5rem; }
+    .cons h4 { color: var(--error); font-size: 0.85rem; margin-bottom: 0.5rem; }
+    .pros ul, .cons ul { margin-left: 1.25rem; font-size: 0.85rem; color: var(--text-secondary); }
+    .pros li, .cons li { margin-bottom: 0.25rem; }
+
+    /* ===== PLACEHOLDER (for mockup areas) ===== */
+    .placeholder {
+      background: var(--bg-tertiary);
+      border: 2px dashed var(--border);
+      border-radius: 8px;
+      padding: 2rem;
+      text-align: center;
+      color: var(--text-tertiary);
+    }
+
+    /* ===== INLINE MOCKUP ELEMENTS ===== */
+    .mock-nav { background: var(--accent); color: white; padding: 0.75rem 1rem; display: flex; gap: 1.5rem; font-size: 0.9rem; }
+    .mock-sidebar { background: var(--bg-tertiary); padding: 1rem; min-width: 180px; }
+    .mock-content { padding: 1.5rem; flex: 1; }
+    .mock-button { background: var(--accent); color: white; border: none; padding: 0.5rem 1rem; border-radius: 6px; font-size: 0.85rem; }
+    .mock-input { background: var(--bg-primary); border: 1px solid var(--border); border-radius: 6px; padding: 0.5rem; width: 100%; }
+  </style>
+<style>body{height:auto;overflow:auto} .main{overflow:visible}</style>
+</head><body><div class="main"><div id="frame-content">
+<p class="label">Pi Studio UI 重构 · mockup 06 · 06-其余各屏（编辑器选定 B） · 2026-09-28 · 配套 ../2026-09-28-ui-redesign-design.md</p>
+<h2>设计段 4 / 5：其余各屏</h2>
+<p class="subtitle">侧栏都略去，只画主区。这里有<b>一个需要你选的问题</b>（① Agent 编辑器的布局），其余几屏请看看方向对不对。</p>
+
+<style>
+  .os * { box-sizing:border-box; }
+  .os { font-family:-apple-system,"PingFang SC",sans-serif; color:#2b2926; font-size:13px; }
+  .serif { font-family:"Songti SC","Noto Serif SC","Source Han Serif SC",Georgia,serif; }
+  .mono { font-family:ui-monospace,"SF Mono",Menlo,monospace; }
+  .fr { border:1px solid #e9e4da; border-radius:12px; overflow:hidden; background:#faf8f4; position:relative; }
+  .ph { display:flex; align-items:flex-end; gap:12px; padding:22px 26px 14px; }
+  .ph h1 { margin:0; font-size:24px; font-weight:600; }
+  .ph p { margin:4px 0 0; color:#8a8277; font-size:13px; }
+  .ph .r { margin-left:auto; display:flex; gap:8px; align-items:center; }
+  .btn { height:32px; padding:0 13px; border-radius:9px; font-size:13px; display:inline-flex; align-items:center; gap:6px; border:1px solid transparent; white-space:nowrap; }
+  .sm { height:28px; padding:0 10px; font-size:12px; border-radius:8px; }
+  .ink { background:#2b2926; color:#fff; } .sec { background:#fff; border-color:#e2dccf; } .gh { color:#5f5a52; }
+  .inp { height:32px; border:1px solid #e2dccf; background:#fff; border-radius:9px; padding:0 10px; display:flex; align-items:center; color:#aaa194; }
+  .tb { display:flex; gap:4px; padding:0 26px; border-bottom:1px solid #e9e4da; }
+  .tb span { padding:8px 10px; color:#8a8277; position:relative; }
+  .tb span.on { color:#2b2926; font-weight:600; }
+  .tb span.on::after { content:""; position:absolute; left:8px; right:8px; bottom:-1px; height:2px; border-radius:2px; background:#2b2926; }
+  .tb small { color:#aaa194; margin-left:3px; }
+  .tool { display:flex; gap:8px; align-items:center; padding:12px 26px; }
+  .chip { font-size:12px; padding:3px 10px; border-radius:999px; border:1px solid #e2dccf; color:#6d665c; background:#fff; }
+  .chip.on { background:#e8e2d6; border-color:#e8e2d6; color:#2b2926; font-weight:500; }
+  .pill { display:inline-flex; align-items:center; gap:4px; font-size:11.5px; padding:1px 8px 1px 6px; border-radius:999px; white-space:nowrap; }
+  .ok { background:#e9f1ea; color:#2f6b3f; } .wr { background:#fbf1e1; color:#94621a; } .er { background:#fbece8; color:#a33a2a; } .nt { background:#eeeae2; color:#6d665c; } .in { background:#e8ebf4; color:#3d4f8c; }
+  .list { margin:0 26px 20px; background:#fff; border:1px solid #ebe5da; border-radius:14px; overflow:hidden; }
+  .row { display:flex; align-items:center; gap:12px; padding:12px 14px; border-bottom:1px solid #f1ece3; }
+  .row:last-child { border-bottom:0; }
+  .row .ic { width:32px; height:32px; border-radius:9px; background:#f3efe7; display:inline-flex; align-items:center; justify-content:center; color:#6d665c; flex-shrink:0; }
+  .row .m { flex:1; min-width:0; }
+  .row b { font-size:13.5px; font-weight:600; }
+  .row .d { color:#8a8277; font-size:12px; margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .row .t { display:flex; gap:5px; margin-top:5px; flex-wrap:wrap; }
+  .row .used { color:#9a9286; font-size:12px; width:90px; text-align:right; }
+  .kb { width:28px; height:28px; border-radius:8px; display:inline-flex; align-items:center; justify-content:center; color:#6d665c; }
+  .cards { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; padding:4px 26px 24px; }
+  .ac { background:#fff; border:1px solid #ebe5da; border-radius:14px; padding:14px; display:flex; flex-direction:column; gap:8px; }
+  .ac .top { display:flex; align-items:center; gap:10px; }
+  .av { width:34px; height:34px; border-radius:10px; display:inline-flex; align-items:center; justify-content:center; font-size:15px; flex-shrink:0; }
+  .av.b { background:#e3e7f3; color:#3d4f8c; } .av.v { background:#ece5f3; color:#6a4c93; } .av.t { background:#e1efec; color:#2d6b62; }
+  .ac h3 { margin:0; font-size:15px; font-weight:600; }
+  .ac .d { color:#6d665c; font-size:12.5px; line-height:1.6; height:40px; overflow:hidden; }
+  .ac .meta { color:#9a9286; font-size:11.5px; }
+  .ac .ft { display:flex; gap:6px; align-items:center; border-top:1px solid #f1ece3; padding-top:10px; margin-top:2px; }
+  .note { display:grid; grid-template-columns:1fr 1fr 1fr; gap:14px; margin:12px 0 26px; }
+  .note div { background:#fff; border:1px solid #e5e5e7; border-radius:10px; padding:12px 14px; font-size:12.5px; line-height:1.65; color:#444; }
+  .note b { display:block; margin-bottom:4px; color:#222; }
+  .lab { font-size:11px; color:#9a9286; margin-bottom:4px; }
+  .fld { margin-bottom:12px; }
+  .ta { border:1px solid #e2dccf; background:#fff; border-radius:9px; padding:8px 10px; color:#4a4640; font-size:12.5px; line-height:1.6; }
+  .sw { width:30px; height:18px; border-radius:999px; background:#3d4f8c; position:relative; flex-shrink:0; }
+  .sw::after { content:""; position:absolute; right:2px; top:2px; width:14px; height:14px; border-radius:50%; background:#fff; }
+  .sw.off { background:#d8d0c1; } .sw.off::after { right:auto; left:2px; }
+  .srow { display:flex; align-items:center; gap:10px; padding:9px 0; border-bottom:1px solid #f1ece3; font-size:12.5px; }
+  .srow small { display:block; color:#9a9286; font-size:11.5px; }
+  .ck { width:15px; height:15px; border-radius:4px; border:1.5px solid #cfc6b6; flex-shrink:0; display:inline-flex; align-items:center; justify-content:center; font-size:9px; }
+  .ck.on { background:#2b2926; border-color:#2b2926; color:#fff; }
+  .sec-h { font-size:14px; font-weight:600; margin:18px 0 8px; display:flex; align-items:center; gap:8px; }
+  .sec-h small { font-weight:400; color:#9a9286; font-size:12px; }
+  .save { position:absolute; left:50%; transform:translateX(-50%); bottom:14px; background:#2b2926; color:#fff; border-radius:12px; padding:7px 8px 7px 14px; display:flex; align-items:center; gap:10px; font-size:12.5px; box-shadow:0 12px 32px rgba(40,30,15,.25); }
+  .save .btn { height:28px; font-size:12px; }
+  .save .w { background:#fff; color:#2b2926; } .save .g { color:#d8d0c1; }
+  .anc { width:170px; flex-shrink:0; padding:18px 12px; display:flex; flex-direction:column; gap:2px; font-size:12.5px; color:#6d665c; }
+  .anc span { padding:5px 9px; border-radius:7px; display:flex; } .anc span.on { background:#e8e2d6; color:#2b2926; font-weight:500; }
+  .anc small { margin-left:auto; color:#9a9286; }
+  .edh { display:flex; align-items:center; gap:10px; padding:14px 22px; border-bottom:1px solid #efeae1; }
+  .edh h2 { margin:0; font-size:18px; font-weight:600; }
+  .play { flex:1; border-left:1px solid #e9e4da; background:#f6f3ed; display:flex; flex-direction:column; }
+  .play .hh { display:flex; align-items:center; gap:8px; padding:12px 14px; border-bottom:1px solid #ebe5da; font-size:12.5px; }
+  .play .bb { flex:1; padding:14px; display:flex; flex-direction:column; gap:10px; font-size:12.5px; }
+  .um { align-self:flex-end; background:#ece7de; border-radius:14px 14px 4px 14px; padding:7px 11px; }
+  .stp { color:#8a8277; font-size:12px; }
+  .cmp { margin:0 14px 14px; background:#fff; border:1px solid #e2dccf; border-radius:14px; padding:9px 10px 9px 12px; display:flex; align-items:center; color:#aaa194; box-shadow:0 2px 10px rgba(80,60,30,.07); }
+  .snd { margin-left:auto; width:26px; height:26px; border-radius:8px; background:#3d4f8c; color:#fff; display:inline-flex; align-items:center; justify-content:center; font-size:12px; }
+  .sheet { position:absolute; top:0; right:0; bottom:0; width:430px; background:#fff; border-left:1px solid #e6e0d4; box-shadow:-16px 0 40px rgba(40,30,15,.12); display:flex; flex-direction:column; }
+  .sheet .sh { padding:16px 18px 12px; border-bottom:1px solid #f1ece3; }
+  .sheet .sh h3 { margin:0; font-size:16px; }
+  .sheet .sb { flex:1; padding:14px 18px; overflow:hidden; }
+  .sheet .sf { padding:12px 18px; border-top:1px solid #f1ece3; display:flex; gap:8px; justify-content:flex-end; }
+  .dim { position:absolute; inset:0; background:rgba(43,41,38,.18); }
+  .gal { display:grid; grid-template-columns:repeat(4,1fr); gap:14px; padding:4px 26px 24px; }
+  .gc { background:#fff; border:1px solid #ebe5da; border-radius:14px; overflow:hidden; }
+  .gc .th { height:110px; background:#f6f3ed; border-bottom:1px solid #f1ece3; padding:10px; }
+  .gc .th div { background:#fff; border-radius:6px; height:100%; border:1px solid #eee; overflow:hidden; }
+  .gc .th i { display:block; height:16px; background:#3d4f8c; } .gc .th s { display:block; height:7px; margin:7px 8px; border-radius:3px; background:#eef0f5; text-decoration:none; }
+  .gc .b { padding:10px 12px; } .gc b { font-size:13px; display:block; } .gc small { color:#9a9286; font-size:11.5px; }
+  .setw { display:flex; min-height:380px; }
+  .snav { width:180px; padding:22px 12px; border-right:1px solid #efeae1; display:flex; flex-direction:column; gap:2px; font-size:12.5px; color:#6d665c; }
+  .snav span { padding:6px 9px; border-radius:7px; } .snav span.on { background:#e8e2d6; color:#2b2926; font-weight:500; }
+  .snav .g { font-size:11px; color:#9a9286; padding:10px 9px 3px; }
+  .banner { margin:0 26px 12px; background:#f3efe7; border-radius:10px; padding:8px 12px; font-size:12.5px; color:#6d665c; display:flex; gap:8px; align-items:center; }
+  .auth { height:420px; display:flex; align-items:center; justify-content:center; background:#faf8f4; }
+  .authc { width:360px; }
+  .authc .br { display:flex; align-items:center; gap:8px; justify-content:center; margin-bottom:18px; }
+  .logo { width:26px; height:26px; border-radius:50%; background:#3d4f8c; color:#fff; font-size:13px; display:inline-flex; align-items:center; justify-content:center; font-family:Georgia,serif; }
+  .authc h1 { text-align:center; font-size:24px; font-weight:500; margin:0 0 4px; }
+  .authc p { text-align:center; color:#8a8277; margin:0 0 20px; font-size:13px; }
+  .authc .inp { width:100%; margin-bottom:10px; }
+  .authc .btn { width:100%; justify-content:center; margin-top:4px; height:36px; }
+  .authc .f { text-align:center; color:#aaa194; font-size:11.5px; margin-top:16px; }
+</style>
+
+<div class="os">
+
+  <!-- ============ Agent 列表 ============ -->
+  <p class="label">Agent 列表（取代现在的"Agent 构建"首页）</p>
+  <div class="fr">
+    <div class="ph"><div><h1 class="serif">Agent</h1><p>把业务经验、工具与知识组合成能执行任务的 Agent。</p></div><div class="r"><span class="inp" style="width:200px">⌕ 搜索 Agent</span><span class="btn ink">＋ 新建 Agent</span></div></div>
+    <div class="tool" style="padding-top:0"><span class="chip on">全部 3</span><span class="chip">就绪 2</span><span class="chip">草稿 1</span></div>
+    <div class="cards">
+      <div class="ac"><div class="top"><span class="av b">◈</span><div><h3 class="serif">落地页诊断助手</h3><span class="pill ok">✓ 就绪</span></div><span class="kb" style="margin-left:auto">⋯</span></div><div class="d">分析转化漏斗与流量质量，给出有依据、可验证的优化建议。</div><div class="meta">GPT-5 · 1 技能 · 2 工具 · 1 MCP · 记忆</div><div class="ft"><span class="btn sec sm">开始对话</span><span class="btn gh sm">编辑</span><span class="meta" style="margin-left:auto">近 7 天 14 次运行</span></div></div>
+      <div class="ac"><div class="top"><span class="av v">◈</span><div><h3 class="serif">周报生成器</h3><span class="pill nt">✎ 草稿</span></div><span class="kb" style="margin-left:auto">⋯</span></div><div class="d">每周一汇总各渠道投放数据，产出 HTML 周报。</div><div class="meta">演示模型 · 0 技能 · 1 工具</div><div class="ft"><span class="btn sec sm">开始对话</span><span class="btn gh sm">编辑</span><span class="meta" style="margin-left:auto">尚未运行</span></div></div>
+      <div class="ac"><div class="top"><span class="av t">◈</span><div><h3 class="serif">投放执行员</h3><span class="pill ok">✓ 就绪</span></div><span class="kb" style="margin-left:auto">⋯</span></div><div class="d">根据指令调整广告出价与预算，所有写入操作都需要确认。</div><div class="meta">Claude Sonnet · 2 MCP · 被 1 个 Agent 作为子 Agent</div><div class="ft"><span class="btn sec sm">开始对话</span><span class="btn gh sm">编辑</span><span class="meta" style="margin-left:auto">近 7 天 3 次运行</span></div></div>
+    </div>
+  </div>
+  <div class="note">
+    <div><b>去掉了什么</b>四张统计卡（数字没有可操作性）、一直挂着的"从一个任务开始"引导卡、右侧的最近会话（侧栏里已经有）、虚线的"创建"卡（换成页头按钮）。</div>
+    <div><b>卡片</b>Agent 名用衬线体，状态用三重编码，元信息压成一行。"开始对话"会带着这个 Agent 跳到首页的输入框，不会先建一个空会话。⋯ 菜单里有复制和删除。查看者看不到"新建"和"编辑"，只有"查看配置"。</div>
+    <div><b>空状态</b>没有 Agent 时显示一句说明和"新建 Agent"按钮。查看者看到的是"这个工作空间还没有 Agent，请联系所有者"，不再是一片空白（现在的问题之一）。</div>
+  </div>
+
+  <!-- ============ Agent 编辑器：选择 ============ -->
+  <h3 style="margin:8px 0 4px">① 请选择：Agent 编辑器的布局</h3>
+  <p class="subtitle" style="margin-bottom:12px">现在是"左分区导航 + 中间表单 + 右侧概览卡"三栏，一次只能看一个分区，也不能边改边试。两个方向如下，都带"未保存更改"浮条和离开前确认（现在改完直接点返回会静默丢失）。</p>
+  <div class="options">
+    <div class="option" data-choice="A" onclick="toggleSelect(this)">
+      <div class="letter">A</div>
+      <div class="content">
+        <h3>单页长表单 + 锚点导航</h3>
+        <p>所有设置在同一页，从上往下滚动，左侧锚点跟随高亮。删掉右侧概览卡，因为它和表单内容重复。适合"配置一次、偶尔调整"的场景，实现最简单。</p>
+        <div class="fr" style="margin-top:10px;height:440px">
+          <div class="edh"><span class="kb">←</span><span class="av b" style="width:28px;height:28px;font-size:13px">◈</span><h2 class="serif">落地页诊断助手</h2><span class="pill ok">✓ 就绪</span><span class="meta" style="color:#9a9286;font-size:12px">上次保存 9/28 19:26</span><span style="margin-left:auto" class="btn gh sm">历史版本</span><span class="btn sec sm">开始对话</span></div>
+          <div style="display:flex">
+            <div class="anc"><span class="on">基本信息</span><span>指令</span><span>能力<small>4</small></span><span>子 Agent</span><span>审批</span><span>记忆与资产</span><span>模型与运行</span></div>
+            <div style="flex:1;padding:16px 22px 0;max-width:560px">
+              <div class="fld"><div class="lab">名称</div><div class="inp" style="color:#2b2926">落地页诊断助手</div></div>
+              <div class="fld"><div class="lab">描述</div><div class="inp" style="color:#2b2926">分析转化漏斗与流量质量…</div></div>
+              <div class="fld"><div class="lab">开场问题（新）· 显示在首页，最多 4 条</div><div class="inp" style="color:#2b2926">诊断本周落地页转化漏斗</div></div>
+              <div class="sec-h">指令 <small>说明职责、步骤、输出要求和边界</small></div>
+              <div class="ta">你是一名专业、可靠的营销分析助手。<br>先理解用户的目标，再选择合适的技能和工具…</div>
+            </div>
+          </div>
+          <div class="save">有未保存的更改<span class="btn g">放弃</span><span class="btn w">保存</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="option" data-choice="B" onclick="toggleSelect(this)">
+      <div class="letter">B</div>
+      <div class="content">
+        <h3>左边配置，右边调试对话（Coze / Dify / OpenAI Playground 的做法）</h3>
+        <p>左侧是 A 那张表单（窄一些），右侧常驻一个调试对话。注意后端只按<b>已保存</b>的配置运行，所以调试前要先保存：点"保存并重试"后在右侧开一个调试会话，改完再保存、再试。调试会话会像普通会话一样出现在历史里，带"调试"标记。构建者体验最好，工作量明显更大。</p>
+        <div class="fr" style="margin-top:10px;height:440px">
+          <div class="edh"><span class="kb">←</span><span class="av b" style="width:28px;height:28px;font-size:13px">◈</span><h2 class="serif">落地页诊断助手</h2><span class="pill ok">✓ 就绪</span><span style="margin-left:auto" class="btn gh sm">历史版本</span><span class="btn ink sm">保存</span></div>
+          <div style="display:flex;height:388px">
+            <div style="width:52%;padding:14px 20px;overflow:hidden">
+              <div class="lab" style="font-size:12px;color:#6d665c;margin-bottom:8px">基本信息 · 指令 · <b style="color:#2b2926">能力</b> · 子 Agent · 审批 · 记忆 · 模型</div>
+              <div class="sec-h" style="margin-top:4px">Skills <small>匹配任务后按需加载</small></div>
+              <div class="srow"><span class="ck on">✓</span><div>landing-page-diagnosis<small>v1.0 · 3 个文件</small></div></div>
+              <div class="sec-h">工具与 MCP</div>
+              <div class="srow"><span class="ck on">✓</span><div>示例营销指标<small>内置工具</small></div></div>
+              <div class="srow"><span class="ck">　</span><div>ads-mcp<small>MCP · 6 / 12 个工具已选</small><span class="pill wr" style="margin-top:3px">调用前确认</span></div></div>
+            </div>
+            <div class="play">
+              <div class="hh"><b>调试</b><span class="pill nt">使用已保存的配置</span><span style="margin-left:auto;color:#8a8277">↺ 重新开始</span></div>
+              <div class="bb"><div class="um">诊断本周落地页转化漏斗</div><div class="stp">✓ 完成 2 个步骤 · 1.0s ›</div><div>访问增加了 20%，但转化率从 3.2% 降到了 2.5%…</div></div>
+              <div class="cmp">发送测试消息…<span class="snd">↑</span></div>
+            </div>
+          </div>
+          <div class="save" style="left:26%">有未保存的更改 · 调试仍在用旧配置<span class="btn w">保存并重试</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="note" style="margin-top:14px">
+    <div><b>两种方案都有</b>未保存浮条，以及离开前确认（包括路由跳转和关闭标签页）。数字字段在前端做校验，不再出现"清空后变成 0、提交后才报错"。新增"开场问题"字段。新增"历史版本"：接口本来就有（每次保存都会存档），这次补上界面，支持回滚。</div>
+    <div><b>能力分区</b>Skills、工具、MCP 合成一个"能力"分区，每组右侧都有"管理 ↗"链接（有未保存更改时会先提示）。已停用的工具标"已停用"。MCP 显示连接状态，避免把一个连接失败的服务绑上去却不知道。</div>
+    <div><b>查看者</b>沿用"只读 ≠ 禁用"：控件保持正常外观，不置灰，页顶有一条说明，所有写操作的入口都隐藏。模型选择器会显示所选连接是否支持推理：不支持时，推理档位显示"此模型连接不支持推理"，不再默默不生效。</div>
+  </div>
+
+  <!-- ============ 连接与能力 ============ -->
+  <p class="label" style="margin-top:10px">连接与能力：列表 + 右侧抽屉（编辑 / 详情不再用居中弹窗）</p>
+  <div class="fr" style="height:470px">
+    <div class="ph"><div><h1 class="serif">连接与能力</h1><p>Agent 能调用的外部能力。绑定到 Agent 后才会生效。</p></div></div>
+    <div class="tb"><span>工具<small>2</small></span><span class="on">MCP<small>2</small></span><span>Skills<small>1</small></span><span>记忆<small>4</small></span></div>
+    <div class="tool"><span class="inp" style="width:220px">⌕ 搜索 MCP 服务</span><span style="margin-left:auto" class="btn ink">＋ 添加 MCP 服务</span></div>
+    <div class="list">
+      <div class="row"><span class="ic">⌁</span><div class="m"><b>ads-mcp</b><div class="d">https://ads.example.com/mcp</div><div class="t"><span class="pill ok">✓ 已连接</span><span class="pill in">6 / 12 个工具已选</span><span class="pill wr">调用前确认</span><span class="pill nt">Streamable HTTP</span></div></div><span class="used">2 个 Agent 使用</span><span class="btn sec sm">选择工具</span><span class="kb">⋯</span></div>
+      <div class="row"><span class="ic">⌁</span><div class="m"><b>crm-bridge</b><div class="d" style="color:#a33a2a">上次连接测试未通过（9/27 14:02）。检查地址与认证后重新测试。</div><div class="t"><span class="pill er">✕ 连接失败</span><span class="pill wr">◔ OAuth 待授权</span></div></div><span class="used">未使用</span><span class="btn ink sm">授权</span><span class="kb">⋯</span></div>
+    </div>
+    <div class="dim"></div>
+    <div class="sheet">
+      <div class="sh"><div class="lab">MCP 服务</div><h3 class="serif">ads-mcp</h3></div>
+      <div class="sb">
+        <div class="fld"><div class="lab">服务 URL</div><div class="inp" style="color:#2b2926">https://ads.example.com/mcp</div></div>
+        <div style="display:flex;gap:10px"><div class="fld" style="flex:1"><div class="lab">连接方式</div><div class="inp" style="color:#2b2926">Streamable HTTP ⌄</div></div><div class="fld" style="flex:1"><div class="lab">认证</div><div class="inp" style="color:#2b2926">Bearer Token ⌄</div></div></div>
+        <div class="fld"><div class="lab">Bearer Token</div><div class="inp">已保存 · 输入新值以替换</div></div>
+        <div class="srow"><div style="flex:1">调用前确认<small>在会话中展示工具名称与实际参数，确认后执行</small></div><span class="sw"></span></div>
+      </div>
+      <div class="sf"><span class="btn gh" style="margin-right:auto">连接测试</span><span class="btn sec">取消</span><span class="btn ink">保存</span></div>
+    </div>
+  </div>
+  <div class="note">
+    <div><b>结构</b>保留四个 Tab，但每个 Tab 都有自己的工具栏：搜索放左边，主操作放右边，位置固定。现在工具和 MCP 页没有搜索，这次补上。列表行统一为图标、名称、描述、状态标签、"N 个 Agent 使用"、主操作、⋯。主操作的选择逻辑沿用现在的：待授权 → 授权；失败 → 重新测试；有工具 → 选择工具；否则 → 编辑。</div>
+    <div><b>抽屉</b>新建、编辑、查看详情都在右侧抽屉里完成，列表保持可见。技能详情抽屉左边是文件树，右边是内容，并补上单文件下载（接口已有）。版本历史也放进抽屉里一个"历史"标签，不再单独弹窗。MCP 抽屉里多一个"工具"标签，可以直接勾选工具。</div>
+    <div><b>权限</b>工具和 MCP 只有所有者能改。编辑者和查看者打开时，页顶会显示"只有所有者可以修改连接"，写操作入口全部隐藏，不再一排灰按钮。Skills 和记忆的规则是编辑者及以上可以改，沿用现有逻辑。记忆页保留卡片网格，另加一行筛选：全部、工作空间共享、各个 Agent。</div>
+  </div>
+
+  <!-- ============ 资产库 ============ -->
+  <p class="label" style="margin-top:10px">资产库：缩略图网格 + 详情页</p>
+  <div class="fr">
+    <div class="ph"><div><h1 class="serif">资产库</h1><p>Agent 在会话里产出的 HTML 页面。</p></div><div class="r"><span class="inp" style="width:200px">⌕ 搜索资产</span></div></div>
+    <div class="tool" style="padding-top:0"><span class="chip on">全部 6</span><span class="chip">落地页诊断助手 4</span><span class="chip">周报生成器 2</span></div>
+    <div class="gal">
+      <div class="gc"><div class="th"><div><i></i><s style="width:60%"></s><s></s><s style="width:80%"></s></div></div><div class="b"><b>落地页诊断报告</b><small>落地页诊断助手 · v3 · 9/28</small></div></div>
+      <div class="gc"><div class="th"><div><i style="background:#2d6b62"></i><s style="width:40%"></s><s></s><s style="height:30px"></s></div></div><div class="b"><b>9 月第 3 周投放周报</b><small>周报生成器 · v1 · 9/22</small></div></div>
+      <div class="gc"><div class="th"><div><i style="background:#6a4c93"></i><s></s><s style="width:70%"></s><s style="width:50%"></s></div></div><div class="b"><b>渠道 ROI 看板</b><small>落地页诊断助手 · v2 · 9/20</small></div></div>
+      <div class="gc"><div class="th"><div><i></i><s style="width:30%"></s><s style="height:36px"></s></div></div><div class="b"><b>竞品落地页对比</b><small>落地页诊断助手 · v1 · 9/18</small></div></div>
+    </div>
+  </div>
+  <div class="note">
+    <div><b>缩略图</b>用沙箱 iframe 按比例缩小，渲染真实页面，滚动到可见时才加载。沿用现有 CSP，页面拿不到网络，也就拿不到外部图片和字体。</div>
+    <div><b>详情页 #/assets/:id</b>全宽预览，可切换预览和代码，支持下载和新窗口打开。补上现在缺的三样：版本历史（可以切换查看旧版本）、"来自会话 ↗"跳回产出它的会话、描述编辑。</div>
+    <div><b>删除</b>删除确认的文案改成准确的说法。现在写的"历史版本一并移除"与实际不符，服务端并不删除版本记录。</div>
+  </div>
+
+  <!-- ============ 设置 ============ -->
+  <p class="label" style="margin-top:10px">工作空间设置：页内二级导航</p>
+  <div class="fr">
+    <div class="setw">
+      <div class="snav"><div class="g">Martech 工作空间</div><span class="on">模型连接</span><span>成员</span><span>API Key</span><span>脚本执行</span><span>操作审计</span><span>数据与存储</span></div>
+      <div style="flex:1">
+        <div class="ph"><div><h1 class="serif" style="font-size:20px">模型连接</h1><p>保存后，在 Agent 的"模型与运行"里选择它。</p></div><div class="r"><span class="btn ink">＋ 添加模型</span></div></div>
+        <div class="list">
+          <div class="row"><span class="ic">◎</span><div class="m"><b>团队默认模型</b><div class="d mono" style="font-size:11.5px">gpt-5 · https://api.openai.com/v1</div><div class="t"><span class="pill nt">OpenAI 兼容</span><span class="pill ok">✓ 密钥已加密保存</span><span class="pill in">推理</span><span class="pill nt">128k 上下文</span></div></div><span class="used">3 个 Agent 使用</span><span class="btn sec sm">测试</span><span class="kb">⋯</span></div>
+          <div class="row"><span class="ic">◎</span><div class="m"><b>OpenRouter</b><div class="d mono" style="font-size:11.5px">anthropic/claude-sonnet-4.5 · https://openrouter.ai/api/v1</div><div class="t"><span class="pill nt">OpenRouter</span><span class="pill wr">! 尚未设置密钥</span></div></div><span class="used">未使用</span><span class="btn sec sm">测试</span><span class="kb">⋯</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="note">
+    <div><b>分页</b>原来一整页的六张卡片拆成六个子页。非所有者进来时，只看得到模型连接和数据与存储两页（只读），页顶有一条说明。不会再出现"一直显示还没有 API Key，其实是没权限看"这种误导。</div>
+    <div><b>顺手补的空白</b>API Key 显示创建时间、过期时间，过期的标"已过期"。明文弹窗关闭前需要二次确认。审计日志显示操作人，操作代码翻译成中文，支持加载更多。成员列表补上加载状态和空状态。模型连接显示能力标签和上下文长度。</div>
+    <div><b>表单</b>模型连接、成员、API Key 的表单都放进右侧抽屉，和连接页一致。"测试"仍然只测已保存的配置（后端就是这么设计的），所以抽屉里的按钮叫"保存并测试"。</div>
+  </div>
+
+  <!-- ============ 登录 ============ -->
+  <p class="label" style="margin-top:10px">登录 / 初始化：居中单卡片，去掉左侧的深色营销区</p>
+  <div class="fr">
+    <div class="auth"><div class="authc">
+      <div class="br"><span class="logo">π</span><b class="serif" style="font-size:17px">Pi Studio</b></div>
+      <h1 class="serif">欢迎回来</h1><p>登录后继续构建和运行你的 Agent。</p>
+      <div class="inp">邮箱</div><div class="inp">密码</div>
+      <span class="btn ink">登录</span>
+      <div class="f">本地运行 · 数据保存在这台机器上</div>
+    </div></div>
+  </div>
+  <div class="note">
+    <div><b>初始化模式</b>标题改成"创建你的账户"，多一个"怎么称呼你"字段，密码下方提示"至少 10 个字符"。错误仍然显示在表单内部，不用 toast。</div>
+    <div><b>启动 / 断连</b>启动时显示品牌标记和一句"正在打开…"。服务连不上时，显示一张居中卡片"无法连接本地服务"和"重试"按钮。</div>
+    <div><b>全局一致性</b>提示统一出现在右下角，一次最多 3 条。删除确认统一为"写清后果 + 红色确认按钮"，成功后也给提示（现在删除成功没有反馈）。空状态统一为衬线标题 + 一句说明 + 一个动作。加载时显示骨架屏，不再是空白或"正在读取…"。</div>
+  </div>
+
+</div>
+
+</div></div></body></html>

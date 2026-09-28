@@ -5,7 +5,10 @@ import { cn } from "@/lib/utils";
  * 资产 HTML 的唯一渲染出口（安全边界，tests/design-lint.test.ts 规则 5 守着）。
  * 只给 allow-scripts：资产里的脚本能运行，但运行在不透明源里，碰不到本站的 cookie、存储与接口；
  * 绝不能再加同源权限——两者同时给，iframe 里的脚本可以自己摘掉沙箱。
- * withCsp 把 CSP 插在文档最前面，外部脚本、样式、图片与网络请求一律被挡住。
+ * withCsp 把 CSP 插在文档最前面：来自外部的 fetch/脚本/样式/图片一律被挡住，内联脚本正常跑。
+ * CSP 管不到这个 iframe 自己发起的页面跳转（本应用不发送 CSP 响应头，frame-src 不适用于内联预览）；
+ * 这里是可接受的——真正需要挡跳转的是"新窗口打开"那层（见 assetWindowHtml），那里外层页面加了
+ * frame-src 'none'，资产 iframe 想把自己导航去外部地址会被浏览器拦下。
  */
 export function AssetFrame({ title, content, className }: { title: string; content: string; className?: string }) {
   return <iframe title={title} sandbox="allow-scripts" srcDoc={withCsp(content)} className={cn("block size-full border-0 bg-surface", className)} />;
@@ -16,9 +19,12 @@ const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;")
 /**
  * "新窗口打开"用的外层页面：自身没有任何脚本，只放一个同样沙箱的 iframe。
  * 不能直接打开资产自己的 blob URL——blob 页面继承本站 origin，资产脚本会拿到本站的存储。
+ * 外层页面自带 frame-src 'none'：srcdoc 照常加载、内联脚本照常跑（withCsp 的策略不受影响），
+ * 但挡住资产 iframe 把自己导航去外部地址来外发数据——这是会话内联预览（AssetFrame）管不到的一步，
+ * 只有独立窗口才值得加这层外壳。
  */
 export function assetWindowHtml(title: string, content: string): string {
-  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>html,body{margin:0;height:100%}iframe{display:block;border:0;width:100%;height:100%}</style></head><body><iframe sandbox="allow-scripts" srcdoc="${escapeHtml(withCsp(content))}"></iframe></body></html>`;
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="frame-src 'none'"><title>${escapeHtml(title)}</title><style>html,body{margin:0;height:100%}iframe{display:block;border:0;width:100%;height:100%}</style></head><body><iframe sandbox="allow-scripts" srcdoc="${escapeHtml(withCsp(content))}"></iframe></body></html>`;
 }
 
 export function openAssetWindow(title: string, content: string) {

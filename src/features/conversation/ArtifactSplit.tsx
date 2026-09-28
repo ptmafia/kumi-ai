@@ -11,7 +11,9 @@ export function ArtifactSplit({ artifact, onClose, onSave }: { artifact: OpenArt
   const [view, setView] = useState<"preview" | "code">("preview");
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      // Radix 弹层（保存弹窗、Pick 下拉、菜单）只 preventDefault()，不 stopPropagation()：
+      // 冒泡到这里时事件已经被它们标记为"已处理"。不检查这个会导致一次 Esc 同时关掉弹层和分栏。
+      if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

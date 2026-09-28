@@ -64,11 +64,19 @@ const IFRAME_ALLOWED = new Set(["src/components/ArtifactPanel.tsx", "src/compone
 test("规则 5：iframe 只能出现在资产组件里，只给 allow-scripts", () => {
   const bad: string[] = [];
   for (const f of files) {
-    if (/allow-same-origin/.test(f.s.replace(/\/\/.*$|\/\*[\s\S]*?\*\//gm, "")))
-      bad.push(`${f.p}: 出现 allow-same-origin`);
-    if (!/<iframe\b/.test(f.s)) continue;
-    if (!IFRAME_ALLOWED.has(f.p)) bad.push(`${f.p}: 不允许在这里使用 iframe`);
-    else if (!/sandbox="allow-scripts"/.test(f.s)) bad.push(`${f.p}: iframe 必须 sandbox="allow-scripts"`);
+    const code = f.s.replace(/\/\/.*$|\/\*[\s\S]*?\*\//gm, "");
+    if (/allow-same-origin/.test(code)) bad.push(`${f.p}: 出现 allow-same-origin`);
+    if (!/<iframe\b/.test(code)) continue;
+    if (!IFRAME_ALLOWED.has(f.p)) {
+      bad.push(`${f.p}: 不允许在这里使用 iframe`);
+      continue;
+    }
+    // 逐个匹配而不是整份文件"有没有出现过"：文件里有多个 <iframe 时，少写一次
+    // sandbox="allow-scripts" 也会被前一种写法放过。
+    const iframeCount = (code.match(/<iframe\b/g) ?? []).length;
+    const sandboxCount = (code.match(/sandbox="allow-scripts"/g) ?? []).length;
+    if (iframeCount !== sandboxCount)
+      bad.push(`${f.p}: ${iframeCount} 个 <iframe，只有 ${sandboxCount} 个带 sandbox="allow-scripts"`);
   }
   assert.deepEqual(bad, []);
 });

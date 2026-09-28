@@ -4,7 +4,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AssetFrame, assetWindowHtml } from "../src/components/AssetFrame.tsx";
 
-const doc = `<!doctype html><html><head><title>t</title></head><body><script>parent.x=1</script>"quoted"</body></html>`;
+const doc = `<!doctype html><html><head><title>t</title></head><body><script>parent.x=1</script>"quoted" & tea</body></html>`;
 
 test("AssetFrame：只给 allow-scripts，并在最前面插入 CSP", () => {
   const html = renderToStaticMarkup(h(AssetFrame, { title: "报告", content: doc }));
@@ -21,4 +21,10 @@ test("新窗口打开：外层页面不执行资产脚本，资产放在同样�
   assert.doesNotMatch(w, /<script/i);
   assert.match(w, /&lt;script&gt;parent\.x=1&lt;\/script&gt;/);
   assert.match(w, /<title>报告 &quot;A&quot;<\/title>/);
+  // 内容里的裸 & 必须转义成 &amp;（一次，不是 &amp;amp;）——srcdoc 属性值本身就是 HTML，
+  // 裸 & 会被浏览器当成实体解析的开头，转义错了要么破坏内容，要么被解析成别的实体
+  assert.match(w, /&quot;quoted&quot; &amp; tea/);
+  assert.doesNotMatch(w, /&amp;amp;/);
+  // 外层页面自己也要有 frame-src 'none'：挡住资产 iframe 把自己导航去外部地址
+  assert.match(w, /<meta http-equiv="Content-Security-Policy" content="frame-src 'none'">/);
 });

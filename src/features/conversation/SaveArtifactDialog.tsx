@@ -31,13 +31,14 @@ export function SaveArtifactDialog({
   onSaved: () => Promise<void>;
 }) {
   const [target, setTarget] = useState("new");
-  const [name, setName] = useState(artifact.title);
+  const [name, setName] = useState(artifact.title.slice(0, 80));
   const [desc, setDesc] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (!open) return;
     setTarget("new");
-    setName(artifact.title);
+    // <title> 提取的资产标题可能超过服务端 80 字上限（会返回 400），提前截断
+    setName(artifact.title.slice(0, 80));
     setDesc("");
   }, [open, artifact.title]);
 
@@ -58,7 +59,12 @@ export function SaveArtifactDialog({
       else await put(`/resources/${target}`, body);
       toast.success(target === "new" ? "已保存到资产库" : "已保存为新版本");
       onClose();
-      await onSaved().catch(() => {});
+      await onSaved().catch((refreshErr) => {
+        // 保存本身已经成功（上面的 toast 已经提示了），这里只是刷新列表失败，
+        // 不能把它当成保存失败重新抛出，但也不能悄悄吞掉——用户需要知道该手动刷新了。
+        console.warn("保存后刷新资产列表失败", refreshErr);
+        toast.error("已保存，但列表刷新失败，请刷新页面后再继续");
+      });
     } catch (err) {
       toast.error((err as Error).message);
     } finally {

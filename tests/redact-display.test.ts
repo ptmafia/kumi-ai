@@ -76,7 +76,10 @@ function sseReply(res: any, model: string, delta: any, finish: string) {
         "\n\n",
     );
   chunk({ role: "assistant" });
-  chunk(delta);
+  // 文本回复按 3 个字符一段流式发出，模拟真实 provider：密钥会被拆进很多段
+  if (typeof delta.content === "string")
+    for (let i = 0; i < delta.content.length; i += 3) chunk({ content: delta.content.slice(i, i + 3) });
+  else chunk(delta);
   chunk({}, finish);
   res.write(
     "data: " +
@@ -114,6 +117,8 @@ before(async () => {
       res.end(
         JSON.stringify({
           seenAuthorization: req.headers.authorization,
+          seenAccept: req.headers.accept,
+          seenDate: req.headers["x-request-date"],
           encoded: TOOL_SECRET_B64,
           callback: "https://cb.test/done?access_token=" + encodeURIComponent(TOOL_SECRET),
         }),
@@ -203,7 +208,8 @@ async function setupAgents() {
       url: remote + "/echo",
       method: "POST",
       schema: { type: "object", properties: { query: { type: "string" } }, required: ["query"] },
-      headers: {},
+      // 普通 header 的值不是密钥，不该被遮
+      headers: { Accept: "application/json", "X-Request-Date": "2026-09-28T08:00:00Z" },
       approval: true,
       enabled: true,
     },
@@ -257,6 +263,31 @@ test("顶层运行：工具回显的密钥不进 events/SSE/actions/会话接口
     assert.ok(types.has(t), `应有 ${t} 事件`);
   for (const e of events) assertNoSecret(`events.${e.type}`, e.data);
   const finished = events.find((e) => e.type === "tool_finished")!;
+  assert.ok(finished.data.includes("application/json"), "Accept 头的值不被当成密钥");
+  assert.ok(finished.data.includes("2026-09-28T08:00:00Z"), "日期类 header 值不被当成密钥");
+
+  // 流式文本：每段 3 字符，任何一行、以及全部 text_delta 拼起来都不含密钥；
+  // 拼起来与落定的 assistant 消息一致（除 [已隐藏] 外原文不变）
+  const deltas = events.filter((e) => e.type === "text_delta");
+  assert.ok(deltas.length > 5, "应是多段流式输出");
+  const joined = deltas.map((e) => JSON.parse(e.data).delta).join("");
+  assertNoSecret("text_delta 拼接", joined);
+  const assistant = events
+    .filter((e) => e.type === "message_saved")
+    .map((e) => JSON.parse(e.data))
+    .filter((m) => m.role === "assistant")
+    .at(-1)!;
+  assert.ok(assistant.content.startsWith("工具结果："));
+  assert.ok(assistant.content.includes(REDACTED));
+  assert.equal(joined.slice(joined.lastIndexOf("工具结果：")), assistant.content, "界面上的流式文本与落定消息一致");
+  // 模型原本输出的全文 = "工具结果：" + 它收到的原始工具结果（fixture 逻辑）；
+  // 落定消息应恰好是它的脱敏版本
+  const { makeRedactor } = await import("../server/redact.ts");
+  const toolTurn = JSON.parse(chatBodies.find((b) => b.includes('"role":"tool"'))!);
+  const rawTool = toolTurn.messages.find((m: any) => m.role === "tool").content;
+  const rawReply = "工具结果：" + (typeof rawTool === "string" ? rawTool : JSON.stringify(rawTool));
+  assert.ok(rawReply.includes(TOOL_SECRET), "前提：模型输出的原文里有密钥");
+  assert.equal(assistant.content, makeRedactor([TOOL_SECRET])(rawReply), "落定消息除 [已隐藏] 外原文不变");
   assert.ok(finished.data.includes(REDACTED), "tool_finished.result 应带脱敏标记");
   assert.ok(finished.data.includes("Bearer " + REDACTED), "Bearer 前缀保留，只遮值");
 
@@ -384,7 +415,11 @@ test("密钥来源齐全，资源更新 / 沙箱密钥写入后脱敏缓存重�
     url: remote + "/mcp",
     transport: "streamable-http",
     description: "oauth",
-    headers: { "X-Tenant": "tenant-literal-header-value" },
+    headers: {
+      "X-Tenant": "tenant-literal-header-value",
+      "X-Session-Id": "session-header-value-1234",
+      Accept: "application/json",
+    },
     tools: [],
     enabledTools: [],
     approval: false,
@@ -408,7 +443,7 @@ test("密钥来源齐全，资源更新 / 沙箱密钥写入后脱敏缓存重�
   for (const want of [
     TOOL_SECRET,
     "fixture-provider-key-123",
-    "tenant-literal-header-value",
+    "session-header-value-1234",
     "oauth-access-token-AAAA",
     "oauth-refresh-token-BBBB",
     "oauth-client-secret-CCCC",
@@ -416,6 +451,8 @@ test("密钥来源齐全，资源更新 / 沙箱密钥写入后脱敏缓存重�
   ])
     assert.ok(secrets.includes(want), `应收集到 ${want}`);
   assert.ok(!secrets.includes("cid"), "短值与非密钥字段不收集");
+  for (const plain of ["tenant-literal-header-value", "application/json", "2026-09-28T08:00:00Z"])
+    assert.ok(!secrets.includes(plain), `名字不像凭据的 header 值（${plain}）不收集`);
 
   // 缓存：沙箱密钥换新值，失效后后台重载，"活"脱敏函数随之生效
   const hide = await workspaceRedactor(workspace);
@@ -435,12 +472,12 @@ test("密钥来源齐全，资源更新 / 沙箱密钥写入后脱敏缓存重�
   const put = await request("/resources/" + mcp.id, "PUT", {
     kind: "mcp",
     name: mcp.name,
-    data: { ...mcp.data, headers: { "X-Tenant": "tenant-literal-header-NEW" } },
+    data: { ...mcp.data, headers: { "X-Session-Id": "session-header-value-NEW" } },
   });
   assert.equal(put.status, 200, put.text);
   ok = false;
   for (let n = 0; n < 100 && !ok; n++) {
-    ok = hide<string>("tenant-literal-header-NEW") === REDACTED;
+    ok = hide<string>("session-header-value-NEW") === REDACTED;
     if (!ok) await new Promise((r) => setTimeout(r, 10));
   }
   assert.ok(ok, "资源 header 更新后脱敏缓存应重载");
@@ -460,4 +497,16 @@ test("密钥来源齐全，资源更新 / 沙箱密钥写入后脱敏缓存重�
     if (!ok) await new Promise((r) => setTimeout(r, 10));
   }
   assert.ok(ok, "OAuth token 刷新后脱敏缓存应重载");
+
+  // 轮换保留：刷新后旧 access token 不在新清单里，但 10 分钟内仍然遮
+  assert.equal(hide("oauth-access-token-AAAA"), REDACTED, "刚轮换掉的旧 token 仍被遮");
+  const realNow = Date.now;
+  try {
+    Date.now = () => realNow() + 11 * 60_000;
+    await workspaceRedactor(workspace); // 超过 TTL，重载；旧 token 超过保留期被丢弃
+    assert.equal(hide("oauth-access-token-AAAA"), "oauth-access-token-AAAA", "超过保留期后不再遮");
+    assert.equal(hide("oauth-access-token-REFRESHED"), REDACTED, "当前 token 仍被遮");
+  } finally {
+    Date.now = realNow;
+  }
 });

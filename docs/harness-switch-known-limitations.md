@@ -265,21 +265,31 @@ token 等常见格式，且不截断。两者都不是万能防护：不在应�
 - `makeRedactor(secrets)`：递归遍历 JSON，只替换字符串叶子，保持形状、不截断、不原地
   修改输入（输入常常就是模型那一侧的内存消息对象），幂等。替换成 `[已隐藏]`。
 - 已知密钥（≥ 8 字符，长的先换）：原值、URL 编码形式、base64 / base64url 形式。
-- 模式：`sk-…`、`Bearer …` / `Basic …`（保留前缀只遮值）、JWT、`gh[pousr]_` /
-  `github_pat_`、`xox[abpr]-`、`AKIA…`、`pi_…`（本应用 API Key，库里只存哈希）、
-  查询串里 `token/key/secret/password/api_key` 之类参数的值。
+- 模式：`sk-…`、`Bearer …`（值须像令牌：≥ 20 个令牌字符且含数字）/ `Basic …`（值须
+  能解码成 `user:pass`），两者大小写不敏感、保留前缀只遮值；JWT、`gh[pousr]_` /
+  `github_pat_`、`xox[abpr]-`、`AKIA…`、`pi_` + 43 位（本应用 API Key 的生成长度，库里
+  只存哈希）；查询串里 `token/key/secret/password/api_key` 之类参数的值（`page_token`、
+  `sort_key` 等分页 / 排序游标除外）。
 - `collectWorkspaceSecrets(workspaceId)`：解密后的全部资源密钥（provider API Key、
   HTTP 工具 bearer、MCP bearer）、OAuth JSON 里的 access/refresh/id token 与 client
-  secret、工作区沙箱密钥、工具与 MCP 资源 `data.headers` 的字面值。
+  secret、工作区沙箱密钥、工具与 MCP 资源 `data.headers` 里**名字像凭据**的 header 值
+  （`authorization`、`cookie`、`set-cookie`，或名字含 key/token/secret/auth/password/
+  session/signature）。`Accept: application/json`、日期之类的值不收集，否则正常输出会被
+  遮得面目全非。
 - 缓存：按工作区缓存，显式失效（`addResource` / `updateResource`、沙箱密钥写入、
   `oauth.ts` 的 `patchAuth`，失效后在事务上下文之外后台重载）+ 60 秒 TTL 兜底（多实例
-  部署时别的进程改了密钥收不到通知）。事件回调是同步的，拿到的是"活"函数，每次调用都
-  读缓存里的最新条目。
+  部署时别的进程改了密钥收不到通知）。重载时不在新清单里的旧值（轮换掉的 OAuth token、
+  删掉的资源的密钥）再保留 10 分钟。资源删除本身不触发重载——多遮不会漏遮。事件回调是
+  同步的，拿到的是"活"函数，每次调用都读缓存里的最新条目。
 
 接入点（只动展示数据）：
 - `server/studio/events.ts` 的 `subscribeLaneEvents`：`tool_started.args`、
-  `tool_finished.result`、`message_saved.content/data`、`text_delta.delta`、写
-  `actions.result`。顶层运行（`wiring.ts`）与 `call_agent` 子运行（`tools.ts`）两个
+  `tool_finished.result`、`message_saved.content/data`、`text_delta`、写
+  `actions.result`。`text_delta` 不能逐段脱敏——真实 provider 一次只吐几个字符，每段
+  单独落一行 events，拼起来就是原文。改用保留缓冲（`createStreamRedactor`）：只发出到
+  最后一个安全边界（空白、引号、括号等）为止的文本，末尾没写完的词留着（最长
+  max(最长已知密钥形式 + 16, 128) 字符），切点不落在已识别的匹配中间；文本块结束、
+  任何其它事件到来前、退订时把剩余部分发出，发出的各段拼起来等于全文脱敏。顶层运行（`wiring.ts`）与 `call_agent` 子运行（`tools.ts`）两个
   调用点都经过它，转发到顶层运行的那份用的是同一个已脱敏对象。
 - `server/studio/approval.ts`：`approval_required.args`（含转发到顶层的那份）。
   `actions.args` 列保留原文（重试守卫按原参数比对）。
@@ -301,8 +311,11 @@ Agent 的文本。`tests/redact-display.test.ts` 用回显 Authorization 头的 
 - **只认识应用自己知道的密钥和常见格式**：工具从别处拿到、应用不知道的密钥，只有符合
   上面某个模式才会被遮住。误伤只影响展示（例如一段长度 ≥ 8 的 header 值恰好出现在
   普通文本里也会被遮），不影响模型。
-- `text_delta` 逐段脱敏：被拆在两段增量里的密钥遮不住，流式展示的那几秒可能露出；
-  消息落定后的 `message_saved` 与会话接口是完整文本脱敏，以它们为准。
+- `text_delta` 保留缓冲的边界：本身含空白 / 引号的密钥还没写完时，前半截可能已经
+  发出；超过上限仍没有边界的超长令牌会被强制切开，只能靠已知值 / 模式各段分别认。
+- **模型根据工具输出创建的记忆（memory）与资产（artifact）原样返回**：它们是资源，不走
+  上面的展示路径。这是有意的——对它们脱敏的话，用户编辑保存时会把 `[已隐藏]` 写回去，
+  下一轮再喂给模型，等于改了模型输入。
 - 失效后到后台重载完成之间（毫秒级），新密钥只靠模式兜底；OAuth token 轮换后，旧
   token 不再在已知清单里（它已失效）。
 - 本次改动之前落库的历史数据：SSE 回放、`GET /runs/:id` 与会话接口读出时会再脱敏一遍，

@@ -23,29 +23,63 @@ export const REDACTED = "[已隐藏]";
 /** 已知密钥参与精确替换的最短长度：更短的值（"json"、"true"）替换了只会误伤。 */
 export const MIN_SECRET_LENGTH = 8;
 
-export type Redactor = <T>(value: T) => T;
+/**
+ * 脱敏函数。spans / maxKnownLength 供流式增量的保留缓冲（server/studio/events.ts 的
+ * text_delta）判断"切在哪里不会把一个密钥劈成两半"；调用方自己注入的简单函数可以没有。
+ */
+export interface Redactor {
+  <T>(value: T): T;
+  /** 原文里会被替换的区间 [start, end)（各规则分别在原文上求，近似即可）。 */
+  spans?: (text: string) => Array<[number, number]>;
+  /** 已知密钥各形式里最长的长度。 */
+  maxKnownLength?: () => number;
+}
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+// Basic 凭据是 base64("user:pass")：解码后必须是可打印 ASCII 且含冒号才算，
+// 这样 "Basic understanding" 这种普通英文不会被误伤。
+function looksLikeBasicCredential(b64: string): boolean {
+  if (b64.replace(/=+$/, "").length % 4 === 1) return false;
+  const decoded = Buffer.from(b64, "base64").toString("latin1");
+  return decoded.includes(":") && /^[\x20-\x7e]+$/.test(decoded);
+}
+// 查询串里名字像密钥、其实是分页/排序游标的参数，不遮
+const NON_SECRET_PARAM =
+  /^[?&](?:sort|order|group|partition|primary|foreign|page|next_?page|prev_?page|previous_?page|continuation|sync|cache|idempotency)[_-]?(?:key|token)=$/i;
+
+type Rule = { re: RegExp; replace: (m: string, ...groups: string[]) => string };
 // 顺序有讲究：先 JWT（否则被 Bearer 规则吃掉一半），认证方式前缀（Bearer/Basic）
 // 保留，只遮值；替换结果里的 "[已隐藏]" 不含 ASCII 字母数字，任何一条规则都不会
 // 再匹配它——这保证了幂等。
-const PATTERNS: Array<[RegExp, string]> = [
-  [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g, REDACTED],
-  [/\b(Bearer\s+)[A-Za-z0-9_\-.~+/]{8,}=*/g, `$1${REDACTED}`],
-  [/\b(Basic\s+)[A-Za-z0-9+/]{8,}={0,2}/g, `$1${REDACTED}`],
-  [/\bsk-[A-Za-z0-9_\-.]{8,}/g, REDACTED],
-  [/\bgh[pousr]_[A-Za-z0-9]{20,}/g, REDACTED],
-  [/\bgithub_pat_[A-Za-z0-9_]{20,}/g, REDACTED],
-  [/\bxox[abpr]-[A-Za-z0-9-]{10,}/g, REDACTED],
-  [/\bAKIA[0-9A-Z]{16}\b/g, REDACTED],
-  // 本应用的 API Key：store.ts createApiKey 生成 "pi_" + 32 字节 base64url（43 字符）
-  [/\bpi_[A-Za-z0-9_-]{40,}/g, REDACTED],
-  // 查询串参数：参数名是 token/key/secret/password/apikey，或以 _token/-key 之类结尾
-  [
-    /([?&](?:[A-Za-z0-9]+[_-])*(?:token|key|secret|password|passwd|apikey|api_key)=)[^&#\s"'<>]+/gi,
-    `$1${REDACTED}`,
-  ],
+const RULES: Rule[] = [
+  { re: /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g, replace: () => REDACTED },
+  // Bearer 后面必须像令牌：≥ 20 个令牌字符且含数字（JWT 形状已由上一条处理），
+  // "Bearer instruments are negotiable" 不动；大小写不敏感
+  {
+    re: /\b(bearer\s+)(?=[A-Za-z0-9._~+/-]*\d)[A-Za-z0-9._~+/-]{20,}=*/gi,
+    replace: (_m, p) => p + REDACTED,
+  },
+  {
+    re: /\b(basic\s+)([A-Za-z0-9+/]{8,}={0,2})(?![A-Za-z0-9+/=])/gi,
+    replace: (m, p, v) => (looksLikeBasicCredential(v) ? p + REDACTED : m),
+  },
+  { re: /\bsk-[A-Za-z0-9_\-.]{8,}/g, replace: () => REDACTED },
+  { re: /\bgh[pousr]_[A-Za-z0-9]{20,}/g, replace: () => REDACTED },
+  { re: /\bgithub_pat_[A-Za-z0-9_]{20,}/g, replace: () => REDACTED },
+  { re: /\bxox[abpr]-[A-Za-z0-9-]{10,}/g, replace: () => REDACTED },
+  { re: /\bAKIA[0-9A-Z]{16}\b/g, replace: () => REDACTED },
+  // 本应用的 API Key：store.ts createApiKey 生成 "pi_" + 32 字节 base64url，恰好 43 字符
+  {
+    re: /(?<![A-Za-z0-9_-])pi_[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/g,
+    replace: () => REDACTED,
+  },
+  // 查询串参数：参数名是 token/key/secret/password/apikey，或以 _token/-key 之类结尾；
+  // 分页/排序游标（page_token、sort_key……）除外
+  {
+    re: /([?&](?:[A-Za-z0-9]+[_-])*(?:token|key|secret|password|passwd|apikey|api_key)=)([^&#\s"'<>]+)/gi,
+    replace: (m, p) => (NON_SECRET_PARAM.test(p) ? m : p + REDACTED),
+  },
 ];
 
 function secretForms(secret: string): string[] {
@@ -75,10 +109,11 @@ export function makeRedactor(secrets: Iterable<string>): Redactor {
       for (const f of secretForms(s)) forms.add(f);
   const known = [...forms].sort((a, b) => b.length - a.length);
   const knownRe = known.length ? new RegExp(known.map(escapeRe).join("|"), "g") : null;
+  const maxKnown = known[0]?.length ?? 0;
 
   const redactString = (text: string): string => {
     let out = knownRe ? text.replace(knownRe, REDACTED) : text;
-    for (const [re, rep] of PATTERNS) out = out.replace(re, rep);
+    for (const { re, replace } of RULES) out = out.replace(re, replace as any);
     return out;
   };
   const walk = (v: any): any => {
@@ -94,11 +129,89 @@ export function makeRedactor(secrets: Iterable<string>): Redactor {
     }
     return v;
   };
-  return walk as Redactor;
+  const spans = (text: string): Array<[number, number]> => {
+    const out: Array<[number, number]> = [];
+    for (const re of [...(knownRe ? [knownRe] : []), ...RULES.map((r) => r.re)])
+      for (const m of text.matchAll(re)) out.push([m.index!, m.index! + m[0].length]);
+    return out;
+  };
+  const r = walk as Redactor;
+  r.spans = spans;
+  r.maxKnownLength = () => maxKnown;
+  return r;
+}
+
+/**
+ * 流式文本增量的脱敏（text_delta）。真实 provider 一次只吐几个字符，逐段脱敏时任何
+ * 一段都不含完整密钥，而每段都会单独落一行 events 并回放给所有 SSE 客户端——拼起来
+ * 就是原文。所以这里带一个保留缓冲：
+ * - 每来一段就追加进缓冲，只发出到最后一个安全边界（空白、引号、括号、逗号等）为止
+ *   的部分，末尾那个还没写完的"词"留着；
+ * - 如果切点落在某个已识别的密钥 / 模式匹配中间，切点退到匹配开头；
+ * - 末尾没有边界的词最多留 max(最长已知密钥形式 + 16, 128) 个字符，超过就强制切；
+ * - 发出的每一段在一小段已发出的上文（64 字符）之后脱敏，"Bearer " 已经发出、令牌
+ *   后到的情形也遮得住；
+ * - flush() 把剩下的全部（脱敏后）发出。调用方在文本块结束、消息结束、任何其它事件
+ *   之前以及退订时调用它，文本不会丢、也不会乱序。
+ * 发出的各段拼起来等于（或非常接近）redact(全文)。已知边界：本身含空白 / 引号的密钥
+ * 如果还没写完，它前半截可能已经发出。
+ */
+const BOUNDARY = /[\s"'`<>()[\]{},;]/;
+const CONTEXT = 64;
+export function createStreamRedactor(redact: Redactor, out: (chunk: string) => void) {
+  let raw = "";
+  let emitted = 0;
+  const redactSegment = (from: number, to: number): string => {
+    const ctxStart = Math.max(0, from - CONTEXT);
+    const context = raw.slice(ctxStart, from);
+    const segment = raw.slice(from, to);
+    if (!context) return redact(segment);
+    const redContext = redact(context);
+    const whole = redact(context + segment);
+    return whole.startsWith(redContext) ? whole.slice(redContext.length) : redact(segment);
+  };
+  const emitUpTo = (cut: number) => {
+    if (cut <= emitted) return;
+    const chunk = redactSegment(emitted, cut);
+    emitted = cut;
+    if (chunk) out(chunk);
+  };
+  return {
+    push(delta: string) {
+      raw += delta;
+      const pending = raw.slice(emitted);
+      let cut = 0;
+      for (let i = pending.length - 1; i >= 0; i--)
+        if (BOUNDARY.test(pending[i])) {
+          cut = i + 1;
+          break;
+        }
+      const cap = Math.max((redact.maxKnownLength?.() ?? 0) + 16, 128);
+      if (pending.length - cut > cap) cut = pending.length - cap;
+      const spans = redact.spans?.(pending) ?? [];
+      for (let moved = true; moved; ) {
+        moved = false;
+        for (const [a, b] of spans)
+          if (a < cut && cut < b) {
+            cut = a;
+            moved = true;
+          }
+      }
+      emitUpTo(emitted + cut);
+    },
+    flush() {
+      emitUpTo(raw.length);
+      raw = "";
+      emitted = 0;
+    },
+  };
 }
 
 /** 只有模式、没有已知密钥：工作区密钥还没加载时的兜底。 */
 export const patternRedactor: Redactor = makeRedactor([]);
+
+const SECRET_HEADER =
+  /^(?:authorization|proxy-authorization|cookie|set-cookie)$|key|token|secret|auth|password|session|signature/i;
 
 function pushOAuthSecrets(raw: string, out: string[]) {
   let parsed: any;
@@ -116,7 +229,7 @@ function pushOAuthSecrets(raw: string, out: string[]) {
 /**
  * 一个工作区里应用自己知道的全部密钥明文：资源密钥（provider API Key、HTTP 工具
  * bearer、MCP bearer；OAuth 连接存的是 JSON，取 access/refresh token 与 client
- * secret）、工作区沙箱密钥、工具与 MCP 资源 data.headers 里的字面值。
+ * secret）、工作区沙箱密钥、工具与 MCP 资源 data.headers 里名字像凭据的 header 值。
  * 异步数据库访问——不要在 tx() 体内调用。
  */
 export async function collectWorkspaceSecrets(workspaceId: string): Promise<string[]> {
@@ -149,8 +262,11 @@ export async function collectWorkspaceSecrets(workspaceId: string): Promise<stri
     if (r.kind === "tool" || r.kind === "mcp") {
       try {
         const headers = JSON.parse(r.data)?.headers;
+        // 只收名字像凭据的 header：Content-Type / Accept / 日期之类的值若也当密钥，
+        // 会把正常输出里的 application/json 之类遮掉
         if (headers && typeof headers === "object")
-          for (const v of Object.values(headers)) if (typeof v === "string") out.push(v);
+          for (const [k, v] of Object.entries(headers))
+            if (typeof v === "string" && SECRET_HEADER.test(k)) out.push(v);
       } catch {
         // data 不是合法 JSON：没有可取的 header
       }
@@ -165,15 +281,21 @@ export async function collectWorkspaceSecrets(workspaceId: string): Promise<stri
 //
 // 失效策略：显式失效 + 60 秒 TTL 兜底。
 // - 显式失效点：store.ts 的 addResource / updateResource（含回滚、autoApprove 更新）、
-//   资源删除、工作区沙箱密钥写入（api.ts 设置接口）、oauth.ts 的 patchAuth（token
-//   刷新、客户端注册、授权完成都走它）。失效时保留旧脱敏函数继续用，同时在事务上下文
-//   之外（outsideTx）后台重载；重载完成前的几毫秒里新密钥只靠模式兜底。
+//   工作区沙箱密钥写入（api.ts 设置接口）、oauth.ts 的 patchAuth（token 刷新、客户端
+//   注册、授权完成都走它）。失效时保留旧脱敏函数继续用，同时在事务上下文之外
+//   （outsideTx）后台重载；重载完成前的几毫秒里新密钥只靠模式兜底。
+// - 资源删除不是失效点：删掉的密钥多留在清单里只会多遮，不会漏遮；下次重载（TTL）
+//   后它按下面的保留期自然过期。
+// - 轮换保留：重载时不在新清单里的旧值再保留 10 分钟（OAuth token 刷新后，刚刚还在
+//   用的旧 token 仍可能出现在稍早的工具输出与会话历史里）。
 // - TTL 兜底：多实例部署（pg/mysql）时别的进程改了密钥，本进程收不到失效通知；
 //   workspaceRedactor() 发现条目超过 60 秒就先重载再返回。
 // - 事件回调是同步的，拿不了 await：workspaceRedactor() 返回的是"活"的函数，每次
 //   调用都读缓存里的最新条目，所以运行中途刷新的 OAuth token 在重载后也会被遮住。
 const TTL_MS = 60_000;
-type Entry = { redact: Redactor; loadedAt: number; stale: boolean };
+export const ROTATED_RETENTION_MS = 10 * 60_000;
+/** known：密钥 → 最近一次出现在清单里的时间。 */
+type Entry = { redact: Redactor; known: Map<string, number>; loadedAt: number; stale: boolean };
 const cache = new Map<string, Entry>();
 const generation = new Map<string, number>();
 
@@ -183,12 +305,26 @@ async function reload(workspaceId: string): Promise<void> {
   const secrets = await collectWorkspaceSecrets(workspaceId);
   // 并发重载时只让最后发起的那次生效，旧结果不覆盖新结果
   if (generation.get(workspaceId) !== gen) return;
-  cache.set(workspaceId, { redact: makeRedactor(secrets), loadedAt: Date.now(), stale: false });
+  const t = Date.now();
+  const known = new Map<string, number>();
+  for (const [s, seen] of cache.get(workspaceId)?.known ?? [])
+    if (t - seen < ROTATED_RETENTION_MS) known.set(s, seen);
+  for (const s of secrets) known.set(s, t);
+  cache.set(workspaceId, {
+    redact: makeRedactor(known.keys()),
+    known,
+    loadedAt: t,
+    stale: false,
+  });
 }
 
 /** 同步版：直接用缓存里的当前条目，没有就只做模式脱敏。供同步事件回调用。 */
 export function liveRedactor(workspaceId: string): Redactor {
-  return ((v: any) => (cache.get(workspaceId)?.redact ?? patternRedactor)(v)) as Redactor;
+  const current = () => cache.get(workspaceId)?.redact ?? patternRedactor;
+  const r = ((v: any) => current()(v)) as Redactor;
+  r.spans = (text) => current().spans!(text);
+  r.maxKnownLength = () => current().maxKnownLength!();
+  return r;
 }
 
 /** 确保工作区密钥已加载且未过期，返回"活"的脱敏函数。不要在 tx() 体内调用。 */

@@ -39,7 +39,7 @@ import { emit, enqueueRunWrite } from "../runtime";
 import { now, type Context } from "../store";
 import { repo } from "../db/data-source.ts";
 import { Actions } from "../db/entities.ts";
-import { workspaceRedactor, type Redactor } from "../redact.ts";
+import { createStreamRedactor, workspaceRedactor, type Redactor } from "../redact.ts";
 
 /** 从 AgentMessage 里抽取纯文本，与 server/runtime.ts 里未导出的 messageText 逻辑
  * 等价（那个不是导出成员，且 runtime.ts 第 3 期要整体删除，不值得为了复用去改它
@@ -93,9 +93,18 @@ export async function subscribeLaneEvents(
       });
   };
   let turnCounter = 0;
+  // 限制 F：文本增量带保留缓冲脱敏（见 createStreamRedactor）。一条 lane 同一时刻只有
+  // 一条 assistant 消息在流式输出，一个缓冲就够。
+  const deltas = createStreamRedactor(hide, (delta) =>
+    emit(ctx, runId, "text_delta", { delta }),
+  );
   const watch = await lane.watch(BACKGROUND_CONTEXT);
 
   watch.start((event: HarnessEvent) => {
+    // 文本块结束或任何别的事件到来之前，先把缓冲里剩下的文本发出去——保证
+    // text_delta 全部排在 message_saved / tool_started 等之前，不丢不乱序。
+    if (event.type !== "message_update" || event.event.type !== "text_delta")
+      deltas.flush();
     switch (event.type) {
       case "turn_start": {
         turnCounter++;
@@ -110,8 +119,7 @@ export async function subscribeLaneEvents(
       }
       case "message_update": {
         if (event.event.type === "text_delta") {
-          // 增量只能逐段脱敏：被拆在两段里的密钥遮不住，完整文本以 message_saved 为准
-          emit(ctx, runId, "text_delta", { delta: hide(event.event.delta) });
+          deltas.push(event.event.delta);
         }
         break;
       }
@@ -210,5 +218,8 @@ export async function subscribeLaneEvents(
     }
   });
 
-  return () => watch.unsubscribe();
+  return () => {
+    watch.unsubscribe();
+    deltas.flush();
+  };
 }

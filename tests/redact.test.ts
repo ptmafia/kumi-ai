@@ -73,7 +73,7 @@ test("不截断长文本", () => {
 test("幂等：对已脱敏内容再脱敏一次结果不变", () => {
   const r = makeRedactor([SECRET]);
   const text =
-    `Bearer abcdefghijkl ${SECRET} sk-abcdefghijklmnop Basic dXNlcjpwYXNzd29yZA== ` +
+    `Bearer abcdef1234567890abcdef ${SECRET} sk-abcdefghijklmnop Basic dXNlcjpwYXNzd29yZA== ` +
     "https://x.test/?token=abcdef123&page=2 ghp_abcdefghijklmnopqrstuvwxyz0123";
   const once = r(text);
   assert.equal(r(once), once);
@@ -83,7 +83,9 @@ test("模式：常见密钥格式在不知道具体值时也被替换", () => {
   const r = makeRedactor([]);
   const cases: Array<[string, string]> = [
     ["sk-proj-abcdefghijklmnop", "sk-"],
-    ["Authorization: Bearer abc.def-ghi_jkl", "abc.def-ghi_jkl"],
+    ["Authorization: Bearer abc.def-ghi_jkl-0123456789", "abc.def-ghi_jkl-0123456789"],
+    ["authorization: bearer abc.def-ghi_jkl-0123456789", "abc.def-ghi_jkl-0123456789"],
+    ["authorization: basic dXNlcjpwYXNzd29yZA==", "dXNlcjpwYXNzd29yZA=="],
     ["Authorization: Basic dXNlcjpwYXNzd29yZA==", "dXNlcjpwYXNzd29yZA=="],
     [
       "jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U",
@@ -106,7 +108,8 @@ test("模式：常见密钥格式在不知道具体值时也被替换", () => {
     assert.ok(out.includes(REDACTED), `${text} → ${out}`);
   }
   // Bearer / Basic 保留认证方式本身，只遮值
-  assert.equal(r("Bearer abcdefghijkl"), `Bearer ${REDACTED}`);
+  assert.equal(r("Bearer abcdef1234567890abcdef"), `Bearer ${REDACTED}`);
+  assert.equal(r("bearer abcdef1234567890abcdef"), `bearer ${REDACTED}`);
   assert.equal(r("?page=2&token=abcdef123&x=1"), `?page=2&token=${REDACTED}&x=1`);
 });
 
@@ -119,8 +122,63 @@ test("正常文本不被误伤", () => {
     "https://example.test/search?q=hello&page=2",
     "Basic idea: keep it simple",
     "Bearer of bad news",
+    "Bearer instruments are negotiable",
+    "Bearer authentication-scheme-description",
+    "Basic understanding of the domain",
+    "basic configuration required",
+    "https://api.test/items?sort_key=createdAt&page_token=CiAKGjBpNDd2Nmp2Zml2cXRwYjBpOXA&next_page_token=abc123def",
+    "https://api.test/items?cursor=abc123def&pageToken=xyz789abc",
+    // pi_ 前缀但长度不是生成的 43 位，或嵌在更长的标识符里
+    "pi_" + "A".repeat(20),
+    "pi_" + "A".repeat(50),
+    "x_pi_" + "A".repeat(43) + "B",
     "email me at someone@example.test",
     "中文内容也不应该被改动：密钥、令牌这些词本身不是密钥。",
   ];
   for (const t of texts) assert.equal(r(t), t);
+});
+
+test("流式增量：密钥被拆成 3 字符一段，任何一段、任何拼接都不含原文，全文除 [已隐藏] 外不变", async () => {
+  const { createStreamRedactor } = await import("../server/redact.ts");
+  const r = makeRedactor([SECRET]);
+  const full =
+    `结果：{"seenAuthorization":"Bearer ${SECRET}","note":"token ghp_${"Q7".repeat(15)} ok"} 末尾没有空白`;
+  const out: string[] = [];
+  const s = createStreamRedactor(r, (c) => out.push(c));
+  for (let i = 0; i < full.length; i += 3) {
+    s.push(full.slice(i, i + 3));
+    for (const c of out) assert.ok(!c.includes(SECRET), c);
+  }
+  s.flush();
+  const joined = out.join("");
+  assert.ok(!joined.includes(SECRET), joined);
+  assert.ok(!joined.includes("Q7Q7Q7Q7Q7"), joined);
+  assert.equal(joined, r(full), "发出的各段拼起来等于全文脱敏");
+  assert.ok(out.length > 3, "仍是流式发出，不是攒到最后一次发");
+});
+
+test("流式增量：Bearer 前缀先发出、令牌后到也遮得住；不丢不乱序", async () => {
+  const { createStreamRedactor } = await import("../server/redact.ts");
+  const r = makeRedactor([]);
+  const token = "abcdef0123456789abcdef0123";
+  const out: string[] = [];
+  const s = createStreamRedactor(r, (c) => out.push(c));
+  for (const piece of ["Authorization: Bearer ", ...token.match(/.{1,2}/g)!, " 之后的普通文字"]) s.push(piece);
+  s.flush();
+  assert.equal(out.join(""), `Authorization: Bearer ${REDACTED} 之后的普通文字`);
+  for (const c of out) assert.ok(!c.includes("0123456789"), c);
+});
+
+test("流式增量：没有边界的超长词按上限强制切出，flush 之后缓冲清空", async () => {
+  const { createStreamRedactor } = await import("../server/redact.ts");
+  const out: string[] = [];
+  const s = createStreamRedactor(makeRedactor([]), (c) => out.push(c));
+  const long = "x".repeat(1000);
+  for (let i = 0; i < long.length; i += 5) s.push(long.slice(i, i + 5));
+  assert.ok(out.join("").length >= 1000 - 128 - 5, "只留上限以内的尾巴");
+  s.flush();
+  assert.equal(out.join(""), long);
+  s.push("next message ");
+  s.flush();
+  assert.equal(out.join(""), long + "next message ");
 });

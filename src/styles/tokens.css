@@ -1,0 +1,197 @@
+/*
+ * 设计 tokens —— 全项目唯一允许出现色值字面量的文件（tests/design-lint.test.ts 规则 1）。
+ * 取值来源：docs/superpowers/specs/2026-09-28-ui-redesign-design.md §4。
+ * 业务代码只通过 Tailwind 语义类（bg-surface、text-ink-3 …）或 var(--*) 取色。
+ */
+:root {
+  /* 表面：带暖调的纸色，不用纯灰 */
+  --canvas: #faf8f4;
+  --surface: #ffffff;
+  --surface-2: #f3efe7;
+  --selected: #e8e2d6;
+  --hover: #f1ece3;
+  --border-strong: #e2dccf;
+  --border-soft: #ebe5da;
+  --divider: #f1ece3;
+
+  /* 文字 */
+  --ink: #2b2926;
+  --ink-2: #5f5a52;
+  --ink-3: #8a8277;
+  --ink-4: #aaa194;
+  --ink-inverse: #ffffff;
+
+  /* 强调色（墨靛）：只用于品牌标记、发送按钮、焦点环、链接、当前导航细条 */
+  --accent-ink: #3d4f8c;
+  --accent-soft: #e8ebf4;
+  --accent-ring: rgb(61 79 140 / 0.16);
+  --user-bubble: #ece7de;
+  --overlay: rgb(43 41 38 / 0.18);
+
+  /* 状态：底色 / 文字色（边框与表面只给需要整块着色的警示和错误） */
+  --ok-bg: #e9f1ea;
+  --ok-fg: #2f6b3f;
+  --warn-bg: #fbf1e1;
+  --warn-fg: #94621a;
+  --warn-border: #ecd9b8;
+  --warn-surface: #fffaf1;
+  --err-bg: #fbece8;
+  --err-fg: #a33a2a;
+  --err-border: #f0d3cc;
+  --err-surface: #fdf5f3;
+  --neutral-bg: #eeeae2;
+  --neutral-fg: #6d665c;
+  --info-bg: #e8ebf4;
+  --info-fg: #3d4f8c;
+
+  /* Agent 标识色，对应 AgentConfig.color 的三个枚举值 */
+  --agent-blue-bg: #e3e7f3;
+  --agent-blue-fg: #3d4f8c;
+  --agent-violet-bg: #ece5f3;
+  --agent-violet-fg: #6a4c93;
+  --agent-teal-bg: #e1efec;
+  --agent-teal-fg: #2d6b62;
+
+  /* shadcn 兼容别名：旧页面里的 bg-primary / text-muted-foreground 等类通过这些别名取到新配色。
+     M3 删除旧页面后收窄。 */
+  --background: var(--canvas);
+  --foreground: var(--ink);
+  --card: var(--surface);
+  --card-foreground: var(--ink);
+  --popover: var(--surface);
+  --popover-foreground: var(--ink);
+  --primary: var(--ink);
+  --primary-foreground: var(--ink-inverse);
+  --secondary: var(--surface-2);
+  --secondary-foreground: var(--ink);
+  --muted: var(--surface-2);
+  --muted-foreground: var(--ink-2);
+  --subtle-foreground: var(--ink-3);
+  --accent: var(--selected);
+  --accent-foreground: var(--ink);
+  --destructive: var(--err-fg);
+  --border: var(--border-soft);
+  --input: var(--border-strong);
+  --ring: var(--accent-ink);
+  --sidebar: var(--surface-2);
+  --sidebar-foreground: var(--ink);
+  --sidebar-primary: var(--ink);
+  --sidebar-primary-foreground: var(--ink-inverse);
+  --sidebar-accent: var(--selected);
+  --sidebar-accent-foreground: var(--ink);
+  --sidebar-border: var(--border-soft);
+  --sidebar-ring: var(--accent-ink);
+
+  /* 旧 style.css 用到的 PT 图表色别名（--chart-2/--chart-4 未被引用，不用补）。
+     按实际用途取语义最接近的新 token，而不是字面复刻旧值：
+     --chart-1 原是「品牌绿」但实际只用在 .session-dot 的「运行中」状态点，
+     语义上是状态色而非品牌标记，不能用 --accent-ink（那只留给品牌标记/
+     发送按钮/焦点环/链接/当前导航细条五处，见 global-constraints）。
+     M3 删除旧页面后这三行一并删除。 */
+  --chart-1: var(--ok-fg);
+  --chart-3: var(--warn-fg);
+  --chart-5: var(--agent-violet-fg);
+}
+
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-selected: var(--selected);
+  --color-hover: var(--hover);
+  --color-border-strong: var(--border-strong);
+  --color-border-soft: var(--border-soft);
+  --color-divider: var(--divider);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-ink-4: var(--ink-4);
+  --color-ink-inverse: var(--ink-inverse);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-user-bubble: var(--user-bubble);
+  --color-overlay: var(--overlay);
+  --color-ok-bg: var(--ok-bg);
+  --color-ok-fg: var(--ok-fg);
+  --color-warn-bg: var(--warn-bg);
+  --color-warn-fg: var(--warn-fg);
+  --color-warn-border: var(--warn-border);
+  --color-warn-surface: var(--warn-surface);
+  --color-err-bg: var(--err-bg);
+  --color-err-fg: var(--err-fg);
+  --color-err-border: var(--err-border);
+  --color-err-surface: var(--err-surface);
+  --color-neutral-bg: var(--neutral-bg);
+  --color-neutral-fg: var(--neutral-fg);
+  --color-info-bg: var(--info-bg);
+  --color-info-fg: var(--info-fg);
+  --color-agent-blue-bg: var(--agent-blue-bg);
+  --color-agent-blue-fg: var(--agent-blue-fg);
+  --color-agent-violet-bg: var(--agent-violet-bg);
+  --color-agent-violet-fg: var(--agent-violet-fg);
+  --color-agent-teal-bg: var(--agent-teal-bg);
+  --color-agent-teal-fg: var(--agent-teal-fg);
+
+  /* 旧别名 */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-subtle-foreground: var(--subtle-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --font-serif: "Songti SC", "Noto Serif SC", "Source Han Serif SC", Georgia, serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  --radius-sm: 8px;
+  --radius-md: 9px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+
+  --shadow-focus: 0 0 0 3px var(--accent-ring);
+  --shadow-focus-err: 0 0 0 3px var(--err-bg);
+  --shadow-composer: 0 2px 10px rgb(80 60 30 / 0.07);
+  --shadow-pop: 0 12px 32px rgb(40 30 15 / 0.16);
+}
+
+/* 字阶（spec §4.2）。新代码只用这几档。 */
+@theme {
+  --text-micro: 11px;
+  --text-micro--line-height: 16px;
+  --text-caption: 12px;
+  --text-caption--line-height: 18px;
+  --text-ui: 13px;
+  --text-ui--line-height: 20px;
+  --text-body: 14px;
+  --text-body--line-height: 24px;
+  --text-heading: 15px;
+  --text-heading--line-height: 22px;
+  --text-title-sm: 18px;
+  --text-title-sm--line-height: 28px;
+  --text-title: 24px;
+  --text-title--line-height: 32px;
+  --text-display: 28px;
+  --text-display--line-height: 36px;
+}

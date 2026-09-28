@@ -1,98 +1,3 @@
-@import "tailwindcss";
-@import "tw-animate-css";
-/* Every value below is taken straight from the library's own light-mode
-   token table (node_modules/@ptengine/design-components — tokens.css's
-   primitive layer + its "shadcn 兼容别名" mapping for background / foreground
-   / primary / secondary / muted / accent / destructive / border / input /
-   sidebar* / chart-*), so a project Tailwind utility (bg-primary,
-   text-muted-foreground, …) and the equivalent library component render the
-   exact same color — verified with getComputedStyle, see task-9a-report.md.
-   Text tiers use the library's own alpha system on its black primitive
-   (16 28 31 = #101C1F): 90% strong/emphasis (same tier the library's own
-   DialogTitle uses), 70% standard/body (same tier DialogDescription /
-   AlertDescription use). Kept in the same unwrapped `rgb(r g b / a)` form
-   the pre-existing --ring value already used, so alpha survives without a
-   second, nested rgb() wrapper. */
-:root {
-  --background: #ffffff; /* --ptx-bg-default */
-  --foreground: rgb(16 28 31 / 0.9); /* --ptx-text-strong */
-  --card: #ffffff; /* --ptx-bg-box */
-  --card-foreground: rgb(16 28 31 / 0.9);
-  --popover: #ffffff; /* --ptx-bg-box */
-  --popover-foreground: rgb(16 28 31 / 0.9);
-  --primary: #1c272a; /* --ptx-bg-strong (neutral-950, "深色面") */
-  --primary-foreground: #ffffff; /* --ptx-text-inverse */
-  --secondary: #f3f4f4; /* --ptx-bg-secondary (neutral-50, "次级面") */
-  --secondary-foreground: rgb(16 28 31 / 0.9);
-  --muted: #f3f4f4; /* --ptx-bg-secondary */
-  --muted-foreground: rgb(16 28 31 / 0.7); /* --ptx-text-standard */
-  /* 设计稿的灰阶第三档「次要 40%」——时间戳、辅助说明、地址、占位符。
-     --muted-foreground(70%) 是正文档，两者在设计稿里是分开的两级；此前
-     项目只有 70% 一档，导致消息头的名字与时间、资源名与描述都挤在同一级。 */
-  --subtle-foreground: rgb(16 28 31 / 0.4); /* --ptx-text-weak */
-  --accent: rgb(16 28 31 / 0.08); /* --ptx-interaction-hover */
-  --accent-foreground: rgb(16 28 31 / 0.9);
-  --destructive: #cf3e3f; /* --ptx-bg-danger-standard (red-600) */
-  --border: #e7e8e9; /* --ptx-border-default (neutral-100) */
-  --input: #e7e8e9; /* --ptx-border-input (neutral-100 in light mode) */
-  /* Aligned to the design system's neutral 90% focus ring (same channel
-     triple as the library's own --ptx-ring), not the old brand blue —
-     every hand-written `ring-ring` in business code should read as the
-     same neutral ring the library's own form controls show. */
-  --ring: rgb(16 28 31 / 0.9);
-  --radius: 0.65rem;
-  --sidebar: #ffffff; /* --ptx-bg-box — not currently read by any business
-    utility class (the library's own Sidebar component uses its own
-    --ptx-sidebar-* tokens directly), aligned anyway so it isn't a stray
-    dark-navy leftover if a `bg-sidebar` utility is ever used. */
-  --sidebar-foreground: rgb(16 28 31 / 0.9);
-  --sidebar-primary: #1c272a; /* --ptx-bg-strong */
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: rgb(16 28 31 / 0.08); /* --ptx-interaction-hover */
-  --sidebar-accent-foreground: rgb(16 28 31 / 0.9);
-  --sidebar-border: #e7e8e9;
-  --sidebar-ring: rgb(16 28 31 / 0.9);
-  --chart-1: #25ac00; /* --ptx-chart-1 / brand green */
-  --chart-2: #c8f050; /* --ptx-chart-2 / lime */
-  --chart-3: #ff903b; /* --ptx-chart-3 / warning orange */
-  --chart-4: #2291f8; /* --ptx-chart-4 / information blue */
-  --chart-5: #bf63f3; /* --ptx-chart-5 / ai fuchsia */
-}
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
-  --color-popover: var(--popover);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-subtle-foreground: var(--subtle-foreground);
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-destructive: var(--destructive);
-  --color-border: var(--border);
-  --color-input: var(--input);
-  --color-ring: var(--ring);
-  --color-sidebar: var(--sidebar);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-ring: var(--sidebar-ring);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
-  --font-sans: Inter, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
-  --font-mono: "SFMono-Regular", Consolas, monospace;
-}
 /* PT design system's type scale (12/16 · 13/20 · 14/20 · 16/24 · 18/28 ·
    20/32 · 24/36 · 28/40 · 32/48, font-size/line-height in px) diverges from
    Tailwind's own built-in scale at a few steps. Confirmed against the
@@ -291,47 +196,6 @@ p {
 .side-user small {
   display: block;
   margin-top: 4px;
-}
-/* 徽章按设计稿的规格：6px 圆角、20px 高、12/16、字重 500、内边距 6px。
-   库自己的 Badge 是药丸形（rounded-full）、13px、字重 600、26px 高——它是
-   "按 token 手写"的设计稿与组件库实现之间唯一一处真正对不上的地方，这里
-   以设计稿为准。选择器匹配 Badge 基类里那组独有的组合（rounded-full +
-   px-[10px] + text-xs），三段属性选择器同时用来打平库的三重类名特异性。 */
-[class*="ptx-rounded-full"][class*="ptx-px-[10px]"][class*="ptx-text-xs"] {
-  height: 20px;
-  padding: 0 6px;
-  border-radius: 6px;
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 500;
-  gap: 4px;
-}
-/* 徽章底色统一到设计稿的取值。库的中性徽章用 rgba(135,141,143,.2)（偏冷的
-   灰），而界面其它地方的"中性次级底"是 rgb(16 28 31 / .08)——同一个语义在
-   同一屏里出现两个不同的值，是多出来的那一层面。语义色同理：设计稿是 10%
-   底，库是 20%。 */
-[class*="ptx-rounded-full"][class*="ptx-px-[10px]"][class*="ptx-bg-neutral-subtler"] {
-  background: var(--accent);
-}
-[class*="ptx-rounded-full"][class*="ptx-px-[10px]"][class*="ptx-bg-positive-subtler"] {
-  background: color-mix(in srgb, var(--chart-1) 10%, transparent);
-}
-[class*="ptx-rounded-full"][class*="ptx-px-[10px]"][class*="ptx-bg-warning-subtler"] {
-  background: color-mix(in srgb, var(--chart-3) 12%, transparent);
-}
-[class*="ptx-rounded-full"][class*="ptx-px-[10px]"][class*="ptx-bg-danger-subtler"] {
-  background: color-mix(in srgb, var(--destructive) 10%, transparent);
-}
-/* 全局导航栏的面：库 Sidebar 的底色来自它私有的 --ptx-sidebar（白），而
-   --ptx-* 命名空间业务侧不允许占用（只有 --ptx-host-* 开放，且没有颜色项），
-   所以只能用选择器覆盖。三段属性选择器是为了打平库 `.ptx-bg-sidebar` 的
-   三重类名特异性 (0,3,0)——同 message-header 那处的手法。
-   层次：外壳灰（导航栏 + 会话栏同为次级面）→ 内容白（对话区 / 各屏正文），
-   靠 1px 分隔线区分两栏。此前导航栏是全透明且无边框，在宽屏上和右侧留白
-   连成一整片白，导航项像浮在空白里。 */
-div[class*="ptx-bg-sidebar"][class*="ptx-h-full"][class*="ptx-flex-col"] {
-  background: var(--muted);
-  border-right: 1px solid var(--border);
 }
 .topbar {
   height: 52px;
@@ -1424,7 +1288,7 @@ div[class*="ptx-bg-sidebar"][class*="ptx-h-full"][class*="ptx-flex-col"] {
   border-color: var(--ring);
 }
 /* 三段选择器打平库 Textarea 自己的三重类名（同 message-header 那处） */
-.composer-shell textarea[class*="ptx-border"][class*="ptx-rounded"] {
+.composer-shell textarea {
   border: none;
   background: transparent;
   padding: 0;
@@ -1439,8 +1303,8 @@ div[class*="ptx-bg-sidebar"][class*="ptx-h-full"][class*="ptx-flex-col"] {
    一圈 box-shadow 焦点环（8px 圆角），叠在外层 12px 圆角的卡片边框里，看上去
    就是一个框套着另一个框。这里把内环关掉——伪类要带上，否则盖不住带伪类的
    规则；属性选择器用来打平库的三重类名特异性。 */
-.composer-shell textarea[class*="ptx-border"][class*="ptx-rounded"]:focus,
-.composer-shell textarea[class*="ptx-border"][class*="ptx-rounded"]:focus-visible {
+.composer-shell textarea:focus,
+.composer-shell textarea:focus-visible {
   box-shadow: none;
   outline: none;
   border: none;

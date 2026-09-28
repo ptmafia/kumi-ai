@@ -17,7 +17,7 @@ export function UserMenu({ user, onSignedOut }: { user: Bootstrap["user"]; onSig
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          aria-label="个人菜单"
+          aria-label={`个人菜单 · ${user.name}`}
           className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left outline-none transition-colors hover:bg-selected/60 focus-visible:shadow-focus data-[state=open]:bg-selected"
         >
           <span aria-hidden className="inline-flex size-[22px] shrink-0 items-center justify-center rounded-full bg-selected text-caption font-medium text-ink-2">

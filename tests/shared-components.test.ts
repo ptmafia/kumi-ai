@@ -6,7 +6,7 @@ import { Plug } from "lucide-react";
 import { StatusPill } from "../src/components/StatusPill.tsx";
 import { EmptyState } from "../src/components/EmptyState.tsx";
 import { PageHeader } from "../src/components/PageHeader.tsx";
-import { formatJson } from "../src/components/JsonView.tsx";
+import { formatJson, JsonView } from "../src/components/JsonView.tsx";
 import { AgentAvatar } from "../src/components/AgentAvatar.tsx";
 import { Empty } from "../src/components/common.tsx";
 
@@ -51,6 +51,14 @@ test("formatJson 遇到循环引用不抛错", () => {
   const a: any = {};
   a.self = a;
   assert.equal(typeof formatJson(a), "string");
+});
+
+test("JsonView 按 UTF-8 字节数折叠：2000 个汉字是 6000 字节，超过 4 KB 就折叠并显示 6 KB", () => {
+  const cjk = renderToStaticMarkup(h(JsonView, { value: "中".repeat(2000) }));
+  assert.match(cjk, /内容较长（6 KB），点击展开/);
+  assert.doesNotMatch(cjk, /<pre/);
+  const ascii = renderToStaticMarkup(h(JsonView, { value: "a".repeat(3000) }));
+  assert.match(ascii, /<pre/);
 });
 
 test("AgentAvatar 未知颜色回落到 blue", () => {

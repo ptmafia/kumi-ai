@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Archive, ArchiveRestore, Download, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { del, download, patch } from "@/api";
@@ -49,11 +49,16 @@ export function SessionList({
   const groups = useMemo(() => groupSessionsByDate(data.sessions, Date.now()), [data.sessions]);
   const [renaming, setRenaming] = useState<Session | null>(null);
   const [deleting, setDeleting] = useState<Session | null>(null);
+  // 关闭动画期间 deleting 已经是 null，标题要继续显示刚才那个会话的名称，不能闪成『』
+  const deletingName = useRef("");
   const currentId = route.name === "chat" ? route.sessionId : null;
 
   const run = async (action: SessionAction, s: Session) => {
     if (action === "rename") return setRenaming(s);
-    if (action === "delete") return setDeleting(s);
+    if (action === "delete") {
+      deletingName.current = s.name;
+      return setDeleting(s);
+    }
     try {
       if (action === "export")
         await download(`/sessions/${s.id}/export`, `conversation-${s.id.slice(-6)}.json`);
@@ -69,17 +74,17 @@ export function SessionList({
 
   return (
     <div className="flex flex-col gap-px">
+      {/* 「全部会话 ›」放在固定的一行：会话全部归档、分组为空时也不能消失 */}
+      <div className="flex items-center px-2.5 pt-3 pb-1 text-micro text-ink-3">
+        最近
+        <button type="button" onClick={() => go({ name: "sessions" })} className="ml-auto text-ink-3 hover:text-ink">
+          全部会话 ›
+        </button>
+      </div>
       {groups.length === 0 && <p className="m-0 px-2.5 py-2 text-caption text-ink-4">还没有会话</p>}
-      {groups.map((g, i) => (
+      {groups.map((g) => (
         <div key={g.label} className="flex flex-col gap-px">
-          <div className="flex items-center px-2.5 pt-3 pb-1 text-micro text-ink-3">
-            {g.label}
-            {i === 0 && (
-              <button type="button" onClick={() => go({ name: "sessions" })} className="ml-auto text-ink-3 hover:text-ink">
-                全部会话 ›
-              </button>
-            )}
-          </div>
+          <div className="px-2.5 pt-2 pb-1 text-micro text-ink-4">{g.label}</div>
           {g.items.map((s) => (
             <SessionRow
               key={s.id}
@@ -104,7 +109,7 @@ export function SessionList({
       <ConfirmDialog
         open={!!deleting}
         onClose={() => setDeleting(null)}
-        title={`删除会话『${deleting?.name ?? ""}』？`}
+        title={`删除会话『${deletingName.current}』？`}
         description="消息、运行记录和工具操作记录都将删除，无法撤销。"
         errorPrefix="删除会话失败："
         successMessage="会话已删除"
@@ -137,7 +142,7 @@ function SessionRow({
     <div
       className={cn(
         "group relative flex h-8 items-center rounded-md text-ui text-ink-2 transition-colors hover:bg-selected/60 hover:text-ink",
-        active && "bg-selected font-medium text-ink",
+        active && "bg-selected font-medium text-ink hover:bg-selected",
       )}
     >
       <button

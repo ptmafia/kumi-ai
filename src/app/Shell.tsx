@@ -3,9 +3,10 @@ import { PanelLeftOpen, SquarePen } from "lucide-react";
 import type { Bootstrap } from "../../shared/types";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { ErrorBoundary } from "./ErrorBoundary";
 import { Sidebar } from "./Sidebar";
 import { go } from "./useRoute";
-import type { Route } from "./routes";
+import { toHash, type Route } from "./routes";
 
 const KEY = "pi-sidebar-collapsed";
 
@@ -55,7 +56,9 @@ export function Shell({
       ) : (
         <Sidebar data={data} route={route} refresh={refresh} onCollapse={() => set(true)} onSignedOut={onSignedOut} />
       )}
-      <main className="relative flex min-w-0 flex-1 flex-col overflow-y-auto">{children}</main>
+      <main className="relative flex min-w-0 flex-1 flex-col overflow-y-auto">
+        <ErrorBoundary resetKey={toHash(route)}>{children}</ErrorBoundary>
+      </main>
     </div>
   );
 }

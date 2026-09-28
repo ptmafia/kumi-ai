@@ -15,7 +15,8 @@
     "setup": "npx --yes pnpm@11.25.0 install --frozen-lockfile",
     "format": "prettier --write src server shared tests scripts docs README.md package.json tsconfig.json vite.config.ts index.html",
     "smoke": "node scripts/smoke-local.mjs",
-    "walkthrough": "node scripts/ui-walkthrough.mjs"
+    "walkthrough": "node scripts/ui-walkthrough.mjs",
+    "audit:legacy": "node scripts/ui-audit-legacy.mjs"
   },
   "dependencies": {
     "@earendil-works/pi-agent-core": "0.85.1",

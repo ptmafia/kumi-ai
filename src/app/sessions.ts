@@ -1,0 +1,54 @@
+import type { Run, Session } from "../../shared/types";
+import type { Role } from "./permissions";
+
+/** 调试会话的命名约定（spec §15.3）：名称以此开头即视为调试会话。 */
+export const DEBUG_PREFIX = "调试 · ";
+
+export type SessionGroup = { label: "今天" | "近 7 天" | "更早"; items: Session[] };
+
+export function groupSessionsByDate(sessions: Session[], now: number, limit = 30): SessionGroup[] {
+  const d = new Date(now);
+  d.setHours(0, 0, 0, 0);
+  const todayStart = d.getTime();
+  const weekStart = todayStart - 6 * 86400000;
+  const groups: SessionGroup[] = [
+    { label: "今天", items: [] },
+    { label: "近 7 天", items: [] },
+    { label: "更早", items: [] },
+  ];
+  const list = sessions
+    .filter((s) => !s.archived)
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .slice(0, limit);
+  for (const s of list) groups[s.updatedAt >= todayStart ? 0 : s.updatedAt >= weekStart ? 1 : 2].items.push(s);
+  return groups.filter((g) => g.items.length > 0);
+}
+
+export type SessionBadges = { running: boolean; awaitingApproval: boolean; debug: boolean };
+
+export function sessionBadges(s: Session, runs: Run[]): SessionBadges {
+  const run = s.activeRun ? runs.find((r) => r.id === s.activeRun) : undefined;
+  return {
+    running: !!s.activeRun,
+    awaitingApproval: run?.status === "awaiting_approval",
+    debug: s.name.startsWith(DEBUG_PREFIX),
+  };
+}
+
+/** 当前正在看的会话走 SSE；只有别的会话有运行时，才需要靠轮询 bootstrap 更新侧栏状态（spec §5.4）。 */
+export function shouldPoll(sessions: Session[], currentSessionId: string | null): boolean {
+  return sessions.some((s) => !!s.activeRun && s.id !== currentSessionId);
+}
+
+export type SessionAction = "rename" | "export" | "archive" | "unarchive" | "delete";
+
+export function sessionMenuActions(s: Session, role: Role): SessionAction[] {
+  if (role === "viewer") return ["export"];
+  return ["rename", "export", s.archived ? "unarchive" : "archive", "delete"];
+}
+
+/** 服务端对运行中的会话，归档和删除都会返回 409；前端提前禁用，并说明原因（spec §14.1 规则 2）。 */
+export function sessionActionDisabledReason(action: SessionAction, s: Session): string | null {
+  if ((action === "archive" || action === "delete") && s.activeRun) return "会话正在运行，请先停止运行";
+  return null;
+}

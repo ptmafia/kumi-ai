@@ -1,0 +1,70 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { Button, buttonVariants } from "../src/components/ui/button.tsx";
+import { Badge, badgeVariants } from "../src/components/ui/badge.tsx";
+import { Spinner } from "../src/components/ui/spinner.tsx";
+import { Checkbox } from "../src/components/ui/checkbox.tsx";
+import { Alert } from "../src/components/ui/alert.tsx";
+
+test("Button 旧词汇 default 与新词汇 primary 渲染成同一套墨色主按钮", () => {
+  assert.equal(
+    buttonVariants({ variant: "default" }),
+    buttonVariants({ variant: "primary" }),
+  );
+  assert.match(buttonVariants({ variant: "primary" }), /\bbg-ink\b/);
+});
+
+test("Button 的危险类旧词汇都落到错误色，不会静默回落成默认样式", () => {
+  for (const v of ["destructive", "ghost-destructive", "secondary-destructive"] as const)
+    assert.match(buttonVariants({ variant: v }), /err-fg/, v);
+});
+
+test("Button tertiary 是选中纸色，ghost 没有底色", () => {
+  assert.match(buttonVariants({ variant: "tertiary" }), /\bbg-selected\b/);
+  assert.doesNotMatch(buttonVariants({ variant: "ghost" }), /\bbg-(ink|surface)\b/);
+});
+
+test("Button asChild 把样式交给子元素", () => {
+  const html = renderToStaticMarkup(
+    h(Button, { asChild: true }, h("a", { href: "#/" }, "去首页")),
+  );
+  assert.match(html, /^<a[^>]*href="#\/"/);
+  assert.match(html, /bg-ink/);
+});
+
+test("Badge 旧词汇映射到新的状态色调", () => {
+  const pairs = [
+    ["success", "ok"],
+    ["warning", "warn"],
+    ["destructive", "err"],
+    ["information", "info"],
+    ["secondary", "neutral"],
+    ["muted", "neutral"],
+  ] as const;
+  for (const [legacy, tone] of pairs)
+    assert.equal(badgeVariants({ variant: legacy }), badgeVariants({ variant: tone }), legacy);
+});
+
+test("Badge 渲染为 span 且带状态底色", () => {
+  const html = renderToStaticMarkup(h(Badge, { variant: "ok" }, "已连接"));
+  assert.match(html, /^<span[^>]*class="[^"]*bg-ok-bg/);
+});
+
+test("Spinner 对读屏器报告状态与标签", () => {
+  const html = renderToStaticMarkup(h(Spinner, { label: "执行中" }));
+  assert.match(html, /role="status"/);
+  assert.match(html, /aria-label="执行中"/);
+});
+
+test("Checkbox 未选中时渲染为 role=checkbox 的按钮", () => {
+  const html = renderToStaticMarkup(h(Checkbox, { checked: false }));
+  assert.match(html, /role="checkbox"/);
+  assert.match(html, /aria-checked="false"/);
+});
+
+test("Alert 只有 destructive 才用 role=alert，普通提示不打断读屏", () => {
+  assert.match(renderToStaticMarkup(h(Alert, { variant: "destructive" }, "x")), /role="alert"/);
+  assert.doesNotMatch(renderToStaticMarkup(h(Alert, {}, "x")), /role="alert"/);
+});

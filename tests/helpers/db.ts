@@ -122,6 +122,7 @@ const TABLE_ENTITY = {
   audit: "Audit",
   resource_versions: "ResourceVersions",
   idempotency: "Idempotency",
+  interrupted_effects: "InterruptedEffects",
 } as const;
 export type TableName = keyof typeof TABLE_ENTITY;
 

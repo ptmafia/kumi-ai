@@ -43,7 +43,7 @@ test("存量库缺的表被补建出来", sqliteOnly, async () => {
   assert.ok(await repo(Workspaces).findOneBy({ id: "ws_new" }));
 });
 
-test("15 张表全部存在", sqliteOnly, async () => {
+test("16 张表全部存在（基线 15 张 + A-2 的 interrupted_effects）", sqliteOnly, async () => {
   const { getDataSource } = await import("../server/db/data-source.ts");
   const rows: any[] = await getDataSource().query(
     "SELECT name FROM sqlite_master WHERE type='table'",
@@ -51,6 +51,6 @@ test("15 张表全部存在", sqliteOnly, async () => {
   const names = new Set(rows.map((r) => r.name));
   for (const t of ["users", "auth_sessions", "workspaces", "memberships", "resources",
     "sessions", "runs", "messages", "events", "actions", "api_keys", "oauth_states",
-    "audit", "resource_versions", "idempotency"])
+    "audit", "resource_versions", "idempotency", "interrupted_effects"])
     assert.ok(names.has(t), `缺表 ${t}`);
 });

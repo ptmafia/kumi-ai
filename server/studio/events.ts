@@ -116,6 +116,9 @@ export async function subscribeLaneEvents(
         // branch_summary / custom 条目不是消息，不转发成 message_saved。
         if (event.entry.type === "message") {
           const m = event.entry.message as any;
+          // 只给模型看的说明（role:"custom", display:false）不推给前端，与
+          // server/api.ts 的 jsonlMessages 同一口径。
+          if (m.role === "custom" && m.display === false) break;
           emit(ctx, runId, "message_saved", {
             id: event.entry.id,
             role: m.role,

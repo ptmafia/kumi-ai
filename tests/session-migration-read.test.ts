@@ -451,3 +451,34 @@ test("正常场景不回归：新运行时正常跑出来的会话（未迁移�
       `而不是条目写入那一刻的时间戳。实际拿到：${messages[0].createdAt}`,
   );
 });
+
+// 限制 A 的 A-2：崩溃收尾给模型追加的中断说明是 role:"custom"、display:false 的消息，
+// 只给模型看，会话详情接口不返回它（否则前端会把它画成一条 Agent 回复）。
+test("只给模型看的说明消息（role:custom, display:false）不出现在 GET /sessions/:id", async () => {
+  const sessionId = id("sess");
+  await insertSessionRow(sessionId);
+  await appendJsonlMessage(sessionId, "user", "崩溃前的问题");
+  const session = await openSessionStore(ctx, sessionId);
+  const branch = await session.branch("main", BACKGROUND_CONTEXT as any);
+  await branch!.appendMessage(
+    {
+      role: "custom",
+      customType: "studio.interrupted_notice",
+      content: "[系统说明] 上一次运行在执行工具时服务中断，结果未知",
+      display: false,
+      timestamp: now(),
+    } as any,
+    BACKGROUND_CONTEXT as any,
+  );
+  await appendJsonlMessage(sessionId, "user", "崩溃后的问题");
+
+  const res = await request(`/sessions/${sessionId}`);
+  assert.equal(res.status, 200, JSON.stringify(res.result));
+  assert.deepEqual(
+    res.result.messages.map((m: any) => [m.role, m.content]),
+    [
+      ["user", "崩溃前的问题"],
+      ["user", "崩溃后的问题"],
+    ],
+  );
+});

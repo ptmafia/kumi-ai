@@ -243,6 +243,15 @@ export default function Conversations({
           const line = `子 Agent「${d.agent}」已${d.status === "completed" ? "完成" : "结束：" + d.status}`;
           return p.includes(line) ? p : [...p, line];
         });
+      // 限制 A 的 A-2：崩溃后第一次运行上补发的提示——上次运行里有工具执行到
+      // 一半服务就中断了，结果未知。
+      if (e.type === "interrupted_effects" && d.interrupted?.length)
+        setNotes((p) => {
+          const line =
+            d.message ||
+            `上次运行执行${d.interrupted.map((t: any) => `「${t.label}」`).join("、")}时服务中断，结果未知`;
+          return p.includes(line) ? p : [...p, line];
+        });
       if (e.type === "skill_loaded")
         setNotes((p) =>
           p.includes("已加载技能：" + d.name)
@@ -869,6 +878,9 @@ export default function Conversations({
                         toast.error((e as Error).message);
                       }
                     };
+                    // 限制 A 的 A-2：同样参数的调用上次执行到一半服务中断了，
+                    // 结果未知——这张卡片是系统强制要求的确认，不是工具本身的审批配置。
+                    const retry = p.reason === "retry_after_interrupt";
                     return (
                       <MessageScrollerItem key={p.actionId}>
                         <Card className="approval-card overflow-hidden">
@@ -880,9 +892,19 @@ export default function Conversations({
                               措辞承担，颜色只是第三重。 */}
                           <CardHeader className="flex-row items-center gap-2 space-y-0 py-3">
                             <AlertCircle size={17} />
-                            <CardTitle className="text-xs">确认工具调用</CardTitle>
+                            <CardTitle className="text-xs">
+                              {retry ? "上次执行结果未知，确认再执行一次？" : "确认工具调用"}
+                            </CardTitle>
                           </CardHeader>
                           <CardContent className="flex flex-col gap-3 pt-4">
+                            {retry && (
+                              <Notice variant="destructive">
+                                上次执行结果未知（服务中断
+                                {p.interruptedAt ? `，${time(p.interruptedAt)}` : ""}
+                                ）：这个工具用同样的参数执行到一半就中断了，可能已经生效。
+                                请先核实，确认要再执行一次吗？
+                              </Notice>
+                            )}
                             <p className="m-0 font-medium">{p.name}</p>
                             <pre className="code">
                               {JSON.stringify(p.args, null, 2)}
@@ -900,7 +922,8 @@ export default function Conversations({
                                 }))
                               }
                             />
-                            {p.tool && (
+                            {/* 自动允许对"结果未知的重试"不生效，不在这里给这个选项 */}
+                            {p.tool && !retry && (
                               <label className="approval-remember">
                                 <Checkbox
                                   disabled={!canEdit}
@@ -922,7 +945,7 @@ export default function Conversations({
                                 onClick={() => void decide(true)}
                               >
                                 <Check size={14} />
-                                允许本次执行
+                                {retry ? "确认再执行一次" : "允许本次执行"}
                               </Button>
                               <Button
                                 size="sm"

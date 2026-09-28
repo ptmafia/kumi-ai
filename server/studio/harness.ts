@@ -410,7 +410,16 @@ export async function createHarness(
   // lane.prompt() 调用（各自有不同的 operationId），审批的正确性也不受影响。
   harness.hooks.on(
     "before_tool",
-    createApprovalHook(ctx, agent, needsApproval, labelFor).handler,
+    createApprovalHook(ctx, agent, needsApproval, labelFor, {
+      sessionId,
+      // 与 labelFor 同一种 duck-typing：幂等性由 compileTools 登记在
+      // toolContext.idempotent 里（server/studio/tools.ts 的 toolIsIdempotent）。
+      // 没有 toolContext、或工具未登记时按非幂等处理——安全默认值。
+      isIdempotent: (toolName) =>
+        (toolContext as { idempotent?: Map<string, boolean> } | undefined)?.idempotent?.get(
+          toolName,
+        ) ?? false,
+    }).handler,
   );
   return harness;
 }

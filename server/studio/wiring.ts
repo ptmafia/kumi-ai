@@ -51,6 +51,7 @@ import { openSessionStore } from "./sessions";
 import {
   awaitInflightSettle,
   settleStaleOperation,
+  announceInterruptedEffects,
   withTimeout,
   SETTLE_WAIT_MS,
 } from "./recovery";
@@ -604,6 +605,14 @@ async function driveStudioRun(
                 "系统已尝试自动收尾但未成功。请稍后重试；如果反复出现，建议新建一个会话继续。"
               : `运行接受失败：${admission.error._tag}`;
         } else {
+          // 限制 A 的 A-2：两条收尾路径（启动收尾、这里的懒收尾/兜底收尾）到这里都
+          // 已经结束。把还没提示过的中断记录补发到这次运行上——前端只跟随当前运行
+          // 的事件流，挂在陈旧 runId 上的那条它看不见。提示失败不影响运行。
+          await announceInterruptedEffects(ctx, sessionId, runId).catch((e) =>
+            console.warn(
+              "[wiring] 补发中断提示失败：" + (e instanceof Error ? e.message : String(e)),
+            ),
+          );
           // lane 登记之后、accept 落定之前到达的取消：那时 lane 上还没有这个
           // operation，requestAbort 返回 mismatch、什么也没中止。现在 operation
           // 已存在，补发一次并等它提交——drive 每一步开始前都检查

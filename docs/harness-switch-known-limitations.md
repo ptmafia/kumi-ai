@@ -9,7 +9,7 @@ MCP 认证失败时密钥进服务器日志 → 824a861）。
 
 ---
 
-## A. 非幂等工具可能被重复触发（收尾路径已修；模型自行重试待 A-2）
+## A. 非幂等工具可能被重复触发（已修：收尾路径 A-1，模型自行重试 A-2；剩余边界见下）
 
 **严重度：最高。这是本清单里唯一可能造成对外副作用的一条。**
 
@@ -61,11 +61,56 @@ MCP 认证失败时密钥进服务器日志 → 824a861）。
 
 测试：`tests/studio-wiring.test.ts` 的"限制 A(a)/(a')/(b)/(c)/(d)"。
 
-### 剩余风险
+### 修复（A-2）：模型自行重试时强制人工确认
 
-**用户下一条消息之后，模型可能自己重试**那个结果未知的调用（上面第 4 条的最后一种）。
-A-1 只保证"收尾"这一步不会重复执行；新运行里模型再次调用是一次正常的工具调用，
-不经过任何去重。由任务 A-2 处理（给模型可见的中断提示 + 对非幂等工具的重试强制审批）。
+A-1 之后剩下的是上面第 4 条的最后一种：用户发下一条消息后，模型看到"结果未知"，在
+新运行里用同样的参数再调一次。新运行的 runId 不同，幂等键（`computeActionId`、HTTP
+工具的 `X-Idempotency-Key`、技能脚本的 `executionId`）也不同，远端去不了重。
+
+- **中断记录落库**：新表 `interrupted_effects`（迁移
+  `server/db/migrations/1758000002000-InterruptedEffects.ts`，三方言）。
+  `settleStaleOperation` 在与状态更新同一个 `tx()` 里，为每个执行中被打断的调用写一行
+  （工具名、参数的稳定哈希 `argsHashOf`、陈旧 runId、toolCallId）。明确幂等的内置
+  工具不记；`tool_*` / `mcp_*` 收尾时不知道配置与 annotations，一律记下，由调用时判断
+- **工具幂等性分类**（`server/studio/tools.ts`，与 `approvalPolicy` 同处登记到
+  `tc.idempotent`，`toolIsIdempotent` 读取）：load_skill / read_skill_file /
+  search_memory / 三个记忆写入工具 / builtin 自定义工具 / HTTP GET 幂等；
+  create_artifact、HTTP POST/PUT/PATCH/DELETE、run_skill_script、call_agent 非幂等；
+  MCP 工具看 `annotations.readOnlyHint || idempotentHint`，都没有按非幂等。
+  **未登记的工具一律按非幂等**
+- **before_tool 守卫**（`server/studio/approval.ts` 的 `createApprovalHook`，排在"不需
+  审批直接放行"之前）：非幂等工具、本会话存在同工具同参数哈希且未确认的中断记录 →
+  **强制走审批**，工具本来不需要审批、或在 autoApprove 白名单里都一样。
+  `approval_required` 带 `reason: "retry_after_interrupt"` 与 `interruptedAt`。人批准或
+  拒绝后记录标记 `acknowledgedAt`；审批超时、运行被终止的强制拒绝不算确认，下次同样
+  的重调仍会问
+- **给模型的说明**：abort 落定后 lane 空闲，`lane.appendMessage`（`lane.js:1487-1520`，
+  `state.operation === null` 时直接提交）追加一条 `role:"custom", display:false` 的消息
+  （"……结果未知，不要自动重试，先向用户说明并征得确认"）。Core 的 `convertToLlm`
+  （`harness/messages.js:57-73`）把它作为 user 消息送给模型；会话详情接口与事件映射
+  不展示 `display:false` 的消息。写入失败只记日志，守卫才是真正的防线
+- **前端**：陈旧 runId 上的 `interrupted_effects` 前端看不见（它只跟当前运行，启动
+  收尾时甚至还没有新运行），所以新运行开始时（`driveStudioRun`，accept 成功后）由
+  `announceInterruptedEffects` 把还没提示过的记录认领到新 runId（`announcedRunId`）并
+  补发一条——每条记录只在崩溃后的第一次运行上提示一次。审批卡片在
+  `retry_after_interrupt` 时标题改为"上次执行结果未知，确认再执行一次？"并给出醒目说明，
+  不再提供"以后自动允许"
+
+测试：`tests/studio-wiring.test.ts` 的"限制 A-2(a)/(a')/(b)/(c)/(d)"与分类用例，
+`tests/studio-tools.test.ts` 的 HTTP/builtin 分类，`tests/session-migration-read.test.ts`
+的 `display:false` 过滤。
+
+### 剩余边界
+
+- **参数略有不同的"重试"识别不了**：守卫按参数的稳定哈希精确匹配（键顺序无关），
+  模型换了一个字段值、多带一个可选参数，就是一次新调用，不会被拦
+- **跨会话不识别**：记录按会话匹配，用户在新会话里让模型做同一件事不会被拦
+- **HTTP GET 与 MCP 的 annotations 是信约定**：远端声明只读/幂等却有副作用时，重调
+  不会被拦
+- **记录不会过期**：模型一直不重调，记录就一直在（守卫一直有效）；只有人对一次重调
+  做出决定才会确认它
+- 收尾时 abort 成功、写库前进程又崩溃：这一次的中断记录（与 `runs.error`）会丢，
+  下次收尾 lane 已空闲、无从补记
 
 ### 实测（A-1 之前）
 
@@ -118,9 +163,9 @@ A-1 只保证"收尾"这一步不会重复执行；新运行里模型再次调�
 
 ### 缓解
 
-收尾路径的重复执行已由 A-1 修掉（见上）。剩下的"模型在下一条消息后自行重试"目前
-仍只能靠提示用户：**重发之前先确认上一次是不是其实已经生效了**——`runs.error` 现在会
-点名是哪个工具的结果未知。
+收尾路径的重复执行由 A-1 修掉，模型以同样参数自行重试由 A-2 的守卫拦下、交给人确认
+（见上）。上面"剩余边界"里的情况仍只能靠用户自己核实：`runs.error` 与新运行里的提示
+会点名是哪个工具的结果未知。
 
 ### 与旧运行时的对比
 

@@ -1636,12 +1636,19 @@ async function makeMcpResourceAt(baseUrl: string, toolName: string, approval: bo
  * 问题，只是重启了"这种最常见的场景——resume() 让框架给那次中断的调用合成一条
  * "工具被中断"的 toolResult 后，通常会再发起一轮真实的模型请求，模型这次即便
  * 又选择调用同一个工具，这次也应当能正常返回。 */
-async function startHangOnceMcpServer(toolName: string): Promise<{
+async function startHangOnceMcpServer(
+  toolName: string,
+  // 限制 A（A-2）新增：annotations 用来构造"声明为只读/幂等"的 MCP 工具；args
+  // 记录每次 tools/call 收到的参数，供"不同参数不触发守卫"的用例核对。
+  opts: { annotations?: Record<string, unknown> } = {},
+): Promise<{
   base: string;
   callCount: () => number;
+  callArgs: () => unknown[];
   close: () => Promise<void>;
 }> {
   let callCount = 0;
+  const callArgs: unknown[] = [];
   const sockets = new Set<import("node:net").Socket>();
   const server = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
@@ -1678,7 +1685,12 @@ async function startHangOnceMcpServer(toolName: string): Promise<{
               {
                 name: toolName,
                 description: "崩溃恢复测试专用工具",
-                inputSchema: { type: "object", properties: {}, required: [] },
+                inputSchema: {
+                  type: "object",
+                  properties: { q: { type: "string" } },
+                  required: [],
+                },
+                ...(opts.annotations ? { annotations: opts.annotations } : {}),
               },
             ],
           },
@@ -1688,6 +1700,7 @@ async function startHangOnceMcpServer(toolName: string): Promise<{
     }
     if (b.method === "tools/call") {
       callCount++;
+      callArgs.push(b.params?.arguments);
       if (callCount === 1) {
         // 故意不响应、不 end()：模拟"这次调用永久卡住"。
         return;
@@ -1716,6 +1729,7 @@ async function startHangOnceMcpServer(toolName: string): Promise<{
   return {
     base,
     callCount: () => callCount,
+    callArgs: () => [...callArgs],
     close: () =>
       new Promise<void>((r) => {
         for (const s of sockets) s.destroy();
@@ -2418,4 +2432,269 @@ test("限制 A(f)：陈旧运行里排队未送达的插话不被静默丢弃—
   } finally {
     await mcp.close();
   }
+});
+
+// ============================================================
+// 限制 A 修复（任务 A-2）：中断工具的"结果未知"守卫。
+//
+// A-1 之后收尾不再发模型请求、不重跑工具，剩下的风险是：用户发下一条消息后，模型
+// 看到"结果未知"的合成结果，在新运行里用同样的参数再调一次同一个非幂等工具。新
+// 运行的 runId 不同，幂等键也不同，远端无法去重。A-2：收尾时把中断的调用记进
+// interrupted_effects；before_tool 遇到同一会话、同一工具、同样参数且尚未确认的
+// 记录时强制走人工审批（哪怕工具本不需要审批、哪怕在 autoApprove 白名单里）。
+// ============================================================
+
+/** 崩溃后重试的聊天 fixture：最后一条是包含「请调用一次工具」的用户消息 → 调用
+ * MCP 工具，参数依次取 argsSeq（取完后沿用最后一个）；其它情况 → 纯文本收尾。
+ * 记录每次请求的完整消息列表，供断言"模型看到了中断说明"。 */
+async function startRetryAfterCrashChatServer(argsSeq: Record<string, unknown>[]): Promise<{
+  base: string;
+  requests: () => { role: string; text: string }[][];
+  close: () => Promise<void>;
+}> {
+  let n = 0;
+  let k = 0;
+  const reqs: { role: string; text: string }[][] = [];
+  const textOf = (m: any) =>
+    typeof m?.content === "string"
+      ? m.content
+      : Array.isArray(m?.content)
+        ? m.content.map((c: any) => c.text || "").join("")
+        : "";
+  const server = createServer(async (req, res) => {
+    n++;
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c);
+    const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+    const messages = body.messages || [];
+    reqs.push(messages.map((m: any) => ({ role: m.role, text: textOf(m) })));
+    const tail = messages[messages.length - 1];
+    const callTool = tail?.role === "user" && textOf(tail).includes("请调用一次工具");
+    const mcpTool = (body.tools || [])
+      .map((t: any) => t.function)
+      .find((f: any) => f?.name?.startsWith("mcp_"));
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    const chunk = (delta: any, finish: any = null) =>
+      res.write(
+        "data: " +
+          JSON.stringify({
+            id: "chatcmpl-retry-after-crash",
+            object: "chat.completion.chunk",
+            created: 1,
+            model: body.model,
+            choices: [{ index: 0, delta, finish_reason: finish }],
+          }) +
+          "\n\n",
+      );
+    chunk({ role: "assistant" });
+    if (callTool && mcpTool) {
+      const args = argsSeq[Math.min(k++, argsSeq.length - 1)];
+      chunk({
+        tool_calls: [
+          {
+            index: 0,
+            id: "call_after_crash_" + n,
+            type: "function",
+            function: { name: mcpTool.name, arguments: JSON.stringify(args) },
+          },
+        ],
+      });
+      chunk({}, "tool_calls");
+    } else {
+      chunk({ content: "收到" });
+      chunk({}, "stop");
+    }
+    res.end("data: [DONE]\n\n");
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const base = "http://127.0.0.1:" + (server.address() as any).port;
+  return {
+    base,
+    requests: () => reqs.map((r) => [...r]),
+    close: () => new Promise<void>((r) => server.close(() => r())),
+  };
+}
+
+/** 搭好"非幂等工具执行中崩溃"的现场：返回 agent/会话/陈旧 runId 与两个 fixture。 */
+async function crashedRetryScene(
+  label: string,
+  opts: {
+    argsSeq?: Record<string, unknown>[];
+    approval?: boolean;
+    annotations?: Record<string, unknown>;
+    autoApproveTool?: boolean;
+  } = {},
+) {
+  const toolName = "a2_" + label.replace(/-/g, "_");
+  const mcp = await startHangOnceMcpServer(toolName, { annotations: opts.annotations });
+  const chat = await startRetryAfterCrashChatServer(opts.argsSeq ?? [{ q: "same" }]);
+  const mcpResource = await makeMcpResourceAt(mcp.base, toolName, opts.approval ?? false);
+  const compiledName = "mcp_" + mcpResource.id.slice(-8) + "_" + sha(toolName).slice(0, 8);
+  const provider = await makeProvider(chat.base + "/v1");
+  const agent = await makeAgent(provider.id, {
+    mcpIds: [mcpResource.id],
+    timeoutSeconds: 30,
+    approvalTimeoutSeconds: 10,
+    autoApprove: opts.autoApproveTool ? [compiledName] : [],
+  });
+  const sessionId = await makeSession(agent.id, label);
+  const staleRunId = await crashMidToolExecution(
+    agent,
+    sessionId,
+    mcpResource,
+    () => mcp.callCount() >= 1,
+    { productionLike: true },
+  );
+  return { toolName, compiledName, mcp, chat, agent, sessionId, staleRunId };
+}
+
+async function retryApprovalOf(runId: string): Promise<any> {
+  const [e] = await eventsOfRun(runId, "approval_required");
+  return e ? JSON.parse(e.data) : undefined;
+}
+
+test("限制 A-2(a)：不需审批的非幂等工具中断后被同参数重调 → 强制审批；拒绝后调用次数仍为 1、记录已确认", async () => {
+  const s = await crashedRetryScene("a2-reject");
+  try {
+    assert.equal(s.mcp.callCount(), 1);
+
+    // 没有启动收尾：新消息进来时 driveStudioRun 懒收尾，收尾时写下中断记录
+    const r = await runWithHarness(ctx, s.agent.id, s.sessionId, "请调用一次工具（再试一次）");
+    const pendingAction = await waitForAwaitingApproval(r.runId, 8000);
+    const [effect] = await findRows("interrupted_effects", { sessionId: s.sessionId });
+    assert.ok(effect, "收尾应为中断的非幂等调用写一条 interrupted_effects 记录");
+    assert.equal(effect.tool, s.compiledName);
+    assert.equal(effect.staleRunId, s.staleRunId);
+    assert.equal(effect.acknowledgedAt, null, "人做决定之前不算确认");
+    const required = await retryApprovalOf(r.runId);
+    assert.equal(required?.reason, "retry_after_interrupt", JSON.stringify(required));
+    assert.equal(required?.interruptedAt, effect.createdAt);
+    assert.equal(s.mcp.callCount(), 1, "批准前不得执行");
+
+    // 模型可见的说明：新运行的模型请求里、用户新消息之前有一条"结果未知"的说明
+    const firstReq = s.chat.requests().at(-1)!;
+    const noteIdx = firstReq.findIndex((m) => m.role === "user" && /结果未知/.test(m.text));
+    assert.ok(noteIdx >= 0, "模型应当看到中断说明：" + JSON.stringify(firstReq));
+    assert.ok(noteIdx < firstReq.length - 1, "说明应排在用户新消息之前");
+    // 前端可见：新运行上补发一条 interrupted_effects
+    const notes = await eventsOfRun(r.runId, "interrupted_effects");
+    assert.equal(notes.length, 1, "新运行应收到一条 interrupted_effects 提示");
+    assert.equal(JSON.parse(notes[0].data).interrupted[0].toolName, s.compiledName);
+
+    await decideStudioAction(ctx, pendingAction.id, false, "先别重试");
+    const row = await waitForRunSettled(r.runId, 15000);
+    assert.equal(row.status, "completed", JSON.stringify(row));
+    assert.equal(s.mcp.callCount(), 1, "拒绝后不得执行：" + s.mcp.callCount());
+    const [after] = await findRows("interrupted_effects", { id: effect.id });
+    assert.ok(after.acknowledgedAt, "拒绝也算确认过");
+  } finally {
+    await s.mcp.close();
+    await s.chat.close();
+  }
+});
+
+test("限制 A-2(a')：批准后才执行（次数 1 → 2），记录已确认，之后同参数调用不再被拦", async () => {
+  const s = await crashedRetryScene("a2-approve");
+  try {
+    const r = await runWithHarness(ctx, s.agent.id, s.sessionId, "请调用一次工具（再试一次）");
+    const pendingAction = await waitForAwaitingApproval(r.runId, 8000);
+    assert.equal((await retryApprovalOf(r.runId))?.reason, "retry_after_interrupt");
+    assert.equal(s.mcp.callCount(), 1);
+    await decideStudioAction(ctx, pendingAction.id, true, "");
+    const row = await waitForRunSettled(r.runId, 15000);
+    assert.equal(row.status, "completed", JSON.stringify(row));
+    assert.equal(s.mcp.callCount(), 2);
+    const [effect] = await findRows("interrupted_effects", { sessionId: s.sessionId });
+    assert.ok(effect.acknowledgedAt, "批准后记录应标记为已确认");
+
+    const r2 = await runWithHarness(ctx, s.agent.id, s.sessionId, "请调用一次工具（第三次）");
+    const row2 = await waitForRunSettled(r2.runId, 15000);
+    assert.equal(row2.status, "completed", JSON.stringify(row2));
+    assert.equal(await retryApprovalOf(r2.runId), undefined, "已确认的记录不再触发守卫");
+    assert.equal(s.mcp.callCount(), 3);
+    assert.equal(
+      (await eventsOfRun(r2.runId, "interrupted_effects")).length,
+      0,
+      "中断提示只在崩溃后的第一次运行上补发一次",
+    );
+  } finally {
+    await s.mcp.close();
+    await s.chat.close();
+  }
+});
+
+test("限制 A-2(b)：同一工具、不同参数 → 不触发守卫", async () => {
+  const s = await crashedRetryScene("a2-diffargs", { argsSeq: [{ q: "first" }, { q: "second" }] });
+  try {
+    const r = await runWithHarness(ctx, s.agent.id, s.sessionId, "请调用一次工具（换个参数）");
+    const row = await waitForRunSettled(r.runId, 15000);
+    assert.equal(row.status, "completed", JSON.stringify(row));
+    assert.equal(await retryApprovalOf(r.runId), undefined);
+    assert.equal(s.mcp.callCount(), 2);
+    assert.deepEqual(s.mcp.callArgs(), [{ q: "first" }, { q: "second" }]);
+    const [effect] = await findRows("interrupted_effects", { sessionId: s.sessionId });
+    assert.equal(effect.acknowledgedAt, null, "不同参数的调用不确认原记录");
+  } finally {
+    await s.mcp.close();
+    await s.chat.close();
+  }
+});
+
+test("限制 A-2(c)：声明只读/幂等的工具（MCP annotations.readOnlyHint）中断后重调 → 不触发守卫", async () => {
+  const s = await crashedRetryScene("a2-readonly", { annotations: { readOnlyHint: true } });
+  try {
+    const r = await runWithHarness(ctx, s.agent.id, s.sessionId, "请调用一次工具（只读）");
+    const row = await waitForRunSettled(r.runId, 15000);
+    assert.equal(row.status, "completed", JSON.stringify(row));
+    assert.equal(await retryApprovalOf(r.runId), undefined);
+    assert.equal(s.mcp.callCount(), 2);
+  } finally {
+    await s.mcp.close();
+    await s.chat.close();
+  }
+});
+
+test("限制 A-2(d)：autoApprove 白名单里的工具中断后重调，也会被守卫拦下", async () => {
+  const s = await crashedRetryScene("a2-auto", { approval: true, autoApproveTool: true });
+  try {
+    assert.equal(s.mcp.callCount(), 1, "搭场景：白名单工具自动批准后开始执行");
+    const r = await runWithHarness(ctx, s.agent.id, s.sessionId, "请调用一次工具（白名单）");
+    const pendingAction = await waitForAwaitingApproval(r.runId, 8000);
+    assert.equal((await retryApprovalOf(r.runId))?.reason, "retry_after_interrupt");
+    assert.equal(s.mcp.callCount(), 1);
+    await decideStudioAction(ctx, pendingAction.id, false, "");
+    const row = await waitForRunSettled(r.runId, 15000);
+    assert.equal(row.status, "completed", JSON.stringify(row));
+    assert.equal(s.mcp.callCount(), 1);
+  } finally {
+    await s.mcp.close();
+    await s.chat.close();
+  }
+});
+
+test("限制 A-2：工具幂等性分类——内置读/记忆工具幂等，create_artifact / call_agent 非幂等，未登记默认非幂等", async () => {
+  const { toolIsIdempotent } = await import("../server/studio/tools");
+  const provider = await makeProvider(chatFixtureBase + "/v1");
+  const child = await makeAgent(provider.id);
+  const agent = await makeAgent(provider.id, {
+    memoryEnabled: true,
+    memoryWrite: true,
+    artifactEnabled: true,
+    subAgentIds: [child.id],
+  });
+  const tc: any = {
+    ctx, agentId: agent.id, runId: id("run"), sessionId: "s", skills: [], activated: new Map(),
+    labels: new Map(), approvalPolicy: new Map(), depth: 0, chain: [agent.id], mcpServers: [],
+    mcpConnections: [],
+  };
+  const names = (await compileAllTools(tc)).map((t: any) => t.name);
+  for (const n of ["search_memory", "remember", "update_memory", "forget_memory"]) {
+    assert.ok(names.includes(n), "搭场景：应编译出 " + n);
+    assert.equal(toolIsIdempotent(tc, n), true, n);
+  }
+  for (const n of ["create_artifact", "call_agent"]) {
+    assert.ok(names.includes(n), "搭场景：应编译出 " + n);
+    assert.equal(toolIsIdempotent(tc, n), false, n);
+  }
+  assert.equal(toolIsIdempotent(tc, "tool_never_compiled"), false, "未登记的工具按非幂等处理");
 });

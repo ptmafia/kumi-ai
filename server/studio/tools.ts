@@ -186,6 +186,14 @@ export type StudioToolContext = {
    * （安全默认值，见该函数实现）。
    */
   approvalPolicy: Map<string, () => boolean | Promise<boolean>>;
+  /**
+   * 工具名 -> 这个工具是否幂等（限制 A 的 A-2）。与 approvalPolicy 同一处登记：
+   * 崩溃中断、结果未知的调用如果被模型用同样的参数再调一次，非幂等工具要先经人
+   * 确认（server/studio/approval.ts 的中断重试守卫）。用 `toolIsIdempotent` 读取；
+   * 未登记的工具名一律按**非幂等**处理（安全默认值）。可选只是因为测试里手搓的
+   * toolContext 不一定带它——compileTools 会补上。
+   */
+  idempotent?: Map<string, boolean>;
   /** 当前 Agent 嵌套深度，根 Agent 为 0（Task 9 起真正被 call_agent 使用）。 */
   depth: number;
   /** 调用链上的 agentId 列表，根在前、当前 agent 在最后（Task 9 起真正被 call_agent
@@ -252,6 +260,41 @@ export async function toolNeedsApproval(
 ): Promise<boolean> {
   // 自定义工具 / MCP 工具的判定要实时读资源（async），其余是同步常量
   return (await tc.approvalPolicy.get(toolName)?.()) ?? true;
+}
+
+/**
+ * 这个工具是否幂等（限制 A 的 A-2）。未登记的一律 false——宁可多问一次人，也不要
+ * 把一次结果未知的外部动作静默再执行一遍。
+ */
+export function toolIsIdempotent(tc: Pick<StudioToolContext, "idempotent">, toolName: string): boolean {
+  return tc.idempotent?.get(toolName) ?? false;
+}
+
+/**
+ * 只看工具名就能确定的幂等性（不需要编译工具、不需要联系 MCP 服务器）。收尾时
+ * （server/studio/recovery.ts）没有编译好的工具，靠它跳过明确幂等的内置工具；
+ * tool_* / mcp_* 要看资源配置或 MCP annotations，返回 undefined，由调用时编译出
+ * 的 `tc.idempotent` 决定。
+ */
+export function staticToolIdempotency(toolName: string): boolean | undefined {
+  if (IDEMPOTENT_BUILTINS.has(toolName)) return true;
+  if (NON_IDEMPOTENT_BUILTINS.has(toolName)) return false;
+  return undefined;
+}
+// 设计 A.2 的分类：读工具与按标题/按 id 覆盖写的记忆工具幂等；create_artifact 会
+// 重复建资产，run_skill_script / call_agent 的副作用不可知。
+const IDEMPOTENT_BUILTINS = new Set([
+  "load_skill",
+  "read_skill_file",
+  "search_memory",
+  "remember",
+  "update_memory",
+  "forget_memory",
+]);
+const NON_IDEMPOTENT_BUILTINS = new Set(["create_artifact", "run_skill_script", "call_agent"]);
+
+function markIdempotent(tc: StudioToolContext, toolName: string, value: boolean) {
+  (tc.idempotent ??= new Map()).set(toolName, value);
 }
 
 /** 与 runtime.ts:65 完全相同的包装，独立维护一份，见文件头注释。 */
@@ -468,6 +511,7 @@ export async function compileTools(
     tc.labels.set("load_skill", "加载 Agent Skill");
     // 旧架构里 load_skill 根本不调 perform()，天然不需要审批（见任务交底表格）。
     tc.approvalPolicy.set("load_skill", () => false);
+    markIdempotent(tc, "load_skill", staticToolIdempotency("load_skill")!);
     const loadSkill: AgentHarnessTool<
       StudioToolContext,
       typeof loadSkillParams,
@@ -513,6 +557,7 @@ export async function compileTools(
 
     tc.labels.set("read_skill_file", "读取技能资源");
     tc.approvalPolicy.set("read_skill_file", () => false);
+    markIdempotent(tc, "read_skill_file", staticToolIdempotency("read_skill_file")!);
     const readSkillFile: AgentHarnessTool<
       StudioToolContext,
       typeof readSkillFileParams,
@@ -564,6 +609,7 @@ export async function compileTools(
     tc.labels.set("search_memory", "检索记忆");
     // 四个记忆工具同理：旧架构里全部不调 perform()，天然不需要审批。
     tc.approvalPolicy.set("search_memory", () => false);
+    markIdempotent(tc, "search_memory", staticToolIdempotency("search_memory")!);
     const searchMemory: AgentHarnessTool<
       StudioToolContext,
       typeof searchMemoryParams,
@@ -601,8 +647,11 @@ export async function compileTools(
     tc.labels.set("update_memory", "更新记忆");
     tc.labels.set("forget_memory", "停用记忆");
     tc.approvalPolicy.set("remember", () => false);
+    markIdempotent(tc, "remember", staticToolIdempotency("remember")!);
     tc.approvalPolicy.set("update_memory", () => false);
+    markIdempotent(tc, "update_memory", staticToolIdempotency("update_memory")!);
     tc.approvalPolicy.set("forget_memory", () => false);
+    markIdempotent(tc, "forget_memory", staticToolIdempotency("forget_memory")!);
 
     // 幂等性说明（invocation.getMemo/setMemo 没有在这三个写工具里使用，理由写在
     // Task 8 报告里）：remember 按标题去重做 upsert、update_memory/forget_memory
@@ -757,6 +806,7 @@ export async function compileTools(
     // 用户已确认不需要审批。不登记的话会落到 toolNeedsApproval 的安全默认值 true
     // 上，变成每产出一个页面都要人工点一次确认。
     tc.approvalPolicy.set("create_artifact", () => false);
+    markIdempotent(tc, "create_artifact", staticToolIdempotency("create_artifact")!);
 
     const createArtifact: AgentHarnessTool<
       StudioToolContext,
@@ -826,6 +876,9 @@ export async function compileTools(
       async () =>
         ((await resource(tc.ctx, tid, "tool")) as Resource<ToolConfig>).data.approval,
     );
+    // builtin 是纯函数；HTTP 按约定只把 GET 当作幂等（远端是否真的幂等无从核实）。
+    // 编译期快照即可：execute() 里配置一变（updatedAt 不同）就拒绝执行。
+    markIdempotent(tc, name, r.data.type === "builtin" || r.data.method === "GET");
     tools.push({
       name,
       label: r.name,
@@ -919,6 +972,7 @@ export async function compileTools(
     // 见任务交底表格）。不登记的话会落到 toolNeedsApproval 的安全默认值 true 上，
     // 变成每次委派子 Agent 都要人工点确认——是一次实质性的行为倒退。
     tc.approvalPolicy.set("call_agent", () => false);
+    markIdempotent(tc, "call_agent", staticToolIdempotency("call_agent")!);
     const callAgent: AgentHarnessTool<
       StudioToolContext,
       typeof callAgentParams,
@@ -1048,6 +1102,7 @@ export async function compileTools(
             activated: new Map(),
             labels: new Map(),
             approvalPolicy: new Map(),
+            idempotent: new Map(),
             depth: toolContext.depth + 1,
             chain: [...toolContext.chain, target.id],
             // 限制 B：这里曾写死 []，子 Agent 静默失去全部 MCP 工具。与顶层
@@ -1360,6 +1415,7 @@ export async function compileTools(
   if (sandboxSettings.sandboxUrl && tc.skills.length) {
     tc.labels.set("run_skill_script", "执行技能脚本");
     tc.approvalPolicy.set("run_skill_script", () => true);
+    markIdempotent(tc, "run_skill_script", staticToolIdempotency("run_skill_script")!);
     const runSkillScript: AgentHarnessTool<
       StudioToolContext,
       typeof runSkillScriptParams,
@@ -1527,6 +1583,13 @@ export async function compileAllTools(
       tc.approvalPolicy.set(
         name,
         async () => (await resource(tc.ctx, mid, "mcp")).data.approval,
+      );
+      // MCP 工具的幂等性只能信远端自己的声明（tools/list 的 annotations）；
+      // 两个提示都没有就按非幂等处理。
+      markIdempotent(
+        tc,
+        name,
+        !!(mt.annotations?.readOnlyHint || mt.annotations?.idempotentHint),
       );
 
       tools.push({

@@ -297,6 +297,9 @@ async function jsonlMessages(
   );
   return entries
     .filter((e: any) => e.type === "message")
+    // role:"custom" 且 display:false 的消息只给模型看（例如崩溃收尾追加的中断说明，
+    // server/studio/recovery.ts 的 appendRetryNotice），不出现在对话里。
+    .filter((e: any) => !(e.message?.role === "custom" && e.message?.display === false))
     .map((e: any) => {
       // Task 17e 修复：e.timestamp 是这条 Entry 写入 JSONL 那一刻的时间戳（Core
       // 的 appendToBranch() 用不带参数的 idGenerator.next() 生成，见

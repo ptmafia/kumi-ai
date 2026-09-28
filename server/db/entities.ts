@@ -11,6 +11,7 @@ export const BIG_TEXT_COLUMNS: ReadonlyArray<readonly [string, string]> = [
   ["actions", "result"],
   ["resource_versions", "data"],
   ["resources", "data"],
+  ["interrupted_effects", "args"],
 ];
 
 // bigint 在 TypeORM 里映射到 JS 时是 string，不是 number（官方文档明确）。本仓库的
@@ -38,6 +39,9 @@ export type OAuthStateRow = { state: string; workspaceId: string; resourceId: st
 export type AuditRow = { seq: number; id: string; workspaceId: string; userId: string; action: string; target: string; detail: string; createdAt: number };
 export type ResourceVersionRow = { id: string; resourceId: string; workspaceId: string; version: number; name: string; data: string; createdAt: number; createdBy: string };
 export type IdempotencyRow = { key: string; workspaceId: string; runId: string; sessionId: string; createdAt: number };
+/** 崩溃中断、外部结果未知的工具调用（限制 A 的 A-2）。announcedRunId：已在哪次新运行
+ * 上向前端补发过提示；acknowledgedAt：人已就"要不要再执行一次"做过决定。 */
+export type InterruptedEffectRow = { id: string; workspaceId: string; sessionId: string; staleRunId: string; toolCallId: string; tool: string; label: string | null; argsHash: string; args: string; createdAt: number; announcedRunId: string | null; acknowledgedAt: number | null };
 
 // 各 EntitySchema 由 buildEntities 内部构造后赋给这些导出，供 store.ts 取 Repository。
 export let Users: EntitySchema<UserRow>;
@@ -55,6 +59,7 @@ export let OAuthStates: EntitySchema<OAuthStateRow>;
 export let Audit: EntitySchema<AuditRow>;
 export let ResourceVersions: EntitySchema<ResourceVersionRow>;
 export let Idempotency: EntitySchema<IdempotencyRow>;
+export let InterruptedEffects: EntitySchema<InterruptedEffectRow>;
 
 /**
  * 一份实体定义，三方言共用。dialect 参数只用来给大 JSON 列选 `longtext`（spec §4.3），
@@ -307,6 +312,27 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     },
   });
 
+  // 列定义与 migrations/1758000002000-InterruptedEffects.ts 必须一致，改列时两处同改。
+  InterruptedEffects = new EntitySchema<InterruptedEffectRow>({
+    name: "interrupted_effects",
+    columns: {
+      id: key({ primary: true }),
+      workspaceId: key({ nullable: false }),
+      sessionId: key({ nullable: false }),
+      staleRunId: key({ nullable: false }),
+      toolCallId: key({ nullable: false }),
+      tool: key({ nullable: false }),
+      label: text({ nullable: true }),
+      argsHash: key({ nullable: false }),
+      args: big({ nullable: false }),
+      createdAt: ms({ nullable: false }),
+      announcedRunId: key({ nullable: true }),
+      acknowledgedAt: ms({ nullable: true }),
+    },
+    indices: [{ name: "idx_interrupted_effects_session", columns: ["sessionId"] }],
+  });
+
   return [Users, AuthSessions, Workspaces, Memberships, Resources, Sessions, Runs,
-    Messages, Events, Actions, ApiKeys, OAuthStates, Audit, ResourceVersions, Idempotency];
+    Messages, Events, Actions, ApiKeys, OAuthStates, Audit, ResourceVersions, Idempotency,
+    InterruptedEffects];
 }

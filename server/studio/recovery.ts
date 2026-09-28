@@ -26,10 +26,12 @@
 import { BACKGROUND_CONTEXT, type AgentLane } from "@earendil-works/pi-agent-core";
 import { In, IsNull, Not } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { Actions, Events, Runs, Sessions } from "../db/entities.ts";
-import { resource, transaction, now, type Context } from "../store";
+import { Actions, Events, InterruptedEffects, Runs, Sessions } from "../db/entities.ts";
+import { resource, transaction, now, sha, type Context } from "../store";
 import { emit, eventsFlushed } from "../runtime";
 import { createHarness } from "./harness";
+import { argsHashOf } from "./approval";
+import { staticToolIdempotency } from "./tools";
 import type { AgentConfig, Resource } from "../../shared/types";
 
 export type InterruptedTool = {
@@ -156,6 +158,8 @@ async function doSettle(
     if (!aborted.ok && aborted.error._tag !== "NoActiveOperation")
       throw new Error(`落定陈旧操作失败：${aborted.error._tag}`);
     if (aborted.ok) {
+      // lane 此刻空闲（abort 已落定），在下一次 prompt 之前给模型留一条说明。
+      await appendRetryNotice(lane, sessionId, interrupted);
       droppedQueued = aborted.value.steer.length + aborted.value.followUp.length;
       if (droppedQueued)
         console.warn(
@@ -210,7 +214,9 @@ async function doSettle(
     );
     // 与启动清理同一套语义：运行 → interrupted；等审批的动作 → expired（未执行），
     // 已批准/执行中的动作 → unknown（可能已经生效）。
+    const effects = await effectRowsToInsert(ctx, sessionId, interrupted);
     await transaction(async () => {
+      if (effects.length) await repo(InterruptedEffects).insert(effects);
       await repo(Runs).update(
         { id: runRow.id, status: In(RUNNING_STATUSES) },
         { status: "interrupted", finishedAt: now() },
@@ -245,13 +251,144 @@ async function doSettle(
     });
     await eventsFlushed(runRow.id);
   } else {
-    await repo(Sessions).update(
-      { id: sessionId, workspaceId: ctx.workspaceId },
-      { needsResume: false },
-    );
+    // 没有 runs 行（生产里不会发生：陈旧 operationId 就是 runs.id）也照样记下中断
+    // 调用——守卫只看会话、工具与参数，不依赖 runs 行。
+    const effects = await effectRowsToInsert(ctx, sessionId, interrupted);
+    await transaction(async () => {
+      if (effects.length) await repo(InterruptedEffects).insert(effects);
+      await repo(Sessions).update(
+        { id: sessionId, workspaceId: ctx.workspaceId },
+        { needsResume: false },
+      );
+    });
   }
 
   return { settled, staleRunId, interrupted, droppedQueued };
+}
+
+/** 需要留作守卫依据的中断调用：明确幂等的内置工具（load_skill、search_memory、
+ * 记忆写入工具等）重调无害，不记；tool_* / mcp_* 这里不知道配置与 annotations，一律
+ * 记下，由调用时的 before_tool 守卫按编译出的 tc.idempotent 决定是否拦。 */
+function guardedInterruptions(interrupted: InterruptedTool[]): InterruptedTool[] {
+  return interrupted.filter((t) => staticToolIdempotency(t.toolName) !== true);
+}
+
+/**
+ * 在 tx() 之外先算好要插入的 interrupted_effects 行（tx 体内只能有数据库调用）。
+ * id 由陈旧 runId + toolCallId 决定：同一次中断即便被收尾两次也只记一行——已存在
+ * 的行这里先滤掉，不靠主键冲突兜底。
+ */
+async function effectRowsToInsert(
+  ctx: Context,
+  sessionId: string,
+  interrupted: InterruptedTool[],
+) {
+  const at = now();
+  const rows = guardedInterruptions(interrupted).map((t) => ({
+    id: "ie_" + sha(t.staleRunId + ":" + t.toolCallId).slice(0, 40),
+    workspaceId: ctx.workspaceId,
+    sessionId,
+    staleRunId: t.staleRunId,
+    toolCallId: t.toolCallId,
+    tool: t.toolName,
+    label: t.label ?? null,
+    argsHash: argsHashOf(t.args),
+    args: JSON.stringify(t.args ?? {}),
+    createdAt: at,
+    announcedRunId: null,
+    acknowledgedAt: null,
+  }));
+  if (!rows.length) return rows;
+  const existing = await repo(InterruptedEffects).find({
+    where: { id: In(rows.map((r) => r.id)) },
+    select: { id: true },
+  });
+  const seen = new Set(existing.map((r) => r.id));
+  return rows.filter((r) => !seen.has(r.id));
+}
+
+/**
+ * 给模型留一条说明（限制 A 的 A-2）：abort 落定后 lane 空闲，`lane.appendMessage`
+ * 在空闲时直接提交（pi-agent-core lane.js:1487-1520，state.operation === null 分支）。
+ * 用 role:"custom"、display:false 的消息：Core 的 convertToLlm（harness/messages.js
+ * :57-73）把它转成一条 user 消息送给模型；会话详情接口与事件映射按 display:false
+ * 不展示它。框架合成的中断结果只说"外部结果未知"，这里明确告诉模型不要自动重试。
+ *
+ * 尽力而为：写不进去只记日志，不影响收尾本身——before_tool 守卫才是真正的防线。
+ */
+async function appendRetryNotice(
+  lane: AgentLane,
+  sessionId: string,
+  interrupted: InterruptedTool[],
+) {
+  const guarded = guardedInterruptions(interrupted);
+  if (!guarded.length) return;
+  // label 此时还没从事件里补上，用工具名（模型认识的正是工具名）。
+  const names = [...new Set(guarded.map((t) => t.toolName))].map((x) => `「${x}」`).join("、");
+  const text =
+    `[系统说明] 上一次运行在执行工具${names}时服务中断，这些调用的结果未知` +
+    "（可能已经生效，也可能没有）。不要自动重试它们；如果需要再次执行，先向用户说明情况并征得确认。";
+  try {
+    await lane.appendMessage(
+      {
+        role: "custom",
+        customType: RETRY_NOTICE_TYPE,
+        content: text,
+        display: false,
+        timestamp: Date.now(),
+      },
+      BACKGROUND_CONTEXT,
+    );
+  } catch (e) {
+    console.warn(
+      `[recovery] 会话 ${sessionId} 追加中断说明失败（守卫仍然生效）：` +
+        (e instanceof Error ? e.message : String(e)),
+    );
+  }
+}
+
+/** 中断说明消息的 customType（便于在 JSONL 里辨认）。是否展示只看 display:false，
+ * 见 server/api.ts 的 jsonlMessages 与 server/studio/events.ts 的 entry_added。 */
+export const RETRY_NOTICE_TYPE = "studio.interrupted_notice";
+
+/**
+ * 新运行开始时调用（driveStudioRun，陈旧操作落定之后）：把这个会话里还没向任何
+ * 运行补发过的中断记录认领到 runId 名下，并在 runId 上发一条 interrupted_effects。
+ *
+ * 为什么要补发：收尾时的 interrupted_effects 挂在陈旧 runId 上，而前端只跟随当前
+ * 运行的事件流——启动收尾时甚至还没有新运行。用 announcedRunId 认领保证每条记录
+ * 只在崩溃后的第一次运行上提示一次（启动收尾与懒收尾两条路径都覆盖）。
+ */
+export async function announceInterruptedEffects(
+  ctx: Context,
+  sessionId: string,
+  runId: string,
+): Promise<void> {
+  const claimed = await repo(InterruptedEffects).update(
+    { workspaceId: ctx.workspaceId, sessionId, announcedRunId: IsNull() },
+    { announcedRunId: runId },
+  );
+  if (!claimed.affected) return;
+  const rows = await repo(InterruptedEffects).find({
+    where: { workspaceId: ctx.workspaceId, sessionId, announcedRunId: runId },
+    select: { tool: true, label: true, toolCallId: true, staleRunId: true, createdAt: true },
+    order: { createdAt: "ASC" },
+  });
+  if (!rows.length) return;
+  const labels = [...new Set(rows.map((r) => r.label ?? r.tool))].map((x) => `「${x}」`).join("、");
+  emit(ctx, runId, "interrupted_effects", {
+    staleRunId: rows[0].staleRunId,
+    interrupted: rows.map((r) => ({
+      toolName: r.tool,
+      label: r.label ?? r.tool,
+      toolCallId: r.toolCallId,
+    })),
+    notExecuted: [],
+    droppedQueued: 0,
+    message:
+      `上次运行执行${labels}时服务中断，结果未知。` +
+      "如果这次又要以同样的参数执行，会先请你确认。",
+  });
 }
 
 function describeInterruption(

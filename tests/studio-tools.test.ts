@@ -1068,6 +1068,27 @@ test("http 类型工具：GET 请求把参数编码进查询串，不带请求�
   assert.match(lastToolHttpRequest!.url, /[?&]q=world(&|$)/);
 });
 
+test("限制 A-2：自定义工具的幂等性分类——builtin 与 HTTP GET 幂等，HTTP POST/PUT/PATCH/DELETE 非幂等", async () => {
+  const { toolIsIdempotent } = await import("../server/studio/tools");
+  const cases: [Record<string, unknown>, boolean][] = [
+    [{ method: "GET" }, true],
+    [{ method: "POST" }, false],
+    [{ method: "PUT" }, false],
+    [{ method: "PATCH" }, false],
+    [{ method: "DELETE" }, false],
+  ];
+  const resources: { id: string }[] = [];
+  for (const [o] of cases) resources.push(await makeHttpToolResource(o));
+  const builtin = await makeBuiltinToolResource("calculator");
+  const agent = await makeToolAgent([...resources.map((r) => r.id), builtin.id]);
+  const tc = await makeChainToolContext(agent, [agent.id], 0, { skills: [] });
+  await compileTools(tc);
+  cases.forEach(([o, want], i) =>
+    assert.equal(toolIsIdempotent(tc, "tool_" + resources[i].id.slice(-12)), want, String(o.method)),
+  );
+  assert.equal(toolIsIdempotent(tc, "tool_" + builtin.id.slice(-12)), true, "builtin");
+});
+
 test("http 类型工具：响应不是合法 JSON 时原样返回文本，不报错", async () => {
   toolHttpResponseMode = "not-json";
   const toolRes = await makeHttpToolResource();

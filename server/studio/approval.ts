@@ -63,8 +63,9 @@
 // 历史坑：INSERT INTO actions(...) 必须写显式列名（曾经用 VALUES(?,?,...) 省略列
 // 名，给表加列后导致全部工具执行中断）。
 
+import { In, IsNull } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { Actions, Runs } from "../db/entities.ts";
+import { Actions, InterruptedEffects, Runs } from "../db/entities.ts";
 import {
   resource,
   sha,
@@ -79,14 +80,16 @@ import { rootRunOf } from "./run-tree";
 import type { AgentConfig, Resource as ResourceRecord } from "../../shared/types";
 import type { HookHandler } from "@earendil-works/pi-agent-core";
 
-export type ApprovalVerdict = { approved: boolean; reason: string };
+/** human：这个决定来自人（decideApproval），而不是超时或运行终止时的强制拒绝。
+ * 只有人的决定才算"确认过"一条中断记录（限制 A 的 A-2）。 */
+export type ApprovalVerdict = { approved: boolean; reason: string; human?: boolean };
 
 /** 可以直接传给 `harness.hooks.on("before_tool", registration.handler)` 的注册体。 */
 export type HookRegistration = {
   handler: HookHandler<"before_tool">;
 };
 
-function stableStringify(x: unknown): string {
+export function stableStringify(x: unknown): string {
   return JSON.stringify(x, (_, v) =>
     v && typeof v === "object" && !Array.isArray(v)
       ? Object.fromEntries(
@@ -106,6 +109,44 @@ export function computeActionId(
   args: unknown,
 ): string {
   return "act_" + sha(runId + toolName + stableStringify(args)).slice(0, 40);
+}
+
+/** 工具参数的稳定哈希：收尾时记下的中断调用与之后的重调按它比对（限制 A 的 A-2）。
+ * 键顺序不同的同一组参数得到同一个哈希。 */
+export function argsHashOf(args: unknown): string {
+  return sha(stableStringify(args ?? {}));
+}
+
+/**
+ * 中断重试守卫的配置（限制 A 的 A-2）。createHarness 总是传；直接构造钩子的旧调用
+ * 点不传，行为与守卫加入前完全一致。
+ *   - sessionId：这次运行所在会话，中断记录按会话匹配。
+ *   - isIdempotent：工具是否幂等（server/studio/tools.ts 的 toolIsIdempotent），
+ *     幂等工具重调无害，不经守卫。
+ */
+export type RetryGuard = {
+  sessionId: string;
+  isIdempotent: (toolName: string) => boolean;
+};
+
+/** 同一会话里、同一工具、同样参数、还没被人确认过的中断记录（最新的在前）。 */
+async function unacknowledgedInterruptions(
+  ctx: Context,
+  sessionId: string,
+  toolName: string,
+  args: unknown,
+) {
+  return repo(InterruptedEffects).find({
+    where: {
+      workspaceId: ctx.workspaceId,
+      sessionId,
+      tool: toolName,
+      argsHash: argsHashOf(args),
+      acknowledgedAt: IsNull(),
+    },
+    select: { id: true, createdAt: true, staleRunId: true },
+    order: { createdAt: "DESC" },
+  });
 }
 
 /** 等待中的审批：actionId -> 决策 resolver。全局一张 Map 就够，因为 actionId 本身
@@ -248,14 +289,25 @@ export function createApprovalHook(
   agent: ResourceRecord<AgentConfig>,
   needsApproval: ApprovalPolicy = () => true,
   labelFor: ToolLabelFor = (toolName) => toolName,
+  retryGuard?: RetryGuard,
 ): HookRegistration {
   const handler: HookHandler<"before_tool"> = async (event) => {
     const name = event.toolName;
-    // 完全放行分支必须排在最前面，早于下面的权限复核：这类工具（目前是
+    // 限制 A 的 A-2：中断重试守卫排在"完全放行"之前。上一次运行执行这个非幂等
+    // 工具时服务中断、结果未知，模型现在用同样的参数再调一次——不管这个工具本来
+    // 要不要审批、在不在 autoApprove 白名单里，都先问人。新运行的 runId 不同，
+    // 幂等键（computeActionId、X-Idempotency-Key、executionId）也就不同，远端去不
+    // 了重，这里是唯一能拦住的地方。
+    const retryOf =
+      retryGuard && !retryGuard.isIdempotent(name)
+        ? await unacknowledgedInterruptions(ctx, retryGuard.sessionId, name, event.args)
+        : [];
+    const isRetry = retryOf.length > 0;
+    // 完全放行分支必须排在权限复核之前：这类工具（目前是
     // load_skill/read_skill_file/四个记忆工具）在旧架构里根本不经过 perform()，
     // 它们自己的 execute() 里有独立的权限检查（server/studio/tools.ts 的 check()
     // 及其变体），这里不重复做一次，也不产生任何 actions/事件副作用。
-    if (!(await needsApproval(name))) return undefined;
+    if (!isRetry && !(await needsApproval(name))) return undefined;
 
     // 与 server/studio/tools.ts 的 check() 用同一个模式（也与 server/api.ts:126-128
     // 的 SSE 长连接循环一致）：API Key 上下文没有 memberships 行，访问权在 key 解析
@@ -319,7 +371,9 @@ export function createApprovalHook(
       // 可见，登记与上面的 findOneBy 之间没有 await。
       register();
     } else {
-      const autoApproved = (cfg.autoApprove || []).includes(name);
+      // 中断重试不走白名单：白名单表达的是"这个工具平时不用问"，不是"结果未知时
+      // 再执行一遍也不用问"。
+      const autoApproved = !isRetry && (cfg.autoApprove || []).includes(name);
       if (!autoApproved) register();
       try {
         await repo(Actions).insert({
@@ -370,6 +424,14 @@ export function createApprovalHook(
         tool: name,
         agentId: agent.id,
         args,
+        // 前端据此在审批卡片上写明"上次执行结果未知"。
+        ...(isRetry
+          ? {
+              reason: "retry_after_interrupt",
+              interruptedAt: retryOf[0].createdAt,
+              staleRunId: retryOf[0].staleRunId,
+            }
+          : {}),
       };
       emit(ctx, rid, "approval_required", required);
       const root = rootRunOf(rid);
@@ -391,6 +453,14 @@ export function createApprovalHook(
       unregister();
     }
     await repo(Runs).update({ id: rid }, { status: "running" });
+
+    // 人做过决定（批准或拒绝）才算确认过这条中断记录；超时、运行终止的强制拒绝
+    // 不算，下次同样的重调仍要问。
+    if (isRetry && verdict.human)
+      await repo(InterruptedEffects).update(
+        { id: In(retryOf.map((e) => e.id)), acknowledgedAt: IsNull() },
+        { acknowledgedAt: now() },
+      );
 
     if (!verdict.approved) {
       await repo(Actions).update(
@@ -464,7 +534,7 @@ export async function decideApproval(
   } finally {
     deciding.delete(actionId);
   }
-  resolve({ approved, reason: reason || "" });
+  resolve({ approved, reason: reason || "", human: true });
   emit(ctx, a!.runId, "approval_decided", { actionId, approved, reason });
   // 与 approval_required 对称：顶层也要收到，前端才会把这条待批项移除。
   const root = rootRunOf(a!.runId);

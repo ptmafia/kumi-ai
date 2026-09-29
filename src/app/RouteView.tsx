@@ -1,15 +1,14 @@
 import type { ReactNode } from "react";
 import type { Bootstrap } from "../../shared/types";
 import Settings from "@/components/Settings";
-import { Artifacts } from "@/components/Resources";
 import { ConnectionsPage } from "@/features/connections/ConnectionsPage";
 import { ConversationPage } from "@/features/conversation/ConversationPage";
 import { AgentEditorPage } from "@/features/agents/editor/AgentEditorPage";
 import { AgentListPage } from "@/features/agents/list/AgentListPage";
 import { AssetDetailPage } from "@/features/assets/AssetDetailPage";
+import { AssetsPage } from "@/features/assets/AssetsPage";
 import { HomePage } from "@/features/home/HomePage";
 import { SessionsPage } from "@/features/sessions/SessionsPage";
-import { legacyNavigate } from "./useRoute";
 import type { Route } from "./routes";
 
 /**
@@ -23,8 +22,7 @@ export function LegacyPage({ children }: { children: ReactNode }) {
 const legacy = (page: ReactNode) => <LegacyPage>{page}</LegacyPage>;
 
 /**
- * M0：新路由 → 旧页面组件。M1–M3 会逐个替换成新页面。
- * 旧页面的 navigate(view, id) 通过 legacyNavigate 适配到新路由。
+ * 路由 → 页面。M3 逐个换成新页面，只剩工作空间设置还是旧页面（Task 8 换掉）。
  */
 export function RouteView({
   route,
@@ -36,7 +34,6 @@ export function RouteView({
   refresh: () => Promise<void>;
 }) {
   const ws = data.workspace.id;
-  const common = { data, refresh, navigate: legacyNavigate };
   switch (route.name) {
     case "home":
       return <HomePage key={ws} data={data} agentId={route.agentId} refresh={refresh} />;
@@ -51,7 +48,7 @@ export function RouteView({
     case "connections":
       return <ConnectionsPage key={ws} tab={route.tab} data={data} refresh={refresh} />;
     case "assets":
-      return legacy(<Artifacts {...common} />);
+      return <AssetsPage data={data} />;
     case "asset":
       return <AssetDetailPage key={route.assetId} assetId={route.assetId} data={data} refresh={refresh} />;
     case "settings":

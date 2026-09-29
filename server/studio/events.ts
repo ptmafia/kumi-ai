@@ -54,6 +54,54 @@ function messageText(m: any): string {
 }
 
 /**
+ * 限制 F：哪些事件意味着当前 assistant 文本块已经结束或被打断，需要把 text_delta
+ * 保留缓冲里剩下的文本发出去。显式白名单，未知事件类型一律不冲（对照
+ * pi-agent-core harness/agent-harness.d.ts 的 HarnessEventPayload 与 pi-ai
+ * types.d.ts 的 AssistantMessageEvent 逐个核过）：
+ * - message_update 的子类型：text_start / text_end（文本块边界）、thinking_start /
+ *   thinking_end、toolcall_start / toolcall_end（同一消息里转入别的内容块）、done /
+ *   error（流结束）。text_delta 本身、thinking_delta / toolcall_delta 不冲。
+ * - message_start / message_end：消息边界。entry_added 只在追加的是消息时（assistant
+ *   消息落盘紧跟 message_end，保证 text_delta 排在 message_saved 之前）。
+ * - tool_start：工具开始执行，文本必然已结束。
+ * - turn_end / run_end / run_suspend / operation_abort：轮次或运行结束、挂起、中止。
+ * - retry_scheduled / retry_start、compaction_start、navigation_start：模型流被放弃
+ *   或会话被改写之前。
+ * 不冲：queue_update（steer/followUp/nextRun/cancelQueued）、config_update、
+ * value_update、usage、fault、handler_error、lane_created、run_start / run_resume、
+ * turn_start、tool_update / tool_end、retry_end、compaction_end、navigation_end，
+ * 以及以后新增的任何类型。退订时另外冲一次，兜住所有剩余。
+ */
+const FLUSH_ON_EVENT = new Set([
+  "message_start",
+  "message_end",
+  "tool_start",
+  "turn_end",
+  "run_end",
+  "run_suspend",
+  "operation_abort",
+  "retry_scheduled",
+  "retry_start",
+  "compaction_start",
+  "navigation_start",
+]);
+const FLUSH_ON_MESSAGE_UPDATE = new Set([
+  "text_start",
+  "text_end",
+  "thinking_start",
+  "thinking_end",
+  "toolcall_start",
+  "toolcall_end",
+  "done",
+  "error",
+]);
+export function endsTextBlock(event: { type: string; [k: string]: any }): boolean {
+  if (event.type === "message_update") return FLUSH_ON_MESSAGE_UPDATE.has(event.event?.type);
+  if (event.type === "entry_added") return event.entry?.type === "message";
+  return FLUSH_ON_EVENT.has(event.type);
+}
+
+/**
  * 订阅一条 lane 的增量事件，把 Harness 的事件转成现有前端认识的 SSE 事件（通过
  * emit() 写进 events 表，与 server/runtime.ts 现有的写法完全一致）。
  *
@@ -101,10 +149,10 @@ export async function subscribeLaneEvents(
   const watch = await lane.watch(BACKGROUND_CONTEXT);
 
   watch.start((event: HarnessEvent) => {
-    // 文本块结束或任何别的事件到来之前，先把缓冲里剩下的文本发出去——保证
-    // text_delta 全部排在 message_saved / tool_started 等之前，不丢不乱序。
-    if (event.type !== "message_update" || event.event.type !== "text_delta")
-      deltas.flush();
+    // 只在真正结束 / 打断当前文本块的事件上把缓冲剩余部分发出去（白名单，见
+    // endsTextBlock）。queue_update（插话）、config_update、value_update、usage 这类
+    // 来自独立异步命令的事件可能夹在流式输出中间，冲掉缓冲会把正在输出的密钥劈开。
+    if (endsTextBlock(event)) deltas.flush();
     switch (event.type) {
       case "turn_start": {
         turnCounter++;

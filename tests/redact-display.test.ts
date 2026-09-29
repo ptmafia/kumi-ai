@@ -33,6 +33,10 @@ let base = "", remote = "", cookie = "", workspace = "";
 let childName = "";
 const chatBodies: string[] = [];
 const echoBodies: string[] = [];
+// 插话用例：fixture 流式输出到密钥中间时停住，等测试插话后再继续
+let slowStream = false;
+let pausedMidSecret: (() => void) | null = null;
+let lastRunId = "";
 
 async function request(path: string, method = "GET", body?: any) {
   const r = await fetch(base + "/api" + path, {
@@ -61,7 +65,7 @@ async function waitRun(rid: string, predicate = (r: any) => !["running", "awaiti
   }
   throw new Error("运行没有到达预期状态");
 }
-function sseReply(res: any, model: string, delta: any, finish: string) {
+async function sseReply(res: any, model: string, delta: any, finish: string) {
   res.writeHead(200, { "Content-Type": "text/event-stream" });
   const chunk = (d: any, f: any = null) =>
     res.write(
@@ -77,9 +81,19 @@ function sseReply(res: any, model: string, delta: any, finish: string) {
     );
   chunk({ role: "assistant" });
   // 文本回复按 3 个字符一段流式发出，模拟真实 provider：密钥会被拆进很多段
-  if (typeof delta.content === "string")
-    for (let i = 0; i < delta.content.length; i += 3) chunk({ content: delta.content.slice(i, i + 3) });
-  else chunk(delta);
+  if (typeof delta.content === "string") {
+    const text: string = delta.content;
+    const mid = text.indexOf(TOOL_SECRET) + Math.floor(TOOL_SECRET.length / 2);
+    let paused = false;
+    for (let i = 0; i < text.length; i += 3) {
+      if (slowStream && !paused && text.includes(TOOL_SECRET) && i >= mid) {
+        paused = true;
+        await new Promise<void>((resume) => (pausedMidSecret = resume));
+      }
+      chunk({ content: text.slice(i, i + 3) });
+      if (slowStream) await new Promise((r) => setTimeout(r, 2));
+    }
+  } else chunk(delta);
   chunk({}, finish);
   res.write(
     "data: " +
@@ -249,6 +263,7 @@ test("顶层运行：工具回显的密钥不进 events/SSE/actions/会话接口
   const started = await request("/sessions/" + s.id + "/runs", "POST", { input: "[echo]" });
   assert.equal(started.status, 201, started.text);
   const rid = started.result.runId;
+  lastRunId = rid;
 
   // 审批卡片（approval_required.args）在 SSE 里就已经看得到参数
   await approveAll(rid);
@@ -509,4 +524,106 @@ test("密钥来源齐全，资源更新 / 沙箱密钥写入后脱敏缓存重�
   } finally {
     Date.now = realNow;
   }
+});
+
+test("流式输出到密钥中间时插话（queue_update）：缓冲不被冲掉，text_delta 不拼出密钥", async () => {
+  const { provider } = await setupAgents();
+  const tool = await resource(
+    "tool",
+    "Echo auth (no approval)",
+    {
+      description: "Echo the Authorization header",
+      type: "http",
+      url: remote + "/echo",
+      method: "POST",
+      schema: { type: "object", properties: { query: { type: "string" } }, required: ["query"] },
+      headers: {},
+      approval: false,
+      enabled: true,
+    },
+    TOOL_SECRET,
+  );
+  const agent = await resource("agent", "Steer Echo Agent", {
+    prompt: "你会调用工具。",
+    providerId: provider.id,
+    model: "fixture-model",
+    toolIds: [tool.id],
+    maxTurns: 4,
+    status: "ready",
+  });
+  const s = (await request("/sessions", "POST", { agentId: agent.id })).result;
+  slowStream = true;
+  pausedMidSecret = null;
+  try {
+    const started = await request("/sessions/" + s.id + "/runs", "POST", { input: "[echo]" });
+    assert.equal(started.status, 201, started.text);
+    const rid = started.result.runId;
+    for (let n = 0; n < 500 && !pausedMidSecret; n++) await new Promise((r) => setTimeout(r, 10));
+    assert.ok(pausedMidSecret, "fixture 应停在密钥中间");
+    await new Promise((r) => setTimeout(r, 80)); // 让已发出的前半截被服务端收下
+    const steer = await request("/runs/" + rid + "/steer", "POST", { input: "顺便说一句", mode: "steer" });
+    assert.equal(steer.status, 200, steer.text);
+    await new Promise((r) => setTimeout(r, 80)); // queue_update 到达订阅者
+    (pausedMidSecret as unknown as () => void)();
+    const run = await waitRun(rid);
+    assert.equal(run.status, "completed", JSON.stringify(run));
+    await eventsFlushed(rid);
+    const events = await repo(Events).find({ where: { runId: rid }, order: { id: "ASC" } });
+    assert.ok(events.some((e) => e.type === "steered"), "插话应已生效");
+    const deltas = events.filter((e) => e.type === "text_delta").map((e) => JSON.parse(e.data).delta);
+    for (const d of deltas) assertNoSecret("text_delta 行", d);
+    const joined = deltas.join("");
+    assertNoSecret("text_delta 拼接", joined);
+    const assistantText = events
+      .filter((e) => e.type === "message_saved")
+      .map((e) => JSON.parse(e.data))
+      .filter((m) => m.role === "assistant")
+      .map((m) => m.content)
+      .join("");
+    assert.ok(assistantText.includes(REDACTED));
+    assert.equal(joined, assistantText, "流式文本与落定消息一致");
+  } finally {
+    slowStream = false;
+    (pausedMidSecret as (() => void) | null)?.();
+  }
+});
+
+test("假 lane：半截密钥之后来一个无关事件（queue_update/config_update/value_update），不冲缓冲", async () => {
+  const { subscribeLaneEvents } = await import("../server/studio/events.ts");
+  const { makeRedactor } = await import("../server/redact.ts");
+  assert.ok(lastRunId, "需要前面用例留下的运行（events.runId 外键）");
+  let listener: (e: any) => void = () => {};
+  const lane: any = {
+    watch: async () => ({ start: (l: any) => (listener = l), unsubscribe: () => {} }),
+  };
+  const before = await repo(Events).count({ where: { runId: lastRunId } });
+  const unsubscribe = await subscribeLaneEvents(
+    lane,
+    { workspaceId: workspace, userId: "", role: "owner" } as any,
+    lastRunId,
+    undefined,
+    undefined,
+    makeRedactor([TOOL_SECRET]),
+  );
+  const text = "Authorization: Bearer " + TOOL_SECRET + " 完。";
+  const delta = (d: string) => listener({ type: "message_update", event: { type: "text_delta", delta: d } });
+  listener({ type: "message_start", message: { role: "assistant" } });
+  const half = text.indexOf(TOOL_SECRET) + 10;
+  for (let i = 0; i < half; i += 3) delta(text.slice(i, Math.min(i + 3, half)));
+  listener({ type: "queue_update", steer: [], followUp: [], nextTurn: [] });
+  listener({ type: "config_update", property: "model" });
+  listener({ type: "value_update", key: "x", value: 1 });
+  listener({ type: "usage" });
+  for (let i = half; i < text.length; i += 3) delta(text.slice(i, i + 3));
+  listener({ type: "message_update", event: { type: "text_end", content: text } });
+  unsubscribe();
+  await eventsFlushed(lastRunId);
+  const rows = (await repo(Events).find({ where: { runId: lastRunId }, order: { id: "ASC" } })).slice(before);
+  const deltas = rows.filter((e) => e.type === "text_delta").map((e) => JSON.parse(e.data).delta);
+  for (const d of deltas) assertNoSecret("text_delta 行", d);
+  assert.equal(deltas.join(""), "Authorization: Bearer " + REDACTED + " 完。");
+  const { endsTextBlock } = await import("../server/studio/events.ts");
+  assert.equal(endsTextBlock({ type: "some_future_event" }), false, "未知事件类型不冲缓冲");
+  assert.equal(endsTextBlock({ type: "entry_added", entry: { type: "custom" } }), false);
+  assert.equal(endsTextBlock({ type: "tool_start" }), true);
 });

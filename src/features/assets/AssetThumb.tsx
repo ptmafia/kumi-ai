@@ -14,7 +14,10 @@ export function AssetThumb({ title, content }: { title: string; content: string 
   useEffect(() => {
     const el = box.current;
     if (!el) return;
-    const io = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), { rootMargin: "200px" });
+    // rootMargin 只加在 root 的矩形上：root 要是真正裁切缩略图的滚动容器（AssetsPage 标了 data-thumb-root），
+    // 否则默认的视口加上 200px 传不到中间那层 overflow 容器，"前后留 200px"就不生效（预检 M7）
+    const root = el.closest<HTMLElement>("[data-thumb-root]");
+    const io = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), { root, rootMargin: "200px" });
     const ro = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
     io.observe(el);
     ro.observe(el);

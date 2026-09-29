@@ -22,7 +22,7 @@ export function AssetsPage({ data }: { data: Bootstrap }) {
   const list = filterAssets(assets, source, query, data.resources);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+    <div data-thumb-root className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       <PageHeader
         title="资产库"
         description="Agent 在会话里产出的 HTML 页面。"

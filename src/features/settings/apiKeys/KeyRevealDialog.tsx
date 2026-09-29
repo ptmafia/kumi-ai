@@ -27,6 +27,7 @@ export function KeyRevealDialog({ secret, onClose }: { secret: string; onClose: 
   });
   const copy = async () => {
     if (await copyText(secret)) {
+      setManual(false); // 之前失败时留下的"请手动复制"说明，复制成功后不再显示
       toast.success("已复制到剪贴板");
       return;
     }

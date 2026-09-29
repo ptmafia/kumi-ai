@@ -21,6 +21,7 @@ import { REMOVED_DEBUG_TEXT, debugStatusOf, type DebugStatus } from "../debug";
  * 审批与"以后自动允许"、重新连接、资产识别。这里只做布局，与 ConversationPage 是同一套部件的另一种排法。
  * "保存并发送"：先保存，保存成功才用 c.send 发出；校验没过或保存失败时，输入留在输入框里。
  * Agent 在别处被删了（removed）：对话照常显示，输入框只读（修复 F3）。
+ * 页头正在保存（saving）：本来能发送的输入框进入"发送中"（终审 Minor 5）；运行中的停止 / 插话不受影响。
  */
 export function DebugConversation({
   sessionId,
@@ -28,6 +29,7 @@ export function DebugConversation({
   refresh,
   needsSave,
   removed,
+  saving,
   saveFirst,
   onStatus,
   onNewRun,
@@ -39,6 +41,8 @@ export function DebugConversation({
   needsSave: boolean;
   /** 这个 Agent 已在别处被删除：不能再发送 */
   removed: boolean;
+  /** 页头正在保存 */
+  saving: boolean;
   saveFirst: () => Promise<Resource<AgentConfig> | null>;
   onStatus: (s: DebugStatus) => void;
   /** 这个会话里开始了一次新的运行（发送、重试）：DebugPanel 据此清掉"下一条消息起生效"的提示 */
@@ -124,7 +128,7 @@ export function DebugConversation({
         {canEdit && live.approvals.length > 0 && !approvalInView && <ApprovalBanner count={live.approvals.length} scrollRoot={scrollEl} />}
         <Composer
           {...c.composer}
-          mode={removed ? "readonly" : savingConfig ? "sending" : c.composer.mode}
+          mode={removed ? "readonly" : savingConfig || (saving && c.composer.mode === "idle") ? "sending" : c.composer.mode}
           placeholder={live.running ? c.composer.placeholder : "发送测试消息…"}
           readonlyText={removed ? REMOVED_DEBUG_TEXT : c.composer.readonlyText}
           sendLabel={needsSave ? "保存并发送" : undefined}

@@ -5,12 +5,12 @@ import type { AgentConfig, Bootstrap, Resource } from "../../../../shared/types"
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
-import { setLeaveGuard } from "@/app/leaveGuard";
 import { canEdit as canEditRole } from "@/app/permissions";
+import { toHash } from "@/app/routes";
 import { go, replaceRoute } from "@/app/useRoute";
 import { cn } from "@/lib/utils";
 import { useAgentActions } from "../agentActions";
-import { EMPTY_DEBUG, setDebugHandoff, takeDebugHandoff, unsavedBarState, type DebugStatus } from "../debug";
+import { EMPTY_DEBUG, handoffDraft, peekEditorHandoff, setEditorHandoff, takeEditorHandoff, unsavedBarState, type DebugStatus } from "../debug";
 import { deleteBlockedReason } from "../listModel";
 import { FIELD_LABEL, type DraftKey } from "../model";
 import { activeSection, fieldBaseKey, fieldDomId, sectionDomId, sectionLabel, type SectionId } from "../sections";
@@ -21,9 +21,18 @@ import { useOverwriteConfirm } from "./EditorDialogs";
 import { EditorHeader } from "./EditorHeader";
 import { HistoryDrawer } from "./HistoryDrawer";
 import { MemorySection, RuntimeSection } from "./RuntimeSections";
+import { landingAfterCreate } from "./saveFlow";
 import { SectionNav } from "./SectionNav";
 import { UnsavedBar } from "./UnsavedBar";
 import { useAgentForm, type SectionProps } from "./useAgentForm";
+import { useLeaveConfirm } from "./useLeaveConfirm";
+
+const NEW_AGENT_HASH = toHash({ name: "agent", agentId: "new" });
+type Created = { saved: Resource<AgentConfig>; send: string | null };
+
+/** 新建保存成功、但用户已经离开了这一页：只提示，给一个回去的入口（终审 I1） */
+const announceCreated = (saved: Resource<AgentConfig>) =>
+  toast.success("Agent 已保存", { action: { label: "打开", onClick: () => go({ name: "agent", agentId: saved.id }) } });
 
 const motion = (): ScrollBehavior => (window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
 
@@ -46,11 +55,19 @@ function focusField(field: string) {
 export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; agentId: string; refresh: () => Promise<void> }) {
   const isNew = agentId === "new";
   const canEdit = canEditRole(data.workspace.role);
-  const original = data.resources.find((r) => r.id === agentId && r.kind === "agent") as Resource<AgentConfig> | undefined;
+  // 新建保存后交接过来的内容（裁定 M2-12，终审 Minor 1、2）：渲染时先读一份给表单和调试框做初始值，下面的 effect 再取走
+  const [handoff] = useState(() => peekEditorHandoff(agentId));
+  const [mountData] = useState(data);
+  const found = data.resources.find((r) => r.id === agentId && r.kind === "agent") as Resource<AgentConfig> | undefined;
+  // 保存后的 bootstrap 刷新失败了（终审 Minor 2）：拿到新的 bootstrap 之前先用保存结果，不显示"Agent 不存在"
+  const original = found ?? (data === mountData ? handoff?.saved : undefined);
   // 打开时还在、之后从 bootstrap 里消失：在别处被删了。保留表单内容，但不能再保存
   const everLoaded = useRef(!!original);
   if (original) everLoaded.current = true;
   const removed = !isNew && !original && everLoaded.current;
+  // 页头的"上次保存"：在别处被删之后仍显示最后一次已知的时间
+  const lastSavedAt = useRef<number | null>(null);
+  if (original) lastSavedAt.current = original.updatedAt;
   const scrollRef = useRef<HTMLDivElement>(null);
   // F5（Minor）：点锚点触发的平滑滚动进行中，onScroll 也会按当前（还没滚到位的）位置反复重算高亮，
   // 把 jump() 刚设的高亮又改掉；越靠底部的分区越容易在滚动过程中提前满足"已到底部"，被错误地改成最后一个分区。
@@ -59,12 +76,19 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
   const unlockJump = useRef<() => void>(() => {});
   const [active, setActive] = useState<SectionId>("basic");
   const overwrite = useOverwriteConfirm();
-  const form = useAgentForm({ original, isNew, resources: data.resources, refresh, askOverwrite: overwrite.ask, onInvalid: focusField });
-  // 离开拦截（spec §9.4）：路由跳转、切换工作空间、退出登录走 leaveGuard；关闭或刷新标签页走 beforeunload
+  const form = useAgentForm({
+    original,
+    isNew,
+    resources: data.resources,
+    refresh,
+    askOverwrite: overwrite.ask,
+    onInvalid: focusField,
+    initialDraft: (base) => handoffDraft(base, handoff),
+  });
   const blocking = canEdit && form.dirty && !removed;
-  const blockingRef = useRef(blocking);
-  blockingRef.current = blocking;
-  const [pendingLeave, setPendingLeave] = useState<(() => void) | null>(null);
+  // 离开确认框开着时新建保存成功了：等用户选完再决定换到新地址还是只提示（终审 I1）
+  const deferredCreate = useRef<Created | null>(null);
+  const mounted = useRef(false);
   const [discarding, setDiscarding] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [debugStatus, setDebugStatus] = useState<DebugStatus>(EMPTY_DEBUG);
@@ -72,43 +96,64 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
   // 新建 Agent 时在调试栏发送的那条输入（裁定 M2-12）：在编辑器页取用，这个组件每次都会挂载（包括"Agent 不存在"），
   // 交接总会被取走、不会残留到之后打开时再被发出（修复 F6）。页面进了"Agent 不存在"就直接丢弃。
   // 放在 effect 里 take：StrictMode 下 effect 会跑两次，只有第一次拿得到
-  const [handoffInput, setHandoffInput] = useState<string | null>(null);
+  const [handoffSend, setHandoffSend] = useState<string | null>(null);
   useEffect(() => {
-    const input = takeDebugHandoff(agentId);
-    if (input && original) setHandoffInput(input);
+    const h = takeEditorHandoff(agentId);
+    if (h?.send && original) setHandoffSend(h.send);
+    // 用的是交接来的保存结果（保存后的刷新失败了）：补一次刷新（终审 Minor 2）
+    if (h?.saved && !found) void refresh().catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 只在挂载时取一次
   }, []);
-  useEffect(() => setLeaveGuard({ isBlocking: () => blockingRef.current, ask: (leave) => setPendingLeave(() => leave) }), []);
   useEffect(() => {
-    if (!blocking) return;
-    const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = "";
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
     };
-    window.addEventListener("beforeunload", onBeforeUnload);
-    return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, [blocking]);
+  }, []);
   const actions = useAgentActions({
     data,
     refresh,
     onDeleted: () => {
-      blockingRef.current = false;
+      leaveGuard.release();
       go({ name: "agents" });
     },
   });
 
+  const landing = (leaving: boolean) =>
+    landingAfterCreate({ mounted: mounted.current, onNewPage: location.hash === NEW_AGENT_HASH, leavePending: leaving });
+  /** 新建保存成功后的收尾（终审 I1、Minor 1）：用户还在这一页才换到新地址，并把没保存 / 没发送的内容交给新实例 */
+  const landCreated = (c: Created) => {
+    if (landing(false) === "announce") return void announceCreated(c.saved);
+    // 调试栏里的"保存并发送"：编辑器会以新 id 重新挂载，这条输入交给新实例接着发（裁定 M2-12）
+    setEditorHandoff(c.saved.id, { saved: c.saved, send: c.send ?? undefined, debugDraft: debugHandle.current?.draft(), formDraft: form.current() });
+    toast.success("Agent 已保存");
+    // replaceRoute 经 hash 守卫的 bypass 放行，不走离开拦截（useRoute.ts）
+    replaceRoute({ name: "agent", agentId: c.saved.id });
+  };
+  const title = form.draft.name.trim() || (isNew ? "新建 Agent" : "未命名 Agent");
+  const leaveGuard = useLeaveConfirm({
+    title,
+    blocking,
+    form,
+    // 留下：等着的新建收尾照常换到新地址；离开：改成只提示
+    onDecided: (leaving) => {
+      const c = deferredCreate.current;
+      deferredCreate.current = null;
+      if (c) (leaving ? announceCreated(c.saved) : landCreated(c));
+    },
+  });
   const saveAgent = async (debugInput?: string | null): Promise<Resource<AgentConfig> | null> => {
-    const saved = await form.save();
-    if (saved && isNew) {
-      // 调试栏里的"保存并发送"：编辑器会以新 id 重新挂载，这条输入交给新实例接着发（裁定 M2-12）
-      if (debugInput) setDebugHandoff(saved.id, debugInput);
-      // replaceRoute 经 hash 守卫的 bypass 放行，不走离开拦截（useRoute.ts），这里不用再手动清 blockingRef
-      replaceRoute({ name: "agent", agentId: saved.id });
+    const r = await form.save();
+    if (!r.ok) return null;
+    if (isNew) {
+      const created = { saved: r.saved, send: debugInput ?? null };
+      if (landing(leaveGuard.isAsking()) === "wait") deferredCreate.current = created;
+      else landCreated(created);
       return null;
     }
     // 调试运行中保存的：调试栏头提示"配置已更新，下一条消息起生效"（裁定 M2-10）
-    if (saved) debugHandle.current?.noteSaved();
-    return saved;
+    debugHandle.current?.noteSaved();
+    return r.saved;
   };
   const bar = unsavedBarState({ dirty: blocking, debug: debugStatus });
   // 「保存并重试」（裁定 M2-11）：保存成功后新开一个调试会话，重发上一条调试输入
@@ -183,7 +228,6 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
       </div>
     );
 
-  const title = d.name.trim() || (isNew ? "新建 Agent" : "未命名 Agent");
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <EditorHeader
@@ -192,7 +236,7 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
         status={d.status}
         isNew={isNew}
         canEdit={canEdit}
-        savedAt={original?.updatedAt ?? null}
+        savedAt={lastSavedAt.current}
         saving={form.saving}
         saveDisabledReason={removed ? "这个 Agent 已被删除，无法保存" : form.canSave ? null : "没有需要保存的更改"}
         onBack={() => go({ name: "agents" })}
@@ -234,10 +278,12 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
           <aside aria-label="调试对话" className="flex min-w-0 flex-1 flex-col border-l border-border-soft bg-surface-2">
             <DebugPanel
               data={data}
-              handoff={handoffInput}
+              handoff={handoffSend}
+              initialDraft={handoff?.debugDraft}
               agent={original}
               removed={removed}
               dirty={isNew || form.dirty}
+              saving={form.saving}
               refresh={refresh}
               saveFirst={saveAgent}
               onStatus={setDebugStatus}
@@ -269,19 +315,7 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
           }}
         />
       )}
-      <ConfirmDialog
-        open={!!pendingLeave}
-        onClose={() => setPendingLeave(null)}
-        title="放弃未保存的更改？"
-        description={`对「${title}」的修改还没有保存，离开后会丢失。`}
-        confirmLabel="放弃更改"
-        onConfirm={async () => {
-          const leave = pendingLeave;
-          blockingRef.current = false;
-          form.discard();
-          leave?.();
-        }}
-      />
+      {leaveGuard.dialog}
       <ConfirmDialog
         open={discarding}
         onClose={() => setDiscarding(false)}

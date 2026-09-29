@@ -38,10 +38,10 @@ export function WorkspaceMenu({ data, refresh }: { data: Bootstrap; refresh: () 
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
 
-  /** 编辑器有未保存的更改时，先确认再切换（spec §9.4） */
+  /** 编辑器有未保存的更改时，先确认再切换（spec §9.4）。把 Promise 交回去：切换失败时编辑器的一次性放行随之作废（终审 Minor 4） */
   const switchTo = (id: string) => {
     if (id === data.workspace.id) return;
-    requestLeave(() => void doSwitch(id));
+    requestLeave(() => doSwitch(id));
   };
   const doSwitch = async (id: string) => {
     const prev = workspaceId;
@@ -127,7 +127,7 @@ export function WorkspaceMenu({ data, refresh }: { data: Bootstrap; refresh: () 
             className="flex flex-col gap-4"
             onSubmit={(e) => {
               e.preventDefault();
-              requestLeave(() => void createWorkspace());
+              requestLeave(() => createWorkspace());
             }}
           >
             <Input value={name} onChange={(e) => setName(e.target.value)} required maxLength={60} placeholder="工作空间名称" aria-label="工作空间名称" autoFocus />

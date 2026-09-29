@@ -43,7 +43,7 @@ export function UserMenu({ user, onSignedOut }: { user: Bootstrap["user"]; onSig
           <span>{user.email}</span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <DropdownMenuItem variant="destructive" onSelect={() => requestLeave(() => void signOut())}>
+        <DropdownMenuItem variant="destructive" onSelect={() => requestLeave(() => signOut())}>
           <LogOut />
           退出登录
         </DropdownMenuItem>

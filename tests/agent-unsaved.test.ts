@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { createLeaveGuards } from "../src/app/leaveGuard.ts";
+import { createLeaveGuards, createLeavePass } from "../src/app/leaveGuard.ts";
 import { createHashGuard } from "../src/app/useRoute.ts";
 import { UnsavedBar } from "../src/features/agents/editor/UnsavedBar.tsx";
 
@@ -59,8 +59,41 @@ test("接入点（Review Focus 1）：go、hashchange、切换 / 新建工作空
   // 这里只静态确认 useRoute() 真的把 isLeaveBlocked/requestLeave 接给了它
   assert.match(route, /isBlocked:\s*isLeaveBlocked/, "hashchange 的守卫要接到 isLeaveBlocked");
   assert.match(route, /request:\s*requestLeave/, "hashchange 的守卫要接到 requestLeave");
-  assert.equal((read("src/app/WorkspaceMenu.tsx").match(/requestLeave\(/g) ?? []).length, 2, "切换和新建工作空间两处");
-  assert.match(read("src/app/UserMenu.tsx"), /requestLeave\(\(\) => void signOut\(\)\)/);
+  const ws = read("src/app/WorkspaceMenu.tsx");
+  assert.equal((ws.match(/requestLeave\(/g) ?? []).length, 2, "切换和新建工作空间两处");
+  // 终审 Minor 4：离开动作把 Promise 交回去，失败时页面的一次性放行随之作废（不能写成 () => void doSwitch(id)）
+  assert.match(ws, /requestLeave\(\(\) => doSwitch\(id\)\)/);
+  assert.match(ws, /requestLeave\(\(\) => createWorkspace\(\)\)/);
+  assert.match(read("src/app/UserMenu.tsx"), /requestLeave\(\(\) => signOut\(\)\)/);
+});
+
+test("createLeavePass（终审 Minor 4）：确认离开后只放行紧接着的那一次检查，不需要先丢草稿", () => {
+  const g = createLeaveGuards();
+  const pass = createLeavePass();
+  const dirty = true; // 草稿一直在：确认离开时不再先 discard()
+  let asked = null as (() => void) | null;
+  g.set({ isBlocking: () => !pass.consume() && dirty, ask: (leave) => (asked = leave) });
+  let hops = 0;
+  // 路由跳转：leave() 只是改地址，真正的放行发生在随后那次 hashchange 的检查里
+  g.request(() => {
+    hops++;
+    assert.equal(g.isBlocked(), false, "确认后的那次 hashchange 检查放行");
+  });
+  assert.equal(hops, 0);
+  pass.leave(asked!);
+  assert.equal(hops, 1);
+  assert.equal(g.isBlocked(), true, "放行只用一次：之后的离开照样要确认");
+});
+
+test("createLeavePass（终审 Minor 4）：离开动作是异步的（切换工作空间、退出登录）且失败了——草稿还在，放行作废、拦截恢复", async () => {
+  const pass = createLeavePass();
+  let fail!: () => void;
+  const switching = new Promise<void>((r) => (fail = r)); // doSwitch 自己 catch 了错误、只 toast，所以是 resolve
+  pass.leave(() => switching);
+  fail();
+  await switching;
+  await Promise.resolve();
+  assert.equal(pass.consume(), false, "动作结束后放行作废：用户留在原页，下一次离开要重新确认");
 });
 
 /** 修复第 1 轮 F1/F2/F3：把 hashchange 拦截的纯逻辑抽成 createHashGuard，脱离 window/history 做行为测试。 */

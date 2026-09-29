@@ -5,7 +5,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { saveAgentFlow, type SaveFlowDeps, type SaveFlowState } from "../src/features/agents/editor/saveFlow.ts";
+import { landingAfterCreate, leaveAfterSave, saveAgentFlow, type SaveFlowDeps, type SaveFlowState } from "../src/features/agents/editor/saveFlow.ts";
 import { draftFromConfig, draftFromResource, type AgentDraft, type DraftKey } from "../src/features/agents/model.ts";
 
 const config = { prompt: "你是助手", description: "原来的描述", toolIds: ["tool_1"] };
@@ -247,4 +247,20 @@ test("saveAgentFlow：点保存时校验就没过——滚到第一个出错的�
   assert.deepEqual(await h.run(), { ok: false, reason: "invalid" });
   assert.deepEqual(h.invalid, ["name"]);
   assert.deepEqual(h.log, []);
+});
+
+test("leaveAfterSave（终审 I1）：保存进行中确认离开、选了「保存完成后离开」——保存成功才离开；失败就留下；保存期间又改了内容就改问要不要放弃", () => {
+  const saved = { ok: true, saved: agent(300) } as const;
+  assert.equal(leaveAfterSave(saved, false), "leave");
+  assert.equal(leaveAfterSave(saved, true), "confirmDiscard");
+  assert.equal(leaveAfterSave({ ok: false, reason: "failed" }, true), "stay");
+  assert.equal(leaveAfterSave({ ok: false, reason: "cancelled" }, true), "stay");
+  assert.equal(leaveAfterSave({ ok: false, reason: "invalid" }, false), "stay");
+});
+
+test("landingAfterCreate（终审 I1）：新建保存成功后，还在 #/agents/new 才换到新地址并交接；离开确认框开着就等用户选；已经离开就只提示", () => {
+  assert.equal(landingAfterCreate({ mounted: true, onNewPage: true, leavePending: false }), "open");
+  assert.equal(landingAfterCreate({ mounted: true, onNewPage: true, leavePending: true }), "wait");
+  assert.equal(landingAfterCreate({ mounted: true, onNewPage: false, leavePending: false }), "announce");
+  assert.equal(landingAfterCreate({ mounted: false, onNewPage: true, leavePending: false }), "announce");
 });

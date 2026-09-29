@@ -18,6 +18,8 @@ export type DebugHandle = {
   retry: (saved: Resource<AgentConfig>) => Promise<void>;
   /** 编辑器每次保存成功后调用：调试运行中保存的，栏头提示"下一条消息起生效"（裁定 M2-10） */
   noteSaved: () => void;
+  /** 空状态输入框这一刻的内容：新建保存后交给新实例（终审 Minor 1） */
+  draft: () => string;
 };
 
 /**
@@ -30,15 +32,19 @@ export type DebugHandle = {
  * - savedDuringRun：调试运行中保存过就为真，下一次运行开始或「重新开始」时清零；不做配置指纹（裁定 M2-10）。
  * - "以后自动允许"：useConversation 写白名单后会 refresh()，编辑器的三方合并把新的 autoApprove 并进表单，
  *   不算冲突、不提示（裁定 M2-25），这里不用做任何事。
- * - 新建 Agent 时在调试栏发送的那条输入（裁定 M2-12）：编辑器页取走交接（修复 F6），经 handoff 传进来，这里接着发。
+ * - 新建 Agent 时在调试栏发送的那条输入（裁定 M2-12）：编辑器页取走交接（修复 F6），经 handoff 传进来，这里接着发；
+ *   调试框里没发送的内容经 initialDraft 带过来（终审 Minor 1）。
+ * - 页头正在保存（saving）：输入框进入"发送中"，和页头的保存状态一致，不会点了发送却没反应（终审 Minor 5）。
  * - Agent 在别处被删了（removed）：输入框只读并写明原因；已经挂着的调试会话照常显示，但不能再发送（修复 F3）。
  */
 export function DebugPanel({
   data,
   handoff,
+  initialDraft,
   agent,
   removed,
   dirty,
+  saving,
   refresh,
   saveFirst,
   onStatus,
@@ -47,11 +53,15 @@ export function DebugPanel({
   data: Bootstrap;
   /** 新建保存后交给这个页面接着发的调试输入（AgentEditorPage 取用）；没有时为 null */
   handoff: string | null;
+  /** 输入框的初始内容（新建保存前调试框里的内容） */
+  initialDraft?: string;
   /** 已保存的 Agent；新建且还没保存时为空 */
   agent: Resource<AgentConfig> | undefined;
   /** 这个 Agent 已在别处被删除 */
   removed: boolean;
   dirty: boolean;
+  /** 页头正在保存 */
+  saving: boolean;
   refresh: () => Promise<void>;
   /** 先保存再调试。debugInput 是新建时要交给新页面的那条输入 */
   saveFirst: (debugInput: string | null) => Promise<Resource<AgentConfig> | null>;
@@ -59,7 +69,9 @@ export function DebugPanel({
   handleRef: RefObject<DebugHandle | null>;
 }) {
   const [sessionId, setSessionId] = useState<string | null>(null);
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(initialDraft ?? "");
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
   const [starting, setStarting] = useState(false);
   const [conv, setConv] = useState<DebugStatus>(EMPTY_DEBUG);
   const [savedDuringRun, setSavedDuringRun] = useState(false);
@@ -97,12 +109,13 @@ export function DebugPanel({
       noteSaved: () => {
         if (statusRef.current.running) setSavedDuringRun(true);
       },
+      draft: () => draftRef.current,
     };
   });
-  // 接着发交接过来的输入。先放回输入框：建会话失败时输入还在，用户可以再点一次发送
+  // 接着发交接过来的输入。输入框里要有它（initialDraft 通常已经带着）：建会话失败时输入还在，用户可以再点一次发送
   useEffect(() => {
     if (!handoff) return;
-    setDraft(handoff);
+    setDraft((v) => (v.trim() ? v : handoff));
     void start(handoff);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- handoff 在一次挂载里只会从 null 变成非空一次
   }, [handoff]);
@@ -140,6 +153,7 @@ export function DebugPanel({
           refresh={refresh}
           needsSave={needsSave}
           removed={removed}
+          saving={saving}
           saveFirst={() => saveFirst(null)}
           onStatus={setConv}
           onNewRun={onNewRun}
@@ -171,7 +185,7 @@ export function DebugPanel({
         <Composer
           value={draft}
           onChange={setDraft}
-          mode={composerMode({ draft, running: false, sending: starting, archived: false, canEdit: !removed })}
+          mode={composerMode({ draft, running: false, sending: starting || saving, archived: false, canEdit: !removed })}
           placeholder="发送测试消息…"
           readonlyText={REMOVED_DEBUG_TEXT}
           sendLabel={needsSave ? "保存并发送" : undefined}

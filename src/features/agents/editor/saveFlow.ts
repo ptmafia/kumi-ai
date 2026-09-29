@@ -112,3 +112,25 @@ export async function saveAgentFlow(deps: SaveFlowDeps, s: SaveFlowState): Promi
     return { ok: false, reason: "failed" };
   }
 }
+
+/**
+ * 保存进行中确认离开、用户选了「保存完成后离开」（终审 I1），等这次保存结束后：
+ * 成功且没有新的未保存修改 → 离开；成功但保存期间又改了内容 → 改问"放弃未保存的更改？"，不能悄悄丢掉；
+ * 没保存成功 → 留下（失败原因保存时已经提示，校验没过时已经滚到出错的字段）。
+ */
+export function leaveAfterSave(outcome: SaveOutcome, stillDirty: boolean): "leave" | "stay" | "confirmDiscard" {
+  if (!outcome.ok) return "stay";
+  return stillDirty ? "confirmDiscard" : "leave";
+}
+
+/**
+ * 新建保存成功后怎么收尾（终审 I1）：
+ * - 用户还在 #/agents/new 这一页 → 换到 #/agents/<id> 并交接（"open"）；
+ * - 离开确认框正开着 → 等用户选完（"wait"）：留下就照常 open，离开就只提示；
+ * - 已经离开（页面卸载了，或地址已经不是 #/agents/new）→ 只提示"Agent 已保存"，带「打开」（"announce"），
+ *   不能把用户拉回来。
+ */
+export function landingAfterCreate(s: { mounted: boolean; onNewPage: boolean; leavePending: boolean }): "open" | "wait" | "announce" {
+  if (!s.mounted || !s.onNewPage) return "announce";
+  return s.leavePending ? "wait" : "open";
+}

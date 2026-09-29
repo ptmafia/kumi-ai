@@ -5,6 +5,7 @@
  *   就用 rebaseDraft 合并进来；两边都改了的字段记下来，保存时再问。合并改到了本地没改过的字段时提示一句
  *   "已载入别处保存的新版本"（只动了免审批白名单的不提示）。
  * - 保存的编排（保存前复查、改拉资源表、合并、冲突确认）在 ./saveFlow 里，依赖由这里注入（终审 I2）。
+ *   pending() / isSaving() 让页面的离开拦截知道有保存正在进行（终审 I1）。
  * - accounted（见下）记着这个表单自己已经处理过的 updatedAt，bootstrap 刷新带来同一个值时跳过合并——
  *   不依赖时钟单调，也不假设各处 refresh() 请求谁先谁后落地。
  * - 这个文件会 import @/api，不能在 node 测试里加载；纯逻辑在 ../model、../merge、./saveFlow 里测。
@@ -15,7 +16,7 @@ import { api, post, put } from "@/api";
 import type { AgentConfig, Bootstrap, Resource } from "../../../../shared/types";
 import { conflictLabels, rebaseDraft } from "../merge";
 import { draftFromResource, isDirty, newAgentDraft, validateAgent, visibleErrors, type AgentDraft, type DraftKey } from "../model";
-import { saveAgentFlow, worthAnnouncing } from "./saveFlow";
+import { saveAgentFlow, worthAnnouncing, type SaveOutcome } from "./saveFlow";
 
 export function useAgentForm({
   original,
@@ -24,6 +25,7 @@ export function useAgentForm({
   refresh,
   askOverwrite,
   onInvalid,
+  initialDraft,
 }: {
   original: Resource<AgentConfig> | undefined;
   isNew: boolean;
@@ -33,9 +35,11 @@ export function useAgentForm({
   askOverwrite: (keys: DraftKey[]) => Promise<boolean>;
   /** 校验没过：页面滚动并聚焦到这个字段 */
   onInvalid: (field: string) => void;
+  /** 初始草稿（新建保存后交接来的左栏内容，见 debug.ts 的 handoffDraft）；不传就是 base */
+  initialDraft?: (base: AgentDraft) => AgentDraft;
 }) {
   const [base, setBaseState] = useState<AgentDraft>(() => (original ? draftFromResource(original) : newAgentDraft()));
-  const [draft, setDraftState] = useState<AgentDraft>(base);
+  const [draft, setDraftState] = useState<AgentDraft>(() => initialDraft?.(base) ?? base);
   // base / draft 的同步镜像：保存编排在 await 之后要读"这一刻"的草稿（F2）。所有写入都经过下面两个 setter，镜像与 state 始终一致
   const baseRef = useRef(base);
   const draftRef = useRef(draft);
@@ -52,8 +56,8 @@ export function useAgentForm({
   const [touched, setTouched] = useState<ReadonlySet<string>>(() => new Set());
   const [submitted, setSubmitted] = useState(false);
   const [saving, setSaving] = useState(false);
-  // 同步的"保存中"：连点两次「保存」时第二次还等不到重新渲染
-  const savingRef = useRef(false);
+  // 进行中的这次保存（同步可读）：连点两次「保存」时第二次还等不到重新渲染；离开拦截要等它结束（终审 I1）
+  const inflight = useRef<Promise<SaveOutcome> | null>(null);
   // 这个表单已经处理过的 updatedAt（初始版本、保存前复查、保存成功、回滚都会记进来）。
   // bootstrapLoader 本身已经有"只有最新请求才生效"的闸门，不会把过期响应套用到 state 上；
   // 但保存前发现新版本时会 void refresh()（不等待），这次刷新拿到的 bootstrap 快照
@@ -85,42 +89,45 @@ export function useAgentForm({
   const set = <K extends DraftKey>(key: K, value: AgentDraft[K]) => setDraft({ ...draftRef.current, [key]: value });
   const touch = (field: string) => setTouched((t) => (t.has(field) ? t : new Set([...t, field])));
 
-  /** 保存成功返回服务端的新资源；校验没过、用户取消覆盖、请求失败都返回 null（失败时已经 toast）。 */
-  const save = async (): Promise<Resource<AgentConfig> | null> => {
-    if (savingRef.current || (!isNew && !original)) return null;
+  /** 校验没过、用户取消覆盖、请求失败都返回 ok: false（失败时已经 toast）。新建成功的提示由页面决定（要不要带「打开」）。 */
+  const save = (): Promise<SaveOutcome> => {
+    if (inflight.current) return Promise.resolve({ ok: false, reason: "busy" });
+    if (!isNew && !original) return Promise.resolve({ ok: false, reason: "invalid" });
     setSubmitted(true);
-    const r = await saveAgentFlow(
-      {
-        get: (id) => api<Resource<AgentConfig>>(`/resources/${id}`),
-        getResources: () => api<Resource[]>("/resources"),
-        put: (id, body) => put<Resource<AgentConfig>>(`/resources/${id}`, body),
-        post: (body) => post<Resource<AgentConfig>>("/resources", body),
-        refresh,
-        askOverwrite,
-        readDraft: () => draftRef.current,
-        update: (p) => {
-          if (p.base) setBase(p.base);
-          if (p.draft) setDraft(p.draft);
-          if (p.stamp !== undefined) setStamp(p.stamp);
-          if (p.conflicts) setConflicts(p.conflicts);
+    const run = async (): Promise<SaveOutcome> => {
+      const r = await saveAgentFlow(
+        {
+          get: (id) => api<Resource<AgentConfig>>(`/resources/${id}`),
+          getResources: () => api<Resource[]>("/resources"),
+          put: (id, body) => put<Resource<AgentConfig>>(`/resources/${id}`, body),
+          post: (body) => post<Resource<AgentConfig>>("/resources", body),
+          refresh,
+          askOverwrite,
+          readDraft: () => draftRef.current,
+          update: (p) => {
+            if (p.base) setBase(p.base);
+            if (p.draft) setDraft(p.draft);
+            if (p.stamp !== undefined) setStamp(p.stamp);
+            if (p.conflicts) setConflicts(p.conflicts);
+          },
+          account: (t) => void accounted.current.add(t),
+          begin: () => setSaving(true),
+          onInvalid,
+          notify: (kind, m) => void (kind === "info" ? toast.info(m) : toast.error(m)),
         },
-        account: (t) => void accounted.current.add(t),
-        begin: () => {
-          savingRef.current = true;
-          setSaving(true);
-        },
-        onInvalid,
-        notify: (kind, m) => void (kind === "info" ? toast.info(m) : toast.error(m)),
-      },
-      { original, base, draft, stamp, conflicts, resources },
-    );
-    savingRef.current = false;
-    setSaving(false);
-    if (!r.ok) return null;
-    setSubmitted(false);
-    setTouched(new Set());
-    toast.success("Agent 已保存");
-    return r.saved;
+        { original, base, draft, stamp, conflicts, resources },
+      );
+      setSaving(false);
+      if (r.ok) {
+        setSubmitted(false);
+        setTouched(new Set());
+        if (!isNew) toast.success("Agent 已保存");
+      }
+      return r;
+    };
+    const p = run().finally(() => (inflight.current = null));
+    inflight.current = p;
+    return p;
   };
 
   const discard = () => {
@@ -146,7 +153,33 @@ export function useAgentForm({
     setTouched(new Set());
   };
 
-  return { draft, dirty, canSave: isNew || dirty, errors, shown, saving, set, touch, save, discard, replaceDraft, resetTo };
+  // 下面四个只读 ref，页面在只注册一次的回调（离开拦截）里调用也拿得到最新值
+  /** 进行中的保存；没有时为 null */
+  const pending = () => inflight.current;
+  const isSaving = () => inflight.current !== null;
+  /** 这一刻的草稿（新建保存后交接给新实例） */
+  const current = () => draftRef.current;
+  /** 这一刻是否有未保存的更改（保存结束后、重新渲染之前也准确） */
+  const isDirtyNow = () => isDirty(baseRef.current, draftRef.current);
+
+  return {
+    draft,
+    dirty,
+    canSave: isNew || dirty,
+    errors,
+    shown,
+    saving,
+    set,
+    touch,
+    save,
+    discard,
+    replaceDraft,
+    resetTo,
+    pending,
+    isSaving,
+    current,
+    isDirtyNow,
+  };
 }
 
 export type AgentForm = ReturnType<typeof useAgentForm>;

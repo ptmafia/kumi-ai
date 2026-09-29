@@ -24,6 +24,7 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel = "确认删除",
+  cancelLabel = "取消",
   errorPrefix = "",
   successMessage,
   tone = "danger",
@@ -34,6 +35,8 @@ export function ConfirmDialog({
   title: string;
   description: ReactNode;
   confirmLabel?: string;
+  /** 取消按钮的文字（离开确认框在保存进行中时是「留下」） */
+  cancelLabel?: string;
   errorPrefix?: string;
   successMessage?: string;
   tone?: "danger" | "primary";
@@ -48,7 +51,7 @@ export function ConfirmDialog({
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={busy}>取消</AlertDialogCancel>
+          <AlertDialogCancel disabled={busy}>{cancelLabel}</AlertDialogCancel>
           <AlertDialogAction
             disabled={busy}
             className={buttonVariants({ variant: tone })}

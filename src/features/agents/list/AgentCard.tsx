@@ -1,0 +1,100 @@
+import { Copy, MoreHorizontal, PenLine, Trash2 } from "lucide-react";
+import { AgentAvatar } from "@/components/AgentAvatar";
+import { StatusPill } from "@/components/StatusPill";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import type { AgentResource } from "../listModel";
+
+/** 就绪 / 草稿（三重编码）。编辑器页头也用它。 */
+export function AgentStatusPill({ status }: { status?: string }) {
+  return status === "ready" ? (
+    <StatusPill tone="ok">就绪</StatusPill>
+  ) : (
+    <StatusPill tone="neutral" icon={PenLine}>
+      草稿
+    </StatusPill>
+  );
+}
+
+/** Agent 卡片（spec §8、mockup 06）：头像、衬线名称、状态、两行描述、元信息、开始对话 / 编辑、近 7 天运行。 */
+export function AgentCard({
+  agent,
+  meta,
+  runsText,
+  runsTitle,
+  canEdit,
+  deleteBlockedReason,
+  onStart,
+  onOpen,
+  onCopy,
+  onDelete,
+}: {
+  agent: AgentResource;
+  meta: string;
+  runsText: string;
+  runsTitle?: string;
+  canEdit: boolean;
+  deleteBlockedReason: string | null;
+  onStart: () => void;
+  onOpen: () => void;
+  onCopy: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <article className="flex min-w-0 flex-col gap-2 rounded-lg border border-border-soft bg-surface p-3.5">
+      <div className="flex items-center gap-2.5">
+        <AgentAvatar color={agent.data?.color} size="md" />
+        <div className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
+          <h3 className="m-0 w-full truncate font-serif text-heading font-semibold text-ink">{agent.name}</h3>
+          <AgentStatusPill status={agent.data?.status} />
+        </div>
+        {canEdit && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon-sm" aria-label={`Agent 操作 · ${agent.name}`}>
+                <MoreHorizontal />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-56">
+              <DropdownMenuItem onSelect={onCopy}>
+                <Copy />
+                复制
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" disabled={!!deleteBlockedReason} onSelect={onDelete}>
+                <Trash2 />
+                <span className="flex flex-col">
+                  <span>删除…</span>
+                  {deleteBlockedReason && <span className="text-caption text-ink-3">{deleteBlockedReason}</span>}
+                </span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+      </div>
+      <p className="m-0 line-clamp-2 min-h-9 text-caption text-ink-2">{agent.data?.description || "为这个 Agent 配置职责、技能与工具。"}</p>
+      <p className="m-0 truncate text-micro text-ink-3" title={meta}>
+        {meta}
+      </p>
+      <div className="mt-0.5 flex items-center gap-1.5 border-t border-divider pt-2.5">
+        {canEdit && (
+          <Button variant="secondary" size="sm" onClick={onStart}>
+            开始对话
+          </Button>
+        )}
+        <Button variant="ghost" size="sm" onClick={onOpen}>
+          {canEdit ? "编辑" : "查看配置"}
+        </Button>
+        <span className="ml-auto text-micro text-ink-3" title={runsTitle}>
+          {runsText}
+        </span>
+      </div>
+    </article>
+  );
+}

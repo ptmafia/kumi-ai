@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
 import type { Bootstrap } from "../../shared/types";
-import Dashboard from "@/components/Dashboard";
 import AgentEditor from "@/components/AgentEditor";
 import Settings from "@/components/Settings";
 import { Artifacts, Connections, Memories, Skills } from "@/components/Resources";
 import { ConversationPage } from "@/features/conversation/ConversationPage";
+import { AgentListPage } from "@/features/agents/list/AgentListPage";
 import { HomePage } from "@/features/home/HomePage";
 import { SessionsPage } from "@/features/sessions/SessionsPage";
 import { legacyNavigate } from "./useRoute";
@@ -45,7 +45,7 @@ export function RouteView({
     case "chat":
       return <ConversationPage key={route.sessionId} data={data} sessionId={route.sessionId} refresh={refresh} />;
     case "agents":
-      return legacy(<Dashboard data={data} navigate={legacyNavigate} run={start} />);
+      return <AgentListPage data={data} refresh={refresh} />;
     case "agent":
       return legacy(<AgentEditor key={route.agentId} {...common} agentId={route.agentId} run={start} />);
     case "connections":

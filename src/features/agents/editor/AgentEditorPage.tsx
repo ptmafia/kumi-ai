@@ -12,6 +12,7 @@ import { BasicSection, PromptSection } from "./BasicSections";
 import { ApprovalSection, CapabilitySection, SubAgentSection } from "./CapabilitySections";
 import { useOverwriteConfirm } from "./EditorDialogs";
 import { EditorHeader } from "./EditorHeader";
+import { MemorySection, RuntimeSection } from "./RuntimeSections";
 import { SectionNav } from "./SectionNav";
 import { useAgentForm, type SectionProps } from "./useAgentForm";
 
@@ -57,6 +58,8 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
     { id: "capabilities", count: d.skillIds.length + d.toolIds.length + d.mcpIds.length, node: <CapabilitySection {...props} /> },
     { id: "subagents", count: d.subAgentIds.length, node: <SubAgentSection {...props} /> },
     { id: "approvals", count: d.autoApprove.length, node: <ApprovalSection {...props} /> },
+    { id: "memory", node: <MemorySection {...props} /> },
+    { id: "runtime", node: <RuntimeSection {...props} /> },
   ];
 
   const onScroll = () => {

@@ -5,7 +5,7 @@ import { post } from "@/api";
 import type { AgentConfig, Bootstrap, Resource, Session } from "../../../shared/types";
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
-import { agentCapabilities, agentModelLabel } from "@/app/agentInfo";
+import { agentCapabilities, agentModelLabel, isDemoAgent } from "@/app/agentInfo";
 import { go } from "@/app/useRoute";
 import { Composer } from "@/features/conversation/Composer";
 import { setOutbox } from "@/features/conversation/outbox";
@@ -104,13 +104,13 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
                 className="rounded-lg border border-border-soft bg-surface px-3 py-2.5 text-left outline-none transition-colors duration-120 hover:bg-hover focus-visible:shadow-focus"
               >
                 <span className="line-clamp-2 text-ui text-ink-2">{s}</span>
-                <span className="mt-0.5 block text-caption text-ink-4">{agent.name} 的开场问题</span>
+                <span className="mt-0.5 block text-caption text-ink-4">{agent.name}的开场问题</span>
               </button>
             ))}
           </div>
         )}
       </div>
-      {agent?.data.providerId === "demo" && (
+      {agent && isDemoAgent(agent) && (
         <p className="absolute bottom-4 m-0 text-caption text-ink-4">
           演示模式 · 未连接真实模型。
           <a href="#/settings/models" className="text-accent-ink underline underline-offset-3">

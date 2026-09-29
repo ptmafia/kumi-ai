@@ -88,6 +88,10 @@ test("删除：有会话正在运行时禁用并说明原因；被当作子 Agen
     deleteAgentDescription(["总控"]),
     "它的专属记忆和全部会话也会被删除。此操作无法撤销。它还是「总控」的子 Agent，删除后那边保存时会自动去掉这个绑定。",
   );
+  assert.equal(
+    deleteAgentDescription(["总控", "周报"]),
+    "它的专属记忆和全部会话也会被删除。此操作无法撤销。它还是「总控」「周报」的子 Agent，删除后那边保存时会自动去掉这个绑定。",
+  );
 });
 
 const card = (canEdit: boolean, a = a1) =>

@@ -6,6 +6,7 @@ import type { AgentConfig, Bootstrap, Resource, Session } from "../../../shared/
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { agentCapabilities, agentModelLabel, isDemoAgent } from "@/app/agentInfo";
+import { canEdit as canEditRole } from "@/app/permissions";
 import { go } from "@/app/useRoute";
 import { Composer } from "@/features/conversation/Composer";
 import { setOutbox } from "@/features/conversation/outbox";
@@ -19,7 +20,7 @@ import { pickAgent, readLastAgent, writeLastAgent } from "./lastAgent";
  */
 export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?: string; refresh: () => Promise<void> }) {
   const ws = data.workspace.id;
-  const canEdit = data.workspace.role !== "viewer";
+  const canEdit = canEditRole(data.workspace.role);
   const agents = data.resources.filter((r) => r.kind === "agent") as Resource<AgentConfig>[];
   const [chosen, setChosen] = useState<string | undefined>(() => pickAgent(agents, { routeAgentId: agentId, lastAgentId: readLastAgent(ws) })?.id);
   const [draft, setDraft] = useState("");

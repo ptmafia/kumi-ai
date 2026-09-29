@@ -4,12 +4,11 @@ import type { Bootstrap } from "../../../shared/types";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
 import { SearchInput } from "@/components/SearchInput";
-import { StatusPill } from "@/components/StatusPill";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Segmented } from "@/components/ui/segmented";
-import { Spinner } from "@/components/ui/spinner";
 import { SessionActionItems, useSessionActions } from "@/app/sessionActions";
+import { SessionBadges } from "@/app/SessionBadges";
 import { sessionBadges } from "@/app/sessions";
 import { go } from "@/app/useRoute";
 import { formatTime } from "@/lib/format";
@@ -62,18 +61,9 @@ export function SessionsPage({ data, refresh }: { data: Bootstrap; refresh: () =
                   <button type="button" onClick={() => go({ name: "chat", sessionId: s.id })} className="flex min-w-0 flex-1 items-center gap-3 text-left outline-none focus-visible:shadow-focus">
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-1.5">
-                        {b.running && <Spinner label="运行中" className="size-3 text-ink-3" />}
-                        <span className="truncate text-ui font-medium text-ink">{s.name}</span>
-                        {b.awaitingApproval && (
-                          <StatusPill tone="warn" icon={null}>
-                            待审批
-                          </StatusPill>
-                        )}
-                        {b.debug && (
-                          <StatusPill tone="neutral" icon={null}>
-                            调试
-                          </StatusPill>
-                        )}
+                        <SessionBadges badges={b}>
+                          <span className="truncate text-ui font-medium text-ink">{s.name}</span>
+                        </SessionBadges>
                       </span>
                       <span className="block truncate text-caption text-ink-3">{agentName(s.agentId)}</span>
                     </span>

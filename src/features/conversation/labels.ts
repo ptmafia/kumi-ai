@@ -39,7 +39,7 @@ export function createLabeler(resources: Resource[], mcpNames: Map<string, strin
   };
 }
 
-export async function sha256Hex(s: string): Promise<string> {
+async function sha256Hex(s: string): Promise<string> {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
   return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
 }

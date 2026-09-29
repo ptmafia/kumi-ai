@@ -3,10 +3,9 @@ import { MoreHorizontal } from "lucide-react";
 import type { Bootstrap, Session } from "../../shared/types";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Spinner } from "@/components/ui/spinner";
-import { StatusPill } from "@/components/StatusPill";
 import { cn } from "@/lib/utils";
 import type { Role } from "./permissions";
+import { SessionBadges } from "./SessionBadges";
 import { SessionActionItems, useSessionActions } from "./sessionActions";
 import { groupSessionsByDate, sessionBadges, type SessionAction } from "./sessions";
 import { go } from "./useRoute";
@@ -82,18 +81,9 @@ function SessionRow({
         aria-current={active ? "page" : undefined}
         className="flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-md pr-1 pl-2.5 text-left outline-none focus-visible:shadow-focus"
       >
-        {badges.running && <Spinner label="运行中" className="size-3 text-ink-3" />}
-        <span className="min-w-0 flex-1 truncate">{session.name}</span>
-        {badges.awaitingApproval && (
-          <StatusPill tone="warn" icon={null} className="px-1.5 text-micro">
-            待审批
-          </StatusPill>
-        )}
-        {badges.debug && (
-          <StatusPill tone="neutral" icon={null} className="px-1.5 text-micro">
-            调试
-          </StatusPill>
-        )}
+        <SessionBadges badges={badges} dense>
+          <span className="min-w-0 flex-1 truncate">{session.name}</span>
+        </SessionBadges>
       </button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>

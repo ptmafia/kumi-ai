@@ -10,7 +10,7 @@ import type { Step, StepStatus } from "./types";
 const DOT = "inline-flex size-4 shrink-0 items-center justify-center rounded-full [&>svg]:size-2.5";
 const STATUS_TEXT: Record<StepStatus, string> = { running: "进行中", done: "完成", error: "失败", awaiting: "等待确认", stopped: "未完成" };
 
-export function StatusDot({ status }: { status: StepStatus }) {
+function StatusDot({ status }: { status: StepStatus }) {
   if (status === "running") return <Spinner label="进行中" className="size-4 shrink-0 text-ink-3" />;
   const cls = {
     done: "bg-ok-bg text-ok-fg",

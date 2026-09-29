@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
+import { requestLeave } from "./leaveGuard";
 import { ROLE_LABEL } from "./permissions";
 import { go } from "./useRoute";
 
@@ -37,8 +38,12 @@ export function WorkspaceMenu({ data, refresh }: { data: Bootstrap; refresh: () 
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const switchTo = async (id: string) => {
+  /** 编辑器有未保存的更改时，先确认再切换（spec §9.4） */
+  const switchTo = (id: string) => {
     if (id === data.workspace.id) return;
+    requestLeave(() => void doSwitch(id));
+  };
+  const doSwitch = async (id: string) => {
     const prev = workspaceId;
     setWorkspace(id);
     try {
@@ -48,6 +53,23 @@ export function WorkspaceMenu({ data, refresh }: { data: Bootstrap; refresh: () 
       // 切换失败时恢复原来的工作空间，否则之后的请求都会带着切换失败的那个 id
       setWorkspace(prev);
       toast.error(`切换工作空间失败：${(e as Error).message}，请重试或刷新页面。`);
+    }
+  };
+
+  const createWorkspace = async () => {
+    setBusy(true);
+    try {
+      const w = await post("/workspaces", { name });
+      setWorkspace(w.id);
+      await refresh();
+      go({ name: "home" });
+      setCreating(false);
+      setName("");
+      toast.success("工作空间已创建");
+    } catch (err) {
+      toast.error(`创建工作空间失败：${(err as Error).message}，请检查名称后重试。`);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -97,22 +119,9 @@ export function WorkspaceMenu({ data, refresh }: { data: Bootstrap; refresh: () 
           </DialogHeader>
           <form
             className="flex flex-col gap-4"
-            onSubmit={async (e) => {
+            onSubmit={(e) => {
               e.preventDefault();
-              setBusy(true);
-              try {
-                const w = await post("/workspaces", { name });
-                setWorkspace(w.id);
-                await refresh();
-                go({ name: "home" });
-                setCreating(false);
-                setName("");
-                toast.success("工作空间已创建");
-              } catch (err) {
-                toast.error(`创建工作空间失败：${(err as Error).message}，请检查名称后重试。`);
-              } finally {
-                setBusy(false);
-              }
+              requestLeave(() => void createWorkspace());
             }}
           >
             <Input value={name} onChange={(e) => setName(e.target.value)} required maxLength={60} placeholder="工作空间名称" aria-label="工作空间名称" autoFocus />

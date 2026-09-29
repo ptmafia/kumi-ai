@@ -10,8 +10,18 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { requestLeave } from "./leaveGuard";
 
 export function UserMenu({ user, onSignedOut }: { user: Bootstrap["user"]; onSignedOut: () => void }) {
+  const signOut = async () => {
+    try {
+      await post("/auth/logout");
+      onSignedOut();
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -33,17 +43,7 @@ export function UserMenu({ user, onSignedOut }: { user: Bootstrap["user"]; onSig
           <span>{user.email}</span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <DropdownMenuItem
-          variant="destructive"
-          onSelect={async () => {
-            try {
-              await post("/auth/logout");
-              onSignedOut();
-            } catch (e) {
-              toast.error((e as Error).message);
-            }
-          }}
-        >
+        <DropdownMenuItem variant="destructive" onSelect={() => requestLeave(() => void signOut())}>
           <LogOut />
           退出登录
         </DropdownMenuItem>

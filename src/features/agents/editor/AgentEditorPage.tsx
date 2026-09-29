@@ -1,9 +1,11 @@
-import { Fragment, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Bot, Eye, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import type { AgentConfig, Bootstrap, Resource } from "../../../../shared/types";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
+import { setLeaveGuard } from "@/app/leaveGuard";
 import { canEdit as canEditRole } from "@/app/permissions";
 import { go, replaceRoute } from "@/app/useRoute";
 import { useAgentActions } from "../agentActions";
@@ -16,6 +18,7 @@ import { useOverwriteConfirm } from "./EditorDialogs";
 import { EditorHeader } from "./EditorHeader";
 import { MemorySection, RuntimeSection } from "./RuntimeSections";
 import { SectionNav } from "./SectionNav";
+import { UnsavedBar } from "./UnsavedBar";
 import { useAgentForm, type SectionProps } from "./useAgentForm";
 
 const motion = (): ScrollBehavior => (window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
@@ -53,16 +56,43 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
   const [active, setActive] = useState<SectionId>("basic");
   const overwrite = useOverwriteConfirm();
   const form = useAgentForm({ original, isNew, resources: data.resources, refresh, askOverwrite: overwrite.ask, onInvalid: focusField });
-  const actions = useAgentActions({ data, refresh, onDeleted: () => go({ name: "agents" }) });
+  // 离开拦截（spec §9.4）：路由跳转、切换工作空间、退出登录走 leaveGuard；关闭或刷新标签页走 beforeunload
+  const blocking = canEdit && form.dirty && !removed;
+  const blockingRef = useRef(blocking);
+  blockingRef.current = blocking;
+  const [pendingLeave, setPendingLeave] = useState<(() => void) | null>(null);
+  const [discarding, setDiscarding] = useState(false);
+  useEffect(() => setLeaveGuard({ isBlocking: () => blockingRef.current, ask: (leave) => setPendingLeave(() => leave) }), []);
+  useEffect(() => {
+    if (!blocking) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [blocking]);
+  const actions = useAgentActions({
+    data,
+    refresh,
+    onDeleted: () => {
+      blockingRef.current = false;
+      go({ name: "agents" });
+    },
+  });
 
   const saveAgent = async (): Promise<Resource<AgentConfig> | null> => {
     const saved = await form.save();
     if (saved && isNew) {
+      // await refresh() 返回时 React 还没重新渲染，blockingRef 仍是旧值（m2-facts §8.3）：刚保存成功，手动放行
+      blockingRef.current = false;
       replaceRoute({ name: "agent", agentId: saved.id });
       return null;
     }
     return saved;
   };
+  const bar = { visible: blocking, note: null as string | null, primary: "保存" as "保存" | "保存并重试" };
+  const onBarSave = () => void saveAgent();
 
   const props: SectionProps = { form, readOnly: !canEdit, data, agentId };
   const d = form.draft;
@@ -170,10 +200,34 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
               ))}
             </div>
           </div>
+          {bar.visible && (
+            <UnsavedBar note={bar.note} primaryLabel={bar.primary} saving={form.saving} onDiscard={() => setDiscarding(true)} onSave={onBarSave} />
+          )}
         </section>
       </div>
       {overwrite.dialog}
       {actions.dialogs}
+      <ConfirmDialog
+        open={!!pendingLeave}
+        onClose={() => setPendingLeave(null)}
+        title="放弃未保存的更改？"
+        description={`对「${title}」的修改还没有保存，离开后会丢失。`}
+        confirmLabel="放弃更改"
+        onConfirm={async () => {
+          const leave = pendingLeave;
+          blockingRef.current = false;
+          form.discard();
+          leave?.();
+        }}
+      />
+      <ConfirmDialog
+        open={discarding}
+        onClose={() => setDiscarding(false)}
+        title="放弃未保存的更改？"
+        description="表单会恢复成上次保存的内容。"
+        confirmLabel="放弃更改"
+        onConfirm={async () => form.discard()}
+      />
     </div>
   );
 }

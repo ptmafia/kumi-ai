@@ -1,10 +1,7 @@
 /** 编辑器"能力""子 Agent"分区的纯函数（spec §9.2）。 */
 import type { Resource } from "../../../shared/types";
 import type { Tone } from "@/components/StatusPill";
-import { LIMITS, type IdListKey } from "./model";
-
-// 以拉丁字母开头的名词前面带一个空格："最多选 30 个 Skill"、"已删除的 Skill"
-const NOUN: Record<IdListKey, string> = { skillIds: " Skill", toolIds: "工具", mcpIds: " MCP 服务", subAgentIds: "子 Agent" };
+import { LIMITS, LIST_NOUN as NOUN, type IdListKey } from "./model";
 
 export const toggleId = (list: string[], id: string): string[] => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
 

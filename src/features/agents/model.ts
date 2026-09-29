@@ -191,7 +191,8 @@ export const isDirty = (original: AgentDraft, draft: AgentDraft): boolean => cha
 export type AgentErrors = Partial<Record<string, string>>;
 
 // 以拉丁字母开头的名词前面带一个空格："最多选 30 个 Skill"、"最多选 5 个子 Agent"
-const LIST_NOUN: Record<IdListKey, string> = { skillIds: " Skill", toolIds: "工具", mcpIds: " MCP 服务", subAgentIds: "子 Agent" };
+/** id 列表的名词。以拉丁字母开头的前面带一个空格："最多选 30 个 Skill"、"已删除的 Skill"。capabilities.ts 也用它 */
+export const LIST_NOUN: Record<IdListKey, string> ={ skillIds: " Skill", toolIds: "工具", mcpIds: " MCP 服务", subAgentIds: "子 Agent" };
 
 export function validateAgent(d: AgentDraft, opts: { resources?: Resource[] } = {}): AgentErrors {
   const e: AgentErrors = {};

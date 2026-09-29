@@ -121,7 +121,7 @@ export function CapabilitySection({ form, readOnly, data }: SectionProps) {
           id: s.id,
           title: s.name,
           tags: (
-            <StatusPill tone="neutral" icon={null}>
+            <StatusPill tone="neutral" icon={null} className="font-mono">
               {`v${s.data?.version ?? "1.0"}`}
             </StatusPill>
           ),
@@ -183,7 +183,7 @@ export function CapabilitySection({ form, readOnly, data }: SectionProps) {
             tags: (
               <>
                 <StatusPill tone={st.tone}>{st.label}</StatusPill>
-                <span className="text-caption font-normal text-ink-3">{mcpToolsText(m)}</span>
+                <span className="text-caption font-normal text-ink-3 tabular-nums">{mcpToolsText(m)}</span>
               </>
             ),
             // 没有描述时显示服务地址：URL 用等宽（spec §4.2）

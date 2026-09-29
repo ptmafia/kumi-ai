@@ -17,7 +17,7 @@ export const NUMBER_FIELDS = {
   temperature: { min: 0, max: 2, step: 0.1, integer: false },
 } as const;
 export type NumberField = keyof typeof NUMBER_FIELDS;
-export const NUMBER_KEYS = Object.keys(NUMBER_FIELDS) as NumberField[];
+const NUMBER_KEYS = Object.keys(NUMBER_FIELDS) as NumberField[];
 
 export const LIMITS = {
   name: 80,
@@ -35,7 +35,7 @@ export const LIMITS = {
 export type AgentDraft = { name: string } & Omit<AgentConfig, NumberField> & Record<NumberField, string>;
 export type DraftKey = keyof AgentDraft;
 export type IdListKey = "skillIds" | "toolIds" | "mcpIds" | "subAgentIds";
-export const ID_LISTS: readonly { key: IdListKey; kind: "skill" | "tool" | "mcp" | "agent" }[] = [
+const ID_LISTS: readonly { key: IdListKey; kind: "skill" | "tool" | "mcp" | "agent" }[] = [
   { key: "skillIds", kind: "skill" },
   { key: "toolIds", kind: "tool" },
   { key: "mcpIds", kind: "mcp" },
@@ -100,7 +100,16 @@ export const FIELD_LABEL: Record<DraftKey, string> = {
   status: "状态",
 };
 
-const COLORS = ["blue", "violet", "teal"];
+/** 标识颜色：表单选项与版本差异都从这里取 */
+export const COLOR_OPTIONS = [
+  { value: "blue", label: "蓝色" },
+  { value: "violet", label: "紫色" },
+  { value: "teal", label: "青色" },
+] as const;
+/** 就绪 / 草稿：状态胶囊、页头、列表筛选、版本差异都从这里取 */
+export const STATUS_LABEL: Record<AgentConfig["status"], string> = { ready: "就绪", draft: "草稿" };
+
+const COLORS: readonly string[] = COLOR_OPTIONS.map((o) => o.value);
 const REASONING: AgentConfig["reasoningLevel"][] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 const text = (v: unknown): string => (typeof v === "string" ? v : "");
@@ -157,7 +166,7 @@ const DECIMAL = /^(?:\d+(?:\.\d*)?|\.\d+)$/;
  * 按字段规则解析数字框的文本；格式不对、整数字段不是整数、超出范围都返回 null。
  * 整数字段接受"12.0"这种整数值的小数写法（Chrome 的数字框允许这样输入），与 isDirty 的数值比较一致；保存时写成 12。
  */
-export function parseNumberField(field: NumberField, raw: string): number | null {
+function parseNumberField(field: NumberField, raw: string): number | null {
   const spec = NUMBER_FIELDS[field];
   const t = raw.trim();
   if (!DECIMAL.test(t)) return null;
@@ -165,7 +174,7 @@ export function parseNumberField(field: NumberField, raw: string): number | null
   if (spec.integer && !Number.isInteger(n)) return null;
   return n >= spec.min && n <= spec.max ? n : null;
 }
-export function numberError(field: NumberField): string {
+function numberError(field: NumberField): string {
   const s = NUMBER_FIELDS[field];
   return `请填写 ${s.min}–${s.max} 之间的${s.integer ? "整数" : "数值"}`;
 }
@@ -173,7 +182,7 @@ export function numberError(field: NumberField): string {
 const isNumberKey = (k: DraftKey): k is NumberField => k in NUMBER_FIELDS;
 
 /** 字段值的规范形式：比较是否改动、合并、版本差异都用它。 */
-export function canonicalValue(key: DraftKey, value: unknown): unknown {
+function canonicalValue(key: DraftKey, value: unknown): unknown {
   if (key === "name") return (value as string).trim();
   if (key === "starters") return (value as string[]).map((s) => s.trim()).filter(Boolean);
   if (SET_KEYS.has(key)) return [...(value as string[])].sort();
@@ -185,14 +194,13 @@ export function canonicalValue(key: DraftKey, value: unknown): unknown {
 }
 export const sameValue = (key: DraftKey, a: unknown, b: unknown): boolean =>
   JSON.stringify(canonicalValue(key, a)) === JSON.stringify(canonicalValue(key, b));
-export const changedKeys = (a: AgentDraft, b: AgentDraft): DraftKey[] => DRAFT_KEYS.filter((k) => !sameValue(k, a[k], b[k]));
+const changedKeys = (a: AgentDraft, b: AgentDraft): DraftKey[] => DRAFT_KEYS.filter((k) => !sameValue(k, a[k], b[k]));
 export const isDirty = (original: AgentDraft, draft: AgentDraft): boolean => changedKeys(original, draft).length > 0;
 
 export type AgentErrors = Partial<Record<string, string>>;
 
-// 以拉丁字母开头的名词前面带一个空格："最多选 30 个 Skill"、"最多选 5 个子 Agent"
-/** id 列表的名词。以拉丁字母开头的前面带一个空格："最多选 30 个 Skill"、"已删除的 Skill"。capabilities.ts 也用它 */
-export const LIST_NOUN: Record<IdListKey, string> ={ skillIds: " Skill", toolIds: "工具", mcpIds: " MCP 服务", subAgentIds: "子 Agent" };
+/** id 列表的名词。以拉丁字母开头的前面带一个空格："最多选 30 个 Skill"、"已删除的 Skill"。capabilities.ts、versions.ts 也用它 */
+export const LIST_NOUN: Record<IdListKey, string> = { skillIds: " Skill", toolIds: "工具", mcpIds: " MCP 服务", subAgentIds: "子 Agent" };
 
 export function validateAgent(d: AgentDraft, opts: { resources?: Resource[] } = {}): AgentErrors {
   const e: AgentErrors = {};

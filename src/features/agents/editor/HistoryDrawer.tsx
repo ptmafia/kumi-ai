@@ -7,6 +7,7 @@ import { Drawer } from "@/components/Drawer";
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useToolLabeler } from "@/features/conversation/useToolLabeler";
 import { formatTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { AgentDraft } from "../model";
@@ -46,6 +47,7 @@ export function HistoryDrawer({
   const last = useRef<Pending | null>(null);
   if (pending) last.current = pending;
   const shown = pending ?? last.current;
+  const label = useToolLabeler(resources);
 
   const load = useCallback(async () => {
     setError(null);
@@ -92,7 +94,7 @@ export function HistoryDrawer({
         ) : (
           <ol className="m-0 flex list-none flex-col gap-2 p-0">
             {versions.map((v) => {
-              const changes = diffAgent(v, agent, resources);
+              const changes = diffAgent(v, agent, resources, label);
               const missing = missingReferences(v.data, resources);
               const isOpen = expanded === v.version;
               return (

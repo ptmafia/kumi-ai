@@ -14,7 +14,8 @@ import {
   statusCounts,
   subAgentParents,
 } from "../src/features/agents/listModel.ts";
-import { AgentCard } from "../src/features/agents/list/AgentCard.tsx";
+import { AgentCard, AgentStatusPill } from "../src/features/agents/list/AgentCard.tsx";
+import { STATUS_LABEL } from "../src/features/agents/model.ts";
 
 const agent = (id: string, name: string, data: any = {}) => ({ id, kind: "agent", name, data: { prompt: "p", ...data } }) as any;
 const a1 = agent("agent_1", "落地页诊断助手", { status: "ready", description: "分析转化漏斗", skillIds: ["skill_1"], toolIds: ["tool_1", "tool_2"] });
@@ -132,4 +133,9 @@ test("AgentCard：没有描述时显示基线 §2 的兜底文案，草稿用中
   assert.match(html, /为这个 Agent 配置职责、技能与工具。/);
   assert.match(html, /草稿/);
   assert.match(html, /bg-neutral-bg/);
+});
+
+test("AgentStatusPill（终审 Minor 6）：就绪 / 草稿的写法与版本差异、页头共用 STATUS_LABEL", () => {
+  assert.match(renderToStaticMarkup(h(AgentStatusPill, { status: "ready" })), new RegExp(`>${STATUS_LABEL.ready}<`));
+  assert.match(renderToStaticMarkup(h(AgentStatusPill, { status: "draft" })), new RegExp(`${STATUS_LABEL.draft}</span>`));
 });

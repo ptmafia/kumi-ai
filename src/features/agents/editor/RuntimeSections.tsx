@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { go } from "@/app/useRoute";
-import { FIELD_LABEL, NUMBER_FIELDS, type NumberField } from "../model";
+import { FIELD_LABEL, LIMITS, NUMBER_FIELDS, type NumberField } from "../model";
 import { REASONING_OPTIONS, providerOptions, rangeHelp, reasoningHint } from "../runtime";
 import { FormField, Section } from "./FormField";
 import { readOnlyGuard } from "./readOnly";
@@ -120,7 +120,7 @@ export function RuntimeSection({ form, readOnly, data }: SectionProps) {
             <Input
               {...a}
               value={d.model}
-              maxLength={200}
+              maxLength={LIMITS.model}
               readOnly={readOnly}
               placeholder="使用连接的默认模型"
               onChange={(e) => form.set("model", e.target.value)}

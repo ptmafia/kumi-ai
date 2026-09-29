@@ -71,7 +71,9 @@ export function useAgentForm({
     if (!original || latestStamp === null || accounted.current.has(latestStamp)) return;
     accounted.current.add(latestStamp);
     const latest = draftFromResource(original);
-    const r = rebaseDraft(base, draft, latest);
+    // 在这一刻的草稿上合并（终审 Minor 3）：draftRef 是 draft 的同步镜像，效果等于 setDraft((d) => rebaseDraft(base, d, latest).draft)，
+    // 渲染提交与这个 effect 之间敲的字不会被闭包里旧的 draft 覆盖；冲突也按同一份结果计算
+    const r = rebaseDraft(baseRef.current, draftRef.current, latest);
     setBase(latest);
     setDraft(r.draft);
     setStamp(latestStamp);

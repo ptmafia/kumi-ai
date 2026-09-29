@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { describeMissing, diffAgent, draftFromVersion, missingReferences, versionSummary } from "../src/features/agents/versions.ts";
+import { COLOR_OPTIONS, STATUS_LABEL } from "../src/features/agents/model.ts";
+import { REASONING_OPTIONS } from "../src/features/agents/runtime.ts";
 
 const resources = [
   { id: "skill_1", kind: "skill", name: "landing-page-diagnosis" },
@@ -66,4 +68,27 @@ test("draftFromVersion：去掉失效的列表引用；已删除的模型连接�
   assert.deepEqual(d.skillIds, ["skill_1"]);
   assert.equal(d.providerId, "prov_gone");
   assert.equal(d.maxTurns, "8");
+});
+
+test("diffAgent（终审 Minor 6）：免审批白名单显示可读名（与审批分区同一套 labeler）；颜色、推理档位、状态的写法取自表单选项与状态胶囊", () => {
+  const tool = { id: "tool_0123456789abcdef", kind: "tool", name: "示例营销指标" } as any;
+  const internal = "tool_" + tool.id.slice(-12);
+  const changes = diffAgent(
+    { name: "A", data: { prompt: "p", autoApprove: [internal], color: "violet", reasoningLevel: "xhigh", status: "ready" } },
+    { name: "A", data: { prompt: "p", autoApprove: [], color: "teal", reasoningLevel: "off", status: "draft" } },
+    [tool],
+  );
+  const row = (key: string) => changes.find((c) => c.key === key)!;
+  const label = (opts: readonly { value: string; label: string }[], v: string) => opts.find((o) => o.value === v)!.label;
+  assert.deepEqual([row("autoApprove").before, row("autoApprove").after], ["示例营销指标", "（无）"]);
+  assert.deepEqual([row("color").before, row("color").after], [label(COLOR_OPTIONS, "violet"), label(COLOR_OPTIONS, "teal")]);
+  assert.deepEqual([row("reasoningLevel").before, row("reasoningLevel").after], [label(REASONING_OPTIONS, "xhigh"), label(REASONING_OPTIONS, "off")]);
+  assert.deepEqual([row("status").before, row("status").after], [STATUS_LABEL.ready, STATUS_LABEL.draft]);
+  // 抽屉里传的是 useToolLabeler 的结果（MCP 工具名要异步算出来）
+  const mcp = diffAgent({ name: "A", data: { prompt: "p", autoApprove: ["mcp_x"] } }, { name: "A", data: { prompt: "p" } }, [], () => ({
+    kind: "mcp",
+    kindLabel: "MCP",
+    name: "增长数据 / query",
+  }));
+  assert.equal(mcp[0].before, "增长数据 / query");
 });

@@ -3,9 +3,13 @@
  * 回滚时服务端会重新校验引用，版本里引用了已删除的资源就必然 404（m2-facts §2.3）：前端提前算出来（裁定 M2-4）。
  */
 import type { AgentConfig, Resource } from "../../../shared/types";
+import { createLabeler, type Labeler } from "@/features/conversation/labels";
 import {
+  COLOR_OPTIONS,
   DRAFT_KEYS,
   FIELD_LABEL,
+  LIST_NOUN,
+  STATUS_LABEL,
   danglingRefs,
   draftFromConfig,
   normalizeAgent,
@@ -15,19 +19,19 @@ import {
   type DraftKey,
   type IdListKey,
 } from "./model";
+import { REASONING_OPTIONS } from "./runtime";
 
 export type AgentVersion = { id: string; version: number; name: string; data: Partial<AgentConfig>; createdAt: number; createdBy: string };
 export type FieldChange = { key: DraftKey; label: string; before: string; after: string };
 export type MissingRef = { key: IdListKey | "providerId"; id: string };
 
-// 以拉丁字母开头的名词前面带一个空格："1 个 Skill"、"已删除的 Skill"
-const NOUN: Record<MissingRef["key"], string> = { skillIds: " Skill", toolIds: "工具", mcpIds: " MCP 服务", subAgentIds: "子 Agent", providerId: "模型连接" };
-const COLOR_LABEL: Record<string, string> = { blue: "蓝色", violet: "紫色", teal: "青色" };
-const REASONING_LABEL: Record<string, string> = { off: "关闭", minimal: "最少", low: "低", medium: "中", high: "高", xhigh: "很高", max: "最大" };
+// 名词、颜色、推理档位、状态的写法都取自表单用的那一份（终审 Minor 6）
+const NOUN: Record<MissingRef["key"], string> = { ...LIST_NOUN, providerId: "模型连接" };
+const optionLabel = (options: readonly { value: string; label: string }[], v: string) => options.find((o) => o.value === v)?.label ?? v;
 const BOOLEAN_KEYS = new Set<DraftKey>(["memoryEnabled", "memoryWrite", "artifactEnabled"]);
 const LIST_KEYS = new Set<DraftKey>(["skillIds", "toolIds", "mcpIds", "subAgentIds"]);
 
-function display(key: DraftKey, d: AgentDraft, resources: Resource[]): string {
+function display(key: DraftKey, d: AgentDraft, resources: Resource[], label: Labeler): string {
   const v = d[key];
   if (BOOLEAN_KEYS.has(key)) return v ? "开启" : "关闭";
   if (LIST_KEYS.has(key)) {
@@ -36,15 +40,16 @@ function display(key: DraftKey, d: AgentDraft, resources: Resource[]): string {
   }
   switch (key) {
     case "color":
-      return COLOR_LABEL[v as string] ?? String(v);
+      return optionLabel(COLOR_OPTIONS, v as string);
     case "status":
-      return v === "ready" ? "就绪" : "草稿";
+      return STATUS_LABEL[v as AgentConfig["status"]];
     case "reasoningLevel":
-      return REASONING_LABEL[v as string] ?? String(v);
+      return optionLabel(REASONING_OPTIONS, v as string);
     case "providerId":
       return v === "demo" ? "演示模型" : (resources.find((r) => r.id === v)?.name ?? "已删除的模型连接");
     case "autoApprove":
-      return (v as string[]).join("、") || "（无）";
+      // 与审批分区同一套可读名（useToolLabeler 的纯函数部分）
+      return (v as string[]).map((t) => label(t, {}).name).join("、") || "（无）";
     case "starters": {
       const s = (v as string[]).map((x) => x.trim()).filter(Boolean);
       return s.length ? s.join(" / ") : "（无）";
@@ -58,19 +63,23 @@ function display(key: DraftKey, d: AgentDraft, resources: Resource[]): string {
   }
 }
 
-/** 从 from 变到 to 改了哪些字段。抽屉里 from 是这个版本，to 是当前已保存的配置。 */
+/**
+ * 从 from 变到 to 改了哪些字段。抽屉里 from 是这个版本，to 是当前已保存的配置。
+ * label：工具内部名 → 可读名。抽屉传 useToolLabeler 的结果（MCP 工具名要异步算）；不传就按资源表同步生成。
+ */
 export function diffAgent(
   from: { name: string; data: Partial<AgentConfig> },
   to: { name: string; data: Partial<AgentConfig> },
   resources: Resource[],
+  label: Labeler = createLabeler(resources),
 ): FieldChange[] {
   const a = draftFromConfig(from.name, from.data);
   const b = draftFromConfig(to.name, to.data);
   return DRAFT_KEYS.filter((k) => !sameValue(k, a[k], b[k])).map((k) => ({
     key: k,
     label: FIELD_LABEL[k],
-    before: display(k, a, resources),
-    after: display(k, b, resources),
+    before: display(k, a, resources, label),
+    after: display(k, b, resources, label),
   }));
 }
 

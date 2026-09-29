@@ -19,6 +19,7 @@ import {
   type AgentResource,
   type StatusFilter,
 } from "../listModel";
+import { STATUS_LABEL } from "../model";
 import { AgentCard } from "./AgentCard";
 
 /** Agent 列表（spec §8）：搜索、就绪 / 草稿筛选、三列卡片。去掉了统计卡、快速开始卡、最近会话、虚线创建卡。 */
@@ -57,7 +58,7 @@ export function AgentListPage({ data, refresh }: { data: Bootstrap; refresh: () 
         {/* spec §14.1 规则 1：隐藏了写入口，就在页顶写清谁可以做（没有 Agent 时空状态里另有说明） */}
         {!canEdit && agents.length > 0 && (
           <p role="note" className="m-0 text-caption text-ink-3">
-            你是查看者：可以查看 Agent 的配置；新建、编辑、复制、删除和开始对话需要编辑者或所有者权限。
+            你是查看者：可以查看 Agent 的配置；新建、编辑、复制、删除和开始对话需要所有者或编辑者权限。
           </p>
         )}
         {agents.length > 0 && (
@@ -70,8 +71,8 @@ export function AgentListPage({ data, refresh }: { data: Bootstrap; refresh: () 
               onChange={setStatus}
               options={[
                 { value: "all", label: `全部 ${counts.all}` },
-                { value: "ready", label: `就绪 ${counts.ready}` },
-                { value: "draft", label: `草稿 ${counts.draft}` },
+                { value: "ready", label: `${STATUS_LABEL.ready} ${counts.ready}` },
+                { value: "draft", label: `${STATUS_LABEL.draft} ${counts.draft}` },
               ]}
             />
           </div>
@@ -97,7 +98,7 @@ export function AgentListPage({ data, refresh }: { data: Bootstrap; refresh: () 
             }
           />
         ) : (
-          <EmptyState compact title={status === "ready" ? "没有就绪状态的 Agent" : "没有草稿状态的 Agent"} />
+          <EmptyState compact title={`没有${STATUS_LABEL[status === "ready" ? "ready" : "draft"]}状态的 Agent`} />
         )
       ) : (
         <div className="grid grid-cols-3 gap-3.5 px-8 pb-8">

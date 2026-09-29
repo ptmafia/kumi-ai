@@ -10,14 +10,15 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { AgentResource } from "../listModel";
+import { STATUS_LABEL } from "../model";
 
-/** 就绪 / 草稿（三重编码）。编辑器页头也用它。 */
+/** 就绪 / 草稿（三重编码）。编辑器页头也用它；文字取自 STATUS_LABEL。 */
 export function AgentStatusPill({ status }: { status?: string }) {
   return status === "ready" ? (
-    <StatusPill tone="ok">就绪</StatusPill>
+    <StatusPill tone="ok">{STATUS_LABEL.ready}</StatusPill>
   ) : (
     <StatusPill tone="neutral" icon={PenLine}>
-      草稿
+      {STATUS_LABEL.draft}
     </StatusPill>
   );
 }

@@ -5,18 +5,13 @@ import { FieldDescription, FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import { FIELD_LABEL, LIMITS } from "../model";
+import { COLOR_OPTIONS, FIELD_LABEL, LIMITS } from "../model";
 import { fieldDomId } from "../sections";
 import { FormField, Section } from "./FormField";
 import { readOnlyGuard } from "./readOnly";
 import type { SectionProps } from "./useAgentForm";
 
-// 字段名一律取自 FIELD_LABEL（冲突确认框、版本差异用的也是它）
-const COLOR_OPTIONS = [
-  { value: "blue", label: "蓝色" },
-  { value: "violet", label: "紫色" },
-  { value: "teal", label: "青色" },
-];
+// 字段名一律取自 FIELD_LABEL，颜色选项取自 COLOR_OPTIONS（冲突确认框、版本差异用的也是它们）
 
 /** 基本信息（spec §9.2）：名称、描述、标识颜色、开场问题。 */
 export function BasicSection({ form, readOnly }: SectionProps) {

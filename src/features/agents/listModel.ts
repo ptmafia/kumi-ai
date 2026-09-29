@@ -68,7 +68,7 @@ export function deleteBlockedReason(agentId: string, sessions: Session[]): strin
   return sessions.some((s) => s.agentId === agentId && s.activeRun) ? "这个 Agent 有会话正在运行，请先停止运行" : null;
 }
 
-export const DELETE_AGENT_TEXT = "它的专属记忆和全部会话也会被删除。此操作无法撤销。";
+const DELETE_AGENT_TEXT = "它的专属记忆和全部会话也会被删除。此操作无法撤销。";
 export function deleteAgentDescription(parentNames: string[]): string {
   if (!parentNames.length) return DELETE_AGENT_TEXT;
   return `${DELETE_AGENT_TEXT}它还是「${parentNames.join("」「")}」的子 Agent，删除后那边保存时会自动去掉这个绑定。`;

@@ -258,3 +258,26 @@ test("rebaseDraft：两边各自新增了同一个 id，合并结果里只出现
   assert.deepEqual([...r.draft.skillIds].sort(), ["skill_1", "skill_new"]);
   assert.deepEqual(r.conflicts, []);
 });
+
+test("rebaseDraft（终审 Minor 3）：刚点「添加开场问题」留下的空行遇到一次合并（调试栏勾了「以后自动允许」），这一行不能消失", () => {
+  const base = draftFromConfig("A", { prompt: "p", starters: ["问题一"] });
+  const draft = { ...base, starters: ["问题一", ""] };
+  const r = rebaseDraft(base, draft, { ...base, autoApprove: ["tool_x"] });
+  assert.deepEqual(r.draft.starters, ["问题一", ""]);
+  assert.deepEqual(r.draft.autoApprove, ["tool_x"]);
+  assert.deepEqual(r.conflicts, []);
+  assert.deepEqual(r.adopted, ["autoApprove"]);
+});
+
+test("rebaseDraft（终审 Minor 3）：本地只改了写法（名称末尾的空格、数字写成 12.）——别处没改就保留本地原样；别处改了就取别处的新值，不算冲突", () => {
+  const base = draftFromConfig("A", { prompt: "p", maxTurns: 12 });
+  const draft = { ...base, name: "A ", maxTurns: "12." };
+  const kept = rebaseDraft(base, draft, { ...base, prompt: "别处改的提示词" });
+  assert.equal(kept.draft.name, "A ");
+  assert.equal(kept.draft.maxTurns, "12.");
+  assert.deepEqual(kept.adopted, ["prompt"]);
+  const taken = rebaseDraft(base, draft, { ...base, name: "B", maxTurns: "20" });
+  assert.equal(taken.draft.name, "B");
+  assert.equal(taken.draft.maxTurns, "20");
+  assert.deepEqual(taken.conflicts, [], "本地没有实质改动，不能因为写法不同就把别处的修改当成冲突");
+});

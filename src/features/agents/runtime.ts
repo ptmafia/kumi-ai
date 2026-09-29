@@ -4,7 +4,7 @@ import { NUMBER_FIELDS, type NumberField } from "./model";
 
 /** 协议显示名，与设置页一致（基线 §6） */
 export const PROTOCOL_LABEL: Record<string, string> = { openai: "OpenAI 兼容", anthropic: "Anthropic", openrouter: "OpenRouter" };
-export const DEMO_OPTION = { value: "demo", label: "演示模型 · 固定流程，无真实模型调用" };
+const DEMO_OPTION = { value: "demo", label: "演示模型 · 固定流程，无真实模型调用" };
 
 type ProviderData = { model?: string; protocol?: string; supportsReasoning?: boolean };
 
@@ -41,7 +41,7 @@ export const REASONING_OPTIONS: { value: AgentConfig["reasoningLevel"]; label: s
 ];
 
 /** 数字字段的单位与说明（文案沿用旧编辑器，AgentEditor.tsx:690-790）。字段名不在这里，取自 FIELD_LABEL。 */
-export const NUMBER_HELP: Record<NumberField, { unit?: string; text?: string }> = {
+const NUMBER_HELP: Record<NumberField, { unit?: string; text?: string }> = {
   maxTurns: { text: "一轮包含一次模型响应及其工具调用。" },
   maxTokens: {},
   timeoutSeconds: { unit: "秒", text: "包含等待工具确认的时间。" },

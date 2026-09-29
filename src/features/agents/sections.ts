@@ -1,5 +1,5 @@
 /** 编辑器左栏的分区（spec §9.2）：顶部锚点点击滚动到分区，滚动时锚点跟随高亮。 */
-export const SECTIONS = [
+const SECTIONS = [
   { id: "basic", label: "基本信息" },
   { id: "prompt", label: "指令" },
   { id: "capabilities", label: "能力" },

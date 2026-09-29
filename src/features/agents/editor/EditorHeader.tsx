@@ -11,6 +11,7 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { formatTime } from "@/lib/format";
 import { AgentStatusPill } from "../list/AgentCard";
+import { STATUS_LABEL } from "../model";
 
 /**
  * 编辑器页头（spec §9.1）：返回、头像、衬线名称、可点击切换的状态、上次保存、历史版本、保存（墨色）、⋯（复制、删除）。
@@ -36,8 +37,8 @@ export function EditorHeader(p: {
   onDelete?: () => void;
   deleteBlockedReason?: string | null;
 }) {
-  const current = p.status === "ready" ? "就绪" : "草稿";
-  const next = p.status === "ready" ? "草稿" : "就绪";
+  const current = STATUS_LABEL[p.status];
+  const next = STATUS_LABEL[p.status === "ready" ? "draft" : "ready"];
   return (
     <header aria-label="编辑器页头" className="flex h-14 shrink-0 items-center gap-2.5 border-b border-divider px-5">
       <Button variant="ghost" size="icon-sm" aria-label="返回 Agent 列表" onClick={p.onBack}>

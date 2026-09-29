@@ -251,7 +251,7 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
       {!canEdit && (
         <p role="note" className="mx-5 mt-3 mb-0 flex items-center gap-2 rounded-md bg-surface-2 px-3 py-2 text-ui text-ink-2">
           <Eye aria-hidden className="size-4 shrink-0 text-ink-3" />
-          你是查看者：可以查看全部配置，但不能修改。需要编辑请联系工作空间所有者。
+          你是查看者：可以查看全部配置，但不能修改。需要编辑请联系工作空间的所有者或编辑者。
         </p>
       )}
       {removed && (

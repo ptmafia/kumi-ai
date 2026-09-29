@@ -106,9 +106,10 @@ export async function saveAgentFlow(deps: SaveFlowDeps, s: SaveFlowState): Promi
     await deps.refresh().catch(() => {});
     return { ok: true, saved };
   } catch (e) {
-    deps.notify("error", `保存 Agent 失败：${(e as Error).message}，请检查填写内容后重试`);
+    // 依赖以非 Error 的值 reject 时也不能在这里再抛一次（复审遗留）
+    deps.notify("error", `保存 Agent 失败：${(e as Error)?.message ?? String(e)}，请检查填写内容后重试`);
     // 404 多半是引用的资源刚在别处被删了：刷新资源表，下一次保存就能把它当作失效引用去掉
-    if ((e as { status?: number }).status === 404) void deps.refresh().catch(() => {});
+    if ((e as { status?: number } | undefined)?.status === 404) void deps.refresh().catch(() => {});
     return { ok: false, reason: "failed" };
   }
 }
@@ -121,6 +122,21 @@ export async function saveAgentFlow(deps: SaveFlowDeps, s: SaveFlowState): Promi
 export function leaveAfterSave(outcome: SaveOutcome, stillDirty: boolean): "leave" | "stay" | "confirmDiscard" {
   if (!outcome.ok) return "stay";
   return stillDirty ? "confirmDiscard" : "leave";
+}
+
+/**
+ * 离开请求到达时怎么问（终审 I1、复审 N1）：
+ * - 保存正停在"覆盖别处的修改？"上 → 先把它按取消结算（保存随即结束、草稿和冲突标记都留着），
+ *   再问普通的"放弃未保存的更改？"。不能叠一个等保存结束的确认框上去：保存在等下层的回答，上层在等保存，两边互相等；
+ * - 保存进行中 → 问"正在保存更改"，saving 是这次保存；
+ * - 都不是 → 普通的放弃确认。
+ */
+export function leavePrompt(s: { overwritePending: boolean; saving: Promise<SaveOutcome> | null }): {
+  cancelOverwrite: boolean;
+  saving: Promise<SaveOutcome> | null;
+} {
+  if (s.overwritePending) return { cancelOverwrite: true, saving: null };
+  return { cancelOverwrite: false, saving: s.saving };
 }
 
 /**

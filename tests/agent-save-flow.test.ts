@@ -5,7 +5,8 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { landingAfterCreate, leaveAfterSave, saveAgentFlow, type SaveFlowDeps, type SaveFlowState } from "../src/features/agents/editor/saveFlow.ts";
+import { landingAfterCreate, leaveAfterSave, leavePrompt, saveAgentFlow, type SaveFlowDeps, type SaveFlowState } from "../src/features/agents/editor/saveFlow.ts";
+import { createAnswerGate } from "../src/features/agents/editor/answerGate.ts";
 import { draftFromConfig, draftFromResource, type AgentDraft, type DraftKey } from "../src/features/agents/model.ts";
 
 const config = { prompt: "你是助手", description: "原来的描述", toolIds: ["tool_1"] };
@@ -28,6 +29,7 @@ function harness(
     get?: () => Promise<any>;
     latestResources?: any[];
     overwrite?: boolean;
+    ask?: (keys: DraftKey[]) => Promise<boolean>;
     put?: () => Promise<any>;
     post?: () => Promise<any>;
     duringCheck?: (d: AgentDraft) => AgentDraft;
@@ -74,7 +76,7 @@ function harness(
     refresh: async () => void log.push("refresh"),
     askOverwrite: async (keys) => {
       asked.push(keys);
-      return o.overwrite ?? false;
+      return o.ask ? o.ask(keys) : (o.overwrite ?? false);
     },
     readDraft: () => form.draft,
     update: (p) => Object.assign(form, p),
@@ -263,4 +265,63 @@ test("landingAfterCreate（终审 I1）：新建保存成功后，还在 #/agent
   assert.equal(landingAfterCreate({ mounted: true, onNewPage: true, leavePending: true }), "wait");
   assert.equal(landingAfterCreate({ mounted: true, onNewPage: false, leavePending: false }), "announce");
   assert.equal(landingAfterCreate({ mounted: false, onNewPage: true, leavePending: false }), "announce");
+});
+
+test("saveAgentFlow（复审遗留）：已有 Agent 点保存时的首轮校验不查模型连接——页面资源表可能比表单里的连接旧，拿到最新资源表后再查", async () => {
+  // 表单里的 prov_new 是上一次复查合并进来的，页面的旧资源表里还没有它；最新资源表里有
+  const s = existing((b) => ({ ...b, providerId: "prov_new" }));
+  const latestResources = [...pageResources, { id: "prov_new", kind: "provider" }] as any[];
+  const h = harness(s, { fresh: agent(200, { prompt: "别处改的提示词" }), latestResources });
+  const r = await h.run();
+  assert.equal(r.ok, true, "不能被页面的旧资源表误挡");
+  assert.deepEqual(h.invalid, []);
+  assert.equal(h.bodies[0].data.providerId, "prov_new");
+});
+
+test("saveAgentFlow（复审遗留）：依赖以非 Error 的值 reject 时也按保存失败处理，不会让编排本身抛出", async () => {
+  const s = existing((b) => ({ ...b, description: "改了" }));
+  const h = harness(s, { fresh: s.original, put: () => Promise.reject(undefined) });
+  assert.deepEqual(await h.run(), { ok: false, reason: "failed" });
+  assert.equal(h.notes.length, 1);
+  assert.match(h.notes[0], /^error:保存 Agent 失败：/);
+});
+
+test("leavePrompt（复审 N1）：保存正停在「覆盖别处的修改？」时离开——先把覆盖确认按取消结算，改问普通的放弃确认；否则保存中问\"正在保存更改\"", () => {
+  const saving = Promise.resolve({ ok: false, reason: "cancelled" } as const);
+  assert.deepEqual(leavePrompt({ overwritePending: true, saving }), { cancelOverwrite: true, saving: null });
+  assert.deepEqual(leavePrompt({ overwritePending: false, saving }), { cancelOverwrite: false, saving });
+  assert.deepEqual(leavePrompt({ overwritePending: false, saving: null }), { cancelOverwrite: false, saving: null });
+});
+
+test("createAnswerGate（复审 N1）：一次等一个回答；answer 结算它，isPending 同步可读；没在等时 answer 什么都不做", async () => {
+  const g = createAnswerGate();
+  assert.equal(g.isPending(), false);
+  g.answer(true); // 没在等：不报错
+  const first = g.wait();
+  assert.equal(g.isPending(), true);
+  g.answer(false);
+  assert.equal(g.isPending(), false);
+  assert.equal(await first, false);
+  // 上一个还没答又来一个：上一个按"取消"结算，不会永远挂着
+  const a = g.wait();
+  const b = g.wait();
+  assert.equal(await a, false);
+  g.answer(true);
+  assert.equal(await b, true);
+});
+
+test("复审 N1：保存停在覆盖确认上时离开，按取消结算后保存随即结束——不再互相等待；不保存、冲突记下、草稿不丢", async () => {
+  const gate = createAnswerGate();
+  const s = existing((b) => ({ ...b, description: "我的描述" }));
+  const h = harness(s, { fresh: agent(200, { description: "别人的描述" }), ask: () => gate.wait() });
+  const saving = h.run();
+  while (!gate.isPending()) await new Promise((r) => setTimeout(r, 0)); // 停在覆盖确认上
+  const prompt = leavePrompt({ overwritePending: gate.isPending(), saving });
+  assert.equal(prompt.cancelOverwrite, true);
+  assert.equal(prompt.saving, null, "改问普通的放弃确认，不等这次保存");
+  gate.answer(false);
+  assert.deepEqual(await saving, { ok: false, reason: "cancelled" });
+  assert.ok(!h.log.some((l) => l.startsWith("PUT")), "没有覆盖别处的修改");
+  assert.deepEqual(h.form.conflicts, ["description"]);
+  assert.equal(h.form.draft.description, "我的描述");
 });

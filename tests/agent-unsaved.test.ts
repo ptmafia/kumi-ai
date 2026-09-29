@@ -272,3 +272,15 @@ test("UnsavedBar：墨色浮条；写明调试仍在用旧配置；主按钮文�
   const plain = renderToStaticMarkup(h(UnsavedBar, { note: null, primaryLabel: "保存", saving: false, onDiscard() {}, onSave() {} }));
   assert.match(plain, />有未保存的更改</);
 });
+
+test("createLeavePass（复审遗留）：leave() 同步抛错时放行复位，错误照常抛出——下一次离开不会被误放行", () => {
+  const pass = createLeavePass();
+  assert.throws(
+    () =>
+      pass.leave(() => {
+        throw new Error("离开失败");
+      }),
+    /离开失败/,
+  );
+  assert.equal(pass.consume(), false);
+});

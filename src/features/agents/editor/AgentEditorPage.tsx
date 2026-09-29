@@ -135,6 +135,7 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
     title,
     blocking,
     form,
+    overwrite,
     // 留下：等着的新建收尾照常换到新地址；离开：改成只提示
     onDecided: (leaving) => {
       const c = deferredCreate.current;

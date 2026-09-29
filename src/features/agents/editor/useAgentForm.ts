@@ -16,7 +16,7 @@ import { api, post, put } from "@/api";
 import type { AgentConfig, Bootstrap, Resource } from "../../../../shared/types";
 import { conflictLabels, rebaseDraft } from "../merge";
 import { draftFromResource, isDirty, newAgentDraft, validateAgent, visibleErrors, type AgentDraft, type DraftKey } from "../model";
-import { saveAgentFlow, worthAnnouncing, type SaveOutcome } from "./saveFlow";
+import { saveAgentFlow, worthAnnouncing, type SaveFlowDeps, type SaveOutcome } from "./saveFlow";
 
 export function useAgentForm({
   original,
@@ -96,30 +96,33 @@ export function useAgentForm({
     if (inflight.current) return Promise.resolve({ ok: false, reason: "busy" });
     if (!isNew && !original) return Promise.resolve({ ok: false, reason: "invalid" });
     setSubmitted(true);
+    const deps: SaveFlowDeps = {
+      get: (id) => api<Resource<AgentConfig>>(`/resources/${id}`),
+      getResources: () => api<Resource[]>("/resources"),
+      put: (id, body) => put<Resource<AgentConfig>>(`/resources/${id}`, body),
+      post: (body) => post<Resource<AgentConfig>>("/resources", body),
+      refresh,
+      askOverwrite,
+      readDraft: () => draftRef.current,
+      update: (p) => {
+        if (p.base) setBase(p.base);
+        if (p.draft) setDraft(p.draft);
+        if (p.stamp !== undefined) setStamp(p.stamp);
+        if (p.conflicts) setConflicts(p.conflicts);
+      },
+      account: (t) => void accounted.current.add(t),
+      begin: () => setSaving(true),
+      onInvalid,
+      notify: (kind, m) => void (kind === "info" ? toast.info(m) : toast.error(m)),
+    };
     const run = async (): Promise<SaveOutcome> => {
-      const r = await saveAgentFlow(
-        {
-          get: (id) => api<Resource<AgentConfig>>(`/resources/${id}`),
-          getResources: () => api<Resource[]>("/resources"),
-          put: (id, body) => put<Resource<AgentConfig>>(`/resources/${id}`, body),
-          post: (body) => post<Resource<AgentConfig>>("/resources", body),
-          refresh,
-          askOverwrite,
-          readDraft: () => draftRef.current,
-          update: (p) => {
-            if (p.base) setBase(p.base);
-            if (p.draft) setDraft(p.draft);
-            if (p.stamp !== undefined) setStamp(p.stamp);
-            if (p.conflicts) setConflicts(p.conflicts);
-          },
-          account: (t) => void accounted.current.add(t),
-          begin: () => setSaving(true),
-          onInvalid,
-          notify: (kind, m) => void (kind === "info" ? toast.info(m) : toast.error(m)),
-        },
-        { original, base, draft, stamp, conflicts, resources },
-      );
-      setSaving(false);
+      let r: SaveOutcome;
+      try {
+        r = await saveAgentFlow(deps, { original, base, draft, stamp, conflicts, resources });
+      } finally {
+        // 任何异常路径都要复位，否则页头会一直转圈（复审遗留）
+        setSaving(false);
+      }
       if (r.ok) {
         setSubmitted(false);
         setTouched(new Set());

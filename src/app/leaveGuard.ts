@@ -43,7 +43,14 @@ export function createLeavePass() {
   return {
     leave(leave: Leave) {
       armed = true;
-      const r = leave();
+      let r: unknown;
+      try {
+        r = leave();
+      } catch (e) {
+        // 同步抛错：这次离开没发生，放行不能留给下一次（复审遗留）
+        armed = false;
+        throw e;
+      }
       if (r instanceof Promise) void r.finally(() => (armed = false)).catch(() => {});
     },
     consume(): boolean {

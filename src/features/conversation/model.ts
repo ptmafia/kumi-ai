@@ -288,7 +288,8 @@ export function buildTurns(input: BuildInput): Turn[] {
 
   // I5：运行中、或者已经发出下一条（pending 轮）时，最后一轮不是这次运行的，不补
   const settled = !running && !pendingUser ? lastRun : undefined;
-  const runNotice = settled?.status === "cancelled" && settled.error ? settled.error : null;
+  // cancelled：超时或用户停止；interrupted：服务重启时把在途运行标成这个状态（server/index.ts）
+  const runNotice = (settled?.status === "cancelled" || settled?.status === "interrupted") && settled.error ? settled.error : null;
   const runError = settled?.status === "failed" && settled.error ? settled.error : null;
 
   if (approvals.length || partial || notices.length || error || runNotice || runError) {

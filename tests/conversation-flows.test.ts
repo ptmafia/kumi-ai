@@ -231,3 +231,9 @@ test("retryInputFor（I5）：优先用本次页面里发过的输入；历史�
   assert.equal(retryInputFor(null, run({ status: "failed", error: null }), messages), null);
   assert.equal(retryInputFor(null, undefined, messages), null);
 });
+
+test("retryInputFor（N1）：运行在 accept 之前就失败时输入没有落库，不能拿上一轮的问题来重试", () => {
+  const messages = detail({ users: ["第一问"] }).messages; // createdAt = 0
+  assert.equal(retryInputFor(null, run({ status: "failed", error: "会话忙", createdAt: 5 }), messages), null, "最后一条用户消息早于这次运行 → 不属于它");
+  assert.equal(retryInputFor(null, run({ status: "failed", error: "模型服务返回 500", createdAt: 0 }), messages), "第一问", "同一毫秒落库仍算这次运行的输入");
+});

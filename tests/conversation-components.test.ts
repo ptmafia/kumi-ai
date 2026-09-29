@@ -220,3 +220,8 @@ test("Transcript：重试只挂在最后一轮的运行错误上；连接中断�
   assert.equal((transcript({ turns, onRetry: () => {} }).match(/重试/g) ?? []).length, 1);
   assert.match(transcript({ turns: [turnWith(err("e3", "stream"))], onRetry: () => {} }), /重新连接/);
 });
+
+test("AssistantText：协议相对的 //host 链接也按外链处理，在新标签页打开", () => {
+  const html = renderToStaticMarkup(h(AssistantText, { markdown: "[外站](//evil.example/x)", streaming: false, createdAt: 0, showTokens: false }));
+  assert.match(html, /<a href="\/\/evil\.example\/x" target="_blank" rel="noopener noreferrer">外站<\/a>/);
+});

@@ -349,3 +349,11 @@ test("summarizeSteps：数量、前两项名称、总耗时、失败数", () => 
   assert.deepEqual(summarizeSteps([s("A", 200), s("B", 800), s("C", 100, "error")]), { count: 3, names: "工具 A、工具 B", durationMs: 1100, failed: 1 });
   assert.equal(summarizeSteps([s("A", undefined)]).durationMs, null);
 });
+
+test("I5 buildTurns：服务重启后标为 interrupted 的运行带着原因 → 刷新后也补一条提示", () => {
+  const messages = [user("q", 1), call("c1", "tool_xyz123456789", {}, 2)];
+  const text = "服务在上次运行期间退出；外部动作不会自动重试，请核实执行记录。";
+  const turns = buildTurns({ ...empty, messages, lastRun: { status: "interrupted", error: text } });
+  assert.deepEqual(noticesOf(turns).map((i: any) => i.text), [text]);
+  assert.equal(errorsOf(turns).length, 0);
+});

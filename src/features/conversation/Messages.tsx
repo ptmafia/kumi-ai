@@ -40,7 +40,8 @@ export function AgentByline({ name, color }: { name: string; color?: string }) {
  * 其余一律交给默认规则（javascript: 之类仍然被清掉）。
  */
 const INLINE_IMAGE = /^(?:data|blob):/i;
-const EXTERNAL = /^https?:\/\//i;
+/** 含协议相对的 //host：它同样指向外站 */
+const EXTERNAL = /^(?:https?:)?\/\//i;
 const urlTransform: UrlTransform = (url, key, node) =>
   key === "src" && node.tagName === "img" && INLINE_IMAGE.test(url) ? url : defaultUrlTransform(url);
 

@@ -145,12 +145,17 @@ export function needsTitleRefresh(detail: SessionDetail): boolean {
 /**
  * 「重试」重发哪段输入（I5）：本页面里发过的（live.lastInput）优先；刚打开的页面没有，
  * 但最后一次运行失败并带着原因时（会补显示一个错误项），用最后一条用户消息，让「重试」可用。
+ * 运行在 accept 之前就失败（LaneBusy、接受失败）时，这次的输入没有落库，最后一条用户消息是上一轮的：
+ * 它早于这次运行创建，不能拿来重试，否则会把上一轮已经执行过的问题再发一遍（N1）。
  */
 export function retryInputFor(
   lastInput: string | null,
-  lastRun: { status: string; error?: string | null } | undefined,
+  lastRun: { status: string; error?: string | null; createdAt?: number } | undefined,
   messages: ChatMessage[],
 ): string | null {
   if (lastInput) return lastInput;
-  return lastRun?.status === "failed" && lastRun.error ? lastUserText(messages) : null;
+  if (lastRun?.status !== "failed" || !lastRun.error) return null;
+  const lastUser = messages.filter((m) => m.role === "user").at(-1);
+  if (!lastUser || (lastRun.createdAt !== undefined && lastUser.createdAt < lastRun.createdAt)) return null;
+  return lastUserText(messages);
 }

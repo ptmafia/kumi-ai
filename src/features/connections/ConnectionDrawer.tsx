@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { post, put } from "@/api";
 import type { Resource } from "../../../shared/types";
@@ -9,7 +9,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ConnectionFields } from "./ConnectionFields";
 import { HistoryPanel } from "./HistoryPanel";
-import { draftFromResource, isDraftDirty, savedSecretAfterSave, toConnectionPayload, validateConnection, type ConnField } from "./form";
+import { canSubmitConnection, draftFromResource, isDraftDirty, savedSecretAfterSave, toConnectionPayload, validateConnection, type ConnField } from "./form";
 import type { ConnKind } from "./model";
 
 export type DrawerTab = "config" | "history";
@@ -26,6 +26,7 @@ const LIVE: ConnField[] = ["headersText", "schemaText"];
 export function ConnectionDrawer({
   kind,
   resource,
+  open,
   tab,
   onTab,
   readOnly,
@@ -34,6 +35,8 @@ export function ConnectionDrawer({
 }: {
   kind: ConnKind;
   resource: Resource | null;
+  /** 是否处于打开状态（F5）：抽屉关闭后调用方会继续渲染这个组件播完退场动画，这时 open 已经是 false。 */
+  open: boolean;
   tab: DrawerTab;
   onTab: (tab: DrawerTab) => void;
   readOnly: boolean;
@@ -44,7 +47,8 @@ export function ConnectionDrawer({
   const [draft, setDraft] = useState(base);
   const [tried, setTried] = useState(false);
   const [saving, setSaving] = useState(false);
-  const dirty = !readOnly && isDraftDirty(draft, base);
+  // open 参与判断：关闭后（哪怕还在播退场动画）不再算"脏"，讨论关闭确认、密钥提醒等都该立刻失效（F5）
+  const dirty = !readOnly && open && isDraftDirty(draft, base);
   const busy = saving;
   const guard = useDiscardGuard({ active: dirty, onDiscard: onClose });
   const all = validateConnection(kind, draft);
@@ -52,27 +56,35 @@ export function ConnectionDrawer({
   const formId = `${kind}-form`;
   // 已存密钥会不会被沿用按服务端规则算（OAuth 与其他方式之间切换时会被清掉）
   const carry = savedSecretAfterSave(kind, resource, draft.auth);
+  // 挡住重入（F1）：连按两次 Enter 或者按 Enter 又点「保存」，不该发出两次请求
+  const submitting = useRef(false);
 
   const save = async (): Promise<Resource | null> => {
-    setTried(true);
-    const first = FIELD_ORDER.find((f) => all[f]);
-    if (first) {
-      onTab("config");
-      requestAnimationFrame(() => document.getElementById(`${kind}-${FIELD_DOM[first]}`)?.focus());
-      return null;
-    }
-    setSaving(true);
+    if (submitting.current) return null;
+    submitting.current = true;
     try {
-      const body = toConnectionPayload(kind, draft, resource);
-      const saved = resource ? await put<Resource>(`/resources/${resource.id}`, body) : await post<Resource>("/resources", body);
-      await refresh().catch(() => {});
-      toast.success("连接已保存");
-      return saved;
-    } catch (e) {
-      toast.error(`保存连接失败：${(e as Error).message}`);
-      return null;
+      setTried(true);
+      const first = FIELD_ORDER.find((f) => all[f]);
+      if (first) {
+        onTab("config");
+        requestAnimationFrame(() => document.getElementById(`${kind}-${FIELD_DOM[first]}`)?.focus());
+        return null;
+      }
+      setSaving(true);
+      try {
+        const body = toConnectionPayload(kind, draft, resource);
+        const saved = resource ? await put<Resource>(`/resources/${resource.id}`, body) : await post<Resource>("/resources", body);
+        await refresh().catch(() => {});
+        toast.success("连接已保存");
+        return saved;
+      } catch (e) {
+        toast.error(`保存连接失败：${(e as Error).message}`);
+        return null;
+      } finally {
+        setSaving(false);
+      }
     } finally {
-      setSaving(false);
+      submitting.current = false;
     }
   };
 
@@ -95,7 +107,7 @@ export function ConnectionDrawer({
             取消
           </Button>
           {/* 不用 type="submit" form=…：「工具」「历史」页上配置表单已经卸载（Radix Tabs 只渲染当前页），按钮会失效 */}
-          <Button disabled={busy || (!!resource && !dirty)} onClick={() => void onSave()}>
+          <Button disabled={!canSubmitConnection({ readOnly, busy, open, hasResource: !!resource, dirty })} onClick={() => void onSave()}>
             {saving && <Spinner label="保存中" className="size-3.5" />}
             保存
           </Button>
@@ -107,7 +119,7 @@ export function ConnectionDrawer({
   return (
     <>
       <Drawer
-        open
+        open={open}
         onClose={readOnly ? onClose : guard.requestClose}
         busy={busy}
         eyebrow={kind === "tool" ? "工具" : "MCP 服务"}
@@ -126,6 +138,9 @@ export function ConnectionDrawer({
               noValidate
               onSubmit={(e) => {
                 e.preventDefault();
+                // F1（评审 Important）：按 Enter 会走到这里；只读、正在保存、或没有改动时不该发起请求
+                // （只读抽屉之前会因此发出 PUT，被服务端 403 拒绝）
+                if (!canSubmitConnection({ readOnly, busy, open, hasResource: !!resource, dirty })) return;
                 void onSave();
               }}
             >

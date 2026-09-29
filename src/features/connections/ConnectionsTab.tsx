@@ -29,6 +29,9 @@ const noun = (prefix: string, kind: ConnKind) => (kind === "mcp" ? `${prefix} MC
  * 连接与能力页的「工具」Tab（spec §10.1–§10.5）。只有所有者能改；其他人看到页顶说明和只读抽屉。
  * 写成按 kind 参数化，Task 3 接上 MCP 的连接测试与授权后同一个组件也用于「MCP」Tab。
  */
+/** Sheet 的退场动画时长（src/components/ui/sheet.tsx 的 duration-180）。F5：抽屉关闭后先播完动画再卸载。 */
+const DRAWER_EXIT_MS = 180;
+
 export function ConnectionsTab({ kind, data, refresh }: { kind: ConnKind; data: Bootstrap; refresh: () => Promise<void> }) {
   const role = data.workspace.role;
   const owner = isOwner(role);
@@ -36,17 +39,42 @@ export function ConnectionsTab({ kind, data, refresh }: { kind: ConnKind; data: 
   // key 用打开次数（Task 3 的 onShow 靠它就地换成新建的这一条，不重新挂载）
   const opened = useRef(0);
   const [drawer, setDrawer] = useState<{ key: number; id: string | null; tab: DrawerTab } | null>(null);
-  const openDrawer = (id: string | null, tab: DrawerTab) => setDrawer({ key: ++opened.current, id, tab });
+  // 关闭后是否仍然渲染 ConnectionDrawer：open={!!drawer} 先触发 Sheet 的退场动画，
+  // mounted 延迟 180ms 才变 false，动画播完再真正卸载（F5，spec §4.4）。用 ref 记的定时器，
+  // 不依赖 useEffect 追 drawer 的变化，避免开抽屉时多一帧才显示、切 Tab 时多一帧才更新的问题。
+  const [mounted, setMounted] = useState(false);
+  const unmountTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearUnmountTimer = () => {
+    if (unmountTimer.current) {
+      clearTimeout(unmountTimer.current);
+      unmountTimer.current = null;
+    }
+  };
+  useEffect(() => clearUnmountTimer, []);
+  const openDrawer = (id: string | null, tab: DrawerTab) => {
+    clearUnmountTimer();
+    setMounted(true);
+    setDrawer({ key: ++opened.current, id, tab });
+  };
+  const closeDrawer = () => {
+    setDrawer(null);
+    clearUnmountTimer();
+    unmountTimer.current = setTimeout(() => setMounted(false), DRAWER_EXIT_MS);
+  };
+  // 关闭动画期间 drawer 已经是 null，标题和正文要继续显示刚才那一项（与下面删除确认框的 shown 同一个办法）
+  const lastDrawer = useRef<typeof drawer>(null);
+  if (drawer) lastDrawer.current = drawer;
+  const slot = drawer ?? lastDrawer.current;
   const [deleting, setDeleting] = useState<Resource | null>(null);
   // 关闭动画期间 deleting 已经是 null，标题和正文要继续显示刚才那一项
   const shown = useRef<Resource | null>(null);
   const all = data.resources.filter((r) => r.kind === kind);
   const list = filterConnections(all, query);
-  const drawerResource = drawer?.id ? (data.resources.find((r) => r.id === drawer.id) ?? null) : null;
+  const drawerResource = slot?.id ? (data.resources.find((r) => r.id === slot.id) ?? null) : null;
 
   // 抽屉开着时这一项被删掉了（别的标签页、别的成员）：关掉抽屉
   useEffect(() => {
-    if (drawer?.id && !drawerResource) setDrawer(null);
+    if (drawer?.id && !drawerResource) closeDrawer();
   }, [drawer?.id, drawerResource]);
 
   const run = (a: ConnectionAction, r: Resource) => {
@@ -118,16 +146,17 @@ export function ConnectionsTab({ kind, data, refresh }: { kind: ConnKind; data: 
           })}
         </ul>
       )}
-      {drawer && (
+      {mounted && slot && (
         <ConnectionDrawer
-          key={drawer.key}
+          key={slot.key}
           kind={kind}
           resource={drawerResource}
-          tab={drawer.tab}
+          open={!!drawer}
+          tab={slot.tab}
           onTab={(tab) => setDrawer((d) => (d ? { ...d, tab } : d))}
           readOnly={!owner}
           refresh={refresh}
-          onClose={() => setDrawer(null)}
+          onClose={closeDrawer}
         />
       )}
       <ConfirmDialog
@@ -141,7 +170,7 @@ export function ConnectionsTab({ kind, data, refresh }: { kind: ConnKind; data: 
         onConfirm={async () => {
           const id = deleting!.id;
           await del(`/resources/${id}`);
-          if (drawer?.id === id) setDrawer(null);
+          if (drawer?.id === id) closeDrawer();
           await refresh().catch(() => {});
         }}
       />

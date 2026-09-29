@@ -44,11 +44,18 @@ export function HistoryPanel({
     kind === "mcp"
       ? "最多保留 20 个版本；每次保存、连接测试、保存工具选择都会占用一个。回滚不会恢复密钥。"
       : "最多保留 20 个版本；每次保存都会占用一个。回滚不会恢复密钥。";
+  // 「不能回滚」的原因是给下面每一行「回滚到这个版本」按钮的说明；原来是独立的 <p>，读屏读不到（F7）。
+  // 给它一个稳定 id，按钮用 aria-describedby 关联上，读屏在焦点落到禁用按钮上时能读出原因。
+  const blockedReasonId = `history-blocked-${resource.id}`;
 
   return (
     <div className="flex flex-col gap-3">
       <p className="m-0 text-caption text-ink-3">{note}</p>
-      {canRollback && blockedReason && <p className="m-0 rounded-md bg-warn-surface px-3 py-2 text-ui text-warn-fg">{blockedReason}</p>}
+      {canRollback && blockedReason && (
+        <p id={blockedReasonId} className="m-0 rounded-md bg-warn-surface px-3 py-2 text-ui text-warn-fg">
+          {blockedReason}
+        </p>
+      )}
       {state.status === "loading" && (
         <div className="flex flex-col gap-2" aria-label="正在加载历史版本">
           <Skeleton className="h-12" />
@@ -84,6 +91,7 @@ export function HistoryPanel({
                     size="sm"
                     variant="secondary"
                     disabled={!!blockedReason}
+                    aria-describedby={blockedReason ? blockedReasonId : undefined}
                     onClick={() => {
                       setShown(v);
                       setTarget(v);

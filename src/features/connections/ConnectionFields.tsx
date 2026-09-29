@@ -63,7 +63,7 @@ export function ConnectionFields({
   const id = (f: string) => `${kind}-${f}`;
   return (
     <div className="flex flex-col gap-4">
-      <FormRow id={id("name")} label="名称" error={errors.name} counter={`${d.name.length} / 80`}>
+      <FormRow id={id("name")} label="名称" error={errors.name} counter={readOnly ? undefined : `${d.name.length} / 80`}>
         {(a) => (
           <Input {...a} value={d.name} readOnly={readOnly} onChange={(e) => set("name", e.target.value)} placeholder={kind === "tool" ? "例如：查询广告指标" : "例如：营销数据 MCP"} />
         )}

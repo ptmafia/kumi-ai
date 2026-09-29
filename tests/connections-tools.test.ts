@@ -13,6 +13,7 @@ import {
   tabCounts,
 } from "../src/features/connections/model.ts";
 import {
+  canSubmitConnection,
   DEFAULT_TOOL_SCHEMA,
   draftFromResource,
   isDraftDirty,
@@ -158,18 +159,62 @@ test("toConnectionPayload（工具）：留空不改密钥；勾选移除时发�
   assert.equal(body.name, "查询广告指标");
 });
 
-test("toConnectionPayload（内置工具）：带 builtin，url 为空", () => {
-  const d = { ...withBuiltin(withType(draftFromResource("tool", null), "builtin"), "metrics_demo"), name: "指标", description: "演示" };
+test("toConnectionPayload（内置工具）：带 builtin；切换前填写的 url、headers 会保留，方便切回 HTTP 时不丢数据（裁定 F4）", () => {
+  const httpDraft = { ...draftFromResource("tool", null), url: "https://x.example.com/api", headersText: '{"X-Team": "growth"}' };
+  const d = { ...withBuiltin(withType(httpDraft, "builtin"), "metrics_demo"), name: "指标", description: "演示" };
   const body = toConnectionPayload("tool", d, null);
   assert.equal((body.data as any).type, "builtin");
   assert.equal((body.data as any).builtin, "metrics_demo");
-  assert.equal(body.data.url, "");
+  assert.equal(body.data.url, "https://x.example.com/api");
+  assert.deepEqual(body.data.headers, { "X-Team": "growth" });
+});
+
+test("withType：先切到内置再切回 HTTP，url 和 headers 仍在（裁定 F4，与旧表单一致）", () => {
+  const httpDraft = { ...draftFromResource("tool", null), url: "https://x.example.com/api", headersText: '{"X-Team": "growth"}' };
+  const backToHttp = withType(withType(httpDraft, "builtin"), "http");
+  assert.equal(backToHttp.url, "https://x.example.com/api");
+  assert.equal(backToHttp.headersText, '{"X-Team": "growth"}');
+});
+
+test("withType：切到内置工具时清掉这次填的密钥与「移除」勾选（F4）", () => {
+  const httpDraft = { ...draftFromResource("tool", null), secret: "tok-123", clearSecret: true };
+  const builtin = withType(httpDraft, "builtin");
+  assert.equal(builtin.secret, "");
+  assert.equal(builtin.clearSecret, false);
+});
+
+test("toConnectionPayload：内置工具不提交密钥，即使草稿里还留着（F4，防御性校验）", () => {
+  const r = tool({ type: "http" }, { hasSecret: true });
+  const httpDraft = draftFromResource("tool", r);
+  // 正常流程 withType 已经清空 secret；这里绕开它直接构造，验证 toConnectionPayload 自己也会挡住
+  const builtinWithLeakedSecret = { ...withBuiltin(withType(httpDraft, "builtin"), "current_time"), secret: "leaked", name: "时间", description: "当前时间" };
+  const body = toConnectionPayload("tool", builtinWithLeakedSecret, r);
+  assert.equal("secret" in body, false);
 });
 
 test("isDraftDirty：打开后没改动就不算改动", () => {
   const d = draftFromResource("tool", tool());
   assert.equal(isDraftDirty(d, draftFromResource("tool", tool())), false);
   assert.equal(isDraftDirty({ ...d, name: "新名字" }, d), true);
+});
+
+test("canSubmitConnection：没打开、只读、正在保存、或已有资源但没有改动时不能提交（F1，评审 Important）", () => {
+  assert.equal(canSubmitConnection({ readOnly: true, busy: false, open: true, hasResource: false, dirty: true }), false);
+  assert.equal(canSubmitConnection({ readOnly: false, busy: true, open: true, hasResource: false, dirty: true }), false);
+  assert.equal(canSubmitConnection({ readOnly: false, busy: false, open: true, hasResource: true, dirty: false }), false);
+  assert.equal(canSubmitConnection({ readOnly: false, busy: false, open: true, hasResource: true, dirty: true }), true);
+  assert.equal(
+    canSubmitConnection({ readOnly: false, busy: false, open: true, hasResource: false, dirty: false }),
+    true,
+    "新建时没有 resource，允许提交（哪怕字段还是空的，交给校验去挡）",
+  );
+  // F1 + F5 组合出的边界：新建资源保存成功后抽屉进入退场动画（open 变 false，组件还没卸载），
+  // 这时不能再提交——不然会在动画的 180ms 窗口内发出第二次 POST（评审实测复现）
+  assert.equal(
+    canSubmitConnection({ readOnly: false, busy: false, open: false, hasResource: false, dirty: false }),
+    false,
+    "抽屉已关闭（含退场动画期间）时，哪怕是新建也不能再提交",
+  );
 });
 
 test("primaryConnectionAction（MCP）：待授权 → 授权；连接失败 → 重新测试；有工具 → 选择工具；其余 → 连接测试（基线顺序）", () => {
@@ -281,7 +326,7 @@ const fields = (over: any = {}) =>
     h(ConnectionFields, { kind: "tool", draft: draftFromResource("tool", tool()), errors: {}, onChange() {}, readOnly: false, hasSecret: true, authState: "none", ...over }),
   );
 
-test("ConnectionFields（工具，可编辑）：已有密钥时留空保持不变，并有「移除已保存的密钥」", () => {
+test("ConnectionFields（工具，可编辑）：已有密钥时留空保持不变，并有「移除已保存的密钥」；显示字数计数", () => {
   const html = fields();
   assert.match(html, /<label[^>]*for="tool-name"/);
   assert.match(html, /Bearer Token（可选）/);
@@ -289,6 +334,7 @@ test("ConnectionFields（工具，可编辑）：已有密钥时留空保持不�
   assert.match(html, /移除已保存的密钥/);
   assert.match(html, /参数定义（JSON Schema）/);
   assert.match(html, /aria-label="启用工具"/);
+  assert.match(html, /6 \/ 80/, "可编辑时显示名称字数计数");
 });
 
 test("ConnectionFields：JSON 错误标在控件上（aria-invalid + 错误文字）", () => {
@@ -297,11 +343,12 @@ test("ConnectionFields：JSON 错误标在控件上（aria-invalid + 错误文�
   assert.match(html, /id="tool-headers-error"[^>]*>不是有效的 JSON/);
 });
 
-test("ConnectionFields（只读）：输入框 readOnly 不禁用；开关带 aria-disabled 不带 disabled；不显示密钥输入框", () => {
+test("ConnectionFields（只读）：输入框 readOnly 不禁用；开关带 aria-disabled 不带 disabled；不显示密钥输入框；不显示字数计数（F6）", () => {
   const html = fields({ readOnly: true });
   assert.match(html, /<input[^>]*id="tool-name"[^>]*readOnly=""/);
   assert.doesNotMatch(html, /Bearer Token（可选）/);
   assert.match(html, /密钥已加密保存。/);
+  assert.doesNotMatch(html, /\/ 80/, "只读时不显示字数计数");
   const sw = html.match(/<button[^>]*role="switch"[^>]*>/g) ?? [];
   assert.equal(sw.length, 2);
   for (const s of sw) {

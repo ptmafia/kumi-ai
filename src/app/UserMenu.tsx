@@ -16,6 +16,8 @@ export function UserMenu({ user, onSignedOut }: { user: Bootstrap["user"]; onSig
   const signOut = async () => {
     try {
       await post("/auth/logout");
+      // 退出时清掉还挂着的提示：sonner 的提示存在模块级 store 里，不清就会带进下一个账号的界面（预检 M5）
+      toast.dismiss();
       onSignedOut();
     } catch (e) {
       toast.error((e as Error).message);
@@ -38,9 +40,10 @@ export function UserMenu({ user, onSignedOut }: { user: Bootstrap["user"]; onSig
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="start" className="w-60">
-        <DropdownMenuLabel className="flex flex-col">
-          <span className="text-ui font-medium text-ink">{user.name}</span>
-          <span>{user.email}</span>
+        {/* 名字与邮箱同一行（mockup 04，M0 报告遗留第 10 条） */}
+        <DropdownMenuLabel className="flex items-baseline gap-2">
+          <span className="shrink-0 text-ui font-medium text-ink">{user.name}</span>
+          <span className="ml-auto min-w-0 truncate text-micro">{user.email}</span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem variant="destructive" onSelect={() => requestLeave(() => signOut())}>

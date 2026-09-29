@@ -8,7 +8,6 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import type { Role } from "./permissions";
 import { sessionActionDisabledReason, sessionMenuActions, type SessionAction } from "./sessions";
@@ -88,7 +87,7 @@ export function useSessionActions(opts: {
   return { run: (action, s) => void run(action, s), dialogs };
 }
 
-/** 一组菜单项（含图标、禁用原因 Tooltip，"删除"前有分隔线），放进 DropdownMenuContent 里用。 */
+/** 一组菜单项（含图标、禁用原因，"删除"前有分隔线），放进 DropdownMenuContent 里用。 */
 export function SessionActionItems({
   session,
   role,
@@ -106,24 +105,23 @@ export function SessionActionItems({
       {actions.map((a) => {
         const Icon = ACTION_ICON[a];
         const reason = sessionActionDisabledReason(a, session);
-        const item = (
-          <DropdownMenuItem key={a} disabled={!!reason} variant={a === "delete" ? "destructive" : "default"} onSelect={() => onAction(a)}>
-            <Icon />
-            {ACTION_LABEL[a]}
-          </DropdownMenuItem>
-        );
+        const reasonId = `session-action-${session.id}-${a}-reason`;
         return (
           <div key={a}>
             {a === "delete" && <DropdownMenuSeparator />}
-            {reason ? (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div>{item}</div>
-                </TooltipTrigger>
-                <TooltipContent side="right">{reason}</TooltipContent>
-              </Tooltip>
-            ) : (
-              item
+            <DropdownMenuItem
+              disabled={!!reason}
+              aria-describedby={reason ? reasonId : undefined}
+              variant={a === "delete" ? "destructive" : "default"}
+              onSelect={() => onAction(a)}
+            >
+              <Icon />
+              {ACTION_LABEL[a]}
+            </DropdownMenuItem>
+            {reason && (
+              <p id={reasonId} className="m-0 px-2 pb-1.5 pl-8 text-micro text-ink-3">
+                {reason}
+              </p>
             )}
           </div>
         );

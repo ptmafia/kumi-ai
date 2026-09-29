@@ -1,8 +1,8 @@
 import { setWorkspace } from "@/api";
-import Auth from "@/components/Auth";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { LegacyPage, RouteView } from "./RouteView";
+import { AuthPage } from "@/features/auth/AuthPage";
+import { RouteView } from "./RouteView";
 import { Shell } from "./Shell";
 import { BootScreen, OfflineScreen } from "./StatusScreens";
 import { useBootstrap } from "./useBootstrap";
@@ -17,15 +17,14 @@ export default function App() {
   if (state.status === "auth")
     return (
       <>
-        <LegacyPage>
-          <Auth
-            setup={state.setupRequired}
-            done={() => {
-              setWorkspace("");
-              void init();
-            }}
-          />
-        </LegacyPage>
+        <AuthPage
+          setup={state.setupRequired}
+          onDone={() => {
+            // 登录成功后先清掉本地记住的工作空间（基线 §7、spec §17 第 15 条）
+            setWorkspace("");
+            void init();
+          }}
+        />
         <Toaster />
       </>
     );

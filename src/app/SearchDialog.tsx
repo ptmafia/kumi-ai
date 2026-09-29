@@ -24,7 +24,14 @@ export function SearchDialog({ open, onClose, data }: { open: boolean; onClose: 
   const row =
     "flex w-full items-center gap-2.5 rounded-sm px-2 py-1.5 text-left text-ui text-ink outline-none hover:bg-hover focus-visible:bg-hover";
   return (
-    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
+    <Dialog
+      open={open}
+      onOpenChange={(v) => {
+        if (v) return;
+        setQ("");
+        onClose();
+      }}
+    >
       <DialogContent showCloseButton={false} className="top-[18vh] w-[min(560px,calc(100vw-32px))] translate-y-0 gap-2 p-2">
         <DialogTitle className="sr-only">搜索</DialogTitle>
         <DialogDescription className="sr-only">搜索会话与 Agent</DialogDescription>

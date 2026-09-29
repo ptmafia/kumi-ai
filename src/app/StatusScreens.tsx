@@ -1,20 +1,21 @@
-import { WifiOff } from "lucide-react";
+import { Loader2, WifiOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
 import { BrandMark } from "./Brand";
 
+/** 启动中（spec §13）：品牌标记 +"正在打开 Pi Studio…"。转圈图标只做装饰，读屏只念一遍可见文字。 */
 export function BootScreen() {
   return (
     <div className="flex h-dvh flex-col items-center justify-center gap-3 bg-canvas text-ink-3">
       <BrandMark className="size-9 text-heading" />
-      <div className="flex items-center gap-2 text-ui">
-        <Spinner label="正在打开" />
+      <div role="status" className="flex items-center gap-2 text-ui">
+        <Loader2 aria-hidden className="size-4 animate-spin" />
         正在打开 Pi Studio…
       </div>
     </div>
   );
 }
 
+/** 连接失败（spec §13）：居中卡片"无法连接本地服务"和「重试」。 */
 export function OfflineScreen({ error, onRetry }: { error: string; onRetry: () => void }) {
   return (
     <div className="flex h-dvh items-center justify-center bg-canvas p-6">

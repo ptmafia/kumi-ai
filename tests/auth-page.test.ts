@@ -1,0 +1,42 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+
+// src/api.ts 在模块顶层读 localStorage；Node 里没有，先给一个空实现再加载登录页（与 tests/app-shell.test.ts 同一写法）
+(globalThis as any).localStorage ??= { getItem: () => null, setItem: () => {} };
+const { AuthPage, authErrorText } = await import("../src/features/auth/AuthPage.tsx");
+const { BootScreen } = await import("../src/app/StatusScreens.tsx");
+
+test("登录页：居中单卡片，衬线品牌与标题，没有深色营销区（spec §13）", () => {
+  const html = renderToStaticMarkup(h(AuthPage, { setup: false, onDone() {} }));
+  assert.match(html, /<main class="[^"]*bg-canvas/);
+  assert.match(html, /font-serif[^"]*">Pi Studio</);
+  assert.match(html, /<h1[^>]*font-serif[^>]*>欢迎回来<\/h1>/);
+  assert.match(html, /type="email"/);
+  assert.match(html, /type="password"[^>]*minLength="1"/);
+  assert.doesNotMatch(html, /怎么称呼你/);
+  assert.match(html, /<button[^>]*type="submit"[^>]*>登录<\/button>/);
+  assert.doesNotMatch(html, /BUILD\. CONNECT\. RUN\.|bg-primary/);
+});
+
+test("初始化：多一个「怎么称呼你」，密码至少 10 个字符", () => {
+  const html = renderToStaticMarkup(h(AuthPage, { setup: true, onDone() {} }));
+  assert.match(html, />创建你的账户<\/h1>/);
+  assert.match(html, /怎么称呼你/);
+  assert.match(html, /maxLength="60"/);
+  assert.match(html, /minLength="10"/);
+  assert.match(html, /至少 10 个字符/);
+  assert.match(html, />创建账户并进入<\/button>/);
+});
+
+test("authErrorText：表单内错误文案与基线 §7 一致", () => {
+  assert.equal(authErrorText(false, "邮箱或密码不正确"), "登录失败：邮箱或密码不正确，请确认邮箱与密码后重试。");
+  assert.equal(authErrorText(true, "初始账户已经创建"), "创建账户失败：初始账户已经创建，请检查填写内容后重试。");
+});
+
+test("启动页：品牌标记 +「正在打开 Pi Studio…」，读屏只念一遍（M0 遗留：Spinner 的 label 与可见文字重复）", () => {
+  const html = renderToStaticMarkup(h(BootScreen));
+  assert.match(html, /role="status"[^>]*>.*正在打开 Pi Studio…/);
+  assert.doesNotMatch(html, /aria-label="正在打开"/);
+});

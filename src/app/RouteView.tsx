@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import type { Bootstrap } from "../../shared/types";
 import { ConnectionsPage } from "@/features/connections/ConnectionsPage";
 import { ConversationPage } from "@/features/conversation/ConversationPage";
@@ -12,16 +11,7 @@ import { SettingsPage } from "@/features/settings/SettingsPage";
 import type { Route } from "./routes";
 
 /**
- * 旧页面包一层 .legacy-page（style.css）：旧页面的正文基准是 14/20，新页面用 base.css 的 13/20。
- * display: contents 让这层 div 不参与布局，旧页面仍是 <main> 的直接 flex 子项。
- * 旧页面都已换掉，只剩登录页（App.tsx）还包着它，Task 11 删。
- */
-export function LegacyPage({ children }: { children: ReactNode }) {
-  return <div className="legacy-page contents">{children}</div>;
-}
-
-/**
- * 路由 → 页面。M3 之后全部是新页面；LegacyPage 只剩登录页在用（Task 11 删）。
+ * 路由 → 页面（spec §5.5）。M3 之后全部是新页面：旧页面的包装层和旧式导航适配都已删除。
  */
 export function RouteView({
   route,

@@ -16,7 +16,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { requestLeave } from "./leaveGuard";
-import { ROLE_LABEL } from "./permissions";
+import { isOwner, ROLE_LABEL } from "./permissions";
 import { go, replaceRoute } from "./useRoute";
 
 function WorkspaceTile({ name, current }: { name: string; current?: boolean }) {
@@ -110,14 +110,26 @@ export function WorkspaceMenu({ data, refresh }: { data: Bootstrap; refresh: () 
             <Plus />
             新建工作空间
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => go({ name: "settings", tab: "models" })}>
-            <Settings />
-            工作空间设置
+          <DropdownMenuItem className="items-start" onSelect={() => go({ name: "settings", tab: "models" })}>
+            <Settings className="mt-0.5" />
+            <span className="flex flex-col">
+              工作空间设置
+              {/* mockup 04 的说明行（M0 报告遗留第 10 条）；非所有者只看得到两个子页 */}
+              <span className="text-micro text-ink-3">{isOwner(data.workspace.role) ? "模型 · 成员 · API Key · 脚本执行" : "模型连接 · 数据与存储"}</span>
+            </span>
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
 
-      <Dialog open={creating} onOpenChange={(v) => !v && !busy && setCreating(false)}>
+      <Dialog
+        open={creating}
+        onOpenChange={(v) => {
+          if (v || busy) return;
+          // 关掉时清空名称，下次打开是空的（M0 报告遗留第 9 条）
+          setCreating(false);
+          setName("");
+        }}
+      >
         <DialogContent className="w-[min(420px,calc(100vw-32px))]">
           <DialogHeader>
             <DialogTitle>新建工作空间</DialogTitle>
@@ -132,7 +144,15 @@ export function WorkspaceMenu({ data, refresh }: { data: Bootstrap; refresh: () 
           >
             <Input value={name} onChange={(e) => setName(e.target.value)} required maxLength={60} placeholder="工作空间名称" aria-label="工作空间名称" autoFocus />
             <DialogFooter>
-              <Button type="button" variant="secondary" disabled={busy} onClick={() => setCreating(false)}>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={busy}
+                onClick={() => {
+                  setCreating(false);
+                  setName("");
+                }}
+              >
                 取消
               </Button>
               <Button type="submit" disabled={busy || !name.trim()}>

@@ -17,31 +17,35 @@ import {
   connectionPills,
   filterConnections,
   menuConnectionActions,
+  oauthHint,
   primaryConnectionAction,
   type ConnKind,
   type ConnectionAction,
 } from "./model";
+import { useConnectionActions } from "./useConnectionActions";
 
 /** "添加工具" / "添加 MCP 服务"：中文与英文之间留空格（旧页面的"添加MCP 服务"少一个，M0 报告遗留）。 */
 const noun = (prefix: string, kind: ConnKind) => (kind === "mcp" ? `${prefix} MCP 服务` : `${prefix}工具`);
 
-/**
- * 连接与能力页的「工具」Tab（spec §10.1–§10.5）。只有所有者能改；其他人看到页顶说明和只读抽屉。
- * 写成按 kind 参数化，Task 3 接上 MCP 的连接测试与授权后同一个组件也用于「MCP」Tab。
- */
 /** Sheet 的退场动画时长（src/components/ui/sheet.tsx 的 duration-180）。F5：抽屉关闭后先播完动画再卸载。 */
 const DRAWER_EXIT_MS = 180;
 
+/**
+ * 连接与能力页的「工具」「MCP」两个 Tab（spec §10.1–§10.5）。只有所有者能改；其他人看到页顶说明和只读抽屉。
+ * 两个 Tab 各挂一个实例（ConnectionsPage 用 key={tab}）：路由离开不调 onDiscard，草稿靠卸载丢掉。
+ */
 export function ConnectionsTab({ kind, data, refresh }: { kind: ConnKind; data: Bootstrap; refresh: () => Promise<void> }) {
   const role = data.workspace.role;
   const owner = isOwner(role);
   const [query, setQuery] = useState("");
-  // key 用打开次数（Task 3 的 onShow 靠它就地换成新建的这一条，不重新挂载）
+  // key 用打开次数，只在 openDrawer 时递增：新建的连接保存后抽屉换成这一条（onShow 只改 id），不重新挂载，
+  // 抽屉里的测试结果和表单都保留（C1）
   const opened = useRef(0);
   const [drawer, setDrawer] = useState<{ key: number; id: string | null; tab: DrawerTab } | null>(null);
   // 关闭后是否仍然渲染 ConnectionDrawer：open={!!drawer} 先触发 Sheet 的退场动画，
   // mounted 延迟 180ms 才变 false，动画播完再真正卸载（F5，spec §4.4）。用 ref 记的定时器，
   // 不依赖 useEffect 追 drawer 的变化，避免开抽屉时多一帧才显示、切 Tab 时多一帧才更新的问题。
+  // 这 180ms 里又打开抽屉：openDrawer 清掉定时器、拿新的 key，旧实例随之卸载。
   const [mounted, setMounted] = useState(false);
   const unmountTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clearUnmountTimer = () => {
@@ -68,6 +72,7 @@ export function ConnectionsTab({ kind, data, refresh }: { kind: ConnKind; data: 
   const [deleting, setDeleting] = useState<Resource | null>(null);
   // 关闭动画期间 deleting 已经是 null，标题和正文要继续显示刚才那一项
   const shown = useRef<Resource | null>(null);
+  const actions = useConnectionActions(refresh);
   const all = data.resources.filter((r) => r.kind === kind);
   const list = filterConnections(all, query);
   const drawerResource = slot?.id ? (data.resources.find((r) => r.id === slot.id) ?? null) : null;
@@ -78,7 +83,13 @@ export function ConnectionsTab({ kind, data, refresh }: { kind: ConnKind; data: 
   }, [drawer?.id, drawerResource]);
 
   const run = (a: ConnectionAction, r: Resource) => {
-    if (a === "history") openDrawer(r.id, "history");
+    if (a === "authorize") void actions.authorize(r);
+    else if (a === "discover")
+      void actions.discover(r).then((res) => {
+        if ("updated" in res) openDrawer(r.id, "tools");
+      });
+    else if (a === "tools") openDrawer(r.id, "tools");
+    else if (a === "history") openDrawer(r.id, "history");
     else if (a === "delete") {
       shown.current = r;
       setDeleting(r);
@@ -130,16 +141,45 @@ export function ConnectionsTab({ kind, data, refresh }: { kind: ConnKind; data: 
         <ul aria-label={kind === "mcp" ? "MCP 服务" : "工具"} className="mx-8 mt-0 mb-6 list-none overflow-hidden rounded-lg border border-border-soft bg-surface p-0">
           {list.map((r) => {
             const primary = primaryConnectionAction(r, role);
+            const busy = actions.busy[r.id];
+            const hint = oauthHint(r, !!actions.authStarted[r.id]);
+            const link = actions.authStarted[r.id];
             return (
               <ResourceRow
                 key={r.id}
                 icon={kind === "tool" ? <Wrench /> : <Plug />}
                 name={r.name}
-                description={connectionDescription(r)}
+                description={connectionDescription(r, actions.lastError[r.id])}
                 pills={connectionPills(r)}
+                hint={
+                  hint && (
+                    <>
+                      {hint}
+                      {link && (
+                        <>
+                          {" 没有看到授权页？"}
+                          <a href={link} target="_blank" rel="noopener noreferrer" className="text-accent-ink underline underline-offset-4">
+                            打开授权页 ↗
+                          </a>
+                        </>
+                      )}
+                    </>
+                  )
+                }
                 usage={usageText(agentsUsing(r, data.resources).length)}
-                primary={{ label: actionLabel(primary, r, role), onClick: () => run(primary, r), strong: primary === "authorize" }}
-                menu={menuConnectionActions(r, role).map((a) => ({ key: a, label: actionLabel(a, r, role), onSelect: () => run(a, r), destructive: a === "delete" }))}
+                primary={{
+                  label: actionLabel(primary, r, role),
+                  onClick: () => run(primary, r),
+                  busy: (primary === "discover" || primary === "authorize") && busy === primary,
+                  strong: primary === "authorize",
+                }}
+                menu={menuConnectionActions(r, role).map((a) => ({
+                  key: a,
+                  label: actionLabel(a, r, role),
+                  onSelect: () => run(a, r),
+                  destructive: a === "delete",
+                  disabled: !!busy && (a === "discover" || a === "authorize"),
+                }))}
                 menuLabel={`更多操作 · ${r.name}`}
               />
             );
@@ -157,6 +197,8 @@ export function ConnectionsTab({ kind, data, refresh }: { kind: ConnKind; data: 
           readOnly={!owner}
           refresh={refresh}
           onClose={closeDrawer}
+          onShow={(id, tab) => setDrawer((d) => (d ? { ...d, id, tab } : d))}
+          discover={kind === "mcp" ? actions.discover : undefined}
         />
       )}
       <ConfirmDialog

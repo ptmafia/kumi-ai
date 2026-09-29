@@ -1,8 +1,11 @@
 import type { Resource } from "../../../shared/types";
 import type { ConnectionTab } from "@/app/routes";
 import { isOwner, type Role } from "@/app/permissions";
+import { mcpAuthState, mcpToolsText } from "@/app/mcpStatus";
 import type { Pill } from "@/components/ResourceRow";
 import { formatTime } from "@/lib/format";
+
+export type { McpAuthState } from "@/app/mcpStatus";
 
 export type ConnKind = "tool" | "mcp";
 export const TAB_LABEL: Record<ConnectionTab, string> = { tools: "工具", mcp: "MCP", skills: "Skills", memory: "记忆" };
@@ -20,15 +23,6 @@ export function filterConnections(list: Resource[], query: string): Resource[] {
   return list.filter((r) => `${r.name} ${r.data?.description ?? ""} ${r.data?.url ?? ""}`.toLowerCase().includes(q));
 }
 
-/**
- * MCP 连接的 OAuth 状态。ConnectionFields 按它显示说明文字；判断函数 mcpAuthState 在 Task 3 加上（裁定 M3-2），
- * 这一期表单里只会用到 "none"（工具没有认证方式）。
- */
-export type McpAuthState = "none" | "pending" | "unconfirmed" | "authorized";
-
-/** OAuth 连接还没授权（基线 §4 的判断：auth 为 oauth 且没有保存凭证）。 */
-const oauthPending = (r: Pick<Resource, "data" | "hasSecret">) => r.data?.auth === "oauth" && !r.hasSecret;
-
 export type ConnectionAction = "authorize" | "discover" | "tools" | "edit" | "view" | "history" | "delete";
 
 /**
@@ -38,7 +32,7 @@ export type ConnectionAction = "authorize" | "discover" | "tools" | "edit" | "vi
 export function primaryConnectionAction(r: Resource, role: Role): ConnectionAction {
   if (!isOwner(role)) return "view";
   if (r.kind !== "mcp") return "edit";
-  if (oauthPending(r)) return "authorize";
+  if (mcpAuthState(r) === "pending") return "authorize";
   if (r.data?.status === "error") return "discover";
   if ((r.data?.tools?.length ?? 0) > 0) return "tools";
   return "discover";
@@ -57,7 +51,7 @@ export function menuConnectionActions(r: Resource, role: Role): ConnectionAction
 export function actionLabel(action: ConnectionAction, r: Resource, role: Role): string {
   switch (action) {
     case "authorize":
-      return oauthPending(r) ? "授权" : "重新授权";
+      return mcpAuthState(r) === "pending" ? "授权" : "重新授权";
     case "discover":
       return r.data?.status === "error" ? "重新测试" : "连接测试";
     case "tools":
@@ -73,8 +67,10 @@ export function actionLabel(action: ConnectionAction, r: Resource, role: Role): 
   }
 }
 
-
-/** 状态标签（基线 §4 的规则，顺序按 mockup 06）：三重编码由 StatusPill 负责，这里只决定内容。 */
+/**
+ * 状态标签（基线 §4 的规则，顺序按 mockup 06）：三重编码由 StatusPill 负责，这里只决定内容。
+ * OAuth 的授权状态与工具计数来自 @/app/mcpStatus，和 Agent 编辑器的"能力"分区同一份（spec §2 成功标准 5）。
+ */
 export function connectionPills(r: Resource): Pill[] {
   const d = r.data ?? {};
   const approval: Pill[] = d.approval ? [{ tone: "warn", icon: "alert", label: "调用前确认" }] : [];
@@ -90,12 +86,19 @@ export function connectionPills(r: Resource): Pill[] {
       : d.status === "error"
         ? { tone: "err", icon: "x", label: "连接失败" }
         : { tone: "neutral", icon: "clock", label: "未验证" };
+  const auth = mcpAuthState(r);
   const oauth: Pill[] =
-    d.auth !== "oauth" ? [] : r.hasSecret ? [{ tone: "ok", icon: "shield", label: "OAuth 已授权" }] : [{ tone: "warn", icon: "clock", label: "OAuth 待授权" }];
+    auth === "pending"
+      ? [{ tone: "warn", icon: "clock", label: "OAuth 待授权" }]
+      : auth === "unconfirmed"
+        ? [{ tone: "warn", icon: "clock", label: "OAuth 待确认" }]
+        : auth === "authorized"
+          ? [{ tone: "ok", icon: "shield", label: "OAuth 已授权" }]
+          : [];
   return [
     status,
     ...oauth,
-    { tone: "neutral", icon: null, label: `${d.enabledTools?.length ?? 0} / ${d.tools?.length ?? 0} 个工具已选` },
+    { tone: "neutral", icon: null, label: mcpToolsText(r) },
     ...approval,
     { tone: "neutral", icon: null, label: d.transport === "sse" ? "SSE" : "Streamable HTTP" },
   ];
@@ -108,10 +111,20 @@ export function connectionDescription(r: Resource, lastError?: string): { text: 
     const head = lastError
       ? `连接测试失败：${lastError}。`
       : `上次连接测试未通过${d.lastChecked ? `（${formatTime(d.lastChecked)}）` : ""}。`;
-    return { text: head + "检查服务地址与认证信息后点「重新测试」。", tone: "err", mono: false };
+    const tail = d.auth === "oauth" ? "检查服务地址后点「重新测试」；授权没有完成的话，在 ⋯ 里点「重新授权」。" : "检查服务地址与认证信息后点「重新测试」。";
+    return { text: head + tail, tone: "err", mono: false };
   }
   if (d.description) return { text: d.description, tone: "muted", mono: false };
   return r.kind === "mcp" ? { text: d.url ?? "", tone: "muted", mono: true } : { text: "暂无描述", tone: "muted", mono: false };
+}
+
+/** OAuth 行的补充说明：刚点过「授权」，或者授权还没被一次成功的连接测试确认过。 */
+export function oauthHint(r: Resource, startedThisSession: boolean): string | null {
+  const auth = mcpAuthState(r);
+  if (auth === "none" || auth === "authorized") return null;
+  if (startedThisSession) return "授权页已在新标签页打开。完成授权后回到这里点「连接测试」。";
+  if (auth === "unconfirmed" && r.data?.status !== "error") return "已经发起过授权，但还没有用它连上过服务：点「连接测试」确认；授权没有完成的话，在 ⋯ 里点「重新授权」。";
+  return null;
 }
 
 /** 历史版本与当前配置相比，哪些字段不一样（只列字段名，spec §10.3「历史」页）。 */

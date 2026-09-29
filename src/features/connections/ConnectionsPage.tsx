@@ -21,8 +21,10 @@ export function ConnectionsPage({ tab, data, refresh }: { tab: ConnectionTab; da
             </TabsTrigger>
           ))}
         </TabsList>
-        {/* 这一期只接上了「工具」；其余三个 Tab 由 RouteView 暂时交给旧页面，Task 3–5 逐个换掉 */}
-        <TabsContent value={tab}>{tab === "tools" && <ConnectionsTab kind="tool" data={data} refresh={refresh} />}</TabsContent>
+        {/* Skills、记忆仍由 RouteView 交给旧页面，Task 4、5 换掉 */}
+        <TabsContent value={tab}>
+          {(tab === "tools" || tab === "mcp") && <ConnectionsTab key={tab} kind={tab === "tools" ? "tool" : "mcp"} data={data} refresh={refresh} />}
+        </TabsContent>
       </Tabs>
     </div>
   );

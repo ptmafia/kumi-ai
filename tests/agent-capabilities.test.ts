@@ -22,13 +22,14 @@ test("limitReason：达到上限后，没勾选的项给出原因，已勾选的
   assert.equal(limitReason("mcpIds", Array(10).fill("m"), "x"), "最多选 10 个 MCP 服务");
 });
 
-test("mcpState：待授权 > 连接失败 > 已连接 > 未验证；待授权和连接失败都算当前不可用", () => {
+test("mcpState：待授权 > 连接失败 > 待确认 > 已连接 > 未验证；待授权和连接失败都算当前不可用（与连接页共用 @/app/mcpStatus）", () => {
   assert.deepEqual(mcpState(mcp({ auth: "oauth", status: "error" })), { tone: "warn", label: "待授权", unavailable: true });
   assert.deepEqual(mcpState(mcp({ auth: "oauth", status: "error" }, true)), { tone: "err", label: "连接失败", unavailable: true });
+  assert.deepEqual(mcpState(mcp({ auth: "oauth", status: "unverified" }, true)), { tone: "warn", label: "待确认", unavailable: false });
   assert.deepEqual(mcpState(mcp({ auth: "bearer", status: "connected" })), { tone: "ok", label: "已连接", unavailable: false });
   assert.deepEqual(mcpState(mcp({ auth: "bearer", status: "unverified" })), { tone: "neutral", label: "未验证", unavailable: false });
-  assert.equal(mcpToolsText(mcp({ tools: [{ name: "a" }, { name: "b" }], enabledTools: ["a"] })), "1/2 个工具已选");
-  assert.equal(mcpToolsText(mcp({})), "0/0 个工具已选");
+  assert.equal(mcpToolsText(mcp({ tools: [{ name: "a" }, { name: "b" }], enabledTools: ["a"] })), "1 / 2 个工具已选");
+  assert.equal(mcpToolsText(mcp({})), "0 / 0 个工具已选");
 });
 
 test("toolTags：类型标签、已停用、调用前确认", () => {

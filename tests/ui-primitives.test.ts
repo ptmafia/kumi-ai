@@ -8,12 +8,6 @@ import { Spinner } from "../src/components/ui/spinner.tsx";
 import { Checkbox } from "../src/components/ui/checkbox.tsx";
 import { Alert } from "../src/components/ui/alert.tsx";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "../src/components/ui/tabs.tsx";
-import {
-  MessageScroller,
-  MessageScrollerViewport,
-  MessageScrollerButton,
-} from "../src/components/ui/message-scroller.tsx";
-import { Bubble } from "../src/components/ui/bubble.tsx";
 
 test("Button 旧词汇 default 与新词汇 primary 渲染成同一套墨色主按钮", () => {
   assert.equal(
@@ -89,15 +83,4 @@ test("Tabs 选中项带 data-state=active，未选中项的内容不渲染", () 
   assert.match(html, /data-state="active"[^>]*>甲/);
   assert.match(html, /内容甲/);
   assert.doesNotMatch(html, /内容乙/);
-});
-
-test("MessageScrollerButton 在已贴底时不渲染（初始状态视为贴底）", () => {
-  const html = renderToStaticMarkup(
-    h(MessageScroller, null, h(MessageScrollerViewport, null, "x"), h(MessageScrollerButton, { label: "回到底部" })),
-  );
-  assert.doesNotMatch(html, /回到底部/);
-});
-
-test("Bubble muted 用用户气泡底色", () => {
-  assert.match(renderToStaticMarkup(h(Bubble, { variant: "muted" }, "hi")), /bg-user-bubble/);
 });

@@ -1,5 +1,6 @@
 // 旧页面审计：M0 Task 9 靠这些步骤抓到了 R1–R4 回归（宽弹窗缩窄、相邻工具卡互相压住、
 // 资产预览只有半屏高、失败 toast 白底黑字），这里固化成带断言的脚本。
+// 旧会话页已在 M1 删除，相关场景由 ui-walkthrough 覆盖。
 // M3 删除旧页面时一起删除（连同 package.json 里的 audit:legacy）。
 //
 // 用法：npm run build && npm run audit:legacy
@@ -271,25 +272,12 @@ try {
   });
   await esc();
 
-  // ---- 旧会话页：一次演示运行后的工具卡片间距（R2）
-  await go("#/agents");
-  let sessionHash = "";
-  await step("会话-演示运行后的工具卡", async () => {
-    await btn("运行").first().click();
-    await page.waitForURL(/#\/c\//, { timeout: 15000 });
-    sessionHash = new URL(page.url()).hash;
-    const box = page.locator("textarea").first();
-    await box.fill("帮我诊断一下这周落地页的转化漏斗");
-    await box.press("Enter");
-    await page.locator(".tool-event").nth(1).waitFor({ timeout: 20000 });
-    await page.waitForTimeout(6000);
-    await page.evaluate(() => document.querySelectorAll("[data-slot=message-scroller-viewport]").forEach((el) => (el.scrollTop = 0)));
-    const gaps = await page.evaluate(() => {
-      const cards = [...document.querySelectorAll(".tool-event")].map((el) => el.getBoundingClientRect());
-      return cards.slice(1).map((b, i) => Math.round(b.top - cards[i].bottom));
-    });
-    check(gaps.length > 0 && gaps.every((g) => g >= 6), `相邻工具卡垂直间距 ≥ 6px（实测 ${gaps.join("、") || "无相邻卡片"}）`);
-  });
+  // ---- 会话页已在 M1 换成新实现，「相邻工具卡片间距」（R2）随旧会话页一起删除，
+  // 走查见 scripts/ui-walkthrough.mjs 的「步骤折叠/展开」。这里只用 API 建一个会话，
+  // 给下面的查看者场景当作可访问的会话页链接用。
+  const chatSession = await api("/sessions", "POST", { agentId: agent.id });
+  if (chatSession.error) throw new Error("创建走查会话失败：" + chatSession.error);
+  const sessionHash = "#/c/" + chatSession.id;
 
   // ---- 查看者：新建一个 viewer 成员，用他的身份看写操作入口
   const member = await api("/members", "POST", { name: "只读者", email: "viewer@example.com", password: "viewer-pass-123", role: "viewer" });

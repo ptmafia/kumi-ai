@@ -800,200 +800,6 @@
   margin-top: 20px;
   padding-top: 10px;
 }
-/* 会话屏是"外壳 + 三栏"，不是文档型页面：`.page` 的 max-width 居中会在超宽
-   屏上把整块内容推离导航栏（实测 2560 下裂开 252px 的空白带，1440 下因为
-   没触发上限所以看不出来）。三栏铺满整幅宽度，可读行宽由消息流自己的
-   760px 负责，与设计稿一致。 */
-.chat-page {
-  max-width: none;
-  padding: 0;
-}
-.chat-layout {
-  display: grid;
-  grid-template-columns: 260px minmax(0, 1fr);
-  /* 新外壳没有全局顶栏（spec §5.1），三栏铺满整个视口高度；.chat-page 没有上下 padding */
-  height: 100svh;
-  min-height: 580px;
-  overflow: hidden;
-}
-/* 设计稿的会话栏是次级面 #F3F4F4 配一条右分隔线，与右侧白色对话区分开；
-   Task 4 删观感时把底色和分隔线一起删了，两栏于是糊成一片白。 */
-.session-rail {
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  background: var(--muted);
-  border-right: 1px solid var(--border);
-}
-.session-rail-head {
-  padding: 16px 16px 12px;
-}
-.session-filter {
-  display: flex;
-  gap: 16px;
-  padding: 12px 4px 0;
-}
-/* 设计稿的会话栏搜索框：32px 高、8px 圆角、白底描边，图标在左 */
-.session-search {
-  margin: 0 16px 8px;
-  height: 32px;
-  padding: 0 10px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--background);
-}
-.session-search svg {
-  color: var(--subtle-foreground);
-}
-.session-search input {
-  flex: 1;
-  min-width: 0;
-  border: none;
-  outline: none;
-  background: transparent;
-  font-size: 13px;
-  line-height: 20px;
-  color: var(--muted-foreground);
-}
-.session-search input::placeholder {
-  color: var(--subtle-foreground);
-}
-.session-search input::-webkit-search-cancel-button {
-  cursor: pointer;
-}
-.session-list {
-  padding: 8px;
-}
-.session-group + .session-group {
-  margin-top: 12px;
-}
-.session-group-label {
-  padding: 8px 8px 4px;
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 500;
-  color: var(--subtle-foreground);
-}
-/* 运行中的 6px 品牌绿圆点（次要行同时写出「运行中」，颜色不单独承载含义） */
-.session-dot {
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  margin-right: 6px;
-  border-radius: 9999px;
-  background: var(--chart-1);
-  vertical-align: middle;
-}
-.session-item {
-  width: 100%;
-  text-align: left;
-  padding: 8px;
-  margin-bottom: 1px;
-}
-.session-item strong {
-  display: block;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-size: 13px;
-  line-height: 20px;
-  font-weight: 500;
-}
-.session-item small {
-  display: block;
-  margin-top: 3px;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--subtle-foreground);
-}
-.chat-main {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  overflow: hidden;
-}
-/* 设计稿的会话顶栏是 56px 高的一条，标题与 Agent 名在同一行 baseline 对齐，
-   下边一条分隔线；此前是 78px 双行 + 43px 大图标，比设计稿高出近一半。 */
-.chat-head {
-  padding: 0 20px;
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  min-height: 56px;
-  border-bottom: 1px solid var(--border);
-}
-.chat-head .agent-icon {
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
-}
-.chat-head-title {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  flex: 1;
-}
-.chat-head h2 {
-  margin: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-size: 16px;
-  line-height: 24px;
-  font-weight: 600;
-}
-.chat-head p {
-  margin: 0;
-  flex: none;
-  white-space: nowrap;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--subtle-foreground);
-}
-/* 徽章与操作按钮之间的分隔竖线（设计稿 1px × 20px） */
-.chat-head-actions {
-  padding-left: 10px;
-  border-left: 1px solid var(--border);
-}
-.chat-body {
-  flex: 1;
-  overflow-y: auto;
-  padding: 25px 30px;
-  scroll-behavior: smooth;
-}
-.chat-welcome {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-height: 330px;
-  text-align: center;
-}
-.chat-welcome .agent-icon {
-  width: 58px;
-  height: 58px;
-  margin-bottom: 19px;
-}
-.chat-welcome h2 {
-  margin: 0 0 11px;
-}
-.chat-welcome p {
-  max-width: 450px;
-  margin-bottom: 20px;
-}
-.suggestions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  justify-content: center;
-  margin-top: 20px;
-}
-.suggestions button {
-  padding: 9px 12px;
-}
 .message {
   display: flex;
   gap: 12px;
@@ -1021,134 +827,9 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.markdown {
-  overflow-wrap: anywhere;
-}
-/* 首尾不留多余外边距，否则每条消息的上下都会多出一截空白，消息之间的
-   节奏就不受消息流自己的 gap 控制了。 */
-.markdown > *:first-child {
-  margin-top: 0;
-}
-.markdown > *:last-child {
-  margin-bottom: 0;
-}
-/* 设计稿的 Agent 正文是 14/22；Tailwind Preflight 把 h1..h6 重置成
-   font-size/weight: inherit，所以回复里的 Markdown 小标题此前与正文
-   完全同字号同字重，读不出层级。 */
-.markdown p {
-  margin: 0 0 12px;
-  line-height: 22px;
-}
-.markdown h1,
-.markdown h2,
-.markdown h3 {
-  margin: 20px 0 8px;
-  font-size: 14px;
-  line-height: 20px;
-  font-weight: 600;
-  color: var(--foreground);
-}
-.markdown h1 {
-  font-size: 16px;
-  line-height: 24px;
-}
-.markdown li {
-  line-height: 22px;
-}
-.markdown ul,
-.markdown ol {
-  padding-left: 22px;
-  margin: 8px 0 12px;
-  list-style: revert;
-}
-/* Agent 回复里的代码块与行内代码：此前只有 padding，没有底色也没有圆角，
-   与正文完全混在一起。规格取设计稿审批卡里的参数块（次级面 + 8px 圆角 +
-   12/18 等宽）。 */
-.markdown pre {
-  padding: 12px;
-  overflow: auto;
-  margin: 12px 0;
-  background: var(--muted);
-  border-radius: 8px;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 18px;
-}
-.markdown pre code {
-  padding: 0;
-  background: none;
-  font-size: inherit;
-}
-.markdown code {
-  font-family: var(--font-mono);
-  padding: 2px 5px;
-  border-radius: 4px;
-  background: var(--accent);
-  font-size: 12px;
-}
-/* 表格此前是浏览器默认样式：无边框、表头 700 字重且居中、数据左对齐，
-   所以一张表里两种对齐、没有任何分隔线。表头改左对齐（markdown 源码若用
-   |---:| 指定了对齐，remark-gfm 生成的 inline style 仍会覆盖这里）。 */
-.markdown table {
-  display: block;
-  overflow: auto;
-  margin: 12px 0;
-  border-collapse: collapse;
-  font-size: 13px;
-  line-height: 20px;
-}
-.markdown thead {
-  border-bottom: 1px solid var(--border);
-}
-.markdown th {
-  padding: 6px 24px 6px 0;
-  text-align: left;
-  font-weight: 500;
-  color: var(--subtle-foreground);
-  font-size: 12px;
-  line-height: 16px;
-  white-space: nowrap;
-}
-.markdown td {
-  padding: 7px 24px 7px 0;
-  border-bottom: 1px solid var(--border);
-}
-.markdown tbody tr:last-child td {
-  border-bottom: none;
-}
-.markdown blockquote {
-  margin: 10px 0;
-  padding: 2px 0 2px 12px;
-  border-left: 2px solid var(--border);
-  color: var(--muted-foreground);
-}
-.markdown hr {
-  margin: 16px 0;
-  border: none;
-  border-top: 1px solid var(--border);
-}
-.markdown a {
-  text-decoration: underline;
-  color: var(--foreground);
-}
-/* ⚠️ 库的样式表里有一条 **无 layer** 的 reset：
-     [class^="ptx-"], [class*=" ptx-"] { margin: 0; padding: 0 }
-   按 CSS 层叠层规范，无 layer 的规则胜过任何 @layer 里的规则，与特异性
-   无关——而 Tailwind 的外边距与内边距工具类都在 @layer utilities 里。所以
-   给任何库组件传的间距类都会被它静默清零，className 看着写了却不生效。
-   design-lint 的第 4 条只拦 text/font/bg/rounded/shadow/border-color 六类，
-   margin/padding 是它的盲区，这类失效一直没被发现。
-
-   实测后果：消息流容器的 mx-auto 失效，760px 的内容贴着对话区左边缘，与
-   同样 760px 却真正居中的输入区差了 362px（2000px 视口下）。凡是库组件需要
-   的间距，都必须像下面这样用普通规则补，不能指望 className。 */
-[data-slot="message-scroller-content"] {
-  margin-inline: auto;
-  padding: 24px 30px;
-}
-/* 同一个坑的其余几处：这些间距原本写成传给库组件的 Tailwind 类，全部被上面
-   那条 reset 清零了——导航项的选中块因此通栏贴边、退出按钮的 ml-auto 失效
-   而紧跟在用户名后面。类名本身不受影响，所以改用语义类名在这里供给。 */
+/* 库把间距类当外部装饰清零（design-lint 第 4 条只拦 text/font/bg/rounded/
+   shadow/border-color 六类，margin/padding 是盲区），所以导航项的选中块与
+   退出按钮的间距改用下面这几条普通规则供给，不指望 Tailwind className。 */
 .app-nav {
   padding-inline: 12px;
 }
@@ -1158,140 +839,6 @@
 .side-user .app-signout {
   margin-left: auto;
 }
-/* 库的 MessageHeader 把发言人与时间戳压成同一档（13/500 的同一个灰），
-   设计稿是两档：名字 13/600 强调色，时间 12/16 次要色。库组件不吃外部的
-   观感 className（与 .tool-event 同一情况），所以这里用普通规则供给。 */
-/* 选择器为什么要凑够三段：库把自己的工具类重复三次编译
-   （`.ptx-font-medium.ptx-font-medium.ptx-font-medium{font-weight:500}`）来
-   把特异性顶到 (0,3,0)，好让外部覆盖不掉。项目样式表排在库之后，所以打平
-   (0,3,0) 即可胜出，不必动用 !important；少一段就会被库盖回去。 */
-[data-slot="message"][data-align] [data-slot="message-header"] {
-  font-size: 13px;
-  line-height: 20px;
-  font-weight: 600;
-  color: var(--foreground);
-}
-[data-slot="message"][data-align] [data-slot="message-header"] > span {
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 400;
-  color: var(--subtle-foreground);
-}
-/* 库的头像是 w-fit + min-w-[32px] 且不设高度，装一个字母或 16px 图标时
-   高度塌到 16~20px，渲染成一条扁圆角而不是圆形头像。设计稿是 28×28 圆。 */
-/* Agent 头像用设计稿的 AI 色（紫）底 + 同色图标，与用户头像的中性底区分 */
-[data-slot="message"][data-align] [data-slot="message-avatar"].avatar-ai {
-  background: color-mix(in srgb, var(--chart-5) 12%, transparent);
-  color: var(--chart-5);
-}
-[data-slot="message"][data-align] [data-slot="message-avatar"] {
-  width: 28px;
-  min-width: 28px;
-  height: 28px;
-  /* 库把头像 self-end 贴在气泡底边（适合纯气泡式聊天）；设计稿里头像与
-     发言人那一行顶对齐，长回复时才不会掉到几百像素以下的末尾。 */
-  align-self: flex-start;
-}
-.tool-event {
-  margin: 0;
-  overflow: hidden;
-  /* B6: Collapsible/CollapsibleTrigger are library components, and the
-     library ignores appearance className overrides on its own components
-     (confirmed by design-lint rule 4 and prior tasks' browser testing) —
-     so the "rounded-md border" Tailwind classes handed to
-     CollapsibleTrigger in Conversations.tsx are dead code, and this plain
-     (unlayered) rule is what actually has to supply the border/radius for
-     a tool-call entry to read as a distinct card instead of bare text.
-     No box-shadow (cards/controls don't get shadows in this system). */
-  border: 1px solid var(--border);
-  /* 设计稿里工具卡/审批卡是 10px 圆角（卡片与弹窗档），并从 Agent 头像的
-     文本列起算左缩进 40px，让它读作"这条回复里发生的事"而不是另一条消息。 */
-  border-radius: 10px;
-  margin-left: 40px;
-}
-.tool-event summary {
-  padding: 10px 12px;
-  cursor: pointer;
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-/* 工具卡在设计稿里是 13px 的行 + 12px 次要色的状态，整条 40px 高 */
-.tool-event {
-  font-size: 13px;
-  line-height: 20px;
-}
-.tool-event-status {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--subtle-foreground);
-}
-.tool-event-status.is-error {
-  color: var(--destructive);
-}
-.tool-event-done {
-  margin-left: auto;
-  color: var(--subtle-foreground);
-}
-/* 连续的工具调用是同一组事件，之间不该拉开整段消息的间距。消息流容器的
-   gap 是 32px，这里用负外边距把相邻两张工具卡收到 8px。 */
-[data-slot="message-scroller-item"]:has(> .tool-event)
-  + [data-slot="message-scroller-item"]:has(> .tool-event) {
-  margin-top: -24px;
-}
-.tool-event pre {
-  margin: 0;
-  padding: 12px;
-  white-space: pre-wrap;
-  max-height: 230px;
-  overflow: auto;
-  font-family: var(--font-mono);
-  overflow-wrap: anywhere;
-}
-.composer {
-  padding: 0 24px 16px;
-}
-/* 输入区外壳：设计稿是一张 12px 圆角卡片，textarea 嵌在里面且自身无边框 */
-.composer-shell {
-  margin: 0 auto;
-  max-width: 760px;
-  display: flex;
-  flex-direction: column;
-  padding: 12px 12px 8px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--card);
-  transition: border-color 0.12s;
-}
-.composer-shell:focus-within {
-  border-color: var(--ring);
-}
-/* 三段选择器打平库 Textarea 自己的三重类名（同 message-header 那处） */
-.composer-shell textarea {
-  border: none;
-  background: transparent;
-  padding: 0;
-  min-height: 46px;
-  resize: none;
-  font-size: 14px;
-  line-height: 22px;
-  box-shadow: none;
-  outline: none;
-}
-/* 聚焦反馈只保留外层卡片的一条边框。库的 Textarea 在 :focus-visible 下自带
-   一圈 box-shadow 焦点环（8px 圆角），叠在外层 12px 圆角的卡片边框里，看上去
-   就是一个框套着另一个框。这里把内环关掉——伪类要带上，否则盖不住带伪类的
-   规则；属性选择器用来打平库的三重类名特异性。 */
-.composer-shell textarea:focus,
-.composer-shell textarea:focus-visible {
-  box-shadow: none;
-  outline: none;
-  border: none;
-}
 .composer-box {
   padding: 12px;
 }
@@ -1300,77 +847,6 @@
    see the comment in Conversations.tsx explaining the composer wrapper was
    deliberately kept off this class name so its Textarea would keep the
    library's own padding instead of being collapsed to 2px/4px). */
-.composer-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: 8px;
-}
-/* B6: full rule was deleted in Task 4 (the "composer box" cleanup mistook
-   it for observed-only appearance); Conversations.tsx still renders
-   <span className="composer-hint">, which fell back to the body default
-   (16px black) and read as loud as the agent's own reply. */
-.composer-hint {
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--muted-foreground);
-}
-/* 设计稿的状态条：12/16 次要色，各段之间用 1px 竖线分隔 */
-.run-bar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-top: 8px;
-  padding: 0 2px;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--subtle-foreground);
-}
-.run-bar span + span {
-  padding-left: 10px;
-  border-left: 1px solid var(--border);
-}
-.thinking {
-  display: flex;
-  gap: 9px;
-  align-items: center;
-  padding: 10px 0;
-}
-.run-notes {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  margin: 16px 0;
-}
-.run-notes span {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-}
-.approval-card {
-  padding: 19px;
-  margin: 14px 0;
-  /* 与工具卡同一缩进与圆角：都是"这条回复里发生的事" */
-  margin-left: 40px;
-  border-radius: 10px;
-}
-/* 设计稿的审批卡头部是一层很淡的警示底（橙 6%），配警示色图标 —— 颜色只是
-   第三重编码，图标与"确认工具调用"的措辞本身已经说清了状态。 */
-.approval-card [data-slot="card-header"] {
-  background: rgb(255 144 59 / 0.06);
-  border-bottom: 1px solid var(--border);
-}
-.approval-card [data-slot="card-header"] > svg {
-  color: var(--chart-3);
-}
-.approval-card p {
-  margin: 10px 0;
-}
-.approval-card .code {
-  margin-bottom: 16px;
-}
 .dialog-scroll {
   max-height: calc(90svh - 130px);
   overflow-y: auto;
@@ -1411,7 +887,6 @@
   align-items: center;
   padding: 13px;
 }
-.mobile-only,
 .mobile-brand {
   display: none;
 }
@@ -1495,11 +970,6 @@
   .page {
     padding: 40px 48px;
   }
-  /* 会话屏是铺满的三栏外壳，不吃这层宽屏内边距（否则整块内容会离开
-     导航栏 48px，在 1920+ 上重新裂出一条空白带） */
-  .chat-page {
-    padding: 0;
-  }
   .agent-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
@@ -1542,12 +1012,6 @@
   .agent-grid {
     grid-template-columns: 1fr;
   }
-  .chat-layout {
-    grid-template-columns: 205px minmax(0, 1fr);
-  }
-  .chat-body {
-    padding: 20px;
-  }
   .page {
     padding: 24px;
   }
@@ -1574,9 +1038,6 @@
   }
 }
 @media (max-width: 767px) {
-  .mobile-only {
-    display: inline-flex;
-  }
   .workspace-pill {
     display: none;
   }
@@ -1594,31 +1055,6 @@
   }
   .dashboard-aside {
     grid-template-columns: 1fr;
-  }
-  .chat-layout {
-    grid-template-columns: 1fr;
-    height: calc(100svh - 94px);
-    min-height: 550px;
-  }
-  .session-rail {
-    display: none;
-  }
-  .chat-body {
-    padding: 18px 15px;
-  }
-  .composer {
-    padding: 12px;
-  }
-  .chat-head {
-    padding: 14px;
-    flex-wrap: wrap;
-    gap: 9px;
-  }
-  .chat-head .agent-icon {
-    display: none;
-  }
-  .chat-head > .actions {
-    gap: 1px;
   }
   .stats {
     gap: 10px;
@@ -1648,9 +1084,6 @@
   }
   .workspace-button {
     padding: 10px;
-  }
-  .chat-page {
-    padding: 16px 10px;
   }
   .agent-card {
     padding: 19px;
@@ -1695,13 +1128,6 @@
     scroll-behavior: auto !important;
     transition-duration: 0.01ms !important;
   }
-}
-
-.approval-remember {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  cursor: pointer;
 }
 
 .check-list {
@@ -1821,8 +1247,7 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-/* 覆盖层用 absolute 定位，这两处是它的包含块 */
-.chat-main,
+/* 覆盖层用 absolute 定位，.page 是它的包含块 */
 .page {
   position: relative;
 }
@@ -1833,44 +1258,3 @@
   flex: 1 0 auto;
 }
 
-/* 消息流里的 artifact 卡片：一行，点开才看内容 */
-.artifact-card {
-  margin-top: 10px;
-  width: 100%;
-  height: 44px;
-  padding: 0 12px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--card);
-  text-align: left;
-  font-size: 13px;
-  line-height: 20px;
-  transition:
-    border-color 0.12s,
-    background 0.12s;
-}
-.artifact-card:hover {
-  border-color: rgb(16 28 31 / 0.2);
-  background: rgb(16 28 31 / 0.02);
-}
-.artifact-card-title {
-  font-weight: 500;
-  color: var(--foreground);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.artifact-card-meta {
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--subtle-foreground);
-}
-.artifact-card-open {
-  margin-left: auto;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--muted-foreground);
-}

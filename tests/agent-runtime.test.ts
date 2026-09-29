@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { REASONING_OPTIONS, providerOptions, rangeHelp, reasoningHint } from "../src/features/agents/runtime.ts";
-import { MemorySection } from "../src/features/agents/editor/RuntimeSections.tsx";
+import { MemorySection, RuntimeSection } from "../src/features/agents/editor/RuntimeSections.tsx";
 import { draftFromConfig } from "../src/features/agents/model.ts";
 
 const p = (id: string, data: any) => ({ id, kind: "provider", name: "团队默认模型", data }) as any;
@@ -44,6 +44,22 @@ test("MemorySection：长期记忆关闭时「允许保存记忆」禁用并说�
   assert.ok(sw, "找得到开关");
   assert.doesNotMatch(sw, /\sdisabled=""/);
   assert.match(sw, /aria-disabled="true"/);
+});
+
+test("RuntimeSection：查看者只读不禁用——数字框是 readOnly，选择器 aria-disabled，都不带 disabled", () => {
+  const html = renderToStaticMarkup(h(RuntimeSection, { form: form({}), readOnly: true, data: { resources: [] } as any, agentId: "a" }));
+  const inputs = html.match(/<input[^>]*>/g) ?? [];
+  assert.ok(inputs.length >= 5, "五个数字字段都渲染了");
+  for (const i of inputs) {
+    assert.match(i, /readOnly=""/);
+    assert.doesNotMatch(i, /\sdisabled=""/);
+  }
+  const triggers = html.match(/<button[^>]*role="combobox"[^>]*>/g) ?? [];
+  assert.ok(triggers.length >= 2, "模型连接与推理档位两个选择器");
+  for (const t of triggers) {
+    assert.match(t, /aria-disabled="true"/);
+    assert.doesNotMatch(t, /\sdisabled=""/);
+  }
 });
 
 test("MemorySection：「允许产出资产」开关反映 draft.artifactEnabled（老数据按 !== false 读取的兜底在 Task 1 测）", () => {

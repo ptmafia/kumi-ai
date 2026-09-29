@@ -1,0 +1,122 @@
+import { useEffect, useRef, useState } from "react";
+import { BookOpen, Download, Upload } from "lucide-react";
+import { toast } from "sonner";
+import { del, download } from "@/api";
+import type { Bootstrap, Resource, SkillConfig } from "../../../../shared/types";
+import { canEdit as canEditRole } from "@/app/permissions";
+import { agentsUsing, inUseReason, usageText } from "@/app/usage";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { EmptyState } from "@/components/EmptyState";
+import { PermissionNote } from "@/components/PermissionNote";
+import { SearchInput } from "@/components/SearchInput";
+import { Button } from "@/components/ui/button";
+import { ResourceRow } from "@/components/ResourceRow";
+import { SkillDrawer } from "./SkillDrawer";
+import { SkillUploadDialog } from "./SkillUploadDialog";
+import { filterSkills, skillPills } from "./skills";
+
+const downloadZip = (s: Resource) => download(`/skills/${s.id}/download`, `${s.name}.zip`).catch((e) => toast.error(`下载失败：${(e as Error).message}`));
+
+/** 「Skills」Tab（spec §10.1、基线 §4）：编辑者及以上可以上传、删除；所有角色都能查看、下载、拿示例。 */
+export function SkillsTab({ data, refresh }: { data: Bootstrap; refresh: () => Promise<void> }) {
+  const canEdit = canEditRole(data.workspace.role);
+  const [query, setQuery] = useState("");
+  const [viewing, setViewing] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [deleting, setDeleting] = useState<Resource | null>(null);
+  const shown = useRef<Resource | null>(null);
+  const all = data.resources.filter((r) => r.kind === "skill") as Resource<SkillConfig>[];
+  const list = filterSkills(all, query) as Resource<SkillConfig>[];
+  const viewed = viewing ? all.find((s) => s.id === viewing) : undefined;
+  useEffect(() => {
+    if (viewing && !viewed) setViewing(null);
+  }, [viewing, viewed]);
+  const target = deleting ?? shown.current;
+  const upload = canEdit ? (
+    <Button onClick={() => setUploading(true)}>
+      <Upload />
+      上传技能
+    </Button>
+  ) : null;
+
+  return (
+    <>
+      <div className="flex items-center gap-2 px-8 pt-4 pb-3">
+        <SearchInput value={query} onChange={setQuery} placeholder="搜索技能" className="w-60" />
+        <span className="ml-auto" />
+        <Button variant="secondary" onClick={() => download("/skills/example", "SKILL.md").catch((e) => toast.error(`下载失败：${(e as Error).message}`))}>
+          <Download />
+          示例 SKILL.md
+        </Button>
+        {upload}
+      </div>
+      {!canEdit && <PermissionNote className="mx-8 mb-3">你是查看者：可以查看和下载技能；上传和删除需要编辑者或所有者权限。</PermissionNote>}
+      <p className="mx-8 mt-0 mb-3 text-caption text-ink-3">支持标准 SKILL.md 和 ZIP 技能包，保留 references/、assets/ 与 scripts/。先加载目录，再按需读取正文和资源。</p>
+      {all.length === 0 ? (
+        <EmptyState
+          icon={BookOpen}
+          title="添加你的第一个 Skill"
+          description={canEdit ? "将团队的分析方法、业务知识或操作规范整理为 SKILL.md，然后上传并绑定给 Agent。" : "这个工作空间还没有技能，请联系编辑者或所有者上传。"}
+          action={upload ?? undefined}
+        />
+      ) : list.length === 0 ? (
+        <EmptyState
+          compact
+          title={`没有匹配"${query.trim()}"的技能`}
+          description={`换个关键词，或者清空搜索查看全部 ${all.length} 个技能。`}
+          action={
+            <Button variant="secondary" size="sm" onClick={() => setQuery("")}>
+              清空搜索
+            </Button>
+          }
+        />
+      ) : (
+        <ul aria-label="技能" className="mx-8 mt-0 mb-6 list-none overflow-hidden rounded-lg border border-border-soft bg-surface p-0">
+          {list.map((s) => (
+            <ResourceRow
+              key={s.id}
+              icon={<BookOpen />}
+              name={s.name}
+              description={{ text: s.data.description, tone: "muted", mono: false }}
+              pills={skillPills(s)}
+              usage={usageText(agentsUsing(s, data.resources).length)}
+              primary={{ label: "查看", onClick: () => setViewing(s.id) }}
+              menu={[
+                { key: "download", label: "下载 ZIP", onSelect: () => void downloadZip(s) },
+                ...(canEdit
+                  ? [
+                      {
+                        key: "delete",
+                        label: "删除",
+                        destructive: true,
+                        onSelect: () => {
+                          shown.current = s;
+                          setDeleting(s);
+                        },
+                      },
+                    ]
+                  : []),
+              ]}
+              menuLabel={`更多操作 · ${s.name}`}
+            />
+          ))}
+        </ul>
+      )}
+      {viewed && <SkillDrawer skill={viewed} usedBy={agentsUsing(viewed, data.resources).map((a) => a.name)} onClose={() => setViewing(null)} />}
+      <SkillUploadDialog open={uploading} onClose={() => setUploading(false)} onUploaded={() => refresh().catch(() => {})} />
+      <ConfirmDialog
+        open={!!deleting}
+        onClose={() => setDeleting(null)}
+        title={`删除技能『${target?.name ?? ""}』？`}
+        description="技能包文件会从本地移除，无法撤销。"
+        blockedReason={target ? inUseReason(agentsUsing(target, data.resources)) : null}
+        errorPrefix="删除技能失败："
+        successMessage="技能已删除"
+        onConfirm={async () => {
+          await del(`/resources/${deleting!.id}`);
+          await refresh().catch(() => {});
+        }}
+      />
+    </>
+  );
+}

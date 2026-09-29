@@ -4,6 +4,7 @@ import { go } from "@/app/useRoute";
 import { PageHeader } from "@/components/PageHeader";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ConnectionsTab } from "./ConnectionsTab";
+import { SkillsTab } from "./skills/SkillsTab";
 import { TAB_LABEL, tabCounts } from "./model";
 
 /** 连接与能力 #/connections/:tab（spec §10.1）：衬线页头、四个带总数的 Tab；切换 Tab 就是切换路由。 */
@@ -21,9 +22,13 @@ export function ConnectionsPage({ tab, data, refresh }: { tab: ConnectionTab; da
             </TabsTrigger>
           ))}
         </TabsList>
-        {/* Skills、记忆仍由 RouteView 交给旧页面，Task 4、5 换掉 */}
+        {/* 记忆仍由 RouteView 交给旧页面，Task 5 换掉 */}
         <TabsContent value={tab}>
-          {(tab === "tools" || tab === "mcp") && <ConnectionsTab key={tab} kind={tab === "tools" ? "tool" : "mcp"} data={data} refresh={refresh} />}
+          {tab === "tools" || tab === "mcp" ? (
+            <ConnectionsTab key={tab} kind={tab === "tools" ? "tool" : "mcp"} data={data} refresh={refresh} />
+          ) : (
+            tab === "skills" && <SkillsTab data={data} refresh={refresh} />
+          )}
         </TabsContent>
       </Tabs>
     </div>

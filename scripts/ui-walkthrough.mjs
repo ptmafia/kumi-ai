@@ -1,6 +1,7 @@
 // 端到端走查：在临时数据目录上启动生产构建，用本机 Chrome 走一遍主要页面并逐屏截图。
 // 用法：npm run build && npm run walkthrough
 // 环境变量：CHROME_PATH（默认 macOS Chrome）、WALKTHROUGH_OUT（默认 /tmp/pi-ui-walkthrough/<时间戳>）
+// M3 起兼做原 ui-audit-legacy 的几条回归检查：抽屉关闭按钮的名称、抽屉里的下拉在最上层、资产预览的高度、失败提示的底色。
 import { spawn } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -37,7 +38,13 @@ try {
   browser = await chromium.launch({ executablePath: CHROME, headless: true });
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   page.on("pageerror", (e) => errors.push(String(e)));
-  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  // M3：只有"设置-失败提示"一步故意触发 400（原 ui-audit-legacy 的 allowHttp400 做法），这一步里的 400 不算页面错误
+  let allowHttp400 = false;
+  page.on("console", (m) => {
+    if (m.type() !== "error") return;
+    if (allowHttp400 && /status of 400/.test(m.text())) return;
+    errors.push(m.text());
+  });
   let n = 0;
   const shot = async (name) => {
     await page.waitForTimeout(600);
@@ -272,6 +279,91 @@ try {
     await m2bar().waitFor({ state: "detached" });
   });
 
+  // ---- M3：新页面字阶（spec §4.2）。原 ui-audit-legacy 的"旧页面基准字号"比较 body 13px 与
+  // 已删除的 .legacy-page 14px；旧页面全部下线后，改为核对新字阶的基准值（body 用 --text-ui）没有退回
+  await step("新页面字阶", async () => {
+    await page.goto(base + "/#/connections/tools");
+    const size = await page.evaluate(() => getComputedStyle(document.body).fontSize);
+    if (size !== "13px") throw new Error(`新页面字阶基准应为 13px（--text-ui），实测 ${size}`);
+  });
+
+  // ---- M3：连接页抽屉（spec §18.3 第 7 步）。关闭按钮的名字、抽屉里的下拉在最上层，原是 ui-audit-legacy 的 R1 检查（裁定 M3-1）
+  const m3drawer = () => page.getByRole("dialog");
+  /** 按 Esc 关掉抽屉（先关下拉再关抽屉时按两次，中间等一下），并确认它真的从 DOM 里消失；关不上记为页面错误，不中断走查 */
+  const m3close = async (times = 1) => {
+    for (let i = 0; i < times; i++) {
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(250);
+    }
+    await page
+      .locator('[data-slot="sheet-content"]')
+      .waitFor({ state: "detached", timeout: 5000 })
+      .catch((e) => errors.push("抽屉没有关上：" + e.message.slice(0, 120)));
+  };
+  await step("连接-工具抽屉", async () => {
+    await page.goto(base + "/#/connections/tools");
+    await page.getByRole("list", { name: "工具", exact: true }).getByRole("listitem").filter({ hasText: "示例营销指标" }).getByRole("button", { name: "编辑", exact: true }).click();
+    await m3drawer().getByRole("heading", { name: "示例营销指标" }).waitFor();
+    const close = await m3drawer().locator(':scope > button[aria-label]').last().getAttribute("aria-label");
+    if (close !== "关闭") throw new Error(`抽屉关闭按钮的可访问名称应为「关闭」，实测 ${close}`);
+    await m3drawer().getByRole("combobox", { name: "工具类型" }).click();
+    await page.getByRole("listbox").waitFor();
+  });
+  await m3close(2);
+  await step("连接-MCP 抽屉", async () => {
+    await page.goto(base + "/#/connections/mcp");
+    await page.getByRole("button", { name: "添加 MCP 服务", exact: true }).first().click();
+    await m3drawer().getByLabel("服务 URL").waitFor();
+    await m3drawer().getByRole("combobox", { name: "认证方式" }).waitFor();
+  });
+  await m3close();
+  await step("连接-Skills 抽屉", async () => {
+    await page.goto(base + "/#/connections/skills");
+    await page.getByRole("list", { name: "技能", exact: true }).getByRole("button", { name: "查看", exact: true }).first().click();
+    await m3drawer().getByRole("combobox", { name: "选择文件" }).waitFor();
+    await m3drawer().getByText("落地页诊断").first().waitFor();
+  });
+  await m3close();
+  await step("连接-记忆抽屉", async () => {
+    await page.goto(base + "/#/connections/memory");
+    await page.getByRole("button", { name: "添加记忆", exact: true }).first().click();
+    await m3drawer().getByLabel("标题", { exact: true }).waitFor();
+  });
+  await m3close();
+  // ---- M3：资产库缩略图与详情（"资产分栏"那一步建过一份"走查资产"）
+  await step("资产库-缩略图", async () => {
+    await page.goto(base + "/#/assets");
+    await page.getByRole("list", { name: "资产" }).getByRole("link", { name: /走查资产/ }).locator('[data-thumb="mounted"] iframe[sandbox="allow-scripts"]').waitFor();
+  });
+  await step("资产详情", async () => {
+    await page.getByRole("list", { name: "资产" }).getByRole("link", { name: /走查资产/ }).click();
+    await page.locator('header[aria-label="资产页头"]').getByRole("heading", { name: "走查资产" }).waitFor();
+    // 原 ui-audit-legacy 的 R3：预览要撑满剩余高度，不能只有内容那么高
+    const h = (await page.locator('iframe[sandbox="allow-scripts"]').boundingBox())?.height ?? 0;
+    if (h < 400) throw new Error(`资产预览只有 ${Math.round(h)}px 高`);
+  });
+  // ---- M3：设置页逐个子页（spec §18.3 第 8 步）
+  await page.goto(base + "/#/settings/models");
+  for (const label of ["模型连接", "成员", "API Key", "脚本执行", "操作审计", "数据与存储"])
+    await step(`设置-${label}`, async () => {
+      await page.getByRole("navigation", { name: "设置分区" }).getByRole("button", { name: label, exact: true }).click();
+      await page.getByRole("heading", { name: label, exact: true }).waitFor();
+      await page.waitForLoadState("networkidle");
+    });
+  // 原 ui-audit-legacy 的 R4：失败提示不能是白底
+  await step("设置-失败提示", async () => {
+    allowHttp400 = true;
+    await page.getByRole("navigation", { name: "设置分区" }).getByRole("button", { name: "脚本执行", exact: true }).click();
+    await page.getByLabel("执行服务 URL").fill("https://10.0.0.1/execute");
+    await page.getByRole("button", { name: "保存执行设置", exact: true }).click();
+    const toast = page.locator('[data-sonner-toast][data-type="error"]').first();
+    await toast.waitFor();
+    await page.waitForTimeout(400);
+    const bg = await toast.evaluate((el) => getComputedStyle(el).backgroundColor);
+    if (/^rgba?\(255, 255, 255(, 1)?\)$/.test(bg) || bg === "rgba(0, 0, 0, 0)") throw new Error("失败提示是白底：" + bg);
+  });
+  allowHttp400 = false;
+
   await step("搜索弹窗", async () => {
     await page.getByRole("button", { name: "搜索", exact: true }).click();
     await page.getByPlaceholder("搜索会话和 Agent…").fill("落地页");
@@ -282,11 +374,15 @@ try {
   });
   await page.keyboard.press("Escape");
 
+  // ---- M3：退出登录（spec §18.3 第 9 步），之后用查看者登录
+  await step("退出登录", async () => {
+    await page.getByRole("button", { name: /^个人菜单 · / }).click();
+    await page.getByRole("menuitem", { name: "退出登录" }).click();
+    await page.getByRole("heading", { name: "欢迎回来" }).waitFor();
+  });
+
   // ---- M2：查看者（spec §3、§9.7）
   await step("查看者-Agent 列表", async () => {
-    await page.evaluate(() => fetch("/api/auth/logout", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }));
-    await page.goto(base + "/");
-    await page.reload();
     await page.locator('input[type="email"]').waitFor();
     await page.locator('input[type="email"]').fill("viewer@example.com");
     await page.locator('input[type="password"]').fill("viewer-pass-123");
@@ -301,6 +397,42 @@ try {
     await page.getByText(/^你是查看者：可以查看全部配置/).waitFor();
     if (await page.getByRole("button", { name: "保存", exact: true }).count()) throw new Error("查看者不应看到「保存」");
     if (await page.getByRole("complementary", { name: "调试对话" }).count()) throw new Error("查看者不应看到调试区");
+  });
+  // ---- M3：查看者身份下真实点击 Switch / Select 不会生效（M2 终审 I2 指出的缺口：readOnlyGuard 只在捕获阶段
+  // 拦事件，控件看起来正常、能聚焦，原 ui-audit-legacy 的"查看者点「状态」下拉不会打开""查看者点记忆开关不会
+  // 切换"两条一直是真实点击断言，此前只剩 readOnlyGuard 的单测覆盖，这里补回浏览器里的真实点击）
+  await step("查看者-控件点不动", async () => {
+    // readOnlyGuard 不设原生 disabled（只读 ≠ 禁用，spec §14.1 规则 3），只在捕获阶段拦事件；
+    // Playwright 的默认 click() 把 aria-disabled="true" 当成"未启用"而拒绝点击，那测的是 Playwright 自己的
+    // 可操作性检查，不是应用逻辑——这里用 force 跳过该检查，才是真的把点击事件送到元素上再看有没有生效。
+    const sw = page.getByRole("switch", { name: "使用长期记忆" });
+    const before = await sw.getAttribute("aria-checked");
+    await sw.click({ force: true });
+    await page.waitForTimeout(200);
+    const after = await sw.getAttribute("aria-checked");
+    if (after !== before) throw new Error(`查看者点「使用长期记忆」开关不应生效：${before} -> ${after}`);
+    const combo = page.getByRole("combobox", { name: "模型连接" });
+    await combo.click({ force: true });
+    await page.waitForTimeout(200);
+    if (await page.getByRole("listbox").count()) throw new Error("查看者点「模型连接」下拉不应打开");
+  });
+  // ---- M3：查看者看连接页、设置页、带步骤的已完成会话（M1 报告遗留：查看者会话页的渲染覆盖）
+  await step("查看者-连接页", async () => {
+    await page.goto(base + "/#/connections/tools");
+    await page.getByRole("note").filter({ hasText: "只有工作空间所有者可以修改连接" }).waitFor();
+    if (await page.getByRole("button", { name: "添加工具", exact: true }).count()) throw new Error("查看者不应看到「添加工具」");
+  });
+  await step("查看者-设置页", async () => {
+    await page.goto(base + "/#/settings/members");
+    await page.waitForURL((u) => u.hash === "#/settings/models");
+    const items = await page.getByRole("navigation", { name: "设置分区" }).getByRole("button").allInnerTexts();
+    if (items.join("|") !== "模型连接|数据与存储") throw new Error("查看者的设置子页不对：" + items.join("|"));
+  });
+  await step("查看者-会话页", async () => {
+    await page.goto(base + `/#/c/${sessionId}`);
+    await page.getByRole("button", { name: /完成 \d+ 个步骤/ }).first().waitFor({ timeout: 15000 });
+    // 查看者的 composer 是禁用的，提示写在占位文字里（M1 composerMode 的 viewer 分支）
+    if (!(await page.getByPlaceholder("你是查看者，无法发送消息").isDisabled())) throw new Error("查看者的输入框应当禁用");
   });
 } finally {
   if (browser) await browser.close().catch(() => {});

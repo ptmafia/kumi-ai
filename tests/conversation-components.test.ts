@@ -25,6 +25,34 @@ test("AssistantText 渲染 Markdown 表格；流式中显示光标，且不显�
   assert.doesNotMatch(streaming, /复制/);
 });
 
+test("AssistantText：外链图片不自动加载，改成新标签页打开的链接；data:/blob: 图片照常显示（I3）", () => {
+  const md = [
+    "![诊断](https://evil.example/p.png?d=secret)",
+    "![](https://cdn.example.com/x.png)",
+    "![内嵌](data:image/png;base64,iVBORw0KGgo=)",
+    "![本地](blob:http://127.0.0.1/abc)",
+  ].join("\n\n");
+  const html = renderToStaticMarkup(h(AssistantText, { markdown: md, streaming: false, createdAt: 0, showTokens: false }));
+  assert.doesNotMatch(html, /<img[^>]*src="http/, "外链图片不能渲染成 <img>，否则浏览器会立刻请求它");
+  assert.doesNotMatch(html, /<link[^>]*rel="preload"[^>]*href="http/, "也不能留下外链图片的预加载（React 19 会给 <img> 自动加）");
+  assert.match(html, /<a[^>]*href="https:\/\/evil\.example\/p\.png\?d=secret"[^>]*>外部图片 · 诊断<\/a>/);
+  assert.match(html, /<a[^>]*href="https:\/\/cdn\.example\.com\/x\.png"[^>]*>外部图片 · cdn\.example\.com<\/a>/, "没有 alt 时写域名");
+  for (const a of html.match(/<a [^>]*>外部图片[^<]*<\/a>/g) ?? []) {
+    assert.match(a, /target="_blank"/);
+    assert.match(a, /rel="noopener noreferrer"/);
+  }
+  assert.match(html, /<img[^>]*src="data:image\/png;base64,iVBORw0KGgo="[^>]*alt="内嵌"|<img[^>]*alt="内嵌"[^>]*src="data:image\/png;base64,iVBORw0KGgo="/);
+  assert.match(html, /<img[^>]*src="blob:http:\/\/127\.0\.0\.1\/abc"/);
+});
+
+test("AssistantText：http(s) 链接在新标签页打开，站内 #/ 链接保持原样（M1）", () => {
+  const md = "[报告](https://example.com/r) · [会话](#/c/abc) · [坏](javascript:alert(1))";
+  const html = renderToStaticMarkup(h(AssistantText, { markdown: md, streaming: false, createdAt: 0, showTokens: false }));
+  assert.match(html, /<a href="https:\/\/example\.com\/r" target="_blank" rel="noopener noreferrer">报告<\/a>/);
+  assert.match(html, /<a href="#\/c\/abc">会话<\/a>/);
+  assert.doesNotMatch(html, /javascript:/, "javascript: 链接仍然被清掉");
+});
+
 test("StepGroup：已结束的步骤折叠成一行摘要", () => {
   const html = renderToStaticMarkup(h(StepGroup, { steps: [step({ kind: "skill", kindLabel: "技能", name: "landing", durationMs: 400 }), step()], live: false }));
   assert.match(html, /完成 2 个步骤 · 技能 landing、工具 示例营销指标 · 1\.0s/);

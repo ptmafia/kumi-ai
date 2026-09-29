@@ -18,6 +18,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import { readFileSync } from "node:fs";
 import { withCsp } from "../src/lib/artifact";
 import { assetWindowHtml } from "../src/components/AssetFrame.tsx";
 
@@ -159,6 +160,71 @@ async function openBlobPopup(html: (exfilOrigin: string) => string, onRequest: (
     server.close();
   }
 }
+
+/**
+ * 主应用页面本身（I4、I3）：index.html 的 CSP meta 让会话里的内联预览（AssetFrame）同样挡住
+ * 资产 iframe 的自我导航外发，并且挡住外链图片。测的必须是真实配置，所以从 index.html
+ * 里原样取出 meta 的 content，不在测试里另写一份。
+ *
+ * 宿主页面走 http://127.0.0.1:<port>/，外发目标 /exfil 与宿主同源（frame-src 'none' 连同源也挡）；
+ * 外链图片走 http://localhost:<port>/pixel.png——端口相同但主机名不同，是另一个源，
+ * img-src 'self' 应该挡住它。服务器"没收到请求"才是被 CSP 挡住的证据。
+ */
+const INDEX_HTML = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+const APP_CSP = /<meta\s+http-equiv="Content-Security-Policy"\s+content="([^"]+)"/.exec(INDEX_HTML)?.[1] ?? null;
+
+test("index.html 在 <meta charset> 之后声明 CSP：frame-src 'none'; img-src 'self' data: blob:", () => {
+  assert.equal(APP_CSP, "frame-src 'none'; img-src 'self' data: blob:");
+  const head = INDEX_HTML.slice(0, INDEX_HTML.indexOf("</head>"));
+  assert.ok(head.indexOf("charset") < head.indexOf("Content-Security-Policy"), "CSP meta 要放在 <meta charset> 之后");
+});
+
+test("主应用页面（index.html 的 CSP）里的 srcdoc 预览：照常加载与运行，自我导航外发与外链图片都被挡住", { skip }, async () => {
+  assert.ok(APP_CSP, "index.html 里没有 CSP meta");
+  const hits: string[] = [];
+  const server = http.createServer((req, res) => {
+    hits.push(`${req.headers.host} ${req.url}`);
+    res.setHeader("content-type", "text/html; charset=utf-8");
+    res.end(`<!doctype html><html><head><meta charset="UTF-8" /><meta http-equiv="Content-Security-Policy" content="${APP_CSP}" /></head><body></body></html>`);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+  const port = (server.address() as any).port;
+  const browser = await chromium.launch({ executablePath: CHROME, headless: true, timeout: 120000, args: ["--no-first-run", "--disable-gpu"] });
+  try {
+    const page: any = await browser.newPage();
+    await page.goto(`http://127.0.0.1:${port}/`);
+    const exfil = `http://127.0.0.1:${port}/exfil`;
+    const artifact = `<!doctype html><body><div id="out">init</div><script>
+      document.getElementById("out").textContent = "inline:ran";
+      parent.postMessage("inline:ran", "*");
+      setTimeout(function () { location.href = ${JSON.stringify(exfil)}; }, 200);
+    </script></body>`;
+    await page.evaluate(
+      ({ html, pixel }: { html: string; pixel: string }) => {
+        (window as any).__msgs = [];
+        window.addEventListener("message", (e) => (window as any).__msgs.push(e.data));
+        const img = document.createElement("img");
+        img.src = pixel;
+        document.body.appendChild(img);
+        const f = document.createElement("iframe");
+        f.setAttribute("sandbox", "allow-scripts");
+        f.srcdoc = html;
+        document.body.appendChild(f);
+      },
+      { html: withCsp(artifact), pixel: `http://localhost:${port}/pixel.png` },
+    );
+    await page.waitForTimeout(1500);
+    const msgs = await page.evaluate(() => (window as any).__msgs);
+    const frame = page.frames().find((f: any) => f !== page.mainFrame());
+    assert.deepEqual(msgs, ["inline:ran"], "srcdoc 预览必须照常加载，内联脚本照常运行");
+    assert.ok(!hits.some((h) => h.includes("/exfil")), `frame-src 'none' 必须挡住预览的自我导航，服务器实际收到：${JSON.stringify(hits)}`);
+    assert.notEqual(frame?.url(), exfil, "iframe 不应该真的跑到外发目标地址");
+    assert.ok(!hits.some((h) => h.includes("/pixel.png")), `img-src 必须挡住外链图片，服务器实际收到：${JSON.stringify(hits)}`);
+  } finally {
+    await browser.close();
+    server.close();
+  }
+});
 
 test(
   "assetWindowHtml：外层页面零脚本、srcdoc 原样传递、iframe 不透明源、frame-src 挡住自我导航外发",

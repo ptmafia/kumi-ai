@@ -298,7 +298,7 @@ Task 10 本身（筛选条修复）是纯 CSS 布局改动，没有新增测试�
 - **`leaveGuard` 的用法**：只有一个注册位置，后注册的会覆盖先注册的（`src/app/leaveGuard.ts`）。M3 如果有抽屉表单（连接与能力页的编辑抽屉）需要离开拦截，要么改成栈式注册，要么约定同一时间只有一个页面/表单注册这个 guard。
 - **终审修复轮改了 `leaveGuard` 的约定**：`ask(leave)` 里的 `leave` 类型是 `Leave = () => unknown`，切换 / 新建工作空间、退出登录把动作的 Promise 交回来（`requestLeave(() => doSwitch(id))`，不再写 `() => void doSwitch(id)`，`tests/agent-unsaved.test.ts` 有静态检查）。编辑器确认离开后不再先丢草稿，而是用 `createLeavePass()` 放行这一次：路由跳转由紧接着那次 hashchange 的检查消费掉，返回 Promise 的动作结束时作废（失败时草稿还在）。保存进行中也会拦，确认框换成"正在保存更改"（`src/features/agents/editor/useLeaveConfirm.tsx`）。M3 的 `useDiscardGuard` 如果照"先放弃再离开"写，离开动作失败时会丢草稿，可以复用 `createLeavePass`。
 - **保存编排在 `src/features/agents/editor/saveFlow.ts`**：`saveAgentFlow(deps, state)` 注入依赖，`tests/agent-save-flow.test.ts` 覆盖复查、改拉资源表、合并、冲突、F2、accounted、404 与新建。M3 改 `Field`／`Pick`／`leaveGuard` 时，这份测试和 t6、t8 是 M2 核心承诺的回归保护。
-- **`ConfirmDialog` 加了可选的 `cancelLabel`**（默认"取消"），离开确认框在保存进行中用「留下」。M3 Task 1 给同一个文件加 `blockedReason`，两者互不影响。
+- **`ConfirmDialog` 加了可选的 `cancelLabel`**（默认"取消"），离开确认框在保存进行中用「留下」。M3 Task 1 Step 8 是整份替换 `ConfirmDialog`，替换后的版本必须保留 `cancelLabel`。`useLeaveConfirm.tsx` 是显式传这个 prop 的，漏掉时 `npm run check` 会报 TS2322；t6 里有「留下」可见文案的断言。
 - **`readOnlyGuard` 已迁到 `src/features/agents/editor/readOnly.ts`**：M3 的抽屉如果要用同样的"只读 ≠ 禁用"模式，把它挪到 `src/components/` 之类的公共位置，不要直接从 `agents/editor` 目录下 import（那是 Agent 编辑器专属的模块边界）。
 - **字段名以 `FIELD_LABEL` 为唯一来源**（`src/features/agents/model.ts`）：表单标签、冲突确认框、版本差异里的字段名都从这里取，M3 如果新增字段展示（例如连接与能力页的字段差异），建议延续这个模式而不是各处硬编码字符串。
 - **会话部件在调试栏里的第二种排法**：见 `src/features/agents/editor/DebugConversation.tsx`，与 `ConversationPage.tsx` 并列存在，两者都不修改 `useConversation`/`Transcript` 本身。M3 如果需要在别的窄栏里嵌入会话内容（例如资产库详情页的关联会话），可以参考这个组合方式，而不是改 M1 的会话层接口。

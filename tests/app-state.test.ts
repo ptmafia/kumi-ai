@@ -6,6 +6,7 @@ import {
   shouldPoll,
   sessionMenuActions,
   sessionActionDisabledReason,
+  sessionMenuReasons,
   DEBUG_PREFIX,
 } from "../src/app/sessions.ts";
 import { searchEverything } from "../src/app/search.ts";
@@ -78,6 +79,24 @@ test("sessionActionDisabledReason：运行中不能归档或删除，其它操�
   assert.match(sessionActionDisabledReason("delete", running) ?? "", /运行/);
   assert.equal(sessionActionDisabledReason("rename", running), null);
   assert.equal(sessionActionDisabledReason("delete", s("b", 1)), null);
+});
+
+test("sessionMenuReasons：同一句禁用原因只在最后一个用到它的项下面写一次，前面的项指向那一行（M3 验收，预检 M6）", () => {
+  const running = s("a", 1, { activeRun: "r" });
+  const why = "会话正在运行，请先停止运行";
+  assert.deepEqual(sessionMenuReasons(["rename", "export", "archive", "delete"], running), [
+    { action: "rename", reason: null, noteUnder: null },
+    { action: "export", reason: null, noteUnder: null },
+    { action: "archive", reason: why, noteUnder: "delete" },
+    { action: "delete", reason: why, noteUnder: "delete" },
+  ]);
+  // 菜单里只剩一个禁用项时，原因就写在它下面
+  assert.deepEqual(
+    sessionMenuReasons(["export", "archive"], running).map((r) => r.noteUnder),
+    [null, "archive"],
+  );
+  // 不在运行：都没有原因
+  assert.ok(sessionMenuReasons(["rename", "export", "archive", "delete"], s("b", 1)).every((r) => r.reason === null && r.noteUnder === null));
 });
 
 test("searchEverything：不区分大小写；会话优先未归档；Agent 按名称或描述匹配", () => {

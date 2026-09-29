@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import type { Role } from "./permissions";
-import { sessionActionDisabledReason, sessionMenuActions, type SessionAction } from "./sessions";
+import { sessionMenuActions, sessionMenuReasons, type SessionAction } from "./sessions";
 import { go } from "./useRoute";
 
 const ACTION_LABEL: Record<SessionAction, string> = {
@@ -100,26 +100,25 @@ export function SessionActionItems({
   exclude?: SessionAction[];
 }) {
   const actions = sessionMenuActions(session, role).filter((a) => !exclude.includes(a));
+  const reasonId = (a: SessionAction) => `session-action-${session.id}-${a}-reason`;
   return (
     <>
-      {actions.map((a) => {
+      {sessionMenuReasons(actions, session).map(({ action: a, reason, noteUnder }) => {
         const Icon = ACTION_ICON[a];
-        const reason = sessionActionDisabledReason(a, session);
-        const reasonId = `session-action-${session.id}-${a}-reason`;
         return (
           <div key={a}>
             {a === "delete" && <DropdownMenuSeparator />}
             <DropdownMenuItem
               disabled={!!reason}
-              aria-describedby={reason ? reasonId : undefined}
+              aria-describedby={noteUnder ? reasonId(noteUnder) : undefined}
               variant={a === "delete" ? "destructive" : "default"}
               onSelect={() => onAction(a)}
             >
               <Icon />
               {ACTION_LABEL[a]}
             </DropdownMenuItem>
-            {reason && (
-              <p id={reasonId} className="m-0 px-2 pb-1.5 pl-8 text-micro text-ink-3">
+            {noteUnder === a && (
+              <p id={reasonId(a)} className="m-0 px-2 pb-1.5 pl-8 text-micro text-ink-3">
                 {reason}
               </p>
             )}

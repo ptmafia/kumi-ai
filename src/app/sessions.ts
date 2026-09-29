@@ -52,3 +52,18 @@ export function sessionActionDisabledReason(action: SessionAction, s: Session): 
   if ((action === "archive" || action === "delete") && s.activeRun) return "会话正在运行，请先停止运行";
   return null;
 }
+
+/**
+ * 菜单里每一项的禁用原因，以及那行小字写在哪一项下面（noteUnder）：同一句原因只在最后一个用到它的项下面写一次，
+ * 运行中「归档」「删除」都禁用时不重复两遍；前面的项用 aria-describedby 指向同一行，读屏照样听得到原因。
+ */
+export function sessionMenuReasons(
+  actions: SessionAction[],
+  s: Session,
+): { action: SessionAction; reason: string | null; noteUnder: SessionAction | null }[] {
+  const reasons = actions.map((a) => sessionActionDisabledReason(a, s));
+  return actions.map((action, i) => {
+    const reason = reasons[i];
+    return { action, reason, noteUnder: reason === null ? null : actions[reasons.lastIndexOf(reason)] };
+  });
+}

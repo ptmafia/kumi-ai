@@ -61,7 +61,7 @@ test("normalizeAgent：artifactEnabled 用 !== false 读取——显式 false �
 });
 
 test("normalizeAgent：丢掉未知键，非法的枚举值与非数字回落到默认值", () => {
-  const n = normalizeAgent({ prompt: "p", bogus: 1, color: "red", reasoningLevel: "ultra", status: "x", maxTurns: "12", autoApprove: null } as any);
+  const n = normalizeAgent({ prompt: "p", bogus: 1, color: "red", reasoningLevel: "ultra", status: "x", maxTurns: "20", autoApprove: null } as any);
   assert.equal("bogus" in n, false);
   assert.equal(n.color, "blue");
   assert.equal(n.reasoningLevel, "off");
@@ -249,4 +249,12 @@ test("rebaseDraft：id 列表按集合做三方合并——本地点了「恢复
   const r2 = rebaseDraft(base, { ...base, autoApprove: ["tool_a", "tool_c", "tool_d"] }, { ...base, autoApprove: ["tool_a"] });
   assert.deepEqual([...r2.draft.autoApprove].sort(), ["tool_a", "tool_d"]);
   assert.deepEqual(r2.conflicts, []);
+});
+
+test("rebaseDraft：两边各自新增了同一个 id，合并结果里只出现一次", () => {
+  const base = draftFromConfig("A", { prompt: "p", skillIds: ["skill_1"] });
+  const both = { ...base, skillIds: ["skill_1", "skill_new"] };
+  const r = rebaseDraft(base, both, { ...both });
+  assert.deepEqual([...r.draft.skillIds].sort(), ["skill_1", "skill_new"]);
+  assert.deepEqual(r.conflicts, []);
 });

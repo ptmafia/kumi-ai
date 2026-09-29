@@ -220,18 +220,12 @@ export function Submit({
     </Button>
   );
 }
-// B9: this used to be two near-identical implementations — this one (5
-// call sites: Resources ×3, Conversations, AgentEditor) and Settings.tsx's
-// local `DestructiveConfirm` (3 call sites), differing only by
-// `errorPrefix`/`confirmLabel`. Merged into the one with more capability;
-// both optional so the 5 existing bare callers (title has no object name,
-// generic "确认删除" label, raw error message) keep compiling and behaving
-// the same until updated. The riskiest of the 5 — AgentEditor's delete
-// Agent, which cascades to deleting all of that Agent's memories and
-// sessions and cannot be undone — previously showed "删除这个 Agent？"
-// with no name, so a workspace with several Agents couldn't tell which one
-// was about to be deleted; that call site (and the other 4) now pass the
-// object's name into `title`, matching what Settings already did.
+// B9: this used to be two near-identical implementations, merged into this
+// one; `errorPrefix`/`confirmLabel` are optional so bare callers keep the
+// generic "确认删除" label and raw error message. Callers pass the object's
+// name into `title`. Remaining call sites are the legacy pages
+// (Resources.tsx, Settings.tsx), which M3 replaces with ConfirmDialog; the
+// new pages (conversation, agents) already use ConfirmDialog directly.
 export function Confirm(props: {
   open: boolean;
   title: string;

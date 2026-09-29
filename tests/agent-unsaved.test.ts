@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createLeaveGuards } from "../src/app/leaveGuard.ts";
+import { createHashGuard } from "../src/app/useRoute.ts";
 import { UnsavedBar } from "../src/features/agents/editor/UnsavedBar.tsx";
 
 test("leaveGuard：没有注册拦截时直接离开", () => {
@@ -54,9 +55,149 @@ test("接入点（Review Focus 1）：go、hashchange、切换 / 新建工作空
   const read = (p: string) => readFileSync(new URL("../" + p, import.meta.url), "utf8");
   const route = read("src/app/useRoute.ts");
   assert.match(route, /requestLeave\(\(\) => \{\s*location\.hash = hash;/, "go() 要经过 requestLeave");
-  assert.match(route, /if \(isLeaveBlocked\(\)\) \{/, "hashchange 要检查 isLeaveBlocked");
+  // 修复第 1 轮 F3：拦截逻辑抽进 createHashGuard 之后，行为由下面的 createHashGuard 用例覆盖；
+  // 这里只静态确认 useRoute() 真的把 isLeaveBlocked/requestLeave 接给了它
+  assert.match(route, /isBlocked:\s*isLeaveBlocked/, "hashchange 的守卫要接到 isLeaveBlocked");
+  assert.match(route, /request:\s*requestLeave/, "hashchange 的守卫要接到 requestLeave");
   assert.equal((read("src/app/WorkspaceMenu.tsx").match(/requestLeave\(/g) ?? []).length, 2, "切换和新建工作空间两处");
   assert.match(read("src/app/UserMenu.tsx"), /requestLeave\(\(\) => void signOut\(\)\)/);
+});
+
+/** 修复第 1 轮 F1/F2/F3：把 hashchange 拦截的纯逻辑抽成 createHashGuard，脱离 window/history 做行为测试。 */
+test("createHashGuard：没有拦截时，hash 变化正常放行", () => {
+  let hash = "#/a";
+  let onRouteCalls = 0;
+  const g = createHashGuard({
+    read: () => hash,
+    cancel: () => assert.fail("不应该调用 cancel"),
+    replace: () => assert.fail("不应该调用 replace"),
+    isBlocked: () => false,
+    request: () => assert.fail("不应该调用 request") as never,
+    onRoute: () => onRouteCalls++,
+  });
+  hash = "#/b";
+  g.onChange();
+  assert.equal(onRouteCalls, 1);
+  // 没变化时不该重复放行
+  g.onChange();
+  assert.equal(onRouteCalls, 1);
+});
+
+test("createHashGuard：拦下后用户取消——地址改回原来的，而且不会再触发一次拦截", () => {
+  let hash = "#/editor";
+  const cancels: string[] = [];
+  const requests: number[] = [];
+  let onRouteCalls = 0;
+  const g = createHashGuard({
+    read: () => hash,
+    cancel: (h) => {
+      cancels.push(h);
+      hash = h; // 模拟 history.replaceState：地址改回去，不会自己再触发一次 hashchange
+    },
+    replace: () => assert.fail("取消场景不应该调用 replace"),
+    isBlocked: () => true,
+    request: (leave) => {
+      requests.push(1);
+      void leave; // 用户取消：不调用 leave
+      return false;
+    },
+    onRoute: () => onRouteCalls++,
+  });
+  hash = "#/list"; // 浏览器已经把地址改到目标了，触发一次 hashchange
+  g.onChange();
+  assert.deepEqual(cancels, ["#/editor"], "取消：地址改回原来的编辑器地址");
+  assert.equal(hash, "#/editor");
+  assert.equal(requests.length, 1);
+  assert.equal(onRouteCalls, 0);
+  // 地址已经改回去了，就算又收到一次 hashchange 也不该再拦一次
+  g.onChange();
+  assert.equal(cancels.length, 1, "不会再触发一次拦截");
+  assert.equal(requests.length, 1);
+});
+
+test("createHashGuard：拦下后用户确认——用 replace 跳到目标地址，只跳一次（修复 F1：不再用 location.hash 赋值多推历史）", () => {
+  let hash = "#/editor";
+  const cancels: string[] = [];
+  const replaces: string[] = [];
+  // 用类型断言初始化，理由同 leaveGuard 测试里的 asked：写成 `let pendingLeave: … = null` 会被 TS 收窄成 null
+  let pendingLeave = null as (() => void) | null;
+  let onRouteCalls = 0;
+  const g = createHashGuard({
+    read: () => hash,
+    cancel: (h) => cancels.push(h),
+    replace: (h) => replaces.push(h),
+    isBlocked: () => true,
+    request: (leave) => {
+      pendingLeave = leave;
+      return false;
+    },
+    onRoute: () => onRouteCalls++,
+  });
+  hash = "#/list";
+  g.onChange();
+  assert.deepEqual(cancels, ["#/editor"]);
+  assert.equal(replaces.length, 0, "确认之前不跳");
+  pendingLeave?.();
+  assert.deepEqual(replaces, ["#/list"], "确认后用 replace 跳到目标地址，且只跳一次");
+  assert.equal(onRouteCalls, 0, "onRoute 由真正的 hashchange（replace 触发的那次）负责，不是这里直接调用");
+});
+
+test("createHashGuard：bypass 命中时直接放行，并清掉 bypass（修复 F2）", () => {
+  let hash = "#/editor";
+  let onRouteCalls = 0;
+  let blockedCalls = 0;
+  const cancels: string[] = [];
+  const requests: number[] = [];
+  const g = createHashGuard({
+    read: () => hash,
+    cancel: (h) => cancels.push(h),
+    replace: () => {},
+    isBlocked: () => {
+      blockedCalls++;
+      return true; // 即使表单仍然是"未保存"，bypass 命中也要跳过这个检查
+    },
+    request: (leave) => {
+      requests.push(1);
+      void leave;
+      return false;
+    },
+    onRoute: () => onRouteCalls++,
+  });
+  g.setBypass("#/agents/new-id");
+  hash = "#/agents/new-id";
+  g.onChange();
+  assert.equal(onRouteCalls, 1, "bypass 命中直接放行");
+  assert.equal(blockedCalls, 0, "不会调用 isBlocked");
+  assert.equal(cancels.length, 0, "bypass 命中不应该走拦截");
+  assert.equal(requests.length, 0, "bypass 命中不应该走拦截");
+  // bypass 只对那一次生效：后面再来一次不同的 hash 变化，要恢复正常的拦截检查（这次真的被拦下，是预期行为）
+  hash = "#/agents/another-id";
+  g.onChange();
+  assert.equal(blockedCalls, 1, "bypass 清掉之后恢复正常拦截检查");
+  assert.deepEqual(cancels, ["#/agents/new-id"], "正常拦截路径：地址改回上一次放行时记下的 shown");
+  assert.equal(requests.length, 1);
+});
+
+test("createHashGuard：guard 已经 dispose 之后到达的 hashchange 要放行，不再检查拦截或 bypass", () => {
+  let hash = "#/editor";
+  let onRouteCalls = 0;
+  let blockedCalls = 0;
+  const g = createHashGuard({
+    read: () => hash,
+    cancel: () => assert.fail("dispose 之后不应该走拦截"),
+    replace: () => assert.fail("dispose 之后不应该走拦截"),
+    isBlocked: () => {
+      blockedCalls++;
+      return true;
+    },
+    request: () => assert.fail("dispose 之后不应该走拦截") as never,
+    onRoute: () => onRouteCalls++,
+  });
+  g.dispose();
+  hash = "#/list";
+  g.onChange();
+  assert.equal(onRouteCalls, 1, "dispose 之后放行");
+  assert.equal(blockedCalls, 0, "dispose 之后不再检查是否拦截");
 });
 
 test("UnsavedBar：墨色浮条；写明调试仍在用旧配置；主按钮文字可以是「保存并重试」", () => {

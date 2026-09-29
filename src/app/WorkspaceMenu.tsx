@@ -17,7 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { requestLeave } from "./leaveGuard";
 import { ROLE_LABEL } from "./permissions";
-import { go } from "./useRoute";
+import { go, replaceRoute } from "./useRoute";
 
 function WorkspaceTile({ name, current }: { name: string; current?: boolean }) {
   return (
@@ -45,10 +45,15 @@ export function WorkspaceMenu({ data, refresh }: { data: Bootstrap; refresh: () 
   };
   const doSwitch = async (id: string) => {
     const prev = workspaceId;
+    // 记下发起切换时的地址：refresh() 这段时间里用户可能已经自己跳到别处了（比如又点了一次别的链接），
+    // 这时不能用回首页覆盖掉用户的新去处（修复 F5）
+    const from = location.hash;
     setWorkspace(id);
     try {
       await refresh();
-      go({ name: "home" });
+      // 这一步发生在用户已经通过离开确认的场合（switchTo 外层已经过 requestLeave），
+      // 用 replaceRoute 绕开拦截、不留历史（修复 F2 的 bypass 机制）
+      if (location.hash === from) replaceRoute({ name: "home" });
     } catch (e) {
       // 切换失败时恢复原来的工作空间，否则之后的请求都会带着切换失败的那个 id
       setWorkspace(prev);
@@ -58,11 +63,12 @@ export function WorkspaceMenu({ data, refresh }: { data: Bootstrap; refresh: () 
 
   const createWorkspace = async () => {
     setBusy(true);
+    const from = location.hash;
     try {
       const w = await post("/workspaces", { name });
       setWorkspace(w.id);
       await refresh();
-      go({ name: "home" });
+      if (location.hash === from) replaceRoute({ name: "home" });
       setCreating(false);
       setName("");
       toast.success("工作空间已创建");

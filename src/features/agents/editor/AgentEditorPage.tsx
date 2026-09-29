@@ -8,12 +8,15 @@ import { Button } from "@/components/ui/button";
 import { setLeaveGuard } from "@/app/leaveGuard";
 import { canEdit as canEditRole } from "@/app/permissions";
 import { go, replaceRoute } from "@/app/useRoute";
+import { cn } from "@/lib/utils";
 import { useAgentActions } from "../agentActions";
+import { EMPTY_DEBUG, setDebugHandoff, unsavedBarState, type DebugStatus } from "../debug";
 import { deleteBlockedReason } from "../listModel";
 import { FIELD_LABEL, type DraftKey } from "../model";
 import { activeSection, fieldBaseKey, fieldDomId, sectionDomId, sectionLabel, type SectionId } from "../sections";
 import { BasicSection, PromptSection } from "./BasicSections";
 import { ApprovalSection, CapabilitySection, SubAgentSection } from "./CapabilitySections";
+import { DebugPanel, type DebugHandle } from "./DebugPanel";
 import { useOverwriteConfirm } from "./EditorDialogs";
 import { EditorHeader } from "./EditorHeader";
 import { HistoryDrawer } from "./HistoryDrawer";
@@ -39,7 +42,7 @@ function focusField(field: string) {
   el.focus({ preventScroll: true });
 }
 
-/** Agent 编辑器（spec §9）：左边配置。右栏调试对话在 Task 8 接入。 */
+/** Agent 编辑器（spec §9）：左边约 52% 是配置，右栏是调试对话（DebugPanel，查看者没有）。 */
 export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; agentId: string; refresh: () => Promise<void> }) {
   const isNew = agentId === "new";
   const canEdit = canEditRole(data.workspace.role);
@@ -64,6 +67,8 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
   const [pendingLeave, setPendingLeave] = useState<(() => void) | null>(null);
   const [discarding, setDiscarding] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [debugStatus, setDebugStatus] = useState<DebugStatus>(EMPTY_DEBUG);
+  const debugHandle = useRef<DebugHandle | null>(null);
   useEffect(() => setLeaveGuard({ isBlocking: () => blockingRef.current, ask: (leave) => setPendingLeave(() => leave) }), []);
   useEffect(() => {
     if (!blocking) return;
@@ -83,17 +88,25 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
     },
   });
 
-  const saveAgent = async (): Promise<Resource<AgentConfig> | null> => {
+  const saveAgent = async (debugInput?: string | null): Promise<Resource<AgentConfig> | null> => {
     const saved = await form.save();
     if (saved && isNew) {
+      // 调试栏里的"保存并发送"：编辑器会以新 id 重新挂载，这条输入交给新实例接着发（裁定 M2-12）
+      if (debugInput) setDebugHandoff(saved.id, debugInput);
       // replaceRoute 经 hash 守卫的 bypass 放行，不走离开拦截（useRoute.ts），这里不用再手动清 blockingRef
       replaceRoute({ name: "agent", agentId: saved.id });
       return null;
     }
+    // 调试运行中保存的：调试栏头提示"配置已更新，下一条消息起生效"（裁定 M2-10）
+    if (saved) debugHandle.current?.noteSaved();
     return saved;
   };
-  const bar = { visible: blocking, note: null as string | null, primary: "保存" as "保存" | "保存并重试" };
-  const onBarSave = () => void saveAgent();
+  const bar = unsavedBarState({ dirty: blocking, debug: debugStatus });
+  // 「保存并重试」（裁定 M2-11）：保存成功后新开一个调试会话，重发上一条调试输入
+  const onBarSave = async () => {
+    const saved = await saveAgent();
+    if (saved && bar.primary === "保存并重试") await debugHandle.current?.retry(saved);
+  };
 
   const props: SectionProps = { form, readOnly: !canEdit, data, agentId };
   const d = form.draft;
@@ -195,7 +208,7 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
         </p>
       )}
       <div className="flex min-h-0 flex-1">
-        <section aria-label="Agent 配置" className="relative flex min-w-0 flex-1 flex-col">
+        <section aria-label="Agent 配置" className={cn("relative flex min-w-0 flex-col", canEdit ? "w-[52%] shrink-0" : "flex-1")}>
           <SectionNav items={sections.map((s) => ({ id: s.id, label: sectionLabel(s.id), count: s.count }))} active={active} onJump={jump} />
           <div ref={scrollRef} onScroll={onScroll} className="relative min-h-0 flex-1 overflow-y-auto px-6 pb-24">
             <div className="mx-auto w-full max-w-[680px]">
@@ -205,9 +218,23 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
             </div>
           </div>
           {bar.visible && (
-            <UnsavedBar note={bar.note} primaryLabel={bar.primary} saving={form.saving} onDiscard={() => setDiscarding(true)} onSave={onBarSave} />
+            <UnsavedBar note={bar.note} primaryLabel={bar.primary} saving={form.saving} onDiscard={() => setDiscarding(true)} onSave={() => void onBarSave()} />
           )}
         </section>
+        {canEdit && (
+          <aside aria-label="调试对话" className="flex min-w-0 flex-1 flex-col border-l border-border-soft bg-surface-2">
+            <DebugPanel
+              data={data}
+              agentId={agentId}
+              agent={original}
+              dirty={isNew || form.dirty}
+              refresh={refresh}
+              saveFirst={saveAgent}
+              onStatus={setDebugStatus}
+              handleRef={debugHandle}
+            />
+          </aside>
+        )}
       </div>
       {overwrite.dialog}
       {actions.dialogs}
@@ -222,6 +249,8 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
           onRolledBack={(rolled) => {
             // 确认框已经说明会放弃未保存的更改：以回滚结果为准重置表单
             form.resetTo(rolled);
+            // 回滚也是一次保存：调试运行中回滚的，这次运行仍用旧配置跑完（裁定 M2-10）
+            debugHandle.current?.noteSaved();
             void refresh().catch(() => {});
           }}
           onLoad={(draft, version) => {

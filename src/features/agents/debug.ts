@@ -1,0 +1,42 @@
+/**
+ * 编辑器右栏调试对话（spec §9.3、§15.3）的纯函数。
+ * - 调试会话靠名称前缀识别（DEBUG_PREFIX = "调试 · "），后端不区分；用户改名后标记就没了（spec §15.3 接受这一点）。
+ * - 运行用发起时的配置跑完（m2-facts §5）：调试运行中保存过，就提示"下一条消息起生效"。
+ *   这个状态只是 DebugPanel 里的一个布尔 savedDuringRun，不做配置指纹（裁定 M2-10）。
+ * - 新建 Agent 时在调试栏发送：保存后编辑器以新 id 重新挂载，这条输入经 handoff 交给新实例（裁定 M2-12）。
+ * 这个文件要在 node 测试里加载，不能直接或间接 import @/api。
+ */
+import { DEBUG_PREFIX } from "@/app/sessions";
+import { lastUserText, type LiveState } from "@/features/conversation/runState";
+
+/** 服务端 POST /sessions 的 name 上限是 120 字 */
+export const debugSessionName = (agentName: string): string => (DEBUG_PREFIX + agentName).slice(0, 120);
+
+/** 调试区的状态，编辑器据此决定浮条（unsavedBarState）。lastInput：「保存并重试」要重发的那段输入。 */
+export type DebugStatus = { hasHistory: boolean; running: boolean; lastInput: string | null };
+export const EMPTY_DEBUG: DebugStatus = { hasHistory: false, running: false, lastInput: null };
+
+/**
+ * 从一个调试会话的实时状态（useConversation 的 live）得出 DebugStatus。
+ * lastInput 先取本页发出的（reducer 在发送成功时记下），没有就取最后一条用户消息。
+ */
+export function debugStatusOf(live: Pick<LiveState, "messages" | "running" | "lastInput">): DebugStatus {
+  const lastInput = live.lastInput ?? lastUserText(live.messages);
+  return { hasHistory: live.running || live.messages.length > 0 || lastInput !== null, running: live.running, lastInput };
+}
+
+export type BarState = { visible: boolean; note: string | null; primary: "保存" | "保存并重试" };
+/** 未保存浮条（spec §9.4）：调试区正在用旧配置时追加说明；「保存并重试」要等调试运行结束（裁定 M2-10、M2-11）。 */
+export function unsavedBarState(s: { dirty: boolean; debug: DebugStatus }): BarState {
+  if (!s.dirty) return { visible: false, note: null, primary: "保存" };
+  const old = s.debug.hasHistory;
+  return { visible: true, note: old ? "调试仍在用旧配置" : null, primary: old && !s.debug.running && !!s.debug.lastInput ? "保存并重试" : "保存" };
+}
+
+const handoff = new Map<string, string>();
+export const setDebugHandoff = (agentId: string, input: string) => void handoff.set(agentId, input);
+export function takeDebugHandoff(agentId: string): string | null {
+  const v = handoff.get(agentId) ?? null;
+  handoff.delete(agentId);
+  return v;
+}

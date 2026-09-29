@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { activeSection, fieldDomId, sectionDomId, sectionLabel } from "../src/features/agents/sections.ts";
+import { activeSection, fieldBaseKey, fieldDomId, sectionDomId, sectionLabel } from "../src/features/agents/sections.ts";
 import { readOnlyGuard } from "../src/features/agents/editor/readOnly.ts";
 import { FormField } from "../src/features/agents/editor/FormField.tsx";
 import { EditorHeader } from "../src/features/agents/editor/EditorHeader.tsx";
@@ -13,6 +13,12 @@ test("sections：分区与字段的 DOM id、分区标签", () => {
   assert.equal(sectionDomId("capabilities"), "agent-section-capabilities");
   assert.equal(fieldDomId("starters.2"), "agent-field-starters-2");
   assert.equal(sectionLabel("memory"), "记忆与资产");
+});
+
+test("fieldBaseKey：修复 F4——出错字段没有对应 DOM 元素时，用它取字段名去拼提示；子字段取父字段", () => {
+  assert.equal(fieldBaseKey("starters.2"), "starters");
+  assert.equal(fieldBaseKey("name"), "name");
+  assert.equal(fieldBaseKey("providerId"), "providerId");
 });
 
 test("activeSection：取最后一个顶部已滚到视口上沿（含 24px 余量）的分区；滚到底时取最后一个", () => {

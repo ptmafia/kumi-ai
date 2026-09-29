@@ -1,5 +1,6 @@
 import { Fragment, useRef, useState, type ReactNode } from "react";
 import { Bot, Eye, TriangleAlert } from "lucide-react";
+import { toast } from "sonner";
 import type { AgentConfig, Bootstrap, Resource } from "../../../../shared/types";
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
@@ -7,7 +8,8 @@ import { canEdit as canEditRole } from "@/app/permissions";
 import { go, replaceRoute } from "@/app/useRoute";
 import { useAgentActions } from "../agentActions";
 import { deleteBlockedReason } from "../listModel";
-import { activeSection, fieldDomId, sectionDomId, sectionLabel, type SectionId } from "../sections";
+import { FIELD_LABEL, type DraftKey } from "../model";
+import { activeSection, fieldBaseKey, fieldDomId, sectionDomId, sectionLabel, type SectionId } from "../sections";
 import { BasicSection, PromptSection } from "./BasicSections";
 import { ApprovalSection, CapabilitySection, SubAgentSection } from "./CapabilitySections";
 import { useOverwriteConfirm } from "./EditorDialogs";
@@ -18,10 +20,17 @@ import { useAgentForm, type SectionProps } from "./useAgentForm";
 
 const motion = (): ScrollBehavior => (window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
 
-/** 点「保存」时校验没过：滚动到第一个出错的字段并聚焦（spec §9.5）。 */
+/**
+ * 点「保存」时校验没过：滚动到第一个出错的字段并聚焦（spec §9.5）。
+ * F4（Minor）：出错字段找不到对应的 DOM 元素时（目前 7 个分区都常驻挂载，正常情况下不会发生，
+ * 留作以后分区可能变成懒加载/可折叠时的兜底），不能悄无声息什么都不做——用 toast 报一句该修哪个字段。
+ */
 function focusField(field: string) {
   const el = document.getElementById(fieldDomId(field));
-  if (!el) return;
+  if (!el) {
+    toast.error(`请先修正标出的字段：${FIELD_LABEL[fieldBaseKey(field) as DraftKey] ?? field}`);
+    return;
+  }
   el.scrollIntoView({ block: "center", behavior: motion() });
   el.focus({ preventScroll: true });
 }
@@ -36,6 +45,11 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
   if (original) everLoaded.current = true;
   const removed = !isNew && !original && everLoaded.current;
   const scrollRef = useRef<HTMLDivElement>(null);
+  // F5（Minor）：点锚点触发的平滑滚动进行中，onScroll 也会按当前（还没滚到位的）位置反复重算高亮，
+  // 把 jump() 刚设的高亮又改掉；越靠底部的分区越容易在滚动过程中提前满足"已到底部"，被错误地改成最后一个分区。
+  // 滚动动画结束前锁住，不让 onScroll 覆盖。
+  const jumpLock = useRef(false);
+  const unlockJump = useRef<() => void>(() => {});
   const [active, setActive] = useState<SectionId>("basic");
   const overwrite = useOverwriteConfirm();
   const form = useAgentForm({ original, isNew, resources: data.resources, refresh, askOverwrite: overwrite.ask, onInvalid: focusField });
@@ -63,6 +77,7 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
   ];
 
   const onScroll = () => {
+    if (jumpLock.current) return;
     const el = scrollRef.current;
     if (!el) return;
     const tops = sections.map((s) => ({ id: s.id, top: document.getElementById(sectionDomId(s.id))?.offsetTop ?? 0 }));
@@ -70,8 +85,20 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
     if (next) setActive(next);
   };
   const jump = (id: SectionId) => {
-    document.getElementById(sectionDomId(id))?.scrollIntoView({ behavior: motion(), block: "start" });
+    unlockJump.current(); // 上一次 jump 的锁还没解除就点了下一个锚点：先解掉，不留旧的监听器 / 定时器
+    const el = scrollRef.current;
+    jumpLock.current = true;
     setActive(id);
+    document.getElementById(sectionDomId(id))?.scrollIntoView({ behavior: motion(), block: "start" });
+    const unlock = () => {
+      jumpLock.current = false;
+      el?.removeEventListener("scrollend", unlock);
+    };
+    unlockJump.current = unlock;
+    // scrollend 不是所有浏览器都支持（m2-facts 未提及，按现有全局约束不引入新依赖做 polyfill）；
+    // 不支持时用固定延时兜底——t5 实测无头 Chrome 里平滑滚动到底部约需 700-750ms 才稳定。
+    if (el && "onscrollend" in window) el.addEventListener("scrollend", unlock, { once: true });
+    else setTimeout(unlock, 800);
   };
 
   if (isNew && !canEdit)

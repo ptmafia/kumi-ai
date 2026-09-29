@@ -7,9 +7,11 @@
  * - 保存前先 GET 一次最新版本复查 updatedAt（bootstrap 可能还没刷新）。发现新版本时，同时拉最新的资源表：
  *   新版本可能引用了别处刚建的资源，校验和剔除失效引用都要用同一时刻的资源表（裁定 M2-2、M2-3）。
  *   仍有冲突就问"覆盖别处的修改？"。
+ * - accounted（见下）记着这个表单自己已经处理过的 updatedAt，bootstrap 刷新带来同一个值时跳过合并——
+ *   不依赖时钟单调，也不假设各处 refresh() 请求谁先谁后落地。
  * - 这个文件会 import @/api，不能在 node 测试里加载；纯逻辑都在 ../model 与 ../merge 里测。
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, post, put } from "@/api";
 import type { AgentConfig, Bootstrap, Resource } from "../../../../shared/types";
@@ -54,14 +56,18 @@ export function useAgentForm({
   const [touched, setTouched] = useState<ReadonlySet<string>>(() => new Set());
   const [submitted, setSubmitted] = useState(false);
   const [saving, setSaving] = useState(false);
+  // 这个表单已经处理过的 updatedAt（初始版本、保存前复查、保存成功、回滚都会记进来）。
+  // bootstrapLoader 本身已经有"只有最新请求才生效"的闸门，不会把过期响应套用到 state 上；
+  // 但 save() 里保存前发现新版本时会 void refresh()（不等待），这次刷新拿到的 bootstrap 快照
+  // 仍然可能比本地"已经用同一个时间戳处理过一次"的时刻更晚落地。用一个"见过的时间戳"集合而不是
+  // 时间戳大小比较：只要这个 updatedAt 是本表单自己在别处（复查 / 保存 / 回滚）已经处理过的，
+  // 这次 bootstrap 刷新带来的合并就跳过——不依赖时钟单调，也不需要猜请求谁先谁后落地。
+  const accounted = useRef<Set<number>>(new Set(original ? [original.updatedAt] : []));
 
   const latestStamp = original?.updatedAt ?? null;
   useEffect(() => {
-    // 用 <= 而不是 !==：save() 里保存前发现新版本时会 void refresh()（不等待，为了让页面资源表跟上），
-    // 这次刷新可能在保存请求本身完成之后才落到 bootstrap 上——那时它反而比本地刚保存出的 stamp 更旧。
-    // 只有 bootstrap 严格更新时才需要合并，否则会把刚保存成功的内容当成"过期"再合并回旧值，
-    // 一并把 stamp 往回撤（实测：浏览器实跑连续保存时会把最后一次编辑吞掉）。
-    if (!original || latestStamp === null || (stamp !== null && latestStamp <= stamp)) return;
+    if (!original || latestStamp === null || accounted.current.has(latestStamp)) return;
+    accounted.current.add(latestStamp);
     const latest = draftFromResource(original);
     const r = rebaseDraft(base, draft, latest);
     setBase(latest);
@@ -98,9 +104,11 @@ export function useAgentForm({
       let saveResources = resources;
       if (original) {
         const fresh = await api<Resource<AgentConfig>>(`/resources/${original.id}`);
+        accounted.current.add(fresh.updatedAt);
         let serverBase = base;
         let pending = conflicts;
-        if (fresh.updatedAt !== stamp) {
+        // 光比时间戳不够：两次保存可能落在同一毫秒，服务端时钟也可能回拨。加一层内容比较兜底（F6）。
+        if (fresh.updatedAt !== stamp || isDirty(base, draftFromResource(fresh))) {
           // 别处保存过：新版本可能引用了本页 bootstrap 里还没有的资源（别处新建并绑定的），
           // 剔除失效引用要用同一时刻的资源表（GET /resources 与 bootstrap 的 resources 同源，server/api.ts:476-477）
           saveResources = await api<Resource[]>("/resources");
@@ -109,7 +117,11 @@ export function useAgentForm({
           toSave = r.draft;
           pending = [...pending, ...r.conflicts];
           setBase(serverBase);
-          setDraft(r.draft);
+          // 函数式更新：上面两个 await 之间用户可能又敲了新内容，draft 闭包里的值已经过期。
+          // d 与闭包里的 draft 引用相同就说明没有新输入，直接用算好的 r.draft；
+          // 不同就拿 d（这一刻真正最新的输入）重新跑一遍合并，不能用 r.draft 直接覆盖，
+          // 否则复查期间敲的字会被悄悄吞掉（F2）。
+          setDraft((d) => (d === draft ? r.draft : rebaseDraft(base, d, serverBase).draft));
           setStamp(fresh.updatedAt);
           if (!r.conflicts.length && worthAnnouncing(r.adopted)) toast.info("已载入别处保存的新版本");
           // 页面上的资源表也跟上，否则表单会按旧表把新连接标成"已删除"
@@ -131,6 +143,7 @@ export function useAgentForm({
       const saved = original
         ? await put<Resource<AgentConfig>>(`/resources/${original.id}`, body)
         : await post<Resource<AgentConfig>>("/resources", body);
+      accounted.current.add(saved.updatedAt);
       const next = draftFromResource(saved);
       setBase(next);
       // 请求进行中用户又改了：保留新改的内容（它相对新的 base 仍是未保存的更改）
@@ -165,6 +178,7 @@ export function useAgentForm({
   };
   /** 以服务端返回的资源为准重置（回滚之后）。 */
   const resetTo = (r: Resource<AgentConfig>) => {
+    accounted.current.add(r.updatedAt);
     const n = draftFromResource(r);
     setBase(n);
     setDraft(n);

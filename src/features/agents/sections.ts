@@ -14,6 +14,8 @@ export const sectionLabel = (id: SectionId): string => SECTIONS.find((s) => s.id
 export const sectionDomId = (id: SectionId): string => `agent-section-${id}`;
 /** 字段在页面上的 DOM id：点「保存」时滚动并聚焦到第一个出错的字段。starters.2 → agent-field-starters-2 */
 export const fieldDomId = (field: string): string => `agent-field-${field.replace(/\./g, "-")}`;
+/** 出错字段的 DOM 元素在页面上找不到（Minor 修复 F4）时，用它取 FIELD_LABEL 要查的字段名：子字段（如 starters.2）取父字段。 */
+export const fieldBaseKey = (field: string): string => field.split(".")[0];
 
 /** 当前高亮的锚点：顶部已滚过视口上沿（留 offset 余量）的最后一个分区；滚到底时取最后一个。 */
 export function activeSection(tops: { id: SectionId; top: number }[], scrollTop: number, atBottom: boolean, offset = 24): SectionId | null {

@@ -2,7 +2,7 @@
   *,
   ::before,
   ::after {
-    border-color: var(--color-border);
+    border-color: var(--border-soft);
   }
   html,
   body,
@@ -21,6 +21,27 @@
   }
   ::selection {
     background: var(--accent-soft);
+  }
+  /* 以下几条原在旧页面样式表的 base 层，新页面也依赖（M3 Task 12 迁来）：
+     Tailwind v4 的 preflight 把按钮的指针改回了默认箭头；font: inherit 已由 preflight 负责，不再重复。 */
+  button,
+  a,
+  input,
+  textarea {
+    touch-action: manipulation;
+  }
+  button:not(:disabled),
+  [role="button"] {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+  a {
+    text-underline-offset: 3px;
+  }
+  svg {
+    flex-shrink: 0;
   }
   :where(a, button, [role="button"], [tabindex]):focus-visible {
     outline: 2px solid var(--accent-ink);
@@ -150,5 +171,6 @@
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

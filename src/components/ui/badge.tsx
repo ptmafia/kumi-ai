@@ -18,14 +18,6 @@ export const badgeVariants = cva(
       variant: {
         ...TONES,
         outline: "border border-border-strong bg-surface text-ink-2",
-        // 旧词汇 → 新色调（M3 删除）
-        default: TONES.neutral,
-        secondary: TONES.neutral,
-        muted: TONES.neutral,
-        success: TONES.ok,
-        warning: TONES.warn,
-        destructive: TONES.err,
-        information: TONES.info,
       },
     },
     defaultVariants: { variant: "neutral" },

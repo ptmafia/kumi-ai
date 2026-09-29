@@ -8,7 +8,6 @@ import { EmptyState } from "../src/components/EmptyState.tsx";
 import { PageHeader } from "../src/components/PageHeader.tsx";
 import { formatJson, JsonView } from "../src/components/JsonView.tsx";
 import { AgentAvatar } from "../src/components/AgentAvatar.tsx";
-import { Empty } from "../src/components/common.tsx";
 
 test("StatusPill 三重编码：同时有图标、文字和状态底色", () => {
   const html = renderToStaticMarkup(h(StatusPill, { tone: "err" }, "连接失败"));
@@ -64,10 +63,4 @@ test("JsonView 按 UTF-8 字节数折叠：2000 个汉字是 6000 字节，超�
 test("AgentAvatar 未知颜色回落到 blue", () => {
   assert.match(renderToStaticMarkup(h(AgentAvatar, { color: "pink" })), /bg-agent-blue-bg/);
   assert.match(renderToStaticMarkup(h(AgentAvatar, { color: "teal" })), /bg-agent-teal-bg/);
-});
-
-test("common.Empty 保持旧签名（title/description/children/compact）", () => {
-  const html = renderToStaticMarkup(h(Empty, { title: "没有匹配", compact: true }, h("button", null, "清空")));
-  assert.match(html, /没有匹配/);
-  assert.match(html, /清空/);
 });

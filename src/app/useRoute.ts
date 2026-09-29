@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { isLeaveBlocked, requestLeave } from "./leaveGuard";
-import { fromLegacy, parseHash, toHash, type Route } from "./routes";
+import { parseHash, toHash, type Route } from "./routes";
 
 /** 读取当前路由；如果地址不是规范形式（旧链接、多余的斜杠等），用 replaceState 就地改写，不留下历史记录。 */
 function readRoute(): Route {
@@ -121,9 +121,4 @@ export function replaceRoute(route: Route) {
   if (location.hash === hash) return;
   activeGuard?.setBypass(hash);
   location.replace(hash);
-}
-
-/** 给旧页面的 navigate(view, id) 用的适配器（M1–M3 页面迁移完成后删除）。 */
-export function legacyNavigate(view: string, id = "") {
-  go(fromLegacy(view, id));
 }

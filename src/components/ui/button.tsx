@@ -18,13 +18,6 @@ export const buttonVariants = cva(
         "danger-soft": "bg-err-bg text-err-fg hover:bg-err-bg/80",
         accent: "bg-accent-ink text-ink-inverse hover:bg-accent-ink/90",
         link: "h-auto border-0 px-0 text-accent-ink underline underline-offset-4 hover:text-accent-ink/80",
-        // 旧词汇：旧页面仍在用，M3 迁移完成后删除
-        default: INK,
-        tertiary: "bg-selected text-ink hover:bg-selected/80",
-        brand: "bg-accent-ink text-ink-inverse hover:bg-accent-ink/90",
-        destructive: DANGER,
-        "ghost-destructive": "text-err-fg hover:bg-err-bg",
-        "secondary-destructive": "border-border-strong bg-surface text-err-fg hover:bg-err-bg",
       },
       size: {
         default: "h-8 px-3.5 text-ui",

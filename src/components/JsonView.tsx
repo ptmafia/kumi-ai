@@ -51,7 +51,7 @@ export function JsonView({
         <button
           type="button"
           onClick={() => setOpen(true)}
-          className="w-full px-2.5 py-2 text-left text-caption text-accent-ink hover:bg-hover"
+          className="w-full px-2.5 py-2 text-left text-caption text-accent-ink underline underline-offset-4 hover:bg-hover"
         >
           内容较长（{Math.ceil(bytes / 1024)} KB），点击展开
         </button>

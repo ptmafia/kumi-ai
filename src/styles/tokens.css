@@ -3,10 +3,10 @@
  * 取值来源：docs/superpowers/specs/2026-09-28-ui-redesign-design.md §4。
  * 业务代码只通过 Tailwind 语义类（bg-surface、text-ink-3 …）或 var(--*) 取色。
  *
- * 命名对照（新代码按左边的写）：
- * - spec 的强调色 = accent-ink（bg-accent / text-accent 是旧别名，指向米色 --selected，新代码不要用）；
+ * 命名对照：
+ * - spec 的强调色 = accent-ink（M3 删掉了旧别名 bg-accent / text-accent / border-border 等，design-lint 规则 6 拦截）；
  * - 控件边框 = border-border-strong；
- * - 卡片/分隔边框 = border-border-soft / border-divider（border-border 是旧别名）。
+ * - 卡片/分隔边框 = border-border-soft / border-divider。
  */
 :root {
   /* 表面：带暖调的纸色，不用纯灰 */
@@ -56,46 +56,6 @@
   --agent-violet-fg: #6a4c93;
   --agent-teal-bg: #e1efec;
   --agent-teal-fg: #2d6b62;
-
-  /* shadcn 兼容别名：旧页面里的 bg-primary / text-muted-foreground 等类通过这些别名取到新配色。
-     M3 删除旧页面后收窄。 */
-  --background: var(--canvas);
-  --foreground: var(--ink);
-  --card: var(--surface);
-  --card-foreground: var(--ink);
-  --popover: var(--surface);
-  --popover-foreground: var(--ink);
-  --primary: var(--ink);
-  --primary-foreground: var(--ink-inverse);
-  --secondary: var(--surface-2);
-  --secondary-foreground: var(--ink);
-  --muted: var(--surface-2);
-  --muted-foreground: var(--ink-2);
-  --subtle-foreground: var(--ink-3);
-  --accent: var(--selected);
-  --accent-foreground: var(--ink);
-  --destructive: var(--err-fg);
-  --border: var(--border-soft);
-  --input: var(--border-strong);
-  --ring: var(--accent-ink);
-  --sidebar: var(--surface-2);
-  --sidebar-foreground: var(--ink);
-  --sidebar-primary: var(--ink);
-  --sidebar-primary-foreground: var(--ink-inverse);
-  --sidebar-accent: var(--selected);
-  --sidebar-accent-foreground: var(--ink);
-  --sidebar-border: var(--border-soft);
-  --sidebar-ring: var(--accent-ink);
-
-  /* 旧 style.css 用到的 PT 图表色别名（--chart-2/--chart-4 未被引用，不用补）。
-     按实际用途取语义最接近的新 token，而不是字面复刻旧值：
-     --chart-1 原是「品牌绿」但实际只用在 .session-dot 的「运行中」状态点，
-     语义上是状态色而非品牌标记，不能用 --accent-ink（那只留给品牌标记/
-     发送按钮/焦点环/链接/当前导航细条五处，见 global-constraints）。
-     M3 删除旧页面后这三行一并删除。 */
-  --chart-1: var(--ok-fg);
-  --chart-3: var(--warn-fg);
-  --chart-5: var(--agent-violet-fg);
 }
 
 @theme inline {
@@ -136,35 +96,6 @@
   --color-agent-violet-fg: var(--agent-violet-fg);
   --color-agent-teal-bg: var(--agent-teal-bg);
   --color-agent-teal-fg: var(--agent-teal-fg);
-
-  /* 旧别名 */
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
-  --color-popover: var(--popover);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-subtle-foreground: var(--subtle-foreground);
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-destructive: var(--destructive);
-  --color-border: var(--border);
-  --color-input: var(--input);
-  --color-ring: var(--ring);
-  --color-sidebar: var(--sidebar);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-ring: var(--sidebar-ring);
 
   --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
   --font-serif: "Songti SC", "Noto Serif SC", "Source Han Serif SC", Georgia, serif;

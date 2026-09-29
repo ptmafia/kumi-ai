@@ -9,22 +9,18 @@ import { Checkbox } from "../src/components/ui/checkbox.tsx";
 import { Alert } from "../src/components/ui/alert.tsx";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "../src/components/ui/tabs.tsx";
 
-test("Button 旧词汇 default 与新词汇 primary 渲染成同一套墨色主按钮", () => {
-  assert.equal(
-    buttonVariants({ variant: "default" }),
-    buttonVariants({ variant: "primary" }),
-  );
+test("Button 默认就是墨色主按钮（primary）；旧词汇在 M3 删除后不再存在", () => {
+  assert.equal(buttonVariants(), buttonVariants({ variant: "primary" }));
   assert.match(buttonVariants({ variant: "primary" }), /\bbg-ink\b/);
 });
 
-test("Button 的危险类旧词汇都落到错误色，不会静默回落成默认样式", () => {
-  for (const v of ["destructive", "ghost-destructive", "secondary-destructive"] as const)
-    assert.match(buttonVariants({ variant: v }), /err-fg/, v);
+test("Button 的 danger 与 danger-soft 用错误色", () => {
+  for (const v of ["danger", "danger-soft"] as const) assert.match(buttonVariants({ variant: v }), /err-fg/, v);
 });
 
-test("Button tertiary 是选中纸色，ghost 没有底色", () => {
-  assert.match(buttonVariants({ variant: "tertiary" }), /\bbg-selected\b/);
+test("Button ghost 没有底色；accent 是墨靛（只给发送按钮）", () => {
   assert.doesNotMatch(buttonVariants({ variant: "ghost" }), /\bbg-(ink|surface)\b/);
+  assert.match(buttonVariants({ variant: "accent" }), /\bbg-accent-ink\b/);
 });
 
 test("Button asChild 把样式交给子元素", () => {
@@ -35,17 +31,9 @@ test("Button asChild 把样式交给子元素", () => {
   assert.match(html, /bg-ink/);
 });
 
-test("Badge 旧词汇映射到新的状态色调", () => {
-  const pairs = [
-    ["success", "ok"],
-    ["warning", "warn"],
-    ["destructive", "err"],
-    ["information", "info"],
-    ["secondary", "neutral"],
-    ["muted", "neutral"],
-  ] as const;
-  for (const [legacy, tone] of pairs)
-    assert.equal(badgeVariants({ variant: legacy }), badgeVariants({ variant: tone }), legacy);
+test("Badge 只有 tokens 里的五种状态色调和 outline", () => {
+  for (const tone of ["neutral", "ok", "warn", "err", "info"] as const) assert.match(badgeVariants({ variant: tone }), new RegExp(`\\bbg-${tone}-bg\\b`), tone);
+  assert.equal(badgeVariants(), badgeVariants({ variant: "neutral" }));
 });
 
 test("Badge 渲染为 span 且带状态底色", () => {

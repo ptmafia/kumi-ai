@@ -120,15 +120,17 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
     jumpLock.current = true;
     setActive(id);
     document.getElementById(sectionDomId(id))?.scrollIntoView({ behavior: motion(), block: "start" });
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const unlock = () => {
       jumpLock.current = false;
       el?.removeEventListener("scrollend", unlock);
+      clearTimeout(timer); // 兜底定时器也要取消，否则连续点锚点时旧定时器会提前解开新一次的锁
     };
     unlockJump.current = unlock;
     // scrollend 不是所有浏览器都支持（m2-facts 未提及，按现有全局约束不引入新依赖做 polyfill）；
     // 不支持时用固定延时兜底——t5 实测无头 Chrome 里平滑滚动到底部约需 700-750ms 才稳定。
     if (el && "onscrollend" in window) el.addEventListener("scrollend", unlock, { once: true });
-    else setTimeout(unlock, 800);
+    else timer = setTimeout(unlock, 800);
   };
 
   if (isNew && !canEdit)

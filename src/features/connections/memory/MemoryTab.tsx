@@ -61,7 +61,7 @@ export function MemoryTab({ data, refresh }: { data: Bootstrap; refresh: () => P
         <span className="ml-auto" />
         {add}
       </div>
-      {!canEdit && <PermissionNote className="mx-8 mb-3">你是查看者：可以查看记忆；添加、修改、启停和删除需要编辑者或所有者权限。</PermissionNote>}
+      {!canEdit && <PermissionNote className="mx-8 mb-3">你是查看者：可以查看记忆；添加、修改、启停和删除需要所有者或编辑者权限。</PermissionNote>}
       <p className="mx-8 mt-0 mb-3 text-caption text-ink-3">工作空间记忆可被当前工作空间的 Agent 使用；专属记忆仅对指定 Agent 生效。</p>
       {memories.length > 0 && (
         <div className="mx-8 mb-3">

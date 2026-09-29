@@ -50,13 +50,13 @@ export function SkillsTab({ data, refresh }: { data: Bootstrap; refresh: () => P
         </Button>
         {upload}
       </div>
-      {!canEdit && <PermissionNote className="mx-8 mb-3">你是查看者：可以查看和下载技能；上传和删除需要编辑者或所有者权限。</PermissionNote>}
+      {!canEdit && <PermissionNote className="mx-8 mb-3">你是查看者：可以查看和下载技能；上传和删除需要所有者或编辑者权限。</PermissionNote>}
       <p className="mx-8 mt-0 mb-3 text-caption text-ink-3">支持标准 SKILL.md 和 ZIP 技能包，保留 references/、assets/ 与 scripts/。先加载目录，再按需读取正文和资源。</p>
       {all.length === 0 ? (
         <EmptyState
           icon={BookOpen}
           title="添加你的第一个 Skill"
-          description={canEdit ? "将团队的分析方法、业务知识或操作规范整理为 SKILL.md，然后上传并绑定给 Agent。" : "这个工作空间还没有技能，请联系编辑者或所有者上传。"}
+          description={canEdit ? "将团队的分析方法、业务知识或操作规范整理为 SKILL.md，然后上传并绑定给 Agent。" : "这个工作空间还没有技能，请联系所有者或编辑者上传。"}
           action={upload ?? undefined}
         />
       ) : list.length === 0 ? (

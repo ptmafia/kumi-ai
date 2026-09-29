@@ -5,6 +5,8 @@ import { isOwner, ROLE_LABEL } from "@/app/permissions";
 import { go, replaceRoute } from "@/app/useRoute";
 import { PermissionNote } from "@/components/PermissionNote";
 import { cn } from "@/lib/utils";
+import { ApiKeysPage } from "./apiKeys/ApiKeysPage";
+import { MembersPage } from "./members/MembersPage";
 import { ProvidersPage } from "./providers/ProvidersPage";
 import { SETTINGS_LABEL, resolveSettingsTab, visibleSettingsTabs } from "./nav";
 
@@ -47,8 +49,12 @@ export function SettingsPage({ tab, data, refresh }: { tab: SettingsTab; data: B
         )}
         {shown === "models" ? (
           <ProvidersPage data={data} refresh={refresh} />
+        ) : shown === "members" ? (
+          <MembersPage data={data} />
+        ) : shown === "api-keys" ? (
+          <ApiKeysPage data={data} />
         ) : (
-          // 过渡（裁定 M3-19）：其余子页在 Task 9、10 接入
+          // 过渡（裁定 M3-19）：脚本执行、操作审计、数据与存储在 Task 10 接入
           <p className="mx-8 mt-6 mb-0 text-ui text-ink-3">这个子页在后续 Task 接入。</p>
         )}
       </div>

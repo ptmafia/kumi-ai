@@ -61,16 +61,20 @@ export function AgentListPage({ data, refresh }: { data: Bootstrap; refresh: () 
           </p>
         )}
         {agents.length > 0 && (
-          <Segmented
-            aria-label="按状态筛选"
-            value={status}
-            onChange={setStatus}
-            options={[
-              { value: "all", label: `全部 ${counts.all}` },
-              { value: "ready", label: `就绪 ${counts.ready}` },
-              { value: "draft", label: `草稿 ${counts.draft}` },
-            ]}
-          />
+          // PageHeader 的 children 是 flex-col 的直接子项，默认会被拉伸铺满整行；
+          // 包一层 self-start 让筛选条按内容取宽，和 #/sessions 的筛选条一致（补充说明 A）。
+          <div className="self-start">
+            <Segmented
+              aria-label="按状态筛选"
+              value={status}
+              onChange={setStatus}
+              options={[
+                { value: "all", label: `全部 ${counts.all}` },
+                { value: "ready", label: `就绪 ${counts.ready}` },
+                { value: "draft", label: `草稿 ${counts.draft}` },
+              ]}
+            />
+          </div>
         )}
       </PageHeader>
       {agents.length === 0 ? (

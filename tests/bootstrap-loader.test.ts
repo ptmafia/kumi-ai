@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createBootstrapLoader, type AppState } from "../src/app/bootstrapLoader.ts";
+import { createBootstrapLoader, OFFLINE_NETWORK_REASON, type AppState } from "../src/app/bootstrapLoader.ts";
 
 /** 手动 resolve / reject 的 Promise，用来精确控制每个请求什么时候返回。 */
 function deferred<T>() {
@@ -203,12 +203,22 @@ test("(e') init() 已登录：拉 bootstrap 并应用，之前在途请求晚到
   assert.deepEqual(last(), { status: "ready", data: boot("fresh") });
 });
 
-test("init() 网络失败：进入 offline 状态，不抛出", T, async () => {
+test("init() 网络失败：进入 offline 状态，不抛出；浏览器给的英文报错换成中文说明（M3 验收）", T, async () => {
   const { loader, auths, last } = setup();
   const init = loader.init();
-  auths[0].reject(new Error("fetch failed"));
+  // fetch 本身失败时浏览器给的是英文（Chrome "Failed to fetch"、Safari "Load failed"），没有 HTTP status
+  auths[0].reject(new TypeError("Failed to fetch"));
   await init;
-  assert.deepEqual(last(), { status: "offline", error: "fetch failed" });
+  assert.deepEqual(last(), { status: "offline", error: OFFLINE_NETWORK_REASON });
+  assert.match(OFFLINE_NETWORK_REASON, /本地服务/);
+});
+
+test("init() 服务端返回错误（带 HTTP status）：offline 页照写服务端给的原因", T, async () => {
+  const { loader, auths, last } = setup();
+  const init = loader.init();
+  auths[0].reject(Object.assign(new Error("数据库暂时不可用"), { status: 500 }));
+  await init;
+  assert.deepEqual(last(), { status: "offline", error: "数据库暂时不可用" });
 });
 
 test("(f) 后台刷新失败：state 不变，不抛出，只写一行 console.warn", T, async (t) => {

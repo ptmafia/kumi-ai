@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { composerMode, shouldSubmitOnKey } from "../src/features/conversation/composerMode.ts";
+import { composerLimitHint, composerMode, shouldSubmitOnKey } from "../src/features/conversation/composerMode.ts";
 import { Composer } from "../src/features/conversation/Composer.tsx";
 
 const base = { draft: "", running: false, sending: false, archived: false, canEdit: true };
@@ -57,6 +57,35 @@ test("Composer：查看者模式下输入框禁用，并显示说明", () => {
   const html = render({ mode: "readonly", readonlyText: "你是查看者，无法发送消息" });
   assert.match(html, /<textarea[^>]*disabled/);
   assert.match(html, /你是查看者，无法发送消息/);
+});
+
+test("composerLimitHint（M10）：发送超过 30000 字、插话超过 4000 字时给出超限提示，其余情况为 null", () => {
+  assert.equal(composerLimitHint("idle", "字".repeat(30000)), null);
+  assert.equal(composerLimitHint("idle", "字".repeat(30001)), "消息最多 30000 字（当前 30001 字）");
+  assert.equal(composerLimitHint("steer", "字".repeat(4000)), null);
+  assert.equal(composerLimitHint("steer", "字".repeat(4001)), "插话最多 4000 字（当前 4001 字）");
+  assert.equal(composerLimitHint("sending", "字".repeat(30001)), null);
+  assert.equal(composerLimitHint("stop", ""), null);
+});
+
+test("Composer（M10）：输入框不设 maxLength，粘贴超长内容不会被浏览器静默截断", () => {
+  for (const mode of ["idle", "stop", "steer", "sending"]) assert.doesNotMatch(render({ mode, value: "x" }), /maxlength/i, mode);
+});
+
+test("Composer（M10）：发送模式超过 30000 字时禁用发送，并提示超限", () => {
+  const html = render({ mode: "idle", value: "字".repeat(30001) });
+  assert.match(html, /消息最多 30000 字（当前 30001 字）/);
+  assert.match(html, /aria-label="发送"[^>]*disabled|disabled[^>]*aria-label="发送"/);
+  assert.doesNotMatch(render({ mode: "idle", value: "字".repeat(30000) }), / disabled=""/);
+});
+
+test("Composer：sendLabel 覆盖主按钮文案（M2 的「保存并发送」）；不传时仍是图标按钮", () => {
+  const custom = render({ mode: "idle", value: "hi", sendLabel: "保存并发送" });
+  assert.match(custom, /<button[^>]*>(?:(?!<\/?button)[\s\S])*保存并发送<\/button>/);
+  assert.match(custom, /bg-accent-ink/);
+  assert.doesNotMatch(custom, /aria-label="发送"/);
+  assert.match(render({ mode: "sending", value: "hi", sendLabel: "保存并发送" }), /保存并发送/);
+  assert.match(render({ mode: "idle", value: "hi" }), /aria-label="发送"/);
 });
 
 test("Composer：插话草稿超过 4000 字时禁用插话按钮，改显示超限提示", () => {

@@ -11,6 +11,16 @@ export function composerMode(s: { draft: string; running: boolean; sending: bool
   return "idle";
 }
 
+/**
+ * 超长提示（M10）：不用 textarea 的 maxLength（浏览器会静默截掉粘贴进来的内容），
+ * 而是照常收下，超过上限时禁用发送 / 插话并提示当前字数。null 表示没有超限。
+ */
+export function composerLimitHint(mode: ComposerMode, value: string): string | null {
+  if (mode === "idle" && value.length > MAX_SEND) return `消息最多 ${MAX_SEND} 字（当前 ${value.length} 字）`;
+  if (mode === "steer" && value.length > MAX_STEER) return `插话最多 ${MAX_STEER} 字（当前 ${value.length} 字）`;
+  return null;
+}
+
 export const COMPOSER_HINT: Partial<Record<ComposerMode, string>> = {
   idle: "Enter 发送 · Shift+Enter 换行",
   stop: "输入内容后可以插话或排队",

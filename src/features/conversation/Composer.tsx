@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
-import { COMPOSER_HINT, MAX_SEND, MAX_STEER, shouldSubmitOnKey, type ComposerMode } from "./composerMode";
+import { COMPOSER_HINT, composerLimitHint, shouldSubmitOnKey, type ComposerMode } from "./composerMode";
 
 type Props = {
   value: string;
@@ -28,6 +28,8 @@ type Props = {
   /** undefined：按模式显示默认提示；null：不显示 */
   hint?: string | null;
   autoFocus?: boolean;
+  /** 空闲 / 发送中时主按钮改成带文字的按钮（M2 编辑器里的「保存并发送」）；不传时是默认的箭头图标按钮 */
+  sendLabel?: string;
 };
 
 export function Composer(p: Props) {
@@ -52,8 +54,10 @@ export function Composer(p: Props) {
     );
 
   const readonly = p.mode === "readonly";
-  const tooLong = p.mode === "steer" && p.value.length > MAX_STEER;
-  const hint = tooLong ? `插话最多 ${MAX_STEER} 字（当前 ${p.value.length} 字）` : p.hint === undefined ? COMPOSER_HINT[p.mode] : p.hint;
+  // M10：不设 maxLength（浏览器会静默截断粘贴的内容），超限时禁用发送 / 插话并提示
+  const limitHint = composerLimitHint(p.mode, p.value);
+  const tooLong = limitHint !== null;
+  const hint = limitHint ?? (p.hint === undefined ? COMPOSER_HINT[p.mode] : p.hint);
   return (
     <div
       className={cn(
@@ -65,7 +69,6 @@ export function Composer(p: Props) {
         ref={ref}
         rows={1}
         value={p.value}
-        maxLength={p.mode === "steer" || p.mode === "stop" ? MAX_STEER : MAX_SEND}
         disabled={readonly}
         autoFocus={p.autoFocus}
         aria-label="发送给 Agent 的消息"
@@ -74,8 +77,9 @@ export function Composer(p: Props) {
         onKeyDown={(e) => {
           if (!shouldSubmitOnKey({ key: e.key, shiftKey: e.shiftKey, isComposing: e.nativeEvent.isComposing, keyCode: e.keyCode })) return;
           e.preventDefault();
+          if (tooLong) return;
           if (p.mode === "idle" && p.value.trim()) p.onSend();
-          else if (p.mode === "steer" && !tooLong) p.onSteer("steer");
+          else if (p.mode === "steer") p.onSteer("steer");
         }}
         className="block max-h-[40vh] min-h-6 w-full resize-none bg-transparent text-body text-ink outline-none placeholder:text-ink-4 disabled:cursor-not-allowed"
       />
@@ -92,13 +96,23 @@ export function Composer(p: Props) {
 function PrimaryAction(p: Props & { tooLong: boolean }) {
   switch (p.mode) {
     case "idle":
-      return (
-        <Button variant="accent" size="icon" aria-label="发送" disabled={!p.value.trim()} onClick={p.onSend}>
+      return p.sendLabel ? (
+        <Button variant="accent" disabled={!p.value.trim() || p.tooLong} onClick={p.onSend}>
+          <ArrowUp />
+          {p.sendLabel}
+        </Button>
+      ) : (
+        <Button variant="accent" size="icon" aria-label="发送" disabled={!p.value.trim() || p.tooLong} onClick={p.onSend}>
           <ArrowUp />
         </Button>
       );
     case "sending":
-      return (
+      return p.sendLabel ? (
+        <Button variant="accent" disabled>
+          <Spinner label="发送中" />
+          {p.sendLabel}
+        </Button>
+      ) : (
         <Button variant="accent" size="icon" aria-label="发送中" disabled>
           <Spinner label="发送中" />
         </Button>

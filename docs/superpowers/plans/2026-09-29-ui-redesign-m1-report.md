@@ -23,7 +23,7 @@ Task 13 用同一套 Playwright + 系统 Chrome 截取 mockup `04-shell.html`（
 | 3 | 外壳修补：卡住超过 20 秒的 bootstrap 请求被后台刷新取代；旧"运行"按钮改为带着 Agent 跳到首页 | `0bbf218` |
 | 4 | 会话数据模型：工具名映射（历史 MCP 步骤用 Web Crypto 还原显示名）、轮次与步骤归并（`buildTurns`）、格式化 | `d7f4b91` `0653a3d` |
 | 5 | 运行事件：reducer、`useRunStream`（SSE hook，含订阅代次 epoch）、首页 outbox | `6384af2` `0af9a96` |
-| 6 | Composer 状态机与组件：发送 / 插话 / 排队 / 停止 / 归档 / 只读 | `8dd3fe1` `8194370` `ac9704d` |
+| 6 | Composer 状态机与组件：发送 / 插话 / 排队 / 停止 / 归档 / 只读 | `8dd3fe1` `ac9704d` |
 | 7 | 会话内容组件：消息、步骤时间线、审批卡、提示、资产卡片 | `f3d5cfd` |
 | 8 | 资产沙箱组件（安全的新窗口打开）、资产分栏、保存弹窗 | `20ee728` `a6490c5` |
 | 9 | 新会话页：页头、内容区、滚动、审批提醒、资产分栏，接入 `#/c/:id` | `8f00cc7` `9bc3f2a` `18f34df` `eaf6877` `9210427` |
@@ -37,7 +37,7 @@ Task 13 用同一套 Playwright + 系统 Chrome 截取 mockup `04-shell.html`（
 1. **首页**：问候语衬线字体、composer 居中带轻阴影、Agent 选择器左下、开场问题两列卡片、演示提示在底部——全部符合。
 2. **会话**：用户消息靠右纸色气泡（实测背景 `rgb(236,231,222)`，与画布 `rgb(250,248,244)` 可辨）；每轮开头单个 Agent 署名；步骤摘要一行，展开后左侧竖线、状态三重编码（图标+文字+底色）；审批卡暖色底、参数键值表、"拒绝/允许执行"一主一次；composer 发送按钮墨靛色（`Composer.tsx` 的发送/发送中/插话/其他发送方式四个按钮态共用同一个 `variant="accent"`，算同一处，不是四处）；页头顺序标题→Agent 胶囊→统计→⋯。全部符合。
 3. **资产分栏**：右栏实测 664px / 主内容区（除侧栏）1188px ≈ 55.9%，约等于 56%；预览/代码可切换；下载、新窗口、保存到资产库均可用。符合。
-4. **强调色五处**：逐屏目视没有发现额外墨靛色；另外用 `grep -rln "accent-ink" src` 静态核对，命中的 8 个文件全部落在品牌标记（`Brand.tsx`）、发送按钮（`Composer.tsx`）、焦点环（`control.ts`、`base.css` 的全局 `:focus-visible`）、链接（`HomePage.tsx`、`JsonView.tsx`、`empty.tsx`、`.prose-chat a`）、导航细条（`Sidebar.tsx`）五类之内；`button.tsx` 里的 `brand` variant 定义本身没有被任何代码引用。
+4. **强调色五处**：逐屏目视没有发现额外墨靛色；另外用 `git grep -ln accent-ink 2044877 -- src` 静态核对，命中 10 个文件：`tokens.css` 是定义本身；`button.tsx` 定义了三个用到强调色的 variant——Composer 发送按钮用的 `accent`、「取消归档后继续」用的 `link`，以及没有被任何代码引用的 `brand`；其余 8 个全部落在品牌标记（`Brand.tsx`）、发送按钮（`Composer.tsx`）、焦点环（`control.ts`、`base.css` 的全局 `:focus-visible`）、链接（`HomePage.tsx`、`JsonView.tsx`、`empty.tsx`、`base.css` 的 `.prose-chat a`）、导航细条（`Sidebar.tsx`）五类之内。
 
 详细的逐屏截图对照记录在 `.superpowers/sdd/2026-09-29-ui-redesign-m1-core/task-13-report.md`（该账本文件本次任务结束后会被删除，结论已经并入本报告）。
 
@@ -79,7 +79,7 @@ Task 13 用同一套 Playwright + 系统 Chrome 截取 mockup `04-shell.html`（
 - `tests/sessions-page.test.ts`（新增，Task 11 全部会话页）
 - `tests/design-lint.test.ts`（改动，Task 12 清理旧组件后门禁范围调整）
 - `tests/ui-primitives.test.ts`（减少 17 行，Task 12 删除旧兼容组件 `bubble`/`message` 相关用例）
-- `tests/studio-*.test.ts`（各 1 行左右的小改动，与本期无直接关系，属并行后端工作）
+- `tests/studio-*.test.ts`（各 1 行左右的小改动：Task 1 `9fe1732` 为满足新的 `AgentConfig` 类型，给测试夹具补上 `starters: []`）
 
 ---
 
@@ -116,7 +116,7 @@ Task 13 用同一套 Playwright + 系统 Chrome 截取 mockup `04-shell.html`（
 - **Task 6**：进入插话模式时草稿超过 4000 字（计划本身的问题）：插话按钮和 Enter 都禁用，并提示"插话最多 4000 字（当前 N 字）"，不静默截断用户的输入。服务端本来就会用 400 拒绝，这里只是把失败提前告诉用户。— **判断错的代价**：没有。
 - **Task 7**：每轮开头的 AgentByline 保持无衬线的 caption。— spec 规定衬线只用于"内容性的大标题"，署名只是一行小字说明；AgentChip 弹出卡片里的 Agent 名称已经用了衬线。— **判断错的代价**：没有，要改只动一个 class。
 - **Task 8**：修 Important #1：Esc 只在 `!e.defaultPrevented && !e.isComposing` 时关闭分栏（计划本身的问题）。同时顺带修 5 条 Minor：新窗口外层页加 `<meta http-equiv="Content-Security-Policy" content="frame-src 'none'">`，阻止资产自我导航外带数据；AssetFrame 注释改为如实描述（内联预览里 iframe 自我导航仍可发出请求，这是已有行为）；保存后刷新失败时 console.warn 并 toast "已保存，但列表刷新失败"；预填名称截到 80 字；design-lint 规则 5 改为按 iframe 逐个检查；artifact-sandbox 浏览器测试补上 assetWindowHtml 的断言（外层 0 个脚本、srcdoc 原样还原、内层 origin 为 null、opener 为 null、frame-src 阻止自我导航）。— 这是安全边界，加固的成本很低。— **判断错的代价**：没有。
-- **Task 9**：修 Important #1（网络错误但运行已建好时 composer 残留原文 → 抽纯函数 `resyncOutcome(detail,input,status)` 四分支 clear/keep/restore），顺带修 6 条 Minor（重连失败 toast、网络错误中文文案、查看者不显示"等你确认"提示条、`detectArtifact` useMemo、`useApprovalInView` 依赖收窄、rAF 取消），另加控制端两条（`.prose-chat` 列表符号、`composer.ts`→`composerMode.ts`）。清单见 task-9-fix1.md。— 补充说明 C 的本意就是"运行已建好时不重复发送"，残留原文 + 插话模式等于换了个入口重复发送。— **判断错的代价**：没有。
+- **Task 9**：修 Important #1（网络错误但运行已建好时 composer 残留原文 → 抽纯函数 `resyncOutcome(detail,input,status)`，三种结果 clear/keep/restore），顺带修 6 条 Minor（重连失败 toast、网络错误中文文案、查看者不显示"等你确认"提示条、`detectArtifact` useMemo、`useApprovalInView` 依赖收窄、rAF 取消），另加控制端两条（`.prose-chat` 列表符号、`composer.ts`→`composerMode.ts`）。清单见 task-9-fix1.md。— 补充说明 C 的本意就是"运行已建好时不重复发送"，残留原文 + 插话模式等于换了个入口重复发送。— **判断错的代价**：没有。
 - **Task 11**：全部会话页每行 ⋯ 常驻可见（侧栏是悬停才显示），controller 只去掉无用的 group 类（单独提交）。— 整页列表空间充足，常驻按钮更易发现；侧栏空间窄才需要悬停显示。— **判断错的代价**：视觉上多一列图标，改成悬停显示只需两个 class。
 - **Task 12**：走查第 5 步"展开后出现 landing-page-diagnosis"是空断言（折叠摘要里就有这个词，计划本身的问题）→ 改为断言"收起步骤"可见且展开前 `aria-expanded="false"`。— 空断言等于没测展开。— **判断错的代价**：没有。
 
@@ -171,8 +171,8 @@ Task 13 用同一套 Playwright + 系统 Chrome 截取 mockup `04-shell.html`（
 
 - **`composer.ts` 已改名为 `composerMode.ts`**：原因是同目录下 `Composer.tsx` 和 `composer.ts` 只靠大小写区分，在 macOS/Windows 上有解析风险（Task 9 修复第 1 轮 F9）。M2 如果要新增组件文件，注意避免与已有文件仅大小写不同。
 - **`useRunStream.send` 的返回值是 `{ ok, status?, message? }`**：调用方需要按 `ok` 分支处理，`status` 用于区分 409（会话正在运行）等特定错误码，`message` 是给用户看的中文提示。不要假设它是 `void` 或抛异常。
-- **`resyncOutcome(detail, input, status)` 的用法**：这是从 `ConversationPage` 抽出的纯函数，四个分支 `clear`/`keep`/`restore`（还有一个隐含的默认分支），根据"网络错误但运行已建好"等场景决定 composer 草稿是清空、保留还是恢复。M2 如果调整发送失败的处理流程，应该复用这个函数而不是在组件里重新写分支逻辑，否则容易重新引入 Task 9 修过的"残留原文导致重复发送"问题。
-- **`SessionActionItems` 的 `exclude` 参数**：用于在不同上下文（侧栏行菜单 vs 全部会话页行菜单 vs 会话页头 `⋯` 菜单）里排除掉不适用的操作项（比如已经在当前页面就不需要"打开会话"项）。M2 如果要在新的地方复用会话操作菜单，通过 `exclude` 控制显示项，不要复制一份新逻辑。注意：这个参数目前没有单测覆盖（Task 9 minor deferred）。
+- **`resyncOutcome(detail, input, status)` 的用法**：这是从 `ConversationPage` 抽出的纯函数，只有三种结果：两个条件返回 `clear`（这段输入已经落库；网络错误但服务端已有在途运行），一个条件返回 `keep`（409 且服务端有别的在途运行），其余默认返回 `restore`。它根据"网络错误但运行已建好"等场景决定 composer 草稿是清空、保留还是恢复。M2 如果调整发送失败的处理流程，应该复用这个函数而不是在组件里重新写分支逻辑，否则容易重新引入 Task 9 修过的"残留原文导致重复发送"问题。
+- **`SessionActionItems` 的 `exclude` 参数**：用于在不同上下文里排除掉不适用的操作项。目前唯一的用法是会话页头的 `⋯` 菜单传 `exclude={["rename"]}`，因为会话页改名已经改成在标题上就地进行；侧栏行菜单和全部会话页行菜单不传。M2 如果要在新的地方复用会话操作菜单，通过 `exclude` 控制显示项，不要复制一份新逻辑。注意：这个参数目前没有单测覆盖（Task 9 minor deferred）。
 - **会话页组件的复用方式**（为 M2 右栏的调试对话准备）：消息、步骤时间线、审批卡、提示、资产卡片都是 Task 7 拆出的独立组件（`src/features/conversation/` 下），`ConversationPage.tsx` 是把它们和 `useRunStream`/`buildTurns` 组装起来的容器。M2 如果要做右栏调试对话，建议直接复用 Task 7 的展示组件 + Task 5 的 `useRunStream`，而不是复用整个 `ConversationPage`（目前 406 行，还没有拆分成更小的 hook，账本记录的是 Task 9 完成时的 389 行，见下方"遗留给 M2"）。
 - **走查脚本的结构**：`scripts/ui-walkthrough.mjs` 和 `scripts/ui-audit-legacy.mjs` 都是"启动生产构建 → 用 `playwright-core` + 系统 Chrome 走一遍页面 → 逐屏截图"的模式，用 `step(name, fn)` 包一层，失败时截图文件名加 `-失败` 后缀并把错误记进 `errors` 数组，脚本本身不会因为单步失败而崩溃，最后统一汇总。`apiCall(method, path, body)` 用 `page.evaluate` 在页面里发 `fetch`，会带上会话 cookie 和工作空间头，绕开 UI 直接调后端 API 造数据（比如 Task 8 用它建资产、Task 13 用它验证 walkthrough 里的工具资源）。M2 新增页面时应该复用这个模式而不是新写一套。
 

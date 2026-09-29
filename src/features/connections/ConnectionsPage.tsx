@@ -4,6 +4,7 @@ import { go } from "@/app/useRoute";
 import { PageHeader } from "@/components/PageHeader";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ConnectionsTab } from "./ConnectionsTab";
+import { MemoryTab } from "./memory/MemoryTab";
 import { SkillsTab } from "./skills/SkillsTab";
 import { TAB_LABEL, tabCounts } from "./model";
 
@@ -22,12 +23,13 @@ export function ConnectionsPage({ tab, data, refresh }: { tab: ConnectionTab; da
             </TabsTrigger>
           ))}
         </TabsList>
-        {/* 记忆仍由 RouteView 交给旧页面，Task 5 换掉 */}
         <TabsContent value={tab}>
           {tab === "tools" || tab === "mcp" ? (
             <ConnectionsTab key={tab} kind={tab === "tools" ? "tool" : "mcp"} data={data} refresh={refresh} />
+          ) : tab === "skills" ? (
+            <SkillsTab data={data} refresh={refresh} />
           ) : (
-            tab === "skills" && <SkillsTab data={data} refresh={refresh} />
+            <MemoryTab data={data} refresh={refresh} />
           )}
         </TabsContent>
       </Tabs>

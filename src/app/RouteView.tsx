@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { Bootstrap } from "../../shared/types";
 import Settings from "@/components/Settings";
-import { Artifacts, Memories } from "@/components/Resources";
+import { Artifacts } from "@/components/Resources";
 import { ConnectionsPage } from "@/features/connections/ConnectionsPage";
 import { ConversationPage } from "@/features/conversation/ConversationPage";
 import { AgentEditorPage } from "@/features/agents/editor/AgentEditorPage";
@@ -48,7 +48,6 @@ export function RouteView({
     case "agent":
       return <AgentEditorPage key={route.agentId} data={data} agentId={route.agentId} refresh={refresh} />;
     case "connections":
-      if (route.tab === "memory") return legacy(<Memories {...common} />);
       return <ConnectionsPage key={ws} tab={route.tab} data={data} refresh={refresh} />;
     case "assets":
     case "asset":

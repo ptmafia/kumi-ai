@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { post, put } from "@/api";
 import type { Resource } from "../../../shared/types";
@@ -10,7 +10,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ConnectionFields } from "./ConnectionFields";
 import { HistoryPanel } from "./HistoryPanel";
 import { McpToolsPanel, type McpTool } from "./McpToolsPanel";
-import { mcpAuthState, type McpAuthState } from "@/app/mcpStatus";
 import {
   canSubmitConnection,
   draftFromResource,
@@ -21,7 +20,7 @@ import {
   validateConnection,
   type ConnField,
 } from "./form";
-import type { ConnKind } from "./model";
+import { draftAfterDiscover, drawerAuthState, drawerCanTest, drawerTestFailure, type ConnKind } from "./model";
 
 export type DrawerTab = "config" | "tools" | "history";
 const FIELD_ORDER: ConnField[] = ["name", "description", "url", "headersText", "schemaText"];
@@ -38,7 +37,8 @@ const LIVE: ConnField[] = ["headersText", "schemaText"];
  * - OAuth 还没授权过时不给连接测试（必然 Unauthorized），说明里写明先去列表点「授权」（spec §14.1 规则 2）；
  * - 已存密钥会不会被沿用按服务端规则算（savedSecretAfterSave）：OAuth 与其他方式之间切换，保存时服务端会清掉旧凭证；
  * - 会发请求的入口（按 Enter、「保存」、「保存并测试」）都先过 canSubmitConnection，并用 ref 挡住重入（Task 2 修复 F1）；
- *   关闭后调用方还会渲染 180ms 播退场动画，这期间 open 为 false，什么都不能再提交（F5）。
+ *   关闭后调用方还会渲染 180ms 播退场动画，这期间 open 为 false，什么都不能再提交（F5）；
+ * - 有没有未保存的内容通过 onDirtyChange 报给父组件：列表行的连接测试返回时，有内容就不替换抽屉（修复第 1 轮 F1）。
  */
 export function ConnectionDrawer({
   kind,
@@ -51,6 +51,7 @@ export function ConnectionDrawer({
   onClose,
   onShow,
   discover,
+  onDirtyChange,
 }: {
   kind: ConnKind;
   resource: Resource | null;
@@ -65,6 +66,8 @@ export function ConnectionDrawer({
   onShow: (id: string, tab: DrawerTab) => void;
   /** MCP 的连接测试（父组件负责提示、记录失败原因和刷新） */
   discover?: (r: Resource) => Promise<{ updated: Resource } | { error: string }>;
+  /** 有没有未保存的内容变化时通知父组件（卸载时报 false） */
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const [base, setBase] = useState(() => draftFromResource(kind, resource));
   const [draft, setDraft] = useState(base);
@@ -76,14 +79,20 @@ export function ConnectionDrawer({
   const dirty = !readOnly && open && isDraftDirty(draft, base);
   const busy = saving || testing;
   const guard = useDiscardGuard({ active: dirty, onDiscard: onClose });
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
+  useEffect(() => () => onDirtyChange?.(false), []);
+  // 连接测试是异步的：结果回来时按那一刻的表单判断有没有改动（F6），不用发起时闭包里的旧值
+  const latest = useRef({ draft, base });
+  latest.current = { draft, base };
   const all = validateConnection(kind, draft);
   const errors = Object.fromEntries(FIELD_ORDER.filter((f) => all[f] && (tried || LIVE.includes(f))).map((f) => [f, all[f]]));
   const formId = `${kind}-form`;
   const carry = savedSecretAfterSave(kind, resource, draft.auth);
-  // 授权状态看"保存之后"：已存的是 OAuth、表单里仍是 OAuth 才沿用它的状态；新建或者这次才切到 OAuth，都还没授权
-  const authState: McpAuthState =
-    kind !== "mcp" || draft.auth !== "oauth" ? "none" : resource?.data?.auth === "oauth" ? mcpAuthState(resource) : "pending";
-  const canTest = kind === "mcp" && !readOnly && !!discover && authState !== "pending";
+  // 授权状态看"保存之后"（F8 抽成纯函数）：新建或者这次才切到 OAuth，都还没授权，不给连接测试
+  const authState = drawerAuthState(kind, resource, draft.auth);
+  const canTest = drawerCanTest(kind, authState, readOnly) && !!discover;
   // 能不能提交（F1）：「保存」、按 Enter 和「保存并测试」共用同一个判断
   const canSubmit = canSubmitConnection({ readOnly, busy, open, hasResource: !!resource, dirty });
   // 「保存并测试」要先保存，走 canSubmit；没有改动时的「连接测试」不保存，只要求抽屉开着、没在忙
@@ -150,8 +159,14 @@ export function ConnectionDrawer({
       setTestError(null);
       try {
         const result = await discover(target!);
-        if ("error" in result) setTestError(`连接测试失败：${result.error}`);
-        else onTab("tools");
+        if ("error" in result) setTestError(drawerTestFailure(target!, result.error));
+        else {
+          // F6：没有改动就整份换成新结果（服务端去掉了已经不存在的已选工具）；有改动只同步已选工具
+          const next = draftAfterDiscover(kind, latest.current, result.updated);
+          setBase(next.base);
+          setDraft(next.draft);
+          onTab("tools");
+        }
       } finally {
         setTesting(false);
       }
@@ -202,6 +217,12 @@ export function ConnectionDrawer({
         description={readOnly ? "只有工作空间所有者可以修改连接。" : undefined}
         footer={footer}
       >
+        {/* F5：放在页签上方，「工具」「历史」页上测试失败也看得到 */}
+        {testError && (
+          <p role="alert" className="mt-0 mb-4 rounded-md bg-err-surface px-3 py-2 text-ui text-err-fg">
+            {testError}
+          </p>
+        )}
         <Tabs value={tab} onValueChange={(v) => onTab(v as DrawerTab)}>
           <TabsList aria-label="抽屉内容" className="-mx-5 mb-4 px-3">
             <TabsTrigger value="config">配置</TabsTrigger>
@@ -209,11 +230,6 @@ export function ConnectionDrawer({
             {resource && <TabsTrigger value="history">历史</TabsTrigger>}
           </TabsList>
           <TabsContent value="config">
-            {testError && (
-              <p role="alert" className="mt-0 mb-4 rounded-md bg-err-surface px-3 py-2 text-ui text-err-fg">
-                {testError}
-              </p>
-            )}
             <form
               id={formId}
               noValidate

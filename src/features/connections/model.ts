@@ -1,9 +1,10 @@
 import type { Resource } from "../../../shared/types";
 import type { ConnectionTab } from "@/app/routes";
 import { isOwner, type Role } from "@/app/permissions";
-import { mcpAuthState, mcpToolsText } from "@/app/mcpStatus";
+import { mcpAuthState, mcpToolsText, type McpAuthState } from "@/app/mcpStatus";
 import type { Pill } from "@/components/ResourceRow";
 import { formatTime } from "@/lib/format";
+import { draftFromResource, isDraftDirty, type ConnectionDraft } from "./form";
 
 export type { McpAuthState } from "@/app/mcpStatus";
 
@@ -38,13 +39,19 @@ export function primaryConnectionAction(r: Resource, role: Role): ConnectionActi
   return "discover";
 }
 
-/** ⋯ 菜单：其余候选操作（不含主操作），加上「历史」；所有者最后是「删除」。非所有者只有只读项。 */
+/**
+ * ⋯ 菜单：其余候选操作（不含主操作），加上「历史」；所有者最后是「删除」。非所有者只有只读项。
+ * 待授权时不给「连接测试」：还没有凭证，必然 Unauthorized（F2，与抽屉的裁定 M3-25 一致）。
+ */
 export function menuConnectionActions(r: Resource, role: Role): ConnectionAction[] {
   const primary = primaryConnectionAction(r, role);
   const hasTools = r.kind === "mcp" && (r.data?.tools?.length ?? 0) > 0;
   if (!isOwner(role)) return [...(hasTools ? (["tools"] as const) : []), "history"];
+  const pending = mcpAuthState(r) === "pending";
   const candidates: ConnectionAction[] =
-    r.kind === "mcp" ? [...(r.data?.auth === "oauth" ? (["authorize"] as const) : []), "discover", ...(hasTools ? (["tools"] as const) : []), "edit"] : ["edit"];
+    r.kind === "mcp"
+      ? [...(r.data?.auth === "oauth" ? (["authorize"] as const) : []), ...(pending ? [] : (["discover"] as const)), ...(hasTools ? (["tools"] as const) : []), "edit"]
+      : ["edit"];
   return [...candidates.filter((a) => a !== primary), "history", "delete"];
 }
 
@@ -104,27 +111,97 @@ export function connectionPills(r: Resource): Pill[] {
   ];
 }
 
-/** 行里的描述位置：连接失败时换成错误说明（错误色，spec §10.2）；MCP 没写描述时显示 URL（等宽）。 */
-export function connectionDescription(r: Resource, lastError?: string): { text: string; tone: "muted" | "err"; mono: boolean } {
+/**
+ * 行里的描述位置：连接失败时换成错误说明（错误色，spec §10.2）；MCP 没写描述时显示 URL（等宽）。
+ * 失败说明按授权状态写下一步（F2：待授权时先授权）；只读（非所有者）时不写"点「…」"，
+ * 改成中性说法，写法与 McpToolsPanel 只读空状态一致（F3）。
+ */
+export function connectionDescription(r: Resource, lastError?: string, readOnly = false): { text: string; tone: "muted" | "err"; mono: boolean } {
   const d = r.data ?? {};
   if (r.kind === "mcp" && d.status === "error") {
     const head = lastError
       ? `连接测试失败：${lastError}。`
       : `上次连接测试未通过${d.lastChecked ? `（${formatTime(d.lastChecked)}）` : ""}。`;
-    const tail = d.auth === "oauth" ? "检查服务地址后点「重新测试」；授权没有完成的话，在 ⋯ 里点「重新授权」。" : "检查服务地址与认证信息后点「重新测试」。";
+    const pending = mcpAuthState(r) === "pending";
+    const tail = readOnly
+      ? pending
+        ? "所有者完成授权后，Agent 才能调用这个服务。"
+        : "所有者检查并重新测试通过后，Agent 才能调用这个服务。"
+      : pending
+        ? "先点「授权」完成授权，再做连接测试。"
+        : d.auth === "oauth"
+          ? "检查服务地址后点「重新测试」；授权没有完成的话，在 ⋯ 里点「重新授权」。"
+          : "检查服务地址与认证信息后点「重新测试」。";
     return { text: head + tail, tone: "err", mono: false };
   }
   if (d.description) return { text: d.description, tone: "muted", mono: false };
   return r.kind === "mcp" ? { text: d.url ?? "", tone: "muted", mono: true } : { text: "暂无描述", tone: "muted", mono: false };
 }
 
-/** OAuth 行的补充说明：刚点过「授权」，或者授权还没被一次成功的连接测试确认过。 */
-export function oauthHint(r: Resource, startedThisSession: boolean): string | null {
+/** OAuth 行的补充说明：刚点过「授权」，或者授权还没被一次成功的连接测试确认过。写的都是操作指引，只给所有者（F3）。 */
+export function oauthHint(r: Resource, startedThisSession: boolean, role: Role): string | null {
   const auth = mcpAuthState(r);
-  if (auth === "none" || auth === "authorized") return null;
+  if (!isOwner(role) || auth === "none" || auth === "authorized") return null;
   if (startedThisSession) return "授权页已在新标签页打开。完成授权后回到这里点「连接测试」。";
   if (auth === "unconfirmed" && r.data?.status !== "error") return "已经发起过授权，但还没有用它连上过服务：点「连接测试」确认；授权没有完成的话，在 ⋯ 里点「重新授权」。";
   return null;
+}
+
+/**
+ * 抽屉里的授权状态看"保存之后"（F8）：已存的是 OAuth、表单里仍是 OAuth 才沿用它的状态；
+ * 新建、或者这次才切到 OAuth（包括已保存的 Bearer 切过来，保存时服务端会清掉旧凭证），都还没授权。
+ */
+export function drawerAuthState(kind: ConnKind, resource: Pick<Resource, "data" | "hasSecret"> | null, draftAuth: string): McpAuthState {
+  if (kind !== "mcp" || draftAuth !== "oauth") return "none";
+  return resource?.data?.auth === "oauth" ? mcpAuthState(resource) : "pending";
+}
+
+/** 抽屉底栏给不给连接测试：只有所有者的 MCP 抽屉；还没授权过的 OAuth 必然 Unauthorized，不给（裁定 M3-25）。 */
+export function drawerCanTest(kind: ConnKind, authState: McpAuthState, readOnly: boolean): boolean {
+  return kind === "mcp" && !readOnly && authState !== "pending";
+}
+
+/** 抽屉里连接测试失败的说明（F5，显示在页签上方，哪一页都看得到）：OAuth 连接提示可以重新授权。 */
+export function drawerTestFailure(r: Pick<Resource, "data">, error: string): string {
+  const tail = r.data?.auth === "oauth" ? "检查服务地址后重新测试；授权没有完成的话，关掉抽屉后在列表的 ⋯ 里点「重新授权」。" : "检查服务地址与认证信息后重新测试。";
+  return `连接测试失败：${error}。${tail}`;
+}
+
+/**
+ * 抽屉里连接测试成功后，表单怎么跟上服务端的新结果（F6）：服务端只保留原来勾过、且仍然存在的工具（m3-facts §3.1）。
+ * 没有改动：整份换成新结果；有改动：保留改动，只把已选工具里已经不存在的去掉（基准同样去掉，跟服务端一致）。
+ */
+export function draftAfterDiscover(
+  kind: ConnKind,
+  current: { draft: ConnectionDraft; base: ConnectionDraft },
+  updated: Pick<Resource, "name" | "data">,
+): { draft: ConnectionDraft; base: ConnectionDraft } {
+  if (!isDraftDirty(current.draft, current.base)) {
+    const next = draftFromResource(kind, updated as Resource);
+    return { draft: next, base: next };
+  }
+  const names = new Set(((updated.data?.tools ?? []) as { name: string }[]).map((t) => t.name));
+  const keep = (d: ConnectionDraft) => ({ ...d, enabledTools: d.enabledTools.filter((n) => names.has(n)) });
+  return { draft: keep(current.draft), base: keep(current.base) };
+}
+
+/**
+ * 行上进行中的动作（F7）：按动作记，同一种动作可以有两个（比如行上和抽屉里各点了一次连接测试），
+ * 每个请求结束时只去掉自己那一项，不会把另一个还在进行的清掉。
+ */
+export type ConnBusy = "discover" | "authorize";
+export type BusyMap = Record<string, ConnBusy[]>;
+export function startBusy(m: BusyMap, id: string, b: ConnBusy): BusyMap {
+  return { ...m, [id]: [...(m[id] ?? []), b] };
+}
+export function endBusy(m: BusyMap, id: string, b: ConnBusy): BusyMap {
+  const list = m[id] ?? [];
+  const i = list.indexOf(b);
+  if (i < 0) return m;
+  const next = [...list.slice(0, i), ...list.slice(i + 1)];
+  if (next.length) return { ...m, [id]: next };
+  const { [id]: _done, ...rest } = m;
+  return rest;
 }
 
 /** 历史版本与当前配置相比，哪些字段不一样（只列字段名，spec §10.3「历史」页）。 */

@@ -73,6 +73,8 @@ export function ConnectionsTab({ kind, data, refresh }: { kind: ConnKind; data: 
   // 关闭动画期间 deleting 已经是 null，标题和正文要继续显示刚才那一项
   const shown = useRef<Resource | null>(null);
   const actions = useConnectionActions(refresh);
+  // 当前抽屉有没有未保存的内容（ConnectionDrawer 的 onDirtyChange 报上来）：列表行的连接测试返回时据此决定能不能切过去（F1）
+  const drawerDirty = useRef(false);
   const all = data.resources.filter((r) => r.kind === kind);
   const list = filterConnections(all, query);
   const drawerResource = slot?.id ? (data.resources.find((r) => r.id === slot.id) ?? null) : null;
@@ -82,12 +84,19 @@ export function ConnectionsTab({ kind, data, refresh }: { kind: ConnKind; data: 
     if (drawer?.id && !drawerResource) closeDrawer();
   }, [drawer?.id, drawerResource]);
 
+  /**
+   * 连接测试成功后切到这一条的「工具」页（F1）：抽屉里有没保存的内容时不替换它（新建的草稿、勾了一半的工具都会丢），
+   * 返回 false，由 actions.discover 把成功提示换成带「查看工具」的"连接测试完成"。
+   */
+  const showTools = (id: string) => {
+    if (drawerDirty.current) return false;
+    openDrawer(id, "tools");
+    return true;
+  };
+
   const run = (a: ConnectionAction, r: Resource) => {
     if (a === "authorize") void actions.authorize(r);
-    else if (a === "discover")
-      void actions.discover(r).then((res) => {
-        if ("updated" in res) openDrawer(r.id, "tools");
-      });
+    else if (a === "discover") void actions.discover(r, () => showTools(r.id));
     else if (a === "tools") openDrawer(r.id, "tools");
     else if (a === "history") openDrawer(r.id, "history");
     else if (a === "delete") {
@@ -141,15 +150,16 @@ export function ConnectionsTab({ kind, data, refresh }: { kind: ConnKind; data: 
         <ul aria-label={kind === "mcp" ? "MCP 服务" : "工具"} className="mx-8 mt-0 mb-6 list-none overflow-hidden rounded-lg border border-border-soft bg-surface p-0">
           {list.map((r) => {
             const primary = primaryConnectionAction(r, role);
-            const busy = actions.busy[r.id];
-            const hint = oauthHint(r, !!actions.authStarted[r.id]);
+            // 这一行有任何进行中的动作（包括从 ⋯ 点的）：主按钮禁用并转圈（F1.5、F7）
+            const busy = (actions.busy[r.id]?.length ?? 0) > 0;
+            const hint = oauthHint(r, !!actions.authStarted[r.id], role);
             const link = actions.authStarted[r.id];
             return (
               <ResourceRow
                 key={r.id}
                 icon={kind === "tool" ? <Wrench /> : <Plug />}
                 name={r.name}
-                description={connectionDescription(r, actions.lastError[r.id])}
+                description={connectionDescription(r, actions.lastError[r.id], !owner)}
                 pills={connectionPills(r)}
                 hint={
                   hint && (
@@ -170,7 +180,7 @@ export function ConnectionsTab({ kind, data, refresh }: { kind: ConnKind; data: 
                 primary={{
                   label: actionLabel(primary, r, role),
                   onClick: () => run(primary, r),
-                  busy: (primary === "discover" || primary === "authorize") && busy === primary,
+                  busy,
                   strong: primary === "authorize",
                 }}
                 menu={menuConnectionActions(r, role).map((a) => ({
@@ -178,7 +188,7 @@ export function ConnectionsTab({ kind, data, refresh }: { kind: ConnKind; data: 
                   label: actionLabel(a, r, role),
                   onSelect: () => run(a, r),
                   destructive: a === "delete",
-                  disabled: !!busy && (a === "discover" || a === "authorize"),
+                  disabled: busy && (a === "discover" || a === "authorize"),
                 }))}
                 menuLabel={`更多操作 · ${r.name}`}
               />
@@ -198,6 +208,9 @@ export function ConnectionsTab({ kind, data, refresh }: { kind: ConnKind; data: 
           refresh={refresh}
           onClose={closeDrawer}
           onShow={(id, tab) => setDrawer((d) => (d ? { ...d, id, tab } : d))}
+          onDirtyChange={(dirty) => {
+            drawerDirty.current = dirty;
+          }}
           discover={kind === "mcp" ? actions.discover : undefined}
         />
       )}

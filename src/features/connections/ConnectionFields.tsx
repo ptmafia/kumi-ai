@@ -24,10 +24,23 @@ const AUTH_HELP: Record<AuthMode, string> = {
   oauth: "保存后在列表里点「授权」完成 OAuth，凭证会加密存储并自动续期。",
   none: "不发送任何认证信息。",
 };
+/** 已授权时不再提"重新授权换账号"：服务端有 refresh_token 时直接刷新，不会再打开授权页（F4）。 */
+const AUTHORIZED_NOTE = "已完成 OAuth 授权，凭证由服务端加密保管并自动续期。";
 const OAUTH_NOTE: Record<Exclude<McpAuthState, "none">, string> = {
   pending: "保存后回到列表点「授权」，在浏览器里完成一次授权即可，不需要手填令牌；授权完成后再做连接测试。",
   unconfirmed: "已经发起过授权，但还没有用它连上过服务。保存后在列表里点「连接测试」确认；授权没有完成的话，点「重新授权」。",
-  authorized: "已完成 OAuth 授权，凭证由服务端加密保管并自动续期。需要换账号时，在列表里重新点「授权」。",
+  authorized: AUTHORIZED_NOTE,
+};
+/** 只读（非所有者）时的说法：只陈述状态、谁来处理，不写"点「…」"这类他们做不了的操作（F3，与 McpToolsPanel 只读空状态一致）。 */
+const AUTH_HELP_READONLY: Record<AuthMode, string> = {
+  bearer: "每次请求用已保存的令牌作为 Bearer 发送。",
+  oauth: "用 OAuth 授权，凭证加密存储并自动续期。",
+  none: "不发送任何认证信息。",
+};
+const OAUTH_NOTE_READONLY: Record<Exclude<McpAuthState, "none">, string> = {
+  pending: "还没有完成 OAuth 授权。所有者完成授权后，Agent 才能调用这个服务。",
+  unconfirmed: "已经发起过授权，但还没有用它连上过服务。所有者做过连接测试后才能确认授权已完成。",
+  authorized: AUTHORIZED_NOTE,
 };
 const code = "font-mono text-caption";
 
@@ -114,7 +127,7 @@ export function ConnectionFields({
               />
             )}
           </FormRow>
-          <p className="col-span-2 m-0 -mt-2 text-caption text-ink-3">{AUTH_HELP[d.auth]}</p>
+          <p className="col-span-2 m-0 -mt-2 text-caption text-ink-3">{(readOnly ? AUTH_HELP_READONLY : AUTH_HELP)[d.auth]}</p>
           {authSwitchNote && !readOnly && <p className="col-span-2 m-0 rounded-md bg-warn-surface px-3 py-2 text-ui text-warn-fg">{authSwitchNote}</p>}
         </div>
       ) : (
@@ -168,7 +181,7 @@ export function ConnectionFields({
             </FormRow>
           )}
           {kind === "mcp" && d.auth === "oauth" && authState !== "none" && (
-            <p className="m-0 rounded-md bg-surface-2 px-3 py-2 text-ui text-ink-2">{OAUTH_NOTE[authState]}</p>
+            <p className="m-0 rounded-md bg-surface-2 px-3 py-2 text-ui text-ink-2">{(readOnly ? OAUTH_NOTE_READONLY : OAUTH_NOTE)[authState]}</p>
           )}
           {secretBlock && !readOnly && (
             <FormRow

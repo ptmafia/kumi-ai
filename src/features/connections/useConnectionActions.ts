@@ -3,8 +3,8 @@ import { toast } from "sonner";
 import { post } from "@/api";
 import type { Resource } from "../../../shared/types";
 import { safeExternalUrl } from "@/lib/url";
+import { endBusy, startBusy, type BusyMap } from "./model";
 
-type Busy = "discover" | "authorize";
 const without = <T>(m: Record<string, T>, id: string) => {
   if (!(id in m)) return m;
   const { [id]: _dropped, ...rest } = m;
@@ -12,25 +12,51 @@ const without = <T>(m: Record<string, T>, id: string) => {
 };
 
 /**
+ * "连接测试完成"提示保留的时长（修复第 1 轮 F1.4）：抽屉开着时 Radix 给 body 设了 pointer-events: none，
+ * 提示上的「查看工具」点不到，要等用户保存或关掉抽屉再点，所以给得长一些。
+ */
+const DEFERRED_TOAST_MS = 60_000;
+
+/**
  * MCP 行上的两个服务端动作（spec §17 第 8 条，行为沿用旧 Resources.tsx）：
- * - 连接测试 POST /mcp/:id/discover：成功提示"已发现 N 个工具"，由调用方切到「工具」页；失败的原因只有这次会话知道
- *   （服务端只记 status=error，不存原因），记在 lastError 里给行显示；
+ * - 连接测试 POST /mcp/:id/discover：成功提示"已发现 N 个工具"，调用方可以传 showTools 切到「工具」页；失败的原因只有
+ *   这次会话知道（服务端只记 status=error，不存原因），记在 lastError 里给行显示；
  * - 授权 POST /mcp/:id/authorize：已授权就提示；否则用 noopener 打开授权页，并记下地址——noopener 的 window.open 永远返回 null，
  *   看不出弹窗有没有被浏览器拦下，所以行里再给一个可点的链接（裁定 M3-3）。前端不轮询授权结果。
+ * busy 按动作记（F7）：同一行两个请求各自结束时只去掉自己那一项。
  */
 export function useConnectionActions(refresh: () => Promise<void>) {
-  const [busy, setBusy] = useState<Record<string, Busy>>({});
+  const [busy, setBusy] = useState<BusyMap>({});
   const [lastError, setLastError] = useState<Record<string, string>>({});
   const [authStarted, setAuthStarted] = useState<Record<string, string>>({});
 
-  const discover = async (r: Resource): Promise<{ updated: Resource } | { error: string }> => {
-    setBusy((m) => ({ ...m, [r.id]: "discover" }));
+  /**
+   * showTools：成功后切到这一条的「工具」页，切过去了就返回 true。返回 false（抽屉里有没保存的内容，F1）时不替换抽屉，
+   * 成功提示改成"连接测试完成"并带「查看工具」——只出这一条提示；点的时候再问一次 showTools。
+   */
+  const discover = async (r: Resource, showTools?: () => boolean): Promise<{ updated: Resource } | { error: string }> => {
+    setBusy((m) => startBusy(m, r.id, "discover"));
     try {
       const updated = await post<Resource>(`/mcp/${r.id}/discover`);
       setLastError((m) => without(m, r.id));
       setAuthStarted((m) => without(m, r.id));
       await refresh().catch(() => {});
-      toast.success(`已发现 ${updated.data?.tools?.length ?? 0} 个工具`);
+      const found = `已发现 ${updated.data?.tools?.length ?? 0} 个工具`;
+      if (!showTools || showTools()) toast.success(found);
+      else
+        toast.success(`连接测试完成：${found}`, {
+          description: "抽屉里还有没保存的内容，所以没有直接切过去。保存或关掉抽屉后点「查看工具」。",
+          duration: DEFERRED_TOAST_MS,
+          action: {
+            label: "查看工具",
+            onClick: (e) => {
+              if (showTools()) return;
+              // 抽屉里仍有没保存的内容：提示留着，不替换抽屉
+              e.preventDefault();
+              toast("先保存或放弃抽屉里的更改，再查看工具");
+            },
+          },
+        });
       return { updated };
     } catch (e) {
       const message = (e as Error).message;
@@ -39,12 +65,12 @@ export function useConnectionActions(refresh: () => Promise<void>) {
       await refresh().catch(() => {});
       return { error: message };
     } finally {
-      setBusy((m) => without(m, r.id));
+      setBusy((m) => endBusy(m, r.id, "discover"));
     }
   };
 
   const authorize = async (r: Resource) => {
-    setBusy((m) => ({ ...m, [r.id]: "authorize" }));
+    setBusy((m) => startBusy(m, r.id, "authorize"));
     try {
       const result = await post<{ authorized: boolean; authorizationUrl: string | null }>(`/mcp/${r.id}/authorize`);
       if (result.authorized) {
@@ -63,7 +89,7 @@ export function useConnectionActions(refresh: () => Promise<void>) {
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
-      setBusy((m) => without(m, r.id));
+      setBusy((m) => endBusy(m, r.id, "authorize"));
       // 发起授权时服务端已经把 client 信息写进 secret（hasSecret 变真），刷新后行上显示"OAuth 待确认"
       await refresh().catch(() => {});
     }

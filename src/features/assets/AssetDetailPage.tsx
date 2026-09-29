@@ -1,0 +1,159 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { FileCode } from "lucide-react";
+import { toast } from "sonner";
+import { api, del, put } from "@/api";
+import type { Bootstrap } from "../../../shared/types";
+import { canEdit as canEditRole } from "@/app/permissions";
+import { go } from "@/app/useRoute";
+import { AssetFrame, downloadAsset, openAssetWindow } from "@/components/AssetFrame";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { EmptyState } from "@/components/EmptyState";
+import { PermissionNote } from "@/components/PermissionNote";
+import { Button } from "@/components/ui/button";
+import { Segmented } from "@/components/ui/segmented";
+import type { ResourceVersion } from "@/features/connections/HistoryPanel";
+import { formatTime } from "@/lib/format";
+import { AssetHeader, type VersionOption } from "./AssetHeader";
+import { assetAgentName, assetUpdateBaseBytes, assetUpdateBody, currentVersion, sourceSessionState, updateBlockedReason, updateBytesWith, type Asset } from "./model";
+
+type Versions = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; list: ResourceVersion[] };
+
+/**
+ * 资产详情 #/assets/:id（spec §11.2）：全宽预览、可切到代码；版本来自 GET /resources/:id/versions，切换后看旧版本的内容。
+ * 资产只能经 AssetFrame 渲染（sandbox="allow-scripts"，spec §17 第 2 条）。
+ */
+export function AssetDetailPage({ assetId, data, refresh }: { assetId: string; data: Bootstrap; refresh: () => Promise<void> }) {
+  const asset = data.resources.find((r) => r.kind === "artifact" && r.id === assetId) as Asset | undefined;
+  const canEdit = canEditRole(data.workspace.role);
+  const [view, setView] = useState<"preview" | "code">("preview");
+  const [picked, setPicked] = useState("current");
+  const [versions, setVersions] = useState<Versions>({ status: "loading" });
+  const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  const loadVersions = useCallback(() => {
+    setVersions({ status: "loading" });
+    api<ResourceVersion[]>(`/resources/${assetId}/versions`)
+      .then((list) => setVersions({ status: "ready", list }))
+      .catch((e) => setVersions({ status: "error", message: (e as Error).message }));
+  }, [assetId]);
+  // 资产不存在（或刚被删掉）时不请求版本：服务端会回 404
+  const exists = !!asset;
+  useEffect(() => {
+    if (exists) loadVersions();
+  }, [exists, loadVersions, asset?.updatedAt]);
+  // 正文不变，只有描述在变：请求体的其余部分只算一次（正文最大 1MB）
+  const baseBytes = useMemo(() => (asset ? assetUpdateBaseBytes(asset, data.resources) : 0), [asset, data.resources]);
+
+  if (!asset)
+    return (
+      <EmptyState
+        icon={FileCode}
+        title="资产不存在"
+        description="它可能已被删除。"
+        action={
+          <Button variant="secondary" onClick={() => go({ name: "assets" })}>
+            返回资产库
+          </Button>
+        }
+      />
+    );
+
+  const list = versions.status === "ready" ? versions.list : [];
+  const current = currentVersion(list);
+  const old = picked === "current" ? null : (list.find((v) => String(v.version) === picked) ?? null);
+  const shownName = old?.name ?? asset.name;
+  const content: string = old?.data?.content ?? asset.data.content;
+  const options: VersionOption[] =
+    versions.status === "ready"
+      ? [{ value: "current", label: `当前 · v${current}` }, ...list.map((v) => ({ value: String(v.version), label: `v${v.version} · 存档于 ${formatTime(v.createdAt)}` }))]
+      : [{ value: "current", label: versions.status === "loading" ? "正在加载版本…" : "当前版本" }];
+  const session = sourceSessionState(asset.data.sessionId, data.sessions);
+
+  const saveDescription = async (description: string) => {
+    setSaving(true);
+    try {
+      await put(`/resources/${asset.id}`, assetUpdateBody(asset, description, data.resources));
+      await refresh().catch(() => {});
+      toast.success("描述已保存，存成了一个新版本");
+      return true;
+    } catch (e) {
+      toast.error(`保存描述失败：${(e as Error).message}`);
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <AssetHeader
+        name={shownName}
+        meta={`${assetAgentName(asset, data.resources)}${versions.status === "ready" ? ` · v${current}` : ""} · 更新于 ${formatTime(asset.updatedAt)}`}
+        description={asset.data.description}
+        canEdit={canEdit}
+        blockedFor={(d) => updateBlockedReason(updateBytesWith(baseBytes, d))}
+        savingDescription={saving}
+        onSaveDescription={saveDescription}
+        session={session}
+        onOpenSession={() => go({ name: "chat", sessionId: asset.data.sessionId })}
+        versionValue={picked}
+        versionOptions={options}
+        versionsLoading={versions.status === "loading"}
+        onVersion={setPicked}
+        onBack={() => go({ name: "assets" })}
+        onDownload={() => downloadAsset(shownName, content)}
+        onOpenWindow={() => openAssetWindow(shownName, content)}
+        onDelete={() => setDeleting(true)}
+      />
+      {!canEdit && <PermissionNote className="mx-6 mt-3">你是查看者：可以查看和下载资产；修改描述和删除需要所有者或编辑者权限。</PermissionNote>}
+      <div className="flex items-center gap-3 px-6 py-2">
+        <Segmented
+          aria-label="查看方式"
+          value={view}
+          onChange={setView}
+          options={[
+            { value: "preview", label: "预览" },
+            { value: "code", label: "代码" },
+          ]}
+        />
+        {old && (
+          <p role="status" className="m-0 flex items-center gap-2 text-caption text-ink-2">
+            正在查看 v{old.version}（存档于 {formatTime(old.createdAt)}）的内容，旧版本只能查看。
+            <Button variant="link" size="sm" onClick={() => setPicked("current")}>
+              回到当前版本
+            </Button>
+          </p>
+        )}
+        {versions.status === "error" && (
+          <p role="alert" className="m-0 flex items-center gap-2 text-caption text-err-fg">
+            版本历史加载失败：{versions.message}
+            <Button variant="link" size="sm" onClick={loadVersions}>
+              重试
+            </Button>
+          </p>
+        )}
+      </div>
+      <div className="mx-6 mb-6 min-h-0 flex-1 overflow-hidden rounded-lg border border-border-soft bg-surface">
+        {view === "preview" ? (
+          <AssetFrame title={shownName} content={content} />
+        ) : (
+          <pre className="m-0 size-full overflow-auto bg-surface-2 p-4 font-mono text-caption break-all whitespace-pre-wrap text-ink-2">{content}</pre>
+        )}
+      </div>
+      <ConfirmDialog
+        open={deleting}
+        onClose={() => setDeleting(false)}
+        title={`删除资产『${asset.name}』？`}
+        description="删除这份资产。删除后无法恢复。"
+        errorPrefix="删除资产失败："
+        successMessage="资产已删除"
+        onConfirm={async () => {
+          await del(`/resources/${asset.id}`);
+          go({ name: "assets" });
+          await refresh().catch(() => {});
+        }}
+      />
+    </div>
+  );
+}

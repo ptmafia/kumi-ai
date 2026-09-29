@@ -1,0 +1,160 @@
+import { useRef, useState } from "react";
+import { ArrowLeft, Download, ExternalLink, MoreHorizontal, Pencil } from "lucide-react";
+import { Pick } from "@/components/Field";
+import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
+
+export type VersionOption = { value: string; label: string };
+
+/**
+ * 资产详情页头（spec §11.2）：返回、名称、描述（可以就地编辑）、来自会话、版本选择、下载、新窗口、⋯ 删除。
+ * 只负责显示；请求由 AssetDetailPage 发。
+ */
+export function AssetHeader({
+  name,
+  meta,
+  description,
+  canEdit,
+  blockedFor,
+  savingDescription,
+  onSaveDescription,
+  session,
+  onOpenSession,
+  versionValue,
+  versionOptions,
+  versionsLoading,
+  onVersion,
+  onBack,
+  onDownload,
+  onOpenWindow,
+  onDelete,
+}: {
+  name: string;
+  meta: string;
+  description: string;
+  canEdit: boolean;
+  /** 用这段描述更新时，请求体会不会超过服务端上限；超过时返回可见的原因（裁定 M3-5） */
+  blockedFor: (description: string) => string | null;
+  savingDescription: boolean;
+  onSaveDescription: (description: string) => Promise<boolean>;
+  session: "none" | "ok" | "deleted" | "unknown";
+  onOpenSession: () => void;
+  versionValue: string;
+  versionOptions: VersionOption[];
+  versionsLoading: boolean;
+  onVersion: (value: string) => void;
+  onBack: () => void;
+  onDownload: () => void;
+  onOpenWindow: () => void;
+  onDelete: () => void;
+}) {
+  const [editing, setEditing] = useState<string | null>(null);
+  const editBlockedReason = blockedFor(description);
+  const saveBlockedReason = editing === null ? null : blockedFor(editing);
+  // 能不能提交（参照 memory.ts 的 canSubmitMemory：只读、没有改动、正在忙、被禁止修改，都不该被 Enter 隐式提交或点「保存」触发）
+  const canSubmit = canEdit && editing !== null && !savingDescription && !saveBlockedReason && editing !== description;
+  // 挡住重入：按 Enter、点「保存」都可能在保存进行中再触发一次（同一个教训见 MemoryDrawer.tsx）
+  const submitting = useRef(false);
+  const save = async () => {
+    if (!canSubmit || submitting.current || editing === null) return;
+    submitting.current = true;
+    try {
+      if (await onSaveDescription(editing)) setEditing(null);
+    } finally {
+      submitting.current = false;
+    }
+  };
+  return (
+    <header aria-label="资产页头" className="flex flex-col gap-2 border-b border-divider px-6 pt-4 pb-3">
+      <div className="flex items-center gap-2">
+        <Button variant="ghost" size="icon-sm" aria-label="返回资产库" onClick={onBack}>
+          <ArrowLeft />
+        </Button>
+        <h1 className="m-0 min-w-0 truncate font-serif text-title-sm font-semibold text-ink">{name}</h1>
+        <span className="shrink-0 text-caption text-ink-3">{meta}</span>
+        <span className="ml-auto" />
+        {session !== "none" && (
+          <span className="flex items-center gap-1.5">
+            <Button variant="link" size="sm" disabled={session === "deleted"} onClick={onOpenSession}>
+              来自会话 ↗
+            </Button>
+            {session === "deleted" && <span className="text-caption text-ink-4">会话已删除</span>}
+          </span>
+        )}
+        <div className="w-52">
+          <Pick label="查看版本" value={versionValue} onChange={onVersion} options={versionOptions} disabled={versionsLoading} />
+        </div>
+        <Button variant="ghost" size="sm" onClick={onDownload}>
+          <Download />
+          下载
+        </Button>
+        <Button variant="ghost" size="sm" onClick={onOpenWindow}>
+          <ExternalLink />
+          新窗口
+        </Button>
+        {canEdit && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon-sm" aria-label="资产操作">
+                <MoreHorizontal />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-40">
+              <DropdownMenuItem variant="destructive" onSelect={onDelete}>
+                删除
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+      </div>
+      {editing === null ? (
+        <div className="flex items-center gap-2 pl-9">
+          <p className="m-0 min-w-0 text-ui text-ink-2">{description || <span className="text-ink-4">没有描述</span>}</p>
+          {canEdit && (
+            <Button variant="ghost" size="sm" disabled={!!editBlockedReason} onClick={() => setEditing(description)}>
+              <Pencil />
+              编辑描述
+            </Button>
+          )}
+          {canEdit && editBlockedReason && <span className="text-caption text-ink-3">{editBlockedReason}</span>}
+        </div>
+      ) : (
+        <form
+          className="flex items-center gap-2 pl-9"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!canSubmit) return;
+            void save();
+          }}
+        >
+          <Input
+            autoFocus
+            aria-label="资产描述"
+            className="max-w-xl"
+            value={editing}
+            maxLength={500}
+            onChange={(e) => setEditing(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.preventDefault();
+                setEditing(null);
+              }
+            }}
+            placeholder="一句话说明它是什么"
+          />
+          <span className="text-micro tabular-nums text-ink-4">{editing.length} / 500</span>
+          <Button type="submit" size="sm" disabled={!canSubmit}>
+            {savingDescription && <Spinner label="保存中" className="size-3.5" />}
+            保存
+          </Button>
+          <Button type="button" size="sm" variant="secondary" disabled={savingDescription} onClick={() => setEditing(null)}>
+            取消
+          </Button>
+          {saveBlockedReason && <span className="text-caption text-ink-3">{saveBlockedReason}</span>}
+        </form>
+      )}
+    </header>
+  );
+}

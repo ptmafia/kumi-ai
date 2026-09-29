@@ -1,0 +1,85 @@
+import type { ArtifactConfig, Resource, Session } from "../../../shared/types";
+import { formatDay } from "@/lib/format";
+
+export type Asset = Resource<ArtifactConfig>;
+/** POST / PUT /resources 的请求体上限（server/api.ts 的 json(req, 150000)，按字节数、> 才拒绝，m3-facts §5.1 实测）。 */
+export const UPDATE_BODY_LIMIT = 150000;
+/** 缩略图按这个尺寸渲染，再按卡片宽度等比缩小（spec §11.1）。 */
+export const THUMB_WIDTH = 1280;
+export const THUMB_HEIGHT = 800;
+
+const utf8Bytes = (s: string) => new TextEncoder().encode(s).length;
+const agentOf = (a: Asset, resources: Resource[]) => resources.find((r) => r.kind === "agent" && r.id === a.data?.agentId);
+
+/** 来源 Agent 的显示名：没有来源或来源已删除时写明。 */
+export function assetAgentName(a: Asset, resources: Resource[]): string {
+  if (!a.data?.agentId) return "没有来源 Agent";
+  return agentOf(a, resources)?.name ?? "来源 Agent 已删除";
+}
+
+/**
+ * 卡片第二行："{Agent} · {日期}"。spec §11.1 写的是"{Agent} · v{N} · {日期}"，但版本号只能靠
+ * GET /resources/:id/versions 拿，而它会把每个旧版本的完整 HTML 一起返回；列表页不为每张卡片发这个请求（裁定 M3-8）。
+ */
+export const assetCardMeta = (a: Asset, resources: Resource[]) => `${assetAgentName(a, resources)} · ${formatDay(a.updatedAt)}`;
+
+export type AssetSource = "all" | "none" | `agent:${string}`;
+
+/** 筛选条：全部、每个来源 Agent（有资产的才列）、没有来源或来源已删除的归一组（spec §11.1）。 */
+export function assetSourceOptions(assets: Asset[], resources: Resource[]): { value: AssetSource; label: string; count: number }[] {
+  const agents = resources.filter((r) => r.kind === "agent");
+  const byAgent = agents
+    .map((g) => ({ value: `agent:${g.id}` as const, label: g.name, count: assets.filter((a) => a.data?.agentId === g.id).length }))
+    .filter((o) => o.count > 0);
+  const orphan = assets.filter((a) => !agentOf(a, resources)).length;
+  return [{ value: "all", label: "全部", count: assets.length }, ...byAgent, ...(orphan ? [{ value: "none" as const, label: "没有来源 Agent", count: orphan }] : [])];
+}
+
+export function filterAssets(assets: Asset[], source: AssetSource, query: string, resources: Resource[]): Asset[] {
+  const q = query.trim().toLowerCase();
+  return assets.filter((a) => {
+    if (source === "none" && agentOf(a, resources)) return false;
+    if (source.startsWith("agent:") && a.data?.agentId !== source.slice(6)) return false;
+    return !q || `${a.name} ${a.data?.description ?? ""}`.toLowerCase().includes(q);
+  });
+}
+
+/**
+ * 「来自会话 ↗」的状态（spec §11.2：会话已删除时禁用）。bootstrap 只带最近 300 个会话（含已归档）：
+ * 不在其中、而且总数不满 300，才能断定已删除；满 300 时可能只是太旧，按可以打开处理（裁定 M3-7）。
+ */
+export function sourceSessionState(sessionId: string | undefined, sessions: Pick<Session, "id">[]): "none" | "ok" | "deleted" | "unknown" {
+  if (!sessionId) return "none";
+  if (sessions.some((s) => s.id === sessionId)) return "ok";
+  return sessions.length < 300 ? "deleted" : "unknown";
+}
+
+/**
+ * 修改描述的请求体（PUT 会生成一个新版本）。来源 Agent 已删除时把 agentId 置空：服务端校验 agentId 必须存在，
+ * 原样发回去必然 404（m3-facts §5.2 实测，裁定 M3-6）。
+ */
+export function assetUpdateBody(a: Asset, description: string, resources: Resource[]) {
+  const agentId = a.data?.agentId && agentOf(a, resources) ? a.data.agentId : "";
+  return { kind: "artifact" as const, name: a.name, data: { ...a.data, description: description.trim(), agentId } };
+}
+
+/**
+ * 描述为空时的更新请求体字节数。正文最大 1MB，不能每次按键都整份序列化：页面用 useMemo 算一次这个数，
+ * 再用 updateBytesWith 加上描述的部分（预检评审"过度设计"第 3 条）。
+ */
+export const assetUpdateBaseBytes = (a: Asset, resources: Resource[]) => utf8Bytes(JSON.stringify(assetUpdateBody(a, "", resources)));
+/** 换成这段描述后的字节数：描述在请求体里只出现一次，多出来的就是它 JSON 转义后的字节数（去掉两边的引号）。 */
+export const updateBytesWith = (baseBytes: number, description: string) => baseBytes + utf8Bytes(JSON.stringify(description.trim())) - 2;
+
+/** 请求体超过服务端上限时，描述不能在这里改：返回可见的原因（裁定 M3-5）；能改时返回 null。 */
+export function updateBlockedReason(bytes: number): string | null {
+  if (bytes <= UPDATE_BODY_LIMIT) return null;
+  return `这份资产约 ${Math.ceil(bytes / 1024)} KB，超过服务端单次更新的上限（约 146 KB），描述暂时不能在这里修改。`;
+}
+export const assetUpdateBlocked = (a: Asset, description: string, resources: Resource[]): string | null =>
+  updateBlockedReason(updateBytesWith(assetUpdateBaseBytes(a, resources), description));
+
+/** 当前版本号：版本表里存的是被替换掉的旧版本（m2-facts §2.1），当前 = 最大版本号 + 1；没有旧版本时是 v1。 */
+export const currentVersion = (versions: { version: number }[]) => (versions.length ? Math.max(...versions.map((v) => v.version)) + 1 : 1);
+
+export const thumbScale = (width: number) => (width > 0 ? width / THUMB_WIDTH : 0);

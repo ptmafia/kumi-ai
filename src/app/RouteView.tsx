@@ -6,6 +6,7 @@ import { ConnectionsPage } from "@/features/connections/ConnectionsPage";
 import { ConversationPage } from "@/features/conversation/ConversationPage";
 import { AgentEditorPage } from "@/features/agents/editor/AgentEditorPage";
 import { AgentListPage } from "@/features/agents/list/AgentListPage";
+import { AssetDetailPage } from "@/features/assets/AssetDetailPage";
 import { HomePage } from "@/features/home/HomePage";
 import { SessionsPage } from "@/features/sessions/SessionsPage";
 import { legacyNavigate } from "./useRoute";
@@ -50,8 +51,9 @@ export function RouteView({
     case "connections":
       return <ConnectionsPage key={ws} tab={route.tab} data={data} refresh={refresh} />;
     case "assets":
-    case "asset":
       return legacy(<Artifacts {...common} />);
+    case "asset":
+      return <AssetDetailPage key={route.assetId} assetId={route.assetId} data={data} refresh={refresh} />;
     case "settings":
       return legacy(<Settings key={ws} data={data} refresh={refresh} />);
   }

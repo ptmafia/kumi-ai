@@ -16,3 +16,6 @@ export function formatDuration(ms: number): string {
 export const formatTokens = (n: number) => (n < 1000 ? String(n) : `${(n / 1000).toFixed(1)}k`);
 
 export const formatKB = (bytes: number) => `${Math.max(1, Math.ceil(bytes / 1024))} KB`;
+
+/** 只到日期："9/28"（资产卡片上的日期，spec §11.1）。 */
+export const formatDay = (ms: number) => new Date(ms).toLocaleDateString("zh-CN", { month: "numeric", day: "numeric" });

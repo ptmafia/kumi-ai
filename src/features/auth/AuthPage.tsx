@@ -55,7 +55,7 @@ export function AuthPage({ setup, onDone }: { setup: boolean; onDone: () => void
             </Field>
           )}
           <Field label="邮箱">
-            <Input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required placeholder="you@company.com" />
+            <Input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required maxLength={200} placeholder="you@company.com" />
           </Field>
           <Field label="密码" help={setup ? "至少 10 个字符，仅用于登录本地工作台。" : undefined}>
             <Input

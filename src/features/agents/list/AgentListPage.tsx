@@ -3,6 +3,7 @@ import { Bot, Plus } from "lucide-react";
 import type { Bootstrap } from "../../../../shared/types";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
+import { PermissionNote } from "@/components/PermissionNote";
 import { SearchInput } from "@/components/SearchInput";
 import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
@@ -57,9 +58,7 @@ export function AgentListPage({ data, refresh }: { data: Bootstrap; refresh: () 
       >
         {/* spec §14.1 规则 1：隐藏了写入口，就在页顶写清谁可以做（没有 Agent 时空状态里另有说明） */}
         {!canEdit && agents.length > 0 && (
-          <p role="note" className="m-0 text-caption text-ink-3">
-            你是查看者：可以查看 Agent 的配置；新建、编辑、复制、删除和开始对话需要所有者或编辑者权限。
-          </p>
+          <PermissionNote>你是查看者：可以查看 Agent 的配置；新建、编辑、复制、删除和开始对话需要所有者或编辑者权限。</PermissionNote>
         )}
         {agents.length > 0 && (
           // PageHeader 的 children 是 flex-col 的直接子项，默认会被拉伸铺满整行；

@@ -1,9 +1,10 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
-import { Bot, Eye, TriangleAlert } from "lucide-react";
+import { Bot, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import type { AgentConfig, Bootstrap, Resource } from "../../../../shared/types";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { EmptyState } from "@/components/EmptyState";
+import { PermissionNote } from "@/components/PermissionNote";
 import { Button } from "@/components/ui/button";
 import { canEdit as canEditRole } from "@/app/permissions";
 import { toHash } from "@/app/routes";
@@ -250,10 +251,7 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
         deleteBlockedReason={original ? deleteBlockedReason(original.id, data.sessions) : null}
       />
       {!canEdit && (
-        <p role="note" className="mx-5 mt-3 mb-0 flex items-center gap-2 rounded-md bg-surface-2 px-3 py-2 text-ui text-ink-2">
-          <Eye aria-hidden className="size-4 shrink-0 text-ink-3" />
-          你是查看者：可以查看全部配置，但不能修改。需要编辑请联系工作空间的所有者或编辑者。
-        </p>
+        <PermissionNote className="mx-5 mt-3">你是查看者：可以查看全部配置，但不能修改。需要编辑请联系工作空间的所有者或编辑者。</PermissionNote>
       )}
       {removed && (
         <p role="alert" className="mx-5 mt-3 mb-0 flex items-center gap-2 rounded-md border border-warn-border bg-warn-surface px-3 py-2 text-ui text-warn-fg">

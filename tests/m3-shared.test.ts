@@ -194,3 +194,12 @@ test("约定：Agent 编辑器目录里不用 useDiscardGuard（leaveGuard 只�
   const bad = files.filter((f) => readFileSync(new URL(f, dir), "utf8").includes("useDiscardGuard"));
   assert.deepEqual(bad, []);
 });
+
+test("页顶权限说明只有一种写法：写着「你是查看者」的页面一律用 PermissionNote，不再手写 role=\"note\"（spec §2 成功标准 5，M3 验收）", () => {
+  const dir = new URL("../src/features/", import.meta.url);
+  const files = (readdirSync(dir, { recursive: true }) as string[]).filter((f) => f.endsWith(".tsx"));
+  const viewerNotes = files.filter((f) => /你是查看者：|你是\{/.test(readFileSync(new URL(f, dir), "utf8")));
+  assert.ok(viewerNotes.length >= 5, `找到的权限说明太少：${viewerNotes.join(", ")}`);
+  const handRolled = viewerNotes.filter((f) => /role="note"/.test(readFileSync(new URL(f, dir), "utf8")));
+  assert.deepEqual(handRolled, []);
+});

@@ -391,6 +391,9 @@ try {
     await page.goto(base + "/#/agents");
     await page.getByText(/^你是查看者：可以查看 Agent 的配置/).waitFor();
     if (await page.getByRole("button", { name: "新建 Agent" }).count()) throw new Error("查看者不应看到「新建 Agent」");
+    // 权限说明各页同一种写法（PermissionNote：纸色底 + 图标），不是一行灰字（M3 验收）
+    const look = await page.getByRole("note").filter({ hasText: "你是查看者" }).evaluate((el) => ({ bg: getComputedStyle(el).backgroundColor, icon: !!el.querySelector("svg") }));
+    if (look.bg === "rgba(0, 0, 0, 0)" || !look.icon) throw new Error("Agent 列表的权限说明应与其他页面同一写法：" + JSON.stringify(look));
   });
   await step("查看者-编辑器只读", async () => {
     await page.goto(base + `/#/agents/${m2seed.id}`);

@@ -1,0 +1,93 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { danglingText, limitReason, mcpState, mcpToolsText, toggleId, toolTags } from "../src/features/agents/capabilities.ts";
+import { ApprovalSection, CapabilitySection } from "../src/features/agents/editor/CapabilitySections.tsx";
+import { draftFromConfig } from "../src/features/agents/model.ts";
+
+const mcp = (data: any, hasSecret = false) => ({ id: "mcp_1", kind: "mcp", name: "ads-mcp", data, hasSecret }) as any;
+
+test("toggleId：没选就加到末尾，选了就去掉", () => {
+  assert.deepEqual(toggleId(["a"], "b"), ["a", "b"]);
+  assert.deepEqual(toggleId(["a", "b"], "a"), ["b"]);
+});
+
+test("limitReason：达到上限后，没勾选的项给出原因，已勾选的项不受影响（spec §9.2）", () => {
+  const full = Array.from({ length: 5 }, (_, i) => `agent_${i}`);
+  assert.equal(limitReason("subAgentIds", full, "agent_9"), "最多选 5 个子 Agent");
+  assert.equal(limitReason("subAgentIds", full, "agent_0"), null);
+  assert.equal(limitReason("mcpIds", ["m"], "x"), null);
+  assert.equal(limitReason("skillIds", Array(30).fill("s"), "x"), "最多选 30 个 Skill");
+  assert.equal(limitReason("mcpIds", Array(10).fill("m"), "x"), "最多选 10 个 MCP 服务");
+});
+
+test("mcpState：待授权 > 连接失败 > 已连接 > 未验证；待授权和连接失败都算当前不可用", () => {
+  assert.deepEqual(mcpState(mcp({ auth: "oauth", status: "error" })), { tone: "warn", label: "待授权", unavailable: true });
+  assert.deepEqual(mcpState(mcp({ auth: "oauth", status: "error" }, true)), { tone: "err", label: "连接失败", unavailable: true });
+  assert.deepEqual(mcpState(mcp({ auth: "bearer", status: "connected" })), { tone: "ok", label: "已连接", unavailable: false });
+  assert.deepEqual(mcpState(mcp({ auth: "bearer", status: "unverified" })), { tone: "neutral", label: "未验证", unavailable: false });
+  assert.equal(mcpToolsText(mcp({ tools: [{ name: "a" }, { name: "b" }], enabledTools: ["a"] })), "1/2 个工具已选");
+  assert.equal(mcpToolsText(mcp({})), "0/0 个工具已选");
+});
+
+test("toolTags：类型标签、已停用、调用前确认", () => {
+  assert.deepEqual(toolTags({ data: { type: "builtin", approval: true, enabled: false } } as any), { typeLabel: "内置工具", disabled: true, approval: true });
+  assert.deepEqual(toolTags({ data: { type: "http", method: "GET", approval: false } } as any), { typeLabel: "GET API", disabled: false, approval: false });
+});
+
+test("danglingText：写明有几个已删除的引用、保存时会移除", () => {
+  assert.equal(danglingText("subAgentIds", 1), "配置里还有 1 个已删除的子 Agent，保存时会自动移除。");
+  assert.equal(danglingText("skillIds", 2), "配置里还有 2 个已删除的 Skill，保存时会自动移除。");
+});
+
+const data = {
+  resources: [
+    { id: "skill_1", kind: "skill", name: "landing-page-diagnosis", data: { version: "1.0", description: "诊断落地页", files: [{ path: "SKILL.md" }] } },
+    { id: "tool_1", kind: "tool", name: "示例营销指标", data: { type: "builtin", approval: true, enabled: false, description: "演示指标" } },
+    { id: "mcp_1", kind: "mcp", name: "ads-mcp", data: { auth: "bearer", status: "error", tools: [], enabledTools: [] }, hasSecret: true },
+  ],
+  sessions: [],
+  runs: [],
+} as any;
+const form = (over: any = {}) =>
+  ({
+    draft: draftFromConfig("A", { prompt: "p", skillIds: ["skill_1"], toolIds: ["tool_1"], mcpIds: ["mcp_1"], ...over }),
+    shown: {},
+    set() {},
+    touch() {},
+  }) as any;
+
+test("CapabilitySection：Skill 显示版本和文件数；停用的工具标「已停用」但仍可勾选；勾了不可用的 MCP 给出提示", () => {
+  const html = renderToStaticMarkup(h(CapabilitySection, { form: form(), readOnly: false, data, agentId: "a" }));
+  assert.match(html, /v1\.0/);
+  assert.match(html, /1 个文件 · 按需加载/);
+  assert.match(html, /已停用/);
+  assert.match(html, /调用前确认/);
+  assert.match(html, /连接失败/);
+  assert.match(html, /这个服务当前不可用，Agent 运行时会调不到它/);
+  const toolBox = html.match(/<button[^>]*aria-label="示例营销指标"[^>]*>/)?.[0] ?? "";
+  assert.ok(toolBox, "找得到工具的勾选框");
+  assert.doesNotMatch(toolBox, /\sdisabled=""/);
+});
+
+test("CapabilitySection（查看者）：勾选框只读不禁用", () => {
+  const html = renderToStaticMarkup(h(CapabilitySection, { form: form(), readOnly: true, data, agentId: "a" }));
+  const boxes = html.match(/<button[^>]*role="checkbox"[^>]*>/g) ?? [];
+  assert.equal(boxes.length, 3);
+  for (const b of boxes) {
+    assert.match(b, /aria-disabled="true"/);
+    assert.doesNotMatch(b, /\sdisabled=""/);
+  }
+});
+
+test("ApprovalSection：白名单显示可读名称和原始名，说明只能在审批卡上添加；查看者没有「恢复询问」", () => {
+  const f = form({ autoApprove: ["tool_tool_1"] });
+  const editor = renderToStaticMarkup(h(ApprovalSection, { form: f, readOnly: false, data, agentId: "a" }));
+  assert.match(editor, /示例营销指标/);
+  assert.match(editor, /tool_tool_1/);
+  assert.match(editor, /恢复询问/);
+  assert.match(editor, /白名单只能在会话的审批卡上勾选「以后自动允许」来添加/);
+  const viewer = renderToStaticMarkup(h(ApprovalSection, { form: f, readOnly: true, data, agentId: "a" }));
+  assert.doesNotMatch(viewer, /恢复询问/);
+});

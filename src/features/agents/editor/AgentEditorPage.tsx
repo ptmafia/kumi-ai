@@ -9,6 +9,7 @@ import { useAgentActions } from "../agentActions";
 import { deleteBlockedReason } from "../listModel";
 import { activeSection, fieldDomId, sectionDomId, sectionLabel, type SectionId } from "../sections";
 import { BasicSection, PromptSection } from "./BasicSections";
+import { ApprovalSection, CapabilitySection, SubAgentSection } from "./CapabilitySections";
 import { useOverwriteConfirm } from "./EditorDialogs";
 import { EditorHeader } from "./EditorHeader";
 import { SectionNav } from "./SectionNav";
@@ -53,6 +54,9 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
   const sections: { id: SectionId; count?: number; node: ReactNode }[] = [
     { id: "basic", node: <BasicSection {...props} /> },
     { id: "prompt", node: <PromptSection {...props} /> },
+    { id: "capabilities", count: d.skillIds.length + d.toolIds.length + d.mcpIds.length, node: <CapabilitySection {...props} /> },
+    { id: "subagents", count: d.subAgentIds.length, node: <SubAgentSection {...props} /> },
+    { id: "approvals", count: d.autoApprove.length, node: <ApprovalSection {...props} /> },
   ];
 
   const onScroll = () => {

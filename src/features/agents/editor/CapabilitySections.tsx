@@ -1,0 +1,255 @@
+import type { ReactNode } from "react";
+import { ArrowUpRight, CircleSlash, ShieldCheck, Undo2 } from "lucide-react";
+import type { AgentConfig, Resource } from "../../../../shared/types";
+import { AgentAvatar } from "@/components/AgentAvatar";
+import { StatusPill } from "@/components/StatusPill";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { FieldError } from "@/components/ui/field";
+import type { Route } from "@/app/routes";
+import { go } from "@/app/useRoute";
+import { useToolLabeler } from "@/features/conversation/useToolLabeler";
+import { cn } from "@/lib/utils";
+import { MCP_UNAVAILABLE_HINT, danglingText, limitReason, mcpState, mcpToolsText, toggleId, toolTags } from "../capabilities";
+import { FIELD_LABEL, LIMITS, danglingRefs, type IdListKey } from "../model";
+import { fieldDomId } from "../sections";
+import { Section } from "./FormField";
+import { readOnlyGuard } from "./readOnly";
+import type { AgentForm, SectionProps } from "./useAgentForm";
+
+type Item = { id: string; title: string; tags?: ReactNode; description?: ReactNode; hint?: (checked: boolean) => ReactNode };
+
+/** 一组勾选列表：标题、已选数 / 上限、达到上限的说明、「管理 ↗」、失效引用的提示、勾选行。 */
+function ChoiceGroup({
+  field,
+  title,
+  manage,
+  form,
+  readOnly,
+  dangling,
+  empty,
+  items,
+}: {
+  field: IdListKey;
+  title: string;
+  manage?: Route;
+  form: AgentForm;
+  readOnly: boolean;
+  dangling: number;
+  empty: string;
+  items: Item[];
+}) {
+  const selected = form.draft[field];
+  const max = LIMITS[field];
+  const guard = readOnlyGuard(readOnly);
+  const error = form.shown[field];
+  return (
+    <div id={fieldDomId(field)} tabIndex={-1} className="flex flex-col gap-1.5 outline-none">
+      <div className="flex items-center gap-2">
+        <h3 className="m-0 text-ui font-semibold text-ink">{title}</h3>
+        <span className="text-micro tabular-nums text-ink-3">{`${selected.length}/${max}`}</span>
+        {!readOnly && selected.length >= max && <span className="text-caption text-ink-3">已达上限，取消勾选其他项后才能再选</span>}
+        {manage && (
+          <Button variant="link" size="sm" className="ml-auto" onClick={() => go(manage)}>
+            管理
+            <ArrowUpRight />
+          </Button>
+        )}
+      </div>
+      {error && <FieldError>{error}</FieldError>}
+      {dangling > 0 && <p className="m-0 text-caption text-warn-fg">{danglingText(field, dangling)}</p>}
+      {items.length === 0 ? (
+        <p className="m-0 text-caption text-ink-3">{empty}</p>
+      ) : (
+        <div className="rounded-lg border border-border-soft bg-surface px-3">
+          {items.map((it) => {
+            const checked = selected.includes(it.id);
+            // 查看者不置灰（只读 ≠ 禁用），所以上限规则只对可编辑的用户生效
+            const reason = readOnly ? null : limitReason(field, selected, it.id);
+            return (
+              <label
+                key={it.id}
+                title={reason ?? undefined}
+                className={cn("flex items-start gap-3 border-b border-divider py-2.5 last:border-0", reason ? "cursor-not-allowed" : "cursor-pointer")}
+              >
+                <Checkbox
+                  className="mt-0.5"
+                  checked={checked}
+                  disabled={!!reason}
+                  aria-label={it.title}
+                  onCheckedChange={() => form.set(field, toggleId(selected, it.id))}
+                  {...guard}
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="flex flex-wrap items-center gap-1.5 text-ui font-medium text-ink">
+                    {it.title}
+                    {it.tags}
+                  </span>
+                  {it.description && <span className="mt-0.5 block text-caption text-ink-3">{it.description}</span>}
+                  {it.hint?.(checked)}
+                </span>
+              </label>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const countOf = (list: { key: IdListKey }[], key: IdListKey) => list.filter((x) => x.key === key).length;
+
+/** 能力（spec §9.2）：Skills、工具、MCP 三组，上限 30 / 30 / 10。 */
+export function CapabilitySection({ form, readOnly, data }: SectionProps) {
+  const dangling = danglingRefs(form.draft, data.resources);
+  const of = (kind: string) => data.resources.filter((r) => r.kind === kind);
+  return (
+    <Section
+      id="capabilities"
+      title="能力"
+      description="只开放任务需要的能力。技能先只给名称和描述，匹配任务后再加载全文，不会自动扩大工具权限；工具和 MCP 可以设成每次调用前确认。"
+    >
+      <ChoiceGroup
+        form={form}
+        readOnly={readOnly}
+        field="skillIds"
+        title={FIELD_LABEL.skillIds}
+        manage={{ name: "connections", tab: "skills" }}
+        dangling={countOf(dangling, "skillIds")}
+        empty="技能库为空。先上传 SKILL.md 或完整 ZIP 技能包，再绑定给 Agent。"
+        items={of("skill").map((s) => ({
+          id: s.id,
+          title: s.name,
+          tags: (
+            <StatusPill tone="neutral" icon={null}>
+              {`v${s.data?.version ?? "1.0"}`}
+            </StatusPill>
+          ),
+          description: (
+            <>
+              {s.data?.description}
+              <span className="block text-ink-4">{`${s.data?.files?.length ?? 0} 个文件 · 按需加载`}</span>
+            </>
+          ),
+        }))}
+      />
+      <ChoiceGroup
+        form={form}
+        readOnly={readOnly}
+        field="toolIds"
+        title={FIELD_LABEL.toolIds}
+        manage={{ name: "connections", tab: "tools" }}
+        dangling={countOf(dangling, "toolIds")}
+        empty="还没有工具。"
+        items={of("tool").map((t) => {
+          const tag = toolTags(t);
+          return {
+            id: t.id,
+            title: t.name,
+            tags: (
+              <>
+                <StatusPill tone="neutral" icon={null}>
+                  {tag.typeLabel}
+                </StatusPill>
+                {tag.disabled && (
+                  <StatusPill tone="neutral" icon={CircleSlash}>
+                    已停用
+                  </StatusPill>
+                )}
+                {tag.approval && (
+                  <StatusPill tone="warn" icon={ShieldCheck}>
+                    调用前确认
+                  </StatusPill>
+                )}
+              </>
+            ),
+            description: t.data?.description,
+          };
+        })}
+      />
+      <ChoiceGroup
+        form={form}
+        readOnly={readOnly}
+        field="mcpIds"
+        title={FIELD_LABEL.mcpIds}
+        manage={{ name: "connections", tab: "mcp" }}
+        dangling={countOf(dangling, "mcpIds")}
+        empty="尚未添加 MCP 服务。支持 Streamable HTTP 与 SSE 连接。"
+        items={of("mcp").map((m) => {
+          const st = mcpState(m);
+          return {
+            id: m.id,
+            title: m.name,
+            tags: (
+              <>
+                <StatusPill tone={st.tone}>{st.label}</StatusPill>
+                <span className="text-caption font-normal text-ink-3">{mcpToolsText(m)}</span>
+              </>
+            ),
+            // 没有描述时显示服务地址：URL 用等宽（spec §4.2）
+            description: m.data?.description || <span className="font-mono">{m.data?.url}</span>,
+            hint: (checked) => (checked && st.unavailable ? <span className="mt-1 block text-caption text-warn-fg">{MCP_UNAVAILABLE_HINT}</span> : null),
+          };
+        })}
+      />
+    </Section>
+  );
+}
+
+/** 子 Agent（spec §9.2）：除自己以外的所有 Agent，最多 5 个。 */
+export function SubAgentSection({ form, readOnly, data, agentId }: SectionProps) {
+  const others = data.resources.filter((r) => r.kind === "agent" && r.id !== agentId) as Resource<AgentConfig>[];
+  return (
+    <Section id="subagents" title="子 Agent" description="子 Agent 会作为 call_agent 工具交给本 Agent 调用。调用链最多 3 层，自动防环，子运行 token 计入本次。">
+      <ChoiceGroup
+        form={form}
+        readOnly={readOnly}
+        field="subAgentIds"
+        title={FIELD_LABEL.subAgentIds}
+        dangling={countOf(danglingRefs(form.draft, data.resources), "subAgentIds")}
+        empty="还没有其他 Agent 可以作为子 Agent。先创建一个专职 Agent 再回来绑定。"
+        items={others.map((a) => ({
+          id: a.id,
+          title: a.name,
+          tags: <AgentAvatar color={a.data?.color} size="xs" />,
+          description: a.data?.description || "没有填写描述",
+        }))}
+      />
+    </Section>
+  );
+}
+
+/** 审批（spec §9.2）：免审批白名单只能移除，不能在这里添加（基线 §3）。 */
+export function ApprovalSection({ form, readOnly, data }: SectionProps) {
+  const label = useToolLabeler(data.resources);
+  const list = form.draft.autoApprove;
+  return (
+    <Section
+      id="approvals"
+      title="审批"
+      description="白名单里的工具不再逐次询问，直接执行。白名单只能在会话的审批卡上勾选「以后自动允许」来添加，这里只能移除。"
+    >
+      <h3 className="m-0 text-ui font-semibold text-ink">{FIELD_LABEL.autoApprove}</h3>
+      {list.length === 0 ? (
+        <p className="m-0 text-caption text-ink-3">当前没有免审批工具，所有标记了「调用前确认」的工具都会逐次询问。</p>
+      ) : (
+        <div className="rounded-lg border border-border-soft bg-surface px-3">
+          {list.map((name) => (
+            <div key={name} className="flex items-center gap-3 border-b border-divider py-2.5 last:border-0">
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-ui font-medium text-ink">{label(name, {}).name}</span>
+                <span className="block truncate font-mono text-micro text-ink-3">{name}</span>
+              </span>
+              {!readOnly && (
+                <Button variant="secondary" size="sm" onClick={() => form.set("autoApprove", list.filter((x) => x !== name))}>
+                  <Undo2 />
+                  恢复询问
+                </Button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </Section>
+  );
+}

@@ -259,26 +259,6 @@
   line-height: 20px;
   color: var(--muted-foreground);
 }
-/* Agent 配置屏的顶栏在设计稿里是编辑器形态：Agent 名 16/600 与状态徽章、
-   保存信息排在同一行 baseline 上，不是 24/36 的页面大标题加一句说明。 */
-.editor-heading {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.editor-title .editor-heading h1 {
-  margin: 0;
-  font-size: 16px;
-  line-height: 24px;
-  font-weight: 600;
-}
-.editor-title .editor-heading p {
-  margin: 0;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--subtle-foreground);
-}
 .actions {
   display: flex;
   align-items: center;
@@ -317,32 +297,6 @@
   gap: 7px;
   flex-wrap: wrap;
 }
-.stats {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
-  margin-bottom: 29px;
-}
-.stat {
-  padding: 20px 22px;
-}
-.stat-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.stat strong {
-  display: block;
-  margin: 12px 0 5px;
-  font-size: 28px;
-  line-height: 40px;
-  font-weight: 600;
-}
-.work-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 285px;
-  gap: 24px;
-}
 .section-bar {
   display: flex;
   gap: 12px;
@@ -355,12 +309,6 @@
   font-size: 18px;
   line-height: 28px;
   font-weight: 600;
-}
-.section-h3 {
-  margin: 0 0 16px;
-}
-.section-bar .section-h3 {
-  margin: 0;
 }
 .search {
   position: relative;
@@ -384,95 +332,6 @@
      forcing 39px here fought the library's own sizing for no reason. */
   padding-left: 34px;
 }
-.agent-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 17px;
-}
-.agent-card {
-  padding: 22px;
-}
-.agent-top {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  margin-bottom: 15px;
-}
-.agent-icon {
-  width: 43px;
-  height: 43px;
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-  position: relative;
-}
-.agent-top h3 {
-  margin: 2px 0 7px;
-}
-.agent-description {
-  min-height: 47px;
-  margin: 0 0 19px;
-}
-.agent-meta {
-  display: flex;
-  gap: 13px;
-  flex-wrap: wrap;
-  padding-bottom: 18px;
-}
-.agent-meta span {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-.agent-bottom {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding-top: 15px;
-  gap: 8px;
-}
-.model-label {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.add-agent {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-height: 250px;
-  gap: 12px;
-}
-.quickstart {
-  padding: 22px;
-  margin-bottom: 20px;
-}
-.quickstart h3 {
-  margin: 13px 0 10px;
-}
-.quickstart p {
-  margin: 0 0 18px;
-}
-.step-item {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  margin-top: 16px;
-}
-.step-no {
-  width: 22px;
-  height: 22px;
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-}
-.quickstart-link {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin-top: 25px;
-}
 .recent {
   display: flex;
   gap: 10px;
@@ -480,10 +339,6 @@
   padding: 15px 0;
   text-align: left;
   width: 100%;
-}
-.recent-body {
-  padding-top: 4px;
-  padding-bottom: 4px;
 }
 .recent strong {
   display: block;
@@ -582,15 +437,6 @@
    "Agent 名称" input vs its "状态" dropdown). Removing it lets the library's
    32px control height win, matching the design system's fixed form-control
    size. */
-.field textarea.prompt {
-  font-family: var(--font-mono);
-  min-height: 300px;
-}
-.form-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 18px;
-}
 .form-actions {
   display: flex;
   justify-content: flex-end;
@@ -639,27 +485,6 @@
 }
 .config-row strong {
   text-align: right;
-}
-.color-choices {
-  display: flex;
-  gap: 12px;
-}
-.color-check {
-  position: absolute;
-  right: -5px;
-  bottom: -5px;
-  padding: 1px;
-  width: 16px;
-  height: 16px;
-}
-.aside-tip {
-  padding: 23px 5px;
-}
-.aside-tip h4 {
-  margin: 12px 0 7px;
-}
-.aside-tip p {
-  margin: 0;
 }
 .resource-list {
   display: flex;
@@ -970,22 +795,8 @@
   .page {
     padding: 40px 48px;
   }
-  .agent-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
 }
 @media (max-width: 1190px) {
-  .work-grid {
-    grid-template-columns: 1fr;
-  }
-  .dashboard-aside {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 18px;
-  }
-  .quickstart {
-    margin-bottom: 0;
-  }
   .editor-grid {
     grid-template-columns: 1fr;
   }
@@ -1006,12 +817,6 @@
   }
 }
 @media (max-width: 900px) {
-  .stats {
-    grid-template-columns: repeat(2, 1fr);
-  }
-  .agent-grid {
-    grid-template-columns: 1fr;
-  }
   .page {
     padding: 24px;
   }
@@ -1053,18 +858,6 @@
   .page-title > .actions {
     width: 100%;
   }
-  .dashboard-aside {
-    grid-template-columns: 1fr;
-  }
-  .stats {
-    gap: 10px;
-  }
-  .stat {
-    padding: 17px;
-  }
-  .form-row {
-    grid-template-columns: 1fr;
-  }
   .panel-body {
     padding: 18px;
   }
@@ -1084,9 +877,6 @@
   }
   .workspace-button {
     padding: 10px;
-  }
-  .agent-card {
-    padding: 19px;
   }
   .topbar-right {
     gap: 8px;

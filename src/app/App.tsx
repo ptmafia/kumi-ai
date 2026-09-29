@@ -6,7 +6,7 @@ import { LegacyPage, RouteView } from "./RouteView";
 import { Shell } from "./Shell";
 import { BootScreen, OfflineScreen } from "./StatusScreens";
 import { useBootstrap } from "./useBootstrap";
-import { go, useRoute } from "./useRoute";
+import { useRoute } from "./useRoute";
 
 export default function App() {
   const route = useRoute();
@@ -30,16 +30,10 @@ export default function App() {
       </>
     );
 
-  /**
-   * 旧页面（Agent 列表、编辑器）的"运行"按钮：带着这个 Agent 回到首页，由首页的 composer 发起会话（spec §8：
-   * "开始对话"不预先创建会话）。这样也不会再出现"会话已建好、但刷新失败被报成启动失败"的误报。
-   */
-  const start = (agentId: string) => go({ name: "home", agentId });
-
   return (
     <TooltipProvider>
       <Shell data={state.data} route={route} refresh={refresh} onSignedOut={() => void init()}>
-        <RouteView route={route} data={state.data} refresh={refresh} start={(id) => void start(id)} />
+        <RouteView route={route} data={state.data} refresh={refresh} />
       </Shell>
       <Toaster />
     </TooltipProvider>

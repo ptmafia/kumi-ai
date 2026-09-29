@@ -1,6 +1,7 @@
 // 旧页面审计：M0 Task 9 靠这些步骤抓到了 R1–R4 回归（宽弹窗缩窄、相邻工具卡互相压住、
 // 资产预览只有半屏高、失败 toast 白底黑字），这里固化成带断言的脚本。
 // 旧会话页已在 M1 删除，相关场景由 ui-walkthrough 覆盖。
+// 旧 Agent 列表与编辑器已在 M2 删除，相关场景同样由 ui-walkthrough 覆盖。
 // M3 删除旧页面时一起删除（连同 package.json 里的 audit:legacy）。
 //
 // 用法：npm run build && npm run audit:legacy
@@ -148,30 +149,15 @@ try {
     if (r.error) throw new Error(`创建演示${label}失败：${r.error}`);
   }
 
-  // ---- Agent 编辑器
-  await go(`#/agents/${agent.id}`);
-  await step("Agent 编辑器", async () => {
-    await page.getByText("系统提示词").first().waitFor();
+  // ---- 连接-工具：工具表单弹窗与里面的下拉
+  await go("#/connections/tools");
+  await step("旧页面基准字号", async () => {
     const size = await page.evaluate(() => ({
       body: getComputedStyle(document.body).fontSize,
       legacy: getComputedStyle(document.querySelector(".legacy-page")).fontSize,
     }));
     check(size.body === "13px" && size.legacy === "14px", `旧页面正文 14px、新代码默认 13px（实测 旧 ${size.legacy} / body ${size.body}）`);
   });
-  await step("Agent 编辑器-运行设置-模型下拉", async () => {
-    await page.locator('nav[aria-label="Agent 配置分区"]').getByRole("button", { name: "运行设置" }).click();
-    await page.getByRole("combobox").first().click();
-    await page.getByRole("listbox").waitFor();
-  });
-  await esc();
-  await step("Agent 编辑器-删除确认", async () => {
-    await btn("删除 Agent").click();
-    await page.getByRole("alertdialog").waitFor();
-  });
-  await btn("取消").click();
-
-  // ---- 连接-工具：工具表单弹窗与里面的下拉
-  await go("#/connections/tools");
   await step("工具-添加工具弹窗", async () => {
     await btn("添加工具").first().click();
     await dialog().waitFor();
@@ -286,22 +272,6 @@ try {
   await page.goto(base);
   await page.reload();
   await signIn("viewer@example.com", "viewer-pass-123");
-  await go(`#/agents/${agent.id}`);
-  await step("查看者-Agent 编辑器", async () => {
-    await page.getByText("系统提示词").first().waitFor();
-    await page.getByRole("combobox", { name: "状态" }).click({ force: true });
-    await page.waitForTimeout(300);
-    check((await page.getByRole("listbox").count()) === 0, "查看者点「状态」下拉不会打开");
-  });
-  await esc();
-  await step("查看者-记忆开关", async () => {
-    await page.locator('nav[aria-label="Agent 配置分区"]').getByRole("button", { name: "记忆" }).click();
-    const sw = page.getByRole("switch").first();
-    const before = await sw.getAttribute("data-state");
-    await sw.click({ force: true });
-    await page.waitForTimeout(300);
-    check((await sw.getAttribute("data-state")) === before, "查看者点记忆开关不会切换");
-  });
   await go("#/connections/tools");
   await step("查看者-工具页", async () => {});
   await go(sessionHash);

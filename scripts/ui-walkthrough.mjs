@@ -199,6 +199,79 @@ try {
   await step("旧链接已规范化", async () => {
     if (!page.url().endsWith("#/agents")) throw new Error("旧链接 #agents 没有被改写为 #/agents：" + page.url());
   });
+
+  // ---- M2：Agent 列表与编辑器（spec §18.3 第 6 步）
+  const m2boot = await apiCall("GET", "/bootstrap");
+  const m2seed = m2boot.resources.find((r) => r.kind === "agent" && r.name === "落地页诊断助手");
+  // 查看者成员先以 owner 身份建好，最后两步用它登录
+  const m2member = await apiCall("POST", "/members", { name: "只读者", email: "viewer@example.com", password: "viewer-pass-123", role: "viewer" });
+  if (m2member.error) errors.push("创建查看者失败：" + m2member.error);
+  // "审批"那一步把"示例营销指标"改成了调用前确认；下面的调试发送要一次跑完，这里改回来
+  const m2metrics = m2boot.resources.find((r) => r.kind === "tool" && r.name === "示例营销指标");
+  if (m2metrics?.data.approval) {
+    const r = await apiCall("PUT", `/resources/${m2metrics.id}`, { kind: "tool", name: m2metrics.name, data: { ...m2metrics.data, approval: false } });
+    if (r.error) errors.push("把「示例营销指标」改回无需确认失败：" + r.error);
+  }
+  const m2card = () => page.getByRole("article").filter({ has: page.getByRole("heading", { name: "落地页诊断助手", exact: true }) });
+  const m2header = () => page.locator('header[aria-label="编辑器页头"]');
+  const m2bar = () => page.getByRole("status", { name: "未保存的更改" });
+  await step("Agent 列表-卡片", async () => {
+    await page.goto(base + "/#/agents");
+    await page.getByRole("heading", { name: "Agent", exact: true }).waitFor();
+    await m2card().waitFor();
+  });
+  await step("Agent 编辑器", async () => {
+    await m2card().getByRole("button", { name: "编辑", exact: true }).click();
+    await page.waitForURL((u) => u.hash === `#/agents/${m2seed.id}`);
+    await page.getByRole("heading", { name: "基本信息" }).waitFor();
+  });
+  await step("编辑器-未保存浮条", async () => {
+    await page.getByLabel("描述", { exact: true }).fill("走查时改过的描述");
+    await m2bar().waitFor();
+  });
+  await step("编辑器-离开确认", async () => {
+    await page.getByRole("button", { name: "资产库", exact: true }).click();
+    await page.getByRole("alertdialog").getByText("放弃未保存的更改？").waitFor();
+  });
+  await step("编辑器-取消离开", async () => {
+    await page.getByRole("alertdialog").getByRole("button", { name: "取消", exact: true }).click();
+    if (!page.url().endsWith(`#/agents/${m2seed.id}`)) throw new Error("取消后不应离开编辑器：" + page.url());
+    await m2bar().waitFor();
+  });
+  await step("编辑器-保存", async () => {
+    await m2header().getByRole("button", { name: "保存", exact: true }).click();
+    await page.getByText("Agent 已保存").waitFor();
+    await m2bar().waitFor({ state: "detached" });
+  });
+  await step("编辑器-历史版本", async () => {
+    await m2header().getByRole("button", { name: "历史版本", exact: true }).click();
+    const drawer = page.getByRole("dialog");
+    await drawer.getByRole("button", { name: /^v1\D/ }).click();
+    await drawer.getByRole("cell", { name: "描述", exact: true }).waitFor();
+  });
+  await page.keyboard.press("Escape");
+  // 调试栏（Task 8）：表单是干净的，主按钮是图标按钮「发送」；跑完后栏头出现「在会话中打开」
+  await step("编辑器-调试发送", async () => {
+    const debug = page.getByRole("complementary", { name: "调试对话" });
+    const box = debug.getByLabel("发送给 Agent 的消息");
+    await box.fill("诊断一下本周的落地页");
+    await box.press("Enter");
+    await debug.getByText("这是演示模式").waitFor({ timeout: 20000 });
+    // 与"允许执行"那一步同理：主按钮回到「发送」才算这一轮跑完
+    await debug.getByRole("button", { name: "发送", exact: true }).waitFor({ timeout: 10000 });
+    await debug.getByRole("button", { name: "在会话中打开", exact: true }).waitFor();
+  });
+  await step("编辑器-校验", async () => {
+    await page.getByLabel("名称", { exact: true }).fill("");
+    await m2header().getByRole("button", { name: "保存", exact: true }).click();
+    await page.getByText("请输入 Agent 名称").waitFor();
+  });
+  await step("编辑器-放弃更改", async () => {
+    await m2bar().getByRole("button", { name: "放弃", exact: true }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "放弃更改", exact: true }).click();
+    await m2bar().waitFor({ state: "detached" });
+  });
+
   await step("搜索弹窗", async () => {
     await page.getByRole("button", { name: "搜索", exact: true }).click();
     await page.getByPlaceholder("搜索会话和 Agent…").fill("落地页");
@@ -208,6 +281,27 @@ try {
     await page.getByText("Martech 工作空间").first().click();
   });
   await page.keyboard.press("Escape");
+
+  // ---- M2：查看者（spec §3、§9.7）
+  await step("查看者-Agent 列表", async () => {
+    await page.evaluate(() => fetch("/api/auth/logout", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }));
+    await page.goto(base + "/");
+    await page.reload();
+    await page.locator('input[type="email"]').waitFor();
+    await page.locator('input[type="email"]').fill("viewer@example.com");
+    await page.locator('input[type="password"]').fill("viewer-pass-123");
+    await page.locator('button[type="submit"]').click();
+    await page.getByText("新对话").first().waitFor({ timeout: 15000 });
+    await page.goto(base + "/#/agents");
+    await page.getByText(/^你是查看者：可以查看 Agent 的配置/).waitFor();
+    if (await page.getByRole("button", { name: "新建 Agent" }).count()) throw new Error("查看者不应看到「新建 Agent」");
+  });
+  await step("查看者-编辑器只读", async () => {
+    await page.goto(base + `/#/agents/${m2seed.id}`);
+    await page.getByText(/^你是查看者：可以查看全部配置/).waitFor();
+    if (await page.getByRole("button", { name: "保存", exact: true }).count()) throw new Error("查看者不应看到「保存」");
+    if (await page.getByRole("complementary", { name: "调试对话" }).count()) throw new Error("查看者不应看到调试区");
+  });
 } finally {
   if (browser) await browser.close().catch(() => {});
   server.kill("SIGTERM");

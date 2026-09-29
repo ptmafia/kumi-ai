@@ -28,12 +28,10 @@ export function RouteView({
   route,
   data,
   refresh,
-  start,
 }: {
   route: Route;
   data: Bootstrap;
   refresh: () => Promise<void>;
-  start: (agentId: string) => void;
 }) {
   const ws = data.workspace.id;
   const common = { data, refresh, navigate: legacyNavigate };

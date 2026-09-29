@@ -45,8 +45,7 @@ export { Button };
 // approach instead of hand-writing the CSS back, so the whole app shares
 // one form-field implementation. `className="field"` is kept on the
 // wrapper only for its layout rules (display/flex-direction/gap — no
-// appearance) and so the existing `.field textarea.prompt` descendant
-// selector (AgentEditor's system-prompt textarea) keeps matching.
+// appearance).
 export function Field({
   label,
   help,

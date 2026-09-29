@@ -2,11 +2,11 @@ import type { ReactNode } from "react";
 import type { Bootstrap } from "../../shared/types";
 import Dashboard from "@/components/Dashboard";
 import AgentEditor from "@/components/AgentEditor";
-import Conversations from "@/components/Conversations";
 import Settings from "@/components/Settings";
 import { Artifacts, Connections, Memories, Skills } from "@/components/Resources";
 import { ConversationPage } from "@/features/conversation/ConversationPage";
 import { HomePage } from "@/features/home/HomePage";
+import { SessionsPage } from "@/features/sessions/SessionsPage";
 import { legacyNavigate } from "./useRoute";
 import type { Route } from "./routes";
 
@@ -41,7 +41,7 @@ export function RouteView({
     case "home":
       return <HomePage key={ws} data={data} agentId={route.agentId} refresh={refresh} />;
     case "sessions":
-      return legacy(<Conversations key={ws} {...common} sessionId="" run={start} />);
+      return <SessionsPage data={data} refresh={refresh} />;
     case "chat":
       return <ConversationPage key={route.sessionId} data={data} sessionId={route.sessionId} refresh={refresh} />;
     case "agents":

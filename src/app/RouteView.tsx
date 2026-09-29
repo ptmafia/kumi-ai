@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 import type { Bootstrap } from "../../shared/types";
-import AgentEditor from "@/components/AgentEditor";
 import Settings from "@/components/Settings";
 import { Artifacts, Connections, Memories, Skills } from "@/components/Resources";
 import { ConversationPage } from "@/features/conversation/ConversationPage";
+import { AgentEditorPage } from "@/features/agents/editor/AgentEditorPage";
 import { AgentListPage } from "@/features/agents/list/AgentListPage";
 import { HomePage } from "@/features/home/HomePage";
 import { SessionsPage } from "@/features/sessions/SessionsPage";
@@ -47,7 +47,7 @@ export function RouteView({
     case "agents":
       return <AgentListPage data={data} refresh={refresh} />;
     case "agent":
-      return legacy(<AgentEditor key={route.agentId} {...common} agentId={route.agentId} run={start} />);
+      return <AgentEditorPage key={route.agentId} data={data} agentId={route.agentId} refresh={refresh} />;
     case "connections":
       if (route.tab === "skills") return legacy(<Skills {...common} />);
       if (route.tab === "memory") return legacy(<Memories {...common} />);

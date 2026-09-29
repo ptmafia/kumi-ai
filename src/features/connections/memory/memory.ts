@@ -71,12 +71,22 @@ export function toMemoryPayload(d: MemoryDraft, original: Resource | null) {
 
 /**
  * 能不能提交（参照 form.ts 的 canSubmitConnection，按 Enter 会隐式提交表单，Task 2 的教训）：
- * 这条记忆在别处被删掉（预检 M9）、正在保存、或者已有记忆但没有改动时，按 Enter 或点「保存」都不该发起请求。
- * MemoryDrawer 打开后一路渲染到关闭前才卸载（不像 ConnectionDrawer 要在退场动画期间保持挂载），
- * 所以这里不需要 canSubmitConnection 那个 open 参数。
+ * 抽屉没有打开（含 F3 的退场动画期间）、这条记忆在别处被删掉（预检 M9）、正在保存、或者已有记忆但没有改动时，
+ * 按 Enter 或点「保存」都不该发起请求。修复第 1 轮 F3：记忆抽屉现在也会在关闭后保留 180ms 播退场动画
+ * （对齐 ConnectionDrawer 的 F5），这段时间 open 是 false，得挡住这一次重复提交。
  */
-export function canSubmitMemory(state: { deletedElsewhere: boolean; saving: boolean; hasMemory: boolean; dirty: boolean }): boolean {
-  return !state.deletedElsewhere && !state.saving && (!state.hasMemory || state.dirty);
+export function canSubmitMemory(state: { open: boolean; deletedElsewhere: boolean; saving: boolean; hasMemory: boolean; dirty: boolean }): boolean {
+  return state.open && !state.deletedElsewhere && !state.saving && (!state.hasMemory || state.dirty);
+}
+
+/**
+ * 修复第 1 轮 F2：memoryFilterOptions 每次渲染都会返回一个新数组（哪怕内容没变），MemoryTab 里那个
+ * "选中的范围已经没有记忆了，回到全部" 的 useEffect 如果直接把 options 放进依赖数组，会被这个引用变化
+ * 误判成"变了"，导致每次渲染都重新跑一遍。这里把它降成一个按内容算出来的字符串，只有候选范围真的变化
+ * （新增/减少一个筛选项）时才会变，effect 的依赖数组改用这个值。
+ */
+export function memoryScopeOptionsKey(options: { value: MemoryScopeFilter }[]): string {
+  return options.map((o) => o.value).join(",");
 }
 
 /**

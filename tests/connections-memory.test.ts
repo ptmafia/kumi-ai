@@ -9,11 +9,16 @@ import {
   memoryDrawerState,
   memoryFilterOptions,
   memoryScopeLabel,
+  memoryScopeOptionsKey,
   memorySourceLabel,
   toMemoryPayload,
   validateMemory,
 } from "../src/features/connections/memory/memory.ts";
 import { MemoryCard } from "../src/features/connections/memory/MemoryCard.tsx";
+// MemoryDrawer.tsx 经 @/api 在模块顶层读 localStorage（同 tests/app-shell.test.ts 的做法）：
+// 先垫一个空实现，再动态 import，让这行赶在 api.ts 求值之前执行。
+(globalThis as any).localStorage ??= { getItem: () => null, setItem: () => {} };
+const { MemoryDrawerFooter } = await import("../src/features/connections/memory/MemoryDrawer.tsx");
 
 const res = (id: string, kind: string, name: string, data: any = {}) => ({ id, kind, name, data, workspaceId: "w", hasSecret: false, createdAt: 1, updatedAt: 2 }) as any;
 
@@ -95,17 +100,41 @@ test("MemoryCard（查看者）：没有开关和编辑删除，显示启用状�
   assert.match(html, />已停用</);
 });
 
-test("canSubmitMemory：只读预检 M9、忙碌中、没有改动都不能提交（F1，参照 canSubmitConnection）", () => {
+test("canSubmitMemory：没打开、预检 M9、忙碌中、没有改动都不能提交（F1，参照 canSubmitConnection）", () => {
   // 新建：还没有改动也能提交（点保存会走到字段校验，不能被这里拦住）
-  assert.equal(canSubmitMemory({ deletedElsewhere: false, saving: false, hasMemory: false, dirty: false }), true);
+  assert.equal(canSubmitMemory({ open: true, deletedElsewhere: false, saving: false, hasMemory: false, dirty: false }), true);
   // 编辑已有记忆但没有改动：不能提交
-  assert.equal(canSubmitMemory({ deletedElsewhere: false, saving: false, hasMemory: true, dirty: false }), false);
+  assert.equal(canSubmitMemory({ open: true, deletedElsewhere: false, saving: false, hasMemory: true, dirty: false }), false);
   // 编辑已有记忆且有改动：能提交
-  assert.equal(canSubmitMemory({ deletedElsewhere: false, saving: false, hasMemory: true, dirty: true }), true);
+  assert.equal(canSubmitMemory({ open: true, deletedElsewhere: false, saving: false, hasMemory: true, dirty: true }), true);
   // 正在保存：即使有改动也不能再提交一次（防止 Enter 重复触发）
-  assert.equal(canSubmitMemory({ deletedElsewhere: false, saving: true, hasMemory: true, dirty: true }), false);
+  assert.equal(canSubmitMemory({ open: true, deletedElsewhere: false, saving: true, hasMemory: true, dirty: true }), false);
   // 预检 M9：这条记忆已经在别处被删掉，不管有没有改动都不能提交
-  assert.equal(canSubmitMemory({ deletedElsewhere: true, saving: false, hasMemory: true, dirty: true }), false);
+  assert.equal(canSubmitMemory({ open: true, deletedElsewhere: true, saving: false, hasMemory: true, dirty: true }), false);
+  // F3：抽屉已关闭（含退场动画期间）时，哪怕是新建也不能再提交——不然会在 180ms 窗口内发出第二次请求
+  assert.equal(
+    canSubmitMemory({ open: false, deletedElsewhere: false, saving: false, hasMemory: false, dirty: false }),
+    false,
+    "抽屉已关闭（含退场动画期间）时不能提交",
+  );
+});
+
+test("F1：保存按钮的禁用原因是可见文字，不能只靠 title 传达（违反 M3 全局约束）", () => {
+  const disabled = renderToStaticMarkup(h(MemoryDrawerFooter, { saving: false, canSubmit: false, saveDisabledReason: "没有需要保存的更改", onCancel() {} }));
+  // 可见文字：不在某个属性值里，是页面上能读到的文本节点
+  assert.match(disabled, />没有需要保存的更改</);
+  // title 可以保留作兜底（不要求删除），但不能是唯一的传达方式——上面那条可见文字断言已经守住这一点
+  const enabled = renderToStaticMarkup(h(MemoryDrawerFooter, { saving: false, canSubmit: true, saveDisabledReason: null, onCancel() {} }));
+  assert.doesNotMatch(enabled, /没有需要保存的更改/);
+});
+
+test("F2：memoryScopeOptionsKey 只在候选范围真的变化时才变——避免每次渲染都是新数组，把 effect 依赖带得每次都重跑", () => {
+  const a = memoryFilterOptions(memories, agents);
+  const b = memoryFilterOptions(memories, agents);
+  assert.notEqual(a, b, "确认这确实是两个不同的数组引用（每次渲染都会重新算）");
+  assert.equal(memoryScopeOptionsKey(a), memoryScopeOptionsKey(b), "内容一样时 key 要相等，effect 依赖才不会被这类引用变化触发");
+  const fewer = memoryFilterOptions(memories.slice(0, 1), agents);
+  assert.notEqual(memoryScopeOptionsKey(a), memoryScopeOptionsKey(fewer), "候选范围真的变了，key 也要跟着变");
 });
 
 test("memoryDrawerState：预检 M9——抽屉打开时记下的记忆之后在别处被删掉，标题和保存原因都认得出，不会退回「添加记忆」", () => {

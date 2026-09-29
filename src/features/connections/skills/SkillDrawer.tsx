@@ -20,8 +20,12 @@ const downloadFile = (skill: Resource, path: string) =>
  * Skill 抽屉（spec §10.3，宽 480px）：「文件」页上方用下拉选文件，下面是内容，正文占满宽度（裁定 M3-13：480px 放不下
  * 文件列表和正文并排）；每个文件都能单独下载（GET /skills/:id/file?path=，server/skills.ts 已有这个路由）。
  * 「信息」页是元信息。所有角色都能看，纯只读展示，没有可提交的表单。
+ *
+ * 修复第 1 轮 F3：`open` 由 SkillsTab 传入——关闭后 SkillsTab 会把这个组件继续挂载 180ms 播 Sheet 的退场
+ * 动画（对齐 ConnectionsTab.tsx，spec §4.4）。这个抽屉没有表单、没有能重复提交的操作（「下载」只是发起一次
+ * GET，重复点击不会有副作用或状态错乱），所以不需要 ConnectionDrawer/MemoryDrawer 那样的 canSubmit 判断。
  */
-export function SkillDrawer({ skill, usedBy, onClose }: { skill: Resource<SkillConfig>; usedBy: string[]; onClose: () => void }) {
+export function SkillDrawer({ skill, usedBy, open, onClose }: { skill: Resource<SkillConfig>; usedBy: string[]; open: boolean; onClose: () => void }) {
   const files = sortedFiles(skill.data.files);
   const [tab, setTab] = useState<"files" | "info">("files");
   const [path, setPath] = useState(files[0]?.path ?? "SKILL.md");
@@ -44,7 +48,7 @@ export function SkillDrawer({ skill, usedBy, onClose }: { skill: Resource<SkillC
 
   return (
     <Drawer
-      open
+      open={open}
       onClose={onClose}
       eyebrow="Skill"
       title={skill.name}

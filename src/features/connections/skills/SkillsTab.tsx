@@ -17,20 +17,54 @@ import { filterSkills, skillPills } from "./skills";
 
 const downloadZip = (s: Resource) => download(`/skills/${s.id}/download`, `${s.name}.zip`).catch((e) => toast.error(`下载失败：${(e as Error).message}`));
 
+/** Sheet 的退场动画时长（src/components/ui/sheet.tsx 的 duration-180）。修复第 1 轮 F3：抽屉关闭后先播完动画再卸载，对齐 ConnectionsTab.tsx 的做法。 */
+const DRAWER_EXIT_MS = 180;
+
 /** 「Skills」Tab（spec §10.1、基线 §4）：编辑者及以上可以上传、删除；所有角色都能查看、下载、拿示例。 */
 export function SkillsTab({ data, refresh }: { data: Bootstrap; refresh: () => Promise<void> }) {
   const canEdit = canEditRole(data.workspace.role);
   const [query, setQuery] = useState("");
-  const [viewing, setViewing] = useState<string | null>(null);
+  // key 用打开次数，只在 openViewer 时递增：180ms 退场动画期间重新打开，拿到的是新实例（F3）
+  const opened = useRef(0);
+  const [viewing, setViewing] = useState<{ key: number; id: string } | null>(null);
+  // 关闭后是否仍然渲染 SkillDrawer：open={!!viewing} 先触发 Sheet 的退场动画，
+  // mounted 延迟 180ms 才变 false，动画播完再真正卸载（F3，spec §4.4，做法对齐 ConnectionsTab.tsx）。
+  const [mounted, setMounted] = useState(false);
+  const unmountTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearUnmountTimer = () => {
+    if (unmountTimer.current) {
+      clearTimeout(unmountTimer.current);
+      unmountTimer.current = null;
+    }
+  };
+  useEffect(() => clearUnmountTimer, []);
+  const openViewer = (id: string) => {
+    clearUnmountTimer();
+    setMounted(true);
+    setViewing({ key: ++opened.current, id });
+  };
+  const closeViewer = () => {
+    setViewing(null);
+    clearUnmountTimer();
+    unmountTimer.current = setTimeout(() => setMounted(false), DRAWER_EXIT_MS);
+  };
+  // 关闭动画期间 viewing 已经是 null，正文要继续显示刚才那一项（与下面删除确认框的 shown 同一个办法）
+  const lastViewing = useRef<typeof viewing>(null);
+  if (viewing) lastViewing.current = viewing;
+  const slot = viewing ?? lastViewing.current;
   const [uploading, setUploading] = useState(false);
   const [deleting, setDeleting] = useState<Resource | null>(null);
   const shown = useRef<Resource | null>(null);
   const all = data.resources.filter((r) => r.kind === "skill") as Resource<SkillConfig>[];
   const list = filterSkills(all, query) as Resource<SkillConfig>[];
-  const viewed = viewing ? all.find((s) => s.id === viewing) : undefined;
+  // 这一项在别处被删掉了：关掉查看器（Skills 页原有行为，不在本轮 M9 讨论范围内，保持不变）。
+  // 只看 viewing（当前是不是真的打开着），不用 slot——退场动画期间 slot 还留着最后一项，不该被这个 effect 影响。
+  const viewingSkill = viewing?.id ? all.find((s) => s.id === viewing.id) : undefined;
   useEffect(() => {
-    if (viewing && !viewed) setViewing(null);
-  }, [viewing, viewed]);
+    if (viewing?.id && !viewingSkill) closeViewer();
+  }, [viewing?.id, viewingSkill]);
+  // 渲染 / 传给抽屉用 slot：退场动画期间继续显示刚才那一项，不会因为 viewing 变 null 而内容突然消失
+  const viewed = slot?.id ? all.find((s) => s.id === slot.id) : undefined;
   const target = deleting ?? shown.current;
   const upload = canEdit ? (
     <Button onClick={() => setUploading(true)}>
@@ -80,7 +114,7 @@ export function SkillsTab({ data, refresh }: { data: Bootstrap; refresh: () => P
               description={{ text: s.data.description, tone: "muted", mono: false }}
               pills={skillPills(s)}
               usage={usageText(agentsUsing(s, data.resources).length)}
-              primary={{ label: "查看", onClick: () => setViewing(s.id) }}
+              primary={{ label: "查看", onClick: () => openViewer(s.id) }}
               menu={[
                 { key: "download", label: "下载 ZIP", onSelect: () => void downloadZip(s) },
                 ...(canEdit
@@ -102,7 +136,7 @@ export function SkillsTab({ data, refresh }: { data: Bootstrap; refresh: () => P
           ))}
         </ul>
       )}
-      {viewed && <SkillDrawer skill={viewed} usedBy={agentsUsing(viewed, data.resources).map((a) => a.name)} onClose={() => setViewing(null)} />}
+      {mounted && viewed && <SkillDrawer key={slot?.key} open={!!viewing} skill={viewed} usedBy={agentsUsing(viewed, data.resources).map((a) => a.name)} onClose={closeViewer} />}
       <SkillUploadDialog open={uploading} onClose={() => setUploading(false)} onUploaded={() => refresh().catch(() => {})} />
       <ConfirmDialog
         open={!!deleting}

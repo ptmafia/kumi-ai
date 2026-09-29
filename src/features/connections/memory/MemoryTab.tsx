@@ -12,26 +12,58 @@ import { SearchInput } from "@/components/SearchInput";
 import { Button } from "@/components/ui/button";
 import { MemoryCard } from "./MemoryCard";
 import { MemoryDrawer } from "./MemoryDrawer";
-import { filterMemories, memoryFilterOptions, memoryScopeLabel, memorySourceLabel, type MemoryScopeFilter } from "./memory";
+import { filterMemories, memoryFilterOptions, memoryScopeLabel, memoryScopeOptionsKey, memorySourceLabel, type MemoryScopeFilter } from "./memory";
+
+/** Sheet 的退场动画时长（src/components/ui/sheet.tsx 的 duration-180）。修复第 1 轮 F3：抽屉关闭后先播完动画再卸载，对齐 ConnectionsTab.tsx 的做法。 */
+const DRAWER_EXIT_MS = 180;
 
 /** 「记忆」Tab（spec §10.6、基线 §4）：卡片网格 + 范围筛选；编辑者及以上可以增删改和启停。 */
 export function MemoryTab({ data, refresh }: { data: Bootstrap; refresh: () => Promise<void> }) {
   const canEdit = canEditRole(data.workspace.role);
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState<MemoryScopeFilter>("all");
-  const [editing, setEditing] = useState<{ id: string | null } | null>(null);
+  // key 用打开次数，只在 openDrawer 时递增：180ms 退场动画期间重新打开，拿到的是新实例，不会复用旧草稿（F3）
+  const opened = useRef(0);
+  const [drawer, setDrawer] = useState<{ key: number; id: string | null } | null>(null);
+  // 关闭后是否仍然渲染 MemoryDrawer：open={!!drawer} 先触发 Sheet 的退场动画，
+  // mounted 延迟 180ms 才变 false，动画播完再真正卸载（F3，spec §4.4，做法对齐 ConnectionsTab.tsx）。
+  const [mounted, setMounted] = useState(false);
+  const unmountTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearUnmountTimer = () => {
+    if (unmountTimer.current) {
+      clearTimeout(unmountTimer.current);
+      unmountTimer.current = null;
+    }
+  };
+  useEffect(() => clearUnmountTimer, []);
+  const openDrawer = (id: string | null) => {
+    clearUnmountTimer();
+    setMounted(true);
+    setDrawer({ key: ++opened.current, id });
+  };
+  const closeDrawer = () => {
+    setDrawer(null);
+    clearUnmountTimer();
+    unmountTimer.current = setTimeout(() => setMounted(false), DRAWER_EXIT_MS);
+  };
+  // 关闭动画期间 drawer 已经是 null，标题和正文要继续显示刚才那一项（与下面删除确认框的 shown 同一个办法）
+  const lastDrawer = useRef<typeof drawer>(null);
+  if (drawer) lastDrawer.current = drawer;
+  const slot = drawer ?? lastDrawer.current;
   const [deleting, setDeleting] = useState<Resource | null>(null);
   const [toggling, setToggling] = useState<Record<string, boolean>>({});
   const shown = useRef<Resource | null>(null);
   const memories = data.resources.filter((r) => r.kind === "memory");
   const agents = data.resources.filter((r) => r.kind === "agent");
   const options = memoryFilterOptions(memories, agents);
-  // 选中的 Agent 已经没有记忆了（刚删掉最后一条）：回到"全部"
+  // 选中的 Agent 已经没有记忆了（刚删掉最后一条）：回到"全部"。
+  // 依赖不能直接放 options：那是每次渲染都重新算出来的新数组，会让这个 effect 每次渲染都重跑（修复第 1 轮 F2）
+  const optionsKey = memoryScopeOptionsKey(options);
   useEffect(() => {
     if (!options.some((o) => o.value === scope)) setScope("all");
-  }, [options, scope]);
+  }, [optionsKey, scope]);
   const list = filterMemories(memories, scope, query);
-  const editingMemory = editing?.id ? (memories.find((m) => m.id === editing.id) ?? null) : null;
+  const editingMemory = slot?.id ? (memories.find((m) => m.id === slot.id) ?? null) : null;
   const target = deleting ?? shown.current;
 
   const toggle = async (m: Resource, enabled: boolean) => {
@@ -48,7 +80,7 @@ export function MemoryTab({ data, refresh }: { data: Bootstrap; refresh: () => P
   };
 
   const add = canEdit ? (
-    <Button onClick={() => setEditing({ id: null })}>
+    <Button onClick={() => openDrawer(null)}>
       <Plus />
       添加记忆
     </Button>
@@ -102,7 +134,7 @@ export function MemoryTab({ data, refresh }: { data: Bootstrap; refresh: () => P
               canEdit={canEdit}
               toggling={!!toggling[m.id]}
               onToggle={(v) => void toggle(m, v)}
-              onEdit={() => setEditing({ id: m.id })}
+              onEdit={() => openDrawer(m.id)}
               onDelete={() => {
                 shown.current = m;
                 setDeleting(m);
@@ -111,7 +143,7 @@ export function MemoryTab({ data, refresh }: { data: Bootstrap; refresh: () => P
           ))}
         </div>
       )}
-      {editing && <MemoryDrawer key={editing.id ?? "new"} memory={editingMemory} agents={agents} refresh={refresh} onClose={() => setEditing(null)} />}
+      {mounted && slot && <MemoryDrawer key={slot.key} open={!!drawer} memory={editingMemory} agents={agents} refresh={refresh} onClose={closeDrawer} />}
       <ConfirmDialog
         open={!!deleting}
         onClose={() => setDeleting(null)}

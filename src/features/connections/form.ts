@@ -1,0 +1,222 @@
+import type { Resource } from "../../../shared/types";
+import type { ConnKind } from "./model";
+
+/**
+ * 工具与 MCP 的连接表单（spec §10.4：字段、默认值、切换联动与基线 §4 一致，另修两处——JSON 实时校验、切到无认证不提交已填的密钥）。
+ * JSON 字段在表单里存原文，保存时才解析；数字、布尔照原样。
+ */
+export type BuiltinId = "current_time" | "calculator" | "metrics_demo";
+export type AuthMode = "bearer" | "oauth" | "none";
+export type ConnectionDraft = {
+  name: string;
+  description: string;
+  url: string;
+  headersText: string;
+  approval: boolean;
+  secret: string;
+  clearSecret: boolean;
+  // 只有工具用
+  type: "http" | "builtin";
+  builtin: BuiltinId;
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  schemaText: string;
+  enabled: boolean;
+  // 只有 MCP 用
+  transport: "streamable-http" | "sse";
+  auth: AuthMode;
+  enabledTools: string[];
+};
+export type ConnField = "name" | "description" | "url" | "headersText" | "schemaText";
+export type ConnErrors = Partial<Record<ConnField, string>>;
+
+export const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
+export const MAX_ENABLED_TOOLS = 60;
+const pretty = (v: unknown) => JSON.stringify(v, null, 2);
+
+/** 新建工具时的参数定义（旧 Resources.tsx 的 toolDefaults）。 */
+export const DEFAULT_TOOL_SCHEMA = { type: "object", properties: { query: { type: "string", description: "查询内容" } }, required: ["query"] };
+/** 切到内置工具时重置成的 schema（旧 ConnectionForm 的写法：切回 HTTP 时不恢复）。 */
+const BUILTIN_RESET_SCHEMA = { type: "object", properties: {}, additionalProperties: false };
+/** 选中某个内置能力时预设的 schema。 */
+export const BUILTIN_SCHEMAS: Record<BuiltinId, object> = {
+  current_time: { type: "object", properties: {} },
+  calculator: {
+    type: "object",
+    properties: {
+      operation: { type: "string", enum: ["add", "subtract", "multiply", "divide", "rate", "change"] },
+      a: { type: "number" },
+      b: { type: "number" },
+    },
+    required: ["operation", "a", "b"],
+  },
+  metrics_demo: { type: "object", properties: { period: { type: "string" } } },
+};
+export const BUILTIN_LABEL: Record<BuiltinId, string> = {
+  current_time: "当前时间",
+  calculator: "指标计算器",
+  metrics_demo: "示例营销指标（固定演示数据）",
+};
+
+export function draftFromResource(kind: ConnKind, r: Resource | null): ConnectionDraft {
+  const d = r?.data ?? {};
+  return {
+    name: r?.name ?? "",
+    description: d.description ?? "",
+    url: d.url ?? "",
+    headersText: pretty(d.headers ?? {}),
+    approval: d.approval ?? true,
+    secret: "",
+    clearSecret: false,
+    type: d.type === "builtin" ? "builtin" : "http",
+    builtin: (d.builtin as BuiltinId) ?? "current_time",
+    method: d.method ?? "POST",
+    schemaText: pretty(d.schema ?? (kind === "tool" ? DEFAULT_TOOL_SCHEMA : {})),
+    enabled: d.enabled ?? true,
+    transport: d.transport === "sse" ? "sse" : "streamable-http",
+    auth: d.auth === "oauth" || d.auth === "none" ? d.auth : "bearer",
+    enabledTools: [...(d.enabledTools ?? [])],
+  };
+}
+
+/** 切换工具类型：切到内置时选中「当前时间」并重置 schema；切回 HTTP 时 schema 不恢复（基线 §4）。 */
+export function withType(d: ConnectionDraft, type: ConnectionDraft["type"]): ConnectionDraft {
+  if (type === d.type) return d;
+  return type === "builtin" ? { ...d, type, builtin: "current_time", schemaText: pretty(BUILTIN_RESET_SCHEMA) } : { ...d, type };
+}
+export function withBuiltin(d: ConnectionDraft, builtin: BuiltinId): ConnectionDraft {
+  return { ...d, builtin, schemaText: pretty(BUILTIN_SCHEMAS[builtin]) };
+}
+/** 切换认证方式：离开 Bearer 时清掉这次填的密钥和"移除"勾选（spec §10.4 顺手修的第二处）。 */
+export function withAuth(d: ConnectionDraft, auth: AuthMode): ConnectionDraft {
+  return auth === "bearer" ? { ...d, auth } : { ...d, auth, secret: "", clearSecret: false };
+}
+/**
+ * 已保存的密钥在这次保存之后还在不在（服务端的归属规则，server/api.ts:527-535，m3-facts §3.2）：
+ * OAuth 的 secret 列里放的是授权凭证，不是 Bearer Token——从 OAuth 切走、或者切到 OAuth，保存时服务端都会清掉它。
+ * 表单据此决定"留空保持不变""移除已保存的密钥"要不要出现，并在认证方式下面提醒一句。
+ */
+export function savedSecretAfterSave(
+  kind: ConnKind,
+  saved: Pick<Resource, "data" | "hasSecret"> | null,
+  auth: AuthMode,
+): { keepsSecret: boolean; note: string | null } {
+  const had = !!saved?.hasSecret;
+  if (kind !== "mcp" || !saved) return { keepsSecret: had, note: null };
+  const was = saved.data?.auth;
+  if (was === "oauth" && auth !== "oauth")
+    return {
+      keepsSecret: false,
+      note: auth === "bearer" ? "从 OAuth 切换过来：原来的授权凭证会在保存时清除，请填写新的 Token。" : "从 OAuth 切换过来：原来的授权凭证会在保存时清除。",
+    };
+  if (was !== "oauth" && auth === "oauth") return { keepsSecret: false, note: had ? "切到 OAuth 后，已保存的 Bearer Token 会在保存时清除。" : null };
+  return { keepsSecret: had, note: null };
+}
+/** 勾选"移除已保存的密钥"时清掉这次填的新值：两者不能同时生效。 */
+export function withClearSecret(d: ConnectionDraft, clearSecret: boolean): ConnectionDraft {
+  return { ...d, clearSecret, secret: clearSecret ? "" : d.secret };
+}
+export function toggleTool(d: ConnectionDraft, name: string): ConnectionDraft {
+  return { ...d, enabledTools: d.enabledTools.includes(name) ? d.enabledTools.filter((n) => n !== name) : [...d.enabledTools, name] };
+}
+
+const SENSITIVE = /authorization|token|secret|api.?key|password/i;
+const RESERVED = ["host", "cookie", "connection", "content-length", "transfer-encoding"];
+const NOT_JSON = "不是有效的 JSON：检查引号、逗号和括号是否成对";
+const isPlainObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** 额外请求头：空白视为 {}；规则与服务端 safeHeaders、敏感字段拦截一致，提前在表单里说清楚。 */
+export function parseHeaders(text: string): { value: Record<string, string> } | { error: string } {
+  if (!text.trim()) return { value: {} };
+  let v: unknown;
+  try {
+    v = JSON.parse(text);
+  } catch {
+    return { error: NOT_JSON };
+  }
+  if (!isPlainObject(v)) return { error: '请求头要写成 JSON 对象，例如 {"X-Team": "growth"}' };
+  for (const [k, val] of Object.entries(v)) {
+    if (!/^[a-zA-Z0-9-]+$/.test(k)) return { error: `请求头名「${k}」只能包含字母、数字和连字符` };
+    if (RESERVED.includes(k.toLowerCase())) return { error: `「${k}」由系统设置，不能自定义` };
+    if (SENSITIVE.test(k)) return { error: `「${k}」像是认证信息，请填到上面的密钥栏，不要放进请求头` };
+    if (typeof val !== "string") return { error: `请求头「${k}」的值要用引号写成字符串` };
+    if (/[\r\n]/.test(val)) return { error: `请求头「${k}」的值不能换行` };
+  }
+  return { value: v as Record<string, string> };
+}
+
+/** 参数定义：必须是 JSON 对象，根类型为 object（服务端 validateResource 的规则）。 */
+export function parseSchema(text: string): { value: Record<string, unknown> } | { error: string } {
+  if (!text.trim()) return { error: "请填写参数定义" };
+  let v: unknown;
+  try {
+    v = JSON.parse(text);
+  } catch {
+    return { error: NOT_JSON };
+  }
+  if (!isPlainObject(v)) return { error: "参数定义要写成 JSON 对象" };
+  if (v.type !== "object") return { error: '参数定义的根类型必须是 object（"type": "object"）' };
+  return { value: v };
+}
+
+const needsUrl = (kind: ConnKind, d: ConnectionDraft) => kind === "mcp" || d.type === "http";
+
+export function validateConnection(kind: ConnKind, d: ConnectionDraft): ConnErrors {
+  const e: ConnErrors = {};
+  if (!d.name.trim()) e.name = "请输入名称";
+  else if (d.name.trim().length > 80) e.name = "名称最多 80 个字";
+  if (kind === "tool" && !d.description.trim()) e.description = "请描述用途：Agent 靠它判断什么时候调用这个工具";
+  else if (d.description.length > 1000) e.description = "描述最多 1000 个字";
+  if (needsUrl(kind, d)) {
+    const url = d.url.trim();
+    if (!url) e.url = "请输入 URL";
+    else if (!/^https?:\/\//i.test(url)) e.url = "URL 要以 http:// 或 https:// 开头";
+    else if (url.length > 2048) e.url = "URL 最多 2048 个字符";
+  }
+  if (needsUrl(kind, d)) {
+    const h = parseHeaders(d.headersText);
+    if ("error" in h) e.headersText = h.error;
+  }
+  if (kind === "tool") {
+    const s = parseSchema(d.schemaText);
+    if ("error" in s) e.schemaText = s.error;
+  }
+  return e;
+}
+
+/** 表单有没有改动：新建时和默认值比，编辑时和打开时比。 */
+export const isDraftDirty = (a: ConnectionDraft, b: ConnectionDraft) => JSON.stringify(a) !== JSON.stringify(b);
+
+/**
+ * 保存请求体。只在 validateConnection 没有错误时调用。
+ * 密钥（spec §17 第 9 条）：留空表示保持不变；勾了"移除已保存的密钥"发空串；OAuth 的凭证归授权流程所有，不发；
+ * 无认证时这次填的密钥不发（withAuth 已经清掉，这里再兜一次），已保存的密钥原样保留（裁定 M3-11）。
+ */
+export function toConnectionPayload(kind: ConnKind, d: ConnectionDraft, original: Resource | null) {
+  const headers = needsUrl(kind, d) ? (parseHeaders(d.headersText) as { value: Record<string, string> }).value : {};
+  const data =
+    kind === "tool"
+      ? {
+          description: d.description.trim(),
+          type: d.type,
+          ...(d.type === "builtin" ? { builtin: d.builtin } : {}),
+          url: d.type === "builtin" ? "" : d.url.trim(),
+          method: d.method,
+          schema: (parseSchema(d.schemaText) as { value: Record<string, unknown> }).value,
+          headers,
+          approval: d.approval,
+          enabled: d.enabled,
+        }
+      : {
+          url: d.url.trim(),
+          auth: d.auth,
+          transport: d.transport,
+          description: d.description.trim(),
+          headers,
+          approval: d.approval,
+          enabledTools: d.enabledTools,
+          ...(original?.data?.lastChecked ? { lastChecked: original.data.lastChecked } : {}),
+        };
+  const secretAllowed = kind === "tool" || d.auth === "bearer";
+  const secret = !secretAllowed ? undefined : d.clearSecret ? "" : d.secret.trim() ? d.secret.trim() : undefined;
+  return { kind, name: d.name.trim(), data, ...(secret !== undefined ? { secret } : {}) };
+}

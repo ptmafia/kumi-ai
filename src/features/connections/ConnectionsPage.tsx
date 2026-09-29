@@ -1,0 +1,29 @@
+import type { Bootstrap } from "../../../shared/types";
+import { CONNECTION_TABS, type ConnectionTab } from "@/app/routes";
+import { go } from "@/app/useRoute";
+import { PageHeader } from "@/components/PageHeader";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ConnectionsTab } from "./ConnectionsTab";
+import { TAB_LABEL, tabCounts } from "./model";
+
+/** 连接与能力 #/connections/:tab（spec §10.1）：衬线页头、四个带总数的 Tab；切换 Tab 就是切换路由。 */
+export function ConnectionsPage({ tab, data, refresh }: { tab: ConnectionTab; data: Bootstrap; refresh: () => Promise<void> }) {
+  const counts = tabCounts(data.resources);
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <PageHeader title="连接与能力" description="Agent 能调用的外部能力。绑定到 Agent 后才会生效。" className="pb-2" />
+      <Tabs value={tab} onValueChange={(v) => go({ name: "connections", tab: v as ConnectionTab })}>
+        <TabsList aria-label="连接类型" className="px-6">
+          {CONNECTION_TABS.map((t) => (
+            <TabsTrigger key={t} value={t}>
+              {TAB_LABEL[t]}
+              <span className="text-micro tabular-nums text-ink-4">{counts[t]}</span>
+            </TabsTrigger>
+          ))}
+        </TabsList>
+        {/* 这一期只接上了「工具」；其余三个 Tab 由 RouteView 暂时交给旧页面，Task 3–5 逐个换掉 */}
+        <TabsContent value={tab}>{tab === "tools" && <ConnectionsTab kind="tool" data={data} refresh={refresh} />}</TabsContent>
+      </Tabs>
+    </div>
+  );
+}

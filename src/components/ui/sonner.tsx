@@ -12,6 +12,8 @@ export function Toaster(props: ToasterProps) {
   return (
     <Sonner
       position="bottom-right"
+      // 抬高到抽屉底栏（约 57px）之上，免得提示盖住抽屉右下角的「取消」「保存」（裁定 M3-17）
+      offset={{ bottom: 72, right: 24 }}
       visibleToasts={3}
       richColors
       style={

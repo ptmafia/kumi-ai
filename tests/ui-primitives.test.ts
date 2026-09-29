@@ -71,7 +71,7 @@ test("Alert 只有 destructive 才用 role=alert，普通提示不打断读屏",
 });
 
 // DialogContent 关闭按钮的可访问名称：SSR 下 Radix 不渲染 portal，单测断言不到；
-// 改由 scripts/ui-audit-legacy.mjs 在真实浏览器里断言 aria-label 为「关闭」。
+// 改由 scripts/ui-walkthrough.mjs 在真实浏览器里断言 aria-label 为「关闭」（M3 删掉了 ui-audit-legacy.mjs）。
 
 test("Tabs 选中项带 data-state=active，未选中项的内容不渲染", () => {
   const html = renderToStaticMarkup(

@@ -34,6 +34,16 @@ test("sessionTitle：以 bootstrap 里的会话为准（侧栏改名、自动命
   assert.equal(sessionTitle(undefined, undefined), "会话");
 });
 
+test("sessionTitle（M4）：页头就地改名成功后、bootstrap 刷新回来之前，先显示本地的新名字，不闪回旧名", () => {
+  // staleBootName：改名那一刻 bootstrap 里的旧名；bootstrap 还是它，说明还没刷新
+  assert.equal(sessionTitle({ name: "旧名字" } as any, { name: "新名字" } as any, "旧名字"), "新名字");
+  // bootstrap 刷新回来了（或者别处又改了名）：回到以 bootstrap 为准
+  assert.equal(sessionTitle({ name: "新名字" } as any, { name: "新名字" } as any, "旧名字"), "新名字");
+  assert.equal(sessionTitle({ name: "侧栏又改的" } as any, { name: "新名字" } as any, "旧名字"), "侧栏又改的");
+  // 会话不在 bootstrap 的 300 条里：一直用本地加载的那份（改名后已经就地更新）
+  assert.equal(sessionTitle(undefined, { name: "新名字" } as any, null), "新名字");
+});
+
 // 发送失败后重新同步（修复第 1 轮 F1）：按服务端的真实状态决定草稿怎么处理
 const detail = (activeRun: string | null, userTexts: string[]) =>
   ({

@@ -17,26 +17,56 @@ export function splitApprovalName(name: string): { source: string | null; name: 
   return f ? { source: f.agent, name: f.name } : { source: null, name };
 }
 
+/**
+ * 审批来自哪个 Agent（I1）：用数据判断，不从名字里猜。approval_required.agentId 就是实际执行这个工具的
+ * Agent（server/studio/approval.ts）；子 Agent 的审批转发到顶层运行时，名字会加上「子 Agent 名 · 」前缀。
+ * - agentId 是本会话的 Agent：顶层工具，名字原样显示（工具名、MCP 服务名里本来就可能有「 · 」）；
+ * - 是别的 Agent：来源就是它的名字，只去掉这一段前缀（子 Agent 名自己含「 · 」也不会拆错）；
+ * - 找不到这个 Agent（例如已被删除）：才退回按名字拆。
+ */
+export function approvalOrigin(
+  a: Pick<PendingApproval, "agentId" | "name">,
+  sessionAgentId: string,
+  agentName: (id: string) => string | undefined,
+): { source: string | null; label: string } {
+  if (a.agentId === sessionAgentId) return { source: null, label: a.name };
+  const source = a.agentId ? agentName(a.agentId) : undefined;
+  if (!source) {
+    const s = splitApprovalName(a.name);
+    return { source: s.source, label: s.name };
+  }
+  const prefix = `${source} · `;
+  return { source, label: a.name.startsWith(prefix) ? a.name.slice(prefix.length) : a.name };
+}
+
 const isPlainObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
 function timeoutText(seconds: number) {
   return seconds < 120 ? `${seconds} 秒内未处理将自动拒绝` : `${Math.round(seconds / 60)} 分钟内未处理将自动拒绝`;
 }
 
-/** 审批卡（spec §7.4）：参数键值表 / 原始 JSON 切换，理由默认收起，标明子 Agent 来源；retry_after_interrupt 是结果未知的重试确认。 */
+/**
+ * 审批卡（spec §7.4）：参数键值表 / 原始 JSON 切换，理由默认收起，标明子 Agent 来源；retry_after_interrupt 是结果未知的重试确认。
+ * source / label 由调用方用 approvalOrigin 算好传进来（I1）：卡片自己不从名字里猜来源。
+ */
 export function ApprovalCard({
   approval,
+  source,
+  label: name,
   timeoutSeconds,
   canEdit,
   onDecide,
 }: {
   approval: PendingApproval;
+  /** 子 Agent 转发来的审批：子 Agent 的名字；本会话 Agent 自己的调用为 null */
+  source: string | null;
+  /** 标题里的工具名（已去掉子 Agent 前缀） */
+  label: string;
   timeoutSeconds: number;
   canEdit: boolean;
   onDecide: (d: { approved: boolean; reason: string; alwaysAllow: boolean }) => Promise<void>;
 }) {
   const retry = approval.reason === "retry_after_interrupt";
-  const { source, name } = splitApprovalName(approval.name);
   const [raw, setRaw] = useState(false);
   const [reasonOpen, setReasonOpen] = useState(false);
   const [reason, setReason] = useState("");

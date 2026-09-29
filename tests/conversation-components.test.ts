@@ -4,7 +4,8 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { UserMessage, AssistantText } from "../src/features/conversation/Messages.tsx";
 import { StepGroup } from "../src/features/conversation/Steps.tsx";
-import { ApprovalCard, splitApprovalName } from "../src/features/conversation/ApprovalCard.tsx";
+import { ApprovalCard, approvalOrigin, splitApprovalName } from "../src/features/conversation/ApprovalCard.tsx";
+import { Transcript } from "../src/features/conversation/Transcript.tsx";
 import { RunErrorItem } from "../src/features/conversation/Notices.tsx";
 import { ArtifactCard } from "../src/features/conversation/ArtifactCard.tsx";
 
@@ -78,9 +79,29 @@ test("splitApprovalName 拆出子 Agent 来源", () => {
 });
 
 const approval = { actionId: "a1", name: "投放执行员 · ads / update_bid", tool: "mcp_x", agentId: "ag", args: { campaign_id: "cmp_1", bid_change: "-10%" } };
+const forwarded = { source: "投放执行员", label: "ads / update_bid" };
+
+// I1：来源用数据判断（approval_required.agentId 就是实际执行工具的 Agent，server/studio/approval.ts），不从名字里猜
+const agentNames: Record<string, string> = { main: "落地页诊断助手", sub: "投放 · 执行员" };
+const nameOf = (id: string) => agentNames[id];
+
+test("approvalOrigin（I1）：名字里含「 · 」的顶层工具——是本会话 Agent 自己的调用，不拆名字、不标来源", () => {
+  const top = { ...approval, name: "Ptengine · 查询指标", agentId: "main" };
+  assert.deepEqual(approvalOrigin(top, "main", nameOf), { source: null, label: "Ptengine · 查询指标" });
+});
+
+test("approvalOrigin（I1）：名字里含「 · 」的子 Agent——按 agentId 找到 Agent 名，只去掉这一段前缀", () => {
+  const fwd = { ...approval, name: "投放 · 执行员 · ads / update_bid", agentId: "sub" };
+  assert.deepEqual(approvalOrigin(fwd, "main", nameOf), { source: "投放 · 执行员", label: "ads / update_bid" });
+});
+
+test("approvalOrigin：找不到对应的 Agent（例如已被删除）时才退回按名字拆", () => {
+  const gone = { ...approval, name: "旧助手 · 查询", agentId: "deleted" };
+  assert.deepEqual(approvalOrigin(gone, "main", nameOf), { source: "旧助手", label: "查询" });
+});
 
 test("ApprovalCard：标题、来源标签、参数键值表、以后自动允许、允许执行按钮", () => {
-  const html = renderToStaticMarkup(h(ApprovalCard, { approval, timeoutSeconds: 300, canEdit: true, onDecide: noop }));
+  const html = renderToStaticMarkup(h(ApprovalCard, { approval, ...forwarded, timeoutSeconds: 300, canEdit: true, onDecide: noop }));
   assert.match(html, /需要你确认：ads \/ update_bid/);
   assert.match(html, /来自子 Agent · 投放执行员/);
   assert.match(html, /campaign_id/);
@@ -89,8 +110,16 @@ test("ApprovalCard：标题、来源标签、参数键值表、以后自动允�
   assert.match(html, /5 分钟内未处理将自动拒绝/);
 });
 
+test("ApprovalCard（I1）：来源由调用方给出——顶层工具名字里的「 · 」原样显示，不标「来自子 Agent」", () => {
+  const top = { ...approval, name: "Ptengine · 查询指标", agentId: "main" };
+  const html = renderToStaticMarkup(h(ApprovalCard, { approval: top, source: null, label: "Ptengine · 查询指标", timeoutSeconds: 300, canEdit: true, onDecide: noop }));
+  assert.match(html, /需要你确认：Ptengine · 查询指标/);
+  assert.match(html, /以后自动允许「Ptengine · 查询指标」/);
+  assert.doesNotMatch(html, /来自子 Agent/);
+});
+
 test("ApprovalCard retry_after_interrupt 变体：红色提示、换一个标题、不提供自动允许、确认按钮换文案", () => {
-  const html = renderToStaticMarkup(h(ApprovalCard, { approval: { ...approval, reason: "retry_after_interrupt" }, timeoutSeconds: 300, canEdit: true, onDecide: noop }));
+  const html = renderToStaticMarkup(h(ApprovalCard, { approval: { ...approval, reason: "retry_after_interrupt" }, ...forwarded, timeoutSeconds: 300, canEdit: true, onDecide: noop }));
   assert.match(html, /上次执行结果未知，确认再执行一次？/);
   assert.match(html, /可能已经生效/);
   assert.doesNotMatch(html, /以后自动允许/);
@@ -98,7 +127,7 @@ test("ApprovalCard retry_after_interrupt 变体：红色提示、换一个标题
 });
 
 test("ApprovalCard：查看者只能看，没有按钮", () => {
-  const html = renderToStaticMarkup(h(ApprovalCard, { approval, timeoutSeconds: 300, canEdit: false, onDecide: noop }));
+  const html = renderToStaticMarkup(h(ApprovalCard, { approval, ...forwarded, timeoutSeconds: 300, canEdit: false, onDecide: noop }));
   assert.match(html, /查看者无法处理审批/);
   assert.doesNotMatch(html, /允许执行/);
 });
@@ -111,4 +140,83 @@ test("RunErrorItem：有 onRetry 时显示重试按钮", () => {
 test("ArtifactCard：显示大小和保存状态", () => {
   const html = renderToStaticMarkup(h(ArtifactCard, { title: "落地页诊断报告", bytes: 12 * 1024, saved: false, onOpen: () => {} }));
   assert.match(html, /HTML 页面 · 12 KB · 未保存/);
+});
+
+// ---- Transcript：消息轮次、步骤、审批卡、资产卡片的渲染（从 ConversationPage 抽出，M2 窄栏复用）----
+const agentRes = { id: "main", kind: "agent", name: "落地页诊断助手", data: { color: "blue", description: "分析转化漏斗" } } as any;
+const noArtifacts = { sessionArtifacts: [], byId: new Map(), inText: new Map(), orphans: [] };
+const transcript = (over: any = {}) =>
+  renderToStaticMarkup(
+    h(Transcript, {
+      variant: "page",
+      turns: [],
+      agent: agentRes,
+      canEdit: true,
+      running: false,
+      busy: false,
+      artifacts: noArtifacts,
+      liveStepIds: new Set<string>(),
+      approvalView: () => ({ source: null, label: "工具", timeoutSeconds: 300 }),
+      onDecide: noop,
+      onReconnect: () => {},
+      onOpenArtifact: () => {},
+      ...over,
+    }),
+  );
+const artifactStep = {
+  type: "steps",
+  id: "steps-1",
+  steps: [step({ id: "c9", kind: "artifact", kindLabel: "资产", name: "报告", toolName: "create_artifact", artifactId: "art_1" })],
+};
+const turnWith = (...items: any[]) => ({ id: "t1", user: { id: "u1", text: "诊断一下", createdAt: 0 }, items, running: false });
+
+test("Transcript：variant 控制宽度与留白——page 居中限宽 720px，panel 随父容器", () => {
+  const page = transcript({ variant: "page" });
+  const panel = transcript({ variant: "panel" });
+  assert.match(page, /^<div class="[^"]*max-w-\[720px\][^"]*px-6/);
+  assert.doesNotMatch(panel, /max-w-\[720px\]/);
+  assert.match(panel, /^<div class="[^"]*px-4/);
+});
+
+test("Transcript：没有轮次也不在运行时显示空状态；运行中且没有可见进展时显示正在思考", () => {
+  assert.match(transcript(), /和落地页诊断助手开始对话/);
+  assert.match(transcript({ turns: [turnWith()], running: true }), /正在思考…/);
+  assert.doesNotMatch(transcript({ turns: [turnWith()], running: true, busy: true }), /正在思考…/);
+});
+
+test("Transcript（M5）：步骤产出的资产还没载入时，只有运行中或刚在本页实时创建的才写「正在载入」", () => {
+  const turns = [turnWith(artifactStep)];
+  assert.match(transcript({ turns }), /资产已删除或不可用/);
+  assert.doesNotMatch(transcript({ turns }), /正在载入/);
+  assert.match(transcript({ turns, running: true }), /资产已创建，正在载入…/);
+  assert.match(transcript({ turns, liveStepIds: new Set(["c9"]) }), /资产已创建，正在载入…/);
+});
+
+test("Transcript：步骤产出的资产已载入时显示资产卡片，正在查看的那张标「正在查看」", () => {
+  const art = { id: "art_1", kind: "artifact", name: "诊断报告", data: { content: "<html></html>" } } as any;
+  const artifacts = { ...noArtifacts, sessionArtifacts: [art], byId: new Map([["art_1", art]]) };
+  const html = transcript({ turns: [turnWith(artifactStep)], artifacts, activeArtifact: "<html></html>" });
+  assert.match(html, /诊断报告/);
+  assert.match(html, /正在查看/);
+});
+
+test("Transcript（I1）：审批卡的来源与名称来自 approvalView，不从名字里拆", () => {
+  const a = { actionId: "act1", name: "Ptengine · 查询指标", tool: "mcp_x", agentId: "main", args: {} };
+  const html = transcript({
+    turns: [turnWith({ type: "approvals", id: "approvals-1", approvals: [a] })],
+    approvalView: () => ({ source: null, label: "Ptengine · 查询指标", timeoutSeconds: 120 }),
+  });
+  assert.match(html, /需要你确认：Ptengine · 查询指标/);
+  assert.doesNotMatch(html, /来自子 Agent/);
+  assert.match(html, /2 分钟内未处理将自动拒绝/);
+});
+
+test("Transcript：重试只挂在最后一轮的运行错误上；连接中断的错误给「重新连接」", () => {
+  const err = (id: string, kind?: string) => ({ type: "error", id, message: `错误 ${id}`, ...(kind ? { kind } : {}) });
+  const turns = [
+    { ...turnWith(err("e1", "run")), id: "t1" },
+    { ...turnWith(err("e2", "run")), id: "t2" },
+  ];
+  assert.equal((transcript({ turns, onRetry: () => {} }).match(/重试/g) ?? []).length, 1);
+  assert.match(transcript({ turns: [turnWith(err("e3", "stream"))], onRetry: () => {} }), /重新连接/);
 });

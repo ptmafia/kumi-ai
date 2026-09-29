@@ -1,0 +1,156 @@
+/**
+ * 会话编排里不依赖 React 的部分：从 ConversationPage 原样搬出，由 useConversation 注入依赖后调用。
+ * 抽成普通函数是为了能测（tests/conversation-flows.test.ts）——这些正是 Task 5、Task 9 修过好几轮的地方。
+ * 这里不能 import "@/api"：它在模块顶层读 localStorage，Node 测试里没有。
+ */
+import type { ChatMessage } from "../../../shared/types";
+import { shouldSendOutbox } from "./outbox";
+import { resyncOutcome } from "./resync";
+import { lastUserText } from "./runState";
+import type { PendingApproval } from "./types";
+import type { SendResult, SessionDetail } from "./useRunStream";
+
+const errorMessage = (e: unknown) => (e as Error)?.message ?? String(e);
+const statusOf = (e: unknown) => (e as { status?: number })?.status;
+/** 没有 HTTP status 的加载失败：fetch 本身报错（浏览器给的是英文 "Failed to fetch"），或代理返回的不是 JSON */
+const NETWORK_LOAD_FAILED = "网络连接失败，请确认本地服务正在运行后重试。";
+
+/**
+ * 打开会话：加载 → 先把会话显示出来 → 再按规则取用 outbox（spec §6）。
+ * 404 是"会话不存在"；其他错误（网络断开、500、代理 502）原地报错并提供重试（I2，spec §14.2）。
+ * 加载失败时不碰 outbox：重试成功后它还在，照原规则取用。
+ * isStale：这次调用已经过期（切走了，或 StrictMode 的第一次 effect 被清理了）就什么都不做。
+ */
+export async function openConversation(deps: {
+  load: () => Promise<SessionDetail>;
+  takeOutbox: () => string | null;
+  /** 不会 reject（发送失败在 sendWithResync 里处理） */
+  send: (input: string) => Promise<void>;
+  onLoaded: (d: SessionDetail) => void;
+  onNotFound: () => void;
+  onError: (message: string) => void;
+  isStale: () => boolean;
+}): Promise<void> {
+  let d: SessionDetail;
+  try {
+    d = await deps.load();
+  } catch (e) {
+    if (deps.isStale()) return;
+    const status = statusOf(e);
+    if (status === 404) deps.onNotFound();
+    else deps.onError(status === undefined ? NETWORK_LOAD_FAILED : errorMessage(e));
+    return;
+  }
+  if (deps.isStale()) return;
+  deps.onLoaded(d);
+  const pending = deps.takeOutbox();
+  if (pending && shouldSendOutbox(d)) await deps.send(pending);
+}
+
+/**
+ * 发送一条输入。成功 → 清空草稿、安静刷新侧栏。
+ * 409（会话正在运行）或网络错误：运行可能其实已经在服务端建好了——重新同步一次，再按服务端的真实状态
+ * 处理草稿（resync.ts）：clear 清空（用户已经接着改了草稿时不动）、keep 保留、restore 还回输入框并提示原因。
+ * 400 之类的错误不重新同步：错误和重试已经由 runState 显示在 pending 轮里。
+ * 与搬迁前唯一的区别：返回的 promise 在重新同步结束后才 resolve（原来是发出重新同步就返回）；调用方都不依赖这个时点。
+ */
+export async function sendWithResync(
+  deps: {
+    send: (input: string) => Promise<SendResult>;
+    load: () => Promise<SessionDetail>;
+    setSending: (v: boolean) => void;
+    setDraft: (update: (v: string) => string) => void;
+    onResynced: (d: SessionDetail) => void;
+    refreshQuietly: () => void;
+    toastError: (message: string) => void;
+  },
+  input: string,
+): Promise<void> {
+  deps.setSending(true);
+  const r = await deps.send(input);
+  deps.setSending(false);
+  if (r.ok) {
+    deps.setDraft(() => "");
+    deps.refreshQuietly();
+    return;
+  }
+  if (r.status !== 409 && r.status !== undefined) return;
+  let d: SessionDetail;
+  try {
+    d = await deps.load();
+  } catch {
+    return;
+  }
+  deps.onResynced(d);
+  deps.refreshQuietly();
+  // 重新同步会清掉发送失败的提示，所以按服务端的真实状态处理草稿
+  const outcome = resyncOutcome(d, input, r.status);
+  if (outcome === "clear") {
+    deps.setDraft((v) => (v.trim() === input.trim() ? "" : v));
+  } else if (outcome === "restore") {
+    deps.setDraft((v) => v || input);
+    deps.toastError(r.message);
+  }
+}
+
+export type ApprovalDecision = { approved: boolean; reason: string; alwaysAllow: boolean };
+
+/**
+ * 提交审批决策。"以后自动允许"要先调 auto-approve 再调 decision（基线 §1）；auto-approve 成功后安静刷新
+ * 一次 bootstrap（M3）：否则前端的 Agent 配置里 autoApprove 还是旧值，之后在编辑器里整份保存会把它覆盖掉。
+ * 409：该审批已经处理或过期（例如等待超时后被自动拒绝，超时不会发 approval_decided）——移除卡片。
+ */
+export async function decideApproval(
+  deps: {
+    post: (path: string, body: unknown) => Promise<unknown>;
+    dismiss: (actionId: string) => void;
+    refreshQuietly: () => void;
+    toastError: (message: string) => void;
+  },
+  a: PendingApproval,
+  d: ApprovalDecision,
+): Promise<void> {
+  try {
+    if (d.alwaysAllow && a.tool) {
+      await deps.post(`/agents/${a.agentId}/auto-approve`, { tool: a.tool, enabled: true });
+      deps.refreshQuietly();
+    }
+    await deps.post(`/actions/${a.actionId}/decision`, { approved: d.approved, reason: d.reason });
+    deps.dismiss(a.actionId);
+  } catch (e) {
+    if (statusOf(e) === 409) deps.dismiss(a.actionId);
+    deps.toastError(errorMessage(e));
+  }
+}
+
+/** 服务端给"新会话"起的临时名：第一条输入（zod 已经 trim 过）的前 32 个字（server/api.ts POST /sessions/:id/runs）。 */
+const provisionalName = (messages: ChatMessage[]) => {
+  const first = messages.find((m) => m.role === "user");
+  return first ? (first.content ?? "").trim().slice(0, 32) : null;
+};
+
+/**
+ * 自动命名后要不要补一次刷新（M2）：标题是在第一次运行发起后异步生成的，与运行并行；
+ * 运行先结束时，run_finished 之后那次刷新拿到的还是临时名，而当前会话不参与轮询，之后就再也不会更新。
+ * 条件：真实模型（mode === "live"，演示模式不生成标题）的第一次运行已经结束，并且名字仍然等于临时名。
+ */
+export function needsTitleRefresh(detail: SessionDetail): boolean {
+  const [first, ...rest] = detail.runs;
+  if (!first || rest.length || first.mode !== "live") return false;
+  if (first.status === "running" || first.status === "awaiting_approval") return false;
+  const provisional = provisionalName(detail.messages);
+  return !!provisional && detail.session.name === provisional;
+}
+
+/**
+ * 「重试」重发哪段输入（I5）：本页面里发过的（live.lastInput）优先；刚打开的页面没有，
+ * 但最后一次运行失败并带着原因时（会补显示一个错误项），用最后一条用户消息，让「重试」可用。
+ */
+export function retryInputFor(
+  lastInput: string | null,
+  lastRun: { status: string; error?: string | null } | undefined,
+  messages: ChatMessage[],
+): string | null {
+  if (lastInput) return lastInput;
+  return lastRun?.status === "failed" && lastRun.error ? lastUserText(messages) : null;
+}

@@ -28,6 +28,12 @@ export type BuildInput = {
   label: Labeler;
   /** 发送下一条消息后、后端确认（新一轮消息真正落到 messages 里）之前，先临时显示这一轮（fix F9）。 */
   pendingUser?: string | null;
+  /**
+   * 最后一次已结束的运行（I5，由 lastSettledRun 选出）：它的失败或停止原因只在 runs 表里，
+   * 重新打开会话后没有任何事件会再带来它。failed + error → 补一个 kind:run 的错误项；
+   * cancelled + error（达到运行时间上限、用户停止）→ 补一条提示。
+   */
+  lastRun?: { status: string; error?: string | null };
 };
 
 const SKIP_ARG_KEYS = new Set(["content", "draftId", "more"]);
@@ -53,31 +59,27 @@ function blocks(m: ChatMessage): any[] {
   return Array.isArray(c) ? c : typeof c === "string" ? [{ type: "text", text: c }] : [];
 }
 
-function textOf(m: ChatMessage): string {
-  return blocks(m)
-    .filter((b) => b.type === "text")
-    .map((b) => b.text as string)
+/** 内容块里的文本：只取 text 块，用空行拼起来再 trim。历史消息与实时工具结果共用这一条规则（M8）。 */
+function blocksText(content: unknown[]): string {
+  return content
+    .filter((b: any) => b && b.type === "text")
+    .map((b: any) => b.text as string)
     .join("\n\n")
     .trim();
 }
 
+const textOf = (m: ChatMessage): string => blocksText(blocks(m));
+
 /**
  * 实时 tool_finished.result 形如 `{ content: [{type:"text", text}], details }`（fix F5）：
- * 按 content 提取文本，规则与 textOf 一致；本身是字符串就原样用；其余情况才整体 JSON 化。
+ * 按 content 提取文本（与历史 toolResult 同一条规则）；本身是字符串就原样用；其余情况才整体 JSON 化。
  * undefined/null 时返回 undefined（不要写成 '""'，会被当成"有结果但是空字符串"）。
  */
 function liveResultText(result: unknown): string | undefined {
   if (result === undefined || result === null) return undefined;
   if (typeof result === "string") return result;
   const content = (result as { content?: unknown }).content;
-  if (Array.isArray(content)) {
-    return content
-      .filter((b: any) => b && b.type === "text")
-      .map((b: any) => b.text as string)
-      .join("\n\n")
-      .trim();
-  }
-  return JSON.stringify(result);
+  return Array.isArray(content) ? blocksText(content) : JSON.stringify(result);
 }
 
 function parseArtifactId(resultText: string): string | undefined {
@@ -118,7 +120,7 @@ function stepInterval(
 }
 
 export function buildTurns(input: BuildInput): Turn[] {
-  const { messages, running, partial, tools, approvals, notices, error, errorKind, label, pendingUser } = input;
+  const { messages, running, partial, tools, approvals, notices, error, errorKind, label, pendingUser, lastRun } = input;
   const turns: Turn[] = [];
   const stepById = new Map<string, StepMeta>();
   /** 同一条 assistant 消息里，各 toolCall 的 id 按出现顺序排列（fix F3 算耗时用）。 */
@@ -284,7 +286,12 @@ export function buildTurns(input: BuildInput): Turn[] {
     }
   }
 
-  if (approvals.length || partial || notices.length || error) {
+  // I5：运行中、或者已经发出下一条（pending 轮）时，最后一轮不是这次运行的，不补
+  const settled = !running && !pendingUser ? lastRun : undefined;
+  const runNotice = settled?.status === "cancelled" && settled.error ? settled.error : null;
+  const runError = settled?.status === "failed" && settled.error ? settled.error : null;
+
+  if (approvals.length || partial || notices.length || error || runNotice || runError) {
     const t = current();
     if (approvals.length) {
       const lastSteps = t.items.map((i) => i.type).lastIndexOf("steps");
@@ -293,6 +300,9 @@ export function buildTurns(input: BuildInput): Turn[] {
       else t.items.push(item);
     }
     for (const nt of notices) t.items.push({ type: "notice", id: nt.id, tone: nt.tone, text: nt.text });
+    // 实时 run_finished 已经加过同一条提示（runState 的 cancelled 分支）时不重复
+    if (runNotice && !t.items.some((i) => i.type === "notice" && i.text === runNotice))
+      t.items.push({ type: "notice", id: "last-run-notice", tone: "info", text: runNotice });
     if (partial) t.items.push({ type: "text", id: "partial", markdown: partial, streaming: true, createdAt: Date.now() });
     if (error) {
       // fix F7：这一轮已经有一条 message 完全相同的 error 项（多半来自 assistant 消息的
@@ -300,9 +310,22 @@ export function buildTurns(input: BuildInput): Turn[] {
       const dup = t.items.some((i) => i.type === "error" && i.message === error);
       if (!dup) t.items.push({ type: "error", id: nextId("error"), message: error, ...(errorKind ? { kind: errorKind } : {}) });
     }
+    // 最后一轮已经有错误项（assistant 的 stopReason:error，或者刚才的实时错误）时不补
+    if (runError && !t.items.some((i) => i.type === "error")) t.items.push({ type: "error", id: "last-run-error", message: runError, kind: "run" });
   }
   if (running) current().running = true;
   return turns;
+}
+
+/**
+ * buildTurns 的 lastRun 输入（I5）：最后一次运行已经结束（不在 running / awaiting_approval），
+ * 并且就是页面当前这一代的运行（liveRunId 为空——刚加载的页面——或者与它相同）时才返回。
+ * 页面上刚结束的新运行还没重新拉取到 runs 时，runs 里最后一条还是上一次的：不能把它的结果挂到新一轮上。
+ */
+export function lastSettledRun<R extends { id: string; status: string }>(runs: R[], liveRunId: string | null): R | undefined {
+  const last = runs.at(-1);
+  if (!last || last.status === "running" || last.status === "awaiting_approval") return undefined;
+  return liveRunId === null || liveRunId === last.id ? last : undefined;
 }
 
 export function summarizeSteps(steps: Step[]) {

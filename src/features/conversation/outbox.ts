@@ -3,6 +3,8 @@
  * 会话页加载后取出并发送——第一次运行失败时，错误与重试都在会话页原地显示（spec §6）。
  * 只在内存里，刷新页面即丢失（此时会话已存在，用户在会话页重新输入即可）。
  */
+import type { SessionDetail } from "./useRunStream";
+
 const box = new Map<string, string>();
 export const setOutbox = (sessionId: string, input: string) => void box.set(sessionId, input);
 export function takeOutbox(sessionId: string): string | null {
@@ -10,3 +12,9 @@ export function takeOutbox(sessionId: string): string | null {
   box.delete(sessionId);
   return v;
 }
+
+/**
+ * 取出的 outbox 要不要真的发：只有会话既没有在途运行、也没有任何消息时才发（它确实是第一条）。
+ * 否则说明这条输入已经发出过（例如 StrictMode 下 effect 跑了两次、或加载前就切走又切回来），丢弃，不重复发送。
+ */
+export const shouldSendOutbox = (detail: SessionDetail) => !detail.session.activeRun && detail.messages.length === 0;

@@ -10,5 +10,10 @@ export function sessionStats(runs: Run[]) {
   };
 }
 
-/** 标题以 bootstrap 为准：侧栏改名、自动命名后，bootstrap 刷新即生效；会话页自己加载的那份只作兜底。 */
-export const sessionTitle = (fromBootstrap?: Session, loaded?: Session) => fromBootstrap?.name ?? loaded?.name ?? "会话";
+/**
+ * 标题以 bootstrap 为准：侧栏改名、自动命名后，bootstrap 刷新即生效；会话页自己加载的那份只作兜底。
+ * staleBootName（M4）：页头就地改名成功时 bootstrap 里的旧名。改名后本地加载的那份已经就地更新；
+ * bootstrap 还没刷新回来（仍是这个旧名）之前先显示本地的，不闪回旧名。
+ */
+export const sessionTitle = (fromBootstrap?: Session, loaded?: Session, staleBootName?: string | null) =>
+  (fromBootstrap && fromBootstrap.name !== staleBootName ? fromBootstrap.name : loaded?.name) ?? fromBootstrap?.name ?? "会话";

@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { ArrowUpRight, CircleSlash, ShieldCheck, Undo2 } from "lucide-react";
 import type { AgentConfig, Resource } from "../../../../shared/types";
 import { AgentAvatar } from "@/components/AgentAvatar";
+import { readOnlyGuard } from "@/components/readOnly";
 import { StatusPill } from "@/components/StatusPill";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -14,7 +15,6 @@ import { MCP_UNAVAILABLE_HINT, danglingText, limitReason, mcpState, mcpToolsText
 import { FIELD_LABEL, LIMITS, danglingRefs, type IdListKey } from "../model";
 import { fieldDomId } from "../sections";
 import { Section } from "./FormField";
-import { readOnlyGuard } from "./readOnly";
 import type { AgentForm, SectionProps } from "./useAgentForm";
 
 type Item = { id: string; title: string; tags?: ReactNode; description?: ReactNode; hint?: (checked: boolean) => ReactNode };

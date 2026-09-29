@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Field, Pick } from "../src/components/common.tsx";
+import { Field, Pick } from "../src/components/Field.tsx";
 import { Input } from "../src/components/ui/input.tsx";
 
 // 标签点击聚焦靠的是 <label for> 与控件 id 相等。B4 把 Field 换成库组件后，

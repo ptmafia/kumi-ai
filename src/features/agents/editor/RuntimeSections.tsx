@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import { ArrowUpRight } from "lucide-react";
 import type { AgentConfig } from "../../../../shared/types";
-import { Pick } from "@/components/common";
+import { Pick } from "@/components/Field";
+import { readOnlyGuard } from "@/components/readOnly";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -9,7 +10,6 @@ import { go } from "@/app/useRoute";
 import { FIELD_LABEL, LIMITS, NUMBER_FIELDS, type NumberField } from "../model";
 import { REASONING_OPTIONS, providerOptions, rangeHelp, reasoningHint } from "../runtime";
 import { FormField, Section } from "./FormField";
-import { readOnlyGuard } from "./readOnly";
 import type { AgentForm, SectionProps } from "./useAgentForm";
 
 function SwitchRow({ title, description, note, children }: { title: string; description: string; note?: string; children: ReactNode }) {

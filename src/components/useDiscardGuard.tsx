@@ -1,0 +1,72 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createLeavePass, setLeaveGuard, type Leave } from "@/app/leaveGuard";
+import { ConfirmDialog } from "./ConfirmDialog";
+
+/** 被拦下的这一次离开：路由跳转要走 leaveGuard 的一次性放行；抽屉自己的关闭直接就是 onDiscard。 */
+type Pending = { kind: "route"; leave: Leave } | { kind: "close" };
+
+/**
+ * 有还没保存（或不能再找回）的内容时，关掉之前先确认（裁定 M3-9、M3-10）。拦两类离开：
+ * - 调用方自己的关闭：✕、Esc、点遮罩、「取消」都走 requestClose——active 时弹确认框，确认后调用 onDiscard，
+ *   这就是关闭动作本身；
+ * - 路由跳转，包括浏览器后退：active 时注册 M2 的 leaveGuard（useRoute 的 hashchange 与 go() 都经过它）。
+ *   确认后用 `createLeavePass()` 放行这一次，不先丢草稿（M2 终审 Minor 4 定的新约定，参考实现
+ *   `src/features/agents/editor/useLeaveConfirm.tsx`）：`isBlocking` 先问 `pass.consume()`；leave() 失败时用户
+ *   留在原页，草稿还在；成功时路由跳转会让这个组件卸载，草稿自然就没了——不需要、也不调用 onDiscard。
+ * 刷新或关闭标签页：active 时挂 beforeunload。
+ * leaveGuard 只有一个注册位置，后注册的覆盖先注册的（裁定 M3-24）：这里只在 active 期间注册、关掉就注销；
+ * 不要在自己常驻注册了守卫的页面（Agent 编辑器）里用它，否则抽屉关掉后编辑器的守卫不会回来。
+ */
+export function useDiscardGuard({
+  active,
+  onDiscard,
+  title = "放弃未保存的更改？",
+  description = "关闭后，这次填写的内容不会保存。",
+  confirmLabel = "放弃更改",
+}: {
+  active: boolean;
+  onDiscard: () => void;
+  title?: string;
+  description?: ReactNode;
+  confirmLabel?: string;
+}): { requestClose: () => void; dialog: ReactNode } {
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const [pass] = useState(createLeavePass);
+  const [pending, setPending] = useState<Pending | null>(null);
+
+  useEffect(() => {
+    if (!active) return;
+    const off = setLeaveGuard({ isBlocking: () => !pass.consume() && activeRef.current, ask: (leave) => setPending({ kind: "route", leave }) });
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => {
+      off();
+      window.removeEventListener("beforeunload", onBeforeUnload);
+    };
+  }, [active, pass]);
+
+  const requestClose = () => {
+    if (activeRef.current) setPending({ kind: "close" });
+    else onDiscard();
+  };
+
+  const dialog = (
+    <ConfirmDialog
+      open={!!pending}
+      onClose={() => setPending(null)}
+      title={title}
+      description={description}
+      confirmLabel={confirmLabel}
+      onConfirm={async () => {
+        if (!pending) return;
+        if (pending.kind === "route") pass.leave(pending.leave);
+        else onDiscard();
+      }}
+    />
+  );
+  return { requestClose, dialog };
+}

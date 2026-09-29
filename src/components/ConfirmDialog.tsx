@@ -17,6 +17,8 @@ import { buttonVariants } from "@/components/ui/button";
  * - 失败：弹窗保持打开，toast 显示 errorPrefix + 错误信息；
  * - 成功：先关闭弹窗；传了 successMessage 时再 toast 一条成功提示。
  * - 处理中：不能关闭，也不能取消。
+ * - blockedReason：条件不满足（例如还被 Agent 使用）时写明原因，确认按钮禁用（spec §14.1 规则 2）。
+ *   服务端仍会再查一次：bootstrap 过期、没拦住时，失败提示照常出现、弹窗不关。
  */
 export function ConfirmDialog({
   open,
@@ -28,6 +30,7 @@ export function ConfirmDialog({
   errorPrefix = "",
   successMessage,
   tone = "danger",
+  blockedReason,
   onConfirm,
 }: {
   open: boolean;
@@ -40,6 +43,8 @@ export function ConfirmDialog({
   errorPrefix?: string;
   successMessage?: string;
   tone?: "danger" | "primary";
+  /** 不能确认的原因（比如还被 Agent 使用）；有值时正文下方写出原因，确认按钮禁用 */
+  blockedReason?: string | null;
   onConfirm: () => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
@@ -50,10 +55,11 @@ export function ConfirmDialog({
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
+        {blockedReason && <p className="m-0 rounded-md bg-warn-surface px-3 py-2 text-ui text-warn-fg">{blockedReason}</p>}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={busy}>{cancelLabel}</AlertDialogCancel>
           <AlertDialogAction
-            disabled={busy}
+            disabled={busy || !!blockedReason}
             className={buttonVariants({ variant: tone })}
             onClick={async (e) => {
               e.preventDefault();

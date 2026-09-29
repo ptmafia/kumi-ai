@@ -1,5 +1,6 @@
 import { Plus, X } from "lucide-react";
 import { AgentAvatar } from "@/components/AgentAvatar";
+import { readOnlyGuard } from "@/components/readOnly";
 import { Button } from "@/components/ui/button";
 import { FieldDescription, FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -8,7 +9,6 @@ import { cn } from "@/lib/utils";
 import { COLOR_OPTIONS, FIELD_LABEL, LIMITS } from "../model";
 import { fieldDomId } from "../sections";
 import { FormField, Section } from "./FormField";
-import { readOnlyGuard } from "./readOnly";
 import type { SectionProps } from "./useAgentForm";
 
 // 字段名一律取自 FIELD_LABEL，颜色选项取自 COLOR_OPTIONS（冲突确认框、版本差异用的也是它们）

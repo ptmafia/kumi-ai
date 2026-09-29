@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { activeSection, fieldBaseKey, fieldDomId, sectionDomId, sectionLabel } from "../src/features/agents/sections.ts";
-import { readOnlyGuard } from "../src/features/agents/editor/readOnly.ts";
+import { readOnlyGuard } from "../src/components/readOnly.ts";
 import { FormField } from "../src/features/agents/editor/FormField.tsx";
 import { EditorHeader } from "../src/features/agents/editor/EditorHeader.tsx";
 import { BasicSection } from "../src/features/agents/editor/BasicSections.tsx";

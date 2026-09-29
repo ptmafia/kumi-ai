@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DEBUG_PREFIX } from "../src/app/sessions.ts";
-import { EMPTY_DEBUG, debugSessionName, debugStatusOf, setDebugHandoff, takeDebugHandoff, unsavedBarState } from "../src/features/agents/debug.ts";
+import { EMPTY_DEBUG, debugSessionName, debugStatusOf, remainingDraft, setDebugHandoff, takeDebugHandoff, unsavedBarState } from "../src/features/agents/debug.ts";
 import { DebugHeader } from "../src/features/agents/editor/DebugHeader.tsx";
 
 const msg = (role: "user" | "assistant", content: string) => ({ id: content, role, content, createdAt: 1 }) as any;
@@ -31,6 +31,15 @@ test("unsavedBarState（Review Focus 5）：没改动不显示；调试区有历
   const history = { hasHistory: true, running: false, lastInput: "诊断本周落地页" };
   assert.deepEqual(unsavedBarState({ dirty: true, debug: history }), { visible: true, note: "调试仍在用旧配置", primary: "保存并重试" });
   assert.deepEqual(unsavedBarState({ dirty: true, debug: { ...history, running: true } }), { visible: true, note: "调试仍在用旧配置", primary: "保存" });
+  // 修复 F7：有历史但找不到上一条输入（例如只有 Agent 的消息），没有可重发的，只给「保存」
+  assert.deepEqual(unsavedBarState({ dirty: true, debug: { ...history, lastInput: null } }), { visible: true, note: "调试仍在用旧配置", primary: "保存" });
+});
+
+test("remainingDraft（修复 F4）：发出之后输入框还是发出的那段就清空；保存 / 建会话期间又改过，就留下新内容", () => {
+  assert.equal(remainingDraft("你好", "你好"), "");
+  assert.equal(remainingDraft(" 你好 \n", "你好"), "");
+  assert.equal(remainingDraft("你好，再补一句", "你好"), "你好，再补一句");
+  assert.equal(remainingDraft("", "你好"), "");
 });
 
 test("调试交接：新建 Agent 保存后，新挂载的编辑器取一次就删", () => {
@@ -47,14 +56,25 @@ test("DebugHeader（Review Focus 5）：默认写明用的是已保存的配置�
   assert.match(idle, /在会话中打开/);
   assert.match(idle, /重新开始/);
   assert.doesNotMatch(idle, /disabled=""/); // 注意：按钮的 class 里本来就有 "disabled:" 前缀，只能匹配属性
-  assert.doesNotMatch(idle, /运行中，停止后才能重新开始/);
+  assert.doesNotMatch(idle, /运行中不能重新开始/);
 
-  const running = renderToStaticMarkup(h(DebugHeader, { ...base, savedDuringRun: true, running: true, canOpen: false, canRestart: false }));
+  const running = renderToStaticMarkup(h(DebugHeader, { ...base, savedDuringRun: true, running: true, canOpen: false }));
   assert.match(running, /配置已更新，下一条消息起生效/);
   assert.doesNotMatch(running, /使用已保存的配置/);
   assert.doesNotMatch(running, /在会话中打开/);
-  assert.match(running, /运行中，停止后才能重新开始/);
+  // 修复 F1：原因完整显示，不截断（1280 宽、侧栏展开时也放得下，t8 实测）
+  assert.match(running, /<span class="[^"]*">运行中不能重新开始<\/span>/);
+  assert.doesNotMatch(running, /<span class="[^"]*\btruncate\b[^"]*">运行中不能重新开始/);
   // 这时栏头只剩「重新开始」一个按钮，它是禁用的
   assert.equal((running.match(/<button/g) ?? []).length, 1);
   assert.match(running, /<button[^>]*disabled=""/);
+});
+
+test("DebugHeader（修复 F2）：还没有调试会话（包括正在建会话）时不给「重新开始」，和「在会话中打开」一样直接不显示", () => {
+  const none = renderToStaticMarkup(
+    h(DebugHeader, { savedDuringRun: false, running: false, canOpen: false, canRestart: false, onOpen() {}, onRestart() {} }),
+  );
+  assert.match(none, /使用已保存的配置/);
+  assert.doesNotMatch(none, /重新开始/);
+  assert.equal((none.match(/<button/g) ?? []).length, 0);
 });

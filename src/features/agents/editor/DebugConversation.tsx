@@ -12,7 +12,7 @@ import { Transcript } from "@/features/conversation/Transcript";
 import { useApprovalInView } from "@/features/conversation/useApprovalInView";
 import { useConversation } from "@/features/conversation/useConversation";
 import { useStickToBottom } from "@/features/conversation/useStickToBottom";
-import { debugStatusOf, type DebugStatus } from "../debug";
+import { REMOVED_DEBUG_TEXT, debugStatusOf, type DebugStatus } from "../debug";
 
 /**
  * 一个调试会话的窄栏（spec §9.3）。DebugPanel 以 sessionId 为 key 挂载它：换了会话（「重新开始」后再发送、
@@ -20,12 +20,14 @@ import { debugStatusOf, type DebugStatus } from "../debug";
  * 会话编排全部在 M1 的 useConversation 里：加载与重试、outbox 首发、发送与重新同步、插话 / 停止、
  * 审批与"以后自动允许"、重新连接、资产识别。这里只做布局，与 ConversationPage 是同一套部件的另一种排法。
  * "保存并发送"：先保存，保存成功才用 c.send 发出；校验没过或保存失败时，输入留在输入框里。
+ * Agent 在别处被删了（removed）：对话照常显示，输入框只读（修复 F3）。
  */
 export function DebugConversation({
   sessionId,
   data,
   refresh,
   needsSave,
+  removed,
   saveFirst,
   onStatus,
   onNewRun,
@@ -35,6 +37,8 @@ export function DebugConversation({
   refresh: () => Promise<void>;
   /** 有未保存的更改：发送前要先保存 */
   needsSave: boolean;
+  /** 这个 Agent 已在别处被删除：不能再发送 */
+  removed: boolean;
   saveFirst: () => Promise<Resource<AgentConfig> | null>;
   onStatus: (s: DebugStatus) => void;
   /** 这个会话里开始了一次新的运行（发送、重试）：DebugPanel 据此清掉"下一条消息起生效"的提示 */
@@ -120,8 +124,9 @@ export function DebugConversation({
         {canEdit && live.approvals.length > 0 && !approvalInView && <ApprovalBanner count={live.approvals.length} scrollRoot={scrollEl} />}
         <Composer
           {...c.composer}
-          mode={savingConfig ? "sending" : c.composer.mode}
+          mode={removed ? "readonly" : savingConfig ? "sending" : c.composer.mode}
           placeholder={live.running ? c.composer.placeholder : "发送测试消息…"}
+          readonlyText={removed ? REMOVED_DEBUG_TEXT : c.composer.readonlyText}
           sendLabel={needsSave ? "保存并发送" : undefined}
           onSend={needsSave ? () => void sendWithSave() : c.composer.onSend}
         />

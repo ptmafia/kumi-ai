@@ -10,7 +10,7 @@ import { canEdit as canEditRole } from "@/app/permissions";
 import { go, replaceRoute } from "@/app/useRoute";
 import { cn } from "@/lib/utils";
 import { useAgentActions } from "../agentActions";
-import { EMPTY_DEBUG, setDebugHandoff, unsavedBarState, type DebugStatus } from "../debug";
+import { EMPTY_DEBUG, setDebugHandoff, takeDebugHandoff, unsavedBarState, type DebugStatus } from "../debug";
 import { deleteBlockedReason } from "../listModel";
 import { FIELD_LABEL, type DraftKey } from "../model";
 import { activeSection, fieldBaseKey, fieldDomId, sectionDomId, sectionLabel, type SectionId } from "../sections";
@@ -69,6 +69,15 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
   const [historyOpen, setHistoryOpen] = useState(false);
   const [debugStatus, setDebugStatus] = useState<DebugStatus>(EMPTY_DEBUG);
   const debugHandle = useRef<DebugHandle | null>(null);
+  // 新建 Agent 时在调试栏发送的那条输入（裁定 M2-12）：在编辑器页取用，这个组件每次都会挂载（包括"Agent 不存在"），
+  // 交接总会被取走、不会残留到之后打开时再被发出（修复 F6）。页面进了"Agent 不存在"就直接丢弃。
+  // 放在 effect 里 take：StrictMode 下 effect 会跑两次，只有第一次拿得到
+  const [handoffInput, setHandoffInput] = useState<string | null>(null);
+  useEffect(() => {
+    const input = takeDebugHandoff(agentId);
+    if (input && original) setHandoffInput(input);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 只在挂载时取一次
+  }, []);
   useEffect(() => setLeaveGuard({ isBlocking: () => blockingRef.current, ask: (leave) => setPendingLeave(() => leave) }), []);
   useEffect(() => {
     if (!blocking) return;
@@ -225,8 +234,9 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
           <aside aria-label="调试对话" className="flex min-w-0 flex-1 flex-col border-l border-border-soft bg-surface-2">
             <DebugPanel
               data={data}
-              agentId={agentId}
+              handoff={handoffInput}
               agent={original}
+              removed={removed}
               dirty={isNew || form.dirty}
               refresh={refresh}
               saveFirst={saveAgent}

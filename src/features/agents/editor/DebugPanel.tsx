@@ -7,8 +7,8 @@ import { Button } from "@/components/ui/button";
 import { go } from "@/app/useRoute";
 import { Composer } from "@/features/conversation/Composer";
 import { composerMode } from "@/features/conversation/composerMode";
-import { setOutbox } from "@/features/conversation/outbox";
-import { EMPTY_DEBUG, debugSessionName, takeDebugHandoff, type DebugStatus } from "../debug";
+import { setOutbox, takeOutbox } from "@/features/conversation/outbox";
+import { EMPTY_DEBUG, REMOVED_DEBUG_TEXT, debugSessionName, remainingDraft, type DebugStatus } from "../debug";
 import { normalizeAgent } from "../model";
 import { DebugConversation } from "./DebugConversation";
 import { DebugHeader } from "./DebugHeader";
@@ -30,11 +30,14 @@ export type DebugHandle = {
  * - savedDuringRun：调试运行中保存过就为真，下一次运行开始或「重新开始」时清零；不做配置指纹（裁定 M2-10）。
  * - "以后自动允许"：useConversation 写白名单后会 refresh()，编辑器的三方合并把新的 autoApprove 并进表单，
  *   不算冲突、不提示（裁定 M2-25），这里不用做任何事。
+ * - 新建 Agent 时在调试栏发送的那条输入（裁定 M2-12）：编辑器页取走交接（修复 F6），经 handoff 传进来，这里接着发。
+ * - Agent 在别处被删了（removed）：输入框只读并写明原因；已经挂着的调试会话照常显示，但不能再发送（修复 F3）。
  */
 export function DebugPanel({
   data,
-  agentId,
+  handoff,
   agent,
+  removed,
   dirty,
   refresh,
   saveFirst,
@@ -42,10 +45,12 @@ export function DebugPanel({
   handleRef,
 }: {
   data: Bootstrap;
-  /** 路由里的 id（新建时是 "new"），用来接新建保存后的交接 */
-  agentId: string;
+  /** 新建保存后交给这个页面接着发的调试输入（AgentEditorPage 取用）；没有时为 null */
+  handoff: string | null;
   /** 已保存的 Agent；新建且还没保存时为空 */
   agent: Resource<AgentConfig> | undefined;
+  /** 这个 Agent 已在别处被删除 */
+  removed: boolean;
   dirty: boolean;
   refresh: () => Promise<void>;
   /** 先保存再调试。debugInput 是新建时要交给新页面的那条输入 */
@@ -58,9 +63,6 @@ export function DebugPanel({
   const [starting, setStarting] = useState(false);
   const [conv, setConv] = useState<DebugStatus>(EMPTY_DEBUG);
   const [savedDuringRun, setSavedDuringRun] = useState(false);
-  // 最近一次确定已保存的配置。保存刚完成时 props 里的 agent 可能还是旧的（要等下一次渲染），所以单独记一份
-  const saved = useRef(agent);
-  if (agent && (!saved.current || agent.updatedAt >= saved.current.updatedAt)) saved.current = agent;
   const needsSave = dirty || !agent;
   const status = sessionId ? conv : EMPTY_DEBUG;
 
@@ -68,12 +70,11 @@ export function DebugPanel({
   const start = async (input: string, preSaved?: Resource<AgentConfig>) => {
     setStarting(true);
     try {
-      const a = preSaved ?? (needsSave ? await saveFirst(input) : saved.current);
+      const a = preSaved ?? (needsSave ? await saveFirst(input) : agent);
       if (!a) return; // 校验没过或保存失败（已提示）；新建时则已交给重新挂载的编辑器
-      saved.current = a;
       const s = await post<Session>("/sessions", { agentId: a.id, name: debugSessionName(a.name) });
       setOutbox(s.id, input);
-      setDraft("");
+      setDraft((v) => remainingDraft(v, input));
       setConv(EMPTY_DEBUG);
       setSavedDuringRun(false);
       setSessionId(s.id);
@@ -98,22 +99,21 @@ export function DebugPanel({
       },
     };
   });
-  // 新建时在调试栏发送的那条输入：编辑器以新 id 重新挂载后在这里接着发。
-  // 放在 effect 里 take：StrictMode 下 effect 会跑两次，只有第一次拿得到。
-  // 先放回输入框：建会话失败时输入还在，用户可以再点一次发送
+  // 接着发交接过来的输入。先放回输入框：建会话失败时输入还在，用户可以再点一次发送
   useEffect(() => {
-    const input = takeDebugHandoff(agentId);
-    if (!input) return;
-    setDraft(input);
-    void start(input);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 只在挂载时接一次
-  }, []);
+    if (!handoff) return;
+    setDraft(handoff);
+    void start(handoff);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- handoff 在一次挂载里只会从 null 变成非空一次
+  }, [handoff]);
 
   const { hasHistory, running, lastInput } = status;
   useEffect(() => onStatus({ hasHistory, running, lastInput }), [hasHistory, running, lastInput, onStatus]);
   const onNewRun = useCallback(() => setSavedDuringRun(false), []);
 
   const restart = () => {
+    // 修复 F6：会话加载失败时 useConversation 不会取用 outbox，这里丢掉残留，免得之后从会话页打开时被自动发出
+    if (sessionId) takeOutbox(sessionId);
     setSessionId(null);
     setConv(EMPTY_DEBUG);
     setSavedDuringRun(false);
@@ -123,7 +123,7 @@ export function DebugPanel({
       savedDuringRun={savedDuringRun}
       running={running}
       canOpen={!!sessionId && hasHistory && !running}
-      canRestart={!!sessionId && !running && !starting}
+      canRestart={!!sessionId && !starting}
       onOpen={() => sessionId && go({ name: "chat", sessionId })}
       onRestart={restart}
     />
@@ -139,11 +139,8 @@ export function DebugPanel({
           data={data}
           refresh={refresh}
           needsSave={needsSave}
-          saveFirst={async () => {
-            const s = await saveFirst(null);
-            if (s) saved.current = s;
-            return s;
-          }}
+          removed={removed}
+          saveFirst={() => saveFirst(null)}
           onStatus={setConv}
           onNewRun={onNewRun}
         />
@@ -174,8 +171,9 @@ export function DebugPanel({
         <Composer
           value={draft}
           onChange={setDraft}
-          mode={composerMode({ draft, running: false, sending: starting, archived: false, canEdit: true })}
+          mode={composerMode({ draft, running: false, sending: starting, archived: false, canEdit: !removed })}
           placeholder="发送测试消息…"
+          readonlyText={REMOVED_DEBUG_TEXT}
           sendLabel={needsSave ? "保存并发送" : undefined}
           onSend={() => void start(draft.trim())}
           onSteer={() => {}}

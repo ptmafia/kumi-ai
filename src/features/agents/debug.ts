@@ -33,6 +33,12 @@ export function unsavedBarState(s: { dirty: boolean; debug: DebugStatus }): BarS
   return { visible: true, note: old ? "调试仍在用旧配置" : null, primary: old && !s.debug.running && !!s.debug.lastInput ? "保存并重试" : "保存" };
 }
 
+/** 发出一段输入后输入框里留下什么（修复 F4）：还是发出的那段就清空；保存 / 建会话期间又改过，就留下新内容。 */
+export const remainingDraft = (draft: string, sent: string): string => (draft.trim() === sent.trim() ? "" : draft);
+
+/** Agent 在别处被删了：调试区的输入框只读（修复 F3） */
+export const REMOVED_DEBUG_TEXT = "这个 Agent 已被删除，无法调试";
+
 const handoff = new Map<string, string>();
 export const setDebugHandoff = (agentId: string, input: string) => void handoff.set(agentId, input);
 export function takeDebugHandoff(agentId: string): string | null {

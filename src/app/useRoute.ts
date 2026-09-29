@@ -37,19 +37,22 @@ export function createHashGuard({ read, cancel, replace, isBlocked, request, onR
   let bypass: string | null = null;
   let disposed = false;
   return {
-    /** replaceRoute() 用：下一次 hash 变成这个值时直接放行。 */
+    /** replaceRoute() 用：紧接着的下一次 hashchange 如果变成这个值，直接放行。 */
     setBypass(hash: string) {
       bypass = hash;
     },
     onChange() {
       const hash = read();
+      // bypass 只管紧接着的那一次：不论命中与否都作废，免得没被消费的 bypass 残留下来，
+      // 放行以后某次恰好落在同一个 hash 上的真实离开（复审 F2 残留）
+      const pass = bypass;
+      bypass = null;
       if (disposed) {
         onRoute();
         shown = hash;
         return;
       }
-      if (bypass !== null && hash === bypass) {
-        bypass = null;
+      if (pass !== null && hash === pass) {
         onRoute();
         shown = hash;
         return;
@@ -114,6 +117,8 @@ export function go(route: Route) {
  */
 export function replaceRoute(route: Route) {
   const hash = toHash(route);
+  // 目标就是当前地址：location.replace 不会派发 hashchange，也就不需要（不能）登记 bypass
+  if (location.hash === hash) return;
   activeGuard?.setBypass(hash);
   location.replace(hash);
 }

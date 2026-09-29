@@ -178,6 +178,32 @@ test("createHashGuard：bypass 命中时直接放行，并清掉 bypass（修复
   assert.equal(requests.length, 1);
 });
 
+test("createHashGuard：bypass 只管紧接着的下一次 hashchange——没被消费（目标与当前 hash 相同、不会触发 hashchange）也不能残留下来放行以后的离开", () => {
+  let hash = "#/";
+  let dirty = false;
+  let onRouteCalls = 0;
+  const requests: number[] = [];
+  const g = createHashGuard({
+    read: () => hash,
+    cancel: () => {},
+    replace: () => {},
+    isBlocked: () => dirty,
+    request: () => (requests.push(1), false),
+    onRoute: () => onRouteCalls++,
+  });
+  // 在首页切换工作空间后 replaceRoute({name:"home"})：目标就是当前 hash，浏览器不派发 hashchange，bypass 没被消费
+  g.setBypass("#/");
+  // 之后进了编辑器（正常放行一次），改了内容，再用浏览器后退回到 #/
+  hash = "#/agents/a1";
+  g.onChange();
+  assert.equal(onRouteCalls, 1);
+  dirty = true;
+  hash = "#/";
+  g.onChange();
+  assert.equal(requests.length, 1, "这次后退必须走离开确认，不能被残留的 bypass 放行");
+  assert.equal(onRouteCalls, 1);
+});
+
 test("createHashGuard：guard 已经 dispose 之后到达的 hashchange 要放行，不再检查拦截或 bypass", () => {
   let hash = "#/editor";
   let onRouteCalls = 0;

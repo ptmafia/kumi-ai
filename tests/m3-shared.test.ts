@@ -4,10 +4,13 @@ import { readdirSync, readFileSync } from "node:fs";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createLeaveGuards, createLeavePass, type Leave } from "../src/app/leaveGuard.ts";
+import { ConfirmDialogBody } from "../src/components/ConfirmDialog.tsx";
+import { requestCloseAction, resolveConfirm } from "../src/components/discardGuardState.ts";
 import { FilterChips } from "../src/components/FilterChips.tsx";
 import { FormRow, SwitchRow } from "../src/components/FormRow.tsx";
 import { PermissionNote } from "../src/components/PermissionNote.tsx";
 import { readOnlyGuard } from "../src/components/readOnly.ts";
+import { AlertDialog } from "../src/components/ui/alert-dialog.tsx";
 import { agentsUsing, inUseReason, usageText } from "../src/app/usage.ts";
 import { safeExternalUrl } from "../src/lib/url.ts";
 
@@ -81,72 +84,107 @@ test("safeExternalUrl：只放行 http(s)", () => {
   assert.equal(safeExternalUrl(null), null);
 });
 
-// M3 Task 1 补充说明 A：ConfirmDialog 在现有文件上加了 blockedReason，M2 终审加的 cancelLabel 要继续生效
-// （整份替换会丢掉它，导致 useLeaveConfirm.tsx 的显式传参 TS2322）。
-// 用渲染断言测不了：ConfirmDialog 套着 AlertDialog，其 Content 经 radix-ui 的 Portal 渲染——Portal 只在
-// useLayoutEffect 标记 mounted 之后才挂载真实容器，renderToStaticMarkup 走的是 Fizz 服务端渲染，没有
-// document，Portal 恒定输出 null（本仓库没有任何测试渲染 AlertDialog / Dialog 就是这个原因）。改用与
-// tests/agent-unsaved.test.ts「接入点」测试相同的做法：直接读源码文本核对关键接线。
-test("ConfirmDialog：cancelLabel 继续生效（M2 终审加的 prop，没被整份替换丢掉）", () => {
-  const src = readFileSync(new URL("../src/components/ConfirmDialog.tsx", import.meta.url), "utf8");
-  assert.match(src, /cancelLabel = "取消"/, "默认值保留");
-  assert.match(src, /cancelLabel\?: string/, "prop 类型保留");
-  assert.match(src, /<AlertDialogCancel disabled=\{busy\}>\{cancelLabel\}<\/AlertDialogCancel>/, "渲染时用的是 cancelLabel，不是写死的「取消」");
-});
-
-test("ConfirmDialog：blockedReason 有值时，原因显示在正文下方，确认按钮禁用", () => {
-  const src = readFileSync(new URL("../src/components/ConfirmDialog.tsx", import.meta.url), "utf8");
-  // 原因段落夹在 AlertDialogHeader 和 AlertDialogFooter 之间，即正文下方
-  assert.match(
-    src,
-    /<\/AlertDialogHeader>\s*\{blockedReason && <p[^>]*>\{blockedReason\}<\/p>\}\s*<AlertDialogFooter>/,
-    "blockedReason 有值时的原因段落在正文（AlertDialogHeader）之下、按钮（AlertDialogFooter）之上",
+// 修复第 1 轮 F1：blockedReason 要并入对话框描述，读屏才能听到（不是脱节的独立 <p>）。
+// ConfirmDialog 本体没法用 renderToStaticMarkup 测：它套的 AlertDialogContent 经 radix-ui 的
+// Portal 渲染，Portal 只在客户端 useLayoutEffect 标记挂载后才有内容，Fizz 服务端渲染没有 document，
+// 恒定输出空字符串（本仓库没有任何测试渲染 AlertDialog / Dialog、也没有 jsdom，就是这个原因）。
+// ConfirmDialogBody 是拆出来的、不经过 Portal 的正文部分，直接渲染它测的是真实 DOM。
+test("ConfirmDialog：blockedReason 并入 AlertDialogDescription（F1）——和描述同一个容器，读屏能听到；原因单独成段", () => {
+  const html = renderToStaticMarkup(
+    h(
+      AlertDialog,
+      { open: true },
+      h(ConfirmDialogBody, {
+        title: "删除工具",
+        description: "删除后不可恢复。",
+        blockedReason: "「甲」「乙」还在使用它。先在这些 Agent 的配置里解除绑定，再回来删除。",
+        cancelLabel: "留下",
+        confirmLabel: "确认删除",
+        tone: "danger",
+        busy: false,
+        onConfirmClick() {},
+      }),
+    ),
   );
-  assert.match(src, /disabled=\{busy \|\| !!blockedReason\}/, "有 blockedReason 时确认按钮禁用");
+  // description 与 blockedReason 落在同一个 data-slot="alert-dialog-description" 容器里——
+  // Radix 的 aria-describedby 自动指向这个容器的 id，两段文字都在读屏的描述范围内
+  const desc = html.match(/<div[^>]*data-slot="alert-dialog-description"[^>]*>([\s\S]*?)<\/div>/);
+  assert.ok(desc, "找不到 description 容器");
+  assert.match(desc[1], /<p[^>]*>删除后不可恢复。<\/p>/, "描述在前");
+  assert.match(desc[1], /<p[^>]*>「甲」「乙」还在使用它。先在这些 Agent 的配置里解除绑定，再回来删除。<\/p>/, "原因单独成段，不是拼在描述文字里");
+  // cancelLabel 继续生效（M2 终审加的 prop）
+  assert.match(html, />留下<\/button>/);
+  // 有 blockedReason 时确认按钮禁用
+  assert.match(html, /disabled=""[^>]*>确认删除</);
 });
 
-// M3 Task 1 补充说明 B：useDiscardGuard 按 M2 的新离开约定写——用户确认离开后用 createLeavePass 放行这一次，
-// 不先丢草稿。下面两条用例用 createLeaveGuards / createLeavePass 的独立实例，验证 useDiscardGuard 内部
-// 采用的这套接线方式本身的契约（真正的 React 交互由浏览器走查覆盖，本仓库的 node:test 没有 hook 渲染器）。
-test("useDiscardGuard 的离开约定：路由跳转确认离开后不调用 onDiscard，用 pass 放行且只对紧接着一次检查有效", () => {
+test("ConfirmDialog：没有 blockedReason 时，描述容器只有描述本身，确认按钮不禁用", () => {
+  const html = renderToStaticMarkup(
+    h(
+      AlertDialog,
+      { open: true },
+      h(ConfirmDialogBody, {
+        title: "删除工具",
+        description: "删除后不可恢复。",
+        cancelLabel: "取消",
+        confirmLabel: "确认删除",
+        tone: "danger",
+        busy: false,
+        onConfirmClick() {},
+      }),
+    ),
+  );
+  const desc = html.match(/<div[^>]*data-slot="alert-dialog-description"[^>]*>([\s\S]*?)<\/div>/);
+  assert.ok(desc);
+  assert.match(desc[1], /删除后不可恢复。/);
+  assert.doesNotMatch(desc[1], /还在使用它/);
+  assert.doesNotMatch(html, /\sdisabled=""[^>]*>确认删除</);
+});
+
+// 修复第 1 轮 F2：requestCloseAction / resolveConfirm 是从 useDiscardGuard 抽出来的纯函数，
+// 下面两条测的是真实导入的产品代码，不是测试里自己写的替身。
+test("requestCloseAction：active 时要弹确认框，不 active 时直接丢弃（F2）", () => {
+  assert.deepEqual(requestCloseAction(true), { kind: "close" });
+  assert.equal(requestCloseAction(false), "discard-now");
+});
+
+test("resolveConfirm：route 用 pass.leave 放行、不调用 onDiscard；close 调用 onDiscard、不碰 pass（F2）", () => {
+  let leaveCalls = 0;
+  let hops = 0;
+  let discardCalls = 0;
+  const pass = { leave: (leave: Leave) => { leaveCalls++; leave(); } };
+
+  resolveConfirm({ kind: "route", leave: () => hops++ }, { pass, onDiscard: () => discardCalls++ });
+  assert.equal(leaveCalls, 1, "route 用 pass.leave 放行");
+  assert.equal(hops, 1, "leave() 被真正执行了一次（比如改地址）");
+  assert.equal(discardCalls, 0, "route 不调用 onDiscard：页面卸载后草稿自然就没了");
+
+  leaveCalls = 0;
+  discardCalls = 0;
+  resolveConfirm({ kind: "close" }, { pass, onDiscard: () => discardCalls++ });
+  assert.equal(discardCalls, 1, "close 调用 onDiscard 一次，这就是关闭动作本身");
+  assert.equal(leaveCalls, 0, "close 不碰 pass/leaveGuard");
+});
+
+// requestCloseAction/resolveConfirm 覆盖不到的接线：useDiscardGuard 注册给 leaveGuard 的 isBlocking 先问
+// pass.consume()，这条锁的是「确认后的放行只对紧接着那一次检查有效」，与 tests/agent-unsaved.test.ts 里
+// createLeavePass 的用例同构（真正的 React 交互由浏览器走查覆盖，本仓库的 node:test 没有 hook 渲染器）。
+test("useDiscardGuard 的接线：isBlocking 先问 pass.consume()，放行只对紧接着一次检查有效", () => {
   const g = createLeaveGuards();
   const pass = createLeavePass();
   const active = true;
-  let discardCalls = 0;
   let asked = null as Leave | null;
   g.set({ isBlocking: () => !pass.consume() && active, ask: (leave) => (asked = leave) });
   let hops = 0;
-  // leave() 本身就是「改地址」，真正的放行发生在紧接着那次 hashchange 的检查里（与 tests/agent-unsaved.test.ts
-  // 的 createLeavePass 用例同构）
   g.request(() => {
     hops++;
     assert.equal(g.isBlocked(), false, "确认后紧接着的那次检查（比如真正的 hashchange）放行");
   });
   assert.equal(hops, 0, "有未保存内容时先拦下这次路由跳转");
   assert.ok(asked, "拦下时记下了这次 leave，供确认后使用");
-  // kind === "route"：确认后 pass.leave(leave)，不调用 onDiscard——onDiscard 只属于「关闭」本身
   pass.leave(asked!);
   assert.equal(hops, 1, "leave() 被真正执行了一次（比如改地址）");
-  assert.equal(discardCalls, 0, "路由离开不经过 onDiscard：页面卸载后草稿自然就没了");
   assert.equal(g.isBlocked(), true, "放行只用一次：下一次离开照样要确认");
-});
-
-test("useDiscardGuard 的离开约定：抽屉自己的关闭（✕/Esc/遮罩/取消）确认后调用 onDiscard 一次，不经过 leaveGuard/pass", () => {
-  const pass = createLeavePass();
-  let discardCalls = 0;
-  // kind === "close"：直接调用 onDiscard，完全不触碰 pass/leaveGuard
-  const onConfirmClose = () => discardCalls++;
-  onConfirmClose();
-  assert.equal(discardCalls, 1);
-  assert.equal(pass.consume(), false, "关闭这条路径不涉及 pass，consume 仍是初始的 false");
-});
-
-test("useDiscardGuard 源码：接线与上面两条用例模拟的一致——route 走 pass.leave 不碰 onDiscard，close 走 onDiscard 不碰 pass", () => {
-  const src = readFileSync(new URL("../src/components/useDiscardGuard.tsx", import.meta.url), "utf8");
-  assert.match(src, /isBlocking:\s*\(\)\s*=>\s*!pass\.consume\(\)\s*&&\s*activeRef\.current/, "isBlocking 先问 pass.consume()");
-  assert.match(src, /ask:\s*\(leave\)\s*=>\s*setPending\(\{\s*kind:\s*"route",\s*leave\s*\}\)/, "路由离开记成 kind: route");
-  assert.match(src, /if\s*\(activeRef\.current\)\s*setPending\(\{\s*kind:\s*"close"\s*\}\);\s*else\s*onDiscard\(\)/, "requestClose：active 时记成 kind: close，不 active 时直接 onDiscard");
-  assert.match(src, /if\s*\(pending\.kind\s*===\s*"route"\)\s*pass\.leave\(pending\.leave\);\s*else\s*onDiscard\(\)/, "确认后：route 用 pass.leave，close 才调用 onDiscard");
 });
 
 test("约定：Agent 编辑器目录里不用 useDiscardGuard（leaveGuard 只有一个注册位置，编辑器在挂载时常驻注册，裁定 M3-24）", () => {

@@ -8,6 +8,7 @@ import { ApprovalCard, approvalOrigin, splitApprovalName } from "../src/features
 import { Transcript } from "../src/features/conversation/Transcript.tsx";
 import { RunErrorItem } from "../src/features/conversation/Notices.tsx";
 import { ArtifactCard } from "../src/features/conversation/ArtifactCard.tsx";
+import { ApprovalBanner } from "../src/features/conversation/ApprovalBanner.tsx";
 
 const step = (over: any = {}) => ({ id: "s", kind: "tool", kindLabel: "工具", name: "示例营销指标", toolName: "tool_x", args: {}, argsSummary: "range: 7d", status: "done", durationMs: 600, children: [], ...over });
 const noop = async () => {};
@@ -224,4 +225,10 @@ test("Transcript：重试只挂在最后一轮的运行错误上；连接中断�
 test("AssistantText：协议相对的 //host 链接也按外链处理，在新标签页打开", () => {
   const html = renderToStaticMarkup(h(AssistantText, { markdown: "[外站](//evil.example/x)", streaming: false, createdAt: 0, showTokens: false }));
   assert.match(html, /<a href="\/\/evil\.example\/x" target="_blank" rel="noopener noreferrer">外站<\/a>/);
+});
+
+test("ApprovalBanner：一个按钮，写明有几个操作等你确认（会话页与调试栏共用，裁定 M2-X1）", () => {
+  const html = renderToStaticMarkup(h(ApprovalBanner, { count: 2, scrollRoot: null }));
+  assert.match(html, /^<button type="button"/);
+  assert.match(html, /有 2 个操作等你确认/);
 });

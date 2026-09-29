@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { AlertTriangle, ArrowDown, CircleAlert, MessageSquareOff, MoreHorizontal } from "lucide-react";
+import { ArrowDown, CircleAlert, MessageSquareOff, MoreHorizontal } from "lucide-react";
 import type { Bootstrap } from "../../../shared/types";
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
@@ -7,6 +7,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/compon
 import { Skeleton } from "@/components/ui/skeleton";
 import { SessionActionItems, useSessionActions } from "@/app/sessionActions";
 import { go } from "@/app/useRoute";
+import { ApprovalBanner } from "./ApprovalBanner";
 import { ArtifactSplit, type OpenArtifact } from "./ArtifactSplit";
 import { Composer } from "./Composer";
 import { ConversationHeader } from "./ConversationHeader";
@@ -97,17 +98,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
           )}
           <div className="mx-auto w-full max-w-[720px]">
             {/* 查看者处理不了审批，不提示"等你确认" */}
-            {canEdit && live.approvals.length > 0 && !approvalInView && (
-              <button
-                type="button"
-                onClick={() => scrollEl?.querySelector("[data-approval]")?.scrollIntoView({ behavior: "smooth", block: "center" })}
-                className="mb-2 flex w-full items-center gap-2 rounded-md bg-warn-bg px-3 py-1.5 text-left text-caption text-warn-fg"
-              >
-                <AlertTriangle className="size-3.5" />
-                有 {live.approvals.length} 个操作等你确认
-                <ArrowDown className="ml-auto size-3.5" />
-              </button>
-            )}
+            {canEdit && live.approvals.length > 0 && !approvalInView && <ApprovalBanner count={live.approvals.length} scrollRoot={scrollEl} />}
             <Composer {...c.composer} onUnarchive={canEdit ? () => actions.run("unarchive", session) : undefined} />
           </div>
         </div>

@@ -1,0 +1,186 @@
+import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+import { api, post, put } from "@/api";
+import type { OpenRouterModel, Resource } from "../../../../shared/types";
+import { Drawer } from "@/components/Drawer";
+import { StatusPill } from "@/components/StatusPill";
+import { useDiscardGuard } from "@/components/useDiscardGuard";
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
+import { ProviderFields } from "./ProviderFields";
+import { PROVIDER_FIELD_DOM, canSubmitProvider, providerDraftFrom, testFailureText, testSuccessText, toProviderPayload, validateProvider } from "./providerForm";
+
+type TestResult = { ok: true; text: string } | { ok: false; text: string };
+
+/**
+ * 模型连接抽屉（spec §12.2）。「保存并测试」：后端只能测已保存的配置，所以先保存再测；结果留在抽屉里，同时 toast（裁定 M3-18）。
+ * 新建后第一次保存成功，抽屉就地换成这个连接（onSaved 回传 id），不关也不重新挂载，测试结果不丢。
+ *
+ * 会发请求的入口（按 Enter、「保存」、「保存并测试」）都先过 canSubmitProvider，并用 ref 挡住重入
+ * （与 connections/ConnectionDrawer.tsx 同一套写法）：只读、没有改动、忙碌中、正在关闭（open 已经是 false，
+ * 调用方还在播 180ms 退场动画）这几种情况下都不能提交。禁用原因用可见文字写出来（"没有需要保存的更改"），
+ * 不只放在 title 里。
+ */
+export function ProviderDrawer({
+  provider,
+  open,
+  readOnly,
+  refresh,
+  onClose,
+  onSaved,
+}: {
+  provider: Resource | null;
+  /** 是否处于打开状态：抽屉关闭后调用方会继续渲染这个组件播完退场动画，这时 open 已经是 false。 */
+  open: boolean;
+  readOnly: boolean;
+  refresh: () => Promise<void>;
+  onClose: () => void;
+  onSaved: (id: string) => void;
+}) {
+  const [base, setBase] = useState(() => providerDraftFrom(provider));
+  const [draft, setDraft] = useState(base);
+  const [tried, setTried] = useState(false);
+  const [busy, setBusy] = useState<"save" | "test" | null>(null);
+  const [result, setResult] = useState<TestResult | null>(null);
+  const [catalogue, setCatalogue] = useState<OpenRouterModel[]>([]);
+  // open 参与判断：关闭后（哪怕还在播退场动画）不再算"脏"，关闭确认、canSubmit 都该立刻失效
+  const dirty = !readOnly && open && JSON.stringify(draft) !== JSON.stringify(base);
+  const guard = useDiscardGuard({ active: dirty, onDiscard: onClose });
+  const all = validateProvider(draft, { hasSecret: !!provider?.hasSecret });
+  const errors = tried ? all : {};
+  const canSubmit = canSubmitProvider({ readOnly, busy: !!busy, open, hasResource: !!provider, dirty });
+  // 「保存并测试」要先保存，走 canSubmit；没有改动时的「测试」不保存，只要求抽屉开着、没在忙
+  const testSaves = !provider || dirty;
+  const canRunTest = testSaves ? canSubmit : open && !busy;
+  // 挡住重入：连按两次 Enter、按 Enter 又点「保存」、连点「保存并测试」，都不该发出两次请求
+  const submitting = useRef(false);
+  const testRunning = useRef(false);
+
+  // OpenRouter 模型目录：只有所有者能拉（服务端 requireOwner），失败时静默（基线 §6）
+  useEffect(() => {
+    if (readOnly || draft.protocol !== "openrouter" || catalogue.length) return;
+    let live = true;
+    api<{ models: OpenRouterModel[] }>("/providers/openrouter/models")
+      .then((r) => live && setCatalogue(r.models ?? []))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [readOnly, draft.protocol, catalogue.length]);
+
+  const save = async (): Promise<Resource | null> => {
+    if (submitting.current) return null;
+    submitting.current = true;
+    try {
+      setTried(true);
+      const first = PROVIDER_FIELD_DOM.find(([f]) => all[f]);
+      if (first) {
+        document.getElementById(first[1])?.focus();
+        return null;
+      }
+      setBusy("save");
+      try {
+        const body = toProviderPayload(draft);
+        const saved = provider ? await put<Resource>(`/resources/${provider.id}`, body) : await post<Resource>("/resources", body);
+        await refresh().catch(() => {});
+        toast.success("模型连接已保存");
+        const next = providerDraftFrom(saved);
+        setBase(next);
+        setDraft(next);
+        setTried(false);
+        onSaved(saved.id);
+        return saved;
+      } catch (e) {
+        toast.error(`保存模型连接失败：${(e as Error).message}`);
+        return null;
+      } finally {
+        setBusy(null);
+      }
+    } finally {
+      submitting.current = false;
+    }
+  };
+
+  const saveAndTest = async () => {
+    if (!canRunTest || testRunning.current) return;
+    testRunning.current = true;
+    try {
+      const target = testSaves ? await save() : provider;
+      if (!target) return;
+      setBusy("test");
+      setResult(null);
+      try {
+        const r = await post<{ message: string }>(`/providers/${target.id}/test`);
+        setResult({ ok: true, text: testSuccessText(r.message) });
+        toast.success(testSuccessText(r.message));
+      } catch (e) {
+        const text = testFailureText((e as Error).message);
+        setResult({ ok: false, text });
+        toast.error(text);
+      } finally {
+        setBusy(null);
+      }
+    } finally {
+      testRunning.current = false;
+    }
+  };
+
+  return (
+    <>
+      <Drawer
+        open={open}
+        onClose={readOnly ? onClose : guard.requestClose}
+        busy={!!busy}
+        eyebrow="模型连接"
+        title={provider?.name ?? "添加模型连接"}
+        description={readOnly ? "只有工作空间所有者可以修改模型连接。" : "保存后，在 Agent 的「模型与运行」里选择它；不会自动切换已有 Agent。"}
+        footer={
+          readOnly ? (
+            <Button variant="secondary" className="ml-auto" onClick={onClose}>
+              关闭
+            </Button>
+          ) : (
+            <div className="flex w-full items-center gap-2">
+              <Button variant="ghost" disabled={!canRunTest} onClick={() => void saveAndTest()}>
+                {busy === "test" && <Spinner label="测试中" className="size-3.5" />}
+                {testSaves ? "保存并测试" : "测试"}
+              </Button>
+              <span className="ml-auto" />
+              {provider && !dirty && <span className="text-caption text-ink-4">没有需要保存的更改</span>}
+              <Button variant="secondary" disabled={!!busy} onClick={guard.requestClose}>
+                取消
+              </Button>
+              <Button type="submit" form="provider-form" disabled={!canSubmit}>
+                {busy === "save" && <Spinner label="保存中" className="size-3.5" />}
+                保存
+              </Button>
+            </div>
+          )
+        }
+      >
+        {result && (
+          <div role="status" className="mb-4">
+            {result.ok ? (
+              <StatusPill tone="ok">{result.text}</StatusPill>
+            ) : (
+              <p className="m-0 rounded-md bg-err-surface px-3 py-2 text-ui text-err-fg">{result.text}</p>
+            )}
+          </div>
+        )}
+        <form
+          id="provider-form"
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            // 只读、没有改动、忙碌中、正在关闭时不该发起请求（按 Enter 会走到这里）
+            if (!canSubmit) return;
+            void save().then((saved) => saved && onClose());
+          }}
+        >
+          <ProviderFields draft={draft} errors={errors} onChange={setDraft} isNew={!provider} hasSecret={!!provider?.hasSecret} readOnly={readOnly} catalogue={catalogue} />
+        </form>
+      </Drawer>
+      {guard.dialog}
+    </>
+  );
+}

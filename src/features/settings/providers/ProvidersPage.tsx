@@ -1,0 +1,161 @@
+import { useEffect, useRef, useState } from "react";
+import { Plus, Server } from "lucide-react";
+import { toast } from "sonner";
+import { del, post } from "@/api";
+import type { Bootstrap, Resource } from "../../../../shared/types";
+import { isOwner } from "@/app/permissions";
+import { agentsUsing, inUseReason, usageText } from "@/app/usage";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { EmptyState } from "@/components/EmptyState";
+import { ResourceRow } from "@/components/ResourceRow";
+import { Button } from "@/components/ui/button";
+import { SettingsHeader } from "../SettingsHeader";
+import { ProviderDrawer } from "./ProviderDrawer";
+import { providerPills, testFailureText, testSuccessText } from "./providerForm";
+
+/** Sheet 的退场动画时长（src/components/ui/sheet.tsx 的 duration-180），与 ConnectionsTab.tsx 一致（F5）。 */
+const DRAWER_EXIT_MS = 180;
+
+/**
+ * 设置 · 模型连接（spec §12.2）：所有人能看，只有所有者能写。「测试」测的是已保存的配置（POST /providers/:id/test），
+ * 同一时间只测一个（基线 §6），正在测试时页头下写明是哪一个。
+ *
+ * 抽屉关闭动画（参考 ConnectionsTab.tsx，F5）：open={!!drawer} 先触发 Sheet 的退场动画，mounted 延迟 180ms 才变 false，
+ * 动画播完再真正卸载；key 只在打开抽屉时递增（新建的连接保存后抽屉换成这一条，onSaved 只改 id，不重新挂载）。
+ */
+export function ProvidersPage({ data, refresh }: { data: Bootstrap; refresh: () => Promise<void> }) {
+  const owner = isOwner(data.workspace.role);
+  const providers = data.resources.filter((r) => r.kind === "provider");
+  // key 只在打开抽屉时变：新建后第一次保存会把 id 换成新连接，抽屉不重新挂载（测试结果不丢）
+  const [drawer, setDrawer] = useState<{ key: number; id: string | null } | null>(null);
+  const opened = useRef(0);
+  // 关闭后是否仍然渲染 ProviderDrawer：mounted 延迟 180ms 才变 false，动画播完再真正卸载（F5）
+  const [mounted, setMounted] = useState(false);
+  const unmountTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearUnmountTimer = () => {
+    if (unmountTimer.current) {
+      clearTimeout(unmountTimer.current);
+      unmountTimer.current = null;
+    }
+  };
+  useEffect(() => clearUnmountTimer, []);
+  const open = (id: string | null) => {
+    clearUnmountTimer();
+    setMounted(true);
+    setDrawer({ key: ++opened.current, id });
+  };
+  const closeDrawer = () => {
+    setDrawer(null);
+    clearUnmountTimer();
+    unmountTimer.current = setTimeout(() => setMounted(false), DRAWER_EXIT_MS);
+  };
+  // 关闭动画期间 drawer 已经是 null，标题和正文要继续显示刚才那一项
+  const lastDrawer = useRef<typeof drawer>(null);
+  if (drawer) lastDrawer.current = drawer;
+  const slot = drawer ?? lastDrawer.current;
+  const [testing, setTesting] = useState<Resource | null>(null);
+  const [deleting, setDeleting] = useState<Resource | null>(null);
+  const shown = useRef<Resource | null>(null);
+  const current = slot?.id ? (providers.find((p) => p.id === slot.id) ?? null) : null;
+  useEffect(() => {
+    if (drawer?.id && !current) closeDrawer();
+  }, [drawer?.id, current]);
+  const target = deleting ?? shown.current;
+
+  const test = async (p: Resource) => {
+    setTesting(p);
+    try {
+      const r = await post<{ message: string }>(`/providers/${p.id}/test`);
+      toast.success(testSuccessText(r.message));
+    } catch (e) {
+      toast.error(testFailureText((e as Error).message));
+    } finally {
+      setTesting(null);
+    }
+  };
+
+  const add = owner ? (
+    <Button onClick={() => open(null)}>
+      <Plus />
+      添加模型
+    </Button>
+  ) : null;
+
+  return (
+    <>
+      <SettingsHeader title="模型连接" description="保存后，在 Agent 的「模型与运行」里选择它。支持 OpenAI、Anthropic 和 OpenAI 兼容接口。" action={add} />
+      {testing && (
+        <p role="status" className="mx-8 mt-0 mb-3 text-caption text-ink-3">
+          正在测试「{testing.name}」，一次只能测试一个连接。
+        </p>
+      )}
+      {providers.length === 0 ? (
+        <EmptyState
+          icon={Server}
+          title="添加模型，开始真实运行"
+          description={`未配置模型时，可以用明确标注的演示模式体验技能加载和会话流程。${owner ? "" : "请联系工作空间所有者添加。"}`}
+          action={add ?? undefined}
+        />
+      ) : (
+        <ul aria-label="模型连接" className="mx-8 mt-0 mb-6 list-none overflow-hidden rounded-lg border border-border-soft bg-surface p-0">
+          {providers.map((p) => (
+            <ResourceRow
+              key={p.id}
+              icon={<Server />}
+              name={p.name}
+              description={{ text: `${p.data?.model ?? ""} · ${p.data?.baseUrl ?? ""}`, tone: "muted", mono: true }}
+              pills={providerPills(p)}
+              usage={usageText(agentsUsing(p, data.resources).length)}
+              primary={
+                owner
+                  ? { label: testing?.id === p.id ? "测试中…" : "测试", busy: testing?.id === p.id, disabled: !!testing && testing.id !== p.id, onClick: () => void test(p) }
+                  : { label: "查看", onClick: () => open(p.id) }
+              }
+              menu={
+                owner
+                  ? [
+                      { key: "edit", label: "编辑", onSelect: () => open(p.id) },
+                      {
+                        key: "delete",
+                        label: "删除",
+                        destructive: true,
+                        onSelect: () => {
+                          shown.current = p;
+                          setDeleting(p);
+                        },
+                      },
+                    ]
+                  : []
+              }
+              menuLabel={`更多操作 · ${p.name}`}
+            />
+          ))}
+        </ul>
+      )}
+      {mounted && slot && (
+        <ProviderDrawer
+          key={slot.key}
+          provider={current}
+          open={!!drawer}
+          readOnly={!owner}
+          refresh={refresh}
+          onClose={closeDrawer}
+          onSaved={(id) => setDrawer((d) => (d ? { ...d, id } : d))}
+        />
+      )}
+      <ConfirmDialog
+        open={!!deleting}
+        onClose={() => setDeleting(null)}
+        title={`删除模型连接『${target?.name ?? ""}』？`}
+        description="删除后无法恢复。仍有 Agent 在用这个连接时不能删除，需要先在它们的「模型与运行」里换成其他连接。"
+        blockedReason={target ? inUseReason(agentsUsing(target, data.resources)) : null}
+        errorPrefix="删除模型连接失败："
+        successMessage="模型连接已删除"
+        onConfirm={async () => {
+          await del(`/resources/${deleting!.id}`);
+          await refresh().catch(() => {});
+        }}
+      />
+    </>
+  );
+}

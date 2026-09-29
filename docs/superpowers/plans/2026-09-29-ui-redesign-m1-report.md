@@ -155,7 +155,7 @@ Task 13 用同一套 Playwright + 系统 Chrome 截取 mockup `04-shell.html`（
 - **Task 5**：审批超时后卡片会一直留到运行结束（Task 9 的会话页在决策返回 409 时移除卡片）。`streamLost` 没有带 epoch（理论上的竞态）；代理层干净地关闭空闲连接时走的是 F2 分支，不会自动重试；F6 依赖服务端与客户端的时钟差不超过 5 秒。
 - **Task 6**：发送中时输入框没有禁用（Enter 已被吞掉，行为无害）；查看者模式不渲染任何按钮。
 - **Task 7**：审批卡标题和参数 key 没有 `break-words`；"收起步骤"按钮没有 `aria-expanded`（注：Task 12 走查已改为断言"收起步骤"可见 + 展开前 `aria-expanded="false"`，但组件本身是否始终正确设置该属性未做穷举测试）。
-- **Task 8**：内联预览里 iframe 的自我导航外带（已有问题，本站没有 CSP 头，无法在 iframe 外部阻止）；新窗口 60 秒后刷新会失效；焦点在 iframe 内部时按 Esc 不会关闭分栏。
+- **Task 8**：~~内联预览里 iframe 的自我导航外带（已有问题，本站没有 CSP 头，无法在 iframe 外部阻止）~~ **已在终审修复轮推翻并修复**：前提不成立，`index.html` 加了 CSP meta（见附录 A）；新窗口 60 秒后刷新会失效；焦点在 iframe 内部时按 Esc 不会关闭分栏。
 - **Task 9**：`ConversationPage.tsx` 389 行（F1 抽纯函数后不再拆 hook）；`SessionActionItems` 的 `exclude` 无单测；chunk >500kB 警告（已有问题）；F5 的 `artifacts` useMemo 依赖"`artifactId` 只由 `messages` 决定"的隐性约定（已用 eslint-disable 注释写明）。
 - **Task 10**：HomePage/AgentPicker 无组件级测试（brief 只要求纯函数）；`?agent=` 指向尚未出现在 bootstrap 里的 Agent 时不会补选；所选 Agent 被删后 chosen state 保留旧值（渲染时已兜底）。
 - **Task 12**：`audit:legacy` 的"查看者-会话页"改为空会话，丢了"查看者看已完成带工具卡的会话"的渲染覆盖，需要 M2/M3 补上；`style.css` 里的死代码（`.message*`/`.composer-box`/`.composer-send*`/`.empty`）留到 M3 删 `style.css` 时一并处理。
@@ -173,7 +173,7 @@ Task 13 用同一套 Playwright + 系统 Chrome 截取 mockup `04-shell.html`（
 - **`useRunStream.send` 的返回值是 `{ ok, status?, message? }`**：调用方需要按 `ok` 分支处理，`status` 用于区分 409（会话正在运行）等特定错误码，`message` 是给用户看的中文提示。不要假设它是 `void` 或抛异常。
 - **`resyncOutcome(detail, input, status)` 的用法**：这是从 `ConversationPage` 抽出的纯函数，只有三种结果：两个条件返回 `clear`（这段输入已经落库；网络错误但服务端已有在途运行），一个条件返回 `keep`（409 且服务端有别的在途运行），其余默认返回 `restore`。它根据"网络错误但运行已建好"等场景决定 composer 草稿是清空、保留还是恢复。M2 如果调整发送失败的处理流程，应该复用这个函数而不是在组件里重新写分支逻辑，否则容易重新引入 Task 9 修过的"残留原文导致重复发送"问题。
 - **`SessionActionItems` 的 `exclude` 参数**：用于在不同上下文里排除掉不适用的操作项。目前唯一的用法是会话页头的 `⋯` 菜单传 `exclude={["rename"]}`，因为会话页改名已经改成在标题上就地进行；侧栏行菜单和全部会话页行菜单不传。M2 如果要在新的地方复用会话操作菜单，通过 `exclude` 控制显示项，不要复制一份新逻辑。注意：这个参数目前没有单测覆盖（Task 9 minor deferred）。
-- **会话页组件的复用方式**（为 M2 右栏的调试对话准备）：消息、步骤时间线、审批卡、提示、资产卡片都是 Task 7 拆出的独立组件（`src/features/conversation/` 下），`ConversationPage.tsx` 是把它们和 `useRunStream`/`buildTurns` 组装起来的容器。M2 如果要做右栏调试对话，建议直接复用 Task 7 的展示组件 + Task 5 的 `useRunStream`，而不是复用整个 `ConversationPage`（目前 406 行，还没有拆分成更小的 hook，账本记录的是 Task 9 完成时的 389 行，见下方"遗留给 M2"）。
+- **会话页组件的复用方式**（为 M2 右栏的调试对话准备）：消息、步骤时间线、审批卡、提示、资产卡片都是 Task 7 拆出的独立组件（`src/features/conversation/` 下），`ConversationPage.tsx` 是把它们和 `useRunStream`/`buildTurns` 组装起来的容器。M2 如果要做右栏调试对话，建议直接复用 Task 7 的展示组件 + Task 5 的 `useRunStream`，而不是复用整个 `ConversationPage`（目前 406 行，还没有拆分成更小的 hook，账本记录的是 Task 9 完成时的 389 行，见下方"遗留给 M2"）。**这一条已过时**：终审修复轮已经抽出 `useConversation` 和 `<Transcript variant>`，`ConversationPage` 降到 134 行，M2 应改用附录 A 的接口。
 - **走查脚本的结构**：`scripts/ui-walkthrough.mjs` 和 `scripts/ui-audit-legacy.mjs` 都是"启动生产构建 → 用 `playwright-core` + 系统 Chrome 走一遍页面 → 逐屏截图"的模式，用 `step(name, fn)` 包一层，失败时截图文件名加 `-失败` 后缀并把错误记进 `errors` 数组，脚本本身不会因为单步失败而崩溃，最后统一汇总。`apiCall(method, path, body)` 用 `page.evaluate` 在页面里发 `fetch`，会带上会话 cookie 和工作空间头，绕开 UI 直接调后端 API 造数据（比如 Task 8 用它建资产、Task 13 用它验证 walkthrough 里的工具资源）。M2 新增页面时应该复用这个模式而不是新写一套。
 
 ---
@@ -192,3 +192,61 @@ Task 13 用同一套 Playwright + 系统 Chrome 截取 mockup `04-shell.html`（
 - 深色模式和移动端适配：不在范围内（global constraints 明确排除）。
 - 键盘专项操作：审批卡"以后自动允许"复选框、步骤展开折叠、资产分栏关闭等交互，只验证了鼠标/脚本路径，没有专门测试纯键盘操作。
 - 真正触发 SSE 断线重试（4 次、间隔 800ms）的网络层行为：这条约束由 Task 5 的单元测试覆盖（模拟层面），Task 13 没有用真实网络抖动复现。
+
+---
+
+## 附录 A：M1 整分支终审与修复
+
+### A.1 终审结论
+
+整分支评审（3c5f4f0..2044877，opus，分五轮：纯函数与 hook、视图与页面、后端、安全边界、脚本/测试/样式）的结论是 **With fixes**：0 Critical、6 Important、11 Minor。报告准确性抽查：提交范围、测试数、裁定抄录都对得上，四处小偏差已在修复轮更正（`10dc370`）。
+
+**Important（全部已修）：**
+1. **I1**：审批卡按名字里第一个「 · 」猜子 Agent 来源，工具名或 MCP 服务名含「 · 」时会误标。→ 改用 `approval.agentId` 与会话 `agentId` 比较，找不到 Agent 时才退回按名字拆。
+2. **I2**：会话加载遇到 404 以外的错误时一直停在骨架屏。→ 原地错误卡片 +「重试」（spec §14.2）。
+3. **I3**：Markdown 外链图片自动加载，被提示词注入时是零点击的数据外发通道。→ 外链图片改成"外部图片 · …"链接，只内联 `data:`/`blob:`；`index.html` 的 CSP 加 `img-src 'self' data: blob:`。
+4. **I4**：资产内联预览可以用自我导航外发数据。Task 8 推迟这一条时的理由（"没有 CSP 头所以挡不住"）不成立：`frame-src` 由嵌入它的文档检查，meta 形式即生效。→ `index.html` 加 `frame-src 'none'`，artifact-sandbox 浏览器测试读取真实 meta 验证。
+5. **I5**：历史运行的失败、超时原因只在内存里，重新打开会话就没了，也没有「重试」。→ `buildTurns` 新增 `lastRun` 输入，failed 补错误项并可重试，cancelled/interrupted 补提示。
+6. **I6**：SSE 读取循环和会话页编排没有测试，而 M2 要复用。→ 抽出 `runEvents.ts` 的 `readRunEvents`、`flows.ts` 的纯函数，用假 fetch 测试。
+
+**Minor（全部已修）：** 外链在新标签页打开；自动命名在运行先结束时补一次刷新；"以后自动允许"之后刷新 bootstrap；就地改名不再闪回旧名；资产被删除后不再一直显示"正在载入"；审批卡稳定 key；删除 `ui/collapsible.tsx` 与多余导出；权限判断、取文本、会话徽标去重（`src/app/SessionBadges.tsx`）；分栏 Esc 监听稳定；Composer 去掉 `maxLength`，超长时禁用并提示，不再静默截断；报告四处偏差。
+
+### A.2 修复轮与复审
+
+- 修复提交：`6838b3e`（安全）、`7040f93`（会话编排抽取 + I1/I2/I5/M2–M6/M9）、`4e3d47c`（Composer）、`4ba3f32`（清理）、`10dc370`（报告）。测试 448 → 505。
+- 限定范围复审（opus）：17 条全部 ADDRESSED；抽取被确认为纯搬迁，没有非预期的行为变化；`readRunEvents` 与原循环等价，epoch 过滤仍在；安全覆盖没有找到绕过（`HTTP:`、`//evil`、其他 scheme）。实现者自述的两处偏差被判为可以接受：
+  - `readRunEvents` 的断线结果带原因（`{ outcome: "lost", reason: "retries" | "closed" }`），用来保住两种断线原来不同的提示文案；
+  - 用户主动停止时服务端写的 error 是"用户停止了运行"，刷新后也会补出这条提示，与实时显示一致。
+- 复审发现的遗留，由控制端直接修复（`42ff701`，测试 505 → 508）：
+  - **N1**：运行在 accept 之前就失败（LaneBusy、接受失败）时，这一轮的输入没有落库，刷新后「重试」会重发上一轮的问题。→ `retryInputFor` 只在最后一条用户消息不早于这次运行时才用它；
+  - 服务重启后标为 `interrupted` 的运行，刷新后同样补提示；
+  - 协议相对的 `//host` 链接按外链处理，在新标签页打开。
+- 复审中发现 `final-fix-report` 里"src 已经没有别的 `role !== "viewer"`"一句不实：旧的 `Dashboard.tsx`、`Resources.tsx` 里还有。这两个文件分别由 M2、M3 删除。
+
+### A.3 终审相关的裁定
+
+- **Ruling**：6 条 Important 与 11 条 Minor 全部修复，并把评审给 M2 的复用建议并入本轮：抽出 `readRunEvents`、`useConversation`、`Transcript`（variant page | panel）、独立的 `useApprovalInView`，给 Composer 加 `sendLabel`。— M2 右栏要复用会话编排；I2/I5/I6 本来就改这些代码，先抽后修比 M2 里边复用边改风险小。— **判断错的代价**：本轮改动面大，M2 计划的 Task 8 需要按新结构重写（已重写）。
+- **Ruling**：推翻 Task 8 的推迟项"内联预览自我导航外发无法阻止"，`index.html` 加 `frame-src 'none'; img-src 'self' data: blob:`。— 安全边界，前提错误，修复成本低。— **判断错的代价**：将来如果应用需要外链图片或 iframe，需要放宽这条 meta。
+- **Ruling**：终审 "Declined to judge" 的 12 条全部同意不做：全部会话页只按会话名搜索；资产卡片不显示版本号；`interrupted_effects` 显示为提示条；强制推理模型在 `maxTokens: 32` 下可能不命名；决策接口 `resumed:false` 无提示；资产 iframe 里 WebRTC/DNS 预解析一类 CSP 管不到的通道；`withCsp` 导致的怪异模式渲染；`api.ts` 把非 JSON 错误当网络错误；"N 轮"按模型轮次累计；48px 与 50px 页头高度差；`Segmented` 不支持方向键；别处发起的运行要到 409 才感知。— 理由都是 spec 明文规定、属于计划层取舍，或者超出本次范围。— **判断错的代价**：各条影响都小，需要时单独立项。
+- **Ruling**：复审遗留 N1 与两条 Minor 由控制端直接修复，不再派第二轮修复。— 都是一行级别的改动，附测试。— **判断错的代价**：没有。
+
+### A.4 给 M2 的接口（以此为准，替代上文"给 M2 作者的注意事项"里关于会话页复用的描述）
+
+- `useConversation({ sessionId, data, refresh })`，241 行。返回：
+  - 状态：`status`（`"loading" | "ready" | "notFound" | "error"`）、`loadError`、`detail`、`session`、`title`、`agent`、`canEdit`、`live`；
+  - 渲染数据：`transcript`（原样展开给 `<Transcript>`）、`composer`（原样展开给 `<Composer>`，`onUnarchive`、`sendLabel` 由调用方补）；
+  - 动作：`retryLoad()`、`send(input)`（失败时自动重新同步）、`setDraft`、`rename(name)`、`reconnect()`。
+- `<Transcript variant="page" | "panel" activeArtifact? onOpenArtifact {...transcript} />`：panel 随父容器宽度；滚动容器由调用方提供，`useStickToBottom`、`useApprovalInView` 挂在那一层。
+- `Composer` 的 `sendLabel?` 用于"保存并发送"。
+- 窄栏放不下 56% 的资产分栏，打开资产用 `openAssetWindow` 或自做浮层。
+- 自动允许成功后 `useConversation` 会调用 `refresh()`；编辑器要靠三方合并把新的 `autoApprove` 合进草稿，否则整份 PUT 会覆盖白名单（服务端只在 auto-approve 接口里合并）。
+
+### A.5 已知后端问题（补充）
+
+在"已知后端问题"一节的基础上补充一条（不在本次范围，未修）：
+
+- 审批等待中服务端被强杀（SIGKILL）后重启，同一会话的下一次运行一直处于 running，只有一个 `run_started` 事件，前端一直显示"正在思考…"。只用 API 也能复现。相关代码在 `server/studio/wiring.ts` 的 `acceptPromptWithLaneBusyRecovery` 一带。
+
+### A.6 测试数量
+
+M1 开始时 351 → Task 12 之后 448 → 终审修复轮 505 → 复审遗留修复 508，全部通过，0 跳过。

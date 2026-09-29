@@ -10,7 +10,8 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import ts from "typescript";
 
@@ -51,8 +52,24 @@ test("规则 2：不能用任意字号 text-[Npx]", () => {
   assert.deepEqual(bad, [], "只用字阶类：text-micro/caption/ui/body/heading/title-sm/title/display");
 });
 
+/** 规则 3 扫 scripts/ 用：目录下的全部文件（不限扩展名），递归进子目录（修复 F5：以前遇到子目录会 EISDIR）。 */
+const filesUnder = (dir: string): string[] =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? filesUnder(join(dir, e.name)) : e.isFile() ? [join(dir, e.name)] : []));
+
+test("规则 3 的文件枚举：scripts/ 下有子目录时不崩，子目录里的文件也扫到", () => {
+  const dir = mkdtempSync(join(tmpdir(), "design-lint-"));
+  try {
+    writeFileSync(join(dir, "a.mjs"), "");
+    mkdirSync(join(dir, "sub"));
+    writeFileSync(join(dir, "sub", "b.mjs"), 'import "next-themes";');
+    assert.deepEqual(filesUnder(dir).map((p) => relative(dir, p)).sort(), ["a.mjs", join("sub", "b.mjs")]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("规则 3：不能再引用 @ptengine/design-components 或 next-themes（源码、测试、脚本、依赖、lockfile）", () => {
-  const all = [...files, ...walk(join(ROOT, "tests")).map(read), ...readdirSync(join(ROOT, "scripts")).map((n) => read(join(ROOT, "scripts", n)))];
+  const all = [...files, ...walk(join(ROOT, "tests")).map(read), ...filesUnder(join(ROOT, "scripts")).map(read)];
   const bad = all.filter((f) => f.p !== "tests/design-lint.test.ts" && /@ptengine\/design-components|next-themes/.test(f.s)).map((f) => f.p);
   assert.deepEqual(bad, []);
   const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
@@ -68,15 +85,31 @@ test("规则 3：不能再引用 @ptengine/design-components 或 next-themes（�
  * 就必须 import ConfirmDialog。豁免要写明原因。菜单里的"删除"项（DropdownMenuItem variant="destructive"）不在这条规则里：
  * 确认框常常由同一个 hook 在别的文件里渲染（agentActions、sessionActions），按文件检查会误报（裁定 M3-16）。
  */
-const DANGER_BUTTON = /\bvariant(?:=\{?\s*|:\s*)["'](?:danger|danger-soft)["']/;
-const CONFIRM_EXEMPT: Record<string, string> = {
-  "src/components/ui/button.tsx": "danger variant 的定义本身",
-};
+// variant="danger"、variant={"danger"}、variant={busy ? "secondary" : "danger"}（修复 F4）、cva 的 variant: "danger"
+const DANGER_BUTTON = /\bvariant(?:=\{[^}]*|=|:\s*)["'](?:danger|danger-soft)["']/;
+/**
+ * 文件路径 → 不需要 ConfirmDialog 的原因。只放确实命中 DANGER_BUTTON 的文件（下面的用例会检查）。
+ * button.tsx 以前在这里，但 cva 的定义写的是 `danger: DANGER`，本来就不命中，豁免不起作用（修复 F3）。
+ */
+const CONFIRM_EXEMPT: Record<string, string> = {};
 
-test("规则 4 的匹配器：认得出 JSX 与 cva 两种写法，不误伤 destructive 菜单项", () => {
-  for (const s of ['<Button variant="danger">', "<Button variant='danger-soft'>", '<Button variant={"danger"}>', 'buttonVariants({ variant: "danger" })'])
+test("规则 4 的匹配器：认得出 JSX、三元表达式与 cva 几种写法，不误伤 destructive 菜单项", () => {
+  for (const s of [
+    '<Button variant="danger">',
+    "<Button variant='danger-soft'>",
+    '<Button variant={"danger"}>',
+    'buttonVariants({ variant: "danger" })',
+    '<Button variant={busy ? "secondary" : "danger"}>',
+    "<Button variant={armed ? 'danger-soft' : 'ghost'}>",
+  ])
     assert.ok(DANGER_BUTTON.test(s), s);
-  for (const s of ['<DropdownMenuItem variant="destructive">', '<Button variant="dangerous">', 'tone="danger"', '<Button variant="secondary">'])
+  for (const s of [
+    '<DropdownMenuItem variant="destructive">',
+    '<Button variant="dangerous">',
+    'tone="danger"',
+    '<Button variant="secondary">',
+    '<Button variant={busy ? "secondary" : "ghost"} data-tone="danger">',
+  ])
     assert.ok(!DANGER_BUTTON.test(s), s);
 });
 
@@ -85,29 +118,90 @@ test("规则 4：带 danger 按钮的文件必须 import ConfirmDialog", () => {
     .filter((f) => !(f.p in CONFIRM_EXEMPT) && DANGER_BUTTON.test(f.s) && !/import\s*\{[^}]*\bConfirmDialog\b[^}]*\}\s*from\s*["']@\/components\/ConfirmDialog["']/.test(f.s))
     .map((f) => f.p);
   assert.deepEqual(bad, [], "删除类操作改走 ConfirmDialog；确实不需要确认的，把文件加进 CONFIRM_EXEMPT 并写明原因");
-  for (const p of Object.keys(CONFIRM_EXEMPT)) assert.ok(existsSync(join(ROOT, p)), `豁免清单里的文件已经不存在：${p}`);
+  // 豁免清单不能悄悄失效：文件删了、或者早就不再命中 DANGER_BUTTON 的，都要从清单里拿掉
+  for (const p of Object.keys(CONFIRM_EXEMPT)) {
+    assert.ok(existsSync(join(ROOT, p)), `豁免清单里的文件已经不存在：${p}`);
+    assert.ok(DANGER_BUTTON.test(readFileSync(join(ROOT, p), "utf8")), `豁免清单里的文件没有 danger 按钮，豁免不起作用：${p}`);
+  }
 });
 
 // 资产只能经 AssetFrame 渲染：会话里的分栏、新窗口、资产详情、资产库缩略图都用它（M3 删掉了旧 ArtifactPanel）
 const IFRAME_ALLOWED = new Set(["src/components/AssetFrame.tsx"]);
 
-test("规则 5：iframe 只能出现在资产组件里，只给 allow-scripts", () => {
+/**
+ * 去掉注释、其余原样保留（换成等长空白，行号不变）。不能用正则：`//.*$` 会把 "https://…" 后面同一行的代码
+ * 当成注释吃掉（修复 F1），字符串、JSX 文本、正则字面量里的 // 与 /* 也会误判。
+ * .ts/.tsx 用 TS 的语法树：注释只会出现在 token 之间的 trivia 里，所以只保留每个 token 自身的文本
+ * （getStart 到 end，不含前导 trivia）就等于去掉了全部注释；JsxText 本身不含 trivia，getStart 只跳过空白。
+ * JSDoc 节点挂在语法树上，但它们就是注释，整棵跳过。CSS 只有块注释。
+ */
+function withoutComments(path: string, source: string): string {
+  if (path.endsWith(".css")) return source.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, " "));
+  const kind = path.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const sf = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, kind);
+  const keep = new Uint8Array(source.length);
+  const visit = (node: ts.Node) => {
+    if (node.kind >= ts.SyntaxKind.FirstJSDocNode && node.kind <= ts.SyntaxKind.LastJSDocNode) return;
+    const children = node.getChildren(sf);
+    if (children.length === 0) keep.fill(1, node.getStart(sf), node.end);
+    else children.forEach(visit);
+  };
+  visit(sf);
+  return source.replace(/[^\n]/g, (c, i: number) => (keep[i] ? c : " "));
+}
+
+function rule5Violations(path: string, source: string): string[] {
   const bad: string[] = [];
-  for (const f of files) {
-    const stripped = f.s.replace(/\/\/.*$|\/\*[\s\S]*?\*\//gm, "");
-    if (/allow-same-origin/.test(stripped)) bad.push(`${f.p}: 出现 allow-same-origin`);
-    if (!/<iframe\b/.test(stripped)) continue;
-    if (!IFRAME_ALLOWED.has(f.p)) {
-      bad.push(`${f.p}: 不允许在这里使用 iframe`);
-      continue;
-    }
-    // 逐个匹配而不是整份文件"有没有出现过"：文件里有多个 <iframe 时，少写一次
-    // sandbox="allow-scripts" 也会被前一种写法放过。
-    const iframeCount = (stripped.match(/<iframe\b/g) ?? []).length;
-    const sandboxCount = (stripped.match(/sandbox="allow-scripts"/g) ?? []).length;
-    if (iframeCount !== sandboxCount) bad.push(`${f.p}: ${iframeCount} 个 <iframe，只有 ${sandboxCount} 个带 sandbox="allow-scripts"`);
+  const stripped = withoutComments(path, source);
+  if (/allow-same-origin/.test(stripped)) bad.push(`${path}: 出现 allow-same-origin`);
+  if (!/<iframe\b/.test(stripped)) return bad;
+  if (!IFRAME_ALLOWED.has(path)) {
+    bad.push(`${path}: 不允许在这里使用 iframe`);
+    return bad;
   }
-  assert.deepEqual(bad, []);
+  // 逐个匹配而不是整份文件"有没有出现过"：文件里有多个 <iframe 时，少写一次
+  // sandbox="allow-scripts" 也会被前一种写法放过。
+  const iframeCount = (stripped.match(/<iframe\b/g) ?? []).length;
+  const sandboxCount = (stripped.match(/sandbox="allow-scripts"/g) ?? []).length;
+  if (iframeCount !== sandboxCount) bad.push(`${path}: ${iframeCount} 个 <iframe，只有 ${sandboxCount} 个带 sandbox="allow-scripts"`);
+  return bad;
+}
+
+test("规则 5 的匹配器：URL 里的 // 不算注释，注释里提到的不算，字符串与 JSX 文本里的都算", () => {
+  const X = "src/components/X.tsx";
+  const FRAME = "src/components/AssetFrame.tsx";
+  // 同一行前面有 URL：去注释不能从 https:// 处把后面的代码当成注释吃掉
+  assert.deepEqual(rule5Violations(X, 'export const A = () => <a href="https://example.com"><iframe sandbox="allow-scripts allow-same-origin" /></a>;'), [
+    `${X}: 出现 allow-same-origin`,
+    `${X}: 不允许在这里使用 iframe`,
+  ]);
+  assert.deepEqual(rule5Violations(FRAME, 'export const A = () => <a href="https://example.com"><iframe src="x" /></a>;'), [
+    `${FRAME}: 1 个 <iframe，只有 0 个带 sandbox="allow-scripts"`,
+  ]);
+  // JSX 文本、模板字符串里的 //
+  assert.deepEqual(rule5Violations(X, 'export const A = () => <p>见 https://example.com <iframe sandbox="allow-scripts" /></p>;'), [`${X}: 不允许在这里使用 iframe`]);
+  assert.deepEqual(rule5Violations(FRAME, 'export const html = `<a href="https://example.com"></a><iframe srcdoc=""></iframe>`;'), [
+    `${FRAME}: 1 个 <iframe，只有 0 个带 sandbox="allow-scripts"`,
+  ]);
+  // .ts 的字符串里出现 allow-same-origin
+  assert.deepEqual(rule5Violations("src/lib/x.ts", 'export const SANDBOX = "allow-scripts allow-same-origin";'), ["src/lib/x.ts: 出现 allow-same-origin"]);
+  // 注释里提到的不算（src/lib/artifact.ts 的 JSDoc 就是这种写法）
+  for (const s of [
+    '/**\n * 配合 iframe 元素上的 `sandbox="allow-scripts"`（**不给 allow-same-origin**）\n */\nexport const x = 1;',
+    "// 不给 allow-same-origin，也不写 <iframe\nexport const x = 1;",
+    'export const A = () => <div>{/* <iframe> 不给 allow-same-origin */}</div>;',
+    'export const url = "https://example.com"; // allow-same-origin 只在注释里',
+  ])
+    assert.deepEqual(rule5Violations(X, s), [], s);
+  // CSS 只有块注释；url(https://…) 里的 // 不是注释
+  assert.deepEqual(rule5Violations("src/styles/x.css", "/* allow-same-origin */ a { color: inherit; }"), []);
+  assert.deepEqual(rule5Violations("src/styles/x.css", 'a { background: url(https://example.com/a.png); } b::after { content: "allow-same-origin"; }'), [
+    "src/styles/x.css: 出现 allow-same-origin",
+  ]);
+});
+
+test("规则 5：iframe 只能出现在资产组件里，只给 allow-scripts", () => {
+  assert.deepEqual(files.flatMap((f) => rule5Violations(f.p, f.s)), []);
 });
 
 const PALETTE =
@@ -122,6 +216,8 @@ const RULE6: [RegExp, string][] = [
   [new RegExp(`^(?:${COLOR_UTIL})-(?:white|black)(?:/\\d+)?$`), "Tailwind 调色板，改用 tokens 里的语义色"],
   [new RegExp(`^(?:${COLOR_UTIL})-(?:${ALIAS})(?:/\\d+)?$`), "M3 已删除的旧别名，改用 tokens 里的语义色（如 border-border-soft、text-ink-2）"],
   [/^text-(?:xs|sm|base|lg|xl|[2-9]xl)(?:\/.+)?$/, "Tailwind 字号，改用字阶类 text-micro/caption/ui/body/heading/title-sm/title/display"],
+  // 规则 2 只按行扫 .tsx；.ts 里的类名常量（cva、controlClass）靠这一条（修复 F2）
+  [/^text-\[(?:length:)?\d/, "任意字号，改用字阶类 text-micro/caption/ui/body/heading/title-sm/title/display"],
   [/^shadow(?:-(?:2xs|xs|sm|md|lg|xl|2xl|inner))?$/, "Tailwind 阴影，只有 shadow-composer 与 shadow-pop 两处"],
   [/^(?:shadow|inset-shadow|drop-shadow)-\[/, "任意值阴影，只有 shadow-composer 与 shadow-pop 两处"],
   [/^inset-shadow(?:-(?:2xs|xs|sm))?$|^drop-shadow(?:-(?:xs|sm|md|lg|xl|2xl))?$/, "Tailwind 阴影，只有 shadow-composer 与 shadow-pop 两处"],
@@ -167,6 +263,7 @@ test("规则 6 的匹配器：拦住 Tailwind 自带的调色板、字号、阴�
   const flagged = (t: string) => rule6Violation(t) !== null;
   const bad = ["bg-blue-500", "text-gray-700/50", "hover:border-red-200", "border-t-slate-100", "ring-white", "bg-black/40", "ring-offset-white"]
     .concat(["text-sm", "md:text-2xl", "text-base/7", "shadow", "shadow-md", "hover:shadow-lg", "shadow-inner", "shadow-[0_1px_2px_black]", "drop-shadow-md", "inset-shadow-sm"])
+    .concat(["text-[13px]", "md:text-[1.1rem]", "text-[length:12px]"])
     .concat(["rounded-2xl", "rounded-[6px]", "rounded-t-[4px]", "rounded", "rounded-t", "rounded-3xl", "!rounded-4xl"])
     .concat(["bg-accent", "text-accent", "border-border", "text-muted-foreground", "bg-primary", "text-destructive", "bg-sidebar-accent", "focus-visible:ring-ring"]);
   for (const t of bad) assert.ok(flagged(t), `应该拦住 ${t}`);

@@ -12,6 +12,11 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "../src/components/ui/t
 test("Button 默认就是墨色主按钮（primary）；旧词汇在 M3 删除后不再存在", () => {
   assert.equal(buttonVariants(), buttonVariants({ variant: "primary" }));
   assert.match(buttonVariants({ variant: "primary" }), /\bbg-ink\b/);
+  // 旧词汇不再是 variant：cva 对不认识的取值不加任何样式，结果与不给 variant 一样（不会悄悄回落成主按钮或错误色）
+  const bare = buttonVariants({ variant: null });
+  for (const v of ["default", "tertiary", "brand", "destructive", "ghost-destructive", "secondary-destructive"])
+    assert.equal(buttonVariants({ variant: v as never }), bare, v);
+  assert.doesNotMatch(buttonVariants({ variant: "destructive" as never }), /err-fg/);
 });
 
 test("Button 的 danger 与 danger-soft 用错误色", () => {
@@ -34,6 +39,11 @@ test("Button asChild 把样式交给子元素", () => {
 test("Badge 只有 tokens 里的五种状态色调和 outline", () => {
   for (const tone of ["neutral", "ok", "warn", "err", "info"] as const) assert.match(badgeVariants({ variant: tone }), new RegExp(`\\bbg-${tone}-bg\\b`), tone);
   assert.equal(badgeVariants(), badgeVariants({ variant: "neutral" }));
+  // 旧词汇不再映射到任何色调
+  const bare = badgeVariants({ variant: null });
+  for (const v of ["default", "secondary", "muted", "success", "warning", "destructive", "information"])
+    assert.equal(badgeVariants({ variant: v as never }), bare, v);
+  assert.doesNotMatch(badgeVariants({ variant: "destructive" as never }), /err-/);
 });
 
 test("Badge 渲染为 span 且带状态底色", () => {

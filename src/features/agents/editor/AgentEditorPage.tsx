@@ -86,8 +86,7 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
   const saveAgent = async (): Promise<Resource<AgentConfig> | null> => {
     const saved = await form.save();
     if (saved && isNew) {
-      // await refresh() 返回时 React 还没重新渲染，blockingRef 仍是旧值（m2-facts §8.3）：刚保存成功，手动放行
-      blockingRef.current = false;
+      // replaceRoute 经 hash 守卫的 bypass 放行，不走离开拦截（useRoute.ts），这里不用再手动清 blockingRef
       replaceRoute({ name: "agent", agentId: saved.id });
       return null;
     }

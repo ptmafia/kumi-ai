@@ -9,7 +9,7 @@
 
 ## 结论
 
-M2 的交付物（Agent 列表 `#/agents`、Agent 编辑器 `#/agents/:id`／`#/agents/new`，以及删除旧 `Dashboard.tsx`／`AgentEditor.tsx`）已经齐全。`npm run check && npm test && npm run build && npm run walkthrough && npm run audit:legacy` 全部通过，测试从 M2 开始时的 508 个增加到 **590 个**，全部通过，0 跳过。
+M2 的交付物（Agent 列表 `#/agents`、Agent 编辑器 `#/agents/:id`／`#/agents/new`，以及删除旧 `Dashboard.tsx`／`AgentEditor.tsx`）已经齐全。`npm run check && npm test && npm run build && npm run walkthrough && npm run audit:legacy` 全部通过，测试从 M2 开始时的 508 个增加到 **590 个**，全部通过，0 跳过（终审修复轮之后是 617 个，见"测试数量变化"）。
 
 Task 10 重跑了 Task 1–8 的全部 8 个浏览器脚本，全部"全部通过"；与 mockup `06-other-screens.html` 的"Agent 列表"和"选项 B"两段逐屏对照，六项检查全部符合，只发现补充说明 A 已预先指出的一处问题（列表筛选条铺满整行），已修复并提交，修复配额只用了 1/5。按 brief 要求专项复核了 Task 8 修复第 1 轮（F1）遗留的"1280 宽栏头只剩约 5px 余量"的顾虑：实测 1280 与 1440 两种宽度下最长的栏头都完整显示在一行内，不需要设计层面重新决定。
 
@@ -28,7 +28,7 @@ Task 10 重跑了 Task 1–8 的全部 8 个浏览器脚本，全部"全部通�
 | 9 | 删除旧 Agent 列表与编辑器及其样式，走查加入 Agent 列表与编辑器，审计去掉旧编辑器场景 | `bbe4596`、`0e229d5`（`common.tsx` 注释更新） |
 | 10 | 验收：全量重验、8 个浏览器脚本重跑、mockup 逐屏对照、修复筛选条问题、写本报告 | `ef268cc`（筛选条修复）+ 本报告的提交 |
 
-所有新建／修改的文件都在 400 行以内（spec §16.4），最大的是 `AgentEditorPage.tsx`（295 行）与 `model.ts`（272 行）。
+所有新建与改动的源码文件（不含待 M3 删除的旧样式 `src/style.css`，它被 Task 9 删减过、现在 1050 行）都在 400 行以内（spec §16.4），最大的是 `AgentEditorPage.tsx`（295 行）与 `model.ts`（272 行）。终审修复轮之后最大的是 `AgentEditorPage.tsx`（329 行）与 `model.ts`（280 行）。
 
 ---
 
@@ -42,7 +42,7 @@ Task 10 重跑了 Task 1–8 的全部 8 个浏览器脚本，全部"全部通�
 | `npm test` | **590 个测试，590 个通过，0 个失败，0 个跳过** |
 | `npm run build` | 通过。一条 chunk 765.45 kB（gzip 233.60 kB）大于 500kB 的警告，M0 起就有，属已知问题 |
 | `npm run walkthrough` | 34 步全部有截图，0 个 `-失败` 后缀，0 页面错误。目录：`/tmp/pi-ui-walkthrough/2026-09-29T09-38-09-560Z/` |
-| `npm run audit:legacy` | 16 条断言全部 ✔，16 步截图。目录：`/tmp/pi-ui-audit-legacy/2026-09-29T09-38-56-229Z/` |
+| `npm run audit:legacy` | 16 步截图，14 条断言全部 ✔（脚本输出"断言通过 14 条"）。目录：`/tmp/pi-ui-audit-legacy/2026-09-29T09-38-56-229Z/` |
 
 修复筛选条问题（见下文）后重跑了一遍 `check && test && build`，590/590 依旧全部通过。
 
@@ -55,9 +55,11 @@ Task 10 重跑了 Task 1–8 的全部 8 个浏览器脚本，全部"全部通�
 | t3 | 保存前复查与三方合并（两个标签页模拟别处保存）、查看者只读（键盘 Tab/Escape）、新建/已有 POST-PUT、找不到 Agent |
 | t4 | 能力/子 Agent/审批三个分区：上限与禁用原因、MCP 连接状态、失效引用提示、白名单只能移除 |
 | t5 | 记忆三开关依赖关系、`artifactEnabled` 兜底、模型连接与推理档位提示、5 个数字字段失焦校验 |
-| t6 | 未保存浮条、离开拦截（侧栏链接、浏览器后退、刷新 beforeunload、切换工作空间、退出登录）、F2 残留（`replaceRoute` 同址不触发拦截） |
+| t6 | 未保存浮条、离开拦截（侧栏链接、浏览器后退、刷新 beforeunload、切换工作空间）、F2 残留（`replaceRoute` 同址不触发拦截）。**更正**：Task 10 时 t6 并没有"退出登录"这一步，退出登录只由 `tests/agent-unsaved.test.ts` 的接入点静态检查覆盖；终审修复轮起 t6 实跑了退出登录（确认框，以及退出失败后草稿还在） |
 | t7 | 历史版本抽屉、字段差异、回滚（含引用失效时"载入到编辑器"）、查看者只读能看历史 |
 | t8 | 懒创建、开场问题、首发/保存并发送/保存并重试/重新开始/在会话中打开、Review Focus 2（调试栏"以后自动允许"）与 Review Focus 5（运行中保存）、审批提示条共享组件回归、资产浮层（裁定 M2-24）、新建 Agent 时的调试交接（裁定 M2-12）、Agent 被删后调试区只读（F3）、1280 宽栏头（F1）、交接与 outbox 不残留（F6） |
+
+终审修复轮改过这几个脚本：t6 补了保存进行中离开（P1、P2 各几种选法）与离开动作失败后草稿还在（Minor 4）；t8 补了 P3、Minor 5，原来"bootstrap 看不到新 Agent → 进了「Agent 不存在」→ 交接被丢弃"那段 F6 用例换成 P5（交接现在带着保存结果，走不到那条路径了；"交接只取一次"改由 `tests/agent-debug.test.ts` 与 t8 的"重新打开不再发"覆盖）；t2、t3、t7 补了 Minor 6、7 的断言。修复轮结束时 t1–t8 全部重跑通过。
 
 ### mockup 逐屏对照（Task 10 Step 3，六项检查）
 
@@ -101,21 +103,21 @@ Task 8 修复第 1 轮（F1）把栏头间距从 8/14px 收紧到 6/12px 后，�
 | §2 去掉统计卡/快速开始/最近会话/虚线创建卡 | `AgentListPage.tsx` 源码审阅（无这些 DOM）+ 列表截图视觉核对 |
 | §3 路由与 key 重新挂载 | `RouteView.tsx` 以 `agentId` 为 key；`tests/routes.test.ts`（M0 覆盖 `fromLegacy`）；walkthrough "旧链接重定向""旧链接已规范化"两步 |
 | §3 找不到 Agent 空状态 | `tests/agent-editor.test.ts` "Agent 不存在"渲染用例 |
-| §3 dirty 标记与离开确认 | `tests/agent-unsaved.test.ts`（6 用例）+ t6 脚本（侧栏链接、浏览器后退、`beforeunload`、切换工作空间、退出登录五种路径） |
-| §3 数字框不再"清空变 0" | `tests/agent-model.test.ts` 的 `parseNumberField`/`numberError` 用例 + `tests/agent-runtime.test.ts` 失焦校验用例 + t5 脚本 |
+| §3 dirty 标记与离开确认 | `tests/agent-unsaved.test.ts`（Task 10 时 12 个用例，终审修复轮后 14 个）+ t6 脚本（侧栏链接、浏览器后退、`beforeunload`、切换工作空间四种路径；退出登录在 Task 10 时只有接入点静态检查，终审修复轮起 t6 实跑） |
+| §3 数字框不再"清空变 0" | `tests/agent-model.test.ts` 的 `validateAgent` 数字字段用例（`parseNumberField`／`numberError` 没有直接的测试，经 `validateAgent` 间接覆盖）+ `visibleErrors` 用例（失焦后才显示错误）+ t5 脚本（5 个数字字段失焦校验）。`tests/agent-runtime.test.ts` 里没有失焦校验的用例 |
 | §3 前端校验与服务端 `agentSchema` 一致 | `validateAgent` 逐字段核对 `server/store.ts` 的 `agentSchema`（Task 1 报告"与代码核对"一节）；`toSavePayload` 剔除失效引用测试 |
-| §3 新建 POST、已有 PUT | `tests/agent-editor.test.ts` + t3 脚本 POST/PUT 请求断言 |
+| §3 新建 POST、已有 PUT | t3 脚本 POST/PUT 请求断言；终审修复轮起另有 `tests/agent-save-flow.test.ts` 的"新建 POST""已有 PUT"用例 |
 | §3 更新时服务端自动存版本 | Task 7 `HistoryDrawer` + t7 脚本 `GET /resources/:id/versions` 断言 |
-| §3 并发保护（原为⚠ 无并发控制） | `tests/agent-model.test.ts` 的 `rebaseDraft` 用例（含裁定 M2-25 的白名单场景）+ t3 两标签页模拟 + t8 Review Focus 2（"以后自动允许"闭环） |
+| §3 并发保护（原为⚠ 无并发控制） | `tests/agent-model.test.ts` 的 `rebaseDraft` 用例（含裁定 M2-25 的白名单场景）+ t3 两标签页模拟 + t8 Review Focus 2（"以后自动允许"闭环）；终审修复轮起保存编排另有 `tests/agent-save-flow.test.ts`（复查、改拉资源表、合并、冲突取消 / 覆盖、F2、accounted、404 后刷新） |
 | §3 成功提示/新建跳转/失败提示 | t3 脚本断言 toast 文案与地址栏跳转（`replaceRoute`，不留历史） |
 | §3 "保存并运行" 不保留 | `EditorHeader.tsx` 源码审阅（无此按钮）+ 编辑器页头截图核对（裁定 M2-1） |
 | §3 删除确认文案/409/级联 | `agentActions.tsx` 复用基线文案；`tests/agent-list.test.ts` 多父 Agent 删除文案用例；`server` 侧 409 行为不变（不改后端） |
-| §3 字段表（长度/范围/默认值） | `tests/agent-model.test.ts` 的 `LIMITS` 与 `server/store.ts` 的 `agentSchema` 逐项核对 |
+| §3 字段表（长度/范围/默认值） | Task 1 对照 `server/store.ts` 的 `agentSchema` 人工逐项核对，当时仓库里没有对应的测试；终审修复轮补了契约测试 `tests/agent-contract.test.ts`（默认值、`NUMBER_FIELDS` 与 `LIMITS` 的边界、名称上限） |
 | §3 Skills/工具/MCP 三组 | `tests/agent-capabilities.test.ts` + t4 脚本（含 MCP 连接状态、失效引用提示） |
 | §3 子 Agent 上限 5 | `tests/agent-capabilities.test.ts` 的 `SubAgentSection` 用例 + t4 脚本满 5 个禁用断言 |
 | §3 审批白名单只能删 | `ApprovalSection` 用例 + t4/t8 脚本（"恢复询问"、自动允许后编辑器显示新白名单） |
 | §3 记忆三开关与依赖 | `tests/agent-runtime.test.ts` 的 `MemorySection` 用例 + t5 脚本 |
-| §3 模型连接/模型名覆盖在 demo 下仍保存 | `tests/agent-runtime.test.ts` 的 `providerOptions` 用例 + t5 脚本 |
+| §3 模型连接/模型名覆盖在 demo 下仍保存 | `tests/agent-model.test.ts` 的 `draftToPayload` 用例（切回演示模型后模型名覆盖照样保存）+ `tests/agent-runtime.test.ts` 的 `providerOptions` 用例（连接选项）+ t5 脚本 |
 | §3 5 个数字字段范围/步长/默认值 | `LIMITS`（Task 1）+ 失焦校验（Task 5）+ t5 脚本 |
 | §3 推理档位不支持时的提示 | `tests/agent-runtime.test.ts` 的 `reasoningHint` 用例 |
 | §3 右栏概览卡/提示卡不保留 | 右栏由 `DebugPanel` 取代（裁定见基线对照原文），视觉核对 |
@@ -129,10 +131,22 @@ Task 8 修复第 1 轮（F1）把栏头间距从 8/14px 收紧到 6/12px 后，�
 |---|---|---|
 | 1. `artifactEnabled` 用 `!== false` 读取，老数据兜底照旧 | 通过 | `tests/agent-model.test.ts` `normalizeAgent` 用例；`tests/agent-runtime.test.ts` "老数据没有 artifactEnabled 仍默认开"（组件层，语义在 Task 1 单测） |
 | 7. 权限三层门槛（owner/editor/viewer） | Agent 列表/编辑器范围内通过；"editor 在工具/MCP 页只读"那部分不属于 M2（属于 M3 的连接与能力页） | `tests/agent-editor.test.ts`/`tests/agent-list.test.ts` 的 owner/viewer 渲染用例；t2/t3/t7/t8 的 `becomeViewer` 断言。**editor 角色本身未在浏览器里实跑**，见"没有验证到的" |
-| 13. 子 Agent 上限 5；白名单只删不加；`memoryWrite` 依赖 `memoryEnabled`；模型名覆盖在 demo 下仍保存 | 通过 | `tests/agent-capabilities.test.ts`（子 Agent 上限、白名单）；`tests/agent-runtime.test.ts`（`memoryWrite` 依赖、模型名覆盖）；t4/t5 脚本 |
+| 13. 子 Agent 上限 5；白名单只删不加；`memoryWrite` 依赖 `memoryEnabled`；模型名覆盖在 demo 下仍保存 | 通过 | `tests/agent-capabilities.test.ts`（子 Agent 上限、白名单）；`tests/agent-runtime.test.ts`（`memoryWrite` 依赖）；`tests/agent-model.test.ts` 的 `draftToPayload` 用例（模型名覆盖）；t4/t5 脚本 |
 | 14. 删除确认文案含级联删除说明；运行中 409 提示 | 通过 | `agentActions.tsx` 复用基线文案 `"它的专属记忆和全部会话也会被删除。此操作无法撤销。"`；409 由后端保证，不改后端 |
 | 16. `Field` 自动关联 label，`tests/field-label.test.ts` 继续通过 | 通过 | `tests/field-label.test.ts` 在 590 个用例里保持通过；`Field` 未迁移位置，仍从 `src/components/common.tsx` 引入（M3 迁移时需同步这份测试的 import，行为不变） |
 | 17. 所有旧 hash 链接重定向到新路由 | 通过 | `fromLegacy`（M0 建立）未改动；`#agent/new`、`#agent/:id`、`#agents` 映射到 `#/agents/new`、`#/agents/:id`、`#/agents`；walkthrough "旧链接重定向""旧链接已规范化"两步 |
+
+### Review Focus 逐条结果（计划 Task 10 Step 4）
+
+计划"Review Focus"一节的五条，逐条写出对应的测试与实跑结果。"修复轮"指 M2 终审之后的修复轮（附录 A）。
+
+| # | 情况 | 单元测试 | 浏览器实跑 | 结果 |
+|---|---|---|---|---|
+| 1 | 有未保存更改时切换工作空间、点侧栏链接、按浏览器后退或刷新页面：先确认；取消留在原地、草稿不丢；确认才离开 | `tests/agent-unsaved.test.ts`：`leaveGuard` 4 条、`createHashGuard` 6 条、接入点静态检查（`go`、hashchange、切换 / 新建工作空间、退出登录）；修复轮加了 `createLeavePass` 2 条 | t6：侧栏链接、`history.back()`、刷新（`beforeunload`）、切换工作空间，取消与确认各走一遍；修复轮补了退出登录、保存进行中离开（P1、P2）、离开动作失败后草稿还在 | Task 10 通过。终审发现"离开确认时正在保存"会推翻用户的选择（终审 I1），修复轮已修，t6 回归通过 |
+| 2 | 两个标签页同时编辑（或调试时勾"以后自动允许"）：不悄悄冲掉别处的修改；没冲突的字段自动合并；同一字段两边都改要确认；别处新绑定的资源不被当成已删除 | `tests/agent-model.test.ts` 的 `rebaseDraft` 用例（含白名单被别处追加、本地恢复询问与别处自动允许并存）；修复轮加了 `tests/agent-save-flow.test.ts`（保存编排的 16 条）与"只改了写法"的两条合并用例 | t3：两个标签页冲突确认、取消不覆盖、没冲突的字段合并、别处新绑定的工具保存后仍在、F2；t8：勾"以后自动允许"时本地描述保留、白名单并入、不提示不弹确认，保存后两者都在 | 通过。Task 10 时编排层只有 /tmp 下的脚本覆盖（终审 I2），修复轮已入库 |
+| 3 | 回滚到的版本引用了已删除的资源：不发必然 404 的请求，写明缺了什么，能把其余配置载入编辑器 | `tests/agent-versions.test.ts` 的 `missingReferences` / `describeMissing` / `draftFromVersion` 用例 | t7：删掉工具后打开历史，写明缺了什么、只给「载入到编辑器」，载入后检查再保存 | 通过 |
+| 4 | 查看者打开编辑器：控件外观正常、能用 Tab 移动，但鼠标和键盘都改不了值；看不到保存、⋯、回滚和调试区 | `tests/agent-editor.test.ts` 的 `readOnlyGuard`、`EditorHeader`、`BasicSection` 渲染用例；`tests/agent-runtime.test.ts` 的查看者只读渲染用例 | t3：鼠标和空格键都改不了颜色、Tab 能离开、名称只读、不置灰；t7：看不到回滚；t8：看不到调试区；walkthrough 34 步"查看者-编辑器只读" | 通过。Task 9 删掉的审计场景里有"查看者点「状态」下拉不会打开""查看者点记忆开关不会切换"两条，现在没有对应的浏览器断言，只有 `readOnlyGuard` 的单测覆盖（终审 I2 的背景之一） |
+| 5 | 调试运行进行中（甚至停在审批上）时保存：保存成功，运行用旧配置跑完；界面标明这一点，不给打断运行的"保存并重试" | `tests/agent-debug.test.ts` 的 `unsavedBarState`、`DebugHeader` 用例 | t8：演示运行停在审批上时保存，断言这次运行的 `snapshot` 里还是旧描述、栏头提示一直留到下一次运行、运行中不给「保存并重试」；回滚同样提示 | 通过 |
 
 ---
 
@@ -157,7 +171,8 @@ Task 8 修复第 1 轮（F1）把栏头间距从 8/14px 收紧到 6/12px 后，�
 4. **M2-25 的固有竞争窗口**：页头保存正处在"GET 复查 → PUT"之间时，如果在调试栏勾选了"以后自动允许"，PUT 会用旧的白名单把它覆盖。后端没有 CAS（Compare-And-Swap），触发窗口只有几十毫秒，本次没有专门复现。
 5. **同一毫秒内两次别处保存**：`accounted`（Task 3 修复引入的"已处理时间戳集合"）会漏掉第二次合并（M2-2 已接受的局限，触发概率极低）。
 6. **保存 toast 暂时挡住调试栏 composer**：编辑器保存时右下角弹 toast"Agent 已保存"，会暂时挡住调试栏 composer 的右侧，几秒后自动消失。spec §14.2 规定 toast 统一放右下角，这里不改（补充说明 B）。Task 10 在 `/tmp/pi-ui-walkthrough/…/28-编辑器-调试发送.png` 里复现了这个现象，确认只是短暂遮挡，不影响功能。
-7. **保存期间新输入的内容不会自动带进新会话的输入框**（Task 8 修复第 1 轮 F4 的附带限制）：F4 只保证了 `DebugPanel` 空状态输入框里的内容不会被保存清掉，但这段内容要等用户点「重新开始」回到空状态才会重新看到；如果保存完成后用户直接在已有的调试会话里继续打字，不受这条限制影响。
+7. **保存期间新输入的内容不会自动带进新会话的输入框**（Task 8 修复第 1 轮 F4 的附带限制）：F4 只保证了 `DebugPanel` 空状态输入框里的内容不会被保存清掉，但这段内容要等用户点「重新开始」回到空状态才会重新看到；如果保存完成后用户直接在已有的调试会话里继续打字，不受这条限制影响。这一条说的是已有 Agent、调试栏在空状态时的情况。
+8. **新建 Agent 保存时编辑器以新 id 重新挂载，两处输入会被静默丢掉**：调试框里写了还没发送的内容（终审 P3），以及 POST 与刷新进行期间在左栏继续输入的内容（终审 P4，`task-6-fix1.md` 里控制端曾把它当作 M2-12 已有的行为接受）。**已修复**：终审修复轮 Minor 1，提交 `cabc361`——交接扩成 `EditorHandoff`，新实例以残留的左栏草稿为初始内容（显示成未保存的更改），调试框带上没发送的内容。
 
 ---
 
@@ -194,7 +209,7 @@ Task 8 修复第 1 轮（F1）把栏头间距从 8/14px 收紧到 6/12px 后，�
 - **I4**（t3/t4/t5 脚本按钮定位在 Task 6 后失效）：`headerSave()` 共用 helper 限定在页头范围内，t3/t4/t5 均未复现这个问题（Task 10 Step 2 重跑确认）。
 - **13 条 Minor**（M1–M13）：逐条落实，细节见附录 D。
 
-### B. 计划阶段的裁定（M2-1 … M2-25，原样抄录自计划"裁定（计划阶段）"一节，附录 B 全文收录）
+### B. 计划阶段的裁定（M2-1 … M2-25，摘要见附录 B，全文在计划"裁定（计划阶段）"一节）
 
 全部 25 条在实现过程中没有被推翻，Task 10 复核结论：全部符合最终实现。摘要见附录 B。
 
@@ -225,7 +240,8 @@ Task 8 修复第 1 轮（F1）把栏头间距从 8/14px 收紧到 6/12px 后，�
 | | 测试数 | 通过 | 跳过 |
 |---|---|---|---|
 | M2 开始时基线（`581195c`） | 508 | 508 | 0 |
-| 现在（`ef268cc`，Task 10 实测） | 590 | 590 | 0 |
+| Task 10 结束（`ef268cc`，Task 10 实测） | 590 | 590 | 0 |
+| 终审修复轮之后（`267c4b6`） | 617 | 617 | 0 |
 
 **新增 82 个，按测试文件列出**：
 
@@ -241,6 +257,8 @@ Task 8 修复第 1 轮（F1）把栏头间距从 8/14px 收紧到 6/12px 后，�
 | `tests/agent-debug.test.ts` | 7 | Task 8（含修复第 1 轮的 `remainingDraft`、F2 用例） |
 | `tests/conversation-components.test.ts` | 1 | Task 8（`ApprovalBanner` 渲染用例） |
 | 合计 | **82** | |
+
+终审修复轮新增 27 个：`tests/agent-save-flow.test.ts` 16 个（新文件）、`tests/agent-contract.test.ts` 4 个（新文件）、`tests/agent-unsaved.test.ts` +2、`tests/agent-model.test.ts` +2、`tests/agent-debug.test.ts` +1（交接用例一条换成两条）、`tests/agent-versions.test.ts` +1、`tests/agent-list.test.ts` +1。
 
 Task 10 本身（筛选条修复）是纯 CSS 布局改动，没有新增测试；修复前后的截图对照是验证手段，与 M0 报告 R1/R3 的做法一致。
 
@@ -270,7 +288,7 @@ Task 10 本身（筛选条修复）是纯 CSS 布局改动，没有新增测试�
 - **`accounted` 集合在同一毫秒两次别处保存时会漏合并第二次**（Task 3 minor deferred，M2-2 已接受的局限）；组件卸载时 jump 锁定监听未显式清理（只是 ref，无副作用）。
 - **`Pick`/`Field` 仍从 `common.tsx` 引入**（Task 5 minor deferred；M2 使用的是内部已基于新 `ui/select` 的版本，只是没迁移文件位置）；`providerLabel` 对缺 `protocol`/`model` 的畸形数据无测试。
 - **回滚成功后 `versions` 会被 GET 两次**（Task 7 minor deferred，`onConfirm` 的 load + `agent.updatedAt` effect 各触发一次，功能不受影响）；`versions` 读取失败的错误态、回滚目标引用已删除 provider 的浏览器路径未实跑。
-- **`DebugPanel` 的编排只有浏览器覆盖，没有抽成纯函数单测**（Task 8 review Minor 9 的一部分，本轮控制端裁定不做）。
+- **`DebugPanel` 的编排只有浏览器覆盖，没有抽成纯函数单测**（Task 8 review Minor 9 的一部分，本轮控制端裁定不做）。编辑器的保存编排已在终审修复轮抽成 `saveAgentFlow` 并入库测试（`tests/agent-save-flow.test.ts`），`DebugPanel` 的懒创建、交接、重试仍然没有。
 - **调试对话在开发模式 StrictMode 下未实跑过**：`handoff`/`outbox` 的"只 take 一次"保护依赖代码推理，没有在 `React.StrictMode`（effect 跑两次）下实测。
 
 ---
@@ -278,6 +296,9 @@ Task 10 本身（筛选条修复）是纯 CSS 布局改动，没有新增测试�
 ## 给 M3 作者的注意事项
 
 - **`leaveGuard` 的用法**：只有一个注册位置，后注册的会覆盖先注册的（`src/app/leaveGuard.ts`）。M3 如果有抽屉表单（连接与能力页的编辑抽屉）需要离开拦截，要么改成栈式注册，要么约定同一时间只有一个页面/表单注册这个 guard。
+- **终审修复轮改了 `leaveGuard` 的约定**：`ask(leave)` 里的 `leave` 类型是 `Leave = () => unknown`，切换 / 新建工作空间、退出登录把动作的 Promise 交回来（`requestLeave(() => doSwitch(id))`，不再写 `() => void doSwitch(id)`，`tests/agent-unsaved.test.ts` 有静态检查）。编辑器确认离开后不再先丢草稿，而是用 `createLeavePass()` 放行这一次：路由跳转由紧接着那次 hashchange 的检查消费掉，返回 Promise 的动作结束时作废（失败时草稿还在）。保存进行中也会拦，确认框换成"正在保存更改"（`src/features/agents/editor/useLeaveConfirm.tsx`）。M3 的 `useDiscardGuard` 如果照"先放弃再离开"写，离开动作失败时会丢草稿，可以复用 `createLeavePass`。
+- **保存编排在 `src/features/agents/editor/saveFlow.ts`**：`saveAgentFlow(deps, state)` 注入依赖，`tests/agent-save-flow.test.ts` 覆盖复查、改拉资源表、合并、冲突、F2、accounted、404 与新建。M3 改 `Field`／`Pick`／`leaveGuard` 时，这份测试和 t6、t8 是 M2 核心承诺的回归保护。
+- **`ConfirmDialog` 加了可选的 `cancelLabel`**（默认"取消"），离开确认框在保存进行中用「留下」。M3 Task 1 给同一个文件加 `blockedReason`，两者互不影响。
 - **`readOnlyGuard` 已迁到 `src/features/agents/editor/readOnly.ts`**：M3 的抽屉如果要用同样的"只读 ≠ 禁用"模式，把它挪到 `src/components/` 之类的公共位置，不要直接从 `agents/editor` 目录下 import（那是 Agent 编辑器专属的模块边界）。
 - **字段名以 `FIELD_LABEL` 为唯一来源**（`src/features/agents/model.ts`）：表单标签、冲突确认框、版本差异里的字段名都从这里取，M3 如果新增字段展示（例如连接与能力页的字段差异），建议延续这个模式而不是各处硬编码字符串。
 - **会话部件在调试栏里的第二种排法**：见 `src/features/agents/editor/DebugConversation.tsx`，与 `ConversationPage.tsx` 并列存在，两者都不修改 `useConversation`/`Transcript` 本身。M3 如果需要在别的窄栏里嵌入会话内容（例如资产库详情页的关联会话），可以参考这个组合方式，而不是改 M1 的会话层接口。
@@ -298,7 +319,7 @@ Task 10 本身（筛选条修复）是纯 CSS 布局改动，没有新增测试�
 
 ## 附录 B：全部裁定（计划阶段 M2-1…M2-25 + 执行中新增）
 
-### 计划阶段（原样抄录自计划"裁定（计划阶段）"一节，`2026-09-29-ui-redesign-m2-build.md`）
+### 计划阶段（摘要。全文见计划"裁定（计划阶段）"一节，`2026-09-29-ui-redesign-m2-build.md`；部分条目的依据与代价在这里有删节，例如 M2-10 的代价少了后半句）
 
 - **M2-1**：编辑器没有"保存并运行"，也没有"开始对话"按钮；试运行在右栏调试对话里完成。— spec §9.1 的页头清单里没有这两个按钮，§9.3 用调试栏取代它们。— 判断错的代价：想在正式会话里跑的构建者要多点一次。
 - **M2-2**：并发保护纯前端实现：保存前 `GET /resources/:id` 比对 `updatedAt`，变了就做三方合并；两边都改了同一个普通字段时弹确认；发现新版本时用当场拉取的 `GET /resources` 做校验和剔除。— 后端整份覆盖、没有条件写。— 判断错的代价：复查与写入之间仍有几十毫秒的竞争窗口；每次保存多一个请求。
@@ -311,7 +332,7 @@ Task 10 本身（筛选条修复）是纯 CSS 布局改动，没有新增测试�
 - **M2-9**：`readOnlyGuard` 放行 Tab / Shift+Tab / Escape。— 旧实现拦截全部按键，键盘用户会被困住。— 判断错的代价：没有。
 - **M2-10**：调试运行进行中（包括停在审批上）时允许保存；本次运行继续用发起时的配置跑完。浮条只给「保存」，保存后栏头显示"配置已更新，下一条消息起生效"。实现上用一个布尔 `savedDuringRun`（过度设计建议第 1 条采纳后的简化）。— spec §9.4 没写运行中的情况。— 判断错的代价：用户要等这次运行结束后自己重发。
 - **M2-11**：「保存并重试」= 保存 → 新建一个调试会话 → 重发上一条调试输入；旧调试会话保留。— 在旧会话里重发，模型会看到上一次的回答，测不出新配置的效果。— 判断错的代价：会话列表里多一条调试会话。
-- **M2-12**：新建 Agent 时在调试栏发送 = 先 POST 保存 → 用 `location.replace` 换成 `#/agents/<id>`（不留历史）→ 新挂载的编辑器接过这条输入，建调试会话并发送。— 编辑器以 agentId 为 key 重新挂载。— 判断错的代价：右栏会重新挂载一次，一闪。
+- **M2-12**：新建 Agent 时在调试栏发送 = 先 POST 保存 → 用 `location.replace` 换成 `#/agents/<id>`（不留历史）→ 新挂载的编辑器接过这条输入，建调试会话并发送。— 编辑器以 agentId 为 key 重新挂载。— 判断错的代价：右栏会重新挂载一次，一闪。（终审补记：实际代价还包括调试框里没发送的内容、保存期间左栏的输入随重新挂载丢失，以及保存后的刷新失败时新实例显示"Agent 不存在"；终审修复轮已修，见"已知限制"第 8 条。）
 - **M2-13**：列表卡片上 viewer 看不到"开始对话"，看到"查看配置"。— 新建会话是写操作（spec §14.1 规则 1）。— 判断错的代价：viewer 少一个入口。
 - **M2-14**：卡片元信息只列出非零的计数。— mockup 两种写法都有，取省略零的一种，一行放得下。— 判断错的代价：没有 MCP 的 Agent 不显示"0 MCP"。
 - **M2-15**：删除确认在这个 Agent 被别的 Agent 当作子 Agent 时，追加一句说明。— 基线文案原样保留，只是追加；服务端不检查这类引用。— 判断错的代价：没有。
@@ -338,7 +359,7 @@ M2-X1、M2-X2、M2-X3（预检阶段）；Task 3 Ruling（accounted 集合）；
 - **Task 3**：同一毫秒两次别处保存时 `accounted` 会漏合并第二次（M2-2 已接受的局限）；组件卸载时 jump 锁定监听未显式清理（只是 ref，无副作用）。
 - **Task 5**：`Pick`/`Field` 仍从 `common.tsx` 引入（内部已基于新 `ui/select`；M3 清理 `common.tsx` 时要挪到新位置）；`providerLabel` 对缺 `protocol`/`model` 的畸形数据无测试。
 - **Task 7**：回滚成功后 `versions` 会被 GET 两次（`onConfirm` 的 load + `agent.updatedAt` effect）；`versions` 读取失败的错误态、回滚目标引用已删除 provider 的浏览器路径未实跑。
-- **Task 8**：`DebugPanel` 编排只有浏览器覆盖，没有抽成纯函数单测（review Minor 9 的一部分，控制端裁定本轮不做）。
+- **Task 8**：`DebugPanel` 编排只有浏览器覆盖，没有抽成纯函数单测（review Minor 9 的一部分，控制端裁定本轮不做）；Agent 在别处被删（`removed`）之后，调试栏空状态里的开场问题按钮仍然可以点（输入框是禁用的，发不出去）。
 - **Task 9**：`.editor-grid`/`.editor-aside`/`.editor-tabs` 已无人使用但不在旧文件（`Dashboard.tsx`/`AgentEditor.tsx`）的提取结果里，按"宁可少删"原则保留，留给以后专门清理死代码的任务处理。
 
 ---

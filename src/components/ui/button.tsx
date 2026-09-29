@@ -28,6 +28,8 @@ export const buttonVariants = cva(
         "icon-lg": "size-9",
       },
     },
+    // 尺寸类排在 variant 后面，会盖掉 link 自己的 h-auto px-0（所有链接都配 size="sm"，文字被推开 10px）；compound 排在最后，把它们放回来
+    compoundVariants: [{ variant: "link", className: "h-auto px-0" }],
     defaultVariants: { variant: "primary", size: "default" },
   },
 );

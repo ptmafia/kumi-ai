@@ -28,6 +28,15 @@ test("Button ghost 没有底色；accent 是墨靛（只给发送按钮）", () 
   assert.match(buttonVariants({ variant: "accent" }), /\bbg-accent-ink\b/);
 });
 
+test("Button 的 link variant 配任何尺寸都是纯文字链接：高度随文字、左右不留内边距（M3 验收：尺寸类曾盖掉 h-auto px-0）", () => {
+  for (const size of ["sm", "default", "lg"] as const) {
+    const html = renderToStaticMarkup(h(Button, { variant: "link", size }, "管理 ↗"));
+    const cls = (html.match(/class="([^"]*)"/)?.[1] ?? "").split(/\s+/);
+    assert.ok(cls.includes("h-auto") && cls.includes("px-0"), `${size}：${cls.join(" ")}`);
+    assert.ok(!cls.some((c) => /^(h-\d|px-[1-9])/.test(c)), `${size}：${cls.join(" ")}`);
+  }
+});
+
 test("Button asChild 把样式交给子元素", () => {
   const html = renderToStaticMarkup(
     h(Button, { asChild: true }, h("a", { href: "#/" }, "去首页")),

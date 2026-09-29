@@ -128,14 +128,22 @@ test("EditorHeader：查看者看不到保存和 ⋯，状态不是按钮，历�
   assert.match(html, /历史版本/);
 });
 
-test("EditorHeader：新建时显示「尚未保存」，没有历史版本和 ⋯；没有改动时保存禁用，原因放在外层 span 的 title 上（禁用按钮本身收不到悬停）", () => {
+test("EditorHeader：新建时显示「尚未保存」，没有历史版本和 ⋯；保存禁用时，原因在「上次保存」旁边写成看得见的小字（M3 全局约束），外层 span 的 title 只作兜底", () => {
   const html = header({ isNew: true, savedAt: null, onHistory: undefined, onCopy: undefined, onDelete: undefined });
   assert.match(html, /尚未保存/);
   assert.doesNotMatch(html, /历史版本/);
   assert.doesNotMatch(html, /Agent 操作/);
   const clean = header({ saveDisabledReason: "没有需要保存的更改" });
+  assert.match(clean, /上次保存 [^<]*<\/span><span[^>]*class="[^"]*text-caption text-ink-4[^"]*"[^>]*>没有需要保存的更改<\/span>/);
+  assert.match(clean, /<button[^>]*disabled=""[^>]*>保存<\/button>/);
   assert.match(clean, /<span[^>]*title="没有需要保存的更改"[^>]*><button[^>]*disabled=""/);
-  assert.doesNotMatch(header(), /<span[^>]*title="[^"]*"[^>]*><button[^>]*>保存/);
+  const removed = header({ saveDisabledReason: "这个 Agent 已被删除，无法保存" });
+  assert.match(removed, /<span[^>]*text-ink-4[^>]*>这个 Agent 已被删除，无法保存<\/span>/);
+  const enabled = header();
+  assert.match(enabled, /上次保存 [^<]*<\/span><span class="ml-auto"><\/span>/);
+  assert.doesNotMatch(enabled, /<span[^>]*title="[^"]*"[^>]*><button[^>]*>保存/);
+  // 查看者没有保存按钮，也就不显示禁用原因
+  assert.doesNotMatch(header({ canEdit: false, saveDisabledReason: "没有需要保存的更改" }), /没有需要保存的更改/);
 });
 
 const fakeForm = () =>

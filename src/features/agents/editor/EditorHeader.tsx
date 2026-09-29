@@ -16,7 +16,8 @@ import { STATUS_LABEL } from "../model";
 /**
  * 编辑器页头（spec §9.1）：返回、头像、衬线名称、可点击切换的状态、上次保存、历史版本、保存（墨色）、⋯（复制、删除）。
  * 查看者：没有保存和 ⋯，状态只读（spec §9.7）。不用 Tooltip：要在 node 里做渲染测试。
- * 「保存」禁用时，原因写在外层 span 的 title 上：按钮带 disabled:pointer-events-none，悬停不到它自己的 title（spec §14.1 规则 2）。
+ * 「保存」禁用时，原因在「上次保存」旁边写成看得见的小字（M3 全局约束：禁用原因不只放在 title 里）；
+ * 外层 span 的 title 只作兜底：按钮带 disabled:pointer-events-none，悬停不到它自己的 title（spec §14.1 规则 2）。
  */
 export function EditorHeader(p: {
   name: string;
@@ -60,6 +61,7 @@ export function EditorHeader(p: {
         <AgentStatusPill status={p.status} />
       )}
       <span className="shrink-0 text-caption text-ink-3">{p.savedAt ? `上次保存 ${formatTime(p.savedAt)}` : "尚未保存"}</span>
+      {p.canEdit && p.saveDisabledReason && <span className="shrink-0 text-caption text-ink-4">{p.saveDisabledReason}</span>}
       <span className="ml-auto" />
       {p.onHistory && (
         <Button variant="ghost" size="sm" onClick={p.onHistory}>

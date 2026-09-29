@@ -77,3 +77,15 @@ export const AUDIT_MAX = 500;
 export const nextAuditLimit = (limit: number): number | null => (limit >= AUDIT_MAX ? null : Math.min(limit + AUDIT_PAGE, AUDIT_MAX));
 /** 这次拿满了 limit 条，而且还没到 500：可能还有更早的。 */
 export const mayHaveMore = (fetched: number, limit: number) => fetched >= limit && limit < AUDIT_MAX;
+
+/**
+ * 操作审计列表的状态机（修复第 1 轮 F1：Important，计划本身的缺陷）。
+ * 「加载更多」失败之前的写法会把整个状态换成 error 态，屏幕上已经显示的记录全部消失；
+ * 现在 ready 态自带 `moreError`——失败时只挂一条局部错误，entries/limit 保持不动，首次/整页加载失败仍旧走 error 态。
+ * 抽成纯函数是为了能脱离 React 直接测（与 useDiscardGuard.tsx 里 requestCloseAction/resolveConfirm 同一个理由）。
+ */
+export type AuditLoad = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; entries: AuditEntry[]; limit: number; moreError: string | null };
+/** 「加载更多」失败：只在 ready 态生效，原样保留 entries/limit，挂上局部错误；不是 ready 态时原样返回，不会凭空长出 entries。 */
+export const withMoreError = (load: AuditLoad, message: string): AuditLoad => (load.status === "ready" ? { ...load, moreError: message } : load);
+/** 发起/重试「加载更多」时先清掉上一次的局部错误；ready 态之外原样返回。 */
+export const withMoreCleared = (load: AuditLoad): AuditLoad => (load.status === "ready" ? { ...load, moreError: null } : load);

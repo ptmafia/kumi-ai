@@ -10,19 +10,17 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { formatTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { LoadError, SettingsHeader } from "../SettingsHeader";
-import { AUDIT_MAX, AUDIT_PAGE, auditActionLabel, auditActor, auditTarget, mayHaveMore, nextAuditLimit, type AuditEntry, type AuditLookups } from "./audit";
-
-type Load = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; entries: AuditEntry[]; limit: number };
+import { AUDIT_MAX, AUDIT_PAGE, auditActionLabel, auditActor, auditTarget, mayHaveMore, nextAuditLimit, withMoreCleared, withMoreError, type AuditEntry, type AuditLoad, type AuditLookups } from "./audit";
 
 /** 设置 · 操作审计（spec §12.4）：操作人映射成名字、action 翻译成中文、「加载更多」。只有所有者进得来。 */
 export function AuditPage({ data }: { data: Bootstrap }) {
-  const [load, setLoad] = useState<Load>({ status: "loading" });
+  const [load, setLoad] = useState<AuditLoad>({ status: "loading" });
   const [more, setMore] = useState(false);
   const [lookups, setLookups] = useState<AuditLookups>({ members: [], keys: [], resources: data.resources });
 
   const fetchEntries = useCallback(async (limit: number) => {
     const r = await api<{ entries: AuditEntry[] }>(`/audit?limit=${limit}`);
-    setLoad({ status: "ready", entries: r.entries, limit });
+    setLoad({ status: "ready", entries: r.entries, limit, moreError: null });
   }, []);
   const first = useCallback(() => {
     setLoad({ status: "loading" });
@@ -35,14 +33,19 @@ export function AuditPage({ data }: { data: Bootstrap }) {
   useEffect(first, [first]);
   useEffect(() => setLookups((l) => ({ ...l, resources: data.resources })), [data.resources]);
 
+  /**
+   * 修复第 1 轮 F1（Important）：以前失败时把 `load` 整个换成 error 态，已经显示的记录会消失。
+   * 现在失败只挂局部错误（`withMoreError`），entries/limit 保持不动；首次整页加载失败仍走 `first()` 的 error 态，不受影响。
+   */
   const loadMore = async (limit: number) => {
     const next = nextAuditLimit(limit);
     if (!next) return;
     setMore(true);
+    setLoad((l) => withMoreCleared(l));
     try {
       await fetchEntries(next);
     } catch (e) {
-      setLoad({ status: "error", message: (e as Error).message });
+      setLoad((l) => withMoreError(l, (e as Error).message));
     } finally {
       setMore(false);
     }
@@ -89,7 +92,15 @@ export function AuditPage({ data }: { data: Bootstrap }) {
           <div className="flex items-center gap-3 border-t border-divider px-3 py-2">
             <span className="text-caption text-ink-3">显示最近 {load.entries.length} 条</span>
             <span className="ml-auto" />
-            {mayHaveMore(load.entries.length, load.limit) ? (
+            {load.moreError ? (
+              <>
+                <span className="text-caption text-err-fg">加载更多失败：{load.moreError}</span>
+                <Button size="sm" variant="secondary" disabled={more} onClick={() => void loadMore(load.limit)}>
+                  {more && <Spinner label="加载中" className="size-3.5" />}
+                  重试
+                </Button>
+              </>
+            ) : mayHaveMore(load.entries.length, load.limit) ? (
               <Button size="sm" variant="secondary" disabled={more} onClick={() => void loadMore(load.limit)}>
                 {more && <Spinner label="加载中" className="size-3.5" />}
                 加载更多

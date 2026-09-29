@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>03-设计语言（强调色选定 C 墨靛） · Pi Studio UI 重构 mockup</title>
+<style>
+    /*
+     * BRAINSTORM COMPANION FRAME TEMPLATE
+     *
+     * This template provides a consistent frame with:
+     * - OS-aware light/dark theming
+     * - Header branding and connection status
+     * - Scrollable main content area
+     * - CSS helpers for common UI patterns
+     *
+     * Content is injected via placeholder comment in #frame-content.
+     */
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; overflow: hidden; }
+
+    /* ===== THEME VARIABLES ===== */
+    :root {
+      --bg-primary: #f5f5f7;
+      --bg-secondary: #ffffff;
+      --bg-tertiary: #e5e5e7;
+      --border: #d1d1d6;
+      --text-primary: #1d1d1f;
+      --text-secondary: #86868b;
+      --text-tertiary: #aeaeb2;
+      --accent: #0071e3;
+      --accent-hover: #0077ed;
+      --success: #34c759;
+      --warning: #ff9f0a;
+      --error: #ff3b30;
+      --selected-bg: #e8f4fd;
+      --selected-border: #0071e3;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg-primary: #1d1d1f;
+        --bg-secondary: #2d2d2f;
+        --bg-tertiary: #3d3d3f;
+        --border: #424245;
+        --text-primary: #f5f5f7;
+        --text-secondary: #86868b;
+        --text-tertiary: #636366;
+        --accent: #0a84ff;
+        --accent-hover: #409cff;
+        --selected-bg: rgba(10, 132, 255, 0.15);
+        --selected-border: #0a84ff;
+      }
+    }
+
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--bg-primary);
+      color: var(--text-primary);
+      display: flex;
+      flex-direction: column;
+      line-height: 1.5;
+    }
+
+    /* ===== FRAME STRUCTURE ===== */
+    .brand { display: flex; align-items: center; min-width: 0; overflow: hidden; color: var(--text-secondary); line-height: 1; }
+    .brand a { color: inherit; text-decoration: none; display: flex; align-items: center; gap: 0.5rem; min-width: 0; max-width: 100%; line-height: 1; }
+    .brand-copy { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1; transform: translateY(-1px); }
+    .brand-logo { display: block; height: 1em; width: auto; max-width: 180px; flex-shrink: 0; filter: invert(1); }
+    @media (prefers-color-scheme: dark) {
+      .brand-logo { filter: none; }
+    }
+    .status { font-size: 0.7rem; color: var(--status-color, var(--success)); display: flex; align-items: center; gap: 0.4rem; justify-self: end; white-space: nowrap; line-height: 1; }
+    .status::before { content: ''; width: 6px; height: 6px; background: var(--status-color, var(--success)); border-radius: 50%; }
+
+    .main { flex: 1; overflow-y: auto; }
+    #frame-content { padding: 2rem; min-height: 100%; }
+
+    .header {
+      background: var(--bg-secondary);
+      border-bottom: 1px solid var(--border);
+      padding: 0.5rem 1.5rem;
+      flex-shrink: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 1rem;
+      min-height: 42px;
+    }
+    .header .brand { justify-self: start; width: 100%; font-size: 0.75rem; line-height: 1; }
+    .header .status { grid-column: 2; line-height: 1; }
+    .header span {
+      font-size: 0.75rem;
+      color: var(--text-secondary);
+    }
+    .header .selected-text {
+      color: var(--accent);
+      font-weight: 500;
+    }
+
+    /* ===== TYPOGRAPHY ===== */
+    h2 { font-size: 1.5rem; font-weight: 600; margin-bottom: 0.5rem; }
+    h3 { font-size: 1.1rem; font-weight: 600; margin-bottom: 0.25rem; }
+    .subtitle { color: var(--text-secondary); margin-bottom: 1.5rem; }
+    .section { margin-bottom: 2rem; }
+    .label { font-size: 0.7rem; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.5rem; }
+
+    /* ===== OPTIONS (for A/B/C choices) ===== */
+    .options { display: flex; flex-direction: column; gap: 0.75rem; }
+    .option {
+      background: var(--bg-secondary);
+      border: 2px solid var(--border);
+      border-radius: 12px;
+      padding: 1rem 1.25rem;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      display: flex;
+      align-items: flex-start;
+      gap: 1rem;
+    }
+    .option:hover { border-color: var(--accent); }
+    .option.selected { background: var(--selected-bg); border-color: var(--selected-border); }
+    .option .letter {
+      background: var(--bg-tertiary);
+      color: var(--text-secondary);
+      width: 1.75rem; height: 1.75rem;
+      border-radius: 6px;
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 600; font-size: 0.85rem; flex-shrink: 0;
+    }
+    .option.selected .letter { background: var(--accent); color: white; }
+    .option .content { flex: 1; }
+    .option .content h3 { font-size: 0.95rem; margin-bottom: 0.15rem; }
+    .option .content p { color: var(--text-secondary); font-size: 0.85rem; margin: 0; }
+
+    /* ===== CARDS (for showing designs/mockups) ===== */
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; }
+    .card {
+      background: var(--bg-secondary);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .card:hover { border-color: var(--accent); transform: translateY(-2px); box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
+    .card.selected { border-color: var(--selected-border); border-width: 2px; }
+    .card-image { background: var(--bg-tertiary); aspect-ratio: 16/10; display: flex; align-items: center; justify-content: center; }
+    .card-body { padding: 1rem; }
+    .card-body h3 { margin-bottom: 0.25rem; }
+    .card-body p { color: var(--text-secondary); font-size: 0.85rem; }
+
+    /* ===== MOCKUP CONTAINER ===== */
+    .mockup {
+      background: var(--bg-secondary);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      margin-bottom: 1.5rem;
+    }
+    .mockup-header {
+      background: var(--bg-tertiary);
+      padding: 0.5rem 1rem;
+      font-size: 0.75rem;
+      color: var(--text-secondary);
+      border-bottom: 1px solid var(--border);
+    }
+    .mockup-body { padding: 1.5rem; }
+
+    /* ===== SPLIT VIEW (side-by-side comparison) ===== */
+    .split { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }
+    @media (max-width: 700px) { .split { grid-template-columns: 1fr; } }
+
+    /* ===== PROS/CONS ===== */
+    .pros-cons { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin: 1rem 0; }
+    .pros, .cons { background: var(--bg-secondary); border-radius: 8px; padding: 1rem; }
+    .pros h4 { color: var(--success); font-size: 0.85rem; margin-bottom: 0.5rem; }
+    .cons h4 { color: var(--error); font-size: 0.85rem; margin-bottom: 0.5rem; }
+    .pros ul, .cons ul { margin-left: 1.25rem; font-size: 0.85rem; color: var(--text-secondary); }
+    .pros li, .cons li { margin-bottom: 0.25rem; }
+
+    /* ===== PLACEHOLDER (for mockup areas) ===== */
+    .placeholder {
+      background: var(--bg-tertiary);
+      border: 2px dashed var(--border);
+      border-radius: 8px;
+      padding: 2rem;
+      text-align: center;
+      color: var(--text-tertiary);
+    }
+
+    /* ===== INLINE MOCKUP ELEMENTS ===== */
+    .mock-nav { background: var(--accent); color: white; padding: 0.75rem 1rem; display: flex; gap: 1.5rem; font-size: 0.9rem; }
+    .mock-sidebar { background: var(--bg-tertiary); padding: 1rem; min-width: 180px; }
+    .mock-content { padding: 1.5rem; flex: 1; }
+    .mock-button { background: var(--accent); color: white; border: none; padding: 0.5rem 1rem; border-radius: 6px; font-size: 0.85rem; }
+    .mock-input { background: var(--bg-primary); border: 1px solid var(--border); border-radius: 6px; padding: 0.5rem; width: 100%; }
+  </style>
+<style>body{height:auto;overflow:auto} .main{overflow:visible}</style>
+</head><body><div class="main"><div id="frame-content">
+<p class="label">Pi Studio UI 重构 · mockup 03 · 03-设计语言（强调色选定 C 墨靛） · 2026-09-28 · 配套 ../2026-09-28-ui-redesign-design.md</p>
+<h2>设计段 1 / 5：设计语言</h2>
+<p class="subtitle">上半部分是我提议的规范（中性色、字体、圆角、层级、状态），看看是否认同；下半部分需要你<b>挑一个强调色</b>。</p>
+
+<style>
+  .dl * { box-sizing:border-box; }
+  .dl { font-family:-apple-system,"PingFang SC",sans-serif; color:#2b2926; font-size:13px; }
+  .dl-panel { background:#faf8f4; border:1px solid #e9e4da; border-radius:12px; padding:20px 22px; margin-bottom:18px; }
+  .dl-h { font-size:12px; color:#8a8277; margin:0 0 10px; letter-spacing:.02em; }
+  .dl-sw { display:flex; gap:10px; flex-wrap:wrap; }
+  .dl-s { width:112px; }
+  .dl-s i { display:block; height:44px; border-radius:8px; border:1px solid rgba(0,0,0,.06); }
+  .dl-s b { display:block; font-size:12px; margin-top:6px; font-weight:500; }
+  .dl-s span { font-size:11px; color:#8a8277; font-family:ui-monospace,monospace; }
+  .dl-grid { display:grid; grid-template-columns:1fr 1fr; gap:22px; }
+  .serif { font-family:"Songti SC","Noto Serif SC","Source Han Serif SC",Georgia,serif; }
+  .mono { font-family:ui-monospace,"SF Mono",Menlo,monospace; }
+  .dl-type div { display:flex; align-items:baseline; gap:14px; padding:5px 0; border-bottom:1px solid #efeae1; }
+  .dl-type em { font-style:normal; font-size:11px; color:#9a9286; width:108px; flex-shrink:0; font-family:ui-monospace,monospace; }
+  .dl-row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:10px; }
+  .btn { height:32px; padding:0 14px; border-radius:9px; font-size:13px; display:inline-flex; align-items:center; gap:6px; border:1px solid transparent; }
+  .btn.ink { background:#2b2926; color:#fff; }
+  .btn.sec { background:#fff; border-color:#e2dccf; }
+  .btn.gh { color:#5f5a52; }
+  .btn.dg { color:#b4412f; background:#fbece8; }
+  .inp { height:32px; width:200px; border:1px solid #e2dccf; background:#fff; border-radius:9px; padding:0 10px; display:flex; align-items:center; color:#aaa194; }
+  .pill { display:inline-flex; align-items:center; gap:5px; font-size:12px; padding:2px 9px 2px 7px; border-radius:999px; }
+  .p-ok { background:#e9f1ea; color:#2f6b3f; } .p-run { background:#fbf1e1; color:#94621a; } .p-err { background:#fbece8; color:#a33a2a; } .p-draft { background:#eeeae2; color:#6d665c; }
+  .step { display:flex; align-items:center; gap:8px; font-size:12.5px; color:#6d665c; padding:6px 10px; border-radius:9px; }
+  .step:hover { background:#f1ece3; }
+  .ic { width:18px; height:18px; border-radius:50%; background:#e9f1ea; color:#2f6b3f; font-size:10px; display:inline-flex; align-items:center; justify-content:center; }
+  .ms { margin-left:auto; color:#b3aa9d; font-size:11.5px; font-family:ui-monospace,monospace; }
+  .card { background:#fff; border:1px solid #ebe5da; border-radius:14px; padding:12px 14px; }
+  .elev { display:flex; gap:14px; }
+  .elev > div { flex:1; height:70px; border-radius:14px; display:flex; align-items:center; justify-content:center; font-size:12px; color:#6d665c; }
+  .dl-note { font-size:12px; color:#8a8277; margin-top:8px; line-height:1.6; }
+
+  /* accent options */
+  .acc { display:flex; gap:18px; align-items:flex-start; }
+  .acc-kit { flex:1; background:#faf8f4; border:1px solid #e9e4da; border-radius:12px; padding:14px 16px; display:flex; flex-direction:column; gap:10px; }
+  .acc-top { display:flex; align-items:center; gap:8px; }
+  .logo { width:22px; height:22px; border-radius:50%; color:#fff; font-size:12px; display:inline-flex; align-items:center; justify-content:center; font-family:Georgia,serif; }
+  .comp { background:#fff; border:1px solid #e6e0d4; border-radius:16px; padding:10px 12px; display:flex; align-items:flex-end; gap:8px; }
+  .comp .ph { color:#aaa194; flex:1; }
+  .send { width:28px; height:28px; border-radius:9px; color:#fff; display:inline-flex; align-items:center; justify-content:center; }
+  .focus { height:32px; border-radius:9px; background:#fff; padding:0 10px; display:flex; align-items:center; }
+  .nav-on { padding:5px 8px; border-radius:7px; background:#e8e2d6; display:flex; align-items:center; gap:6px; }
+  .bar { width:3px; height:14px; border-radius:2px; }
+  .lnk { text-decoration:underline; text-underline-offset:3px; }
+</style>
+
+<div class="dl">
+
+  <div class="dl-panel">
+    <p class="dl-h">中性色：带一点暖调的纸色，不用纯灰</p>
+    <div class="dl-sw">
+      <div class="dl-s"><i style="background:#faf8f4"></i><b>画布</b><span>#FAF8F4</span></div>
+      <div class="dl-s"><i style="background:#f3efe7"></i><b>侧栏 / 次级面</b><span>#F3EFE7</span></div>
+      <div class="dl-s"><i style="background:#ffffff"></i><b>卡片 / 输入</b><span>#FFFFFF</span></div>
+      <div class="dl-s"><i style="background:#e8e2d6"></i><b>选中 / 悬停</b><span>#E8E2D6</span></div>
+      <div class="dl-s"><i style="background:#e2dccf"></i><b>边框</b><span>#E2DCCF</span></div>
+      <div class="dl-s"><i style="background:#8a8277"></i><b>次要文字</b><span>#8A8277</span></div>
+      <div class="dl-s"><i style="background:#2b2926"></i><b>正文 / 墨色按钮</b><span>#2B2926</span></div>
+    </div>
+    <p class="dl-note">选中态用"更深的纸色 + 文字加重"，不用彩色。主按钮用墨色而不是强调色，强调色只在少数几处出现（见下方），这样色彩不会失控。</p>
+  </div>
+
+  <div class="dl-grid">
+    <div class="dl-panel">
+      <p class="dl-h">字体：标题用衬线，界面用无衬线，机器信息用等宽</p>
+      <div class="dl-type">
+        <div><em>display 28/36</em><span class="serif" style="font-size:28px">下午好，Nathan</span></div>
+        <div><em>title 20/28</em><span class="serif" style="font-size:20px;font-weight:600">落地页诊断助手</span></div>
+        <div><em>heading 15/22</em><span style="font-size:15px;font-weight:600">工具与 MCP</span></div>
+        <div><em>body 14/24</em><span style="font-size:14px">访问增加了 20%，但转化率下降。</span></div>
+        <div><em>ui 13/20</em><span style="font-size:13px">界面控件、列表、表单</span></div>
+        <div><em>caption 12/18</em><span style="font-size:12px;color:#8a8277">上次保存 9/28 19:26</span></div>
+        <div><em>mono 12/18</em><span class="mono" style="font-size:12px">sample_metrics · 0.8s</span></div>
+      </div>
+      <p class="dl-note">衬线只用在"内容性"的大标题（问候语、页面标题、Agent 名称），不用在按钮、表单和导航上。字体都用系统字体，不打包 webfont：macOS 上是宋体-简，Windows 上回退到系统衬线。</p>
+    </div>
+
+    <div class="dl-panel">
+      <p class="dl-h">控件</p>
+      <div class="dl-row"><span class="btn ink">保存</span><span class="btn sec">取消</span><span class="btn gh">更多</span><span class="btn dg">删除</span></div>
+      <div class="dl-row"><span class="inp">搜索会话…</span></div>
+      <p class="dl-h" style="margin-top:14px">状态：图标 + 文字 + 低饱和底色，不只靠颜色</p>
+      <div class="dl-row"><span class="pill p-ok">✓ 就绪</span><span class="pill p-draft">✎ 草稿</span><span class="pill p-run">◔ 运行中</span><span class="pill p-err">! 失败</span></div>
+      <p class="dl-h" style="margin-top:14px">工具调用步骤（默认一行，悬停变底色，点击展开参数）</p>
+      <div class="step"><span class="ic">✓</span>调用 <span class="mono" style="color:#2b2926">sample_metrics</span>　range: 7d<span class="ms">0.8s ›</span></div>
+      <p class="dl-h" style="margin-top:14px">圆角：控件 9 · 卡片 14 · 输入框（composer） 16–18 · 浮层 14</p>
+    </div>
+  </div>
+
+  <div class="dl-panel">
+    <p class="dl-h">层级：默认只用边框分层；阴影只给 composer（输入框）和浮层</p>
+    <div class="elev">
+      <div style="background:#f3efe7">次级面（无边框）</div>
+      <div style="background:#fff;border:1px solid #ebe5da">卡片（1px 边框）</div>
+      <div style="background:#fff;border:1px solid #e6e0d4;box-shadow:0 2px 10px rgba(80,60,30,.07)">composer（轻阴影）</div>
+      <div style="background:#fff;border:1px solid #e6e0d4;box-shadow:0 12px 32px rgba(40,30,15,.16)">浮层 / 弹窗</div>
+    </div>
+  </div>
+
+  <h3 style="margin:26px 0 4px">请选择：强调色</h3>
+  <p class="subtitle" style="margin-bottom:12px">强调色只出现在五个地方：品牌标记、发送按钮、输入焦点环、链接、当前导航的细条。A 是 mockup 里用的陶土色，但它和 Claude.ai 太像；B、C 是有自己辨识度的替代色。</p>
+
+  <div class="options">
+    <div class="option" data-choice="terracotta" onclick="toggleSelect(this)">
+      <div class="letter">A</div>
+      <div class="content">
+        <h3>陶土 #C2603D</h3>
+        <p>最温暖，和纸色最搭；但会让人联想到 Claude。</p>
+        <div class="acc" style="margin-top:10px">
+          <div class="acc-kit">
+            <div class="acc-top"><span class="logo" style="background:#c2603d">π</span><span class="serif" style="font-weight:600;font-size:15px">Pi Studio</span><span class="nav-on" style="margin-left:auto"><span class="bar" style="background:#c2603d"></span>会话</span></div>
+            <div class="focus" style="border:1px solid #c2603d;box-shadow:0 0 0 3px rgba(194,96,61,.16)">输入框焦点</div>
+            <div class="comp"><span class="ph">回复落地页诊断助手… 查看 <span class="lnk" style="color:#c2603d">技能说明</span></span><span class="send" style="background:#c2603d">↑</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="option" data-choice="pine" onclick="toggleSelect(this)">
+      <div class="letter">B</div>
+      <div class="content">
+        <h3>松绿 #2F6B57</h3>
+        <p>沉稳，有"数据可信"的感觉，和纸色搭配像一本好的笔记本。缺点是和"成功"状态的绿色会有点靠近（需要把成功色调偏黄绿区分开）。</p>
+        <div class="acc" style="margin-top:10px">
+          <div class="acc-kit">
+            <div class="acc-top"><span class="logo" style="background:#2f6b57">π</span><span class="serif" style="font-weight:600;font-size:15px">Pi Studio</span><span class="nav-on" style="margin-left:auto"><span class="bar" style="background:#2f6b57"></span>会话</span></div>
+            <div class="focus" style="border:1px solid #2f6b57;box-shadow:0 0 0 3px rgba(47,107,87,.16)">输入框焦点</div>
+            <div class="comp"><span class="ph">回复落地页诊断助手… 查看 <span class="lnk" style="color:#2f6b57">技能说明</span></span><span class="send" style="background:#2f6b57">↑</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="option" data-choice="indigo" onclick="toggleSelect(this)">
+      <div class="letter">C</div>
+      <div class="content">
+        <h3>墨靛 #3D4F8C</h3>
+        <p>偏冷的深靛蓝，放在暖纸色上反差清楚，"专业软件"感最强；和所有状态色都不冲突。</p>
+        <div class="acc" style="margin-top:10px">
+          <div class="acc-kit">
+            <div class="acc-top"><span class="logo" style="background:#3d4f8c">π</span><span class="serif" style="font-weight:600;font-size:15px">Pi Studio</span><span class="nav-on" style="margin-left:auto"><span class="bar" style="background:#3d4f8c"></span>会话</span></div>
+            <div class="focus" style="border:1px solid #3d4f8c;box-shadow:0 0 0 3px rgba(61,79,140,.16)">输入框焦点</div>
+            <div class="comp"><span class="ph">回复落地页诊断助手… 查看 <span class="lnk" style="color:#3d4f8c">技能说明</span></span><span class="send" style="background:#3d4f8c">↑</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+</div></div></body></html>

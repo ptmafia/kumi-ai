@@ -225,6 +225,11 @@ export default function Conversations({
           ...t,
           [d.callId]: { ...d, status: d.isError ? "error" : "done" },
         }));
+      // 工具产出的资产不在消息正文里（detectArtifact 只认正文），所以必须靠这条
+      // 事件把它接进来：刷新后 data.resources 里才有内容，下面的卡片才能预览。
+      // 后端一直在发这个事件，此前前端完全没有消费它——用户只看得到一张折叠的
+      // create_artifact 工具卡片，根本不知道产出了什么。
+      if (e.type === "artifact_created") void refresh();
       if (e.type === "approval_required")
         setPending((p) =>
           p.some((x) => x.actionId === d.actionId) ? p : [...p, d],
@@ -846,6 +851,26 @@ export default function Conversations({
                       </MessageScrollerItem>
                     ) : null,
                   )}
+                  {sessionArtifacts.map((r: any) => (
+                    <MessageScrollerItem key={r.id}>
+                      <button
+                        type="button"
+                        className="artifact-card"
+                        onClick={() =>
+                          setOpenArtifact({
+                            title: r.name,
+                            content: r.data.content,
+                          })
+                        }
+                      >
+                        <FileCode size={16} />
+                        <span className="artifact-card-title">{r.name}</span>
+                        <span className="artifact-card-meta">
+                          HTML · {Math.ceil(r.data.content.length / 1024)} KB
+                        </span>
+                      </button>
+                    </MessageScrollerItem>
+                  ))}
                   {Object.values(activeTools)
                     .filter((t: any) => t.status === "running")
                     .map((t: any) => (
@@ -1157,7 +1182,7 @@ export default function Conversations({
         open={saving}
         onClose={() => setSaving(false)}
         title="保存到资产库"
-        description="留存这份产出，之后可以在「连接与资源 → 资产」里找到它。"
+        description="留存这份产出，之后可以在「资产库」里找到它。"
       >
         <div className="form-section">
           {sessionArtifacts.length > 0 && (

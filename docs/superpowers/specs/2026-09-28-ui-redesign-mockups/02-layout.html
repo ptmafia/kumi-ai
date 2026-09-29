@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>02-整体骨架（选定 A） · Pi Studio UI 重构 mockup</title>
+<style>
+    /*
+     * BRAINSTORM COMPANION FRAME TEMPLATE
+     *
+     * This template provides a consistent frame with:
+     * - OS-aware light/dark theming
+     * - Header branding and connection status
+     * - Scrollable main content area
+     * - CSS helpers for common UI patterns
+     *
+     * Content is injected via placeholder comment in #frame-content.
+     */
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; overflow: hidden; }
+
+    /* ===== THEME VARIABLES ===== */
+    :root {
+      --bg-primary: #f5f5f7;
+      --bg-secondary: #ffffff;
+      --bg-tertiary: #e5e5e7;
+      --border: #d1d1d6;
+      --text-primary: #1d1d1f;
+      --text-secondary: #86868b;
+      --text-tertiary: #aeaeb2;
+      --accent: #0071e3;
+      --accent-hover: #0077ed;
+      --success: #34c759;
+      --warning: #ff9f0a;
+      --error: #ff3b30;
+      --selected-bg: #e8f4fd;
+      --selected-border: #0071e3;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg-primary: #1d1d1f;
+        --bg-secondary: #2d2d2f;
+        --bg-tertiary: #3d3d3f;
+        --border: #424245;
+        --text-primary: #f5f5f7;
+        --text-secondary: #86868b;
+        --text-tertiary: #636366;
+        --accent: #0a84ff;
+        --accent-hover: #409cff;
+        --selected-bg: rgba(10, 132, 255, 0.15);
+        --selected-border: #0a84ff;
+      }
+    }
+
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--bg-primary);
+      color: var(--text-primary);
+      display: flex;
+      flex-direction: column;
+      line-height: 1.5;
+    }
+
+    /* ===== FRAME STRUCTURE ===== */
+    .brand { display: flex; align-items: center; min-width: 0; overflow: hidden; color: var(--text-secondary); line-height: 1; }
+    .brand a { color: inherit; text-decoration: none; display: flex; align-items: center; gap: 0.5rem; min-width: 0; max-width: 100%; line-height: 1; }
+    .brand-copy { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1; transform: translateY(-1px); }
+    .brand-logo { display: block; height: 1em; width: auto; max-width: 180px; flex-shrink: 0; filter: invert(1); }
+    @media (prefers-color-scheme: dark) {
+      .brand-logo { filter: none; }
+    }
+    .status { font-size: 0.7rem; color: var(--status-color, var(--success)); display: flex; align-items: center; gap: 0.4rem; justify-self: end; white-space: nowrap; line-height: 1; }
+    .status::before { content: ''; width: 6px; height: 6px; background: var(--status-color, var(--success)); border-radius: 50%; }
+
+    .main { flex: 1; overflow-y: auto; }
+    #frame-content { padding: 2rem; min-height: 100%; }
+
+    .header {
+      background: var(--bg-secondary);
+      border-bottom: 1px solid var(--border);
+      padding: 0.5rem 1.5rem;
+      flex-shrink: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 1rem;
+      min-height: 42px;
+    }
+    .header .brand { justify-self: start; width: 100%; font-size: 0.75rem; line-height: 1; }
+    .header .status { grid-column: 2; line-height: 1; }
+    .header span {
+      font-size: 0.75rem;
+      color: var(--text-secondary);
+    }
+    .header .selected-text {
+      color: var(--accent);
+      font-weight: 500;
+    }
+
+    /* ===== TYPOGRAPHY ===== */
+    h2 { font-size: 1.5rem; font-weight: 600; margin-bottom: 0.5rem; }
+    h3 { font-size: 1.1rem; font-weight: 600; margin-bottom: 0.25rem; }
+    .subtitle { color: var(--text-secondary); margin-bottom: 1.5rem; }
+    .section { margin-bottom: 2rem; }
+    .label { font-size: 0.7rem; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.5rem; }
+
+    /* ===== OPTIONS (for A/B/C choices) ===== */
+    .options { display: flex; flex-direction: column; gap: 0.75rem; }
+    .option {
+      background: var(--bg-secondary);
+      border: 2px solid var(--border);
+      border-radius: 12px;
+      padding: 1rem 1.25rem;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      display: flex;
+      align-items: flex-start;
+      gap: 1rem;
+    }
+    .option:hover { border-color: var(--accent); }
+    .option.selected { background: var(--selected-bg); border-color: var(--selected-border); }
+    .option .letter {
+      background: var(--bg-tertiary);
+      color: var(--text-secondary);
+      width: 1.75rem; height: 1.75rem;
+      border-radius: 6px;
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 600; font-size: 0.85rem; flex-shrink: 0;
+    }
+    .option.selected .letter { background: var(--accent); color: white; }
+    .option .content { flex: 1; }
+    .option .content h3 { font-size: 0.95rem; margin-bottom: 0.15rem; }
+    .option .content p { color: var(--text-secondary); font-size: 0.85rem; margin: 0; }
+
+    /* ===== CARDS (for showing designs/mockups) ===== */
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; }
+    .card {
+      background: var(--bg-secondary);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .card:hover { border-color: var(--accent); transform: translateY(-2px); box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
+    .card.selected { border-color: var(--selected-border); border-width: 2px; }
+    .card-image { background: var(--bg-tertiary); aspect-ratio: 16/10; display: flex; align-items: center; justify-content: center; }
+    .card-body { padding: 1rem; }
+    .card-body h3 { margin-bottom: 0.25rem; }
+    .card-body p { color: var(--text-secondary); font-size: 0.85rem; }
+
+    /* ===== MOCKUP CONTAINER ===== */
+    .mockup {
+      background: var(--bg-secondary);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      margin-bottom: 1.5rem;
+    }
+    .mockup-header {
+      background: var(--bg-tertiary);
+      padding: 0.5rem 1rem;
+      font-size: 0.75rem;
+      color: var(--text-secondary);
+      border-bottom: 1px solid var(--border);
+    }
+    .mockup-body { padding: 1.5rem; }
+
+    /* ===== SPLIT VIEW (side-by-side comparison) ===== */
+    .split { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }
+    @media (max-width: 700px) { .split { grid-template-columns: 1fr; } }
+
+    /* ===== PROS/CONS ===== */
+    .pros-cons { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin: 1rem 0; }
+    .pros, .cons { background: var(--bg-secondary); border-radius: 8px; padding: 1rem; }
+    .pros h4 { color: var(--success); font-size: 0.85rem; margin-bottom: 0.5rem; }
+    .cons h4 { color: var(--error); font-size: 0.85rem; margin-bottom: 0.5rem; }
+    .pros ul, .cons ul { margin-left: 1.25rem; font-size: 0.85rem; color: var(--text-secondary); }
+    .pros li, .cons li { margin-bottom: 0.25rem; }
+
+    /* ===== PLACEHOLDER (for mockup areas) ===== */
+    .placeholder {
+      background: var(--bg-tertiary);
+      border: 2px dashed var(--border);
+      border-radius: 8px;
+      padding: 2rem;
+      text-align: center;
+      color: var(--text-tertiary);
+    }
+
+    /* ===== INLINE MOCKUP ELEMENTS ===== */
+    .mock-nav { background: var(--accent); color: white; padding: 0.75rem 1rem; display: flex; gap: 1.5rem; font-size: 0.9rem; }
+    .mock-sidebar { background: var(--bg-tertiary); padding: 1rem; min-width: 180px; }
+    .mock-content { padding: 1.5rem; flex: 1; }
+    .mock-button { background: var(--accent); color: white; border: none; padding: 0.5rem 1rem; border-radius: 6px; font-size: 0.85rem; }
+    .mock-input { background: var(--bg-primary); border: 1px solid var(--border); border-radius: 6px; padding: 0.5rem; width: 100%; }
+  </style>
+<style>body{height:auto;overflow:auto} .main{overflow:visible}</style>
+</head><body><div class="main"><div id="frame-content">
+<p class="label">Pi Studio UI 重构 · mockup 02 · 02-整体骨架（选定 A） · 2026-09-28 · 配套 ../2026-09-28-ui-redesign-design.md</p>
+<h2>整体骨架：两类用户怎么共用一个产品？</h2>
+<p class="subtitle">视觉已定为 B（温润对话），下面都用它的色调画线框。这一步只看<b>结构</b>：侧栏放什么、首页是什么、构建者去哪儿。现在的问题是"应用侧栏 + 会话列表 + 对话区"三栏把对话挤窄了，而且没有区分"使用"和"构建"。</p>
+
+<style>
+  .lo * { box-sizing:border-box; }
+  .lo { font-family:-apple-system,"PingFang SC",sans-serif; font-size:12px; color:#2b2926; }
+  .lo-frame { display:flex; height:380px; border:1px solid #e9e4da; border-radius:10px; overflow:hidden; background:#faf8f4; }
+  .lo-side { width:190px; flex-shrink:0; background:#f3efe7; padding:10px 8px; display:flex; flex-direction:column; gap:2px; }
+  .lo-main { flex:1; display:flex; flex-direction:column; min-width:0; }
+  .lo-brand { font-family:"Songti SC","Noto Serif SC",Georgia,serif; font-weight:600; font-size:14px; padding:2px 6px 8px; display:flex; gap:6px; align-items:center; }
+  .lo-logo { width:18px; height:18px; border-radius:50%; background:#c96442; color:#fff; font-size:10px; display:inline-flex; align-items:center; justify-content:center; }
+  .lo-new { background:#fff; border:1px solid #e6e0d4; border-radius:9px; padding:6px 8px; margin-bottom:6px; }
+  .lo-i { padding:5px 7px; border-radius:7px; color:#5f5a52; display:flex; align-items:center; gap:6px; }
+  .lo-i.on { background:#e8e2d6; color:#2b2926; }
+  .lo-lab { font-size:10.5px; color:#9a9286; padding:8px 7px 3px; }
+  .lo-foot { margin-top:auto; border-top:1px solid #e6e0d4; padding-top:8px; display:flex; flex-direction:column; gap:2px; }
+  .lo-ws { display:flex; align-items:center; gap:6px; padding:5px 7px; }
+  .lo-av { width:18px; height:18px; border-radius:50%; background:#d9cfbf; font-size:10px; display:inline-flex; align-items:center; justify-content:center; }
+  .lo-greet { font-family:"Songti SC","Noto Serif SC",Georgia,serif; font-size:20px; text-align:center; margin-top:62px; }
+  .lo-comp { width:74%; margin:14px auto 0; background:#fff; border:1px solid #e6e0d4; border-radius:14px; padding:10px 12px; box-shadow:0 2px 8px rgba(80,60,30,.05); }
+  .lo-ph { color:#aaa194; height:30px; }
+  .lo-pick { display:inline-block; font-size:11px; border:1px solid #e6e0d4; border-radius:999px; padding:1px 8px; color:#6d665c; margin-right:4px; }
+  .lo-sugg { width:74%; margin:10px auto 0; display:flex; gap:6px; flex-wrap:wrap; }
+  .lo-sugg span { font-size:11px; background:#f1ece3; border-radius:8px; padding:4px 8px; color:#5f5a52; }
+  .lo-note { font-size:11px; color:#9a9286; }
+  .lo-seg { display:flex; background:#e8e2d6; border-radius:8px; padding:2px; margin-bottom:8px; }
+  .lo-seg span { flex:1; text-align:center; padding:4px 0; border-radius:6px; color:#6d665c; }
+  .lo-seg span.on { background:#fff; color:#2b2926; box-shadow:0 1px 2px rgba(0,0,0,.06); }
+  .lo-head { padding:14px 18px 6px; display:flex; align-items:center; }
+  .lo-h { font-family:"Songti SC","Noto Serif SC",Georgia,serif; font-size:16px; font-weight:600; }
+  .lo-btn { margin-left:auto; background:#2b2926; color:#fff; border-radius:8px; padding:4px 10px; font-size:11px; }
+  .lo-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; padding:8px 18px; }
+  .lo-card { background:#fff; border:1px solid #ebe5da; border-radius:10px; padding:10px; height:92px; display:flex; flex-direction:column; gap:4px; }
+  .lo-card b { font-size:12.5px; }
+  .lo-card .lo-note { margin-top:auto; }
+  .lo-row { display:flex; align-items:center; gap:8px; padding:8px 18px; border-bottom:1px solid #efeae1; }
+  .lo-pair { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .lo-pair .lo-side { width:150px; }
+  .lo-cap { font-size:11px; color:#8a8277; margin:6px 0 2px; }
+</style>
+
+<div class="options lo">
+
+  <div class="option" data-choice="A" onclick="toggleSelect(this)">
+    <div class="letter">A</div>
+    <div class="content">
+      <h3>一个外壳，会话优先（推荐）</h3>
+      <p>跟 Claude.ai 一样只有一条侧栏：上面是「新对话」和几个构建入口，中间大块是最近会话，最下面是工作空间和个人设置。首页就是一个选 Agent 的输入框。业务用户几乎不用离开会话；构建者从同一条侧栏进入 Agent 和连接页面，打开后替换右侧主区。三栏变两栏，对话区宽度多出约 260px。</p>
+      <div class="lo-frame" style="margin-top:10px">
+        <div class="lo-side">
+          <div class="lo-brand"><span class="lo-logo">π</span>Pi Studio</div>
+          <div class="lo-new">＋ 新对话　　　　　<span class="lo-note">⌘N</span></div>
+          <div class="lo-i">◇ Agent</div>
+          <div class="lo-i">⌁ 连接与能力</div>
+          <div class="lo-i">▢ 资产库</div>
+          <div class="lo-lab">今天</div>
+          <div class="lo-i on">落地页转化漏斗诊断</div>
+          <div class="lo-i">Q3 投放复盘</div>
+          <div class="lo-lab">本周</div>
+          <div class="lo-i">竞品落地页对比</div>
+          <div class="lo-foot">
+            <div class="lo-ws"><span class="lo-av">M</span>Martech 工作空间 ⌄</div>
+            <div class="lo-ws"><span class="lo-av">N</span>Nathan <span class="lo-note" style="margin-left:auto">⚙</span></div>
+          </div>
+        </div>
+        <div class="lo-main">
+          <div class="lo-greet">下午好，Nathan</div>
+          <div class="lo-comp"><div class="lo-ph">今天想让 Agent 帮你做什么？</div><span class="lo-pick">◈ 落地页诊断助手 ⌄</span><span class="lo-pick">GPT-5</span></div>
+          <div class="lo-sugg"><span>诊断本周落地页转化</span><span>对比两个投放渠道</span><span>生成周报</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="option" data-choice="B" onclick="toggleSelect(this)">
+    <div class="letter">B</div>
+    <div class="content">
+      <h3>「对话 / 构建」两种模式</h3>
+      <p>侧栏顶部有一个切换开关。对话模式下侧栏就是会话列表；构建模式下换成完整的控制台导航（Agent、工具、MCP、Skills、记忆、资产、设置）。两类用户的心智分得最清楚，但同一个人在两种模式间来回切换，会觉得是两个产品。</p>
+      <div class="lo-pair" style="margin-top:10px">
+        <div>
+          <div class="lo-cap">对话模式</div>
+          <div class="lo-frame">
+            <div class="lo-side">
+              <div class="lo-seg"><span class="on">对话</span><span>构建</span></div>
+              <div class="lo-new">＋ 新对话</div>
+              <div class="lo-lab">今天</div>
+              <div class="lo-i on">落地页转化漏斗诊断</div>
+              <div class="lo-i">Q3 投放复盘</div>
+              <div class="lo-lab">本周</div>
+              <div class="lo-i">竞品落地页对比</div>
+            </div>
+            <div class="lo-main"><div class="lo-greet" style="font-size:16px">下午好，Nathan</div><div class="lo-comp" style="width:84%"><div class="lo-ph">…</div></div></div>
+          </div>
+        </div>
+        <div>
+          <div class="lo-cap">构建模式</div>
+          <div class="lo-frame">
+            <div class="lo-side">
+              <div class="lo-seg"><span>对话</span><span class="on">构建</span></div>
+              <div class="lo-i on">◇ Agent</div>
+              <div class="lo-i">⚒ 工具</div>
+              <div class="lo-i">⌁ MCP</div>
+              <div class="lo-i">☰ Skills</div>
+              <div class="lo-i">◎ 记忆</div>
+              <div class="lo-i">▢ 资产</div>
+              <div class="lo-i">⚙ 设置</div>
+            </div>
+            <div class="lo-main">
+              <div class="lo-head"><span class="lo-h">Agent</span><span class="lo-btn">新建</span></div>
+              <div class="lo-row">◈ 落地页诊断助手 <span class="lo-note" style="margin-left:auto">就绪</span></div>
+              <div class="lo-row">◈ 周报生成器 <span class="lo-note" style="margin-left:auto">草稿</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="option" data-choice="C" onclick="toggleSelect(this)">
+    <div class="letter">C</div>
+    <div class="content">
+      <h3>Agent 目录作为首页</h3>
+      <p>类似 ChatGPT 的 GPTs 页面：一进来先看到工作空间里的 Agent 卡片，点一张就开始和它对话，卡片上也有「编辑」。适合 Agent 很多、业务用户需要先"挑一个助手"的场景。缺点是每次都要多点一步才能开始干活；Agent 少的时候首页显得空。</p>
+      <div class="lo-frame" style="margin-top:10px">
+        <div class="lo-side">
+          <div class="lo-brand"><span class="lo-logo">π</span>Pi Studio</div>
+          <div class="lo-i on">◇ 全部 Agent</div>
+          <div class="lo-i">⌁ 连接与能力</div>
+          <div class="lo-i">▢ 资产库</div>
+          <div class="lo-lab">最近会话</div>
+          <div class="lo-i">落地页转化漏斗诊断</div>
+          <div class="lo-i">Q3 投放复盘</div>
+          <div class="lo-foot"><div class="lo-ws"><span class="lo-av">M</span>Martech ⌄</div></div>
+        </div>
+        <div class="lo-main">
+          <div class="lo-head"><span class="lo-h">你的 Agent</span><span class="lo-btn">＋ 新建 Agent</span></div>
+          <div class="lo-grid">
+            <div class="lo-card"><b>◈ 落地页诊断助手</b><span class="lo-note">分析转化漏斗与流量质量</span><span class="lo-note">开始对话 · 编辑</span></div>
+            <div class="lo-card"><b>◈ 周报生成器</b><span class="lo-note">汇总本周投放数据</span><span class="lo-note">开始对话 · 编辑</span></div>
+            <div class="lo-card"><b>◈ 竞品观察员</b><span class="lo-note">跟踪竞品页面变化</span><span class="lo-note">开始对话 · 编辑</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+</div></div></body></html>

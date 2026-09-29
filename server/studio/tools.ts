@@ -424,12 +424,53 @@ const updateMemoryParams = Type.Object({
 const forgetMemoryParams = Type.Object({ id: Type.String() });
 
 const createArtifactParams = Type.Object({
-  title: Type.String({ maxLength: 80 }),
+  // 开头分段与一次性调用必填；追加分段不需要（草稿里已经记着），所以 schema 上是
+  // 可选，由 execute 在"没有 draftId"时运行时强制。
+  title: Type.Optional(Type.String({ maxLength: 80 })),
   // 上限与 server/store.ts 的 artifactSchema 保持一致（1MB）。resources.data 随
   // bootstrap 全量下发，超大正文会拖垮首屏——这是设计文档里已固化的判断。
   content: Type.String({ maxLength: 1_000_000 }),
   description: Type.Optional(Type.String({ maxLength: 500 })),
+  // 分段写入：上一次调用返回的草稿 id。省略表示这是一次全新的写入。
+  draftId: Type.Optional(Type.String({ maxLength: 64 })),
+  // true = 后面还有内容，本次只暂存不落库；省略/false = 写完了，落库。
+  more: Type.Optional(Type.Boolean()),
 });
+
+/**
+ * 分段写入的草稿暂存区。
+ *
+ * ## 为什么需要分段
+ *
+ * 一次 tool call 的参数必须在模型的**一次输出**里生成完，受 max_tokens 限制。
+ * 一份完整的 HTML 看板动辄几万 token，会在中间被截断——而截断后的字符串仍然是
+ * 合法字符串，`maxLength` 和 `LOOKS_LIKE_DOCUMENT` 都拦不住它（开头的
+ * `<!doctype html>` 还在），于是半成品被当成正式资产落库。这不是假想：资产库里
+ * 真的留下过两条不完整的页面，模型自己也是事后看到输出才发现的。
+ *
+ * 语义照搬文件操作：写若干段，最后一段才"关闭文件"落库。
+ *
+ * ## 为什么放内存而不是建表
+ *
+ * 草稿是一次运行内的临时状态，落进 resources 表会随 bootstrap 全量下发给前端，
+ * 也会出现在资产库列表里——那正是这次要消灭的东西。进程重启丢掉草稿是可接受的：
+ * 模型重写一遍即可，而半成品永远不会变成用户看得见的资产。
+ */
+type ArtifactDraft = {
+  title: string;
+  description: string;
+  chunks: string[];
+  size: number;
+  createdAt: number;
+};
+const artifactDrafts = new Map<string, ArtifactDraft>();
+/** 草稿存活上限。超过这个时间没收尾的，视为那次运行已经放弃了。 */
+const ARTIFACT_DRAFT_TTL_MS = 30 * 60 * 1000;
+
+function sweepArtifactDrafts(now: number) {
+  for (const [k, d] of artifactDrafts)
+    if (now - d.createdAt > ARTIFACT_DRAFT_TTL_MS) artifactDrafts.delete(k);
+}
 
 /** 与前端 src/lib/artifact.ts 的 LOOKS_LIKE_DOCUMENT 同一条判据，两边必须一致：
  * 前端靠它从回复正文里认出 artifact，这里靠它挡住"把一段普通文字当成页面存进
@@ -824,7 +865,14 @@ export async function compileTools(
         "把一份完整的 HTML 页面保存为资产，用户可以在资产库里预览、下载和长期保管。" +
         "只在用户明确要一个可查看的成品页面时调用，比如图表、报表、看板、交互演示。" +
         "用户只是让你解释 HTML、给一段代码片段、或者讨论页面该怎么写时，" +
-        "直接在回复里用代码块作答，不要调用本工具——那会在资产库里留下一条他没要的记录。",
+        "直接在回复里用代码块作答，不要调用本工具——那会在资产库里留下一条他没要的记录。" +
+        "\n\n【分段写入】页面较长时不要硬塞进一次调用——你的单次输出有长度上限，" +
+        "写到一半会被截断。改成像写文件一样分几次写：" +
+        "第一次传 title 和第一段 content 并设 more:true，会返回 draftId；" +
+        "之后每次传这个 draftId 和下一段 content 并设 more:true；" +
+        "最后一段省略 more（或设 false），这时才会拼接落库。" +
+        "只有最后一次调用会产生资产，中途不会留下半成品。" +
+        "拿不准长度时就分段写，代价只是多几次调用。",
       parameters: createArtifactParams,
       executionMode: "sequential",
       async execute(
@@ -838,21 +886,85 @@ export async function compileTools(
         // 与记忆写工具同一套权限判定：API Key 上下文在解析时已裁定，cookie 会话
         // 必须重新查 memberships——运行期间被撤权必须能被感知到。
         await check(toolContext, context);
-        const content = params.content.trim();
+        const at = now();
+        sweepArtifactDrafts(at);
+
+        // 分段写入的内容【不能逐段 trim】：中间片段的首尾空白可能正好是标签之间
+        // 的分隔。只在最终拼接完之后 trim 一次。
+        const piece = params.content;
+
+        let draft: ArtifactDraft;
+        if (params.draftId) {
+          const found = artifactDrafts.get(params.draftId);
+          // 文案要给出可执行的下一步。模型最可能的出错方式是沿用上一次运行的
+          // draftId，或者干脆编一个——这时告诉它"重新从第一段开始写"，比报一句
+          // 技术错误有用得多。
+          if (!found)
+            fail(
+              400,
+              `找不到草稿 ${params.draftId}（可能已经收尾、已过期，或者这个 id 不是本次写入返回的）。` +
+                "请不带 draftId 重新从第一段开始写。",
+            );
+          draft = found;
+          draft.chunks.push(piece);
+          draft.size += piece.length;
+        } else {
+          if (!params.title || !params.title.trim())
+            fail(400, "新建资产必须给 title（只有追加分段才可以省略）。");
+          draft = {
+            title: params.title!.trim(),
+            description: params.description || "",
+            chunks: [piece],
+            size: piece.length,
+            createdAt: at,
+          };
+        }
+
+        // 与 artifactSchema 的 1MB 上限对齐。分段写入绕开了单次参数的长度限制，
+        // 所以累计长度必须在这里自己守住，否则最后落库时才被 zod 拒掉，前面几段
+        // 的生成全部白费。
+        if (draft.size > 1_000_000) {
+          if (params.draftId) artifactDrafts.delete(params.draftId);
+          fail(
+            400,
+            "累计内容已超过 1MB 上限，草稿已丢弃。请精简页面结构后重新写入。",
+          );
+        }
+
+        if (params.more) {
+          const did = params.draftId || id("draft");
+          artifactDrafts.set(did, draft);
+          // 回给模型的信息要足以让它继续：draftId 用于追加，size 让它自己感知
+          // 还能写多少。
+          return textResult({
+            draftId: did,
+            buffered: draft.size,
+            done: false,
+            hint: "继续用同一个 draftId 追加；最后一段把 more 省略或设为 false。",
+          });
+        }
+
+        const content = draft.chunks.join("").trim();
         // 用 fail() 抛出而不是返回一个带错误标记的结果：AgentToolResult 这个接口
         // 本身没有 isError 字段（已核对 pi-agent-core 的 types.d.ts:317），框架就是
         // 靠捕获异常把失败转成模型能看见的错误结果的。文案要写清"为什么被拒、正确
         // 做法是什么"，模型据此自我纠正的成功率比一句干巴巴的技术错误高得多。
-        if (!LOOKS_LIKE_DOCUMENT.test(content))
+        //
+        // 校验的对象是【拼接后的最终内容】，不是每一个片段：中间片段本来就不含
+        // <html>/<body>，逐段校验会把正常的分段写入全部拦下。
+        if (!LOOKS_LIKE_DOCUMENT.test(content)) {
+          if (params.draftId) artifactDrafts.delete(params.draftId);
           fail(
             400,
             "内容不像一份完整的 HTML 文档（需要含 <!doctype html>、<html> 或 <body>）。" +
               "资产库放的是能直接打开的成品页面；片段和说明请直接写在回复里。",
           );
-        const a = (await addResource(toolContext.ctx, "artifact", params.title, {
+        }
+        if (params.draftId) artifactDrafts.delete(params.draftId);
+        const a = (await addResource(toolContext.ctx, "artifact", draft.title, {
           format: "html",
           content,
-          description: params.description || "",
+          description: draft.description,
           agentId: toolContext.agentId,
           sessionId: toolContext.sessionId,
         }));

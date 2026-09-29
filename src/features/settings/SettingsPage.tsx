@@ -6,8 +6,11 @@ import { go, replaceRoute } from "@/app/useRoute";
 import { PermissionNote } from "@/components/PermissionNote";
 import { cn } from "@/lib/utils";
 import { ApiKeysPage } from "./apiKeys/ApiKeysPage";
+import { AuditPage } from "./audit/AuditPage";
+import { DataPage } from "./DataPage";
 import { MembersPage } from "./members/MembersPage";
 import { ProvidersPage } from "./providers/ProvidersPage";
+import { SandboxPage } from "./SandboxPage";
 import { SETTINGS_LABEL, resolveSettingsTab, visibleSettingsTabs } from "./nav";
 
 /**
@@ -53,9 +56,12 @@ export function SettingsPage({ tab, data, refresh }: { tab: SettingsTab; data: B
           <MembersPage data={data} />
         ) : shown === "api-keys" ? (
           <ApiKeysPage data={data} />
+        ) : shown === "sandbox" ? (
+          <SandboxPage data={data} refresh={refresh} />
+        ) : shown === "audit" ? (
+          <AuditPage data={data} />
         ) : (
-          // 过渡（裁定 M3-19）：脚本执行、操作审计、数据与存储在 Task 10 接入
-          <p className="mx-8 mt-6 mb-0 text-ui text-ink-3">这个子页在后续 Task 接入。</p>
+          <DataPage data={data} />
         )}
       </div>
     </div>

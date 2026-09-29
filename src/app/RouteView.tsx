@@ -6,6 +6,7 @@ import Conversations from "@/components/Conversations";
 import Settings from "@/components/Settings";
 import { Artifacts, Connections, Memories, Skills } from "@/components/Resources";
 import { ConversationPage } from "@/features/conversation/ConversationPage";
+import { HomePage } from "@/features/home/HomePage";
 import { legacyNavigate } from "./useRoute";
 import type { Route } from "./routes";
 
@@ -38,6 +39,7 @@ export function RouteView({
   const common = { data, refresh, navigate: legacyNavigate };
   switch (route.name) {
     case "home":
+      return <HomePage key={ws} data={data} agentId={route.agentId} refresh={refresh} />;
     case "sessions":
       return legacy(<Conversations key={ws} {...common} sessionId="" run={start} />);
     case "chat":

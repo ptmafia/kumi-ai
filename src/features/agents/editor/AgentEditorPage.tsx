@@ -16,6 +16,7 @@ import { BasicSection, PromptSection } from "./BasicSections";
 import { ApprovalSection, CapabilitySection, SubAgentSection } from "./CapabilitySections";
 import { useOverwriteConfirm } from "./EditorDialogs";
 import { EditorHeader } from "./EditorHeader";
+import { HistoryDrawer } from "./HistoryDrawer";
 import { MemorySection, RuntimeSection } from "./RuntimeSections";
 import { SectionNav } from "./SectionNav";
 import { UnsavedBar } from "./UnsavedBar";
@@ -62,6 +63,7 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
   blockingRef.current = blocking;
   const [pendingLeave, setPendingLeave] = useState<(() => void) | null>(null);
   const [discarding, setDiscarding] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   useEffect(() => setLeaveGuard({ isBlocking: () => blockingRef.current, ask: (leave) => setPendingLeave(() => leave) }), []);
   useEffect(() => {
     if (!blocking) return;
@@ -175,6 +177,7 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
         onBack={() => go({ name: "agents" })}
         onToggleStatus={() => form.set("status", d.status === "ready" ? "draft" : "ready")}
         onSave={() => void saveAgent()}
+        onHistory={original ? () => setHistoryOpen(true) : undefined}
         onCopy={original ? () => void actions.copy(original) : undefined}
         copyLabel={form.dirty ? "复制已保存的配置" : "复制"}
         onDelete={original ? () => actions.askDelete(original) : undefined}
@@ -209,6 +212,25 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
       </div>
       {overwrite.dialog}
       {actions.dialogs}
+      {original && (
+        <HistoryDrawer
+          open={historyOpen}
+          onClose={() => setHistoryOpen(false)}
+          agent={original}
+          resources={data.resources}
+          canEdit={canEdit}
+          dirty={blocking}
+          onRolledBack={(rolled) => {
+            // 确认框已经说明会放弃未保存的更改：以回滚结果为准重置表单
+            form.resetTo(rolled);
+            void refresh().catch(() => {});
+          }}
+          onLoad={(draft, version) => {
+            form.replaceDraft(draft);
+            toast.info(`已载入 v${version}，检查后点「保存」才会生效`);
+          }}
+        />
+      )}
       <ConfirmDialog
         open={!!pendingLeave}
         onClose={() => setPendingLeave(null)}

@@ -58,7 +58,7 @@ export function SessionsPage({ data, refresh }: { data: Bootstrap; refresh: () =
             {list.map((s) => {
               const b = sessionBadges(s, data.runs);
               return (
-                <li key={s.id} className="group flex items-center gap-2 border-b border-divider px-4 py-2.5 last:border-0 hover:bg-hover">
+                <li key={s.id} className="flex items-center gap-2 border-b border-divider px-4 py-2.5 last:border-0 hover:bg-hover">
                   <button type="button" onClick={() => go({ name: "chat", sessionId: s.id })} className="flex min-w-0 flex-1 items-center gap-3 text-left outline-none focus-visible:shadow-focus">
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-1.5">

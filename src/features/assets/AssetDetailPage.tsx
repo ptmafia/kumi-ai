@@ -119,7 +119,7 @@ export function AssetDetailPage({ assetId, data, refresh }: { assetId: string; d
         />
         {old && (
           <p role="status" className="m-0 flex items-center gap-2 text-caption text-ink-2">
-            正在查看 v{old.version}（存档于 {formatTime(old.createdAt)}）的内容，旧版本只能查看。
+            正在查看 <span className="font-mono">v{old.version}</span>（存档于 {formatTime(old.createdAt)}）的内容，旧版本只能查看。
             <Button variant="link" size="sm" onClick={() => setPicked("current")}>
               回到当前版本
             </Button>

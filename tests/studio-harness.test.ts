@@ -147,6 +147,7 @@ async function makeAgent(
     reasoningLevel: "off",
     temperature: 0.3,
     starters: [],
+    promptTemplates: [],
     status: "ready",
     ...overrides,
   };

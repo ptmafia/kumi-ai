@@ -85,6 +85,7 @@ async function makeAgent(overrides: Partial<AgentConfig> = {}) {
     reasoningLevel: "off",
     temperature: 0.3,
     starters: [],
+    promptTemplates: [],
     status: "ready",
     ...overrides,
   };
@@ -762,6 +763,7 @@ async function makeRealAgent(
     reasoningLevel: "off",
     temperature: 0.3,
     starters: [],
+    promptTemplates: [],
     status: "ready",
     ...overrides,
   };

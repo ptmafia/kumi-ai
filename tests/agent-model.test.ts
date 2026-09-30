@@ -49,6 +49,7 @@ test("normalizeAgent：缺省字段补成与服务端 agentSchema 相同的默�
     reasoningLevel: "off",
     temperature: 0.3,
     starters: [],
+    promptTemplates: [],
     status: "draft",
   });
 });

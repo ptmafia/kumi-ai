@@ -124,6 +124,7 @@ async function makeAgent(providerId: string, overrides: Partial<AgentConfig> = {
     reasoningLevel: "off",
     temperature: 0.3,
     starters: [],
+    promptTemplates: [],
     status: "ready",
     ...overrides,
   };

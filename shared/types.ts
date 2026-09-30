@@ -21,6 +21,7 @@ export type Resource<T = any> = {
  * createdAt 是它被替换掉的时间（m2-facts §2.1）。连接抽屉的「历史」和资产详情的版本下拉都用它。
  */
 export type ResourceVersion<T = any> = { id: string; version: number; name: string; data: T; createdAt: number; createdBy: string };
+export type PromptTemplateConfig = { name: string; description?: string; content: string };
 export type AgentConfig = {
   description: string;
   prompt: string;
@@ -54,6 +55,9 @@ export type AgentConfig = {
   temperature: number;
   /** 首页显示的开场问题（spec §15.1），最多 4 条，每条 ≤120 字。老数据没有这个键，读取时写 `starters ?? []`。 */
   starters: string[];
+  /** 提示词模板（harness resources.promptTemplates）：在会话里用 `/name 参数…` 调用，content 支持 $1 … $ARGUMENTS。
+   * 老数据没有这个键，读取时写 `promptTemplates ?? []`。 */
+  promptTemplates: PromptTemplateConfig[];
   status: "draft" | "ready";
 };
 export type SkillConfig = {
@@ -150,6 +154,7 @@ export const defaultAgent: AgentConfig = {
   reasoningLevel: "off" as const,
   temperature: 0.3,
   starters: [],
+  promptTemplates: [],
   status: "draft",
 };
 export type OpenRouterModel = {

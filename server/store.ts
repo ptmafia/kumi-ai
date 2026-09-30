@@ -304,6 +304,16 @@ export const agentSchema = z.object({
     .default("off"),
   temperature: z.number().min(0).max(2).default(0.3),
   starters: z.array(z.string().trim().min(1).max(120)).max(4).default([]),
+  promptTemplates: z
+    .array(
+      z.object({
+        name: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,39}$/, "模板名只能用小写字母、数字、- 和 _，不超过 40 个字符"),
+        description: z.string().max(200).optional(),
+        content: z.string().min(1).max(4000),
+      }),
+    )
+    .max(20)
+    .default([]),
   status: z.enum(["draft", "ready"]).default("draft"),
 });
 export const toolSchema = z.object({

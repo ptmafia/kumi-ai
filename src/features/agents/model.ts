@@ -48,6 +48,7 @@ export const DRAFT_KEYS = [
   "description",
   "color",
   "starters",
+  "promptTemplates",
   "prompt",
   "skillIds",
   "toolIds",
@@ -80,6 +81,7 @@ export const FIELD_LABEL: Record<DraftKey, string> = {
   description: "描述",
   color: "标识颜色",
   starters: "开场问题",
+  promptTemplates: "提示词模板",
   prompt: "系统提示词",
   skillIds: "Skills",
   toolIds: "工具",
@@ -114,6 +116,22 @@ const REASONING: AgentConfig["reasoningLevel"][] = ["off", "minimal", "low", "me
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 const text = (v: unknown): string => (typeof v === "string" ? v : "");
 const num = (v: unknown, fallback: number): number => (typeof v === "number" && Number.isFinite(v) ? v : fallback);
+/** 提示词模板：老数据没有这个键；丢掉形状不对的项，字段规范化到字符串。 */
+const templates = (v: unknown): AgentConfig["promptTemplates"] =>
+  Array.isArray(v)
+    ? v
+        .filter((t) => t && typeof t === "object")
+        .map((t) => ({
+          name: text((t as { name?: unknown }).name),
+          ...(text((t as { description?: unknown }).description) ? { description: text((t as { description?: unknown }).description) } : {}),
+          content: typeof (t as { content?: unknown }).content === "string" ? ((t as { content: string }).content) : "",
+        }))
+    : [];
+/** 规范形式与保存形式：去掉名字或正文为空的行，名字去首尾空白。 */
+export const cleanTemplates = (list: AgentConfig["promptTemplates"]): AgentConfig["promptTemplates"] =>
+  (list ?? [])
+    .map((t) => ({ ...t, name: t.name.trim() }))
+    .filter((t) => t.name && t.content.trim());
 
 export function normalizeAgent(data?: Partial<AgentConfig> | null): AgentConfig {
   const d = (data ?? {}) as Partial<AgentConfig>;
@@ -141,6 +159,7 @@ export function normalizeAgent(data?: Partial<AgentConfig> | null): AgentConfig 
       : "off",
     temperature: num(d.temperature, 0.3),
     starters: strings(d.starters),
+    promptTemplates: templates(d.promptTemplates),
     status: d.status === "ready" ? "ready" : "draft",
   };
 }
@@ -185,6 +204,7 @@ const isNumberKey = (k: DraftKey): k is NumberField => k in NUMBER_FIELDS;
 function canonicalValue(key: DraftKey, value: unknown): unknown {
   if (key === "name") return (value as string).trim();
   if (key === "starters") return (value as string[]).map((s) => s.trim()).filter(Boolean);
+  if (key === "promptTemplates") return cleanTemplates(value as AgentConfig["promptTemplates"]);
   if (SET_KEYS.has(key)) return [...(value as string[])].sort();
   if (isNumberKey(key)) {
     const t = (value as string).trim();
@@ -252,6 +272,7 @@ export function draftToPayload(d: AgentDraft): { name: string; data: AgentConfig
     data: {
       ...rest,
       starters: d.starters.map((s) => s.trim()).filter(Boolean),
+      promptTemplates: cleanTemplates(d.promptTemplates),
       maxTurns: Number(maxTurns.trim()),
       maxTokens: Number(maxTokens.trim()),
       timeoutSeconds: Number(timeoutSeconds.trim()),

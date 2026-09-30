@@ -12,6 +12,7 @@ flowchart TD
   Tools --> MCP[MCP 服务]
   Tools --> HTTP[业务 API]
   Tools --> Skills[Skill 文件与记忆]
+  Tools --> Sandbox[执行服务沙箱（ExecutionEnv）]
   Model --> Provider[配置的模型服务]
 ```
 
@@ -29,12 +30,12 @@ flowchart TD
 
 1. 检查用户编辑权限与资源归属，原子地设置 session.activeRun，阻止同会话并发运行。
 2. 持久化 Agent 配置快照与运行记录，读取本工作空间的模型连接和允许的工具。
-3. 建立 MCP 客户端，转换选中工具的 JSON Schema；加入 Skill 加载、记忆等工具。
-4. 从会话级注册表（`server/studio/registry.ts`）取得这个会话的 Pi Core `AgentHarness`：同一会话的多次运行复用同一个实例，hooks 只在构造时注册一次；每次运行 `setTools` 并把 lane 的活动工具集对齐到本次工具名；模型目录变化时重建实例。运行本身登记进运行注册表（`server/studio/run-context.ts`），harness 的 `toolContext` / `systemPrompt` 以及审批、生成参数、轮数守卫等钩子都按 Context 里的 runId 反查这次运行的配置。
+3. 建立 MCP 客户端，转换选中工具的 JSON Schema；加入 Skill 加载、记忆等工具。开启了「沙箱工具」的 Agent 在这一步打开这个会话的沙箱（`server/studio/sandbox.ts`：执行服务的 `/env/open`，key 为 `workspaceId/sessionId`），把绑定的技能包同步进去、用 harness 的 `loadSkills` 从沙箱目录加载技能，并编译 harness 内置的 `bash / read / write / edit`（沙箱打不开时工具仍在，调用返回 isError，并向会话发一条 `run_notice`）。
+4. 多实例部署下先看这个会话上一次运行是否由别的实例驱动（`runs.instanceId`），是则淘汰本实例缓存的 harness 与会话内存态。然后从会话级注册表（`server/studio/registry.ts`）取得这个会话的 Pi Core `AgentHarness`：同一会话的多次运行复用同一个实例，hooks 只在构造时注册一次；每次运行 `setTools` 并把 lane 的活动工具集对齐到本次工具名；模型目录变化时重建实例。运行本身登记进运行注册表（`server/studio/run-context.ts`），harness 的 `toolContext` / `systemPrompt` 以及审批、生成参数、轮数守卫等钩子都按 Context 里的 runId 反查这次运行的配置。
 5. `before_payload` 钩子把 Agent 的 temperature / max_tokens 写进 provider 请求体；`turn_end` 计数达到 maxTurns 即中止运行。
-6. 持久化消息与工具事件，经 SSE 向页面推送。浏览器可按事件序号重连，后台任务不依赖页面存活。运行中的插话走 harness 的 steer / followUp / nextRun 队列，可取消排队项。
-7. 需要确认的工具先写操作记录，再暂停等待。确认后重新校验用户、Agent 绑定和连接配置，才发出实际请求。
-8. 完成、失败、达到限制或取消后写最终状态、清除会话锁并关闭本次运行的 MCP 客户端；harness 释放引用，空闲 10 分钟（`HARNESS_IDLE_MS`）后关闭，会话删除、归档或进程停机时立即关闭。
+6. 持久化消息与工具事件，经 SSE 向页面推送。浏览器可按事件序号重连，后台任务不依赖页面存活。运行中的插话走 harness 的 steer / followUp / nextRun 队列，可取消排队项；收到插话 / 停止请求的实例若不是驱动实例，请求先写 `run_commands` 表，驱动实例每 `COMMAND_POLL_MS` 认领执行（`server/studio/commands.ts`）。每次运行的 Context 带 telemetry：`studio.run` 根 span 与 harness 钩子 span 落进 `spans` 表（`server/studio/telemetry.ts`），会话菜单「查看运行追踪」按父子层级展示。
+7. 需要确认的工具先写操作记录，再暂停等待：先登记进程内 resolver，同时每 `APPROVAL_POLL_MS` 读一次自己的 `actions` 行——决策可以由任一实例写库（`decideApproval` 没有本地等待者时只写库、发 `approval_decided`），驱动实例在轮询里落定。确认后重新校验用户、Agent 绑定和连接配置，才发出实际请求。
+8. 完成、失败、达到限制或取消后写最终状态（含按 pi-ai 目录价格累计的 `cost`）、清除会话锁、关闭本次运行的沙箱与 MCP 客户端；harness 释放引用，空闲 10 分钟（`HARNESS_IDLE_MS`）后关闭，会话删除、归档或进程停机时立即关闭。
 
 上下文超过阈值时由 harness 的 compaction 把早前对话压成摘要条目，原始会话仍在会话文件里。当前提示词与已加载 Skill 大小需要合理控制。
 
@@ -43,6 +44,8 @@ flowchart TD
 Skill 元数据先进入提示词，正文通过 load_skill 按需加载，引用文件通过 read_skill_file 读取。已激活 Skill 在当前运行中持续注入。路径规范化与 ZIP 解压大小检查在保存前执行。Skill ID 和文件列表都由服务端解析，不能读取技能包之外的宿主机文件。
 
 `allowed-tools` 是保留的元数据，不会触发自动授予权限。脚本只有在配置隔离服务后才能通过专用工具请求执行；始终需要人工确认。
+
+开启「沙箱工具」的 Agent 走另一条路：技能包被同步到沙箱的 `skills/<name>/`，系统提示词里的技能位置是沙箱里的真实路径，模型用内置 `read` 直接读 SKILL.md 与引用文件（`load_skill / read_skill_file` 仍可用）。`bash / write / edit` 每次都经审批，`read` 免审批。Studio 主进程永远只向执行服务发 HTTP 请求（`SandboxExecutionEnv`，`server/studio/sandbox-env.ts`），不在宿主机上执行模型给出的命令；协议见 [SANDBOX.md](SANDBOX.md)。
 
 ## 子 Agent 与会话分支
 
@@ -58,7 +61,7 @@ Skill 元数据先进入提示词，正文通过 load_skill 按需加载，引�
 
 网络异常可能发生在外部服务已经执行之后，因此记录为 unknown，不会自动重试。服务重启将未完成运行标记为 interrupted，并填补缺失工具结果为错误提示。新运行具有新的操作 ID；人或模型在后续运行中再次请求同一业务动作仍可能重复，业务层必须校验。
 
-运行队列、分布式锁、跨机器执行恢复、全局业务幂等、不可篡改审计及租户计费不在此本地版本中。当前总并发上限为 12，同一个数据目录只能有一个进程。
+运行队列、全局业务幂等、不可篡改审计及租户计费不在此版本中。并发上限（12）按实例计。多实例下的运行归属与恢复见下节。
 
 ## 持久化对象
 
@@ -70,6 +73,34 @@ Skill 元数据先进入提示词，正文通过 load_skill 按需加载，引�
 | sessions / messages      | 会话及完整 Pi 消息结构                     |
 | runs / events            | 运行状态、配置快照和可重放事件             |
 | actions                  | 工具参数、确认状态、执行结果               |
+| spans                    | 每次运行的 telemetry span（脱敏属性）      |
+| run_commands             | 跨实例的插话 / 停止 / 取消排队命令与处理结果 |
+| session_meta / session_commits | `SESSION_STORE=db` 时的会话正文（提交日志，按 seq 回放） |
+| data/sessions            | 默认（`SESSION_STORE=jsonl`）的会话正文 JSONL |
 | data/skills              | 原始技能包文件                             |
 
 默认所有持久化数据共享本地 SQLite 文件和同一进程；持久层基于 TypeORM（`server/db/`），设置 `DATABASE_URL` 可切换到 PostgreSQL 或 MySQL 而不改代码，方言判定与已知差异见 [DATABASE.md](DATABASE.md)。迁移到正式 SaaS 时，应将身份 Context 接入现有系统，并让数据层、密钥层和执行层分别遵守现有租户边界。
+
+## 多实例部署
+
+单实例仍是默认形态（sqlite、JSONL 会话文件、一个 `DATA_DIR` 一个进程）。要横向扩展成多个应用实例共用一个数据库，需要同时满足：
+
+1. `DATABASE_URL` 指向 PostgreSQL / MySQL；
+2. `SESSION_STORE=db`：会话正文写 `session_meta` / `session_commits`（`server/studio/db-session/`），不再落在某台机器的文件里；
+3. 每个实例显式设置 `INSTANCE_ID`（容器编排里通常是 pod 名）；`DATA_DIR` 挂同一个共享卷（技能包文件与加密主密钥在那里），进程锁按实例分文件（`.server-lock-<INSTANCE_ID>`）；
+4. 执行服务（若启用沙箱工具）对所有实例可达。
+
+在此前提下，各实例之间靠数据库协调：
+
+| 关切 | 机制 |
+|---|---|
+| 谁在驱动哪次运行 | `runs.instanceId`，每 `HEARTBEAT_MS`（默认 15s）刷新 `runs.heartbeatAt`（`server/studio/instance.ts`） |
+| 启动收尾 | 只把本实例的、没有 `instanceId` 的（升级前遗留）、以及心跳超过 `INSTANCE_STALE_MS`（默认 60s）的运行标成 `interrupted`；活着的实例正在驱动的运行、它们的会话锁与待批审批一律不动（`server/studio/recovery.ts`） |
+| 审批 | 决策写 `actions` 行；驱动实例的 `before_tool` 钩子每 `APPROVAL_POLL_MS`（默认 1s）轮询落定，不再有"运行不在当前进程"的 expired 分支（`server/studio/approval.ts`） |
+| 插话 / 停止 / 取消排队 | 非驱动实例写 `run_commands`，驱动实例每 `COMMAND_POLL_MS`（默认 500ms）认领执行；API 最多等 `COMMAND_WAIT_MS`（默认 2s）拿结果，否则返回 `queued:true`（`server/studio/commands.ts`） |
+| 会话内存态 | 会话锁（`sessions.activeRun`）保证同一会话同时只有一个实例在跑；实例发现上一次运行由别的实例驱动时，先淘汰自己缓存的 harness 与会话内存态再重建（`driveStudioRun`） |
+| SSE 事件流 | 事件是 `events` 表的行，任一实例都能按序号回放给页面 |
+
+仍按实例计、不跨实例汇总的：并发上限 `MAX_CONCURRENT_RUNS`、按 API Key 限流与登录失败计数、harness 空闲淘汰。这些是容量与防护参数，多实例时按实例数折算即可。
+
+发布时可以滚动：新实例启动收尾不会碰旧实例正在驱动的运行；旧实例停机前 `drainHarnessRuns` 会给在途运行发中止并等待落定，没落定的由下一次启动收尾按心跳过期处理。

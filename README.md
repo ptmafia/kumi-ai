@@ -46,9 +46,11 @@ npm run dev
 | 外部调用     | API Key（哈希存储、Agent 作用域、限流、吊销）；一步式发起运行；SSE 流式返回；请求幂等                                                                             |
 | 记忆         | 工作空间记忆、Agent 专属记忆；手动管理；关键词检索；Agent 可写入、更新与停用（同名自动合并）                                                                      |
 | 会话         | 创建、继续、重命名、归档、删除、JSON 导出；消息持久化；运行状态恢复查看；会话树：重新生成、编辑重发、切换分支、条目标签；子 Agent 步骤刷新后仍可见             |
-| 运行         | Pi Core AgentHarness（会话级实例复用）；流式响应；运行中插话、排队、下一轮再问与取消排队；工具结果；人工确认（可带理由、可设免审批白名单、单独超时）；子 Agent 委派（同一会话的 lane）；显式调用技能与提示词模板（`/名字 参数`）；停止；超时；轮数上限；token 计数 |
+| 运行         | Pi Core AgentHarness（会话级实例复用）；流式响应；运行中插话、排队、下一轮再问与取消排队；工具结果；人工确认（可带理由、可设免审批白名单、单独超时）；子 Agent 委派（同一会话的 lane）；显式调用技能与提示词模板（`/名字 参数`）；图片输入（粘贴 / 选择，随消息发给支持图片的模型）；停止；超时；轮数上限；token 计数与按目录价格累计的费用；运行追踪（telemetry span 落库，会话菜单可查看） |
+| 沙箱工具     | Agent 可开启 pi-agent-core 内置 `bash / read / write / edit`，全部在工作空间配置的执行服务沙箱里执行；技能包同步进沙箱供模型直接读取；`bash / write / edit` 需确认 |
+| 多实例       | 审批决策、插话、停止、取消排队可从任一实例发出并生效；会话正文可存数据库（`SESSION_STORE=db`，通过 pi-agent-core 的 Storage 一致性套件）；运行按 `instanceId` 与心跳归属，启动收尾不误伤别的实例 |
 | 上下文管理   | 用 Pi Core 的 token 估算判断阈值；超限时把早前对话压成滚动摘要保留在系统提示词，而不是直接丢弃                                                                    |
-| 模型能力     | 提示词缓存（短期/长期）；失败重试；统一推理档位（off→max，跨 OpenAI 与 Anthropic）；模型能力声明（推理、图片）                                                    |
+| 模型能力     | 可从 pi-ai 内置目录（40 个 provider）选模型，contextWindow / 价格自动带出，也可手填 OpenAI / Anthropic 协议连接；提示词缓存（短期/长期）；失败重试；统一推理档位（off→max）；模型能力声明（推理、图片） |
 | 工作空间     | 登录后创建与切换；所有者、编辑者、查看者；服务端成员校验；资源和文件按工作空间隔离                                                                                |
 | 本地持久化   | 默认 SQLite，可通过 `DATABASE_URL` 切换 PostgreSQL / MySQL；Skill 文件；模型与连接密钥加密；运行事件和工具操作记录；资源版本历史与回滚；操作审计                    |
 
@@ -188,7 +190,9 @@ Pi Core 负责模型与工具循环；本项目补上了工作空间、身份、
 
 已经具备的：API Key 与作用域、请求幂等、按 Key 限流、操作审计、资源版本与回滚、工具执行幂等账本、提示词缓存与重试、上下文摘要压缩、运行中插话。
 
-正式 SaaS 仍需要按业务补齐：你的 SSO / 租户身份映射、密钥托管、队列与独立 Worker、每租户 token 配额与熔断、持久化的跨实例锁（当前无论 sqlite 还是 PostgreSQL / MySQL，同一个数据库都只能运行一个应用实例，发布时须先停旧实例再起新实例，原因见 [docs/DATABASE.md](docs/DATABASE.md) §3「只能运行一个实例」）、审计保留与导出策略、数据保留策略及监控。工作空间当前属于应用层隔离，不是进程或容器隔离。运行状态放在内存 `liveRuns`，重启会中断进行中的运行与待批审批。记忆使用文本和关键词检索；尚未实现向量库或 RAG 知识库。评测（数据集、回归对比）尚未实现。图片输入已有模型能力开关，但前端上传链路尚未接通。Pi Core 的 telemetry、跨会话搜索与 harness 内置工具集仍未接入。大量历史记录需要分页和上下文预算改进。
+多实例横向扩展已经可用：`DATABASE_URL` 指向 PostgreSQL / MySQL、`SESSION_STORE=db`、每个实例设 `INSTANCE_ID` 并共享 `DATA_DIR` 卷，审批 / 插话 / 停止从任一实例发出都能生效，启动收尾按 `instanceId` 与心跳判定归属（细节见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)「多实例部署」与 [docs/DATABASE.md](docs/DATABASE.md) §3）。相关环境变量：`SESSION_STORE`（jsonl | db）、`INSTANCE_ID`、`HEARTBEAT_MS`、`INSTANCE_STALE_MS`、`APPROVAL_POLL_MS`、`COMMAND_POLL_MS`、`COMMAND_WAIT_MS`。
+
+正式 SaaS 仍需要按业务补齐：你的 SSO / 租户身份映射、密钥托管、队列与独立 Worker、每租户 token 配额与熔断（并发上限与限流目前按实例计）、审计保留与导出策略、数据保留策略及监控。工作空间当前属于应用层隔离，不是进程或容器隔离。记忆使用文本和关键词检索；尚未实现向量库或 RAG 知识库。评测（数据集、回归对比）尚未实现。跨会话搜索尚未接入。大量历史记录需要分页和上下文预算改进。
 
 架构说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。API 概览见 [docs/API.md](docs/API.md)。数据库配置与三方言细节见 [docs/DATABASE.md](docs/DATABASE.md)。
 

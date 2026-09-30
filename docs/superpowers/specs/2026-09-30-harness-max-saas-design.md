@@ -19,11 +19,11 @@
 | 3 | Skills 走原生资源 | ✅ 提交 1af1034 / f02c07d / 7dce2d9 / d0848ea：`tests/studio-skills-resources.test.ts`、harness「createHarness 把绑定技能与提示词模板放进 harness resources」、wiring「运行请求 skill / template」、`tests/slash.test.ts` |
 | 4 | 子 Agent 是 lane | ✅ 提交 5e44e1b / d06dc87：wiring「子 Agent 走 lane：不新建会话…」「会话详情读主分支并附 subRuns…」、conversation-model「刷新后子 Agent 的步骤由 subRuns 重建」；子 lane 从根建（不继承父历史） |
 | 5 | 会话分支 | ✅ 提交 0f98418 / 86a17b5 / 93b9473：`tests/studio-branches.test.ts`、integration「分支 API…」、components「UserMessage：有兄弟分支…」「Transcript：最后一轮…重新生成」 |
-| 6 | 模型层用 pi-ai 目录 | 可以从 39 个内置 provider 里选模型，contextWindow / cost 自动带出；每次运行累计 `cost` |
-| 7 | 可观测性 | harness 与 AI span 落库，可按 run 查询；每次运行的 Context 带 abortSignal 与 telemetry |
-| 8 | 图片输入 | 会话与外部 API 可带图片，走 `lane.prompt(text, images)` |
-| 9 | 沙箱即 ExecutionEnv | 沙箱实现 `ExecutionEnv`；Agent 可获得 harness 内置 bash / read / write / edit 工具；技能包由 `loadSkills` 从沙箱加载 |
-| 10 | 多实例 SaaS | 审批决策、插话、停止可以从任意实例发出并生效；会话正文可存数据库（Postgres / MySQL / SQLite）而非本机文件，且通过 harness 的会话一致性测试套件 |
+| 6 | 模型层用 pi-ai 目录 | ✅ 提交 d067b08 / b24d3f8 / 15a4dd0：`tests/studio-catalog.test.ts`、settings「provider 表单 builtin 协议…」、wiring「成本：按连接单价与 usage 累计到 runs.cost…」；40 个内置 provider，凭据只来自工作空间密钥 |
+| 7 | 可观测性 | ✅ 提交 43fd073 / e6586ed：wiring「telemetry：一次运行后 spans 表有 studio.run 根 span 与挂在其下的 harness 钩子 span，属性里没有 API Key」、`GET /runs/:id/spans`、会话菜单「查看运行追踪」 |
+| 8 | 图片输入 | ✅ 提交 f74b822 / 7e1c3a5：wiring「图片：随 prompt 一起发到模型（OpenAI 协议的 image_url 块），会话详情不回传 base64」「图片：类型不在白名单…400」、components「Composer：有附件时显示缩略图与移除按钮」「UserMessage：带图片时渲染图片」 |
+| 9 | 沙箱即 ExecutionEnv | ✅ 提交 513089d / 45b36bd / 3af413c：`tests/sandbox-local-executor.test.ts`、`tests/studio-sandbox-env.test.ts`（含 `loadSkills` 从沙箱加载）、`tests/studio-sandbox-tools.test.ts`「compileTools：开启 sandboxTools…产出 bash/read/write/edit；bash/write/edit 需审批、read 免」「内置工具在真实沙箱上执行」「沙箱不可用…isError」 |
+| 10 | 多实例 SaaS | ✅ 提交 76b944f / 7ccb5b8 / 19b9c56 / 997e23a / 4e81ead：approval「跨实例：另一实例直接把 actions 行改成 approved…」、wiring「跨实例命令：…cancel…1 秒内 cancelled」「steer 行被驱动实例执行」「多实例：上一次运行由别的实例驱动时…先淘汰再重建」、`tests/studio-db-storage.test.ts`（`createStorageConformance` 全部用例 + `SESSION_STORE=db`）、`tests/studio-recovery-instance.test.ts` |
 
 ---
 

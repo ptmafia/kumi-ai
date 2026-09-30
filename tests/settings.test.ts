@@ -18,6 +18,8 @@ import {
 } from "../src/features/settings/providers/providerForm.ts";
 import * as providerFormModule from "../src/features/settings/providers/providerForm.ts";
 import { ProviderFields } from "../src/features/settings/providers/ProviderFields.tsx";
+import { sandboxPayload, validateSandboxForm } from "../src/features/settings/sandboxForm.ts";
+import { SandboxFields } from "../src/features/settings/SandboxFields.tsx";
 
 const provider = (data: any = {}, extra: any = {}) =>
   ({ id: "provider_1", kind: "provider", name: "团队默认模型", workspaceId: "w", hasSecret: true, createdAt: 1, updatedAt: 1, data: { protocol: "openai", baseUrl: "https://api.openai.com/v1", model: "gpt-5", contextWindow: 128000, inputCost: 0, outputCost: 0, cacheRetention: "short", supportsReasoning: true, supportsImages: false, maxRetries: 2, ...data }, ...extra }) as any;
@@ -189,4 +191,26 @@ test("ProviderFields（builtin）：显示目录 provider 与模型两个下拉�
 test("providerPills（builtin）：协议标签写明内置目录里的 provider", () => {
   const pills = providerPills({ id: "p", kind: "provider", name: "x", hasSecret: true, data: { protocol: "builtin", builtinProvider: "anthropic", contextWindow: 1000000 } } as any);
   assert.ok(pills.some((p) => /内置目录.*anthropic/.test(p.label)));
+});
+
+test("sandboxForm：E2B 模式只要 API Key（已存密钥时可留空）；外部模式 URL 必须是 http(s)；payload 只带本模式的字段", () => {
+  assert.equal(validateSandboxForm({ mode: "e2b", key: "", url: "", template: "" }, { hasKey: false }), "请填写 E2B API Key");
+  assert.equal(validateSandboxForm({ mode: "e2b", key: "", url: "", template: "" }, { hasKey: true }), null);
+  assert.equal(validateSandboxForm({ mode: "external", key: "", url: "ftp://x", template: "" }, { hasKey: false }), "URL 要以 http:// 或 https:// 开头；留空表示不使用执行服务");
+  assert.equal(validateSandboxForm({ mode: "external", key: "", url: "", template: "" }, { hasKey: false }), null);
+  assert.deepEqual(sandboxPayload({ mode: "e2b", key: "k", url: "http://ignored", template: " base " }), { sandboxMode: "e2b", e2bTemplate: "base", sandboxKey: "k" });
+  assert.deepEqual(sandboxPayload({ mode: "external", key: "", url: " https://s.example/execute ", template: "x" }), { sandboxMode: "external", sandboxUrl: "https://s.example/execute" });
+});
+
+test("SandboxFields：E2B 模式显示 API Key 与模板输入；外部模式显示 URL 与 Token；两个模式都在切换控件里", () => {
+  const e2b = renderToStaticMarkup(h(SandboxFields, { form: { mode: "e2b", key: "", url: "", template: "" }, hasKey: false, error: null, onChange: () => {} }));
+  assert.match(e2b, /E2B API Key/);
+  assert.match(e2b, /沙箱模板/);
+  assert.doesNotMatch(e2b, /执行服务 URL/);
+  const external = renderToStaticMarkup(h(SandboxFields, { form: { mode: "external", key: "", url: "https://s.example/execute", template: "" }, hasKey: true, error: null, onChange: () => {} }));
+  assert.match(external, /执行服务 URL/);
+  assert.match(external, /认证 Token/);
+  assert.match(external, /密钥已保存/);
+  assert.match(external, /E2B（内置）/);
+  assert.match(external, /自建执行服务/);
 });

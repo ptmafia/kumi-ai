@@ -1952,3 +1952,26 @@ test("图片输入 API：POST /sessions/:id/runs 带 images（demo Agent 接受�
   const bad = await request("/sessions/" + s.id + "/runs", "POST", { input: "看图", images: [{ data: PNG, mimeType: "text/plain" }] }, accountA, workspaceA);
   assert.equal(bad.status, 400);
 });
+
+test("执行服务设置：sandboxMode=e2b 只需 API Key（存工作空间密钥）；external 需要合法 URL；bootstrap 带回 mode / template / hasSandboxKey", async () => {
+  const e2b = await request("/settings", "PATCH", { sandboxMode: "e2b", e2bTemplate: "code-interpreter-v1", sandboxKey: "e2b_xxx" }, accountA, workspaceA);
+  assert.equal(e2b.status, 200, JSON.stringify(e2b.result));
+  assert.equal(e2b.result.sandboxMode, "e2b");
+  assert.equal(e2b.result.e2bTemplate, "code-interpreter-v1");
+  assert.equal(e2b.result.hasSandboxKey, true);
+  assert.equal(e2b.result.sandboxUrl, "");
+  const badUrl = await request("/settings", "PATCH", { sandboxMode: "external", sandboxUrl: "ftp://x" }, accountA, workspaceA);
+  assert.equal(badUrl.status, 400);
+  const badMode = await request("/settings", "PATCH", { sandboxMode: "docker" }, accountA, workspaceA);
+  assert.equal(badMode.status, 400);
+  const external = await request("/settings", "PATCH", { sandboxMode: "external", sandboxUrl: "https://example.com/execute" }, accountA, workspaceA);
+  assert.equal(external.status, 200, JSON.stringify(external.result));
+  assert.equal(external.result.sandboxMode, "external");
+  assert.equal(external.result.sandboxUrl, "https://example.com/execute");
+  assert.equal(external.result.hasSandboxKey, true, "换模式不清密钥");
+  // 旧客户端不传 mode：按 external 处理，行为不变
+  const legacy = await request("/settings", "PATCH", { sandboxUrl: "" }, accountA, workspaceA);
+  assert.equal(legacy.status, 200);
+  assert.equal(legacy.result.sandboxMode, "external");
+  assert.equal(legacy.result.sandboxUrl, "");
+});

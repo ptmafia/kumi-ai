@@ -1,0 +1,327 @@
+// 内置 E2B 模式（用户反馈：独立执行服务进程太麻烦）：Studio 主进程直接用 e2b SDK 的 Sandbox 实现
+// pi-agent-core 的 ExecutionEnv，工作空间只需填一把 E2B API Key。
+//
+// 结构：
+//   - E2bSandboxLike / E2bBackend：对 e2b SDK 2.x 的最小接口抽象。真实后端 realE2bBackend() 懒加载 "e2b"
+//     包；测试用 tests/helpers/fake-e2b.ts（临时目录 + bash）验证全部映射逻辑——本机没有 E2B 账号。
+//   - E2bExecutionEnv：ExecutionEnv 的"绝不 throw"契约，错误映射到 FileError / ExecutionError；
+//     files API 没有的操作（append / canonical / temp*）用沙箱内 shell 补齐（与 sandbox/e2b-executor 一致）。
+//   - E2bSandboxPool：按 key（workspaceId/sessionId）复用沙箱，运行结束只释放句柄，空闲 idleMs 后 kill。
+//
+// 出站说明：e2b SDK 走自己的 HTTPS 客户端到 E2B 官方 API，不经 safeFetch；目标域名固定、凭据是租户自己的
+// key（工作空间密钥），与"所有租户可配置 URL 都走 safeFetch"的约束不冲突（这里没有租户可配置的 URL）。
+import {
+  ExecutionError,
+  FileError,
+  err,
+  ok,
+  truncateTail,
+  type Context,
+  type ExecutionEnv,
+  type FileInfo,
+  type Result,
+  type ShellExecOptions,
+  type ShellExecResult,
+} from "@earendil-works/pi-agent-core";
+
+export type E2bEntryInfo = { name: string; path: string; type: string; size?: number; modifiedTime?: Date | string | number };
+export interface E2bSandboxLike {
+  readonly sandboxId: string;
+  files: {
+    read(path: string, opts?: { format?: "text" | "bytes" }): Promise<any>;
+    write(path: string, data: string | Uint8Array): Promise<unknown>;
+    list(path: string): Promise<E2bEntryInfo[]>;
+    getInfo(path: string): Promise<E2bEntryInfo>;
+    remove(path: string): Promise<unknown>;
+    exists(path: string): Promise<boolean>;
+    makeDir(path: string): Promise<unknown>;
+    rename(from: string, to: string): Promise<unknown>;
+  };
+  commands: {
+    run(cmd: string, opts?: { cwd?: string; envs?: Record<string, string>; timeoutMs?: number }): Promise<{ exitCode: number; stdout: string; stderr: string }>;
+  };
+  setTimeout(ms: number): Promise<unknown>;
+  kill(): Promise<unknown>;
+}
+export interface E2bBackend {
+  create(template: string, opts: { timeoutMs: number }): Promise<E2bSandboxLike>;
+  isNotFound(e: unknown): boolean;
+  isCommandExit(e: unknown): e is { exitCode: number; stdout: string; stderr: string };
+  isTimeout(e: unknown): boolean;
+}
+
+export const E2B_HOME = "/home/user";
+export const E2B_DEFAULT_TEMPLATE = "base";
+/** 沙箱空闲多久后回收（同时作为 E2B 侧存活上限，每次使用续期） */
+export const E2B_IDLE_MS = Math.max(30_000, Number(process.env.E2B_IDLE_MS) || 10 * 60_000);
+const COMMAND_TIMEOUT_MS = 60_000;
+
+/** 真实后端：懒加载 e2b 包（只有配置了内置 E2B 的工作空间才会用到）。 */
+export function realE2bBackend(apiKey: string): E2bBackend {
+  let mod: Promise<any> | undefined;
+  const load = () => (mod ??= import("e2b"));
+  return {
+    async create(template, opts) {
+      const { Sandbox } = await load();
+      return (await Sandbox.create(template, { apiKey, timeoutMs: opts.timeoutMs })) as E2bSandboxLike;
+    },
+    isNotFound: (e) => (e as any)?.name === "NotFoundError" || /does not exist|not found/i.test(String((e as any)?.message ?? "")),
+    isCommandExit: (e): e is { exitCode: number; stdout: string; stderr: string } =>
+      (e as any)?.name === "CommandExitError" || (typeof (e as any)?.exitCode === "number" && typeof (e as any)?.stdout === "string"),
+    isTimeout: (e) => (e as any)?.name === "TimeoutError" || /timed? ?out/i.test(String((e as any)?.message ?? "")),
+  };
+}
+
+const sq = (s: string) => `'${String(s).replaceAll("'", `'\\''`)}'`;
+const absIn = (p: string) => {
+  const raw = p.startsWith("/") ? p : `${E2B_HOME}/${p.replace(/^\.\//, "")}`;
+  // 纯字符串规范化：去掉 . / .. / 重复斜杠（不需要沙箱往返）
+  const parts: string[] = [];
+  for (const seg of raw.split("/")) {
+    if (!seg || seg === ".") continue;
+    if (seg === "..") parts.pop();
+    else parts.push(seg);
+  }
+  return "/" + parts.join("/");
+};
+const kindOf = (t: string): FileInfo["kind"] => (t === "dir" || t === "directory" ? "directory" : t === "symlink" ? "symlink" : "file");
+const infoOf = (i: E2bEntryInfo): FileInfo => ({
+  name: i.name,
+  path: i.path,
+  kind: kindOf(i.type),
+  size: Number(i.size ?? 0),
+  mtimeMs: i.modifiedTime ? new Date(i.modifiedTime).getTime() : 0,
+});
+
+export class E2bExecutionEnv implements ExecutionEnv {
+  cwd = E2B_HOME;
+  constructor(
+    readonly sandbox: E2bSandboxLike,
+    private readonly backend: E2bBackend,
+    private readonly touch: () => void = () => {},
+    private readonly onClose: () => Promise<void> = async () => {},
+  ) {}
+  /** 运行结束调用：只释放句柄（沙箱留给同一会话的下一次运行），与 SandboxExecutionEnv.close 同名同义 */
+  async close(): Promise<void> {
+    await this.onClose();
+  }
+  get sandboxId() {
+    return this.sandbox.sandboxId;
+  }
+
+  private toFileError(e: unknown, path?: string): FileError {
+    if (e instanceof FileError) return e;
+    const m = String((e as any)?.message ?? e);
+    if (this.backend.isNotFound(e)) return new FileError("not_found", m, path);
+    if (/permission denied/i.test(m)) return new FileError("permission_denied", m, path);
+    if (/not a directory/i.test(m)) return new FileError("not_directory", m, path);
+    if (/is a directory/i.test(m)) return new FileError("is_directory", m, path);
+    return new FileError("unknown", m, path);
+  }
+  private async fs<T>(path: string | undefined, context: Context, fn: () => Promise<T>): Promise<Result<T, FileError>> {
+    if (context.abortSignal?.aborted) return err(new FileError("aborted", "操作已中止", path));
+    this.touch();
+    try {
+      return ok(await fn());
+    } catch (e) {
+      return err(this.toFileError(e, path));
+    }
+  }
+  /** 沙箱内 shell 补齐 files API 没有的操作 */
+  private async sh(cmd: string) {
+    try {
+      return await this.sandbox.commands.run(cmd, { cwd: E2B_HOME, timeoutMs: COMMAND_TIMEOUT_MS });
+    } catch (e) {
+      if (this.backend.isCommandExit(e)) return { exitCode: e.exitCode, stdout: e.stdout, stderr: e.stderr };
+      throw e;
+    }
+  }
+
+  absolutePath(path: string, context: Context) {
+    return this.fs(path, context, async () => absIn(path));
+  }
+  joinPath(parts: string[], context: Context) {
+    return this.fs(undefined, context, async () => absIn(parts.join("/")));
+  }
+  readTextFile(path: string, context: Context) {
+    return this.fs(path, context, async () => String(await this.sandbox.files.read(absIn(path), { format: "text" })));
+  }
+  readTextLines(path: string, options: { maxLines?: number } | undefined, context: Context) {
+    return this.fs(path, context, async () => {
+      const lines = String(await this.sandbox.files.read(absIn(path), { format: "text" })).split("\n");
+      if (lines.at(-1) === "") lines.pop();
+      return typeof options?.maxLines === "number" ? lines.slice(0, options.maxLines) : lines;
+    });
+  }
+  readBinaryFile(path: string, context: Context) {
+    return this.fs(path, context, async () => new Uint8Array(await this.sandbox.files.read(absIn(path), { format: "bytes" })));
+  }
+  writeFile(path: string, content: string | Uint8Array, context: Context) {
+    return this.fs<void>(path, context, async () => {
+      await this.sandbox.files.write(absIn(path), content);
+    });
+  }
+  appendFile(path: string, content: string | Uint8Array, context: Context) {
+    return this.fs<void>(path, context, async () => {
+      const p = absIn(path);
+      const b64 = Buffer.from(typeof content === "string" ? Buffer.from(content, "utf8") : content).toString("base64");
+      const r = await this.sh(`mkdir -p "$(dirname ${sq(p)})" && printf %s ${sq(b64)} | base64 -d >> ${sq(p)}`);
+      if (r.exitCode !== 0) throw new FileError("unknown", r.stderr || "append 失败", p);
+    });
+  }
+  renameFile(sourcePath: string, destinationPath: string, context: Context) {
+    return this.fs<void>(sourcePath, context, async () => {
+      await this.sandbox.files.rename(absIn(sourcePath), absIn(destinationPath));
+    });
+  }
+  fileInfo(path: string, context: Context) {
+    return this.fs(path, context, async () => infoOf(await this.sandbox.files.getInfo(absIn(path))));
+  }
+  listDir(path: string, context: Context) {
+    return this.fs(path, context, async () => (await this.sandbox.files.list(absIn(path))).map(infoOf));
+  }
+  canonicalPath(path: string, context: Context) {
+    return this.fs(path, context, async () => {
+      const r = await this.sh(`readlink -f ${sq(absIn(path))}`);
+      if (r.exitCode !== 0 || !r.stdout.trim()) throw new FileError("not_found", r.stderr || "无法解析路径", path);
+      return r.stdout.trim();
+    });
+  }
+  exists(path: string, context: Context) {
+    return this.fs(path, context, async () => (await this.sandbox.files.exists(absIn(path))) === true);
+  }
+  createDir(path: string, _options: { recursive?: boolean } | undefined, context: Context) {
+    return this.fs<void>(path, context, async () => {
+      await this.sandbox.files.makeDir(absIn(path));
+    });
+  }
+  remove(path: string, options: { recursive?: boolean; force?: boolean } | undefined, context: Context) {
+    return this.fs<void>(path, context, async () => {
+      const p = absIn(path);
+      if (!(await this.sandbox.files.exists(p))) {
+        if (options?.force) return;
+        throw new FileError("not_found", "不存在", p);
+      }
+      if (!options?.recursive) {
+        const info = await this.sandbox.files.getInfo(p);
+        if (kindOf(info.type) === "directory") {
+          const r = await this.sh(`rmdir ${sq(p)}`);
+          if (r.exitCode !== 0) throw new FileError("invalid", r.stderr.trim() || "目录非空", p);
+          return;
+        }
+      }
+      await this.sandbox.files.remove(p);
+    });
+  }
+  createTempDir(prefix: string | undefined, context: Context) {
+    return this.fs(undefined, context, async () => {
+      const r = await this.sh(`mktemp -d ${sq(`/tmp/${prefix ?? "tmp-"}XXXXXX`)}`);
+      if (r.exitCode !== 0) throw new FileError("unknown", r.stderr);
+      return r.stdout.trim();
+    });
+  }
+  createTempFile(options: { prefix?: string; suffix?: string } | undefined, context: Context) {
+    return this.fs(undefined, context, async () => {
+      const r = await this.sh(`mktemp ${sq(`/tmp/${options?.prefix ?? ""}XXXXXX${options?.suffix ?? ""}`)}`);
+      if (r.exitCode !== 0) throw new FileError("unknown", r.stderr);
+      return r.stdout.trim();
+    });
+  }
+
+  async exec(command: string, options: ShellExecOptions | undefined, context: Context): Promise<Result<ShellExecResult, ExecutionError>> {
+    if (context.abortSignal?.aborted) return err(new ExecutionError("aborted", "操作已中止"));
+    this.touch();
+    const limits = options?.capture?.limits;
+    const maxBytes = limits?.maxBytes ?? 50 * 1024;
+    const maxLines = limits?.maxLines ?? 2000;
+    const envs = options?.env ? Object.fromEntries(Object.entries(options.env).map(([k, v]) => [k, String(v)])) : undefined;
+    let r: { exitCode: number; stdout: string; stderr: string };
+    try {
+      r = await this.sandbox.commands.run(command, {
+        cwd: options?.cwd ? absIn(options.cwd) : E2B_HOME,
+        ...(envs ? { envs } : {}),
+        timeoutMs: options?.timeout ? options.timeout * 1000 : COMMAND_TIMEOUT_MS,
+      });
+    } catch (e) {
+      if (this.backend.isCommandExit(e)) r = { exitCode: e.exitCode, stdout: e.stdout, stderr: e.stderr };
+      else if (this.backend.isTimeout(e)) return err(new ExecutionError("timeout", String((e as Error)?.message ?? "命令超时")));
+      else return err(new ExecutionError("unknown", String((e as Error)?.message ?? e)));
+    }
+    const t = truncateTail(String(r.stdout ?? "") + String(r.stderr ?? ""), { maxBytes, maxLines });
+    const { content, ...truncation } = t;
+    options?.onUpdate?.({ kind: "replace", output: { text: content, truncation } }, context);
+    return ok({ exitCode: Number(r.exitCode ?? 1), truncation });
+  }
+
+  async cleanup(_context: Context): Promise<void> {}
+}
+
+/** 按 key 复用沙箱：acquire 复用 / 新建并续期；release 只释放句柄；sweep 回收空闲的；closeAll 停机用。 */
+export class E2bSandboxPool {
+  private readonly entries = new Map<string, { env: E2bExecutionEnv; lastUsed: number; creating?: Promise<E2bExecutionEnv> }>();
+  private readonly pending = new Map<string, Promise<E2bExecutionEnv>>();
+  constructor(
+    private readonly backend: E2bBackend,
+    private readonly o: { template: string; idleMs: number },
+  ) {}
+
+  async acquire(key: string): Promise<E2bExecutionEnv> {
+    const existing = this.entries.get(key);
+    if (existing) {
+      existing.lastUsed = Date.now();
+      await existing.env.sandbox.setTimeout(this.o.idleMs).catch(() => undefined);
+      return existing.env;
+    }
+    // 并发 acquire 同一 key 只建一个（终审 M7）
+    const inflight = this.pending.get(key);
+    if (inflight) return inflight;
+    const p = (async () => {
+      const sandbox = await this.backend.create(this.o.template || E2B_DEFAULT_TEMPLATE, { timeoutMs: this.o.idleMs });
+      const entry = { env: undefined as unknown as E2bExecutionEnv, lastUsed: Date.now() };
+      entry.env = new E2bExecutionEnv(
+        sandbox,
+        this.backend,
+        () => {
+          entry.lastUsed = Date.now();
+        },
+        () => this.release(key),
+      );
+      this.entries.set(key, entry);
+      return entry.env;
+    })();
+    this.pending.set(key, p);
+    try {
+      return await p;
+    } finally {
+      this.pending.delete(key);
+    }
+  }
+  /** 运行结束：只刷新使用时间，沙箱留给同一会话的下一次运行 */
+  async release(key: string): Promise<void> {
+    const e = this.entries.get(key);
+    if (e) e.lastUsed = Date.now();
+  }
+  async destroy(key: string): Promise<void> {
+    const e = this.entries.get(key);
+    if (!e) return;
+    this.entries.delete(key);
+    await e.env.sandbox.kill().catch(() => undefined);
+  }
+  async sweep(): Promise<number> {
+    const cutoff = Date.now() - this.o.idleMs;
+    let n = 0;
+    for (const [key, e] of [...this.entries]) {
+      if (e.lastUsed < cutoff) {
+        await this.destroy(key);
+        n++;
+      }
+    }
+    return n;
+  }
+  async closeAll(): Promise<void> {
+    for (const key of [...this.entries.keys()]) await this.destroy(key);
+  }
+  get size() {
+    return this.entries.size;
+  }
+}

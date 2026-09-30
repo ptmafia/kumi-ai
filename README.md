@@ -90,9 +90,9 @@ ZIP 根目录名需与 `name` 一致。每包只包含一个 `SKILL.md`；上限
 
 `allowed-tools`、`compatibility` 等元数据会保留；**技能文本不能自行授予工具权限**。依赖特定 IDE、宿主机路径、联网命令或特定工具名称的 Skill 需要适配本项目的运行环境。
 
-脚本支持通过已配置的隔离执行服务运行：在「模型与设置」填写服务地址和认证信息后，Agent 获得 `run_skill_script` 工具，每次执行均需确认。项目**不直接执行上传文件中的宿主机 shell 命令**，也不附带 Docker 执行服务；接口约定和接入方法见 [docs/SANDBOX.md](docs/SANDBOX.md)。不需要脚本的 Skills 无需配置此项。
+脚本在沙箱里执行：在「模型与设置 → 执行服务（沙箱）」选 **E2B（内置）** 填一把 E2B API Key 即可（推荐），或选「自建执行服务」填自己部署的服务地址与 Token；之后 Agent 获得 `run_skill_script` 工具，每次执行均需确认。项目**不直接执行上传文件中的宿主机 shell 命令**，也不附带 Docker 执行服务；协议与两种模式见 [docs/SANDBOX.md](docs/SANDBOX.md)。不需要脚本的 Skills 无需配置此项。
 
-配置了执行服务后，还可以在 Agent 编辑器的「记忆与资产」里打开**沙箱工具**：Agent 获得 pi-agent-core 内置的 `bash` / `read` / `write` / `edit` 四个工具，全部在执行服务提供的沙箱里执行（`bash`、`write`、`edit` 每次需确认，`read` 免审批）；绑定的 Skills 会同步进沙箱，模型可以用 `read` 直接读技能文件。仓库附带的 `sandbox/local-executor` 是无隔离的本机开发实现，只用于调试；生产请用 `sandbox/e2b-executor` 或自建实现。
+配置了执行服务（任一模式）后，还可以在 Agent 编辑器的「记忆与资产」里打开**沙箱工具**：Agent 获得 pi-agent-core 内置的 `bash` / `read` / `write` / `edit` 四个工具，全部在执行服务提供的沙箱里执行（`bash`、`write`、`edit` 每次需确认，`read` 免审批）；绑定的 Skills 会同步进沙箱，模型可以用 `read` 直接读技能文件。仓库附带的 `sandbox/local-executor` 是无隔离的本机开发实现，只用于调试；生产请用 `sandbox/e2b-executor` 或自建实现。
 
 同名技能需先从 Agent 解除绑定并删除，再上传替换版本。当前版本记录元数据与内容摘要，未实现多版本并存和自动升级。
 

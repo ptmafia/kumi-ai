@@ -45,7 +45,7 @@ Skill 元数据先进入提示词，正文通过 load_skill 按需加载，引�
 
 `allowed-tools` 是保留的元数据，不会触发自动授予权限。脚本只有在配置隔离服务后才能通过专用工具请求执行；始终需要人工确认。
 
-开启「沙箱工具」的 Agent 走另一条路：技能包被同步到沙箱的 `skills/<name>/`，系统提示词里的技能位置是沙箱里的真实路径，模型用内置 `read` 直接读 SKILL.md 与引用文件（`load_skill / read_skill_file` 仍可用）。`bash / write / edit` 每次都经审批，`read` 免审批。Studio 主进程永远只向执行服务发 HTTP 请求（`SandboxExecutionEnv`，`server/studio/sandbox-env.ts`），不在宿主机上执行模型给出的命令；协议见 [SANDBOX.md](SANDBOX.md)。
+沙箱有两种来源（`server/studio/sandbox.ts` 按工作空间设置选择）：内置 E2B（`E2bExecutionEnv`，主进程直接用 e2b SDK，按会话复用、空闲回收）或自建执行服务（`SandboxExecutionEnv`，HTTP `/env/*` 协议）。开启「沙箱工具」的 Agent 走另一条路：技能包被同步到沙箱的 `skills/<name>/`，系统提示词里的技能位置是沙箱里的真实路径，模型用内置 `read` 直接读 SKILL.md 与引用文件（`load_skill / read_skill_file` 仍可用）。`bash / write / edit` 每次都经审批，`read` 免审批。Studio 主进程永远只向执行服务发 HTTP 请求（`SandboxExecutionEnv`，`server/studio/sandbox-env.ts`），不在宿主机上执行模型给出的命令；协议见 [SANDBOX.md](SANDBOX.md)。
 
 ## 子 Agent 与会话分支
 

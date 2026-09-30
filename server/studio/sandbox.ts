@@ -13,13 +13,15 @@ import {
   BACKGROUND_CONTEXT,
   type AgentHarnessTool,
   type AgentToolResult,
+  type ExecutionEnv,
   type Skill,
 } from "@earendil-works/pi-agent-core";
 import { repo } from "../db/data-source.ts";
 import { Workspaces } from "../db/entities.ts";
-import { decrypt, type Context } from "../store";
+import { decrypt, sha, type Context } from "../store";
 import { skillFile } from "../skills";
-import { openSandboxEnv, SandboxExecutionEnv } from "./sandbox-env";
+import { openSandboxEnv } from "./sandbox-env";
+import { E2B_DEFAULT_TEMPLATE, E2B_IDLE_MS, E2bSandboxPool, realE2bBackend, type E2bBackend } from "./e2b-env";
 import type { Resource, SkillConfig } from "../../shared/types";
 import type { StudioToolContext } from "./tools";
 
@@ -29,7 +31,33 @@ export const SANDBOX_SKILLS_DIR = "skills";
 export const SANDBOX_SKILL_HINT =
   "技能文件已同步到沙箱里上面列出的位置：读取全文或技能包内的引用文件请直接用 read 工具（也可以照旧用 load_skill / read_skill_file）。";
 
-export type SandboxSettings = { url: string; token?: string };
+/**
+ * 执行服务配置（工作空间设置）：
+ *   - external：自建执行服务 URL（+ 可选 Bearer token，存 workspaces.secret），协议见 docs/SANDBOX.md；
+ *   - e2b：内置 E2B 模式，只需 E2B API Key（同一个 secret 列）与可选模板名，Studio 直接用 e2b SDK。
+ * 未配置（external 没 URL / e2b 没 key）返回 undefined。
+ */
+export type SandboxSettings =
+  | { mode: "external"; url: string; token?: string }
+  | { mode: "e2b"; apiKey: string; template: string };
+
+export type StoredSandboxSettings = { sandboxMode?: "external" | "e2b"; sandboxUrl?: string; e2bTemplate?: string };
+
+export function parseSandboxSettings(settingsJson: string | null | undefined, secret: string | undefined): SandboxSettings | undefined {
+  let raw: StoredSandboxSettings = {};
+  try {
+    raw = (JSON.parse(settingsJson || "{}") as StoredSandboxSettings) ?? {};
+  } catch {
+    raw = {};
+  }
+  if (raw.sandboxMode === "e2b") {
+    if (!secret) return undefined;
+    return { mode: "e2b", apiKey: secret, template: String(raw.e2bTemplate || "").trim() || E2B_DEFAULT_TEMPLATE };
+  }
+  const url = String(raw.sandboxUrl ?? "");
+  if (!url) return undefined;
+  return { mode: "external", url, ...(secret ? { token: secret } : {}) };
+}
 
 /** 工作空间的执行服务配置；未配置返回 undefined。 */
 export async function sandboxSettingsFor(ctx: Context): Promise<SandboxSettings | undefined> {
@@ -38,18 +66,57 @@ export async function sandboxSettingsFor(ctx: Context): Promise<SandboxSettings 
     select: { id: true, settings: true, secret: true },
   })) as { settings: string; secret: string | null } | null;
   if (!row) return undefined;
-  let url = "";
-  try {
-    url = String((JSON.parse(row.settings || "{}") as { sandboxUrl?: string }).sandboxUrl ?? "");
-  } catch {
-    url = "";
-  }
-  if (!url) return undefined;
-  const token = decrypt(row.secret) || undefined;
-  return { url, ...(token ? { token } : {}) };
+  return parseSandboxSettings(row.settings, decrypt(row.secret) || undefined);
 }
 
-export type SandboxSetup = { env: SandboxExecutionEnv; skills: Skill[]; skillsDir: string };
+/** 两种实现共用的沙箱句柄形状：ExecutionEnv + 运行结束时的 close()。 */
+export type SandboxEnv = ExecutionEnv & { cwd: string; close(): Promise<void> };
+
+// ---- 内置 E2B：每个（apiKey, template）一个沙箱池，key 仍是 workspaceId/sessionId ----
+let e2bBackendFactory: (apiKey: string) => E2bBackend = realE2bBackend;
+const e2bPools = new Map<string, E2bSandboxPool>();
+export function _setE2bBackendForTests(f: ((apiKey: string) => E2bBackend) | undefined) {
+  e2bBackendFactory = f ?? realE2bBackend;
+}
+export async function _resetE2bPoolsForTests() {
+  await closeAllE2bSandboxes();
+}
+function e2bPoolFor(s: { apiKey: string; template: string }): E2bSandboxPool {
+  const key = `${sha(s.apiKey)}\0${s.template}`;
+  let pool = e2bPools.get(key);
+  if (!pool) {
+    pool = new E2bSandboxPool(e2bBackendFactory(s.apiKey), { template: s.template, idleMs: E2B_IDLE_MS });
+    e2bPools.set(key, pool);
+  }
+  return pool;
+}
+/** 停机时：销毁本进程开着的全部 E2B 沙箱（server/index.ts）。 */
+export async function closeAllE2bSandboxes(): Promise<void> {
+  for (const pool of e2bPools.values()) await pool.closeAll();
+  e2bPools.clear();
+}
+let e2bSweeper: ReturnType<typeof setInterval> | undefined;
+function ensureE2bSweeper() {
+  if (e2bSweeper) return;
+  e2bSweeper = setInterval(() => {
+    for (const pool of e2bPools.values()) void pool.sweep().catch(() => undefined);
+  }, Math.min(E2B_IDLE_MS, 60_000));
+  e2bSweeper.unref();
+}
+
+/** 按配置打开（或复用）这个会话的沙箱；不同步技能。服务层失败抛出。 */
+export async function openSandboxFor(ctx: Context, sessionId: string, settings?: SandboxSettings, signal?: AbortSignal): Promise<SandboxEnv> {
+  const s = settings ?? (await sandboxSettingsFor(ctx));
+  if (!s) throw Object.assign(new Error("工作空间没有配置执行服务"), { status: 400 });
+  const key = `${ctx.workspaceId}/${sessionId}`;
+  if (s.mode === "e2b") {
+    ensureE2bSweeper();
+    return e2bPoolFor(s).acquire(key);
+  }
+  return openSandboxEnv({ baseUrl: s.url, token: s.token, key, signal });
+}
+
+export type SandboxSetup = { env: SandboxEnv; skills: Skill[]; skillsDir: string };
 
 /**
  * 打开这个会话的沙箱、同步技能包、loadSkills。任何一步失败都返回 { error }（运行照常进行，
@@ -63,11 +130,11 @@ export async function prepareSandbox(
 ): Promise<SandboxSetup | { error: string }> {
   const settings = await sandboxSettingsFor(ctx);
   if (!settings) return { error: "工作空间没有配置执行服务" };
-  let env: SandboxExecutionEnv;
+  let env: SandboxEnv;
   try {
-    env = await openSandboxEnv({ baseUrl: settings.url, token: settings.token, key: `${ctx.workspaceId}/${sessionId}`, signal });
+    env = await openSandboxFor(ctx, sessionId, settings, signal);
   } catch (e) {
-    return { error: `执行服务不可达或拒绝打开沙箱：${e instanceof Error ? e.message : String(e)}` };
+    return { error: `${settings.mode === "e2b" ? "E2B 沙箱创建失败" : "执行服务不可达或拒绝打开沙箱"}：${e instanceof Error ? e.message : String(e)}` };
   }
   const ctxChord = BACKGROUND_CONTEXT;
   const dirR = await env.joinPath([env.cwd, SANDBOX_SKILLS_DIR], ctxChord);
@@ -138,4 +205,51 @@ export function createSandboxTools(tc: StudioToolContext): SandboxTool[] {
 
 function errorResult(message: string): AgentToolResult<any> {
   return { content: [{ type: "text", text: message }], details: undefined, isError: true } as AgentToolResult<any>;
+}
+
+/** run_skill_script 的沙箱实现：技能包写进沙箱一次性目录，按扩展名选解释器执行。返回给模型的是 JSON 文本。 */
+export async function runSkillScriptInEnv(
+  env: SandboxEnv,
+  o: { skill: string; files: { path: string; bytes: Uint8Array }[]; scriptPath: string; args: string[]; executionId: string; timeoutSeconds?: number },
+  context: import("@earendil-works/pi-agent-core").Context,
+): Promise<{ exitCode: number; output: string; truncated: boolean }> {
+  const interpreter = interpreterFor(o.scriptPath);
+  if (!interpreter) throw Object.assign(new Error(`不支持的脚本类型：${o.scriptPath}（支持 .py .js .mjs .ts .sh）`), { status: 400 });
+  const dirR = await env.joinPath([env.cwd, ".skill-runs", o.executionId.replace(/[^A-Za-z0-9_-]/g, "_")], context);
+  if (!dirR.ok) throw new Error(`沙箱路径解析失败：${dirR.error.message}`);
+  const dir = dirR.value;
+  for (const f of o.files) {
+    const w = await env.writeFile(`${dir}/${f.path}`, f.bytes, context);
+    if (!w.ok) throw new Error(`写入技能文件 ${f.path} 失败：${w.error.message}`);
+  }
+  const sq = (x: string) => `'${String(x).replaceAll("'", `'\\''`)}'`;
+  const cmd = [...interpreter, o.scriptPath, ...o.args].map(sq).join(" ");
+  let text = "";
+  let truncated = false;
+  const r = await env.exec(
+    cmd,
+    {
+      cwd: dir,
+      env: { SKILL_NAME: o.skill },
+      timeout: o.timeoutSeconds ?? 60,
+      capture: { limits: { maxBytes: 120_000, maxLines: 4000, retain: "tail" } },
+      onUpdate: (u) => {
+        if (u.kind === "replace") {
+          text = u.output.text;
+          truncated = u.output.truncation.truncated;
+        }
+      },
+    },
+    context,
+  );
+  if (!r.ok) throw new Error(`脚本执行失败：${r.error.message}`);
+  return { exitCode: r.value.exitCode, output: text, truncated };
+}
+
+function interpreterFor(path: string): string[] | undefined {
+  if (path.endsWith(".py")) return ["python3"];
+  if (path.endsWith(".mjs") || path.endsWith(".js")) return ["node"];
+  if (path.endsWith(".ts")) return ["npx", "-y", "tsx"];
+  if (path.endsWith(".sh")) return ["bash"];
+  return undefined;
 }

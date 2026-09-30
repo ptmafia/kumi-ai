@@ -21,6 +21,7 @@ export type Resource<T = any> = {
  * createdAt 是它被替换掉的时间（m2-facts §2.1）。连接抽屉的「历史」和资产详情的版本下拉都用它。
  */
 export type ResourceVersion<T = any> = { id: string; version: number; name: string; data: T; createdAt: number; createdBy: string };
+export type PromptTemplateConfig = { name: string; description?: string; content: string };
 export type AgentConfig = {
   description: string;
   prompt: string;
@@ -37,6 +38,9 @@ export type AgentConfig = {
    * undefined。所以门控必须写成 `!== false` 而不是直接取真值，否则所有存量
    * Agent 会静默失去这个工具——「默认开」就名存实亡了。 */
   artifactEnabled: boolean;
+  /** Phase 9：是否装上 harness 内置的 bash / read / write / edit 工具（在工作空间配置的执行服务沙箱里执行）。
+   * 默认关；老数据没有这个键，读取时按 `=== true` 判定。 */
+  sandboxTools: boolean;
   maxTurns: number;
   maxTokens: number;
   timeoutSeconds: number;
@@ -54,6 +58,9 @@ export type AgentConfig = {
   temperature: number;
   /** 首页显示的开场问题（spec §15.1），最多 4 条，每条 ≤120 字。老数据没有这个键，读取时写 `starters ?? []`。 */
   starters: string[];
+  /** 提示词模板（harness resources.promptTemplates）：在会话里用 `/name 参数…` 调用，content 支持 $1 … $ARGUMENTS。
+   * 老数据没有这个键，读取时写 `promptTemplates ?? []`。 */
+  promptTemplates: PromptTemplateConfig[];
   status: "draft" | "ready";
 };
 export type SkillConfig = {
@@ -96,6 +103,22 @@ export type ChatMessage = {
   data: any;
   runId: string;
   createdAt: number;
+  /** 主分支上的用户消息：同一位置有几个兄弟分支、当前是第几个、切换到各分支要导航到的叶子条目 */
+  siblings?: { index: number; total: number; targets: string[] };
+  /** 条目标签（PATCH /sessions/:id/entries/:entryId） */
+  label?: string;
+};
+/** 子 Agent 的一次运行（跑在父会话 harness 的 sub lane 上）：会话详情的 subRuns，前端据 parentToolCallId 把它的步骤挂回 call_agent 步骤下。 */
+export type SubRun = {
+  runId: string;
+  lane: string;
+  parentRunId: string | null;
+  parentToolCallId: string | null;
+  agentId: string;
+  agentName: string;
+  status: string;
+  error: string | null;
+  messages: ChatMessage[];
 };
 export type Run = {
   id: string;
@@ -109,6 +132,8 @@ export type Run = {
   error: string | null;
   createdAt: number;
   finishedAt: number | null;
+  /** 模型费用（美元），按连接单价与 usage 累计；老数据没有这个键 */
+  cost?: number;
 };
 export type Workspace = {
   id: string;
@@ -141,6 +166,7 @@ export const defaultAgent: AgentConfig = {
   memoryEnabled: true,
   memoryWrite: false,
   artifactEnabled: true,
+  sandboxTools: false,
   maxTurns: 12,
   maxTokens: 4096,
   timeoutSeconds: 180,
@@ -150,6 +176,7 @@ export const defaultAgent: AgentConfig = {
   reasoningLevel: "off" as const,
   temperature: 0.3,
   starters: [],
+  promptTemplates: [],
   status: "draft",
 };
 export type OpenRouterModel = {
@@ -157,3 +184,15 @@ export type OpenRouterModel = {
   name: string;
   contextWindow: number;
 };
+/** pi-ai 内置目录（GET /providers/catalog），protocol=builtin 的连接从这里选模型。 */
+export type CatalogModel = {
+  id: string;
+  name: string;
+  api: string;
+  contextWindow: number;
+  maxTokens: number;
+  reasoning: boolean;
+  input: string[];
+  cost: { input: number; output: number; cacheRead: number; cacheWrite: number };
+};
+export type CatalogProvider = { id: string; name: string; models: CatalogModel[] };

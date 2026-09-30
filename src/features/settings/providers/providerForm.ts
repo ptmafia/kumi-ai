@@ -1,10 +1,11 @@
-import type { OpenRouterModel, Resource } from "../../../../shared/types";
+import type { CatalogProvider, OpenRouterModel, Resource } from "../../../../shared/types";
 import type { Pill } from "@/components/ResourceRow";
 
 /** 模型连接（spec §12.2、基线 §6）：列表标签与抽屉表单。数字字段在表单里存文本，保存时才转成数字，清空不会变成 0。 */
-export type Protocol = "openai" | "anthropic" | "openrouter";
-export const PROTOCOL_LABEL: Record<Protocol, string> = { openai: "OpenAI 兼容", anthropic: "Anthropic", openrouter: "OpenRouter" };
+export type Protocol = "openai" | "anthropic" | "openrouter" | "builtin";
+export const PROTOCOL_LABEL: Record<Protocol, string> = { openai: "OpenAI 兼容", anthropic: "Anthropic", openrouter: "OpenRouter", builtin: "内置目录" };
 export const PROTOCOL_OPTIONS: { value: Protocol; label: string }[] = [
+  { value: "builtin", label: "内置目录（pi-ai 自带 39 家 provider）" },
   { value: "openai", label: "OpenAI / OpenAI 兼容接口" },
   { value: "anthropic", label: "Anthropic Messages" },
   { value: "openrouter", label: "OpenRouter" },
@@ -13,11 +14,15 @@ export const BASE_URL: Record<Protocol, string> = {
   openai: "https://api.openai.com/v1",
   anthropic: "https://api.anthropic.com",
   openrouter: "https://openrouter.ai/api/v1",
+  // 内置目录：Base URL 由目录决定，表单不填
+  builtin: "",
 };
 
 export type ProviderDraft = {
   name: string;
   protocol: Protocol;
+  /** protocol=builtin：内置目录里的 provider id */
+  builtinProvider: string;
   baseUrl: string;
   model: string;
   secret: string;
@@ -34,6 +39,7 @@ export type ProviderErrors = Partial<Record<ProviderField, string>>;
 /** 会出错的字段按页面顺序排列，值是控件的 DOM id：点「保存」时聚焦第一个出错的字段。 */
 export const PROVIDER_FIELD_DOM: [ProviderField, string][] = [
   ["name", "provider-name"],
+  ["builtinProvider", "provider-builtin-provider"],
   ["baseUrl", "provider-baseurl"],
   ["model", "provider-model"],
   ["secret", "provider-secret"],
@@ -52,13 +58,14 @@ export function canSubmitProvider(state: { deletedElsewhere: boolean; readOnly: 
   return state.open && !state.deletedElsewhere && !state.readOnly && !state.busy && (!state.hasResource || state.dirty);
 }
 
-const protocolOf = (v: unknown): Protocol => (v === "anthropic" || v === "openrouter" ? v : "openai");
+const protocolOf = (v: unknown): Protocol => (v === "anthropic" || v === "openrouter" || v === "builtin" ? v : "openai");
 
 export function providerDraftFrom(r: Resource | null): ProviderDraft {
   const d = r?.data ?? {};
   return {
     name: r?.name ?? "",
     protocol: protocolOf(d.protocol),
+    builtinProvider: typeof d.builtinProvider === "string" ? d.builtinProvider : "",
     baseUrl: d.baseUrl ?? BASE_URL.openai,
     model: d.model ?? "",
     secret: "",
@@ -72,9 +79,27 @@ export function providerDraftFrom(r: Resource | null): ProviderDraft {
   };
 }
 
-/** 只有新建时，切换协议会覆盖 Base URL（基线 §6）。 */
+/** 只有新建时，切换协议会覆盖 Base URL（基线 §6）；切到内置目录时 Base URL 一律清空。 */
 export function withProtocol(d: ProviderDraft, protocol: Protocol, isNew: boolean): ProviderDraft {
+  if (protocol === "builtin") return { ...d, protocol, baseUrl: "" };
   return isNew ? { ...d, protocol, baseUrl: BASE_URL[protocol] } : { ...d, protocol };
+}
+
+/** 内置目录（spec Phase 6）：选 provider / 模型后自动带出上下文窗口、价格与能力；换 provider 清空模型。 */
+export function withBuiltinModel(d: ProviderDraft, providerId: string, modelId: string, catalog: CatalogProvider[]): ProviderDraft {
+  const provider = catalog.find((p) => p.id === providerId);
+  const model = provider?.models.find((m) => m.id === modelId);
+  const base = { ...d, protocol: "builtin" as const, builtinProvider: providerId, baseUrl: "", model: providerId === d.builtinProvider ? modelId : modelId || "" };
+  if (!model) return { ...base, model: providerId === d.builtinProvider ? modelId : "" };
+  return {
+    ...base,
+    model: model.id,
+    contextWindow: String(model.contextWindow),
+    inputCost: String(model.cost.input),
+    outputCost: String(model.cost.output),
+    supportsReasoning: model.reasoning,
+    supportsImages: model.input.includes("image"),
+  };
 }
 
 /** 模型 ID 精确匹配 OpenRouter 目录里的某一项时，自动填上下文窗口（基线 §6）。 */
@@ -109,9 +134,11 @@ export function validateProvider(d: ProviderDraft, { hasSecret }: { hasSecret: b
   const e: ProviderErrors = {};
   if (!d.name.trim()) e.name = "请输入连接名称";
   else if (d.name.trim().length > 80) e.name = "名称最多 80 个字";
-  if (!d.baseUrl.trim()) e.baseUrl = "请输入 Base URL";
+  if (d.protocol === "builtin") {
+    if (!d.builtinProvider.trim()) e.builtinProvider = "请选择内置目录里的 provider";
+  } else if (!d.baseUrl.trim()) e.baseUrl = "请输入 Base URL";
   else if (!/^https?:\/\//i.test(d.baseUrl.trim())) e.baseUrl = "Base URL 要以 http:// 或 https:// 开头";
-  if (!d.model.trim()) e.model = "请输入模型 ID";
+  if (!d.model.trim()) e.model = d.protocol === "builtin" ? "请选择模型" : "请输入模型 ID";
   else if (d.model.trim().length > 200) e.model = "模型 ID 最多 200 个字符";
   if (!hasSecret && !d.secret.trim()) e.secret = "请填写 API Key；无密钥的本地兼容服务可以填 local";
   for (const k of Object.keys(RANGE) as (keyof typeof RANGE)[]) if (num(d[k], RANGE[k]) === null) e[k] = RANGE_TEXT[k];
@@ -124,6 +151,7 @@ export function toProviderPayload(d: ProviderDraft) {
     name: d.name.trim(),
     data: {
       protocol: d.protocol,
+      ...(d.protocol === "builtin" ? { builtinProvider: d.builtinProvider.trim() } : {}),
       baseUrl: d.baseUrl.trim(),
       model: d.model.trim(),
       contextWindow: Number(d.contextWindow),
@@ -145,7 +173,7 @@ export const contextLabel = (n: number) => `${Math.round(n / 1000)}k 上下文`;
 export function providerPills(r: Resource): Pill[] {
   const d = r.data ?? {};
   return [
-    { tone: "neutral", icon: null, label: PROTOCOL_LABEL[protocolOf(d.protocol)] },
+    { tone: "neutral", icon: null, label: protocolOf(d.protocol) === "builtin" ? `内置目录 · ${d.builtinProvider ?? ""}` : PROTOCOL_LABEL[protocolOf(d.protocol)] },
     r.hasSecret ? { tone: "ok", icon: "shield", label: "密钥已加密保存" } : { tone: "warn", icon: "alert", label: "尚未设置密钥" },
     ...(d.supportsReasoning ? [{ tone: "neutral" as const, icon: null, label: "推理" }] : []),
     ...(d.supportsImages ? [{ tone: "neutral" as const, icon: null, label: "图片" }] : []),

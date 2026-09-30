@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef, type ReactNode } from "react";
-import { ArrowUp, ChevronUp, CornerDownLeft, Square } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowUp, ChevronUp, CornerDownLeft, ImagePlus, Square, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import {
@@ -12,6 +12,8 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { COMPOSER_HINT, composerLimitHint, shouldSubmitOnKey, type ComposerMode } from "./composerMode";
+import { matchCommands, type SlashCommand } from "./slash";
+import { SlashMenu } from "./SlashMenu";
 
 type Props = {
   value: string;
@@ -19,7 +21,7 @@ type Props = {
   mode: ComposerMode;
   placeholder: string;
   onSend: () => void;
-  onSteer: (mode: "steer" | "followUp") => void;
+  onSteer: (mode: "steer" | "followUp" | "nextRun") => void;
   onStop: () => void;
   onUnarchive?: () => void;
   readonlyText?: string;
@@ -30,10 +32,27 @@ type Props = {
   autoFocus?: boolean;
   /** 空闲 / 发送中时主按钮改成带文字的按钮（M2 编辑器里的「保存并发送」）；不传时是默认的箭头图标按钮 */
   sendLabel?: string;
+  /** 斜杠命令（模板与技能）。草稿以 / 开头时显示菜单；有则 Enter 优先按命令处理（onSend 里判断） */
+  commands?: SlashCommand[];
+  /** 正在编辑重发某条历史消息（spec Phase 5）：输入框上方显示提示与取消 */
+  editing?: { text: string; onCancel: () => void } | null;
+  /** 图片附件（spec Phase 8）：随下一条消息发送；粘贴或点「添加图片」加入 */
+  attachments?: ComposerAttachment[];
+  onAttach?: (files: File[]) => void;
+  onRemoveAttachment?: (id: string) => void;
 };
+export type ComposerAttachment = { id: string; name: string; mimeType: string; dataUrl: string };
 
 export function Composer(p: Props) {
   const ref = useRef<HTMLTextAreaElement>(null);
+  const commands = p.commands ?? [];
+  const matches = p.mode === "idle" ? matchCommands(p.value, commands) : [];
+  const [activeIndex, setActiveIndex] = useState(0);
+  useEffect(() => setActiveIndex(0), [p.value]);
+  const pick = (c: SlashCommand) => {
+    p.onChange(`/${c.name} `);
+    ref.current?.focus();
+  };
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -54,6 +73,9 @@ export function Composer(p: Props) {
     );
 
   const readonly = p.mode === "readonly";
+  const fileInput = useRef<HTMLInputElement>(null);
+  const attachments = p.attachments ?? [];
+  const canAttach = !!p.onAttach && (p.mode === "idle" || p.mode === "sending");
   // M10：不设 maxLength（浏览器会静默截断粘贴的内容），超限时禁用发送 / 插话并提示
   const limitHint = composerLimitHint(p.mode, p.value);
   const tooLong = limitHint !== null;
@@ -65,6 +87,16 @@ export function Composer(p: Props) {
         readonly && "bg-surface-2 shadow-none",
       )}
     >
+      {p.editing && (
+        <div className="mb-2 flex items-center gap-2 rounded-md bg-surface-2 px-3 py-1.5 text-caption text-ink-2">
+          <span className="shrink-0 text-ink-3">编辑重发</span>
+          <span className="min-w-0 flex-1 truncate">原消息：{p.editing.text}</span>
+          <Button variant="ghost" size="sm" onClick={p.editing.onCancel}>
+            取消
+          </Button>
+        </div>
+      )}
+      {matches.length > 0 && <SlashMenu commands={matches} activeIndex={activeIndex} onPick={pick} />}
       <textarea
         ref={ref}
         rows={1}
@@ -74,7 +106,25 @@ export function Composer(p: Props) {
         aria-label="发送给 Agent 的消息"
         placeholder={readonly ? p.readonlyText : p.placeholder}
         onChange={(e) => p.onChange(e.target.value)}
+        onPaste={(e) => {
+          if (!canAttach) return;
+          const files = Array.from(e.clipboardData?.files ?? []).filter((f) => f.type.startsWith("image/"));
+          if (files.length) {
+            e.preventDefault();
+            p.onAttach!(files);
+          }
+        }}
         onKeyDown={(e) => {
+          // 斜杠菜单打开且还在选命令（没输入参数）时，↑↓ 换项、Tab / Enter 填入名字
+          if (matches.length && !/\s/.test(p.value)) {
+            if (e.key === "ArrowDown") { e.preventDefault(); setActiveIndex((i) => (i + 1) % matches.length); return; }
+            if (e.key === "ArrowUp") { e.preventDefault(); setActiveIndex((i) => (i - 1 + matches.length) % matches.length); return; }
+            if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing)) {
+              e.preventDefault();
+              pick(matches[activeIndex] ?? matches[0]);
+              return;
+            }
+          }
           if (!shouldSubmitOnKey({ key: e.key, shiftKey: e.shiftKey, isComposing: e.nativeEvent.isComposing, keyCode: e.keyCode })) return;
           e.preventDefault();
           if (tooLong) return;
@@ -83,8 +133,46 @@ export function Composer(p: Props) {
         }}
         className="block max-h-[40vh] min-h-6 w-full resize-none bg-transparent text-body text-ink outline-none placeholder:text-ink-4 disabled:cursor-not-allowed"
       />
+      {attachments.length > 0 && (
+        <ul className="mt-2 flex flex-wrap gap-2" aria-label="待发送的图片">
+          {attachments.map((a) => (
+            <li key={a.id} className="relative">
+              <img src={a.dataUrl} alt={a.name} className="size-16 rounded-md border border-border-soft object-cover" />
+              {p.onRemoveAttachment && (
+                <button
+                  type="button"
+                  aria-label={`移除附件 ${a.name}`}
+                  className="absolute -right-1.5 -top-1.5 flex size-5 items-center justify-center rounded-full bg-ink text-surface"
+                  onClick={() => p.onRemoveAttachment!(a.id)}
+                >
+                  <X className="size-3" />
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="mt-2 flex items-center gap-2">
         {p.leading}
+        {p.onAttach && (
+          <>
+            <Button variant="ghost" size="icon-sm" aria-label="添加图片" title="添加图片（也可以直接粘贴）" disabled={!canAttach} onClick={() => fileInput.current?.click()}>
+              <ImagePlus />
+            </Button>
+            <input
+              ref={fileInput}
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/gif"
+              multiple
+              className="hidden"
+              onChange={(e) => {
+                const files = Array.from(e.target.files ?? []);
+                if (files.length) p.onAttach!(files);
+                e.target.value = "";
+              }}
+            />
+          </>
+        )}
         {hint && <span className={cn("min-w-0 truncate text-caption", tooLong ? "text-err-fg" : "text-ink-3")}>{hint}</span>}
         <span className="ml-auto" />
         <PrimaryAction {...p} tooLong={tooLong} />
@@ -140,7 +228,13 @@ function PrimaryAction(p: Props & { tooLong: boolean }) {
               <DropdownMenuItem disabled={p.tooLong} onSelect={() => p.onSteer("followUp")}>
                 <span className="flex flex-col">
                   <span className="font-medium">排队</span>
-                  <span className="text-caption text-ink-3">等这次任务结束后再发送</span>
+                  <span className="text-caption text-ink-3">等这次任务收尾后，在同一次运行里继续</span>
+                </span>
+              </DropdownMenuItem>
+              <DropdownMenuItem disabled={p.tooLong} onSelect={() => p.onSteer("nextRun")}>
+                <span className="flex flex-col">
+                  <span className="font-medium">下一轮再问</span>
+                  <span className="text-caption text-ink-3">等这次运行彻底结束后，作为新一轮开始</span>
                 </span>
               </DropdownMenuItem>
               <DropdownMenuSeparator />

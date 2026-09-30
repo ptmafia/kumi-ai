@@ -28,6 +28,7 @@ import {
 } from "@earendil-works/pi-ai/api/anthropic-messages";
 import { modelFor } from "../runtime";
 import { withMandatoryReasoningRetry } from "./model-retry";
+import { buildBuiltinProvider } from "./catalog";
 import { resources, resourceSecret, type Context } from "../store";
 import { safeFetch } from "../network";
 import type { Resource } from "../../shared/types";
@@ -39,6 +40,8 @@ import type { Resource } from "../../shared/types";
 const CATALOG_MAX_TOKENS = 4096;
 
 function buildProvider(ctx: Context, providerResource: Resource): Provider {
+  // Phase 6：内置目录 provider 整体由 catalog.ts 包装（目录模型 + 工作空间密钥 + safeFetch）。
+  if (providerResource.data.protocol === "builtin") return buildBuiltinProvider(ctx, providerResource);
   const model: Model<any> = {
     ...modelFor(
       providerResource,

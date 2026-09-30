@@ -16,6 +16,7 @@ import {
   withModel,
   withProtocol,
 } from "../src/features/settings/providers/providerForm.ts";
+import * as providerFormModule from "../src/features/settings/providers/providerForm.ts";
 import { ProviderFields } from "../src/features/settings/providers/ProviderFields.tsx";
 
 const provider = (data: any = {}, extra: any = {}) =>
@@ -124,4 +125,68 @@ test("ProviderFields（只读）：输入框 readOnly，不显示 API Key 输入
   const boxes = html.match(/<button[^>]*role="checkbox"[^>]*>/g) ?? [];
   assert.equal(boxes.length, 2, "推理、图片两个能力勾选框");
   for (const box of boxes) assert.match(box, /aria-disabled="true"/);
+});
+
+// ---- 第三部分 Task 2：内置目录（protocol builtin）----
+const builtinCatalogFixture = [
+  { id: "anthropic", name: "Anthropic", models: [{ id: "claude-x", name: "Claude X", api: "anthropic-messages", contextWindow: 1000000, maxTokens: 128000, reasoning: true, input: ["text", "image"], cost: { input: 10, output: 50, cacheRead: 1, cacheWrite: 12.5 } }] },
+  { id: "openai", name: "OpenAI", models: [{ id: "gpt-x", name: "GPT X", api: "openai-responses", contextWindow: 400000, maxTokens: 32000, reasoning: false, input: ["text"], cost: { input: 2, output: 8, cacheRead: 0, cacheWrite: 0 } }] },
+];
+
+test("withBuiltinModel：选中目录模型后自动填 model / contextWindow / 价格 / 能力；换 provider 时清空模型", () => {
+  const { withBuiltinModel, withProtocol } = providerFormModule;
+  const d = withProtocol(providerDraftFrom(null), "builtin", true);
+  assert.equal(d.protocol, "builtin");
+  assert.equal(d.baseUrl, "", "内置目录不需要 Base URL");
+  const picked = withBuiltinModel(d, "anthropic", "claude-x", builtinCatalogFixture as any);
+  assert.equal(picked.builtinProvider, "anthropic");
+  assert.equal(picked.model, "claude-x");
+  assert.equal(picked.contextWindow, "1000000");
+  assert.equal(picked.inputCost, "10");
+  assert.equal(picked.outputCost, "50");
+  assert.equal(picked.supportsReasoning, true);
+  assert.equal(picked.supportsImages, true);
+  const switched = withBuiltinModel(picked, "openai", "", builtinCatalogFixture as any);
+  assert.equal(switched.builtinProvider, "openai");
+  assert.equal(switched.model, "", "换 provider 后模型清空");
+});
+
+test("validateProvider（builtin）：不校验 Base URL，必须选 provider 与模型；toProviderPayload 带 builtinProvider", () => {
+  const { withBuiltinModel, withProtocol } = providerFormModule;
+  const d = { ...withProtocol(providerDraftFrom(null), "builtin", true), name: "内置", secret: "k" };
+  const errs = validateProvider(d, { hasSecret: false });
+  assert.equal(errs.baseUrl, undefined);
+  assert.ok(errs.builtinProvider, "没选 provider 要报错");
+  const ok = withBuiltinModel(d, "openai", "gpt-x", builtinCatalogFixture as any);
+  assert.deepEqual(validateProvider(ok, { hasSecret: false }), {});
+  const body = toProviderPayload(ok);
+  assert.equal(body.data.protocol, "builtin");
+  assert.equal(body.data.builtinProvider, "openai");
+  assert.equal(body.data.model, "gpt-x");
+  assert.equal(body.data.baseUrl, "");
+});
+
+test("ProviderFields（builtin）：显示目录 provider 与模型两个下拉，不显示 Base URL", () => {
+  const { withProtocol } = providerFormModule;
+  const html = renderToStaticMarkup(
+    h(ProviderFields, {
+      draft: { ...withProtocol(providerDraftFrom(null), "builtin", true), builtinProvider: "anthropic", model: "claude-x" },
+      errors: {},
+      onChange() {},
+      isNew: true,
+      hasSecret: false,
+      readOnly: false,
+      catalogue: [],
+      builtinCatalog: builtinCatalogFixture as any,
+    }),
+  );
+  assert.match(html, /provider-builtin-provider/);
+  assert.match(html, /provider-builtin-model/);
+  assert.doesNotMatch(html, /id="provider-baseurl"/);
+  assert.doesNotMatch(html, /id="provider-model"/, "内置目录下不再有手填模型 ID 的输入框");
+});
+
+test("providerPills（builtin）：协议标签写明内置目录里的 provider", () => {
+  const pills = providerPills({ id: "p", kind: "provider", name: "x", hasSecret: true, data: { protocol: "builtin", builtinProvider: "anthropic", contextWindow: 1000000 } } as any);
+  assert.ok(pills.some((p) => /内置目录.*anthropic/.test(p.label)));
 });

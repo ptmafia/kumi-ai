@@ -161,6 +161,16 @@ const pending = new Map<string, (verdict: ApprovalVerdict) => void>();
  * 里两处对称的 set/delete）。 */
 const pendingRunIds = new Map<string, string>();
 
+/**
+ * 审批跨实例（spec Phase 10）：决策可能由另一个实例的 decideApproval 写进 actions 行，本进程的
+ * pending 里没有人会被唤醒。钩子在等待期间每 approvalPollMs 读一次自己的 actions 行，
+ * 状态变成 approved / rejected 就落定。默认 1000ms（APPROVAL_POLL_MS），测试可调快。
+ */
+let approvalPollMs = Math.max(20, Number(process.env.APPROVAL_POLL_MS) || 1000);
+export function _setApprovalPollMsForTests(ms: number | undefined) {
+  approvalPollMs = ms === undefined ? Math.max(20, Number(process.env.APPROVAL_POLL_MS) || 1000) : Math.max(5, ms);
+}
+
 /** 正在被 decideApproval 处理的 actionId。decideApproval 异步化后，读行、取
  * resolver、落库之间有调度点：同一审批的两次并发决策必须只让一次生效（原先同步
  * 执行天然互斥），另一次按"已经处理"返回 409。 */
@@ -285,14 +295,28 @@ export type ApprovalPolicy = (toolName: string) => boolean | Promise<boolean>;
  */
 export type ToolLabelFor = (toolName: string) => string;
 
-export function createApprovalHook(
-  ctx: Context,
-  agent: ResourceRecord<AgentConfig>,
-  needsApproval: ApprovalPolicy = () => true,
-  labelFor: ToolLabelFor = (toolName) => toolName,
-  retryGuard?: RetryGuard,
-): HookRegistration {
+/** 一次运行在审批钩子里需要的全部上下文。由 resolver 按 event.runId 提供——
+ * harness 现在按会话缓存、被多次运行与多条 lane 复用，钩子只注册一次，不能再闭包
+ * 捕获某一次运行的 ctx/agent（第一部分计划 Task 4）。 */
+export type ApprovalRunInfo = {
+  ctx: Context;
+  agent: ResourceRecord<AgentConfig>;
+  needsApproval: ApprovalPolicy;
+  labelFor: ToolLabelFor;
+  retryGuard?: RetryGuard;
+};
+export type ApprovalInfoResolver = (
+  runId: string,
+) => ApprovalRunInfo | undefined | Promise<ApprovalRunInfo | undefined>;
+
+export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistration {
   const handler: HookHandler<"before_tool"> = async (event) => {
+    const info = await resolve(event.runId);
+    // 解析不到就拒绝，不能放行：放行等于"没有运行上下文的工具调用不需要审批"，
+    // 这是安全默认值的反面。
+    if (!info)
+      return { block: { reason: "运行上下文缺失，工具调用已拒绝（runId=" + event.runId + "）" } };
+    const { ctx, agent, needsApproval, labelFor, retryGuard } = info;
     const name = event.toolName;
     // 限制 A 的 A-2：中断重试守卫排在"完全放行"之前。上一次运行执行这个非幂等
     // 工具时服务中断、结果未知，模型现在用同样的参数再调一次——不管这个工具本来
@@ -448,11 +472,35 @@ export function createApprovalHook(
         });
     }
 
+    // 跨实例落定：另一实例写库后本进程没人 resolve，轮询自己的 actions 行兜住。
+    // 本进程 decideApproval 先改行再 resolve，轮询可能先一步看到 approved——settle 幂等，无害。
+    let polling = false;
+    const poller = setInterval(() => {
+      if (settled || polling) return;
+      polling = true;
+      // 整段 try/catch：repo() 在数据源已关闭时是同步抛错（测试里模拟崩溃的用例会遇到），
+      // 不能让它变成 uncaughtException。
+      (async () => {
+        const row = await repo(Actions).findOneBy({ id: aid });
+        if (settled || !row) return;
+        if (row.status === "approved")
+          settle({ approved: true, reason: row.reason || "", human: row.decidedBy !== "auto" });
+        else if (row.status === "rejected")
+          settle({ approved: false, reason: row.reason || "用户拒绝了本次工具调用", human: true });
+      })()
+        .catch(() => undefined)
+        .finally(() => {
+          polling = false;
+        });
+    }, approvalPollMs);
+    // 轮询不该独自撑着进程不退出（等待方 verdictPromise 已经在撑）
+    poller.unref();
     let verdict: ApprovalVerdict;
     try {
       if (!settled) await repo(Runs).update({ id: rid }, { status: "awaiting_approval" });
       verdict = await verdictPromise;
     } finally {
+      clearInterval(poller);
       clearTimeout(timer);
       unregister();
     }
@@ -523,14 +571,8 @@ export async function decideApproval(
       resolve?.({ approved: false, reason: "该审批已经处理或过期" });
       fail(409, "该审批已经处理或过期");
     }
-    if (!resolve) {
-      await repo(Actions).update({ id: actionId }, { status: "expired", updatedAt: now() });
-      return {
-        ok: true,
-        resumed: false,
-        message: "该运行已不在当前进程，决策已记录但无法继续执行",
-      };
-    }
+    // 本进程没有等待者（运行由另一个实例驱动，或崩溃重启后由新进程重跑钩子）：决策已落库，
+    // 驱动方的钩子会在 APPROVAL_POLL_MS 内轮询到并继续执行——不再把状态改成 expired。
   } catch (e) {
     // 决策没能落库：等待方仍在等，不能让它挂到永远（计时器已经不认它了），按拒绝放行
     resolve?.({ approved: false, reason: "审批决策未能保存，本次工具调用已拒绝" });
@@ -538,11 +580,13 @@ export async function decideApproval(
   } finally {
     deciding.delete(actionId);
   }
-  resolve({ approved, reason: reason || "", human: true });
+  resolve?.({ approved, reason: reason || "", human: true });
   emit(ctx, a!.runId, "approval_decided", { actionId, approved, reason });
   // 与 approval_required 对称：顶层也要收到，前端才会把这条待批项移除。
   const root = rootRunOf(a!.runId);
   if (root !== a!.runId)
     emit(ctx, root, "approval_decided", { actionId, approved, reason });
-  return { ok: true, resumed: true };
+  return resolve
+    ? { ok: true, resumed: true }
+    : { ok: true, resumed: false, message: "决策已记录；驱动该运行的实例会在轮询中继续执行" };
 }

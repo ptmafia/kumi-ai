@@ -47,6 +47,13 @@ import { dataDir, now, type Context } from "../store";
 // 本文件已有局部变量 repo（JsonlSessionRepo），ORM 的 repo() 换个名字避免遮蔽
 import { repo as dbRepo, tx, isUniqueViolation } from "../db/data-source.ts";
 import { Sessions } from "../db/entities.ts";
+import { DbSessionRepo, dbSessionPath } from "./db-session/repo";
+
+/** 会话正文存哪里（spec Phase 10）：SESSION_STORE=db 走数据库提交日志，默认 jsonl 文件。运行时读取，测试可切换。 */
+export function sessionStoreKind(): "jsonl" | "db" {
+  return process.env.SESSION_STORE === "db" ? "db" : "jsonl";
+}
+const dbSessionRepo = new DbSessionRepo();
 
 /** JsonlStorageHeader.v 的字面量版本号。包没有导出这个常量（见文件头注释），
  * 但它是稳定的公开线上格式标记，跟 JsonlSessionRepo.create() 内部写的值一致。 */
@@ -221,9 +228,42 @@ export async function openSessionStore(
   const workspaceId = ctx.workspaceId;
   const key = cacheKey(workspaceId, sessionId);
   const cached = openSessions.get(key);
-  if (cached) return cached;
+  if (cached) {
+    // 终审 C3：多实例下别的实例可能写过这个会话（运行、导航、标签）。数据库存储能比对 max(seq) 判断
+    // 缓存是否落后，落后就关掉重开；JSONL 存储不支持多实例（文档已写明），不做检查。
+    let fresh = true;
+    try {
+      const s = await cached;
+      fresh = await dbSessionRepo.isFresh(s);
+      if (!fresh) await s.close(BACKGROUND_CONTEXT as ChordContext);
+    } catch {
+      fresh = true;
+    }
+    if (fresh) return cached;
+    openSessions.delete(key);
+  }
 
   const promise = (async (): Promise<Session<JsonlSessionMetadata>> => {
+    // 已有行且已经有 JSONL 正文（升级前的会话）：不管 SESSION_STORE 是什么都继续用 JSONL（终审 I5）——
+    // 历史不迁移、storagePath 不改写。
+    const priorRow = (await dbRepo(Sessions).findOne({
+      where: { id: sessionId, workspaceId },
+      select: { id: true, storagePath: true },
+    })) as { storagePath: string | null } | null;
+    const priorIsJsonl = !!priorRow?.storagePath && !priorRow.storagePath.startsWith("db://");
+    const priorIsDb = !!priorRow?.storagePath && priorRow.storagePath.startsWith("db://");
+    if (priorIsDb || (sessionStoreKind() === "db" && !priorIsJsonl)) {
+      // 数据库存储：sessions.storagePath 记 db://<id>（上层用它判断"有没有正文可读"），正文在
+      // session_meta / session_commits（server/studio/db-session）。
+      assertSafePathSegment(sessionId, "会话 id");
+      const dbPath = dbSessionPath(sessionId);
+      const existingRow = await upsertSessionRow(workspaceId, sessionId, dbPath);
+      const session = await dbSessionRepo.openOrCreate(
+        { id: sessionId, workspaceId, createdAt: existingRow?.createdAt ?? now() },
+        BACKGROUND_CONTEXT as ChordContext,
+      );
+      return invalidateCacheOnClose(session as Session<JsonlSessionMetadata>, key);
+    }
     const path = sessionIndexPath(workspaceId, sessionId);
     const existing = await upsertSessionRow(workspaceId, sessionId, path);
 
@@ -294,6 +334,19 @@ export async function openSessionStore(
   return promise;
 }
 
+/** 关掉本进程缓存的这个会话（不删正文）：别的实例接管过这个会话后，本实例的内存态已经陈旧。 */
+export async function closeSessionStore(ctx: Context, sessionId: string): Promise<void> {
+  const key = cacheKey(ctx.workspaceId, sessionId);
+  const cached = openSessions.get(key);
+  openSessions.delete(key);
+  if (!cached) return;
+  try {
+    await (await cached).close(BACKGROUND_CONTEXT as ChordContext);
+  } catch {
+    /* 关闭失败不影响后续重开 */
+  }
+}
+
 /**
  * 删除一个会话的正文文件，并清掉它在 openSessions 里的缓存。
  *
@@ -319,7 +372,8 @@ export async function deleteSessionStorage(
     select: { id: true, storagePath: true },
   });
   // 回退路径同样要过 sessionIndexPath 的路径段校验，不能直接拼字符串。
-  const path = row?.storagePath || sessionIndexPath(workspaceId, sessionId);
+  const isDb = row?.storagePath ? row.storagePath.startsWith("db://") : sessionStoreKind() === "db";
+  const path = isDb ? "" : row?.storagePath || sessionIndexPath(workspaceId, sessionId);
 
   // 先清缓存再删文件：反过来的话，两步之间任何一次 openSessionStore 都会拿到
   // 缓存里那个指向已删文件的 Session，后续写入会把文件重新变出来。
@@ -336,6 +390,10 @@ export async function deleteSessionStorage(
     }
   }
 
+  if (isDb) {
+    await dbSessionRepo.delete({ id: sessionId, workspaceId }, BACKGROUND_CONTEXT as ChordContext);
+    return;
+  }
   const removed = await sessionsFileSystem.remove(
     path,
     { force: true },

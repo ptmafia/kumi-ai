@@ -1,0 +1,60 @@
+// 运行上下文注册表：runId → 这次运行的 ctx / agent / toolContext / lane。
+//
+// 为什么需要它：AgentHarness 现在按会话缓存、被多次运行与多条 lane 复用
+// （server/studio/registry.ts），hooks 只在构造时注册一次。钩子拿到的只有
+// `event.runId`（= drive 的 operationId = 我们的 runId），必须能从 runId 反查出
+// "这次运行是谁发起的、用哪份 Agent 配置、工具上下文是什么"。
+//
+// harness 的 toolContext / systemPrompt 都支持函数形式，函数入参是 lane.accept /
+// lane.drive 传入的 Context（已用 spike 实测，见第一部分账本 S2）。我们把 runId 放进
+// Context 值里（RUN_KEY），harness 回调时用 runIdOf(context) 取出 runId，再 runOf()
+// 拿到整份记录——这就是 per-lane 差异的传递通道。
+import {
+  BACKGROUND_CONTEXT,
+  createContextKey,
+  withContextValue,
+  type AgentLane,
+  type Context as ChordContext,
+} from "@earendil-works/pi-agent-core";
+import type { Context } from "../store";
+import type { AgentConfig, Resource } from "../../shared/types";
+import type { StudioToolContext } from "./tools";
+
+export const RUN_KEY = createContextKey<string>("studio.runId");
+
+export type RunRecord = {
+  runId: string;
+  ctx: Context;
+  agent: Resource<AgentConfig>;
+  tc: StudioToolContext;
+  lane?: AgentLane;
+  sessionId: string;
+  parentRunId?: string;
+  /** turn_end 计数，供 maxTurns 守卫使用（server/studio/generation.ts）。 */
+  turns: number;
+  /** usage 事件累计的模型费用（美元），运行收尾写进 runs.cost（server/studio/events.ts）。 */
+  cost?: number;
+};
+
+const runs = new Map<string, RunRecord>();
+
+/** 登记一次运行；返回注销函数。注销只删除自己那次登记，避免误删同 runId 的后来者。 */
+export function registerRun(rec: RunRecord): () => void {
+  runs.set(rec.runId, rec);
+  return () => {
+    if (runs.get(rec.runId) === rec) runs.delete(rec.runId);
+  };
+}
+
+export function runOf(runId: string): RunRecord | undefined {
+  return runs.get(runId);
+}
+
+/** 派生一个带 runId 值的 Context，传给 lane.accept / lane.drive / lane.prompt。 */
+export function runContext(runId: string, base: ChordContext = BACKGROUND_CONTEXT): ChordContext {
+  return withContextValue(RUN_KEY, runId, base);
+}
+
+export function runIdOf(context: ChordContext): string | undefined {
+  return context.value(RUN_KEY);
+}

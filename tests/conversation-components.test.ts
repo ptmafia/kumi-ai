@@ -232,3 +232,135 @@ test("ApprovalBanner：一个按钮，写明有几个操作等你确认（会话
   assert.match(html, /^<button type="button"/);
   assert.match(html, /有 2 个操作等你确认/);
 });
+
+test("QueuePanel：按类别标注排队项并给每项一个取消按钮；空列表不渲染", async () => {
+  const { QueuePanel } = await import("../src/features/conversation/QueuePanel.tsx");
+  const items = [
+    { entryId: "e1", kind: "steer" as const, text: "插进本轮" },
+    { entryId: "e2", kind: "followUp" as const, text: "收尾后追问" },
+    { entryId: "e3", kind: "nextRun" as const, text: "下一轮再问" },
+  ];
+  const html = renderToStaticMarkup(h(QueuePanel, { items, onCancel: noop }));
+  assert.match(html, /插话/);
+  assert.match(html, /排队/);
+  assert.match(html, /下一轮/);
+  assert.match(html, /收尾后追问/);
+  assert.equal((html.match(/aria-label="取消排队"/g) || []).length, 3);
+  assert.equal(renderToStaticMarkup(h(QueuePanel, { items: [], onCancel: noop })), "");
+});
+
+test("SlashMenu：列出匹配的命令（名字、类别、描述），高亮当前项", async () => {
+  const { SlashMenu } = await import("../src/features/conversation/SlashMenu.tsx");
+  const html = renderToStaticMarkup(
+    h(SlashMenu, {
+      commands: [
+        { kind: "template", name: "weekly", description: "周报" },
+        { kind: "skill", name: "campaign-analysis", description: "分析营销活动表现" },
+      ],
+      activeIndex: 1,
+      onPick: noop,
+    }),
+  );
+  assert.match(html, /\/weekly/);
+  assert.match(html, /周报/);
+  assert.match(html, /模板/);
+  assert.match(html, /技能/);
+  assert.match(html, /campaign-analysis/);
+  assert.match(html, /aria-selected="true"/);
+});
+
+test("UserMessage：有兄弟分支时渲染 1/2 与上一/下一分支按钮，有标签时渲染角标；没有则都不渲染", () => {
+  const withSiblings = renderToStaticMarkup(
+    h(UserMessage, {
+      text: "第二问",
+      createdAt: 0,
+      siblings: { index: 0, total: 2, targets: ["leaf-a", "leaf-b"] },
+      label: "起点",
+      onSwitch: noop,
+      onEdit: noop,
+      onLabel: noop,
+    }),
+  );
+  assert.match(withSiblings, /<span>1 \/ 2<\/span>/);
+  assert.match(withSiblings, /aria-label="上一个分支"/);
+  assert.match(withSiblings, /aria-label="下一个分支"/);
+  assert.match(withSiblings, /起点/);
+  assert.match(withSiblings, /编辑重发/);
+  const plain = renderToStaticMarkup(h(UserMessage, { text: "第一问", createdAt: 0, siblings: { index: 0, total: 1, targets: ["x"] }, onEdit: noop }));
+  assert.doesNotMatch(plain, /上一个分支/);
+  assert.doesNotMatch(plain, /<span>1 \/ 1<\/span>/);
+});
+
+test("Transcript：最后一轮在空闲且可编辑时显示「重新生成」；运行中或查看者不显示", () => {
+  const base = {
+    agent: { id: "a", kind: "agent", name: "助手", data: { color: "blue" } } as any,
+    canEdit: true,
+    running: false,
+    busy: false,
+    artifacts: { sessionArtifacts: [], byId: new Map(), inText: new Map(), orphans: [] },
+    liveStepIds: new Set<string>(),
+    approvalView: () => ({ source: null, label: "", timeoutSeconds: 300 }),
+    onDecide: noop,
+    onReconnect: () => {},
+    onOpenArtifact: () => {},
+    variant: "page" as const,
+    onRegenerate: () => {},
+  };
+  const turns = [
+    { id: "u1", user: { id: "u1", text: "第一问", createdAt: 1 }, items: [{ type: "text", id: "t1", markdown: "回复1", streaming: false, createdAt: 2 }], running: false },
+    { id: "u2", user: { id: "u2", text: "第二问", createdAt: 3 }, items: [{ type: "text", id: "t2", markdown: "回复2", streaming: false, createdAt: 4 }], running: false },
+  ] as any;
+  const idle = renderToStaticMarkup(h(Transcript, { ...base, turns }));
+  assert.equal((idle.match(/重新生成/g) || []).length, 1, "只有最后一轮有重新生成");
+  const running = renderToStaticMarkup(h(Transcript, { ...base, turns, running: true }));
+  assert.doesNotMatch(running, /重新生成/);
+  const viewer = renderToStaticMarkup(h(Transcript, { ...base, turns, canEdit: false }));
+  assert.doesNotMatch(viewer, /重新生成/);
+});
+
+test("RunTraceList：按父子关系缩进列出 span，显示名字、耗时与状态；空列表给提示", async () => {
+  const { RunTraceList } = await import("../src/features/conversation/RunTraceList.tsx");
+  const spans = [
+    { id: "s1", parentId: null, name: "studio.run", attributes: { status: "completed" }, startedAt: 1000, endedAt: 3500, status: "ok", error: null },
+    { id: "s2", parentId: "s1", name: "pi.harness.hook", attributes: { hook: "before_tool" }, startedAt: 1200, endedAt: 1300, status: "ok", error: null },
+    { id: "s3", parentId: "s1", name: "pi.harness.hook", attributes: { hook: "before_payload" }, startedAt: 1400, endedAt: 2400, status: "error", error: "boom" },
+  ];
+  const html = renderToStaticMarkup(h(RunTraceList, { spans }));
+  assert.match(html, /studio\.run/);
+  assert.equal((html.match(/pi\.harness\.hook/g) || []).length, 2);
+  assert.match(html, /aria-level="1"/);
+  assert.match(html, /aria-level="2"/);
+  assert.match(html, /2\.5s/);
+  assert.match(html, /boom/);
+  const empty = renderToStaticMarkup(h(RunTraceList, { spans: [] }));
+  assert.match(empty, /没有追踪记录/);
+});
+
+test("UserMessage：带图片时渲染图片占位（alt 含序号），并通过回调取图片地址", () => {
+  const html = renderToStaticMarkup(
+    h(UserMessage, { text: "看图", createdAt: 0, images: [{ index: 1, mimeType: "image/png" }], imageSrc: (i: number) => `blob:img-${i}` }),
+  );
+  assert.match(html, /<img[^>]*src="blob:img-1"/);
+  assert.match(html, /alt="图片 1"/);
+});
+
+test("Composer：有附件时显示缩略图与移除按钮；附件按钮存在", async () => {
+  const { Composer } = await import("../src/features/conversation/Composer.tsx");
+  const html = renderToStaticMarkup(
+    h(Composer, {
+      value: "",
+      onChange: () => {},
+      mode: "idle",
+      placeholder: "回复…",
+      onSend: () => {},
+      onSteer: () => {},
+      onStop: () => {},
+      attachments: [{ id: "a1", name: "shot.png", mimeType: "image/png", dataUrl: "data:image/png;base64,AAAA" }],
+      onAttach: () => {},
+      onRemoveAttachment: () => {},
+    }),
+  );
+  assert.match(html, /aria-label="移除附件 shot\.png"/);
+  assert.match(html, /aria-label="添加图片"/);
+  assert.match(html, /<img[^>]*src="data:image\/png;base64,AAAA"/);
+});

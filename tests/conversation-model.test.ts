@@ -357,3 +357,67 @@ test("I5 buildTurns：服务重启后标为 interrupted 的运行带着原因 �
   assert.deepEqual(noticesOf(turns).map((i: any) => i.text), [text]);
   assert.equal(errorsOf(turns).length, 0);
 });
+
+test("buildTurns：刷新后子 Agent 的步骤由 subRuns 重建，按 parentToolCallId 挂到 call_agent 步骤下；运行中已有转发子步骤时不重复", () => {
+  const label = (toolName: string) => ({ kind: toolName === "call_agent" ? ("subagent" as const) : ("tool" as const), kindLabel: toolName === "call_agent" ? "子 Agent" : "工具", name: toolName === "call_agent" ? "调用子 Agent" : toolName });
+  const messages: ChatMessage[] = [
+    { id: "u1", role: "user", content: "去问问子 Agent", data: { role: "user", content: "去问问子 Agent" }, runId: "r1", createdAt: 1 },
+    { id: "a1", role: "assistant", content: "", data: { role: "assistant", timestamp: 2, content: [{ type: "toolCall", id: "call_1", name: "call_agent", arguments: { name: "子", input: "算一下" } }] }, runId: "r1", createdAt: 2 },
+    { id: "t1", role: "toolResult", content: "", data: { role: "toolResult", toolCallId: "call_1", toolName: "call_agent", timestamp: 9, content: [{ type: "text", text: "{\"output\":\"42\"}" }] }, runId: "r1", createdAt: 9 },
+    { id: "a2", role: "assistant", content: "答案 42", data: { role: "assistant", timestamp: 10, content: [{ type: "text", text: "答案 42" }] }, runId: "r1", createdAt: 10 },
+  ];
+  const subRuns = [
+    {
+      runId: "r2", lane: "sub:r2", parentRunId: "r1", parentToolCallId: "call_1", agentId: "child", agentName: "子", status: "completed",
+      messages: [
+        { id: "su1", role: "user", content: "算一下", data: { role: "user", content: "算一下" }, runId: "r2", createdAt: 3 },
+        { id: "sa1", role: "assistant", content: "", data: { role: "assistant", timestamp: 4, content: [{ type: "toolCall", id: "call_c1", name: "tool_calc", arguments: { expr: "6*7" } }] }, runId: "r2", createdAt: 4 },
+        { id: "st1", role: "toolResult", content: "42", data: { role: "toolResult", toolCallId: "call_c1", toolName: "tool_calc", timestamp: 5, content: [{ type: "text", text: "42" }] }, runId: "r2", createdAt: 5 },
+        { id: "sa2", role: "assistant", content: "42", data: { role: "assistant", timestamp: 6, content: [{ type: "text", text: "42" }] }, runId: "r2", createdAt: 6 },
+      ] as ChatMessage[],
+    },
+  ];
+  const turns = buildTurns({ messages, running: false, partial: "", tools: {}, approvals: [], notices: [], error: null, label, subRuns } as any);
+  const steps = turns[0].items.find((i) => i.type === "steps")!;
+  assert.equal(steps.type, "steps");
+  const callStep = (steps as any).steps.find((s: any) => s.toolName === "call_agent");
+  assert.ok(callStep, "应有 call_agent 步骤");
+  assert.equal(callStep.children.length, 1, "子 Agent 的一次工具调用应挂为 children");
+  assert.equal(callStep.children[0].toolName, "tool_calc");
+  assert.equal(callStep.children[0].status, "done");
+  assert.equal(callStep.children[0].result, "42");
+  // 运行中已经有转发来的子步骤时，不再从 subRuns 重复挂
+  const live = buildTurns({
+    messages, running: false, partial: "", tools: { call_x: { callId: "call_x", name: "子 · tool_calc", args: {}, status: "done", startedAt: 4, finishedAt: 5, result: "42" } }, approvals: [], notices: [], error: null, label, subRuns,
+  } as any);
+  const liveCall = (live[0].items.find((i) => i.type === "steps") as any).steps.find((s: any) => s.toolName === "call_agent");
+  assert.equal(liveCall.children.length, 1);
+});
+
+test("buildTurns：用户消息上的 siblings 与 label 原样带进 Turn.user", () => {
+  const messages: ChatMessage[] = [
+    { id: "u1", role: "user", content: "第一问", data: { role: "user", content: "第一问" }, runId: "r1", createdAt: 1, siblings: { index: 1, total: 2, targets: ["a", "b"] }, label: "起点" },
+  ];
+  const turns = buildTurns({ messages, running: false, partial: "", tools: {}, approvals: [], notices: [], error: null, label: (n: string) => ({ kind: "tool", kindLabel: "工具", name: n }) } as any);
+  assert.deepEqual(turns[0].user?.siblings, { index: 1, total: 2, targets: ["a", "b"] });
+  assert.equal(turns[0].user?.label, "起点");
+});
+
+test("I6：显式调用技能落库的用户消息（<skill …> 全文）在转录里显示为 /名字 补充要求", () => {
+  const invocation = '<skill name="campaign-analysis" location="skills/campaign-analysis/SKILL.md">\nReferences are relative to skills/campaign-analysis.\n\n正文指令\n</skill>\n\n只看最近 7 天';
+  const messages: ChatMessage[] = [{ id: "u1", role: "user", content: invocation, data: { role: "user", content: invocation }, runId: "r1", createdAt: 1 }];
+  const turns = buildTurns({ messages, running: false, partial: "", tools: {}, approvals: [], notices: [], error: null, label: (n: string) => ({ kind: "tool", kindLabel: "工具", name: n }) } as any);
+  assert.equal(turns[0].user?.text, "/campaign-analysis 只看最近 7 天");
+  const bare = invocation.split("\n\n只看最近 7 天")[0];
+  const turns2 = buildTurns({ messages: [{ ...messages[0], content: bare, data: { role: "user", content: bare } }], running: false, partial: "", tools: {}, approvals: [], notices: [], error: null, label: (n: string) => ({ kind: "tool", kindLabel: "工具", name: n }) } as any);
+  assert.equal(turns2[0].user?.text, "/campaign-analysis");
+});
+
+test("buildTurns：用户消息里的 image 内容块变成 Turn.user.images（index + mimeType），文本仍取 text 块", () => {
+  const messages: ChatMessage[] = [
+    { id: "u1", role: "user", content: "看图", data: { role: "user", content: [{ type: "text", text: "看图" }, { type: "image", mimeType: "image/png", size: 68, index: 1 }] }, runId: "r1", createdAt: 1 },
+  ];
+  const turns = buildTurns({ messages, running: false, partial: "", tools: {}, approvals: [], notices: [], error: null, label: (n: string) => ({ kind: "tool", kindLabel: "工具", name: n }) } as any);
+  assert.equal(turns[0].user?.text, "看图");
+  assert.deepEqual(turns[0].user?.images, [{ index: 1, mimeType: "image/png" }]);
+});

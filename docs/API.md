@@ -25,11 +25,17 @@
 | GET                  | /skills/:id/file?path=…      | 下载技能文件                             |
 | GET                  | /skills/:id/download         | 下载完整技能 ZIP                         |
 | POST                 | /mcp/:id/discover            | 初始化 MCP、发现工具                     |
+| GET                  | /providers/catalog           | pi-ai 内置 provider 目录（所有者）：39 家 provider 的模型、上下文窗口、价格与能力，用于 `protocol: "builtin"` 的连接 |
 | POST                 | /providers/:id/test          | 对配置的模型发起小型真实请求             |
 | POST                 | /sessions                    | 用 agentId 创建会话                      |
 | GET / PATCH / DELETE | /sessions/:id                | 读取、重命名或归档、删除                 |
 | GET                  | /sessions/:id/export         | JSON 导出                                |
 | POST                 | /sessions/:id/runs           | input 字符串开始运行，返回 runId         |
+| GET                  | /runs/:id/spans              | 这次运行的遥测 span：`studio.run` 根 span（子 Agent 为 `studio.subagent`）与挂在其下的 harness 钩子 span；属性已脱敏 |
+| GET                  | /sessions/:id/tree           | 会话树：节点（lane 归属、预览、标签）、主分支 tip、每条用户消息的兄弟信息 |
+| POST                 | /sessions/:id/navigate       | `{ targetId }` 把主分支 tip 切到某个条目（null 回到起点）；运行中 409 |
+| POST                 | /sessions/:id/resend         | `{ entryId, input? }` 从主分支上的用户消息重发（input 缺省 = 原文，即重新生成），形成兄弟分支，返回 runId |
+| PATCH                | /sessions/:id/entries/:entryId | `{ label }` 给条目打标签，null 清除 |
 | GET                  | /runs/:id                    | 运行状态、快照、工具操作记录             |
 | GET                  | /runs/:id/events?after=…     | SSE 事件流，可按事件序号重连             |
 | POST                 | /runs/:id/cancel             | 停止运行                                 |
@@ -49,13 +55,19 @@
 
 省略 secret 表示保持原密钥；显式传空字符串表示清除。读取只返回 hasSecret，不返回原文或密文。模型、工具和 MCP 的创建及修改仅允许所有者。
 
-主要 SSE 事件包括 run_started、turn_started、assistant_started、text_delta、message_saved、tool_started、tool_finished、approval_required、approval_decided、skill_loaded、memory_saved、memory_forgotten、subagent_finished、steered、context_compacted、context_trimmed、run_finished。事件 id 单调递增且保存在数据库中。
+主要 SSE 事件包括 run_started、turn_started、assistant_started、text_delta、message_saved、tool_started、tool_finished、approval_required、approval_decided、skill_loaded、memory_saved、memory_forgotten、subagent_finished、steered、queue_updated、context_compacted、context_trimmed、run_finished。事件 id 单调递增且保存在数据库中。
 
 `approval_required` 带 `actionId`、`name`（展示名）、`tool`（内部工具名，用于加白名单）、`agentId` 和 `args`。
 
 `context_compacted` 表示早前对话被压成摘要保留，带 `droppedMessages` 与 `summaryChars`；只有在摘要生成不可用（演示模式或模型报错）时才会退回 `context_trimmed`，即真正丢弃。
 
-`/runs/:id/steer` 的 `steer` 会在当前这步之后进入本轮，`followUp` 排到整次任务收尾之后；运行已结束时返回 409。
+`GET /sessions/:id` 的每条主分支用户消息带 `siblings: { index, total, targets }`（同一位置的兄弟分支数、当前序号、切换到各分支要 `navigate` 到的叶子条目 id），带标签的消息有 `label`；`subRuns` 列出子 Agent 的运行（`runId`、`lane`、`parentRunId`、`parentToolCallId`、`agentId`、`agentName`、`status`、`messages`）。
+
+图片输入：`POST /sessions/:id/runs` 与外部 `POST /agents/:id/runs` 都可以带 `images: [{ data: base64, mimeType }]`（只能配合 `input`），最多 4 张、单张 ≤ 5 MB、合计 ≤ 12 MB，类型限 png / jpeg / webp / gif；模型连接需勾选「支持图片输入」，否则 400。会话详情里的 image 内容块只回 `{ type, mimeType, size, index }`，原图用 `GET /sessions/:id/entries/:entryId/images/:index` 取。
+
+`POST /sessions/:id/runs` 的请求体有三种形态：`{ "input": "…" }` 普通对话；`{ "skill": "技能名", "input": "补充要求（可选）" }` 显式调用 Agent 已绑定的技能（harness 会把技能正文注入为这一轮的用户消息）；`{ "template": "模板名", "args": ["…"] }` 调用 Agent 配置的提示词模板（`$1`、`$ARGUMENTS` 等占位符按参数替换）。未绑定的技能或不存在的模板返回 404，不会留下运行记录。
+
+`/runs/:id/steer` 的 `mode` 有三种：`steer` 在当前这步之后进入本轮，`followUp` 排到整次任务收尾之后（同一次运行里继续），`nextRun` 等本次运行彻底结束后作为新一轮开始；返回 `{ ok, mode, entryId }`。运行已结束时返回 409。排队项可用 `DELETE /runs/:id/queue/:entryId` 取消，返回 `{ ok, kind }`，`kind` 为 `cancelled`、`already_consumed` 或 `not_found`。队列每次变化都会发 `queue_updated` 事件，`items` 为 `{ entryId, kind, text }` 列表。
 
 错误返回 `{ "error": "说明" }`。跨空间资源返回 404，没有工作空间成员身份返回 403，未登录返回 401，并发运行和仍被引用的资源删除返回 409。工具返回的业务错误也会作为模型可见的工具结果保存。
 

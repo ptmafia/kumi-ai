@@ -15,6 +15,7 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import { z } from "zod";
+import { isBuiltinProvider } from "./studio/catalog";
 import { LessThanOrEqual } from "typeorm";
 import type { Resource, Kind, Workspace } from "../shared/types";
 import { repo, tx, initDb, getDataSource } from "./db/data-source.ts";
@@ -293,6 +294,8 @@ export const agentSchema = z.object({
   memoryEnabled: z.boolean().default(true),
   memoryWrite: z.boolean().default(false),
   artifactEnabled: z.boolean().default(true),
+  /** Phase 9：给 Agent 装上 harness 内置 bash / read / write / edit（在工作空间配置的执行服务沙箱里跑）。默认关。 */
+  sandboxTools: z.boolean().default(false),
   maxTurns: z.number().int().min(1).max(40).default(12),
   maxTokens: z.number().int().min(256).max(32000).default(4096),
   timeoutSeconds: z.number().int().min(15).max(900).default(180),
@@ -304,6 +307,17 @@ export const agentSchema = z.object({
     .default("off"),
   temperature: z.number().min(0).max(2).default(0.3),
   starters: z.array(z.string().trim().min(1).max(120)).max(4).default([]),
+  promptTemplates: z
+    .array(
+      z.object({
+        name: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,39}$/, "模板名只能用小写字母、数字、- 和 _，不超过 40 个字符"),
+        description: z.string().max(200).optional(),
+        content: z.string().max(4000).refine((v) => v.trim().length > 0, "模板正文不能为空"),
+      }),
+    )
+    .max(20)
+    .refine((list) => new Set(list.map((t) => t.name)).size === list.length, "模板名不能重复")
+    .default([]),
   status: z.enum(["draft", "ready"]).default("draft"),
 });
 export const toolSchema = z.object({
@@ -348,8 +362,11 @@ export const artifactSchema = z.object({
   agentId: z.string().max(100).default(""),
   sessionId: z.string().max(100).default(""),
 });
-export const providerSchema = z.object({
-  protocol: z.enum(["openai", "anthropic", "openrouter"]),
+export const providerSchema = z
+  .object({
+  protocol: z.enum(["openai", "anthropic", "openrouter", "builtin"]),
+  /** protocol=builtin 时：pi-ai 内置目录里的 provider id（anthropic / openai / google …） */
+  builtinProvider: z.string().max(80).optional(),
   baseUrl: z.string().max(2048),
   model: z.string().min(1).max(200),
   contextWindow: z.number().int().min(4096).max(2000000).default(128000),
@@ -359,7 +376,11 @@ export const providerSchema = z.object({
   supportsReasoning: z.boolean().default(false),
   supportsImages: z.boolean().default(false),
   maxRetries: z.number().int().min(0).max(5).default(2),
-});
+  })
+  .refine((d) => d.protocol !== "builtin" || isBuiltinProvider(d.builtinProvider), {
+    message: "内置目录模式必须选择一个存在的内置 provider",
+    path: ["builtinProvider"],
+  });
 export async function validateResource(ctx: Context, kind: Kind, input: any): Promise<any> {
   let data: any;
   if (kind === "agent") {

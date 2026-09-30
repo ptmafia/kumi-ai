@@ -24,8 +24,8 @@ test("sessionStats：累计轮数与工具调用；只有存在真实模型运�
     { turns: 3, toolCalls: 2, inputTokens: 0, outputTokens: 0, mode: "demo" },
     { turns: 1, toolCalls: 0, inputTokens: 100, outputTokens: 20, mode: "live" },
   ] as any;
-  assert.deepEqual(sessionStats(runs), { turns: 4, toolCalls: 2, tokens: 120 });
-  assert.deepEqual(sessionStats([runs[0]]), { turns: 3, toolCalls: 2, tokens: null });
+  assert.deepEqual(sessionStats(runs), { turns: 4, toolCalls: 2, tokens: 120, cost: 0 });
+  assert.deepEqual(sessionStats([runs[0]]), { turns: 3, toolCalls: 2, tokens: null, cost: null });
 });
 
 test("sessionTitle：以 bootstrap 里的会话为准（侧栏改名、自动命名后会话页跟着变）", () => {
@@ -68,4 +68,13 @@ test("resyncOutcome：409 且有在途运行（别的运行）→ keep，草稿�
 test("resyncOutcome：网络错误、没有在途运行、也没落库 → restore", () => {
   assert.equal(resyncOutcome(detail(null, ["别的输入"]), "诊断一下", undefined), "restore");
   assert.equal(resyncOutcome(detail(null, []), "诊断一下", 409), "restore");
+});
+
+test("sessionStats：成本按顶层运行累加；只有演示运行时为 null", () => {
+  const runs = [
+    { turns: 1, toolCalls: 0, inputTokens: 10, outputTokens: 2, mode: "live", cost: 0.0012 },
+    { turns: 1, toolCalls: 0, inputTokens: 10, outputTokens: 2, mode: "live", cost: 0.0008 },
+  ] as any;
+  assert.ok(Math.abs(sessionStats(runs).cost! - 0.002) < 1e-12);
+  assert.equal(sessionStats([{ turns: 1, toolCalls: 0, inputTokens: 0, outputTokens: 0, mode: "demo", cost: 0 }] as any).cost, null);
 });

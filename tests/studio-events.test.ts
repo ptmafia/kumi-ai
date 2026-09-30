@@ -179,6 +179,7 @@ async function makeAgent(
     memoryEnabled: false,
     memoryWrite: false,
     artifactEnabled: true,
+    sandboxTools: false,
     maxTurns: 12,
     maxTokens: 4096,
     timeoutSeconds: 180,
@@ -188,6 +189,7 @@ async function makeAgent(
     reasoningLevel: "off",
     temperature: 0.3,
     starters: [],
+    promptTemplates: [],
     status: "ready",
     ...overrides,
   };

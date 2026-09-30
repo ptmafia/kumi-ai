@@ -76,6 +76,7 @@ async function makeAgent(overrides: Partial<AgentConfig> = {}) {
     memoryEnabled: false,
     memoryWrite: false,
     artifactEnabled: true,
+    sandboxTools: false,
     maxTurns: 12,
     maxTokens: 4096,
     timeoutSeconds: 180,
@@ -85,6 +86,7 @@ async function makeAgent(overrides: Partial<AgentConfig> = {}) {
     reasoningLevel: "off",
     temperature: 0.3,
     starters: [],
+    promptTemplates: [],
     status: "ready",
     ...overrides,
   };
@@ -753,6 +755,7 @@ async function makeRealAgent(
     memoryEnabled: false,
     memoryWrite: false,
     artifactEnabled: true,
+    sandboxTools: false,
     maxTurns: 12,
     maxTokens: 4096,
     timeoutSeconds: 180,
@@ -762,6 +765,7 @@ async function makeRealAgent(
     reasoningLevel: "off",
     temperature: 0.3,
     starters: [],
+    promptTemplates: [],
     status: "ready",
     ...overrides,
   };
@@ -1129,7 +1133,7 @@ test("compileTools 在无子 Agent 绑定时不产出 call_agent", async () => {
   assert.equal(tools.find((t) => t.name === "call_agent"), undefined);
 });
 
-test("绑定子 Agent 后产出 call_agent，列出子 Agent 名称，且标记为不需要审批", async () => {
+test("绑定子 Agent 后产出 call_agent，描述指向系统提示词的子 Agent 名单，且标记为不需要审批", async () => {
   const child = await makeAgent();
   const parent = await makeAgent({ subAgentIds: [child.id] });
   const tc: StudioToolContext = {
@@ -1141,7 +1145,9 @@ test("绑定子 Agent 后产出 call_agent，列出子 Agent 名称，且标记�
   const tools = await compileTools(tc);
   const callAgent = tools.find((t) => t.name === "call_agent");
   assert.ok(callAgent, "绑定了子 Agent 后应该产出 call_agent 工具");
-  assert.match(callAgent!.description, new RegExp(child.name));
+  // 评审 I3：描述不再写死某个 Agent 的名单（工具对象父子共用），名单在系统提示词里
+  assert.match(callAgent!.description, /可委派的子 Agent/);
+  assert.doesNotMatch(callAgent!.description, new RegExp(child.name));
   assert.equal(
     (await toolNeedsApproval(tc, "call_agent")),
     false,
@@ -1254,11 +1260,13 @@ test("call_agent 正常调用子 Agent：真实往返拿回回复，子会话/�
     "应当拿到子 Agent 真实的模型回复，而不是本地编造的文本",
   );
 
-  const childSessionRow = (await findRows("sessions", { agentId: child.id }, { createdAt: "DESC" }))[0] as any;
-  assert.ok(childSessionRow, "应当为子 Agent 创建一个新会话");
-  assert.equal(childSessionRow.name, `${parent.name} 委派`);
-  const [childRunRow] = await findRows("runs", { sessionId: childSessionRow.id });
-  assert.ok(childRunRow, "应当为子会话创建一个新运行");
+  // Phase 4：子运行跑在父会话 harness 的 sub lane 上，不再新建会话
+  assert.equal((await findRows("sessions", { agentId: child.id })).length, 0, "子运行不应新建会话");
+  const [childRunRow] = await findRows("runs", { parentRunId: parentTc.runId });
+  assert.ok(childRunRow, "应当在父会话下创建一个子运行行");
+  assert.equal(childRunRow.sessionId, parentTc.sessionId);
+  assert.equal(childRunRow.lane, "sub:" + childRunRow.id);
+  assert.equal(childRunRow.parentToolCallId, "tc-cg-roundtrip");
   assert.equal(childRunRow.status, "completed");
   assert.equal(childRunRow.inputTokens, 7);
   assert.equal(childRunRow.outputTokens, 3);
@@ -1276,7 +1284,7 @@ test("call_agent 正常调用子 Agent：真实往返拿回回复，子会话/�
   assert.equal(
     statsAfter.usage.input,
     7,
-    "子运行的 inputTokens 应当通过 AgentLane.recordUsage() 累加回父运行自己的会话统计",
+    "子 lane 与父 lane 同属一个会话，子运行的 inputTokens 自然计入会话统计",
   );
   assert.equal(
     statsAfter.usage.output,
@@ -1391,9 +1399,11 @@ test("问题 1 防御代码验证：把子 Agent 的 provider 从 A 改成 B 后
     assert.equal(childProviderA.count(), 1, "第一次委派应当打 provider A 恰好一次");
     assert.equal(childProviderB.count(), 0);
 
-    const childSessionRow1 = (await findRows("sessions", { agentId: child.id }, { createdAt: "DESC" }))[0] as any;
-    const readHarness1 = await createHarness(ctx, child, childSessionRow1.id);
-    const readLane1 = await readHarness1.lane("main", chordContext);
+    const { peekHarness } = await import("../server/studio/registry");
+    const childRun1 = (await findRows("runs", { parentRunId: parentTc.runId }, { createdAt: "ASC" }))[0];
+    assert.ok(childRun1?.lane, "子运行行应记下 lane");
+    const registryHarness = peekHarness(workspaceId, parentTc.sessionId)!.harness;
+    const readLane1 = await registryHarness.lane(childRun1.lane, chordContext);
     const info1 = await readLane1.inspectExecution(chordContext);
     assert.equal(info1.configuredModel.provider, providerA.id);
 
@@ -1441,11 +1451,13 @@ test("问题 1 防御代码验证：把子 Agent 的 provider 从 A 改成 B 后
       "provider A 不应该再收到第二次委派的请求",
     );
 
-    const childSessionRow2 = (
-      await findRows("sessions", { agentId: child.id }, { createdAt: "DESC" })
-    ).find((r) => r.id !== childSessionRow1.id);
-    const readHarness2 = await createHarness(ctx, updatedChild, childSessionRow2.id);
-    const readLane2 = await readHarness2.lane("main", chordContext);
+    const childRun2 = (await findRows("runs", { parentRunId: parentTc.runId }, { createdAt: "ASC" })).find(
+      (r) => r.id !== childRun1.id,
+    )!;
+    // 换 provider 后 call_agent 会重建这个会话的 harness（旧实例已关闭），重新 peek
+    const registryHarness2 = peekHarness(workspaceId, parentTc.sessionId)!.harness;
+    assert.notEqual(registryHarness2, registryHarness, "子 Agent 换 provider 后应重建 harness");
+    const readLane2 = await registryHarness2.lane(childRun2.lane, chordContext);
     const info2 = await readLane2.inspectExecution(chordContext);
     assert.equal(info2.configuredModel.provider, providerB.id);
   } finally {
@@ -1903,14 +1915,13 @@ test("子 Agent 里 search_memory 这次工具调用本身必须真的成功，�
   );
   assert.match(JSON.stringify(result), /子回复:/);
 
-  const childSessionRow = (await findRows("sessions", { agentId: child.id }, { createdAt: "DESC" }))[0] as any;
-  assert.ok(childSessionRow, "前提：应当为子 Agent 创建了一个会话");
-
-  // 复用同一个已缓存的 Session（openSessionStore 按 workspaceId+sessionId 缓存，
-  // 不会重复 open 报错），另起一个只读用途的 harness 来查询子会话的完整历史。
-  const readHarness = await createHarness(ctx, child, childSessionRow.id);
-  const readLane = await readHarness.lane("main", chordContext);
-  const entries = await readLane.findEntries(undefined, chordContext);
+  const childRun = (await findRows("runs", { parentRunId: parentTc.runId }))[0];
+  assert.ok(childRun?.lane, "前提：应当在父会话下有一条带 lane 的子运行行");
+  // 子运行的条目在父会话的 sub lane 分支上
+  const parentSession = await openSessionStore(ctx, parentTc.sessionId);
+  const branch = await parentSession.branch(childRun.lane, chordContext);
+  assert.ok(branch, "父会话里应有子 lane 的分支");
+  const entries = await branch!.findEntries(undefined, chordContext);
   const toolResults = entries.filter(
     (e) => e.type === "message" && (e as any).message?.role === "toolResult",
   ) as { message: any }[];
@@ -3467,8 +3478,7 @@ test("call_agent 的子 Agent 能用自己绑定的 MCP 工具（限制 B）", a
   assert.equal(calls.length, 1, "子 Agent 应当真的调用了一次 MCP 工具");
   assert.equal(calls[0].arguments.message, "来自子 Agent");
   // 原先是 runs JOIN sessions ON agentId：先取子 Agent 的会话，再取挂在其下的运行
-  const childSessionIds = (await findRows("sessions", { agentId: child.id })).map((r) => r.id);
-  const childRun = (await findRows("runs")).find((r) => childSessionIds.includes(r.sessionId));
+  const childRun = (await findRows("runs", { parentRunId: tc.runId }))[0];
   assert.equal(childRun.status, "completed");
   assert.equal(childRun.toolCalls, 1);
 });

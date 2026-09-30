@@ -11,7 +11,7 @@
  * 挂到最后一次调用下。找不到区间匹配的步骤时，退回"名称匹配的最后一个"；完全匹配不到顶层步骤
  * （孙 Agent 转发）时丢弃。
  */
-import type { ChatMessage } from "../../../shared/types";
+import type { ChatMessage, SubRun } from "../../../shared/types";
 import type { Labeler } from "./labels";
 import { splitForwardedName } from "./labels";
 import type { ErrorKind, LiveNotice, LiveTool, PendingApproval, Step, Turn, TurnItem } from "./types";
@@ -34,9 +34,30 @@ export type BuildInput = {
    * cancelled + error（达到运行时间上限、用户停止）→ 补一条提示。
    */
   lastRun?: { status: string; error?: string | null };
+  /** 子 Agent 的运行（会话详情的 subRuns）：刷新后用它重建 call_agent 步骤下的子步骤（按 parentToolCallId 挂）。 */
+  subRuns?: SubRun[];
 };
 
 const SKIP_ARG_KEYS = new Set(["content", "draftId", "more"]);
+
+/** harness 把显式调用的技能正文（formatSkillInvocation）写成用户消息；转录里显示成 `/名字 补充要求`，
+ * 而不是几千字的 SKILL.md 全文（评审 I6）。 */
+const SKILL_INVOCATION = /^<skill name="([^"]+)"[^>]*>[\s\S]*?<\/skill>\s*(?:\n\n([\s\S]*))?$/;
+/** 用户消息里的图片块（服务端已脱去 base64，只剩 mimeType / size / index）。 */
+function userImages(m: ChatMessage): { index: number; mimeType: string }[] {
+  const c = m.data?.content;
+  if (!Array.isArray(c)) return [];
+  return c
+    .map((b: any, i: number) => (b && b.type === "image" ? { index: typeof b.index === "number" ? b.index : i, mimeType: String(b.mimeType ?? "") } : null))
+    .filter((x: any): x is { index: number; mimeType: string } => !!x);
+}
+
+export function displayUserText(text: string): string {
+  const m = SKILL_INVOCATION.exec(text);
+  if (!m) return text;
+  const rest = (m[2] ?? "").trim();
+  return rest ? `/${m[1]} ${rest}` : `/${m[1]}`;
+}
 /** harness 中止运行时补写的 toolResult 文本（fix F6）：这类"失败"其实是被取消，不算 error。 */
 const CANCELLED_TEXT = "Tool execution was cancelled before completion.";
 
@@ -141,7 +162,19 @@ export function buildTurns(input: BuildInput): Turn[] {
 
   for (const m of messages) {
     if (m.role === "user") {
-      turns.push({ id: m.id, user: { id: m.id, text: m.content || textOf(m), createdAt: m.createdAt }, items: [], running: false });
+      turns.push({
+        id: m.id,
+        user: {
+          id: m.id,
+          text: displayUserText(m.content || textOf(m)),
+          createdAt: m.createdAt,
+          ...(m.siblings ? { siblings: m.siblings } : {}),
+          ...(m.label ? { label: m.label } : {}),
+          ...(userImages(m).length ? { images: userImages(m) } : {}),
+        },
+        items: [],
+        running: false,
+      });
       continue;
     }
     const t = current();
@@ -252,6 +285,17 @@ export function buildTurns(input: BuildInput): Turn[] {
       result: liveResultText(tool.result),
       children: [],
     });
+  }
+
+  // 刷新后子 Agent 的步骤（Phase 4）：转发事件只在运行中可见；会话详情带回的 subRuns 是持久化的
+  // 子 lane 转录，按 parentToolCallId 精确挂到 call_agent 步骤下。运行中已经有转发来的子步骤时
+  // 不重复挂。子转录本身递归用 buildTurns 归并，取其中全部步骤作为 children。
+  for (const sub of input.subRuns ?? []) {
+    const meta = sub.parentToolCallId ? stepById.get(sub.parentToolCallId) : undefined;
+    if (!meta || meta.step.children.length) continue;
+    // 递归时带上 subRuns：孙级子 Agent 的步骤也能挂回去（评审 M9）
+    const childTurns = buildTurns({ messages: sub.messages, running: false, partial: "", tools: {}, approvals: [], notices: [], error: null, label, subRuns: input.subRuns });
+    meta.step.children = childTurns.flatMap((t) => t.items.flatMap((i) => (i.type === "steps" ? i.steps : [])));
   }
 
   // 没有结果的步骤：运行中、且在最后一轮里 → running；否则 → stopped。

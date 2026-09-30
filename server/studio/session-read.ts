@@ -1,0 +1,176 @@
+// 会话详情读取（GET /sessions/:id 的数据层，spec §4 Phase 4/5）。
+//
+// 从 server/api.ts 搬出来，两个变化：
+//   1. 消息按 lane 分支读：主转录只读 "main" 分支（Session.branch("main")），子 Agent 的条目
+//      在各自的 "sub:<runId>" 分支上，另行以 subRuns 返回——刷新页面后仍能看到子 Agent 的步骤。
+//      之前用 session.findEntries() 读全部条目，子 lane 上线后会把子 Agent 的对话混进主转录。
+//   2. runs 只返回顶层运行（lane 为空）；子运行的用量已经计入所属会话的统计，不再单列。
+//
+// 四种会话状态（老会话只在 messages 表、新会话只在 JSONL、两边都有的切换期会话、已迁移
+// 会话）的合并规则原样保留，见下方注释。
+import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core";
+import { IsNull, Not } from "typeorm";
+import { repo } from "../db/data-source.ts";
+import { Messages, Runs, Sessions } from "../db/entities.ts";
+import type { Context } from "../store";
+import { openSessionStore } from "./sessions";
+import type { ChatMessage, SubRun } from "../../shared/types";
+
+export const RUN_SUMMARY_COLUMNS = {
+  id: true, sessionId: true, status: true, mode: true, inputTokens: true,
+  outputTokens: true, turns: true, toolCalls: true, error: true,
+  createdAt: true, finishedAt: true, cost: true,
+} as const;
+
+function messageText(m: any): string {
+  return typeof m.content === "string"
+    ? m.content
+    : (m.content || [])
+        .filter((x: any) => x.type === "text")
+        .map((x: any) => x.text)
+        .join("\n");
+}
+
+/** 按时间戳找出这条消息最可能归属的那次运行——JSONL 里的 Entry 不携带 runId。 */
+export function runIdForTimestamp(runs: { id: string; createdAt: number; finishedAt: number | null }[], ts: number): string {
+  const within = runs.find(
+    (r) => ts >= r.createdAt && ts <= (r.finishedAt ?? Number.MAX_SAFE_INTEGER),
+  );
+  if (within) return within.id;
+  const before = runs
+    .filter((r) => r.createdAt <= ts)
+    .sort((a, b) => b.createdAt - a.createdAt);
+  return before[0]?.id ?? "";
+}
+
+/** 读某条 lane 分支上的消息（按时间正序），映射成 ChatMessage。分支不存在返回空。 */
+export async function branchMessages(
+  ctx: Context,
+  sessionId: string,
+  branchName: string,
+  runs: { id: string; createdAt: number; finishedAt: number | null }[],
+): Promise<ChatMessage[]> {
+  const session = await openSessionStore(ctx, sessionId);
+  const branch = await session.branch(branchName, BACKGROUND_CONTEXT);
+  if (!branch) return [];
+  const entries = await branch.findEntries({ type: "message", order: "oldestFirst" }, BACKGROUND_CONTEXT);
+  return entries
+    .filter((e: any) => e.type === "message")
+    // 只给模型看的说明消息（限制 A-2 的 display:false）不展示
+    .filter((e: any) => !(e.message?.role === "custom" && e.message?.display === false))
+    .map((e: any) => {
+      // 消息真实发生的时间在 e.message.timestamp（迁移写入的条目 e.timestamp 是迁移时刻）
+      const ts = e.message?.timestamp ?? e.timestamp;
+      return {
+        id: e.id,
+        role: e.message.role,
+        content: messageText(e.message),
+        data: stripImageData(e.message),
+        runId: runIdForTimestamp(runs, ts),
+        createdAt: ts,
+      };
+    });
+}
+
+/** 详情里不回传 base64 原图：image 块换成 { type, mimeType, size, index }，原图另走
+ * GET /sessions/:id/entries/:entryId/images/:index（spec Phase 8）。 */
+export function stripImageData(message: any): any {
+  if (!Array.isArray(message?.content)) return message;
+  let touched = false;
+  const content = message.content.map((block: any, index: number) => {
+    if (block?.type !== "image" || typeof block.data !== "string") return block;
+    touched = true;
+    return { type: "image", mimeType: block.mimeType, size: Math.floor((block.data.replace(/=+$/, "").length * 3) / 4), index };
+  });
+  return touched ? { ...message, content } : message;
+}
+
+/** 读某条消息里第 index 个内容块的原图。 */
+export async function readEntryImage(
+  ctx: Context,
+  sessionId: string,
+  entryId: string,
+  index: number,
+): Promise<{ bytes: Uint8Array; mimeType: string }> {
+  const session = await openSessionStore(ctx, sessionId);
+  const entry = await session.getEntry(entryId, BACKGROUND_CONTEXT);
+  const block = entry && entry.type === "message" ? (entry as any).message?.content?.[index] : undefined;
+  if (!block || block.type !== "image" || typeof block.data !== "string") {
+    throw Object.assign(new Error("图片不存在"), { status: 404 });
+  }
+  return { bytes: Buffer.from(block.data, "base64"), mimeType: String(block.mimeType || "application/octet-stream") };
+}
+
+export type SessionDetailData = { messages: ChatMessage[]; runs: any[]; subRuns: SubRun[] };
+
+export async function readSessionDetail(
+  ctx: Context,
+  session: string | { id: string; storagePath?: string | null; migratedAt?: number | null },
+): Promise<SessionDetailData> {
+  const s =
+    typeof session === "string"
+      ? ((await repo(Sessions).findOne({
+          where: { id: session, workspaceId: ctx.workspaceId },
+          select: { id: true, storagePath: true, migratedAt: true },
+        })) ?? { id: session })
+      : session;
+  const allRuns = (await repo(Runs).find({
+    where: { workspaceId: ctx.workspaceId, sessionId: s.id },
+    select: { ...RUN_SUMMARY_COLUMNS, lane: true, parentRunId: true, parentToolCallId: true },
+    order: { createdAt: "ASC" },
+  })) as any[];
+  const runs = allRuns.filter((r) => !r.lane).map(({ lane: _l, parentRunId: _p, parentToolCallId: _t, ...rest }) => rest);
+
+  // 查 messages 表这一步做成惰性函数：已迁移的会话不需要它。
+  const legacyMessages = async (): Promise<ChatMessage[]> =>
+    (
+      await repo(Messages).find({
+        where: { workspaceId: ctx.workspaceId, sessionId: s.id },
+        select: { seq: true, id: true, role: true, content: true, data: true, runId: true, createdAt: true },
+        order: { seq: "ASC" },
+      })
+    ).map(({ seq: _seq, ...m }) => ({ ...m, data: JSON.parse(m.data) }));
+  // 四种状态：
+  //   1. 老会话只在 messages 表（storagePath 为空）——只读 messages 表。
+  //   2. 新会话只在 JSONL（storagePath 非空、messages 表没有它）——只读 JSONL 主分支。
+  //   3. 两边都有且是不同轮次（运行时切换期）——合并后按 createdAt 排序。
+  //   4. 已迁移（migratedAt 非空）——同一段历史的两份拷贝，只读 JSONL。
+  const messages = s.migratedAt
+    ? await branchMessages(ctx, s.id, "main", runs)
+    : s.storagePath
+      ? [...(await legacyMessages()), ...(await branchMessages(ctx, s.id, "main", runs))].sort(
+          (a, b) => a.createdAt - b.createdAt,
+        )
+      : await legacyMessages();
+
+  // 子 Agent 运行：runs 里带 lane 的行，各自的条目在同名分支上。
+  const subRows = (await repo(Runs).find({
+    where: { workspaceId: ctx.workspaceId, sessionId: s.id, lane: Not(IsNull()) },
+    select: { id: true, lane: true, parentRunId: true, parentToolCallId: true, status: true, createdAt: true, finishedAt: true, snapshot: true, error: true },
+    order: { createdAt: "ASC" },
+  })) as any[];
+  const subRuns: SubRun[] = [];
+  for (const r of subRows) {
+    let agentId = "";
+    let agentName = "";
+    try {
+      const snap = JSON.parse(r.snapshot || "{}");
+      agentId = snap.id ?? "";
+      agentName = snap.name ?? "";
+    } catch {
+      /* 快照不可解析就留空 */
+    }
+    subRuns.push({
+      runId: r.id,
+      lane: r.lane,
+      parentRunId: r.parentRunId,
+      parentToolCallId: r.parentToolCallId,
+      agentId,
+      agentName,
+      status: r.status,
+      error: r.error ?? null,
+      messages: await branchMessages(ctx, s.id, r.lane, [r]),
+    });
+  }
+  return { messages, runs, subRuns };
+}

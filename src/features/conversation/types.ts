@@ -44,6 +44,10 @@ export type LiveTool = {
 
 export type LiveNotice = { id: string; tone: "info" | "warn"; text: string };
 
+/** 运行中排队的插话（harness 的 steer / followUp / nextRun 队列），来自 queue_updated 事件 */
+export type QueuedKind = "steer" | "followUp" | "nextRun";
+export type QueuedItem = { entryId: string; kind: QueuedKind; text: string };
+
 export type TurnItem =
   | { type: "steps"; id: string; steps: Step[] }
   | { type: "text"; id: string; markdown: string; streaming: boolean; tokens?: number; createdAt: number }
@@ -57,7 +61,17 @@ export type ErrorKind = "send" | "run" | "stream";
 export type Turn = {
   id: string;
   /** null：这一轮不是以用户消息开头（例如历史数据以回复开头，或第一次发送就失败了） */
-  user: { id: string; text: string; createdAt: number } | null;
+  user: {
+    id: string;
+    text: string;
+    createdAt: number;
+    /** 主分支上同一位置的兄弟分支（spec Phase 5）：total>1 时显示 ‹ i/n › 切换器 */
+    siblings?: { index: number; total: number; targets: string[] };
+    /** 条目标签 */
+    label?: string;
+    /** 随消息发送的图片（详情里 image 块脱去 base64 后的形状），原图按 index 另取 */
+    images?: { index: number; mimeType: string }[];
+  } | null;
   items: TurnItem[];
   running: boolean;
 };

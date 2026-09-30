@@ -72,6 +72,19 @@ export { cascadeParent };
  * 错误，直接跳到审批强制拒绝与子运行递归——两者都是幂等操作，对一个不存在/已经
  * 结束的 runId 调用不会有副作用。
  */
+/** 记录一次 requestAbort 的触发原因（超时/用户停止/轮数上限），供 driveStudioRun
+ * 收尾时决定 runs.error 的文案。原先是 wiring.ts 的私有表，挪到这里是因为
+ * server/studio/generation.ts 的轮数守卫（挂在 harness 事件上，不在 wiring 里）也要
+ * 写它。 */
+export const harnessCancelReasons = new Map<string, string>();
+
+/** 带原因地取消一次运行：先记原因，再级联中止。lane 尚未建好（cascadeLanes 里
+ * 没有）也没关系——原因已记下，driveStudioRun 在拿到 lane 后会读到并跳过/中止。 */
+export function requestRunCancel(runId: string, reason: string): void {
+  if (!harnessCancelReasons.has(runId)) harnessCancelReasons.set(runId, reason);
+  abortRunCascade(runId);
+}
+
 export function abortRunCascade(runId: string): void {
   const lane = cascadeLanes.get(runId);
   if (lane) void lane.requestAbort(runId, BACKGROUND_CONTEXT).catch(() => {});

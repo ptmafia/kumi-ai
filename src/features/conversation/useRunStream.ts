@@ -9,12 +9,12 @@
  */
 import { useCallback, useEffect, useReducer, useRef } from "react";
 import { toast } from "sonner";
-import { api, post, workspaceId } from "@/api";
-import type { ChatMessage, Run, Session } from "../../../shared/types";
+import { api, del, patch, post, workspaceId } from "@/api";
+import type { ChatMessage, Run, Session, SubRun } from "../../../shared/types";
 import { readRunEvents, runEventEffect } from "./runEvents";
 import { initialLive, liveReducer, type RunEvent } from "./runState";
 
-export type SessionDetail = { session: Session; messages: ChatMessage[]; runs: Run[] };
+export type SessionDetail = { session: Session; messages: ChatMessage[]; runs: Run[]; subRuns?: SubRun[] };
 export type SendResult = { ok: true } | { ok: false; status?: number; message: string };
 const NETWORK_SEND_FAILED = "网络连接失败，消息没有发出";
 const LOST_MESSAGE = {
@@ -82,10 +82,10 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
    * 409（会话正在运行）或网络错误时，运行可能其实已经在服务端建好了。
    */
   const send = useCallback(
-    async (input: string): Promise<SendResult> => {
+    async (input: string, images?: { data: string; mimeType: string }[]): Promise<SendResult> => {
       dispatch({ type: "sending", input });
       try {
-        const r = await post<{ runId: string }>(`/sessions/${sessionId}/runs`, { input });
+        const r = await post<{ runId: string }>(`/sessions/${sessionId}/runs`, images?.length ? { input, images } : { input });
         dispatch({ type: "sent", runId: r.runId, input });
         return { ok: true };
       } catch (e) {
@@ -99,16 +99,81 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
     [sessionId],
   );
 
+  /** 斜杠命令：显式调用技能 / 提示词模板（POST /sessions/:id/runs 的 skill / template 形态）。 */
+  const sendCommand = useCallback(
+    async (body: { template: string; args: string[] } | { skill: string; input?: string }, display: string): Promise<SendResult> => {
+      dispatch({ type: "sending", input: display });
+      try {
+        const r = await post<{ runId: string }>(`/sessions/${sessionId}/runs`, body);
+        dispatch({ type: "sent", runId: r.runId, input: display });
+        return { ok: true };
+      } catch (e) {
+        const status = (e as { status?: number }).status;
+        const message = status === undefined ? NETWORK_SEND_FAILED : (e as Error).message;
+        dispatch({ type: "sendFailed", input: display, message });
+        return { ok: false, status, message };
+      }
+    },
+    [sessionId],
+  );
+
+  /** 从主分支上的一条用户消息重发（input 缺省 = 原文，即重新生成）：形成新的兄弟分支。 */
+  const resend = useCallback(
+    async (entryId: string, input: string | undefined, display: string): Promise<SendResult> => {
+      dispatch({ type: "sending", input: display });
+      try {
+        const r = await post<{ runId: string }>(`/sessions/${sessionId}/resend`, input === undefined ? { entryId } : { entryId, input });
+        dispatch({ type: "sent", runId: r.runId, input: display });
+        return { ok: true };
+      } catch (e) {
+        const status = (e as { status?: number }).status;
+        const message = status === undefined ? NETWORK_SEND_FAILED : (e as Error).message;
+        dispatch({ type: "sendFailed", input: display, message });
+        return { ok: false, status, message };
+      }
+    },
+    [sessionId],
+  );
+  /** 切换到某个分支（目标是那条分支的叶子条目），成功后重新拉取消息。 */
+  const navigate = useCallback(
+    async (targetId: string | null) => {
+      await post(`/sessions/${sessionId}/navigate`, { targetId });
+      return reload();
+    },
+    [sessionId, reload],
+  );
+  const setLabel = useCallback(
+    async (entryId: string, label: string | null) => {
+      await patch(`/sessions/${sessionId}/entries/${entryId}`, { label });
+      return reload();
+    },
+    [sessionId, reload],
+  );
+
   const steer = useCallback(
-    async (input: string, mode: "steer" | "followUp") => {
+    async (input: string, mode: "steer" | "followUp" | "nextRun") => {
       if (!runId || !running) return false;
       try {
         await post(`/runs/${runId}/steer`, { input, mode });
-        toast.success(mode === "steer" ? "已插入本轮" : "已排队，本次任务收尾后执行");
+        toast.success(mode === "steer" ? "已插入本轮" : mode === "followUp" ? "已排队，本次任务收尾后执行" : "已排队，本次运行结束后作为新一轮开始");
         return true;
       } catch (e) {
         toast.error((e as Error).message);
         return false;
+      }
+    },
+    [runId, running],
+  );
+
+  /** 取消一条还没被 Agent 读到的排队插话；服务端返回 kind（cancelled / already_consumed / not_found）。 */
+  const cancelQueued = useCallback(
+    async (entryId: string) => {
+      if (!runId || !running) return;
+      try {
+        const r = await del(`/runs/${runId}/queue/${entryId}`);
+        if (r?.kind === "already_consumed") toast.info("这条插话已经被 Agent 读到，来不及取消了");
+      } catch (e) {
+        toast.error((e as Error).message);
       }
     },
     [runId, running],
@@ -126,5 +191,5 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
   /** 审批决策提交成功后立即移除卡片（旧版同样本地先移除，approval_decided 事件随后到达，两者幂等）。 */
   const dismissApproval = useCallback((actionId: string) => dispatch({ type: "dismissApproval", actionId }), []);
 
-  return { live, load, reload, send, steer, stop, dismissApproval };
+  return { live, load, reload, send, sendCommand, resend, navigate, setLabel, steer, cancelQueued, stop, dismissApproval };
 }

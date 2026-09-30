@@ -482,3 +482,14 @@ test("只给模型看的说明消息（role:custom, display:false）不出现在
     ],
   );
 });
+
+test("M7：只在 messages 表里的老会话，GET /sessions/:id 不会顺手建出 JSONL（storagePath 保持为空）", async () => {
+  const sessionId = id("sess");
+  await insertSessionRow(sessionId);
+  const runId = id("run");
+  await insertMessage(sessionId, runId, "user", "老消息", now() - 100);
+  const res = await request(`/sessions/${sessionId}`);
+  assert.equal(res.status, 200, JSON.stringify(res.result));
+  const [row] = await findRows("sessions", { id: sessionId });
+  assert.equal(row.storagePath, null, "一次 GET 不该有写副作用");
+});

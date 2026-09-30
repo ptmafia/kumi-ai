@@ -33,6 +33,7 @@ import { createHarness } from "./harness";
 import { argsHashOf } from "./approval";
 import { staticToolIdempotency } from "./tools";
 import type { AgentConfig, Resource } from "../../shared/types";
+import { INSTANCE_ID, INSTANCE_STALE_MS } from "./instance";
 
 /** 仅供测试注入故障的钩子；生产代码从不设置。 */
 export const recoveryTestHooks: { afterAbort?: () => void | Promise<void> } = {};
@@ -446,36 +447,52 @@ export const STARTUP_SETTLE_BUDGET_MS = Number(process.env.STARTUP_SETTLE_BUDGET
  *      不能挡住启动。预算内没处理完或失败的会话保留 needsResume，下次发消息时
  *      由 driveStudioRun 懒收尾。
  */
+/**
+ * 把一批在途运行落为 interrupted：会话标 needsResume、运行写终态、等审批的动作 expired、已批准 / 执行中的
+ * 动作 unknown、只释放这些运行占着的会话锁（终审 I1：不能按"activeRun 不在快照里"释放——别的实例刚开始的
+ * 运行、nav: 导航锁都会被错放）。启动收尾与活实例的周期回收（server/studio/instance.ts）共用。
+ * 返回真正被改成 interrupted 的行数（条件更新，别的实例同时回收也不会重复）。
+ */
+export async function interruptRuns(runIds: string[], sessionIds: string[], error: string): Promise<number> {
+  if (!runIds.length) return 0;
+  let changed = 0;
+  await transaction(async () => {
+    if (sessionIds.length) await repo(Sessions).update({ id: In(sessionIds) }, { needsResume: true });
+    const r = await repo(Runs).update(
+      { id: In(runIds), status: In(RUNNING_STATUSES) },
+      { status: "interrupted", error, finishedAt: now() },
+    );
+    changed = r.affected ?? 0;
+    await repo(Actions).update(
+      { runId: In(runIds), status: "awaiting_approval" },
+      { status: "expired", reason: NOT_EXECUTED_REASON, updatedAt: now() },
+    );
+    await repo(Actions).update(
+      { runId: In(runIds), status: In(["executing", "approved"]) },
+      { status: "unknown", updatedAt: now() },
+    );
+    await repo(Sessions).update({ activeRun: In(runIds) }, { activeRun: null });
+  });
+  return changed;
+}
+
 export async function settleInterruptedRunsAtStartup(
   opts: { budgetMs?: number } = {},
 ): Promise<{ settled: number; failed: number; pending: number }> {
   const budgetMs = opts.budgetMs ?? STARTUP_SETTLE_BUDGET_MS;
-  const running = await repo(Runs).find({
+  // Phase 10 实例识别：只收本实例上次没跑完的、遗留没有 instanceId 的、以及别的实例心跳过期的运行。
+  // 别的实例心跳新鲜的运行是活的，不能碰（它们的 activeRun / 审批都还有人管）。
+  const staleBefore = now() - INSTANCE_STALE_MS;
+  const inFlight = await repo(Runs).find({
     where: { status: In(RUNNING_STATUSES) },
-    select: { id: true, workspaceId: true, sessionId: true },
+    select: { id: true, workspaceId: true, sessionId: true, instanceId: true, heartbeatAt: true },
   });
+  const running = inFlight.filter(
+    (r) => !r.instanceId || r.instanceId === INSTANCE_ID || r.heartbeatAt == null || Number(r.heartbeatAt) < staleBefore,
+  );
+  const runIds = running.map((r) => r.id);
   const sessionIds = [...new Set(running.map((r) => r.sessionId))];
-  await transaction(async () => {
-    if (sessionIds.length)
-      await repo(Sessions).update({ id: In(sessionIds) }, { needsResume: true });
-    await repo(Runs).update(
-      { status: In(RUNNING_STATUSES) },
-      {
-        status: "interrupted",
-        error: "服务在上次运行期间退出；外部动作不会自动重试，请核实执行记录。",
-        finishedAt: now(),
-      },
-    );
-    await repo(Actions).update(
-      { status: "awaiting_approval" },
-      { status: "expired", reason: NOT_EXECUTED_REASON, updatedAt: now() },
-    );
-    await repo(Actions).update(
-      { status: In(["executing", "approved"]) },
-      { status: "unknown", updatedAt: now() },
-    );
-  });
-  await repo(Sessions).update({ activeRun: Not(IsNull()) }, { activeRun: null });
+  await interruptRuns(runIds, sessionIds, "服务在上次运行期间退出；外部动作不会自动重试，请核实执行记录。");
 
   // 包括上次启动没来得及处理、仍带 needsResume 的会话。
   const todo = await repo(Sessions).find({

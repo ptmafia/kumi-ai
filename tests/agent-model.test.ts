@@ -40,6 +40,7 @@ test("normalizeAgent：缺省字段补成与服务端 agentSchema 相同的默�
     memoryEnabled: true,
     memoryWrite: false,
     artifactEnabled: true,
+    sandboxTools: false,
     maxTurns: 12,
     maxTokens: 4096,
     timeoutSeconds: 180,
@@ -49,6 +50,7 @@ test("normalizeAgent：缺省字段补成与服务端 agentSchema 相同的默�
     reasoningLevel: "off",
     temperature: 0.3,
     starters: [],
+    promptTemplates: [],
     status: "draft",
   });
 });
@@ -280,4 +282,31 @@ test("rebaseDraft（终审 Minor 3）：本地只改了写法（名称末尾的�
   assert.equal(taken.draft.name, "B");
   assert.equal(taken.draft.maxTurns, "20");
   assert.deepEqual(taken.conflicts, [], "本地没有实质改动，不能因为写法不同就把别处的修改当成冲突");
+});
+
+test("validateAgent：提示词模板——名字只能小写字母数字 - _ 且 ≤40、正文必填 ≤4000、最多 20 条、名字不能重复", () => {
+  const withTemplates = (promptTemplates: any[]) => ({ ...valid(), promptTemplates });
+  assert.equal(validateAgent(withTemplates([{ name: "weekly", content: "x" }])).promptTemplates, undefined);
+  assert.match(validateAgent(withTemplates([{ name: "Weekly Report", content: "x" }]))["promptTemplates.0.name"]!, /小写字母/);
+  assert.match(validateAgent(withTemplates([{ name: "weekly", content: "" }]))["promptTemplates.0.content"]!, /正文/);
+  assert.match(validateAgent(withTemplates([{ name: "weekly", content: "x".repeat(4001) }]))["promptTemplates.0.content"]!, /4000/);
+  assert.match(validateAgent(withTemplates([{ name: "a", content: "x" }, { name: "a", content: "y" }]))["promptTemplates.1.name"]!, /重复/);
+  assert.match(validateAgent(withTemplates(Array.from({ length: 21 }, (_, i) => ({ name: "t" + i, content: "x" })))).promptTemplates!, /20/);
+  // 名字与正文都为空的行是"还没填的空行"，保存时丢掉，不报错
+  assert.equal(Object.keys(validateAgent(withTemplates([{ name: "", content: "" }]))).some((k) => k.startsWith("promptTemplates")), false);
+});
+
+test("draftToPayload / isDirty：提示词模板去掉空行、名字去空白；只是多了一个空行不算改动", () => {
+  const base = draftFromResource(res({ prompt: "p", promptTemplates: [{ name: "weekly", content: "x" }] }));
+  const withBlank = { ...base, promptTemplates: [...base.promptTemplates, { name: "", content: "" }] };
+  assert.equal(isDirty(base, withBlank), false);
+  const p = draftToPayload({ ...withBlank, promptTemplates: [{ name: " weekly ", content: "x" }, { name: "", content: "" }] });
+  assert.deepEqual(p.data.promptTemplates, [{ name: "weekly", content: "x" }]);
+});
+
+test("Phase 9：normalizeAgent 把缺失的 sandboxTools 读成 false（默认关），DRAFT_KEYS 与 FIELD_LABEL 都有这个字段", () => {
+  assert.equal(normalizeAgent({}).sandboxTools, false);
+  assert.equal(normalizeAgent({ sandboxTools: true } as any).sandboxTools, true);
+  assert.ok((DRAFT_KEYS as readonly string[]).includes("sandboxTools"));
+  assert.equal((FIELD_LABEL as Record<string, string>).sandboxTools, "沙箱工具");
 });

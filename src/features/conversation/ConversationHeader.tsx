@@ -93,6 +93,7 @@ export function ConversationHeader({
       )}
       <span className="ml-auto shrink-0 font-mono text-caption text-ink-3">
         {stats.turns} 轮 · {stats.toolCalls} 次工具{stats.tokens !== null ? ` · ${formatTokens(stats.tokens)} tokens` : ""}
+        {stats.cost !== null && stats.cost > 0 ? ` · $${stats.cost < 0.01 ? stats.cost.toFixed(5) : stats.cost.toFixed(3)}` : ""}
       </span>
       {menu}
     </header>

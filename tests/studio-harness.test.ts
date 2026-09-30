@@ -138,6 +138,7 @@ async function makeAgent(
     memoryEnabled: false,
     memoryWrite: false,
     artifactEnabled: true,
+    sandboxTools: false,
     maxTurns: 12,
     maxTokens: 4096,
     timeoutSeconds: 180,
@@ -147,6 +148,7 @@ async function makeAgent(
     reasoningLevel: "off",
     temperature: 0.3,
     starters: [],
+    promptTemplates: [],
     status: "ready",
     ...overrides,
   };
@@ -405,4 +407,20 @@ test("系统提示词四段拼接：都没有技能也没有记忆，只有 agen
   assert.match(lastSystemPrompt, /## 运行约束/);
   assert.doesNotMatch(lastSystemPrompt, /## 可用 Agent Skills/);
   assert.doesNotMatch(lastSystemPrompt, /## 已授权记忆/);
+});
+
+// ---- 第二部分 Task 2：harness resources 承载技能与模板 ----
+test("createHarness 把绑定技能与提示词模板放进 harness resources（lane.skill / promptFromTemplate 按此查找）", async () => {
+  const provider = await makeProvider("openai");
+  const skill = await makeSkill("resources 测试技能");
+  const agent = await makeAgent(provider.id, {
+    skillIds: [skill.id],
+    promptTemplates: [{ name: "weekly", description: "周报", content: "给 $1 写周报" }],
+  });
+  const harness = await createHarness(ctx, agent, "session_resources");
+  const res = await harness.getResources(BACKGROUND_CONTEXT);
+  assert.deepEqual(res.skills?.map((s) => s.name), [skill.name]);
+  assert.equal(res.skills![0].content, (skill.data as any).body, "content 是技能正文（SKILL.md body）");
+  assert.equal(res.skills![0].filePath, `skills/${skill.name}/SKILL.md`);
+  assert.deepEqual(res.promptTemplates, [{ name: "weekly", description: "周报", content: "给 $1 写周报" }]);
 });

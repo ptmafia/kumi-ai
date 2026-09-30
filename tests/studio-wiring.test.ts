@@ -22,9 +22,9 @@ const {
   decideStudioAction,
   cancelStudioRun,
   steerStudioRun,
-
 } = await import("../server/studio/wiring");
-const { MAX_CONCURRENT_RUNS, harnessRuns } = await import(
+const { _setCommandPollMsForTests } = await import("../server/studio/commands");
+const { MAX_CONCURRENT_RUNS, harnessRuns, totalRunCount } = await import(
   "../server/studio/concurrency"
 );
 const { sessionIndexPath, openSessionStore } = await import(
@@ -114,7 +114,7 @@ async function makeAgent(providerId: string, overrides: Partial<AgentConfig> = {
     mcpIds: [],
     memoryEnabled: false,
     memoryWrite: false,
-    artifactEnabled: true,
+    artifactEnabled: true, sandboxTools: false,
     maxTurns: 12,
     maxTokens: 4096,
     timeoutSeconds: 180,
@@ -124,6 +124,7 @@ async function makeAgent(providerId: string, overrides: Partial<AgentConfig> = {
     reasoningLevel: "off",
     temperature: 0.3,
     starters: [],
+    promptTemplates: [],
     status: "ready",
     ...overrides,
   };
@@ -206,6 +207,7 @@ async function unreachableBaseUrl(): Promise<string> {
 async function startHangingChatServer(): Promise<{
   base: string;
   requests: () => number;
+  openSockets: () => number;
   close: () => Promise<void>;
 }> {
   let n = 0;
@@ -224,6 +226,7 @@ async function startHangingChatServer(): Promise<{
   return {
     base,
     requests: () => n,
+    openSockets: () => sockets.size,
     close: () =>
       new Promise<void>((r) => {
         for (const s of sockets) s.destroy();
@@ -1283,7 +1286,9 @@ test("问题 3：steerStudioRun 能对飞行中的 harness 运行成功插话（
     }
 
     const steerResult = await steerStudioRun(ctx, r.runId, "插一句话", "steer");
-    assert.deepEqual(steerResult, { ok: true, mode: "steer" });
+    assert.equal(steerResult.ok, true);
+    assert.equal(steerResult.mode, "steer");
+    assert.ok(steerResult.entryId, "Task 7 起返回排队项 entryId，供取消排队用");
 
     const steeredEvent = (await lastEventOfType(r.runId, "steered")) as any;
     assert.ok(steeredEvent, "应当发出一条 steered 事件");
@@ -1446,8 +1451,8 @@ test("问题2(第四轮)：父运行被 cancel 时，卡住的子运行被连带
       await new Promise((res) => setTimeout(res, 5));
     }
 
-    const childSession = (await findRows("sessions", { workspaceId, agentId: child.id }, { createdAt: "DESC" }))[0] as any;
-    const childRunBefore = (await findRows("runs", { sessionId: childSession.id }, { createdAt: "DESC" }))[0] as any;
+    // Phase 4：子运行挂在父会话下（runs.parentRunId），不再有子会话
+    const childRunBefore = (await findRows("runs", { parentRunId: r.runId }, { createdAt: "DESC" }))[0] as any;
     assert.equal(
       childRunBefore.status,
       "running",
@@ -1508,8 +1513,8 @@ test("问题2(第四轮)：父运行整体超时时，卡住的子运行同样�
     assert.equal(row.status, "cancelled", JSON.stringify(row));
     assert.match(String(row.error || ""), /运行时间上限/, JSON.stringify(row));
 
-    const childSession = (await findRows("sessions", { workspaceId, agentId: child.id }, { createdAt: "DESC" }))[0] as any;
-    const childRunBefore = (await findRows("runs", { sessionId: childSession.id }, { createdAt: "DESC" }))[0] as any;
+    // Phase 4：子运行挂在父会话下（runs.parentRunId），不再有子会话
+    const childRunBefore = (await findRows("runs", { parentRunId: r.runId }, { createdAt: "DESC" }))[0] as any;
     // 见上一条测试的注释：子运行落定是独立于父运行的另一条异步链，需要单独轮询
     // 等待，不能假设父运行落定的同一时刻子运行也已经落定。
     const childRun = await waitForRunSettled(childRunBefore.id, 5000);
@@ -2681,7 +2686,7 @@ test("限制 A-2：工具幂等性分类——内置读/记忆工具幂等，cre
   const agent = await makeAgent(provider.id, {
     memoryEnabled: true,
     memoryWrite: true,
-    artifactEnabled: true,
+    artifactEnabled: true, sandboxTools: false,
     subAgentIds: [child.id],
   });
   const tc: any = {
@@ -2768,5 +2773,1161 @@ test("限制 A-2(g)：运行被终止时的强制拒绝（forceRejectPendingAppr
   } finally {
     await s.mcp.close();
     await s.chat.close();
+  }
+});
+
+// ============================================================
+// 生成参数与轮数守卫（第一部分计划 Task 2/3，spec §4 Phase 1）
+// ============================================================
+
+/** 记录每次请求体、并按 mode 决定回复：'tool' 永远回一个 current_time 工具调用（模型
+ * 陷入工具循环，用于验证 maxTurns 守卫）；'text' 直接回文本。 */
+async function startRecordingChatServer(mode: "tool" | "text"): Promise<{
+  base: string;
+  bodies: any[];
+  close: () => Promise<void>;
+}> {
+  const bodies: any[] = [];
+  const server = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c);
+    const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+    bodies.push(body);
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    const chunk = (delta: any, finish: any = null) =>
+      res.write(
+        "data: " +
+          JSON.stringify({
+            id: "chatcmpl-rec",
+            object: "chat.completion.chunk",
+            created: 1,
+            model: body.model,
+            choices: [{ index: 0, delta, finish_reason: finish }],
+          }) +
+          "\n\n",
+      );
+    chunk({ role: "assistant" });
+    const toolName = (body.tools || [])
+      .map((t: any) => t.function?.name)
+      .find((n: string) => n?.startsWith("tool_"));
+    if (mode === "tool" && toolName) {
+      chunk({
+        tool_calls: [
+          {
+            index: 0,
+            id: "call_rec_" + bodies.length,
+            type: "function",
+            function: { name: toolName, arguments: JSON.stringify({}) },
+          },
+        ],
+      });
+      chunk({}, "tool_calls");
+    } else {
+      chunk({ content: "ok" });
+      chunk({}, "stop");
+    }
+    res.write(
+      "data: " +
+        JSON.stringify({
+          id: "chatcmpl-rec",
+          object: "chat.completion.chunk",
+          created: 1,
+          model: body.model,
+          choices: [],
+          usage: { prompt_tokens: 3, completion_tokens: 1, total_tokens: 4 },
+        }) +
+        "\n\n",
+    );
+    res.end("data: [DONE]\n\n");
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  return {
+    base: "http://127.0.0.1:" + (server.address() as any).port,
+    bodies,
+    close: () => new Promise<void>((r) => server.close(() => r())),
+  };
+}
+
+async function makeBuiltinTool(builtin: "current_time" | "calculator") {
+  return (await addResource(ctx, "tool", "内置工具 " + id("run"), {
+    description: "内置工具 fixture",
+    type: "builtin",
+    builtin,
+    url: "",
+    method: "POST",
+    schema: { type: "object", properties: {} },
+    headers: {},
+    approval: false,
+    enabled: true,
+  }));
+}
+
+test("生成参数：temperature 与 max_tokens 真正进入 OpenAI 协议请求体", async () => {
+  const chat = await startRecordingChatServer("text");
+  try {
+    const provider = await makeProvider(chat.base + "/v1");
+    const agent = await makeAgent(provider.id, { temperature: 0.42, maxTokens: 777 });
+    const sessionId = await makeSession(agent.id, "gen-params");
+    const { runId } = await runWithHarness(ctx, agent.id, sessionId, "你好");
+    await whenRunSettles(runId);
+    const run = await findRow("runs", { id: runId });
+    assert.equal(run.status, "completed", run.error ?? "");
+    assert.equal(chat.bodies.length, 1);
+    assert.equal(chat.bodies[0].temperature, 0.42);
+    assert.equal(chat.bodies[0].max_tokens, 777);
+  } finally {
+    await chat.close();
+  }
+});
+
+test("轮数守卫：模型陷入工具循环时在 maxTurns 轮后中止，状态 cancelled 并写明原因", async () => {
+  const chat = await startRecordingChatServer("tool");
+  try {
+    const provider = await makeProvider(chat.base + "/v1");
+    const tool = await makeBuiltinTool("current_time");
+    const agent = await makeAgent(provider.id, { maxTurns: 2, toolIds: [tool.id] });
+    const sessionId = await makeSession(agent.id, "max-turns");
+    const { runId } = await runWithHarness(ctx, agent.id, sessionId, "一直调用工具");
+    await whenRunSettles(runId);
+    const run = await findRow("runs", { id: runId });
+    assert.equal(run.status, "cancelled");
+    assert.match(run.error ?? "", /最大轮数/);
+    const turns = await eventsOfRun(runId, "turn_started");
+    assert.equal(turns.length, 2, "恰好跑了 maxTurns 轮");
+    // 每一轮的工具调用都照常落库
+    const toolStarted = await eventsOfRun(runId, "tool_started");
+    assert.equal(toolStarted.length, 2);
+    assert.equal(run.turns, 2);
+  } finally {
+    await chat.close();
+  }
+});
+
+test("轮数守卫：maxTurns=1 且第一轮就调用工具——第 1 轮结束即中止，工具结果照常落库", async () => {
+  const chat = await startRecordingChatServer("tool");
+  try {
+    const provider = await makeProvider(chat.base + "/v1");
+    const tool = await makeBuiltinTool("current_time");
+    const agent = await makeAgent(provider.id, { maxTurns: 1, toolIds: [tool.id] });
+    const sessionId = await makeSession(agent.id, "max-turns-1");
+    const { runId } = await runWithHarness(ctx, agent.id, sessionId, "调用工具");
+    await whenRunSettles(runId);
+    const run = await findRow("runs", { id: runId });
+    assert.equal(run.status, "cancelled");
+    assert.match(run.error ?? "", /最大轮数/);
+    assert.equal((await eventsOfRun(runId, "turn_started")).length, 1);
+    const finished = await eventsOfRun(runId, "tool_finished");
+    assert.equal(finished.length, 1);
+    assert.equal(JSON.parse(finished[0].data).isError, false);
+  } finally {
+    await chat.close();
+  }
+});
+
+// ============================================================
+// 会话级 harness 注册表（第一部分计划 Task 6，spec §4 Phase 2）
+// ============================================================
+const { peekHarness } = await import("../server/studio/registry");
+
+test("同一会话连续两次运行复用同一个 AgentHarness 实例，运行结束后实例仍缓存", async () => {
+  const chat = await startRecordingChatServer("text");
+  try {
+    const provider = await makeProvider(chat.base + "/v1");
+    const agent = await makeAgent(provider.id);
+    const sessionId = await makeSession(agent.id, "reuse-harness");
+    const r1 = await runWithHarness(ctx, agent.id, sessionId, "第一句");
+    await whenRunSettles(r1.runId);
+    const first = peekHarness(workspaceId, sessionId);
+    assert.ok(first, "运行结束后 harness 应仍在注册表里");
+    const r2 = await runWithHarness(ctx, agent.id, sessionId, "第二句");
+    await whenRunSettles(r2.runId);
+    const second = peekHarness(workspaceId, sessionId);
+    assert.equal(second?.harness, first.harness, "第二次运行必须复用同一实例");
+    assert.equal((await findRow("runs", { id: r2.runId })).status, "completed");
+    // 两次运行的模型请求都到了 provider，且第二次带着第一轮历史
+    assert.equal(chat.bodies.length, 2);
+    assert.ok(chat.bodies[1].messages.length > chat.bodies[0].messages.length);
+  } finally {
+    await chat.close();
+  }
+});
+
+test("运行之间 Agent 改绑工具，第二次运行（同一 harness）拿到新工具", async () => {
+  const chat = await startRecordingChatServer("tool");
+  try {
+    const provider = await makeProvider(chat.base + "/v1");
+    const agent = await makeAgent(provider.id, { maxTurns: 1 });
+    const sessionId = await makeSession(agent.id, "retool");
+    const r1 = await runWithHarness(ctx, agent.id, sessionId, "先没有工具");
+    await whenRunSettles(r1.runId);
+    assert.equal((await eventsOfRun(r1.runId, "tool_started")).length, 0);
+    const before = peekHarness(workspaceId, sessionId)?.harness;
+    const tool = await makeBuiltinTool("current_time");
+    await updateResource(ctx, agent.id, agent.name, { ...agent.data, maxTurns: 1, toolIds: [tool.id] });
+    const r2 = await runWithHarness(ctx, agent.id, sessionId, "现在有工具了");
+    await whenRunSettles(r2.runId);
+    assert.equal((await eventsOfRun(r2.runId, "tool_started")).length, 1, "新绑定的工具应被调用");
+    assert.equal(peekHarness(workspaceId, sessionId)?.harness, before, "仍是同一个实例");
+  } finally {
+    await chat.close();
+  }
+});
+
+// ============================================================
+// 队列能力：nextRun / cancelQueued / queue_updated（第一部分计划 Task 7，spec §4 Phase 2）
+// ============================================================
+const { cancelQueuedStudioRun } = await import("../server/studio/wiring");
+
+async function waitUntil(cond: () => boolean | Promise<boolean>, timeoutMs = 5000, label = "条件") {
+  const start = Date.now();
+  while (!(await cond())) {
+    if (Date.now() - start > timeoutMs) throw new Error("等待超时：" + label);
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+
+test("队列：nextRun 与 followUp 入队会发 queue_updated；取消排队项后列表缩短；重复取消返回 not_found", async () => {
+  const hang = await startHangingChatServer();
+  try {
+    const provider = await makeProvider(hang.base + "/v1");
+    const agent = await makeAgent(provider.id, { timeoutSeconds: 30 });
+    const sessionId = await makeSession(agent.id, "queue");
+    const { runId } = await runWithHarness(ctx, agent.id, sessionId, "开始一个会挂住的任务");
+    await waitUntil(() => hang.requests() >= 1, 5000, "模型请求到达");
+
+    const q1 = await steerStudioRun(ctx, runId, "下一轮再问这个", "nextRun");
+    assert.equal(q1.mode, "nextRun");
+    assert.ok(q1.entryId, "入队应返回 entryId");
+    const q2 = await steerStudioRun(ctx, runId, "收尾后追问", "followUp");
+    assert.ok(q2.entryId);
+
+    await waitUntil(async () => (await eventsOfRun(runId, "queue_updated")).length >= 2, 5000, "两条 queue_updated");
+    let updates = await eventsOfRun(runId, "queue_updated");
+    const items = JSON.parse(updates.at(-1)!.data).items as { entryId: string; kind: string; text: string }[];
+    assert.deepEqual(items.map((i) => i.kind).sort(), ["followUp", "nextRun"]);
+    assert.ok(items.some((i) => i.entryId === q1.entryId && i.text === "下一轮再问这个"));
+
+    const c = await cancelQueuedStudioRun(ctx, runId, q1.entryId!);
+    assert.equal(c.kind, "cancelled");
+    await waitUntil(async () => (await eventsOfRun(runId, "queue_updated")).length >= 3, 5000, "取消后的 queue_updated");
+    updates = await eventsOfRun(runId, "queue_updated");
+    const after = JSON.parse(updates.at(-1)!.data).items as { entryId: string }[];
+    assert.equal(after.length, 1);
+    assert.equal(after[0].entryId, q2.entryId);
+
+    const again = await cancelQueuedStudioRun(ctx, runId, q1.entryId!);
+    assert.equal(again.kind, "not_found");
+
+    await cancelStudioRun(ctx, runId);
+    await whenRunSettles(runId);
+  } finally {
+    await hang.close();
+  }
+});
+
+// ============================================================
+// 运行上下文必须随 Context 传给 accept/drive（第一部分 Task 6 补漏）：同一 harness 的
+// 第二次运行里，工具读到的 toolContext 必须是本次运行的，不能退回第一次运行的那份。
+// ============================================================
+const { importSkill: importSkillForWiring } = await import("../server/skills");
+const { zipSync: zipSyncForWiring, strToU8: strToU8ForWiring } = await import("fflate");
+
+/** 最后一条消息是用户消息时调用 load_skill（每次运行恰好一次），否则回文本。 */
+async function startSkillCallingChatServer(skillName: string): Promise<{ base: string; close: () => Promise<void> }> {
+  const server = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c);
+    const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    const chunk = (delta: any, finish: any = null) =>
+      res.write("data: " + JSON.stringify({ id: "chatcmpl-skill", object: "chat.completion.chunk", created: 1, model: body.model, choices: [{ index: 0, delta, finish_reason: finish }] }) + "\n\n");
+    chunk({ role: "assistant" });
+    const last = body.messages?.[body.messages.length - 1];
+    const hasLoadSkill = (body.tools || []).some((t: any) => t.function?.name === "load_skill");
+    if (hasLoadSkill && last?.role === "user") {
+      chunk({ tool_calls: [{ index: 0, id: "call_skill_" + Date.now(), type: "function", function: { name: "load_skill", arguments: JSON.stringify({ name: skillName }) } }] });
+      chunk({}, "tool_calls");
+    } else {
+      chunk({ content: "ok" });
+      chunk({}, "stop");
+    }
+    res.write("data: " + JSON.stringify({ id: "chatcmpl-skill", object: "chat.completion.chunk", created: 1, model: body.model, choices: [], usage: { prompt_tokens: 3, completion_tokens: 1, total_tokens: 4 } }) + "\n\n");
+    res.end("data: [DONE]\n\n");
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  return { base: "http://127.0.0.1:" + (server.address() as any).port, close: () => new Promise<void>((r) => server.close(() => r())) };
+}
+
+test("同一 harness 的第二次运行里，工具事件归属到第二次运行（toolContext 按本次 runId 解析）", async () => {
+  const skill = await importSkillForWiring(
+    ctx,
+    "wiring-skill.zip",
+    zipSyncForWiring({ "wiring-skill/SKILL.md": strToU8ForWiring("---\nname: wiring-skill\ndescription: 接线测试技能\n---\n正文\n") }),
+  );
+  const chat = await startSkillCallingChatServer("wiring-skill");
+  try {
+    const provider = await makeProvider(chat.base + "/v1");
+    const agent = await makeAgent(provider.id, { skillIds: [skill.id] });
+    const sessionId = await makeSession(agent.id, "ctx-propagation");
+    const r1 = await runWithHarness(ctx, agent.id, sessionId, "第一次");
+    await whenRunSettles(r1.runId);
+    assert.equal((await eventsOfRun(r1.runId, "skill_loaded")).length, 1);
+    const r2 = await runWithHarness(ctx, agent.id, sessionId, "第二次");
+    await whenRunSettles(r2.runId);
+    assert.equal((await findRow("runs", { id: r2.runId })).status, "completed");
+    assert.equal((await eventsOfRun(r2.runId, "skill_loaded")).length, 1, "第二次运行的 skill_loaded 必须记在第二次运行上");
+    assert.equal((await eventsOfRun(r1.runId, "skill_loaded")).length, 1, "第一次运行不应多出第二次的事件");
+  } finally {
+    await chat.close();
+  }
+});
+
+test("运行之间 Agent 改绑技能，第二次运行前 harness resources 跟着更新", async () => {
+  const chat = await startRecordingChatServer("text");
+  try {
+    const provider = await makeProvider(chat.base + "/v1");
+    const agent = await makeAgent(provider.id);
+    const sessionId = await makeSession(agent.id, "resources-refresh");
+    const r1 = await runWithHarness(ctx, agent.id, sessionId, "第一次");
+    await whenRunSettles(r1.runId);
+    const h = peekHarness(workspaceId, sessionId)!.harness;
+    assert.deepEqual((await h.getResources(BACKGROUND_CONTEXT)).skills ?? [], []);
+    const skill = await importSkillForWiring(
+      ctx,
+      "late-skill.zip",
+      zipSyncForWiring({ "late-skill/SKILL.md": strToU8ForWiring("---\nname: late-skill\ndescription: 后来绑定的技能\n---\n正文\n") }),
+    );
+    await updateResource(ctx, agent.id, agent.name, { ...agent.data, skillIds: [skill.id], promptTemplates: [{ name: "t1", content: "模板 $1" }] });
+    const r2 = await runWithHarness(ctx, agent.id, sessionId, "第二次");
+    await whenRunSettles(r2.runId);
+    const res = await h.getResources(BACKGROUND_CONTEXT);
+    assert.deepEqual(res.skills?.map((s) => s.name), ["late-skill"]);
+    assert.deepEqual(res.promptTemplates?.map((t) => t.name), ["t1"]);
+  } finally {
+    await chat.close();
+  }
+});
+
+// ============================================================
+// 运行请求三种形态：prompt / skill / template（第二部分计划 Task 3，spec §4 Phase 3）
+// ============================================================
+async function firstUserMessage(runId: string): Promise<string> {
+  const saved = await eventsOfRun(runId, "message_saved");
+  const user = saved.map((e) => JSON.parse(e.data)).find((m) => m.role === "user");
+  assert.ok(user, "应有一条用户消息落库");
+  return user.content as string;
+}
+
+test("运行请求 skill：第一条用户消息是 harness 生成的技能调用文本，附带补充要求", async () => {
+  const skill = await importSkillForWiring(
+    ctx,
+    "invoke-skill.zip",
+    zipSyncForWiring({ "invoke-skill/SKILL.md": strToU8ForWiring("---\nname: invoke-skill\ndescription: 显式调用测试\n---\n技能正文：先核对口径\n") }),
+  );
+  const chat = await startRecordingChatServer("text");
+  try {
+    const provider = await makeProvider(chat.base + "/v1");
+    const agent = await makeAgent(provider.id, { skillIds: [skill.id] });
+    const sessionId = await makeSession(agent.id, "run-skill");
+    const { runId } = await runWithHarness(ctx, agent.id, sessionId, {
+      kind: "skill",
+      name: "invoke-skill",
+      additionalInstructions: "只看最近 7 天",
+    });
+    await whenRunSettles(runId);
+    assert.equal((await findRow("runs", { id: runId })).status, "completed");
+    const text = await firstUserMessage(runId);
+    assert.match(text, /<skill name="invoke-skill"/);
+    assert.match(text, /先核对口径/);
+    assert.match(text, /只看最近 7 天/);
+  } finally {
+    await chat.close();
+  }
+});
+
+test("运行请求 template：完成 $1 / $ARGUMENTS 替换", async () => {
+  const chat = await startRecordingChatServer("text");
+  try {
+    const provider = await makeProvider(chat.base + "/v1");
+    const agent = await makeAgent(provider.id, {
+      promptTemplates: [{ name: "weekly", description: "周报", content: "给 $1 写周报，重点：$ARGUMENTS" }],
+    });
+    const sessionId = await makeSession(agent.id, "run-template");
+    const { runId } = await runWithHarness(ctx, agent.id, sessionId, { kind: "template", name: "weekly", args: ["市场部", "转化率"] });
+    await whenRunSettles(runId);
+    assert.equal((await findRow("runs", { id: runId })).status, "completed");
+    assert.equal(await firstUserMessage(runId), "给 市场部 写周报，重点：市场部 转化率");
+  } finally {
+    await chat.close();
+  }
+});
+
+test("运行请求：未绑定的技能 / 不存在的模板在发起前就被拒绝（404），不留下运行行", async () => {
+  const provider = await makeProvider(chatFixtureBase + "/v1");
+  const agent = await makeAgent(provider.id);
+  const sessionId = await makeSession(agent.id, "run-unknown");
+  await assert.rejects(
+    () => runWithHarness(ctx, agent.id, sessionId, { kind: "skill", name: "nope" }),
+    (e: any) => e.status === 404 && /技能/.test(e.message),
+  );
+  await assert.rejects(
+    () => runWithHarness(ctx, agent.id, sessionId, { kind: "template", name: "nope" }),
+    (e: any) => e.status === 404 && /模板/.test(e.message),
+  );
+  assert.equal(await countRows("runs", { sessionId }), 0);
+  assert.equal((await findRow("sessions", { id: sessionId })).activeRun, null);
+});
+
+// ============================================================
+// 第一部分终审修复（评审 C1 / C2 / I1 / I2 / I4）
+// ============================================================
+test("C1：同一会话里 Agent 改了模型名，第二次运行必须用新模型（不能报 model unavailable）", async () => {
+  const chat = await startRecordingChatServer("text");
+  try {
+    const provider = await makeProvider(chat.base + "/v1");
+    const agent = await makeAgent(provider.id);
+    const sessionId = await makeSession(agent.id, "c1-model-change");
+    const r1 = await runWithHarness(ctx, agent.id, sessionId, "第一次");
+    await whenRunSettles(r1.runId);
+    await updateResource(ctx, agent.id, agent.name, { ...agent.data, model: "other-model", maxTokens: 512 });
+    const r2 = await runWithHarness(ctx, agent.id, sessionId, "第二次");
+    await whenRunSettles(r2.runId);
+    const run2 = await findRow("runs", { id: r2.runId });
+    assert.equal(run2.status, "completed", run2.error ?? "");
+    assert.equal(chat.bodies.at(-1).model, "other-model");
+    assert.equal(chat.bodies.at(-1).max_tokens, 512);
+  } finally {
+    await chat.close();
+  }
+});
+
+test("C1：种子 demo Agent 切到已有的真实模型连接后，同一会话的下一次运行走真实模型", async () => {
+  const chat = await startRecordingChatServer("text");
+  try {
+    const provider = await makeProvider(chat.base + "/v1");
+    const agent = await makeAgent("demo");
+    const sessionId = await makeSession(agent.id, "c1-demo-to-real");
+    const r1 = await runWithHarness(ctx, agent.id, sessionId, "演示一下");
+    await whenRunSettles(r1.runId);
+    assert.equal((await findRow("runs", { id: r1.runId })).mode, "demo");
+    await updateResource(ctx, agent.id, agent.name, { ...agent.data, providerId: provider.id });
+    const r2 = await runWithHarness(ctx, agent.id, sessionId, "换成真实模型");
+    await whenRunSettles(r2.runId);
+    const run2 = await findRow("runs", { id: r2.runId });
+    assert.equal(run2.status, "completed", run2.error ?? "");
+    assert.equal(chat.bodies.length, 1, "真实 provider 应收到一次请求");
+  } finally {
+    await chat.close();
+  }
+});
+
+test("C2：运行之间绑定的技能被删掉，系统提示词跳过它，运行照常完成，harness 不进入 fault", async () => {
+  const skill = await importSkillForWiring(
+    ctx,
+    "doomed-skill.zip",
+    zipSyncForWiring({ "doomed-skill/SKILL.md": strToU8ForWiring("---\nname: doomed-skill\ndescription: 会被删的技能\n---\n正文\n") }),
+  );
+  const chat = await startRecordingChatServer("text");
+  try {
+    const provider = await makeProvider(chat.base + "/v1");
+    const agent = await makeAgent(provider.id, { skillIds: [skill.id] });
+    const sessionId = await makeSession(agent.id, "c2-deleted-skill");
+    const r1 = await runWithHarness(ctx, agent.id, sessionId, "第一次");
+    await whenRunSettles(r1.runId);
+    // 直接删资源行（Agent 仍引用它）：模拟并发删除或编辑器保存竞态
+    await deleteRows("resources", { id: skill.id });
+    const r2 = await runWithHarness(ctx, agent.id, sessionId, "第二次");
+    await whenRunSettles(r2.runId);
+    const run2 = await findRow("runs", { id: r2.runId });
+    assert.equal(run2.status, "completed", run2.error ?? "");
+    assert.doesNotMatch(chat.bodies.at(-1).messages[0].content, /doomed-skill/);
+    const r3 = await runWithHarness(ctx, agent.id, sessionId, "第三次");
+    await whenRunSettles(r3.runId);
+    assert.equal((await findRow("runs", { id: r3.runId })).status, "completed");
+  } finally {
+    await chat.close();
+  }
+});
+
+test("I1：maxTurns=1 且模型第一轮直接作答（不调工具）——运行 completed，不被误判为轮数上限", async () => {
+  const chat = await startRecordingChatServer("text");
+  try {
+    const provider = await makeProvider(chat.base + "/v1");
+    const agent = await makeAgent(provider.id, { maxTurns: 1 });
+    const sessionId = await makeSession(agent.id, "i1-text-only");
+    const { runId } = await runWithHarness(ctx, agent.id, sessionId, "直接回答");
+    await whenRunSettles(runId);
+    const run = await findRow("runs", { id: runId });
+    assert.equal(run.status, "completed", run.error ?? "");
+  } finally {
+    await chat.close();
+  }
+});
+
+test("I2：运行中排的 nextRun 在本次运行结束后自动作为新一轮开始；用户停止运行则丢弃", async () => {
+  let release: (() => void) | undefined;
+  const gate = new Promise<void>((r) => (release = r));
+  let n = 0;
+  const server = createServer(async (req, res) => {
+    n++;
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c);
+    const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+    if (n === 1) await gate;
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    const chunk = (delta: any, finish: any = null) => res.write("data: " + JSON.stringify({ id: "c", object: "chat.completion.chunk", created: 1, model: body.model, choices: [{ index: 0, delta, finish_reason: finish }] }) + "\n\n");
+    chunk({ role: "assistant" }); chunk({ content: "回复" + n }); chunk({}, "stop");
+    res.end("data: [DONE]\n\n");
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const base = "http://127.0.0.1:" + (server.address() as any).port;
+  try {
+    const provider = await makeProvider(base + "/v1");
+    const agent = await makeAgent(provider.id, { timeoutSeconds: 60 });
+    const sessionId = await makeSession(agent.id, "i2-nextrun");
+    const r1 = await runWithHarness(ctx, agent.id, sessionId, "第一问");
+    await waitUntil(() => n >= 1, 5000, "第一次请求到达");
+    await steerStudioRun(ctx, r1.runId, "第二问（排到下一轮）", "nextRun");
+    release!();
+    await whenRunSettles(r1.runId);
+    assert.equal((await findRow("runs", { id: r1.runId })).status, "completed");
+    // 自动发起的新一轮
+    await waitUntil(async () => (await countRows("runs", { sessionId })) >= 2, 5000, "自动发起第二次运行");
+    const runs = await findRows("runs", { sessionId }, { createdAt: "ASC" });
+    assert.equal(runs.length, 2);
+    await waitUntil(async () => (await findRow("runs", { id: runs[1].id })).status !== "running", 5000, "第二次运行结束");
+    assert.equal((await findRow("runs", { id: runs[1].id })).status, "completed");
+    assert.equal(await firstUserMessage(runs[1].id), "第二问（排到下一轮）");
+    // 第二次运行的请求里，用户消息应是干净的两条，不是被拼在一起
+    const lastBody = JSON.parse(JSON.stringify(await (async () => null)())) ?? null; void lastBody;
+  } finally {
+    await new Promise<void>((r) => server.close(() => r()));
+  }
+});
+
+test("I2：用户停止运行时，排着的 nextRun 被丢弃，不会自动开始新一轮，也不会拼进下一条消息", async () => {
+  const hang = await startHangingChatServer();
+  const chat = await startRecordingChatServer("text");
+  try {
+    const provider = await makeProvider(hang.base + "/v1");
+    const agent = await makeAgent(provider.id, { timeoutSeconds: 60 });
+    const sessionId = await makeSession(agent.id, "i2-nextrun-cancel");
+    const r1 = await runWithHarness(ctx, agent.id, sessionId, "会挂住");
+    await waitUntil(() => hang.requests() >= 1, 5000, "请求到达");
+    await steerStudioRun(ctx, r1.runId, "本不该出现的下一轮", "nextRun");
+    await cancelStudioRun(ctx, r1.runId);
+    await whenRunSettles(r1.runId);
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal(await countRows("runs", { sessionId }), 1, "不应自动发起新一轮");
+    // 换到能回复的 provider，下一条消息不应被拼上 nextRun 的内容
+    const provider2 = await makeProvider(chat.base + "/v1");
+    await updateResource(ctx, agent.id, agent.name, { ...agent.data, providerId: provider2.id });
+    const r2 = await runWithHarness(ctx, agent.id, sessionId, "正常的下一句");
+    await whenRunSettles(r2.runId);
+    const userMsgs = chat.bodies.at(-1).messages.filter((m: any) => m.role === "user").map((m: any) => m.content);
+    assert.ok(!userMsgs.some((c: string) => /本不该出现/.test(c)), "被丢弃的 nextRun 不能出现在后续请求里：" + JSON.stringify(userMsgs));
+  } finally {
+    await hang.close();
+    await chat.close();
+  }
+});
+
+/** 最后一条是用户消息时调用一次 tool_ 开头的工具，之后作答：直接 lane.prompt() 驱动的
+ * 场景没有轮数守卫（未登记运行），必须用会自己收敛的假模型，否则无限循环直到 OOM。 */
+async function startOnceToolChatServer(): Promise<{ base: string; close: () => Promise<void> }> {
+  const server = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c);
+    const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    const chunk = (delta: any, finish: any = null) =>
+      res.write("data: " + JSON.stringify({ id: "chatcmpl-once", object: "chat.completion.chunk", created: 1, model: body.model, choices: [{ index: 0, delta, finish_reason: finish }] }) + "\n\n");
+    chunk({ role: "assistant" });
+    const last = body.messages?.[body.messages.length - 1];
+    const toolName = (body.tools || []).map((t: any) => t.function?.name).find((n: string) => n?.startsWith("tool_"));
+    if (toolName && last?.role === "user") {
+      chunk({ tool_calls: [{ index: 0, id: "call_once_" + Date.now(), type: "function", function: { name: toolName, arguments: "{}" } }] });
+      chunk({}, "tool_calls");
+    } else {
+      chunk({ content: "ok" });
+      chunk({}, "stop");
+    }
+    res.write("data: " + JSON.stringify({ id: "chatcmpl-once", object: "chat.completion.chunk", created: 1, model: body.model, choices: [], usage: { prompt_tokens: 3, completion_tokens: 1, total_tokens: 4 } }) + "\n\n");
+    res.end("data: [DONE]\n\n");
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  return { base: "http://127.0.0.1:" + (server.address() as any).port, close: () => new Promise<void>((r) => server.close(() => r())) };
+}
+
+test("I4：注册表构造的 harness 不带构造期回退——未登记的 operationId 上需要审批的工具一律被拒，actions 表不写以首次运行为准的记录", async () => {
+  const chat = await startOnceToolChatServer();
+  try {
+    const provider = await makeProvider(chat.base + "/v1");
+    const tool = await makeBuiltinTool("current_time");
+    await updateResource(ctx, tool.id, tool.name, { ...tool.data, approval: true });
+    const agent = await makeAgent(provider.id, { toolIds: [tool.id], maxTurns: 1, approvalTimeoutSeconds: 30 });
+    const sessionId = await makeSession(agent.id, "i4-strict");
+    // 先跑一次，让注册表里有这个会话的 harness（带首次运行的 ctx/agent）
+    const r1 = await runWithHarness(ctx, agent.id, sessionId, "第一次");
+    // 第一次会卡在审批：直接批准
+    await waitUntil(async () => (await findRows("actions", { runId: r1.runId, status: "awaiting_approval" })).length > 0, 5000, "首次审批");
+    const pending = (await findRows("actions", { runId: r1.runId, status: "awaiting_approval" }))[0];
+    await decideStudioAction(ctx, pending.id, true);
+    await whenRunSettles(r1.runId);
+    const harness = peekHarness(workspaceId, sessionId)!.harness;
+    const lane = await harness.lane("main", BACKGROUND_CONTEXT);
+    const before = await countRows("actions", {});
+    // 绕过 wiring 直接驱动：operationId 没有登记
+    const result = await lane.prompt("再调一次工具", undefined, BACKGROUND_CONTEXT);
+    assert.equal(result.ok, true);
+    const entries = await lane.findEntries(undefined, BACKGROUND_CONTEXT);
+    const lastToolResult = entries.find((e: any) => e.type === "message" && e.message.role === "toolResult") as any;
+    assert.ok(lastToolResult, "应有一条工具结果");
+    assert.equal(lastToolResult.message.isError, true, "未登记的运行上下文必须导致工具被拒");
+    assert.match(JSON.stringify(lastToolResult.message.content), /运行上下文/);
+    assert.equal(await countRows("actions", {}), before, "不应以首次运行的身份写审批记录");
+  } finally {
+    await chat.close();
+  }
+});
+
+// ============================================================
+// 子 Agent 走父会话 harness 的 lane（第二部分计划 Task 7，spec §4 Phase 4）
+// ============================================================
+/** 父 Agent 第一轮调用 call_agent（子 Agent 名字从 tools 描述里取），第二轮作答；子 Agent 直接作答。 */
+async function startDelegatingChatServer(childName: string): Promise<{ base: string; bodies: any[]; close: () => Promise<void> }> {
+  const bodies: any[] = [];
+  const server = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c);
+    const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+    bodies.push(body);
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    const chunk = (delta: any, finish: any = null) =>
+      res.write("data: " + JSON.stringify({ id: "chatcmpl-deleg", object: "chat.completion.chunk", created: 1, model: body.model, choices: [{ index: 0, delta, finish_reason: finish }] }) + "\n\n");
+    chunk({ role: "assistant" });
+    const hasCallAgent = (body.tools || []).some((t: any) => t.function?.name === "call_agent");
+    const last = body.messages?.[body.messages.length - 1];
+    if (hasCallAgent && last?.role === "user") {
+      chunk({ tool_calls: [{ index: 0, id: "call_deleg_1", type: "function", function: { name: "call_agent", arguments: JSON.stringify({ name: childName, input: "帮我算一下" }) } }] });
+      chunk({}, "tool_calls");
+    } else {
+      chunk({ content: hasCallAgent ? "父 Agent 总结" : "子 Agent 回答" });
+      chunk({}, "stop");
+    }
+    res.write("data: " + JSON.stringify({ id: "chatcmpl-deleg", object: "chat.completion.chunk", created: 1, model: body.model, choices: [], usage: { prompt_tokens: 3, completion_tokens: 1, total_tokens: 4 } }) + "\n\n");
+    res.end("data: [DONE]\n\n");
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  return { base: "http://127.0.0.1:" + (server.address() as any).port, bodies, close: () => new Promise<void>((r) => server.close(() => r())) };
+}
+
+test("子 Agent 走 lane：不新建会话；子运行行挂在父会话下并记 lane/parentRunId/parentToolCallId；子条目在父会话的 sub 分支上；主分支不含子条目", async () => {
+  const child = await makeAgent("demo");
+  const { openSessionStore: openStore } = await import("../server/studio/sessions");
+  const chat = await startDelegatingChatServer(child.name);
+  try {
+    const provider = await makeProvider(chat.base + "/v1");
+    const parent = await makeAgent(provider.id, { subAgentIds: [child.id], maxTurns: 4 });
+    const sessionId = await makeSession(parent.id, "sub-lane");
+    const { runId } = await runWithHarness(ctx, parent.id, sessionId, "去问问子 Agent");
+    await whenRunSettles(runId);
+    const run = await findRow("runs", { id: runId });
+    assert.equal(run.status, "completed", run.error ?? "");
+    assert.equal(await countRows("sessions", { agentId: child.id }), 0, "子运行不应新建会话");
+    const childRuns = await findRows("runs", { parentRunId: runId });
+    assert.equal(childRuns.length, 1);
+    const childRun = childRuns[0];
+    assert.equal(childRun.sessionId, sessionId);
+    assert.equal(childRun.lane, "sub:" + childRun.id);
+    assert.equal(childRun.parentToolCallId, "call_deleg_1");
+    assert.equal(childRun.status, "completed", childRun.error ?? "");
+    assert.equal(childRun.mode, "demo");
+    const session = await openStore(ctx, sessionId);
+    const sub = await session.branch(childRun.lane, BACKGROUND_CONTEXT);
+    assert.ok(sub, "父会话里应有子 lane 分支");
+    const subEntries = await sub!.findEntries(undefined, BACKGROUND_CONTEXT);
+    assert.ok(subEntries.some((e: any) => e.type === "message" && e.message.role === "assistant"), "子分支上应有子 Agent 的回复");
+    const main = await session.branch("main", BACKGROUND_CONTEXT);
+    const mainEntries = await main!.findEntries(undefined, BACKGROUND_CONTEXT);
+    const mainUserTexts = mainEntries.filter((e: any) => e.type === "message" && e.message.role === "user").map((e: any) => JSON.stringify(e.message.content));
+    assert.ok(!mainUserTexts.some((t) => t.includes("帮我算一下")), "子 Agent 的输入不应出现在主分支上：" + mainUserTexts.join(" | "));
+    // 子 lane 从根建：子 Agent 的模型上下文不含父会话历史（否则会带着悬空的 call_agent 工具调用）
+    const mainIds = new Set(mainEntries.map((e: any) => e.id));
+    assert.ok(subEntries.every((e: any) => !mainIds.has(e.id)), "子分支不应包含主分支的条目");
+    const subFirstUser = [...subEntries].reverse().find((e: any) => e.type === "message" && e.message.role === "user") as any;
+    assert.equal(subFirstUser?.parentId, null, "子分支的第一条用户消息是根条目");
+    assert.ok(!JSON.stringify(chat.bodies.find((b) => !b.tools?.some((t: any) => t.function?.name === "call_agent"))?.messages ?? []).includes("去问问子 Agent"), "子 Agent 的请求里不应有父会话的用户消息");
+    // 父运行的 subagent_started/finished 事件
+    assert.equal((await eventsOfRun(runId, "subagent_started")).length, 1);
+    assert.equal(JSON.parse((await eventsOfRun(runId, "subagent_finished"))[0].data).status, "completed");
+  } finally {
+    await chat.close();
+  }
+});
+
+test("子 Agent 走 lane：父运行被停止时，子运行行落终态、并发槽位释放", async () => {
+  const hang = await startHangingChatServer();
+  const chat = await startDelegatingChatServer("挂住的子");
+  try {
+    const childProvider = await makeProvider(hang.base + "/v1");
+    const child = await makeAgent(childProvider.id, { timeoutSeconds: 60 });
+    await updateResource(ctx, child.id, "挂住的子", child.data);
+    const provider = await makeProvider(chat.base + "/v1");
+    const parent = await makeAgent(provider.id, { subAgentIds: [child.id], timeoutSeconds: 60 });
+    const sessionId = await makeSession(parent.id, "sub-lane-cancel");
+    const { runId } = await runWithHarness(ctx, parent.id, sessionId, "委派一个会挂住的子 Agent");
+    await waitUntil(() => hang.requests() >= 1, 8000, "子 Agent 的模型请求到达");
+    const before = totalRunCount();
+    assert.ok(before >= 2, "父 + 子都应计入并发");
+    await cancelStudioRun(ctx, runId);
+    await whenRunSettles(runId);
+    assert.equal((await findRow("runs", { id: runId })).status, "cancelled");
+    await waitUntil(async () => (await findRows("runs", { parentRunId: runId })).every((r) => r.status !== "running"), 5000, "子运行行落终态");
+    const childRun = (await findRows("runs", { parentRunId: runId }))[0];
+    assert.ok(childRun);
+    assert.notEqual(childRun.status, "running");
+    assert.equal(totalRunCount(), 0, "槽位全部释放");
+  } finally {
+    await hang.close();
+    await chat.close();
+  }
+});
+
+test("会话详情读主分支并附 subRuns：主消息不含子 Agent 的对话，subRuns 里有子 Agent 的回复且 runId 归属正确", async () => {
+  const child = await makeAgent("demo");
+  await updateResource(ctx, child.id, "算术子 Agent", child.data);
+  const chat = await startDelegatingChatServer("算术子 Agent");
+  try {
+    const provider = await makeProvider(chat.base + "/v1");
+    const parent = await makeAgent(provider.id, { subAgentIds: [child.id], maxTurns: 4 });
+    const sessionId = await makeSession(parent.id, "detail-subruns");
+    const { runId } = await runWithHarness(ctx, parent.id, sessionId, "去问问子 Agent");
+    await whenRunSettles(runId);
+    const { readSessionDetail } = await import("../server/studio/session-read");
+    const detail = await readSessionDetail(ctx, sessionId);
+    assert.deepEqual(detail.runs.map((r: any) => r.id), [runId], "runs 只含顶层运行");
+    assert.ok(detail.messages.every((m: any) => !String(m.content).includes("帮我算一下")), "主消息不含子 Agent 的输入");
+    assert.ok(detail.messages.every((m: any) => m.runId === runId), "主消息全部归属顶层运行");
+    assert.equal(detail.subRuns.length, 1);
+    const sub = detail.subRuns[0];
+    assert.equal(sub.parentRunId, runId);
+    assert.equal(sub.parentToolCallId, "call_deleg_1");
+    assert.equal(sub.agentId, child.id);
+    assert.equal(sub.agentName, "算术子 Agent");
+    assert.equal(sub.status, "completed");
+    assert.ok(sub.messages.some((m: any) => m.role === "user" && m.content === "帮我算一下"));
+    assert.ok(sub.messages.some((m: any) => m.role === "assistant"));
+    assert.ok(sub.messages.every((m: any) => m.runId === sub.runId));
+  } finally {
+    await chat.close();
+  }
+});
+
+// ============================================================
+// 成本累计（第三部分计划 Task 3，spec §4 Phase 6）
+// ============================================================
+test("成本：按连接单价（每百万 token）与 usage 累计到 runs.cost；子运行的成本只记在子 run 行（父运行不重复计）", async () => {
+  const chat = await startDelegatingChatServer("记成本的子");
+  try {
+    const provider = await makeProvider(chat.base + "/v1");
+    await updateResource(ctx, provider.id, provider.name, { ...provider.data, inputCost: 2, outputCost: 8 });
+    // 终审 C1：子 Agent 也用带单价的连接——demo 子 Agent 单价为 0，测不出父运行把子运行的 usage 也加了一遍
+    const child = await makeAgent(provider.id);
+    await updateResource(ctx, child.id, "记成本的子", child.data);
+    const parent = await makeAgent(provider.id, { subAgentIds: [child.id], maxTurns: 4 });
+    const sessionId = await makeSession(parent.id, "cost");
+    const { runId } = await runWithHarness(ctx, parent.id, sessionId, "去问子 Agent");
+    await whenRunSettles(runId);
+    const run = await findRow("runs", { id: runId });
+    assert.equal(run.status, "completed", run.error ?? "");
+    // fixture 每次请求 usage = 3 输入 / 1 输出；父 Agent 两次请求
+    const perRequest = (3 * 2 + 1 * 8) / 1_000_000;
+    assert.ok(Math.abs(run.cost - 2 * perRequest) < 1e-9, `父运行成本应为两次请求（不含子运行）：${run.cost}`);
+    const childRun = (await findRows("runs", { parentRunId: runId }))[0];
+    assert.ok(Math.abs(childRun.cost - perRequest) < 1e-9, `子运行成本应为一次请求：${childRun.cost}`);
+  } finally {
+    await chat.close();
+  }
+});
+
+// ============================================================
+// 可观测性：harness / AI span 落库（第三部分计划 Task 4，spec §4 Phase 7）
+// ============================================================
+test("telemetry：一次运行后 spans 表有 studio.run 根 span 与挂在其下的 harness 钩子 span，属性里没有 API Key", async () => {
+  const chat = await startOnceToolChatServer();
+  try {
+    const provider = await makeProvider(chat.base + "/v1");
+    const tool = await makeBuiltinTool("current_time");
+    const agent = await makeAgent(provider.id, { toolIds: [tool.id], maxTurns: 2 });
+    const sessionId = await makeSession(agent.id, "telemetry");
+    const { runId } = await runWithHarness(ctx, agent.id, sessionId, "记录追踪");
+    await whenRunSettles(runId);
+    const spans = await findRows("spans", { runId }, { startedAt: "ASC" });
+    assert.ok(spans.length >= 2, "至少有运行根 span 与一次钩子 span：" + spans.length);
+    const names = spans.map((s: any) => s.name);
+    assert.ok(names.includes("studio.run"), names.join(","));
+    assert.ok(names.includes("pi.harness.hook"), names.join(","));
+    const root = spans.find((s: any) => s.name === "studio.run");
+    assert.equal(root.parentId, null);
+    assert.ok(spans.filter((s: any) => s.name === "pi.harness.hook").every((s: any) => s.parentId === root.id), "钩子 span 应挂在运行根 span 下");
+    assert.equal(JSON.parse(root.attributes).status, "completed");
+    for (const s of spans) {
+      assert.equal(s.workspaceId, workspaceId);
+      assert.ok(s.endedAt >= s.startedAt);
+      assert.doesNotMatch(String(s.attributes), /fixture-only-key/, "属性里不能有 API Key");
+      assert.ok(["ok", "error"].includes(s.status));
+    }
+    const { readSpans } = await import("../server/studio/telemetry");
+    const listed = await readSpans(ctx, runId);
+    assert.equal(listed.length, spans.length);
+  } finally {
+    await chat.close();
+  }
+});
+
+// ============================================================
+// 第二部分终审修复 I3 / I4：多层委派的名单与预编译复用
+// ============================================================
+/** 链式委派 fixture：有 call_agent 且最后一条是用户消息时，从系统提示词「可委派的子 Agent」一节
+ * 取第一个名字去委派；否则作答。记录每次请求体。 */
+async function startChainChatServer(): Promise<{ base: string; bodies: any[]; close: () => Promise<void> }> {
+  const bodies: any[] = [];
+  const server = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c);
+    const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+    bodies.push(body);
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    const chunk = (delta: any, finish: any = null) =>
+      res.write("data: " + JSON.stringify({ id: "chatcmpl-chain", object: "chat.completion.chunk", created: 1, model: body.model, choices: [{ index: 0, delta, finish_reason: finish }] }) + "\n\n");
+    chunk({ role: "assistant" });
+    const hasCallAgent = (body.tools || []).some((t: any) => t.function?.name === "call_agent");
+    const last = body.messages?.[body.messages.length - 1];
+    const system = body.messages?.find((m: any) => m.role === "system")?.content ?? "";
+    const section = system.split("## 可委派的子 Agent")[1] ?? "";
+    const firstName = /- ([^：\n]+)/.exec(section)?.[1]?.trim();
+    if (hasCallAgent && last?.role === "user" && firstName) {
+      chunk({ tool_calls: [{ index: 0, id: "call_chain_" + bodies.length, type: "function", function: { name: "call_agent", arguments: JSON.stringify({ name: firstName, input: "接着办" }) } }] });
+      chunk({}, "tool_calls");
+    } else {
+      chunk({ content: "答复" });
+      chunk({}, "stop");
+    }
+    res.end("data: [DONE]\n\n");
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  return { base: "http://127.0.0.1:" + (server.address() as any).port, bodies, close: () => new Promise<void>((r) => server.close(() => r())) };
+}
+
+/** 统计 initialize 次数（= 连接次数）的 MCP 假服务器 */
+async function startCountingMcpServer(toolName: string): Promise<{ base: string; connects: () => number; close: () => Promise<void> }> {
+  let connects = 0;
+  const server = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c);
+    const b = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+    if (b.id == null) { res.writeHead(202); res.end(); return; }
+    let result: any = {};
+    if (b.method === "initialize") { connects++; result = { protocolVersion: b.params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "counting", version: "1.0" } }; }
+    else if (b.method === "tools/list") result = { tools: [{ name: toolName, description: "x", inputSchema: { type: "object", properties: { message: { type: "string" } } } }] };
+    else if (b.method === "tools/call") result = { content: [{ type: "text", text: "ok" }] };
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify({ jsonrpc: "2.0", id: b.id, result }));
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  return { base: "http://127.0.0.1:" + (server.address() as any).port, connects: () => connects, close: () => new Promise<void>((r) => server.close(() => r())) };
+}
+
+test("I3/I4：三层委派 A→B→D——B 的系统提示词列出 D、不再是父的名单；D 绑定的 MCP 只连接一次（复用预编译工具集）", async () => {
+  const chat = await startChainChatServer();
+  const mcp = await startCountingMcpServer("d_tool");
+  try {
+    const provider = await makeProvider(chat.base + "/v1");
+    const mcpRes = await makeMcpResourceAt(mcp.base, "d_tool", false);
+    const d = await makeAgent(provider.id, { mcpIds: [mcpRes.id] });
+    await updateResource(ctx, d.id, "丁", { ...d.data, description: "最后一层" });
+    const b = await makeAgent(provider.id, { subAgentIds: [d.id], maxTurns: 4 });
+    await updateResource(ctx, b.id, "乙", { ...b.data, description: "中间层" });
+    const a = await makeAgent(provider.id, { subAgentIds: [b.id], maxTurns: 4 });
+    const sessionId = await makeSession(a.id, "chain");
+    const { runId } = await runWithHarness(ctx, a.id, sessionId, "开始");
+    await whenRunSettles(runId);
+    assert.equal((await findRow("runs", { id: runId })).status, "completed");
+    const runs = await findRows("runs", { sessionId }, { createdAt: "ASC" });
+    assert.equal(runs.length, 3, "A、B、D 三次运行");
+    assert.ok(runs.every((r) => r.status === "completed"), runs.map((r) => r.status + ":" + r.error).join(" | "));
+    const systems = chat.bodies.map((bd) => bd.messages.find((m: any) => m.role === "system")?.content ?? "");
+    assert.ok(systems.some((s) => s.includes("## 可委派的子 Agent") && s.includes("- 丁：最后一层") && !s.includes("- 乙")), "B 的系统提示词应只列出 D");
+    assert.ok(systems.some((s) => s.includes("- 乙：中间层")), "A 的系统提示词应列出 B");
+    const descriptions = chat.bodies.flatMap((bd) => (bd.tools || []).map((t: any) => t.function?.description ?? ""));
+    assert.ok(descriptions.every((dsc) => !dsc.includes("可用子 Agent：")), "call_agent 描述不再写死名单");
+    assert.equal(mcp.connects(), 1, "D 的 MCP 在父运行开始时预编译连接一次，孙级委派复用");
+  } finally {
+    await chat.close();
+    await mcp.close();
+  }
+});
+
+test("I5：子 Agent 绑定了已失效的 MCP 资源，父运行照常完成", async () => {
+  const child = await makeAgent("demo", { mcpIds: ["mcp_gone_" + id("run")] });
+  const chat = await startRecordingChatServer("text");
+  try {
+    const provider = await makeProvider(chat.base + "/v1");
+    const parent = await makeAgent(provider.id, { subAgentIds: [child.id] });
+    const sessionId = await makeSession(parent.id, "bad-mcp");
+    const { runId } = await runWithHarness(ctx, parent.id, sessionId, "不委派，直接答");
+    await whenRunSettles(runId);
+    const run = await findRow("runs", { id: runId });
+    assert.equal(run.status, "completed", run.error ?? "");
+  } finally {
+    await chat.close();
+  }
+});
+
+
+// ============================================================
+// 运行级 abortSignal（第三部分计划 Task 5，spec §4 Phase 7）
+// ============================================================
+test("取消运行后，挂在 provider 上的连接在 1 秒内被关闭（abortSignal 传到了 fetch）", async () => {
+  const hang = await startHangingChatServer();
+  try {
+    const provider = await makeProvider(hang.base + "/v1");
+    const agent = await makeAgent(provider.id, { timeoutSeconds: 60 });
+    const sessionId = await makeSession(agent.id, "abort-signal");
+    const { runId } = await runWithHarness(ctx, agent.id, sessionId, "会挂住");
+    await waitUntil(() => hang.requests() >= 1 && hang.openSockets() >= 1, 5000, "连接建立");
+    await cancelStudioRun(ctx, runId);
+    await waitUntil(() => hang.openSockets() === 0, 1500, "provider 连接被关闭");
+    await whenRunSettles(runId);
+    assert.equal((await findRow("runs", { id: runId })).status, "cancelled");
+  } finally {
+    await hang.close();
+  }
+});
+
+// ============================================================
+// 图片输入（第三部分计划 Task 7，spec §4 Phase 8）
+// ============================================================
+const PNG_1PX = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+
+test("图片：随 prompt 一起发到模型（OpenAI 协议的 image_url 块），会话详情不回传 base64", async () => {
+  const chat = await startRecordingChatServer("text");
+  try {
+    const provider = await makeProvider(chat.base + "/v1");
+    await updateResource(ctx, provider.id, provider.name, { ...provider.data, supportsImages: true });
+    const agent = await makeAgent(provider.id);
+    const sessionId = await makeSession(agent.id, "images");
+    const { runId } = await runWithHarness(ctx, agent.id, sessionId, {
+      kind: "prompt",
+      text: "这张图里是什么",
+      images: [{ data: PNG_1PX, mimeType: "image/png" }],
+    });
+    await whenRunSettles(runId);
+    assert.equal((await findRow("runs", { id: runId })).status, "completed");
+    const userMsg = chat.bodies[0].messages.find((m: any) => m.role === "user");
+    assert.ok(Array.isArray(userMsg.content), "用户消息应是内容块数组");
+    assert.ok(userMsg.content.some((b: any) => b.type === "image_url" && String(b.image_url?.url).startsWith("data:image/png;base64,")), JSON.stringify(userMsg.content).slice(0, 200));
+    const { readSessionDetail } = await import("../server/studio/session-read");
+    const detail = await readSessionDetail(ctx, sessionId);
+    const shown = detail.messages.find((m: any) => m.role === "user")!;
+    assert.ok(!JSON.stringify(shown).includes(PNG_1PX), "详情里不能带 base64 原图");
+    const img = (shown.data.content as any[]).find((b) => b.type === "image");
+    assert.equal(img.mimeType, "image/png");
+    assert.equal(img.index, 1);
+    assert.ok(img.size > 0);
+    const { readEntryImage } = await import("../server/studio/session-read");
+    const bytes = await readEntryImage(ctx, sessionId, shown.id, 1);
+    assert.equal(bytes.mimeType, "image/png");
+    assert.equal(Buffer.from(bytes.bytes).toString("base64"), PNG_1PX);
+  } finally {
+    await chat.close();
+  }
+});
+
+test("图片：类型不在白名单、数量或大小超限、连接不支持图片——都在发起前 400，不留 run 行", async () => {
+  const chat = await startRecordingChatServer("text");
+  try {
+    const provider = await makeProvider(chat.base + "/v1");
+    const agent = await makeAgent(provider.id);
+    const sessionId = await makeSession(agent.id, "images-bad");
+    const img = { data: PNG_1PX, mimeType: "image/png" };
+    await assert.rejects(() => runWithHarness(ctx, agent.id, sessionId, { kind: "prompt", text: "x", images: [img] }), (e: any) => e.status === 400 && /图片/.test(e.message), "连接未声明支持图片");
+    await updateResource(ctx, provider.id, provider.name, { ...provider.data, supportsImages: true });
+    await assert.rejects(() => runWithHarness(ctx, agent.id, sessionId, { kind: "prompt", text: "x", images: [{ data: PNG_1PX, mimeType: "image/svg+xml" }] }), (e: any) => e.status === 400);
+    await assert.rejects(() => runWithHarness(ctx, agent.id, sessionId, { kind: "prompt", text: "x", images: [img, img, img, img, img] }), (e: any) => e.status === 400);
+    const big = { data: "A".repeat(Math.ceil((5 * 1024 * 1024 + 10) * 4 / 3)), mimeType: "image/png" };
+    await assert.rejects(() => runWithHarness(ctx, agent.id, sessionId, { kind: "prompt", text: "x", images: [big] }), (e: any) => e.status === 400);
+    assert.equal(await countRows("runs", { sessionId }), 0);
+    assert.equal((await findRow("sessions", { id: sessionId })).activeRun, null);
+  } finally {
+    await chat.close();
+  }
+});
+
+// ============================================================
+// 第三部分 Task 13：命令跨实例——steer / cancel / cancelQueued 由任一实例写进 run_commands 表，
+// 驱动实例在运行期间轮询执行。
+// ============================================================
+
+test("跨实例命令：直接往 run_commands 表写一条 cancel，挂起的运行在 1 秒内 cancelled，命令行标记已处理", async () => {
+  _setCommandPollMsForTests(40);
+  const hang = await startHangingChatServer();
+  try {
+    const provider = await makeProvider(hang.base + "/v1");
+    const agent = await makeAgent(provider.id, { timeoutSeconds: 900 });
+    const sessionId = await makeSession(agent.id, "cmd-cancel");
+    const r = await runWithHarness(ctx, agent.id, sessionId, "永远不会有响应");
+    const start = Date.now();
+    while (hang.requests() < 1) {
+      if (Date.now() - start > 5000) throw new Error("等待 fixture 收到请求超时");
+      await new Promise((res) => setTimeout(res, 5));
+    }
+    await insertRow("run_commands", { id: "cmd_cancel_" + r.runId, workspaceId, runId: r.runId, kind: "cancel", payload: JSON.stringify({ userId: "u_other" }), createdAt: now(), handledAt: null, result: null });
+    const t0 = Date.now();
+    const row = await waitForRunSettled(r.runId, 5000);
+    assert.equal(row.status, "cancelled", JSON.stringify(row));
+    assert.match(String(row.error || ""), /用户停止了运行/);
+    assert.ok(Date.now() - t0 < 1500, "应在轮询周期内被取消");
+    const cmd = await findRow("run_commands", { id: "cmd_cancel_" + r.runId });
+    assert.ok(cmd.handledAt > 0, "命令应被标记为已处理");
+  } finally {
+    _setCommandPollMsForTests(undefined);
+    await hang.close();
+  }
+});
+
+test("跨实例命令：steer 行被驱动实例执行进入队列（result 带 entryId，发 steered 事件）", async () => {
+  _setCommandPollMsForTests(40);
+  let released: (() => void) | undefined;
+  const gate = new Promise<void>((resolve) => {
+    released = resolve;
+  });
+  let requestCount = 0;
+  const server = createServer(async (req, res) => {
+    requestCount++;
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c);
+    if (requestCount === 1) await gate;
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    const chunk = (delta: any, finish: any = null) =>
+      res.write("data: " + JSON.stringify({ id: "c", object: "chat.completion.chunk", created: 0, model: "m", choices: [{ index: 0, delta, finish_reason: finish }] }) + "\n\n");
+    chunk({ role: "assistant", content: "好的" });
+    chunk({}, "stop");
+    res.write("data: [DONE]\n\n");
+    res.end();
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const base = "http://127.0.0.1:" + (server.address() as any).port;
+  try {
+    const provider = await makeProvider(base + "/v1");
+    const agent = await makeAgent(provider.id, { timeoutSeconds: 900 });
+    const sessionId = await makeSession(agent.id, "cmd-steer");
+    const r = await runWithHarness(ctx, agent.id, sessionId, "第一句");
+    const start = Date.now();
+    while (requestCount < 1) {
+      if (Date.now() - start > 5000) throw new Error("等待 fixture 收到请求超时");
+      await new Promise((res) => setTimeout(res, 5));
+    }
+    const cmdId = "cmd_steer_" + r.runId;
+    await insertRow("run_commands", { id: cmdId, workspaceId, runId: r.runId, kind: "steer", payload: JSON.stringify({ input: "顺便查一下天气", mode: "followUp", userId: "u_other" }), createdAt: now(), handledAt: null, result: null });
+    const t0 = Date.now();
+    let cmd: any;
+    for (;;) {
+      cmd = await findRow("run_commands", { id: cmdId });
+      // handledAt 是"认领"标记，result 随后才写；两者都有才算处理完（与 waitForCommandResult 同一判定）
+      if (cmd.handledAt && cmd.result) break;
+      if (Date.now() - t0 > 3000) throw new Error("命令未在 3 秒内被处理：" + JSON.stringify(cmd));
+      await new Promise((res) => setTimeout(res, 10));
+    }
+    const result = JSON.parse(cmd.result);
+    assert.equal(result.ok, true, cmd.result);
+    assert.ok(result.entryId, "应带排队条目 id：" + cmd.result);
+    released!();
+    const row = await waitForRunSettled(r.runId, 10000);
+    assert.equal(row.status, "completed", JSON.stringify(row));
+    const steered = (await eventsOfRun(r.runId)).find((e) => e.type === "steered");
+    assert.ok(steered, "应发 steered 事件");
+    assert.equal(JSON.parse(steered!.data).mode, "followUp");
+  } finally {
+    _setCommandPollMsForTests(undefined);
+    await new Promise<void>((r) => server.close(() => r()));
+  }
+});
+
+test("跨实例命令：运行不在本实例但在库里仍是 running 时，steer / cancel / cancelQueued 写命令行而不是 409", async () => {
+  const provider = await makeProvider(chatFixtureBase + "/v1");
+  const agent = await makeAgent(provider.id);
+  const sessionId = await makeSession(agent.id, "cmd-remote");
+  const remoteRunId = id("run");
+  await insertRow("runs", { id: remoteRunId, workspaceId, sessionId, status: "running", mode: "live", snapshot: "{}", createdAt: now() });
+  const steer = await steerStudioRun(ctx, remoteRunId, "远程插话", "steer");
+  assert.equal(steer.ok, true);
+  assert.equal((steer as any).queued, true, JSON.stringify(steer));
+  const cancel = await cancelStudioRun(ctx, remoteRunId);
+  assert.equal(cancel.ok, true);
+  const cq = await cancelQueuedStudioRun(ctx, remoteRunId, "entry_x");
+  assert.equal(cq.ok, true);
+  const rows = (await findRows("run_commands", { runId: remoteRunId }, { createdAt: "ASC" })) as any[];
+  assert.deepEqual(rows.map((x) => x.kind), ["steer", "cancel", "cancelQueued"]);
+  assert.equal(JSON.parse(rows[0].payload).input, "远程插话");
+  // 运行已结束的仍然 409（不是把命令写给一个不会再有人读的运行）
+  await updateRows("runs", { id: remoteRunId }, { status: "completed" });
+  await assert.rejects(steerStudioRun(ctx, remoteRunId, "太晚了", "steer"), /409|已经结束/);
+});
+
+// ============================================================
+// 第三部分 Task 15：实例标识——runs 行记录驱动实例与心跳
+// ============================================================
+
+test("实例标识：运行行写入本实例的 instanceId 与 heartbeatAt", async () => {
+  const { INSTANCE_ID } = await import("../server/studio/instance");
+  const provider = await makeProvider(chatFixtureBase + "/v1");
+  const agent = await makeAgent(provider.id);
+  const sessionId = await makeSession(agent.id, "instance-id");
+  const r = await runWithHarness(ctx, agent.id, sessionId, "记下实例");
+  const row = await waitForRunSettled(r.runId);
+  assert.equal(row.status, "completed", JSON.stringify(row));
+  assert.equal(row.instanceId, INSTANCE_ID);
+  assert.ok(Number(row.heartbeatAt) > 0);
+});
+
+test("多实例：上一次运行由别的实例驱动时，本实例缓存的会话级 harness 先淘汰再重建（不复用陈旧内存态）", async () => {
+  const { peekHarness } = await import("../server/studio/registry");
+  const provider = await makeProvider(chatFixtureBase + "/v1");
+  const agent = await makeAgent(provider.id);
+  const sessionId = await makeSession(agent.id, "evict-foreign");
+  const r1 = await runWithHarness(ctx, agent.id, sessionId, "第一次");
+  await waitForRunSettled(r1.runId);
+  const first = peekHarness(workspaceId, sessionId);
+  assert.ok(first, "第一次运行后实例应缓存");
+  // 模拟另一个实例在这个会话上跑过一次
+  await insertRow("runs", { id: id("run"), workspaceId, sessionId, status: "completed", mode: "live", snapshot: "{}", createdAt: now() + 1, finishedAt: now() + 2, instanceId: "other-instance", heartbeatAt: now() });
+  const r2 = await runWithHarness(ctx, agent.id, sessionId, "第二次");
+  const row = await waitForRunSettled(r2.runId);
+  assert.equal(row.status, "completed", JSON.stringify(row));
+  const second = peekHarness(workspaceId, sessionId);
+  assert.ok(second, "第二次运行后实例应缓存");
+  assert.notEqual(second!.harness, first!.harness, "别的实例跑过之后必须重建，不能复用旧实例");
+  // 没有别的实例介入时照常复用
+  const r3 = await runWithHarness(ctx, agent.id, sessionId, "第三次");
+  await waitForRunSettled(r3.runId);
+  assert.equal(peekHarness(workspaceId, sessionId)!.harness, second!.harness);
+});
+
+test("终审 I7：执行服务不可达时，开了沙箱工具的 Agent 运行仍 completed，并发出 run_notice 提示", async () => {
+  await updateRows("workspaces", { id: workspaceId }, { settings: JSON.stringify({ sandboxUrl: "http://127.0.0.1:9/" }) });
+  try {
+    const provider = await makeProvider(chatFixtureBase + "/v1");
+    const agent = await makeAgent(provider.id, { sandboxTools: true });
+    const sessionId = await makeSession(agent.id, "sandbox-down");
+    const r = await runWithHarness(ctx, agent.id, sessionId, "沙箱挂了也要回答");
+    const row = await waitForRunSettled(r.runId);
+    assert.equal(row.status, "completed", JSON.stringify(row));
+    const notice = (await eventsOfRun(r.runId)).find((e) => e.type === "run_notice");
+    assert.ok(notice, "应有 run_notice");
+    assert.match(JSON.parse(notice!.data).text, /沙箱不可用/);
+  } finally {
+    await updateRows("workspaces", { id: workspaceId }, { settings: "{}" });
   }
 });

@@ -30,7 +30,8 @@ export type WorkspaceRow = { id: string; name: string; createdAt: number; settin
 export type MembershipRow = { workspaceId: string; userId: string; role: string };
 export type ResourceRow = { id: string; workspaceId: string; kind: string; name: string; data: string; secret: string | null; createdAt: number; updatedAt: number };
 export type SessionRow = { id: string; workspaceId: string; agentId: string; name: string; archived: boolean; activeRun: string | null; createdAt: number; updatedAt: number; storagePath: string | null; activeBranch: string | null; lastPreview: string | null; needsResume: boolean; migratedAt: number | null };
-export type RunRow = { id: string; workspaceId: string; sessionId: string; status: string; mode: string; snapshot: string; inputTokens: number; outputTokens: number; turns: number; toolCalls: number; error: string | null; createdAt: number; finishedAt: number | null };
+/** lane / parentRunId / parentToolCallId：子 Agent 运行（跑在父会话 harness 的 `sub:<runId>` lane 上）才有值，顶层运行为 null。 */
+export type RunRow = { id: string; workspaceId: string; sessionId: string; status: string; mode: string; snapshot: string; inputTokens: number; outputTokens: number; turns: number; toolCalls: number; error: string | null; createdAt: number; finishedAt: number | null; lane: string | null; parentRunId: string | null; parentToolCallId: string | null; cost: number; instanceId: string | null; heartbeatAt: number | null };
 export type MessageRow = { seq: number; id: string; workspaceId: string; sessionId: string; runId: string; role: string; content: string; data: string; createdAt: number };
 export type EventRow = { id: number; workspaceId: string; runId: string; type: string; data: string; createdAt: number };
 export type ActionRow = { id: string; workspaceId: string; runId: string; toolCallId: string; name: string; args: string; status: string; result: string | null; createdAt: number; updatedAt: number; decidedBy: string | null; reason: string | null };
@@ -41,6 +42,13 @@ export type ResourceVersionRow = { id: string; resourceId: string; workspaceId: 
 export type IdempotencyRow = { key: string; workspaceId: string; runId: string; sessionId: string; createdAt: number };
 /** 崩溃中断、外部结果未知的工具调用（限制 A 的 A-2）。announcedRunId：已在哪次新运行
  * 上向前端补发过提示；acknowledgedAt：人已就"要不要再执行一次"做过决定。 */
+/** harness / AI 遥测 span（server/studio/telemetry.ts）。attributes 是脱敏后的 JSON。 */
+export type SpanRow = { id: string; workspaceId: string; runId: string; parentId: string | null; name: string; attributes: string; startedAt: number; endedAt: number; status: string; error: string | null };
+/** 跨实例的运行命令（server/studio/commands.ts）。payload 是 JSON；handledAt 为空表示还没被驱动实例处理。 */
+export type RunCommandRow = { id: string; workspaceId: string; runId: string; kind: string; payload: string; createdAt: number; handledAt: number | null; result: string | null };
+/** 会话正文入库（server/studio/db-session）：元数据行与提交日志行。 */
+export type SessionMetaRow = { sessionId: string; workspaceId: string; createdAt: number; storageVersion: number; updatedAt: number };
+export type SessionCommitRow = { sessionId: string; seq: number; workspaceId: string; writes: string; timestamp: number };
 export type InterruptedEffectRow = { id: string; workspaceId: string; sessionId: string; staleRunId: string; toolCallId: string; tool: string; label: string | null; argsHash: string; args: string; createdAt: number; announcedRunId: string | null; acknowledgedAt: number | null };
 
 // 各 EntitySchema 由 buildEntities 内部构造后赋给这些导出，供 store.ts 取 Repository。
@@ -60,6 +68,10 @@ export let Audit: EntitySchema<AuditRow>;
 export let ResourceVersions: EntitySchema<ResourceVersionRow>;
 export let Idempotency: EntitySchema<IdempotencyRow>;
 export let InterruptedEffects: EntitySchema<InterruptedEffectRow>;
+export let Spans: EntitySchema<SpanRow>;
+export let RunCommands: EntitySchema<RunCommandRow>;
+export let SessionMeta: EntitySchema<SessionMetaRow>;
+export let SessionCommits: EntitySchema<SessionCommitRow>;
 
 /**
  * 一份实体定义，三方言共用。dialect 参数只用来给大 JSON 列选 `longtext`（spec §4.3），
@@ -89,6 +101,10 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
   // 用 bigint（两者的 AUTO_INCREMENT / bigserial 对 bigint 都原生支持）。这不是又建了
   // 一套 schema——列名、可空性、transformer 三方言完全一致，唯一差异是这一个类型字符串。
   const seqType = dialect === "better-sqlite3" ? "integer" : "bigint";
+  // 金额：sqlite REAL / pg DOUBLE PRECISION / mysql DOUBLE（与 1758000004000-RunCost 一致）
+  const moneyType = dialect === "postgres" ? "double precision" : dialect === "mysql" ? "double" : "real";
+  const money = (o: Partial<EntitySchemaColumnOptions> = {}): EntitySchemaColumnOptions =>
+    ({ type: moneyType, default: 0, ...o }) as EntitySchemaColumnOptions;
   const seqPk = (o: Partial<EntitySchemaColumnOptions> = {}): EntitySchemaColumnOptions =>
     ({ type: seqType, primary: true, generated: "increment", transformer: bigintToNumber, ...o }) as EntitySchemaColumnOptions;
 
@@ -187,8 +203,17 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       error: text({ nullable: true }),
       createdAt: ms({ nullable: false }),
       finishedAt: ms({ nullable: true }),
+      lane: key({ nullable: true }),
+      parentRunId: key({ nullable: true }),
+      parentToolCallId: key({ nullable: true }),
+      cost: money({ nullable: false }),
+      instanceId: key({ nullable: true }),
+      heartbeatAt: ms({ nullable: true }),
     },
-    indices: [{ name: "idx_runs_workspace", columns: ["workspaceId", "createdAt"] }],
+    indices: [
+      { name: "idx_runs_workspace", columns: ["workspaceId", "createdAt"] },
+      { name: "idx_runs_parent", columns: ["parentRunId"] },
+    ],
   });
 
   // seq 当主键、id 降为唯一列：sqlite 的自增必须是 INTEGER PRIMARY KEY，
@@ -332,7 +357,60 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     indices: [{ name: "idx_interrupted_effects_session", columns: ["sessionId"] }],
   });
 
+  Spans = new EntitySchema<SpanRow>({
+    name: "spans",
+    columns: {
+      id: key({ primary: true }),
+      workspaceId: key({ nullable: false }),
+      runId: key({ nullable: false }),
+      parentId: key({ nullable: true }),
+      name: key({ nullable: false }),
+      attributes: big({ nullable: false }),
+      startedAt: ms({ nullable: false }),
+      endedAt: ms({ nullable: false }),
+      status: key({ nullable: false }),
+      error: text({ nullable: true }),
+    },
+    indices: [{ name: "idx_spans_run", columns: ["runId", "startedAt"] }],
+  });
+
+  RunCommands = new EntitySchema<RunCommandRow>({
+    name: "run_commands",
+    columns: {
+      id: key({ primary: true }),
+      workspaceId: key({ nullable: false }),
+      runId: key({ nullable: false }),
+      kind: key({ nullable: false }),
+      payload: big({ nullable: false }),
+      createdAt: ms({ nullable: false }),
+      handledAt: ms({ nullable: true }),
+      result: text({ nullable: true }),
+    },
+    indices: [{ name: "idx_run_commands_run", columns: ["runId", "handledAt"] }],
+  });
+
+  SessionMeta = new EntitySchema<SessionMetaRow>({
+    name: "session_meta",
+    columns: {
+      sessionId: key({ primary: true }),
+      workspaceId: key({ nullable: false }),
+      createdAt: ms({ nullable: false }),
+      storageVersion: { type: "integer", nullable: false },
+      updatedAt: ms({ nullable: false }),
+    },
+  });
+  SessionCommits = new EntitySchema<SessionCommitRow>({
+    name: "session_commits",
+    columns: {
+      sessionId: key({ primary: true }),
+      seq: ms({ primary: true }),
+      workspaceId: key({ nullable: false }),
+      writes: big({ nullable: false }),
+      timestamp: ms({ nullable: false }),
+    },
+  });
+
   return [Users, AuthSessions, Workspaces, Memberships, Resources, Sessions, Runs,
     Messages, Events, Actions, ApiKeys, OAuthStates, Audit, ResourceVersions, Idempotency,
-    InterruptedEffects];
+    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits];
 }

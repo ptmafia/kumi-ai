@@ -36,6 +36,7 @@
 //   编造一条 context_trimmed 反而会掩盖真实错误）。
 import { BACKGROUND_CONTEXT, type AgentLane, type HarnessEvent } from "@earendil-works/pi-agent-core";
 import { emit, enqueueRunWrite } from "../runtime";
+import { runOf } from "./run-context";
 import { now, type Context } from "../store";
 import { repo } from "../db/data-source.ts";
 import { Actions } from "../db/entities.ts";
@@ -247,6 +248,29 @@ export async function subscribeLaneEvents(
         };
         emit(ctx, runId, "tool_finished", finished);
         forwardTool("tool_finished", finished);
+        break;
+      }
+      case "usage": {
+        // 成本累计（Phase 6）：pi-ai 按 model.cost 算好了每条 usage 行的 cost.total，这里按运行累加。
+        // 终审 C1：lane.watch() 对 usage 事件不按 lane 过滤——主 lane 的订阅会收到子 lane 的 usage 行，
+        // 不过滤的话父运行会把子运行的成本再加一遍。
+        const usageLane = (event as any).lane;
+        if (typeof usageLane === "string" && usageLane !== lane.name) break;
+        const rec = runOf(runId);
+        const total = (event as any).row?.usage?.cost?.total;
+        if (rec && typeof total === "number" && Number.isFinite(total)) rec.cost = (rec.cost ?? 0) + total;
+        break;
+      }
+      case "queue_update": {
+        // 排队中的插话（steer / followUp / nextRun）。custom 类型的排队写入不展示。
+        const items = (event.queues ?? [])
+          .filter((q) => q.type === "message")
+          .map((q) => ({
+            entryId: q.entryId,
+            kind: q.kind,
+            text: hide(messageText((q as { message: unknown }).message)),
+          }));
+        emit(ctx, runId, "queue_updated", { items });
         break;
       }
       case "compaction_end": {

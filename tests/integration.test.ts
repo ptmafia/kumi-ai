@@ -1848,3 +1848,107 @@ test("删除会话时 jsonl 正文一并删除", async () => {
     "会话正文 jsonl 必须一并删除——留在磁盘上等于用户以为删掉了、实际没删",
   );
 });
+
+test("删除会话与归档会话都会关闭它的会话级 harness（注册表里不再有该会话）", async () => {
+  const { peekHarness } = await import("../server/studio/registry");
+  const mk = async (name: string) =>
+    (await request("/sessions", "POST", { agentId: demoAgent.id, name }, accountA, workspaceA)).result;
+
+  const toDelete = await mk("待删除·harness");
+  const r1 = (await request("/sessions/" + toDelete.id + "/runs", "POST", { input: "你好" }, accountA, workspaceA)).result;
+  await waitRun(r1.runId);
+  assert.ok(peekHarness(workspaceA, toDelete.id), "前置：运行过的会话应缓存了 harness");
+  assert.equal((await request("/sessions/" + toDelete.id, "DELETE", undefined, accountA, workspaceA)).status, 200);
+  assert.equal(peekHarness(workspaceA, toDelete.id), undefined, "删除后 harness 必须被关闭移除");
+
+  const toArchive = await mk("待归档·harness");
+  const r2 = (await request("/sessions/" + toArchive.id + "/runs", "POST", { input: "你好" }, accountA, workspaceA)).result;
+  await waitRun(r2.runId);
+  assert.ok(peekHarness(workspaceA, toArchive.id));
+  assert.equal((await request("/sessions/" + toArchive.id, "PATCH", { archived: true }, accountA, workspaceA)).status, 200);
+  assert.equal(peekHarness(workspaceA, toArchive.id), undefined, "归档后 harness 必须被关闭移除");
+});
+
+test("POST /sessions/:id/runs 接受 skill / template 形态；未知模板 404 且不发起运行；input 与 template 同时给 400", async () => {
+  const s = (await request("/sessions", "POST", { agentId: demoAgent.id, name: "运行请求形态" }, accountA, workspaceA)).result;
+  const unknown = await request("/sessions/" + s.id + "/runs", "POST", { template: "nope" }, accountA, workspaceA);
+  assert.equal(unknown.status, 404, JSON.stringify(unknown.result));
+  assert.equal(await countRows("runs", { sessionId: s.id }), 0);
+  const both = await request("/sessions/" + s.id + "/runs", "POST", { input: "x", template: "y" }, accountA, workspaceA);
+  assert.equal(both.status, 400);
+  const none = await request("/sessions/" + s.id + "/runs", "POST", {}, accountA, workspaceA);
+  assert.equal(none.status, 400);
+});
+
+test("分支 API：会话详情附 siblings/label；GET tree；POST resend 形成兄弟并可 navigate 切回；PATCH entries 打标签；跨工作空间 404", async () => {
+  const s = (await request("/sessions", "POST", { agentId: demoAgent.id, name: "分支 API" }, accountA, workspaceA)).result;
+  const send = async (input: string) => {
+    const r = (await request("/sessions/" + s.id + "/runs", "POST", { input }, accountA, workspaceA)).result;
+    await waitRun(r.runId);
+    return r.runId;
+  };
+  await send("第一问");
+  await send("第二问");
+  let detail = (await request("/sessions/" + s.id, "GET", undefined, accountA, workspaceA)).result;
+  const users = detail.messages.filter((m: any) => m.role === "user");
+  assert.equal(users.length, 2);
+  assert.deepEqual(users.map((m: any) => m.siblings.total), [1, 1], "每条用户消息都带 siblings");
+  const tree = (await request("/sessions/" + s.id + "/tree", "GET", undefined, accountA, workspaceA)).result;
+  assert.ok(Array.isArray(tree.nodes) && tree.nodes.length >= 4);
+  assert.equal(tree.tipId, detail.messages.at(-1).id);
+
+  const resend = await request("/sessions/" + s.id + "/resend", "POST", { entryId: users[1].id, input: "第二问（改）" }, accountA, workspaceA);
+  assert.equal(resend.status, 201, JSON.stringify(resend.result));
+  await waitRun(resend.result.runId);
+  detail = (await request("/sessions/" + s.id, "GET", undefined, accountA, workspaceA)).result;
+  const users2 = detail.messages.filter((m: any) => m.role === "user");
+  assert.equal(users2[1].content, "第二问（改）");
+  assert.equal(users2[1].siblings.total, 2);
+  assert.equal(users2[1].siblings.index, 1);
+  assert.equal(detail.runs.length, 3, "重发是一次新运行");
+
+  const nav = await request("/sessions/" + s.id + "/navigate", "POST", { targetId: users2[1].siblings.targets[0] }, accountA, workspaceA);
+  assert.equal(nav.status, 200, JSON.stringify(nav.result));
+  detail = (await request("/sessions/" + s.id, "GET", undefined, accountA, workspaceA)).result;
+  assert.equal(detail.messages.filter((m: any) => m.role === "user")[1].content, "第二问");
+
+  const label = await request("/sessions/" + s.id + "/entries/" + users[0].id, "PATCH", { label: "起点" }, accountA, workspaceA);
+  assert.equal(label.status, 200, JSON.stringify(label.result));
+  detail = (await request("/sessions/" + s.id, "GET", undefined, accountA, workspaceA)).result;
+  assert.equal(detail.messages[0].label, "起点");
+
+  // 跨工作空间：B 看不到 A 的会话
+  const other = await request("/sessions/" + s.id + "/tree", "GET", undefined, accountB, workspaceB);
+  assert.equal(other.status, 404);
+  const otherNav = await request("/sessions/" + s.id + "/navigate", "POST", { targetId: null }, accountB, workspaceB);
+  assert.equal(otherNav.status, 404);
+});
+
+test("GET /providers/catalog：返回 pi-ai 内置目录（所有者可见），模型带 contextWindow 与价格", async () => {
+  const r = await request("/providers/catalog", "GET", undefined, accountA, workspaceA);
+  assert.equal(r.status, 200, JSON.stringify(r.result));
+  assert.ok(r.result.providers.length >= 30);
+  const anthropic = r.result.providers.find((p: any) => p.id === "anthropic");
+  assert.ok(anthropic?.models?.length);
+  assert.ok(anthropic.models[0].contextWindow > 0);
+  assert.ok("input" in anthropic.models[0].cost);
+});
+
+test("图片输入 API：POST /sessions/:id/runs 带 images（demo Agent 接受）；详情不含 base64；GET 图片端点返回原图", async () => {
+  const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+  const s = (await request("/sessions", "POST", { agentId: demoAgent.id, name: "图片" }, accountA, workspaceA)).result;
+  const r = await request("/sessions/" + s.id + "/runs", "POST", { input: "看图", images: [{ data: PNG, mimeType: "image/png" }] }, accountA, workspaceA);
+  assert.equal(r.status, 201, JSON.stringify(r.result));
+  await waitRun(r.result.runId);
+  const detail = (await request("/sessions/" + s.id, "GET", undefined, accountA, workspaceA)).result;
+  const user = detail.messages.find((m: any) => m.role === "user");
+  assert.ok(!JSON.stringify(detail).includes(PNG));
+  const block = user.data.content.find((b: any) => b.type === "image");
+  assert.equal(block.mimeType, "image/png");
+  const img = await fetch(base + "/api/sessions/" + s.id + "/entries/" + user.id + "/images/" + block.index, { headers: { cookie: accountA.cookie, "x-workspace-id": workspaceA } });
+  assert.equal(img.status, 200);
+  assert.equal(img.headers.get("content-type"), "image/png");
+  assert.equal(Buffer.from(await img.arrayBuffer()).toString("base64"), PNG);
+  const bad = await request("/sessions/" + s.id + "/runs", "POST", { input: "看图", images: [{ data: PNG, mimeType: "text/plain" }] }, accountA, workspaceA);
+  assert.equal(bad.status, 400);
+});

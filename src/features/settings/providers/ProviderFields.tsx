@@ -1,10 +1,10 @@
-import type { OpenRouterModel } from "../../../../shared/types";
+import type { CatalogProvider, OpenRouterModel } from "../../../../shared/types";
 import { Pick } from "@/components/Field";
 import { FormRow } from "@/components/FormRow";
 import { readOnlyGuard } from "@/components/readOnly";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { PROTOCOL_OPTIONS, withModel, withProtocol, type Protocol, type ProviderDraft, type ProviderErrors } from "./providerForm";
+import { PROTOCOL_OPTIONS, withBuiltinModel, withModel, withProtocol, type Protocol, type ProviderDraft, type ProviderErrors } from "./providerForm";
 
 /** 模型连接表单的字段（字段、帮助文字、联动与基线 §6 一致）。只负责显示和改 draft。 */
 export function ProviderFields({
@@ -15,6 +15,7 @@ export function ProviderFields({
   hasSecret,
   readOnly,
   catalogue,
+  builtinCatalog = [],
 }: {
   draft: ProviderDraft;
   errors: ProviderErrors;
@@ -23,6 +24,8 @@ export function ProviderFields({
   hasSecret: boolean;
   readOnly: boolean;
   catalogue: OpenRouterModel[];
+  /** pi-ai 内置目录（protocol=builtin 时用） */
+  builtinCatalog?: CatalogProvider[];
 }) {
   const set = <K extends keyof ProviderDraft>(k: K, v: ProviderDraft[K]) => onChange({ ...d, [k]: v });
   const guard = readOnlyGuard(readOnly);
@@ -37,9 +40,39 @@ export function ProviderFields({
       <FormRow id="provider-protocol" label="接口协议" help={isNew ? "切换协议时会换成该协议的默认 Base URL。" : undefined}>
         {(a) => <Pick {...a} {...guard} label="接口协议" value={d.protocol} onChange={(v) => onChange(withProtocol(d, v as Protocol, isNew))} options={PROTOCOL_OPTIONS} />}
       </FormRow>
+      {d.protocol === "builtin" ? (
+        <>
+          <FormRow id="provider-builtin-provider" label="模型服务商" help="来自 pi-ai 内置目录：Base URL、上下文窗口、价格与能力自动带出。" error={errors.builtinProvider}>
+            {(a) => (
+              <Pick
+                {...a}
+                {...guard}
+                label="模型服务商"
+                value={d.builtinProvider}
+                onChange={(v) => onChange(withBuiltinModel(d, v, "", builtinCatalog))}
+                options={builtinCatalog.map((p) => ({ value: p.id, label: `${p.name}（${p.id}）` }))}
+              />
+            )}
+          </FormRow>
+          <FormRow id="provider-builtin-model" label="模型" help="选中后自动填上下文窗口、价格与能力；下方数值仍可手改。" error={errors.model}>
+            {(a) => (
+              <Pick
+                {...a}
+                {...guard}
+                label="模型"
+                value={d.model}
+                onChange={(v) => onChange(withBuiltinModel(d, d.builtinProvider, v, builtinCatalog))}
+                options={(builtinCatalog.find((p) => p.id === d.builtinProvider)?.models ?? []).map((m) => ({ value: m.id, label: `${m.name}（${m.id}）` }))}
+              />
+            )}
+          </FormRow>
+        </>
+      ) : (
       <FormRow id="provider-baseurl" label="Base URL" help="OpenAI 兼容接口通常以 /v1 结尾。" error={errors.baseUrl}>
         {(a) => <Input {...a} type="url" className="font-mono" value={d.baseUrl} readOnly={readOnly} onChange={(e) => set("baseUrl", e.target.value)} />}
       </FormRow>
+      )}
+      {d.protocol !== "builtin" && (
       <FormRow
         id="provider-model"
         label="模型 ID"
@@ -75,6 +108,7 @@ export function ProviderFields({
           </>
         )}
       </FormRow>
+      )}
       {readOnly ? (
         <p className="m-0 text-caption text-ink-3">{hasSecret ? "API Key 已加密保存。" : "还没有保存 API Key。"}</p>
       ) : (

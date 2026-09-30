@@ -7,6 +7,8 @@ export function sessionStats(runs: Run[]) {
     turns: runs.reduce((a, r) => a + (r.turns || 0), 0),
     toolCalls: runs.reduce((a, r) => a + (r.toolCalls || 0), 0),
     tokens: live ? runs.reduce((a, r) => a + (r.inputTokens || 0) + (r.outputTokens || 0), 0) : null,
+    /** 模型费用（美元）：按连接单价累计；只有演示运行时为 null */
+    cost: live ? runs.reduce((a, r) => a + (r.cost || 0), 0) : null,
   };
 }
 

@@ -15,12 +15,16 @@ const { handleApi } = await import("./api");
 const { dataDir } = await import("./store");
 const { initDb, closeDb } = await import("./db/data-source.ts");
 const { drainHarnessRuns } = await import("./studio/concurrency");
+const { closeAllHarnesses } = await import("./studio/registry");
 const { allEventsFlushed } = await import("./runtime");
 
 /** 停机时给在途的 harness 运行多少时间落定。见下面 stop() 里的说明。
  * 可以用环境变量覆盖，主要是给「工具普遍很慢、希望多等一会」的部署留个口子。 */
 const SHUTDOWN_GRACE_MS = Number(process.env.SHUTDOWN_GRACE_MS) || 5_000;
-const lock = join(dataDir, ".server-lock");
+// 进程锁：默认一个 DATA_DIR 只允许一个进程（sqlite 单连接的前提）。多实例部署（INSTANCE_ID 显式指定、
+// DATABASE_URL 指向 pg/mysql、SESSION_STORE=db）共享 DATA_DIR 只为技能文件与加密主密钥，锁按实例分文件。
+const lockName = process.env.INSTANCE_ID ? `.server-lock-${process.env.INSTANCE_ID.replace(/[^A-Za-z0-9_-]/g, "_")}` : ".server-lock";
+const lock = join(dataDir, lockName);
 if (existsSync(lock)) {
   const old = Number(readFileSync(lock, "utf8"));
   let alive = false;
@@ -42,6 +46,9 @@ const { settleInterruptedRunsAtStartup } = await import("./studio/recovery");
 // 查询/标记这一步失败说明数据库本身有问题，与原先纯 SQL 清理失败时一样让启动失败；
 // 单个会话的落定失败在函数内部吞掉，不影响启动。
 const settled = await settleInterruptedRunsAtStartup();
+// Phase 10 实例标识：本实例在途运行的心跳（多实例部署下启动收尾据此判断谁死了）
+const { startInstanceHeartbeat } = await import("./studio/instance");
+startInstanceHeartbeat();
 if (settled.settled + settled.failed + settled.pending > 0)
   console.log(
     `启动收尾：${settled.settled} 个会话已落定` +
@@ -144,6 +151,8 @@ const stop = async () => {
   server.close();
   void vite?.close();
   const drained = await drainHarnessRuns(SHUTDOWN_GRACE_MS);
+  // 在途运行落定后再关会话级 harness（会一并关掉会话文件与 MCP 连接）。
+  await closeAllHarnesses();
   if (drained.total > 0) {
     console.log(
       drained.settled

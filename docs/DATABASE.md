@@ -41,7 +41,7 @@ mysql 的 URL 被 TypeORM 拆成主机/端口/用户/密码/库名，查询参�
 | `${DATA_DIR}/sessions/<workspaceId>/<sessionId>.jsonl` | 会话正文（对话条目、分支）。数据库的 `sessions` 行只记元数据和 `storagePath` | `server/studio/sessions.ts` 的 `sessionsFileSystem` |
 | `${DATA_DIR}/skills/<workspaceId>/<skillId>/…` | 上传的技能包文件。数据库里只有技能资源的元数据 | `server/skills.ts` |
 
-此外还有进程锁文件 `${DATA_DIR}/.server-lock`（见 §3「只能运行一个实例」）。因此：
+此外还有进程锁文件 `${DATA_DIR}/.server-lock`（见 §3「多实例的前提」）。因此：
 
 - 用 pg / mysql 时，`DATA_DIR` 同样必须挂在持久卷上（容器部署尤其注意：不能留在容器的可写层）。
 - 备份要**同时**覆盖数据库和整个 `DATA_DIR`（含 `.encryption-key`），并在同一个停机窗口里
@@ -61,6 +61,13 @@ esbuild 打包，glob 字符串在打包后找不到迁移文件所在目录）�
   自增 `seq` 主键（继承原 `rowid`），并补齐历史版本缺失的若干列（`actions.decidedBy` /
   `reason`、`sessions.storagePath` / `activeBranch` / `lastPreview` / `needsResume` /
   `migratedAt`）。新建的库（含 pg / mysql）基线里已是新结构，这个迁移直接跳过。
+- `1758000002000-InterruptedEffects`：中断的外部效应记录（限制 A-2）。
+- `1758000003000-RunLanes`：`runs.lane / parentRunId / parentToolCallId`（子 Agent 走 lane）。
+- `1758000004000-RunCost`：`runs.cost`（按 pi-ai 目录价格累计的费用）。
+- `1758000005000-Spans`：`spans` 表（运行 telemetry）。
+- `1758000006000-RunCommands`：`run_commands` 表（跨实例命令）。
+- `1758000007000-SessionStore`：`session_meta` / `session_commits`（`SESSION_STORE=db` 的会话正文）。
+- `1758000008000-RunInstance`：`runs.instanceId / heartbeatAt`（实例标识与心跳）。
 
 ### 存量 sqlite 升级注意事项
 
@@ -110,22 +117,21 @@ esbuild 打包，glob 字符串在打包后找不到迁移文件所在目录）�
   约束可以裁决冲突"的场景使用，冲突方以 `isSerializationFailure()` 识别错误后由调用方
   重试。
 
-### 只能运行一个实例（pg / mysql 也一样）
+### 多实例的前提（pg / mysql）
 
-换成 pg / mysql 并不意味着可以多实例横向扩展：**同一个数据库只能连一个应用实例**。部署新版本
-时必须先停掉旧实例、再启动新实例，不能滚动发布或蓝绿并行（新旧实例哪怕只重叠几秒也不行）。原因：
+sqlite 仍然只能一个进程（单连接）。pg / mysql 下可以多个应用实例连同一个数据库，前提与机制见
+[ARCHITECTURE.md](ARCHITECTURE.md)「多实例部署」：`SESSION_STORE=db`、每个实例设 `INSTANCE_ID`、
+共享 `DATA_DIR` 卷。数据库层面涉及的几点：
 
-- **启动时会重置全库的运行状态**（`server/index.ts` 启动段）：把整个库里所有 `running` /
-  `awaiting_approval` 的运行标成 `interrupted`，所有 `executing` / `approved` /
-  `awaiting_approval` 的动作标成 `unknown`，并清空所有会话的 `activeRun`。它不区分是哪个实例
-  发起的运行——新实例一启动，旧实例上还在跑的运行就被判成中断。
-- **运行期的协调状态全在进程内存里**，其他实例看不见：待批审批的回调表
-  （`server/studio/approval.ts`）、并发上限计数 `harnessRuns` 与级联队列
-  （`server/studio/concurrency.ts`）、事件写入链 `emitChains`（`server/runtime.ts`）、
-  按 API Key 限流与登录失败计数（`server/auth.ts`）。两个实例各算各的：并发上限和限流形同
-  放大一倍，审批请求落到另一个实例上找不到等待方。
-- **`.server-lock` 只防同一个 `DATA_DIR`**：它是 `DATA_DIR` 里的一个 PID 文件，挡不住两台机器
-  （或两个挂载不同目录的容器）连同一个数据库。
+- **启动收尾按实例范围**（`server/studio/recovery.ts`）：只处理 `runs.instanceId` 是本实例的、
+  为空的（升级前遗留）、或 `heartbeatAt` 超过 `INSTANCE_STALE_MS` 的运行；别的实例心跳新鲜的
+  运行、它们占的会话锁与待批审批一律不动。滚动发布可行。
+- **跨实例协调靠表**：审批决策写 `actions` 行由驱动实例轮询；插话 / 停止写 `run_commands`；
+  会话正文在 `session_meta` / `session_commits`（每次 commit 一行，`(sessionId, seq)` 主键——两个
+  实例若违反会话锁同时写同一会话，第二个写入会撞主键失败，不会破坏日志）。
+- **仍按实例计的**：并发上限 `harnessRuns`、按 API Key 限流与登录失败计数（`server/auth.ts`）。
+- **进程锁**：不设 `INSTANCE_ID` 时仍是 `DATA_DIR/.server-lock`，一个目录一个进程；设了则为
+  `.server-lock-<INSTANCE_ID>`，允许多个实例共享同一个 `DATA_DIR` 卷。
 
 ## 4. 测试
 

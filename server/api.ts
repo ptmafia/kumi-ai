@@ -74,8 +74,16 @@ import {
   decideStudioAction,
   cancelStudioRun,
   steerStudioRun,
+  cancelQueuedStudioRun,
+  runRequestSummary,
+  type RunRequest,
 } from "./studio/wiring";
 import { openSessionStore, deleteSessionStorage } from "./studio/sessions";
+import { readSessionDetail, readEntryImage, RUN_SUMMARY_COLUMNS } from "./studio/session-read";
+import { sessionTree, navigateSession, resendFrom, labelEntry } from "./studio/branches";
+import { builtinCatalog } from "./studio/catalog";
+import { readSpans } from "./studio/telemetry";
+import { closeSessionHarness } from "./studio/registry";
 import { maybeGenerateTitle } from "./studio/session-title";
 import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core";
 import { connectMcp } from "./mcp";
@@ -232,16 +240,11 @@ async function createSession(ctx: Context, agentId: string, name: string) {
  * server/studio/wiring.ts 文件头的接口语义注释）。
  */
 /** runs 列表接口返回的列（不含 snapshot），与改造前 SELECT 的列清单一致。 */
-const RUN_SUMMARY_COLUMNS = {
-  id: true, sessionId: true, status: true, mode: true, inputTokens: true,
-  outputTokens: true, turns: true, toolCalls: true, error: true,
-  createdAt: true, finishedAt: true,
-} as const;
 async function dispatchRun(
   ctx: Context,
   agentId: string,
   sessionId: string,
-  input: string,
+  input: string | RunRequest,
 ): Promise<string> {
   const { runId } = await runWithHarness(ctx, agentId, sessionId, input);
   return runId;
@@ -259,74 +262,6 @@ function messageText(m: any): string {
         .join("\n");
 }
 
-/** 按时间戳找出这条消息最可能归属的那次运行——JSONL 里的 Entry 不携带 runId（见
- * pi-agent-core 的 EntryBase 定义：{id,parentId,seq,timestamp,type,customType}，
- * 没有 runId 字段），只能用时间区间反推。前端从未读过 messages[].runId 字段（已
- * 核实 src/ 下没有任何 `.runId` 访问落在消息对象上），这里只是为了让返回形状
- * 与旧接口保持字段级一致，不是什么关键信息——查不到落在任何运行区间内时，退化为
- * "这条消息发生前最近一次开始的运行"，再查不到就返回空字符串。 */
-function runIdForTimestamp(runs: any[], ts: number): string {
-  const within = runs.find(
-    (r) => ts >= r.createdAt && ts <= (r.finishedAt ?? Number.MAX_SAFE_INTEGER),
-  );
-  if (within) return within.id;
-  const before = runs
-    .filter((r) => r.createdAt <= ts)
-    .sort((a, b) => b.createdAt - a.createdAt);
-  return before[0]?.id ?? "";
-}
-
-/**
- * P0-1 修复：切到 STUDIO_RUNTIME=harness 后，一次运行产生的消息只落进会话 JSONL
- * （data/sessions/<workspaceId>/<sessionId>.jsonl，见 server/studio/sessions.ts 文件头
- * 注释），不再写 messages 表（这是刻意的——否则第 3 期的数据迁移会产生重复数据，见
- * server/studio/events.ts 的 entry_added 分支注释）。而这个 GET 接口此前无条件只读
- * messages 表，用户重开一个跑过 harness 的会话时历史显示为空。
- *
- * 只在 `s.storagePath` 非空（这个会话曾经被 openSessionStore 打开过，即至少跑过
- * 一次 harness 运行）时才去读 JSONL——纯粹只跑过旧运行时的会话不会有这一列，直接
- * 跳过，不触发 openSessionStore 的任何副作用（不会给一个从未碰过 harness 的会话
- * 意外创建 JSONL 文件）。
- *
- * 返回形状与 messages 表查出来的那些行完全一致：{id, role, content, data, runId,
- * createdAt}，data 是解析后的对象——前端因此不需要任何改动。
- */
-async function jsonlMessages(
-  ctx: Context,
-  sessionId: string,
-  runs: any[],
-): Promise<any[]> {
-  const session = await openSessionStore(ctx, sessionId);
-  const entries = await session.findEntries(
-    { type: "message", order: "asc" },
-    BACKGROUND_CONTEXT as any,
-  );
-  return entries
-    .filter((e: any) => e.type === "message")
-    // role:"custom" 且 display:false 的消息只给模型看（例如崩溃收尾追加的中断说明，
-    // server/studio/recovery.ts 的 appendRetryNotice），不出现在对话里。
-    .filter((e: any) => !(e.message?.role === "custom" && e.message?.display === false))
-    .map((e: any) => {
-      // Task 17e 修复：e.timestamp 是这条 Entry 写入 JSONL 那一刻的时间戳（Core
-      // 的 appendToBranch() 用不带参数的 idGenerator.next() 生成，见
-      // pi-agent-core session.js），对正常运行时产生的消息而言两者几乎相同（消息
-      // 构造和落盘在同一次调用里），但对 scripts/migrate-sessions.ts 迁移过来的
-      // 历史消息而言，e.timestamp 全部约等于"迁移脚本执行的那一刻"，与消息真实
-      // 发生的时间无关——会导致 createdAt 集体失真，也会让下面 runIdForTimestamp
-      // 按错误的时间点去匹配 runs 表的区间，必然失配。消息真实发生的时间完整保留
-      // 在 e.message.timestamp 里（AgentMessage 自身携带的时间戳），优先读它；
-      // 只有极少数消息类型缺失这个字段时才回退到 e.timestamp，避免变成 undefined。
-      const ts = e.message?.timestamp ?? e.timestamp;
-      return {
-        id: e.id,
-        role: e.message.role,
-        content: messageText(e.message),
-        data: e.message,
-        runId: runIdForTimestamp(runs, ts),
-        createdAt: ts,
-      };
-    });
-}
 
 async function workspaceData(ctx: Context) {
   const w = (await repo(Workspaces).findOne({
@@ -756,6 +691,11 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       method === "GET"
     )
       return send(res, { models: await openrouterModels(ctx) });
+    // Phase 6：pi-ai 内置目录。与 OpenRouter 目录同一口径，只有所有者（配置模型连接的人）能拉。
+    if (parts[0] === "providers" && parts[1] === "catalog" && method === "GET") {
+      requireOwner(ctx);
+      return send(res, { providers: builtinCatalog() });
+    }
     if (parts[0] === "providers" && parts[2] === "test" && method === "POST") {
       requireOwner(ctx);
       return send(res, await testProvider(ctx, parts[1]));
@@ -777,61 +717,39 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         );
       }
       const s = await ownSession(ctx, parts[1]);
+      if (method === "GET" && parts[2] === "tree") return send(res, await sessionTree(ctx, s.id));
+      if (method === "GET" && parts[2] === "entries" && parts[3] && parts[4] === "images" && parts[5]) {
+        const idx = Number(parts[5]);
+        if (!Number.isInteger(idx) || idx < 0) fail(400, "图片序号无效");
+        const img = await readEntryImage(ctx, s.id, parts[3], idx);
+        res.writeHead(200, { "Content-Type": img.mimeType, "Content-Length": img.bytes.byteLength, "Cache-Control": "private, max-age=3600" });
+        res.end(Buffer.from(img.bytes));
+        return;
+      }
       if (method === "GET") {
-        const runs = (await repo(Runs).find({
-          where: { workspaceId: ctx.workspaceId, sessionId: s.id },
-          select: RUN_SUMMARY_COLUMNS,
-          order: { createdAt: "ASC" },
-        })) as any[];
-        // 查 messages 表这一步做成惰性函数：s.migratedAt 非空的分支根本不需要查它
-        // （见下方注释），避免对已迁移会话做一次注定用不上的查询。
-        // 原先按 sqlite 专有的 rowid 排序，换成 messages.seq（spec §5.2）；seq 只
-        // 用来排序，不出现在返回里，保持原来的六个字段。
-        const legacyMessages = async () =>
-          (
-            await repo(Messages).find({
-              where: { workspaceId: ctx.workspaceId, sessionId: s.id },
-              select: { seq: true, id: true, role: true, content: true, data: true,
-                runId: true, createdAt: true },
-              order: { seq: "ASC" },
-            })
-          ).map(({ seq: _seq, ...m }) => ({ ...m, data: JSON.parse(m.data) }));
-        // s.storagePath 非空 <=> 这个会话至少被 harness 运行时打开过一次（见
-        // server/studio/sessions.ts 的 upsertSessionRow）。切换期间同一个工作空间
-        // 会同时存在下面四种情况，读法各不相同：
-        //   1. 只在 messages 表里有数据的老会话（storagePath 为空）——只读
-        //      messages 表，行为与改动前完全一致。
-        //   2. 只在 JSONL 里有数据的新会话（storagePath 非空、messages 表本来就
-        //      没有这个会话的行）——只读 JSONL。
-        //   3. 两边都有数据、且是不同轮次的会话（同一个会话历经运行时切换：先在
-        //      旧运行时跑一段，切到 harness 后继续跑）——合并后按 createdAt 排序
-        //      即可正确还原时间顺序。这是这段合并逻辑最初要处理的场景。
-        //   4. 两边都有数据、但是同一批数据的老会话——被
-        //      scripts/migrate-sessions.ts 迁移过（storagePath 非空且 migratedAt
-        //      非空）。迁移脚本按硬约束不能删除 messages 表的行，只是把它们原样
-        //      复制进了 JSONL，所以这不是"两段不同的历史"，而是"同一段历史的两份
-        //      拷贝"——情况 3 的合并排序逻辑套用在这里会让每条消息显示两遍（已
-        //      实测：23 条变 46 条，见 task-16 系列报告）。更麻烦的是 Core 写
-        //      JSONL 用的是写入时刻的时间戳、不是原始历史时间，复制的那份会整块
-        //      堆在原始历史后面，连"交错重复"都看不出来，容易被误判成情况 3。
-        //      migratedAt 就是用来把情况 4 从情况 3 里挑出来的标记：非空时只读
-        //      JSONL 一边，不查 messages 表、不合并。
-        const messages = s.migratedAt
-          ? await jsonlMessages(ctx, s.id, runs)
-          : s.storagePath
-            ? [...(await legacyMessages()), ...(await jsonlMessages(ctx, s.id, runs))].sort(
-                (a, b) => a.createdAt - b.createdAt,
-              )
-            : await legacyMessages();
+        // 数据层在 server/studio/session-read.ts：主分支消息 + 顶层运行 + 子 Agent 运行（subRuns）。
+        const detail = await readSessionDetail(ctx, s);
         // 限制 F：展示层脱敏。JSONL（与 messages 表）里保留原文——那是模型下一轮要
         // 重读的记录；只有返回给浏览器的这一份遮掉密钥。只改 content/data，id 等字段不动。
         const hide = await workspaceRedactor(ctx.workspaceId);
-        const shown = messages.map((m: any) => ({
-          ...m,
-          content: hide(m.content),
-          data: hide(m.data),
-        }));
-        const result = { session: wireSession(s), messages: shown, runs };
+        const redactMessages = (ms: any[]) => ms.map((m: any) => ({ ...m, content: hide(m.content), data: hide(m.data) }));
+        // 分支信息（spec Phase 5）：主分支上每条用户消息的兄弟数与切换目标、条目标签。
+        // 只在 messages 表里的老会话（storagePath 为空）没有树可读；读树会顺手建出 JSONL 并写 storagePath，
+        // 一次 GET 不该有写副作用（评审 M7）
+        const tree = s.storagePath ? await sessionTree(ctx, s.id) : { tipId: null, nodes: [], siblings: {} };
+        const labels = new Map(tree.nodes.filter((n) => n.label).map((n) => [n.id, n.label!] as const));
+        const annotate = (ms: any[]) =>
+          ms.map((m: any) => ({
+            ...m,
+            ...(tree.siblings[m.id] ? { siblings: tree.siblings[m.id] } : {}),
+            ...(labels.has(m.id) ? { label: labels.get(m.id) } : {}),
+          }));
+        const result = {
+          session: wireSession(s),
+          messages: annotate(redactMessages(detail.messages)),
+          runs: detail.runs,
+          subRuns: detail.subRuns.map((sr) => ({ ...sr, messages: redactMessages(sr.messages) })),
+        };
         if (parts[2] === "export") {
           res.setHeader(
             "Content-Disposition",
@@ -841,6 +759,22 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         return send(res, result);
       }
       requireEdit(ctx);
+      if (method === "POST" && parts[2] === "navigate") {
+        const b = parse(z.object({ targetId: z.string().nullable() }), await json(req, 5000));
+        return send(res, await navigateSession(ctx, s.id, b.targetId));
+      }
+      if (method === "POST" && parts[2] === "resend") {
+        const b = parse(
+          z.object({ entryId: z.string().min(1), input: z.string().trim().min(1).max(30000).optional() }),
+          await json(req, 100000),
+        );
+        return send(res, await resendFrom(ctx, s.id, b.entryId, b.input), 201);
+      }
+      if (method === "PATCH" && parts[2] === "entries" && parts[3]) {
+        const b = parse(z.object({ label: z.string().max(60).nullable() }), await json(req, 5000));
+        await labelEntry(ctx, s.id, parts[3], b.label);
+        return send(res, { ok: true });
+      }
       if (method === "PATCH") {
         const b = parse(
           z.object({
@@ -860,6 +794,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             updatedAt: now(),
           },
         );
+        // 归档的会话不会再运行，立刻释放它的 harness（空闲淘汰要等 10 分钟）。
+        if (b.archived === true) await closeSessionHarness(ctx.workspaceId, s.id);
         return send(res, wireSession(await ownSession(ctx, s.id)));
       }
       if (method === "DELETE") {
@@ -871,26 +807,58 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         // 迁移前这里不需要任何代码：正文在 messages 表，靠
         // `sessionId REFERENCES sessions(id) ON DELETE CASCADE` 由 SQLite 连带删掉。
         // 改存 jsonl 之后级联失效，必须显式删。
+        // 会话级 harness 先关（它持有这个会话的 JSONL 文件句柄与 MCP 连接），再删正文。
+        await closeSessionHarness(ctx.workspaceId, s.id);
         await deleteSessionStorage(ctx, s.id);
         await repo(Sessions).delete({ id: s.id, workspaceId: ctx.workspaceId });
         return send(res, { ok: true });
       }
       if (method === "POST" && parts[2] === "runs") {
+        // 三种形态（spec §4 Phase 3）：{ input } 普通对话；{ skill, input? } 显式调用技能
+        // （input 作为补充要求）；{ template, args? } 提示词模板。恰好给一种。
         const b = parse(
-          z.object({ input: z.string().trim().min(1).max(30000) }),
-          await json(req, 100000),
+          z
+            .object({
+              input: z.string().trim().min(1).max(30000).optional(),
+              skill: z.string().trim().min(1).max(200).optional(),
+              template: z.string().trim().min(1).max(200).optional(),
+              args: z.array(z.string().max(2000)).max(20).optional(),
+              // 图片（spec Phase 8）：base64 + MIME，只能配合 input；数量/类型/大小在 runWithHarness 里校验
+              images: z.array(z.object({ data: z.string().min(1), mimeType: z.string().max(100) })).max(8).optional(),
+            })
+            .refine((v) => [v.input, v.skill, v.template].filter((x) => x !== undefined).length >= 1, {
+              message: "需要 input、skill 或 template 之一",
+            })
+            .refine((v) => !(v.skill && v.template) && !(v.input && v.template), {
+              message: "input / skill / template 只能选一种（skill 可以带 input 作为补充要求）",
+            })
+            .refine((v) => v.args === undefined || v.template !== undefined, {
+              message: "args 只能配合 template 使用",
+            })
+            .refine((v) => !v.images?.length || (v.input !== undefined && !v.skill && !v.template), {
+              message: "images 只能配合 input 使用",
+            }),
+          // 带图片时正文上限 20 MB（base64 膨胀后），否则沿用 100 KB
+          await json(req, 20 * 1024 * 1024),
         );
+        const request: RunRequest = b.template
+          ? { kind: "template", name: b.template, ...(b.args ? { args: b.args } : {}) }
+          : b.skill
+            ? { kind: "skill", name: b.skill, ...(b.input ? { additionalInstructions: b.input } : {}) }
+            : { kind: "prompt", text: b.input!, ...(b.images?.length ? { images: b.images } : {}) };
+        const summary = runRequestSummary(request);
+        const runId = await dispatchRun(ctx, s.agentId, s.id, request);
+        // 临时标题在运行**成功发起后**再写：预检 404/400 时不能把"新会话"改成 "/不存在的模板"（评审 M2）
         let provisional: string | null = null;
         if (s.name === "新会话") {
-          provisional = b.input.slice(0, 32);
+          provisional = summary.slice(0, 32);
           await repo(Sessions).update(
-            { id: s.id, workspaceId: ctx.workspaceId },
+            { id: s.id, workspaceId: ctx.workspaceId, name: "新会话" },
             { name: provisional },
           );
         }
-        const runId = await dispatchRun(ctx, s.agentId, s.id, b.input);
         // spec §15.2：运行已成功发起后，异步生成标题；不 await，失败只记日志
-        if (provisional) void maybeGenerateTitle(ctx, s.id, s.agentId, b.input, provisional);
+        if (provisional) void maybeGenerateTitle(ctx, s.id, s.agentId, summary, provisional);
         return send(res, { runId }, 201);
       }
     }
@@ -902,7 +870,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const b = parse(
           z.object({
             input: z.string().trim().min(1).max(4000),
-            mode: z.enum(["steer", "followUp"]).optional(),
+            mode: z.enum(["steer", "followUp", "nextRun"]).optional(),
           }),
           await json(req, 20000),
         );
@@ -911,6 +879,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           await steerStudioRun(ctx, r.id, b.input, b.mode ?? "steer"),
         );
       }
+      if (method === "GET" && parts[2] === "spans") return send(res, { spans: await readSpans(ctx, r.id) });
+      if (method === "DELETE" && parts[2] === "queue" && parts[3])
+        return send(res, await cancelQueuedStudioRun(ctx, r.id, parts[3]));
       if (method === "GET" && parts[2] === "events")
         return streamRunEvents(
           ctx,
@@ -1009,8 +980,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           input: z.string().trim().min(1).max(20000),
           sessionId: z.string().optional(),
           sessionName: z.string().max(120).optional(),
+          images: z.array(z.object({ data: z.string().min(1), mimeType: z.string().max(100) })).max(8).optional(),
         }),
-        await json(req, 100000),
+        await json(req, 20 * 1024 * 1024),
       );
       const idempotencyKey = String(req.headers["idempotency-key"] || "");
       // 幂等键来自外部请求头，长度不可控。超过 255 一律拒绝，不截断——截断会把两个
@@ -1037,7 +1009,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         ctx,
         agent.id,
         session.id,
-        b.input,
+        b.images?.length ? { kind: "prompt", text: b.input, images: b.images } : b.input,
       );
       if (idempotencyKey)
         await repo(Idempotency)

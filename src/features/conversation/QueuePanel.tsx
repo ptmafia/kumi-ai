@@ -1,0 +1,31 @@
+import { Clock, CornerDownLeft, ListEnd, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import type { QueuedItem, QueuedKind } from "./types";
+
+const KIND: Record<QueuedKind, { label: string; Icon: typeof Clock }> = {
+  steer: { label: "插话", Icon: CornerDownLeft },
+  followUp: { label: "排队", Icon: ListEnd },
+  nextRun: { label: "下一轮", Icon: Clock },
+};
+
+/** 输入框上方的排队列表：运行中已入队、还没被 Agent 读到的插话，每项可取消（spec Phase 2）。 */
+export function QueuePanel({ items, onCancel }: { items: QueuedItem[]; onCancel: (entryId: string) => void | Promise<void> }) {
+  if (!items.length) return null;
+  return (
+    <ul className="mb-2 flex flex-col gap-1" aria-label="排队中的插话">
+      {items.map((q) => {
+        const k = KIND[q.kind] ?? KIND.followUp;
+        return (
+          <li key={q.entryId} className="flex items-center gap-2 rounded-md bg-surface-2 px-3 py-1.5 text-caption text-ink-2">
+            <k.Icon className="size-3.5 shrink-0 text-ink-3" />
+            <span className="shrink-0 rounded-xs bg-surface px-1.5 py-0.5 text-micro text-ink-3">{k.label}</span>
+            <span className="min-w-0 flex-1 truncate">{q.text}</span>
+            <Button variant="ghost" size="icon-sm" aria-label="取消排队" title="取消这条插话" onClick={() => void onCancel(q.entryId)}>
+              <X className="size-3.5" />
+            </Button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

@@ -4,17 +4,79 @@ import { AgentAvatar } from "@/components/AgentAvatar";
 import { CopyButton } from "@/components/CopyButton";
 import { Spinner } from "@/components/ui/spinner";
 import { formatTime, formatTokens } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 const hoverMeta =
   "flex items-center gap-1 text-caption text-ink-4 opacity-0 transition-opacity duration-120 group-hover:opacity-100 focus-within:opacity-100";
 
-export function UserMessage({ text, createdAt }: { text: string; createdAt: number }) {
+export type UserMessageProps = {
+  text: string;
+  createdAt: number;
+  /** 同一位置的兄弟分支；total>1 时显示 ‹ i/n › 切换器（spec Phase 5） */
+  siblings?: { index: number; total: number; targets: string[] };
+  /** 条目标签 */
+  label?: string;
+  /** 切换到某个兄弟分支（参数是那条分支的叶子条目 id） */
+  onSwitch?: (targetId: string) => void;
+  /** 编辑这条消息并重发（形成新分支） */
+  onEdit?: () => void;
+  /** 编辑标签 */
+  onLabel?: () => void;
+  /** 随消息发送的图片；imageSrc 按 index 给出可显示的地址（blob: URL），没有时显示占位 */
+  images?: { index: number; mimeType: string }[];
+  imageSrc?: (index: number) => string | undefined;
+};
+
+export function UserMessage({ text, createdAt, siblings, label, onSwitch, onEdit, onLabel, images, imageSrc }: UserMessageProps) {
+  // 没有 onSwitch（查看者、归档、运行中）时不显示切换器：点了没反应比不显示更糟（评审 M5）
+  const many = !!siblings && siblings.total > 1 && !!onSwitch;
+  const go = (delta: number) => {
+    if (!siblings || !onSwitch) return;
+    const next = (siblings.index + delta + siblings.total) % siblings.total;
+    onSwitch(siblings.targets[next]);
+  };
   return (
     <div className="group flex flex-col items-end gap-1">
-      <div className="max-w-[80%] rounded-xl rounded-br-xs bg-user-bubble px-3.5 py-2 text-body whitespace-pre-wrap break-words text-ink">{text}</div>
-      <div className={hoverMeta}>
+      {label && <span className="rounded-xs bg-surface-2 px-1.5 py-0.5 text-micro text-ink-3">{label}</span>}
+      {!!images?.length && (
+        <div className="flex max-w-[80%] flex-wrap justify-end gap-1.5">
+          {images.map((img) => {
+            const src = imageSrc?.(img.index);
+            return src ? (
+              <img key={img.index} src={src} alt={`图片 ${img.index}`} className="max-h-48 max-w-full rounded-lg border border-border-soft object-contain" />
+            ) : (
+              <span key={img.index} className="rounded-lg border border-border-soft bg-surface-2 px-2 py-1 text-caption text-ink-3">图片 {img.index} 载入中…</span>
+            );
+          })}
+        </div>
+      )}
+      {text && <div className="max-w-[80%] rounded-xl rounded-br-xs bg-user-bubble px-3.5 py-2 text-body whitespace-pre-wrap break-words text-ink">{text}</div>}
+      <div className={cn(hoverMeta, many && "opacity-100")}>
+        {many && (
+          <span className="flex items-center gap-0.5 text-ink-3">
+            <button type="button" aria-label="上一个分支" className="rounded-xs px-1 hover:bg-surface-2" onClick={() => go(-1)}>
+              ‹
+            </button>
+            <span>
+              {siblings!.index + 1} / {siblings!.total}
+            </span>
+            <button type="button" aria-label="下一个分支" className="rounded-xs px-1 hover:bg-surface-2" onClick={() => go(1)}>
+              ›
+            </button>
+          </span>
+        )}
         <span>{formatTime(createdAt)}</span>
         <CopyButton text={text} />
+        {onEdit && (
+          <button type="button" className="rounded-xs px-1 hover:bg-surface-2 hover:text-ink-2" onClick={onEdit}>
+            编辑重发
+          </button>
+        )}
+        {onLabel && (
+          <button type="button" className="rounded-xs px-1 hover:bg-surface-2 hover:text-ink-2" onClick={onLabel}>
+            {label ? "改标签" : "标签"}
+          </button>
+        )}
       </div>
     </div>
   );

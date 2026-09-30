@@ -1,0 +1,214 @@
+/**
+ * Phase 9：开启 sandboxTools 的 Agent 拿到 harness 内置 bash / read / write / edit 工具，
+ * 技能包同步进沙箱并由 loadSkills 加载（server/studio/sandbox.ts + tools.ts）。
+ * 沙箱后端是 sandbox/local-executor（进程内起）。
+ */
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Server } from "node:http";
+import { zipSync, strToU8 } from "fflate";
+import { setupTestDb, teardownTestDb, seedWorkspace, seedUser, insertRow, updateRows } from "./helpers/db.ts";
+
+await setupTestDb("sandbox-tools");
+after(async () => {
+  await teardownTestDb();
+});
+process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
+process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
+
+const { addResource, encrypt, now } = await import("../server/store");
+const { importSkill } = await import("../server/skills");
+const { compileTools, toolNeedsApproval, childToolContextFor } = await import("../server/studio/tools");
+const { prepareSandbox, sandboxSettingsFor } = await import("../server/studio/sandbox");
+const { buildSystemPrompt } = await import("../server/runtime");
+const { createLocalExecutor } = await import("../sandbox/local-executor/server.mjs");
+const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
+import type { Context } from "../server/store";
+import type { AgentConfig } from "../shared/types";
+import type { StudioToolContext } from "../server/studio/tools";
+import type { AgentHarnessToolInvocation } from "@earendil-works/pi-agent-core";
+
+const workspaceId = "ws_sandbox_tools";
+await seedWorkspace({ workspaceId, name: "Sandbox Tools", member: false });
+await seedUser("u_sbx");
+await insertRow("memberships", { workspaceId, userId: "u_sbx", role: "owner" });
+const ctx: Context = { workspaceId, userId: "u_sbx", role: "owner" };
+
+const skillZip = zipSync({
+  "sbx-skill/SKILL.md": strToU8("---\nname: sbx-skill\ndescription: 沙箱技能\n---\n技能正文：sbx-body\n"),
+  "sbx-skill/references/a.md": strToU8("参考资料 A"),
+  "sbx-skill/scripts/run.sh": strToU8("echo from-skill\n"),
+});
+const skill = await importSkill(ctx, "sbx-skill.zip", skillZip);
+
+async function makeAgent(overrides: Partial<AgentConfig> = {}) {
+  const cfg = {
+    description: "",
+    prompt: "你是测试助手",
+    color: "blue",
+    providerId: "demo",
+    model: "",
+    skillIds: [skill.id],
+    toolIds: [],
+    mcpIds: [],
+    memoryEnabled: false,
+    memoryWrite: false,
+    artifactEnabled: false,
+    maxTurns: 12,
+    maxTokens: 4096,
+    timeoutSeconds: 180,
+    approvalTimeoutSeconds: 300,
+    autoApprove: [],
+    subAgentIds: [],
+    reasoningLevel: "off",
+    temperature: 0.3,
+    starters: [],
+    promptTemplates: [],
+    sandboxTools: true,
+    status: "ready",
+    ...overrides,
+  } as AgentConfig;
+  return await addResource(ctx, "agent", "沙箱 Agent", cfg);
+}
+const sandboxAgent = await makeAgent();
+const plainAgent = await makeAgent({ sandboxTools: false });
+const sessionId = "session_sbx";
+await insertRow("sessions", { id: sessionId, workspaceId, agentId: sandboxAgent.id, name: "s", createdAt: now(), updatedAt: now() });
+await insertRow("runs", { id: "run_sbx", workspaceId, sessionId, status: "running", mode: "live", snapshot: "{}", createdAt: now() });
+
+const rootDir = mkdtempSync(join(tmpdir(), "pi-sbx-tools-"));
+const executor: Server = createLocalExecutor({ rootDir, authToken: "tok" });
+await new Promise<void>((r) => executor.listen(0, "127.0.0.1", r));
+const executorUrl = `http://127.0.0.1:${(executor.address() as { port: number }).port}/`;
+after(() => new Promise<void>((r) => executor.close(() => r())));
+
+async function setWorkspaceSandbox(url: string, key?: string) {
+  await updateRows("workspaces", { id: workspaceId }, { settings: JSON.stringify({ sandboxUrl: url }) });
+  await updateRows("workspaces", { id: workspaceId }, { secret: key ? encrypt(key) : null });
+}
+const tcFor = (agentId: string): StudioToolContext => ({
+  ctx,
+  agentId,
+  runId: "run_sbx",
+  sessionId,
+  skills: [skill as any],
+  activated: new Map(),
+  labels: new Map(),
+  approvalPolicy: new Map(),
+  idempotent: new Map(),
+  depth: 0,
+  chain: [agentId],
+  mcpServers: [],
+  mcpConnections: [],
+});
+const invocation: AgentHarnessToolInvocation = {
+  invocationId: "inv",
+  operationId: "run_sbx",
+  turnId: "turn",
+  getMemo: async () => undefined,
+  setMemo: async () => {},
+};
+
+test("compileTools：开启 sandboxTools 且配置了执行服务时产出 bash/read/write/edit；bash/write/edit 需审批、read 免", async () => {
+  await setWorkspaceSandbox(executorUrl, "tok");
+  const tc = tcFor(sandboxAgent.id);
+  const names = (await compileTools(tc)).map((t) => t.name);
+  for (const n of ["bash", "read", "write", "edit"]) assert.ok(names.includes(n), `缺少 ${n}`);
+  assert.equal(await toolNeedsApproval(tc, "bash"), true);
+  assert.equal(await toolNeedsApproval(tc, "write"), true);
+  assert.equal(await toolNeedsApproval(tc, "edit"), true);
+  assert.equal(await toolNeedsApproval(tc, "read"), false);
+  assert.equal(tc.labels.get("bash"), "执行命令");
+  assert.equal(tc.idempotent?.get("read"), true);
+  assert.equal(tc.idempotent?.get("bash"), false);
+});
+
+test("compileTools：未开启 sandboxTools，或没配执行服务，都不产出内置工具", async () => {
+  await setWorkspaceSandbox(executorUrl, "tok");
+  const plain = (await compileTools(tcFor(plainAgent.id))).map((t) => t.name);
+  assert.ok(!plain.some((n) => ["bash", "read", "write", "edit"].includes(n)));
+  await setWorkspaceSandbox("");
+  const noUrl = (await compileTools(tcFor(sandboxAgent.id))).map((t) => t.name);
+  assert.ok(!noUrl.some((n) => ["bash", "read", "write", "edit"].includes(n)));
+});
+
+test("prepareSandbox：打开沙箱、同步技能包、loadSkills 得到真实 filePath；系统提示词用真实位置", async () => {
+  await setWorkspaceSandbox(executorUrl, "tok");
+  const settings = await sandboxSettingsFor(ctx);
+  assert.ok(settings && settings.url === executorUrl && settings.token === "tok");
+  const setup = await prepareSandbox(ctx, sessionId, [skill as any]);
+  assert.ok("env" in setup, "应成功打开沙箱：" + JSON.stringify(setup));
+  try {
+    assert.equal(setup.skills.length, 1);
+    assert.equal(setup.skills[0].name, "sbx-skill");
+    assert.equal(setup.skills[0].filePath, `${setup.env.cwd}/skills/sbx-skill/SKILL.md`);
+    assert.match(setup.skills[0].content, /sbx-body/);
+    const ref = await setup.env.readTextFile(`${setup.env.cwd}/skills/sbx-skill/references/a.md`, BACKGROUND_CONTEXT);
+    assert.ok(ref.ok && ref.value === "参考资料 A");
+    const prompt = buildSystemPrompt(sandboxAgent.data as AgentConfig, [skill as any], [], [], setup.skills);
+    assert.ok(prompt.includes(`<location>${setup.env.cwd}/skills/sbx-skill/SKILL.md</location>`), prompt);
+    assert.match(prompt, /read/);
+    assert.doesNotMatch(prompt, /load_skill\(name\)/);
+  } finally {
+    await setup.env.close();
+  }
+});
+
+test("内置工具在真实沙箱上执行：write → read 回读，bash 输出命令结果；工具结果里是沙箱路径", async () => {
+  await setWorkspaceSandbox(executorUrl, "tok");
+  const tc = tcFor(sandboxAgent.id);
+  const setup = await prepareSandbox(ctx, sessionId, []);
+  assert.ok("env" in setup);
+  tc.env = setup.env;
+  try {
+    const tools = await compileTools(tc);
+    const by = (n: string) => tools.find((t) => t.name === n)!;
+    const w = await by("write").execute("c1", { path: "hello.txt", content: "你好，沙箱" }, () => {}, tc, invocation, BACKGROUND_CONTEXT);
+    assert.ok(!(w as any).isError, JSON.stringify(w));
+    const r = await by("read").execute("c2", { path: "hello.txt" }, () => {}, tc, invocation, BACKGROUND_CONTEXT);
+    assert.match(JSON.stringify(r.content), /你好，沙箱/);
+    const b = await by("bash").execute("c3", { command: "echo from-bash; pwd" }, () => {}, tc, invocation, BACKGROUND_CONTEXT);
+    const text = (b.content as any[]).map((c) => c.text ?? "").join("");
+    assert.match(text, /from-bash/);
+    assert.match(text, /sbx/); // cwd 是 <root>/<workspaceId>/<sessionId>
+  } finally {
+    await setup.env.close();
+  }
+});
+
+test("沙箱不可用（tc.env 缺失）时内置工具返回 isError 结果，不抛错", async () => {
+  await setWorkspaceSandbox(executorUrl, "tok");
+  const tc = tcFor(sandboxAgent.id);
+  const tools = await compileTools(tc);
+  const b = await tools.find((t) => t.name === "bash")!.execute("c4", { command: "echo hi" }, () => {}, tc, invocation, BACKGROUND_CONTEXT);
+  assert.equal((b as any).isError, true);
+  assert.match(JSON.stringify(b.content), /沙箱/);
+});
+
+test("prepareSandbox：执行服务不可达时返回 error 而不是抛出", async () => {
+  await setWorkspaceSandbox("http://127.0.0.1:9/", "tok");
+  const setup = await prepareSandbox(ctx, sessionId, [skill as any]);
+  assert.ok("error" in setup);
+  assert.match(setup.error, /执行服务|沙箱/);
+});
+
+test("终审 I4：委派给子 Agent 时，子工具上下文继承父运行打开的沙箱 env（同一会话的沙箱）", async () => {
+  await setWorkspaceSandbox(executorUrl, "tok");
+  const parent = tcFor(sandboxAgent.id);
+  const setup = await prepareSandbox(ctx, sessionId, []);
+  assert.ok("env" in setup);
+  parent.env = setup.env;
+  try {
+    const subTc = tcFor(sandboxAgent.id);
+    const child = childToolContextFor(parent, subTc, { childRunId: "run_child", targetId: sandboxAgent.id });
+    assert.equal(child.env, setup.env);
+    assert.equal(child.runId, "run_child");
+    assert.equal(child.depth, parent.depth + 1);
+    assert.deepEqual(child.chain, [sandboxAgent.id, sandboxAgent.id]);
+  } finally {
+    await setup.env.close();
+  }
+});

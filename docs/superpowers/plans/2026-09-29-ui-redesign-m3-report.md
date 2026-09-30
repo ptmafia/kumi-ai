@@ -8,6 +8,7 @@
 - **验收日期**：2026-09-30
 - **本报告是独立文档**：SDD 账本 `.superpowers/sdd/2026-09-29-ui-redesign-m3-rest/progress.md`、预检评审 `.superpowers/sdd/m3-plan-review.md`、控制端裁定 `.superpowers/sdd/m3-plan-rulings.md`、技术事实 `.superpowers/sdd/m3-facts.md` 都被 git 忽略，是易失文件。下面的裁定、遗留和预检结论都已原样或逐条抄进本报告，不依赖这些文件继续存在。
 - **这是 UI 重构的最后一期**。第 11 节汇总 M0–M3 的最终状态，并给出用户统一验收用的截图目录 `/tmp/ui-redesign-final/`。
+- **`/tmp` 产物的归档**（2026-09-30，工作区移除前）：M0–M3 四份报告引用的 `/tmp/<名字>/…` 都复制到了本机仓库的 `.superpowers/sdd/2026-09-28-ui-redesign/tmp/<名字>/…`，目录名不变；被 git 忽略的 SDD 草稿（事实文件、预检评审与裁定）放在同目录的 `sdd/`。归档只在本机，说明见那里的 `README.md`。
 
 ## 结论
 

@@ -42,6 +42,8 @@ export type ResourceVersionRow = { id: string; resourceId: string; workspaceId: 
 export type IdempotencyRow = { key: string; workspaceId: string; runId: string; sessionId: string; createdAt: number };
 /** 崩溃中断、外部结果未知的工具调用（限制 A 的 A-2）。announcedRunId：已在哪次新运行
  * 上向前端补发过提示；acknowledgedAt：人已就"要不要再执行一次"做过决定。 */
+/** harness / AI 遥测 span（server/studio/telemetry.ts）。attributes 是脱敏后的 JSON。 */
+export type SpanRow = { id: string; workspaceId: string; runId: string; parentId: string | null; name: string; attributes: string; startedAt: number; endedAt: number; status: string; error: string | null };
 export type InterruptedEffectRow = { id: string; workspaceId: string; sessionId: string; staleRunId: string; toolCallId: string; tool: string; label: string | null; argsHash: string; args: string; createdAt: number; announcedRunId: string | null; acknowledgedAt: number | null };
 
 // 各 EntitySchema 由 buildEntities 内部构造后赋给这些导出，供 store.ts 取 Repository。
@@ -61,6 +63,7 @@ export let Audit: EntitySchema<AuditRow>;
 export let ResourceVersions: EntitySchema<ResourceVersionRow>;
 export let Idempotency: EntitySchema<IdempotencyRow>;
 export let InterruptedEffects: EntitySchema<InterruptedEffectRow>;
+export let Spans: EntitySchema<SpanRow>;
 
 /**
  * 一份实体定义，三方言共用。dialect 参数只用来给大 JSON 列选 `longtext`（spec §4.3），
@@ -344,7 +347,24 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     indices: [{ name: "idx_interrupted_effects_session", columns: ["sessionId"] }],
   });
 
+  Spans = new EntitySchema<SpanRow>({
+    name: "spans",
+    columns: {
+      id: key({ primary: true }),
+      workspaceId: key({ nullable: false }),
+      runId: key({ nullable: false }),
+      parentId: key({ nullable: true }),
+      name: key({ nullable: false }),
+      attributes: big({ nullable: false }),
+      startedAt: ms({ nullable: false }),
+      endedAt: ms({ nullable: false }),
+      status: key({ nullable: false }),
+      error: text({ nullable: true }),
+    },
+    indices: [{ name: "idx_spans_run", columns: ["runId", "startedAt"] }],
+  });
+
   return [Users, AuthSessions, Workspaces, Memberships, Resources, Sessions, Runs,
     Messages, Events, Actions, ApiKeys, OAuthStates, Audit, ResourceVersions, Idempotency,
-    InterruptedEffects];
+    InterruptedEffects, Spans];
 }

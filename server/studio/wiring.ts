@@ -23,6 +23,7 @@ import {
   type AgentLane,
   type Context as ChordContext,
   type OperationRequest,
+  withTelemetryContext,
 } from "@earendil-works/pi-agent-core";
 import { IsNull } from "typeorm";
 import { repo } from "../db/data-source.ts";
@@ -55,6 +56,7 @@ import { registerRun, runContext, runOf } from "./run-context";
 import { acquireHarness, closeSessionHarness } from "./registry";
 import { skillResourcesFor, promptTemplatesFor } from "./skills-resources";
 import { compileSubToolsets, mergeTools } from "./toolsets";
+import { openRootSpan } from "./telemetry";
 import { openSessionStore } from "./sessions";
 import {
   awaitInflightSettle,
@@ -215,7 +217,7 @@ async function acceptPromptWithLaneBusyRecovery(
   // 带 runId 值的 Context（server/studio/run-context.ts）：harness 的 toolContext /
   // systemPrompt 函数按它反查这次运行；传 BACKGROUND_CONTEXT 会让第二次运行退回到
   // 构造期（第一次运行）的 toolContext，工具事件全记到旧 runId 上。
-  context: ChordContext = runContext(runId),
+  context: ChordContext,
 ): Promise<Awaited<ReturnType<AgentLane["accept"]>>> {
   const admission = await lane.accept(
     toOperationRequest(request, runId),
@@ -517,6 +519,7 @@ async function driveStudioRun(
   let releaseHarness: (() => void) | undefined;
   let mainLane: AgentLane | undefined;
   let runCost = 0;
+  let rootSpan: ReturnType<typeof openRootSpan> | undefined;
 
   // 问题 2 修复（切换前最后一批修复）：cfg.timeoutSeconds 在 harness 路径下此前
   // 完全没有实现——旧运行时 server/runtime.ts:506-512 有一个 setTimeout 在
@@ -760,6 +763,13 @@ async function driveStudioRun(
         //
         // 不直接调 lane.accept()——改用 acceptPromptWithLaneBusyRecovery（本文件
         // 上方）：上面已经预先收尾过，这里的 LaneBusy 分支只是兜底，见该函数头部。
+        // 运行级 Context：runId（run-context）+ telemetry（Phase 7）。harness 在 drive 的每一步
+        // 用 getTelemetryContext(context) 开 span，落进 spans 表。
+        rootSpan = openRootSpan(
+          { workspaceId: ctx.workspaceId, runId },
+          { name: "studio.run", attributes: { runId, sessionId, agentId: agent.id, agentName: agent.name, kind: request.kind } },
+        );
+        const driveContext = runContext(runId, withTelemetryContext(rootSpan.span, BACKGROUND_CONTEXT));
         const admission = await acceptPromptWithLaneBusyRecovery(
           lane,
           runId,
@@ -777,6 +787,7 @@ async function driveStudioRun(
               );
             }
           },
+          driveContext,
         );
         if (!admission.ok) {
           // LaneBusy 单独给一句人话：这是用户能理解、能照做的下一步（"稍后重试/
@@ -807,7 +818,7 @@ async function driveStudioRun(
             await lane.requestAbort(runId, BACKGROUND_CONTEXT).catch(() => {});
           const driven = await lane.drive(
             { operationId: runId, waitForRetry: true },
-            runContext(runId),
+            driveContext,
           );
           if (!driven.ok) {
             finalError = `运行驱动失败：${driven.error._tag}`;
@@ -873,6 +884,10 @@ async function driveStudioRun(
       // 删除排在了 MCP 关闭之前。现在窗口只剩下面几行同步代码。
       harnessRunLanes.delete(runId);
       runCost = runOf(runId)?.cost ?? 0;
+      if (rootSpan) {
+        rootSpan.span.setAttributes({ status: finalStatus, turns: runOf(runId)?.turns ?? 0, cost: runCost });
+        rootSpan.end(finalStatus === "failed" ? new Error(finalError || "failed") : undefined);
+      }
       unregisterRun?.();
       releaseHarness?.();
       cascadeLanes.delete(runId);

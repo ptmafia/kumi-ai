@@ -82,6 +82,7 @@ import { openSessionStore, deleteSessionStorage } from "./studio/sessions";
 import { readSessionDetail, RUN_SUMMARY_COLUMNS } from "./studio/session-read";
 import { sessionTree, navigateSession, resendFrom, labelEntry } from "./studio/branches";
 import { builtinCatalog } from "./studio/catalog";
+import { readSpans } from "./studio/telemetry";
 import { closeSessionHarness } from "./studio/registry";
 import { maybeGenerateTitle } from "./studio/session-title";
 import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core";
@@ -858,6 +859,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           await steerStudioRun(ctx, r.id, b.input, b.mode ?? "steer"),
         );
       }
+      if (method === "GET" && parts[2] === "spans") return send(res, { spans: await readSpans(ctx, r.id) });
       if (method === "DELETE" && parts[2] === "queue" && parts[3])
         return send(res, await cancelQueuedStudioRun(ctx, r.id, parts[3]));
       if (method === "GET" && parts[2] === "events")

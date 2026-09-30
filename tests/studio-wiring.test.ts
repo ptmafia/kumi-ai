@@ -3547,3 +3547,38 @@ test("成本：按连接单价（每百万 token）与 usage 累计到 runs.cost
     await chat.close();
   }
 });
+
+// ============================================================
+// 可观测性：harness / AI span 落库（第三部分计划 Task 4，spec §4 Phase 7）
+// ============================================================
+test("telemetry：一次运行后 spans 表有 studio.run 根 span 与挂在其下的 harness 钩子 span，属性里没有 API Key", async () => {
+  const chat = await startOnceToolChatServer();
+  try {
+    const provider = await makeProvider(chat.base + "/v1");
+    const tool = await makeBuiltinTool("current_time");
+    const agent = await makeAgent(provider.id, { toolIds: [tool.id], maxTurns: 2 });
+    const sessionId = await makeSession(agent.id, "telemetry");
+    const { runId } = await runWithHarness(ctx, agent.id, sessionId, "记录追踪");
+    await whenRunSettles(runId);
+    const spans = await findRows("spans", { runId }, { startedAt: "ASC" });
+    assert.ok(spans.length >= 2, "至少有运行根 span 与一次钩子 span：" + spans.length);
+    const names = spans.map((s: any) => s.name);
+    assert.ok(names.includes("studio.run"), names.join(","));
+    assert.ok(names.includes("pi.harness.hook"), names.join(","));
+    const root = spans.find((s: any) => s.name === "studio.run");
+    assert.equal(root.parentId, null);
+    assert.ok(spans.filter((s: any) => s.name === "pi.harness.hook").every((s: any) => s.parentId === root.id), "钩子 span 应挂在运行根 span 下");
+    assert.equal(JSON.parse(root.attributes).status, "completed");
+    for (const s of spans) {
+      assert.equal(s.workspaceId, workspaceId);
+      assert.ok(s.endedAt >= s.startedAt);
+      assert.doesNotMatch(String(s.attributes), /fixture-only-key/, "属性里不能有 API Key");
+      assert.ok(["ok", "error"].includes(s.status));
+    }
+    const { readSpans } = await import("../server/studio/telemetry");
+    const listed = await readSpans(ctx, runId);
+    assert.equal(listed.length, spans.length);
+  } finally {
+    await chat.close();
+  }
+});

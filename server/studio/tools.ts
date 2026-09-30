@@ -61,6 +61,8 @@ import {
 import { connectMcp } from "../mcp";
 import { createHarness, resolveModelIdentity } from "./harness";
 import { acquireHarness, closeSessionHarness } from "./registry";
+import { openRootSpan } from "./telemetry";
+import { getTelemetryContext, withTelemetryContext } from "@earendil-works/pi-agent-core";
 import { computeActionId } from "./approval";
 import { openSessionStore } from "./sessions";
 import { subscribeLaneEvents } from "./events";
@@ -1221,6 +1223,7 @@ export async function compileTools(
         let unsubscribeChild: (() => void) | undefined;
         let unregisterChild: (() => void) | undefined;
         let releaseHarness: (() => void) | undefined;
+        let childSpan: ReturnType<typeof openRootSpan> | undefined;
         try {
           try {
           // 子 Agent 的工具集：父运行开始时已预编译（server/studio/toolsets.ts）；直接驱动
@@ -1332,7 +1335,13 @@ export async function compileTools(
           let output = "";
           try {
             // 子运行自己的 Context：带 childRunId；直接沿用父的 context 会让子 lane 解析到父运行。
-            const childContext = runContext(childRunId, context);
+            // 子运行的根 span 挂在父运行的 span 下（context 里带着父的 TelemetryContext）
+            childSpan = openRootSpan(
+              { workspaceId: toolContext.ctx.workspaceId, runId: childRunId },
+              { name: "studio.subagent", attributes: { runId: childRunId, parentRunId, agentId: target.id, agentName: target.name } },
+              getTelemetryContext(context),
+            );
+            const childContext = runContext(childRunId, withTelemetryContext(childSpan.span, context));
             const admission = await lane.accept(
               { kind: "prompt", operationId: childRunId, prompt: params.input },
               childContext,
@@ -1377,6 +1386,10 @@ export async function compileTools(
           } catch (e) {
             finalStatus = "failed";
             finalError = e instanceof Error ? e.message : String(e);
+          }
+          if (childSpan) {
+            childSpan.span.setAttributes({ status: finalStatus, cost: runOf(childRunId)?.cost ?? 0 });
+            childSpan.end(finalStatus === "failed" ? new Error(finalError || "failed") : undefined);
           }
           finalError = redactSecrets(finalError);
           await eventsFlushed(childRunId);

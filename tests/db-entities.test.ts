@@ -16,9 +16,9 @@ test("三方言产出同样的表集合与列集合", () => {
   assert.deepEqual(shape("postgres"), sqlite);
 });
 
-test("共 16 张表", () => {
-  // A-2 新增 interrupted_effects（15 → 16）
-  assert.equal(buildEntities("better-sqlite3").length, 16);
+test("共 17 张表", () => {
+  // A-2 新增 interrupted_effects（15 → 16）；Phase 7 新增 spans（16 → 17）
+  assert.equal(buildEntities("better-sqlite3").length, 17);
 });
 
 test("大 JSON 列在 mysql 上是 longtext，其余方言是 text", () => {

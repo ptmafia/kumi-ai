@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { conflictLabels } from "../merge";
 import type { DraftKey } from "../model";
-import { createAnswerGate } from "./answerGate";
+import { createAnswerGate } from "@/lib/answerGate";
 
 /**
  * "覆盖别处的修改？"（裁定 M2-2）：ask 返回一个 Promise，用户点「仍然保存」为 true，取消或关闭为 false。

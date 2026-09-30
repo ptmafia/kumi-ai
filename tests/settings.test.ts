@@ -86,16 +86,18 @@ test("toProviderPayload：数字转回数字；API Key 留空不发送", () => {
 });
 
 test("canSubmitProvider：没打开（含退场动画）、只读、忙碌中、或已有连接但没有改动时不能提交（补充要求：提交门槛，参考 canSubmitConnection）", () => {
-  assert.equal(canSubmitProvider({ readOnly: true, busy: false, open: true, hasResource: false, dirty: true }), false);
-  assert.equal(canSubmitProvider({ readOnly: false, busy: true, open: true, hasResource: false, dirty: true }), false);
-  assert.equal(canSubmitProvider({ readOnly: false, busy: false, open: true, hasResource: true, dirty: false }), false);
-  assert.equal(canSubmitProvider({ readOnly: false, busy: false, open: true, hasResource: true, dirty: true }), true);
-  assert.equal(canSubmitProvider({ readOnly: false, busy: false, open: true, hasResource: false, dirty: false }), true, "新建时没有已存连接，允许提交");
+  assert.equal(canSubmitProvider({ deletedElsewhere: false, readOnly: true, busy: false, open: true, hasResource: false, dirty: true }), false);
+  assert.equal(canSubmitProvider({ deletedElsewhere: false, readOnly: false, busy: true, open: true, hasResource: false, dirty: true }), false);
+  assert.equal(canSubmitProvider({ deletedElsewhere: false, readOnly: false, busy: false, open: true, hasResource: true, dirty: false }), false);
+  assert.equal(canSubmitProvider({ deletedElsewhere: false, readOnly: false, busy: false, open: true, hasResource: true, dirty: true }), true);
+  assert.equal(canSubmitProvider({ deletedElsewhere: false, readOnly: false, busy: false, open: true, hasResource: false, dirty: false }), true, "新建时没有已存连接，允许提交");
   assert.equal(
-    canSubmitProvider({ readOnly: false, busy: false, open: false, hasResource: false, dirty: false }),
+    canSubmitProvider({ deletedElsewhere: false, readOnly: false, busy: false, open: false, hasResource: false, dirty: false }),
     false,
     "抽屉已关闭（含退场动画期间）时，哪怕是新建也不能再提交",
   );
+  // 终审 I1：这条模型连接在别处被删掉了，抽屉留着草稿，但不能再提交（照记忆抽屉的 canSubmitMemory）
+  assert.equal(canSubmitProvider({ deletedElsewhere: true, readOnly: false, busy: false, open: true, hasResource: false, dirty: true }), false);
 });
 
 test("测试结果文案：成功取回复前 70 个字（基线 §6）", () => {

@@ -1,4 +1,5 @@
 import type { Resource } from "../../../../shared/types";
+import { remoteSaveReason } from "@/components/remoteChangeState";
 
 /** 记忆页（spec §10.6、基线 §4）的纯函数：筛选、标签、表单。 */
 export type MemoryScopeFilter = "all" | "workspace" | `agent:${string}`;
@@ -70,6 +71,12 @@ export function toMemoryPayload(d: MemoryDraft, original: Resource | null) {
 }
 
 /**
+ * 列表里的启停开关（立即生效）的请求体（终审 M1）：调用方先 GET 这条记忆的最新一份，这里只改 enabled。
+ * 不能拿列表快照整份 PUT 回去——别处（另一个标签页、Agent 运行时的 update_memory）改过的正文会被快照里的旧正文覆盖。
+ */
+export const memoryTogglePayload = (latest: Resource, enabled: boolean) => ({ kind: "memory" as const, name: latest.name, data: { ...latest.data, enabled } });
+
+/**
  * 能不能提交（参照 form.ts 的 canSubmitConnection，按 Enter 会隐式提交表单，Task 2 的教训）：
  * 抽屉没有打开（含 F3 的退场动画期间）、这条记忆在别处被删掉（预检 M9）、正在保存、或者已有记忆但没有改动时，
  * 按 Enter 或点「保存」都不该发起请求。修复第 1 轮 F3：记忆抽屉现在也会在关闭后保留 180ms 播退场动画
@@ -96,12 +103,14 @@ export function memoryScopeOptionsKey(options: { value: MemoryScopeFilter }[]): 
  * 在 Agent 编辑器里已经修过一次）。抽成纯函数是因为 MemoryDrawer 套了 Drawer → Sheet →
  * Radix Portal，renderToStaticMarkup 测不出真实 DOM（ConfirmDialog.tsx 顶部注释同样的问题），
  * 这三个判断只能靠单测覆盖这一层。
+ * 终审修复轮：original 改由 useRemoteChange 的 known 提供（最近一次见到的这一份，别处改过后没有改动时会换成新的，标题跟着变）；
+ * 禁用原因与工具 / MCP、模型连接抽屉共用 remoteSaveReason。
  */
 export function memoryDrawerState(original: Resource | null, memory: Resource | null, dirty: boolean): { deletedElsewhere: boolean; title: string; saveDisabledReason: string | null } {
   const deletedElsewhere = !!original && !memory;
   return {
     deletedElsewhere,
     title: original ? original.name : "添加记忆",
-    saveDisabledReason: deletedElsewhere ? "这条记忆已被删除，无法保存" : memory && !dirty ? "没有需要保存的更改" : null,
+    saveDisabledReason: remoteSaveReason("记忆", { change: deletedElsewhere ? "deleted" : null, hasResource: !!memory, dirty }),
   };
 }

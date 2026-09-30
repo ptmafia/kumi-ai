@@ -45,11 +45,11 @@ export const PROVIDER_FIELD_DOM: [ProviderField, string][] = [
 
 /**
  * 能不能提交（与 connections/form.ts 的 canSubmitConnection 同一套判断）：抽屉没有打开（包括正在播退场动画）、
- * 只读、正在保存/测试、或已有连接但没有改动时，按 Enter 或点「保存」都不该发起请求。
- * ProviderDrawer 的 onSubmit 和「保存」按钮的 disabled 共用这个判断。
+ * 只读、正在保存/测试、或已有连接但没有改动时，按 Enter 或点「保存」都不该发起请求；这条连接在别处被删掉了
+ * （终审 I1）时，抽屉留着草稿，但不能再提交。ProviderDrawer 的 onSubmit 和「保存」按钮的 disabled 共用这个判断。
  */
-export function canSubmitProvider(state: { readOnly: boolean; busy: boolean; open: boolean; hasResource: boolean; dirty: boolean }): boolean {
-  return state.open && !state.readOnly && !state.busy && (!state.hasResource || state.dirty);
+export function canSubmitProvider(state: { deletedElsewhere: boolean; readOnly: boolean; busy: boolean; open: boolean; hasResource: boolean; dirty: boolean }): boolean {
+  return state.open && !state.deletedElsewhere && !state.readOnly && !state.busy && (!state.hasResource || state.dirty);
 }
 
 const protocolOf = (v: unknown): Protocol => (v === "anthropic" || v === "openrouter" ? v : "openai");

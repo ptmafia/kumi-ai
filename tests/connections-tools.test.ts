@@ -199,22 +199,24 @@ test("isDraftDirty：打开后没改动就不算改动", () => {
 });
 
 test("canSubmitConnection：没打开、只读、正在保存、或已有资源但没有改动时不能提交（F1，评审 Important）", () => {
-  assert.equal(canSubmitConnection({ readOnly: true, busy: false, open: true, hasResource: false, dirty: true }), false);
-  assert.equal(canSubmitConnection({ readOnly: false, busy: true, open: true, hasResource: false, dirty: true }), false);
-  assert.equal(canSubmitConnection({ readOnly: false, busy: false, open: true, hasResource: true, dirty: false }), false);
-  assert.equal(canSubmitConnection({ readOnly: false, busy: false, open: true, hasResource: true, dirty: true }), true);
+  assert.equal(canSubmitConnection({ deletedElsewhere: false, readOnly: true, busy: false, open: true, hasResource: false, dirty: true }), false);
+  assert.equal(canSubmitConnection({ deletedElsewhere: false, readOnly: false, busy: true, open: true, hasResource: false, dirty: true }), false);
+  assert.equal(canSubmitConnection({ deletedElsewhere: false, readOnly: false, busy: false, open: true, hasResource: true, dirty: false }), false);
+  assert.equal(canSubmitConnection({ deletedElsewhere: false, readOnly: false, busy: false, open: true, hasResource: true, dirty: true }), true);
   assert.equal(
-    canSubmitConnection({ readOnly: false, busy: false, open: true, hasResource: false, dirty: false }),
+    canSubmitConnection({ deletedElsewhere: false, readOnly: false, busy: false, open: true, hasResource: false, dirty: false }),
     true,
     "新建时没有 resource，允许提交（哪怕字段还是空的，交给校验去挡）",
   );
   // F1 + F5 组合出的边界：新建资源保存成功后抽屉进入退场动画（open 变 false，组件还没卸载），
   // 这时不能再提交——不然会在动画的 180ms 窗口内发出第二次 POST（评审实测复现）
   assert.equal(
-    canSubmitConnection({ readOnly: false, busy: false, open: false, hasResource: false, dirty: false }),
+    canSubmitConnection({ deletedElsewhere: false, readOnly: false, busy: false, open: false, hasResource: false, dirty: false }),
     false,
     "抽屉已关闭（含退场动画期间）时，哪怕是新建也不能再提交",
   );
+  // 终审 I1：这条连接在别处被删掉了，抽屉留着草稿，但不管有没有改动都不能再提交（照记忆抽屉的 canSubmitMemory）
+  assert.equal(canSubmitConnection({ deletedElsewhere: true, readOnly: false, busy: false, open: true, hasResource: false, dirty: true }), false);
 });
 
 test("primaryConnectionAction（MCP）：待授权 → 授权；连接失败 → 重新测试；有工具 → 选择工具；其余 → 连接测试（基线顺序）", () => {

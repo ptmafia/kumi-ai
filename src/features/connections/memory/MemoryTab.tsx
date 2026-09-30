@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Brain, Plus } from "lucide-react";
 import { toast } from "sonner";
-import { del, put } from "@/api";
+import { api, del, put } from "@/api";
 import type { Bootstrap, Resource } from "../../../../shared/types";
 import { canEdit as canEditRole } from "@/app/permissions";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -12,7 +12,7 @@ import { SearchInput } from "@/components/SearchInput";
 import { Button } from "@/components/ui/button";
 import { MemoryCard } from "./MemoryCard";
 import { MemoryDrawer } from "./MemoryDrawer";
-import { filterMemories, memoryFilterOptions, memoryScopeLabel, memoryScopeOptionsKey, memorySourceLabel, type MemoryScopeFilter } from "./memory";
+import { filterMemories, memoryFilterOptions, memoryScopeLabel, memoryScopeOptionsKey, memorySourceLabel, memoryTogglePayload, type MemoryScopeFilter } from "./memory";
 
 /** Sheet 的退场动画时长（src/components/ui/sheet.tsx 的 duration-180）。修复第 1 轮 F3：抽屉关闭后先播完动画再卸载，对齐 ConnectionsTab.tsx 的做法。 */
 const DRAWER_EXIT_MS = 180;
@@ -69,8 +69,10 @@ export function MemoryTab({ data, refresh }: { data: Bootstrap; refresh: () => P
   const toggle = async (m: Resource, enabled: boolean) => {
     setToggling((t) => ({ ...t, [m.id]: true }));
     try {
-      // 立即生效，成功时不提示（基线 §4）
-      await put(`/resources/${m.id}`, { kind: "memory", name: m.name, data: { ...m.data, enabled } });
+      // 立即生效，成功时不提示（基线 §4）。先取这条记忆的最新一份、只改 enabled（终审 M1）：列表快照可能已经过期，
+      // 整份发回去会把别处改过的正文冲掉
+      const latest = await api<Resource>(`/resources/${m.id}`);
+      await put(`/resources/${m.id}`, memoryTogglePayload(latest, enabled));
       await refresh().catch(() => {});
     } catch (e) {
       toast.error(`切换失败：${(e as Error).message}`);

@@ -197,10 +197,11 @@ export const isDraftDirty = (a: ConnectionDraft, b: ConnectionDraft) => JSON.str
  * 或已有资源但没有改动时，按 Enter 或点「保存」都不该发起请求——按 Enter 会隐式提交表单，只读抽屉照样
  * 会发出 PUT，被服务端 403 拒绝；新建资源保存成功、抽屉正在关闭的那 180ms 里，第二次 Enter 不该再发一次 POST
  * （open 必须显式为 true 才能提交——新建资源没有 dirty 可比，光靠 hasResource 挡不住已保存后仍在动画中的重复提交）。
+ * 这条连接在别处被删掉了（终审 I1，照记忆抽屉的 canSubmitMemory）：抽屉留着草稿，但不管有没有改动都不能再提交。
  * ConnectionDrawer 的 onSubmit 和底部「保存」按钮的 disabled 共用这个判断。
  */
-export function canSubmitConnection(state: { readOnly: boolean; busy: boolean; open: boolean; hasResource: boolean; dirty: boolean }): boolean {
-  return state.open && !state.readOnly && !state.busy && (!state.hasResource || state.dirty);
+export function canSubmitConnection(state: { deletedElsewhere: boolean; readOnly: boolean; busy: boolean; open: boolean; hasResource: boolean; dirty: boolean }): boolean {
+  return state.open && !state.deletedElsewhere && !state.readOnly && !state.busy && (!state.hasResource || state.dirty);
 }
 
 /**

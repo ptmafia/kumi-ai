@@ -57,14 +57,20 @@ export function SkillsTab({ data, refresh }: { data: Bootstrap; refresh: () => P
   const shown = useRef<Resource | null>(null);
   const all = data.resources.filter((r) => r.kind === "skill") as Resource<SkillConfig>[];
   const list = filterSkills(all, query) as Resource<SkillConfig>[];
-  // 这一项在别处被删掉了：关掉查看器（Skills 页原有行为，不在本轮 M9 讨论范围内，保持不变）。
+  // 这一项在别处被删掉了：关掉查看器并提示一句（终审 I1：Skill 抽屉只读、没有草稿，维持直接关闭，但不能不声不响）。
   // 只看 viewing（当前是不是真的打开着），不用 slot——退场动画期间 slot 还留着最后一项，不该被这个 effect 影响。
   const viewingSkill = viewing?.id ? all.find((s) => s.id === viewing.id) : undefined;
   useEffect(() => {
-    if (viewing?.id && !viewingSkill) closeViewer();
+    if (!viewing?.id || viewingSkill) return;
+    closeViewer();
+    toast.info("这个技能已在别处被删除");
   }, [viewing?.id, viewingSkill]);
-  // 渲染 / 传给抽屉用 slot：退场动画期间继续显示刚才那一项，不会因为 viewing 变 null 而内容突然消失
-  const viewed = slot?.id ? all.find((s) => s.id === slot.id) : undefined;
+  // 渲染 / 传给抽屉用 slot：退场动画期间继续显示刚才那一项，不会因为 viewing 变 null 而内容突然消失。
+  // 在别处被删掉的那一项已经不在 all 里：用最后见到的那一份播完退场动画，不直接卸载
+  const lastViewed = useRef<Resource<SkillConfig> | undefined>(undefined);
+  const found = slot?.id ? all.find((s) => s.id === slot.id) : undefined;
+  if (found) lastViewed.current = found;
+  const viewed = found ?? (slot?.id && lastViewed.current?.id === slot.id ? lastViewed.current : undefined);
   const target = deleting ?? shown.current;
   const upload = canEdit ? (
     <Button onClick={() => setUploading(true)}>

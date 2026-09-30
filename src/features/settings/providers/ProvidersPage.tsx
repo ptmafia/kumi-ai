@@ -57,9 +57,13 @@ export function ProvidersPage({ data, refresh }: { data: Bootstrap; refresh: () 
   const [deleting, setDeleting] = useState<Resource | null>(null);
   const shown = useRef<Resource | null>(null);
   const current = slot?.id ? (providers.find((p) => p.id === slot.id) ?? null) : null;
+  // 抽屉开着时这一项在别处被删掉了。终审 I1：所有者的抽屉不关，由 ProviderDrawer 留住草稿、写明"已在别处被删除"、禁用保存；
+  // 只读抽屉没有草稿可留，关掉并提示一句（与 ConnectionsTab、Skill 抽屉一致）
   useEffect(() => {
-    if (drawer?.id && !current) closeDrawer();
-  }, [drawer?.id, current]);
+    if (!drawer?.id || current || owner) return;
+    closeDrawer();
+    toast.info("这条模型连接已在别处被删除");
+  }, [drawer?.id, current, owner]);
   const target = deleting ?? shown.current;
 
   const test = async (p: Resource) => {

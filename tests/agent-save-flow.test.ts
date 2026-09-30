@@ -6,7 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { landingAfterCreate, leaveAfterSave, leavePrompt, saveAgentFlow, type SaveFlowDeps, type SaveFlowState } from "../src/features/agents/editor/saveFlow.ts";
-import { createAnswerGate } from "../src/features/agents/editor/answerGate.ts";
+import { createAnswerGate } from "../src/lib/answerGate.ts";
 import { draftFromConfig, draftFromResource, type AgentDraft, type DraftKey } from "../src/features/agents/model.ts";
 
 const config = { prompt: "你是助手", description: "原来的描述", toolIds: ["tool_1"] };

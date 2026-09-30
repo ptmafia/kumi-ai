@@ -3,8 +3,10 @@ import { toast } from "sonner";
 import { api, post, put } from "@/api";
 import type { OpenRouterModel, Resource } from "../../../../shared/types";
 import { Drawer } from "@/components/Drawer";
+import { remoteSaveReason } from "@/components/remoteChangeState";
 import { StatusPill } from "@/components/StatusPill";
 import { useDiscardGuard } from "@/components/useDiscardGuard";
+import { useRemoteChange } from "@/components/useRemoteChange";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { ProviderFields } from "./ProviderFields";
@@ -20,6 +22,9 @@ type TestResult = { ok: true; text: string } | { ok: false; text: string };
  * （与 connections/ConnectionDrawer.tsx 同一套写法）：只读、没有改动、忙碌中、正在关闭（open 已经是 false，
  * 调用方还在播 180ms 退场动画）这几种情况下都不能提交。禁用原因用可见文字写出来（"没有需要保存的更改"），
  * 不只放在 title 里。
+ *
+ * 这条连接在别处被删除或修改（终审 I1、M1，useRemoteChange，与 ConnectionDrawer 同一套）：删除后抽屉不关、草稿留着，
+ * 保存和测试都禁用并写明原因；别处改过而表单没有改动时直接换成最新版本，有改动时顶部提示、保存前确认覆盖。
  */
 export function ProviderDrawer({
   provider,
@@ -45,13 +50,32 @@ export function ProviderDrawer({
   const [catalogue, setCatalogue] = useState<OpenRouterModel[]>([]);
   // open 参与判断：关闭后（哪怕还在播退场动画）不再算"脏"，关闭确认、canSubmit 都该立刻失效
   const dirty = !readOnly && open && JSON.stringify(draft) !== JSON.stringify(base);
-  const guard = useDiscardGuard({ active: dirty, onDiscard: onClose });
-  const all = validateProvider(draft, { hasSecret: !!provider?.hasSecret });
+  const latestDraft = useRef(draft);
+  latestDraft.current = draft;
+  const remote = useRemoteChange({
+    resource: provider,
+    dirty,
+    noun: "模型连接",
+    adopt: (r) => {
+      const next = providerDraftFrom(r);
+      setBase(next);
+      setDraft(next);
+      setTried(false);
+      return JSON.stringify(next) !== JSON.stringify(latestDraft.current);
+    },
+  });
+  const deletedElsewhere = remote.change === "deleted";
+  // 被删除后 provider 是 null：标题、密钥说明照旧按最后见到的那一版
+  const shown = provider ?? remote.known;
+  // 已经没法保存了，"放弃未保存的更改"没有意义——关闭前不再拦（与记忆抽屉一致）
+  const guard = useDiscardGuard({ active: dirty && !deletedElsewhere, onDiscard: onClose });
+  const all = validateProvider(draft, { hasSecret: !!shown?.hasSecret });
   const errors = tried ? all : {};
-  const canSubmit = canSubmitProvider({ readOnly, busy: !!busy, open, hasResource: !!provider, dirty });
+  const canSubmit = canSubmitProvider({ deletedElsewhere, readOnly, busy: !!busy, open, hasResource: !!provider, dirty });
   // 「保存并测试」要先保存，走 canSubmit；没有改动时的「测试」不保存，只要求抽屉开着、没在忙
   const testSaves = !provider || dirty;
-  const canRunTest = testSaves ? canSubmit : open && !busy;
+  const canRunTest = !deletedElsewhere && (testSaves ? canSubmit : open && !busy);
+  const saveReason = remoteSaveReason("模型连接", { change: remote.change, hasResource: !!provider, dirty });
   // 挡住重入：连按两次 Enter、按 Enter 又点「保存」、连点「保存并测试」，都不该发出两次请求
   const submitting = useRef(false);
   const testRunning = useRef(false);
@@ -78,10 +102,13 @@ export function ProviderDrawer({
         document.getElementById(first[1])?.focus();
         return null;
       }
+      // 别处改过（M1）：先问要不要覆盖，取消就不保存，草稿留着
+      if (!(await remote.confirmOverwrite())) return null;
       setBusy("save");
       try {
         const body = toProviderPayload(draft);
         const saved = provider ? await put<Resource>(`/resources/${provider.id}`, body) : await post<Resource>("/resources", body);
+        remote.seen(saved);
         await refresh().catch(() => {});
         toast.success("模型连接已保存");
         const next = providerDraftFrom(saved);
@@ -132,7 +159,7 @@ export function ProviderDrawer({
         onClose={readOnly ? onClose : guard.requestClose}
         busy={!!busy}
         eyebrow="模型连接"
-        title={provider?.name ?? "添加模型连接"}
+        title={shown?.name ?? "添加模型连接"}
         description={readOnly ? "只有工作空间所有者可以修改模型连接。" : "保存后，在 Agent 的「模型与运行」里选择它；不会自动切换已有 Agent。"}
         footer={
           readOnly ? (
@@ -146,7 +173,7 @@ export function ProviderDrawer({
                 {testSaves ? "保存并测试" : "测试"}
               </Button>
               <span className="ml-auto" />
-              {provider && !dirty && <span className="text-caption text-ink-4">没有需要保存的更改</span>}
+              {saveReason && <span className="text-caption text-ink-4">{saveReason}</span>}
               <Button variant="secondary" disabled={!!busy} onClick={guard.requestClose}>
                 取消
               </Button>
@@ -158,6 +185,7 @@ export function ProviderDrawer({
           )
         }
       >
+        {remote.banner}
         {result && (
           <div role="status" className="mb-4">
             {result.ok ? (
@@ -177,10 +205,11 @@ export function ProviderDrawer({
             void save().then((saved) => saved && onClose());
           }}
         >
-          <ProviderFields draft={draft} errors={errors} onChange={setDraft} isNew={!provider} hasSecret={!!provider?.hasSecret} readOnly={readOnly} catalogue={catalogue} />
+          <ProviderFields draft={draft} errors={errors} onChange={setDraft} isNew={!shown} hasSecret={!!shown?.hasSecret} readOnly={readOnly} catalogue={catalogue} />
         </form>
       </Drawer>
       {guard.dialog}
+      {remote.dialog}
     </>
   );
 }

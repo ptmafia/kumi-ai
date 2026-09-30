@@ -1,5 +1,4 @@
 import { useRef, useState } from "react";
-import { TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { post, put } from "@/api";
 import type { Resource } from "../../../../shared/types";
@@ -7,6 +6,7 @@ import { Drawer } from "@/components/Drawer";
 import { Pick } from "@/components/Field";
 import { FormRow } from "@/components/FormRow";
 import { useDiscardGuard } from "@/components/useDiscardGuard";
+import { useRemoteChange } from "@/components/useRemoteChange";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
@@ -48,10 +48,11 @@ export function MemoryDrawerFooter({
 /**
  * 新建 / 编辑记忆（spec §10.3：记忆的抽屉是一张表单，不分页）。字段与限制同基线 §4：标题 ≤80，内容 1–10000，选 Agent 时要再选一个 Agent。
  *
- * 预检 M9：抽屉打开时记下这一份记忆（`original`，只在挂载时取一次）。如果这条记忆之后在别处被删掉，
+ * 预检 M9：抽屉记着最近一次见到的这一份记忆（useRemoteChange 的 `known`）。如果这条记忆之后在别处被删掉，
  * 父组件传入的 `memory` 会按最新的 `data.resources` 变成 null——不能直接拿它当"新建"：标题、保存按钮都要
  * 认得出"这是一条正在编辑、但已经不存在的记忆"，而不是悄悄变成新建表单（参考 AgentEditorPage 的 removed 处理，
  * 同一个预检在 Agent 编辑器里已经修过一次）。草稿内容照旧保留，只是保存被禁用并写明原因。
+ * 终审 M1：别处改过（比如 Agent 运行时更新了这条记忆）而表单没有改动时直接换成最新版本；有改动时顶部提示、保存前确认覆盖。
  *
  * 修复第 1 轮 F3：`open` 由 MemoryTab 传入——关闭后 MemoryTab 会把这个组件继续挂载 180ms 播 Sheet 的退场
  * 动画（对齐 ConnectionDrawer 的 F5、spec §4.4），这期间 `open` 是 false：不再算"脏"、不能再提交。
@@ -70,15 +71,28 @@ export function MemoryDrawer({
   refresh: () => Promise<void>;
   onClose: () => void;
 }) {
-  const [original] = useState(memory);
-  const [base] = useState(() => memoryDraftFrom(memory, agents));
+  const [base, setBase] = useState(() => memoryDraftFrom(memory, agents));
   const [draft, setDraft] = useState(base);
   const [tried, setTried] = useState(false);
   const [saving, setSaving] = useState(false);
   // open 参与判断：关闭后（哪怕还在播退场动画）不再算"脏"，关闭确认等都该立刻失效（F3，对齐 ConnectionDrawer 的 F5）
   const dirty = open && JSON.stringify(draft) !== JSON.stringify(base);
-  // 这条记忆在打开抽屉之后、保存之前，在别处被删掉了：original 还记得它，最新的 memory 已经找不到了（预检 M9）
-  const { deletedElsewhere, title, saveDisabledReason } = memoryDrawerState(original, memory, dirty);
+  const latestDraft = useRef(draft);
+  latestDraft.current = draft;
+  const remote = useRemoteChange({
+    resource: memory,
+    dirty,
+    noun: "记忆",
+    adopt: (r) => {
+      const next = memoryDraftFrom(r, agents);
+      setBase(next);
+      setDraft(next);
+      setTried(false);
+      return JSON.stringify(next) !== JSON.stringify(latestDraft.current);
+    },
+  });
+  // 这条记忆在打开抽屉之后、保存之前，在别处被删掉了：known 还记得它，最新的 memory 已经找不到了（预检 M9）
+  const { deletedElsewhere, title, saveDisabledReason } = memoryDrawerState(remote.known, memory, dirty);
   // 已经没法保存了，"放弃未保存的更改"这个确认没有意义，也没有改动可丢——关闭前不用再拦一次
   const guard = useDiscardGuard({ active: dirty && !deletedElsewhere, onDiscard: onClose });
   const all = validateMemory(draft, agents);
@@ -99,10 +113,12 @@ export function MemoryDrawer({
         document.getElementById(`memory-${first}`)?.focus();
         return;
       }
+      // 别处改过（M1）：先问要不要覆盖，取消就不保存，草稿留着
+      if (!(await remote.confirmOverwrite())) return;
       setSaving(true);
       try {
         const body = toMemoryPayload(draft, memory);
-        if (memory) await put(`/resources/${memory.id}`, body);
+        if (memory) remote.seen(await put<Resource>(`/resources/${memory.id}`, body));
         else await post("/resources", body);
         await refresh().catch(() => {});
         toast.success("记忆已保存");
@@ -127,12 +143,7 @@ export function MemoryDrawer({
         title={title}
         footer={<MemoryDrawerFooter saving={saving} canSubmit={canSubmit} saveDisabledReason={saveDisabledReason} onCancel={guard.requestClose} />}
       >
-        {deletedElsewhere && (
-          <p role="alert" className="mt-0 mb-4 flex items-center gap-2 rounded-md border border-warn-border bg-warn-surface px-3 py-2 text-ui text-warn-fg">
-            <TriangleAlert aria-hidden className="size-4 shrink-0" />
-            这条记忆已在别处被删除。表单里的内容还在，但已经无法保存。
-          </p>
-        )}
+        {remote.banner}
         <form
           id="memory-form"
           noValidate
@@ -171,6 +182,7 @@ export function MemoryDrawer({
         </form>
       </Drawer>
       {guard.dialog}
+      {remote.dialog}
     </>
   );
 }

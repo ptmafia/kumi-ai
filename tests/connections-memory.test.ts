@@ -11,6 +11,7 @@ import {
   memoryScopeLabel,
   memoryScopeOptionsKey,
   memorySourceLabel,
+  memoryTogglePayload,
   toMemoryPayload,
   validateMemory,
 } from "../src/features/connections/memory/memory.ts";
@@ -64,6 +65,15 @@ test("toMemoryPayload：编辑时保留 enabled 与 source（裁定 M3-12）；�
   const fresh = toMemoryPayload({ name: " 新记忆 ", content: "c", scope: "workspace", agentId: "a1" }, null);
   assert.deepEqual(fresh.data, { content: "c", scope: "workspace", agentId: "", enabled: true, source: "manual" });
   assert.equal(fresh.name, "新记忆");
+});
+
+test("memoryTogglePayload：启停开关只改 enabled，其余取最新 GET 到的那一份——不把列表快照里的旧正文发回去（终审 M1，p1 场景 E）", () => {
+  const latest = res("m1", "memory", "品牌背景（别处改过标题）", { content: "别处改成的新内容", scope: "workspace", agentId: "", enabled: true, source: "agent" });
+  assert.deepEqual(memoryTogglePayload(latest, false), {
+    kind: "memory",
+    name: "品牌背景（别处改过标题）",
+    data: { content: "别处改成的新内容", scope: "workspace", agentId: "", enabled: false, source: "agent" },
+  });
 });
 
 const card = (over: any = {}) =>

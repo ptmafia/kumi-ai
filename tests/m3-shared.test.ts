@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createLeaveGuards, createLeavePass, type Leave } from "../src/app/leaveGuard.ts";
 import { ConfirmDialogBody } from "../src/components/ConfirmDialog.tsx";
 import { requestCloseAction, resolveConfirm } from "../src/components/discardGuardState.ts";
+import { adoptsLatest, remoteChange, remoteChangeText, remoteSaveReason } from "../src/components/remoteChangeState.ts";
 import { FilterChips } from "../src/components/FilterChips.tsx";
 import { FormRow, SwitchRow } from "../src/components/FormRow.tsx";
 import { PermissionNote } from "../src/components/PermissionNote.tsx";
@@ -202,4 +203,32 @@ test("页顶权限说明只有一种写法：写着「你是查看者」的页�
   assert.ok(viewerNotes.length >= 5, `找到的权限说明太少：${viewerNotes.join(", ")}`);
   const handRolled = viewerNotes.filter((f) => /role="note"/.test(readFileSync(new URL(f, dir), "utf8")));
   assert.deepEqual(handRolled, []);
+});
+
+test("remoteChange：抽屉打开后这条资源在别处被删除 / 被修改（终审 I1、M1）；新建还没保存过的不算", () => {
+  const v1 = { updatedAt: 100 };
+  const seen = new Set([100]);
+  assert.equal(remoteChange(null, null, new Set()), null, "新建：从来没见过这条资源，resource 为 null 不是被删除");
+  assert.equal(remoteChange(v1, v1, seen), null, "还是打开时那一版");
+  assert.equal(remoteChange(v1, null, seen), "deleted", "见过它，最新的 bootstrap 里没有了");
+  assert.equal(remoteChange(v1, { updatedAt: 200 }, seen), "modified", "updatedAt 不是这个抽屉处理过的");
+  assert.equal(remoteChange(v1, { updatedAt: 200 }, new Set([100, 200])), null, "自己保存出来的版本（先记进 seen）不算别处的修改");
+  assert.equal(remoteChange(v1, { updatedAt: 100 }, new Set([100, 200])), null, "自己保存后、刷新落地前：最新的还是旧版本，也不算");
+});
+
+test("adoptsLatest：没有未保存的改动时直接换成别处的新版本；有改动才提示并在保存前确认", () => {
+  assert.equal(adoptsLatest("modified", false), true);
+  assert.equal(adoptsLatest("modified", true), false);
+  assert.equal(adoptsLatest("deleted", false), false, "被删除了不换：表单内容要留着");
+  assert.equal(adoptsLatest(null, false), false);
+});
+
+test("remoteSaveReason / remoteChangeText：禁用原因和横幅文字，三类抽屉同一套（终审 I1、M1，写法照记忆抽屉）", () => {
+  assert.equal(remoteSaveReason("连接", { change: "deleted", hasResource: false, dirty: true }), "这条连接已被删除，无法保存");
+  assert.equal(remoteSaveReason("连接", { change: null, hasResource: true, dirty: false }), "没有需要保存的更改");
+  assert.equal(remoteSaveReason("连接", { change: "modified", hasResource: true, dirty: true }), null, "别处改过也能保存（保存前确认覆盖）");
+  assert.equal(remoteSaveReason("连接", { change: null, hasResource: false, dirty: false }), null, "新建：交给字段校验");
+  assert.equal(remoteChangeText("模型连接", "deleted"), "这条模型连接已在别处被删除。表单里的内容还在，但已经无法保存。");
+  assert.equal(remoteChangeText("连接", "modified"), "这条连接在你打开之后被修改过。保存会覆盖别处的修改，保存前会再确认一次。");
+  assert.equal(remoteChangeText("连接", null), null);
 });

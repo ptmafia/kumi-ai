@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Plug, Plus, Wrench } from "lucide-react";
+import { toast } from "sonner";
 import { del } from "@/api";
 import type { Bootstrap, Resource } from "../../../shared/types";
 import { isOwner } from "@/app/permissions";
@@ -79,10 +80,13 @@ export function ConnectionsTab({ kind, data, refresh }: { kind: ConnKind; data: 
   const list = filterConnections(all, query);
   const drawerResource = slot?.id ? (data.resources.find((r) => r.id === slot.id) ?? null) : null;
 
-  // 抽屉开着时这一项被删掉了（别的标签页、别的成员）：关掉抽屉
+  // 抽屉开着时这一项在别处被删掉了（别的标签页、别的成员）。终审 I1：所有者的抽屉不关，由 ConnectionDrawer 留住草稿、
+  // 写明"已在别处被删除"、禁用保存（照记忆抽屉的预检 M9）；只读抽屉没有草稿可留，关掉并提示一句（与 Skill 抽屉一致）
   useEffect(() => {
-    if (drawer?.id && !drawerResource) closeDrawer();
-  }, [drawer?.id, drawerResource]);
+    if (!drawer?.id || drawerResource || owner) return;
+    closeDrawer();
+    toast.info("这条连接已在别处被删除");
+  }, [drawer?.id, drawerResource, owner]);
 
   /**
    * 连接测试成功后切到这一条的「工具」页（F1）：抽屉里有没保存的内容时不替换它（新建的草稿、勾了一半的工具都会丢），

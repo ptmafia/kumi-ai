@@ -124,6 +124,7 @@ const TABLE_ENTITY = {
   idempotency: "Idempotency",
   interrupted_effects: "InterruptedEffects",
   spans: "Spans",
+  run_commands: "RunCommands",
 } as const;
 export type TableName = keyof typeof TABLE_ENTITY;
 

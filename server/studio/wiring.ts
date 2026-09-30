@@ -56,6 +56,7 @@ import { registerRun, runContext, runOf } from "./run-context";
 import { acquireHarness, closeSessionHarness } from "./registry";
 import { skillResourcesFor, promptTemplatesFor } from "./skills-resources";
 import { mergeSkillLists, prepareSandbox, sandboxSettingsFor } from "./sandbox";
+import { applyRunCommand, enqueueRunCommand, pollRunCommands, recordHandledCommand, waitForCommandResult } from "./commands";
 import { compileSubToolsets, mergeTools } from "./toolsets";
 import { openRootSpan } from "./telemetry";
 import { openSessionStore } from "./sessions";
@@ -308,6 +309,13 @@ export async function cancelStudioRun(ctx: Context, runId: string) {
   if (harnessTopLevelRuns.has(run.id)) {
     harnessCancelReasons.set(run.id, "用户停止了运行");
     if (harnessRunLanes.has(run.id)) abortRunCascade(run.id);
+    void recordHandledCommand(ctx, run.id, { kind: "cancel" }, { ok: true });
+    return { ok: true };
+  }
+  // 运行不在本实例，但库里仍在途：由驱动它的实例在轮询里执行（Phase 10 命令跨实例）
+  if (run.status === "running" || run.status === "awaiting_approval") {
+    await enqueueRunCommand(ctx, run.id, { kind: "cancel" });
+    return { ok: true, queued: true };
   }
   return { ok: true };
 }
@@ -340,18 +348,22 @@ export async function steerStudioRun(
   const run = await ownRun(ctx, runId);
   requireEdit(ctx);
   const lane = harnessRunLanes.get(run.id);
-  if (!lane) fail(409, "这个运行已经结束，无法继续插话");
+  const cmd = { kind: "steer", input, mode } as const;
+  if (!lane) {
+    // 运行不在本实例：库里仍在途就写命令行交给驱动实例，等一小会儿拿结果（Phase 10）
+    if (run.status !== "running" && run.status !== "awaiting_approval") fail(409, "这个运行已经结束，无法继续插话");
+    const cid = await enqueueRunCommand(ctx, run.id, cmd);
+    const remote = await waitForCommandResult(cid);
+    if (!remote) return { ok: true as const, mode, queued: true as const };
+    if (!remote.ok) fail(409, remote.error);
+    return { ok: true as const, mode, entryId: remote.entryId };
+  }
   // 三种队列都是 harness 原生能力：steer 在当前轮的下一个可打断点插入；followUp 排到本次
   // 运行收尾之后、同一次运行里继续；nextRun 等本次运行彻底结束后作为新一轮开始。
-  const result =
-    mode === "followUp"
-      ? await lane.followUp(input, undefined, BACKGROUND_CONTEXT)
-      : mode === "nextRun"
-        ? await lane.nextRun(input, undefined, BACKGROUND_CONTEXT)
-        : await lane.steer(input, undefined, BACKGROUND_CONTEXT);
-  if (!result.ok) fail(409, `插话失败：${result.error._tag}`);
-  emit(ctx, run.id, "steered", { mode, input, entryId: result.value.entryId });
-  return { ok: true, mode, entryId: result.value.entryId };
+  const result = await applyRunCommand(ctx, run.id, lane, cmd);
+  void recordHandledCommand(ctx, run.id, cmd, result);
+  if (!result.ok) fail(409, result.error);
+  return { ok: true as const, mode, entryId: result.entryId };
 }
 
 /** 取消一条还没被消费的排队项（steer / followUp / nextRun 都行）。已消费返回
@@ -364,10 +376,19 @@ export async function cancelQueuedStudioRun(
   const run = await ownRun(ctx, runId);
   requireEdit(ctx);
   const lane = harnessRunLanes.get(run.id);
-  if (!lane) fail(409, "这个运行已经结束，队列已清空");
-  const result = await lane.cancelQueued(entryId, BACKGROUND_CONTEXT);
-  if (!result.ok) fail(409, `取消排队项失败：${result.error._tag}`);
-  return { ok: true, kind: result.value.kind };
+  const cmd = { kind: "cancelQueued", entryId } as const;
+  if (!lane) {
+    if (run.status !== "running" && run.status !== "awaiting_approval") fail(409, "这个运行已经结束，队列已清空");
+    const cid = await enqueueRunCommand(ctx, run.id, cmd);
+    const remote = await waitForCommandResult(cid);
+    if (!remote) return { ok: true, kind: "not_found" };
+    if (!remote.ok) fail(409, remote.error);
+    return { ok: true, kind: (remote.kind as "cancelled" | "already_consumed" | "not_found") ?? "not_found" };
+  }
+  const result = await applyRunCommand(ctx, run.id, lane, cmd);
+  void recordHandledCommand(ctx, run.id, cmd, result);
+  if (!result.ok) fail(409, result.error);
+  return { ok: true, kind: (result.kind as "cancelled" | "already_consumed" | "not_found") ?? "not_found" };
 }
 
 /**
@@ -557,6 +578,7 @@ async function driveStudioRun(
   let mainLane: AgentLane | undefined;
   let runCost = 0;
   let rootSpan: ReturnType<typeof openRootSpan> | undefined;
+  let stopCommandPoll: (() => Promise<void>) | undefined;
 
   // 问题 2 修复（切换前最后一批修复）：cfg.timeoutSeconds 在 harness 路径下此前
   // 完全没有实现——旧运行时 server/runtime.ts:506-512 有一个 setTimeout 在
@@ -781,6 +803,8 @@ async function driveStudioRun(
       // 问题 2/3 支撑：登记这次运行的 lane，供上面的超时计时器、以及另一次调用里
       // 的 cancelStudioRun/steerStudioRun（本文件上方）找到它。
       harnessRunLanes.set(runId, lane);
+      // Phase 10：开始轮询别的实例写进 run_commands 的命令（本实例的快路径不经过这里）
+      stopCommandPoll = pollRunCommands(ctx, runId, lane);
       // 运行注册表（server/studio/run-context.ts）：harness 的 before_payload 钩子与
       // turn_end 守卫按 event.runId 反查这次运行的 Agent 配置，必须在 accept 之前登记。
       unregisterRun = registerRun({ runId, ctx, agent, tc, lane, sessionId, turns: 0 });
@@ -908,6 +932,7 @@ async function driveStudioRun(
       }
     } finally {
       clearTimeout(timeoutTimer);
+      if (stopCommandPoll) await stopCommandPoll().catch(() => undefined);
       if (unsubscribe) unsubscribe();
       // 前置项 4：MCP 连接必须由调用方在 try/finally 里关闭——AgentHarness 没有
       // "这次运行彻底结束"的生命周期钩子（before_run_end 在结束前触发且允许

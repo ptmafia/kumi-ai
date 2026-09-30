@@ -22,8 +22,8 @@ const {
   decideStudioAction,
   cancelStudioRun,
   steerStudioRun,
-
 } = await import("../server/studio/wiring");
+const { _setCommandPollMsForTests } = await import("../server/studio/commands");
 const { MAX_CONCURRENT_RUNS, harnessRuns, totalRunCount } = await import(
   "../server/studio/concurrency"
 );
@@ -3762,4 +3762,114 @@ test("图片：类型不在白名单、数量或大小超限、连接不支持�
   } finally {
     await chat.close();
   }
+});
+
+// ============================================================
+// 第三部分 Task 13：命令跨实例——steer / cancel / cancelQueued 由任一实例写进 run_commands 表，
+// 驱动实例在运行期间轮询执行。
+// ============================================================
+
+test("跨实例命令：直接往 run_commands 表写一条 cancel，挂起的运行在 1 秒内 cancelled，命令行标记已处理", async () => {
+  _setCommandPollMsForTests(40);
+  const hang = await startHangingChatServer();
+  try {
+    const provider = await makeProvider(hang.base + "/v1");
+    const agent = await makeAgent(provider.id, { timeoutSeconds: 900 });
+    const sessionId = await makeSession(agent.id, "cmd-cancel");
+    const r = await runWithHarness(ctx, agent.id, sessionId, "永远不会有响应");
+    const start = Date.now();
+    while (hang.requests() < 1) {
+      if (Date.now() - start > 5000) throw new Error("等待 fixture 收到请求超时");
+      await new Promise((res) => setTimeout(res, 5));
+    }
+    await insertRow("run_commands", { id: "cmd_cancel_" + r.runId, workspaceId, runId: r.runId, kind: "cancel", payload: JSON.stringify({ userId: "u_other" }), createdAt: now(), handledAt: null, result: null });
+    const t0 = Date.now();
+    const row = await waitForRunSettled(r.runId, 5000);
+    assert.equal(row.status, "cancelled", JSON.stringify(row));
+    assert.match(String(row.error || ""), /用户停止了运行/);
+    assert.ok(Date.now() - t0 < 1500, "应在轮询周期内被取消");
+    const cmd = await findRow("run_commands", { id: "cmd_cancel_" + r.runId });
+    assert.ok(cmd.handledAt > 0, "命令应被标记为已处理");
+  } finally {
+    _setCommandPollMsForTests(undefined);
+    await hang.close();
+  }
+});
+
+test("跨实例命令：steer 行被驱动实例执行进入队列（result 带 entryId，发 steered 事件）", async () => {
+  _setCommandPollMsForTests(40);
+  let released: (() => void) | undefined;
+  const gate = new Promise<void>((resolve) => {
+    released = resolve;
+  });
+  let requestCount = 0;
+  const server = createServer(async (req, res) => {
+    requestCount++;
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c);
+    if (requestCount === 1) await gate;
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    const chunk = (delta: any, finish: any = null) =>
+      res.write("data: " + JSON.stringify({ id: "c", object: "chat.completion.chunk", created: 0, model: "m", choices: [{ index: 0, delta, finish_reason: finish }] }) + "\n\n");
+    chunk({ role: "assistant", content: "好的" });
+    chunk({}, "stop");
+    res.write("data: [DONE]\n\n");
+    res.end();
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const base = "http://127.0.0.1:" + (server.address() as any).port;
+  try {
+    const provider = await makeProvider(base + "/v1");
+    const agent = await makeAgent(provider.id, { timeoutSeconds: 900 });
+    const sessionId = await makeSession(agent.id, "cmd-steer");
+    const r = await runWithHarness(ctx, agent.id, sessionId, "第一句");
+    const start = Date.now();
+    while (requestCount < 1) {
+      if (Date.now() - start > 5000) throw new Error("等待 fixture 收到请求超时");
+      await new Promise((res) => setTimeout(res, 5));
+    }
+    const cmdId = "cmd_steer_" + r.runId;
+    await insertRow("run_commands", { id: cmdId, workspaceId, runId: r.runId, kind: "steer", payload: JSON.stringify({ input: "顺便查一下天气", mode: "followUp", userId: "u_other" }), createdAt: now(), handledAt: null, result: null });
+    const t0 = Date.now();
+    let cmd: any;
+    for (;;) {
+      cmd = await findRow("run_commands", { id: cmdId });
+      if (cmd.handledAt) break;
+      if (Date.now() - t0 > 3000) throw new Error("命令未在 3 秒内被处理：" + JSON.stringify(cmd));
+      await new Promise((res) => setTimeout(res, 10));
+    }
+    const result = JSON.parse(cmd.result);
+    assert.equal(result.ok, true, cmd.result);
+    assert.ok(result.entryId, "应带排队条目 id：" + cmd.result);
+    released!();
+    const row = await waitForRunSettled(r.runId, 10000);
+    assert.equal(row.status, "completed", JSON.stringify(row));
+    const steered = (await eventsOfRun(r.runId)).find((e) => e.type === "steered");
+    assert.ok(steered, "应发 steered 事件");
+    assert.equal(JSON.parse(steered!.data).mode, "followUp");
+  } finally {
+    _setCommandPollMsForTests(undefined);
+    await new Promise<void>((r) => server.close(() => r()));
+  }
+});
+
+test("跨实例命令：运行不在本实例但在库里仍是 running 时，steer / cancel / cancelQueued 写命令行而不是 409", async () => {
+  const provider = await makeProvider(chatFixtureBase + "/v1");
+  const agent = await makeAgent(provider.id);
+  const sessionId = await makeSession(agent.id, "cmd-remote");
+  const remoteRunId = id("run");
+  await insertRow("runs", { id: remoteRunId, workspaceId, sessionId, status: "running", mode: "live", snapshot: "{}", createdAt: now() });
+  const steer = await steerStudioRun(ctx, remoteRunId, "远程插话", "steer");
+  assert.equal(steer.ok, true);
+  assert.equal((steer as any).queued, true, JSON.stringify(steer));
+  const cancel = await cancelStudioRun(ctx, remoteRunId);
+  assert.equal(cancel.ok, true);
+  const cq = await cancelQueuedStudioRun(ctx, remoteRunId, "entry_x");
+  assert.equal(cq.ok, true);
+  const rows = (await findRows("run_commands", { runId: remoteRunId }, { createdAt: "ASC" })) as any[];
+  assert.deepEqual(rows.map((x) => x.kind), ["steer", "cancel", "cancelQueued"]);
+  assert.equal(JSON.parse(rows[0].payload).input, "远程插话");
+  // 运行已结束的仍然 409（不是把命令写给一个不会再有人读的运行）
+  await updateRows("runs", { id: remoteRunId }, { status: "completed" });
+  await assert.rejects(steerStudioRun(ctx, remoteRunId, "太晚了", "steer"), /409|已经结束/);
 });

@@ -24,7 +24,7 @@ const {
   steerStudioRun,
 
 } = await import("../server/studio/wiring");
-const { MAX_CONCURRENT_RUNS, harnessRuns } = await import(
+const { MAX_CONCURRENT_RUNS, harnessRuns, totalRunCount } = await import(
   "../server/studio/concurrency"
 );
 const { sessionIndexPath, openSessionStore } = await import(
@@ -1449,8 +1449,8 @@ test("问题2(第四轮)：父运行被 cancel 时，卡住的子运行被连带
       await new Promise((res) => setTimeout(res, 5));
     }
 
-    const childSession = (await findRows("sessions", { workspaceId, agentId: child.id }, { createdAt: "DESC" }))[0] as any;
-    const childRunBefore = (await findRows("runs", { sessionId: childSession.id }, { createdAt: "DESC" }))[0] as any;
+    // Phase 4：子运行挂在父会话下（runs.parentRunId），不再有子会话
+    const childRunBefore = (await findRows("runs", { parentRunId: r.runId }, { createdAt: "DESC" }))[0] as any;
     assert.equal(
       childRunBefore.status,
       "running",
@@ -1511,8 +1511,8 @@ test("问题2(第四轮)：父运行整体超时时，卡住的子运行同样�
     assert.equal(row.status, "cancelled", JSON.stringify(row));
     assert.match(String(row.error || ""), /运行时间上限/, JSON.stringify(row));
 
-    const childSession = (await findRows("sessions", { workspaceId, agentId: child.id }, { createdAt: "DESC" }))[0] as any;
-    const childRunBefore = (await findRows("runs", { sessionId: childSession.id }, { createdAt: "DESC" }))[0] as any;
+    // Phase 4：子运行挂在父会话下（runs.parentRunId），不再有子会话
+    const childRunBefore = (await findRows("runs", { parentRunId: r.runId }, { createdAt: "DESC" }))[0] as any;
     // 见上一条测试的注释：子运行落定是独立于父运行的另一条异步链，需要单独轮询
     // 等待，不能假设父运行落定的同一时刻子运行也已经落定。
     const childRun = await waitForRunSettled(childRunBefore.id, 5000);
@@ -3385,6 +3385,109 @@ test("I4：注册表构造的 harness 不带构造期回退——未登记的 op
     assert.match(JSON.stringify(lastToolResult.message.content), /运行上下文/);
     assert.equal(await countRows("actions", {}), before, "不应以首次运行的身份写审批记录");
   } finally {
+    await chat.close();
+  }
+});
+
+// ============================================================
+// 子 Agent 走父会话 harness 的 lane（第二部分计划 Task 7，spec §4 Phase 4）
+// ============================================================
+/** 父 Agent 第一轮调用 call_agent（子 Agent 名字从 tools 描述里取），第二轮作答；子 Agent 直接作答。 */
+async function startDelegatingChatServer(childName: string): Promise<{ base: string; bodies: any[]; close: () => Promise<void> }> {
+  const bodies: any[] = [];
+  const server = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c);
+    const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+    bodies.push(body);
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    const chunk = (delta: any, finish: any = null) =>
+      res.write("data: " + JSON.stringify({ id: "chatcmpl-deleg", object: "chat.completion.chunk", created: 1, model: body.model, choices: [{ index: 0, delta, finish_reason: finish }] }) + "\n\n");
+    chunk({ role: "assistant" });
+    const hasCallAgent = (body.tools || []).some((t: any) => t.function?.name === "call_agent");
+    const last = body.messages?.[body.messages.length - 1];
+    if (hasCallAgent && last?.role === "user") {
+      chunk({ tool_calls: [{ index: 0, id: "call_deleg_1", type: "function", function: { name: "call_agent", arguments: JSON.stringify({ name: childName, input: "帮我算一下" }) } }] });
+      chunk({}, "tool_calls");
+    } else {
+      chunk({ content: hasCallAgent ? "父 Agent 总结" : "子 Agent 回答" });
+      chunk({}, "stop");
+    }
+    res.write("data: " + JSON.stringify({ id: "chatcmpl-deleg", object: "chat.completion.chunk", created: 1, model: body.model, choices: [], usage: { prompt_tokens: 3, completion_tokens: 1, total_tokens: 4 } }) + "\n\n");
+    res.end("data: [DONE]\n\n");
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  return { base: "http://127.0.0.1:" + (server.address() as any).port, bodies, close: () => new Promise<void>((r) => server.close(() => r())) };
+}
+
+test("子 Agent 走 lane：不新建会话；子运行行挂在父会话下并记 lane/parentRunId/parentToolCallId；子条目在父会话的 sub 分支上；主分支不含子条目", async () => {
+  const child = await makeAgent("demo");
+  const { openSessionStore: openStore } = await import("../server/studio/sessions");
+  const chat = await startDelegatingChatServer(child.name);
+  try {
+    const provider = await makeProvider(chat.base + "/v1");
+    const parent = await makeAgent(provider.id, { subAgentIds: [child.id], maxTurns: 4 });
+    const sessionId = await makeSession(parent.id, "sub-lane");
+    const { runId } = await runWithHarness(ctx, parent.id, sessionId, "去问问子 Agent");
+    await whenRunSettles(runId);
+    const run = await findRow("runs", { id: runId });
+    assert.equal(run.status, "completed", run.error ?? "");
+    assert.equal(await countRows("sessions", { agentId: child.id }), 0, "子运行不应新建会话");
+    const childRuns = await findRows("runs", { parentRunId: runId });
+    assert.equal(childRuns.length, 1);
+    const childRun = childRuns[0];
+    assert.equal(childRun.sessionId, sessionId);
+    assert.equal(childRun.lane, "sub:" + childRun.id);
+    assert.equal(childRun.parentToolCallId, "call_deleg_1");
+    assert.equal(childRun.status, "completed", childRun.error ?? "");
+    assert.equal(childRun.mode, "demo");
+    const session = await openStore(ctx, sessionId);
+    const sub = await session.branch(childRun.lane, BACKGROUND_CONTEXT);
+    assert.ok(sub, "父会话里应有子 lane 分支");
+    const subEntries = await sub!.findEntries(undefined, BACKGROUND_CONTEXT);
+    assert.ok(subEntries.some((e: any) => e.type === "message" && e.message.role === "assistant"), "子分支上应有子 Agent 的回复");
+    const main = await session.branch("main", BACKGROUND_CONTEXT);
+    const mainEntries = await main!.findEntries(undefined, BACKGROUND_CONTEXT);
+    const mainUserTexts = mainEntries.filter((e: any) => e.type === "message" && e.message.role === "user").map((e: any) => JSON.stringify(e.message.content));
+    assert.ok(!mainUserTexts.some((t) => t.includes("帮我算一下")), "子 Agent 的输入不应出现在主分支上：" + mainUserTexts.join(" | "));
+    // 子 lane 从根建：子 Agent 的模型上下文不含父会话历史（否则会带着悬空的 call_agent 工具调用）
+    const mainIds = new Set(mainEntries.map((e: any) => e.id));
+    assert.ok(subEntries.every((e: any) => !mainIds.has(e.id)), "子分支不应包含主分支的条目");
+    const subFirstUser = [...subEntries].reverse().find((e: any) => e.type === "message" && e.message.role === "user") as any;
+    assert.equal(subFirstUser?.parentId, null, "子分支的第一条用户消息是根条目");
+    assert.ok(!JSON.stringify(chat.bodies.find((b) => !b.tools?.some((t: any) => t.function?.name === "call_agent"))?.messages ?? []).includes("去问问子 Agent"), "子 Agent 的请求里不应有父会话的用户消息");
+    // 父运行的 subagent_started/finished 事件
+    assert.equal((await eventsOfRun(runId, "subagent_started")).length, 1);
+    assert.equal(JSON.parse((await eventsOfRun(runId, "subagent_finished"))[0].data).status, "completed");
+  } finally {
+    await chat.close();
+  }
+});
+
+test("子 Agent 走 lane：父运行被停止时，子运行行落终态、并发槽位释放", async () => {
+  const hang = await startHangingChatServer();
+  const chat = await startDelegatingChatServer("挂住的子");
+  try {
+    const childProvider = await makeProvider(hang.base + "/v1");
+    const child = await makeAgent(childProvider.id, { timeoutSeconds: 60 });
+    await updateResource(ctx, child.id, "挂住的子", child.data);
+    const provider = await makeProvider(chat.base + "/v1");
+    const parent = await makeAgent(provider.id, { subAgentIds: [child.id], timeoutSeconds: 60 });
+    const sessionId = await makeSession(parent.id, "sub-lane-cancel");
+    const { runId } = await runWithHarness(ctx, parent.id, sessionId, "委派一个会挂住的子 Agent");
+    await waitUntil(() => hang.requests() >= 1, 8000, "子 Agent 的模型请求到达");
+    const before = totalRunCount();
+    assert.ok(before >= 2, "父 + 子都应计入并发");
+    await cancelStudioRun(ctx, runId);
+    await whenRunSettles(runId);
+    assert.equal((await findRow("runs", { id: runId })).status, "cancelled");
+    await waitUntil(async () => (await findRows("runs", { parentRunId: runId })).every((r) => r.status !== "running"), 5000, "子运行行落终态");
+    const childRun = (await findRows("runs", { parentRunId: runId }))[0];
+    assert.ok(childRun);
+    assert.notEqual(childRun.status, "running");
+    assert.equal(totalRunCount(), 0, "槽位全部释放");
+  } finally {
+    await hang.close();
     await chat.close();
   }
 });

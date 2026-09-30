@@ -54,6 +54,7 @@ import { subscribeLaneEvents } from "./events";
 import { registerRun, runContext } from "./run-context";
 import { acquireHarness, closeSessionHarness } from "./registry";
 import { skillResourcesFor, promptTemplatesFor } from "./skills-resources";
+import { compileSubToolsets, mergeTools } from "./toolsets";
 import { openSessionStore } from "./sessions";
 import {
   awaitInflightSettle,
@@ -586,6 +587,11 @@ async function driveStudioRun(
       for (const mid of cfg.mcpIds || [])
         tc.mcpServers.push((await resource(ctx, mid, "mcp")) as Resource<McpConfig>);
       const tools = await compileAllTools(tc);
+      // Phase 4：可达子 Agent 的工具集也在父运行开始时编译好，合并进 harness（工具表是
+      // 实例级的），子 lane 再用 setActiveTools 挑自己的子集。主 lane 只激活父自己的工具。
+      tc.subToolsets = await compileSubToolsets(tc);
+      const allTools = mergeTools(tools, tc.subToolsets);
+      const subAgents = [...tc.subToolsets.values()].map((s) => s.agent);
       for (const _conn of tc.mcpConnections || []) notifyMcp("opened", runId);
 
       // 会话级 harness（server/studio/registry.ts）：同一会话复用同一个实例。
@@ -608,6 +614,8 @@ async function driveStudioRun(
           maxTokens: cfg.maxTokens,
           reasoningLevel: cfg.reasoningLevel,
           ...(cfg.providerId === "demo" ? { skillIds: cfg.skillIds, toolIds: cfg.toolIds } : {}),
+          // 子 Agent 的模型身份也注册进同一份 Models 目录，变了同样要重建
+          subAgents: subAgents.map((a) => [a.id, a.data.providerId, a.data.model, a.data.maxTokens]),
         }),
       );
       const build = async () => {
@@ -615,10 +623,10 @@ async function driveStudioRun(
           ctx,
           agent,
           sessionId,
-          tools,
+          allTools,
           (name) => toolNeedsApproval(tc, name),
           tc,
-          [],
+          subAgents,
           // 注册表构造的实例不带构造期回退：解析不到 runId 的调用一律拒绝审批（评审 I4）。
           { strict: true },
         );
@@ -645,7 +653,18 @@ async function driveStudioRun(
       }
       releaseHarness = acquired.release;
       const harness = acquired.entry.harness;
-      await harness.setTools(tools, BACKGROUND_CONTEXT);
+      await harness.setTools(allTools, BACKGROUND_CONTEXT);
+      // 上一次进程异常退出时留在 sub lane 上的陈旧操作：用 abort 落定（不重跑、不联系模型，
+      // 与 recovery.ts 对主 lane 的处理一致），否则这些 lane 会一直 LaneBusy。
+      for (const info of await harness.lanes(BACKGROUND_CONTEXT)) {
+        if (info.name === "main" || !info.operation) continue;
+        try {
+          const stale = await harness.lane(info.name, BACKGROUND_CONTEXT);
+          await stale.abort(BACKGROUND_CONTEXT);
+        } catch (e) {
+          console.warn(`[wiring] 落定陈旧子 lane ${info.name} 失败：` + (e instanceof Error ? e.message : String(e)));
+        }
+      }
       // 与 setTools 同一节奏刷新 resources：技能绑定与提示词模板都可能在两次运行之间变化。
       await harness.setResources(
         { skills: await skillResourcesFor(ctx, tc.skills), promptTemplates: promptTemplatesFor(cfg) },

@@ -21,7 +21,10 @@ const { allEventsFlushed } = await import("./runtime");
 /** 停机时给在途的 harness 运行多少时间落定。见下面 stop() 里的说明。
  * 可以用环境变量覆盖，主要是给「工具普遍很慢、希望多等一会」的部署留个口子。 */
 const SHUTDOWN_GRACE_MS = Number(process.env.SHUTDOWN_GRACE_MS) || 5_000;
-const lock = join(dataDir, ".server-lock");
+// 进程锁：默认一个 DATA_DIR 只允许一个进程（sqlite 单连接的前提）。多实例部署（INSTANCE_ID 显式指定、
+// DATABASE_URL 指向 pg/mysql、SESSION_STORE=db）共享 DATA_DIR 只为技能文件与加密主密钥，锁按实例分文件。
+const lockName = process.env.INSTANCE_ID ? `.server-lock-${process.env.INSTANCE_ID.replace(/[^A-Za-z0-9_-]/g, "_")}` : ".server-lock";
+const lock = join(dataDir, lockName);
 if (existsSync(lock)) {
   const old = Number(readFileSync(lock, "utf8"));
   let alive = false;

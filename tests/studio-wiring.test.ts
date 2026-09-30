@@ -3889,3 +3889,26 @@ test("实例标识：运行行写入本实例的 instanceId 与 heartbeatAt", as
   assert.equal(row.instanceId, INSTANCE_ID);
   assert.ok(Number(row.heartbeatAt) > 0);
 });
+
+test("多实例：上一次运行由别的实例驱动时，本实例缓存的会话级 harness 先淘汰再重建（不复用陈旧内存态）", async () => {
+  const { peekHarness } = await import("../server/studio/registry");
+  const provider = await makeProvider(chatFixtureBase + "/v1");
+  const agent = await makeAgent(provider.id);
+  const sessionId = await makeSession(agent.id, "evict-foreign");
+  const r1 = await runWithHarness(ctx, agent.id, sessionId, "第一次");
+  await waitForRunSettled(r1.runId);
+  const first = peekHarness(workspaceId, sessionId);
+  assert.ok(first, "第一次运行后实例应缓存");
+  // 模拟另一个实例在这个会话上跑过一次
+  await insertRow("runs", { id: id("run"), workspaceId, sessionId, status: "completed", mode: "live", snapshot: "{}", createdAt: now() + 1, finishedAt: now() + 2, instanceId: "other-instance", heartbeatAt: now() });
+  const r2 = await runWithHarness(ctx, agent.id, sessionId, "第二次");
+  const row = await waitForRunSettled(r2.runId);
+  assert.equal(row.status, "completed", JSON.stringify(row));
+  const second = peekHarness(workspaceId, sessionId);
+  assert.ok(second, "第二次运行后实例应缓存");
+  assert.notEqual(second!.harness, first!.harness, "别的实例跑过之后必须重建，不能复用旧实例");
+  // 没有别的实例介入时照常复用
+  const r3 = await runWithHarness(ctx, agent.id, sessionId, "第三次");
+  await waitForRunSettled(r3.runId);
+  assert.equal(peekHarness(workspaceId, sessionId)!.harness, second!.harness);
+});

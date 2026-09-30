@@ -25,7 +25,7 @@ import {
   type OperationRequest,
   withTelemetryContext,
 } from "@earendil-works/pi-agent-core";
-import { IsNull } from "typeorm";
+import { IsNull, Not } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { Actions, Events, Runs, Sessions } from "../db/entities.ts";
 import {
@@ -717,6 +717,15 @@ async function driveStudioRun(
         });
         return { harness: built, configHash: wantHash, mcpConnections: [] };
       };
+      // Phase 10 多实例：这个会话上一次运行若由别的实例驱动，本实例缓存的 harness（连同它打开的
+      // Session 内存态）就是陈旧的——先淘汰，重建时从数据库 / 文件重新读。会话锁保证此刻没有别的
+      // 实例在跑它。
+      const foreign = await repo(Runs).findOne({
+        where: { sessionId, workspaceId: ctx.workspaceId, id: Not(runId), lane: IsNull() },
+        order: { createdAt: "DESC" },
+        select: { id: true, instanceId: true },
+      });
+      if (foreign?.instanceId && foreign.instanceId !== INSTANCE_ID) await closeSessionHarness(ctx.workspaceId, sessionId);
       let acquired = await acquireHarness(ctx, sessionId, build);
       if (acquired.entry.configHash !== wantHash) {
         if (acquired.entry.refs === 1) {

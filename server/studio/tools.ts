@@ -70,7 +70,7 @@ import {
   cascadeLanes,
   cascadeParent,
 } from "./concurrency";
-import { registerRun } from "./run-context";
+import { registerRun, runContext } from "./run-context";
 import type { AgentConfig, Resource, SkillConfig } from "../../shared/types";
 
 /**
@@ -1330,16 +1330,20 @@ export async function compileTools(
               runId: childRunId,
             });
 
+            // 子运行自己的 Context：带 childRunId（server/studio/run-context.ts），harness 的
+            // toolContext / systemPrompt / 审批 / 生成参数钩子才会解析到子 Agent 的那份。
+            // 直接沿用父运行的 context 会带着父 runId，子 lane 会"变成"父 Agent。
+            const childContext = runContext(childRunId, context);
             const admission = await lane.accept(
               { kind: "prompt", operationId: childRunId, prompt: params.input },
-              context,
+              childContext,
             );
             if (!admission.ok) {
               finalError = `子 Agent 接受调用失败：${admission.error._tag}`;
             } else {
               const driven = await lane.drive(
                 { operationId: childRunId, waitForRetry: true },
-                context,
+                childContext,
               );
               if (!driven.ok) {
                 finalError = `子 Agent 驱动失败：${driven.error._tag}`;

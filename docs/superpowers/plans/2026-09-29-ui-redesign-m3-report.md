@@ -538,12 +538,12 @@ M0 报告"遗留"里交给本期的，处理结果见第 11 节 11.2。
 来自 M1 报告：
 
 4. **资产保存的体积上限**：`POST/PUT /resources` 的请求体上限是 150000 字节，资产最大 1MB。M3 的应对是大资产的描述提前写明改不了（M3-5）。
-5. **M1 附录 A.5（已确认仍在清单里）**：审批等待中服务端被强杀（SIGKILL）后重启，同一会话的下一次运行一直处于 running，只有一个 `run_started` 事件。相关代码在 `server/studio/wiring.ts` 的 `acceptPromptWithLaneBusyRecovery` 一带。M2、M3 都没有复现。
+5. **M1 附录 A.5（已确认仍在清单里）**：审批等待中服务端被强杀（SIGKILL）后重启，同一会话的下一次运行一直处于 running，只有一个 `run_started` 事件。相关代码在 `server/studio/wiring.ts` 的 `acceptPromptWithLaneBusyRecovery` 一带。M2、M3 都没有复现。（合并到 main 之后：main 的崩溃恢复 `server/studio/recovery.ts`（限制 A-1）处理的正是"等审批时进程退出、之后每次 accept 都 LaneBusy"，可能已经覆盖这一条，没有复现验证。见附录 C。）
 
 本期实测新增：
 
 6. **OAuth 在授权一开始就写 secret**：`server/oauth.ts` 的 `saveClientInformation` / `saveCodeVerifier` 经 `writeAuth` 写入 `resources.secret`，所以 `hasSecret` 不能当"已授权"用（m3-facts §3.2）。前端的应对是 M3-2 的三态。
-7. **审计的 `before` 游标比较 rowid**，而条目里只有文本 id（`server/store.ts:48`、`:556-567`，m3-facts §4.1）。前端的应对是 M3-4。
+7. **审计的 `before` 游标比较 rowid**，而条目里只有文本 id（`server/store.ts:48`、`:556-567`，m3-facts §4.1）。前端的应对是 M3-4。（合并到 main 之后**已不成立**：main 的 `auditEntries` 按 `seq` 排序和比较，条目里带 `seq`。前端仍是 M3-4 的做法，可以改成用 `seq` 做 `before` 游标，见附录 C。）
 8. **资产 PUT 校验已删除的 `agentId`，返回 404**：`server/store.ts:434`，非空的 `agentId` 必须存在（m3-facts §5.2）。前端的应对是 M3-6。
 
 本期另外发现、已在前端绕开的：
@@ -919,3 +919,49 @@ SDD 工作区里的终审全文、修复清单、修复报告和复审（`final-
 | 过度设计 3 | `assetUpdateBlocked` 每次按键都序列化整份正文 | **采纳**：`useMemo` 缓存基准字节数（`updateBytesWith`，有单测） |
 
 预检报告里"计划作者声称实测过的后端行为"抽查了 7 条，其中 6 条成立。不成立的一条是 `accountSchema.name` 会 trim，已按 M12 处理。
+
+---
+
+## 附录 C：合并到 main（2026-09-30）
+
+- **用户的选择**：在本地合并回 `main`。
+- **合并时 main 的状态**：`main`（`c834d6d`）比分叉点 `ac8ecfb` 多 50 个提交，主要是多数据库 ORM 改造（TypeORM，sqlite / pg / mysql）、展示层脱敏、崩溃恢复（限制 A）。
+- **合并方式**：在 `main` 的快照上 `git merge --no-ff feat/ui-redesign`，合并提交是 `fb6ea0c`。第一父提交是原来的 `main`，第二父提交是本分支的 `38ab655`。
+
+### C.1 冲突与处理
+
+| 文件 | 冲突 | 处理 |
+|---|---|---|
+| `package.json` | 两边增删的依赖相邻 | 保留 main 新增的 `better-sqlite3`、`mysql2`、`pg`；去掉本分支已移除的 `@ptengine/design-components`、`next-themes` |
+| `pnpm-lock.yaml` | 同上 | 取 main 的版本，用 `pnpm install --prefer-offline` 按合并后的 `package.json` 重算。相对 main：删掉 PT 库和它的传递依赖、`next-themes`，加上 `playwright-core`。相对本分支：只多了数据库相关依赖 |
+| `server/api.ts` | 首次运行的临时名：main 改成 `repo(Sessions).update`，本分支加了异步生成标题 | 两者合并：临时名用 main 的写法，运行发起后照旧 `void maybeGenerateTitle(...)` |
+| `src/components/Conversations.tsx` | 本分支已删除，main 改过（A-2 的中断提示、"结果未知的重试"审批卡） | 保持删除。这两处在新会话页已经实现：`runState.ts` 处理 `interrupted_effects`，`ApprovalCard.tsx` 处理 `retry_after_interrupt`（不给"以后自动允许"，按钮是「确认再执行一次」） |
+
+### C.2 语义冲突（能自动合并，但在 main 上跑不起来）
+
+- `server/studio/session-title.ts` 原来用同步的 `db.prepare` 和同步的 `resource` / `resourceSecret`。main 上 store 已经改成 TypeORM 加 async，没有 `db` 导出。
+  - 改成 `await resource(...)`、`await resourceSecret(...)`。
+  - 比较并交换改成 `repo(Sessions).update({ id, workspaceId, name: provisional }, { name: title })`：只有名字仍是临时名才写。
+  - `Sessions.updatedAt` 是普通列，不会被自动改写，所以会话列表不会重新排序。
+- `tests/session-title.test.ts` 改用 main 的 `tests/helpers/db.ts` 夹具，不再写 SQL。6 条用例和断言不变。
+
+### C.3 验证（合并提交上，sqlite）
+
+- `npm run check` 通过。
+- `npm test` 883 / 883，0 跳过。session-title 的 6 条都在，而且都通过了。
+- `npm run build` 通过，仍有大 chunk 警告（见 10.4）。
+- `npm run walkthrough` exit 0，55 步，0 页面错误（`/tmp/pi-ui-walkthrough/2026-09-30T03-16-31-283Z/`）。
+- `npm run smoke`：静态资源、初始账户、Pi Core 运行、SSE、重启后数据保留，5 项全部通过。
+- `/tmp/m3-browser/all.mjs`：t2–t12 全部通过。
+- `/tmp/m2-browser`：t3、t6（43 条）、t8 全部通过。
+
+### C.4 没有验证到的
+
+- **pg / mysql 方言**：`npm run test:pg`、`npm run test:mysql` 要本地容器，没有跑。本分支在后端的改动都与方言无关：
+  - 会话自动命名只用了 `repo().update`；
+  - `starters` 只是 zod schema 里的一个字段，加上种子数据。
+- **第 9 节第 5 条**（SIGKILL 后下一次运行卡在 running）是否已被 main 的崩溃恢复覆盖，没有复现验证。
+
+### C.5 合并后可以做、这次没做的
+
+- **审计分页**：main 的审计条目带 `seq`，M3-4 的"limit 递增到 500 条"可以改成用 `seq` 做 `before` 游标。这样就符合 spec §12.4，也不再有 500 条的上限。

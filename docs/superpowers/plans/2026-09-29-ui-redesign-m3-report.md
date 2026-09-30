@@ -477,6 +477,7 @@ M0 报告"遗留"里交给本期的，处理结果见第 11 节 11.2。
    - 原因：服务端游标比较的是 rowid，条目里没有 rowid（m3-facts §4.1），改后端超出本次边界。
    - 判断错的代价：500 条以前的记录在界面上看不到；每次都重新拉已经拿到的条目。
    - 截图：`/tmp/m3-t10/03-操作审计.png`（100 条之后的列表）。
+   - **合并到 main 之后已消除**：main 的审计条目带 `seq`，「加载更多」改成每页 100 条、带 `before=<已加载的最早一条的 seq>`，追加在已有记录后面，没有 500 条上限，符合 spec §12.4。见附录 C.5。
 3. **M3-7 来源会话满 300 个时仍可点**
    - 做了什么：会话在最近 300 个里时可点；不在、且总数不满 300 时禁用并写"会话已删除"；满 300 时可点。
    - 与 spec 的差异：spec §11.2 要求会话已删除时显示禁用；满 300 时只做到一部分。
@@ -543,7 +544,7 @@ M0 报告"遗留"里交给本期的，处理结果见第 11 节 11.2。
 本期实测新增：
 
 6. **OAuth 在授权一开始就写 secret**：`server/oauth.ts` 的 `saveClientInformation` / `saveCodeVerifier` 经 `writeAuth` 写入 `resources.secret`，所以 `hasSecret` 不能当"已授权"用（m3-facts §3.2）。前端的应对是 M3-2 的三态。
-7. **审计的 `before` 游标比较 rowid**，而条目里只有文本 id（`server/store.ts:48`、`:556-567`，m3-facts §4.1）。前端的应对是 M3-4。（合并到 main 之后**已不成立**：main 的 `auditEntries` 按 `seq` 排序和比较，条目里带 `seq`。前端仍是 M3-4 的做法，可以改成用 `seq` 做 `before` 游标，见附录 C。）
+7. **审计的 `before` 游标比较 rowid**，而条目里只有文本 id（`server/store.ts:48`、`:556-567`，m3-facts §4.1）。前端的应对是 M3-4。（合并到 main 之后**已不成立**：main 的 `auditEntries` 按 `seq` 排序和比较，条目里带 `seq`。前端已改成用 `seq` 做 `before` 游标，见附录 C.5。）
 8. **资产 PUT 校验已删除的 `agentId`，返回 404**：`server/store.ts:434`，非空的 `agentId` 必须存在（m3-facts §5.2）。前端的应对是 M3-6。
 
 本期另外发现、已在前端绕开的：
@@ -962,6 +963,17 @@ SDD 工作区里的终审全文、修复清单、修复报告和复审（`final-
   - `starters` 只是 zod schema 里的一个字段，加上种子数据。
 - **第 9 节第 5 条**（SIGKILL 后下一次运行卡在 running）是否已被 main 的崩溃恢复覆盖，没有复现验证。
 
-### C.5 合并后可以做、这次没做的
+### C.5 合并之后：审计分页改用 seq 游标（消除偏差 M3-4）
 
-- **审计分页**：main 的审计条目带 `seq`，M3-4 的"limit 递增到 500 条"可以改成用 `seq` 做 `before` 游标。这样就符合 spec §12.4，也不再有 500 条的上限。
+- **起因**：main 的 `auditEntries` 按 `seq` 倒序、`before` 按 `seq` 比较，条目里也带 `seq`。M3-4 的前提（游标比较的是前端拿不到的 rowid）不成立了。
+- **改法**（`src/features/settings/audit/audit.ts`、`AuditPage.tsx`）：
+  - 第一页请求 `/audit?limit=100`；
+  - 「加载更多」请求 `/audit?limit=100&before=<已加载的最早一条的 seq>`（`nextCursor`），返回的这一页用 `appendAuditPage` 追加到已有记录后面，按 id 去重兜底；
+  - 这一页满 100 条才显示「加载更多」，不满就写"已经是全部记录"；
+  - 去掉 `AUDIT_MAX`（500）和它的上限说明；
+  - 有条目没带可用的 `seq` 时不翻页，因为不带游标再请求只会拿回第一页；
+  - "加载更多失败时保留已加载记录、就地重试"（Task 10 修复 F1）不变，ready 态里的 `limit` 换成了 `hasMore`。
+- **验证**：
+  - `tests/settings-audit-data.test.ts`：旧的"limit 递增到 500"用例换成 3 条（游标与 URL、第一页、追加去重且翻过 500 条仍有下一页），`npm test` 883 → 885；
+  - `/tmp/m3-browser/t10.mjs` 审计一段加了断言：「加载更多」和「重试」都是 `limit=100` 加 `before`，游标是第一页最后一条的 seq，两页拼起来就是全部；
+  - 新探针 `/tmp/m3-browser/p-audit-seq.mjs`：造出 520 多条记录，在页面上一直点到"已经是全部记录"，核对行数等于服务端条数、520 条批量记录不重不漏、每次请求都带游标。

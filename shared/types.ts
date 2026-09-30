@@ -178,3 +178,15 @@ export type OpenRouterModel = {
   name: string;
   contextWindow: number;
 };
+/** pi-ai 内置目录（GET /providers/catalog），protocol=builtin 的连接从这里选模型。 */
+export type CatalogModel = {
+  id: string;
+  name: string;
+  api: string;
+  contextWindow: number;
+  maxTokens: number;
+  reasoning: boolean;
+  input: string[];
+  cost: { input: number; output: number; cacheRead: number; cacheWrite: number };
+};
+export type CatalogProvider = { id: string; name: string; models: CatalogModel[] };

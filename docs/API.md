@@ -25,6 +25,7 @@
 | GET                  | /skills/:id/file?path=…      | 下载技能文件                             |
 | GET                  | /skills/:id/download         | 下载完整技能 ZIP                         |
 | POST                 | /mcp/:id/discover            | 初始化 MCP、发现工具                     |
+| GET                  | /providers/catalog           | pi-ai 内置 provider 目录（所有者）：39 家 provider 的模型、上下文窗口、价格与能力，用于 `protocol: "builtin"` 的连接 |
 | POST                 | /providers/:id/test          | 对配置的模型发起小型真实请求             |
 | POST                 | /sessions                    | 用 agentId 创建会话                      |
 | GET / PATCH / DELETE | /sessions/:id                | 读取、重命名或归档、删除                 |

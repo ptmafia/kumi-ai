@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, post, put } from "@/api";
-import type { OpenRouterModel, Resource } from "../../../../shared/types";
+import type { CatalogProvider, OpenRouterModel, Resource } from "../../../../shared/types";
 import { Drawer } from "@/components/Drawer";
 import { drawerSubject, remoteSaveReason, saveRequest } from "@/components/remoteChangeState";
 import { StatusPill } from "@/components/StatusPill";
@@ -85,6 +85,19 @@ export function ProviderDrawer({
   // 挡住重入：连按两次 Enter、按 Enter 又点「保存」、连点「保存并测试」，都不该发出两次请求
   const submitting = useRef(false);
   const testRunning = useRef(false);
+
+  // pi-ai 内置目录（Phase 6）：切到内置目录协议时拉一次；失败静默
+  const [builtinCatalog, setBuiltinCatalog] = useState<CatalogProvider[]>([]);
+  useEffect(() => {
+    if (readOnly || draft.protocol !== "builtin" || builtinCatalog.length) return;
+    let live = true;
+    api<{ providers: CatalogProvider[] }>("/providers/catalog")
+      .then((r) => live && setBuiltinCatalog(r.providers ?? []))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [readOnly, draft.protocol, builtinCatalog.length]);
 
   // OpenRouter 模型目录：只有所有者能拉（服务端 requireOwner），失败时静默（基线 §6）
   useEffect(() => {
@@ -214,7 +227,7 @@ export function ProviderDrawer({
             void save().then((saved) => saved && onClose());
           }}
         >
-          <ProviderFields draft={draft} errors={errors} onChange={setDraft} isNew={!shown} hasSecret={!!shown?.hasSecret} readOnly={readOnly} catalogue={catalogue} />
+          <ProviderFields builtinCatalog={builtinCatalog} draft={draft} errors={errors} onChange={setDraft} isNew={!shown} hasSecret={!!shown?.hasSecret} readOnly={readOnly} catalogue={catalogue} />
         </form>
       </Drawer>
       {guard.dialog}

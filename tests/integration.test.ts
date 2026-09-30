@@ -1923,3 +1923,13 @@ test("分支 API：会话详情附 siblings/label；GET tree；POST resend 形�
   const otherNav = await request("/sessions/" + s.id + "/navigate", "POST", { targetId: null }, accountB, workspaceB);
   assert.equal(otherNav.status, 404);
 });
+
+test("GET /providers/catalog：返回 pi-ai 内置目录（所有者可见），模型带 contextWindow 与价格", async () => {
+  const r = await request("/providers/catalog", "GET", undefined, accountA, workspaceA);
+  assert.equal(r.status, 200, JSON.stringify(r.result));
+  assert.ok(r.result.providers.length >= 30);
+  const anthropic = r.result.providers.find((p: any) => p.id === "anthropic");
+  assert.ok(anthropic?.models?.length);
+  assert.ok(anthropic.models[0].contextWindow > 0);
+  assert.ok("input" in anthropic.models[0].cost);
+});

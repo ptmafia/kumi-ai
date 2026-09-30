@@ -81,6 +81,7 @@ import {
 import { openSessionStore, deleteSessionStorage } from "./studio/sessions";
 import { readSessionDetail, RUN_SUMMARY_COLUMNS } from "./studio/session-read";
 import { sessionTree, navigateSession, resendFrom, labelEntry } from "./studio/branches";
+import { builtinCatalog } from "./studio/catalog";
 import { closeSessionHarness } from "./studio/registry";
 import { maybeGenerateTitle } from "./studio/session-title";
 import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core";
@@ -689,6 +690,11 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       method === "GET"
     )
       return send(res, { models: await openrouterModels(ctx) });
+    // Phase 6：pi-ai 内置目录。与 OpenRouter 目录同一口径，只有所有者（配置模型连接的人）能拉。
+    if (parts[0] === "providers" && parts[1] === "catalog" && method === "GET") {
+      requireOwner(ctx);
+      return send(res, { providers: builtinCatalog() });
+    }
     if (parts[0] === "providers" && parts[2] === "test" && method === "POST") {
       requireOwner(ctx);
       return send(res, await testProvider(ctx, parts[1]));

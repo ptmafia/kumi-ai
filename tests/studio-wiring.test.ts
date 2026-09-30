@@ -3704,3 +3704,62 @@ test("取消运行后，挂在 provider 上的连接在 1 秒内被关闭（abor
     await hang.close();
   }
 });
+
+// ============================================================
+// 图片输入（第三部分计划 Task 7，spec §4 Phase 8）
+// ============================================================
+const PNG_1PX = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+
+test("图片：随 prompt 一起发到模型（OpenAI 协议的 image_url 块），会话详情不回传 base64", async () => {
+  const chat = await startRecordingChatServer("text");
+  try {
+    const provider = await makeProvider(chat.base + "/v1");
+    await updateResource(ctx, provider.id, provider.name, { ...provider.data, supportsImages: true });
+    const agent = await makeAgent(provider.id);
+    const sessionId = await makeSession(agent.id, "images");
+    const { runId } = await runWithHarness(ctx, agent.id, sessionId, {
+      kind: "prompt",
+      text: "这张图里是什么",
+      images: [{ data: PNG_1PX, mimeType: "image/png" }],
+    });
+    await whenRunSettles(runId);
+    assert.equal((await findRow("runs", { id: runId })).status, "completed");
+    const userMsg = chat.bodies[0].messages.find((m: any) => m.role === "user");
+    assert.ok(Array.isArray(userMsg.content), "用户消息应是内容块数组");
+    assert.ok(userMsg.content.some((b: any) => b.type === "image_url" && String(b.image_url?.url).startsWith("data:image/png;base64,")), JSON.stringify(userMsg.content).slice(0, 200));
+    const { readSessionDetail } = await import("../server/studio/session-read");
+    const detail = await readSessionDetail(ctx, sessionId);
+    const shown = detail.messages.find((m: any) => m.role === "user")!;
+    assert.ok(!JSON.stringify(shown).includes(PNG_1PX), "详情里不能带 base64 原图");
+    const img = (shown.data.content as any[]).find((b) => b.type === "image");
+    assert.equal(img.mimeType, "image/png");
+    assert.equal(img.index, 1);
+    assert.ok(img.size > 0);
+    const { readEntryImage } = await import("../server/studio/session-read");
+    const bytes = await readEntryImage(ctx, sessionId, shown.id, 1);
+    assert.equal(bytes.mimeType, "image/png");
+    assert.equal(Buffer.from(bytes.bytes).toString("base64"), PNG_1PX);
+  } finally {
+    await chat.close();
+  }
+});
+
+test("图片：类型不在白名单、数量或大小超限、连接不支持图片——都在发起前 400，不留 run 行", async () => {
+  const chat = await startRecordingChatServer("text");
+  try {
+    const provider = await makeProvider(chat.base + "/v1");
+    const agent = await makeAgent(provider.id);
+    const sessionId = await makeSession(agent.id, "images-bad");
+    const img = { data: PNG_1PX, mimeType: "image/png" };
+    await assert.rejects(() => runWithHarness(ctx, agent.id, sessionId, { kind: "prompt", text: "x", images: [img] }), (e: any) => e.status === 400 && /图片/.test(e.message), "连接未声明支持图片");
+    await updateResource(ctx, provider.id, provider.name, { ...provider.data, supportsImages: true });
+    await assert.rejects(() => runWithHarness(ctx, agent.id, sessionId, { kind: "prompt", text: "x", images: [{ data: PNG_1PX, mimeType: "image/svg+xml" }] }), (e: any) => e.status === 400);
+    await assert.rejects(() => runWithHarness(ctx, agent.id, sessionId, { kind: "prompt", text: "x", images: [img, img, img, img, img] }), (e: any) => e.status === 400);
+    const big = { data: "A".repeat(Math.ceil((5 * 1024 * 1024 + 10) * 4 / 3)), mimeType: "image/png" };
+    await assert.rejects(() => runWithHarness(ctx, agent.id, sessionId, { kind: "prompt", text: "x", images: [big] }), (e: any) => e.status === 400);
+    assert.equal(await countRows("runs", { sessionId }), 0);
+    assert.equal((await findRow("sessions", { id: sessionId })).activeRun, null);
+  } finally {
+    await chat.close();
+  }
+});

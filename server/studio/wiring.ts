@@ -181,9 +181,35 @@ export type RunRequest =
   /** navigateTo（可选）：发起前先把主 lane 的 tip 移到这个条目（null = 起点）——编辑重发 /
    *  重新生成用。放在运行请求里而不是单独的接口，是为了让导航发生在会话锁之内、accept 之前：
    *  预检（归档 / API Key / 并发）失败时树不会被动过（第二部分评审 I1 / I2）。 */
-  | { kind: "prompt"; text: string; navigateTo?: string | null }
+  | { kind: "prompt"; text: string; navigateTo?: string | null; images?: RunImage[] }
   | { kind: "skill"; name: string; additionalInstructions?: string }
   | { kind: "template"; name: string; args?: string[] };
+
+/** 随 prompt 一起发给模型的图片（spec §4 Phase 8）：base64 正文 + MIME。存在会话正文里，不另建对象存储。 */
+export type RunImage = { data: string; mimeType: string };
+export const IMAGE_MIME_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
+export const IMAGE_MAX_COUNT = 4;
+export const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+export const IMAGE_MAX_TOTAL_BYTES = 12 * 1024 * 1024;
+
+/** base64 解码后的字节数（不真的解码） */
+const base64Bytes = (b64: string) => Math.floor((b64.replace(/=+$/, "").length * 3) / 4);
+
+/** 图片校验：数量、类型白名单、单张与合计大小；provider 必须声明支持图片（demo 除外）。 */
+export function validateRunImages(images: RunImage[] | undefined, providerSupportsImages: boolean): void {
+  if (!images?.length) return;
+  if (!providerSupportsImages) fail(400, "当前模型连接未声明支持图片输入，请在模型连接里勾选「支持图片输入」");
+  if (images.length > IMAGE_MAX_COUNT) fail(400, `一次最多 ${IMAGE_MAX_COUNT} 张图片`);
+  let total = 0;
+  for (const img of images) {
+    if (!IMAGE_MIME_TYPES.has(img.mimeType)) fail(400, `不支持的图片类型：${img.mimeType}（支持 png / jpeg / webp / gif）`);
+    if (typeof img.data !== "string" || !img.data) fail(400, "图片内容为空");
+    const bytes = base64Bytes(img.data);
+    if (bytes > IMAGE_MAX_BYTES) fail(400, `单张图片不能超过 ${IMAGE_MAX_BYTES / 1024 / 1024} MB`);
+    total += bytes;
+  }
+  if (total > IMAGE_MAX_TOTAL_BYTES) fail(400, `图片合计不能超过 ${IMAGE_MAX_TOTAL_BYTES / 1024 / 1024} MB`);
+}
 
 export function normalizeRunRequest(input: string | RunRequest): RunRequest {
   return typeof input === "string" ? { kind: "prompt", text: input } : input;
@@ -199,7 +225,9 @@ export function runRequestSummary(req: RunRequest): string {
 function toOperationRequest(req: RunRequest, runId: string): OperationRequest {
   switch (req.kind) {
     case "prompt":
-      return { kind: "prompt", operationId: runId, prompt: req.text };
+      return req.images?.length
+        ? { kind: "prompt", operationId: runId, prompt: req.text, images: req.images.map((i) => ({ type: "image" as const, data: i.data, mimeType: i.mimeType })) }
+        : { kind: "prompt", operationId: runId, prompt: req.text };
     case "skill":
       return {
         kind: "skill",
@@ -390,6 +418,11 @@ export async function runWithHarness(
   }
   if (request.kind === "template" && !promptTemplatesFor(cfg).some((t) => t.name === request.name))
     fail(404, `没有这个模板「${request.name}」`);
+  if (request.kind === "prompt" && request.images?.length) {
+    const supports =
+      cfg.providerId === "demo" || !!(await resource(ctx, cfg.providerId, "provider")).data.supportsImages;
+    validateRunImages(request.images, supports);
+  }
   if (cfg.providerId !== "demo") {
     const p = await resource(ctx, cfg.providerId, "provider");
     // 必须 await：resourceSecret 是 async，漏掉的话 Promise 恒为 truthy，这道预检永不触发

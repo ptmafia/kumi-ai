@@ -1933,3 +1933,22 @@ test("GET /providers/catalog：返回 pi-ai 内置目录（所有者可见），
   assert.ok(anthropic.models[0].contextWindow > 0);
   assert.ok("input" in anthropic.models[0].cost);
 });
+
+test("图片输入 API：POST /sessions/:id/runs 带 images（demo Agent 接受）；详情不含 base64；GET 图片端点返回原图", async () => {
+  const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+  const s = (await request("/sessions", "POST", { agentId: demoAgent.id, name: "图片" }, accountA, workspaceA)).result;
+  const r = await request("/sessions/" + s.id + "/runs", "POST", { input: "看图", images: [{ data: PNG, mimeType: "image/png" }] }, accountA, workspaceA);
+  assert.equal(r.status, 201, JSON.stringify(r.result));
+  await waitRun(r.result.runId);
+  const detail = (await request("/sessions/" + s.id, "GET", undefined, accountA, workspaceA)).result;
+  const user = detail.messages.find((m: any) => m.role === "user");
+  assert.ok(!JSON.stringify(detail).includes(PNG));
+  const block = user.data.content.find((b: any) => b.type === "image");
+  assert.equal(block.mimeType, "image/png");
+  const img = await fetch(base + "/api/sessions/" + s.id + "/entries/" + user.id + "/images/" + block.index, { headers: { cookie: accountA.cookie, "x-workspace-id": workspaceA } });
+  assert.equal(img.status, 200);
+  assert.equal(img.headers.get("content-type"), "image/png");
+  assert.equal(Buffer.from(await img.arrayBuffer()).toString("base64"), PNG);
+  const bad = await request("/sessions/" + s.id + "/runs", "POST", { input: "看图", images: [{ data: PNG, mimeType: "text/plain" }] }, accountA, workspaceA);
+  assert.equal(bad.status, 400);
+});

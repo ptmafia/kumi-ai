@@ -79,7 +79,7 @@ import {
   type RunRequest,
 } from "./studio/wiring";
 import { openSessionStore, deleteSessionStorage } from "./studio/sessions";
-import { readSessionDetail, RUN_SUMMARY_COLUMNS } from "./studio/session-read";
+import { readSessionDetail, readEntryImage, RUN_SUMMARY_COLUMNS } from "./studio/session-read";
 import { sessionTree, navigateSession, resendFrom, labelEntry } from "./studio/branches";
 import { builtinCatalog } from "./studio/catalog";
 import { readSpans } from "./studio/telemetry";
@@ -718,6 +718,14 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       }
       const s = await ownSession(ctx, parts[1]);
       if (method === "GET" && parts[2] === "tree") return send(res, await sessionTree(ctx, s.id));
+      if (method === "GET" && parts[2] === "entries" && parts[3] && parts[4] === "images" && parts[5]) {
+        const idx = Number(parts[5]);
+        if (!Number.isInteger(idx) || idx < 0) fail(400, "图片序号无效");
+        const img = await readEntryImage(ctx, s.id, parts[3], idx);
+        res.writeHead(200, { "Content-Type": img.mimeType, "Content-Length": img.bytes.byteLength, "Cache-Control": "private, max-age=3600" });
+        res.end(Buffer.from(img.bytes));
+        return;
+      }
       if (method === "GET") {
         // 数据层在 server/studio/session-read.ts：主分支消息 + 顶层运行 + 子 Agent 运行（subRuns）。
         const detail = await readSessionDetail(ctx, s);
@@ -815,6 +823,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
               skill: z.string().trim().min(1).max(200).optional(),
               template: z.string().trim().min(1).max(200).optional(),
               args: z.array(z.string().max(2000)).max(20).optional(),
+              // 图片（spec Phase 8）：base64 + MIME，只能配合 input；数量/类型/大小在 runWithHarness 里校验
+              images: z.array(z.object({ data: z.string().min(1), mimeType: z.string().max(100) })).max(8).optional(),
             })
             .refine((v) => [v.input, v.skill, v.template].filter((x) => x !== undefined).length >= 1, {
               message: "需要 input、skill 或 template 之一",
@@ -824,14 +834,18 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             })
             .refine((v) => v.args === undefined || v.template !== undefined, {
               message: "args 只能配合 template 使用",
+            })
+            .refine((v) => !v.images?.length || (v.input !== undefined && !v.skill && !v.template), {
+              message: "images 只能配合 input 使用",
             }),
-          await json(req, 100000),
+          // 带图片时正文上限 20 MB（base64 膨胀后），否则沿用 100 KB
+          await json(req, 20 * 1024 * 1024),
         );
         const request: RunRequest = b.template
           ? { kind: "template", name: b.template, ...(b.args ? { args: b.args } : {}) }
           : b.skill
             ? { kind: "skill", name: b.skill, ...(b.input ? { additionalInstructions: b.input } : {}) }
-            : { kind: "prompt", text: b.input! };
+            : { kind: "prompt", text: b.input!, ...(b.images?.length ? { images: b.images } : {}) };
         const summary = runRequestSummary(request);
         const runId = await dispatchRun(ctx, s.agentId, s.id, request);
         // 临时标题在运行**成功发起后**再写：预检 404/400 时不能把"新会话"改成 "/不存在的模板"（评审 M2）
@@ -966,8 +980,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           input: z.string().trim().min(1).max(20000),
           sessionId: z.string().optional(),
           sessionName: z.string().max(120).optional(),
+          images: z.array(z.object({ data: z.string().min(1), mimeType: z.string().max(100) })).max(8).optional(),
         }),
-        await json(req, 100000),
+        await json(req, 20 * 1024 * 1024),
       );
       const idempotencyKey = String(req.headers["idempotency-key"] || "");
       // 幂等键来自外部请求头，长度不可控。超过 255 一律拒绝，不截断——截断会把两个
@@ -994,7 +1009,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         ctx,
         agent.id,
         session.id,
-        b.input,
+        b.images?.length ? { kind: "prompt", text: b.input, images: b.images } : b.input,
       );
       if (idempotencyKey)
         await repo(Idempotency)

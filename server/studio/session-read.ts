@@ -65,11 +65,40 @@ export async function branchMessages(
         id: e.id,
         role: e.message.role,
         content: messageText(e.message),
-        data: e.message,
+        data: stripImageData(e.message),
         runId: runIdForTimestamp(runs, ts),
         createdAt: ts,
       };
     });
+}
+
+/** 详情里不回传 base64 原图：image 块换成 { type, mimeType, size, index }，原图另走
+ * GET /sessions/:id/entries/:entryId/images/:index（spec Phase 8）。 */
+export function stripImageData(message: any): any {
+  if (!Array.isArray(message?.content)) return message;
+  let touched = false;
+  const content = message.content.map((block: any, index: number) => {
+    if (block?.type !== "image" || typeof block.data !== "string") return block;
+    touched = true;
+    return { type: "image", mimeType: block.mimeType, size: Math.floor((block.data.replace(/=+$/, "").length * 3) / 4), index };
+  });
+  return touched ? { ...message, content } : message;
+}
+
+/** 读某条消息里第 index 个内容块的原图。 */
+export async function readEntryImage(
+  ctx: Context,
+  sessionId: string,
+  entryId: string,
+  index: number,
+): Promise<{ bytes: Uint8Array; mimeType: string }> {
+  const session = await openSessionStore(ctx, sessionId);
+  const entry = await session.getEntry(entryId, BACKGROUND_CONTEXT);
+  const block = entry && entry.type === "message" ? (entry as any).message?.content?.[index] : undefined;
+  if (!block || block.type !== "image" || typeof block.data !== "string") {
+    throw Object.assign(new Error("图片不存在"), { status: 404 });
+  }
+  return { bytes: Buffer.from(block.data, "base64"), mimeType: String(block.mimeType || "application/octet-stream") };
 }
 
 export type SessionDetailData = { messages: ChatMessage[]; runs: any[]; subRuns: SubRun[] };

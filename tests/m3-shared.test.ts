@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { createLeaveGuards, createLeavePass, type Leave } from "../src/app/leaveGuard.ts";
+import { createLeaveGuards, createLeavePass, setLeaveGuard, type Leave } from "../src/app/leaveGuard.ts";
 import { ConfirmDialogBody } from "../src/components/ConfirmDialog.tsx";
 import { leaveBlocked, requestCloseAction, resolveConfirm } from "../src/components/discardGuardState.ts";
 import { adoptsLatest, remoteChange, remoteChangeText, remoteSaveReason } from "../src/components/remoteChangeState.ts";
@@ -263,4 +263,39 @@ test("列表类页面（设置各子页、资产库）的空状态一律靠上�
     assert.ok(uses.length > 0, `${f} 里找不到 EmptyState`);
     for (const u of uses) assert.match(u, /className="flex-none"/, `${f}：${u.slice(0, 60)}`);
   }
+});
+
+// 终审建议 4：M3-24 的约定（同一时间只有一个注册位置）的长期保险——覆盖一个还没注销的守卫时提醒一句。
+// 只在开发构建里打（import.meta.env.DEV）；node 测试里 import.meta.env 是 undefined，不能因此报错
+test("leaveGuard.set 覆盖一个还没注销的守卫时调用 onOverride；先注销再注册、注册同一个都不算", () => {
+  const warned: string[] = [];
+  const g = createLeaveGuards((m) => warned.push(m));
+  const a = { isBlocking: () => true, ask() {} };
+  const b = { isBlocking: () => true, ask() {} };
+  const offA = g.set(a);
+  assert.equal(warned.length, 0);
+  const offB = g.set(b);
+  assert.equal(warned.length, 1, "a 还没注销就注册 b：提醒一次");
+  assert.match(warned[0], /M3-24/);
+  offA();
+  offB();
+  g.set(a);
+  assert.equal(warned.length, 1, "b 注销之后再注册 a：不提醒");
+  g.set(a);
+  assert.equal(warned.length, 1, "同一个守卫再注册一次（effect 重跑）：不提醒");
+});
+
+test("leaveGuard 的单例在 node 里（import.meta.env 为 undefined）可以安全使用，不打提醒", () => {
+  const original = console.warn;
+  const calls: unknown[] = [];
+  console.warn = (...args: unknown[]) => void calls.push(args);
+  try {
+    const off1 = setLeaveGuard({ isBlocking: () => false, ask() {} });
+    const off2 = setLeaveGuard({ isBlocking: () => false, ask() {} });
+    off2();
+    off1();
+  } finally {
+    console.warn = original;
+  }
+  assert.deepEqual(calls, []);
 });

@@ -1,14 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, post } from "@/api";
-import type { Resource } from "../../../shared/types";
+import type { Resource, ResourceVersion } from "../../../shared/types";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatTime } from "@/lib/format";
 import { changedFieldLabels, type ConnKind } from "./model";
-
-export type ResourceVersion = { id: string; version: number; name: string; data: any; createdAt: number; createdBy: string };
 
 /**
  * 抽屉的「历史」页（spec §10.3，行为与旧"修改历史"弹窗一致）：GET /resources/:id/versions，最多 20 个；

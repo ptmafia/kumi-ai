@@ -1,5 +1,6 @@
 /**
- * 离开页面前的拦截（spec §9.4）。同一时间只有一个页面注册（Agent 编辑器）。
+ * 离开页面前的拦截（spec §9.4）。只有一个注册位置，后注册的覆盖先注册的（裁定 M3-24）：Agent 编辑器挂载期间常驻注册
+ * （useLeaveConfirm）；连接页、设置页、资产详情里的 useDiscardGuard 只在有未保存的内容时注册，关掉就注销。两者不会同时出现在一个页面上。
  * - 路由跳转：go() 与 hashchange（链接、浏览器前进后退、手动改地址）都经过 requestLeave（useRoute.ts）；
  * - 切换 / 新建工作空间、退出登录：调用方用 requestLeave 包住真正的动作，并把动作的 Promise 交回来；
  * - 关闭或刷新标签页：页面自己挂 beforeunload，这里不管。
@@ -10,10 +11,15 @@
 export type Leave = () => unknown;
 export type LeaveGuard = { isBlocking: () => boolean; ask: (leave: Leave) => void };
 
-export function createLeaveGuards() {
+/**
+ * onOverride：覆盖一个还没注销的守卫时调用（终审建议 4）。单例只在开发构建里传 console.warn——以后有人把带 useDiscardGuard 的
+ * 组件放进 Agent 编辑器，开发时就能看到；生产构建和 node 测试里不传。
+ */
+export function createLeaveGuards(onOverride?: (message: string) => void) {
   let current: LeaveGuard | null = null;
   return {
     set(g: LeaveGuard): () => void {
+      if (current && current !== g) onOverride?.("leaveGuard：上一个离开拦截还没注销就又注册了一个，前一个会失效（裁定 M3-24：同一时间只能有一个注册位置）");
       current = g;
       return () => {
         if (current === g) current = null;
@@ -61,7 +67,8 @@ export function createLeavePass() {
   };
 }
 
-const guards = createLeaveGuards();
+// import.meta.env 由 Vite 注入；node 测试里是 undefined，用 ?. 读，不能报错
+const guards = createLeaveGuards(import.meta.env?.DEV ? (m) => console.warn(m) : undefined);
 export const setLeaveGuard = guards.set;
 export const isLeaveBlocked = guards.isBlocked;
 export const requestLeave = guards.request;

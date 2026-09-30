@@ -21,9 +21,8 @@ import { buttonVariants } from "@/components/ui/button";
  * `AlertDialogPortal` 里，`Portal` 只在客户端 `useLayoutEffect` 标记挂载后才有内容，`renderToStaticMarkup`
  * （Fizz 服务端渲染）里没有 `document`，恒定渲染成空字符串，没法用单测校验真实 DOM（本仓库也没有 jsdom）。
  * 这里改用 radix-ui 的 `AlertDialogPrimitive.Content` 直接渲染（不经过 Portal），`className` 和
- * `AlertDialogContent` 保持一致——那个类名字符串定义在 `@/components/ui/alert-dialog.tsx`，不在本次修复
- * 范围内，未改成可复用的导出常量，这里按同样的内容抄一份。`tests/m3-shared.test.ts` 直接渲染这个组件，
- * 测的是真实 DOM，不是源码文字。
+ * `AlertDialogContent` 用的是同一个导出常量 `alertDialogContentClassName`（定义在 `@/components/ui/alert-dialog.tsx`），
+ * 两边不会走样。`tests/m3-shared.test.ts` 直接渲染这个组件，测的是真实 DOM，不是源码文字。
  *
  * blockedReason 的读屏问题（F1）：原来是紧跟在 `AlertDialogHeader` 后面的独立 `<p>`，读屏不会把它当成
  * 对话框描述来读。现在把它并进 `AlertDialogDescription`（用 `asChild` 让 Radix 把 `id`/`aria-*` 落到

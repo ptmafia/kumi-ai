@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createLeaveGuards, createLeavePass, setLeaveGuard, type Leave } from "../src/app/leaveGuard.ts";
 import { ConfirmDialogBody } from "../src/components/ConfirmDialog.tsx";
 import { leaveBlocked, requestCloseAction, resolveConfirm } from "../src/components/discardGuardState.ts";
-import { adoptsLatest, remoteChange, remoteChangeText, remoteSaveReason } from "../src/components/remoteChangeState.ts";
+import { adoptsLatest, drawerSubject, remoteChange, remoteChangeText, remoteSaveReason, saveRequest } from "../src/components/remoteChangeState.ts";
 import { FilterChips } from "../src/components/FilterChips.tsx";
 import { FormRow, SwitchRow } from "../src/components/FormRow.tsx";
 import { PermissionNote } from "../src/components/PermissionNote.tsx";
@@ -227,6 +227,17 @@ test("adoptsLatest：没有未保存的改动时直接换成别处的新版本�
   assert.equal(adoptsLatest("modified", true), false);
   assert.equal(adoptsLatest("deleted", false), false, "被删除了不换：表单内容要留着");
   assert.equal(adoptsLatest(null, false), false);
+});
+
+test("drawerSubject / saveRequest：新建保存后刷新失败，最新的 bootstrap 里还没有这一条，再保存也要 PUT 到刚建出来的那条（复审 N1）", () => {
+  const created = { id: "mcp_new", updatedAt: 5 };
+  // 刷新失败：父组件按 id 找不到，latest 是 null；抽屉自己记着 POST 返回的那一条
+  assert.deepEqual(saveRequest(drawerSubject(null, created)), { method: "PUT", path: "/resources/mcp_new" }, "不能再 POST 出第二条同名资源");
+  assert.deepEqual(saveRequest(drawerSubject(null, null)), { method: "POST", path: "/resources" }, "真正的新建");
+  // 刷新成功后以最新的那一份为准
+  const latest = { id: "mcp_new", updatedAt: 9 };
+  assert.equal(drawerSubject(latest, created), latest);
+  assert.deepEqual(saveRequest(drawerSubject(latest, null)), { method: "PUT", path: "/resources/mcp_new" });
 });
 
 test("remoteSaveReason / remoteChangeText：禁用原因和横幅文字，三类抽屉同一套（终审 I1、M1，写法照记忆抽屉）", () => {

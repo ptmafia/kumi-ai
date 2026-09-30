@@ -29,6 +29,18 @@ export function remoteSaveReason(noun: string, { change, hasResource, dirty }: {
   return hasResource && !dirty ? "没有需要保存的更改" : null;
 }
 
+/**
+ * 这个抽屉正在编辑的已保存资源（复审 N1）：父组件按最新 bootstrap 找到的那一份；找不到时，用这个抽屉自己 POST 出来的那一份。
+ * 新建后「保存并测试」、紧接着的刷新失败时，最新的 bootstrap 里还没有这一条——不能因此还当"新建"，再点保存就会 POST 出第二条同名资源。
+ * created 记在抽屉实例里（ref），抽屉按打开次数换 key，重新打开就是新实例，自然复位。
+ */
+export const drawerSubject = <R>(latest: R | null, created: R | null): R | null => latest ?? created;
+
+/** 保存走哪个请求：已经有这一条就 PUT 到它，否则才 POST 新建。 */
+export function saveRequest(subject: { id: string } | null): { method: "PUT" | "POST"; path: string } {
+  return subject ? { method: "PUT", path: `/resources/${subject.id}` } : { method: "POST", path: "/resources" };
+}
+
 /** 抽屉顶部横幅的文字（被删除时的写法照记忆抽屉，预检 M9）。 */
 export function remoteChangeText(noun: string, change: RemoteChange): string | null {
   if (change === "deleted") return `这条${noun}已在别处被删除。表单里的内容还在，但已经无法保存。`;

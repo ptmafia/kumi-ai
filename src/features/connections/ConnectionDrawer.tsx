@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { post, put } from "@/api";
 import type { Resource } from "../../../shared/types";
 import { Drawer } from "@/components/Drawer";
-import { remoteSaveReason } from "@/components/remoteChangeState";
+import { drawerSubject, remoteSaveReason, saveRequest } from "@/components/remoteChangeState";
 import { useDiscardGuard } from "@/components/useDiscardGuard";
 import { useRemoteChange } from "@/components/useRemoteChange";
 import { Button } from "@/components/ui/button";
@@ -42,7 +42,9 @@ const LIVE: ConnField[] = ["headersText", "schemaText"];
  *   关闭后调用方还会渲染 180ms 播退场动画，这期间 open 为 false，什么都不能再提交（F5）；
  * - 有没有未保存的内容通过 onDirtyChange 报给父组件：列表行的连接测试返回时，有内容就不替换抽屉（修复第 1 轮 F1）；
  * - 这条连接在别处被删除或修改（终审 I1、M1，useRemoteChange）：删除后抽屉不关、草稿留着，保存、保存并测试、连接测试都禁用并写明原因；
- *   别处改过而表单没有改动时直接换成最新版本，有改动时顶部提示、保存前确认覆盖。自己保存、测试、回滚得到的版本先 seen() 记下。
+ *   别处改过而表单没有改动时直接换成最新版本，有改动时顶部提示、保存前确认覆盖。自己保存、测试、回滚得到的版本先 seen() 记下；
+ * - 新建后自己 POST 出来的那一条记在 created 里（复审 N1）：保存后的刷新失败、最新的 bootstrap 里还没有它时，
+ *   仍按"编辑这一条"算（PUT、标题、「连接测试」、没有改动不能保存），不会再 POST 出第二条。
  */
 export function ConnectionDrawer({
   kind,
@@ -96,8 +98,12 @@ export function ConnectionDrawer({
   };
   const remote = useRemoteChange({ resource, dirty, noun: "连接", paused: testing, adopt: (r) => isDraftDirty(adopt(r), latest.current.draft) });
   const deletedElsewhere = remote.change === "deleted";
+  // 这个抽屉自己 POST 出来的那一条（复审 N1）；抽屉按打开次数换 key，重新打开就是新实例，这里自然复位
+  const created = useRef<Resource | null>(null);
+  // 正在编辑的已保存资源：最新 bootstrap 里的那一份，找不到时是自己刚建出来的那一份。决定 PUT 还是 POST、有没有"没有改动"
+  const existing = drawerSubject(resource, created.current);
   // 被删除后 resource 是 null：标题、密钥说明、授权状态、工具列表照旧按最后见到的那一版显示
-  const shown = resource ?? remote.known;
+  const shown = resource ?? remote.known ?? created.current;
   // 已经没法保存了，"放弃未保存的更改"没有意义——关闭前不再拦（与记忆抽屉一致）
   const guard = useDiscardGuard({ active: dirty && !deletedElsewhere, onDiscard: onClose });
   useEffect(() => {
@@ -112,11 +118,11 @@ export function ConnectionDrawer({
   const authState = drawerAuthState(kind, shown, draft.auth);
   const canTest = drawerCanTest(kind, authState, readOnly) && !!discover;
   // 能不能提交（F1）：「保存」、按 Enter 和「保存并测试」共用同一个判断
-  const canSubmit = canSubmitConnection({ deletedElsewhere, readOnly, busy, open, hasResource: !!resource, dirty });
+  const canSubmit = canSubmitConnection({ deletedElsewhere, readOnly, busy, open, hasResource: !!existing, dirty });
   // 「保存并测试」要先保存，走 canSubmit；没有改动时的「连接测试」不保存，只要求抽屉开着、没在忙
-  const testSaves = !resource || dirty;
+  const testSaves = !existing || dirty;
   const canRunTest = canTest && !deletedElsewhere && (testSaves ? canSubmit : open && !busy);
-  const saveReason = remoteSaveReason("连接", { change: remote.change, hasResource: !!resource, dirty });
+  const saveReason = remoteSaveReason("连接", { change: remote.change, hasResource: !!existing, dirty });
   // 挡住重入（F1）：连按两次 Enter、按 Enter 又点「保存」、连点「保存并测试」，都不该发出两次请求
   const submitting = useRef(false);
   const testRunning = useRef(false);
@@ -136,8 +142,11 @@ export function ConnectionDrawer({
       if (!(await remote.confirmOverwrite())) return null;
       setSaving(true);
       try {
-        const body = toConnectionPayload(kind, draft, resource);
-        const saved = resource ? await put<Resource>(`/resources/${resource.id}`, body) : await post<Resource>("/resources", body);
+        const body = toConnectionPayload(kind, draft, existing);
+        const req = saveRequest(existing);
+        const saved = req.method === "PUT" ? await put<Resource>(req.path, body) : await post<Resource>(req.path, body);
+        // 最新的 bootstrap 里还没有它（新建，或者新建后刷新失败）：记下来，下一次保存 PUT 到这一条
+        if (!resource) created.current = saved;
         remote.seen(saved);
         await refresh().catch(() => {});
         toast.success("连接已保存");
@@ -161,13 +170,13 @@ export function ConnectionDrawer({
     if (!discover || !canRunTest || testRunning.current) return;
     testRunning.current = true;
     try {
-      let target = resource;
+      let target = existing;
       if (testSaves) {
         const saved = await save();
         if (!saved) return;
         target = saved;
         adopt(saved);
-        if (!resource) onShow(saved.id, "config");
+        if (!existing) onShow(saved.id, "config");
       }
       setTesting(true);
       setTestError(null);
@@ -175,6 +184,7 @@ export function ConnectionDrawer({
         const result = await discover(target!);
         if ("error" in result) setTestError(drawerTestFailure(target!, result.error));
         else {
+          if (created.current?.id === result.updated.id) created.current = result.updated;
           remote.seen(result.updated);
           // F6：没有改动就整份换成新结果（服务端去掉了已经不存在的已选工具）；有改动只同步已选工具
           const next = draftAfterDiscover(kind, latest.current, result.updated);
@@ -193,7 +203,8 @@ export function ConnectionDrawer({
   const title = shown?.name ?? (kind === "tool" ? "添加工具" : "添加 MCP 服务");
   const tools: McpTool[] = shown?.data?.tools ?? [];
   // 被删除后「历史」拿不到了（版本接口 404），停在那一页的切回「配置」
-  const shownTab = !resource && tab === "history" ? "config" : tab;
+  const history = deletedElsewhere ? null : existing;
+  const shownTab = !history && tab === "history" ? "config" : tab;
   const footer = (
     <div className="flex w-full items-center gap-2">
       {canTest && (
@@ -245,7 +256,7 @@ export function ConnectionDrawer({
           <TabsList aria-label="抽屉内容" className="-mx-5 mb-4 px-3">
             <TabsTrigger value="config">配置</TabsTrigger>
             {kind === "mcp" && shown && <TabsTrigger value="tools">工具</TabsTrigger>}
-            {resource && <TabsTrigger value="history">历史</TabsTrigger>}
+            {history && <TabsTrigger value="history">历史</TabsTrigger>}
           </TabsList>
           <TabsContent value="config">
             <form
@@ -276,11 +287,11 @@ export function ConnectionDrawer({
               <McpToolsPanel tools={tools} enabled={draft.enabledTools} readOnly={readOnly} onToggle={(name) => setDraft((d) => toggleTool(d, name))} />
             </TabsContent>
           )}
-          {resource && (
+          {history && (
             <TabsContent value="history">
               <HistoryPanel
                 kind={kind}
-                resource={resource}
+                resource={history}
                 canRollback={!readOnly}
                 blockedReason={dirty ? "有未保存的更改：先保存或放弃，再回滚。" : null}
                 onRolledBack={async (updated) => {

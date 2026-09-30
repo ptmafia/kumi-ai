@@ -3079,3 +3079,29 @@ test("同一 harness 的第二次运行里，工具事件归属到第二次运�
     await chat.close();
   }
 });
+
+test("运行之间 Agent 改绑技能，第二次运行前 harness resources 跟着更新", async () => {
+  const chat = await startRecordingChatServer("text");
+  try {
+    const provider = await makeProvider(chat.base + "/v1");
+    const agent = await makeAgent(provider.id);
+    const sessionId = await makeSession(agent.id, "resources-refresh");
+    const r1 = await runWithHarness(ctx, agent.id, sessionId, "第一次");
+    await whenRunSettles(r1.runId);
+    const h = peekHarness(workspaceId, sessionId)!.harness;
+    assert.deepEqual((await h.getResources(BACKGROUND_CONTEXT)).skills ?? [], []);
+    const skill = await importSkillForWiring(
+      ctx,
+      "late-skill.zip",
+      zipSyncForWiring({ "late-skill/SKILL.md": strToU8ForWiring("---\nname: late-skill\ndescription: 后来绑定的技能\n---\n正文\n") }),
+    );
+    await updateResource(ctx, agent.id, agent.name, { ...agent.data, skillIds: [skill.id], promptTemplates: [{ name: "t1", content: "模板 $1" }] });
+    const r2 = await runWithHarness(ctx, agent.id, sessionId, "第二次");
+    await whenRunSettles(r2.runId);
+    const res = await h.getResources(BACKGROUND_CONTEXT);
+    assert.deepEqual(res.skills?.map((s) => s.name), ["late-skill"]);
+    assert.deepEqual(res.promptTemplates?.map((t) => t.name), ["t1"]);
+  } finally {
+    await chat.close();
+  }
+});

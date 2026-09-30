@@ -52,6 +52,7 @@ import { decideApproval } from "./approval";
 import { subscribeLaneEvents } from "./events";
 import { registerRun, runContext } from "./run-context";
 import { acquireHarness, closeSessionHarness } from "./registry";
+import { skillResourcesFor, promptTemplatesFor } from "./skills-resources";
 import { openSessionStore } from "./sessions";
 import {
   awaitInflightSettle,
@@ -561,6 +562,11 @@ async function driveStudioRun(
       releaseHarness = acquired.release;
       const harness = acquired.entry.harness;
       await harness.setTools(tools, BACKGROUND_CONTEXT);
+      // 与 setTools 同一节奏刷新 resources：技能绑定与提示词模板都可能在两次运行之间变化。
+      await harness.setResources(
+        { skills: await skillResourcesFor(ctx, tc.skills), promptTemplates: promptTemplatesFor(cfg) },
+        BACKGROUND_CONTEXT,
+      );
       const lane = await harness.lane("main", BACKGROUND_CONTEXT);
       // 前置项 3：StudioToolContext.lane 必须接到真实顶层 lane，否则 call_agent
       // 的用量上卷会静默变成空操作——父运行的 token 统计悄悄少算，不报错。

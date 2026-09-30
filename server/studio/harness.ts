@@ -55,6 +55,7 @@ import { createApprovalHook, type ApprovalPolicy, type ApprovalRunInfo } from ".
 import { runOf, runIdOf } from "./run-context";
 import { toolNeedsApproval } from "./tools";
 import { createPayloadHook, createTurnGuard } from "./generation";
+import { skillResourcesFor, promptTemplatesFor } from "./skills-resources";
 import {
   modelFor,
   streamOptionsFor,
@@ -64,7 +65,7 @@ import {
 } from "../runtime";
 import { demoStream } from "../demo";
 import { resource, fail, type Context } from "../store";
-import type { AgentConfig, Resource } from "../../shared/types";
+import type { AgentConfig, Resource, SkillConfig } from "../../shared/types";
 
 /** studio-demo provider/model 的固定 id，与 server/runtime.ts:1104-1120 里旧运行时
  * 兜底 demo 模型的字段完全一致（id/name/api/provider/baseUrl/reasoning/input/cost/
@@ -415,6 +416,12 @@ export async function createHarness(
               .map((m) => ({ name: m.name, content: m.data.content }))
           : [];
         return buildSystemPrompt(a.data, sk, mem);
+      },
+      // 技能与提示词模板走 harness 原生 resources：lane.skill(name) / promptFromTemplate(name)
+      // 按这里查找（server/studio/skills-resources.ts）。每次运行 wiring 会 setResources 刷新。
+      resources: {
+        skills: await skillResourcesFor(ctx, skills as Resource<SkillConfig>[]),
+        promptTemplates: promptTemplatesFor(cfg),
       },
       streamOptions,
       thinkingLevel,

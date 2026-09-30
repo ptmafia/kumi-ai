@@ -11,7 +11,6 @@
 // 目录暴露成真实文件系统，模型读全文走 load_skill / read_skill_file 两个工具
 // （Phase 9 接入沙箱 ExecutionEnv 后，filePath 会换成沙箱里的真实路径）。
 import type { PromptTemplate, Skill } from "@earendil-works/pi-agent-core";
-import { skillFile } from "../skills";
 import type { Context } from "../store";
 import type { AgentConfig, Resource, SkillConfig } from "../../shared/types";
 
@@ -35,15 +34,12 @@ export function skillMetadata(skill: Resource<SkillConfig>): Skill {
 
 /** 带正文的 Skill：供 harness resources 用（lane.skill() 会把 content 注入为用户消息）。 */
 export async function skillResourcesFor(
-  ctx: Context,
+  _ctx: Context,
   skills: Resource<SkillConfig>[],
 ): Promise<Skill[]> {
-  const out: Skill[] = [];
-  for (const s of skills) {
-    const content = (await skillFile(ctx, s.id, "SKILL.md")).bytes.toString("utf8");
-    out.push({ ...skillMetadata(s), content });
-  }
-  return out;
+  // 正文直接取资源里的 body（importSkill 解包时已存好），不再读磁盘：技能资源本身就是
+  // 权威来源，也让只有元数据没有文件的测试夹具能用。
+  return skills.map((s) => ({ ...skillMetadata(s), content: s.data.body ?? "" }));
 }
 
 export function promptTemplatesFor(cfg: Partial<AgentConfig> | undefined): PromptTemplate[] {

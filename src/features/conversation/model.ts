@@ -39,6 +39,16 @@ export type BuildInput = {
 };
 
 const SKIP_ARG_KEYS = new Set(["content", "draftId", "more"]);
+
+/** harness 把显式调用的技能正文（formatSkillInvocation）写成用户消息；转录里显示成 `/名字 补充要求`，
+ * 而不是几千字的 SKILL.md 全文（评审 I6）。 */
+const SKILL_INVOCATION = /^<skill name="([^"]+)"[^>]*>[\s\S]*?<\/skill>\s*(?:\n\n([\s\S]*))?$/;
+export function displayUserText(text: string): string {
+  const m = SKILL_INVOCATION.exec(text);
+  if (!m) return text;
+  const rest = (m[2] ?? "").trim();
+  return rest ? `/${m[1]} ${rest}` : `/${m[1]}`;
+}
 /** harness 中止运行时补写的 toolResult 文本（fix F6）：这类"失败"其实是被取消，不算 error。 */
 const CANCELLED_TEXT = "Tool execution was cancelled before completion.";
 
@@ -145,7 +155,7 @@ export function buildTurns(input: BuildInput): Turn[] {
     if (m.role === "user") {
       turns.push({
         id: m.id,
-        user: { id: m.id, text: m.content || textOf(m), createdAt: m.createdAt, ...(m.siblings ? { siblings: m.siblings } : {}), ...(m.label ? { label: m.label } : {}) },
+        user: { id: m.id, text: displayUserText(m.content || textOf(m)), createdAt: m.createdAt, ...(m.siblings ? { siblings: m.siblings } : {}), ...(m.label ? { label: m.label } : {}) },
         items: [],
         running: false,
       });
@@ -267,7 +277,8 @@ export function buildTurns(input: BuildInput): Turn[] {
   for (const sub of input.subRuns ?? []) {
     const meta = sub.parentToolCallId ? stepById.get(sub.parentToolCallId) : undefined;
     if (!meta || meta.step.children.length) continue;
-    const childTurns = buildTurns({ messages: sub.messages, running: false, partial: "", tools: {}, approvals: [], notices: [], error: null, label });
+    // 递归时带上 subRuns：孙级子 Agent 的步骤也能挂回去（评审 M9）
+    const childTurns = buildTurns({ messages: sub.messages, running: false, partial: "", tools: {}, approvals: [], notices: [], error: null, label, subRuns: input.subRuns });
     meta.step.children = childTurns.flatMap((t) => t.items.flatMap((i) => (i.type === "steps" ? i.steps : [])));
   }
 

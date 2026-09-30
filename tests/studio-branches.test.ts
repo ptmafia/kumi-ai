@@ -187,3 +187,45 @@ test("含子 Agent 的会话：子 lane 的条目标为 sub、不算主分支根
     await new Promise<void>((r) => chat.server.close(() => r()));
   }
 });
+
+// ---- 第二部分终审修复 I1：重发失败不能先动树 ----
+test("I1：会话已归档时 resendFrom 返回 409，主转录与兄弟数都不变", async () => {
+  const chat = await chatServer();
+  try {
+    const agent = await makeAgent((await makeProvider(chat.base)).id);
+    const sessionId = await makeSession(agent.id);
+    await run(agent.id, sessionId, "第一问");
+    await run(agent.id, sessionId, "第二问");
+    const { updateRows } = await import("./helpers/db.ts");
+    await updateRows("sessions", { id: sessionId }, { archived: true });
+    const before = await sessionTree(ctx, sessionId);
+    const u2 = before.nodes.find((n) => n.role === "user" && n.preview === "第二问")!;
+    await assert.rejects(() => resendFrom(ctx, sessionId, u2.id, "改"), (e: any) => e.status === 409);
+    assert.deepEqual(await texts(sessionId), ["第一问", "回复1", "第二问", "回复2"], "失败的重发不能让最后一轮消失");
+    const after = await sessionTree(ctx, sessionId);
+    assert.equal(after.tipId, before.tipId);
+    assert.equal(after.siblings[u2.id].total, 1);
+  } finally {
+    await chat.close();
+  }
+});
+
+test("I1：模型连接没有 API Key 时 resendFrom 返回 400，树不变", async () => {
+  const chat = await chatServer();
+  try {
+    const keyed = await makeProvider(chat.base);
+    const agent = await makeAgent(keyed.id);
+    const sessionId = await makeSession(agent.id);
+    await run(agent.id, sessionId, "第一问");
+    const noKey = await addResource(ctx, "provider", "无密钥", { protocol: "openai", baseUrl: chat.base + "/v1", model: "m", contextWindow: 16000, inputCost: 0, outputCost: 0, cacheRetention: "short", supportsReasoning: false, supportsImages: false, maxRetries: 0 });
+    const { updateResource } = await import("../server/store");
+    await updateResource(ctx, agent.id, agent.name, { ...(agent.data as AgentConfig), providerId: noKey.id });
+    const before = await sessionTree(ctx, sessionId);
+    const u1 = before.nodes.find((n) => n.role === "user")!;
+    await assert.rejects(() => resendFrom(ctx, sessionId, u1.id), (e: any) => e.status === 400);
+    assert.deepEqual(await texts(sessionId), ["第一问", "回复1"]);
+    assert.equal((await sessionTree(ctx, sessionId)).tipId, before.tipId);
+  } finally {
+    await chat.close();
+  }
+});

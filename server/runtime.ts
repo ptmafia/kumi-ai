@@ -275,6 +275,7 @@ export function buildSystemPrompt(
   cfg: AgentConfig,
   skills: Resource[],
   memories: { name: string; content: string }[],
+  subAgents: { name: string; description: string }[] = [],
 ): string {
   return (
     cfg.prompt +
@@ -288,7 +289,14 @@ export function buildSystemPrompt(
         SKILL_LOAD_HINT +
         "\n"
       : "") +
-    (memories.length ? memorySection(memories) : "")
+    (memories.length ? memorySection(memories) : "") +
+    // 可委派的子 Agent 名单按"这次运行的 Agent"注入（第二部分评审 I3）：harness 里的 call_agent
+    // 工具是父子共用的一份，描述不能再写死某个 Agent 的名单。
+    (subAgents.length
+      ? "\n## 可委派的子 Agent\n" +
+        subAgents.map((a) => `- ${a.name}${a.description ? "：" + a.description : ""}`).join("\n") +
+        "\n需要时用 call_agent(name, input) 把子任务交给其中一个，并拿回它的答复。\n"
+      : "")
   );
 }
 export const OPENROUTER_BASE_URL = () =>

@@ -17,7 +17,7 @@ import { decideApproval, needsTitleRefresh, openConversation, retryInputFor, sen
 import { buildTurns, lastSettledRun, stepArtifactIds } from "./model";
 import { takeOutbox } from "./outbox";
 import { sessionTitle } from "./stats";
-import { commandRequest, commandsFor } from "./slash";
+import { commandRequest, commandsFor, looksLikeCommand } from "./slash";
 import type { ApprovalView, ConversationArtifacts, TranscriptData } from "./Transcript";
 import type { PendingApproval } from "./types";
 import { useRunStream, type SessionDetail } from "./useRunStream";
@@ -195,6 +195,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     turns,
     agent,
     canEdit,
+    archived: !!session?.archived,
     running: live.running,
     busy,
     artifacts,
@@ -206,7 +207,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     // 分支操作（spec Phase 5）：重新生成 = 原文重发；编辑重发 = 把原文放进输入框、发送时走 resend；
     // 切换分支 = navigate 到目标叶子后重新拉取；标签用浏览器的 prompt 收一行文本。
     onRegenerate: (t) => {
-      if (!t.user) return;
+      if (!t.user || sending) return;
       setSending(true);
       void resend(t.user.id, undefined, t.user.text)
         .then((r) => {
@@ -259,7 +260,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
       const cmd = commandRequest(text, commands);
       if (!cmd) {
         // 以 / 开头却不是任何命令：按普通消息发出去会让模型看到一串莫名其妙的斜杠文本，先提醒
-        if (text.startsWith("/") && commands.length) {
+        if (looksLikeCommand(text) && commands.length) {
           toast.error("没有这个模板或技能：" + text.split(/\s/)[0]);
           return;
         }

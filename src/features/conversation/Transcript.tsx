@@ -49,6 +49,8 @@ export type TranscriptData = {
   onRetry?: () => void;
   /** 事件连接中断后重新连接 */
   onReconnect: () => void;
+  /** 已归档的会话不能发起运行，也就不显示分支操作（评审 I1） */
+  archived?: boolean;
   /** 分支操作（spec Phase 5）。undefined：不显示对应控件（查看者、调试窄栏） */
   onRegenerate?: (turn: Turn) => void;
   onEditResend?: (turn: Turn) => void;
@@ -87,7 +89,7 @@ export function Transcript(p: TranscriptProps) {
     />
   );
 
-  const branchOps = canEdit && !p.running;
+  const branchOps = canEdit && !p.running && !p.archived;
   const renderTurn = (t: Turn) => (
     <section key={t.id} className="flex flex-col gap-3">
       {t.user && (

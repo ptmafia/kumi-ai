@@ -310,10 +310,11 @@ export const agentSchema = z.object({
       z.object({
         name: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,39}$/, "模板名只能用小写字母、数字、- 和 _，不超过 40 个字符"),
         description: z.string().max(200).optional(),
-        content: z.string().min(1).max(4000),
+        content: z.string().max(4000).refine((v) => v.trim().length > 0, "模板正文不能为空"),
       }),
     )
     .max(20)
+    .refine((list) => new Set(list.map((t) => t.name)).size === list.length, "模板名不能重复")
     .default([]),
   status: z.enum(["draft", "ready"]).default("draft"),
 });

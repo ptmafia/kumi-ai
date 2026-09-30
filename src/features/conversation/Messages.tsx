@@ -25,7 +25,8 @@ export type UserMessageProps = {
 };
 
 export function UserMessage({ text, createdAt, siblings, label, onSwitch, onEdit, onLabel }: UserMessageProps) {
-  const many = !!siblings && siblings.total > 1;
+  // 没有 onSwitch（查看者、归档、运行中）时不显示切换器：点了没反应比不显示更糟（评审 M5）
+  const many = !!siblings && siblings.total > 1 && !!onSwitch;
   const go = (delta: number) => {
     if (!siblings || !onSwitch) return;
     const next = (siblings.index + delta + siblings.total) % siblings.total;

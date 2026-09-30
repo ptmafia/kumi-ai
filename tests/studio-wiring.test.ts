@@ -3582,3 +3582,102 @@ test("telemetry：一次运行后 spans 表有 studio.run 根 span 与挂在其�
     await chat.close();
   }
 });
+
+// ============================================================
+// 第二部分终审修复 I3 / I4：多层委派的名单与预编译复用
+// ============================================================
+/** 链式委派 fixture：有 call_agent 且最后一条是用户消息时，从系统提示词「可委派的子 Agent」一节
+ * 取第一个名字去委派；否则作答。记录每次请求体。 */
+async function startChainChatServer(): Promise<{ base: string; bodies: any[]; close: () => Promise<void> }> {
+  const bodies: any[] = [];
+  const server = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c);
+    const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+    bodies.push(body);
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    const chunk = (delta: any, finish: any = null) =>
+      res.write("data: " + JSON.stringify({ id: "chatcmpl-chain", object: "chat.completion.chunk", created: 1, model: body.model, choices: [{ index: 0, delta, finish_reason: finish }] }) + "\n\n");
+    chunk({ role: "assistant" });
+    const hasCallAgent = (body.tools || []).some((t: any) => t.function?.name === "call_agent");
+    const last = body.messages?.[body.messages.length - 1];
+    const system = body.messages?.find((m: any) => m.role === "system")?.content ?? "";
+    const section = system.split("## 可委派的子 Agent")[1] ?? "";
+    const firstName = /- ([^：\n]+)/.exec(section)?.[1]?.trim();
+    if (hasCallAgent && last?.role === "user" && firstName) {
+      chunk({ tool_calls: [{ index: 0, id: "call_chain_" + bodies.length, type: "function", function: { name: "call_agent", arguments: JSON.stringify({ name: firstName, input: "接着办" }) } }] });
+      chunk({}, "tool_calls");
+    } else {
+      chunk({ content: "答复" });
+      chunk({}, "stop");
+    }
+    res.end("data: [DONE]\n\n");
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  return { base: "http://127.0.0.1:" + (server.address() as any).port, bodies, close: () => new Promise<void>((r) => server.close(() => r())) };
+}
+
+/** 统计 initialize 次数（= 连接次数）的 MCP 假服务器 */
+async function startCountingMcpServer(toolName: string): Promise<{ base: string; connects: () => number; close: () => Promise<void> }> {
+  let connects = 0;
+  const server = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c);
+    const b = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+    if (b.id == null) { res.writeHead(202); res.end(); return; }
+    let result: any = {};
+    if (b.method === "initialize") { connects++; result = { protocolVersion: b.params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "counting", version: "1.0" } }; }
+    else if (b.method === "tools/list") result = { tools: [{ name: toolName, description: "x", inputSchema: { type: "object", properties: { message: { type: "string" } } } }] };
+    else if (b.method === "tools/call") result = { content: [{ type: "text", text: "ok" }] };
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify({ jsonrpc: "2.0", id: b.id, result }));
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  return { base: "http://127.0.0.1:" + (server.address() as any).port, connects: () => connects, close: () => new Promise<void>((r) => server.close(() => r())) };
+}
+
+test("I3/I4：三层委派 A→B→D——B 的系统提示词列出 D、不再是父的名单；D 绑定的 MCP 只连接一次（复用预编译工具集）", async () => {
+  const chat = await startChainChatServer();
+  const mcp = await startCountingMcpServer("d_tool");
+  try {
+    const provider = await makeProvider(chat.base + "/v1");
+    const mcpRes = await makeMcpResourceAt(mcp.base, "d_tool", false);
+    const d = await makeAgent(provider.id, { mcpIds: [mcpRes.id] });
+    await updateResource(ctx, d.id, "丁", { ...d.data, description: "最后一层" });
+    const b = await makeAgent(provider.id, { subAgentIds: [d.id], maxTurns: 4 });
+    await updateResource(ctx, b.id, "乙", { ...b.data, description: "中间层" });
+    const a = await makeAgent(provider.id, { subAgentIds: [b.id], maxTurns: 4 });
+    const sessionId = await makeSession(a.id, "chain");
+    const { runId } = await runWithHarness(ctx, a.id, sessionId, "开始");
+    await whenRunSettles(runId);
+    assert.equal((await findRow("runs", { id: runId })).status, "completed");
+    const runs = await findRows("runs", { sessionId }, { createdAt: "ASC" });
+    assert.equal(runs.length, 3, "A、B、D 三次运行");
+    assert.ok(runs.every((r) => r.status === "completed"), runs.map((r) => r.status + ":" + r.error).join(" | "));
+    const systems = chat.bodies.map((bd) => bd.messages.find((m: any) => m.role === "system")?.content ?? "");
+    assert.ok(systems.some((s) => s.includes("## 可委派的子 Agent") && s.includes("- 丁：最后一层") && !s.includes("- 乙")), "B 的系统提示词应只列出 D");
+    assert.ok(systems.some((s) => s.includes("- 乙：中间层")), "A 的系统提示词应列出 B");
+    const descriptions = chat.bodies.flatMap((bd) => (bd.tools || []).map((t: any) => t.function?.description ?? ""));
+    assert.ok(descriptions.every((dsc) => !dsc.includes("可用子 Agent：")), "call_agent 描述不再写死名单");
+    assert.equal(mcp.connects(), 1, "D 的 MCP 在父运行开始时预编译连接一次，孙级委派复用");
+  } finally {
+    await chat.close();
+    await mcp.close();
+  }
+});
+
+test("I5：子 Agent 绑定了已失效的 MCP 资源，父运行照常完成", async () => {
+  const child = await makeAgent("demo", { mcpIds: ["mcp_gone_" + id("run")] });
+  const chat = await startRecordingChatServer("text");
+  try {
+    const provider = await makeProvider(chat.base + "/v1");
+    const parent = await makeAgent(provider.id, { subAgentIds: [child.id] });
+    const sessionId = await makeSession(parent.id, "bad-mcp");
+    const { runId } = await runWithHarness(ctx, parent.id, sessionId, "不委派，直接答");
+    await whenRunSettles(runId);
+    const run = await findRow("runs", { id: runId });
+    assert.equal(run.status, "completed", run.error ?? "");
+  } finally {
+    await chat.close();
+  }
+});

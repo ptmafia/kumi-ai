@@ -1131,7 +1131,7 @@ test("compileTools 在无子 Agent 绑定时不产出 call_agent", async () => {
   assert.equal(tools.find((t) => t.name === "call_agent"), undefined);
 });
 
-test("绑定子 Agent 后产出 call_agent，列出子 Agent 名称，且标记为不需要审批", async () => {
+test("绑定子 Agent 后产出 call_agent，描述指向系统提示词的子 Agent 名单，且标记为不需要审批", async () => {
   const child = await makeAgent();
   const parent = await makeAgent({ subAgentIds: [child.id] });
   const tc: StudioToolContext = {
@@ -1143,7 +1143,9 @@ test("绑定子 Agent 后产出 call_agent，列出子 Agent 名称，且标记�
   const tools = await compileTools(tc);
   const callAgent = tools.find((t) => t.name === "call_agent");
   assert.ok(callAgent, "绑定了子 Agent 后应该产出 call_agent 工具");
-  assert.match(callAgent!.description, new RegExp(child.name));
+  // 评审 I3：描述不再写死某个 Agent 的名单（工具对象父子共用），名单在系统提示词里
+  assert.match(callAgent!.description, /可委派的子 Agent/);
+  assert.doesNotMatch(callAgent!.description, new RegExp(child.name));
   assert.equal(
     (await toolNeedsApproval(tc, "call_agent")),
     false,

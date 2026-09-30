@@ -56,9 +56,15 @@ export function matchCommands(draft: string, commands: SlashCommand[]): SlashCom
   const typed = p.name.toLowerCase();
   const exact = commands.filter((c) => c.name.toLowerCase() === typed);
   if (/\s/.test(draft)) return exact;
-  return exact.length && exact.length === commands.filter((c) => c.name.toLowerCase().startsWith(typed)).length
-    ? exact
-    : commands.filter((c) => c.name.toLowerCase().startsWith(typed));
+  // 精确项排最前（评审 M1）：默认高亮第 0 项，/foo 不能选中 foobar
+  const prefix = commands.filter((c) => c.name.toLowerCase().startsWith(typed) && c.name.toLowerCase() !== typed);
+  return [...exact, ...prefix];
+}
+
+/** 草稿是否长得像一条命令：`/名字`（小写字母数字 - _），后面是空白或结尾。`/usr/bin`、`//x` 都不算，
+ * 照普通消息发（评审 I7）。 */
+export function looksLikeCommand(draft: string): boolean {
+  return /^\/[a-z0-9][a-z0-9_-]*(?:\s|$)/i.test(draft);
 }
 
 /** Agent 当前可用的命令：模板来自配置，技能来自已绑定的技能资源（已删除的技能自然不出现）。 */

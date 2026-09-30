@@ -34,3 +34,21 @@ test("commandsFor：模板来自 Agent 配置，技能来自已绑定的技能�
   ]);
   assert.deepEqual(commandsFor(undefined, resources), []);
 });
+
+test("I7：looksLikeCommand 只认「/名字」形态——路径、带斜杠的词不算命令，可以当普通消息发", async () => {
+  const { looksLikeCommand } = await import("../src/features/conversation/slash.ts");
+  assert.equal(looksLikeCommand("/weekly 市场部"), true);
+  assert.equal(looksLikeCommand("/weekly"), true);
+  assert.equal(looksLikeCommand("/usr/bin 缺失"), false);
+  assert.equal(looksLikeCommand("/etc/hosts 怎么改"), false);
+  assert.equal(looksLikeCommand("//literal"), false);
+  assert.equal(looksLikeCommand("普通消息"), false);
+});
+
+test("M1：matchCommands 精确匹配的命令排在最前面（/foo 不会选中 foobar）", () => {
+  const cmds: SlashCommand[] = [
+    { kind: "template", name: "foobar", description: "" },
+    { kind: "skill", name: "foo", description: "" },
+  ];
+  assert.deepEqual(matchCommands("/foo", cmds).map((c) => c.name), ["foo", "foobar"]);
+});

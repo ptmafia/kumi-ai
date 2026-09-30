@@ -437,8 +437,17 @@ export async function createHarness(
             console.warn("[harness] 记忆读取失败，本轮不注入记忆：" + (e instanceof Error ? e.message : String(e)));
           }
         }
+        const subs: { name: string; description: string }[] = [];
+        for (const aid of a.data.subAgentIds || []) {
+          try {
+            const child = (await resource(c, aid, "agent")) as Resource<AgentConfig>;
+            subs.push({ name: child.name, description: child.data.description ?? "" });
+          } catch {
+            /* 失效绑定跳过 */
+          }
+        }
         try {
-          return buildSystemPrompt(a.data, sk, mem);
+          return buildSystemPrompt(a.data, sk, mem, subs);
         } catch (e) {
           console.warn("[harness] 系统提示词拼接失败，退回纯指令：" + (e instanceof Error ? e.message : String(e)));
           return a.data.prompt;

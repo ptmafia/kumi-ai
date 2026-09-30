@@ -283,8 +283,14 @@ export async function compileSubToolsetFor(
       /* 失效的技能绑定跳过 */
     }
   }
-  for (const mid of agent.data.mcpIds || [])
-    tc.mcpServers.push((await resource(rootTc.ctx, mid, "mcp")) as Resource<McpConfig>);
+  for (const mid of agent.data.mcpIds || []) {
+    try {
+      tc.mcpServers.push((await resource(rootTc.ctx, mid, "mcp")) as Resource<McpConfig>);
+    } catch (e) {
+      // 子 Agent 的失效 MCP 绑定不让父运行整体失败（评审 I5）
+      console.warn(`[toolsets] 子 Agent「${agent.name}」的 MCP ${mid} 不可用，跳过：` + (e instanceof Error ? e.message : String(e)));
+    }
+  }
   const tools = await compileAllTools(tc);
   return { agent, tc, tools };
 }
@@ -1141,9 +1147,10 @@ export async function compileTools(
     > = {
       name: "call_agent",
       label: "调用子 Agent",
+      // 描述不写具体名单：这份工具对象被父与所有子 Agent 共用（toolsets.ts 按名去重），名单
+      // 按"这次运行的 Agent"写在系统提示词的「可委派的子 Agent」一节（评审 I3）。
       description:
-        "把一个子任务交给指定的子 Agent 处理，并拿回它的最终答复。可用子 Agent：" +
-        subAgents.map((a) => a.name).join("、"),
+        "把一个子任务交给指定的子 Agent 处理，并拿回它的最终答复。可委派的子 Agent 名单见系统提示词「可委派的子 Agent」一节；name 必须是其中之一。",
       parameters: callAgentParams,
       executionMode: "sequential",
       async execute(
@@ -1237,6 +1244,10 @@ export async function compileTools(
             sessionId: parentSessionId,
             depth: toolContext.depth + 1,
             chain: [...toolContext.chain, target.id],
+            // 每次委派各自的"已加载技能"状态（评审 M11）；labels / approvalPolicy 是编译期常量可共享
+            activated: new Map(),
+            // 孙级委派复用父运行开始时预编译的工具集，不再就地重编、重连 MCP（评审 I4）
+            subToolsets: toolContext.subToolsets,
           };
           // 父会话的 harness 来自注册表：父运行正持有引用时复用同一实例（refs+1）；直接
           // 驱动的调用方没有登记过，就按子 Agent 的工具集 build 一个（strict 模式）。
@@ -1285,7 +1296,6 @@ export async function compileTools(
           // 上下文会继承父会话的全部历史，包括那条还没有结果的 call_agent 工具调用（悬空的
           // tool_use 会被 provider 拒绝），也会让子 Agent 看到不属于它的对话。子运行的条目仍在
           // 同一个会话文件里，会话树读取时按 lane 归属区分（Phase 5 的 branches.ts）。
-          const parentTip: string | null = null;
           const lane = await harness.lane(laneName, { createAt: null }, context);
           childTc.lane = lane;
           await lane.setActiveTools(sub.tools.map((t) => t.name), context);
@@ -1363,11 +1373,8 @@ export async function compileTools(
               }
             }
             // 子运行自己的条目：lane 分支从 tip 上溯到 parentTip 为止（不含父的历史）。
-            const own: any[] = [];
-            for (const e of await lane.findEntries({ order: "newestFirst" }, context)) {
-              if (e.id === parentTip) break;
-              own.push(e);
-            }
+            // 子 lane 从根建，分支上的条目全是这次子运行自己的
+            const own: any[] = await lane.findEntries({ order: "newestFirst" }, context);
             const lastAssistant = own.find(
               (e) => e.type === "message" && e.message?.role === "assistant",
             );

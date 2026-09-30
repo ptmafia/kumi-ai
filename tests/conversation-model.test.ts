@@ -402,3 +402,13 @@ test("buildTurns：用户消息上的 siblings 与 label 原样带进 Turn.user"
   assert.deepEqual(turns[0].user?.siblings, { index: 1, total: 2, targets: ["a", "b"] });
   assert.equal(turns[0].user?.label, "起点");
 });
+
+test("I6：显式调用技能落库的用户消息（<skill …> 全文）在转录里显示为 /名字 补充要求", () => {
+  const invocation = '<skill name="campaign-analysis" location="skills/campaign-analysis/SKILL.md">\nReferences are relative to skills/campaign-analysis.\n\n正文指令\n</skill>\n\n只看最近 7 天';
+  const messages: ChatMessage[] = [{ id: "u1", role: "user", content: invocation, data: { role: "user", content: invocation }, runId: "r1", createdAt: 1 }];
+  const turns = buildTurns({ messages, running: false, partial: "", tools: {}, approvals: [], notices: [], error: null, label: (n: string) => ({ kind: "tool", kindLabel: "工具", name: n }) } as any);
+  assert.equal(turns[0].user?.text, "/campaign-analysis 只看最近 7 天");
+  const bare = invocation.split("\n\n只看最近 7 天")[0];
+  const turns2 = buildTurns({ messages: [{ ...messages[0], content: bare, data: { role: "user", content: bare } }], running: false, partial: "", tools: {}, approvals: [], notices: [], error: null, label: (n: string) => ({ kind: "tool", kindLabel: "工具", name: n }) } as any);
+  assert.equal(turns2[0].user?.text, "/campaign-analysis");
+});

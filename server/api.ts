@@ -726,7 +726,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const hide = await workspaceRedactor(ctx.workspaceId);
         const redactMessages = (ms: any[]) => ms.map((m: any) => ({ ...m, content: hide(m.content), data: hide(m.data) }));
         // 分支信息（spec Phase 5）：主分支上每条用户消息的兄弟数与切换目标、条目标签。
-        const tree = await sessionTree(ctx, s.id);
+        // 只在 messages 表里的老会话（storagePath 为空）没有树可读；读树会顺手建出 JSONL 并写 storagePath，
+        // 一次 GET 不该有写副作用（评审 M7）
+        const tree = s.storagePath ? await sessionTree(ctx, s.id) : { tipId: null, nodes: [], siblings: {} };
         const labels = new Map(tree.nodes.filter((n) => n.label).map((n) => [n.id, n.label!] as const));
         const annotate = (ms: any[]) =>
           ms.map((m: any) => ({
@@ -819,6 +821,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             })
             .refine((v) => !(v.skill && v.template) && !(v.input && v.template), {
               message: "input / skill / template 只能选一种（skill 可以带 input 作为补充要求）",
+            })
+            .refine((v) => v.args === undefined || v.template !== undefined, {
+              message: "args 只能配合 template 使用",
             }),
           await json(req, 100000),
         );
@@ -828,15 +833,16 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             ? { kind: "skill", name: b.skill, ...(b.input ? { additionalInstructions: b.input } : {}) }
             : { kind: "prompt", text: b.input! };
         const summary = runRequestSummary(request);
+        const runId = await dispatchRun(ctx, s.agentId, s.id, request);
+        // 临时标题在运行**成功发起后**再写：预检 404/400 时不能把"新会话"改成 "/不存在的模板"（评审 M2）
         let provisional: string | null = null;
         if (s.name === "新会话") {
           provisional = summary.slice(0, 32);
           await repo(Sessions).update(
-            { id: s.id, workspaceId: ctx.workspaceId },
+            { id: s.id, workspaceId: ctx.workspaceId, name: "新会话" },
             { name: provisional },
           );
         }
-        const runId = await dispatchRun(ctx, s.agentId, s.id, request);
         // spec §15.2：运行已成功发起后，异步生成标题；不 await，失败只记日志
         if (provisional) void maybeGenerateTitle(ctx, s.id, s.agentId, summary, provisional);
         return send(res, { runId }, 201);

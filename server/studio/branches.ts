@@ -14,7 +14,7 @@
 import { BACKGROUND_CONTEXT, type Entry } from "@earendil-works/pi-agent-core";
 import { IsNull, Not } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { Runs } from "../db/entities.ts";
+import { Runs, Sessions } from "../db/entities.ts";
 import { ownSession, resource, requireEdit, fail, type Context } from "../store";
 import { openSessionStore } from "./sessions";
 import { acquireHarness } from "./registry";
@@ -179,14 +179,16 @@ export async function navigateSession(
     if (!node) fail(404, "目标条目不存在");
     if (node.lane === "sub") fail(400, "不能切换到子 Agent 的分支");
   }
-  return withMainLane(ctx, sessionId, s.agentId, async (lane) => {
-    const r = await lane.navigateTree(targetId, { summarize: false }, BACKGROUND_CONTEXT);
-    if (!r.ok) {
-      if (r.error._tag === "LaneBusy") fail(409, "会话上一次运行还没有收尾，请稍后再试");
-      fail(400, `切换分支失败：${r.error._tag}`);
-    }
-    return { tipId: await lane.getTipId(BACKGROUND_CONTEXT) };
-  });
+  return withSessionLock(ctx, sessionId, () =>
+    withMainLane(ctx, sessionId, s.agentId, async (lane) => {
+      const r = await lane.navigateTree(targetId, { summarize: false }, BACKGROUND_CONTEXT);
+      if (!r.ok) {
+        if (r.error._tag === "LaneBusy") fail(409, "会话上一次运行还没有收尾，请稍后再试");
+        fail(400, `切换分支失败：${r.error._tag}`);
+      }
+      return { tipId: await lane.getTipId(BACKGROUND_CONTEXT) };
+    }),
+  );
 }
 
 /**
@@ -210,15 +212,29 @@ export async function resendFrom(
   if (!node || node.lane !== "main") fail(400, "只能从当前分支上的用户消息重发");
   const input = (text ?? messageText((entry as any).message)).trim();
   if (!input) fail(400, "重发的内容不能为空");
-  await withMainLane(ctx, sessionId, s.agentId, async (lane) => {
-    const r = await lane.navigateTree(entry!.parentId, { summarize: false }, BACKGROUND_CONTEXT);
-    if (!r.ok) {
-      if (r.error._tag === "LaneBusy") fail(409, "会话上一次运行还没有收尾，请稍后再试");
-      fail(400, `切换分支失败：${r.error._tag}`);
-    }
+  // 导航放进运行请求里，由 driveStudioRun 在会话锁内、accept 之前执行：归档 / API Key /
+  // 并发等预检失败时树纹丝不动（第二部分评审 I1 / I2）。
+  const { runId } = await runWithHarness(ctx, s.agentId, sessionId, {
+    kind: "prompt",
+    text: input,
+    navigateTo: entry!.parentId,
   });
-  const { runId } = await runWithHarness(ctx, s.agentId, sessionId, input);
   return { runId };
+}
+
+/** 用 sessions.activeRun 做一次短暂的会话锁（与运行互斥）：拿不到就是正在运行 → 409。 */
+async function withSessionLock<T>(ctx: Context, sessionId: string, fn: () => Promise<T>): Promise<T> {
+  const lockId = "nav:" + Math.random().toString(36).slice(2);
+  const took = await repo(Sessions).update(
+    { id: sessionId, workspaceId: ctx.workspaceId, activeRun: IsNull() },
+    { activeRun: lockId },
+  );
+  if (!took.affected) fail(409, "会话正在运行，请先停止或等待它结束");
+  try {
+    return await fn();
+  } finally {
+    await repo(Sessions).update({ id: sessionId, activeRun: lockId }, { activeRun: null }).catch(() => undefined);
+  }
 }
 
 /** 给条目打标签（null 清除）。会话运行中 409。 */

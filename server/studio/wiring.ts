@@ -178,7 +178,10 @@ const harnessTopLevelRuns = new Set<string>();
  * 字符串入参等价于 prompt，兼容既有调用方。
  */
 export type RunRequest =
-  | { kind: "prompt"; text: string }
+  /** navigateTo（可选）：发起前先把主 lane 的 tip 移到这个条目（null = 起点）——编辑重发 /
+   *  重新生成用。放在运行请求里而不是单独的接口，是为了让导航发生在会话锁之内、accept 之前：
+   *  预检（归档 / API Key / 并发）失败时树不会被动过（第二部分评审 I1 / I2）。 */
+  | { kind: "prompt"; text: string; navigateTo?: string | null }
   | { kind: "skill"; name: string; additionalInstructions?: string }
   | { kind: "template"; name: string; args?: string[] };
 
@@ -770,7 +773,15 @@ async function driveStudioRun(
           { name: "studio.run", attributes: { runId, sessionId, agentId: agent.id, agentName: agent.name, kind: request.kind } },
         );
         const driveContext = runContext(runId, withTelemetryContext(rootSpan.span, BACKGROUND_CONTEXT));
-        const admission = await acceptPromptWithLaneBusyRecovery(
+        // 编辑重发 / 重新生成：在会话锁内、accept 之前把 tip 移到目标条目（评审 I1 / I2）。
+        let navigationFailed: string | null = null;
+        if (request.kind === "prompt" && request.navigateTo !== undefined) {
+          const nav = await lane.navigateTree(request.navigateTo, { summarize: false }, driveContext);
+          if (!nav.ok) navigationFailed = `切换分支失败：${nav.error._tag}`;
+        }
+        const admission = navigationFailed
+          ? ({ ok: false, error: { _tag: "NavigationFailed" } } as unknown as Awaited<ReturnType<AgentLane["accept"]>>)
+          : await acceptPromptWithLaneBusyRecovery(
           lane,
           runId,
           request,
@@ -795,11 +806,11 @@ async function driveStudioRun(
           // 任务要求"给用户一个能理解的失败，比给一个技术术语要好"。其它错误
           // tag（InvalidMessage/UnknownSkill/UnknownTemplate/Closed）维持原样，
           // 那些不是本任务要解决的问题，且信息量对排查更有用。
-          finalError =
-            admission.error._tag === "LaneBusy"
+          finalError = navigationFailed ??
+            (admission.error._tag === "LaneBusy"
               ? "这个会话上一次运行没有正常结束（可能是服务重启或进程异常退出），" +
                 "系统已尝试自动收尾但未成功。请稍后重试；如果反复出现，建议新建一个会话继续。"
-              : `运行接受失败：${admission.error._tag}`;
+              : `运行接受失败：${admission.error._tag}`);
         } else {
           // 限制 A 的 A-2：两条收尾路径（启动收尾、这里的懒收尾/兜底收尾）到这里都
           // 已经结束。把还没提示过的中断记录补发到这次运行上——前端只跟随当前运行
@@ -936,6 +947,16 @@ async function driveStudioRun(
   // 触发淘汰；这里按错误文案再淘汰一次，保证下一次运行拿到新实例。
   if (/harness.*fault|HarnessFault|HarnessClosed|invariant fault/i.test(finalError))
     await closeSessionHarness(ctx.workspaceId, sessionId).catch(() => undefined);
+  // 评审 M6：nextRun 队列在释放会话锁**之前**取出并取消——否则锁释放到接力之间的窗口里，
+  // 别人对这个会话的导航会在 SDK 内部触发一次"续跑"，把排着的消息消费掉。
+  let queuedNext: string[] = [];
+  if (mainLane) {
+    try {
+      queuedNext = await drainNextRunQueue(mainLane);
+    } catch (e) {
+      console.warn("[wiring] 读取 nextRun 队列失败：" + (e instanceof Error ? e.message : String(e)));
+    }
+  }
   const releaseSession = () =>
     repo(Sessions).update(
       { id: sessionId, activeRun: runId },
@@ -1021,17 +1042,10 @@ async function driveStudioRun(
   // （落定后仍留在持久化 inbox，只会被用户下一条消息悄悄捕获拼在前面），所以这里接力：
   // 会话锁已释放，取出所有 nextRun 项、从队列里取消、合成一条新输入发起新一轮。
   // 用户停止运行（cancelled）时只丢弃，不接力。
-  if (mainLane) {
-    try {
-      const queued = await drainNextRunQueue(mainLane);
-      if (queued.length && finalStatus !== "cancelled") {
-        void runWithHarness(ctx, agent.id, sessionId, queued.join("\n\n")).catch((e) =>
-          console.warn("[wiring] nextRun 接力发起失败：" + (e instanceof Error ? e.message : String(e))),
-        );
-      }
-    } catch (e) {
-      console.warn("[wiring] 读取 nextRun 队列失败：" + (e instanceof Error ? e.message : String(e)));
-    }
+  if (queuedNext.length && finalStatus !== "cancelled") {
+    void runWithHarness(ctx, agent.id, sessionId, queuedNext.join("\n\n")).catch((e) =>
+      console.warn("[wiring] nextRun 接力发起失败：" + (e instanceof Error ? e.message : String(e))),
+    );
   }
 }
 

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { createServer, type Server } from "node:http";
 import {
-  setupTestDb, teardownTestDb, seedWorkspace, insertRow, findRow, findRows, deleteRows,
+  setupTestDb, teardownTestDb, seedWorkspace, insertRow, findRow, findRows, deleteRows, updateRows,
   actionsOfRun, eventsOfRun, lastEventOfType,
 } from "./helpers/db.ts";
 
@@ -21,6 +21,7 @@ const {
   computeActionId,
   decideApproval,
   onApprovalRequired,
+  _setApprovalPollMsForTests,
 } = await import("../server/studio/approval");
 const { compileTools, toolNeedsApproval } = await import(
   "../server/studio/tools"
@@ -890,4 +891,66 @@ test("按 runId 解析不到运行上下文时一律 block，不会静默放行"
   );
   assert.ok(r?.block, "找不到运行上下文必须拒绝");
   assert.match(r!.block!.reason, /运行上下文/);
+});
+
+// ============================================================
+// 第三部分 Task 12：审批跨实例——决策可能由另一个实例写库，本进程没有 resolver 被唤醒，
+// 钩子必须靠轮询 actions 行落定。
+// ============================================================
+
+test("跨实例：另一实例直接把 actions 行改成 approved，本进程钩子在轮询中放行", { timeout: 5000 }, async () => {
+  _setApprovalPollMsForTests(30);
+  const runId = id("run");
+  await makeRun(runId);
+  const agent = await makeAgent({ approvalTimeoutSeconds: 4 });
+  try {
+    const pending = hookWith(ctx, agent).handler(
+      { lane: "main", runId, toolCallId: "tc_x1", toolName: "x_tool", args: { a: 1 } },
+      chordContext,
+    );
+    const row = await waitForAwaitingApproval(runId);
+    // 模拟另一个实例的 decideApproval：只写库，本进程的 pending 一无所知
+    await updateRows("actions", { id: row.id }, { status: "approved", decidedBy: "u_other_instance", reason: "跨实例批准", updatedAt: now() });
+    const started = Date.now();
+    const r = await pending;
+    assert.ok(Date.now() - started < 2000, "应在轮询周期内放行");
+    assert.equal(r?.block, undefined, "已批准应放行：" + JSON.stringify(r));
+    assert.equal((await findRow("runs", { id: runId })).status, "running");
+  } finally {
+    _setApprovalPollMsForTests(undefined);
+  }
+});
+
+test("跨实例：另一实例把行改成 rejected，本进程钩子在轮询中以该理由 block", { timeout: 5000 }, async () => {
+  _setApprovalPollMsForTests(30);
+  const runId = id("run");
+  await makeRun(runId);
+  const agent = await makeAgent({ approvalTimeoutSeconds: 4 });
+  try {
+    const pending = hookWith(ctx, agent).handler(
+      { lane: "main", runId, toolCallId: "tc_x2", toolName: "x_tool", args: { a: 2 } },
+      chordContext,
+    );
+    const row = await waitForAwaitingApproval(runId);
+    await updateRows("actions", { id: row.id }, { status: "rejected", decidedBy: "u_other_instance", reason: "别处拒绝", updatedAt: now() });
+    const r = await pending;
+    assert.equal(r?.block?.reason, "别处拒绝");
+  } finally {
+    _setApprovalPollMsForTests(undefined);
+  }
+});
+
+test("decideApproval：本进程没有 resolver 时只写库并发 approval_decided，状态保持 approved（不再改成 expired）", async () => {
+  const runId = id("run");
+  await makeRun(runId);
+  const aid = computeActionId(runId, "remote_tool", { z: 1 });
+  await insertRow("actions", {
+    id: aid, workspaceId, runId, toolCallId: "tc_remote", name: "remote_tool", args: "{}",
+    status: "awaiting_approval", result: null, createdAt: now(), updatedAt: now(),
+  });
+  const d = await decideApproval(ctx, aid, true, "远端实例在跑");
+  assert.equal(d.ok, true);
+  assert.equal(d.resumed, false);
+  assert.equal((await findRow("actions", { id: aid })).status, "approved");
+  assert.ok((await eventsOfRun(runId)).some((e) => e.type === "approval_decided"), "前端要靠这个事件移除待批卡片");
 });

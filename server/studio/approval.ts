@@ -285,14 +285,28 @@ export type ApprovalPolicy = (toolName: string) => boolean | Promise<boolean>;
  */
 export type ToolLabelFor = (toolName: string) => string;
 
-export function createApprovalHook(
-  ctx: Context,
-  agent: ResourceRecord<AgentConfig>,
-  needsApproval: ApprovalPolicy = () => true,
-  labelFor: ToolLabelFor = (toolName) => toolName,
-  retryGuard?: RetryGuard,
-): HookRegistration {
+/** 一次运行在审批钩子里需要的全部上下文。由 resolver 按 event.runId 提供——
+ * harness 现在按会话缓存、被多次运行与多条 lane 复用，钩子只注册一次，不能再闭包
+ * 捕获某一次运行的 ctx/agent（第一部分计划 Task 4）。 */
+export type ApprovalRunInfo = {
+  ctx: Context;
+  agent: ResourceRecord<AgentConfig>;
+  needsApproval: ApprovalPolicy;
+  labelFor: ToolLabelFor;
+  retryGuard?: RetryGuard;
+};
+export type ApprovalInfoResolver = (
+  runId: string,
+) => ApprovalRunInfo | undefined | Promise<ApprovalRunInfo | undefined>;
+
+export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistration {
   const handler: HookHandler<"before_tool"> = async (event) => {
+    const info = await resolve(event.runId);
+    // 解析不到就拒绝，不能放行：放行等于"没有运行上下文的工具调用不需要审批"，
+    // 这是安全默认值的反面。
+    if (!info)
+      return { block: { reason: "运行上下文缺失，工具调用已拒绝（runId=" + event.runId + "）" } };
+    const { ctx, agent, needsApproval, labelFor, retryGuard } = info;
     const name = event.toolName;
     // 限制 A 的 A-2：中断重试守卫排在"完全放行"之前。上一次运行执行这个非幂等
     // 工具时服务中断、结果未知，模型现在用同样的参数再调一次——不管这个工具本来

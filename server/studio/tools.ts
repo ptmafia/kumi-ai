@@ -70,6 +70,7 @@ import {
   cascadeLanes,
   cascadeParent,
 } from "./concurrency";
+import { registerRun } from "./run-context";
 import type { AgentConfig, Resource, SkillConfig } from "../../shared/types";
 
 /**
@@ -1203,6 +1204,7 @@ export async function compileTools(
           StudioToolContext["mcpConnections"]
         > = [];
         let unsubscribeChild: (() => void) | undefined;
+        let unregisterChild: (() => void) | undefined;
         try {
           const childToolContext: StudioToolContext = {
             ctx: toolContext.ctx,
@@ -1299,6 +1301,18 @@ export async function compileTools(
             // 中止。
             cascadeLanes.set(childRunId, lane);
             cascadeParent.set(childRunId, toolContext.runId);
+            // 运行注册表：子运行也要让 before_payload / turn_end 守卫 / 审批钩子按
+            // childRunId 反查到自己的 Agent 配置与 toolContext（server/studio/run-context.ts）。
+            unregisterChild = registerRun({
+              runId: childRunId,
+              ctx: toolContext.ctx,
+              agent: target,
+              tc: childToolContext,
+              lane,
+              sessionId: childSessionId,
+              parentRunId: toolContext.runId,
+              turns: 0,
+            });
 
             // 限制 C：子运行此前完全没人订阅事件——看不见它在做什么只是表象，
             // 更实际的后果是 tool_end 负责把 actions 行推进到终态，子运行里批准
@@ -1485,6 +1499,7 @@ export async function compileTools(
           // requestAbort（虽是无害的幂等调用，但仍是清理该做的事）。
           cascadeLanes.delete(childRunId);
           cascadeParent.delete(childRunId);
+          unregisterChild?.();
         }
       },
     };

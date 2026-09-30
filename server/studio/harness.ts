@@ -50,7 +50,9 @@ import {
 } from "@earendil-works/pi-ai";
 import { openSessionStore } from "./sessions";
 import { createStudioModels } from "./models";
-import { createApprovalHook, type ApprovalPolicy, type ToolLabelFor } from "./approval";
+import { createApprovalHook, type ApprovalPolicy, type ApprovalRunInfo } from "./approval";
+import { runOf } from "./run-context";
+import { toolNeedsApproval } from "./tools";
 import { createPayloadHook, createTurnGuard } from "./generation";
 import {
   modelFor,
@@ -217,6 +219,23 @@ function resolveAgentModel(
  * Task 3 的 createStudioModels 并按本 agent 的配置覆盖 maxTokens/model id，
  * streamOptions 来自现有 streamOptionsFor()。不注册任何工具（第 2 期做）。
  */
+/** 审批钩子的运行上下文来源：运行注册表（server/studio/run-context.ts）。每次调用都
+ * 现读 rec.tc 的 approvalPolicy / labels / idempotent，与 compileTools 登记的判定一致。 */
+export function approvalInfoFromRegistry(runId: string): ApprovalRunInfo | undefined {
+  const rec = runOf(runId);
+  if (!rec) return undefined;
+  return {
+    ctx: rec.ctx,
+    agent: rec.agent,
+    needsApproval: (name) => toolNeedsApproval(rec.tc, name),
+    labelFor: (name) => rec.tc.labels.get(name) ?? name,
+    retryGuard: {
+      sessionId: rec.sessionId,
+      isIdempotent: (name) => rec.tc.idempotent?.get(name) ?? false,
+    },
+  };
+}
+
 export async function createHarness(
   ctx: Context,
   agent: Resource<AgentConfig>,
@@ -397,11 +416,6 @@ export async function createHarness(
   // 的方式从 toolContext 里取 labels——不直接 import StudioToolContext 类型，
   // 保持本文件与 server/studio/tools.ts 的解耦（call_agent 递归构造子 harness
   // 时传的是 childToolContext，同样具备 .labels 字段，同一套读取逻辑天然适用）。
-  const labelFor: ToolLabelFor = (toolName) => {
-    const labels = (toolContext as { labels?: Map<string, string> } | undefined)
-      ?.labels;
-    return labels?.get(toolName) ?? toolName;
-  };
 
   // 人在回路审批：挂在 before_tool 钩子上，而不是传给 AgentHarness.create() 的
   // options（AgentHarnessOptions 这个接口本身就没有 hooks 字段——构造完 harness 后
@@ -409,18 +423,29 @@ export async function createHarness(
   // 的接口事实 3）。钩子内部判定与落库一律读 before_tool 事件自带的 event.runId
   // （drive.operationId），所以即便未来同一个 harness 实例被复用于多次
   // lane.prompt() 调用（各自有不同的 operationId），审批的正确性也不受影响。
-  harness.hooks.on(
-    "before_tool",
-    createApprovalHook(ctx, agent, needsApproval, labelFor, {
+  // 解析顺序：先查运行注册表（wiring / call_agent 都会在 accept 之前 registerRun）；
+  // 查不到时回退到本次 createHarness 调用拿到的 ctx / agent / needsApproval /
+  // toolContext——这是 Task 4 之前闭包捕获的同一份信息，保证直接用 lane.prompt()
+  // （harness 自生成 operationId，注册表里必然没有）驱动的调用方行为不变。
+  // 第一部分 Task 6 起，registry 构造的会话级 harness 不再经过本函数的这条回退。
+  const fallback: ApprovalRunInfo = {
+    ctx,
+    agent,
+    needsApproval: needsApproval ?? (() => true),
+    labelFor: (toolName) =>
+      (toolContext as { labels?: Map<string, string> } | undefined)?.labels?.get(toolName) ??
+      toolName,
+    retryGuard: {
       sessionId,
-      // 与 labelFor 同一种 duck-typing：幂等性由 compileTools 登记在
-      // toolContext.idempotent 里（server/studio/tools.ts 的 toolIsIdempotent）。
-      // 没有 toolContext、或工具未登记时按非幂等处理——安全默认值。
       isIdempotent: (toolName) =>
         (toolContext as { idempotent?: Map<string, boolean> } | undefined)?.idempotent?.get(
           toolName,
         ) ?? false,
-    }).handler,
+    },
+  };
+  harness.hooks.on(
+    "before_tool",
+    createApprovalHook((runId) => approvalInfoFromRegistry(runId) ?? fallback).handler,
   );
   // 生成参数与轮数守卫（server/studio/generation.ts）：before_payload 把
   // temperature / max_tokens 写进请求体；turn_end 计数达到 maxTurns 即中止。两者都

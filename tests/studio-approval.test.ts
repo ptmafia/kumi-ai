@@ -43,6 +43,23 @@ await seedWorkspace({ workspaceId, userId: "u_fixture", name: "Studio Approval F
 const ctx: Context = { workspaceId, userId: "u_fixture", role: "owner" };
 const chordContext = BACKGROUND_CONTEXT;
 
+/** Task 4 之后 createApprovalHook 只接一个"按 runId 解析运行上下文"的函数。这里的测试
+ * 大多只关心某一次运行，用这个 helper 把旧的 (ctx, agent, needsApproval?, labelFor?)
+ * 写法映射成固定返回同一份上下文的 resolver。 */
+function hookWith(
+  hookCtx: Context,
+  agent: any,
+  needsApproval?: (name: string) => boolean | Promise<boolean>,
+  labelFor?: (name: string) => string,
+) {
+  return createApprovalHook(() => ({
+    ctx: hookCtx,
+    agent,
+    needsApproval: needsApproval ?? (() => true),
+    labelFor: labelFor ?? ((n) => n),
+  }));
+}
+
 // createApprovalHook 内部对 actions/runs/events 三张表都有写入，其中
 // actions.runId REFERENCES runs(id)、events.runId REFERENCES runs(id)、
 // runs.sessionId REFERENCES sessions(id)——这里补齐这条外键链，让每个测试用的
@@ -117,7 +134,7 @@ test("命中 autoApprove 白名单的工具直接放行并记 decidedBy=auto", a
   await makeRun(runId);
   const agent = await makeAgent({ autoApprove: ["safe_tool"] });
 
-  const hook = createApprovalHook(ctx, agent);
+  const hook = hookWith(ctx, agent);
   const r = await hook.handler(
     {
       lane: "main",
@@ -141,7 +158,7 @@ test("拒绝审批时返回 block 并带上理由，理由落库", async () => {
   await makeRun(runId);
   const agent = await makeAgent();
 
-  const hook = createApprovalHook(ctx, agent);
+  const hook = hookWith(ctx, agent);
   const p = hook.handler(
     {
       lane: "main",
@@ -168,7 +185,7 @@ test("超时未处理按拒绝处理", async () => {
   await makeRun(runId);
   const agent = await makeAgent({ approvalTimeoutSeconds: 0.05 });
 
-  const hook = createApprovalHook(ctx, agent);
+  const hook = hookWith(ctx, agent);
   const r = await hook.handler(
     {
       lane: "main",
@@ -200,7 +217,7 @@ test("崩溃重启后钩子重跑，已有决策直接采用，不重复询问",
   };
 
   // 第一次：人工批准。
-  const hook1 = createApprovalHook(ctx, agent);
+  const hook1 = hookWith(ctx, agent);
   const p1 = hook1.handler(event, chordContext);
   const pending = await waitForAwaitingApproval(runId);
   await decideApproval(ctx, pending.id, true, "");
@@ -208,7 +225,7 @@ test("崩溃重启后钩子重跑，已有决策直接采用，不重复询问",
 
   // 模拟进程重启：全新的钩子实例（内存态——pending Map、in-flight Promise——全丢），
   // 同一个 event 重放。
-  const hook2 = createApprovalHook(ctx, agent);
+  const hook2 = hookWith(ctx, agent);
   let asked = false;
   const off = onApprovalRequired(() => {
     asked = true;
@@ -246,7 +263,7 @@ test("工作空间成员权限被撤销后，审批钩子必须实时拒绝，�
     role: "owner",
   };
 
-  const hook = createApprovalHook(revokedCtx, agent);
+  const hook = hookWith(revokedCtx, agent);
 
   // 撤权：删除 membership 行，模拟运行期间被踢出工作空间。
   await deleteRows("memberships", { workspaceId, userId: revokedUserId });
@@ -291,7 +308,7 @@ test("API Key 上下文（无 membership 行）审批钩子应正常放行，不
     apiKeyId: "key_fixture_no_membership",
   };
 
-  const hook = createApprovalHook(apiKeyCtx, agent);
+  const hook = hookWith(apiKeyCtx, agent);
   const r = await hook.handler(
     {
       lane: "main",
@@ -338,7 +355,7 @@ test("old.status 为非终态（崩溃恰好发生在等待人类决策的当口
     updatedAt: now(),
   });
 
-  const hook = createApprovalHook(ctx, agent);
+  const hook = hookWith(ctx, agent);
   let asked = false;
   const off = onApprovalRequired(() => {
     asked = true;
@@ -384,7 +401,7 @@ test("needsApproval 返回 false 时，工具调用完全放行：不查/写 act
   const off = onApprovalRequired(() => {
     asked = true;
   });
-  const hook = createApprovalHook(ctx, agent, (name) => name !== "search_memory");
+  const hook = hookWith(ctx, agent, (name) => name !== "search_memory");
   try {
     const r = await hook.handler(
       {
@@ -414,7 +431,7 @@ test("needsApproval 返回 true 的工具（未被豁免）仍然正常走完整
   await makeRun(runId);
   const agent = await makeAgent();
 
-  const hook = createApprovalHook(ctx, agent, (name) => name !== "search_memory");
+  const hook = hookWith(ctx, agent, (name) => name !== "search_memory");
   const p = hook.handler(
     {
       lane: "main",
@@ -440,7 +457,7 @@ test("不传 needsApproval 时默认所有工具都走审批（迁移前的旧�
   const agent = await makeAgent({ autoApprove: ["search_memory"] });
 
   // 不传第三参：应表现得跟"所有工具都需要审批，只有 autoApprove 能跳过"完全一致。
-  const hook = createApprovalHook(ctx, agent);
+  const hook = hookWith(ctx, agent);
   const r = await hook.handler(
     {
       lane: "main",
@@ -482,7 +499,7 @@ test("集成：compileTools 产出的 approvalPolicy 接入 createApprovalHook �
   const off = onApprovalRequired(() => {
     asked = true;
   });
-  const hook = createApprovalHook(ctx, agent, async (name) => (await toolNeedsApproval(tc, name)));
+  const hook = hookWith(ctx, agent, async (name) => (await toolNeedsApproval(tc, name)));
   try {
     const r = await hook.handler(
       {
@@ -530,7 +547,7 @@ test("labelFor（第四参）把 actions.name 与 approval_required 事件的 na
   const labelFor = (toolName: string) =>
     toolName === "mcp_abcd1234_ef567890" ? "Ptengine / 查询指标" : toolName;
 
-  const hook = createApprovalHook(ctx, agent, undefined, labelFor);
+  const hook = hookWith(ctx, agent, undefined, labelFor);
   const p = hook.handler(
     {
       lane: "main",
@@ -572,7 +589,7 @@ test("不传 labelFor（第四参）时默认恒等函数：actions.name 仍是�
   const agent = await makeAgent({ autoApprove: ["safe_tool"] });
 
   // 不传第四参：与本文件其它测试用例一致。
-  const hook = createApprovalHook(ctx, agent);
+  const hook = hookWith(ctx, agent);
   await hook.handler(
     {
       lane: "main",
@@ -836,7 +853,7 @@ test("决策在 actions 行刚可见时就到达：仍被采用（approved），
   };
   ds.subscribers.push(subscriber as any);
   try {
-    const r = await createApprovalHook(ctx, agent).handler(
+    const r = await hookWith(ctx, agent).handler(
       { lane: "main", runId, toolCallId: "tc_fast", toolName: "fast_tool", args: { f: 1 } },
       chordContext,
     );
@@ -856,4 +873,19 @@ test("决策在 actions 行刚可见时就到达：仍被采用（approved），
   } finally {
     ds.subscribers.splice(ds.subscribers.indexOf(subscriber as any), 1);
   }
+});
+
+// ============================================================
+// 第一部分计划 Task 4：钩子不再闭包 ctx/agent，改为按 event.runId 解析运行上下文
+// ============================================================
+test("按 runId 解析不到运行上下文时一律 block，不会静默放行", async () => {
+  const runId = id("run");
+  await makeRun(runId);
+  const hook = createApprovalHook(() => undefined);
+  const r = await hook.handler(
+    { lane: "main", runId, toolCallId: "tc-noctx", toolName: "risky_tool", args: {} },
+    chordContext,
+  );
+  assert.ok(r?.block, "找不到运行上下文必须拒绝");
+  assert.match(r!.block!.reason, /运行上下文/);
 });

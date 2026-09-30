@@ -26,6 +26,9 @@ export const LIMITS = {
   model: 200,
   starter: 120,
   starters: 4,
+  promptTemplates: 20,
+  templateName: 40,
+  templateContent: 4000,
   skillIds: 30,
   toolIds: 30,
   mcpIds: 10,
@@ -180,6 +183,8 @@ export const draftFromResource = (r: Pick<Resource<AgentConfig>, "name" | "data"
 export const newAgentDraft = (): AgentDraft => draftFromConfig("", defaultAgent);
 
 const DECIMAL = /^(?:\d+(?:\.\d*)?|\.\d+)$/;
+/** 与服务端 agentSchema.promptTemplates[].name 同一条正则。 */
+export const TEMPLATE_NAME = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 
 /**
  * 按字段规则解析数字框的文本；格式不对、整数字段不是整数、超出范围都返回 null。
@@ -232,6 +237,21 @@ export function validateAgent(d: AgentDraft, opts: { resources?: Resource[] } = 
   d.starters.forEach((s, i) => {
     if (s.trim().length > LIMITS.starter) e[`starters.${i}`] = `每条最多 ${LIMITS.starter} 个字`;
   });
+  // 提示词模板：与服务端 agentSchema.promptTemplates 一致。名字与正文都空的行是还没填的空行，
+  // 保存时丢掉，不报错；只填了一边才算错。
+  const filled = d.promptTemplates.filter((t) => t.name.trim() || t.content.trim());
+  if (filled.length > LIMITS.promptTemplates) e.promptTemplates = `提示词模板最多 ${LIMITS.promptTemplates} 条`;
+  const seen = new Set<string>();
+  d.promptTemplates.forEach((t, i) => {
+    const name = t.name.trim();
+    if (!name && !t.content.trim()) return;
+    if (!name) e[`promptTemplates.${i}.name`] = "请填写模板名";
+    else if (!TEMPLATE_NAME.test(name)) e[`promptTemplates.${i}.name`] = `模板名只能用小写字母、数字、- 和 _，不超过 ${LIMITS.templateName} 个字符`;
+    else if (seen.has(name)) e[`promptTemplates.${i}.name`] = "模板名重复";
+    seen.add(name);
+    if (!t.content.trim()) e[`promptTemplates.${i}.content`] = "请填写模板正文";
+    else if (t.content.length > LIMITS.templateContent) e[`promptTemplates.${i}.content`] = `模板正文最多 ${LIMITS.templateContent} 个字`;
+  });
   if (!d.prompt.trim()) e.prompt = "请填写系统提示词";
   else if (d.prompt.length > LIMITS.prompt) e.prompt = `系统提示词最多 ${LIMITS.prompt} 个字`;
   for (const { key } of ID_LISTS) if (d[key].length > LIMITS[key]) e[key] = `最多选 ${LIMITS[key]} 个${LIST_NOUN[key]}`;
@@ -242,7 +262,7 @@ export function validateAgent(d: AgentDraft, opts: { resources?: Resource[] } = 
   return e;
 }
 
-const ERROR_ORDER = ["name", "description", "starters", "prompt", "skillIds", "toolIds", "mcpIds", "subAgentIds", "providerId", "model", ...NUMBER_KEYS];
+const ERROR_ORDER = ["name", "description", "starters", "promptTemplates", "prompt", "skillIds", "toolIds", "mcpIds", "subAgentIds", "providerId", "model", ...NUMBER_KEYS];
 
 /** 点「保存」时要滚动到的字段：按页面上的顺序取第一个出错的。 */
 export function firstErrorField(errors: AgentErrors): string | null {

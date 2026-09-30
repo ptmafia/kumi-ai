@@ -17,6 +17,7 @@ import { decideApproval, needsTitleRefresh, openConversation, retryInputFor, sen
 import { buildTurns, lastSettledRun, stepArtifactIds } from "./model";
 import { takeOutbox } from "./outbox";
 import { sessionTitle } from "./stats";
+import { commandRequest, commandsFor } from "./slash";
 import type { ApprovalView, ConversationArtifacts, TranscriptData } from "./Transcript";
 import type { PendingApproval } from "./types";
 import { useRunStream, type SessionDetail } from "./useRunStream";
@@ -68,7 +69,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     },
     onArtifactCreated: quietRefresh,
   });
-  const { live, send, load, steer, cancelQueued, stop, dismissApproval } = stream;
+  const { live, send, sendCommand, load, steer, cancelQueued, stop, dismissApproval } = stream;
 
   const doSend = useCallback(
     (input: string) =>
@@ -200,13 +201,34 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     onRetry: retry,
     onReconnect: reconnect,
   };
+  const commands = useMemo(() => commandsFor(agent, data.resources), [agent, data.resources]);
   const composer = {
     value: draft,
     onChange: setDraft,
     mode: composerMode({ draft, running: live.running, sending, archived: !!session?.archived, canEdit }),
-    placeholder: live.running ? "Agent 运行中，可以补充要求…" : `回复${agent?.name ?? "Agent"}…`,
+    placeholder: live.running ? "Agent 运行中，可以补充要求…" : `回复${agent?.name ?? "Agent"}…（输入 / 调用模板或技能）`,
     readonlyText: "你是查看者，无法发送消息",
-    onSend: () => void doSend(draft.trim()),
+    commands,
+    onSend: () => {
+      const text = draft.trim();
+      const cmd = commandRequest(text, commands);
+      if (!cmd) {
+        // 以 / 开头却不是任何命令：按普通消息发出去会让模型看到一串莫名其妙的斜杠文本，先提醒
+        if (text.startsWith("/") && commands.length) {
+          toast.error("没有这个模板或技能：" + text.split(/\s/)[0]);
+          return;
+        }
+        void doSend(text);
+        return;
+      }
+      setSending(true);
+      void sendCommand(cmd, text)
+        .then((r) => {
+          if (r.ok) setDraft("");
+          else toast.error(r.message);
+        })
+        .finally(() => setSending(false));
+    },
     onSteer: async (m: "steer" | "followUp" | "nextRun") => {
       if (await steer(draft.trim(), m)) setDraft("");
     },

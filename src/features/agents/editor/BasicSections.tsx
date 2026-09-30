@@ -155,6 +155,86 @@ export function PromptSection({ form, readOnly }: SectionProps) {
           />
         )}
       </FormField>
+      <PromptTemplatesEditor form={form} readOnly={readOnly} />
     </Section>
+  );
+}
+
+/** 提示词模板（spec Phase 3）：会话里用 `/名字 参数` 调用；正文支持 $1…$9、$ARGUMENTS。最多 20 条。 */
+function PromptTemplatesEditor({ form, readOnly }: Pick<SectionProps, "form" | "readOnly">) {
+  const list = form.draft.promptTemplates;
+  const full = list.length >= LIMITS.promptTemplates;
+  const update = (i: number, patch: Partial<(typeof list)[number]>) => form.set("promptTemplates", list.map((t, j) => (j === i ? { ...t, ...patch } : t)));
+  return (
+    <div id={fieldDomId("promptTemplates")} tabIndex={-1} className="flex flex-col gap-3 outline-none">
+      <span className="text-ui font-medium text-ink">{FIELD_LABEL.promptTemplates}</span>
+      {list.map((t, i) => {
+        const nameField = `promptTemplates.${i}.name`;
+        const contentField = `promptTemplates.${i}.content`;
+        const nameErr = form.shown[nameField];
+        const contentErr = form.shown[contentField];
+        return (
+          <div key={i} className="flex flex-col gap-2 rounded-lg border border-border-soft p-3">
+            <div className="flex items-start gap-2">
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
+                <Input
+                  id={fieldDomId(nameField)}
+                  value={t.name}
+                  maxLength={LIMITS.templateName}
+                  readOnly={readOnly}
+                  aria-label={`模板 ${i + 1} 名字`}
+                  aria-invalid={nameErr ? true : undefined}
+                  placeholder="名字，例如 weekly（会话里输入 /weekly 调用）"
+                  className="font-mono"
+                  onChange={(e) => update(i, { name: e.target.value })}
+                  onBlur={() => form.touch(nameField)}
+                />
+                {nameErr && <FieldError id={`${fieldDomId(nameField)}-error`}>{nameErr}</FieldError>}
+              </div>
+              <Input
+                value={t.description ?? ""}
+                maxLength={200}
+                readOnly={readOnly}
+                aria-label={`模板 ${i + 1} 说明`}
+                placeholder="一句话说明（可选）"
+                className="w-2/5"
+                onChange={(e) => update(i, { description: e.target.value })}
+              />
+              {!readOnly && (
+                <Button variant="ghost" size="icon-sm" className="mt-0.5" aria-label={`删除模板 ${i + 1}`} onClick={() => form.set("promptTemplates", list.filter((_, j) => j !== i))}>
+                  <X />
+                </Button>
+              )}
+            </div>
+            <Textarea
+              id={fieldDomId(contentField)}
+              rows={3}
+              value={t.content}
+              maxLength={LIMITS.templateContent}
+              readOnly={readOnly}
+              aria-label={`模板 ${i + 1} 正文`}
+              aria-invalid={contentErr ? true : undefined}
+              placeholder="正文。$1、$2 取第几个参数，$ARGUMENTS 取全部参数。"
+              className="font-mono text-caption"
+              onChange={(e) => update(i, { content: e.target.value })}
+              onBlur={() => form.touch(contentField)}
+            />
+            {contentErr && <FieldError id={`${fieldDomId(contentField)}-error`}>{contentErr}</FieldError>}
+          </div>
+        );
+      })}
+      {list.length === 0 && <p className="m-0 text-caption text-ink-3">{readOnly ? "没有配置提示词模板。" : "还没有提示词模板。"}</p>}
+      {form.shown.promptTemplates && <FieldError>{form.shown.promptTemplates}</FieldError>}
+      {!readOnly && (
+        <div className="flex items-center gap-2">
+          <Button variant="secondary" size="sm" disabled={full} onClick={() => form.set("promptTemplates", [...list, { name: "", content: "" }])}>
+            <Plus />
+            添加模板
+          </Button>
+          {full && <span className="text-caption text-ink-3">最多 {LIMITS.promptTemplates} 条</span>}
+        </div>
+      )}
+      <FieldDescription>会话输入框里输入 / 可以看到模板与已绑定技能的列表，`/名字 参数` 一次调用。</FieldDescription>
+    </div>
   );
 }

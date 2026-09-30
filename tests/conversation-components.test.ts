@@ -248,3 +248,23 @@ test("QueuePanel：按类别标注排队项并给每项一个取消按钮；空�
   assert.equal((html.match(/aria-label="取消排队"/g) || []).length, 3);
   assert.equal(renderToStaticMarkup(h(QueuePanel, { items: [], onCancel: noop })), "");
 });
+
+test("SlashMenu：列出匹配的命令（名字、类别、描述），高亮当前项", async () => {
+  const { SlashMenu } = await import("../src/features/conversation/SlashMenu.tsx");
+  const html = renderToStaticMarkup(
+    h(SlashMenu, {
+      commands: [
+        { kind: "template", name: "weekly", description: "周报" },
+        { kind: "skill", name: "campaign-analysis", description: "分析营销活动表现" },
+      ],
+      activeIndex: 1,
+      onPick: noop,
+    }),
+  );
+  assert.match(html, /\/weekly/);
+  assert.match(html, /周报/);
+  assert.match(html, /模板/);
+  assert.match(html, /技能/);
+  assert.match(html, /campaign-analysis/);
+  assert.match(html, /aria-selected="true"/);
+});

@@ -99,6 +99,24 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
     [sessionId],
   );
 
+  /** 斜杠命令：显式调用技能 / 提示词模板（POST /sessions/:id/runs 的 skill / template 形态）。 */
+  const sendCommand = useCallback(
+    async (body: { template: string; args: string[] } | { skill: string; input?: string }, display: string): Promise<SendResult> => {
+      dispatch({ type: "sending", input: display });
+      try {
+        const r = await post<{ runId: string }>(`/sessions/${sessionId}/runs`, body);
+        dispatch({ type: "sent", runId: r.runId, input: display });
+        return { ok: true };
+      } catch (e) {
+        const status = (e as { status?: number }).status;
+        const message = status === undefined ? NETWORK_SEND_FAILED : (e as Error).message;
+        dispatch({ type: "sendFailed", input: display, message });
+        return { ok: false, status, message };
+      }
+    },
+    [sessionId],
+  );
+
   const steer = useCallback(
     async (input: string, mode: "steer" | "followUp" | "nextRun") => {
       if (!runId || !running) return false;
@@ -140,5 +158,5 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
   /** 审批决策提交成功后立即移除卡片（旧版同样本地先移除，approval_decided 事件随后到达，两者幂等）。 */
   const dismissApproval = useCallback((actionId: string) => dispatch({ type: "dismissApproval", actionId }), []);
 
-  return { live, load, reload, send, steer, cancelQueued, stop, dismissApproval };
+  return { live, load, reload, send, sendCommand, steer, cancelQueued, stop, dismissApproval };
 }

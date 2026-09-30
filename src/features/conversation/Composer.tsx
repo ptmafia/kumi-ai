@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowUp, ChevronUp, CornerDownLeft, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
@@ -12,6 +12,8 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { COMPOSER_HINT, composerLimitHint, shouldSubmitOnKey, type ComposerMode } from "./composerMode";
+import { matchCommands, type SlashCommand } from "./slash";
+import { SlashMenu } from "./SlashMenu";
 
 type Props = {
   value: string;
@@ -30,10 +32,20 @@ type Props = {
   autoFocus?: boolean;
   /** 空闲 / 发送中时主按钮改成带文字的按钮（M2 编辑器里的「保存并发送」）；不传时是默认的箭头图标按钮 */
   sendLabel?: string;
+  /** 斜杠命令（模板与技能）。草稿以 / 开头时显示菜单；有则 Enter 优先按命令处理（onSend 里判断） */
+  commands?: SlashCommand[];
 };
 
 export function Composer(p: Props) {
   const ref = useRef<HTMLTextAreaElement>(null);
+  const commands = p.commands ?? [];
+  const matches = p.mode === "idle" ? matchCommands(p.value, commands) : [];
+  const [activeIndex, setActiveIndex] = useState(0);
+  useEffect(() => setActiveIndex(0), [p.value]);
+  const pick = (c: SlashCommand) => {
+    p.onChange(`/${c.name} `);
+    ref.current?.focus();
+  };
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -65,6 +77,7 @@ export function Composer(p: Props) {
         readonly && "bg-surface-2 shadow-none",
       )}
     >
+      {matches.length > 0 && <SlashMenu commands={matches} activeIndex={activeIndex} onPick={pick} />}
       <textarea
         ref={ref}
         rows={1}
@@ -75,6 +88,16 @@ export function Composer(p: Props) {
         placeholder={readonly ? p.readonlyText : p.placeholder}
         onChange={(e) => p.onChange(e.target.value)}
         onKeyDown={(e) => {
+          // 斜杠菜单打开且还在选命令（没输入参数）时，↑↓ 换项、Tab / Enter 填入名字
+          if (matches.length && !/\s/.test(p.value)) {
+            if (e.key === "ArrowDown") { e.preventDefault(); setActiveIndex((i) => (i + 1) % matches.length); return; }
+            if (e.key === "ArrowUp") { e.preventDefault(); setActiveIndex((i) => (i - 1 + matches.length) % matches.length); return; }
+            if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing)) {
+              e.preventDefault();
+              pick(matches[activeIndex] ?? matches[0]);
+              return;
+            }
+          }
           if (!shouldSubmitOnKey({ key: e.key, shiftKey: e.shiftKey, isComposing: e.nativeEvent.isComposing, keyCode: e.keyCode })) return;
           e.preventDefault();
           if (tooLong) return;

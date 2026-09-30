@@ -63,7 +63,7 @@ Studio 在开启沙箱工具的 Agent 每次运行开始时打开一个环境，
 | `POST /env/open {key}` → `{envId, cwd}` | `key` 由 Studio 生成为 `workspaceId/sessionId`；同一个 key 复用同一个沙箱，空闲超过 `SANDBOX_TIMEOUT_MS`（E2B 实现为 `ENV_IDLE_MS`）后回收。`cwd` 是沙箱里的工作目录。 |
 | `POST /env/exec {envId, command, cwd?, env?, timeout?, maxOutputBytes?}` | `timeout` 单位秒。成功返回 `{ok:true, value:{exitCode, stdout, stderr, truncated}}`；超时 / 无法启动返回 `{ok:false, error:{code:"timeout"|"spawn_error"|"unknown", message}}`。stdout / stderr 各自只保留尾部 `maxOutputBytes`（默认 120 KB）。 |
 | `POST /env/fs {envId, op, path, …}` | `op` ∈ `read` / `readLines {maxLines}` / `readBinary`（value 为 base64）/ `write {content|base64}` / `append {content|base64}` / `rename {to}` / `info` / `list` / `exists` / `mkdir {recursive}` / `remove {recursive, force}` / `tempDir {prefix}` / `tempFile {prefix, suffix}` / `canonical` / `absolute` / `join {parts}`。成功 `{ok:true, value}`；失败 `{ok:false, error:{code, message, path?}}`，`code` 取 pi-agent-core `FileErrorCode`（`not_found` / `permission_denied` / `not_directory` / `is_directory` / `invalid` / `not_supported` / `unknown`）。`info` / `list` 返回 `{name, path, kind:"file"|"directory"|"symlink", size, mtimeMs}`。 |
-| `POST /env/close {envId}` | 释放；之后该 `envId` 返回 404。 |
+| `POST /env/close {envId, destroy?}` | 释放本次运行的句柄；沙箱本身按 key 保留给同一会话的下一次运行，空闲超时后才回收。`destroy: true` 立即销毁。 |
 
 服务层面的失败（鉴权 401、`envId` 不存在 404、参数非法 400、沙箱创建失败 5xx）走非 2xx，Studio 侧把它们映射为工具结果里的错误而不是让运行崩掉。
 

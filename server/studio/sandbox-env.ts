@@ -21,7 +21,15 @@ import {
   type ShellExecOptions,
   type ShellExecResult,
 } from "@earendil-works/pi-agent-core";
-import { safeFetch } from "../network";
+import { readLimited, safeFetch } from "../network";
+
+/** 执行服务单次响应体上限（终审 I2：URL 是租户配置的，不能让一个租户把共享进程的内存吃光） */
+export const SANDBOX_RESPONSE_MAX_BYTES = Math.max(64 * 1024, Number(process.env.SANDBOX_RESPONSE_MAX_BYTES) || 4 * 1024 * 1024);
+
+async function readJsonLimited(r: Response): Promise<any> {
+  const text = await readLimited(r, SANDBOX_RESPONSE_MAX_BYTES);
+  return text ? JSON.parse(text) : undefined;
+}
 
 export type SandboxEnvOptions = {
   /** 执行服务地址（工作空间设置里的 sandboxUrl）；/env/* 按根路径解析 */
@@ -45,7 +53,7 @@ export async function openSandboxEnv(o: { baseUrl: string; token?: string; key: 
     body: JSON.stringify({ key: o.key }),
     signal: o.signal,
   });
-  const body = (await r.json().catch(() => ({}))) as { envId?: string; cwd?: string; error?: string };
+  const body = (await readJsonLimited(r).catch(() => ({}))) as { envId?: string; cwd?: string; error?: string };
   if (!r.ok || !body.envId) throw Object.assign(new Error(`执行服务打开沙箱失败（HTTP ${r.status}）：${body.error ?? ""}`), { status: r.status === 401 ? 401 : 502 });
   return new SandboxExecutionEnv({ baseUrl: o.baseUrl, token: o.token, envId: body.envId, cwd: body.cwd || "/" });
 }
@@ -64,7 +72,7 @@ export class SandboxExecutionEnv implements ExecutionEnv {
   }
 
   /** 一次协议往返。抛出的只会是 FileError（网络 / 非 2xx / 中止），调用方统一 catch 成 Result。 */
-  private async post<T>(path: string, body: Record<string, unknown>, context: Context): Promise<ProtocolResult<T>> {
+  private async post<T>(path: string, body: Record<string, unknown>, context: Context, timeoutMs?: number): Promise<ProtocolResult<T>> {
     if (context.abortSignal?.aborted) throw new FileError("aborted", "操作已中止");
     let r: Response;
     try {
@@ -73,12 +81,18 @@ export class SandboxExecutionEnv implements ExecutionEnv {
         headers: { "Content-Type": "application/json", ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}) },
         body: JSON.stringify({ envId: this.envId, ...body }),
         signal: context.abortSignal,
+        ...(timeoutMs ? { timeoutMs } : {}),
       });
     } catch (e) {
       if (context.abortSignal?.aborted || (e as Error)?.name === "AbortError") throw new FileError("aborted", "操作已中止");
       throw new FileError("unknown", `执行服务不可达：${(e as Error)?.message ?? e}`);
     }
-    const json = (await r.json().catch(() => undefined)) as any;
+    let json: any;
+    try {
+      json = await readJsonLimited(r);
+    } catch (e) {
+      throw new FileError("unknown", `执行服务响应无法读取：${(e as Error)?.message ?? e}`);
+    }
     if (!r.ok) throw new FileError("unknown", `执行服务返回 HTTP ${r.status}${json?.error ? `：${json.error}` : ""}`);
     if (!json || typeof json.ok !== "boolean") throw new FileError("unknown", "执行服务返回了无法识别的结果");
     return json as ProtocolResult<T>;
@@ -159,6 +173,8 @@ export class SandboxExecutionEnv implements ExecutionEnv {
           maxOutputBytes: maxBytes * 2,
         },
         context,
+        // 命令允许跑多久，HTTP 就等多久（再加 5s 余量）；没给 timeout 用 safeFetch 默认的 60s
+        options?.timeout ? options.timeout * 1000 + 5000 : undefined,
       );
       if (!r.ok) {
         const code = r.error?.code;

@@ -87,7 +87,7 @@ Skill 元数据先进入提示词，正文通过 load_skill 按需加载，引�
 
 1. `DATABASE_URL` 指向 PostgreSQL / MySQL；
 2. `SESSION_STORE=db`：会话正文写 `session_meta` / `session_commits`（`server/studio/db-session/`），不再落在某台机器的文件里；
-3. 每个实例显式设置 `INSTANCE_ID`（容器编排里通常是 pod 名）；`DATA_DIR` 挂同一个共享卷（技能包文件与加密主密钥在那里），进程锁按实例分文件（`.server-lock-<INSTANCE_ID>`）；
+3. 每个实例显式设置 `INSTANCE_ID`（容器编排里用 StatefulSet 序号这类**重启后不变**的名字；不设时缺省值持久化在 `DATA_DIR/.instance-id`，同一个数据目录重启后仍是同一个实例）；`DATA_DIR` 挂同一个共享卷（技能包文件与加密主密钥在那里），进程锁按实例分文件（`.server-lock-<INSTANCE_ID>`）；
 4. 执行服务（若启用沙箱工具）对所有实例可达。
 
 在此前提下，各实例之间靠数据库协调：
@@ -95,12 +95,13 @@ Skill 元数据先进入提示词，正文通过 load_skill 按需加载，引�
 | 关切 | 机制 |
 |---|---|
 | 谁在驱动哪次运行 | `runs.instanceId`，每 `HEARTBEAT_MS`（默认 15s）刷新 `runs.heartbeatAt`（`server/studio/instance.ts`） |
-| 启动收尾 | 只把本实例的、没有 `instanceId` 的（升级前遗留）、以及心跳超过 `INSTANCE_STALE_MS`（默认 60s）的运行标成 `interrupted`；活着的实例正在驱动的运行、它们的会话锁与待批审批一律不动（`server/studio/recovery.ts`） |
+| 启动收尾 | 只把本实例的、没有 `instanceId` 的（升级前遗留）、以及心跳超过 `INSTANCE_STALE_MS`（默认 60s）的运行标成 `interrupted`；只释放这些运行占着的会话锁；活着的实例正在驱动的运行、它们的会话锁与待批审批一律不动（`server/studio/recovery.ts`） |
+| 失联实例的运行 | 活着的实例在每次心跳后回收心跳过期的运行（`reclaimStaleRuns`）：落 `interrupted`、释放会话锁、审批过期、会话标 `needsResume`（lane 上的陈旧操作在下一次发消息时懒收尾）。一个实例死掉后，它的运行最长 `INSTANCE_STALE_MS + HEARTBEAT_MS` 内被接管 |
 | 审批 | 决策写 `actions` 行；驱动实例的 `before_tool` 钩子每 `APPROVAL_POLL_MS`（默认 1s）轮询落定，不再有"运行不在当前进程"的 expired 分支（`server/studio/approval.ts`） |
 | 插话 / 停止 / 取消排队 | 非驱动实例写 `run_commands`，驱动实例每 `COMMAND_POLL_MS`（默认 500ms）认领执行；API 最多等 `COMMAND_WAIT_MS`（默认 2s）拿结果，否则返回 `queued:true`（`server/studio/commands.ts`） |
-| 会话内存态 | 会话锁（`sessions.activeRun`）保证同一会话同时只有一个实例在跑；实例发现上一次运行由别的实例驱动时，先淘汰自己缓存的 harness 与会话内存态再重建（`driveStudioRun`） |
+| 会话内存态 | 会话锁（`sessions.activeRun`）保证同一会话同时只有一个实例在跑；`SESSION_STORE=db` 下每次取缓存的会话都比对 `session_commits` 的 max(seq)，别的实例写过（运行、导航、标签）就关掉重开；实例发现上一次运行由别的实例驱动时，还会先淘汰自己缓存的 harness（`driveStudioRun`）。JSONL 存储没有这个校验，**不支持多实例** |
 | SSE 事件流 | 事件是 `events` 表的行，任一实例都能按序号回放给页面 |
 
 仍按实例计、不跨实例汇总的：并发上限 `MAX_CONCURRENT_RUNS`、按 API Key 限流与登录失败计数、harness 空闲淘汰。这些是容量与防护参数，多实例时按实例数折算即可。
 
-发布时可以滚动：新实例启动收尾不会碰旧实例正在驱动的运行；旧实例停机前 `drainHarnessRuns` 会给在途运行发中止并等待落定，没落定的由下一次启动收尾按心跳过期处理。
+发布时可以滚动：新实例启动收尾不会碰旧实例正在驱动的运行；旧实例停机前 `drainHarnessRuns` 会给在途运行发中止并等待落定，没落定的由活着的实例按心跳过期回收。升级前已有 JSONL 正文的会话在切到 `SESSION_STORE=db` 后继续用 JSONL（历史不迁移），这些老会话同样只能由单实例访问。

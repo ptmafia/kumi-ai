@@ -53,7 +53,7 @@ export async function validateUrl(value: string) {
 // DNS resolution is checked once and pinned into the socket lookup. Redirects are never followed.
 export async function safeFetch(
   input: string | URL | Request,
-  init: RequestInit = {},
+  init: RequestInit & { timeoutMs?: number } = {},
 ): Promise<Response> {
   const request = input instanceof Request ? input : null;
   const { url, addresses } = await validateUrl(
@@ -84,9 +84,11 @@ export async function safeFetch(
     else fail(400, "不支持的请求正文");
   }
   if (bytes && bytes.length > 2 * 1024 * 1024) fail(400, "请求正文过大");
+  // 默认 60s；沙箱 exec 这类调用方可以按自己的命令超时放宽（上限 15 分钟）
+  const timeoutMs = Math.min(Math.max(Number(init.timeoutMs) || 60_000, 1000), 15 * 60_000);
   const signal = AbortSignal.any([
     ...(init.signal ? [init.signal] : request?.signal ? [request.signal] : []),
-    AbortSignal.timeout(60_000),
+    AbortSignal.timeout(timeoutMs),
   ]);
   return new Promise((resolve, reject) => {
     const req = (url.protocol === "https:" ? https : http).request(

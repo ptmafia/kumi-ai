@@ -332,12 +332,23 @@ async function envOpen(key) {
   return { envId: id, cwd: ENV_HOME };
 }
 
-async function envClose(id) {
+/**
+ * /env/close：Studio 每次运行结束都会调——这里只是"释放句柄"，沙箱本身按 key 保留给同一会话的下一次运行
+ * （spec：同 key 复用、空闲 ENV_IDLE_MS 后回收）；否则上一轮写的文件下一轮全丢。带 destroy:true 才 kill。
+ */
+async function envClose(id, destroy = false) {
   const e = envs.get(id);
   if (!e) return;
+  e.lastUsed = Date.now();
+  if (!destroy) return;
   envs.delete(id);
   if (envByKey.get(e.key) === id) envByKey.delete(e.key);
   await e.sandbox.kill().catch(() => {});
+}
+
+/** 空闲回收真正销毁沙箱 */
+async function envDestroy(id) {
+  return envClose(id, true);
 }
 
 const envOf = (body) => {
@@ -350,7 +361,7 @@ const envOf = (body) => {
 
 const sweepEnvs = () => {
   const now = Date.now();
-  for (const [id, e] of envs) if (now - e.lastUsed > ENV_IDLE_MS) void envClose(id);
+  for (const [id, e] of envs) if (now - e.lastUsed > ENV_IDLE_MS) void envDestroy(id);
 };
 setInterval(sweepEnvs, Math.min(ENV_IDLE_MS, 60_000)).unref();
 
@@ -380,7 +391,7 @@ const server = createServer(async (req, res) => {
           return send(res, 200, await envOpen(key));
         }
         case "/env/close":
-          await envClose(String(body.envId ?? ""));
+          await envClose(String(body.envId ?? ""), body.destroy === true);
           return send(res, 200, { ok: true });
         case "/env/fs":
           return send(res, 200, await envFs(envOf(body), body));

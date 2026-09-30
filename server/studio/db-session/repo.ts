@@ -25,7 +25,16 @@ function metadataFor(o: { id: string; workspaceId: string; createdAt: number; mo
   };
 }
 
+/** Session → 它底下的 DbStorage（判断缓存新鲜度用；Session 自己不暴露 storage） */
+const storageOf = new WeakMap<object, DbStorage>();
+
 export class DbSessionRepo {
+  /** 缓存的 Session 是否仍与数据库一致（别的实例没有写过新提交）。非本仓库打开的 Session 视为新鲜。 */
+  async isFresh(session: object): Promise<boolean> {
+    const storage = storageOf.get(session);
+    return storage ? storage.isFresh() : true;
+  }
+
   async exists(o: { id: string; workspaceId: string }): Promise<boolean> {
     return !!(await repo(SessionMeta).findOneBy({ sessionId: o.id, workspaceId: o.workspaceId }));
   }
@@ -34,17 +43,21 @@ export class DbSessionRepo {
     if (await this.exists(o)) throw new Error(`Session already exists: ${o.id}`);
     const createdAt = o.createdAt ?? now();
     const storage = await DbStorage.create({ sessionId: o.id, workspaceId: o.workspaceId, createdAt }, context);
-    return new StorageBackedSession(metadataFor({ id: o.id, workspaceId: o.workspaceId, createdAt }), storage);
+    const session = new StorageBackedSession(metadataFor({ id: o.id, workspaceId: o.workspaceId, createdAt }), storage);
+    storageOf.set(session, storage);
+    return session;
   }
 
   async open(o: { id: string; workspaceId: string }, context: Context): Promise<Session<DbSessionMetadata>> {
     const meta = await repo(SessionMeta).findOneBy({ sessionId: o.id, workspaceId: o.workspaceId });
     if (!meta) throw new Error(`Session does not exist: ${o.id}`);
     const storage = await DbStorage.open({ sessionId: o.id, workspaceId: o.workspaceId }, context);
-    return new StorageBackedSession(
+    const session = new StorageBackedSession(
       metadataFor({ id: o.id, workspaceId: o.workspaceId, createdAt: Number(meta.createdAt), modifiedAt: Number(meta.updatedAt) }),
       storage,
     );
+    storageOf.set(session, storage);
+    return session;
   }
 
   /** 已存在就打开，否则新建。 */

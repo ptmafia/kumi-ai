@@ -21,7 +21,7 @@ process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 
 const { addResource, encrypt, now } = await import("../server/store");
 const { importSkill } = await import("../server/skills");
-const { compileTools, toolNeedsApproval } = await import("../server/studio/tools");
+const { compileTools, toolNeedsApproval, childToolContextFor } = await import("../server/studio/tools");
 const { prepareSandbox, sandboxSettingsFor } = await import("../server/studio/sandbox");
 const { buildSystemPrompt } = await import("../server/runtime");
 const { createLocalExecutor } = await import("../sandbox/local-executor/server.mjs");
@@ -193,4 +193,22 @@ test("prepareSandbox：执行服务不可达时返回 error 而不是抛出", as
   const setup = await prepareSandbox(ctx, sessionId, [skill as any]);
   assert.ok("error" in setup);
   assert.match(setup.error, /执行服务|沙箱/);
+});
+
+test("终审 I4：委派给子 Agent 时，子工具上下文继承父运行打开的沙箱 env（同一会话的沙箱）", async () => {
+  await setWorkspaceSandbox(executorUrl, "tok");
+  const parent = tcFor(sandboxAgent.id);
+  const setup = await prepareSandbox(ctx, sessionId, []);
+  assert.ok("env" in setup);
+  parent.env = setup.env;
+  try {
+    const subTc = tcFor(sandboxAgent.id);
+    const child = childToolContextFor(parent, subTc, { childRunId: "run_child", targetId: sandboxAgent.id });
+    assert.equal(child.env, setup.env);
+    assert.equal(child.runId, "run_child");
+    assert.equal(child.depth, parent.depth + 1);
+    assert.deepEqual(child.chain, [sandboxAgent.id, sandboxAgent.id]);
+  } finally {
+    await setup.env.close();
+  }
 });

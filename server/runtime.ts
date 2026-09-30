@@ -186,7 +186,18 @@ export function modelFor(
     const base = builtinModel(provider.data.builtinProvider, wanted);
     if (!base)
       fail(400, `内置目录里没有模型「${wanted}」（provider：${provider.data.builtinProvider}）`);
-    return { ...base, provider: provider.data.protocol, maxTokens } as Model<any>;
+    // 终审 I6：连接上手改的 contextWindow / 单价（非 0）覆盖目录值，0 沿用目录（与表单文案一致）
+    const d = provider.data as { contextWindow?: number; inputCost?: number; outputCost?: number };
+    const cost = { ...base.cost };
+    if (Number(d.inputCost) > 0) cost.input = Number(d.inputCost);
+    if (Number(d.outputCost) > 0) cost.output = Number(d.outputCost);
+    return {
+      ...base,
+      provider: provider.data.protocol,
+      maxTokens,
+      contextWindow: Number(d.contextWindow) > 0 ? Number(d.contextWindow) : base.contextWindow,
+      cost,
+    } as Model<any>;
   }
   return {
     id: modelId || provider.data.model,

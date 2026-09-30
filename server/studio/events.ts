@@ -252,6 +252,10 @@ export async function subscribeLaneEvents(
       }
       case "usage": {
         // 成本累计（Phase 6）：pi-ai 按 model.cost 算好了每条 usage 行的 cost.total，这里按运行累加。
+        // 终审 C1：lane.watch() 对 usage 事件不按 lane 过滤——主 lane 的订阅会收到子 lane 的 usage 行，
+        // 不过滤的话父运行会把子运行的成本再加一遍。
+        const usageLane = (event as any).lane;
+        if (typeof usageLane === "string" && usageLane !== lane.name) break;
         const rec = runOf(runId);
         const total = (event as any).row?.usage?.cost?.total;
         if (rec && typeof total === "number" && Number.isFinite(total)) rec.cost = (rec.cost ?? 0) + total;

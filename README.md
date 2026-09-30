@@ -190,7 +190,7 @@ Pi Core 负责模型与工具循环；本项目补上了工作空间、身份、
 
 已经具备的：API Key 与作用域、请求幂等、按 Key 限流、操作审计、资源版本与回滚、工具执行幂等账本、提示词缓存与重试、上下文摘要压缩、运行中插话。
 
-多实例横向扩展已经可用：`DATABASE_URL` 指向 PostgreSQL / MySQL、`SESSION_STORE=db`、每个实例设 `INSTANCE_ID` 并共享 `DATA_DIR` 卷，审批 / 插话 / 停止从任一实例发出都能生效，启动收尾按 `instanceId` 与心跳判定归属（细节见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)「多实例部署」与 [docs/DATABASE.md](docs/DATABASE.md) §3）。相关环境变量：`SESSION_STORE`（jsonl | db）、`INSTANCE_ID`、`HEARTBEAT_MS`、`INSTANCE_STALE_MS`、`APPROVAL_POLL_MS`、`COMMAND_POLL_MS`、`COMMAND_WAIT_MS`。
+多实例横向扩展需要同时满足：`DATABASE_URL` 指向 PostgreSQL / MySQL、`SESSION_STORE=db`（JSONL 会话文件不支持多实例）、每个实例设稳定的 `INSTANCE_ID` 并共享 `DATA_DIR` 卷。满足后审批 / 插话 / 停止从任一实例发出都能生效，运行按 `instanceId` 与心跳归属，失联实例的运行由活着的实例回收（细节见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)「多实例部署」与 [docs/DATABASE.md](docs/DATABASE.md) §3）。相关环境变量：`SESSION_STORE`（jsonl | db）、`INSTANCE_ID`、`HEARTBEAT_MS`、`INSTANCE_STALE_MS`、`APPROVAL_POLL_MS`、`COMMAND_POLL_MS`、`COMMAND_WAIT_MS`、`SANDBOX_RESPONSE_MAX_BYTES`。内置模型目录只列出实现支持受控出站、且只需 API Key 的 provider（Google / Vertex / Bedrock / Azure / Copilot / Codex / Cloudflare 不在其中，这些请用手填的 OpenAI / Anthropic 协议连接或等待上游支持）。
 
 正式 SaaS 仍需要按业务补齐：你的 SSO / 租户身份映射、密钥托管、队列与独立 Worker、每租户 token 配额与熔断（并发上限与限流目前按实例计）、审计保留与导出策略、数据保留策略及监控。工作空间当前属于应用层隔离，不是进程或容器隔离。记忆使用文本和关键词检索；尚未实现向量库或 RAG 知识库。评测（数据集、回归对比）尚未实现。跨会话搜索尚未接入。大量历史记录需要分页和上下文预算改进。
 

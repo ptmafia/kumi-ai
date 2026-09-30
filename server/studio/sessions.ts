@@ -228,10 +228,31 @@ export async function openSessionStore(
   const workspaceId = ctx.workspaceId;
   const key = cacheKey(workspaceId, sessionId);
   const cached = openSessions.get(key);
-  if (cached) return cached;
+  if (cached) {
+    // 终审 C3：多实例下别的实例可能写过这个会话（运行、导航、标签）。数据库存储能比对 max(seq) 判断
+    // 缓存是否落后，落后就关掉重开；JSONL 存储不支持多实例（文档已写明），不做检查。
+    let fresh = true;
+    try {
+      const s = await cached;
+      fresh = await dbSessionRepo.isFresh(s);
+      if (!fresh) await s.close(BACKGROUND_CONTEXT as ChordContext);
+    } catch {
+      fresh = true;
+    }
+    if (fresh) return cached;
+    openSessions.delete(key);
+  }
 
   const promise = (async (): Promise<Session<JsonlSessionMetadata>> => {
-    if (sessionStoreKind() === "db") {
+    // 已有行且已经有 JSONL 正文（升级前的会话）：不管 SESSION_STORE 是什么都继续用 JSONL（终审 I5）——
+    // 历史不迁移、storagePath 不改写。
+    const priorRow = (await dbRepo(Sessions).findOne({
+      where: { id: sessionId, workspaceId },
+      select: { id: true, storagePath: true },
+    })) as { storagePath: string | null } | null;
+    const priorIsJsonl = !!priorRow?.storagePath && !priorRow.storagePath.startsWith("db://");
+    const priorIsDb = !!priorRow?.storagePath && priorRow.storagePath.startsWith("db://");
+    if (priorIsDb || (sessionStoreKind() === "db" && !priorIsJsonl)) {
       // 数据库存储：sessions.storagePath 记 db://<id>（上层用它判断"有没有正文可读"），正文在
       // session_meta / session_commits（server/studio/db-session）。
       assertSafePathSegment(sessionId, "会话 id");
@@ -311,6 +332,19 @@ export async function openSessionStore(
     if (openSessions.get(key) === promise) openSessions.delete(key);
   });
   return promise;
+}
+
+/** 关掉本进程缓存的这个会话（不删正文）：别的实例接管过这个会话后，本实例的内存态已经陈旧。 */
+export async function closeSessionStore(ctx: Context, sessionId: string): Promise<void> {
+  const key = cacheKey(ctx.workspaceId, sessionId);
+  const cached = openSessions.get(key);
+  openSessions.delete(key);
+  if (!cached) return;
+  try {
+    await (await cached).close(BACKGROUND_CONTEXT as ChordContext);
+  } catch {
+    /* 关闭失败不影响后续重开 */
+  }
 }
 
 /**

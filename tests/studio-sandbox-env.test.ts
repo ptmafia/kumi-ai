@@ -167,3 +167,14 @@ test("loadSkills 能从沙箱目录加载技能（filePath 是沙箱里的真实
   assert.match(skills[0].content, /说你好/);
   await env.close();
 });
+
+test("终审 I2：执行服务返回体超过上限时返回 FileError（不抛、不吃光内存）", async () => {
+  const env = await openSandboxEnv({ baseUrl: base, token: "secret", key: "ws1/sessBig" });
+  const made = await env.exec("head -c 5000000 /dev/zero | tr '\\0' a > big.txt", { capture: { limits: { maxBytes: 1000, maxLines: 10 } } }, ctx);
+  assert.ok(made.ok && made.value.exitCode === 0, JSON.stringify(made));
+  const r = await env.readTextFile("big.txt", ctx);
+  assert.ok(!r.ok, "5MB 的响应应被拒绝");
+  assert.equal(r.error.code, "unknown");
+  assert.match(r.error.message, /大小|过大|超过/);
+  await env.close();
+});

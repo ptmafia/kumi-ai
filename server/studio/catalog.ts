@@ -34,14 +34,38 @@ export type CatalogModel = {
 };
 export type CatalogProvider = { id: string; name: string; models: CatalogModel[] };
 
+/**
+ * 终审 C4：只放行"实现真的用 options.fetch、且只需要一把 API Key"的 API 家族。pi-ai 0.85.1 里：
+ *   - google-generative-ai / google-vertex 注入自定义 fetch 会直接抛 "Custom fetch is not supported"；
+ *   - bedrock-converse-stream 走 AWS SDK，完全不用 options.fetch，且从进程环境读 region / profile；
+ *   - azure-openai-responses 的 endpoint 来自运营方的 AZURE_OPENAI_* 环境变量；
+ *   - openai-codex-responses 是 OAuth 订阅。
+ * 不在白名单的模型不进目录，租户也就配不出一条绕过 safeFetch 或用到运营方环境变量的连接。
+ */
+export const ALLOWED_BUILTIN_APIS: ReadonlySet<string> = new Set([
+  "anthropic-messages",
+  "openai-completions",
+  "openai-responses",
+  "mistral-conversations",
+]);
+/** 即便 api 在白名单也要整体排除的 provider：需要 OAuth 令牌交换、或从进程环境变量取账号 / 端点。 */
+export const EXCLUDED_BUILTIN_PROVIDERS: ReadonlySet<string> = new Set([
+  "github-copilot", // OAuth 设备流换 token，API Key 用不了
+  "cloudflare-ai-gateway", // account id / gateway 从 CLOUDFLARE_* 环境变量来
+  "cloudflare-workers-ai",
+  "radius", // 目录里没有模型
+]);
+
 let cache: { providers: Provider[]; catalog: CatalogProvider[] } | undefined;
 function loaded() {
   if (!cache) {
-    const providers = builtinProviders();
+    const providers = builtinProviders()
+      .filter((p) => !EXCLUDED_BUILTIN_PROVIDERS.has(p.id))
+      .filter((p) => p.getModels().some((m) => ALLOWED_BUILTIN_APIS.has(m.api)));
     const catalog = providers.map((p) => ({
       id: p.id,
       name: p.name,
-      models: p.getModels().map((m) => ({
+      models: p.getModels().filter((m) => ALLOWED_BUILTIN_APIS.has(m.api)).map((m) => ({
         id: m.id,
         name: m.name,
         api: m.api,
@@ -63,13 +87,13 @@ export function builtinCatalog(): CatalogProvider[] {
 }
 
 export function isBuiltinProvider(id: unknown): id is string {
-  return typeof id === "string" && (getBuiltinProviders() as string[]).includes(id);
+  return typeof id === "string" && (getBuiltinProviders() as string[]).includes(id) && loaded().providers.some((p) => p.id === id);
 }
 
 /** 目录里的原始 Model 对象（含 baseUrl / compat 等运行时字段）。 */
 export function builtinModel(providerId: string, modelId: string): Model<Api> | undefined {
   const p = loaded().providers.find((x) => x.id === providerId);
-  return p?.getModels().find((m) => m.id === modelId) as Model<Api> | undefined;
+  return p?.getModels().find((m) => m.id === modelId && ALLOWED_BUILTIN_APIS.has(m.api)) as Model<Api> | undefined;
 }
 
 function baseProvider(providerId: string): Provider {
@@ -79,8 +103,13 @@ function baseProvider(providerId: string): Provider {
 }
 
 type StreamImpl = (model: any, context: any, options?: any) => any;
+/** 出站 fetch：生产恒为 safeFetch；测试用 _setOutboundFetchForTests 换成记录用的假 fetch 验证"每个 provider 都经它出站"。 */
+let outboundFetch: typeof safeFetch = safeFetch;
+export function _setOutboundFetchForTests(f: typeof safeFetch | undefined) {
+  outboundFetch = f ?? safeFetch;
+}
 const withSafeFetch = (impl: StreamImpl): StreamImpl => (model, context, options) =>
-  impl(model, context, { ...options, fetch: safeFetch });
+  impl(model, context, { ...options, fetch: (input: any, init?: any) => outboundFetch(input, init) });
 
 /** 连接测试用：这个内置 provider 的 streamSimple（已注入 safeFetch 与强制推理重试）。 */
 export function builtinStreamSimple(providerId: string): StreamImpl {
@@ -110,17 +139,17 @@ export function buildBuiltinProvider(ctx: Context, providerResource: Resource): 
         },
       },
     },
-    getModels: () => base.getModels().map((m) => ({ ...m, provider: resourceId })),
+    getModels: () => base.getModels().filter((m) => ALLOWED_BUILTIN_APIS.has(m.api)).map((m) => ({ ...m, provider: resourceId })),
     stream: stream as Provider["stream"],
     streamSimple: streamSimple as Provider["streamSimple"],
     ...(base.fetchDeferred
       ? {
           fetchDeferred: ((m: any, h: any, o: any) =>
-            base.fetchDeferred!.call(base, m, h, { ...o, fetch: safeFetch })) as Provider["fetchDeferred"],
+            base.fetchDeferred!.call(base, m, h, { ...o, fetch: (i: any, init?: any) => outboundFetch(i, init) })) as Provider["fetchDeferred"],
         }
       : {}),
     ...(base.cancelDeferred
-      ? { cancelDeferred: ((m: any, h: any, o: any) => base.cancelDeferred!.call(base, m, h, { ...o, fetch: safeFetch })) as Provider["cancelDeferred"] }
+      ? { cancelDeferred: ((m: any, h: any, o: any) => base.cancelDeferred!.call(base, m, h, { ...o, fetch: (i: any, init?: any) => outboundFetch(i, init) })) as Provider["cancelDeferred"] }
       : {}),
   };
   // 动态 provider 的 refreshModels/filterModels 若引用 this，用 call 绑回原对象

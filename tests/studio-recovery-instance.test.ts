@@ -11,7 +11,10 @@ after(async () => {
   await teardownTestDb();
 });
 const { now } = await import("../server/store");
-const { INSTANCE_ID, INSTANCE_STALE_MS, heartbeatOnce } = await import("../server/studio/instance");
+const { INSTANCE_ID, INSTANCE_STALE_MS, heartbeatOnce, resolveInstanceId, reclaimStaleRuns } = await import("../server/studio/instance");
+import { mkdtempSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 const { settleInterruptedRunsAtStartup } = await import("../server/studio/recovery");
 
 const workspaceId = "ws_recovery_instance";
@@ -61,4 +64,36 @@ test("heartbeatOnce 只刷新本实例在途运行的 heartbeatAt", async () => 
   assert.equal(Number((await findRow("runs", { id: other.runId })).heartbeatAt), before);
   const all = (await findRows("runs", { instanceId: INSTANCE_ID })) as any[];
   assert.ok(all.length >= 1);
+});
+
+test("终审 C2：缺省 INSTANCE_ID 持久化在 DATA_DIR/.instance-id，重启后不变", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-inst-"));
+  const a = resolveInstanceId(dir);
+  const b = resolveInstanceId(dir);
+  assert.equal(a, b);
+  assert.ok(a.length >= 8);
+  assert.ok(existsSync(join(dir, ".instance-id")));
+});
+
+test("终审 C2：活着的实例周期性回收心跳过期的运行（interrupted、释放会话锁、审批过期、会话标 needsResume），新鲜的不动", async () => {
+  const stale = await seedRun("reclaim_stale", { instanceId: "dead-instance", heartbeatAt: now() - INSTANCE_STALE_MS - 1000 });
+  const fresh = await seedRun("reclaim_fresh", { instanceId: "other-instance", heartbeatAt: now() });
+  const r = await reclaimStaleRuns();
+  assert.ok(r.reclaimed >= 1);
+  assert.equal((await findRow("runs", { id: stale.runId })).status, "interrupted");
+  assert.equal((await findRow("sessions", { id: stale.sessionId })).activeRun, null);
+  assert.ok((await findRow("sessions", { id: stale.sessionId })).needsResume);
+  assert.equal((await findRow("actions", { runId: stale.runId })).status, "expired");
+  assert.equal((await findRow("runs", { id: fresh.runId })).status, "running");
+  assert.equal((await findRow("sessions", { id: fresh.sessionId })).activeRun, fresh.runId);
+});
+
+test("终审 I1：启动收尾只释放被收尾运行占着的会话锁，导航锁与别的实例的锁不动", async () => {
+  await insertRow("sessions", { id: "s_navlock", workspaceId, agentId: "agent_x", name: "nav", createdAt: now(), updatedAt: now(), activeRun: "nav:abc" });
+  const alive = await seedRun("lock_alive", { instanceId: "other-instance", heartbeatAt: now() });
+  const mine = await seedRun("lock_mine", { instanceId: INSTANCE_ID, heartbeatAt: now() });
+  await settleInterruptedRunsAtStartup({ budgetMs: 0 });
+  assert.equal((await findRow("sessions", { id: "s_navlock" })).activeRun, "nav:abc", "导航锁不该被启动收尾清掉");
+  assert.equal((await findRow("sessions", { id: alive.sessionId })).activeRun, alive.runId);
+  assert.equal((await findRow("sessions", { id: mine.sessionId })).activeRun, null);
 });

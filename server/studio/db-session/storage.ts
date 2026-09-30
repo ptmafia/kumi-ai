@@ -39,6 +39,8 @@ export type DbSessionAddress = { workspaceId: string; sessionId: string };
 
 export class DbStorage implements Storage {
   private readonly state = new InMemoryStorageState();
+  /** 最近一批提交的首序号（= session_commits 里这个会话的 max(seq)）；用于判断内存态是否落后于数据库 */
+  lastCommitSeq = 0;
   private commitQueue: Promise<unknown> = Promise.resolve();
   private lifecycle: "open" | "closing" | "closed" = "open";
   private closePromise: Promise<void> | undefined;
@@ -76,6 +78,7 @@ export class DbStorage implements Storage {
       // validateCommitted 会拒绝非单调 / 重复 id / 父条目缺失的日志——日志有洞就拒绝打开，不在错位的 seq 上继续写
       storage.state.validateCommitted(committed);
       storage.state.applyValidated(committed);
+      storage.lastCommitSeq = Number(row.seq);
     }
     return storage;
   }
@@ -103,7 +106,18 @@ export class DbStorage implements Storage {
       });
     }
     const stats = this.state.applyValidated(prepared.writes);
+    if (prepared.writes.length !== 0) this.lastCommitSeq = prepared.result.firstSeq;
     return { ...prepared.result, stats };
+  }
+
+  /** 数据库里是否有本实例没见过的提交（别的实例写的）。 */
+  async isFresh(): Promise<boolean> {
+    const latest = await repo(SessionCommits).findOne({
+      where: { sessionId: this.address.sessionId, workspaceId: this.address.workspaceId },
+      order: { seq: "DESC" },
+      select: { seq: true },
+    });
+    return Number(latest?.seq ?? 0) === this.lastCommitSeq;
   }
 
   private assertOpen(): void {

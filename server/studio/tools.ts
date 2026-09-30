@@ -262,6 +262,28 @@ export type SubToolset = {
   tools: AgentHarnessTool<StudioToolContext>[];
 };
 
+/**
+ * 委派时子 Agent 的工具上下文：以预编译的子工具集 tc 为底，换成本次委派的 runId / 深度 / 链，
+ * 每次委派各自的"已加载技能"状态（评审 M11），孙级委派复用预编译工具集（评审 I4）；
+ * 沙箱 env 继承父运行（同一会话的沙箱，终审 I4）——否则子 Agent 的 bash/read/write/edit 永远 isError。
+ */
+export function childToolContextFor(
+  parent: StudioToolContext,
+  subTc: StudioToolContext,
+  o: { childRunId: string; targetId: string },
+): StudioToolContext {
+  return {
+    ...subTc,
+    runId: o.childRunId,
+    sessionId: parent.sessionId,
+    depth: parent.depth + 1,
+    chain: [...parent.chain, o.targetId],
+    activated: new Map(),
+    subToolsets: parent.subToolsets,
+    env: parent.env,
+  };
+}
+
 /** 为一个子 Agent 编译工具集；MCP 连接并入 rootTc.mcpConnections，随父运行开关。 */
 export async function compileSubToolsetFor(
   rootTc: StudioToolContext,
@@ -1246,17 +1268,7 @@ export async function compileTools(
           const sub =
             toolContext.subToolsets?.get(target.id) ??
             (await compileSubToolsetFor(toolContext, target));
-          const childTc: StudioToolContext = {
-            ...sub.tc,
-            runId: childRunId,
-            sessionId: parentSessionId,
-            depth: toolContext.depth + 1,
-            chain: [...toolContext.chain, target.id],
-            // 每次委派各自的"已加载技能"状态（评审 M11）；labels / approvalPolicy 是编译期常量可共享
-            activated: new Map(),
-            // 孙级委派复用父运行开始时预编译的工具集，不再就地重编、重连 MCP（评审 I4）
-            subToolsets: toolContext.subToolsets,
-          };
+          const childTc = childToolContextFor(toolContext, sub.tc, { childRunId, targetId: target.id });
           // 父会话的 harness 来自注册表：父运行正持有引用时复用同一实例（refs+1）；直接
           // 驱动的调用方没有登记过，就按子 Agent 的工具集 build 一个（strict 模式）。
           // 兜底 build 的 configHash 记子 Agent 的模型身份：直接驱动的调用方在两次委派之间

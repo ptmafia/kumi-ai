@@ -60,7 +60,7 @@ import { applyRunCommand, enqueueRunCommand, pollRunCommands, recordHandledComma
 import { INSTANCE_ID } from "./instance";
 import { compileSubToolsets, mergeTools } from "./toolsets";
 import { openRootSpan } from "./telemetry";
-import { openSessionStore } from "./sessions";
+import { openSessionStore, closeSessionStore } from "./sessions";
 import {
   awaitInflightSettle,
   settleStaleOperation,
@@ -725,7 +725,11 @@ async function driveStudioRun(
         order: { createdAt: "DESC" },
         select: { id: true, instanceId: true },
       });
-      if (foreign?.instanceId && foreign.instanceId !== INSTANCE_ID) await closeSessionHarness(ctx.workspaceId, sessionId);
+      if (foreign?.instanceId && foreign.instanceId !== INSTANCE_ID) {
+        await closeSessionHarness(ctx.workspaceId, sessionId);
+        // 本实例没有 harness 条目、但读路径缓存过 Session 的情况（终审 C3）
+        await closeSessionStore(ctx, sessionId);
+      }
       let acquired = await acquireHarness(ctx, sessionId, build);
       if (acquired.entry.configHash !== wantHash) {
         if (acquired.entry.refs === 1) {

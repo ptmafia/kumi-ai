@@ -16,6 +16,7 @@ const { dataDir } = await import("./store");
 const { initDb, closeDb } = await import("./db/data-source.ts");
 const { drainHarnessRuns } = await import("./studio/concurrency");
 const { closeAllHarnesses } = await import("./studio/registry");
+const { closeAllE2bSandboxes } = await import("./studio/sandbox");
 const { allEventsFlushed } = await import("./runtime");
 
 /** 停机时给在途的 harness 运行多少时间落定。见下面 stop() 里的说明。
@@ -153,6 +154,8 @@ const stop = async () => {
   const drained = await drainHarnessRuns(SHUTDOWN_GRACE_MS);
   // 在途运行落定后再关会话级 harness（会一并关掉会话文件与 MCP 连接）。
   await closeAllHarnesses();
+  // 内置 E2B：销毁本进程开着的沙箱（同一会话下次运行再建；不销毁会一直计费到空闲上限）
+  await closeAllE2bSandboxes().catch(() => undefined);
   if (drained.total > 0) {
     console.log(
       drained.settled

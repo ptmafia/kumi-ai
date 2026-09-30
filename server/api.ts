@@ -268,8 +268,12 @@ async function workspaceData(ctx: Context) {
     where: { id: ctx.workspaceId },
     select: { id: true, settings: true, secret: true },
   })) as any;
+  const stored = JSON.parse(w.settings || "{}");
   return {
-    ...JSON.parse(w.settings),
+    sandboxMode: stored.sandboxMode === "e2b" ? "e2b" : "external",
+    sandboxUrl: "",
+    e2bTemplate: "",
+    ...stored,
     hasSandboxKey: !!w.secret,
     allowPrivateIntegrations: process.env.ALLOW_PRIVATE_INTEGRATIONS === "true",
   };
@@ -435,17 +439,27 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     }
     if (parts[0] === "settings" && method === "PATCH") {
       requireOwner(ctx);
+      // 执行服务两种模式：external = 自建执行服务（URL + Token）；e2b = 内置 E2B（只需 API Key + 可选模板）。
+      // 密钥列共用：external 下是 Bearer token，e2b 下是 E2B API Key。旧客户端不传 mode 按 external。
       const body = parse(
         z.object({
+          sandboxMode: z.enum(["external", "e2b"]).default("external"),
           sandboxUrl: z.string().max(2048).default(""),
+          e2bTemplate: z.string().trim().max(100).default(""),
           sandboxKey: z.string().max(5000).optional(),
         }),
         await json(req, 10000),
       );
-      if (body.sandboxUrl) await validateUrl(body.sandboxUrl);
+      if (body.sandboxMode === "external" && body.sandboxUrl) await validateUrl(body.sandboxUrl);
       await repo(Workspaces).update(
         { id: ctx.workspaceId },
-        { settings: JSON.stringify({ sandboxUrl: body.sandboxUrl }) },
+        {
+          settings: JSON.stringify({
+            sandboxMode: body.sandboxMode,
+            sandboxUrl: body.sandboxMode === "external" ? body.sandboxUrl : "",
+            e2bTemplate: body.sandboxMode === "e2b" ? body.e2bTemplate : "",
+          }),
+        },
       );
       if (body.sandboxKey !== undefined)
         await repo(Workspaces).update(
@@ -454,7 +468,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         );
       if (body.sandboxKey !== undefined) invalidateWorkspaceSecrets(ctx.workspaceId);
       await audit(ctx, "settings.update", ctx.workspaceId, {
+        sandboxMode: body.sandboxMode,
         sandboxUrl: body.sandboxUrl,
+        e2bTemplate: body.e2bTemplate,
         keyChanged: body.sandboxKey !== undefined,
       });
       return send(res, (await workspaceData(ctx)));

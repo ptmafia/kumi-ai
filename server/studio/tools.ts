@@ -49,7 +49,7 @@ import {
 } from "../store";
 import { skillFile } from "../skills";
 import { safeFetch, safeHeaders, readLimited } from "../network";
-import { createSandboxTools } from "./sandbox";
+import { createSandboxTools, openSandboxFor, parseSandboxSettings, runSkillScriptInEnv } from "./sandbox";
 import { INSTANCE_ID } from "./instance";
 import {
   emit,
@@ -194,8 +194,8 @@ export type StudioToolContext = {
    * （安全默认值，见该函数实现）。
    */
   approvalPolicy: Map<string, () => boolean | Promise<boolean>>;
-  /** Phase 9：这次运行打开的沙箱（SandboxExecutionEnv）；没开起来就是 undefined，内置工具会返回 isError。 */
-  env?: import("./sandbox-env").SandboxExecutionEnv;
+  /** Phase 9：这次运行打开的沙箱（自建执行服务或内置 E2B）；没开起来就是 undefined，内置工具会返回 isError。 */
+  env?: import("./sandbox").SandboxEnv;
   /** Phase 9：loadSkills 从沙箱目录加载到的技能（filePath 真实），供 resources 与系统提示词使用。 */
   sandboxSkills?: import("@earendil-works/pi-agent-core").Skill[];
   /**
@@ -1506,11 +1506,10 @@ export async function compileTools(
     where: { id: tc.ctx.workspaceId },
     select: { id: true, settings: true, secret: true },
   })) as { settings: string; secret: string | null };
-  const sandboxSettings = JSON.parse(workspaceRow.settings) as {
-    sandboxUrl?: string;
-  };
+  // 两种模式（server/studio/sandbox.ts）：external 自建执行服务 / e2b 内置。没配置就没有脚本执行与沙箱工具。
+  const sandboxSettings = parseSandboxSettings(workspaceRow.settings, decrypt(workspaceRow.secret) || undefined);
 
-  if (sandboxSettings.sandboxUrl && tc.skills.length) {
+  if (sandboxSettings && tc.skills.length) {
     tc.labels.set("run_skill_script", "执行技能脚本");
     tc.approvalPolicy.set("run_skill_script", () => true);
     markIdempotent(tc, "run_skill_script", staticToolIdempotency("run_skill_script")!);
@@ -1521,7 +1520,7 @@ export async function compileTools(
     > = {
       name: "run_skill_script",
       label: "执行技能脚本",
-      description: "将已加载技能的脚本交给配置的隔离执行服务，需要用户批准。",
+      description: "在隔离沙箱里执行已加载技能的脚本（scripts/ 下的 .py .js .mjs .ts .sh），需要用户批准。返回退出码与输出。",
       parameters: runSkillScriptParams,
       executionMode: "sequential",
       async execute(
@@ -1550,21 +1549,28 @@ export async function compileTools(
         )
           fail(403, "脚本执行服务配置已变更，请重新发起任务");
 
-        const files: { path: string; base64: string }[] = [];
+        const rawFiles: { path: string; bytes: Buffer }[] = [];
         for (const f of s.data.files)
-          files.push({
-            path: f.path,
-            base64: (await skillFile(toolContext.ctx, s.id, f.path)).bytes.toString(
-              "base64",
-            ),
-          });
-        const key = decrypt(workspaceRow.secret);
+          rawFiles.push({ path: f.path, bytes: (await skillFile(toolContext.ctx, s.id, f.path)).bytes });
         const executionId = computeActionId(
           invocation.operationId,
           "run_skill_script",
           params,
         );
-        const result = await safeFetch(sandboxSettings.sandboxUrl!, {
+        if (sandboxSettings.mode === "e2b") {
+          // 内置 E2B：直接在本会话的沙箱里跑（有沙箱工具时复用运行已打开的那一个）
+          const env = toolContext.env ?? (await openSandboxFor(toolContext.ctx, toolContext.sessionId, sandboxSettings, context.abortSignal));
+          const r = await runSkillScriptInEnv(
+            env,
+            { skill: s.name, files: rawFiles, scriptPath: params.path, args: params.arguments, executionId },
+            context,
+          );
+          if (!toolContext.env) await env.close();
+          return textResult(r);
+        }
+        const files = rawFiles.map((f) => ({ path: f.path, base64: f.bytes.toString("base64") }));
+        const key = sandboxSettings.token;
+        const result = await safeFetch(sandboxSettings.url, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -1590,7 +1596,7 @@ export async function compileTools(
   // Phase 9：沙箱工具。开关在 Agent 上（sandboxTools），执行服务在工作空间上；两者都有才编译。
   // 不看 tc.env 是否已经打开——沙箱开不起来时工具也要在，模型调用时得到 isError 结果，
   // 而不是"工具凭空消失"让模型摸不着头脑（spec Phase 9 的测试要求）。
-  if ((memoryCfg as AgentConfig).sandboxTools === true && sandboxSettings.sandboxUrl) {
+  if ((memoryCfg as AgentConfig).sandboxTools === true && sandboxSettings) {
     tools.push(...createSandboxTools(tc));
   }
 

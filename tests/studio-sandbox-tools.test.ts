@@ -22,7 +22,8 @@ process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 const { addResource, encrypt, now } = await import("../server/store");
 const { importSkill } = await import("../server/skills");
 const { compileTools, toolNeedsApproval, childToolContextFor } = await import("../server/studio/tools");
-const { prepareSandbox, sandboxSettingsFor } = await import("../server/studio/sandbox");
+const { prepareSandbox, sandboxSettingsFor, _setE2bBackendForTests, _resetE2bPoolsForTests } = await import("../server/studio/sandbox");
+const { fakeE2bBackend } = await import("./helpers/fake-e2b");
 const { buildSystemPrompt } = await import("../server/runtime");
 const { createLocalExecutor } = await import("../sandbox/local-executor/server.mjs");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
@@ -138,7 +139,7 @@ test("compileTools：未开启 sandboxTools，或没配执行服务，都不产�
 test("prepareSandbox：打开沙箱、同步技能包、loadSkills 得到真实 filePath；系统提示词用真实位置", async () => {
   await setWorkspaceSandbox(executorUrl, "tok");
   const settings = await sandboxSettingsFor(ctx);
-  assert.ok(settings && settings.url === executorUrl && settings.token === "tok");
+  assert.ok(settings && settings.mode === "external" && settings.url === executorUrl && settings.token === "tok");
   const setup = await prepareSandbox(ctx, sessionId, [skill as any]);
   assert.ok("env" in setup, "应成功打开沙箱：" + JSON.stringify(setup));
   try {
@@ -211,4 +212,61 @@ test("终审 I4：委派给子 Agent 时，子工具上下文继承父运行打�
   } finally {
     await setup.env.close();
   }
+});
+
+// ---- 内置 E2B 模式 ----
+async function setWorkspaceE2b(apiKey = "e2b-key", template = "base") {
+  await updateRows("workspaces", { id: workspaceId }, { settings: JSON.stringify({ sandboxMode: "e2b", e2bTemplate: template }) });
+  await updateRows("workspaces", { id: workspaceId }, { secret: apiKey ? encrypt(apiKey) : null });
+}
+
+test("E2B 模式：sandboxSettingsFor 给出 mode=e2b + apiKey + template；prepareSandbox 用 e2b SDK 开沙箱并同步技能", async () => {
+  await setWorkspaceE2b("e2b-key", "my-template");
+  const backend = fakeE2bBackend();
+  _setE2bBackendForTests(() => backend);
+  try {
+    const settings = await sandboxSettingsFor(ctx);
+    assert.deepEqual(settings, { mode: "e2b", apiKey: "e2b-key", template: "my-template" });
+    const setup = await prepareSandbox(ctx, sessionId, [skill as any]);
+    assert.ok("env" in setup, JSON.stringify(setup));
+    assert.equal(setup.env.cwd, "/home/user");
+    assert.equal(setup.skills[0]?.filePath, "/home/user/skills/sbx-skill/SKILL.md");
+    assert.equal(backend.created.length, 1);
+    // 同一会话再准备一次：复用同一个沙箱
+    const again = await prepareSandbox(ctx, sessionId, []);
+    assert.ok("env" in again);
+    assert.equal(backend.created.length, 1, "同一会话复用沙箱");
+    await setup.env.close();
+  } finally {
+    _setE2bBackendForTests(undefined);
+    await _resetE2bPoolsForTests();
+  }
+});
+
+test("E2B 模式：没有执行服务 URL 也编译出 bash/read/write/edit 与 run_skill_script；run_skill_script 直接在沙箱里跑脚本", async () => {
+  await setWorkspaceE2b();
+  const backend = fakeE2bBackend();
+  _setE2bBackendForTests(() => backend);
+  try {
+    const tc = tcFor(sandboxAgent.id);
+    const tools = await compileTools(tc);
+    const names = tools.map((t) => t.name);
+    for (const n of ["bash", "read", "write", "edit", "run_skill_script"]) assert.ok(names.includes(n), `缺少 ${n}：${names.join(",")}`);
+    tc.activated.set(skill.id, "loaded");
+    const r = await tools.find((t) => t.name === "run_skill_script")!.execute("c1", { name: "sbx-skill", path: "scripts/run.sh", arguments: ["甲 乙"] }, () => {}, tc, invocation, BACKGROUND_CONTEXT);
+    const text = (r.content as any[]).map((c) => c.text ?? "").join("");
+    assert.match(text, /from-skill/, text);
+    assert.match(text, /"exitCode": 0/);
+    assert.equal(backend.created.length, 1, "run_skill_script 用的是本会话的 E2B 沙箱");
+  } finally {
+    _setE2bBackendForTests(undefined);
+    await _resetE2bPoolsForTests();
+  }
+});
+
+test("E2B 模式：没填 API Key 时视为未配置执行服务（不编译沙箱工具）", async () => {
+  await setWorkspaceE2b("");
+  assert.equal(await sandboxSettingsFor(ctx), undefined);
+  const names = (await compileTools(tcFor(sandboxAgent.id))).map((t) => t.name);
+  assert.ok(!names.includes("bash") && !names.includes("run_skill_script"));
 });

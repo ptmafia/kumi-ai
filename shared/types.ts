@@ -148,7 +148,10 @@ export type Bootstrap = {
   sessions: Session[];
   runs: Run[];
   settings: {
+    /** 执行服务模式：external = 自建执行服务（URL + Token）；e2b = 内置 E2B（API Key + 模板） */
+    sandboxMode: "external" | "e2b";
     sandboxUrl: string;
+    e2bTemplate: string;
     hasSandboxKey: boolean;
     allowPrivateIntegrations: boolean;
   };

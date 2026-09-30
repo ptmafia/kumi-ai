@@ -1,13 +1,18 @@
 # 执行服务（沙箱）
 
-本项目可连接你自己的隔离执行服务；主程序没有内置宿主机脚本执行器，也没有附带 Docker 沙箱实现。只读指令型、参考资料型 Skills 不需要执行服务。
+「模型与设置 → 执行服务（沙箱）」有两种模式：
+
+- **E2B（内置，推荐）**：填一把 [E2B](https://e2b.dev) API Key（存工作空间密钥，加密）与可选模板名，Studio 主进程直接用 e2b SDK 为每个会话创建云沙箱（`server/studio/e2b-env.ts`）。同一会话复用同一个沙箱，空闲 `E2B_IDLE_MS`（默认 10 分钟）后销毁；进程停机时销毁本进程开着的沙箱。不需要再部署任何服务。e2b SDK 走自己的 HTTPS 客户端到 E2B 官方 API（不经 `safeFetch`，目标域名固定、凭据是租户自己的 key）。
+- **自建执行服务**：自己部署实现下文协议的服务，填 URL 与 Token。主程序没有内置宿主机脚本执行器，也没有附带 Docker 沙箱实现。
+
+只读指令型、参考资料型 Skills 不需要执行服务。
 
 执行服务承担两类工作：
 
 1. **技能脚本一次性执行**（`run_skill_script` 工具，无状态 `POST /`，见下文「协议」）；
 2. **有状态沙箱**（`POST /env/*`）：开启了「沙箱工具」的 Agent 会拿到 harness 内置的 `bash / read / write / edit` 工具，工具的每次文件读写与命令都在这个沙箱里执行；绑定的技能包也会同步进沙箱，由模型用 `read` 直接读取。
 
-仓库附带两个实现：`sandbox/e2b-executor`（E2B 云沙箱，可用于生产）与 `sandbox/local-executor`（**仅限本机开发**，直接用宿主机的 bash 与文件系统，没有隔离；只监听 127.0.0.1，且把每个会话的文件限制在 `DATA_DIR/sandbox-local/<workspaceId>/<sessionId>/` 下）。
+自建模式下仓库附带两个实现：`sandbox/e2b-executor`（把 E2B 放到独立进程里跑，适合不想让主进程持有 E2B key 的部署）与 `sandbox/local-executor`（**仅限本机开发**，直接用宿主机的 bash 与文件系统，没有隔离；只监听 127.0.0.1，且把每个会话的文件限制在 `DATA_DIR/sandbox-local/<workspaceId>/<sessionId>/` 下）。内置 E2B 模式下脚本执行（`run_skill_script`）同样在会话的 E2B 沙箱里跑：技能包写进 `/home/user/.skill-runs/<executionId>/`，按扩展名选 python3 / node / npx tsx / bash。
 
 ## 设置
 

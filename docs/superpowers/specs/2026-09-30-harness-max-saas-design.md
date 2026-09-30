@@ -14,8 +14,8 @@
 
 | # | 能力 | 完成的证据 |
 |---|---|---|
-| 1 | 生成参数真正生效 | `maxTurns` 超限运行停止；`temperature`、`max_tokens` 出现在 provider 请求体（测试用 `before_payload` 捕获） |
-| 2 | Harness 按会话缓存、有生命周期 | 一个会话连续两次运行复用同一个 `AgentHarness`；空闲淘汰与会话删除会 `close()`；`nextRun`/`cancelQueued`/`queue_update` 有 API 与 UI |
+| 1 | 生成参数真正生效 | ✅ 提交 0c52bf1：`tests/studio-generation.test.ts`、`tests/studio-wiring.test.ts`「生成参数：temperature 与 max_tokens 真正进入 OpenAI 协议请求体」「轮数守卫 …」 |
+| 2 | Harness 按会话缓存、有生命周期 | ✅ 提交 5224c43 / 9624642 / 7900dca：`tests/studio-registry.test.ts`、wiring「同一会话连续两次运行复用同一个 AgentHarness 实例」「运行之间 Agent 改绑工具…」「队列：nextRun …」、integration「删除会话与归档会话都会关闭它的会话级 harness」；MCP 连接仍按运行开关（见 Phase 4） |
 | 3 | Skills 走原生资源 | 系统提示词里的技能目录由 `formatSkillsForSystemPrompt` 生成；`lane.skill()` 有 API；提示词模板有 API 与 UI |
 | 4 | 子 Agent 是 lane | `call_agent` 不再新建 `Sessions` 行；子运行的条目在父会话 JSONL 的 `sub:<runId>` 分支里；刷新后仍能看到子 Agent 步骤 |
 | 5 | 会话分支 | 重新生成、编辑重发、切换兄弟分支、给条目打标签，均有 API 与 UI |

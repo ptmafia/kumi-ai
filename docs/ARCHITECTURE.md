@@ -30,12 +30,13 @@ flowchart TD
 1. 检查用户编辑权限与资源归属，原子地设置 session.activeRun，阻止同会话并发运行。
 2. 持久化 Agent 配置快照与运行记录，读取本工作空间的模型连接和允许的工具。
 3. 建立 MCP 客户端，转换选中工具的 JSON Schema；加入 Skill 加载、记忆等工具。
-4. 实例化 Pi Core `Agent`，恢复完整的 Pi 消息结构，通过 Pi AI StreamFn 连接模型。
-5. 持久化消息与工具事件，经 SSE 向页面推送。浏览器可按事件序号重连，后台任务不依赖页面存活。
-6. 需要确认的工具先写操作记录，再暂停等待。确认后重新校验用户、Agent 绑定和连接配置，才发出实际请求。
-7. 完成、失败、达到限制或取消后写最终状态、清除会话锁并关闭 MCP 客户端。
+4. 从会话级注册表（`server/studio/registry.ts`）取得这个会话的 Pi Core `AgentHarness`：同一会话的多次运行复用同一个实例，hooks 只在构造时注册一次；每次运行 `setTools` 并把 lane 的活动工具集对齐到本次工具名；模型目录变化时重建实例。运行本身登记进运行注册表（`server/studio/run-context.ts`），harness 的 `toolContext` / `systemPrompt` 以及审批、生成参数、轮数守卫等钩子都按 Context 里的 runId 反查这次运行的配置。
+5. `before_payload` 钩子把 Agent 的 temperature / max_tokens 写进 provider 请求体；`turn_end` 计数达到 maxTurns 即中止运行。
+6. 持久化消息与工具事件，经 SSE 向页面推送。浏览器可按事件序号重连，后台任务不依赖页面存活。运行中的插话走 harness 的 steer / followUp / nextRun 队列，可取消排队项。
+7. 需要确认的工具先写操作记录，再暂停等待。确认后重新校验用户、Agent 绑定和连接配置，才发出实际请求。
+8. 完成、失败、达到限制或取消后写最终状态、清除会话锁并关闭本次运行的 MCP 客户端；harness 释放引用，空闲 10 分钟（`HARNESS_IDLE_MS`）后关闭，会话删除、归档或进程停机时立即关闭。
 
-模型上下文会按完整用户轮次移除较早历史，原始会话仍在数据库；这是近似字符预算，不是 token 精确计数或自动摘要。当前提示词与已加载 Skill 大小需要合理控制。
+上下文超过阈值时由 harness 的 compaction 把早前对话压成摘要条目，原始会话仍在会话文件里。当前提示词与已加载 Skill 大小需要合理控制。
 
 ## Agent Skills
 

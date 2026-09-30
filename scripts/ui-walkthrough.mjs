@@ -330,6 +330,32 @@ try {
     await m3drawer().getByLabel("标题", { exact: true }).waitFor();
   });
   await m3close();
+  // ---- M3 终审 I2：抽屉里改了字段，后退、✕ 都先问"放弃未保存的更改？"（裁定 M3-9）；取消后草稿还在，放弃后再打开是已保存的版本
+  const discardAsk = () => page.getByRole("alertdialog").filter({ hasText: "放弃未保存的更改？" });
+  const confirmGone = () => page.locator('[data-slot="alert-dialog-content"]').waitFor({ state: "detached" });
+  await step("连接-抽屉离开确认", async () => {
+    // 先在应用里换一次地址：后退要落在同一个文档里的 hashchange 上（page.goto 之后的后退会整页加载，走不到路由守卫）
+    await page.evaluate(() => (location.hash = "#/connections/tools"));
+    const row = page.getByRole("list", { name: "工具", exact: true }).getByRole("listitem").filter({ hasText: "指标计算器" });
+    await row.getByRole("button", { name: "编辑", exact: true }).click();
+    const desc = m3drawer().getByLabel("描述", { exact: true });
+    const saved = await desc.inputValue();
+    await desc.fill(saved + "（走查改动）");
+    await page.evaluate(() => history.back());
+    await discardAsk().waitFor();
+    await discardAsk().getByRole("button", { name: "取消", exact: true }).click();
+    await confirmGone();
+    if (!page.url().endsWith("#/connections/tools")) throw new Error("后退应被拦下，地址不变：" + page.url());
+    if ((await desc.inputValue()) !== saved + "（走查改动）") throw new Error("取消后抽屉里的改动应当还在");
+    await m3drawer().getByRole("button", { name: "关闭", exact: true }).click(); // 右上角 ✕
+    await discardAsk().waitFor();
+    await discardAsk().getByRole("button", { name: "放弃更改", exact: true }).click();
+    await page.locator('[data-slot="sheet-content"]').waitFor({ state: "detached" });
+    await row.getByRole("button", { name: "编辑", exact: true }).click();
+    const again = await m3drawer().getByLabel("描述", { exact: true }).inputValue();
+    if (again !== saved) throw new Error(`放弃后再打开应是已保存的描述，实测"${again}"`);
+  });
+  await m3close();
   // ---- M3：资产库缩略图与详情（"资产分栏"那一步建过一份"走查资产"）
   await step("资产库-缩略图", async () => {
     await page.goto(base + "/#/assets");
@@ -350,6 +376,28 @@ try {
       await page.getByRole("heading", { name: label, exact: true }).waitFor();
       await page.waitForLoadState("networkidle");
     });
+  // ---- M3 终审 I2：API Key 明文只显示一次。Esc 先确认、取消后明文还在；「我已保存」直接关，列表多一条，页面上不再有明文
+  await step("设置-API Key 明文", async () => {
+    await page.getByRole("navigation", { name: "设置分区" }).getByRole("button", { name: "API Key", exact: true }).click();
+    await page.getByRole("button", { name: "创建 API Key", exact: true }).first().click();
+    await m3drawer().getByLabel("用途名称").fill("走查 Key");
+    await m3drawer().getByRole("button", { name: "创建", exact: true }).click();
+    const reveal = page.getByRole("dialog").filter({ hasText: "保存好这个 API Key" });
+    await reveal.waitFor();
+    const secret = await reveal.getByLabel("API Key 明文").inputValue();
+    if (!secret.startsWith("pi_")) throw new Error("明文弹窗里没有 Key：" + secret);
+    await page.keyboard.press("Escape");
+    const warn = page.getByRole("alertdialog").filter({ hasText: "关闭后无法再次查看这个 Key" });
+    await warn.waitFor();
+    await warn.getByRole("button", { name: "取消", exact: true }).click();
+    await confirmGone();
+    if ((await reveal.getByLabel("API Key 明文").inputValue()) !== secret) throw new Error("取消后明文应当还在");
+    await reveal.getByRole("button", { name: "我已保存", exact: true }).click();
+    await reveal.waitFor({ state: "detached" });
+    if (await page.getByRole("alertdialog").count()) throw new Error("「我已保存」应直接关闭，不再确认");
+    await page.getByRole("list", { name: "API Key", exact: true }).getByRole("listitem").filter({ hasText: "走查 Key" }).waitFor();
+    if ((await page.content()).includes(secret)) throw new Error("关掉之后页面上不应再出现明文");
+  });
   // 原 ui-audit-legacy 的 R4：失败提示不能是白底
   await step("设置-失败提示", async () => {
     allowHttp400 = true;
@@ -363,6 +411,8 @@ try {
     if (/^rgba?\(255, 255, 255(, 1)?\)$/.test(bg) || bg === "rgba(0, 0, 0, 0)") throw new Error("失败提示是白底：" + bg);
   });
   allowHttp400 = false;
+  // 没保存成功的 URL 留在表单里，之后离开这一页会先问"放弃未保存的更改？"（终审 M2）：清回已保存的空值
+  await page.getByLabel("执行服务 URL").fill("");
 
   await step("搜索弹窗", async () => {
     await page.getByRole("button", { name: "搜索", exact: true }).click();

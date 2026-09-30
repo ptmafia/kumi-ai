@@ -35,6 +35,7 @@
 import {
   AgentHarness,
   BACKGROUND_CONTEXT,
+  type Context as ChordContext,
   type AgentHarnessStreamOptions,
   type AgentHarnessTool,
   type ModelIdentity,
@@ -51,7 +52,7 @@ import {
 import { openSessionStore } from "./sessions";
 import { createStudioModels } from "./models";
 import { createApprovalHook, type ApprovalPolicy, type ApprovalRunInfo } from "./approval";
-import { runOf } from "./run-context";
+import { runOf, runIdOf } from "./run-context";
 import { toolNeedsApproval } from "./tools";
 import { createPayloadHook, createTurnGuard } from "./generation";
 import {
@@ -397,13 +398,32 @@ export async function createHarness(
       // Task 17a（P0 修复）：四段拼接（cfg.prompt + 运行约束 + 技能目录 + 记忆
       // 注入），公式与旧运行时逐字符一致——buildSystemPrompt() 现在是两条运行时
       // 共用的同一份实现（server/runtime.ts），不是这里另抄的一份。
-      systemPrompt: buildSystemPrompt(cfg, skills, memories),
+      // 系统提示词按"这次运行"解析（会话级 harness 被多次运行复用，Agent 配置、
+      // 记忆、技能绑定都可能在两次运行之间变化）：从 Context 里的 runId 反查运行
+      // 注册表，查不到就退回本次 createHarness 拿到的 agent/ctx。每次模型请求都会
+      // 重算一遍——记忆工具在运行中途写入的记忆下一轮就能进提示词，这是原先构造期
+      // 一次性拼接做不到的。
+      systemPrompt: async (_tc: unknown, context: ChordContext) => {
+        const rec = runOf(runIdOf(context) ?? "");
+        const a = rec?.agent ?? agent;
+        const c = rec?.ctx ?? ctx;
+        const sk: Resource[] = [];
+        for (const sid of a.data.skillIds || []) sk.push(await resource(c, sid, "skill"));
+        const mem = a.data.memoryEnabled
+          ? (await agentMemories(c, a.id))
+              .slice(0, 20)
+              .map((m) => ({ name: m.name, content: m.data.content }))
+          : [];
+        return buildSystemPrompt(a.data, sk, mem);
+      },
       streamOptions,
       thinkingLevel,
       compaction: compactionSettingsFor(model.contextWindow, cfg.maxTokens),
       toolExecution: "sequential",
       tools,
-      ...(toolContext === undefined ? {} : { toolContext: () => toolContext }),
+      // 同上：toolContext 按 runId 解析（每条 lane / 每次运行各自的 StudioToolContext），
+      // 查不到退回本次调用传入的 toolContext（lane.prompt() 直接驱动的调用方）。
+      toolContext: (context: ChordContext) => runOf(runIdOf(context) ?? "")?.tc ?? toolContext,
       retry,
     },
     BACKGROUND_CONTEXT,

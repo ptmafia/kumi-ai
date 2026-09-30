@@ -1848,3 +1848,23 @@ test("删除会话时 jsonl 正文一并删除", async () => {
     "会话正文 jsonl 必须一并删除——留在磁盘上等于用户以为删掉了、实际没删",
   );
 });
+
+test("删除会话与归档会话都会关闭它的会话级 harness（注册表里不再有该会话）", async () => {
+  const { peekHarness } = await import("../server/studio/registry");
+  const mk = async (name: string) =>
+    (await request("/sessions", "POST", { agentId: demoAgent.id, name }, accountA, workspaceA)).result;
+
+  const toDelete = await mk("待删除·harness");
+  const r1 = (await request("/sessions/" + toDelete.id + "/runs", "POST", { input: "你好" }, accountA, workspaceA)).result;
+  await waitRun(r1.runId);
+  assert.ok(peekHarness(workspaceA, toDelete.id), "前置：运行过的会话应缓存了 harness");
+  assert.equal((await request("/sessions/" + toDelete.id, "DELETE", undefined, accountA, workspaceA)).status, 200);
+  assert.equal(peekHarness(workspaceA, toDelete.id), undefined, "删除后 harness 必须被关闭移除");
+
+  const toArchive = await mk("待归档·harness");
+  const r2 = (await request("/sessions/" + toArchive.id + "/runs", "POST", { input: "你好" }, accountA, workspaceA)).result;
+  await waitRun(r2.runId);
+  assert.ok(peekHarness(workspaceA, toArchive.id));
+  assert.equal((await request("/sessions/" + toArchive.id, "PATCH", { archived: true }, accountA, workspaceA)).status, 200);
+  assert.equal(peekHarness(workspaceA, toArchive.id), undefined, "归档后 harness 必须被关闭移除");
+});

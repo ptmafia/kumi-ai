@@ -2918,3 +2918,52 @@ test("轮数守卫：maxTurns=1 且第一轮就调用工具——第 1 轮结束
     await chat.close();
   }
 });
+
+// ============================================================
+// 会话级 harness 注册表（第一部分计划 Task 6，spec §4 Phase 2）
+// ============================================================
+const { peekHarness } = await import("../server/studio/registry");
+
+test("同一会话连续两次运行复用同一个 AgentHarness 实例，运行结束后实例仍缓存", async () => {
+  const chat = await startRecordingChatServer("text");
+  try {
+    const provider = await makeProvider(chat.base + "/v1");
+    const agent = await makeAgent(provider.id);
+    const sessionId = await makeSession(agent.id, "reuse-harness");
+    const r1 = await runWithHarness(ctx, agent.id, sessionId, "第一句");
+    await whenRunSettles(r1.runId);
+    const first = peekHarness(workspaceId, sessionId);
+    assert.ok(first, "运行结束后 harness 应仍在注册表里");
+    const r2 = await runWithHarness(ctx, agent.id, sessionId, "第二句");
+    await whenRunSettles(r2.runId);
+    const second = peekHarness(workspaceId, sessionId);
+    assert.equal(second?.harness, first.harness, "第二次运行必须复用同一实例");
+    assert.equal((await findRow("runs", { id: r2.runId })).status, "completed");
+    // 两次运行的模型请求都到了 provider，且第二次带着第一轮历史
+    assert.equal(chat.bodies.length, 2);
+    assert.ok(chat.bodies[1].messages.length > chat.bodies[0].messages.length);
+  } finally {
+    await chat.close();
+  }
+});
+
+test("运行之间 Agent 改绑工具，第二次运行（同一 harness）拿到新工具", async () => {
+  const chat = await startRecordingChatServer("tool");
+  try {
+    const provider = await makeProvider(chat.base + "/v1");
+    const agent = await makeAgent(provider.id, { maxTurns: 1 });
+    const sessionId = await makeSession(agent.id, "retool");
+    const r1 = await runWithHarness(ctx, agent.id, sessionId, "先没有工具");
+    await whenRunSettles(r1.runId);
+    assert.equal((await eventsOfRun(r1.runId, "tool_started")).length, 0);
+    const before = peekHarness(workspaceId, sessionId)?.harness;
+    const tool = await makeBuiltinTool("current_time");
+    await updateResource(ctx, agent.id, agent.name, { ...agent.data, maxTurns: 1, toolIds: [tool.id] });
+    const r2 = await runWithHarness(ctx, agent.id, sessionId, "现在有工具了");
+    await whenRunSettles(r2.runId);
+    assert.equal((await eventsOfRun(r2.runId, "tool_started")).length, 1, "新绑定的工具应被调用");
+    assert.equal(peekHarness(workspaceId, sessionId)?.harness, before, "仍是同一个实例");
+  } finally {
+    await chat.close();
+  }
+});

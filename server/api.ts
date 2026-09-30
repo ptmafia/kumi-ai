@@ -76,6 +76,7 @@ import {
   steerStudioRun,
 } from "./studio/wiring";
 import { openSessionStore, deleteSessionStorage } from "./studio/sessions";
+import { closeSessionHarness } from "./studio/registry";
 import { maybeGenerateTitle } from "./studio/session-title";
 import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core";
 import { connectMcp } from "./mcp";
@@ -860,6 +861,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             updatedAt: now(),
           },
         );
+        // 归档的会话不会再运行，立刻释放它的 harness（空闲淘汰要等 10 分钟）。
+        if (b.archived === true) await closeSessionHarness(ctx.workspaceId, s.id);
         return send(res, wireSession(await ownSession(ctx, s.id)));
       }
       if (method === "DELETE") {
@@ -871,6 +874,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         // 迁移前这里不需要任何代码：正文在 messages 表，靠
         // `sessionId REFERENCES sessions(id) ON DELETE CASCADE` 由 SQLite 连带删掉。
         // 改存 jsonl 之后级联失效，必须显式删。
+        // 会话级 harness 先关（它持有这个会话的 JSONL 文件句柄与 MCP 连接），再删正文。
+        await closeSessionHarness(ctx.workspaceId, s.id);
         await deleteSessionStorage(ctx, s.id);
         await repo(Sessions).delete({ id: s.id, workspaceId: ctx.workspaceId });
         return send(res, { ok: true });

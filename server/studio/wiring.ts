@@ -27,7 +27,9 @@ import { repo } from "../db/data-source.ts";
 import { Actions, Events, Runs, Sessions } from "../db/entities.ts";
 import {
   resource,
+  resources,
   resourceSecret,
+  sha,
   ownSession,
   ownRun,
   requireEdit,
@@ -48,6 +50,7 @@ import {
 import { decideApproval } from "./approval";
 import { subscribeLaneEvents } from "./events";
 import { registerRun } from "./run-context";
+import { acquireHarness, closeSessionHarness } from "./registry";
 import { openSessionStore } from "./sessions";
 import {
   awaitInflightSettle,
@@ -424,6 +427,7 @@ async function driveStudioRun(
   let outputTokens = 0;
   let unsubscribe: (() => void) | undefined;
   let unregisterRun: (() => void) | undefined;
+  let releaseHarness: (() => void) | undefined;
 
   // 问题 2 修复（切换前最后一批修复）：cfg.timeoutSeconds 在 harness 路径下此前
   // 完全没有实现——旧运行时 server/runtime.ts:506-512 有一个 setTimeout 在
@@ -490,18 +494,46 @@ async function driveStudioRun(
       const tools = await compileAllTools(tc);
       for (const _conn of tc.mcpConnections || []) notifyMcp("opened", runId);
 
-      const harness = await createHarness(
-        ctx,
-        agent,
-        sessionId,
-        tools,
-        (name) => toolNeedsApproval(tc, name),
-        // 前置项 2：createHarness 必须传 toolContext，否则所有编译出的工具一进
-        // harness 就崩 `Cannot read properties of undefined (reading 'ctx')`，
-        // 且这个崩溃会被 pi-agent-core 包成 isError 的 toolResult 静默吞掉——
-        // 对话仍会"正常"收尾，不传这个参数不会有任何显式报错。
-        tc,
+      // 会话级 harness（server/studio/registry.ts）：同一会话复用同一个实例。
+      // configHash 只覆盖"模型目录"这一层——createHarness 构造的 Models 注册表是
+      // 按当时工作空间里的 provider 资源建的，之后新增/修改 provider 就要重建；
+      // 工具则每次运行都 setTools（MCP 工具的 execute 闭包持有本次运行的连接，不能
+      // 让上一轮的闭包留在 harness 里）。
+      // 前置项 2：createHarness 必须传 toolContext（tc），否则编译出的工具一进 harness
+      // 就崩 `Cannot read properties of undefined (reading 'ctx')`，且会被包成 isError
+      // 的 toolResult 静默吞掉。
+      const providerRows = await resources(ctx, "provider");
+      const wantHash = sha(
+        JSON.stringify(providerRows.map((p) => [p.id, p.updatedAt]).sort()),
       );
+      const build = async () => ({
+        harness: await createHarness(
+          ctx,
+          agent,
+          sessionId,
+          tools,
+          (name) => toolNeedsApproval(tc, name),
+          tc,
+        ),
+        configHash: wantHash,
+        mcpConnections: [],
+      });
+      let acquired = await acquireHarness(ctx, sessionId, build);
+      if (acquired.entry.configHash !== wantHash) {
+        if (acquired.entry.refs === 1) {
+          // 只有本次运行在用：直接重建，拿到带新模型目录的实例。
+          acquired.release();
+          await closeSessionHarness(ctx.workspaceId, sessionId);
+          acquired = await acquireHarness(ctx, sessionId, build);
+        } else {
+          // 别的运行还在用这个实例（不该发生：会话级互斥保证同一会话同时只有一次
+          // 顶层运行），退化为只更新 hash，模型目录缺新 provider 时由 setModel 报错。
+          acquired.entry.configHash = wantHash;
+        }
+      }
+      releaseHarness = acquired.release;
+      const harness = acquired.entry.harness;
+      await harness.setTools(tools, BACKGROUND_CONTEXT);
       const lane = await harness.lane("main", BACKGROUND_CONTEXT);
       // 前置项 3：StudioToolContext.lane 必须接到真实顶层 lane，否则 call_agent
       // 的用量上卷会静默变成空操作——父运行的 token 统计悄悄少算，不报错。
@@ -542,6 +574,18 @@ async function driveStudioRun(
         laneInfo.configuredModel.modelId !== wantModel.modelId
       ) {
         await lane.setModel(wantModel, BACKGROUND_CONTEXT);
+      }
+      // 同一个坑的另一面：lane 的 activeToolNames 也是首次建 lane 时按当时的工具列表
+      // 写进持久化配置的（harness.js createAgentHarness 的 seed.activeToolNames）。
+      // 之后 setTools 换了工具，lane 仍只激活旧名单——新绑定的工具模型看不见，被删掉
+      // 的工具名还会被 generation 当成 missing。每次运行都对齐到本次编译出的工具名。
+      const wantToolNames = tools.map((t) => t.name);
+      const activeNow = await lane.getActiveTools(BACKGROUND_CONTEXT);
+      if (
+        activeNow.length !== wantToolNames.length ||
+        [...activeNow].sort().join("\0") !== [...wantToolNames].sort().join("\0")
+      ) {
+        await lane.setActiveTools(wantToolNames, BACKGROUND_CONTEXT);
       }
 
       // 问题 2/3 支撑：登记这次运行的 lane，供上面的超时计时器、以及另一次调用里
@@ -691,6 +735,7 @@ async function driveStudioRun(
       // 删除排在了 MCP 关闭之前。现在窗口只剩下面几行同步代码。
       harnessRunLanes.delete(runId);
       unregisterRun?.();
+      releaseHarness?.();
       cascadeLanes.delete(runId);
       // 顶层运行永远不会作为 cascadeParent 的 key 出现（那张表只登记"子运行 ->
       // 父运行"），这里删除是无害的兜底，不依赖它一定命中。

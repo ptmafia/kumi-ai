@@ -268,3 +268,52 @@ test("SlashMenu：列出匹配的命令（名字、类别、描述），高亮�
   assert.match(html, /campaign-analysis/);
   assert.match(html, /aria-selected="true"/);
 });
+
+test("UserMessage：有兄弟分支时渲染 1/2 与上一/下一分支按钮，有标签时渲染角标；没有则都不渲染", () => {
+  const withSiblings = renderToStaticMarkup(
+    h(UserMessage, {
+      text: "第二问",
+      createdAt: 0,
+      siblings: { index: 0, total: 2, targets: ["leaf-a", "leaf-b"] },
+      label: "起点",
+      onSwitch: noop,
+      onEdit: noop,
+      onLabel: noop,
+    }),
+  );
+  assert.match(withSiblings, /<span>1 \/ 2<\/span>/);
+  assert.match(withSiblings, /aria-label="上一个分支"/);
+  assert.match(withSiblings, /aria-label="下一个分支"/);
+  assert.match(withSiblings, /起点/);
+  assert.match(withSiblings, /编辑重发/);
+  const plain = renderToStaticMarkup(h(UserMessage, { text: "第一问", createdAt: 0, siblings: { index: 0, total: 1, targets: ["x"] }, onEdit: noop }));
+  assert.doesNotMatch(plain, /上一个分支/);
+  assert.doesNotMatch(plain, /<span>1 \/ 1<\/span>/);
+});
+
+test("Transcript：最后一轮在空闲且可编辑时显示「重新生成」；运行中或查看者不显示", () => {
+  const base = {
+    agent: { id: "a", kind: "agent", name: "助手", data: { color: "blue" } } as any,
+    canEdit: true,
+    running: false,
+    busy: false,
+    artifacts: { sessionArtifacts: [], byId: new Map(), inText: new Map(), orphans: [] },
+    liveStepIds: new Set<string>(),
+    approvalView: () => ({ source: null, label: "", timeoutSeconds: 300 }),
+    onDecide: noop,
+    onReconnect: () => {},
+    onOpenArtifact: () => {},
+    variant: "page" as const,
+    onRegenerate: () => {},
+  };
+  const turns = [
+    { id: "u1", user: { id: "u1", text: "第一问", createdAt: 1 }, items: [{ type: "text", id: "t1", markdown: "回复1", streaming: false, createdAt: 2 }], running: false },
+    { id: "u2", user: { id: "u2", text: "第二问", createdAt: 3 }, items: [{ type: "text", id: "t2", markdown: "回复2", streaming: false, createdAt: 4 }], running: false },
+  ] as any;
+  const idle = renderToStaticMarkup(h(Transcript, { ...base, turns }));
+  assert.equal((idle.match(/重新生成/g) || []).length, 1, "只有最后一轮有重新生成");
+  const running = renderToStaticMarkup(h(Transcript, { ...base, turns, running: true }));
+  assert.doesNotMatch(running, /重新生成/);
+  const viewer = renderToStaticMarkup(h(Transcript, { ...base, turns, canEdit: false }));
+  assert.doesNotMatch(viewer, /重新生成/);
+});

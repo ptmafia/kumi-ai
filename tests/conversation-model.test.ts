@@ -393,3 +393,12 @@ test("buildTurns：刷新后子 Agent 的步骤由 subRuns 重建，按 parentTo
   const liveCall = (live[0].items.find((i) => i.type === "steps") as any).steps.find((s: any) => s.toolName === "call_agent");
   assert.equal(liveCall.children.length, 1);
 });
+
+test("buildTurns：用户消息上的 siblings 与 label 原样带进 Turn.user", () => {
+  const messages: ChatMessage[] = [
+    { id: "u1", role: "user", content: "第一问", data: { role: "user", content: "第一问" }, runId: "r1", createdAt: 1, siblings: { index: 1, total: 2, targets: ["a", "b"] }, label: "起点" },
+  ];
+  const turns = buildTurns({ messages, running: false, partial: "", tools: {}, approvals: [], notices: [], error: null, label: (n: string) => ({ kind: "tool", kindLabel: "工具", name: n }) } as any);
+  assert.deepEqual(turns[0].user?.siblings, { index: 1, total: 2, targets: ["a", "b"] });
+  assert.equal(turns[0].user?.label, "起点");
+});

@@ -61,7 +61,15 @@ export type ErrorKind = "send" | "run" | "stream";
 export type Turn = {
   id: string;
   /** null：这一轮不是以用户消息开头（例如历史数据以回复开头，或第一次发送就失败了） */
-  user: { id: string; text: string; createdAt: number } | null;
+  user: {
+    id: string;
+    text: string;
+    createdAt: number;
+    /** 主分支上同一位置的兄弟分支（spec Phase 5）：total>1 时显示 ‹ i/n › 切换器 */
+    siblings?: { index: number; total: number; targets: string[] };
+    /** 条目标签 */
+    label?: string;
+  } | null;
   items: TurnItem[];
   running: boolean;
 };

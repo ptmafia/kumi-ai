@@ -143,7 +143,12 @@ export function buildTurns(input: BuildInput): Turn[] {
 
   for (const m of messages) {
     if (m.role === "user") {
-      turns.push({ id: m.id, user: { id: m.id, text: m.content || textOf(m), createdAt: m.createdAt }, items: [], running: false });
+      turns.push({
+        id: m.id,
+        user: { id: m.id, text: m.content || textOf(m), createdAt: m.createdAt, ...(m.siblings ? { siblings: m.siblings } : {}), ...(m.label ? { label: m.label } : {}) },
+        items: [],
+        running: false,
+      });
       continue;
     }
     const t = current();

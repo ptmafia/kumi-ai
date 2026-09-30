@@ -49,6 +49,11 @@ export type TranscriptData = {
   onRetry?: () => void;
   /** 事件连接中断后重新连接 */
   onReconnect: () => void;
+  /** 分支操作（spec Phase 5）。undefined：不显示对应控件（查看者、调试窄栏） */
+  onRegenerate?: (turn: Turn) => void;
+  onEditResend?: (turn: Turn) => void;
+  onSwitchBranch?: (targetId: string) => void;
+  onLabel?: (turn: Turn) => void;
 };
 
 export type TranscriptProps = TranscriptData & {
@@ -82,9 +87,20 @@ export function Transcript(p: TranscriptProps) {
     />
   );
 
+  const branchOps = canEdit && !p.running;
   const renderTurn = (t: Turn) => (
     <section key={t.id} className="flex flex-col gap-3">
-      {t.user && <UserMessage text={t.user.text} createdAt={t.user.createdAt} />}
+      {t.user && (
+        <UserMessage
+          text={t.user.text}
+          createdAt={t.user.createdAt}
+          siblings={t.user.siblings}
+          label={t.user.label}
+          onSwitch={branchOps && p.onSwitchBranch ? p.onSwitchBranch : undefined}
+          onEdit={branchOps && p.onEditResend ? () => p.onEditResend!(t) : undefined}
+          onLabel={branchOps && p.onLabel ? () => p.onLabel!(t) : undefined}
+        />
+      )}
       {t.items.length > 0 && agent && <AgentByline name={agent.name} color={agent.data.color} />}
       {t.items.map((i) => {
         switch (i.type) {
@@ -147,6 +163,13 @@ export function Transcript(p: TranscriptProps) {
             );
         }
       })}
+      {t === last && t.user && branchOps && p.onRegenerate && t.items.some((i) => i.type === "text" || i.type === "steps") && (
+        <div className="flex justify-start">
+          <button type="button" className="rounded-xs px-1 text-caption text-ink-3 hover:bg-surface-2 hover:text-ink-2" onClick={() => p.onRegenerate!(t)}>
+            重新生成
+          </button>
+        </div>
+      )}
     </section>
   );
 

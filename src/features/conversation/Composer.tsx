@@ -34,6 +34,8 @@ type Props = {
   sendLabel?: string;
   /** 斜杠命令（模板与技能）。草稿以 / 开头时显示菜单；有则 Enter 优先按命令处理（onSend 里判断） */
   commands?: SlashCommand[];
+  /** 正在编辑重发某条历史消息（spec Phase 5）：输入框上方显示提示与取消 */
+  editing?: { text: string; onCancel: () => void } | null;
 };
 
 export function Composer(p: Props) {
@@ -77,6 +79,15 @@ export function Composer(p: Props) {
         readonly && "bg-surface-2 shadow-none",
       )}
     >
+      {p.editing && (
+        <div className="mb-2 flex items-center gap-2 rounded-md bg-surface-2 px-3 py-1.5 text-caption text-ink-2">
+          <span className="shrink-0 text-ink-3">编辑重发</span>
+          <span className="min-w-0 flex-1 truncate">原消息：{p.editing.text}</span>
+          <Button variant="ghost" size="sm" onClick={p.editing.onCancel}>
+            取消
+          </Button>
+        </div>
+      )}
       {matches.length > 0 && <SlashMenu commands={matches} activeIndex={activeIndex} onPick={pick} />}
       <textarea
         ref={ref}

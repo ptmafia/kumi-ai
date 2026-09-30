@@ -37,6 +37,8 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   const [loadError, setLoadError] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
+  /** 正在编辑重发的历史用户消息（spec Phase 5）：发送时走 resend，而不是普通 send */
+  const [editing, setEditing] = useState<{ entryId: string; text: string } | null>(null);
   /** M4：页头就地改名成功那一刻 bootstrap 里的旧名；bootstrap 刷新回来（名字变了）后清掉 */
   const [staleBootName, setStaleBootName] = useState<string | null>(null);
   const label = useToolLabeler(data.resources);
@@ -69,7 +71,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     },
     onArtifactCreated: quietRefresh,
   });
-  const { live, send, sendCommand, load, steer, cancelQueued, stop, dismissApproval } = stream;
+  const { live, send, sendCommand, resend, navigate, setLabel, load, steer, cancelQueued, stop, dismissApproval } = stream;
 
   const doSend = useCallback(
     (input: string) =>
@@ -201,6 +203,35 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     onDecide: decide,
     onRetry: retry,
     onReconnect: reconnect,
+    // 分支操作（spec Phase 5）：重新生成 = 原文重发；编辑重发 = 把原文放进输入框、发送时走 resend；
+    // 切换分支 = navigate 到目标叶子后重新拉取；标签用浏览器的 prompt 收一行文本。
+    onRegenerate: (t) => {
+      if (!t.user) return;
+      setSending(true);
+      void resend(t.user.id, undefined, t.user.text)
+        .then((r) => {
+          if (!r.ok) toast.error(r.message);
+        })
+        .finally(() => setSending(false));
+    },
+    onEditResend: (t) => {
+      if (!t.user) return;
+      setEditing({ entryId: t.user.id, text: t.user.text });
+      setDraft(t.user.text);
+    },
+    onSwitchBranch: (targetId) => {
+      void navigate(targetId)
+        .then(setDetail)
+        .catch((e) => toast.error((e as Error).message));
+    },
+    onLabel: (t) => {
+      if (!t.user) return;
+      const next = window.prompt("给这条消息打个标签（留空清除）", t.user.label ?? "");
+      if (next === null) return;
+      void setLabel(t.user.id, next.trim() || null)
+        .then(setDetail)
+        .catch((e) => toast.error((e as Error).message));
+    },
   };
   const commands = useMemo(() => commandsFor(agent, data.resources), [agent, data.resources]);
   const composer = {
@@ -210,8 +241,21 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     placeholder: live.running ? "Agent 运行中，可以补充要求…" : `回复${agent?.name ?? "Agent"}…（输入 / 调用模板或技能）`,
     readonlyText: "你是查看者，无法发送消息",
     commands,
+    editing: editing ? { text: editing.text, onCancel: () => { setEditing(null); setDraft(""); } } : null,
     onSend: () => {
       const text = draft.trim();
+      if (editing) {
+        setSending(true);
+        void resend(editing.entryId, text, text)
+          .then((r) => {
+            if (r.ok) {
+              setDraft("");
+              setEditing(null);
+            } else toast.error(r.message);
+          })
+          .finally(() => setSending(false));
+        return;
+      }
       const cmd = commandRequest(text, commands);
       if (!cmd) {
         // 以 / 开头却不是任何命令：按普通消息发出去会让模型看到一串莫名其妙的斜杠文本，先提醒

@@ -5,7 +5,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createLeaveGuards, createLeavePass, type Leave } from "../src/app/leaveGuard.ts";
 import { ConfirmDialogBody } from "../src/components/ConfirmDialog.tsx";
-import { requestCloseAction, resolveConfirm } from "../src/components/discardGuardState.ts";
+import { leaveBlocked, requestCloseAction, resolveConfirm } from "../src/components/discardGuardState.ts";
 import { adoptsLatest, remoteChange, remoteChangeText, remoteSaveReason } from "../src/components/remoteChangeState.ts";
 import { FilterChips } from "../src/components/FilterChips.tsx";
 import { FormRow, SwitchRow } from "../src/components/FormRow.tsx";
@@ -167,15 +167,14 @@ test("resolveConfirm：route 用 pass.leave 放行、不调用 onDiscard；close
   assert.equal(leaveCalls, 0, "close 不碰 pass/leaveGuard");
 });
 
-// requestCloseAction/resolveConfirm 覆盖不到的接线：useDiscardGuard 注册给 leaveGuard 的 isBlocking 先问
-// pass.consume()，这条锁的是「确认后的放行只对紧接着那一次检查有效」，与 tests/agent-unsaved.test.ts 里
-// createLeavePass 的用例同构（真正的 React 交互由浏览器走查覆盖，本仓库的 node:test 没有 hook 渲染器）。
-test("useDiscardGuard 的接线：isBlocking 先问 pass.consume()，放行只对紧接着一次检查有效", () => {
+// useDiscardGuard 注册给 leaveGuard 的 isBlocking 就是 leaveBlocked（终审 I2：原来这里手写了一份替身，钩子改坏了也测不出）。
+// 真正的 React 交互（后退、✕ 的确认框）由浏览器走查的"连接-抽屉离开确认"一步覆盖，本仓库的 node:test 没有 hook 渲染器。
+test("leaveBlocked（useDiscardGuard 的 isBlocking）：先用掉一次性放行，放行只对紧接着一次检查有效；没有未保存的内容时不拦", () => {
   const g = createLeaveGuards();
   const pass = createLeavePass();
-  const active = true;
+  let active = true;
   let asked = null as Leave | null;
-  g.set({ isBlocking: () => !pass.consume() && active, ask: (leave) => (asked = leave) });
+  g.set({ isBlocking: () => leaveBlocked(pass, active), ask: (leave) => (asked = leave) });
   let hops = 0;
   g.request(() => {
     hops++;
@@ -186,6 +185,12 @@ test("useDiscardGuard 的接线：isBlocking 先问 pass.consume()，放行只�
   pass.leave(asked!);
   assert.equal(hops, 1, "leave() 被真正执行了一次（比如改地址）");
   assert.equal(g.isBlocked(), true, "放行只用一次：下一次离开照样要确认");
+  active = false;
+  assert.equal(g.isBlocked(), false, "没有未保存的内容（或已 release）时不拦");
+  // 不拦的那次检查也要把放行用掉，否则它会留给下一次真正该拦的离开（写成 active && !pass.consume() 就会漏掉这一步）
+  pass.leave(() => {});
+  assert.equal(leaveBlocked(pass, false), false);
+  assert.equal(leaveBlocked(pass, true), true, "放行已经在上一次检查里用掉了");
 });
 
 test("约定：Agent 编辑器目录里不用 useDiscardGuard（leaveGuard 只有一个注册位置，编辑器在挂载时常驻注册，裁定 M3-24）", () => {

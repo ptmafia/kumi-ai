@@ -12,6 +12,15 @@ export function requestCloseAction(active: boolean): Pending | "discard-now" {
 }
 
 /**
+ * useDiscardGuard 注册给 leaveGuard 的 isBlocking（终审 I2 抽成纯函数，测试直接 import 这一个，不再手写替身）：
+ * 先问一次性放行 `pass.consume()`——确认离开后紧接着的那一次检查放行，而且不论拦不拦都要把放行用掉，
+ * 免得它留给下一次真正该拦的离开；再看 active（有未保存的内容，且没有 release）。
+ */
+export function leaveBlocked(pass: { consume(): boolean }, active: boolean): boolean {
+  return !pass.consume() && active;
+}
+
+/**
  * 用户在确认框里点了确认之后要做的事（修复第 1 轮 F2）：
  * - `route`：这次离开是路由跳转拦下来的，用一次性放行 `pass.leave` 把它放行，不调用 `onDiscard`——
  *   路由跳转会让页面卸载，草稿自然就没了；

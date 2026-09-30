@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createLeavePass, setLeaveGuard } from "@/app/leaveGuard";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { requestCloseAction, resolveConfirm, type Pending } from "./discardGuardState";
+import { leaveBlocked, requestCloseAction, resolveConfirm, type Pending } from "./discardGuardState";
 
 /**
  * 有还没保存（或不能再找回）的内容时，关掉之前先确认（裁定 M3-9、M3-10）。拦三类离开：
@@ -9,7 +9,7 @@ import { requestCloseAction, resolveConfirm, type Pending } from "./discardGuard
  *   这就是关闭动作本身；
  * - 路由跳转，包括浏览器后退：active 时注册 M2 的 leaveGuard（useRoute 的 hashchange 与 go() 都经过它）。
  *   确认后用 `createLeavePass()` 放行这一次，不先丢草稿（M2 终审 Minor 4 定的新约定，参考实现
- *   `src/features/agents/editor/useLeaveConfirm.tsx`）：`isBlocking` 先问 `pass.consume()`；leave() 失败时用户
+ *   `src/features/agents/editor/useLeaveConfirm.tsx`）：`isBlocking` 先问 `pass.consume()`（纯函数 `leaveBlocked`）；leave() 失败时用户
  *   留在原页，草稿还在；成功时路由跳转会让这个组件卸载，草稿自然就没了——不需要、也不调用 onDiscard；
  * - 刷新或关闭标签页：active 时挂 beforeunload。
  * 上面两类"确认后做什么"的判断抽成了纯函数 `requestCloseAction`/`resolveConfirm`（修复第 1 轮 F2），行为不变，
@@ -40,7 +40,7 @@ export function useDiscardGuard({
 
   useEffect(() => {
     if (!active) return;
-    const off = setLeaveGuard({ isBlocking: () => !pass.consume() && activeRef.current && !released.current, ask: (leave) => setPending({ kind: "route", leave }) });
+    const off = setLeaveGuard({ isBlocking: () => leaveBlocked(pass, activeRef.current && !released.current), ask: (leave) => setPending({ kind: "route", leave }) });
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
       e.preventDefault();
       e.returnValue = "";

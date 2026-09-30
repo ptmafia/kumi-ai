@@ -47,6 +47,7 @@ import {
 } from "./tools";
 import { decideApproval } from "./approval";
 import { subscribeLaneEvents } from "./events";
+import { registerRun } from "./run-context";
 import { openSessionStore } from "./sessions";
 import {
   awaitInflightSettle,
@@ -62,6 +63,7 @@ import {
   cascadeLanes,
   cascadeParent,
   abortRunCascade,
+  harnessCancelReasons,
 } from "./concurrency";
 import type { AgentConfig, Resource, SkillConfig } from "../../shared/types";
 
@@ -132,10 +134,7 @@ export async function decideStudioAction(
  * 不对等），见任务报告。
  */
 const harnessRunLanes = new Map<string, AgentLane>();
-/** 记录一次 requestAbort 的触发原因（超时/用户停止），供 driveStudioRun 收尾时
- * 决定 runs.error 的文案——镜像旧运行时 LiveRun.cancelReason 的角色（见
- * server/runtime.ts 的 LiveRun 类型与 cancelRun/executeRun 里对它的读写）。 */
-const harnessCancelReasons = new Map<string, string>();
+// harnessCancelReasons 已挪到 ./concurrency（轮数守卫也要写它），这里从那边导入。
 /** 本进程里还在飞行的顶层运行 runId，从 runWithHarness 登记到驱动 Promise 落定。
  * 比 harnessRunLanes 登记得早：lane 要等 compileAllTools/createHarness/setModel
  * 都跑完才有，这段窗口里到达的取消只能靠这张表认出"是个在途的顶层运行"，先把
@@ -424,6 +423,7 @@ async function driveStudioRun(
   let inputTokens = 0;
   let outputTokens = 0;
   let unsubscribe: (() => void) | undefined;
+  let unregisterRun: (() => void) | undefined;
 
   // 问题 2 修复（切换前最后一批修复）：cfg.timeoutSeconds 在 harness 路径下此前
   // 完全没有实现——旧运行时 server/runtime.ts:506-512 有一个 setTimeout 在
@@ -547,6 +547,9 @@ async function driveStudioRun(
       // 问题 2/3 支撑：登记这次运行的 lane，供上面的超时计时器、以及另一次调用里
       // 的 cancelStudioRun/steerStudioRun（本文件上方）找到它。
       harnessRunLanes.set(runId, lane);
+      // 运行注册表（server/studio/run-context.ts）：harness 的 before_payload 钩子与
+      // turn_end 守卫按 event.runId 反查这次运行的 Agent 配置，必须在 accept 之前登记。
+      unregisterRun = registerRun({ runId, ctx, agent, tc, lane, sessionId, turns: 0 });
       // 第四轮问题 2 支撑：同时登记进 concurrency.ts 的级联表——顶层运行也要能
       // 被 abortRunCascade 从自己开始摁停（它内部统一从 cascadeLanes 查 lane，
       // 不区分顶层/子运行），且需要作为 cascadeParent 的查找起点（某个 runId
@@ -687,6 +690,7 @@ async function driveStudioRun(
       // flaky，诊断日志打出 `lane存在=false` 而 DB 状态仍是 running，才定位到
       // 删除排在了 MCP 关闭之前。现在窗口只剩下面几行同步代码。
       harnessRunLanes.delete(runId);
+      unregisterRun?.();
       cascadeLanes.delete(runId);
       // 顶层运行永远不会作为 cascadeParent 的 key 出现（那张表只登记"子运行 ->
       // 父运行"），这里删除是无害的兜底，不依赖它一定命中。

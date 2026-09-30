@@ -2770,3 +2770,151 @@ test("限制 A-2(g)：运行被终止时的强制拒绝（forceRejectPendingAppr
     await s.chat.close();
   }
 });
+
+// ============================================================
+// 生成参数与轮数守卫（第一部分计划 Task 2/3，spec §4 Phase 1）
+// ============================================================
+
+/** 记录每次请求体、并按 mode 决定回复：'tool' 永远回一个 current_time 工具调用（模型
+ * 陷入工具循环，用于验证 maxTurns 守卫）；'text' 直接回文本。 */
+async function startRecordingChatServer(mode: "tool" | "text"): Promise<{
+  base: string;
+  bodies: any[];
+  close: () => Promise<void>;
+}> {
+  const bodies: any[] = [];
+  const server = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c);
+    const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+    bodies.push(body);
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    const chunk = (delta: any, finish: any = null) =>
+      res.write(
+        "data: " +
+          JSON.stringify({
+            id: "chatcmpl-rec",
+            object: "chat.completion.chunk",
+            created: 1,
+            model: body.model,
+            choices: [{ index: 0, delta, finish_reason: finish }],
+          }) +
+          "\n\n",
+      );
+    chunk({ role: "assistant" });
+    const toolName = (body.tools || [])
+      .map((t: any) => t.function?.name)
+      .find((n: string) => n?.startsWith("tool_"));
+    if (mode === "tool" && toolName) {
+      chunk({
+        tool_calls: [
+          {
+            index: 0,
+            id: "call_rec_" + bodies.length,
+            type: "function",
+            function: { name: toolName, arguments: JSON.stringify({}) },
+          },
+        ],
+      });
+      chunk({}, "tool_calls");
+    } else {
+      chunk({ content: "ok" });
+      chunk({}, "stop");
+    }
+    res.write(
+      "data: " +
+        JSON.stringify({
+          id: "chatcmpl-rec",
+          object: "chat.completion.chunk",
+          created: 1,
+          model: body.model,
+          choices: [],
+          usage: { prompt_tokens: 3, completion_tokens: 1, total_tokens: 4 },
+        }) +
+        "\n\n",
+    );
+    res.end("data: [DONE]\n\n");
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  return {
+    base: "http://127.0.0.1:" + (server.address() as any).port,
+    bodies,
+    close: () => new Promise<void>((r) => server.close(() => r())),
+  };
+}
+
+async function makeBuiltinTool(builtin: "current_time" | "calculator") {
+  return (await addResource(ctx, "tool", "内置工具 " + id("run"), {
+    description: "内置工具 fixture",
+    type: "builtin",
+    builtin,
+    url: "",
+    method: "POST",
+    schema: { type: "object", properties: {} },
+    headers: {},
+    approval: false,
+    enabled: true,
+  }));
+}
+
+test("生成参数：temperature 与 max_tokens 真正进入 OpenAI 协议请求体", async () => {
+  const chat = await startRecordingChatServer("text");
+  try {
+    const provider = await makeProvider(chat.base + "/v1");
+    const agent = await makeAgent(provider.id, { temperature: 0.42, maxTokens: 777 });
+    const sessionId = await makeSession(agent.id, "gen-params");
+    const { runId } = await runWithHarness(ctx, agent.id, sessionId, "你好");
+    await whenRunSettles(runId);
+    const run = await findRow("runs", { id: runId });
+    assert.equal(run.status, "completed", run.error ?? "");
+    assert.equal(chat.bodies.length, 1);
+    assert.equal(chat.bodies[0].temperature, 0.42);
+    assert.equal(chat.bodies[0].max_tokens, 777);
+  } finally {
+    await chat.close();
+  }
+});
+
+test("轮数守卫：模型陷入工具循环时在 maxTurns 轮后中止，状态 cancelled 并写明原因", async () => {
+  const chat = await startRecordingChatServer("tool");
+  try {
+    const provider = await makeProvider(chat.base + "/v1");
+    const tool = await makeBuiltinTool("current_time");
+    const agent = await makeAgent(provider.id, { maxTurns: 2, toolIds: [tool.id] });
+    const sessionId = await makeSession(agent.id, "max-turns");
+    const { runId } = await runWithHarness(ctx, agent.id, sessionId, "一直调用工具");
+    await whenRunSettles(runId);
+    const run = await findRow("runs", { id: runId });
+    assert.equal(run.status, "cancelled");
+    assert.match(run.error ?? "", /最大轮数/);
+    const turns = await eventsOfRun(runId, "turn_started");
+    assert.equal(turns.length, 2, "恰好跑了 maxTurns 轮");
+    // 每一轮的工具调用都照常落库
+    const toolStarted = await eventsOfRun(runId, "tool_started");
+    assert.equal(toolStarted.length, 2);
+    assert.equal(run.turns, 2);
+  } finally {
+    await chat.close();
+  }
+});
+
+test("轮数守卫：maxTurns=1 且第一轮就调用工具——第 1 轮结束即中止，工具结果照常落库", async () => {
+  const chat = await startRecordingChatServer("tool");
+  try {
+    const provider = await makeProvider(chat.base + "/v1");
+    const tool = await makeBuiltinTool("current_time");
+    const agent = await makeAgent(provider.id, { maxTurns: 1, toolIds: [tool.id] });
+    const sessionId = await makeSession(agent.id, "max-turns-1");
+    const { runId } = await runWithHarness(ctx, agent.id, sessionId, "调用工具");
+    await whenRunSettles(runId);
+    const run = await findRow("runs", { id: runId });
+    assert.equal(run.status, "cancelled");
+    assert.match(run.error ?? "", /最大轮数/);
+    assert.equal((await eventsOfRun(runId, "turn_started")).length, 1);
+    const finished = await eventsOfRun(runId, "tool_finished");
+    assert.equal(finished.length, 1);
+    assert.equal(JSON.parse(finished[0].data).isError, false);
+  } finally {
+    await chat.close();
+  }
+});

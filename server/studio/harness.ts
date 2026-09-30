@@ -51,6 +51,7 @@ import {
 import { openSessionStore } from "./sessions";
 import { createStudioModels } from "./models";
 import { createApprovalHook, type ApprovalPolicy, type ToolLabelFor } from "./approval";
+import { createPayloadHook, createTurnGuard } from "./generation";
 import {
   modelFor,
   streamOptionsFor,
@@ -421,5 +422,11 @@ export async function createHarness(
         ) ?? false,
     }).handler,
   );
+  // 生成参数与轮数守卫（server/studio/generation.ts）：before_payload 把
+  // temperature / max_tokens 写进请求体；turn_end 计数达到 maxTurns 即中止。两者都
+  // 按 event.runId 到运行注册表（server/studio/run-context.ts）反查这次运行的配置，
+  // 所以同一个 harness 被多次运行复用也不会串。
+  harness.hooks.on("before_payload", createPayloadHook());
+  harness.events.on("turn_end", createTurnGuard());
   return harness;
 }

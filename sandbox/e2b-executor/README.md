@@ -42,6 +42,16 @@ node --env-file=.env server.mjs
 3. 给 Agent 绑定一个带 `scripts/` 的 Skill。Agent 会拿到 `run_skill_script`
    工具，**每次执行都需要在会话里确认**。
 
+## 有状态沙箱（`/env/*`）
+
+除了一次性执行技能脚本，服务还实现了 `docs/SANDBOX.md` 的有状态协议：Studio 里开启了「沙箱工具」的
+Agent，每次运行会 `POST /env/open {key}` 拿到一个 E2B 沙箱（同一会话复用，空闲 `ENV_IDLE_MS`
+——默认与 `SANDBOX_TIMEOUT_MS` 相同——后 kill），随后 `bash / read / write / edit` 工具的每一步都是一次
+`/env/exec` 或 `/env/fs` 请求，运行结束 `/env/close`。文件操作直接走 E2B 的 `files` API，
+`append / canonical / tempDir / tempFile` 用沙箱内的 shell 补齐。
+
+共享的 HTTP 小工具在 `../lib/http.mjs`（与本地开发实现 `../local-executor` 共用）。
+
 ## 行为约定
 
 | 情况 | 返回 |

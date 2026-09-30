@@ -1,6 +1,13 @@
-# Skill 脚本执行服务
+# 执行服务（沙箱）
 
-本项目可连接你自己的隔离执行服务；它没有内置宿主机脚本执行器，也没有附带 Docker 沙箱实现。只读指令型、参考资料型 Skills 不需要执行服务。
+本项目可连接你自己的隔离执行服务；主程序没有内置宿主机脚本执行器，也没有附带 Docker 沙箱实现。只读指令型、参考资料型 Skills 不需要执行服务。
+
+执行服务承担两类工作：
+
+1. **技能脚本一次性执行**（`run_skill_script` 工具，无状态 `POST /`，见下文「协议」）；
+2. **有状态沙箱**（`POST /env/*`）：开启了「沙箱工具」的 Agent 会拿到 harness 内置的 `bash / read / write / edit` 工具，工具的每次文件读写与命令都在这个沙箱里执行；绑定的技能包也会同步进沙箱，由模型用 `read` 直接读取。
+
+仓库附带两个实现：`sandbox/e2b-executor`（E2B 云沙箱，可用于生产）与 `sandbox/local-executor`（**仅限本机开发**，直接用宿主机的 bash 与文件系统，没有隔离；只监听 127.0.0.1，且把每个会话的文件限制在 `DATA_DIR/sandbox-local/<workspaceId>/<sessionId>/` 下）。
 
 ## 设置
 
@@ -46,6 +53,27 @@ Header 为 Content-Type: application/json；有密钥时附带 Authorization: Be
 ```
 
 当前请求正文限制为 2 MB（含 Base64 膨胀），因此可执行包上限低于上传包上限。结果上限为 120 KB；连接最长 60 秒且受到 Agent 整体超时与取消信号控制。返回的 artifacts 仅是 JSON 元数据，本项目尚未实现执行产物下载接口。
+
+## 有状态沙箱协议 `/env/*`
+
+Studio 在开启沙箱工具的 Agent 每次运行开始时打开一个环境，运行结束后关闭；所有请求带与上面相同的 `Authorization: Bearer`。地址以配置的执行服务 URL 为基准按根路径解析（配置 `http://host:4318/execute` 时请求的是 `http://host:4318/env/open`）。
+
+| 请求 | 说明 |
+|---|---|
+| `POST /env/open {key}` → `{envId, cwd}` | `key` 由 Studio 生成为 `workspaceId/sessionId`；同一个 key 复用同一个沙箱，空闲超过 `SANDBOX_TIMEOUT_MS`（E2B 实现为 `ENV_IDLE_MS`）后回收。`cwd` 是沙箱里的工作目录。 |
+| `POST /env/exec {envId, command, cwd?, env?, timeout?, maxOutputBytes?}` | `timeout` 单位秒。成功返回 `{ok:true, value:{exitCode, stdout, stderr, truncated}}`；超时 / 无法启动返回 `{ok:false, error:{code:"timeout"|"spawn_error"|"unknown", message}}`。stdout / stderr 各自只保留尾部 `maxOutputBytes`（默认 120 KB）。 |
+| `POST /env/fs {envId, op, path, …}` | `op` ∈ `read` / `readLines {maxLines}` / `readBinary`（value 为 base64）/ `write {content|base64}` / `append {content|base64}` / `rename {to}` / `info` / `list` / `exists` / `mkdir {recursive}` / `remove {recursive, force}` / `tempDir {prefix}` / `tempFile {prefix, suffix}` / `canonical` / `absolute` / `join {parts}`。成功 `{ok:true, value}`；失败 `{ok:false, error:{code, message, path?}}`，`code` 取 pi-agent-core `FileErrorCode`（`not_found` / `permission_denied` / `not_directory` / `is_directory` / `invalid` / `not_supported` / `unknown`）。`info` / `list` 返回 `{name, path, kind:"file"|"directory"|"symlink", size, mtimeMs}`。 |
+| `POST /env/close {envId}` | 释放；之后该 `envId` 返回 404。 |
+
+服务层面的失败（鉴权 401、`envId` 不存在 404、参数非法 400、沙箱创建失败 5xx）走非 2xx，Studio 侧把它们映射为工具结果里的错误而不是让运行崩掉。
+
+### 本地开发实现
+
+```bash
+EXECUTOR_TOKEN=dev-token node sandbox/local-executor/server.mjs   # 从仓库根目录运行，依赖主项目 node_modules
+```
+
+然后在 `.env` 放行 `127.0.0.1`（见上文），在「模型与设置 → 执行服务」填 `http://127.0.0.1:4318/` 与同一个 token。它没有任何隔离——模型给出的命令会以你的用户身份在你的机器上执行，只用于开发调试。
 
 ## 执行服务的职责
 

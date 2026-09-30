@@ -207,6 +207,7 @@ async function unreachableBaseUrl(): Promise<string> {
 async function startHangingChatServer(): Promise<{
   base: string;
   requests: () => number;
+  openSockets: () => number;
   close: () => Promise<void>;
 }> {
   let n = 0;
@@ -225,6 +226,7 @@ async function startHangingChatServer(): Promise<{
   return {
     base,
     requests: () => n,
+    openSockets: () => sockets.size,
     close: () =>
       new Promise<void>((r) => {
         for (const s of sockets) s.destroy();
@@ -3679,5 +3681,26 @@ test("I5：子 Agent 绑定了已失效的 MCP 资源，父运行照常完成", 
     assert.equal(run.status, "completed", run.error ?? "");
   } finally {
     await chat.close();
+  }
+});
+
+
+// ============================================================
+// 运行级 abortSignal（第三部分计划 Task 5，spec §4 Phase 7）
+// ============================================================
+test("取消运行后，挂在 provider 上的连接在 1 秒内被关闭（abortSignal 传到了 fetch）", async () => {
+  const hang = await startHangingChatServer();
+  try {
+    const provider = await makeProvider(hang.base + "/v1");
+    const agent = await makeAgent(provider.id, { timeoutSeconds: 60 });
+    const sessionId = await makeSession(agent.id, "abort-signal");
+    const { runId } = await runWithHarness(ctx, agent.id, sessionId, "会挂住");
+    await waitUntil(() => hang.requests() >= 1 && hang.openSockets() >= 1, 5000, "连接建立");
+    await cancelStudioRun(ctx, runId);
+    await waitUntil(() => hang.openSockets() === 0, 1500, "provider 连接被关闭");
+    await whenRunSettles(runId);
+    assert.equal((await findRow("runs", { id: runId })).status, "cancelled");
+  } finally {
+    await hang.close();
   }
 });

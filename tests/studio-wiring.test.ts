@@ -3105,3 +3105,73 @@ test("运行之间 Agent 改绑技能，第二次运行前 harness resources 跟
     await chat.close();
   }
 });
+
+// ============================================================
+// 运行请求三种形态：prompt / skill / template（第二部分计划 Task 3，spec §4 Phase 3）
+// ============================================================
+async function firstUserMessage(runId: string): Promise<string> {
+  const saved = await eventsOfRun(runId, "message_saved");
+  const user = saved.map((e) => JSON.parse(e.data)).find((m) => m.role === "user");
+  assert.ok(user, "应有一条用户消息落库");
+  return user.content as string;
+}
+
+test("运行请求 skill：第一条用户消息是 harness 生成的技能调用文本，附带补充要求", async () => {
+  const skill = await importSkillForWiring(
+    ctx,
+    "invoke-skill.zip",
+    zipSyncForWiring({ "invoke-skill/SKILL.md": strToU8ForWiring("---\nname: invoke-skill\ndescription: 显式调用测试\n---\n技能正文：先核对口径\n") }),
+  );
+  const chat = await startRecordingChatServer("text");
+  try {
+    const provider = await makeProvider(chat.base + "/v1");
+    const agent = await makeAgent(provider.id, { skillIds: [skill.id] });
+    const sessionId = await makeSession(agent.id, "run-skill");
+    const { runId } = await runWithHarness(ctx, agent.id, sessionId, {
+      kind: "skill",
+      name: "invoke-skill",
+      additionalInstructions: "只看最近 7 天",
+    });
+    await whenRunSettles(runId);
+    assert.equal((await findRow("runs", { id: runId })).status, "completed");
+    const text = await firstUserMessage(runId);
+    assert.match(text, /<skill name="invoke-skill"/);
+    assert.match(text, /先核对口径/);
+    assert.match(text, /只看最近 7 天/);
+  } finally {
+    await chat.close();
+  }
+});
+
+test("运行请求 template：完成 $1 / $ARGUMENTS 替换", async () => {
+  const chat = await startRecordingChatServer("text");
+  try {
+    const provider = await makeProvider(chat.base + "/v1");
+    const agent = await makeAgent(provider.id, {
+      promptTemplates: [{ name: "weekly", description: "周报", content: "给 $1 写周报，重点：$ARGUMENTS" }],
+    });
+    const sessionId = await makeSession(agent.id, "run-template");
+    const { runId } = await runWithHarness(ctx, agent.id, sessionId, { kind: "template", name: "weekly", args: ["市场部", "转化率"] });
+    await whenRunSettles(runId);
+    assert.equal((await findRow("runs", { id: runId })).status, "completed");
+    assert.equal(await firstUserMessage(runId), "给 市场部 写周报，重点：市场部 转化率");
+  } finally {
+    await chat.close();
+  }
+});
+
+test("运行请求：未绑定的技能 / 不存在的模板在发起前就被拒绝（404），不留下运行行", async () => {
+  const provider = await makeProvider(chatFixtureBase + "/v1");
+  const agent = await makeAgent(provider.id);
+  const sessionId = await makeSession(agent.id, "run-unknown");
+  await assert.rejects(
+    () => runWithHarness(ctx, agent.id, sessionId, { kind: "skill", name: "nope" }),
+    (e: any) => e.status === 404 && /技能/.test(e.message),
+  );
+  await assert.rejects(
+    () => runWithHarness(ctx, agent.id, sessionId, { kind: "template", name: "nope" }),
+    (e: any) => e.status === 404 && /模板/.test(e.message),
+  );
+  assert.equal(await countRows("runs", { sessionId }), 0);
+  assert.equal((await findRow("sessions", { id: sessionId })).activeRun, null);
+});

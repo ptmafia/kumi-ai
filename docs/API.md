@@ -55,6 +55,8 @@
 
 `context_compacted` 表示早前对话被压成摘要保留，带 `droppedMessages` 与 `summaryChars`；只有在摘要生成不可用（演示模式或模型报错）时才会退回 `context_trimmed`，即真正丢弃。
 
+`POST /sessions/:id/runs` 的请求体有三种形态：`{ "input": "…" }` 普通对话；`{ "skill": "技能名", "input": "补充要求（可选）" }` 显式调用 Agent 已绑定的技能（harness 会把技能正文注入为这一轮的用户消息）；`{ "template": "模板名", "args": ["…"] }` 调用 Agent 配置的提示词模板（`$1`、`$ARGUMENTS` 等占位符按参数替换）。未绑定的技能或不存在的模板返回 404，不会留下运行记录。
+
 `/runs/:id/steer` 的 `mode` 有三种：`steer` 在当前这步之后进入本轮，`followUp` 排到整次任务收尾之后（同一次运行里继续），`nextRun` 等本次运行彻底结束后作为新一轮开始；返回 `{ ok, mode, entryId }`。运行已结束时返回 409。排队项可用 `DELETE /runs/:id/queue/:entryId` 取消，返回 `{ ok, kind }`，`kind` 为 `cancelled`、`already_consumed` 或 `not_found`。队列每次变化都会发 `queue_updated` 事件，`items` 为 `{ entryId, kind, text }` 列表。
 
 错误返回 `{ "error": "说明" }`。跨空间资源返回 404，没有工作空间成员身份返回 403，未登录返回 401，并发运行和仍被引用的资源删除返回 409。工具返回的业务错误也会作为模型可见的工具结果保存。

@@ -22,6 +22,7 @@ import {
   BACKGROUND_CONTEXT,
   type AgentLane,
   type Context as ChordContext,
+  type OperationRequest,
 } from "@earendil-works/pi-agent-core";
 import { IsNull } from "typeorm";
 import { repo } from "../db/data-source.ts";
@@ -165,10 +166,50 @@ const harnessTopLevelRuns = new Set<string>();
  * 事件订阅已经挂上，调用方传入的 settle 负责先摘掉订阅、落定后再挂回，保证旧运行
  * 的事件不进新运行的事件流。
  */
+/**
+ * 一次运行的三种发起方式（spec §4 Phase 3）——全部映射到 harness 的 OperationRequest：
+ *   prompt   → { kind:"prompt", prompt: text }
+ *   skill    → { kind:"skill", name, additionalInstructions }（harness 用 formatSkillInvocation
+ *              把 resources.skills 里的正文注入为用户消息）
+ *   template → { kind:"prompt_template", name, args }（harness 用 substituteArgs 做 $1/$ARGUMENTS 替换）
+ * 字符串入参等价于 prompt，兼容既有调用方。
+ */
+export type RunRequest =
+  | { kind: "prompt"; text: string }
+  | { kind: "skill"; name: string; additionalInstructions?: string }
+  | { kind: "template"; name: string; args?: string[] };
+
+export function normalizeRunRequest(input: string | RunRequest): RunRequest {
+  return typeof input === "string" ? { kind: "prompt", text: input } : input;
+}
+
+/** 给会话标题、日志用的一句话概括。 */
+export function runRequestSummary(req: RunRequest): string {
+  if (req.kind === "prompt") return req.text;
+  if (req.kind === "skill") return `/${req.name}${req.additionalInstructions ? " " + req.additionalInstructions : ""}`;
+  return `/${req.name}${req.args?.length ? " " + req.args.join(" ") : ""}`;
+}
+
+function toOperationRequest(req: RunRequest, runId: string): OperationRequest {
+  switch (req.kind) {
+    case "prompt":
+      return { kind: "prompt", operationId: runId, prompt: req.text };
+    case "skill":
+      return {
+        kind: "skill",
+        operationId: runId,
+        name: req.name,
+        ...(req.additionalInstructions ? { additionalInstructions: req.additionalInstructions } : {}),
+      };
+    case "template":
+      return { kind: "prompt_template", operationId: runId, name: req.name, ...(req.args ? { args: req.args } : {}) };
+  }
+}
+
 async function acceptPromptWithLaneBusyRecovery(
   lane: AgentLane,
   runId: string,
-  input: string,
+  request: RunRequest,
   settle: () => Promise<unknown>,
   // 带 runId 值的 Context（server/studio/run-context.ts）：harness 的 toolContext /
   // systemPrompt 函数按它反查这次运行；传 BACKGROUND_CONTEXT 会让第二次运行退回到
@@ -176,7 +217,7 @@ async function acceptPromptWithLaneBusyRecovery(
   context: ChordContext = runContext(runId),
 ): Promise<Awaited<ReturnType<AgentLane["accept"]>>> {
   const admission = await lane.accept(
-    { kind: "prompt", operationId: runId, prompt: input },
+    toOperationRequest(request, runId),
     context,
   );
   if (admission.ok || admission.error._tag !== "LaneBusy") return admission;
@@ -190,7 +231,7 @@ async function acceptPromptWithLaneBusyRecovery(
     );
   }
   return lane.accept(
-    { kind: "prompt", operationId: runId, prompt: input },
+    toOperationRequest(request, runId),
     context,
   );
 }
@@ -319,13 +360,26 @@ export async function runWithHarness(
   ctx: Context,
   agentId: string,
   sessionId: string,
-  input: string,
+  input: string | RunRequest,
 ): Promise<{ runId: string; status: string }> {
   requireEdit(ctx);
+  const request = normalizeRunRequest(input);
   const session = await ownSession(ctx, sessionId);
   if (session.archived) fail(409, "请先取消归档再继续会话");
   const agent = (await resource(ctx, agentId, "agent")) as Resource<AgentConfig>;
   const cfg = agent.data;
+  // skill / template 在建 run 行之前预检：harness 的 accept 也会以 UnknownSkill /
+  // UnknownTemplate 拒绝，但那时运行行已经建好、会留下一次 failed 运行。
+  if (request.kind === "skill") {
+    let bound = false;
+    for (const sid of cfg.skillIds || []) {
+      const sk = await resource(ctx, sid, "skill");
+      if (sk.name === request.name) bound = true;
+    }
+    if (!bound) fail(404, `该 Agent 没有绑定技能「${request.name}」`);
+  }
+  if (request.kind === "template" && !promptTemplatesFor(cfg).some((t) => t.name === request.name))
+    fail(404, `没有这个模板「${request.name}」`);
   if (cfg.providerId !== "demo") {
     const p = await resource(ctx, cfg.providerId, "provider");
     // 必须 await：resourceSecret 是 async，漏掉的话 Promise 恒为 truthy，这道预检永不触发
@@ -396,7 +450,7 @@ export async function runWithHarness(
     throw e;
   }
 
-  const driving = driveStudioRun(ctx, runId, sessionId, agent, input).finally(
+  const driving = driveStudioRun(ctx, runId, sessionId, agent, request).finally(
     release,
   );
   // 用真正的驱动 Promise 替换占位；此前已拿到占位的等待方由 release 一并放行。
@@ -424,7 +478,7 @@ async function driveStudioRun(
   runId: string,
   sessionId: string,
   agent: Resource<AgentConfig>,
-  input: string,
+  request: RunRequest,
 ): Promise<void> {
   const cfg = agent.data;
   emit(ctx, runId, "run_started", {
@@ -658,7 +712,7 @@ async function driveStudioRun(
         const admission = await acceptPromptWithLaneBusyRecovery(
           lane,
           runId,
-          input,
+          request,
           async () => {
             // 兜底路径：订阅已经挂上，收尾期间先摘掉，落定后再挂回——旧运行的
             // 事件（尤其不带 runId 的 entry_added）不能记到这次运行下。

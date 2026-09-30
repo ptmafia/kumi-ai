@@ -1868,3 +1868,14 @@ test("删除会话与归档会话都会关闭它的会话级 harness（注册表
   assert.equal((await request("/sessions/" + toArchive.id, "PATCH", { archived: true }, accountA, workspaceA)).status, 200);
   assert.equal(peekHarness(workspaceA, toArchive.id), undefined, "归档后 harness 必须被关闭移除");
 });
+
+test("POST /sessions/:id/runs 接受 skill / template 形态；未知模板 404 且不发起运行；input 与 template 同时给 400", async () => {
+  const s = (await request("/sessions", "POST", { agentId: demoAgent.id, name: "运行请求形态" }, accountA, workspaceA)).result;
+  const unknown = await request("/sessions/" + s.id + "/runs", "POST", { template: "nope" }, accountA, workspaceA);
+  assert.equal(unknown.status, 404, JSON.stringify(unknown.result));
+  assert.equal(await countRows("runs", { sessionId: s.id }), 0);
+  const both = await request("/sessions/" + s.id + "/runs", "POST", { input: "x", template: "y" }, accountA, workspaceA);
+  assert.equal(both.status, 400);
+  const none = await request("/sessions/" + s.id + "/runs", "POST", {}, accountA, workspaceA);
+  assert.equal(none.status, 400);
+});

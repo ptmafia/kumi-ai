@@ -75,6 +75,8 @@ import {
   cancelStudioRun,
   steerStudioRun,
   cancelQueuedStudioRun,
+  runRequestSummary,
+  type RunRequest,
 } from "./studio/wiring";
 import { openSessionStore, deleteSessionStorage } from "./studio/sessions";
 import { closeSessionHarness } from "./studio/registry";
@@ -243,7 +245,7 @@ async function dispatchRun(
   ctx: Context,
   agentId: string,
   sessionId: string,
-  input: string,
+  input: string | RunRequest,
 ): Promise<string> {
   const { runId } = await runWithHarness(ctx, agentId, sessionId, input);
   return runId;
@@ -882,21 +884,41 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         return send(res, { ok: true });
       }
       if (method === "POST" && parts[2] === "runs") {
+        // 三种形态（spec §4 Phase 3）：{ input } 普通对话；{ skill, input? } 显式调用技能
+        // （input 作为补充要求）；{ template, args? } 提示词模板。恰好给一种。
         const b = parse(
-          z.object({ input: z.string().trim().min(1).max(30000) }),
+          z
+            .object({
+              input: z.string().trim().min(1).max(30000).optional(),
+              skill: z.string().trim().min(1).max(200).optional(),
+              template: z.string().trim().min(1).max(200).optional(),
+              args: z.array(z.string().max(2000)).max(20).optional(),
+            })
+            .refine((v) => [v.input, v.skill, v.template].filter((x) => x !== undefined).length >= 1, {
+              message: "需要 input、skill 或 template 之一",
+            })
+            .refine((v) => !(v.skill && v.template) && !(v.input && v.template), {
+              message: "input / skill / template 只能选一种（skill 可以带 input 作为补充要求）",
+            }),
           await json(req, 100000),
         );
+        const request: RunRequest = b.template
+          ? { kind: "template", name: b.template, ...(b.args ? { args: b.args } : {}) }
+          : b.skill
+            ? { kind: "skill", name: b.skill, ...(b.input ? { additionalInstructions: b.input } : {}) }
+            : { kind: "prompt", text: b.input! };
+        const summary = runRequestSummary(request);
         let provisional: string | null = null;
         if (s.name === "新会话") {
-          provisional = b.input.slice(0, 32);
+          provisional = summary.slice(0, 32);
           await repo(Sessions).update(
             { id: s.id, workspaceId: ctx.workspaceId },
             { name: provisional },
           );
         }
-        const runId = await dispatchRun(ctx, s.agentId, s.id, b.input);
+        const runId = await dispatchRun(ctx, s.agentId, s.id, request);
         // spec §15.2：运行已成功发起后，异步生成标题；不 await，失败只记日志
-        if (provisional) void maybeGenerateTitle(ctx, s.id, s.agentId, b.input, provisional);
+        if (provisional) void maybeGenerateTitle(ctx, s.id, s.agentId, summary, provisional);
         return send(res, { runId }, 201);
       }
     }

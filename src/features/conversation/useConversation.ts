@@ -1,0 +1,241 @@
+/**
+ * 一个会话的编排（从 ConversationPage 搬出）：加载与重试、outbox 首发、发送与重新同步、插话 / 停止、
+ * 审批决策（含"以后自动允许"）、重新连接、重试、轮次归并、资产识别、页头改名。
+ * 会话页和 M2 编辑器的调试窄栏共用：页面只负责布局（页头、滚动容器、composer、资产分栏），
+ * 把 transcript 原样展开给 <Transcript>、composer 原样展开给 <Composer>。
+ * 不依赖 React 的部分在 flows.ts / runEvents.ts / model.ts，有单测；这里只做接线。
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
+import { patch, post } from "@/api";
+import type { AgentConfig, Bootstrap, Resource, Session } from "../../../shared/types";
+import { canEdit as canEditRole } from "@/app/permissions";
+import { detectArtifact, type DetectedArtifact } from "@/lib/artifact";
+import { approvalOrigin } from "./ApprovalCard";
+import { composerMode } from "./composerMode";
+import { decideApproval, needsTitleRefresh, openConversation, retryInputFor, sendWithResync, type ApprovalDecision } from "./flows";
+import { buildTurns, lastSettledRun, stepArtifactIds } from "./model";
+import { takeOutbox } from "./outbox";
+import { sessionTitle } from "./stats";
+import type { ApprovalView, ConversationArtifacts, TranscriptData } from "./Transcript";
+import type { PendingApproval } from "./types";
+import { useRunStream, type SessionDetail } from "./useRunStream";
+import { useToolLabeler } from "./useToolLabeler";
+
+const contentOf = (r: Resource) => (r.data as { content: string }).content;
+/** M2：自动命名与第一次运行并行，运行先结束时隔几秒再刷新一次 bootstrap 拿新标题 */
+const TITLE_REFRESH_DELAY_MS = 4000;
+
+/** loading 骨架屏 · ready 已加载 · notFound 会话不存在（404）· error 其他加载错误（原地报错 + 重试，spec §14.2） */
+export type ConversationStatus = "loading" | "ready" | "notFound" | "error";
+
+export function useConversation({ sessionId, data, refresh }: { sessionId: string; data: Bootstrap; refresh: () => Promise<void> }) {
+  const canEdit = canEditRole(data.workspace.role);
+  const [detail, setDetail] = useState<SessionDetail | null>(null);
+  const [notFound, setNotFound] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  /** M4：页头就地改名成功那一刻 bootstrap 里的旧名；bootstrap 刷新回来（名字变了）后清掉 */
+  const [staleBootName, setStaleBootName] = useState<string | null>(null);
+  const label = useToolLabeler(data.resources);
+  const quietRefresh = useCallback(() => void refresh().catch(() => {}), [refresh]);
+
+  const titleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const titleScheduled = useRef(false);
+  useEffect(
+    () => () => {
+      if (titleTimer.current) clearTimeout(titleTimer.current);
+    },
+    [],
+  );
+
+  const stream = useRunStream({
+    sessionId,
+    onFinished: () => {
+      void stream
+        .reload()
+        .then((d) => {
+          setDetail(d);
+          // M2：只补一次（重新连接会再回放一次 run_finished）
+          if (!titleScheduled.current && needsTitleRefresh(d)) {
+            titleScheduled.current = true;
+            titleTimer.current = setTimeout(quietRefresh, TITLE_REFRESH_DELAY_MS);
+          }
+        })
+        .catch(() => {});
+      quietRefresh();
+    },
+    onArtifactCreated: quietRefresh,
+  });
+  const { live, send, load, steer, stop, dismissApproval } = stream;
+
+  const doSend = useCallback(
+    (input: string) =>
+      sendWithResync(
+        { send, load, setSending, setDraft, onResynced: setDetail, refreshQuietly: quietRefresh, toastError: (m) => toast.error(m) },
+        input,
+      ),
+    [send, load, quietRefresh],
+  );
+
+  /** 打开会话（首次加载，或加载失败后点「重试」）；openGen 让过期的那次（切走、StrictMode 的第一次 effect）什么都不做 */
+  const openGen = useRef(0);
+  const openSession = useCallback(() => {
+    const gen = ++openGen.current;
+    setLoadError(null);
+    void openConversation({
+      load,
+      takeOutbox: () => takeOutbox(sessionId),
+      send: doSend,
+      onLoaded: setDetail,
+      onNotFound: () => setNotFound(true),
+      onError: setLoadError,
+      isStale: () => openGen.current !== gen,
+    });
+  }, [load, sessionId, doSend]);
+  useEffect(() => {
+    openSession();
+    return () => void openGen.current++;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 每个会话只打开一次（RouteView 以 sessionId 为 key）
+  }, [sessionId]);
+
+  const lastRun = useMemo(() => lastSettledRun(detail?.runs ?? [], live.runId), [detail, live.runId]);
+  const turns = useMemo(
+    () =>
+      buildTurns({
+        messages: live.messages,
+        running: live.running,
+        partial: live.partial,
+        tools: live.tools,
+        approvals: live.approvals,
+        notices: live.notices,
+        error: live.error,
+        errorKind: live.errorKind,
+        pendingUser: live.pendingUser,
+        lastRun,
+        label,
+      }),
+    [live, label, lastRun],
+  );
+  // 资产卡片的位置（spec §7.5）：create_artifact 产出的挂在步骤下，消息里识别出的挂在消息下，其余（旧数据）放在末尾。
+  // 已落库的文本项和步骤里的 artifactId 都只由 messages 决定（流式 partial 不参与检测），所以只在消息或资源变化时
+  // 重算，不随每个流式 token 重跑 detectArtifact。
+  const artifacts = useMemo<ConversationArtifacts>(() => {
+    const sessionArtifacts = data.resources.filter((r) => r.kind === "artifact" && (r.data as { sessionId?: string })?.sessionId === sessionId);
+    const inText = new Map<string, DetectedArtifact>();
+    for (const t of turns)
+      for (const i of t.items)
+        if (i.type === "text" && !i.streaming) {
+          const a = detectArtifact(i.markdown);
+          if (a) inText.set(i.id, a);
+        }
+    const inMessages = new Set([...inText.values()].map((a) => a.content));
+    const referenced = stepArtifactIds(turns);
+    return {
+      sessionArtifacts,
+      byId: new Map(sessionArtifacts.map((r) => [r.id, r])),
+      inText,
+      orphans: sessionArtifacts.filter((r) => !referenced.has(r.id) && !inMessages.has(contentOf(r))),
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- turns 里参与计算的部分只由 live.messages 决定
+  }, [live.messages, data.resources, sessionId]);
+  const liveStepIds = useMemo(() => new Set(Object.keys(live.tools)), [live.tools]);
+
+  const bootSession = data.sessions.find((s) => s.id === sessionId);
+  const bootName = bootSession?.name;
+  useEffect(() => {
+    if (staleBootName !== null && bootName !== staleBootName) setStaleBootName(null);
+  }, [bootName, staleBootName]);
+  const title = sessionTitle(bootSession, detail?.session, staleBootName);
+  // 名字与归档状态以 bootstrap 为准（侧栏改名、归档后会话页跟着变）
+  const session: Session | null = detail ? { ...detail.session, ...(bootSession ? { archived: bootSession.archived } : {}), name: title } : null;
+  const agentOf = (id: string) => data.resources.find((r) => r.id === id) as Resource<AgentConfig> | undefined;
+  const agent = detail ? agentOf(detail.session.agentId) : undefined;
+
+  const last = turns.at(-1);
+  const busy =
+    !!live.partial ||
+    live.approvals.length > 0 ||
+    !!last?.items.some((i) => i.type === "steps" && i.steps.some((s) => s.status === "running" || s.status === "awaiting"));
+  const retryInput = retryInputFor(live.lastInput, lastRun, live.messages);
+  const retry = canEdit && retryInput && !live.running && !sending ? () => void doSend(retryInput) : undefined;
+
+  const decide = (a: PendingApproval, d: ApprovalDecision) =>
+    decideApproval({ post, dismiss: dismissApproval, refreshQuietly: quietRefresh, toastError: (m) => toast.error(m) }, a, d);
+  const approvalView = (a: PendingApproval): ApprovalView => ({
+    ...approvalOrigin(a, detail?.session.agentId ?? "", (id) => agentOf(id)?.name),
+    timeoutSeconds: agentOf(a.agentId)?.data.approvalTimeoutSeconds ?? 300,
+  });
+  // 重新连接：以接口为准重置（有在途运行就重新订阅）；侧栏的运行状态也可能过期了（例如服务端重启过），一起刷新
+  const reconnect = () =>
+    void load()
+      .then((d) => {
+        setDetail(d);
+        quietRefresh();
+      })
+      .catch(() => toast.error("重新连接失败，请稍后再试"));
+  /** 页头就地改名：成功后立即更新本地的会话名（M4），不等 bootstrap 刷新回来 */
+  const rename = async (name: string) => {
+    try {
+      await patch(`/sessions/${sessionId}`, { name });
+      setStaleBootName(bootName ?? null);
+      setDetail((d) => (d ? { ...d, session: { ...d.session, name } } : d));
+      quietRefresh();
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+
+  const transcript: TranscriptData = {
+    turns,
+    agent,
+    canEdit,
+    running: live.running,
+    busy,
+    artifacts,
+    liveStepIds,
+    approvalView,
+    onDecide: decide,
+    onRetry: retry,
+    onReconnect: reconnect,
+  };
+  const composer = {
+    value: draft,
+    onChange: setDraft,
+    mode: composerMode({ draft, running: live.running, sending, archived: !!session?.archived, canEdit }),
+    placeholder: live.running ? "Agent 运行中，可以补充要求…" : `回复${agent?.name ?? "Agent"}…`,
+    readonlyText: "你是查看者，无法发送消息",
+    onSend: () => void doSend(draft.trim()),
+    onSteer: async (m: "steer" | "followUp") => {
+      if (await steer(draft.trim(), m)) setDraft("");
+    },
+    onStop: () => void stop(),
+  };
+  const status: ConversationStatus = notFound ? "notFound" : loadError !== null ? "error" : detail ? "ready" : "loading";
+
+  return {
+    status,
+    /** status === "error" 时的错误文案 */
+    loadError,
+    /** 加载失败后的「重试」：重新加载，并照原规则取用 outbox */
+    retryLoad: openSession,
+    detail,
+    session,
+    title,
+    agent,
+    canEdit,
+    live,
+    /** 展开给 <Transcript> */
+    transcript,
+    /** 展开给 <Composer>（value / onChange / mode / placeholder / readonlyText / onSend / onSteer / onStop） */
+    composer,
+    /** 直接发送一段输入（带失败后的重新同步），例如 M2 的「保存并发送」 */
+    send: doSend,
+    setDraft,
+    rename,
+    reconnect,
+  };
+}
+
+export type Conversation = ReturnType<typeof useConversation>;

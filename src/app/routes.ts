@@ -1,0 +1,120 @@
+/**
+ * Hash 路由（spec §5.5）。全部是纯函数，不碰 window，方便测试。
+ * 新格式都以 "#/" 开头；不以 "/" 开头的 hash 一律按旧格式 "#view/id" 解析，
+ * 再映射成新路由，这样旧书签和旧页面里的 navigate(view, id) 调用都不会失效。
+ */
+export const CONNECTION_TABS = ["tools", "mcp", "skills", "memory"] as const;
+export type ConnectionTab = (typeof CONNECTION_TABS)[number];
+export const SETTINGS_TABS = ["models", "members", "api-keys", "sandbox", "audit", "data"] as const;
+export type SettingsTab = (typeof SETTINGS_TABS)[number];
+
+export type Route =
+  | { name: "home"; agentId?: string }
+  | { name: "chat"; sessionId: string }
+  | { name: "sessions" }
+  | { name: "agents" }
+  | { name: "agent"; agentId: string }
+  | { name: "connections"; tab: ConnectionTab }
+  | { name: "assets" }
+  | { name: "asset"; assetId: string }
+  | { name: "settings"; tab: SettingsTab };
+
+const HOME: Route = { name: "home" };
+
+function inList<T extends readonly string[]>(list: T, v: string | undefined): v is T[number] {
+  return v !== undefined && (list as readonly string[]).includes(v);
+}
+
+class BadEncoding extends Error {}
+function decode(s: string): string {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    throw new BadEncoding();
+  }
+}
+
+export function toHash(r: Route): string {
+  const e = encodeURIComponent;
+  switch (r.name) {
+    case "home":
+      return r.agentId ? `#/?agent=${e(r.agentId)}` : "#/";
+    case "chat":
+      return `#/c/${e(r.sessionId)}`;
+    case "sessions":
+      return "#/sessions";
+    case "agents":
+      return "#/agents";
+    case "agent":
+      return `#/agents/${e(r.agentId)}`;
+    case "connections":
+      return `#/connections/${r.tab}`;
+    case "assets":
+      return "#/assets";
+    case "asset":
+      return `#/assets/${e(r.assetId)}`;
+    case "settings":
+      return `#/settings/${r.tab}`;
+  }
+}
+
+/** 旧版 navigate(view, id) 与旧 hash "#view/id" → 新路由。 */
+export function fromLegacy(view: string, id = ""): Route {
+  switch (view) {
+    case "sessions":
+      return id ? { name: "chat", sessionId: id } : HOME;
+    case "agents":
+      return { name: "agents" };
+    case "agent":
+      return { name: "agent", agentId: id || "new" };
+    case "tools":
+    case "mcp":
+    case "skills":
+    case "memory":
+      return { name: "connections", tab: view };
+    case "artifacts":
+      return { name: "assets" };
+    case "settings":
+      return { name: "settings", tab: "models" };
+    default:
+      return HOME;
+  }
+}
+
+export function parseHash(hash: string): Route {
+  try {
+    return parse(hash.replace(/^#/, ""));
+  } catch (e) {
+    if (e instanceof BadEncoding) return HOME;
+    throw e;
+  }
+}
+
+function parse(raw: string): Route {
+  if (!raw.startsWith("/")) {
+    const [view = "", id = ""] = raw.split("/");
+    return fromLegacy(decode(view), decode(id));
+  }
+  const [path, query = ""] = raw.split("?");
+  const seg = path.split("/").filter(Boolean).map(decode);
+  switch (seg[0]) {
+    case undefined: {
+      const agentId = new URLSearchParams(query).get("agent");
+      return agentId ? { name: "home", agentId } : HOME;
+    }
+    case "c":
+      return seg[1] ? { name: "chat", sessionId: seg[1] } : HOME;
+    case "sessions":
+      return { name: "sessions" };
+    case "agents":
+      return seg[1] ? { name: "agent", agentId: seg[1] } : { name: "agents" };
+    case "connections":
+      return { name: "connections", tab: inList(CONNECTION_TABS, seg[1]) ? seg[1] : "tools" };
+    case "assets":
+      return seg[1] ? { name: "asset", assetId: seg[1] } : { name: "assets" };
+    case "settings":
+      return { name: "settings", tab: inList(SETTINGS_TABS, seg[1]) ? seg[1] : "models" };
+    default:
+      return HOME;
+  }
+}

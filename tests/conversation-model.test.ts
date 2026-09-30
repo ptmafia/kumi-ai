@@ -1,0 +1,359 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import {
+  createLabeler,
+  buildMcpNameMap,
+  splitForwardedName,
+} from "../src/features/conversation/labels.ts";
+import { argsSummary, buildTurns, lastSettledRun, summarizeSteps, stepArtifactIds } from "../src/features/conversation/model.ts";
+import type { ChatMessage } from "../shared/types";
+
+const resources: any[] = [
+  { id: "tool_aaaaaaaaaaaa_xyz123456789", kind: "tool", name: "示例营销指标", data: {} },
+  { id: "mcp_resource_12345678", kind: "mcp", name: "ads", data: { tools: [{ name: "update_bid" }] } },
+];
+const mcpKey = "mcp_" + "12345678" + "_" + createHash("sha256").update("update_bid").digest("hex").slice(0, 8);
+
+let seq = 0;
+const msg = (role: string, data: any, content = ""): ChatMessage => ({
+  id: `m${++seq}`,
+  role,
+  content,
+  data: { role, ...data },
+  runId: "",
+  createdAt: data.timestamp ?? 0,
+});
+const user = (text: string, ts: number) => msg("user", { content: [{ type: "text", text }], timestamp: ts }, text);
+const call = (id: string, name: string, args: any, ts: number) =>
+  msg("assistant", { content: [{ type: "toolCall", id, name, arguments: args }], stopReason: "toolUse", usage: { totalTokens: 0 }, timestamp: ts });
+const result = (id: string, name: string, text: string, ts: number, isError = false) =>
+  msg("toolResult", { toolCallId: id, toolName: name, content: [{ type: "text", text }], isError, timestamp: ts });
+const reply = (text: string, ts: number, tokens = 0) =>
+  msg("assistant", { content: [{ type: "text", text }], stopReason: "stop", usage: { totalTokens: tokens }, timestamp: ts }, text);
+
+const label = createLabeler(resources as any, new Map([[mcpKey, "ads / update_bid"]]));
+const empty = { running: false, partial: "", tools: {}, approvals: [], notices: [], error: null, label };
+
+test("labels：内置工具、业务工具、MCP、未知名", () => {
+  assert.deepEqual(label("load_skill", { name: "landing-page-diagnosis" }), { kind: "skill", kindLabel: "技能", name: "landing-page-diagnosis" });
+  assert.deepEqual(label("tool_" + "xyz123456789", {}), { kind: "tool", kindLabel: "工具", name: "示例营销指标" });
+  assert.deepEqual(label(mcpKey, {}), { kind: "mcp", kindLabel: "MCP", name: "ads / update_bid" });
+  assert.deepEqual(label("call_agent", { name: "投放执行员", input: "x" }), { kind: "subagent", kindLabel: "子 Agent", name: "投放执行员" });
+  assert.deepEqual(label("create_artifact", { title: "报告" }), { kind: "artifact", kindLabel: "资产", name: "报告" });
+  assert.deepEqual(label("weird_tool", {}), { kind: "tool", kindLabel: "工具", name: "weird_tool" });
+});
+
+test("buildMcpNameMap 用 SHA-256 前 8 位按后端的规则还原 MCP 工具名", async () => {
+  const map = await buildMcpNameMap(resources as any);
+  assert.equal(map.get(mcpKey), "ads / update_bid");
+});
+
+test("splitForwardedName 拆出子 Agent 前缀", () => {
+  assert.deepEqual(splitForwardedName("投放执行员 · ads / update_bid"), { agent: "投放执行员", name: "ads / update_bid" });
+  assert.equal(splitForwardedName("示例营销指标"), null);
+});
+
+test("argsSummary：取前两个参数，跳过 content、draftId、more 这类大字段", () => {
+  assert.equal(argsSummary("tool_x", { range: "7d", breakdown: "device", extra: 1 }), "range: 7d, breakdown: device");
+  assert.equal(argsSummary("create_artifact", { title: "报告", content: "<html>…", more: true }), "title: 报告");
+  assert.equal(argsSummary("call_agent", { name: "A", input: "将移动端出价下调 10%" }), "“将移动端出价下调 10%”");
+});
+
+test("buildTurns：一轮 = 一条用户消息 + 之后的回复；工具调用与结果配对成步骤并算耗时", () => {
+  const messages = [
+    user("诊断一下", 1000),
+    call("c1", "load_skill", { name: "landing-page-diagnosis" }, 1100),
+    result("c1", "load_skill", "{}", 1300),
+    call("c2", "tool_xyz123456789", { period: "7d" }, 1400),
+    result("c2", "tool_xyz123456789", '{"cvr":0.02}', 2200),
+    reply("访问增加了 20%", 2300, 120),
+  ];
+  const turns = buildTurns({ ...empty, messages });
+  assert.equal(turns.length, 1);
+  assert.equal(turns[0].user?.text, "诊断一下");
+  const [steps, text] = turns[0].items;
+  assert.equal(steps.type, "steps");
+  if (steps.type !== "steps") return;
+  assert.deepEqual(steps.steps.map((s) => [s.kind, s.name, s.status, s.durationMs]), [
+    ["skill", "landing-page-diagnosis", "done", 200],
+    ["tool", "示例营销指标", "done", 800],
+  ]);
+  assert.equal(steps.steps[1].result, '{"cvr":0.02}');
+  assert.deepEqual(text, { type: "text", id: text.id, markdown: "访问增加了 20%", streaming: false, tokens: 120, createdAt: 2300 });
+});
+
+test("buildTurns：失败的工具标为 error；运行已结束但没有结果的标为 stopped", () => {
+  const messages = [user("a", 1), call("c1", "tool_xyz123456789", {}, 2), result("c1", "tool_xyz123456789", "boom", 3, true), call("c2", "load_skill", { name: "s" }, 4)];
+  const turns = buildTurns({ ...empty, messages });
+  const steps = turns[0].items.filter((i) => i.type === "steps").flatMap((i: any) => i.steps);
+  assert.deepEqual(steps.map((s: any) => s.status), ["error", "stopped"]);
+});
+
+test("buildTurns：运行中，没有结果的步骤是 running；与待审批项参数一致的步骤是 awaiting，审批卡插在步骤后面", () => {
+  const messages = [user("调出价", 1), call("c1", "mcp_12345678_x", {}, 2), call("c2", "tool_xyz123456789", { bid: -10 }, 3)];
+  const approvals = [{ actionId: "a1", name: "示例营销指标", tool: "tool_xyz123456789", agentId: "ag", args: { bid: -10 } }];
+  const turns = buildTurns({ ...empty, messages, running: true, approvals });
+  const items = turns[0].items;
+  const steps = items.filter((i) => i.type === "steps").flatMap((i: any) => i.steps);
+  assert.deepEqual(steps.map((s: any) => s.status), ["running", "awaiting"]);
+  assert.equal(items[items.length - 1].type, "approvals");
+  assert.equal(turns[0].running, true);
+});
+
+test("buildTurns：子 Agent 转发来的工具事件缩进挂在对应的 call_agent 步骤下", () => {
+  const messages = [user("委派", 1), call("c1", "call_agent", { name: "投放执行员", input: "下调出价" }, 2)];
+  const tools = {
+    c1: { callId: "c1", name: "调用子 Agent", args: {}, status: "running", startedAt: 2 },
+    k1: { callId: "k1", name: "投放执行员 · ads / get_campaigns", args: {}, status: "done", startedAt: 3, finishedAt: 5 },
+  } as any;
+  const turns = buildTurns({ ...empty, messages, running: true, tools });
+  const step = (turns[0].items[0] as any).steps[0];
+  assert.equal(step.kind, "subagent");
+  assert.deepEqual(step.children.map((c: any) => [c.name, c.status, c.kind]), [["ads / get_campaigns", "done", "mcp"]]);
+});
+
+test("buildTurns：流式文本放在最后一轮末尾，标 streaming，不做资产识别", () => {
+  const partial = "```html\n<!doctype html><html><body>半截";
+  const turns = buildTurns({ ...empty, messages: [user("做个页面", 1)], running: true, partial });
+  const last = turns[0].items.at(-1) as any;
+  assert.equal(last.type, "text");
+  assert.equal(last.streaming, true);
+});
+
+test("buildTurns：运行错误追加在最后一轮；notice 追加在最后一轮", () => {
+  const notices = [{ id: "n1", tone: "info" as const, text: "较早的对话已压缩为摘要" }];
+  const turns = buildTurns({ ...empty, messages: [user("a", 1)], notices, error: "模型服务返回 429" });
+  assert.deepEqual(turns[0].items.map((i) => i.type), ["notice", "error"]);
+});
+
+test("buildTurns：没有消息但有错误时，单独生成一轮来显示错误", () => {
+  const turns = buildTurns({ ...empty, messages: [], error: "发送失败" });
+  assert.equal(turns.length, 1);
+  assert.equal(turns[0].user, null);
+  assert.equal(turns[0].items[0].type, "error");
+});
+
+test("buildTurns：create_artifact 成功后，从结果 JSON 里解析出资源 id", () => {
+  const messages = [user("存成资产", 1), call("c1", "create_artifact", { title: "报告", content: "<html>" }, 2), result("c1", "create_artifact", '{\n  "created": true,\n  "id": "artifact_9",\n  "name": "报告"\n}', 3)];
+  const turns = buildTurns({ ...empty, messages });
+  assert.equal((turns[0].items[0] as any).steps[0].artifactId, "artifact_9");
+  assert.deepEqual([...stepArtifactIds(turns)], ["artifact_9"]);
+});
+
+test("F1 buildTurns：同一轮里两次调用同一个子 Agent，转发来的子步骤按时间区间归属到各自的调用下", () => {
+  const messages = [
+    user("委派两次", 1),
+    call("c1", "call_agent", { name: "投放执行员", input: "第一次" }, 2),
+    call("c2", "call_agent", { name: "投放执行员", input: "第二次" }, 30),
+  ];
+  const tools = {
+    c1: { callId: "c1", name: "调用子 Agent", args: {}, status: "done", startedAt: 2, finishedAt: 20 },
+    c2: { callId: "c2", name: "调用子 Agent", args: {}, status: "running", startedAt: 30 },
+    k1: { callId: "k1", name: "投放执行员 · ads / get_campaigns", args: {}, status: "done", startedAt: 10, finishedAt: 15 },
+    k2: { callId: "k2", name: "投放执行员 · ads / update_bid", args: {}, status: "running", startedAt: 35 },
+  } as any;
+  const turns = buildTurns({ ...empty, messages, running: true, tools });
+  const [c1step, c2step] = (turns[0].items[0] as any).steps;
+  assert.deepEqual(c1step.children.map((c: any) => c.name), ["ads / get_campaigns"]);
+  assert.deepEqual(c2step.children.map((c: any) => c.name), ["ads / update_bid"]);
+});
+
+test("F1 buildTurns：子 Agent 名称本身含「 · 」时仍能正确挂靠转发来的步骤", () => {
+  const messages = [user("委派", 1), call("c1", "call_agent", { name: "增长 · 投放", input: "x" }, 2)];
+  const tools = {
+    c1: { callId: "c1", name: "调用子 Agent", args: {}, status: "running", startedAt: 2 },
+    k1: { callId: "k1", name: "增长 · 投放 · ads / x", args: {}, status: "done", startedAt: 3, finishedAt: 5 },
+  } as any;
+  const turns = buildTurns({ ...empty, messages, running: true, tools });
+  const step = (turns[0].items[0] as any).steps[0];
+  assert.equal(step.name, "增长 · 投放");
+  assert.deepEqual(step.children.map((c: any) => c.name), ["ads / x"]);
+});
+
+test("F2 buildTurns：awaiting 匹配——参数被后端规范化时退回按工具名找第一个", () => {
+  const messages = [user("调出价", 1), call("c1", "tool_xyz123456789", { bid: "-10", note: null }, 2)];
+  const approvals = [{ actionId: "a1", name: "示例营销指标", tool: "tool_xyz123456789", agentId: "ag", args: { bid: -10 } }];
+  const turns = buildTurns({ ...empty, messages, running: true, approvals });
+  const step = (turns[0].items[0] as any).steps[0];
+  assert.equal(step.status, "awaiting");
+});
+
+test("F2 buildTurns：awaiting 匹配——子 Agent 审批按名称前缀挂到对应的 call_agent 步骤", () => {
+  const messages = [user("委派", 1), call("c1", "call_agent", { name: "投放执行员", input: "下调出价" }, 2)];
+  const approvals = [{ actionId: "a1", name: "投放执行员 · ads / update_bid", tool: "mcp_x", agentId: "ag", args: {} }];
+  const turns = buildTurns({ ...empty, messages, running: true, approvals });
+  const step = (turns[0].items[0] as any).steps[0];
+  assert.equal(step.kind, "subagent");
+  assert.equal(step.status, "awaiting");
+});
+
+test("F3 buildTurns：同一条消息里多个调用的耗时按前一个调用的结果时间计算，不层层累加", () => {
+  const messages = [
+    user("a", 1),
+    msg("assistant", {
+      content: [
+        { type: "toolCall", id: "a", name: "tool_xyz123456789", arguments: {} },
+        { type: "toolCall", id: "b", name: "tool_xyz123456789", arguments: {} },
+        { type: "toolCall", id: "c", name: "tool_xyz123456789", arguments: {} },
+      ],
+      stopReason: "toolUse",
+      usage: { totalTokens: 0 },
+      timestamp: 1000,
+    }),
+    result("a", "tool_xyz123456789", "1", 4000),
+    result("b", "tool_xyz123456789", "1", 5000),
+    result("c", "tool_xyz123456789", "1", 6000),
+  ];
+  const turns = buildTurns({ ...empty, messages });
+  const steps = (turns[0].items[0] as any).steps;
+  assert.deepEqual(steps.map((s: any) => s.durationMs), [3000, 1000, 1000]);
+  assert.equal(summarizeSteps(steps).durationMs, 5000);
+});
+
+test("F5 buildTurns：实时结果是 AgentToolResult 结构时按 content 提取文本，不整体 JSON 化", () => {
+  const messages = [user("查一下", 1), call("c1", "tool_xyz123456789", {}, 2)];
+  const tools = {
+    c1: {
+      callId: "c1",
+      name: "示例营销指标",
+      args: {},
+      status: "done",
+      startedAt: 2,
+      finishedAt: 5,
+      result: { content: [{ type: "text", text: '{"cvr":0.02}' }], details: {} },
+    },
+  } as any;
+  const turns = buildTurns({ ...empty, messages, running: true, tools });
+  const step = (turns[0].items[0] as any).steps[0];
+  assert.equal(step.result, '{"cvr":0.02}');
+});
+
+test("F6 buildTurns：被取消的调用（补写的 cancelled toolResult）状态为 stopped，不计入失败", () => {
+  const messages = [
+    user("a", 1),
+    call("c1", "tool_xyz123456789", {}, 2),
+    result("c1", "tool_xyz123456789", "Tool execution was cancelled before completion.", 3, true),
+  ];
+  const turns = buildTurns({ ...empty, messages });
+  const step = (turns[0].items[0] as any).steps[0];
+  assert.equal(step.status, "stopped");
+  assert.equal(summarizeSteps([step]).failed, 0);
+});
+
+test("F7 buildTurns：实时 error 与已落库的 assistant 错误相同时不重复显示", () => {
+  const messages = [
+    user("a", 1),
+    msg("assistant", { content: [], stopReason: "error", errorMessage: "模型服务返回 429", usage: { totalTokens: 0 }, timestamp: 2 }),
+  ];
+  const turns = buildTurns({ ...empty, messages, error: "模型服务返回 429" });
+  const errors = turns[0].items.filter((i) => i.type === "error");
+  assert.equal(errors.length, 1);
+});
+
+test("F8 buildTurns：文本在 toolCall 之前时仍能拿到这条消息的 tokens", () => {
+  const messages = [
+    user("查一下", 1),
+    msg("assistant", {
+      content: [{ type: "text", text: "我先查一下" }, { type: "toolCall", id: "c1", name: "tool_xyz123456789", arguments: {} }],
+      stopReason: "toolUse",
+      usage: { totalTokens: 850 },
+      timestamp: 2,
+    }),
+  ];
+  const turns = buildTurns({ ...empty, messages });
+  const textItem = turns[0].items.find((i) => i.type === "text") as any;
+  assert.equal(textItem.tokens, 850);
+});
+
+test("F9 buildTurns：pendingUser 时追加一轮 pending 用户消息，上一轮不再被当成运行中", () => {
+  const messages = [user("a", 1), call("c1", "tool_xyz123456789", {}, 2)];
+  const turns = buildTurns({ ...empty, messages, running: true, pendingUser: "再来一次" });
+  assert.equal(turns.length, 2);
+  const prevSteps = (turns[0].items[0] as any).steps;
+  assert.equal(prevSteps[0].status, "stopped");
+  assert.equal(turns[0].running, false);
+  assert.equal(turns[1].user?.text, "再来一次");
+  assert.equal(turns[1].running, true);
+});
+
+// I5：历史运行的失败与超时原因。detail.runs[].status / .error 的实际取值见 server/studio/wiring.ts：
+// failed 带 harness 层的错误；cancelled 的 error 是"用户停止了运行"或"已达到运行时间上限"。
+const errorsOf = (turns: any[]) => turns.at(-1).items.filter((i: any) => i.type === "error");
+const noticesOf = (turns: any[]) => turns.at(-1).items.filter((i: any) => i.type === "notice");
+
+test("I5 buildTurns：最后一次运行 failed 且带 error、最后一轮没有错误项 → 补一个 kind:run 的错误项", () => {
+  const messages = [user("第一问", 1), reply("好的", 2), user("第二问", 3), call("c1", "tool_xyz123456789", {}, 4)];
+  const turns = buildTurns({ ...empty, messages, lastRun: { status: "failed", error: "模型服务返回 500" } });
+  assert.equal(turns.length, 2);
+  assert.deepEqual(errorsOf(turns).map((i: any) => [i.message, i.kind]), [["模型服务返回 500", "run"]]);
+  assert.equal(errorsOf([turns[0]]).length, 0, "只挂在最后一轮");
+});
+
+test("I5 buildTurns：最后一轮已经有错误项（assistant 的 stopReason:error 或实时错误）时不再补", () => {
+  const failedReply = msg("assistant", { content: [], stopReason: "error", errorMessage: "401 Unauthorized", usage: { totalTokens: 0 }, timestamp: 2 });
+  const a = buildTurns({ ...empty, messages: [user("q", 1), failedReply], lastRun: { status: "failed", error: "运行失败：401" } });
+  assert.deepEqual(errorsOf(a).map((i: any) => i.message), ["401 Unauthorized"]);
+  const b = buildTurns({ ...empty, messages: [user("q", 1)], error: "实时错误", errorKind: "run", lastRun: { status: "failed", error: "实时错误" } });
+  assert.deepEqual(errorsOf(b).map((i: any) => i.message), ["实时错误"]);
+});
+
+test("I5 buildTurns：cancelled 且带 error（达到运行时间上限、用户停止）→ 补一条提示；error 为空时什么都不补", () => {
+  const messages = [user("q", 1), call("c1", "tool_xyz123456789", {}, 2)];
+  const timeout = buildTurns({ ...empty, messages, lastRun: { status: "cancelled", error: "已达到运行时间上限" } });
+  assert.deepEqual(noticesOf(timeout).map((i: any) => i.text), ["已达到运行时间上限"]);
+  assert.equal(errorsOf(timeout).length, 0);
+  const silent = buildTurns({ ...empty, messages, lastRun: { status: "cancelled", error: null } });
+  assert.equal(noticesOf(silent).length, 0);
+  // 实时 run_finished 已经加过同一条提示（runState 的 cancelled 分支）→ 不重复
+  const dup = buildTurns({ ...empty, messages, notices: [{ id: "notice-9", tone: "info", text: "用户停止了运行" }], lastRun: { status: "cancelled", error: "用户停止了运行" } });
+  assert.deepEqual(noticesOf(dup).map((i: any) => i.text), ["用户停止了运行"]);
+});
+
+test("I5 buildTurns：completed、运行中、或已经发出下一条（pendingUser）时不补", () => {
+  const messages = [user("q", 1), reply("a", 2)];
+  assert.equal(errorsOf(buildTurns({ ...empty, messages, lastRun: { status: "completed", error: null } })).length, 0);
+  assert.equal(errorsOf(buildTurns({ ...empty, messages, running: true, lastRun: { status: "failed", error: "x" } })).length, 0);
+  const pending = buildTurns({ ...empty, messages, pendingUser: "再来", lastRun: { status: "failed", error: "x" } });
+  assert.equal(pending.flatMap((t) => t.items).filter((i) => i.type === "error").length, 0);
+});
+
+test("lastSettledRun：最后一次运行已结束，并且就是页面当前这一代的运行时才返回", () => {
+  const runs = [{ id: "r1", status: "failed" }, { id: "r2", status: "cancelled" }] as any;
+  assert.equal(lastSettledRun(runs, null)?.id, "r2");
+  assert.equal(lastSettledRun(runs, "r2")?.id, "r2");
+  assert.equal(lastSettledRun(runs, "r3"), undefined, "刚结束的新运行还没重新拉取到——不能把上一次运行的结果挂到新一轮上");
+  assert.equal(lastSettledRun([{ id: "r1", status: "running" }] as any, null), undefined);
+  assert.equal(lastSettledRun([{ id: "r1", status: "awaiting_approval" }] as any, null), undefined);
+  assert.equal(lastSettledRun([], null), undefined);
+});
+
+test("M8 buildTurns：实时工具结果与历史 toolResult 用同一套取文本规则", () => {
+  const content = [{ type: "text", text: " 第一段 " }, { type: "image", data: "", mimeType: "image/png" }, null, { type: "text", text: "第二段" }];
+  const history = buildTurns({
+    ...empty,
+    messages: [user("q", 1), call("c1", "tool_xyz123456789", {}, 2), msg("toolResult", { toolCallId: "c1", toolName: "tool_xyz123456789", content, isError: false, timestamp: 3 })],
+  });
+  const live = buildTurns({
+    ...empty,
+    messages: [user("q", 1), call("c1", "tool_xyz123456789", {}, 2)],
+    tools: { c1: { callId: "c1", name: "示例营销指标", args: {}, status: "done", result: { content }, startedAt: 2, finishedAt: 3 } },
+  });
+  const resultOf = (t: any[]) => (t[0].items[0] as any).steps[0].result;
+  assert.equal(resultOf(history), "第一段 \n\n第二段");
+  assert.equal(resultOf(live), resultOf(history));
+});
+
+test("summarizeSteps：数量、前两项名称、总耗时、失败数", () => {
+  const s = (name: string, durationMs: number | undefined, status = "done") => ({ kindLabel: "工具", name, durationMs, status }) as any;
+  assert.deepEqual(summarizeSteps([s("A", 200), s("B", 800), s("C", 100, "error")]), { count: 3, names: "工具 A、工具 B", durationMs: 1100, failed: 1 });
+  assert.equal(summarizeSteps([s("A", undefined)]).durationMs, null);
+});
+
+test("I5 buildTurns：服务重启后标为 interrupted 的运行带着原因 → 刷新后也补一条提示", () => {
+  const messages = [user("q", 1), call("c1", "tool_xyz123456789", {}, 2)];
+  const text = "服务在上次运行期间退出；外部动作不会自动重试，请核实执行记录。";
+  const turns = buildTurns({ ...empty, messages, lastRun: { status: "interrupted", error: text } });
+  assert.deepEqual(noticesOf(turns).map((i: any) => i.text), [text]);
+  assert.equal(errorsOf(turns).length, 0);
+});

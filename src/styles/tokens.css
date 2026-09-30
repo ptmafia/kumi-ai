@@ -1,0 +1,135 @@
+/*
+ * 设计 tokens —— 全项目唯一允许出现色值字面量的文件（tests/design-lint.test.ts 规则 1）。
+ * 取值来源：docs/superpowers/specs/2026-09-28-ui-redesign-design.md §4。
+ * 业务代码只通过 Tailwind 语义类（bg-surface、text-ink-3 …）或 var(--*) 取色。
+ *
+ * 命名对照：
+ * - spec 的强调色 = accent-ink（M3 删掉了旧别名 bg-accent / text-accent / border-border 等，design-lint 规则 6 拦截）；
+ * - 控件边框 = border-border-strong；
+ * - 卡片/分隔边框 = border-border-soft / border-divider。
+ */
+:root {
+  /* 表面：带暖调的纸色，不用纯灰 */
+  --canvas: #faf8f4;
+  --surface: #ffffff;
+  --surface-2: #f3efe7;
+  --selected: #e8e2d6;
+  --hover: #f1ece3;
+  --border-strong: #e2dccf;
+  --border-soft: #ebe5da;
+  --divider: #f1ece3;
+
+  /* 文字 */
+  --ink: #2b2926;
+  --ink-2: #5f5a52;
+  --ink-3: #8a8277;
+  --ink-4: #aaa194;
+  --ink-inverse: #ffffff;
+
+  /* 强调色（墨靛）：只用于品牌标记、发送按钮、焦点环、链接、当前导航细条 */
+  --accent-ink: #3d4f8c;
+  --accent-soft: #e8ebf4;
+  --accent-ring: rgb(61 79 140 / 0.16);
+  --user-bubble: #ece7de;
+  --overlay: rgb(43 41 38 / 0.18);
+
+  /* 状态：底色 / 文字色（边框与表面只给需要整块着色的警示和错误） */
+  --ok-bg: #e9f1ea;
+  --ok-fg: #2f6b3f;
+  --warn-bg: #fbf1e1;
+  --warn-fg: #94621a;
+  --warn-border: #ecd9b8;
+  --warn-surface: #fffaf1;
+  --err-bg: #fbece8;
+  --err-fg: #a33a2a;
+  --err-border: #f0d3cc;
+  --err-surface: #fdf5f3;
+  --neutral-bg: #eeeae2;
+  --neutral-fg: #6d665c;
+  --info-bg: #e8ebf4;
+  --info-fg: #3d4f8c;
+
+  /* Agent 标识色，对应 AgentConfig.color 的三个枚举值 */
+  --agent-blue-bg: #e3e7f3;
+  --agent-blue-fg: #3d4f8c;
+  --agent-violet-bg: #ece5f3;
+  --agent-violet-fg: #6a4c93;
+  --agent-teal-bg: #e1efec;
+  --agent-teal-fg: #2d6b62;
+}
+
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-selected: var(--selected);
+  --color-hover: var(--hover);
+  --color-border-strong: var(--border-strong);
+  --color-border-soft: var(--border-soft);
+  --color-divider: var(--divider);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-ink-4: var(--ink-4);
+  --color-ink-inverse: var(--ink-inverse);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-user-bubble: var(--user-bubble);
+  --color-overlay: var(--overlay);
+  --color-ok-bg: var(--ok-bg);
+  --color-ok-fg: var(--ok-fg);
+  --color-warn-bg: var(--warn-bg);
+  --color-warn-fg: var(--warn-fg);
+  --color-warn-border: var(--warn-border);
+  --color-warn-surface: var(--warn-surface);
+  --color-err-bg: var(--err-bg);
+  --color-err-fg: var(--err-fg);
+  --color-err-border: var(--err-border);
+  --color-err-surface: var(--err-surface);
+  --color-neutral-bg: var(--neutral-bg);
+  --color-neutral-fg: var(--neutral-fg);
+  --color-info-bg: var(--info-bg);
+  --color-info-fg: var(--info-fg);
+  --color-agent-blue-bg: var(--agent-blue-bg);
+  --color-agent-blue-fg: var(--agent-blue-fg);
+  --color-agent-violet-bg: var(--agent-violet-bg);
+  --color-agent-violet-fg: var(--agent-violet-fg);
+  --color-agent-teal-bg: var(--agent-teal-bg);
+  --color-agent-teal-fg: var(--agent-teal-fg);
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --font-serif: "Songti SC", "Noto Serif SC", "Source Han Serif SC", Georgia, serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  /* xs 只给 checkbox 这类小控件 */
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 9px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+
+  --shadow-focus: 0 0 0 3px var(--accent-ring);
+  --shadow-focus-err: 0 0 0 3px var(--err-bg);
+  --shadow-composer: 0 2px 10px rgb(80 60 30 / 0.07);
+  --shadow-pop: 0 12px 32px rgb(40 30 15 / 0.16);
+}
+
+/* 字阶（spec §4.2）。新代码只用这几档。 */
+@theme {
+  --text-micro: 11px;
+  --text-micro--line-height: 16px;
+  --text-caption: 12px;
+  --text-caption--line-height: 18px;
+  --text-ui: 13px;
+  --text-ui--line-height: 20px;
+  --text-body: 14px;
+  --text-body--line-height: 24px;
+  --text-heading: 15px;
+  --text-heading--line-height: 22px;
+  --text-title-sm: 18px;
+  --text-title-sm--line-height: 28px;
+  --text-title: 24px;
+  --text-title--line-height: 32px;
+  --text-display: 28px;
+  --text-display--line-height: 36px;
+}

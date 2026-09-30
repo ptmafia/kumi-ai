@@ -1,0 +1,130 @@
+/**
+ * 会话页的运行状态 hook：加载会话、订阅运行事件（SSE）、发送 / 插话 / 停止。
+ * SSE 读取与重试策略在 runEvents.ts（readRunEvents，不依赖 React，有单测）：断线最多重试 4 次
+ * （只统计连续失败）、间隔 800ms、带 after=<游标> 续传；连续失败用尽，或流意外结束（正常关闭却没等到
+ * run_finished）时，这里提示"重新连接"并重新拉取消息，但不自动重试，避免死循环。
+ * 每次订阅都带着当次的 epoch（对应 runState.ts 里 reset/sent 自增的代次），派发事件时原样带上，
+ * 交给 reducer 判断是否过期；订阅的依赖数组包含 epoch，所以"重新连接"（重新 load() 触发 reset）
+ * 即使 activeRun 没变也会重新以 after=0 订阅一次，回放期间的审批与流式文本才能被重建。
+ */
+import { useCallback, useEffect, useReducer, useRef } from "react";
+import { toast } from "sonner";
+import { api, post, workspaceId } from "@/api";
+import type { ChatMessage, Run, Session } from "../../../shared/types";
+import { readRunEvents, runEventEffect } from "./runEvents";
+import { initialLive, liveReducer, type RunEvent } from "./runState";
+
+export type SessionDetail = { session: Session; messages: ChatMessage[]; runs: Run[] };
+export type SendResult = { ok: true } | { ok: false; status?: number; message: string };
+const NETWORK_SEND_FAILED = "网络连接失败，消息没有发出";
+const LOST_MESSAGE = {
+  closed: "与运行的连接已断开，可以重新连接查看最新状态。",
+  retries: "事件连接中断，可以重新打开此会话恢复查看。",
+} as const;
+
+export function useRunStream(opts: { sessionId: string; onFinished: () => void; onArtifactCreated: () => void }) {
+  const { sessionId } = opts;
+  const [live, dispatch] = useReducer(liveReducer, initialLive([], null));
+  const cbs = useRef(opts);
+  cbs.current = opts;
+
+  /** 首次加载：以接口为准重置实时状态（activeRun 非空时会订阅事件，after=0 回放重建审批与流式文本）。 */
+  const load = useCallback(async (): Promise<SessionDetail> => {
+    const r = await api<SessionDetail>(`/sessions/${sessionId}`);
+    dispatch({ type: "reset", messages: r.messages, runId: r.session.activeRun || null });
+    return r;
+  }, [sessionId]);
+  /** 运行结束或断线后重新拉取：只替换消息，保留错误与提示。 */
+  const reload = useCallback(async (): Promise<SessionDetail> => {
+    const r = await api<SessionDetail>(`/sessions/${sessionId}`);
+    dispatch({ type: "messages", messages: r.messages });
+    return r;
+  }, [sessionId]);
+
+  const runId = live.runId;
+  const running = live.running;
+  const epoch = live.epoch;
+  useEffect(() => {
+    if (!runId || !running) return;
+    const controller = new AbortController();
+    const myEpoch = epoch;
+    /** 回放期间不重复触发一次性副作用：新鲜度规则见 runEventEffect（订阅开始前 5 秒以内才算新鲜，run_finished 一律触发）。 */
+    const since = Date.now();
+    const onEvent = (e: RunEvent) => {
+      dispatch({ type: "event", event: e, epoch: myEpoch });
+      const fx = runEventEffect(e, since);
+      // F5：回调本身抛出的异常不能被当成网络错误去重试连接（readRunEvents 另外也兜了一层）。
+      try {
+        if (fx?.type === "memorySaved") toast.success("已保存记忆：" + fx.name);
+        else if (fx?.type === "artifactCreated") cbs.current.onArtifactCreated();
+        else if (fx?.type === "finished") cbs.current.onFinished();
+      } catch (err) {
+        console.error(err);
+      }
+    };
+    void readRunEvents({
+      fetch: (url, init) => fetch(url, init),
+      runId,
+      headers: { "x-workspace-id": workspaceId },
+      signal: controller.signal,
+      onEvent,
+    }).then((r) => {
+      // 订阅已经过期（effect 清理过）就不再报断线
+      if (r.outcome !== "lost" || controller.signal.aborted) return;
+      dispatch({ type: "streamLost", message: LOST_MESSAGE[r.reason] });
+      void reload().catch(() => {});
+    });
+    return () => controller.abort();
+  }, [runId, running, epoch, reload]);
+
+  /**
+   * 失败时带回 HTTP status（网络错误没有 status）和错误文案：会话页据此决定要不要重新同步——
+   * 409（会话正在运行）或网络错误时，运行可能其实已经在服务端建好了。
+   */
+  const send = useCallback(
+    async (input: string): Promise<SendResult> => {
+      dispatch({ type: "sending", input });
+      try {
+        const r = await post<{ runId: string }>(`/sessions/${sessionId}/runs`, { input });
+        dispatch({ type: "sent", runId: r.runId, input });
+        return { ok: true };
+      } catch (e) {
+        const status = (e as { status?: number }).status;
+        // 没有 status 就是网络层失败（fetch 本身报错，浏览器给的是英文 "Failed to fetch"）
+        const message = status === undefined ? NETWORK_SEND_FAILED : (e as Error).message;
+        dispatch({ type: "sendFailed", input, message });
+        return { ok: false, status, message };
+      }
+    },
+    [sessionId],
+  );
+
+  const steer = useCallback(
+    async (input: string, mode: "steer" | "followUp") => {
+      if (!runId || !running) return false;
+      try {
+        await post(`/runs/${runId}/steer`, { input, mode });
+        toast.success(mode === "steer" ? "已插入本轮" : "已排队，本次任务收尾后执行");
+        return true;
+      } catch (e) {
+        toast.error((e as Error).message);
+        return false;
+      }
+    },
+    [runId, running],
+  );
+
+  const stop = useCallback(async () => {
+    if (!runId || !running) return;
+    try {
+      await post(`/runs/${runId}/cancel`);
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  }, [runId, running]);
+
+  /** 审批决策提交成功后立即移除卡片（旧版同样本地先移除，approval_decided 事件随后到达，两者幂等）。 */
+  const dismissApproval = useCallback((actionId: string) => dispatch({ type: "dismissApproval", actionId }), []);
+
+  return { live, load, reload, send, steer, stop, dismissApproval };
+}

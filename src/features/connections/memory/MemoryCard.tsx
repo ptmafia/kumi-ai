@@ -1,0 +1,91 @@
+import { useLayoutEffect, useRef, useState } from "react";
+import { Brain, Pencil, Trash2 } from "lucide-react";
+import { StatusPill } from "@/components/StatusPill";
+import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
+import { formatTime } from "@/lib/format";
+import { cn } from "@/lib/utils";
+
+/**
+ * 记忆卡片（spec §10.6）：卡片头的启用开关立即生效；正文超过 6 行时折叠，可以展开。
+ * 是否超过 6 行用渲染后的实际高度判断（先按 6 行截断，scrollHeight 比 clientHeight 高就说明被截掉了）。
+ * 查看者看不到开关和编辑、删除，改为显示"已启用 / 已停用"（spec §14.1 规则 1）。
+ */
+export function MemoryCard({
+  name,
+  content,
+  enabled,
+  scopeLabel,
+  sourceLabel,
+  updatedAt,
+  canEdit,
+  toggling,
+  onToggle,
+  onEdit,
+  onDelete,
+}: {
+  name: string;
+  content: string;
+  enabled: boolean;
+  scopeLabel: string;
+  sourceLabel: string;
+  updatedAt: number;
+  canEdit: boolean;
+  toggling: boolean;
+  onToggle: (enabled: boolean) => void;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  const body = useRef<HTMLParagraphElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+  useLayoutEffect(() => {
+    const el = body.current;
+    if (el && !expanded) setOverflows(el.scrollHeight > el.clientHeight + 1);
+  }, [content, expanded]);
+  return (
+    <article role="listitem" aria-label={name} className="flex flex-col gap-2 rounded-lg border border-border-soft bg-surface p-4">
+      <header className="flex items-center gap-2">
+        <Brain className="size-4 shrink-0 text-ink-3" aria-hidden />
+        <h3 className="m-0 min-w-0 flex-1 truncate text-ui font-semibold text-ink">{name}</h3>
+        {canEdit ? (
+          <Switch aria-label={`启用 ${name}`} checked={enabled} disabled={toggling} onCheckedChange={onToggle} />
+        ) : (
+          <StatusPill tone={enabled ? "ok" : "neutral"} icon={null}>
+            {enabled ? "已启用" : "已停用"}
+          </StatusPill>
+        )}
+      </header>
+      <p ref={body} className={cn("m-0 text-ui break-words whitespace-pre-wrap text-ink-2", !expanded && "line-clamp-6")}>
+        {content}
+      </p>
+      {(overflows || expanded) && (
+        <Button variant="link" size="sm" className="self-start" onClick={() => setExpanded((v) => !v)}>
+          {expanded ? "收起" : "展开全文"}
+        </Button>
+      )}
+      <div className="flex flex-wrap gap-1.5">
+        <StatusPill tone="neutral" icon={null}>
+          {scopeLabel}
+        </StatusPill>
+        <StatusPill tone="neutral" icon={null}>
+          {sourceLabel}
+        </StatusPill>
+      </div>
+      {/* mt-auto：网格把同一行卡片拉成等高，底栏贴底才对齐（Task 14 遗留 1） */}
+      <footer className="mt-auto flex items-center gap-1 border-t border-divider pt-2">
+        <span className="flex-1 text-caption text-ink-3">{formatTime(updatedAt)}</span>
+        {canEdit && (
+          <>
+            <Button size="icon-sm" variant="ghost" aria-label={`编辑 ${name}`} onClick={onEdit}>
+              <Pencil />
+            </Button>
+            <Button size="icon-sm" variant="ghost" aria-label={`删除 ${name}`} onClick={onDelete}>
+              <Trash2 />
+            </Button>
+          </>
+        )}
+      </footer>
+    </article>
+  );
+}

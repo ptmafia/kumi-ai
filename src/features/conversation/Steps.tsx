@@ -1,0 +1,108 @@
+import { useState } from "react";
+import { Check, ChevronRight, Minus, X } from "lucide-react";
+import { JsonView } from "@/components/JsonView";
+import { Spinner } from "@/components/ui/spinner";
+import { formatDuration } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import { summarizeSteps } from "./model";
+import type { Step, StepStatus } from "./types";
+
+const DOT = "inline-flex size-4 shrink-0 items-center justify-center rounded-full [&>svg]:size-2.5";
+const STATUS_TEXT: Record<StepStatus, string> = { running: "进行中", done: "完成", error: "失败", awaiting: "等待确认", stopped: "未完成" };
+
+function StatusDot({ status }: { status: StepStatus }) {
+  if (status === "running") return <Spinner label="进行中" className="size-4 shrink-0 text-ink-3" />;
+  const cls = {
+    done: "bg-ok-bg text-ok-fg",
+    error: "bg-err-bg text-err-fg",
+    awaiting: "bg-warn-bg text-warn-fg",
+    stopped: "bg-neutral-bg text-neutral-fg",
+  }[status];
+  return (
+    <span className={cn(DOT, cls)} role="img" aria-label={STATUS_TEXT[status]}>
+      {status === "done" ? <Check strokeWidth={3} /> : status === "error" ? <X strokeWidth={3} /> : status === "awaiting" ? <span className="text-micro font-bold">!</span> : <Minus strokeWidth={3} />}
+    </span>
+  );
+}
+
+const MONO = new Set(["mcp", "script"]);
+
+function StepRow({ step }: { step: Step }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <li className="flex flex-col">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="-ml-2 flex w-full min-w-0 items-center gap-2 rounded-sm px-2 py-1 text-left text-ui text-ink-2 outline-none transition-colors duration-120 hover:bg-hover focus-visible:shadow-focus"
+      >
+        <StatusDot status={step.status} />
+        <span className="shrink-0 text-caption text-ink-3">{step.kindLabel}</span>
+        <span className={cn("shrink-0 text-ink", MONO.has(step.kind) && "font-mono text-caption")}>{step.name}</span>
+        {step.argsSummary && <span className="min-w-0 truncate text-caption text-ink-3">{step.argsSummary}</span>}
+        {step.status === "awaiting" && <span className="shrink-0 text-caption text-warn-fg">等待你确认</span>}
+        <span className="ml-auto shrink-0 font-mono text-micro text-ink-4">{step.durationMs !== undefined ? formatDuration(step.durationMs) : ""}</span>
+        <ChevronRight className={cn("size-3.5 shrink-0 text-ink-4 transition-transform duration-120", open && "rotate-90")} />
+      </button>
+      {open && (
+        <div className="my-1 ml-6 flex flex-col gap-2">
+          <JsonView label="参数" value={step.args} />
+          {step.result !== undefined && <JsonView label={step.status === "error" ? "错误" : "结果"} value={step.result} />}
+        </div>
+      )}
+      {step.children.length > 0 && (
+        <ul className="my-0.5 ml-2 flex list-none flex-col border-l border-dashed border-border-strong p-0 pl-3">
+          {step.children.map((c) => (
+            <StepRow key={c.id} step={c} />
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+/** 同一轮里连续的工具调用（spec §7.3）：运行中自动展开；结束后折叠成一行摘要，点开能看每一步。 */
+export function StepGroup({ steps, live }: { steps: Step[]; live: boolean }) {
+  const active = live && steps.some((s) => s.status === "running" || s.status === "awaiting");
+  const [expanded, setExpanded] = useState<boolean | null>(null);
+  const open = expanded ?? active;
+  const sum = summarizeSteps(steps);
+  const stopped = steps.filter((s) => s.status === "stopped").length;
+
+  if (!open) {
+    const head = sum.failed || stopped ? `${sum.count} 个步骤` : `完成 ${sum.count} 个步骤`;
+    const tail = [
+      sum.names,
+      sum.durationMs !== null ? formatDuration(sum.durationMs) : "",
+      sum.failed ? `${sum.failed} 个失败` : "",
+      stopped ? `${stopped} 个未完成` : "",
+    ].filter(Boolean);
+    return (
+      <button
+        type="button"
+        aria-expanded={false}
+        onClick={() => setExpanded(true)}
+        className="-ml-1.5 inline-flex max-w-full items-center gap-2 self-start rounded-sm px-1.5 py-1 text-ui text-ink-3 outline-none transition-colors duration-120 hover:bg-hover hover:text-ink-2 focus-visible:shadow-focus"
+      >
+        <StatusDot status={sum.failed ? "error" : stopped ? "stopped" : "done"} />
+        <span className="truncate">{[head, ...tail].join(" · ")}</span>
+        <ChevronRight className="size-3.5 shrink-0" />
+      </button>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-1">
+      {!active && (
+        <button type="button" onClick={() => setExpanded(false)} className="self-start text-caption text-ink-3 hover:text-ink-2">
+          收起步骤
+        </button>
+      )}
+      <ul className="m-0 ml-2 flex list-none flex-col border-l border-border-strong p-0 pl-3.5">
+        {steps.map((s) => (
+          <StepRow key={s.id} step={s} />
+        ))}
+      </ul>
+    </div>
+  );
+}

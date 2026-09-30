@@ -1,0 +1,194 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import {
+  UPDATE_BODY_LIMIT,
+  assetAgentName,
+  assetUpdateBaseBytes,
+  assetCardMeta,
+  assetDescriptionUpdate,
+  assetSourceOptions,
+  assetSourceOptionsKey,
+  assetUpdateBlocked,
+  assetUpdateBody,
+  currentVersion,
+  filterAssets,
+  sourceSessionState,
+  thumbScale,
+  updateBytesWith,
+} from "../src/features/assets/model.ts";
+import { AssetHeader } from "../src/features/assets/AssetHeader.tsx";
+import { formatDay } from "../src/lib/format.ts";
+
+const agent = (id: string, name: string) => ({ id, kind: "agent", name, data: {}, workspaceId: "w", hasSecret: false, createdAt: 1, updatedAt: 1 }) as any;
+const asset = (id: string, data: any = {}, extra: any = {}) =>
+  ({
+    id,
+    kind: "artifact",
+    name: "落地页诊断报告",
+    workspaceId: "w",
+    hasSecret: false,
+    createdAt: 1,
+    updatedAt: new Date(2026, 8, 28, 19, 26).getTime(),
+    data: { format: "html", content: "<!doctype html><html><body>hi</body></html>", description: "", agentId: "a1", sessionId: "s1", ...data },
+    ...extra,
+  }) as any;
+const resources = [agent("a1", "落地页诊断助手"), agent("a2", "周报生成器")];
+
+test("formatDay：只到日期", () => {
+  assert.equal(formatDay(new Date(2026, 8, 28, 19, 26).getTime()), "9/28");
+});
+
+test("assetAgentName / assetCardMeta：来源 Agent 与日期；来源没有或已删除时写明（裁定 M3-8：列表不显示版本号）", () => {
+  assert.equal(assetCardMeta(asset("x"), resources), "落地页诊断助手 · 9/28");
+  assert.equal(assetAgentName(asset("x", { agentId: "gone" }), resources), "来源 Agent 已删除");
+  assert.equal(assetAgentName(asset("x", { agentId: "" }), resources), "没有来源 Agent");
+});
+
+test("assetSourceOptions / filterAssets：全部、按来源 Agent、没有来源的归一组（spec §11.1）", () => {
+  const list = [asset("x1"), asset("x2", { agentId: "a1" }), asset("x3", { agentId: "gone" }, { name: "孤儿" })];
+  assert.deepEqual(assetSourceOptions(list, resources), [
+    { value: "all", label: "全部", count: 3 },
+    { value: "agent:a1", label: "落地页诊断助手", count: 2 },
+    { value: "none", label: "没有来源 Agent", count: 1 },
+  ]);
+  assert.deepEqual(filterAssets(list, "none", "", resources).map((a) => a.id), ["x3"]);
+  assert.deepEqual(filterAssets(list, "agent:a1", "", resources).map((a) => a.id), ["x1", "x2"]);
+  assert.deepEqual(filterAssets(list, "all", "孤儿", resources).map((a) => a.id), ["x3"]);
+});
+
+test("assetSourceOptionsKey：内容一样时 key 相等，来源真的变了才变（终审 M6，写法照 memoryScopeOptionsKey）", () => {
+  const list = [asset("x1"), asset("x3", { agentId: "gone" })];
+  const a = assetSourceOptions(list, resources);
+  const b = assetSourceOptions(list, resources);
+  assert.notEqual(a, b, "每次渲染都是新数组");
+  assert.equal(assetSourceOptionsKey(a), assetSourceOptionsKey(b));
+  assert.notEqual(assetSourceOptionsKey(a), assetSourceOptionsKey(assetSourceOptions(list.slice(0, 1), resources)), "少了「没有来源 Agent」一组，key 跟着变");
+});
+
+test("sourceSessionState：在最近 300 个会话里 → 可打开；不在且不满 300 → 已删除；满 300 → 不确定，按可打开处理（裁定 M3-7）", () => {
+  const few = [{ id: "s1" }, { id: "s2" }];
+  assert.equal(sourceSessionState("", few), "none");
+  assert.equal(sourceSessionState("s1", few), "ok");
+  assert.equal(sourceSessionState("s9", few), "deleted");
+  const full = Array.from({ length: 300 }, (_, i) => ({ id: `s${i}` }));
+  assert.equal(sourceSessionState("old", full), "unknown");
+});
+
+test("assetUpdateBody：来源 Agent 已删除时 agentId 置空，否则服务端必然 404（裁定 M3-6）", () => {
+  assert.equal(assetUpdateBody(asset("x"), " 新描述 ", resources).data.agentId, "a1");
+  assert.equal(assetUpdateBody(asset("x"), " 新描述 ", resources).data.description, "新描述");
+  assert.equal(assetUpdateBody(asset("x", { agentId: "gone" }), "d", resources).data.agentId, "");
+  assert.equal(assetUpdateBody(asset("x"), "d", resources).name, "落地页诊断报告");
+});
+
+test("assetUpdateBlocked：请求体按 UTF-8 字节算，恰好 150000 可以改，多 1 字节就给出可见的原因（裁定 M3-5）", () => {
+  const base = asset("x", { content: "" });
+  const overhead = new TextEncoder().encode(JSON.stringify(assetUpdateBody(base, "", resources))).length;
+  const exact = asset("x", { content: "a".repeat(UPDATE_BODY_LIMIT - overhead) });
+  assert.equal(assetUpdateBlocked(exact, "", resources), null);
+  const over = asset("x", { content: "a".repeat(UPDATE_BODY_LIMIT - overhead + 1) });
+  assert.match(assetUpdateBlocked(over, "", resources)!, /^这份资产约 147 KB，超过服务端单次更新的上限（约 146 KB），描述暂时不能在这里修改。$/);
+  // 中文一个字 3 字节：5 万字的正文就超了
+  assert.notEqual(assetUpdateBlocked(asset("x", { content: "中".repeat(50000) }), "", resources), null);
+});
+
+test("assetDescriptionUpdate：改描述只换 description，正文取最新 GET 到的那一份；150KB 上限按最新正文重算（终审 M1）", () => {
+  // 页面上的快照还是旧正文；Agent 在这期间写入了新版本
+  const latest = asset("x", { content: "<p>Agent 刚写入的新版本</p>", description: "旧描述" });
+  const r = assetDescriptionUpdate(latest, " 新描述 ", resources);
+  assert.ok("body" in r);
+  assert.equal(r.body.data.content, "<p>Agent 刚写入的新版本</p>", "正文是最新的，不是快照里的旧正文");
+  assert.equal(r.body.data.description, "新描述");
+  // 快照时还能改，最新的正文已经超过上限：不发请求，给出原因
+  const grown = asset("x", { content: "a".repeat(UPDATE_BODY_LIMIT) });
+  const blocked = assetDescriptionUpdate(grown, "新描述", resources);
+  assert.ok("blocked" in blocked);
+  assert.match(blocked.blocked, /超过服务端单次更新的上限/);
+});
+
+test("updateBytesWith：基准字节数加上描述的转义字节数，与整份序列化的结果一致（含引号、反斜杠、换行、中文）", () => {
+  const a = asset("x", { content: "<p>正文</p>", description: "旧的" });
+  const base = assetUpdateBaseBytes(a, resources);
+  for (const d of ["", "新描述", ' 带"引号"与\\反斜杠\n换行 ', "emoji 🙂"]) {
+    const full = new TextEncoder().encode(JSON.stringify(assetUpdateBody(a, d, resources))).length;
+    assert.equal(updateBytesWith(base, d), full, JSON.stringify(d));
+  }
+});
+
+test("currentVersion：没有旧版本是 v1；否则是最大版本号 + 1", () => {
+  assert.equal(currentVersion([]), 1);
+  assert.equal(currentVersion([{ version: 3 }, { version: 2 }]), 4);
+});
+
+test("thumbScale：按 1280 宽等比缩小", () => {
+  assert.equal(thumbScale(320), 0.25);
+  assert.equal(thumbScale(0), 0);
+});
+
+const header = (over: any = {}) =>
+  renderToStaticMarkup(
+    h(AssetHeader, {
+      name: "落地页诊断报告",
+      meta: "落地页诊断助手 · v2 · 更新于 9/28 19:26",
+      description: "",
+      canEdit: true,
+      blockedFor: () => null,
+      editing: null,
+      onEdit() {},
+      onCancelEdit() {},
+      savingDescription: false,
+      onSaveDescription: async () => true,
+      session: "ok",
+      onOpenSession() {},
+      versionValue: "current",
+      versionOptions: [{ value: "current", label: "当前 · v2" }],
+      versionsLoading: false,
+      onVersion() {},
+      onBack() {},
+      onDownload() {},
+      onOpenWindow() {},
+      onDelete() {},
+      ...over,
+    }),
+  );
+
+test("AssetHeader（可编辑）：衬线名称、来自会话、版本选择、下载、新窗口、⋯；描述可以编辑", () => {
+  const html = header();
+  assert.match(html, /<h1 class="[^"]*font-serif[^"]*">落地页诊断报告<\/h1>/);
+  assert.match(html, />来自会话 ↗<\/button>/);
+  assert.match(html, /aria-label="查看版本"/);
+  assert.match(html, />下载<\/button>/);
+  assert.match(html, />新窗口<\/button>/);
+  assert.match(html, /aria-label="资产操作"/);
+  assert.match(html, />编辑描述<\/button>/);
+  assert.match(html, /没有描述/);
+});
+
+test("AssetHeader：资产太大时「编辑描述」禁用，原因用可见文字写出来；来源会话已删除时按钮禁用并写明", () => {
+  const big = header({ blockedFor: () => "这份资产约 300 KB，超过服务端单次更新的上限（约 146 KB），描述暂时不能在这里修改。", session: "ok" });
+  // 不跨按钮匹配：只认包着"编辑描述"的那一个 <button>
+  assert.match(big, /<button[^>]*disabled=""[^>]*>(?:(?!<\/button>).)*编辑描述<\/button><span[^>]*>这份资产约 300 KB/);
+  assert.doesNotMatch(header(), /<button[^>]*disabled=""[^>]*>(?:(?!<\/button>).)*编辑描述<\/button>/, "能改时不禁用");
+  const gone = header({ session: "deleted" });
+  assert.match(gone, /<button[^>]*disabled=""[^>]*>来自会话 ↗<\/button><span[^>]*>会话已删除<\/span>/);
+});
+
+test("AssetHeader：编辑描述时没有改动，「保存」禁用，原因用可见文字写出来（终审 M3，与各抽屉的底栏一致）", () => {
+  const submit = (html: string) => /<button[^>]*type="submit"[^>]*>/.exec(html)?.[0] ?? "";
+  const same = header({ description: "旧描述", editing: "旧描述" });
+  assert.match(submit(same), /disabled=""/);
+  assert.match(same, /<span[^>]*>没有需要保存的更改<\/span>/);
+  const changed = header({ description: "旧描述", editing: "新描述" });
+  assert.doesNotMatch(changed, /没有需要保存的更改/);
+  assert.ok(submit(changed) && !/disabled=""/.test(submit(changed)), "有改动时「保存」可以点");
+});
+
+test("AssetHeader（查看者）：没有编辑描述和 ⋯；没有来源会话时不显示「来自会话」", () => {
+  const html = header({ canEdit: false, session: "none", description: "演示用" });
+  assert.doesNotMatch(html, /编辑描述/);
+  assert.doesNotMatch(html, /资产操作/);
+  assert.doesNotMatch(html, /来自会话/);
+  assert.match(html, />演示用</);
+});

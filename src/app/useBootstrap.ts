@@ -1,0 +1,56 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api, setWorkspace, workspaceId } from "@/api";
+import type { Bootstrap } from "../../shared/types";
+import { createBootstrapLoader, type AppState } from "./bootstrapLoader";
+import { shouldPoll } from "./sessions";
+
+export type { AppState } from "./bootstrapLoader";
+
+const POLL_MS = 5000;
+
+/**
+ * bootstrapLoader 的 React 薄封装。加载与刷新的语义都在 bootstrapLoader.ts 里。
+ * - refresh()：前台刷新，写操作之后调用；`await refresh()` 返回时 data 一定已是最新；
+ * - 条件轮询：只有别的会话有运行时，才每 5 秒做一次后台刷新（spec §5.4），标签页在后台时跳过；
+ * - 窗口重新获得焦点时做一次后台刷新。
+ */
+export function useBootstrap(currentSessionId: string | null) {
+  const [state, setState] = useState<AppState>({ status: "loading" });
+  const loaderRef = useRef<ReturnType<typeof createBootstrapLoader> | null>(null);
+  if (!loaderRef.current)
+    loaderRef.current = createBootstrapLoader({
+      fetchBootstrap: () => api<Bootstrap>("/bootstrap"),
+      fetchAuthStatus: () => api<{ setupRequired: boolean; user: unknown }>("/auth/status"),
+      getWorkspaceId: () => workspaceId,
+      setWorkspace,
+      onState: setState,
+    });
+  const loader = loaderRef.current;
+
+  const init = useCallback(() => loader.init(), [loader]);
+  const refresh = useCallback(() => loader.refresh(), [loader]);
+
+  useEffect(() => {
+    void init();
+  }, [init]);
+
+  const polling = state.status === "ready" && shouldPoll(state.data.sessions, currentSessionId);
+  useEffect(() => {
+    if (!polling) return;
+    const t = setInterval(() => {
+      if (document.visibilityState === "hidden") return;
+      void loader.refresh({ background: true });
+    }, POLL_MS);
+    return () => clearInterval(t);
+  }, [polling, loader]);
+
+  const ready = state.status === "ready";
+  useEffect(() => {
+    if (!ready) return;
+    const onFocus = () => void loader.refresh({ background: true });
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [ready, loader]);
+
+  return { state, init, refresh };
+}

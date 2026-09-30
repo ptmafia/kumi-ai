@@ -1,0 +1,79 @@
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import { setupTestDb, teardownTestDb, seedWorkspace, insertRow, findRow } from "./helpers/db.ts";
+
+await setupTestDb("session-title");
+after(teardownTestDb);
+const { now, addResource } = await import("../server/store.ts");
+const { sanitizeTitle, applyTitle, maybeGenerateTitle } = await import("../server/studio/session-title.ts");
+const { defaultAgent } = await import("../shared/types.ts");
+
+const { ctx, workspaceId } = await seedWorkspace({ workspaceId: "ws_session_title", member: false });
+
+const liveAgent = await addResource(ctx, "agent", "真实助手", { ...defaultAgent, providerId: "provider_fake" });
+const demoAgent = await addResource(ctx, "agent", "演示助手", { ...defaultAgent, providerId: "demo" });
+
+let seq = 0;
+async function newSession(agentId: string, name: string) {
+  const id = `session_title_${++seq}`;
+  await insertRow("sessions", {
+    id, workspaceId, agentId, name, archived: false, activeRun: null,
+    createdAt: now(), updatedAt: now(), storagePath: null, activeBranch: null, lastPreview: null, needsResume: false,
+  });
+  return id;
+}
+const nameOf = async (id: string) => (await findRow<{ name: string }>("sessions", { id }))!.name;
+
+test("sanitizeTitle：去掉前缀、引号、句末标点，只取第一行，截到 16 字", () => {
+  assert.equal(sanitizeTitle("标题：落地页转化诊断。"), "落地页转化诊断");
+  assert.equal(sanitizeTitle("「Q3 投放复盘」\n第二行"), "Q3 投放复盘");
+  assert.equal(sanitizeTitle('"周报"'), "周报");
+  assert.equal(sanitizeTitle("一二三四五六七八九十一二三四五六七八"), "一二三四五六七八九十一二三四五六");
+  assert.equal(sanitizeTitle("   "), null);
+  assert.equal(sanitizeTitle(""), null);
+});
+
+test("applyTitle 只在名字仍是临时名时写入", async () => {
+  const id = await newSession(liveAgent.id, "临时名");
+  assert.equal(await applyTitle(ctx, id, "临时名", "新标题"), true);
+  assert.equal(await nameOf(id), "新标题");
+  assert.equal(await applyTitle(ctx, id, "临时名", "再改"), false);
+  assert.equal(await nameOf(id), "新标题");
+});
+
+test("maybeGenerateTitle：真实模型 Agent 生成的标题会写回", async () => {
+  const id = await newSession(liveAgent.id, "帮我诊断一下这周落地页的转化漏斗");
+  await maybeGenerateTitle(ctx, id, liveAgent.id, "帮我诊断一下这周落地页的转化漏斗", "帮我诊断一下这周落地页的转化漏斗", {
+    complete: async () => "落地页转化漏斗诊断",
+  });
+  assert.equal(await nameOf(id), "落地页转化漏斗诊断");
+});
+
+test("maybeGenerateTitle：用户已经改过名就不覆盖", async () => {
+  const id = await newSession(liveAgent.id, "用户自己起的名字");
+  await maybeGenerateTitle(ctx, id, liveAgent.id, "输入", "输入", { complete: async () => "模型标题" });
+  assert.equal(await nameOf(id), "用户自己起的名字");
+});
+
+test("maybeGenerateTitle：模型失败时保持原名，也不抛错", async () => {
+  const id = await newSession(liveAgent.id, "原名");
+  await maybeGenerateTitle(ctx, id, liveAgent.id, "输入", "原名", {
+    complete: async () => {
+      throw new Error("429");
+    },
+  });
+  assert.equal(await nameOf(id), "原名");
+});
+
+test("maybeGenerateTitle：演示模式不调用模型", async () => {
+  const id = await newSession(demoAgent.id, "原名");
+  let called = false;
+  await maybeGenerateTitle(ctx, id, demoAgent.id, "输入", "原名", {
+    complete: async () => {
+      called = true;
+      return "不该出现";
+    },
+  });
+  assert.equal(called, false);
+  assert.equal(await nameOf(id), "原名");
+});

@@ -16,6 +16,11 @@ export type Resource<T = any> = {
   createdAt: number;
   updatedAt: number;
 };
+/**
+ * GET /resources/:id/versions 的一项（server/store.ts 的 resourceVersions）：那次保存之前的配置，
+ * createdAt 是它被替换掉的时间（m2-facts §2.1）。连接抽屉的「历史」和资产详情的版本下拉都用它。
+ */
+export type ResourceVersion<T = any> = { id: string; version: number; name: string; data: T; createdAt: number; createdBy: string };
 export type AgentConfig = {
   description: string;
   prompt: string;
@@ -47,6 +52,8 @@ export type AgentConfig = {
     | "xhigh"
     | "max";
   temperature: number;
+  /** 首页显示的开场问题（spec §15.1），最多 4 条，每条 ≤120 字。老数据没有这个键，读取时写 `starters ?? []`。 */
+  starters: string[];
   status: "draft" | "ready";
 };
 export type SkillConfig = {
@@ -142,6 +149,7 @@ export const defaultAgent: AgentConfig = {
   subAgentIds: [],
   reasoningLevel: "off" as const,
   temperature: 0.3,
+  starters: [],
   status: "draft",
 };
 export type OpenRouterModel = {

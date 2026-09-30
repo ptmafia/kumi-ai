@@ -1,0 +1,87 @@
+import { useState, type ReactNode } from "react";
+import { Bot, FileCode, PanelLeftClose, Plug, Search, SquarePen } from "lucide-react";
+import type { Bootstrap } from "../../shared/types";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { BrandMark } from "./Brand";
+import { SearchDialog } from "./SearchDialog";
+import { SessionList } from "./SessionList";
+import { UserMenu } from "./UserMenu";
+import { WorkspaceMenu } from "./WorkspaceMenu";
+import { go } from "./useRoute";
+import type { Route } from "./routes";
+
+function NavItem({ active, onClick, icon, children, count }: { active: boolean; onClick: () => void; icon: ReactNode; children: ReactNode; count?: number }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-current={active ? "page" : undefined}
+      className={cn(
+        "relative flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-ui text-ink-2 outline-none transition-colors hover:bg-selected/60 hover:text-ink focus-visible:shadow-focus [&>svg]:size-4 [&>svg]:shrink-0",
+        active &&
+          "bg-selected font-medium text-ink hover:bg-selected before:absolute before:inset-y-2 before:-left-2.5 before:w-[3px] before:rounded-r-full before:bg-accent-ink",
+      )}
+    >
+      {icon}
+      <span className="min-w-0 flex-1 truncate">{children}</span>
+      {count !== undefined && <span className="text-micro text-ink-3">{count}</span>}
+    </button>
+  );
+}
+
+export function Sidebar({
+  data,
+  route,
+  refresh,
+  onCollapse,
+  onSignedOut,
+}: {
+  data: Bootstrap;
+  route: Route;
+  refresh: () => Promise<void>;
+  onCollapse: () => void;
+  onSignedOut: () => void;
+}) {
+  const [searching, setSearching] = useState(false);
+  const agentCount = data.resources.filter((r) => r.kind === "agent").length;
+  return (
+    <aside className="flex h-full w-[252px] shrink-0 flex-col gap-px bg-surface-2 px-2.5 pt-2.5 pb-2">
+      <div className="flex items-center gap-2 px-1.5 pt-1 pb-2.5">
+        <BrandMark />
+        <span className="font-serif text-heading font-semibold text-ink">Pi Studio</span>
+        <Button variant="ghost" size="icon-sm" aria-label="收起侧栏" className="ml-auto" onClick={onCollapse}>
+          <PanelLeftClose />
+        </Button>
+      </div>
+      <Button variant="secondary" className="mb-0.5 w-full justify-start gap-2 px-2.5" onClick={() => go({ name: "home" })}>
+        <SquarePen />
+        新对话
+      </Button>
+      <NavItem active={false} onClick={() => setSearching(true)} icon={<Search />}>
+        搜索
+      </NavItem>
+
+      <p className="m-0 px-2.5 pt-3 pb-1 text-micro text-ink-3">构建</p>
+      <NavItem active={route.name === "agents" || route.name === "agent"} onClick={() => go({ name: "agents" })} icon={<Bot />} count={agentCount}>
+        Agent
+      </NavItem>
+      <NavItem active={route.name === "connections"} onClick={() => go({ name: "connections", tab: "tools" })} icon={<Plug />}>
+        连接与能力
+      </NavItem>
+      <NavItem active={route.name === "assets" || route.name === "asset"} onClick={() => go({ name: "assets" })} icon={<FileCode />}>
+        资产库
+      </NavItem>
+
+      <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
+        <SessionList data={data} route={route} refresh={refresh} />
+      </div>
+
+      <div className="flex flex-col gap-px border-t border-border-strong pt-2">
+        <WorkspaceMenu data={data} refresh={refresh} />
+        <UserMenu user={data.user} onSignedOut={onSignedOut} />
+      </div>
+      <SearchDialog open={searching} onClose={() => setSearching(false)} data={data} />
+    </aside>
+  );
+}

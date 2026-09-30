@@ -1,0 +1,61 @@
+import { useEffect, useState } from "react";
+import { Download, ExternalLink, X } from "lucide-react";
+import { AssetFrame, downloadAsset, openAssetWindow } from "@/components/AssetFrame";
+import { Button } from "@/components/ui/button";
+import { Segmented } from "@/components/ui/segmented";
+
+export type OpenArtifact = { title: string; content: string };
+
+/** 资产分栏（spec §7.5）：右侧打开，对话区收窄但仍可滚动和输入。Esc 关闭。 */
+export function ArtifactSplit({ artifact, onClose, onSave }: { artifact: OpenArtifact; onClose: () => void; onSave?: () => void }) {
+  const [view, setView] = useState<"preview" | "code">("preview");
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      // Radix 弹层（保存弹窗、Pick 下拉、菜单）只 preventDefault()，不 stopPropagation()：
+      // 冒泡到这里时事件已经被它们标记为"已处理"。不检查这个会导致一次 Esc 同时关掉弹层和分栏。
+      if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing) onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <aside aria-label={`资产：${artifact.title}`} className="flex h-full min-w-0 flex-col border-l border-border-soft bg-surface">
+      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-divider px-3">
+        <h2 className="m-0 min-w-0 truncate text-ui font-semibold text-ink">{artifact.title}</h2>
+        <Segmented
+          aria-label="查看方式"
+          value={view}
+          onChange={setView}
+          options={[
+            { value: "preview", label: "预览" },
+            { value: "code", label: "代码" },
+          ]}
+        />
+        <span className="ml-auto" />
+        <Button variant="ghost" size="sm" onClick={() => downloadAsset(artifact.title, artifact.content)}>
+          <Download />
+          下载
+        </Button>
+        <Button variant="ghost" size="sm" onClick={() => openAssetWindow(artifact.title, artifact.content)}>
+          <ExternalLink />
+          新窗口
+        </Button>
+        {onSave && (
+          <Button size="sm" onClick={onSave}>
+            保存到资产库
+          </Button>
+        )}
+        <Button variant="ghost" size="icon-sm" aria-label="关闭资产" onClick={onClose}>
+          <X />
+        </Button>
+      </header>
+      <div className="min-h-0 flex-1">
+        {view === "preview" ? (
+          <AssetFrame title={artifact.title} content={artifact.content} />
+        ) : (
+          <pre className="m-0 size-full overflow-auto bg-surface-2 p-4 font-mono text-caption break-all whitespace-pre-wrap text-ink-2">{artifact.content}</pre>
+        )}
+      </div>
+    </aside>
+  );
+}

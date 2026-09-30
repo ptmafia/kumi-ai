@@ -1,0 +1,116 @@
+import { useState, type DragEvent } from "react";
+import { Upload } from "lucide-react";
+import { toast } from "sonner";
+import { post } from "@/api";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Spinner } from "@/components/ui/spinner";
+import { formatKB } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import { UPLOAD_LIMITS, bytesToBase64, checkSkillFile } from "./skills";
+
+/**
+ * 上传技能（spec §10.3：一次性动作，用居中弹窗，支持拖放）。前端先查扩展名与 4 MB；按块转 base64 后 POST /skills。
+ * 服务端的其余限制在选择文件前就列出来；同名技能服务端返回 409，提示原样显示（spec §17 第 10 条）。
+ * 没有 <form>：文件选择走 input[type=file]，导入靠「导入技能」按钮，Enter 不会隐式提交——`busy` 挡重入，
+ * `!file || !!problem` 挡无效或未选择，`onOpenChange` 里 `busy` 挡住忙碌中关闭。
+ */
+export function SkillUploadDialog({ open, onClose, onUploaded }: { open: boolean; onClose: () => void; onUploaded: () => Promise<void> }) {
+  const [file, setFile] = useState<File | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [over, setOver] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const pick = (f: File | null | undefined) => {
+    setFile(f ?? null);
+    setProblem(f ? checkSkillFile(f) : null);
+  };
+  const reset = () => {
+    setFile(null);
+    setProblem(null);
+    setOver(false);
+  };
+  const onDrop = (e: DragEvent) => {
+    e.preventDefault();
+    setOver(false);
+    pick(e.dataTransfer.files?.[0]);
+  };
+  const submit = async () => {
+    if (busy || !file || problem) return;
+    setBusy(true);
+    try {
+      const base64 = bytesToBase64(new Uint8Array(await file.arrayBuffer()));
+      await post("/skills", { filename: file.name, base64 });
+      await onUploaded();
+      toast.success("技能已导入，可以绑定给 Agent");
+      reset();
+      onClose();
+    } catch (e) {
+      toast.error(`导入技能失败：${(e as Error).message}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(v) => {
+        if (v || busy) return;
+        reset();
+        onClose();
+      }}
+    >
+      <DialogContent className="w-[min(560px,calc(100vw-32px))]">
+        <DialogHeader>
+          <DialogTitle>上传 Agent Skill</DialogTitle>
+          <DialogDescription>每次上传一个技能，支持 .md 或 .zip 文件。</DialogDescription>
+        </DialogHeader>
+        <label
+          onDragOver={(e) => {
+            e.preventDefault();
+            setOver(true);
+          }}
+          onDragLeave={() => setOver(false)}
+          onDrop={onDrop}
+          className={cn(
+            "flex cursor-pointer flex-col items-center gap-1.5 rounded-lg border border-dashed px-4 py-6 text-center transition-colors duration-120",
+            over ? "border-ink bg-selected" : "border-border-strong bg-surface-2 hover:bg-hover",
+          )}
+        >
+          <Upload className="size-6 text-ink-3" aria-hidden />
+          <span className="text-ui font-medium text-ink">{file ? file.name : "把文件拖到这里，或点击选择"}</span>
+          <span className="text-caption text-ink-3">{file ? formatKB(file.size) : "SKILL.md 或 ZIP · 最大 4 MB"}</span>
+          <input type="file" accept=".md,.zip" aria-label="上传技能文件" className="sr-only" onChange={(e) => pick(e.target.files?.[0])} />
+        </label>
+        {problem && (
+          <p role="alert" className="m-0 text-ui text-err-fg">
+            {problem}
+          </p>
+        )}
+        <ul className="m-0 flex list-disc flex-col gap-1 pl-5 text-caption text-ink-3">
+          {UPLOAD_LIMITS.map((l) => (
+            <li key={l}>{l}</li>
+          ))}
+        </ul>
+        <p className="m-0 text-caption text-ink-3">技能不能自行授予工具权限，脚本不会直接在宿主机执行。</p>
+        <DialogFooter>
+          <Button
+            variant="secondary"
+            disabled={busy}
+            onClick={() => {
+              reset();
+              onClose();
+            }}
+          >
+            取消
+          </Button>
+          <Button disabled={busy || !file || !!problem} onClick={() => void submit()}>
+            {busy && <Spinner label="导入中" className="size-3.5" />}
+            导入技能
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

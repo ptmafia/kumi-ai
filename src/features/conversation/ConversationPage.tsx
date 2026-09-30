@@ -1,0 +1,125 @@
+import { useCallback, useState } from "react";
+import { ArrowDown, CircleAlert, MessageSquareOff, MoreHorizontal } from "lucide-react";
+import type { Bootstrap } from "../../../shared/types";
+import { EmptyState } from "@/components/EmptyState";
+import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Skeleton } from "@/components/ui/skeleton";
+import { SessionActionItems, useSessionActions } from "@/app/sessionActions";
+import { go } from "@/app/useRoute";
+import { ApprovalBanner } from "./ApprovalBanner";
+import { ArtifactSplit, type OpenArtifact } from "./ArtifactSplit";
+import { Composer } from "./Composer";
+import { ConversationHeader } from "./ConversationHeader";
+import { SaveArtifactDialog } from "./SaveArtifactDialog";
+import { Transcript } from "./Transcript";
+import { useApprovalInView } from "./useApprovalInView";
+import { useConversation } from "./useConversation";
+import { useStickToBottom } from "./useStickToBottom";
+
+/** 会话页（spec §7）：编排在 useConversation，内容区在 Transcript；这里只管页面布局、⋯ 菜单与资产分栏。 */
+export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap; sessionId: string; refresh: () => Promise<void> }) {
+  const c = useConversation({ sessionId, data, refresh });
+  const [open, setOpen] = useState<OpenArtifact | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
+  const actions = useSessionActions({ data, refresh, currentSessionId: sessionId });
+  // M9：稳定引用，资产分栏的 Esc 监听不随每个流式 token 重新注册
+  const closeArtifact = useCallback(() => setOpen(null), []);
+  const { atBottom, scrollToBottom } = useStickToBottom(scrollEl);
+  const approvalInView = useApprovalInView(scrollEl, c.live.approvals.map((a) => a.actionId).join());
+
+  if (c.status === "notFound")
+    return (
+      <div className="flex min-h-0 flex-1 items-center justify-center">
+        <EmptyState
+          icon={MessageSquareOff}
+          title="会话不存在"
+          description="它可能已被删除。"
+          action={<Button onClick={() => go({ name: "home" })}>返回首页</Button>}
+        />
+      </div>
+    );
+  // I2：404 以外的加载错误原地显示，带重试（spec §14.2）
+  if (c.status === "error")
+    return (
+      <div className="flex min-h-0 flex-1 items-center justify-center">
+        <EmptyState icon={CircleAlert} title="会话加载失败" description={c.loadError} action={<Button onClick={c.retryLoad}>重试</Button>} />
+      </div>
+    );
+  if (!c.detail || !c.session)
+    return (
+      <div className="mx-auto flex w-full max-w-[720px] flex-col gap-4 px-6 py-10">
+        <Skeleton className="ml-auto h-9 w-2/5" />
+        <Skeleton className="h-4 w-1/3" />
+        <Skeleton className="h-20 w-full" />
+      </div>
+    );
+
+  const { session, live, canEdit } = c;
+  return (
+    <div className="flex min-h-0 flex-1">
+      <section className="flex min-w-0 flex-1 flex-col">
+        <ConversationHeader
+          title={c.title}
+          session={session}
+          agent={c.agent}
+          data={data}
+          runs={c.detail.runs}
+          canEdit={canEdit}
+          onRename={c.rename}
+          menu={
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon-sm" aria-label="会话操作">
+                  <MoreHorizontal />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-44">
+                <SessionActionItems
+                  session={{ ...session, activeRun: live.running ? live.runId : null }}
+                  role={data.workspace.role}
+                  exclude={["rename"]}
+                  onAction={(a) => actions.run(a, session)}
+                />
+              </DropdownMenuContent>
+            </DropdownMenu>
+          }
+        />
+        <div ref={setScrollEl} className="relative min-h-0 flex-1 overflow-y-auto">
+          <Transcript variant="page" {...c.transcript} activeArtifact={open?.content} onOpenArtifact={setOpen} />
+        </div>
+        <div className="relative shrink-0 px-6 pb-4">
+          {!atBottom && (
+            <Button variant="secondary" size="sm" className="absolute -top-10 left-1/2 -translate-x-1/2" onClick={scrollToBottom}>
+              <ArrowDown />
+              回到最新
+            </Button>
+          )}
+          <div className="mx-auto w-full max-w-[720px]">
+            {/* 查看者处理不了审批，不提示"等你确认" */}
+            {canEdit && live.approvals.length > 0 && !approvalInView && <ApprovalBanner count={live.approvals.length} scrollRoot={scrollEl} />}
+            <Composer {...c.composer} onUnarchive={canEdit ? () => actions.run("unarchive", session) : undefined} />
+          </div>
+        </div>
+      </section>
+      {open && (
+        <div className="w-[56%] max-w-[960px] shrink-0">
+          <ArtifactSplit artifact={open} onClose={closeArtifact} onSave={canEdit ? () => setSaving(true) : undefined} />
+        </div>
+      )}
+      {open && (
+        <SaveArtifactDialog
+          open={saving}
+          onClose={() => setSaving(false)}
+          artifact={open}
+          sessionArtifacts={c.transcript.artifacts.sessionArtifacts}
+          agentId={session.agentId}
+          sessionId={sessionId}
+          onSaved={refresh}
+        />
+      )}
+      {actions.dialogs}
+    </div>
+  );
+}

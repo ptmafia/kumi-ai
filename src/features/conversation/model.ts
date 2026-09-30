@@ -1,0 +1,351 @@
+/**
+ * 把消息列表与实时运行状态归并成"轮"（spec §7.3）。纯函数，便于测试。
+ * 一轮 = 一条用户消息 + 它之后、下一条用户消息之前的所有回复与工具结果。
+ * 连续的工具调用合成一个 steps 项；文本回复是 text 项；待审批、提示、错误都挂在最后一轮。
+ *
+ * 耗时（fix F3）：工具按顺序执行，同一条 assistant 消息里的第 i 个工具调用，耗时起点是第
+ * i-1 个调用的结果时间戳（第 0 个用这条消息自己的时间戳），避免耗时层层累加。
+ * 子 Agent 归属（fix F1）：转发来的子步骤按"名称前缀匹配 + 时间区间包含 startedAt"挂到对应的
+ * call_agent 顶层步骤下（区间取自 tools 里该步骤自己的实时条目，未结束视为 finishedAt=+∞；
+ * 找不到就退回历史消息里的时间戳）。避免同一轮里两次调用同一个子 Agent 时，转发来的子步骤全部
+ * 挂到最后一次调用下。找不到区间匹配的步骤时，退回"名称匹配的最后一个"；完全匹配不到顶层步骤
+ * （孙 Agent 转发）时丢弃。
+ */
+import type { ChatMessage } from "../../../shared/types";
+import type { Labeler } from "./labels";
+import { splitForwardedName } from "./labels";
+import type { ErrorKind, LiveNotice, LiveTool, PendingApproval, Step, Turn, TurnItem } from "./types";
+
+export type BuildInput = {
+  messages: ChatMessage[];
+  running: boolean;
+  partial: string;
+  tools: Record<string, LiveTool>;
+  approvals: PendingApproval[];
+  notices: LiveNotice[];
+  error: string | null;
+  errorKind?: ErrorKind | null;
+  label: Labeler;
+  /** 发送下一条消息后、后端确认（新一轮消息真正落到 messages 里）之前，先临时显示这一轮（fix F9）。 */
+  pendingUser?: string | null;
+  /**
+   * 最后一次已结束的运行（I5，由 lastSettledRun 选出）：它的失败或停止原因只在 runs 表里，
+   * 重新打开会话后没有任何事件会再带来它。failed + error → 补一个 kind:run 的错误项；
+   * cancelled + error（达到运行时间上限、用户停止）→ 补一条提示。
+   */
+  lastRun?: { status: string; error?: string | null };
+};
+
+const SKIP_ARG_KEYS = new Set(["content", "draftId", "more"]);
+/** harness 中止运行时补写的 toolResult 文本（fix F6）：这类"失败"其实是被取消，不算 error。 */
+const CANCELLED_TEXT = "Tool execution was cancelled before completion.";
+
+function short(v: unknown, max = 40): string {
+  const s = typeof v === "string" ? v : JSON.stringify(v);
+  return s.length > max ? s.slice(0, max - 1) + "…" : s;
+}
+
+export function argsSummary(toolName: string, args: Record<string, unknown>): string {
+  if (toolName === "call_agent" && typeof args?.input === "string") return `“${short(args.input)}”`;
+  return Object.entries(args ?? {})
+    .filter(([k]) => !SKIP_ARG_KEYS.has(k))
+    .slice(0, 2)
+    .map(([k, v]) => `${k}: ${short(v)}`)
+    .join(", ");
+}
+
+function blocks(m: ChatMessage): any[] {
+  const c = m.data?.content;
+  return Array.isArray(c) ? c : typeof c === "string" ? [{ type: "text", text: c }] : [];
+}
+
+/** 内容块里的文本：只取 text 块，用空行拼起来再 trim。历史消息与实时工具结果共用这一条规则（M8）。 */
+function blocksText(content: unknown[]): string {
+  return content
+    .filter((b: any) => b && b.type === "text")
+    .map((b: any) => b.text as string)
+    .join("\n\n")
+    .trim();
+}
+
+const textOf = (m: ChatMessage): string => blocksText(blocks(m));
+
+/**
+ * 实时 tool_finished.result 形如 `{ content: [{type:"text", text}], details }`（fix F5）：
+ * 按 content 提取文本（与历史 toolResult 同一条规则）；本身是字符串就原样用；其余情况才整体 JSON 化。
+ * undefined/null 时返回 undefined（不要写成 '""'，会被当成"有结果但是空字符串"）。
+ */
+function liveResultText(result: unknown): string | undefined {
+  if (result === undefined || result === null) return undefined;
+  if (typeof result === "string") return result;
+  const content = (result as { content?: unknown }).content;
+  return Array.isArray(content) ? blocksText(content) : JSON.stringify(result);
+}
+
+function parseArtifactId(resultText: string): string | undefined {
+  try {
+    const v = JSON.parse(resultText);
+    return v && v.created === true && typeof v.id === "string" ? v.id : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function sameArgs(a: unknown, b: unknown) {
+  try {
+    return JSON.stringify(a ?? {}) === JSON.stringify(b ?? {});
+  } catch {
+    return false;
+  }
+}
+
+function makeStep(id: string, toolName: string, args: Record<string, unknown>, label: Labeler): Step {
+  const info = label(toolName, args);
+  return { id, ...info, toolName, args, argsSummary: argsSummary(toolName, args), status: "running", children: [] };
+}
+
+type StepMeta = { step: Step; msgId: string; index: number; startedAt: number };
+
+/** call_agent 顶层步骤自己的时间区间：优先用 tools 里的实时条目，没有就退回历史消息时间戳。 */
+function stepInterval(
+  step: Step,
+  tools: Record<string, LiveTool>,
+  stepById: Map<string, StepMeta>,
+  resultTsByStep: Map<string, number>,
+): { start: number; end: number } {
+  const live = tools[step.id];
+  if (live) return { start: live.startedAt, end: live.finishedAt ?? Infinity };
+  const meta = stepById.get(step.id);
+  return { start: meta?.startedAt ?? 0, end: resultTsByStep.get(step.id) ?? Infinity };
+}
+
+export function buildTurns(input: BuildInput): Turn[] {
+  const { messages, running, partial, tools, approvals, notices, error, errorKind, label, pendingUser, lastRun } = input;
+  const turns: Turn[] = [];
+  const stepById = new Map<string, StepMeta>();
+  /** 同一条 assistant 消息里，各 toolCall 的 id 按出现顺序排列（fix F3 算耗时用）。 */
+  const callIdsByMsg = new Map<string, string[]>();
+  /** 每个 step 的结果到达时间（fix F3 给后一个 step 当起点用）。 */
+  const resultTsByStep = new Map<string, number>();
+  let n = 0;
+  const nextId = (p: string) => `${p}-${++n}`;
+  const current = (): Turn => {
+    if (!turns.length) turns.push({ id: nextId("turn"), user: null, items: [], running: false });
+    return turns[turns.length - 1];
+  };
+  const pushStep = (t: Turn, step: Step) => {
+    const last = t.items[t.items.length - 1];
+    if (last?.type === "steps") last.steps.push(step);
+    else t.items.push({ type: "steps", id: nextId("steps"), steps: [step] });
+  };
+
+  for (const m of messages) {
+    if (m.role === "user") {
+      turns.push({ id: m.id, user: { id: m.id, text: m.content || textOf(m), createdAt: m.createdAt }, items: [], running: false });
+      continue;
+    }
+    const t = current();
+    if (m.role === "assistant") {
+      const ts = (m.data?.timestamp as number) ?? m.createdAt;
+      const msgBlocks = blocks(m);
+      // fix F8：这条消息的 tokens 挂在它产出的最后一个文本项上，不管这段文本在 toolCall 前面还是后面。
+      let lastTextIdx = -1;
+      for (let i = 0; i < msgBlocks.length; i++) if (msgBlocks[i].type === "text") lastTextIdx = i;
+      const tokens = m.data?.usage?.totalTokens;
+      let text = "";
+      let lastTextBlockSeen = -1;
+      for (let i = 0; i < msgBlocks.length; i++) {
+        const b = msgBlocks[i];
+        if (b.type === "text") {
+          text += (text ? "\n\n" : "") + b.text;
+          lastTextBlockSeen = i;
+        } else if (b.type === "toolCall") {
+          if (text.trim()) {
+            const isLastText = lastTextBlockSeen === lastTextIdx;
+            t.items.push({
+              type: "text",
+              id: `${m.id}-t${t.items.length}`,
+              markdown: text.trim(),
+              streaming: false,
+              ...(isLastText && tokens ? { tokens } : {}),
+              createdAt: ts,
+            });
+            text = "";
+          }
+          const step = makeStep(b.id, b.name, b.arguments ?? {}, label);
+          const index = (callIdsByMsg.get(m.id) ?? []).length;
+          stepById.set(b.id, { step, msgId: m.id, index, startedAt: ts });
+          const arr = callIdsByMsg.get(m.id) ?? [];
+          arr.push(b.id);
+          callIdsByMsg.set(m.id, arr);
+          pushStep(t, step);
+        }
+      }
+      if (text.trim()) {
+        t.items.push({ type: "text", id: m.id, markdown: text.trim(), streaming: false, ...(tokens ? { tokens } : {}), createdAt: ts });
+      }
+      if (m.data?.stopReason === "error" && m.data?.errorMessage)
+        t.items.push({ type: "error", id: `${m.id}-err`, message: String(m.data.errorMessage) });
+    } else if (m.role === "toolResult") {
+      const callId = m.data?.toolCallId;
+      const meta = stepById.get(callId);
+      if (!meta) continue;
+      const resultText = textOf(m);
+      meta.step.result = resultText;
+      const ts = (m.data?.timestamp as number) ?? m.createdAt;
+      resultTsByStep.set(callId, ts);
+      // fix F3：起点是同一条消息里前一个调用的结果时间；没有前一个，或前一个还没结果，就退回消息自己的时间戳。
+      const siblingIds = callIdsByMsg.get(meta.msgId) ?? [];
+      const prevId = meta.index > 0 ? siblingIds[meta.index - 1] : undefined;
+      const start = prevId !== undefined ? (resultTsByStep.get(prevId) ?? meta.startedAt) : meta.startedAt;
+      meta.step.durationMs = Math.max(0, ts - start);
+      // fix F6：运行中止时补写的取消文本不算失败，标记为 stopped；被拒绝的审批仍然是 error。
+      const isError = Boolean(m.data?.isError);
+      meta.step.status = isError && resultText.includes(CANCELLED_TEXT) ? "stopped" : isError ? "error" : "done";
+      if (meta.step.toolName === "create_artifact" && !isError) meta.step.artifactId = parseArtifactId(resultText);
+    }
+  }
+
+  // fix F9：已经发出下一条消息、后端还没确认时，先追加一轮 pending 用户消息；后面所有"最后一轮"相关的
+  // 逻辑（运行中标记、awaiting、流式文本、提示、错误）都落在这一轮上，上一轮不再被当成运行中。
+  if (pendingUser) {
+    turns.push({ id: "pending-user", user: { id: "pending-user", text: pendingUser, createdAt: Date.now() }, items: [], running: false });
+  }
+
+  // 实时状态合并（只影响最后一轮）
+  const lastTurn = turns[turns.length - 1];
+  const subagentSteps = (): Step[] =>
+    lastTurn ? lastTurn.items.flatMap((i) => (i.type === "steps" ? i.steps : [])).filter((s) => s.kind === "subagent") : [];
+
+  for (const tool of Object.values(tools)) {
+    const meta = stepById.get(tool.callId);
+    if (meta) {
+      if (meta.step.result === undefined && tool.status !== "running") {
+        meta.step.status = tool.status;
+        meta.step.result = liveResultText(tool.result);
+        if (tool.finishedAt) meta.step.durationMs = tool.finishedAt - meta.startedAt;
+      }
+      continue;
+    }
+    if (!lastTurn) continue;
+    // fix F1：名称匹配规则改成前缀匹配（forwardedName.startsWith(step.name + " · ")），
+    // 这样 Agent 名字本身含 " · " 时也能正确识别；候选里按时间区间选归属，找不到就退回最后一个。
+    const candidates = subagentSteps().filter((s) => tool.name.startsWith(s.name + " · "));
+    if (!candidates.length) continue;
+    const within = candidates.find((s) => {
+      const iv = stepInterval(s, tools, stepById, resultTsByStep);
+      return tool.startedAt >= iv.start && tool.startedAt <= iv.end;
+    });
+    const parent = within ?? candidates[candidates.length - 1];
+    const childName = tool.name.slice(parent.name.length + 3);
+    const args = (tool.args ?? {}) as Record<string, unknown>;
+    parent.children.push({
+      id: tool.callId,
+      kind: childName.includes(" / ") ? "mcp" : "tool",
+      kindLabel: childName.includes(" / ") ? "MCP" : "工具",
+      name: childName,
+      toolName: childName,
+      args,
+      argsSummary: argsSummary("", args),
+      status: tool.status,
+      durationMs: tool.finishedAt ? tool.finishedAt - tool.startedAt : undefined,
+      result: liveResultText(tool.result),
+      children: [],
+    });
+  }
+
+  // 没有结果的步骤：运行中、且在最后一轮里 → running；否则 → stopped。
+  for (const t of turns) {
+    const live = running && t === lastTurn;
+    for (const item of t.items) {
+      if (item.type !== "steps") continue;
+      for (const s of item.steps) {
+        if (s.result !== undefined || s.status === "done" || s.status === "error") continue;
+        s.status = live ? "running" : "stopped";
+      }
+    }
+  }
+
+  // fix F2：待审批项按顺序找目标步骤（只在运行中的最后一轮里做），找到一个就停：
+  // 1. toolName 与参数都完全一致；2. 找不到就退回 toolName 一致的第一个（后端规范化过参数）；
+  // 3. 都找不到，且能从审批名里拆出子 Agent 前缀，就挂到匹配的最后一个 subagent 步骤上。
+  if (running && lastTurn) {
+    const unresolved = () =>
+      lastTurn.items.flatMap((i) => (i.type === "steps" ? i.steps : [])).filter((s) => s.status === "running");
+    for (const a of approvals) {
+      const byTool = a.tool ? unresolved().filter((s) => s.toolName === a.tool) : [];
+      let target: Step | undefined = byTool.find((s) => sameArgs(a.args, s.args)) ?? byTool[0];
+      if (!target) {
+        const fwd = splitForwardedName(a.name);
+        if (fwd) {
+          const subCandidates = unresolved().filter((s) => s.kind === "subagent" && a.name.startsWith(s.name + " · "));
+          target = subCandidates.at(-1);
+        }
+      }
+      if (target) target.status = "awaiting";
+    }
+  }
+
+  // I5：运行中、或者已经发出下一条（pending 轮）时，最后一轮不是这次运行的，不补
+  const settled = !running && !pendingUser ? lastRun : undefined;
+  // cancelled：超时或用户停止；interrupted：服务重启时把在途运行标成这个状态（server/index.ts）
+  const runNotice = (settled?.status === "cancelled" || settled?.status === "interrupted") && settled.error ? settled.error : null;
+  const runError = settled?.status === "failed" && settled.error ? settled.error : null;
+
+  if (approvals.length || partial || notices.length || error || runNotice || runError) {
+    const t = current();
+    if (approvals.length) {
+      const lastSteps = t.items.map((i) => i.type).lastIndexOf("steps");
+      const item: TurnItem = { type: "approvals", id: nextId("approvals"), approvals };
+      if (lastSteps >= 0) t.items.splice(lastSteps + 1, 0, item);
+      else t.items.push(item);
+    }
+    for (const nt of notices) t.items.push({ type: "notice", id: nt.id, tone: nt.tone, text: nt.text });
+    // 实时 run_finished 已经加过同一条提示（runState 的 cancelled 分支）时不重复
+    if (runNotice && !t.items.some((i) => i.type === "notice" && i.text === runNotice))
+      t.items.push({ type: "notice", id: "last-run-notice", tone: "info", text: runNotice });
+    if (partial) t.items.push({ type: "text", id: "partial", markdown: partial, streaming: true, createdAt: Date.now() });
+    if (error) {
+      // fix F7：这一轮已经有一条 message 完全相同的 error 项（多半来自 assistant 消息的
+      // stopReason:"error"）就不再追加实时错误，避免同一个错误显示两遍。
+      const dup = t.items.some((i) => i.type === "error" && i.message === error);
+      if (!dup) t.items.push({ type: "error", id: nextId("error"), message: error, ...(errorKind ? { kind: errorKind } : {}) });
+    }
+    // 最后一轮已经有错误项（assistant 的 stopReason:error，或者刚才的实时错误）时不补
+    if (runError && !t.items.some((i) => i.type === "error")) t.items.push({ type: "error", id: "last-run-error", message: runError, kind: "run" });
+  }
+  if (running) current().running = true;
+  return turns;
+}
+
+/**
+ * buildTurns 的 lastRun 输入（I5）：最后一次运行已经结束（不在 running / awaiting_approval），
+ * 并且就是页面当前这一代的运行（liveRunId 为空——刚加载的页面——或者与它相同）时才返回。
+ * 页面上刚结束的新运行还没重新拉取到 runs 时，runs 里最后一条还是上一次的：不能把它的结果挂到新一轮上。
+ */
+export function lastSettledRun<R extends { id: string; status: string }>(runs: R[], liveRunId: string | null): R | undefined {
+  const last = runs.at(-1);
+  if (!last || last.status === "running" || last.status === "awaiting_approval") return undefined;
+  return liveRunId === null || liveRunId === last.id ? last : undefined;
+}
+
+export function summarizeSteps(steps: Step[]) {
+  const durations = steps.map((s) => s.durationMs).filter((d): d is number => typeof d === "number");
+  return {
+    count: steps.length,
+    names: steps
+      .slice(0, 2)
+      .map((s) => `${s.kindLabel} ${s.name}`)
+      .join("、"),
+    durationMs: durations.length ? durations.reduce((a, b) => a + b, 0) : null,
+    failed: steps.filter((s) => s.status === "error").length,
+  };
+}
+
+export function stepArtifactIds(turns: Turn[]): Set<string> {
+  const ids = new Set<string>();
+  for (const t of turns)
+    for (const i of t.items)
+      if (i.type === "steps") for (const s of i.steps) if (s.artifactId) ids.add(s.artifactId);
+  return ids;
+}

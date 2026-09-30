@@ -1,0 +1,71 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { agentModelLabel, agentCapabilities, isDemoAgent } from "../src/app/agentInfo.ts";
+import { sessionStats, sessionTitle } from "../src/features/conversation/stats.ts";
+import { resyncOutcome } from "../src/features/conversation/resync.ts";
+
+const provider = { id: "p1", kind: "provider", name: "团队默认模型", data: { model: "gpt-5" } } as any;
+const agent = (data: any) => ({ id: "a", kind: "agent", name: "A", data }) as any;
+
+test("agentModelLabel：演示模式、Agent 覆盖模型名、沿用连接的默认模型、都没有时", () => {
+  assert.equal(agentModelLabel(agent({ providerId: "demo" }), [provider]), "演示模型");
+  assert.equal(agentModelLabel(agent({ providerId: "p1", model: "gpt-5-mini" }), [provider]), "gpt-5-mini");
+  assert.equal(agentModelLabel(agent({ providerId: "p1", model: "" }), [provider]), "gpt-5");
+  assert.equal(agentModelLabel(agent({ providerId: "gone", model: "" }), [provider]), "模型未配置");
+});
+
+test("agentCapabilities 与 isDemoAgent（老数据缺字段按 0 处理）", () => {
+  assert.deepEqual(agentCapabilities(agent({ skillIds: ["s"], toolIds: ["t1", "t2"] })), { skills: 1, tools: 2, mcps: 0 });
+  assert.equal(isDemoAgent(agent({ providerId: "demo" })), true);
+});
+
+test("sessionStats：累计轮数与工具调用；只有存在真实模型运行时才统计 token", () => {
+  const runs = [
+    { turns: 3, toolCalls: 2, inputTokens: 0, outputTokens: 0, mode: "demo" },
+    { turns: 1, toolCalls: 0, inputTokens: 100, outputTokens: 20, mode: "live" },
+  ] as any;
+  assert.deepEqual(sessionStats(runs), { turns: 4, toolCalls: 2, tokens: 120 });
+  assert.deepEqual(sessionStats([runs[0]]), { turns: 3, toolCalls: 2, tokens: null });
+});
+
+test("sessionTitle：以 bootstrap 里的会话为准（侧栏改名、自动命名后会话页跟着变）", () => {
+  assert.equal(sessionTitle({ name: "新名字" } as any, { name: "旧名字" } as any), "新名字");
+  assert.equal(sessionTitle(undefined, { name: "旧名字" } as any), "旧名字");
+  assert.equal(sessionTitle(undefined, undefined), "会话");
+});
+
+test("sessionTitle（M4）：页头就地改名成功后、bootstrap 刷新回来之前，先显示本地的新名字，不闪回旧名", () => {
+  // staleBootName：改名那一刻 bootstrap 里的旧名；bootstrap 还是它，说明还没刷新
+  assert.equal(sessionTitle({ name: "旧名字" } as any, { name: "新名字" } as any, "旧名字"), "新名字");
+  // bootstrap 刷新回来了（或者别处又改了名）：回到以 bootstrap 为准
+  assert.equal(sessionTitle({ name: "新名字" } as any, { name: "新名字" } as any, "旧名字"), "新名字");
+  assert.equal(sessionTitle({ name: "侧栏又改的" } as any, { name: "新名字" } as any, "旧名字"), "侧栏又改的");
+  // 会话不在 bootstrap 的 300 条里：一直用本地加载的那份（改名后已经就地更新）
+  assert.equal(sessionTitle(undefined, { name: "新名字" } as any, null), "新名字");
+});
+
+// 发送失败后重新同步（修复第 1 轮 F1）：按服务端的真实状态决定草稿怎么处理
+const detail = (activeRun: string | null, userTexts: string[]) =>
+  ({
+    session: { id: "s", activeRun },
+    messages: userTexts.map((t, i) => ({ id: `u${i}`, role: "user", content: t, data: {}, runId: "r", createdAt: i })),
+    runs: [],
+  }) as any;
+
+test("resyncOutcome：这段输入已经落库 → clear（比较前两边 trim）", () => {
+  assert.equal(resyncOutcome(detail(null, ["早先的", " 诊断一下 "]), "诊断一下", undefined), "clear");
+  assert.equal(resyncOutcome(detail("r2", ["诊断一下"]), "诊断一下", 409), "clear");
+});
+
+test("resyncOutcome：网络错误、但服务端已经有在途运行 → clear（请求其实发到了）", () => {
+  assert.equal(resyncOutcome(detail("r1", []), "诊断一下", undefined), "clear");
+});
+
+test("resyncOutcome：409 且有在途运行（别的运行）→ keep，草稿留着", () => {
+  assert.equal(resyncOutcome(detail("r1", ["别的输入"]), "诊断一下", 409), "keep");
+});
+
+test("resyncOutcome：网络错误、没有在途运行、也没落库 → restore", () => {
+  assert.equal(resyncOutcome(detail(null, ["别的输入"]), "诊断一下", undefined), "restore");
+  assert.equal(resyncOutcome(detail(null, []), "诊断一下", 409), "restore");
+});

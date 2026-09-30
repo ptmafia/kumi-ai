@@ -1,0 +1,63 @@
+export type StepKind = "skill" | "tool" | "mcp" | "subagent" | "memory" | "artifact" | "script";
+/** running 进行中 · done 完成 · error 失败 · awaiting 等待人工确认 · stopped 运行已结束但这一步没有结果（被停止或中断） */
+export type StepStatus = "running" | "done" | "error" | "awaiting" | "stopped";
+
+export type Step = {
+  id: string;
+  kind: StepKind;
+  kindLabel: string;
+  name: string;
+  toolName: string;
+  args: Record<string, unknown>;
+  argsSummary: string;
+  result?: string;
+  status: StepStatus;
+  durationMs?: number;
+  /** 子 Agent 内部的步骤（来自转发事件，只在运行中可见） */
+  children: Step[];
+  /** create_artifact 成功时，结果 JSON 里的资源 id */
+  artifactId?: string;
+};
+
+export type PendingApproval = {
+  actionId: string;
+  /** 标签；子 Agent 转发来的审批形如「投放执行员 · ads / update_bid」 */
+  name: string;
+  /** 原始工具名；"以后自动允许"写入的就是它 */
+  tool?: string;
+  agentId: string;
+  args: unknown;
+  /** "retry_after_interrupt"：上次执行到一半服务中断、结果未知的重试确认（并行分支 feat/orm-multi-database 引入） */
+  reason?: string;
+  interruptedAt?: number;
+};
+
+export type LiveTool = {
+  callId: string;
+  name: string;
+  args: unknown;
+  status: "running" | "done" | "error";
+  result?: unknown;
+  startedAt: number;
+  finishedAt?: number;
+};
+
+export type LiveNotice = { id: string; tone: "info" | "warn"; text: string };
+
+export type TurnItem =
+  | { type: "steps"; id: string; steps: Step[] }
+  | { type: "text"; id: string; markdown: string; streaming: boolean; tokens?: number; createdAt: number }
+  | { type: "approvals"; id: string; approvals: PendingApproval[] }
+  | { type: "notice"; id: string; tone: "info" | "warn"; text: string }
+  /** kind：send 发送失败 · run 运行失败（可用同一段输入重试）· stream 事件连接中断（应"重新连接"，不能重发输入） */
+  | { type: "error"; id: string; message: string; kind?: ErrorKind };
+
+export type ErrorKind = "send" | "run" | "stream";
+
+export type Turn = {
+  id: string;
+  /** null：这一轮不是以用户消息开头（例如历史数据以回复开头，或第一次发送就失败了） */
+  user: { id: string; text: string; createdAt: number } | null;
+  items: TurnItem[];
+  running: boolean;
+};

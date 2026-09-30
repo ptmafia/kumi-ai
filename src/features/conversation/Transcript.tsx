@@ -1,0 +1,163 @@
+/**
+ * 会话内容区（从 ConversationPage 抽出，spec §7.2–§7.5）：消息轮次、Agent 署名、步骤组、文本、审批卡、
+ * 提示与错误、资产卡片、"正在思考"、空状态。页面（variant="page"）和 M2 编辑器的调试窄栏（"panel"）共用。
+ * 两者只在两处不同：容器宽度与留白（variant），以及资产的打开方式（onOpenArtifact 由调用方决定）。
+ * 滚动容器不在这里：调用方包一层可滚动的容器，贴底跟随（useStickToBottom）与审批提示条
+ * （useApprovalInView）都挂在那一层上。数据由 useConversation 的 transcript 字段给出，原样展开即可。
+ */
+import { Fragment } from "react";
+import type { AgentConfig, Resource } from "../../../shared/types";
+import { EmptyState } from "@/components/EmptyState";
+import type { DetectedArtifact } from "@/lib/artifact";
+import { cn } from "@/lib/utils";
+import { ApprovalCard } from "./ApprovalCard";
+import { ArtifactCard } from "./ArtifactCard";
+import type { OpenArtifact } from "./ArtifactSplit";
+import type { ApprovalDecision } from "./flows";
+import { AgentByline, AssistantText, Thinking, UserMessage } from "./Messages";
+import { NoticeLine, RunErrorItem } from "./Notices";
+import { StepGroup } from "./Steps";
+import type { PendingApproval, Turn } from "./types";
+
+/** 本会话的资产，按卡片位置分好（spec §7.5）：挂在步骤下的按 id 查；消息里识别出的按文本项 id 查；其余放末尾。 */
+export type ConversationArtifacts = {
+  sessionArtifacts: Resource[];
+  byId: Map<string, Resource>;
+  /** 已落库文本项 id → 从中识别出的资产（流式文本不参与识别） */
+  inText: Map<string, DetectedArtifact>;
+  /** 找不到归属消息的资产（旧数据），放在会话末尾 */
+  orphans: Resource[];
+};
+
+export type ApprovalView = { source: string | null; label: string; timeoutSeconds: number };
+
+/** useConversation 给出的内容区数据 */
+export type TranscriptData = {
+  turns: Turn[];
+  agent?: Resource<AgentConfig>;
+  canEdit: boolean;
+  running: boolean;
+  /** 已经有看得见的进展（流式文本、审批、进行中的步骤）：不再显示"正在思考…" */
+  busy: boolean;
+  artifacts: ConversationArtifacts;
+  /** 本页面这次订阅里实时见过的步骤 id：它们产出的资产可能还没随 bootstrap 刷新回来（M5） */
+  liveStepIds: ReadonlySet<string>;
+  /** 审批卡的来源、标题里的工具名、超时（I1：来源按 agentId 判断） */
+  approvalView: (a: PendingApproval) => ApprovalView;
+  onDecide: (a: PendingApproval, d: ApprovalDecision) => Promise<void>;
+  /** 用同一段输入重新发起一次运行；只挂在最后一轮的运行错误上。undefined：不能重试 */
+  onRetry?: () => void;
+  /** 事件连接中断后重新连接 */
+  onReconnect: () => void;
+};
+
+export type TranscriptProps = TranscriptData & {
+  /** page：会话页，居中限宽 720px；panel：M2 编辑器的调试窄栏，随父容器宽度 */
+  variant: "page" | "panel";
+  /** 正在查看的资产内容（它的卡片标"正在查看"） */
+  activeArtifact?: string | null;
+  onOpenArtifact: (a: OpenArtifact) => void;
+};
+
+const bytesOf = (s: string) => new Blob([s]).size;
+const contentOf = (r: Resource) => (r.data as { content: string }).content;
+
+const LAYOUT = {
+  page: "mx-auto w-full max-w-[720px] gap-6 px-6 py-6",
+  panel: "w-full gap-5 px-4 py-4",
+} as const;
+
+export function Transcript(p: TranscriptProps) {
+  const { turns, agent, canEdit, artifacts } = p;
+  const last = turns.at(-1);
+  const isSaved = (content: string) => artifacts.sessionArtifacts.some((r) => contentOf(r) === content);
+  const card = (title: string, content: string, key: string) => (
+    <ArtifactCard
+      key={key}
+      title={title}
+      bytes={bytesOf(content)}
+      saved={isSaved(content)}
+      active={p.activeArtifact === content}
+      onOpen={() => p.onOpenArtifact({ title, content })}
+    />
+  );
+
+  const renderTurn = (t: Turn) => (
+    <section key={t.id} className="flex flex-col gap-3">
+      {t.user && <UserMessage text={t.user.text} createdAt={t.user.createdAt} />}
+      {t.items.length > 0 && agent && <AgentByline name={agent.name} color={agent.data.color} />}
+      {t.items.map((i) => {
+        switch (i.type) {
+          case "steps":
+            return (
+              <Fragment key={i.id}>
+                <StepGroup steps={i.steps} live={t.running} />
+                {i.steps
+                  .filter((s) => s.artifactId)
+                  .map((s) => {
+                    const r = artifacts.byId.get(s.artifactId!);
+                    if (r) return card(r.name, contentOf(r), `${i.id}-${s.id}`);
+                    // M5：运行中或刚在本页创建的，多半是 bootstrap 还没刷新回来；其余情况是资产已经不在了
+                    const loading = p.running || p.liveStepIds.has(s.id);
+                    return (
+                      <p key={`${i.id}-${s.id}`} className="m-0 text-caption text-ink-3">
+                        {loading ? "资产已创建，正在载入…" : "资产已删除或不可用"}
+                      </p>
+                    );
+                  })}
+              </Fragment>
+            );
+          case "text": {
+            const art = i.streaming ? null : (artifacts.inText.get(i.id) ?? null);
+            return (
+              <Fragment key={i.id}>
+                <AssistantText markdown={i.markdown} streaming={i.streaming} tokens={i.tokens} createdAt={i.createdAt} showTokens={canEdit} />
+                {art && card(art.title, art.content, `${i.id}-art`)}
+              </Fragment>
+            );
+          }
+          case "approvals":
+            // M6：外面包一层带 key 的 Fragment——嵌套数组按位置隐式定 key，前面的项增减会让卡片重新挂载、丢掉填了一半的理由
+            return (
+              <Fragment key={i.id}>
+                {i.approvals.map((a) => {
+                  const v = p.approvalView(a);
+                  return (
+                    <ApprovalCard
+                      key={a.actionId}
+                      approval={a}
+                      source={v.source}
+                      label={v.label}
+                      timeoutSeconds={v.timeoutSeconds}
+                      canEdit={canEdit}
+                      onDecide={(d) => p.onDecide(a, d)}
+                    />
+                  );
+                })}
+              </Fragment>
+            );
+          case "notice":
+            return <NoticeLine key={i.id} tone={i.tone} text={i.text} />;
+          case "error":
+            return i.kind === "stream" ? (
+              <RunErrorItem key={i.id} message={i.message} retryLabel="重新连接" onRetry={p.onReconnect} />
+            ) : (
+              // 重试重发的是最近一次的输入，只挂在最后一轮的错误上：更早的轮次重发它是错的
+              <RunErrorItem key={i.id} message={i.message} onRetry={t === last ? p.onRetry : undefined} />
+            );
+        }
+      })}
+    </section>
+  );
+
+  return (
+    <div className={cn("flex flex-col", LAYOUT[p.variant])}>
+      {turns.map(renderTurn)}
+      {artifacts.orphans.map((r) => card(r.name, contentOf(r), r.id))}
+      {p.running && !p.busy && <Thinking />}
+      {!turns.length && !p.running && (
+        <EmptyState compact title={agent ? `和${agent.name}开始对话` : "开始对话"} description={agent?.data.description || undefined} />
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,128 @@
+import { useEffect, useState } from "react";
+import { Download } from "lucide-react";
+import { toast } from "sonner";
+import { api, download } from "@/api";
+import type { Resource, SkillConfig } from "../../../../shared/types";
+import { Drawer } from "@/components/Drawer";
+import { Pick } from "@/components/Field";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { formatTime } from "@/lib/format";
+import { baseName, fileKind, sortedFiles } from "./skills";
+
+type Content = { status: "loading" } | { status: "ready"; text: string } | { status: "error"; message: string };
+
+const downloadFile = (skill: Resource, path: string) =>
+  download(`/skills/${skill.id}/file?path=${encodeURIComponent(path)}`, baseName(path)).catch((e) => toast.error(`下载失败：${(e as Error).message}`));
+
+/**
+ * Skill 抽屉（spec §10.3，宽 480px）：「文件」页上方用下拉选文件，下面是内容，正文占满宽度（裁定 M3-13：480px 放不下
+ * 文件列表和正文并排）；每个文件都能单独下载（GET /skills/:id/file?path=，server/skills.ts 已有这个路由）。
+ * 「信息」页是元信息。所有角色都能看，纯只读展示，没有可提交的表单。
+ *
+ * 修复第 1 轮 F3：`open` 由 SkillsTab 传入——关闭后 SkillsTab 会把这个组件继续挂载 180ms 播 Sheet 的退场
+ * 动画（对齐 ConnectionsTab.tsx，spec §4.4）。这个抽屉没有表单、没有能重复提交的操作（「下载」只是发起一次
+ * GET，重复点击不会有副作用或状态错乱），所以不需要 ConnectionDrawer/MemoryDrawer 那样的 canSubmit 判断。
+ *
+ * 读取失败（终审 M3）：内容区写明原因并给「重试」，写法同 HistoryPanel；在下拉里重新选同一个文件也重新读——Radix 的 Select
+ * 选中当前值时不调用 onChange，所以看的是下拉收起：收起时还是读取失败的状态，就再读一次。
+ */
+export function SkillDrawer({ skill, usedBy, open, onClose }: { skill: Resource<SkillConfig>; usedBy: string[]; open: boolean; onClose: () => void }) {
+  const files = sortedFiles(skill.data.files);
+  const [tab, setTab] = useState<"files" | "info">("files");
+  const [path, setPath] = useState(files[0]?.path ?? "SKILL.md");
+  const [content, setContent] = useState<Content>({ status: "loading" });
+  // 第几次读取：「重试」、重新选同一个文件时加一，让下面的 effect 再请求一次
+  const [attempt, setAttempt] = useState(0);
+  const retry = () => setAttempt((n) => n + 1);
+  const file = files.find((f) => f.path === path);
+  const kind = file ? fileKind(file) : "text";
+
+  useEffect(() => {
+    if (kind !== "text") return;
+    let live = true;
+    setContent({ status: "loading" });
+    api<{ content: string }>(`/skills/${skill.id}/content?path=${encodeURIComponent(path)}`)
+      .then((r) => live && setContent({ status: "ready", text: r.content }))
+      // 读取出错时直接显示在内容区，不弹 toast（基线 §4）
+      .catch((e) => live && setContent({ status: "error", message: (e as Error).message }));
+    return () => {
+      live = false;
+    };
+  }, [skill.id, path, kind, attempt]);
+
+  return (
+    <Drawer
+      open={open}
+      onClose={onClose}
+      eyebrow="Skill"
+      title={skill.name}
+      description={skill.data.description}
+      footer={
+        <Button variant="secondary" className="ml-auto" onClick={onClose}>
+          关闭
+        </Button>
+      }
+    >
+      <Tabs value={tab} onValueChange={(v) => setTab(v as "files" | "info")}>
+        <TabsList aria-label="抽屉内容" className="-mx-5 mb-4 px-3">
+          <TabsTrigger value="files">文件</TabsTrigger>
+          <TabsTrigger value="info">信息</TabsTrigger>
+        </TabsList>
+        <TabsContent value="files">
+          <div className="flex min-h-80 flex-col gap-2">
+            <div className="flex items-center gap-2">
+              <div className="min-w-0 flex-1">
+                <Pick
+                  label="选择文件"
+                  value={path}
+                  onChange={setPath}
+                  onOpenChange={(open) => !open && content.status === "error" && retry()}
+                  options={files.map((f) => ({ value: f.path, label: f.path }))}
+                />
+              </div>
+              <Button size="sm" variant="ghost" onClick={() => void downloadFile(skill, path)}>
+                <Download />
+                下载
+              </Button>
+            </div>
+            <p className="m-0 text-caption text-ink-3">共 {files.length} 个文件</p>
+            {kind === "image" ? (
+              <p className="m-0 rounded-md bg-surface-2 px-3 py-6 text-center text-ui text-ink-3">图片资源，请下载查看</p>
+            ) : kind === "binary" ? (
+              <p className="m-0 rounded-md bg-surface-2 px-3 py-6 text-center text-ui text-ink-3">二进制文件，请下载查看</p>
+            ) : content.status === "loading" ? (
+              <Skeleton className="h-60" aria-label="正在读取文件" />
+            ) : content.status === "error" ? (
+              <div role="alert" className="flex items-center gap-2 rounded-md bg-err-surface px-3 py-2 text-ui text-err-fg">
+                <span className="min-w-0 flex-1">读取失败：{content.message}</span>
+                <Button size="sm" variant="secondary" onClick={retry}>
+                  重试
+                </Button>
+              </div>
+            ) : (
+              <pre className="m-0 max-h-[60vh] overflow-auto rounded-md bg-surface-2 p-3 font-mono text-caption break-all whitespace-pre-wrap text-ink-2">{content.text}</pre>
+            )}
+          </div>
+        </TabsContent>
+        <TabsContent value="info">
+          <dl className="m-0 grid grid-cols-[96px_1fr] gap-x-3 gap-y-2 text-ui">
+            <dt className="text-ink-3">版本</dt>
+            <dd className="m-0 font-mono">v{skill.data.version}</dd>
+            <dt className="text-ink-3">兼容性</dt>
+            <dd className="m-0">{skill.data.frontmatter?.compatibility || "无额外环境声明"}</dd>
+            <dt className="text-ink-3">文件</dt>
+            <dd className="m-0">{skill.data.files.length} 个</dd>
+            <dt className="text-ink-3">使用它的 Agent</dt>
+            <dd className="m-0">{usedBy.length ? usedBy.join("、") : "未使用"}</dd>
+            <dt className="text-ink-3">导入时间</dt>
+            <dd className="m-0">{formatTime(skill.createdAt)}</dd>
+            <dt className="text-ink-3">摘要</dt>
+            <dd className="m-0 font-mono text-caption break-all text-ink-3">{skill.data.digest}</dd>
+          </dl>
+        </TabsContent>
+      </Tabs>
+    </Drawer>
+  );
+}

@@ -1,0 +1,134 @@
+import { useRef, useState, type ReactNode } from "react";
+import { Archive, ChevronDown, FlaskConical, Pencil } from "lucide-react";
+import type { AgentConfig, Bootstrap, Resource, Run, Session } from "../../../shared/types";
+import { AgentAvatar } from "@/components/AgentAvatar";
+import { StatusPill } from "@/components/StatusPill";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { agentCapabilities, agentModelLabel, isDemoAgent } from "@/app/agentInfo";
+import { go } from "@/app/useRoute";
+import { formatTokens } from "@/lib/format";
+import { sessionStats } from "./stats";
+
+/** 会话页头（spec §7.1）：标题点击就地改名、Agent 胶囊（小卡片）、演示与归档标签、累计统计、⋯ 菜单。 */
+export function ConversationHeader({
+  title,
+  session,
+  agent,
+  data,
+  runs,
+  canEdit,
+  onRename,
+  menu,
+}: {
+  title: string;
+  session: Session;
+  agent?: Resource<AgentConfig>;
+  data: Bootstrap;
+  runs: Run[];
+  canEdit: boolean;
+  onRename: (name: string) => Promise<void>;
+  menu: ReactNode;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(title);
+  // Enter / Esc 之后输入框被卸载，浏览器可能还会补发一次 blur：同一次编辑只结束一次，Esc 不能被 blur 当成提交
+  const settled = useRef(false);
+  const stats = sessionStats(runs);
+  const finish = async (save: boolean) => {
+    if (settled.current) return;
+    settled.current = true;
+    setEditing(false);
+    const v = value.trim();
+    if (save && v && v !== title) await onRename(v);
+  };
+  return (
+    <header className="flex h-12 shrink-0 items-center gap-2.5 border-b border-divider px-5">
+      {editing ? (
+        <Input
+          autoFocus
+          value={value}
+          maxLength={120}
+          aria-label="会话名称"
+          className="h-7 max-w-md"
+          onChange={(e) => setValue(e.target.value)}
+          onBlur={() => void finish(true)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              void finish(true);
+            }
+            if (e.key === "Escape") {
+              e.preventDefault(); // 只放弃改名，不连带关掉已打开的资产分栏
+              void finish(false);
+            }
+          }}
+        />
+      ) : (
+        <button
+          type="button"
+          disabled={!canEdit}
+          title={canEdit ? "点击改名" : undefined}
+          onClick={() => {
+            settled.current = false;
+            setValue(title);
+            setEditing(true);
+          }}
+          className="min-w-0 truncate rounded-sm px-1 text-ui font-semibold text-ink outline-none enabled:hover:bg-hover focus-visible:shadow-focus"
+        >
+          {title}
+        </button>
+      )}
+      {agent && <AgentChip agent={agent} data={data} canEdit={canEdit} />}
+      {agent && isDemoAgent(agent) && (
+        <StatusPill tone="neutral" icon={FlaskConical}>
+          演示
+        </StatusPill>
+      )}
+      {!!session.archived && (
+        <StatusPill tone="neutral" icon={Archive}>
+          已归档
+        </StatusPill>
+      )}
+      <span className="ml-auto shrink-0 font-mono text-caption text-ink-3">
+        {stats.turns} 轮 · {stats.toolCalls} 次工具{stats.tokens !== null ? ` · ${formatTokens(stats.tokens)} tokens` : ""}
+      </span>
+      {menu}
+    </header>
+  );
+}
+
+function AgentChip({ agent, data, canEdit }: { agent: Resource<AgentConfig>; data: Bootstrap; canEdit: boolean }) {
+  const caps = agentCapabilities(agent);
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border-strong bg-surface py-0.5 pr-2 pl-0.5 text-caption text-ink-2 outline-none transition-colors duration-120 hover:bg-hover focus-visible:shadow-focus"
+        >
+          <AgentAvatar color={agent.data.color} size="xs" />
+          {agent.name}
+          <ChevronDown className="size-3" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="flex flex-col gap-2">
+        <div className="flex items-center gap-2">
+          <AgentAvatar color={agent.data.color} size="sm" />
+          <p className="m-0 font-serif text-heading font-semibold text-ink">{agent.name}</p>
+        </div>
+        {agent.data.description && <p className="m-0 text-ui text-ink-2">{agent.data.description}</p>}
+        <p className="m-0 text-caption text-ink-3">
+          {agentModelLabel(agent, data.resources)} · {caps.skills} 个技能 · {caps.tools} 个工具 · {caps.mcps} 个 MCP
+        </p>
+        {canEdit && (
+          <Button variant="secondary" size="sm" className="self-start" onClick={() => go({ name: "agent", agentId: agent.id })}>
+            <Pencil />
+            编辑 Agent
+          </Button>
+        )}
+      </PopoverContent>
+    </Popover>
+  );
+}

@@ -1,0 +1,158 @@
+import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { ArrowUp, ChevronUp, CornerDownLeft, Square } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Spinner } from "@/components/ui/spinner";
+import { cn } from "@/lib/utils";
+import { COMPOSER_HINT, composerLimitHint, shouldSubmitOnKey, type ComposerMode } from "./composerMode";
+
+type Props = {
+  value: string;
+  onChange: (v: string) => void;
+  mode: ComposerMode;
+  placeholder: string;
+  onSend: () => void;
+  onSteer: (mode: "steer" | "followUp") => void;
+  onStop: () => void;
+  onUnarchive?: () => void;
+  readonlyText?: string;
+  /** 左下角的附加内容（首页放 Agent 选择器） */
+  leading?: ReactNode;
+  /** undefined：按模式显示默认提示；null：不显示 */
+  hint?: string | null;
+  autoFocus?: boolean;
+  /** 空闲 / 发送中时主按钮改成带文字的按钮（M2 编辑器里的「保存并发送」）；不传时是默认的箭头图标按钮 */
+  sendLabel?: string;
+};
+
+export function Composer(p: Props) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, window.innerHeight * 0.4)}px`;
+  }, [p.value]);
+
+  if (p.mode === "archived")
+    return (
+      <div className="flex items-center gap-2 rounded-xl border border-dashed border-border-strong bg-surface-2 px-4 py-3 text-ui text-ink-3">
+        此会话已归档。
+        {p.onUnarchive && (
+          <Button variant="link" size="sm" onClick={p.onUnarchive}>
+            取消归档后继续
+          </Button>
+        )}
+      </div>
+    );
+
+  const readonly = p.mode === "readonly";
+  // M10：不设 maxLength（浏览器会静默截断粘贴的内容），超限时禁用发送 / 插话并提示
+  const limitHint = composerLimitHint(p.mode, p.value);
+  const tooLong = limitHint !== null;
+  const hint = limitHint ?? (p.hint === undefined ? COMPOSER_HINT[p.mode] : p.hint);
+  return (
+    <div
+      className={cn(
+        "rounded-xl border border-border-strong bg-surface px-4 pt-3 pb-2.5 shadow-composer transition-[border-color] duration-120 focus-within:border-accent-ink",
+        readonly && "bg-surface-2 shadow-none",
+      )}
+    >
+      <textarea
+        ref={ref}
+        rows={1}
+        value={p.value}
+        disabled={readonly}
+        autoFocus={p.autoFocus}
+        aria-label="发送给 Agent 的消息"
+        placeholder={readonly ? p.readonlyText : p.placeholder}
+        onChange={(e) => p.onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (!shouldSubmitOnKey({ key: e.key, shiftKey: e.shiftKey, isComposing: e.nativeEvent.isComposing, keyCode: e.keyCode })) return;
+          e.preventDefault();
+          if (tooLong) return;
+          if (p.mode === "idle" && p.value.trim()) p.onSend();
+          else if (p.mode === "steer") p.onSteer("steer");
+        }}
+        className="block max-h-[40vh] min-h-6 w-full resize-none bg-transparent text-body text-ink outline-none placeholder:text-ink-4 disabled:cursor-not-allowed"
+      />
+      <div className="mt-2 flex items-center gap-2">
+        {p.leading}
+        {hint && <span className={cn("min-w-0 truncate text-caption", tooLong ? "text-err-fg" : "text-ink-3")}>{hint}</span>}
+        <span className="ml-auto" />
+        <PrimaryAction {...p} tooLong={tooLong} />
+      </div>
+    </div>
+  );
+}
+
+function PrimaryAction(p: Props & { tooLong: boolean }) {
+  switch (p.mode) {
+    case "idle":
+      return p.sendLabel ? (
+        <Button variant="accent" disabled={!p.value.trim() || p.tooLong} onClick={p.onSend}>
+          <ArrowUp />
+          {p.sendLabel}
+        </Button>
+      ) : (
+        <Button variant="accent" size="icon" aria-label="发送" disabled={!p.value.trim() || p.tooLong} onClick={p.onSend}>
+          <ArrowUp />
+        </Button>
+      );
+    case "sending":
+      return p.sendLabel ? (
+        <Button variant="accent" disabled>
+          <Spinner label="发送中" />
+          {p.sendLabel}
+        </Button>
+      ) : (
+        <Button variant="accent" size="icon" aria-label="发送中" disabled>
+          <Spinner label="发送中" />
+        </Button>
+      );
+    case "stop":
+      return (
+        <Button size="icon" aria-label="停止运行" title="立即中断当前任务" onClick={p.onStop}>
+          <Square className="size-3 fill-current" />
+        </Button>
+      );
+    case "steer":
+      return (
+        <ButtonGroup>
+          <Button variant="accent" disabled={p.tooLong} onClick={() => p.onSteer("steer")}>
+            <CornerDownLeft />
+            插话
+          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="accent" size="icon" aria-label="其他发送方式">
+                <ChevronUp />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent side="top" align="end" className="w-60">
+              <DropdownMenuItem disabled={p.tooLong} onSelect={() => p.onSteer("followUp")}>
+                <span className="flex flex-col">
+                  <span className="font-medium">排队</span>
+                  <span className="text-caption text-ink-3">等这次任务结束后再发送</span>
+                </span>
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" onSelect={p.onStop}>
+                <Square />
+                停止运行
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </ButtonGroup>
+      );
+    default:
+      return null;
+  }
+}

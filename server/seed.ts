@@ -90,6 +90,7 @@ export async function createWorkspace(
       description: "分析转化漏斗与流量质量，给出有依据、可验证的优化建议。",
       skillIds: [skill.id],
       toolIds: [metrics.id, calculator.id],
+      starters: ["诊断本周落地页的转化漏斗", "对比移动端和桌面端的跳出率"],
       status: "ready",
     });
   }

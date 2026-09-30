@@ -1,0 +1,124 @@
+import { useEffect, useState } from "react";
+import { Bot } from "lucide-react";
+import { toast } from "sonner";
+import { post } from "@/api";
+import type { AgentConfig, Bootstrap, Resource, Session } from "../../../shared/types";
+import { EmptyState } from "@/components/EmptyState";
+import { Button } from "@/components/ui/button";
+import { agentCapabilities, agentModelLabel, isDemoAgent } from "@/app/agentInfo";
+import { canEdit as canEditRole } from "@/app/permissions";
+import { go } from "@/app/useRoute";
+import { Composer } from "@/features/conversation/Composer";
+import { setOutbox } from "@/features/conversation/outbox";
+import { AgentPicker } from "./AgentPicker";
+import { greeting } from "./greeting";
+import { pickAgent, readLastAgent, writeLastAgent } from "./lastAgent";
+
+/**
+ * 首页 / 新对话（spec §6）。发送 = 先建会话 → 输入放进 outbox → 跳到会话页，由会话页真正发起运行；
+ * 第一次运行失败时错误与重试在会话页原地显示，输入不丢。
+ */
+export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?: string; refresh: () => Promise<void> }) {
+  const ws = data.workspace.id;
+  const canEdit = canEditRole(data.workspace.role);
+  const agents = data.resources.filter((r) => r.kind === "agent") as Resource<AgentConfig>[];
+  const [chosen, setChosen] = useState<string | undefined>(() => pickAgent(agents, { routeAgentId: agentId, lastAgentId: readLastAgent(ws) })?.id);
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (agentId && agents.some((a) => a.id === agentId)) setChosen(agentId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 只响应路由参数变化
+  }, [agentId]);
+  const agent = (agents.find((a) => a.id === chosen) ?? pickAgent(agents, { lastAgentId: readLastAgent(ws) })) as Resource<AgentConfig> | undefined;
+
+  const choose = (id: string) => {
+    setChosen(id);
+    writeLastAgent(ws, id);
+  };
+  const send = async () => {
+    const input = draft.trim();
+    if (!input || !agent || busy) return;
+    setBusy(true);
+    try {
+      const s = await post<Session>("/sessions", { agentId: agent.id });
+      writeLastAgent(ws, agent.id);
+      setOutbox(s.id, input);
+      go({ name: "chat", sessionId: s.id });
+      void refresh().catch(() => {});
+    } catch (e) {
+      toast.error(`新建会话失败：${(e as Error).message}`);
+      setBusy(false);
+    }
+  };
+
+  if (!agents.length)
+    return (
+      <div className="flex min-h-0 flex-1 items-center justify-center">
+        {canEdit ? (
+          <EmptyState icon={Bot} title="先创建一个 Agent" description="Agent 决定了由谁来完成对话：它的职责、能用的技能和工具。" action={<Button onClick={() => go({ name: "agent", agentId: "new" })}>新建 Agent</Button>} />
+        ) : (
+          <EmptyState icon={Bot} title="这个工作空间还没有 Agent" description="请联系工作空间所有者创建。" />
+        )}
+      </div>
+    );
+
+  const caps = agent ? agentCapabilities(agent) : null;
+  const starters = (agent?.data.starters ?? []).slice(0, 4);
+  return (
+    <div className="relative flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-6 pb-16">
+      <div className="mt-[18vh] flex w-full max-w-[640px] flex-col gap-4">
+        <div className="text-center">
+          <h1 className="m-0 font-serif text-display font-medium text-ink">
+            {greeting(new Date())}，{data.user.name}
+          </h1>
+          <p className="mt-2 mb-0 text-body text-ink-3">选一个 Agent，告诉它你想完成什么。</p>
+        </div>
+        <Composer
+          value={draft}
+          onChange={setDraft}
+          mode={!canEdit ? "readonly" : busy ? "sending" : "idle"}
+          placeholder="今天想让 Agent 帮你做什么？"
+          readonlyText="你是查看者，无法发起会话"
+          onSend={() => void send()}
+          onSteer={() => {}}
+          onStop={() => {}}
+          hint={null}
+          autoFocus
+          leading={
+            <>
+              <AgentPicker agents={agents} value={agent} resources={data.resources} onChange={choose} />
+              {agent && caps && (
+                <span className="min-w-0 truncate text-caption text-ink-3">
+                  · {agentModelLabel(agent, data.resources)} · 可用 {caps.skills} 个技能、{caps.tools + caps.mcps} 个工具
+                </span>
+              )}
+            </>
+          }
+        />
+        {canEdit && starters.length > 0 && agent && (
+          <div className="grid grid-cols-2 gap-2">
+            {starters.map((s) => (
+              <button
+                key={s}
+                type="button"
+                onClick={() => setDraft(s)}
+                className="rounded-lg border border-border-soft bg-surface px-3 py-2.5 text-left outline-none transition-colors duration-120 hover:bg-hover focus-visible:shadow-focus"
+              >
+                <span className="line-clamp-2 text-ui text-ink-2">{s}</span>
+                <span className="mt-0.5 block text-caption text-ink-4">{agent.name}的开场问题</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      {agent && isDemoAgent(agent) && (
+        <p className="absolute bottom-4 m-0 text-caption text-ink-4">
+          演示模式 · 未连接真实模型。
+          <a href="#/settings/models" className="text-accent-ink underline underline-offset-3">
+            去添加模型
+          </a>
+        </p>
+      )}
+    </div>
+  );
+}

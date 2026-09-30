@@ -3,7 +3,7 @@ import { ArrowDown, CircleAlert, MessageSquareOff, MoreHorizontal } from "lucide
 import type { Bootstrap } from "../../../shared/types";
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SessionActionItems, useSessionActions } from "@/app/sessionActions";
 import { go } from "@/app/useRoute";
@@ -11,6 +11,7 @@ import { ApprovalBanner } from "./ApprovalBanner";
 import { ArtifactSplit, type OpenArtifact } from "./ArtifactSplit";
 import { Composer } from "./Composer";
 import { QueuePanel } from "./QueuePanel";
+import { RunTraceDialog } from "./RunTrace";
 import { ConversationHeader } from "./ConversationHeader";
 import { SaveArtifactDialog } from "./SaveArtifactDialog";
 import { Transcript } from "./Transcript";
@@ -23,6 +24,8 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
   const c = useConversation({ sessionId, data, refresh });
   const [open, setOpen] = useState<OpenArtifact | null>(null);
   const [saving, setSaving] = useState(false);
+  /** 运行追踪对话框（Phase 7）：看最近一次运行的 span */
+  const [traceOpen, setTraceOpen] = useState(false);
   const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
   const actions = useSessionActions({ data, refresh, currentSessionId: sessionId });
   // M9：稳定引用，资产分栏的 Esc 监听不随每个流式 token 重新注册
@@ -83,6 +86,12 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
                   exclude={["rename"]}
                   onAction={(a) => actions.run(a, session)}
                 />
+                {c.detail.runs.length > 0 && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onSelect={() => setTraceOpen(true)}>查看运行追踪</DropdownMenuItem>
+                  </>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           }
@@ -122,6 +131,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
         />
       )}
       {actions.dialogs}
+      <RunTraceDialog runId={live.runId ?? c.detail.runs.at(-1)?.id ?? null} open={traceOpen} onClose={() => setTraceOpen(false)} />
     </div>
   );
 }

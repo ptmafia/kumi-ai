@@ -101,6 +101,18 @@ export type ChatMessage = {
   runId: string;
   createdAt: number;
 };
+/** 子 Agent 的一次运行（跑在父会话 harness 的 sub lane 上）：会话详情的 subRuns，前端据 parentToolCallId 把它的步骤挂回 call_agent 步骤下。 */
+export type SubRun = {
+  runId: string;
+  lane: string;
+  parentRunId: string | null;
+  parentToolCallId: string | null;
+  agentId: string;
+  agentName: string;
+  status: string;
+  error: string | null;
+  messages: ChatMessage[];
+};
 export type Run = {
   id: string;
   sessionId: string;

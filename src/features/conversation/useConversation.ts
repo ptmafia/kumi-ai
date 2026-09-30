@@ -116,8 +116,9 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
         pendingUser: live.pendingUser,
         lastRun,
         label,
+        subRuns: detail?.subRuns,
       }),
-    [live, label, lastRun],
+    [live, label, lastRun, detail?.subRuns],
   );
   // 资产卡片的位置（spec §7.5）：create_artifact 产出的挂在步骤下，消息里识别出的挂在消息下，其余（旧数据）放在末尾。
   // 已落库的文本项和步骤里的 artifactId 都只由 messages 决定（流式 partial 不参与检测），所以只在消息或资源变化时

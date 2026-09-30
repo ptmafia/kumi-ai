@@ -11,7 +11,7 @@
  * 挂到最后一次调用下。找不到区间匹配的步骤时，退回"名称匹配的最后一个"；完全匹配不到顶层步骤
  * （孙 Agent 转发）时丢弃。
  */
-import type { ChatMessage } from "../../../shared/types";
+import type { ChatMessage, SubRun } from "../../../shared/types";
 import type { Labeler } from "./labels";
 import { splitForwardedName } from "./labels";
 import type { ErrorKind, LiveNotice, LiveTool, PendingApproval, Step, Turn, TurnItem } from "./types";
@@ -34,6 +34,8 @@ export type BuildInput = {
    * cancelled + error（达到运行时间上限、用户停止）→ 补一条提示。
    */
   lastRun?: { status: string; error?: string | null };
+  /** 子 Agent 的运行（会话详情的 subRuns）：刷新后用它重建 call_agent 步骤下的子步骤（按 parentToolCallId 挂）。 */
+  subRuns?: SubRun[];
 };
 
 const SKIP_ARG_KEYS = new Set(["content", "draftId", "more"]);
@@ -252,6 +254,16 @@ export function buildTurns(input: BuildInput): Turn[] {
       result: liveResultText(tool.result),
       children: [],
     });
+  }
+
+  // 刷新后子 Agent 的步骤（Phase 4）：转发事件只在运行中可见；会话详情带回的 subRuns 是持久化的
+  // 子 lane 转录，按 parentToolCallId 精确挂到 call_agent 步骤下。运行中已经有转发来的子步骤时
+  // 不重复挂。子转录本身递归用 buildTurns 归并，取其中全部步骤作为 children。
+  for (const sub of input.subRuns ?? []) {
+    const meta = sub.parentToolCallId ? stepById.get(sub.parentToolCallId) : undefined;
+    if (!meta || meta.step.children.length) continue;
+    const childTurns = buildTurns({ messages: sub.messages, running: false, partial: "", tools: {}, approvals: [], notices: [], error: null, label });
+    meta.step.children = childTurns.flatMap((t) => t.items.flatMap((i) => (i.type === "steps" ? i.steps : [])));
   }
 
   // 没有结果的步骤：运行中、且在最后一轮里 → running；否则 → stopped。

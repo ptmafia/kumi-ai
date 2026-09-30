@@ -357,3 +357,39 @@ test("I5 buildTurns：服务重启后标为 interrupted 的运行带着原因 �
   assert.deepEqual(noticesOf(turns).map((i: any) => i.text), [text]);
   assert.equal(errorsOf(turns).length, 0);
 });
+
+test("buildTurns：刷新后子 Agent 的步骤由 subRuns 重建，按 parentToolCallId 挂到 call_agent 步骤下；运行中已有转发子步骤时不重复", () => {
+  const label = (toolName: string) => ({ kind: toolName === "call_agent" ? ("subagent" as const) : ("tool" as const), kindLabel: toolName === "call_agent" ? "子 Agent" : "工具", name: toolName === "call_agent" ? "调用子 Agent" : toolName });
+  const messages: ChatMessage[] = [
+    { id: "u1", role: "user", content: "去问问子 Agent", data: { role: "user", content: "去问问子 Agent" }, runId: "r1", createdAt: 1 },
+    { id: "a1", role: "assistant", content: "", data: { role: "assistant", timestamp: 2, content: [{ type: "toolCall", id: "call_1", name: "call_agent", arguments: { name: "子", input: "算一下" } }] }, runId: "r1", createdAt: 2 },
+    { id: "t1", role: "toolResult", content: "", data: { role: "toolResult", toolCallId: "call_1", toolName: "call_agent", timestamp: 9, content: [{ type: "text", text: "{\"output\":\"42\"}" }] }, runId: "r1", createdAt: 9 },
+    { id: "a2", role: "assistant", content: "答案 42", data: { role: "assistant", timestamp: 10, content: [{ type: "text", text: "答案 42" }] }, runId: "r1", createdAt: 10 },
+  ];
+  const subRuns = [
+    {
+      runId: "r2", lane: "sub:r2", parentRunId: "r1", parentToolCallId: "call_1", agentId: "child", agentName: "子", status: "completed",
+      messages: [
+        { id: "su1", role: "user", content: "算一下", data: { role: "user", content: "算一下" }, runId: "r2", createdAt: 3 },
+        { id: "sa1", role: "assistant", content: "", data: { role: "assistant", timestamp: 4, content: [{ type: "toolCall", id: "call_c1", name: "tool_calc", arguments: { expr: "6*7" } }] }, runId: "r2", createdAt: 4 },
+        { id: "st1", role: "toolResult", content: "42", data: { role: "toolResult", toolCallId: "call_c1", toolName: "tool_calc", timestamp: 5, content: [{ type: "text", text: "42" }] }, runId: "r2", createdAt: 5 },
+        { id: "sa2", role: "assistant", content: "42", data: { role: "assistant", timestamp: 6, content: [{ type: "text", text: "42" }] }, runId: "r2", createdAt: 6 },
+      ] as ChatMessage[],
+    },
+  ];
+  const turns = buildTurns({ messages, running: false, partial: "", tools: {}, approvals: [], notices: [], error: null, label, subRuns } as any);
+  const steps = turns[0].items.find((i) => i.type === "steps")!;
+  assert.equal(steps.type, "steps");
+  const callStep = (steps as any).steps.find((s: any) => s.toolName === "call_agent");
+  assert.ok(callStep, "应有 call_agent 步骤");
+  assert.equal(callStep.children.length, 1, "子 Agent 的一次工具调用应挂为 children");
+  assert.equal(callStep.children[0].toolName, "tool_calc");
+  assert.equal(callStep.children[0].status, "done");
+  assert.equal(callStep.children[0].result, "42");
+  // 运行中已经有转发来的子步骤时，不再从 subRuns 重复挂
+  const live = buildTurns({
+    messages, running: false, partial: "", tools: { call_x: { callId: "call_x", name: "子 · tool_calc", args: {}, status: "done", startedAt: 4, finishedAt: 5, result: "42" } }, approvals: [], notices: [], error: null, label, subRuns,
+  } as any);
+  const liveCall = (live[0].items.find((i) => i.type === "steps") as any).steps.find((s: any) => s.toolName === "call_agent");
+  assert.equal(liveCall.children.length, 1);
+});

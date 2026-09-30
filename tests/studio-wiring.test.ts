@@ -3491,3 +3491,33 @@ test("子 Agent 走 lane：父运行被停止时，子运行行落终态、并�
     await chat.close();
   }
 });
+
+test("会话详情读主分支并附 subRuns：主消息不含子 Agent 的对话，subRuns 里有子 Agent 的回复且 runId 归属正确", async () => {
+  const child = await makeAgent("demo");
+  await updateResource(ctx, child.id, "算术子 Agent", child.data);
+  const chat = await startDelegatingChatServer("算术子 Agent");
+  try {
+    const provider = await makeProvider(chat.base + "/v1");
+    const parent = await makeAgent(provider.id, { subAgentIds: [child.id], maxTurns: 4 });
+    const sessionId = await makeSession(parent.id, "detail-subruns");
+    const { runId } = await runWithHarness(ctx, parent.id, sessionId, "去问问子 Agent");
+    await whenRunSettles(runId);
+    const { readSessionDetail } = await import("../server/studio/session-read");
+    const detail = await readSessionDetail(ctx, sessionId);
+    assert.deepEqual(detail.runs.map((r: any) => r.id), [runId], "runs 只含顶层运行");
+    assert.ok(detail.messages.every((m: any) => !String(m.content).includes("帮我算一下")), "主消息不含子 Agent 的输入");
+    assert.ok(detail.messages.every((m: any) => m.runId === runId), "主消息全部归属顶层运行");
+    assert.equal(detail.subRuns.length, 1);
+    const sub = detail.subRuns[0];
+    assert.equal(sub.parentRunId, runId);
+    assert.equal(sub.parentToolCallId, "call_deleg_1");
+    assert.equal(sub.agentId, child.id);
+    assert.equal(sub.agentName, "算术子 Agent");
+    assert.equal(sub.status, "completed");
+    assert.ok(sub.messages.some((m: any) => m.role === "user" && m.content === "帮我算一下"));
+    assert.ok(sub.messages.some((m: any) => m.role === "assistant"));
+    assert.ok(sub.messages.every((m: any) => m.runId === sub.runId));
+  } finally {
+    await chat.close();
+  }
+});

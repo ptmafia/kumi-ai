@@ -10,11 +10,11 @@
 import { useCallback, useEffect, useReducer, useRef } from "react";
 import { toast } from "sonner";
 import { api, del, post, workspaceId } from "@/api";
-import type { ChatMessage, Run, Session } from "../../../shared/types";
+import type { ChatMessage, Run, Session, SubRun } from "../../../shared/types";
 import { readRunEvents, runEventEffect } from "./runEvents";
 import { initialLive, liveReducer, type RunEvent } from "./runState";
 
-export type SessionDetail = { session: Session; messages: ChatMessage[]; runs: Run[] };
+export type SessionDetail = { session: Session; messages: ChatMessage[]; runs: Run[]; subRuns?: SubRun[] };
 export type SendResult = { ok: true } | { ok: false; status?: number; message: string };
 const NETWORK_SEND_FAILED = "网络连接失败，消息没有发出";
 const LOST_MESSAGE = {

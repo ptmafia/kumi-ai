@@ -79,6 +79,7 @@ import {
   type RunRequest,
 } from "./studio/wiring";
 import { openSessionStore, deleteSessionStorage } from "./studio/sessions";
+import { readSessionDetail, RUN_SUMMARY_COLUMNS } from "./studio/session-read";
 import { closeSessionHarness } from "./studio/registry";
 import { maybeGenerateTitle } from "./studio/session-title";
 import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core";
@@ -236,11 +237,6 @@ async function createSession(ctx: Context, agentId: string, name: string) {
  * server/studio/wiring.ts 文件头的接口语义注释）。
  */
 /** runs 列表接口返回的列（不含 snapshot），与改造前 SELECT 的列清单一致。 */
-const RUN_SUMMARY_COLUMNS = {
-  id: true, sessionId: true, status: true, mode: true, inputTokens: true,
-  outputTokens: true, turns: true, toolCalls: true, error: true,
-  createdAt: true, finishedAt: true,
-} as const;
 async function dispatchRun(
   ctx: Context,
   agentId: string,
@@ -263,74 +259,6 @@ function messageText(m: any): string {
         .join("\n");
 }
 
-/** 按时间戳找出这条消息最可能归属的那次运行——JSONL 里的 Entry 不携带 runId（见
- * pi-agent-core 的 EntryBase 定义：{id,parentId,seq,timestamp,type,customType}，
- * 没有 runId 字段），只能用时间区间反推。前端从未读过 messages[].runId 字段（已
- * 核实 src/ 下没有任何 `.runId` 访问落在消息对象上），这里只是为了让返回形状
- * 与旧接口保持字段级一致，不是什么关键信息——查不到落在任何运行区间内时，退化为
- * "这条消息发生前最近一次开始的运行"，再查不到就返回空字符串。 */
-function runIdForTimestamp(runs: any[], ts: number): string {
-  const within = runs.find(
-    (r) => ts >= r.createdAt && ts <= (r.finishedAt ?? Number.MAX_SAFE_INTEGER),
-  );
-  if (within) return within.id;
-  const before = runs
-    .filter((r) => r.createdAt <= ts)
-    .sort((a, b) => b.createdAt - a.createdAt);
-  return before[0]?.id ?? "";
-}
-
-/**
- * P0-1 修复：切到 STUDIO_RUNTIME=harness 后，一次运行产生的消息只落进会话 JSONL
- * （data/sessions/<workspaceId>/<sessionId>.jsonl，见 server/studio/sessions.ts 文件头
- * 注释），不再写 messages 表（这是刻意的——否则第 3 期的数据迁移会产生重复数据，见
- * server/studio/events.ts 的 entry_added 分支注释）。而这个 GET 接口此前无条件只读
- * messages 表，用户重开一个跑过 harness 的会话时历史显示为空。
- *
- * 只在 `s.storagePath` 非空（这个会话曾经被 openSessionStore 打开过，即至少跑过
- * 一次 harness 运行）时才去读 JSONL——纯粹只跑过旧运行时的会话不会有这一列，直接
- * 跳过，不触发 openSessionStore 的任何副作用（不会给一个从未碰过 harness 的会话
- * 意外创建 JSONL 文件）。
- *
- * 返回形状与 messages 表查出来的那些行完全一致：{id, role, content, data, runId,
- * createdAt}，data 是解析后的对象——前端因此不需要任何改动。
- */
-async function jsonlMessages(
-  ctx: Context,
-  sessionId: string,
-  runs: any[],
-): Promise<any[]> {
-  const session = await openSessionStore(ctx, sessionId);
-  const entries = await session.findEntries(
-    { type: "message", order: "asc" },
-    BACKGROUND_CONTEXT as any,
-  );
-  return entries
-    .filter((e: any) => e.type === "message")
-    // role:"custom" 且 display:false 的消息只给模型看（例如崩溃收尾追加的中断说明，
-    // server/studio/recovery.ts 的 appendRetryNotice），不出现在对话里。
-    .filter((e: any) => !(e.message?.role === "custom" && e.message?.display === false))
-    .map((e: any) => {
-      // Task 17e 修复：e.timestamp 是这条 Entry 写入 JSONL 那一刻的时间戳（Core
-      // 的 appendToBranch() 用不带参数的 idGenerator.next() 生成，见
-      // pi-agent-core session.js），对正常运行时产生的消息而言两者几乎相同（消息
-      // 构造和落盘在同一次调用里），但对 scripts/migrate-sessions.ts 迁移过来的
-      // 历史消息而言，e.timestamp 全部约等于"迁移脚本执行的那一刻"，与消息真实
-      // 发生的时间无关——会导致 createdAt 集体失真，也会让下面 runIdForTimestamp
-      // 按错误的时间点去匹配 runs 表的区间，必然失配。消息真实发生的时间完整保留
-      // 在 e.message.timestamp 里（AgentMessage 自身携带的时间戳），优先读它；
-      // 只有极少数消息类型缺失这个字段时才回退到 e.timestamp，避免变成 undefined。
-      const ts = e.message?.timestamp ?? e.timestamp;
-      return {
-        id: e.id,
-        role: e.message.role,
-        content: messageText(e.message),
-        data: e.message,
-        runId: runIdForTimestamp(runs, ts),
-        createdAt: ts,
-      };
-    });
-}
 
 async function workspaceData(ctx: Context) {
   const w = (await repo(Workspaces).findOne({
@@ -782,60 +710,18 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       }
       const s = await ownSession(ctx, parts[1]);
       if (method === "GET") {
-        const runs = (await repo(Runs).find({
-          where: { workspaceId: ctx.workspaceId, sessionId: s.id },
-          select: RUN_SUMMARY_COLUMNS,
-          order: { createdAt: "ASC" },
-        })) as any[];
-        // 查 messages 表这一步做成惰性函数：s.migratedAt 非空的分支根本不需要查它
-        // （见下方注释），避免对已迁移会话做一次注定用不上的查询。
-        // 原先按 sqlite 专有的 rowid 排序，换成 messages.seq（spec §5.2）；seq 只
-        // 用来排序，不出现在返回里，保持原来的六个字段。
-        const legacyMessages = async () =>
-          (
-            await repo(Messages).find({
-              where: { workspaceId: ctx.workspaceId, sessionId: s.id },
-              select: { seq: true, id: true, role: true, content: true, data: true,
-                runId: true, createdAt: true },
-              order: { seq: "ASC" },
-            })
-          ).map(({ seq: _seq, ...m }) => ({ ...m, data: JSON.parse(m.data) }));
-        // s.storagePath 非空 <=> 这个会话至少被 harness 运行时打开过一次（见
-        // server/studio/sessions.ts 的 upsertSessionRow）。切换期间同一个工作空间
-        // 会同时存在下面四种情况，读法各不相同：
-        //   1. 只在 messages 表里有数据的老会话（storagePath 为空）——只读
-        //      messages 表，行为与改动前完全一致。
-        //   2. 只在 JSONL 里有数据的新会话（storagePath 非空、messages 表本来就
-        //      没有这个会话的行）——只读 JSONL。
-        //   3. 两边都有数据、且是不同轮次的会话（同一个会话历经运行时切换：先在
-        //      旧运行时跑一段，切到 harness 后继续跑）——合并后按 createdAt 排序
-        //      即可正确还原时间顺序。这是这段合并逻辑最初要处理的场景。
-        //   4. 两边都有数据、但是同一批数据的老会话——被
-        //      scripts/migrate-sessions.ts 迁移过（storagePath 非空且 migratedAt
-        //      非空）。迁移脚本按硬约束不能删除 messages 表的行，只是把它们原样
-        //      复制进了 JSONL，所以这不是"两段不同的历史"，而是"同一段历史的两份
-        //      拷贝"——情况 3 的合并排序逻辑套用在这里会让每条消息显示两遍（已
-        //      实测：23 条变 46 条，见 task-16 系列报告）。更麻烦的是 Core 写
-        //      JSONL 用的是写入时刻的时间戳、不是原始历史时间，复制的那份会整块
-        //      堆在原始历史后面，连"交错重复"都看不出来，容易被误判成情况 3。
-        //      migratedAt 就是用来把情况 4 从情况 3 里挑出来的标记：非空时只读
-        //      JSONL 一边，不查 messages 表、不合并。
-        const messages = s.migratedAt
-          ? await jsonlMessages(ctx, s.id, runs)
-          : s.storagePath
-            ? [...(await legacyMessages()), ...(await jsonlMessages(ctx, s.id, runs))].sort(
-                (a, b) => a.createdAt - b.createdAt,
-              )
-            : await legacyMessages();
+        // 数据层在 server/studio/session-read.ts：主分支消息 + 顶层运行 + 子 Agent 运行（subRuns）。
+        const detail = await readSessionDetail(ctx, s);
         // 限制 F：展示层脱敏。JSONL（与 messages 表）里保留原文——那是模型下一轮要
         // 重读的记录；只有返回给浏览器的这一份遮掉密钥。只改 content/data，id 等字段不动。
         const hide = await workspaceRedactor(ctx.workspaceId);
-        const shown = messages.map((m: any) => ({
-          ...m,
-          content: hide(m.content),
-          data: hide(m.data),
-        }));
-        const result = { session: wireSession(s), messages: shown, runs };
+        const redactMessages = (ms: any[]) => ms.map((m: any) => ({ ...m, content: hide(m.content), data: hide(m.data) }));
+        const result = {
+          session: wireSession(s),
+          messages: redactMessages(detail.messages),
+          runs: detail.runs,
+          subRuns: detail.subRuns.map((sr) => ({ ...sr, messages: redactMessages(sr.messages) })),
+        };
         if (parts[2] === "export") {
           res.setHeader(
             "Content-Disposition",

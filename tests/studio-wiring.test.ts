@@ -114,7 +114,7 @@ async function makeAgent(providerId: string, overrides: Partial<AgentConfig> = {
     mcpIds: [],
     memoryEnabled: false,
     memoryWrite: false,
-    artifactEnabled: true,
+    artifactEnabled: true, sandboxTools: false,
     maxTurns: 12,
     maxTokens: 4096,
     timeoutSeconds: 180,
@@ -2686,7 +2686,7 @@ test("限制 A-2：工具幂等性分类——内置读/记忆工具幂等，cre
   const agent = await makeAgent(provider.id, {
     memoryEnabled: true,
     memoryWrite: true,
-    artifactEnabled: true,
+    artifactEnabled: true, sandboxTools: false,
     subAgentIds: [child.id],
   });
   const tc: any = {

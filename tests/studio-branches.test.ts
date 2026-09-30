@@ -46,7 +46,7 @@ async function makeProvider(base: string) {
   return addResource(ctx, "provider", "p " + id("run"), { protocol: "openai", baseUrl: base + "/v1", model: "m", contextWindow: 16000, inputCost: 0, outputCost: 0, cacheRetention: "short", supportsReasoning: false, supportsImages: false, maxRetries: 0 }, "k");
 }
 async function makeAgent(providerId: string, overrides: Partial<AgentConfig> = {}) {
-  const cfg: AgentConfig = { description: "", prompt: "p", color: "blue", providerId, model: "", skillIds: [], toolIds: [], mcpIds: [], memoryEnabled: false, memoryWrite: false, artifactEnabled: false, maxTurns: 4, maxTokens: 1024, timeoutSeconds: 60, approvalTimeoutSeconds: 30, autoApprove: [], subAgentIds: [], reasoningLevel: "off", temperature: 0.3, starters: [], promptTemplates: [], status: "ready", ...overrides };
+  const cfg: AgentConfig = { description: "", prompt: "p", color: "blue", providerId, model: "", skillIds: [], toolIds: [], mcpIds: [], memoryEnabled: false, memoryWrite: false, artifactEnabled: false, sandboxTools: false, maxTurns: 4, maxTokens: 1024, timeoutSeconds: 60, approvalTimeoutSeconds: 30, autoApprove: [], subAgentIds: [], reasoningLevel: "off", temperature: 0.3, starters: [], promptTemplates: [], status: "ready", ...overrides };
   return addResource(ctx, "agent", "a " + id("run"), cfg);
 }
 async function makeSession(agentId: string) {

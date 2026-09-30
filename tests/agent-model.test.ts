@@ -40,6 +40,7 @@ test("normalizeAgent：缺省字段补成与服务端 agentSchema 相同的默�
     memoryEnabled: true,
     memoryWrite: false,
     artifactEnabled: true,
+    sandboxTools: false,
     maxTurns: 12,
     maxTokens: 4096,
     timeoutSeconds: 180,
@@ -301,4 +302,11 @@ test("draftToPayload / isDirty：提示词模板去掉空行、名字去空白�
   assert.equal(isDirty(base, withBlank), false);
   const p = draftToPayload({ ...withBlank, promptTemplates: [{ name: " weekly ", content: "x" }, { name: "", content: "" }] });
   assert.deepEqual(p.data.promptTemplates, [{ name: "weekly", content: "x" }]);
+});
+
+test("Phase 9：normalizeAgent 把缺失的 sandboxTools 读成 false（默认关），DRAFT_KEYS 与 FIELD_LABEL 都有这个字段", () => {
+  assert.equal(normalizeAgent({}).sandboxTools, false);
+  assert.equal(normalizeAgent({ sandboxTools: true } as any).sandboxTools, true);
+  assert.ok((DRAFT_KEYS as readonly string[]).includes("sandboxTools"));
+  assert.equal((FIELD_LABEL as Record<string, string>).sandboxTools, "沙箱工具");
 });

@@ -38,6 +38,9 @@ export type AgentConfig = {
    * undefined。所以门控必须写成 `!== false` 而不是直接取真值，否则所有存量
    * Agent 会静默失去这个工具——「默认开」就名存实亡了。 */
   artifactEnabled: boolean;
+  /** Phase 9：是否装上 harness 内置的 bash / read / write / edit 工具（在工作空间配置的执行服务沙箱里执行）。
+   * 默认关；老数据没有这个键，读取时按 `=== true` 判定。 */
+  sandboxTools: boolean;
   maxTurns: number;
   maxTokens: number;
   timeoutSeconds: number;
@@ -163,6 +166,7 @@ export const defaultAgent: AgentConfig = {
   memoryEnabled: true,
   memoryWrite: false,
   artifactEnabled: true,
+  sandboxTools: false,
   maxTurns: 12,
   maxTokens: 4096,
   timeoutSeconds: 180,

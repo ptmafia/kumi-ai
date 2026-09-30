@@ -12,3 +12,9 @@ test("M3：agentSchema 拒绝重复的模板名与只有空白的模板正文（
   const ok = agentSchema.safeParse({ ...base, promptTemplates: [{ name: "a", content: "给 $1 写周报" }] });
   assert.equal(ok.success, true);
 });
+
+test("Phase 9：agentSchema 的 sandboxTools 默认 false，且只接受布尔", () => {
+  assert.equal(agentSchema.parse(base).sandboxTools, false);
+  assert.equal(agentSchema.parse({ ...base, sandboxTools: true }).sandboxTools, true);
+  assert.equal(agentSchema.safeParse({ ...base, sandboxTools: "yes" }).success, false);
+});

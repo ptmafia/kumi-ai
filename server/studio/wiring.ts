@@ -55,6 +55,7 @@ import { subscribeLaneEvents } from "./events";
 import { registerRun, runContext, runOf } from "./run-context";
 import { acquireHarness, closeSessionHarness } from "./registry";
 import { skillResourcesFor, promptTemplatesFor } from "./skills-resources";
+import { mergeSkillLists, prepareSandbox, sandboxSettingsFor } from "./sandbox";
 import { compileSubToolsets, mergeTools } from "./toolsets";
 import { openRootSpan } from "./telemetry";
 import { openSessionStore } from "./sessions";
@@ -626,6 +627,18 @@ async function driveStudioRun(
       }
       for (const mid of cfg.mcpIds || [])
         tc.mcpServers.push((await resource(ctx, mid, "mcp")) as Resource<McpConfig>);
+      // Phase 9：开启沙箱工具的 Agent 在编译工具前打开这个会话的沙箱、同步技能包并 loadSkills。
+      // 打不开不让运行失败：工具照样编译，调用时返回 isError；用户在会话里看到一条提示。
+      if (cfg.sandboxTools === true && (await sandboxSettingsFor(ctx))) {
+        const setup = await prepareSandbox(ctx, sessionId, tc.skills);
+        if ("env" in setup) {
+          tc.env = setup.env;
+          tc.sandboxSkills = setup.skills;
+        } else {
+          console.warn(`[wiring] 运行 ${runId} 沙箱不可用：${setup.error}`);
+          emit(ctx, runId, "run_notice", { text: `沙箱不可用，本次运行的 bash / read / write / edit 工具无法执行：${setup.error}` });
+        }
+      }
       const tools = await compileAllTools(tc);
       // Phase 4：可达子 Agent 的工具集也在父运行开始时编译好，合并进 harness（工具表是
       // 实例级的），子 lane 再用 setActiveTools 挑自己的子集。主 lane 只激活父自己的工具。
@@ -707,7 +720,7 @@ async function driveStudioRun(
       }
       // 与 setTools 同一节奏刷新 resources：技能绑定与提示词模板都可能在两次运行之间变化。
       await harness.setResources(
-        { skills: await skillResourcesFor(ctx, tc.skills), promptTemplates: promptTemplatesFor(cfg) },
+        { skills: mergeSkillLists(tc.sandboxSkills, await skillResourcesFor(ctx, tc.skills)), promptTemplates: promptTemplatesFor(cfg) },
         BACKGROUND_CONTEXT,
       );
       const lane = await harness.lane("main", BACKGROUND_CONTEXT);
@@ -901,6 +914,11 @@ async function driveStudioRun(
       // followUp 续接；AgentHarness/AgentLane 都没有 close/dispose 方法），
       // tc.mcpConnections 是唯一的清理线索，且这里无论 try 块因为什么原因结束
       // 都会执行，异常路径同样会关闭。
+      // Phase 9：关闭这次运行的沙箱（服务端同 key 复用，下次运行再 open；失败静默，有空闲回收兜底）
+      if (tc.env) {
+        await tc.env.close();
+        tc.env = undefined;
+      }
       for (const conn of tc.mcpConnections || []) {
         try {
           await conn.close();

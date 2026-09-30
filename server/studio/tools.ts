@@ -49,6 +49,7 @@ import {
 } from "../store";
 import { skillFile } from "../skills";
 import { safeFetch, safeHeaders, readLimited } from "../network";
+import { createSandboxTools } from "./sandbox";
 import {
   emit,
   eventsFlushed,
@@ -192,6 +193,10 @@ export type StudioToolContext = {
    * （安全默认值，见该函数实现）。
    */
   approvalPolicy: Map<string, () => boolean | Promise<boolean>>;
+  /** Phase 9：这次运行打开的沙箱（SandboxExecutionEnv）；没开起来就是 undefined，内置工具会返回 isError。 */
+  env?: import("./sandbox-env").SandboxExecutionEnv;
+  /** Phase 9：loadSkills 从沙箱目录加载到的技能（filePath 真实），供 resources 与系统提示词使用。 */
+  sandboxSkills?: import("@earendil-works/pi-agent-core").Skill[];
   /**
    * 工具名 -> 这个工具是否幂等（限制 A 的 A-2）。与 approvalPolicy 同一处登记：
    * 崩溃中断、结果未知的调用如果被模型用同样的参数再调一次，非幂等工具要先经人
@@ -1565,6 +1570,13 @@ export async function compileTools(
       },
     };
     tools.push(runSkillScript);
+  }
+
+  // Phase 9：沙箱工具。开关在 Agent 上（sandboxTools），执行服务在工作空间上；两者都有才编译。
+  // 不看 tc.env 是否已经打开——沙箱开不起来时工具也要在，模型调用时得到 isError 结果，
+  // 而不是"工具凭空消失"让模型摸不着头脑（spec Phase 9 的测试要求）。
+  if ((memoryCfg as AgentConfig).sandboxTools === true && sandboxSettings.sandboxUrl) {
+    tools.push(...createSandboxTools(tc));
   }
 
   return tools;

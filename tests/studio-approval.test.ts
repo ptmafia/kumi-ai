@@ -99,6 +99,7 @@ async function makeAgent(overrides: Partial<AgentConfig> = {}) {
     memoryEnabled: false,
     memoryWrite: false,
     artifactEnabled: true,
+    sandboxTools: false,
     maxTurns: 12,
     maxTokens: 4096,
     timeoutSeconds: 180,

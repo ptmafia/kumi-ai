@@ -447,7 +447,7 @@ export async function createHarness(
           }
         }
         try {
-          return buildSystemPrompt(a.data, sk, mem, subs);
+          return buildSystemPrompt(a.data, sk, mem, subs, rec?.tc.sandboxSkills);
         } catch (e) {
           console.warn("[harness] 系统提示词拼接失败，退回纯指令：" + (e instanceof Error ? e.message : String(e)));
           return a.data.prompt;

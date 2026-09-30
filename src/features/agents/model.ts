@@ -61,6 +61,7 @@ export const DRAFT_KEYS = [
   "memoryEnabled",
   "memoryWrite",
   "artifactEnabled",
+  "sandboxTools",
   "providerId",
   "model",
   "maxTurns",
@@ -94,6 +95,7 @@ export const FIELD_LABEL: Record<DraftKey, string> = {
   memoryEnabled: "使用长期记忆",
   memoryWrite: "允许保存记忆",
   artifactEnabled: "允许产出资产",
+  sandboxTools: "沙箱工具",
   providerId: "模型连接",
   model: "模型名称覆盖",
   maxTurns: "最大轮数",
@@ -151,6 +153,8 @@ export function normalizeAgent(data?: Partial<AgentConfig> | null): AgentConfig 
     memoryWrite: d.memoryWrite === true,
     // 基线 §0：这个字段上线前存的 Agent 没有它，视为开启
     artifactEnabled: d.artifactEnabled !== false,
+    // Phase 9：默认关，老数据没有这个键
+    sandboxTools: d.sandboxTools === true,
     maxTurns: num(d.maxTurns, 12),
     maxTokens: num(d.maxTokens, 4096),
     timeoutSeconds: num(d.timeoutSeconds, 180),

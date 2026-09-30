@@ -294,6 +294,8 @@ export const agentSchema = z.object({
   memoryEnabled: z.boolean().default(true),
   memoryWrite: z.boolean().default(false),
   artifactEnabled: z.boolean().default(true),
+  /** Phase 9：给 Agent 装上 harness 内置 bash / read / write / edit（在工作空间配置的执行服务沙箱里跑）。默认关。 */
+  sandboxTools: z.boolean().default(false),
   maxTurns: z.number().int().min(1).max(40).default(12),
   maxTokens: z.number().int().min(256).max(32000).default(4096),
   timeoutSeconds: z.number().int().min(15).max(900).default(180),

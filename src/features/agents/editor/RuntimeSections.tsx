@@ -56,6 +56,12 @@ export function MemorySection({ form, readOnly }: SectionProps) {
         >
           <Switch checked={d.artifactEnabled} onCheckedChange={(v) => form.set("artifactEnabled", v)} aria-label={FIELD_LABEL.artifactEnabled} {...guard} />
         </SwitchRow>
+        <SwitchRow
+          title={FIELD_LABEL.sandboxTools}
+          description="给 Agent 装上 bash / 读文件 / 写文件 / 编辑文件四个工具，全部在「模型与设置 → 执行服务」配置的沙箱里执行；bash、写入、编辑每次都需要你确认。绑定的 Skills 会同步进沙箱供它直接读取。未配置执行服务时开关无效。"
+        >
+          <Switch checked={d.sandboxTools} onCheckedChange={(v) => form.set("sandboxTools", v)} aria-label={FIELD_LABEL.sandboxTools} {...guard} />
+        </SwitchRow>
       </div>
       <p className="m-0 flex flex-wrap items-center gap-x-2 text-caption text-ink-3">
         关闭长期记忆不会删除已有记忆。需要移除内容时，请前往记忆管理。

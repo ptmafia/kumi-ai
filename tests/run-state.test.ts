@@ -192,3 +192,9 @@ test("sent（新一轮运行开始）会清空上一轮遗留的排队列表", (
   const s2 = liveReducer(s, { type: "sent", runId: "r2", input: "下一句" });
   assert.deepEqual(s2.queue, []);
 });
+
+test("Phase 9：run_notice 事件变成一条提示（默认 warn，可指定 info），按事件 id 去重", () => {
+  const s = run([ev("run_notice", { text: "沙箱不可用，本次运行无法使用 bash 工具" }), ev("run_notice", { text: "已切到备用模型", tone: "info" })]);
+  assert.deepEqual(s.notices.map((n) => n.tone), ["warn", "info"]);
+  assert.match(s.notices[0].text, /沙箱不可用/);
+});

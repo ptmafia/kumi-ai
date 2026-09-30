@@ -145,6 +145,9 @@ function reduceEvent(s: LiveState, e: RunEvent): LiveState {
     case "context_compacted":
     case "context_trimmed":
       return s.notices.some((n) => n.text === COMPACTED) ? s : { ...s, notices: [...s.notices, { id: `notice-${e.id}`, tone: "info", text: COMPACTED }] };
+    case "run_notice":
+      // 服务端的运行期提示（Phase 9：沙箱不可用等）：一条提示条，不是错误
+      return addNotice(s, `notice-${e.id}`, d.tone === "info" ? "info" : "warn", String(d.text ?? ""));
     case "interrupted_effects": {
       const labels = (d.interrupted ?? []).map((t: { label: string }) => `「${t.label}」`).join("、");
       const text = d.message || `上次运行执行${labels}时服务中断，结果未知`;

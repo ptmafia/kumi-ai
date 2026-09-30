@@ -15,6 +15,7 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import { z } from "zod";
+import { isBuiltinProvider } from "./studio/catalog";
 import { LessThanOrEqual } from "typeorm";
 import type { Resource, Kind, Workspace } from "../shared/types";
 import { repo, tx, initDb, getDataSource } from "./db/data-source.ts";
@@ -358,8 +359,11 @@ export const artifactSchema = z.object({
   agentId: z.string().max(100).default(""),
   sessionId: z.string().max(100).default(""),
 });
-export const providerSchema = z.object({
-  protocol: z.enum(["openai", "anthropic", "openrouter"]),
+export const providerSchema = z
+  .object({
+  protocol: z.enum(["openai", "anthropic", "openrouter", "builtin"]),
+  /** protocol=builtin 时：pi-ai 内置目录里的 provider id（anthropic / openai / google …） */
+  builtinProvider: z.string().max(80).optional(),
   baseUrl: z.string().max(2048),
   model: z.string().min(1).max(200),
   contextWindow: z.number().int().min(4096).max(2000000).default(128000),
@@ -369,7 +373,11 @@ export const providerSchema = z.object({
   supportsReasoning: z.boolean().default(false),
   supportsImages: z.boolean().default(false),
   maxRetries: z.number().int().min(0).max(5).default(2),
-});
+  })
+  .refine((d) => d.protocol !== "builtin" || isBuiltinProvider(d.builtinProvider), {
+    message: "内置目录模式必须选择一个存在的内置 provider",
+    path: ["builtinProvider"],
+  });
 export async function validateResource(ctx: Context, kind: Kind, input: any): Promise<any> {
   let data: any;
   if (kind === "agent") {

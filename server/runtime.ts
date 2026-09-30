@@ -11,6 +11,7 @@ import {
   formatSkillsForSystemPrompt,
 } from "@earendil-works/pi-agent-core";
 import { skillMetadata, SKILL_LOAD_HINT } from "./studio/skills-resources";
+import { builtinModel, builtinStreamSimple } from "./studio/catalog";
 import { streamSimple as openaiStream } from "@earendil-works/pi-ai/api/openai-completions";
 import { streamSimple as anthropicStream } from "@earendil-works/pi-ai/api/anthropic-messages";
 import type {
@@ -176,6 +177,15 @@ export function modelFor(
   modelId: string,
   maxTokens: number,
 ): Model<any> {
+  if (provider.data.protocol === "builtin") {
+    // Phase 6：目录模型原样拿来（api / baseUrl / compat / contextWindow / cost / input / reasoning
+    // 全是目录里的），只把 provider 主键换成协议名（调用方再覆盖成资源 id）、maxTokens 换成 Agent 的。
+    const wanted = modelId || provider.data.model;
+    const base = builtinModel(provider.data.builtinProvider, wanted);
+    if (!base)
+      fail(400, `内置目录里没有模型「${wanted}」（provider：${provider.data.builtinProvider}）`);
+    return { ...base, provider: provider.data.protocol, maxTokens } as Model<any>;
+  }
   return {
     id: modelId || provider.data.model,
     name: modelId || provider.data.model,
@@ -295,9 +305,11 @@ const openrouterHeaders = {
  * 从新位置 import 复用同一份自愈实现。
  */
 export const streamFor = (provider: Resource) =>
-  withMandatoryReasoningRetry(
-    provider.data.protocol === "anthropic" ? anthropicStream : openaiStream,
-  );
+  provider.data.protocol === "builtin"
+    ? builtinStreamSimple(provider.data.builtinProvider)
+    : withMandatoryReasoningRetry(
+        provider.data.protocol === "anthropic" ? anthropicStream : openaiStream,
+      );
 /**
  * Per-request options derived from the provider and agent configuration.
  * Uses pi-ai's provider-neutral `reasoning` level so one agent setting works

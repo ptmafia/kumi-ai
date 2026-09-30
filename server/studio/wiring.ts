@@ -21,6 +21,7 @@
 import {
   BACKGROUND_CONTEXT,
   type AgentLane,
+  type Context as ChordContext,
 } from "@earendil-works/pi-agent-core";
 import { IsNull } from "typeorm";
 import { repo } from "../db/data-source.ts";
@@ -49,7 +50,7 @@ import {
 } from "./tools";
 import { decideApproval } from "./approval";
 import { subscribeLaneEvents } from "./events";
-import { registerRun } from "./run-context";
+import { registerRun, runContext } from "./run-context";
 import { acquireHarness, closeSessionHarness } from "./registry";
 import { openSessionStore } from "./sessions";
 import {
@@ -168,10 +169,14 @@ async function acceptPromptWithLaneBusyRecovery(
   runId: string,
   input: string,
   settle: () => Promise<unknown>,
+  // 带 runId 值的 Context（server/studio/run-context.ts）：harness 的 toolContext /
+  // systemPrompt 函数按它反查这次运行；传 BACKGROUND_CONTEXT 会让第二次运行退回到
+  // 构造期（第一次运行）的 toolContext，工具事件全记到旧 runId 上。
+  context: ChordContext = runContext(runId),
 ): Promise<Awaited<ReturnType<AgentLane["accept"]>>> {
   const admission = await lane.accept(
     { kind: "prompt", operationId: runId, prompt: input },
-    BACKGROUND_CONTEXT,
+    context,
   );
   if (admission.ok || admission.error._tag !== "LaneBusy") return admission;
   try {
@@ -185,7 +190,7 @@ async function acceptPromptWithLaneBusyRecovery(
   }
   return lane.accept(
     { kind: "prompt", operationId: runId, prompt: input },
-    BACKGROUND_CONTEXT,
+    context,
   );
 }
 
@@ -691,7 +696,7 @@ async function driveStudioRun(
             await lane.requestAbort(runId, BACKGROUND_CONTEXT).catch(() => {});
           const driven = await lane.drive(
             { operationId: runId, waitForRetry: true },
-            BACKGROUND_CONTEXT,
+            runContext(runId),
           );
           if (!driven.ok) {
             finalError = `运行驱动失败：${driven.error._tag}`;

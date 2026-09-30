@@ -3021,3 +3021,60 @@ test("队列：nextRun 与 followUp 入队会发 queue_updated；取消排队项
     await hang.close();
   }
 });
+
+// ============================================================
+// 运行上下文必须随 Context 传给 accept/drive（第一部分 Task 6 补漏）：同一 harness 的
+// 第二次运行里，工具读到的 toolContext 必须是本次运行的，不能退回第一次运行的那份。
+// ============================================================
+const { importSkill: importSkillForWiring } = await import("../server/skills");
+const { zipSync: zipSyncForWiring, strToU8: strToU8ForWiring } = await import("fflate");
+
+/** 最后一条消息是用户消息时调用 load_skill（每次运行恰好一次），否则回文本。 */
+async function startSkillCallingChatServer(skillName: string): Promise<{ base: string; close: () => Promise<void> }> {
+  const server = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c);
+    const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    const chunk = (delta: any, finish: any = null) =>
+      res.write("data: " + JSON.stringify({ id: "chatcmpl-skill", object: "chat.completion.chunk", created: 1, model: body.model, choices: [{ index: 0, delta, finish_reason: finish }] }) + "\n\n");
+    chunk({ role: "assistant" });
+    const last = body.messages?.[body.messages.length - 1];
+    const hasLoadSkill = (body.tools || []).some((t: any) => t.function?.name === "load_skill");
+    if (hasLoadSkill && last?.role === "user") {
+      chunk({ tool_calls: [{ index: 0, id: "call_skill_" + Date.now(), type: "function", function: { name: "load_skill", arguments: JSON.stringify({ name: skillName }) } }] });
+      chunk({}, "tool_calls");
+    } else {
+      chunk({ content: "ok" });
+      chunk({}, "stop");
+    }
+    res.write("data: " + JSON.stringify({ id: "chatcmpl-skill", object: "chat.completion.chunk", created: 1, model: body.model, choices: [], usage: { prompt_tokens: 3, completion_tokens: 1, total_tokens: 4 } }) + "\n\n");
+    res.end("data: [DONE]\n\n");
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  return { base: "http://127.0.0.1:" + (server.address() as any).port, close: () => new Promise<void>((r) => server.close(() => r())) };
+}
+
+test("同一 harness 的第二次运行里，工具事件归属到第二次运行（toolContext 按本次 runId 解析）", async () => {
+  const skill = await importSkillForWiring(
+    ctx,
+    "wiring-skill.zip",
+    zipSyncForWiring({ "wiring-skill/SKILL.md": strToU8ForWiring("---\nname: wiring-skill\ndescription: 接线测试技能\n---\n正文\n") }),
+  );
+  const chat = await startSkillCallingChatServer("wiring-skill");
+  try {
+    const provider = await makeProvider(chat.base + "/v1");
+    const agent = await makeAgent(provider.id, { skillIds: [skill.id] });
+    const sessionId = await makeSession(agent.id, "ctx-propagation");
+    const r1 = await runWithHarness(ctx, agent.id, sessionId, "第一次");
+    await whenRunSettles(r1.runId);
+    assert.equal((await eventsOfRun(r1.runId, "skill_loaded")).length, 1);
+    const r2 = await runWithHarness(ctx, agent.id, sessionId, "第二次");
+    await whenRunSettles(r2.runId);
+    assert.equal((await findRow("runs", { id: r2.runId })).status, "completed");
+    assert.equal((await eventsOfRun(r2.runId, "skill_loaded")).length, 1, "第二次运行的 skill_loaded 必须记在第二次运行上");
+    assert.equal((await eventsOfRun(r1.runId, "skill_loaded")).length, 1, "第一次运行不应多出第二次的事件");
+  } finally {
+    await chat.close();
+  }
+});

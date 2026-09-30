@@ -17,9 +17,11 @@ Task 14 做了四件事：
 - **全量验证**：`npm run check && npm test && npm run build && npm run walkthrough && node /tmp/m3-browser/all.mjs` 全部通过。测试从 M2 结束时的 623 个增加到 **748 个**，全部通过，0 跳过。走查 53 步，0 页面错误。11 个浏览器脚本共 202 条断言，全部通过。
 - **mockup 逐屏对照**：发现 5 处需要修的问题，修复配额 5/5 全部用完。其中 2 处是预检留下的 M6、M12，3 处是对照时新发现的。每处都先写出能复现问题的断言，确认它在修复前失败，再改代码，每处单独提交。
 - **遗留**：超出配额和决定不修的问题，写在第 10 节。
-- **最终验收截图**：整理了 39 张，放在 `/tmp/ui-redesign-final/`，清单见 11.4。
+- **最终验收截图**：整理了 39 张，放在 `/tmp/ui-redesign-final/`，清单见 11.5。
 
 "验证"一词在本报告里都写明了验证的是哪种情况、哪些没有验证。完整的"没有验证到的"见 2.6。
+
+**终审修复轮之后**（M3 整分支终审 I1、I2、M1–M8 与两条遗留，过程与结果见附录 A）：测试 **759 个**，走查 **55 步**，最终验收截图 **40 张**。本报告正文里受这一轮影响的数字和结论已经就地更新，并注明"终审修复轮"；其余数字仍是 Task 14 验收时的实测。
 
 ---
 
@@ -59,12 +61,14 @@ Task 14 做了四件事：
 | Task 3 / Task 4 / Task 5（含 Task 3 修复） | 679 / 683 / 700 |
 | Task 6 / Task 7 / Task 8 / Task 9 | 712 / 714 / 724 / 729 |
 | Task 11 / Task 10 / Task 12 / Task 12 修复（Task 13 不加测试） | 733 / 738 / 741 / 743 |
-| Task 14 五处修复之后（最终） | **748** |
+| Task 14 五处修复之后 | **748** |
+| 终审修复轮之后（最终） | **759** |
 
 新增 125 个：
 - 新增 10 个测试文件，共 118 个：`connections-tools`（33）、`connections-mcp`（17）、`m3-shared`（15）、`assets`（12）、`connections-memory`（11）、`settings`（10）、`settings-audit-data`（6）、`auth-page`（5）、`settings-people`（5）、`connections-skills`（4）。
 - 其余 7 个来自已有文件：`design-lint` 从 6 个增加到 11 个；`ui-primitives`、`app-state`、`bootstrap-loader` 各加 1 个（都是 Task 14）；`shared-components` 少 1 个（旧 `common.tsx` 的用例随文件删除）。
 - `field-label`、`agent-capabilities`、`agent-editor` 改了 import 或断言，用例数不变。
+- 终审修复轮又加了 11 个：`m3-shared` 15 → 22（别处删除 / 修改的三个纯函数、两条空状态、两条 leaveGuard 覆盖提醒；"useDiscardGuard 接线"那条改成 import 真实的 `leaveBlocked`，数目不变）、`assets` 12 → 15（资产描述先取最新、没有改动时写明原因、筛选项的稳定 key）、`connections-memory` 11 → 12（记忆开关只改 enabled）。
 
 ---
 
@@ -81,6 +85,8 @@ Task 14 做了四件事：
 | `node /tmp/m3-browser/all.mjs` | t2–t12 共 11 个脚本全部"全部通过"（逐个脚本的断言数见 2.4） |
 
 5 处修复里，每一处提交前都单独跑过 `npm run check && npm test`，并重新构建、跑了对应的浏览器脚本（见第 4 节）。上面这一轮是 5 处全部提交之后的完整重跑。
+
+终审修复轮全部提交之后（HEAD = `2f40f9d`）又完整重跑了一轮：`npm run check` 通过；`npm test` 759 / 759，0 跳过；`npm run build` 通过，chunk 825.66 kB（gzip 252.63 kB）；`npm run walkthrough` 55 步，0 页面错误（`/tmp/m3-final-fix/walk-final/`）；`node /tmp/m3-browser/all.mjs` t2–t12 全部通过；`/tmp/m2-browser` 的 t3、t6、t8 全部通过；这一轮新写的 `/tmp/m3-final-fix/p1-fix.mjs`（30 条）、`p2-fix.mjs`（6 条）全部通过。
 
 ### 2.2 Step 2：残留与门禁复查（HEAD = `699684a`）
 
@@ -116,6 +122,7 @@ Task 14 做了四件事：
       14760 total
    ```
    最大的是 351 行，不超过 400。`scripts/ui-walkthrough.mjs` 有 452 行，按 Task 13 的裁定不拆分（spec §16.4 针对 `src`）。
+   终审修复轮之后：最大的仍是 351 行（`ConnectionDrawer.tsx` 282 → 302 行，合计 15036 行）；走查脚本 502 行。
 
 ### 2.3 Step 3：强调色五处核对
 
@@ -169,7 +176,7 @@ Task 14 做了四件事：
 
 ### 2.5 走查（`npm run walkthrough`）
 
-53 步。M2 结束时是 34 步，本期新增 19 步（Task 13）。截图目录：`/tmp/pi-ui-walkthrough/2026-09-29T23-57-42-195Z/`。
+Task 14 验收时 53 步（M2 结束时是 34 步，本期新增 19 步，Task 13），截图目录：`/tmp/pi-ui-walkthrough/2026-09-29T23-57-42-195Z/`。终审修复轮加了 2 步（第 36、45 步，终审 I2），现在 **55 步**，最终一轮截图目录：`/tmp/m3-final-fix/walk-final/`。下表是现在的步骤编号：
 
 | 步骤 | 内容 |
 |---|---|
@@ -177,22 +184,25 @@ Task 14 做了四件事：
 | 12–30 | Agent 列表、连接四个 Tab、资产库、设置-模型、旧链接重定向与规范化、Agent 卡片、编辑器（未保存浮条、离开确认、保存、历史版本、调试发送、校验、放弃更改）（M0–M2） |
 | 31 | 新页面字阶：`body` 是 13px（原审计的"旧页面基准字号"一项改写而来） |
 | 32–35 | 连接四类抽屉：关闭按钮的名称是「关闭」、抽屉里的下拉在最上层（原审计 R1） |
-| 36–37 | 资产库缩略图、资产详情（预览撑满，原审计 R3） |
-| 38–44 | 设置六个子页逐个打开，以及失败提示的底色（原审计 R4） |
-| 45–46 | 搜索弹窗、工作空间菜单 |
-| 47 | 从个人菜单退出登录（spec §18.3 第 9 步） |
-| 48–53 | 查看者：Agent 列表（Task 14 加了"权限说明与其他页同一写法"的检查）、编辑器只读、控件点不动（`force` 点击，测的是 `readOnlyGuard` 的拦截）、连接页、设置页（直接访问 `#/settings/members` 被换成模型连接）、已完成的会话页 |
+| 36 | 抽屉离开确认（终审修复轮）：工具抽屉改了描述，浏览器后退与 ✕ 都先问"放弃未保存的更改？"；取消后地址不变、改动还在；放弃后再打开是已保存的描述 |
+| 37–38 | 资产库缩略图、资产详情（预览撑满，原审计 R3） |
+| 39–44 | 设置六个子页逐个打开 |
+| 45 | API Key 明文（终审修复轮）：创建 → Esc 出现关闭确认 → 取消后明文还在 →「我已保存」直接关，列表多一条，页面上不再有明文 |
+| 46 | 失败提示的底色（原审计 R4）；之后把没保存成功的执行服务 URL 清回空值（脚本执行页现在有未保存保护） |
+| 47–48 | 搜索弹窗、工作空间菜单 |
+| 49 | 从个人菜单退出登录（spec §18.3 第 9 步） |
+| 50–55 | 查看者：Agent 列表（Task 14 加了"权限说明与其他页同一写法"的检查）、编辑器只读、控件点不动（`force` 点击，测的是 `readOnlyGuard` 的拦截）、连接页、设置页（直接访问 `#/settings/members` 被换成模型连接）、已完成的会话页 |
 
 ### 2.6 没有验证到的
 
 - **真实外部服务**：模型连接只接过假 OpenRouter 服务（`mock-mcp.mjs` 的 `/v1`），MCP 只接过假服务。没有接真实的 OpenAI / Anthropic / OpenRouter 或第三方 MCP。OAuth 授权页被浏览器拦下的情况没有实测：headless 下 `window.open` 总能打开，t3 只核对了备用链接的 href、target、rel。
-- **编辑者角色**：浏览器实测过的只有两处：t2（工具抽屉只读）和 t8（设置页只看两个子页）。MCP、Skills、记忆、资产在编辑者身份下没有实跑，只实跑了所有者和查看者。其中 Skills、记忆、资产是编辑者可以写的，这条路径只有代码审阅，与服务端的 `requireEdit` 核对过。
+- **编辑者角色**：Task 14 验收时浏览器实测过的只有 t2（工具抽屉只读）和 t8（设置页只看两个子页）两处。MCP、Skills、记忆、资产在编辑者身份下的路径，已由终审探针 `/tmp/final-review-probes/p3.mjs` 补跑 12 条，全部通过（编辑者能写 Skills、记忆、资产描述，看不到工具 / MCP 的写入口，也没有查看者说明）。
 - **连点防重入**：各抽屉连点「保存」「保存并测试」「连接测试」的防重入，只有 t2 实测了"连按两次 Enter 只发 1 次 POST"。其余靠 `canSubmit*` 纯函数的单测，加上 `submitting` / `testRunning` 两个 ref 的代码推理。
 - **API Key 的 50 个 Agent 上限**：选满 50 个时的禁用和提示没有渲染实测，走查环境的 Agent 数量不够。
 - **会话满 300 个**：`sourceSessionState` 只有单测（裁定 M3-7），没有造 300 个会话去实测。
 - **只做了桌面**：只在 1440×900、Chrome headless 下验证。没有做深色模式、移动端、非 headless 的 Chrome，也没有做读屏软件或 axe 扫描；读屏相关只核对了 DOM 上的 ARIA 属性。
 - **开发模式**：没有跑 `React.StrictMode` 的开发模式，所有浏览器实跑都是生产构建。
-- **两个真实用户并发操作**：M9 场景（记忆在别处被删）是用同一个浏览器上下文里的 API 调用加 `focus` 事件模拟的，不是两个真实的会话。
+- **两个真实用户并发操作**：M9 场景（记忆在别处被删），以及终审修复轮的"别处删除 / 别处修改"（`/tmp/m3-final-fix/p1-fix.mjs`），都是用 API 调用加 `focus` 事件模拟的。其中查看者抽屉被删的一条用第二个浏览器上下文里的所有者去删，其余是同一个浏览器上下文，不是两个真实的会话。
 - **像素级比对**：Task 12 只比对了走查的 34 张加补充的 11 张。MCP 授权流程、资产详情、成员与 API Key 抽屉等没有做像素比对，靠 t2–t11 的功能断言和本报告的目视对照。
 - **审批等待中服务端被强杀**（第 9 节第 5 条）：本期同样没有复现。
 
@@ -481,12 +491,12 @@ M0 报告"遗留"里交给本期的，处理结果见第 11 节 11.2。
    - 原因：480px 放不下两栏并排；控制端选择遵守 spec 的宽度。
    - 判断错的代价：换文件要多点一次；目录层级只体现在路径文字里。
    - 截图：`/tmp/ui-redesign-final/15-连接-Skills 抽屉.png`。
-6. **执行期新出现：M9 记忆在别处被删时的处理方式**
-   - 做了什么：编辑抽屉不关，顶部显示"这条记忆已在别处被删除。表单里的内容还在，但已经无法保存。"，保存禁用，并在底栏写明原因。
+6. **执行期新出现：M9 记忆在别处被删时的处理方式；终审修复轮推广到工具 / MCP、模型连接抽屉（终审 I1）**
+   - 做了什么：编辑抽屉不关，顶部显示"这条{记忆/连接/模型连接}已在别处被删除。表单里的内容还在，但已经无法保存。"，保存（以及「保存并测试」「连接测试」）禁用，并在底栏写明原因；这时关抽屉不再问"放弃未保存的更改？"。只读抽屉（查看者看连接、模型连接）和 Skill 抽屉没有草稿，照旧关掉，但补一条提示"这条连接已在别处被删除""这条模型连接已在别处被删除""这个技能已在别处被删除"。
    - 与预检建议的差异：预检建议照抄连接 / Skills / 模型连接的"资源不见了就关抽屉"。spec 没有写这种情况。
-   - 原因：保留用户已经打的字，让用户能复制出来（Task 5 报告与评审）。
-   - 判断错的代价：与另外三类抽屉的行为不一致，用户要自己关抽屉。
-   - 截图：`/tmp/m3-t5/02-记忆被删除-抽屉不再是新建.png`。
+   - 原因：保留用户已经打的字，让用户能复制出来（Task 5 报告与评审）。Task 14 时另外两类抽屉会不声不响地关掉、丢掉草稿（终审 I1 实测），终审修复轮统一成这一种做法。
+   - 判断错的代价：用户要自己关抽屉；已经删掉的连接不能在抽屉里"另存为新的"，要复制内容后重新添加。
+   - 截图：`/tmp/m3-t5/02-记忆被删除-抽屉不再是新建.png`、`/tmp/ui-redesign-final/40-连接-工具抽屉-别处删除.png`。
 7. **执行期新出现：抽屉开着时「查看工具」提示点不到**（Task 3 裁定）
    - 做了什么：列表行的连接测试返回时，如果抽屉里有未保存内容，就不替换抽屉，改给一条带「查看工具」的提示（保留 60 秒）。抽屉开着时这个按钮点不到，要先关抽屉。
    - 与 spec 的差异：spec §17 第 8 条要求连接测试成功后自动打开工具选择，这里多了一步。
@@ -499,6 +509,17 @@ M0 报告"遗留"里交给本期的，处理结果见第 11 节 11.2。
    - 原因：网络抖动一次就要从头翻页。
    - 判断错的代价：没有。
    - 截图：`/tmp/m3-t10/02-操作审计-加载更多失败-记录未清空.png`。
+9. **终审修复轮新增：抽屉打开之后资源在别处被修改**（终审 M1）
+   - 做了什么：工具 / MCP、模型连接、记忆三类抽屉记下自己处理过的版本（`updatedAt`）。后台刷新带来别处的新版本时：表单没有改动，就直接换成最新版本，并提示"已载入别处保存的新版本"（与 M2 编辑器同一句）；表单有改动，就在顶部提示"这条{…}在你打开之后被修改过。保存会覆盖别处的修改，保存前会再确认一次。"，保存（含「保存并测试」）前弹"覆盖别处的修改？"，选「覆盖」才保存，取消就不保存、草稿留着。记忆开关和资产描述改成先取最新的一份，只改 `enabled` / `description` 再保存。
+   - 与 spec 的差异：spec 没有写这种情况。M2 编辑器对同样的情况做了逐字段的三方合并（M2-2），抽屉没有做合并，只做"没改动就换、改了就确认"。
+   - 原因：Task 14 时抽屉和记忆开关都按打开时的快照整份保存，会静默冲掉别处的修改；资产描述连同快照里的正文一起保存，会冲掉 Agent 期间写入的新版本（终审 p1 场景 D、E 实测）。
+   - 判断错的代价：抽屉里改了一半时遇到别处的修改，只能二选一（覆盖，或者复制内容后关掉重开），不能逐字段合并；每次改资产描述、切记忆开关多一次 GET。
+   - 截图：`/tmp/m3-final-fix/02-别处修改-工具抽屉.png`、`/tmp/m3-final-fix/03-别处修改-覆盖确认.png`。
+10. **spec §16.1 的 `connections/tools/`、`connections/mcp/` 子目录没有建**（终审"报告准确性抽查"补记）
+    - 做了什么：工具和 MCP 共用 `src/features/connections/` 下的 `ConnectionsTab`、`ConnectionDrawer`、`ConnectionFields`、`form.ts`、`model.ts`，按 `kind` 区分。
+    - 与 spec 的差异：spec §16.1 的目录表里两类各有一个子目录。
+    - 原因：两类的列表、抽屉、表单大部分相同，分开会复制出两份。
+    - 判断错的代价：没有用户可见的差异；以后两类分化得多了，再拆目录。
 
 ---
 
@@ -545,18 +566,20 @@ M0 报告"遗留"里交给本期的，处理结果见第 11 节 11.2。
 
 ### 10.2 Task 14 超出配额或决定不修的问题
 
-1. 记忆卡片的底栏不贴底，同一行卡片的底栏不对齐（3.2 第 12 条）。
-2. 空状态的垂直位置在设置页和连接页之间不统一（3.2 第 13 条）。
-3. 页顶权限说明的位置随页面结构变化，不统一（3.2 第 14 条）。
-4. `scripts/ui-walkthrough.mjs:283` 的注释里提到 `.legacy-page`，残留 grep 比预期多一行（2.2 第 2 条）。改法是改写这句注释的措辞，或者让规则 7 把 `scripts/` 也纳入扫描。
+M3 终审对这几条逐一做了判断，终审修复轮的处理写在每条后面。
+
+1. 记忆卡片的底栏不贴底，同一行卡片的底栏不对齐（3.2 第 12 条）。— **终审修复轮已修**：`MemoryCard` 的 footer 加 `mt-auto`（`5f61252`）。
+2. 空状态的垂直位置在设置页和连接页之间不统一（3.2 第 13 条）。— **终审修复轮已修**：设置各子页和资产库在调用处给 `EmptyState` 传 `className="flex-none"`，与连接页一样靠上；`ui/empty.tsx` 的 `flex-1` 不动，会话页、首页等依赖它居中（`5f61252`）。
+3. 页顶权限说明的位置随页面结构变化，不统一（3.2 第 14 条）。— **不修**（终审同意）：几条说明的作用域不同，样式已经统一。
+4. `scripts/ui-walkthrough.mjs:283` 的注释里提到 `.legacy-page`，残留 grep 比预期多一行（2.2 第 2 条）。改法是改写这句注释的措辞，或者让规则 7 把 `scripts/` 也纳入扫描。— **不修**（终审同意）：注释说明的是这一步的来历，规则 7 只扫 `src` 是对的。
 5. **三套字段组件没有收敛**：
    - `src/components/Field.tsx` 的 `Field`：label 自动关联，登录页、保存资产弹窗等在用；
    - `src/components/FormRow.tsx` 的 `FormRow`：M3 的各抽屉在用；
    - `src/features/agents/editor/FormField.tsx` 的 `FormField`：M2 编辑器在用。
 
-   `FormRow` 的注释自己写着"与 M2 编辑器的 FormField 同一套写法，区别只是 id 由调用方给"，两者几乎是同一份代码。这正是 M2 报告给 M3 的建议之一，M3 没有做（见 11.3）。
+   `FormRow` 的注释自己写着"与 M2 编辑器的 FormField 同一套写法，区别只是 id 由调用方给"，两者几乎是同一份代码。这正是 M2 报告给 M3 的建议之一，M3 没有做（见 11.3）。— **终审修复轮也不做**：把 `FormField` 收进 `FormRow` 要改 M2 编辑器的全部分区，回归风险大，已经不属于修复的范围。
 6. 品牌标记里的 π 比 mockup 小（3.2 第 11 条）：符合 spec 的字体栈，不算问题，如需要可以改 `BrandMark`。
-7. **删除类确认框没有显式传 `confirmLabel`**：M3 的 5 处、M1 的 1 处、M2 的 1 处用的是默认值「确认删除」。M2 报告建议"一律显式传"（见 11.3）。现在的文案是对的，只是写法不统一。
+7. **删除类确认框没有显式传 `confirmLabel`**：M3 的 5 处、M1 的 1 处、M2 的 1 处用的是默认值「确认删除」。M2 报告建议"一律显式传"（见 11.3）。现在的文案是对的，只是写法不统一。— **不修**（终审同意）：默认值正是这 7 处的正确文案，非删除类的确认都显式传了；约定可以改写成"非删除类必须显式传"。终审修复轮新加的"覆盖别处的修改？"显式传了「覆盖」。
 
 ### 10.3 预检清单里没有修的项
 
@@ -583,7 +606,7 @@ M0 报告"遗留"里交给本期的，处理结果见第 11 节 11.2。
 | M0 基础 | tokens、base.css、自有 `ui/*`、业务组件、`routes.ts` 与旧链接、新外壳（先接旧页面）、design-lint 规则 1、2、5 | `76729a2`..`6a72f8d`（28 个提交） | 351 | Ruling 1（PT 库提前在 M0 移除）；Ruling 2（每期由我自检，用户最后统一验收）；Ruling 3（正文行高 1.75）；选中态用墨色不用强调色 | 见 11.2 |
 | M1 核心 | 首页、会话页、全部会话；后端开场问题与自动命名 | `3c5f4f0`..`36d0090`（32 个提交） | 508 | M1-3（首页发送走 outbox）；M1-4（新窗口用无脚本外层页）；M1-9（错误分三类）；终审推翻 Task 8 的推迟项，`index.html` 加 `frame-src 'none'; img-src 'self' data: blob:` | 见 11.2 |
 | M2 构建 | Agent 列表、Agent 编辑器（配置、调试、未保存、校验、历史） | `581195c`..`9921c4f`（31 个提交，不含 `99d2047`） | 623 | M2-2（纯前端并发保护与三方合并）；M2-10（运行中允许保存）；M2-12（新建时调试交接）；终审 I1（保存中离开不推翻用户的选择）；`createLeavePass` | 见 11.2、11.3 |
-| M3 其余 | 连接与能力、资产库、工作空间设置、登录与启动、全局收尾；移除 style.css、next-themes；design-lint 规则 3、4（另外规则 6 扩到整个 `src`，新增规则 7） | `99d2047` + `9921c4f`..本报告（32 个提交 + 本报告） | 748 | M3-2（OAuth 三态）、M3-4（审计 500 条）、M3-8（卡片无版本号）、M3-13（Skill 480px 下拉）、M3-24（leaveGuard 单槽） | 第 10 节 |
+| M3 其余 | 连接与能力、资产库、工作空间设置、登录与启动、全局收尾；移除 style.css、next-themes；design-lint 规则 3、4（另外规则 6 扩到整个 `src`，新增规则 7） | `99d2047` + `9921c4f`..本报告（`9921c4f` 之后 31 个提交 + 本报告，加上 `99d2047` 共 33 个）；终审修复轮另有 7 个提交（附录 A） | 748；终审修复轮后 759 | M3-2（OAuth 三态）、M3-4（审计 500 条）、M3-8（卡片无版本号）、M3-13（Skill 480px 下拉）、M3-24（leaveGuard 单槽） | 第 10 节 |
 
 整个分支 `main..HEAD` 共 123 个提交，加上本报告是 124 个（merge-base `ac8ecfb`）。
 
@@ -656,10 +679,10 @@ M0"留给 M2、M3 或顺手处理"与 M0 终审的 parked 项：
 
 | 建议 | 去向 |
 |---|---|
-| `leaveGuard` 单槽：抽屉表单要么改栈式注册，要么约定同一时间只有一个注册 | 保持单槽，用约定代替（裁定 M3-24）；`tests/m3-shared.test.ts` 有静态检查，保证编辑器目录里不用 `useDiscardGuard` |
+| `leaveGuard` 单槽：抽屉表单要么改栈式注册，要么约定同一时间只有一个注册 | 保持单槽，用约定代替（裁定 M3-24）；`tests/m3-shared.test.ts` 有静态检查，保证编辑器目录里不用 `useDiscardGuard`。终审修复轮加了一道保险：开发构建下覆盖一个还没注销的守卫时 `console.warn` |
 | `useDiscardGuard` 按新约定：`Leave = () => unknown`，确认后用 `createLeavePass` 放行，不先丢草稿 | Task 1 照做；状态机抽成 `discardGuardState.ts` 的 `requestCloseAction` / `resolveConfirm`，并有行为测试（`80e0920`） |
 | 整份替换 `ConfirmDialog` 时保留 `cancelLabel` | Task 1 没有整份替换，在原文件上加 `blockedReason`，`cancelLabel` 保留，`npm run check` 通过 |
-| 可以复用的纯函数范本（`saveFlow.ts`、`answerGate.ts`） | 各抽屉的提交门槛写成注入依赖的纯函数（`canSubmitConnection`、`canSubmitMemory`、`canSubmitProvider`、`drawerAuthState`、`draftAfterDiscover` 等），都有单测 |
+| 可以复用的纯函数范本（`saveFlow.ts`、`answerGate.ts`） | 各抽屉的提交门槛写成注入依赖的纯函数（`canSubmitConnection`、`canSubmitMemory`、`canSubmitProvider`、`drawerAuthState`、`draftAfterDiscover` 等），都有单测。终审修复轮把 `answerGate.ts` 挪到 `src/lib/`，三类抽屉的"覆盖别处的修改？"与 M2 编辑器共用 |
 | `readOnlyGuard` 挪到公共位置 | 已挪到 `src/components/readOnly.ts`（Task 1）；M2 的三个分区和测试改了 import |
 | `FormField` 与另外两套字段组件收敛 | **没有收敛**。现在有 `Field`、`FormRow`、`FormField` 三套，`FormRow` 是 `FormField` 的近似复制（10.2 第 5 条） |
 | 字段名以 `FIELD_LABEL` 为唯一来源 | M3 的连接历史沿用这个模式：`connections/model.ts` 用一张 `FIELD_LABELS` 表生成"与当前相比"的字段名（`changedFieldLabels`）。表单标签没有从这张表取，是各字段组件里直接写的 |
@@ -668,7 +691,7 @@ M0"留给 M2、M3 或顺手处理"与 M0 终审的 parked 项：
 | `ApprovalBanner` 复用 | M3 没有第三处用到它 |
 | M2 编辑器页头保存的禁用原因用 `title` | M3 Task 12 改成可见小字（`24be0b2`），推翻 M2 预检 M1 的裁定 |
 | `ConfirmDialog` 调用时一律显式传 `confirmLabel` | **只做到一部分**：吊销（「确认吊销」）、移除（「确认移除」）、回滚显式传了；删除类的 7 处（M3 的 `ConnectionsTab`、`SkillsTab`、`MemoryTab`、`AssetDetailPage`、`ProvidersPage`，以及 M1 的 `sessionActions`、M2 的 `agentActions`）用的是默认值「确认删除」，没有显式传。文案本身是对的，写进 10.2 第 7 条 |
-| 以跳转收尾的异步流程，要先确认用户还停在原页面 | 新建 MCP / 模型连接"保存并测试"后，抽屉就地换成这一条，不跳转。唯一以跳转收尾的是资产删除成功后回资产库（`AssetDetailPage.tsx:153`）：删除进行中确认框不能关，但这一处**没有**核对用户是否还在详情页 |
+| 以跳转收尾的异步流程，要先确认用户还停在原页面 | 新建 MCP / 模型连接"保存并测试"后，抽屉就地换成这一条，不跳转。唯一以跳转收尾的是资产删除成功后回资产库（Task 14 时是 `AssetDetailPage.tsx:153`，终审修复轮后是 `:173`）：删除进行中确认框不能关，但这一处**没有**核对用户是否还在详情页。终审修复轮给资产描述加了未保存保护，跳转前用 `release()` 放行，不再多问一次放弃 |
 
 ### 11.4 整个分支删除的旧文件与新增的目录
 
@@ -676,6 +699,7 @@ M0"留给 M2、M3 或顺手处理"与 M0 终审的 parked 项：
 - 旧页面：`src/App.tsx`、`src/components/Conversations.tsx`、`Dashboard.tsx`、`AgentEditor.tsx`、`Resources.tsx`、`ArtifactPanel.tsx`、`Settings.tsx`、`Auth.tsx`；
 - 兼容层与旧样式：`src/components/common.tsx`、`src/style.css`；
 - 旧组件：`src/components/ui/bubble.tsx`、`message.tsx`、`message-scroller.tsx`、`collapsible.tsx`、`sidebar.tsx`、`src/hooks/use-mobile.ts`；
+- 孤儿组件：`src/components/ui/card.tsx`、`separator.tsx`。原来只有旧的 `Resources.tsx`、`Settings.tsx` 用到，旧页面删除后 `src`、`tests` 里都没有引用了；Task 14 验收时漏记，终审 M4 指出，终审修复轮删除（`2f40f9d`）；
 - `scripts/ui-audit-legacy.mjs`：M0 新增，M3 删除。
 
 **依赖变化**：
@@ -683,25 +707,27 @@ M0"留给 M2、M3 或顺手处理"与 M0 终审的 parked 项：
 - 新增 devDependency `playwright-core@1.56.0`；
 - 新增脚本 `npm run walkthrough`。
 
-**新增的目录**（`src` 下 153 个新文件）：
+**新增的目录**（`src` 下 153 个新文件；终审修复轮后 155 个，多了 `src/components/remoteChangeState.ts`、`useRemoteChange.tsx`）：
 - `src/styles/`：`tokens.css`（唯一允许出现色值的文件）、`base.css`。
 - `src/components/ui/`：自有基础组件。
 - `src/components/`：业务组件——`StatusPill`、`PageHeader`、`EmptyState`、`ConfirmDialog`、`Drawer`、`SearchInput`、`CopyButton`、`JsonView`、`AgentAvatar`、`AssetFrame`、`Field`、`FormRow`、`PermissionNote`、`FilterChips`、`useDiscardGuard`、`readOnly`、`ResourceRow` 等。
 - `src/app/`：外壳、路由、`bootstrapLoader`、`leaveGuard`、`mcpStatus`、`usage`、会话菜单等。
-- `src/features/`，共 13 个子目录：
+- `src/features/`，共 16 个子目录（不算 `agents/` 这一层父目录是 15 个）：
   - `home/`、`conversation/`、`sessions/`；
-  - `agents/list/`、`agents/editor/`；
+  - `agents/`（含 `list/`、`editor/`）；
   - `connections/`（含 `skills/`、`memory/`）；
   - `assets/`；
   - `settings/`（含 `providers/`、`members/`、`apiKeys/`、`audit/`）；
   - `auth/`。
-- `src/lib/`：`format`、`url`、`buildInfo`。
+- `src/lib/`：`format`、`url`、`buildInfo`，以及终审修复轮从 `features/agents/editor/` 挪来的 `answerGate`。
 
 测试：`tests/` 与 `scripts/` 下新增 41 个文件。
 
 ### 11.5 用户统一验收的截图清单
 
-**目录**：`/tmp/ui-redesign-final/`，共 39 张。文件名是"序号-页面名"，都是 1440×900 的生产构建截图。
+**目录**：`/tmp/ui-redesign-final/`，共 40 张（Task 14 整理了 39 张，终审修复轮新增第 40 张）。文件名是"序号-页面名"，都是 1440×900 的生产构建截图。
+
+**终审修复轮更新了哪些**：`final-shots.mjs` 在修复后的构建上重跑，07、10、12、17、18、19、22 这 7 张整体重拍（12 的卡片底栏现在对齐）；37 换成修复后走查第 54 步（空状态靠上）；新增 40（工具抽屉里的连接在别处被删除，来自 `/tmp/m3-final-fix/p1-fix.mjs` 的第 1 张截图）。其余 31 张没有受这一轮影响，保留 Task 14 的原图，下表"来源"一栏的走查步骤号仍是 Task 14 那一轮（53 步）的编号。
 
 **来源**：
 - 大部分从本期最终一轮的走查（`/tmp/pi-ui-walkthrough/2026-09-29T23-57-42-195Z/`）和 t3、t6、t8、t9、t11 复制而来；
@@ -712,6 +738,7 @@ M0"留给 M2、M3 或顺手处理"与 M0 终审的 parked 项：
 npm run build && npm run walkthrough
 node /tmp/m3-browser/all.mjs
 node /tmp/m3-browser/final-shots.mjs
+node /tmp/m3-final-fix/p1-fix.mjs   # 第 40 张
 ```
 然后按下表从各目录复制。
 
@@ -753,9 +780,10 @@ node /tmp/m3-browser/final-shots.mjs
 | `34-查看者-Agent 列表.png` | 查看者 · Agent 列表（修复 5 之后） | 走查 48 |
 | `35-查看者-编辑器只读.png` | 查看者 · 编辑器 | 走查 49 |
 | `36-查看者-连接页.png` | 查看者 · 连接页 | 走查 51 |
-| `37-查看者-设置页.png` | 查看者 · 设置页（只看两个子页） | 走查 52 |
+| `37-查看者-设置页.png` | 查看者 · 设置页（只看两个子页；空状态靠上） | 终审修复轮的走查 54（`/tmp/m3-final-fix/walk-final/`） |
 | `38-查看者-会话页.png` | 查看者 · 会话页 | 走查 53 |
 | `39-查看者-资产详情.png` | 查看者 · 资产详情 | t6 04 |
+| `40-连接-工具抽屉-别处删除.png` | 工具抽屉里正在编辑的连接在别处被删除：草稿留着，顶部写明，保存禁用并写明原因（终审 I1） | 终审修复轮 p1-fix 01 |
 
 对照 mockup 时用：`/tmp/m3-mockups/04-shell.png`、`05-conversation.png`、`06-other-screens.png`，以及 06 的四段分段截图。
 

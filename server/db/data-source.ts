@@ -9,6 +9,7 @@ import { buildEntities } from "./entities.ts";
 import { Baseline1758000000000 } from "./migrations/1758000000000-Baseline.ts";
 import { MessageAuditSeq1758000001000 } from "./migrations/1758000001000-MessageAuditSeq.ts";
 import { InterruptedEffects1758000002000 } from "./migrations/1758000002000-InterruptedEffects.ts";
+import { RunLanes1758000003000 } from "./migrations/1758000003000-RunLanes.ts";
 
 let ds: DataSource | null = null;
 let initializing: Promise<DataSource> | null = null;
@@ -138,7 +139,7 @@ export async function initDb(opts: { dropSchema?: boolean } = {}): Promise<DataS
     // --packages=external）看不到 glob 指向哪些文件，迁移类不会被打进
     // dist/server.js；生产环境 node dist/server.js 时该路径相对 cwd 也不存在，
     // 结果是开发环境迁移正常、生产环境一张表都不建，且不报错。
-    migrations: [Baseline1758000000000, MessageAuditSeq1758000001000, InterruptedEffects1758000002000],
+    migrations: [Baseline1758000000000, MessageAuditSeq1758000001000, InterruptedEffects1758000002000, RunLanes1758000003000],
     logging: process.env.DB_LOGGING === "true",
   });
   initializing = (async () => {

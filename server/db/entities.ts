@@ -30,7 +30,8 @@ export type WorkspaceRow = { id: string; name: string; createdAt: number; settin
 export type MembershipRow = { workspaceId: string; userId: string; role: string };
 export type ResourceRow = { id: string; workspaceId: string; kind: string; name: string; data: string; secret: string | null; createdAt: number; updatedAt: number };
 export type SessionRow = { id: string; workspaceId: string; agentId: string; name: string; archived: boolean; activeRun: string | null; createdAt: number; updatedAt: number; storagePath: string | null; activeBranch: string | null; lastPreview: string | null; needsResume: boolean; migratedAt: number | null };
-export type RunRow = { id: string; workspaceId: string; sessionId: string; status: string; mode: string; snapshot: string; inputTokens: number; outputTokens: number; turns: number; toolCalls: number; error: string | null; createdAt: number; finishedAt: number | null };
+/** lane / parentRunId / parentToolCallId：子 Agent 运行（跑在父会话 harness 的 `sub:<runId>` lane 上）才有值，顶层运行为 null。 */
+export type RunRow = { id: string; workspaceId: string; sessionId: string; status: string; mode: string; snapshot: string; inputTokens: number; outputTokens: number; turns: number; toolCalls: number; error: string | null; createdAt: number; finishedAt: number | null; lane: string | null; parentRunId: string | null; parentToolCallId: string | null };
 export type MessageRow = { seq: number; id: string; workspaceId: string; sessionId: string; runId: string; role: string; content: string; data: string; createdAt: number };
 export type EventRow = { id: number; workspaceId: string; runId: string; type: string; data: string; createdAt: number };
 export type ActionRow = { id: string; workspaceId: string; runId: string; toolCallId: string; name: string; args: string; status: string; result: string | null; createdAt: number; updatedAt: number; decidedBy: string | null; reason: string | null };
@@ -187,8 +188,14 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       error: text({ nullable: true }),
       createdAt: ms({ nullable: false }),
       finishedAt: ms({ nullable: true }),
+      lane: key({ nullable: true }),
+      parentRunId: key({ nullable: true }),
+      parentToolCallId: key({ nullable: true }),
     },
-    indices: [{ name: "idx_runs_workspace", columns: ["workspaceId", "createdAt"] }],
+    indices: [
+      { name: "idx_runs_workspace", columns: ["workspaceId", "createdAt"] },
+      { name: "idx_runs_parent", columns: ["parentRunId"] },
+    ],
   });
 
   // seq 当主键、id 降为唯一列：sqlite 的自增必须是 INTEGER PRIMARY KEY，

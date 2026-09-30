@@ -79,6 +79,15 @@ export function updateBlockedReason(bytes: number): string | null {
 export const assetUpdateBlocked = (a: Asset, description: string, resources: Resource[]): string | null =>
   updateBlockedReason(updateBytesWith(assetUpdateBaseBytes(a, resources), description));
 
+/**
+ * 改描述的请求（终审 M1）：调用方先 GET 这份资产的最新一份，这里只换 description。不能拿页面上的快照整份 PUT 回去——
+ * Agent 在这期间写入的新版本正文会被快照里的旧正文覆盖。150KB 的上限也按最新的正文重新算（新版本可能更大）：超过时不发请求，给出原因。
+ */
+export function assetDescriptionUpdate(latest: Asset, description: string, resources: Resource[]): { blocked: string } | { body: ReturnType<typeof assetUpdateBody> } {
+  const blocked = assetUpdateBlocked(latest, description, resources);
+  return blocked ? { blocked } : { body: assetUpdateBody(latest, description, resources) };
+}
+
 /** 当前版本号：版本表里存的是被替换掉的旧版本（m2-facts §2.1），当前 = 最大版本号 + 1；没有旧版本时是 v1。 */
 export const currentVersion = (versions: { version: number }[]) => (versions.length ? Math.max(...versions.map((v) => v.version)) + 1 : 1);
 

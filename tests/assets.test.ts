@@ -7,6 +7,7 @@ import {
   assetAgentName,
   assetUpdateBaseBytes,
   assetCardMeta,
+  assetDescriptionUpdate,
   assetSourceOptions,
   assetUpdateBlocked,
   assetUpdateBody,
@@ -83,6 +84,20 @@ test("assetUpdateBlocked：请求体按 UTF-8 字节算，恰好 150000 可以�
   assert.notEqual(assetUpdateBlocked(asset("x", { content: "中".repeat(50000) }), "", resources), null);
 });
 
+test("assetDescriptionUpdate：改描述只换 description，正文取最新 GET 到的那一份；150KB 上限按最新正文重算（终审 M1）", () => {
+  // 页面上的快照还是旧正文；Agent 在这期间写入了新版本
+  const latest = asset("x", { content: "<p>Agent 刚写入的新版本</p>", description: "旧描述" });
+  const r = assetDescriptionUpdate(latest, " 新描述 ", resources);
+  assert.ok("body" in r);
+  assert.equal(r.body.data.content, "<p>Agent 刚写入的新版本</p>", "正文是最新的，不是快照里的旧正文");
+  assert.equal(r.body.data.description, "新描述");
+  // 快照时还能改，最新的正文已经超过上限：不发请求，给出原因
+  const grown = asset("x", { content: "a".repeat(UPDATE_BODY_LIMIT) });
+  const blocked = assetDescriptionUpdate(grown, "新描述", resources);
+  assert.ok("blocked" in blocked);
+  assert.match(blocked.blocked, /超过服务端单次更新的上限/);
+});
+
 test("updateBytesWith：基准字节数加上描述的转义字节数，与整份序列化的结果一致（含引号、反斜杠、换行、中文）", () => {
   const a = asset("x", { content: "<p>正文</p>", description: "旧的" });
   const base = assetUpdateBaseBytes(a, resources);
@@ -110,6 +125,9 @@ const header = (over: any = {}) =>
       description: "",
       canEdit: true,
       blockedFor: () => null,
+      editing: null,
+      onEdit() {},
+      onCancelEdit() {},
       savingDescription: false,
       onSaveDescription: async () => true,
       session: "ok",

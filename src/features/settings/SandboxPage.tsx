@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { patch } from "@/api";
 import type { Bootstrap } from "../../../shared/types";
 import { FormRow } from "@/components/FormRow";
+import { useDiscardGuard } from "@/components/useDiscardGuard";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
@@ -12,6 +13,8 @@ import { SettingsHeader } from "./SettingsHeader";
  * 设置 · 脚本执行（spec §12.5：行为不变）：URL + Token，PATCH /settings；Token 留空表示保持不变（无法清空，行为不变）。只有所有者进得来。
  * 修复第 1 轮 F2/F4：提交门槛（没有改动、正在忙都不能提交）、禁用原因写成可见文字、ref 挡住重入，写法对齐 ProviderDrawer；
  * URL 输入变化时清掉之前的校验错误。
+ * 终审 M2：填了 URL 或 Token 还没保存就离开（点设置导航、侧栏、后退、刷新）先确认，写法与各抽屉一致（useDiscardGuard）；
+ * 这一页自己不注册别的守卫（裁定 M3-24）。
  */
 export function SandboxPage({ data, refresh }: { data: Bootstrap; refresh: () => Promise<void> }) {
   const [base, setBase] = useState(data.settings.sandboxUrl || "");
@@ -22,6 +25,15 @@ export function SandboxPage({ data, refresh }: { data: Bootstrap; refresh: () =>
   // Token 只写不读，只要填过就算"有改动"；base 只在成功保存后才前移，所以刚保存完、没再改的状态会正确回到"没有改动"。
   const dirty = url.trim() !== base || key !== "";
   const canSubmit = dirty && !saving;
+  // 这一页没有"关闭"，onDiscard 只在 requestClose 时用到（路由离开确认后页面卸载，草稿自然没了）：恢复成已保存的值
+  const guard = useDiscardGuard({
+    active: dirty,
+    onDiscard: () => {
+      setUrl(base);
+      setKey("");
+    },
+    description: "这次填写的执行服务 URL 和 Token 不会保存。",
+  });
   // 挡住重入：按 Enter 又点「保存执行设置」、连按两次 Enter，都不该发出两次请求（与 ProviderDrawer 同一套写法）
   const submitting = useRef(false);
   const save = async () => {
@@ -92,6 +104,7 @@ export function SandboxPage({ data, refresh }: { data: Bootstrap; refresh: () =>
           {!dirty && <span className="text-caption text-ink-4">没有需要保存的更改</span>}
         </div>
       </form>
+      {guard.dialog}
     </>
   );
 }

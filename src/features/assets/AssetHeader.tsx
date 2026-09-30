@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import { ArrowLeft, Download, ExternalLink, MoreHorizontal, Pencil } from "lucide-react";
 import { Pick } from "@/components/Field";
 import { Button } from "@/components/ui/button";
@@ -10,7 +10,8 @@ export type VersionOption = { value: string; label: string };
 
 /**
  * 资产详情页头（spec §11.2）：返回、名称、描述（可以就地编辑）、来自会话、版本选择、下载、新窗口、⋯ 删除。
- * 只负责显示；请求由 AssetDetailPage 发。
+ * 只负责显示；请求由 AssetDetailPage 发。正在编辑的描述（editing）也由 AssetDetailPage 持有（终审 M2）：没保存就离开要先确认，
+ * 删除资产后跳走前要放行，这两件事都在页面上做。Esc 和「取消」走 onCancelEdit，有改动时同样先确认。
  */
 export function AssetHeader({
   name,
@@ -18,6 +19,9 @@ export function AssetHeader({
   description,
   canEdit,
   blockedFor,
+  editing,
+  onEdit,
+  onCancelEdit,
   savingDescription,
   onSaveDescription,
   session,
@@ -37,6 +41,12 @@ export function AssetHeader({
   canEdit: boolean;
   /** 用这段描述更新时，请求体会不会超过服务端上限；超过时返回可见的原因（裁定 M3-5） */
   blockedFor: (description: string) => string | null;
+  /** 正在编辑的描述；null 表示没在编辑 */
+  editing: string | null;
+  /** 开始编辑、输入、保存成功后结束编辑（null） */
+  onEdit: (value: string | null) => void;
+  /** Esc、「取消」：有改动时由页面先确认 */
+  onCancelEdit: () => void;
   savingDescription: boolean;
   onSaveDescription: (description: string) => Promise<boolean>;
   session: "none" | "ok" | "deleted" | "unknown";
@@ -50,7 +60,6 @@ export function AssetHeader({
   onOpenWindow: () => void;
   onDelete: () => void;
 }) {
-  const [editing, setEditing] = useState<string | null>(null);
   const editBlockedReason = blockedFor(description);
   const saveBlockedReason = editing === null ? null : blockedFor(editing);
   // 能不能提交（参照 memory.ts 的 canSubmitMemory：只读、没有改动、正在忙、被禁止修改，都不该被 Enter 隐式提交或点「保存」触发）
@@ -61,7 +70,7 @@ export function AssetHeader({
     if (!canSubmit || submitting.current || editing === null) return;
     submitting.current = true;
     try {
-      if (await onSaveDescription(editing)) setEditing(null);
+      if (await onSaveDescription(editing)) onEdit(null);
     } finally {
       submitting.current = false;
     }
@@ -113,7 +122,7 @@ export function AssetHeader({
         <div className="flex items-center gap-2 pl-9">
           <p className="m-0 min-w-0 text-ui text-ink-2">{description || <span className="text-ink-4">没有描述</span>}</p>
           {canEdit && (
-            <Button variant="ghost" size="sm" disabled={!!editBlockedReason} onClick={() => setEditing(description)}>
+            <Button variant="ghost" size="sm" disabled={!!editBlockedReason} onClick={() => onEdit(description)}>
               <Pencil />
               编辑描述
             </Button>
@@ -135,11 +144,11 @@ export function AssetHeader({
             className="max-w-xl"
             value={editing}
             maxLength={500}
-            onChange={(e) => setEditing(e.target.value)}
+            onChange={(e) => onEdit(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Escape") {
                 e.preventDefault();
-                setEditing(null);
+                onCancelEdit();
               }
             }}
             placeholder="一句话说明它是什么"
@@ -149,7 +158,7 @@ export function AssetHeader({
             {savingDescription && <Spinner label="保存中" className="size-3.5" />}
             保存
           </Button>
-          <Button type="button" size="sm" variant="secondary" disabled={savingDescription} onClick={() => setEditing(null)}>
+          <Button type="button" size="sm" variant="secondary" disabled={savingDescription} onClick={onCancelEdit}>
             取消
           </Button>
           {saveBlockedReason && <span className="text-caption text-ink-3">{saveBlockedReason}</span>}

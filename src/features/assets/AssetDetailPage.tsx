@@ -9,12 +9,13 @@ import { AssetFrame, downloadAsset, openAssetWindow } from "@/components/AssetFr
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { EmptyState } from "@/components/EmptyState";
 import { PermissionNote } from "@/components/PermissionNote";
+import { useDiscardGuard } from "@/components/useDiscardGuard";
 import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
 import type { ResourceVersion } from "@/features/connections/HistoryPanel";
 import { formatTime } from "@/lib/format";
 import { AssetHeader, type VersionOption } from "./AssetHeader";
-import { assetAgentName, assetUpdateBaseBytes, assetUpdateBody, currentVersion, sourceSessionState, updateBlockedReason, updateBytesWith, type Asset } from "./model";
+import { assetAgentName, assetDescriptionUpdate, assetUpdateBaseBytes, currentVersion, sourceSessionState, updateBlockedReason, updateBytesWith, type Asset } from "./model";
 
 type Versions = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; list: ResourceVersion[] };
 
@@ -30,6 +31,14 @@ export function AssetDetailPage({ assetId, data, refresh }: { assetId: string; d
   const [versions, setVersions] = useState<Versions>({ status: "loading" });
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  // 正在就地编辑的描述（null = 没在编辑）。改了还没保存就离开（侧栏、返回、后退、刷新）先确认（终审 M2，写法与各抽屉一致）；
+  // 这一页自己不注册别的守卫（裁定 M3-24）。Esc、「取消」走 requestClose：有改动时同样先确认
+  const [editing, setEditing] = useState<string | null>(null);
+  const guard = useDiscardGuard({
+    active: !!asset && editing !== null && editing !== asset.data.description,
+    onDiscard: () => setEditing(null),
+    description: "这次对描述的修改不会保存。",
+  });
 
   const loadVersions = useCallback(() => {
     setVersions({ status: "loading" });
@@ -73,7 +82,14 @@ export function AssetDetailPage({ assetId, data, refresh }: { assetId: string; d
   const saveDescription = async (description: string) => {
     setSaving(true);
     try {
-      await put(`/resources/${asset.id}`, assetUpdateBody(asset, description, data.resources));
+      // 先取最新的一份、只换描述（终审 M1）：页面上的 asset 是 bootstrap 快照，Agent 这期间写入的新正文不能被它冲掉
+      const update = assetDescriptionUpdate(await api<Asset>(`/resources/${asset.id}`), description, data.resources);
+      if ("blocked" in update) {
+        toast.error(update.blocked);
+        await refresh().catch(() => {});
+        return false;
+      }
+      await put(`/resources/${asset.id}`, update.body);
       await refresh().catch(() => {});
       toast.success("描述已保存，存成了一个新版本");
       return true;
@@ -93,6 +109,9 @@ export function AssetDetailPage({ assetId, data, refresh }: { assetId: string; d
         description={asset.data.description}
         canEdit={canEdit}
         blockedFor={(d) => updateBlockedReason(updateBytesWith(baseBytes, d))}
+        editing={editing}
+        onEdit={setEditing}
+        onCancelEdit={guard.requestClose}
         savingDescription={saving}
         onSaveDescription={saveDescription}
         session={session}
@@ -150,10 +169,13 @@ export function AssetDetailPage({ assetId, data, refresh }: { assetId: string; d
         successMessage="资产已删除"
         onConfirm={async () => {
           await del(`/resources/${asset.id}`);
+          // 资产已经删了，没保存的描述也没处可存：跳回资产库前放行，不再问"放弃未保存的更改？"
+          guard.release();
           go({ name: "assets" });
           await refresh().catch(() => {});
         }}
       />
+      {guard.dialog}
     </div>
   );
 }

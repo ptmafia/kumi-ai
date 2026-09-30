@@ -16,6 +16,8 @@ import { requestCloseAction, resolveConfirm, type Pending } from "./discardGuard
  * 方便脱离 React 直接测。
  * leaveGuard 只有一个注册位置，后注册的覆盖先注册的（裁定 M3-24）：这里只在 active 期间注册、关掉就注销；
  * 不要在自己常驻注册了守卫的页面（Agent 编辑器）里用它，否则抽屉关掉后编辑器的守卫不会回来。
+ * release()：离开已成定局（这一页的资源刚被删除，马上跳走），之后的路由离开不再拦——与 Agent 编辑器 useLeaveConfirm 的
+ * release 同一个用法。一直有效到卸载：go() 自己问一次、随后的 hashchange 再问一次，中间可能重新渲染，只管一次的放行不够用。
  */
 export function useDiscardGuard({
   active,
@@ -29,15 +31,16 @@ export function useDiscardGuard({
   title?: string;
   description?: ReactNode;
   confirmLabel?: string;
-}): { requestClose: () => void; dialog: ReactNode } {
+}): { requestClose: () => void; release: () => void; dialog: ReactNode } {
   const activeRef = useRef(active);
   activeRef.current = active;
+  const released = useRef(false);
   const [pass] = useState(createLeavePass);
   const [pending, setPending] = useState<Pending | null>(null);
 
   useEffect(() => {
     if (!active) return;
-    const off = setLeaveGuard({ isBlocking: () => !pass.consume() && activeRef.current, ask: (leave) => setPending({ kind: "route", leave }) });
+    const off = setLeaveGuard({ isBlocking: () => !pass.consume() && activeRef.current && !released.current, ask: (leave) => setPending({ kind: "route", leave }) });
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
       e.preventDefault();
       e.returnValue = "";
@@ -68,5 +71,5 @@ export function useDiscardGuard({
       }}
     />
   );
-  return { requestClose, dialog };
+  return { requestClose, release: () => void (released.current = true), dialog };
 }

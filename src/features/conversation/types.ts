@@ -44,6 +44,10 @@ export type LiveTool = {
 
 export type LiveNotice = { id: string; tone: "info" | "warn"; text: string };
 
+/** 运行中排队的插话（harness 的 steer / followUp / nextRun 队列），来自 queue_updated 事件 */
+export type QueuedKind = "steer" | "followUp" | "nextRun";
+export type QueuedItem = { entryId: string; kind: QueuedKind; text: string };
+
 export type TurnItem =
   | { type: "steps"; id: string; steps: Step[] }
   | { type: "text"; id: string; markdown: string; streaming: boolean; tokens?: number; createdAt: number }

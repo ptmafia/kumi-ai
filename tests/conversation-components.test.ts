@@ -232,3 +232,19 @@ test("ApprovalBanner：一个按钮，写明有几个操作等你确认（会话
   assert.match(html, /^<button type="button"/);
   assert.match(html, /有 2 个操作等你确认/);
 });
+
+test("QueuePanel：按类别标注排队项并给每项一个取消按钮；空列表不渲染", async () => {
+  const { QueuePanel } = await import("../src/features/conversation/QueuePanel.tsx");
+  const items = [
+    { entryId: "e1", kind: "steer" as const, text: "插进本轮" },
+    { entryId: "e2", kind: "followUp" as const, text: "收尾后追问" },
+    { entryId: "e3", kind: "nextRun" as const, text: "下一轮再问" },
+  ];
+  const html = renderToStaticMarkup(h(QueuePanel, { items, onCancel: noop }));
+  assert.match(html, /插话/);
+  assert.match(html, /排队/);
+  assert.match(html, /下一轮/);
+  assert.match(html, /收尾后追问/);
+  assert.equal((html.match(/aria-label="取消排队"/g) || []).length, 3);
+  assert.equal(renderToStaticMarkup(h(QueuePanel, { items: [], onCancel: noop })), "");
+});

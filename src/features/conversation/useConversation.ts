@@ -68,7 +68,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     },
     onArtifactCreated: quietRefresh,
   });
-  const { live, send, load, steer, stop, dismissApproval } = stream;
+  const { live, send, load, steer, cancelQueued, stop, dismissApproval } = stream;
 
   const doSend = useCallback(
     (input: string) =>
@@ -207,7 +207,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     placeholder: live.running ? "Agent 运行中，可以补充要求…" : `回复${agent?.name ?? "Agent"}…`,
     readonlyText: "你是查看者，无法发送消息",
     onSend: () => void doSend(draft.trim()),
-    onSteer: async (m: "steer" | "followUp") => {
+    onSteer: async (m: "steer" | "followUp" | "nextRun") => {
       if (await steer(draft.trim(), m)) setDraft("");
     },
     onStop: () => void stop(),
@@ -232,6 +232,8 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     composer,
     /** 直接发送一段输入（带失败后的重新同步），例如 M2 的「保存并发送」 */
     send: doSend,
+    /** 取消一条排队中的插话（QueuePanel） */
+    cancelQueued,
     setDraft,
     rename,
     reconnect,

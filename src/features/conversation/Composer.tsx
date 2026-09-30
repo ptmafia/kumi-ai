@@ -19,7 +19,7 @@ type Props = {
   mode: ComposerMode;
   placeholder: string;
   onSend: () => void;
-  onSteer: (mode: "steer" | "followUp") => void;
+  onSteer: (mode: "steer" | "followUp" | "nextRun") => void;
   onStop: () => void;
   onUnarchive?: () => void;
   readonlyText?: string;
@@ -140,7 +140,13 @@ function PrimaryAction(p: Props & { tooLong: boolean }) {
               <DropdownMenuItem disabled={p.tooLong} onSelect={() => p.onSteer("followUp")}>
                 <span className="flex flex-col">
                   <span className="font-medium">排队</span>
-                  <span className="text-caption text-ink-3">等这次任务结束后再发送</span>
+                  <span className="text-caption text-ink-3">等这次任务收尾后，在同一次运行里继续</span>
+                </span>
+              </DropdownMenuItem>
+              <DropdownMenuItem disabled={p.tooLong} onSelect={() => p.onSteer("nextRun")}>
+                <span className="flex flex-col">
+                  <span className="font-medium">下一轮再问</span>
+                  <span className="text-caption text-ink-3">等这次运行彻底结束后，作为新一轮开始</span>
                 </span>
               </DropdownMenuItem>
               <DropdownMenuSeparator />

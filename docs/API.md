@@ -49,13 +49,13 @@
 
 省略 secret 表示保持原密钥；显式传空字符串表示清除。读取只返回 hasSecret，不返回原文或密文。模型、工具和 MCP 的创建及修改仅允许所有者。
 
-主要 SSE 事件包括 run_started、turn_started、assistant_started、text_delta、message_saved、tool_started、tool_finished、approval_required、approval_decided、skill_loaded、memory_saved、memory_forgotten、subagent_finished、steered、context_compacted、context_trimmed、run_finished。事件 id 单调递增且保存在数据库中。
+主要 SSE 事件包括 run_started、turn_started、assistant_started、text_delta、message_saved、tool_started、tool_finished、approval_required、approval_decided、skill_loaded、memory_saved、memory_forgotten、subagent_finished、steered、queue_updated、context_compacted、context_trimmed、run_finished。事件 id 单调递增且保存在数据库中。
 
 `approval_required` 带 `actionId`、`name`（展示名）、`tool`（内部工具名，用于加白名单）、`agentId` 和 `args`。
 
 `context_compacted` 表示早前对话被压成摘要保留，带 `droppedMessages` 与 `summaryChars`；只有在摘要生成不可用（演示模式或模型报错）时才会退回 `context_trimmed`，即真正丢弃。
 
-`/runs/:id/steer` 的 `steer` 会在当前这步之后进入本轮，`followUp` 排到整次任务收尾之后；运行已结束时返回 409。
+`/runs/:id/steer` 的 `mode` 有三种：`steer` 在当前这步之后进入本轮，`followUp` 排到整次任务收尾之后（同一次运行里继续），`nextRun` 等本次运行彻底结束后作为新一轮开始；返回 `{ ok, mode, entryId }`。运行已结束时返回 409。排队项可用 `DELETE /runs/:id/queue/:entryId` 取消，返回 `{ ok, kind }`，`kind` 为 `cancelled`、`already_consumed` 或 `not_found`。队列每次变化都会发 `queue_updated` 事件，`items` 为 `{ entryId, kind, text }` 列表。
 
 错误返回 `{ "error": "说明" }`。跨空间资源返回 404，没有工作空间成员身份返回 403，未登录返回 401，并发运行和仍被引用的资源删除返回 409。工具返回的业务错误也会作为模型可见的工具结果保存。
 

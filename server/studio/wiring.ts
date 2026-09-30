@@ -247,23 +247,45 @@ export async function cancelStudioRun(ctx: Context, runId: string) {
  * 记录同样意味着"这个 runId 的 driveStudioRun 还没跑到 finally 清理这一步"，是
  * 对等的存在性判定。
  */
+export type SteerMode = "steer" | "followUp" | "nextRun";
+
 export async function steerStudioRun(
   ctx: Context,
   runId: string,
   input: string,
-  mode: "steer" | "followUp",
+  mode: SteerMode,
 ) {
   const run = await ownRun(ctx, runId);
   requireEdit(ctx);
   const lane = harnessRunLanes.get(run.id);
   if (!lane) fail(409, "这个运行已经结束，无法继续插话");
+  // 三种队列都是 harness 原生能力：steer 在当前轮的下一个可打断点插入；followUp 排到本次
+  // 运行收尾之后、同一次运行里继续；nextRun 等本次运行彻底结束后作为新一轮开始。
   const result =
     mode === "followUp"
       ? await lane.followUp(input, undefined, BACKGROUND_CONTEXT)
-      : await lane.steer(input, undefined, BACKGROUND_CONTEXT);
+      : mode === "nextRun"
+        ? await lane.nextRun(input, undefined, BACKGROUND_CONTEXT)
+        : await lane.steer(input, undefined, BACKGROUND_CONTEXT);
   if (!result.ok) fail(409, `插话失败：${result.error._tag}`);
-  emit(ctx, run.id, "steered", { mode, input });
-  return { ok: true, mode };
+  emit(ctx, run.id, "steered", { mode, input, entryId: result.value.entryId });
+  return { ok: true, mode, entryId: result.value.entryId };
+}
+
+/** 取消一条还没被消费的排队项（steer / followUp / nextRun 都行）。已消费返回
+ * already_consumed、找不到返回 not_found——两者都不是错误，前端据 kind 提示即可。 */
+export async function cancelQueuedStudioRun(
+  ctx: Context,
+  runId: string,
+  entryId: string,
+): Promise<{ ok: true; kind: "cancelled" | "already_consumed" | "not_found" }> {
+  const run = await ownRun(ctx, runId);
+  requireEdit(ctx);
+  const lane = harnessRunLanes.get(run.id);
+  if (!lane) fail(409, "这个运行已经结束，队列已清空");
+  const result = await lane.cancelQueued(entryId, BACKGROUND_CONTEXT);
+  if (!result.ok) fail(409, `取消排队项失败：${result.error._tag}`);
+  return { ok: true, kind: result.value.kind };
 }
 
 /**

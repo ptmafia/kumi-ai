@@ -173,3 +173,22 @@ test("outbox：取一次就清空", () => {
   assert.equal(takeOutbox("s1"), "你好");
   assert.equal(takeOutbox("s1"), null);
 });
+
+test("queue_updated 覆盖排队列表；run_finished 清空（运行结束后队列已被消费或作废）", () => {
+  const items = [
+    { entryId: "e1", kind: "nextRun", text: "下一轮再问" },
+    { entryId: "e2", kind: "followUp", text: "收尾后追问" },
+  ];
+  const s = run([ev("queue_updated", { items })]);
+  assert.deepEqual(s.queue, items);
+  const s2 = run([ev("queue_updated", { items: [items[1]] })], s);
+  assert.deepEqual(s2.queue.map((q) => q.entryId), ["e2"]);
+  const s3 = run([ev("run_finished", { status: "completed" })], s2);
+  assert.deepEqual(s3.queue, []);
+});
+
+test("sent（新一轮运行开始）会清空上一轮遗留的排队列表", () => {
+  const s = run([ev("queue_updated", { items: [{ entryId: "e1", kind: "steer", text: "x" }] })]);
+  const s2 = liveReducer(s, { type: "sent", runId: "r2", input: "下一句" });
+  assert.deepEqual(s2.queue, []);
+});

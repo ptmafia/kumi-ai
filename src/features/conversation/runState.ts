@@ -6,7 +6,7 @@
  * 时整条事件被原样丢弃，避免过期订阅的回放污染当前这一代状态。
  */
 import type { ChatMessage } from "../../../shared/types";
-import type { ErrorKind, LiveNotice, LiveTool, PendingApproval } from "./types";
+import type { ErrorKind, LiveNotice, LiveTool, PendingApproval, QueuedItem } from "./types";
 
 export type RunEvent = { id: number; type: string; data: any; createdAt: number };
 
@@ -27,6 +27,8 @@ export type LiveState = {
   epoch: number;
   /** 已发送但还没收到落库的 message_saved 确认的用户输入，用于乐观显示（Task 9 消费） */
   pendingUser: string | null;
+  /** 运行中排队的插话，queue_updated 每次整体覆盖；运行结束清空 */
+  queue: QueuedItem[];
 };
 
 export type LiveAction =
@@ -53,6 +55,7 @@ export const initialLive = (messages: ChatMessage[], runId: string | null): Live
   cursor: 0,
   epoch: 0,
   pendingUser: null,
+  queue: [],
 });
 
 const COMPACTED = "较早的对话已压缩为摘要";
@@ -76,7 +79,7 @@ export function liveReducer(s: LiveState, a: LiveAction): LiveState {
       // 上一次的错误与提示要清掉，否则发送期间它们会被 buildTurns 挪到 pending 轮里再显示一次
       return { ...s, pendingUser: a.input, error: null, errorKind: null, notices: [] };
     case "sent":
-      return { ...s, runId: a.runId, running: true, partial: "", tools: {}, approvals: [], notices: [], error: null, errorKind: null, lastInput: a.input, cursor: 0, epoch: s.epoch + 1 };
+      return { ...s, runId: a.runId, running: true, partial: "", tools: {}, approvals: [], notices: [], queue: [], error: null, errorKind: null, lastInput: a.input, cursor: 0, epoch: s.epoch + 1 };
     case "sendFailed":
       return { ...s, running: false, error: a.message, errorKind: "send", lastInput: a.input };
     case "streamLost":
@@ -137,6 +140,8 @@ function reduceEvent(s: LiveState, e: RunEvent): LiveState {
       return s.approvals.some((x) => x.actionId === d.actionId) ? s : { ...s, approvals: [...s.approvals, d as PendingApproval] };
     case "approval_decided":
       return { ...s, approvals: s.approvals.filter((x) => x.actionId !== d.actionId) };
+    case "queue_updated":
+      return { ...s, queue: Array.isArray(d.items) ? (d.items as QueuedItem[]) : [] };
     case "context_compacted":
     case "context_trimmed":
       return s.notices.some((n) => n.text === COMPACTED) ? s : { ...s, notices: [...s.notices, { id: `notice-${e.id}`, tone: "info", text: COMPACTED }] };
@@ -146,7 +151,7 @@ function reduceEvent(s: LiveState, e: RunEvent): LiveState {
       return addNotice(s, `notice-${e.id}`, "warn", text);
     }
     case "run_finished": {
-      const base = { ...s, running: false, partial: "", approvals: [] as PendingApproval[], pendingUser: null };
+      const base = { ...s, running: false, partial: "", approvals: [] as PendingApproval[], pendingUser: null, queue: [] as QueuedItem[] };
       if (d.status === "cancelled") return addNotice(base, `notice-${e.id}`, "info", d.error || "已停止运行");
       return { ...base, error: d.error || null, errorKind: d.error ? "run" : null };
     }

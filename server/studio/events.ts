@@ -249,6 +249,18 @@ export async function subscribeLaneEvents(
         forwardTool("tool_finished", finished);
         break;
       }
+      case "queue_update": {
+        // 排队中的插话（steer / followUp / nextRun）。custom 类型的排队写入不展示。
+        const items = (event.queues ?? [])
+          .filter((q) => q.type === "message")
+          .map((q) => ({
+            entryId: q.entryId,
+            kind: q.kind,
+            text: hide(messageText((q as { message: unknown }).message)),
+          }));
+        emit(ctx, runId, "queue_updated", { items });
+        break;
+      }
       case "compaction_end": {
         // 见文件顶部 [E-3]：只有真正产出摘要（status==="completed"）才映射成
         // context_compacted，三种 reason 一视同仁；declined/failed 都不转发。

@@ -10,6 +10,7 @@ import { go } from "@/app/useRoute";
 import { ApprovalBanner } from "./ApprovalBanner";
 import { ArtifactSplit, type OpenArtifact } from "./ArtifactSplit";
 import { Composer } from "./Composer";
+import { QueuePanel } from "./QueuePanel";
 import { ConversationHeader } from "./ConversationHeader";
 import { SaveArtifactDialog } from "./SaveArtifactDialog";
 import { Transcript } from "./Transcript";
@@ -99,6 +100,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
           <div className="mx-auto w-full max-w-[720px]">
             {/* 查看者处理不了审批，不提示"等你确认" */}
             {canEdit && live.approvals.length > 0 && !approvalInView && <ApprovalBanner count={live.approvals.length} scrollRoot={scrollEl} />}
+            {canEdit && <QueuePanel items={live.queue} onCancel={c.cancelQueued} />}
             <Composer {...c.composer} onUnarchive={canEdit ? () => actions.run("unarchive", session) : undefined} />
           </div>
         </div>

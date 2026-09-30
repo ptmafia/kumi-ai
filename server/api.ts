@@ -74,6 +74,7 @@ import {
   decideStudioAction,
   cancelStudioRun,
   steerStudioRun,
+  cancelQueuedStudioRun,
 } from "./studio/wiring";
 import { openSessionStore, deleteSessionStorage } from "./studio/sessions";
 import { closeSessionHarness } from "./studio/registry";
@@ -907,7 +908,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const b = parse(
           z.object({
             input: z.string().trim().min(1).max(4000),
-            mode: z.enum(["steer", "followUp"]).optional(),
+            mode: z.enum(["steer", "followUp", "nextRun"]).optional(),
           }),
           await json(req, 20000),
         );
@@ -916,6 +917,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           await steerStudioRun(ctx, r.id, b.input, b.mode ?? "steer"),
         );
       }
+      if (method === "DELETE" && parts[2] === "queue" && parts[3])
+        return send(res, await cancelQueuedStudioRun(ctx, r.id, parts[3]));
       if (method === "GET" && parts[2] === "events")
         return streamRunEvents(
           ctx,

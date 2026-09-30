@@ -9,7 +9,7 @@
  */
 import { useCallback, useEffect, useReducer, useRef } from "react";
 import { toast } from "sonner";
-import { api, post, workspaceId } from "@/api";
+import { api, del, post, workspaceId } from "@/api";
 import type { ChatMessage, Run, Session } from "../../../shared/types";
 import { readRunEvents, runEventEffect } from "./runEvents";
 import { initialLive, liveReducer, type RunEvent } from "./runState";
@@ -100,15 +100,29 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
   );
 
   const steer = useCallback(
-    async (input: string, mode: "steer" | "followUp") => {
+    async (input: string, mode: "steer" | "followUp" | "nextRun") => {
       if (!runId || !running) return false;
       try {
         await post(`/runs/${runId}/steer`, { input, mode });
-        toast.success(mode === "steer" ? "已插入本轮" : "已排队，本次任务收尾后执行");
+        toast.success(mode === "steer" ? "已插入本轮" : mode === "followUp" ? "已排队，本次任务收尾后执行" : "已排队，本次运行结束后作为新一轮开始");
         return true;
       } catch (e) {
         toast.error((e as Error).message);
         return false;
+      }
+    },
+    [runId, running],
+  );
+
+  /** 取消一条还没被 Agent 读到的排队插话；服务端返回 kind（cancelled / already_consumed / not_found）。 */
+  const cancelQueued = useCallback(
+    async (entryId: string) => {
+      if (!runId || !running) return;
+      try {
+        const r = await del(`/runs/${runId}/queue/${entryId}`);
+        if (r?.kind === "already_consumed") toast.info("这条插话已经被 Agent 读到，来不及取消了");
+      } catch (e) {
+        toast.error((e as Error).message);
       }
     },
     [runId, running],
@@ -126,5 +140,5 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
   /** 审批决策提交成功后立即移除卡片（旧版同样本地先移除，approval_decided 事件随后到达，两者幂等）。 */
   const dismissApproval = useCallback((actionId: string) => dispatch({ type: "dismissApproval", actionId }), []);
 
-  return { live, load, reload, send, steer, stop, dismissApproval };
+  return { live, load, reload, send, steer, cancelQueued, stop, dismissApproval };
 }

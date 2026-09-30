@@ -1283,7 +1283,9 @@ test("问题 3：steerStudioRun 能对飞行中的 harness 运行成功插话（
     }
 
     const steerResult = await steerStudioRun(ctx, r.runId, "插一句话", "steer");
-    assert.deepEqual(steerResult, { ok: true, mode: "steer" });
+    assert.equal(steerResult.ok, true);
+    assert.equal(steerResult.mode, "steer");
+    assert.ok(steerResult.entryId, "Task 7 起返回排队项 entryId，供取消排队用");
 
     const steeredEvent = (await lastEventOfType(r.runId, "steered")) as any;
     assert.ok(steeredEvent, "应当发出一条 steered 事件");
@@ -2965,5 +2967,57 @@ test("运行之间 Agent 改绑工具，第二次运行（同一 harness）拿�
     assert.equal(peekHarness(workspaceId, sessionId)?.harness, before, "仍是同一个实例");
   } finally {
     await chat.close();
+  }
+});
+
+// ============================================================
+// 队列能力：nextRun / cancelQueued / queue_updated（第一部分计划 Task 7，spec §4 Phase 2）
+// ============================================================
+const { cancelQueuedStudioRun } = await import("../server/studio/wiring");
+
+async function waitUntil(cond: () => boolean | Promise<boolean>, timeoutMs = 5000, label = "条件") {
+  const start = Date.now();
+  while (!(await cond())) {
+    if (Date.now() - start > timeoutMs) throw new Error("等待超时：" + label);
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+
+test("队列：nextRun 与 followUp 入队会发 queue_updated；取消排队项后列表缩短；重复取消返回 not_found", async () => {
+  const hang = await startHangingChatServer();
+  try {
+    const provider = await makeProvider(hang.base + "/v1");
+    const agent = await makeAgent(provider.id, { timeoutSeconds: 30 });
+    const sessionId = await makeSession(agent.id, "queue");
+    const { runId } = await runWithHarness(ctx, agent.id, sessionId, "开始一个会挂住的任务");
+    await waitUntil(() => hang.requests() >= 1, 5000, "模型请求到达");
+
+    const q1 = await steerStudioRun(ctx, runId, "下一轮再问这个", "nextRun");
+    assert.equal(q1.mode, "nextRun");
+    assert.ok(q1.entryId, "入队应返回 entryId");
+    const q2 = await steerStudioRun(ctx, runId, "收尾后追问", "followUp");
+    assert.ok(q2.entryId);
+
+    await waitUntil(async () => (await eventsOfRun(runId, "queue_updated")).length >= 2, 5000, "两条 queue_updated");
+    let updates = await eventsOfRun(runId, "queue_updated");
+    const items = JSON.parse(updates.at(-1)!.data).items as { entryId: string; kind: string; text: string }[];
+    assert.deepEqual(items.map((i) => i.kind).sort(), ["followUp", "nextRun"]);
+    assert.ok(items.some((i) => i.entryId === q1.entryId && i.text === "下一轮再问这个"));
+
+    const c = await cancelQueuedStudioRun(ctx, runId, q1.entryId!);
+    assert.equal(c.kind, "cancelled");
+    await waitUntil(async () => (await eventsOfRun(runId, "queue_updated")).length >= 3, 5000, "取消后的 queue_updated");
+    updates = await eventsOfRun(runId, "queue_updated");
+    const after = JSON.parse(updates.at(-1)!.data).items as { entryId: string }[];
+    assert.equal(after.length, 1);
+    assert.equal(after[0].entryId, q2.entryId);
+
+    const again = await cancelQueuedStudioRun(ctx, runId, q1.entryId!);
+    assert.equal(again.kind, "not_found");
+
+    await cancelStudioRun(ctx, runId);
+    await whenRunSettles(runId);
+  } finally {
+    await hang.close();
   }
 });

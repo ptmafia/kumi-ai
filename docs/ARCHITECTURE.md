@@ -44,6 +44,14 @@ Skill 元数据先进入提示词，正文通过 load_skill 按需加载，引�
 
 `allowed-tools` 是保留的元数据，不会触发自动授予权限。脚本只有在配置隔离服务后才能通过专用工具请求执行；始终需要人工确认。
 
+## 子 Agent 与会话分支
+
+子 Agent（`call_agent`）不再另开会话：它跑在父会话同一个 `AgentHarness` 的 `sub:<runId>` lane 上。父运行开始时预编译所有可达子 Agent 的工具集并合并进 harness（`server/studio/toolsets.ts`），主 lane 只激活父自己的工具，子 lane 用 `setActiveTools` 挑自己的子集；子 Agent 的模型一并注册进同一份模型目录。子 lane 从根建，不继承父会话的历史（否则会带着悬空的工具调用）。`runs` 表用 `lane` / `parentRunId` / `parentToolCallId` 标识子运行；会话详情（`server/studio/session-read.ts`）主转录只读 `main` 分支，子运行以 `subRuns` 返回，前端据 `parentToolCallId` 把子步骤挂回 `call_agent` 步骤下，刷新后仍可见。
+
+会话是一棵树（`server/studio/branches.ts`）：`navigateTree` 把主 lane 的 tip 移到任一条目，之后的对话从那里长出新分支；"编辑重发 / 重新生成"就是退到那条用户消息的父条目再发起一次运行。树读取按 lane 归属区分主分支、子 Agent 分支与备选分支，主分支上每条用户消息给出兄弟信息（切换目标是那条分支的叶子）。条目标签用 `Session.setLabel`。所有分支操作在会话运行中一律 409。
+
+技能目录用 harness 原生的 `formatSkillsForSystemPrompt` 格式注入系统提示词，技能与提示词模板作为 harness `resources` 随每次运行刷新；`POST /sessions/:id/runs` 可以直接调用技能（`skill`）或模板（`template`），输入框里用 `/名字 参数` 触发。
+
 ## 幂等、失败和恢复
 
 操作 ID 来自运行 ID、工具名称和规范化参数的摘要；同一次运行中的相同调用不会重复发出，已完成结果可复用。HTTP 工具将 ID 传为 X-Idempotency-Key，但远端仍需实现真正的幂等处理。MCP 无法统一保证外部系统幂等。

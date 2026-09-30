@@ -16,9 +16,9 @@
 |---|---|---|
 | 1 | 生成参数真正生效 | ✅ 提交 0c52bf1：`tests/studio-generation.test.ts`、`tests/studio-wiring.test.ts`「生成参数：temperature 与 max_tokens 真正进入 OpenAI 协议请求体」「轮数守卫 …」 |
 | 2 | Harness 按会话缓存、有生命周期 | ✅ 提交 5224c43 / 9624642 / 7900dca：`tests/studio-registry.test.ts`、wiring「同一会话连续两次运行复用同一个 AgentHarness 实例」「运行之间 Agent 改绑工具…」「队列：nextRun …」、integration「删除会话与归档会话都会关闭它的会话级 harness」；MCP 连接仍按运行开关（见 Phase 4） |
-| 3 | Skills 走原生资源 | 系统提示词里的技能目录由 `formatSkillsForSystemPrompt` 生成；`lane.skill()` 有 API；提示词模板有 API 与 UI |
-| 4 | 子 Agent 是 lane | `call_agent` 不再新建 `Sessions` 行；子运行的条目在父会话 JSONL 的 `sub:<runId>` 分支里；刷新后仍能看到子 Agent 步骤 |
-| 5 | 会话分支 | 重新生成、编辑重发、切换兄弟分支、给条目打标签，均有 API 与 UI |
+| 3 | Skills 走原生资源 | ✅ 提交 1af1034 / f02c07d / 7dce2d9 / d0848ea：`tests/studio-skills-resources.test.ts`、harness「createHarness 把绑定技能与提示词模板放进 harness resources」、wiring「运行请求 skill / template」、`tests/slash.test.ts` |
+| 4 | 子 Agent 是 lane | ✅ 提交 5e44e1b / d06dc87：wiring「子 Agent 走 lane：不新建会话…」「会话详情读主分支并附 subRuns…」、conversation-model「刷新后子 Agent 的步骤由 subRuns 重建」；子 lane 从根建（不继承父历史） |
+| 5 | 会话分支 | ✅ 提交 0f98418 / 86a17b5 / 93b9473：`tests/studio-branches.test.ts`、integration「分支 API…」、components「UserMessage：有兄弟分支…」「Transcript：最后一轮…重新生成」 |
 | 6 | 模型层用 pi-ai 目录 | 可以从 39 个内置 provider 里选模型，contextWindow / cost 自动带出；每次运行累计 `cost` |
 | 7 | 可观测性 | harness 与 AI span 落库，可按 run 查询；每次运行的 Context 带 abortSignal 与 telemetry |
 | 8 | 图片输入 | 会话与外部 API 可带图片，走 `lane.prompt(text, images)` |

@@ -72,7 +72,8 @@ export function MemoryCard({
           {sourceLabel}
         </StatusPill>
       </div>
-      <footer className="flex items-center gap-1 border-t border-divider pt-2">
+      {/* mt-auto：网格把同一行卡片拉成等高，底栏贴底才对齐（Task 14 遗留 1） */}
+      <footer className="mt-auto flex items-center gap-1 border-t border-divider pt-2">
         <span className="flex-1 text-caption text-ink-3">{formatTime(updatedAt)}</span>
         {canEdit && (
           <>

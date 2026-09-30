@@ -161,7 +161,12 @@ export function AssetHeader({
           <Button type="button" size="sm" variant="secondary" disabled={savingDescription} onClick={onCancelEdit}>
             取消
           </Button>
-          {saveBlockedReason && <span className="text-caption text-ink-3">{saveBlockedReason}</span>}
+          {/* 「保存」禁用的原因写成可见文字：太大改不了优先；没有改动时与各抽屉底栏同一句（终审 M3） */}
+          {saveBlockedReason ? (
+            <span className="text-caption text-ink-3">{saveBlockedReason}</span>
+          ) : (
+            editing === description && <span className="text-caption text-ink-4">没有需要保存的更改</span>
+          )}
         </form>
       )}
     </header>

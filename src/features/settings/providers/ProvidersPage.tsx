@@ -95,6 +95,7 @@ export function ProvidersPage({ data, refresh }: { data: Bootstrap; refresh: () 
       )}
       {providers.length === 0 ? (
         <EmptyState
+          className="flex-none"
           icon={Server}
           title="添加模型，开始真实运行"
           description={`未配置模型时，可以用明确标注的演示模式体验技能加载和会话流程。${owner ? "" : "请联系工作空间所有者添加。"}`}

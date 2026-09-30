@@ -35,6 +35,12 @@ export function assetSourceOptions(assets: Asset[], resources: Resource[]): { va
   return [{ value: "all", label: "全部", count: assets.length }, ...byAgent, ...(orphan ? [{ value: "none" as const, label: "没有来源 Agent", count: orphan }] : [])];
 }
 
+/**
+ * 筛选项的稳定 key（终审 M6，写法照 memory.ts 的 memoryScopeOptionsKey）：assetSourceOptions 每次渲染都返回新数组，
+ * AssetsPage 那个"选中的来源没有资产了就回到全部"的 effect 不能直接依赖它，否则每次渲染都重跑。
+ */
+export const assetSourceOptionsKey = (options: { value: AssetSource }[]): string => options.map((o) => o.value).join(",");
+
 export function filterAssets(assets: Asset[], source: AssetSource, query: string, resources: Resource[]): Asset[] {
   const q = query.trim().toLowerCase();
   return assets.filter((a) => {

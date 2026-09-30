@@ -9,6 +9,7 @@ import {
   assetCardMeta,
   assetDescriptionUpdate,
   assetSourceOptions,
+  assetSourceOptionsKey,
   assetUpdateBlocked,
   assetUpdateBody,
   currentVersion,
@@ -55,6 +56,15 @@ test("assetSourceOptions / filterAssets：全部、按来源 Agent、没有来�
   assert.deepEqual(filterAssets(list, "none", "", resources).map((a) => a.id), ["x3"]);
   assert.deepEqual(filterAssets(list, "agent:a1", "", resources).map((a) => a.id), ["x1", "x2"]);
   assert.deepEqual(filterAssets(list, "all", "孤儿", resources).map((a) => a.id), ["x3"]);
+});
+
+test("assetSourceOptionsKey：内容一样时 key 相等，来源真的变了才变（终审 M6，写法照 memoryScopeOptionsKey）", () => {
+  const list = [asset("x1"), asset("x3", { agentId: "gone" })];
+  const a = assetSourceOptions(list, resources);
+  const b = assetSourceOptions(list, resources);
+  assert.notEqual(a, b, "每次渲染都是新数组");
+  assert.equal(assetSourceOptionsKey(a), assetSourceOptionsKey(b));
+  assert.notEqual(assetSourceOptionsKey(a), assetSourceOptionsKey(assetSourceOptions(list.slice(0, 1), resources)), "少了「没有来源 Agent」一组，key 跟着变");
 });
 
 test("sourceSessionState：在最近 300 个会话里 → 可打开；不在且不满 300 → 已删除；满 300 → 不确定，按可打开处理（裁定 M3-7）", () => {
@@ -163,6 +173,16 @@ test("AssetHeader：资产太大时「编辑描述」禁用，原因用可见文
   assert.doesNotMatch(header(), /<button[^>]*disabled=""[^>]*>(?:(?!<\/button>).)*编辑描述<\/button>/, "能改时不禁用");
   const gone = header({ session: "deleted" });
   assert.match(gone, /<button[^>]*disabled=""[^>]*>来自会话 ↗<\/button><span[^>]*>会话已删除<\/span>/);
+});
+
+test("AssetHeader：编辑描述时没有改动，「保存」禁用，原因用可见文字写出来（终审 M3，与各抽屉的底栏一致）", () => {
+  const submit = (html: string) => /<button[^>]*type="submit"[^>]*>/.exec(html)?.[0] ?? "";
+  const same = header({ description: "旧描述", editing: "旧描述" });
+  assert.match(submit(same), /disabled=""/);
+  assert.match(same, /<span[^>]*>没有需要保存的更改<\/span>/);
+  const changed = header({ description: "旧描述", editing: "新描述" });
+  assert.doesNotMatch(changed, /没有需要保存的更改/);
+  assert.ok(submit(changed) && !/disabled=""/.test(submit(changed)), "有改动时「保存」可以点");
 });
 
 test("AssetHeader（查看者）：没有编辑描述和 ⋯；没有来源会话时不显示「来自会话」", () => {

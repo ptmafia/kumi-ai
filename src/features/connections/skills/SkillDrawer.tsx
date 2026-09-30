@@ -24,12 +24,18 @@ const downloadFile = (skill: Resource, path: string) =>
  * 修复第 1 轮 F3：`open` 由 SkillsTab 传入——关闭后 SkillsTab 会把这个组件继续挂载 180ms 播 Sheet 的退场
  * 动画（对齐 ConnectionsTab.tsx，spec §4.4）。这个抽屉没有表单、没有能重复提交的操作（「下载」只是发起一次
  * GET，重复点击不会有副作用或状态错乱），所以不需要 ConnectionDrawer/MemoryDrawer 那样的 canSubmit 判断。
+ *
+ * 读取失败（终审 M3）：内容区写明原因并给「重试」，写法同 HistoryPanel；在下拉里重新选同一个文件也重新读——Radix 的 Select
+ * 选中当前值时不调用 onChange，所以看的是下拉收起：收起时还是读取失败的状态，就再读一次。
  */
 export function SkillDrawer({ skill, usedBy, open, onClose }: { skill: Resource<SkillConfig>; usedBy: string[]; open: boolean; onClose: () => void }) {
   const files = sortedFiles(skill.data.files);
   const [tab, setTab] = useState<"files" | "info">("files");
   const [path, setPath] = useState(files[0]?.path ?? "SKILL.md");
   const [content, setContent] = useState<Content>({ status: "loading" });
+  // 第几次读取：「重试」、重新选同一个文件时加一，让下面的 effect 再请求一次
+  const [attempt, setAttempt] = useState(0);
+  const retry = () => setAttempt((n) => n + 1);
   const file = files.find((f) => f.path === path);
   const kind = file ? fileKind(file) : "text";
 
@@ -44,7 +50,7 @@ export function SkillDrawer({ skill, usedBy, open, onClose }: { skill: Resource<
     return () => {
       live = false;
     };
-  }, [skill.id, path, kind]);
+  }, [skill.id, path, kind, attempt]);
 
   return (
     <Drawer
@@ -68,7 +74,13 @@ export function SkillDrawer({ skill, usedBy, open, onClose }: { skill: Resource<
           <div className="flex min-h-80 flex-col gap-2">
             <div className="flex items-center gap-2">
               <div className="min-w-0 flex-1">
-                <Pick label="选择文件" value={path} onChange={setPath} options={files.map((f) => ({ value: f.path, label: f.path }))} />
+                <Pick
+                  label="选择文件"
+                  value={path}
+                  onChange={setPath}
+                  onOpenChange={(open) => !open && content.status === "error" && retry()}
+                  options={files.map((f) => ({ value: f.path, label: f.path }))}
+                />
               </div>
               <Button size="sm" variant="ghost" onClick={() => void downloadFile(skill, path)}>
                 <Download />
@@ -83,9 +95,12 @@ export function SkillDrawer({ skill, usedBy, open, onClose }: { skill: Resource<
             ) : content.status === "loading" ? (
               <Skeleton className="h-60" aria-label="正在读取文件" />
             ) : content.status === "error" ? (
-              <p role="alert" className="m-0 rounded-md bg-err-surface px-3 py-2 text-ui text-err-fg">
-                读取失败：{content.message}
-              </p>
+              <div role="alert" className="flex items-center gap-2 rounded-md bg-err-surface px-3 py-2 text-ui text-err-fg">
+                <span className="min-w-0 flex-1">读取失败：{content.message}</span>
+                <Button size="sm" variant="secondary" onClick={retry}>
+                  重试
+                </Button>
+              </div>
             ) : (
               <pre className="m-0 max-h-[60vh] overflow-auto rounded-md bg-surface-2 p-3 font-mono text-caption break-all whitespace-pre-wrap text-ink-2">{content.text}</pre>
             )}

@@ -8,7 +8,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { SearchInput } from "@/components/SearchInput";
 import { Button } from "@/components/ui/button";
 import { AssetThumb } from "./AssetThumb";
-import { assetCardMeta, assetSourceOptions, filterAssets, type Asset, type AssetSource } from "./model";
+import { assetCardMeta, assetSourceOptions, assetSourceOptionsKey, filterAssets, type Asset, type AssetSource } from "./model";
 
 /** 资产库 #/assets（spec §11.1）：搜索、按来源 Agent 筛选、4 列缩略图网格。这一页没有写操作。 */
 export function AssetsPage({ data }: { data: Bootstrap }) {
@@ -16,9 +16,11 @@ export function AssetsPage({ data }: { data: Bootstrap }) {
   const [source, setSource] = useState<AssetSource>("all");
   const assets = data.resources.filter((r) => r.kind === "artifact") as Asset[];
   const options = assetSourceOptions(assets, data.resources);
+  // 选中的来源已经没有资产了：回到"全部"。依赖用按内容算的 key，不直接放每次渲染都新建的 options（终审 M6）
+  const optionsKey = assetSourceOptionsKey(options);
   useEffect(() => {
     if (!options.some((o) => o.value === source)) setSource("all");
-  }, [options, source]);
+  }, [optionsKey, source]);
   const list = filterAssets(assets, source, query, data.resources);
 
   return (
@@ -31,10 +33,11 @@ export function AssetsPage({ data }: { data: Bootstrap }) {
         {assets.length > 0 && <FilterChips aria-label="按来源筛选" value={source} onChange={setSource} options={options} />}
       </PageHeader>
       {assets.length === 0 ? (
-        <EmptyState icon={FileCode} title="还没有资产" description="在会话里让 Agent 产出 HTML 页面，打开后点「保存到资产库」，就会留存在这里。" />
+        <EmptyState className="flex-none" icon={FileCode} title="还没有资产" description="在会话里让 Agent 产出 HTML 页面，打开后点「保存到资产库」，就会留存在这里。" />
       ) : list.length === 0 ? (
         <EmptyState
           compact
+          className="flex-none"
           title={query.trim() ? `没有匹配"${query.trim()}"的资产` : "这个来源下还没有资产"}
           description={query.trim() ? "换个关键词，或者清空搜索查看全部。" : undefined}
           action={

@@ -101,6 +101,8 @@ test("MemoryCard（可编辑）：开关、编辑、删除；正文先按 6 行�
   assert.match(html, /aria-label="编辑 品牌背景"/);
   assert.match(html, /aria-label="删除 品牌背景"/);
   assert.match(html, /line-clamp-6/);
+  // 同一行卡片被网格拉成等高：底栏贴底，几张卡片的底栏才对齐（Task 14 遗留 1）
+  assert.match(html, /<footer class="[^"]*\bmt-auto\b/);
 });
 
 test("MemoryCard（查看者）：没有开关和编辑删除，显示启用状态", () => {

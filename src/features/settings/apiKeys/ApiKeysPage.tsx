@@ -88,7 +88,7 @@ export function ApiKeysPage({ data }: { data: Bootstrap }) {
       )}
       {load.status === "error" && <LoadError what="API Key 列表" message={load.message} onRetry={() => void reload()} />}
       {load.status === "ready" && load.keys.length === 0 && (
-        <EmptyState icon={KeyRound} title="还没有 API Key" description="创建后可用 Bearer 认证从外部驱动 Agent 运行。" action={create} />
+        <EmptyState className="flex-none" icon={KeyRound} title="还没有 API Key" description="创建后可用 Bearer 认证从外部驱动 Agent 运行。" action={create} />
       )}
       {load.status === "ready" && load.keys.length > 0 && (
         <ul aria-label="API Key" className="mx-8 mt-0 mb-6 list-none overflow-hidden rounded-lg border border-border-soft bg-surface p-0">

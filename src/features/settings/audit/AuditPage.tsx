@@ -62,7 +62,7 @@ export function AuditPage({ data }: { data: Bootstrap }) {
         </div>
       )}
       {load.status === "error" && <LoadError what="审计日志" message={load.message} onRetry={first} />}
-      {load.status === "ready" && load.entries.length === 0 && <EmptyState icon={ScrollText} title="暂无审计记录" description="有人改动资源、成员、API Key 或执行设置后，这里会出现记录。" />}
+      {load.status === "ready" && load.entries.length === 0 && <EmptyState className="flex-none" icon={ScrollText} title="暂无审计记录" description="有人改动资源、成员、API Key 或执行设置后，这里会出现记录。" />}
       {load.status === "ready" && load.entries.length > 0 && (
         <div className="mx-8 mb-6 overflow-hidden rounded-lg border border-border-soft bg-surface">
           <Table aria-label="审计日志">

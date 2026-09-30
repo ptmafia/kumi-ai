@@ -120,7 +120,7 @@ export function MembersPage({ data }: { data: Bootstrap }) {
             ))}
           </ul>
           {load.members.length <= 1 && (
-            <EmptyState compact icon={Users} title="还没有其他成员" description="添加成员后，他们可以用自己的账号登录这个工作空间。" action={add} />
+            <EmptyState compact className="flex-none" icon={Users} title="还没有其他成员" description="添加成员后，他们可以用自己的账号登录这个工作空间。" action={add} />
           )}
         </>
       )}

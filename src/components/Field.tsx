@@ -38,6 +38,7 @@ export function Pick({
   options,
   label,
   disabled = false,
+  onOpenChange,
   ...triggerProps
 }: {
   value: string;
@@ -45,9 +46,11 @@ export function Pick({
   options: { value: string; label: string }[];
   label: string;
   disabled?: boolean;
+  /** 下拉展开、收起。重新选中当前值时 Radix 不调用 onChange，要知道"用户又选了一次"只能看收起（SkillDrawer 的重试用它） */
+  onOpenChange?: (open: boolean) => void;
 } & Omit<ComponentPropsWithoutRef<typeof SelectTrigger>, "value" | "children" | "className" | "disabled" | "onChange">) {
   return (
-    <Select value={value || "__none"} onValueChange={onChange} disabled={disabled}>
+    <Select value={value || "__none"} onValueChange={onChange} onOpenChange={onOpenChange} disabled={disabled}>
       <SelectTrigger className="w-full" aria-label={label} {...triggerProps}>
         <SelectValue placeholder={label} />
       </SelectTrigger>

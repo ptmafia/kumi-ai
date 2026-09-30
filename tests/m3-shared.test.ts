@@ -12,6 +12,7 @@ import { FormRow, SwitchRow } from "../src/components/FormRow.tsx";
 import { PermissionNote } from "../src/components/PermissionNote.tsx";
 import { readOnlyGuard } from "../src/components/readOnly.ts";
 import { AlertDialog } from "../src/components/ui/alert-dialog.tsx";
+import { EmptyState } from "../src/components/EmptyState.tsx";
 import { agentsUsing, inUseReason, usageText } from "../src/app/usage.ts";
 import { safeExternalUrl } from "../src/lib/url.ts";
 
@@ -236,4 +237,30 @@ test("remoteSaveReason / remoteChangeText：禁用原因和横幅文字，三类
   assert.equal(remoteChangeText("模型连接", "deleted"), "这条模型连接已在别处被删除。表单里的内容还在，但已经无法保存。");
   assert.equal(remoteChangeText("连接", "modified"), "这条连接在你打开之后被修改过。保存会覆盖别处的修改，保存前会再确认一次。");
   assert.equal(remoteChangeText("连接", null), null);
+});
+
+// 终审遗留 2：设置各子页和资产库的内容区是 flex 列，EmptyState 默认的 flex-1 会把空状态撑到整页垂直居中；
+// 连接页的 Tab 内容不是 flex 容器，空状态靠上。列表类页面在调用处传 flex-none，与连接页一致（ui/empty.tsx 的 flex-1 不动：
+// 会话页、首页等依赖它居中）
+test("EmptyState 传 className=\"flex-none\" 时盖掉默认的 flex-1（tailwind-merge 去重），不再撑满剩余高度", () => {
+  const html = renderToStaticMarkup(h(EmptyState, { title: "还没有 API Key", className: "flex-none" }));
+  const cls = /<div data-slot="empty" class="([^"]*)"/.exec(html)?.[1] ?? "";
+  assert.match(cls, /\bflex-none\b/);
+  assert.doesNotMatch(cls, /\bflex-1\b/);
+});
+
+test("列表类页面（设置各子页、资产库）的空状态一律靠上：每处 <EmptyState 都带 className=\"flex-none\"（终审遗留 2）", () => {
+  const files = [
+    "settings/providers/ProvidersPage.tsx",
+    "settings/apiKeys/ApiKeysPage.tsx",
+    "settings/audit/AuditPage.tsx",
+    "settings/members/MembersPage.tsx",
+    "assets/AssetsPage.tsx",
+  ];
+  for (const f of files) {
+    const src = readFileSync(new URL(`../src/features/${f}`, import.meta.url), "utf8");
+    const uses = src.match(/<EmptyState\b[^>]*?(?:\/>|>)/gs) ?? [];
+    assert.ok(uses.length > 0, `${f} 里找不到 EmptyState`);
+    for (const u of uses) assert.match(u, /className="flex-none"/, `${f}：${u.slice(0, 60)}`);
+  }
 });

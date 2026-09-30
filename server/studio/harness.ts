@@ -133,12 +133,12 @@ export async function resolveModelIdentity(
  * 环境凭据"的约束（models.ts 顶部注释同一句话的另一处体现）；这个占位值从不会被
  * demoStream 使用（demoStream 完全不发起网络请求）。
  */
-function buildDemoModels(
+function registerDemoProvider(
+  models: MutableModels,
   cfg: AgentConfig,
   skillName: string | undefined,
   metricsTool: string | undefined,
-): { models: MutableModels; model: Model<Api> } {
-  const models = createModels() as MutableModels;
+): Model<Api> {
   const demoModel: Model<Api> = {
     id: DEMO_PROVIDER_ID,
     name: "演示模型",
@@ -182,7 +182,7 @@ function buildDemoModels(
   );
   const resolved = models.getModel(DEMO_PROVIDER_ID, DEMO_PROVIDER_ID);
   if (!resolved) fail(500, "演示模型注册失败");
-  return { models, model: resolved };
+  return resolved;
 }
 
 /**
@@ -272,6 +272,14 @@ export async function createHarness(
   // 静态值，保证 Harness 每次都解析到同一个对象引用，而不是（哪怕语义上等价）每次
   // 都拷贝出一个新对象，跨调用累积的 Map 字段才不会被悄悄断开。
   toolContext?: unknown,
+  // Phase 4：可达子 Agent（server/studio/toolsets.ts 的 reachableSubAgents）。它们在同一个
+  // harness 的 sub lane 上运行，各自的模型必须也在这份 Models 目录里，否则 setModel 报
+  // model_unavailable。
+  extraAgents: Resource<AgentConfig>[] = [],
+  // strict（会话级注册表构造时为 true）：不带构造期回退——解析不到 runId 的调用一律
+  // 拒绝审批、toolContext 为 undefined。回退只留给直接用 lane.prompt() 驱动的调用方
+  // （测试、recovery），它们的 operationId 是 harness 自生成的，注册表里必然没有。
+  options: { strict?: boolean } = {},
 ): Promise<AgentHarness> {
   const cfg = agent.data;
   const isDemo = cfg.providerId === "demo";
@@ -286,12 +294,6 @@ export async function createHarness(
   // 逐个 await，保持原先同步 map 的查找顺序（第一个失效的技能先报 404）
   const skills: Resource[] = [];
   for (const sid of cfg.skillIds || []) skills.push(await resource(ctx, sid, "skill"));
-  const memories = cfg.memoryEnabled
-    ? (await agentMemories(ctx, agent.id))
-        .slice(0, 20)
-        .map((m) => ({ name: m.name, content: m.data.content }))
-    : [];
-
   const session = await openSessionStore(ctx, sessionId);
 
   let models: MutableModels;
@@ -336,9 +338,9 @@ export async function createHarness(
       ? "tool_" + metricsToolResource.tid.slice(-12)
       : undefined;
 
-    const built = buildDemoModels(cfg, skills[0]?.name, metricsTool);
-    models = built.models;
-    model = built.model;
+    // 模型目录一律从工作空间 provider 起步（子 Agent 可能用真实模型），再挂上 demo provider。
+    models = (await createStudioModels(ctx)) as MutableModels;
+    model = registerDemoProvider(models, cfg, skills[0]?.name, metricsTool);
     streamOptions = {};
     thinkingLevel = undefined;
     // demo 从不发起真实网络请求，重试没有意义；保持字段齐全只是满足
@@ -391,6 +393,15 @@ export async function createHarness(
     };
   }
 
+  for (const extra of extraAgents) {
+    if (extra.data.providerId === "demo") {
+      if (!models.getProvider(DEMO_PROVIDER_ID)) registerDemoProvider(models, extra.data, undefined, undefined);
+      continue;
+    }
+    const extraProvider = await resource(ctx, extra.data.providerId, "provider");
+    resolveAgentModel(models, extraProvider, extra.data);
+  }
+
   const { harness } = await AgentHarness.create(
     {
       session,
@@ -404,18 +415,34 @@ export async function createHarness(
       // 注册表，查不到就退回本次 createHarness 拿到的 agent/ctx。每次模型请求都会
       // 重算一遍——记忆工具在运行中途写入的记忆下一轮就能进提示词，这是原先构造期
       // 一次性拼接做不到的。
+      // 这个回调在 lane.drive 内部执行，抛错会让整个 harness 进入永久 HarnessFault
+      // （评审 C2），所以任何一步失败都退化处理：技能查不到就跳过，记忆读失败就为空。
       systemPrompt: async (_tc: unknown, context: ChordContext) => {
         const rec = runOf(runIdOf(context) ?? "");
         const a = rec?.agent ?? agent;
         const c = rec?.ctx ?? ctx;
         const sk: Resource[] = [];
-        for (const sid of a.data.skillIds || []) sk.push(await resource(c, sid, "skill"));
-        const mem = a.data.memoryEnabled
-          ? (await agentMemories(c, a.id))
-              .slice(0, 20)
-              .map((m) => ({ name: m.name, content: m.data.content }))
-          : [];
-        return buildSystemPrompt(a.data, sk, mem);
+        for (const sid of a.data.skillIds || []) {
+          try {
+            sk.push(await resource(c, sid, "skill"));
+          } catch (e) {
+            console.warn(`[harness] 技能 ${sid} 读取失败，系统提示词跳过它：` + (e instanceof Error ? e.message : String(e)));
+          }
+        }
+        let mem: { name: string; content: string }[] = [];
+        if (a.data.memoryEnabled) {
+          try {
+            mem = (await agentMemories(c, a.id)).slice(0, 20).map((m) => ({ name: m.name, content: m.data.content }));
+          } catch (e) {
+            console.warn("[harness] 记忆读取失败，本轮不注入记忆：" + (e instanceof Error ? e.message : String(e)));
+          }
+        }
+        try {
+          return buildSystemPrompt(a.data, sk, mem);
+        } catch (e) {
+          console.warn("[harness] 系统提示词拼接失败，退回纯指令：" + (e instanceof Error ? e.message : String(e)));
+          return a.data.prompt;
+        }
       },
       // 技能与提示词模板走 harness 原生 resources：lane.skill(name) / promptFromTemplate(name)
       // 按这里查找（server/studio/skills-resources.ts）。每次运行 wiring 会 setResources 刷新。
@@ -430,7 +457,8 @@ export async function createHarness(
       tools,
       // 同上：toolContext 按 runId 解析（每条 lane / 每次运行各自的 StudioToolContext），
       // 查不到退回本次调用传入的 toolContext（lane.prompt() 直接驱动的调用方）。
-      toolContext: (context: ChordContext) => runOf(runIdOf(context) ?? "")?.tc ?? toolContext,
+      toolContext: (context: ChordContext) =>
+        runOf(runIdOf(context) ?? "")?.tc ?? (options.strict ? undefined : toolContext),
       retry,
     },
     BACKGROUND_CONTEXT,
@@ -472,7 +500,9 @@ export async function createHarness(
   };
   harness.hooks.on(
     "before_tool",
-    createApprovalHook((runId) => approvalInfoFromRegistry(runId) ?? fallback).handler,
+    createApprovalHook((runId) =>
+      approvalInfoFromRegistry(runId) ?? (options.strict ? undefined : fallback),
+    ).handler,
   );
   // 生成参数与轮数守卫（server/studio/generation.ts）：before_payload 把
   // temperature / max_tokens 写进请求体；turn_end 计数达到 maxTurns 即中止。两者都

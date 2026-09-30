@@ -143,3 +143,42 @@ test("closeAllHarnesses 关闭全部实例", async () => {
   assert.equal(_registrySize(), 0);
   assert.equal(log.filter((l) => l.startsWith("close:")).length, 2);
 });
+
+test("I3：关闭进行中再次 acquire，要等旧实例真正关完再 build（不会建在正在关闭的 Session 上）", async () => {
+  const log: string[] = [];
+  let n = 0;
+  const build = async () => {
+    n++;
+    const name = "h" + n;
+    log.push("build:" + name);
+    return {
+      harness: { name, async close() { log.push("closing:" + name); await new Promise((r) => setTimeout(r, 40)); log.push("closed:" + name); } } as any,
+      configHash: "x",
+      mcpConnections: [],
+    };
+  };
+  const a = await acquireHarness(ctx, "s12", build);
+  a.release();
+  const closing = closeSessionHarness(ctx.workspaceId, "s12");
+  const b = await acquireHarness(ctx, "s12", build);
+  await closing;
+  assert.deepEqual(log, ["build:h1", "closing:h1", "closed:h1", "build:h2"], "新实例必须在旧实例关完之后才 build");
+  assert.equal((b.entry.harness as any).name, "h2");
+  b.release();
+});
+
+test("M1：acquire 等待 build 期间实例被关闭，拿到的必须是重新 build 的活实例", async () => {
+  let n = 0;
+  const build = async () => {
+    n++;
+    await new Promise((r) => setTimeout(r, 20));
+    return { harness: { name: "h" + n, async close() {} } as any, configHash: "x", mcpConnections: [] };
+  };
+  const first = acquireHarness(ctx, "s13", build);
+  await new Promise((r) => setTimeout(r, 5));
+  const closing = closeSessionHarness(ctx.workspaceId, "s13");
+  const a = await first;
+  await closing;
+  assert.equal(a.entry.closing, false, "不能把一个已关闭的实例发给调用方");
+  a.release();
+});

@@ -69,7 +69,9 @@ export function createTurnGuard(): (event: Extract<HarnessEvent, { type: "turn_e
     const rec = runOf(event.runId);
     if (!rec) return;
     rec.turns += 1;
-    if (turnLimitReached(rec.turns, rec.agent.data.maxTurns)) {
+    // 只在"这一轮还要继续"（有工具结果，模型下一轮还会被调用）时才中止：第 N 轮正常作答
+    // 收尾的运行不是超限（评审 I1；旧运行时同样只在最后一条是 toolResult 时判 limited）。
+    if (event.toolResults.length > 0 && turnLimitReached(rec.turns, rec.agent.data.maxTurns)) {
       requestRunCancel(event.runId, MAX_TURNS_REASON);
     }
   };

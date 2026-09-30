@@ -373,8 +373,12 @@ export async function runWithHarness(
   if (request.kind === "skill") {
     let bound = false;
     for (const sid of cfg.skillIds || []) {
-      const sk = await resource(ctx, sid, "skill");
-      if (sk.name === request.name) bound = true;
+      try {
+        const sk = await resource(ctx, sid, "skill");
+        if (sk.name === request.name) bound = true;
+      } catch {
+        /* 失效绑定跳过 */
+      }
     }
     if (!bound) fail(404, `该 Agent 没有绑定技能「${request.name}」`);
   }
@@ -510,6 +514,7 @@ async function driveStudioRun(
   let unsubscribe: (() => void) | undefined;
   let unregisterRun: (() => void) | undefined;
   let releaseHarness: (() => void) | undefined;
+  let mainLane: AgentLane | undefined;
 
   // 问题 2 修复（切换前最后一批修复）：cfg.timeoutSeconds 在 harness 路径下此前
   // 完全没有实现——旧运行时 server/runtime.ts:506-512 有一个 setTimeout 在
@@ -569,8 +574,15 @@ async function driveStudioRun(
       // 技能 / MCP 资源查找原先在本函数顶部同步执行（try 之外），查不到时 404
       // 会让本函数的 Promise reject——违反上面"永不 reject"的硬约束，且会话锁不
       // 释放。async 化时挪进 try：失败按普通运行失败落库，与其它异常同一条路径。
-      for (const sid of cfg.skillIds || [])
-        tc.skills.push((await resource(ctx, sid, "skill")) as Resource<SkillConfig>);
+      // 技能绑定失效（资源被删、Agent 仍引用）不让整次运行失败：跳过并记日志，与
+      // harness.ts 里 systemPrompt 回调的处理一致（评审 C2）。
+      for (const sid of cfg.skillIds || []) {
+        try {
+          tc.skills.push((await resource(ctx, sid, "skill")) as Resource<SkillConfig>);
+        } catch (e) {
+          console.warn(`[wiring] 技能 ${sid} 不可用，本次运行跳过：` + (e instanceof Error ? e.message : String(e)));
+        }
+      }
       for (const mid of cfg.mcpIds || [])
         tc.mcpServers.push((await resource(ctx, mid, "mcp")) as Resource<McpConfig>);
       const tools = await compileAllTools(tc);
@@ -584,22 +596,40 @@ async function driveStudioRun(
       // 前置项 2：createHarness 必须传 toolContext（tc），否则编译出的工具一进 harness
       // 就崩 `Cannot read properties of undefined (reading 'ctx')`，且会被包成 isError
       // 的 toolResult 静默吞掉。
+      // configHash 覆盖 createHarness 构造期固化的全部输入（评审 C1）：模型目录（provider
+      // 行）、这个 Agent 的模型身份与 maxTokens（resolveAgentModel / compaction）、推理档位
+      // （thinkingLevel）、demo 模式下 demoStream 闭包捕获的技能/工具绑定。任何一项变了就重建。
       const providerRows = await resources(ctx, "provider");
       const wantHash = sha(
-        JSON.stringify(providerRows.map((p) => [p.id, p.updatedAt]).sort()),
+        JSON.stringify({
+          providers: providerRows.map((p) => [p.id, p.updatedAt]).sort(),
+          providerId: cfg.providerId,
+          model: cfg.model,
+          maxTokens: cfg.maxTokens,
+          reasoningLevel: cfg.reasoningLevel,
+          ...(cfg.providerId === "demo" ? { skillIds: cfg.skillIds, toolIds: cfg.toolIds } : {}),
+        }),
       );
-      const build = async () => ({
-        harness: await createHarness(
+      const build = async () => {
+        const built = await createHarness(
           ctx,
           agent,
           sessionId,
           tools,
           (name) => toolNeedsApproval(tc, name),
           tc,
-        ),
-        configHash: wantHash,
-        mcpConnections: [],
-      });
+          [],
+          // 注册表构造的实例不带构造期回退：解析不到 runId 的调用一律拒绝审批（评审 I4）。
+          { strict: true },
+        );
+        // harness 一旦 fault 就永久不可用（所有 lane 被封、setTools/lane() 都抛），必须从
+        // 注册表淘汰，下一次运行重建（评审 C2）。
+        built.events.on("fault", (e) => {
+          console.error(`[wiring] harness fault（session=${sessionId}）：${e.code} ${e.message}，实例将被淘汰`);
+          void closeSessionHarness(ctx.workspaceId, sessionId);
+        });
+        return { harness: built, configHash: wantHash, mcpConnections: [] };
+      };
       let acquired = await acquireHarness(ctx, sessionId, build);
       if (acquired.entry.configHash !== wantHash) {
         if (acquired.entry.refs === 1) {
@@ -622,6 +652,7 @@ async function driveStudioRun(
         BACKGROUND_CONTEXT,
       );
       const lane = await harness.lane("main", BACKGROUND_CONTEXT);
+      mainLane = lane;
       // 前置项 3：StudioToolContext.lane 必须接到真实顶层 lane，否则 call_agent
       // 的用量上卷会静默变成空操作——父运行的 token 统计悄悄少算，不报错。
       tc.lane = lane;
@@ -865,6 +896,10 @@ async function driveStudioRun(
   //   run_finished 因此不走 emit() 的排队链，而是在 eventsFlushed 之后于事务内直接
   //   INSERT（此时本运行的链已清空，id 顺序仍在所有先前事件之后）。事务失败时仍在
   //   finally 里单独释放（无条件释放的硬约束不变）。
+  // C2 兜底：驱动过程抛出 HarnessFault / Closed 之类的实例级错误时，事件回调可能没来得及
+  // 触发淘汰；这里按错误文案再淘汰一次，保证下一次运行拿到新实例。
+  if (/harness.*fault|HarnessFault|HarnessClosed|invariant fault/i.test(finalError))
+    await closeSessionHarness(ctx.workspaceId, sessionId).catch(() => undefined);
   const releaseSession = () =>
     repo(Sessions).update(
       { id: sessionId, activeRun: runId },
@@ -945,4 +980,41 @@ async function driveStudioRun(
         (e instanceof Error ? e.message : String(e)),
     );
   }
+  // 评审 I2：nextRun 队列的语义是"本次运行结束后作为新一轮开始"。harness 本身不会驱动它
+  // （落定后仍留在持久化 inbox，只会被用户下一条消息悄悄捕获拼在前面），所以这里接力：
+  // 会话锁已释放，取出所有 nextRun 项、从队列里取消、合成一条新输入发起新一轮。
+  // 用户停止运行（cancelled）时只丢弃，不接力。
+  if (mainLane) {
+    try {
+      const queued = await drainNextRunQueue(mainLane);
+      if (queued.length && finalStatus !== "cancelled") {
+        void runWithHarness(ctx, agent.id, sessionId, queued.join("\n\n")).catch((e) =>
+          console.warn("[wiring] nextRun 接力发起失败：" + (e instanceof Error ? e.message : String(e))),
+        );
+      }
+    } catch (e) {
+      console.warn("[wiring] 读取 nextRun 队列失败：" + (e instanceof Error ? e.message : String(e)));
+    }
+  }
+}
+
+/** 取出并取消 lane 上所有排着的 nextRun 消息，返回它们的文本（顺序保持）。 */
+async function drainNextRunQueue(lane: AgentLane): Promise<string[]> {
+  const w = await lane.watch(BACKGROUND_CONTEXT);
+  const items = w.snapshot.queues.filter((q) => q.kind === "nextRun" && q.type === "message");
+  w.unsubscribe();
+  const texts: string[] = [];
+  for (const q of items) {
+    const r = await lane.cancelQueued(q.entryId, BACKGROUND_CONTEXT);
+    if (r.ok && r.value.kind === "cancelled") texts.push(queuedMessageText((q as { message: unknown }).message));
+  }
+  return texts;
+}
+function queuedMessageText(m: unknown): string {
+  const msg = m as { content?: unknown };
+  if (typeof msg?.content === "string") return msg.content;
+  return ((msg?.content as { type: string; text?: string }[] | undefined) ?? [])
+    .filter((x) => x.type === "text")
+    .map((x) => x.text ?? "")
+    .join("\n");
 }

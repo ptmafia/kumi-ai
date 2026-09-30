@@ -69,6 +69,7 @@ import {
   MAX_CONCURRENT_RUNS,
   cascadeLanes,
   cascadeParent,
+  harnessCancelReasons,
 } from "./concurrency";
 import { registerRun, runContext } from "./run-context";
 import type { AgentConfig, Resource, SkillConfig } from "../../shared/types";
@@ -1501,6 +1502,7 @@ export async function compileTools(
           // cascadeLanes 会越攒越多（内存泄漏），且一个早已落定的 runId 若被
           // 后来另一次级联中止误查到，会对一个已经无效的 lane 调用
           // requestAbort（虽是无害的幂等调用，但仍是清理该做的事）。
+          harnessCancelReasons.delete(childRunId);
           cascadeLanes.delete(childRunId);
           cascadeParent.delete(childRunId);
           unregisterChild?.();

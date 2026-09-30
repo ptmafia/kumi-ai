@@ -39,6 +39,13 @@ export function _setIdleMsForTests(ms: number | undefined): void {
 
 const entries = new Map<string, HarnessEntry>();
 const building = new Map<string, Promise<HarnessEntry>>();
+/** 正在关闭中的 key：acquire 要等它真正关完再 build——harness.close() 会连带关 Session，
+ * 而 openSessionStore 的缓存要等关完才失效，中途 build 会把新 harness 建在正在关闭的
+ * Session 上（评审 I3）。 */
+const closing = new Map<string, Promise<void>>();
+/** 已发出、尚未完成的显式关闭请求（closeSessionHarness）。acquire 看到它就等它结束再重来，
+ * 否则"build 刚完成、close 紧随其后"会把一个即将关闭的实例发给调用方（评审 M1）。 */
+const closeRequests = new Map<string, Promise<void>>();
 
 const keyOf = (workspaceId: string, sessionId: string) => `${workspaceId}\0${sessionId}`;
 
@@ -57,6 +64,17 @@ async function closeEntry(entry: HarnessEntry): Promise<void> {
   if (entry.idleTimer) clearTimeout(entry.idleTimer);
   const key = keyOf(entry.workspaceId, entry.sessionId);
   if (entries.get(key) === entry) entries.delete(key);
+  const done = closeEntryInner(entry);
+  const chained = (closing.get(key) ?? Promise.resolve()).then(() => done);
+  closing.set(key, chained);
+  try {
+    await chained;
+  } finally {
+    if (closing.get(key) === chained) closing.delete(key);
+  }
+}
+
+async function closeEntryInner(entry: HarnessEntry): Promise<void> {
   try {
     await entry.harness.close(BACKGROUND_CONTEXT);
   } catch (e) {
@@ -96,6 +114,47 @@ export async function acquireHarness(
   build: () => Promise<HarnessBuild>,
 ): Promise<{ entry: HarnessEntry; release: () => void }> {
   const key = keyOf(ctx.workspaceId, sessionId);
+  // 关闭进行中：等关完再看表；build 期间被关闭（M1）：拿到的实例已 closing，重来一遍。
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const requested = closeRequests.get(key);
+    if (requested) {
+      await requested.catch(() => undefined);
+      continue;
+    }
+    const pendingClose = closing.get(key);
+    if (pendingClose) await pendingClose.catch(() => undefined);
+    const entry = await acquireOnce(key, ctx.workspaceId, sessionId, build);
+    if (closeRequests.has(key)) {
+      await closeRequests.get(key)!.catch(() => undefined);
+      continue;
+    }
+    if (!entry.closing) return lease(entry);
+  }
+  throw new Error("会话 harness 反复被关闭，无法取得实例（session=" + sessionId + "）");
+}
+
+function lease(entry: HarnessEntry): { entry: HarnessEntry; release: () => void } {
+  entry.refs += 1;
+  if (entry.idleTimer) {
+    clearTimeout(entry.idleTimer);
+    entry.idleTimer = undefined;
+  }
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    entry.refs = Math.max(0, entry.refs - 1);
+    if (entry.refs === 0 && !entry.closing) scheduleIdle(entry);
+  };
+  return { entry, release };
+}
+
+async function acquireOnce(
+  key: string,
+  workspaceId: string,
+  sessionId: string,
+  build: () => Promise<HarnessBuild>,
+): Promise<HarnessEntry> {
   let entry = entries.get(key);
   if (!entry || entry.closing) {
     let pending = building.get(key);
@@ -104,7 +163,7 @@ export async function acquireHarness(
         .then((built) => {
           const created: HarnessEntry = {
             ...built,
-            workspaceId: ctx.workspaceId,
+            workspaceId,
             sessionId,
             refs: 0,
             closing: false,
@@ -119,29 +178,27 @@ export async function acquireHarness(
     }
     entry = await pending;
   }
-  entry.refs += 1;
-  if (entry.idleTimer) {
-    clearTimeout(entry.idleTimer);
-    entry.idleTimer = undefined;
-  }
-  let released = false;
-  const target = entry;
-  const release = () => {
-    if (released) return;
-    released = true;
-    target.refs = Math.max(0, target.refs - 1);
-    if (target.refs === 0 && !target.closing) scheduleIdle(target);
-  };
-  return { entry, release };
+  return entry;
 }
 
 /** 会话删除 / 归档时调用：立刻关闭并移除。不存在则 no-op。 */
 export async function closeSessionHarness(workspaceId: string, sessionId: string): Promise<void> {
   const key = keyOf(workspaceId, sessionId);
-  const pending = building.get(key);
-  if (pending) await pending.catch(() => undefined);
-  const entry = entries.get(key);
-  if (entry) await closeEntry(entry);
+  const prior = closeRequests.get(key);
+  const request = (async () => {
+    if (prior) await prior.catch(() => undefined);
+    const pending = building.get(key);
+    if (pending) await pending.catch(() => undefined);
+    const entry = entries.get(key);
+    if (entry) await closeEntry(entry);
+    else await closing.get(key)?.catch(() => undefined);
+  })();
+  closeRequests.set(key, request);
+  try {
+    await request;
+  } finally {
+    if (closeRequests.get(key) === request) closeRequests.delete(key);
+  }
 }
 
 /** 停机时调用：关闭全部实例。 */

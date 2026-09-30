@@ -10,7 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { formatTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { LoadError, SettingsHeader } from "../SettingsHeader";
-import { AUDIT_MAX, AUDIT_PAGE, auditActionLabel, auditActor, auditTarget, mayHaveMore, nextAuditLimit, withMoreCleared, withMoreError, type AuditEntry, type AuditLoad, type AuditLookups } from "./audit";
+import { appendAuditPage, auditActionLabel, auditActor, auditTarget, auditUrl, firstAuditPage, nextCursor, withMoreCleared, withMoreError, type AuditEntry, type AuditLoad, type AuditLookups } from "./audit";
 
 /** 设置 · 操作审计（spec §12.4）：操作人映射成名字、action 翻译成中文、「加载更多」。只有所有者进得来。 */
 export function AuditPage({ data }: { data: Bootstrap }) {
@@ -18,32 +18,31 @@ export function AuditPage({ data }: { data: Bootstrap }) {
   const [more, setMore] = useState(false);
   const [lookups, setLookups] = useState<AuditLookups>({ members: [], keys: [], resources: data.resources });
 
-  const fetchEntries = useCallback(async (limit: number) => {
-    const r = await api<{ entries: AuditEntry[] }>(`/audit?limit=${limit}`);
-    setLoad({ status: "ready", entries: r.entries, limit, moreError: null });
-  }, []);
   const first = useCallback(() => {
     setLoad({ status: "loading" });
-    fetchEntries(AUDIT_PAGE).catch((e) => setLoad({ status: "error", message: (e as Error).message }));
+    api<{ entries: AuditEntry[] }>(auditUrl(null))
+      .then((r) => setLoad(firstAuditPage(r.entries)))
+      .catch((e) => setLoad({ status: "error", message: (e as Error).message }));
     // 名字映射用的两份列表：失败时不挡审计本身，退回显示 ID
     void Promise.all([api<{ id: string; name: string }[]>("/members").catch(() => []), api<{ id: string; name: string }[]>("/api-keys").catch(() => [])]).then(([members, keys]) =>
       setLookups((l) => ({ ...l, members, keys })),
     );
-  }, [fetchEntries]);
+  }, []);
   useEffect(first, [first]);
   useEffect(() => setLookups((l) => ({ ...l, resources: data.resources })), [data.resources]);
 
   /**
    * 修复第 1 轮 F1（Important）：以前失败时把 `load` 整个换成 error 态，已经显示的记录会消失。
-   * 现在失败只挂局部错误（`withMoreError`），entries/limit 保持不动；首次整页加载失败仍走 `first()` 的 error 态，不受影响。
+   * 现在失败只挂局部错误（`withMoreError`），entries/hasMore 保持不动；首次整页加载失败仍走 `first()` 的 error 态，不受影响。
    */
-  const loadMore = async (limit: number) => {
-    const next = nextAuditLimit(limit);
-    if (!next) return;
+  const loadMore = async (entries: AuditEntry[]) => {
+    const before = nextCursor(entries);
+    if (before === null) return;
     setMore(true);
     setLoad((l) => withMoreCleared(l));
     try {
-      await fetchEntries(next);
+      const r = await api<{ entries: AuditEntry[] }>(auditUrl(before));
+      setLoad((l) => appendAuditPage(l, r.entries));
     } catch (e) {
       setLoad((l) => withMoreError(l, (e as Error).message));
     } finally {
@@ -95,18 +94,16 @@ export function AuditPage({ data }: { data: Bootstrap }) {
             {load.moreError ? (
               <>
                 <span className="text-caption text-err-fg">加载更多失败：{load.moreError}</span>
-                <Button size="sm" variant="secondary" disabled={more} onClick={() => void loadMore(load.limit)}>
+                <Button size="sm" variant="secondary" disabled={more} onClick={() => void loadMore(load.entries)}>
                   {more && <Spinner label="加载中" className="size-3.5" />}
                   重试
                 </Button>
               </>
-            ) : mayHaveMore(load.entries.length, load.limit) ? (
-              <Button size="sm" variant="secondary" disabled={more} onClick={() => void loadMore(load.limit)}>
+            ) : load.hasMore ? (
+              <Button size="sm" variant="secondary" disabled={more} onClick={() => void loadMore(load.entries)}>
                 {more && <Spinner label="加载中" className="size-3.5" />}
                 加载更多
               </Button>
-            ) : load.limit >= AUDIT_MAX && load.entries.length >= AUDIT_MAX ? (
-              <span className="text-caption text-ink-3">最多只能显示最近 {AUDIT_MAX} 条（服务端单次上限）</span>
             ) : (
               <span className="text-caption text-ink-3">已经是全部记录</span>
             )}

@@ -1,8 +1,8 @@
 import type { Resource } from "../../../../shared/types";
 import { ROLE_LABEL, type Role } from "@/app/permissions";
 
-/** 操作审计（spec §12.4）。条目字段见 server/store.ts 的 auditEntries（SELECT *）。 */
-export type AuditEntry = { id: string; workspaceId: string; userId: string; action: string; target: string; detail: Record<string, any>; createdAt: number };
+/** 操作审计（spec §12.4）。条目字段见 server/store.ts 的 auditEntries；seq 是自增序号，按它倒序，也是翻页游标。 */
+export type AuditEntry = { id: string; seq: number; workspaceId: string; userId: string; action: string; target: string; detail: Record<string, any>; createdAt: number };
 
 /** action 代码 → 中文（基线 §6 列出的全部 11 个，与 server/api.ts 里的 audit(...) 调用一一对应）。 */
 export const AUDIT_ACTION_LABEL: Record<string, string> = {
@@ -69,23 +69,40 @@ export function auditTarget(e: AuditEntry, l: AuditLookups): { text: string; mon
 }
 
 /**
- * 「加载更多」（裁定 M3-4）：服务端的 before 游标比较的是 SQLite rowid，而条目里只有文本 id（"aud_…"），
- * 前端拿不到 rowid；所以改为把 limit 每次加 100 重新请求，服务端单次最多 500 条（m3-facts §4.1 实测）。
+ * 「加载更多」（spec §12.4）：每页 100 条，之后的每一页带上 before=已加载的最早一条的 seq，服务端返回比它更早的。
+ * （M3 时服务端游标比较的是 SQLite rowid、条目里没有，只能把 limit 递增到 500，即裁定 M3-4；合并 main 的 ORM 改造后条目带 seq，改成真正的游标。）
  */
 export const AUDIT_PAGE = 100;
-export const AUDIT_MAX = 500;
-export const nextAuditLimit = (limit: number): number | null => (limit >= AUDIT_MAX ? null : Math.min(limit + AUDIT_PAGE, AUDIT_MAX));
-/** 这次拿满了 limit 条，而且还没到 500：可能还有更早的。 */
-export const mayHaveMore = (fetched: number, limit: number) => fetched >= limit && limit < AUDIT_MAX;
+export const auditUrl = (before: number | null) => `/audit?limit=${AUDIT_PAGE}${before === null ? "" : `&before=${before}`}`;
+/** 下一页的游标：已加载的最早一条的 seq。没有条目、或有条目没带可用的 seq 时返回 null——不带游标再请求只会拿回第一页。 */
+export function nextCursor(entries: AuditEntry[]): number | null {
+  if (!entries.length || !entries.every((e) => Number.isFinite(e.seq) && e.seq > 0)) return null;
+  return Math.min(...entries.map((e) => e.seq));
+}
+/** 这一页拿满了 100 条，而且接得上游标：可能还有更早的。 */
+const hasMoreAfter = (page: AuditEntry[], entries: AuditEntry[]) => page.length >= AUDIT_PAGE && nextCursor(entries) !== null;
 
 /**
  * 操作审计列表的状态机（修复第 1 轮 F1：Important，计划本身的缺陷）。
  * 「加载更多」失败之前的写法会把整个状态换成 error 态，屏幕上已经显示的记录全部消失；
- * 现在 ready 态自带 `moreError`——失败时只挂一条局部错误，entries/limit 保持不动，首次/整页加载失败仍旧走 error 态。
+ * 现在 ready 态自带 `moreError`——失败时只挂一条局部错误，entries/hasMore 保持不动，首次/整页加载失败仍旧走 error 态。
  * 抽成纯函数是为了能脱离 React 直接测（与 useDiscardGuard.tsx 里 requestCloseAction/resolveConfirm 同一个理由）。
  */
-export type AuditLoad = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; entries: AuditEntry[]; limit: number; moreError: string | null };
-/** 「加载更多」失败：只在 ready 态生效，原样保留 entries/limit，挂上局部错误；不是 ready 态时原样返回，不会凭空长出 entries。 */
+export type AuditLoad = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; entries: AuditEntry[]; hasMore: boolean; moreError: string | null };
+export const firstAuditPage = (page: AuditEntry[]): AuditLoad => ({ status: "ready", entries: page, hasMore: hasMoreAfter(page, page), moreError: null });
+/** 更早的一页接在后面；按 id 去重（游标本身保证不重叠，这里只是兜底）。不是 ready 态时原样返回。 */
+export function appendAuditPage(load: AuditLoad, page: AuditEntry[]): AuditLoad {
+  if (load.status !== "ready") return load;
+  const seen = new Set(load.entries.map((e) => e.id));
+  const entries = [...load.entries];
+  for (const e of page)
+    if (!seen.has(e.id)) {
+      seen.add(e.id);
+      entries.push(e);
+    }
+  return { status: "ready", entries, hasMore: hasMoreAfter(page, entries), moreError: null };
+}
+/** 「加载更多」失败：只在 ready 态生效，原样保留 entries/hasMore，挂上局部错误；不是 ready 态时原样返回，不会凭空长出 entries。 */
 export const withMoreError = (load: AuditLoad, message: string): AuditLoad => (load.status === "ready" ? { ...load, moreError: message } : load);
 /** 发起/重试「加载更多」时先清掉上一次的局部错误；ready 态之外原样返回。 */
 export const withMoreCleared = (load: AuditLoad): AuditLoad => (load.status === "ready" ? { ...load, moreError: null } : load);

@@ -50,6 +50,7 @@ import {
 import { skillFile } from "../skills";
 import { safeFetch, safeHeaders, readLimited } from "../network";
 import { createSandboxTools } from "./sandbox";
+import { INSTANCE_ID } from "./instance";
 import {
   emit,
   eventsFlushed,
@@ -1226,6 +1227,8 @@ export async function compileTools(
             lane: laneName,
             parentRunId,
             parentToolCallId: toolCallId,
+            instanceId: INSTANCE_ID,
+            heartbeatAt: now(),
           });
         } catch (e) {
           harnessRuns.delete(childRunId);

@@ -33,6 +33,7 @@ import { createHarness } from "./harness";
 import { argsHashOf } from "./approval";
 import { staticToolIdempotency } from "./tools";
 import type { AgentConfig, Resource } from "../../shared/types";
+import { INSTANCE_ID, INSTANCE_STALE_MS } from "./instance";
 
 /** 仅供测试注入故障的钩子；生产代码从不设置。 */
 export const recoveryTestHooks: { afterAbort?: () => void | Promise<void> } = {};
@@ -450,32 +451,43 @@ export async function settleInterruptedRunsAtStartup(
   opts: { budgetMs?: number } = {},
 ): Promise<{ settled: number; failed: number; pending: number }> {
   const budgetMs = opts.budgetMs ?? STARTUP_SETTLE_BUDGET_MS;
-  const running = await repo(Runs).find({
+  // Phase 10 实例识别：只收本实例上次没跑完的、遗留没有 instanceId 的、以及别的实例心跳过期的运行。
+  // 别的实例心跳新鲜的运行是活的，不能碰（它们的 activeRun / 审批都还有人管）。
+  const staleBefore = now() - INSTANCE_STALE_MS;
+  const inFlight = await repo(Runs).find({
     where: { status: In(RUNNING_STATUSES) },
-    select: { id: true, workspaceId: true, sessionId: true },
+    select: { id: true, workspaceId: true, sessionId: true, instanceId: true, heartbeatAt: true },
   });
+  const running = inFlight.filter(
+    (r) => !r.instanceId || r.instanceId === INSTANCE_ID || r.heartbeatAt == null || Number(r.heartbeatAt) < staleBefore,
+  );
+  const runIds = running.map((r) => r.id);
   const sessionIds = [...new Set(running.map((r) => r.sessionId))];
-  await transaction(async () => {
-    if (sessionIds.length)
+  if (runIds.length)
+    await transaction(async () => {
       await repo(Sessions).update({ id: In(sessionIds) }, { needsResume: true });
-    await repo(Runs).update(
-      { status: In(RUNNING_STATUSES) },
-      {
-        status: "interrupted",
-        error: "服务在上次运行期间退出；外部动作不会自动重试，请核实执行记录。",
-        finishedAt: now(),
-      },
-    );
-    await repo(Actions).update(
-      { status: "awaiting_approval" },
-      { status: "expired", reason: NOT_EXECUTED_REASON, updatedAt: now() },
-    );
-    await repo(Actions).update(
-      { status: In(["executing", "approved"]) },
-      { status: "unknown", updatedAt: now() },
-    );
-  });
-  await repo(Sessions).update({ activeRun: Not(IsNull()) }, { activeRun: null });
+      await repo(Runs).update(
+        { id: In(runIds), status: In(RUNNING_STATUSES) },
+        {
+          status: "interrupted",
+          error: "服务在上次运行期间退出；外部动作不会自动重试，请核实执行记录。",
+          finishedAt: now(),
+        },
+      );
+      await repo(Actions).update(
+        { runId: In(runIds), status: "awaiting_approval" },
+        { status: "expired", reason: NOT_EXECUTED_REASON, updatedAt: now() },
+      );
+      await repo(Actions).update(
+        { runId: In(runIds), status: In(["executing", "approved"]) },
+        { status: "unknown", updatedAt: now() },
+      );
+    });
+  // 释放这些运行占着的会话锁；别的实例活着的运行仍占着自己的
+  const liveRunIds = new Set(inFlight.map((r) => r.id).filter((id) => !runIds.includes(id)));
+  const locked = await repo(Sessions).find({ where: { activeRun: Not(IsNull()) }, select: { id: true, activeRun: true } });
+  const toRelease = locked.filter((s) => !s.activeRun || !liveRunIds.has(s.activeRun)).map((s) => s.id);
+  if (toRelease.length) await repo(Sessions).update({ id: In(toRelease) }, { activeRun: null });
 
   // 包括上次启动没来得及处理、仍带 needsResume 的会话。
   const todo = await repo(Sessions).find({

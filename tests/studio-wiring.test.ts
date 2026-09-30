@@ -3873,3 +3873,19 @@ test("跨实例命令：运行不在本实例但在库里仍是 running 时，st
   await updateRows("runs", { id: remoteRunId }, { status: "completed" });
   await assert.rejects(steerStudioRun(ctx, remoteRunId, "太晚了", "steer"), /409|已经结束/);
 });
+
+// ============================================================
+// 第三部分 Task 15：实例标识——runs 行记录驱动实例与心跳
+// ============================================================
+
+test("实例标识：运行行写入本实例的 instanceId 与 heartbeatAt", async () => {
+  const { INSTANCE_ID } = await import("../server/studio/instance");
+  const provider = await makeProvider(chatFixtureBase + "/v1");
+  const agent = await makeAgent(provider.id);
+  const sessionId = await makeSession(agent.id, "instance-id");
+  const r = await runWithHarness(ctx, agent.id, sessionId, "记下实例");
+  const row = await waitForRunSettled(r.runId);
+  assert.equal(row.status, "completed", JSON.stringify(row));
+  assert.equal(row.instanceId, INSTANCE_ID);
+  assert.ok(Number(row.heartbeatAt) > 0);
+});

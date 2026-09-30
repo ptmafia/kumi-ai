@@ -31,7 +31,7 @@ export type MembershipRow = { workspaceId: string; userId: string; role: string 
 export type ResourceRow = { id: string; workspaceId: string; kind: string; name: string; data: string; secret: string | null; createdAt: number; updatedAt: number };
 export type SessionRow = { id: string; workspaceId: string; agentId: string; name: string; archived: boolean; activeRun: string | null; createdAt: number; updatedAt: number; storagePath: string | null; activeBranch: string | null; lastPreview: string | null; needsResume: boolean; migratedAt: number | null };
 /** lane / parentRunId / parentToolCallId：子 Agent 运行（跑在父会话 harness 的 `sub:<runId>` lane 上）才有值，顶层运行为 null。 */
-export type RunRow = { id: string; workspaceId: string; sessionId: string; status: string; mode: string; snapshot: string; inputTokens: number; outputTokens: number; turns: number; toolCalls: number; error: string | null; createdAt: number; finishedAt: number | null; lane: string | null; parentRunId: string | null; parentToolCallId: string | null; cost: number };
+export type RunRow = { id: string; workspaceId: string; sessionId: string; status: string; mode: string; snapshot: string; inputTokens: number; outputTokens: number; turns: number; toolCalls: number; error: string | null; createdAt: number; finishedAt: number | null; lane: string | null; parentRunId: string | null; parentToolCallId: string | null; cost: number; instanceId: string | null; heartbeatAt: number | null };
 export type MessageRow = { seq: number; id: string; workspaceId: string; sessionId: string; runId: string; role: string; content: string; data: string; createdAt: number };
 export type EventRow = { id: number; workspaceId: string; runId: string; type: string; data: string; createdAt: number };
 export type ActionRow = { id: string; workspaceId: string; runId: string; toolCallId: string; name: string; args: string; status: string; result: string | null; createdAt: number; updatedAt: number; decidedBy: string | null; reason: string | null };
@@ -207,6 +207,8 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       parentRunId: key({ nullable: true }),
       parentToolCallId: key({ nullable: true }),
       cost: money({ nullable: false }),
+      instanceId: key({ nullable: true }),
+      heartbeatAt: ms({ nullable: true }),
     },
     indices: [
       { name: "idx_runs_workspace", columns: ["workspaceId", "createdAt"] },

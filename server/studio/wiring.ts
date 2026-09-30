@@ -57,6 +57,7 @@ import { acquireHarness, closeSessionHarness } from "./registry";
 import { skillResourcesFor, promptTemplatesFor } from "./skills-resources";
 import { mergeSkillLists, prepareSandbox, sandboxSettingsFor } from "./sandbox";
 import { applyRunCommand, enqueueRunCommand, pollRunCommands, recordHandledCommand, waitForCommandResult } from "./commands";
+import { INSTANCE_ID } from "./instance";
 import { compileSubToolsets, mergeTools } from "./toolsets";
 import { openRootSpan } from "./telemetry";
 import { openSessionStore } from "./sessions";
@@ -508,6 +509,9 @@ export async function runWithHarness(
         error: null,
         createdAt: now(),
         finishedAt: null,
+        // Phase 10：驱动实例与心跳（server/studio/instance.ts）
+        instanceId: INSTANCE_ID,
+        heartbeatAt: now(),
       });
     });
   } catch (e) {

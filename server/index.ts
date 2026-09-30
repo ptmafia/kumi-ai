@@ -43,6 +43,9 @@ const { settleInterruptedRunsAtStartup } = await import("./studio/recovery");
 // 查询/标记这一步失败说明数据库本身有问题，与原先纯 SQL 清理失败时一样让启动失败；
 // 单个会话的落定失败在函数内部吞掉，不影响启动。
 const settled = await settleInterruptedRunsAtStartup();
+// Phase 10 实例标识：本实例在途运行的心跳（多实例部署下启动收尾据此判断谁死了）
+const { startInstanceHeartbeat } = await import("./studio/instance");
+startInstanceHeartbeat();
 if (settled.settled + settled.failed + settled.pending > 0)
   console.log(
     `启动收尾：${settled.settled} 个会话已落定` +

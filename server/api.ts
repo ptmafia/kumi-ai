@@ -80,6 +80,7 @@ import {
 } from "./studio/wiring";
 import { openSessionStore, deleteSessionStorage } from "./studio/sessions";
 import { readSessionDetail, RUN_SUMMARY_COLUMNS } from "./studio/session-read";
+import { sessionTree, navigateSession, resendFrom, labelEntry } from "./studio/branches";
 import { closeSessionHarness } from "./studio/registry";
 import { maybeGenerateTitle } from "./studio/session-title";
 import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core";
@@ -709,6 +710,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         );
       }
       const s = await ownSession(ctx, parts[1]);
+      if (method === "GET" && parts[2] === "tree") return send(res, await sessionTree(ctx, s.id));
       if (method === "GET") {
         // 数据层在 server/studio/session-read.ts：主分支消息 + 顶层运行 + 子 Agent 运行（subRuns）。
         const detail = await readSessionDetail(ctx, s);
@@ -716,9 +718,18 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         // 重读的记录；只有返回给浏览器的这一份遮掉密钥。只改 content/data，id 等字段不动。
         const hide = await workspaceRedactor(ctx.workspaceId);
         const redactMessages = (ms: any[]) => ms.map((m: any) => ({ ...m, content: hide(m.content), data: hide(m.data) }));
+        // 分支信息（spec Phase 5）：主分支上每条用户消息的兄弟数与切换目标、条目标签。
+        const tree = await sessionTree(ctx, s.id);
+        const labels = new Map(tree.nodes.filter((n) => n.label).map((n) => [n.id, n.label!] as const));
+        const annotate = (ms: any[]) =>
+          ms.map((m: any) => ({
+            ...m,
+            ...(tree.siblings[m.id] ? { siblings: tree.siblings[m.id] } : {}),
+            ...(labels.has(m.id) ? { label: labels.get(m.id) } : {}),
+          }));
         const result = {
           session: wireSession(s),
-          messages: redactMessages(detail.messages),
+          messages: annotate(redactMessages(detail.messages)),
           runs: detail.runs,
           subRuns: detail.subRuns.map((sr) => ({ ...sr, messages: redactMessages(sr.messages) })),
         };
@@ -731,6 +742,22 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         return send(res, result);
       }
       requireEdit(ctx);
+      if (method === "POST" && parts[2] === "navigate") {
+        const b = parse(z.object({ targetId: z.string().nullable() }), await json(req, 5000));
+        return send(res, await navigateSession(ctx, s.id, b.targetId));
+      }
+      if (method === "POST" && parts[2] === "resend") {
+        const b = parse(
+          z.object({ entryId: z.string().min(1), input: z.string().trim().min(1).max(30000).optional() }),
+          await json(req, 100000),
+        );
+        return send(res, await resendFrom(ctx, s.id, b.entryId, b.input), 201);
+      }
+      if (method === "PATCH" && parts[2] === "entries" && parts[3]) {
+        const b = parse(z.object({ label: z.string().max(60).nullable() }), await json(req, 5000));
+        await labelEntry(ctx, s.id, parts[3], b.label);
+        return send(res, { ok: true });
+      }
       if (method === "PATCH") {
         const b = parse(
           z.object({

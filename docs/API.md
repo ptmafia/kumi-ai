@@ -30,6 +30,10 @@
 | GET / PATCH / DELETE | /sessions/:id                | 读取、重命名或归档、删除                 |
 | GET                  | /sessions/:id/export         | JSON 导出                                |
 | POST                 | /sessions/:id/runs           | input 字符串开始运行，返回 runId         |
+| GET                  | /sessions/:id/tree           | 会话树：节点（lane 归属、预览、标签）、主分支 tip、每条用户消息的兄弟信息 |
+| POST                 | /sessions/:id/navigate       | `{ targetId }` 把主分支 tip 切到某个条目（null 回到起点）；运行中 409 |
+| POST                 | /sessions/:id/resend         | `{ entryId, input? }` 从主分支上的用户消息重发（input 缺省 = 原文，即重新生成），形成兄弟分支，返回 runId |
+| PATCH                | /sessions/:id/entries/:entryId | `{ label }` 给条目打标签，null 清除 |
 | GET                  | /runs/:id                    | 运行状态、快照、工具操作记录             |
 | GET                  | /runs/:id/events?after=…     | SSE 事件流，可按事件序号重连             |
 | POST                 | /runs/:id/cancel             | 停止运行                                 |
@@ -54,6 +58,8 @@
 `approval_required` 带 `actionId`、`name`（展示名）、`tool`（内部工具名，用于加白名单）、`agentId` 和 `args`。
 
 `context_compacted` 表示早前对话被压成摘要保留，带 `droppedMessages` 与 `summaryChars`；只有在摘要生成不可用（演示模式或模型报错）时才会退回 `context_trimmed`，即真正丢弃。
+
+`GET /sessions/:id` 的每条主分支用户消息带 `siblings: { index, total, targets }`（同一位置的兄弟分支数、当前序号、切换到各分支要 `navigate` 到的叶子条目 id），带标签的消息有 `label`；`subRuns` 列出子 Agent 的运行（`runId`、`lane`、`parentRunId`、`parentToolCallId`、`agentId`、`agentName`、`status`、`messages`）。
 
 `POST /sessions/:id/runs` 的请求体有三种形态：`{ "input": "…" }` 普通对话；`{ "skill": "技能名", "input": "补充要求（可选）" }` 显式调用 Agent 已绑定的技能（harness 会把技能正文注入为这一轮的用户消息）；`{ "template": "模板名", "args": ["…"] }` 调用 Agent 配置的提示词模板（`$1`、`$ARGUMENTS` 等占位符按参数替换）。未绑定的技能或不存在的模板返回 404，不会留下运行记录。
 

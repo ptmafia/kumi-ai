@@ -100,6 +100,10 @@ export type ChatMessage = {
   data: any;
   runId: string;
   createdAt: number;
+  /** 主分支上的用户消息：同一位置有几个兄弟分支、当前是第几个、切换到各分支要导航到的叶子条目 */
+  siblings?: { index: number; total: number; targets: string[] };
+  /** 条目标签（PATCH /sessions/:id/entries/:entryId） */
+  label?: string;
 };
 /** 子 Agent 的一次运行（跑在父会话 harness 的 sub lane 上）：会话详情的 subRuns，前端据 parentToolCallId 把它的步骤挂回 call_agent 步骤下。 */
 export type SubRun = {

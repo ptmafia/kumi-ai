@@ -1879,3 +1879,47 @@ test("POST /sessions/:id/runs 接受 skill / template 形态；未知模板 404 
   const none = await request("/sessions/" + s.id + "/runs", "POST", {}, accountA, workspaceA);
   assert.equal(none.status, 400);
 });
+
+test("分支 API：会话详情附 siblings/label；GET tree；POST resend 形成兄弟并可 navigate 切回；PATCH entries 打标签；跨工作空间 404", async () => {
+  const s = (await request("/sessions", "POST", { agentId: demoAgent.id, name: "分支 API" }, accountA, workspaceA)).result;
+  const send = async (input: string) => {
+    const r = (await request("/sessions/" + s.id + "/runs", "POST", { input }, accountA, workspaceA)).result;
+    await waitRun(r.runId);
+    return r.runId;
+  };
+  await send("第一问");
+  await send("第二问");
+  let detail = (await request("/sessions/" + s.id, "GET", undefined, accountA, workspaceA)).result;
+  const users = detail.messages.filter((m: any) => m.role === "user");
+  assert.equal(users.length, 2);
+  assert.deepEqual(users.map((m: any) => m.siblings.total), [1, 1], "每条用户消息都带 siblings");
+  const tree = (await request("/sessions/" + s.id + "/tree", "GET", undefined, accountA, workspaceA)).result;
+  assert.ok(Array.isArray(tree.nodes) && tree.nodes.length >= 4);
+  assert.equal(tree.tipId, detail.messages.at(-1).id);
+
+  const resend = await request("/sessions/" + s.id + "/resend", "POST", { entryId: users[1].id, input: "第二问（改）" }, accountA, workspaceA);
+  assert.equal(resend.status, 201, JSON.stringify(resend.result));
+  await waitRun(resend.result.runId);
+  detail = (await request("/sessions/" + s.id, "GET", undefined, accountA, workspaceA)).result;
+  const users2 = detail.messages.filter((m: any) => m.role === "user");
+  assert.equal(users2[1].content, "第二问（改）");
+  assert.equal(users2[1].siblings.total, 2);
+  assert.equal(users2[1].siblings.index, 1);
+  assert.equal(detail.runs.length, 3, "重发是一次新运行");
+
+  const nav = await request("/sessions/" + s.id + "/navigate", "POST", { targetId: users2[1].siblings.targets[0] }, accountA, workspaceA);
+  assert.equal(nav.status, 200, JSON.stringify(nav.result));
+  detail = (await request("/sessions/" + s.id, "GET", undefined, accountA, workspaceA)).result;
+  assert.equal(detail.messages.filter((m: any) => m.role === "user")[1].content, "第二问");
+
+  const label = await request("/sessions/" + s.id + "/entries/" + users[0].id, "PATCH", { label: "起点" }, accountA, workspaceA);
+  assert.equal(label.status, 200, JSON.stringify(label.result));
+  detail = (await request("/sessions/" + s.id, "GET", undefined, accountA, workspaceA)).result;
+  assert.equal(detail.messages[0].label, "起点");
+
+  // 跨工作空间：B 看不到 A 的会话
+  const other = await request("/sessions/" + s.id + "/tree", "GET", undefined, accountB, workspaceB);
+  assert.equal(other.status, 404);
+  const otherNav = await request("/sessions/" + s.id + "/navigate", "POST", { targetId: null }, accountB, workspaceB);
+  assert.equal(otherNav.status, 404);
+});

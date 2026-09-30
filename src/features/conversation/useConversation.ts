@@ -18,12 +18,28 @@ import { buildTurns, lastSettledRun, stepArtifactIds } from "./model";
 import { takeOutbox } from "./outbox";
 import { sessionTitle } from "./stats";
 import { commandRequest, commandsFor, looksLikeCommand } from "./slash";
+import type { ComposerAttachment } from "./Composer";
+import { useEntryImages } from "./useEntryImages";
 import type { ApprovalView, ConversationArtifacts, TranscriptData } from "./Transcript";
 import type { PendingApproval } from "./types";
 import { useRunStream, type SessionDetail } from "./useRunStream";
 import { useToolLabeler } from "./useToolLabeler";
 
 const contentOf = (r: Resource) => (r.data as { content: string }).content;
+/** 图片附件上限（与 server/studio/wiring.ts 的 IMAGE_MAX_COUNT / IMAGE_MAX_BYTES 同值，这里只是先一步提示） */
+const IMAGE_MAX_COUNT = 4;
+const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+const IMAGE_MIME_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
+
+function readAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result));
+    r.onerror = () => reject(r.error ?? new Error("读取文件失败"));
+    r.readAsDataURL(file);
+  });
+}
+
 /** M2：自动命名与第一次运行并行，运行先结束时隔几秒再刷新一次 bootstrap 拿新标题 */
 const TITLE_REFRESH_DELAY_MS = 4000;
 
@@ -39,6 +55,8 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   const [sending, setSending] = useState(false);
   /** 正在编辑重发的历史用户消息（spec Phase 5）：发送时走 resend，而不是普通 send */
   const [editing, setEditing] = useState<{ entryId: string; text: string } | null>(null);
+  /** 待随下一条消息发送的图片附件（spec Phase 8） */
+  const [attachments, setAttachments] = useState<ComposerAttachment[]>([]);
   /** M4：页头就地改名成功那一刻 bootstrap 里的旧名；bootstrap 刷新回来（名字变了）后清掉 */
   const [staleBootName, setStaleBootName] = useState<string | null>(null);
   const label = useToolLabeler(data.resources);
@@ -74,13 +92,57 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   const { live, send, sendCommand, resend, navigate, setLabel, load, steer, cancelQueued, stop, dismissApproval } = stream;
 
   const doSend = useCallback(
-    (input: string) =>
+    (input: string, images?: { data: string; mimeType: string }[]) =>
       sendWithResync(
-        { send, load, setSending, setDraft, onResynced: setDetail, refreshQuietly: quietRefresh, toastError: (m) => toast.error(m) },
+        {
+          send: async (text) => {
+            const r = await send(text, images);
+            if (r.ok && images?.length) setAttachments([]);
+            return r;
+          },
+          load,
+          setSending,
+          setDraft,
+          onResynced: setDetail,
+          refreshQuietly: quietRefresh,
+          toastError: (m) => toast.error(m),
+        },
         input,
       ),
     [send, load, quietRefresh],
   );
+  const attach = useCallback(
+    (files: File[]) => {
+      void (async () => {
+        const next: ComposerAttachment[] = [];
+        for (const f of files) {
+          if (!IMAGE_MIME_TYPES.has(f.type)) {
+            toast.error(`不支持的图片类型：${f.name || f.type}`);
+            continue;
+          }
+          if (f.size > IMAGE_MAX_BYTES) {
+            toast.error(`图片「${f.name}」超过 5 MB`);
+            continue;
+          }
+          try {
+            next.push({ id: Math.random().toString(36).slice(2), name: f.name || "image", mimeType: f.type, dataUrl: await readAsDataUrl(f) });
+          } catch (e) {
+            toast.error((e as Error).message);
+          }
+        }
+        if (!next.length) return;
+        setAttachments((cur) => {
+          const merged = [...cur, ...next];
+          if (merged.length > IMAGE_MAX_COUNT) toast.error(`一条消息最多带 ${IMAGE_MAX_COUNT} 张图片`);
+          return merged.slice(0, IMAGE_MAX_COUNT);
+        });
+      })();
+    },
+    [],
+  );
+  /** dataUrl → 服务端要的 { data(base64), mimeType } */
+  const imagesToSend = () =>
+    attachments.length ? attachments.map((a) => ({ data: a.dataUrl.slice(a.dataUrl.indexOf(",") + 1), mimeType: a.mimeType })) : undefined;
 
   /** 打开会话（首次加载，或加载失败后点「重试」）；openGen 让过期的那次（切走、StrictMode 的第一次 effect）什么都不做 */
   const openGen = useRef(0);
@@ -145,6 +207,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     // eslint-disable-next-line react-hooks/exhaustive-deps -- turns 里参与计算的部分只由 live.messages 决定
   }, [live.messages, data.resources, sessionId]);
   const liveStepIds = useMemo(() => new Set(Object.keys(live.tools)), [live.tools]);
+  const imageSrc = useEntryImages(sessionId, turns);
 
   const bootSession = data.sessions.find((s) => s.id === sessionId);
   const bootName = bootSession?.name;
@@ -204,6 +267,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     onDecide: decide,
     onRetry: retry,
     onReconnect: reconnect,
+    imageSrc,
     // 分支操作（spec Phase 5）：重新生成 = 原文重发；编辑重发 = 把原文放进输入框、发送时走 resend；
     // 切换分支 = navigate 到目标叶子后重新拉取；标签用浏览器的 prompt 收一行文本。
     onRegenerate: (t) => {
@@ -243,6 +307,9 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     readonlyText: "你是查看者，无法发送消息",
     commands,
     editing: editing ? { text: editing.text, onCancel: () => { setEditing(null); setDraft(""); } } : null,
+    attachments,
+    onAttach: canEdit ? attach : undefined,
+    onRemoveAttachment: (id: string) => setAttachments((cur) => cur.filter((a) => a.id !== id)),
     onSend: () => {
       const text = draft.trim();
       if (editing) {
@@ -264,7 +331,11 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
           toast.error("没有这个模板或技能：" + text.split(/\s/)[0]);
           return;
         }
-        void doSend(text);
+        void doSend(text, imagesToSend());
+        return;
+      }
+      if (attachments.length) {
+        toast.error("图片只能随普通消息发送，不能配合模板或技能命令");
         return;
       }
       setSending(true);

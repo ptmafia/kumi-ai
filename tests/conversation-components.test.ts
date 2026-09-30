@@ -335,3 +335,32 @@ test("RunTraceList：按父子关系缩进列出 span，显示名字、耗时与
   const empty = renderToStaticMarkup(h(RunTraceList, { spans: [] }));
   assert.match(empty, /没有追踪记录/);
 });
+
+test("UserMessage：带图片时渲染图片占位（alt 含序号），并通过回调取图片地址", () => {
+  const html = renderToStaticMarkup(
+    h(UserMessage, { text: "看图", createdAt: 0, images: [{ index: 1, mimeType: "image/png" }], imageSrc: (i: number) => `blob:img-${i}` }),
+  );
+  assert.match(html, /<img[^>]*src="blob:img-1"/);
+  assert.match(html, /alt="图片 1"/);
+});
+
+test("Composer：有附件时显示缩略图与移除按钮；附件按钮存在", async () => {
+  const { Composer } = await import("../src/features/conversation/Composer.tsx");
+  const html = renderToStaticMarkup(
+    h(Composer, {
+      value: "",
+      onChange: () => {},
+      mode: "idle",
+      placeholder: "回复…",
+      onSend: () => {},
+      onSteer: () => {},
+      onStop: () => {},
+      attachments: [{ id: "a1", name: "shot.png", mimeType: "image/png", dataUrl: "data:image/png;base64,AAAA" }],
+      onAttach: () => {},
+      onRemoveAttachment: () => {},
+    }),
+  );
+  assert.match(html, /aria-label="移除附件 shot\.png"/);
+  assert.match(html, /aria-label="添加图片"/);
+  assert.match(html, /<img[^>]*src="data:image\/png;base64,AAAA"/);
+});

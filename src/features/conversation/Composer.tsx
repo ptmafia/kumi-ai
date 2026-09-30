@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowUp, ChevronUp, CornerDownLeft, Square } from "lucide-react";
+import { ArrowUp, ChevronUp, CornerDownLeft, ImagePlus, Square, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import {
@@ -36,7 +36,12 @@ type Props = {
   commands?: SlashCommand[];
   /** 正在编辑重发某条历史消息（spec Phase 5）：输入框上方显示提示与取消 */
   editing?: { text: string; onCancel: () => void } | null;
+  /** 图片附件（spec Phase 8）：随下一条消息发送；粘贴或点「添加图片」加入 */
+  attachments?: ComposerAttachment[];
+  onAttach?: (files: File[]) => void;
+  onRemoveAttachment?: (id: string) => void;
 };
+export type ComposerAttachment = { id: string; name: string; mimeType: string; dataUrl: string };
 
 export function Composer(p: Props) {
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -68,6 +73,9 @@ export function Composer(p: Props) {
     );
 
   const readonly = p.mode === "readonly";
+  const fileInput = useRef<HTMLInputElement>(null);
+  const attachments = p.attachments ?? [];
+  const canAttach = !!p.onAttach && (p.mode === "idle" || p.mode === "sending");
   // M10：不设 maxLength（浏览器会静默截断粘贴的内容），超限时禁用发送 / 插话并提示
   const limitHint = composerLimitHint(p.mode, p.value);
   const tooLong = limitHint !== null;
@@ -98,6 +106,14 @@ export function Composer(p: Props) {
         aria-label="发送给 Agent 的消息"
         placeholder={readonly ? p.readonlyText : p.placeholder}
         onChange={(e) => p.onChange(e.target.value)}
+        onPaste={(e) => {
+          if (!canAttach) return;
+          const files = Array.from(e.clipboardData?.files ?? []).filter((f) => f.type.startsWith("image/"));
+          if (files.length) {
+            e.preventDefault();
+            p.onAttach!(files);
+          }
+        }}
         onKeyDown={(e) => {
           // 斜杠菜单打开且还在选命令（没输入参数）时，↑↓ 换项、Tab / Enter 填入名字
           if (matches.length && !/\s/.test(p.value)) {
@@ -117,8 +133,46 @@ export function Composer(p: Props) {
         }}
         className="block max-h-[40vh] min-h-6 w-full resize-none bg-transparent text-body text-ink outline-none placeholder:text-ink-4 disabled:cursor-not-allowed"
       />
+      {attachments.length > 0 && (
+        <ul className="mt-2 flex flex-wrap gap-2" aria-label="待发送的图片">
+          {attachments.map((a) => (
+            <li key={a.id} className="relative">
+              <img src={a.dataUrl} alt={a.name} className="size-16 rounded-md border border-border-soft object-cover" />
+              {p.onRemoveAttachment && (
+                <button
+                  type="button"
+                  aria-label={`移除附件 ${a.name}`}
+                  className="absolute -right-1.5 -top-1.5 flex size-5 items-center justify-center rounded-full bg-ink text-surface"
+                  onClick={() => p.onRemoveAttachment!(a.id)}
+                >
+                  <X className="size-3" />
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="mt-2 flex items-center gap-2">
         {p.leading}
+        {p.onAttach && (
+          <>
+            <Button variant="ghost" size="icon-sm" aria-label="添加图片" title="添加图片（也可以直接粘贴）" disabled={!canAttach} onClick={() => fileInput.current?.click()}>
+              <ImagePlus />
+            </Button>
+            <input
+              ref={fileInput}
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/gif"
+              multiple
+              className="hidden"
+              onChange={(e) => {
+                const files = Array.from(e.target.files ?? []);
+                if (files.length) p.onAttach!(files);
+                e.target.value = "";
+              }}
+            />
+          </>
+        )}
         {hint && <span className={cn("min-w-0 truncate text-caption", tooLong ? "text-err-fg" : "text-ink-3")}>{hint}</span>}
         <span className="ml-auto" />
         <PrimaryAction {...p} tooLong={tooLong} />

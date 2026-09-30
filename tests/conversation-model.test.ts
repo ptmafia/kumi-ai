@@ -412,3 +412,12 @@ test("I6：显式调用技能落库的用户消息（<skill …> 全文）在转
   const turns2 = buildTurns({ messages: [{ ...messages[0], content: bare, data: { role: "user", content: bare } }], running: false, partial: "", tools: {}, approvals: [], notices: [], error: null, label: (n: string) => ({ kind: "tool", kindLabel: "工具", name: n }) } as any);
   assert.equal(turns2[0].user?.text, "/campaign-analysis");
 });
+
+test("buildTurns：用户消息里的 image 内容块变成 Turn.user.images（index + mimeType），文本仍取 text 块", () => {
+  const messages: ChatMessage[] = [
+    { id: "u1", role: "user", content: "看图", data: { role: "user", content: [{ type: "text", text: "看图" }, { type: "image", mimeType: "image/png", size: 68, index: 1 }] }, runId: "r1", createdAt: 1 },
+  ];
+  const turns = buildTurns({ messages, running: false, partial: "", tools: {}, approvals: [], notices: [], error: null, label: (n: string) => ({ kind: "tool", kindLabel: "工具", name: n }) } as any);
+  assert.equal(turns[0].user?.text, "看图");
+  assert.deepEqual(turns[0].user?.images, [{ index: 1, mimeType: "image/png" }]);
+});

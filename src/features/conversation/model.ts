@@ -43,6 +43,15 @@ const SKIP_ARG_KEYS = new Set(["content", "draftId", "more"]);
 /** harness 把显式调用的技能正文（formatSkillInvocation）写成用户消息；转录里显示成 `/名字 补充要求`，
  * 而不是几千字的 SKILL.md 全文（评审 I6）。 */
 const SKILL_INVOCATION = /^<skill name="([^"]+)"[^>]*>[\s\S]*?<\/skill>\s*(?:\n\n([\s\S]*))?$/;
+/** 用户消息里的图片块（服务端已脱去 base64，只剩 mimeType / size / index）。 */
+function userImages(m: ChatMessage): { index: number; mimeType: string }[] {
+  const c = m.data?.content;
+  if (!Array.isArray(c)) return [];
+  return c
+    .map((b: any, i: number) => (b && b.type === "image" ? { index: typeof b.index === "number" ? b.index : i, mimeType: String(b.mimeType ?? "") } : null))
+    .filter((x: any): x is { index: number; mimeType: string } => !!x);
+}
+
 export function displayUserText(text: string): string {
   const m = SKILL_INVOCATION.exec(text);
   if (!m) return text;
@@ -155,7 +164,14 @@ export function buildTurns(input: BuildInput): Turn[] {
     if (m.role === "user") {
       turns.push({
         id: m.id,
-        user: { id: m.id, text: displayUserText(m.content || textOf(m)), createdAt: m.createdAt, ...(m.siblings ? { siblings: m.siblings } : {}), ...(m.label ? { label: m.label } : {}) },
+        user: {
+          id: m.id,
+          text: displayUserText(m.content || textOf(m)),
+          createdAt: m.createdAt,
+          ...(m.siblings ? { siblings: m.siblings } : {}),
+          ...(m.label ? { label: m.label } : {}),
+          ...(userImages(m).length ? { images: userImages(m) } : {}),
+        },
         items: [],
         running: false,
       });

@@ -82,10 +82,10 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
    * 409（会话正在运行）或网络错误时，运行可能其实已经在服务端建好了。
    */
   const send = useCallback(
-    async (input: string): Promise<SendResult> => {
+    async (input: string, images?: { data: string; mimeType: string }[]): Promise<SendResult> => {
       dispatch({ type: "sending", input });
       try {
-        const r = await post<{ runId: string }>(`/sessions/${sessionId}/runs`, { input });
+        const r = await post<{ runId: string }>(`/sessions/${sessionId}/runs`, images?.length ? { input, images } : { input });
         dispatch({ type: "sent", runId: r.runId, input });
         return { ok: true };
       } catch (e) {

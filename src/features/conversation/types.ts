@@ -69,6 +69,8 @@ export type Turn = {
     siblings?: { index: number; total: number; targets: string[] };
     /** 条目标签 */
     label?: string;
+    /** 随消息发送的图片（详情里 image 块脱去 base64 后的形状），原图按 index 另取 */
+    images?: { index: number; mimeType: string }[];
   } | null;
   items: TurnItem[];
   running: boolean;

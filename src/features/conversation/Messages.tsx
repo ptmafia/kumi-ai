@@ -22,9 +22,12 @@ export type UserMessageProps = {
   onEdit?: () => void;
   /** 编辑标签 */
   onLabel?: () => void;
+  /** 随消息发送的图片；imageSrc 按 index 给出可显示的地址（blob: URL），没有时显示占位 */
+  images?: { index: number; mimeType: string }[];
+  imageSrc?: (index: number) => string | undefined;
 };
 
-export function UserMessage({ text, createdAt, siblings, label, onSwitch, onEdit, onLabel }: UserMessageProps) {
+export function UserMessage({ text, createdAt, siblings, label, onSwitch, onEdit, onLabel, images, imageSrc }: UserMessageProps) {
   // 没有 onSwitch（查看者、归档、运行中）时不显示切换器：点了没反应比不显示更糟（评审 M5）
   const many = !!siblings && siblings.total > 1 && !!onSwitch;
   const go = (delta: number) => {
@@ -35,7 +38,19 @@ export function UserMessage({ text, createdAt, siblings, label, onSwitch, onEdit
   return (
     <div className="group flex flex-col items-end gap-1">
       {label && <span className="rounded-xs bg-surface-2 px-1.5 py-0.5 text-micro text-ink-3">{label}</span>}
-      <div className="max-w-[80%] rounded-xl rounded-br-xs bg-user-bubble px-3.5 py-2 text-body whitespace-pre-wrap break-words text-ink">{text}</div>
+      {!!images?.length && (
+        <div className="flex max-w-[80%] flex-wrap justify-end gap-1.5">
+          {images.map((img) => {
+            const src = imageSrc?.(img.index);
+            return src ? (
+              <img key={img.index} src={src} alt={`图片 ${img.index}`} className="max-h-48 max-w-full rounded-lg border border-border-soft object-contain" />
+            ) : (
+              <span key={img.index} className="rounded-lg border border-border-soft bg-surface-2 px-2 py-1 text-caption text-ink-3">图片 {img.index} 载入中…</span>
+            );
+          })}
+        </div>
+      )}
+      {text && <div className="max-w-[80%] rounded-xl rounded-br-xs bg-user-bubble px-3.5 py-2 text-body whitespace-pre-wrap break-words text-ink">{text}</div>}
       <div className={cn(hoverMeta, many && "opacity-100")}>
         {many && (
           <span className="flex items-center gap-0.5 text-ink-3">

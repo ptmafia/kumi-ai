@@ -21,7 +21,7 @@ Task 14 做了四件事：
 
 "验证"一词在本报告里都写明了验证的是哪种情况、哪些没有验证。完整的"没有验证到的"见 2.6。
 
-**终审修复轮之后**（M3 整分支终审 I1、I2、M1–M8 与两条遗留，过程与结果见附录 A）：测试 **759 个**，走查 **55 步**，最终验收截图 **40 张**。本报告正文里受这一轮影响的数字和结论已经就地更新，并注明"终审修复轮"；其余数字仍是 Task 14 验收时的实测。
+**终审修复轮之后**（M3 整分支终审 I1、I2、M1–M8 与两条遗留，过程与结果见附录 A）：测试 **760 个**（含复审 N1 的修复 `bd90340`），走查 **55 步**，最终验收截图 **40 张**。本报告正文里受这一轮影响的数字和结论已经就地更新，并注明"终审修复轮"；其余数字仍是 Task 14 验收时的实测。
 
 ---
 
@@ -62,13 +62,15 @@ Task 14 做了四件事：
 | Task 6 / Task 7 / Task 8 / Task 9 | 712 / 714 / 724 / 729 |
 | Task 11 / Task 10 / Task 12 / Task 12 修复（Task 13 不加测试） | 733 / 738 / 741 / 743 |
 | Task 14 五处修复之后 | **748** |
-| 终审修复轮之后（最终） | **759** |
+| 终审修复轮之后 | 759 |
+| 复审 N1 修复之后（最终，`bd90340`） | **760** |
 
 新增 125 个：
 - 新增 10 个测试文件，共 118 个：`connections-tools`（33）、`connections-mcp`（17）、`m3-shared`（15）、`assets`（12）、`connections-memory`（11）、`settings`（10）、`settings-audit-data`（6）、`auth-page`（5）、`settings-people`（5）、`connections-skills`（4）。
 - 其余 7 个来自已有文件：`design-lint` 从 6 个增加到 11 个；`ui-primitives`、`app-state`、`bootstrap-loader` 各加 1 个（都是 Task 14）；`shared-components` 少 1 个（旧 `common.tsx` 的用例随文件删除）。
 - `field-label`、`agent-capabilities`、`agent-editor` 改了 import 或断言，用例数不变。
 - 终审修复轮又加了 11 个：`m3-shared` 15 → 22（别处删除 / 修改的三个纯函数、两条空状态、两条 leaveGuard 覆盖提醒；"useDiscardGuard 接线"那条改成 import 真实的 `leaveBlocked`，数目不变）、`assets` 12 → 15（资产描述先取最新、没有改动时写明原因、筛选项的稳定 key）、`connections-memory` 11 → 12（记忆开关只改 enabled）。
+- 复审 N1 的修复又加了 1 个：`m3-shared` 22 → 23（`drawerSubject` / `saveRequest`：新建后刷新失败时，下一次保存走 PUT 而不是再 POST 一条）。
 
 ---
 
@@ -87,6 +89,8 @@ Task 14 做了四件事：
 5 处修复里，每一处提交前都单独跑过 `npm run check && npm test`，并重新构建、跑了对应的浏览器脚本（见第 4 节）。上面这一轮是 5 处全部提交之后的完整重跑。
 
 终审修复轮全部提交之后（HEAD = `2f40f9d`）又完整重跑了一轮：`npm run check` 通过；`npm test` 759 / 759，0 跳过；`npm run build` 通过，chunk 825.66 kB（gzip 252.63 kB）；`npm run walkthrough` 55 步，0 页面错误（`/tmp/m3-final-fix/walk-final/`）；`node /tmp/m3-browser/all.mjs` t2–t12 全部通过；`/tmp/m2-browser` 的 t3、t6、t8 全部通过；这一轮新写的 `/tmp/m3-final-fix/p1-fix.mjs`（30 条）、`p2-fix.mjs`（6 条）全部通过。
+
+复审 N1 修复之后（HEAD = `bd90340`），控制端最后又完整重跑了一轮：`npm run check` 通过；`npm test` 760 / 760，0 跳过；`npm run build` 通过；`npm run walkthrough` exit 0，55 步，0 页面错误（`/tmp/pi-ui-walkthrough/2026-09-30T02-25-54-610Z/`）；`node /tmp/m3-browser/all.mjs` t2–t12 全部通过；`/tmp/m2-browser` 的 t3、t6、t8 全部通过（t6 这次正常退出，exit 0，复审时卡在收尾的情况没有再出现）。
 
 ### 2.2 Step 2：残留与门禁复查（HEAD = `699684a`）
 
@@ -595,6 +599,13 @@ M3 终审对这几条逐一做了判断，终审修复轮的处理写在每条�
 - **vite chunk 大于 500 kB 的警告**：历次大小——M0 结束 692 kB，M1 727 kB，M2 765 kB，现在 **821.66 kB（gzip 251.13 kB）**。一直没有做代码分割。
 - **后台轮询失败不提示**：维持现状，只 `console.warn`（裁定 M3-22）。
 
+### 10.5 终审修复轮之后接受的遗留风险（复审同意遗留，过程见附录 A）
+
+1. **MCP 连接测试期间改了表单、测试失败后，会被当成"别处修改"**：服务端在测试失败时写 status=error，这个版本前端没有记为"自己处理过"。后果只是保存前多问一次"覆盖别处的修改？"，不丢数据、不重复。
+2. **资产描述"先 GET 再 PUT"不是原子操作**：服务端没有 If-Match 这类条件更新，两次请求之间几毫秒内若有写入，仍会被覆盖。M2 编辑器也是同样的限度。
+3. **新建后刷新一直失败、这期间资源又在别处被删除**：抽屉认不出"已删除"（这条资源从没出现在 bootstrap 里），再保存会得到 404 的失败提示。不会建出重复的资源，也不会丢草稿。
+4. **Skill 抽屉、HistoryPanel、资产版本的读取失败显示浏览器原文**（如"Failed to fetch"）：修复前就是这样，本期没有改。
+
 ---
 
 ## 11. M0–M3 最终状态汇总
@@ -606,9 +617,9 @@ M3 终审对这几条逐一做了判断，终审修复轮的处理写在每条�
 | M0 基础 | tokens、base.css、自有 `ui/*`、业务组件、`routes.ts` 与旧链接、新外壳（先接旧页面）、design-lint 规则 1、2、5 | `76729a2`..`6a72f8d`（28 个提交） | 351 | Ruling 1（PT 库提前在 M0 移除）；Ruling 2（每期由我自检，用户最后统一验收）；Ruling 3（正文行高 1.75）；选中态用墨色不用强调色 | 见 11.2 |
 | M1 核心 | 首页、会话页、全部会话；后端开场问题与自动命名 | `3c5f4f0`..`36d0090`（32 个提交） | 508 | M1-3（首页发送走 outbox）；M1-4（新窗口用无脚本外层页）；M1-9（错误分三类）；终审推翻 Task 8 的推迟项，`index.html` 加 `frame-src 'none'; img-src 'self' data: blob:` | 见 11.2 |
 | M2 构建 | Agent 列表、Agent 编辑器（配置、调试、未保存、校验、历史） | `581195c`..`9921c4f`（31 个提交，不含 `99d2047`） | 623 | M2-2（纯前端并发保护与三方合并）；M2-10（运行中允许保存）；M2-12（新建时调试交接）；终审 I1（保存中离开不推翻用户的选择）；`createLeavePass` | 见 11.2、11.3 |
-| M3 其余 | 连接与能力、资产库、工作空间设置、登录与启动、全局收尾；移除 style.css、next-themes；design-lint 规则 3、4（另外规则 6 扩到整个 `src`，新增规则 7） | `99d2047` + `9921c4f`..本报告（`9921c4f` 之后 31 个提交 + 本报告，加上 `99d2047` 共 33 个）；终审修复轮另有 7 个提交（附录 A） | 748；终审修复轮后 759 | M3-2（OAuth 三态）、M3-4（审计 500 条）、M3-8（卡片无版本号）、M3-13（Skill 480px 下拉）、M3-24（leaveGuard 单槽） | 第 10 节 |
+| M3 其余 | 连接与能力、资产库、工作空间设置、登录与启动、全局收尾；移除 style.css、next-themes；design-lint 规则 3、4（另外规则 6 扩到整个 `src`，新增规则 7） | `99d2047` + `9921c4f`..本报告（`9921c4f` 之后 31 个提交 + 本报告，加上 `99d2047` 共 33 个）；终审修复轮另有 8 个提交（含复审 N1，附录 A） | 748；终审修复轮后 760 | M3-2（OAuth 三态）、M3-4（审计 500 条）、M3-8（卡片无版本号）、M3-13（Skill 480px 下拉）、M3-24（leaveGuard 单槽） | 第 10 节 |
 
-整个分支 `main..HEAD` 共 123 个提交，加上本报告是 124 个（merge-base `ac8ecfb`）。
+整个分支 `main..HEAD` 共 123 个提交，加上本报告是 124 个（merge-base `ac8ecfb`）。终审修复轮之后是 132 个，加上附录 A 的提交是 133 个。
 
 ### 11.2 前几期遗留的去向
 
@@ -791,7 +802,85 @@ node /tmp/m3-final-fix/p1-fix.mjs   # 第 40 张
 
 ## 附录 A：最终评审与修复
 
-（由控制端在 M3 整分支终审之后补写。）
+SDD 工作区里的终审全文、修复清单、修复报告和复审（`final-review.md`、`final-fix.md`、`final-fix-report.md`、`final-rereview.md`）都被 git 忽略，这一期收尾时随工作区一起删除。下面把结论、裁定和实测数字原样抄过来。
+
+### A.1 M3 整分支终审（范围 `9921c4f..4a15b77`）
+
+- **评审者复跑**（HEAD = `4a15b77`）：`npm run check` 通过；`npm test` 748 / 748；`npm run build` 通过；走查 53 步，0 页面错误；`/tmp/m3-browser` t2–t12 与 `/tmp/m2-browser` t1–t8、t10-header、t10-list 全部通过。
+- **新写的探针**（不入库）：`/tmp/final-review-probes/p1.mjs` 测别处删除、别处修改；`p3.mjs` 用编辑者身份跑 Skills、记忆、资产、工具 / MCP、设置，12 条全过（补上 2.6 里"编辑者没有实跑"）。
+- **结论**：**With fixes**，0 Critical / 2 Important / 8 Minor。
+- **评审肯定的**：5 个表单抽屉写法一致（退场动画、提交门槛、离开保护、可见的禁用原因）；10 处删除确认一致；安全边界（CSP、`AssetFrame` 沙箱、Markdown 外链、design-lint 规则 5 的语法树去注释）完好；Key 明文的五种意外关闭都先确认；M2 离开保护与 M3 抽屉守卫的单槽约定（M3-24）成立；报告数字逐项核对一致。
+
+| 编号 | 问题 | 位置（终审时） |
+|---|---|---|
+| I1 | 工具 / MCP、模型连接抽屉打开时资源在别处被删除，抽屉静默关闭、草稿丢失、没有任何提示；记忆抽屉正好相反（保留草稿、写明原因） | `ConnectionsTab.tsx:82-85`、`ProvidersPage.tsx:59-62`、`SkillsTab.tsx:62-65` |
+| I2 | M3 保护用户数据的关键行为（抽屉离开确认、明文弹窗关闭确认等）只有 `/tmp` 脚本守着；`m3-shared` 的"useDiscardGuard 接线"测试是手写替身 | `tests/m3-shared.test.ts:172-188`、`scripts/ui-walkthrough.mjs:303-332` |
+| M1 | 在别处被修改后再保存，按打开时的快照整份 PUT，静默覆盖别处的改动；资产描述会连同快照里的正文一起发回 | 三类抽屉、`MemoryTab.tsx:73`、`AssetDetailPage.tsx:76` |
+| M2 | 「脚本执行」页和资产描述的就地编辑没有未保存保护 | `SandboxPage.tsx`、`AssetHeader.tsx` |
+| M3 | 资产描述没改动时「保存」禁用但不写原因；Skill 文件读取失败没有「重试」 | `AssetHeader.tsx:57`、`SkillDrawer.tsx:85-88` |
+| M4 | 删除旧页面后留下孤儿组件 `ui/card.tsx`、`ui/separator.tsx` | — |
+| M5 | 三处注释过期或挂错位置 | `ConfirmDialog.tsx:24-26`、`bootstrapLoader.ts:24-42`、`leaveGuard.ts:2` |
+| M6 | `AssetsPage` 的 effect 依赖每次渲染新建的数组 | `AssetsPage.tsx:19-21` |
+| M7 | 资产页从连接页的组件文件里取 `ResourceVersion` 类型 | `AssetDetailPage.tsx:14` |
+| M8 | 数据与存储页的版本号来自依赖声明，不是实际安装的版本 | `vite.config.ts:8`、`:13` |
+
+另外，评审对 Task 14 的六条遗留逐条给了判断（结果见 10.2），并建议开发构建下 `leaveGuard` 覆盖非空槽位时 `console.warn`（"建议 4"）。
+
+### A.2 控制端裁定（原样抄录自账本）
+
+- **Ruling**：I1 把记忆抽屉的"别处删除仍保留草稿、保存禁用、写明原因"推广到工具 / MCP、模型连接抽屉（Skill 只读抽屉维持关闭但补 toast）；I2 走查加"抽屉离开确认""API Key 明文"两步，m3-shared 的接线测试改为 import 真实函数。— 两处都关乎静默丢数据与防回归。— 代价：本轮改动面较大。
+- **Ruling**：M1（别处修改后保存静默覆盖）本轮就修，不留到合并后：三类抽屉记下打开时 updatedAt、变化时提示并在保存前确认覆盖；记忆开关与资产描述改为先 GET 最新再只改对应字段。— 资产描述连同快照 content 一起 PUT 会冲掉 Agent 期间写入的新版本，是真实的数据丢失。— 代价：每次保存多一次 GET。
+  - 评审原本建议 M1 可以留到合并之后。控制端改判为本轮修，理由即上面资产描述的数据丢失。
+- **Ruling**：M2–M8、遗留 1/2、评审建议 4（leaveGuard 覆盖非空 current 时开发构建 console.warn）一并修；遗留 3/4/5 不修（同意评审）；遗留 6 三套字段组件收敛本轮不做（要改 M2 编辑器全部分区，回归风险大）；放下不判的各条全部同意不做。
+- **Ruling**：N1（本轮回归：新建模型连接或 MCP「保存并测试」后刷新失败，再保存会重复 POST，r1.mjs 实测复现）交回原修复者用 created ref 修，不再派第二轮。— 会建出重复资源。— 代价：没有。
+
+### A.3 修复轮（起点 `4a15b77`，8 个提交）
+
+| 提交 | 内容 | 对应 |
+|---|---|---|
+| `610b1e9` | 三类抽屉处理别处删除、别处修改（新增 `remoteChangeState.ts` 纯函数与共用的 `useRemoteChange.tsx`）；记忆开关先 GET 再只改 enabled；`answerGate` 挪到 `src/lib` | I1、M1 |
+| `ce0dce2` | 资产描述先 GET 再只改描述、150KB 按最新正文重算；脚本执行页、资产描述接上 `useDiscardGuard`；`useDiscardGuard` 新增 `release()` | M1、M2 |
+| `3eb3c2b` | `leaveBlocked` 抽进 `discardGuardState.ts`，测试 import 真实函数 | I2 |
+| `28f1b36` | 走查第 36 步「连接-抽屉离开确认」、第 45 步「设置-API Key 明文」 | I2 |
+| `5f61252` | 记忆卡片底栏贴底、列表页空状态靠上、资产描述写明禁用原因、Skill 读取失败可重试、AssetsPage 稳定 key | 遗留 1、2，M3、M6 |
+| `2f40f9d` | 删 `ui/card`、`ui/separator`；改三处注释；`ResourceVersion` 挪进 `shared/types.ts`；版本号读实际安装的包；`leaveGuard` 覆盖时开发构建提醒 | M4、M5、M7、M8、建议 4 |
+| `8425744` | 本报告按终审"报告准确性抽查"与本轮变化更正（11.4 子目录数、孤儿组件、2.6 编辑者、第 8 节第 6/9/10 条、10.2） | 报告更正 |
+| `bd90340` | 复审 N1：`ConnectionDrawer`、`ProviderDrawer` 各加 `created` ref，记下自己 POST 返回的资源；`drawerSubject` / `saveRequest` 纯函数与单测 | N1 |
+
+**修复者与裁定的 4 处偏差**（复审全部接受）：
+
+1. **别处改过、但表单没有改动时，直接换成最新版本，不显示横幅**（只提示"已载入别处保存的新版本"）。裁定原文是"检测到新版本就提示、保存前确认"。照字面做，表单停在旧版本，用户只改名称、确认覆盖后，别处的描述照样被冲掉（p1 场景 D），数据安全的目标没有达到；而且自己触发的写入（MCP 连接测试写 status、tools）也会被误报。做法与 M2 编辑器、`draftAfterDiscover` 一致。表单有改动时仍是横幅加覆盖确认。
+2. **只读抽屉（查看者看连接、模型连接）被删除时关闭并 toast**：只读抽屉没有草稿，与裁定里 Skill 抽屉那一条同理。所有者的抽屉不论有没有改动都不关，照记忆抽屉的做法。
+3. **资产描述的编辑状态挪到 `AssetDetailPage`，`useDiscardGuard` 新增 `release()`**：删除资产后跳回资产库时，`createLeavePass` 只放行一次，而 `go()` 和随后的 hashchange 要各检查一次。`release()` 一直有效到卸载；唯一调用点在 DELETE 成功之后，跳转必然卸载详情页，不会带到下一份资产（复审 r2 实测）。它与 M2 `useLeaveConfirm` 的 `release` 同名但语义不同，`useDiscardGuard.tsx` 注释里已写明。
+4. **Skill 抽屉"重新选同一个文件"靠下拉收起来判断**：Radix Select 选中当前值时不调用 `onValueChange`，所以给 `Pick` 加了 `onOpenChange`，下拉收起时若仍是读取失败就重读一次。副作用是打开下拉又不选也会重读，只在失败状态下发生，无害。
+
+另有两处小偏差：走查两步合计 50 行（清单估计约 40 行）；「设置-失败提示」之后要把没保存成功的 URL 清空，否则脚本执行页的新保护会拦住后面的"退出登录"。
+
+### A.4 复审（范围 `4a15b77..8425744`）
+
+- **复审者复跑**：`npm test` 759 / 759；走查 55 步 exit 0；`/tmp/m3-browser` t2–t12、`/tmp/m2-browser` t3、t8 全部通过；t6 的 43 条断言全过，但进程卡在 harness 收尾的 `browser.close()`，由复审者手动结束。终审探针 p1 的 D、E 两个场景不再有静默覆盖；实现者探针 p1-fix 30 / 30、p2-fix 6 / 6。
+- **复审新写的探针**（`/tmp/m3-rereview/`）：`r1.mjs` 测新建后刷新失败会不会重复 POST（见下）；`r2.mjs` 11 / 11（150KB 按最新正文判断、`release()` 没有残留、记忆抽屉没改动时的别处修改 / 删除）。
+- **变异测试**：`leaveBlocked` 的 5 种写错的写法（`active && !pass.consume()` 等），每种都让 `m3-shared` 失败 1 条。
+- **逐条判断**：I1、I2、M1–M8、遗留 1/2、建议 4、报告更正全部 **ADDRESSED**；4 处偏差全部可以接受。
+- **遗留风险**：修复者列的"连接测试期间改表单被当成别处修改""资产描述 GET→PUT 非原子"可以遗留（写进 10.5）；"新建后刷新失败会重复建出一条"必须现在修，即 N1。
+- **N1（本轮带来的回归，Important）**：`610b1e9` 之后所有者的抽屉在找不到资源时不再自动关闭。新建模型连接或 MCP 时点「保存并测试」，POST 成功而紧接着的 bootstrap 刷新失败，父组件按 id 找不到这条资源，抽屉仍按"新建"处理，再点保存又 POST 一次。r1 在 `8425744` 上实测：模型连接只要 1 次刷新失败、MCP 要 2 次，服务端各出现 **2 条**同名资源；同一脚本跑 `4a15b77`，父组件关掉抽屉，各 1 条。
+- **复审结论**：With fixes（修一条 N1），修完再跑 r1、t3、t8 即可合并。
+
+### A.5 N1 的修复与验证（`bd90340`）
+
+- **改法**：抽屉里用 `created` ref 记下自己 POST 返回的资源，正在编辑的对象取 `drawerSubject(resource, created.current)`（即 `resource ?? created`），走 PUT 还是 POST（`saveRequest`）、`hasResource`、`testSaves`、禁用原因、测试目标、标题、已存密钥、MCP 的「工具」「历史」页都按它算。连接测试成功后同步更新 `created`。`useRemoteChange` 仍只看 `resource`，所以刷新失败不会被误判成"在别处被删除"。
+- **复位**：两个抽屉的 `key` 只在打开时递增，关掉再打开是新实例，ref 自然复位；"新建 → 这一条"只改 id、不换 key，`created` 保留。
+- **TDD**：先跑 r1 复现两类各 2 条；再写 `drawerSubject` / `saveRequest` 单测，函数不存在时文件加载失败；实现后通过。
+- **修复者的验证**：`npm test` 760 / 760；r1 两类都只有 1 条，刷新失败后标题是这一条、「保存」禁用（没有改动）；补充探针 `/tmp/m3-final-fix/n1-probe.mjs` 8 / 8（改了字段再保存走 `PUT /api/resources/<新建的 id>`，模型连接不用重填 API Key；关掉后重新「添加模型」回到 POST；MCP 两次刷新失败后仍有「工具」「历史」页）；t2、t3、t8、p1-fix 全部通过。
+- **控制端的最终验证**（HEAD = `bd90340`）：见 2.1 最后一段——`check`、760 个测试、`build`、走查 55 步、`/tmp/m3-browser` 11 个脚本、`/tmp/m2-browser` t3 / t6 / t8 全部通过。r1 复跑确认两类都只建出 1 条。
+- **N1 之后仍然存在的边角情况**：见 10.5 第 3 条。控制端裁定不再派第二轮：不重复、不丢草稿，只是一次 404 失败提示。
+
+### A.6 没有验证到的
+
+- 别处删除、别处修改都是用 API 调用加 `focus` 事件模拟的，不是两个真实会话（查看者那一条用了第二个浏览器上下文）。
+- "覆盖别处的修改？"确认框开着时连按 Enter，没有单独的浏览器断言，靠 submitting ref 和 answerGate 的代码推理。
+- M8 "读不到安装的包时退回依赖声明"只在复审者复制的函数里模拟过；建议 4 的 warn 只看过 `NODE_ENV=development` 的构建产物和单测，没有在运行中的 vite dev 服务器里看到。
+- StrictMode 开发模式仍然没有跑。
 
 ---
 

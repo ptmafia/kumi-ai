@@ -46,6 +46,9 @@ export type IdempotencyRow = { key: string; workspaceId: string; runId: string; 
 export type SpanRow = { id: string; workspaceId: string; runId: string; parentId: string | null; name: string; attributes: string; startedAt: number; endedAt: number; status: string; error: string | null };
 /** 跨实例的运行命令（server/studio/commands.ts）。payload 是 JSON；handledAt 为空表示还没被驱动实例处理。 */
 export type RunCommandRow = { id: string; workspaceId: string; runId: string; kind: string; payload: string; createdAt: number; handledAt: number | null; result: string | null };
+/** 会话正文入库（server/studio/db-session）：元数据行与提交日志行。 */
+export type SessionMetaRow = { sessionId: string; workspaceId: string; createdAt: number; storageVersion: number; updatedAt: number };
+export type SessionCommitRow = { sessionId: string; seq: number; workspaceId: string; writes: string; timestamp: number };
 export type InterruptedEffectRow = { id: string; workspaceId: string; sessionId: string; staleRunId: string; toolCallId: string; tool: string; label: string | null; argsHash: string; args: string; createdAt: number; announcedRunId: string | null; acknowledgedAt: number | null };
 
 // 各 EntitySchema 由 buildEntities 内部构造后赋给这些导出，供 store.ts 取 Repository。
@@ -67,6 +70,8 @@ export let Idempotency: EntitySchema<IdempotencyRow>;
 export let InterruptedEffects: EntitySchema<InterruptedEffectRow>;
 export let Spans: EntitySchema<SpanRow>;
 export let RunCommands: EntitySchema<RunCommandRow>;
+export let SessionMeta: EntitySchema<SessionMetaRow>;
+export let SessionCommits: EntitySchema<SessionCommitRow>;
 
 /**
  * 一份实体定义，三方言共用。dialect 参数只用来给大 JSON 列选 `longtext`（spec §4.3），
@@ -382,7 +387,28 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     indices: [{ name: "idx_run_commands_run", columns: ["runId", "handledAt"] }],
   });
 
+  SessionMeta = new EntitySchema<SessionMetaRow>({
+    name: "session_meta",
+    columns: {
+      sessionId: key({ primary: true }),
+      workspaceId: key({ nullable: false }),
+      createdAt: ms({ nullable: false }),
+      storageVersion: { type: "integer", nullable: false },
+      updatedAt: ms({ nullable: false }),
+    },
+  });
+  SessionCommits = new EntitySchema<SessionCommitRow>({
+    name: "session_commits",
+    columns: {
+      sessionId: key({ primary: true }),
+      seq: ms({ primary: true }),
+      workspaceId: key({ nullable: false }),
+      writes: big({ nullable: false }),
+      timestamp: ms({ nullable: false }),
+    },
+  });
+
   return [Users, AuthSessions, Workspaces, Memberships, Resources, Sessions, Runs,
     Messages, Events, Actions, ApiKeys, OAuthStates, Audit, ResourceVersions, Idempotency,
-    InterruptedEffects, Spans, RunCommands];
+    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits];
 }

@@ -125,6 +125,8 @@ const TABLE_ENTITY = {
   interrupted_effects: "InterruptedEffects",
   spans: "Spans",
   run_commands: "RunCommands",
+  session_meta: "SessionMeta",
+  session_commits: "SessionCommits",
 } as const;
 export type TableName = keyof typeof TABLE_ENTITY;
 

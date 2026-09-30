@@ -13,6 +13,7 @@ import { RunLanes1758000003000 } from "./migrations/1758000003000-RunLanes.ts";
 import { RunCost1758000004000 } from "./migrations/1758000004000-RunCost.ts";
 import { Spans1758000005000 } from "./migrations/1758000005000-Spans.ts";
 import { RunCommands1758000006000 } from "./migrations/1758000006000-RunCommands.ts";
+import { SessionStore1758000007000 } from "./migrations/1758000007000-SessionStore.ts";
 
 let ds: DataSource | null = null;
 let initializing: Promise<DataSource> | null = null;
@@ -142,7 +143,7 @@ export async function initDb(opts: { dropSchema?: boolean } = {}): Promise<DataS
     // --packages=external）看不到 glob 指向哪些文件，迁移类不会被打进
     // dist/server.js；生产环境 node dist/server.js 时该路径相对 cwd 也不存在，
     // 结果是开发环境迁移正常、生产环境一张表都不建，且不报错。
-    migrations: [Baseline1758000000000, MessageAuditSeq1758000001000, InterruptedEffects1758000002000, RunLanes1758000003000, RunCost1758000004000, Spans1758000005000, RunCommands1758000006000],
+    migrations: [Baseline1758000000000, MessageAuditSeq1758000001000, InterruptedEffects1758000002000, RunLanes1758000003000, RunCost1758000004000, Spans1758000005000, RunCommands1758000006000, SessionStore1758000007000],
     logging: process.env.DB_LOGGING === "true",
   });
   initializing = (async () => {

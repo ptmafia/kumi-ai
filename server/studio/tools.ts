@@ -73,7 +73,7 @@ import {
   cascadeParent,
   harnessCancelReasons,
 } from "./concurrency";
-import { registerRun, runContext } from "./run-context";
+import { registerRun, runContext, runOf } from "./run-context";
 import type { AgentConfig, Resource, SkillConfig } from "../../shared/types";
 
 /**
@@ -1387,6 +1387,7 @@ export async function compileTools(
               inputTokens: childInputTokens,
               outputTokens: childOutputTokens,
               toolCalls: toolCallCount,
+              cost: runOf(childRunId)?.cost ?? 0,
               error: finalError || null,
               finishedAt: now(),
             },

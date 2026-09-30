@@ -36,6 +36,7 @@
 //   编造一条 context_trimmed 反而会掩盖真实错误）。
 import { BACKGROUND_CONTEXT, type AgentLane, type HarnessEvent } from "@earendil-works/pi-agent-core";
 import { emit, enqueueRunWrite } from "../runtime";
+import { runOf } from "./run-context";
 import { now, type Context } from "../store";
 import { repo } from "../db/data-source.ts";
 import { Actions } from "../db/entities.ts";
@@ -247,6 +248,13 @@ export async function subscribeLaneEvents(
         };
         emit(ctx, runId, "tool_finished", finished);
         forwardTool("tool_finished", finished);
+        break;
+      }
+      case "usage": {
+        // 成本累计（Phase 6）：pi-ai 按 model.cost 算好了每条 usage 行的 cost.total，这里按运行累加。
+        const rec = runOf(runId);
+        const total = (event as any).row?.usage?.cost?.total;
+        if (rec && typeof total === "number" && Number.isFinite(total)) rec.cost = (rec.cost ?? 0) + total;
         break;
       }
       case "queue_update": {

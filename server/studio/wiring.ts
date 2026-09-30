@@ -51,7 +51,7 @@ import {
 } from "./tools";
 import { decideApproval } from "./approval";
 import { subscribeLaneEvents } from "./events";
-import { registerRun, runContext } from "./run-context";
+import { registerRun, runContext, runOf } from "./run-context";
 import { acquireHarness, closeSessionHarness } from "./registry";
 import { skillResourcesFor, promptTemplatesFor } from "./skills-resources";
 import { compileSubToolsets, mergeTools } from "./toolsets";
@@ -516,6 +516,7 @@ async function driveStudioRun(
   let unregisterRun: (() => void) | undefined;
   let releaseHarness: (() => void) | undefined;
   let mainLane: AgentLane | undefined;
+  let runCost = 0;
 
   // 问题 2 修复（切换前最后一批修复）：cfg.timeoutSeconds 在 harness 路径下此前
   // 完全没有实现——旧运行时 server/runtime.ts:506-512 有一个 setTimeout 在
@@ -871,6 +872,7 @@ async function driveStudioRun(
       // flaky，诊断日志打出 `lane存在=false` 而 DB 状态仍是 running，才定位到
       // 删除排在了 MCP 关闭之前。现在窗口只剩下面几行同步代码。
       harnessRunLanes.delete(runId);
+      runCost = runOf(runId)?.cost ?? 0;
       unregisterRun?.();
       releaseHarness?.();
       cascadeLanes.delete(runId);
@@ -962,6 +964,7 @@ async function driveStudioRun(
             outputTokens,
             turns,
             toolCalls,
+            cost: runCost,
             error: finalError || null,
             finishedAt: now(),
           },

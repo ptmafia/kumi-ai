@@ -19,7 +19,7 @@ import type { ChatMessage, SubRun } from "../../shared/types";
 export const RUN_SUMMARY_COLUMNS = {
   id: true, sessionId: true, status: true, mode: true, inputTokens: true,
   outputTokens: true, turns: true, toolCalls: true, error: true,
-  createdAt: true, finishedAt: true,
+  createdAt: true, finishedAt: true, cost: true,
 } as const;
 
 function messageText(m: any): string {

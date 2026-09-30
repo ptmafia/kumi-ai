@@ -129,6 +129,8 @@ export type Run = {
   error: string | null;
   createdAt: number;
   finishedAt: number | null;
+  /** 模型费用（美元），按连接单价与 usage 累计；老数据没有这个键 */
+  cost?: number;
 };
 export type Workspace = {
   id: string;

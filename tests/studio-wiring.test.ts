@@ -3521,3 +3521,29 @@ test("会话详情读主分支并附 subRuns：主消息不含子 Agent 的对�
     await chat.close();
   }
 });
+
+// ============================================================
+// 成本累计（第三部分计划 Task 3，spec §4 Phase 6）
+// ============================================================
+test("成本：按连接单价（每百万 token）与 usage 累计到 runs.cost；子运行的成本只记在子 run 行", async () => {
+  const child = await makeAgent("demo");
+  await updateResource(ctx, child.id, "记成本的子", child.data);
+  const chat = await startDelegatingChatServer("记成本的子");
+  try {
+    const provider = await makeProvider(chat.base + "/v1");
+    await updateResource(ctx, provider.id, provider.name, { ...provider.data, inputCost: 2, outputCost: 8 });
+    const parent = await makeAgent(provider.id, { subAgentIds: [child.id], maxTurns: 4 });
+    const sessionId = await makeSession(parent.id, "cost");
+    const { runId } = await runWithHarness(ctx, parent.id, sessionId, "去问子 Agent");
+    await whenRunSettles(runId);
+    const run = await findRow("runs", { id: runId });
+    assert.equal(run.status, "completed", run.error ?? "");
+    // fixture 每次请求 usage = 3 输入 / 1 输出；父 Agent 两次请求
+    const perRequest = (3 * 2 + 1 * 8) / 1_000_000;
+    assert.ok(Math.abs(run.cost - 2 * perRequest) < 1e-9, `父运行成本应为两次请求：${run.cost}`);
+    const childRun = (await findRows("runs", { parentRunId: runId }))[0];
+    assert.equal(childRun.cost, 0, "demo 子 Agent 没有价格，成本为 0，且不计入父运行");
+  } finally {
+    await chat.close();
+  }
+});

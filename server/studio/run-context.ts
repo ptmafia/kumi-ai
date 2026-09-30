@@ -32,6 +32,8 @@ export type RunRecord = {
   parentRunId?: string;
   /** turn_end 计数，供 maxTurns 守卫使用（server/studio/generation.ts）。 */
   turns: number;
+  /** usage 事件累计的模型费用（美元），运行收尾写进 runs.cost（server/studio/events.ts）。 */
+  cost?: number;
 };
 
 const runs = new Map<string, RunRecord>();

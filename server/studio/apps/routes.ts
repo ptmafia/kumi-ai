@@ -2,7 +2,8 @@
 // server/api.ts 在 parts[0] === "apps" 时委托过来。
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
-import { audit, parse, resources, type Context } from "../../store";
+import { audit, fail, parse, resources, type Context } from "../../store";
+import { createListing, delistListing, isPlatformAdmin, listStore, relistListing, updateListing } from "./store";
 import { invokeCapability, isStreamingCapability } from "./capabilities";
 import { catalog, getInstall, install, loadApp, parseAppRef, setVisibility, uninstall, updateInstall } from "./installs";
 import { scopeLabel } from "./manifest";
@@ -25,7 +26,31 @@ export async function appDetail(ctx: Context, refRaw: string) {
   };
 }
 
+/** /api/store/*（spec 2026-10-06 §7）：商店列表（所有人看上架中的，管理员看全部）与管理员操作。 */
+async function handleStoreApi(req: IncomingMessage, res: ServerResponse, ctx: Context, parts: string[], method: string, h: Helpers): Promise<boolean> {
+  if (parts[1] !== "listings") return false;
+  if (parts.length === 2 && method === "GET") {
+    h.send(res, await listStore({ includeDelisted: await isPlatformAdmin(ctx.userId) }));
+    return true;
+  }
+  if (parts.length === 2 && method === "POST") {
+    const b = parse(z.object({ ref: z.string().max(200) }).strict(), await h.json(req, 5000));
+    const ref = parseAppRef(b.ref);
+    if (!ref.startsWith("res:")) fail(400, "只能上架空间里的应用");
+    h.send(res, await createListing(ctx, ref as `res:${string}`));
+    return true;
+  }
+  if (parts.length === 4 && method === "POST") {
+    const op = { update: updateListing, delist: delistListing, relist: relistListing }[parts[3] as "update" | "delist" | "relist"];
+    if (!op) return false;
+    h.send(res, await op(ctx, parts[2]));
+    return true;
+  }
+  return false;
+}
+
 export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, ctx: Context, parts: string[], method: string, h: Helpers): Promise<boolean> {
+  if (parts[0] === "store") return handleStoreApi(req, res, ctx, parts, method, h);
   if (parts[0] !== "apps") return false;
   if (parts.length === 1 && method === "GET") {
     h.send(res, await catalog(ctx));

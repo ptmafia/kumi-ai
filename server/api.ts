@@ -5,6 +5,7 @@ import { publishAsset, unpublishApp } from "./studio/cloudflare-publish";
 import { followRunEvents } from "./studio/run-follow";
 import { handleAppsApi } from "./studio/apps/routes";
 import { pinnedApps, refOf, removeAppEverywhere } from "./studio/apps/installs";
+import { isPlatformAdmin } from "./studio/apps/store";
 import { createSession } from "./studio/sessions";
 import { platformCloudflareSandbox, platformPublishConfig, platformTrustedHosts } from "./studio/cloudflare-platform";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -301,7 +302,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       return send(res, (await createWorkspace(user.id, body.name)), 201);
     }
     const ctx = await requestContext(req);
-    if (parts[0] === "apps" && (await handleAppsApi(req, res, ctx, parts, method!, { send, json }))) return;
+    if ((parts[0] === "apps" || parts[0] === "store") && (await handleAppsApi(req, res, ctx, parts, method!, { send, json }))) return;
     if (parts[0] === "bootstrap" && method === "GET") {
       const list = await workspaces(user.id);
       return send(res, {
@@ -326,6 +327,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         }),
         settings: (await workspaceData(ctx)),
         apps: { pinned: await pinnedApps(ctx) },
+        isPlatformAdmin: await isPlatformAdmin(user.id),
       });
     }
     if (parts[0] === "members") {

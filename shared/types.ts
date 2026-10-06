@@ -192,6 +192,8 @@ export type Bootstrap = {
   };
   /** 应用即扩展：侧边栏固定的应用（按顺序） */
   apps: { pinned: PinnedApp[] };
+  /** 平台管理员（.env 的 PLATFORM_ADMIN_EMAILS）：可以管理应用商店 */
+  isPlatformAdmin: boolean;
 };
 export const defaultAgent: AgentConfig = {
   description: "",
@@ -289,4 +291,23 @@ export type AppDetail = AppSummary & {
   permissions: { scope: string; label: string }[];
   install: AppInstallState;
   agents: { id: string; name: string }[];
+};
+/** 应用商店的上架项（spec 2026-10-06 §7） */
+export type StoreListing = {
+  id: string;
+  sourceAppId: string;
+  sourceWorkspaceId: string;
+  sourceVersion: number;
+  name: string;
+  description: string;
+  manifest: AppManifest;
+  iconData?: string;
+  scriptName: string;
+  url: string;
+  ownerId: string;
+  ownerName: string;
+  status: "listed" | "delisted";
+  listedBy: string;
+  listedAt: number;
+  updatedAt: number;
 };

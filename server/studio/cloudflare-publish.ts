@@ -55,15 +55,20 @@ export function assetHashOf(path: string, bytes: Uint8Array): string {
   return createHash("sha256").update(Buffer.from(bytes).toString("base64") + ext).digest("hex").slice(0, 32);
 }
 
-/** 脚本名：a-<工作空间短哈希>-<应用名>，只含小写字母数字连字符，≤ 63。不同工作空间同名应用互不覆盖。 */
+/**
+ * 脚本名：a-<工作空间短哈希>-<应用名>，只含小写字母数字连字符，≤ 63。不同工作空间同名应用互不覆盖。
+ * 名字里有 ASCII 以外的字符（中文名很常见）或标点时，可读部分会丢信息，再加名字的短哈希——
+ * 否则「周报助手」「记账」都会变成 a-xxxx-app，后发布的被当成前一个应用的新版本（审查 I3）。
+ */
 export function publishScriptName(workspaceId: string, name: string): string {
-  const slug =
-    String(name)
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, 40) || "app";
-  return `a-${sha(workspaceId).slice(0, 8)}-${slug}`.replace(/-+$/g, "");
+  const raw = String(name).trim().toLowerCase();
+  const slug = raw
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40);
+  const lossless = !!slug && /^[a-z0-9][a-z0-9 _-]*$/.test(raw) && raw.replace(/[ _]+/g, "-").replace(/-+/g, "-") === slug;
+  const base = lossless ? slug : `${slug || "app"}-${sha(raw).slice(0, 6)}`.replace(/^-/, "");
+  return `a-${sha(workspaceId).slice(0, 8)}-${base}`.slice(0, 63).replace(/-+$/g, "");
 }
 
 export const publishedUrl = (cfg: Pick<PublishConfig, "urlTemplate">, scriptName: string) => cfg.urlTemplate.replaceAll("{name}", scriptName);

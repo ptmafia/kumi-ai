@@ -39,8 +39,10 @@ export async function followRunEvents(
     if (!["running", "awaiting_approval"].includes(run?.status as string) && events.length < BATCH) return;
     if (events.length < BATCH)
       await new Promise<void>((resolve) => {
-        const t = setTimeout(resolve, interval);
-        o.signal?.addEventListener("abort", () => (clearTimeout(t), resolve()), { once: true });
+        // 正常到点时要把 abort 监听器摘掉，否则每 180ms 累积一个（长时间等审批时成千上万个）
+        const onAbort = () => (clearTimeout(t), resolve());
+        const t = setTimeout(() => (o.signal?.removeEventListener("abort", onAbort), resolve()), interval);
+        o.signal?.addEventListener("abort", onAbort, { once: true });
       });
   }
 }

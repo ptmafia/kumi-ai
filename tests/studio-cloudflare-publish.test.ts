@@ -73,8 +73,16 @@ test("publishScriptName：按工作空间隔离、只含小写字母数字与连
   const b = publishScriptName("ws_beta", "我的 Todo App!");
   assert.match(a, /^[a-z0-9-]{3,63}$/);
   assert.notEqual(a, b, "不同工作空间同名应用的脚本名不同");
-  assert.ok(a.endsWith("-todo-app"));
-  assert.match(publishScriptName("ws_alpha", "中文"), /^[a-z0-9-]+-app$/);
+  assert.match(a, /-todo-app-[a-f0-9]{6}$/, "含非 ASCII 字符的名字：可读部分 + 名字哈希");
+});
+
+test("publishScriptName：中文等非 ASCII 名字不会撞到同一个脚本名（审查 I3）；纯 ASCII 名字保持可读", () => {
+  const names = ["周报助手", "记账", "周报 助手", "!!!", "???"];
+  const scripts = names.map((n) => publishScriptName("ws_1", n));
+  assert.equal(new Set(scripts).size, names.length, scripts.join(" "));
+  for (const s of scripts) assert.match(s, /^[a-z0-9-]{1,63}$/);
+  assert.equal(publishScriptName("ws_1", "shop"), publishScriptName("ws_1", "Shop"), "大小写不同的 ASCII 名字仍是同一个应用");
+  assert.match(publishScriptName("ws_1", "My Shop"), /-my-shop$/);
 });
 
 test("publishStaticSite：上传会话 → 分桶上传 → 带资产完成令牌部署脚本（SPA 回退）；再次发布只传变化的文件；删除下线", async () => {

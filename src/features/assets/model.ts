@@ -98,3 +98,25 @@ export function assetDescriptionUpdate(latest: Asset, description: string, resou
 export const currentVersion = (versions: { version: number }[]) => (versions.length ? Math.max(...versions.map((v) => v.version)) + 1 : 1);
 
 export const thumbScale = (width: number) => (width > 0 ? width / THUMB_WIDTH : 0);
+
+/** 资产的展示类型：html 走沙箱 iframe；file 资产按 MIME 决定怎么预览 */
+export type AssetKind = "html" | "pdf" | "image" | "text" | "zip" | "other";
+const TEXT_MIME = /^(text\/|application\/(json|xml|javascript|x-yaml|yaml|x-sh|sql|toml)\b)/i;
+export function assetKind(a: Pick<Asset, "data">): AssetKind {
+  if (a.data?.format !== "file") return "html";
+  const m = a.data.mimeType ?? "";
+  if (m === "application/pdf") return "pdf";
+  if (m.startsWith("image/")) return "image";
+  if (m === "application/zip") return "zip";
+  if (TEXT_MIME.test(m)) return "text";
+  return "other";
+}
+export const ASSET_KIND_LABEL: Record<AssetKind, string> = { html: "HTML 页面", pdf: "PDF", image: "图片", text: "文本", zip: "项目包", other: "文件" };
+/** 扩展名标签（缩略卡上的大字），没有扩展名时用类型名 */
+export function assetExtLabel(a: Pick<Asset, "name" | "data">): string {
+  const n = a.data?.fileName ?? a.name;
+  const dot = n.lastIndexOf(".");
+  return dot > 0 && n.length - dot <= 6 ? n.slice(dot + 1).toUpperCase() : ASSET_KIND_LABEL[assetKind(a)];
+}
+/** 文本预览的上限：更大的文件只给下载 */
+export const TEXT_PREVIEW_MAX_BYTES = 2 * 1024 * 1024;

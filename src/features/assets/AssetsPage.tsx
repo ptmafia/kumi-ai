@@ -7,6 +7,7 @@ import { FilterChips } from "@/components/FilterChips";
 import { PageHeader } from "@/components/PageHeader";
 import { SearchInput } from "@/components/SearchInput";
 import { Button } from "@/components/ui/button";
+import { FileAssetThumb } from "./FileAsset";
 import { AssetThumb } from "./AssetThumb";
 import { assetCardMeta, assetSourceOptions, assetSourceOptionsKey, filterAssets, type Asset, type AssetSource } from "./model";
 
@@ -27,13 +28,13 @@ export function AssetsPage({ data }: { data: Bootstrap }) {
     <div data-thumb-root className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       <PageHeader
         title="资产库"
-        description="Agent 在会话里产出的 HTML 页面。"
+        description="Agent 在会话里产出的 HTML 页面，以及沙箱里生成的文件与项目（pdf、图片、代码、项目 zip……）。"
         actions={assets.length > 0 ? <SearchInput value={query} onChange={setQuery} placeholder="搜索资产" className="w-56" /> : undefined}
       >
         {assets.length > 0 && <FilterChips aria-label="按来源筛选" value={source} onChange={setSource} options={options} />}
       </PageHeader>
       {assets.length === 0 ? (
-        <EmptyState className="flex-none" icon={FileCode} title="还没有资产" description="在会话里让 Agent 产出 HTML 页面，打开后点「保存到资产库」，就会留存在这里。" />
+        <EmptyState className="flex-none" icon={FileCode} title="还没有资产" description="在会话里让 Agent 产出 HTML 页面并保存，或让开了沙箱工具的 Agent 把生成的文件、写好的项目保存到资产库，就会留存在这里。" />
       ) : list.length === 0 ? (
         <EmptyState
           compact
@@ -56,7 +57,7 @@ export function AssetsPage({ data }: { data: Bootstrap }) {
                 href={toHash({ name: "asset", assetId: a.id })}
                 className="flex flex-col overflow-hidden rounded-lg border border-border-soft bg-surface text-ink no-underline outline-none transition-colors duration-120 hover:border-border-strong focus-visible:shadow-focus"
               >
-                <AssetThumb title={a.name} content={a.data.content} />
+                {a.data.format === "file" ? <FileAssetThumb asset={a} /> : <AssetThumb title={a.name} content={a.data.content} />}
                 <span className="flex flex-col px-3 py-2.5">
                   <span className="truncate text-ui font-semibold">{a.name}</span>
                   <span className="truncate text-caption text-ink-3">{assetCardMeta(a, data.resources)}</span>

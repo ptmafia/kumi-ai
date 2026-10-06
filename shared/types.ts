@@ -84,8 +84,16 @@ export type SkillConfig = {
  * svg 等类型，现在只接受 html。
  */
 export type ArtifactConfig = {
-  format: "html";
+  /** html：正文在 content；file：任意文件，正文存在服务端，按 /assets/:id/file 下载 */
+  format: "html" | "file";
+  /** html 资产的页面正文；file 资产为空串 */
   content: string;
+  fileName?: string;
+  mimeType?: string;
+  size?: number;
+  sha?: string;
+  /** 项目 zip 的文件清单 */
+  entries?: { path: string; size: number }[];
   description: string;
   /** 产出它的 Agent；手工创建或来源已删除时为空 */
   agentId: string;

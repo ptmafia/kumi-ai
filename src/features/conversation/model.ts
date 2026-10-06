@@ -237,7 +237,7 @@ export function buildTurns(input: BuildInput): Turn[] {
       // fix F6：运行中止时补写的取消文本不算失败，标记为 stopped；被拒绝的审批仍然是 error。
       const isError = Boolean(m.data?.isError);
       meta.step.status = isError && resultText.includes(CANCELLED_TEXT) ? "stopped" : isError ? "error" : "done";
-      if (meta.step.toolName === "create_artifact" && !isError) meta.step.artifactId = parseArtifactId(resultText);
+      if ((meta.step.toolName === "create_artifact" || meta.step.toolName === "save_asset") && !isError) meta.step.artifactId = parseArtifactId(resultText);
     }
   }
 

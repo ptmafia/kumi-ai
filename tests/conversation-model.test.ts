@@ -429,3 +429,9 @@ test("buildTurns：用户消息里的 <attachments> 块从展示文本里剥掉�
   assert.equal(turns[0].user?.text, "读一下");
   assert.deepEqual(turns[0].user?.files, [{ id: "up_0123456789abcdef0123", name: "说明.pdf", mimeType: "application/pdf", size: 2048 }]);
 });
+
+test("buildTurns：save_asset 成功后同样解析出资源 id（会话里挂资产卡片）", () => {
+  const messages = [user("保存项目", 1), call("c1", "save_asset", { path: "/home/user/projects/app" }, 2), result("c1", "save_asset", '{"created":true,"id":"artifact_7","name":"app.zip","format":"file"}', 3)];
+  const turns = buildTurns({ ...empty, messages });
+  assert.equal((turns[0].items[0] as any).steps[0].artifactId, "artifact_7");
+});

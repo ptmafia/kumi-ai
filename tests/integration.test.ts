@@ -1997,3 +1997,25 @@ test("附件 API：POST runs 带 files（任意类型）→ 201；GET /sessions/
   assert.equal(del.status, 200);
   assert.deepEqual(await listUploads({ workspaceId: workspaceA, userId: accountA.id, role: "owner" }, s.id), []);
 });
+
+test("资产文件 API：GET /assets/:id/file 下载 file 资产（attachment + nosniff）；?sha 取历史版本；跨工作空间 404；html 资产 404", async () => {
+  const { storeAssetBytes } = await import("../server/studio/assets");
+  const { addResource, updateResource } = await import("../server/store");
+  const c = { workspaceId: workspaceA, userId: accountA.id, role: "owner" as const };
+  const sha1 = await storeAssetBytes(c, Buffer.from("%PDF-1.4 v1"));
+  const a = await addResource(c, "artifact", "report.pdf", { format: "file", content: "", fileName: "报告.pdf", mimeType: "application/pdf", size: 11, sha: sha1, description: "", agentId: "", sessionId: "" });
+  const sha2 = await storeAssetBytes(c, Buffer.from("%PDF-1.4 v2!"));
+  await updateResource(c, a.id, a.name, { ...a.data, sha: sha2, size: 12 });
+  const get = (q = "", acc = accountA, ws = workspaceA) => fetch(`${base}/api/assets/${a.id}/file${q}`, { headers: { cookie: acc.cookie, "x-workspace-id": ws } });
+  const r = await get();
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get("content-type"), "application/pdf");
+  assert.match(String(r.headers.get("content-disposition")), /^attachment; filename\*=UTF-8''%E6%8A%A5%E5%91%8A\.pdf/);
+  assert.equal(r.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(Buffer.from(await r.arrayBuffer()).toString(), "%PDF-1.4 v2!");
+  assert.equal(Buffer.from(await (await get(`?sha=${sha1}`)).arrayBuffer()).toString(), "%PDF-1.4 v1");
+  assert.equal((await get(`?sha=${"0".repeat(64)}`)).status, 404);
+  assert.equal((await get("", accountB, workspaceB)).status, 404);
+  const html = (await request("/resources", "POST", { kind: "artifact", name: "页", data: { format: "html", content: "<p>x</p>" } }, accountA, workspaceA)).result;
+  assert.equal((await fetch(`${base}/api/assets/${html.id}/file`, { headers: { cookie: accountA.cookie, "x-workspace-id": workspaceA } })).status, 404);
+});

@@ -55,6 +55,8 @@ export const E2B_DEFAULT_TEMPLATE = "base";
 /** 沙箱空闲多久后回收（同时作为 E2B 侧存活上限，每次使用续期） */
 export const E2B_IDLE_MS = Math.max(30_000, Number(process.env.E2B_IDLE_MS) || 10 * 60_000);
 const COMMAND_TIMEOUT_MS = 60_000;
+/** bash 工具没给 timeout 时的默认上限：写代码要装依赖、编译、跑测试，60 秒不够 */
+export const E2B_EXEC_DEFAULT_TIMEOUT_MS = Math.max(60_000, Number(process.env.E2B_EXEC_TIMEOUT_MS) || 600_000);
 
 /** 真实后端：懒加载 e2b 包（只有配置了内置 E2B 的工作空间才会用到）。 */
 export function realE2bBackend(apiKey: string): E2bBackend {
@@ -236,11 +238,14 @@ export class E2bExecutionEnv implements ExecutionEnv {
     const maxLines = limits?.maxLines ?? 2000;
     const envs = options?.env ? Object.fromEntries(Object.entries(options.env).map(([k, v]) => [k, String(v)])) : undefined;
     let r: { exitCode: number; stdout: string; stderr: string };
+    const timeoutMs = options?.timeout ? options.timeout * 1000 : E2B_EXEC_DEFAULT_TIMEOUT_MS;
+    // 沙箱寿命要覆盖这条命令（E2B 到时会直接销毁沙箱）；空闲回收按池的 lastUsed 另算
+    await this.sandbox.setTimeout(timeoutMs + 60_000).catch(() => undefined);
     try {
       r = await this.sandbox.commands.run(command, {
         cwd: options?.cwd ? absIn(options.cwd) : E2B_HOME,
         ...(envs ? { envs } : {}),
-        timeoutMs: options?.timeout ? options.timeout * 1000 : COMMAND_TIMEOUT_MS,
+        timeoutMs,
       });
     } catch (e) {
       if (this.backend.isCommandExit(e)) r = { exitCode: e.exitCode, stdout: e.stdout, stderr: e.stderr };

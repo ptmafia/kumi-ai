@@ -1,3 +1,5 @@
+import { Download, FileArchive } from "lucide-react";
+import { formatBytes } from "../../../shared/attachments";
 import { Button } from "@/components/ui/button";
 import { formatKB } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -29,6 +31,41 @@ export function ArtifactCard({
       </div>
       <Button variant="secondary" size="sm" onClick={onOpen}>
         打开
+      </Button>
+    </div>
+  );
+}
+
+/** 沙箱产出保存到资产库的文件（save_asset）：名称、类型、大小，「查看」去资产详情，「下载」直接下载。 */
+export function FileArtifactCard({
+  name,
+  kindLabel,
+  size,
+  onOpen,
+  onDownload,
+}: {
+  name: string;
+  kindLabel: string;
+  size: number;
+  onOpen: () => void;
+  onDownload: () => void;
+}) {
+  return (
+    <div className="flex max-w-md items-center gap-3 rounded-lg border border-border-soft bg-surface px-3 py-2.5">
+      <span aria-hidden className="flex h-10 w-13 shrink-0 items-center justify-center rounded-sm border border-border-strong bg-surface-2">
+        <FileArchive className="size-4 text-ink-3" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="m-0 truncate text-ui font-medium text-ink">{name}</p>
+        <p className="m-0 text-caption text-ink-3">
+          {kindLabel} · {formatBytes(size)} · 已保存到资产库
+        </p>
+      </div>
+      <Button variant="ghost" size="icon-sm" aria-label={`下载 ${name}`} onClick={onDownload}>
+        <Download />
+      </Button>
+      <Button variant="secondary" size="sm" onClick={onOpen}>
+        查看
       </Button>
     </div>
   );

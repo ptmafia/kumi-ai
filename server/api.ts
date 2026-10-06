@@ -2,6 +2,7 @@ import { deleteSessionUploads, readUpload } from "./studio/uploads";
 import { readAssetFile } from "./studio/assets";
 import { assetPreviewStatus, startAssetPreview } from "./studio/preview";
 import { publishAsset, unpublishApp } from "./studio/cloudflare-publish";
+import { platformCloudflareSandbox, platformPublishConfig, platformTrustedHosts } from "./studio/cloudflare-platform";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { In, IsNull, Not, MoreThan } from "typeorm";
@@ -272,22 +273,17 @@ async function workspaceData(ctx: Context) {
     where: { id: ctx.workspaceId },
     select: { id: true, settings: true, secret: true },
   })) as any;
-  const { publish: storedPublish, ...stored } = JSON.parse(w.settings || "{}");
-  const pub = storedPublish ?? {};
+  // publish 里只取开关；previewDomain 是旧版工作空间自填的字段，平台内置后不再下发
+  const { publish: storedPublish, previewDomain: _legacyPreviewDomain, ...stored } = JSON.parse(w.settings || "{}");
+  const platformPublish = platformPublishConfig();
   return {
-    publish: {
-      configured: pub.provider === "cloudflare-wfp" && !!pub.accountId && !!pub.namespace && !!pub.urlTemplate && !!pub.tokenEnc,
-      provider: "cloudflare-wfp",
-      accountId: pub.accountId ?? "",
-      namespace: pub.namespace ?? "",
-      urlTemplate: pub.urlTemplate ?? "",
-      hasToken: !!pub.tokenEnc,
-    },
     sandboxMode: stored.sandboxMode === "e2b" || stored.sandboxMode === "cloudflare" ? stored.sandboxMode : "external",
-    previewDomain: "",
     sandboxUrl: "",
     e2bTemplate: "",
     ...stored,
+    // 平台内置的 Cloudflare：只告诉前端能不能用与可信主机，凭据只在服务端 env
+    publish: { available: !!platformPublish, enabled: storedPublish?.enabled === true, urlTemplate: platformPublish?.urlTemplate ?? "" },
+    cloudflare: { sandbox: !!platformCloudflareSandbox(), hosts: platformTrustedHosts() },
     hasSandboxKey: !!w.secret,
     allowPrivateIntegrations: process.env.ALLOW_PRIVATE_INTEGRATIONS === "true",
   };
@@ -453,21 +449,20 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     }
     if (parts[0] === "settings" && !parts[1] && method === "PATCH") {
       requireOwner(ctx);
-      // 执行服务两种模式：external = 自建执行服务（URL + Token）；e2b = 内置 E2B（只需 API Key + 可选模板）。
+      // 执行服务三种模式：external = 自建执行服务（URL + Token）；e2b = 内置 E2B（只需 API Key + 可选模板）；
+      // cloudflare = 平台内置的 Cloudflare 沙箱（地址与 token 在服务端 env，工作空间只选模式）。
       // 密钥列共用：external 下是 Bearer token，e2b 下是 E2B API Key。旧客户端不传 mode 按 external。
       const body = parse(
         z.object({
           sandboxMode: z.enum(["external", "e2b", "cloudflare"]).default("external"),
-          /** Cloudflare 桥接 Worker 暴露端口用的域名（只填主机名），预览窗口据此放行 */
-          previewDomain: z.string().trim().max(200).regex(/^$|^[a-z0-9.-]+\.[a-z]{2,}$/i, "预览域名只填主机名，例如 preview.example.com").default(""),
           sandboxUrl: z.string().max(2048).default(""),
           e2bTemplate: z.string().trim().max(100).default(""),
           sandboxKey: z.string().max(5000).optional(),
         }),
         await json(req, 10000),
       );
-      if (body.sandboxMode === "cloudflare" && !body.sandboxUrl) fail(400, "Cloudflare 模式需要填写桥接 Worker 的地址");
-      if (body.sandboxMode !== "e2b" && body.sandboxUrl) await validateUrl(body.sandboxUrl);
+      if (body.sandboxMode === "cloudflare" && !platformCloudflareSandbox()) fail(400, "这个 Studio 还没有开通 Cloudflare 沙箱（服务端未配置）");
+      if (body.sandboxMode === "external" && body.sandboxUrl) await validateUrl(body.sandboxUrl);
       const prevSettings = JSON.parse(((await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, settings: true } })) as { settings: string }).settings || "{}");
       await repo(Workspaces).update(
         { id: ctx.workspaceId },
@@ -475,9 +470,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           settings: JSON.stringify({
             ...(prevSettings.publish ? { publish: prevSettings.publish } : {}),
             sandboxMode: body.sandboxMode,
-            sandboxUrl: body.sandboxMode !== "e2b" ? body.sandboxUrl : "",
+            sandboxUrl: body.sandboxMode === "external" ? body.sandboxUrl : "",
             e2bTemplate: body.sandboxMode === "e2b" ? body.e2bTemplate : "",
-            previewDomain: body.sandboxMode === "cloudflare" ? (body.previewDomain ?? "").toLowerCase() : "",
           }),
         },
       );
@@ -496,34 +490,15 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       return send(res, (await workspaceData(ctx)));
     }
     if (parts[0] === "settings" && parts[1] === "publish" && method === "PATCH") {
-      // 应用发布（Cloudflare Workers for Platforms）。全部留空 = 关闭；令牌只写不读，留空保持不变
+      // 应用发布（平台内置的 Cloudflare Workers for Platforms）：工作空间只有开关，凭据在服务端 env
       requireOwner(ctx);
-      const body = parse(
-        z.object({
-          accountId: z.string().trim().max(64).regex(/^$|^[a-f0-9]{32}$/i, "Account ID 是 32 位十六进制"),
-          namespace: z.string().trim().max(64).regex(/^$|^[a-zA-Z0-9_-]+$/, "命名空间只含字母、数字、- 和 _"),
-          urlTemplate: z.string().trim().max(300),
-          apiToken: z.string().max(500).optional(),
-        }),
-        await json(req, 10000),
-      );
-      const clearing = !body.accountId && !body.namespace && !body.urlTemplate;
-      if (!clearing) {
-        if (!body.accountId || !body.namespace || !body.urlTemplate) fail(400, "Account ID、命名空间、访问地址模板都要填（全部留空表示关闭发布）");
-        if (!/^https:\/\/[^\s]+$/.test(body.urlTemplate) || !body.urlTemplate.includes("{name}"))
-          fail(400, "访问地址模板要以 https:// 开头并包含 {name}，例如 https://{name}.apps.example.com/");
-      }
+      const body = parse(z.object({ enabled: z.boolean() }), await json(req, 10000));
+      if (body.enabled && !platformPublishConfig()) fail(400, "这个 Studio 还没有开通应用发布（服务端未配置 Cloudflare）");
       const w = (await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, settings: true } })) as { settings: string };
       const settings = JSON.parse(w.settings || "{}");
-      const prevToken = settings.publish?.tokenEnc ?? null;
-      const tokenEnc = clearing ? null : body.apiToken === undefined || body.apiToken === "" ? prevToken : encrypt(body.apiToken);
-      if (!clearing && !tokenEnc) fail(400, "请填写 Cloudflare API 令牌");
-      settings.publish = clearing
-        ? {}
-        : { provider: "cloudflare-wfp", accountId: body.accountId.toLowerCase(), namespace: body.namespace, urlTemplate: body.urlTemplate, tokenEnc };
+      settings.publish = { enabled: body.enabled };
       await repo(Workspaces).update({ id: ctx.workspaceId }, { settings: JSON.stringify(settings) });
-      invalidateWorkspaceSecrets(ctx.workspaceId);
-      await audit(ctx, "settings.publish", ctx.workspaceId, { accountId: body.accountId, namespace: body.namespace, urlTemplate: body.urlTemplate, tokenChanged: !!body.apiToken });
+      await audit(ctx, "settings.publish", ctx.workspaceId, { enabled: body.enabled });
       return send(res, await workspaceData(ctx));
     }
     if (parts[0] === "assets" && parts[1] && parts[2] === "publish" && method === "POST") {

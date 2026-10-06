@@ -21,6 +21,7 @@ import { Workspaces } from "../db/entities.ts";
 import { decrypt, sha, type Context } from "../store";
 import { skillFile } from "../skills";
 import { openSandboxEnv } from "./sandbox-env";
+import { platformCloudflareSandbox } from "./cloudflare-platform";
 import { E2B_DEFAULT_TEMPLATE, E2B_IDLE_MS, E2bSandboxPool, realE2bBackend, type E2bBackend } from "./e2b-env";
 import type { Resource, SkillConfig } from "../../shared/types";
 import type { StudioToolContext } from "./tools";
@@ -42,11 +43,11 @@ export type SandboxSettings =
   | { mode: "e2b"; apiKey: string; template: string };
 
 /**
- * 存在 workspaces.settings 里的执行服务配置。cloudflare = 部署在 Cloudflare 上的桥接 Worker
- * （sandbox/cloudflare-executor，用 Sandbox SDK 实现同一套 /env 协议），与自建执行服务走同一条代码路径，
- * 只多一个 previewDomain（桥接 Worker 暴露端口用的自定义域名，预览窗口据此放行）。
+ * 存在 workspaces.settings 里的执行服务配置。cloudflare = 平台内置的 Cloudflare 沙箱：桥接 Worker
+ * （sandbox/cloudflare-executor，用 Sandbox SDK 实现同一套 /env 协议）的地址与 token 来自服务端 env
+ * （cloudflare-platform.ts），与自建执行服务走同一条代码路径。
  */
-export type StoredSandboxSettings = { sandboxMode?: "external" | "e2b" | "cloudflare"; sandboxUrl?: string; e2bTemplate?: string; previewDomain?: string };
+export type StoredSandboxSettings = { sandboxMode?: "external" | "e2b" | "cloudflare"; sandboxUrl?: string; e2bTemplate?: string };
 
 export function parseSandboxSettings(settingsJson: string | null | undefined, secret: string | undefined): SandboxSettings | undefined {
   let raw: StoredSandboxSettings = {};
@@ -59,10 +60,13 @@ export function parseSandboxSettings(settingsJson: string | null | undefined, se
     if (!secret) return undefined;
     return { mode: "e2b", apiKey: secret, template: String(raw.e2bTemplate || "").trim() || E2B_DEFAULT_TEMPLATE };
   }
+  if (raw.sandboxMode === "cloudflare") {
+    // 平台内置：桥接 Worker 的地址与 token 在服务端 env，工作空间只选模式（存的旧地址 / 密钥不再使用）
+    const cf = platformCloudflareSandbox();
+    return cf ? { mode: "external", provider: "cloudflare", url: cf.url, token: cf.token, ...(cf.previewDomain ? { previewDomain: cf.previewDomain } : {}) } : undefined;
+  }
   const url = String(raw.sandboxUrl ?? "");
   if (!url) return undefined;
-  if (raw.sandboxMode === "cloudflare")
-    return { mode: "external", provider: "cloudflare", url, ...(secret ? { token: secret } : {}), ...(raw.previewDomain ? { previewDomain: String(raw.previewDomain) } : {}) };
   return { mode: "external", url, ...(secret ? { token: secret } : {}) };
 }
 

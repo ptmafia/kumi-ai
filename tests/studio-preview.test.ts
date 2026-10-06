@@ -168,7 +168,9 @@ test("preview_app：自建 / Cloudflare 执行服务通过 /env/expose 拿预览
   await new Promise<void>((r) => exec.listen(0, "127.0.0.1", r));
   const port = await freePort();
   try {
-    await updateRows("workspaces", { id: workspaceId }, { settings: JSON.stringify({ sandboxMode: "cloudflare", sandboxUrl: `http://127.0.0.1:${(exec.address() as any).port}/` }), secret: encrypt("tok") });
+    process.env.CF_SANDBOX_URL = `http://127.0.0.1:${(exec.address() as any).port}/`;
+    process.env.CF_SANDBOX_TOKEN = "tok";
+    await updateRows("workspaces", { id: workspaceId }, { settings: JSON.stringify({ sandboxMode: "cloudflare" }), secret: null });
     const tc: StudioToolContext = { ctx, agentId: agent.id, runId: "run_pv", sessionId, skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agent.id], mcpServers: [], mcpConnections: [] };
     const setup = await prepareSandbox(ctx, sessionId, []);
     assert.ok("env" in setup, JSON.stringify(setup));
@@ -184,6 +186,8 @@ test("preview_app：自建 / Cloudflare 执行服务通过 /env/expose 拿预览
     await setup.env.exec(`pkill -f "http.server ${port}" || true`, { timeout: 10 }, cc);
     await setup.env.close();
   } finally {
+    delete process.env.CF_SANDBOX_URL;
+    delete process.env.CF_SANDBOX_TOKEN;
     await new Promise<void>((r) => exec.close(() => r()));
   }
 });

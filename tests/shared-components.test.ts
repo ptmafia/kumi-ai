@@ -81,12 +81,11 @@ test("PreviewFrame：只嵌 E2B 的 https 预览地址（object，不用 iframe�
   assert.match(bad, /不是可信的预览地址/);
 });
 
-test("预览放行名单：按工作空间配置加入 Cloudflare 预览域名、桥接 Worker 主机与发布域名；子域与本域都放行，其他不放行", async () => {
+test("预览放行名单：用服务端下发的平台可信主机（Cloudflare 预览域名、桥接 Worker 主机、发布域名）；子域与本域都放行，其他不放行", async () => {
   const { isPreviewUrl, setPreviewHosts, previewHostsFrom } = await import("../src/components/PreviewFrame.tsx");
-  const hosts = previewHostsFrom({ sandboxMode: "cloudflare", sandboxUrl: "https://pi-studio-sandbox.acme.workers.dev/", previewDomain: "preview.acme.com", publish: { configured: true, urlTemplate: "https://{name}.apps.acme.com/" } } as any);
+  const hosts = previewHostsFrom({ cloudflare: { sandbox: true, hosts: ["Preview.acme.com", "pi-studio-sandbox.acme.workers.dev", "apps.acme.com"] } } as any);
   assert.deepEqual(hosts.sort(), ["apps.acme.com", "pi-studio-sandbox.acme.workers.dev", "preview.acme.com"]);
-  const pathMode = previewHostsFrom({ sandboxMode: "e2b", publish: { configured: true, urlTemplate: "https://pi-studio-dispatch.acme.workers.dev/{name}/" } } as any);
-  assert.deepEqual(pathMode, ["pi-studio-dispatch.acme.workers.dev"]);
+  assert.deepEqual(previewHostsFrom({} as any), []);
   setPreviewHosts(hosts);
   assert.equal(isPreviewUrl("https://8000-ws1-s1.preview.acme.com/"), true);
   assert.equal(isPreviewUrl("https://a-12345678-shop.apps.acme.com/"), true);

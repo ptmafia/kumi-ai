@@ -12,6 +12,9 @@ const { startFakeCloudflare } = await import("./helpers/fake-cloudflare");
 const CF = { token: "cf-test-token", accountId: "acct123", namespace: "pi-studio-test" };
 const fake = await startFakeCloudflare(CF);
 process.env.CF_API_BASE = fake.base;
+// 平台内置：Cloudflare 凭据只在服务端 env，工作空间只有「启用应用发布」开关
+const urlTemplate = "https://{name}.apps.example.com/";
+Object.assign(process.env, { CF_ACCOUNT_ID: CF.accountId, CF_API_TOKEN: CF.token, CF_PUBLISH_NAMESPACE: CF.namespace, CF_PUBLISH_URL_TEMPLATE: urlTemplate });
 after(async () => {
   await fake.close();
   await teardownTestDb();
@@ -32,13 +35,31 @@ const workspaceId = "ws_cf_publish";
 await seedWorkspace({ workspaceId, userId: "u_cf", name: "CF" });
 const ctx: Context = { workspaceId, userId: "u_cf", role: "owner" };
 const cc = BACKGROUND_CONTEXT;
-const cfg = { accountId: CF.accountId, namespace: CF.namespace, apiToken: CF.token, urlTemplate: "https://{name}.apps.example.com/" };
-async function configurePublish() {
+const cfg = { accountId: CF.accountId, namespace: CF.namespace, apiToken: CF.token, urlTemplate };
+async function configurePublish(enabled = true) {
   await updateRows("workspaces", { id: workspaceId }, {
-    settings: JSON.stringify({ sandboxMode: "e2b", publish: { provider: "cloudflare-wfp", accountId: CF.accountId, namespace: CF.namespace, urlTemplate: cfg.urlTemplate, tokenEnc: encrypt(CF.token) } }),
+    settings: JSON.stringify({ sandboxMode: "e2b", publish: { enabled } }),
     secret: encrypt("e2b-key"),
   });
 }
+
+test("publishSettingsFor：平台 env 配齐且工作空间开启时才可用；凭据来自 env，工作空间里存的旧凭据不再生效", async () => {
+  await configurePublish(false);
+  assert.equal(await publishSettingsFor(ctx), undefined, "工作空间没开启");
+  await configurePublish(true);
+  assert.deepEqual(await publishSettingsFor(ctx), cfg);
+  const saved = process.env.CF_API_TOKEN;
+  delete process.env.CF_API_TOKEN;
+  try {
+    assert.equal(await publishSettingsFor(ctx), undefined, "平台没配凭据");
+    await updateRows("workspaces", { id: workspaceId }, {
+      settings: JSON.stringify({ publish: { enabled: true, provider: "cloudflare-wfp", accountId: CF.accountId, namespace: CF.namespace, urlTemplate, tokenEnc: encrypt(CF.token) } }),
+    });
+    assert.equal(await publishSettingsFor(ctx), undefined, "旧版工作空间自带的凭据不再使用");
+  } finally {
+    process.env.CF_API_TOKEN = saved;
+  }
+});
 
 test("assetHashOf：sha256(base64 内容 + 扩展名) 的前 32 位（与 Cloudflare 文档的直传示例一致）", async () => {
   const { createHash } = await import("node:crypto");
@@ -158,4 +179,27 @@ test("下线用墓碑版本覆盖（不删除脚本）：所有路径返回 410�
   assert.equal(fake.scripts.get(script)!.metadata.assets !== undefined, true, "再次发布恢复成静态资源版本");
   assert.equal((await resource(ctx, app.id, "artifact")).data.unpublishedAt, undefined);
   await unpublishScript(cfg, "a-never-published"); // 不存在的脚本也能写墓碑（无副作用）
+});
+
+test("工作空间关掉应用发布后：不能再发布，但已发布的应用仍能下线（下线用平台凭据，不依赖开关）", async () => {
+  await configurePublish(true);
+  const html = await addResource(ctx, "artifact", "开关页", { format: "html", content: "<h1>开关</h1>", description: "", agentId: "", sessionId: "" });
+  const app = await publishAsset(ctx, html.id, { name: "toggle-page" });
+  await configurePublish(false);
+  await assert.rejects(publishAsset(ctx, html.id, { name: "toggle-page" }), /应用发布/);
+  await unpublishApp(ctx, app.id);
+  assert.equal(fake.fetchApp((await resource(ctx, app.id, "artifact")).data.scriptName, "/")!.status, 410);
+});
+
+test("网络层断开会重试（实测本机到 api.cloudflare.com 偶发 fetch failed）；一直连不上才报错；HTTP 错误不重试", async () => {
+  const site = { "/index.html": Buffer.from("<h1>重试</h1>") };
+  fake.dropNext(2);
+  const r = await publishStaticSite(cfg, publishScriptName(workspaceId, "retry-site"), site, { spa: false });
+  assert.equal(fake.fetchApp(r.scriptName, "/")!.status, 200);
+  fake.dropNext(50);
+  await assert.rejects(publishStaticSite(cfg, publishScriptName(workspaceId, "retry-site-2"), site, { spa: false }), /连接 Cloudflare API 失败/);
+  fake.dropNext(0);
+  const before = fake.calls.length;
+  await assert.rejects(publishStaticSite({ ...cfg, apiToken: "wrong" }, publishScriptName(workspaceId, "retry-site-3"), site, { spa: false }), /Cloudflare API 调用失败/);
+  assert.equal(fake.calls.length - before, 1, "HTTP 错误只调用一次");
 });

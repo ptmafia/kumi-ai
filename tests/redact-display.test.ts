@@ -454,7 +454,13 @@ test("密钥来源齐全，资源更新 / 沙箱密钥写入后脱敏缓存重�
   );
   const settings = await request("/settings", "PATCH", { sandboxUrl: "", sandboxKey: "sandbox-key-DDDDDDDD" });
   assert.equal(settings.status, 200, settings.text);
+  // 平台内置 Cloudflare 的凭据在服务端 env：每个工作空间的展示路径都要遮
+  process.env.CF_API_TOKEN = "platform-cf-token-EEEEEEEE";
+  process.env.CF_SANDBOX_TOKEN = "platform-sandbox-token-FFFFFFFF";
   const secrets = await collectWorkspaceSecrets(workspace);
+  delete process.env.CF_API_TOKEN;
+  delete process.env.CF_SANDBOX_TOKEN;
+  for (const want of ["platform-cf-token-EEEEEEEE", "platform-sandbox-token-FFFFFFFF"]) assert.ok(secrets.includes(want), `应收集到平台密钥 ${want}`);
   for (const want of [
     TOOL_SECRET,
     "fixture-provider-key-123",

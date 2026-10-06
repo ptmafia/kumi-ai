@@ -271,14 +271,21 @@ test("E2B 模式：没填 API Key 时视为未配置执行服务（不编译沙�
   assert.ok(!names.includes("bash") && !names.includes("run_skill_script"));
 });
 
-test("Cloudflare 模式：配置解析成 /env 协议的执行服务（provider=cloudflare，带预览域名）；没填 Worker 地址视为未配置", async () => {
+test("Cloudflare 模式（平台内置）：桥接 Worker 地址 / Token / 预览域名来自服务端 env，工作空间只选模式；平台没配时视为未配置，工作空间里存的旧地址与密钥不再使用", async () => {
   const { parseSandboxSettings } = await import("../server/studio/sandbox");
-  assert.deepEqual(parseSandboxSettings(JSON.stringify({ sandboxMode: "cloudflare", sandboxUrl: "https://sbx.example.workers.dev/", previewDomain: "preview.example.com" }), "cf-token"), {
-    mode: "external",
-    provider: "cloudflare",
-    url: "https://sbx.example.workers.dev/",
-    token: "cf-token",
-    previewDomain: "preview.example.com",
-  });
-  assert.equal(parseSandboxSettings(JSON.stringify({ sandboxMode: "cloudflare", sandboxUrl: "" }), "t"), undefined);
+  const saved = { ...process.env };
+  try {
+    Object.assign(process.env, { CF_SANDBOX_URL: "https://sbx.example.workers.dev/", CF_SANDBOX_TOKEN: "cf-token", CF_SANDBOX_PREVIEW_DOMAIN: "Preview.Example.com" });
+    assert.deepEqual(parseSandboxSettings(JSON.stringify({ sandboxMode: "cloudflare", sandboxUrl: "https://old.example.com/" }), "old-secret"), {
+      mode: "external",
+      provider: "cloudflare",
+      url: "https://sbx.example.workers.dev/",
+      token: "cf-token",
+      previewDomain: "preview.example.com",
+    });
+    delete process.env.CF_SANDBOX_TOKEN;
+    assert.equal(parseSandboxSettings(JSON.stringify({ sandboxMode: "cloudflare", sandboxUrl: "https://old.example.com/" }), "old-secret"), undefined);
+  } finally {
+    for (const k of ["CF_SANDBOX_URL", "CF_SANDBOX_TOKEN", "CF_SANDBOX_PREVIEW_DOMAIN"]) if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k];
+  }
 });

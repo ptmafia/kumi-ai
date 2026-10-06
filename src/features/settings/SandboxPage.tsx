@@ -10,8 +10,9 @@ import { SandboxFields } from "./SandboxFields";
 import { sandboxPayload, validateSandboxForm, type SandboxForm } from "./sandboxForm";
 
 /**
- * 设置 · 执行服务（沙箱）：两种模式二选一（sandboxForm.ts）。
+ * 设置 · 执行服务（沙箱）：三种模式选一（sandboxForm.ts）。
  *   - E2B（内置）：只填 E2B API Key 与可选模板，Agent 的沙箱工具与技能脚本直接在 E2B 云沙箱里执行；
+ *   - Cloudflare（内置）：平台在服务端配好了桥接 Worker，工作空间选中即用，不填任何东西；
  *   - 自建执行服务：URL + Token（docs/SANDBOX.md 协议）。
  * 密钥只写不读，留空表示保持不变。提交门槛、重入保护、离开确认与之前一致。只有所有者进得来。
  */
@@ -21,7 +22,6 @@ export function SandboxPage({ data, refresh }: { data: Bootstrap; refresh: () =>
     key: "",
     url: data.settings.sandboxUrl || "",
     template: data.settings.e2bTemplate || "",
-    previewDomain: data.settings.previewDomain || "",
   });
   const [base, setBase] = useState<SandboxForm>(saved);
   const [form, setForm] = useState<SandboxForm>(base);
@@ -32,7 +32,7 @@ export function SandboxPage({ data, refresh }: { data: Bootstrap; refresh: () =>
     setError(null);
   };
   const dirty =
-    form.mode !== base.mode || form.url.trim() !== base.url || form.template.trim() !== base.template || form.previewDomain.trim() !== base.previewDomain || form.key !== "";
+    form.mode !== base.mode || form.url.trim() !== base.url || form.template.trim() !== base.template || form.key !== "";
   const canSubmit = dirty && !saving;
   const guard = useDiscardGuard({
     active: dirty,
@@ -54,7 +54,7 @@ export function SandboxPage({ data, refresh }: { data: Bootstrap; refresh: () =>
       setSaving(true);
       try {
         await patch("/settings", sandboxPayload(form));
-        const next: SandboxForm = { ...form, key: "", url: form.url.trim(), template: form.template.trim(), previewDomain: form.previewDomain.trim().toLowerCase() };
+        const next: SandboxForm = { ...form, key: "", url: form.url.trim(), template: form.template.trim() };
         setBase(next);
         setForm(next);
         await refresh().catch(() => {});
@@ -83,7 +83,7 @@ export function SandboxPage({ data, refresh }: { data: Bootstrap; refresh: () =>
           void save();
         }}
       >
-        <SandboxFields form={form} hasKey={data.settings.hasSandboxKey} error={error} onChange={set} />
+        <SandboxFields form={form} hasKey={data.settings.hasSandboxKey} cloudflareAvailable={!!data.settings.cloudflare?.sandbox} error={error} onChange={set} />
         <p className="m-0 rounded-md bg-surface-2 px-3 py-2 text-ui text-ink-2">
           bash、写文件、编辑文件与脚本执行每次都需要在会话中确认；读文件免确认。工作台自身不执行上传的 Shell、Python 或 JavaScript。
         </p>

@@ -82,7 +82,7 @@ export function AssetDetailPage({ assetId, data, refresh }: { assetId: string; d
   const shownData = (old?.data ?? asset.data) as Asset["data"];
   const isFile = shownData.format === "file";
   const isApp = shownData.format === "app";
-  const canPublish = canEdit && !!data.settings.publish?.configured && !old && (shownData.format === "html" || assetKind({ data: shownData }) === "zip");
+  const canPublish = canEdit && !!data.settings.publish?.enabled && !old && (shownData.format === "html" || assetKind({ data: shownData }) === "zip");
   const shownSha = old ? shownData.sha : undefined;
   const fileName = shownData.fileName ?? shownName;
   const options: VersionOption[] =

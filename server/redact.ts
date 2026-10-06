@@ -272,6 +272,11 @@ export async function collectWorkspaceSecrets(workspaceId: string): Promise<stri
       }
     }
   }
+  // 平台内置 Cloudflare 的凭据（server/studio/cloudflare-platform.ts）：所有工作空间共用，同样只该出现在服务端
+  for (const k of ["CF_API_TOKEN", "CF_SANDBOX_TOKEN"]) {
+    const v = String(process.env[k] ?? "").trim();
+    if (v) out.push(v);
+  }
   const sandbox = decrypted(ws?.secret);
   if (sandbox) out.push(sandbox);
   return [...new Set(out.filter((s) => s.length >= MIN_SECRET_LENGTH))];

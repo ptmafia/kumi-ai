@@ -35,14 +35,18 @@ export const isStreamingCapability = (name: string) => !!registry.get(name)?.str
 
 // ---- 速率：每应用每用户每分钟 APP_INVOKE_PER_MINUTE 次（默认 120），进程内计数 ----
 const windows = new Map<string, { count: number; resetAt: number }>();
+let lastPrune = 0;
 export function _resetInvokeRateForTests() {
   windows.clear();
 }
 function takeRate(key: string) {
   const limit = Math.max(1, Number(process.env.APP_INVOKE_PER_MINUTE) || 120);
   const t = Date.now();
-  // 过期窗口顺手清掉，Map 不随用户与应用数无限增长
-  if (windows.size > 5000) for (const [k, w] of windows) if (w.resetAt <= t) windows.delete(k);
+  // 过期窗口每分钟最多清一次，Map 不随用户与应用数无限增长，也不会每次调用都全量遍历
+  if (t - lastPrune > 60_000) {
+    lastPrune = t;
+    for (const [k, w] of windows) if (w.resetAt <= t) windows.delete(k);
+  }
   const w = windows.get(key);
   if (!w || w.resetAt <= t) {
     windows.set(key, { count: 1, resetAt: t + 60_000 });
@@ -70,15 +74,17 @@ export async function invokeCapability(
   if (!install.installed) fail(403, "还没有安装这个应用");
   const parsed = cap!.schema.safeParse(rawArgs ?? {});
   if (!parsed.success) fail(400, `参数不合法：${parsed.error.issues.map((i) => `${i.path.join(".") || "args"} ${i.message}`).join("；")}`);
+  // 限流放在所有拒绝之前：缺权限的调用同样计数，坏掉或恶意的应用刷不爆审计表
+  takeRate(`${ref}\0${ctx.workspaceId}\0${ctx.userId}`);
+  const deny = async (status: number, message: string): Promise<never> => {
+    await audit(ctx, "app.invoke", ref, { capability: name, ok: false, error: message.slice(0, 200) });
+    fail(status, message);
+  };
   const scope = cap!.scope(parsed.data, app);
   // 工具后端（应用令牌）不能调 Agent：否则「Agent → 应用工具 → agents.chat → 同一个 Agent → 工具……」会无限递归
-  if (token && cap!.name === "agents.chat") fail(403, "应用的工具里不能调用 Agent（会造成 Agent 与工具互相递归）；在应用页面里可以用 studio.agents.chat");
-  if (token?.readOnly && cap!.write) fail(403, "只读工具不能调用有副作用的能力（在 studio-app.json 里把这个工具的 effect 改成 write）");
-  if (!effectiveScopes(app, install).includes(scope) || (token && !token.scopes.includes(scope))) {
-    await audit(ctx, "app.invoke", ref, { capability: name, ok: false, error: "缺权限" });
-    fail(403, `应用没有获得「${scopeLabel(scope, app.manifest)}」权限`);
-  }
-  takeRate(`${ref}\0${ctx.workspaceId}\0${ctx.userId}`);
+  if (token && cap!.name === "agents.chat") await deny(403, "应用的工具里不能调用 Agent（会造成 Agent 与工具互相递归）；在应用页面里可以用 studio.agents.chat");
+  if (token?.readOnly && cap!.write) await deny(403, "只读工具不能调用有副作用的能力（在 studio-app.json 里把这个工具的 effect 改成 write）");
+  if (!effectiveScopes(app, install).includes(scope) || (token && !token.scopes.includes(scope))) await deny(403, `应用没有获得「${scopeLabel(scope, app.manifest)}」权限`);
   try {
     const value = await cap!.handler({ ctx, app, install, signal }, parsed.data, emit);
     // 只审计有副作用的调用（读调用每分钟可达上百次，记下来只会淹没审计表）；被拒的调用在下面一律记

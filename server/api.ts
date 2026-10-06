@@ -157,7 +157,7 @@ function streamRunEvents(
   res.flushHeaders();
   const ac = new AbortController();
   res.on("close", () => ac.abort());
-  const heartbeat = setInterval(() => !res.writableEnded && res.write(": ping\n\n"), sseHeartbeatMs());
+  const heartbeat = setInterval(() => !res.writableEnded && !res.destroyed && res.write(": ping\n\n"), sseHeartbeatMs());
   void followRunEvents(ctx, runId, (e) => res.write(`id: ${e.id}\ndata: ${JSON.stringify(e)}\n\n`), { after, signal: ac.signal })
     .catch(() => {})
     .finally(() => {

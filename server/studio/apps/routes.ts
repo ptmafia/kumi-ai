@@ -136,7 +136,7 @@ export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, c
     // 长时间没有片段（例如等用户审批）时定期发注释行，防止代理断开空闲连接
     const heartbeat = setInterval(() => {
       startSse();
-      if (!res.writableEnded) res.write(": ping\n\n");
+      if (!res.writableEnded && !res.destroyed) res.write(": ping\n\n");
     }, sseHeartbeatMs());
     try {
       const value = await invokeCapability(ctx, ref, b.capability, b.args, (chunk) => write({ chunk }), ac.signal, limit ? { scopes: limit.tokenScopes, readOnly: limit.readOnly } : undefined);

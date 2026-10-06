@@ -294,7 +294,8 @@ export async function setVisibility(ctx: Context, ref: AppRef, visibility: "priv
   const app = await loadApp(ctx, ref);
   if (app.source !== "workspace") fail(400, "商店应用不能改分享");
   if (app.ownerId !== ctx.userId) fail(403, "只有应用作者可以修改分享");
-  requireEdit(ctx);
+  // 分享出去需要编辑权限；撤回成私有是收紧，被降为查看者的作者也可以
+  if (visibility === "workspace") requireEdit(ctx);
   const asset = (await resource(ctx, app.assetId!, "artifact")) as Resource<AppAssetData>;
   const updated = (await updateResource(ctx, asset.id, asset.name, { ...asset.data, visibility })) as Resource<AppAssetData>;
   return fromAsset(ctx, updated);
@@ -396,7 +397,8 @@ export async function reorderPinned(ctx: Context, refs: string[]): Promise<void>
   await transaction(async () => {
     const rows = await repo(AppInstalls).find({ where: { workspaceId: ctx.workspaceId, userId: ctx.userId, pinned: true }, order: { position: "ASC" } });
     const known = new Set(rows.map((r) => r.appRef));
-    const ordered = [...refs.filter((r) => known.has(r)), ...rows.map((r) => r.appRef).filter((r) => !refs.includes(r))];
+    const wanted = [...new Set(refs)].filter((r) => known.has(r));
+    const ordered = [...wanted, ...rows.map((r) => r.appRef).filter((r) => !wanted.includes(r))];
     for (const [i, ref] of ordered.entries()) await repo(AppInstalls).update({ workspaceId: ctx.workspaceId, userId: ctx.userId, appRef: ref }, { position: i });
   });
 }

@@ -50,6 +50,8 @@ export const agentsChatCapability: Capability<ChatArgs> = {
       giveUp = setTimeout(() => follow.abort(), 60_000);
     };
     signal?.addEventListener("abort", onAbort, { once: true });
+    // 在启动运行期间就已经断开：对已中止的 signal 加监听不会触发，这里补一次
+    if (signal?.aborted) onAbort();
     try {
       await followRunEvents(ctx, runId, (e) => {
         const d = e.data ?? {};

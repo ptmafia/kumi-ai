@@ -133,7 +133,36 @@ test("assets.save 走资产的统一校验：名字长度与正文上限与其�
   await assert.rejects(call(b, ref, "assets.save", { name: "x".repeat(121), html: "<p/>" }), (e: any) => e.status === 400);
 });
 
-test("改分享需要编辑权限：作者被降为查看者后不能分享 / 取消分享", async () => {
+test("分享到空间需要编辑权限：作者被降为查看者后不能分享出去", async () => {
   const app = await publishTestApp(b, "demoted-author");
   await assert.rejects(apps.setVisibility({ ...b, role: "viewer" }, apps.refOf(app.id), "workspace"), (e: any) => e.status === 403 && /查看/.test(e.message));
+});
+
+test("审查 I3：缺权限的调用同样受限流，审计不会被刷爆；令牌造成的拒绝也记审计", async () => {
+  _resetInvokeRateForTests();
+  const ref = await sharedApp("cap-deny-flood", ["data.user"]);
+  await apps.install(b, ref as any, {});
+  let limited = 0;
+  for (let i = 0; i < 40; i++) {
+    try {
+      await call(b, ref, "user.get");
+    } catch (e: any) {
+      if (e.status === 429) limited++;
+    }
+  }
+  assert.ok(limited > 0, "缺权限的调用也会被限流");
+  const rows = await findRows("audit", { action: "app.invoke", target: ref });
+  assert.ok(rows.length <= 30, `审计 ${rows.length} 行`);
+  _resetInvokeRateForTests();
+  await assert.rejects(invokeCapability(b, ref as any, "data.set", { scope: "user", key: "k", value: 1 }, () => {}, undefined, { scopes: ["data.user"], readOnly: true }));
+  const after = await findRows("audit", { action: "app.invoke", target: ref });
+  assert.ok(after.some((r: any) => /只读/.test(JSON.parse(r.detail).error ?? "")), "只读令牌写入被拒也记审计");
+});
+
+test("审查 M8：作者被降为查看者后，仍能把自己的应用撤回为私有（收紧），但不能分享出去", async () => {
+  const app = await publishTestApp(b, "demoted-unshare");
+  const ref = apps.refOf(app.id);
+  await apps.setVisibility(b, ref, "workspace");
+  await apps.setVisibility({ ...b, role: "viewer" }, ref, "private");
+  await assert.rejects(apps.setVisibility({ ...b, role: "viewer" }, ref, "workspace"), (e: any) => e.status === 403);
 });

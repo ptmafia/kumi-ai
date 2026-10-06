@@ -2,6 +2,8 @@ import { deleteSessionUploads, readUpload } from "./studio/uploads";
 import { readAssetFile } from "./studio/assets";
 import { assetPreviewStatus, startAssetPreview } from "./studio/preview";
 import { publishAsset, unpublishApp } from "./studio/cloudflare-publish";
+import { followRunEvents } from "./studio/run-follow";
+import { createSession } from "./studio/sessions";
 import { platformCloudflareSandbox, platformPublishConfig, platformTrustedHosts } from "./studio/cloudflare-platform";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
@@ -145,65 +147,11 @@ function streamRunEvents(
     "X-Accel-Buffering": "no",
   });
   res.flushHeaders();
-  let cursor = Math.max(0, after);
-  let closed = false;
-  const stop = () => {
-    closed = true;
-    clearInterval(timer);
-    res.end();
-  };
-  // tick 异步化后，上一轮的查询可能还没回来下一轮定时器就到了：用 busy 防止
-  // 两轮并发推进同一个 cursor（重复推送或乱序）。
-  let busy = false;
-  const tick = async () => {
-    if (closed || busy) return;
-    busy = true;
-    try {
-      // API-key contexts have no membership row; their access was already
-      // settled when the key resolved, so only re-check cookie sessions.
-      if (!ctx.apiKeyId) await authorize(ctx.userId, ctx.workspaceId);
-      // 先读状态、再读事件（原先的顺序相反）：原先同步执行时两次读之间不可能插进
-      // 写入；异步化后插得进来。先读到终态、再读事件，就保证终态之前落库的事件
-      // （含 run_finished，见 wiring.ts 收尾段）都在这一批里，不会断流漏掉。
-      const run = await repo(Runs).findOne({
-        where: { id: runId },
-        select: { id: true, status: true },
-      });
-      const events = await repo(Events).find({
-        where: { runId, workspaceId: ctx.workspaceId, id: MoreThan(cursor) },
-        select: { id: true, type: true, data: true, createdAt: true },
-        order: { id: "ASC" },
-        take: 300,
-      });
-      if (closed) return;
-      // 限制 F：事件写入时已脱敏；读出时再过一遍（幂等），把改动之前落库的历史事件
-      // 也遮住。
-      const hide = await workspaceRedactor(ctx.workspaceId);
-      if (closed) return;
-      for (const e of events) {
-        cursor = e.id;
-        res.write(
-          `id: ${e.id}\ndata: ${JSON.stringify({ id: e.id, type: e.type, data: hide(JSON.parse(e.data)), createdAt: e.createdAt })}\n\n`,
-        );
-      }
-      const status = run?.status;
-      if (
-        !["running", "awaiting_approval"].includes(status as string) &&
-        events.length < 300
-      )
-        stop();
-    } catch {
-      stop();
-    } finally {
-      busy = false;
-    }
-  };
-  const timer = setInterval(tick, 180);
-  res.on("close", () => {
-    closed = true;
-    clearInterval(timer);
-  });
-  void tick();
+  const ac = new AbortController();
+  res.on("close", () => ac.abort());
+  void followRunEvents(ctx, runId, (e) => res.write(`id: ${e.id}\ndata: ${JSON.stringify(e)}\n\n`), { after, signal: ac.signal })
+    .catch(() => {})
+    .finally(() => res.end());
 }
 /**
  * sessions 行对外的线上形状保持不变：archived / needsResume 在实体里是 boolean
@@ -216,25 +164,6 @@ function wireSession<T extends Partial<SessionRow>>(s: T) {
     ...(s.archived !== undefined ? { archived: s.archived ? 1 : 0 } : {}),
     ...(s.needsResume !== undefined ? { needsResume: s.needsResume ? 1 : 0 } : {}),
   };
-}
-async function createSession(ctx: Context, agentId: string, name: string) {
-  const a = await resource(ctx, agentId, "agent"),
-    sid = id("session");
-  await repo(Sessions).insert({
-    id: sid,
-    workspaceId: ctx.workspaceId,
-    agentId: a.id,
-    name,
-    archived: false,
-    activeRun: null,
-    createdAt: now(),
-    updatedAt: now(),
-    storagePath: null,
-    activeBranch: null,
-    lastPreview: null,
-    needsResume: false,
-  });
-  return ownSession(ctx, sid);
 }
 /**
  * 发起一次运行。

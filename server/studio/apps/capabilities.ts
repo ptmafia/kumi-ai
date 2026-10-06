@@ -201,3 +201,7 @@ registerCapability({
     return { id: r.id, name: r.name };
   },
 });
+
+// agents.chat 依赖运行时（wiring），单独成文件；它只导出能力对象，在这里注册，避免循环导入
+import { agentsChatCapability } from "./agents-capability";
+registerCapability(agentsChatCapability);

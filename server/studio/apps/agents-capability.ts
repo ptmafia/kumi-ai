@@ -1,0 +1,77 @@
+// agents.chat（spec 2026-10-06 §4.2 / §4.4）：应用按插槽调用安装者绑定的 Agent，流式返回回复。
+//
+// 会话：新建的会话记下 appRef（会话列表里能看出来自哪个应用）；续聊只能续本应用建的会话。
+// 审批：需审批的工具调用照常走 Studio 的审批（approval_required），应用只收到 approval_pending——
+// 批准由宿主在应用栏里让用户亲自点（POST /actions/:id/decision），应用没有批准接口。
+// 中止：调用方断开（应用关闭 / 取消）时取消这次运行。
+import { z } from "zod";
+import { repo } from "../../db/data-source.ts";
+import { Runs } from "../../db/entities.ts";
+import { fail, ownSession, requireAgentScope, requireEdit } from "../../store";
+import { followRunEvents } from "../run-follow";
+import { createSession } from "../sessions";
+import { cancelStudioRun, runWithHarness } from "../wiring";
+import type { Capability } from "./capabilities";
+
+type ChatArgs = { slot: string; input: string; sessionId?: string };
+
+export const agentsChatCapability: Capability<ChatArgs> = {
+  name: "agents.chat",
+  stream: true,
+  scope: (a) => `agents.chat:${a.slot}`,
+  schema: z
+    .object({
+      slot: z.string().min(1).max(32),
+      input: z.string().trim().min(1).max(30000),
+      sessionId: z.string().min(1).max(100).optional(),
+    })
+    .strict(),
+  async handler({ ctx, app, install, signal }, a, emit) {
+    requireEdit(ctx);
+    const agentId = install.agentBindings[a.slot];
+    if (!agentId) fail(409, `插槽「${a.slot}」还没有绑定 Agent，请在应用的授权页里选择`);
+    requireAgentScope(ctx, agentId);
+    let sessionId: string;
+    if (a.sessionId) {
+      const s = (await ownSession(ctx, a.sessionId)) as { id: string; agentId: string; appRef?: string | null };
+      if (s.appRef !== app.ref) fail(403, "只能继续本应用发起的会话");
+      if (s.agentId !== agentId) fail(409, "这个会话属于另一个 Agent");
+      sessionId = s.id;
+    } else sessionId = (await createSession(ctx, agentId, app.manifest.name.slice(0, 60), { appRef: app.ref })).id;
+
+    const { runId } = await runWithHarness(ctx, agentId, sessionId, a.input);
+    let text = "";
+    const onAbort = () => void cancelStudioRun(ctx, runId).catch(() => {});
+    signal?.addEventListener("abort", onAbort, { once: true });
+    try {
+      // 中止后仍要跟到终态（取消需要一点时间落定），所以这里不把 signal 传给 followRunEvents
+      await followRunEvents(ctx, runId, (e) => {
+        const d = e.data ?? {};
+        switch (e.type) {
+          case "text_delta":
+            if (typeof d.delta === "string") emit({ kind: "delta", text: d.delta });
+            break;
+          case "tool_started":
+            emit({ kind: "tool", name: d.name, status: "started" });
+            break;
+          case "tool_finished":
+            emit({ kind: "tool", name: d.name, status: "finished", isError: !!d.isError });
+            break;
+          case "approval_required":
+            emit({ kind: "approval_pending", actionId: d.actionId, name: d.name });
+            break;
+          case "approval_decided":
+            emit({ kind: "approval_decided", actionId: d.actionId, approved: !!d.approved });
+            break;
+          case "message_saved":
+            if (d.role === "assistant" && typeof d.content === "string" && d.content) text = d.content;
+            break;
+        }
+      });
+    } finally {
+      signal?.removeEventListener("abort", onAbort);
+    }
+    const run = await repo(Runs).findOne({ where: { id: runId }, select: { id: true, status: true, error: true } });
+    return { sessionId, runId, status: run?.status ?? "failed", text, ...(run?.error ? { error: run.error } : {}) };
+  },
+};

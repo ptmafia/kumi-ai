@@ -12,6 +12,7 @@ export const BIG_TEXT_COLUMNS: ReadonlyArray<readonly [string, string]> = [
   ["resource_versions", "data"],
   ["resources", "data"],
   ["interrupted_effects", "args"],
+  ["app_data", "value"],
 ];
 
 // bigint 在 TypeORM 里映射到 JS 时是 string，不是 number（官方文档明确）。本仓库的
@@ -29,7 +30,7 @@ export type AuthSessionRow = { token: string; userId: string; expiresAt: number 
 export type WorkspaceRow = { id: string; name: string; createdAt: number; settings: string; secret: string | null };
 export type MembershipRow = { workspaceId: string; userId: string; role: string };
 export type ResourceRow = { id: string; workspaceId: string; kind: string; name: string; data: string; secret: string | null; createdAt: number; updatedAt: number };
-export type SessionRow = { id: string; workspaceId: string; agentId: string; name: string; archived: boolean; activeRun: string | null; createdAt: number; updatedAt: number; storagePath: string | null; activeBranch: string | null; lastPreview: string | null; needsResume: boolean; migratedAt: number | null };
+export type SessionRow = { id: string; workspaceId: string; agentId: string; name: string; archived: boolean; activeRun: string | null; createdAt: number; updatedAt: number; storagePath: string | null; activeBranch: string | null; lastPreview: string | null; needsResume: boolean; migratedAt: number | null; appRef: string | null };
 /** lane / parentRunId / parentToolCallId：子 Agent 运行（跑在父会话 harness 的 `sub:<runId>` lane 上）才有值，顶层运行为 null。 */
 export type RunRow = { id: string; workspaceId: string; sessionId: string; status: string; mode: string; snapshot: string; inputTokens: number; outputTokens: number; turns: number; toolCalls: number; error: string | null; createdAt: number; finishedAt: number | null; lane: string | null; parentRunId: string | null; parentToolCallId: string | null; cost: number; instanceId: string | null; heartbeatAt: number | null };
 export type MessageRow = { seq: number; id: string; workspaceId: string; sessionId: string; runId: string; role: string; content: string; data: string; createdAt: number };
@@ -49,6 +50,22 @@ export type RunCommandRow = { id: string; workspaceId: string; runId: string; ki
 /** 会话正文入库（server/studio/db-session）：元数据行与提交日志行。 */
 export type SessionMetaRow = { sessionId: string; workspaceId: string; createdAt: number; storageVersion: number; updatedAt: number };
 export type SessionCommitRow = { sessionId: string; seq: number; workspaceId: string; writes: string; timestamp: number };
+/** 应用即扩展（spec 2026-10-06 §2.2 / §2.3）：安装记录与应用数据。JSON 列存文本。 */
+export type AppInstallRow = {
+  id: string;
+  workspaceId: string;
+  userId: string;
+  appRef: string;
+  pinned: boolean;
+  position: number;
+  grantedScopes: string;
+  grantedVersion: number;
+  agentBindings: string;
+  toolAgents: string;
+  createdAt: number;
+  updatedAt: number;
+};
+export type AppDataRow = { appRef: string; workspaceId: string; userId: string; key: string; value: string; size: number; updatedAt: number };
 export type InterruptedEffectRow = { id: string; workspaceId: string; sessionId: string; staleRunId: string; toolCallId: string; tool: string; label: string | null; argsHash: string; args: string; createdAt: number; announcedRunId: string | null; acknowledgedAt: number | null };
 
 // 各 EntitySchema 由 buildEntities 内部构造后赋给这些导出，供 store.ts 取 Repository。
@@ -72,6 +89,8 @@ export let Spans: EntitySchema<SpanRow>;
 export let RunCommands: EntitySchema<RunCommandRow>;
 export let SessionMeta: EntitySchema<SessionMetaRow>;
 export let SessionCommits: EntitySchema<SessionCommitRow>;
+export let AppInstalls: EntitySchema<AppInstallRow>;
+export let AppData: EntitySchema<AppDataRow>;
 
 /**
  * 一份实体定义，三方言共用。dialect 参数只用来给大 JSON 列选 `longtext`（spec §4.3），
@@ -183,6 +202,8 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       needsResume: bool({ nullable: false, default: false }),
       // migratedAt 不是派生数据，是权威标记，不要动它的语义
       migratedAt: ms({ nullable: true }),
+      /** 由应用发起的会话：res:<应用资产 id>（spec 2026-10-06 §4.2 agents.chat） */
+      appRef: key({ nullable: true }),
     },
     indices: [{ name: "idx_sessions_workspace", columns: ["workspaceId", "updatedAt"] }],
   });
@@ -410,7 +431,41 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     },
   });
 
+  AppInstalls = new EntitySchema<AppInstallRow>({
+    name: "app_installs",
+    columns: {
+      id: key({ primary: true }),
+      workspaceId: key({ nullable: false }),
+      userId: key({ nullable: false }),
+      appRef: key({ nullable: false }),
+      pinned: bool({ nullable: false, default: false }),
+      position: int({ nullable: false, default: 0 }),
+      grantedScopes: text({ nullable: false }),
+      grantedVersion: int({ nullable: false, default: 0 }),
+      agentBindings: text({ nullable: false }),
+      toolAgents: text({ nullable: false }),
+      createdAt: ms({ nullable: false }),
+      updatedAt: ms({ nullable: false }),
+    },
+    indices: [
+      { name: "uq_app_installs_user_app", columns: ["workspaceId", "userId", "appRef"], unique: true },
+      { name: "idx_app_installs_app", columns: ["appRef"] },
+    ],
+  });
+  AppData = new EntitySchema<AppDataRow>({
+    name: "app_data",
+    columns: {
+      appRef: key({ primary: true }),
+      workspaceId: key({ primary: true }),
+      userId: key({ primary: true }),
+      key: key({ primary: true }),
+      value: big({ nullable: false }),
+      size: int({ nullable: false }),
+      updatedAt: ms({ nullable: false }),
+    },
+  });
+
   return [Users, AuthSessions, Workspaces, Memberships, Resources, Sessions, Runs,
     Messages, Events, Actions, ApiKeys, OAuthStates, Audit, ResourceVersions, Idempotency,
-    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits];
+    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, AppInstalls, AppData];
 }

@@ -3,7 +3,7 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { setupTestDb, teardownTestDb, seedWorkspace } from "./helpers/db.ts";
 
-process.env.PLATFORM_ADMIN_EMAILS = "Admin@Example.com, other-admin@example.com";
+process.env.PLATFORM_ADMIN_USER_IDS = "u_store_admin, u_someone_else";
 await setupTestDb("apps-store");
 const { startAppsPlatform, addMember, addAgent, publishTestApp } = await import("./helpers/apps.ts");
 const platform = await startAppsPlatform();
@@ -31,9 +31,12 @@ async function sharedApp(name: string, html = `<h1>${name} v1</h1>`) {
   return app;
 }
 
-test("平台管理员按邮箱识别（不区分大小写）；非管理员不能上架", async () => {
+test("平台管理员按用户 ID 识别（审查 I1：Studio 不验证邮箱，按邮箱识别可被抢注冒充）；非管理员不能上架", async () => {
   assert.equal(await store.isPlatformAdmin("u_store_admin"), true);
   assert.equal(await store.isPlatformAdmin("u_store_author"), false);
+  process.env.PLATFORM_ADMIN_EMAILS = "u_store_author@example.com";
+  assert.equal(await store.isPlatformAdmin("u_store_author"), false, "邮箱配置不再生效");
+  delete process.env.PLATFORM_ADMIN_EMAILS;
   const app = await sharedApp("not-admin");
   await assert.rejects(store.createListing(author, apps.refOf(app.id)), (e: any) => e.status === 403);
 });

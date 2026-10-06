@@ -2178,12 +2178,12 @@ test("应用 API（spec 2026-10-06 §6/§4）：安装、分享、目录、调�
 test("应用商店 API（spec 2026-10-06 §7）：只有平台管理员能上架 / 下架；其他空间从商店安装并调用；bootstrap 标出管理员", async () => {
   const { startAppsPlatform, publishTestApp } = await import("./helpers/apps.ts");
   const platform = await startAppsPlatform();
-  process.env.PLATFORM_ADMIN_EMAILS = "store-admin@example.test";
   try {
-    // 管理员是空间 A 的成员
+    // 管理员是空间 A 的成员；按用户 ID 指定
     await request("/members", "POST", { name: "Store Admin", email: "store-admin@example.test", password: "test-admin-password", role: "editor" }, accountA, workspaceA);
     const login = await request("/auth/login", "POST", { email: "store-admin@example.test", password: "test-admin-password" });
     const admin = { cookie: login.headers.get("set-cookie")!.split(";")[0] };
+    process.env.PLATFORM_ADMIN_USER_IDS = login.result.user.id;
     assert.equal((await request("/bootstrap", "GET", undefined, admin, workspaceA)).result.isPlatformAdmin, true);
     assert.equal((await request("/bootstrap", "GET", undefined, accountA, workspaceA)).result.isPlatformAdmin, false);
 
@@ -2210,7 +2210,7 @@ test("应用商店 API（spec 2026-10-06 §7）：只有平台管理员能上架
     assert.equal((await request(`/store/listings/${listed.result.id}/relist`, "POST", {}, admin, workspaceA)).status, 200);
     assert.equal((await request(`/store/listings/${listed.result.id}/update`, "POST", {}, admin, workspaceA)).status, 200);
   } finally {
-    delete process.env.PLATFORM_ADMIN_EMAILS;
+    delete process.env.PLATFORM_ADMIN_USER_IDS;
     await platform.close();
   }
 });

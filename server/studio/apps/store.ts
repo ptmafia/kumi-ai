@@ -1,6 +1,6 @@
 // 应用商店（spec 2026-10-06 §7）：平台管理员把应用上架成快照，任何空间的成员都能安装。
 //
-// 平台管理员：.env 的 PLATFORM_ADMIN_EMAILS（逗号分隔，不区分大小写）。
+// 平台管理员：.env 的 PLATFORM_ADMIN_USER_IDS（逗号分隔的用户 ID）。
 // 上架 = 快照：从源应用当前版本的构建产物（bundleSha）重新发布成独立脚本 s-<短 id>，快照 zip 另存在
 // DATA_DIR/artifacts/__store__/<sha>（下架会把脚本换成墓碑，重新上架要从快照恢复）。创建者之后再发布不影响商店，
 // 直到管理员「更新上架版本」。源应用被删除后商店版本照常可用。
@@ -31,19 +31,20 @@ const unpack = (r: StoreListingRow): StoreListing => ({
   status: r.status === "listed" ? "listed" : "delisted",
 });
 
-const adminEmails = () =>
+/**
+ * 平台管理员按用户 ID 指定（PLATFORM_ADMIN_USER_IDS，逗号分隔；用户 ID 在左下角个人菜单里能看到）。
+ * 不按邮箱：Studio 不验证邮箱，空间所有者能用任意邮箱建成员、开放注册时任何人能注册任意邮箱（审查 I1）。
+ */
+const adminIds = () =>
   new Set(
-    String(process.env.PLATFORM_ADMIN_EMAILS ?? "")
+    String(process.env.PLATFORM_ADMIN_USER_IDS ?? "")
       .split(",")
-      .map((e) => e.trim().toLowerCase())
+      .map((e) => e.trim())
       .filter(Boolean),
   );
 
 export async function isPlatformAdmin(userId: string): Promise<boolean> {
-  const emails = adminEmails();
-  if (!emails.size) return false;
-  const u = await repo(Users).findOne({ where: { id: userId }, select: { id: true, email: true } });
-  return !!u && emails.has(u.email.toLowerCase());
+  return adminIds().has(userId);
 }
 
 export async function requirePlatformAdmin(ctx: Context): Promise<void> {

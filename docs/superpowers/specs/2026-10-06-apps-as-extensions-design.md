@@ -177,7 +177,7 @@ v1 能力：
 
 ## 7. 应用商店（阶段 2）
 
-- **平台管理员**：`.env` 的 `PLATFORM_ADMIN_EMAILS`（逗号分隔）。bootstrap 下发 `isPlatformAdmin`；侧边栏多「商店管理」。
+- **平台管理员**：`.env` 的 `PLATFORM_ADMIN_USER_IDS`（逗号分隔的用户 ID，个人菜单里能看到自己的 ID；不按邮箱——Studio 不验证邮箱）。bootstrap 下发 `isPlatformAdmin`；侧边栏多「商店管理」。
 - **新表 `store_listings`**：`id, sourceAppId, sourceWorkspaceId, name, manifest, version, scriptName, url, status(listed|delisted), listedBy, listedAt, updatedAt`。
 - **上架 = 快照**：管理员可上架自己可见的应用。上架时把该版本的静态资源（与阶段 3 的 `tools.js`）复制发布为独立脚本 `s-<listing 短 id>`，
   商店里跑的就是这份。创建者后续更新不影响商店版本，直到管理员「更新上架版本」（生成新快照，安装者按 §2.5 的权限规则跟进）。

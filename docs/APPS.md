@@ -32,6 +32,14 @@
 每次调用：应用可用 → 已安装 → 权限已授权（授权 ∩ 当前 manifest）→ 速率（`APP_INVOKE_PER_MINUTE`，默认 120/分钟/应用/用户）→ 以当前用户身份执行 → 审计 `app.invoke`。
 新版本多申请的权限在用户确认前不生效。Agent 运行中需要审批的操作由用户在应用栏里批准，应用只收到 `approval_pending`。
 
+## 应用商店
+
+- 平台管理员：`.env` 的 `PLATFORM_ADMIN_EMAILS`（逗号分隔）。侧边栏多「商店管理」（`#/store`）；应用页 ⋯ 菜单里「上架到应用商店」。
+- 上架 = 快照：每次发布都把构建产物存成 zip（`bundleSha`）；上架时从源应用当前版本重新发布成独立脚本 `s-<12 位 hex>`，快照 zip 另存在
+  `DATA_DIR/artifacts/__store__/`。作者之后的更新不影响商店，直到管理员「更新上架版本」。下架 = 商店脚本换墓碑；重新上架从快照恢复。源应用删除后商店版本照常。
+- 商店应用的 `appRef` 是 `store:<上架 id>`。任何空间的成员都能在「探索应用 → 推荐 → 应用商店」安装到当前空间；数据（`app_data` 按安装空间）、资产、Agent 能力都只作用于安装方空间。
+- 接口：`GET /api/store/listings`（普通用户只看上架中的）、`POST /api/store/listings {ref}`、`POST /api/store/listings/:id/update|delist|relist`。
+
 ## 已知限制
 
 - 发布用路径形式（`https://<分发 Worker>/<应用>/`）时，所有应用共用同一个源：宿主桥按源区分不了同一部署里的不同应用，应用之间也能读到彼此的 localStorage。

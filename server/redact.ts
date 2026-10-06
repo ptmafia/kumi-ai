@@ -69,6 +69,11 @@ const RULES: Rule[] = [
   { re: /\bgithub_pat_[A-Za-z0-9_]{20,}/g, replace: () => REDACTED },
   { re: /\bxox[abpr]-[A-Za-z0-9-]{10,}/g, replace: () => REDACTED },
   { re: /\bAKIA[0-9A-Z]{16}\b/g, replace: () => REDACTED },
+  // 应用令牌：server/studio/apps/tokens.ts，"app_" + 32 字节 base64url
+  {
+    re: /(?<![A-Za-z0-9_-])app_[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/g,
+    replace: () => REDACTED,
+  },
   // 本应用的 API Key：store.ts createApiKey 生成 "pi_" + 32 字节 base64url，恰好 43 字符
   {
     re: /(?<![A-Za-z0-9_-])pi_[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/g,

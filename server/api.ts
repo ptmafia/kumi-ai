@@ -6,6 +6,7 @@ import { followRunEvents } from "./studio/run-follow";
 import { handleAppsApi } from "./studio/apps/routes";
 import { pinnedApps, refOf, removeAppEverywhere } from "./studio/apps/installs";
 import { isPlatformAdmin } from "./studio/apps/store";
+import { resolveAppToken } from "./studio/apps/tokens";
 import { createSession } from "./studio/sessions";
 import { platformCloudflareSandbox, platformPublishConfig, platformTrustedHosts } from "./studio/cloudflare-platform";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -232,6 +233,15 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       ),
       parts = url.pathname.slice(5).split("/").filter(Boolean);
     const method = req.method || "GET";
+    // 应用令牌（app_…，工具后端回调用）：只能调 POST /apps/:ref/invoke，其他接口一律 401
+    const appToken = /^Bearer (app_\S+)$/.exec(String(req.headers.authorization ?? ""))?.[1];
+    if (appToken) {
+      if (!(parts[0] === "apps" && parts[2] === "invoke" && method === "POST" && parts.length === 3)) fail(401, "应用令牌只能用于调用应用能力");
+      const t = await resolveAppToken(appToken);
+      if (!t) fail(401, "应用令牌无效或已过期");
+      await handleAppsApi(req, res, t!.ctx, parts, method, { send, json }, { tokenRef: t!.ref, tokenScopes: t!.scopes });
+      return;
+    }
     const viaApiKey = !!bearerToken(req);
     // CSRF only applies to ambient cookie auth; a bearer token is never sent automatically.
     if (!viaApiKey && !["GET", "HEAD"].includes(method)) ensureOrigin(req);

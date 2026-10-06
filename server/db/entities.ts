@@ -88,6 +88,7 @@ export type StoreListingRow = {
   listedAt: number;
   updatedAt: number;
 };
+export type AppTokenRow = { tokenHash: string; workspaceId: string; userId: string; appRef: string; scopes: string; expiresAt: number; createdAt: number };
 export type AppDataRow = { appRef: string; workspaceId: string; userId: string; key: string; value: string; size: number; updatedAt: number };
 export type InterruptedEffectRow = { id: string; workspaceId: string; sessionId: string; staleRunId: string; toolCallId: string; tool: string; label: string | null; argsHash: string; args: string; createdAt: number; announcedRunId: string | null; acknowledgedAt: number | null };
 
@@ -115,6 +116,7 @@ export let SessionCommits: EntitySchema<SessionCommitRow>;
 export let AppInstalls: EntitySchema<AppInstallRow>;
 export let AppData: EntitySchema<AppDataRow>;
 export let StoreListings: EntitySchema<StoreListingRow>;
+export let AppTokens: EntitySchema<AppTokenRow>;
 
 /**
  * 一份实体定义，三方言共用。dialect 参数只用来给大 JSON 列选 `longtext`（spec §4.3），
@@ -516,7 +518,21 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     indices: [{ name: "idx_store_listings_status", columns: ["status"] }],
   });
 
+  AppTokens = new EntitySchema<AppTokenRow>({
+    name: "app_tokens",
+    columns: {
+      tokenHash: key({ primary: true, length: 64 }),
+      workspaceId: key({ nullable: false }),
+      userId: key({ nullable: false }),
+      appRef: key({ nullable: false }),
+      scopes: text({ nullable: false }),
+      expiresAt: ms({ nullable: false }),
+      createdAt: ms({ nullable: false }),
+    },
+    indices: [{ name: "idx_app_tokens_expires", columns: ["expiresAt"] }],
+  });
+
   return [Users, AuthSessions, Workspaces, Memberships, Resources, Sessions, Runs,
     Messages, Events, Actions, ApiKeys, OAuthStates, Audit, ResourceVersions, Idempotency,
-    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, AppInstalls, AppData, StoreListings];
+    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, AppInstalls, AppData, StoreListings, AppTokens];
 }

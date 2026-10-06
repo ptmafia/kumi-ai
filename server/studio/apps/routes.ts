@@ -49,7 +49,10 @@ async function handleStoreApi(req: IncomingMessage, res: ServerResponse, ctx: Co
   return false;
 }
 
-export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, ctx: Context, parts: string[], method: string, h: Helpers): Promise<boolean> {
+/** 经应用令牌访问时：令牌所属的应用与签发时的权限 */
+type TokenLimit = { tokenRef: string; tokenScopes: string[] };
+
+export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, ctx: Context, parts: string[], method: string, h: Helpers, limit?: TokenLimit): Promise<boolean> {
   if (parts[0] === "store") return handleStoreApi(req, res, ctx, parts, method, h);
   if (parts[0] !== "apps") return false;
   if (parts.length === 1 && method === "GET") {
@@ -64,6 +67,7 @@ export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, c
     /* 留给 parseAppRef 报「应用标识不合法」 */
   }
   const ref = parseAppRef(raw);
+  if (limit && limit.tokenRef !== ref) fail(403, "应用令牌不属于这个应用");
   if (parts.length === 2 && method === "GET") {
     h.send(res, await appDetail(ctx, ref));
     return true;
@@ -101,7 +105,7 @@ export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, c
   if (parts[2] === "invoke" && method === "POST") {
     const b = parse(z.object({ capability: z.string().min(1).max(100), args: z.unknown().optional() }).strict(), await h.json(req, 16 * 1024 * 1024));
     if (!isStreamingCapability(b.capability)) {
-      h.send(res, { value: await invokeCapability(ctx, ref, b.capability, b.args, () => {}) });
+      h.send(res, { value: await invokeCapability(ctx, ref, b.capability, b.args, () => {}, undefined, limit?.tokenScopes) });
       return true;
     }
     // 流式能力：第一次有片段（或结束）时才切成 SSE；在那之前的错误（未安装、缺权限……）照常以 JSON 错误返回
@@ -119,7 +123,7 @@ export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, c
       if (!res.writableEnded) res.write(`data: ${JSON.stringify(m)}\n\n`);
     };
     try {
-      const value = await invokeCapability(ctx, ref, b.capability, b.args, (chunk) => write({ chunk }), ac.signal);
+      const value = await invokeCapability(ctx, ref, b.capability, b.args, (chunk) => write({ chunk }), ac.signal, limit?.tokenScopes);
       write({ done: true, value });
       res.end();
     } catch (e) {

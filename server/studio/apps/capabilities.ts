@@ -55,6 +55,8 @@ export async function invokeCapability(
   rawArgs: unknown,
   emit: (chunk: unknown) => void,
   signal?: AbortSignal,
+  /** 经应用令牌调用时：令牌签发时的权限，只能在这个范围内 */
+  tokenScopes?: string[],
 ): Promise<unknown> {
   const cap = registry.get(name);
   if (!cap) fail(400, `未知能力 ${name}`);
@@ -65,7 +67,8 @@ export async function invokeCapability(
   const parsed = cap!.schema.safeParse(rawArgs ?? {});
   if (!parsed.success) fail(400, `参数不合法：${parsed.error.issues.map((i) => `${i.path.join(".") || "args"} ${i.message}`).join("；")}`);
   const scope = cap!.scope(parsed.data, app);
-  if (!effectiveScopes(app, install).includes(scope)) fail(403, `应用没有获得「${scopeLabel(scope, app.manifest)}」权限`);
+  if (!effectiveScopes(app, install).includes(scope) || (tokenScopes && !tokenScopes.includes(scope)))
+    fail(403, `应用没有获得「${scopeLabel(scope, app.manifest)}」权限`);
   takeRate(`${ref}\0${ctx.workspaceId}\0${ctx.userId}`);
   try {
     const value = await cap!.handler({ ctx, app, install, signal }, parsed.data, emit);

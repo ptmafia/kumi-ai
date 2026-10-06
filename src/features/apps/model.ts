@@ -1,0 +1,17 @@
+/** 应用的前端纯逻辑（spec 2026-10-06 §6）：探索页分组、授权判断。 */
+import type { AppDetail, AppSummary } from "../../../shared/types";
+import type { AppTab } from "@/app/routes";
+
+export const APP_TAB_LABEL: Record<AppTab, string> = { discover: "推荐", mine: "我的", installed: "已安装" };
+
+/** 推荐 = 同空间别人分享的；我的 = 我创建的；已安装 = 我装过的（含已不可用的，方便卸载） */
+export function appsForTab(list: AppSummary[], tab: AppTab): AppSummary[] {
+  if (tab === "mine") return list.filter((a) => a.mine);
+  if (tab === "installed") return list.filter((a) => a.installed);
+  return list.filter((a) => !a.mine && a.visibility === "workspace" && a.available);
+}
+
+/** 打开应用前要先过授权页：没装、新版多申请了权限、或有插槽没绑定 */
+export function needsConsent(d: Pick<AppDetail, "install">): boolean {
+  return !d.install.installed || d.install.pendingScopes.length > 0 || d.install.unboundSlots.length > 0;
+}

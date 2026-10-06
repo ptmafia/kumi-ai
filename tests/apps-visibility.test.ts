@@ -37,9 +37,15 @@ test("分享到空间后其他成员可见；重新发布版本 +1、保持分�
   assert.equal(again.data.visibility, "workspace");
 });
 
-test("同空间别人已经用了这个应用名：拒绝，不覆盖别人的应用", async () => {
-  await publishTestApp(a, "taken-name");
-  await assert.rejects(publishTestApp(b, "taken-name"), (e: any) => e.status === 409 && /其他成员/.test(e.message));
+test("同空间两个人用同一个应用名各自发布：脚本名带作者，互不覆盖，也就没有抢名字的并发问题", async () => {
+  const mine = await publishTestApp(a, "same-name");
+  const theirs = await publishTestApp(b, "same-name");
+  assert.notEqual(mine.id, theirs.id);
+  assert.notEqual(mine.data.scriptName, theirs.data.scriptName);
+  assert.equal(platform.fake.fetchApp(mine.data.scriptName, "/")!.status, 200);
+  assert.equal(platform.fake.fetchApp(theirs.data.scriptName, "/")!.status, 200);
+  const [x, y] = await Promise.all([publishTestApp(a, "race"), publishTestApp(b, "race")]);
+  assert.notEqual(x.data.scriptName, y.data.scriptName);
 });
 
 test("其他类型的资产不受影响，空间内都可见", async () => {

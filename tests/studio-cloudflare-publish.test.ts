@@ -69,8 +69,9 @@ test("assetHashOf：sha256(base64 内容 + 扩展名) 的前 32 位（与 Cloudf
 });
 
 test("publishScriptName：按工作空间隔离、只含小写字母数字与连字符、长度受限", () => {
-  const a = publishScriptName("ws_alpha", "我的 Todo App!");
-  const b = publishScriptName("ws_beta", "我的 Todo App!");
+  const a = publishScriptName("ws_alpha", "u1", "我的 Todo App!");
+  const b = publishScriptName("ws_beta", "u1", "我的 Todo App!");
+  assert.notEqual(a, publishScriptName("ws_alpha", "u2", "我的 Todo App!"), "同空间不同作者的脚本名不同");
   assert.match(a, /^[a-z0-9-]{3,63}$/);
   assert.notEqual(a, b, "不同工作空间同名应用的脚本名不同");
   assert.match(a, /-todo-app-[a-f0-9]{6}$/, "含非 ASCII 字符的名字：可读部分 + 名字哈希");
@@ -78,11 +79,11 @@ test("publishScriptName：按工作空间隔离、只含小写字母数字与连
 
 test("publishScriptName：中文等非 ASCII 名字不会撞到同一个脚本名（审查 I3）；纯 ASCII 名字保持可读", () => {
   const names = ["周报助手", "记账", "周报 助手", "!!!", "???"];
-  const scripts = names.map((n) => publishScriptName("ws_1", n));
+  const scripts = names.map((n) => publishScriptName("ws_1", "u1", n));
   assert.equal(new Set(scripts).size, names.length, scripts.join(" "));
   for (const s of scripts) assert.match(s, /^[a-z0-9-]{1,63}$/);
-  assert.equal(publishScriptName("ws_1", "shop"), publishScriptName("ws_1", "Shop"), "大小写不同的 ASCII 名字仍是同一个应用");
-  assert.match(publishScriptName("ws_1", "My Shop"), /-my-shop$/);
+  assert.equal(publishScriptName("ws_1", "u1", "shop"), publishScriptName("ws_1", "u1", "Shop"), "大小写不同的 ASCII 名字仍是同一个应用");
+  assert.match(publishScriptName("ws_1", "u1", "My Shop"), /-my-shop$/);
 });
 
 test("publishStaticSite：上传会话 → 分桶上传 → 带资产完成令牌部署脚本（SPA 回退）；再次发布只传变化的文件；删除下线", async () => {
@@ -202,13 +203,13 @@ test("工作空间关掉应用发布后：不能再发布，但已发布的应�
 test("网络层断开会重试（实测本机到 api.cloudflare.com 偶发 fetch failed）；一直连不上才报错；HTTP 错误不重试", async () => {
   const site = { "/index.html": Buffer.from("<h1>重试</h1>") };
   fake.dropNext(2);
-  const r = await publishStaticSite(cfg, publishScriptName(workspaceId, "retry-site"), site, { spa: false });
+  const r = await publishStaticSite(cfg, publishScriptName(workspaceId, "u_cf", "retry-site"), site, { spa: false });
   assert.equal(fake.fetchApp(r.scriptName, "/")!.status, 200);
   fake.dropNext(50);
-  await assert.rejects(publishStaticSite(cfg, publishScriptName(workspaceId, "retry-site-2"), site, { spa: false }), /连接 Cloudflare API 失败/);
+  await assert.rejects(publishStaticSite(cfg, publishScriptName(workspaceId, "u_cf", "retry-site-2"), site, { spa: false }), /连接 Cloudflare API 失败/);
   fake.dropNext(0);
   const before = fake.calls.length;
-  await assert.rejects(publishStaticSite({ ...cfg, apiToken: "wrong" }, publishScriptName(workspaceId, "retry-site-3"), site, { spa: false }), /Cloudflare API 调用失败/);
+  await assert.rejects(publishStaticSite({ ...cfg, apiToken: "wrong" }, publishScriptName(workspaceId, "u_cf", "retry-site-3"), site, { spa: false }), /Cloudflare API 调用失败/);
   assert.equal(fake.calls.length - before, 1, "HTTP 错误只调用一次");
 });
 

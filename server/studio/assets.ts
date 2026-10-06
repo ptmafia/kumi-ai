@@ -4,7 +4,7 @@
 //     版本历史里的每一版都能下载；同样内容只存一份。
 //   - 资源 data 只记元数据（文件名 / MIME / 大小 / sha / zip 清单），资源表不膨胀。
 //   - 读取必须经过资产资源本身（readAssetFile）：sha 必须是该资产当前或历史版本里出现过的，防止拿任意 sha 读别的资产。
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -78,7 +78,8 @@ export async function storeAssetBytes(ctx: Context, bytes: Uint8Array): Promise<
   const target = join(dir, sha);
   if (!existsSync(target)) {
     await mkdir(dir, { recursive: true, mode: 0o700 });
-    const tmp = `${target}.tmp-${process.pid}-${Date.now()}`;
+    // 临时文件名要带随机串：同一毫秒里并发写同样的内容时，只用 pid + 时间戳会撞名，后一个 rename 报 ENOENT
+    const tmp = `${target}.tmp-${process.pid}-${randomBytes(6).toString("hex")}`;
     await writeFile(tmp, bytes, { mode: 0o600 });
     await rename(tmp, target);
   }

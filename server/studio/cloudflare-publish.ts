@@ -57,20 +57,24 @@ export function assetHashOf(path: string, bytes: Uint8Array): string {
 }
 
 /**
- * 脚本名：a-<工作空间短哈希>-<应用名>，只含小写字母数字连字符，≤ 63。不同工作空间同名应用互不覆盖。
+ * 脚本名：a-<工作空间短哈希>-<作者短哈希>-<应用名>，只含小写字母数字连字符，≤ 63。
+ * 带作者：同空间两个人用同一个应用名各自发布、互不覆盖，也就没有「抢名字」的并发问题。
  * 名字里有 ASCII 以外的字符（中文名很常见）或标点时，可读部分会丢信息，再加名字的短哈希——
- * 否则「周报助手」「记账」都会变成 a-xxxx-app，后发布的被当成前一个应用的新版本（审查 I3）。
+ * 否则「周报助手」「记账」都会变成同一个脚本名，后发布的被当成前一个应用的新版本（审查 I3）。
  */
-export function publishScriptName(workspaceId: string, name: string): string {
+export function publishScriptName(workspaceId: string, ownerId: string, name: string): string {
   const raw = String(name).trim().toLowerCase();
   const slug = raw
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
-    .slice(0, 40);
+    .slice(0, 36);
   const lossless = !!slug && /^[a-z0-9][a-z0-9 _-]*$/.test(raw) && raw.replace(/[ _]+/g, "-").replace(/-+/g, "-") === slug;
   const base = lossless ? slug : `${slug || "app"}-${sha(raw).slice(0, 6)}`.replace(/^-/, "");
-  return `a-${sha(workspaceId).slice(0, 8)}-${base}`.slice(0, 63).replace(/-+$/g, "");
+  return `${scriptPrefixOf(workspaceId)}${sha(ownerId).slice(0, 4)}-${base}`.slice(0, 63).replace(/-+$/g, "");
 }
+
+/** 某个工作空间发布的脚本名前缀（下线时校验脚本属于本空间） */
+export const scriptPrefixOf = (workspaceId: string) => `a-${sha(workspaceId).slice(0, 8)}-`;
 
 export const publishedUrl = (cfg: Pick<PublishConfig, "urlTemplate">, scriptName: string) => cfg.urlTemplate.replaceAll("{name}", scriptName);
 
@@ -215,7 +219,7 @@ export async function unpublishScript(cfg: PublishConfig, scriptName: string): P
 export async function unpublishApp(ctx: Context, assetId: string): Promise<void> {
   const a = (await resource(ctx, assetId, "artifact")) as Resource<AppAssetData>;
   if (a.data.format !== "app") fail(400, "这不是已发布的应用");
-  if (!a.data.scriptName.startsWith(publishScriptName(ctx.workspaceId, "x").slice(0, 11))) fail(400, "这个应用的脚本不属于当前工作空间，拒绝下线");
+  if (!a.data.scriptName.startsWith(scriptPrefixOf(ctx.workspaceId))) fail(400, "这个应用的脚本不属于当前工作空间，拒绝下线");
   // 下线不看工作空间开关：关掉发布后已发布的应用仍要能下线
   const cfg = platformPublishConfig();
   if (!cfg) fail(400, "平台的 Cloudflare 应用发布配置已被移除，无法下线");
@@ -292,7 +296,7 @@ function iconDataOf(m: AppManifest, files: Record<string, Uint8Array>): string |
 
 /**
  * 发布并记成一条 app 资产（同一个脚本名再次发布更新同一条，留版本）。
- * 脚本名按「空间 + 应用名」生成：同空间别人已经用了这个名字时，在上传之前就拒绝（否则别人的线上应用已被覆盖）。
+ * 脚本名按「空间 + 作者 + 应用名」生成（publishScriptName），同名再次发布更新同一个应用。
  * 新发布的应用私有（作者可见），更新时保留分享状态，版本 +1。
  */
 export async function publishFilesAsApp(
@@ -302,11 +306,10 @@ export async function publishFilesAsApp(
   files: Record<string, Uint8Array>,
   meta: { description?: string; agentId?: string; sessionId?: string; sourceAssetId?: string; spa?: boolean; manifest?: AppManifest },
 ): Promise<Resource<AppAssetData>> {
-  const scriptName = publishScriptName(ctx.workspaceId, name);
+  const scriptName = publishScriptName(ctx.workspaceId, ctx.userId, name);
   const existing = (await resources(ctx, "artifact", { includeHidden: true })).find(
     (a) => (a.data as AppAssetData).format === "app" && (a.data as AppAssetData).scriptName === scriptName,
   ) as Resource<AppAssetData> | undefined;
-  if (existing && existing.data.ownerId !== ctx.userId) fail(409, `应用名「${name}」已被同空间的其他成员使用，换个名字`);
   // 沿用旧 manifest（资产库「发布为应用」）且它声明了工具时，从旧构建产物带上 tools.js，不让 manifest 与实现脱节（审查 I3）
   if (!meta.manifest && existing?.data.manifest.tools.length && !files[TOOLS_PATH]) {
     const old = await readAppBundle(ctx, existing.id).catch(() => ({}) as Record<string, Uint8Array>);

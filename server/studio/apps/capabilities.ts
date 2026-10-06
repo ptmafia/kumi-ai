@@ -7,7 +7,7 @@
 import { z } from "zod";
 import { repo } from "../../db/data-source.ts";
 import { Users, Workspaces } from "../../db/entities.ts";
-import { addResource, audit, fail, requireEdit, resource, resources, type Context } from "../../store";
+import { addResource, audit, fail, requireEdit, resource, resources, validateResource, type Context } from "../../store";
 import { readAssetFile, storeAssetBytes } from "../assets";
 import { dataDelete, dataGet, dataList, dataSet, APP_DATA_KEY_MAX } from "./app-data";
 import { effectiveScopes, getInstall, loadApp, type AppInstallState, type AppRef, type LoadedApp } from "./installs";
@@ -41,6 +41,8 @@ export function _resetInvokeRateForTests() {
 function takeRate(key: string) {
   const limit = Math.max(1, Number(process.env.APP_INVOKE_PER_MINUTE) || 120);
   const t = Date.now();
+  // 过期窗口顺手清掉，Map 不随用户与应用数无限增长
+  if (windows.size > 5000) for (const [k, w] of windows) if (w.resetAt <= t) windows.delete(k);
   const w = windows.get(key);
   if (!w || w.resetAt <= t) {
     windows.set(key, { count: 1, resetAt: t + 60_000 });
@@ -72,12 +74,15 @@ export async function invokeCapability(
   // 工具后端（应用令牌）不能调 Agent：否则「Agent → 应用工具 → agents.chat → 同一个 Agent → 工具……」会无限递归
   if (token && cap!.name === "agents.chat") fail(403, "应用的工具里不能调用 Agent（会造成 Agent 与工具互相递归）；在应用页面里可以用 studio.agents.chat");
   if (token?.readOnly && cap!.write) fail(403, "只读工具不能调用有副作用的能力（在 studio-app.json 里把这个工具的 effect 改成 write）");
-  if (!effectiveScopes(app, install).includes(scope) || (token && !token.scopes.includes(scope)))
+  if (!effectiveScopes(app, install).includes(scope) || (token && !token.scopes.includes(scope))) {
+    await audit(ctx, "app.invoke", ref, { capability: name, ok: false, error: "缺权限" });
     fail(403, `应用没有获得「${scopeLabel(scope, app.manifest)}」权限`);
+  }
   takeRate(`${ref}\0${ctx.workspaceId}\0${ctx.userId}`);
   try {
     const value = await cap!.handler({ ctx, app, install, signal }, parsed.data, emit);
-    await audit(ctx, "app.invoke", ref, { capability: name, ok: true });
+    // 只审计有副作用的调用（读调用每分钟可达上百次，记下来只会淹没审计表）；被拒的调用在下面一律记
+    if (cap!.write) await audit(ctx, "app.invoke", ref, { capability: name, ok: true });
     return value;
   } catch (e) {
     await audit(ctx, "app.invoke", ref, { capability: name, ok: false, error: String((e as Error)?.message ?? e).slice(0, 200) });
@@ -182,7 +187,8 @@ registerCapability({
   scope: () => "assets.write",
   schema: z
     .object({
-      name: z.string().trim().min(1).max(120),
+      // 与资产库的 REST 接口同一上限
+      name: z.string().trim().min(1).max(80),
       description: z.string().max(500).optional(),
       html: z.string().min(1).max(1_000_000).optional(),
       file: z.object({ mimeType: z.string().min(1).max(200), base64: z.string().min(1), fileName: z.string().max(200).optional() }).strict().optional(),
@@ -193,12 +199,13 @@ registerCapability({
     requireEdit(ctx);
     const description = a.description ?? `由应用「${app.manifest.name}」保存`;
     if (a.html) {
-      const r = await addResource(ctx, "artifact", a.name, { format: "html", content: a.html, description, agentId: "", sessionId: "" });
+      const data = await validateResource(ctx, "artifact", { format: "html", content: a.html, description, agentId: "", sessionId: "" });
+      const r = await addResource(ctx, "artifact", a.name, data);
       return { id: r.id, name: r.name };
     }
     const bytes = Buffer.from(a.file!.base64, "base64");
     const sha = await storeAssetBytes(ctx, bytes);
-    const r = await addResource(ctx, "artifact", a.name, {
+    const data = await validateResource(ctx, "artifact", {
       format: "file",
       content: "",
       fileName: a.file!.fileName || a.name,
@@ -209,10 +216,11 @@ registerCapability({
       agentId: "",
       sessionId: "",
     });
+    const r = await addResource(ctx, "artifact", a.name, data);
     return { id: r.id, name: r.name };
   },
 });
 
-// agents.chat 依赖运行时（wiring），单独成文件；它只导出能力对象，在这里注册，避免循环导入
+// agents.chat 依赖运行时（wiring），单独成文件，在这里注册（它只引用本文件的类型）
 import { agentsChatCapability } from "./agents-capability";
 registerCapability(agentsChatCapability);

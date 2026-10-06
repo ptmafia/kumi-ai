@@ -100,13 +100,40 @@ test("取消分享后安装者调用被拒（说明原因）；作者照常", as
   assert.equal(await call(a, ref, "data.get", { scope: "user", key: "k" }), null);
 });
 
-test("速率限制 429；每次调用写审计", async () => {
+test("速率限制 429（只读调用不写审计，见下一条）", async () => {
   _resetInvokeRateForTests();
   const ref = await sharedApp("cap-rate", ["data.user"]);
   await apps.install(b, ref, {});
   for (let i = 0; i < 30; i++) await call(b, ref, "data.get", { scope: "user", key: "k" });
   await assert.rejects(call(b, ref, "data.get", { scope: "user", key: "k" }), (e: any) => e.status === 429);
+});
+
+test("并发：同一个 key 同时首写不报 500；同一个人同时安装两次不报 500", async () => {
+  const ref = await sharedApp("cap-concurrent", ["data.user"]);
+  const results = await Promise.allSettled([apps.install(b, ref as any, {}), apps.install(b, ref as any, {})]);
+  assert.deepEqual(results.map((r) => r.status), ["fulfilled", "fulfilled"]);
+  const writes = await Promise.allSettled(Array.from({ length: 8 }, (_, i) => call(b, ref, "data.set", { scope: "user", key: "same", value: i })));
+  assert.ok(writes.every((w) => w.status === "fulfilled"), JSON.stringify(writes.filter((w) => w.status === "rejected")));
+});
+
+test("审计只记有副作用的调用与被拒的调用（只读调用不刷审计表）", async () => {
+  _resetInvokeRateForTests();
+  const ref = await sharedApp("cap-audit", ["data.user"]);
+  await apps.install(b, ref as any, {});
+  for (let i = 0; i < 5; i++) await call(b, ref, "data.get", { scope: "user", key: "k" });
+  await call(b, ref, "data.set", { scope: "user", key: "k", value: 1 });
+  await assert.rejects(call(b, ref, "user.get"));
   const rows = await findRows("audit", { action: "app.invoke", target: ref });
-  assert.ok(rows.length >= 30);
-  assert.deepEqual(JSON.parse(rows[0].detail).capability, "data.get");
+  assert.deepEqual(rows.map((r: any) => JSON.parse(r.detail).capability).sort(), ["data.set", "user.get"]);
+});
+
+test("assets.save 走资产的统一校验：名字长度与正文上限与其他入口一致", async () => {
+  const ref = await sharedApp("cap-save-validate");
+  await apps.install(b, ref as any, {});
+  await assert.rejects(call(b, ref, "assets.save", { name: "x".repeat(121), html: "<p/>" }), (e: any) => e.status === 400);
+});
+
+test("改分享需要编辑权限：作者被降为查看者后不能分享 / 取消分享", async () => {
+  const app = await publishTestApp(b, "demoted-author");
+  await assert.rejects(apps.setVisibility({ ...b, role: "viewer" }, apps.refOf(app.id), "workspace"), (e: any) => e.status === 403 && /查看/.test(e.message));
 });

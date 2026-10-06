@@ -4,9 +4,9 @@
 // 每个人在每个空间里各自安装：菜单固定、已授权的权限、插槽绑定都记在 app_installs，所以每个人的菜单可以不一样。
 // 权限以「安装时授权的 ∩ 当前 manifest 申请的」为准：新版多申请的权限要安装者再确认（再 install 一次）才生效。
 import { In } from "typeorm";
-import { repo } from "../../db/data-source.ts";
+import { isSerializationFailure, isUniqueViolation, repo } from "../../db/data-source.ts";
 import { AppData, AppInstalls, StoreListings, Users, type AppInstallRow } from "../../db/entities.ts";
-import { fail, id, isAppVisible, now, requireAgentScope, resource, resources, sha, updateResource, type Context } from "../../store";
+import { fail, id, isAppVisible, now, requireAgentScope, requireEdit, resource, resources, sha, updateResource, type Context } from "../../store";
 import type { AppManifest } from "./manifest";
 import type { AppAssetData } from "../cloudflare-publish";
 import type { Resource } from "../../../shared/types";
@@ -223,7 +223,8 @@ export async function install(ctx: Context, ref: AppRef, o: { agentBindings?: Re
   if (row) await repo(AppInstalls).update({ id: row.id }, { ...fields, ...(o.pinned !== undefined ? { pinned: o.pinned } : {}) });
   else {
     const last = await repo(AppInstalls).find({ where: { workspaceId: ctx.workspaceId, userId: ctx.userId }, order: { position: "DESC" }, take: 1 });
-    await repo(AppInstalls).insert({
+    try {
+      await repo(AppInstalls).insert({
       id: id("appinst"),
       workspaceId: ctx.workspaceId,
       userId: ctx.userId,
@@ -234,7 +235,12 @@ export async function install(ctx: Context, ref: AppRef, o: { agentBindings?: Re
       revokedScopes: "[]",
       createdAt: t,
       ...fields,
-    });
+      });
+    } catch (e) {
+      // 同时安装两次（例如双击「安装并打开」）：另一个请求先插进去了，按已安装处理
+      if (!isUniqueViolation(e) && !isSerializationFailure(e)) throw e;
+      await repo(AppInstalls).update({ workspaceId: ctx.workspaceId, userId: ctx.userId, appRef: ref }, fields);
+    }
   }
   return stateOf(ctx, app, await installRow(ctx, ref));
 }
@@ -287,6 +293,7 @@ export async function setVisibility(ctx: Context, ref: AppRef, visibility: "priv
   const app = await loadApp(ctx, ref);
   if (app.source !== "workspace") fail(400, "商店应用不能改分享");
   if (app.ownerId !== ctx.userId) fail(403, "只有应用作者可以修改分享");
+  requireEdit(ctx);
   const asset = (await resource(ctx, app.assetId!, "artifact")) as Resource<AppAssetData>;
   const updated = (await updateResource(ctx, asset.id, asset.name, { ...asset.data, visibility })) as Resource<AppAssetData>;
   return fromAsset(ctx, updated);

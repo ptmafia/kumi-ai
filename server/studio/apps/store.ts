@@ -135,6 +135,9 @@ export async function updateListing(ctx: Context, listingId: string): Promise<St
   const cfg = publishCfg();
   const l = await getListing(listingId);
   const { app, files } = await sourceSnapshot(l.sourceWorkspaceId, l.ownerId, l.sourceAppId);
+  // 作者下线或取消分享后不再把它的最新版本推上商店（审查 M5）
+  if (app.data.unpublishedAt) fail(400, "源应用已下线，不能更新上架版本");
+  if (app.data.visibility !== "workspace") fail(400, "源应用已不再分享，不能更新上架版本");
   if (l.status === "listed") await publishStaticSite(cfg, l.scriptName, files, { spa: true });
   await repo(StoreListings).update(
     { id: l.id },

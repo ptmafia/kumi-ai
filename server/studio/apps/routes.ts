@@ -30,7 +30,10 @@ export async function appDetail(ctx: Context, refRaw: string) {
 async function handleStoreApi(req: IncomingMessage, res: ServerResponse, ctx: Context, parts: string[], method: string, h: Helpers): Promise<boolean> {
   if (parts[1] !== "listings") return false;
   if (parts.length === 2 && method === "GET") {
-    h.send(res, await listStore({ includeDelisted: await isPlatformAdmin(ctx.userId) }));
+    const admin = await isPlatformAdmin(ctx.userId);
+    const list = await listStore({ includeDelisted: admin });
+    // 普通用户只拿展示字段：来源空间、上架人、快照哈希属于平台内部信息（审查 M7）
+    h.send(res, admin ? list : list.map(({ id, name, description, manifest, iconData, url, ownerName, sourceVersion, status, listedAt, updatedAt }) => ({ id, name, description, manifest, iconData, url, ownerName, sourceVersion, status, listedAt, updatedAt })));
     return true;
   }
   if (parts.length === 2 && method === "POST") {
@@ -41,7 +44,8 @@ async function handleStoreApi(req: IncomingMessage, res: ServerResponse, ctx: Co
     return true;
   }
   if (parts.length === 4 && method === "POST") {
-    const op = { update: updateListing, delist: delistListing, relist: relistListing }[parts[3] as "update" | "delist" | "relist"];
+    // 用 switch 而不是对象索引：parts[3] 是用户输入，对象索引会查到原型链（constructor 等，审查 M4）
+    const op = parts[3] === "update" ? updateListing : parts[3] === "delist" ? delistListing : parts[3] === "relist" ? relistListing : undefined;
     if (!op) return false;
     h.send(res, await op(ctx, parts[2]));
     return true;

@@ -2199,7 +2199,12 @@ test("应用商店 API（spec 2026-10-06 §7）：只有平台管理员能上架
     assert.equal(inB.source, "store");
     assert.equal((await request(`/apps/${encodeURIComponent(ref)}/install`, "POST", {}, accountB, workspaceB)).status, 200);
     assert.equal((await request(`/apps/${encodeURIComponent(ref)}/invoke`, "POST", { capability: "data.set", args: { scope: "shared", key: "k", value: 1 } }, accountB, workspaceB)).status, 200);
-    assert.equal((await request("/store/listings", "GET", undefined, accountB, workspaceB)).result.some((l: any) => l.id === listed.result.id), true);
+    const forB = (await request("/store/listings", "GET", undefined, accountB, workspaceB)).result.find((l: any) => l.id === listed.result.id);
+    assert.ok(forB);
+    for (const k of ["sourceWorkspaceId", "listedBy", "bundleSha", "sourceAppId"]) assert.equal(forB[k], undefined, `普通用户看不到 ${k}（审查 M7）`);
+    // 审查 M4：动作名查到原型链上的不存在的接口
+    for (const op of ["constructor", "valueOf", "toString"])
+      assert.equal((await request(`/store/listings/${listed.result.id}/${op}`, "POST", {}, accountB, workspaceB)).status, 404, op);
 
     // 下架：普通用户的商店列表里没有了；管理员能看到并重新上架
     assert.equal((await request(`/store/listings/${listed.result.id}/delist`, "POST", {}, accountB, workspaceB)).status, 403);

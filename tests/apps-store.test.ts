@@ -125,3 +125,10 @@ test("带工具的应用上架：商店快照同样带上 tools.js 与包装器�
   await store.relistListing(admin, listing.id);
   assert.equal(platform.fake.scripts.get(listing.scriptName)!.modules["tools.js"], tools, "重新上架从快照恢复，同样带工具");
 });
+
+test("审查 M5：源应用下线或取消分享后，不能再更新上架版本", async () => {
+  const app = await sharedApp("source-gone");
+  const listing = await store.createListing(admin, apps.refOf(app.id));
+  await apps.setVisibility(author, apps.refOf(app.id), "private");
+  await assert.rejects(store.updateListing(admin, listing.id), (e: any) => e.status === 400 && /不再分享/.test(e.message));
+});

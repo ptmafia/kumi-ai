@@ -5,7 +5,7 @@ import { z } from "zod";
 import { audit, fail, parse, resources, type Context } from "../../store";
 import { createListing, delistListing, isPlatformAdmin, listStore, relistListing, updateListing } from "./store";
 import { invokeCapability, isStreamingCapability } from "./capabilities";
-import { catalog, getInstall, install, loadApp, parseAppRef, setVisibility, summaryOf, uninstall, updateInstall } from "./installs";
+import { catalog, getInstall, install, loadApp, parseAppRef, reorderPinned, setVisibility, summaryOf, uninstall, updateInstall } from "./installs";
 import { scopeLabel } from "./manifest";
 import { sseHeartbeatMs } from "../run-follow";
 
@@ -62,6 +62,12 @@ export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, c
   if (parts[0] !== "apps") return false;
   if (parts.length === 1 && method === "GET") {
     h.send(res, await catalog(ctx));
+    return true;
+  }
+  if (parts[1] === "pinned-order" && parts.length === 2 && method === "PUT") {
+    const b = parse(z.object({ refs: z.array(z.string().max(200)).max(500) }).strict(), await h.json(req, 50_000));
+    await reorderPinned(ctx, b.refs);
+    h.send(res, { ok: true });
     return true;
   }
   // 前端用 encodeURIComponent 拼路径，res: 的冒号会被编码成 %3A

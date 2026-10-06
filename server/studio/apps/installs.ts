@@ -6,7 +6,7 @@
 import { In } from "typeorm";
 import { isSerializationFailure, isUniqueViolation, repo } from "../../db/data-source.ts";
 import { AppData, AppInstalls, Resources, StoreListings, Users, type AppInstallRow } from "../../db/entities.ts";
-import { fail, id, isAppVisible, now, requireAgentScope, requireEdit, resource, resources, sha, unpack, updateResource, type Context } from "../../store";
+import { fail, id, isAppVisible, now, requireAgentScope, requireEdit, resource, resources, sha, transaction, unpack, updateResource, type Context } from "../../store";
 import type { AppManifest } from "./manifest";
 import type { AppAssetData } from "../cloudflare-publish";
 import type { Resource } from "../../../shared/types";
@@ -389,6 +389,16 @@ export async function pinnedApps(ctx: Context): Promise<{ ref: AppRef; name: str
     out.push({ ref: app.ref, name: app.name, ...(app.iconData ? { iconUrl: app.iconData } : {}), position: row.position, available: app.available });
   }
   return out;
+}
+
+/** 菜单排序一次提交（事务内）：按给定顺序重排当前用户固定的应用；不在其中的保持在后面 */
+export async function reorderPinned(ctx: Context, refs: string[]): Promise<void> {
+  await transaction(async () => {
+    const rows = await repo(AppInstalls).find({ where: { workspaceId: ctx.workspaceId, userId: ctx.userId, pinned: true }, order: { position: "ASC" } });
+    const known = new Set(rows.map((r) => r.appRef));
+    const ordered = [...refs.filter((r) => known.has(r)), ...rows.map((r) => r.appRef).filter((r) => !refs.includes(r))];
+    for (const [i, ref] of ordered.entries()) await repo(AppInstalls).update({ workspaceId: ctx.workspaceId, userId: ctx.userId, appRef: ref }, { position: i });
+  });
 }
 
 /** 删除应用：清掉所有人的安装与应用数据。 */

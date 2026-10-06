@@ -237,3 +237,27 @@ test("给 Agent 用的工具：列出工具（写入类标「需要你确认」�
   const none = renderToStaticMarkup(h(AppToolAgentsView, { detail: detail(), busy: false, onChange() {} } as any));
   assert.match(none, /没有提供工具/);
 });
+
+test("拖动排序：拖到某一项前面、或拖到末尾（target 为 null）", async () => {
+  const { reorderRefs } = await import("../src/features/apps/model.ts");
+  assert.deepEqual(reorderRefs(["a", "b", "c"], "c", "a"), ["c", "a", "b"]);
+  assert.deepEqual(reorderRefs(["a", "b", "c"], "a", null), ["b", "c", "a"]);
+  assert.deepEqual(reorderRefs(["a", "b", "c"], "b", "b"), ["a", "b", "c"]);
+});
+
+test("资产详情的编辑权限：应用只有作者能改；其他资产按角色", async () => {
+  const { assetEditable } = await import("../src/features/assets/model.ts");
+  const app = { data: { format: "app", ownerId: "u1" } } as any;
+  assert.equal(assetEditable(app, "editor", "u1"), true);
+  assert.equal(assetEditable(app, "owner", "u2"), false);
+  assert.equal(assetEditable({ data: { format: "html" } } as any, "editor", "u2"), true);
+  assert.equal(assetEditable({ data: { format: "html" } } as any, "viewer", "u2"), false);
+});
+
+test("应用发布设置：路径形式下提示所有应用共用一个来源的风险与切换方法", async () => {
+  const { PublishToggle } = await import("../src/features/settings/PublishFields.tsx");
+  const path = renderToStaticMarkup(h(PublishToggle, { available: true, enabled: true, busy: false, onChange() {}, urlTemplate: "https://pi-studio-dispatch.x.workers.dev/{name}/" } as any));
+  assert.match(path, /共用一个来源/);
+  const sub = renderToStaticMarkup(h(PublishToggle, { available: true, enabled: true, busy: false, onChange() {}, urlTemplate: "https://{name}.apps.example.com/" } as any));
+  assert.doesNotMatch(sub, /共用一个来源/);
+});

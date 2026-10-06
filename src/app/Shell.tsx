@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
-import { PanelLeftOpen, SquarePen } from "lucide-react";
+import { Compass, PanelLeftOpen, SquarePen } from "lucide-react";
+import { AppIcon } from "@/features/apps/AppIcon";
 import type { Bootstrap } from "../../shared/types";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -51,6 +52,18 @@ export function Shell({
           </RailButton>
           <RailButton label="新对话" onClick={() => go({ name: "home" })}>
             <SquarePen />
+          </RailButton>
+          {/* 固定的应用：收起时只显示图标（spec 2026-10-06 §6） */}
+          {(data.apps?.pinned ?? []).length > 0 && <span aria-hidden className="my-1 h-px w-6 bg-border-strong" />}
+          {[...(data.apps?.pinned ?? [])]
+            .sort((a, b) => a.position - b.position)
+            .map((p) => (
+              <RailButton key={p.ref} label={p.name} onClick={() => go({ name: "app", ref: p.ref })}>
+                <AppIcon name={p.name} iconUrl={p.iconUrl} className="size-4" />
+              </RailButton>
+            ))}
+          <RailButton label="探索应用" onClick={() => go({ name: "apps", tab: "discover" })}>
+            <Compass />
           </RailButton>
         </aside>
       ) : (

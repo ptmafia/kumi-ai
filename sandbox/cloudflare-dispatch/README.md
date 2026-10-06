@@ -21,3 +21,14 @@ CF_ACCOUNT_ID=... CF_API_TOKEN=... node scripts/cloudflare-publish-setup.mjs \
 
 生效时间（实测，Cloudflare 侧）：首次发布约 1 秒可访问；更新约 1–2 分钟；下线用"墓碑"版本覆盖（所有路径 410），约 1–2 分钟。
 直接删除脚本后旧内容会从边缘缓存继续返回 5 分钟以上，所以 Studio 的下线不删除脚本。
+
+## 应用工具（outbound Worker 与验签）
+
+初始化脚本同时部署 `<dispatch Worker 名>-outbound`（`outbound.js`）。dispatch Worker 的 namespace 绑定配置了它（参数 `allow`）：
+
+- 浏览器访问应用：`allow` 为空，应用代码不能出网。
+- Studio 调用应用工具（`POST /<应用>/__studio/tools/<name>`）：带 `x-studio-sig`（HMAC-SHA256，密钥 `STUDIO_DISPATCH_SECRET` = Studio 的 `CF_DISPATCH_SECRET`）
+  与 `x-studio-allow`（manifest.network + Studio 公网主机）；验签通过才转给应用（带 `x-studio-verified`），白名单作为 `allow` 传给 outbound Worker。
+  签名不对、过期（> 5 分钟）、篡改正文或白名单一律 403。
+
+已在真实账号验证：白名单内主机 200，白名单外 403；多模块脚本（包装器 + tools.js）与 secret_text 绑定可用。

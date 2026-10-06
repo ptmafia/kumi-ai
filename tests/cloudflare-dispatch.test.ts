@@ -67,3 +67,63 @@ test("商店快照的脚本名 s-<12 位 hex> 同样按路径分发（含 Refere
   assert.equal((await worker.fetch(new Request(`${BASE}/assets/x.js`, { headers: { referer: `${BASE}/${STORE}/` } }), env)).status, 200);
   assert.deepEqual(seen, [`${STORE} ${STORE}.apps.internal/`, `${STORE} ${STORE}.apps.internal/assets/x.js`]);
 });
+
+// ---- 应用工具调用（spec 2026-10-06 §8.3）：分发 Worker 验 Studio 的签名，把出网白名单作为 outbound 参数传下去 ----
+const { signToolRequest } = await import("../server/studio/apps/tool-sign.ts");
+const SECRET = "dispatch-secret-for-tests";
+function capturingEnv() {
+  const calls: { name: string; allow: string; verified: string | null; path: string; body: string }[] = [];
+  return {
+    calls,
+    env: {
+      STUDIO_DISPATCH_SECRET: SECRET,
+      DISPATCHER: {
+        get(name: string, _args: unknown, opts: any) {
+          return {
+            fetch: async (req: Request) => {
+              calls.push({ name, allow: opts?.outbound?.allow, verified: req.headers.get("x-studio-verified"), path: new URL(req.url).pathname, body: await req.text() });
+              return new Response("ok");
+            },
+          };
+        },
+      },
+    },
+  };
+}
+const toolReq = (headers: Record<string, string>, body = '{"args":{}}', path = `/${APP}/__studio/tools/make_report`) =>
+  new Request(`${BASE}${path}`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body });
+
+test("工具调用：签名对 → 转给应用，带 x-studio-verified 与 outbound 白名单；正文原样", async () => {
+  const { env, calls } = capturingEnv();
+  const body = '{"args":{"week":"W40"}}';
+  const res = await worker.fetch(toolReq(signToolRequest(SECRET, APP, ["api.example.com"], body), body), env);
+  assert.equal(res.status, 200);
+  assert.deepEqual(calls, [{ name: APP, allow: '["api.example.com"]', verified: "1", path: "/__studio/tools/make_report", body }]);
+});
+
+test("工具调用：没签名、签名错、篡改正文或白名单、过期、换了应用 → 403，不转发", async () => {
+  const { env, calls } = capturingEnv();
+  const body = '{"args":{}}';
+  const good = signToolRequest(SECRET, APP, ["api.example.com"], body);
+  const cases: [string, Request][] = [
+    ["没签名", toolReq({}, body)],
+    ["签名错", toolReq(signToolRequest("wrong", APP, ["api.example.com"], body), body)],
+    ["篡改正文", toolReq(good, '{"args":{"x":1}}')],
+    ["篡改白名单", toolReq({ ...good, "x-studio-allow": '["evil.example"]' }, body)],
+    ["过期", toolReq(signToolRequest(SECRET, APP, [], body, Date.now() - 10 * 60_000), body)],
+    ["换了应用", toolReq(signToolRequest(SECRET, "a-49df791a-other", [], body), body)],
+    ["GET", new Request(`${BASE}/${APP}/__studio/tools/make_report`, { headers: good })],
+  ];
+  for (const [label, req] of cases) assert.equal((await worker.fetch(req, env)).status, 403, label);
+  assert.equal(calls.length, 0);
+  const noSecret = capturingEnv();
+  delete (noSecret.env as any).STUDIO_DISPATCH_SECRET;
+  assert.equal((await worker.fetch(toolReq(good, body), noSecret.env)).status, 403, "分发 Worker 没配密钥时一律拒绝");
+});
+
+test("普通访问：剥掉伪造的 x-studio-verified，出网白名单为空", async () => {
+  const { env, calls } = capturingEnv();
+  await worker.fetch(new Request(`${BASE}/${APP}/index.html`, { headers: { "x-studio-verified": "1" } }), env);
+  assert.equal(calls[0].verified, null);
+  assert.equal(calls[0].allow, "[]");
+});

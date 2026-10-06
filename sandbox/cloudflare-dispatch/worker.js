@@ -10,7 +10,8 @@
  *     （appTargetOf）；前端路由的深链接直接打开时没有 Referer，仍建议 vite build --base ./ 或改用子域名模式。地址模板填
  *     https://<本 Worker>.<子域>.workers.dev/{name}/
  *
- * 绑定：DISPATCHER（dispatch_namespaces）；可选变量 APPS_DOMAIN。
+ * 绑定：DISPATCHER（dispatch_namespaces，outbound → pi-studio-outbound，参数 allow）；STUDIO_DISPATCH_SECRET（secret，应用工具调用验签）；
+ * 可选变量 APPS_DOMAIN。普通访问的出网白名单为空，工具调用的白名单来自 Studio 签名的 x-studio-allow。
  */
 /** Studio 发布的脚本名：a-<工作空间短哈希>-<应用名>（publishScriptName），以及应用商店快照 s-<12 位 hex>（server/studio/apps/store.ts） */
 const APP_NAME = /^(?:a-[0-9a-f]{8}(?:-[a-z0-9-]{0,52})?|s-[0-9a-f]{12})$/;
@@ -34,6 +35,32 @@ export function appTargetOf(url, referer) {
   return r && APP_NAME.test(r[1]) ? { name: r[1], path: url.pathname } : undefined;
 }
 
+const enc = new TextEncoder();
+const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+const SIG_WINDOW_MS = 5 * 60_000;
+
+/**
+ * 应用工具调用的签名（spec 2026-10-06 §8.3）：x-studio-sig: t=<毫秒>,v=<HMAC-SHA256(STUDIO_DISPATCH_SECRET, t.脚本名.白名单.sha256(body))>，
+ * x-studio-allow: 出网白名单 JSON。与 server/studio/apps/tool-sign.ts 一致。返回白名单；不通过返回 null。
+ */
+async function verifyToolCall(request, env, name, body) {
+  const secret = env.STUDIO_DISPATCH_SECRET;
+  const m = /^t=(\d+),v=([0-9a-f]{64})$/.exec(request.headers.get("x-studio-sig") || "");
+  const allow = request.headers.get("x-studio-allow") || "";
+  if (!secret || !m || request.method !== "POST") return null;
+  if (Math.abs(Date.now() - Number(m[1])) > SIG_WINDOW_MS) return null;
+  try {
+    if (!Array.isArray(JSON.parse(allow))) return null;
+  } catch {
+    return null;
+  }
+  const bodyHash = hex(await crypto.subtle.digest("SHA-256", enc.encode(body)));
+  const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+  const sig = new Uint8Array(m[2].match(/../g).map((h) => parseInt(h, 16)));
+  const ok = await crypto.subtle.verify("HMAC", key, sig, enc.encode(`${m[1]}.${name}.${allow}.${bodyHash}`));
+  return ok ? allow : null;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -52,8 +79,26 @@ export default {
     // 转发给应用时换成每个应用独立的内部主机名：边缘缓存按 URL 建键，路径模式下若都用本 Worker 的主机名，
     // 不同应用的 "/" 会共用缓存（实测串内容、更新与下线迟迟不生效）。子域名模式本来就各自独立，也统一换掉。
     const inner = new URL(url.pathname + url.search, `https://${name}.apps.internal`);
+    const headers = new Headers(request.headers);
+    headers.delete("x-studio-verified");
+    let allow = "[]";
+    let body;
+    if (url.pathname.startsWith("/__studio/")) {
+      // 工具调用：只认 Studio 签过名的；白名单作为 outbound 参数，工具代码只能访问这些主机
+      body = await request.text();
+      const verified = await verifyToolCall(request, env, name, body);
+      if (verified === null) return new Response("forbidden", { status: 403 });
+      allow = verified;
+      headers.set("x-studio-verified", "1");
+    }
+    const forward = new Request(inner.toString(), {
+      method: request.method,
+      headers,
+      ...(body !== undefined ? { body } : request.method === "GET" || request.method === "HEAD" ? {} : { body: request.body, duplex: "half" }),
+      redirect: "manual",
+    });
     try {
-      return await env.DISPATCHER.get(name).fetch(new Request(inner.toString(), request));
+      return await env.DISPATCHER.get(name, {}, { outbound: { allow } }).fetch(forward);
     } catch (e) {
       if (String(e && e.message).includes("Worker not found")) return new Response("应用不存在或已下线", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
       throw e;

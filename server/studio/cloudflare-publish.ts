@@ -20,6 +20,7 @@ import { platformPublishConfig } from "./cloudflare-platform";
 import { posix } from "node:path";
 import type { ExecutionEnv } from "@earendil-works/pi-agent-core";
 import { defaultManifest, parseManifest, type AppManifest } from "./apps/manifest";
+import { TOOL_WRAPPER_SOURCE } from "./apps/tool-wrapper";
 import { autoInstallForCreator, refOf } from "./apps/installs";
 import type { ArtifactConfig, Resource } from "../../shared/types";
 
@@ -121,14 +122,19 @@ async function cfCall<T>(path: string, init: { method: string; token: string; bo
   return json.result as T;
 }
 
-/** 把一组静态文件（路径以 / 开头）发布成 dispatch namespace 里的一个 Worker。 */
+/** 应用工具的实现（项目里的 tools.js）在构建产物里的位置 */
+export const TOOLS_PATH = "/.studio/tools.js";
+
+/** 把一组静态文件（路径以 / 开头）发布成 dispatch namespace 里的一个 Worker；带 /.studio/tools.js 时一并上传工具后端。 */
 export async function publishStaticSite(
   cfg: PublishConfig,
   scriptName: string,
   files: Record<string, Uint8Array>,
   o: { spa?: boolean },
 ): Promise<{ url: string; scriptName: string; fileCount: number }> {
-  const paths = Object.keys(files);
+  // /.studio/ 下是给 Studio 用的文件（应用的 tools.js），不作为静态资源对外暴露
+  const toolsSource = files[TOOLS_PATH] ? Buffer.from(files[TOOLS_PATH]).toString("utf8") : undefined;
+  const paths = Object.keys(files).filter((p) => !p.startsWith("/.studio/"));
   if (!paths.includes("/index.html")) fail(400, "要发布的目录根部需要有 index.html（静态站点或构建产物）");
   if (paths.length > PUBLISH_MAX_FILES) fail(400, `文件超过 ${PUBLISH_MAX_FILES} 个`);
   const total = paths.reduce((n, p) => n + files[p].byteLength, 0);
@@ -174,10 +180,12 @@ export async function publishStaticSite(
     },
     tags: ["pi-agent-studio"],
   };
-  const worker = "export default { async fetch(request, env) { return env.ASSETS.fetch(request); } };\n";
+  // 带工具的应用：Studio 的包装器做 worker.js，应用的 tools.js 作为第二个模块（spec 2026-10-06 §8.2）
+  const worker = toolsSource ? TOOL_WRAPPER_SOURCE : "export default { async fetch(request, env) { return env.ASSETS.fetch(request); } };\n";
   const { body, contentType } = multipart([
     { name: "metadata", type: "application/json", data: JSON.stringify(metadata) },
     { name: "worker.js", filename: "worker.js", type: "application/javascript+module", data: worker },
+    ...(toolsSource ? [{ name: "tools.js", filename: "tools.js", type: "application/javascript+module", data: toolsSource }] : []),
   ]);
   await cfCall(scriptPath, { method: "PUT", token: cfg.apiToken, body, contentType });
   return { url: publishedUrl(cfg, scriptName), scriptName, fileCount: paths.length };
@@ -363,8 +371,15 @@ export async function publishAsset(ctx: Context, assetId: string, o: { name?: st
   return app;
 }
 
-/** 沙箱里项目的 studio-app.json：先找发布目录，再找上一级、上两级（Vite 的 dist 在项目根目录下）。没有返回 undefined；不合法抛 400。 */
-export async function readSandboxManifest(env: ExecutionEnv, dir: string, context: import("@earendil-works/pi-agent-core").Context): Promise<AppManifest | undefined> {
+/**
+ * 沙箱里项目的 studio-app.json：先找发布目录，再找上一级、上两级（Vite 的 dist 在项目根目录下）。没有返回 undefined；不合法抛 400。
+ * 声明了工具时，同目录必须有 tools.js（应用工具后端，spec 2026-10-06 §8.2）。
+ */
+export async function readSandboxManifest(
+  env: ExecutionEnv,
+  dir: string,
+  context: import("@earendil-works/pi-agent-core").Context,
+): Promise<{ manifest: AppManifest; tools?: string } | undefined> {
   let d = dir.replace(/\/+$/, "") || "/";
   for (let i = 0; i < 3; i++) {
     const r = await env.readTextFile(posix.join(d, "studio-app.json"), context);
@@ -375,7 +390,11 @@ export async function readSandboxManifest(env: ExecutionEnv, dir: string, contex
       } catch {
         fail(400, `studio-app.json 不是合法的 JSON（${posix.join(d, "studio-app.json")}）`);
       }
-      return parseManifest(raw);
+      const manifest = parseManifest(raw);
+      if (!manifest.tools.length) return { manifest };
+      const t = await env.readTextFile(posix.join(d, "tools.js"), context);
+      if (!t.ok) fail(400, `studio-app.json 声明了工具，但 ${posix.join(d, "tools.js")} 不存在：工具实现要写在 studio-app.json 旁的 tools.js 里`);
+      return { manifest, tools: t.value };
     }
     const up = posix.dirname(d);
     if (up === d) break;

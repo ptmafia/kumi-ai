@@ -49,7 +49,7 @@ import {
 } from "../store";
 import { saveSkillFiles, skillFile } from "../skills";
 import { readSandboxDirFiles, readSandboxPath, storeAssetBytes } from "./assets";
-import { publishFilesAsApp, publishSettingsFor, readSandboxManifest } from "./cloudflare-publish";
+import { publishFilesAsApp, publishSettingsFor, readSandboxManifest, TOOLS_PATH } from "./cloudflare-publish";
 import { autoInstallForCreator, refOf } from "./apps/installs";
 import { waitForHttp } from "./preview";
 import { builtinSkillAllowed, builtinSkillsFor } from "./builtin-skills";
@@ -1796,10 +1796,12 @@ export async function compileTools(
         const cfg = await publishSettingsFor(toolContext.ctx);
         if (!cfg) fail(400, "应用发布配置已被移除");
         // 应用即扩展：项目里的 studio-app.json（发布目录或其上两级）是应用的 manifest；没有就是纯展示应用
-        const manifest = await readSandboxManifest(toolContext.env, params.path, context);
+        const found = await readSandboxManifest(toolContext.env, params.path, context);
+        const manifest = found?.manifest;
         // 插槽绑定在发布前校验：Agent id 不存在时不能先把线上应用改了再报错
         for (const agentId of Object.values(params.agents ?? {})) await resource(toolContext.ctx, agentId, "agent");
         const files = await readSandboxDirFiles(toolContext.env, params.path, context);
+        if (found?.tools !== undefined) files[TOOLS_PATH] = Buffer.from(found.tools, "utf8");
         const app = await publishFilesAsApp(toolContext.ctx, cfg!, params.name, files, {
           description: params.description,
           agentId: toolContext.agentId,

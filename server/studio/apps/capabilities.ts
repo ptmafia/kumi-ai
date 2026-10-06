@@ -1,0 +1,203 @@
+// 能力清单（spec 2026-10-06 §4.2）：应用能以当前用户身份调用的 Studio 能力，统一在这里注册与检查。
+//
+// 每项能力 = 名字 + 需要的权限（可依参数而定，例如 agents.chat:<插槽>、data.user / data.shared）+ 参数校验 + 处理函数。
+// 调用管线：未知能力 400 → 应用可用（未下线 / 未取消分享）→ 已安装 → 权限已授权（授权 ∩ 当前 manifest）→ 速率 →
+// 以当前用户的 Context 执行（应用权限 ⊆ 用户本人权限）→ 审计 app.invoke。
+// 以后开放新能力只需 registerCapability；前端 SDK 的 studio.invoke(name, args) 与工具后端（阶段 3）共用这条管线。
+import { z } from "zod";
+import { repo } from "../../db/data-source.ts";
+import { Users, Workspaces } from "../../db/entities.ts";
+import { addResource, audit, fail, requireEdit, resource, resources, type Context } from "../../store";
+import { readAssetFile, storeAssetBytes } from "../assets";
+import { dataDelete, dataGet, dataList, dataSet, APP_DATA_KEY_MAX } from "./app-data";
+import { effectiveScopes, getInstall, loadApp, type AppInstallState, type AppRef, type LoadedApp } from "./installs";
+import { scopeLabel } from "./manifest";
+import type { ArtifactConfig, Resource } from "../../../shared/types";
+
+export type InvokeContext = { ctx: Context; app: LoadedApp; install: AppInstallState; signal?: AbortSignal };
+export type Capability<A = any> = {
+  name: string;
+  scope(args: A, app: LoadedApp): string;
+  schema: z.ZodType<A>;
+  /** 流式能力：处理函数用 emit 推送片段，HTTP 层用 SSE */
+  stream?: boolean;
+  handler(c: InvokeContext, args: A, emit: (chunk: unknown) => void): Promise<unknown>;
+};
+
+const registry = new Map<string, Capability>();
+export function registerCapability<A>(c: Capability<A>): void {
+  registry.set(c.name, c as Capability);
+}
+export const capabilityNames = () => [...registry.keys()];
+export const isStreamingCapability = (name: string) => !!registry.get(name)?.stream;
+
+// ---- 速率：每应用每用户每分钟 APP_INVOKE_PER_MINUTE 次（默认 120），进程内计数 ----
+const windows = new Map<string, { count: number; resetAt: number }>();
+export function _resetInvokeRateForTests() {
+  windows.clear();
+}
+function takeRate(key: string) {
+  const limit = Math.max(1, Number(process.env.APP_INVOKE_PER_MINUTE) || 120);
+  const t = Date.now();
+  const w = windows.get(key);
+  if (!w || w.resetAt <= t) {
+    windows.set(key, { count: 1, resetAt: t + 60_000 });
+    return;
+  }
+  if (w.count >= limit) fail(429, `应用调用太频繁（每分钟最多 ${limit} 次），请稍后再试`);
+  w.count++;
+}
+
+export async function invokeCapability(
+  ctx: Context,
+  ref: AppRef,
+  name: string,
+  rawArgs: unknown,
+  emit: (chunk: unknown) => void,
+  signal?: AbortSignal,
+): Promise<unknown> {
+  const cap = registry.get(name);
+  if (!cap) fail(400, `未知能力 ${name}`);
+  const app = await loadApp(ctx, ref);
+  if (!app.available) fail(403, app.unavailableReason!);
+  const install = await getInstall(ctx, ref);
+  if (!install.installed) fail(403, "还没有安装这个应用");
+  const parsed = cap!.schema.safeParse(rawArgs ?? {});
+  if (!parsed.success) fail(400, `参数不合法：${parsed.error.issues.map((i) => `${i.path.join(".") || "args"} ${i.message}`).join("；")}`);
+  const scope = cap!.scope(parsed.data, app);
+  if (!effectiveScopes(app, install).includes(scope)) fail(403, `应用没有获得「${scopeLabel(scope, app.manifest)}」权限`);
+  takeRate(`${ref}\0${ctx.workspaceId}\0${ctx.userId}`);
+  try {
+    const value = await cap!.handler({ ctx, app, install, signal }, parsed.data, emit);
+    await audit(ctx, "app.invoke", ref, { capability: name, ok: true });
+    return value;
+  } catch (e) {
+    await audit(ctx, "app.invoke", ref, { capability: name, ok: false, error: String((e as Error)?.message ?? e).slice(0, 200) });
+    throw e;
+  }
+}
+
+// ---- v1 能力 ----
+
+registerCapability({
+  name: "user.get",
+  scope: () => "user.read",
+  schema: z.object({}).strict(),
+  async handler({ ctx }) {
+    const u = await repo(Users).findOne({ where: { id: ctx.userId }, select: { id: true, name: true } });
+    const w = await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, name: true } });
+    return { user: { id: ctx.userId, name: u?.name ?? "" }, workspace: { id: ctx.workspaceId, name: w?.name ?? "" }, role: ctx.role };
+  },
+});
+
+const dataScope = z.enum(["user", "shared"]);
+const dataKey = z.string().min(1).max(APP_DATA_KEY_MAX);
+const whereOf = (c: InvokeContext, scope: "user" | "shared") => ({ appRef: c.app.ref, workspaceId: c.ctx.workspaceId, userId: scope === "user" ? c.ctx.userId : "" });
+const dataPerm = <T extends { scope: "user" | "shared" }>(a: T) => (a.scope === "user" ? "data.user" : "data.shared");
+
+registerCapability({
+  name: "data.get",
+  scope: dataPerm,
+  schema: z.object({ scope: dataScope, key: dataKey }).strict(),
+  handler: async (c, a) => dataGet(whereOf(c, a.scope), a.key),
+});
+registerCapability({
+  name: "data.set",
+  scope: dataPerm,
+  schema: z.object({ scope: dataScope, key: dataKey, value: z.unknown() }).strict(),
+  async handler(c, a) {
+    // 共享数据影响空间里所有人，查看者只能写自己的那份
+    if (a.scope === "shared") requireEdit(c.ctx);
+    await dataSet(whereOf(c, a.scope), a.key, a.value);
+    return null;
+  },
+});
+registerCapability({
+  name: "data.list",
+  scope: dataPerm,
+  schema: z.object({ scope: dataScope, prefix: z.string().max(APP_DATA_KEY_MAX).optional() }).strict(),
+  handler: async (c, a) => dataList(whereOf(c, a.scope), a.prefix ?? ""),
+});
+registerCapability({
+  name: "data.delete",
+  scope: dataPerm,
+  schema: z.object({ scope: dataScope, key: dataKey }).strict(),
+  async handler(c, a) {
+    if (a.scope === "shared") requireEdit(c.ctx);
+    await dataDelete(whereOf(c, a.scope), a.key);
+    return null;
+  },
+});
+
+const READ_MAX = 10 * 1024 * 1024;
+
+registerCapability({
+  name: "assets.list",
+  scope: () => "assets.read",
+  schema: z.object({}).strict(),
+  async handler({ ctx }) {
+    return (await resources(ctx, "artifact")).map((r) => {
+      const d = r.data as ArtifactConfig;
+      return {
+        id: r.id,
+        name: r.name,
+        format: d.format,
+        ...(d.mimeType ? { mimeType: d.mimeType } : {}),
+        ...(d.size !== undefined ? { size: d.size } : {}),
+        ...(d.format === "app" ? { url: d.url } : {}),
+        updatedAt: r.updatedAt,
+      };
+    });
+  },
+});
+
+registerCapability({
+  name: "assets.read",
+  scope: () => "assets.read",
+  schema: z.object({ id: z.string().min(1).max(100) }).strict(),
+  async handler({ ctx }, a) {
+    const r = (await resource(ctx, a.id, "artifact")) as Resource<ArtifactConfig>;
+    const d = r.data;
+    if (d.format === "html") return { id: r.id, name: r.name, format: "html", content: d.content };
+    if (d.format === "app") return { id: r.id, name: r.name, format: "app", url: d.url };
+    if ((d.size ?? 0) > READ_MAX) fail(413, "文件超过 10 MB，应用里不能直接读取");
+    const f = await readAssetFile(ctx, r.id);
+    return { id: r.id, name: r.name, format: "file", fileName: f.fileName, mimeType: f.mimeType, base64: f.bytes.toString("base64") };
+  },
+});
+
+registerCapability({
+  name: "assets.save",
+  scope: () => "assets.write",
+  schema: z
+    .object({
+      name: z.string().trim().min(1).max(120),
+      description: z.string().max(500).optional(),
+      html: z.string().min(1).max(1_000_000).optional(),
+      file: z.object({ mimeType: z.string().min(1).max(200), base64: z.string().min(1), fileName: z.string().max(200).optional() }).strict().optional(),
+    })
+    .strict()
+    .refine((v) => !!v.html !== !!v.file, { message: "html 与 file 二选一" }),
+  async handler({ ctx, app }, a) {
+    requireEdit(ctx);
+    const description = a.description ?? `由应用「${app.manifest.name}」保存`;
+    if (a.html) {
+      const r = await addResource(ctx, "artifact", a.name, { format: "html", content: a.html, description, agentId: "", sessionId: "" });
+      return { id: r.id, name: r.name };
+    }
+    const bytes = Buffer.from(a.file!.base64, "base64");
+    const sha = await storeAssetBytes(ctx, bytes);
+    const r = await addResource(ctx, "artifact", a.name, {
+      format: "file",
+      content: "",
+      fileName: a.file!.fileName || a.name,
+      mimeType: a.file!.mimeType,
+      size: bytes.byteLength,
+      sha,
+      description,
+      agentId: "",
+      sessionId: "",
+    });
+    return { id: r.id, name: r.name };
+  },
+});

@@ -50,7 +50,8 @@ import {
 import { saveSkillFiles, skillFile } from "../skills";
 import { readSandboxDirFiles, readSandboxPath, storeAssetBytes } from "./assets";
 import { publishFilesAsApp, publishSettingsFor, readSandboxManifest, TOOLS_PATH } from "./cloudflare-publish";
-import { autoInstallForCreator, refOf } from "./apps/installs";
+import { appsWithToolsFor, autoInstallForCreator, refOf } from "./apps/installs";
+import { appToolName, callAppTool } from "./apps/app-tools";
 import { waitForHttp } from "./preview";
 import { builtinSkillAllowed, builtinSkillsFor } from "./builtin-skills";
 import { safeFetch, safeHeaders, readLimited } from "../network";
@@ -1885,6 +1886,37 @@ export async function compileTools(
       },
     };
     tools.push(saveAsset);
+  }
+
+  // 应用工具（spec 2026-10-06 §8）：本次运行的用户给这个 Agent 开了工具的应用。API Key 触发的运行没有用户安装记录，不带。
+  if (!tc.ctx.apiKeyId) {
+    for (const { app, install } of await appsWithToolsFor(tc.ctx, tc.agentId)) {
+      for (const spec of app.manifest.tools) {
+        const name = appToolName(app, spec.name);
+        if (tools.some((t) => t.name === name)) continue;
+        tc.labels.set(name, `${app.name} · ${spec.description}`);
+        tc.approvalPolicy.set(name, () => spec.effect === "write" || spec.approval === true);
+        markIdempotent(tc, name, false);
+        tools.push({
+          name,
+          label: `${app.name} · ${spec.name}`,
+          description: `【应用「${app.name}」的工具】${spec.description}`,
+          parameters: Type.Unsafe(spec.parameters),
+          executionMode: "sequential",
+          async execute(_toolCallId, params, _onUpdate, toolContext: StudioToolContext, _invocation, context) {
+            await check(toolContext, context);
+            // 执行时重新读：期间应用被下线 / 取消分享、或用户关掉了这个 Agent 的工具，都不再执行
+            const current = (await appsWithToolsFor(toolContext.ctx, toolContext.agentId)).find((x) => x.app.ref === app.ref);
+            if (!current || !current.app.manifest.tools.some((t) => t.name === spec.name)) fail(403, "应用工具已不可用或已被关闭");
+            try {
+              return textResult(await callAppTool(toolContext.ctx, current!.app, current!.install, spec.name, params, context.abortSignal));
+            } catch (e) {
+              return { content: [{ type: "text", text: (e as Error).message }], details: {}, isError: true } as AgentToolResult<Record<string, never>>;
+            }
+          },
+        });
+      }
+    }
   }
 
   return tools;

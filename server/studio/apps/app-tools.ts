@@ -1,0 +1,59 @@
+// 应用工具（spec 2026-10-06 §8.3）：Studio 侧的调用。签发应用令牌（工具回调 Studio 用）、签名请求、经分发 Worker 调到
+// 用户 Worker 里的 tools.js；结果交给 Agent。工具编译在 server/studio/tools.ts 的 compileTools 末尾。
+import { fail, sha, type Context } from "../../store";
+import { effectiveScopes, type AppInstallState, type LoadedApp } from "./installs";
+import { issueAppToken } from "./tokens";
+import { signToolRequest } from "./tool-sign";
+
+export const APP_TOOL_TIMEOUT_MS = Math.max(1000, Number(process.env.APP_TOOL_TIMEOUT_MS) || 30_000);
+const RESULT_MAX = 256 * 1024;
+
+/** harness 工具名：app_<应用名可读部分>_<4 位哈希>__<工具名>，≤ 64，只含字母数字下划线 */
+export function appToolName(app: Pick<LoadedApp, "ref" | "name">, tool: string): string {
+  const slug = app.name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 16);
+  const head = `app_${slug ? `${slug}_` : ""}${sha(app.ref).slice(0, 4)}__`;
+  return (head + tool).slice(0, 64);
+}
+
+/** 出网白名单：manifest.network + Studio 公网主机（工具要回调 Studio） */
+function allowListOf(app: LoadedApp): string[] {
+  const hosts = new Set(app.manifest.network);
+  const pub = process.env.STUDIO_PUBLIC_URL;
+  if (pub) {
+    try {
+      hosts.add(new URL(pub).hostname.toLowerCase());
+    } catch {
+      /* 地址不合法就不加 */
+    }
+  }
+  return [...hosts];
+}
+
+export async function callAppTool(ctx: Context, app: LoadedApp, install: AppInstallState, tool: string, args: unknown, signal?: AbortSignal): Promise<unknown> {
+  const secret = process.env.CF_DISPATCH_SECRET;
+  if (!secret) fail(400, "平台没有配置 CF_DISPATCH_SECRET（应用工具调用的验签密钥），应用工具不可用");
+  const pub = process.env.STUDIO_PUBLIC_URL;
+  const token = pub ? await issueAppToken(ctx, app.ref, effectiveScopes(app, install), APP_TOOL_TIMEOUT_MS + 30_000) : undefined;
+  const body = JSON.stringify({ args: args ?? {}, studio: pub && token ? { url: pub, token, ref: app.ref } : null });
+  const headers = { "content-type": "application/json", ...signToolRequest(secret!, app.scriptName, allowListOf(app), body) };
+  const timeout = AbortSignal.timeout(APP_TOOL_TIMEOUT_MS);
+  let r: Response;
+  try {
+    r = await fetch(new URL(`__studio/tools/${tool}`, app.url), { method: "POST", headers, body, signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+  } catch (e) {
+    if (timeout.aborted) fail(504, `应用工具超过 ${Math.round(APP_TOOL_TIMEOUT_MS / 1000)} 秒没有返回`);
+    fail(502, `调用应用工具失败：${(e as Error).message}`);
+  }
+  const text = await r!.text();
+  let out: { ok?: boolean; result?: unknown; error?: string };
+  try {
+    out = JSON.parse(text);
+  } catch {
+    fail(502, `应用工具返回了无法识别的内容（HTTP ${r!.status}）`);
+  }
+  if (!out!.ok) fail(r!.status >= 400 && r!.status < 500 && r!.status !== 404 ? r!.status : 502, out!.error || `应用工具调用失败（HTTP ${r!.status}）`);
+  const result = out!.result;
+  const serialized = JSON.stringify(result ?? null);
+  if (Buffer.byteLength(serialized) > RESULT_MAX) return { truncated: true, note: "结果超过 256 KB，已截断", preview: serialized.slice(0, 64 * 1024) };
+  return result;
+}

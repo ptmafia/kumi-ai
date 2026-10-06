@@ -286,6 +286,8 @@ export type AppInstallState = {
   revokedScopes: string[];
   agentBindings: Record<string, string>;
   unboundSlots: string[];
+  /** 可以调用这个应用的工具的 Agent */
+  toolAgents: string[];
 };
 export type AppDetail = AppSummary & {
   manifest: AppManifest;

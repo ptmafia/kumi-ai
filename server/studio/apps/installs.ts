@@ -37,6 +37,8 @@ export type LoadedApp = {
   description: string;
   manifest: AppManifest;
   url: string;
+  /** Workers for Platforms 里的脚本名（工具调用签名要用） */
+  scriptName: string;
   version: number;
   ownerId: string;
   ownerName?: string;
@@ -58,6 +60,8 @@ export type AppInstallState = {
   revokedScopes: string[];
   agentBindings: Record<string, string>;
   unboundSlots: string[];
+  /** 可以调用这个应用的工具的 Agent（spec 2026-10-06 §8.5） */
+  toolAgents: string[];
 };
 
 export type AppSummary = {
@@ -99,6 +103,7 @@ function fromAsset(ctx: Context, asset: Resource<AppAssetData>): LoadedApp {
     description: d.manifest.description || d.description,
     manifest: d.manifest,
     url: d.url,
+    scriptName: d.scriptName,
     version: d.version,
     ownerId: d.ownerId,
     visibility: d.visibility,
@@ -118,6 +123,7 @@ function fromListing(l: import("../../db/entities.ts").StoreListingRow): LoadedA
     description: l.description,
     manifest: JSON.parse(l.manifest) as AppManifest,
     url: l.url,
+    scriptName: l.scriptName,
     version: l.sourceVersion,
     ownerId: l.ownerId,
     ownerName: l.ownerName,
@@ -164,6 +170,7 @@ async function stateOf(ctx: Context, app: LoadedApp, row: AppInstallRow | null):
     revokedScopes: revoked.filter((s) => app.manifest.permissions.includes(s)),
     agentBindings: liveBindings,
     unboundSlots: Object.keys(app.manifest.agents).filter((slot) => !liveBindings[slot]),
+    toolAgents: (row ? json<string[]>(row.toolAgents, []) : []).filter((id) => agentIds.has(id)),
   };
 }
 
@@ -228,7 +235,11 @@ export async function uninstall(ctx: Context, ref: AppRef): Promise<void> {
 }
 
 /** 固定 / 排序 / 撤销权限 / 恢复撤销过的权限 */
-export async function updateInstall(ctx: Context, ref: AppRef, o: { pinned?: boolean; position?: number; revoke?: string[]; grant?: string[] }): Promise<AppInstallState> {
+export async function updateInstall(
+  ctx: Context,
+  ref: AppRef,
+  o: { pinned?: boolean; position?: number; revoke?: string[]; grant?: string[]; toolAgents?: string[] },
+): Promise<AppInstallState> {
   const app = await loadApp(ctx, ref);
   const row = await installRow(ctx, ref);
   if (!row) fail(404, "还没有安装这个应用");
@@ -238,11 +249,13 @@ export async function updateInstall(ctx: Context, ref: AppRef, o: { pinned?: boo
   const revoked = new Set(json<string[]>(row!.revokedScopes, []));
   for (const s of revoke) (granted.delete(s), revoked.add(s));
   for (const s of grant) (granted.add(s), revoked.delete(s));
+  for (const agentId of o.toolAgents ?? []) await resource(ctx, agentId, "agent");
   await repo(AppInstalls).update(
     { id: row!.id },
     {
       grantedScopes: JSON.stringify([...granted]),
       revokedScopes: JSON.stringify([...revoked]),
+      ...(o.toolAgents !== undefined ? { toolAgents: JSON.stringify([...new Set(o.toolAgents)]) } : {}),
       ...(o.pinned !== undefined ? { pinned: o.pinned } : {}),
       ...(o.position !== undefined ? { position: Math.max(0, Math.floor(o.position)) } : {}),
       updatedAt: now(),
@@ -326,3 +339,20 @@ export async function removeAppEverywhere(workspaceId: string, ref: AppRef): Pro
   await repo(AppData).delete({ workspaceId, appRef: ref });
 }
 
+/** 本次运行的用户在本空间里给这个 Agent 开了工具的应用（可用的才算）。 */
+export async function appsWithToolsFor(ctx: Context, agentId: string): Promise<{ app: LoadedApp; install: AppInstallState }[]> {
+  const rows = await repo(AppInstalls).find({ where: { workspaceId: ctx.workspaceId, userId: ctx.userId } });
+  const out: { app: LoadedApp; install: AppInstallState }[] = [];
+  for (const row of rows) {
+    if (!json<string[]>(row.toolAgents, []).includes(agentId)) continue;
+    let app: LoadedApp;
+    try {
+      app = await loadApp(ctx, row.appRef as AppRef);
+    } catch {
+      continue;
+    }
+    if (!app.available || !app.manifest.tools.length) continue;
+    out.push({ app, install: await stateOf(ctx, app, row) });
+  }
+  return out;
+}

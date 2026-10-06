@@ -13,7 +13,9 @@ const env = (k: string) => String(process.env[k] ?? "").trim();
 /** 平台的应用发布配置；没配齐返回 undefined。 */
 export function platformPublishConfig(): PublishConfig | undefined {
   const accountId = env("CF_ACCOUNT_ID"), apiToken = env("CF_API_TOKEN"), namespace = env("CF_PUBLISH_NAMESPACE"), urlTemplate = env("CF_PUBLISH_URL_TEMPLATE");
-  if (!accountId || !apiToken || !namespace || !/^https:\/\/\S+$/.test(urlTemplate) || !urlTemplate.includes("{name}")) return undefined;
+  // 只认 https；本机地址（127.0.0.1 / localhost）允许 http，给本地联调与测试用
+  const okScheme = /^https:\/\/\S+$/.test(urlTemplate) || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(urlTemplate);
+  if (!accountId || !apiToken || !namespace || !okScheme || !urlTemplate.includes("{name}")) return undefined;
   return { accountId, namespace, apiToken, urlTemplate };
 }
 

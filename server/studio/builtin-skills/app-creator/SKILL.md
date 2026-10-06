@@ -57,7 +57,45 @@ Pi Studio 里「一切扩展都是应用」。应用是一套静态前端（HTML
 | `assets.write` | `studio.assets.save({...})` | 把结果存成新资产 |
 | `agents.chat:<插槽>` | `studio.agents.chat(插槽, 输入, {onDelta})` | 以使用者身份让绑定的 Agent 干活，流式返回 |
 
-- `tools`、`network`、`backend` 暂时留空 / null（应用工具与后端在后续版本开放）。
+- `tools` / `network`：应用提供给 Agent 调用的工具与工具代码的出网白名单，见下一节；不需要就留空。`backend` 暂时为 null。
+
+## 应用工具（让 Agent 也能用你的应用）
+
+应用可以声明工具：用户装好应用后，在「权限 → 给 Agent 用的工具」里勾选 Agent，那个 Agent 在任何对话里都能调用它们。
+工具代码跑在 Cloudflare 上（不在用户浏览器里），只接受 Studio 的签名调用。
+
+1. 在 `studio-app.json` 里声明：
+
+```json
+"tools": [
+  { "name": "save_report", "description": "把一份周报存进应用", "parameters": { "type": "object", "properties": { "week": { "type": "string" }, "text": { "type": "string" } }, "required": ["week", "text"] }, "effect": "write" },
+  { "name": "list_reports", "description": "列出已保存的周报", "parameters": { "type": "object", "properties": {} }, "effect": "read" }
+],
+"network": ["api.example.com"]
+```
+
+- `name`：小写字母开头，小写字母、数字、下划线；`description` 写清楚什么时候该用（Agent 靠它决定）。
+- `effect`：有副作用的写 `write`（每次调用都要用户确认），只读的写 `read`。
+- `network`：工具代码要访问的外部主机（精确主机名）。不在名单里的请求会被拦下（403）。
+
+2. 在 `studio-app.json` 旁边写 `tools.js`（**单文件 ESM，不能 import 其他文件**；需要依赖时先用 esbuild 打成单文件）：
+
+```js
+export default {
+  async save_report({ week, text }, { studio }) {
+    await studio.data.user.set(`report:${week}`, { text, savedAt: Date.now() });
+    return { saved: true };
+  },
+  async list_reports(_args, { studio }) {
+    return studio.data.user.list("report:");
+  },
+};
+```
+
+- 每个函数收到 `(args, { studio })`，返回值（可 JSON 序列化，≤ 256 KB）交给 Agent；抛出的错误信息也会交给 Agent。
+- `studio` 与前端 SDK 同一套能力、同一套权限（`studio.data`、`studio.assets`、`studio.user`、`studio.agents.chat`），以**调用工具的那个用户**的身份执行。
+  平台没有配置 Studio 公网地址时 `studio` 为 null，工具里要判断。
+- 单次调用 30 秒超时。没有文件系统；需要持久化就用 `studio.data`。
 
 ## SDK 要点（`src/studio-sdk.d.ts` 有完整类型）
 

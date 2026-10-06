@@ -1,0 +1,81 @@
+/** 应用资产的所有者、可见性、版本（spec 2026-10-06 §2.1）。 */
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import { setupTestDb, teardownTestDb, seedWorkspace } from "./helpers/db.ts";
+
+await setupTestDb("apps-visibility");
+const { startAppsPlatform, addMember, publishTestApp } = await import("./helpers/apps.ts");
+const platform = await startAppsPlatform();
+after(async () => {
+  await platform.close();
+  await teardownTestDb();
+});
+const { resources, resource, updateResource } = await import("../server/store");
+
+const workspaceId = "ws_apps_vis";
+const { ctx: a } = await seedWorkspace({ workspaceId, userId: "u_vis_a", name: "Vis" });
+const b = await addMember(workspaceId, "u_vis_b");
+
+test("新发布的应用默认私有：作者可见，同空间其他成员看不到也读不到", async () => {
+  const app = await publishTestApp(a, "secret-tool");
+  assert.equal(app.data.ownerId, "u_vis_a");
+  assert.equal(app.data.visibility, "private");
+  assert.equal(app.data.version, 1);
+  assert.deepEqual(app.data.manifest.permissions, []);
+  assert.ok((await resources(a, "artifact")).some((r) => r.id === app.id));
+  assert.ok(!(await resources(b, "artifact")).some((r) => r.id === app.id));
+  await assert.rejects(resource(b, app.id), (e: any) => e.status === 404);
+});
+
+test("分享到空间后其他成员可见；重新发布版本 +1、保持分享状态", async () => {
+  const app = await publishTestApp(a, "shared-tool");
+  await updateResource(a, app.id, app.name, { ...app.data, visibility: "workspace" });
+  assert.ok((await resources(b)).some((r) => r.id === app.id));
+  const again = await publishTestApp(a, "shared-tool", undefined, "<h1>v2</h1>");
+  assert.equal(again.id, app.id);
+  assert.equal(again.data.version, 2);
+  assert.equal(again.data.visibility, "workspace");
+});
+
+test("同空间别人已经用了这个应用名：拒绝，不覆盖别人的应用", async () => {
+  await publishTestApp(a, "taken-name");
+  await assert.rejects(publishTestApp(b, "taken-name"), (e: any) => e.status === 409 && /其他成员/.test(e.message));
+});
+
+test("其他类型的资产不受影响，空间内都可见", async () => {
+  const { addResource } = await import("../server/store");
+  const html = await addResource(a, "artifact", "页面", { format: "html", content: "<p>x</p>", description: "", agentId: "", sessionId: "" });
+  assert.ok((await resources(b, "artifact")).some((r) => r.id === html.id));
+});
+
+test("应用资产的不变量在 store 层统一守住：非作者不能改；格式不能在 app 与其他之间互换；脚本名与作者不能变（审查 C2 / I1）", async () => {
+  const { addResource } = await import("../server/store");
+  const app = await publishTestApp(a, "guarded");
+  await updateResource(a, app.id, app.name, { ...app.data, visibility: "workspace" });
+  await assert.rejects(updateResource(b, app.id, app.name, { ...app.data, description: "改" }), (e: any) => e.status === 403);
+  await assert.rejects(updateResource(a, app.id, app.name, { format: "html", content: "<p/>", description: "", agentId: "", sessionId: "" }), (e: any) => e.status === 400);
+  await assert.rejects(updateResource(a, app.id, app.name, { ...app.data, scriptName: "a-00000000-other" }), (e: any) => e.status === 400);
+  await assert.rejects(updateResource(a, app.id, app.name, { ...app.data, ownerId: "u_vis_b" }), (e: any) => e.status === 400);
+  const page = await addResource(b, "artifact", "页", { format: "html", content: "<p/>", description: "", agentId: "", sessionId: "" });
+  await assert.rejects(updateResource(b, page.id, "页", { ...app.data, ownerId: "u_vis_b" }), (e: any) => e.status === 400, "普通资产不能改成应用");
+});
+
+test("回滚对应用资产禁用；下线只认本空间的脚本名（审查 I2 / C2）", async () => {
+  const { rollbackResource } = await import("../server/store");
+  const { unpublishApp } = await import("../server/studio/cloudflare-publish");
+  const app = await publishTestApp(a, "no-rollback");
+  await publishTestApp(a, "no-rollback", undefined, "<h1>v2</h1>");
+  await assert.rejects(rollbackResource(a, app.id, 1), (e: any) => e.status === 400 && /应用/.test(e.message));
+  const { repo } = await import("../server/db/data-source.ts");
+  const { Resources } = await import("../server/db/entities.ts");
+  const row = await repo(Resources).findOneBy({ id: app.id });
+  await repo(Resources).update({ id: app.id }, { data: JSON.stringify({ ...JSON.parse(row!.data), scriptName: "a-ffffffff-someone-else" }) });
+  await assert.rejects(unpublishApp(a, app.id), (e: any) => e.status === 400 && /不属于/.test(e.message));
+});
+
+test("重新发布时没有给 manifest 就沿用已有的（资产库「发布为应用」不会把 publish_app 的权限清空）", async () => {
+  const app = await publishTestApp(a, "keep-manifest", { permissions: ["data.user"] });
+  const again = await publishTestApp(a, "keep-manifest", undefined, "<h1>v2</h1>");
+  assert.equal(again.id, app.id);
+  assert.deepEqual(again.data.manifest.permissions, ["data.user"]);
+});

@@ -103,6 +103,13 @@ export type ArtifactConfig = {
   publishedAt?: number;
   sourceAssetId?: string;
   unpublishedAt?: number;
+  /** app：应用即扩展（spec 2026-10-06 §2.1） */
+  manifest?: AppManifest;
+  ownerId?: string;
+  visibility?: "private" | "workspace";
+  version?: number;
+  iconData?: string;
+  bundleSha?: string;
   description: string;
   /** 产出它的 Agent；手工创建或来源已删除时为空 */
   agentId: string;
@@ -117,6 +124,8 @@ export type Session = {
   createdAt: number;
   updatedAt: number;
   activeRun: string | null;
+  /** 由应用发起的会话：res:<应用资产 id> */
+  appRef?: string | null;
 };
 export type ChatMessage = {
   id: string;
@@ -181,6 +190,10 @@ export type Bootstrap = {
     cloudflare: { sandbox: boolean; hosts: string[] };
     allowPrivateIntegrations: boolean;
   };
+  /** 应用即扩展：侧边栏固定的应用（按顺序） */
+  apps: { pinned: PinnedApp[] };
+  /** 平台管理员（.env 的 PLATFORM_ADMIN_EMAILS）：可以管理应用商店 */
+  isPlatformAdmin: boolean;
 };
 export const defaultAgent: AgentConfig = {
   description: "",
@@ -227,3 +240,79 @@ export type CatalogModel = {
   cost: { input: number; output: number; cacheRead: number; cacheWrite: number };
 };
 export type CatalogProvider = { id: string; name: string; models: CatalogModel[] };
+
+/** 应用 manifest（studio-app.json），与 server/studio/apps/manifest.ts 的 AppManifest 同形 */
+export type AppManifest = {
+  manifestVersion: 1;
+  name: string;
+  description: string;
+  icon?: string;
+  entry: string;
+  agents: Record<string, { description: string }>;
+  permissions: string[];
+  tools: { name: string; description: string; parameters: Record<string, unknown>; effect: "read" | "write"; approval?: boolean }[];
+  network: string[];
+  backend: null;
+};
+
+/** 应用标识：res:<应用资产 id>（空间内应用）或 store:<商店上架 id> */
+export type AppRef = `res:${string}` | `store:${string}`;
+export type PinnedApp = { ref: AppRef; name: string; iconUrl?: string; position: number; available: boolean };
+export type AppSummary = {
+  ref: AppRef;
+  /** 来源：本空间的应用，或应用商店 */
+  source: "workspace" | "store";
+  name: string;
+  description: string;
+  iconUrl?: string;
+  url: string;
+  ownerId: string;
+  ownerName: string;
+  version: number;
+  visibility: "private" | "workspace" | "store";
+  installs: number;
+  installed: boolean;
+  pinned: boolean;
+  mine: boolean;
+  available: boolean;
+  unavailableReason?: string;
+};
+export type AppInstallState = {
+  installed: boolean;
+  pinned: boolean;
+  position: number;
+  grantedScopes: string[];
+  pendingScopes: string[];
+  revokedScopes: string[];
+  agentBindings: Record<string, string>;
+  unboundSlots: string[];
+  /** 可以调用这个应用的工具的 Agent */
+  toolAgents: string[];
+  /** 新版本的工具或出网主机变了：工具暂停，等重新确认 */
+  toolsChanged: boolean;
+};
+export type AppDetail = AppSummary & {
+  manifest: AppManifest;
+  permissions: { scope: string; label: string }[];
+  install: AppInstallState;
+  agents: { id: string; name: string }[];
+};
+/** 应用商店的上架项（spec 2026-10-06 §7） */
+export type StoreListing = {
+  id: string;
+  sourceAppId: string;
+  sourceWorkspaceId: string;
+  sourceVersion: number;
+  name: string;
+  description: string;
+  manifest: AppManifest;
+  iconData?: string;
+  scriptName: string;
+  url: string;
+  ownerId: string;
+  ownerName: string;
+  status: "listed" | "delisted";
+  listedBy: string;
+  listedAt: number;
+  updatedAt: number;
+};

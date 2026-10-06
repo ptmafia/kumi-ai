@@ -127,6 +127,12 @@ test("规则 4：带 danger 按钮的文件必须 import ConfirmDialog", () => {
 
 // 资产只能经 AssetFrame 渲染：会话里的分栏、新窗口、资产详情、资产库缩略图都用它（M3 删掉了旧 ArtifactPanel）
 const IFRAME_ALLOWED = new Set(["src/components/AssetFrame.tsx"]);
+/**
+ * 应用的运行窗口（spec 2026-10-06 §3）：应用在 Cloudflare 的另一个域名上，必须保留它自己的源——宿主桥按 event.origin
+ * 认应用；不同源下 allow-same-origin 碰不到 Studio。只允许这一个文件、只允许这一串 sandbox。
+ */
+const APP_FRAME = "src/components/AppFrame.tsx";
+const APP_FRAME_SANDBOX = 'sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-downloads"';
 /** 生成"嵌入代码"文本（不渲染）的文件 */
 const EMBED_SNIPPET_ALLOWED = new Set(["src/features/assets/model.ts"]);
 
@@ -155,6 +161,12 @@ function withoutComments(path: string, source: string): string {
 function rule5Violations(path: string, source: string): string[] {
   const bad: string[] = [];
   const stripped = withoutComments(path, source);
+  if (path === APP_FRAME) {
+    const frames = (stripped.match(/<iframe\b/g) ?? []).length;
+    const exact = stripped.split(APP_FRAME_SANDBOX).length - 1;
+    if (frames !== 1 || exact !== 1) bad.push(`${path}: 要恰好一个 <iframe，且 sandbox 必须是 ${APP_FRAME_SANDBOX}`);
+    return bad;
+  }
   if (/allow-same-origin/.test(stripped)) bad.push(`${path}: 出现 allow-same-origin`);
   if (!/<iframe\b/.test(stripped)) return bad;
   // 例外：已发布应用的"嵌入代码"是给用户贴到他们自己站点的文本（模板字符串），本站不渲染它；
@@ -174,6 +186,17 @@ function rule5Violations(path: string, source: string): string[] {
   if (iframeCount !== sandboxCount) bad.push(`${path}: ${iframeCount} 个 <iframe，只有 ${sandboxCount} 个带 sandbox="allow-scripts"`);
   return bad;
 }
+
+test("规则 5：AppFrame 只能有一个 iframe，sandbox 固定；别处出现 allow-same-origin 照样违规", () => {
+  const ok = `export const F = () => <iframe src={u} ${APP_FRAME_SANDBOX} />;`;
+  assert.deepEqual(rule5Violations(APP_FRAME, ok), []);
+  assert.equal(rule5Violations(APP_FRAME, 'export const F = () => <iframe src={u} sandbox="allow-scripts allow-same-origin allow-top-navigation" />;').length, 1);
+  assert.equal(rule5Violations(APP_FRAME, ok + ok).length, 1);
+  assert.deepEqual(rule5Violations("src/features/x/Y.tsx", `export const F = () => <iframe ${APP_FRAME_SANDBOX} />;`), [
+    "src/features/x/Y.tsx: 出现 allow-same-origin",
+    "src/features/x/Y.tsx: 不允许在这里使用 iframe",
+  ]);
+});
 
 test("规则 5 的匹配器：URL 里的 // 不算注释，注释里提到的不算，字符串与 JSX 文本里的都算", () => {
   const X = "src/components/X.tsx";

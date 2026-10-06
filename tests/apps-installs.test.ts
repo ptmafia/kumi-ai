@@ -1,0 +1,165 @@
+/** 安装、授权、Agent 插槽、目录（spec 2026-10-06 §2.2 / §2.5 / §6）。 */
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import { setupTestDb, teardownTestDb, seedWorkspace, countRows } from "./helpers/db.ts";
+
+await setupTestDb("apps-installs");
+const { startAppsPlatform, addMember, addAgent, publishTestApp } = await import("./helpers/apps.ts");
+const platform = await startAppsPlatform();
+after(async () => {
+  await platform.close();
+  await teardownTestDb();
+});
+const { updateResource } = await import("../server/store");
+const apps = await import("../server/studio/apps/installs");
+
+const workspaceId = "ws_apps_inst";
+const { ctx: a } = await seedWorkspace({ workspaceId, userId: "u_inst_a", name: "Inst" });
+const b = await addMember(workspaceId, "u_inst_b");
+const agentA = await addAgent(a, "写作助手");
+const agentB = await addAgent(a, "另一个助手");
+const manifest = { agents: { writer: { description: "写周报" } }, permissions: ["agents.chat:writer", "data.user"] };
+
+const share = async (ref: string, visibility: "private" | "workspace") => apps.setVisibility(a, apps.parseAppRef(ref), visibility);
+
+test("parseAppRef 只接受 res:<资产 id> 与 store:<上架 id>", () => {
+  assert.equal(apps.parseAppRef("res:artifact_x1"), "res:artifact_x1");
+  assert.equal(apps.parseAppRef("store:listing_1"), "store:listing_1");
+  for (const bad of ["artifact_x", "res:", "shop:x", "res:a/b", "res:../x"]) assert.throws(() => apps.parseAppRef(bad), (e: any) => e.status === 400, bad);
+});
+
+test("作者发布后自动安装并固定：全部权限已授权、插槽绑定到创建时的 Agent", async () => {
+  const app = await publishTestApp(a, "weekly", manifest);
+  const ref = apps.refOf(app.id);
+  await apps.autoInstallForCreator(a, ref, { writer: agentA });
+  const st = await apps.getInstall(a, ref);
+  assert.equal(st.installed, true);
+  assert.equal(st.pinned, true);
+  assert.deepEqual(st.grantedScopes.sort(), ["agents.chat:writer", "data.user"]);
+  assert.deepEqual(st.pendingScopes, []);
+  assert.deepEqual(st.agentBindings, { writer: agentA });
+  assert.deepEqual(st.unboundSlots, []);
+  assert.deepEqual((await apps.pinnedApps(a)).map((p) => p.ref), [ref]);
+});
+
+test("别人：分享前装不了（看不到）；分享后能装，插槽要自己绑定，绑定必须是本空间的 Agent", async () => {
+  const app = await publishTestApp(a, "shared-weekly", manifest);
+  const ref = apps.refOf(app.id);
+  await assert.rejects(apps.install(b, ref, {}), (e: any) => e.status === 404);
+  await share(ref, "workspace");
+  const st = await apps.install(b, ref, {});
+  assert.equal(st.installed, true);
+  assert.equal(st.pinned, true, "安装即固定到菜单");
+  assert.deepEqual(st.unboundSlots, ["writer"]);
+  await assert.rejects(apps.install(b, ref, { agentBindings: { writer: "agent_nope" } }), (e: any) => e.status === 404);
+  await assert.rejects(apps.install(b, ref, { agentBindings: { reader: agentB } }), (e: any) => e.status === 400 && /reader/.test(e.message));
+  const bound = await apps.install(b, ref, { agentBindings: { writer: agentB } });
+  assert.deepEqual(bound.agentBindings, { writer: agentB });
+  assert.deepEqual(bound.unboundSlots, []);
+});
+
+test("新版本多申请的权限在确认前不生效，原有权限照常；再次 install 即确认", async () => {
+  const app = await publishTestApp(a, "grow", { permissions: ["data.user"] });
+  const ref = apps.refOf(app.id);
+  await share(ref, "workspace");
+  await apps.install(b, ref, {});
+  await publishTestApp(a, "grow", { permissions: ["data.user", "data.shared"] });
+  const loaded = await apps.loadApp(b, ref);
+  const st = await apps.getInstall(b, ref);
+  assert.equal(loaded.version, 2);
+  assert.deepEqual(st.pendingScopes, ["data.shared"]);
+  assert.deepEqual(apps.effectiveScopes(loaded, st), ["data.user"]);
+  const confirmed = await apps.install(b, ref, {});
+  assert.deepEqual(confirmed.pendingScopes, []);
+  assert.deepEqual(apps.effectiveScopes(loaded, confirmed).sort(), ["data.shared", "data.user"]);
+});
+
+test("撤销权限：撤销的不算待确认、确认新版本时不会被重新授予，只能主动恢复；取消固定、调整顺序（审查 I6）", async () => {
+  const app = await publishTestApp(a, "tune", { permissions: ["data.user", "user.read"] });
+  const ref = apps.refOf(app.id);
+  await apps.autoInstallForCreator(a, ref, {});
+  const st = await apps.updateInstall(a, ref, { revoke: ["user.read"], pinned: false, position: 7 });
+  assert.deepEqual(st.grantedScopes, ["data.user"]);
+  assert.deepEqual(st.revokedScopes, ["user.read"]);
+  assert.deepEqual(st.pendingScopes, [], "主动撤销的不触发授权页");
+  assert.equal(st.pinned, false);
+  assert.equal(st.position, 7);
+  assert.ok(!(await apps.pinnedApps(a)).some((p) => p.ref === ref));
+  await publishTestApp(a, "tune", { permissions: ["data.user", "user.read", "data.shared"] });
+  assert.deepEqual((await apps.getInstall(a, ref)).pendingScopes, ["data.shared"]);
+  const confirmed = await apps.install(a, ref, {});
+  assert.deepEqual(confirmed.grantedScopes.sort(), ["data.shared", "data.user"], "确认新版本不会重新授予撤销过的");
+  const restored = await apps.updateInstall(a, ref, { grant: ["user.read"] });
+  assert.deepEqual(restored.revokedScopes, []);
+  assert.ok(restored.grantedScopes.includes("user.read"));
+});
+
+test("取消分享：安装者那边变为不可用（说明原因），数据与安装保留；重新分享恢复", async () => {
+  const app = await publishTestApp(a, "toggle-share", { permissions: ["data.user"] });
+  const ref = apps.refOf(app.id);
+  await share(ref, "workspace");
+  await apps.install(b, ref, {});
+  await share(ref, "private");
+  const off = await apps.loadApp(b, ref);
+  assert.equal(off.available, false);
+  assert.match(off.unavailableReason!, /不再分享/);
+  assert.equal((await apps.getInstall(b, ref)).installed, true);
+  await share(ref, "workspace");
+  assert.equal((await apps.loadApp(b, ref)).available, true);
+  await assert.rejects(apps.setVisibility(b, ref, "private"), (e: any) => e.status === 403, "只有作者能改分享");
+});
+
+test("已下线的应用不可用", async () => {
+  const app = await publishTestApp(a, "down-app");
+  const ref = apps.refOf(app.id);
+  await updateResource(a, app.id, app.name, { ...app.data, unpublishedAt: Date.now() });
+  const l = await apps.loadApp(a, ref);
+  assert.equal(l.available, false);
+  assert.match(l.unavailableReason!, /下线/);
+});
+
+test("目录：mine / installed / 安装数 / 作者名；看不到别人的私有应用", async () => {
+  const mine = await publishTestApp(a, "catalog-a");
+  const privateOfB = await publishTestApp(b, "catalog-b-private");
+  const refA = apps.refOf(mine.id);
+  await share(refA, "workspace");
+  await apps.autoInstallForCreator(a, refA, {});
+  await apps.install(b, refA, {});
+  const forB = await apps.catalog(b);
+  const entry = forB.find((x) => x.ref === refA)!;
+  assert.equal(entry.mine, false);
+  assert.equal(entry.installed, true);
+  assert.equal(entry.installs, 2);
+  assert.equal(entry.ownerName, "u_inst_a");
+  assert.ok(forB.some((x) => x.ref === apps.refOf(privateOfB.id) && x.mine));
+  assert.ok(!(await apps.catalog(a)).some((x) => x.ref === apps.refOf(privateOfB.id)));
+});
+
+test("removeAppEverywhere 清掉安装与数据", async () => {
+  const app = await publishTestApp(a, "to-delete", { permissions: ["data.user"] });
+  const ref = apps.refOf(app.id);
+  await apps.autoInstallForCreator(a, ref, {});
+  const { insertRow } = await import("./helpers/db.ts");
+  await insertRow("app_data", { appRef: ref, workspaceId, userId: a.userId, key: "k", value: "1", size: 1, updatedAt: Date.now() });
+  await apps.removeAppEverywhere(workspaceId, ref);
+  assert.equal(await countRows("app_installs", { appRef: ref }), 0);
+  assert.equal(await countRows("app_data", { appRef: ref }), 0);
+});
+
+test("图标：发布时把 manifest.icon 内联成 data URL（主应用 CSP 只允许 data: 图片）；太大或格式不对就不带", async () => {
+  const { publishFilesAsApp } = await import("../server/studio/cloudflare-publish");
+  const { platformPublishConfig } = await import("../server/studio/cloudflare-platform");
+  const { parseManifest } = await import("../server/studio/apps/manifest");
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg"/>';
+  const app = await publishFilesAsApp(a, platformPublishConfig()!, "with-icon", { "/index.html": Buffer.from("<h1/>"), "/icon.svg": Buffer.from(svg) }, {
+    manifest: parseManifest({ manifestVersion: 1, name: "带图标", icon: "icon.svg" }),
+  });
+  assert.equal(app.data.iconData, `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`);
+  const entry = (await apps.catalog(a)).find((x) => x.ref === apps.refOf(app.id))!;
+  assert.equal(entry.iconUrl, app.data.iconData);
+  const big = await publishFilesAsApp(a, platformPublishConfig()!, "big-icon", { "/index.html": Buffer.from("<h1/>"), "/icon.png": Buffer.alloc(70 * 1024) }, {
+    manifest: parseManifest({ manifestVersion: 1, name: "大图标", icon: "icon.png" }),
+  });
+  assert.equal(big.data.iconData, undefined);
+  assert.equal((await apps.catalog(a)).find((x) => x.ref === apps.refOf(big.id))!.iconUrl, undefined);
+});

@@ -11,12 +11,17 @@
 // Cloudflare API 地址是固定的官方域名（CF_API_BASE 只给测试用），不是租户可配置的 URL，所以直接用 fetch
 // （safeFetch 的 2 MB 请求体上限也不适合上传静态资源）。脚本名按工作空间隔离（publishScriptName）。
 import { createHash } from "node:crypto";
-import { unzipSync } from "fflate";
+import { unzipSync, zipSync } from "fflate";
 import { repo } from "../db/data-source.ts";
 import { Workspaces } from "../db/entities.ts";
 import { addResource, fail, resource, resources, sha, updateResource, type Context } from "../store";
-import { readAssetFile, mimeOfFile, PROJECT_SKIP_DIRS } from "./assets";
+import { readAssetFile, mimeOfFile, PROJECT_SKIP_DIRS, readStoredBytes, storeAssetBytes } from "./assets";
 import { platformPublishConfig } from "./cloudflare-platform";
+import { posix } from "node:path";
+import type { ExecutionEnv } from "@earendil-works/pi-agent-core";
+import { defaultManifest, parseManifest, type AppManifest } from "./apps/manifest";
+import { TOOL_WRAPPER_SOURCE } from "./apps/tool-wrapper";
+import { autoInstallForCreator, refOf } from "./apps/installs";
 import type { ArtifactConfig, Resource } from "../../shared/types";
 
 export type PublishConfig = { accountId: string; namespace: string; apiToken: string; urlTemplate: string };
@@ -51,15 +56,20 @@ export function assetHashOf(path: string, bytes: Uint8Array): string {
   return createHash("sha256").update(Buffer.from(bytes).toString("base64") + ext).digest("hex").slice(0, 32);
 }
 
-/** 脚本名：a-<工作空间短哈希>-<应用名>，只含小写字母数字连字符，≤ 63。不同工作空间同名应用互不覆盖。 */
+/**
+ * 脚本名：a-<工作空间短哈希>-<应用名>，只含小写字母数字连字符，≤ 63。不同工作空间同名应用互不覆盖。
+ * 名字里有 ASCII 以外的字符（中文名很常见）或标点时，可读部分会丢信息，再加名字的短哈希——
+ * 否则「周报助手」「记账」都会变成 a-xxxx-app，后发布的被当成前一个应用的新版本（审查 I3）。
+ */
 export function publishScriptName(workspaceId: string, name: string): string {
-  const slug =
-    String(name)
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, 40) || "app";
-  return `a-${sha(workspaceId).slice(0, 8)}-${slug}`.replace(/-+$/g, "");
+  const raw = String(name).trim().toLowerCase();
+  const slug = raw
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40);
+  const lossless = !!slug && /^[a-z0-9][a-z0-9 _-]*$/.test(raw) && raw.replace(/[ _]+/g, "-").replace(/-+/g, "-") === slug;
+  const base = lossless ? slug : `${slug || "app"}-${sha(raw).slice(0, 6)}`.replace(/^-/, "");
+  return `a-${sha(workspaceId).slice(0, 8)}-${base}`.slice(0, 63).replace(/-+$/g, "");
 }
 
 export const publishedUrl = (cfg: Pick<PublishConfig, "urlTemplate">, scriptName: string) => cfg.urlTemplate.replaceAll("{name}", scriptName);
@@ -112,14 +122,19 @@ async function cfCall<T>(path: string, init: { method: string; token: string; bo
   return json.result as T;
 }
 
-/** 把一组静态文件（路径以 / 开头）发布成 dispatch namespace 里的一个 Worker。 */
+/** 应用工具的实现（项目里的 tools.js）在构建产物里的位置 */
+export const TOOLS_PATH = "/.studio/tools.js";
+
+/** 把一组静态文件（路径以 / 开头）发布成 dispatch namespace 里的一个 Worker；带 /.studio/tools.js 时一并上传工具后端。 */
 export async function publishStaticSite(
   cfg: PublishConfig,
   scriptName: string,
   files: Record<string, Uint8Array>,
   o: { spa?: boolean },
 ): Promise<{ url: string; scriptName: string; fileCount: number }> {
-  const paths = Object.keys(files);
+  // /.studio/ 下是给 Studio 用的文件（应用的 tools.js），不作为静态资源对外暴露
+  const toolsSource = files[TOOLS_PATH] ? Buffer.from(files[TOOLS_PATH]).toString("utf8") : undefined;
+  const paths = Object.keys(files).filter((p) => !p.startsWith("/.studio/"));
   if (!paths.includes("/index.html")) fail(400, "要发布的目录根部需要有 index.html（静态站点或构建产物）");
   if (paths.length > PUBLISH_MAX_FILES) fail(400, `文件超过 ${PUBLISH_MAX_FILES} 个`);
   const total = paths.reduce((n, p) => n + files[p].byteLength, 0);
@@ -165,10 +180,12 @@ export async function publishStaticSite(
     },
     tags: ["pi-agent-studio"],
   };
-  const worker = "export default { async fetch(request, env) { return env.ASSETS.fetch(request); } };\n";
+  // 带工具的应用：Studio 的包装器做 worker.js，应用的 tools.js 作为第二个模块（spec 2026-10-06 §8.2）
+  const worker = toolsSource ? TOOL_WRAPPER_SOURCE : "export default { async fetch(request, env) { return env.ASSETS.fetch(request); } };\n";
   const { body, contentType } = multipart([
     { name: "metadata", type: "application/json", data: JSON.stringify(metadata) },
     { name: "worker.js", filename: "worker.js", type: "application/javascript+module", data: worker },
+    ...(toolsSource ? [{ name: "tools.js", filename: "tools.js", type: "application/javascript+module", data: toolsSource }] : []),
   ]);
   await cfCall(scriptPath, { method: "PUT", token: cfg.apiToken, body, contentType });
   return { url: publishedUrl(cfg, scriptName), scriptName, fileCount: paths.length };
@@ -198,6 +215,7 @@ export async function unpublishScript(cfg: PublishConfig, scriptName: string): P
 export async function unpublishApp(ctx: Context, assetId: string): Promise<void> {
   const a = (await resource(ctx, assetId, "artifact")) as Resource<AppAssetData>;
   if (a.data.format !== "app") fail(400, "这不是已发布的应用");
+  if (!a.data.scriptName.startsWith(publishScriptName(ctx.workspaceId, "x").slice(0, 11))) fail(400, "这个应用的脚本不属于当前工作空间，拒绝下线");
   // 下线不看工作空间开关：关掉发布后已发布的应用仍要能下线
   const cfg = platformPublishConfig();
   if (!cfg) fail(400, "平台的 Cloudflare 应用发布配置已被移除，无法下线");
@@ -247,21 +265,59 @@ export type AppAssetData = {
   sourceAssetId?: string;
   /** 已下线（墓碑）的时间；再次发布时清除 */
   unpublishedAt?: number;
+  /** 应用即扩展（spec 2026-10-06 §2.1）：manifest、作者、可见性、版本 */
+  manifest: AppManifest;
+  ownerId: string;
+  visibility: "private" | "workspace";
+  version: number;
+  /** manifest.icon 内联成的 data URL（主应用 CSP 的 img-src 只允许 'self' 与 data:） */
+  iconData?: string;
+  /** 这一版的构建产物（zip，存在资产文件库）：商店上架快照从它重新发布（spec 2026-10-06 §7） */
+  bundleSha: string;
   description: string;
   agentId: string;
   sessionId: string;
 };
 
-/** 发布并记成一条 app 资产（同一个脚本名再次发布更新同一条，留版本）。 */
+const ICON_MIME: Record<string, string> = { svg: "image/svg+xml", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp" };
+const ICON_MAX = 64 * 1024;
+/** manifest.icon 对应的发布文件 → data URL；没有、太大（> 64 KB）或格式不认识时 undefined。 */
+function iconDataOf(m: AppManifest, files: Record<string, Uint8Array>): string | undefined {
+  if (!m.icon) return undefined;
+  const bytes = files[`/${m.icon.replace(/^\.?\//, "")}`];
+  const mime = ICON_MIME[m.icon.split(".").pop()?.toLowerCase() ?? ""];
+  if (!bytes || !mime || bytes.byteLength > ICON_MAX) return undefined;
+  return `data:${mime};base64,${Buffer.from(bytes).toString("base64")}`;
+}
+
+/**
+ * 发布并记成一条 app 资产（同一个脚本名再次发布更新同一条，留版本）。
+ * 脚本名按「空间 + 应用名」生成：同空间别人已经用了这个名字时，在上传之前就拒绝（否则别人的线上应用已被覆盖）。
+ * 新发布的应用私有（作者可见），更新时保留分享状态，版本 +1。
+ */
 export async function publishFilesAsApp(
   ctx: Context,
   cfg: PublishConfig,
   name: string,
   files: Record<string, Uint8Array>,
-  meta: { description?: string; agentId?: string; sessionId?: string; sourceAssetId?: string; spa?: boolean },
+  meta: { description?: string; agentId?: string; sessionId?: string; sourceAssetId?: string; spa?: boolean; manifest?: AppManifest },
 ): Promise<Resource<AppAssetData>> {
   const scriptName = publishScriptName(ctx.workspaceId, name);
+  const existing = (await resources(ctx, "artifact", { includeHidden: true })).find(
+    (a) => (a.data as AppAssetData).format === "app" && (a.data as AppAssetData).scriptName === scriptName,
+  ) as Resource<AppAssetData> | undefined;
+  if (existing && existing.data.ownerId !== ctx.userId) fail(409, `应用名「${name}」已被同空间的其他成员使用，换个名字`);
+  // 沿用旧 manifest（资产库「发布为应用」）且它声明了工具时，从旧构建产物带上 tools.js，不让 manifest 与实现脱节（审查 I3）
+  if (!meta.manifest && existing?.data.manifest.tools.length && !files[TOOLS_PATH]) {
+    const old = await readAppBundle(ctx, existing.id).catch(() => ({}) as Record<string, Uint8Array>);
+    if (old[TOOLS_PATH]) files = { ...files, [TOOLS_PATH]: old[TOOLS_PATH] };
+  }
   const r = await publishStaticSite(cfg, scriptName, files, { spa: meta.spa ?? true });
+  const title = name.trim().slice(0, 120) || scriptName;
+  // 没给 manifest（资产库「发布为应用」）时沿用已有的，不把 publish_app 发布的权限与插槽清空
+  const manifest = meta.manifest ?? existing?.data.manifest ?? defaultManifest(title, meta.description);
+  const iconData = iconDataOf(manifest, files);
+  const bundleSha = await storeAssetBytes(ctx, zipSync(Object.fromEntries(Object.entries(files).map(([p, b]) => [p.replace(/^\//, ""), b])), { level: 6 }));
   const data: AppAssetData = {
     format: "app",
     content: "",
@@ -272,13 +328,25 @@ export async function publishFilesAsApp(
     fileCount: r.fileCount,
     publishedAt: Date.now(),
     ...(meta.sourceAssetId ? { sourceAssetId: meta.sourceAssetId } : {}),
+    manifest,
+    ...(iconData ? { iconData } : {}),
+    bundleSha,
+    ownerId: ctx.userId,
+    visibility: existing?.data.visibility ?? "private",
+    version: (existing?.data.version ?? 0) + 1,
     description: (meta.description ?? "").slice(0, 500),
     agentId: meta.agentId ?? "",
     sessionId: meta.sessionId ?? "",
   };
-  const existing = (await resources(ctx, "artifact")).find((a) => (a.data as AppAssetData).format === "app" && (a.data as AppAssetData).scriptName === scriptName);
-  const title = name.trim().slice(0, 120) || scriptName;
   return (existing ? await updateResource(ctx, existing.id, title, data) : await addResource(ctx, "artifact", title, data)) as Resource<AppAssetData>;
+}
+
+/** 应用某一版的构建产物（发布时存的 zip）还原成 { "/路径": 内容 }；sha 缺省为当前版本。 */
+export async function readAppBundle(ctx: Context, assetId: string, sha?: string): Promise<Record<string, Uint8Array>> {
+  const a = (await resource(ctx, assetId, "artifact", { includeHidden: true })) as Resource<AppAssetData>;
+  if (a.data.format !== "app") fail(400, "这不是应用");
+  const zip = await readStoredBytes(ctx, sha ?? a.data.bundleSha, "找不到应用的构建产物");
+  return Object.fromEntries(Object.entries(unzipSync(zip)).filter(([p]) => !p.endsWith("/")).map(([p, b]) => [`/${p}`, b]));
 }
 
 /** 资产库里的「发布」：HTML 资产直接发布；项目 zip 取其中可直接发布的静态目录。 */
@@ -303,5 +371,39 @@ export async function publishAsset(ctx: Context, assetId: string, o: { name?: st
       fail(400, "这个项目里没有可直接发布的 index.html（dist / build / out / 根目录）。需要先构建：让 Agent 在沙箱里构建后用 publish_app 发布，或保存构建产物后再发布");
     files = root!;
   } else fail(400, "只有 HTML 资产和项目包（zip）可以发布");
-  return publishFilesAsApp(ctx, cfg!, name, files!, { description: a.data.description, agentId: a.data.agentId, sessionId: a.data.sessionId, sourceAssetId: a.id });
+  const app = await publishFilesAsApp(ctx, cfg!, name, files!, { description: a.data.description, agentId: a.data.agentId, sessionId: a.data.sessionId, sourceAssetId: a.id });
+  await autoInstallForCreator(ctx, refOf(app.id), {});
+  return app;
+}
+
+/**
+ * 沙箱里项目的 studio-app.json：先找发布目录，再找上一级、上两级（Vite 的 dist 在项目根目录下）。没有返回 undefined；不合法抛 400。
+ * 声明了工具时，同目录必须有 tools.js（应用工具后端，spec 2026-10-06 §8.2）。
+ */
+export async function readSandboxManifest(
+  env: ExecutionEnv,
+  dir: string,
+  context: import("@earendil-works/pi-agent-core").Context,
+): Promise<{ manifest: AppManifest; tools?: string; dir: string } | undefined> {
+  let d = dir.replace(/\/+$/, "") || "/";
+  for (let i = 0; i < 3; i++) {
+    const r = await env.readTextFile(posix.join(d, "studio-app.json"), context);
+    if (r.ok) {
+      let raw: unknown;
+      try {
+        raw = JSON.parse(r.value);
+      } catch {
+        fail(400, `studio-app.json 不是合法的 JSON（${posix.join(d, "studio-app.json")}）`);
+      }
+      const manifest = parseManifest(raw);
+      if (!manifest.tools.length) return { manifest, dir: d };
+      const t = await env.readTextFile(posix.join(d, "tools.js"), context);
+      if (!t.ok) fail(400, `studio-app.json 声明了工具，但 ${posix.join(d, "tools.js")} 不存在：工具实现要写在 studio-app.json 旁的 tools.js 里`);
+      return { manifest, tools: t.value, dir: d };
+    }
+    const up = posix.dirname(d);
+    if (up === d) break;
+    d = up;
+  }
+  return undefined;
 }

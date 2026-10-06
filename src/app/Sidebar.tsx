@@ -8,6 +8,9 @@ import { SearchDialog } from "./SearchDialog";
 import { SessionList } from "./SessionList";
 import { UserMenu } from "./UserMenu";
 import { WorkspaceMenu } from "./WorkspaceMenu";
+import { patch } from "@/api";
+import { toast } from "sonner";
+import { AppSidebarSection } from "@/features/apps/AppSidebarSection";
 import { go } from "./useRoute";
 import type { Route } from "./routes";
 
@@ -72,6 +75,22 @@ export function Sidebar({
       <NavItem active={route.name === "assets" || route.name === "asset"} onClick={() => go({ name: "assets" })} icon={<FileCode />}>
         资产库
       </NavItem>
+
+      <AppSidebarSection
+        pinned={data.apps?.pinned ?? []}
+        route={route}
+        isPlatformAdmin={!!data.isPlatformAdmin}
+        onUnpin={(ref) =>
+          void patch(`/apps/${encodeURIComponent(ref)}/install`, { pinned: false })
+            .then(refresh)
+            .catch((e) => toast.error((e as Error).message))
+        }
+        onReorder={(refs) =>
+          void Promise.all(refs.map((ref, position) => patch(`/apps/${encodeURIComponent(ref)}/install`, { position })))
+            .then(refresh)
+            .catch((e) => toast.error((e as Error).message))
+        }
+      />
 
       <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
         <SessionList data={data} route={route} refresh={refresh} />

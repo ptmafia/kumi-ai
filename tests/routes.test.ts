@@ -22,6 +22,14 @@ const cases: [string, Route][] = [
   ["#/settings/api-keys", { name: "settings", tab: "api-keys" }],
   ["#/settings/nope", { name: "settings", tab: "models" }],
   ["#/whatever/deep", { name: "home" }],
+  ["#/apps", { name: "apps", tab: "discover" }],
+  ["#/apps/mine", { name: "apps", tab: "mine" }],
+  ["#/apps/installed", { name: "apps", tab: "installed" }],
+  ["#/apps/bogus", { name: "apps", tab: "discover" }],
+  ["#/apps/res%3Aartifact_1", { name: "app", ref: "res:artifact_1" }],
+  ["#/apps/res:artifact_1", { name: "app", ref: "res:artifact_1" }],
+  ["#/apps/store%3Alisting_1", { name: "app", ref: "store:listing_1" }],
+  ["#/store", { name: "store" }],
 ];
 
 test("parseHash 解析新格式路由", () => {

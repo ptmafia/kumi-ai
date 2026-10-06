@@ -2088,3 +2088,134 @@ test("应用发布 API（平台内置）：平台没配时不能开启；PATCH /
     await fake.close();
   }
 });
+
+test("应用 API（spec 2026-10-06 §6/§4）：安装、分享、目录、调用（含流式 agents.chat）、取消分享、删除清理；bootstrap 带固定的应用", async () => {
+  const { startAppsPlatform, publishTestApp } = await import("./helpers/apps.ts");
+  const platform = await startAppsPlatform();
+  try {
+    await request("/members", "POST", { name: "Mate", email: "mate@example.test", password: "test-mate-password", role: "editor" }, accountA, workspaceA);
+    const login = await request("/auth/login", "POST", { email: "mate@example.test", password: "test-mate-password" });
+    const mate = { cookie: login.headers.get("set-cookie")!.split(";")[0] };
+    const actx = { workspaceId: workspaceA, userId: accountA.id, role: "owner" as const };
+    const app = await publishTestApp(actx, "team-board", {
+      agents: { writer: { description: "写手" } },
+      permissions: ["data.user", "data.shared", "agents.chat:writer"],
+    });
+    const ref = `res:${app.id}`;
+
+    const mine = await request(`/apps/${ref}/install`, "POST", { agentBindings: { writer: demoAgent.id } }, accountA, workspaceA);
+    assert.equal(mine.status, 200, JSON.stringify(mine.result));
+    assert.equal(mine.result.pinned, true);
+    const boot = await request("/bootstrap", "GET", undefined, accountA, workspaceA);
+    assert.ok(boot.result.apps.pinned.some((p: any) => p.ref === ref));
+
+    // 分享前：同空间成员看不到，也改不了分享
+    assert.ok(!(await request("/apps", "GET", undefined, mate, workspaceA)).result.some((x: any) => x.ref === ref));
+    assert.equal((await request(`/apps/${ref}`, "GET", undefined, mate, workspaceA)).status, 404);
+    assert.equal((await request(`/apps/${ref}`, "PATCH", { visibility: "workspace" }, mate, workspaceA)).status, 404);
+    assert.equal((await request(`/apps/${ref}`, "PATCH", { visibility: "workspace" }, accountA, workspaceA)).status, 200);
+
+    const detail = await request(`/apps/${ref}`, "GET", undefined, mate, workspaceA);
+    // 前端用 encodeURIComponent 拼路径（res: 的冒号会被编码），服务端要能解开
+    const encoded = await request(`/apps/${encodeURIComponent(ref)}`, "GET", undefined, mate, workspaceA);
+    assert.equal(encoded.status, 200, JSON.stringify(encoded.result));
+    assert.equal(detail.status, 200, JSON.stringify(detail.result));
+    assert.equal(detail.result.install.installed, false);
+    assert.deepEqual(detail.result.install.unboundSlots, ["writer"]);
+    assert.ok(detail.result.permissions.some((p: any) => p.scope === "agents.chat:writer" && /写手/.test(p.label)));
+    assert.ok(detail.result.agents.some((x: any) => x.id === demoAgent.id));
+    assert.equal((await request(`/apps/${ref}/install`, "POST", { agentBindings: { writer: demoAgent.id } }, mate, workspaceA)).status, 200);
+
+    const set = await request(`/apps/${ref}/invoke`, "POST", { capability: "data.set", args: { scope: "shared", key: "board", value: ["卡片"] } }, mate, workspaceA);
+    assert.equal(set.status, 200, JSON.stringify(set.result));
+    const got = await request(`/apps/${ref}/invoke`, "POST", { capability: "data.get", args: { scope: "shared", key: "board" } }, accountA, workspaceA);
+    assert.deepEqual(got.result, { value: ["卡片"] });
+    assert.equal((await request(`/apps/${ref}/invoke`, "POST", { capability: "nope" }, accountA, workspaceA)).status, 400);
+
+    // 流式：SSE，片段 + 结束
+    const sse = await fetch(base + `/api/apps/${ref}/invoke`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", cookie: accountA.cookie, "x-workspace-id": workspaceA },
+      body: JSON.stringify({ capability: "agents.chat", args: { slot: "writer", input: "你好" } }),
+    });
+    assert.match(sse.headers.get("content-type") ?? "", /text\/event-stream/);
+    const body = await sse.text();
+    assert.match(body, /"chunk":\{"kind":"delta"/);
+    const done = body.split("\n").filter((l) => l.startsWith("data: ")).map((l) => JSON.parse(l.slice(6))).find((m) => m.done);
+    assert.equal(done.value.status, "completed");
+
+    // 固定 / 取消固定
+    assert.equal((await request(`/apps/${ref}/install`, "PATCH", { pinned: false }, mate, workspaceA)).result.pinned, false);
+
+    // 取消分享：成员调用被拒，说明原因
+    await request(`/apps/${ref}`, "PATCH", { visibility: "private" }, accountA, workspaceA);
+    const denied = await request(`/apps/${ref}/invoke`, "POST", { capability: "data.get", args: { scope: "user", key: "x" } }, mate, workspaceA);
+    assert.equal(denied.status, 403);
+    assert.match(denied.result.error, /不再分享/);
+
+    // 通用 PUT：普通资产不能改成应用；应用只能改名称与描述，其余字段（地址、脚本名、作者……）保持发布结果（审查 C2）
+    const page = (await request("/resources", "POST", { kind: "artifact", name: "页", data: { format: "html", content: "<p/>" } }, mate, workspaceA)).result;
+    const forged = await request(`/resources/${page.id}`, "PUT", { kind: "artifact", name: "页", data: { ...app.data, ownerId: "x" } }, mate, workspaceA);
+    assert.equal(forged.status, 400);
+    const renamed = await request(`/resources/${app.id}`, "PUT", { kind: "artifact", name: "新名字", data: { ...app.data, url: "https://evil.example/", description: "新描述" } }, accountA, workspaceA);
+    assert.equal(renamed.status, 200, JSON.stringify(renamed.result));
+    assert.equal(renamed.result.name, "新名字");
+    assert.equal(renamed.result.data.description, "新描述");
+    assert.equal(renamed.result.data.url, app.data.url);
+    assert.equal((await request(`/resources/${app.id}/rollback`, "POST", { version: 1 }, accountA, workspaceA)).status, 400);
+
+    // 只有作者能删；删除后安装与数据清空
+    await request(`/apps/${ref}`, "PATCH", { visibility: "workspace" }, accountA, workspaceA);
+    assert.equal((await request(`/resources/${app.id}`, "DELETE", undefined, mate, workspaceA)).status, 403);
+    assert.equal((await request(`/resources/${app.id}`, "DELETE", undefined, accountA, workspaceA)).status, 200);
+    assert.equal(await countRows("app_installs", { appRef: ref }), 0);
+    assert.equal(await countRows("app_data", { appRef: ref }), 0);
+  } finally {
+    await platform.close();
+  }
+});
+
+test("应用商店 API（spec 2026-10-06 §7）：只有平台管理员能上架 / 下架；其他空间从商店安装并调用；bootstrap 标出管理员", async () => {
+  const { startAppsPlatform, publishTestApp } = await import("./helpers/apps.ts");
+  const platform = await startAppsPlatform();
+  try {
+    // 管理员是空间 A 的成员；按用户 ID 指定
+    await request("/members", "POST", { name: "Store Admin", email: "store-admin@example.test", password: "test-admin-password", role: "editor" }, accountA, workspaceA);
+    const login = await request("/auth/login", "POST", { email: "store-admin@example.test", password: "test-admin-password" });
+    const admin = { cookie: login.headers.get("set-cookie")!.split(";")[0] };
+    process.env.PLATFORM_ADMIN_USER_IDS = login.result.user.id;
+    assert.equal((await request("/bootstrap", "GET", undefined, admin, workspaceA)).result.isPlatformAdmin, true);
+    assert.equal((await request("/bootstrap", "GET", undefined, accountA, workspaceA)).result.isPlatformAdmin, false);
+
+    const app = await publishTestApp({ workspaceId: workspaceA, userId: accountA.id, role: "owner" }, "store-board", { permissions: ["data.shared"] });
+    await request(`/apps/res:${app.id}`, "PATCH", { visibility: "workspace" }, accountA, workspaceA);
+    assert.equal((await request("/store/listings", "POST", { ref: `res:${app.id}` }, accountA, workspaceA)).status, 403);
+    const listed = await request("/store/listings", "POST", { ref: `res:${app.id}` }, admin, workspaceA);
+    assert.equal(listed.status, 200, JSON.stringify(listed.result));
+    const ref = `store:${listed.result.id}`;
+
+    // 空间 B 的成员在目录里看到商店应用，安装并调用
+    const inB = (await request("/apps", "GET", undefined, accountB, workspaceB)).result.find((x: any) => x.ref === ref);
+    assert.equal(inB.source, "store");
+    assert.equal((await request(`/apps/${encodeURIComponent(ref)}/install`, "POST", {}, accountB, workspaceB)).status, 200);
+    assert.equal((await request(`/apps/${encodeURIComponent(ref)}/invoke`, "POST", { capability: "data.set", args: { scope: "shared", key: "k", value: 1 } }, accountB, workspaceB)).status, 200);
+    const forB = (await request("/store/listings", "GET", undefined, accountB, workspaceB)).result.find((l: any) => l.id === listed.result.id);
+    assert.ok(forB);
+    for (const k of ["sourceWorkspaceId", "listedBy", "bundleSha", "sourceAppId"]) assert.equal(forB[k], undefined, `普通用户看不到 ${k}（审查 M7）`);
+    // 审查 M4：动作名查到原型链上的不存在的接口
+    for (const op of ["constructor", "valueOf", "toString"])
+      assert.equal((await request(`/store/listings/${listed.result.id}/${op}`, "POST", {}, accountB, workspaceB)).status, 404, op);
+
+    // 下架：普通用户的商店列表里没有了；管理员能看到并重新上架
+    assert.equal((await request(`/store/listings/${listed.result.id}/delist`, "POST", {}, accountB, workspaceB)).status, 403);
+    assert.equal((await request(`/store/listings/${listed.result.id}/delist`, "POST", {}, admin, workspaceA)).status, 200);
+    assert.ok(!(await request("/store/listings", "GET", undefined, accountB, workspaceB)).result.some((l: any) => l.id === listed.result.id));
+    assert.ok((await request("/store/listings", "GET", undefined, admin, workspaceA)).result.some((l: any) => l.id === listed.result.id && l.status === "delisted"));
+    assert.equal((await request(`/apps/${encodeURIComponent(ref)}/invoke`, "POST", { capability: "data.get", args: { scope: "shared", key: "k" } }, accountB, workspaceB)).status, 403);
+    assert.equal((await request(`/store/listings/${listed.result.id}/relist`, "POST", {}, admin, workspaceA)).status, 200);
+    assert.equal((await request(`/store/listings/${listed.result.id}/update`, "POST", {}, admin, workspaceA)).status, 200);
+  } finally {
+    delete process.env.PLATFORM_ADMIN_USER_IDS;
+    await platform.close();
+  }
+});

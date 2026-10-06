@@ -1,0 +1,14 @@
+{
+  "manifestVersion": 1,
+  "name": "我的应用",
+  "description": "一句话说明这个应用做什么",
+  "icon": "icon.svg",
+  "entry": "/",
+  "agents": {
+    "assistant": { "description": "帮用户完成主要任务的 Agent" }
+  },
+  "permissions": ["user.read", "data.user", "agents.chat:assistant"],
+  "tools": [],
+  "network": [],
+  "backend": null
+}

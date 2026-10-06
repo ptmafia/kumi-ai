@@ -271,3 +271,15 @@ test("已发布应用：assetKind=app；缩略卡显示访问主机与状态；�
   assert.match(down, />重新发布</);
   assert.doesNotMatch(down, /<object/);
 });
+
+test("已发布应用（应用即扩展）：缩略卡用应用图标；详情面板有「打开应用」；非作者看不到下线 / 重新发布", async () => {
+  const { AppAssetThumb, AppAssetPanel } = await import("../src/features/assets/FileAsset.tsx");
+  const icon = "data:image/svg+xml;base64,PHN2Zy8+";
+  assert.match(renderToStaticMarkup(h(AppAssetThumb, { asset: appAsset({ iconData: icon }) })), /<img[^>]+src="data:image\/svg\+xml;base64,PHN2Zy8\+"/);
+  const author = renderToStaticMarkup(h(AppAssetPanel, { asset: appAsset(), canEdit: true, onUnpublish: () => {}, onRepublish: () => {}, onOpenApp: () => {} }));
+  assert.match(author, />打开应用</);
+  assert.match(author, />下线</);
+  const other = renderToStaticMarkup(h(AppAssetPanel, { asset: appAsset(), canEdit: false, onUnpublish: () => {}, onRepublish: () => {}, onOpenApp: () => {} }));
+  assert.match(other, />打开应用</);
+  assert.doesNotMatch(other, />下线</);
+});

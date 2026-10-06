@@ -45,6 +45,10 @@ export function UserMenu({ user, onSignedOut }: { user: Bootstrap["user"]; onSig
           <span className="shrink-0 text-ui font-medium text-ink">{user.name}</span>
           <span className="ml-auto min-w-0 truncate text-micro">{user.email}</span>
         </DropdownMenuLabel>
+        {/* 平台管理员按用户 ID 配置（PLATFORM_ADMIN_USER_IDS），这里给出自己的 ID */}
+        <p className="m-0 truncate px-2 pb-1.5 font-mono text-micro text-ink-4" title="用户 ID">
+          ID {user.id}
+        </p>
         <DropdownMenuSeparator />
         <DropdownMenuItem variant="destructive" onSelect={() => requestLeave(() => signOut())}>
           <LogOut />

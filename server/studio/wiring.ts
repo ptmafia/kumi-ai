@@ -56,7 +56,7 @@ import { registerRun, runContext, runOf } from "./run-context";
 import { acquireHarness, closeSessionHarness } from "./registry";
 import { skillResourcesFor, promptTemplatesFor } from "./skills-resources";
 import { mergeSkillLists, prepareSandbox, sandboxSettingsFor } from "./sandbox";
-import { ensureBuiltinSkill, SKILL_CREATOR_NAME } from "./builtin-skills";
+import { builtinSkillsFor } from "./builtin-skills";
 import { attachmentsBlock, saveUploads, syncUploadsToEnv, validateRunFiles, SANDBOX_UPLOADS_DIR, type RunFile, type UploadMeta } from "./uploads";
 import { applyRunCommand, enqueueRunCommand, pollRunCommands, recordHandledCommand, waitForCommandResult } from "./commands";
 import { INSTANCE_ID } from "./instance";
@@ -679,15 +679,8 @@ async function driveStudioRun(
           console.warn(`[wiring] 技能 ${sid} 不可用，本次运行跳过：` + (e instanceof Error ? e.message : String(e)));
         }
       }
-      // 允许创建技能：内置 skill-creator 随运行带上（不进 skillIds；checkSkill 按开关放行）
-      if (cfg.skillCreator === true) {
-        try {
-          const builtin = await ensureBuiltinSkill(ctx, SKILL_CREATOR_NAME);
-          if (builtin && !tc.skills.some((s) => s.id === builtin.id)) tc.skills.push(builtin);
-        } catch (e) {
-          console.warn(`[wiring] 安装内置 skill-creator 失败，本次运行不带它：` + (e instanceof Error ? e.message : String(e)));
-        }
-      }
+      // 内置技能（skill-creator / app-creator）随运行带上：不进 skillIds，checkSkill 按 builtinSkillAllowed 放行
+      for (const builtin of await builtinSkillsFor(ctx, cfg)) if (!tc.skills.some((s) => s.id === builtin.id)) tc.skills.push(builtin);
       for (const mid of cfg.mcpIds || [])
         tc.mcpServers.push((await resource(ctx, mid, "mcp")) as Resource<McpConfig>);
       // Phase 9：开启沙箱工具的 Agent 在编译工具前打开这个会话的沙箱、同步技能包并 loadSkills。

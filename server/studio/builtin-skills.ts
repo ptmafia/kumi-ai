@@ -1,16 +1,23 @@
-// 平台内置技能（目前只有 skill-creator）：源文件在 server/studio/builtin-skills/<name>/，由
-// scripts/gen-builtin-skills.mjs 内嵌进 builtin-skills.generated.ts。
+// 平台内置技能：源文件在 server/studio/builtin-skills/<name>/，由 scripts/gen-builtin-skills.mjs 内嵌进
+// builtin-skills.generated.ts。
+//   - skill-creator：Agent 开启「允许创建技能」（skillCreator）时提供；
+//   - app-creator：Agent 有沙箱工具、且平台与工作空间都开了应用发布时提供（应用即扩展，spec 2026-10-06 §5）。
+// 哪个 Agent 在什么条件下带哪些内置技能，只由 builtinSkillsFor / builtinSkillAllowed 决定（运行接线、子 Agent、
+// 系统提示词、load_skill 授权四处共用）。
 //
-// 安装方式：Agent 开启「允许创建技能」（skillCreator）时，运行开始前确保工作空间里有一份同名技能资源
+// 安装方式：运行开始前确保工作空间里有一份同名技能资源
 // （frontmatter.metadata.builtin = "true"）。复用现有技能的全部机制——load_skill / read_skill_file /
 // 同步进沙箱 / run_skill_script——不需要为内置技能另写一套读取路径。内置文件有更新时（digest 变了）
 // 自动覆盖成新版本。工作空间里已有用户自己上传的同名技能时不覆盖，返回 undefined。
 import { BUILTIN_SKILL_FILES } from "./builtin-skills.generated";
 import { saveSkillFiles } from "../skills";
 import { resources, sha, type Context } from "../store";
-import type { Resource, SkillConfig } from "../../shared/types";
+import { sandboxSettingsFor } from "./sandbox";
+import { publishSettingsFor } from "./cloudflare-publish";
+import type { AgentConfig, Resource, SkillConfig } from "../../shared/types";
 
 export const SKILL_CREATOR_NAME = "skill-creator";
+export const APP_CREATOR_NAME = "app-creator";
 export const BUILTIN_SKILLS: Record<string, Record<string, string>> = BUILTIN_SKILL_FILES;
 
 export function isBuiltinSkill(s: Pick<Resource, "name" | "data"> | undefined): boolean {
@@ -52,4 +59,35 @@ export async function ensureBuiltinSkill(ctx: Context, name: string): Promise<Re
   } finally {
     installing.delete(key);
   }
+}
+
+/** app-creator 的提供条件：Agent 有沙箱工具，工作空间配了沙箱，平台与工作空间都开了应用发布。 */
+async function appCreatorAvailable(ctx: Context, cfg: Pick<AgentConfig, "sandboxTools">): Promise<boolean> {
+  return cfg.sandboxTools === true && !!(await sandboxSettingsFor(ctx)) && !!(await publishSettingsFor(ctx));
+}
+
+async function builtinNamesFor(ctx: Context, cfg: Pick<AgentConfig, "skillCreator" | "sandboxTools">): Promise<string[]> {
+  const names: string[] = [];
+  if (cfg.skillCreator === true) names.push(SKILL_CREATOR_NAME);
+  if (await appCreatorAvailable(ctx, cfg)) names.push(APP_CREATOR_NAME);
+  return names;
+}
+
+/** 这个 Agent 本次运行带哪些内置技能（已确保装进工作空间）。安装失败的跳过，不让运行失败。 */
+export async function builtinSkillsFor(ctx: Context, cfg: Pick<AgentConfig, "skillCreator" | "sandboxTools">): Promise<Resource<SkillConfig>[]> {
+  const out: Resource<SkillConfig>[] = [];
+  for (const name of await builtinNamesFor(ctx, cfg)) {
+    try {
+      const s = await ensureBuiltinSkill(ctx, name);
+      if (s) out.push(s);
+    } catch (e) {
+      console.warn(`[builtin-skills] 安装内置技能 ${name} 失败，本次不带它：` + (e instanceof Error ? e.message : String(e)));
+    }
+  }
+  return out;
+}
+
+/** load_skill / read_skill_file 的授权：没绑定在 skillIds 里的内置技能，在提供条件满足时放行。 */
+export async function builtinSkillAllowed(ctx: Context, cfg: Pick<AgentConfig, "skillCreator" | "sandboxTools">, skill: Pick<Resource, "name" | "data">): Promise<boolean> {
+  return isBuiltinSkill(skill) && (await builtinNamesFor(ctx, cfg)).includes(skill.name);
 }

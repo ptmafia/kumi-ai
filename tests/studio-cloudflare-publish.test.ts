@@ -73,8 +73,16 @@ test("publishScriptName：按工作空间隔离、只含小写字母数字与连
   const b = publishScriptName("ws_beta", "我的 Todo App!");
   assert.match(a, /^[a-z0-9-]{3,63}$/);
   assert.notEqual(a, b, "不同工作空间同名应用的脚本名不同");
-  assert.ok(a.endsWith("-todo-app"));
-  assert.match(publishScriptName("ws_alpha", "中文"), /^[a-z0-9-]+-app$/);
+  assert.match(a, /-todo-app-[a-f0-9]{6}$/, "含非 ASCII 字符的名字：可读部分 + 名字哈希");
+});
+
+test("publishScriptName：中文等非 ASCII 名字不会撞到同一个脚本名（审查 I3）；纯 ASCII 名字保持可读", () => {
+  const names = ["周报助手", "记账", "周报 助手", "!!!", "???"];
+  const scripts = names.map((n) => publishScriptName("ws_1", n));
+  assert.equal(new Set(scripts).size, names.length, scripts.join(" "));
+  for (const s of scripts) assert.match(s, /^[a-z0-9-]{1,63}$/);
+  assert.equal(publishScriptName("ws_1", "shop"), publishScriptName("ws_1", "Shop"), "大小写不同的 ASCII 名字仍是同一个应用");
+  assert.match(publishScriptName("ws_1", "My Shop"), /-my-shop$/);
 });
 
 test("publishStaticSite：上传会话 → 分桶上传 → 带资产完成令牌部署脚本（SPA 回退）；再次发布只传变化的文件；删除下线", async () => {
@@ -202,4 +210,164 @@ test("网络层断开会重试（实测本机到 api.cloudflare.com 偶发 fetch
   const before = fake.calls.length;
   await assert.rejects(publishStaticSite({ ...cfg, apiToken: "wrong" }, publishScriptName(workspaceId, "retry-site-3"), site, { spa: false }), /Cloudflare API 调用失败/);
   assert.equal(fake.calls.length - before, 1, "HTTP 错误只调用一次");
+});
+
+test("publish_app 读项目里的 studio-app.json：manifest 存进应用、作者自动安装并固定、插槽默认绑定当前 Agent；manifest 不合法时不发布", async () => {
+  await configurePublish();
+  const backend = fakeE2bBackend();
+  _setE2bBackendForTests(() => backend);
+  try {
+    const agent = await addResource(ctx, "agent", "做应用的 Agent", {
+      description: "", prompt: "p", color: "blue", providerId: "demo", model: "", skillIds: [], toolIds: [], mcpIds: [],
+      memoryEnabled: false, memoryWrite: false, artifactEnabled: true, sandboxTools: true, maxTurns: 12, maxTokens: 4096,
+      timeoutSeconds: 180, approvalTimeoutSeconds: 300, autoApprove: [], subAgentIds: [], reasoningLevel: "off",
+      temperature: 0.3, starters: [], promptTemplates: [], status: "ready",
+    } as AgentConfig);
+    await insertRow("sessions", { id: "s_mf", workspaceId, agentId: agent.id, name: "s", createdAt: now(), updatedAt: now() });
+    await insertRow("runs", { id: "run_mf", workspaceId, sessionId: "s_mf", status: "running", mode: "live", snapshot: "{}", createdAt: now() });
+    const tc: StudioToolContext = { ctx, agentId: agent.id, runId: "run_mf", sessionId: "s_mf", skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agent.id], mcpServers: [], mcpConnections: [] };
+    const setup = await prepareSandbox(ctx, "s_mf", []);
+    assert.ok("env" in setup);
+    tc.env = setup.env;
+    const manifest = { manifestVersion: 1, name: "周报助手", description: "写周报", agents: { writer: { description: "写周报的 Agent" } }, permissions: ["agents.chat:writer", "data.user"] };
+    await setup.env.writeFile("/home/user/projects/weekly/studio-app.json", JSON.stringify(manifest), cc);
+    await setup.env.writeFile("/home/user/projects/weekly/dist/index.html", "<h1>周报</h1>", cc);
+    const tool = (await compileTools(tc)).find((t) => t.name === "publish_app")!;
+    const inv: AgentHarnessToolInvocation = { invocationId: "i", operationId: "run_mf", turnId: "t", getMemo: async () => undefined, setMemo: async () => {} };
+    const r = await tool.execute("c", { path: "/home/user/projects/weekly/dist", name: "weekly" }, () => {}, tc, inv, cc);
+    const out = JSON.parse((r.content as any[])[0].text);
+    assert.equal(out.published, true, JSON.stringify(out));
+    assert.equal(out.appUrl, `#/apps/res:${out.id}`);
+    const app = await resource(ctx, out.id, "artifact");
+    assert.equal(app.data.manifest.name, "周报助手");
+    assert.deepEqual(app.data.manifest.permissions, ["agents.chat:writer", "data.user"]);
+    const { getInstall, refOf, pinnedApps } = await import("../server/studio/apps/installs");
+    const st = await getInstall(ctx, refOf(out.id));
+    assert.equal(st.installed, true);
+    assert.deepEqual(st.agentBindings, { writer: agent.id });
+    assert.ok((await pinnedApps(ctx)).some((p) => p.ref === refOf(out.id)));
+
+    // manifest 不合法：工具返回错误，不发布
+    const before = fake.scripts.size;
+    await setup.env.writeFile("/home/user/projects/bad/studio-app.json", JSON.stringify({ ...manifest, backend: { main: "w.js" } }), cc);
+    await setup.env.writeFile("/home/user/projects/bad/dist/index.html", "<h1>bad</h1>", cc);
+    await assert.rejects(tool.execute("c2", { path: "/home/user/projects/bad/dist", name: "bad-app" }, () => {}, tc, inv, cc), /暂不支持应用后端/);
+    assert.equal(fake.scripts.size, before);
+  } finally {
+    _setE2bBackendForTests(undefined);
+    await _resetE2bPoolsForTests();
+  }
+});
+
+test("资产库「发布为应用」：没有 manifest 的 HTML 成为纯展示应用，作者自动安装", async () => {
+  await configurePublish();
+  const html = await addResource(ctx, "artifact", "活动页", { format: "html", content: "<h1>活动</h1>", description: "", agentId: "", sessionId: "" });
+  const app = await publishAsset(ctx, html.id, { name: "promo-page" });
+  assert.deepEqual(app.data.manifest.permissions, []);
+  assert.equal(app.data.manifest.name, "promo-page");
+  const { getInstall, refOf } = await import("../server/studio/apps/installs");
+  assert.equal((await getInstall(ctx, refOf(app.id))).installed, true);
+});
+
+test("发布时把构建产物打成 zip 存进资产文件库（bundleSha），readAppBundle 原样还原——商店上架快照用它", async () => {
+  await configurePublish();
+  const { publishFilesAsApp, readAppBundle } = await import("../server/studio/cloudflare-publish");
+  const files = { "/index.html": Buffer.from("<h1>包</h1>"), "/assets/app.js": Buffer.from("console.log(1)") };
+  const app = await publishFilesAsApp(ctx, cfg, "bundle-app", files, {});
+  assert.match(app.data.bundleSha, /^[a-f0-9]{64}$/);
+  const back = await readAppBundle(ctx, app.id);
+  assert.deepEqual(Object.keys(back).sort(), ["/assets/app.js", "/index.html"]);
+  assert.equal(Buffer.from(back["/index.html"]).toString(), "<h1>包</h1>");
+});
+
+test("带工具的应用：/.studio/tools.js 作为模块与包装器一起上传，不当静态资源；构建产物里保留它（商店快照要用）", async () => {
+  await configurePublish();
+  const { publishFilesAsApp, readAppBundle } = await import("../server/studio/cloudflare-publish");
+  const tools = "export default { async hello() { return 1; } };";
+  const app = await publishFilesAsApp(ctx, cfg, "tools-app", { "/index.html": Buffer.from("<h1/>"), "/.studio/tools.js": Buffer.from(tools) }, {});
+  const s = fake.scripts.get(app.data.scriptName)!;
+  assert.equal(s.modules["tools.js"], tools);
+  assert.match(s.modules["worker.js"], /import tools from "\.\/tools\.js"/);
+  assert.deepEqual(Object.keys(s.assets).sort(), ["/index.html"], "工具源码不对外暴露成静态文件");
+  assert.equal(app.data.fileCount, 1);
+  assert.equal(Buffer.from((await readAppBundle(ctx, app.id))["/.studio/tools.js"]).toString(), tools);
+  const plain = await publishFilesAsApp(ctx, cfg, "plain-app", { "/index.html": Buffer.from("<h1/>") }, {});
+  assert.equal(fake.scripts.get(plain.data.scriptName)!.modules["tools.js"], undefined);
+});
+
+test("publish_app：manifest 声明了工具就要有 tools.js（studio-app.json 旁），否则不发布", async () => {
+  await configurePublish();
+  const backend = fakeE2bBackend();
+  _setE2bBackendForTests(() => backend);
+  try {
+    const agent = await addResource(ctx, "agent", "工具 Agent", {
+      description: "", prompt: "p", color: "blue", providerId: "demo", model: "", skillIds: [], toolIds: [], mcpIds: [],
+      memoryEnabled: false, memoryWrite: false, artifactEnabled: true, sandboxTools: true, maxTurns: 12, maxTokens: 4096,
+      timeoutSeconds: 180, approvalTimeoutSeconds: 300, autoApprove: [], subAgentIds: [], reasoningLevel: "off",
+      temperature: 0.3, starters: [], promptTemplates: [], status: "ready",
+    } as AgentConfig);
+    await insertRow("sessions", { id: "s_tl", workspaceId, agentId: agent.id, name: "s", createdAt: now(), updatedAt: now() });
+    await insertRow("runs", { id: "run_tl", workspaceId, sessionId: "s_tl", status: "running", mode: "live", snapshot: "{}", createdAt: now() });
+    const tc: StudioToolContext = { ctx, agentId: agent.id, runId: "run_tl", sessionId: "s_tl", skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agent.id], mcpServers: [], mcpConnections: [] };
+    const setup = await prepareSandbox(ctx, "s_tl", []);
+    assert.ok("env" in setup);
+    tc.env = setup.env;
+    const manifest = { manifestVersion: 1, name: "带工具", tools: [{ name: "hello", description: "打招呼", parameters: { type: "object", properties: {} }, effect: "read" }] };
+    await setup.env.writeFile("/home/user/projects/t1/studio-app.json", JSON.stringify(manifest), cc);
+    await setup.env.writeFile("/home/user/projects/t1/dist/index.html", "<h1/>", cc);
+    const tool = (await compileTools(tc)).find((t) => t.name === "publish_app")!;
+    const inv: AgentHarnessToolInvocation = { invocationId: "i", operationId: "run_tl", turnId: "t", getMemo: async () => undefined, setMemo: async () => {} };
+    await assert.rejects(tool.execute("c", { path: "/home/user/projects/t1/dist", name: "t1" }, () => {}, tc, inv, cc), /tools\.js/);
+    await setup.env.writeFile("/home/user/projects/t1/tools.js", "export default { async hello() { return 'hi'; } };", cc);
+    const out = JSON.parse(((await tool.execute("c2", { path: "/home/user/projects/t1/dist", name: "t1" }, () => {}, tc, inv, cc)).content as any[])[0].text);
+    assert.equal(fake.scripts.get((await resource(ctx, out.id, "artifact")).data.scriptName)!.modules["tools.js"], "export default { async hello() { return 'hi'; } };");
+  } finally {
+    _setE2bBackendForTests(undefined);
+    await _resetE2bPoolsForTests();
+  }
+});
+
+test("审查 I3：沿用旧 manifest 重新发布时，从旧构建产物带上 tools.js（manifest 里还有工具就不能丢实现）", async () => {
+  await configurePublish();
+  const { publishFilesAsApp } = await import("../server/studio/cloudflare-publish");
+  const { parseManifest } = await import("../server/studio/apps/manifest");
+  const tools = "export default { async hi() { return 'hi'; } };";
+  const m = parseManifest({ manifestVersion: 1, name: "保工具", tools: [{ name: "hi", description: "打招呼", parameters: { type: "object" }, effect: "read" }] });
+  await publishFilesAsApp(ctx, cfg, "keep-tools", { "/index.html": Buffer.from("<h1>v1</h1>"), "/.studio/tools.js": Buffer.from(tools) }, { manifest: m });
+  const again = await publishFilesAsApp(ctx, cfg, "keep-tools", { "/index.html": Buffer.from("<h1>v2</h1>") }, {});
+  assert.equal(again.data.manifest.tools.length, 1);
+  assert.equal(fake.scripts.get(again.data.scriptName)!.modules["tools.js"], tools);
+});
+
+test("审查 I6：发布目录就是项目根目录时，tools.js 与 studio-app.json 不作为公开静态文件上传", async () => {
+  await configurePublish();
+  const backend = fakeE2bBackend();
+  _setE2bBackendForTests(() => backend);
+  try {
+    const agent = await addResource(ctx, "agent", "根目录 Agent", {
+      description: "", prompt: "p", color: "blue", providerId: "demo", model: "", skillIds: [], toolIds: [], mcpIds: [],
+      memoryEnabled: false, memoryWrite: false, artifactEnabled: true, sandboxTools: true, maxTurns: 12, maxTokens: 4096,
+      timeoutSeconds: 180, approvalTimeoutSeconds: 300, autoApprove: [], subAgentIds: [], reasoningLevel: "off",
+      temperature: 0.3, starters: [], promptTemplates: [], status: "ready",
+    } as AgentConfig);
+    await insertRow("sessions", { id: "s_root", workspaceId, agentId: agent.id, name: "s", createdAt: now(), updatedAt: now() });
+    await insertRow("runs", { id: "run_root", workspaceId, sessionId: "s_root", status: "running", mode: "live", snapshot: "{}", createdAt: now() });
+    const tc: StudioToolContext = { ctx, agentId: agent.id, runId: "run_root", sessionId: "s_root", skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agent.id], mcpServers: [], mcpConnections: [] };
+    const setup = await prepareSandbox(ctx, "s_root", []);
+    assert.ok("env" in setup);
+    tc.env = setup.env;
+    const manifest = { manifestVersion: 1, name: "根目录", tools: [{ name: "hi", description: "打招呼", parameters: { type: "object" }, effect: "read" }] };
+    await setup.env.writeFile("/home/user/projects/flat/studio-app.json", JSON.stringify(manifest), cc);
+    await setup.env.writeFile("/home/user/projects/flat/tools.js", "export default { async hi() { return 'SECRET-IN-TOOLS'; } };", cc);
+    await setup.env.writeFile("/home/user/projects/flat/index.html", "<h1>flat</h1>", cc);
+    const tool = (await compileTools(tc)).find((t) => t.name === "publish_app")!;
+    const inv: AgentHarnessToolInvocation = { invocationId: "i", operationId: "run_root", turnId: "t", getMemo: async () => undefined, setMemo: async () => {} };
+    const out = JSON.parse(((await tool.execute("c", { path: "/home/user/projects/flat", name: "flat" }, () => {}, tc, inv, cc)).content as any[])[0].text);
+    const s = fake.scripts.get((await resource(ctx, out.id, "artifact")).data.scriptName)!;
+    assert.deepEqual(Object.keys(s.assets).sort(), ["/index.html"]);
+    assert.match(s.modules["tools.js"], /SECRET-IN-TOOLS/);
+  } finally {
+    _setE2bBackendForTests(undefined);
+    await _resetE2bPoolsForTests();
+  }
 });

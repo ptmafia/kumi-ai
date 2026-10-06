@@ -121,11 +121,23 @@ export function requireAgentScope(ctx: Context, agentId: string) {
   )
     fail(403, "此 API Key 无权访问该 Agent");
 }
-export async function resource(ctx: Context, rid: string, kind?: Kind): Promise<Resource> {
+/**
+ * 应用（artifact / format:"app"）有所有者：只对作者与已分享到空间时可见（spec 2026-10-06 §2.1）。
+ * 其他资源在空间内都可见。
+ */
+export function isAppVisible(ctx: Pick<Context, "userId">, r: Pick<Resource, "kind" | "data">): boolean {
+  const d = r.data as { format?: string; ownerId?: string; visibility?: string } | undefined;
+  if (r.kind !== "artifact" || d?.format !== "app") return true;
+  return d.ownerId === ctx.userId || d.visibility === "workspace";
+}
+/** includeHidden：应用模块自己判断可用性时用（例如告诉安装者「已不再分享」而不是 404）。 */
+export async function resource(ctx: Context, rid: string, kind?: Kind, o: { includeHidden?: boolean } = {}): Promise<Resource> {
   const row = await repo(Resources).findOneBy({ id: rid, workspaceId: ctx.workspaceId });
   if (!row || (kind && row.kind !== kind))
     fail(404, "找不到资源或资源不属于当前工作空间");
-  return unpack(row);
+  const r = unpack(row);
+  if (!o.includeHidden && !isAppVisible(ctx, r)) fail(404, "找不到资源或资源不属于当前工作空间");
+  return r;
 }
 export function unpack(row: any): Resource {
   // bigint 列（createdAt/updatedAt 等）已经在 entities.ts 的 bigintToNumber
@@ -137,12 +149,13 @@ export function unpack(row: any): Resource {
     secret: undefined,
   };
 }
-export async function resources(ctx: Context, kind?: Kind): Promise<Resource[]> {
+export async function resources(ctx: Context, kind?: Kind, o: { includeHidden?: boolean } = {}): Promise<Resource[]> {
   const rows = await repo(Resources).find({
     where: kind ? { workspaceId: ctx.workspaceId, kind } : { workspaceId: ctx.workspaceId },
     order: { updatedAt: "DESC" },
   });
-  return rows.map(unpack);
+  const all = rows.map(unpack);
+  return o.includeHidden ? all : all.filter((r) => isAppVisible(ctx, r));
 }
 export async function resourceSecret(ctx: Context, rid: string): Promise<string> {
   const row = await repo(Resources).findOneBy({ id: rid, workspaceId: ctx.workspaceId });
@@ -206,6 +219,7 @@ export async function resourceVersions(ctx: Context, rid: string) {
 }
 export async function rollbackResource(ctx: Context, rid: string, version: number): Promise<Resource> {
   const current = await resource(ctx, rid);
+  if (current.kind === "artifact" && current.data?.format === "app") fail(400, "应用的版本靠重新发布产生，不能回滚");
   const target = await repo(ResourceVersions).findOneBy({
     resourceId: rid,
     workspaceId: ctx.workspaceId,
@@ -214,6 +228,19 @@ export async function rollbackResource(ctx: Context, rid: string, version: numbe
   if (!target) fail(404, "该版本不存在");
   const data = await validateResource(ctx, current.kind, JSON.parse(target.data));
   return updateResource(ctx, rid, target.name, data);
+}
+/**
+ * 应用资产（artifact / format:"app"）的不变量，所有改写路径（通用 PUT、save_asset 替换、发布、分享、下线）都经过这里：
+ * 只有作者能改；格式不能在应用与其他类型之间互换；脚本名与作者不能变（否则能借下线覆盖别的空间的线上应用）。
+ */
+function guardAppUpdate(ctx: Context, old: Resource, data: any) {
+  const wasApp = old.kind === "artifact" && old.data?.format === "app";
+  const isApp = old.kind === "artifact" && data?.format === "app";
+  if (!wasApp && !isApp) return;
+  if (!wasApp) fail(400, "应用要通过发布产生");
+  if (old.data.ownerId !== ctx.userId) fail(403, "只有应用作者可以修改这个应用");
+  if (!isApp) fail(400, "应用不能改成其他类型的资产");
+  if (data.scriptName !== old.data.scriptName || data.ownerId !== old.data.ownerId) fail(400, "应用的脚本名与作者不能修改");
 }
 export async function updateResource(
   ctx: Context,
@@ -238,6 +265,7 @@ export async function updateResource(
         .where("r.id = :rid AND r.workspaceId = :ws", { rid, ws: ctx.workspaceId })
         .getOne();
     const old = await resource(ctx, rid);
+    guardAppUpdate(ctx, old, data);
     await archiveResource(ctx, old);
     await repo(Resources).update(
       { id: rid, workspaceId: ctx.workspaceId },
@@ -395,6 +423,13 @@ export const artifactSchema = z.discriminatedUnion("format", [
     publishedAt: z.number().int(),
     sourceAssetId: z.string().max(100).optional(),
     unpublishedAt: z.number().int().optional(),
+    /** 应用即扩展（spec 2026-10-06 §2.1）：manifest 由 server/studio/apps/manifest.ts 在发布时校验 */
+    manifest: z.record(z.string(), z.unknown()),
+    ownerId: z.string().min(1).max(100),
+    visibility: z.enum(["private", "workspace"]),
+    version: z.number().int().min(1),
+    iconData: z.string().max(100_000).regex(/^data:image\/(svg\+xml|png|jpeg|webp);base64,/).optional(),
+    bundleSha: z.string().regex(/^[a-f0-9]{64}$/),
     ...artifactBase,
   }),
 ]);

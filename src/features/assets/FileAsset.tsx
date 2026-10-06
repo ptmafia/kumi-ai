@@ -2,6 +2,7 @@ import { FileArchive, FileText, Globe } from "lucide-react";
 import { formatBytes } from "../../../shared/attachments";
 import { PreviewFrame } from "@/components/PreviewFrame";
 import { Button } from "@/components/ui/button";
+import { AppIcon } from "@/features/apps/AppIcon";
 import { ASSET_KIND_LABEL, assetExtLabel, assetKind, embedCodeOf, type Asset, type AssetKind } from "./model";
 
 /**
@@ -155,7 +156,7 @@ export function AppAssetThumb({ asset }: { asset: Asset }) {
   const down = !!asset.data.unpublishedAt;
   return (
     <div className="relative flex aspect-[16/10] flex-col items-center justify-center gap-1.5 border-b border-divider bg-surface-2 px-3">
-      <Globe aria-hidden className="size-8 text-ink-3" />
+      {asset.data.iconData ? <AppIcon name={asset.name} iconUrl={asset.data.iconData} className="size-10 rounded-lg" /> : <Globe aria-hidden className="size-8 text-ink-3" />}
       <span className="max-w-full truncate font-mono text-caption text-ink-2">{hostOf(asset.data.url ?? "")}</span>
       <span className={down ? "text-caption text-err-fg" : "text-caption text-ink-4"}>{down ? "已下线" : `已发布 · ${asset.data.fileCount ?? 0} 个文件`}</span>
     </div>
@@ -163,7 +164,20 @@ export function AppAssetThumb({ asset }: { asset: Asset }) {
 }
 
 /** 已发布应用的详情：内嵌预览、地址、嵌入代码、下线 / 重新发布（纯展示，动作由页面传入） */
-export function AppAssetPanel({ asset, canEdit, onUnpublish, onRepublish }: { asset: Asset; canEdit: boolean; onUnpublish: () => void; onRepublish: () => void }) {
+export function AppAssetPanel({
+  asset,
+  canEdit,
+  onUnpublish,
+  onRepublish,
+  onOpenApp,
+}: {
+  asset: Asset;
+  /** 作者本人（下线 / 重新发布只有作者能做） */
+  canEdit: boolean;
+  onUnpublish: () => void;
+  onRepublish: () => void;
+  onOpenApp?: () => void;
+}) {
   const url = asset.data.url ?? "";
   const down = !!asset.data.unpublishedAt;
   return (
@@ -175,6 +189,11 @@ export function AppAssetPanel({ asset, canEdit, onUnpublish, onRepublish }: { as
             {url}
           </a>
           <span className="ml-auto" />
+          {onOpenApp && !down && (
+            <Button size="sm" onClick={onOpenApp}>
+              打开应用
+            </Button>
+          )}
           {canEdit &&
             (down ? (
               <Button variant="secondary" size="sm" onClick={onRepublish}>

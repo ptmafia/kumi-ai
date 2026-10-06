@@ -43,7 +43,7 @@ import {
   type Session,
 } from "@earendil-works/pi-agent-core";
 import { createLocalFileSystem } from "./filesystem";
-import { dataDir, now, type Context } from "../store";
+import { dataDir, id, now, ownSession, resource, type Context } from "../store";
 // 本文件已有局部变量 repo（JsonlSessionRepo），ORM 的 repo() 换个名字避免遮蔽
 import { repo as dbRepo, tx, isUniqueViolation } from "../db/data-source.ts";
 import { Sessions } from "../db/entities.ts";
@@ -402,4 +402,27 @@ export async function deleteSessionStorage(
   if (!removed.ok) {
     throw new Error(`删除会话正文失败: ${removed.error.message}`);
   }
+}
+
+/** 新建会话（会话页 POST /sessions 与应用的 agents.chat 共用）；appRef = 由哪个应用发起。 */
+export async function createSession(ctx: Context, agentId: string, name: string, o: { appRef?: string; appUserId?: string } = {}) {
+  const a = await resource(ctx, agentId, "agent"),
+    sid = id("session");
+  await dbRepo(Sessions).insert({
+    id: sid,
+    workspaceId: ctx.workspaceId,
+    agentId: a.id,
+    name,
+    archived: false,
+    activeRun: null,
+    createdAt: now(),
+    updatedAt: now(),
+    storagePath: null,
+    activeBranch: null,
+    lastPreview: null,
+    needsResume: false,
+    appRef: o.appRef ?? null,
+    appUserId: o.appUserId ?? null,
+  });
+  return ownSession(ctx, sid);
 }

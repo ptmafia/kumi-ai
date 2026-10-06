@@ -72,7 +72,7 @@ export function FileArtifactCard({
 }
 
 /** 沙箱里运行的应用的预览卡（preview_app）：「打开预览」在右侧分栏里嵌入，「新窗口」直接打开公网地址。 */
-export function PreviewCard({ title, url, active, onOpen }: { title: string; url: string; active: boolean; onOpen: () => void }) {
+export function PreviewCard({ title, url, active, onOpen, openLabel = "打开预览" }: { title: string; url: string; active: boolean; onOpen: () => void; openLabel?: string }) {
   return (
     <div className={cn("flex max-w-md items-center gap-3 rounded-lg border bg-surface px-3 py-2.5", active ? "border-ink" : "border-border-soft")}>
       <span aria-hidden className="flex h-10 w-13 shrink-0 items-center justify-center rounded-sm border border-border-strong bg-surface-2">
@@ -89,7 +89,7 @@ export function PreviewCard({ title, url, active, onOpen }: { title: string; url
         </a>
       </Button>
       <Button variant="secondary" size="sm" onClick={onOpen}>
-        打开预览
+        {openLabel}
       </Button>
     </div>
   );

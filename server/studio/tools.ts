@@ -49,9 +49,11 @@ import {
 } from "../store";
 import { saveSkillFiles, skillFile } from "../skills";
 import { readSandboxDirFiles, readSandboxPath, storeAssetBytes } from "./assets";
-import { publishFilesAsApp, publishSettingsFor } from "./cloudflare-publish";
+import { publishFilesAsApp, publishSettingsFor, readSandboxManifest, TOOLS_PATH } from "./cloudflare-publish";
+import { appsWithToolsFor, autoInstallForCreator, refOf } from "./apps/installs";
+import { appToolName, callAppTool } from "./apps/app-tools";
 import { waitForHttp } from "./preview";
-import { ensureBuiltinSkill, isBuiltinSkill, SKILL_CREATOR_NAME } from "./builtin-skills";
+import { builtinSkillAllowed, builtinSkillsFor } from "./builtin-skills";
 import { safeFetch, safeHeaders, readLimited } from "../network";
 import { createSandboxTools, openSandboxFor, parseSandboxSettings, runSkillScriptInEnv } from "./sandbox";
 import { INSTANCE_ID } from "./instance";
@@ -315,10 +317,7 @@ export async function compileSubToolsetFor(
       /* 失效的技能绑定跳过 */
     }
   }
-  if (agent.data.skillCreator === true) {
-    const builtin = await ensureBuiltinSkill(rootTc.ctx, SKILL_CREATOR_NAME).catch(() => undefined);
-    if (builtin && !tc.skills.some((s) => s.id === builtin.id)) tc.skills.push(builtin);
-  }
+  for (const builtin of await builtinSkillsFor(rootTc.ctx, agent.data)) if (!tc.skills.some((s) => s.id === builtin.id)) tc.skills.push(builtin);
   for (const mid of agent.data.mcpIds || []) {
     try {
       tc.mcpServers.push((await resource(rootTc.ctx, mid, "mcp")) as Resource<McpConfig>);
@@ -438,8 +437,8 @@ async function checkSkill(
   await check(tc, context);
   const cfg = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
   const skill = await resource(tc.ctx, skillId, "skill");
-  // 内置 skill-creator 不进 skillIds：Agent 开着「允许创建技能」就算授权
-  if (!cfg.skillIds.includes(skillId) && !(cfg.skillCreator === true && isBuiltinSkill(skill))) fail(403, "技能权限已撤销");
+  // 内置技能不进 skillIds：提供条件满足就算授权（builtin-skills.ts 的 builtinSkillAllowed）
+  if (!cfg.skillIds.includes(skillId) && !(await builtinSkillAllowed(tc.ctx, cfg, skill))) fail(403, "技能权限已撤销");
 }
 
 /**
@@ -616,6 +615,11 @@ const publishAppParams = Type.Object({
   name: Type.String({ description: "应用名（英文小写最好，会出现在访问地址里）；同名再次发布会更新同一个应用" }),
   description: Type.Optional(Type.String({ description: "一句话说明" })),
   spa: Type.Optional(Type.Boolean({ description: "单页应用（前端路由）：找不到的路径回退到 index.html，默认 true" })),
+  agents: Type.Optional(
+    Type.Record(Type.String(), Type.String(), {
+      description: "studio-app.json 里 Agent 插槽 → 本空间 Agent id（作者自己那份的绑定）；不填时每个插槽都绑定当前 Agent",
+    }),
+  ),
 });
 
 const runSkillScriptParams = Type.Object({
@@ -1780,8 +1784,9 @@ export async function compileTools(
       name: "publish_app",
       label: "发布应用",
       description:
-        "把沙箱里构建好的静态站点（根部有 index.html，例如 Vite / React 项目的 dist 目录）发布到 Cloudflare，得到一个公开访问、可以嵌入其他应用的地址，" +
-        "并记录到资产库。需要构建的项目先在沙箱里 npm run build。发布需要用户确认。",
+        "把沙箱里构建好的静态站点（根部有 index.html，例如 Vite / React 项目的 dist 目录）发布成 Studio 应用：上线到 Cloudflare、记录到资产库、" +
+        "为用户安装并固定到菜单栏（appUrl 是 Studio 里打开它的地址）。项目根目录的 studio-app.json 是应用的 manifest（名称、Agent 插槽、权限，见 app-creator 技能）。" +
+        "需要构建的项目先在沙箱里 npm run build。同名再次发布即更新版本。发布需要用户确认。",
       parameters: publishAppParams,
       executionMode: "sequential",
       async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
@@ -1791,21 +1796,40 @@ export async function compileTools(
         requireEdit(toolContext.ctx);
         const cfg = await publishSettingsFor(toolContext.ctx);
         if (!cfg) fail(400, "应用发布配置已被移除");
+        // 应用即扩展：项目里的 studio-app.json（发布目录或其上两级）是应用的 manifest；没有就是纯展示应用
+        const found = await readSandboxManifest(toolContext.env, params.path, context);
+        const manifest = found?.manifest;
+        // 插槽绑定在发布前校验：Agent id 不存在时不能先把线上应用改了再报错
+        for (const agentId of Object.values(params.agents ?? {})) await resource(toolContext.ctx, agentId, "agent");
         const files = await readSandboxDirFiles(toolContext.env, params.path, context);
+        if (found?.tools !== undefined) files[TOOLS_PATH] = Buffer.from(found.tools, "utf8");
+        // 发布目录就是项目根目录时，manifest 与工具源码不能作为公开静态文件（审查 I6）
+        if (found && found.dir.replace(/\/+$/, "") === params.path.replace(/\/+$/, "")) {
+          delete files["/studio-app.json"];
+          delete files["/tools.js"];
+        }
         const app = await publishFilesAsApp(toolContext.ctx, cfg!, params.name, files, {
           description: params.description,
           agentId: toolContext.agentId,
           sessionId: toolContext.sessionId,
           spa: params.spa !== false,
+          ...(manifest ? { manifest } : {}),
         });
+        const ref = refOf(app.id);
+        const bindings = Object.fromEntries(Object.keys(app.data.manifest.agents).map((slot) => [slot, params.agents?.[slot] ?? toolContext.agentId]));
+        await autoInstallForCreator(toolContext.ctx, ref, bindings);
         emit(toolContext.ctx, toolContext.runId, "artifact_created", { id: app.id, name: app.name });
         return textResult({
           published: true,
-          created: true,
+          created: app.data.version === 1,
           id: app.id,
+          ref,
           name: app.name,
+          version: app.data.version,
+          appUrl: `#/apps/${ref}`,
           url: app.data.url,
           files: app.data.fileCount,
+          permissions: app.data.manifest.permissions,
           embed: `<iframe src="${app.data.url}" style="width:100%;height:640px;border:0" loading="lazy"></iframe>`,
         });
       },
@@ -1867,6 +1891,37 @@ export async function compileTools(
       },
     };
     tools.push(saveAsset);
+  }
+
+  // 应用工具（spec 2026-10-06 §8）：本次运行的用户给这个 Agent 开了工具的应用。API Key 触发的运行没有用户安装记录，不带。
+  if (!tc.ctx.apiKeyId) {
+    for (const { app, install } of await appsWithToolsFor(tc.ctx, tc.agentId)) {
+      for (const spec of app.manifest.tools) {
+        const name = appToolName(app, spec.name);
+        if (tools.some((t) => t.name === name)) continue;
+        tc.labels.set(name, `${app.name} · ${spec.description}`);
+        tc.approvalPolicy.set(name, () => spec.effect === "write" || spec.approval === true);
+        markIdempotent(tc, name, false);
+        tools.push({
+          name,
+          label: `${app.name} · ${spec.name}`,
+          description: `【应用「${app.name}」的工具】${spec.description}`,
+          parameters: Type.Unsafe(spec.parameters),
+          executionMode: "sequential",
+          async execute(_toolCallId, params, _onUpdate, toolContext: StudioToolContext, _invocation, context) {
+            await check(toolContext, context);
+            // 执行时重新读：期间应用被下线 / 取消分享、或用户关掉了这个 Agent 的工具，都不再执行
+            const current = (await appsWithToolsFor(toolContext.ctx, toolContext.agentId)).find((x) => x.app.ref === app.ref);
+            if (!current || !current.app.manifest.tools.some((t) => t.name === spec.name)) fail(403, "应用工具已不可用或已被关闭");
+            try {
+              return textResult(await callAppTool(toolContext.ctx, current!.app, current!.install, spec.name, params, context.abortSignal));
+            } catch (e) {
+              return { content: [{ type: "text", text: (e as Error).message }], details: {}, isError: true } as AgentToolResult<Record<string, never>>;
+            }
+          },
+        });
+      }
+    }
   }
 
   return tools;

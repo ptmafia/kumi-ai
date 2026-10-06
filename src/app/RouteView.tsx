@@ -8,6 +8,9 @@ import { AssetsPage } from "@/features/assets/AssetsPage";
 import { HomePage } from "@/features/home/HomePage";
 import { SessionsPage } from "@/features/sessions/SessionsPage";
 import { SettingsPage } from "@/features/settings/SettingsPage";
+import { AppPage } from "@/features/apps/AppPage";
+import { ExplorePage } from "@/features/apps/ExplorePage";
+import { StorePage } from "@/features/apps/StorePage";
 import type { Route } from "./routes";
 
 /**
@@ -42,5 +45,11 @@ export function RouteView({
       return <AssetDetailPage key={route.assetId} assetId={route.assetId} data={data} refresh={refresh} />;
     case "settings":
       return <SettingsPage key={ws} tab={route.tab} data={data} refresh={refresh} />;
+    case "apps":
+      return <ExplorePage key={ws} tab={route.tab} refresh={refresh} />;
+    case "app":
+      return <AppPage key={`${ws}/${route.ref}`} appRef={route.ref} refresh={refresh} isPlatformAdmin={!!data.isPlatformAdmin} />;
+    case "store":
+      return <StorePage isPlatformAdmin={!!data.isPlatformAdmin} />;
   }
 }

@@ -2,6 +2,12 @@ import { deleteSessionUploads, readUpload } from "./studio/uploads";
 import { readAssetFile } from "./studio/assets";
 import { assetPreviewStatus, startAssetPreview } from "./studio/preview";
 import { publishAsset, unpublishApp } from "./studio/cloudflare-publish";
+import { followRunEvents } from "./studio/run-follow";
+import { handleAppsApi } from "./studio/apps/routes";
+import { pinnedApps, refOf, removeAppEverywhere } from "./studio/apps/installs";
+import { isPlatformAdmin } from "./studio/apps/store";
+import { resolveAppToken } from "./studio/apps/tokens";
+import { createSession } from "./studio/sessions";
 import { platformCloudflareSandbox, platformPublishConfig, platformTrustedHosts } from "./studio/cloudflare-platform";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
@@ -98,6 +104,10 @@ import { validateUrl, safeHeaders, safeFetch } from "./network";
 import { invalidateWorkspaceSecrets, workspaceRedactor } from "./redact";
 import type { Kind } from "../shared/types";
 
+/** 应用资产（format:"app"）只有作者能改、删、下线；分享到空间只是让别人能用 */
+function requireAppAuthor(ctx: Context, r: { kind: string; data: any }) {
+  if (r.kind === "artifact" && r.data?.format === "app" && r.data.ownerId !== ctx.userId) fail(403, "只有应用作者可以修改、下线或删除这个应用");
+}
 const send = (res: ServerResponse, data: any, status = 200) => {
   res.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
@@ -145,65 +155,11 @@ function streamRunEvents(
     "X-Accel-Buffering": "no",
   });
   res.flushHeaders();
-  let cursor = Math.max(0, after);
-  let closed = false;
-  const stop = () => {
-    closed = true;
-    clearInterval(timer);
-    res.end();
-  };
-  // tick 异步化后，上一轮的查询可能还没回来下一轮定时器就到了：用 busy 防止
-  // 两轮并发推进同一个 cursor（重复推送或乱序）。
-  let busy = false;
-  const tick = async () => {
-    if (closed || busy) return;
-    busy = true;
-    try {
-      // API-key contexts have no membership row; their access was already
-      // settled when the key resolved, so only re-check cookie sessions.
-      if (!ctx.apiKeyId) await authorize(ctx.userId, ctx.workspaceId);
-      // 先读状态、再读事件（原先的顺序相反）：原先同步执行时两次读之间不可能插进
-      // 写入；异步化后插得进来。先读到终态、再读事件，就保证终态之前落库的事件
-      // （含 run_finished，见 wiring.ts 收尾段）都在这一批里，不会断流漏掉。
-      const run = await repo(Runs).findOne({
-        where: { id: runId },
-        select: { id: true, status: true },
-      });
-      const events = await repo(Events).find({
-        where: { runId, workspaceId: ctx.workspaceId, id: MoreThan(cursor) },
-        select: { id: true, type: true, data: true, createdAt: true },
-        order: { id: "ASC" },
-        take: 300,
-      });
-      if (closed) return;
-      // 限制 F：事件写入时已脱敏；读出时再过一遍（幂等），把改动之前落库的历史事件
-      // 也遮住。
-      const hide = await workspaceRedactor(ctx.workspaceId);
-      if (closed) return;
-      for (const e of events) {
-        cursor = e.id;
-        res.write(
-          `id: ${e.id}\ndata: ${JSON.stringify({ id: e.id, type: e.type, data: hide(JSON.parse(e.data)), createdAt: e.createdAt })}\n\n`,
-        );
-      }
-      const status = run?.status;
-      if (
-        !["running", "awaiting_approval"].includes(status as string) &&
-        events.length < 300
-      )
-        stop();
-    } catch {
-      stop();
-    } finally {
-      busy = false;
-    }
-  };
-  const timer = setInterval(tick, 180);
-  res.on("close", () => {
-    closed = true;
-    clearInterval(timer);
-  });
-  void tick();
+  const ac = new AbortController();
+  res.on("close", () => ac.abort());
+  void followRunEvents(ctx, runId, (e) => res.write(`id: ${e.id}\ndata: ${JSON.stringify(e)}\n\n`), { after, signal: ac.signal })
+    .catch(() => {})
+    .finally(() => res.end());
 }
 /**
  * sessions 行对外的线上形状保持不变：archived / needsResume 在实体里是 boolean
@@ -216,25 +172,6 @@ function wireSession<T extends Partial<SessionRow>>(s: T) {
     ...(s.archived !== undefined ? { archived: s.archived ? 1 : 0 } : {}),
     ...(s.needsResume !== undefined ? { needsResume: s.needsResume ? 1 : 0 } : {}),
   };
-}
-async function createSession(ctx: Context, agentId: string, name: string) {
-  const a = await resource(ctx, agentId, "agent"),
-    sid = id("session");
-  await repo(Sessions).insert({
-    id: sid,
-    workspaceId: ctx.workspaceId,
-    agentId: a.id,
-    name,
-    archived: false,
-    activeRun: null,
-    createdAt: now(),
-    updatedAt: now(),
-    storagePath: null,
-    activeBranch: null,
-    lastPreview: null,
-    needsResume: false,
-  });
-  return ownSession(ctx, sid);
 }
 /**
  * 发起一次运行。
@@ -296,6 +233,15 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       ),
       parts = url.pathname.slice(5).split("/").filter(Boolean);
     const method = req.method || "GET";
+    // 应用令牌（app_…，工具后端回调用）：只能调 POST /apps/:ref/invoke，其他接口一律 401
+    const appToken = /^Bearer (app_\S+)$/.exec(String(req.headers.authorization ?? ""))?.[1];
+    if (appToken) {
+      if (!(parts[0] === "apps" && parts[2] === "invoke" && method === "POST" && parts.length === 3)) fail(401, "应用令牌只能用于调用应用能力");
+      const t = await resolveAppToken(appToken);
+      if (!t) fail(401, "应用令牌无效或已过期");
+      await handleAppsApi(req, res, t!.ctx, parts, method, { send, json }, { tokenRef: t!.ref, tokenScopes: t!.scopes, readOnly: t!.readOnly });
+      return;
+    }
     const viaApiKey = !!bearerToken(req);
     // CSRF only applies to ambient cookie auth; a bearer token is never sent automatically.
     if (!viaApiKey && !["GET", "HEAD"].includes(method)) ensureOrigin(req);
@@ -366,6 +312,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       return send(res, (await createWorkspace(user.id, body.name)), 201);
     }
     const ctx = await requestContext(req);
+    if ((parts[0] === "apps" || parts[0] === "store") && (await handleAppsApi(req, res, ctx, parts, method!, { send, json }))) return;
     if (parts[0] === "bootstrap" && method === "GET") {
       const list = await workspaces(user.id);
       return send(res, {
@@ -377,7 +324,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           await repo(Sessions).find({
             where: { workspaceId: ctx.workspaceId },
             select: { id: true, agentId: true, name: true, archived: true,
-              activeRun: true, createdAt: true, updatedAt: true },
+              activeRun: true, createdAt: true, updatedAt: true, appRef: true },
             order: { updatedAt: "DESC" },
             take: 300,
           })
@@ -389,6 +336,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           take: 100,
         }),
         settings: (await workspaceData(ctx)),
+        apps: { pinned: await pinnedApps(ctx) },
+        isPlatformAdmin: await isPlatformAdmin(user.id),
       });
     }
     if (parts[0] === "members") {
@@ -510,6 +459,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     }
     if (parts[0] === "assets" && parts[1] && parts[2] === "unpublish" && method === "POST") {
       requireEdit(ctx);
+      requireAppAuthor(ctx, await resource(ctx, parts[1], "artifact"));
       await unpublishApp(ctx, parts[1]);
       await audit(ctx, "asset.unpublish", parts[1], {});
       return send(res, await resource(ctx, parts[1], "artifact"));
@@ -581,7 +531,12 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         if (["mcp", "tool", "provider"].includes(b.kind)) requireOwner(ctx);
         const old =
           method === "PUT" ? (await resource(ctx, parts[1], b.kind as Kind)) : null;
-        const data = await validateResource(ctx, b.kind as Kind, b.data);
+        if (old) requireAppAuthor(ctx, old);
+        // 应用资产只能经发布产生（publish_app / 资产库「发布为应用」），不能手工建
+        if (b.kind === "artifact" && (b.data as { format?: string })?.format === "app" && !old) fail(400, "应用要通过发布产生");
+        // 应用资产经通用接口只能改名称与描述；地址、脚本名、作者、manifest 等由发布 / 分享 / 下线接口维护
+        const input = old?.kind === "artifact" && old.data?.format === "app" ? { ...old.data, description: String(b.data?.description ?? old.data.description) } : b.data;
+        const data = await validateResource(ctx, b.kind as Kind, input);
         if (b.kind === "provider") await validateUrl(data.baseUrl);
         if ((b.kind === "tool" && data.type === "http") || b.kind === "mcp") {
           await validateUrl(data.url);
@@ -632,6 +587,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       if (method === "DELETE") {
         const r = await resource(ctx, parts[1]);
         if (["mcp", "tool", "provider"].includes(r.kind)) requireOwner(ctx);
+        requireAppAuthor(ctx, r);
         const refs = (await resources(ctx, "agent")).filter(
           (a) =>
             a.data.providerId === r.id ||
@@ -668,9 +624,10 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           });
         } else {
           // 已发布的应用：先在 Cloudflare 上下线（墓碑），再删资产记录；下线失败就不删，免得留下没人管的线上应用
-          if (r.kind === "artifact" && (r.data as { format?: string })?.format === "app" && !(r.data as { unpublishedAt?: number }).unpublishedAt)
-            await unpublishApp(ctx, r.id);
+          const isApp = r.kind === "artifact" && (r.data as { format?: string })?.format === "app";
+          if (isApp && !(r.data as { unpublishedAt?: number }).unpublishedAt) await unpublishApp(ctx, r.id);
           await repo(Resources).delete({ id: r.id, workspaceId: ctx.workspaceId });
+          if (isApp) await removeAppEverywhere(ctx.workspaceId, refOf(r.id));
         }
         if (r.kind === "skill") removeSkillFiles(ctx, r.id);
         await audit(ctx, "resource.delete", r.id, { kind: r.kind, name: r.name });

@@ -1,0 +1,124 @@
+---
+name: app-creator
+description: 创建或改进 Pi Studio 应用（Web 应用插件）。当用户要求"做一个应用 / 做个小工具 / 做一个能调用 Agent 的页面 / 把这个流程做成应用 / 改进某个应用"时使用。应用在沙箱里用模板开发、构建，经 publish_app 发布后成为 Studio 的一部分：自动安装并固定到用户的菜单栏，可以分享给同空间的人，并能以使用者身份调用 Agent、保存数据、读写资产库。
+metadata:
+  builtin: "true"
+  version: "1.0"
+---
+
+# 应用创建器
+
+Pi Studio 里「一切扩展都是应用」。应用是一套静态前端（HTML / JS / CSS），发布到 Cloudflare 后在 Studio 的应用页里运行，
+通过 `studio-sdk.js` 以**当前使用者的身份**调用 Studio 的能力。应用拿不到任何密钥：所有调用都经 Studio 转发、按权限检查并审计。
+
+## 工作流程
+
+1. **弄清楚要做什么**：应用给谁用、核心操作是什么、需要 Agent 做什么、要记住哪些数据（只属于自己的，还是整个空间共享的）。不清楚就先问用户。
+2. **从模板开始**：把本技能的 `templates/vite-ts/` 整个复制到 `/home/user/projects/<应用名>/`（应用名用英文小写和连字符，它会出现在访问地址里）：
+   ```bash
+   mkdir -p /home/user/projects && cp -r <本技能目录>/templates/vite-ts /home/user/projects/<应用名>
+   cd /home/user/projects/<应用名> && npm install
+   ```
+   技能目录的位置见系统提示词里技能列表给出的路径。模板已经接好 SDK、manifest 和相对路径构建（`base: "./"`）。也可以换成 React / Vue 等框架，但要保留 `src/studio-sdk.js`、`studio-app.json`，并保持相对路径构建。
+3. **写 `studio-app.json`**（见下文），只申请真正用到的权限。
+4. **写应用**：界面要完整可用，有加载中、空状态、出错状态；适配窄屏；中文文案。
+5. **构建并自查**：`npm run build`；需要看效果时 `npx vite preview --host 0.0.0.0 --port 4173` 后用 `preview_app` 预览。注意：在预览里应用连不上 Studio（`studio.ready()` 会报错），这是正常的——模板会显示「请在 Pi Studio 的应用页里打开」；只有发布后在 Studio 里打开才能调用能力。
+6. **发布**：`publish_app`，`path` 填构建产物目录（例如 `/home/user/projects/<应用名>/dist`），`name` 填应用名。发布后应用自动安装到用户菜单栏，告诉用户可以在侧边栏的「应用」里打开，并说明它申请了哪些权限。
+7. **改进**：改代码后用**同一个 name** 再次 `publish_app`，就是新版本；用户的安装和数据都保留。新版本多申请的权限要用户下次打开时确认。
+
+## studio-app.json
+
+```json
+{
+  "manifestVersion": 1,
+  "name": "周报助手",
+  "description": "一句话说明",
+  "icon": "icon.svg",
+  "entry": "/",
+  "agents": { "writer": { "description": "负责写周报的 Agent" } },
+  "permissions": ["user.read", "data.user", "data.shared", "assets.read", "assets.write", "agents.chat:writer"],
+  "tools": [],
+  "network": [],
+  "backend": null
+}
+```
+
+- `icon`：构建产物里的相对路径（模板放在 `public/icon.svg`，构建后在 dist 根目录）。
+- `agents`：**Agent 插槽**。应用不写死具体的 Agent，而是声明「需要一个什么样的 Agent」；每个安装者把插槽绑定到自己的 Agent。
+  发布时你自己（作者）的插槽默认绑定当前这个 Agent；要绑定别的 Agent，在 `publish_app` 的 `agents` 参数里传 `{ "插槽名": "Agent id" }`。
+- `permissions` 只能取下面这些；多申请会让用户不敢装：
+
+| 权限 | SDK | 用途 |
+|---|---|---|
+| `user.read` | `studio.user.get()` | 使用者名字、所在空间、角色 |
+| `data.user` | `studio.data.user.get/set/list/delete` | 只属于当前使用者的数据（草稿、偏好、个人记录） |
+| `data.shared` | `studio.data.shared.*` | 本空间所有使用者共享的数据（看板、名单、公共记录）；查看者只能读 |
+| `assets.read` | `studio.assets.list()` / `read(id)` | 读取空间里的资产（HTML 页面、文件、应用） |
+| `assets.write` | `studio.assets.save({...})` | 把结果存成新资产 |
+| `agents.chat:<插槽>` | `studio.agents.chat(插槽, 输入, {onDelta})` | 以使用者身份让绑定的 Agent 干活，流式返回 |
+
+- `tools` / `network`：应用提供给 Agent 调用的工具与工具代码的出网白名单，见下一节；不需要就留空。`backend` 暂时为 null。
+
+## 应用工具（让 Agent 也能用你的应用）
+
+应用可以声明工具：用户装好应用后，在「权限 → 给 Agent 用的工具」里勾选 Agent，那个 Agent 在任何对话里都能调用它们。
+工具代码跑在 Cloudflare 上（不在用户浏览器里），只接受 Studio 的签名调用。
+
+1. 在 `studio-app.json` 里声明：
+
+```json
+"tools": [
+  { "name": "save_report", "description": "把一份周报存进应用", "parameters": { "type": "object", "properties": { "week": { "type": "string" }, "text": { "type": "string" } }, "required": ["week", "text"] }, "effect": "write" },
+  { "name": "list_reports", "description": "列出已保存的周报", "parameters": { "type": "object", "properties": {} }, "effect": "read" }
+],
+"network": ["api.example.com"]
+```
+
+- `name`：小写字母开头，小写字母、数字、下划线；`description` 写清楚什么时候该用（Agent 靠它决定）。
+- `effect`：有副作用的写 `write`（每次调用都要用户确认），只读的写 `read`。
+- `network`：工具代码要访问的外部主机（精确主机名）。不在名单里的请求会被拦下（403）。
+
+2. 在 `studio-app.json` 旁边写 `tools.js`（**单文件 ESM，不能 import 其他文件**；需要依赖时先用 esbuild 打成单文件）：
+
+```js
+export default {
+  async save_report({ week, text }, { studio }) {
+    await studio.data.user.set(`report:${week}`, { text, savedAt: Date.now() });
+    return { saved: true };
+  },
+  async list_reports(_args, { studio }) {
+    return studio.data.user.list("report:");
+  },
+};
+```
+
+- 每个函数收到 `(args, { studio })`，返回值（可 JSON 序列化，≤ 256 KB）交给 Agent；抛出的错误信息也会交给 Agent。
+- `studio` 与前端 SDK 同一套能力、同一套权限（`studio.data`、`studio.assets`、`studio.user`、`studio.agents.chat`），以**调用工具的那个用户**的身份执行。
+  平台没有配置 Studio 公网地址时 `studio` 为 null，工具里要判断。
+- 单次调用 30 秒超时。没有文件系统；需要持久化就用 `studio.data`。
+- **不要把密钥（第三方 API key 等）写进 tools.js**：应用上架到商店后，快照里的代码会随应用分发。需要调用要鉴权的外部服务时，先和用户确认方案。
+
+## SDK 要点（`src/studio-sdk.d.ts` 有完整类型）
+
+```ts
+import { studio } from "./studio-sdk.js";
+await studio!.ready();                                    // 先握手
+const r = await studio!.agents.chat("writer", prompt, {
+  onDelta: (t) => (out.textContent += t),                 // 流式文本
+  onEvent: (e) => { if (e.kind === "approval_pending") showHint(`等你在 Studio 顶部确认：${e.name}`); },
+});
+// r = { sessionId, runId, status, text }；继续同一段对话传 { sessionId: r.sessionId }
+```
+
+- 每次调用都可能失败（`StudioError`，带 `status` 与中文 `message`）：403 多半是缺权限或用户撤销了授权，429 是调用太频繁。界面上要把 message 展示出来。
+- Agent 需要审批的操作（发邮件、写外部系统……）由用户在 Studio 页面顶部确认，应用只会收到 `approval_pending` 事件，**不要**尝试自己批准。
+- 数据值是 JSON，单个值 ≤ 256 KB；大内容存成资产（`assets.save`）。key 用有意义的名字，列表类数据用前缀（如 `report:2026-10-06`）配合 `list(prefix)`。
+- 应用运行在独立域名的 iframe 里：可以用 localStorage，但用户数据请用 `studio.data`，这样换设备也在。
+
+## 质量标准
+
+- 打开即可用：首屏说明这个应用做什么；没有数据时给出引导。
+- 所有异步操作有进行中状态，按钮防重复点击。
+- 出错信息用中文写清楚发生了什么、用户能做什么。
+- 不引入外部 CDN 脚本，依赖都打进构建产物。
+- Agent 的回复是 Markdown：展示时用轻量渲染（例如 `npm i marked` 后 `marked.parse(text)`，再用 DOMPurify 之类清洗），不要直接当纯文本或不清洗就塞进 innerHTML。

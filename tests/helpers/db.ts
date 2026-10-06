@@ -127,6 +127,10 @@ const TABLE_ENTITY = {
   run_commands: "RunCommands",
   session_meta: "SessionMeta",
   session_commits: "SessionCommits",
+  app_installs: "AppInstalls",
+  app_data: "AppData",
+  store_listings: "StoreListings",
+  app_tokens: "AppTokens",
 } as const;
 export type TableName = keyof typeof TABLE_ENTITY;
 

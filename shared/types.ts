@@ -170,15 +170,15 @@ export type Bootstrap = {
   sessions: Session[];
   runs: Run[];
   settings: {
-    /** 执行服务模式：external = 自建执行服务（URL + Token）；e2b = 内置 E2B（API Key + 模板） */
+    /** 执行服务模式：external = 自建执行服务（URL + Token）；e2b = 内置 E2B（API Key + 模板）；cloudflare = 平台内置的 Cloudflare 沙箱 */
     sandboxMode: "external" | "e2b" | "cloudflare";
-    /** Cloudflare 模式：桥接 Worker 暴露端口用的域名（预览窗口放行） */
-    previewDomain?: string;
     sandboxUrl: string;
     e2bTemplate: string;
     hasSandboxKey: boolean;
-    /** 应用发布（Cloudflare Workers for Platforms）：令牌只写不读 */
-    publish?: { configured: boolean; provider: "cloudflare-wfp"; accountId: string; namespace: string; urlTemplate: string; hasToken: boolean };
+    /** 应用发布（平台内置的 Cloudflare Workers for Platforms）：available = 服务端配好了；enabled = 本工作空间开启 */
+    publish: { available: boolean; enabled: boolean; urlTemplate: string };
+    /** 平台内置的 Cloudflare：sandbox = 能选 Cloudflare 沙箱；hosts = 预览窗口可信主机。凭据只在服务端 */
+    cloudflare: { sandbox: boolean; hosts: string[] };
     allowPrivateIntegrations: boolean;
   };
 };

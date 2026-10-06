@@ -19,7 +19,7 @@ process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 const dockerOk = spawnSync("docker", ["image", "inspect", "python:3.12-slim"], { stdio: "ignore" }).status === 0;
 const skip = dockerOk ? false : "需要 Docker 与 python:3.12-slim 镜像";
 
-const { handleEnvRequest, sandboxIdOf, HOME } = await import("../sandbox/cloudflare-executor/src/bridge.js");
+const { handleEnvRequest, sandboxIdOf, HOME, previewTargetOf } = await import("../sandbox/cloudflare-executor/src/bridge.js");
 const { openSandboxEnv } = await import("../server/studio/sandbox-env");
 const { BACKGROUND_CONTEXT: cc, loadSkills, applyShellOutputUpdate } = await import("@earendil-works/pi-agent-core");
 
@@ -119,4 +119,29 @@ test("bridge 端到端：Studio 的 SandboxExecutionEnv 连上 Cloudflare 桥接
   } finally {
     await new Promise<void>((r) => server.close(() => r()));
   }
+});
+
+test("沙箱镜像的主进程常驻（实测：python / node 官方镜像的默认 CMD 是交互解释器，没有 stdin 立刻退出，容器随之停止，命令全被杀成 137）", async () => {
+  const { readFileSync } = await import("node:fs");
+  const lines = readFileSync(new URL("../sandbox/cloudflare-executor/Dockerfile", import.meta.url), "utf8")
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith("#"));
+  const last = lines.filter((l) => /^(CMD|ENTRYPOINT)\b/.test(l)).at(-1) ?? "";
+  assert.match(last, /^(CMD|ENTRYPOINT)\s+\[\s*"sleep"\s*,\s*"infinity"\s*\]$/, "最终阶段要有常驻的 CMD");
+  const lastFrom = lines.map((l) => /^FROM\b/.test(l)).lastIndexOf(true);
+  const finalStage = lines.slice(lastFrom);
+  assert.ok(finalStage.includes(last), "常驻 CMD 要写在最后一个 FROM 之后");
+});
+
+test("预览路由（路径形式）：/previews/<沙箱>/<端口>/x 去前缀；以 / 开头的绝对路径（Vite 的 /@vite/client、/src/main.ts）按同源 Referer 回到所属沙箱；/env 协议与外站 Referer 不受影响", () => {
+  const base = "https://pi-studio-sandbox.acme.workers.dev";
+  const t = (path: string, referer?: string) => previewTargetOf(new URL(base + path), referer ?? null);
+  assert.deepEqual(t("/previews/ws1-s1/5173/src/main.ts?t=1"), { id: "ws1-s1", port: 5173, path: "/src/main.ts" });
+  assert.deepEqual(t("/previews/ws1-s1/5173"), { id: "ws1-s1", port: 5173, path: null });
+  assert.deepEqual(t("/@vite/client", `${base}/previews/ws1-s1/5173/`), { id: "ws1-s1", port: 5173, path: "/@vite/client" });
+  assert.deepEqual(t("/assets/a.css", `${base}/previews/ws1-s1/8000/about`), { id: "ws1-s1", port: 8000, path: "/assets/a.css" });
+  assert.equal(t("/env/exec", `${base}/previews/ws1-s1/5173/`), undefined);
+  assert.equal(t("/@vite/client", "https://evil.example/previews/ws1-s1/5173/"), undefined);
+  assert.equal(t("/@vite/client"), undefined);
 });

@@ -184,6 +184,28 @@ async function execOp(sb, body) {
 }
 
 /** 处理一个 /env 请求；不是 /env/* 的路径返回 null（交给 Worker 的其他逻辑，例如预览代理）。 */
+const PREVIEW_PATH = /^\/previews\/([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\/(\d{4,5})(\/.*)?$/;
+
+/**
+ * 路径形式的预览路由：/previews/<沙箱>/<端口>/x → {id, port, path:"/x"}（path 为 null 表示要补斜杠重定向）。
+ * 页面里以 / 开头的绝对路径（Vite 开发服务器的 /@vite/client、/src/main.ts，构建产物的 /assets/…）丢了前缀，
+ * 按同源 Referer 回到所属沙箱；/env 协议请求从不按 Referer 路由。不是预览请求返回 undefined。
+ */
+export function previewTargetOf(url, referer) {
+  const m = PREVIEW_PATH.exec(url.pathname);
+  if (m) return { id: m[1], port: Number(m[2]), path: m[3] ?? null };
+  if (!referer || url.pathname === "/env" || url.pathname.startsWith("/env/")) return undefined;
+  let ref;
+  try {
+    ref = new URL(referer);
+  } catch {
+    return undefined;
+  }
+  if (ref.origin !== url.origin) return undefined;
+  const r = PREVIEW_PATH.exec(ref.pathname);
+  return r ? { id: r[1], port: Number(r[2]), path: url.pathname } : undefined;
+}
+
 export async function handleEnvRequest(request, deps) {
   const url = new URL(request.url);
   if (!url.pathname.startsWith("/env/")) return null;

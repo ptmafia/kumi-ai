@@ -10,6 +10,8 @@ import { createServer, type Server } from "node:http";
 
 export type FakeCf = {
   base: string;
+  /** 接下来 n 个请求直接断开连接（模拟网络抖动） */
+  dropNext(n: number): void;
   calls: { method: string; path: string }[];
   scripts: Map<string, { metadata: any; modules: Record<string, string>; assets: Record<string, Buffer> }>;
   fetchApp(script: string, path: string): { status: number; body: string } | undefined;
@@ -54,7 +56,14 @@ export async function startFakeCloudflare(o: { token: string; accountId: string;
     res.writeHead(status, { "content-type": "application/json" });
     res.end(JSON.stringify({ success: false, errors: [{ code: status, message }], messages: [], result: null }));
   };
+  let drops = 0;
   const server: Server = createServer(async (req, res) => {
+    // 模拟网络层断开（实测本机到 api.cloudflare.com 偶发 fetch failed）：不回任何响应直接断开
+    if (drops > 0) {
+      drops--;
+      req.socket.destroy();
+      return;
+    }
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c as Buffer);
     const body = Buffer.concat(chunks);
@@ -120,6 +129,9 @@ export async function startFakeCloudflare(o: { token: string; accountId: string;
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   return {
     base: `http://127.0.0.1:${(server.address() as any).port}/client/v4`,
+    dropNext(n: number) {
+      drops = n;
+    },
     calls,
     scripts,
     fetchApp(script, path) {

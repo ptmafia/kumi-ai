@@ -3,7 +3,7 @@
 Studio 把每个发布的应用上传成 dispatch namespace 里的一个用户 Worker（只含静态资源）。这个 Worker 部署在你的账号里、
 绑定同一个 namespace，按子域名或路径把访问分发给对应应用，得到可以直接 iframe 嵌入你自己产品的地址。
 
-一键准备（建 namespace、通过 API 部署本 Worker、开 workers.dev、打印 Studio 里要填的值）：
+一键准备（建 namespace、通过 API 部署本 Worker、开 workers.dev、打印要写进 Studio 服务端 `.env` 的几行；平台内置，工作空间只需在设置里打开开关）：
 
 ```bash
 CF_ACCOUNT_ID=... CF_API_TOKEN=... node scripts/cloudflare-publish-setup.mjs \
@@ -13,8 +13,8 @@ CF_ACCOUNT_ID=... CF_API_TOKEN=... node scripts/cloudflare-publish-setup.mjs \
 
 - **子域名形式（生产，嵌入用）**：`--apps-domain apps.example.com`，再给 `*.apps.example.com` 配通配 DNS 与路由
   `*.apps.example.com/*` → 本 Worker。地址模板 `https://{name}.apps.example.com/`。
-- **路径形式（零配置试用）**：地址模板 `https://<本 Worker>.<子域>.workers.dev/{name}/`。应用里以 `/` 开头的绝对路径会丢前缀，
-  前端项目构建时用相对路径（`vite build --base ./`）。
+- **路径形式（零配置）**：地址模板 `https://<本 Worker>.<子域>.workers.dev/{name}/`。应用里以 `/` 开头的资源（Vite 默认的
+  `/assets/…`）按同源 Referer 回到所属应用（实测可用）；前端路由的深链接直接打开时没有 Referer，SPA 最好仍用 `vite build --base ./`。
 
 转发时每个应用用独立的内部主机名（`<应用>.apps.internal`）：边缘缓存按 URL 建键，路径形式下若共用本 Worker 的主机名，
 不同应用的 `/` 会串内容（实测过）。

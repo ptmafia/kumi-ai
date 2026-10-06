@@ -1,7 +1,7 @@
 // 应用发布：Cloudflare Workers for Platforms（WfP）。
 //
-// 把静态站点（构建好的 index.html + 资源）作为一个"只有静态资源的 Worker"上传到工作空间配置的 dispatch namespace，
-// 由用户自己的 dispatch Worker（示例：sandbox/cloudflare-dispatch）按子域名或路径转发，得到一个可以直接嵌入
+// 把静态站点（构建好的 index.html + 资源）作为一个"只有静态资源的 Worker"上传到平台的 dispatch namespace（凭据在服务端 env，
+// 见 cloudflare-platform.ts），由分发 Worker（sandbox/cloudflare-dispatch）按子域名或路径转发，得到一个可以直接嵌入
 // 用户自家应用的地址。流程按 Cloudflare 的静态资源直传 API：
 //   1. POST .../dispatch/namespaces/:ns/scripts/:script/assets-upload-session  {manifest: {"/path": {hash, size}}}
 //   2. POST .../workers/assets/upload?base64=true（Bearer 上传 JWT；multipart，字段名 = hash，值 = base64 内容）
@@ -14,30 +14,33 @@ import { createHash } from "node:crypto";
 import { unzipSync } from "fflate";
 import { repo } from "../db/data-source.ts";
 import { Workspaces } from "../db/entities.ts";
-import { addResource, decrypt, fail, resource, resources, sha, updateResource, type Context } from "../store";
+import { addResource, fail, resource, resources, sha, updateResource, type Context } from "../store";
 import { readAssetFile, mimeOfFile, PROJECT_SKIP_DIRS } from "./assets";
+import { platformPublishConfig } from "./cloudflare-platform";
 import type { ArtifactConfig, Resource } from "../../shared/types";
 
 export type PublishConfig = { accountId: string; namespace: string; apiToken: string; urlTemplate: string };
-export type StoredPublishSettings = { provider?: "cloudflare-wfp"; accountId?: string; namespace?: string; urlTemplate?: string; tokenEnc?: string | null };
 
 const apiBase = () => (process.env.CF_API_BASE || "https://api.cloudflare.com/client/v4").replace(/\/+$/, "");
 export const COMPATIBILITY_DATE = "2025-09-01";
 const PUBLISH_MAX_FILES = 2000;
 const PUBLISH_MAX_BYTES = 100 * 1024 * 1024;
 
-/** 工作空间的发布配置；没配全返回 undefined。 */
+/**
+ * 工作空间能用的发布配置：凭据来自平台 env（platformPublishConfig），工作空间只有 settings.publish.enabled 开关。
+ * 平台没配齐或工作空间没开启返回 undefined。
+ */
 export async function publishSettingsFor(ctx: Context): Promise<PublishConfig | undefined> {
+  const cfg = platformPublishConfig();
+  if (!cfg) return undefined;
   const row = (await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, settings: true } })) as { settings: string } | null;
-  let p: StoredPublishSettings = {};
+  let enabled = false;
   try {
-    p = (JSON.parse(row?.settings || "{}").publish ?? {}) as StoredPublishSettings;
+    enabled = JSON.parse(row?.settings || "{}").publish?.enabled === true;
   } catch {
-    p = {};
+    enabled = false;
   }
-  const apiToken = decrypt(p.tokenEnc ?? null);
-  if (p.provider !== "cloudflare-wfp" || !p.accountId || !p.namespace || !p.urlTemplate || !apiToken) return undefined;
-  return { accountId: p.accountId, namespace: p.namespace, apiToken, urlTemplate: p.urlTemplate };
+  return enabled ? cfg : undefined;
 }
 
 /** Cloudflare 静态资源直传的文件 hash：sha256(base64 内容 + 扩展名) 前 32 位（官方文档示例的算法）。 */
@@ -78,17 +81,25 @@ function multipart(parts: Part[]): { body: Buffer; contentType: string } {
   return { body: Buffer.concat(chunks), contentType: `multipart/form-data; boundary=${boundary}` };
 }
 
+const CF_NETWORK_RETRIES = 3;
+
 async function cfCall<T>(path: string, init: { method: string; token: string; body?: Buffer | string; contentType?: string }): Promise<T> {
-  let r: Response;
-  try {
-    r = await fetch(apiBase() + path, {
-      method: init.method,
-      headers: { Authorization: `Bearer ${init.token}`, ...(init.contentType ? { "Content-Type": init.contentType } : {}) },
-      ...(init.body !== undefined ? { body: init.body as BodyInit } : {}),
-      signal: AbortSignal.timeout(120_000),
-    });
-  } catch (e) {
-    throw Object.assign(new Error(`连接 Cloudflare API 失败：${(e as Error).message}`), { status: 502 });
+  // 网络层失败（连接断开、DNS、TLS）重试：发布的每一步重放都安全（上传会话、按 hash 上传、PUT 脚本都是覆盖式）。
+  // 实测本机到 api.cloudflare.com 偶发 fetch failed。HTTP 层的错误（4xx/5xx）不重试，原样报告。
+  let r: Response | undefined;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      r = await fetch(apiBase() + path, {
+        method: init.method,
+        headers: { Authorization: `Bearer ${init.token}`, ...(init.contentType ? { "Content-Type": init.contentType } : {}) },
+        ...(init.body !== undefined ? { body: init.body as BodyInit } : {}),
+        signal: AbortSignal.timeout(120_000),
+      });
+      break;
+    } catch (e) {
+      if (attempt >= CF_NETWORK_RETRIES) throw Object.assign(new Error(`连接 Cloudflare API 失败：${(e as Error).message}`), { status: 502 });
+      await new Promise((res) => setTimeout(res, 300 * 2 ** attempt));
+    }
   }
   const json = (await r.json().catch(() => ({}))) as { success?: boolean; result?: T; errors?: { code: number; message: string }[] };
   if (!r.ok || json.success === false) {
@@ -187,8 +198,9 @@ export async function unpublishScript(cfg: PublishConfig, scriptName: string): P
 export async function unpublishApp(ctx: Context, assetId: string): Promise<void> {
   const a = (await resource(ctx, assetId, "artifact")) as Resource<AppAssetData>;
   if (a.data.format !== "app") fail(400, "这不是已发布的应用");
-  const cfg = await publishSettingsFor(ctx);
-  if (!cfg) fail(400, "应用发布配置已被移除，无法下线；请先恢复配置");
+  // 下线不看工作空间开关：关掉发布后已发布的应用仍要能下线
+  const cfg = platformPublishConfig();
+  if (!cfg) fail(400, "平台的 Cloudflare 应用发布配置已被移除，无法下线");
   await unpublishScript(cfg!, a.data.scriptName);
   await updateResource(ctx, a.id, a.name, { ...a.data, unpublishedAt: Date.now() });
 }
@@ -272,7 +284,7 @@ export async function publishFilesAsApp(
 /** 资产库里的「发布」：HTML 资产直接发布；项目 zip 取其中可直接发布的静态目录。 */
 export async function publishAsset(ctx: Context, assetId: string, o: { name?: string }): Promise<Resource<AppAssetData>> {
   const cfg = await publishSettingsFor(ctx);
-  if (!cfg) fail(400, "还没有配置应用发布：在「设置 → 应用发布」里填写 Cloudflare 账号、命名空间、令牌与访问地址");
+  if (!cfg) fail(400, platformPublishConfig() ? "应用发布还没开启：在「设置 → 应用发布」里打开" : "这个 Studio 还没有开通应用发布（服务端未配置 Cloudflare）");
   const a = (await resource(ctx, assetId, "artifact")) as Resource<ArtifactConfig>;
   const name = o.name?.trim() || a.name.replace(/\.zip$/i, "");
   let files: Record<string, Uint8Array>;

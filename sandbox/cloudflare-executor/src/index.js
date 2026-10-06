@@ -8,12 +8,13 @@
  *
  * 预览地址两种形式（服务必须监听 0.0.0.0）：
  *   - 配了 PREVIEW_HOSTNAME（推荐）：https://<port>-<沙箱id>.<PREVIEW_HOSTNAME>/ ，需要 *.PREVIEW_HOSTNAME 的通配 DNS 与路由；
- *   - 没配：https://<本 Worker 主机>/previews/<沙箱id>/<port>/ ，开箱即用，但页面里以 / 开头的链接会跳出预览（用相对路径）。
+ *   - 没配：https://<本 Worker 主机>/previews/<沙箱id>/<port>/ ，开箱即用；页面里以 / 开头的资源按同源 Referer 回到所属沙箱
+ *     （previewTargetOf），但地址栏直接打开 /about 这类绝对链接（没有 Referer）仍会落空，前端路由最好用相对 base。
  * 预览请求不带 Studio 的令牌（嵌在页面里）；沙箱 id 由工作空间与会话的随机 id 派生，不可枚举。
  */
 import { DurableObject } from "cloudflare:workers";
 import { Files } from "@cloudflare/sandbox";
-import { handleEnvRequest } from "./bridge.js";
+import { handleEnvRequest, previewTargetOf } from "./bridge.js";
 
 const INACTIVITY_MS = 10 * 60_000;
 
@@ -30,19 +31,29 @@ export class Sandbox extends DurableObject {
 
   async run(command, cwd, env, timeoutMs) {
     const c = this.#container();
-    const signal = timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined;
-    const proc = await c.exec(["bash", "-lc", command], { cwd, ...(env ? { env } : {}), ...(signal ? { signal } : {}) });
-    try {
-      const out = await proc.output();
-      const dec = new TextDecoder();
-      return { exitCode: out.exitCode, stdout: dec.decode(out.stdout), stderr: dec.decode(out.stderr) };
-    } catch (e) {
-      if (signal?.aborted) {
+    // 超时在容器里用 coreutils timeout 执行（超时退出码 124，再过 2 秒仍不退就 KILL）；外面再加一个计时器兜底。
+    // 实测只把 AbortSignal 交给 container.exec 不会按时杀进程，结束后还会以 137 当作正常结果返回。
+    const secs = Math.max(1, Math.ceil((timeoutMs || 600_000) / 1000));
+    const started = Date.now();
+    const proc = await c.exec(["timeout", "-k", "2", String(secs), "bash", "-lc", command], { cwd, ...(env ? { env } : {}) });
+    let killed = false;
+    const timer = setTimeout(() => {
+      killed = true;
+      try {
         proc.kill(9);
-        throw new Error(`命令超过 ${Math.round(timeoutMs / 1000)} 秒未结束，已终止（timeout）`);
+      } catch {
+        /* 已经结束 */
       }
-      throw e;
+    }, secs * 1000 + 5000);
+    let out;
+    try {
+      out = await proc.output();
+    } finally {
+      clearTimeout(timer);
     }
+    if (killed || (out.exitCode === 124 && Date.now() - started >= secs * 1000 - 500)) throw new Error(`命令超过 ${secs} 秒未结束，已终止（timeout）`);
+    const dec = new TextDecoder();
+    return { exitCode: out.exitCode, stdout: dec.decode(out.stdout), stderr: dec.decode(out.stderr) };
   }
 
   async readB64(path) {
@@ -70,8 +81,6 @@ export class Sandbox extends DurableObject {
   }
 }
 
-const PREVIEW_PATH = /^\/previews\/([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\/(\d{4,5})(\/.*)?$/;
-
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -85,11 +94,11 @@ export default {
       if (!m) return new Response("not found", { status: 404 });
       return stub(m[2]).proxy(Number(m[1]), new Request(new URL(url.pathname + url.search, "http://container").toString(), request));
     }
-    // 预览：路径形式 /previews/<id>/<port>/...
-    const pm = PREVIEW_PATH.exec(url.pathname);
-    if (pm) {
-      if (!pm[3]) return Response.redirect(`${url.origin}/previews/${pm[1]}/${pm[2]}/`, 302);
-      return stub(pm[1]).proxy(Number(pm[2]), new Request(new URL(pm[3] + url.search, "http://container").toString(), request));
+    // 预览：路径形式 /previews/<id>/<port>/...（以 / 开头的绝对路径按同源 Referer 回到所属沙箱）
+    const pv = previewTargetOf(url, request.headers.get("referer"));
+    if (pv) {
+      if (pv.path === null) return Response.redirect(`${url.origin}/previews/${pv.id}/${pv.port}/`, 302);
+      return stub(pv.id).proxy(pv.port, new Request(new URL(pv.path + url.search, "http://container").toString(), request));
     }
 
     const res = await handleEnvRequest(request, {

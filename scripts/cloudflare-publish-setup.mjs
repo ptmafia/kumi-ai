@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * 一键准备 Cloudflare Workers for Platforms 应用发布：建 dispatch namespace（已存在就复用）、
- * 通过 API 部署 dispatch Worker（sandbox/cloudflare-dispatch/worker.js）并开启 workers.dev，打印 Studio 里要填的值。
+ * 通过 API 部署 dispatch Worker（sandbox/cloudflare-dispatch/worker.js）并开启 workers.dev，打印要写进服务端 .env 的几行。
  *
  *   CF_ACCOUNT_ID=... CF_API_TOKEN=... node scripts/cloudflare-publish-setup.mjs [--namespace pi-studio-apps] [--dispatcher pi-studio-dispatch] [--apps-domain apps.example.com]
  *   ... node scripts/cloudflare-publish-setup.mjs --teardown   # 删除 dispatch Worker、namespace 里 Studio 发布的脚本与 namespace 本身
@@ -68,9 +68,9 @@ await api("POST", `/workers/scripts/${dispatcher}/subdomain`, JSON.stringify({ e
 const sub = (await api("GET", "/workers/subdomain")).subdomain;
 const template = appsDomain ? `https://{name}.${appsDomain}/` : `https://${dispatcher}.${sub}.workers.dev/{name}/`;
 console.log(`已部署 dispatch Worker：${dispatcher}`);
-console.log("\n在 Studio「设置 → 应用发布」里填写：");
-console.log(`  Account ID：${account}`);
-console.log(`  Dispatch namespace：${ns}`);
-console.log(`  访问地址模板：${template}`);
-console.log("  API 令牌：（同 CF_API_TOKEN，需要 Workers for Platforms 编辑权限）");
+console.log("\n把下面几行写进 Studio 服务端的 .env（平台内置，工作空间只需在「设置 → 应用发布」里打开开关）：");
+console.log(`CF_ACCOUNT_ID=${account}`);
+console.log("CF_API_TOKEN=<与本次使用的 CF_API_TOKEN 相同；需要 Workers Scripts 编辑权限>");
+console.log(`CF_PUBLISH_NAMESPACE=${ns}`);
+console.log(`CF_PUBLISH_URL_TEMPLATE=${template}`);
 if (appsDomain) console.log(`\n子域名模式还需要：*.${appsDomain} 的通配 DNS 记录，以及把路由 *.${appsDomain}/* 指到 ${dispatcher}`);

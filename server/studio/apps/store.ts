@@ -6,7 +6,7 @@
 // 直到管理员「更新上架版本」。源应用被删除后商店版本照常可用。
 import { zipSync } from "fflate";
 import { isUniqueViolation, repo } from "../../db/data-source.ts";
-import { StoreListings, Users, type StoreListingRow } from "../../db/entities.ts";
+import { AppInstalls, StoreListings, Users, type StoreListingRow } from "../../db/entities.ts";
 import { audit, fail, id, now, sha, type Context } from "../../store";
 import { readStoredBytes, storeAssetBytes } from "../assets";
 import { platformPublishConfig } from "../cloudflare-platform";
@@ -18,7 +18,7 @@ import type { Resource } from "../../../shared/types";
 export type StoreListing = Omit<StoreListingRow, "manifest" | "iconData" | "status"> & {
   manifest: AppManifest;
   iconData?: string;
-  status: "listed" | "delisted";
+  status: "listed" | "delisted" | "pending";
 };
 
 /** 快照 zip 的存放处：平台级，不属于任何工作空间 */
@@ -28,7 +28,7 @@ const unpack = (r: StoreListingRow): StoreListing => ({
   ...r,
   manifest: JSON.parse(r.manifest) as AppManifest,
   ...(r.iconData ? { iconData: r.iconData } : { iconData: undefined }),
-  status: r.status === "listed" ? "listed" : "delisted",
+  status: r.status === "listed" ? "listed" : r.status === "pending" ? "pending" : "delisted",
 });
 
 /**
@@ -56,6 +56,13 @@ function publishCfg() {
   if (!cfg) fail(400, "这个 Studio 还没有开通应用发布（服务端未配置 Cloudflare），商店不可用");
   return cfg!;
 }
+
+/** 放弃一个上架项：删掉它，以及这期间可能产生的安装记录（上架失败回滚用） */
+async function abandonListing(listingId: string): Promise<void> {
+  await repo(StoreListings).delete({ id: listingId });
+  await repo(AppInstalls).delete({ appRef: `store:${listingId}` });
+}
+export const _abandonListingForTests = abandonListing;
 
 export async function getListing(listingId: string): Promise<StoreListing> {
   const r = await repo(StoreListings).findOneBy({ id: listingId });
@@ -118,7 +125,8 @@ export async function createListing(ctx: Context, ref: `res:${string}`): Promise
     url: publishedUrl(cfg, scriptName),
     ownerId: app.ownerId,
     ownerName: owner?.name ?? "",
-    status: "listed",
+    // 先以「待上架」占位：发布完成前对外不可见
+    status: "pending",
     listedBy: ctx.userId,
     listedAt: t,
     updatedAt: t,
@@ -133,9 +141,11 @@ export async function createListing(ctx: Context, ref: `res:${string}`): Promise
   try {
     await publishStaticSite(cfg, scriptName, files, { spa: true });
   } catch (e) {
-    await repo(StoreListings).delete({ id: listingId });
+    await abandonListing(listingId);
     throw e;
   }
+  await repo(StoreListings).update({ id: listingId }, { status: "listed", updatedAt: now() });
+  row.status = "listed";
   await audit(ctx, "store.list", listingId, { sourceAppId: app.assetId, version: app.version });
   return unpack(row);
 }

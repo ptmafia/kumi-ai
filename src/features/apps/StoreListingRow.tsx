@@ -30,8 +30,8 @@ export function StoreListingRow({
           作者 {listing.ownerName || "未知"} · {listing.manifest.permissions.length} 项权限 · 更新于 {formatTime(listing.updatedAt)}
         </p>
       </div>
-      <Badge variant={listed ? "ok" : "neutral"}>{listed ? "上架中" : "已下架"}</Badge>
-      {listed ? (
+      <Badge variant={listed ? "ok" : listing.status === "pending" ? "info" : "neutral"}>{listed ? "上架中" : listing.status === "pending" ? "正在上架" : "已下架"}</Badge>
+      {listing.status === "pending" ? null : listed ? (
         <>
           <Button size="sm" variant="secondary" disabled={busy} onClick={onUpdate}>
             更新上架版本

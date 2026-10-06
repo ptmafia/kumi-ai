@@ -117,7 +117,7 @@ function fromAsset(ctx: Context, asset: Resource<AppAssetData>): LoadedApp {
 }
 
 function fromListing(l: import("../../db/entities.ts").StoreListingRow): LoadedApp {
-  const unavailableReason = l.status === "listed" ? undefined : "应用已从商店下架";
+  const unavailableReason = l.status === "listed" ? undefined : l.status === "pending" ? "应用正在上架，稍后再试" : "应用已从商店下架";
   return {
     ref: storeRefOf(l.id),
     source: "store",

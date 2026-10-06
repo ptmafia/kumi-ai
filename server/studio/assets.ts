@@ -85,6 +85,13 @@ export async function storeAssetBytes(ctx: Context, bytes: Uint8Array): Promise<
   return sha;
 }
 
+/** 按 sha 读存过的正文（storeAssetBytes 的反操作）；不存在 404。 */
+export async function readStoredBytes(ctx: Context, sha: string, missing = "资产文件不存在"): Promise<Buffer> {
+  const path = join(dirOf(ctx), sha);
+  if (!/^[a-f0-9]{64}$/.test(sha) || !existsSync(path)) fail(404, missing);
+  return readFile(path);
+}
+
 /** 按资产读文件正文；sha 缺省为当前版本，给了就必须是该资产当前或历史版本里的。 */
 export async function readAssetFile(ctx: Context, assetId: string, sha?: string): Promise<{ bytes: Buffer; fileName: string; mimeType: string }> {
   const a = (await resource(ctx, assetId, "artifact")) as Resource<ArtifactConfig>;
@@ -95,9 +102,7 @@ export async function readAssetFile(ctx: Context, assetId: string, sha?: string)
     meta = versions.map((v) => JSON.parse(v.data) as ArtifactConfig).find((d) => d.format === "file" && d.sha === sha);
   }
   if (!meta || meta.format !== "file" || !meta.sha) fail(404, "资产文件不存在");
-  const path = join(dirOf(ctx), meta!.sha!);
-  if (!/^[a-f0-9]{64}$/.test(meta!.sha!) || !existsSync(path)) fail(404, "资产文件不存在");
-  return { bytes: await readFile(path), fileName: meta!.fileName || a.name, mimeType: meta!.mimeType || "application/octet-stream" };
+  return { bytes: await readStoredBytes(ctx, meta!.sha!), fileName: meta!.fileName || a.name, mimeType: meta!.mimeType || "application/octet-stream" };
 }
 
 export type SandboxAssetPayload =

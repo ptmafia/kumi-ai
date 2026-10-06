@@ -109,6 +109,7 @@ export type ArtifactConfig = {
   visibility?: "private" | "workspace";
   version?: number;
   iconData?: string;
+  bundleSha?: string;
   description: string;
   /** 产出它的 Agent；手工创建或来源已删除时为空 */
   agentId: string;

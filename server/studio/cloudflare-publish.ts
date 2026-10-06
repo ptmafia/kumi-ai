@@ -11,11 +11,11 @@
 // Cloudflare API 地址是固定的官方域名（CF_API_BASE 只给测试用），不是租户可配置的 URL，所以直接用 fetch
 // （safeFetch 的 2 MB 请求体上限也不适合上传静态资源）。脚本名按工作空间隔离（publishScriptName）。
 import { createHash } from "node:crypto";
-import { unzipSync } from "fflate";
+import { unzipSync, zipSync } from "fflate";
 import { repo } from "../db/data-source.ts";
 import { Workspaces } from "../db/entities.ts";
 import { addResource, fail, resource, resources, sha, updateResource, type Context } from "../store";
-import { readAssetFile, mimeOfFile, PROJECT_SKIP_DIRS } from "./assets";
+import { readAssetFile, mimeOfFile, PROJECT_SKIP_DIRS, readStoredBytes, storeAssetBytes } from "./assets";
 import { platformPublishConfig } from "./cloudflare-platform";
 import { posix } from "node:path";
 import type { ExecutionEnv } from "@earendil-works/pi-agent-core";
@@ -258,6 +258,8 @@ export type AppAssetData = {
   version: number;
   /** manifest.icon 内联成的 data URL（主应用 CSP 的 img-src 只允许 'self' 与 data:） */
   iconData?: string;
+  /** 这一版的构建产物（zip，存在资产文件库）：商店上架快照从它重新发布（spec 2026-10-06 §7） */
+  bundleSha: string;
   description: string;
   agentId: string;
   sessionId: string;
@@ -295,6 +297,7 @@ export async function publishFilesAsApp(
   const title = name.trim().slice(0, 120) || scriptName;
   const manifest = meta.manifest ?? defaultManifest(title, meta.description);
   const iconData = iconDataOf(manifest, files);
+  const bundleSha = await storeAssetBytes(ctx, zipSync(Object.fromEntries(Object.entries(files).map(([p, b]) => [p.replace(/^\//, ""), b])), { level: 6 }));
   const data: AppAssetData = {
     format: "app",
     content: "",
@@ -307,6 +310,7 @@ export async function publishFilesAsApp(
     ...(meta.sourceAssetId ? { sourceAssetId: meta.sourceAssetId } : {}),
     manifest,
     ...(iconData ? { iconData } : {}),
+    bundleSha,
     ownerId: ctx.userId,
     visibility: existing?.data.visibility ?? "private",
     version: (existing?.data.version ?? 0) + 1,
@@ -315,6 +319,14 @@ export async function publishFilesAsApp(
     sessionId: meta.sessionId ?? "",
   };
   return (existing ? await updateResource(ctx, existing.id, title, data) : await addResource(ctx, "artifact", title, data)) as Resource<AppAssetData>;
+}
+
+/** 应用某一版的构建产物（发布时存的 zip）还原成 { "/路径": 内容 }；sha 缺省为当前版本。 */
+export async function readAppBundle(ctx: Context, assetId: string, sha?: string): Promise<Record<string, Uint8Array>> {
+  const a = (await resource(ctx, assetId, "artifact", { includeHidden: true })) as Resource<AppAssetData>;
+  if (a.data.format !== "app") fail(400, "这不是应用");
+  const zip = await readStoredBytes(ctx, sha ?? a.data.bundleSha, "找不到应用的构建产物");
+  return Object.fromEntries(Object.entries(unzipSync(zip)).filter(([p]) => !p.endsWith("/")).map(([p, b]) => [`/${p}`, b]));
 }
 
 /** 资产库里的「发布」：HTML 资产直接发布；项目 zip 取其中可直接发布的静态目录。 */

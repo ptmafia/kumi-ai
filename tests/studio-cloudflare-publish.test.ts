@@ -260,3 +260,14 @@ test("资产库「发布为应用」：没有 manifest 的 HTML 成为纯展示�
   const { getInstall, refOf } = await import("../server/studio/apps/installs");
   assert.equal((await getInstall(ctx, refOf(app.id))).installed, true);
 });
+
+test("发布时把构建产物打成 zip 存进资产文件库（bundleSha），readAppBundle 原样还原——商店上架快照用它", async () => {
+  await configurePublish();
+  const { publishFilesAsApp, readAppBundle } = await import("../server/studio/cloudflare-publish");
+  const files = { "/index.html": Buffer.from("<h1>包</h1>"), "/assets/app.js": Buffer.from("console.log(1)") };
+  const app = await publishFilesAsApp(ctx, cfg, "bundle-app", files, {});
+  assert.match(app.data.bundleSha, /^[a-f0-9]{64}$/);
+  const back = await readAppBundle(ctx, app.id);
+  assert.deepEqual(Object.keys(back).sort(), ["/assets/app.js", "/index.html"]);
+  assert.equal(Buffer.from(back["/index.html"]).toString(), "<h1>包</h1>");
+});

@@ -14,6 +14,7 @@ export default {
     const host = new URL(request.url).hostname.toLowerCase();
     if (!Array.isArray(allow) || !allow.includes(host))
       return new Response(`出网被拦截：${host} 不在应用 studio-app.json 的 network 白名单里`, { status: 403, headers: { "content-type": "text/plain; charset=utf-8" } });
-    return fetch(request);
+    // 不跟随重定向：白名单内的主机不能把请求重定向到名单外
+    return fetch(new Request(request, { redirect: "manual" }));
   },
 };

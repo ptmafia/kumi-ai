@@ -37,7 +37,10 @@ const toolSchema = z
   .object({
     name: z.string().regex(/^[a-z][a-z0-9_]{0,39}$/, "工具名只能用小写字母开头的小写字母、数字和 _，最长 40"),
     description: z.string().trim().min(1, "工具要有 description").max(500),
-    parameters: z.record(z.string(), z.unknown()).refine((p) => p.type === "object", "parameters 要是 type 为 object 的 JSON Schema"),
+    parameters: z
+      .record(z.string(), z.unknown())
+      .refine((p) => p.type === "object", "parameters 要是 type 为 object 的 JSON Schema")
+      .refine((p) => JSON.stringify(p).length <= 8 * 1024, "parameters 不能超过 8 KB"),
     effect: z.enum(["read", "write"], { message: "effect 只能是 read 或 write" }),
     approval: z.boolean().optional(),
   })

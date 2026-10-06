@@ -51,7 +51,7 @@ export default {
       let body;
       try { body = await request.json(); } catch { return json({ ok: false, error: "请求体不是 JSON" }, 400); }
       try {
-        const result = await fn(body.args ?? {}, { studio: makeStudio(body.studio) });
+        const result = await fn.call(tools, body.args ?? {}, { studio: makeStudio(body.studio) });
         return json({ ok: true, result: result === undefined ? null : result });
       } catch (e) {
         return json({ ok: false, error: String((e && e.message) || e) });

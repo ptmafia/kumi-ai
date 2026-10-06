@@ -14,6 +14,7 @@ export const BIG_TEXT_COLUMNS: ReadonlyArray<readonly [string, string]> = [
   ["interrupted_effects", "args"],
   ["app_data", "value"],
   ["store_listings", "iconData"],
+  ["store_listings", "manifest"],
 ];
 
 // bigint 在 TypeORM 里映射到 JS 时是 string，不是 number（官方文档明确）。本仓库的
@@ -506,7 +507,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       sourceVersion: int({ nullable: false }),
       name: text({ nullable: false }),
       description: text({ nullable: false }),
-      manifest: text({ nullable: false }),
+      manifest: big({ nullable: false }),
       iconData: big({ nullable: true }),
       bundleSha: key({ nullable: false }),
       scriptName: key({ nullable: false }),

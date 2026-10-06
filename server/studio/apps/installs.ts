@@ -6,7 +6,7 @@
 import { In } from "typeorm";
 import { repo } from "../../db/data-source.ts";
 import { AppData, AppInstalls, StoreListings, Users, type AppInstallRow } from "../../db/entities.ts";
-import { fail, id, isAppVisible, now, resource, resources, sha, updateResource, type Context } from "../../store";
+import { fail, id, isAppVisible, now, requireAgentScope, resource, resources, sha, updateResource, type Context } from "../../store";
 import type { AppManifest } from "./manifest";
 import type { AppAssetData } from "../cloudflare-publish";
 import type { Resource } from "../../../shared/types";
@@ -263,7 +263,10 @@ export async function updateInstall(
   const revoked = new Set(json<string[]>(row!.revokedScopes, []));
   for (const s of revoke) (granted.delete(s), revoked.add(s));
   for (const s of grant) (granted.add(s), revoked.delete(s));
-  for (const agentId of o.toolAgents ?? []) await resource(ctx, agentId, "agent");
+  for (const agentId of o.toolAgents ?? []) {
+    await resource(ctx, agentId, "agent");
+    requireAgentScope(ctx, agentId);
+  }
   await repo(AppInstalls).update(
     { id: row!.id },
     {

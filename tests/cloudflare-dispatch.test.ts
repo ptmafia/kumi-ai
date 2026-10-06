@@ -96,7 +96,7 @@ const toolReq = (headers: Record<string, string>, body = '{"args":{}}', path = `
 test("工具调用：签名对 → 转给应用，带 x-studio-verified 与 outbound 白名单；正文原样", async () => {
   const { env, calls } = capturingEnv();
   const body = '{"args":{"week":"W40"}}';
-  const res = await worker.fetch(toolReq(signToolRequest(SECRET, APP, ["api.example.com"], body), body), env);
+  const res = await worker.fetch(toolReq(signToolRequest(SECRET, APP, ["api.example.com"], body, Date.now(), "/__studio/tools/make_report"), body), env);
   assert.equal(res.status, 200);
   assert.deepEqual(calls, [{ name: APP, allow: '["api.example.com"]', verified: "1", path: "/__studio/tools/make_report", body }]);
 });
@@ -104,14 +104,14 @@ test("工具调用：签名对 → 转给应用，带 x-studio-verified 与 outb
 test("工具调用：没签名、签名错、篡改正文或白名单、过期、换了应用 → 403，不转发", async () => {
   const { env, calls } = capturingEnv();
   const body = '{"args":{}}';
-  const good = signToolRequest(SECRET, APP, ["api.example.com"], body);
+  const good = signToolRequest(SECRET, APP, ["api.example.com"], body, Date.now(), "/__studio/tools/make_report");
   const cases: [string, Request][] = [
     ["没签名", toolReq({}, body)],
-    ["签名错", toolReq(signToolRequest("wrong", APP, ["api.example.com"], body), body)],
+    ["签名错", toolReq(signToolRequest("wrong", APP, ["api.example.com"], body, Date.now(), "/__studio/tools/make_report"), body)],
     ["篡改正文", toolReq(good, '{"args":{"x":1}}')],
     ["篡改白名单", toolReq({ ...good, "x-studio-allow": '["evil.example"]' }, body)],
-    ["过期", toolReq(signToolRequest(SECRET, APP, [], body, Date.now() - 10 * 60_000), body)],
-    ["换了应用", toolReq(signToolRequest(SECRET, "a-49df791a-other", [], body), body)],
+    ["过期", toolReq(signToolRequest(SECRET, APP, [], body, Date.now() - 10 * 60_000, "/__studio/tools/make_report"), body)],
+    ["换了应用", toolReq(signToolRequest(SECRET, "a-49df791a-other", [], body, Date.now(), "/__studio/tools/make_report"), body)],
     ["GET", new Request(`${BASE}/${APP}/__studio/tools/make_report`, { headers: good })],
   ];
   for (const [label, req] of cases) assert.equal((await worker.fetch(req, env)).status, 403, label);
@@ -126,4 +126,30 @@ test("普通访问：剥掉伪造的 x-studio-verified，出网白名单为空",
   await worker.fetch(new Request(`${BASE}/${APP}/index.html`, { headers: { "x-studio-verified": "1" } }), env);
   assert.equal(calls[0].verified, null);
   assert.equal(calls[0].allow, "[]");
+});
+
+test("审查 M2：签名覆盖调用路径（不能把调 A 工具的签名拿去调 B 工具）；来自未来超过 30 秒的时间戳拒绝", async () => {
+  const { env, calls } = capturingEnv();
+  const body = '{"args":{}}';
+  const forA = signToolRequest(SECRET, APP, [], body, Date.now(), "/__studio/tools/tool_a");
+  assert.equal((await worker.fetch(toolReq(forA, body, `/${APP}/__studio/tools/tool_a`), env)).status, 200);
+  assert.equal((await worker.fetch(toolReq(forA, body, `/${APP}/__studio/tools/tool_b`), env)).status, 403);
+  const future = signToolRequest(SECRET, APP, [], body, Date.now() + 120_000, "/__studio/tools/tool_a");
+  assert.equal((await worker.fetch(toolReq(future, body, `/${APP}/__studio/tools/tool_a`), env)).status, 403);
+  assert.equal(calls.length, 1);
+});
+
+test("审查 M1：outbound Worker 转发时不跟随重定向（白名单内主机不能把请求重定向到名单外）", async () => {
+  const outbound = (await import("../sandbox/cloudflare-dispatch/outbound.js")).default;
+  const real = globalThis.fetch;
+  let seen: any;
+  globalThis.fetch = (async (req: Request) => ((seen = req), new Response("x", { status: 302, headers: { location: "https://evil.example/" } }))) as any;
+  try {
+    const r = await outbound.fetch(new Request("https://api.example.com/x"), { allow: '["api.example.com"]' });
+    assert.equal(seen.redirect, "manual");
+    assert.equal(r.status, 302);
+    assert.equal((await outbound.fetch(new Request("https://evil.example/"), { allow: '["api.example.com"]' })).status, 403);
+  } finally {
+    globalThis.fetch = real;
+  }
 });

@@ -190,3 +190,28 @@ test("审查 I4：新版本新增工具或出网主机后，应用工具先暂�
   assert.equal((await apps.getInstall(ctx, ref)).toolsChanged, false);
   assert.ok((await appTools(agentId)).length > 0);
 });
+
+test("审查 M9：工具名哈希 8 位，长应用名与长工具名截断时保留工具名，同一应用两个长工具名不撞", async () => {
+  const { appToolName } = await import("../server/studio/apps/app-tools");
+  const a = { ref: "res:artifact_x", name: "a very long application name here" } as any;
+  const n1 = appToolName(a, "x".repeat(40));
+  const n2 = appToolName(a, "x".repeat(39) + "y");
+  assert.notEqual(n1, n2);
+  for (const n of [n1, n2]) assert.ok(n.length <= 64 && /^[a-z0-9_]+$/.test(n), n);
+  assert.ok(n1.endsWith("__" + "x".repeat(40)));
+});
+
+test("审查 M12：受 Agent 范围限制的 API Key 不能给范围外的 Agent 开应用工具", async () => {
+  await assert.rejects(apps.updateInstall({ ...ctx, apiKeyId: "k", agentScope: [otherAgent] }, ref, { toolAgents: [agentId] }), (e: any) => e.status === 403);
+});
+
+test("审查 M14：发布地址模板必须以 / 结尾（否则工具调用会丢掉脚本名那一段）", async () => {
+  const { platformPublishConfig } = await import("../server/studio/cloudflare-platform");
+  const saved = process.env.CF_PUBLISH_URL_TEMPLATE;
+  process.env.CF_PUBLISH_URL_TEMPLATE = "https://dispatch.example.workers.dev/{name}";
+  try {
+    assert.equal(platformPublishConfig(), undefined);
+  } finally {
+    process.env.CF_PUBLISH_URL_TEMPLATE = saved;
+  }
+});

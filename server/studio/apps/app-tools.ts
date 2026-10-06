@@ -12,9 +12,11 @@ const RESPONSE_MAX = 1024 * 1024;
 
 /** harness 工具名：app_<应用名可读部分>_<4 位哈希>__<工具名>，≤ 64，只含字母数字下划线 */
 export function appToolName(app: Pick<LoadedApp, "ref" | "name">, tool: string): string {
-  const slug = app.name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 16);
-  const head = `app_${slug ? `${slug}_` : ""}${sha(app.ref).slice(0, 4)}__`;
-  return (head + tool).slice(0, 64);
+  // 8 位哈希（审查 M9：4 位会撞）；超长时截应用名部分，工具名完整保留（工具名 ≤ 40）
+  const tail = `${sha(app.ref).slice(0, 8)}__${tool}`;
+  const room = Math.max(0, 64 - "app_".length - tail.length - 1);
+  const slug = app.name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, Math.min(16, room)).replace(/_+$/, "");
+  return `app_${slug ? `${slug}_` : ""}${tail}`;
 }
 
 /** 出网白名单：manifest.network + Studio 公网主机（工具要回调 Studio） */
@@ -49,7 +51,7 @@ export async function callAppTool(ctx: Context, app: LoadedApp, install: AppInst
 async function sendToolCall(app: LoadedApp, tool: string, args: unknown, pub: string | undefined, token: string | undefined, signal?: AbortSignal): Promise<unknown> {
   const secret = process.env.CF_DISPATCH_SECRET!;
   const body = JSON.stringify({ args: args ?? {}, studio: pub && token ? { url: pub, token, ref: app.ref } : null });
-  const headers = { "content-type": "application/json", ...signToolRequest(secret!, app.scriptName, allowListOf(app), body) };
+  const headers = { "content-type": "application/json", ...signToolRequest(secret, app.scriptName, allowListOf(app), body, Date.now(), `/__studio/tools/${tool}`) };
   const timeout = AbortSignal.timeout(APP_TOOL_TIMEOUT_MS);
   let r: Response;
   try {

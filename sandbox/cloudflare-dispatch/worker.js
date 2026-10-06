@@ -40,15 +40,17 @@ const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart
 const SIG_WINDOW_MS = 5 * 60_000;
 
 /**
- * 应用工具调用的签名（spec 2026-10-06 §8.3）：x-studio-sig: t=<毫秒>,v=<HMAC-SHA256(STUDIO_DISPATCH_SECRET, t.脚本名.白名单.sha256(body))>，
+ * 应用工具调用的签名（spec 2026-10-06 §8.3）：x-studio-sig: t=<毫秒>,v=<HMAC-SHA256(STUDIO_DISPATCH_SECRET, t.脚本名.路径.白名单.sha256(body))>，
  * x-studio-allow: 出网白名单 JSON。与 server/studio/apps/tool-sign.ts 一致。返回白名单；不通过返回 null。
  */
-async function verifyToolCall(request, env, name, body) {
+async function verifyToolCall(request, env, name, path, body) {
   const secret = env.STUDIO_DISPATCH_SECRET;
   const m = /^t=(\d+),v=([0-9a-f]{64})$/.exec(request.headers.get("x-studio-sig") || "");
   const allow = request.headers.get("x-studio-allow") || "";
   if (!secret || !m || request.method !== "POST") return null;
-  if (Math.abs(Date.now() - Number(m[1])) > SIG_WINDOW_MS) return null;
+  // 只接受过去 5 分钟内的签名（容忍 30 秒时钟偏差）
+  const age = Date.now() - Number(m[1]);
+  if (age > SIG_WINDOW_MS || age < -30_000) return null;
   try {
     if (!Array.isArray(JSON.parse(allow))) return null;
   } catch {
@@ -57,7 +59,7 @@ async function verifyToolCall(request, env, name, body) {
   const bodyHash = hex(await crypto.subtle.digest("SHA-256", enc.encode(body)));
   const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
   const sig = new Uint8Array(m[2].match(/../g).map((h) => parseInt(h, 16)));
-  const ok = await crypto.subtle.verify("HMAC", key, sig, enc.encode(`${m[1]}.${name}.${allow}.${bodyHash}`));
+  const ok = await crypto.subtle.verify("HMAC", key, sig, enc.encode(`${m[1]}.${name}.${path}.${allow}.${bodyHash}`));
   return ok ? allow : null;
 }
 
@@ -86,7 +88,7 @@ export default {
     if (url.pathname.startsWith("/__studio/")) {
       // 工具调用：只认 Studio 签过名的；白名单作为 outbound 参数，工具代码只能访问这些主机
       body = await request.text();
-      const verified = await verifyToolCall(request, env, name, body);
+      const verified = await verifyToolCall(request, env, name, url.pathname, body);
       if (verified === null) return new Response("forbidden", { status: 403 });
       allow = verified;
       headers.set("x-studio-verified", "1");

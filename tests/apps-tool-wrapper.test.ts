@@ -18,6 +18,8 @@ writeFileSync(
     async remember(args, { studio }) { await studio.data.user.set("last", args.text); return { saved: await studio.data.user.get("last"), me: (await studio.user.get()).user.name }; },
     async no_studio(_a, { studio }) { return { hasStudio: studio !== null }; },
     notAFunction: 1,
+    helper(x) { return x * 2; },
+    async uses_this(args) { return this.helper(args.n); },
   };`,
 );
 const wrapper = (await import(pathToFileURL(join(dir, "worker.js")).href)).default;
@@ -62,4 +64,8 @@ test("工具里的 studio 用应用令牌回调 Studio 的 invoke；没给 studi
   assert.equal(seen[0].path, "/api/apps/res%3Aartifact_1/invoke");
   assert.equal(seen[0].auth, "Bearer app_tok");
   assert.deepEqual(await (await call("no_studio", { args: {} })).json(), { ok: true, result: { hasStudio: false } });
+});
+
+test("审查 M15：工具函数以 tools 对象为 this 调用（对象方法里可以用 this.helper）", async () => {
+  assert.deepEqual(await (await call("uses_this", { args: { n: 21 } })).json(), { ok: true, result: 42 });
 });

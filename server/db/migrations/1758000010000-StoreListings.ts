@@ -27,7 +27,7 @@ export class StoreListings1758000010000 implements MigrationInterface {
       c("sourceVersion", "INTEGER NOT NULL"),
       c("name", "TEXT NOT NULL"),
       c("description", "TEXT NOT NULL"),
-      c("manifest", "TEXT NOT NULL"),
+      c("manifest", `${BIG} NOT NULL`),
       c("iconData", BIG),
       c("bundleSha", `${KEY} NOT NULL`),
       c("scriptName", `${KEY} NOT NULL`),

@@ -46,6 +46,7 @@ test("非法 manifest 给出能看懂的原因", () => {
   bad({ tools: [{ name: "t", description: "x", parameters: { type: "string" }, effect: "read" }] }, /parameters/);
   bad({ tools: [{ name: "t", description: "x", parameters: { type: "object" }, effect: "delete" }] }, /effect/);
   bad({ network: ["https://api.example.com/x"] }, /network/);
+  bad({ tools: [{ name: "big", description: "x", parameters: { type: "object", description: "y".repeat(9000) }, effect: "read" }] }, /parameters.*8 KB/);
   assert.throws(() => parseManifest("not json object"), (e: any) => e.status === 400);
 });
 

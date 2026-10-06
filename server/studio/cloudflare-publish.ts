@@ -202,6 +202,7 @@ export async function unpublishScript(cfg: PublishConfig, scriptName: string): P
 export async function unpublishApp(ctx: Context, assetId: string): Promise<void> {
   const a = (await resource(ctx, assetId, "artifact")) as Resource<AppAssetData>;
   if (a.data.format !== "app") fail(400, "这不是已发布的应用");
+  if (!a.data.scriptName.startsWith(publishScriptName(ctx.workspaceId, "x").slice(0, 11))) fail(400, "这个应用的脚本不属于当前工作空间，拒绝下线");
   // 下线不看工作空间开关：关掉发布后已发布的应用仍要能下线
   const cfg = platformPublishConfig();
   if (!cfg) fail(400, "平台的 Cloudflare 应用发布配置已被移除，无法下线");

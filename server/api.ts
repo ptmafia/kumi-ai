@@ -524,7 +524,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         if (old) requireAppAuthor(ctx, old);
         // 应用资产只能经发布产生（publish_app / 资产库「发布为应用」），不能手工建
         if (b.kind === "artifact" && (b.data as { format?: string })?.format === "app" && !old) fail(400, "应用要通过发布产生");
-        const data = await validateResource(ctx, b.kind as Kind, b.data);
+        // 应用资产经通用接口只能改名称与描述；地址、脚本名、作者、manifest 等由发布 / 分享 / 下线接口维护
+        const input = old?.kind === "artifact" && old.data?.format === "app" ? { ...old.data, description: String(b.data?.description ?? old.data.description) } : b.data;
+        const data = await validateResource(ctx, b.kind as Kind, input);
         if (b.kind === "provider") await validateUrl(data.baseUrl);
         if ((b.kind === "tool" && data.type === "http") || b.kind === "mcp") {
           await validateUrl(data.url);

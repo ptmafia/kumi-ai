@@ -2153,6 +2153,17 @@ test("应用 API（spec 2026-10-06 §6/§4）：安装、分享、目录、调�
     assert.equal(denied.status, 403);
     assert.match(denied.result.error, /不再分享/);
 
+    // 通用 PUT：普通资产不能改成应用；应用只能改名称与描述，其余字段（地址、脚本名、作者……）保持发布结果（审查 C2）
+    const page = (await request("/resources", "POST", { kind: "artifact", name: "页", data: { format: "html", content: "<p/>" } }, mate, workspaceA)).result;
+    const forged = await request(`/resources/${page.id}`, "PUT", { kind: "artifact", name: "页", data: { ...app.data, ownerId: "x" } }, mate, workspaceA);
+    assert.equal(forged.status, 400);
+    const renamed = await request(`/resources/${app.id}`, "PUT", { kind: "artifact", name: "新名字", data: { ...app.data, url: "https://evil.example/", description: "新描述" } }, accountA, workspaceA);
+    assert.equal(renamed.status, 200, JSON.stringify(renamed.result));
+    assert.equal(renamed.result.name, "新名字");
+    assert.equal(renamed.result.data.description, "新描述");
+    assert.equal(renamed.result.data.url, app.data.url);
+    assert.equal((await request(`/resources/${app.id}/rollback`, "POST", { version: 1 }, accountA, workspaceA)).status, 400);
+
     // 只有作者能删；删除后安装与数据清空
     await request(`/apps/${ref}`, "PATCH", { visibility: "workspace" }, accountA, workspaceA);
     assert.equal((await request(`/resources/${app.id}`, "DELETE", undefined, mate, workspaceA)).status, 403);

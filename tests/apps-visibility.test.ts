@@ -47,3 +47,28 @@ test("其他类型的资产不受影响，空间内都可见", async () => {
   const html = await addResource(a, "artifact", "页面", { format: "html", content: "<p>x</p>", description: "", agentId: "", sessionId: "" });
   assert.ok((await resources(b, "artifact")).some((r) => r.id === html.id));
 });
+
+test("应用资产的不变量在 store 层统一守住：非作者不能改；格式不能在 app 与其他之间互换；脚本名与作者不能变（审查 C2 / I1）", async () => {
+  const { addResource } = await import("../server/store");
+  const app = await publishTestApp(a, "guarded");
+  await updateResource(a, app.id, app.name, { ...app.data, visibility: "workspace" });
+  await assert.rejects(updateResource(b, app.id, app.name, { ...app.data, description: "改" }), (e: any) => e.status === 403);
+  await assert.rejects(updateResource(a, app.id, app.name, { format: "html", content: "<p/>", description: "", agentId: "", sessionId: "" }), (e: any) => e.status === 400);
+  await assert.rejects(updateResource(a, app.id, app.name, { ...app.data, scriptName: "a-00000000-other" }), (e: any) => e.status === 400);
+  await assert.rejects(updateResource(a, app.id, app.name, { ...app.data, ownerId: "u_vis_b" }), (e: any) => e.status === 400);
+  const page = await addResource(b, "artifact", "页", { format: "html", content: "<p/>", description: "", agentId: "", sessionId: "" });
+  await assert.rejects(updateResource(b, page.id, "页", { ...app.data, ownerId: "u_vis_b" }), (e: any) => e.status === 400, "普通资产不能改成应用");
+});
+
+test("回滚对应用资产禁用；下线只认本空间的脚本名（审查 I2 / C2）", async () => {
+  const { rollbackResource } = await import("../server/store");
+  const { unpublishApp } = await import("../server/studio/cloudflare-publish");
+  const app = await publishTestApp(a, "no-rollback");
+  await publishTestApp(a, "no-rollback", undefined, "<h1>v2</h1>");
+  await assert.rejects(rollbackResource(a, app.id, 1), (e: any) => e.status === 400 && /应用/.test(e.message));
+  const { repo } = await import("../server/db/data-source.ts");
+  const { Resources } = await import("../server/db/entities.ts");
+  const row = await repo(Resources).findOneBy({ id: app.id });
+  await repo(Resources).update({ id: app.id }, { data: JSON.stringify({ ...JSON.parse(row!.data), scriptName: "a-ffffffff-someone-else" }) });
+  await assert.rejects(unpublishApp(a, app.id), (e: any) => e.status === 400 && /不属于/.test(e.message));
+});

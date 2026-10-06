@@ -219,6 +219,7 @@ export async function resourceVersions(ctx: Context, rid: string) {
 }
 export async function rollbackResource(ctx: Context, rid: string, version: number): Promise<Resource> {
   const current = await resource(ctx, rid);
+  if (current.kind === "artifact" && current.data?.format === "app") fail(400, "应用的版本靠重新发布产生，不能回滚");
   const target = await repo(ResourceVersions).findOneBy({
     resourceId: rid,
     workspaceId: ctx.workspaceId,
@@ -227,6 +228,19 @@ export async function rollbackResource(ctx: Context, rid: string, version: numbe
   if (!target) fail(404, "该版本不存在");
   const data = await validateResource(ctx, current.kind, JSON.parse(target.data));
   return updateResource(ctx, rid, target.name, data);
+}
+/**
+ * 应用资产（artifact / format:"app"）的不变量，所有改写路径（通用 PUT、save_asset 替换、发布、分享、下线）都经过这里：
+ * 只有作者能改；格式不能在应用与其他类型之间互换；脚本名与作者不能变（否则能借下线覆盖别的空间的线上应用）。
+ */
+function guardAppUpdate(ctx: Context, old: Resource, data: any) {
+  const wasApp = old.kind === "artifact" && old.data?.format === "app";
+  const isApp = old.kind === "artifact" && data?.format === "app";
+  if (!wasApp && !isApp) return;
+  if (!wasApp) fail(400, "应用要通过发布产生");
+  if (old.data.ownerId !== ctx.userId) fail(403, "只有应用作者可以修改这个应用");
+  if (!isApp) fail(400, "应用不能改成其他类型的资产");
+  if (data.scriptName !== old.data.scriptName || data.ownerId !== old.data.ownerId) fail(400, "应用的脚本名与作者不能修改");
 }
 export async function updateResource(
   ctx: Context,
@@ -251,6 +265,7 @@ export async function updateResource(
         .where("r.id = :rid AND r.workspaceId = :ws", { rid, ws: ctx.workspaceId })
         .getOne();
     const old = await resource(ctx, rid);
+    guardAppUpdate(ctx, old, data);
     await archiveResource(ctx, old);
     await repo(Resources).update(
       { id: rid, workspaceId: ctx.workspaceId },

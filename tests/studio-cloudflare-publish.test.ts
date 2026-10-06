@@ -372,3 +372,16 @@ test("审查 I6：发布目录就是项目根目录时，tools.js 与 studio-app
     await _resetE2bPoolsForTests();
   }
 });
+
+test("审查 I1：作者哈希 8 位；同名应用若查到属于别人（哈希碰撞等），在上传之前就拒绝，不覆盖别人的线上应用", async () => {
+  await configurePublish();
+  assert.match(publishScriptName("ws_1", "u1", "shop"), /^a-[0-9a-f]{8}-[0-9a-f]{8}-shop$/);
+  const { publishFilesAsApp } = await import("../server/studio/cloudflare-publish");
+  const mine = await publishFilesAsApp(ctx, cfg, "collide", { "/index.html": Buffer.from("<h1>mine</h1>") }, {});
+  const { repo } = await import("../server/db/data-source.ts");
+  const { Resources } = await import("../server/db/entities.ts");
+  // 伪造：这条应用记录的作者是别人，但脚本名与当前用户算出来的相同
+  await repo(Resources).update({ id: mine.id }, { data: JSON.stringify({ ...mine.data, ownerId: "someone-else" }) });
+  await assert.rejects(publishFilesAsApp(ctx, cfg, "collide", { "/index.html": Buffer.from("<h1>attacker</h1>") }, {}), (e: any) => e.status === 409);
+  assert.equal(fake.fetchApp(mine.data.scriptName, "/")!.body, "<h1>mine</h1>", "线上内容没被覆盖");
+});

@@ -301,7 +301,7 @@ export async function setVisibility(ctx: Context, ref: AppRef, visibility: "priv
 }
 
 /** 本空间里的应用资产：先在库里按 data 文本粗筛，再按解析后的 format 精确判断（不把整个资产库连同 HTML 正文读进来） */
-async function workspaceAppAssets(ctx: Context): Promise<Resource<AppAssetData>[]> {
+export async function workspaceAppAssets(ctx: Context): Promise<Resource<AppAssetData>[]> {
   const rows = await repo(Resources)
     .createQueryBuilder("r")
     .where("r.workspaceId = :ws AND r.kind = :kind AND r.data LIKE :pat", { ws: ctx.workspaceId, kind: "artifact", pat: '%"format":"app"%' })

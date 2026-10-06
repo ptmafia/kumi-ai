@@ -21,7 +21,7 @@ import { posix } from "node:path";
 import type { ExecutionEnv } from "@earendil-works/pi-agent-core";
 import { defaultManifest, parseManifest, type AppManifest } from "./apps/manifest";
 import { TOOL_WRAPPER_SOURCE } from "./apps/tool-wrapper";
-import { autoInstallForCreator, refOf } from "./apps/installs";
+import { autoInstallForCreator, refOf, workspaceAppAssets } from "./apps/installs";
 import type { ArtifactConfig, Resource } from "../../shared/types";
 
 export type PublishConfig = { accountId: string; namespace: string; apiToken: string; urlTemplate: string };
@@ -67,10 +67,10 @@ export function publishScriptName(workspaceId: string, ownerId: string, name: st
   const slug = raw
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
-    .slice(0, 36);
+    .slice(0, 32);
   const lossless = !!slug && /^[a-z0-9][a-z0-9 _-]*$/.test(raw) && raw.replace(/[ _]+/g, "-").replace(/-+/g, "-") === slug;
   const base = lossless ? slug : `${slug || "app"}-${sha(raw).slice(0, 6)}`.replace(/^-/, "");
-  return `${scriptPrefixOf(workspaceId)}${sha(ownerId).slice(0, 4)}-${base}`.slice(0, 63).replace(/-+$/g, "");
+  return `${scriptPrefixOf(workspaceId)}${sha(ownerId).slice(0, 8)}-${base}`.slice(0, 63).replace(/-+$/g, "");
 }
 
 /** 某个工作空间发布的脚本名前缀（下线时校验脚本属于本空间） */
@@ -276,6 +276,8 @@ export type AppAssetData = {
   version: number;
   /** manifest.icon 内联成的 data URL（主应用 CSP 的 img-src 只允许 'self' 与 data:） */
   iconData?: string;
+  /** 同名判断用的规范化应用名（作者 + nameKey 决定「是不是同一个应用」） */
+  nameKey?: string;
   /** 这一版的构建产物（zip，存在资产文件库）：商店上架快照从它重新发布（spec 2026-10-06 §7） */
   bundleSha: string;
   description: string;
@@ -306,10 +308,37 @@ export async function publishFilesAsApp(
   files: Record<string, Uint8Array>,
   meta: { description?: string; agentId?: string; sessionId?: string; sourceAssetId?: string; spa?: boolean; manifest?: AppManifest },
 ): Promise<Resource<AppAssetData>> {
-  const scriptName = publishScriptName(ctx.workspaceId, ctx.userId, name);
-  const existing = (await resources(ctx, "artifact", { includeHidden: true })).find(
-    (a) => (a.data as AppAssetData).format === "app" && (a.data as AppAssetData).scriptName === scriptName,
-  ) as Resource<AppAssetData> | undefined;
+  // 同一作者同名并发发布（双击、Agent 重试）排队执行，不会各建一条应用
+  const lockKey = `${ctx.workspaceId}\0${ctx.userId}\0${nameKeyOf(name)}`;
+  const prev = publishLocks.get(lockKey) ?? Promise.resolve();
+  const run = prev.catch(() => {}).then(() => publishFilesAsAppLocked(ctx, cfg, name, files, meta));
+  publishLocks.set(lockKey, run);
+  try {
+    return await run;
+  } finally {
+    if (publishLocks.get(lockKey) === run) publishLocks.delete(lockKey);
+  }
+}
+
+const publishLocks = new Map<string, Promise<unknown>>();
+/** 同名判断用的规范化名字：大小写与首尾空白不敏感 */
+const nameKeyOf = (name: string) => String(name).trim().toLowerCase();
+
+async function publishFilesAsAppLocked(
+  ctx: Context,
+  cfg: PublishConfig,
+  name: string,
+  files: Record<string, Uint8Array>,
+  meta: { description?: string; agentId?: string; sessionId?: string; sourceAssetId?: string; spa?: boolean; manifest?: AppManifest },
+): Promise<Resource<AppAssetData>> {
+  const key = nameKeyOf(name);
+  const fresh = publishScriptName(ctx.workspaceId, ctx.userId, name);
+  // 按「作者 + 规范化的应用名」找已有应用（不依赖脚本名格式：命名规则变了也会更新原应用、沿用原脚本名）
+  const apps = await workspaceAppAssets(ctx);
+  const existing = apps.find((a) => a.data.ownerId === ctx.userId && (a.data.nameKey === key || a.data.scriptName === fresh));
+  const scriptName = existing?.data.scriptName ?? fresh;
+  // 脚本名撞上别人的应用（作者哈希碰撞等）：上传之前就拒绝，不覆盖别人的线上内容
+  if (apps.some((a) => a.data.scriptName === scriptName && a.data.ownerId !== ctx.userId)) fail(409, `应用「${name}」与同空间其他成员的应用冲突，换个名字`);
   // 沿用旧 manifest（资产库「发布为应用」）且它声明了工具时，从旧构建产物带上 tools.js，不让 manifest 与实现脱节（审查 I3）
   if (!meta.manifest && existing?.data.manifest.tools.length && !files[TOOLS_PATH]) {
     const old = await readAppBundle(ctx, existing.id).catch(() => ({}) as Record<string, Uint8Array>);
@@ -332,6 +361,7 @@ export async function publishFilesAsApp(
     publishedAt: Date.now(),
     ...(meta.sourceAssetId ? { sourceAssetId: meta.sourceAssetId } : {}),
     manifest,
+    nameKey: key,
     ...(iconData ? { iconData } : {}),
     bundleSha,
     ownerId: ctx.userId,

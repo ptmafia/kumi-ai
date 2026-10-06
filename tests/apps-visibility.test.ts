@@ -85,3 +85,25 @@ test("重新发布时没有给 manifest 就沿用已有的（资产库「发布�
   assert.equal(again.id, app.id);
   assert.deepEqual(again.data.manifest.permissions, ["data.user"]);
 });
+
+test("审查 C1：按「作者 + 应用名」找已有应用——旧格式脚本名的应用同名重新发布会更新原应用、沿用原脚本名，不会裂成两个", async () => {
+  const { updateResource } = await import("../server/store");
+  const app = await publishTestApp(a, "legacy-named");
+  // 模拟早期版本发布的应用：脚本名是旧格式（不带作者哈希）
+  const legacyScript = "a-" + app.data.scriptName.split("-")[1] + "-legacy-named";
+  const { repo } = await import("../server/db/data-source.ts");
+  const { Resources } = await import("../server/db/entities.ts");
+  await repo(Resources).update({ id: app.id }, { data: JSON.stringify({ ...app.data, scriptName: legacyScript }) });
+  const again = await publishTestApp(a, "legacy-named", undefined, "<h1>v2</h1>");
+  assert.equal(again.id, app.id);
+  assert.equal(again.data.scriptName, legacyScript);
+  assert.equal(again.data.version, 2);
+  void updateResource;
+});
+
+test("审查 M4：同一作者并发发布同名应用只得到一条应用记录", async () => {
+  const [x, y] = await Promise.all([publishTestApp(a, "double-click"), publishTestApp(a, "double-click")]);
+  assert.equal(x.id, y.id);
+  const { resources } = await import("../server/store");
+  assert.equal((await resources(a, "artifact")).filter((r) => r.data.format === "app" && r.data.scriptName === x.data.scriptName).length, 1);
+});

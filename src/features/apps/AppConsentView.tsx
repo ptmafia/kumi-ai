@@ -57,6 +57,12 @@ export function AppConsentView({
             ))}
           </ul>
         )}
+        {detail.manifest.tools.length > 0 && (
+          <p className="m-0 text-ui text-ink-2">
+            还提供 {detail.manifest.tools.length} 个工具给 Agent 用（{detail.manifest.tools.map((t) => t.description).join("、")}）；装好后在「权限」里选择哪些 Agent 可以用。
+            {detail.manifest.network.length > 0 && ` 工具可以访问：${detail.manifest.network.join("、")}。`}
+          </p>
+        )}
         <p className="m-0 text-caption text-ink-3">应用拿不到你的任何密钥；Agent 需要你确认的操作仍会在 Studio 里请你确认。</p>
       </section>
       {slots.length > 0 && (

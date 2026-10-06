@@ -199,3 +199,41 @@ test("授权页标题：已安装只是插槽失效时写「为应用选择 Agen
   assert.doesNotMatch(html, /新版本申请了新的权限/);
   assert.match(html, /请为应用重新选择 Agent/);
 });
+
+const withTools = (o: any = {}) =>
+  detail({
+    manifest: {
+      ...detail().manifest,
+      tools: [
+        { name: "save_note", description: "保存一条笔记", parameters: { type: "object" }, effect: "write" },
+        { name: "lookup", description: "查笔记", parameters: { type: "object" }, effect: "read" },
+      ],
+      network: ["api.example.com"],
+    },
+    ...o,
+  });
+
+test("授权页列出应用给 Agent 提供的工具与出网主机", () => {
+  const html = renderToStaticMarkup(h(AppConsentView, { detail: withTools(), bindings: { writer: "agent_1" }, onBind() {}, busy: false, onConfirm() {}, onCancel() {} } as any));
+  assert.match(html, /提供 2 个工具给 Agent/);
+  assert.match(html, /保存一条笔记/);
+  assert.match(html, /api\.example\.com/);
+});
+
+test("给 Agent 用的工具：列出工具（写入类标「需要你确认」）与可勾选的 Agent", async () => {
+  const { AppToolAgentsView } = await import("../src/features/apps/AppToolAgentsView.tsx");
+  const html = renderToStaticMarkup(
+    h(AppToolAgentsView, {
+      detail: withTools({ agents: [{ id: "agent_1", name: "写作助手" }, { id: "agent_2", name: "客服" }], install: { ...detail().install, installed: true, toolAgents: ["agent_1"] } }),
+      busy: false,
+      onChange() {},
+    } as any),
+  );
+  assert.match(html, /save_note/);
+  assert.match(html, /需要你确认/);
+  assert.match(html, /写作助手/);
+  assert.match(html, /客服/);
+  assert.match(html, /aria-checked="true"[\s\S]*?写作助手|写作助手[\s\S]*?aria-checked="true"/);
+  const none = renderToStaticMarkup(h(AppToolAgentsView, { detail: detail(), busy: false, onChange() {} } as any));
+  assert.match(none, /没有提供工具/);
+});

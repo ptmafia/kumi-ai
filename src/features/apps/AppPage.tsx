@@ -12,6 +12,7 @@ import { invokeApp } from "./api";
 import { AppBarView, type PendingApproval } from "./AppBarView";
 import { AppConsentView } from "./AppConsentView";
 import { AppPermissionsView } from "./AppPermissionsView";
+import { AppToolAgentsView } from "./AppToolAgentsView";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { createHostBridge } from "./bridge";
 import { needsConsent } from "./model";
@@ -125,6 +126,17 @@ export function AppPage({ appRef, refresh, isPlatformAdmin = false }: { appRef: 
       setBusy(false);
     }
   };
+  const setToolAgents = async (toolAgents: string[]) => {
+    setBusy(true);
+    try {
+      await patch(`/apps/${encodeURIComponent(appRef)}/install`, { toolAgents });
+      await load();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
   const listInStore = async () => {
     try {
       await post("/store/listings", { ref: appRef });
@@ -213,6 +225,12 @@ export function AppPage({ appRef, refresh, isPlatformAdmin = false }: { appRef: 
             <DialogDescription>撤销立即生效，确认新版本时也不会被重新授予；撤销过的可以在这里恢复。</DialogDescription>
           </DialogHeader>
           <AppPermissionsView detail={detail} busy={busy} onRevoke={(s) => void changeScope(s, false)} onGrant={(s) => void changeScope(s, true)} />
+          {detail.manifest.tools.length > 0 && (
+            <section className="mt-2 flex flex-col gap-2 border-t border-divider pt-3">
+              <p className="m-0 text-ui font-semibold text-ink">给 Agent 用的工具</p>
+              <AppToolAgentsView detail={detail} busy={busy} onChange={(ids) => void setToolAgents(ids)} />
+            </section>
+          )}
         </DialogContent>
       </Dialog>
       <div className="min-h-0 flex-1">

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Compass } from "lucide-react";
 import { toast } from "sonner";
-import { api, patch } from "@/api";
+import { api, del, patch } from "@/api";
 import type { AppSummary } from "../../../shared/types";
 import { go } from "@/app/useRoute";
 import type { AppTab } from "@/app/routes";
@@ -39,6 +39,14 @@ export function ExplorePage({ tab, refresh }: { tab: AppTab; refresh: () => Prom
       toast.error((e as Error).message);
     }
   };
+  const uninstall = async (a: AppSummary) => {
+    try {
+      await del(`/apps/${encodeURIComponent(a.ref)}/install`);
+      await Promise.all([load(), refresh().catch(() => {})]);
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
   const shown = list ? appsForTab(list, tab) : [];
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
@@ -65,7 +73,12 @@ export function ExplorePage({ tab, refresh }: { tab: AppTab; refresh: () => Prom
             <ul aria-label={section.title || "应用"} className="m-0 grid list-none grid-cols-3 gap-3.5 p-0">
               {section.apps.map((a) => (
                 <li key={a.ref}>
-                  <AppCard app={a} onOpen={() => go({ name: "app", ref: a.ref })} onToggleShare={a.mine ? () => void toggleShare(a) : undefined} />
+                  <AppCard
+                    app={a}
+                    onOpen={() => go({ name: "app", ref: a.ref })}
+                    onToggleShare={a.mine ? () => void toggleShare(a) : undefined}
+                    onUninstall={() => void uninstall(a)}
+                  />
                 </li>
               ))}
             </ul>

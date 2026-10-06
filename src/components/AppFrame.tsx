@@ -8,9 +8,11 @@ import { forwardRef } from "react";
  */
 export const APP_FRAME_SANDBOX = "allow-scripts allow-same-origin allow-forms allow-popups allow-downloads";
 
-export function isAppFrameUrl(url: string): boolean {
+/** 只接受 https，且不能与 Studio 同源（allow-scripts + allow-same-origin + 同源 = 沙箱失效） */
+export function isAppFrameUrl(url: string, studioOrigin = typeof location !== "undefined" ? location.origin : ""): boolean {
   try {
-    return new URL(url).protocol === "https:";
+    const u = new URL(url);
+    return u.protocol === "https:" && u.origin !== studioOrigin;
   } catch {
     return false;
   }

@@ -11,6 +11,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { invokeApp } from "./api";
 import { AppBarView, type PendingApproval } from "./AppBarView";
 import { AppConsentView } from "./AppConsentView";
+import { AppPermissionsView } from "./AppPermissionsView";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { createHostBridge } from "./bridge";
 import { needsConsent } from "./model";
 
@@ -24,6 +26,7 @@ export function AppPage({ appRef, refresh, isPlatformAdmin = false }: { appRef: 
   const [bindings, setBindings] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [approvals, setApprovals] = useState<PendingApproval[]>([]);
+  const [permsOpen, setPermsOpen] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
 
   const load = useCallback(async () => {
@@ -111,6 +114,17 @@ export function AppPage({ appRef, refresh, isPlatformAdmin = false }: { appRef: 
       toast.error((e as Error).message);
     }
   };
+  const changeScope = async (scope: string, grant: boolean) => {
+    setBusy(true);
+    try {
+      await patch(`/apps/${encodeURIComponent(appRef)}/install`, grant ? { grant: [scope] } : { revoke: [scope] });
+      await load();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
   const listInStore = async () => {
     try {
       await post("/store/listings", { ref: appRef });
@@ -154,7 +168,14 @@ export function AppPage({ appRef, refresh, isPlatformAdmin = false }: { appRef: 
           icon={AppWindow}
           title={detail.unavailableReason ?? "应用不可用"}
           description="安装记录和你的数据都还在，应用恢复后可以继续使用。"
-          action={<Button onClick={() => go({ name: "apps", tab: "installed" })}>返回已安装</Button>}
+          action={
+            <div className="flex gap-2">
+              <Button variant="secondary" onClick={() => void uninstall()}>
+                卸载
+              </Button>
+              <Button onClick={() => go({ name: "apps", tab: "installed" })}>返回已安装</Button>
+            </div>
+          }
         />
       </div>
     );
@@ -182,7 +203,18 @@ export function AppPage({ appRef, refresh, isPlatformAdmin = false }: { appRef: 
         onUninstall={() => void uninstall()}
         isPlatformAdmin={isPlatformAdmin}
         onListInStore={() => void listInStore()}
+        onManage={detail.source === "workspace" ? () => go({ name: "asset", assetId: appRef.slice(4) }) : undefined}
+        onPermissions={() => setPermsOpen(true)}
       />
+      <Dialog open={permsOpen} onOpenChange={(o) => !o && setPermsOpen(false)}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>「{detail.name}」的权限</DialogTitle>
+            <DialogDescription>撤销立即生效，确认新版本时也不会被重新授予；撤销过的可以在这里恢复。</DialogDescription>
+          </DialogHeader>
+          <AppPermissionsView detail={detail} busy={busy} onRevoke={(s) => void changeScope(s, false)} onGrant={(s) => void changeScope(s, true)} />
+        </DialogContent>
+      </Dialog>
       <div className="min-h-0 flex-1">
         <AppFrame key={`${appRef}@${version}`} ref={frame} url={new URL(detail.manifest.entry.replace(/^\//, ""), url).toString()} title={detail.name} />
       </div>

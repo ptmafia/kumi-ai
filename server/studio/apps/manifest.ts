@@ -31,7 +31,13 @@ const schema = z
       .max(200)
       .regex(/^[^/\\][^\\]*$/, "icon 是发布目录里的相对路径，例如 icon.svg")
       .optional(),
-    entry: z.string().regex(/^\//, "entry 要以 / 开头，例如 /").max(200).default("/"),
+    // 入口是应用自己目录里的路径：不能有反斜杠、// 或 ..（否则 new URL 会解析到别的主机或别的应用）
+    entry: z
+      .string()
+      .max(200)
+      .regex(/^\/(?!\/)[^\\]*$/, "entry 要以 / 开头，例如 /")
+      .refine((v) => !v.split(/[/?#]/).includes(".."), "entry 不能包含 ..")
+      .default("/"),
     agents: z.record(z.string(), z.object({ description: z.string().max(200).default("") }).strict()).default({}),
     permissions: z.array(z.string().max(100)).max(50).default([]),
     tools: z.array(z.unknown()).max(0, "应用工具在后续版本开放，tools 先留空").default([]),

@@ -36,13 +36,15 @@ const detail = (o: any = {}) => ({
   ...o,
 });
 
-test("AppFrame：只渲染 https 地址，固定的 sandbox，不带 Studio 地址作 Referer", () => {
+test("AppFrame：只渲染 https 地址，固定的 sandbox，不带 Studio 地址作 Referer", async () => {
   const html = renderToStaticMarkup(h(AppFrame, { url: "https://a-1-weekly.apps.example.com/", title: "周报助手" }));
   assert.match(html, new RegExp(`sandbox="${APP_FRAME_SANDBOX}"`));
   assert.match(html, /referrerPolicy="no-referrer"|referrerpolicy="no-referrer"/);
   assert.match(html, /src="https:\/\/a-1-weekly\.apps\.example\.com\/"/);
   assert.doesNotMatch(renderToStaticMarkup(h(AppFrame, { url: "javascript:alert(1)", title: "x" })), /<iframe/);
   assert.doesNotMatch(renderToStaticMarkup(h(AppFrame, { url: "http://insecure.example/", title: "x" })), /<iframe/);
+  const { isAppFrameUrl } = await import("../src/components/AppFrame.tsx");
+  assert.equal(isAppFrameUrl("https://studio.example.com/x", "https://studio.example.com"), false, "与 Studio 同源的地址不嵌");
 });
 
 test("AppIcon：有图标用 data URL，没有用名字首字", () => {
@@ -152,4 +154,48 @@ test("商店管理的一行：名称、版本、来源作者、状态；上架�
   const off = renderToStaticMarkup(h(StoreListingRow, { listing: { ...listing, status: "delisted" }, busy: false, onUpdate() {}, onDelist() {}, onRelist() {} } as any));
   assert.match(off, /已下架/);
   assert.match(off, /重新上架/);
+});
+
+test("审查 I5：作者在应用栏有「管理（资产详情）」；所有人有「权限」；不可用的已安装应用卡片能卸载", async () => {
+  const bar = renderToStaticMarkup(
+    h(AppBarView, { detail: detail({ mine: true, install: { ...detail().install, installed: true } }), approvals: [], onDecide() {}, onTogglePin() {}, onToggleShare() {}, onUninstall() {}, onManage() {}, onPermissions() {} } as any),
+  );
+  assert.match(bar, /应用操作/);
+  const { appMenuActions } = await import("../src/features/apps/AppBarView.tsx");
+  const labels = (d: any, canList = false) => appMenuActions(d, canList).map((x: any) => x.label);
+  assert.deepEqual(labels(detail({ mine: true, visibility: "private" })), ["权限", "分享到空间", "管理（资产详情）", "卸载"]);
+  assert.deepEqual(labels(detail({ mine: false })), ["权限", "卸载"]);
+  assert.deepEqual(labels(detail({ mine: false }), true), ["权限", "上架到应用商店", "卸载"]);
+  const gone = renderToStaticMarkup(h(AppCard, { app: detail({ installed: true, available: false, unavailableReason: "应用已不再分享" }), onOpen() {}, onUninstall() {} } as any));
+  assert.match(gone, /应用已不再分享/);
+  assert.match(gone, />卸载</);
+});
+
+test("审查 I6：权限管理列出每项权限，已授权的可撤销，撤销过的可恢复", async () => {
+  const { AppPermissionsView } = await import("../src/features/apps/AppPermissionsView.tsx");
+  const html = renderToStaticMarkup(
+    h(AppPermissionsView, {
+      detail: detail({ install: { ...detail().install, installed: true, grantedScopes: ["data.user"], revokedScopes: ["agents.chat:writer"], pendingScopes: [] } }),
+      busy: false,
+      onRevoke() {},
+      onGrant() {},
+    } as any),
+  );
+  assert.match(html, /保存只属于你的应用数据[\s\S]*?撤销/);
+  assert.match(html, /以你的身份调用 Agent（写周报）[\s\S]*?恢复/);
+});
+
+test("授权页标题：已安装只是插槽失效时写「为应用选择 Agent」，不说新权限（审查 minor）", () => {
+  const html = renderToStaticMarkup(
+    h(AppConsentView, {
+      detail: detail({ install: { installed: true, pinned: true, position: 0, grantedScopes: ["agents.chat:writer", "data.user"], pendingScopes: [], revokedScopes: [], agentBindings: {}, unboundSlots: ["writer"] } }),
+      bindings: {},
+      onBind() {},
+      busy: false,
+      onConfirm() {},
+      onCancel() {},
+    } as any),
+  );
+  assert.doesNotMatch(html, /新版本申请了新的权限/);
+  assert.match(html, /请为应用重新选择 Agent/);
 });

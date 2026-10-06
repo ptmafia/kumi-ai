@@ -1,11 +1,23 @@
 import { MoreHorizontal, ShieldAlert } from "lucide-react";
 import type { AppDetail } from "../../../shared/types";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Switch } from "@/components/ui/switch";
 import { AppIcon } from "./AppIcon";
 
 export type PendingApproval = { actionId: string; name: string };
+export type AppMenuAction = "permissions" | "share" | "list" | "manage" | "uninstall";
+
+/** 应用栏 ⋯ 菜单的条目（纯函数，便于测试）：作者多「分享」「管理（资产详情）」，平台管理员多「上架到应用商店」。 */
+export function appMenuActions(detail: AppDetail, canList: boolean): { action: AppMenuAction; label: string }[] {
+  return [
+    { action: "permissions" as const, label: "权限" },
+    ...(detail.mine ? [{ action: "share" as const, label: detail.visibility === "workspace" ? "取消分享" : "分享到空间" }] : []),
+    ...(canList ? [{ action: "list" as const, label: "上架到应用商店" }] : []),
+    ...(detail.mine ? [{ action: "manage" as const, label: "管理（资产详情）" }] : []),
+    { action: "uninstall" as const, label: "卸载" },
+  ];
+}
 
 /**
  * 应用页顶部的窄栏（spec 2026-10-06 §3 / §4.4）：名称与版本、固定到菜单、作者的分享开关、卸载；
@@ -20,6 +32,8 @@ export function AppBarView({
   onUninstall,
   isPlatformAdmin = false,
   onListInStore,
+  onManage,
+  onPermissions,
 }: {
   detail: AppDetail;
   approvals: PendingApproval[];
@@ -30,6 +44,9 @@ export function AppBarView({
   isPlatformAdmin?: boolean;
   /** 平台管理员把空间应用上架到商店 */
   onListInStore?: () => void;
+  /** 作者：去资产详情（嵌入代码、下线、删除） */
+  onManage?: () => void;
+  onPermissions?: () => void;
 }) {
   const canList = isPlatformAdmin && detail.source === "workspace" && !!onListInStore;
   return (
@@ -55,10 +72,16 @@ export function AppBarView({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-44">
-            {detail.mine && <DropdownMenuItem onSelect={onToggleShare}>{detail.visibility === "workspace" ? "取消分享" : "分享到空间"}</DropdownMenuItem>}
-            {canList && <DropdownMenuItem onSelect={onListInStore}>上架到应用商店</DropdownMenuItem>}
-            {(detail.mine || canList) && <DropdownMenuSeparator />}
-            <DropdownMenuItem onSelect={onUninstall}>卸载</DropdownMenuItem>
+            {appMenuActions(detail, canList).map((m) => (
+              <DropdownMenuItem
+                key={m.action}
+                onSelect={
+                  { permissions: onPermissions, share: onToggleShare, list: onListInStore, manage: onManage, uninstall: onUninstall }[m.action] ?? (() => {})
+                }
+              >
+                {m.label}
+              </DropdownMenuItem>
+            ))}
           </DropdownMenuContent>
         </DropdownMenu>
       </div>

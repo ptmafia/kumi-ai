@@ -1797,6 +1797,8 @@ export async function compileTools(
         if (!cfg) fail(400, "应用发布配置已被移除");
         // 应用即扩展：项目里的 studio-app.json（发布目录或其上两级）是应用的 manifest；没有就是纯展示应用
         const manifest = await readSandboxManifest(toolContext.env, params.path, context);
+        // 插槽绑定在发布前校验：Agent id 不存在时不能先把线上应用改了再报错
+        for (const agentId of Object.values(params.agents ?? {})) await resource(toolContext.ctx, agentId, "agent");
         const files = await readSandboxDirFiles(toolContext.env, params.path, context);
         const app = await publishFilesAsApp(toolContext.ctx, cfg!, params.name, files, {
           description: params.description,

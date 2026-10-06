@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { AppIcon } from "./AppIcon";
 
 /** 探索应用页的卡片（spec 2026-10-06 §6）。作者自己的卡片多一个分享开关。 */
-export function AppCard({ app, onOpen, onToggleShare }: { app: AppSummary; onOpen: () => void; onToggleShare?: () => void }) {
+export function AppCard({ app, onOpen, onToggleShare, onUninstall }: { app: AppSummary; onOpen: () => void; onToggleShare?: () => void; onUninstall?: () => void }) {
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-border-soft bg-surface p-4">
       <div className="flex items-start gap-3">
@@ -24,6 +24,11 @@ export function AppCard({ app, onOpen, onToggleShare }: { app: AppSummary; onOpe
         {app.available && (
           <Button size="sm" variant={app.installed ? "secondary" : "primary"} onClick={onOpen}>
             {app.installed ? "打开" : "安装"}
+          </Button>
+        )}
+        {!app.available && app.installed && onUninstall && (
+          <Button size="sm" variant="secondary" onClick={onUninstall}>
+            卸载
           </Button>
         )}
         {onToggleShare && (

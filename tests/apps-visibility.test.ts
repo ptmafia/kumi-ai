@@ -72,3 +72,10 @@ test("回滚对应用资产禁用；下线只认本空间的脚本名（审查 I
   await repo(Resources).update({ id: app.id }, { data: JSON.stringify({ ...JSON.parse(row!.data), scriptName: "a-ffffffff-someone-else" }) });
   await assert.rejects(unpublishApp(a, app.id), (e: any) => e.status === 400 && /不属于/.test(e.message));
 });
+
+test("重新发布时没有给 manifest 就沿用已有的（资产库「发布为应用」不会把 publish_app 的权限清空）", async () => {
+  const app = await publishTestApp(a, "keep-manifest", { permissions: ["data.user"] });
+  const again = await publishTestApp(a, "keep-manifest", undefined, "<h1>v2</h1>");
+  assert.equal(again.id, app.id);
+  assert.deepEqual(again.data.manifest.permissions, ["data.user"]);
+});

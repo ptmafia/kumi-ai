@@ -36,6 +36,8 @@ test("非法 manifest 给出能看懂的原因", () => {
   bad({ agents: { "Bad Slot": { description: "x" } } }, /插槽名/);
   bad({ backend: { main: "worker.js" } }, /暂不支持应用后端/);
   bad({ entry: "index.html" }, /entry/);
+  bad({ entry: "/\\\\evil.example" }, /entry/);
+  bad({ entry: "/../a-1-other/" }, /entry/);
   bad({ manifestVersion: 2 }, /manifestVersion/);
   bad({ name: "" }, /name/);
   bad({ tools: [{ name: "x" }] }, /应用工具/);

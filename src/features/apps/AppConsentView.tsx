@@ -43,7 +43,7 @@ export function AppConsentView({
       <section className="flex flex-col gap-2 rounded-lg border border-border-soft bg-surface-2 p-4">
         <p className="m-0 flex items-center gap-1.5 text-ui font-medium text-ink">
           <ShieldCheck className="size-4" />
-          {update ? "新版本申请了新的权限" : "这个应用会以你的身份"}
+          {!update ? "这个应用会以你的身份" : detail.install.pendingScopes.length > 0 ? "新版本申请了新的权限" : "请为应用重新选择 Agent（之前选的已不可用）"}
         </p>
         {detail.permissions.length === 0 ? (
           <p className="m-0 text-caption text-ink-3">不需要任何权限，只是一个页面。</p>

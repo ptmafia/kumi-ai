@@ -301,7 +301,8 @@ export async function publishFilesAsApp(
   if (existing && existing.data.ownerId !== ctx.userId) fail(409, `应用名「${name}」已被同空间的其他成员使用，换个名字`);
   const r = await publishStaticSite(cfg, scriptName, files, { spa: meta.spa ?? true });
   const title = name.trim().slice(0, 120) || scriptName;
-  const manifest = meta.manifest ?? defaultManifest(title, meta.description);
+  // 没给 manifest（资产库「发布为应用」）时沿用已有的，不把 publish_app 发布的权限与插槽清空
+  const manifest = meta.manifest ?? existing?.data.manifest ?? defaultManifest(title, meta.description);
   const iconData = iconDataOf(manifest, files);
   const bundleSha = await storeAssetBytes(ctx, zipSync(Object.fromEntries(Object.entries(files).map(([p, b]) => [p.replace(/^\//, ""), b])), { level: 6 }));
   const data: AppAssetData = {

@@ -64,3 +64,19 @@ test("AgentAvatar 未知颜色回落到 blue", () => {
   assert.match(renderToStaticMarkup(h(AgentAvatar, { color: "pink" })), /bg-agent-blue-bg/);
   assert.match(renderToStaticMarkup(h(AgentAvatar, { color: "teal" })), /bg-agent-teal-bg/);
 });
+
+test("PreviewFrame：只嵌 E2B 的 https 预览地址（object，不用 iframe）；其他地址不嵌入、给出原因", async () => {
+  const { PreviewFrame, isPreviewUrl } = await import("../src/components/PreviewFrame.tsx");
+  assert.equal(isPreviewUrl("https://8000-abc123.e2b.app/"), true);
+  assert.equal(isPreviewUrl("https://5173-abc.e2b.dev/path?q=1"), true);
+  assert.equal(isPreviewUrl("http://8000-abc.e2b.app/"), false);
+  assert.equal(isPreviewUrl("https://evil.com/?x=.e2b.app"), false);
+  assert.equal(isPreviewUrl("https://e2b.app.evil.com/"), false);
+  assert.equal(isPreviewUrl("javascript:alert(1)"), false);
+  const ok = renderToStaticMarkup(h(PreviewFrame, { url: "https://8000-abc.e2b.app/", title: "站点" }));
+  assert.match(ok, /<object[^>]*data="https:\/\/8000-abc\.e2b\.app\/"[^>]*type="text\/html"/);
+  assert.doesNotMatch(ok, /<iframe/);
+  const bad = renderToStaticMarkup(h(PreviewFrame, { url: "https://evil.com/", title: "x" }));
+  assert.doesNotMatch(bad, /<object/);
+  assert.match(bad, /不是可信的预览地址/);
+});

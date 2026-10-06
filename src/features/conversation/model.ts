@@ -104,6 +104,15 @@ function liveResultText(result: unknown): string | undefined {
   return Array.isArray(content) ? blocksText(content) : JSON.stringify(result);
 }
 
+function parsePreview(resultText: string): { url: string; title: string } | undefined {
+  try {
+    const v = JSON.parse(resultText);
+    return v && v.preview === true && typeof v.url === "string" ? { url: v.url, title: String(v.title ?? v.url) } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function parseArtifactId(resultText: string): string | undefined {
   try {
     const v = JSON.parse(resultText);
@@ -238,6 +247,7 @@ export function buildTurns(input: BuildInput): Turn[] {
       const isError = Boolean(m.data?.isError);
       meta.step.status = isError && resultText.includes(CANCELLED_TEXT) ? "stopped" : isError ? "error" : "done";
       if ((meta.step.toolName === "create_artifact" || meta.step.toolName === "save_asset") && !isError) meta.step.artifactId = parseArtifactId(resultText);
+      if (meta.step.toolName === "preview_app" && !isError) meta.step.preview = parsePreview(resultText);
     }
   }
 

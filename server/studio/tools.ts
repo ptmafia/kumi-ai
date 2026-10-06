@@ -49,6 +49,7 @@ import {
 } from "../store";
 import { saveSkillFiles, skillFile } from "../skills";
 import { readSandboxPath, storeAssetBytes } from "./assets";
+import { waitForHttp } from "./preview";
 import { ensureBuiltinSkill, isBuiltinSkill, SKILL_CREATOR_NAME } from "./builtin-skills";
 import { safeFetch, safeHeaders, readLimited } from "../network";
 import { createSandboxTools, openSandboxFor, parseSandboxSettings, runSkillScriptInEnv } from "./sandbox";
@@ -600,6 +601,13 @@ const saveAssetParams = Type.Object({
   name: Type.Optional(Type.String({ description: "资产名，缺省用文件名（目录为 <目录名>.zip）" })),
   description: Type.Optional(Type.String({ description: "一句话说明这是什么" })),
   replace_asset_id: Type.Optional(Type.String({ description: "更新已有资产（新版本，旧版本仍可下载）时传它的 id" })),
+});
+
+const previewAppParams = Type.Object({
+  port: Type.Integer({ minimum: 1024, maximum: 65535, description: "服务在沙箱里监听的端口（必须绑定 0.0.0.0）" }),
+  path: Type.Optional(Type.String({ description: "预览打开的路径，默认 /" })),
+  title: Type.Optional(Type.String({ description: "预览卡片上的标题，例如项目名" })),
+  wait_seconds: Type.Optional(Type.Integer({ minimum: 1, maximum: 300, description: "等服务就绪的最长秒数，默认 30" })),
 });
 
 const runSkillScriptParams = Type.Object({
@@ -1719,6 +1727,37 @@ export async function compileTools(
 
   if ((memoryCfg as AgentConfig).sandboxTools === true && sandboxSettings) {
     tools.push(...createSandboxTools(tc));
+  }
+
+  // 项目预览：Agent 在会话沙箱里起好 Web 服务后，preview_app 等端口就绪、给出 E2B 的公网预览地址，
+  // 会话里出现预览卡片。只有内置 E2B 有公网端口。不执行任何命令（起服务走 bash，那里有确认），不需要审批。
+  if ((memoryCfg as AgentConfig).sandboxTools === true && sandboxSettings?.mode === "e2b") {
+    tc.labels.set("preview_app", "预览应用");
+    tc.approvalPolicy.set("preview_app", () => false);
+    markIdempotent(tc, "preview_app", true);
+    const previewApp: AgentHarnessTool<StudioToolContext, typeof previewAppParams, Record<string, never>> = {
+      name: "preview_app",
+      label: "预览应用",
+      description:
+        "把沙箱里正在运行的 Web 服务给用户预览：返回公网预览地址，会话里出现可交互的预览窗口。" +
+        "先用 bash 在后台启动服务并绑定 0.0.0.0，例如：cd /home/user/projects/app && (nohup python3 -m http.server 8000 --bind 0.0.0.0 > /tmp/app.log 2>&1 &)，" +
+        "或 (nohup npm run dev -- --host 0.0.0.0 --port 5173 > /tmp/app.log 2>&1 &)；然后用同一个端口调用本工具。",
+      parameters: previewAppParams,
+      executionMode: "sequential",
+      async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
+        if (!toolContext.env?.publicUrl)
+          return { content: [{ type: "text", text: "沙箱不可用或当前执行服务没有公网端口，无法预览。" }], details: {}, isError: true } as AgentToolResult<Record<string, never>>;
+        await check(toolContext, context);
+        const ready = await waitForHttp(toolContext.env, params.port, params.wait_seconds ?? 30, context);
+        if (!ready) fail(400, `沙箱里端口 ${params.port} 上没有服务在监听（等了 ${params.wait_seconds ?? 30} 秒）。请确认服务已在后台启动、绑定 0.0.0.0，必要时看日志排查。`);
+        const base = toolContext.env.publicUrl(params.port)!;
+        const url = base + String(params.path ?? "").replace(/^\/+/, "");
+        const title = (params.title?.trim() || `端口 ${params.port}`).slice(0, 80);
+        emit(toolContext.ctx, toolContext.runId, "preview_ready", { url, port: params.port, title });
+        return textResult({ preview: true, url, port: params.port, title, note: "预览地址在沙箱存活期间有效（空闲一段时间后沙箱会被回收，届时需要重新启动服务）。" });
+      },
+    };
+    tools.push(previewApp);
   }
 
   // 沙箱产出进资产库：写好的项目、生成的 pdf / html / 图片 / 表格，用户在资产库预览和下载。

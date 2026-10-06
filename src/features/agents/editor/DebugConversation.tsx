@@ -116,7 +116,7 @@ export function DebugConversation({
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <div ref={setScrollEl} className="relative min-h-0 flex-1 overflow-y-auto">
-        <Transcript variant="panel" {...c.transcript} activeArtifact={open?.content} onOpenArtifact={setOpen} />
+        <Transcript variant="panel" {...c.transcript} activeArtifact={open?.url ?? open?.content} onOpenArtifact={setOpen} />
       </div>
       <div className="relative shrink-0 px-4 pb-3">
         {!atBottom && (
@@ -138,7 +138,7 @@ export function DebugConversation({
       {open && (
         // 裁定 M2-24：调试栏放不下 56% 的分栏，资产盖住对话区（栏头仍可见），关掉回到对话
         <div className="absolute inset-0 z-10">
-          <ArtifactSplit artifact={open} onClose={closeArtifact} onSave={canEdit ? () => setSavingArtifact(true) : undefined} />
+          <ArtifactSplit artifact={open} onClose={closeArtifact} onSave={canEdit && !open.url ? () => setSavingArtifact(true) : undefined} />
         </div>
       )}
       {open && (

@@ -402,3 +402,20 @@ test("FileArtifactCard：会话里保存到资产库的文件显示名称、类�
   assert.match(html, />查看</);
   assert.match(html, /aria-label="下载 todo-app\.zip"/);
 });
+
+test("PreviewCard：显示标题与地址，「打开预览」「新窗口」两个操作", async () => {
+  const { PreviewCard } = await import("../src/features/conversation/ArtifactCard.tsx");
+  const html = renderToStaticMarkup(h(PreviewCard, { title: "待办应用", url: "https://8000-x.e2b.app/", active: false, onOpen: () => {} }));
+  assert.match(html, /待办应用/);
+  assert.match(html, /8000-x\.e2b\.app/);
+  assert.match(html, />打开预览</);
+  assert.match(html, /href="https:\/\/8000-x\.e2b\.app\/"[^>]*target="_blank"[^>]*rel="noopener noreferrer"/);
+});
+
+test("ArtifactSplit：预览类（url）用 PreviewFrame 嵌入，不出现「代码」切换与「保存到资产库」", async () => {
+  const { ArtifactSplit } = await import("../src/features/conversation/ArtifactSplit.tsx");
+  const html = renderToStaticMarkup(h(ArtifactSplit, { artifact: { title: "待办应用", content: "", url: "https://8000-x.e2b.app/" }, onClose: () => {}, onSave: () => {} }));
+  assert.match(html, /<object[^>]*data="https:\/\/8000-x\.e2b\.app\/"/);
+  assert.doesNotMatch(html, />代码</);
+  assert.doesNotMatch(html, /保存到资产库/);
+});

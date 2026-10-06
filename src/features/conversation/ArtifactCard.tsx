@@ -1,4 +1,4 @@
-import { Download, FileArchive } from "lucide-react";
+import { AppWindow, Download, ExternalLink, FileArchive } from "lucide-react";
 import { formatBytes } from "../../../shared/attachments";
 import { Button } from "@/components/ui/button";
 import { formatKB } from "@/lib/format";
@@ -66,6 +66,30 @@ export function FileArtifactCard({
       </Button>
       <Button variant="secondary" size="sm" onClick={onOpen}>
         查看
+      </Button>
+    </div>
+  );
+}
+
+/** 沙箱里运行的应用的预览卡（preview_app）：「打开预览」在右侧分栏里嵌入，「新窗口」直接打开公网地址。 */
+export function PreviewCard({ title, url, active, onOpen }: { title: string; url: string; active: boolean; onOpen: () => void }) {
+  return (
+    <div className={cn("flex max-w-md items-center gap-3 rounded-lg border bg-surface px-3 py-2.5", active ? "border-ink" : "border-border-soft")}>
+      <span aria-hidden className="flex h-10 w-13 shrink-0 items-center justify-center rounded-sm border border-border-strong bg-surface-2">
+        <AppWindow className="size-4 text-ink-3" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="m-0 truncate text-ui font-medium text-ink">{title}</p>
+        <p className="m-0 truncate font-mono text-caption text-ink-3">{url.replace(/^https:\/\//, "")}</p>
+      </div>
+      <Button variant="ghost" size="sm" asChild>
+        <a href={url} target="_blank" rel="noopener noreferrer">
+          <ExternalLink />
+          新窗口
+        </a>
+      </Button>
+      <Button variant="secondary" size="sm" onClick={onOpen}>
+        打开预览
       </Button>
     </div>
   );

@@ -149,5 +149,6 @@ export function fakeE2bBackend(): E2bBackend & { created: FakeE2bSandbox[] } {
     isNotFound: (e) => e instanceof FakeNotFoundError,
     isCommandExit: (e): e is { exitCode: number; stdout: string; stderr: string } => e instanceof FakeCommandExitError,
     isTimeout: (e) => e instanceof FakeTimeoutError,
+    publicUrl: (_sandbox, port) => `http://127.0.0.1:${port}/`,
   };
 }

@@ -21,7 +21,7 @@ import { Workspaces } from "../db/entities.ts";
 import { decrypt, sha, type Context } from "../store";
 import { skillFile } from "../skills";
 import { openSandboxEnv } from "./sandbox-env";
-import { E2B_DEFAULT_TEMPLATE, E2B_IDLE_MS, E2bSandboxPool, realE2bBackend, type E2bBackend } from "./e2b-env";
+import { E2B_DEFAULT_TEMPLATE, E2B_IDLE_MS, E2bSandboxPool, realE2bBackend, type E2bBackend, type E2bExecutionEnv } from "./e2b-env";
 import type { Resource, SkillConfig } from "../../shared/types";
 import type { StudioToolContext } from "./tools";
 
@@ -70,7 +70,13 @@ export async function sandboxSettingsFor(ctx: Context): Promise<SandboxSettings 
 }
 
 /** 两种实现共用的沙箱句柄形状：ExecutionEnv + 运行结束时的 close()。 */
-export type SandboxEnv = ExecutionEnv & { cwd: string; close(): Promise<void> };
+export type SandboxEnv = ExecutionEnv & {
+  cwd: string;
+  close(): Promise<void>;
+  /** 沙箱端口的公网预览地址：只有内置 E2B 有（自建执行服务没有公网端口） */
+  publicUrl?(port: number): string | undefined;
+  keepAlive?(ms: number): Promise<void>;
+};
 
 // ---- 内置 E2B：每个（apiKey, template）一个沙箱池，key 仍是 workspaceId/sessionId ----
 let e2bBackendFactory: (apiKey: string) => E2bBackend = realE2bBackend;
@@ -94,12 +100,30 @@ function e2bPoolFor(s: { apiKey: string; template: string }): E2bSandboxPool {
 export async function closeAllE2bSandboxes(): Promise<void> {
   for (const pool of e2bPools.values()) await pool.closeAll();
   e2bPools.clear();
+  for (const pool of previewPools.values()) await pool.closeAll();
+  previewPools.clear();
+}
+
+/** 资产预览用的沙箱：与会话沙箱分开的池，空闲 PREVIEW_IDLE_MS（默认 30 分钟）没人看就销毁。 */
+export const PREVIEW_IDLE_MS = Math.max(60_000, Number(process.env.PREVIEW_IDLE_MS) || 30 * 60_000);
+const previewPools = new Map<string, E2bSandboxPool>();
+export async function openPreviewSandbox(ctx: Context, key: string): Promise<E2bExecutionEnv> {
+  const s = await sandboxSettingsFor(ctx);
+  if (!s || s.mode !== "e2b") throw Object.assign(new Error("项目预览需要在「执行服务（沙箱）」里选择 E2B（内置）"), { status: 400 });
+  const poolKey = `${sha(s.apiKey)}\0${s.template}`;
+  let pool = previewPools.get(poolKey);
+  if (!pool) {
+    pool = new E2bSandboxPool(e2bBackendFactory(s.apiKey), { template: s.template, idleMs: PREVIEW_IDLE_MS });
+    previewPools.set(poolKey, pool);
+  }
+  ensureE2bSweeper();
+  return pool.acquire(`${ctx.workspaceId}/${key}`);
 }
 let e2bSweeper: ReturnType<typeof setInterval> | undefined;
 function ensureE2bSweeper() {
   if (e2bSweeper) return;
   e2bSweeper = setInterval(() => {
-    for (const pool of e2bPools.values()) void pool.sweep().catch(() => undefined);
+    for (const pool of [...e2bPools.values(), ...previewPools.values()]) void pool.sweep().catch(() => undefined);
   }, Math.min(E2B_IDLE_MS, 60_000));
   e2bSweeper.unref();
 }

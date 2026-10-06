@@ -78,6 +78,7 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 | spans                    | 每次运行的 telemetry span（脱敏属性）      |
 | run_commands             | 跨实例的插话 / 停止 / 取消排队命令与处理结果 |
 | session_meta / session_commits | `SESSION_STORE=db` 时的会话正文（提交日志，按 seq 回放） |
+| workspaces.settings.publish | 应用发布配置（Cloudflare Account ID / dispatch namespace / 地址模板 / 加密的 API 令牌）；发布的应用记为 `format: "app"` 的资产（地址、脚本名、文件数、下线时间），脚本名 `a-<工作空间哈希>-<应用名>` 按租户隔离（`server/studio/cloudflare-publish.ts`） |
 | data/artifacts           | 文件资产正文（按工作空间、按 sha256 内容寻址；资源 data 只记文件名 / MIME / 大小 / sha / zip 清单，历史版本按 sha 读取） |
 | data/uploads             | 消息附件（按工作空间 / 会话分目录，index.json 记元数据） |
 | data/sessions            | 默认（`SESSION_STORE=jsonl`）的会话正文 JSONL |

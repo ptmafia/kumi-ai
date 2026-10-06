@@ -100,9 +100,10 @@ export const currentVersion = (versions: { version: number }[]) => (versions.len
 export const thumbScale = (width: number) => (width > 0 ? width / THUMB_WIDTH : 0);
 
 /** 资产的展示类型：html 走沙箱 iframe；file 资产按 MIME 决定怎么预览 */
-export type AssetKind = "html" | "pdf" | "image" | "text" | "zip" | "other";
+export type AssetKind = "html" | "pdf" | "image" | "text" | "zip" | "app" | "other";
 const TEXT_MIME = /^(text\/|application\/(json|xml|javascript|x-yaml|yaml|x-sh|sql|toml)\b)/i;
 export function assetKind(a: Pick<Asset, "data">): AssetKind {
+  if (a.data?.format === "app") return "app";
   if (a.data?.format !== "file") return "html";
   const m = a.data.mimeType ?? "";
   if (m === "application/pdf") return "pdf";
@@ -111,7 +112,10 @@ export function assetKind(a: Pick<Asset, "data">): AssetKind {
   if (TEXT_MIME.test(m)) return "text";
   return "other";
 }
-export const ASSET_KIND_LABEL: Record<AssetKind, string> = { html: "HTML 页面", pdf: "PDF", image: "图片", text: "文本", zip: "项目包", other: "文件" };
+export const ASSET_KIND_LABEL: Record<AssetKind, string> = { html: "HTML 页面", pdf: "PDF", image: "图片", text: "文本", zip: "项目包", app: "已发布应用", other: "文件" };
+
+/** 把已发布应用嵌入其他产品的代码 */
+export const embedCodeOf = (url: string) => `<iframe src="${url}" style="width:100%;height:640px;border:0" loading="lazy"></iframe>`;
 /** 扩展名标签（缩略卡上的大字），没有扩展名时用类型名 */
 export function assetExtLabel(a: Pick<Asset, "name" | "data">): string {
   const n = a.data?.fileName ?? a.name;

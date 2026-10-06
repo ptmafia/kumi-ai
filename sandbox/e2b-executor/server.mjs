@@ -397,6 +397,12 @@ const server = createServer(async (req, res) => {
           return send(res, 200, await envFs(envOf(body), body));
         case "/env/exec":
           return send(res, 200, await envExec(envOf(body), body));
+        case "/env/expose": {
+          const sandbox = envOf(body);
+          const port = Number(body.port);
+          if (!Number.isInteger(port) || port < 1024 || port > 65535) throw badRequest("port 需为 1024–65535 的整数");
+          return send(res, 200, { url: `https://${sandbox.getHost(port)}/` });
+        }
         default:
           return send(res, 404, { error: `未知路径 ${url}` });
       }

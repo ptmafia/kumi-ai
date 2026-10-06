@@ -7,7 +7,7 @@ import { FilterChips } from "@/components/FilterChips";
 import { PageHeader } from "@/components/PageHeader";
 import { SearchInput } from "@/components/SearchInput";
 import { Button } from "@/components/ui/button";
-import { FileAssetThumb } from "./FileAsset";
+import { AppAssetThumb, FileAssetThumb } from "./FileAsset";
 import { AssetThumb } from "./AssetThumb";
 import { assetCardMeta, assetSourceOptions, assetSourceOptionsKey, filterAssets, type Asset, type AssetSource } from "./model";
 
@@ -57,7 +57,7 @@ export function AssetsPage({ data }: { data: Bootstrap }) {
                 href={toHash({ name: "asset", assetId: a.id })}
                 className="flex flex-col overflow-hidden rounded-lg border border-border-soft bg-surface text-ink no-underline outline-none transition-colors duration-120 hover:border-border-strong focus-visible:shadow-focus"
               >
-                {a.data.format === "file" ? <FileAssetThumb asset={a} /> : <AssetThumb title={a.name} content={a.data.content} />}
+                {a.data.format === "app" ? <AppAssetThumb asset={a} /> : a.data.format === "file" ? <FileAssetThumb asset={a} /> : <AssetThumb title={a.name} content={a.data.content} />}
                 <span className="flex flex-col px-3 py-2.5">
                   <span className="truncate text-ui font-semibold">{a.name}</span>
                   <span className="truncate text-caption text-ink-3">{assetCardMeta(a, data.resources)}</span>

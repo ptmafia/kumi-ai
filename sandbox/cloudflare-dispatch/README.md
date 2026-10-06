@@ -1,0 +1,23 @@
+# Pi Studio 应用发布 · dispatch Worker（Cloudflare Workers for Platforms）
+
+Studio 把每个发布的应用上传成 dispatch namespace 里的一个用户 Worker（只含静态资源）。这个 Worker 部署在你的账号里、
+绑定同一个 namespace，按子域名或路径把访问分发给对应应用，得到可以直接 iframe 嵌入你自己产品的地址。
+
+一键准备（建 namespace、通过 API 部署本 Worker、开 workers.dev、打印 Studio 里要填的值）：
+
+```bash
+CF_ACCOUNT_ID=... CF_API_TOKEN=... node scripts/cloudflare-publish-setup.mjs \
+  [--namespace pi-studio-apps] [--dispatcher pi-studio-dispatch] [--apps-domain apps.example.com]
+# 清理：同样的参数加 --teardown（只删本 Worker、namespace 里 Studio 发布的 a-* 脚本与 namespace 本身）
+```
+
+- **子域名形式（生产，嵌入用）**：`--apps-domain apps.example.com`，再给 `*.apps.example.com` 配通配 DNS 与路由
+  `*.apps.example.com/*` → 本 Worker。地址模板 `https://{name}.apps.example.com/`。
+- **路径形式（零配置试用）**：地址模板 `https://<本 Worker>.<子域>.workers.dev/{name}/`。应用里以 `/` 开头的绝对路径会丢前缀，
+  前端项目构建时用相对路径（`vite build --base ./`）。
+
+转发时每个应用用独立的内部主机名（`<应用>.apps.internal`）：边缘缓存按 URL 建键，路径形式下若共用本 Worker 的主机名，
+不同应用的 `/` 会串内容（实测过）。
+
+生效时间（实测，Cloudflare 侧）：首次发布约 1 秒可访问；更新约 1–2 分钟；下线用"墓碑"版本覆盖（所有路径 410），约 1–2 分钟。
+直接删除脚本后旧内容会从边缘缓存继续返回 5 分钟以上，所以 Studio 的下线不删除脚本。

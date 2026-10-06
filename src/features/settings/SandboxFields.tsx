@@ -31,6 +31,23 @@ export function SandboxFields({
             {(a) => <Input {...a} className="font-mono" value={form.template} onChange={(e) => onChange("template", e.target.value)} placeholder="base" />}
           </FormRow>
         </>
+      ) : form.mode === "cloudflare" ? (
+        <>
+          <FormRow
+            id="sandbox-url"
+            label="桥接 Worker 地址"
+            error={error}
+            help="部署仓库里的 sandbox/cloudflare-executor（npm install && npx wrangler secret put EXECUTOR_TOKEN && npx wrangler deploy）后填它的地址。"
+          >
+            {(a) => <Input {...a} type="url" className="font-mono" value={form.url} onChange={(e) => onChange("url", e.target.value)} placeholder="https://pi-studio-sandbox.<子域>.workers.dev/" />}
+          </FormRow>
+          <FormRow id="sandbox-key" label="Token（EXECUTOR_TOKEN）" help={hasKey ? "密钥已保存，留空保持不变。" : "与桥接 Worker 的 EXECUTOR_TOKEN 一致。"}>
+            {(a) => <Input {...a} type="password" autoComplete="new-password" value={form.key} onChange={(e) => onChange("key", e.target.value)} />}
+          </FormRow>
+          <FormRow id="sandbox-preview-domain" label="预览域名（可选）" help="桥接 Worker 的 PREVIEW_HOSTNAME，例如 preview.example.com；留空时预览走 Worker 地址下的 /previews/ 路径。">
+            {(a) => <Input {...a} className="font-mono" value={form.previewDomain} onChange={(e) => onChange("previewDomain", e.target.value)} placeholder="preview.example.com" />}
+          </FormRow>
+        </>
       ) : (
         <>
           <FormRow id="sandbox-url" label="执行服务 URL" error={error}>

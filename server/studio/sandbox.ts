@@ -21,7 +21,7 @@ import { Workspaces } from "../db/entities.ts";
 import { decrypt, sha, type Context } from "../store";
 import { skillFile } from "../skills";
 import { openSandboxEnv } from "./sandbox-env";
-import { E2B_DEFAULT_TEMPLATE, E2B_IDLE_MS, E2bSandboxPool, realE2bBackend, type E2bBackend, type E2bExecutionEnv } from "./e2b-env";
+import { E2B_DEFAULT_TEMPLATE, E2B_IDLE_MS, E2bSandboxPool, realE2bBackend, type E2bBackend } from "./e2b-env";
 import type { Resource, SkillConfig } from "../../shared/types";
 import type { StudioToolContext } from "./tools";
 
@@ -38,10 +38,15 @@ export const SANDBOX_SKILL_HINT =
  * 未配置（external 没 URL / e2b 没 key）返回 undefined。
  */
 export type SandboxSettings =
-  | { mode: "external"; url: string; token?: string }
+  | { mode: "external"; url: string; token?: string; provider?: "cloudflare"; previewDomain?: string }
   | { mode: "e2b"; apiKey: string; template: string };
 
-export type StoredSandboxSettings = { sandboxMode?: "external" | "e2b"; sandboxUrl?: string; e2bTemplate?: string };
+/**
+ * 存在 workspaces.settings 里的执行服务配置。cloudflare = 部署在 Cloudflare 上的桥接 Worker
+ * （sandbox/cloudflare-executor，用 Sandbox SDK 实现同一套 /env 协议），与自建执行服务走同一条代码路径，
+ * 只多一个 previewDomain（桥接 Worker 暴露端口用的自定义域名，预览窗口据此放行）。
+ */
+export type StoredSandboxSettings = { sandboxMode?: "external" | "e2b" | "cloudflare"; sandboxUrl?: string; e2bTemplate?: string; previewDomain?: string };
 
 export function parseSandboxSettings(settingsJson: string | null | undefined, secret: string | undefined): SandboxSettings | undefined {
   let raw: StoredSandboxSettings = {};
@@ -56,6 +61,8 @@ export function parseSandboxSettings(settingsJson: string | null | undefined, se
   }
   const url = String(raw.sandboxUrl ?? "");
   if (!url) return undefined;
+  if (raw.sandboxMode === "cloudflare")
+    return { mode: "external", provider: "cloudflare", url, ...(secret ? { token: secret } : {}), ...(raw.previewDomain ? { previewDomain: String(raw.previewDomain) } : {}) };
   return { mode: "external", url, ...(secret ? { token: secret } : {}) };
 }
 
@@ -73,8 +80,8 @@ export async function sandboxSettingsFor(ctx: Context): Promise<SandboxSettings 
 export type SandboxEnv = ExecutionEnv & {
   cwd: string;
   close(): Promise<void>;
-  /** 沙箱端口的公网预览地址：只有内置 E2B 有（自建执行服务没有公网端口） */
-  publicUrl?(port: number): string | undefined;
+  /** 沙箱端口的预览地址：E2B 是 <port>-<id>.e2b.app；Cloudflare / 自建执行服务走 /env/expose；不支持时 undefined */
+  exposePort?(port: number, context?: import("@earendil-works/pi-agent-core").Context): Promise<string | undefined>;
   keepAlive?(ms: number): Promise<void>;
 };
 
@@ -107,9 +114,11 @@ export async function closeAllE2bSandboxes(): Promise<void> {
 /** 资产预览用的沙箱：与会话沙箱分开的池，空闲 PREVIEW_IDLE_MS（默认 30 分钟）没人看就销毁。 */
 export const PREVIEW_IDLE_MS = Math.max(60_000, Number(process.env.PREVIEW_IDLE_MS) || 30 * 60_000);
 const previewPools = new Map<string, E2bSandboxPool>();
-export async function openPreviewSandbox(ctx: Context, key: string): Promise<E2bExecutionEnv> {
+export async function openPreviewSandbox(ctx: Context, key: string): Promise<SandboxEnv> {
   const s = await sandboxSettingsFor(ctx);
-  if (!s || s.mode !== "e2b") throw Object.assign(new Error("项目预览需要在「执行服务（沙箱）」里选择 E2B（内置）"), { status: 400 });
+  if (!s) throw Object.assign(new Error("项目预览需要先在「执行服务（沙箱）」里配置 E2B 或 Cloudflare"), { status: 400 });
+  // Cloudflare / 自建执行服务：同 key 复用同一个沙箱，空闲回收由执行服务负责
+  if (s.mode === "external") return openSandboxEnv({ baseUrl: s.url, token: s.token, key: `${ctx.workspaceId}/${key.replaceAll("/", "-")}` });
   const poolKey = `${sha(s.apiKey)}\0${s.template}`;
   let pool = previewPools.get(poolKey);
   if (!pool) {

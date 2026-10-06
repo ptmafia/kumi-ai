@@ -5,7 +5,7 @@
  */
 export const CONNECTION_TABS = ["tools", "mcp", "skills", "memory"] as const;
 export type ConnectionTab = (typeof CONNECTION_TABS)[number];
-export const SETTINGS_TABS = ["models", "members", "api-keys", "sandbox", "audit", "data"] as const;
+export const SETTINGS_TABS = ["models", "members", "api-keys", "sandbox", "publish", "audit", "data"] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 
 export type Route =

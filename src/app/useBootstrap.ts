@@ -3,6 +3,7 @@ import { api, setWorkspace, workspaceId } from "@/api";
 import type { Bootstrap } from "../../shared/types";
 import { createBootstrapLoader, type AppState } from "./bootstrapLoader";
 import { shouldPoll } from "./sessions";
+import { previewHostsFrom, setPreviewHosts } from "@/components/PreviewFrame";
 
 export type { AppState } from "./bootstrapLoader";
 
@@ -23,7 +24,11 @@ export function useBootstrap(currentSessionId: string | null) {
       fetchAuthStatus: () => api<{ setupRequired: boolean; user: unknown }>("/auth/status"),
       getWorkspaceId: () => workspaceId,
       setWorkspace,
-      onState: setState,
+      onState: (st) => {
+        // 预览 / 已发布应用的可信主机随工作空间配置变化（PreviewFrame 只嵌入这些主机）
+        if (st.status === "ready") setPreviewHosts(previewHostsFrom(st.data.settings));
+        setState(st);
+      },
     });
   const loader = loaderRef.current;
 

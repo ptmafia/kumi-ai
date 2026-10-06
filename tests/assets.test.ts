@@ -249,3 +249,25 @@ test("ProjectPreviewPanel：未启动时给「启动预览」与说明；启动�
   const viewer = renderToStaticMarkup(h(ProjectPreviewPanel, { state: { status: "idle" }, canStart: false, onStart: () => {} }));
   assert.match(viewer, /编辑者/);
 });
+
+const appAsset = (data: any = {}) => ({ id: "artifact_app", kind: "artifact", name: "小店", workspaceId: "w", createdAt: 1, updatedAt: 1, data: { format: "app", content: "", url: "https://a-1-shop.apps.acme.com/", scriptName: "a-1-shop", provider: "cloudflare-wfp", namespace: "ns", fileCount: 3, publishedAt: 1, description: "", agentId: "", sessionId: "", ...data } }) as any;
+
+test("已发布应用：assetKind=app；缩略卡显示访问主机与状态；嵌入代码含地址；已下线时写明", async () => {
+  const { assetKind, embedCodeOf } = await import("../src/features/assets/model.ts");
+  const { AppAssetThumb, AppAssetPanel } = await import("../src/features/assets/FileAsset.tsx");
+  assert.equal(assetKind(appAsset()), "app");
+  assert.equal(embedCodeOf("https://a-1-shop.apps.acme.com/"), '<iframe src="https://a-1-shop.apps.acme.com/" style="width:100%;height:640px;border:0" loading="lazy"></iframe>');
+  const thumb = renderToStaticMarkup(h(AppAssetThumb, { asset: appAsset() }));
+  assert.match(thumb, /a-1-shop\.apps\.acme\.com/);
+  assert.match(thumb, /已发布/);
+  assert.match(renderToStaticMarkup(h(AppAssetThumb, { asset: appAsset({ unpublishedAt: 2 }) })), /已下线/);
+  const panel = renderToStaticMarkup(h(AppAssetPanel, { asset: appAsset(), canEdit: true, onUnpublish: () => {}, onRepublish: () => {} }));
+  assert.match(panel, /嵌入代码/);
+  assert.match(panel, /&lt;iframe src=&quot;https:\/\/a-1-shop\.apps\.acme\.com\/&quot;/);
+  assert.match(panel, />下线</);
+  assert.match(panel, /1–2 分钟/);
+  const down = renderToStaticMarkup(h(AppAssetPanel, { asset: appAsset({ unpublishedAt: 2 }), canEdit: true, onUnpublish: () => {}, onRepublish: () => {} }));
+  assert.match(down, /已下线/);
+  assert.match(down, />重新发布</);
+  assert.doesNotMatch(down, /<object/);
+});

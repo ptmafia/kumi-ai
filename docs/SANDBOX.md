@@ -1,8 +1,9 @@
 # 执行服务（沙箱）
 
-「模型与设置 → 执行服务（沙箱）」有两种模式：
+「模型与设置 → 执行服务（沙箱）」有三种模式：
 
 - **E2B（内置，推荐）**：填一把 [E2B](https://e2b.dev) API Key（存工作空间密钥，加密）与可选模板名，Studio 主进程直接用 e2b SDK 为每个会话创建云沙箱（`server/studio/e2b-env.ts`）。同一会话复用同一个沙箱，空闲 `E2B_IDLE_MS`（默认 10 分钟）后销毁；进程停机时销毁本进程开着的沙箱。不需要再部署任何服务。e2b SDK 走自己的 HTTPS 客户端到 E2B 官方 API（不经 `safeFetch`，目标域名固定、凭据是租户自己的 key）。
+- **Cloudflare**：在你的 Cloudflare 账号里部署仓库附带的桥接 Worker（[`sandbox/cloudflare-executor`](../sandbox/cloudflare-executor/README.md)，基于 Sandbox SDK 1.x 与 Containers），它实现下文的 `/env` 协议与端口预览；Studio 里填它的地址、Token 与可选的预览域名。
 - **自建执行服务**：自己部署实现下文协议的服务，填 URL 与 Token。主程序没有内置宿主机脚本执行器，也没有附带 Docker 沙箱实现。
 
 只读指令型、参考资料型 Skills 不需要执行服务。
@@ -74,6 +75,7 @@ Studio 在开启沙箱工具的 Agent 每次运行开始时打开一个环境，
 | `POST /env/open {key}` → `{envId, cwd}` | `key` 由 Studio 生成为 `workspaceId/sessionId`；同一个 key 复用同一个沙箱，空闲超过 `SANDBOX_TIMEOUT_MS`（E2B 实现为 `ENV_IDLE_MS`）后回收。`cwd` 是沙箱里的工作目录。 |
 | `POST /env/exec {envId, command, cwd?, env?, timeout?, maxOutputBytes?}` | `timeout` 单位秒。成功返回 `{ok:true, value:{exitCode, stdout, stderr, truncated}}`；超时 / 无法启动返回 `{ok:false, error:{code:"timeout"|"spawn_error"|"unknown", message}}`。stdout / stderr 各自只保留尾部 `maxOutputBytes`（默认 120 KB）。 |
 | `POST /env/fs {envId, op, path, …}` | `op` ∈ `read` / `readLines {maxLines}` / `readBinary`（value 为 base64）/ `write {content|base64}` / `append {content|base64}` / `rename {to}` / `info` / `list` / `exists` / `mkdir {recursive}` / `remove {recursive, force}` / `tempDir {prefix}` / `tempFile {prefix, suffix}` / `canonical` / `absolute` / `join {parts}`。成功 `{ok:true, value}`；失败 `{ok:false, error:{code, message, path?}}`，`code` 取 pi-agent-core `FileErrorCode`（`not_found` / `permission_denied` / `not_directory` / `is_directory` / `invalid` / `not_supported` / `unknown`）。`info` / `list` 返回 `{name, path, kind:"file"|"directory"|"symlink", size, mtimeMs}`。 |
+| `POST /env/expose {envId, port}` → `{url}` | 可选：沙箱里监听 `port`（绑定 0.0.0.0）的服务的预览地址。实现了它，项目预览（`preview_app` 与资产库「运行预览」）才可用；没实现返回 404 / 501。 |
 | `POST /env/close {envId, destroy?}` | 释放本次运行的句柄；沙箱本身按 key 保留给同一会话的下一次运行，空闲超时后才回收。`destroy: true` 立即销毁。 |
 
 服务层面的失败（鉴权 401、`envId` 不存在 404、参数非法 400、沙箱创建失败 5xx）走非 2xx，Studio 侧把它们映射为工具结果里的错误而不是让运行崩掉。

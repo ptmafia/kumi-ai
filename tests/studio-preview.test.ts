@@ -64,7 +64,7 @@ test("planPreview：静态 index.html（根目录 / dist / build / public）、n
   assert.match((none as any).reason, /index\.html|package\.json/);
 });
 
-test("preview_app：服务已在会话沙箱里跑起来时，返回预览地址并发 preview_ready；端口没在监听时报错；非 E2B 模式不编译", async () => {
+test("preview_app：服务已在会话沙箱里跑起来时，返回预览地址并发 preview_ready；端口没在监听时报错", async () => {
   await setMode("e2b");
   const backend = fakeE2bBackend();
   _setE2bBackendForTests(() => backend);
@@ -90,9 +90,7 @@ test("preview_app：服务已在会话沙箱里跑起来时，返回预览地址
     assert.ok(ev, "应发 preview_ready");
     assert.equal(JSON.parse(ev!.data).url, out.url);
     await setup.env.exec(`pkill -f "http.server ${port}" || true`, { timeout: 10 }, cc);
-    await setMode("external");
-    const tc2 = { ...tc, labels: new Map(), approvalPolicy: new Map(), idempotent: new Map() };
-    assert.ok(!(await compileTools(tc2)).some((t) => t.name === "preview_app"), "自建执行服务没有公网端口，不编译 preview_app");
+
   } finally {
     _setE2bBackendForTests(undefined);
     await _resetE2bPoolsForTests();
@@ -131,7 +129,7 @@ test("资产预览：静态站点项目 zip → 单开沙箱解压、启动静�
   }
 });
 
-test("资产预览：非 zip 资产、找不到入口的项目、非 E2B 模式都给出明确原因", async () => {
+test("资产预览：非 zip 资产、找不到入口的项目、没配置执行服务都给出明确原因", async () => {
   await setMode("e2b");
   const backend = fakeE2bBackend();
   _setE2bBackendForTests(() => backend);
@@ -150,11 +148,42 @@ test("资产预览：非 zip 资产、找不到入口的项目、非 E2B 模式�
     }
     assert.equal(s.status, "failed");
     assert.match(String(s.error), /index\.html|package\.json/);
-    await setMode("external");
-    await assert.rejects(startAssetPreview(ctx, py.id), /E2B/);
+    await updateRows("workspaces", { id: workspaceId }, { settings: "{}", secret: null });
+    await assert.rejects(startAssetPreview(ctx, py.id), /执行服务|E2B|Cloudflare/);
   } finally {
     _setE2bBackendForTests(undefined);
     await _resetE2bPoolsForTests();
     _resetPreviewsForTests();
+  }
+});
+
+test("preview_app：自建 / Cloudflare 执行服务通过 /env/expose 拿预览地址（本地执行器给 http://127.0.0.1:<port>/）", async () => {
+  const { mkdtempSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { createLocalExecutor } = await import("../sandbox/local-executor/server.mjs");
+  process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
+  process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
+  const exec = createLocalExecutor({ rootDir: mkdtempSync(join(tmpdir(), "pv-local-")), authToken: "tok" });
+  await new Promise<void>((r) => exec.listen(0, "127.0.0.1", r));
+  const port = await freePort();
+  try {
+    await updateRows("workspaces", { id: workspaceId }, { settings: JSON.stringify({ sandboxMode: "cloudflare", sandboxUrl: `http://127.0.0.1:${(exec.address() as any).port}/` }), secret: encrypt("tok") });
+    const tc: StudioToolContext = { ctx, agentId: agent.id, runId: "run_pv", sessionId, skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agent.id], mcpServers: [], mcpConnections: [] };
+    const setup = await prepareSandbox(ctx, sessionId, []);
+    assert.ok("env" in setup, JSON.stringify(setup));
+    tc.env = setup.env;
+    await setup.env.writeFile("site/index.html", "<h1>本地桥</h1>", cc);
+    const st = await setup.env.exec(`cd site && (nohup python3 -m http.server ${port} --bind 127.0.0.1 > /dev/null 2>&1 < /dev/null &)`, { timeout: 10 }, cc);
+    assert.ok(st.ok, JSON.stringify(st));
+    const tool = (await compileTools(tc)).find((t) => t.name === "preview_app");
+    assert.ok(tool, "Cloudflare 模式也应编译出 preview_app");
+    const out = JSON.parse(textOf(await tool!.execute("c9", { port, wait_seconds: 15 }, () => {}, tc, invocation, cc)));
+    assert.equal(out.url, `http://127.0.0.1:${port}/`);
+    assert.match(await (await fetch(out.url)).text(), /本地桥/);
+    await setup.env.exec(`pkill -f "http.server ${port}" || true`, { timeout: 10 }, cc);
+    await setup.env.close();
+  } finally {
+    await new Promise<void>((r) => exec.close(() => r()));
   }
 });

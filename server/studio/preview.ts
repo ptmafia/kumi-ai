@@ -82,8 +82,8 @@ export async function runPreviewPlan(
   context: ChordContext = BACKGROUND_CONTEXT,
 ): Promise<string> {
   if (plan.kind === "none") throw new Error(plan.reason);
-  const url = env.publicUrl?.(port);
-  if (!url) throw new Error("当前执行服务没有公网端口，无法预览（需要内置 E2B）");
+  const url = await env.exposePort?.(port, context);
+  if (!url) throw new Error("当前执行服务不支持端口预览（需要 E2B，或实现了 /env/expose 的 Cloudflare / 自建执行服务）");
   const serveStatic = async (sub: string) => {
     log(`启动静态服务：${sub}`);
     await startBackground(env, `python3 -m http.server ${port} --bind 0.0.0.0`, sub === "." ? dir : `${dir}/${sub}`, "/tmp/preview-server.log", context);

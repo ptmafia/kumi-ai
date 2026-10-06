@@ -383,6 +383,20 @@ export const artifactSchema = z.discriminatedUnion("format", [
     entries: z.array(z.object({ path: z.string().max(500), size: z.number().int().min(0) })).max(2000).optional(),
     ...artifactBase,
   }),
+  /** 已发布的应用（Cloudflare Workers for Platforms，server/studio/cloudflare-publish.ts） */
+  z.object({
+    format: z.literal("app"),
+    content: z.literal("").default(""),
+    url: z.string().url().max(500),
+    scriptName: z.string().regex(/^[a-z0-9-]{1,63}$/),
+    provider: z.literal("cloudflare-wfp"),
+    namespace: z.string().max(100),
+    fileCount: z.number().int().min(0),
+    publishedAt: z.number().int(),
+    sourceAssetId: z.string().max(100).optional(),
+    unpublishedAt: z.number().int().optional(),
+    ...artifactBase,
+  }),
 ]);
 export const providerSchema = z
   .object({

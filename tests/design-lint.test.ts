@@ -127,6 +127,8 @@ test("规则 4：带 danger 按钮的文件必须 import ConfirmDialog", () => {
 
 // 资产只能经 AssetFrame 渲染：会话里的分栏、新窗口、资产详情、资产库缩略图都用它（M3 删掉了旧 ArtifactPanel）
 const IFRAME_ALLOWED = new Set(["src/components/AssetFrame.tsx"]);
+/** 生成"嵌入代码"文本（不渲染）的文件 */
+const EMBED_SNIPPET_ALLOWED = new Set(["src/features/assets/model.ts"]);
 
 /**
  * 去掉注释、其余原样保留（换成等长空白，行号不变）。不能用正则：`//.*$` 会把 "https://…" 后面同一行的代码
@@ -155,6 +157,12 @@ function rule5Violations(path: string, source: string): string[] {
   const stripped = withoutComments(path, source);
   if (/allow-same-origin/.test(stripped)) bad.push(`${path}: 出现 allow-same-origin`);
   if (!/<iframe\b/.test(stripped)) return bad;
+  // 例外：已发布应用的"嵌入代码"是给用户贴到他们自己站点的文本（模板字符串），本站不渲染它；
+  // 这个文件里只允许以字符串形式出现，出现 JSX 的 <iframe 元素照样违规。
+  if (EMBED_SNIPPET_ALLOWED.has(path)) {
+    if (/return\s*\(?\s*<iframe\b|=>\s*\(?\s*<iframe\b/.test(stripped)) bad.push(`${path}: 只允许以文本形式生成嵌入代码，不能渲染 iframe`);
+    return bad;
+  }
   if (!IFRAME_ALLOWED.has(path)) {
     bad.push(`${path}: 不允许在这里使用 iframe`);
     return bad;

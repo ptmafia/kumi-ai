@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FileCode } from "lucide-react";
 import { toast } from "sonner";
-import { api, del, put } from "@/api";
+import { api, del, post, put } from "@/api";
 import type { Bootstrap, ResourceVersion } from "../../../shared/types";
 import { canEdit as canEditRole } from "@/app/permissions";
 import { go } from "@/app/useRoute";
@@ -16,6 +16,7 @@ import { formatTime } from "@/lib/format";
 import { AssetHeader, type VersionOption } from "./AssetHeader";
 import { FileAssetPreview, ProjectPreview, downloadFileAsset, openFileAssetWindow } from "./FileAssetPreview";
 import { ASSET_KIND_LABEL, assetKind } from "./model";
+import { AppAssetPanel } from "./FileAsset";
 import { formatBytes } from "../../../shared/attachments";
 import { assetAgentName, assetDescriptionUpdate, assetUpdateBaseBytes, currentVersion, sourceSessionState, updateBlockedReason, updateBytesWith, type Asset } from "./model";
 
@@ -80,6 +81,8 @@ export function AssetDetailPage({ assetId, data, refresh }: { assetId: string; d
   // 文件资产（沙箱产出）：按版本的 sha 取文件；旧版本是 html 还是 file 以那一版的数据为准
   const shownData = (old?.data ?? asset.data) as Asset["data"];
   const isFile = shownData.format === "file";
+  const isApp = shownData.format === "app";
+  const canPublish = canEdit && !!data.settings.publish?.configured && !old && (shownData.format === "html" || assetKind({ data: shownData }) === "zip");
   const shownSha = old ? shownData.sha : undefined;
   const fileName = shownData.fileName ?? shownName;
   const options: VersionOption[] =
@@ -87,6 +90,51 @@ export function AssetDetailPage({ assetId, data, refresh }: { assetId: string; d
       ? [{ value: "current", label: `当前 · v${current}` }, ...list.map((v) => ({ value: String(v.version), label: `v${v.version} · 存档于 ${formatTime(v.createdAt)}` }))]
       : [{ value: "current", label: versions.status === "loading" ? "正在加载版本…" : "当前版本" }];
   const session = sourceSessionState(asset.data.sessionId, data.sessions);
+
+  const [publishing, setPublishing] = useState(false);
+  /** 发布 HTML 资产 / 项目包为应用（Cloudflare Workers for Platforms），成功后跳到那条已发布应用 */
+  const publish = async (name?: string) => {
+    const appName = name ?? window.prompt("应用名（会出现在访问地址里，英文小写最好）", asset.name.replace(/\.zip$/i, ""));
+    if (!appName) return;
+    setPublishing(true);
+    try {
+      const app = await post<Asset>(`/assets/${asset.id}/publish`, { name: appName });
+      await refresh().catch(() => {});
+      toast.success("已发布，几秒后即可访问");
+      go({ name: "asset", assetId: app.id });
+    } catch (e) {
+      toast.error(`发布失败：${(e as Error).message}`);
+    } finally {
+      setPublishing(false);
+    }
+  };
+  const unpublish = async () => {
+    if (!window.confirm("下线后访问这个地址会返回 410（约 1–2 分钟在全球生效）。确定下线？")) return;
+    try {
+      await post(`/assets/${asset.id}/unpublish`);
+      await refresh().catch(() => {});
+      toast.success("已下线");
+    } catch (e) {
+      toast.error(`下线失败：${(e as Error).message}`);
+    }
+  };
+  const republish = async () => {
+    const source = asset.data.sourceAssetId ? data.resources.find((r) => r.id === asset.data.sourceAssetId) : undefined;
+    if (!source) {
+      toast.error("这个应用是 Agent 从沙箱发布的，或来源资产已删除：请让 Agent 重新发布");
+      return;
+    }
+    setPublishing(true);
+    try {
+      await post(`/assets/${source.id}/publish`, { name: asset.name });
+      await refresh().catch(() => {});
+      toast.success("已重新发布");
+    } catch (e) {
+      toast.error(`重新发布失败：${(e as Error).message}`);
+    } finally {
+      setPublishing(false);
+    }
+  };
 
   const saveDescription = async (description: string) => {
     setSaving(true);
@@ -130,12 +178,19 @@ export function AssetDetailPage({ assetId, data, refresh }: { assetId: string; d
         versionsLoading={versions.status === "loading"}
         onVersion={setPicked}
         onBack={() => go({ name: "assets" })}
-        onDownload={() => (isFile ? downloadFileAsset(asset.id, fileName, shownSha) : downloadAsset(shownName, content))}
-        onOpenWindow={() => (isFile ? openFileAssetWindow(asset.id, shownSha) : openAssetWindow(shownName, content))}
+        onDownload={() =>
+          isApp ? void navigator.clipboard?.writeText(shownData.url ?? "").then(() => toast.success("已复制访问地址")) : isFile ? downloadFileAsset(asset.id, fileName, shownSha) : downloadAsset(shownName, content)
+        }
+        onOpenWindow={() => (isApp ? window.open(shownData.url, "_blank", "noopener,noreferrer") : isFile ? openFileAssetWindow(asset.id, shownSha) : openAssetWindow(shownName, content))}
         onDelete={() => setDeleting(true)}
       />
       {!canEdit && <PermissionNote className="mx-6 mt-3">你是查看者：可以查看和下载资产；修改描述和删除需要所有者或编辑者权限。</PermissionNote>}
       <div className="flex items-center gap-3 px-6 py-2">
+        {canPublish && (
+          <Button variant="secondary" size="sm" disabled={publishing} onClick={() => void publish()}>
+            {publishing ? "发布中…" : "发布为应用"}
+          </Button>
+        )}
         {isFile && !old && assetKind({ data: shownData }) === "zip" && (
           <Segmented
             aria-label="项目查看方式"
@@ -147,7 +202,7 @@ export function AssetDetailPage({ assetId, data, refresh }: { assetId: string; d
             ]}
           />
         )}
-        {isFile ? (
+        {isApp ? null : isFile ? (
           <p className="m-0 text-caption text-ink-3">
             {ASSET_KIND_LABEL[assetKind({ data: shownData })]} · {fileName} · {formatBytes(shownData.size ?? 0)}
           </p>
@@ -180,7 +235,14 @@ export function AssetDetailPage({ assetId, data, refresh }: { assetId: string; d
         )}
       </div>
       <div className="mx-6 mb-6 min-h-0 flex-1 overflow-hidden rounded-lg border border-border-soft bg-surface">
-        {isFile && !old && projectView === "run" && assetKind({ data: shownData }) === "zip" ? (
+        {isApp ? (
+          <AppAssetPanel
+            asset={{ ...asset, name: shownName, data: shownData }}
+            canEdit={canEdit && !old}
+            onUnpublish={() => void unpublish()}
+            onRepublish={() => void republish()}
+          />
+        ) : isFile && !old && projectView === "run" && assetKind({ data: shownData }) === "zip" ? (
           <ProjectPreview assetId={asset.id} canStart={canEdit} />
         ) : isFile ? (
           <FileAssetPreview asset={{ ...asset, name: shownName, data: shownData }} sha={shownSha} />

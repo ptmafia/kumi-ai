@@ -1,6 +1,7 @@
 import { deleteSessionUploads, readUpload } from "./studio/uploads";
 import { readAssetFile } from "./studio/assets";
 import { assetPreviewStatus, startAssetPreview } from "./studio/preview";
+import { publishAsset, unpublishApp } from "./studio/cloudflare-publish";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { In, IsNull, Not, MoreThan } from "typeorm";
@@ -271,9 +272,19 @@ async function workspaceData(ctx: Context) {
     where: { id: ctx.workspaceId },
     select: { id: true, settings: true, secret: true },
   })) as any;
-  const stored = JSON.parse(w.settings || "{}");
+  const { publish: storedPublish, ...stored } = JSON.parse(w.settings || "{}");
+  const pub = storedPublish ?? {};
   return {
-    sandboxMode: stored.sandboxMode === "e2b" ? "e2b" : "external",
+    publish: {
+      configured: pub.provider === "cloudflare-wfp" && !!pub.accountId && !!pub.namespace && !!pub.urlTemplate && !!pub.tokenEnc,
+      provider: "cloudflare-wfp",
+      accountId: pub.accountId ?? "",
+      namespace: pub.namespace ?? "",
+      urlTemplate: pub.urlTemplate ?? "",
+      hasToken: !!pub.tokenEnc,
+    },
+    sandboxMode: stored.sandboxMode === "e2b" || stored.sandboxMode === "cloudflare" ? stored.sandboxMode : "external",
+    previewDomain: "",
     sandboxUrl: "",
     e2bTemplate: "",
     ...stored,
@@ -440,27 +451,33 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         return send(res, { ok: true });
       }
     }
-    if (parts[0] === "settings" && method === "PATCH") {
+    if (parts[0] === "settings" && !parts[1] && method === "PATCH") {
       requireOwner(ctx);
       // 执行服务两种模式：external = 自建执行服务（URL + Token）；e2b = 内置 E2B（只需 API Key + 可选模板）。
       // 密钥列共用：external 下是 Bearer token，e2b 下是 E2B API Key。旧客户端不传 mode 按 external。
       const body = parse(
         z.object({
-          sandboxMode: z.enum(["external", "e2b"]).default("external"),
+          sandboxMode: z.enum(["external", "e2b", "cloudflare"]).default("external"),
+          /** Cloudflare 桥接 Worker 暴露端口用的域名（只填主机名），预览窗口据此放行 */
+          previewDomain: z.string().trim().max(200).regex(/^$|^[a-z0-9.-]+\.[a-z]{2,}$/i, "预览域名只填主机名，例如 preview.example.com").default(""),
           sandboxUrl: z.string().max(2048).default(""),
           e2bTemplate: z.string().trim().max(100).default(""),
           sandboxKey: z.string().max(5000).optional(),
         }),
         await json(req, 10000),
       );
-      if (body.sandboxMode === "external" && body.sandboxUrl) await validateUrl(body.sandboxUrl);
+      if (body.sandboxMode === "cloudflare" && !body.sandboxUrl) fail(400, "Cloudflare 模式需要填写桥接 Worker 的地址");
+      if (body.sandboxMode !== "e2b" && body.sandboxUrl) await validateUrl(body.sandboxUrl);
+      const prevSettings = JSON.parse(((await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, settings: true } })) as { settings: string }).settings || "{}");
       await repo(Workspaces).update(
         { id: ctx.workspaceId },
         {
           settings: JSON.stringify({
+            ...(prevSettings.publish ? { publish: prevSettings.publish } : {}),
             sandboxMode: body.sandboxMode,
-            sandboxUrl: body.sandboxMode === "external" ? body.sandboxUrl : "",
+            sandboxUrl: body.sandboxMode !== "e2b" ? body.sandboxUrl : "",
             e2bTemplate: body.sandboxMode === "e2b" ? body.e2bTemplate : "",
+            previewDomain: body.sandboxMode === "cloudflare" ? (body.previewDomain ?? "").toLowerCase() : "",
           }),
         },
       );
@@ -477,6 +494,50 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         keyChanged: body.sandboxKey !== undefined,
       });
       return send(res, (await workspaceData(ctx)));
+    }
+    if (parts[0] === "settings" && parts[1] === "publish" && method === "PATCH") {
+      // 应用发布（Cloudflare Workers for Platforms）。全部留空 = 关闭；令牌只写不读，留空保持不变
+      requireOwner(ctx);
+      const body = parse(
+        z.object({
+          accountId: z.string().trim().max(64).regex(/^$|^[a-f0-9]{32}$/i, "Account ID 是 32 位十六进制"),
+          namespace: z.string().trim().max(64).regex(/^$|^[a-zA-Z0-9_-]+$/, "命名空间只含字母、数字、- 和 _"),
+          urlTemplate: z.string().trim().max(300),
+          apiToken: z.string().max(500).optional(),
+        }),
+        await json(req, 10000),
+      );
+      const clearing = !body.accountId && !body.namespace && !body.urlTemplate;
+      if (!clearing) {
+        if (!body.accountId || !body.namespace || !body.urlTemplate) fail(400, "Account ID、命名空间、访问地址模板都要填（全部留空表示关闭发布）");
+        if (!/^https:\/\/[^\s]+$/.test(body.urlTemplate) || !body.urlTemplate.includes("{name}"))
+          fail(400, "访问地址模板要以 https:// 开头并包含 {name}，例如 https://{name}.apps.example.com/");
+      }
+      const w = (await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, settings: true } })) as { settings: string };
+      const settings = JSON.parse(w.settings || "{}");
+      const prevToken = settings.publish?.tokenEnc ?? null;
+      const tokenEnc = clearing ? null : body.apiToken === undefined || body.apiToken === "" ? prevToken : encrypt(body.apiToken);
+      if (!clearing && !tokenEnc) fail(400, "请填写 Cloudflare API 令牌");
+      settings.publish = clearing
+        ? {}
+        : { provider: "cloudflare-wfp", accountId: body.accountId.toLowerCase(), namespace: body.namespace, urlTemplate: body.urlTemplate, tokenEnc };
+      await repo(Workspaces).update({ id: ctx.workspaceId }, { settings: JSON.stringify(settings) });
+      invalidateWorkspaceSecrets(ctx.workspaceId);
+      await audit(ctx, "settings.publish", ctx.workspaceId, { accountId: body.accountId, namespace: body.namespace, urlTemplate: body.urlTemplate, tokenChanged: !!body.apiToken });
+      return send(res, await workspaceData(ctx));
+    }
+    if (parts[0] === "assets" && parts[1] && parts[2] === "publish" && method === "POST") {
+      requireEdit(ctx);
+      const b = parse(z.object({ name: z.string().trim().max(80).optional() }), await json(req, 10000));
+      const app = await publishAsset(ctx, parts[1], { name: b.name });
+      await audit(ctx, "asset.publish", app.id, { url: app.data.url, source: parts[1] });
+      return send(res, app);
+    }
+    if (parts[0] === "assets" && parts[1] && parts[2] === "unpublish" && method === "POST") {
+      requireEdit(ctx);
+      await unpublishApp(ctx, parts[1]);
+      await audit(ctx, "asset.unpublish", parts[1], {});
+      return send(res, await resource(ctx, parts[1], "artifact"));
     }
     if (parts[0] === "assets" && parts[1] && parts[2] === "preview") {
       // 项目包预览：POST 启动（或复用、?restart=1 重启），GET 查询状态（顺便给预览沙箱续期）
@@ -630,7 +691,12 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             if (doomed.length) await repo(Resources).delete({ id: In(doomed) });
             await repo(Resources).delete({ id: r.id, workspaceId: ctx.workspaceId });
           });
-        } else await repo(Resources).delete({ id: r.id, workspaceId: ctx.workspaceId });
+        } else {
+          // 已发布的应用：先在 Cloudflare 上下线（墓碑），再删资产记录；下线失败就不删，免得留下没人管的线上应用
+          if (r.kind === "artifact" && (r.data as { format?: string })?.format === "app" && !(r.data as { unpublishedAt?: number }).unpublishedAt)
+            await unpublishApp(ctx, r.id);
+          await repo(Resources).delete({ id: r.id, workspaceId: ctx.workspaceId });
+        }
         if (r.kind === "skill") removeSkillFiles(ctx, r.id);
         await audit(ctx, "resource.delete", r.id, { kind: r.kind, name: r.name });
         return send(res, { ok: true });

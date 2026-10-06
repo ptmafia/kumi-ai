@@ -82,3 +82,4 @@ const r = await studio!.agents.chat("writer", prompt, {
 - 所有异步操作有进行中状态，按钮防重复点击。
 - 出错信息用中文写清楚发生了什么、用户能做什么。
 - 不引入外部 CDN 脚本，依赖都打进构建产物。
+- Agent 的回复是 Markdown：展示时用轻量渲染（例如 `npm i marked` 后 `marked.parse(text)`，再用 DOMPurify 之类清洗），不要直接当纯文本或不清洗就塞进 innerHTML。

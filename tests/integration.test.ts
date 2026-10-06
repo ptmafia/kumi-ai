@@ -2116,6 +2116,9 @@ test("应用 API（spec 2026-10-06 §6/§4）：安装、分享、目录、调�
     assert.equal((await request(`/apps/${ref}`, "PATCH", { visibility: "workspace" }, accountA, workspaceA)).status, 200);
 
     const detail = await request(`/apps/${ref}`, "GET", undefined, mate, workspaceA);
+    // 前端用 encodeURIComponent 拼路径（res: 的冒号会被编码），服务端要能解开
+    const encoded = await request(`/apps/${encodeURIComponent(ref)}`, "GET", undefined, mate, workspaceA);
+    assert.equal(encoded.status, 200, JSON.stringify(encoded.result));
     assert.equal(detail.status, 200, JSON.stringify(detail.result));
     assert.equal(detail.result.install.installed, false);
     assert.deepEqual(detail.result.install.unboundSlots, ["writer"]);

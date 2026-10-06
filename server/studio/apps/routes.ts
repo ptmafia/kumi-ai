@@ -31,7 +31,14 @@ export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, c
     h.send(res, await catalog(ctx));
     return true;
   }
-  const ref = parseAppRef(parts[1]);
+  // 前端用 encodeURIComponent 拼路径，res: 的冒号会被编码成 %3A
+  let raw = parts[1];
+  try {
+    raw = decodeURIComponent(raw);
+  } catch {
+    /* 留给 parseAppRef 报「应用标识不合法」 */
+  }
+  const ref = parseAppRef(raw);
   if (parts.length === 2 && method === "GET") {
     h.send(res, await appDetail(ctx, ref));
     return true;

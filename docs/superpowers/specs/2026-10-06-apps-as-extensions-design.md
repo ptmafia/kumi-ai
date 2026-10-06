@@ -1,6 +1,6 @@
 # 应用即扩展（Apps as Extensions）设计
 
-日期：2026-10-06　状态：待用户审阅
+日期：2026-10-06　状态：已确认（用户：直接执行，只验收最终交付；系统未上线，不做向前兼容）
 
 ## 0. 目标与共识
 
@@ -38,12 +38,12 @@
 
 在 `AppAssetData`（server/studio/cloudflare-publish.ts）上新增：
 
-- `manifest: AppManifest`（§2.4）。没有 manifest 的旧应用视为 `{ name, permissions: [], agents: {}, tools: [] }` 的纯展示应用。
-- `ownerId: string`：创建者（发布时的 `ctx.userId`）。旧数据缺省为空 = 视为空间共享（兼容）。
+- `manifest: AppManifest`（§2.4），必填。没有 `studio-app.json` 的站点发布时生成 `{ name, permissions: [], agents: {}, tools: [] }`（纯展示应用）。
+- `ownerId: string`：创建者（发布时的 `ctx.userId`），必填。
 - `visibility: "private" | "workspace"`：默认 `private`。（商店不是第三档，商店是快照，见 §7。）
 - `version: number`：每次重新发布 +1（首发 1）。
 
-可见性规则（服务端过滤，所有列表与读取接口一致）：`format: "app"` 的资产只对 `ownerId === 当前用户`、`visibility === "workspace"`、或 `ownerId` 为空的情况可见；
+可见性规则（服务端过滤，所有列表与读取接口一致）：`format: "app"` 的资产只对 `ownerId === 当前用户` 或 `visibility === "workspace"` 可见；
 其他资产维持现状。
 
 ### 2.2 新表 `app_installs`

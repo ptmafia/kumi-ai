@@ -256,10 +256,23 @@ export type AppAssetData = {
   ownerId: string;
   visibility: "private" | "workspace";
   version: number;
+  /** manifest.icon 内联成的 data URL（主应用 CSP 的 img-src 只允许 'self' 与 data:） */
+  iconData?: string;
   description: string;
   agentId: string;
   sessionId: string;
 };
+
+const ICON_MIME: Record<string, string> = { svg: "image/svg+xml", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp" };
+const ICON_MAX = 64 * 1024;
+/** manifest.icon 对应的发布文件 → data URL；没有、太大（> 64 KB）或格式不认识时 undefined。 */
+function iconDataOf(m: AppManifest, files: Record<string, Uint8Array>): string | undefined {
+  if (!m.icon) return undefined;
+  const bytes = files[`/${m.icon.replace(/^\.?\//, "")}`];
+  const mime = ICON_MIME[m.icon.split(".").pop()?.toLowerCase() ?? ""];
+  if (!bytes || !mime || bytes.byteLength > ICON_MAX) return undefined;
+  return `data:${mime};base64,${Buffer.from(bytes).toString("base64")}`;
+}
 
 /**
  * 发布并记成一条 app 资产（同一个脚本名再次发布更新同一条，留版本）。
@@ -280,6 +293,8 @@ export async function publishFilesAsApp(
   if (existing && existing.data.ownerId !== ctx.userId) fail(409, `应用名「${name}」已被同空间的其他成员使用，换个名字`);
   const r = await publishStaticSite(cfg, scriptName, files, { spa: meta.spa ?? true });
   const title = name.trim().slice(0, 120) || scriptName;
+  const manifest = meta.manifest ?? defaultManifest(title, meta.description);
+  const iconData = iconDataOf(manifest, files);
   const data: AppAssetData = {
     format: "app",
     content: "",
@@ -290,7 +305,8 @@ export async function publishFilesAsApp(
     fileCount: r.fileCount,
     publishedAt: Date.now(),
     ...(meta.sourceAssetId ? { sourceAssetId: meta.sourceAssetId } : {}),
-    manifest: meta.manifest ?? defaultManifest(title, meta.description),
+    manifest,
+    ...(iconData ? { iconData } : {}),
     ownerId: ctx.userId,
     visibility: existing?.data.visibility ?? "private",
     version: (existing?.data.version ?? 0) + 1,

@@ -136,3 +136,21 @@ test("removeAppEverywhere 清掉安装与数据", async () => {
   assert.equal(await countRows("app_installs", { appRef: ref }), 0);
   assert.equal(await countRows("app_data", { appRef: ref }), 0);
 });
+
+test("图标：发布时把 manifest.icon 内联成 data URL（主应用 CSP 只允许 data: 图片）；太大或格式不对就不带", async () => {
+  const { publishFilesAsApp } = await import("../server/studio/cloudflare-publish");
+  const { platformPublishConfig } = await import("../server/studio/cloudflare-platform");
+  const { parseManifest } = await import("../server/studio/apps/manifest");
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg"/>';
+  const app = await publishFilesAsApp(a, platformPublishConfig()!, "with-icon", { "/index.html": Buffer.from("<h1/>"), "/icon.svg": Buffer.from(svg) }, {
+    manifest: parseManifest({ manifestVersion: 1, name: "带图标", icon: "icon.svg" }),
+  });
+  assert.equal(app.data.iconData, `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`);
+  const entry = (await apps.catalog(a)).find((x) => x.ref === apps.refOf(app.id))!;
+  assert.equal(entry.iconUrl, app.data.iconData);
+  const big = await publishFilesAsApp(a, platformPublishConfig()!, "big-icon", { "/index.html": Buffer.from("<h1/>"), "/icon.png": Buffer.alloc(70 * 1024) }, {
+    manifest: parseManifest({ manifestVersion: 1, name: "大图标", icon: "icon.png" }),
+  });
+  assert.equal(big.data.iconData, undefined);
+  assert.equal((await apps.catalog(a)).find((x) => x.ref === apps.refOf(big.id))!.iconUrl, undefined);
+});

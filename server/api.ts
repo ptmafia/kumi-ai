@@ -313,7 +313,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           await repo(Sessions).find({
             where: { workspaceId: ctx.workspaceId },
             select: { id: true, agentId: true, name: true, archived: true,
-              activeRun: true, createdAt: true, updatedAt: true },
+              activeRun: true, createdAt: true, updatedAt: true, appRef: true },
             order: { updatedAt: "DESC" },
             take: 300,
           })

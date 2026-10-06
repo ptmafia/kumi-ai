@@ -199,14 +199,8 @@ export async function setVisibility(ctx: Context, ref: AppRef, visibility: "priv
   return toLoaded(ctx, updated);
 }
 
-const iconUrlOf = (app: LoadedApp) => {
-  if (!app.manifest.icon) return undefined;
-  try {
-    return new URL(app.manifest.icon, app.url).toString();
-  } catch {
-    return undefined;
-  }
-};
+/** 图标只用发布时内联的 data URL（主应用 CSP 不允许加载外站图片） */
+const iconUrlOf = (app: LoadedApp) => app.asset.data.iconData;
 
 /** 探索应用的目录：看得到的应用 + 自己装过但已不可见（取消分享）的应用。 */
 export async function catalog(ctx: Context): Promise<AppSummary[]> {

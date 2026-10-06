@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { MoreHorizontal } from "lucide-react";
+import { AppWindow, MoreHorizontal } from "lucide-react";
 import type { Bootstrap, Session } from "../../shared/types";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -82,6 +82,7 @@ function SessionRow({
         className="flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-md pr-1 pl-2.5 text-left outline-none focus-visible:shadow-focus"
       >
         <SessionBadges badges={badges} dense>
+          {session.appRef && <AppWindow aria-label="来自应用" className="size-3.5 shrink-0 text-ink-3" />}
           <span className="min-w-0 flex-1 truncate">{session.name}</span>
         </SessionBadges>
       </button>

@@ -238,9 +238,10 @@ export function AssetDetailPage({ assetId, data, refresh }: { assetId: string; d
         {isApp ? (
           <AppAssetPanel
             asset={{ ...asset, name: shownName, data: shownData }}
-            canEdit={canEdit && !old}
+            canEdit={canEdit && !old && shownData.ownerId === data.user.id}
             onUnpublish={() => void unpublish()}
             onRepublish={() => void republish()}
+            onOpenApp={() => go({ name: "app", ref: `res:${asset.id}` })}
           />
         ) : isFile && !old && projectView === "run" && assetKind({ data: shownData }) === "zip" ? (
           <ProjectPreview assetId={asset.id} canStart={canEdit} />

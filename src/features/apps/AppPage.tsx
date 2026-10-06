@@ -1,0 +1,181 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AppWindow, CircleAlert } from "lucide-react";
+import { toast } from "sonner";
+import { api, del, patch, post } from "@/api";
+import type { AppDetail, AppInstallState, AppRef } from "../../../shared/types";
+import { go } from "@/app/useRoute";
+import { AppFrame } from "@/components/AppFrame";
+import { EmptyState } from "@/components/EmptyState";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { invokeApp } from "./api";
+import { AppBarView, type PendingApproval } from "./AppBarView";
+import { AppConsentView } from "./AppConsentView";
+import { createHostBridge } from "./bridge";
+import { needsConsent } from "./model";
+
+/**
+ * 应用页 #/apps/:ref（spec 2026-10-06 §3）：授权页 → 应用栏 + AppFrame。宿主桥只认这个 iframe、这个应用的源，
+ * 把应用的调用转给 /api/apps/:ref/invoke；应用触发的需确认操作在应用栏里由用户批准或拒绝。
+ */
+export function AppPage({ appRef, refresh }: { appRef: AppRef; refresh: () => Promise<void> }) {
+  const [detail, setDetail] = useState<AppDetail | null>(null);
+  const [error, setError] = useState<{ status?: number; message: string } | null>(null);
+  const [bindings, setBindings] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [approvals, setApprovals] = useState<PendingApproval[]>([]);
+  const frame = useRef<HTMLIFrameElement>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setDetail(await api<AppDetail>(`/apps/${encodeURIComponent(appRef)}`));
+      setError(null);
+    } catch (e) {
+      setError({ status: (e as { status?: number }).status, message: (e as Error).message });
+    }
+  }, [appRef]);
+  useEffect(() => {
+    setDetail(null);
+    setBindings({});
+    setApprovals([]);
+    void load();
+  }, [load]);
+
+  const showFrame = !!detail && detail.available && !needsConsent(detail);
+  const url = detail?.url ?? "";
+  const version = detail?.version ?? 0;
+  useEffect(() => {
+    if (!showFrame) return;
+    let origin: string;
+    try {
+      origin = new URL(url).origin;
+    } catch {
+      return;
+    }
+    return createHostBridge({
+      win: window as unknown as Parameters<typeof createHostBridge>[0]["win"],
+      frameWindow: () => frame.current?.contentWindow,
+      appOrigin: origin,
+      welcome: { appRef, version },
+      invoke: (capability, args, onChunk, signal) =>
+        invokeApp(
+          appRef,
+          capability,
+          args,
+          (chunk) => {
+            const c = chunk as { kind?: string; actionId?: string };
+            if (c?.kind === "approval_decided") setApprovals((list) => list.filter((a) => a.actionId !== c.actionId));
+            onChunk(chunk);
+          },
+          signal,
+        ),
+      onApproval: (c) => setApprovals((list) => (list.some((a) => a.actionId === c.actionId) ? list : [...list, { actionId: c.actionId, name: c.name }])),
+    });
+  }, [showFrame, url, version, appRef]);
+
+  const confirm = async () => {
+    if (!detail) return;
+    setBusy(true);
+    try {
+      await post<AppInstallState>(`/apps/${encodeURIComponent(appRef)}/install`, { agentBindings: bindings });
+      await Promise.all([load(), refresh().catch(() => {})]);
+    } catch (e) {
+      toast.error(`安装失败：${(e as Error).message}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const decide = async (actionId: string, approved: boolean) => {
+    try {
+      await post(`/actions/${encodeURIComponent(actionId)}/decision`, { approved, reason: approved ? "" : "在应用里拒绝" });
+      setApprovals((list) => list.filter((a) => a.actionId !== actionId));
+    } catch (e) {
+      toast.error(`操作失败：${(e as Error).message}`);
+    }
+  };
+  const togglePin = async (pinned: boolean) => {
+    try {
+      await patch(`/apps/${encodeURIComponent(appRef)}/install`, { pinned });
+      await Promise.all([load(), refresh().catch(() => {})]);
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+  const toggleShare = async () => {
+    if (!detail) return;
+    const visibility = detail.visibility === "workspace" ? "private" : "workspace";
+    try {
+      setDetail(await patch<AppDetail>(`/apps/${encodeURIComponent(appRef)}`, { visibility }));
+      toast.success(visibility === "workspace" ? "已分享到空间，成员可以在「探索应用」里安装" : "已取消分享");
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+  const uninstall = async () => {
+    try {
+      await del(`/apps/${encodeURIComponent(appRef)}/install`);
+      await refresh().catch(() => {});
+      go({ name: "apps", tab: "installed" });
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+
+  if (error)
+    return (
+      <div className="flex min-h-0 flex-1 items-center justify-center">
+        <EmptyState
+          icon={CircleAlert}
+          title={error.status === 404 ? "找不到这个应用" : "应用加载失败"}
+          description={error.status === 404 ? "它可能已被删除，或作者没有分享给你。" : error.message}
+          action={<Button onClick={() => go({ name: "apps", tab: "discover" })}>去探索应用</Button>}
+        />
+      </div>
+    );
+  if (!detail)
+    return (
+      <div className="flex flex-1 flex-col gap-3 p-6">
+        <Skeleton className="h-6 w-48" />
+        <Skeleton className="h-64 w-full" />
+      </div>
+    );
+  if (!detail.available)
+    return (
+      <div className="flex min-h-0 flex-1 items-center justify-center">
+        <EmptyState
+          icon={AppWindow}
+          title={detail.unavailableReason ?? "应用不可用"}
+          description="安装记录和你的数据都还在，应用恢复后可以继续使用。"
+          action={<Button onClick={() => go({ name: "apps", tab: "installed" })}>返回已安装</Button>}
+        />
+      </div>
+    );
+  if (needsConsent(detail))
+    return (
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <AppConsentView
+          detail={detail}
+          bindings={bindings}
+          onBind={(slot, agentId) => setBindings((b) => ({ ...b, [slot]: agentId }))}
+          busy={busy}
+          onConfirm={() => void confirm()}
+          onCancel={() => go({ name: "apps", tab: "discover" })}
+        />
+      </div>
+    );
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <AppBarView
+        detail={detail}
+        approvals={approvals}
+        onDecide={(id, ok) => void decide(id, ok)}
+        onTogglePin={(v) => void togglePin(v)}
+        onToggleShare={() => void toggleShare()}
+        onUninstall={() => void uninstall()}
+      />
+      <div className="min-h-0 flex-1">
+        <AppFrame key={`${appRef}@${version}`} ref={frame} url={new URL(detail.manifest.entry.replace(/^\//, ""), url).toString()} title={detail.name} />
+      </div>
+    </div>
+  );
+}

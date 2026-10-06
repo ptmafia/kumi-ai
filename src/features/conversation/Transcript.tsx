@@ -141,10 +141,11 @@ export function Transcript(p: TranscriptProps) {
                       return (
                         <PreviewCard
                           key={`${i.id}-${s.id}`}
-                          title={`已发布：${r.name}`}
+                          title={`已发布应用：${r.name}`}
                           url={(r.data as ArtifactConfig).url ?? ""}
-                          active={p.activeArtifact === (r.data as ArtifactConfig).url}
-                          onOpen={() => p.onOpenArtifact({ title: r.name, content: "", url: (r.data as ArtifactConfig).url })}
+                          active={false}
+                          openLabel="打开应用"
+                          onOpen={() => go({ name: "app", ref: `res:${r.id}` })}
                         />
                       );
                     if (r && (r.data as ArtifactConfig).format === "file")

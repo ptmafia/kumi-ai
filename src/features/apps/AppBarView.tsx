@@ -1,0 +1,70 @@
+import { MoreHorizontal, ShieldAlert } from "lucide-react";
+import type { AppDetail } from "../../../shared/types";
+import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Switch } from "@/components/ui/switch";
+import { AppIcon } from "./AppIcon";
+
+export type PendingApproval = { actionId: string; name: string };
+
+/**
+ * 应用页顶部的窄栏（spec 2026-10-06 §3 / §4.4）：名称与版本、固定到菜单、作者的分享开关、卸载；
+ * 应用触发的 Agent 运行需要确认的操作在这里由用户亲自批准或拒绝。
+ */
+export function AppBarView({
+  detail,
+  approvals,
+  onDecide,
+  onTogglePin,
+  onToggleShare,
+  onUninstall,
+}: {
+  detail: AppDetail;
+  approvals: PendingApproval[];
+  onDecide: (actionId: string, approved: boolean) => void;
+  onTogglePin: (pinned: boolean) => void;
+  onToggleShare: () => void;
+  onUninstall: () => void;
+}) {
+  return (
+    <div className="flex shrink-0 flex-col border-b border-divider bg-surface">
+      <div className="flex h-11 items-center gap-2.5 px-4">
+        <AppIcon name={detail.name} iconUrl={detail.iconUrl} className="size-5" />
+        <span className="min-w-0 truncate text-ui font-semibold text-ink">{detail.name}</span>
+        <span className="text-caption text-ink-4">v{detail.version}</span>
+        {detail.mine && <span className="text-caption text-ink-3">{detail.visibility === "workspace" ? "已分享到空间" : "仅自己可见"}</span>}
+        <span className="flex-1" />
+        <label className="flex items-center gap-2 text-caption text-ink-3">
+          固定到菜单
+          <Switch checked={detail.install.pinned} onCheckedChange={onTogglePin} aria-label="固定到菜单" />
+        </label>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon-sm" aria-label="应用操作">
+              <MoreHorizontal />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-44">
+            {detail.mine && <DropdownMenuItem onSelect={onToggleShare}>{detail.visibility === "workspace" ? "取消分享" : "分享到空间"}</DropdownMenuItem>}
+            {detail.mine && <DropdownMenuSeparator />}
+            <DropdownMenuItem onSelect={onUninstall}>卸载</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+      {approvals.map((a) => (
+        <div key={a.actionId} role="alert" className="flex items-center gap-2 border-t border-divider bg-warn-bg px-4 py-2 text-ui text-warn-fg">
+          <ShieldAlert className="size-4 shrink-0" />
+          <span className="min-w-0 flex-1 truncate">
+            应用让 Agent 执行「{a.name}」，等待你确认
+          </span>
+          <Button size="sm" onClick={() => onDecide(a.actionId, true)}>
+            批准
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => onDecide(a.actionId, false)}>
+            拒绝
+          </Button>
+        </div>
+      ))}
+    </div>
+  );
+}

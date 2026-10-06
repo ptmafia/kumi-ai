@@ -54,7 +54,7 @@ export function AssetsPage({ data }: { data: Bootstrap }) {
           {list.map((a) => (
             <li key={a.id}>
               <a
-                href={toHash({ name: "asset", assetId: a.id })}
+                href={toHash(a.data.format === "app" ? { name: "app", ref: `res:${a.id}` } : { name: "asset", assetId: a.id })}
                 className="flex flex-col overflow-hidden rounded-lg border border-border-soft bg-surface text-ink no-underline outline-none transition-colors duration-120 hover:border-border-strong focus-visible:shadow-focus"
               >
                 {a.data.format === "app" ? <AppAssetThumb asset={a} /> : a.data.format === "file" ? <FileAssetThumb asset={a} /> : <AssetThumb title={a.name} content={a.data.content} />}

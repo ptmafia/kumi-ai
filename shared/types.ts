@@ -108,6 +108,7 @@ export type ArtifactConfig = {
   ownerId?: string;
   visibility?: "private" | "workspace";
   version?: number;
+  iconData?: string;
   description: string;
   /** 产出它的 Agent；手工创建或来源已删除时为空 */
   agentId: string;
@@ -122,6 +123,8 @@ export type Session = {
   createdAt: number;
   updatedAt: number;
   activeRun: string | null;
+  /** 由应用发起的会话：res:<应用资产 id> */
+  appRef?: string | null;
 };
 export type ChatMessage = {
   id: string;

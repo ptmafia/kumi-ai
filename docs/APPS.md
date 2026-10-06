@@ -40,7 +40,20 @@
 - 商店应用的 `appRef` 是 `store:<上架 id>`。任何空间的成员都能在「探索应用 → 推荐 → 应用商店」安装到当前空间；数据（`app_data` 按安装空间）、资产、Agent 能力都只作用于安装方空间。
 - 接口：`GET /api/store/listings`（普通用户只看上架中的）、`POST /api/store/listings {ref}`、`POST /api/store/listings/:id/update|delist|relist`。
 
+## 应用工具（给 Agent 用）
+
+- manifest 声明 `tools`（名称、说明、JSON Schema 参数、`effect: read | write`、可选 `approval`）与 `network`（工具代码的出网白名单，精确主机名）；
+  实现写在 `studio-app.json` 旁的 `tools.js`（单文件 ESM）。发布时进构建产物（`/.studio/tools.js`，不对外暴露），与 Studio 的包装器
+  （`server/studio/apps/tool-wrapper.ts`）作为同一个 Workers for Platforms 脚本的两个模块上传；商店快照同样带上。
+- 用户在应用页「权限 → 给 Agent 用的工具」里勾选 Agent（`app_installs.toolAgents`，按人）。Agent 运行时按「本次运行的用户」的安装编译成 harness 工具
+  `app_<应用名>_<哈希>__<工具名>`；写入类一律审批；API Key 触发的运行不带应用工具。
+- 调用链：Studio 签名（`CF_DISPATCH_SECRET`，HMAC 覆盖时间戳、脚本名、白名单、正文哈希，5 分钟时间窗）→ 分发 Worker 验签、按次把白名单交给 outbound Worker
+  （`pi-studio-dispatch-outbound`）→ 包装器只认验签后的调用 → `tools.js`。工具拿到的 `studio` 用应用令牌（`app_…`，只能调本应用的 invoke，
+  权限 = 应用已生效的权限，TTL = 超时 + 30 秒）回调 `STUDIO_PUBLIC_URL`；没配公网地址时 `studio` 为 null。
+- 已在真实账号验证：工具回调本地 Studio（cloudflared 隧道）存取数据成功；白名单内主机 200、白名单外 403；伪造的直接调用 403。
+
 ## 已知限制
 
+- 应用工具回调 Studio 需要 Studio 有公网地址（`STUDIO_PUBLIC_URL`）；本地开发可以用 `cloudflared tunnel --url http://127.0.0.1:3008` 临时提供。
 - 发布用路径形式（`https://<分发 Worker>/<应用>/`）时，所有应用共用同一个源：宿主桥按源区分不了同一部署里的不同应用，应用之间也能读到彼此的 localStorage。
   生产环境用子域名形式（`CF_PUBLISH_URL_TEMPLATE=https://{name}.apps.example.com/`，需要通配 DNS 与路由，见 `sandbox/cloudflare-dispatch/README.md`），每个应用一个源。

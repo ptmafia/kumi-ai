@@ -19,7 +19,7 @@ export function discoverSections(list: AppSummary[]): { title: string; apps: App
   ].filter((s) => s.apps.length > 0);
 }
 
-/** 打开应用前要先过授权页：没装、新版多申请了权限、或有插槽没绑定 */
+/** 打开应用前要先过授权页：没装、新版多申请了权限、有插槽没绑定、或工具 / 出网主机变了 */
 export function needsConsent(d: Pick<AppDetail, "install">): boolean {
-  return !d.install.installed || d.install.pendingScopes.length > 0 || d.install.unboundSlots.length > 0;
+  return !d.install.installed || d.install.pendingScopes.length > 0 || d.install.unboundSlots.length > 0 || !!d.install.toolsChanged;
 }

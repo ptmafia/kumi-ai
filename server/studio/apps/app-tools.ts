@@ -3,7 +3,7 @@
 import { fail, sha, type Context } from "../../store";
 import { readLimited } from "../../network";
 import { effectiveScopes, type AppInstallState, type LoadedApp } from "./installs";
-import { issueAppToken } from "./tokens";
+import { issueAppToken, revokeAppToken } from "./tokens";
 import { signToolRequest } from "./tool-sign";
 
 export const APP_TOOL_TIMEOUT_MS = Math.max(1000, Number(process.env.APP_TOOL_TIMEOUT_MS) || 30_000);
@@ -32,10 +32,22 @@ function allowListOf(app: LoadedApp): string[] {
 }
 
 export async function callAppTool(ctx: Context, app: LoadedApp, install: AppInstallState, tool: string, args: unknown, signal?: AbortSignal): Promise<unknown> {
+  const spec = app.manifest.tools.find((t) => t.name === tool);
+  if (!spec) fail(404, `应用没有声明工具 ${tool}`);
   const secret = process.env.CF_DISPATCH_SECRET;
   if (!secret) fail(400, "平台没有配置 CF_DISPATCH_SECRET（应用工具调用的验签密钥），应用工具不可用");
   const pub = process.env.STUDIO_PUBLIC_URL;
-  const token = pub ? await issueAppToken(ctx, app.ref, effectiveScopes(app, install), APP_TOOL_TIMEOUT_MS + 30_000) : undefined;
+  // 只读工具（effect:"read"）的令牌是只读的：作者声明 read 免审批，就不能借令牌写东西（审查 I5）
+  const token = pub ? await issueAppToken(ctx, app.ref, effectiveScopes(app, install), APP_TOOL_TIMEOUT_MS + 30_000, { readOnly: spec!.effect === "read" }) : undefined;
+  try {
+    return await sendToolCall(app, tool, args, pub, token, signal);
+  } finally {
+    if (token) await revokeAppToken(token).catch(() => {});
+  }
+}
+
+async function sendToolCall(app: LoadedApp, tool: string, args: unknown, pub: string | undefined, token: string | undefined, signal?: AbortSignal): Promise<unknown> {
+  const secret = process.env.CF_DISPATCH_SECRET!;
   const body = JSON.stringify({ args: args ?? {}, studio: pub && token ? { url: pub, token, ref: app.ref } : null });
   const headers = { "content-type": "application/json", ...signToolRequest(secret!, app.scriptName, allowListOf(app), body) };
   const timeout = AbortSignal.timeout(APP_TOOL_TIMEOUT_MS);

@@ -239,7 +239,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       if (!(parts[0] === "apps" && parts[2] === "invoke" && method === "POST" && parts.length === 3)) fail(401, "应用令牌只能用于调用应用能力");
       const t = await resolveAppToken(appToken);
       if (!t) fail(401, "应用令牌无效或已过期");
-      await handleAppsApi(req, res, t!.ctx, parts, method, { send, json }, { tokenRef: t!.ref, tokenScopes: t!.scopes });
+      await handleAppsApi(req, res, t!.ctx, parts, method, { send, json }, { tokenRef: t!.ref, tokenScopes: t!.scopes, readOnly: t!.readOnly });
       return;
     }
     const viaApiKey = !!bearerToken(req);

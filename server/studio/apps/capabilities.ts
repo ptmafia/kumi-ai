@@ -21,6 +21,8 @@ export type Capability<A = any> = {
   schema: z.ZodType<A>;
   /** 流式能力：处理函数用 emit 推送片段，HTTP 层用 SSE */
   stream?: boolean;
+  /** 有副作用：只读令牌（只读工具）不能调（审查 I5） */
+  write?: boolean;
   handler(c: InvokeContext, args: A, emit: (chunk: unknown) => void): Promise<unknown>;
 };
 
@@ -55,8 +57,8 @@ export async function invokeCapability(
   rawArgs: unknown,
   emit: (chunk: unknown) => void,
   signal?: AbortSignal,
-  /** 经应用令牌调用时：令牌签发时的权限，只能在这个范围内 */
-  tokenScopes?: string[],
+  /** 经应用令牌调用时：令牌签发时的权限与是否只读 */
+  token?: { scopes: string[]; readOnly: boolean },
 ): Promise<unknown> {
   const cap = registry.get(name);
   if (!cap) fail(400, `未知能力 ${name}`);
@@ -67,7 +69,8 @@ export async function invokeCapability(
   const parsed = cap!.schema.safeParse(rawArgs ?? {});
   if (!parsed.success) fail(400, `参数不合法：${parsed.error.issues.map((i) => `${i.path.join(".") || "args"} ${i.message}`).join("；")}`);
   const scope = cap!.scope(parsed.data, app);
-  if (!effectiveScopes(app, install).includes(scope) || (tokenScopes && !tokenScopes.includes(scope)))
+  if (token?.readOnly && cap!.write) fail(403, "只读工具不能调用有副作用的能力（在 studio-app.json 里把这个工具的 effect 改成 write）");
+  if (!effectiveScopes(app, install).includes(scope) || (token && !token.scopes.includes(scope)))
     fail(403, `应用没有获得「${scopeLabel(scope, app.manifest)}」权限`);
   takeRate(`${ref}\0${ctx.workspaceId}\0${ctx.userId}`);
   try {
@@ -106,6 +109,7 @@ registerCapability({
 });
 registerCapability({
   name: "data.set",
+  write: true,
   scope: dataPerm,
   schema: z.object({ scope: dataScope, key: dataKey, value: z.unknown() }).strict(),
   async handler(c, a) {
@@ -123,6 +127,7 @@ registerCapability({
 });
 registerCapability({
   name: "data.delete",
+  write: true,
   scope: dataPerm,
   schema: z.object({ scope: dataScope, key: dataKey }).strict(),
   async handler(c, a) {
@@ -171,6 +176,7 @@ registerCapability({
 
 registerCapability({
   name: "assets.save",
+  write: true,
   scope: () => "assets.write",
   schema: z
     .object({

@@ -18,6 +18,7 @@ type ChatArgs = { slot: string; input: string; sessionId?: string };
 export const agentsChatCapability: Capability<ChatArgs> = {
   name: "agents.chat",
   stream: true,
+  write: true,
   scope: (a) => `agents.chat:${a.slot}`,
   schema: z
     .object({

@@ -6,7 +6,7 @@
 import { In } from "typeorm";
 import { repo } from "../../db/data-source.ts";
 import { AppData, AppInstalls, StoreListings, Users, type AppInstallRow } from "../../db/entities.ts";
-import { fail, id, isAppVisible, now, resource, resources, updateResource, type Context } from "../../store";
+import { fail, id, isAppVisible, now, resource, resources, sha, updateResource, type Context } from "../../store";
 import type { AppManifest } from "./manifest";
 import type { AppAssetData } from "../cloudflare-publish";
 import type { Resource } from "../../../shared/types";
@@ -62,6 +62,8 @@ export type AppInstallState = {
   unboundSlots: string[];
   /** 可以调用这个应用的工具的 Agent（spec 2026-10-06 §8.5） */
   toolAgents: string[];
+  /** 新版本的工具或出网主机与确认时不同：工具暂停，等重新确认（审查 I4） */
+  toolsChanged: boolean;
 };
 
 export type AppSummary = {
@@ -171,11 +173,22 @@ async function stateOf(ctx: Context, app: LoadedApp, row: AppInstallRow | null):
     agentBindings: liveBindings,
     unboundSlots: Object.keys(app.manifest.agents).filter((slot) => !liveBindings[slot]),
     toolAgents: (row ? json<string[]>(row.toolAgents, []) : []).filter((id) => agentIds.has(id)),
+    toolsChanged: !!row && app.manifest.tools.length > 0 && json<string[]>(row.toolAgents, []).length > 0 && row.toolsDigest !== toolsDigestOf(app.manifest),
   };
 }
 
 export async function getInstall(ctx: Context, ref: AppRef): Promise<AppInstallState> {
   return stateOf(ctx, await loadApp(ctx, ref), await installRow(ctx, ref));
+}
+
+/** 工具与出网主机的指纹：名字、effect、是否要审批、参数与 network（审查 I4） */
+export function toolsDigestOf(m: AppManifest): string {
+  return sha(
+    JSON.stringify({
+      tools: [...m.tools].sort((a, b) => a.name.localeCompare(b.name)).map((t) => ({ n: t.name, e: t.effect, a: !!t.approval, p: t.parameters })),
+      network: [...m.network].sort(),
+    }),
+  );
 }
 
 /** 生效的权限：授权过且当前 manifest 仍在申请的。 */
@@ -203,6 +216,7 @@ export async function install(ctx: Context, ref: AppRef, o: { agentBindings?: Re
   const fields = {
     grantedScopes: JSON.stringify(app.manifest.permissions.filter((s) => !revoked.includes(s))),
     grantedVersion: app.version,
+    toolsDigest: toolsDigestOf(app.manifest),
     agentBindings: JSON.stringify(bindings),
     updatedAt: t,
   };
@@ -255,7 +269,8 @@ export async function updateInstall(
     {
       grantedScopes: JSON.stringify([...granted]),
       revokedScopes: JSON.stringify([...revoked]),
-      ...(o.toolAgents !== undefined ? { toolAgents: JSON.stringify([...new Set(o.toolAgents)]) } : {}),
+      // 勾选 Agent 时界面上展示了当前的工具与出网主机，等于确认了这一版
+      ...(o.toolAgents !== undefined ? { toolAgents: JSON.stringify([...new Set(o.toolAgents)]), toolsDigest: toolsDigestOf(app.manifest) } : {}),
       ...(o.pinned !== undefined ? { pinned: o.pinned } : {}),
       ...(o.position !== undefined ? { position: Math.max(0, Math.floor(o.position)) } : {}),
       updatedAt: now(),
@@ -352,7 +367,9 @@ export async function appsWithToolsFor(ctx: Context, agentId: string): Promise<{
       continue;
     }
     if (!app.available || !app.manifest.tools.length) continue;
-    out.push({ app, install: await stateOf(ctx, app, row) });
+    const install = await stateOf(ctx, app, row);
+    if (install.toolsChanged) continue;
+    out.push({ app, install });
   }
   return out;
 }

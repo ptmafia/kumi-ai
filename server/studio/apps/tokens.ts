@@ -10,7 +10,7 @@ import type { AppRef } from "./installs";
 
 export const APP_TOKEN = /^app_[A-Za-z0-9_-]{43}$/;
 
-export async function issueAppToken(ctx: Context, ref: AppRef, scopes: string[], ttlMs: number): Promise<string> {
+export async function issueAppToken(ctx: Context, ref: AppRef, scopes: string[], ttlMs: number, o: { readOnly?: boolean } = {}): Promise<string> {
   await repo(AppTokens).delete({ expiresAt: LessThan(now()) });
   const token = "app_" + randomBytes(32).toString("base64url");
   await repo(AppTokens).insert({
@@ -19,6 +19,7 @@ export async function issueAppToken(ctx: Context, ref: AppRef, scopes: string[],
     userId: ctx.userId,
     appRef: ref,
     scopes: JSON.stringify(scopes),
+    readOnly: !!o.readOnly,
     expiresAt: now() + ttlMs,
     createdAt: now(),
   });
@@ -26,9 +27,14 @@ export async function issueAppToken(ctx: Context, ref: AppRef, scopes: string[],
 }
 
 /** 解析令牌：不存在或过期返回 null；用户已不在空间里时 authorize 抛 403。 */
-export async function resolveAppToken(token: string): Promise<{ ctx: Context; ref: AppRef; scopes: string[] } | null> {
+export async function resolveAppToken(token: string): Promise<{ ctx: Context; ref: AppRef; scopes: string[]; readOnly: boolean } | null> {
   if (!APP_TOKEN.test(token)) return null;
   const row = await repo(AppTokens).findOneBy({ tokenHash: sha(token) });
   if (!row || row.expiresAt <= now()) return null;
-  return { ctx: await authorize(row.userId, row.workspaceId), ref: row.appRef as AppRef, scopes: JSON.parse(row.scopes) as string[] };
+  return { ctx: await authorize(row.userId, row.workspaceId), ref: row.appRef as AppRef, scopes: JSON.parse(row.scopes) as string[], readOnly: !!row.readOnly };
+}
+
+/** 调用结束就作废（审查 M3）：令牌只在一次工具调用期间有效 */
+export async function revokeAppToken(token: string): Promise<void> {
+  await repo(AppTokens).delete({ tokenHash: sha(token) });
 }

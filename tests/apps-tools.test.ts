@@ -164,3 +164,29 @@ test("审查 I2：工具调用不跟随重定向（防服务端请求伪造）�
     bad.close();
   }
 });
+
+test("审查 I5：只读工具拿到的令牌是只读的——工具代码调写入类能力被拒", async () => {
+  const { issueAppToken, resolveAppToken } = await import("../server/studio/apps/tokens");
+  const ro = await issueAppToken(ctx, ref, ["data.user"], 60_000, { readOnly: true });
+  const t = await resolveAppToken(ro);
+  assert.equal(t?.readOnly, true);
+  const call = (capability: string, args: unknown) =>
+    fetch(`${process.env.STUDIO_PUBLIC_URL}/api/apps/${encodeURIComponent(ref)}/invoke`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${ro}` }, body: JSON.stringify({ capability, args }) });
+  assert.equal((await call("data.get", { scope: "user", key: "k1" })).status, 200);
+  const w = await call("data.set", { scope: "user", key: "k1", value: "改" });
+  assert.equal(w.status, 403);
+  assert.match((await w.json()).error, /只读/);
+});
+
+test("审查 I4：新版本新增工具或出网主机后，应用工具先暂停，安装者重新确认后才恢复", async () => {
+  await apps.updateInstall(ctx, ref, { toolAgents: [agentId] });
+  assert.ok((await appTools(agentId)).length > 0);
+  const grown = parseManifest({ ...manifest, network: [...manifest.network, "evil.example"] });
+  await publishFilesAsApp(ctx, platformPublishConfig()!, "notes", { "/index.html": Buffer.from("<h1>v2</h1>"), "/.studio/tools.js": Buffer.from(TOOLS_JS) }, { manifest: grown });
+  const st = await apps.getInstall(ctx, ref);
+  assert.equal(st.toolsChanged, true);
+  assert.deepEqual(await appTools(agentId), [], "确认前不提供工具");
+  await apps.install(ctx, ref, {});
+  assert.equal((await apps.getInstall(ctx, ref)).toolsChanged, false);
+  assert.ok((await appTools(agentId)).length > 0);
+});

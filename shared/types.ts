@@ -288,6 +288,8 @@ export type AppInstallState = {
   unboundSlots: string[];
   /** 可以调用这个应用的工具的 Agent */
   toolAgents: string[];
+  /** 新版本的工具或出网主机变了：工具暂停，等重新确认 */
+  toolsChanged: boolean;
 };
 export type AppDetail = AppSummary & {
   manifest: AppManifest;

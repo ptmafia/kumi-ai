@@ -65,6 +65,8 @@ export type AppInstallRow = {
   grantedVersion: number;
   agentBindings: string;
   toolAgents: string;
+  /** 确认时的「工具 + 出网主机」指纹（审查 I4） */
+  toolsDigest: string | null;
   createdAt: number;
   updatedAt: number;
 };
@@ -88,7 +90,7 @@ export type StoreListingRow = {
   listedAt: number;
   updatedAt: number;
 };
-export type AppTokenRow = { tokenHash: string; workspaceId: string; userId: string; appRef: string; scopes: string; expiresAt: number; createdAt: number };
+export type AppTokenRow = { tokenHash: string; workspaceId: string; userId: string; appRef: string; scopes: string; readOnly: boolean; expiresAt: number; createdAt: number };
 export type AppDataRow = { appRef: string; workspaceId: string; userId: string; key: string; value: string; size: number; updatedAt: number };
 export type InterruptedEffectRow = { id: string; workspaceId: string; sessionId: string; staleRunId: string; toolCallId: string; tool: string; label: string | null; argsHash: string; args: string; createdAt: number; announcedRunId: string | null; acknowledgedAt: number | null };
 
@@ -473,6 +475,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       grantedVersion: int({ nullable: false, default: 0 }),
       agentBindings: text({ nullable: false }),
       toolAgents: text({ nullable: false }),
+      toolsDigest: text({ nullable: true }),
       createdAt: ms({ nullable: false }),
       updatedAt: ms({ nullable: false }),
     },
@@ -526,6 +529,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       userId: key({ nullable: false }),
       appRef: key({ nullable: false }),
       scopes: text({ nullable: false }),
+      readOnly: bool({ nullable: false, default: false }),
       expiresAt: ms({ nullable: false }),
       createdAt: ms({ nullable: false }),
     },

@@ -54,7 +54,7 @@ async function handleStoreApi(req: IncomingMessage, res: ServerResponse, ctx: Co
 }
 
 /** 经应用令牌访问时：令牌所属的应用与签发时的权限 */
-type TokenLimit = { tokenRef: string; tokenScopes: string[] };
+type TokenLimit = { tokenRef: string; tokenScopes: string[]; readOnly: boolean };
 
 export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, ctx: Context, parts: string[], method: string, h: Helpers, limit?: TokenLimit): Promise<boolean> {
   if (parts[0] === "store") return handleStoreApi(req, res, ctx, parts, method, h);
@@ -109,7 +109,7 @@ export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, c
   if (parts[2] === "invoke" && method === "POST") {
     const b = parse(z.object({ capability: z.string().min(1).max(100), args: z.unknown().optional() }).strict(), await h.json(req, 16 * 1024 * 1024));
     if (!isStreamingCapability(b.capability)) {
-      h.send(res, { value: await invokeCapability(ctx, ref, b.capability, b.args, () => {}, undefined, limit?.tokenScopes) });
+      h.send(res, { value: await invokeCapability(ctx, ref, b.capability, b.args, () => {}, undefined, limit ? { scopes: limit.tokenScopes, readOnly: limit.readOnly } : undefined) });
       return true;
     }
     // 流式能力：第一次有片段（或结束）时才切成 SSE；在那之前的错误（未安装、缺权限……）照常以 JSON 错误返回
@@ -127,7 +127,7 @@ export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, c
       if (!res.writableEnded) res.write(`data: ${JSON.stringify(m)}\n\n`);
     };
     try {
-      const value = await invokeCapability(ctx, ref, b.capability, b.args, (chunk) => write({ chunk }), ac.signal, limit?.tokenScopes);
+      const value = await invokeCapability(ctx, ref, b.capability, b.args, (chunk) => write({ chunk }), ac.signal, limit ? { scopes: limit.tokenScopes, readOnly: limit.readOnly } : undefined);
       write({ done: true, value });
       res.end();
     } catch (e) {

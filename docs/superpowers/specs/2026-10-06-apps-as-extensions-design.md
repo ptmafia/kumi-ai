@@ -116,10 +116,10 @@
 
 ### 4.1 SDK 与传输
 
-- `studio-sdk.js`（`src/app-sdk/`，构建成独立 ESM 文件；`app-creator` 技能把它复制进项目随应用打包）。
+- `studio-sdk.js`：零依赖手写 ESM，就放在技能模板里（`server/studio/builtin-skills/app-creator/templates/vite-ts/src/`），随应用打包；类型在同目录 `studio-sdk.d.ts`。
 - 接口：`studio.ready()`、`studio.user.get()`、`studio.agents.chat(slot, input, { onDelta, signal })`、`studio.data.user|shared.get/set/list/delete`、
   `studio.assets.list/read/save`，以及通用的 `studio.invoke(capability, args)`。
-- 传输抽象 `Transport { request(msg): Promise; stream(msg, onChunk) }`。v1 只实现 `PostMessageTransport`；预留 `TokenTransport`（短期令牌 + fetch/SSE 直连）。
+- 传输抽象 `Transport { start(onMessage); send(msg); stop() }`（消息级）。v1 实现 `postMessageTransport`；工具后端的包装器用令牌直连（同一套能力名与参数）。
 - 握手：SDK 发 `{type:"studio:hello", protocol:1}`；宿主回 `{type:"studio:welcome", protocol:1, appRef, version}`。协议不兼容时 SDK 抛出明确错误。
 - 每条请求带 `id`；响应 `{id, ok, value|error}`；流式片段 `{id, chunk}`；结束 `{id, done}`。
 
@@ -226,6 +226,14 @@ outbound Worker 只放行 `allow` 里的主机（精确匹配主机名），其�
 
 应用页的「权限」对话框里有「给 Agent 用的工具」：列出这个应用的工具，勾选哪些 Agent 可以用（写进当前用户这条安装记录的 `toolAgents`）。
 （原设计放在 Agent 编辑页；安装是按人的，放在应用这边更直接——2026-10-06 实施时调整。）
+
+## 8.6 实施中补充的约束（2026-10-07）
+
+- 脚本名带作者：`a-<空间哈希>-<作者哈希>-<应用名>`，同空间不同人同名应用各自独立。
+- 应用令牌：只能调 `POST /api/apps/:ref/invoke`；不能调 `agents.chat`（防止 Agent 与工具互相递归）；只读工具（effect:"read"）的令牌只读；调用结束即作废。
+- 工具指纹：安装者确认时记下「工具 + 出网主机」指纹，新版本一变，应用工具先暂停，等安装者在授权页重新确认。
+- 应用与商店接口只接受登录用户，不接受 API Key。
+- 平台管理员按用户 ID（`PLATFORM_ADMIN_USER_IDS`）。
 
 ## 9. 安全
 

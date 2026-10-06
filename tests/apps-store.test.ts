@@ -105,3 +105,20 @@ test("下架后安装者调用被拒「已下架」，安装与数据保留；�
   await store.relistListing(admin, listing.id);
   assert.equal(await invokeCapability(other, ref, "data.get", { scope: "user", key: "x" }, () => {}), null);
 });
+
+test("带工具的应用上架：商店快照同样带上 tools.js 与包装器（阶段 3 Review Focus 5）", async () => {
+  const { publishFilesAsApp } = await import("../server/studio/cloudflare-publish");
+  const { platformPublishConfig } = await import("../server/studio/cloudflare-platform");
+  const { parseManifest } = await import("../server/studio/apps/manifest");
+  const tools = "export default { async hi() { return 'hi'; } };";
+  const m = parseManifest({ manifestVersion: 1, name: "带工具上架", tools: [{ name: "hi", description: "打招呼", parameters: { type: "object" }, effect: "read" }] });
+  const app = await publishFilesAsApp(author, platformPublishConfig()!, "store-tools", { "/index.html": Buffer.from("<h1/>"), "/.studio/tools.js": Buffer.from(tools) }, { manifest: m });
+  await apps.setVisibility(author, apps.refOf(app.id), "workspace");
+  const listing = await store.createListing(admin, apps.refOf(app.id));
+  const s = platform.fake.scripts.get(listing.scriptName)!;
+  assert.equal(s.modules["tools.js"], tools);
+  assert.match(s.modules["worker.js"], /import tools from "\.\/tools\.js"/);
+  await store.delistListing(admin, listing.id);
+  await store.relistListing(admin, listing.id);
+  assert.equal(platform.fake.scripts.get(listing.scriptName)!.modules["tools.js"], tools, "重新上架从快照恢复，同样带工具");
+});

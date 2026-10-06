@@ -57,6 +57,11 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
       try {
         if (fx?.type === "memorySaved") toast.success("已保存记忆：" + fx.name);
         else if (fx?.type === "artifactCreated") cbs.current.onArtifactCreated();
+        else if (fx?.type === "skillCreated") {
+          // Agent 自建 / 更新了技能：刷新资源（技能页、Agent 绑定），提示一下
+          toast.success(`${fx.replaced ? "已更新" : "已创建"}技能「${fx.name}」，并绑定到当前 Agent`);
+          cbs.current.onArtifactCreated();
+        }
         else if (fx?.type === "finished") cbs.current.onFinished();
       } catch (err) {
         console.error(err);

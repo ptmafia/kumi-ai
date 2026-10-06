@@ -41,6 +41,7 @@ test("normalizeAgent：缺省字段补成与服务端 agentSchema 相同的默�
     memoryWrite: false,
     artifactEnabled: true,
     sandboxTools: false,
+    skillCreator: false,
     maxTurns: 12,
     maxTokens: 4096,
     timeoutSeconds: 180,
@@ -309,4 +310,11 @@ test("Phase 9：normalizeAgent 把缺失的 sandboxTools 读成 false（默认�
   assert.equal(normalizeAgent({ sandboxTools: true } as any).sandboxTools, true);
   assert.ok((DRAFT_KEYS as readonly string[]).includes("sandboxTools"));
   assert.equal((FIELD_LABEL as Record<string, string>).sandboxTools, "沙箱工具");
+});
+
+test("skillCreator：缺失读成 false（默认关），DRAFT_KEYS 与 FIELD_LABEL 都有这个字段", () => {
+  assert.equal(normalizeAgent({}).skillCreator, false);
+  assert.equal(normalizeAgent({ skillCreator: true } as any).skillCreator, true);
+  assert.ok((DRAFT_KEYS as readonly string[]).includes("skillCreator"));
+  assert.equal((FIELD_LABEL as Record<string, string>).skillCreator, "允许创建技能");
 });

@@ -43,6 +43,8 @@ flowchart TD
 
 Skill 元数据先进入提示词，正文通过 load_skill 按需加载，引用文件通过 read_skill_file 读取。已激活 Skill 在当前运行中持续注入。路径规范化与 ZIP 解压大小检查在保存前执行。Skill ID 和文件列表都由服务端解析，不能读取技能包之外的宿主机文件。
 
+Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确保工作空间里装着内置技能 `skill-creator`（源文件在 `server/studio/builtin-skills/`，`npm run gen:skills` 内嵌进 `builtin-skills.generated.ts`，`frontmatter.metadata.builtin = "true"`，不进 Agent 的 `skillIds`、按开关授权），并编译需确认的 `create_skill` 工具：从沙箱目录（`source_dir`）或直接给出的文件表打包，走与上传 ZIP 相同的校验（`saveSkillFiles`），同名可 `replace_existing` 覆盖（留版本），保存后绑定到当前 Agent，并更新本次运行的技能表、系统提示词与沙箱 `skills/` 目录，当场可用。
+
 `allowed-tools` 是保留的元数据，不会触发自动授予权限。脚本只有在配置隔离服务后才能通过专用工具请求执行；始终需要人工确认。
 
 沙箱有两种来源（`server/studio/sandbox.ts` 按工作空间设置选择）：内置 E2B（`E2bExecutionEnv`，主进程直接用 e2b SDK，按会话复用、空闲回收）或自建执行服务（`SandboxExecutionEnv`，HTTP `/env/*` 协议）。开启「沙箱工具」的 Agent 走另一条路：技能包被同步到沙箱的 `skills/<name>/`，系统提示词里的技能位置是沙箱里的真实路径，模型用内置 `read` 直接读 SKILL.md 与引用文件（`load_skill / read_skill_file` 仍可用）。`bash / write / edit` 每次都经审批，`read` 免审批。Studio 主进程永远只向执行服务发 HTTP 请求（`SandboxExecutionEnv`，`server/studio/sandbox-env.ts`），不在宿主机上执行模型给出的命令；协议见 [SANDBOX.md](SANDBOX.md)。
@@ -76,6 +78,7 @@ Skill 元数据先进入提示词，正文通过 load_skill 按需加载，引�
 | spans                    | 每次运行的 telemetry span（脱敏属性）      |
 | run_commands             | 跨实例的插话 / 停止 / 取消排队命令与处理结果 |
 | session_meta / session_commits | `SESSION_STORE=db` 时的会话正文（提交日志，按 seq 回放） |
+| data/uploads             | 消息附件（按工作空间 / 会话分目录，index.json 记元数据） |
 | data/sessions            | 默认（`SESSION_STORE=jsonl`）的会话正文 JSONL |
 | data/skills              | 原始技能包文件                             |
 

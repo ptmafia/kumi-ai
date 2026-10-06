@@ -62,6 +62,12 @@ export function MemorySection({ form, readOnly }: SectionProps) {
         >
           <Switch checked={d.sandboxTools} onCheckedChange={(v) => form.set("sandboxTools", v)} aria-label={FIELD_LABEL.sandboxTools} {...guard} />
         </SwitchRow>
+        <SwitchRow
+          title={FIELD_LABEL.skillCreator}
+          description="带上内置的 skill-creator 技能：Agent 可以按规范把一套做法沉淀成技能包（说明 + 脚本 + 参考资料），保存到工作空间并绑定给自己，当场生效。每次保存都需要你确认。配合沙箱工具时可以先在沙箱里写好、跑通脚本再保存。"
+        >
+          <Switch checked={d.skillCreator === true} onCheckedChange={(v) => form.set("skillCreator", v)} aria-label={FIELD_LABEL.skillCreator} {...guard} />
+        </SwitchRow>
       </div>
       <p className="m-0 flex flex-wrap items-center gap-x-2 text-caption text-ink-3">
         关闭长期记忆不会删除已有记忆。需要移除内容时，请前往记忆管理。

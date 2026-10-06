@@ -55,6 +55,7 @@ import { createApprovalHook, type ApprovalPolicy, type ApprovalRunInfo } from ".
 import { runOf, runIdOf } from "./run-context";
 import { toolNeedsApproval } from "./tools";
 import { createPayloadHook, createTurnGuard } from "./generation";
+import { ensureBuiltinSkill, SKILL_CREATOR_NAME } from "./builtin-skills";
 import { skillResourcesFor, promptTemplatesFor } from "./skills-resources";
 import {
   modelFor,
@@ -427,6 +428,14 @@ export async function createHarness(
             sk.push(await resource(c, sid, "skill"));
           } catch (e) {
             console.warn(`[harness] 技能 ${sid} 读取失败，系统提示词跳过它：` + (e instanceof Error ? e.message : String(e)));
+          }
+        }
+        if (a.data.skillCreator === true && !sk.some((s) => s.name === SKILL_CREATOR_NAME)) {
+          try {
+            const builtin = await ensureBuiltinSkill(c, SKILL_CREATOR_NAME);
+            if (builtin) sk.push(builtin);
+          } catch {
+            /* 安装失败就不列，不让系统提示词拼接失败 */
           }
         }
         let mem: { name: string; content: string }[] = [];

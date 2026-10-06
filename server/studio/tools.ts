@@ -47,7 +47,8 @@ import {
   transaction,
   type Context as StudioContext,
 } from "../store";
-import { skillFile } from "../skills";
+import { saveSkillFiles, skillFile } from "../skills";
+import { ensureBuiltinSkill, isBuiltinSkill, SKILL_CREATOR_NAME } from "./builtin-skills";
 import { safeFetch, safeHeaders, readLimited } from "../network";
 import { createSandboxTools, openSandboxFor, parseSandboxSettings, runSkillScriptInEnv } from "./sandbox";
 import { INSTANCE_ID } from "./instance";
@@ -311,6 +312,10 @@ export async function compileSubToolsetFor(
       /* 失效的技能绑定跳过 */
     }
   }
+  if (agent.data.skillCreator === true) {
+    const builtin = await ensureBuiltinSkill(rootTc.ctx, SKILL_CREATOR_NAME).catch(() => undefined);
+    if (builtin && !tc.skills.some((s) => s.id === builtin.id)) tc.skills.push(builtin);
+  }
   for (const mid of agent.data.mcpIds || []) {
     try {
       tc.mcpServers.push((await resource(rootTc.ctx, mid, "mcp")) as Resource<McpConfig>);
@@ -429,8 +434,9 @@ async function checkSkill(
 ) {
   await check(tc, context);
   const cfg = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
-  if (!cfg.skillIds.includes(skillId)) fail(403, "技能权限已撤销");
-  await resource(tc.ctx, skillId, "skill");
+  const skill = await resource(tc.ctx, skillId, "skill");
+  // 内置 skill-creator 不进 skillIds：Agent 开着「允许创建技能」就算授权
+  if (!cfg.skillIds.includes(skillId) && !(cfg.skillCreator === true && isBuiltinSkill(skill))) fail(403, "技能权限已撤销");
 }
 
 /**
@@ -572,6 +578,22 @@ const callAgentParams = Type.Object({
 // 与 runtime.ts:1028-1032 完全相同的形状——字段名是 `arguments`，不是 `args`，
 // 因为 `args` 是转给隔离执行服务的请求体里的字段名（见下方 execute() 里
 // `args: params.arguments`），两者不能混用。
+const createSkillParams = Type.Object({
+  source_dir: Type.Optional(Type.String({ description: "沙箱里技能目录的路径（目录名 = 技能名，根目录有 SKILL.md）。有沙箱时优先用这个。" })),
+  files: Type.Optional(
+    Type.Array(
+      Type.Object({
+        path: Type.String({ description: "技能根目录下的相对路径，例如 SKILL.md、scripts/run.py" }),
+        content: Type.String(),
+        encoding: Type.Optional(Type.Union([Type.Literal("utf8"), Type.Literal("base64")])),
+      }),
+      { maxItems: 80, description: "没有沙箱时直接给出技能包的全部文件" },
+    ),
+  ),
+  replace_existing: Type.Optional(Type.Boolean({ description: "同名技能已存在时覆盖更新（留版本历史）" })),
+});
+const SKILL_DIR_SKIP = new Set(["__pycache__", "node_modules", ".git"]);
+
 const runSkillScriptParams = Type.Object({
   name: Type.String(),
   path: Type.String(),
@@ -1596,6 +1618,97 @@ export async function compileTools(
   // Phase 9：沙箱工具。开关在 Agent 上（sandboxTools），执行服务在工作空间上；两者都有才编译。
   // 不看 tc.env 是否已经打开——沙箱开不起来时工具也要在，模型调用时得到 isError 结果，
   // 而不是"工具凭空消失"让模型摸不着头脑（spec Phase 9 的测试要求）。
+  // 自建技能（skill-creator）：Agent 按内置 skill-creator 的规范写好技能包，create_skill 校验、入库、
+  // 绑定到当前 Agent，本次运行立即可用。写工作空间资源，每次都需要人确认。
+  if ((memoryCfg as AgentConfig).skillCreator === true) {
+    tc.labels.set("create_skill", "创建技能");
+    tc.approvalPolicy.set("create_skill", () => true);
+    markIdempotent(tc, "create_skill", false);
+    const createSkill: AgentHarnessTool<StudioToolContext, typeof createSkillParams, Record<string, never>> = {
+      name: "create_skill",
+      label: "创建技能",
+      description:
+        "把做好的技能包保存到工作空间并绑定到当前 Agent，保存后本次会话立即可用。先按 skill-creator 技能的说明写好并校验。" +
+        "有沙箱时给 source_dir（沙箱里的技能目录），没有沙箱时用 files 直接给出全部文件。同名技能已存在时需要 replace_existing=true。",
+      parameters: createSkillParams,
+      executionMode: "sequential",
+      async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
+        await check(toolContext, context);
+        requireEdit(toolContext.ctx);
+        const cfgNow = (await resource(toolContext.ctx, toolContext.agentId, "agent")).data as AgentConfig;
+        if (cfgNow.skillCreator !== true) fail(403, "此 Agent 已关闭「允许创建技能」");
+        const files: Record<string, Uint8Array> = {};
+        if (params.source_dir) {
+          const env = toolContext.env;
+          if (!env) fail(400, "当前运行没有沙箱，不能用 source_dir；请改用 files 参数直接给出文件内容");
+          const rootR = await env!.absolutePath(params.source_dir, context);
+          if (!rootR.ok) fail(400, `沙箱路径无效：${rootR.error.message}`);
+          const root = rootR.value.replace(/\/+$/, "");
+          let total = 0;
+          const walk = async (dir: string): Promise<void> => {
+            const list = await env!.listDir(dir, context);
+            if (!list.ok) fail(400, `读取沙箱目录 ${dir} 失败：${list.error.message}`);
+            for (const e of list.value) {
+              if (e.name.startsWith(".") || SKILL_DIR_SKIP.has(e.name)) continue;
+              if (e.kind === "directory") await walk(e.path);
+              else if (e.kind === "file") {
+                if (Object.keys(files).length >= 80) fail(400, "一个技能包最多包含 80 个文件");
+                total += e.size;
+                if (e.size > 1024 * 1024 || total > 8 * 1024 * 1024) fail(400, "单文件不能超过 1 MB，整个技能包不能超过 8 MB");
+                const b = await env!.readBinaryFile(e.path, context);
+                if (!b.ok) fail(400, `读取 ${e.path} 失败：${b.error.message}`);
+                files[e.path.slice(root.length + 1)] = b.value;
+              }
+            }
+          };
+          await walk(root);
+        } else if (params.files?.length) {
+          for (const f of params.files)
+            files[f.path] = f.encoding === "base64" ? Buffer.from(f.content, "base64") : Buffer.from(f.content, "utf8");
+        } else {
+          fail(400, "需要 source_dir（沙箱里的技能目录）或 files（技能包文件列表）之一");
+        }
+        const { resource: skill, replaced } = await saveSkillFiles(toolContext.ctx, files, { replace: params.replace_existing === true });
+        // 绑定到当前 Agent（已绑定就不重复）
+        const agentRes = await resource(toolContext.ctx, toolContext.agentId, "agent");
+        const agentCfg = agentRes.data as AgentConfig;
+        let bound = agentCfg.skillIds.includes(skill.id);
+        if (!bound) {
+          if (agentCfg.skillIds.length >= 30) fail(400, "这个 Agent 已绑定 30 个技能（上限），技能已保存但未绑定");
+          await updateResource(toolContext.ctx, agentRes.id, agentRes.name, { ...agentCfg, skillIds: [...agentCfg.skillIds, skill.id] });
+          bound = true;
+        }
+        // 本次运行立即生效：运行内技能表、运行注册表里的 Agent 快照（系统提示词按它列技能）、沙箱 skills 目录
+        const fresh = skill as Resource<SkillConfig>;
+        const i = toolContext.skills.findIndex((s) => s.id === fresh.id);
+        if (i >= 0) toolContext.skills[i] = fresh;
+        else toolContext.skills.push(fresh);
+        toolContext.activated.delete(fresh.id);
+        const rec = runOf(toolContext.runId);
+        if (rec && !rec.agent.data.skillIds.includes(fresh.id))
+          rec.agent = { ...rec.agent, data: { ...rec.agent.data, skillIds: [...rec.agent.data.skillIds, fresh.id] } };
+        if (toolContext.env) {
+          const base = `${toolContext.env.cwd}/skills/${fresh.name}`;
+          for (const f of fresh.data.files) {
+            const w = await toolContext.env.writeFile(`${base}/${f.path}`, (await skillFile(toolContext.ctx, fresh.id, f.path)).bytes, context);
+            if (!w.ok) console.warn(`[create_skill] 同步 ${f.path} 到沙箱失败：${w.error.message}`);
+          }
+        }
+        emit(toolContext.ctx, toolContext.runId, "skill_created", { skillId: fresh.id, name: fresh.name, replaced });
+        return textResult({
+          skillId: fresh.id,
+          name: fresh.name,
+          description: fresh.data.description,
+          files: fresh.data.files.map((f) => f.path),
+          replaced,
+          bound,
+          note: "技能已保存并绑定到当前 Agent，本次会话即可用 load_skill 加载；在「技能」页可以查看、下载或回滚。",
+        });
+      },
+    };
+    tools.push(createSkill);
+  }
+
   if ((memoryCfg as AgentConfig).sandboxTools === true && sandboxSettings) {
     tools.push(...createSandboxTools(tc));
   }

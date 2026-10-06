@@ -149,3 +149,33 @@ export async function readSandboxPath(env: SandboxEnv, path: string, context: Ch
   entries.sort((x, y) => x.path.localeCompare(y.path));
   return { format: "file", name: `${base}.zip`, fileName: `${base}.zip`, mimeType: "application/zip", bytes: zipSync(files, { level: 6 }), entries };
 }
+
+/** 读出沙箱里一个目录下的全部文件（路径以 / 开头，相对该目录），跳过依赖与缓存目录。发布应用用。 */
+export async function readSandboxDirFiles(env: SandboxEnv, path: string, context: ChordContext): Promise<Record<string, Uint8Array>> {
+  const absR = await env.absolutePath(path, context);
+  if (!absR.ok) fail(400, `沙箱路径无效：${absR.error.message}`);
+  const abs = absR.value.replace(/\/+$/, "");
+  const info = await env.fileInfo(abs, context);
+  if (!info.ok || info.value.kind !== "directory") fail(400, `沙箱里没有目录 ${abs}`);
+  const files: Record<string, Uint8Array> = {};
+  let total = 0;
+  const walk = async (dir: string): Promise<void> => {
+    const list = await env.listDir(dir, context);
+    if (!list.ok) fail(400, `读取目录 ${dir} 失败：${list.error.message}`);
+    for (const e of list.value) {
+      if (e.kind === "directory") {
+        if (!PROJECT_SKIP_DIRS.has(e.name) && !e.name.startsWith(".")) await walk(e.path);
+        continue;
+      }
+      if (e.kind !== "file" || PROJECT_SKIP_FILES.has(e.name)) continue;
+      if (Object.keys(files).length >= ASSET_ZIP_MAX_FILES) fail(400, `目录里的文件超过 ${ASSET_ZIP_MAX_FILES} 个`);
+      total += e.size;
+      if (total > ASSET_FILE_MAX_BYTES) fail(400, `目录合计超过 ${Math.round(ASSET_FILE_MAX_BYTES / 1024 / 1024)} MB`);
+      const b = await env.readBinaryFile(e.path, context);
+      if (!b.ok) fail(400, `读取 ${e.path} 失败：${b.error.message}`);
+      files[e.path.slice(abs.length)] = b.value;
+    }
+  };
+  await walk(abs);
+  return files;
+}

@@ -1,0 +1,161 @@
+/**
+ * Cloudflare Workers for Platforms 发布（2026-10-06 用户需求：发布后直接嵌入自己的应用）。
+ * 后端是 tests/helpers/fake-cloudflare.ts（按官方 API 格式校验）；真实账号的验证见交付说明。
+ */
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import { zipSync, strToU8 } from "fflate";
+import { setupTestDb, teardownTestDb, seedWorkspace, insertRow, updateRows, eventsOfRun } from "./helpers/db.ts";
+
+await setupTestDb("cf-publish");
+const { startFakeCloudflare } = await import("./helpers/fake-cloudflare");
+const CF = { token: "cf-test-token", accountId: "acct123", namespace: "pi-studio-test" };
+const fake = await startFakeCloudflare(CF);
+process.env.CF_API_BASE = fake.base;
+after(async () => {
+  await fake.close();
+  await teardownTestDb();
+});
+const { addResource, resource, now, encrypt } = await import("../server/store");
+const { publishStaticSite, deletePublishedScript, unpublishScript, unpublishApp, publishScriptName, assetHashOf, publishSettingsFor, publishAsset } = await import("../server/studio/cloudflare-publish");
+const { storeAssetBytes } = await import("../server/studio/assets");
+const { compileTools, toolNeedsApproval } = await import("../server/studio/tools");
+const { _setE2bBackendForTests, _resetE2bPoolsForTests, prepareSandbox } = await import("../server/studio/sandbox");
+const { fakeE2bBackend } = await import("./helpers/fake-e2b");
+const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
+import type { Context } from "../server/store";
+import type { AgentConfig } from "../shared/types";
+import type { StudioToolContext } from "../server/studio/tools";
+import type { AgentHarnessToolInvocation } from "@earendil-works/pi-agent-core";
+
+const workspaceId = "ws_cf_publish";
+await seedWorkspace({ workspaceId, userId: "u_cf", name: "CF" });
+const ctx: Context = { workspaceId, userId: "u_cf", role: "owner" };
+const cc = BACKGROUND_CONTEXT;
+const cfg = { accountId: CF.accountId, namespace: CF.namespace, apiToken: CF.token, urlTemplate: "https://{name}.apps.example.com/" };
+async function configurePublish() {
+  await updateRows("workspaces", { id: workspaceId }, {
+    settings: JSON.stringify({ sandboxMode: "e2b", publish: { provider: "cloudflare-wfp", accountId: CF.accountId, namespace: CF.namespace, urlTemplate: cfg.urlTemplate, tokenEnc: encrypt(CF.token) } }),
+    secret: encrypt("e2b-key"),
+  });
+}
+
+test("assetHashOf：sha256(base64 内容 + 扩展名) 的前 32 位（与 Cloudflare 文档的直传示例一致）", async () => {
+  const { createHash } = await import("node:crypto");
+  const bytes = strToU8("<h1>x</h1>");
+  assert.equal(assetHashOf("/index.html", bytes), createHash("sha256").update(Buffer.from(bytes).toString("base64") + "html").digest("hex").slice(0, 32));
+  assert.match(assetHashOf("/a/b", bytes), /^[a-f0-9]{32}$/);
+});
+
+test("publishScriptName：按工作空间隔离、只含小写字母数字与连字符、长度受限", () => {
+  const a = publishScriptName("ws_alpha", "我的 Todo App!");
+  const b = publishScriptName("ws_beta", "我的 Todo App!");
+  assert.match(a, /^[a-z0-9-]{3,63}$/);
+  assert.notEqual(a, b, "不同工作空间同名应用的脚本名不同");
+  assert.ok(a.endsWith("-todo-app"));
+  assert.match(publishScriptName("ws_alpha", "中文"), /^[a-z0-9-]+-app$/);
+});
+
+test("publishStaticSite：上传会话 → 分桶上传 → 带资产完成令牌部署脚本（SPA 回退）；再次发布只传变化的文件；删除下线", async () => {
+  const files = { "/index.html": strToU8("<h1>你好</h1><script src=\"/app.js\"></script>"), "/app.js": strToU8("console.log(1)") };
+  const r = await publishStaticSite(cfg, "a-test-site", files, { spa: true });
+  assert.equal(r.url, "https://a-test-site.apps.example.com/");
+  assert.equal(r.fileCount, 2);
+  const s = fake.scripts.get("a-test-site")!;
+  assert.equal(s.metadata.main_module, "worker.js");
+  assert.ok(s.metadata.compatibility_date);
+  assert.deepEqual(s.metadata.bindings, [{ type: "assets", name: "ASSETS" }]);
+  assert.equal(s.metadata.assets.config.not_found_handling, "single-page-application");
+  assert.match(s.modules["worker.js"], /env\.ASSETS\.fetch/);
+  assert.match(fake.fetchApp("a-test-site", "/")!.body, /你好/);
+  assert.equal(fake.fetchApp("a-test-site", "/some/route")!.body, fake.fetchApp("a-test-site", "/")!.body, "SPA 路由回退到 index.html");
+  const before = fake.calls.filter((c) => c.path.endsWith("/workers/assets/upload")).length;
+  await publishStaticSite(cfg, "a-test-site", { ...files, "/app.js": strToU8("console.log(2)") }, { spa: true });
+  assert.equal(fake.calls.filter((c) => c.path.endsWith("/workers/assets/upload")).length, before + 1, "只有变化的文件要上传");
+  await deletePublishedScript(cfg, "a-test-site");
+  assert.equal(fake.scripts.has("a-test-site"), false);
+  await deletePublishedScript(cfg, "a-test-site"); // 已不存在：不报错
+  await assert.rejects(publishStaticSite({ ...cfg, apiToken: "wrong" }, "a-x", files, {}), /Authentication|401|令牌/);
+  await assert.rejects(publishStaticSite(cfg, "a-x", { "/app.js": strToU8("1") }, {}), /index\.html/);
+});
+
+test("publishAsset：HTML 资产直接发布；项目 zip 取 dist/build/out/根目录的 index.html 所在目录发布；需要构建的项目给出原因；产出 app 资产，重复发布更新同一条", async () => {
+  await configurePublish();
+  assert.ok(await publishSettingsFor(ctx));
+  const html = await addResource(ctx, "artifact", "销售看板", { format: "html", content: "<h1>看板</h1>", description: "", agentId: "", sessionId: "" });
+  const app1 = await publishAsset(ctx, html.id, { name: "sales-board" });
+  const a1 = await resource(ctx, app1.id, "artifact");
+  assert.equal(a1.data.format, "app");
+  assert.equal(a1.data.url, `https://${a1.data.scriptName}.apps.example.com/`);
+  assert.equal(a1.data.provider, "cloudflare-wfp");
+  assert.equal(a1.data.sourceAssetId, html.id);
+  assert.match(fake.fetchApp(a1.data.scriptName, "/")!.body, /看板/);
+  const again = await publishAsset(ctx, html.id, { name: "sales-board" });
+  assert.equal(again.id, app1.id, "同名重复发布更新同一条应用资产");
+  const zip = zipSync({ "todo/package.json": strToU8("{}"), "todo/dist/index.html": strToU8("<h1>待办</h1>"), "todo/dist/assets/a.js": strToU8("1"), "todo/src/main.ts": strToU8("x") });
+  const zipSha = await storeAssetBytes(ctx, zip);
+  const z = await addResource(ctx, "artifact", "todo.zip", { format: "file", content: "", fileName: "todo.zip", mimeType: "application/zip", size: zip.byteLength, sha: zipSha, description: "", agentId: "", sessionId: "" });
+  const app2 = await publishAsset(ctx, z.id, { name: "todo" });
+  const s2 = fake.scripts.get((await resource(ctx, app2.id, "artifact")).data.scriptName)!;
+  assert.deepEqual(Object.keys(s2.assets).sort(), ["/assets/a.js", "/index.html"], "只发布 dist 里的文件");
+  const src = zipSync({ "raw/package.json": strToU8('{"scripts":{"build":"vite build"}}'), "raw/src/main.ts": strToU8("x") });
+  const srcSha = await storeAssetBytes(ctx, src);
+  const raw = await addResource(ctx, "artifact", "raw.zip", { format: "file", content: "", fileName: "raw.zip", mimeType: "application/zip", size: src.byteLength, sha: srcSha, description: "", agentId: "", sessionId: "" });
+  await assert.rejects(publishAsset(ctx, raw.id, { name: "raw" }), /构建/);
+});
+
+test("publish_app 工具：需审批；把沙箱里构建好的目录发布出去，产出 app 资产并发 artifact_created", async () => {
+  await configurePublish();
+  const backend = fakeE2bBackend();
+  _setE2bBackendForTests(() => backend);
+  try {
+    const agent = await addResource(ctx, "agent", "发布 Agent", {
+      description: "", prompt: "p", color: "blue", providerId: "demo", model: "", skillIds: [], toolIds: [], mcpIds: [],
+      memoryEnabled: false, memoryWrite: false, artifactEnabled: true, sandboxTools: true, maxTurns: 12, maxTokens: 4096,
+      timeoutSeconds: 180, approvalTimeoutSeconds: 300, autoApprove: [], subAgentIds: [], reasoningLevel: "off",
+      temperature: 0.3, starters: [], promptTemplates: [], status: "ready",
+    } as AgentConfig);
+    await insertRow("sessions", { id: "s_cf", workspaceId, agentId: agent.id, name: "s", createdAt: now(), updatedAt: now() });
+    await insertRow("runs", { id: "run_cf", workspaceId, sessionId: "s_cf", status: "running", mode: "live", snapshot: "{}", createdAt: now() });
+    const tc: StudioToolContext = { ctx, agentId: agent.id, runId: "run_cf", sessionId: "s_cf", skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agent.id], mcpServers: [], mcpConnections: [] };
+    const setup = await prepareSandbox(ctx, "s_cf", []);
+    assert.ok("env" in setup);
+    tc.env = setup.env;
+    await setup.env.writeFile("/home/user/projects/shop/dist/index.html", "<h1>小店</h1>", cc);
+    await setup.env.writeFile("/home/user/projects/shop/dist/logo.svg", "<svg/>", cc);
+    const tool = (await compileTools(tc)).find((t) => t.name === "publish_app");
+    assert.ok(tool, "配置了发布且有沙箱时应编译出 publish_app");
+    assert.equal(await toolNeedsApproval(tc, "publish_app"), true);
+    const inv: AgentHarnessToolInvocation = { invocationId: "i", operationId: "run_cf", turnId: "t", getMemo: async () => undefined, setMemo: async () => {} };
+    const r = await tool!.execute("c", { path: "/home/user/projects/shop/dist", name: "shop" }, () => {}, tc, inv, cc);
+    const out = JSON.parse((r.content as any[])[0].text);
+    assert.equal(out.published, true);
+    assert.match(out.url, /^https:\/\/[a-z0-9-]+-shop\.apps\.example\.com\/$/);
+    assert.match(out.embed, /<iframe src="https:\/\/[a-z0-9-]+-shop\.apps\.example\.com\/"/);
+    const app = await resource(ctx, out.id, "artifact");
+    assert.equal(app.data.format, "app");
+    assert.ok((await eventsOfRun("run_cf")).some((e: any) => e.type === "artifact_created"));
+  } finally {
+    _setE2bBackendForTests(undefined);
+    await _resetE2bPoolsForTests();
+  }
+});
+
+test("下线用墓碑版本覆盖（不删除脚本）：所有路径返回 410；app 资产标记已下线；再次发布恢复（实测：删除脚本后旧内容会从边缘缓存继续返回 5 分钟以上）", async () => {
+  await configurePublish();
+  const html = await addResource(ctx, "artifact", "临时页", { format: "html", content: "<h1>临时</h1>", description: "", agentId: "", sessionId: "" });
+  const app = await publishAsset(ctx, html.id, { name: "tmp-page" });
+  const script = (await resource(ctx, app.id, "artifact")).data.scriptName;
+  assert.equal(fake.fetchApp(script, "/")!.status, 200);
+  await unpublishApp(ctx, app.id);
+  const s = fake.scripts.get(script)!;
+  assert.ok(s, "脚本仍在（墓碑版本），没有被删除");
+  assert.equal(s.metadata.assets, undefined, "墓碑不带静态资源");
+  assert.match(s.modules["worker.js"], /410/);
+  const after = await resource(ctx, app.id, "artifact");
+  assert.ok(after.data.unpublishedAt > 0);
+  await publishAsset(ctx, html.id, { name: "tmp-page" });
+  assert.equal(fake.scripts.get(script)!.metadata.assets !== undefined, true, "再次发布恢复成静态资源版本");
+  assert.equal((await resource(ctx, app.id, "artifact")).data.unpublishedAt, undefined);
+  await unpublishScript(cfg, "a-never-published"); // 不存在的脚本也能写墓碑（无副作用）
+});

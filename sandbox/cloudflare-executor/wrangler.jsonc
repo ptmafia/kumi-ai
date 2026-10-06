@@ -1,0 +1,16 @@
+{
+  // Pi Studio 执行服务（Cloudflare Sandbox）。部署：npm install && npx wrangler secret put EXECUTOR_TOKEN && npx wrangler deploy
+  "name": "pi-studio-sandbox",
+  "main": "src/index.js",
+  "compatibility_date": "2025-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "containers": [{ "class_name": "Sandbox", "image": "./Dockerfile", "instance_type": "standard-1", "max_instances": 20 }],
+  "durable_objects": { "bindings": [{ "class_name": "Sandbox", "name": "Sandbox" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Sandbox"] }],
+  "vars": {
+    // 可选：预览用的自定义域名，例如 preview.example.com（需 *.preview.example.com 通配 DNS 与下面的路由）。
+    // 留空时预览走 https://<本 Worker>/previews/<沙箱>/<端口>/ 路径形式。
+    "PREVIEW_HOSTNAME": ""
+  }
+  // "routes": [{ "pattern": "*.preview.example.com/*", "zone_name": "example.com" }]
+}

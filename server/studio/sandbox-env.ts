@@ -192,6 +192,25 @@ export class SandboxExecutionEnv implements ExecutionEnv {
     }
   }
 
+  /**
+   * 沙箱端口的预览地址（/env/expose，项目预览用）。执行服务没实现这个接口（404 / 501）、或网络失败时返回 undefined。
+   */
+  async exposePort(port: number, context: Context): Promise<string | undefined> {
+    try {
+      const r = await safeFetch(new URL("/env/expose", this.baseUrl), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}) },
+        body: JSON.stringify({ envId: this.envId, port }),
+        signal: context.abortSignal,
+      });
+      if (!r.ok) return undefined;
+      const body = await readJsonLimited(r).catch(() => undefined);
+      return typeof body?.url === "string" && /^https?:\/\//.test(body.url) ? body.url : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   /** 接口要求的资源释放：best-effort、不抛。真正关闭沙箱用 close()（运行结束时由 wiring 调）。 */
   async cleanup(_context: Context): Promise<void> {}
 

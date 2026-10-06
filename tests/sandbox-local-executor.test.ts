@@ -119,3 +119,11 @@ test("/env：鉴权失败 401；未知 envId 404；旧的 POST / 协议继续可
   assert.equal(legacy.body.exitCode, 0);
   assert.equal(legacy.body.stdout.trim(), "arg=a b");
 });
+
+test("/env/expose：返回沙箱端口的预览地址（本地开发实现是 http://127.0.0.1:<port>/）；端口非法 400", async () => {
+  const { envId } = (await call("/env/open", { key: "ws1/expose" })).body;
+  const r = await call("/env/expose", { envId, port: 5173 });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.url, "http://127.0.0.1:5173/");
+  assert.equal((await call("/env/expose", { envId, port: 80 })).status, 400);
+});

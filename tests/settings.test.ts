@@ -25,7 +25,7 @@ const provider = (data: any = {}, extra: any = {}) =>
   ({ id: "provider_1", kind: "provider", name: "团队默认模型", workspaceId: "w", hasSecret: true, createdAt: 1, updatedAt: 1, data: { protocol: "openai", baseUrl: "https://api.openai.com/v1", model: "gpt-5", contextWindow: 128000, inputCost: 0, outputCost: 0, cacheRetention: "short", supportsReasoning: true, supportsImages: false, maxRetries: 2, ...data }, ...extra }) as any;
 
 test("visibleSettingsTabs / resolveSettingsTab：非所有者只看得到模型连接和数据与存储，访问其他子页回到模型连接（spec §12.1）", () => {
-  assert.deepEqual(visibleSettingsTabs("owner"), ["models", "members", "api-keys", "sandbox", "audit", "data"]);
+  assert.deepEqual(visibleSettingsTabs("owner"), ["models", "members", "api-keys", "sandbox", "publish", "audit", "data"]);
   assert.deepEqual(visibleSettingsTabs("editor"), ["models", "data"]);
   assert.deepEqual(visibleSettingsTabs("viewer"), ["models", "data"]);
   assert.equal(resolveSettingsTab("members", "viewer"), "models");
@@ -194,23 +194,77 @@ test("providerPills（builtin）：协议标签写明内置目录里的 provider
 });
 
 test("sandboxForm：E2B 模式只要 API Key（已存密钥时可留空）；外部模式 URL 必须是 http(s)；payload 只带本模式的字段", () => {
-  assert.equal(validateSandboxForm({ mode: "e2b", key: "", url: "", template: "" }, { hasKey: false }), "请填写 E2B API Key");
-  assert.equal(validateSandboxForm({ mode: "e2b", key: "", url: "", template: "" }, { hasKey: true }), null);
-  assert.equal(validateSandboxForm({ mode: "external", key: "", url: "ftp://x", template: "" }, { hasKey: false }), "URL 要以 http:// 或 https:// 开头；留空表示不使用执行服务");
-  assert.equal(validateSandboxForm({ mode: "external", key: "", url: "", template: "" }, { hasKey: false }), null);
-  assert.deepEqual(sandboxPayload({ mode: "e2b", key: "k", url: "http://ignored", template: " base " }), { sandboxMode: "e2b", e2bTemplate: "base", sandboxKey: "k" });
-  assert.deepEqual(sandboxPayload({ mode: "external", key: "", url: " https://s.example/execute ", template: "x" }), { sandboxMode: "external", sandboxUrl: "https://s.example/execute" });
+  assert.equal(validateSandboxForm({ mode: "e2b", key: "", url: "", template: "", previewDomain: "" }, { hasKey: false }), "请填写 E2B API Key");
+  assert.equal(validateSandboxForm({ mode: "e2b", key: "", url: "", template: "", previewDomain: "" }, { hasKey: true }), null);
+  assert.equal(validateSandboxForm({ mode: "external", key: "", url: "ftp://x", template: "", previewDomain: "" }, { hasKey: false }), "URL 要以 http:// 或 https:// 开头；留空表示不使用执行服务");
+  assert.equal(validateSandboxForm({ mode: "external", key: "", url: "", template: "", previewDomain: "" }, { hasKey: false }), null);
+  assert.deepEqual(sandboxPayload({ mode: "e2b", key: "k", url: "http://ignored", template: " base ", previewDomain: "" }), { sandboxMode: "e2b", e2bTemplate: "base", sandboxKey: "k" });
+  assert.deepEqual(sandboxPayload({ mode: "external", key: "", url: " https://s.example/execute ", template: "x", previewDomain: "" }), { sandboxMode: "external", sandboxUrl: "https://s.example/execute" });
 });
 
 test("SandboxFields：E2B 模式显示 API Key 与模板输入；外部模式显示 URL 与 Token；两个模式都在切换控件里", () => {
-  const e2b = renderToStaticMarkup(h(SandboxFields, { form: { mode: "e2b", key: "", url: "", template: "" }, hasKey: false, error: null, onChange: () => {} }));
+  const e2b = renderToStaticMarkup(h(SandboxFields, { form: { mode: "e2b", key: "", url: "", template: "", previewDomain: "" }, hasKey: false, error: null, onChange: () => {} }));
   assert.match(e2b, /E2B API Key/);
   assert.match(e2b, /沙箱模板/);
   assert.doesNotMatch(e2b, /执行服务 URL/);
-  const external = renderToStaticMarkup(h(SandboxFields, { form: { mode: "external", key: "", url: "https://s.example/execute", template: "" }, hasKey: true, error: null, onChange: () => {} }));
+  const external = renderToStaticMarkup(h(SandboxFields, { form: { mode: "external", key: "", url: "https://s.example/execute", template: "", previewDomain: "" }, hasKey: true, error: null, onChange: () => {} }));
   assert.match(external, /执行服务 URL/);
   assert.match(external, /认证 Token/);
   assert.match(external, /密钥已保存/);
   assert.match(external, /E2B（内置）/);
   assert.match(external, /自建执行服务/);
+});
+
+// ---- Cloudflare 执行服务与应用发布（2026-10-06）----
+test("sandboxForm：Cloudflare 模式要 Worker 地址，预览域名只填主机名；payload 带 previewDomain", async () => {
+  const f = { mode: "cloudflare" as const, key: "", url: "", template: "", previewDomain: "" };
+  assert.match(String(validateSandboxForm(f, { hasKey: false })), /Worker 地址/);
+  assert.equal(validateSandboxForm({ ...f, url: "https://sbx.example.workers.dev/" }, { hasKey: false }), null);
+  assert.match(String(validateSandboxForm({ ...f, url: "https://sbx.example.workers.dev/", previewDomain: "https://x.com/" }, { hasKey: false })), /主机名/);
+  assert.deepEqual(sandboxPayload({ ...f, url: " https://sbx.example.workers.dev/ ", previewDomain: " Preview.Example.com ", key: "t" }), {
+    sandboxMode: "cloudflare",
+    sandboxUrl: "https://sbx.example.workers.dev/",
+    previewDomain: "preview.example.com",
+    sandboxKey: "t",
+  });
+});
+
+test("SandboxFields：三种模式都在切换控件里；Cloudflare 模式显示 Worker 地址、Token 与预览域名", () => {
+  const html = renderToStaticMarkup(h(SandboxFields, { form: { mode: "cloudflare", key: "", url: "", template: "", previewDomain: "" }, hasKey: false, error: null, onChange: () => {} }));
+  assert.match(html, /E2B（内置）/);
+  assert.match(html, /Cloudflare/);
+  assert.match(html, /自建执行服务/);
+  assert.match(html, /桥接 Worker 地址/);
+  assert.match(html, /预览域名/);
+  assert.match(html, /cloudflare-executor/);
+});
+
+test("publishForm：全部留空 = 关闭；部分填写报缺项；地址模板要 https 且含 {name}；Account ID 32 位十六进制；没有已存令牌时必填", async () => {
+  const { validatePublishForm, publishPayload } = await import("../src/features/settings/publishForm.ts");
+  const empty = { accountId: "", namespace: "", urlTemplate: "", token: "" };
+  assert.equal(validatePublishForm(empty, { hasToken: false }), null);
+  assert.match(String(validatePublishForm({ ...empty, accountId: "a".repeat(32) }, { hasToken: false })), /都要填/);
+  const full = { accountId: "a".repeat(32), namespace: "pi-studio-apps", urlTemplate: "https://{name}.apps.example.com/", token: "t" };
+  assert.equal(validatePublishForm(full, { hasToken: false }), null);
+  assert.match(String(validatePublishForm({ ...full, urlTemplate: "https://apps.example.com/" }, { hasToken: false })), /\{name\}/);
+  assert.match(String(validatePublishForm({ ...full, accountId: "xyz" }, { hasToken: false })), /32 位/);
+  assert.match(String(validatePublishForm({ ...full, token: "" }, { hasToken: false })), /令牌/);
+  assert.equal(validatePublishForm({ ...full, token: "" }, { hasToken: true }), null);
+  assert.deepEqual(publishPayload({ ...full, token: "" }), { accountId: "a".repeat(32), namespace: "pi-studio-apps", urlTemplate: "https://{name}.apps.example.com/" });
+  assert.deepEqual(publishPayload(full).apiToken, "t");
+});
+
+test("PublishFields：四个字段与初始化脚本说明", async () => {
+  const { PublishFields } = await import("../src/features/settings/PublishFields.tsx");
+  const html = renderToStaticMarkup(h(PublishFields, { form: { accountId: "", namespace: "", urlTemplate: "", token: "" }, hasToken: true, error: null, onChange: () => {} }));
+  for (const label of ["Account ID", "Dispatch namespace", "访问地址模板", "API 令牌"]) assert.match(html, new RegExp(label));
+  assert.match(html, /cloudflare-publish-setup\.mjs/);
+  assert.match(html, /令牌已保存/);
+});
+
+test("设置导航：所有者多了「应用发布」，执行服务页改名", () => {
+  assert.ok(visibleSettingsTabs("owner").includes("publish"));
+  assert.equal(SETTINGS_LABEL.publish, "应用发布");
+  assert.equal(SETTINGS_LABEL.sandbox, "执行服务（沙箱）");
+  assert.ok(!visibleSettingsTabs("editor").includes("publish"));
 });

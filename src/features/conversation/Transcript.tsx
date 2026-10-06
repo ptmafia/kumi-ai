@@ -137,6 +137,16 @@ export function Transcript(p: TranscriptProps) {
                   .filter((s) => s.artifactId)
                   .map((s) => {
                     const r = artifacts.byId.get(s.artifactId!);
+                    if (r && (r.data as ArtifactConfig).format === "app")
+                      return (
+                        <PreviewCard
+                          key={`${i.id}-${s.id}`}
+                          title={`已发布：${r.name}`}
+                          url={(r.data as ArtifactConfig).url ?? ""}
+                          active={p.activeArtifact === (r.data as ArtifactConfig).url}
+                          onOpen={() => p.onOpenArtifact({ title: r.name, content: "", url: (r.data as ArtifactConfig).url })}
+                        />
+                      );
                     if (r && (r.data as ArtifactConfig).format === "file")
                       return (
                         <FileArtifactCard

@@ -178,3 +178,25 @@ test("终审 I2：执行服务返回体超过上限时返回 FileError（不抛�
   assert.match(r.error.message, /大小|过大|超过/);
   await env.close();
 });
+
+test("exposePort：执行服务实现了 /env/expose 时返回预览地址；没实现（404）时返回 undefined", async () => {
+  const env = await openSandboxEnv({ baseUrl: base, token: "secret", key: "ws1/sessExpose" });
+  assert.equal(await env.exposePort(8000, ctx), "http://127.0.0.1:8000/");
+  await env.close();
+  const http = await import("node:http");
+  const bare = http.createServer((req, res) => {
+    if (req.url === "/env/open") {
+      res.writeHead(200, { "content-type": "application/json" });
+      return res.end(JSON.stringify({ envId: "e1", cwd: "/w" }));
+    }
+    res.writeHead(404, { "content-type": "application/json" });
+    res.end(JSON.stringify({ error: "未知路径" }));
+  });
+  await new Promise<void>((r) => bare.listen(0, "127.0.0.1", r));
+  try {
+    const env2 = await openSandboxEnv({ baseUrl: `http://127.0.0.1:${(bare.address() as any).port}/`, key: "k/x" });
+    assert.equal(await env2.exposePort(8000, ctx), undefined);
+  } finally {
+    await new Promise<void>((r) => bare.close(() => r()));
+  }
+});

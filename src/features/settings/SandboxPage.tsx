@@ -17,10 +17,11 @@ import { sandboxPayload, validateSandboxForm, type SandboxForm } from "./sandbox
  */
 export function SandboxPage({ data, refresh }: { data: Bootstrap; refresh: () => Promise<void> }) {
   const saved = (): SandboxForm => ({
-    mode: data.settings.sandboxMode === "e2b" ? "e2b" : "external",
+    mode: data.settings.sandboxMode === "e2b" || data.settings.sandboxMode === "cloudflare" ? data.settings.sandboxMode : "external",
     key: "",
     url: data.settings.sandboxUrl || "",
     template: data.settings.e2bTemplate || "",
+    previewDomain: data.settings.previewDomain || "",
   });
   const [base, setBase] = useState<SandboxForm>(saved);
   const [form, setForm] = useState<SandboxForm>(base);
@@ -30,7 +31,8 @@ export function SandboxPage({ data, refresh }: { data: Bootstrap; refresh: () =>
     setForm((f) => ({ ...f, [k]: v }));
     setError(null);
   };
-  const dirty = form.mode !== base.mode || form.url.trim() !== base.url || form.template.trim() !== base.template || form.key !== "";
+  const dirty =
+    form.mode !== base.mode || form.url.trim() !== base.url || form.template.trim() !== base.template || form.previewDomain.trim() !== base.previewDomain || form.key !== "";
   const canSubmit = dirty && !saving;
   const guard = useDiscardGuard({
     active: dirty,
@@ -52,7 +54,7 @@ export function SandboxPage({ data, refresh }: { data: Bootstrap; refresh: () =>
       setSaving(true);
       try {
         await patch("/settings", sandboxPayload(form));
-        const next: SandboxForm = { ...form, key: "", url: form.url.trim(), template: form.template.trim() };
+        const next: SandboxForm = { ...form, key: "", url: form.url.trim(), template: form.template.trim(), previewDomain: form.previewDomain.trim().toLowerCase() };
         setBase(next);
         setForm(next);
         await refresh().catch(() => {});

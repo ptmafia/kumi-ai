@@ -48,7 +48,8 @@ import {
   type Context as StudioContext,
 } from "../store";
 import { saveSkillFiles, skillFile } from "../skills";
-import { readSandboxPath, storeAssetBytes } from "./assets";
+import { readSandboxDirFiles, readSandboxPath, storeAssetBytes } from "./assets";
+import { publishFilesAsApp, publishSettingsFor } from "./cloudflare-publish";
 import { waitForHttp } from "./preview";
 import { ensureBuiltinSkill, isBuiltinSkill, SKILL_CREATOR_NAME } from "./builtin-skills";
 import { safeFetch, safeHeaders, readLimited } from "../network";
@@ -608,6 +609,13 @@ const previewAppParams = Type.Object({
   path: Type.Optional(Type.String({ description: "预览打开的路径，默认 /" })),
   title: Type.Optional(Type.String({ description: "预览卡片上的标题，例如项目名" })),
   wait_seconds: Type.Optional(Type.Integer({ minimum: 1, maximum: 300, description: "等服务就绪的最长秒数，默认 30" })),
+});
+
+const publishAppParams = Type.Object({
+  path: Type.String({ description: "沙箱里要发布的目录：根部有 index.html 的静态站点或构建产物（如 /home/user/projects/app/dist）" }),
+  name: Type.String({ description: "应用名（英文小写最好，会出现在访问地址里）；同名再次发布会更新同一个应用" }),
+  description: Type.Optional(Type.String({ description: "一句话说明" })),
+  spa: Type.Optional(Type.Boolean({ description: "单页应用（前端路由）：找不到的路径回退到 index.html，默认 true" })),
 });
 
 const runSkillScriptParams = Type.Object({
@@ -1731,7 +1739,7 @@ export async function compileTools(
 
   // 项目预览：Agent 在会话沙箱里起好 Web 服务后，preview_app 等端口就绪、给出 E2B 的公网预览地址，
   // 会话里出现预览卡片。只有内置 E2B 有公网端口。不执行任何命令（起服务走 bash，那里有确认），不需要审批。
-  if ((memoryCfg as AgentConfig).sandboxTools === true && sandboxSettings?.mode === "e2b") {
+  if ((memoryCfg as AgentConfig).sandboxTools === true && sandboxSettings) {
     tc.labels.set("preview_app", "预览应用");
     tc.approvalPolicy.set("preview_app", () => false);
     markIdempotent(tc, "preview_app", true);
@@ -1745,19 +1753,64 @@ export async function compileTools(
       parameters: previewAppParams,
       executionMode: "sequential",
       async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
-        if (!toolContext.env?.publicUrl)
-          return { content: [{ type: "text", text: "沙箱不可用或当前执行服务没有公网端口，无法预览。" }], details: {}, isError: true } as AgentToolResult<Record<string, never>>;
+        if (!toolContext.env?.exposePort)
+          return { content: [{ type: "text", text: "沙箱不可用，无法预览。" }], details: {}, isError: true } as AgentToolResult<Record<string, never>>;
         await check(toolContext, context);
         const ready = await waitForHttp(toolContext.env, params.port, params.wait_seconds ?? 30, context);
         if (!ready) fail(400, `沙箱里端口 ${params.port} 上没有服务在监听（等了 ${params.wait_seconds ?? 30} 秒）。请确认服务已在后台启动、绑定 0.0.0.0，必要时看日志排查。`);
-        const base = toolContext.env.publicUrl(params.port)!;
-        const url = base + String(params.path ?? "").replace(/^\/+/, "");
+        const base = await toolContext.env.exposePort(params.port, context);
+        if (!base) fail(400, "当前执行服务不支持端口预览（需要 E2B，或实现了 /env/expose 的 Cloudflare / 自建执行服务）");
+        const url = base!.replace(/\/?$/, "/") + String(params.path ?? "").replace(/^\/+/, "");
         const title = (params.title?.trim() || `端口 ${params.port}`).slice(0, 80);
         emit(toolContext.ctx, toolContext.runId, "preview_ready", { url, port: params.port, title });
         return textResult({ preview: true, url, port: params.port, title, note: "预览地址在沙箱存活期间有效（空闲一段时间后沙箱会被回收，届时需要重新启动服务）。" });
       },
     };
     tools.push(previewApp);
+  }
+
+  // 应用发布（Cloudflare Workers for Platforms）：沙箱里构建好的静态站点发布到工作空间配置的 dispatch namespace，
+  // 得到可嵌入用户自家应用的地址，并记成一条 app 资产。对外发布，每次都需要确认。
+  const publishCfg = (memoryCfg as AgentConfig).sandboxTools === true && sandboxSettings ? await publishSettingsFor(tc.ctx) : undefined;
+  if (publishCfg) {
+    tc.labels.set("publish_app", "发布应用");
+    tc.approvalPolicy.set("publish_app", () => true);
+    markIdempotent(tc, "publish_app", false);
+    const publishApp: AgentHarnessTool<StudioToolContext, typeof publishAppParams, Record<string, never>> = {
+      name: "publish_app",
+      label: "发布应用",
+      description:
+        "把沙箱里构建好的静态站点（根部有 index.html，例如 Vite / React 项目的 dist 目录）发布到 Cloudflare，得到一个公开访问、可以嵌入其他应用的地址，" +
+        "并记录到资产库。需要构建的项目先在沙箱里 npm run build。发布需要用户确认。",
+      parameters: publishAppParams,
+      executionMode: "sequential",
+      async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
+        if (!toolContext.env)
+          return { content: [{ type: "text", text: "沙箱不可用，无法读取要发布的文件。" }], details: {}, isError: true } as AgentToolResult<Record<string, never>>;
+        await check(toolContext, context);
+        requireEdit(toolContext.ctx);
+        const cfg = await publishSettingsFor(toolContext.ctx);
+        if (!cfg) fail(400, "应用发布配置已被移除");
+        const files = await readSandboxDirFiles(toolContext.env, params.path, context);
+        const app = await publishFilesAsApp(toolContext.ctx, cfg!, params.name, files, {
+          description: params.description,
+          agentId: toolContext.agentId,
+          sessionId: toolContext.sessionId,
+          spa: params.spa !== false,
+        });
+        emit(toolContext.ctx, toolContext.runId, "artifact_created", { id: app.id, name: app.name });
+        return textResult({
+          published: true,
+          created: true,
+          id: app.id,
+          name: app.name,
+          url: app.data.url,
+          files: app.data.fileCount,
+          embed: `<iframe src="${app.data.url}" style="width:100%;height:640px;border:0" loading="lazy"></iframe>`,
+        });
+      },
+    };
+    tools.push(publishApp);
   }
 
   // 沙箱产出进资产库：写好的项目、生成的 pdf / html / 图片 / 表格，用户在资产库预览和下载。

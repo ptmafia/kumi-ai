@@ -1,18 +1,54 @@
 /**
- * 项目预览窗口：嵌入沙箱里运行的 Web 应用（E2B 给端口分配的公网地址，https://<port>-<id>.e2b.app）。
+ * 预览 / 已发布应用的嵌入窗口：沙箱里运行的应用（E2B 的 https://<port>-<id>.e2b.app、Cloudflare 桥接 Worker 的预览域名）
+ * 与 Workers for Platforms 发布的应用。只嵌入可信主机（E2B + 工作空间配置的 Cloudflare 预览 / 发布域名，isPreviewUrl）。
  *
- * 主应用 index.html 的 CSP 是 frame-src https://*.e2b.app https://*.e2b.dev——只为这里放行（Chrome 对 <object>
- * 嵌入的 HTML 同样执行 frame-src，实测过）。HTML 资产的自我导航防线不受影响：AssetFrame 把资产放在自带
- * frame-src 'none' 的外壳里（tests/artifact-sandbox.test.ts 在真实 Chrome 里守着）。
- * 预览内容在 E2B 的独立域名上，与本站不同源，读不到本站的 DOM、存储与 cookie；这里只接受 E2B 的 https 地址
- * （isPreviewUrl）。用 <object> 而不是 iframe：设计规范规则 5 把 iframe 留给 AssetFrame 一处。
+ * 主应用 CSP 的 frame-src 是 https:（Chrome 对 <object> 嵌入的 HTML 同样执行 frame-src，实测过）；具体放哪些主机由这里的
+ * 名单决定。HTML 资产的自我导航防线不靠主应用的 frame-src：AssetFrame 把资产放在自带 frame-src 'none' 的外壳里
+ * （tests/artifact-sandbox.test.ts 在真实 Chrome 里守着）。预览内容在别的域名上，与本站不同源。
+ * 用 <object> 而不是 iframe：设计规范规则 5 把 iframe 留给 AssetFrame 一处。
  */
-const PREVIEW_HOST = /^[a-z0-9-]+\.e2b\.(app|dev)$/i;
+const E2B_HOST = /^[a-z0-9-]+\.e2b\.(app|dev)$/i;
+/** 工作空间配置里的可信预览 / 发布主机（App 加载 bootstrap 后 setPreviewHosts）；本域与其子域都放行 */
+let extraHosts: string[] = [];
+export function setPreviewHosts(hosts: string[]) {
+  extraHosts = hosts.map((h) => h.toLowerCase()).filter(Boolean);
+}
+
+/** 从 bootstrap 设置推出可信主机：Cloudflare 预览域名、桥接 Worker 主机（路径形式预览）、发布地址模板的主机部分。 */
+export function previewHostsFrom(settings: {
+  sandboxMode?: string;
+  sandboxUrl?: string;
+  previewDomain?: string;
+  publish?: { configured?: boolean; urlTemplate?: string };
+}): string[] {
+  const out = new Set<string>();
+  if (settings.sandboxMode === "cloudflare") {
+    if (settings.previewDomain) out.add(settings.previewDomain.toLowerCase());
+    try {
+      if (settings.sandboxUrl) out.add(new URL(settings.sandboxUrl).hostname.toLowerCase());
+    } catch {
+      /* 地址不合法就不加 */
+    }
+  }
+  const t = settings.publish?.configured ? settings.publish.urlTemplate : undefined;
+  if (t) {
+    try {
+      const host = new URL(t.replaceAll("{name}", "x")).hostname.toLowerCase();
+      // 子域名形式 {name}.apps.example.com → 放行 apps.example.com 的子域；路径形式 → 放行分发 Worker 的主机
+      out.add(new URL(t.replace("{name}", "placeholder")).hostname.startsWith("placeholder.") ? host.slice(2) : host);
+    } catch {
+      /* 模板不合法就不加 */
+    }
+  }
+  return [...out];
+}
 
 export function isPreviewUrl(url: string): boolean {
   try {
     const u = new URL(url);
-    return u.protocol === "https:" && PREVIEW_HOST.test(u.hostname) && !u.username && !u.password;
+    if (u.protocol !== "https:" || u.username || u.password) return false;
+    const h = u.hostname.toLowerCase();
+    return E2B_HOST.test(h) || extraHosts.some((x) => h === x || h.endsWith("." + x));
   } catch {
     return false;
   }

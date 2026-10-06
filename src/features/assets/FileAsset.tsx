@@ -1,8 +1,8 @@
-import { FileArchive, FileText } from "lucide-react";
+import { FileArchive, FileText, Globe } from "lucide-react";
 import { formatBytes } from "../../../shared/attachments";
 import { PreviewFrame } from "@/components/PreviewFrame";
 import { Button } from "@/components/ui/button";
-import { ASSET_KIND_LABEL, assetExtLabel, assetKind, type Asset, type AssetKind } from "./model";
+import { ASSET_KIND_LABEL, assetExtLabel, assetKind, embedCodeOf, type Asset, type AssetKind } from "./model";
 
 /**
  * 文件资产（沙箱产出的 pdf / 图片 / 代码 / 项目 zip）在资产库里的展示。
@@ -138,6 +138,61 @@ export function ProjectPreviewPanel({ state, canStart, onStart }: { state: Proje
           )}
         </>
       )}
+    </div>
+  );
+}
+
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+};
+
+/** 已发布应用的缩略卡：访问主机 + 状态 */
+export function AppAssetThumb({ asset }: { asset: Asset }) {
+  const down = !!asset.data.unpublishedAt;
+  return (
+    <div className="relative flex aspect-[16/10] flex-col items-center justify-center gap-1.5 border-b border-divider bg-surface-2 px-3">
+      <Globe aria-hidden className="size-8 text-ink-3" />
+      <span className="max-w-full truncate font-mono text-caption text-ink-2">{hostOf(asset.data.url ?? "")}</span>
+      <span className={down ? "text-caption text-err-fg" : "text-caption text-ink-4"}>{down ? "已下线" : `已发布 · ${asset.data.fileCount ?? 0} 个文件`}</span>
+    </div>
+  );
+}
+
+/** 已发布应用的详情：内嵌预览、地址、嵌入代码、下线 / 重新发布（纯展示，动作由页面传入） */
+export function AppAssetPanel({ asset, canEdit, onUnpublish, onRepublish }: { asset: Asset; canEdit: boolean; onUnpublish: () => void; onRepublish: () => void }) {
+  const url = asset.data.url ?? "";
+  const down = !!asset.data.unpublishedAt;
+  return (
+    <div className="flex size-full flex-col">
+      <div className="flex flex-col gap-2 border-b border-divider px-4 py-3">
+        <div className="flex items-center gap-2 text-caption">
+          <span className={down ? "text-err-fg" : "text-ink-3"}>{down ? "已下线（访问返回 410）" : "已发布"}</span>
+          <a href={url} target="_blank" rel="noopener noreferrer" className="min-w-0 truncate font-mono text-ink-2">
+            {url}
+          </a>
+          <span className="ml-auto" />
+          {canEdit &&
+            (down ? (
+              <Button variant="secondary" size="sm" onClick={onRepublish}>
+                重新发布
+              </Button>
+            ) : (
+              <Button variant="ghost" size="sm" onClick={onUnpublish}>
+                下线
+              </Button>
+            ))}
+        </div>
+        <label className="flex flex-col gap-1 text-caption text-ink-3">
+          嵌入代码（贴进你的应用即可）
+          <textarea readOnly rows={2} value={embedCodeOf(url)} className="resize-none rounded-md border border-border-soft bg-surface-2 p-2 font-mono text-caption text-ink-2" />
+        </label>
+        <p className="m-0 text-caption text-ink-4">更新与下线在 Cloudflare 边缘生效约需 1–2 分钟；首次发布几秒内可访问。</p>
+      </div>
+      <div className="min-h-0 flex-1">{down ? <p className="m-0 p-6 text-ui text-ink-3">应用已下线，重新发布后恢复访问。</p> : <PreviewFrame url={url} title={asset.name} />}</div>
     </div>
   );
 }

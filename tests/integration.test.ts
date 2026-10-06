@@ -2019,3 +2019,48 @@ test("资产文件 API：GET /assets/:id/file 下载 file 资产（attachment + 
   const html = (await request("/resources", "POST", { kind: "artifact", name: "页", data: { format: "html", content: "<p>x</p>" } }, accountA, workspaceA)).result;
   assert.equal((await fetch(`${base}/api/assets/${html.id}/file`, { headers: { cookie: accountA.cookie, "x-workspace-id": workspaceA } })).status, 404);
 });
+
+test("执行服务设置：sandboxMode=cloudflare 需要 Worker 地址，可带预览域名；bootstrap 带回 mode / previewDomain，不回传 token", async () => {
+  const bad = await request("/settings", "PATCH", { sandboxMode: "cloudflare", sandboxUrl: "" }, accountA, workspaceA);
+  assert.equal(bad.status, 400);
+  const ok = await request("/settings", "PATCH", { sandboxMode: "cloudflare", sandboxUrl: "https://example.com/", previewDomain: "preview.example.com", sandboxKey: "cf-secret" }, accountA, workspaceA);
+  assert.equal(ok.status, 200, JSON.stringify(ok.result));
+  assert.equal(ok.result.sandboxMode, "cloudflare");
+  assert.equal(ok.result.sandboxUrl, "https://example.com/");
+  assert.equal(ok.result.previewDomain, "preview.example.com");
+  assert.equal(ok.result.hasSandboxKey, true);
+  assert.ok(!JSON.stringify(ok.result).includes("cf-secret"));
+  const badDomain = await request("/settings", "PATCH", { sandboxMode: "cloudflare", sandboxUrl: "https://example.com/", previewDomain: "https://x.com/path" }, accountA, workspaceA);
+  assert.equal(badDomain.status, 400);
+  await request("/settings", "PATCH", { sandboxMode: "external", sandboxUrl: "" }, accountA, workspaceA);
+});
+
+test("应用发布 API：PATCH /settings/publish 存配置（令牌只写不回传）；POST /assets/:id/publish 发布；删除 app 资产时先下线（墓碑）", async () => {
+  const { startFakeCloudflare } = await import("./helpers/fake-cloudflare");
+  const fake = await startFakeCloudflare({ token: "cf-int-token", accountId: "0123456789abcdef0123456789abcdef", namespace: "ns-int" });
+  process.env.CF_API_BASE = fake.base;
+  try {
+    const bad = await request("/settings/publish", "PATCH", { accountId: "0123456789abcdef0123456789abcdef", namespace: "ns-int", urlTemplate: "https://apps.example.com/", apiToken: "x" }, accountA, workspaceA);
+    assert.equal(bad.status, 400, "地址模板必须含 {name}");
+    const saved = await request("/settings/publish", "PATCH", { accountId: "0123456789abcdef0123456789abcdef", namespace: "ns-int", urlTemplate: "https://{name}.apps.example.com/", apiToken: "cf-int-token" }, accountA, workspaceA);
+    assert.equal(saved.status, 200, JSON.stringify(saved.result));
+    assert.deepEqual(saved.result.publish, { configured: true, provider: "cloudflare-wfp", accountId: "0123456789abcdef0123456789abcdef", namespace: "ns-int", urlTemplate: "https://{name}.apps.example.com/", hasToken: true });
+    assert.ok(!JSON.stringify(saved.result).includes("cf-int-token"));
+    const boot = await request("/bootstrap", "GET", undefined, accountA, workspaceA);
+    assert.equal(boot.result.settings.publish.configured, true);
+    const html = (await request("/resources", "POST", { kind: "artifact", name: "嵌入页", data: { format: "html", content: "<h1>嵌入</h1>" } }, accountA, workspaceA)).result;
+    const pub = await request(`/assets/${html.id}/publish`, "POST", { name: "embed-page" }, accountA, workspaceA);
+    assert.equal(pub.status, 200, JSON.stringify(pub.result));
+    assert.equal(pub.result.data.format, "app");
+    const script = pub.result.data.scriptName;
+    assert.equal(fake.fetchApp(script, "/")!.status, 200);
+    const del = await request(`/resources/${pub.result.id}`, "DELETE", undefined, accountA, workspaceA);
+    assert.equal(del.status, 200);
+    assert.equal(fake.fetchApp(script, "/")!.status, 410, "删除应用资产时先把线上应用下线");
+    await request("/settings/publish", "PATCH", { accountId: "", namespace: "", urlTemplate: "", apiToken: "" }, accountA, workspaceA);
+    assert.equal((await request("/bootstrap", "GET", undefined, accountA, workspaceA)).result.settings.publish.configured, false);
+  } finally {
+    delete process.env.CF_API_BASE;
+    await fake.close();
+  }
+});

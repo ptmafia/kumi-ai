@@ -270,3 +270,15 @@ test("E2B 模式：没填 API Key 时视为未配置执行服务（不编译沙�
   const names = (await compileTools(tcFor(sandboxAgent.id))).map((t) => t.name);
   assert.ok(!names.includes("bash") && !names.includes("run_skill_script"));
 });
+
+test("Cloudflare 模式：配置解析成 /env 协议的执行服务（provider=cloudflare，带预览域名）；没填 Worker 地址视为未配置", async () => {
+  const { parseSandboxSettings } = await import("../server/studio/sandbox");
+  assert.deepEqual(parseSandboxSettings(JSON.stringify({ sandboxMode: "cloudflare", sandboxUrl: "https://sbx.example.workers.dev/", previewDomain: "preview.example.com" }), "cf-token"), {
+    mode: "external",
+    provider: "cloudflare",
+    url: "https://sbx.example.workers.dev/",
+    token: "cf-token",
+    previewDomain: "preview.example.com",
+  });
+  assert.equal(parseSandboxSettings(JSON.stringify({ sandboxMode: "cloudflare", sandboxUrl: "" }), "t"), undefined);
+});

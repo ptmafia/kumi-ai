@@ -298,6 +298,13 @@ export function createLocalExecutor(o) {
           const r = await env.fs(body);
           return send(res, 200, body.op === "readBinary" ? binaryJson(r) : resultJson(r));
         }
+        case "/env/expose": {
+          // 端口预览地址：本地开发实现就是本机端口（沙箱里的服务直接跑在宿主机上）
+          envOf(body);
+          const port = Number(body.port);
+          if (!Number.isInteger(port) || port < 1024 || port > 65535) throw badRequest("port 需为 1024–65535 的整数");
+          return send(res, 200, { url: `http://127.0.0.1:${port}/` });
+        }
         case "/env/exec": {
           const env = envOf(body);
           return send(res, 200, resultJson(await env.exec({ ...body, maxOutputBytes: body.maxOutputBytes ?? maxOutputBytes })));

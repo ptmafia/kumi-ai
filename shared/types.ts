@@ -85,7 +85,7 @@ export type SkillConfig = {
  */
 export type ArtifactConfig = {
   /** html：正文在 content；file：任意文件，正文存在服务端，按 /assets/:id/file 下载 */
-  format: "html" | "file";
+  format: "html" | "file" | "app";
   /** html 资产的页面正文；file 资产为空串 */
   content: string;
   fileName?: string;
@@ -94,6 +94,15 @@ export type ArtifactConfig = {
   sha?: string;
   /** 项目 zip 的文件清单 */
   entries?: { path: string; size: number }[];
+  /** app：已发布应用的访问地址、Workers for Platforms 脚本名与发布信息 */
+  url?: string;
+  scriptName?: string;
+  provider?: "cloudflare-wfp";
+  namespace?: string;
+  fileCount?: number;
+  publishedAt?: number;
+  sourceAssetId?: string;
+  unpublishedAt?: number;
   description: string;
   /** 产出它的 Agent；手工创建或来源已删除时为空 */
   agentId: string;
@@ -162,10 +171,14 @@ export type Bootstrap = {
   runs: Run[];
   settings: {
     /** 执行服务模式：external = 自建执行服务（URL + Token）；e2b = 内置 E2B（API Key + 模板） */
-    sandboxMode: "external" | "e2b";
+    sandboxMode: "external" | "e2b" | "cloudflare";
+    /** Cloudflare 模式：桥接 Worker 暴露端口用的域名（预览窗口放行） */
+    previewDomain?: string;
     sandboxUrl: string;
     e2bTemplate: string;
     hasSandboxKey: boolean;
+    /** 应用发布（Cloudflare Workers for Platforms）：令牌只写不读 */
+    publish?: { configured: boolean; provider: "cloudflare-wfp"; accountId: string; namespace: string; urlTemplate: string; hasToken: boolean };
     allowPrivateIntegrations: boolean;
   };
 };

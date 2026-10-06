@@ -442,3 +442,9 @@ test("buildTurns：preview_app 成功后解析出预览地址与标题（会话�
   const step = (turns[0].items[0] as any).steps[0];
   assert.deepEqual(step.preview, { url: "https://8000-x.e2b.app/", title: "待办应用" });
 });
+
+test("buildTurns：publish_app 成功后解析出应用资产 id（会话里挂已发布应用卡）", () => {
+  const messages = [user("发布", 1), call("c1", "publish_app", { path: "/x/dist", name: "shop" }, 2), result("c1", "publish_app", '{"published":true,"created":true,"id":"artifact_app1","url":"https://a-1-shop.apps.acme.com/"}', 3)];
+  const turns = buildTurns({ ...empty, messages });
+  assert.equal((turns[0].items[0] as any).steps[0].artifactId, "artifact_app1");
+});

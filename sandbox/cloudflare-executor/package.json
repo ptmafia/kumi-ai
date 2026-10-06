@@ -1,0 +1,16 @@
+{
+  "name": "pi-studio-cloudflare-executor",
+  "private": true,
+  "type": "module",
+  "description": "Pi Studio 执行服务的 Cloudflare Sandbox 实现（独立 Worker，独立依赖）",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev"
+  },
+  "dependencies": {
+    "@cloudflare/sandbox": "1.0.0"
+  },
+  "devDependencies": {
+    "wrangler": "^4.40.0"
+  }
+}

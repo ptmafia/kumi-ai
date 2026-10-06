@@ -119,6 +119,10 @@ export class E2bExecutionEnv implements ExecutionEnv {
   publicUrl(port: number): string | undefined {
     return this.backend.publicUrl?.(this.sandbox, port);
   }
+  /** 与 SandboxExecutionEnv.exposePort 同一接口：端口的公网预览地址 */
+  async exposePort(port: number, _context?: Context): Promise<string | undefined> {
+    return this.publicUrl(port);
+  }
   /** 有人在看预览：续期沙箱、刷新空闲时间 */
   async keepAlive(ms: number): Promise<void> {
     this.touch();

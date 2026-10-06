@@ -6,7 +6,8 @@ export const SETTINGS_LABEL: Record<SettingsTab, string> = {
   models: "模型连接",
   members: "成员",
   "api-keys": "API Key",
-  sandbox: "脚本执行",
+  sandbox: "执行服务（沙箱）",
+  publish: "应用发布",
   audit: "操作审计",
   data: "数据与存储",
 };

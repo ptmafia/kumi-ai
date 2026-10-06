@@ -1,0 +1,295 @@
+// 应用发布：Cloudflare Workers for Platforms（WfP）。
+//
+// 把静态站点（构建好的 index.html + 资源）作为一个"只有静态资源的 Worker"上传到工作空间配置的 dispatch namespace，
+// 由用户自己的 dispatch Worker（示例：sandbox/cloudflare-dispatch）按子域名或路径转发，得到一个可以直接嵌入
+// 用户自家应用的地址。流程按 Cloudflare 的静态资源直传 API：
+//   1. POST .../dispatch/namespaces/:ns/scripts/:script/assets-upload-session  {manifest: {"/path": {hash, size}}}
+//   2. POST .../workers/assets/upload?base64=true（Bearer 上传 JWT；multipart，字段名 = hash，值 = base64 内容）
+//   3. PUT  .../dispatch/namespaces/:ns/scripts/:script（multipart：metadata + worker.js；metadata.assets.jwt = 完成令牌）
+// 已上传过的文件 Cloudflare 不再要求上传（只返回缺的 bucket），重复发布只传变化的部分。
+//
+// Cloudflare API 地址是固定的官方域名（CF_API_BASE 只给测试用），不是租户可配置的 URL，所以直接用 fetch
+// （safeFetch 的 2 MB 请求体上限也不适合上传静态资源）。脚本名按工作空间隔离（publishScriptName）。
+import { createHash } from "node:crypto";
+import { unzipSync } from "fflate";
+import { repo } from "../db/data-source.ts";
+import { Workspaces } from "../db/entities.ts";
+import { addResource, decrypt, fail, resource, resources, sha, updateResource, type Context } from "../store";
+import { readAssetFile, mimeOfFile, PROJECT_SKIP_DIRS } from "./assets";
+import type { ArtifactConfig, Resource } from "../../shared/types";
+
+export type PublishConfig = { accountId: string; namespace: string; apiToken: string; urlTemplate: string };
+export type StoredPublishSettings = { provider?: "cloudflare-wfp"; accountId?: string; namespace?: string; urlTemplate?: string; tokenEnc?: string | null };
+
+const apiBase = () => (process.env.CF_API_BASE || "https://api.cloudflare.com/client/v4").replace(/\/+$/, "");
+export const COMPATIBILITY_DATE = "2025-09-01";
+const PUBLISH_MAX_FILES = 2000;
+const PUBLISH_MAX_BYTES = 100 * 1024 * 1024;
+
+/** 工作空间的发布配置；没配全返回 undefined。 */
+export async function publishSettingsFor(ctx: Context): Promise<PublishConfig | undefined> {
+  const row = (await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, settings: true } })) as { settings: string } | null;
+  let p: StoredPublishSettings = {};
+  try {
+    p = (JSON.parse(row?.settings || "{}").publish ?? {}) as StoredPublishSettings;
+  } catch {
+    p = {};
+  }
+  const apiToken = decrypt(p.tokenEnc ?? null);
+  if (p.provider !== "cloudflare-wfp" || !p.accountId || !p.namespace || !p.urlTemplate || !apiToken) return undefined;
+  return { accountId: p.accountId, namespace: p.namespace, apiToken, urlTemplate: p.urlTemplate };
+}
+
+/** Cloudflare 静态资源直传的文件 hash：sha256(base64 内容 + 扩展名) 前 32 位（官方文档示例的算法）。 */
+export function assetHashOf(path: string, bytes: Uint8Array): string {
+  const name = path.split("/").pop() ?? "";
+  const dot = name.lastIndexOf(".");
+  const ext = dot > 0 ? name.slice(dot + 1) : "";
+  return createHash("sha256").update(Buffer.from(bytes).toString("base64") + ext).digest("hex").slice(0, 32);
+}
+
+/** 脚本名：a-<工作空间短哈希>-<应用名>，只含小写字母数字连字符，≤ 63。不同工作空间同名应用互不覆盖。 */
+export function publishScriptName(workspaceId: string, name: string): string {
+  const slug =
+    String(name)
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 40) || "app";
+  return `a-${sha(workspaceId).slice(0, 8)}-${slug}`.replace(/-+$/g, "");
+}
+
+export const publishedUrl = (cfg: Pick<PublishConfig, "urlTemplate">, scriptName: string) => cfg.urlTemplate.replaceAll("{name}", scriptName);
+
+type Part = { name: string; filename?: string; type: string; data: Buffer | string };
+function multipart(parts: Part[]): { body: Buffer; contentType: string } {
+  const boundary = "----pistudio" + createHash("sha1").update(String(Math.random())).digest("hex").slice(0, 24);
+  const chunks: Buffer[] = [];
+  for (const p of parts) {
+    chunks.push(
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="${p.name}"${p.filename ? `; filename="${p.filename}"` : ""}\r\nContent-Type: ${p.type}\r\n\r\n`,
+      ),
+    );
+    chunks.push(Buffer.isBuffer(p.data) ? p.data : Buffer.from(p.data));
+    chunks.push(Buffer.from("\r\n"));
+  }
+  chunks.push(Buffer.from(`--${boundary}--\r\n`));
+  return { body: Buffer.concat(chunks), contentType: `multipart/form-data; boundary=${boundary}` };
+}
+
+async function cfCall<T>(path: string, init: { method: string; token: string; body?: Buffer | string; contentType?: string }): Promise<T> {
+  let r: Response;
+  try {
+    r = await fetch(apiBase() + path, {
+      method: init.method,
+      headers: { Authorization: `Bearer ${init.token}`, ...(init.contentType ? { "Content-Type": init.contentType } : {}) },
+      ...(init.body !== undefined ? { body: init.body as BodyInit } : {}),
+      signal: AbortSignal.timeout(120_000),
+    });
+  } catch (e) {
+    throw Object.assign(new Error(`连接 Cloudflare API 失败：${(e as Error).message}`), { status: 502 });
+  }
+  const json = (await r.json().catch(() => ({}))) as { success?: boolean; result?: T; errors?: { code: number; message: string }[] };
+  if (!r.ok || json.success === false) {
+    const msg = (json.errors ?? []).map((e) => `${e.code} ${e.message}`).join("；") || `HTTP ${r.status}`;
+    throw Object.assign(new Error(`Cloudflare API 调用失败（${init.method} ${path.replace(/\/accounts\/[^/]+/, "/accounts/…")}）：${msg}`), {
+      status: r.status === 401 || r.status === 403 ? 400 : 502,
+      cfStatus: r.status,
+    });
+  }
+  return json.result as T;
+}
+
+/** 把一组静态文件（路径以 / 开头）发布成 dispatch namespace 里的一个 Worker。 */
+export async function publishStaticSite(
+  cfg: PublishConfig,
+  scriptName: string,
+  files: Record<string, Uint8Array>,
+  o: { spa?: boolean },
+): Promise<{ url: string; scriptName: string; fileCount: number }> {
+  const paths = Object.keys(files);
+  if (!paths.includes("/index.html")) fail(400, "要发布的目录根部需要有 index.html（静态站点或构建产物）");
+  if (paths.length > PUBLISH_MAX_FILES) fail(400, `文件超过 ${PUBLISH_MAX_FILES} 个`);
+  const total = paths.reduce((n, p) => n + files[p].byteLength, 0);
+  if (total > PUBLISH_MAX_BYTES) fail(400, `文件合计超过 ${PUBLISH_MAX_BYTES / 1024 / 1024} MB`);
+  const scriptPath = `/accounts/${cfg.accountId}/workers/dispatch/namespaces/${encodeURIComponent(cfg.namespace)}/scripts/${scriptName}`;
+  const manifest: Record<string, { hash: string; size: number }> = {};
+  const byHash = new Map<string, { path: string; bytes: Uint8Array }>();
+  for (const p of paths) {
+    const hash = assetHashOf(p, files[p]);
+    manifest[p] = { hash, size: files[p].byteLength };
+    byHash.set(hash, { path: p, bytes: files[p] });
+  }
+  const session = await cfCall<{ jwt: string; buckets?: string[][] }>(`${scriptPath}/assets-upload-session`, {
+    method: "POST",
+    token: cfg.apiToken,
+    body: JSON.stringify({ manifest }),
+    contentType: "application/json",
+  });
+  let completion = session.jwt;
+  for (const bucket of session.buckets ?? []) {
+    const { body, contentType } = multipart(
+      bucket.map((hash) => {
+        const f = byHash.get(hash);
+        if (!f) throw new Error(`Cloudflare 要求上传未知的文件 ${hash}`);
+        return { name: hash, filename: hash, type: mimeOfFile(f.path), data: Buffer.from(f.bytes).toString("base64") };
+      }),
+    );
+    const up = await cfCall<{ jwt?: string }>(`/accounts/${cfg.accountId}/workers/assets/upload?base64=true`, {
+      method: "POST",
+      token: session.jwt,
+      body,
+      contentType,
+    });
+    if (up?.jwt) completion = up.jwt;
+  }
+  const metadata = {
+    main_module: "worker.js",
+    compatibility_date: COMPATIBILITY_DATE,
+    bindings: [{ type: "assets", name: "ASSETS" }],
+    assets: {
+      jwt: completion,
+      config: { html_handling: "auto-trailing-slash", not_found_handling: o.spa ? "single-page-application" : "404-page" },
+    },
+    tags: ["pi-agent-studio"],
+  };
+  const worker = "export default { async fetch(request, env) { return env.ASSETS.fetch(request); } };\n";
+  const { body, contentType } = multipart([
+    { name: "metadata", type: "application/json", data: JSON.stringify(metadata) },
+    { name: "worker.js", filename: "worker.js", type: "application/javascript+module", data: worker },
+  ]);
+  await cfCall(scriptPath, { method: "PUT", token: cfg.apiToken, body, contentType });
+  return { url: publishedUrl(cfg, scriptName), scriptName, fileCount: paths.length };
+}
+
+/**
+ * 下线：把脚本覆盖成"墓碑"版本（不带静态资源，所有请求 410）。不直接删除——实测删除脚本后，旧内容会从
+ * Cloudflare 边缘缓存继续返回 5 分钟以上；墓碑版本约 1–2 分钟在全部路径上生效。再次发布同名应用即恢复。
+ */
+export async function unpublishScript(cfg: PublishConfig, scriptName: string): Promise<void> {
+  const worker =
+    "export default { async fetch() { return new Response('应用已下线', { status: 410, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } }); } };\n";
+  const metadata = { main_module: "worker.js", compatibility_date: COMPATIBILITY_DATE, tags: ["pi-agent-studio", "unpublished"] };
+  const { body, contentType } = multipart([
+    { name: "metadata", type: "application/json", data: JSON.stringify(metadata) },
+    { name: "worker.js", filename: "worker.js", type: "application/javascript+module", data: worker },
+  ]);
+  await cfCall(`/accounts/${cfg.accountId}/workers/dispatch/namespaces/${encodeURIComponent(cfg.namespace)}/scripts/${scriptName}`, {
+    method: "PUT",
+    token: cfg.apiToken,
+    body,
+    contentType,
+  });
+}
+
+/** 资产里的已发布应用下线：写墓碑并在资产上记 unpublishedAt。 */
+export async function unpublishApp(ctx: Context, assetId: string): Promise<void> {
+  const a = (await resource(ctx, assetId, "artifact")) as Resource<AppAssetData>;
+  if (a.data.format !== "app") fail(400, "这不是已发布的应用");
+  const cfg = await publishSettingsFor(ctx);
+  if (!cfg) fail(400, "应用发布配置已被移除，无法下线；请先恢复配置");
+  await unpublishScript(cfg!, a.data.scriptName);
+  await updateResource(ctx, a.id, a.name, { ...a.data, unpublishedAt: Date.now() });
+}
+
+/** 彻底删除脚本（初始化脚本的 --teardown 与测试用；业务上的下线用 unpublishScript）。已经不存在时不报错。 */
+export async function deletePublishedScript(cfg: PublishConfig, scriptName: string): Promise<void> {
+  try {
+    await cfCall(`/accounts/${cfg.accountId}/workers/dispatch/namespaces/${encodeURIComponent(cfg.namespace)}/scripts/${scriptName}?force=true`, {
+      method: "DELETE",
+      token: cfg.apiToken,
+    });
+  } catch (e) {
+    if ((e as { cfStatus?: number }).cfStatus === 404) return;
+    throw e;
+  }
+}
+
+/** 从一组项目文件（项目根的相对路径）里挑出可直接发布的静态目录：dist / build / out / 根目录里有 index.html 的那个。 */
+export function staticRootOf(files: Record<string, Uint8Array>): Record<string, Uint8Array> | undefined {
+  for (const dir of ["dist", "build", "out", ""]) {
+    const prefix = dir ? `${dir}/` : "";
+    if (!files[`${prefix}index.html`]) continue;
+    const out: Record<string, Uint8Array> = {};
+    for (const [p, b] of Object.entries(files)) {
+      if (!p.startsWith(prefix)) continue;
+      const rel = p.slice(prefix.length);
+      if (rel.split("/").some((seg) => PROJECT_SKIP_DIRS.has(seg) || seg.startsWith("."))) continue;
+      out[`/${rel}`] = b;
+    }
+    return out;
+  }
+  return undefined;
+}
+
+export type AppAssetData = {
+  format: "app";
+  content: "";
+  url: string;
+  scriptName: string;
+  provider: "cloudflare-wfp";
+  namespace: string;
+  fileCount: number;
+  publishedAt: number;
+  sourceAssetId?: string;
+  /** 已下线（墓碑）的时间；再次发布时清除 */
+  unpublishedAt?: number;
+  description: string;
+  agentId: string;
+  sessionId: string;
+};
+
+/** 发布并记成一条 app 资产（同一个脚本名再次发布更新同一条，留版本）。 */
+export async function publishFilesAsApp(
+  ctx: Context,
+  cfg: PublishConfig,
+  name: string,
+  files: Record<string, Uint8Array>,
+  meta: { description?: string; agentId?: string; sessionId?: string; sourceAssetId?: string; spa?: boolean },
+): Promise<Resource<AppAssetData>> {
+  const scriptName = publishScriptName(ctx.workspaceId, name);
+  const r = await publishStaticSite(cfg, scriptName, files, { spa: meta.spa ?? true });
+  const data: AppAssetData = {
+    format: "app",
+    content: "",
+    url: r.url,
+    scriptName,
+    provider: "cloudflare-wfp",
+    namespace: cfg.namespace,
+    fileCount: r.fileCount,
+    publishedAt: Date.now(),
+    ...(meta.sourceAssetId ? { sourceAssetId: meta.sourceAssetId } : {}),
+    description: (meta.description ?? "").slice(0, 500),
+    agentId: meta.agentId ?? "",
+    sessionId: meta.sessionId ?? "",
+  };
+  const existing = (await resources(ctx, "artifact")).find((a) => (a.data as AppAssetData).format === "app" && (a.data as AppAssetData).scriptName === scriptName);
+  const title = name.trim().slice(0, 120) || scriptName;
+  return (existing ? await updateResource(ctx, existing.id, title, data) : await addResource(ctx, "artifact", title, data)) as Resource<AppAssetData>;
+}
+
+/** 资产库里的「发布」：HTML 资产直接发布；项目 zip 取其中可直接发布的静态目录。 */
+export async function publishAsset(ctx: Context, assetId: string, o: { name?: string }): Promise<Resource<AppAssetData>> {
+  const cfg = await publishSettingsFor(ctx);
+  if (!cfg) fail(400, "还没有配置应用发布：在「设置 → 应用发布」里填写 Cloudflare 账号、命名空间、令牌与访问地址");
+  const a = (await resource(ctx, assetId, "artifact")) as Resource<ArtifactConfig>;
+  const name = o.name?.trim() || a.name.replace(/\.zip$/i, "");
+  let files: Record<string, Uint8Array>;
+  if (a.data.format === "html") files = { "/index.html": Buffer.from(a.data.content, "utf8") };
+  else if (a.data.format === "file" && a.data.mimeType === "application/zip") {
+    const unzipped = unzipSync(new Uint8Array((await readAssetFile(ctx, assetId)).bytes));
+    // save_asset 打的包有一个顶层目录（<项目名>/...）
+    const tops = new Set(Object.keys(unzipped).map((p) => p.split("/")[0]));
+    const rel: Record<string, Uint8Array> = {};
+    for (const [p, b] of Object.entries(unzipped)) {
+      if (p.endsWith("/")) continue;
+      rel[tops.size === 1 ? p.slice(p.indexOf("/") + 1) : p] = b;
+    }
+    const root = staticRootOf(rel);
+    if (!root)
+      fail(400, "这个项目里没有可直接发布的 index.html（dist / build / out / 根目录）。需要先构建：让 Agent 在沙箱里构建后用 publish_app 发布，或保存构建产物后再发布");
+    files = root!;
+  } else fail(400, "只有 HTML 资产和项目包（zip）可以发布");
+  return publishFilesAsApp(ctx, cfg!, name, files!, { description: a.data.description, agentId: a.data.agentId, sessionId: a.data.sessionId, sourceAssetId: a.id });
+}

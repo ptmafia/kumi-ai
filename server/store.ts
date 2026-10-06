@@ -121,11 +121,23 @@ export function requireAgentScope(ctx: Context, agentId: string) {
   )
     fail(403, "此 API Key 无权访问该 Agent");
 }
-export async function resource(ctx: Context, rid: string, kind?: Kind): Promise<Resource> {
+/**
+ * 应用（artifact / format:"app"）有所有者：只对作者与已分享到空间时可见（spec 2026-10-06 §2.1）。
+ * 其他资源在空间内都可见。
+ */
+export function isAppVisible(ctx: Pick<Context, "userId">, r: Pick<Resource, "kind" | "data">): boolean {
+  const d = r.data as { format?: string; ownerId?: string; visibility?: string } | undefined;
+  if (r.kind !== "artifact" || d?.format !== "app") return true;
+  return d.ownerId === ctx.userId || d.visibility === "workspace";
+}
+/** includeHidden：应用模块自己判断可用性时用（例如告诉安装者「已不再分享」而不是 404）。 */
+export async function resource(ctx: Context, rid: string, kind?: Kind, o: { includeHidden?: boolean } = {}): Promise<Resource> {
   const row = await repo(Resources).findOneBy({ id: rid, workspaceId: ctx.workspaceId });
   if (!row || (kind && row.kind !== kind))
     fail(404, "找不到资源或资源不属于当前工作空间");
-  return unpack(row);
+  const r = unpack(row);
+  if (!o.includeHidden && !isAppVisible(ctx, r)) fail(404, "找不到资源或资源不属于当前工作空间");
+  return r;
 }
 export function unpack(row: any): Resource {
   // bigint 列（createdAt/updatedAt 等）已经在 entities.ts 的 bigintToNumber
@@ -137,12 +149,13 @@ export function unpack(row: any): Resource {
     secret: undefined,
   };
 }
-export async function resources(ctx: Context, kind?: Kind): Promise<Resource[]> {
+export async function resources(ctx: Context, kind?: Kind, o: { includeHidden?: boolean } = {}): Promise<Resource[]> {
   const rows = await repo(Resources).find({
     where: kind ? { workspaceId: ctx.workspaceId, kind } : { workspaceId: ctx.workspaceId },
     order: { updatedAt: "DESC" },
   });
-  return rows.map(unpack);
+  const all = rows.map(unpack);
+  return o.includeHidden ? all : all.filter((r) => isAppVisible(ctx, r));
 }
 export async function resourceSecret(ctx: Context, rid: string): Promise<string> {
   const row = await repo(Resources).findOneBy({ id: rid, workspaceId: ctx.workspaceId });
@@ -395,6 +408,11 @@ export const artifactSchema = z.discriminatedUnion("format", [
     publishedAt: z.number().int(),
     sourceAssetId: z.string().max(100).optional(),
     unpublishedAt: z.number().int().optional(),
+    /** 应用即扩展（spec 2026-10-06 §2.1）：manifest 由 server/studio/apps/manifest.ts 在发布时校验 */
+    manifest: z.record(z.string(), z.unknown()),
+    ownerId: z.string().min(1).max(100),
+    visibility: z.enum(["private", "workspace"]),
+    version: z.number().int().min(1),
     ...artifactBase,
   }),
 ]);

@@ -17,6 +17,7 @@ import { Workspaces } from "../db/entities.ts";
 import { addResource, fail, resource, resources, sha, updateResource, type Context } from "../store";
 import { readAssetFile, mimeOfFile, PROJECT_SKIP_DIRS } from "./assets";
 import { platformPublishConfig } from "./cloudflare-platform";
+import { defaultManifest, type AppManifest } from "./apps/manifest";
 import type { ArtifactConfig, Resource } from "../../shared/types";
 
 export type PublishConfig = { accountId: string; namespace: string; apiToken: string; urlTemplate: string };
@@ -247,21 +248,35 @@ export type AppAssetData = {
   sourceAssetId?: string;
   /** 已下线（墓碑）的时间；再次发布时清除 */
   unpublishedAt?: number;
+  /** 应用即扩展（spec 2026-10-06 §2.1）：manifest、作者、可见性、版本 */
+  manifest: AppManifest;
+  ownerId: string;
+  visibility: "private" | "workspace";
+  version: number;
   description: string;
   agentId: string;
   sessionId: string;
 };
 
-/** 发布并记成一条 app 资产（同一个脚本名再次发布更新同一条，留版本）。 */
+/**
+ * 发布并记成一条 app 资产（同一个脚本名再次发布更新同一条，留版本）。
+ * 脚本名按「空间 + 应用名」生成：同空间别人已经用了这个名字时，在上传之前就拒绝（否则别人的线上应用已被覆盖）。
+ * 新发布的应用私有（作者可见），更新时保留分享状态，版本 +1。
+ */
 export async function publishFilesAsApp(
   ctx: Context,
   cfg: PublishConfig,
   name: string,
   files: Record<string, Uint8Array>,
-  meta: { description?: string; agentId?: string; sessionId?: string; sourceAssetId?: string; spa?: boolean },
+  meta: { description?: string; agentId?: string; sessionId?: string; sourceAssetId?: string; spa?: boolean; manifest?: AppManifest },
 ): Promise<Resource<AppAssetData>> {
   const scriptName = publishScriptName(ctx.workspaceId, name);
+  const existing = (await resources(ctx, "artifact", { includeHidden: true })).find(
+    (a) => (a.data as AppAssetData).format === "app" && (a.data as AppAssetData).scriptName === scriptName,
+  ) as Resource<AppAssetData> | undefined;
+  if (existing && existing.data.ownerId !== ctx.userId) fail(409, `应用名「${name}」已被同空间的其他成员使用，换个名字`);
   const r = await publishStaticSite(cfg, scriptName, files, { spa: meta.spa ?? true });
+  const title = name.trim().slice(0, 120) || scriptName;
   const data: AppAssetData = {
     format: "app",
     content: "",
@@ -272,12 +287,14 @@ export async function publishFilesAsApp(
     fileCount: r.fileCount,
     publishedAt: Date.now(),
     ...(meta.sourceAssetId ? { sourceAssetId: meta.sourceAssetId } : {}),
+    manifest: meta.manifest ?? defaultManifest(title, meta.description),
+    ownerId: ctx.userId,
+    visibility: existing?.data.visibility ?? "private",
+    version: (existing?.data.version ?? 0) + 1,
     description: (meta.description ?? "").slice(0, 500),
     agentId: meta.agentId ?? "",
     sessionId: meta.sessionId ?? "",
   };
-  const existing = (await resources(ctx, "artifact")).find((a) => (a.data as AppAssetData).format === "app" && (a.data as AppAssetData).scriptName === scriptName);
-  const title = name.trim().slice(0, 120) || scriptName;
   return (existing ? await updateResource(ctx, existing.id, title, data) : await addResource(ctx, "artifact", title, data)) as Resource<AppAssetData>;
 }
 

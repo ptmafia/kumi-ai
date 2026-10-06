@@ -103,6 +103,11 @@ export type ArtifactConfig = {
   publishedAt?: number;
   sourceAssetId?: string;
   unpublishedAt?: number;
+  /** app：应用即扩展（spec 2026-10-06 §2.1） */
+  manifest?: AppManifest;
+  ownerId?: string;
+  visibility?: "private" | "workspace";
+  version?: number;
   description: string;
   /** 产出它的 Agent；手工创建或来源已删除时为空 */
   agentId: string;
@@ -227,3 +232,17 @@ export type CatalogModel = {
   cost: { input: number; output: number; cacheRead: number; cacheWrite: number };
 };
 export type CatalogProvider = { id: string; name: string; models: CatalogModel[] };
+
+/** 应用 manifest（studio-app.json），与 server/studio/apps/manifest.ts 的 AppManifest 同形 */
+export type AppManifest = {
+  manifestVersion: 1;
+  name: string;
+  description: string;
+  icon?: string;
+  entry: string;
+  agents: Record<string, { description: string }>;
+  permissions: string[];
+  tools: unknown[];
+  network: string[];
+  backend: null;
+};

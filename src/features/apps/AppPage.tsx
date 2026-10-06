@@ -18,7 +18,7 @@ import { needsConsent } from "./model";
  * 应用页 #/apps/:ref（spec 2026-10-06 §3）：授权页 → 应用栏 + AppFrame。宿主桥只认这个 iframe、这个应用的源，
  * 把应用的调用转给 /api/apps/:ref/invoke；应用触发的需确认操作在应用栏里由用户批准或拒绝。
  */
-export function AppPage({ appRef, refresh }: { appRef: AppRef; refresh: () => Promise<void> }) {
+export function AppPage({ appRef, refresh, isPlatformAdmin = false }: { appRef: AppRef; refresh: () => Promise<void>; isPlatformAdmin?: boolean }) {
   const [detail, setDetail] = useState<AppDetail | null>(null);
   const [error, setError] = useState<{ status?: number; message: string } | null>(null);
   const [bindings, setBindings] = useState<Record<string, string>>({});
@@ -111,6 +111,14 @@ export function AppPage({ appRef, refresh }: { appRef: AppRef; refresh: () => Pr
       toast.error((e as Error).message);
     }
   };
+  const listInStore = async () => {
+    try {
+      await post("/store/listings", { ref: appRef });
+      toast.success("已上架到应用商店，所有空间的成员都能在「探索应用」里安装");
+    } catch (e) {
+      toast.error(`上架失败：${(e as Error).message}`);
+    }
+  };
   const uninstall = async () => {
     try {
       await del(`/apps/${encodeURIComponent(appRef)}/install`);
@@ -172,6 +180,8 @@ export function AppPage({ appRef, refresh }: { appRef: AppRef; refresh: () => Pr
         onTogglePin={(v) => void togglePin(v)}
         onToggleShare={() => void toggleShare()}
         onUninstall={() => void uninstall()}
+        isPlatformAdmin={isPlatformAdmin}
+        onListInStore={() => void listInStore()}
       />
       <div className="min-h-0 flex-1">
         <AppFrame key={`${appRef}@${version}`} ref={frame} url={new URL(detail.manifest.entry.replace(/^\//, ""), url).toString()} title={detail.name} />

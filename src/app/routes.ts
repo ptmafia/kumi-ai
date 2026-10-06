@@ -21,6 +21,7 @@ export type Route =
   | { name: "asset"; assetId: string }
   | { name: "settings"; tab: SettingsTab }
   | { name: "apps"; tab: AppTab }
+  | { name: "store" }
   | { name: "app"; ref: `res:${string}` | `store:${string}` };
 
 const HOME: Route = { name: "home" };
@@ -61,6 +62,8 @@ export function toHash(r: Route): string {
       return `#/settings/${r.tab}`;
     case "apps":
       return r.tab === "discover" ? "#/apps" : `#/apps/${r.tab}`;
+    case "store":
+      return "#/store";
     case "app":
       return `#/apps/${e(r.ref)}`;
   }
@@ -122,6 +125,8 @@ function parse(raw: string): Route {
       return seg[1] ? { name: "asset", assetId: seg[1] } : { name: "assets" };
     case "settings":
       return { name: "settings", tab: inList(SETTINGS_TABS, seg[1]) ? seg[1] : "models" };
+    case "store":
+      return { name: "store" };
     case "apps":
       if (seg[1] && /^(res|store):[A-Za-z0-9_-]{1,100}$/.test(seg[1])) return { name: "app", ref: seg[1] as `res:${string}` | `store:${string}` };
       return { name: "apps", tab: inList(APP_TABS, seg[1]) ? seg[1] : "discover" };

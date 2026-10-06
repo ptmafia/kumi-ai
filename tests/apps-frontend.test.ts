@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { appsForTab, needsConsent, APP_TAB_LABEL } from "../src/features/apps/model.ts";
 import { createHostBridge } from "../src/features/apps/bridge.ts";
 
-const summary = (o: any) => ({ ref: "res:a", name: "A", description: "", url: "https://a.example/", ownerId: "u1", ownerName: "u1", version: 1, visibility: "private", installs: 0, installed: false, pinned: false, mine: false, available: true, ...o });
+const summary = (o: any) => ({ ref: "res:a", source: "workspace", name: "A", description: "", url: "https://a.example/", ownerId: "u1", ownerName: "u1", version: 1, visibility: "private", installs: 0, installed: false, pinned: false, mine: false, available: true, ...o });
 
 test("目录分组：推荐 = 别人分享的；我的 = 我创建的；已安装", () => {
   const list = [

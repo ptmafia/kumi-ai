@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Compass, MoreHorizontal } from "lucide-react";
+import { Compass, MoreHorizontal, Store } from "lucide-react";
 import type { PinnedApp } from "../../../shared/types";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -21,9 +21,11 @@ export function AppSidebarSection({
   route,
   onUnpin,
   onReorder,
+  isPlatformAdmin = false,
 }: {
   pinned: PinnedApp[];
   route: Route;
+  isPlatformAdmin?: boolean;
   onUnpin: (ref: PinnedApp["ref"]) => void;
   onReorder: (refs: PinnedApp["ref"][]) => void;
 }) {
@@ -79,6 +81,12 @@ export function AppSidebarSection({
         <Compass />
         <span className="min-w-0 flex-1 truncate">探索应用</span>
       </button>
+      {isPlatformAdmin && (
+        <button type="button" onClick={() => go({ name: "store" })} aria-current={route.name === "store" ? "page" : undefined} className={cn(row, route.name === "store" && activeRow)}>
+          <Store />
+          <span className="min-w-0 flex-1 truncate">商店管理</span>
+        </button>
+      )}
     </>
   );
 }

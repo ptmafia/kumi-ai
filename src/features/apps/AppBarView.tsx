@@ -18,6 +18,8 @@ export function AppBarView({
   onTogglePin,
   onToggleShare,
   onUninstall,
+  isPlatformAdmin = false,
+  onListInStore,
 }: {
   detail: AppDetail;
   approvals: PendingApproval[];
@@ -25,14 +27,22 @@ export function AppBarView({
   onTogglePin: (pinned: boolean) => void;
   onToggleShare: () => void;
   onUninstall: () => void;
+  isPlatformAdmin?: boolean;
+  /** 平台管理员把空间应用上架到商店 */
+  onListInStore?: () => void;
 }) {
+  const canList = isPlatformAdmin && detail.source === "workspace" && !!onListInStore;
   return (
     <div className="flex shrink-0 flex-col border-b border-divider bg-surface">
       <div className="flex h-11 items-center gap-2.5 px-4">
         <AppIcon name={detail.name} iconUrl={detail.iconUrl} className="size-5" />
         <span className="min-w-0 truncate text-ui font-semibold text-ink">{detail.name}</span>
         <span className="text-caption text-ink-4">v{detail.version}</span>
-        {detail.mine && <span className="text-caption text-ink-3">{detail.visibility === "workspace" ? "已分享到空间" : "仅自己可见"}</span>}
+        {detail.source === "store" ? (
+          <span className="text-caption text-ink-3">来自应用商店 · {detail.ownerName || "未知作者"}</span>
+        ) : (
+          detail.mine && <span className="text-caption text-ink-3">{detail.visibility === "workspace" ? "已分享到空间" : "仅自己可见"}</span>
+        )}
         <span className="flex-1" />
         <label className="flex items-center gap-2 text-caption text-ink-3">
           固定到菜单
@@ -46,7 +56,8 @@ export function AppBarView({
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-44">
             {detail.mine && <DropdownMenuItem onSelect={onToggleShare}>{detail.visibility === "workspace" ? "取消分享" : "分享到空间"}</DropdownMenuItem>}
-            {detail.mine && <DropdownMenuSeparator />}
+            {canList && <DropdownMenuItem onSelect={onListInStore}>上架到应用商店</DropdownMenuItem>}
+            {(detail.mine || canList) && <DropdownMenuSeparator />}
             <DropdownMenuItem onSelect={onUninstall}>卸载</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

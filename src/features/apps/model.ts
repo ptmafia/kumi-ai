@@ -4,11 +4,19 @@ import type { AppTab } from "@/app/routes";
 
 export const APP_TAB_LABEL: Record<AppTab, string> = { discover: "推荐", mine: "我的", installed: "已安装" };
 
-/** 推荐 = 同空间别人分享的；我的 = 我创建的；已安装 = 我装过的（含已不可用的，方便卸载） */
+/** 推荐 = 应用商店 + 同空间别人分享的；我的 = 我创建的；已安装 = 我装过的（含已不可用的，方便卸载） */
 export function appsForTab(list: AppSummary[], tab: AppTab): AppSummary[] {
   if (tab === "mine") return list.filter((a) => a.mine);
   if (tab === "installed") return list.filter((a) => a.installed);
-  return list.filter((a) => !a.mine && a.visibility === "workspace" && a.available);
+  return discoverSections(list).flatMap((s) => s.apps);
+}
+
+/** 推荐页的两块：平台精选的应用商店、同空间成员分享的。空的块不出现。 */
+export function discoverSections(list: AppSummary[]): { title: string; apps: AppSummary[] }[] {
+  return [
+    { title: "应用商店", apps: list.filter((a) => a.source === "store" && a.available) },
+    { title: "本空间分享", apps: list.filter((a) => a.source === "workspace" && !a.mine && a.visibility === "workspace" && a.available) },
+  ].filter((s) => s.apps.length > 0);
 }
 
 /** 打开应用前要先过授权页：没装、新版多申请了权限、或有插槽没绑定 */

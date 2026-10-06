@@ -29,6 +29,7 @@ const cases: [string, Route][] = [
   ["#/apps/res%3Aartifact_1", { name: "app", ref: "res:artifact_1" }],
   ["#/apps/res:artifact_1", { name: "app", ref: "res:artifact_1" }],
   ["#/apps/store%3Alisting_1", { name: "app", ref: "store:listing_1" }],
+  ["#/store", { name: "store" }],
 ];
 
 test("parseHash 解析新格式路由", () => {

@@ -10,6 +10,7 @@ import { SessionsPage } from "@/features/sessions/SessionsPage";
 import { SettingsPage } from "@/features/settings/SettingsPage";
 import { AppPage } from "@/features/apps/AppPage";
 import { ExplorePage } from "@/features/apps/ExplorePage";
+import { StorePage } from "@/features/apps/StorePage";
 import type { Route } from "./routes";
 
 /**
@@ -47,6 +48,8 @@ export function RouteView({
     case "apps":
       return <ExplorePage key={ws} tab={route.tab} refresh={refresh} />;
     case "app":
-      return <AppPage key={`${ws}/${route.ref}`} appRef={route.ref} refresh={refresh} />;
+      return <AppPage key={`${ws}/${route.ref}`} appRef={route.ref} refresh={refresh} isPlatformAdmin={!!data.isPlatformAdmin} />;
+    case "store":
+      return <StorePage isPlatformAdmin={!!data.isPlatformAdmin} />;
   }
 }

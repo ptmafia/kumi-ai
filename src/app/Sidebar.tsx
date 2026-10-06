@@ -79,6 +79,7 @@ export function Sidebar({
       <AppSidebarSection
         pinned={data.apps?.pinned ?? []}
         route={route}
+        isPlatformAdmin={!!data.isPlatformAdmin}
         onUnpin={(ref) =>
           void patch(`/apps/${encodeURIComponent(ref)}/install`, { pinned: false })
             .then(refresh)

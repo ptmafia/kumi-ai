@@ -15,6 +15,7 @@ export function AppCard({ app, onOpen, onToggleShare }: { app: AppSummary; onOpe
             {app.ownerName || "未知作者"} · v{app.version} · {app.installs} 人在用
           </p>
         </div>
+        {app.source === "store" && <Badge variant="info">商店</Badge>}
         {app.mine && <Badge variant={app.visibility === "workspace" ? "ok" : "neutral"}>{app.visibility === "workspace" ? "已分享" : "仅自己可见"}</Badge>}
       </div>
       <p className="m-0 line-clamp-2 min-h-[2.6em] text-caption text-ink-2">{app.description || "没有简介"}</p>

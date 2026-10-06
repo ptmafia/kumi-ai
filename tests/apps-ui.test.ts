@@ -9,9 +9,11 @@ import { AppSidebarSection } from "../src/features/apps/AppSidebarSection.tsx";
 import { AppCard } from "../src/features/apps/AppCard.tsx";
 import { AppConsentView } from "../src/features/apps/AppConsentView.tsx";
 import { AppBarView } from "../src/features/apps/AppBarView.tsx";
+import { StoreListingRow } from "../src/features/apps/StoreListingRow.tsx";
 
 const detail = (o: any = {}) => ({
   ref: "res:artifact_1",
+  source: "workspace",
   name: "周报助手",
   description: "每周一键生成周报",
   url: "https://a-1-weekly.apps.example.com/",
@@ -118,4 +120,36 @@ test("应用栏：名称与版本、固定开关、作者能改分享、等待�
   assert.match(html, /发送邮件/);
   assert.match(html, /批准/);
   assert.match(html, /拒绝/);
+});
+
+test("商店应用卡片标出「商店」；探索页推荐分两块（商店 / 本空间分享）", async () => {
+  const html = renderToStaticMarkup(h(AppCard, { app: detail({ source: "store", visibility: "store", ref: "store:l1" }), onOpen: () => {} } as any));
+  assert.match(html, /商店/);
+  const { discoverSections } = await import("../src/features/apps/model.ts");
+  const sections = discoverSections([detail({ source: "store", visibility: "store", ref: "store:l1" }), detail({ ref: "res:x", visibility: "workspace" }), detail({ ref: "res:mine", mine: true, visibility: "workspace" })] as any);
+  assert.deepEqual(sections.map((s: any) => [s.title, s.apps.map((a: any) => a.ref)]), [
+    ["应用商店", ["store:l1"]],
+    ["本空间分享", ["res:x"]],
+  ]);
+});
+
+test("应用栏：平台管理员能把空间应用上架到商店；商店应用不显示分享", () => {
+  const forAdmin = renderToStaticMarkup(
+    h(AppBarView, { detail: detail({ installed: true, mine: true, install: { ...detail().install, installed: true } }), approvals: [], isPlatformAdmin: true, onDecide() {}, onTogglePin() {}, onToggleShare() {}, onUninstall() {}, onListInStore() {} } as any),
+  );
+  assert.match(forAdmin, /应用操作/);
+  const storeApp = renderToStaticMarkup(
+    h(AppBarView, { detail: detail({ source: "store", visibility: "store", ref: "store:l1", install: { ...detail().install, installed: true } }), approvals: [], isPlatformAdmin: true, onDecide() {}, onTogglePin() {}, onToggleShare() {}, onUninstall() {} } as any),
+  );
+  assert.match(storeApp, /来自应用商店/);
+  assert.doesNotMatch(storeApp, /已分享到空间|仅自己可见/);
+});
+
+test("商店管理的一行：名称、版本、来源作者、状态；上架中给「更新上架版本」「下架」，已下架给「重新上架」", () => {
+  const listing = { id: "l1", name: "周报助手", sourceVersion: 3, ownerName: "小王", status: "listed", url: "https://x/", listedAt: 1, updatedAt: 1, manifest: { permissions: ["data.user"] } };
+  const on = renderToStaticMarkup(h(StoreListingRow, { listing, busy: false, onUpdate() {}, onDelist() {}, onRelist() {} } as any));
+  for (const s of ["周报助手", "v3", "小王", "上架中", "更新上架版本", "下架"]) assert.ok(on.includes(s), s);
+  const off = renderToStaticMarkup(h(StoreListingRow, { listing: { ...listing, status: "delisted" }, busy: false, onUpdate() {}, onDelist() {}, onRelist() {} } as any));
+  assert.match(off, /已下架/);
+  assert.match(off, /重新上架/);
 });

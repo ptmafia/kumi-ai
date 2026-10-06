@@ -12,7 +12,8 @@
  * 或者直接用 zone 本身做 apps-domain（如单独为应用准备的域名 example-apps.com）。
  *   ... node scripts/cloudflare-publish-setup.mjs --teardown   # 删除 dispatch Worker、namespace 里 Studio 发布的脚本与 namespace 本身
  *
- * 只操作参数指定的 namespace / Worker，不碰账号里其他资源。令牌需要 Workers Scripts:Edit 与 Workers for Platforms 权限。
+ * 只操作参数指定的 namespace / Worker，不碰账号里其他资源。
+ * 令牌权限：Workers Scripts:Edit（含 Workers for Platforms）；用 --zone 时还要 Zone:Read、DNS:Edit、Workers Routes:Edit。
  */
 import { readFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
@@ -57,7 +58,28 @@ async function api(method, path, body, headers = {}) {
   return j.result;
 }
 
+/** --zone 对应的 zone；校验 apps-domain 在它下面 */
+async function zoneFor() {
+  const zones = await api("GET", `ROOT:/zones?name=${encodeURIComponent(zoneName)}`);
+  const zone = (zones ?? []).find((z) => z.name === zoneName);
+  if (!zone) throw new Error(`账号里没有域名 ${zoneName}`);
+  if (appsDomain !== zoneName && !appsDomain.endsWith(`.${zoneName}`)) throw new Error(`--apps-domain ${appsDomain} 不在 --zone ${zoneName} 下`);
+  return zone;
+}
+if (appsDomain && zoneName && !appsDomain.endsWith(`.${zoneName}`) && appsDomain !== zoneName) {
+  console.error(`--apps-domain ${appsDomain} 不在 --zone ${zoneName} 下`);
+  process.exit(2);
+}
+
 if (process.argv.includes("--teardown")) {
+  if (appsDomain && zoneName) {
+    const zone = await zoneFor();
+    for (const r of (await api("GET", `ROOT:/zones/${zone.id}/workers/routes`)) ?? [])
+      if (r.pattern === `*.${appsDomain}/*` && r.script === dispatcher) await api("DELETE", `ROOT:/zones/${zone.id}/workers/routes/${r.id}`);
+    for (const r of (await api("GET", `ROOT:/zones/${zone.id}/dns_records?name=${encodeURIComponent(`*.${appsDomain}`)}`)) ?? [])
+      await api("DELETE", `ROOT:/zones/${zone.id}/dns_records/${r.id}`);
+    console.log(`已删除 *.${appsDomain} 的路由与 DNS`);
+  }
   await api("DELETE", `/workers/scripts/${dispatcher}?force=true`).catch((e) => console.warn("删除 dispatch Worker：", e.message));
   await api("DELETE", `/workers/scripts/${outbound}?force=true`).catch((e) => console.warn("删除 outbound Worker：", e.message));
   const scripts = await api("GET", `/workers/dispatch/namespaces/${ns}/scripts`).catch(() => []);
@@ -97,22 +119,23 @@ await deploy(dispatcher, "worker.js", {
 });
 await api("POST", `/workers/scripts/${dispatcher}/subdomain`, JSON.stringify({ enabled: true, previews_enabled: false }), { "Content-Type": "application/json" });
 if (appsDomain && zoneName) {
-  // 子域名形式：通配 DNS + 路由（幂等）
-  const zones = await api("GET", `ROOT:/zones?name=${encodeURIComponent(zoneName)}`);
-  const zone = (zones ?? []).find((z) => z.name === zoneName);
-  if (!zone) throw new Error(`账号里没有域名 ${zoneName}`);
+  // 子域名形式：通配 DNS + 路由（幂等；已有的不一致时警告）
+  const zone = await zoneFor();
   const pattern = `*.${appsDomain}/*`;
-  const routes = await api("GET", `ROOT:/zones/${zone.id}/workers/routes`);
-  if (!(routes ?? []).some((r) => r.pattern === pattern)) {
+  const routes = (await api("GET", `ROOT:/zones/${zone.id}/workers/routes`)) ?? [];
+  const route = routes.find((r) => r.pattern === pattern);
+  if (!route) {
     await api("POST", `ROOT:/zones/${zone.id}/workers/routes`, JSON.stringify({ pattern, script: dispatcher }), { "Content-Type": "application/json" });
     console.log(`已创建路由：${pattern} → ${dispatcher}`);
-  } else console.log(`路由已存在：${pattern}`);
+  } else if (route.script !== dispatcher) console.warn(`警告：路由 ${pattern} 已存在，但指向 ${route.script}，不是 ${dispatcher}；请在 Cloudflare 控制台确认后手动修改`);
+  else console.log(`路由已存在：${pattern}`);
   const record = `*.${appsDomain}`;
-  const existing = await api("GET", `ROOT:/zones/${zone.id}/dns_records?name=${encodeURIComponent(record)}`);
-  if (!(existing ?? []).length) {
+  const existing = (await api("GET", `ROOT:/zones/${zone.id}/dns_records?name=${encodeURIComponent(record)}`)) ?? [];
+  if (!existing.length) {
     await api("POST", `ROOT:/zones/${zone.id}/dns_records`, JSON.stringify({ type: "AAAA", name: record, content: "100::", proxied: true, comment: "Pi Studio 应用（Workers 路由接管，地址不会被访问）" }), { "Content-Type": "application/json" });
     console.log(`已创建 DNS：${record}（代理）`);
-  } else console.log(`DNS 已存在：${record}`);
+  } else if (existing.some((r) => !r.proxied)) console.warn(`警告：DNS ${record} 已存在但没有开启代理（橙色云），Workers 路由不会生效；请在控制台开启代理`);
+  else console.log(`DNS 已存在：${record}`);
 }
 const sub = (await api("GET", "/workers/subdomain")).subdomain;
 const template = appsDomain ? `https://{name}.${appsDomain}/` : `https://${dispatcher}.${sub}.workers.dev/{name}/`;

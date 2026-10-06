@@ -22,12 +22,16 @@ async function mockCf(state: { routes: any[]; records: any[] }) {
     if (path === "/accounts/acc/workers/subdomain") return ok({ subdomain: "acme" });
     if (path.startsWith("/zones?name=")) return ok([{ id: "zone1", name: "example.com" }]);
     if (path.startsWith("/zones/zone1/workers/routes") && req.method === "GET") return ok(state.routes);
-    if (path === "/zones/zone1/workers/routes" && req.method === "POST") return state.routes.push(JSON.parse(body)), ok({});
+    if (path === "/zones/zone1/workers/routes" && req.method === "POST") return state.routes.push({ id: `route${state.routes.length}`, ...JSON.parse(body) }), ok({});
     if (path.startsWith("/zones/zone1/dns_records") && req.method === "GET") {
       const name = new URL("http://x" + path).searchParams.get("name");
       return ok(state.records.filter((r) => r.name === name));
     }
-    if (path === "/zones/zone1/dns_records" && req.method === "POST") return state.records.push(JSON.parse(body)), ok({});
+    if (path === "/zones/zone1/dns_records" && req.method === "POST") return state.records.push({ id: `rec${state.records.length}`, ...JSON.parse(body) }), ok({});
+    if (path.startsWith("/zones/zone1/dns_records/") && req.method === "DELETE") return (state.records = state.records.filter((r) => r.id !== path.split("/").pop())), ok({});
+    if (path.startsWith("/zones/zone1/workers/routes/") && req.method === "DELETE") return (state.routes = state.routes.filter((r) => r.id !== path.split("/").pop())), ok({});
+    if (path.startsWith("/accounts/acc/workers/dispatch/namespaces/pi-studio-apps/scripts") && req.method === "GET") return ok([]);
+    if (req.method === "DELETE") return ok({});
     res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ success: false, errors: [{ message: "unmocked " + path }] }));
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
@@ -42,13 +46,37 @@ test("--apps-domain + --zone：建通配 DNS（代理）与 *.apps 路由指向�
     const args = ["scripts/cloudflare-publish-setup.mjs", "--apps-domain", "apps.example.com", "--zone", "example.com"];
     const first = await run(process.execPath, args, { env });
     assert.match(first.stdout, /CF_PUBLISH_URL_TEMPLATE=https:\/\/\{name\}\.apps\.example\.com\//);
-    assert.deepEqual(state.routes, [{ pattern: "*.apps.example.com/*", script: "pi-studio-dispatch" }]);
+    assert.deepEqual(state.routes.map(({ pattern, script }) => ({ pattern, script })), [{ pattern: "*.apps.example.com/*", script: "pi-studio-dispatch" }]);
     assert.equal(state.records.length, 1);
     assert.equal(state.records[0].name, "*.apps.example.com");
     assert.equal(state.records[0].proxied, true);
     await run(process.execPath, args, { env });
     assert.equal(state.routes.length, 1, "幂等");
     assert.equal(state.records.length, 1, "幂等");
+  } finally {
+    cf.close();
+  }
+});
+
+test("--apps-domain 不在 --zone 下时直接报错；已有记录不是代理 / 路由指向别的 Worker 时给出警告；--teardown 带 --zone 时删掉路由与 DNS", async () => {
+  const state = { routes: [{ id: "r_other", pattern: "*.apps.example.com/*", script: "someone-else" }] as any[], records: [{ id: "rec_x", name: "*.apps.example.com", type: "A", proxied: false }] as any[] };
+  const cf = await mockCf(state);
+  try {
+    const env = { ...process.env, CF_API_BASE: cf.base, CF_ACCOUNT_ID: "acc", CF_API_TOKEN: "t", CF_DISPATCH_SECRET: "s" };
+    await assert.rejects(run(process.execPath, ["scripts/cloudflare-publish-setup.mjs", "--apps-domain", "apps.other.com", "--zone", "example.com"], { env }), (e: any) => /不在/.test(e.stderr + e.stdout));
+    const out = await run(process.execPath, ["scripts/cloudflare-publish-setup.mjs", "--apps-domain", "apps.example.com", "--zone", "example.com"], { env });
+    assert.match(out.stdout + out.stderr, /指向 someone-else/);
+    assert.match(out.stdout + out.stderr, /没有开启代理/);
+    const ours = { routes: [{ id: "r1", pattern: "*.apps.example.com/*", script: "pi-studio-dispatch" }] as any[], records: [{ id: "rec1", name: "*.apps.example.com", type: "AAAA", proxied: true }] as any[] };
+    cf.close();
+    const cf2 = await mockCf(ours);
+    try {
+      await run(process.execPath, ["scripts/cloudflare-publish-setup.mjs", "--apps-domain", "apps.example.com", "--zone", "example.com", "--teardown"], { env: { ...env, CF_API_BASE: cf2.base } });
+      assert.deepEqual(ours.routes, []);
+      assert.deepEqual(ours.records, []);
+    } finally {
+      cf2.close();
+    }
   } finally {
     cf.close();
   }

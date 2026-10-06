@@ -6,12 +6,14 @@
  * （useApprovalInView）都挂在那一层上。数据由 useConversation 的 transcript 字段给出，原样展开即可。
  */
 import { Fragment } from "react";
-import type { AgentConfig, Resource } from "../../../shared/types";
+import type { AgentConfig, Resource, ArtifactConfig } from "../../../shared/types";
 import { EmptyState } from "@/components/EmptyState";
 import type { DetectedArtifact } from "@/lib/artifact";
 import { cn } from "@/lib/utils";
 import { ApprovalCard } from "./ApprovalCard";
-import { ArtifactCard } from "./ArtifactCard";
+import { ArtifactCard, FileArtifactCard } from "./ArtifactCard";
+import { go } from "@/app/useRoute";
+import { ASSET_KIND_LABEL, assetKind, type Asset } from "../assets/model";
 import type { OpenArtifact } from "./ArtifactSplit";
 import type { ApprovalDecision } from "./flows";
 import { AgentByline, AssistantText, Thinking, UserMessage } from "./Messages";
@@ -60,6 +62,8 @@ export type TranscriptData = {
   imageSrc?: (entryId: string, index: number) => string | undefined;
   /** 下载用户消息里的附件 */
   onDownloadFile?: (uploadId: string, name: string) => void;
+  /** 下载保存到资产库的文件资产 */
+  onDownloadAsset?: (assetId: string, name: string) => void;
 };
 
 export type TranscriptProps = TranscriptData & {
@@ -122,6 +126,17 @@ export function Transcript(p: TranscriptProps) {
                   .filter((s) => s.artifactId)
                   .map((s) => {
                     const r = artifacts.byId.get(s.artifactId!);
+                    if (r && (r.data as ArtifactConfig).format === "file")
+                      return (
+                        <FileArtifactCard
+                          key={`${i.id}-${s.id}`}
+                          name={r.name}
+                          kindLabel={ASSET_KIND_LABEL[assetKind(r as Asset)]}
+                          size={(r.data as ArtifactConfig).size ?? 0}
+                          onOpen={() => go({ name: "asset", assetId: r.id })}
+                          onDownload={() => p.onDownloadAsset?.(r.id, (r.data as ArtifactConfig).fileName ?? r.name)}
+                        />
+                      );
                     if (r) return card(r.name, contentOf(r), `${i.id}-${s.id}`);
                     // M5：运行中或刚在本页创建的，多半是 bootstrap 还没刷新回来；其余情况是资产已经不在了
                     const loading = p.running || p.liveStepIds.has(s.id);

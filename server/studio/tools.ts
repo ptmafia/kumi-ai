@@ -48,6 +48,7 @@ import {
   type Context as StudioContext,
 } from "../store";
 import { saveSkillFiles, skillFile } from "../skills";
+import { readSandboxPath, storeAssetBytes } from "./assets";
 import { ensureBuiltinSkill, isBuiltinSkill, SKILL_CREATOR_NAME } from "./builtin-skills";
 import { safeFetch, safeHeaders, readLimited } from "../network";
 import { createSandboxTools, openSandboxFor, parseSandboxSettings, runSkillScriptInEnv } from "./sandbox";
@@ -593,6 +594,13 @@ const createSkillParams = Type.Object({
   replace_existing: Type.Optional(Type.Boolean({ description: "同名技能已存在时覆盖更新（留版本历史）" })),
 });
 const SKILL_DIR_SKIP = new Set(["__pycache__", "node_modules", ".git"]);
+
+const saveAssetParams = Type.Object({
+  path: Type.String({ description: "沙箱里的文件或目录路径。目录会打成 zip（跳过 node_modules / .git / 缓存）；.html 文件存成可预览的页面" }),
+  name: Type.Optional(Type.String({ description: "资产名，缺省用文件名（目录为 <目录名>.zip）" })),
+  description: Type.Optional(Type.String({ description: "一句话说明这是什么" })),
+  replace_asset_id: Type.Optional(Type.String({ description: "更新已有资产（新版本，旧版本仍可下载）时传它的 id" })),
+});
 
 const runSkillScriptParams = Type.Object({
   name: Type.String(),
@@ -1711,6 +1719,62 @@ export async function compileTools(
 
   if ((memoryCfg as AgentConfig).sandboxTools === true && sandboxSettings) {
     tools.push(...createSandboxTools(tc));
+  }
+
+  // 沙箱产出进资产库：写好的项目、生成的 pdf / html / 图片 / 表格，用户在资产库预览和下载。
+  // 与 create_artifact 同一个开关（artifactEnabled），只在有沙箱工具时编译。不需要审批（只写本工作空间的资产库）。
+  if ((memoryCfg as AgentConfig).sandboxTools === true && sandboxSettings && (memoryCfg as AgentConfig).artifactEnabled !== false) {
+    tc.labels.set("save_asset", "保存到资产库");
+    tc.approvalPolicy.set("save_asset", () => false);
+    markIdempotent(tc, "save_asset", false);
+    const saveAsset: AgentHarnessTool<StudioToolContext, typeof saveAssetParams, Record<string, never>> = {
+      name: "save_asset",
+      label: "保存到资产库",
+      description:
+        "把沙箱里的成果保存到资产库，用户可以在资产库预览和下载：生成的 pdf / docx / xlsx / 图片 / csv、写好的 .html 页面，" +
+        "或整个代码项目目录（自动打成 zip）。任务产出了用户要的文件时，完成后调用它，并在回复里说明保存了什么。" +
+        "改进之前保存过的产出时传 replace_asset_id，生成新版本。",
+      parameters: saveAssetParams,
+      executionMode: "sequential",
+      async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
+        if (!toolContext.env)
+          return { content: [{ type: "text", text: "沙箱不可用：执行服务没有打开成功，无法从沙箱保存文件到资产库。" }], details: {}, isError: true } as AgentToolResult<Record<string, never>>;
+        await check(toolContext, context);
+        const payload = await readSandboxPath(toolContext.env, params.path, context);
+        const name = (params.name?.trim() || payload.name).slice(0, 120);
+        const base = { description: (params.description ?? "").slice(0, 500), agentId: toolContext.agentId, sessionId: toolContext.sessionId };
+        const data =
+          payload.format === "html"
+            ? { format: "html" as const, content: payload.content, ...base }
+            : {
+                format: "file" as const,
+                content: "",
+                fileName: payload.fileName,
+                mimeType: payload.mimeType,
+                size: payload.bytes.byteLength,
+                sha: await storeAssetBytes(toolContext.ctx, payload.bytes),
+                ...(payload.entries ? { entries: payload.entries } : {}),
+                ...base,
+              };
+        let a: Resource;
+        if (params.replace_asset_id) {
+          const old = await resource(toolContext.ctx, params.replace_asset_id, "artifact");
+          a = await updateResource(toolContext.ctx, old.id, name, data);
+        } else {
+          a = await addResource(toolContext.ctx, "artifact", name, data);
+        }
+        emit(toolContext.ctx, toolContext.runId, "artifact_created", { id: a.id, name: a.name });
+        return textResult({
+          created: true,
+          id: a.id,
+          name: a.name,
+          format: data.format,
+          ...(data.format === "file" ? { fileName: data.fileName, mimeType: data.mimeType, size: data.size, files: data.entries?.length } : {}),
+          updated: !!params.replace_asset_id,
+        });
+      },
+    };
+    tools.push(saveAsset);
   }
 
   return tools;

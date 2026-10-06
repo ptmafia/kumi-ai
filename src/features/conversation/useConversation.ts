@@ -5,6 +5,7 @@
  * 把 transcript 原样展开给 <Transcript>、composer 原样展开给 <Composer>。
  * 不依赖 React 的部分在 flows.ts / runEvents.ts / model.ts，有单测；这里只做接线。
  */
+import { downloadFileAsset } from "../assets/FileAssetPreview";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { patch, post, workspaceId } from "@/api";
@@ -289,6 +290,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     onReconnect: reconnect,
     imageSrc,
     onDownloadFile: downloadFile,
+    onDownloadAsset: (assetId: string, name: string) => downloadFileAsset(assetId, name),
     // 分支操作（spec Phase 5）：重新生成 = 原文重发；编辑重发 = 把原文放进输入框、发送时走 resend；
     // 切换分支 = navigate 到目标叶子后重新拉取；标签用浏览器的 prompt 收一行文本。
     onRegenerate: (t) => {

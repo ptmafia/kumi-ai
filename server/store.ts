@@ -359,13 +359,31 @@ export const memorySchema = z.object({
  * 几百 KB，但再大就不该走资源表了——resources.data 会随 bootstrap 全量下发，
  * 放超大正文会拖垮首屏。
  */
-export const artifactSchema = z.object({
-  format: z.literal("html"),
-  content: z.string().min(1).max(1_000_000),
+const artifactBase = {
   description: z.string().max(500).default(""),
   agentId: z.string().max(100).default(""),
   sessionId: z.string().max(100).default(""),
-});
+};
+/**
+ * 资产两种格式：
+ *   html —— 页面正文直接存在 data.content，资产库用沙箱 iframe 预览（create_artifact / 沙箱里的 .html）；
+ *   file —— 任意文件（pdf / 图片 / 代码 / 项目 zip……），正文按 sha256 存在 DATA_DIR/artifacts/<ws>/<sha>，
+ *           data 只记元数据（server/studio/assets.ts，save_asset 工具产出）。
+ */
+export const artifactSchema = z.discriminatedUnion("format", [
+  z.object({ format: z.literal("html"), content: z.string().min(1).max(1_000_000), ...artifactBase }),
+  z.object({
+    format: z.literal("file"),
+    content: z.literal("").default(""),
+    fileName: z.string().min(1).max(200),
+    mimeType: z.string().min(1).max(200),
+    size: z.number().int().min(0),
+    sha: z.string().regex(/^[a-f0-9]{64}$/),
+    /** 目录打成的 zip：包内文件清单（最多 2000 条），资产库直接列出 */
+    entries: z.array(z.object({ path: z.string().max(500), size: z.number().int().min(0) })).max(2000).optional(),
+    ...artifactBase,
+  }),
+]);
 export const providerSchema = z
   .object({
   protocol: z.enum(["openai", "anthropic", "openrouter", "builtin"]),

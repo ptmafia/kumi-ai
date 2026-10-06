@@ -14,6 +14,9 @@ import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
 import { formatTime } from "@/lib/format";
 import { AssetHeader, type VersionOption } from "./AssetHeader";
+import { FileAssetPreview, downloadFileAsset, openFileAssetWindow } from "./FileAssetPreview";
+import { ASSET_KIND_LABEL, assetKind } from "./model";
+import { formatBytes } from "../../../shared/attachments";
 import { assetAgentName, assetDescriptionUpdate, assetUpdateBaseBytes, currentVersion, sourceSessionState, updateBlockedReason, updateBytesWith, type Asset } from "./model";
 
 type Versions = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; list: ResourceVersion[] };
@@ -72,6 +75,11 @@ export function AssetDetailPage({ assetId, data, refresh }: { assetId: string; d
   const old = picked === "current" ? null : (list.find((v) => String(v.version) === picked) ?? null);
   const shownName = old?.name ?? asset.name;
   const content: string = old?.data?.content ?? asset.data.content;
+  // 文件资产（沙箱产出）：按版本的 sha 取文件；旧版本是 html 还是 file 以那一版的数据为准
+  const shownData = (old?.data ?? asset.data) as Asset["data"];
+  const isFile = shownData.format === "file";
+  const shownSha = old ? shownData.sha : undefined;
+  const fileName = shownData.fileName ?? shownName;
   const options: VersionOption[] =
     versions.status === "ready"
       ? [{ value: "current", label: `当前 · v${current}` }, ...list.map((v) => ({ value: String(v.version), label: `v${v.version} · 存档于 ${formatTime(v.createdAt)}` }))]
@@ -120,21 +128,27 @@ export function AssetDetailPage({ assetId, data, refresh }: { assetId: string; d
         versionsLoading={versions.status === "loading"}
         onVersion={setPicked}
         onBack={() => go({ name: "assets" })}
-        onDownload={() => downloadAsset(shownName, content)}
-        onOpenWindow={() => openAssetWindow(shownName, content)}
+        onDownload={() => (isFile ? downloadFileAsset(asset.id, fileName, shownSha) : downloadAsset(shownName, content))}
+        onOpenWindow={() => (isFile ? openFileAssetWindow(asset.id, shownSha) : openAssetWindow(shownName, content))}
         onDelete={() => setDeleting(true)}
       />
       {!canEdit && <PermissionNote className="mx-6 mt-3">你是查看者：可以查看和下载资产；修改描述和删除需要所有者或编辑者权限。</PermissionNote>}
       <div className="flex items-center gap-3 px-6 py-2">
-        <Segmented
-          aria-label="查看方式"
-          value={view}
-          onChange={setView}
-          options={[
-            { value: "preview", label: "预览" },
-            { value: "code", label: "代码" },
-          ]}
-        />
+        {isFile ? (
+          <p className="m-0 text-caption text-ink-3">
+            {ASSET_KIND_LABEL[assetKind({ data: shownData })]} · {fileName} · {formatBytes(shownData.size ?? 0)}
+          </p>
+        ) : (
+          <Segmented
+            aria-label="查看方式"
+            value={view}
+            onChange={setView}
+            options={[
+              { value: "preview", label: "预览" },
+              { value: "code", label: "代码" },
+            ]}
+          />
+        )}
         {old && (
           <p role="status" className="m-0 flex items-center gap-2 text-caption text-ink-2">
             正在查看 <span className="font-mono">v{old.version}</span>（存档于 {formatTime(old.createdAt)}）的内容，旧版本只能查看。
@@ -153,7 +167,9 @@ export function AssetDetailPage({ assetId, data, refresh }: { assetId: string; d
         )}
       </div>
       <div className="mx-6 mb-6 min-h-0 flex-1 overflow-hidden rounded-lg border border-border-soft bg-surface">
-        {view === "preview" ? (
+        {isFile ? (
+          <FileAssetPreview asset={{ ...asset, name: shownName, data: shownData }} sha={shownSha} />
+        ) : view === "preview" ? (
           <AssetFrame title={shownName} content={content} />
         ) : (
           <pre className="m-0 size-full overflow-auto bg-surface-2 p-4 font-mono text-caption break-all whitespace-pre-wrap text-ink-2">{content}</pre>

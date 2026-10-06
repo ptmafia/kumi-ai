@@ -1,4 +1,5 @@
 import { deleteSessionUploads, readUpload } from "./studio/uploads";
+import { readAssetFile } from "./studio/assets";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { In, IsNull, Not, MoreThan } from "typeorm";
@@ -475,6 +476,21 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         keyChanged: body.sandboxKey !== undefined,
       });
       return send(res, (await workspaceData(ctx)));
+    }
+    if (parts[0] === "assets" && parts[1] && parts[2] === "file" && method === "GET") {
+      // 文件资产下载：一律 attachment——资产库的预览由前端拿 blob 在沙箱里渲染，不在本站源下内联打开用户产出的内容
+      const sha = url.searchParams.get("sha") || undefined;
+      const f = await readAssetFile(ctx, parts[1], sha);
+      res.writeHead(200, {
+        "Content-Type": f.mimeType,
+        "Content-Length": f.bytes.byteLength,
+        "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(f.fileName)}`,
+        "Cache-Control": "private, max-age=3600",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "sandbox",
+      });
+      res.end(f.bytes);
+      return;
     }
     if (parts[0] === "resources" && parts[2] === "versions" && method === "GET")
       return send(res, (await resourceVersions(ctx, parts[1])));

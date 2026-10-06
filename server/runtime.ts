@@ -308,6 +308,15 @@ export function buildSystemPrompt(
         "\n"
       : "") +
     (memories.length ? memorySection(memories) : "") +
+    // 沙箱编码约定：开了沙箱工具的 Agent 在隔离沙箱里写代码、跑命令、产出文件
+    (cfg.sandboxTools === true
+      ? "\n## 沙箱\n你有一个隔离的 Linux 沙箱（bash / read / write / edit 工具），家目录 /home/user，同一会话的多次运行共用它（空闲一段时间后会被回收，重要成果及时保存）。" +
+        "用户上传的附件在 /home/user/uploads/。写代码时把每个项目放在 /home/user/projects/<项目名>/ 下，自己安装依赖（pip / npm）、运行、测试，确认能跑再交付；" +
+        "命令默认最长 10 分钟，更久的任务传 timeout（秒）或拆成多步。" +
+        (cfg.artifactEnabled !== false
+          ? "产出了用户要的东西（项目目录、pdf / docx / xlsx / 图片 / csv、.html 页面）时，用 save_asset 保存到资产库（目录会自动打成 zip），并在回复里说明保存了什么。\n"
+          : "\n")
+      : "") +
     // Solo 模式：用户不在场，模型不能停下来等回答
     (cfg.soloMode === true
       ? "\n## Solo 模式\n你在 Solo 模式下独立完成任务：用户不会实时回答问题，工具调用不需要等待确认。不要停下来征求同意或提问；信息不全时做出合理假设并记下来，继续推进直到任务完成。遇到失败先自己排查、换方法重试。最后给出一份汇报：做了什么、产出在哪里、做了哪些假设、还有什么没完成或需要人核实。不可逆或影响外部系统的操作（删除、付款、发消息给外部、修改线上配置）在没有明确授权时不要做，写进汇报里交给人决定。\n"

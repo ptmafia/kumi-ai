@@ -393,3 +393,12 @@ test("UserMessage：带文件附件时渲染下载按钮（aria-label 含文件�
   assert.match(html, /aria-label="下载附件 说明\.pdf"/);
   assert.match(html, /2\.0 KB/);
 });
+
+test("FileArtifactCard：会话里保存到资产库的文件显示名称、类型与大小，并有「查看」「下载」", async () => {
+  const { FileArtifactCard } = await import("../src/features/conversation/ArtifactCard.tsx");
+  const html = renderToStaticMarkup(h(FileArtifactCard, { name: "todo-app.zip", kindLabel: "项目包", size: 12 * 1024, onOpen: () => {}, onDownload: () => {} }));
+  assert.match(html, /todo-app\.zip/);
+  assert.match(html, /项目包 · 12\.0 KB · 已保存到资产库/);
+  assert.match(html, />查看</);
+  assert.match(html, /aria-label="下载 todo-app\.zip"/);
+});

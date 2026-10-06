@@ -117,3 +117,20 @@ test("loadSkills 能从 E2B 沙箱目录加载技能（filePath 是沙箱里的�
   assert.equal(skills[0].filePath, "/home/user/skills/hello/SKILL.md");
   await pool.closeAll();
 });
+
+test("编码能力：没指定 timeout 的命令默认可以跑 10 分钟，并把沙箱寿命延长到命令结束之后", async () => {
+  const backend = fakeE2bBackend();
+  const pool = new E2bSandboxPool(backend, { template: "base", idleMs: 60_000 });
+  const env = await pool.acquire("ws1/long");
+  const sb = backend.created[0];
+  let seen: any;
+  const orig = sb.commands.run.bind(sb.commands);
+  sb.commands.run = async (cmd: string, opts: any) => {
+    seen = opts;
+    return orig(cmd, opts);
+  };
+  await env.exec("true", undefined, ctx);
+  assert.equal(seen.timeoutMs, 600_000);
+  assert.ok(Math.max(...sb.timeoutCalls) >= 600_000 + 60_000, "沙箱寿命应覆盖命令时长：" + sb.timeoutCalls.join(","));
+  await pool.closeAll();
+});

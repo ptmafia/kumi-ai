@@ -7,6 +7,8 @@
 
 只读指令型、参考资料型 Skills 不需要执行服务。
 
+沙箱里写的代码项目约定放在 `/home/user/projects/<项目名>/`；产出用 `save_asset` 保存进资产库（目录打成 zip，跳过 node_modules / .git / __pycache__ / .venv 等；`.html` 存成可预览的页面；其余文件按 MIME 存为文件资产，单个上限 `ASSET_FILE_MAX_BYTES`，默认 100 MB）。内置 E2B 模式下 bash 命令没给 timeout 时默认最长 10 分钟（`E2B_EXEC_TIMEOUT_MS`），并把沙箱寿命延长到命令结束之后。
+
 沙箱里的约定目录：技能包在 `/home/user/skills/<name>/`（开了沙箱工具的 Agent 运行开始时同步），用户上传的附件在 `/home/user/uploads/`（每次运行开始时把会话的全部附件同步进去，已存在同尺寸的跳过）。
 
 执行服务承担两类工作：

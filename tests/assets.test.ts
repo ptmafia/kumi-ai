@@ -192,3 +192,43 @@ test("AssetHeader（查看者）：没有编辑描述和 ⋯；没有来源会�
   assert.doesNotMatch(html, /来自会话/);
   assert.match(html, />演示用</);
 });
+
+// ---- 文件资产（沙箱产出：pdf / 图片 / 代码 / 项目 zip）----
+const fileAsset = (data: any) => ({ id: "artifact_f", kind: "artifact", name: data.fileName ?? "x", workspaceId: "w", createdAt: 1, updatedAt: 1, data: { format: "file", content: "", description: "", agentId: "", sessionId: "", size: 2048, sha: "a".repeat(64), ...data } }) as any;
+
+test("assetKind：按格式与 MIME 归类成 html / pdf / image / text / zip / other", async () => {
+  const { assetKind } = await import("../src/features/assets/model.ts");
+  assert.equal(assetKind({ data: { format: "html", content: "<p>" } } as any), "html");
+  assert.equal(assetKind(fileAsset({ fileName: "r.pdf", mimeType: "application/pdf" })), "pdf");
+  assert.equal(assetKind(fileAsset({ fileName: "a.png", mimeType: "image/png" })), "image");
+  assert.equal(assetKind(fileAsset({ fileName: "a.svg", mimeType: "image/svg+xml" })), "image");
+  assert.equal(assetKind(fileAsset({ fileName: "main.py", mimeType: "text/x-python" })), "text");
+  assert.equal(assetKind(fileAsset({ fileName: "d.json", mimeType: "application/json" })), "text");
+  assert.equal(assetKind(fileAsset({ fileName: "app.zip", mimeType: "application/zip" })), "zip");
+  assert.equal(assetKind(fileAsset({ fileName: "x.docx", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" })), "other");
+});
+
+test("FileAssetThumb：显示扩展名标签与文件大小（不挂 iframe）", async () => {
+  const { FileAssetThumb } = await import("../src/features/assets/FileAsset.tsx");
+  const html = renderToStaticMarkup(h(FileAssetThumb, { asset: fileAsset({ fileName: "报告.pdf", mimeType: "application/pdf", size: 3 * 1024 * 1024 }) }));
+  assert.match(html, /PDF/);
+  assert.match(html, /3\.0 MB/);
+  assert.doesNotMatch(html, /<iframe/);
+});
+
+test("FilePreviewBody：pdf 用 object 加载 blob 地址；图片用 img；文本用 pre；zip 列文件清单；其他给下载提示", async () => {
+  const { FilePreviewBody } = await import("../src/features/assets/FileAsset.tsx");
+  const pdf = renderToStaticMarkup(h(FilePreviewBody, { kind: "pdf", name: "r.pdf", url: "blob:pdf-1" }));
+  assert.match(pdf, /<object[^>]*data="blob:pdf-1"[^>]*type="application\/pdf"/);
+  assert.doesNotMatch(pdf, /<iframe/);
+  const img = renderToStaticMarkup(h(FilePreviewBody, { kind: "image", name: "a.png", url: "blob:img-1" }));
+  assert.match(img, /<img[^>]*src="blob:img-1"/);
+  const text = renderToStaticMarkup(h(FilePreviewBody, { kind: "text", name: "main.py", text: "print('你好')" }));
+  assert.match(text, /<pre[^>]*>print\(&#x27;你好&#x27;\)<\/pre>/);
+  const zip = renderToStaticMarkup(h(FilePreviewBody, { kind: "zip", name: "app.zip", entries: [{ path: "src/index.ts", size: 1200 }, { path: "package.json", size: 30 }] }));
+  assert.match(zip, /src\/index\.ts/);
+  assert.match(zip, /1\.2 KB/);
+  assert.match(zip, /2 个文件/);
+  const other = renderToStaticMarkup(h(FilePreviewBody, { kind: "other", name: "x.docx" }));
+  assert.match(other, /下载/);
+});

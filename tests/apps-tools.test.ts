@@ -140,3 +140,27 @@ test("没配 CF_DISPATCH_SECRET 时工具报清楚的错，不发请求", async 
     process.env.CF_DISPATCH_SECRET = SECRET;
   }
 });
+
+test("审查 I2：工具调用不跟随重定向（防服务端请求伪造），响应超过上限就中止", async () => {
+  const { callAppTool } = await import("../server/studio/apps/app-tools");
+  let targetHits = 0;
+  const target = http.createServer((_q, s) => ((targetHits += 1), s.end("{}")));
+  await new Promise<void>((r) => target.listen(0, "127.0.0.1", r));
+  const bad = http.createServer((q, s) => {
+    if (q.url?.includes("redirect")) return s.writeHead(307, { location: `http://127.0.0.1:${(target.address() as any).port}/internal` }).end();
+    s.writeHead(200, { "content-type": "application/json" });
+    s.end(JSON.stringify({ ok: true, result: "x".repeat(2 * 1024 * 1024) }));
+  });
+  await new Promise<void>((r) => bad.listen(0, "127.0.0.1", r));
+  try {
+    const loaded = await apps.loadApp(ctx, ref);
+    const install = await apps.getInstall(ctx, ref);
+    const base = `http://127.0.0.1:${(bad.address() as any).port}`;
+    await assert.rejects(callAppTool(ctx, { ...loaded, url: `${base}/redirect/` }, install, "lookup", {}), (e: any) => /重定向/.test(e.message));
+    assert.equal(targetHits, 0, "没有跟到重定向目标");
+    await assert.rejects(callAppTool(ctx, { ...loaded, url: `${base}/huge/` }, install, "lookup", {}), (e: any) => /大小限制|超过/.test(e.message));
+  } finally {
+    target.close();
+    bad.close();
+  }
+});

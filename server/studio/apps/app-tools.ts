@@ -1,12 +1,14 @@
 // 应用工具（spec 2026-10-06 §8.3）：Studio 侧的调用。签发应用令牌（工具回调 Studio 用）、签名请求、经分发 Worker 调到
 // 用户 Worker 里的 tools.js；结果交给 Agent。工具编译在 server/studio/tools.ts 的 compileTools 末尾。
 import { fail, sha, type Context } from "../../store";
+import { readLimited } from "../../network";
 import { effectiveScopes, type AppInstallState, type LoadedApp } from "./installs";
 import { issueAppToken } from "./tokens";
 import { signToolRequest } from "./tool-sign";
 
 export const APP_TOOL_TIMEOUT_MS = Math.max(1000, Number(process.env.APP_TOOL_TIMEOUT_MS) || 30_000);
 const RESULT_MAX = 256 * 1024;
+const RESPONSE_MAX = 1024 * 1024;
 
 /** harness 工具名：app_<应用名可读部分>_<4 位哈希>__<工具名>，≤ 64，只含字母数字下划线 */
 export function appToolName(app: Pick<LoadedApp, "ref" | "name">, tool: string): string {
@@ -39,15 +41,23 @@ export async function callAppTool(ctx: Context, app: LoadedApp, install: AppInst
   const timeout = AbortSignal.timeout(APP_TOOL_TIMEOUT_MS);
   let r: Response;
   try {
-    r = await fetch(new URL(`__studio/tools/${tool}`, app.url), { method: "POST", headers, body, signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+    // 不跟随重定向：tools.js 能改写包装器的响应，跟随就成了从 Studio 服务端发起、带着令牌的内网请求（审查 I2）
+    r = await fetch(new URL(`__studio/tools/${tool}`, app.url), { method: "POST", headers, body, redirect: "manual", signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
   } catch (e) {
     if (timeout.aborted) fail(504, `应用工具超过 ${Math.round(APP_TOOL_TIMEOUT_MS / 1000)} 秒没有返回`);
     fail(502, `调用应用工具失败：${(e as Error).message}`);
   }
-  const text = await r!.text();
+  if (r!.status >= 300 && r!.status < 400) fail(502, "应用工具返回了重定向，已拒绝");
+  let text: string;
+  try {
+    // 先限量读再判断 256 KB：不把任意大的响应整个读进共享进程的内存
+    text = await readLimited(r!, RESPONSE_MAX);
+  } catch (e) {
+    fail(502, `应用工具的返回${(e as Error).message.includes("大小") ? "超过大小限制（1 MB）" : `读取失败：${(e as Error).message}`}`);
+  }
   let out: { ok?: boolean; result?: unknown; error?: string };
   try {
-    out = JSON.parse(text);
+    out = JSON.parse(text!);
   } catch {
     fail(502, `应用工具返回了无法识别的内容（HTTP ${r!.status}）`);
   }

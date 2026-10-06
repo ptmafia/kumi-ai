@@ -40,8 +40,12 @@ test("非法 manifest 给出能看懂的原因", () => {
   bad({ entry: "/../a-1-other/" }, /entry/);
   bad({ manifestVersion: 2 }, /manifestVersion/);
   bad({ name: "" }, /name/);
-  bad({ tools: [{ name: "x" }] }, /应用工具/);
-  bad({ network: ["api.example.com"] }, /network/);
+  bad({ tools: [{ name: "x" }] }, /tools/);
+  bad({ tools: [{ name: "Bad-Name", description: "x", parameters: { type: "object" }, effect: "read" }] }, /工具名/);
+  bad({ tools: [{ name: "dup", description: "x", parameters: { type: "object" }, effect: "read" }, { name: "dup", description: "y", parameters: { type: "object" }, effect: "read" }] }, /重复/);
+  bad({ tools: [{ name: "t", description: "x", parameters: { type: "string" }, effect: "read" }] }, /parameters/);
+  bad({ tools: [{ name: "t", description: "x", parameters: { type: "object" }, effect: "delete" }] }, /effect/);
+  bad({ network: ["https://api.example.com/x"] }, /network/);
   assert.throws(() => parseManifest("not json object"), (e: any) => e.status === 400);
 });
 
@@ -59,4 +63,17 @@ test("agentSlotOf / scopeLabel / KNOWN_SCOPES", () => {
   assert.ok(KNOWN_SCOPES.includes("assets.write"));
   assert.match(scopeLabel("agents.chat:writer", ok as any), /负责写周报的 Agent/);
   assert.match(scopeLabel("data.shared", ok as any), /共享/);
+});
+
+test("tools 与 network：合法声明通过；主机名小写去重", () => {
+  const m = parseManifest({
+    ...ok,
+    tools: [
+      { name: "create_report", description: "生成周报", parameters: { type: "object", properties: { week: { type: "string" } }, required: ["week"] }, effect: "write" },
+      { name: "list_reports", description: "列出周报", parameters: { type: "object", properties: {} }, effect: "read", approval: true },
+    ],
+    network: ["API.example.com", "api.example.com", "hooks.slack.com"],
+  });
+  assert.equal(m.tools.length, 2);
+  assert.deepEqual(m.network, ["api.example.com", "hooks.slack.com"]);
 });

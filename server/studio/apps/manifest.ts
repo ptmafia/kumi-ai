@@ -16,10 +16,32 @@ export type AppManifest = {
   entry: string;
   agents: Record<string, { description: string }>;
   permissions: string[];
-  tools: unknown[];
+  tools: AppToolSpec[];
   network: string[];
   backend: null;
 };
+
+/** 应用声明给 Agent 用的工具（spec 2026-10-06 §8.1）：实现在项目的 tools.js */
+export type AppToolSpec = {
+  name: string;
+  description: string;
+  /** JSON Schema，type 必须是 object */
+  parameters: Record<string, unknown>;
+  /** write = 有副作用，一律需要用户确认 */
+  effect: "read" | "write";
+  /** 只读工具也要确认时写 true */
+  approval?: boolean;
+};
+
+const toolSchema = z
+  .object({
+    name: z.string().regex(/^[a-z][a-z0-9_]{0,39}$/, "工具名只能用小写字母开头的小写字母、数字和 _，最长 40"),
+    description: z.string().trim().min(1, "工具要有 description").max(500),
+    parameters: z.record(z.string(), z.unknown()).refine((p) => p.type === "object", "parameters 要是 type 为 object 的 JSON Schema"),
+    effect: z.enum(["read", "write"], { message: "effect 只能是 read 或 write" }),
+    approval: z.boolean().optional(),
+  })
+  .strict();
 
 const schema = z
   .object({
@@ -40,8 +62,11 @@ const schema = z
       .default("/"),
     agents: z.record(z.string(), z.object({ description: z.string().max(200).default("") }).strict()).default({}),
     permissions: z.array(z.string().max(100)).max(50).default([]),
-    tools: z.array(z.unknown()).max(0, "应用工具在后续版本开放，tools 先留空").default([]),
-    network: z.array(z.string()).max(0, "network（出网白名单）随应用工具开放，先留空").default([]),
+    tools: z.array(toolSchema).max(20, "一个应用最多 20 个工具").default([]),
+    network: z
+      .array(z.string().trim().regex(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i, "network 只填主机名，例如 api.example.com"))
+      .max(20, "network 最多 20 个主机")
+      .default([]),
     backend: z.null({ message: "暂不支持应用后端，backend 先填 null" }).default(null),
   })
   .strict();
@@ -59,6 +84,11 @@ export function parseManifest(raw: unknown): AppManifest {
   }
   const m = r.data as AppManifest;
   for (const slot of Object.keys(m.agents)) if (!SLOT.test(slot)) fail(400, `studio-app.json 不合法：插槽名「${slot}」只能用小写字母开头的字母、数字、- 和 _`);
+  const seen = new Set<string>();
+  for (const t of m.tools) {
+    if (seen.has(t.name)) fail(400, `studio-app.json 不合法：工具名「${t.name}」重复`);
+    seen.add(t.name);
+  }
   const permissions = [...new Set(m.permissions)];
   for (const p of permissions) {
     const slot = agentSlotOf(p);
@@ -66,7 +96,7 @@ export function parseManifest(raw: unknown): AppManifest {
       if (!m.agents[slot]) fail(400, `studio-app.json 不合法：权限 ${p} 用到的插槽「${slot}」没有在 agents 里声明`);
     } else if (!(KNOWN_SCOPES as readonly string[]).includes(p)) fail(400, `studio-app.json 不合法：未知权限 ${p}`);
   }
-  return { ...m, permissions };
+  return { ...m, permissions, network: [...new Set(m.network.map((h) => h.toLowerCase()))] };
 }
 
 /** 没有 studio-app.json 的站点：纯展示应用，不申请任何权限。 */

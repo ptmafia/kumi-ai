@@ -250,7 +250,7 @@ export type AppManifest = {
   entry: string;
   agents: Record<string, { description: string }>;
   permissions: string[];
-  tools: unknown[];
+  tools: { name: string; description: string; parameters: Record<string, unknown>; effect: "read" | "write"; approval?: boolean }[];
   network: string[];
   backend: null;
 };

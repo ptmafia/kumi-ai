@@ -23,7 +23,8 @@ Pi Studio 里「一切扩展都是应用」。应用是一套静态前端（HTML
 3. **写 `studio-app.json`**（见下文），只申请真正用到的权限。
 4. **写应用**：界面要完整可用，有加载中、空状态、出错状态；适配窄屏；中文文案。
 5. **构建并自查**：`npm run build`；需要看效果时 `npx vite preview --host 0.0.0.0 --port 4173` 后用 `preview_app` 预览。注意：在预览里应用连不上 Studio（`studio.ready()` 会报错），这是正常的——模板会显示「请在 Pi Studio 的应用页里打开」；只有发布后在 Studio 里打开才能调用能力。
-6. **发布**：`publish_app`，`path` 填构建产物目录（例如 `/home/user/projects/<应用名>/dist`），`name` 填应用名。发布后应用自动安装到用户菜单栏，告诉用户可以在侧边栏的「应用」里打开，并说明它申请了哪些权限。
+6. **发布**：`publish_app`，`path` 填构建产物目录（例如 `/home/user/projects/<应用名>/dist`），`name` 填应用名。
+   `publish_app` 会自己去项目根目录（dist 的上一级）读 `studio-app.json` 和 `tools.js`，**不要**把它们复制进 dist（它们不该作为公开文件发布）。发布后应用自动安装到用户菜单栏，告诉用户可以在侧边栏的「应用」里打开，并说明它申请了哪些权限。
 7. **改进**：改代码后用**同一个 name** 再次 `publish_app`，就是新版本；用户的安装和数据都保留。新版本多申请的权限要用户下次打开时确认。
 
 ## studio-app.json

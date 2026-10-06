@@ -316,7 +316,11 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       return send(res, (await createWorkspace(user.id, body.name)), 201);
     }
     const ctx = await requestContext(req);
-    if ((parts[0] === "apps" || parts[0] === "store") && (await handleAppsApi(req, res, ctx, parts, method!, { send, json }))) return;
+    if (parts[0] === "apps" || parts[0] === "store") {
+      // 应用是给登录用户用的界面：API Key 会以创建者身份调用应用能力，并绕开应用栏里的人工审批
+      if (ctx.apiKeyId) fail(403, "应用与商店接口需要登录使用，不接受 API Key");
+      if (await handleAppsApi(req, res, ctx, parts, method!, { send, json })) return;
+    }
     if (parts[0] === "bootstrap" && method === "GET") {
       const list = await workspaces(user.id);
       return send(res, {

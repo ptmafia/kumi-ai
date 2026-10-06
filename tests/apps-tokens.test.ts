@@ -82,3 +82,14 @@ test("工具后端的令牌不能调 agents.chat：防止「Agent → 应用工�
   assert.equal(r.status, 403);
   assert.match((await r.json()).error, /工具里不能调用 Agent/);
 });
+
+test("API Key 不能调应用与商店接口（应用是给登录用户用的界面；API Key 绕开了应用栏里的人工审批）", async () => {
+  const { createApiKey } = await import("../server/store");
+  const issued: any = await createApiKey(ctx, "脚本", "editor", [], null);
+  const key = issued.secret ?? issued.key ?? issued.token;
+  assert.match(String(key), /^pi_/);
+  for (const [path, method, body] of [["/api/apps", "GET", undefined], [`/api/apps/${encodeURIComponent(ref)}/invoke`, "POST", { capability: "data.get", args: { scope: "user", key: "k" } }], ["/api/store/listings", "GET", undefined]] as const) {
+    const r = await fetch(base + path, { method, headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    assert.equal(r.status, 403, path);
+  }
+});

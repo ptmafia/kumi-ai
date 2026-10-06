@@ -201,27 +201,31 @@ v1 能力：
 
 ### 8.2 发布
 
-- 有 `tools` 时，用户 Worker 的 `worker.js` 换成 Studio 提供的包装器：`/__studio/tools/<name>` 走工具，其余请求交给静态资源（`env.ASSETS`）。
-  包装器 `import tools from "./tools.js"`，两者作为同一脚本的两个模块上传（WfP 多模块脚本）。
-- 每个应用一把签名密钥（随机 32 字节，Studio 加密存储在资产上），以 `secret_text` 绑定 `STUDIO_TOOL_SECRET` 写进脚本。
+- 有 `tools` 时项目根目录（`studio-app.json` 旁）要有 `tools.js`：单文件 ESM，`export default { 工具名: async (args, { studio }) => 结果 }`。
+  发布时它随构建产物存进 bundle（路径 `/.studio/tools.js`，不作为静态资源上传），与 Studio 提供的包装器 `worker.js` 作为同一脚本的两个模块上传。
+- 包装器：`/__studio/tools/<name>` 走工具（只认分发 Worker 打上的 `x-studio-verified` 标记），其余请求交给静态资源（`env.ASSETS`）。
 
-### 8.3 调用
+### 8.3 调用（2026-10-06 实测后的设计）
 
-1. Agent 运行编译工具时，按「本次运行的用户」在本空间的安装记录挑出：已安装、已授权、且该 Agent 在 `toolAgents` 里的应用工具；
-   包装成普通 harness 工具（名称 `app_<应用短名>__<工具名>`，标签取 manifest，审批按 §8.1），与 MCP / 自定义工具同等审计、脱敏。API Key 触发的运行没有用户安装记录，不带应用工具。
-2. 执行时 Studio 为这次调用签发短期令牌（§4.3，scope = 应用已授权权限，TTL = 工具超时 + 30 s），
-   向分发 Worker 发 `POST /<脚本>/__studio/tools/<name>`，请求体 `{args, token, studioUrl}`，头部带 `HMAC(时间戳 + body)` 签名；包装器校验签名与 5 分钟时间窗。
-3. 工具函数拿到的 `studio` 对象用 `TokenTransport` 调用 `studioUrl/api/apps/:ref/invoke`——与前端 SDK 同一份能力清单与检查。
-4. 超时 `APP_TOOL_TIMEOUT_MS`（默认 30 s），结果 ≤ 256 KB，超出截断并说明。
+1. Agent 运行编译工具时，按「本次运行的用户」在本空间的安装记录挑出：已安装、可用、该 Agent 在 `toolAgents` 里的应用工具；
+   包装成普通 harness 工具（名称 `app_<应用短名>_<4 位哈希>__<工具名>`，审批按 §8.1），与 MCP / 自定义工具同等审计、脱敏。API Key 触发的运行不带应用工具。
+2. 执行时 Studio 为这次调用签发应用令牌（`app_…`，库里只存哈希；scope = 应用已生效的权限，TTL = 工具超时 + 30 s），
+   POST `<应用地址>__studio/tools/<name>`，体 `{args, studio: {url, token, ref}}`；头 `x-studio-allow`（出网白名单 = manifest.network + Studio 公网主机）与
+   `x-studio-sig: t=<毫秒>,v=<HMAC-SHA256(STUDIO_DISPATCH_SECRET, t.脚本名.白名单.sha256(body))>`。
+3. 分发 Worker 校验签名与 5 分钟时间窗：通过 → 打上 `x-studio-verified`、把白名单作为 outbound 参数传给 outbound Worker；`/__studio/` 下签名不对 → 403；
+   其他请求（浏览器访问）白名单为空、并剥掉 `x-studio-verified`。**不再给每个应用发签名密钥**：用户 Worker 只能经分发 Worker 访问到，统一在分发 Worker 验签更简单。
+4. 工具函数拿到的 `studio` 用令牌直连 `<STUDIO_PUBLIC_URL>/api/apps/:ref/invoke`——与前端 SDK 同一份能力清单与检查。Studio 没配 `STUDIO_PUBLIC_URL` 时 `studio` 为 null（工具不能回调）。
+5. 超时 `APP_TOOL_TIMEOUT_MS`（默认 30 s），结果 ≤ 256 KB，超出截断并说明。
 
-### 8.4 出网管控
+### 8.4 出网管控（2026-10-06 已在真实账号验证）
 
-分发 Worker 的 dispatch namespace 绑定配置 outbound Worker（`pi-studio-outbound`），把应用的 `network` 白名单作为参数传入；
-用户 Worker 的 `fetch` 只放行白名单域名与 `studioUrl`。实施时先在真实账号上验证 outbound 参数传递，再落地。
+分发 Worker 的 dispatch namespace 绑定配置 outbound Worker（`pi-studio-outbound`，参数 `allow`）；每次调用 `env.DISPATCHER.get(name, {}, { outbound: { allow } })`。
+outbound Worker 只放行 `allow` 里的主机（精确匹配主机名），其余 403。
 
 ### 8.5 启用
 
-Agent 编辑页「工具」区新增「应用工具」：列出当前用户已安装且带工具的应用，勾选即把该 Agent 加进对应安装记录的 `toolAgents`。
+应用页的「权限」对话框里有「给 Agent 用的工具」：列出这个应用的工具，勾选哪些 Agent 可以用（写进当前用户这条安装记录的 `toolAgents`）。
+（原设计放在 Agent 编辑页；安装是按人的，放在应用这边更直接——2026-10-06 实施时调整。）
 
 ## 9. 安全
 

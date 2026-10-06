@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="./icon.svg" />
+    <title>我的应用</title>
+  </head>
+  <body>
+    <main id="app">
+      <header>
+        <h1>我的应用</h1>
+        <p id="hello" class="muted">正在连接 Studio…</p>
+      </header>
+      <form id="ask">
+        <textarea id="input" rows="3" placeholder="想让 Agent 做什么？"></textarea>
+        <button type="submit">发送</button>
+      </form>
+      <pre id="output"></pre>
+    </main>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

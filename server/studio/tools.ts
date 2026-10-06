@@ -52,7 +52,7 @@ import { readSandboxDirFiles, readSandboxPath, storeAssetBytes } from "./assets"
 import { publishFilesAsApp, publishSettingsFor, readSandboxManifest } from "./cloudflare-publish";
 import { autoInstallForCreator, refOf } from "./apps/installs";
 import { waitForHttp } from "./preview";
-import { ensureBuiltinSkill, isBuiltinSkill, SKILL_CREATOR_NAME } from "./builtin-skills";
+import { builtinSkillAllowed, builtinSkillsFor } from "./builtin-skills";
 import { safeFetch, safeHeaders, readLimited } from "../network";
 import { createSandboxTools, openSandboxFor, parseSandboxSettings, runSkillScriptInEnv } from "./sandbox";
 import { INSTANCE_ID } from "./instance";
@@ -316,10 +316,7 @@ export async function compileSubToolsetFor(
       /* 失效的技能绑定跳过 */
     }
   }
-  if (agent.data.skillCreator === true) {
-    const builtin = await ensureBuiltinSkill(rootTc.ctx, SKILL_CREATOR_NAME).catch(() => undefined);
-    if (builtin && !tc.skills.some((s) => s.id === builtin.id)) tc.skills.push(builtin);
-  }
+  for (const builtin of await builtinSkillsFor(rootTc.ctx, agent.data)) if (!tc.skills.some((s) => s.id === builtin.id)) tc.skills.push(builtin);
   for (const mid of agent.data.mcpIds || []) {
     try {
       tc.mcpServers.push((await resource(rootTc.ctx, mid, "mcp")) as Resource<McpConfig>);
@@ -439,8 +436,8 @@ async function checkSkill(
   await check(tc, context);
   const cfg = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
   const skill = await resource(tc.ctx, skillId, "skill");
-  // 内置 skill-creator 不进 skillIds：Agent 开着「允许创建技能」就算授权
-  if (!cfg.skillIds.includes(skillId) && !(cfg.skillCreator === true && isBuiltinSkill(skill))) fail(403, "技能权限已撤销");
+  // 内置技能不进 skillIds：提供条件满足就算授权（builtin-skills.ts 的 builtinSkillAllowed）
+  if (!cfg.skillIds.includes(skillId) && !(await builtinSkillAllowed(tc.ctx, cfg, skill))) fail(403, "技能权限已撤销");
 }
 
 /**

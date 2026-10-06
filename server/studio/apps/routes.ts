@@ -85,7 +85,7 @@ export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, c
     }
     if (method === "PATCH") {
       const b = parse(
-        z.object({ pinned: z.boolean().optional(), position: z.number().int().min(0).max(10000).optional(), revoke: z.array(z.string().max(100)).max(50).optional() }).strict(),
+        z.object({ pinned: z.boolean().optional(), position: z.number().int().min(0).max(10000).optional(), revoke: z.array(z.string().max(100)).max(50).optional(), grant: z.array(z.string().max(100)).max(50).optional() }).strict(),
         await h.json(req, 10000),
       );
       h.send(res, await updateInstall(ctx, ref, b));

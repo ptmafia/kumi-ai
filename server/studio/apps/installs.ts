@@ -52,7 +52,10 @@ export type AppInstallState = {
   pinned: boolean;
   position: number;
   grantedScopes: string[];
+  /** 新版本申请、还没确认的权限（主动撤销过的不算） */
   pendingScopes: string[];
+  /** 用户在权限管理里主动撤销的：确认新版本时不会被重新授予 */
+  revokedScopes: string[];
   agentBindings: Record<string, string>;
   unboundSlots: string[];
 };
@@ -148,6 +151,7 @@ export async function loadApp(ctx: Context, ref: AppRef): Promise<LoadedApp> {
 /** 插槽：manifest 声明的 agents。绑定指向已删除的 Agent 也算未绑定。 */
 async function stateOf(ctx: Context, app: LoadedApp, row: AppInstallRow | null): Promise<AppInstallState> {
   const granted = row ? json<string[]>(row.grantedScopes, []) : [];
+  const revoked = row ? json<string[]>(row.revokedScopes, []) : [];
   const bindings = row ? json<Record<string, string>>(row.agentBindings, {}) : {};
   const agentIds = new Set((await resources(ctx, "agent")).map((a) => a.id));
   const liveBindings = Object.fromEntries(Object.entries(bindings).filter(([slot, aid]) => app.manifest.agents[slot] && agentIds.has(aid)));
@@ -156,7 +160,8 @@ async function stateOf(ctx: Context, app: LoadedApp, row: AppInstallRow | null):
     pinned: !!row?.pinned,
     position: row?.position ?? 0,
     grantedScopes: granted.filter((s) => app.manifest.permissions.includes(s)),
-    pendingScopes: app.manifest.permissions.filter((s) => !granted.includes(s)),
+    pendingScopes: app.manifest.permissions.filter((s) => !granted.includes(s) && !revoked.includes(s)),
+    revokedScopes: revoked.filter((s) => app.manifest.permissions.includes(s)),
     agentBindings: liveBindings,
     unboundSlots: Object.keys(app.manifest.agents).filter((slot) => !liveBindings[slot]),
   };
@@ -186,8 +191,10 @@ export async function install(ctx: Context, ref: AppRef, o: { agentBindings?: Re
     bindings[slot] = agentId;
   }
   const t = now();
+  // 确认 = 授予当前 manifest 申请的全部权限，主动撤销过的除外
+  const revoked = row ? json<string[]>(row.revokedScopes, []) : [];
   const fields = {
-    grantedScopes: JSON.stringify(app.manifest.permissions),
+    grantedScopes: JSON.stringify(app.manifest.permissions.filter((s) => !revoked.includes(s))),
     grantedVersion: app.version,
     agentBindings: JSON.stringify(bindings),
     updatedAt: t,
@@ -220,15 +227,22 @@ export async function uninstall(ctx: Context, ref: AppRef): Promise<void> {
   await repo(AppInstalls).delete({ workspaceId: ctx.workspaceId, userId: ctx.userId, appRef: ref });
 }
 
-export async function updateInstall(ctx: Context, ref: AppRef, o: { pinned?: boolean; position?: number; revoke?: string[] }): Promise<AppInstallState> {
+/** 固定 / 排序 / 撤销权限 / 恢复撤销过的权限 */
+export async function updateInstall(ctx: Context, ref: AppRef, o: { pinned?: boolean; position?: number; revoke?: string[]; grant?: string[] }): Promise<AppInstallState> {
   const app = await loadApp(ctx, ref);
   const row = await installRow(ctx, ref);
   if (!row) fail(404, "还没有安装这个应用");
-  const granted = json<string[]>(row!.grantedScopes, []).filter((s) => !(o.revoke ?? []).includes(s));
+  const revoke = (o.revoke ?? []).filter((s) => app.manifest.permissions.includes(s));
+  const grant = (o.grant ?? []).filter((s) => app.manifest.permissions.includes(s));
+  const granted = new Set(json<string[]>(row!.grantedScopes, []));
+  const revoked = new Set(json<string[]>(row!.revokedScopes, []));
+  for (const s of revoke) (granted.delete(s), revoked.add(s));
+  for (const s of grant) (granted.add(s), revoked.delete(s));
   await repo(AppInstalls).update(
     { id: row!.id },
     {
-      grantedScopes: JSON.stringify(granted),
+      grantedScopes: JSON.stringify([...granted]),
+      revokedScopes: JSON.stringify([...revoked]),
       ...(o.pinned !== undefined ? { pinned: o.pinned } : {}),
       ...(o.position !== undefined ? { position: Math.max(0, Math.floor(o.position)) } : {}),
       updatedAt: now(),

@@ -283,6 +283,7 @@ export type AppInstallState = {
   position: number;
   grantedScopes: string[];
   pendingScopes: string[];
+  revokedScopes: string[];
   agentBindings: Record<string, string>;
   unboundSlots: string[];
 };

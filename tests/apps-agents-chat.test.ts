@@ -45,6 +45,13 @@ test("不能续聊别的会话（不是本应用建的）", async () => {
   await assert.rejects(invokeCapability(a, ref, "agents.chat", { slot: "writer", input: "x", sessionId: "s_plain" }, () => {}), (e: any) => e.status === 403);
 });
 
+test("应用发起的会话只能由发起人续聊：同应用的其他安装者拿到 sessionId 也不行（审查 I6）", async () => {
+  const other = await addMember(workspaceId, "u_chat_other", "editor");
+  await apps.install(other, ref, { agentBindings: { writer } });
+  const mine: any = await invokeCapability(a, ref, "agents.chat", { slot: "writer", input: "我的会话" }, () => {});
+  await assert.rejects(invokeCapability(other, ref, "agents.chat", { slot: "writer", input: "偷看", sessionId: mine.sessionId }, () => {}), (e: any) => e.status === 403);
+});
+
 test("插槽没绑定 409；查看者 403", async () => {
   await assert.rejects(invokeCapability(a, ref, "agents.chat", { slot: "reviewer", input: "x" }, () => {}), (e: any) => e.status === 409 && /reviewer/.test(e.message));
   await apps.install(viewer, ref, { agentBindings: { writer } });

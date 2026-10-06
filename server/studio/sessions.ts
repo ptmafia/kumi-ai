@@ -405,7 +405,7 @@ export async function deleteSessionStorage(
 }
 
 /** 新建会话（会话页 POST /sessions 与应用的 agents.chat 共用）；appRef = 由哪个应用发起。 */
-export async function createSession(ctx: Context, agentId: string, name: string, o: { appRef?: string } = {}) {
+export async function createSession(ctx: Context, agentId: string, name: string, o: { appRef?: string; appUserId?: string } = {}) {
   const a = await resource(ctx, agentId, "agent"),
     sid = id("session");
   await dbRepo(Sessions).insert({
@@ -422,6 +422,7 @@ export async function createSession(ctx: Context, agentId: string, name: string,
     lastPreview: null,
     needsResume: false,
     appRef: o.appRef ?? null,
+    appUserId: o.appUserId ?? null,
   });
   return ownSession(ctx, sid);
 }

@@ -74,16 +74,24 @@ test("新版本多申请的权限在确认前不生效，原有权限照常；�
   assert.deepEqual(apps.effectiveScopes(loaded, confirmed).sort(), ["data.shared", "data.user"]);
 });
 
-test("撤销权限、取消固定、调整顺序", async () => {
+test("撤销权限：撤销的不算待确认、确认新版本时不会被重新授予，只能主动恢复；取消固定、调整顺序（审查 I6）", async () => {
   const app = await publishTestApp(a, "tune", { permissions: ["data.user", "user.read"] });
   const ref = apps.refOf(app.id);
   await apps.autoInstallForCreator(a, ref, {});
   const st = await apps.updateInstall(a, ref, { revoke: ["user.read"], pinned: false, position: 7 });
   assert.deepEqual(st.grantedScopes, ["data.user"]);
-  assert.deepEqual(st.pendingScopes, ["user.read"], "撤销的权限回到待确认");
+  assert.deepEqual(st.revokedScopes, ["user.read"]);
+  assert.deepEqual(st.pendingScopes, [], "主动撤销的不触发授权页");
   assert.equal(st.pinned, false);
   assert.equal(st.position, 7);
   assert.ok(!(await apps.pinnedApps(a)).some((p) => p.ref === ref));
+  await publishTestApp(a, "tune", { permissions: ["data.user", "user.read", "data.shared"] });
+  assert.deepEqual((await apps.getInstall(a, ref)).pendingScopes, ["data.shared"]);
+  const confirmed = await apps.install(a, ref, {});
+  assert.deepEqual(confirmed.grantedScopes.sort(), ["data.shared", "data.user"], "确认新版本不会重新授予撤销过的");
+  const restored = await apps.updateInstall(a, ref, { grant: ["user.read"] });
+  assert.deepEqual(restored.revokedScopes, []);
+  assert.ok(restored.grantedScopes.includes("user.read"));
 });
 
 test("取消分享：安装者那边变为不可用（说明原因），数据与安装保留；重新分享恢复", async () => {

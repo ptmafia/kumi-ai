@@ -2,7 +2,7 @@ import { deleteSessionUploads, readUpload } from "./studio/uploads";
 import { readAssetFile } from "./studio/assets";
 import { assetPreviewStatus, startAssetPreview } from "./studio/preview";
 import { publishAsset, unpublishApp } from "./studio/cloudflare-publish";
-import { followRunEvents } from "./studio/run-follow";
+import { followRunEvents, sseHeartbeatMs } from "./studio/run-follow";
 import { handleAppsApi } from "./studio/apps/routes";
 import { pinnedApps, refOf, removeAppEverywhere } from "./studio/apps/installs";
 import { isPlatformAdmin } from "./studio/apps/store";
@@ -157,9 +157,13 @@ function streamRunEvents(
   res.flushHeaders();
   const ac = new AbortController();
   res.on("close", () => ac.abort());
+  const heartbeat = setInterval(() => !res.writableEnded && res.write(": ping\n\n"), sseHeartbeatMs());
   void followRunEvents(ctx, runId, (e) => res.write(`id: ${e.id}\ndata: ${JSON.stringify(e)}\n\n`), { after, signal: ac.signal })
     .catch(() => {})
-    .finally(() => res.end());
+    .finally(() => {
+      clearInterval(heartbeat);
+      res.end();
+    });
 }
 /**
  * sessions 行对外的线上形状保持不变：archived / needsResume 在实体里是 boolean

@@ -7,6 +7,7 @@ import { createListing, delistListing, isPlatformAdmin, listStore, relistListing
 import { invokeCapability, isStreamingCapability } from "./capabilities";
 import { catalog, getInstall, install, loadApp, parseAppRef, setVisibility, summaryOf, uninstall, updateInstall } from "./installs";
 import { scopeLabel } from "./manifest";
+import { sseHeartbeatMs } from "../run-follow";
 
 type Helpers = {
   send: (res: ServerResponse, data: unknown, status?: number) => void;
@@ -126,6 +127,11 @@ export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, c
       startSse();
       if (!res.writableEnded) res.write(`data: ${JSON.stringify(m)}\n\n`);
     };
+    // 长时间没有片段（例如等用户审批）时定期发注释行，防止代理断开空闲连接
+    const heartbeat = setInterval(() => {
+      startSse();
+      if (!res.writableEnded) res.write(": ping\n\n");
+    }, sseHeartbeatMs());
     try {
       const value = await invokeCapability(ctx, ref, b.capability, b.args, (chunk) => write({ chunk }), ac.signal, limit ? { scopes: limit.tokenScopes, readOnly: limit.readOnly } : undefined);
       write({ done: true, value });
@@ -135,6 +141,8 @@ export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, c
       const err = e as { status?: number; message?: string };
       write({ error: { status: err.status ?? 500, message: err.message ?? String(e) } });
       res.end();
+    } finally {
+      clearInterval(heartbeat);
     }
     return true;
   }

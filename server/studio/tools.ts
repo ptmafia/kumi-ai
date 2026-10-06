@@ -49,7 +49,8 @@ import {
 } from "../store";
 import { saveSkillFiles, skillFile } from "../skills";
 import { readSandboxDirFiles, readSandboxPath, storeAssetBytes } from "./assets";
-import { publishFilesAsApp, publishSettingsFor } from "./cloudflare-publish";
+import { publishFilesAsApp, publishSettingsFor, readSandboxManifest } from "./cloudflare-publish";
+import { autoInstallForCreator, refOf } from "./apps/installs";
 import { waitForHttp } from "./preview";
 import { ensureBuiltinSkill, isBuiltinSkill, SKILL_CREATOR_NAME } from "./builtin-skills";
 import { safeFetch, safeHeaders, readLimited } from "../network";
@@ -616,6 +617,11 @@ const publishAppParams = Type.Object({
   name: Type.String({ description: "应用名（英文小写最好，会出现在访问地址里）；同名再次发布会更新同一个应用" }),
   description: Type.Optional(Type.String({ description: "一句话说明" })),
   spa: Type.Optional(Type.Boolean({ description: "单页应用（前端路由）：找不到的路径回退到 index.html，默认 true" })),
+  agents: Type.Optional(
+    Type.Record(Type.String(), Type.String(), {
+      description: "studio-app.json 里 Agent 插槽 → 本空间 Agent id（作者自己那份的绑定）；不填时每个插槽都绑定当前 Agent",
+    }),
+  ),
 });
 
 const runSkillScriptParams = Type.Object({
@@ -1780,8 +1786,9 @@ export async function compileTools(
       name: "publish_app",
       label: "发布应用",
       description:
-        "把沙箱里构建好的静态站点（根部有 index.html，例如 Vite / React 项目的 dist 目录）发布到 Cloudflare，得到一个公开访问、可以嵌入其他应用的地址，" +
-        "并记录到资产库。需要构建的项目先在沙箱里 npm run build。发布需要用户确认。",
+        "把沙箱里构建好的静态站点（根部有 index.html，例如 Vite / React 项目的 dist 目录）发布成 Studio 应用：上线到 Cloudflare、记录到资产库、" +
+        "为用户安装并固定到菜单栏（appUrl 是 Studio 里打开它的地址）。项目根目录的 studio-app.json 是应用的 manifest（名称、Agent 插槽、权限，见 app-creator 技能）。" +
+        "需要构建的项目先在沙箱里 npm run build。同名再次发布即更新版本。发布需要用户确认。",
       parameters: publishAppParams,
       executionMode: "sequential",
       async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
@@ -1791,21 +1798,31 @@ export async function compileTools(
         requireEdit(toolContext.ctx);
         const cfg = await publishSettingsFor(toolContext.ctx);
         if (!cfg) fail(400, "应用发布配置已被移除");
+        // 应用即扩展：项目里的 studio-app.json（发布目录或其上两级）是应用的 manifest；没有就是纯展示应用
+        const manifest = await readSandboxManifest(toolContext.env, params.path, context);
         const files = await readSandboxDirFiles(toolContext.env, params.path, context);
         const app = await publishFilesAsApp(toolContext.ctx, cfg!, params.name, files, {
           description: params.description,
           agentId: toolContext.agentId,
           sessionId: toolContext.sessionId,
           spa: params.spa !== false,
+          ...(manifest ? { manifest } : {}),
         });
+        const ref = refOf(app.id);
+        const bindings = Object.fromEntries(Object.keys(app.data.manifest.agents).map((slot) => [slot, params.agents?.[slot] ?? toolContext.agentId]));
+        await autoInstallForCreator(toolContext.ctx, ref, bindings);
         emit(toolContext.ctx, toolContext.runId, "artifact_created", { id: app.id, name: app.name });
         return textResult({
           published: true,
-          created: true,
+          created: app.data.version === 1,
           id: app.id,
+          ref,
           name: app.name,
+          version: app.data.version,
+          appUrl: `#/apps/${ref}`,
           url: app.data.url,
           files: app.data.fileCount,
+          permissions: app.data.manifest.permissions,
           embed: `<iframe src="${app.data.url}" style="width:100%;height:640px;border:0" loading="lazy"></iframe>`,
         });
       },

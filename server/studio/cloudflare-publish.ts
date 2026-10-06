@@ -17,7 +17,10 @@ import { Workspaces } from "../db/entities.ts";
 import { addResource, fail, resource, resources, sha, updateResource, type Context } from "../store";
 import { readAssetFile, mimeOfFile, PROJECT_SKIP_DIRS } from "./assets";
 import { platformPublishConfig } from "./cloudflare-platform";
-import { defaultManifest, type AppManifest } from "./apps/manifest";
+import { posix } from "node:path";
+import type { ExecutionEnv } from "@earendil-works/pi-agent-core";
+import { defaultManifest, parseManifest, type AppManifest } from "./apps/manifest";
+import { autoInstallForCreator, refOf } from "./apps/installs";
 import type { ArtifactConfig, Resource } from "../../shared/types";
 
 export type PublishConfig = { accountId: string; namespace: string; apiToken: string; urlTemplate: string };
@@ -320,5 +323,28 @@ export async function publishAsset(ctx: Context, assetId: string, o: { name?: st
       fail(400, "这个项目里没有可直接发布的 index.html（dist / build / out / 根目录）。需要先构建：让 Agent 在沙箱里构建后用 publish_app 发布，或保存构建产物后再发布");
     files = root!;
   } else fail(400, "只有 HTML 资产和项目包（zip）可以发布");
-  return publishFilesAsApp(ctx, cfg!, name, files!, { description: a.data.description, agentId: a.data.agentId, sessionId: a.data.sessionId, sourceAssetId: a.id });
+  const app = await publishFilesAsApp(ctx, cfg!, name, files!, { description: a.data.description, agentId: a.data.agentId, sessionId: a.data.sessionId, sourceAssetId: a.id });
+  await autoInstallForCreator(ctx, refOf(app.id), {});
+  return app;
+}
+
+/** 沙箱里项目的 studio-app.json：先找发布目录，再找上一级、上两级（Vite 的 dist 在项目根目录下）。没有返回 undefined；不合法抛 400。 */
+export async function readSandboxManifest(env: ExecutionEnv, dir: string, context: import("@earendil-works/pi-agent-core").Context): Promise<AppManifest | undefined> {
+  let d = dir.replace(/\/+$/, "") || "/";
+  for (let i = 0; i < 3; i++) {
+    const r = await env.readTextFile(posix.join(d, "studio-app.json"), context);
+    if (r.ok) {
+      let raw: unknown;
+      try {
+        raw = JSON.parse(r.value);
+      } catch {
+        fail(400, `studio-app.json 不是合法的 JSON（${posix.join(d, "studio-app.json")}）`);
+      }
+      return parseManifest(raw);
+    }
+    const up = posix.dirname(d);
+    if (up === d) break;
+    d = up;
+  }
+  return undefined;
 }

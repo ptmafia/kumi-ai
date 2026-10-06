@@ -203,3 +203,60 @@ test("网络层断开会重试（实测本机到 api.cloudflare.com 偶发 fetch
   await assert.rejects(publishStaticSite({ ...cfg, apiToken: "wrong" }, publishScriptName(workspaceId, "retry-site-3"), site, { spa: false }), /Cloudflare API 调用失败/);
   assert.equal(fake.calls.length - before, 1, "HTTP 错误只调用一次");
 });
+
+test("publish_app 读项目里的 studio-app.json：manifest 存进应用、作者自动安装并固定、插槽默认绑定当前 Agent；manifest 不合法时不发布", async () => {
+  await configurePublish();
+  const backend = fakeE2bBackend();
+  _setE2bBackendForTests(() => backend);
+  try {
+    const agent = await addResource(ctx, "agent", "做应用的 Agent", {
+      description: "", prompt: "p", color: "blue", providerId: "demo", model: "", skillIds: [], toolIds: [], mcpIds: [],
+      memoryEnabled: false, memoryWrite: false, artifactEnabled: true, sandboxTools: true, maxTurns: 12, maxTokens: 4096,
+      timeoutSeconds: 180, approvalTimeoutSeconds: 300, autoApprove: [], subAgentIds: [], reasoningLevel: "off",
+      temperature: 0.3, starters: [], promptTemplates: [], status: "ready",
+    } as AgentConfig);
+    await insertRow("sessions", { id: "s_mf", workspaceId, agentId: agent.id, name: "s", createdAt: now(), updatedAt: now() });
+    await insertRow("runs", { id: "run_mf", workspaceId, sessionId: "s_mf", status: "running", mode: "live", snapshot: "{}", createdAt: now() });
+    const tc: StudioToolContext = { ctx, agentId: agent.id, runId: "run_mf", sessionId: "s_mf", skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agent.id], mcpServers: [], mcpConnections: [] };
+    const setup = await prepareSandbox(ctx, "s_mf", []);
+    assert.ok("env" in setup);
+    tc.env = setup.env;
+    const manifest = { manifestVersion: 1, name: "周报助手", description: "写周报", agents: { writer: { description: "写周报的 Agent" } }, permissions: ["agents.chat:writer", "data.user"] };
+    await setup.env.writeFile("/home/user/projects/weekly/studio-app.json", JSON.stringify(manifest), cc);
+    await setup.env.writeFile("/home/user/projects/weekly/dist/index.html", "<h1>周报</h1>", cc);
+    const tool = (await compileTools(tc)).find((t) => t.name === "publish_app")!;
+    const inv: AgentHarnessToolInvocation = { invocationId: "i", operationId: "run_mf", turnId: "t", getMemo: async () => undefined, setMemo: async () => {} };
+    const r = await tool.execute("c", { path: "/home/user/projects/weekly/dist", name: "weekly" }, () => {}, tc, inv, cc);
+    const out = JSON.parse((r.content as any[])[0].text);
+    assert.equal(out.published, true, JSON.stringify(out));
+    assert.equal(out.appUrl, `#/apps/res:${out.id}`);
+    const app = await resource(ctx, out.id, "artifact");
+    assert.equal(app.data.manifest.name, "周报助手");
+    assert.deepEqual(app.data.manifest.permissions, ["agents.chat:writer", "data.user"]);
+    const { getInstall, refOf, pinnedApps } = await import("../server/studio/apps/installs");
+    const st = await getInstall(ctx, refOf(out.id));
+    assert.equal(st.installed, true);
+    assert.deepEqual(st.agentBindings, { writer: agent.id });
+    assert.ok((await pinnedApps(ctx)).some((p) => p.ref === refOf(out.id)));
+
+    // manifest 不合法：工具返回错误，不发布
+    const before = fake.scripts.size;
+    await setup.env.writeFile("/home/user/projects/bad/studio-app.json", JSON.stringify({ ...manifest, backend: { main: "w.js" } }), cc);
+    await setup.env.writeFile("/home/user/projects/bad/dist/index.html", "<h1>bad</h1>", cc);
+    await assert.rejects(tool.execute("c2", { path: "/home/user/projects/bad/dist", name: "bad-app" }, () => {}, tc, inv, cc), /暂不支持应用后端/);
+    assert.equal(fake.scripts.size, before);
+  } finally {
+    _setE2bBackendForTests(undefined);
+    await _resetE2bPoolsForTests();
+  }
+});
+
+test("资产库「发布为应用」：没有 manifest 的 HTML 成为纯展示应用，作者自动安装", async () => {
+  await configurePublish();
+  const html = await addResource(ctx, "artifact", "活动页", { format: "html", content: "<h1>活动</h1>", description: "", agentId: "", sessionId: "" });
+  const app = await publishAsset(ctx, html.id, { name: "promo-page" });
+  assert.deepEqual(app.data.manifest.permissions, []);
+  assert.equal(app.data.manifest.name, "promo-page");
+  const { getInstall, refOf } = await import("../server/studio/apps/installs");
+  assert.equal((await getInstall(ctx, refOf(app.id))).installed, true);
+});

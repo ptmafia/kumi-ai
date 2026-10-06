@@ -55,5 +55,24 @@
 ## 已知限制
 
 - 应用工具回调 Studio 需要 Studio 有公网地址（`STUDIO_PUBLIC_URL`）；本地开发可以用 `cloudflared tunnel --url http://127.0.0.1:3008` 临时提供。
-- 发布用路径形式（`https://<分发 Worker>/<应用>/`）时，所有应用共用同一个源：宿主桥按源区分不了同一部署里的不同应用，应用之间也能读到彼此的 localStorage。
-  生产环境用子域名形式（`CF_PUBLISH_URL_TEMPLATE=https://{name}.apps.example.com/`，需要通配 DNS 与路由，见 `sandbox/cloudflare-dispatch/README.md`），每个应用一个源。
+- 发布用路径形式（`https://<分发 Worker>/<应用>/`）时，所有应用共用同一个来源：宿主桥按源区分不了同一部署里的不同应用，应用之间也能读到彼此的
+  localStorage（「设置 → 应用发布」里会提示）。生产环境切到子域名形式，每个应用一个来源：
+
+  ```bash
+  CF_ACCOUNT_ID=… CF_API_TOKEN=… CF_DISPATCH_SECRET=<.env 里的同一个> \
+    node scripts/cloudflare-publish-setup.mjs --apps-domain apps.example.com --zone example.com
+  # 然后把打印出的 CF_PUBLISH_URL_TEMPLATE=https://{name}.apps.example.com/ 写进 .env 并重启；已发布的应用重新发布一次即换到新地址
+  ```
+
+  脚本会建 `*.apps.example.com` 的代理 DNS 与路由（已存在就跳过）。证书：Universal SSL 只覆盖 `*.example.com` 一级，
+  比 zone 深一级以上需要 Advanced Certificate Manager；也可以单独准备一个域名直接做 apps-domain。Cloudflare 沙箱的预览同理
+  （桥接 Worker 的 `PREVIEW_HOSTNAME` + `CF_SANDBOX_PREVIEW_DOMAIN`）。
+
+## 运维要点
+
+- 环境变量：`CF_DISPATCH_SECRET`（必填，工具验签）、`STUDIO_PUBLIC_URL`（工具回调）、`PLATFORM_ADMIN_USER_IDS`、`APP_INVOKE_PER_MINUTE`、
+  `APP_DATA_MAX_BYTES`、`APP_TOOL_TIMEOUT_MS`、`SSE_HEARTBEAT_MS`（默认 15 秒）。改分发 Worker 的验签密钥时 Studio 与分发 Worker 要同时换。
+- 速率限制按实例计数（与 API Key 的限流一致）；多实例部署时总上限约为「实例数 × APP_INVOKE_PER_MINUTE」。
+- 审计：有副作用的能力调用与被拒的调用写 `app.invoke`；上架 / 下架写 `store.*`；分享写 `app.share`。
+- 应用与商店接口只接受登录用户（不接受 API Key）；应用工具的令牌只能调 invoke，不能调 `agents.chat`，只读工具的令牌只读，调用结束即作废。
+- outbound Worker 启用后，用户 Worker 不能用 `connect()` 开 TCP（Cloudflare 文档），出网只能经白名单。

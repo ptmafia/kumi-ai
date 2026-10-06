@@ -153,3 +153,18 @@ test("审查 M1：outbound Worker 转发时不跟随重定向（白名单内主�
     globalThis.fetch = real;
   }
 });
+
+test("子域名形式：应用按主机名分发；工具调用同样验签（脚本名取自主机名）；伪造的 x-studio-verified 被剥掉", async () => {
+  const { env, calls } = capturingEnv();
+  (env as any).APPS_DOMAIN = "apps.acme.com";
+  const body = '{"args":{}}';
+  const sig = signToolRequest(SECRET, APP, ["api.example.com"], body, Date.now(), "/__studio/tools/make_report");
+  const ok = await worker.fetch(new Request(`https://${APP}.apps.acme.com/__studio/tools/make_report`, { method: "POST", headers: { "content-type": "application/json", ...sig }, body }), env);
+  assert.equal(ok.status, 200);
+  assert.deepEqual(calls.at(-1), { name: APP, allow: '["api.example.com"]', verified: "1", path: "/__studio/tools/make_report", body });
+  const forged = await worker.fetch(new Request(`https://a-49df791a-other.apps.acme.com/__studio/tools/make_report`, { method: "POST", headers: { "content-type": "application/json", ...sig }, body }), env);
+  assert.equal(forged.status, 403, "签给别的应用的签名不能用");
+  await worker.fetch(new Request(`https://${APP}.apps.acme.com/`, { headers: { "x-studio-verified": "1" } }), env);
+  assert.equal(calls.at(-1)!.verified, null);
+  assert.equal(calls.at(-1)!.allow, "[]");
+});

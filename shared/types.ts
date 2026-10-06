@@ -44,6 +44,8 @@ export type AgentConfig = {
   /** 允许 Agent 自己创建技能：带上内置 skill-creator 技能与 create_skill 工具（需确认）。
    * 默认关；老数据没有这个键，读取时按 `=== true` 判定。 */
   skillCreator?: boolean;
+  /** Solo 模式：独立跑完整个任务，工具调用不等人确认（每次都留审计记录）。默认关；老数据按 `=== true` 判定。 */
+  soloMode?: boolean;
   maxTurns: number;
   maxTokens: number;
   timeoutSeconds: number;
@@ -174,6 +176,7 @@ export const defaultAgent: AgentConfig = {
   artifactEnabled: true,
   sandboxTools: false,
   skillCreator: false,
+  soloMode: false,
   maxTurns: 12,
   maxTokens: 4096,
   timeoutSeconds: 180,

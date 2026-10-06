@@ -11,6 +11,7 @@ import {
   isDirty,
   newAgentDraft,
   normalizeAgent,
+  NUMBER_FIELDS,
   toSavePayload,
   validateAgent,
   visibleErrors,
@@ -42,6 +43,7 @@ test("normalizeAgent：缺省字段补成与服务端 agentSchema 相同的默�
     artifactEnabled: true,
     sandboxTools: false,
     skillCreator: false,
+    soloMode: false,
     maxTurns: 12,
     maxTokens: 4096,
     timeoutSeconds: 180,
@@ -143,14 +145,14 @@ test("validateAgent：名称和提示词必填（只有空白也不行），长�
 });
 
 test("validateAgent：数字字段的空值、非数字、小数（整数字段）、超出范围都报错并写明范围", () => {
-  for (const v of ["", "abc", "12.5", "0", "41", "-1"])
-    assert.equal(validateAgent({ ...valid(), maxTurns: v }).maxTurns, "请填写 1–40 之间的整数", `maxTurns=${JSON.stringify(v)}`);
-  assert.equal(validateAgent({ ...valid(), maxTurns: " 40 " }).maxTurns, undefined);
+  for (const v of ["", "abc", "12.5", "0", "201", "-1"])
+    assert.equal(validateAgent({ ...valid(), maxTurns: v }).maxTurns, "请填写 1–200 之间的整数", `maxTurns=${JSON.stringify(v)}`);
+  assert.equal(validateAgent({ ...valid(), maxTurns: " 200 " }).maxTurns, undefined);
   // Chrome 的数字框允许"12.0"：整数字段接受整数值的小数写法，与 isDirty 的判断一致，保存时写成 12
   assert.equal(validateAgent({ ...valid(), maxTurns: "12.0" }).maxTurns, undefined);
   assert.equal(draftToPayload({ ...valid(), maxTurns: "12.0" }).data.maxTurns, 12);
   assert.equal(validateAgent({ ...valid(), maxTokens: "255" }).maxTokens, "请填写 256–32000 之间的整数");
-  assert.equal(validateAgent({ ...valid(), timeoutSeconds: "901" }).timeoutSeconds, "请填写 15–900 之间的整数");
+  assert.equal(validateAgent({ ...valid(), timeoutSeconds: "7201" }).timeoutSeconds, "请填写 15–7200 之间的整数");
   assert.equal(validateAgent({ ...valid(), approvalTimeoutSeconds: "29" }).approvalTimeoutSeconds, "请填写 30–3600 之间的整数");
   assert.equal(validateAgent({ ...valid(), temperature: "2.1" }).temperature, "请填写 0–2 之间的数值");
   assert.equal(validateAgent({ ...valid(), temperature: "0" }).temperature, undefined);
@@ -317,4 +319,13 @@ test("skillCreator：缺失读成 false（默认关），DRAFT_KEYS 与 FIELD_LA
   assert.equal(normalizeAgent({ skillCreator: true } as any).skillCreator, true);
   assert.ok((DRAFT_KEYS as readonly string[]).includes("skillCreator"));
   assert.equal((FIELD_LABEL as Record<string, string>).skillCreator, "允许创建技能");
+});
+
+test("Solo：normalizeAgent 缺失读成 false；字段与标签齐全；数字范围放宽到 200 轮 / 7200 秒", () => {
+  assert.equal(normalizeAgent({}).soloMode, false);
+  assert.equal(normalizeAgent({ soloMode: true } as any).soloMode, true);
+  assert.ok((DRAFT_KEYS as readonly string[]).includes("soloMode"));
+  assert.equal((FIELD_LABEL as Record<string, string>).soloMode, "Solo 模式");
+  assert.equal(NUMBER_FIELDS.maxTurns.max, 200);
+  assert.equal(NUMBER_FIELDS.timeoutSeconds.max, 7200);
 });

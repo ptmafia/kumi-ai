@@ -954,3 +954,39 @@ test("decideApproval：本进程没有 resolver 时只写库并发 approval_deci
   assert.equal((await findRow("actions", { id: aid })).status, "approved");
   assert.ok((await eventsOfRun(runId)).some((e) => e.type === "approval_decided"), "前端要靠这个事件移除待批卡片");
 });
+
+// ============================================================
+// Solo 模式（2026-10-06）：Agent 独立跑完整个任务，需要审批的工具一律自动放行并留痕
+// ============================================================
+test("Solo：需要审批的工具直接放行，不发 approval_required；actions 行 approved、decidedBy=solo", { timeout: 5000 }, async () => {
+  const runId = id("run");
+  await makeRun(runId);
+  const agent = await makeAgent({ soloMode: true } as any);
+  const r = await hookWith(ctx, agent).handler({ lane: "main", runId, toolCallId: "tc_solo", toolName: "danger_tool", args: { x: 1 } }, chordContext);
+  assert.equal(r, undefined, "Solo 下应直接放行");
+  const row = (await actionsOfRun(runId))[0] as any;
+  assert.equal(row.status, "approved");
+  assert.equal(row.decidedBy, "solo");
+  assert.ok(!(await eventsOfRun(runId)).some((e) => e.type === "approval_required"));
+});
+
+test("Solo：子 Agent 自己没开 Solo，但顶层运行的 Agent 开了——子运行的审批同样自动放行", { timeout: 5000 }, async () => {
+  const { cascadeParent } = await import("../server/studio/run-tree");
+  const { registerRun } = await import("../server/studio/run-context");
+  const parentRun = id("run");
+  const childRun = id("run");
+  await makeRun(parentRun);
+  await makeRun(childRun);
+  const parentAgent = await makeAgent({ soloMode: true } as any);
+  const childAgent = await makeAgent();
+  const unregister = registerRun({ runId: parentRun, ctx, agent: parentAgent as any, tc: {} as any, sessionId: "s", turns: 0 });
+  cascadeParent.set(childRun, parentRun);
+  try {
+    const r = await hookWith(ctx, childAgent).handler({ lane: "sub:x", runId: childRun, toolCallId: "tc_child", toolName: "danger_tool", args: { y: 2 } }, chordContext);
+    assert.equal(r, undefined);
+    assert.equal(((await actionsOfRun(childRun))[0] as any).decidedBy, "solo");
+  } finally {
+    cascadeParent.delete(childRun);
+    unregister();
+  }
+});

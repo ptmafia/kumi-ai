@@ -34,7 +34,7 @@ flowchart TD
 4. 多实例部署下先看这个会话上一次运行是否由别的实例驱动（`runs.instanceId`），是则淘汰本实例缓存的 harness 与会话内存态。然后从会话级注册表（`server/studio/registry.ts`）取得这个会话的 Pi Core `AgentHarness`：同一会话的多次运行复用同一个实例，hooks 只在构造时注册一次；每次运行 `setTools` 并把 lane 的活动工具集对齐到本次工具名；模型目录变化时重建实例。运行本身登记进运行注册表（`server/studio/run-context.ts`），harness 的 `toolContext` / `systemPrompt` 以及审批、生成参数、轮数守卫等钩子都按 Context 里的 runId 反查这次运行的配置。
 5. `before_payload` 钩子把 Agent 的 temperature / max_tokens 写进 provider 请求体；`turn_end` 计数达到 maxTurns 即中止运行。
 6. 持久化消息与工具事件，经 SSE 向页面推送。浏览器可按事件序号重连，后台任务不依赖页面存活。运行中的插话走 harness 的 steer / followUp / nextRun 队列，可取消排队项；收到插话 / 停止请求的实例若不是驱动实例，请求先写 `run_commands` 表，驱动实例每 `COMMAND_POLL_MS` 认领执行（`server/studio/commands.ts`）。每次运行的 Context 带 telemetry：`studio.run` 根 span 与 harness 钩子 span 落进 `spans` 表（`server/studio/telemetry.ts`），会话菜单「查看运行追踪」按父子层级展示。
-7. 需要确认的工具先写操作记录，再暂停等待：先登记进程内 resolver，同时每 `APPROVAL_POLL_MS` 读一次自己的 `actions` 行——决策可以由任一实例写库（`decideApproval` 没有本地等待者时只写库、发 `approval_decided`），驱动实例在轮询里落定。确认后重新校验用户、Agent 绑定和连接配置，才发出实际请求。
+7. 需要确认的工具先写操作记录，再暂停等待：先登记进程内 resolver，同时每 `APPROVAL_POLL_MS` 读一次自己的 `actions` 行——决策可以由任一实例写库（`decideApproval` 没有本地等待者时只写库、发 `approval_decided`），驱动实例在轮询里落定。确认后重新校验用户、Agent 绑定和连接配置，才发出实际请求。Agent 开了 Solo 模式（或委派链顶层运行的 Agent 开了）时，需要审批的调用直接记为 `approved / decidedBy=solo` 并放行；中断后结果未知的重调记为 `rejected / decidedBy=solo` 并把原因告诉模型，不挂起等人。
 8. 完成、失败、达到限制或取消后写最终状态（含按 pi-ai 目录价格累计的 `cost`）、清除会话锁、关闭本次运行的沙箱与 MCP 客户端；harness 释放引用，空闲 10 分钟（`HARNESS_IDLE_MS`）后关闭，会话删除、归档或进程停机时立即关闭。
 
 上下文超过阈值时由 harness 的 compaction 把早前对话压成摘要条目，原始会话仍在会话文件里。当前提示词与已加载 Skill 大小需要合理控制。

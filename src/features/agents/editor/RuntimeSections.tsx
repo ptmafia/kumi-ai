@@ -68,6 +68,13 @@ export function MemorySection({ form, readOnly }: SectionProps) {
         >
           <Switch checked={d.skillCreator === true} onCheckedChange={(v) => form.set("skillCreator", v)} aria-label={FIELD_LABEL.skillCreator} {...guard} />
         </SwitchRow>
+        <SwitchRow
+          title={FIELD_LABEL.soloMode}
+          description="让 Agent 独立跑完整个任务：bash、写文件、脚本、HTTP、MCP 等工具调用不再等你确认（每次都记录在审计里），它委派的子 Agent 同样生效；系统提示词会要求它不中途提问、自行假设、做完汇报。上次中断、结果未知的调用不会被自动重复执行。长任务建议同时调高「最大轮数」和「运行时限」。"
+          note={d.soloMode === true ? "已开启：工具调用不会再弹出确认" : undefined}
+        >
+          <Switch checked={d.soloMode === true} onCheckedChange={(v) => form.set("soloMode", v)} aria-label={FIELD_LABEL.soloMode} {...guard} />
+        </SwitchRow>
       </div>
       <p className="m-0 flex flex-wrap items-center gap-x-2 text-caption text-ink-3">
         关闭长期记忆不会删除已有记忆。需要移除内容时，请前往记忆管理。

@@ -10,9 +10,9 @@
 import { defaultAgent, type AgentConfig, type Resource } from "../../../shared/types";
 
 export const NUMBER_FIELDS = {
-  maxTurns: { min: 1, max: 40, step: 1, integer: true },
+  maxTurns: { min: 1, max: 200, step: 1, integer: true },
   maxTokens: { min: 256, max: 32000, step: 256, integer: true },
-  timeoutSeconds: { min: 15, max: 900, step: 1, integer: true },
+  timeoutSeconds: { min: 15, max: 7200, step: 1, integer: true },
   approvalTimeoutSeconds: { min: 30, max: 3600, step: 1, integer: true },
   temperature: { min: 0, max: 2, step: 0.1, integer: false },
 } as const;
@@ -63,6 +63,7 @@ export const DRAFT_KEYS = [
   "artifactEnabled",
   "sandboxTools",
   "skillCreator",
+  "soloMode",
   "providerId",
   "model",
   "maxTurns",
@@ -98,6 +99,7 @@ export const FIELD_LABEL: Record<DraftKey, string> = {
   artifactEnabled: "允许产出资产",
   sandboxTools: "沙箱工具",
   skillCreator: "允许创建技能",
+  soloMode: "Solo 模式",
   providerId: "模型连接",
   model: "模型名称覆盖",
   maxTurns: "最大轮数",
@@ -158,6 +160,7 @@ export function normalizeAgent(data?: Partial<AgentConfig> | null): AgentConfig 
     // Phase 9：默认关，老数据没有这个键
     sandboxTools: d.sandboxTools === true,
     skillCreator: d.skillCreator === true,
+    soloMode: d.soloMode === true,
     maxTurns: num(d.maxTurns, 12),
     maxTokens: num(d.maxTokens, 4096),
     timeoutSeconds: num(d.timeoutSeconds, 180),

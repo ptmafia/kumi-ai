@@ -3902,7 +3902,9 @@ test("多实例：上一次运行由别的实例驱动时，本实例缓存的�
   const first = peekHarness(workspaceId, sessionId);
   assert.ok(first, "第一次运行后实例应缓存");
   // 模拟另一个实例在这个会话上跑过一次
-  await insertRow("runs", { id: id("run"), workspaceId, sessionId, status: "completed", mode: "live", snapshot: "{}", createdAt: now() + 1, finishedAt: now() + 2, instanceId: "other-instance", heartbeatAt: now() });
+  // 时间顺序必须是 r1 < 别的实例的运行 < r2：createdAt 是毫秒精度，写当前时间后等几毫秒再发 r2
+  await insertRow("runs", { id: id("run"), workspaceId, sessionId, status: "completed", mode: "live", snapshot: "{}", createdAt: now(), finishedAt: now(), instanceId: "other-instance", heartbeatAt: now() });
+  await new Promise((r) => setTimeout(r, 5));
   const r2 = await runWithHarness(ctx, agent.id, sessionId, "第二次");
   const row = await waitForRunSettled(r2.runId);
   assert.equal(row.status, "completed", JSON.stringify(row));
@@ -3998,4 +4000,34 @@ test("附件：超出数量 / 大小在发起前 400，不留 run 行", async ()
     /最多/,
   );
   assert.equal(await countRows("runs", { sessionId }), 0);
+});
+
+test("Solo：上次中断、结果未知的非幂等调用被同参数重调时直接拒绝（不重复执行、不挂起等人），运行照常完成", async () => {
+  const s = await crashedRetryScene("solo-retry");
+  try {
+    assert.equal(s.mcp.callCount(), 1, "搭场景：第一次调用已发出");
+    await updateResource(ctx, s.agent.id, s.agent.name, { ...(s.agent.data as AgentConfig), soloMode: true });
+    const r = await runWithHarness(ctx, s.agent.id, s.sessionId, "请调用一次工具（再试一次）");
+    const row = await waitForRunSettled(r.runId, 15000);
+    assert.equal(row.status, "completed", JSON.stringify(row));
+    assert.equal(s.mcp.callCount(), 1, "结果未知的调用不能被 Solo 自动重复执行");
+    const all = await actionsOfRun(r.runId);
+    const rejected = all.find((a: any) => a.status === "rejected") as any;
+    assert.ok(rejected, "应留下一条被拒绝的记录：" + JSON.stringify(all) + " 事件：" + JSON.stringify((await eventsOfRun(r.runId)).map((e: any) => e.type)));
+    assert.equal(rejected.decidedBy, "solo");
+    assert.match(String(rejected.reason), /结果未知/);
+  } finally {
+    await s.mcp.close();
+    await s.chat.close();
+  }
+});
+
+test("Solo：系统提示词带上 Solo 运行约定（不中途提问、自行假设、做完汇报）", async () => {
+  const { buildSystemPrompt } = await import("../server/runtime");
+  const provider = await makeProvider(chatFixtureBase + "/v1");
+  const solo = await makeAgent(provider.id, { soloMode: true } as any);
+  const normal = await makeAgent(provider.id);
+  assert.match(buildSystemPrompt(solo.data as AgentConfig, [], []), /## Solo 模式/);
+  assert.match(buildSystemPrompt(solo.data as AgentConfig, [], []), /不要停下来/);
+  assert.doesNotMatch(buildSystemPrompt(normal.data as AgentConfig, [], []), /Solo 模式/);
 });

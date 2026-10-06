@@ -5,7 +5,7 @@
 // DATA_DIR/artifacts/__store__/<sha>（下架会把脚本换成墓碑，重新上架要从快照恢复）。创建者之后再发布不影响商店，
 // 直到管理员「更新上架版本」。源应用被删除后商店版本照常可用。
 import { zipSync } from "fflate";
-import { repo } from "../../db/data-source.ts";
+import { isUniqueViolation, repo } from "../../db/data-source.ts";
 import { StoreListings, Users, type StoreListingRow } from "../../db/entities.ts";
 import { audit, fail, id, now, sha, type Context } from "../../store";
 import { readStoredBytes, storeAssetBytes } from "../assets";
@@ -102,7 +102,6 @@ export async function createListing(ctx: Context, ref: `res:${string}`): Promise
   const { files } = await sourceSnapshot(ctx.workspaceId, app.ownerId, app.assetId!);
   const listingId = id("listing");
   const scriptName = `s-${sha(listingId).slice(0, 12)}`;
-  await publishStaticSite(cfg, scriptName, files, { spa: true });
   const owner = await repo(Users).findOne({ where: { id: app.ownerId }, select: { id: true, name: true } });
   const t = now();
   const row: StoreListingRow = {
@@ -124,7 +123,19 @@ export async function createListing(ctx: Context, ref: `res:${string}`): Promise
     listedAt: t,
     updatedAt: t,
   };
-  await repo(StoreListings).insert(row);
+  // 先占位再发布：sourceAppId 唯一，并发上架只有一个能插进去；发布失败就删掉占位，不留下指向不存在脚本的上架项
+  try {
+    await repo(StoreListings).insert(row);
+  } catch (e) {
+    if (isUniqueViolation(e)) fail(409, "这个应用已经上架过了；要换成新版本请用「更新上架版本」");
+    throw e;
+  }
+  try {
+    await publishStaticSite(cfg, scriptName, files, { spa: true });
+  } catch (e) {
+    await repo(StoreListings).delete({ id: listingId });
+    throw e;
+  }
   await audit(ctx, "store.list", listingId, { sourceAppId: app.assetId, version: app.version });
   return unpack(row);
 }

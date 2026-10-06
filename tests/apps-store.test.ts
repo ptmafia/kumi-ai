@@ -132,3 +132,20 @@ test("审查 M5：源应用下线或取消分享后，不能再更新上架版�
   await apps.setVisibility(author, apps.refOf(app.id), "private");
   await assert.rejects(store.updateListing(admin, listing.id), (e: any) => e.status === 400 && /不再分享/.test(e.message));
 });
+
+test("同一个应用并发上架：只成功一个，另一个 409；上架失败时不留下上架项", async () => {
+  const app = await sharedApp("race-listing");
+  const results = await Promise.allSettled([store.createListing(admin, apps.refOf(app.id)), store.createListing(admin, apps.refOf(app.id))]);
+  assert.deepEqual(results.map((r) => r.status).sort(), ["fulfilled", "rejected"]);
+  assert.equal((results.find((r) => r.status === "rejected") as any).reason.status, 409);
+  const other = await sharedApp("listing-fails");
+  const before = (await store.listStore({ includeDelisted: true })).length;
+  platform.fake.dropNext(50);
+  try {
+    await assert.rejects(store.createListing(admin, apps.refOf(other.id)));
+  } finally {
+    platform.fake.dropNext(0);
+  }
+  assert.equal((await store.listStore({ includeDelisted: true })).length, before, "发布失败就回滚上架项");
+  assert.ok(await store.createListing(admin, apps.refOf(other.id)), "之后可以重新上架");
+});

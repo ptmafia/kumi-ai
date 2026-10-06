@@ -85,9 +85,10 @@ export type AppSummary = {
   unavailableReason?: string;
 };
 
-const json = <T>(s: string, d: T): T => {
+const json = <T>(s: string | null | undefined, d: T): T => {
+  if (!s) return d; // 兜底迁移补出来的列在旧行里是 NULL
   try {
-    return JSON.parse(s) as T;
+    return (JSON.parse(s) as T) ?? d;
   } catch {
     return d;
   }

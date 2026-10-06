@@ -24,3 +24,11 @@ test("agentSchema 的 skillCreator 默认 false，只接受布尔", () => {
   assert.equal(agentSchema.parse({ ...base, skillCreator: true }).skillCreator, true);
   assert.equal(agentSchema.safeParse({ ...base, skillCreator: "1" }).success, false);
 });
+
+test("Solo：agentSchema 的 soloMode 默认 false；maxTurns 上限 200、timeoutSeconds 上限 7200（长任务）", () => {
+  assert.equal(agentSchema.parse(base).soloMode, false);
+  assert.equal(agentSchema.parse({ ...base, soloMode: true }).soloMode, true);
+  assert.equal(agentSchema.parse({ ...base, maxTurns: 200, timeoutSeconds: 7200 }).maxTurns, 200);
+  assert.equal(agentSchema.safeParse({ ...base, maxTurns: 201 }).success, false);
+  assert.equal(agentSchema.safeParse({ ...base, timeoutSeconds: 7201 }).success, false);
+});

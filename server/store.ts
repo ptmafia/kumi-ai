@@ -298,9 +298,11 @@ export const agentSchema = z.object({
   sandboxTools: z.boolean().default(false),
   /** 允许 Agent 自己创建技能：带上内置 skill-creator 技能与 create_skill 工具。默认关。 */
   skillCreator: z.boolean().default(false),
-  maxTurns: z.number().int().min(1).max(40).default(12),
+  /** Solo 模式：Agent 独立跑完整个任务——需要审批的工具自动放行（留痕），结果未知的重调直接拒绝，系统提示词要求不中途提问。 */
+  soloMode: z.boolean().default(false),
+  maxTurns: z.number().int().min(1).max(200).default(12),
   maxTokens: z.number().int().min(256).max(32000).default(4096),
-  timeoutSeconds: z.number().int().min(15).max(900).default(180),
+  timeoutSeconds: z.number().int().min(15).max(7200).default(180),
   approvalTimeoutSeconds: z.number().int().min(30).max(3600).default(300),
   autoApprove: z.array(z.string().max(80)).max(40).default([]),
   subAgentIds: z.array(z.string()).max(5).default([]),

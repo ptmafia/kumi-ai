@@ -308,6 +308,10 @@ export function buildSystemPrompt(
         "\n"
       : "") +
     (memories.length ? memorySection(memories) : "") +
+    // Solo 模式：用户不在场，模型不能停下来等回答
+    (cfg.soloMode === true
+      ? "\n## Solo 模式\n你在 Solo 模式下独立完成任务：用户不会实时回答问题，工具调用不需要等待确认。不要停下来征求同意或提问；信息不全时做出合理假设并记下来，继续推进直到任务完成。遇到失败先自己排查、换方法重试。最后给出一份汇报：做了什么、产出在哪里、做了哪些假设、还有什么没完成或需要人核实。不可逆或影响外部系统的操作（删除、付款、发消息给外部、修改线上配置）在没有明确授权时不要做，写进汇报里交给人决定。\n"
+      : "") +
     // 可委派的子 Agent 名单按"这次运行的 Agent"注入（第二部分评审 I3）：harness 里的 call_agent
     // 工具是父子共用的一份，描述不能再写死某个 Agent 的名单。
     (subAgents.length

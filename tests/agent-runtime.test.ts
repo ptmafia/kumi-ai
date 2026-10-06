@@ -27,9 +27,9 @@ test("reasoningHint：所选连接不支持推理时提示档位不会生效；�
 });
 
 test("rangeHelp：范围与单位写进说明，后面接基线的说明文字（字段名取自 FIELD_LABEL，不带单位）", () => {
-  assert.equal(rangeHelp("maxTurns"), "范围 1–40。一轮包含一次模型响应及其工具调用。");
+  assert.equal(rangeHelp("maxTurns"), "范围 1–200。一轮包含一次模型响应及其工具调用。");
   assert.equal(rangeHelp("maxTokens"), "范围 256–32000。");
-  assert.equal(rangeHelp("timeoutSeconds"), "范围 15–900 秒。包含等待工具确认的时间。");
+  assert.equal(rangeHelp("timeoutSeconds"), "范围 15–7200 秒。包含等待工具确认的时间。");
   assert.equal(REASONING_OPTIONS.length, 7);
 });
 

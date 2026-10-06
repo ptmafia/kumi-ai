@@ -77,6 +77,7 @@ import {
 } from "../store";
 import { emit } from "../runtime";
 import { rootRunOf } from "./run-tree";
+import { runOf } from "./run-context";
 import { liveRedactor } from "../redact.ts";
 import type { AgentConfig, Resource as ResourceRecord } from "../../shared/types";
 import type { HookHandler } from "@earendil-works/pi-agent-core";
@@ -309,6 +310,23 @@ export type ApprovalInfoResolver = (
   runId: string,
 ) => ApprovalRunInfo | undefined | Promise<ApprovalRunInfo | undefined>;
 
+/**
+ * Solo 模式是否生效：本 Agent 开着，或者这条委派链的顶层运行的 Agent 开着（子 Agent 继承——否则子运行会卡在
+ * 一个没人处理的审批上）。每次都重读顶层 Agent 的最新配置：运行中关掉 Solo，下一次工具调用就恢复确认。
+ */
+async function soloModeFor(ctx: Context, cfg: AgentConfig, runId: string): Promise<boolean> {
+  if (cfg.soloMode === true) return true;
+  const root = rootRunOf(runId);
+  if (root === runId) return false;
+  const rootAgentId = runOf(root)?.agent.id;
+  if (!rootAgentId) return false;
+  try {
+    return ((await resource(ctx, rootAgentId, "agent")).data as AgentConfig).soloMode === true;
+  } catch {
+    return false;
+  }
+}
+
 export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistration {
   const handler: HookHandler<"before_tool"> = async (event) => {
     const info = await resolve(event.runId);
@@ -349,6 +367,7 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
     // 做法一致：autoApprove 白名单可能在运行期间被编辑过。
     const cfg = (await resource(ctx, agent.id, "agent")).data as AgentConfig;
     const aid = computeActionId(rid, name, args);
+    const solo = await soloModeFor(ctx, cfg, rid);
 
     // ★ resolver 必须在 actions 行以 awaiting_approval 可见**之前**登记（Ruling P /
     // N3，Task 9 / Ruling AA Minor 4 再前移）。原先整段同步执行，INSERT 与
@@ -398,7 +417,26 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
     } else {
       // 中断重试不走白名单：白名单表达的是"这个工具平时不用问"，不是"结果未知时
       // 再执行一遍也不用问"。
-      const autoApproved = !isRetry && (cfg.autoApprove || []).includes(name);
+      const autoApproved = !isRetry && (solo || (cfg.autoApprove || []).includes(name));
+      // Solo 下没人能回答"结果未知要不要再执行一次"：直接拒绝并告诉模型原因，不挂起、不重复执行
+      if (solo && isRetry) {
+        const reason = "Solo 模式：上次执行这个调用时服务中断、外部结果未知，为避免重复执行已自动拒绝。请先用只读方式核实结果，或换一种做法。";
+        await repo(Actions).insert({
+          id: aid,
+          workspaceId: ctx.workspaceId,
+          runId: rid,
+          toolCallId: event.toolCallId,
+          name: labelFor(name),
+          args: JSON.stringify(args),
+          status: "rejected",
+          result: null,
+          decidedBy: "solo",
+          reason,
+          createdAt: now(),
+          updatedAt: now(),
+        });
+        return { block: { reason } };
+      }
       if (!autoApproved) register();
       try {
         await repo(Actions).insert({
@@ -420,7 +458,7 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
       if (autoApproved) {
         await repo(Actions).update(
           { id: aid },
-          { status: "approved", decidedBy: "auto", updatedAt: now() },
+          { status: "approved", decidedBy: solo ? "solo" : "auto", updatedAt: now() },
         );
         return undefined;
       }

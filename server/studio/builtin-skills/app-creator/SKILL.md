@@ -93,7 +93,8 @@ export default {
 ```
 
 - 每个函数收到 `(args, { studio })`，返回值（可 JSON 序列化，≤ 256 KB）交给 Agent；抛出的错误信息也会交给 Agent。
-- `studio` 与前端 SDK 同一套能力、同一套权限（`studio.data`、`studio.assets`、`studio.user`、`studio.agents.chat`），以**调用工具的那个用户**的身份执行。
+- `studio` 与前端 SDK 同一套能力、同一套权限（`studio.data`、`studio.assets`、`studio.user`），以**调用工具的那个用户**的身份执行。
+  工具里**不能**调用 `studio.agents.chat`（会造成 Agent 与工具互相递归）；声明为 `read` 的工具只能读，不能写。
   平台没有配置 Studio 公网地址时 `studio` 为 null，工具里要判断。
 - 单次调用 30 秒超时。没有文件系统；需要持久化就用 `studio.data`。
 - **不要把密钥（第三方 API key 等）写进 tools.js**：应用上架到商店后，快照里的代码会随应用分发。需要调用要鉴权的外部服务时，先和用户确认方案。

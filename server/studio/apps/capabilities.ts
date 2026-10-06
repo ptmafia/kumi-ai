@@ -69,6 +69,8 @@ export async function invokeCapability(
   const parsed = cap!.schema.safeParse(rawArgs ?? {});
   if (!parsed.success) fail(400, `参数不合法：${parsed.error.issues.map((i) => `${i.path.join(".") || "args"} ${i.message}`).join("；")}`);
   const scope = cap!.scope(parsed.data, app);
+  // 工具后端（应用令牌）不能调 Agent：否则「Agent → 应用工具 → agents.chat → 同一个 Agent → 工具……」会无限递归
+  if (token && cap!.name === "agents.chat") fail(403, "应用的工具里不能调用 Agent（会造成 Agent 与工具互相递归）；在应用页面里可以用 studio.agents.chat");
   if (token?.readOnly && cap!.write) fail(403, "只读工具不能调用有副作用的能力（在 studio-app.json 里把这个工具的 effect 改成 write）");
   if (!effectiveScopes(app, install).includes(scope) || (token && !token.scopes.includes(scope)))
     fail(403, `应用没有获得「${scopeLabel(scope, app.manifest)}」权限`);

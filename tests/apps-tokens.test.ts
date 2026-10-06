@@ -71,3 +71,14 @@ test("令牌出现在展示内容里会被遮住；过期令牌会被清理", as
   assert.ok(rows.length > 0);
   assert.ok(rows.every((r: any) => Number(r.expiresAt) > Date.now()), "签发新令牌时清掉已过期的");
 });
+
+test("工具后端的令牌不能调 agents.chat：防止「Agent → 应用工具 → agents.chat → 同一个 Agent → 工具……」无限递归", async () => {
+  const chatApp = await publishTestApp(ctx, "tok-chat", { agents: { w: { description: "写手" } }, permissions: ["agents.chat:w"] });
+  const cref = apps.refOf(chatApp.id);
+  const { addAgent } = await import("./helpers/apps.ts");
+  await apps.autoInstallForCreator(ctx, cref, { w: await addAgent(ctx) });
+  const token = await issueAppToken(ctx, cref, ["agents.chat:w"], 60_000);
+  const r = await invoke(cref, token, "agents.chat", { slot: "w", input: "hi" });
+  assert.equal(r.status, 403);
+  assert.match((await r.json()).error, /工具里不能调用 Agent/);
+});

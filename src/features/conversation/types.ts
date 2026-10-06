@@ -17,6 +17,8 @@ export type Step = {
   children: Step[];
   /** create_artifact 成功时，结果 JSON 里的资源 id */
   artifactId?: string;
+  /** preview_app 成功后的预览地址与标题（会话里挂预览卡片） */
+  preview?: { url: string; title: string };
 };
 
 export type PendingApproval = {

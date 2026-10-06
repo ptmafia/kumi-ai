@@ -1,5 +1,6 @@
 import { deleteSessionUploads, readUpload } from "./studio/uploads";
 import { readAssetFile } from "./studio/assets";
+import { assetPreviewStatus, startAssetPreview } from "./studio/preview";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { In, IsNull, Not, MoreThan } from "typeorm";
@@ -476,6 +477,14 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         keyChanged: body.sandboxKey !== undefined,
       });
       return send(res, (await workspaceData(ctx)));
+    }
+    if (parts[0] === "assets" && parts[1] && parts[2] === "preview") {
+      // 项目包预览：POST 启动（或复用、?restart=1 重启），GET 查询状态（顺便给预览沙箱续期）
+      if (method === "POST") {
+        requireEdit(ctx);
+        return send(res, await startAssetPreview(ctx, parts[1], { restart: url.searchParams.get("restart") === "1" }));
+      }
+      if (method === "GET") return send(res, await assetPreviewStatus(ctx, parts[1]));
     }
     if (parts[0] === "assets" && parts[1] && parts[2] === "file" && method === "GET") {
       // 文件资产下载：一律 attachment——资产库的预览由前端拿 blob 在沙箱里渲染，不在本站源下内联打开用户产出的内容

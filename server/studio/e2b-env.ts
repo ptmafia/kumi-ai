@@ -42,12 +42,16 @@ export interface E2bSandboxLike {
   };
   setTimeout(ms: number): Promise<unknown>;
   kill(): Promise<unknown>;
+  /** E2B 给沙箱里某个端口分配的公网主机名（<port>-<sandboxId>.e2b.app） */
+  getHost?(port: number): string;
 }
 export interface E2bBackend {
   create(template: string, opts: { timeoutMs: number }): Promise<E2bSandboxLike>;
   isNotFound(e: unknown): boolean;
   isCommandExit(e: unknown): e is { exitCode: number; stdout: string; stderr: string };
   isTimeout(e: unknown): boolean;
+  /** 沙箱里某个端口的公网预览地址（以 / 结尾）；后端不支持时为空 */
+  publicUrl?(sandbox: E2bSandboxLike, port: number): string | undefined;
 }
 
 export const E2B_HOME = "/home/user";
@@ -71,6 +75,7 @@ export function realE2bBackend(apiKey: string): E2bBackend {
     isCommandExit: (e): e is { exitCode: number; stdout: string; stderr: string } =>
       (e as any)?.name === "CommandExitError" || (typeof (e as any)?.exitCode === "number" && typeof (e as any)?.stdout === "string"),
     isTimeout: (e) => (e as any)?.name === "TimeoutError" || /timed? ?out/i.test(String((e as any)?.message ?? "")),
+    publicUrl: (sandbox, port) => (sandbox.getHost ? `https://${sandbox.getHost(port)}/` : undefined),
   };
 }
 
@@ -109,6 +114,15 @@ export class E2bExecutionEnv implements ExecutionEnv {
   }
   get sandboxId() {
     return this.sandbox.sandboxId;
+  }
+  /** 沙箱里某个端口的公网预览地址（E2B 才有；以 / 结尾） */
+  publicUrl(port: number): string | undefined {
+    return this.backend.publicUrl?.(this.sandbox, port);
+  }
+  /** 有人在看预览：续期沙箱、刷新空闲时间 */
+  async keepAlive(ms: number): Promise<void> {
+    this.touch();
+    await this.sandbox.setTimeout(ms).catch(() => undefined);
   }
 
   private toFileError(e: unknown, path?: string): FileError {

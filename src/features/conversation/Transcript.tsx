@@ -11,7 +11,7 @@ import { EmptyState } from "@/components/EmptyState";
 import type { DetectedArtifact } from "@/lib/artifact";
 import { cn } from "@/lib/utils";
 import { ApprovalCard } from "./ApprovalCard";
-import { ArtifactCard, FileArtifactCard } from "./ArtifactCard";
+import { ArtifactCard, FileArtifactCard, PreviewCard } from "./ArtifactCard";
 import { go } from "@/app/useRoute";
 import { ASSET_KIND_LABEL, assetKind, type Asset } from "../assets/model";
 import type { OpenArtifact } from "./ArtifactSplit";
@@ -122,6 +122,17 @@ export function Transcript(p: TranscriptProps) {
             return (
               <Fragment key={i.id}>
                 <StepGroup steps={i.steps} live={t.running} />
+                {i.steps
+                  .filter((s) => s.preview)
+                  .map((s) => (
+                    <PreviewCard
+                      key={`${i.id}-${s.id}-preview`}
+                      title={s.preview!.title}
+                      url={s.preview!.url}
+                      active={p.activeArtifact === s.preview!.url}
+                      onOpen={() => p.onOpenArtifact({ title: s.preview!.title, content: "", url: s.preview!.url })}
+                    />
+                  ))}
                 {i.steps
                   .filter((s) => s.artifactId)
                   .map((s) => {

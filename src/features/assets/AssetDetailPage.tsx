@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
 import { formatTime } from "@/lib/format";
 import { AssetHeader, type VersionOption } from "./AssetHeader";
-import { FileAssetPreview, downloadFileAsset, openFileAssetWindow } from "./FileAssetPreview";
+import { FileAssetPreview, ProjectPreview, downloadFileAsset, openFileAssetWindow } from "./FileAssetPreview";
 import { ASSET_KIND_LABEL, assetKind } from "./model";
 import { formatBytes } from "../../../shared/attachments";
 import { assetAgentName, assetDescriptionUpdate, assetUpdateBaseBytes, currentVersion, sourceSessionState, updateBlockedReason, updateBytesWith, type Asset } from "./model";
@@ -29,6 +29,8 @@ export function AssetDetailPage({ assetId, data, refresh }: { assetId: string; d
   const asset = data.resources.find((r) => r.kind === "artifact" && r.id === assetId) as Asset | undefined;
   const canEdit = canEditRole(data.workspace.role);
   const [view, setView] = useState<"preview" | "code">("preview");
+  /** 项目包：看文件清单，还是在沙箱里跑起来预览 */
+  const [projectView, setProjectView] = useState<"files" | "run">("files");
   const [picked, setPicked] = useState("current");
   const [versions, setVersions] = useState<Versions>({ status: "loading" });
   const [saving, setSaving] = useState(false);
@@ -134,6 +136,17 @@ export function AssetDetailPage({ assetId, data, refresh }: { assetId: string; d
       />
       {!canEdit && <PermissionNote className="mx-6 mt-3">你是查看者：可以查看和下载资产；修改描述和删除需要所有者或编辑者权限。</PermissionNote>}
       <div className="flex items-center gap-3 px-6 py-2">
+        {isFile && !old && assetKind({ data: shownData }) === "zip" && (
+          <Segmented
+            aria-label="项目查看方式"
+            value={projectView}
+            onChange={setProjectView}
+            options={[
+              { value: "files", label: "文件清单" },
+              { value: "run", label: "运行预览" },
+            ]}
+          />
+        )}
         {isFile ? (
           <p className="m-0 text-caption text-ink-3">
             {ASSET_KIND_LABEL[assetKind({ data: shownData })]} · {fileName} · {formatBytes(shownData.size ?? 0)}
@@ -167,7 +180,9 @@ export function AssetDetailPage({ assetId, data, refresh }: { assetId: string; d
         )}
       </div>
       <div className="mx-6 mb-6 min-h-0 flex-1 overflow-hidden rounded-lg border border-border-soft bg-surface">
-        {isFile ? (
+        {isFile && !old && projectView === "run" && assetKind({ data: shownData }) === "zip" ? (
+          <ProjectPreview assetId={asset.id} canStart={canEdit} />
+        ) : isFile ? (
           <FileAssetPreview asset={{ ...asset, name: shownName, data: shownData }} sha={shownSha} />
         ) : view === "preview" ? (
           <AssetFrame title={shownName} content={content} />

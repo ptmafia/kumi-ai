@@ -1,5 +1,7 @@
 import { FileArchive, FileText } from "lucide-react";
 import { formatBytes } from "../../../shared/attachments";
+import { PreviewFrame } from "@/components/PreviewFrame";
+import { Button } from "@/components/ui/button";
 import { ASSET_KIND_LABEL, assetExtLabel, assetKind, type Asset, type AssetKind } from "./model";
 
 /**
@@ -76,3 +78,66 @@ export function FilePreviewBody({
   return <pre className="m-0 size-full overflow-auto bg-surface-2 p-4 font-mono text-caption break-all whitespace-pre-wrap text-ink-2">{text}</pre>;
 }
 
+
+export type ProjectPreviewState = { status: "idle" | "starting" | "ready" | "failed"; url?: string; error?: string; log?: string[] };
+
+/**
+ * 项目包的运行预览面板（纯展示）：未启动 → 「启动预览」；启动中 → 阶段日志；就绪 → 嵌入预览；失败 → 原因与重试。
+ * 预览在 E2B 沙箱里真正跑起来（静态服务 / npm build / npm start），约 30 分钟没人看会自动关闭。
+ */
+export function ProjectPreviewPanel({ state, canStart, onStart }: { state: ProjectPreviewState; canStart: boolean; onStart: (restart?: boolean) => void }) {
+  if (state.status === "ready" && state.url)
+    return (
+      <div className="flex size-full flex-col">
+        <div className="flex items-center gap-2 border-b border-divider px-3 py-1.5 text-caption text-ink-3">
+          <span className="min-w-0 truncate font-mono">{state.url}</span>
+          <span className="ml-auto" />
+          <a href={state.url} target="_blank" rel="noopener noreferrer" className="text-ink-2">
+            新窗口打开
+          </a>
+          {canStart && (
+            <Button variant="ghost" size="sm" onClick={() => onStart(true)}>
+              重新启动
+            </Button>
+          )}
+        </div>
+        <div className="min-h-0 flex-1">
+          <PreviewFrame url={state.url} title="项目预览" />
+        </div>
+      </div>
+    );
+  return (
+    <div className="flex size-full flex-col items-center justify-center gap-3 p-6 text-center">
+      {state.status === "starting" ? (
+        <>
+          <p className="m-0 text-ui text-ink-2">正在沙箱里启动项目…</p>
+          <ol className="m-0 list-none p-0 text-caption text-ink-3">
+            {(state.log ?? []).map((l, i) => (
+              <li key={i}>{l}</li>
+            ))}
+          </ol>
+        </>
+      ) : state.status === "failed" ? (
+        <>
+          <p role="alert" className="m-0 max-w-xl text-ui whitespace-pre-wrap text-err-fg">{state.error}</p>
+          {canStart && (
+            <Button variant="secondary" size="sm" onClick={() => onStart(true)}>
+              重试
+            </Button>
+          )}
+        </>
+      ) : (
+        <>
+          <p className="m-0 max-w-md text-ui text-ink-2">
+            在 E2B 沙箱里把这个项目真正跑起来：有 index.html 直接起静态服务；有 package.json 时先 npm install，再 npm run build 或 npm start。约 30 分钟没人查看会自动关闭。
+          </p>
+          {canStart ? (
+            <Button onClick={() => onStart(false)}>启动预览</Button>
+          ) : (
+            <p className="m-0 text-caption text-ink-3">启动预览需要所有者或编辑者权限。</p>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

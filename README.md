@@ -51,6 +51,7 @@ npm run dev
 | Solo 模式    | Agent 独立跑完整个任务：工具调用不等人确认（每次都记审计，`decidedBy=solo`），委派的子 Agent 同样生效；系统提示词要求不中途提问、自行假设、做完汇报；上次中断、结果未知的调用不会被自动重复执行；最大轮数可到 200、运行时限可到 2 小时 |
 | 自建技能     | Agent 开启「允许创建技能」后带上内置的 `skill-creator` 技能：按规范写好技能包（说明 + 脚本 + 参考资料，可在沙箱里先跑通），经 `create_skill`（需确认）保存到工作空间、绑定给自己并当场生效；同名技能可覆盖更新并留版本 |
 | 沙箱编码与产出 | 开了沙箱工具的 Agent 在 `/home/user/projects/` 里写代码、装依赖、跑测试（单条命令默认可跑 10 分钟）；用 `save_asset` 把项目目录（自动打成 zip，跳过 node_modules / .git / 缓存）、pdf / docx / xlsx / 图片 / csv、.html 页面保存进资产库 |
+| 项目预览     | Web 项目在 E2B 沙箱里真正跑起来预览：会话里 Agent 起好服务后调用 `preview_app`，右侧分栏内嵌可交互的预览；资产库里的项目 zip 可「运行预览」（有 index.html 起静态服务，有 package.json 先 npm install 再 build / start），约 30 分钟没人看自动关闭；也可新窗口打开 |
 | 资产库       | HTML 页面可预览、看源码；文件资产按类型预览——PDF、图片、文本 / 代码直接看，项目 zip 列出文件清单，其他文件下载；所有资产可下载、按版本回看（文件资产的历史版本也能下载） |
 | 沙箱工具     | Agent 可开启 pi-agent-core 内置 `bash / read / write / edit`，全部在工作空间配置的执行服务沙箱里执行；技能包同步进沙箱供模型直接读取；`bash / write / edit` 需确认 |
 | 多实例       | 审批决策、插话、停止、取消排队可从任一实例发出并生效；会话正文可存数据库（`SESSION_STORE=db`，通过 pi-agent-core 的 Storage 一致性套件）；运行按 `instanceId` 与心跳归属，启动收尾不误伤别的实例 |

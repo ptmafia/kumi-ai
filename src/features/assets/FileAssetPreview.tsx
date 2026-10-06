@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { workspaceId } from "@/api";
-import { FilePreviewBody } from "./FileAsset";
+import { api, post, workspaceId } from "@/api";
+import { FilePreviewBody, ProjectPreviewPanel, type ProjectPreviewState } from "./FileAsset";
 import { TEXT_PREVIEW_MAX_BYTES, assetKind, type Asset, type AssetKind } from "./model";
 
 /**
@@ -71,4 +71,45 @@ export function FileAssetPreview({ asset, sha }: { asset: Asset; sha?: string })
   }, [asset.id, sha, kind, needsBlob]);
   const effectiveKind: AssetKind = kind === "text" && !needsBlob ? "other" : kind;
   return <FilePreviewBody kind={effectiveKind} name={asset.data.fileName ?? asset.name} url={state.url} text={state.text} entries={asset.data.entries} error={state.error} />;
+}
+
+/**
+ * 项目包的运行预览：启动 / 重启（POST /assets/:id/preview），启动中每 2 秒查一次状态，就绪后每 60 秒查一次
+ * （服务端借此给预览沙箱续期，页面开着就不会被回收）。
+ */
+export function useProjectPreview(assetId: string) {
+  const [state, setState] = useState<ProjectPreviewState>({ status: "idle" });
+  useEffect(() => {
+    let alive = true;
+    api<ProjectPreviewState>(`/assets/${assetId}/preview`)
+      .then((s) => alive && setState(s))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [assetId]);
+  useEffect(() => {
+    if (state.status !== "starting" && state.status !== "ready") return;
+    const t = setTimeout(
+      () => {
+        api<ProjectPreviewState>(`/assets/${assetId}/preview`)
+          .then(setState)
+          .catch((e) => setState({ status: "failed", error: (e as Error).message }));
+      },
+      state.status === "starting" ? 2000 : 60_000,
+    );
+    return () => clearTimeout(t);
+  }, [assetId, state]);
+  const start = (restart = false) => {
+    setState({ status: "starting", log: ["正在准备沙箱…"] });
+    post<ProjectPreviewState>(`/assets/${assetId}/preview${restart ? "?restart=1" : ""}`)
+      .then(setState)
+      .catch((e) => setState({ status: "failed", error: (e as Error).message }));
+  };
+  return { state, start };
+}
+
+export function ProjectPreview({ assetId, canStart }: { assetId: string; canStart: boolean }) {
+  const { state, start } = useProjectPreview(assetId);
+  return <ProjectPreviewPanel state={state} canStart={canStart} onStart={start} />;
 }

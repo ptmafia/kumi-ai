@@ -435,3 +435,10 @@ test("buildTurns：save_asset 成功后同样解析出资源 id（会话里挂�
   const turns = buildTurns({ ...empty, messages });
   assert.equal((turns[0].items[0] as any).steps[0].artifactId, "artifact_7");
 });
+
+test("buildTurns：preview_app 成功后解析出预览地址与标题（会话里挂预览卡片）", () => {
+  const messages = [user("预览一下", 1), call("c1", "preview_app", { port: 8000 }, 2), result("c1", "preview_app", '{"preview":true,"url":"https://8000-x.e2b.app/","port":8000,"title":"待办应用"}', 3)];
+  const turns = buildTurns({ ...empty, messages });
+  const step = (turns[0].items[0] as any).steps[0];
+  assert.deepEqual(step.preview, { url: "https://8000-x.e2b.app/", title: "待办应用" });
+});

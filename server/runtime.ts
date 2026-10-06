@@ -313,6 +313,7 @@ export function buildSystemPrompt(
       ? "\n## 沙箱\n你有一个隔离的 Linux 沙箱（bash / read / write / edit 工具），家目录 /home/user，同一会话的多次运行共用它（空闲一段时间后会被回收，重要成果及时保存）。" +
         "用户上传的附件在 /home/user/uploads/。写代码时把每个项目放在 /home/user/projects/<项目名>/ 下，自己安装依赖（pip / npm）、运行、测试，确认能跑再交付；" +
         "命令默认最长 10 分钟，更久的任务传 timeout（秒）或拆成多步。" +
+        "做的是 Web 应用 / 页面时，在后台启动服务（绑定 0.0.0.0）后调用 preview_app 给用户预览（只有 E2B 沙箱支持）。" +
         (cfg.artifactEnabled !== false
           ? "产出了用户要的东西（项目目录、pdf / docx / xlsx / 图片 / csv、.html 页面）时，用 save_asset 保存到资产库（目录会自动打成 zip），并在回复里说明保存了什么。\n"
           : "\n")

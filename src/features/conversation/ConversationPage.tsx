@@ -97,7 +97,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
           }
         />
         <div ref={setScrollEl} className="relative min-h-0 flex-1 overflow-y-auto">
-          <Transcript variant="page" {...c.transcript} activeArtifact={open?.content} onOpenArtifact={setOpen} />
+          <Transcript variant="page" {...c.transcript} activeArtifact={open?.url ?? open?.content} onOpenArtifact={setOpen} />
         </div>
         <div className="relative shrink-0 px-6 pb-4">
           {!atBottom && (
@@ -116,7 +116,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
       </section>
       {open && (
         <div className="w-[56%] max-w-[960px] shrink-0">
-          <ArtifactSplit artifact={open} onClose={closeArtifact} onSave={canEdit ? () => setSaving(true) : undefined} />
+          <ArtifactSplit artifact={open} onClose={closeArtifact} onSave={canEdit && !open.url ? () => setSaving(true) : undefined} />
         </div>
       )}
       {open && (

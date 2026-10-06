@@ -6,11 +6,15 @@ import { AssetFrame, assetWindowHtml } from "../src/components/AssetFrame.tsx";
 
 const doc = `<!doctype html><html><head><title>t</title></head><body><script>parent.x=1</script>"quoted" & tea</body></html>`;
 
-test("AssetFrame：只给 allow-scripts，并在最前面插入 CSP", () => {
+test("AssetFrame：只给 allow-scripts；srcdoc 是自带 frame-src 'none' 的外壳，资产（含最前面的 CSP）在内层 iframe", () => {
   const html = renderToStaticMarkup(h(AssetFrame, { title: "报告", content: doc }));
   assert.match(html, /sandbox="allow-scripts"/);
   assert.doesNotMatch(html, /allow-same-origin/);
-  assert.match(html, /srcDoc="&lt;meta http-equiv=&quot;Content-Security-Policy&quot;|srcdoc="&lt;meta http-equiv=&quot;Content-Security-Policy&quot;/i);
+  // 外壳（转义一层）：frame-src 'none' 与内层沙箱 iframe
+  assert.match(html, /srcdoc="&lt;!doctype html&gt;.*Content-Security-Policy&quot; content=&quot;frame-src &#x27;none&#x27;&quot;/is);
+  assert.match(html, /&lt;iframe sandbox=&quot;allow-scripts&quot; srcdoc=&quot;&amp;lt;meta http-equiv=&amp;quot;Content-Security-Policy/i);
+  // 外壳本身没有脚本：资产的 <script> 只以两层转义出现
+  assert.doesNotMatch(html, /&lt;script/);
 });
 
 test("新窗口打开：外层页面不执行资产脚本，资产放在同样沙箱的 iframe 里", () => {

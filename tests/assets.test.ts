@@ -232,3 +232,20 @@ test("FilePreviewBody：pdf 用 object 加载 blob 地址；图片用 img；文�
   const other = renderToStaticMarkup(h(FilePreviewBody, { kind: "other", name: "x.docx" }));
   assert.match(other, /下载/);
 });
+
+test("ProjectPreviewPanel：未启动时给「启动预览」与说明；启动中显示进度日志；就绪嵌入预览；失败显示原因与重试", async () => {
+  const { ProjectPreviewPanel } = await import("../src/features/assets/FileAsset.tsx");
+  const idle = renderToStaticMarkup(h(ProjectPreviewPanel, { state: { status: "idle" }, canStart: true, onStart: () => {} }));
+  assert.match(idle, />启动预览</);
+  assert.match(idle, /E2B/);
+  const starting = renderToStaticMarkup(h(ProjectPreviewPanel, { state: { status: "starting", log: ["解压", "安装依赖：npm install"] }, canStart: true, onStart: () => {} }));
+  assert.match(starting, /安装依赖：npm install/);
+  const ready = renderToStaticMarkup(h(ProjectPreviewPanel, { state: { status: "ready", url: "https://8000-x.e2b.app/" }, canStart: true, onStart: () => {} }));
+  assert.match(ready, /<object[^>]*data="https:\/\/8000-x\.e2b\.app\/"/);
+  assert.match(ready, />重新启动</);
+  const failed = renderToStaticMarkup(h(ProjectPreviewPanel, { state: { status: "failed", error: "npm install 失败" }, canStart: true, onStart: () => {} }));
+  assert.match(failed, /npm install 失败/);
+  assert.match(failed, />重试</);
+  const viewer = renderToStaticMarkup(h(ProjectPreviewPanel, { state: { status: "idle" }, canStart: false, onStart: () => {} }));
+  assert.match(viewer, /编辑者/);
+});

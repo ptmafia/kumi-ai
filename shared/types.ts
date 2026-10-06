@@ -41,6 +41,9 @@ export type AgentConfig = {
   /** Phase 9：是否装上 harness 内置的 bash / read / write / edit 工具（在工作空间配置的执行服务沙箱里执行）。
    * 默认关；老数据没有这个键，读取时按 `=== true` 判定。 */
   sandboxTools: boolean;
+  /** 允许 Agent 自己创建技能：带上内置 skill-creator 技能与 create_skill 工具（需确认）。
+   * 默认关；老数据没有这个键，读取时按 `=== true` 判定。 */
+  skillCreator?: boolean;
   maxTurns: number;
   maxTokens: number;
   timeoutSeconds: number;
@@ -170,6 +173,7 @@ export const defaultAgent: AgentConfig = {
   memoryWrite: false,
   artifactEnabled: true,
   sandboxTools: false,
+  skillCreator: false,
   maxTurns: 12,
   maxTokens: 4096,
   timeoutSeconds: 180,

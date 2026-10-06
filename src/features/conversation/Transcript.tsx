@@ -58,6 +58,8 @@ export type TranscriptData = {
   onLabel?: (turn: Turn) => void;
   /** 用户消息里图片的可显示地址（按条目 id + 内容块 index），没有则显示占位 */
   imageSrc?: (entryId: string, index: number) => string | undefined;
+  /** 下载用户消息里的附件 */
+  onDownloadFile?: (uploadId: string, name: string) => void;
 };
 
 export type TranscriptProps = TranscriptData & {
@@ -105,6 +107,8 @@ export function Transcript(p: TranscriptProps) {
           onLabel={branchOps && p.onLabel ? () => p.onLabel!(t) : undefined}
           images={t.user.images}
           imageSrc={p.imageSrc ? (i) => p.imageSrc!(t.user!.id, i) : undefined}
+          files={t.user.files}
+          onDownloadFile={p.onDownloadFile}
         />
       )}
       {t.items.length > 0 && agent && <AgentByline name={agent.name} color={agent.data.color} />}

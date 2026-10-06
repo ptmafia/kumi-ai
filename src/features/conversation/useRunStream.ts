@@ -57,6 +57,11 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
       try {
         if (fx?.type === "memorySaved") toast.success("已保存记忆：" + fx.name);
         else if (fx?.type === "artifactCreated") cbs.current.onArtifactCreated();
+        else if (fx?.type === "skillCreated") {
+          // Agent 自建 / 更新了技能：刷新资源（技能页、Agent 绑定），提示一下
+          toast.success(`${fx.replaced ? "已更新" : "已创建"}技能「${fx.name}」，并绑定到当前 Agent`);
+          cbs.current.onArtifactCreated();
+        }
         else if (fx?.type === "finished") cbs.current.onFinished();
       } catch (err) {
         console.error(err);
@@ -82,10 +87,10 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
    * 409（会话正在运行）或网络错误时，运行可能其实已经在服务端建好了。
    */
   const send = useCallback(
-    async (input: string, images?: { data: string; mimeType: string }[]): Promise<SendResult> => {
+    async (input: string, files?: { name: string; data: string; mimeType: string }[]): Promise<SendResult> => {
       dispatch({ type: "sending", input });
       try {
-        const r = await post<{ runId: string }>(`/sessions/${sessionId}/runs`, images?.length ? { input, images } : { input });
+        const r = await post<{ runId: string }>(`/sessions/${sessionId}/runs`, files?.length ? { input, files } : { input });
         dispatch({ type: "sent", runId: r.runId, input });
         return { ok: true };
       } catch (e) {

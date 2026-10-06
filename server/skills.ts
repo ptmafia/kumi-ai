@@ -1,6 +1,6 @@
 import { Unzip, UnzipInflate, zipSync } from "fflate";
 import { parseDocument } from "yaml";
-import { mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, writeFileSync, readFileSync, rmSync, renameSync } from "node:fs";
 import { join, dirname } from "node:path";
 import {
   dataDir,
@@ -8,6 +8,7 @@ import {
   resource,
   resources,
   addResource,
+  updateResource,
   sha,
   type Context,
 } from "./store";
@@ -173,11 +174,9 @@ const media = (name: string) =>
       : /\.jpe?g$/i.test(name)
         ? "image/jpeg"
         : "application/octet-stream";
-export async function importSkill(ctx: Context, filename: string, bytes: Uint8Array) {
-  const { meta, files } = unpackSkill(filename, bytes);
-  if ((await resources(ctx, "skill")).some((s) => s.name === meta.name))
-    fail(409, "已有同名技能。请先移除旧版本，或使用新的技能名称");
-  const config: SkillConfig = {
+/** 由解包结果构造 SkillConfig（导入与 Agent 自建技能共用）。 */
+function skillConfigOf(meta: ReturnType<typeof unpackSkill>["meta"], files: Record<string, Uint8Array>): SkillConfig {
+  return {
     description: meta.description,
     body: meta.body,
     frontmatter: meta.frontmatter,
@@ -195,19 +194,34 @@ export async function importSkill(ctx: Context, filename: string, bytes: Uint8Ar
       ),
     ),
   };
-  const r = await addResource(ctx, "skill", meta.name, config);
+}
+
+/** 把技能文件写进 dir（先写临时目录再整体替换，写一半失败不留残缺目录）。 */
+function writeSkillDir(dir: string, files: Record<string, Uint8Array>) {
+  const tmp = `${dir}.tmp-${Date.now().toString(36)}`;
+  rmSync(tmp, { recursive: true, force: true });
   try {
     for (const [p, b] of Object.entries(files)) {
-      const target = join(
-        dataDir,
-        "skills",
-        ctx.workspaceId,
-        r.id,
-        safePath(p),
-      );
+      const target = join(tmp, safePath(p));
       mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
       writeFileSync(target, b, { mode: 0o600 });
     }
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dirname(dir), { recursive: true, mode: 0o700 });
+    renameSync(tmp, dir);
+  } catch (e) {
+    rmSync(tmp, { recursive: true, force: true });
+    throw e;
+  }
+}
+
+export async function importSkill(ctx: Context, filename: string, bytes: Uint8Array) {
+  const { meta, files } = unpackSkill(filename, bytes);
+  if ((await resources(ctx, "skill")).some((s) => s.name === meta.name))
+    fail(409, "已有同名技能。请先移除旧版本，或使用新的技能名称");
+  const r = await addResource(ctx, "skill", meta.name, skillConfigOf(meta, files));
+  try {
+    writeSkillDir(join(dataDir, "skills", ctx.workspaceId, r.id), files);
   } catch (e) {
     await repo(Resources).delete({ id: r.id, workspaceId: ctx.workspaceId });
     rmSync(join(dataDir, "skills", ctx.workspaceId, r.id), {
@@ -217,6 +231,49 @@ export async function importSkill(ctx: Context, filename: string, bytes: Uint8Ar
     throw e;
   }
   return r;
+}
+
+/** 内置技能名：用户 / Agent 不能新建或覆盖同名技能。 */
+export const RESERVED_SKILL_NAMES = new Set(["skill-creator"]);
+
+/**
+ * 按文件表保存技能（Agent 的 create_skill 与内置技能安装共用）：
+ *   - 文件表按技能根目录的相对路径给出，必须含 SKILL.md；校验规则与上传 ZIP 完全相同（打成 ZIP 走 unpackSkill）；
+ *   - 同名技能已存在：replace=false 报 409 并提示 replace_existing；replace=true 就更新资源（留版本）并替换文件；
+ *   - allowReserved 只给内置技能安装用。
+ */
+export async function saveSkillFiles(
+  ctx: Context,
+  input: Record<string, Uint8Array>,
+  o: { replace?: boolean; allowReserved?: boolean } = {},
+): Promise<{ resource: Awaited<ReturnType<typeof addResource>>; replaced: boolean }> {
+  if (!input["SKILL.md"]) fail(400, "技能包必须在根目录包含 SKILL.md");
+  let name: string;
+  try {
+    name = parseSkill(new TextDecoder("utf-8", { fatal: true }).decode(input["SKILL.md"])).name;
+  } catch (e) {
+    if ((e as { status?: number })?.status) throw e;
+    fail(400, "SKILL.md 必须使用 UTF-8 编码");
+  }
+  if (RESERVED_SKILL_NAMES.has(name!) && !o.allowReserved) fail(400, `「${name!}」是内置技能名，请换一个名称`);
+  const zipped: Record<string, Uint8Array> = {};
+  for (const [p, b] of Object.entries(input)) zipped[`${name!}/${p.replaceAll("\\", "/")}`] = b;
+  const { meta, files } = unpackSkill(`${name!}.zip`, zipSync(zipped));
+  const existing = (await resources(ctx, "skill")).find((s) => s.name === meta.name);
+  if (!existing) {
+    const r = await addResource(ctx, "skill", meta.name, skillConfigOf(meta, files));
+    try {
+      writeSkillDir(join(dataDir, "skills", ctx.workspaceId, r.id), files);
+    } catch (e) {
+      await repo(Resources).delete({ id: r.id, workspaceId: ctx.workspaceId });
+      throw e;
+    }
+    return { resource: r, replaced: false };
+  }
+  if (!o.replace) fail(409, `已有同名技能「${meta.name}」。要更新它请带上 replace_existing=true，或换一个名称`);
+  writeSkillDir(join(dataDir, "skills", ctx.workspaceId, existing.id), files);
+  const r = await updateResource(ctx, existing.id, meta.name, skillConfigOf(meta, files));
+  return { resource: r, replaced: true };
 }
 export async function skillFile(ctx: Context, sid: string, path: string) {
   const s = await resource(ctx, sid, "skill");

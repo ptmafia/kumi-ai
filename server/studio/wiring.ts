@@ -56,6 +56,8 @@ import { registerRun, runContext, runOf } from "./run-context";
 import { acquireHarness, closeSessionHarness } from "./registry";
 import { skillResourcesFor, promptTemplatesFor } from "./skills-resources";
 import { mergeSkillLists, prepareSandbox, sandboxSettingsFor } from "./sandbox";
+import { ensureBuiltinSkill, SKILL_CREATOR_NAME } from "./builtin-skills";
+import { attachmentsBlock, saveUploads, syncUploadsToEnv, validateRunFiles, SANDBOX_UPLOADS_DIR, type RunFile, type UploadMeta } from "./uploads";
 import { applyRunCommand, enqueueRunCommand, pollRunCommands, recordHandledCommand, waitForCommandResult } from "./commands";
 import { INSTANCE_ID } from "./instance";
 import { compileSubToolsets, mergeTools } from "./toolsets";
@@ -184,7 +186,16 @@ export type RunRequest =
   /** navigateTo（可选）：发起前先把主 lane 的 tip 移到这个条目（null = 起点）——编辑重发 /
    *  重新生成用。放在运行请求里而不是单独的接口，是为了让导航发生在会话锁之内、accept 之前：
    *  预检（归档 / API Key / 并发）失败时树不会被动过（第二部分评审 I1 / I2）。 */
-  | { kind: "prompt"; text: string; navigateTo?: string | null; images?: RunImage[] }
+  | {
+      kind: "prompt";
+      text: string;
+      navigateTo?: string | null;
+      images?: RunImage[];
+      /** 随消息上传的任意文件（base64）；runWithHarness 存盘后换成 uploads */
+      files?: RunFile[];
+      /** 已存盘的附件（server/studio/uploads.ts），driveStudioRun 拼进附件清单块 */
+      uploads?: UploadMeta[];
+    }
   | { kind: "skill"; name: string; additionalInstructions?: string }
   | { kind: "template"; name: string; args?: string[] };
 
@@ -441,10 +452,19 @@ export async function runWithHarness(
   }
   if (request.kind === "template" && !promptTemplatesFor(cfg).some((t) => t.name === request.name))
     fail(404, `没有这个模板「${request.name}」`);
-  if (request.kind === "prompt" && request.images?.length) {
+  if (request.kind === "prompt" && (request.images?.length || request.files?.length)) {
     const supports =
       cfg.providerId === "demo" || !!(await resource(ctx, cfg.providerId, "provider")).data.supportsImages;
     validateRunImages(request.images, supports);
+    validateRunFiles(request.files);
+    // 附件里的图片：连接支持图片时另作为图片块发给模型（数量 / 大小在图片上限内的才算）；不支持时只当普通文件
+    if (supports && request.files?.length) {
+      const extra = request.files
+        .filter((f) => IMAGE_MIME_TYPES.has(f.mimeType) && base64Bytes(f.data) <= IMAGE_MAX_BYTES)
+        .map((f) => ({ data: f.data, mimeType: f.mimeType }));
+      const images = [...(request.images ?? []), ...extra].slice(0, IMAGE_MAX_COUNT);
+      if (images.length) request.images = images;
+    }
   }
   if (cfg.providerId !== "demo") {
     const p = await resource(ctx, cfg.providerId, "provider");
@@ -458,6 +478,14 @@ export async function runWithHarness(
   if (totalRunCount() >= MAX_CONCURRENT_RUNS)
     fail(429, "当前运行数量已达上限，请稍后重试");
   const runId = id("run");
+  // 附件存盘（预检都过了才落盘；base64 不再随请求对象在内存里流转）。存盘是让出点，但不影响上面的
+  // 并发判断——下面的占位在同一个同步区间里重新检查上限。
+  if (request.kind === "prompt" && request.files?.length) {
+    const { files, ...rest } = request;
+    Object.assign(request, rest, { uploads: await saveUploads(ctx, sessionId, files) });
+    delete (request as { files?: RunFile[] }).files;
+    if (totalRunCount() >= MAX_CONCURRENT_RUNS) fail(429, "当前运行数量已达上限，请稍后重试");
+  }
   // 占位是 deferred Promise（与 tools.ts call_agent 的先例一致），不是特殊值：
   // whenRunSettles / drainHarnessRuns 在占位期间拿到它都会正确等待，它在运行落定
   // 或预留失败时 resolve。
@@ -651,6 +679,15 @@ async function driveStudioRun(
           console.warn(`[wiring] 技能 ${sid} 不可用，本次运行跳过：` + (e instanceof Error ? e.message : String(e)));
         }
       }
+      // 允许创建技能：内置 skill-creator 随运行带上（不进 skillIds；checkSkill 按开关放行）
+      if (cfg.skillCreator === true) {
+        try {
+          const builtin = await ensureBuiltinSkill(ctx, SKILL_CREATOR_NAME);
+          if (builtin && !tc.skills.some((s) => s.id === builtin.id)) tc.skills.push(builtin);
+        } catch (e) {
+          console.warn(`[wiring] 安装内置 skill-creator 失败，本次运行不带它：` + (e instanceof Error ? e.message : String(e)));
+        }
+      }
       for (const mid of cfg.mcpIds || [])
         tc.mcpServers.push((await resource(ctx, mid, "mcp")) as Resource<McpConfig>);
       // Phase 9：开启沙箱工具的 Agent 在编译工具前打开这个会话的沙箱、同步技能包并 loadSkills。
@@ -664,6 +701,19 @@ async function driveStudioRun(
           console.warn(`[wiring] 运行 ${runId} 沙箱不可用：${setup.error}`);
           emit(ctx, runId, "run_notice", { text: `沙箱不可用，本次运行的 bash / read / write / edit 工具无法执行：${setup.error}` });
         }
+      }
+      // 会话附件：沙箱开着就把全部附件（含之前消息的）同步进 /home/user/uploads（沙箱可能已被回收重建）；
+      // 本条消息的附件清单拼到用户正文后面（文本类内联、二进制给沙箱路径或写明无法读取）。
+      if (tc.env) {
+        try {
+          await syncUploadsToEnv(tc.env, ctx, sessionId);
+        } catch (e) {
+          console.warn(`[wiring] 运行 ${runId} 同步附件到沙箱失败：` + (e instanceof Error ? e.message : String(e)));
+        }
+      }
+      if (request.kind === "prompt" && request.uploads?.length) {
+        const block = await attachmentsBlock(ctx, sessionId, request.uploads, tc.env ? { sandboxDir: SANDBOX_UPLOADS_DIR } : {});
+        request = { ...request, text: `${request.text}\n\n${block}` };
       }
       const tools = await compileAllTools(tc);
       // Phase 4：可达子 Agent 的工具集也在父运行开始时编译好，合并进 harness（工具表是

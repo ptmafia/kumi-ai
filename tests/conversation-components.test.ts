@@ -361,6 +361,35 @@ test("Composer：有附件时显示缩略图与移除按钮；附件按钮存在
     }),
   );
   assert.match(html, /aria-label="移除附件 shot\.png"/);
-  assert.match(html, /aria-label="添加图片"/);
+  assert.match(html, /aria-label="添加附件"/);
   assert.match(html, /<img[^>]*src="data:image\/png;base64,AAAA"/);
+});
+
+test("Composer：非图片附件显示为文件卡（名称与大小），不渲染 <img>；附件选择器接受任意文件", async () => {
+  const { Composer } = await import("../src/features/conversation/Composer.tsx");
+  const html = renderToStaticMarkup(
+    h(Composer, {
+      value: "",
+      onChange: () => {},
+      mode: "idle",
+      placeholder: "回复…",
+      onSend: () => {},
+      onSteer: () => {},
+      onStop: () => {},
+      attachments: [{ id: "a2", name: "报表.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", dataUrl: "data:application/octet-stream;base64,AAAA", size: 3 * 1024 }],
+      onAttach: () => {},
+      onRemoveAttachment: () => {},
+    }),
+  );
+  assert.match(html, /报表\.xlsx/);
+  assert.match(html, /3\.0 KB/);
+  assert.doesNotMatch(html, /<img[^>]*报表/);
+  assert.match(html, /aria-label="添加附件"/);
+  assert.doesNotMatch(html, /accept="image/);
+});
+
+test("UserMessage：带文件附件时渲染下载按钮（aria-label 含文件名）", () => {
+  const html = renderToStaticMarkup(h(UserMessage, { text: "读一下", createdAt: 0, files: [{ id: "up_1", name: "说明.pdf", mimeType: "application/pdf", size: 2048 }], onDownloadFile: () => {} }));
+  assert.match(html, /aria-label="下载附件 说明\.pdf"/);
+  assert.match(html, /2\.0 KB/);
 });

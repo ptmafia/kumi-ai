@@ -144,3 +144,9 @@ test("runEventEffect：回放期间只有新鲜事件（订阅开始前 5 秒以
   assert.deepEqual(runEventEffect(ev(3, "run_finished", { status: "completed" }, 1), since), { type: "finished" });
   assert.equal(runEventEffect(ev(4, "text_delta", { delta: "x" }, since), since), null);
 });
+
+test("skill_created（Agent 自建技能）新鲜时触发 skillCreated：刷新资源列表并提示技能名", () => {
+  const since = 10_000;
+  assert.deepEqual(runEventEffect(ev(5, "skill_created", { name: "sales-summary", replaced: false }, since + 1), since), { type: "skillCreated", name: "sales-summary", replaced: false });
+  assert.equal(runEventEffect(ev(5, "skill_created", { name: "x" }, 1), since), null);
+});

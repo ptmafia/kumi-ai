@@ -421,3 +421,11 @@ test("buildTurns：用户消息里的 image 内容块变成 Turn.user.images（i
   assert.equal(turns[0].user?.text, "看图");
   assert.deepEqual(turns[0].user?.images, [{ index: 1, mimeType: "image/png" }]);
 });
+
+test("buildTurns：用户消息里的 <attachments> 块从展示文本里剥掉，变成 Turn.user.files", () => {
+  const text = '读一下\n\n<attachments>\n<file id="up_0123456789abcdef0123" name="说明.pdf" type="application/pdf" size="2048" path="/home/user/uploads/说明.pdf">\n（2.0 KB，已放进沙箱）\n</file>\n</attachments>';
+  const messages: ChatMessage[] = [{ id: "u1", role: "user", content: text, data: { role: "user", content: [{ type: "text", text }] }, runId: "r1", createdAt: 1 }];
+  const turns = buildTurns({ messages, running: false, partial: "", tools: {}, approvals: [], notices: [], error: null, label: (n: string) => ({ kind: "tool", kindLabel: "工具", name: n }) } as any);
+  assert.equal(turns[0].user?.text, "读一下");
+  assert.deepEqual(turns[0].user?.files, [{ id: "up_0123456789abcdef0123", name: "说明.pdf", mimeType: "application/pdf", size: 2048 }]);
+});

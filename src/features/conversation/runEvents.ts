@@ -82,7 +82,11 @@ export async function readRunEvents(opts: {
 /** 回放期间（after=0 重放历史事件）不重复触发一次性副作用：只有订阅开始前 5 秒以内产生的事件才算"新鲜"。 */
 export const FRESH_WINDOW_MS = 5000;
 
-export type RunEventEffect = { type: "memorySaved"; name: string } | { type: "artifactCreated" } | { type: "finished" };
+export type RunEventEffect =
+  | { type: "memorySaved"; name: string }
+  | { type: "artifactCreated" }
+  | { type: "skillCreated"; name: string; replaced: boolean }
+  | { type: "finished" };
 
 /**
  * 一条事件要触发的副作用（toast / refresh / 运行结束后重新拉取），纯函数。
@@ -95,5 +99,6 @@ export function runEventEffect(e: RunEvent, subscribedAt: number): RunEventEffec
   if (!fresh) return null;
   if (e.type === "memory_saved") return { type: "memorySaved", name: String(e.data?.name ?? "") };
   if (e.type === "artifact_created") return { type: "artifactCreated" };
+  if (e.type === "skill_created") return { type: "skillCreated", name: String(e.data?.name ?? ""), replaced: e.data?.replaced === true };
   return null;
 }

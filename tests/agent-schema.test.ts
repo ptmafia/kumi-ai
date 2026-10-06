@@ -18,3 +18,9 @@ test("Phase 9：agentSchema 的 sandboxTools 默认 false，且只接受布尔",
   assert.equal(agentSchema.parse({ ...base, sandboxTools: true }).sandboxTools, true);
   assert.equal(agentSchema.safeParse({ ...base, sandboxTools: "yes" }).success, false);
 });
+
+test("agentSchema 的 skillCreator 默认 false，只接受布尔", () => {
+  assert.equal(agentSchema.parse(base).skillCreator, false);
+  assert.equal(agentSchema.parse({ ...base, skillCreator: true }).skillCreator, true);
+  assert.equal(agentSchema.safeParse({ ...base, skillCreator: "1" }).success, false);
+});

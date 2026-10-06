@@ -129,6 +129,7 @@ const TABLE_ENTITY = {
   session_commits: "SessionCommits",
   app_installs: "AppInstalls",
   app_data: "AppData",
+  store_listings: "StoreListings",
 } as const;
 export type TableName = keyof typeof TABLE_ENTITY;
 

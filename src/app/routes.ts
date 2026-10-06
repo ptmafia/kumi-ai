@@ -21,7 +21,7 @@ export type Route =
   | { name: "asset"; assetId: string }
   | { name: "settings"; tab: SettingsTab }
   | { name: "apps"; tab: AppTab }
-  | { name: "app"; ref: `res:${string}` };
+  | { name: "app"; ref: `res:${string}` | `store:${string}` };
 
 const HOME: Route = { name: "home" };
 
@@ -123,7 +123,7 @@ function parse(raw: string): Route {
     case "settings":
       return { name: "settings", tab: inList(SETTINGS_TABS, seg[1]) ? seg[1] : "models" };
     case "apps":
-      if (seg[1] && /^res:[A-Za-z0-9_-]{1,100}$/.test(seg[1])) return { name: "app", ref: seg[1] as `res:${string}` };
+      if (seg[1] && /^(res|store):[A-Za-z0-9_-]{1,100}$/.test(seg[1])) return { name: "app", ref: seg[1] as `res:${string}` | `store:${string}` };
       return { name: "apps", tab: inList(APP_TABS, seg[1]) ? seg[1] : "discover" };
     default:
       return HOME;

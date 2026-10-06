@@ -253,11 +253,13 @@ export type AppManifest = {
   backend: null;
 };
 
-/** 应用标识：res:<应用资产 id>（空间内应用） */
-export type AppRef = `res:${string}`;
+/** 应用标识：res:<应用资产 id>（空间内应用）或 store:<商店上架 id> */
+export type AppRef = `res:${string}` | `store:${string}`;
 export type PinnedApp = { ref: AppRef; name: string; iconUrl?: string; position: number; available: boolean };
 export type AppSummary = {
   ref: AppRef;
+  /** 来源：本空间的应用，或应用商店 */
+  source: "workspace" | "store";
   name: string;
   description: string;
   iconUrl?: string;
@@ -265,7 +267,7 @@ export type AppSummary = {
   ownerId: string;
   ownerName: string;
   version: number;
-  visibility: "private" | "workspace";
+  visibility: "private" | "workspace" | "store";
   installs: number;
   installed: boolean;
   pinned: boolean;

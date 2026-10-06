@@ -13,6 +13,7 @@ export const BIG_TEXT_COLUMNS: ReadonlyArray<readonly [string, string]> = [
   ["resources", "data"],
   ["interrupted_effects", "args"],
   ["app_data", "value"],
+  ["store_listings", "iconData"],
 ];
 
 // bigint 在 TypeORM 里映射到 JS 时是 string，不是 number（官方文档明确）。本仓库的
@@ -65,6 +66,26 @@ export type AppInstallRow = {
   createdAt: number;
   updatedAt: number;
 };
+/** 应用商店的上架快照（spec 2026-10-06 §7）：平台级，不属于任何工作空间 */
+export type StoreListingRow = {
+  id: string;
+  sourceAppId: string;
+  sourceWorkspaceId: string;
+  sourceVersion: number;
+  name: string;
+  description: string;
+  manifest: string;
+  iconData: string | null;
+  bundleSha: string;
+  scriptName: string;
+  url: string;
+  ownerId: string;
+  ownerName: string;
+  status: string;
+  listedBy: string;
+  listedAt: number;
+  updatedAt: number;
+};
 export type AppDataRow = { appRef: string; workspaceId: string; userId: string; key: string; value: string; size: number; updatedAt: number };
 export type InterruptedEffectRow = { id: string; workspaceId: string; sessionId: string; staleRunId: string; toolCallId: string; tool: string; label: string | null; argsHash: string; args: string; createdAt: number; announcedRunId: string | null; acknowledgedAt: number | null };
 
@@ -91,6 +112,7 @@ export let SessionMeta: EntitySchema<SessionMetaRow>;
 export let SessionCommits: EntitySchema<SessionCommitRow>;
 export let AppInstalls: EntitySchema<AppInstallRow>;
 export let AppData: EntitySchema<AppDataRow>;
+export let StoreListings: EntitySchema<StoreListingRow>;
 
 /**
  * 一份实体定义，三方言共用。dialect 参数只用来给大 JSON 列选 `longtext`（spec §4.3），
@@ -465,7 +487,31 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     },
   });
 
+  StoreListings = new EntitySchema<StoreListingRow>({
+    name: "store_listings",
+    columns: {
+      id: key({ primary: true }),
+      sourceAppId: key({ nullable: false }),
+      sourceWorkspaceId: key({ nullable: false }),
+      sourceVersion: int({ nullable: false }),
+      name: text({ nullable: false }),
+      description: text({ nullable: false }),
+      manifest: text({ nullable: false }),
+      iconData: big({ nullable: true }),
+      bundleSha: key({ nullable: false }),
+      scriptName: key({ nullable: false }),
+      url: text({ nullable: false }),
+      ownerId: key({ nullable: false }),
+      ownerName: text({ nullable: false }),
+      status: key({ nullable: false }),
+      listedBy: key({ nullable: false }),
+      listedAt: ms({ nullable: false }),
+      updatedAt: ms({ nullable: false }),
+    },
+    indices: [{ name: "idx_store_listings_status", columns: ["status"] }],
+  });
+
   return [Users, AuthSessions, Workspaces, Memberships, Resources, Sessions, Runs,
     Messages, Events, Actions, ApiKeys, OAuthStates, Audit, ResourceVersions, Idempotency,
-    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, AppInstalls, AppData];
+    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, AppInstalls, AppData, StoreListings];
 }

@@ -1,0 +1,107 @@
+/** 应用商店（spec 2026-10-06 §7）：平台管理员上架快照、跨空间安装与隔离、下架。 */
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import { setupTestDb, teardownTestDb, seedWorkspace } from "./helpers/db.ts";
+
+process.env.PLATFORM_ADMIN_EMAILS = "Admin@Example.com, other-admin@example.com";
+await setupTestDb("apps-store");
+const { startAppsPlatform, addMember, addAgent, publishTestApp } = await import("./helpers/apps.ts");
+const platform = await startAppsPlatform();
+after(async () => {
+  await platform.close();
+  await teardownTestDb();
+});
+const { repo } = await import("../server/db/data-source.ts");
+const { Users } = await import("../server/db/entities.ts");
+const store = await import("../server/studio/apps/store");
+const apps = await import("../server/studio/apps/installs");
+const { invokeCapability } = await import("../server/studio/apps/capabilities");
+
+// 空间 A：作者 + 平台管理员（成员）；空间 B：另一个团队
+const { ctx: author } = await seedWorkspace({ workspaceId: "ws_store_a", userId: "u_store_author", name: "A" });
+const admin = await addMember("ws_store_a", "u_store_admin", "editor");
+await repo(Users).update({ id: "u_store_admin" }, { email: "admin@example.com" });
+const { ctx: other } = await seedWorkspace({ workspaceId: "ws_store_b", userId: "u_store_b", name: "B" });
+const agentB = await addAgent(other, "B 的助手");
+
+const manifest = { agents: { writer: { description: "写手" } }, permissions: ["data.user", "data.shared", "agents.chat:writer"] };
+async function sharedApp(name: string, html = `<h1>${name} v1</h1>`) {
+  const app = await publishTestApp(author, name, manifest, html);
+  await apps.setVisibility(author, apps.refOf(app.id), "workspace");
+  return app;
+}
+
+test("平台管理员按邮箱识别（不区分大小写）；非管理员不能上架", async () => {
+  assert.equal(await store.isPlatformAdmin("u_store_admin"), true);
+  assert.equal(await store.isPlatformAdmin("u_store_author"), false);
+  const app = await sharedApp("not-admin");
+  await assert.rejects(store.createListing(author, apps.refOf(app.id)), (e: any) => e.status === 403);
+});
+
+test("上架 = 快照：生成独立的 s- 脚本；源应用之后更新不影响商店，更新上架版本后才变；删除源应用后商店照常", async () => {
+  const app = await sharedApp("snap", "<h1>snap v1</h1>");
+  const listing = await store.createListing(admin, apps.refOf(app.id));
+  assert.match(listing.scriptName, /^s-[a-z0-9]+$/);
+  assert.equal(listing.status, "listed");
+  assert.equal(listing.sourceVersion, 1);
+  assert.equal(platform.fake.fetchApp(listing.scriptName, "/")!.body, "<h1>snap v1</h1>");
+  await assert.rejects(store.createListing(admin, apps.refOf(app.id)), (e: any) => e.status === 409, "同一个应用不重复上架");
+
+  await publishTestApp(author, "snap", manifest, "<h1>snap v2</h1>");
+  assert.equal(platform.fake.fetchApp(listing.scriptName, "/")!.body, "<h1>snap v1</h1>", "创建者更新不影响商店版本");
+  const updated = await store.updateListing(admin, listing.id);
+  assert.equal(updated.sourceVersion, 2);
+  assert.equal(platform.fake.fetchApp(listing.scriptName, "/")!.body, "<h1>snap v2</h1>");
+
+  const { repo: r } = await import("../server/db/data-source.ts");
+  const { Resources } = await import("../server/db/entities.ts");
+  await r(Resources).delete({ id: app.id });
+  assert.equal((await store.getListing(listing.id)).status, "listed");
+  assert.equal(platform.fake.fetchApp(listing.scriptName, "/")!.status, 200);
+  await assert.rejects(store.updateListing(admin, listing.id), (e: any) => e.status === 404 && /源应用/.test(e.message));
+});
+
+test("下架：商店脚本变墓碑；重新上架从快照恢复；普通用户只看得到上架中的", async () => {
+  const app = await sharedApp("delist-me");
+  const listing = await store.createListing(admin, apps.refOf(app.id));
+  await assert.rejects(store.delistListing(author, listing.id), (e: any) => e.status === 403);
+  await store.delistListing(admin, listing.id);
+  assert.equal(platform.fake.fetchApp(listing.scriptName, "/")!.status, 410);
+  assert.ok(!(await store.listStore({})).some((l) => l.id === listing.id));
+  assert.ok((await store.listStore({ includeDelisted: true })).some((l) => l.id === listing.id));
+  await store.relistListing(admin, listing.id);
+  assert.equal(platform.fake.fetchApp(listing.scriptName, "/")!.status, 200);
+});
+
+test("跨空间安装：B 从商店安装到自己的空间；数据与 A 的安装隔离；agents.chat 用 B 自己绑定的 Agent", async () => {
+  const app = await sharedApp("cross");
+  const listing = await store.createListing(admin, apps.refOf(app.id));
+  const ref = apps.parseAppRef(`store:${listing.id}`);
+  const inB = (await apps.catalog(other)).find((x) => x.ref === ref);
+  assert.ok(inB, "商店应用对其他空间可见");
+  assert.equal(inB!.source, "store");
+  await apps.install(other, ref, { agentBindings: { writer: agentB } });
+  await apps.install(author, ref, {});
+  await invokeCapability(other, ref, "data.set", { scope: "shared", key: "k", value: "B 的" }, () => {});
+  await invokeCapability(author, ref, "data.set", { scope: "shared", key: "k", value: "A 的" }, () => {});
+  assert.equal(await invokeCapability(other, ref, "data.get", { scope: "shared", key: "k" }, () => {}), "B 的");
+  assert.equal(await invokeCapability(author, ref, "data.get", { scope: "shared", key: "k" }, () => {}), "A 的");
+  const chat: any = await invokeCapability(other, ref, "agents.chat", { slot: "writer", input: "你好" }, () => {});
+  const { findRow } = await import("./helpers/db.ts");
+  const s = await findRow("sessions", { id: chat.sessionId });
+  assert.equal(s.workspaceId, "ws_store_b");
+  assert.equal(s.agentId, agentB);
+  assert.equal((await apps.catalog(other)).find((x) => x.ref === ref)!.installs, 2, "安装数跨空间计数");
+});
+
+test("下架后安装者调用被拒「已下架」，安装与数据保留；重新上架恢复", async () => {
+  const app = await sharedApp("delisted-use");
+  const listing = await store.createListing(admin, apps.refOf(app.id));
+  const ref = apps.parseAppRef(`store:${listing.id}`);
+  await apps.install(other, ref, { agentBindings: { writer: agentB } });
+  await store.delistListing(admin, listing.id);
+  await assert.rejects(invokeCapability(other, ref, "data.get", { scope: "user", key: "x" }, () => {}), (e: any) => e.status === 403 && /下架/.test(e.message));
+  assert.equal((await apps.getInstall(other, ref)).installed, true);
+  await store.relistListing(admin, listing.id);
+  assert.equal(await invokeCapability(other, ref, "data.get", { scope: "user", key: "x" }, () => {}), null);
+});

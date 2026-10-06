@@ -22,9 +22,10 @@ const manifest = { agents: { writer: { description: "写周报" } }, permissions
 
 const share = async (ref: string, visibility: "private" | "workspace") => apps.setVisibility(a, apps.parseAppRef(ref), visibility);
 
-test("parseAppRef 只接受 res:<资产 id>", () => {
+test("parseAppRef 只接受 res:<资产 id> 与 store:<上架 id>", () => {
   assert.equal(apps.parseAppRef("res:artifact_x1"), "res:artifact_x1");
-  for (const bad of ["artifact_x", "res:", "store:x", "res:a/b", "res:../x"]) assert.throws(() => apps.parseAppRef(bad), (e: any) => e.status === 400, bad);
+  assert.equal(apps.parseAppRef("store:listing_1"), "store:listing_1");
+  for (const bad of ["artifact_x", "res:", "shop:x", "res:a/b", "res:../x"]) assert.throws(() => apps.parseAppRef(bad), (e: any) => e.status === 400, bad);
 });
 
 test("作者发布后自动安装并固定：全部权限已授权、插槽绑定到创建时的 Agent", async () => {

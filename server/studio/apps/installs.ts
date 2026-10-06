@@ -5,30 +5,44 @@
 // 权限以「安装时授权的 ∩ 当前 manifest 申请的」为准：新版多申请的权限要安装者再确认（再 install 一次）才生效。
 import { In } from "typeorm";
 import { repo } from "../../db/data-source.ts";
-import { AppData, AppInstalls, Users, type AppInstallRow } from "../../db/entities.ts";
+import { AppData, AppInstalls, StoreListings, Users, type AppInstallRow } from "../../db/entities.ts";
 import { fail, id, isAppVisible, now, resource, resources, updateResource, type Context } from "../../store";
 import type { AppManifest } from "./manifest";
 import type { AppAssetData } from "../cloudflare-publish";
 import type { Resource } from "../../../shared/types";
 
-export type AppRef = `res:${string}`;
-const REF = /^res:[A-Za-z0-9_-]{1,100}$/;
+/** res:<空间里的应用资产 id> 或 store:<商店上架 id> */
+export type AppRef = `res:${string}` | `store:${string}`;
+const REF = /^(res|store):[A-Za-z0-9_-]{1,100}$/;
 
 export function parseAppRef(s: string): AppRef {
   if (!REF.test(String(s))) fail(400, "应用标识不合法");
   return s as AppRef;
 }
-export const refOf = (assetId: string): AppRef => `res:${assetId}`;
-const assetIdOf = (ref: AppRef) => ref.slice(4);
+export const refOf = (assetId: string): `res:${string}` => `res:${assetId}`;
+export const storeRefOf = (listingId: string): `store:${string}` => `store:${listingId}`;
 
+/**
+ * 加载后的应用：来源可以是空间里的应用资产（source:"workspace"），也可以是商店的上架快照（source:"store"）。
+ * 安装、能力调用、目录、菜单都只看这里的字段，不关心来源。
+ */
 export type LoadedApp = {
   ref: AppRef;
-  asset: Resource<AppAssetData>;
+  source: "workspace" | "store";
+  /** source=workspace：应用资产 id */
+  assetId?: string;
+  /** source=store：上架 id */
+  listingId?: string;
+  name: string;
+  description: string;
   manifest: AppManifest;
   url: string;
   version: number;
   ownerId: string;
-  visibility: "private" | "workspace";
+  ownerName?: string;
+  /** 空间应用的分享状态；商店应用固定为 "store" */
+  visibility: "private" | "workspace" | "store";
+  iconData?: string;
   available: boolean;
   unavailableReason?: string;
 };
@@ -45,6 +59,7 @@ export type AppInstallState = {
 
 export type AppSummary = {
   ref: AppRef;
+  source: "workspace" | "store";
   name: string;
   description: string;
   iconUrl?: string;
@@ -52,7 +67,7 @@ export type AppSummary = {
   ownerId: string;
   ownerName: string;
   version: number;
-  visibility: "private" | "workspace";
+  visibility: "private" | "workspace" | "store";
   installs: number;
   installed: boolean;
   pinned: boolean;
@@ -69,18 +84,42 @@ const json = <T>(s: string, d: T): T => {
   }
 };
 
-function toLoaded(ctx: Context, asset: Resource<AppAssetData>): LoadedApp {
+function fromAsset(ctx: Context, asset: Resource<AppAssetData>): LoadedApp {
   const d = asset.data;
   const visible = isAppVisible(ctx, asset);
   const unavailableReason = d.unpublishedAt ? "应用已下线" : !visible ? "应用已不再分享" : undefined;
   return {
     ref: refOf(asset.id),
-    asset,
+    source: "workspace",
+    assetId: asset.id,
+    name: d.manifest.name || asset.name,
+    description: d.manifest.description || d.description,
     manifest: d.manifest,
     url: d.url,
     version: d.version,
     ownerId: d.ownerId,
     visibility: d.visibility,
+    ...(d.iconData ? { iconData: d.iconData } : {}),
+    available: !unavailableReason,
+    ...(unavailableReason ? { unavailableReason } : {}),
+  };
+}
+
+function fromListing(l: import("../../db/entities.ts").StoreListingRow): LoadedApp {
+  const unavailableReason = l.status === "listed" ? undefined : "应用已从商店下架";
+  return {
+    ref: storeRefOf(l.id),
+    source: "store",
+    listingId: l.id,
+    name: l.name,
+    description: l.description,
+    manifest: JSON.parse(l.manifest) as AppManifest,
+    url: l.url,
+    version: l.sourceVersion,
+    ownerId: l.ownerId,
+    ownerName: l.ownerName,
+    visibility: "store",
+    ...(l.iconData ? { iconData: l.iconData } : {}),
     available: !unavailableReason,
     ...(unavailableReason ? { unavailableReason } : {}),
   };
@@ -91,13 +130,19 @@ async function installRow(ctx: Context, ref: AppRef): Promise<AppInstallRow | nu
 }
 
 /**
- * 读应用。看不到（别人的私有应用）时：装过它的人得到 available:false「已不再分享」，没装过的 404。
+ * 读应用。空间应用看不到（别人的私有应用）时：装过它的人得到 available:false「已不再分享」，没装过的 404。
+ * 商店应用对所有空间可见；下架后只有装过的人能看到（available:false）。
  */
 export async function loadApp(ctx: Context, ref: AppRef): Promise<LoadedApp> {
-  const r = (await resource(ctx, assetIdOf(ref), "artifact", { includeHidden: true })) as Resource<AppAssetData>;
+  if (ref.startsWith("store:")) {
+    const l = await repo(StoreListings).findOneBy({ id: ref.slice(6) });
+    if (!l || (l.status !== "listed" && !(await installRow(ctx, ref)))) fail(404, "找不到这个应用");
+    return fromListing(l!);
+  }
+  const r = (await resource(ctx, ref.slice(4), "artifact", { includeHidden: true })) as Resource<AppAssetData>;
   if (r.data.format !== "app") fail(404, "找不到这个应用");
   if (!isAppVisible(ctx, r) && !(await installRow(ctx, ref))) fail(404, "找不到这个应用");
-  return toLoaded(ctx, r);
+  return fromAsset(ctx, r);
 }
 
 /** 插槽：manifest 声明的 agents。绑定指向已删除的 Agent 也算未绑定。 */
@@ -191,50 +236,58 @@ export async function updateInstall(ctx: Context, ref: AppRef, o: { pinned?: boo
   return stateOf(ctx, app, await installRow(ctx, ref));
 }
 
-/** 改分享状态：只有作者。 */
+/** 改分享状态：只有作者，只对空间应用。 */
 export async function setVisibility(ctx: Context, ref: AppRef, visibility: "private" | "workspace"): Promise<LoadedApp> {
   const app = await loadApp(ctx, ref);
+  if (app.source !== "workspace") fail(400, "商店应用不能改分享");
   if (app.ownerId !== ctx.userId) fail(403, "只有应用作者可以修改分享");
-  const updated = (await updateResource(ctx, app.asset.id, app.asset.name, { ...app.asset.data, visibility })) as Resource<AppAssetData>;
-  return toLoaded(ctx, updated);
+  const asset = (await resource(ctx, app.assetId!, "artifact")) as Resource<AppAssetData>;
+  const updated = (await updateResource(ctx, asset.id, asset.name, { ...asset.data, visibility })) as Resource<AppAssetData>;
+  return fromAsset(ctx, updated);
 }
 
-/** 图标只用发布时内联的 data URL（主应用 CSP 不允许加载外站图片） */
-const iconUrlOf = (app: LoadedApp) => app.asset.data.iconData;
-
-/** 探索应用的目录：看得到的应用 + 自己装过但已不可见（取消分享）的应用。 */
+/**
+ * 探索应用的目录：本空间看得到的应用 + 商店里上架中的应用 + 自己装过但已不可用（取消分享 / 下架）的。
+ * 安装数：空间应用按本空间计；商店应用跨空间计。
+ */
 export async function catalog(ctx: Context): Promise<AppSummary[]> {
   const mineRows = await repo(AppInstalls).find({ where: { workspaceId: ctx.workspaceId, userId: ctx.userId } });
   const installedRefs = new Set(mineRows.map((r) => r.appRef));
-  const all = (await resources(ctx, "artifact", { includeHidden: true })).filter(
+  const assets = (await resources(ctx, "artifact", { includeHidden: true })).filter(
     (r) => (r.data as AppAssetData).format === "app" && (isAppVisible(ctx, r) || installedRefs.has(refOf(r.id))),
   ) as Resource<AppAssetData>[];
-  if (!all.length) return [];
-  const refs = all.map((r) => refOf(r.id));
+  const listings = (await repo(StoreListings).find({ order: { listedAt: "DESC" } })).filter((l) => l.status === "listed" || installedRefs.has(storeRefOf(l.id)));
+  const loaded = [...assets.map((a) => fromAsset(ctx, a)), ...listings.map(fromListing)];
+  if (!loaded.length) return [];
   const counts = new Map<string, number>();
-  for (const r of await repo(AppInstalls).find({ where: { workspaceId: ctx.workspaceId, appRef: In(refs) }, select: { id: true, appRef: true } }))
-    counts.set(r.appRef, (counts.get(r.appRef) ?? 0) + 1);
-  const owners = new Map(
-    (await repo(Users).find({ where: { id: In([...new Set(all.map((r) => r.data.ownerId))]) }, select: { id: true, name: true } })).map((u) => [u.id, u.name]),
-  );
+  const wsRefs = loaded.filter((a) => a.source === "workspace").map((a) => a.ref);
+  const storeRefs = loaded.filter((a) => a.source === "store").map((a) => a.ref);
+  if (wsRefs.length)
+    for (const r of await repo(AppInstalls).find({ where: { workspaceId: ctx.workspaceId, appRef: In(wsRefs) }, select: { id: true, appRef: true } }))
+      counts.set(r.appRef, (counts.get(r.appRef) ?? 0) + 1);
+  if (storeRefs.length)
+    for (const r of await repo(AppInstalls).find({ where: { appRef: In(storeRefs) }, select: { id: true, appRef: true } }))
+      counts.set(r.appRef, (counts.get(r.appRef) ?? 0) + 1);
+  const ownerIds = [...new Set(loaded.filter((a) => !a.ownerName).map((a) => a.ownerId))];
+  const owners = new Map(ownerIds.length ? (await repo(Users).find({ where: { id: In(ownerIds) }, select: { id: true, name: true } })).map((u) => [u.id, u.name]) : []);
   const byRef = new Map(mineRows.map((r) => [r.appRef, r]));
-  return all.map((asset) => {
-    const app = toLoaded(ctx, asset);
+  return loaded.map((app) => {
     const row = byRef.get(app.ref);
     return {
       ref: app.ref,
-      name: app.manifest.name || asset.name,
-      description: app.manifest.description || asset.data.description,
-      ...(iconUrlOf(app) ? { iconUrl: iconUrlOf(app) } : {}),
+      source: app.source,
+      name: app.name,
+      description: app.description,
+      ...(app.iconData ? { iconUrl: app.iconData } : {}),
       url: app.url,
       ownerId: app.ownerId,
-      ownerName: owners.get(app.ownerId) ?? "",
+      ownerName: app.ownerName ?? owners.get(app.ownerId) ?? "",
       version: app.version,
       visibility: app.visibility,
       installs: counts.get(app.ref) ?? 0,
       installed: !!row,
       pinned: !!row?.pinned,
-      mine: app.ownerId === ctx.userId,
+      mine: app.source === "workspace" && app.ownerId === ctx.userId,
       available: app.available,
       ...(app.unavailableReason ? { unavailableReason: app.unavailableReason } : {}),
     };

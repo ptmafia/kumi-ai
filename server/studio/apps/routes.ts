@@ -1,0 +1,102 @@
+// /api/apps/*（spec 2026-10-06 §4 / §6）：目录、详情、安装 / 授权 / 插槽、固定、分享、能力调用。
+// server/api.ts 在 parts[0] === "apps" 时委托过来。
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { z } from "zod";
+import { audit, parse, resources, type Context } from "../../store";
+import { invokeCapability, isStreamingCapability } from "./capabilities";
+import { catalog, getInstall, install, loadApp, parseAppRef, setVisibility, uninstall, updateInstall } from "./installs";
+import { scopeLabel } from "./manifest";
+
+type Helpers = {
+  send: (res: ServerResponse, data: unknown, status?: number) => void;
+  json: (req: IncomingMessage, max?: number) => Promise<any>;
+};
+
+export async function appDetail(ctx: Context, refRaw: string) {
+  const ref = parseAppRef(refRaw);
+  const app = await loadApp(ctx, ref);
+  const summary = (await catalog(ctx)).find((x) => x.ref === ref)!;
+  return {
+    ...summary,
+    manifest: app.manifest,
+    permissions: app.manifest.permissions.map((scope) => ({ scope, label: scopeLabel(scope, app.manifest) })),
+    install: await getInstall(ctx, ref),
+    agents: (await resources(ctx, "agent")).map((a) => ({ id: a.id, name: a.name })),
+  };
+}
+
+export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, ctx: Context, parts: string[], method: string, h: Helpers): Promise<boolean> {
+  if (parts[0] !== "apps") return false;
+  if (parts.length === 1 && method === "GET") {
+    h.send(res, await catalog(ctx));
+    return true;
+  }
+  const ref = parseAppRef(parts[1]);
+  if (parts.length === 2 && method === "GET") {
+    h.send(res, await appDetail(ctx, ref));
+    return true;
+  }
+  if (parts.length === 2 && method === "PATCH") {
+    const b = parse(z.object({ visibility: z.enum(["private", "workspace"]) }).strict(), await h.json(req, 5000));
+    await setVisibility(ctx, ref, b.visibility);
+    await audit(ctx, "app.share", ref, { visibility: b.visibility });
+    h.send(res, await appDetail(ctx, ref));
+    return true;
+  }
+  if (parts[2] === "install") {
+    if (method === "POST") {
+      const b = parse(z.object({ agentBindings: z.record(z.string(), z.string().max(100)).optional() }).strict(), await h.json(req, 10000));
+      const st = await install(ctx, ref, { agentBindings: b.agentBindings });
+      await audit(ctx, "app.install", ref, { scopes: st.grantedScopes });
+      h.send(res, st);
+      return true;
+    }
+    if (method === "PATCH") {
+      const b = parse(
+        z.object({ pinned: z.boolean().optional(), position: z.number().int().min(0).max(10000).optional(), revoke: z.array(z.string().max(100)).max(50).optional() }).strict(),
+        await h.json(req, 10000),
+      );
+      h.send(res, await updateInstall(ctx, ref, b));
+      return true;
+    }
+    if (method === "DELETE") {
+      await uninstall(ctx, ref);
+      await audit(ctx, "app.uninstall", ref, {});
+      h.send(res, { ok: true });
+      return true;
+    }
+  }
+  if (parts[2] === "invoke" && method === "POST") {
+    const b = parse(z.object({ capability: z.string().min(1).max(100), args: z.unknown().optional() }).strict(), await h.json(req, 16 * 1024 * 1024));
+    if (!isStreamingCapability(b.capability)) {
+      h.send(res, { value: await invokeCapability(ctx, ref, b.capability, b.args, () => {}) });
+      return true;
+    }
+    // 流式能力：第一次有片段（或结束）时才切成 SSE；在那之前的错误（未安装、缺权限……）照常以 JSON 错误返回
+    const ac = new AbortController();
+    res.on("close", () => {
+      if (!res.writableFinished) ac.abort();
+    });
+    const startSse = () => {
+      if (res.headersSent) return;
+      res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive", "X-Accel-Buffering": "no" });
+      res.flushHeaders();
+    };
+    const write = (m: unknown) => {
+      startSse();
+      if (!res.writableEnded) res.write(`data: ${JSON.stringify(m)}\n\n`);
+    };
+    try {
+      const value = await invokeCapability(ctx, ref, b.capability, b.args, (chunk) => write({ chunk }), ac.signal);
+      write({ done: true, value });
+      res.end();
+    } catch (e) {
+      if (!res.headersSent) throw e;
+      const err = e as { status?: number; message?: string };
+      write({ error: { status: err.status ?? 500, message: err.message ?? String(e) } });
+      res.end();
+    }
+    return true;
+  }
+  return false;
+}

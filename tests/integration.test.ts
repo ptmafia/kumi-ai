@@ -2088,3 +2088,75 @@ test("应用发布 API（平台内置）：平台没配时不能开启；PATCH /
     await fake.close();
   }
 });
+
+test("应用 API（spec 2026-10-06 §6/§4）：安装、分享、目录、调用（含流式 agents.chat）、取消分享、删除清理；bootstrap 带固定的应用", async () => {
+  const { startAppsPlatform, publishTestApp } = await import("./helpers/apps.ts");
+  const platform = await startAppsPlatform();
+  try {
+    await request("/members", "POST", { name: "Mate", email: "mate@example.test", password: "test-mate-password", role: "editor" }, accountA, workspaceA);
+    const login = await request("/auth/login", "POST", { email: "mate@example.test", password: "test-mate-password" });
+    const mate = { cookie: login.headers.get("set-cookie")!.split(";")[0] };
+    const actx = { workspaceId: workspaceA, userId: accountA.id, role: "owner" as const };
+    const app = await publishTestApp(actx, "team-board", {
+      agents: { writer: { description: "写手" } },
+      permissions: ["data.user", "data.shared", "agents.chat:writer"],
+    });
+    const ref = `res:${app.id}`;
+
+    const mine = await request(`/apps/${ref}/install`, "POST", { agentBindings: { writer: demoAgent.id } }, accountA, workspaceA);
+    assert.equal(mine.status, 200, JSON.stringify(mine.result));
+    assert.equal(mine.result.pinned, true);
+    const boot = await request("/bootstrap", "GET", undefined, accountA, workspaceA);
+    assert.ok(boot.result.apps.pinned.some((p: any) => p.ref === ref));
+
+    // 分享前：同空间成员看不到，也改不了分享
+    assert.ok(!(await request("/apps", "GET", undefined, mate, workspaceA)).result.some((x: any) => x.ref === ref));
+    assert.equal((await request(`/apps/${ref}`, "GET", undefined, mate, workspaceA)).status, 404);
+    assert.equal((await request(`/apps/${ref}`, "PATCH", { visibility: "workspace" }, mate, workspaceA)).status, 404);
+    assert.equal((await request(`/apps/${ref}`, "PATCH", { visibility: "workspace" }, accountA, workspaceA)).status, 200);
+
+    const detail = await request(`/apps/${ref}`, "GET", undefined, mate, workspaceA);
+    assert.equal(detail.status, 200, JSON.stringify(detail.result));
+    assert.equal(detail.result.install.installed, false);
+    assert.deepEqual(detail.result.install.unboundSlots, ["writer"]);
+    assert.ok(detail.result.permissions.some((p: any) => p.scope === "agents.chat:writer" && /写手/.test(p.label)));
+    assert.ok(detail.result.agents.some((x: any) => x.id === demoAgent.id));
+    assert.equal((await request(`/apps/${ref}/install`, "POST", { agentBindings: { writer: demoAgent.id } }, mate, workspaceA)).status, 200);
+
+    const set = await request(`/apps/${ref}/invoke`, "POST", { capability: "data.set", args: { scope: "shared", key: "board", value: ["卡片"] } }, mate, workspaceA);
+    assert.equal(set.status, 200, JSON.stringify(set.result));
+    const got = await request(`/apps/${ref}/invoke`, "POST", { capability: "data.get", args: { scope: "shared", key: "board" } }, accountA, workspaceA);
+    assert.deepEqual(got.result, { value: ["卡片"] });
+    assert.equal((await request(`/apps/${ref}/invoke`, "POST", { capability: "nope" }, accountA, workspaceA)).status, 400);
+
+    // 流式：SSE，片段 + 结束
+    const sse = await fetch(base + `/api/apps/${ref}/invoke`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", cookie: accountA.cookie, "x-workspace-id": workspaceA },
+      body: JSON.stringify({ capability: "agents.chat", args: { slot: "writer", input: "你好" } }),
+    });
+    assert.match(sse.headers.get("content-type") ?? "", /text\/event-stream/);
+    const body = await sse.text();
+    assert.match(body, /"chunk":\{"kind":"delta"/);
+    const done = body.split("\n").filter((l) => l.startsWith("data: ")).map((l) => JSON.parse(l.slice(6))).find((m) => m.done);
+    assert.equal(done.value.status, "completed");
+
+    // 固定 / 取消固定
+    assert.equal((await request(`/apps/${ref}/install`, "PATCH", { pinned: false }, mate, workspaceA)).result.pinned, false);
+
+    // 取消分享：成员调用被拒，说明原因
+    await request(`/apps/${ref}`, "PATCH", { visibility: "private" }, accountA, workspaceA);
+    const denied = await request(`/apps/${ref}/invoke`, "POST", { capability: "data.get", args: { scope: "user", key: "x" } }, mate, workspaceA);
+    assert.equal(denied.status, 403);
+    assert.match(denied.result.error, /不再分享/);
+
+    // 只有作者能删；删除后安装与数据清空
+    await request(`/apps/${ref}`, "PATCH", { visibility: "workspace" }, accountA, workspaceA);
+    assert.equal((await request(`/resources/${app.id}`, "DELETE", undefined, mate, workspaceA)).status, 403);
+    assert.equal((await request(`/resources/${app.id}`, "DELETE", undefined, accountA, workspaceA)).status, 200);
+    assert.equal(await countRows("app_installs", { appRef: ref }), 0);
+    assert.equal(await countRows("app_data", { appRef: ref }), 0);
+  } finally {
+    await platform.close();
+  }
+});

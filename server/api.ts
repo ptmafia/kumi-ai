@@ -3,6 +3,8 @@ import { readAssetFile } from "./studio/assets";
 import { assetPreviewStatus, startAssetPreview } from "./studio/preview";
 import { publishAsset, unpublishApp } from "./studio/cloudflare-publish";
 import { followRunEvents } from "./studio/run-follow";
+import { handleAppsApi } from "./studio/apps/routes";
+import { pinnedApps, refOf, removeAppEverywhere } from "./studio/apps/installs";
 import { createSession } from "./studio/sessions";
 import { platformCloudflareSandbox, platformPublishConfig, platformTrustedHosts } from "./studio/cloudflare-platform";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -100,6 +102,10 @@ import { validateUrl, safeHeaders, safeFetch } from "./network";
 import { invalidateWorkspaceSecrets, workspaceRedactor } from "./redact";
 import type { Kind } from "../shared/types";
 
+/** 应用资产（format:"app"）只有作者能改、删、下线；分享到空间只是让别人能用 */
+function requireAppAuthor(ctx: Context, r: { kind: string; data: any }) {
+  if (r.kind === "artifact" && r.data?.format === "app" && r.data.ownerId !== ctx.userId) fail(403, "只有应用作者可以修改、下线或删除这个应用");
+}
 const send = (res: ServerResponse, data: any, status = 200) => {
   res.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
@@ -295,6 +301,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       return send(res, (await createWorkspace(user.id, body.name)), 201);
     }
     const ctx = await requestContext(req);
+    if (parts[0] === "apps" && (await handleAppsApi(req, res, ctx, parts, method!, { send, json }))) return;
     if (parts[0] === "bootstrap" && method === "GET") {
       const list = await workspaces(user.id);
       return send(res, {
@@ -318,6 +325,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           take: 100,
         }),
         settings: (await workspaceData(ctx)),
+        apps: { pinned: await pinnedApps(ctx) },
       });
     }
     if (parts[0] === "members") {
@@ -439,6 +447,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     }
     if (parts[0] === "assets" && parts[1] && parts[2] === "unpublish" && method === "POST") {
       requireEdit(ctx);
+      requireAppAuthor(ctx, await resource(ctx, parts[1], "artifact"));
       await unpublishApp(ctx, parts[1]);
       await audit(ctx, "asset.unpublish", parts[1], {});
       return send(res, await resource(ctx, parts[1], "artifact"));
@@ -510,6 +519,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         if (["mcp", "tool", "provider"].includes(b.kind)) requireOwner(ctx);
         const old =
           method === "PUT" ? (await resource(ctx, parts[1], b.kind as Kind)) : null;
+        if (old) requireAppAuthor(ctx, old);
+        // 应用资产只能经发布产生（publish_app / 资产库「发布为应用」），不能手工建
+        if (b.kind === "artifact" && (b.data as { format?: string })?.format === "app" && !old) fail(400, "应用要通过发布产生");
         const data = await validateResource(ctx, b.kind as Kind, b.data);
         if (b.kind === "provider") await validateUrl(data.baseUrl);
         if ((b.kind === "tool" && data.type === "http") || b.kind === "mcp") {
@@ -561,6 +573,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       if (method === "DELETE") {
         const r = await resource(ctx, parts[1]);
         if (["mcp", "tool", "provider"].includes(r.kind)) requireOwner(ctx);
+        requireAppAuthor(ctx, r);
         const refs = (await resources(ctx, "agent")).filter(
           (a) =>
             a.data.providerId === r.id ||
@@ -597,9 +610,10 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           });
         } else {
           // 已发布的应用：先在 Cloudflare 上下线（墓碑），再删资产记录；下线失败就不删，免得留下没人管的线上应用
-          if (r.kind === "artifact" && (r.data as { format?: string })?.format === "app" && !(r.data as { unpublishedAt?: number }).unpublishedAt)
-            await unpublishApp(ctx, r.id);
+          const isApp = r.kind === "artifact" && (r.data as { format?: string })?.format === "app";
+          if (isApp && !(r.data as { unpublishedAt?: number }).unpublishedAt) await unpublishApp(ctx, r.id);
           await repo(Resources).delete({ id: r.id, workspaceId: ctx.workspaceId });
+          if (isApp) await removeAppEverywhere(ctx.workspaceId, refOf(r.id));
         }
         if (r.kind === "skill") removeSkillFiles(ctx, r.id);
         await audit(ctx, "resource.delete", r.id, { kind: r.kind, name: r.name });

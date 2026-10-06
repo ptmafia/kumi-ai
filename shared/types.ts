@@ -186,6 +186,8 @@ export type Bootstrap = {
     cloudflare: { sandbox: boolean; hosts: string[] };
     allowPrivateIntegrations: boolean;
   };
+  /** 应用即扩展：侧边栏固定的应用（按顺序） */
+  apps: { pinned: PinnedApp[] };
 };
 export const defaultAgent: AgentConfig = {
   description: "",
@@ -245,4 +247,40 @@ export type AppManifest = {
   tools: unknown[];
   network: string[];
   backend: null;
+};
+
+/** 应用标识：res:<应用资产 id>（空间内应用） */
+export type AppRef = `res:${string}`;
+export type PinnedApp = { ref: AppRef; name: string; iconUrl?: string; position: number; available: boolean };
+export type AppSummary = {
+  ref: AppRef;
+  name: string;
+  description: string;
+  iconUrl?: string;
+  url: string;
+  ownerId: string;
+  ownerName: string;
+  version: number;
+  visibility: "private" | "workspace";
+  installs: number;
+  installed: boolean;
+  pinned: boolean;
+  mine: boolean;
+  available: boolean;
+  unavailableReason?: string;
+};
+export type AppInstallState = {
+  installed: boolean;
+  pinned: boolean;
+  position: number;
+  grantedScopes: string[];
+  pendingScopes: string[];
+  agentBindings: Record<string, string>;
+  unboundSlots: string[];
+};
+export type AppDetail = AppSummary & {
+  manifest: AppManifest;
+  permissions: { scope: string; label: string }[];
+  install: AppInstallState;
+  agents: { id: string; name: string }[];
 };

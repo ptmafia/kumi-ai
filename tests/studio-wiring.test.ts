@@ -3931,3 +3931,71 @@ test("终审 I7：执行服务不可达时，开了沙箱工具的 Agent 运行�
     await updateRows("workspaces", { id: workspaceId }, { settings: "{}" });
   }
 });
+
+// ============================================================
+// 任意文件附件（2026-10-06 用户需求：Agent 要支持各种文件）
+// ============================================================
+const textOfUser = (m: any) => (typeof m.content === "string" ? m.content : (m.content as any[]).filter((b) => b.type === "text").map((b) => b.text).join("\n"));
+
+test("附件：文本文件内容内联、二进制文件在无沙箱时写明无法读取；运行 completed，附件按会话存盘", async () => {
+  const chat = await startRecordingChatServer("text");
+  try {
+    const provider = await makeProvider(chat.base + "/v1");
+    const agent = await makeAgent(provider.id);
+    const sessionId = await makeSession(agent.id, "files");
+    const { runId } = await runWithHarness(ctx, agent.id, sessionId, {
+      kind: "prompt",
+      text: "看看这两个文件",
+      files: [
+        { name: "data.csv", mimeType: "text/csv", data: Buffer.from("城市,销量\n上海,12\n").toString("base64") },
+        { name: "deck.pdf", mimeType: "application/pdf", data: Buffer.from("%PDF-1.4").toString("base64") },
+      ],
+    });
+    await whenRunSettles(runId);
+    assert.equal((await findRow("runs", { id: runId })).status, "completed");
+    const userText = textOfUser(chat.bodies[0].messages.find((m: any) => m.role === "user"));
+    assert.match(userText, /^看看这两个文件/);
+    assert.match(userText, /<attachments>/);
+    assert.match(userText, /城市,销量\n上海,12/);
+    assert.match(userText, /deck\.pdf[\s\S]*无法读取/);
+    const { listUploads } = await import("../server/studio/uploads");
+    assert.deepEqual((await listUploads(ctx, sessionId)).map((u) => u.name), ["data.csv", "deck.pdf"]);
+  } finally {
+    await chat.close();
+  }
+});
+
+test("附件：模型连接不支持图片时，图片当普通文件处理（不 400、不发 image_url）；支持时另作为图片块发送", async () => {
+  const chat = await startRecordingChatServer("text");
+  try {
+    const provider = await makeProvider(chat.base + "/v1");
+    const agent = await makeAgent(provider.id);
+    const s1 = await makeSession(agent.id, "files-img-no");
+    const r1 = await runWithHarness(ctx, agent.id, s1, { kind: "prompt", text: "图", files: [{ name: "a.png", mimeType: "image/png", data: PNG_1PX }] });
+    await whenRunSettles(r1.runId);
+    assert.equal((await findRow("runs", { id: r1.runId })).status, "completed");
+    const u1 = chat.bodies[0].messages.find((m: any) => m.role === "user");
+    assert.ok(!JSON.stringify(u1).includes("image_url"), "不支持图片的连接不该收到图片块");
+    assert.match(textOfUser(u1), /name="a\.png"/);
+
+    await updateResource(ctx, provider.id, provider.name, { ...provider.data, supportsImages: true });
+    const s2 = await makeSession(agent.id, "files-img-yes");
+    const r2 = await runWithHarness(ctx, agent.id, s2, { kind: "prompt", text: "图", files: [{ name: "a.png", mimeType: "image/png", data: PNG_1PX }] });
+    await whenRunSettles(r2.runId);
+    const u2 = chat.bodies.at(-1).messages.find((m: any) => m.role === "user");
+    assert.ok(u2.content.some((b: any) => b.type === "image_url"), "支持图片的连接应收到图片块");
+  } finally {
+    await chat.close();
+  }
+});
+
+test("附件：超出数量 / 大小在发起前 400，不留 run 行", async () => {
+  const provider = await makeProvider(chatFixtureBase + "/v1");
+  const agent = await makeAgent(provider.id);
+  const sessionId = await makeSession(agent.id, "files-limit");
+  await assert.rejects(
+    runWithHarness(ctx, agent.id, sessionId, { kind: "prompt", text: "x", files: Array.from({ length: 9 }, (_, i) => ({ name: `${i}.txt`, mimeType: "text/plain", data: "eA==" })) }),
+    /最多/,
+  );
+  assert.equal(await countRows("runs", { sessionId }), 0);
+});

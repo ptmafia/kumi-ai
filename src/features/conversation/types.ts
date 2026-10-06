@@ -71,6 +71,8 @@ export type Turn = {
     label?: string;
     /** 随消息发送的图片（详情里 image 块脱去 base64 后的形状），原图按 index 另取 */
     images?: { index: number; mimeType: string }[];
+    /** 随消息上传的文件（附件清单块解析而来），按 id 下载 */
+    files?: { id: string; name: string; mimeType: string; size: number }[];
   } | null;
   items: TurnItem[];
   running: boolean;

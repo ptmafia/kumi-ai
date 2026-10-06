@@ -7,7 +7,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { patch, post } from "@/api";
+import { patch, post, workspaceId } from "@/api";
 import type { AgentConfig, Bootstrap, Resource, Session } from "../../../shared/types";
 import { canEdit as canEditRole } from "@/app/permissions";
 import { detectArtifact, type DetectedArtifact } from "@/lib/artifact";
@@ -26,10 +26,9 @@ import { useRunStream, type SessionDetail } from "./useRunStream";
 import { useToolLabeler } from "./useToolLabeler";
 
 const contentOf = (r: Resource) => (r.data as { content: string }).content;
-/** 图片附件上限（与 server/studio/wiring.ts 的 IMAGE_MAX_COUNT / IMAGE_MAX_BYTES 同值，这里只是先一步提示） */
-const IMAGE_MAX_COUNT = 4;
-const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
-const IMAGE_MIME_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
+/** 附件上限（与 server/studio/uploads.ts 的 FILE_MAX_COUNT / FILE_MAX_BYTES 同值，这里只是先一步提示） */
+const FILE_MAX_COUNT = 8;
+const FILE_MAX_BYTES = 20 * 1024 * 1024;
 
 function readAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -92,12 +91,12 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   const { live, send, sendCommand, resend, navigate, setLabel, load, steer, cancelQueued, stop, dismissApproval } = stream;
 
   const doSend = useCallback(
-    (input: string, images?: { data: string; mimeType: string }[]) =>
+    (input: string, files?: { name: string; data: string; mimeType: string }[]) =>
       sendWithResync(
         {
           send: async (text) => {
-            const r = await send(text, images);
-            if (r.ok && images?.length) setAttachments([]);
+            const r = await send(text, files);
+            if (r.ok && files?.length) setAttachments([]);
             return r;
           },
           load,
@@ -116,16 +115,18 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
       void (async () => {
         const next: ComposerAttachment[] = [];
         for (const f of files) {
-          if (!IMAGE_MIME_TYPES.has(f.type)) {
-            toast.error(`不支持的图片类型：${f.name || f.type}`);
-            continue;
-          }
-          if (f.size > IMAGE_MAX_BYTES) {
-            toast.error(`图片「${f.name}」超过 5 MB`);
+          if (f.size > FILE_MAX_BYTES) {
+            toast.error(`文件「${f.name}」超过 20 MB`);
             continue;
           }
           try {
-            next.push({ id: Math.random().toString(36).slice(2), name: f.name || "image", mimeType: f.type, dataUrl: await readAsDataUrl(f) });
+            next.push({
+              id: Math.random().toString(36).slice(2),
+              name: f.name || "file",
+              mimeType: f.type || "application/octet-stream",
+              dataUrl: await readAsDataUrl(f),
+              size: f.size,
+            });
           } catch (e) {
             toast.error((e as Error).message);
           }
@@ -133,16 +134,35 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
         if (!next.length) return;
         setAttachments((cur) => {
           const merged = [...cur, ...next];
-          if (merged.length > IMAGE_MAX_COUNT) toast.error(`一条消息最多带 ${IMAGE_MAX_COUNT} 张图片`);
-          return merged.slice(0, IMAGE_MAX_COUNT);
+          if (merged.length > FILE_MAX_COUNT) toast.error(`一条消息最多带 ${FILE_MAX_COUNT} 个附件`);
+          return merged.slice(0, FILE_MAX_COUNT);
         });
       })();
     },
     [],
   );
-  /** dataUrl → 服务端要的 { data(base64), mimeType } */
-  const imagesToSend = () =>
-    attachments.length ? attachments.map((a) => ({ data: a.dataUrl.slice(a.dataUrl.indexOf(",") + 1), mimeType: a.mimeType })) : undefined;
+  /** dataUrl → 服务端要的 { name, data(base64), mimeType } */
+  const filesToSend = () =>
+    attachments.length
+      ? attachments.map((a) => ({ name: a.name, data: a.dataUrl.slice(a.dataUrl.indexOf(",") + 1), mimeType: a.mimeType }))
+      : undefined;
+  /** 下载用户消息里的附件：要带工作空间头，<a href> 带不了，fetch 成 blob 再触发下载 */
+  const downloadFile = useCallback(
+    (uploadId: string, name: string) => {
+      void fetch(`/api/sessions/${sessionId}/uploads/${encodeURIComponent(uploadId)}`, { headers: { "x-workspace-id": workspaceId } })
+        .then(async (r) => {
+          if (!r.ok) throw new Error(r.status === 404 ? "附件不存在或已被删除" : `下载失败（HTTP ${r.status}）`);
+          const url = URL.createObjectURL(await r.blob());
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = name;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 10_000);
+        })
+        .catch((e) => toast.error((e as Error).message));
+    },
+    [sessionId],
+  );
 
   /** 打开会话（首次加载，或加载失败后点「重试」）；openGen 让过期的那次（切走、StrictMode 的第一次 effect）什么都不做 */
   const openGen = useRef(0);
@@ -268,6 +288,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     onRetry: retry,
     onReconnect: reconnect,
     imageSrc,
+    onDownloadFile: downloadFile,
     // 分支操作（spec Phase 5）：重新生成 = 原文重发；编辑重发 = 把原文放进输入框、发送时走 resend；
     // 切换分支 = navigate 到目标叶子后重新拉取；标签用浏览器的 prompt 收一行文本。
     onRegenerate: (t) => {
@@ -331,11 +352,11 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
           toast.error("没有这个模板或技能：" + text.split(/\s/)[0]);
           return;
         }
-        void doSend(text, imagesToSend());
+        void doSend(text, filesToSend());
         return;
       }
       if (attachments.length) {
-        toast.error("图片只能随普通消息发送，不能配合模板或技能命令");
+        toast.error("附件只能随普通消息发送，不能配合模板或技能命令");
         return;
       }
       setSending(true);

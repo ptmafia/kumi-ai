@@ -1,3 +1,4 @@
+import { deleteSessionUploads, readUpload } from "./studio/uploads";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { In, IsNull, Not, MoreThan } from "typeorm";
@@ -734,6 +735,18 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       }
       const s = await ownSession(ctx, parts[1]);
       if (method === "GET" && parts[2] === "tree") return send(res, await sessionTree(ctx, s.id));
+      if (method === "GET" && parts[2] === "uploads" && parts[3]) {
+        // 附件下载：一律 attachment（不在站内内联渲染用户上传的任意内容），nosniff 由全局头保证
+        const { meta, bytes } = await readUpload(ctx, s.id, parts[3]);
+        res.writeHead(200, {
+          "Content-Type": meta.mimeType || "application/octet-stream",
+          "Content-Length": bytes.byteLength,
+          "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(meta.name)}`,
+          "Cache-Control": "private, max-age=3600",
+        });
+        res.end(bytes);
+        return;
+      }
       if (method === "GET" && parts[2] === "entries" && parts[3] && parts[4] === "images" && parts[5]) {
         const idx = Number(parts[5]);
         if (!Number.isInteger(idx) || idx < 0) fail(400, "图片序号无效");
@@ -826,6 +839,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         // 会话级 harness 先关（它持有这个会话的 JSONL 文件句柄与 MCP 连接），再删正文。
         await closeSessionHarness(ctx.workspaceId, s.id);
         await deleteSessionStorage(ctx, s.id);
+        await deleteSessionUploads(ctx, s.id);
         await repo(Sessions).delete({ id: s.id, workspaceId: ctx.workspaceId });
         return send(res, { ok: true });
       }
@@ -841,6 +855,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
               args: z.array(z.string().max(2000)).max(20).optional(),
               // 图片（spec Phase 8）：base64 + MIME，只能配合 input；数量/类型/大小在 runWithHarness 里校验
               images: z.array(z.object({ data: z.string().min(1), mimeType: z.string().max(100) })).max(8).optional(),
+              // 任意文件附件（server/studio/uploads.ts）：base64，数量 / 大小在 runWithHarness 里校验
+              files: z.array(z.object({ name: z.string().max(400), mimeType: z.string().max(200), data: z.string() })).max(8).optional(),
             })
             .refine((v) => [v.input, v.skill, v.template].filter((x) => x !== undefined).length >= 1, {
               message: "需要 input、skill 或 template 之一",
@@ -851,17 +867,17 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             .refine((v) => v.args === undefined || v.template !== undefined, {
               message: "args 只能配合 template 使用",
             })
-            .refine((v) => !v.images?.length || (v.input !== undefined && !v.skill && !v.template), {
-              message: "images 只能配合 input 使用",
+            .refine((v) => (!v.images?.length && !v.files?.length) || (v.input !== undefined && !v.skill && !v.template), {
+              message: "images / files 只能配合 input 使用",
             }),
-          // 带图片时正文上限 20 MB（base64 膨胀后），否则沿用 100 KB
-          await json(req, 20 * 1024 * 1024),
+          // 附件合计上限 40 MB，base64 膨胀后约 54 MB
+          await json(req, 60 * 1024 * 1024),
         );
         const request: RunRequest = b.template
           ? { kind: "template", name: b.template, ...(b.args ? { args: b.args } : {}) }
           : b.skill
             ? { kind: "skill", name: b.skill, ...(b.input ? { additionalInstructions: b.input } : {}) }
-            : { kind: "prompt", text: b.input!, ...(b.images?.length ? { images: b.images } : {}) };
+            : { kind: "prompt", text: b.input!, ...(b.images?.length ? { images: b.images } : {}), ...(b.files?.length ? { files: b.files } : {}) };
         const summary = runRequestSummary(request);
         const runId = await dispatchRun(ctx, s.agentId, s.id, request);
         // 临时标题在运行**成功发起后**再写：预检 404/400 时不能把"新会话"改成 "/不存在的模板"（评审 M2）
@@ -997,8 +1013,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           sessionId: z.string().optional(),
           sessionName: z.string().max(120).optional(),
           images: z.array(z.object({ data: z.string().min(1), mimeType: z.string().max(100) })).max(8).optional(),
+          files: z.array(z.object({ name: z.string().max(400), mimeType: z.string().max(200), data: z.string() })).max(8).optional(),
         }),
-        await json(req, 20 * 1024 * 1024),
+        await json(req, 60 * 1024 * 1024),
       );
       const idempotencyKey = String(req.headers["idempotency-key"] || "");
       // 幂等键来自外部请求头，长度不可控。超过 255 一律拒绝，不截断——截断会把两个
@@ -1025,7 +1042,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         ctx,
         agent.id,
         session.id,
-        b.images?.length ? { kind: "prompt", text: b.input, images: b.images } : b.input,
+        b.images?.length || b.files?.length
+          ? { kind: "prompt", text: b.input, ...(b.images?.length ? { images: b.images } : {}), ...(b.files?.length ? { files: b.files } : {}) }
+          : b.input,
       );
       if (idempotencyKey)
         await repo(Idempotency)

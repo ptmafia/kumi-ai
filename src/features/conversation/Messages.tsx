@@ -1,3 +1,5 @@
+import { formatBytes } from "../../../shared/attachments";
+import { FileText } from "lucide-react";
 import ReactMarkdown, { defaultUrlTransform, type Components, type UrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { AgentAvatar } from "@/components/AgentAvatar";
@@ -25,9 +27,12 @@ export type UserMessageProps = {
   /** 随消息发送的图片；imageSrc 按 index 给出可显示的地址（blob: URL），没有时显示占位 */
   images?: { index: number; mimeType: string }[];
   imageSrc?: (index: number) => string | undefined;
+  /** 随消息上传的文件；onDownloadFile 按 id 下载 */
+  files?: { id: string; name: string; mimeType: string; size: number }[];
+  onDownloadFile?: (id: string, name: string) => void;
 };
 
-export function UserMessage({ text, createdAt, siblings, label, onSwitch, onEdit, onLabel, images, imageSrc }: UserMessageProps) {
+export function UserMessage({ text, createdAt, siblings, label, onSwitch, onEdit, onLabel, images, imageSrc, files, onDownloadFile }: UserMessageProps) {
   // 没有 onSwitch（查看者、归档、运行中）时不显示切换器：点了没反应比不显示更糟（评审 M5）
   const many = !!siblings && siblings.total > 1 && !!onSwitch;
   const go = (delta: number) => {
@@ -48,6 +53,25 @@ export function UserMessage({ text, createdAt, siblings, label, onSwitch, onEdit
               <span key={img.index} className="rounded-lg border border-border-soft bg-surface-2 px-2 py-1 text-caption text-ink-3">图片 {img.index} 载入中…</span>
             );
           })}
+        </div>
+      )}
+      {!!files?.length && (
+        <div className="flex max-w-[80%] flex-wrap justify-end gap-1.5">
+          {files.map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              aria-label={`下载附件 ${f.name}`}
+              title={`下载 ${f.name}`}
+              disabled={!onDownloadFile}
+              onClick={() => onDownloadFile?.(f.id, f.name)}
+              className="flex max-w-60 items-center gap-1.5 rounded-lg border border-border-soft bg-surface px-2.5 py-1.5 text-caption text-ink-2 hover:bg-surface-2"
+            >
+              <FileText className="size-3.5 shrink-0 text-ink-3" />
+              <span className="truncate">{f.name}</span>
+              <span className="shrink-0 text-ink-4">{formatBytes(f.size)}</span>
+            </button>
+          ))}
         </div>
       )}
       {text && <div className="max-w-[80%] rounded-xl rounded-br-xs bg-user-bubble px-3.5 py-2 text-body whitespace-pre-wrap break-words text-ink">{text}</div>}

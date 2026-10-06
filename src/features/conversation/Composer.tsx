@@ -1,5 +1,6 @@
+import { formatBytes } from "../../../shared/attachments";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowUp, ChevronUp, CornerDownLeft, ImagePlus, Square, X } from "lucide-react";
+import { ArrowUp, ChevronUp, CornerDownLeft, FileText, Paperclip, Square, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import {
@@ -36,12 +37,12 @@ type Props = {
   commands?: SlashCommand[];
   /** 正在编辑重发某条历史消息（spec Phase 5）：输入框上方显示提示与取消 */
   editing?: { text: string; onCancel: () => void } | null;
-  /** 图片附件（spec Phase 8）：随下一条消息发送；粘贴或点「添加图片」加入 */
+  /** 附件：任意文件（图片在支持图片的连接上同时作为图片发给模型）；粘贴或点「添加附件」加入，随下一条消息发送 */
   attachments?: ComposerAttachment[];
   onAttach?: (files: File[]) => void;
   onRemoveAttachment?: (id: string) => void;
 };
-export type ComposerAttachment = { id: string; name: string; mimeType: string; dataUrl: string };
+export type ComposerAttachment = { id: string; name: string; mimeType: string; dataUrl: string; size?: number };
 
 export function Composer(p: Props) {
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -108,7 +109,7 @@ export function Composer(p: Props) {
         onChange={(e) => p.onChange(e.target.value)}
         onPaste={(e) => {
           if (!canAttach) return;
-          const files = Array.from(e.clipboardData?.files ?? []).filter((f) => f.type.startsWith("image/"));
+          const files = Array.from(e.clipboardData?.files ?? []);
           if (files.length) {
             e.preventDefault();
             p.onAttach!(files);
@@ -134,10 +135,20 @@ export function Composer(p: Props) {
         className="block max-h-[40vh] min-h-6 w-full resize-none bg-transparent text-body text-ink outline-none placeholder:text-ink-4 disabled:cursor-not-allowed"
       />
       {attachments.length > 0 && (
-        <ul className="mt-2 flex flex-wrap gap-2" aria-label="待发送的图片">
+        <ul className="mt-2 flex flex-wrap gap-2" aria-label="待发送的附件">
           {attachments.map((a) => (
             <li key={a.id} className="relative">
-              <img src={a.dataUrl} alt={a.name} className="size-16 rounded-md border border-border-soft object-cover" />
+              {a.mimeType.startsWith("image/") ? (
+                <img src={a.dataUrl} alt={a.name} className="size-16 rounded-md border border-border-soft object-cover" />
+              ) : (
+                <div className="flex h-16 w-44 items-center gap-2 rounded-md border border-border-soft bg-surface-2 px-2.5">
+                  <FileText className="size-5 shrink-0 text-ink-3" />
+                  <div className="min-w-0">
+                    <div className="truncate text-caption text-ink">{a.name}</div>
+                    {typeof a.size === "number" && <div className="text-micro text-ink-4">{formatBytes(a.size)}</div>}
+                  </div>
+                </div>
+              )}
               {p.onRemoveAttachment && (
                 <button
                   type="button"
@@ -156,13 +167,12 @@ export function Composer(p: Props) {
         {p.leading}
         {p.onAttach && (
           <>
-            <Button variant="ghost" size="icon-sm" aria-label="添加图片" title="添加图片（也可以直接粘贴）" disabled={!canAttach} onClick={() => fileInput.current?.click()}>
-              <ImagePlus />
+            <Button variant="ghost" size="icon-sm" aria-label="添加附件" title="添加附件：任意文件，图片也可以直接粘贴" disabled={!canAttach} onClick={() => fileInput.current?.click()}>
+              <Paperclip />
             </Button>
             <input
               ref={fileInput}
               type="file"
-              accept="image/png,image/jpeg,image/webp,image/gif"
               multiple
               className="hidden"
               onChange={(e) => {

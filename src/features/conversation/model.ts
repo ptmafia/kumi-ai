@@ -11,6 +11,7 @@
  * 挂到最后一次调用下。找不到区间匹配的步骤时，退回"名称匹配的最后一个"；完全匹配不到顶层步骤
  * （孙 Agent 转发）时丢弃。
  */
+import { stripAttachmentsBlock } from "../../../shared/attachments";
 import type { ChatMessage, SubRun } from "../../../shared/types";
 import type { Labeler } from "./labels";
 import { splitForwardedName } from "./labels";
@@ -166,7 +167,8 @@ export function buildTurns(input: BuildInput): Turn[] {
         id: m.id,
         user: {
           id: m.id,
-          text: displayUserText(m.content || textOf(m)),
+          text: displayUserText(stripAttachmentsBlock(m.content || textOf(m)).text),
+          ...(stripAttachmentsBlock(m.content || textOf(m)).files.length ? { files: stripAttachmentsBlock(m.content || textOf(m)).files } : {}),
           createdAt: m.createdAt,
           ...(m.siblings ? { siblings: m.siblings } : {}),
           ...(m.label ? { label: m.label } : {}),

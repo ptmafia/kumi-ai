@@ -1975,3 +1975,25 @@ test("执行服务设置：sandboxMode=e2b 只需 API Key（存工作空间密�
   assert.equal(legacy.result.sandboxMode, "external");
   assert.equal(legacy.result.sandboxUrl, "");
 });
+
+test("附件 API：POST runs 带 files（任意类型）→ 201；GET /sessions/:id/uploads/:uploadId 下载原文件；跨工作空间 404；删除会话清掉附件", async () => {
+  const agents = (await request("/bootstrap", "GET", undefined, accountA, workspaceA)).result.resources.filter((r: any) => r.kind === "agent");
+  const s = (await request("/sessions", "POST", { agentId: agents[0].id }, accountA, workspaceA)).result;
+  const pdf = Buffer.from("%PDF-1.4 hello").toString("base64");
+  const run = await request(`/sessions/${s.id}/runs`, "POST", { input: "读一下附件", files: [{ name: "说明.pdf", mimeType: "application/pdf", data: pdf }, { name: "a.txt", mimeType: "text/plain", data: Buffer.from("文本").toString("base64") }] }, accountA, workspaceA);
+  assert.equal(run.status, 201, JSON.stringify(run.result));
+  await waitRun(run.result.runId);
+  const { listUploads } = await import("../server/studio/uploads");
+  const uploads = await listUploads({ workspaceId: workspaceA, userId: accountA.id, role: "owner" }, s.id);
+  assert.deepEqual(uploads.map((u: any) => u.name), ["说明.pdf", "a.txt"]);
+  const r = await fetch(`${base}/api/sessions/${s.id}/uploads/${uploads[0].id}`, { headers: { cookie: accountA.cookie, "x-workspace-id": workspaceA } });
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get("content-type"), "application/pdf");
+  assert.match(String(r.headers.get("content-disposition")), /attachment; filename\*=UTF-8''/);
+  assert.equal(Buffer.from(await r.arrayBuffer()).toString(), "%PDF-1.4 hello");
+  const bad = await request("/sessions/" + s.id + "/runs", "POST", { input: "x", files: [{ name: "x", mimeType: "text/plain", data: "" }] }, accountA, workspaceA);
+  assert.equal(bad.status, 400);
+  const del = await request("/sessions/" + s.id, "DELETE", undefined, accountA, workspaceA);
+  assert.equal(del.status, 200);
+  assert.deepEqual(await listUploads({ workspaceId: workspaceA, userId: accountA.id, role: "owner" }, s.id), []);
+});

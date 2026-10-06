@@ -21,6 +21,7 @@ const install = (id: string, userId = "u_apps") => ({
   pinned: true,
   position: 0,
   grantedScopes: JSON.stringify(["data.user"]),
+  revokedScopes: "[]",
   grantedVersion: 1,
   agentBindings: JSON.stringify({ writer: "agent_1" }),
   toolAgents: "[]",

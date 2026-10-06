@@ -203,6 +203,7 @@ export async function install(ctx: Context, ref: AppRef, o: { agentBindings?: Re
       pinned: o.pinned ?? true,
       position: (last[0]?.position ?? -1) + 1,
       toolAgents: "[]",
+      revokedScopes: "[]",
       createdAt: t,
       ...fields,
     });

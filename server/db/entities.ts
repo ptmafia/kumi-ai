@@ -31,7 +31,7 @@ export type AuthSessionRow = { token: string; userId: string; expiresAt: number 
 export type WorkspaceRow = { id: string; name: string; createdAt: number; settings: string; secret: string | null };
 export type MembershipRow = { workspaceId: string; userId: string; role: string };
 export type ResourceRow = { id: string; workspaceId: string; kind: string; name: string; data: string; secret: string | null; createdAt: number; updatedAt: number };
-export type SessionRow = { id: string; workspaceId: string; agentId: string; name: string; archived: boolean; activeRun: string | null; createdAt: number; updatedAt: number; storagePath: string | null; activeBranch: string | null; lastPreview: string | null; needsResume: boolean; migratedAt: number | null; appRef: string | null };
+export type SessionRow = { id: string; workspaceId: string; agentId: string; name: string; archived: boolean; activeRun: string | null; createdAt: number; updatedAt: number; storagePath: string | null; activeBranch: string | null; lastPreview: string | null; needsResume: boolean; migratedAt: number | null; appRef: string | null; appUserId: string | null };
 /** lane / parentRunId / parentToolCallId：子 Agent 运行（跑在父会话 harness 的 `sub:<runId>` lane 上）才有值，顶层运行为 null。 */
 export type RunRow = { id: string; workspaceId: string; sessionId: string; status: string; mode: string; snapshot: string; inputTokens: number; outputTokens: number; turns: number; toolCalls: number; error: string | null; createdAt: number; finishedAt: number | null; lane: string | null; parentRunId: string | null; parentToolCallId: string | null; cost: number; instanceId: string | null; heartbeatAt: number | null };
 export type MessageRow = { seq: number; id: string; workspaceId: string; sessionId: string; runId: string; role: string; content: string; data: string; createdAt: number };
@@ -60,6 +60,8 @@ export type AppInstallRow = {
   pinned: boolean;
   position: number;
   grantedScopes: string;
+  /** 用户在权限管理里主动撤销的权限：不再算作待确认，确认新版本时也不会被重新授予 */
+  revokedScopes: string;
   grantedVersion: number;
   agentBindings: string;
   toolAgents: string;
@@ -226,6 +228,8 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       migratedAt: ms({ nullable: true }),
       /** 由应用发起的会话：res:<应用资产 id>（spec 2026-10-06 §4.2 agents.chat） */
       appRef: key({ nullable: true }),
+      /** 由应用发起的会话属于哪个用户（续聊只能续自己的） */
+      appUserId: key({ nullable: true }),
     },
     indices: [{ name: "idx_sessions_workspace", columns: ["workspaceId", "updatedAt"] }],
   });
@@ -457,12 +461,13 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     name: "app_installs",
     columns: {
       id: key({ primary: true }),
-      workspaceId: key({ nullable: false }),
-      userId: key({ nullable: false }),
-      appRef: key({ nullable: false }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      userId: key({ nullable: false, length: 64 }),
+      appRef: key({ nullable: false, length: 128 }),
       pinned: bool({ nullable: false, default: false }),
       position: int({ nullable: false, default: 0 }),
       grantedScopes: text({ nullable: false }),
+      revokedScopes: text({ nullable: false }),
       grantedVersion: int({ nullable: false, default: 0 }),
       agentBindings: text({ nullable: false }),
       toolAgents: text({ nullable: false }),
@@ -477,10 +482,10 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
   AppData = new EntitySchema<AppDataRow>({
     name: "app_data",
     columns: {
-      appRef: key({ primary: true }),
-      workspaceId: key({ primary: true }),
-      userId: key({ primary: true }),
-      key: key({ primary: true }),
+      appRef: key({ primary: true, length: 128 }),
+      workspaceId: key({ primary: true, length: 64 }),
+      userId: key({ primary: true, length: 64 }),
+      key: key({ primary: true, length: 200 }),
       value: big({ nullable: false }),
       size: int({ nullable: false }),
       updatedAt: ms({ nullable: false }),

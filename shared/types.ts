@@ -311,7 +311,7 @@ export type StoreListing = {
   url: string;
   ownerId: string;
   ownerName: string;
-  status: "listed" | "delisted";
+  status: "listed" | "delisted" | "pending";
   listedBy: string;
   listedAt: number;
   updatedAt: number;

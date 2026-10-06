@@ -2,7 +2,7 @@ import { deleteSessionUploads, readUpload } from "./studio/uploads";
 import { readAssetFile } from "./studio/assets";
 import { assetPreviewStatus, startAssetPreview } from "./studio/preview";
 import { publishAsset, unpublishApp } from "./studio/cloudflare-publish";
-import { followRunEvents } from "./studio/run-follow";
+import { followRunEvents, sseHeartbeatMs } from "./studio/run-follow";
 import { handleAppsApi } from "./studio/apps/routes";
 import { pinnedApps, refOf, removeAppEverywhere } from "./studio/apps/installs";
 import { isPlatformAdmin } from "./studio/apps/store";
@@ -157,9 +157,13 @@ function streamRunEvents(
   res.flushHeaders();
   const ac = new AbortController();
   res.on("close", () => ac.abort());
+  const heartbeat = setInterval(() => !res.writableEnded && !res.destroyed && res.write(": ping\n\n"), sseHeartbeatMs());
   void followRunEvents(ctx, runId, (e) => res.write(`id: ${e.id}\ndata: ${JSON.stringify(e)}\n\n`), { after, signal: ac.signal })
     .catch(() => {})
-    .finally(() => res.end());
+    .finally(() => {
+      clearInterval(heartbeat);
+      res.end();
+    });
 }
 /**
  * sessions 行对外的线上形状保持不变：archived / needsResume 在实体里是 boolean
@@ -312,7 +316,11 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       return send(res, (await createWorkspace(user.id, body.name)), 201);
     }
     const ctx = await requestContext(req);
-    if ((parts[0] === "apps" || parts[0] === "store") && (await handleAppsApi(req, res, ctx, parts, method!, { send, json }))) return;
+    if (parts[0] === "apps" || parts[0] === "store") {
+      // 应用是给登录用户用的界面：API Key 会以创建者身份调用应用能力，并绕开应用栏里的人工审批
+      if (ctx.apiKeyId) fail(403, "应用与商店接口需要登录使用，不接受 API Key");
+      if (await handleAppsApi(req, res, ctx, parts, method!, { send, json })) return;
+    }
     if (parts[0] === "bootstrap" && method === "GET") {
       const list = await workspaces(user.id);
       return send(res, {

@@ -163,3 +163,25 @@ test("图标：发布时把 manifest.icon 内联成 data URL（主应用 CSP 只
   assert.equal(big.data.iconData, undefined);
   assert.equal((await apps.catalog(a)).find((x) => x.ref === apps.refOf(big.id))!.iconUrl, undefined);
 });
+
+test("菜单排序一次提交：按给定顺序重排固定的应用（原子操作）；不是自己固定的应用忽略", async () => {
+  const x = await publishTestApp(a, "order-x");
+  const y = await publishTestApp(a, "order-y");
+  const z = await publishTestApp(a, "order-z");
+  for (const app of [x, y, z]) await apps.autoInstallForCreator(a, apps.refOf(app.id), {});
+  const want = [apps.refOf(z.id), apps.refOf(x.id), apps.refOf(y.id)];
+  await apps.reorderPinned(a, [...want, "res:artifact_not_mine"]);
+  const got = (await apps.pinnedApps(a)).map((p) => p.ref).filter((r) => want.includes(r as any));
+  assert.deepEqual(got, want);
+});
+
+test("审查 M3：排序请求里有重复的 ref 时，位置号仍然连续", async () => {
+  const p1 = await publishTestApp(a, "dup-order-1");
+  const p2 = await publishTestApp(a, "dup-order-2");
+  for (const p of [p1, p2]) await apps.autoInstallForCreator(a, apps.refOf(p.id), {});
+  const r1 = apps.refOf(p1.id), r2 = apps.refOf(p2.id);
+  await apps.reorderPinned(a, [r2, r2, r1]);
+  const pinned = await apps.pinnedApps(a);
+  assert.deepEqual(pinned.map((p) => p.position), pinned.map((_, i) => i));
+  assert.ok(pinned.findIndex((p) => p.ref === r2) < pinned.findIndex((p) => p.ref === r1));
+});

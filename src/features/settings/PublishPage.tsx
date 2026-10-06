@@ -32,7 +32,7 @@ export function PublishPage({ data, refresh }: { data: Bootstrap; refresh: () =>
         description="把 Agent 做好的 Web 应用发布到 Cloudflare，得到可以直接用 iframe 嵌入你自己产品的地址。"
       />
       <div className="mx-8 mb-8 flex max-w-xl flex-col gap-4">
-        <PublishToggle available={!!p?.available} enabled={enabled} busy={busy} onChange={(v) => void toggle(v)} />
+        <PublishToggle available={!!p?.available} enabled={enabled} busy={busy} onChange={(v) => void toggle(v)} urlTemplate={p?.urlTemplate ?? ""} />
       </div>
     </>
   );

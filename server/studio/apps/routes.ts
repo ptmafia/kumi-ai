@@ -5,8 +5,9 @@ import { z } from "zod";
 import { audit, fail, parse, resources, type Context } from "../../store";
 import { createListing, delistListing, isPlatformAdmin, listStore, relistListing, updateListing } from "./store";
 import { invokeCapability, isStreamingCapability } from "./capabilities";
-import { catalog, getInstall, install, loadApp, parseAppRef, setVisibility, uninstall, updateInstall } from "./installs";
+import { catalog, getInstall, install, loadApp, parseAppRef, reorderPinned, setVisibility, summaryOf, uninstall, updateInstall } from "./installs";
 import { scopeLabel } from "./manifest";
+import { sseHeartbeatMs } from "../run-follow";
 
 type Helpers = {
   send: (res: ServerResponse, data: unknown, status?: number) => void;
@@ -16,7 +17,7 @@ type Helpers = {
 export async function appDetail(ctx: Context, refRaw: string) {
   const ref = parseAppRef(refRaw);
   const app = await loadApp(ctx, ref);
-  const summary = (await catalog(ctx)).find((x) => x.ref === ref)!;
+  const summary = await summaryOf(ctx, app);
   return {
     ...summary,
     manifest: app.manifest,
@@ -61,6 +62,12 @@ export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, c
   if (parts[0] !== "apps") return false;
   if (parts.length === 1 && method === "GET") {
     h.send(res, await catalog(ctx));
+    return true;
+  }
+  if (parts[1] === "pinned-order" && parts.length === 2 && method === "PUT") {
+    const b = parse(z.object({ refs: z.array(z.string().max(200)).max(500) }).strict(), await h.json(req, 50_000));
+    await reorderPinned(ctx, b.refs);
+    h.send(res, { ok: true });
     return true;
   }
   // 前端用 encodeURIComponent 拼路径，res: 的冒号会被编码成 %3A
@@ -126,6 +133,11 @@ export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, c
       startSse();
       if (!res.writableEnded) res.write(`data: ${JSON.stringify(m)}\n\n`);
     };
+    // 长时间没有片段（例如等用户审批）时定期发注释行，防止代理断开空闲连接
+    const heartbeat = setInterval(() => {
+      startSse();
+      if (!res.writableEnded && !res.destroyed) res.write(": ping\n\n");
+    }, sseHeartbeatMs());
     try {
       const value = await invokeCapability(ctx, ref, b.capability, b.args, (chunk) => write({ chunk }), ac.signal, limit ? { scopes: limit.tokenScopes, readOnly: limit.readOnly } : undefined);
       write({ done: true, value });
@@ -135,6 +147,8 @@ export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, c
       const err = e as { status?: number; message?: string };
       write({ error: { status: err.status ?? 500, message: err.message ?? String(e) } });
       res.end();
+    } finally {
+      clearInterval(heartbeat);
     }
     return true;
   }

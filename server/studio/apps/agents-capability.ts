@@ -42,10 +42,17 @@ export const agentsChatCapability: Capability<ChatArgs> = {
 
     const { runId } = await runWithHarness(ctx, agentId, sessionId, a.input);
     let text = "";
-    const onAbort = () => void cancelStudioRun(ctx, runId).catch(() => {});
+    // 调用方中止（应用关掉 / 取消）时取消运行，并再跟随最多 60 秒等它落定；取消没生效（例如卡在审批）也不会无限轮询
+    const follow = new AbortController();
+    let giveUp: ReturnType<typeof setTimeout> | undefined;
+    const onAbort = () => {
+      void cancelStudioRun(ctx, runId).catch(() => {});
+      giveUp = setTimeout(() => follow.abort(), 60_000);
+    };
     signal?.addEventListener("abort", onAbort, { once: true });
+    // 在启动运行期间就已经断开：对已中止的 signal 加监听不会触发，这里补一次
+    if (signal?.aborted) onAbort();
     try {
-      // 中止后仍要跟到终态（取消需要一点时间落定），所以这里不把 signal 传给 followRunEvents
       await followRunEvents(ctx, runId, (e) => {
         const d = e.data ?? {};
         switch (e.type) {
@@ -68,9 +75,10 @@ export const agentsChatCapability: Capability<ChatArgs> = {
             if (d.role === "assistant" && typeof d.content === "string" && d.content) text = d.content;
             break;
         }
-      });
+      }, { signal: follow.signal });
     } finally {
       signal?.removeEventListener("abort", onAbort);
+      if (giveUp) clearTimeout(giveUp);
     }
     const run = await repo(Runs).findOne({ where: { id: runId }, select: { id: true, status: true, error: true } });
     return { sessionId, runId, status: run?.status ?? "failed", text, ...(run?.error ? { error: run.error } : {}) };

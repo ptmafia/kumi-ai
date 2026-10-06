@@ -8,7 +8,7 @@ import { SearchDialog } from "./SearchDialog";
 import { SessionList } from "./SessionList";
 import { UserMenu } from "./UserMenu";
 import { WorkspaceMenu } from "./WorkspaceMenu";
-import { patch } from "@/api";
+import { patch, put } from "@/api";
 import { toast } from "sonner";
 import { AppSidebarSection } from "@/features/apps/AppSidebarSection";
 import { go } from "./useRoute";
@@ -86,7 +86,7 @@ export function Sidebar({
             .catch((e) => toast.error((e as Error).message))
         }
         onReorder={(refs) =>
-          void Promise.all(refs.map((ref, position) => patch(`/apps/${encodeURIComponent(ref)}/install`, { position })))
+          void put("/apps/pinned-order", { refs })
             .then(refresh)
             .catch((e) => toast.error((e as Error).message))
         }

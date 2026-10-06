@@ -430,6 +430,7 @@ export const artifactSchema = z.discriminatedUnion("format", [
     version: z.number().int().min(1),
     iconData: z.string().max(100_000).regex(/^data:image\/(svg\+xml|png|jpeg|webp);base64,/).optional(),
     bundleSha: z.string().regex(/^[a-f0-9]{64}$/),
+    nameKey: z.string().max(200).optional(),
     ...artifactBase,
   }),
 ]);

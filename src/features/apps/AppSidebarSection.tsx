@@ -7,6 +7,7 @@ import { go } from "@/app/useRoute";
 import type { Route } from "@/app/routes";
 import { cn } from "@/lib/utils";
 import { AppIcon } from "./AppIcon";
+import { reorderRefs } from "./model";
 
 const row =
   "relative flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-ui text-ink-2 outline-none transition-colors hover:bg-selected/60 hover:text-ink focus-visible:shadow-focus [&>svg]:size-4 [&>svg]:shrink-0";
@@ -31,11 +32,11 @@ export function AppSidebarSection({
 }) {
   const sorted = [...pinned].sort((a, b) => a.position - b.position);
   const [dragging, setDragging] = useState<string | null>(null);
-  const drop = (target: string) => {
-    if (!dragging || dragging === target) return;
-    const refs = sorted.map((p) => p.ref).filter((r) => r !== dragging);
-    refs.splice(refs.indexOf(target as PinnedApp["ref"]), 0, dragging as PinnedApp["ref"]);
-    onReorder(refs);
+  const drop = (target: PinnedApp["ref"] | null) => {
+    if (!dragging) return;
+    const refs = sorted.map((p) => p.ref);
+    const next = reorderRefs(refs, dragging as PinnedApp["ref"], target);
+    if (next.join() !== refs.join()) onReorder(next);
   };
   return (
     <>
@@ -77,6 +78,10 @@ export function AppSidebarSection({
           );
         })}
       </ul>
+      {dragging && (
+        // 拖到这里 = 放到最后
+        <div aria-hidden className="h-2 rounded-sm bg-selected/60" onDragOver={(e) => e.preventDefault()} onDrop={() => drop(null)} />
+      )}
       <button type="button" onClick={() => go({ name: "apps", tab: "discover" })} aria-current={route.name === "apps" ? "page" : undefined} className={cn(row, route.name === "apps" && activeRow)}>
         <Compass />
         <span className="min-w-0 flex-1 truncate">探索应用</span>

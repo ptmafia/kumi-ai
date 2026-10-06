@@ -15,7 +15,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { formatTime } from "@/lib/format";
 import { AssetHeader, type VersionOption } from "./AssetHeader";
 import { FileAssetPreview, ProjectPreview, downloadFileAsset, openFileAssetWindow } from "./FileAssetPreview";
-import { ASSET_KIND_LABEL, assetKind } from "./model";
+import { ASSET_KIND_LABEL, assetEditable, assetKind } from "./model";
 import { AppAssetPanel } from "./FileAsset";
 import { formatBytes } from "../../../shared/attachments";
 import { assetAgentName, assetDescriptionUpdate, assetUpdateBaseBytes, currentVersion, sourceSessionState, updateBlockedReason, updateBytesWith, type Asset } from "./model";
@@ -28,7 +28,9 @@ type Versions = { status: "loading" } | { status: "error"; message: string } | {
  */
 export function AssetDetailPage({ assetId, data, refresh }: { assetId: string; data: Bootstrap; refresh: () => Promise<void> }) {
   const asset = data.resources.find((r) => r.kind === "artifact" && r.id === assetId) as Asset | undefined;
-  const canEdit = canEditRole(data.workspace.role);
+  // 应用只有作者能改（服务端同样拦着）；别人看不到改描述、删除、下线这些按钮
+  const canEdit = canEditRole(data.workspace.role) && (!asset || assetEditable(asset, data.workspace.role, data.user.id));
+  const appOfOther = asset?.data.format === "app" && asset.data.ownerId !== data.user.id;
   const [view, setView] = useState<"preview" | "code">("preview");
   /** 项目包：看文件清单，还是在沙箱里跑起来预览 */
   const [projectView, setProjectView] = useState<"files" | "run">("files");
@@ -184,7 +186,11 @@ export function AssetDetailPage({ assetId, data, refresh }: { assetId: string; d
         onOpenWindow={() => (isApp ? window.open(shownData.url, "_blank", "noopener,noreferrer") : isFile ? openFileAssetWindow(asset.id, shownSha) : openAssetWindow(shownName, content))}
         onDelete={() => setDeleting(true)}
       />
-      {!canEdit && <PermissionNote className="mx-6 mt-3">你是查看者：可以查看和下载资产；修改描述和删除需要所有者或编辑者权限。</PermissionNote>}
+      {!canEdit && (
+        <PermissionNote className="mx-6 mt-3">
+          {appOfOther ? "这是别人的应用：可以打开使用；修改、下线和删除只有作者能做。" : "你是查看者：可以查看和下载资产；修改描述和删除需要所有者或编辑者权限。"}
+        </PermissionNote>
+      )}
       <div className="flex items-center gap-3 px-6 py-2">
         {canPublish && (
           <Button variant="secondary" size="sm" disabled={publishing} onClick={() => void publish()}>
@@ -238,7 +244,7 @@ export function AssetDetailPage({ assetId, data, refresh }: { assetId: string; d
         {isApp ? (
           <AppAssetPanel
             asset={{ ...asset, name: shownName, data: shownData }}
-            canEdit={canEdit && !old && shownData.ownerId === data.user.id}
+            canEdit={canEdit && !old}
             onUnpublish={() => void unpublish()}
             onRepublish={() => void republish()}
             onOpenApp={() => go({ name: "app", ref: `res:${asset.id}` })}

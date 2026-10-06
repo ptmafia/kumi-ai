@@ -23,3 +23,12 @@ export function discoverSections(list: AppSummary[]): { title: string; apps: App
 export function needsConsent(d: Pick<AppDetail, "install">): boolean {
   return !d.install.installed || d.install.pendingScopes.length > 0 || d.install.unboundSlots.length > 0 || !!d.install.toolsChanged;
 }
+
+/** 拖动排序：把 dragging 挪到 target 前面；target 为 null 表示挪到末尾 */
+export function reorderRefs<T extends string>(refs: T[], dragging: T, target: T | null): T[] {
+  if (dragging === target) return refs;
+  const rest = refs.filter((r) => r !== dragging);
+  const i = target === null ? rest.length : rest.indexOf(target);
+  rest.splice(i < 0 ? rest.length : i, 0, dragging);
+  return rest;
+}

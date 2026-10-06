@@ -5,10 +5,15 @@
  * （sandbox/cloudflare-dispatch/worker.js，带 outbound 配置与工具调用验签密钥），开启 workers.dev，打印要写进服务端 .env 的几行。
  * 验签密钥取环境变量 CF_DISPATCH_SECRET，没有就生成一个（重新部署时传同一个，否则 Studio 侧要同步改）。
  *
- *   CF_ACCOUNT_ID=... CF_API_TOKEN=... node scripts/cloudflare-publish-setup.mjs [--namespace pi-studio-apps] [--dispatcher pi-studio-dispatch] [--apps-domain apps.example.com]
+ *   CF_ACCOUNT_ID=... CF_API_TOKEN=... node scripts/cloudflare-publish-setup.mjs [--namespace pi-studio-apps] [--dispatcher pi-studio-dispatch]
+ *     [--apps-domain apps.example.com --zone example.com]   # 子域名形式：每个应用一个来源（生产推荐）
+ * 给了 --zone 时自动建 *.<apps-domain> 的代理 DNS 记录（AAAA 100::）与路由 *.<apps-domain>/* → dispatch Worker，已存在就跳过。
+ * 注意证书：Universal SSL 只覆盖 *.<zone> 一级；apps-domain 比 zone 深一级以上（如 *.apps.example.com）需要 Advanced Certificate Manager，
+ * 或者直接用 zone 本身做 apps-domain（如单独为应用准备的域名 example-apps.com）。
  *   ... node scripts/cloudflare-publish-setup.mjs --teardown   # 删除 dispatch Worker、namespace 里 Studio 发布的脚本与 namespace 本身
  *
- * 只操作参数指定的 namespace / Worker，不碰账号里其他资源。令牌需要 Workers Scripts:Edit 与 Workers for Platforms 权限。
+ * 只操作参数指定的 namespace / Worker，不碰账号里其他资源。
+ * 令牌权限：Workers Scripts:Edit（含 Workers for Platforms）；用 --zone 时还要 Zone:Read、DNS:Edit、Workers Routes:Edit。
  */
 import { readFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
@@ -27,13 +32,17 @@ const ns = arg("namespace", "pi-studio-apps");
 const dispatcher = arg("dispatcher", "pi-studio-dispatch");
 const outbound = `${dispatcher}-outbound`;
 const appsDomain = arg("apps-domain", "");
-const base = (process.env.CF_API_BASE || "https://api.cloudflare.com/client/v4") + `/accounts/${account}`;
+const zoneName = arg("zone", "");
+const root = process.env.CF_API_BASE || "https://api.cloudflare.com/client/v4";
+const base = root + `/accounts/${account}`;
 
+/** 账号下的接口；以 ROOT: 开头的路径（zones / dns）不加 /accounts/<id> 前缀 */
 async function api(method, path, body, headers = {}) {
+  const url = path.startsWith("ROOT:") ? root + path.slice(5) : base + path;
   let r;
   for (let i = 0; ; i++) {
     try {
-      r = await fetch(base + path, { method, headers: { Authorization: `Bearer ${token}`, ...headers }, ...(body !== undefined ? { body } : {}) });
+      r = await fetch(url, { method, headers: { Authorization: `Bearer ${token}`, ...headers }, ...(body !== undefined ? { body } : {}) });
       break;
     } catch (e) {
       if (i >= 3) throw e; // 网络层失败重试（实测本机到 api.cloudflare.com 偶发 fetch failed）
@@ -49,7 +58,28 @@ async function api(method, path, body, headers = {}) {
   return j.result;
 }
 
+/** --zone 对应的 zone；校验 apps-domain 在它下面 */
+async function zoneFor() {
+  const zones = await api("GET", `ROOT:/zones?name=${encodeURIComponent(zoneName)}`);
+  const zone = (zones ?? []).find((z) => z.name === zoneName);
+  if (!zone) throw new Error(`账号里没有域名 ${zoneName}`);
+  if (appsDomain !== zoneName && !appsDomain.endsWith(`.${zoneName}`)) throw new Error(`--apps-domain ${appsDomain} 不在 --zone ${zoneName} 下`);
+  return zone;
+}
+if (appsDomain && zoneName && !appsDomain.endsWith(`.${zoneName}`) && appsDomain !== zoneName) {
+  console.error(`--apps-domain ${appsDomain} 不在 --zone ${zoneName} 下`);
+  process.exit(2);
+}
+
 if (process.argv.includes("--teardown")) {
+  if (appsDomain && zoneName) {
+    const zone = await zoneFor();
+    for (const r of (await api("GET", `ROOT:/zones/${zone.id}/workers/routes`)) ?? [])
+      if (r.pattern === `*.${appsDomain}/*` && r.script === dispatcher) await api("DELETE", `ROOT:/zones/${zone.id}/workers/routes/${r.id}`);
+    for (const r of (await api("GET", `ROOT:/zones/${zone.id}/dns_records?name=${encodeURIComponent(`*.${appsDomain}`)}`)) ?? [])
+      await api("DELETE", `ROOT:/zones/${zone.id}/dns_records/${r.id}`);
+    console.log(`已删除 *.${appsDomain} 的路由与 DNS`);
+  }
   await api("DELETE", `/workers/scripts/${dispatcher}?force=true`).catch((e) => console.warn("删除 dispatch Worker：", e.message));
   await api("DELETE", `/workers/scripts/${outbound}?force=true`).catch((e) => console.warn("删除 outbound Worker：", e.message));
   const scripts = await api("GET", `/workers/dispatch/namespaces/${ns}/scripts`).catch(() => []);
@@ -88,6 +118,25 @@ await deploy(dispatcher, "worker.js", {
   ],
 });
 await api("POST", `/workers/scripts/${dispatcher}/subdomain`, JSON.stringify({ enabled: true, previews_enabled: false }), { "Content-Type": "application/json" });
+if (appsDomain && zoneName) {
+  // 子域名形式：通配 DNS + 路由（幂等；已有的不一致时警告）
+  const zone = await zoneFor();
+  const pattern = `*.${appsDomain}/*`;
+  const routes = (await api("GET", `ROOT:/zones/${zone.id}/workers/routes`)) ?? [];
+  const route = routes.find((r) => r.pattern === pattern);
+  if (!route) {
+    await api("POST", `ROOT:/zones/${zone.id}/workers/routes`, JSON.stringify({ pattern, script: dispatcher }), { "Content-Type": "application/json" });
+    console.log(`已创建路由：${pattern} → ${dispatcher}`);
+  } else if (route.script !== dispatcher) console.warn(`警告：路由 ${pattern} 已存在，但指向 ${route.script}，不是 ${dispatcher}；请在 Cloudflare 控制台确认后手动修改`);
+  else console.log(`路由已存在：${pattern}`);
+  const record = `*.${appsDomain}`;
+  const existing = (await api("GET", `ROOT:/zones/${zone.id}/dns_records?name=${encodeURIComponent(record)}`)) ?? [];
+  if (!existing.length) {
+    await api("POST", `ROOT:/zones/${zone.id}/dns_records`, JSON.stringify({ type: "AAAA", name: record, content: "100::", proxied: true, comment: "Pi Studio 应用（Workers 路由接管，地址不会被访问）" }), { "Content-Type": "application/json" });
+    console.log(`已创建 DNS：${record}（代理）`);
+  } else if (existing.some((r) => !r.proxied)) console.warn(`警告：DNS ${record} 已存在但没有开启代理（橙色云），Workers 路由不会生效；请在控制台开启代理`);
+  else console.log(`DNS 已存在：${record}`);
+}
 const sub = (await api("GET", "/workers/subdomain")).subdomain;
 const template = appsDomain ? `https://{name}.${appsDomain}/` : `https://${dispatcher}.${sub}.workers.dev/{name}/`;
 console.log(`已部署 dispatch Worker：${dispatcher}`);
@@ -99,4 +148,4 @@ console.log(`CF_PUBLISH_URL_TEMPLATE=${template}`);
 console.log(generated ? `CF_DISPATCH_SECRET=${dispatchSecret}` : "CF_DISPATCH_SECRET=<与本次使用的 CF_DISPATCH_SECRET 相同>");
 console.log("# 可选：应用工具要回调 Studio 时，Studio 的公网地址");
 console.log("# STUDIO_PUBLIC_URL=https://studio.example.com");
-if (appsDomain) console.log(`\n子域名模式还需要：*.${appsDomain} 的通配 DNS 记录，以及把路由 *.${appsDomain}/* 指到 ${dispatcher}`);
+if (appsDomain && !zoneName) console.log(`\n子域名模式还需要：*.${appsDomain} 的通配 DNS 记录，以及把路由 *.${appsDomain}/* 指到 ${dispatcher}（加 --zone <域名> 可自动配置）`);

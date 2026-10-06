@@ -132,3 +132,35 @@ test("审查 M5：源应用下线或取消分享后，不能再更新上架版�
   await apps.setVisibility(author, apps.refOf(app.id), "private");
   await assert.rejects(store.updateListing(admin, listing.id), (e: any) => e.status === 400 && /不再分享/.test(e.message));
 });
+
+test("同一个应用并发上架：只成功一个，另一个 409；上架失败时不留下上架项", async () => {
+  const app = await sharedApp("race-listing");
+  const results = await Promise.allSettled([store.createListing(admin, apps.refOf(app.id)), store.createListing(admin, apps.refOf(app.id))]);
+  assert.deepEqual(results.map((r) => r.status).sort(), ["fulfilled", "rejected"]);
+  assert.equal((results.find((r) => r.status === "rejected") as any).reason.status, 409);
+  const other = await sharedApp("listing-fails");
+  const before = (await store.listStore({ includeDelisted: true })).length;
+  platform.fake.dropNext(50);
+  try {
+    await assert.rejects(store.createListing(admin, apps.refOf(other.id)));
+  } finally {
+    platform.fake.dropNext(0);
+  }
+  assert.equal((await store.listStore({ includeDelisted: true })).length, before, "发布失败就回滚上架项");
+  assert.ok(await store.createListing(admin, apps.refOf(other.id)), "之后可以重新上架");
+});
+
+test("审查 I5：待上架（pending）的上架项对外不可见；放弃上架时连同期间产生的安装一起清掉", async () => {
+  const { insertRow, findRows } = await import("./helpers/db.ts");
+  await insertRow("store_listings", {
+    id: "listing_pending", sourceAppId: "artifact_pending_src", sourceWorkspaceId: "ws_store_a", sourceVersion: 1, name: "待上架", description: "", manifest: JSON.stringify({ manifestVersion: 1, name: "待上架", description: "", entry: "/", agents: {}, permissions: [], tools: [], network: [], backend: null }),
+    iconData: null, bundleSha: "b".repeat(64), scriptName: "s-pending00000", url: "https://x/", ownerId: "u", ownerName: "u", status: "pending", listedBy: "u", listedAt: 1, updatedAt: 1,
+  });
+  assert.ok(!(await store.listStore({})).some((l) => l.id === "listing_pending"));
+  assert.ok(!(await apps.catalog(other)).some((x) => x.ref === "store:listing_pending"));
+  await assert.rejects(apps.loadApp(other, apps.parseAppRef("store:listing_pending")), (e: any) => e.status === 404);
+  await insertRow("app_installs", { id: "inst_pending", workspaceId: "ws_store_b", userId: "u_store_b", appRef: "store:listing_pending", pinned: true, position: 9, grantedScopes: "[]", revokedScopes: "[]", grantedVersion: 1, agentBindings: "{}", toolAgents: "[]", toolsDigest: null, createdAt: 1, updatedAt: 1 });
+  await store._abandonListingForTests("listing_pending");
+  assert.equal((await findRows("store_listings", { id: "listing_pending" })).length, 0);
+  assert.equal((await findRows("app_installs", { appRef: "store:listing_pending" })).length, 0);
+});

@@ -8,6 +8,9 @@ import { authorize, type Context } from "../store";
 
 export type FollowedEvent = { id: number; type: string; data: any; createdAt: number };
 
+/** SSE 心跳间隔：长时间没有数据（例如等审批）时发注释行，防止代理断开空闲连接 */
+export const sseHeartbeatMs = () => Math.max(10, Number(process.env.SSE_HEARTBEAT_MS) || 15_000);
+
 const BATCH = 300;
 
 export async function followRunEvents(

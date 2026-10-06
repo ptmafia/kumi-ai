@@ -19,6 +19,7 @@ import { Apps1758000009000 } from "./migrations/1758000009000-Apps.ts";
 import { StoreListings1758000010000 } from "./migrations/1758000010000-StoreListings.ts";
 import { AppTokens1758000011000 } from "./migrations/1758000011000-AppTokens.ts";
 import { AppToolGuards1758000012000 } from "./migrations/1758000012000-AppToolGuards.ts";
+import { AppsHardening1758000013000 } from "./migrations/1758000013000-AppsHardening.ts";
 
 let ds: DataSource | null = null;
 let initializing: Promise<DataSource> | null = null;
@@ -148,7 +149,7 @@ export async function initDb(opts: { dropSchema?: boolean } = {}): Promise<DataS
     // --packages=external）看不到 glob 指向哪些文件，迁移类不会被打进
     // dist/server.js；生产环境 node dist/server.js 时该路径相对 cwd 也不存在，
     // 结果是开发环境迁移正常、生产环境一张表都不建，且不报错。
-    migrations: [Baseline1758000000000, MessageAuditSeq1758000001000, InterruptedEffects1758000002000, RunLanes1758000003000, RunCost1758000004000, Spans1758000005000, RunCommands1758000006000, SessionStore1758000007000, RunInstance1758000008000, Apps1758000009000, StoreListings1758000010000, AppTokens1758000011000, AppToolGuards1758000012000],
+    migrations: [Baseline1758000000000, MessageAuditSeq1758000001000, InterruptedEffects1758000002000, RunLanes1758000003000, RunCost1758000004000, Spans1758000005000, RunCommands1758000006000, SessionStore1758000007000, RunInstance1758000008000, Apps1758000009000, StoreListings1758000010000, AppTokens1758000011000, AppToolGuards1758000012000, AppsHardening1758000013000],
     logging: process.env.DB_LOGGING === "true",
   });
   initializing = (async () => {

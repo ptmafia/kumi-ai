@@ -519,7 +519,10 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       listedAt: ms({ nullable: false }),
       updatedAt: ms({ nullable: false }),
     },
-    indices: [{ name: "idx_store_listings_status", columns: ["status"] }],
+    indices: [
+      { name: "idx_store_listings_status", columns: ["status"] },
+      { name: "uq_store_listings_source", columns: ["sourceAppId"], unique: true },
+    ],
   });
 
   AppTokens = new EntitySchema<AppTokenRow>({

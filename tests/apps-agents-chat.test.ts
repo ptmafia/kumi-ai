@@ -64,3 +64,12 @@ test("调用方中止（应用关掉 / 取消）时取消运行", async () => {
   const out: any = await p;
   assert.ok(["cancelled", "completed"].includes(out.status), out.status);
 });
+
+test("审查 I2：调用方在 Agent 启动前就已断开（signal 已中止）——照样取消运行、有限时间内返回，不会无限跟随", async () => {
+  const ac = new AbortController();
+  ac.abort();
+  const started = Date.now();
+  const out: any = await invokeCapability(a, ref, "agents.chat", { slot: "writer", input: "写一篇长文" }, () => {}, ac.signal);
+  assert.ok(["cancelled", "completed"].includes(out.status), out.status);
+  assert.ok(Date.now() - started < 30_000);
+});

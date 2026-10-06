@@ -75,4 +75,6 @@
 - 速率限制按实例计数（与 API Key 的限流一致）；多实例部署时总上限约为「实例数 × APP_INVOKE_PER_MINUTE」。
 - 审计：有副作用的能力调用与被拒的调用写 `app.invoke`；上架 / 下架写 `store.*`；分享写 `app.share`。
 - 应用与商店接口只接受登录用户（不接受 API Key）；应用工具的令牌只能调 invoke，不能调 `agents.chat`，只读工具的令牌只读，调用结束即作废。
+- 会话在空间内可见：私有应用的公开地址会出现在发布它的那次会话里（地址本身是公开的 Cloudflare 地址，不含凭据）。需要更强隔离时用子域名形式并配合 Cloudflare Access。
+- 应用由「作者 + 规范化的应用名」识别：同名重新发布更新原应用、沿用原脚本名；同一作者并发发布同名应用会排队。
 - outbound Worker 启用后，用户 Worker 不能用 `connect()` 开 TCP（Cloudflare 文档），出网只能经白名单。

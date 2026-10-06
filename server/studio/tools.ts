@@ -1803,6 +1803,11 @@ export async function compileTools(
         for (const agentId of Object.values(params.agents ?? {})) await resource(toolContext.ctx, agentId, "agent");
         const files = await readSandboxDirFiles(toolContext.env, params.path, context);
         if (found?.tools !== undefined) files[TOOLS_PATH] = Buffer.from(found.tools, "utf8");
+        // 发布目录就是项目根目录时，manifest 与工具源码不能作为公开静态文件（审查 I6）
+        if (found && found.dir.replace(/\/+$/, "") === params.path.replace(/\/+$/, "")) {
+          delete files["/studio-app.json"];
+          delete files["/tools.js"];
+        }
         const app = await publishFilesAsApp(toolContext.ctx, cfg!, params.name, files, {
           description: params.description,
           agentId: toolContext.agentId,

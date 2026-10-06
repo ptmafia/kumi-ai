@@ -307,6 +307,11 @@ export async function publishFilesAsApp(
     (a) => (a.data as AppAssetData).format === "app" && (a.data as AppAssetData).scriptName === scriptName,
   ) as Resource<AppAssetData> | undefined;
   if (existing && existing.data.ownerId !== ctx.userId) fail(409, `应用名「${name}」已被同空间的其他成员使用，换个名字`);
+  // 沿用旧 manifest（资产库「发布为应用」）且它声明了工具时，从旧构建产物带上 tools.js，不让 manifest 与实现脱节（审查 I3）
+  if (!meta.manifest && existing?.data.manifest.tools.length && !files[TOOLS_PATH]) {
+    const old = await readAppBundle(ctx, existing.id).catch(() => ({}) as Record<string, Uint8Array>);
+    if (old[TOOLS_PATH]) files = { ...files, [TOOLS_PATH]: old[TOOLS_PATH] };
+  }
   const r = await publishStaticSite(cfg, scriptName, files, { spa: meta.spa ?? true });
   const title = name.trim().slice(0, 120) || scriptName;
   // 没给 manifest（资产库「发布为应用」）时沿用已有的，不把 publish_app 发布的权限与插槽清空
@@ -379,7 +384,7 @@ export async function readSandboxManifest(
   env: ExecutionEnv,
   dir: string,
   context: import("@earendil-works/pi-agent-core").Context,
-): Promise<{ manifest: AppManifest; tools?: string } | undefined> {
+): Promise<{ manifest: AppManifest; tools?: string; dir: string } | undefined> {
   let d = dir.replace(/\/+$/, "") || "/";
   for (let i = 0; i < 3; i++) {
     const r = await env.readTextFile(posix.join(d, "studio-app.json"), context);
@@ -391,10 +396,10 @@ export async function readSandboxManifest(
         fail(400, `studio-app.json 不是合法的 JSON（${posix.join(d, "studio-app.json")}）`);
       }
       const manifest = parseManifest(raw);
-      if (!manifest.tools.length) return { manifest };
+      if (!manifest.tools.length) return { manifest, dir: d };
       const t = await env.readTextFile(posix.join(d, "tools.js"), context);
       if (!t.ok) fail(400, `studio-app.json 声明了工具，但 ${posix.join(d, "tools.js")} 不存在：工具实现要写在 studio-app.json 旁的 tools.js 里`);
-      return { manifest, tools: t.value };
+      return { manifest, tools: t.value, dir: d };
     }
     const up = posix.dirname(d);
     if (up === d) break;

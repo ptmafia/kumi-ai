@@ -96,6 +96,7 @@ export default {
 - `studio` 与前端 SDK 同一套能力、同一套权限（`studio.data`、`studio.assets`、`studio.user`、`studio.agents.chat`），以**调用工具的那个用户**的身份执行。
   平台没有配置 Studio 公网地址时 `studio` 为 null，工具里要判断。
 - 单次调用 30 秒超时。没有文件系统；需要持久化就用 `studio.data`。
+- **不要把密钥（第三方 API key 等）写进 tools.js**：应用上架到商店后，快照里的代码会随应用分发。需要调用要鉴权的外部服务时，先和用户确认方案。
 
 ## SDK 要点（`src/studio-sdk.d.ts` 有完整类型）
 

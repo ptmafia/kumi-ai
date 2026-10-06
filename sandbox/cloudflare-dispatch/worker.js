@@ -12,8 +12,8 @@
  *
  * 绑定：DISPATCHER（dispatch_namespaces）；可选变量 APPS_DOMAIN。
  */
-/** Studio 发布的脚本名：a-<工作空间短哈希>-<应用名>（server/studio/cloudflare-publish.ts 的 publishScriptName） */
-const APP_NAME = /^a-[0-9a-f]{8}(?:-[a-z0-9-]{0,52})?$/;
+/** Studio 发布的脚本名：a-<工作空间短哈希>-<应用名>（publishScriptName），以及应用商店快照 s-<12 位 hex>（server/studio/apps/store.ts） */
+const APP_NAME = /^(?:a-[0-9a-f]{8}(?:-[a-z0-9-]{0,52})?|s-[0-9a-f]{12})$/;
 
 /**
  * 路径形式：/<应用>/x → {name, path:"/x"}（path 为 null 表示要补斜杠重定向）。以 / 开头的绝对路径

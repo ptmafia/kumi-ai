@@ -59,3 +59,11 @@ test("不存在或已删除的应用返回 404 与中文说明；子域名形式
   assert.equal((await worker.fetch(new Request(`https://${APP}.apps.acme.com/about`), sub.env)).status, 200);
   assert.deepEqual(sub.seen, [`${APP} ${APP}.apps.internal/about`]);
 });
+
+test("商店快照的脚本名 s-<12 位 hex> 同样按路径分发（含 Referer 兜底）", async () => {
+  const STORE = "s-9a57aac55674";
+  const { env, seen } = envWith({ [STORE]: ok });
+  assert.equal((await worker.fetch(new Request(`${BASE}/${STORE}/`), env)).status, 200);
+  assert.equal((await worker.fetch(new Request(`${BASE}/assets/x.js`, { headers: { referer: `${BASE}/${STORE}/` } }), env)).status, 200);
+  assert.deepEqual(seen, [`${STORE} ${STORE}.apps.internal/`, `${STORE} ${STORE}.apps.internal/assets/x.js`]);
+});

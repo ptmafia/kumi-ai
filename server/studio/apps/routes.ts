@@ -5,7 +5,7 @@ import { z } from "zod";
 import { audit, fail, parse, resources, type Context } from "../../store";
 import { createListing, delistListing, isPlatformAdmin, listStore, relistListing, updateListing } from "./store";
 import { invokeCapability, isStreamingCapability } from "./capabilities";
-import { catalog, getInstall, install, loadApp, parseAppRef, setVisibility, uninstall, updateInstall } from "./installs";
+import { catalog, getInstall, install, loadApp, parseAppRef, setVisibility, summaryOf, uninstall, updateInstall } from "./installs";
 import { scopeLabel } from "./manifest";
 
 type Helpers = {
@@ -16,7 +16,7 @@ type Helpers = {
 export async function appDetail(ctx: Context, refRaw: string) {
   const ref = parseAppRef(refRaw);
   const app = await loadApp(ctx, ref);
-  const summary = (await catalog(ctx)).find((x) => x.ref === ref)!;
+  const summary = await summaryOf(ctx, app);
   return {
     ...summary,
     manifest: app.manifest,

@@ -5,8 +5,8 @@
 // 权限以「安装时授权的 ∩ 当前 manifest 申请的」为准：新版多申请的权限要安装者再确认（再 install 一次）才生效。
 import { In } from "typeorm";
 import { isSerializationFailure, isUniqueViolation, repo } from "../../db/data-source.ts";
-import { AppData, AppInstalls, StoreListings, Users, type AppInstallRow } from "../../db/entities.ts";
-import { fail, id, isAppVisible, now, requireAgentScope, requireEdit, resource, resources, sha, updateResource, type Context } from "../../store";
+import { AppData, AppInstalls, Resources, StoreListings, Users, type AppInstallRow } from "../../db/entities.ts";
+import { fail, id, isAppVisible, now, requireAgentScope, requireEdit, resource, resources, sha, unpack, updateResource, type Context } from "../../store";
 import type { AppManifest } from "./manifest";
 import type { AppAssetData } from "../cloudflare-publish";
 import type { Resource } from "../../../shared/types";
@@ -299,28 +299,37 @@ export async function setVisibility(ctx: Context, ref: AppRef, visibility: "priv
   return fromAsset(ctx, updated);
 }
 
-/**
- * 探索应用的目录：本空间看得到的应用 + 商店里上架中的应用 + 自己装过但已不可用（取消分享 / 下架）的。
- * 安装数：空间应用按本空间计；商店应用跨空间计。
- */
-export async function catalog(ctx: Context): Promise<AppSummary[]> {
-  const mineRows = await repo(AppInstalls).find({ where: { workspaceId: ctx.workspaceId, userId: ctx.userId } });
-  const installedRefs = new Set(mineRows.map((r) => r.appRef));
-  const assets = (await resources(ctx, "artifact", { includeHidden: true })).filter(
-    (r) => (r.data as AppAssetData).format === "app" && (isAppVisible(ctx, r) || installedRefs.has(refOf(r.id))),
-  ) as Resource<AppAssetData>[];
-  const listings = (await repo(StoreListings).find({ order: { listedAt: "DESC" } })).filter((l) => l.status === "listed" || installedRefs.has(storeRefOf(l.id)));
-  const loaded = [...assets.map((a) => fromAsset(ctx, a)), ...listings.map(fromListing)];
-  if (!loaded.length) return [];
+/** 本空间里的应用资产：先在库里按 data 文本粗筛，再按解析后的 format 精确判断（不把整个资产库连同 HTML 正文读进来） */
+async function workspaceAppAssets(ctx: Context): Promise<Resource<AppAssetData>[]> {
+  const rows = await repo(Resources)
+    .createQueryBuilder("r")
+    .where("r.workspaceId = :ws AND r.kind = :kind AND r.data LIKE :pat", { ws: ctx.workspaceId, kind: "artifact", pat: '%"format":"app"%' })
+    .orderBy("r.updatedAt", "DESC")
+    .getMany();
+  return rows.map(unpack).filter((r) => (r.data as AppAssetData).format === "app") as Resource<AppAssetData>[];
+}
+
+/** 安装数：空间应用按本空间计，商店应用跨空间计（GROUP BY，不把安装行读进内存） */
+async function installCounts(ctx: Context, refs: { workspace: string[]; store: string[] }): Promise<Map<string, number>> {
   const counts = new Map<string, number>();
-  const wsRefs = loaded.filter((a) => a.source === "workspace").map((a) => a.ref);
-  const storeRefs = loaded.filter((a) => a.source === "store").map((a) => a.ref);
-  if (wsRefs.length)
-    for (const r of await repo(AppInstalls).find({ where: { workspaceId: ctx.workspaceId, appRef: In(wsRefs) }, select: { id: true, appRef: true } }))
-      counts.set(r.appRef, (counts.get(r.appRef) ?? 0) + 1);
-  if (storeRefs.length)
-    for (const r of await repo(AppInstalls).find({ where: { appRef: In(storeRefs) }, select: { id: true, appRef: true } }))
-      counts.set(r.appRef, (counts.get(r.appRef) ?? 0) + 1);
+  const run = async (list: string[], workspaceScoped: boolean) => {
+    if (!list.length) return;
+    const qb = repo(AppInstalls).createQueryBuilder("i").select("i.appRef", "appRef").addSelect("COUNT(*)", "n").where("i.appRef IN (:...refs)", { refs: list });
+    if (workspaceScoped) qb.andWhere("i.workspaceId = :ws", { ws: ctx.workspaceId });
+    for (const r of await qb.groupBy("i.appRef").getRawMany<{ appRef: string; n: string | number }>()) counts.set(r.appRef, Number(r.n));
+  };
+  await run(refs.workspace, true);
+  await run(refs.store, false);
+  return counts;
+}
+
+/** 把加载好的应用拼成目录条目（目录、详情、菜单共用） */
+async function summarize(ctx: Context, loaded: LoadedApp[], mineRows: AppInstallRow[]): Promise<AppSummary[]> {
+  if (!loaded.length) return [];
+  const counts = await installCounts(ctx, {
+    workspace: loaded.filter((a) => a.source === "workspace").map((a) => a.ref),
+    store: loaded.filter((a) => a.source === "store").map((a) => a.ref),
+  });
   const ownerIds = [...new Set(loaded.filter((a) => !a.ownerName).map((a) => a.ownerId))];
   const owners = new Map(ownerIds.length ? (await repo(Users).find({ where: { id: In(ownerIds) }, select: { id: true, name: true } })).map((u) => [u.id, u.name]) : []);
   const byRef = new Map(mineRows.map((r) => [r.appRef, r]));
@@ -347,15 +356,38 @@ export async function catalog(ctx: Context): Promise<AppSummary[]> {
   });
 }
 
-/** 侧边栏：固定的应用（按 position）。 */
+const myInstallRows = (ctx: Context) => repo(AppInstalls).find({ where: { workspaceId: ctx.workspaceId, userId: ctx.userId } });
+
+/**
+ * 探索应用的目录：本空间看得到的应用 + 商店里上架中的应用 + 自己装过但已不可用（取消分享 / 下架）的。
+ */
+export async function catalog(ctx: Context): Promise<AppSummary[]> {
+  const mineRows = await myInstallRows(ctx);
+  const installedRefs = new Set(mineRows.map((r) => r.appRef));
+  const assets = (await workspaceAppAssets(ctx)).filter((r) => isAppVisible(ctx, r) || installedRefs.has(refOf(r.id)));
+  const listings = (await repo(StoreListings).find({ order: { listedAt: "DESC" } })).filter((l) => l.status === "listed" || installedRefs.has(storeRefOf(l.id)));
+  return summarize(ctx, [...assets.map((a) => fromAsset(ctx, a)), ...listings.map(fromListing)], mineRows);
+}
+
+/** 单个应用的目录条目（详情页用，不跑整个目录） */
+export async function summaryOf(ctx: Context, app: LoadedApp): Promise<AppSummary> {
+  return (await summarize(ctx, [app], await myInstallRows(ctx)))[0];
+}
+
+/** 侧边栏：固定的应用（按 position）。只加载固定的那几个，不跑整个目录（bootstrap 每次都要算）。 */
 export async function pinnedApps(ctx: Context): Promise<{ ref: AppRef; name: string; iconUrl?: string; position: number; available: boolean }[]> {
-  const list = await catalog(ctx);
   const rows = await repo(AppInstalls).find({ where: { workspaceId: ctx.workspaceId, userId: ctx.userId, pinned: true }, order: { position: "ASC" } });
-  const byRef = new Map(list.map((a) => [a.ref, a]));
-  return rows
-    .map((r) => ({ row: r, app: byRef.get(r.appRef as AppRef) }))
-    .filter((x) => x.app)
-    .map(({ row, app }) => ({ ref: app!.ref, name: app!.name, ...(app!.iconUrl ? { iconUrl: app!.iconUrl } : {}), position: row.position, available: app!.available }));
+  const out: { ref: AppRef; name: string; iconUrl?: string; position: number; available: boolean }[] = [];
+  for (const row of rows) {
+    let app: LoadedApp;
+    try {
+      app = await loadApp(ctx, row.appRef as AppRef);
+    } catch {
+      continue;
+    }
+    out.push({ ref: app.ref, name: app.name, ...(app.iconData ? { iconUrl: app.iconData } : {}), position: row.position, available: app.available });
+  }
+  return out;
 }
 
 /** 删除应用：清掉所有人的安装与应用数据。 */

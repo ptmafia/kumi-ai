@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Plus, Server } from "lucide-react";
 import { toast } from "sonner";
 import { del, post } from "@/api";
+import { LONG_TIMEOUT_MS } from "@/lib/apiClient";
 import type { Bootstrap, Resource } from "../../../../shared/types";
 import { isOwner } from "@/app/permissions";
 import { agentsUsing, inUseReason, usageText } from "@/app/usage";
@@ -69,7 +70,7 @@ export function ProvidersPage({ data, refresh }: { data: Bootstrap; refresh: () 
   const test = async (p: Resource) => {
     setTesting(p);
     try {
-      const r = await post<{ message: string }>(`/providers/${p.id}/test`);
+      const r = await post<{ message: string }>(`/providers/${p.id}/test`, {}, { timeoutMs: LONG_TIMEOUT_MS });
       toast.success(testSuccessText(r.message));
     } catch (e) {
       toast.error(testFailureText((e as Error).message));

@@ -1,7 +1,24 @@
-import { AlertTriangle, CircleAlert, RotateCcw } from "lucide-react";
+import { memo } from "react";
+import { AlertTriangle, CircleAlert, Loader2, Play, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { INTERRUPTED_TEXT } from "./runState";
 
-export function NoticeLine({ tone, text }: { tone: "info" | "warn"; text: string }) {
+/** 会话里与连接、运行状态相关的提示文案（集中放，后续 i18n 抽取） */
+export const NOTICE_TEXT = {
+  reconnecting: "重新连接中…",
+} as const;
+
+/** 事件连接断了、正在自动重连（F1）：一行安静的状态，不是错误 */
+export function ReconnectingLine() {
+  return (
+    <div role="status" className="flex items-center gap-2 text-caption text-ink-4">
+      {NOTICE_TEXT.reconnecting}
+      <Loader2 aria-hidden className="size-3 animate-spin" />
+    </div>
+  );
+}
+
+export const NoticeLine = memo(function NoticeLine({ tone, text }: { tone: "info" | "warn"; text: string }) {
   if (tone === "info")
     return (
       <div
@@ -15,6 +32,22 @@ export function NoticeLine({ tone, text }: { tone: "info" | "warn"; text: string
     <div role="note" className="flex items-start gap-2 rounded-md border border-warn-border bg-warn-surface px-3 py-2 text-ui text-warn-fg">
       <AlertTriangle className="mt-0.5 size-4 shrink-0" />
       <span>{text}</span>
+    </div>
+  );
+});
+
+/** 运行被服务升级 / 重启中断（F8）：说明 + 「继续」（发一句"请继续完成刚才被中断的工作。"，走普通发送） */
+export function InterruptedItem({ text, onContinue }: { text: string; onContinue?: () => void }) {
+  return (
+    <div role="note" className="flex items-center gap-3 rounded-md border border-warn-border bg-warn-surface px-3 py-2 text-ui text-warn-fg">
+      <AlertTriangle className="size-4 shrink-0" />
+      <span className="min-w-0 flex-1 break-words">{text}</span>
+      {onContinue && (
+        <Button variant="secondary" size="sm" onClick={onContinue}>
+          <Play />
+          {INTERRUPTED_TEXT.continue}
+        </Button>
+      )}
     </div>
   );
 }

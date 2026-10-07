@@ -22,11 +22,10 @@ type Waiter = { resolve: () => void; reject: (e: unknown) => void };
 export const STALE_MS = 20000;
 
 /**
- * 连接失败页（spec §13）的说明：服务端给了原因（带 HTTP status）就照写；没有 status 的是 fetch 本身失败
- * （浏览器给的是英文，Chrome "Failed to fetch"、Safari "Load failed"）或返回的不是 JSON，写一句中文
- * （与 M1 conversation/flows.ts 的 NETWORK_LOAD_FAILED 同一处理）。
+ * 连接失败页（spec §13）的说明：服务端给了原因（带 HTTP status）就照写；没有 status 的是网络层失败、超时
+ * 或返回的不是 JSON，写一句中文（与 M1 conversation/flows.ts 的 NETWORK_LOAD_FAILED 同一处理）。
  */
-export const OFFLINE_NETWORK_REASON = "请确认本地服务正在运行，然后重试。";
+export const OFFLINE_NETWORK_REASON = "网络连接失败或服务暂时不可用。";
 const offlineReason = (e: unknown) => {
   const err = e as { status?: number; message?: string } | null;
   return typeof err?.status === "number" && err.message ? err.message : OFFLINE_NETWORK_REASON;
@@ -42,9 +41,12 @@ const offlineReason = (e: unknown) => {
  * 2. 后台 refresh({ background: true })（轮询、窗口获得焦点）：已有请求在途就跳过，
  *    不发新请求，也不让在途请求失效；出错不抛、不改 state，只写一行 console.warn。
  *    在途请求超过 20 秒（STALE_MS）还没结束，视为卡住，后台刷新会发新请求取代它（例如系统休眠唤醒后 fetch 挂住）。
- * 3. /bootstrap 返回 401 → 回到登录页（setupRequired 取自 /auth/status）；
+ * 3. /bootstrap 返回 401 → 回到登录页（setupRequired 取自 /auth/status）；但已经进入应用（state 是 ready）之后的 401
+ *    是登录过期：不切登录页、不卸载当前页面（草稿还在），错误照常抛出 / 记日志，由 App 的重新登录对话框接手
+ *    （请求层统一发出 unauthorized 事件，见 lib/apiClient.ts）；
  *    返回 403 且本地记着工作空间 → 清掉它再重试一次。两者都按发起时的 token 判断是否仍是最新。
  * 4. init()（包括退出登录后重新初始化）让之前所有在途请求失效，它们晚到的结果一律丢弃。
+ *    init({ quiet: true })（连接失败页的自动重试）不先切到 loading：失败时停在连接失败页，不闪启动页。
  */
 export function createBootstrapLoader(deps: BootstrapLoaderDeps) {
   const gate = createLatestGate();
@@ -52,6 +54,11 @@ export function createBootstrapLoader(deps: BootstrapLoaderDeps) {
   let inFlight = false;
   let inFlightSince = 0;
   let waiters: Waiter[] = [];
+  let ready = false;
+  const setState = (st: AppState) => {
+    ready = st.status === "ready";
+    deps.onState(st);
+  };
 
   /** 开始一次新请求：之前所有在途请求随即失效。 */
   const begin = () => {
@@ -70,7 +77,7 @@ export function createBootstrapLoader(deps: BootstrapLoaderDeps) {
   };
   const apply = (data: Bootstrap) => {
     deps.setWorkspace(data.workspace.id);
-    deps.onState({ status: "ready", data });
+    setState({ status: "ready", data });
   };
 
   /** 拉一次 bootstrap；只在仍是最新时改动工作空间与 state。仍是最新时失败则抛出，已被取代则静默。 */
@@ -86,9 +93,9 @@ export function createBootstrapLoader(deps: BootstrapLoaderDeps) {
           deps.setWorkspace("");
           const data = await deps.fetchBootstrap();
           if (fresh()) apply(data);
-        } else if (status === 401) {
+        } else if (status === 401 && !ready) {
           const s = await deps.fetchAuthStatus();
-          if (fresh()) deps.onState({ status: "auth", setupRequired: !!s.setupRequired });
+          if (fresh()) setState({ status: "auth", setupRequired: !!s.setupRequired });
         } else throw e;
       }
     } catch (e) {
@@ -117,16 +124,16 @@ export function createBootstrapLoader(deps: BootstrapLoaderDeps) {
     return done;
   }
 
-  async function init(): Promise<void> {
+  async function init(opts: { quiet?: boolean } = {}): Promise<void> {
     const fresh = begin();
-    deps.onState({ status: "loading" });
+    if (!opts.quiet) setState({ status: "loading" });
     try {
       const s = await deps.fetchAuthStatus();
       if (!fresh()) return;
-      if (!s.user) deps.onState({ status: "auth", setupRequired: !!s.setupRequired });
+      if (!s.user) setState({ status: "auth", setupRequired: !!s.setupRequired });
       else await load(fresh);
     } catch (e) {
-      if (fresh()) deps.onState({ status: "offline", error: offlineReason(e) });
+      if (fresh()) setState({ status: "offline", error: offlineReason(e) });
     } finally {
       finish(fresh);
     }

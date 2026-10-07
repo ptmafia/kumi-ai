@@ -1,8 +1,12 @@
+import { useEffect, useState } from "react";
 import { setWorkspace } from "@/api";
-import { Toaster } from "@/components/ui/sonner";
+import { Toaster, toast } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthPage } from "@/features/auth/AuthPage";
 import { InvitePage } from "@/features/auth/InvitePage";
+import { emitAppEvent, onAppEvent } from "@/lib/appEvents";
+import { UPDATE_TEXT } from "@/lib/appVersion";
+import { ReauthDialog } from "./ReauthDialog";
 import { RouteView } from "./RouteView";
 import { Shell } from "./Shell";
 import { BootScreen, OfflineScreen } from "./StatusScreens";
@@ -12,6 +16,22 @@ import { useRoute } from "./useRoute";
 export default function App() {
   const route = useRoute();
   const { state, init, refresh } = useBootstrap(route.name === "chat" ? route.sessionId : null);
+  // 登录过期（任何接口 401）：叠一个重新登录对话框，不卸载当前页面（F2）
+  const [reauth, setReauth] = useState(false);
+  useEffect(() => onAppEvent("unauthorized", () => setReauth(true)), []);
+  // 服务端已经是新版本（F4）：不强制刷新（可能有没发出的草稿），只提示一次，留着直到用户处理
+  useEffect(
+    () =>
+      onAppEvent("newVersion", () =>
+        toast.info(UPDATE_TEXT.message, { id: "app-version", duration: Infinity, action: { label: UPDATE_TEXT.action, onClick: () => window.location.reload() } }),
+      ),
+    [],
+  );
+  const ready = state.status === "ready";
+  useEffect(() => {
+    // 退出登录、回到登录页之后，之前的 401 不再算数
+    if (!ready) setReauth(false);
+  }, [ready]);
 
   // 邀请链接：不论是否登录都先显示邀请页（server/invites.ts）
   if (route.name === "invite")
@@ -29,7 +49,7 @@ export default function App() {
       </>
     );
   if (state.status === "loading") return <BootScreen />;
-  if (state.status === "offline") return <OfflineScreen error={state.error} onRetry={() => void init()} />;
+  if (state.status === "offline") return <OfflineScreen error={state.error} onRetry={() => init({ quiet: true })} />;
   if (state.status === "auth")
     return (
       <>
@@ -50,6 +70,16 @@ export default function App() {
       <Shell data={state.data} route={route} refresh={refresh} onSignedOut={() => void init()}>
         <RouteView route={route} data={state.data} refresh={refresh} />
       </Shell>
+      <ReauthDialog
+        open={reauth}
+        onClose={() => setReauth(false)}
+        onDone={() => {
+          setReauth(false);
+          // 页面不动，只刷新数据；页面自己决定要不要重试（例如会话页重新连接运行事件）
+          void refresh().catch(() => {});
+          emitAppEvent("reauthenticated");
+        }}
+      />
       <Toaster />
     </TooltipProvider>
   );

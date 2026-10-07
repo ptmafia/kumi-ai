@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { FileCode } from "lucide-react";
 import { toast } from "sonner";
 import { api, del, post, put } from "@/api";
+import { LONG_TIMEOUT_MS } from "@/lib/apiClient";
 import type { Bootstrap, ResourceVersion } from "../../../shared/types";
 import { canEdit as canEditRole } from "@/app/permissions";
 import { go } from "@/app/useRoute";
@@ -100,7 +101,7 @@ export function AssetDetailPage({ assetId, data, refresh }: { assetId: string; d
     if (!appName) return;
     setPublishing(true);
     try {
-      const app = await post<Asset>(`/assets/${asset.id}/publish`, { name: appName });
+      const app = await post<Asset>(`/assets/${asset.id}/publish`, { name: appName }, { timeoutMs: LONG_TIMEOUT_MS });
       await refresh().catch(() => {});
       toast.success("已发布，几秒后即可访问");
       go({ name: "asset", assetId: app.id });
@@ -128,7 +129,7 @@ export function AssetDetailPage({ assetId, data, refresh }: { assetId: string; d
     }
     setPublishing(true);
     try {
-      await post(`/assets/${source.id}/publish`, { name: asset.name });
+      await post(`/assets/${source.id}/publish`, { name: asset.name }, { timeoutMs: LONG_TIMEOUT_MS });
       await refresh().catch(() => {});
       toast.success("已重新发布");
     } catch (e) {

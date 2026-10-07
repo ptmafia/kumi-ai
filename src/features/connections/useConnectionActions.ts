@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { post } from "@/api";
+import { LONG_TIMEOUT_MS } from "@/lib/apiClient";
 import type { Resource } from "../../../shared/types";
 import { safeExternalUrl } from "@/lib/url";
 import { endBusy, startBusy, type BusyMap } from "./model";
@@ -37,7 +38,7 @@ export function useConnectionActions(refresh: () => Promise<void>) {
   const discover = async (r: Resource, showTools?: () => boolean): Promise<{ updated: Resource } | { error: string }> => {
     setBusy((m) => startBusy(m, r.id, "discover"));
     try {
-      const updated = await post<Resource>(`/mcp/${r.id}/discover`);
+      const updated = await post<Resource>(`/mcp/${r.id}/discover`, {}, { timeoutMs: LONG_TIMEOUT_MS });
       setLastError((m) => without(m, r.id));
       setAuthStarted((m) => without(m, r.id));
       await refresh().catch(() => {});
@@ -72,7 +73,7 @@ export function useConnectionActions(refresh: () => Promise<void>) {
   const authorize = async (r: Resource) => {
     setBusy((m) => startBusy(m, r.id, "authorize"));
     try {
-      const result = await post<{ authorized: boolean; authorizationUrl: string | null }>(`/mcp/${r.id}/authorize`);
+      const result = await post<{ authorized: boolean; authorizationUrl: string | null }>(`/mcp/${r.id}/authorize`, {}, { timeoutMs: LONG_TIMEOUT_MS });
       if (result.authorized) {
         setAuthStarted((m) => without(m, r.id));
         toast.success("该连接已经完成授权");

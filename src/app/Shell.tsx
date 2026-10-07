@@ -4,10 +4,12 @@ import { AppIcon } from "@/features/apps/AppIcon";
 import type { Bootstrap } from "../../shared/types";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Boundary, SidebarFallback } from "@/components/Boundary";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { Sidebar } from "./Sidebar";
 import { go } from "./useRoute";
 import { toHash, type Route } from "./routes";
+import { readStorage, writeStorage } from "@/lib/storage";
 
 const KEY = "pi-sidebar-collapsed";
 
@@ -37,10 +39,10 @@ export function Shell({
   onSignedOut: () => void;
   children: ReactNode;
 }) {
-  const [collapsed, setCollapsed] = useState(() => localStorage.getItem(KEY) === "1");
+  const [collapsed, setCollapsed] = useState(() => readStorage(KEY) === "1");
   const set = (v: boolean) => {
     setCollapsed(v);
-    localStorage.setItem(KEY, v ? "1" : "0");
+    writeStorage(KEY, v ? "1" : "0");
   };
   return (
     <div className="flex h-dvh overflow-hidden bg-canvas text-ink">
@@ -67,7 +69,9 @@ export function Shell({
           </RailButton>
         </aside>
       ) : (
-        <Sidebar data={data} route={route} refresh={refresh} onCollapse={() => set(true)} onSignedOut={onSignedOut} />
+        <Boundary source="sidebar" fallback={(_e, reset) => <SidebarFallback onRetry={reset} />}>
+          <Sidebar data={data} route={route} refresh={refresh} onCollapse={() => set(true)} onSignedOut={onSignedOut} />
+        </Boundary>
       )}
       <main className="relative flex min-w-0 flex-1 flex-col overflow-y-auto">
         <ErrorBoundary resetKey={toHash(route)}>{children}</ErrorBoundary>

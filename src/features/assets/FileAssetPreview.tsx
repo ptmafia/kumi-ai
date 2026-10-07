@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { api, post, workspaceId } from "@/api";
+import { api, apiFetch, post } from "@/api";
+import { LONG_TIMEOUT_MS, isTransientError } from "@/lib/apiClient";
+import { nextPollDelay } from "./previewPoll";
 import { FilePreviewBody, ProjectPreviewPanel, type ProjectPreviewState } from "./FileAsset";
 import { TEXT_PREVIEW_MAX_BYTES, assetKind, type Asset, type AssetKind } from "./model";
 
@@ -8,10 +10,11 @@ import { TEXT_PREVIEW_MAX_BYTES, assetKind, type Asset, type AssetKind } from ".
  * 文件资产的取文件与预览。下载接口 GET /api/assets/:id/file 一律 attachment、要带工作空间头：
  * 预览统一 fetch 成 blob 再生成 blob: 地址，不在本站源下内联打开用户产出的内容。
  */
-export const assetFileUrl = (id: string, sha?: string) => `/api/assets/${encodeURIComponent(id)}/file${sha ? `?sha=${sha}` : ""}`;
+/** 相对 /api 的路径（apiFetch 自己加前缀） */
+export const assetFilePath = (id: string, sha?: string) => `/assets/${encodeURIComponent(id)}/file${sha ? `?sha=${sha}` : ""}`;
 
 export async function fetchAssetBlob(id: string, sha?: string): Promise<Blob> {
-  const r = await fetch(assetFileUrl(id, sha), { headers: { "x-workspace-id": workspaceId } });
+  const r = await apiFetch(assetFilePath(id, sha));
   if (!r.ok) throw new Error(r.status === 404 ? "资产文件不存在" : `读取资产文件失败（HTTP ${r.status}）`);
   return r.blob();
 }
@@ -75,10 +78,13 @@ export function FileAssetPreview({ asset, sha }: { asset: Asset; sha?: string })
 
 /**
  * 项目包的运行预览：启动 / 重启（POST /assets/:id/preview），启动中每 2 秒查一次状态，就绪后每 60 秒查一次
- * （服务端借此给预览沙箱续期，页面开着就不会被回收）。
+ * （服务端借此给预览沙箱续期，页面开着就不会被回收）。查询暂时失败（网络、超时、5xx）不判失败，按退避再查
+ * （previewPoll.ts）；只有服务端明确的 4xx 才显示失败。
  */
 export function useProjectPreview(assetId: string) {
   const [state, setState] = useState<ProjectPreviewState>({ status: "idle" });
+  /** 连续暂时失败的次数；成功一次就清零 */
+  const [failures, setFailures] = useState(0);
   useEffect(() => {
     let alive = true;
     api<ProjectPreviewState>(`/assets/${assetId}/preview`)
@@ -89,20 +95,30 @@ export function useProjectPreview(assetId: string) {
     };
   }, [assetId]);
   useEffect(() => {
-    if (state.status !== "starting" && state.status !== "ready") return;
-    const t = setTimeout(
-      () => {
-        api<ProjectPreviewState>(`/assets/${assetId}/preview`)
-          .then(setState)
-          .catch((e) => setState({ status: "failed", error: (e as Error).message }));
-      },
-      state.status === "starting" ? 2000 : 60_000,
-    );
-    return () => clearTimeout(t);
-  }, [assetId, state]);
+    const delay = nextPollDelay(state.status, failures);
+    if (delay === null) return;
+    let alive = true;
+    const t = setTimeout(() => {
+      api<ProjectPreviewState>(`/assets/${assetId}/preview`)
+        .then((s) => {
+          if (!alive) return;
+          setFailures(0);
+          setState(s);
+        })
+        .catch((e) => {
+          if (!alive) return;
+          if (isTransientError(e)) setFailures((n) => n + 1);
+          else setState({ status: "failed", error: (e as Error).message });
+        });
+    }, delay);
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
+  }, [assetId, state, failures]);
   const start = (restart = false) => {
     setState({ status: "starting", log: ["正在准备沙箱…"] });
-    post<ProjectPreviewState>(`/assets/${assetId}/preview${restart ? "?restart=1" : ""}`)
+    post<ProjectPreviewState>(`/assets/${assetId}/preview${restart ? "?restart=1" : ""}`, {}, { timeoutMs: LONG_TIMEOUT_MS })
       .then(setState)
       .catch((e) => setState({ status: "failed", error: (e as Error).message }));
   };

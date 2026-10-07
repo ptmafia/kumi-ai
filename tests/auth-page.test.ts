@@ -30,6 +30,18 @@ test("初始化：多一个「怎么称呼你」，密码至少 10 个字符", (
   assert.match(html, />创建账户并进入<\/button>/);
 });
 
+test("AuthForm：登录表单可以单独渲染（登录过期时叠在页面上的重新登录对话框用它），只有邮箱、密码与「登录」", async () => {
+  const { AuthForm } = await import("../src/features/auth/AuthPage.tsx");
+  const { REAUTH_TEXT } = await import("../src/app/ReauthDialog.tsx");
+  const html = renderToStaticMarkup(h(AuthForm, { setup: false, onDone() {} }));
+  assert.match(html, /^<form/);
+  assert.match(html, /type="email"/);
+  assert.match(html, /type="password"/);
+  assert.match(html, />登录<\/button>/);
+  assert.doesNotMatch(html, /<main|欢迎回来/);
+  assert.match(REAUTH_TEXT.title, /登录已过期/);
+});
+
 test("authErrorText：表单内错误文案与基线 §7 一致", () => {
   assert.equal(authErrorText(false, "邮箱或密码不正确"), "登录失败：邮箱或密码不正确，请确认邮箱与密码后重试。");
   assert.equal(authErrorText(true, "初始账户已经创建"), "创建账户失败：初始账户已经创建，请检查填写内容后重试。");

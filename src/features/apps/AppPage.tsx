@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AppWindow, CircleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { api, del, patch, post } from "@/api";
+import { LONG_TIMEOUT_MS } from "@/lib/apiClient";
 import type { AppDetail, AppInstallState, AppRef } from "../../../shared/types";
 import { go } from "@/app/useRoute";
 import { AppFrame } from "@/components/AppFrame";
@@ -81,7 +82,7 @@ export function AppPage({ appRef, refresh, isPlatformAdmin = false }: { appRef: 
     if (!detail) return;
     setBusy(true);
     try {
-      await post<AppInstallState>(`/apps/${encodeURIComponent(appRef)}/install`, { agentBindings: bindings });
+      await post<AppInstallState>(`/apps/${encodeURIComponent(appRef)}/install`, { agentBindings: bindings }, { timeoutMs: LONG_TIMEOUT_MS });
       await Promise.all([load(), refresh().catch(() => {})]);
     } catch (e) {
       toast.error(`安装失败：${(e as Error).message}`);

@@ -10,6 +10,7 @@ import { canEdit as canEditRole } from "@/app/permissions";
 import { go } from "@/app/useRoute";
 import { Composer } from "@/features/conversation/Composer";
 import { setOutbox } from "@/features/conversation/outbox";
+import { draftKey, usePersistentDraft } from "@/features/conversation/drafts";
 import { AgentPicker } from "./AgentPicker";
 import { greeting } from "./greeting";
 import { pickAgent, readLastAgent, writeLastAgent } from "./lastAgent";
@@ -23,7 +24,8 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
   const canEdit = canEditRole(data.workspace.role);
   const agents = data.resources.filter((r) => r.kind === "agent") as Resource<AgentConfig>[];
   const [chosen, setChosen] = useState<string | undefined>(() => pickAgent(agents, { routeAgentId: agentId, lastAgentId: readLastAgent(ws) })?.id);
-  const [draft, setDraft] = useState("");
+  // F5：首页的草稿也持久化；建会话成功、跳转前清空
+  const [draft, setDraft] = usePersistentDraft(draftKey(ws, "home"));
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (agentId && agents.some((a) => a.id === agentId)) setChosen(agentId);
@@ -43,6 +45,7 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
       const s = await post<Session>("/sessions", { agentId: agent.id });
       writeLastAgent(ws, agent.id);
       setOutbox(s.id, input);
+      setDraft("");
       go({ name: "chat", sessionId: s.id });
       void refresh().catch(() => {});
     } catch (e) {

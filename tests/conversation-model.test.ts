@@ -6,7 +6,7 @@ import {
   buildMcpNameMap,
   splitForwardedName,
 } from "../src/features/conversation/labels.ts";
-import { argsSummary, buildTurns, lastSettledRun, summarizeSteps, stepArtifactIds } from "../src/features/conversation/model.ts";
+import { INTERRUPTED_TEXT, argsSummary, buildTurns, interruptedText, lastSettledRun, summarizeSteps, stepArtifactIds } from "../src/features/conversation/model.ts";
 import type { ChatMessage } from "../shared/types";
 
 const resources: any[] = [
@@ -350,12 +350,27 @@ test("summarizeSteps：数量、前两项名称、总耗时、失败数", () => 
   assert.equal(summarizeSteps([s("A", undefined)]).durationMs, null);
 });
 
-test("I5 buildTurns：服务重启后标为 interrupted 的运行带着原因 → 刷新后也补一条提示", () => {
+const interruptedOf = (turns: any[]) => turns.at(-1).items.filter((i: any) => i.type === "interrupted");
+
+test("I5 / F8 buildTurns：服务重启后标为 interrupted 的运行带着原因 → 刷新后补一条「被中断」项（可继续），不是错误", () => {
   const messages = [user("q", 1), call("c1", "tool_xyz123456789", {}, 2)];
   const text = "服务在上次运行期间退出；外部动作不会自动重试，请核实执行记录。";
   const turns = buildTurns({ ...empty, messages, lastRun: { status: "interrupted", error: text } });
-  assert.deepEqual(noticesOf(turns).map((i: any) => i.text), [text]);
+  assert.deepEqual(interruptedOf(turns).map((i: any) => i.text), [text]);
+  assert.equal(noticesOf(turns).length, 0);
   assert.equal(errorsOf(turns).length, 0);
+});
+
+test("F8 buildTurns：服务升级中断（错误里有「服务升级」或没有原因）统一写「服务升级中断了这次运行」；实时与 runs 表两路只出一条", () => {
+  const messages = [user("q", 1), reply("做到一半", 2)];
+  const a = buildTurns({ ...empty, messages, lastRun: { status: "interrupted", error: "服务升级，运行已中断" } });
+  assert.deepEqual(interruptedOf(a).map((i: any) => i.text), [INTERRUPTED_TEXT.notice]);
+  assert.equal(INTERRUPTED_TEXT.notice, "服务升级中断了这次运行");
+  const b = buildTurns({ ...empty, messages, interrupted: interruptedText("服务升级"), lastRun: { status: "interrupted", error: "服务升级" } });
+  assert.equal(interruptedOf(b).length, 1);
+  const c = buildTurns({ ...empty, messages, interrupted: interruptedText(null) });
+  assert.deepEqual(interruptedOf(c).map((i: any) => i.text), [INTERRUPTED_TEXT.notice]);
+  assert.equal(buildTurns({ ...empty, messages, running: true, lastRun: { status: "interrupted", error: "x" } }).at(-1)!.items.some((i: any) => i.type === "interrupted"), false, "运行中不补");
 });
 
 test("buildTurns：刷新后子 Agent 的步骤由 subRuns 重建，按 parentToolCallId 挂到 call_agent 步骤下；运行中已有转发子步骤时不重复", () => {

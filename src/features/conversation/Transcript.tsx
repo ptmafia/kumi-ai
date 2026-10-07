@@ -17,7 +17,7 @@ import { ASSET_KIND_LABEL, assetKind, type Asset } from "../assets/model";
 import type { OpenArtifact } from "./ArtifactSplit";
 import type { ApprovalDecision } from "./flows";
 import { AgentByline, AssistantText, Thinking, UserMessage } from "./Messages";
-import { NoticeLine, ReconnectingLine, RunErrorItem } from "./Notices";
+import { InterruptedItem, NoticeLine, ReconnectingLine, RunErrorItem } from "./Notices";
 import { StepGroup } from "./Steps";
 import type { PendingApproval, Turn, TurnItem } from "./types";
 import { MessageBoundary } from "@/components/Boundary";
@@ -52,6 +52,8 @@ export type TranscriptData = {
   onRetry?: () => void;
   /** 事件连接中断后重新连接 */
   onReconnect: () => void;
+  /** 被中断的运行上的「继续」（F8）；undefined：不给按钮（查看者、运行中、发送中） */
+  onContinue?: () => void;
   /** 事件连接正在自动重连（F1）：显示一行安静的"重新连接中…" */
   reconnecting?: boolean;
   /** 已归档的会话不能发起运行，也就不显示分支操作（评审 I1） */
@@ -83,6 +85,7 @@ export function rawTextOf(i: TurnItem): string {
     case "text":
       return i.markdown;
     case "notice":
+    case "interrupted":
       return i.text;
     case "error":
       return i.message;
@@ -114,6 +117,7 @@ type TurnCallbacks = {
   label: (t: Turn) => void;
   downloadFile: (uploadId: string, name: string) => void;
   downloadAsset: (assetId: string, name: string) => void;
+  continueRun: () => void;
 };
 
 type TurnViewProps = {
@@ -134,6 +138,7 @@ type TurnViewProps = {
   canRegenerate: boolean;
   canRetry: boolean;
   canDownloadFile: boolean;
+  canContinue: boolean;
   cb: TurnCallbacks;
 };
 
@@ -239,6 +244,8 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
         );
       case "notice":
         return <NoticeLine key={i.id} tone={i.tone} text={i.text} />;
+      case "interrupted":
+        return <InterruptedItem key={i.id} text={i.text} onContinue={v.isLast && v.canContinue ? cb.continueRun : undefined} />;
       case "error":
         return i.kind === "stream" ? (
           <RunErrorItem key={i.id} message={i.message} retryLabel="重新连接" onRetry={cb.reconnect} />
@@ -303,6 +310,7 @@ export function Transcript(p: TranscriptProps) {
       label: (t) => latest.current.onLabel?.(t),
       downloadFile: (id, name) => latest.current.onDownloadFile?.(id, name),
       downloadAsset: (id, name) => latest.current.onDownloadAsset?.(id, name),
+      continueRun: () => latest.current.onContinue?.(),
     }),
     [],
   );
@@ -330,6 +338,7 @@ export function Transcript(p: TranscriptProps) {
           canRegenerate={!!p.onRegenerate}
           canRetry={!!p.onRetry}
           canDownloadFile={!!p.onDownloadFile}
+          canContinue={!!p.onContinue}
           cb={cb}
         />
       ))}

@@ -16,7 +16,7 @@ import { detectArtifact, type DetectedArtifact } from "@/lib/artifact";
 import { approvalOrigin } from "./ApprovalCard";
 import { composerMode } from "./composerMode";
 import { decideApproval, needsTitleRefresh, openConversation, retryInputFor, sendWithResync, type ApprovalDecision } from "./flows";
-import { buildTurns, lastSettledRun, stabilizeTurns, stepArtifactIds } from "./model";
+import { INTERRUPTED_TEXT, buildTurns, lastSettledRun, stabilizeTurns, stepArtifactIds } from "./model";
 import { takeOutbox } from "./outbox";
 import { sessionTitle } from "./stats";
 import { commandRequest, commandsFor, looksLikeCommand } from "./slash";
@@ -204,6 +204,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
         error: live.error,
         errorKind: live.errorKind,
         pendingUser: live.pendingUser,
+        interrupted: live.interrupted,
         lastRun,
         label,
         subRuns: detail?.subRuns,
@@ -253,6 +254,8 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     !!last?.items.some((i) => i.type === "steps" && i.steps.some((s) => s.status === "running" || s.status === "awaiting"));
   const retryInput = retryInputFor(live.lastInput, lastRun, live.messages);
   const retry = canEdit && retryInput && !live.running && !sending ? () => void doSend(retryInput) : undefined;
+  // F8：被服务升级中断的运行，「继续」= 发一句固定的话，走普通发送
+  const continueRun = canEdit && !live.running && !sending && !session?.archived ? () => void doSend(INTERRUPTED_TEXT.prompt) : undefined;
 
   const decide = (a: PendingApproval, d: ApprovalDecision) =>
     decideApproval({ post, dismiss: dismissApproval, refreshQuietly: quietRefresh, toastError: (m) => toast.error(m) }, a, d);
@@ -302,6 +305,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     onRetry: retry,
     onReconnect: reconnect,
     reconnecting: live.reconnecting,
+    onContinue: continueRun,
     imageSrc,
     onDownloadFile: downloadFile,
     onDownloadAsset: (assetId: string, name: string) => downloadFileAsset(assetId, name),

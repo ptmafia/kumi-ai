@@ -10,6 +10,18 @@ import type { ErrorKind, LiveNotice, LiveTool, PendingApproval, QueuedItem } fro
 
 export type RunEvent = { id: number; type: string; data: any; createdAt: number };
 
+/** 被中断的运行（F8）：服务滚动升级时把在途运行停掉，run_finished / runs 表的 status 是 "interrupted" */
+export const INTERRUPTED_TEXT = {
+  notice: "服务升级中断了这次运行",
+  continue: "继续",
+  prompt: "请继续完成刚才被中断的工作。",
+} as const;
+
+/** 给用户看的中断说明：服务升级（或没给原因）统一一句；其他原因（例如服务异常退出后的启动收尾）照写服务端的说明 */
+export function interruptedText(error: string | null | undefined): string {
+  return !error || error.includes("服务升级") ? INTERRUPTED_TEXT.notice : error;
+}
+
 export type LiveState = {
   runId: string | null;
   running: boolean;
@@ -31,6 +43,8 @@ export type LiveState = {
   queue: QueuedItem[];
   /** 事件连接断了、正在自动重连（F1）：会话页显示一行安静的"重新连接中…"，不是错误 */
   reconnecting: boolean;
+  /** 这次运行被服务升级 / 重启中断了（F8）：显示中断提示与「继续」，不是错误；值是提示文本 */
+  interrupted: string | null;
   /** 这一代订阅是从头回放（reset：打开页面时运行已经在跑）还是本页面刚发起的（sent）；判断一次性副作用是否新鲜用 */
   replay: boolean;
 };
@@ -62,6 +76,7 @@ export const initialLive = (messages: ChatMessage[], runId: string | null): Live
   pendingUser: null,
   queue: [],
   reconnecting: false,
+  interrupted: null,
   replay: !!runId,
 });
 
@@ -84,9 +99,9 @@ export function liveReducer(s: LiveState, a: LiveAction): LiveState {
     }
     case "sending":
       // 上一次的错误与提示要清掉，否则发送期间它们会被 buildTurns 挪到 pending 轮里再显示一次
-      return { ...s, pendingUser: a.input, error: null, errorKind: null, notices: [] };
+      return { ...s, pendingUser: a.input, error: null, errorKind: null, notices: [], interrupted: null };
     case "sent":
-      return { ...s, runId: a.runId, running: true, partial: "", tools: {}, approvals: [], notices: [], queue: [], error: null, errorKind: null, lastInput: a.input, cursor: 0, epoch: s.epoch + 1, reconnecting: false, replay: false };
+      return { ...s, runId: a.runId, running: true, partial: "", tools: {}, approvals: [], notices: [], queue: [], error: null, errorKind: null, lastInput: a.input, cursor: 0, epoch: s.epoch + 1, reconnecting: false, interrupted: null, replay: false };
     case "sendFailed":
       return { ...s, running: false, error: a.message, errorKind: "send", lastInput: a.input };
     case "streamLost":
@@ -165,6 +180,7 @@ function reduceEvent(s: LiveState, e: RunEvent): LiveState {
     case "run_finished": {
       const base = { ...s, running: false, partial: "", approvals: [] as PendingApproval[], pendingUser: null, queue: [] as QueuedItem[], reconnecting: false };
       if (d.status === "cancelled") return addNotice(base, `notice-${e.id}`, "info", d.error || "已停止运行");
+      if (d.status === "interrupted") return { ...base, interrupted: interruptedText(d.error) };
       return { ...base, error: d.error || null, errorKind: d.error ? "run" : null };
     }
     default:

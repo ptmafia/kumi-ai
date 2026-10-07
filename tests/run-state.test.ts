@@ -48,6 +48,16 @@ test("run_finished：失败时记下错误；被停止时是一条提示而不�
   assert.equal(cancelled.notices.at(-1)?.text, "用户停止了运行");
 });
 
+test("F8：run_finished interrupted（服务升级把运行停了）→ 记下中断提示，不是错误，也不能「重试」；下一次发送清掉", () => {
+  const s = run([ev("run_started"), ev("run_finished", { status: "interrupted", error: "服务升级，运行已中断" })]);
+  assert.equal(s.running, false);
+  assert.equal(s.error, null);
+  assert.equal(s.errorKind, null);
+  assert.equal(s.interrupted, "服务升级中断了这次运行");
+  assert.equal(liveReducer(s, { type: "sending", input: "继续" }).interrupted, null);
+  assert.equal(liveReducer(s, { type: "sent", runId: "r2", input: "继续" }).interrupted, null);
+});
+
 test("游标跟随事件 id；重复或更旧的事件不回退游标", () => {
   const s = liveReducer(liveReducer(initialLive([], "r"), { type: "event", event: { id: 10, type: "turn_started", data: {}, createdAt: 0 }, epoch: 0 }), { type: "event", event: { id: 3, type: "turn_started", data: {}, createdAt: 0 }, epoch: 0 });
   assert.equal(s.cursor, 10);

@@ -56,7 +56,9 @@ export type TurnItem =
   | { type: "approvals"; id: string; approvals: PendingApproval[] }
   | { type: "notice"; id: string; tone: "info" | "warn"; text: string }
   /** kind：send 发送失败 · run 运行失败（可用同一段输入重试）· stream 事件连接中断（应"重新连接"，不能重发输入） */
-  | { type: "error"; id: string; message: string; kind?: ErrorKind };
+  | { type: "error"; id: string; message: string; kind?: ErrorKind }
+  /** 运行被服务升级 / 重启中断（F8）：提示 + 「继续」 */
+  | { type: "interrupted"; id: string; text: string };
 
 export type ErrorKind = "send" | "run" | "stream";
 

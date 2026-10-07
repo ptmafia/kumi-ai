@@ -15,7 +15,10 @@ import { stripAttachmentsBlock } from "../../../shared/attachments";
 import type { ChatMessage, SubRun } from "../../../shared/types";
 import type { Labeler } from "./labels";
 import { splitForwardedName } from "./labels";
+import { interruptedText } from "./runState";
 import type { ErrorKind, LiveNotice, LiveTool, PendingApproval, Step, Turn, TurnItem } from "./types";
+
+export { INTERRUPTED_TEXT, interruptedText } from "./runState";
 
 export type BuildInput = {
   messages: ChatMessage[];
@@ -35,6 +38,8 @@ export type BuildInput = {
    * cancelled + error（达到运行时间上限、用户停止）→ 补一条提示。
    */
   lastRun?: { status: string; error?: string | null };
+  /** 本页面实时收到的运行中断（F8，runState 的 interrupted） */
+  interrupted?: string | null;
   /** 子 Agent 的运行（会话详情的 subRuns）：刷新后用它重建 call_agent 步骤下的子步骤（按 parentToolCallId 挂）。 */
   subRuns?: SubRun[];
 };
@@ -346,11 +351,12 @@ export function buildTurns(input: BuildInput): Turn[] {
 
   // I5：运行中、或者已经发出下一条（pending 轮）时，最后一轮不是这次运行的，不补
   const settled = !running && !pendingUser ? lastRun : undefined;
-  // cancelled：超时或用户停止；interrupted：服务重启时把在途运行标成这个状态（server/index.ts）
-  const runNotice = (settled?.status === "cancelled" || settled?.status === "interrupted") && settled.error ? settled.error : null;
+  // cancelled：超时或用户停止 → 提示；interrupted：服务升级 / 重启时把在途运行标成这个状态 → 中断项（F8，可继续）
+  const runNotice = settled?.status === "cancelled" && settled.error ? settled.error : null;
+  const interrupted = input.interrupted ?? (settled?.status === "interrupted" ? interruptedText(settled.error) : null);
   const runError = settled?.status === "failed" && settled.error ? settled.error : null;
 
-  if (approvals.length || partial || notices.length || error || runNotice || runError) {
+  if (approvals.length || partial || notices.length || error || runNotice || runError || interrupted) {
     const t = current();
     if (approvals.length) {
       const lastSteps = t.items.map((i) => i.type).lastIndexOf("steps");
@@ -362,6 +368,7 @@ export function buildTurns(input: BuildInput): Turn[] {
     // 实时 run_finished 已经加过同一条提示（runState 的 cancelled 分支）时不重复
     if (runNotice && !t.items.some((i) => i.type === "notice" && i.text === runNotice))
       t.items.push({ type: "notice", id: "last-run-notice", tone: "info", text: runNotice });
+    if (interrupted) t.items.push({ type: "interrupted", id: "interrupted", text: interrupted });
     if (partial) t.items.push({ type: "text", id: "partial", markdown: partial, streaming: true, createdAt: Date.now() });
     if (error) {
       // fix F7：这一轮已经有一条 message 完全相同的 error 项（多半来自 assistant 消息的

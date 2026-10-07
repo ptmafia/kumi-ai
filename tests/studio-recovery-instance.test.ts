@@ -15,7 +15,8 @@ const { INSTANCE_ID, INSTANCE_STALE_MS, heartbeatOnce, resolveInstanceId, reclai
 import { mkdtempSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-const { settleInterruptedRunsAtStartup } = await import("../server/studio/recovery");
+const { settleInterruptedRunsAtStartup, interruptRuns } = await import("../server/studio/recovery");
+const { harnessRuns, harnessCancelReasons } = await import("../server/studio/concurrency");
 
 const workspaceId = "ws_recovery_instance";
 await seedWorkspace({ workspaceId, userId: "u_rci", name: "Recovery Instance" });
@@ -59,7 +60,9 @@ test("heartbeatOnce 只刷新本实例在途运行的 heartbeatAt", async () => 
   const before = now() - 100_000;
   const mine = await seedRun("hb_mine", { instanceId: INSTANCE_ID, heartbeatAt: before });
   const other = await seedRun("hb_other", { instanceId: "other-instance", heartbeatAt: before });
+  harnessRuns.set(mine.runId, new Promise<void>(() => {}));
   await heartbeatOnce();
+  harnessRuns.delete(mine.runId);
   assert.ok(Number((await findRow("runs", { id: mine.runId })).heartbeatAt) > before);
   assert.equal(Number((await findRow("runs", { id: other.runId })).heartbeatAt), before);
   const all = (await findRows("runs", { instanceId: INSTANCE_ID })) as any[];
@@ -96,4 +99,59 @@ test("终审 I1：启动收尾只释放被收尾运行占着的会话锁，导�
   assert.equal((await findRow("sessions", { id: "s_navlock" })).activeRun, "nav:abc", "导航锁不该被启动收尾清掉");
   assert.equal((await findRow("sessions", { id: alive.sessionId })).activeRun, alive.runId);
   assert.equal((await findRow("sessions", { id: mine.sessionId })).activeRun, null);
+});
+
+test("所有权：心跳只续本进程内存里真在跑的运行；本实例名下但已不在内存的「僵尸」行不续，过期后被回收", async () => {
+  const before = now() - INSTANCE_STALE_MS - 5000;
+  const zombie = await seedRun("zombie", { instanceId: INSTANCE_ID, heartbeatAt: before });
+  await heartbeatOnce();
+  assert.equal(Number((await findRow("runs", { id: zombie.runId })).heartbeatAt), before, "不在内存里的运行不续心跳");
+  await reclaimStaleRuns();
+  assert.equal((await findRow("runs", { id: zombie.runId })).status, "interrupted", "本实例的僵尸运行也会被回收");
+  assert.equal((await findRow("sessions", { id: zombie.sessionId })).activeRun, null, "会话锁释放");
+});
+
+test("所有权：本进程还在跑、但运行行已被别的实例回收（心跳中断期间被判失联）→ 本地立即中止，不再双写会话", async () => {
+  const lost = await seedRun("lost", { instanceId: INSTANCE_ID, heartbeatAt: now() });
+  harnessRuns.set(lost.runId, new Promise<void>(() => {}));
+  await interruptRuns([lost.runId], [lost.sessionId], "别的实例回收");
+  await heartbeatOnce();
+  assert.match(String(harnessCancelReasons.get(lost.runId)), /所有权/);
+  harnessRuns.delete(lost.runId);
+  harnessCancelReasons.delete(lost.runId);
+});
+
+test("所有权：本实例自己的心跳最近失败过（数据库中断 / 事件循环卡顿）时不回收别人——别的实例此刻多半也写不进心跳", async () => {
+  const { _noteHeartbeatFailureForTests, _resetHeartbeatHealthForTests } = await import("../server/studio/instance");
+  const stale = await seedRun("reclaim_after_outage", { instanceId: "peer", heartbeatAt: now() - INSTANCE_STALE_MS - 1000 });
+  _noteHeartbeatFailureForTests();
+  const r = await reclaimStaleRuns();
+  assert.equal(r.reclaimed, 0);
+  assert.equal((await findRow("runs", { id: stale.runId })).status, "running");
+  _resetHeartbeatHealthForTests();
+  await reclaimStaleRuns();
+  assert.equal((await findRow("runs", { id: stale.runId })).status, "interrupted");
+});
+
+test("回收 / 启动收尾把运行落成 interrupted 时补发 run_finished（前端事件流据此结束，而不是一直显示运行中）", async () => {
+  const r = await seedRun("finish_event", { instanceId: "gone", heartbeatAt: now() - INSTANCE_STALE_MS - 1000 });
+  await reclaimStaleRuns();
+  const ev = (await findRows("events", { runId: r.runId })) as any[];
+  const fin = ev.find((e) => e.type === "run_finished");
+  assert.ok(fin, "要有 run_finished");
+  assert.equal(JSON.parse(fin.data).status, "interrupted");
+  await reclaimStaleRuns();
+  assert.equal(((await findRows("events", { runId: r.runId })) as any[]).filter((e) => e.type === "run_finished").length, 1, "不重复补发");
+});
+
+test("运行硬看门狗：超过时间上限 + 宽限仍没落定的运行（工具不理会中止）被强制落成 interrupted、释放会话锁与并发槽位", async () => {
+  const { forceFinishStuckRun } = await import("../server/studio/wiring");
+  const stuck = await seedRun("stuck", { instanceId: INSTANCE_ID, heartbeatAt: now() });
+  harnessRuns.set(stuck.runId, new Promise<void>(() => {}));
+  await forceFinishStuckRun({ workspaceId, userId: "u_rci", role: "owner" }, stuck.runId, stuck.sessionId);
+  assert.equal(harnessRuns.has(stuck.runId), false, "并发槽位释放");
+  const row = await findRow("runs", { id: stuck.runId });
+  assert.equal(row.status, "interrupted");
+  assert.match(String(row.error), /时间上限/);
+  assert.equal((await findRow("sessions", { id: stuck.sessionId })).activeRun, null);
 });

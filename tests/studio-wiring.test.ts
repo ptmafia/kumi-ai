@@ -1251,6 +1251,31 @@ test("零停机发布：排空第二阶段以「服务升级」原因中止的�
   }
 });
 
+test("所有权 fencing：运行已被别的实例回收（interrupted）后，原驱动实例收尾不能把它改回 cancelled / completed，也不重复发 run_finished", async () => {
+  const { interruptRuns } = await import("../server/studio/recovery");
+  const { heartbeatOnce } = await import("../server/studio/instance");
+  const hang = await startHangingChatServer();
+  try {
+    const provider = await makeProvider(hang.base + "/v1");
+    const agent = await makeAgent(provider.id, { timeoutSeconds: 900 });
+    const sessionId = await makeSession(agent.id, "fencing");
+    const r = await runWithHarness(ctx, agent.id, sessionId, "这次请求永远不会有响应");
+    const start = Date.now();
+    while (hang.requests() < 1) {
+      if (Date.now() - start > 5000) throw new Error("等待 fixture 收到请求超时");
+      await new Promise((res) => setTimeout(res, 5));
+    }
+    await interruptRuns([r.runId], [sessionId], "别的实例回收了它");
+    await heartbeatOnce(); // 发现所有权丢失 → 本地中止
+    const row = await waitForRunSettled(r.runId, 5000);
+    assert.equal(row.status, "interrupted");
+    assert.match(String(row.error), /别的实例回收了它/);
+    assert.equal((await eventsOfRun(r.runId, "run_finished")).length, 1, "只有回收方那一条 run_finished");
+  } finally {
+    await hang.close();
+  }
+});
+
 test("问题 3：cancelStudioRun 对已经结束/从未在本进程飞行过的 harness runId 是安全的空操作（幂等，不报错）", async () => {
   const provider = await makeProvider(chatFixtureBase + "/v1");
   const agent = await makeAgent(provider.id);

@@ -458,11 +458,20 @@ export async function interruptRuns(runIds: string[], sessionIds: string[], erro
   let changed = 0;
   await transaction(async () => {
     if (sessionIds.length) await repo(Sessions).update({ id: In(sessionIds) }, { needsResume: true });
-    const r = await repo(Runs).update(
-      { id: In(runIds), status: In(RUNNING_STATUSES) },
-      { status: "interrupted", error, finishedAt: now() },
-    );
-    changed = r.affected ?? 0;
+    // 逐行条件更新：只有真正把它从「运行中」改成 interrupted 的那一方补发 run_finished（多个实例同时回收也不重复）
+    const live = await repo(Runs).find({ where: { id: In(runIds), status: In(RUNNING_STATUSES) }, select: { id: true, workspaceId: true } });
+    for (const x of live) {
+      const r = await repo(Runs).update({ id: x.id, status: In(RUNNING_STATUSES) }, { status: "interrupted", error, finishedAt: now() });
+      if (!r.affected) continue;
+      changed++;
+      await repo(Events).insert({
+        workspaceId: x.workspaceId,
+        runId: x.id,
+        type: "run_finished",
+        data: JSON.stringify({ status: "interrupted", error, inputTokens: 0, outputTokens: 0, toolCalls: 0 }),
+        createdAt: now(),
+      });
+    }
     await repo(Actions).update(
       { runId: In(runIds), status: "awaiting_approval" },
       { status: "expired", reason: NOT_EXECUTED_REASON, updatedAt: now() },

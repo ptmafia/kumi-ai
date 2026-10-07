@@ -25,7 +25,7 @@ import {
   type OperationRequest,
   withTelemetryContext,
 } from "@earendil-works/pi-agent-core";
-import { IsNull, Not } from "typeorm";
+import { In, IsNull, Not } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { Actions, Events, Runs, Sessions } from "../db/entities.ts";
 import {
@@ -60,7 +60,7 @@ import { mergeSkillLists, prepareSandbox, sandboxSettingsFor } from "./sandbox";
 import { builtinNamesFor, builtinSkillsFor } from "./builtin-skills";
 import { attachmentsBlock, saveUploads, syncUploadsToEnv, validateRunFiles, SANDBOX_UPLOADS_DIR, type RunFile, type UploadMeta } from "./uploads";
 import { applyRunCommand, enqueueRunCommand, pollRunCommands, recordHandledCommand, waitForCommandResult } from "./commands";
-import { INSTANCE_ID } from "./instance";
+import { INSTANCE_ID, RUNNING_STATUSES } from "./instance";
 import { compileSubToolsets, mergeTools } from "./toolsets";
 import { openRootSpan } from "./telemetry";
 import { openSessionStore, closeSessionStore } from "./sessions";
@@ -646,6 +646,12 @@ async function driveStudioRun(
     harnessCancelReasons.set(runId, "已达到运行时间上限");
     if (harnessRunLanes.has(runId)) abortRunCascade(runId);
   }, cfg.timeoutSeconds * 1000);
+  // 硬看门狗：中止只是信号——工具不理会中止（外部命令、没接信号的请求）时 drive 会一直等。
+  // 超过上限再宽限 RUN_WATCHDOG_GRACE_MS 还没落定，就强制落定，释放会话锁与并发槽位。
+  const watchdogTimer = setTimeout(() => {
+    if (harnessRuns.has(runId)) void forceFinishStuckRun(ctx, runId, sessionId);
+  }, cfg.timeoutSeconds * 1000 + RUN_WATCHDOG_GRACE_MS);
+  watchdogTimer.unref();
 
   // 限制 A：等收尾的上限。收尾卡住时让这次运行失败并保留 needsResume，而不是
   // 让这个会话之后的每条消息都无限期卡在收尾上。
@@ -997,6 +1003,7 @@ async function driveStudioRun(
       }
     } finally {
       clearTimeout(timeoutTimer);
+      clearTimeout(watchdogTimer);
       if (stopCommandPoll) await stopCommandPoll().catch(() => undefined);
       if (unsubscribe) unsubscribe();
       // 前置项 4：MCP 连接必须由调用方在 try/finally 里关闭——AgentHarness 没有
@@ -1134,8 +1141,9 @@ async function driveStudioRun(
       finalError = redactSecrets(finalError);
 
       await transaction(async () => {
-        await repo(Runs).update(
-          { id: runId },
+        // 条件收尾（fencing）：行已经被别的实例回收成终态时（本实例失联期间），不能再改回来、也不重复发 run_finished
+        const finalized = await repo(Runs).update(
+          { id: runId, status: In(RUNNING_STATUSES) },
           {
             status: finalStatus,
             inputTokens,
@@ -1148,6 +1156,7 @@ async function driveStudioRun(
           },
         );
         await releaseSession();
+        if (!finalized.affected) return;
         await repo(Events).insert({
           workspaceId: ctx.workspaceId,
           runId,
@@ -1189,6 +1198,30 @@ async function driveStudioRun(
       console.warn("[wiring] nextRun 接力发起失败：" + (e instanceof Error ? e.message : String(e))),
     );
   }
+}
+
+/** 运行超过时间上限后再等多久仍未落定就强制收尾 */
+const RUN_WATCHDOG_GRACE_MS = Math.max(1000, Number(process.env.RUN_WATCHDOG_GRACE_MS) || 60_000);
+
+/**
+ * 强制收尾一个卡死的运行（硬看门狗）：落 interrupted、释放会话锁、补发 run_finished（interruptRuns），
+ * 关掉这个会话的 harness（下一次运行重建，不复用卡住的实例），并从在途表里摘掉释放并发槽位。
+ * 卡住的驱动之后若终于返回，条件收尾不会再改这一行。
+ */
+export async function forceFinishStuckRun(ctx: Context, runId: string, sessionId: string): Promise<void> {
+  console.warn(`[wiring] 运行 ${runId} 超过时间上限后仍未停止，强制结束`);
+  harnessCancelReasons.set(runId, "已达到运行时间上限");
+  abortRunCascade(runId);
+  try {
+    const { interruptRuns } = await import("./recovery");
+    await interruptRuns([runId], [sessionId], "运行超过时间上限后仍未停止（可能有工具没有响应中止），已强制结束；外部动作是否生效请核实执行记录。");
+  } catch (e) {
+    console.warn("[wiring] 强制结束运行写库失败：" + (e instanceof Error ? e.message : String(e)));
+  }
+  await closeSessionHarness(ctx.workspaceId, sessionId).catch(() => undefined);
+  harnessRuns.delete(runId);
+  harnessRunLanes.delete(runId);
+  cascadeLanes.delete(runId);
 }
 
 /** 被中止的运行落成什么状态：停机排空以「服务升级」原因中止的是 interrupted（前端提供「继续」），其余是 cancelled。 */

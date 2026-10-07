@@ -139,6 +139,7 @@ export async function createWorkspace(
     });
     await addResource(ctx, "agent", tr("落地页诊断助手"), {
       ...defaultAgent,
+      prompt: tr(defaultAgent.prompt),
       description: tr("分析转化漏斗与流量质量，给出有依据、可验证的优化建议。"),
       skillIds: [skill.id],
       toolIds: [metrics.id, calculator.id],

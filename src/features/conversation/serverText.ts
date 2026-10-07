@@ -9,6 +9,7 @@ import { msg } from "../../../shared/i18n/index.ts";
 /** 整句固定的文案 */
 const EXACT = new Set<string>([
   msg("运行已停止"),
+  msg("服务在上次运行期间退出；外部动作不会自动重试，请核实执行记录。"),
   msg("用户停止了运行"),
   msg("已达到运行时间上限"),
   msg("已达到最大轮数"),

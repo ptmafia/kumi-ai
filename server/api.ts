@@ -1,4 +1,4 @@
-import { msg, translate } from "../shared/i18n/index.ts";
+import { msg, NEW_SESSION_NAME, NEW_SESSION_NAMES, translate } from "../shared/i18n/index.ts";
 import { requestLocale } from "./locale.ts";
 import { timingSafeEqual } from "node:crypto";
 import { deleteSessionUploads, readUpload } from "./studio/uploads";
@@ -340,7 +340,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         limitLogin(req);
         const me = await getUser(req);
         const body = me ? {} : ((await json(req, 10000)) as { name?: string; password?: string });
-        const r = await acceptInvite(parts[1], me ? { userId: me.id } : { name: body?.name, password: body?.password });
+        const r = await acceptInvite(parts[1], me ? { userId: me.id } : { name: body?.name, password: body?.password, locale: requestLocale(req) });
         if (r.created) await setLogin(res, r.userId);
         return send(res, { workspaceId: r.workspaceId });
       }
@@ -793,7 +793,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         requireAgentScope(ctx, b.agentId);
         return send(
           res,
-          wireSession(await createSession(ctx, b.agentId, b.name || "新会话")),
+          wireSession(await createSession(ctx, b.agentId, b.name || translate(requestLocale(req), NEW_SESSION_NAME))),
           201,
         );
       }
@@ -952,10 +952,10 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const runId = await dispatchRun(ctx, s.agentId, s.id, request);
         // 临时标题在运行**成功发起后**再写：预检 404/400 时不能把"新会话"改成 "/不存在的模板"（评审 M2）
         let provisional: string | null = null;
-        if (s.name === "新会话") {
+        if (NEW_SESSION_NAMES.includes(s.name)) {
           provisional = summary.slice(0, 32);
           const took = await repo(Sessions).update(
-            { id: s.id, workspaceId: ctx.workspaceId, name: "新会话" },
+            { id: s.id, workspaceId: ctx.workspaceId, name: s.name },
             { name: provisional },
           );
           if (took.affected) await repo(Assets).update({ id: s.id, workspaceId: ctx.workspaceId }, { name: provisional });

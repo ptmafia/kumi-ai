@@ -67,3 +67,14 @@ export const hasTranslation = (locale: Exclude<Locale, "zh">, source: string) =>
 
 /** 标记「这是要翻译的文案」但先不翻译（标签表、常量里用；渲染时再 t(x)）。静态检查据此收集键 */
 export const msg = <S extends string>(s: S): S => s;
+
+/** 一段文字是哪种语言（有假名是日文，有汉字是中文，其余英文）：给模型的提示、演示回复、标题长度跟着用户这句话走 */
+export function detectTextLocale(text: string): Locale {
+  if (/[\u3040-\u30ff]/.test(text)) return "ja";
+  if (/[\u4e00-\u9fff]/.test(text)) return "zh";
+  return /[a-z]/i.test(text) ? "en" : "zh";
+}
+
+/** 新建会话时的默认名字（按请求语言）；三种语言的都算「还没起名」，第一次运行时会被临时标题替换 */
+export const NEW_SESSION_NAME = msg("新会话");
+export const NEW_SESSION_NAMES: string[] = [NEW_SESSION_NAME, translate("en", NEW_SESSION_NAME), translate("ja", NEW_SESSION_NAME)];

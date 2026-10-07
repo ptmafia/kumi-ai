@@ -1,15 +1,14 @@
+import { detectTextLocale, type Locale } from "../shared/i18n/index.ts";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { randomUUID } from "node:crypto";
 
-type Lang = "zh" | "en" | "ja";
+type Lang = Locale;
 function langOf(message: unknown): Lang {
   const c = (message as { content?: unknown } | undefined)?.content;
   const text = typeof c === "string" ? c : Array.isArray(c) ? c.map((b: any) => (b?.type === "text" ? String(b.text ?? "") : "")).join(" ") : "";
-  if (/[\u3040-\u30ff]/.test(text)) return "ja";
-  if (/[\u4e00-\u9fff]/.test(text)) return "zh";
-  return /[a-z]/i.test(text) ? "en" : "zh";
+  return detectTextLocale(text);
 }
 
 // i18n-ignore：以下是演示模式里「模型」的回复与工具参数，按用户消息的语言各写一份，不走界面字典

@@ -35,7 +35,7 @@ const LIST_KEYS = new Set<DraftKey>(["skillIds", "toolIds", "mcpIds", "subAgentI
 
 function display(key: DraftKey, d: AgentDraft, resources: Resource[], label: Labeler): string {
   const v = d[key];
-  if (BOOLEAN_KEYS.has(key)) return v ? t("已开启") : t("已关闭");
+  if (BOOLEAN_KEYS.has(key)) return v ? t("toggle::开启") : t("toggle::关闭");
   if (LIST_KEYS.has(key)) {
     const ids = v as string[];
     return ids.length ? joinList(ids.map((id) => resources.find((r) => r.id === id)?.name ?? LIST_TEXT[key as IdListKey].deleted)) : t("（无）");

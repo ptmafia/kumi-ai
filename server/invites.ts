@@ -95,7 +95,7 @@ export async function inviteInfo(token: string) {
  */
 export async function acceptInvite(
   token: string,
-  input: { userId?: string; name?: string; password?: string },
+  input: { userId?: string; name?: string; password?: string; locale?: string },
 ): Promise<{ userId: string; workspaceId: string; created: boolean }> {
   const row = await usable(token);
   let userId: string;
@@ -121,7 +121,7 @@ export async function acceptInvite(
   await transaction(async () => {
     if (created) {
       try {
-        await repo(Users).insert({ id: userId, email: row.email, name, password, createdAt: now() });
+        await repo(Users).insert({ id: userId, email: row.email, name, password, createdAt: now(), locale: input.locale ?? null });
       } catch (e) {
         if (isUniqueViolation(e)) fail(409, "{email} 已有账号，请先登录该账号再接受邀请", { email: row.email });
         throw e;

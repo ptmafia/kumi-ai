@@ -120,7 +120,7 @@ export function SkillDrawer({ skill, usedBy, open, onClose }: { skill: Resource<
             <dd className="m-0">{usedBy.length ? joinList(usedBy) : t("未使用")}</dd>
             <dt className="text-ink-3">{t("导入时间")}</dt>
             <dd className="m-0">{formatTime(skill.createdAt)}</dd>
-            <dt className="text-ink-3">{t("摘要")}</dt>
+            <dt className="text-ink-3">{t("digest::摘要")}</dt>
             <dd className="m-0 font-mono text-caption break-all text-ink-3">{skill.data.digest}</dd>
           </dl>
         </TabsContent>

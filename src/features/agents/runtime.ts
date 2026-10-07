@@ -32,7 +32,7 @@ export function reasoningHint(providerId: string, resources: Resource[]): string
 }
 
 export const REASONING_OPTIONS: { value: AgentConfig["reasoningLevel"]; label: string }[] = [
-  { value: "off", label: t("不启用") },
+  { value: "off", label: t("toggle::关闭") },
   { value: "minimal", label: t("最少") },
   { value: "low", label: t("低") },
   { value: "medium", label: t("中") },

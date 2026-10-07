@@ -18,7 +18,7 @@ export function LocaleSwitcher({ className }: { className?: string }) {
           type="button"
           lang={l}
           aria-pressed={l === current}
-          onClick={() => l !== current && applyLocale(l)}
+          onClick={() => l !== current && applyLocale(l, { explicit: true })}
           className={cn(
             "rounded-sm px-1.5 py-0.5 outline-none transition-colors hover:bg-hover hover:text-ink focus-visible:shadow-focus",
             l === current && "font-medium text-ink",

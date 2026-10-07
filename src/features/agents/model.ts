@@ -191,7 +191,8 @@ export function draftFromConfig(name: string, data?: Partial<AgentConfig> | null
   };
 }
 export const draftFromResource = (r: Pick<Resource<AgentConfig>, "name" | "data">): AgentDraft => draftFromConfig(r.name, r.data);
-export const newAgentDraft = (): AgentDraft => draftFromConfig("", defaultAgent);
+// 默认系统提示词按界面语言（英文、日文界面不预填中文提示词）
+export const newAgentDraft = (): AgentDraft => draftFromConfig("", { ...defaultAgent, prompt: t(defaultAgent.prompt) });
 
 const DECIMAL = /^(?:\d+(?:\.\d*)?|\.\d+)$/;
 /** 与服务端 agentSchema.promptTemplates[].name 同一条正则。 */

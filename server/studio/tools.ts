@@ -42,6 +42,7 @@ import {
   authorize,
   ownSession,
   fail,
+  ApiError,
   decrypt,
   resourceSecret,
   transaction,
@@ -87,7 +88,9 @@ import {
   harnessCancelReasons,
 } from "./concurrency";
 import { registerRun, runContext, runOf } from "./run-context";
-import type { AgentConfig, Resource, SkillConfig } from "../../shared/types";
+import { integrationToolName, type AgentConfig, type IntegrationConfig, type Resource, type SkillConfig } from "../../shared/types";
+import { msg } from "../../shared/i18n/index.ts";
+import { callIntegration } from "../integrations/engine";
 
 /**
  * MCP 服务器资源的数据形状。目前 shared/types.ts 还没有为 "mcp" 这个 Kind 定义具体
@@ -387,6 +390,21 @@ const IDEMPOTENT_BUILTINS = new Set([
   "forget_memory",
 ]);
 const NON_IDEMPOTENT_BUILTINS = new Set(["create_artifact", "run_skill_script", "call_agent"]);
+
+/**
+ * 集成动作的工具名：先用 int_<id 后 8 位>_<动作>；同一个工具集里已经有了（两个集成的 id 后 8 位碰巧相同）就用更长的
+ * id 后缀，最后再加序号。最长 4 + 16 + 1 + 40 + 2 = 63 个字符，仍在模型工具名 64 字符的上限内。
+ */
+export function uniqueIntegrationToolName(taken: Set<string>, integrationId: string, action: string): string {
+  for (const n of [8, 12, 16]) {
+    const name = integrationToolName(integrationId, action, n);
+    if (!taken.has(name)) return name;
+  }
+  for (let i = 2; ; i++) {
+    const name = `${integrationToolName(integrationId, action, 16)}_${i}`;
+    if (!taken.has(name)) return name;
+  }
+}
 
 function markIdempotent(tc: StudioToolContext, toolName: string, value: boolean) {
   (tc.idempotent ??= new Map()).set(toolName, value);
@@ -1223,6 +1241,81 @@ export async function compileTools(
         }
       },
     });
+  }
+
+  // 系统集成（kind:"integration"，cfg.integrationIds 绑定；docs/superpowers/plans/2026-10-07-integrations.md Task 4）：
+  // 每个 status=ready 的集成、每个动作一个工具，名字 int_<集成 id 后 8 位>_<动作名>（integrationToolName）。
+  // 草稿集成可以绑定，但运行时不提供它的动作；绑定失效（被删、查不到）跳过，不让整次运行失败。
+  // 权限检查与自定义工具同一模式：调用时重读集成与 Agent（仍绑定、仍是 ready、动作还在），并比对集成的 updatedAt
+  // 没变（编辑过定义就要求重新发起任务；凭据写入 / token 刷新不改 updatedAt，见 server/integrations/credentials.ts）。
+  // 凭据按运行的用户取（toolContext.ctx.userId）：credentialScope=user 时每个人只用自己的，没连接就把可读的说明
+  // 作为工具错误还给模型，让它请用户去连接，运行本身照常继续。
+  const takenNames = new Set(tools.map((t) => t.name));
+  for (const iid of memoryCfg.integrationIds || []) {
+    let r: Resource<IntegrationConfig>;
+    try {
+      r = (await resource(tc.ctx, iid, "integration")) as Resource<IntegrationConfig>;
+    } catch (e) {
+      console.warn(`[tools] 系统集成 ${iid} 不可用，本次运行跳过：` + (e instanceof Error ? e.message : String(e)));
+      continue;
+    }
+    if (r.data.status !== "ready") continue;
+    for (const action of r.data.actions || []) {
+      const name = uniqueIntegrationToolName(takenNames, iid, action.name);
+      takenNames.add(name);
+      const label = `${r.name} · ${action.title || action.name}`;
+      tc.labels.set(name, label);
+      // 需不需要确认按集成最新的定义实时判定（与自定义工具的 approval 同一模式）；读不到或动作没了一律要确认
+      tc.approvalPolicy.set(name, async () => {
+        try {
+          const latest = (await resource(tc.ctx, iid, "integration")) as Resource<IntegrationConfig>;
+          const a = latest.data.actions?.find((x) => x.name === action.name);
+          return a ? (a.approval ?? a.effect === "write") : true;
+        } catch {
+          return true;
+        }
+      });
+      // 只把 GET 当作幂等（远端是否真的幂等无从核实，与 HTTP 自定义工具一致）
+      markIdempotent(tc, name, action.method === "GET");
+      tools.push({
+        name,
+        label,
+        description: [action.description || action.title || action.name, `[Integration: ${r.name}] ${r.data.description || ""}`.trim()].join("\n\n"),
+        parameters: Type.Unsafe(action.input),
+        executionMode: "sequential",
+        async execute(_toolCallId, params, _onUpdate, toolContext: StudioToolContext, _invocation, context) {
+          await check(toolContext, context);
+          const latest = (await resource(toolContext.ctx, iid, "integration")) as Resource<IntegrationConfig>;
+          const agentCfg = (await resource(toolContext.ctx, toolContext.agentId, "agent")).data as AgentConfig;
+          if (!(agentCfg.integrationIds || []).includes(iid) || latest.data.status !== "ready" || !latest.data.actions?.some((a) => a.name === action.name))
+            fail(403, "系统集成「{name}」的权限已撤销", { name: r.name });
+          if (latest.updatedAt !== r.updatedAt) fail(403, "系统集成「{name}」的配置已变更，请重新发起任务", { name: r.name });
+
+          let out: Awaited<ReturnType<typeof callIntegration>>;
+          try {
+            out = await callIntegration(toolContext.ctx, latest, action.name, params && typeof params === "object" ? (params as Record<string, unknown>) : {}, {
+              signal: context.abortSignal,
+            });
+          } catch (e) {
+            // 没连接 / 授权失效：换成告诉模型下一步怎么做的说明（code 不变，仍是 integration_not_connected）
+            if (e instanceof ApiError && e.code === "integration_not_connected") {
+              if (e.source === "「{name}」的授权已失效，请重新连接")
+                fail(409, "「{name}」的授权已失效：请让用户到 连接与能力 → 系统集成 里重新连接「{name}」，然后再试", { name: latest.name }, { code: e.code });
+              fail(409, "还没有连接「{name}」：请让用户到 连接与能力 → 系统集成 里连接「{name}」，然后再试", { name: latest.name }, { code: e.code });
+            }
+            throw e;
+          }
+          // 平台返回非 2xx：与 HTTP 自定义工具一样作为工具错误交给模型，带状态与平台的错误（引擎已截断、脱敏）
+          if (!out.ok) {
+            const detail = typeof out.data === "string" ? out.data : JSON.stringify(out.data ?? null);
+            fail(502, "「{name}」返回了 HTTP {status}：{detail}", { name: latest.name, status: out.status, detail: detail + (out.truncated ? " …" : "") });
+          }
+          if (out.truncated)
+            return textResult({ truncated: true, note: msg("响应超过 256 KB，只保留了前面的部分（可能不是完整的 JSON）"), content: out.data });
+          return textResult(out.data ?? { status: out.status });
+        },
+      });
+    }
   }
 
   // Task 9：call_agent——业务逻辑照搬 runtime.ts:972-1023，只是把 createRun/awaitRun

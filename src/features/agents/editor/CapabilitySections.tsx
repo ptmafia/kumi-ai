@@ -12,7 +12,7 @@ import { go } from "@/app/useRoute";
 import { useToolLabeler } from "@/features/conversation/useToolLabeler";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import { MCP_UNAVAILABLE_HINT, danglingText, limitReason, mcpState, mcpToolsText, toggleId, toolTags } from "../capabilities";
+import { INTEGRATION_DRAFT_HINT, MCP_UNAVAILABLE_HINT, danglingText, integrationTags, limitReason, mcpState, mcpToolsText, toggleId, toolTags } from "../capabilities";
 import { FIELD_LABEL, LIMITS, danglingRefs, hiddenRefsOf, type IdListKey } from "../model";
 import { fieldDomId } from "../sections";
 import { Section } from "./FormField";
@@ -104,7 +104,7 @@ function ChoiceGroup({
 
 const countOf = (list: { key: IdListKey }[], key: IdListKey) => list.filter((x) => x.key === key).length;
 
-/** 能力（spec §9.2）：Skills、工具、MCP 三组，上限 30 / 30 / 10。 */
+/** 能力（spec §9.2）：Skills、工具、MCP、系统集成四组，上限 30 / 30 / 10 / 10。 */
 export function CapabilitySection({ form, readOnly, data }: SectionProps) {
   const dangling = danglingRefs(form.draft, data.resources);
   const hidden = hiddenRefsOf(form.draft, data.resources);
@@ -198,6 +198,35 @@ export function CapabilitySection({ form, readOnly, data }: SectionProps) {
             // 没有描述时显示服务地址：URL 用等宽（spec §4.2）
             description: m.data?.description || <span className="font-mono">{m.data?.url}</span>,
             hint: (checked) => (checked && st.unavailable ? <span className="mt-1 block text-caption text-warn-fg">{MCP_UNAVAILABLE_HINT}</span> : null),
+          };
+        })}
+      />
+      <ChoiceGroup
+        form={form}
+        readOnly={readOnly}
+        field="integrationIds"
+        title={FIELD_LABEL.integrationIds}
+        manage={{ name: "connections", tab: "integrations" }}
+        dangling={countOf(dangling, "integrationIds")}
+        hidden={countOf(hidden, "integrationIds")}
+        empty={t("还没有系统集成。可以在「连接与能力 → 系统集成」里让 AI 帮你新建。")}
+        items={of("integration").map((i) => {
+          const tag = integrationTags(i);
+          return {
+            id: i.id,
+            title: i.name,
+            tags: (
+              <>
+                <StatusPill tone={tag.draft ? "neutral" : "ok"}>{tag.statusLabel}</StatusPill>
+                <StatusPill tone="neutral" icon={null}>
+                  {tag.authLabel}
+                </StatusPill>
+                <span className="text-caption font-normal text-ink-3 tabular-nums">{tag.actionsText}</span>
+              </>
+            ),
+            description: i.data?.description,
+            // 草稿也能绑定（先绑好、改成可用后就生效），但要说清楚现在运行时没有它的工具
+            hint: () => (tag.draft ? <span className="mt-1 block text-caption text-warn-fg">{INTEGRATION_DRAFT_HINT}</span> : null),
           };
         })}
       />

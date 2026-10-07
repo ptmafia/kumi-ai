@@ -11,7 +11,7 @@ export function agentModelLabel(agent: Resource<AgentConfig>, resources: Resourc
 
 export function agentCapabilities(agent: Resource<AgentConfig>) {
   const d = (agent.data ?? {}) as Partial<AgentConfig>;
-  return { skills: d.skillIds?.length ?? 0, tools: d.toolIds?.length ?? 0, mcps: d.mcpIds?.length ?? 0 };
+  return { skills: d.skillIds?.length ?? 0, tools: d.toolIds?.length ?? 0, mcps: d.mcpIds?.length ?? 0, integrations: d.integrationIds?.length ?? 0 };
 }
 
 export const isDemoAgent = (agent: Resource<AgentConfig>) => agent.data?.providerId === "demo";

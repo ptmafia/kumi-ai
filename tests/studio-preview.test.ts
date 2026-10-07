@@ -32,7 +32,7 @@ await seedWorkspace({ workspaceId, userId: "u_pv", name: "Preview" });
 const ctx: Context = { workspaceId, userId: "u_pv", role: "owner" };
 const cc = BACKGROUND_CONTEXT;
 const agent = await addResource(ctx, "agent", "前端 Agent", {
-  description: "", prompt: "p", color: "blue", providerId: "demo", model: "", skillIds: [], toolIds: [], mcpIds: [],
+  description: "", prompt: "p", color: "blue", providerId: "demo", model: "", skillIds: [], toolIds: [], mcpIds: [], integrationIds: [],
   memoryEnabled: false, memoryWrite: false, artifactEnabled: true, sandboxTools: true, maxTurns: 12, maxTokens: 4096,
   timeoutSeconds: 180, approvalTimeoutSeconds: 300, autoApprove: [], subAgentIds: [], reasoningLevel: "off",
   temperature: 0.3, starters: [], promptTemplates: [], status: "ready",

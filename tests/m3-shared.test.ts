@@ -68,6 +68,8 @@ test("agentsUsing：按 skillIds / toolIds / mcpIds / providerId 找引用；子
   assert.deepEqual(agentsUsing({ id: "s1", kind: "skill" }, all).map((a) => a.name), ["甲"]);
   assert.deepEqual(agentsUsing({ id: "p1", kind: "provider" }, all).map((a) => a.name), ["甲"]);
   assert.deepEqual(agentsUsing({ id: "a2", kind: "agent" }, all), []);
+  const withInt = [...all, res("a4", "agent", { integrationIds: ["i1"] }, "丙")];
+  assert.deepEqual(agentsUsing({ id: "i1", kind: "integration" }, withInt).map((a) => a.name), ["丙"]);
   assert.deepEqual(agentsUsing({ id: "x", kind: "memory" }, all), []);
 });
 

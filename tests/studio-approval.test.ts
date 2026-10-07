@@ -96,7 +96,7 @@ async function makeAgent(overrides: Partial<AgentConfig> = {}) {
     model: "",
     skillIds: [],
     toolIds: [],
-    mcpIds: [],
+    mcpIds: [], integrationIds: [],
     memoryEnabled: false,
     memoryWrite: false,
     artifactEnabled: true,

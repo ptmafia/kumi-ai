@@ -93,7 +93,7 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
               <AgentPicker agents={agents} value={agent} resources={data.resources} onChange={choose} />
               {agent && caps && (
                 <span className="min-w-0 truncate text-caption text-ink-3">
-                  {agentModelLabel(agent, data.resources)} · {t("可用 {skills} 个技能、{tools} 个工具", { skills: caps.skills, tools: caps.tools + caps.mcps })}
+                  {agentModelLabel(agent, data.resources)} · {t("可用 {skills} 个技能、{tools} 个工具", { skills: caps.skills, tools: caps.tools + caps.mcps + caps.integrations })}
                 </span>
               )}
             </>

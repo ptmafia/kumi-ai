@@ -3,11 +3,12 @@ import { locale, t } from "@/lib/i18n";
 
 /**
  * 哪些 Agent 用到了这个资源（spec §10.2、§12.2 的"N 个 Agent 使用"）。规则与服务端删除时的引用检查一致
- * （server/api.ts 的 DELETE /resources/:id：providerId、skillIds、toolIds、mcpIds），不看 subAgentIds（基线 §8 第 1 条）。
+ * （server/assets/api.ts 的 assertUnreferenced：providerId、skillIds、toolIds、mcpIds、integrationIds），不看 subAgentIds（基线 §8 第 1 条）。
  * 数据来自 bootstrap，可能过期；删除时服务端还会再查一次。
  */
 export function agentsUsing(target: Pick<Resource, "id" | "kind">, resources: Resource[]): Resource[] {
-  const key = target.kind === "skill" ? "skillIds" : target.kind === "tool" ? "toolIds" : target.kind === "mcp" ? "mcpIds" : null;
+  const key =
+    target.kind === "skill" ? "skillIds" : target.kind === "tool" ? "toolIds" : target.kind === "mcp" ? "mcpIds" : target.kind === "integration" ? "integrationIds" : null;
   return resources.filter((r) => {
     if (r.kind !== "agent") return false;
     if (target.kind === "provider") return r.data?.providerId === target.id;

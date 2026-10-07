@@ -33,16 +33,18 @@ export const LIMITS = {
   skillIds: 30,
   toolIds: 30,
   mcpIds: 10,
+  integrationIds: 10,
   subAgentIds: 5,
 } as const;
 
 export type AgentDraft = { name: string } & Omit<AgentConfig, NumberField> & Record<NumberField, string>;
 export type DraftKey = keyof AgentDraft;
-export type IdListKey = "skillIds" | "toolIds" | "mcpIds" | "subAgentIds";
-const ID_LISTS: readonly { key: IdListKey; kind: "skill" | "tool" | "mcp" | "agent" }[] = [
+export type IdListKey = "skillIds" | "toolIds" | "mcpIds" | "integrationIds" | "subAgentIds";
+const ID_LISTS: readonly { key: IdListKey; kind: "skill" | "tool" | "mcp" | "integration" | "agent" }[] = [
   { key: "skillIds", kind: "skill" },
   { key: "toolIds", kind: "tool" },
   { key: "mcpIds", kind: "mcp" },
+  { key: "integrationIds", kind: "integration" },
   { key: "subAgentIds", kind: "agent" },
 ];
 
@@ -57,6 +59,7 @@ export const DRAFT_KEYS = [
   "skillIds",
   "toolIds",
   "mcpIds",
+  "integrationIds",
   "subAgentIds",
   "autoApprove",
   "memoryEnabled",
@@ -64,6 +67,7 @@ export const DRAFT_KEYS = [
   "artifactEnabled",
   "sandboxTools",
   "skillCreator",
+  "integrationCreator",
   "soloMode",
   "providerId",
   "model",
@@ -77,7 +81,7 @@ export const DRAFT_KEYS = [
 ] as const satisfies readonly DraftKey[];
 
 /** 按集合比较与合并的字段：取消再勾选同一项不算改动（裁定 M2-8），合并时两边各自的增删都保留（裁定 M2-2）。 */
-export const SET_KEYS: ReadonlySet<DraftKey> = new Set<DraftKey>(["skillIds", "toolIds", "mcpIds", "subAgentIds", "autoApprove"]);
+export const SET_KEYS: ReadonlySet<DraftKey> = new Set<DraftKey>(["skillIds", "toolIds", "mcpIds", "integrationIds", "subAgentIds", "autoApprove"]);
 
 /**
  * 字段名的唯一来源：表单标签、冲突确认框、版本差异都从这里取。
@@ -93,6 +97,7 @@ export const FIELD_LABEL: Record<DraftKey, string> = {
   skillIds: t("Skills"),
   toolIds: t("工具"),
   mcpIds: "MCP",
+  integrationIds: t("系统集成"),
   subAgentIds: t("子 Agent"),
   autoApprove: t("免审批白名单"),
   memoryEnabled: t("使用长期记忆"),
@@ -100,6 +105,7 @@ export const FIELD_LABEL: Record<DraftKey, string> = {
   artifactEnabled: t("允许产出资产"),
   sandboxTools: t("沙箱工具"),
   skillCreator: t("允许创建技能"),
+  integrationCreator: t("允许创建系统集成"),
   soloMode: t("Solo 模式"),
   providerId: t("模型连接"),
   model: t("模型名称覆盖"),
@@ -154,6 +160,7 @@ export function normalizeAgent(data?: Partial<AgentConfig> | null): AgentConfig 
     skillIds: strings(d.skillIds),
     toolIds: strings(d.toolIds),
     mcpIds: strings(d.mcpIds),
+    integrationIds: strings(d.integrationIds),
     memoryEnabled: d.memoryEnabled !== false,
     memoryWrite: d.memoryWrite === true,
     // 基线 §0：这个字段上线前存的 Agent 没有它，视为开启
@@ -161,6 +168,7 @@ export function normalizeAgent(data?: Partial<AgentConfig> | null): AgentConfig 
     // Phase 9：默认关，老数据没有这个键
     sandboxTools: d.sandboxTools === true,
     skillCreator: d.skillCreator === true,
+    integrationCreator: d.integrationCreator === true,
     soloMode: d.soloMode === true,
     maxTurns: num(d.maxTurns, 12),
     maxTokens: num(d.maxTokens, 4096),
@@ -262,6 +270,12 @@ export const LIST_TEXT: Record<IdListKey, { limit: (n: number) => string; delete
     dangling: (n) => (n === 1 ? t("配置里还有 1 个已删除的 MCP 服务，保存时会自动移除。") : t("配置里还有 {n} 个已删除的 MCP 服务，保存时会自动移除。", { n })),
     count: (n) => (n === 1 ? t("1 个 MCP 服务") : t("{n} 个 MCP 服务", { n })),
   },
+  integrationIds: {
+    limit: (n) => t("最多选 {n} 个系统集成", { n }),
+    deleted: t("已删除的系统集成"),
+    dangling: (n) => (n === 1 ? t("配置里还有 1 个已删除的系统集成，保存时会自动移除。") : t("配置里还有 {n} 个已删除的系统集成，保存时会自动移除。", { n })),
+    count: (n) => (n === 1 ? t("1 个系统集成") : t("{n} 个系统集成", { n })),
+  },
   subAgentIds: {
     limit: (n) => t("最多选 {n} 个子 Agent", { n }),
     deleted: t("已删除的子 Agent"),
@@ -307,7 +321,7 @@ export function validateAgent(d: AgentDraft, opts: { resources?: Resource[] } = 
   return e;
 }
 
-const ERROR_ORDER = ["name", "description", "starters", "promptTemplates", "prompt", "skillIds", "toolIds", "mcpIds", "subAgentIds", "providerId", "model", ...NUMBER_KEYS];
+const ERROR_ORDER = ["name", "description", "starters", "promptTemplates", "prompt", "skillIds", "toolIds", "mcpIds", "integrationIds", "subAgentIds", "providerId", "model", ...NUMBER_KEYS];
 
 /** 点「保存」时要滚动到的字段：按页面上的顺序取第一个出错的。 */
 export function firstErrorField(errors: AgentErrors): string | null {

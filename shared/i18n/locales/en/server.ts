@@ -406,5 +406,11 @@ const dict: Record<string, string> = {
   "授权期间集成的授权地址或令牌地址被修改了，请重新发起授权": "The integration's authorization or token URL changed during authorization. Please start the authorization again.",
   "连不上「{name}」的令牌地址，请稍后重新授权": "Couldn't reach the token URL of “{name}”. Please authorize again later.",
   "「{name}」的令牌地址拒绝了授权（HTTP {status}），请检查 Client ID、Client Secret 与回调地址后重新授权": "The token URL of “{name}” rejected the authorization (HTTP {status}). Check the Client ID, Client Secret and callback URL, then authorize again.",
+  "系统集成「{name}」的权限已撤销": "Access to the integration “{name}” has been revoked",
+  "系统集成「{name}」的配置已变更，请重新发起任务": "The integration “{name}” has changed. Please start the task again.",
+  "「{name}」的授权已失效：请让用户到 连接与能力 → 系统集成 里重新连接「{name}」，然后再试": "The authorization for “{name}” has expired: ask the user to reconnect “{name}” in Connections → Integrations, then try again",
+  "还没有连接「{name}」：请让用户到 连接与能力 → 系统集成 里连接「{name}」，然后再试": "“{name}” is not connected yet: ask the user to connect “{name}” in Connections → Integrations, then try again",
+  "「{name}」返回了 HTTP {status}：{detail}": "“{name}” returned HTTP {status}: {detail}",
+  "响应超过 256 KB，只保留了前面的部分（可能不是完整的 JSON）": "The response exceeded 256 KB; only the beginning was kept (it may not be complete JSON)",
 };
 export default dict;

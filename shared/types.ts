@@ -76,6 +76,12 @@ export type IntegrationConfig = {
   actions: IntegrationAction[];
   status: "draft" | "ready";
 };
+/**
+ * 集成动作在 Agent 里的工具名：int_<集成 id 后 8 位>_<动作名>。资产 id 是 <前缀>_<32 位 hex>、动作名 ^[a-z][a-z0-9_]{0,39}$，
+ * 所以最长 53 个字符、只有 [a-z0-9_]，满足各家模型的工具名约束（^[a-zA-Z0-9_-]{1,64}$）。
+ * 服务端（server/studio/tools.ts）编译工具、前端（会话步骤的显示名）都按它算；同一个 Agent 里撞名时服务端改用更长的 id 后缀。
+ */
+export const integrationToolName = (integrationId: string, action: string, idChars = 8): string => `int_${integrationId.slice(-idChars)}_${action}`;
 /** 凭据信封（加密存储；全空间在资产的密钥列，每个人在 integration_credentials） */
 export type CredentialEnvelope = {
   apiKey?: string;
@@ -99,6 +105,8 @@ export type AgentConfig = {
   skillIds: string[];
   toolIds: string[];
   mcpIds: string[];
+  /** 绑定的系统集成：每个 status=ready 的集成、每个动作是一个工具（int_<集成 id 后 8 位>_<动作名>），最多 10 个 */
+  integrationIds: string[];
   memoryEnabled: boolean;
   memoryWrite: boolean;
   /** 是否给这个 Agent 装上 create_artifact 平台工具。默认开。
@@ -112,6 +120,8 @@ export type AgentConfig = {
   /** 允许 Agent 自己创建技能：带上内置 skill-creator 技能与 create_skill 工具（需确认）。
    * 默认关；老数据没有这个键，读取时按 `=== true` 判定。 */
   skillCreator?: boolean;
+  /** 允许 Agent 创建系统集成：带上内置 integration-creator 技能与集成工具（docs/superpowers/plans/2026-10-07-integrations.md Task 5）。默认关。 */
+  integrationCreator?: boolean;
   /** Solo 模式：独立跑完整个任务，工具调用不等人确认（每次都留审计记录）。默认关；老数据按 `=== true` 判定。 */
   soloMode?: boolean;
   maxTurns: number;
@@ -280,11 +290,13 @@ export const defaultAgent: AgentConfig = {
   skillIds: [],
   toolIds: [],
   mcpIds: [],
+  integrationIds: [],
   memoryEnabled: true,
   memoryWrite: false,
   artifactEnabled: true,
   sandboxTools: false,
   skillCreator: false,
+  integrationCreator: false,
   soloMode: false,
   maxTurns: 12,
   maxTokens: 4096,

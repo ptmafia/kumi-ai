@@ -1,5 +1,5 @@
 /** 编辑器"能力""子 Agent"分区的纯函数（spec §9.2）。 */
-import type { Resource } from "../../../shared/types";
+import type { IntegrationConfig, Resource } from "../../../shared/types";
 import { t } from "@/lib/i18n";
 import { LIMITS, LIST_TEXT, type IdListKey } from "./model";
 
@@ -26,3 +26,26 @@ export function toolTags(tool: Pick<Resource, "data">): { typeLabel: string; dis
   const d = (tool.data ?? {}) as { type?: string; method?: string; enabled?: boolean; approval?: boolean };
   return { typeLabel: d.type === "builtin" ? t("内置工具") : `${d.method ?? "POST"} API`, disabled: d.enabled === false, approval: !!d.approval };
 }
+
+/** 集成的认证方式：协议名不翻译，只有「无需认证」要翻译 */
+const AUTH_LABEL: Record<IntegrationConfig["auth"]["type"], () => string> = {
+  none: () => t("无需认证"),
+  api_key: () => "API Key",
+  bearer: () => "Bearer Token",
+  basic: () => "Basic Auth",
+  oauth2: () => "OAuth 2.0",
+};
+
+/** 系统集成行的标签：草稿（运行时不提供它的动作）/ 可用、动作数、认证方式。 */
+export function integrationTags(integration: Pick<Resource, "data">): { draft: boolean; statusLabel: string; actionsText: string; authLabel: string } {
+  const d = (integration.data ?? {}) as Partial<IntegrationConfig>;
+  const draft = d.status !== "ready";
+  const n = d.actions?.length ?? 0;
+  return {
+    draft,
+    statusLabel: draft ? t("草稿") : t("可用"),
+    actionsText: n === 1 ? t("1 个动作") : t("{n} 个动作", { n }),
+    authLabel: (AUTH_LABEL[d.auth?.type ?? "none"] ?? AUTH_LABEL.none)(),
+  };
+}
+export const INTEGRATION_DRAFT_HINT = t("草稿，运行时不提供");

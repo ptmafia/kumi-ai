@@ -44,6 +44,13 @@ test("labels：内置工具、业务工具、MCP、未知名", () => {
   assert.deepEqual(label("weird_tool", {}), { kind: "tool", kindLabel: "工具", name: "weird_tool" });
 });
 
+test("labels：系统集成的动作按 int_<集成 id 后 8 位>_<动作名> 还原成「集成名 · 动作标题」；不认识的 int_ 显示内部名", () => {
+  const l = createLabeler([{ id: "integration_0123456789abcdef", kind: "integration", name: "Sheets", data: { actions: [{ name: "append_row", title: "追加一行" }, { name: "list" }] } }] as any);
+  assert.deepEqual(l("int_89abcdef_append_row", {}), { kind: "tool", kindLabel: "系统集成", name: "Sheets · 追加一行" });
+  assert.deepEqual(l("int_89abcdef_list", {}), { kind: "tool", kindLabel: "系统集成", name: "Sheets · list" });
+  assert.deepEqual(l("int_00000000_x", {}), { kind: "tool", kindLabel: "系统集成", name: "int_00000000_x" });
+});
+
 test("buildMcpNameMap 用 SHA-256 前 8 位按后端的规则还原 MCP 工具名", async () => {
   const map = await buildMcpNameMap(resources as any);
   assert.equal(map.get(mcpKey), "ads / update_bid");

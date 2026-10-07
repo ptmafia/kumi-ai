@@ -427,6 +427,8 @@ export const agentSchema = z.object({
   skillIds: z.array(z.string()).max(30).default([]),
   toolIds: z.array(z.string()).max(30).default([]),
   mcpIds: z.array(z.string()).max(10).default([]),
+  /** 绑定的系统集成（草稿也能绑定，运行时只提供 status=ready 的） */
+  integrationIds: z.array(z.string()).max(10).default([]),
   memoryEnabled: z.boolean().default(true),
   memoryWrite: z.boolean().default(false),
   artifactEnabled: z.boolean().default(true),
@@ -434,6 +436,8 @@ export const agentSchema = z.object({
   sandboxTools: z.boolean().default(false),
   /** 允许 Agent 自己创建技能：带上内置 skill-creator 技能与 create_skill 工具。默认关。 */
   skillCreator: z.boolean().default(false),
+  /** 允许 Agent 创建系统集成（开关的界面与工具在 integrations 计划 Task 5）。默认关。 */
+  integrationCreator: z.boolean().default(false),
   /** Solo 模式：Agent 独立跑完整个任务——需要审批的工具自动放行（留痕），结果未知的重调直接拒绝，系统提示词要求不中途提问。 */
   soloMode: z.boolean().default(false),
   maxTurns: z.number().int().min(1).max(200).default(12),
@@ -566,6 +570,7 @@ const AGENT_REF_LISTS = [
   ["skillIds", "skill"],
   ["toolIds", "tool"],
   ["mcpIds", "mcp"],
+  ["integrationIds", "integration"],
   ["subAgentIds", "agent"],
 ] as const;
 export const agentRefIds = (d: any): string[] => AGENT_REF_LISTS.flatMap(([key]) => (Array.isArray(d?.[key]) ? (d[key] as string[]) : []));

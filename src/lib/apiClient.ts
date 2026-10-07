@@ -128,11 +128,18 @@ export function createApiClient(deps: ApiClientDeps) {
     return r;
   }
 
-  /** 幂等 GET 遇到网关错误或网络错误，重试一次 */
+  /** 幂等 GET 遇到网关错误或网络错误，重试一次。
+   * 任何方法遇到 Studio 自己回的 503 + Retry-After（实例在排空 / 启动中，请求被拒在执行之前）也重试一次：
+   * 负载均衡会把重试送到别的实例（滚动发布时用户点发送不会失败）。 */
   async function withRetry(path: string, options: ApiOptions, json: boolean): Promise<Response> {
     const idempotent = (options.method ?? "GET").toUpperCase() === "GET";
     try {
       const r = await once(path, options, json);
+      const retryAfter = Number(r.headers.get("retry-after"));
+      if (r.status === 503 && isJson(r) && retryAfter > 0) {
+        await sleep(Math.min(retryAfter, 5) * 1000);
+        return once(path, options, json);
+      }
       if (!idempotent || !RETRY_STATUSES.has(r.status)) return r;
     } catch (e) {
       const err = e as ApiError;

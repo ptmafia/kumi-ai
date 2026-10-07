@@ -1,0 +1,135 @@
+# Pi Studio 在 Kubernetes 上的多实例、零停机部署示例（docs/DEPLOY.md）。按需替换镜像、域名、存储类与密钥。
+# 前提：PostgreSQL（DATABASE_URL）、可多节点读写的共享卷（ReadWriteMany，挂 DATA_DIR）。
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: pi-studio
+type: Opaque
+stringData:
+  DATABASE_URL: "postgres://studio:CHANGE_ME@postgres:5432/studio"
+  STUDIO_ENCRYPTION_KEY: "CHANGE_ME_openssl_rand_base64_32"
+  SETUP_TOKEN: "CHANGE_ME_random"
+  METRICS_TOKEN: "CHANGE_ME_random"
+  # 平台内置能力（可选）：CF_ACCOUNT_ID / CF_API_TOKEN / CF_PUBLISH_NAMESPACE / CF_PUBLISH_URL_TEMPLATE / CF_DISPATCH_SECRET / CF_SANDBOX_URL / CF_SANDBOX_TOKEN
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pi-studio
+data:
+  NODE_ENV: "production"
+  STUDIO_PUBLIC_URL: "https://studio.example.com"
+  SESSION_STORE: "db"
+  MIGRATE_ON_START: "false"
+  TRUST_PROXY: "1"
+  DRAIN_TIMEOUT_MS: "600000"
+  SHUTDOWN_GRACE_MS: "10000"
+  PRESTOP_DELAY_MS: "10000"
+  LOG_FORMAT: "json"
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: pi-studio-data
+spec:
+  accessModes: ["ReadWriteMany"]
+  resources:
+    requests:
+      storage: 50Gi
+---
+# 发布前先跑迁移（带跨实例锁，可重复执行）；新版本的 schema 必须兼容旧版本代码（只加不删，expand/contract）
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: pi-studio-migrate
+spec:
+  backoffLimit: 3
+  template:
+    spec:
+      restartPolicy: OnFailure
+      securityContext: { runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000 }
+      containers:
+        - name: migrate
+          image: registry.example.com/pi-studio:VERSION
+          command: ["node", "dist/migrate.js"]
+          envFrom:
+            - configMapRef: { name: pi-studio }
+            - secretRef: { name: pi-studio }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: pi-studio-data }
+---
+# StatefulSet：每个实例有稳定的名字（pi-studio-0、-1…）作为 INSTANCE_ID，重启后不变
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: pi-studio
+spec:
+  serviceName: pi-studio
+  replicas: 2
+  podManagementPolicy: Parallel
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 1 }
+  selector:
+    matchLabels: { app: pi-studio }
+  template:
+    metadata:
+      labels: { app: pi-studio }
+    spec:
+      # 必须 ≥ PRESTOP_DELAY_MS + DRAIN_TIMEOUT_MS + SHUTDOWN_GRACE_MS + 30s：在途运行有时间跑完
+      terminationGracePeriodSeconds: 660
+      securityContext: { runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000 }
+      containers:
+        - name: studio
+          image: registry.example.com/pi-studio:VERSION
+          ports:
+            - { name: http, containerPort: 3008 }
+          env:
+            - name: INSTANCE_ID
+              valueFrom:
+                fieldRef: { fieldPath: metadata.name }
+          envFrom:
+            - configMapRef: { name: pi-studio }
+            - secretRef: { name: pi-studio }
+          resources:
+            requests: { cpu: "500m", memory: "768Mi" }
+            limits: { memory: "2Gi" }
+          startupProbe:
+            httpGet: { path: /api/readyz, port: http }
+            periodSeconds: 5
+            failureThreshold: 120
+          readinessProbe:
+            httpGet: { path: /api/readyz, port: http }
+            periodSeconds: 5
+            failureThreshold: 2
+          livenessProbe:
+            httpGet: { path: /api/livez, port: http }
+            periodSeconds: 15
+            failureThreshold: 4
+          volumeMounts:
+            - { name: data, mountPath: /data }
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: pi-studio-data }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pi-studio
+spec:
+  selector: { app: pi-studio }
+  ports:
+    - { name: http, port: 80, targetPort: http }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: pi-studio
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: pi-studio }

@@ -58,7 +58,7 @@ export function SkillDrawer({ skill, usedBy, open, onClose }: { skill: Resource<
     <Drawer
       open={open}
       onClose={onClose}
-      eyebrow="Skill"
+      eyebrow={t("kind::技能")}
       title={skill.name}
       description={skill.data.description}
       footer={

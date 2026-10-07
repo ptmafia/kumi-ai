@@ -13,6 +13,7 @@ import { Composer } from "@/features/conversation/Composer";
 import { setOutbox } from "@/features/conversation/outbox";
 import { draftKey, usePersistentDraft } from "@/features/conversation/drafts";
 import { AgentPicker } from "./AgentPicker";
+import { demoNotice } from "./demoNotice";
 import { greeting } from "./greeting";
 import { pickAgent, readLastAgent, writeLastAgent } from "./lastAgent";
 
@@ -115,14 +116,20 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
           </div>
         )}
       </div>
-      {agent && isDemoAgent(agent) && (
-        <p className="absolute bottom-4 m-0 text-caption text-ink-3">
-          {t("演示模式 · 未连接真实模型。")}
-          <a href="#/settings/models" className="text-accent-ink underline underline-offset-3">
-            {t("去添加模型")}
-          </a>
-        </p>
-      )}
+      {agent && isDemoAgent(agent) && <DemoNotice {...demoNotice({ role: data.workspace.role, hasProvider: data.resources.some((r) => r.kind === "provider"), agentId: agent.id })} />}
     </div>
+  );
+}
+
+function DemoNotice({ text, link }: ReturnType<typeof demoNotice>) {
+  return (
+    <p className="absolute bottom-4 m-0 text-caption text-ink-3">
+      {text}
+      {link && (
+        <a href={link.href} className="text-accent-ink underline underline-offset-3">
+          {link.label}
+        </a>
+      )}
+    </p>
   );
 }

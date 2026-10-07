@@ -163,7 +163,7 @@ export function EvalRunPage({ runId, canEdit, me }: { runId: string; canEdit: bo
             </span>
           </div>
           <div className="flex flex-col gap-1.5 rounded-lg border border-border-soft bg-surface px-4 py-3">
-            <span className="text-caption text-ink-3">{t("各指标平均分（与上一次相比）")}</span>
+            <span className="text-caption text-ink-3">{prev ? t("各指标平均分（与上一次相比）") : t("各指标平均分")}</span>
             {metricIds.length ? (
               <ul className="m-0 grid list-none grid-cols-1 gap-x-6 gap-y-1 p-0 sm:grid-cols-2">
                 {metricIds.map((id) => {

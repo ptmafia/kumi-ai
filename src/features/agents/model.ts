@@ -94,7 +94,7 @@ export const FIELD_LABEL: Record<DraftKey, string> = {
   starters: t("开场问题"),
   promptTemplates: t("提示词模板"),
   prompt: t("系统提示词"),
-  skillIds: t("Skills"),
+  skillIds: t("技能"),
   toolIds: t("工具"),
   mcpIds: "MCP",
   integrationIds: t("系统集成"),

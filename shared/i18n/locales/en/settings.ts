@@ -383,6 +383,7 @@ const dict: Record<string, string> = {
   "audit::开始评估": "Started evaluation",
   "audit::取消评估": "Cancelled evaluation",
   "audit::删除评估任务": "Deleted eval run",
+  "audit::评估任务": "Eval run",
   "audit::存为评估报告": "Saved as eval report",
   "创建中…": "Creating…",
   "生成中…": "Generating…",

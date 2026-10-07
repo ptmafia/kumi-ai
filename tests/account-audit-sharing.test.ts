@@ -188,3 +188,12 @@ test("审计：按操作、操作人、时间筛选；补上操作人与对象�
   for (const l of lines.slice(1)) assert.match(l, /^\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}:\d{2},u_c_alice,u_c_alice,/);
   assert.ok(lines.some((l) => l.includes(",アセットを変更,asset.update,ページ「") || l.includes(",asset.update,")));
 });
+
+test("审计：评估集的对象按资产补名字与类型（不显示 evalset ID），能点开", async () => {
+  const set = await call(OWNER, "/evals/sets", "POST", { name: "客服回归" });
+  assert.equal(set.status, 201);
+  const e = (await call(OWNER, "/audit?action=eval.set.create")).body.entries.find((x: any) => x.target === set.body.id);
+  assert.equal(e.targetName, "客服回归");
+  assert.equal(e.targetKind, "evalset");
+  assert.equal(e.targetAvailable, true);
+});

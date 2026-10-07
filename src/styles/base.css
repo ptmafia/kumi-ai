@@ -49,34 +49,38 @@
   }
 }
 
-/*
- * 日文排版（日文设计评审 #9、#10）：
- *   - 禁则：行首不出现「。」「、」「ー」小假名等（line-break: strict）；长 URL / 英文串仍可在任意处断开，不撑破容器；
- *   - 正文按词组断行（word-break: auto-phrase，Chrome 119+；不支持的浏览器忽略），避免「ラ / ンディング」这种从词中间断开；
- *   - 标题、按钮、标签两行时行长均衡（text-wrap: balance），段落避免末行只剩一两个字（pretty）。
- * 只在 <html lang="ja…"> 下生效，中文、英文界面不受影响。
- */
-:lang(ja) body {
-  line-break: strict;
-  /* break-word 不改变最小内容宽度：表格单元格、flex 子项不会被挤成一两个字宽；
-     超长不可断的串（URL、ID）只在正文段落里用 anywhere 强制断开 */
-  overflow-wrap: break-word;
-}
-:lang(ja) :is(p, li, dd, blockquote) {
-  overflow-wrap: anywhere;
-}
-:lang(ja) :is(h1, h2, h3, h4, h5, h6, p, li, dt, dd, label, button, [role="button"], th, td, figcaption, blockquote) {
-  word-break: auto-phrase;
-}
-:lang(ja) :is(p, li, dd, blockquote, figcaption) {
-  text-wrap: pretty;
-}
-:lang(ja) :is(h1, h2, h3, h4, h5, h6, label, button, [role="button"], th) {
-  text-wrap: balance;
-}
-/* 中文段落同样避免末行只剩一两个字（不支持的浏览器忽略） */
-:lang(zh) :is(p, li, dd, blockquote, figcaption) {
-  text-wrap: pretty;
+@layer base {
+  /*
+   * 日文排版（日文设计评审 #9、#10）：
+   *   - 禁则：行首不出现「。」「、」「ー」小假名等（line-break: strict）；长 URL / 英文串仍可在任意处断开，不撑破容器；
+   *   - 正文按词组断行（word-break: auto-phrase，Chrome 119+；不支持的浏览器忽略），避免「ラ / ンディング」这种从词中间断开；
+   *   - 标题、按钮、标签两行时行长均衡（text-wrap: balance），段落避免末行只剩一两个字（pretty）。
+   * 只在 <html lang="ja…"> 下生效，中文、英文界面不受影响。
+   * 放在 @layer base 里：工具类（truncate、whitespace-nowrap 等）要能盖过它——不分层的规则优先级高于所有分层规则，
+   * 之前 text-wrap 会把 truncate 的不换行冲掉，窄屏列表里的名称被挤成一字一行。
+   */
+  :lang(ja) body {
+    line-break: strict;
+    /* break-word 不改变最小内容宽度：表格单元格、flex 子项不会被挤成一两个字宽；
+       超长不可断的串（URL、ID）只在正文段落里用 anywhere 强制断开 */
+    overflow-wrap: break-word;
+  }
+  :lang(ja) :is(p, li, dd, blockquote) {
+    overflow-wrap: anywhere;
+  }
+  :lang(ja) :is(h1, h2, h3, h4, h5, h6, p, li, dt, dd, label, button, [role="button"], th, td, figcaption, blockquote) {
+    word-break: auto-phrase;
+  }
+  :lang(ja) :is(p, li, dd, blockquote, figcaption) {
+    text-wrap: pretty;
+  }
+  :lang(ja) :is(h1, h2, h3, h4, h5, h6, label, button, [role="button"], th) {
+    text-wrap: balance;
+  }
+  /* 中文段落同样避免末行只剩一两个字（不支持的浏览器忽略） */
+  :lang(zh) :is(p, li, dd, blockquote, figcaption) {
+    text-wrap: pretty;
+  }
 }
 
 /* 会话正文与技能预览的 Markdown 排版。行高 1.75 是 mockup 05 确认过的阅读密度。 */

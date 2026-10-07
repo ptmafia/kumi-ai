@@ -44,7 +44,7 @@ export type Visibility = "private" | "view" | "edit";
 
 /**
  * 新建资产的默认可见性（对工作空间全体成员）：
- *   - 团队协作的配置（agent、skill、记忆）= edit；
+ *   - 团队协作的配置（agent、skill、工作空间级记忆）= edit；Agent 级记忆按用户隔离 = private；
  *   - 带密钥的连接（tool、mcp、provider）= view：大家都能在 Agent 里用，只有所有者 / 管理者能改；
  *   - 个人内容（会话、文件、页面、应用、消息、目录、个人数据表）= private，需要时再分享；
  *   - 应用的共享数据表 = edit。
@@ -55,8 +55,8 @@ export function defaultVisibility(kind: AssetKind, data: any): Visibility {
     case "skill":
       return "edit";
     case "memory":
-      // Agent 级记忆也是团队可编辑：同一个 Agent 被不同成员运行时都要能更新、遗忘它（资产终审 I6）
-      return "edit";
+      // Agent 级记忆按用户隔离：归运行任务的用户、私有；工作空间级记忆团队共享可编辑
+      return data?.scope === "agent" ? "private" : "edit";
     case "tool":
     case "mcp":
     case "provider":

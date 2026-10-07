@@ -63,6 +63,12 @@ export type AssetRow = {
   deletedAt: number | null;
 };
 export type AssetGrantRow = { assetId: string; userId: string; permission: string; grantedBy: string; createdAt: number };
+/** 目录闭包表（docs/superpowers/specs/2026-10-07-asset-governance-design.md §1）：每个资产到自己（depth 0）与每一级上级目录各一行 */
+export type AssetPathRow = { ancestorId: string; assetId: string; depth: number };
+/** 分享链接（§9.1）：令牌只存哈希；audience = workspace（本空间成员凭链接获得查看）或 public（任何人只读） */
+export type AssetLinkRow = { id: string; tokenHash: string; secret: string; assetId: string; workspaceId: string; audience: string; createdBy: string; createdAt: number; expiresAt: number | null; revokedAt: number | null };
+/** 站内通知（§9.5） */
+export type NotificationRow = { id: string; workspaceId: string; userId: string; kind: string; actorId: string; assetId: string | null; data: string; createdAt: number; readAt: number | null };
 /** 配置类明细（agent / skill / tool / mcp / provider / memory）：config JSON + 加密密钥 */
 export type ConfigDetailRow = { id: string; config: string; secret: string | null };
 export type PageDetailRow = { id: string; content: string; agentId: string; sessionId: string };
@@ -144,6 +150,9 @@ export let Workspaces: EntitySchema<WorkspaceRow>;
 export let Memberships: EntitySchema<MembershipRow>;
 export let Assets: EntitySchema<AssetRow>;
 export let AssetGrants: EntitySchema<AssetGrantRow>;
+export let AssetPaths: EntitySchema<AssetPathRow>;
+export let AssetLinks: EntitySchema<AssetLinkRow>;
+export let Notifications: EntitySchema<NotificationRow>;
 export let AssetAgents: EntitySchema<ConfigDetailRow>;
 export let AssetSkills: EntitySchema<ConfigDetailRow>;
 export let AssetTools: EntitySchema<ConfigDetailRow>;
@@ -287,6 +296,8 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       { name: "idx_assets_parent", columns: ["workspaceId", "parentId"] },
       { name: "idx_assets_locator", columns: ["locatorId"] },
       { name: "idx_assets_owner", columns: ["workspaceId", "ownerId"] },
+      // 资产库翻页：按空间、回收站状态、目录过滤，按更新时间倒序
+      { name: "idx_assets_browse", columns: ["workspaceId", "deletedAt", "parentId", "updatedAt"] },
     ],
   });
   AssetGrants = new EntitySchema<AssetGrantRow>({
@@ -299,6 +310,53 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       createdAt: ms({ nullable: false }),
     },
     indices: [{ name: "idx_asset_grants_user", columns: ["userId"] }],
+  });
+  AssetPaths = new EntitySchema<AssetPathRow>({
+    name: "asset_paths",
+    columns: {
+      ancestorId: key({ primary: true, length: 64 }),
+      assetId: key({ primary: true, length: 64 }),
+      depth: int({ nullable: false }),
+    },
+    indices: [{ name: "idx_asset_paths_asset", columns: ["assetId"] }],
+  });
+  AssetLinks = new EntitySchema<AssetLinkRow>({
+    name: "asset_links",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      tokenHash: key({ nullable: false, length: 64 }),
+      // 令牌本身加密存放（主密钥），管理者可以再次复制链接；查找只用哈希
+      secret: text({ nullable: false }),
+      assetId: key({ nullable: false, length: 64 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      audience: key({ nullable: false, length: 16 }),
+      createdBy: key({ nullable: false, length: 64 }),
+      createdAt: ms({ nullable: false }),
+      expiresAt: ms({ nullable: true }),
+      revokedAt: ms({ nullable: true }),
+    },
+    indices: [
+      { name: "uq_asset_links_token", columns: ["tokenHash"], unique: true },
+      { name: "idx_asset_links_asset", columns: ["assetId"] },
+    ],
+  });
+  Notifications = new EntitySchema<NotificationRow>({
+    name: "notifications",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      userId: key({ nullable: false, length: 64 }),
+      kind: key({ nullable: false, length: 32 }),
+      actorId: key({ nullable: false, length: 64 }),
+      assetId: key({ nullable: true, length: 64 }),
+      data: text({ nullable: false }),
+      createdAt: ms({ nullable: false }),
+      readAt: ms({ nullable: true }),
+    },
+    indices: [
+      { name: "idx_notifications_user", columns: ["userId", "workspaceId", "createdAt"] },
+      { name: "idx_notifications_unread", columns: ["userId", "workspaceId", "readAt"] },
+    ],
   });
   const configDetail = (name: string) =>
     new EntitySchema<ConfigDetailRow>({
@@ -738,6 +796,6 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
   return [Users, AuthSessions, Workspaces, Memberships, Sessions, Runs,
     Messages, Events, Actions, ApiKeys, OAuthStates, Audit, Idempotency,
     InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, AppInstalls, StoreListings, AppTokens, SessionSandboxes, PublishLocks, Invites, SystemMeta,
-    Assets, AssetGrants, AssetVersions, AssetAgents, AssetSkills, AssetTools, AssetMcps, AssetProviders, AssetMemories,
+    Assets, AssetGrants, AssetPaths, AssetLinks, Notifications, AssetVersions, AssetAgents, AssetSkills, AssetTools, AssetMcps, AssetProviders, AssetMemories,
     AssetPages, AssetFiles, AssetApps, AssetMessages, AssetTables, TableRows];
 }

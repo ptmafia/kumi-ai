@@ -5,7 +5,7 @@
  */
 export const CONNECTION_TABS = ["tools", "mcp", "skills", "memory"] as const;
 export type ConnectionTab = (typeof CONNECTION_TABS)[number];
-export const SETTINGS_TABS = ["models", "members", "api-keys", "sandbox", "publish", "audit", "data"] as const;
+export const SETTINGS_TABS = ["models", "members", "api-keys", "sandbox", "publish", "sharing", "audit", "data"] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 export const APP_TABS = ["discover", "mine", "installed"] as const;
 export type AppTab = (typeof APP_TABS)[number];
@@ -23,7 +23,11 @@ export type Route =
   | { name: "apps"; tab: AppTab }
   | { name: "store" }
   | { name: "app"; ref: `res:${string}` | `store:${string}` }
-  | { name: "invite"; token: string };
+  | { name: "invite"; token: string }
+  /** 空间内分享链接（登录后打开，获得查看权限后跳到资产） */
+  | { name: "link"; token: string }
+  /** 公开分享链接（无需登录、只读） */
+  | { name: "publicLink"; token: string };
 
 const HOME: Route = { name: "home" };
 
@@ -69,6 +73,10 @@ export function toHash(r: Route): string {
       return `#/apps/${e(r.ref)}`;
     case "invite":
       return `#/invite/${e(r.token)}`;
+    case "link":
+      return `#/l/${e(r.token)}`;
+    case "publicLink":
+      return `#/s/${e(r.token)}`;
   }
 }
 
@@ -133,6 +141,10 @@ function parse(raw: string): Route {
       return { name: "store" };
     case "invite":
       return seg[1] ? { name: "invite", token: seg[1] } : HOME;
+    case "l":
+      return seg[1] ? { name: "link", token: seg[1] } : HOME;
+    case "s":
+      return seg[1] ? { name: "publicLink", token: seg[1] } : HOME;
     case "apps":
       if (seg[1] && /^(res|store):[A-Za-z0-9_-]{1,100}$/.test(seg[1])) return { name: "app", ref: seg[1] as `res:${string}` | `store:${string}` };
       return { name: "apps", tab: inList(APP_TABS, seg[1]) ? seg[1] : "discover" };

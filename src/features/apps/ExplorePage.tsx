@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Compass } from "lucide-react";
 import { toast } from "sonner";
-import { api, del, patch } from "@/api";
+import { api, del } from "@/api";
 import type { AppSummary } from "../../../shared/types";
 import { go } from "@/app/useRoute";
 import type { AppTab } from "@/app/routes";
@@ -9,6 +9,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { FilterChips } from "@/components/FilterChips";
 import { PageHeader } from "@/components/PageHeader";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ShareDialog } from "../assets/ShareDialog";
 import { AppCard } from "./AppCard";
 import { APP_TAB_LABEL, appsForTab, discoverSections } from "./model";
 import { t } from "@/lib/i18n";
@@ -32,14 +33,8 @@ export function ExplorePage({ tab, refresh }: { tab: AppTab; refresh: () => Prom
   }, []);
   useEffect(() => void load(), [load]);
 
-  const toggleShare = async (a: AppSummary) => {
-    try {
-      await patch(`/apps/${encodeURIComponent(a.ref)}`, { visibility: a.visibility === "workspace" ? "private" : "workspace" });
-      await Promise.all([load(), refresh().catch(() => {})]);
-    } catch (e) {
-      toast.error((e as Error).message);
-    }
-  };
+  // 分享：应用的可见性 / 授权即资产的（spec 2026-10-07-asset-governance-design.md §9.3）；只有空间应用（res:）能分享
+  const [sharing, setSharing] = useState<AppSummary | null>(null);
   const uninstall = async (a: AppSummary) => {
     try {
       await del(`/apps/${encodeURIComponent(a.ref)}/install`);
@@ -77,7 +72,7 @@ export function ExplorePage({ tab, refresh }: { tab: AppTab; refresh: () => Prom
                   <AppCard
                     app={a}
                     onOpen={() => go({ name: "app", ref: a.ref })}
-                    onToggleShare={a.mine ? () => void toggleShare(a) : undefined}
+                    onShare={a.mine && a.ref.startsWith("res:") ? () => setSharing(a) : undefined}
                     onUninstall={() => void uninstall(a)}
                   />
                 </li>
@@ -85,6 +80,15 @@ export function ExplorePage({ tab, refresh }: { tab: AppTab; refresh: () => Prom
             </ul>
           </section>
         ))
+      )}
+      {sharing && (
+        <ShareDialog
+          assetId={sharing.ref.slice(4)}
+          name={sharing.name}
+          kind="app"
+          onClose={() => setSharing(null)}
+          onSaved={() => void Promise.all([load(), refresh().catch(() => {})])}
+        />
       )}
     </div>
   );

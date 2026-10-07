@@ -38,6 +38,7 @@ export function ConfirmDialogBody({
   confirmLabel,
   tone,
   busy,
+  confirmDisabled = false,
   onConfirmClick,
 }: {
   title: string;
@@ -47,6 +48,7 @@ export function ConfirmDialogBody({
   confirmLabel: string;
   tone: "danger" | "primary";
   busy: boolean;
+  confirmDisabled?: boolean;
   onConfirmClick: (e: MouseEvent<HTMLButtonElement>) => void;
 }) {
   return (
@@ -65,7 +67,7 @@ export function ConfirmDialogBody({
       </AlertDialogHeader>
       <AlertDialogFooter>
         <AlertDialogCancel disabled={busy}>{cancelLabel}</AlertDialogCancel>
-        <AlertDialogAction disabled={busy || !!blockedReason} className={buttonVariants({ variant: tone })} onClick={onConfirmClick}>
+        <AlertDialogAction disabled={busy || !!blockedReason || confirmDisabled} className={buttonVariants({ variant: tone })} onClick={onConfirmClick}>
           {busy ? t("处理中…") : confirmLabel}
         </AlertDialogAction>
       </AlertDialogFooter>
@@ -92,6 +94,7 @@ export function ConfirmDialog({
   successMessage,
   tone = "danger",
   blockedReason,
+  confirmDisabled,
   onConfirm,
 }: {
   open: boolean;
@@ -106,6 +109,8 @@ export function ConfirmDialog({
   tone?: "danger" | "primary";
   /** 不能确认的原因（比如还被 Agent 使用）；有值时并入对话框描述，确认按钮禁用 */
   blockedReason?: string | null;
+  /** 还缺输入（例如没选接收人）时禁用确认按钮，不显示原因框；description 里自己说明 */
+  confirmDisabled?: boolean;
   onConfirm: () => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
@@ -134,6 +139,7 @@ export function ConfirmDialog({
           confirmLabel={confirmLabel}
           tone={tone}
           busy={busy}
+          confirmDisabled={confirmDisabled}
           onConfirmClick={onConfirmClick}
         />
       </AlertDialogPortal>

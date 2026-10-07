@@ -3,7 +3,7 @@
 import { IsNull, Not } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { Assets, Sessions, TableRows } from "../db/entities.ts";
-import { fail, type Context } from "../store";
+import { fail, now, type Context } from "../store";
 import { removeSkillFiles } from "../skills";
 import { unpublishApp } from "../studio/cloudflare-publish";
 import { refOf, removeAppEverywhere } from "../studio/apps/installs";
@@ -55,26 +55,39 @@ onPurge("conversation", async (ctx, a) => {
  */
 onPurge("agent", async (ctx, a) => {
   if (await repo(Sessions).existsBy({ workspaceId: ctx.workspaceId, agentId: a.id, activeRun: Not(IsNull()) })) fail(409, "请先停止这个 Agent 的运行");
-  // 逐个会话清理时每个都原子地占住会话锁（conversation 钩子）：期间有会话起跑就 409，Agent 保留
-  const sessions = await repo(Sessions).find({ where: { workspaceId: ctx.workspaceId, agentId: a.id }, select: { id: true } });
-  for (const s of sessions) {
-    try {
-      if (await repo(Assets).existsBy({ id: s.id, workspaceId: ctx.workspaceId })) await purgeAsset(sys(ctx), s.id);
-      else if (!(await repo(Sessions).delete({ id: s.id, workspaceId: ctx.workspaceId, activeRun: IsNull() })).affected) fail(409, "请先停止这个 Agent 的运行");
-    } catch (e) {
-      if ((e as { status?: number }).status === 409) fail(409, "请先停止这个 Agent 的运行");
-      throw e;
+  // 先把 Agent 标为删除中（deletedAt）：之后不能再基于它新建会话或起跑（读取 Agent 不返回回收站里的资产），
+  // 清理期间不会再冒出新会话（资产终审 M5）；任何一步失败都恢复原状，Agent 照常可用
+  const wasDeleted = a.deletedAt ?? null;
+  await repo(Assets).update({ id: a.id, workspaceId: ctx.workspaceId }, { deletedAt: wasDeleted ?? now() });
+  try {
+    // 逐个会话清理时每个都原子地占住会话锁（conversation 钩子）：期间有会话起跑就 409，Agent 恢复
+    for (let round = 0; round < 3; round++) {
+      const sessions = await repo(Sessions).find({ where: { workspaceId: ctx.workspaceId, agentId: a.id }, select: { id: true } });
+      if (!sessions.length) break;
+      for (const s of sessions) {
+        try {
+          if (await repo(Assets).existsBy({ id: s.id, workspaceId: ctx.workspaceId })) await purgeAsset(sys(ctx), s.id);
+          else if (!(await repo(Sessions).delete({ id: s.id, workspaceId: ctx.workspaceId, activeRun: IsNull() })).affected) fail(409, "请先停止这个 Agent 的运行");
+        } catch (e) {
+          if ((e as { status?: number }).status === 409) fail(409, "请先停止这个 Agent 的运行");
+          throw e;
+        }
+      }
     }
-  }
-  const memories = await repo(Assets).find({ where: { workspaceId: ctx.workspaceId, kind: "memory" }, select: { id: true, summary: true } });
-  for (const m of memories) {
-    let agentId = "";
-    try {
-      agentId = JSON.parse(m.summary || "{}").agentId ?? "";
-    } catch {
-      /* 坏数据跳过 */
+    if (await repo(Sessions).existsBy({ workspaceId: ctx.workspaceId, agentId: a.id })) fail(409, "这个 Agent 的会话还在清理中，请稍后重试");
+    const memories = await repo(Assets).find({ where: { workspaceId: ctx.workspaceId, kind: "memory" }, select: { id: true, summary: true } });
+    for (const m of memories) {
+      let agentId = "";
+      try {
+        agentId = JSON.parse(m.summary || "{}").agentId ?? "";
+      } catch {
+        /* 坏数据跳过 */
+      }
+      if (agentId === a.id) await purgeAsset(sys(ctx), m.id);
     }
-    if (agentId === a.id) await purgeAsset(sys(ctx), m.id);
+  } catch (e) {
+    await repo(Assets).update({ id: a.id, workspaceId: ctx.workspaceId }, { deletedAt: wasDeleted });
+    throw e;
   }
 });
 

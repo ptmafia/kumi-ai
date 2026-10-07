@@ -20,6 +20,8 @@ import { ASSET_KIND_LABEL, assetEditable, assetKind } from "./model";
 import { AppAssetPanel } from "./FileAsset";
 import { OtherAssetPage } from "./OtherAssetPage";
 import { ShareDialog } from "./ShareDialog";
+import { TransferDialog } from "./TransferDialog";
+import { canTransfer, publicLinksEnabled } from "./library";
 import { formatBytes } from "../../../shared/attachments";
 import { assetAgentName, assetDescriptionUpdate, assetUpdateBaseBytes, currentVersion, sourceSessionState, updateBlockedReason, updateBytesWith, type Asset } from "./model";
 import { t } from "@/lib/i18n";
@@ -33,7 +35,7 @@ type Versions = { status: "loading" } | { status: "error"; message: string } | {
 export function AssetDetailPage(props: { assetId: string; data: Bootstrap; refresh: () => Promise<void> }) {
   // 页面、文件、应用在 bootstrap 里；存下来的消息、数据表等其他类型按需读取
   const listed = props.data.resources.some((r) => r.kind === "artifact" && r.id === props.assetId);
-  return listed ? <ArtifactDetail {...props} /> : <OtherAssetPage assetId={props.assetId} />;
+  return listed ? <ArtifactDetail {...props} /> : <OtherAssetPage assetId={props.assetId} data={props.data} refresh={props.refresh} />;
 }
 
 function ArtifactDetail({ assetId, data, refresh }: { assetId: string; data: Bootstrap; refresh: () => Promise<void> }) {
@@ -57,6 +59,7 @@ function ArtifactDetail({ assetId, data, refresh }: { assetId: string; data: Boo
   );
   const contentLoading = isPage && !full;
   const [sharing, setSharing] = useState(false);
+  const [transferring, setTransferring] = useState(false);
   // 应用只有作者能改（服务端同样拦着）；别人看不到改描述、删除、下线这些按钮
   const canEdit = canEditRole(data.workspace.role) && (!asset || assetEditable(asset, data.workspace.role, data.user.id));
   const appOfOther = asset?.data.format === "app" && asset.data.ownerId !== data.user.id;
@@ -67,6 +70,8 @@ function ArtifactDetail({ assetId, data, refresh }: { assetId: string; data: Boo
   const [versions, setVersions] = useState<Versions>({ status: "loading" });
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  // 所有 Hook 都在提前返回之前（资产不存在时页面提前返回，Hook 数量不能随之变化）
+  const [publishing, setPublishing] = useState(false);
   // 正在就地编辑的描述（null = 没在编辑）。改了还没保存就离开（侧栏、返回、后退、刷新）先确认（终审 M2，写法与各抽屉一致）；
   // 这一页自己不注册别的守卫（裁定 M3-24）。Esc、「取消」走 requestClose：有改动时同样先确认
   const [editing, setEditing] = useState<string | null>(null);
@@ -113,6 +118,8 @@ function ArtifactDetail({ assetId, data, refresh }: { assetId: string; data: Boo
   const shownData = (old?.data ?? asset.data) as Asset["data"];
   const isFile = shownData.format === "file";
   const isApp = shownData.format === "app";
+  // 资产层的类型（分享的公开链接、转移所有权用）：bootstrap 给了就用，没给按当前数据推断
+  const assetKindOf = asset.assetKind ?? (asset.data.format === "app" ? "app" : asset.data.format === "file" ? "file" : "page");
   const canPublish = canEdit && !!data.settings.publish?.enabled && !old && (shownData.format === "html" || assetKind({ data: shownData }) === "zip");
   const shownSha = old ? shownData.sha : undefined;
   const fileName = shownData.fileName ?? shownName;
@@ -125,7 +132,6 @@ function ArtifactDetail({ assetId, data, refresh }: { assetId: string; data: Boo
       : [{ value: "current", label: versions.status === "loading" ? t("正在加载版本…") : t("当前版本") }];
   const session = sourceSessionState(asset.data.sessionId, data.sessions);
 
-  const [publishing, setPublishing] = useState(false);
   /** 发布 HTML 资产 / 项目包为应用（Cloudflare Workers for Platforms），成功后跳到那条已发布应用 */
   const publish = async (name?: string) => {
     const appName = name ?? window.prompt(t("应用名（会出现在访问地址里，英文小写最好）"), asset.name.replace(/\.zip$/i, ""));
@@ -219,8 +225,26 @@ function ArtifactDetail({ assetId, data, refresh }: { assetId: string; data: Boo
         onDelete={() => setDeleting(true)}
         deleteLabel={isApp ? t("删除") : t("移到回收站")}
         onShare={asset.permission === "manage" ? () => setSharing(true) : undefined}
+        onTransfer={asset.ownerId && canEditRole(data.workspace.role) && canTransfer({ ownerId: asset.ownerId }, { userId: data.user.id, role: data.workspace.role }) ? () => setTransferring(true) : undefined}
       />
-      {sharing && <ShareDialog assetId={asset.id} name={asset.name} onClose={() => setSharing(false)} onSaved={() => void refresh().catch(() => {})} />}
+      {sharing && (
+        <ShareDialog
+          assetId={asset.id}
+          name={asset.name}
+          kind={assetKindOf}
+          publicLinksEnabled={publicLinksEnabled(data.settings)}
+          onClose={() => setSharing(false)}
+          onSaved={() => void refresh().catch(() => {})}
+        />
+      )}
+      {transferring && asset.ownerId && (
+        <TransferDialog
+          asset={{ id: asset.id, name: asset.name, kind: assetKindOf, ownerId: asset.ownerId }}
+          actorIsOwner={asset.ownerId === data.user.id}
+          onClose={() => setTransferring(false)}
+          onDone={() => refresh().catch(() => {})}
+        />
+      )}
       {!canEdit && (
         <PermissionNote className="mx-6 mt-3">
           {appOfOther ? t("这是别人的应用：可以打开使用；修改、下线和删除只有作者能做。") : t("你是查看者：可以查看和下载资产；修改描述和删除需要所有者或编辑者权限。")}

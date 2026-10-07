@@ -75,10 +75,10 @@ test("I5：应用只有作者能改名、分享、删除（工作空间所有者
   await assert.rejects(repo.patchAsset(owner, app.id, { name: "改名" }), (e: any) => e.status === 403);
 });
 
-test("I6：Agent 级记忆默认成员可编辑（别人运行同一个 Agent 时能更新、遗忘）", async () => {
+test("I6（已被 §9.4 取代）：Agent 级记忆按用户隔离——归写入者、私有，别人改不了", async () => {
   const m = await repo.createAsset(alice, "memory", "偏好", { scope: "agent", agentId: agent.id, content: "x", enabled: true });
-  assert.equal(m.visibility, "edit");
-  await repo.updateAsset(bob, m.id, { data: { scope: "agent", agentId: agent.id, content: "y", enabled: true } });
+  assert.equal(m.visibility, "private");
+  await assert.rejects(repo.updateAsset(bob, m.id, { data: { scope: "agent", agentId: agent.id, content: "y", enabled: true } }), (e: any) => e.status === 404);
 });
 
 test("I3：存同样内容的正文时刷新修改时间（保留期回收不会删掉刚被再次引用的正文）", async () => {

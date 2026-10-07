@@ -3,7 +3,27 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { browsing, deleteCopy, itemMeta, listPath, openRoute, LIBRARY_KINDS } from "../src/features/assets/library.ts";
+import {
+  FOLDER_PICKER_LIMIT,
+  KIND_LABEL,
+  KIND_OPTIONS,
+  LIBRARY_KINDS,
+  LINK_EXPIRY_OPTIONS,
+  TRASHABLE,
+  appendPage,
+  browsing,
+  canOfferPublic,
+  canTransfer,
+  deleteCopy,
+  folderPickerPath,
+  itemMeta,
+  linkUrl,
+  listPath,
+  openRoute,
+  publicLinkNote,
+  publicLinksEnabled,
+  transferCandidates,
+} from "../src/features/assets/library.ts";
 
 const item = (o: any) => ({ id: "a1", kind: "page", name: "方案", description: "", ownerId: "u", ownerName: "张三", visibility: "private", parentId: null, summary: {}, size: 0, permission: "manage", createdAt: 1, updatedAt: 1, deletedAt: null, ...o });
 
@@ -11,7 +31,8 @@ test("listPath：浏览目录按 parentId；搜索与「我的 / 共享 / 回收
   const all = new URLSearchParams(listPath({ scope: "all", kind: "all", q: "" }).split("?")[1]);
   assert.equal(all.get("kind"), LIBRARY_KINDS.join(","));
   assert.equal(all.get("parentId"), null);
-  assert.ok(!LIBRARY_KINDS.includes("memory") && !LIBRARY_KINDS.includes("provider"), "记忆、模型连接不进资产库");
+  assert.ok(!LIBRARY_KINDS.includes("provider"), "模型连接不进资产库");
+  for (const k of ["tool", "mcp", "memory"] as const) assert.ok(LIBRARY_KINDS.includes(k), `${k} 进资产库（spec 治理 §9.2）`);
   const inFolder = new URLSearchParams(listPath({ folderId: "f1", scope: "all", kind: "file", q: "" }).split("?")[1]);
   assert.equal(inFolder.get("parentId"), "f1");
   assert.equal(inFolder.get("kind"), "file");
@@ -32,6 +53,76 @@ test("openRoute：目录进目录、应用进应用页、会话进会话、Agent
   assert.deepEqual(openRoute({ id: "g", kind: "agent" }), { name: "agent", agentId: "g" });
   assert.deepEqual(openRoute({ id: "m", kind: "message" }), { name: "asset", assetId: "m" });
   assert.deepEqual(openRoute({ id: "t", kind: "table" }), { name: "asset", assetId: "t" });
+  assert.deepEqual(openRoute({ id: "k", kind: "skill" }), { name: "connections", tab: "skills" });
+  assert.deepEqual(openRoute({ id: "w", kind: "tool" }), { name: "connections", tab: "tools" });
+  assert.deepEqual(openRoute({ id: "p", kind: "mcp" }), { name: "connections", tab: "mcp" });
+  assert.deepEqual(openRoute({ id: "r", kind: "memory" }), { name: "connections", tab: "memory" });
+});
+
+test("工具、MCP、记忆：能按类型筛选、有标签，但不能放进目录、不进回收站", () => {
+  const kinds = KIND_OPTIONS.map((o) => o.value);
+  for (const k of ["tool", "mcp", "memory"] as const) {
+    assert.ok(kinds.includes(k), k);
+    assert.ok(!TRASHABLE.includes(k), `${k} 不能放进目录`);
+  }
+  assert.equal(KIND_LABEL.tool, "工具");
+  assert.equal(KIND_LABEL.mcp, "MCP");
+  assert.equal(KIND_LABEL.memory, "记忆");
+  assert.equal(itemMeta(item({ kind: "mcp" })), "MCP");
+});
+
+test("分页：游标带在请求里；接下一页保持服务端顺序（不跨页重排）、按 id 去重", () => {
+  const p = new URLSearchParams(listPath({ folderId: "f1", scope: "all", kind: "all", q: "", cursor: "c2" }).split("?")[1]);
+  assert.equal(p.get("cursor"), "c2");
+  assert.equal(p.get("parentId"), "f1");
+  assert.equal(new URLSearchParams(listPath({ scope: "all", kind: "all", q: "" }).split("?")[1]).get("cursor"), null);
+  const first = [item({ id: "f", kind: "folder", updatedAt: 1 }), item({ id: "a", updatedAt: 9 })];
+  const next = [item({ id: "a", updatedAt: 9 }), item({ id: "b", updatedAt: 50 })];
+  assert.deepEqual(appendPage(first as any, next as any).map((i) => i.id), ["f", "a", "b"], "第二页更新的 b 不会被挪到前面");
+});
+
+test("移动对话框的目录候选：按名称搜索、平铺、最多 200", () => {
+  const p = new URLSearchParams(folderPickerPath(" 报告 ").split("?")[1]);
+  assert.equal(p.get("kind"), "folder");
+  assert.equal(p.get("flat"), "1");
+  assert.equal(p.get("limit"), String(FOLDER_PICKER_LIMIT));
+  assert.equal(FOLDER_PICKER_LIMIT, 200);
+  assert.equal(p.get("q"), "报告");
+  assert.equal(new URLSearchParams(folderPickerPath("  ").split("?")[1]).get("q"), null);
+});
+
+test("链接分享：地址按受众区分；公开链接只给页面 / 文件 / 消息，并且要空间开启", () => {
+  assert.equal(linkUrl("workspace", "tok", "https://studio.example"), "https://studio.example/#/l/tok");
+  assert.equal(linkUrl("public", "tok", "https://studio.example"), "https://studio.example/#/s/tok");
+  for (const k of ["page", "file", "message"] as const) {
+    assert.equal(canOfferPublic(k, true), true, k);
+    assert.equal(canOfferPublic(k, false), false, `${k}：空间没开启`);
+    assert.match(publicLinkNote(k, false) ?? "", /公开链接未开启/);
+    assert.equal(publicLinkNote(k, true), null);
+  }
+  for (const k of ["app", "agent", "conversation", "folder", "table", "tool"] as const) {
+    assert.equal(canOfferPublic(k, true), false, k);
+    assert.equal(publicLinkNote(k, false), null, `${k} 本来就不能公开，不提开关`);
+  }
+  assert.equal(canOfferPublic(undefined, true), false);
+  assert.deepEqual(LINK_EXPIRY_OPTIONS.map((o) => o.days), [null, 7, 30, 90]);
+  assert.equal(publicLinksEnabled({ sharing: { publicLinks: true } }), true);
+  assert.equal(publicLinksEnabled({ sharing: { publicLinks: false } }), false);
+  assert.equal(publicLinksEnabled({}), false);
+  assert.equal(publicLinksEnabled(undefined), false);
+});
+
+test("转移所有权：所有者或工作空间所有者能转；接收人排除当前所有者与查看者", () => {
+  assert.equal(canTransfer({ ownerId: "u1" }, { userId: "u1", role: "editor" }), true);
+  assert.equal(canTransfer({ ownerId: "u1" }, { userId: "u2", role: "owner" }), true);
+  assert.equal(canTransfer({ ownerId: "u1" }, { userId: "u2", role: "editor" }), false);
+  const people = [
+    { id: "u1", role: "owner" },
+    { id: "u2", role: "editor" },
+    { id: "u3", role: "viewer" },
+    { id: "u4", role: "owner" },
+  ];
+  assert.deepEqual(transferCandidates(people, "u1").map((p) => p.id), ["u2", "u4"]);
 });
 
 test("删除文案：可恢复的类型进回收站（目录说明连同内容）；应用说明先下线；回收站里是彻底删除", () => {

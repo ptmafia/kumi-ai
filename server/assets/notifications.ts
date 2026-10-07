@@ -1,0 +1,78 @@
+// 站内通知（docs/superpowers/specs/2026-10-07-asset-governance-design.md §9.5）：有人分享给你、把资产转给你、离职交接给你。
+// 发通知永远不打断主操作（失败只记日志）。按工作空间隔离，游标分页，保留期清理见 server/studio/retention.ts。
+import { randomUUID } from "node:crypto";
+import { In, IsNull, LessThan } from "typeorm";
+import { repo } from "../db/data-source.ts";
+import { Assets, Notifications, Users } from "../db/entities.ts";
+import { fail, now, type Context } from "../store";
+import { log } from "../log";
+
+export type NotificationKind = "share" | "transfer" | "handover";
+
+export async function notify(n: { workspaceId: string; userId: string; actorId: string; kind: NotificationKind; assetId: string | null; data: Record<string, unknown> }): Promise<void> {
+  if (!n.userId || n.userId === n.actorId) return;
+  try {
+    await repo(Notifications).insert({ id: `ntf_${randomUUID().replaceAll("-", "")}`, workspaceId: n.workspaceId, userId: n.userId, kind: n.kind, actorId: n.actorId, assetId: n.assetId, data: JSON.stringify(n.data ?? {}), createdAt: now(), readAt: null });
+  } catch (e) {
+    log.warn("通知写入失败", { kind: n.kind, err: e });
+  }
+}
+
+/** 当前用户在当前空间的通知，新的在前；cursor 是上一页最后一条的 (createdAt, id) */
+export async function listNotifications(ctx: Context, o: { cursor?: string | null; limit?: number }) {
+  if (ctx.apiKeyId) fail(403, "这个接口只对登录用户开放");
+  const limit = Math.min(Math.max(Number(o.limit) || 30, 1), 100);
+  const qb = repo(Notifications).createQueryBuilder("n").where("n.userId = :u AND n.workspaceId = :ws", { u: ctx.userId, ws: ctx.workspaceId });
+  if (o.cursor) {
+    const [t, id] = Buffer.from(o.cursor, "base64url").toString("utf8").split("|");
+    if (!Number.isFinite(Number(t)) || !id) fail(400, "翻页参数无效，请刷新后重试");
+    qb.andWhere("(n.createdAt < :t OR (n.createdAt = :t AND n.id < :id))", { t: Number(t), id });
+  }
+  const rows = await qb.orderBy("n.createdAt", "DESC").addOrderBy("n.id", "DESC").take(limit + 1).getMany();
+  const page = rows.slice(0, limit);
+  const actors = new Map((await repo(Users).find({ where: { id: In([...new Set(page.map((r) => r.actorId))].concat("-")) }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
+  // 资产已被删除的，前端显示为不可打开
+  const alive = new Set((await repo(Assets).find({ where: { id: In(page.map((r) => r.assetId).filter((x): x is string => !!x).concat("-")), deletedAt: IsNull() }, select: { id: true } })).map((a) => a.id));
+  const last = page[page.length - 1];
+  return {
+    items: page.map((r) => ({
+      id: r.id,
+      kind: r.kind,
+      actorName: actors.get(r.actorId) ?? "",
+      assetId: r.assetId,
+      assetAvailable: !!r.assetId && alive.has(r.assetId),
+      data: safeJson(r.data),
+      createdAt: Number(r.createdAt),
+      read: r.readAt != null,
+    })),
+    nextCursor: rows.length > limit && last ? Buffer.from(`${last.createdAt}|${last.id}`).toString("base64url") : null,
+  };
+}
+
+export async function unreadCount(ctx: Context): Promise<number> {
+  if (ctx.apiKeyId || !ctx.userId) return 0;
+  return repo(Notifications).countBy({ userId: ctx.userId, workspaceId: ctx.workspaceId, readAt: IsNull() });
+}
+
+/** 标为已读；不给 ids 时全部已读。只能动自己的 */
+export async function markRead(ctx: Context, ids?: string[]): Promise<number> {
+  if (ctx.apiKeyId) fail(403, "这个接口只对登录用户开放");
+  const where = { userId: ctx.userId, workspaceId: ctx.workspaceId, readAt: IsNull(), ...(ids?.length ? { id: In(ids.slice(0, 500)) } : {}) };
+  return Number((await repo(Notifications).update(where, { readAt: now() })).affected ?? 0);
+}
+
+/** 保留期：已读 90 天、未读 180 天 */
+export async function pruneNotifications(at = now()): Promise<number> {
+  const day = 86_400_000;
+  const a = (await repo(Notifications).delete({ readAt: LessThan(at - 90 * day) })).affected ?? 0;
+  const b = (await repo(Notifications).delete({ readAt: IsNull(), createdAt: LessThan(at - 180 * day) })).affected ?? 0;
+  return Number(a) + Number(b);
+}
+
+const safeJson = (s: string) => {
+  try {
+    return JSON.parse(s || "{}");
+  } catch {
+    return {};
+  }
+};

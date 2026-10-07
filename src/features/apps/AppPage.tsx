@@ -15,6 +15,7 @@ import { AppConsentView } from "./AppConsentView";
 import { AppPermissionsView } from "./AppPermissionsView";
 import { AppToolAgentsView } from "./AppToolAgentsView";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { ShareDialog } from "../assets/ShareDialog";
 import { createHostBridge } from "./bridge";
 import { needsConsent } from "./model";
 import { t } from "@/lib/i18n";
@@ -30,6 +31,7 @@ export function AppPage({ appRef, refresh, isPlatformAdmin = false }: { appRef: 
   const [busy, setBusy] = useState(false);
   const [approvals, setApprovals] = useState<PendingApproval[]>([]);
   const [permsOpen, setPermsOpen] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
 
   const load = useCallback(async () => {
@@ -103,16 +105,6 @@ export function AppPage({ appRef, refresh, isPlatformAdmin = false }: { appRef: 
     try {
       await patch(`/apps/${encodeURIComponent(appRef)}/install`, { pinned });
       await Promise.all([load(), refresh().catch(() => {})]);
-    } catch (e) {
-      toast.error((e as Error).message);
-    }
-  };
-  const toggleShare = async () => {
-    if (!detail) return;
-    const visibility = detail.visibility === "workspace" ? "private" : "workspace";
-    try {
-      setDetail(await patch<AppDetail>(`/apps/${encodeURIComponent(appRef)}`, { visibility }));
-      toast.success(visibility === "workspace" ? t("已分享到空间，成员可以在「探索应用」里安装") : t("已取消分享"));
     } catch (e) {
       toast.error((e as Error).message);
     }
@@ -213,13 +205,23 @@ export function AppPage({ appRef, refresh, isPlatformAdmin = false }: { appRef: 
         approvals={approvals}
         onDecide={(id, ok) => void decide(id, ok)}
         onTogglePin={(v) => void togglePin(v)}
-        onToggleShare={() => void toggleShare()}
+        onShare={() => setSharing(true)}
         onUninstall={() => void uninstall()}
         isPlatformAdmin={isPlatformAdmin}
         onListInStore={() => void listInStore()}
         onManage={detail.source === "workspace" ? () => go({ name: "asset", assetId: appRef.slice(4) }) : undefined}
         onPermissions={() => setPermsOpen(true)}
       />
+      {/* 分享：应用的可见性 / 授权即资产的（spec 2026-10-07-asset-governance-design.md §9.3）；商店应用（store:）不能分享 */}
+      {sharing && appRef.startsWith("res:") && (
+        <ShareDialog
+          assetId={appRef.slice(4)}
+          name={detail.name}
+          kind="app"
+          onClose={() => setSharing(false)}
+          onSaved={() => void Promise.all([load(), refresh().catch(() => {})])}
+        />
+      )}
       <Dialog open={permsOpen} onOpenChange={(o) => !o && setPermsOpen(false)}>
         <DialogContent className="max-w-lg">
           <DialogHeader>

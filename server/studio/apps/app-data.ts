@@ -7,6 +7,7 @@ import { isSerializationFailure, isUniqueViolation, repo } from "../../db/data-s
 import { Assets, AssetTables, TableRows } from "../../db/entities.ts";
 import { fail, now, transaction, type Context } from "../../store";
 import { createAsset, workspaceOwner } from "../../assets/repo";
+import { deletePaths } from "../../assets/paths";
 
 const VALUE_MAX = 256 * 1024;
 const totalMax = () => Math.max(1024, Number(process.env.APP_DATA_MAX_BYTES) || 20 * 1024 * 1024);
@@ -141,6 +142,8 @@ export async function dropAppTables(workspaceId: string, appRef: string): Promis
   if (!tables.length) return;
   const ids = tables.map((t) => t.id);
   await repo(TableRows).delete({ tableId: In(ids) });
+  const assetIds = (await repo(Assets).find({ where: { workspaceId, kind: "table", locatorId: In(ids) }, select: { id: true } })).map((a) => a.id);
   await repo(Assets).delete({ workspaceId, kind: "table", locatorId: In(ids) });
+  await deletePaths(assetIds);
   await repo(AssetTables).delete({ id: In(ids) });
 }

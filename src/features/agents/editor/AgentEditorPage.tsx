@@ -327,7 +327,7 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
         confirmLabel={t("放弃更改")}
         onConfirm={async () => form.discard()}
       />
-      {sharing && original && <ShareDialog assetId={original.id} name={original.name} onClose={() => setSharing(false)} onSaved={() => void refresh().catch(() => {})} />}
+      {sharing && original && <ShareDialog assetId={original.id} name={original.name} kind="agent" onClose={() => setSharing(false)} onSaved={() => void refresh().catch(() => {})} />}
     </div>
   );
 }

@@ -478,7 +478,7 @@ async function memoryList(tc: StudioToolContext): Promise<Resource<MemoryConfig>
   return ((await resources(tc.ctx, "memory")) as Resource<MemoryConfig>[]).filter(
     (m) =>
       m.data.enabled &&
-      (m.data.scope === "workspace" || m.data.agentId === tc.agentId),
+      (m.data.scope === "workspace" || (m.data.agentId === tc.agentId && m.ownerId === tc.ctx.userId)),
   );
 }
 
@@ -491,7 +491,7 @@ async function writableMemory(
 ): Promise<Resource<MemoryConfig>> {
   await checkMemoryWrite(tc, context);
   const m = (await resource(tc.ctx, id, "memory")) as Resource<MemoryConfig>;
-  if (m.data.scope !== "workspace" && m.data.agentId !== tc.agentId)
+  if (m.data.scope !== "workspace" && (m.data.agentId !== tc.agentId || m.ownerId !== tc.ctx.userId))
     fail(403, "该记忆不属于此 Agent");
   return m;
 }

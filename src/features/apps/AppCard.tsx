@@ -4,8 +4,8 @@ import { Button } from "@/components/ui/button";
 import { AppIcon } from "./AppIcon";
 import { t } from "@/lib/i18n";
 
-/** 探索应用页的卡片（spec 2026-10-06 §6）。作者自己的卡片多一个分享开关。 */
-export function AppCard({ app, onOpen, onToggleShare, onUninstall }: { app: AppSummary; onOpen: () => void; onToggleShare?: () => void; onUninstall?: () => void }) {
+/** 探索应用页的卡片（spec 2026-10-06 §6）。作者自己的卡片多一个「分享…」（打开通用分享对话框）。 */
+export function AppCard({ app, onOpen, onShare, onUninstall }: { app: AppSummary; onOpen: () => void; onShare?: () => void; onUninstall?: () => void }) {
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-border-soft bg-surface p-4">
       <div className="flex items-start gap-3">
@@ -41,9 +41,9 @@ export function AppCard({ app, onOpen, onToggleShare, onUninstall }: { app: AppS
             {t("卸载")}
           </Button>
         )}
-        {onToggleShare && (
-          <Button size="sm" variant="ghost" onClick={onToggleShare}>
-            {app.visibility === "workspace" ? t("取消分享") : t("分享到空间")}
+        {onShare && (
+          <Button size="sm" variant="ghost" onClick={onShare}>
+            {t("分享…")}
           </Button>
         )}
       </div>

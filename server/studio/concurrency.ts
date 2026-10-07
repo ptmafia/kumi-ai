@@ -168,15 +168,23 @@ export async function finishHarnessRuns(finishMs: number): Promise<{ total: numb
 /** 等 harnessRuns 里的运行全部落定（每轮重读，覆盖中途新登记的运行），最多 ms 毫秒。
  * 以驱动 Promise 是否落定为准（落定后表项由各自的 finally 删除，但不依赖删除的时机）。 */
 const settledRuns = new WeakSet<Promise<void>>();
+const watchedRuns = new WeakSet<Promise<void>>();
+/** 有运行落定时唤醒正在等待的排空循环 */
+let wake: (() => void) | undefined;
 function pendingRuns(): Promise<void>[] {
   const out: Promise<void>[] = [];
   for (const p of harnessRuns.values()) {
     if (settledRuns.has(p)) continue;
     out.push(p);
-    void p.then(
-      () => settledRuns.add(p),
-      () => settledRuns.add(p),
-    );
+    // 每个 Promise 只挂一次落定标记（排空期间每 500ms 一轮，不能每轮都挂）
+    if (!watchedRuns.has(p)) {
+      watchedRuns.add(p);
+      const mark = () => {
+        settledRuns.add(p);
+        wake?.();
+      };
+      void p.then(mark, mark);
+    }
   }
   return out;
 }
@@ -188,10 +196,12 @@ async function waitUntilEmpty(ms: number): Promise<boolean> {
     const left = deadline - Date.now();
     if (left <= 0) return false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([
-      Promise.allSettled(pending),
-      new Promise<void>((resolve) => (timer = setTimeout(resolve, Math.min(left, 500)))),
-    ]);
+    // 等任意一个运行落定（由上面挂的标记唤醒）或 500ms；不在每一轮给每个 Promise 挂新回调
+    await new Promise<void>((resolve) => {
+      wake = resolve;
+      timer = setTimeout(resolve, Math.min(left, 500));
+    });
+    wake = undefined;
     if (timer) clearTimeout(timer);
     // 让落定标记（上面的 then）先跑完再判断
     await new Promise((r) => setImmediate(r));

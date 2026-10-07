@@ -1147,7 +1147,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           }
         }
       }
-      let session: Awaited<ReturnType<typeof ownSession>>;
+      let session: Awaited<ReturnType<typeof ownSession>> | undefined;
       let startedRunId: string;
       try {
         session = b.sessionId
@@ -1165,10 +1165,12 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         );
       } catch (e) {
         if (idempotencyKey) await repo(Idempotency).delete({ key: idempotencyKey, workspaceId: ctx.workspaceId, runId: IsNull() }).catch(() => undefined);
+        // 为这次调用新建的会话没跑起来（排空 503、上限 429 等）：删掉，不留空的「外部调用」会话（终审 M10）
+        if (!b.sessionId && session) await repo(Sessions).delete({ id: session.id, workspaceId: ctx.workspaceId, activeRun: IsNull() }).catch(() => undefined);
         throw e;
       }
       if (idempotencyKey)
-        await repo(Idempotency).update({ key: idempotencyKey, workspaceId: ctx.workspaceId }, { runId: startedRunId, sessionId: session.id });
+        await repo(Idempotency).update({ key: idempotencyKey, workspaceId: ctx.workspaceId }, { runId: startedRunId, sessionId: session!.id });
       if (url.searchParams.get("stream"))
         return streamRunEvents(ctx, res, startedRunId);
       return send(res, { runId: startedRunId, sessionId: session.id }, 201);

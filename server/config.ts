@@ -5,13 +5,13 @@ type Env = Record<string, string | undefined>;
 /** 只接受正整数 / 非负整数的配置（毫秒、字节、个数） */
 const POSITIVE = [
   "PORT", "HEARTBEAT_MS", "INSTANCE_STALE_MS", "APPROVAL_POLL_MS", "COMMAND_POLL_MS", "COMMAND_WAIT_MS", "SSE_HEARTBEAT_MS",
-  "SHUTDOWN_GRACE_MS", "DRAIN_TIMEOUT_MS", "STARTUP_SETTLE_BUDGET_MS", "SETTLE_WAIT_MS", "HARNESS_IDLE_MS", "MAX_CONCURRENT_RUNS", "MAX_RUNS_PER_WORKSPACE",
+  "SHUTDOWN_GRACE_MS", "STARTUP_SETTLE_BUDGET_MS", "SETTLE_WAIT_MS", "HARNESS_IDLE_MS", "MAX_CONCURRENT_RUNS", "MAX_RUNS_PER_WORKSPACE",
   "E2B_IDLE_MS", "E2B_EXEC_TIMEOUT_MS", "PREVIEW_IDLE_MS", "SANDBOX_RESPONSE_MAX_BYTES", "APP_TOOL_TIMEOUT_MS", "APP_INVOKE_PER_MINUTE",
   "APP_DATA_MAX_BYTES", "ASSET_FILE_MAX_BYTES", "KEEP_ALIVE_TIMEOUT_MS", "DB_POOL_MAX", "DB_CONNECT_TIMEOUT_MS", "DB_STATEMENT_TIMEOUT_MS",
-  "DB_LOCK_WARN_MS", "RETENTION_DAYS", "TRUST_PROXY", "LLM_IDLE_TIMEOUT_MS", "RUN_WATCHDOG_GRACE_MS", "LLM_CONNECT_TIMEOUT_MS",
+  "DB_LOCK_WARN_MS", "RETENTION_DAYS", "LLM_IDLE_TIMEOUT_MS", "RUN_WATCHDOG_GRACE_MS", "LLM_CONNECT_TIMEOUT_MS",
   "DNS_LOOKUP_TIMEOUT_MS", "SESSION_CACHE_IDLE_MS", "E2B_EXEC_DEFAULT_TIMEOUT_MS", "MCP_CONNECT_DEADLINE_MS", "MCP_IDLE_TIMEOUT_MS", "PUBLISH_LOCK_WAIT_MS", "SANDBOX_EXEC_MAX_TIMEOUT_MS",
 ];
-const NON_NEGATIVE = ["PRESTOP_DELAY_MS"];
+const NON_NEGATIVE = ["PRESTOP_DELAY_MS", "DRAIN_TIMEOUT_MS", "TRUST_PROXY"];
 const ENUMS: Record<string, string[]> = {
   SESSION_STORE: ["jsonl", "db"],
   LOG_FORMAT: ["json", "pretty"],
@@ -40,6 +40,9 @@ export function validateConfig(env: Env = process.env): ConfigReport {
   if (production) {
     if (!publicUrl) errors.push("生产环境必须设置 STUDIO_PUBLIC_URL（用户访问 Studio 的 https 地址，OAuth 回调、应用工具回调、Cookie 都依赖它）");
     else if (!https) errors.push(`STUDIO_PUBLIC_URL 在生产环境必须是 https 地址（现在是 "${publicUrl}"）`);
+    if (!has("STUDIO_ENCRYPTION_KEY"))
+      warnings.push("生产环境建议用 STUDIO_ENCRYPTION_KEY 注入主密钥（放在密钥管理服务里）：现在用的是 DATA_DIR 里的密钥文件，卷丢了所有已存密钥都解不开");
+    if (!has("SETUP_TOKEN")) warnings.push("没有设置 SETUP_TOKEN：空库无法完成首次初始化（已经初始化过的可以忽略）");
     if (has("STUDIO_PUBLIC_TUNNEL")) errors.push("STUDIO_PUBLIC_TUNNEL 是本地开发用的临时隧道，生产环境不能设置");
     if (!multiInstance)
       warnings.push("当前不是多实例形态（需要 DATABASE_URL + SESSION_STORE=db + INSTANCE_ID）：只能单实例运行，发布更新时服务会中断，无法零停机");

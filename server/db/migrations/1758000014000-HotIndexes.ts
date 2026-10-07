@@ -18,6 +18,11 @@ export class HotIndexes1758000014000 implements MigrationInterface {
     const QUOTE = d === "mysql" ? "`" : '"';
     const Q = (name: string) => `${QUOTE}${name}${QUOTE}`;
     const index = async (name: string, table: string, cols: string[]) => {
+      // pg：上次 CONCURRENTLY 建到一半失败会留下 INVALID 索引，IF NOT EXISTS 会把它当成已建好——先删掉无效的再建
+      if (d === "postgres") {
+        const bad = await q.query(`SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname = $1 AND NOT i.indisvalid`, [name]);
+        if (bad.length) await q.query(`DROP INDEX CONCURRENTLY IF EXISTS ${name}`);
+      }
       const on = `${Q(table)}(${cols.map(Q).join(",")})`;
       const stmt =
         d === "mysql"

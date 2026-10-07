@@ -1241,18 +1241,24 @@ export async function forceFinishStuckRun(ctx: Context, runId: string, sessionId
   console.warn(`[wiring] 运行 ${runId} 超过时间上限后仍未停止，强制结束`);
   harnessCancelReasons.set(runId, "已达到运行时间上限");
   abortRunCascade(runId);
+  // 连同卡住的子运行（call_agent）一起：它们同样不会自己落定，会一直占槽位、续心跳
+  const tree: string[] = [runId];
+  for (let i = 0; i < tree.length; i++) for (const [child, parent] of cascadeParent) if (parent === tree[i] && !tree.includes(child)) tree.push(child);
   try {
     const { interruptRuns } = await import("./recovery");
-    await interruptRuns([runId], [sessionId], "运行超过时间上限后仍未停止（可能有工具没有响应中止），已强制结束；外部动作是否生效请核实执行记录。");
+    await interruptRuns(tree, [sessionId], "运行超过时间上限后仍未停止（可能有工具没有响应中止），已强制结束；外部动作是否生效请核实执行记录。");
   } catch (e) {
     console.warn("[wiring] 强制结束运行写库失败：" + (e instanceof Error ? e.message : String(e)));
   }
   await closeSessionHarness(ctx.workspaceId, sessionId).catch(() => undefined);
-  harnessRuns.delete(runId);
-  runAbortControllers.delete(runId);
-  runWorkspaces.delete(runId);
-  harnessRunLanes.delete(runId);
-  cascadeLanes.delete(runId);
+  for (const id of tree) {
+    harnessRuns.delete(id);
+    runAbortControllers.delete(id);
+    runWorkspaces.delete(id);
+    harnessRunLanes.delete(id);
+    cascadeLanes.delete(id);
+    cascadeParent.delete(id);
+  }
 }
 
 /** 被中止的运行落成什么状态：停机排空以「服务升级」原因中止的是 interrupted（前端提供「继续」），其余是 cancelled。 */

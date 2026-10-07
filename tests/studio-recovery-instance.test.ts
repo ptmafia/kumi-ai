@@ -155,3 +155,27 @@ test("运行硬看门狗：超过时间上限 + 宽限仍没落定的运行（�
   assert.match(String(row.error), /时间上限/);
   assert.equal((await findRow("sessions", { id: stuck.sessionId })).activeRun, null);
 });
+
+test("运行硬看门狗连带处理卡住的子运行（call_agent）：子运行同样落定、摘出在途表，不再占槽位与续心跳", async () => {
+  const { forceFinishStuckRun } = await import("../server/studio/wiring");
+  const { cascadeParent } = await import("../server/studio/concurrency");
+  const parent = await seedRun("stuck_parent", { instanceId: INSTANCE_ID, heartbeatAt: now() });
+  const child = await seedRun("stuck_child", { instanceId: INSTANCE_ID, heartbeatAt: now() });
+  harnessRuns.set(parent.runId, new Promise<void>(() => {}));
+  harnessRuns.set(child.runId, new Promise<void>(() => {}));
+  cascadeParent.set(child.runId, parent.runId);
+  await forceFinishStuckRun({ workspaceId, userId: "u_rci", role: "owner" }, parent.runId, parent.sessionId);
+  assert.equal(harnessRuns.has(child.runId), false);
+  assert.equal((await findRow("runs", { id: child.runId })).status, "interrupted");
+  assert.equal(cascadeParent.has(child.runId), false);
+});
+
+test("回收时驱动实例刚好续上心跳：这一行不改，审批与会话锁都不动（终审 M9）", async () => {
+  const live = await seedRun("just_beat", { instanceId: "peer-live", heartbeatAt: now() });
+  const n = await interruptRuns([live.runId], [live.sessionId], "失联", { staleBefore: now() - INSTANCE_STALE_MS });
+  assert.equal(n, 0);
+  assert.equal((await findRow("runs", { id: live.runId })).status, "running");
+  assert.equal((await findRow("sessions", { id: live.sessionId })).activeRun, live.runId);
+  assert.equal((await findRow("actions", { runId: live.runId })).status, "awaiting_approval");
+  assert.ok(!(await findRow("sessions", { id: live.sessionId })).needsResume);
+});

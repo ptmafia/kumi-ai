@@ -17,14 +17,17 @@ export async function runRetention(o: { days?: number; batch?: number } = {}): P
   const days = o.days ?? (Number(process.env.RETENTION_DAYS) || 90);
   const batch = o.batch ?? 500;
   const cutoff = now() - days * DAY;
-  let cursor = Number((await repo(SystemMeta).findOneBy({ key: CURSOR }))?.value || 0);
+  // 游标是 (createdAt, id)：同一毫秒创建的多个运行跨批次也不会被跳过
+  const saved = String((await repo(SystemMeta).findOneBy({ key: CURSOR }))?.value || "0|");
+  let cursor = Number(saved.split("|")[0]) || 0;
+  let cursorId = saved.split("|")[1] ?? "";
   let runs = 0;
   for (;;) {
     // 按创建时间顺序往前推；遇到还在跑的运行就停在它前面（它结束后下次再清，不会被游标跳过）
     const rows = await repo(Runs).find({
-      where: { createdAt: MoreThan(cursor) as never },
+      where: [{ createdAt: MoreThan(cursor) as never }, { createdAt: cursor as never, id: MoreThan(cursorId) }],
       select: { id: true, createdAt: true, status: true },
-      order: { createdAt: "ASC" },
+      order: { createdAt: "ASC", id: "ASC" },
       take: batch,
     });
     const due: typeof rows = [];
@@ -44,7 +47,8 @@ export async function runRetention(o: { days?: number; batch?: number } = {}): P
       await repo(Idempotency).delete({ runId: In(ids) });
       runs += ids.length;
       cursor = Number(due[due.length - 1].createdAt);
-      await repo(SystemMeta).upsert({ key: CURSOR, value: String(cursor), updatedAt: now() }, ["key"]);
+      cursorId = due[due.length - 1].id;
+      await repo(SystemMeta).upsert({ key: CURSOR, value: `${cursor}|${cursorId}`, updatedAt: now() }, ["key"]);
     }
     if (blocked || rows.length < batch) break;
   }

@@ -92,7 +92,7 @@ export async function reclaimStaleRuns(): Promise<{ reclaimed: number }> {
   ).filter((r) => !harnessRuns.has(r.id));
   if (!rows.length) return { reclaimed: 0 };
   const { interruptRuns } = await import("./recovery");
-  const n = await interruptRuns(rows.map((r) => r.id), [...new Set(rows.map((r) => r.sessionId))], "驱动该运行的实例已失联；外部动作不会自动重试，请核实执行记录。");
+  const n = await interruptRuns(rows.map((r) => r.id), [...new Set(rows.map((r) => r.sessionId))], "驱动该运行的实例已失联；外部动作不会自动重试，请核实执行记录。", { staleBefore });
   if (n) {
     inc("runs_reclaimed_total", {}, n);
     console.warn(`[instance] 回收了 ${n} 个失联的运行`);

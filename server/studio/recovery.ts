@@ -24,7 +24,7 @@
 // toolCallId。planned 的调用不在这个列表里（:1390 跳过）——它们还没开始执行，
 // 结果是确定的"没执行"，不属于"结果未知"。
 import { BACKGROUND_CONTEXT, type AgentLane } from "@earendil-works/pi-agent-core";
-import { In, IsNull, Not } from "typeorm";
+import { In, LessThan, IsNull, Not } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { Actions, Events, InterruptedEffects, Runs, Sessions } from "../db/entities.ts";
 import { resource, transaction, now, sha, type Context } from "../store";
@@ -453,17 +453,22 @@ export const STARTUP_SETTLE_BUDGET_MS = Number(process.env.STARTUP_SETTLE_BUDGET
  * 运行、nav: 导航锁都会被错放）。启动收尾与活实例的周期回收（server/studio/instance.ts）共用。
  * 返回真正被改成 interrupted 的行数（条件更新，别的实例同时回收也不会重复）。
  */
-export async function interruptRuns(runIds: string[], sessionIds: string[], error: string): Promise<number> {
+export async function interruptRuns(runIds: string[], sessionIds: string[], error: string, opts: { staleBefore?: number } = {}): Promise<number> {
   if (!runIds.length) return 0;
   let changed = 0;
   await transaction(async () => {
-    if (sessionIds.length) await repo(Sessions).update({ id: In(sessionIds) }, { needsResume: true });
     // 逐行条件更新：只有真正把它从「运行中」改成 interrupted 的那一方补发 run_finished（多个实例同时回收也不重复）
-    const live = await repo(Runs).find({ where: { id: In(runIds), status: In(RUNNING_STATUSES) }, select: { id: true, workspaceId: true } });
+    const live = await repo(Runs).find({ where: { id: In(runIds), status: In(RUNNING_STATUSES) }, select: { id: true, workspaceId: true, sessionId: true } });
+    const done: { id: string; sessionId: string }[] = [];
     for (const x of live) {
-      const r = await repo(Runs).update({ id: x.id, status: In(RUNNING_STATUSES) }, { status: "interrupted", error, finishedAt: now() });
+      // 回收时再核对一次心跳仍然过期：查询与更新之间驱动实例可能刚续上心跳（终审 M9）
+      const r = await repo(Runs).update(
+        { id: x.id, status: In(RUNNING_STATUSES), ...(opts.staleBefore ? { heartbeatAt: LessThan(opts.staleBefore) } : {}) },
+        { status: "interrupted", error, finishedAt: now() },
+      );
       if (!r.affected) continue;
       changed++;
+      done.push({ id: x.id, sessionId: x.sessionId });
       await repo(Events).insert({
         workspaceId: x.workspaceId,
         runId: x.id,
@@ -472,15 +477,20 @@ export async function interruptRuns(runIds: string[], sessionIds: string[], erro
         createdAt: now(),
       });
     }
+    // 回收（带 staleBefore）只处理真正被改成 interrupted 的运行：驱动实例刚续上心跳的那些，审批、会话锁、会话状态都不能动
+    const ids = opts.staleBefore ? done.map((d) => d.id) : runIds;
+    const sessions = opts.staleBefore ? [...new Set(done.map((d) => d.sessionId))] : sessionIds;
+    if (sessions.length) await repo(Sessions).update({ id: In(sessions) }, { needsResume: true });
+    if (!ids.length) return;
     await repo(Actions).update(
-      { runId: In(runIds), status: "awaiting_approval" },
+      { runId: In(ids), status: "awaiting_approval" },
       { status: "expired", reason: NOT_EXECUTED_REASON, updatedAt: now() },
     );
     await repo(Actions).update(
-      { runId: In(runIds), status: In(["executing", "approved"]) },
+      { runId: In(ids), status: In(["executing", "approved"]) },
       { status: "unknown", updatedAt: now() },
     );
-    await repo(Sessions).update({ activeRun: In(runIds) }, { activeRun: null });
+    await repo(Sessions).update({ activeRun: In(ids) }, { activeRun: null });
   });
   return changed;
 }

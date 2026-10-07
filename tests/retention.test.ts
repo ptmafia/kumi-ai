@@ -53,3 +53,11 @@ test("过期的登录会话 / OAuth state / 应用令牌清掉，未过期的保
   assert.equal(await countRows("oauth_states", { state: "st_old" }), 0);
   assert.equal(await countRows("app_tokens", {}), 0);
 });
+
+test("同一毫秒创建的多个运行跨批次也都会被清（游标是 (createdAt, id)，不会因为时间相同跳过）", async () => {
+  const t = now() - 95 * DAY; // 游标之后、仍在保留期之外
+  for (const id of ["run_tie_a", "run_tie_b", "run_tie_c"]) await seedRun(id, "completed", t);
+  const r = await runRetention({ days: 90, batch: 1 });
+  assert.ok(r.runs >= 3, JSON.stringify(r));
+  for (const id of ["run_tie_a", "run_tie_b", "run_tie_c"]) assert.equal(await countRows("events", { runId: id }), 0, id);
+});

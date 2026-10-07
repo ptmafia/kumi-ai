@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { setWorkspace } from "@/api";
-import { Toaster } from "@/components/ui/sonner";
+import { Toaster, toast } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthPage } from "@/features/auth/AuthPage";
 import { emitAppEvent, onAppEvent } from "@/lib/appEvents";
+import { UPDATE_TEXT } from "@/lib/appVersion";
 import { ReauthDialog } from "./ReauthDialog";
 import { RouteView } from "./RouteView";
 import { Shell } from "./Shell";
@@ -17,6 +18,14 @@ export default function App() {
   // 登录过期（任何接口 401）：叠一个重新登录对话框，不卸载当前页面（F2）
   const [reauth, setReauth] = useState(false);
   useEffect(() => onAppEvent("unauthorized", () => setReauth(true)), []);
+  // 服务端已经是新版本（F4）：不强制刷新（可能有没发出的草稿），只提示一次，留着直到用户处理
+  useEffect(
+    () =>
+      onAppEvent("newVersion", () =>
+        toast.info(UPDATE_TEXT.message, { id: "app-version", duration: Infinity, action: { label: UPDATE_TEXT.action, onClick: () => window.location.reload() } }),
+      ),
+    [],
+  );
   const ready = state.status === "ready";
   useEffect(() => {
     // 退出登录、回到登录页之后，之前的 401 不再算数

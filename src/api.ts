@@ -1,5 +1,6 @@
 import { createApiClient, readErrorMessage, type ApiOptions } from "@/lib/apiClient";
 import { emitAppEvent } from "@/lib/appEvents";
+import { APP_VERSION, createVersionWatcher } from "@/lib/appVersion";
 import { readStorage, writeStorage } from "@/lib/storage";
 
 const WORKSPACE_KEY = "pi-workspace";
@@ -14,6 +15,7 @@ const client = createApiClient({
   fetch: (url, init) => fetch(url, init),
   getWorkspaceId: () => workspaceId,
   onUnauthorized: () => emitAppEvent("unauthorized"),
+  onVersion: createVersionWatcher(APP_VERSION, (v) => emitAppEvent("newVersion", v)),
 });
 
 export type { ApiOptions };

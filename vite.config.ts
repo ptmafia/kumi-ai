@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { fileURLToPath } from "node:url";
@@ -16,10 +16,33 @@ function coreVersion(): string {
   }
 }
 
-export default defineConfig({
-  plugins: [react(), tailwindcss()],
-  resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
-  define: { __PI_CORE_VERSION__: JSON.stringify(coreVersion()) },
-  build: { outDir: "dist/client" },
-  server: { host: "127.0.0.1", allowedHosts: ["terminal.local"] },
+/**
+ * 前端构建版本（F4）：环境变量 APP_VERSION（发布流水线给）优先，否则 package 版本 + 构建时间。
+ * 注入为 __APP_VERSION__（src/lib/appVersion.ts），并写进 dist/client/version.json——服务端启动时读它，
+ * 在每个 /api 响应上带 x-app-version，旧页面据此提示刷新。开发服务器里是 "dev"，不检查。
+ */
+export function computeAppVersion(env: Record<string, string | undefined>, pkgVersion: string, now: number): string {
+  return env.APP_VERSION || `${pkgVersion}-${now.toString(36)}`;
+}
+
+/** 构建时往客户端产物根目录写 version.json */
+export function versionJsonPlugin(version: string): Plugin {
+  return {
+    name: "pi-app-version-json",
+    apply: "build",
+    generateBundle() {
+      this.emitFile({ type: "asset", fileName: "version.json", source: JSON.stringify({ version }) });
+    },
+  };
+}
+
+export default defineConfig(({ command }) => {
+  const appVersion = command === "build" ? computeAppVersion(process.env, readJson("./package.json").version, Date.now()) : "dev";
+  return {
+    plugins: [react(), tailwindcss(), versionJsonPlugin(appVersion)],
+    resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
+    define: { __PI_CORE_VERSION__: JSON.stringify(coreVersion()), __APP_VERSION__: JSON.stringify(appVersion) },
+    build: { outDir: "dist/client" },
+    server: { host: "127.0.0.1", allowedHosts: ["terminal.local"] },
+  };
 });

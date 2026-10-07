@@ -54,6 +54,8 @@ export async function runRetention(o: { days?: number; batch?: number } = {}): P
   expired += (await repo(OAuthStates).delete({ expiresAt: LessThan(t) })).affected ?? 0;
   expired += (await repo(AppTokens).delete({ expiresAt: LessThan(t) })).affected ?? 0;
   expired += (await repo(Invites).delete({ expiresAt: LessThan(t - 30 * DAY), acceptedAt: IsNull() })).affected ?? 0;
+  // 起运行前就中断留下的幂等空占位
+  expired += (await repo(Idempotency).delete({ runId: IsNull(), createdAt: LessThan(t - 3600_000) })).affected ?? 0;
   return { runs, expired };
 }
 

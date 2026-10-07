@@ -13,7 +13,7 @@ import { createSession } from "./studio/sessions";
 import { platformCloudflareSandbox, platformPublishConfig, platformTrustedHosts } from "./studio/cloudflare-platform";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
-import { In, IsNull, Not, MoreThan } from "typeorm";
+import { In, IsNull, LessThan, Not, MoreThan } from "typeorm";
 import { repo, isUniqueViolation } from "./db/data-source.ts";
 import {
   Actions,
@@ -1123,16 +1123,28 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       // 幂等（审查 D3）：先占位再起运行——并发的同键请求只有一个能插进去；
       // 别人已经起好了就返回同一个运行，还在起就 409（稍后重试会拿到结果）；起运行失败则释放占位，允许用同一个键重试
       if (idempotencyKey) {
+        const reserve = () => repo(Idempotency).insert({ key: idempotencyKey, workspaceId: ctx.workspaceId, runId: null, sessionId: null, createdAt: Date.now() });
         try {
-          await repo(Idempotency).insert({ key: idempotencyKey, workspaceId: ctx.workspaceId, runId: null, sessionId: null, createdAt: Date.now() });
+          await reserve();
         } catch (e) {
           if (!isUniqueViolation(e)) throw e;
           const seen = await repo(Idempotency).findOne({
             where: { key: idempotencyKey, workspaceId: ctx.workspaceId },
-            select: { key: true, runId: true, sessionId: true },
+            select: { key: true, runId: true, sessionId: true, createdAt: true },
           });
           if (seen?.runId) return send(res, { runId: seen.runId, sessionId: seen.sessionId, reused: true });
-          throw new ApiError(409, "相同 Idempotency-Key 的请求正在处理，请稍后重试", { retryAfter: 1 });
+          // 空占位超过 2 分钟：上一个请求在占位与起运行之间死掉了（进程被杀等），条件删除后由本请求接手
+          const stale = seen && Date.now() - Number(seen.createdAt) > 120_000;
+          const taken = stale
+            ? ((await repo(Idempotency).delete({ key: idempotencyKey, workspaceId: ctx.workspaceId, runId: IsNull(), createdAt: LessThan(Date.now() - 120_000) })).affected ?? 0) > 0
+            : false;
+          if (!taken) throw new ApiError(409, "相同 Idempotency-Key 的请求正在处理，请稍后重试", { retryAfter: 1 });
+          try {
+            await reserve();
+          } catch (e2) {
+            if (isUniqueViolation(e2)) throw new ApiError(409, "相同 Idempotency-Key 的请求正在处理，请稍后重试", { retryAfter: 1 });
+            throw e2;
+          }
         }
       }
       let session: Awaited<ReturnType<typeof ownSession>>;

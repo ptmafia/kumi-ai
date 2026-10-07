@@ -62,3 +62,13 @@ test("起运行失败（会话不属于这个 Agent）时不留占位：换对�
   assert.equal(ok.status, 201, JSON.stringify(ok));
   assert.equal(await countRows("runs", { id: ok.body.runId }), 1);
 });
+
+test("进程在占位与填写运行之间死掉留下的空占位：超过 2 分钟视为过期，同一个键可以重新起运行", async () => {
+  const { insertRow } = await import("./helpers/db.ts");
+  await insertRow("idempotency", { workspaceId: "ws_idem_a", key: "stale-key", runId: null, sessionId: null, createdAt: Date.now() - 5 * 60_000 });
+  const r = await run(keyA, agentA, "stale-key");
+  assert.equal(r.status, 201, JSON.stringify(r));
+  const fresh = await insertRow("idempotency", { workspaceId: "ws_idem_a", key: "busy-key", runId: null, sessionId: null, createdAt: Date.now() });
+  void fresh;
+  assert.equal((await run(keyA, agentA, "busy-key")).status, 409, "刚占位的仍算进行中");
+});

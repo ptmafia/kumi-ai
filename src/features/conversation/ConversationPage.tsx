@@ -141,7 +141,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
         />
       )}
       {actions.dialogs}
-      {sharing && <ShareDialog assetId={sessionId} name={c.title} onClose={() => setSharing(false)} />}
+      {sharing && <ShareDialog assetId={sessionId} name={c.title} kind="conversation" onClose={() => setSharing(false)} />}
       <RunTraceDialog runId={live.runId ?? c.detail.runs.at(-1)?.id ?? null} open={traceOpen} onClose={() => setTraceOpen(false)} />
     </div>
   );

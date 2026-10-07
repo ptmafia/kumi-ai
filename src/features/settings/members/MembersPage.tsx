@@ -4,7 +4,6 @@ import { toast } from "sonner";
 import { api, del, post } from "@/api";
 import type { Bootstrap } from "../../../../shared/types";
 import { ROLE_LABEL } from "@/app/permissions";
-import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Drawer } from "@/components/Drawer";
 import { EmptyState } from "@/components/EmptyState";
 import { Pick } from "@/components/Field";
@@ -16,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { LoadError, SettingsHeader } from "../SettingsHeader";
+import { RemoveMemberDialog } from "./RemoveMemberDialog";
 import { EMPTY_MEMBER, canRemoveMember, validateMember, type Member, type PendingInvite } from "./members";
 import { formatDay } from "@/lib/format";
 import { t } from "@/lib/i18n";
@@ -160,19 +160,7 @@ export function MembersPage({ data }: { data: Bootstrap }) {
         </>
       )}
       {mounted && <MemberDrawer open={adding} onClose={closeAdd} onAdded={reload} />}
-      <ConfirmDialog
-        open={!!removing}
-        onClose={() => setRemoving(null)}
-        title={t("移除成员『{name}』？", { name: target?.name ?? "" })}
-        description={t("移除后该账户立刻失去当前工作空间的访问权；需要恢复时可以重新邀请同一邮箱。")}
-        confirmLabel={t("确认移除")}
-        errorPrefix={t("移除成员失败：")}
-        successMessage={t("已移除成员")}
-        onConfirm={async () => {
-          await del(`/members/${removing!.id}`);
-          await reload();
-        }}
-      />
+      <RemoveMemberDialog open={!!removing} member={target} members={load.status === "ready" ? load.members : []} onClose={() => setRemoving(null)} onRemoved={reload} />
     </>
   );
 }

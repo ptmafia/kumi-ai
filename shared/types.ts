@@ -205,6 +205,8 @@ export type Bootstrap = {
     /** 平台内置的 Cloudflare：sandbox = 能选 Cloudflare 沙箱；hosts = 预览窗口可信主机。凭据只在服务端 */
     cloudflare: { sandbox: boolean; hosts: string[] };
     allowPrivateIntegrations: boolean;
+    /** 分享设置（工作空间所有者在「设置 · 分享」里改）：是否允许公开链接 */
+    sharing?: { publicLinks?: boolean };
   };
   /** 应用即扩展：侧边栏固定的应用（按顺序） */
   apps: { pinned: PinnedApp[] };

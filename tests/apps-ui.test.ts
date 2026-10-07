@@ -76,8 +76,9 @@ test("AppCard：图标、名称、简介、作者 · 版本 · 安装数；已�
   const notInstalled = renderToStaticMarkup(h(AppCard, { app: detail(), onOpen: () => {} } as any));
   for (const s of ["周报助手", "每周一键生成周报", "小王", "v3", "4 人在用", "安装"]) assert.ok(notInstalled.includes(s), s);
   assert.match(renderToStaticMarkup(h(AppCard, { app: detail({ installed: true }), onOpen: () => {} } as any)), /打开/);
-  const mine = renderToStaticMarkup(h(AppCard, { app: detail({ mine: true, visibility: "private" }), onOpen: () => {}, onToggleShare: () => {} } as any));
-  assert.match(mine, /分享到空间/);
+  const mine = renderToStaticMarkup(h(AppCard, { app: detail({ mine: true, visibility: "private" }), onOpen: () => {}, onShare: () => {} } as any));
+  assert.match(mine, /分享…/, "分享改为打开通用分享对话框");
+  assert.doesNotMatch(mine, /分享到空间|取消分享/);
   assert.match(mine, /仅自己可见/);
 });
 
@@ -110,7 +111,7 @@ test("应用栏：名称与版本、固定开关、作者能改分享、等待�
       approvals: [{ actionId: "act1", name: "发送邮件" }],
       onDecide: () => {},
       onTogglePin: () => {},
-      onToggleShare: () => {},
+      onShare: () => {},
       onUninstall: () => {},
     } as any),
   );
@@ -137,11 +138,11 @@ test("商店应用卡片标出「商店」；探索页推荐分两块（商店 /
 
 test("应用栏：平台管理员能把空间应用上架到商店；商店应用不显示分享", () => {
   const forAdmin = renderToStaticMarkup(
-    h(AppBarView, { detail: detail({ installed: true, mine: true, install: { ...detail().install, installed: true } }), approvals: [], isPlatformAdmin: true, onDecide() {}, onTogglePin() {}, onToggleShare() {}, onUninstall() {}, onListInStore() {} } as any),
+    h(AppBarView, { detail: detail({ installed: true, mine: true, install: { ...detail().install, installed: true } }), approvals: [], isPlatformAdmin: true, onDecide() {}, onTogglePin() {}, onShare() {}, onUninstall() {}, onListInStore() {} } as any),
   );
   assert.match(forAdmin, /应用操作/);
   const storeApp = renderToStaticMarkup(
-    h(AppBarView, { detail: detail({ source: "store", visibility: "store", ref: "store:l1", install: { ...detail().install, installed: true } }), approvals: [], isPlatformAdmin: true, onDecide() {}, onTogglePin() {}, onToggleShare() {}, onUninstall() {} } as any),
+    h(AppBarView, { detail: detail({ source: "store", visibility: "store", ref: "store:l1", install: { ...detail().install, installed: true } }), approvals: [], isPlatformAdmin: true, onDecide() {}, onTogglePin() {}, onShare() {}, onUninstall() {} } as any),
   );
   assert.match(storeApp, /来自应用商店/);
   assert.doesNotMatch(storeApp, /已分享到空间|仅自己可见/);
@@ -158,12 +159,13 @@ test("商店管理的一行：名称、版本、来源作者、状态；上架�
 
 test("审查 I5：作者在应用栏有「管理（资产详情）」；所有人有「权限」；不可用的已安装应用卡片能卸载", async () => {
   const bar = renderToStaticMarkup(
-    h(AppBarView, { detail: detail({ mine: true, install: { ...detail().install, installed: true } }), approvals: [], onDecide() {}, onTogglePin() {}, onToggleShare() {}, onUninstall() {}, onManage() {}, onPermissions() {} } as any),
+    h(AppBarView, { detail: detail({ mine: true, install: { ...detail().install, installed: true } }), approvals: [], onDecide() {}, onTogglePin() {}, onShare() {}, onUninstall() {}, onManage() {}, onPermissions() {} } as any),
   );
   assert.match(bar, /应用操作/);
   const { appMenuActions } = await import("../src/features/apps/AppBarView.tsx");
   const labels = (d: any, canList = false) => appMenuActions(d, canList).map((x: any) => x.label);
-  assert.deepEqual(labels(detail({ mine: true, visibility: "private" })), ["权限", "分享到空间", "管理（资产详情）", "卸载"]);
+  assert.deepEqual(labels(detail({ mine: true, visibility: "private" })), ["权限", "分享…", "管理（资产详情）", "卸载"]);
+  assert.deepEqual(labels(detail({ mine: true, visibility: "workspace" })), ["权限", "分享…", "管理（资产详情）", "卸载"], "已分享的也是打开分享对话框，不再是开关");
   assert.deepEqual(labels(detail({ mine: false })), ["权限", "卸载"]);
   assert.deepEqual(labels(detail({ mine: false }), true), ["权限", "上架到应用商店", "卸载"]);
   const gone = renderToStaticMarkup(h(AppCard, { app: detail({ installed: true, available: false, unavailableReason: "应用已不再分享" }), onOpen() {}, onUninstall() {} } as any));

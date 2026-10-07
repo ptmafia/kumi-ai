@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AppWindow, Bot, ChevronRight, FileText, FileCode, Folder, FolderPlus, MessageSquareText, MessagesSquare, MoreHorizontal, Sparkles, Table2 } from "lucide-react";
+import { AppWindow, Bot, Brain, ChevronRight, FileText, FileCode, Folder, FolderPlus, MessageSquareText, MessagesSquare, MoreHorizontal, Plug, Sparkles, Table2, Wrench } from "lucide-react";
 import { toast } from "sonner";
 import type { Bootstrap, AssetKind } from "../../../shared/types";
 import { api, del, patch, post } from "@/api";
@@ -15,22 +15,30 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
 import { formatTime } from "@/lib/format";
 import { formatBytes } from "../../../shared/attachments";
 import { ShareDialog } from "./ShareDialog";
+import { TransferDialog } from "./TransferDialog";
 import {
+  FOLDER_PICKER_LIMIT,
   KIND_OPTIONS,
   SCOPE_OPTIONS,
   TRASHABLE,
   VISIBILITY_SHORT,
+  appendPage,
   browsing,
+  canTransfer,
   canEditItem,
   canManage,
   deleteCopy,
+  folderPickerPath,
   itemMeta,
   listPath,
   openRoute,
+  publicLinksEnabled,
   type LibraryItem,
+  type LibraryPage,
   type LibraryKindFilter,
   type LibraryScope,
 } from "./library";
@@ -46,10 +54,19 @@ const ICON: Partial<Record<AssetKind, typeof Folder>> = {
   conversation: MessagesSquare,
   agent: Bot,
   skill: Sparkles,
+  tool: Wrench,
+  mcp: Plug,
+  memory: Brain,
 };
 
-type Listing = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; items: LibraryItem[]; ancestors: { id: string; name: string }[] };
-type Pending = { type: "rename" | "share" | "delete" | "move"; item: LibraryItem } | { type: "folder" } | null;
+/** 追加下一页的状态：idle 可以继续加载；error 显示原因和重试，已加载的内容保留 */
+type Append = { status: "idle" } | { status: "loading" } | { status: "error"; message: string };
+type Listing =
+  | { status: "loading" }
+  | { status: "error"; message: string }
+  | { status: "ready"; items: LibraryItem[]; ancestors: { id: string; name: string }[]; nextCursor: string | null; append: Append };
+type RowAction = "rename" | "share" | "delete" | "move" | "transfer";
+type Pending = { type: RowAction; item: LibraryItem } | { type: "folder" } | null;
 
 /**
  * 资产库 #/assets（docs/superpowers/specs/2026-10-07-asset-model-design.md §4）：所有类型的资产在一处——
@@ -71,17 +88,33 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
     return () => clearTimeout(timer);
   }, [query]);
 
-  // 只采用最后一次请求的结果：慢的旧请求（换了筛选、搜索词）回来时不能盖掉新的列表
+  // 只采用最后一次请求的结果：慢的旧请求（换了筛选、搜索词）回来时不能盖掉新的列表。
+  // 第一页让序号 +1；追加下一页沿用当前序号——期间换了目录 / 筛选（序号变了）就丢掉这页
   const seq = useRef(0);
   const load = useCallback(async () => {
     const mine = ++seq.current;
     try {
-      const r = await api<{ items: LibraryItem[]; ancestors: { id: string; name: string }[] }>(listPath({ folderId, scope, kind, q }));
-      if (mine === seq.current) setListing({ status: "ready", items: sortItems(r.items), ancestors: r.ancestors });
+      const r = await api<LibraryPage>(listPath({ folderId, scope, kind, q }));
+      if (mine === seq.current) setListing({ status: "ready", items: r.items, ancestors: r.ancestors ?? [], nextCursor: r.nextCursor, append: { status: "idle" } });
     } catch (e) {
       if (mine === seq.current) setListing({ status: "error", message: (e as Error).message });
     }
   }, [folderId, scope, kind, q]);
+  const cursor = listing.status === "ready" ? listing.nextCursor : null;
+  const appendStatus = listing.status === "ready" ? listing.append.status : "idle";
+  const loadMore = useCallback(async () => {
+    if (!cursor || appendStatus === "loading") return;
+    const mine = seq.current;
+    const setAppend = (append: Append) => setListing((l) => (l.status === "ready" ? { ...l, append } : l));
+    setAppend({ status: "loading" });
+    try {
+      const r = await api<LibraryPage>(listPath({ folderId, scope, kind, q, cursor }));
+      if (mine !== seq.current) return;
+      setListing((l) => (l.status === "ready" && l.nextCursor === cursor ? { ...l, items: appendPage(l.items, r.items), nextCursor: r.nextCursor, append: { status: "idle" } } : l));
+    } catch (e) {
+      if (mine === seq.current) setAppend({ status: "error", message: (e as Error).message });
+    }
+  }, [cursor, appendStatus, folderId, scope, kind, q]);
   /** 改动之后：列表重取，全局数据（侧栏会话、资源）也刷新 */
   const reload = useCallback(async () => {
     await load();
@@ -103,9 +136,22 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
     }
   };
 
+  // 滚到底自动加载下一页：哨兵进入滚动容器的可见区就加载。每次游标变化重新观察——
+  // 加载完一页后哨兵仍在可见区（列表不够长）时会马上再触发一次。出错后不自动重试，等用户点「重试」
+  const scroller = useRef<HTMLDivElement>(null);
+  const sentinel = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    const el = sentinel.current;
+    if (!el || !cursor || appendStatus !== "idle" || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && void loadMore(), { root: scroller.current, rootMargin: "200px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [cursor, appendStatus, loadMore]);
+
   const items = listing.status === "ready" ? listing.items : [];
+  const me = { userId: data.user.id, role: data.workspace.role };
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+    <div ref={scroller} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       <PageHeader
         title={t("资产库")}
         description={t("团队的页面、文件、应用、存下来的消息、应用数据、会话与 Agent 都在这里：用目录整理，按需分享给成员。")}
@@ -183,10 +229,31 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
                 <span className="hidden w-28 truncate text-caption text-ink-3 md:block">{item.ownerName || "—"}</span>
                 <span className="hidden w-32 shrink-0 truncate whitespace-nowrap text-caption text-ink-3 md:block">{VISIBILITY_SHORT[item.visibility]}</span>
                 <span className="w-32 text-right text-caption text-ink-3">{formatTime(trashed ? item.deletedAt! : item.updatedAt)}</span>
-                <RowMenu item={item} onPick={(type) => setPending({ type, item })} onRestore={() => void restore(item)} />
+                <RowMenu item={item} transferable={canWrite && canTransfer(item, me)} onPick={(type) => setPending({ type, item })} onRestore={() => void restore(item)} />
               </li>
             );
           })}
+          {listing.status === "ready" && listing.nextCursor && (
+            <li ref={sentinel} className="flex items-center justify-center gap-2 px-4 py-2.5 text-caption text-ink-3">
+              {listing.append.status === "loading" ? (
+                <>
+                  <Spinner label={t("正在加载更多…")} className="size-3.5" />
+                  {t("正在加载更多…")}
+                </>
+              ) : listing.append.status === "error" ? (
+                <span role="alert" className="flex items-center gap-2 text-err-fg">
+                  {t("加载更多失败：{error}", { error: listing.append.message })}
+                  <Button variant="link" size="sm" onClick={() => void loadMore()}>
+                    {t("重试")}
+                  </Button>
+                </span>
+              ) : (
+                <Button variant="ghost" size="sm" onClick={() => void loadMore()}>
+                  {t("加载更多")}
+                </Button>
+              )}
+            </li>
+          )}
         </ul>
       )}
 
@@ -217,7 +284,17 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
         />
       )}
       {pending?.type === "move" && <MoveDialog item={pending.item} onClose={() => setPending(null)} onMoved={reload} />}
-      {pending?.type === "share" && <ShareDialog assetId={pending.item.id} name={pending.item.name} onClose={() => setPending(null)} onSaved={() => void reload()} />}
+      {pending?.type === "share" && (
+        <ShareDialog
+          assetId={pending.item.id}
+          name={pending.item.name}
+          kind={pending.item.kind}
+          publicLinksEnabled={publicLinksEnabled(data.settings)}
+          onClose={() => setPending(null)}
+          onSaved={() => void reload()}
+        />
+      )}
+      {pending?.type === "transfer" && <TransferDialog asset={pending.item} actorIsOwner={pending.item.ownerId === data.user.id} onClose={() => setPending(null)} onDone={reload} />}
       {pending?.type === "delete" && (
         <ConfirmDialog
           open
@@ -233,11 +310,6 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
       )}
     </div>
   );
-}
-
-/** 目录排在前面，其余按最近更新 */
-function sortItems(items: LibraryItem[]): LibraryItem[] {
-  return [...items].sort((a, b) => (a.kind === "folder" ? 0 : 1) - (b.kind === "folder" ? 0 : 1) || b.updatedAt - a.updatedAt);
 }
 
 const emptyTitle = (scope: LibraryScope, q: string, inFolder: boolean) =>
@@ -259,7 +331,7 @@ const emptyDescription = (scope: LibraryScope, q: string) =>
         ? t("让 Agent 产出页面、保存文件或发布应用，或者把会话里的一条回复存到资产库，就会出现在这里。")
         : undefined;
 
-function RowMenu({ item, onPick, onRestore }: { item: LibraryItem; onPick: (t: "rename" | "share" | "delete" | "move") => void; onRestore: () => void }) {
+function RowMenu({ item, transferable, onPick, onRestore }: { item: LibraryItem; transferable: boolean; onPick: (t: RowAction) => void; onRestore: () => void }) {
   const manage = canManage(item);
   const edit = canEditItem(item);
   if (item.deletedAt) {
@@ -293,6 +365,7 @@ function RowMenu({ item, onPick, onRestore }: { item: LibraryItem; onPick: (t: "
         {/* 只有目录、页面、文件、消息、会话能放进目录（与服务端 FOLDERABLE 一致） */}
         {manage && TRASHABLE.includes(item.kind) && <DropdownMenuItem onSelect={() => onPick("move")}>{t("移动到…")}</DropdownMenuItem>}
         {manage && <DropdownMenuItem onSelect={() => onPick("share")}>{t("分享…")}</DropdownMenuItem>}
+        {transferable && <DropdownMenuItem onSelect={() => onPick("transfer")}>{t("转移所有权…")}</DropdownMenuItem>}
         {manage && (
           <>
             <DropdownMenuSeparator />
@@ -364,16 +437,37 @@ function NameDialog({
   );
 }
 
-/** 移动：列出我能编辑的全部目录（不含自己——服务端同样拒绝移进自己的子目录） */
+/**
+ * 移动：按名称搜索我能编辑的目录（不含自己——服务端同样拒绝移进自己的子目录）。
+ * 一次最多取 200 个；还有更多时提示细化搜索。
+ */
 function MoveDialog({ item, onClose, onMoved }: { item: LibraryItem; onClose: () => void; onMoved: () => Promise<void> }) {
   const [folders, setFolders] = useState<LibraryItem[] | null>(null);
+  const [more, setMore] = useState(false);
+  const [query, setQuery] = useState("");
+  const [q, setQ] = useState("");
   const [target, setTarget] = useState<string | null>(item.parentId);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    api<{ items: LibraryItem[] }>("/assets?kind=folder&flat=1")
-      .then((r) => setFolders(r.items.filter((f) => f.id !== item.id && canEditItem(f))))
-      .catch((e) => toast.error(t("目录加载失败：{error}", { error: (e as Error).message })));
-  }, [item.id]);
+    const timer = setTimeout(() => setQ(query), 250);
+    return () => clearTimeout(timer);
+  }, [query]);
+  const seq = useRef(0);
+  useEffect(() => {
+    const mine = ++seq.current;
+    setFolders(null);
+    api<LibraryPage>(folderPickerPath(q))
+      .then((r) => {
+        if (mine !== seq.current) return;
+        setFolders(r.items.filter((f) => f.id !== item.id && canEditItem(f)));
+        setMore(!!r.nextCursor);
+      })
+      .catch((e) => {
+        if (mine !== seq.current) return;
+        setFolders([]);
+        toast.error(t("目录加载失败：{error}", { error: (e as Error).message }));
+      });
+  }, [item.id, q]);
   const submit = async () => {
     setBusy(true);
     try {
@@ -407,10 +501,14 @@ function MoveDialog({ item, onClose, onMoved }: { item: LibraryItem; onClose: ()
           <DialogTitle>{t("把「{name}」移动到", { name: item.name })}</DialogTitle>
           <DialogDescription>{t("移到目录后，目录的分享设置对它同样生效。")}</DialogDescription>
         </DialogHeader>
-        <ul aria-label={t("目标目录")} className="m-0 flex max-h-72 list-none flex-col overflow-y-auto p-0">
-          {option(null, t("全部资产（根目录）"))}
+        <SearchInput value={query} onChange={setQuery} placeholder={t("搜索目录")} />
+        <ul aria-label={t("目标目录")} aria-busy={!folders} className="m-0 flex max-h-72 min-h-0 list-none flex-col overflow-y-auto p-0">
+          {!q.trim() && option(null, t("全部资产（根目录）"))}
           {folders?.map((f) => option(f.id, f.name))}
+          {!folders && <li className="px-2 py-1.5 text-caption text-ink-3">{t("正在加载…")}</li>}
+          {folders?.length === 0 && q.trim() && <li className="px-2 py-1.5 text-caption text-ink-3">{t("没有匹配的目录")}</li>}
         </ul>
+        {more && <p className="m-0 text-caption text-ink-3">{t("只显示前 {n} 个目录，输入名称缩小范围。", { n: FOLDER_PICKER_LIMIT })}</p>}
         <DialogFooter>
           <Button variant="secondary" onClick={onClose}>
             {t("取消")}

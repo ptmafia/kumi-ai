@@ -9,11 +9,14 @@ import { t } from "@/lib/i18n";
 export type PendingApproval = { actionId: string; name: string };
 export type AppMenuAction = "permissions" | "share" | "list" | "manage" | "uninstall";
 
-/** 应用栏 ⋯ 菜单的条目（纯函数，便于测试）：作者多「分享」「管理（资产详情）」，平台管理员多「上架到应用商店」。 */
+/**
+ * 应用栏 ⋯ 菜单的条目（纯函数，便于测试）：作者多「分享…」（打开通用分享对话框，应用的可见性 / 授权即资产的）
+ * 「管理（资产详情）」，平台管理员多「上架到应用商店」。商店应用不能分享。
+ */
 export function appMenuActions(detail: AppDetail, canList: boolean): { action: AppMenuAction; label: string }[] {
   return [
     { action: "permissions" as const, label: t("权限") },
-    ...(detail.mine ? [{ action: "share" as const, label: detail.visibility === "workspace" ? t("取消分享") : t("分享到空间") }] : []),
+    ...(detail.mine && detail.source === "workspace" ? [{ action: "share" as const, label: t("分享…") }] : []),
     ...(canList ? [{ action: "list" as const, label: t("上架到应用商店") }] : []),
     ...(detail.mine ? [{ action: "manage" as const, label: t("管理（资产详情）") }] : []),
     { action: "uninstall" as const, label: t("卸载") },
@@ -29,7 +32,7 @@ export function AppBarView({
   approvals,
   onDecide,
   onTogglePin,
-  onToggleShare,
+  onShare,
   onUninstall,
   isPlatformAdmin = false,
   onListInStore,
@@ -40,7 +43,8 @@ export function AppBarView({
   approvals: PendingApproval[];
   onDecide: (actionId: string, approved: boolean) => void;
   onTogglePin: (pinned: boolean) => void;
-  onToggleShare: () => void;
+  /** 打开通用分享对话框 */
+  onShare: () => void;
   onUninstall: () => void;
   isPlatformAdmin?: boolean;
   /** 平台管理员把空间应用上架到商店 */
@@ -77,7 +81,7 @@ export function AppBarView({
               <DropdownMenuItem
                 key={m.action}
                 onSelect={
-                  { permissions: onPermissions, share: onToggleShare, list: onListInStore, manage: onManage, uninstall: onUninstall }[m.action] ?? (() => {})
+                  { permissions: onPermissions, share: onShare, list: onListInStore, manage: onManage, uninstall: onUninstall }[m.action] ?? (() => {})
                 }
               >
                 {m.label}

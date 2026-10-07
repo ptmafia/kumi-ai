@@ -78,6 +78,20 @@ export async function transferAsset(ctx: Context, id: string, o: { toUserId: str
   return { transferred: targets.length };
 }
 
+/** 这个成员在本空间的个人 Agent 记忆（scope = agent） */
+async function personalMemoryIds(workspaceId: string, userId: string): Promise<string[]> {
+  const rows = await repo(Assets).find({ where: { workspaceId, ownerId: userId, kind: "memory" }, select: { id: true, summary: true } });
+  return rows
+    .filter((m) => {
+      try {
+        return JSON.parse(m.summary || "{}").scope === "agent";
+      } catch {
+        return false;
+      }
+    })
+    .map((m) => m.id);
+}
+
 /** 移出成员前的交接情况：他名下的资产（按类型，含回收站）、他创建的有效 API Key、他的资产里正在运行的会话 */
 export async function handoverSummary(ctx: Context, userId: string) {
   const byKind = await repo(Assets)
@@ -92,8 +106,13 @@ export async function handoverSummary(ctx: Context, userId: string) {
     .innerJoin("assets", "a", "a.id = s.id")
     .where("s.workspaceId = :ws AND a.ownerId = :u AND s.activeRun IS NOT NULL", { ws: ctx.workspaceId, u: userId })
     .getCount();
-  const assets = Object.fromEntries(byKind.map((r) => [r.kind, Number(r.n)]));
-  return { assets, total: Object.values(assets).reduce((a, b) => a + b, 0), apiKeys, running };
+  // 个人 Agent 记忆随人删除、不交接：按类型的统计只列要交接的，单独给出个人记忆数
+  const personalMemories = (await personalMemoryIds(ctx.workspaceId, userId)).length;
+  const assets: Record<string, number> = Object.fromEntries(byKind.map((r) => [r.kind, Number(r.n)]));
+  if (assets.memory) assets.memory -= personalMemories;
+  if (!assets.memory) delete assets.memory;
+  const transferable = Object.values(assets).reduce((a, b) => a + b, 0);
+  return { assets, total: transferable + personalMemories, personalMemories, transferable, apiKeys, running };
 }
 
 /**
@@ -105,15 +124,9 @@ export async function removeMember(ctx: Context, userId: string, transferTo: str
   const m = await repo(Memberships).findOneBy({ workspaceId: ctx.workspaceId, userId });
   if (!m) fail(404, "该用户不是本工作空间的成员");
   if (m!.role === "owner") fail(400, "不能移除工作空间所有者");
-  // 他在各 Agent 上的个人记忆不交接给别人（按用户隔离的私人内容）：先彻底删除
-  const personal = (await repo(Assets).find({ where: { workspaceId: ctx.workspaceId, ownerId: userId, kind: "memory" }, select: { id: true, summary: true } })).filter((m) => {
-    try {
-      return JSON.parse(m.summary || "{}").scope === "agent";
-    } catch {
-      return false;
-    }
-  });
-  const personalIds = new Set(personal.map((m) => m.id));
+  // 他在各 Agent 上的个人记忆不交接给别人（按用户隔离的私人内容）：校验通过后彻底删除
+  const personal = await personalMemoryIds(ctx.workspaceId, userId);
+  const personalIds = new Set(personal);
   const owned = (await repo(Assets).find({ where: { workspaceId: ctx.workspaceId, ownerId: userId } })).filter((a) => !personalIds.has(a.id));
   if (owned.length && !transferTo) fail(409, "该成员名下还有 {n} 个资产，请先指定接收人", { n: owned.length });
   if (transferTo) {
@@ -123,7 +136,7 @@ export async function removeMember(ctx: Context, userId: string, transferTo: str
     if (conflicts.length) fail(409, "接收人已有同名应用：{names}。请先改名再移出成员", { names: conflicts.join("、") });
   }
   // 校验都通过之后才动数据：个人记忆删除、其余交接
-  for (const m of personal) await purgeAsset({ ...ctx, system: true }, m.id);
+  for (const mid of personal) await purgeAsset({ ...ctx, system: true }, mid);
   let revokedKeys = 0;
   await transaction(async () => {
     if (owned.length && transferTo) await reassign(ctx.workspaceId, owned.map((a) => a.id), userId, transferTo, ctx.userId, false);

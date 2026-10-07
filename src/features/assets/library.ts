@@ -1,5 +1,6 @@
 // 资产库（docs/superpowers/specs/2026-10-07-asset-model-design.md §4）：列表项、筛选、打开方式。纯函数，方便测试。
 import type { Route } from "@/app/routes";
+import { assetRoute } from "@/app/assetRoute";
 import type { AssetKind, AssetPermission, AssetVisibility } from "../../../shared/types";
 import { t } from "@/lib/i18n";
 
@@ -22,10 +23,13 @@ export type LibraryItem = {
 };
 
 export type LibraryScope = "all" | "mine" | "shared" | "trash";
-export type LibraryKindFilter = "all" | "page" | "file" | "app" | "message" | "table" | "conversation" | "agent" | "skill";
+export type LibraryKindFilter = "all" | "page" | "file" | "app" | "message" | "table" | "conversation" | "agent" | "skill" | "tool" | "mcp" | "memory";
 
-/** 资产库里出现的类型：连接、模型、记忆在「连接」「设置」里管，不进资产库 */
-export const LIBRARY_KINDS: AssetKind[] = ["folder", "page", "file", "app", "message", "table", "conversation", "agent", "skill"];
+/**
+ * 资产库里出现的类型（spec 2026-10-07-asset-governance-design.md §9.2）：工具、外部服务（MCP）、记忆也列出来，能按类型筛选，
+ * 点开去「连接与能力」对应的页签；它们不能放进目录。模型连接只在设置里管，不进资产库。
+ */
+export const LIBRARY_KINDS: AssetKind[] = ["folder", "page", "file", "app", "message", "table", "conversation", "agent", "skill", "tool", "mcp", "memory"];
 
 export const KIND_LABEL: Record<AssetKind, string> = {
   folder: t("目录"),
@@ -40,7 +44,7 @@ export const KIND_LABEL: Record<AssetKind, string> = {
   tool: t("kind::工具"),
   mcp: "MCP",
   provider: t("模型连接"),
-  memory: t("记忆"),
+  memory: t("kind::记忆"),
 };
 
 export const SCOPE_OPTIONS: { value: LibraryScope; label: string }[] = [
@@ -52,7 +56,7 @@ export const SCOPE_OPTIONS: { value: LibraryScope; label: string }[] = [
 
 export const KIND_OPTIONS: { value: LibraryKindFilter; label: string }[] = [
   { value: "all", label: t("所有类型") },
-  ...(["page", "file", "app", "message", "table", "conversation", "agent", "skill"] as const).map((k) => ({ value: k, label: KIND_LABEL[k] })),
+  ...(["page", "file", "app", "message", "table", "conversation", "agent", "skill", "tool", "mcp", "memory"] as const).map((k) => ({ value: k, label: KIND_LABEL[k] })),
 ];
 
 export const VISIBILITY_SHORT: Record<AssetVisibility, string> = { private: t("私有"), view: t("成员可查看"), edit: t("成员可编辑") };
@@ -64,35 +68,75 @@ export const TRASHABLE: AssetKind[] = ["folder", "page", "file", "message", "con
  * 列表请求：浏览目录时按 parentId 列一层；搜索、「我的 / 共享给我 / 回收站」看全部（不分目录）。
  * 类型筛选两种情况都能叠加；没选类型时限定为资产库里出现的类型。
  */
-export function listPath(o: { folderId?: string; scope: LibraryScope; kind: LibraryKindFilter; q: string }): string {
+export function listPath(o: { folderId?: string; scope: LibraryScope; kind: LibraryKindFilter; q: string; cursor?: string | null }): string {
   const p = new URLSearchParams();
   p.set("kind", o.kind === "all" ? LIBRARY_KINDS.join(",") : o.kind);
   if (o.scope !== "all") p.set("scope", o.scope);
   if (o.q.trim()) p.set("q", o.q.trim());
   else if (o.scope === "all" && o.folderId) p.set("parentId", o.folderId);
+  if (o.cursor) p.set("cursor", o.cursor);
   return `/assets?${p.toString()}`;
+}
+
+/** GET /assets 的一页：目录在前、其余按更新时间倒序（服务端排好）；ancestors 只在第一页有 */
+export type LibraryPage = { items: LibraryItem[]; ancestors?: { id: string; name: string }[]; nextCursor: string | null };
+
+/**
+ * 接上一页：保持服务端给的顺序（不跨页重排，否则目录在前 / 时间倒序会被打乱），按 id 去掉重复的
+ * （翻页期间有资产被改动时，游标两侧可能出现同一条）。
+ */
+export function appendPage(prev: LibraryItem[], next: LibraryItem[]): LibraryItem[] {
+  const seen = new Set(prev.map((i) => i.id));
+  return [...prev, ...next.filter((i) => !seen.has(i.id))];
+}
+
+/** 移动对话框的目录候选：按名称搜索、一次最多 200 个（再多就提示细化搜索） */
+export const FOLDER_PICKER_LIMIT = 200;
+export function folderPickerPath(q: string): string {
+  const p = new URLSearchParams({ kind: "folder", flat: "1", limit: String(FOLDER_PICKER_LIMIT) });
+  if (q.trim()) p.set("q", q.trim());
+  return `/assets?${p.toString()}`;
+}
+
+/** 链接分享（spec §9.1）。工作空间链接：本空间成员打开后获得「可查看」；公开链接：任何人只读打开 */
+export type LinkAudience = "workspace" | "public";
+export type AssetLink = { id: string; audience: LinkAudience; token: string; createdBy: string; createdAt: number; expiresAt: number | null };
+
+/** 能公开分享的类型（与服务端 PUBLIC_KINDS 一致）：能独立呈现的内容 */
+export const PUBLIC_LINK_KINDS: AssetKind[] = ["page", "file", "message"];
+export const canOfferPublic = (kind: AssetKind | undefined, publicLinksEnabled: boolean) => publicLinksEnabled && !!kind && PUBLIC_LINK_KINDS.includes(kind);
+/** 公开链接的说明：不能公开的类型不提；类型可以但空间没开启时提示去设置里开 */
+export const publicLinkNote = (kind: AssetKind | undefined, publicLinksEnabled: boolean): string | null =>
+  !kind || !PUBLIC_LINK_KINDS.includes(kind) || publicLinksEnabled ? null : t("公开链接未开启，工作空间所有者可以在设置里开启");
+
+/** 链接地址：工作空间链接 #/l/:token，公开链接 #/s/:token */
+export const linkUrl = (audience: LinkAudience, token: string, origin: string) => `${origin}/#/${audience === "public" ? "s" : "l"}/${token}`;
+
+/** 链接有效期选项（天数；null = 不过期） */
+export const LINK_EXPIRY_OPTIONS: { value: string; days: number | null; label: string }[] = [
+  { value: "never", days: null, label: t("不过期") },
+  { value: "7", days: 7, label: t("7 天") },
+  { value: "30", days: 30, label: t("30 天") },
+  { value: "90", days: 90, label: t("90 天") },
+];
+
+/** 工作空间设置里是否允许公开链接（bootstrap 的 settings.sharing.publicLinks） */
+export const publicLinksEnabled = (settings: unknown): boolean => (settings as { sharing?: { publicLinks?: boolean } } | null)?.sharing?.publicLinks === true;
+
+/** 所有权转移（spec §4）：资产的所有者，或工作空间所有者角色可以转 */
+export const canTransfer = (item: Pick<LibraryItem, "ownerId">, me: { userId: string; role: string }) => item.ownerId === me.userId || me.role === "owner";
+
+/** 接收人候选：本空间成员中不是当前所有者、角色不是查看者的人 */
+export function transferCandidates<P extends { id: string; role: string }>(people: P[], ownerId: string): P[] {
+  return people.filter((p) => p.id !== ownerId && p.role !== "viewer");
 }
 
 /** 是在浏览目录（显示面包屑、能在当前目录新建目录）还是在看一个跨目录的结果 */
 export const browsing = (o: { scope: LibraryScope; q: string }) => o.scope === "all" && !o.q.trim();
 
 /** 点开一个资产去哪：目录进目录；页面、文件、消息、数据表进资产详情；其他类型去各自的页面 */
-export function openRoute(item: Pick<LibraryItem, "id" | "kind">): Route {
-  switch (item.kind) {
-    case "folder":
-      return { name: "assets", folderId: item.id };
-    case "app":
-      return { name: "app", ref: `res:${item.id}` };
-    case "conversation":
-      return { name: "chat", sessionId: item.id };
-    case "agent":
-      return { name: "agent", agentId: item.id };
-    case "skill":
-      return { name: "connections", tab: "skills" };
-    default:
-      return { name: "asset", assetId: item.id };
-  }
-}
+/** 点开一个资产去哪：与通知、分享链接共用一套规则（src/app/assetRoute.ts） */
+export const openRoute = (item: Pick<LibraryItem, "id" | "kind">): Route => assetRoute(item.kind, item.id);
 
 /** 第二列的说明：类型 · 补充信息（文件名、数据表行数、来源…） */
 export function itemMeta(item: LibraryItem): string {

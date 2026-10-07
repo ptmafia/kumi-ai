@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from "react";
-import { Bot, FileCode, PanelLeftClose, Plug, Search, SquarePen } from "lucide-react";
+import { useState, type ComponentProps, type ReactNode } from "react";
+import { Bell, Bot, FileCode, PanelLeftClose, Plug, Search, SquarePen } from "lucide-react";
 import type { Bootstrap } from "../../shared/types";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -12,14 +12,23 @@ import { patch, put } from "@/api";
 import { toast } from "sonner";
 import { AppSidebarSection } from "@/features/apps/AppSidebarSection";
 import { go } from "./useRoute";
+import { badgeText } from "./notifications";
+import { NotificationsPopover } from "./NotificationsPopover";
 import type { Route } from "./routes";
 import { t } from "@/lib/i18n";
 
-function NavItem({ active, onClick, icon, children, count }: { active: boolean; onClick: () => void; icon: ReactNode; children: ReactNode; count?: number }) {
+function NavItem({
+  active,
+  icon,
+  children,
+  count,
+  badge,
+  ...rest
+}: { active: boolean; icon: ReactNode; children: ReactNode; count?: number; badge?: string } & Omit<ComponentProps<"button">, "children">) {
   return (
     <button
       type="button"
-      onClick={onClick}
+      {...rest}
       aria-current={active ? "page" : undefined}
       className={cn(
         "relative flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-ui text-ink-2 outline-none transition-colors hover:bg-selected/60 hover:text-ink focus-visible:shadow-focus [&>svg]:size-4 [&>svg]:shrink-0",
@@ -30,6 +39,7 @@ function NavItem({ active, onClick, icon, children, count }: { active: boolean; 
       {icon}
       <span className="min-w-0 flex-1 truncate">{children}</span>
       {count !== undefined && <span className="text-micro text-ink-3">{count}</span>}
+      {badge && <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-accent-ink px-1 text-micro font-medium text-ink-inverse">{badge}</span>}
     </button>
   );
 }
@@ -65,6 +75,13 @@ export function Sidebar({
       <NavItem active={false} onClick={() => setSearching(true)} icon={<Search />}>
         {t("搜索")}
       </NavItem>
+      <NotificationsPopover unread={data.unreadNotifications ?? 0} refresh={refresh}>
+        {(n) => (
+          <NavItem active={false} icon={<Bell />} badge={n > 0 ? badgeText(n) : undefined} aria-label={n > 0 ? t("通知（{n} 条未读）", { n }) : t("通知")}>
+            {t("通知")}
+          </NavItem>
+        )}
+      </NotificationsPopover>
 
       <p className="m-0 px-2.5 pt-3 pb-1 text-micro text-ink-3">{t("构建")}</p>
       <NavItem active={route.name === "agents" || route.name === "agent"} onClick={() => go({ name: "agents" })} icon={<Bot />} count={agentCount}>

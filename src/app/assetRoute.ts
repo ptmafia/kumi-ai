@@ -1,0 +1,34 @@
+import type { Route } from "./routes";
+
+/**
+ * 只知道资产的类型和 id 时去哪打开（通知、空间内分享链接）：
+ * 目录进目录；会话、Agent、应用去各自的页面；技能、工具、MCP、记忆去「连接与能力」对应的页签；
+ * 页面、文件、消息、数据表进资产详情。模型连接只在设置里。
+ */
+export function assetRoute(kind: string | undefined, id: string): Route {
+  switch (kind) {
+    case "folder":
+      return { name: "assets", folderId: id };
+    case "conversation":
+      return { name: "chat", sessionId: id };
+    case "agent":
+      return { name: "agent", agentId: id };
+    case "app":
+      return { name: "app", ref: `res:${id}` };
+    case "skill":
+      return { name: "connections", tab: "skills" };
+    case "tool":
+      return { name: "connections", tab: "tools" };
+    case "mcp":
+      return { name: "connections", tab: "mcp" };
+    case "memory":
+      return { name: "connections", tab: "memory" };
+    case "provider":
+      return { name: "settings", tab: "models" };
+    default:
+      return { name: "asset", assetId: id };
+  }
+}
+
+/** 资产类型的叫法：与资产库同一张表 */
+export { KIND_LABEL as ASSET_KIND_LABEL } from "@/features/assets/library";

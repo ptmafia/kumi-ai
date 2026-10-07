@@ -25,7 +25,7 @@ const provider = (data: any = {}, extra: any = {}) =>
   ({ id: "provider_1", kind: "provider", name: "团队默认模型", workspaceId: "w", hasSecret: true, createdAt: 1, updatedAt: 1, data: { protocol: "openai", baseUrl: "https://api.openai.com/v1", model: "gpt-5", contextWindow: 128000, inputCost: 0, outputCost: 0, cacheRetention: "short", supportsReasoning: true, supportsImages: false, maxRetries: 2, ...data }, ...extra }) as any;
 
 test("visibleSettingsTabs / resolveSettingsTab：非所有者只看得到模型连接和数据与存储，访问其他子页回到模型连接（spec §12.1）", () => {
-  assert.deepEqual(visibleSettingsTabs("owner"), ["models", "members", "api-keys", "sandbox", "publish", "audit", "data"]);
+  assert.deepEqual(visibleSettingsTabs("owner"), ["models", "members", "api-keys", "sandbox", "publish", "sharing", "audit", "data"]);
   assert.deepEqual(visibleSettingsTabs("editor"), ["models", "data"]);
   assert.deepEqual(visibleSettingsTabs("viewer"), ["models", "data"]);
   assert.equal(resolveSettingsTab("members", "viewer"), "models");

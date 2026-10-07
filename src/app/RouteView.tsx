@@ -12,6 +12,7 @@ import { AppPage } from "@/features/apps/AppPage";
 import { ExplorePage } from "@/features/apps/ExplorePage";
 import { StorePage } from "@/features/apps/StorePage";
 import type { Route } from "./routes";
+import { LinkLandingPage } from "./LinkLandingPage";
 
 /**
  * 路由 → 页面（spec §5.5）。M3 之后全部是新页面：旧页面的包装层和旧式导航适配都已删除。
@@ -51,5 +52,7 @@ export function RouteView({
       return <AppPage key={`${ws}/${route.ref}`} appRef={route.ref} refresh={refresh} isPlatformAdmin={!!data.isPlatformAdmin} />;
     case "store":
       return <StorePage isPlatformAdmin={!!data.isPlatformAdmin} />;
+    case "link":
+      return <LinkLandingPage key={route.token} token={route.token} data={data} refresh={refresh} />;
   }
 }

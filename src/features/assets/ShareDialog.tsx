@@ -1,11 +1,15 @@
 import { useEffect, useState } from "react";
-import { X } from "lucide-react";
+import { Copy, X } from "lucide-react";
 import { toast } from "sonner";
-import { api, put } from "@/api";
+import { api, del, post, put } from "@/api";
+import { copyText } from "@/components/CopyButton";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import type { AssetVisibility } from "../../../shared/types";
+import { formatTime } from "@/lib/format";
+import type { AssetKind, AssetVisibility } from "../../../shared/types";
+import { LINK_EXPIRY_OPTIONS, canOfferPublic, linkUrl, publicLinkNote, type AssetLink, type LinkAudience } from "./library";
 import { t } from "@/lib/i18n";
 
 type Grant = { userId: string; permission: "view" | "edit" | "manage" };
@@ -14,12 +18,33 @@ type Person = { id: string; name: string; email: string; role: string };
 
 export const VISIBILITY_LABEL: Record<AssetVisibility, string> = { private: t("仅限自己和被邀请的人"), view: t("空间成员都可以查看"), edit: t("空间成员都可以编辑") };
 const PERMISSION_LABEL: Record<Grant["permission"], string> = { view: t("可查看"), edit: t("可编辑"), manage: t("可管理") };
+/** 每种链接的显示文案（整句，不拼接：英文 / 日文的语序与大小写不同） */
+const AUDIENCE: Record<LinkAudience, { label: string; url: string; copy: string; revoke: string }> = {
+  workspace: { label: t("空间内链接"), url: t("空间内链接地址"), copy: t("复制空间内链接"), revoke: t("撤销空间内链接") },
+  public: { label: t("公开链接"), url: t("公开链接地址"), copy: t("复制公开链接"), revoke: t("撤销公开链接") },
+};
 
 /**
  * 通用分享对话框（docs/superpowers/specs/2026-10-07-asset-model-design.md §2.3）：任何资产都一样——
  * 对全体成员的可见性 + 给具体成员的授权。目录的分享对其中所有内容生效。保存后整体替换授权。
  */
-export function ShareDialog({ assetId, name, onClose, onSaved }: { assetId: string; name: string; onClose: () => void; onSaved?: (s: Sharing) => void }) {
+export function ShareDialog({
+  assetId,
+  name,
+  kind,
+  publicLinksEnabled = false,
+  onClose,
+  onSaved,
+}: {
+  assetId: string;
+  name: string;
+  /** 资产类型：决定能不能创建公开链接（页面、文件、存下来的消息） */
+  kind?: AssetKind;
+  /** 工作空间设置里是否允许公开链接（bootstrap 的 settings.sharing.publicLinks） */
+  publicLinksEnabled?: boolean;
+  onClose: () => void;
+  onSaved?: (s: Sharing) => void;
+}) {
   const [sharing, setSharing] = useState<Sharing | null>(null);
   const [people, setPeople] = useState<Person[]>([]);
   const [error, setError] = useState("");
@@ -68,7 +93,8 @@ export function ShareDialog({ assetId, name, onClose, onSaved }: { assetId: stri
         ) : !sharing ? (
           <p className="m-0 text-ui text-ink-3">{t("正在加载…")}</p>
         ) : (
-          <div className="flex flex-col gap-4">
+          // 链接多了会变高：中间这一块自己滚动，标题和底部按钮始终可见
+          <div className="-mx-1 flex min-h-0 flex-col gap-4 overflow-y-auto px-1">
             <label className="flex flex-col gap-1.5">
               <span className="text-caption font-medium text-ink-2">{t("空间成员")}</span>
               <Select value={sharing.visibility} onValueChange={(v) => setSharing({ ...sharing, visibility: v as AssetVisibility })}>
@@ -136,6 +162,7 @@ export function ShareDialog({ assetId, name, onClose, onSaved }: { assetId: stri
                 </Select>
               )}
             </div>
+            <LinksSection assetId={assetId} kind={kind} publicLinksEnabled={publicLinksEnabled} />
           </div>
         )}
         <DialogFooter>
@@ -148,5 +175,125 @@ export function ShareDialog({ assetId, name, onClose, onSaved }: { assetId: stri
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * 链接分享（spec 2026-10-07-asset-governance-design.md §9.1）：创建、复制、撤销立即生效，不等对话框的「保存」。
+ * 空间内链接所有类型都可以；公开链接只给页面、文件、存下来的消息，并且要工作空间开启。
+ */
+function LinksSection({ assetId, kind, publicLinksEnabled }: { assetId: string; kind?: AssetKind; publicLinksEnabled: boolean }) {
+  const [links, setLinks] = useState<AssetLink[] | null>(null);
+  const [error, setError] = useState("");
+  const [expiry, setExpiry] = useState("never");
+  const [busy, setBusy] = useState(false);
+  const origin = typeof location === "undefined" ? "" : location.origin;
+  const offerPublic = canOfferPublic(kind, publicLinksEnabled);
+  const note = publicLinkNote(kind, publicLinksEnabled);
+
+  const load = () => {
+    setError("");
+    api<AssetLink[]>(`/assets/${assetId}/links`)
+      .then(setLinks)
+      .catch((e) => setError((e as Error).message));
+  };
+  useEffect(load, [assetId]);
+
+  const copy = async (url: string) => {
+    if (await copyText(url)) toast.success(t("链接已复制"));
+    else toast.error(t("复制失败：浏览器没有开放剪贴板权限，请手动选中文本后复制"));
+  };
+  const create = async (audience: LinkAudience) => {
+    setBusy(true);
+    try {
+      const days = LINK_EXPIRY_OPTIONS.find((o) => o.value === expiry)?.days ?? null;
+      const link = await post<AssetLink>(`/assets/${assetId}/links`, { audience, expiresInDays: days });
+      setLinks((list) => [link, ...(list ?? [])]);
+      if (await copyText(linkUrl(audience, link.token, origin))) toast.success(t("链接已创建并复制"));
+      else toast.success(t("链接已创建"));
+    } catch (e) {
+      toast.error(t("创建链接失败：{error}", { error: (e as Error).message }));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const revoke = async (link: AssetLink) => {
+    try {
+      await del(`/assets/${assetId}/links/${link.id}`);
+      setLinks((list) => (list ?? []).filter((l) => l.id !== link.id));
+      toast.success(t("链接已撤销"));
+    } catch (e) {
+      toast.error(t("撤销链接失败：{error}", { error: (e as Error).message }));
+    }
+  };
+
+  return (
+    <section aria-labelledby={`links-${assetId}`} className="flex flex-col gap-2 border-t border-divider pt-3">
+      <h3 id={`links-${assetId}`} className="m-0 text-caption font-medium text-ink-2">
+        {t("链接")}
+      </h3>
+      <p className="m-0 text-caption text-ink-3">
+        {offerPublic ? t("空间内链接：本空间成员打开后获得「可查看」权限。公开链接：任何人无需登录即可只读查看。") : t("空间内链接：本空间成员打开后获得「可查看」权限。")}
+      </p>
+      {error ? (
+        <p role="alert" className="m-0 flex items-center gap-2 text-caption text-err-fg">
+          {t("链接加载失败：{error}", { error })}
+          <Button variant="link" size="sm" onClick={load}>
+            {t("重试")}
+          </Button>
+        </p>
+      ) : !links ? (
+        <p className="m-0 text-caption text-ink-3">{t("正在加载…")}</p>
+      ) : (
+        links.length > 0 && (
+          <ul aria-label={t("有效的链接")} className="m-0 flex list-none flex-col gap-2 p-0">
+            {links.map((l) => {
+              const url = linkUrl(l.audience, l.token, origin);
+              const words = AUDIENCE[l.audience];
+              return (
+                <li key={l.id} className="flex flex-col gap-1">
+                  <span className="flex items-center justify-between gap-2 text-caption text-ink-3">
+                    <span className="font-medium text-ink-2">{words.label}</span>
+                    <span>{l.expiresAt ? t("{time} 到期", { time: formatTime(l.expiresAt) }) : t("不过期")}</span>
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <Input readOnly value={url} aria-label={words.url} className="min-w-0 flex-1 font-mono text-caption" onFocus={(e) => e.currentTarget.select()} />
+                    <Button variant="ghost" size="icon" aria-label={words.copy} title={t("复制")} onClick={() => void copy(url)}>
+                      <Copy />
+                    </Button>
+                    <Button variant="ghost" size="sm" aria-label={words.revoke} onClick={() => void revoke(l)}>
+                      {t("撤销")}
+                    </Button>
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        )
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <Select value={expiry} onValueChange={setExpiry}>
+          <SelectTrigger size="sm" className="w-32" aria-label={t("链接有效期")}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {LINK_EXPIRY_OPTIONS.map((o) => (
+              <SelectItem key={o.value} value={o.value}>
+                {o.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Button variant="secondary" size="sm" disabled={busy} onClick={() => void create("workspace")}>
+          {t("创建空间内链接")}
+        </Button>
+        {offerPublic && (
+          <Button variant="secondary" size="sm" disabled={busy} onClick={() => void create("public")}>
+            {t("创建公开链接")}
+          </Button>
+        )}
+      </div>
+      {note && <p className="m-0 text-caption text-ink-3">{note}</p>}
+    </section>
   );
 }

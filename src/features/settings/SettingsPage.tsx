@@ -13,6 +13,7 @@ import { MembersPage } from "./members/MembersPage";
 import { ProvidersPage } from "./providers/ProvidersPage";
 import { SandboxPage } from "./SandboxPage";
 import { PublishPage } from "./PublishPage";
+import { SharingPage } from "./SharingPage";
 import { SETTINGS_LABEL, resolveSettingsTab, visibleSettingsTabs } from "./nav";
 
 /**
@@ -62,6 +63,8 @@ export function SettingsPage({ tab, data, refresh }: { tab: SettingsTab; data: B
           <SandboxPage data={data} refresh={refresh} />
         ) : shown === "publish" ? (
           <PublishPage data={data} refresh={refresh} />
+        ) : shown === "sharing" ? (
+          <SharingPage data={data} refresh={refresh} />
         ) : shown === "audit" ? (
           <AuditPage data={data} />
         ) : (

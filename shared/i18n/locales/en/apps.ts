@@ -1,8 +1,6 @@
 // 英文：apps 模块的译文（键 = 简体中文源文案；同一句在不同位置意思不同时用「语境::原文」区分）。
 const dict: Record<string, string> = {
   "权限": "Permissions",
-  "取消分享": "Stop sharing",
-  "分享到空间": "Share to workspace",
   "上架到应用商店": "List in app store",
   "管理（资产详情）": "Manage (asset details)",
   "卸载": "Uninstall",
@@ -45,8 +43,6 @@ const dict: Record<string, string> = {
   "安装失败：{error}": "Couldn't install: {error}",
   "在应用里拒绝": "Denied in the app",
   "操作失败：{error}": "Something went wrong: {error}",
-  "已分享到空间，成员可以在「探索应用」里安装": "Shared to the workspace. Members can install it from Explore apps.",
-  "已取消分享": "Stopped sharing",
   "已上架到应用商店，所有空间的成员都能在「探索应用」里安装": "Listed in the app store. Members of every workspace can install it from Explore apps.",
   "上架失败：{error}": "Couldn't list the app: {error}",
   "找不到这个应用": "App not found",
@@ -116,5 +112,6 @@ const dict: Record<string, string> = {
   "本空间分享": "Shared in this workspace",
   "grant::授权": "Grant",
   "nav::应用": "Apps",
+  "分享…": "Share…",
 };
 export default dict;

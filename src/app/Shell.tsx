@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Compass, PanelLeftOpen, SquarePen } from "lucide-react";
+import { Bell, Compass, PanelLeftOpen, SquarePen } from "lucide-react";
 import { AppIcon } from "@/features/apps/AppIcon";
 import type { Bootstrap } from "../../shared/types";
 import { Button } from "@/components/ui/button";
@@ -8,6 +8,7 @@ import { Boundary, SidebarFallback } from "@/components/Boundary";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { Sidebar } from "./Sidebar";
 import { go } from "./useRoute";
+import { NotificationsPopover } from "./NotificationsPopover";
 import { toHash, type Route } from "./routes";
 import { readStorage, writeStorage } from "@/lib/storage";
 import { t } from "@/lib/i18n";
@@ -56,6 +57,14 @@ export function Shell({
           <RailButton label={t("新对话")} onClick={() => go({ name: "home" })}>
             <SquarePen />
           </RailButton>
+          <NotificationsPopover unread={data.unreadNotifications ?? 0} refresh={refresh}>
+            {(n) => (
+              <Button variant="ghost" size="icon-sm" className="relative" aria-label={n > 0 ? t("通知（{n} 条未读）", { n }) : t("通知")}>
+                <Bell />
+                {n > 0 && <span aria-hidden className="absolute top-1 right-1 size-2 rounded-full bg-accent-ink" />}
+              </Button>
+            )}
+          </NotificationsPopover>
           {/* 固定的应用：收起时只显示图标（spec 2026-10-06 §6） */}
           {(data.apps?.pinned ?? []).length > 0 && <span aria-hidden className="my-1 h-px w-6 bg-border-strong" />}
           {[...(data.apps?.pinned ?? [])]

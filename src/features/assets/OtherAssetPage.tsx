@@ -1,15 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, FileCode, Share2 } from "lucide-react";
+import { ArrowLeft, FileCode, MoreHorizontal, Share2 } from "lucide-react";
 import { api, del } from "@/api";
 import { go } from "@/app/useRoute";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { EmptyState } from "@/components/EmptyState";
 import { JsonView } from "@/components/JsonView";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { canEdit as canEditRole } from "@/app/permissions";
+import type { Bootstrap } from "../../../shared/types";
 import { formatTime } from "@/lib/format";
 import { MarkdownBody } from "../conversation/Messages";
-import { KIND_LABEL, VISIBILITY_SHORT, deleteCopy, openRoute, type LibraryItem } from "./library";
+import { KIND_LABEL, VISIBILITY_SHORT, canTransfer, deleteCopy, openRoute, publicLinksEnabled, type LibraryItem } from "./library";
 import { ShareDialog } from "./ShareDialog";
+import { TransferDialog } from "./TransferDialog";
 import { t } from "@/lib/i18n";
 
 type Detail = { asset: LibraryItem; data: any; ancestors: { id: string; name: string }[] };
@@ -22,9 +26,10 @@ const PAGE = 100;
  * 页面、文件、应用以外的资产详情 #/assets/:id：存下来的消息（Markdown）、应用数据表（逐行查看）。
  * 目录、会话、Agent 这类有自己页面的，直接跳过去。
  */
-export function OtherAssetPage({ assetId }: { assetId: string }) {
+export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: string; data: Bootstrap; refresh: () => Promise<void> }) {
   const [state, setState] = useState<State>({ status: "loading" });
   const [sharing, setSharing] = useState(false);
+  const [transferring, setTransferring] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const load = useCallback(() => {
     api<Detail>(`/assets/${assetId}`)
@@ -53,6 +58,7 @@ export function OtherAssetPage({ assetId }: { assetId: string }) {
       />
     );
   const { asset, data, ancestors } = state.detail;
+  const transferable = canEditRole(boot.workspace.role) && canTransfer(asset, { userId: boot.user.id, role: boot.workspace.role });
   const back = () => go(ancestors.length ? { name: "assets", folderId: ancestors[ancestors.length - 1].id } : { name: "assets" });
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -82,6 +88,18 @@ export function OtherAssetPage({ assetId }: { assetId: string }) {
             </Button>
           </>
         )}
+        {transferable && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon-sm" aria-label={t("资产操作")}>
+                <MoreHorizontal />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-44">
+              <DropdownMenuItem onSelect={() => setTransferring(true)}>{t("转移所有权…")}</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
         {asset.kind === "message" ? (
@@ -94,7 +112,20 @@ export function OtherAssetPage({ assetId }: { assetId: string }) {
           <p className="m-0 text-ui text-ink-3">{t("这类资产没有可以预览的内容。")}</p>
         )}
       </div>
-      {sharing && <ShareDialog assetId={asset.id} name={asset.name} onClose={() => setSharing(false)} onSaved={load} />}
+      {sharing && (
+        <ShareDialog assetId={asset.id} name={asset.name} kind={asset.kind} publicLinksEnabled={publicLinksEnabled(boot.settings)} onClose={() => setSharing(false)} onSaved={load} />
+      )}
+      {transferring && (
+        <TransferDialog
+          asset={asset}
+          actorIsOwner={asset.ownerId === boot.user.id}
+          onClose={() => setTransferring(false)}
+          onDone={async () => {
+            load();
+            await refresh().catch(() => {});
+          }}
+        />
+      )}
       <ConfirmDialog
         open={deleting}
         onClose={() => setDeleting(false)}

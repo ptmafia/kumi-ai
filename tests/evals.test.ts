@@ -6,7 +6,7 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
-import { setupTestDb, teardownTestDb, seedWorkspace, insertRow, updateRows, countRows } from "./helpers/db.ts";
+import { setupTestDb, teardownTestDb, seedWorkspace, insertRow, updateRows, countRows, findRow } from "./helpers/db.ts";
 
 await setupTestDb("evals");
 await import("../server/assets/hooks");
@@ -336,6 +336,27 @@ test("续跑：心跳过期的「处理中」放回队列重新处理；多次�
   const gave = await call(EDITOR, `/evals/runs/${r2.body.id}`);
   assert.equal(gave.body.results[0].status, "error");
   assert.match(gave.body.results[0].error, /多次中断/);
+});
+
+test("数据库并发冲突（mysql 死锁 / pg 序列化失败）：这一行放回队列重新处理，不记成出错、不算一次尝试", async () => {
+  let thrown = 0;
+  evals._setCompleterForTests(async () => {
+    if (thrown++ === 0) throw Object.assign(new Error("Deadlock found when trying to get lock; try restarting transaction"), { code: "ER_LOCK_DEADLOCK", errno: 1213 });
+    return async (p, s) => fakeCompleter(p, s);
+  });
+  try {
+    const r = await call(EDITOR, "/evals/runs", "POST", { kind: "records", agentId: agent.id, runIds: [record1.runId] });
+    await evals._drainEvals();
+    const done = await call(EDITOR, `/evals/runs/${r.body.id}`);
+    assert.equal(done.body.results[0].status, "done", JSON.stringify(done.body.results[0]));
+    assert.ok(thrown >= 2, "冲突后重新处理了");
+    assert.equal((await findRow("eval_results", { id: done.body.results[0].id })).attempts, 1, "冲突那次不算尝试");
+  } finally {
+    evals._setCompleterForTests(async () => async (p, s) => {
+      judgePrompts.push(p);
+      return fakeCompleter(p, s);
+    });
+  }
 });
 
 test("API Key：能发起与读取（接 CI），受 Agent 范围限制", async () => {

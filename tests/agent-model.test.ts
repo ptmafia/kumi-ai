@@ -4,6 +4,7 @@ import {
   DRAFT_KEYS,
   FIELD_LABEL,
   danglingRefs,
+  hiddenRefsOf,
   draftFromConfig,
   draftFromResource,
   draftToPayload,
@@ -328,4 +329,12 @@ test("Solo：normalizeAgent 缺失读成 false；字段与标签齐全；数字�
   assert.equal((FIELD_LABEL as Record<string, string>).soloMode, "Solo 模式");
   assert.equal(NUMBER_FIELDS.maxTurns.max, 200);
   assert.equal(NUMBER_FIELDS.timeoutSeconds.max, 7200);
+});
+
+test("hiddenRefs：绑定着、但在我看不到的目录里的不算已删除，保存时保留（目录权限终审 I1）", () => {
+  const d = draftFromConfig("A", { prompt: "p", skillIds: ["skill_1", "skill_hidden", "skill_gone"] });
+  const withHidden = [...resources, { id: "agent_x", kind: "agent", name: "X", data: {}, hiddenRefs: ["skill_hidden"] } as any];
+  assert.deepEqual(danglingRefs(d, withHidden), [{ key: "skillIds", id: "skill_gone" }]);
+  assert.deepEqual(hiddenRefsOf(d, withHidden), [{ key: "skillIds", id: "skill_hidden" }]);
+  assert.deepEqual(toSavePayload(d, withHidden).data.skillIds, ["skill_1", "skill_hidden"]);
 });

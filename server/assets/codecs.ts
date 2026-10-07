@@ -125,7 +125,7 @@ export function encodeDetail(kind: AssetKind, data: any): Record<string, unknown
 }
 
 /** 读明细行 → 对外的 data（artifact 类型族补上 format / description；应用补上作者与可见性） */
-export function decodeDetail(kind: AssetKind, row: any, asset: { description: string; ownerId: string; visibility: string }): any {
+export function decodeDetail(kind: AssetKind, row: any, asset: { description: string; ownerId: string; visibility: string; parentId?: string | null }): any {
   switch (kind) {
     case "agent":
       // 缺的键回落到默认配置（老数据、内部建的 Agent）：运行时不会因为 timeoutSeconds / maxTokens 之类缺失而出错
@@ -160,7 +160,8 @@ export function decodeDetail(kind: AssetKind, row: any, asset: { description: st
         content: "",
         description: asset.description,
         ownerId: asset.ownerId,
-        visibility: asset.visibility === "private" ? "private" : "workspace",
+        // 自己私有、放在目录里 = 跟随目录（谁能用由目录决定）
+        visibility: asset.visibility !== "private" ? "workspace" : asset.parentId ? "folder" : "private",
       };
     case "message":
       return { content: str(row?.content), sessionId: str(row?.sessionId), entryId: str(row?.entryId), agentId: str(row?.agentId) };

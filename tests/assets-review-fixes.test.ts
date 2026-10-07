@@ -52,10 +52,9 @@ test("I1：只读分享的会话，别人不能插话、停止、取消排队、
 
 const page = (ctx: any, name: string, o: any = {}) => repo.createAsset(ctx, "page", name, { content: `<p>${name}</p>` }, o);
 
-test("I2：Agent、应用这类不能放进目录；删共享目录不会连带删掉别人放在里面的私有内容（移回根目录）；恢复目录只恢复同批进回收站的", async () => {
+test("I2：模型连接、记忆这类不能放进目录（Agent、应用等可以，见 folder-permissions.test.ts）；删共享目录不会连带删掉别人放在里面的私有内容（移回根目录）；恢复目录只恢复同批进回收站的", async () => {
   const folder = await repo.createAsset(alice, "folder", "共享目录", {}, { visibility: "edit" });
-  await assert.rejects(repo.patchAsset(owner, agent.id, { parentId: folder.id }), (e: any) => e.status === 400);
-  await assert.rejects(repo.createAsset(alice, "app", "应用", { format: "app" }, { parentId: folder.id }), (e: any) => e.status === 400);
+  await assert.rejects(repo.createAsset(owner, "memory", "记忆", { scope: "workspace", content: "x", enabled: true }, { parentId: folder.id }), (e: any) => e.status === 400);
   const bobs = await page(bob, "bob 的私有页面", { parentId: folder.id });
   const early = await page(alice, "先删的", { parentId: folder.id });
   const later = await page(alice, "一起删的", { parentId: folder.id });

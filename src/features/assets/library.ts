@@ -26,7 +26,7 @@ export type LibraryItem = {
   exposure?: Exposure;
 };
 
-export type Exposure = "public" | "members" | "link" | "private";
+export type Exposure = "public" | "members" | "link" | "folder" | "private";
 
 export type LibraryScope = "all" | "mine" | "shared" | "trash";
 export type LibraryKindFilter = "all" | "page" | "file" | "app" | "message" | "table" | "conversation" | "agent" | "skill" | "tool" | "mcp" | "memory" | "template" | "evalset";
@@ -77,6 +77,7 @@ export function exposureOf(item: Pick<LibraryItem, "visibility" | "exposure">): 
   const e: Exposure = item.exposure ?? (item.visibility === "private" ? "private" : "members");
   if (e === "public") return { label: t("有公开链接（任何人可查看）"), tone: "warn", exposure: e };
   if (e === "link") return { label: t("知道链接的成员"), tone: "normal", exposure: e };
+  if (e === "folder") return { label: t("跟随目录"), tone: "normal", exposure: e };
   return { label: VISIBILITY_SHORT[e === "members" && item.visibility === "private" ? "view" : item.visibility], tone: "normal", exposure: e };
 }
 
@@ -100,6 +101,9 @@ export const SCOPE_TITLE: Record<LibraryScope, string> = { all: t("资产库"), 
  * 已在回收站里的再删就是彻底删除，也要确认（docs/superpowers/reviews/2026-10-07-confirmations.md）。
  */
 export const trashWithoutConfirm = (item: { kind: AssetKind; deletedAt?: number | null }) => TRASHABLE.includes(item.kind) && !item.deletedAt && item.kind !== "folder";
+
+/** 可以放进目录的类型（与服务端 FOLDERABLE 一致，docs/superpowers/specs/2026-10-07-folder-permissions-design.md §2） */
+export const FOLDERABLE: AssetKind[] = ["folder", "page", "file", "message", "conversation", "app", "template", "evalset", "agent", "skill", "tool", "mcp"];
 
 export const TRASHABLE: AssetKind[] = ["folder", "page", "file", "message", "conversation"];
 

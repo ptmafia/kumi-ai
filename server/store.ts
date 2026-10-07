@@ -207,6 +207,24 @@ export async function resource(ctx: Context, rid: string, kind?: Kind, o: { incl
   if (!kind && !DEFAULT_LIST_KINDS.includes(a.kind) && a.kind !== "folder") return toResource(a);
   return toResource(a);
 }
+/**
+ * Agent 绑定了、还存在、但当前用户看不到的配置（例如技能被移进了别人的私有目录）：标在 Agent 的 hiddenRefs 上，
+ * 编辑页据此保留这些绑定、不当作「已删除」。只给 id，不透露名字。
+ */
+export async function withHiddenRefs(ctx: Context, list: Resource[]): Promise<Resource[]> {
+  const agents = list.filter((r) => r.kind === "agent");
+  const listed = new Set(list.map((r) => r.id));
+  const ids = [...new Set(agents.flatMap((r) => agentRefIds(r.data)))].filter((id) => list.length === 1 || !listed.has(id));
+  if (!ids.length) return list;
+  const { Assets } = await import("./db/entities.ts");
+  const { In, IsNull } = await import("typeorm");
+  const { permissionsOf } = await import("./assets/acl");
+  const rows = await repo(Assets).find({ where: { id: In(ids), workspaceId: ctx.workspaceId, deletedAt: IsNull() } });
+  const perms = await permissionsOf(ctx, rows);
+  const hidden = new Set(rows.filter((r) => (perms.get(r.id) ?? "none") === "none").map((r) => r.id));
+  if (!hidden.size) return list;
+  return list.map((r) => (r.kind === "agent" ? { ...r, hiddenRefs: agentRefIds(r.data).filter((id) => hidden.has(id)) } : r));
+}
 /** bootstrap 与 GET /resources 列出的类型：配置类。页面、文件、应用数量可以很大，按需读（资产库分页、会话的产出、详情页） */
 export const CONFIG_LIST_KINDS: AssetKind[] = ["agent", "skill", "tool", "mcp", "provider", "memory"];
 
@@ -253,7 +271,7 @@ export async function rollbackResource(ctx: Context, rid: string, version: numbe
   const current = await resource(ctx, rid);
   if (current.kind === "artifact" && current.data?.format === "app") fail(400, "应用的版本靠重新发布产生，不能回滚");
   const target = await assetVersion(ctx, rid, version);
-  const data = await validateResource(ctx, current.kind, target.data);
+  const data = await validateResource(ctx, current.kind, target.data, new Set([...agentRefIds(current.data), ...agentRefIds(target.data)]));
   return updateResource(ctx, rid, target.name, data);
 }
 /**
@@ -494,17 +512,24 @@ export const providerSchema = z
     message: msg("内置目录模式必须选择一个存在的内置 provider"),
     path: ["builtinProvider"],
   });
-export async function validateResource(ctx: Context, kind: Kind, input: any): Promise<any> {
+/** Agent 引用其他配置的几个列表 */
+const AGENT_REF_LISTS = [
+  ["skillIds", "skill"],
+  ["toolIds", "tool"],
+  ["mcpIds", "mcp"],
+  ["subAgentIds", "agent"],
+] as const;
+export const agentRefIds = (d: any): string[] => AGENT_REF_LISTS.flatMap(([key]) => (Array.isArray(d?.[key]) ? (d[key] as string[]) : []));
+
+/**
+ * 校验配置。Agent 的引用：新加的要求调用者看得到；boundRefs（这个 Agent 原本就绑定着的）只要求还存在——
+ * 绑定的技能被别人移进了调用者看不到的目录，改这个 Agent 的提示词时不能因此失败或丢掉绑定（运行时同样不检查，wiring.ts）。
+ */
+export async function validateResource(ctx: Context, kind: Kind, input: any, boundRefs: Set<string> = new Set()): Promise<any> {
   let data: any;
   if (kind === "agent") {
     data = parse(agentSchema, input);
-    for (const [key, k] of [
-      ["skillIds", "skill"],
-      ["toolIds", "tool"],
-      ["mcpIds", "mcp"],
-      ["subAgentIds", "agent"],
-    ] as const)
-      for (const rid of data[key]) await resource(ctx, rid, k);
+    for (const [key, k] of AGENT_REF_LISTS) for (const rid of data[key]) await resource(boundRefs.has(rid) ? { ...ctx, trusted: true } : ctx, rid, k);
     if (data.providerId !== "demo") await resource(ctx, data.providerId, "provider");
   } else if (kind === "tool") {
     data = parse(toolSchema, input);

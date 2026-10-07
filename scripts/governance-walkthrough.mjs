@@ -1,5 +1,5 @@
 // 资产治理端到端走查（docs/superpowers/specs/2026-10-07-asset-governance-design.md）：在临时数据目录上启动生产构建，
-// 两个成员 + 匿名访客走一遍：资产库翻页、空间内链接、公开链接、通知、转移所有权、移出成员交接。逐步截图。
+// 两个成员 + 匿名访客走一遍：资产库翻页、空间内链接、按目录管理权限、公开链接、通知、转移所有权、移出成员交接。逐步截图。
 // 用法：npm run build && node scripts/governance-walkthrough.mjs
 // 环境变量：CHROME_PATH（默认 macOS Chrome）、GOV_WALK_OUT（默认 /tmp/pi-governance-walkthrough/<时间戳>）
 import { spawn } from "node:child_process";
@@ -118,6 +118,34 @@ try {
     await bob.locator('iframe[sandbox="allow-scripts"]').first().waitFor();
   });
 
+  // ---- 按目录管理权限：Agent 移进私有目录（确认收窄），Bob 看不到；只在目录上授权 Bob 后，Bob 看得到，分享对话框显示跟随目录
+  const folder = (await api(owner, "POST", "/assets/folders", { name: "销售组" })).body;
+  const agent = ownerBoot.body.resources.find((r) => r.kind === "agent");
+  await step(owner, "目录-移动 Agent 确认收窄", async () => {
+    await owner.goto(base + "/#/assets");
+    await owner.getByPlaceholder("搜索资产").fill(agent.name);
+    await owner.getByRole("button", { name: `${agent.name} 的操作` }).click();
+    await owner.getByRole("menuitem", { name: "移动到…" }).click();
+    const dlg = owner.getByRole("dialog");
+    await dlg.getByRole("list", { name: "目标目录" }).getByRole("button", { name: "销售组" }).click();
+    await dlg.getByRole("alert").filter({ hasText: "会收窄访问" }).waitFor();
+    await shot(owner, "目录-移动对话框");
+    await dlg.getByRole("button", { name: "移动（收窄访问）" }).click();
+    await dlg.waitFor({ state: "detached" });
+    const r = await api(bob, "GET", `/resources/${agent.id}`);
+    if (r.status !== 404) throw new Error(`移进私有目录后 Bob 不应看到，实际 ${r.status}`);
+  });
+  await step(owner, "目录-只在目录上授权", async () => {
+    const put = await api(owner, "PUT", `/assets/${folder.id}/sharing`, { grants: [{ userId: bobId, permission: "edit" }] });
+    if (put.status !== 200) throw new Error("目录授权失败 " + put.status);
+    const r = await api(bob, "GET", `/resources/${agent.id}`);
+    if (r.status !== 200 || r.body.permission !== "edit") throw new Error(`目录授权后 Bob 应可编辑，实际 ${r.status} ${r.body?.permission}`);
+    await owner.goto(base + `/#/agents/${agent.id}`);
+    await owner.getByRole("button", { name: "分享" }).first().click();
+    await owner.getByRole("dialog").getByText("跟随目录「销售组」", { exact: false }).waitFor();
+  });
+  await owner.keyboard.press("Escape");
+
   // ---- 公开链接：设置里开启，建公开链接，匿名访客打开
   await step(owner, "设置-开启公开链接", async () => {
     await owner.goto(base + "/#/settings/sharing");
@@ -144,7 +172,7 @@ try {
   await step(bob, "通知-未读与列表", async () => {
     await bob.goto(base + "/#/");
     await bob.reload();
-    const entry = bob.getByRole("button", { name: /通知（1 条未读）/ });
+    const entry = bob.getByRole("button", { name: /通知（\d+ 条未读）/ });
     await entry.waitFor({ timeout: 10000 });
     await entry.click();
     await bob.getByRole("list", { name: "通知" }).getByRole("listitem").first().waitFor();

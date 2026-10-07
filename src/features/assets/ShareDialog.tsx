@@ -3,6 +3,7 @@ import { Copy, Globe, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, del, post, put } from "@/api";
 import { go } from "@/app/useRoute";
+import { joinList } from "../connections/model";
 import { copyText } from "@/components/CopyButton";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -16,7 +17,10 @@ import { useConfirm } from "@/components/useConfirm";
 import { t } from "@/lib/i18n";
 
 type Grant = { userId: string; permission: "view" | "edit" | "manage" };
-type Sharing = { visibility: AssetVisibility; ownerId: string; grants: Grant[] };
+/** inherited：在目录里时，从上级目录继承的（目录链给全体成员的最大可见性、目录上的授权与目录所有者） */
+type Sharing = { visibility: AssetVisibility; ownerId: string; grants: Grant[]; inherited?: { folder: { id: string; name: string } | null; visibility: AssetVisibility; grants: { userId: string; permission: string }[]; hidden?: boolean } | null };
+const INHERITED_AUDIENCE: Record<AssetVisibility, string> = { private: t("全体成员不可见，只有下面这些人"), view: t("全体成员可查看"), edit: t("全体成员可编辑") };
+const PERMISSION_SHORT: Record<string, string> = { view: t("可查看"), edit: t("可编辑"), manage: t("可管理") };
 type Person = { id: string; name: string; email: string; role: string };
 
 export const VISIBILITY_LABEL: Record<AssetVisibility, string> = { private: t("仅限自己和被邀请的人"), view: t("空间成员都可以查看"), edit: t("空间成员都可以编辑") };
@@ -111,6 +115,37 @@ export function ShareDialog({
               </h3>
               <span className="text-caption text-ink-3">{t("点「保存」后生效")}</span>
             </header>
+            {sharing.inherited && (
+              // 跟随目录（docs/superpowers/specs/2026-10-07-folder-permissions-design.md §4）：目录给的权限对它同样生效，这里只能在其上「多给」
+              <div className="flex flex-col gap-1.5 rounded-md border border-border-soft bg-surface-2 px-3 py-2.5">
+                <p className="m-0 flex flex-wrap items-center gap-x-2 text-ui text-ink">
+                  {sharing.inherited.folder
+                    ? t("跟随目录「{folder}」：{who}", { folder: sharing.inherited.folder.name, who: INHERITED_AUDIENCE[sharing.inherited.visibility] })
+                    : t("跟随所在目录（你无权查看这个目录）：{who}", { who: INHERITED_AUDIENCE[sharing.inherited.visibility] })}
+                  {sharing.inherited.folder && (
+                    <Button
+                      variant="link"
+                      size="sm"
+                      className="h-auto p-0"
+                      onClick={() => {
+                        onClose();
+                        go({ name: "assets", folderId: sharing.inherited!.folder!.id });
+                      }}
+                    >
+                      {t("去目录设置")}
+                    </Button>
+                  )}
+                </p>
+                {sharing.inherited.grants.length > 0 && (
+                  <p className="m-0 text-caption text-ink-3">
+                    {joinList(sharing.inherited.grants.slice(0, 8).map((g) => `${nameOf(g.userId)} ${PERMISSION_SHORT[g.permission] ?? g.permission}`))}
+                    {sharing.inherited.grants.length > 8 ? t(" 等 {n} 人", { n: sharing.inherited.grants.length }) : ""}
+                  </p>
+                )}
+                {sharing.inherited.hidden && <p className="m-0 text-caption text-ink-3">{t("你无权查看的上级目录上授权的人没有列出。")}</p>}
+                <p className="m-0 text-caption text-ink-3">{t("下面的设置只能在目录之上再多开放，不能比目录更窄。")}</p>
+              </div>
+            )}
             <label className="flex flex-col gap-1.5">
               <span className="text-caption font-medium text-ink-2">{t("空间成员")}</span>
               <Select value={sharing.visibility} onValueChange={(v) => setSharing({ ...sharing, visibility: v as AssetVisibility })}>
@@ -120,7 +155,7 @@ export function ShareDialog({
                 <SelectContent>
                   {(Object.keys(VISIBILITY_LABEL) as AssetVisibility[]).map((v) => (
                     <SelectItem key={v} value={v}>
-                      {VISIBILITY_LABEL[v]}
+                      {v === "private" && sharing.inherited ? t("跟随目录（不额外开放）") : VISIBILITY_LABEL[v]}
                     </SelectItem>
                   ))}
                 </SelectContent>

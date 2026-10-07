@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppWindow, Bot, Brain, ChevronRight, FileText, FileCode, Folder, FolderPlus, MessageSquareText, MessagesSquare, MoreHorizontal, Plug, Sparkles, Table2, Trash2, Wrench, LayoutTemplate, ListChecks } from "lucide-react";
 import { toast } from "sonner";
-import type { Bootstrap, AssetKind } from "../../../shared/types";
+import type { Bootstrap, AssetKind, AssetVisibility } from "../../../shared/types";
 import { api, del, patch, post } from "@/api";
 import { toHash } from "@/app/routes";
 import { go } from "@/app/useRoute";
@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { PageHeader } from "@/components/PageHeader";
 import { SearchInput } from "@/components/SearchInput";
 import { Button } from "@/components/ui/button";
+import { Segmented } from "@/components/ui/segmented";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
@@ -22,6 +23,7 @@ import { isImeComposing } from "@/lib/ime";
 import { formatBytes } from "../../../shared/attachments";
 import { ExposureLabel, NameChip, toastTrashed } from "./assetUi";
 import { ShareDialog } from "./ShareDialog";
+import { joinList } from "../connections/model";
 import { TransferDialog } from "./TransferDialog";
 import {
   FOLDER_PICKER_LIMIT,
@@ -50,6 +52,7 @@ import {
   type LibraryKindFilter,
   type LibraryScope,
   trashWithoutConfirm,
+  FOLDERABLE,
 } from "./library";
 import { t } from "@/lib/i18n";
 
@@ -491,8 +494,8 @@ function RowMenu({ item, transferable, transferBlocked, onPick }: { item: Librar
       <DropdownMenuContent align="end" className="min-w-[200px]">
         <DropdownMenuItem onSelect={() => go(openRoute(item))}>{t("打开")}</DropdownMenuItem>
         {edit && <DropdownMenuItem onSelect={() => onPick("rename")}>{t("重命名")}</DropdownMenuItem>}
-        {/* 只有目录、页面、文件、消息、会话能放进目录（与服务端 FOLDERABLE 一致） */}
-        {manage && TRASHABLE.includes(item.kind) && <DropdownMenuItem onSelect={() => onPick("move")}>{t("移动到…")}</DropdownMenuItem>}
+        {/* 能放进目录的类型（与服务端 FOLDERABLE 一致）：模型连接、记忆、应用数据表不行 */}
+        {manage && FOLDERABLE.includes(item.kind) && <DropdownMenuItem onSelect={() => onPick("move")}>{t("移动到…")}</DropdownMenuItem>}
         {manage && <DropdownMenuItem onSelect={() => onPick("share")}>{t("分享…")}</DropdownMenuItem>}
         {transferable &&
           (transferBlocked ? (
@@ -587,6 +590,22 @@ function NameDialog({
  * 移动：按名称搜索我能编辑的目录（不含自己——服务端同样拒绝移进自己的子目录）。
  * 一次最多取 200 个；还有更多时提示细化搜索。
  */
+type MoveImpact = {
+  from: AssetVisibility;
+  to: AssetVisibility;
+  effectiveBefore: AssetVisibility;
+  effectiveAfter: AssetVisibility;
+  folder: { id: string; name: string; visibility: AssetVisibility } | null;
+  losing: { userId: string; name: string; before: string; after: string }[];
+  losingCount: number;
+  narrows: boolean;
+  widens: boolean;
+};
+/** 某人能做什么（移动影响的逐人说明） */
+const LEVEL_SHORT: Record<string, string> = { none: t("不能访问"), view: t("可查看"), edit: t("可编辑"), manage: t("可管理") };
+/** 「全体成员」能做什么 */
+const VIS_AUDIENCE: Record<AssetVisibility, string> = { private: t("不可见（只有所有者和被授权的人）"), view: t("可查看"), edit: t("可编辑") };
+
 function MoveDialog({ item, onClose, onMoved }: { item: LibraryItem; onClose: () => void; onMoved: () => Promise<void> }) {
   const [folders, setFolders] = useState<LibraryItem[] | null>(null);
   const [more, setMore] = useState(false);
@@ -594,6 +613,23 @@ function MoveDialog({ item, onClose, onMoved }: { item: LibraryItem; onClose: ()
   const [q, setQ] = useState("");
   const [target, setTarget] = useState<string | null>(item.parentId);
   const [busy, setBusy] = useState(false);
+  // 移动后的分享：跟随目标目录（默认）/ 保持现有分享；每次选目录都让服务端算一次对权限的影响
+  const [sharing, setSharing] = useState<"follow" | "keep">("follow");
+  const [impact, setImpact] = useState<MoveImpact | null>(null);
+  // 影响还没算出来（或算失败）时不能提交：不然会绕过收窄确认
+  const [impactError, setImpactError] = useState<string | null>(null);
+  useEffect(() => {
+    setImpact(null);
+    setImpactError(null);
+    if (target === item.parentId) return;
+    let alive = true;
+    patch<MoveImpact>(`/assets/${item.id}`, { parentId: target, sharing, dryRun: true })
+      .then((r) => alive && setImpact(r))
+      .catch((e) => alive && setImpactError((e as Error).message));
+    return () => {
+      alive = false;
+    };
+  }, [item.id, item.parentId, target, sharing]);
   useEffect(() => {
     const timer = setTimeout(() => setQ(query), 250);
     return () => clearTimeout(timer);
@@ -617,7 +653,7 @@ function MoveDialog({ item, onClose, onMoved }: { item: LibraryItem; onClose: ()
   const submit = async () => {
     setBusy(true);
     try {
-      await patch(`/assets/${item.id}`, { parentId: target });
+      await patch(`/assets/${item.id}`, { parentId: target, sharing });
       toast.success(t("已移动"));
       await onMoved();
       onClose();
@@ -656,12 +692,61 @@ function MoveDialog({ item, onClose, onMoved }: { item: LibraryItem; onClose: ()
           {folders?.length === 0 && q.trim() && <li className="px-2 py-1.5 text-caption text-ink-3">{t("没有匹配的目录")}</li>}
         </ul>
         {more && <p className="m-0 text-caption text-ink-3">{t("只显示前 {n} 个目录，输入名称缩小范围。", { n: FOLDER_PICKER_LIMIT })}</p>}
+        {target !== item.parentId && (
+          <div className="flex flex-col gap-2 border-t border-divider pt-3">
+            <Segmented
+              aria-label={t("移动后的分享")}
+              value={sharing}
+              onChange={setSharing}
+              options={[
+                { value: "follow", label: target ? t("跟随目录") : t("恢复默认分享") },
+                { value: "keep", label: t("保持现有分享") },
+              ]}
+            />
+            {impactError && (
+              <p role="alert" className="m-0 text-caption text-err-fg">
+                {t("不能移到这里：{error}", { error: impactError })}
+              </p>
+            )}
+            {impact && (
+              <>
+                <p className="m-0 text-caption text-ink-2">
+                  {sharing === "keep"
+                    ? t("保持现有分享；全体成员：{who}", { who: VIS_AUDIENCE[impact.effectiveAfter] })
+                    : target
+                      ? t("移入后跟随目录「{folder}」；全体成员：{who}", { folder: impact.folder?.name ?? "", who: VIS_AUDIENCE[impact.effectiveAfter] })
+                      : t("移出到根目录后恢复这类资产的默认分享；全体成员：{who}", { who: VIS_AUDIENCE[impact.effectiveAfter] })}
+                </p>
+                {impact.narrows && (
+                  <div role="alert" className="flex flex-col gap-1 rounded-md bg-warn-surface px-3 py-2 text-caption text-warn-fg">
+                    {impact.effectiveAfter !== impact.effectiveBefore && (
+                      <p className="m-0">{t("会收窄访问：全体成员从「{before}」变为「{after}」。", { before: VIS_AUDIENCE[impact.effectiveBefore], after: VIS_AUDIENCE[impact.effectiveAfter] })}</p>
+                    )}
+                    {impact.losingCount > 0 && (
+                      <p className="m-0">
+                        {t("{n} 人会失去访问或权限降低：{who}", {
+                          n: impact.losingCount,
+                          who: joinList(impact.losing.map((l) => t("{name}（{before} → {after}）", { name: l.name, before: LEVEL_SHORT[l.before] ?? l.before, after: LEVEL_SHORT[l.after] ?? l.after }))) + (impact.losingCount > impact.losing.length ? t("等") : ""),
+                        })}
+                      </p>
+                    )}
+                  </div>
+                )}
+                {impact.widens && (
+                  <p className="m-0 rounded-md bg-info-bg px-3 py-2 text-caption text-info-fg">
+                    {t("会扩大访问：全体成员从「{before}」变为「{after}」。", { before: VIS_AUDIENCE[impact.effectiveBefore], after: VIS_AUDIENCE[impact.effectiveAfter] })}
+                  </p>
+                )}
+              </>
+            )}
+          </div>
+        )}
         <DialogFooter>
           <Button variant="secondary" onClick={onClose}>
             {t("取消")}
           </Button>
-          <Button disabled={busy || target === item.parentId} onClick={() => void submit()}>
-            {busy ? t("移动中…") : t("移动")}
+          <Button variant={impact?.narrows ? "danger" : "primary"} disabled={busy || target === item.parentId || !impact} onClick={() => void submit()}>
+            {busy ? t("移动中…") : impact?.narrows ? t("移动（收窄访问）") : t("移动")}
           </Button>
         </DialogFooter>
       </DialogContent>

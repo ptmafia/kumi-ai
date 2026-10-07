@@ -12,7 +12,7 @@ import { transferAsset } from "./ownership";
 import { createLink, exposureOf, listLinks, revokeLink, type Exposure } from "./links";
 import { permissionsOf } from "./acl";
 import { listNotifications, markRead, unreadCount } from "./notifications";
-import { createAsset, getAsset, listAssets, pageAssets, patchAsset, purgeAsset, restoreAsset, shareAsset, sharingOf, trashAsset, TRASH_DAYS, type AssetMeta } from "./repo";
+import { createAsset, getAsset, listAssets, pageAssets, patchAsset, purgeAsset, restoreAsset, shareAsset, sharingOf, trashAsset, TRASH_DAYS, type AssetMeta, previewMove } from "./repo";
 
 /**
  * 被 Agent 引用（模型连接、技能、工具、MCP）的资产不能删；子 Agent 可以删，引用它的 Agent 下次保存时自动去掉绑定。
@@ -350,11 +350,27 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
 
   // PATCH /assets/:id {name?, description?, parentId?}
   if (method === "PATCH") {
-    const b = parse(z.object({ name: z.string().optional(), description: z.string().max(2000).optional(), parentId: z.string().nullable().optional() }), await h.json(req, 10000));
+    const b = parse(
+      z.object({
+        name: z.string().optional(),
+        description: z.string().max(2000).optional(),
+        parentId: z.string().nullable().optional(),
+        // 移动时的分享：follow = 跟随目标目录（默认）；keep = 保持资产自己的分享
+        sharing: z.enum(["follow", "keep"]).optional(),
+        // 只算移动对权限的影响，不移动（移动对话框据此说明、需要时确认）
+        dryRun: z.boolean().optional(),
+      }),
+      await h.json(req, 10000),
+    );
+    if (b.dryRun) {
+      if (b.parentId === undefined) fail(400, "缺少目标目录");
+      h.send(res, await previewMove(ctx, id, b.parentId ?? null, b.sharing ?? "follow"));
+      return true;
+    }
     const a = await patchAsset(ctx, id, b);
     // 会话的名字同时在会话表里（侧栏、会话页显示的是它）
     if (a.kind === "conversation" && b.name) await repo(Sessions).update({ id, workspaceId: ctx.workspaceId }, { name: a.name });
-    await audit(ctx, "asset.update", id, { ...(b.parentId !== undefined ? { moved: true } : {}), ...(b.name ? { name: b.name } : {}) });
+    await audit(ctx, "asset.update", id, { ...(b.parentId !== undefined ? { moved: true, sharing: b.sharing ?? "follow" } : {}), ...(b.name ? { name: b.name } : {}) });
     h.send(res, await presentOne(ctx, a));
     return true;
   }

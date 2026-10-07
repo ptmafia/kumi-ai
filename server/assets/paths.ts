@@ -1,7 +1,7 @@
 // 目录闭包表的维护（docs/superpowers/specs/2026-10-07-asset-governance-design.md §1）。
 // 每个资产到自己（depth 0）与每一级上级目录各一行：权限继承、子树查询、防成环都靠它，不再逐级向上查。
 // 所有改 parentId 的地方都必须经过 moveSubtree()，否则闭包表与 parentId 不一致。调用方负责外层事务。
-import { In } from "typeorm";
+import { In, IsNull } from "typeorm";
 import { getDataSource, repo } from "../db/data-source.ts";
 import { AssetPaths, Assets, Workspaces } from "../db/entities.ts";
 import { fail } from "../store";
@@ -45,6 +45,8 @@ export async function isWithin(folderId: string, of: string): Promise<boolean> {
  */
 export async function moveSubtree(workspaceId: string, id: string, newParentId: string | null): Promise<void> {
   await lockTree(workspaceId);
+  // 锁内复查目标目录还在（锁外检查之后可能被并发移进回收站：内容落进去会随目录被保留期清理）
+  if (newParentId && !(await repo(Assets).findOne({ where: { id: newParentId, workspaceId, kind: "folder", deletedAt: IsNull() }, select: { id: true } }))) fail(404, "目标目录不存在或已删除");
   if (newParentId && (await isWithin(newParentId, id))) fail(400, "不能把目录移到它自己里面");
   const nodes = await subtree(id);
   const nodeIds = nodes.map((n) => n.assetId);

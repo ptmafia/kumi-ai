@@ -32,6 +32,8 @@ export type Resource<T = any> = {
   visibility?: AssetVisibility;
   parentId?: string | null;
   permission?: AssetPermission;
+  /** Agent 绑定了、还存在、但当前用户看不到的配置 id（server/store.ts withHiddenRefs）：编辑时保留，不当作已删除 */
+  hiddenRefs?: string[];
 };
 /**
  * GET /resources/:id/versions 的一项（server/store.ts 的 resourceVersions）：那次保存之前的配置，
@@ -125,7 +127,7 @@ export type ArtifactConfig = {
   /** app：应用即扩展（spec 2026-10-06 §2.1） */
   manifest?: AppManifest;
   ownerId?: string;
-  visibility?: "private" | "workspace";
+  visibility?: "private" | "workspace" | "folder";
   version?: number;
   iconData?: string;
   bundleSha?: string;
@@ -295,7 +297,7 @@ export type AppSummary = {
   ownerId: string;
   ownerName: string;
   version: number;
-  visibility: "private" | "workspace" | "store";
+  visibility: "private" | "workspace" | "folder" | "store";
   installs: number;
   installed: boolean;
   pinned: boolean;

@@ -74,7 +74,7 @@ export function AppBarView({
         {detail.source === "store" ? (
           <span className="text-caption text-ink-3">{t("来自应用商店 · {author}", { author: detail.ownerName || t("未知作者") })}</span>
         ) : (
-          detail.mine && <span className="text-caption text-ink-3">{detail.visibility === "workspace" ? t("已分享到空间") : t("仅自己可见")}</span>
+          detail.mine && <span className="text-caption text-ink-3">{detail.visibility === "workspace" ? t("已分享到空间") : detail.visibility === "folder" ? t("跟随目录") : t("仅自己可见")}</span>
         )}
         <span className="flex-1" />
         {onIterate && (

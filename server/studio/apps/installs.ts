@@ -47,7 +47,7 @@ export type LoadedApp = {
   ownerId: string;
   ownerName?: string;
   /** 空间应用的分享状态；商店应用固定为 "store" */
-  visibility: "private" | "workspace" | "store";
+  visibility: "private" | "workspace" | "folder" | "store";
   iconData?: string;
   available: boolean;
   unavailableReason?: string;
@@ -85,7 +85,7 @@ export type AppSummary = {
   ownerId: string;
   ownerName: string;
   version: number;
-  visibility: "private" | "workspace" | "store";
+  visibility: "private" | "workspace" | "folder" | "store";
   installs: number;
   installed: boolean;
   pinned: boolean;

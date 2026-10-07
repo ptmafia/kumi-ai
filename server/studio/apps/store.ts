@@ -9,6 +9,7 @@ import { isUniqueViolation, repo } from "../../db/data-source.ts";
 import { AppInstalls, StoreListings, Users, type StoreListingRow } from "../../db/entities.ts";
 import { audit, fail, id, now, sha, type Context } from "../../store";
 import { readStoredBytes, storeAssetBytes } from "../assets";
+import { everyoneVisibility } from "../../assets/repo";
 import { platformPublishConfig } from "../cloudflare-platform";
 import { publishedUrl, publishStaticSite, readAppBundle, unpublishScript, type AppAssetData } from "../cloudflare-publish";
 import { unzipSync } from "fflate";
@@ -162,7 +163,9 @@ export async function updateListing(ctx: Context, listingId: string): Promise<St
   const { app, files } = await sourceSnapshot(l.sourceWorkspaceId, l.ownerId, l.sourceAppId);
   // 作者下线或取消分享后不再把它的最新版本推上商店（审查 M5）
   if (app.data.unpublishedAt) fail(400, "源应用已下线，不能更新上架版本");
-  if (app.data.visibility !== "workspace") fail(400, "源应用已不再分享，不能更新上架版本");
+  // 跟随目录的应用：目录链对全体成员可见才算分享到空间
+  const shared = app.data.visibility === "workspace" || (app.data.visibility === "folder" && (await everyoneVisibility({ workspaceId: l.sourceWorkspaceId, userId: l.ownerId, role: "owner" }, { visibility: "private", parentId: app.parentId ?? null })) !== "private");
+  if (!shared) fail(400, "源应用已不再分享，不能更新上架版本");
   if (l.status === "listed") await publishStaticSite(cfg, l.scriptName, files, { spa: true });
   await repo(StoreListings).update(
     { id: l.id },

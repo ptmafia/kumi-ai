@@ -107,21 +107,23 @@ function AccountBody({ user }: { user: Bootstrap["user"] }) {
       <section className="flex flex-col gap-3">
         <form
           noValidate
-          className="flex items-end gap-2"
           onSubmit={(e) => {
             e.preventDefault();
             if (changed && !savingName) void saveName();
           }}
         >
-          <div className="min-w-0 flex-1">
-            <FormRow id="account-name" label={t("显示名")} help={t("工作空间成员看到的名字。")} error={nameError ?? undefined}>
-              {(a) => <Input {...a} value={name} maxLength={60} autoComplete="name" onChange={(e) => setName(e.target.value)} />}
-            </FormRow>
-          </div>
-          <Button type="submit" variant="secondary" disabled={!changed || savingName} className={nameError ? "mb-6" : undefined}>
-            {savingName && <Spinner label={t("保存中…")} className="size-3.5" />}
-            {t("保存")}
-          </Button>
+          {/* 「保存」放在输入框同一行：始终与输入框对齐，说明与错误在下方横跨整行 */}
+          <FormRow id="account-name" label={t("显示名")} help={t("工作空间成员看到的名字。")} error={nameError ?? undefined}>
+            {(a) => (
+              <div className="flex items-center gap-2">
+                <Input {...a} className="min-w-0 flex-1" value={name} maxLength={60} autoComplete="name" onChange={(e) => setName(e.target.value)} />
+                <Button type="submit" variant="secondary" className="shrink-0" disabled={!changed || savingName}>
+                  {savingName && <Spinner label={t("保存中…")} className="size-3.5" />}
+                  {t("保存")}
+                </Button>
+              </div>
+            )}
+          </FormRow>
         </form>
         <dl className="m-0 grid grid-cols-[100px_1fr] items-center gap-x-3 gap-y-2 text-ui">
           <dt className="text-ink-3">{t("邮箱")}</dt>

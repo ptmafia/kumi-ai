@@ -17,6 +17,8 @@ import { AppToolAgentsView } from "./AppToolAgentsView";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ShareDialog } from "../assets/ShareDialog";
 import { createHostBridge } from "./bridge";
+import { AppVersionsDialog, SaveTemplateDialog } from "./AppIterationDialogs";
+import { CreateAppDialog } from "./CreateAppDialog";
 import { needsConsent } from "./model";
 import { t } from "@/lib/i18n";
 
@@ -24,7 +26,18 @@ import { t } from "@/lib/i18n";
  * 应用页 #/apps/:ref（spec 2026-10-06 §3）：授权页 → 应用栏 + AppFrame。宿主桥只认这个 iframe、这个应用的源，
  * 把应用的调用转给 /api/apps/:ref/invoke；应用触发的需确认操作在应用栏里由用户批准或拒绝。
  */
-export function AppPage({ appRef, refresh, isPlatformAdmin = false }: { appRef: AppRef; refresh: () => Promise<void>; isPlatformAdmin?: boolean }) {
+export function AppPage({
+  appRef,
+  refresh,
+  isPlatformAdmin = false,
+  canEditWorkspace = true,
+}: {
+  appRef: AppRef;
+  refresh: () => Promise<void>;
+  isPlatformAdmin?: boolean;
+  /** 工作空间角色不是查看者（查看者不能发起会话，也就不能迭代） */
+  canEditWorkspace?: boolean;
+}) {
   const [detail, setDetail] = useState<AppDetail | null>(null);
   const [error, setError] = useState<{ status?: number; message: string } | null>(null);
   const [bindings, setBindings] = useState<Record<string, string>>({});
@@ -32,6 +45,9 @@ export function AppPage({ appRef, refresh, isPlatformAdmin = false }: { appRef: 
   const [approvals, setApprovals] = useState<PendingApproval[]>([]);
   const [permsOpen, setPermsOpen] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [versionsOpen, setVersionsOpen] = useState(false);
+  const [templating, setTemplating] = useState(false);
+  const [iterating, setIterating] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
 
   const load = useCallback(async () => {
@@ -211,7 +227,13 @@ export function AppPage({ appRef, refresh, isPlatformAdmin = false }: { appRef: 
         onListInStore={() => void listInStore()}
         onManage={detail.source === "workspace" ? () => go({ name: "asset", assetId: appRef.slice(4) }) : undefined}
         onPermissions={() => setPermsOpen(true)}
+        onVersions={() => setVersionsOpen(true)}
+        onSaveTemplate={() => setTemplating(true)}
+        onIterate={detail.source === "workspace" && detail.canEdit && canEditWorkspace ? () => setIterating(true) : undefined}
       />
+      {versionsOpen && <AppVersionsDialog detail={detail} onClose={() => setVersionsOpen(false)} onRolledBack={() => void load()} />}
+      {templating && <SaveTemplateDialog detail={detail} onClose={() => setTemplating(false)} />}
+      {iterating && <CreateAppDialog initial={{ mode: "iterate", appId: appRef.slice(4) }} onClose={() => setIterating(false)} />}
       {/* 分享：应用的可见性 / 授权即资产的（spec 2026-10-07-asset-governance-design.md §9.3）；商店应用（store:）不能分享 */}
       {sharing && appRef.startsWith("res:") && (
         <ShareDialog

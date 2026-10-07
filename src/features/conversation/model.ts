@@ -119,10 +119,12 @@ function parsePreview(resultText: string): { url: string; title: string } | unde
   }
 }
 
-function parseArtifactId(resultText: string): string | undefined {
+/** 产出的资源：create_artifact / save_asset 的 created、publish_app 的 published（重新发布 created 为 false，也要显示卡片） */
+function parseArtifact(resultText: string): { id: string; version?: number } | undefined {
   try {
     const v = JSON.parse(resultText);
-    return v && v.created === true && typeof v.id === "string" ? v.id : undefined;
+    if (!v || typeof v.id !== "string" || (v.created !== true && v.published !== true)) return undefined;
+    return { id: v.id, ...(typeof v.version === "number" ? { version: v.version } : {}) };
   } catch {
     return undefined;
   }
@@ -253,8 +255,11 @@ export function buildTurns(input: BuildInput): Turn[] {
       // fix F6：运行中止时补写的取消文本不算失败，标记为 stopped；被拒绝的审批仍然是 error。
       const isError = Boolean(m.data?.isError);
       meta.step.status = isError && resultText.includes(CANCELLED_TEXT) ? "stopped" : isError ? "error" : "done";
-      if ((meta.step.toolName === "create_artifact" || meta.step.toolName === "save_asset" || meta.step.toolName === "publish_app") && !isError)
-        meta.step.artifactId = parseArtifactId(resultText);
+      if ((meta.step.toolName === "create_artifact" || meta.step.toolName === "save_asset" || meta.step.toolName === "publish_app") && !isError) {
+        const a = parseArtifact(resultText);
+        meta.step.artifactId = a?.id;
+        if (a?.version !== undefined) meta.step.artifactVersion = a.version;
+      }
       if (meta.step.toolName === "preview_app" && !isError) meta.step.preview = parsePreview(resultText);
     }
   }

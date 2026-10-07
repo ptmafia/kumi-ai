@@ -464,3 +464,17 @@ test("buildTurns：publish_app 成功后解析出应用资产 id（会话里挂�
   const turns = buildTurns({ ...empty, messages });
   assert.equal((turns[0].items[0] as any).steps[0].artifactId, "artifact_app1");
 });
+
+test("buildTurns：重新发布（created:false、published:true）也挂应用卡，并带上版本号；save_asset 替换（created:false）不挂", () => {
+  const messages = [
+    user("再发布一次", 1),
+    call("c1", "publish_app", { path: "/x/dist", appId: "artifact_app1" }, 2),
+    result("c1", "publish_app", '{"published":true,"created":false,"id":"artifact_app1","version":4}', 3),
+    call("c2", "save_asset", { path: "/x" }, 4),
+    result("c2", "save_asset", '{"created":false,"id":"artifact_7"}', 5),
+  ];
+  const steps = (buildTurns({ ...empty, messages })[0].items[0] as any).steps;
+  assert.equal(steps[0].artifactId, "artifact_app1");
+  assert.equal(steps[0].artifactVersion, 4);
+  assert.equal(steps[1].artifactId, undefined);
+});

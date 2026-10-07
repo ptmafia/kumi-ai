@@ -15,8 +15,10 @@ export type Step = {
   durationMs?: number;
   /** 子 Agent 内部的步骤（来自转发事件，只在运行中可见） */
   children: Step[];
-  /** create_artifact 成功时，结果 JSON 里的资源 id */
+  /** create_artifact / save_asset / publish_app 成功时，结果 JSON 里的资源 id */
   artifactId?: string;
+  /** publish_app：发布的版本号（重新发布也显示卡片，标出版本） */
+  artifactVersion?: number;
   /** preview_app 成功后的预览地址与标题（会话里挂预览卡片） */
   preview?: { url: string; title: string };
 };

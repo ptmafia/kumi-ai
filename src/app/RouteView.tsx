@@ -47,9 +47,9 @@ export function RouteView({
     case "settings":
       return <SettingsPage key={ws} tab={route.tab} data={data} refresh={refresh} />;
     case "apps":
-      return <ExplorePage key={ws} tab={route.tab} refresh={refresh} />;
+      return <ExplorePage key={ws} tab={route.tab} refresh={refresh} role={data.workspace.role} />;
     case "app":
-      return <AppPage key={`${ws}/${route.ref}`} appRef={route.ref} refresh={refresh} isPlatformAdmin={!!data.isPlatformAdmin} />;
+      return <AppPage key={`${ws}/${route.ref}`} appRef={route.ref} refresh={refresh} isPlatformAdmin={!!data.isPlatformAdmin} canEditWorkspace={data.workspace.role !== "viewer"} />;
     case "store":
       return <StorePage isPlatformAdmin={!!data.isPlatformAdmin} />;
     case "link":

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AppWindow, Bot, Brain, ChevronRight, FileText, FileCode, Folder, FolderPlus, MessageSquareText, MessagesSquare, MoreHorizontal, Plug, Sparkles, Table2, Trash2, Wrench } from "lucide-react";
+import { AppWindow, Bot, Brain, ChevronRight, FileText, FileCode, Folder, FolderPlus, MessageSquareText, MessagesSquare, MoreHorizontal, Plug, Sparkles, Table2, Trash2, Wrench, LayoutTemplate } from "lucide-react";
 import { toast } from "sonner";
 import type { Bootstrap, AssetKind } from "../../../shared/types";
 import { api, del, patch, post } from "@/api";
@@ -65,6 +65,7 @@ const ICON: Partial<Record<AssetKind, typeof Folder>> = {
   tool: Wrench,
   mcp: Plug,
   memory: Brain,
+  template: LayoutTemplate,
 };
 
 /** 追加下一页的状态：idle 可以继续加载；error 显示原因和重试，已加载的内容保留 */

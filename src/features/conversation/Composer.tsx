@@ -141,6 +141,7 @@ export function Composer(p: Props) {
         )}
       <textarea
         ref={ref}
+        data-composer
         rows={1}
         value={text}
         disabled={readonly}

@@ -12,6 +12,7 @@ import type { DetectedArtifact } from "@/lib/artifact";
 import { cn } from "@/lib/utils";
 import { ApprovalCard } from "./ApprovalCard";
 import { ArtifactCard, FileArtifactCard, PreviewCard } from "./ArtifactCard";
+import { AppPublishedCard } from "../apps/AppPublishedCard";
 import { go } from "@/app/useRoute";
 import { ASSET_KIND_LABEL, assetKind, type Asset } from "../assets/model";
 import type { OpenArtifact } from "./ArtifactSplit";
@@ -195,13 +196,13 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
                 const r = artifacts.byId.get(s.artifactId!);
                 if (r && (r.data as ArtifactConfig).format === "app")
                   return (
-                    <PreviewCard
+                    <AppPublishedCard
                       key={`${i.id}-${s.id}`}
-                      title={tr("已发布应用：{name}", { name: r.name })}
+                      assetId={r.id}
+                      name={r.name}
                       url={(r.data as ArtifactConfig).url ?? ""}
-                      active={false}
-                      openLabel={tr("打开应用")}
-                      onOpen={() => go({ name: "app", ref: `res:${r.id}` })}
+                      version={s.artifactVersion}
+                      canEdit={canEdit}
                     />
                   );
                 if (r && (r.data as ArtifactConfig).format === "file")

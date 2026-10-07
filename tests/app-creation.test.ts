@@ -301,6 +301,9 @@ test("创建入口：描述起步 → 自动建应用构建助手（只建一个
   assert.equal(builder.name, "应用构建助手");
   assert.equal(builder.data.status, "ready");
   assert.equal((await call(OWNER, "/apps/create/readiness")).body.builderAgentId, a.body.agentId);
+  // 改执行服务设置不能丢掉构建助手的记录（否则下次又建一个）
+  assert.equal((await call(OWNER, "/settings", "PATCH", { sandboxMode: "e2b" })).status, 200);
+  assert.equal((await call(OWNER, "/apps/create/readiness")).body.builderAgentId, a.body.agentId, "改设置后仍是同一个构建助手");
   await waitIdle(a.body.sessionId);
   await waitIdle(b.body.sessionId);
   const detail = await call(EDITOR, `/sessions/${a.body.sessionId}`);

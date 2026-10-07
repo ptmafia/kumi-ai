@@ -600,6 +600,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           settings: JSON.stringify({
             ...(prevSettings.publish ? { publish: prevSettings.publish } : {}),
             ...(prevSettings.sharing ? { sharing: prevSettings.sharing } : {}),
+            // 应用构建助手的记录（server/studio/apps/creation.ts）：丢了下次会再建一个
+            ...(prevSettings.appBuilder ? { appBuilder: prevSettings.appBuilder } : {}),
             sandboxMode: body.sandboxMode,
             sandboxUrl: body.sandboxMode === "external" ? body.sandboxUrl : "",
             e2bTemplate: body.sandboxMode === "e2b" ? body.e2bTemplate : "",

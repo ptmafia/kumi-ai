@@ -1,0 +1,481 @@
+import { useEffect, useMemo, useState } from "react";
+import {
+  BadgeCheck,
+  BookOpenText,
+  CircleAlert,
+  ClipboardList,
+  Contact,
+  KanbanSquare,
+  LayoutDashboard,
+  LayoutTemplate,
+  ListChecks,
+  NotebookPen,
+  type LucideIcon,
+} from "lucide-react";
+import { toast } from "sonner";
+import { api, post } from "@/api";
+import { LONG_TIMEOUT_MS } from "@/lib/apiClient";
+import { go } from "@/app/useRoute";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Segmented } from "@/components/ui/segmented";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
+import { isImeComposing } from "@/lib/ime";
+import { cn } from "@/lib/utils";
+import type { AppCreateReadiness, AppSummary } from "../../../shared/types";
+import type { LibraryItem } from "../assets/library";
+import { AppIcon } from "./AppIcon";
+import { BUILTIN_TEMPLATES, missingInfo, titleOf, type CreateMode } from "./creation";
+import { t } from "@/lib/i18n";
+
+const ICONS: Record<string, LucideIcon> = { ClipboardList, LayoutDashboard, BadgeCheck, Contact, NotebookPen, KanbanSquare, ListChecks, BookOpenText };
+const BUILDER = "__builder__";
+
+type Page = { items: LibraryItem[] };
+
+/**
+ * 创建应用（docs/superpowers/specs/2026-10-07-app-creation-design.md §3–§5）：描述 / 模板 / 从资产发布 / 迭代已有应用。
+ * 先查前置条件：缺什么逐条说明，所有者直接去设置，成员请联系所有者。发起后跳到新会话，Agent 在那里做。
+ */
+export function CreateAppDialog({
+  initial,
+  onClose,
+  onPublished,
+}: {
+  initial?: { mode?: CreateMode; appId?: string; templateId?: string; description?: string };
+  onClose: () => void;
+  /** 从资产发布成功后（不进会话，直接得到应用） */
+  onPublished?: () => void;
+}) {
+  const [ready, setReady] = useState<AppCreateReadiness | null>(null);
+  const [loadError, setLoadError] = useState("");
+  const [mode, setMode] = useState<CreateMode>(initial?.mode ?? "describe");
+  const [description, setDescription] = useState(initial?.description ?? "");
+  const [agentId, setAgentId] = useState(BUILDER);
+  const [templateId, setTemplateId] = useState(initial?.templateId ?? "");
+  const [appId, setAppId] = useState(initial?.appId ?? "");
+  const [assetId, setAssetId] = useState("");
+  const [appName, setAppName] = useState("");
+  const [busy, setBusy] = useState(false);
+  // 迭代：默认回到最近一次发布所在的会话（完整对话上下文还在）；也可以开新会话（Agent 先读项目说明和改动记录）
+  const [continueSession, setContinueSession] = useState(true);
+  const [teamTemplates, setTeamTemplates] = useState<LibraryItem[] | null>(null);
+  const [assets, setAssets] = useState<LibraryItem[] | null>(null);
+  const [apps, setApps] = useState<AppSummary[] | null>(null);
+
+  useEffect(() => {
+    api<AppCreateReadiness>("/apps/create/readiness")
+      .then((r) => {
+        setReady(r);
+        if (r.builderAgentId) setAgentId(BUILDER);
+      })
+      .catch((e) => setLoadError((e as Error).message));
+  }, []);
+  // 各模式的数据按需加载一次
+  useEffect(() => {
+    if ((mode === "template" || mode === "describe") && !teamTemplates)
+      api<Page>("/assets?kind=template&flat=1&limit=100")
+        .then((p) => setTeamTemplates(p.items))
+        .catch(() => setTeamTemplates([]));
+    if (mode === "asset" && !assets)
+      api<Page>("/assets?kind=page,file&flat=1&limit=100")
+        .then((p) => setAssets(p.items.filter((a) => a.permission !== "view" && (a.kind === "page" || a.summary?.mimeType === "application/zip"))))
+        .catch(() => setAssets([]));
+    if (mode === "iterate" && !apps)
+      api<AppSummary[]>("/apps")
+        .then((list) => setApps(list.filter((a) => a.source === "workspace" && a.canEdit && a.available)))
+        .catch(() => setApps([]));
+  }, [mode, teamTemplates, assets, apps]);
+
+  const selectedApp = apps?.find((a) => a.ref === `res:${appId}`);
+  const continuing = mode === "iterate" && !!selectedApp?.buildSessionId && continueSession;
+  const canSubmit = useMemo(() => {
+    if (!ready?.canCreate || busy) return false;
+    if (mode === "describe") return description.trim().length > 0;
+    if (mode === "template") return !!templateId;
+    if (mode === "iterate") return !!appId && description.trim().length > 0;
+    return !!assetId;
+  }, [ready, busy, mode, description, templateId, appId, assetId]);
+
+  const submit = async () => {
+    if (!canSubmit) return;
+    setBusy(true);
+    try {
+      if (mode === "asset") {
+        await post(`/assets/${assetId}/publish`, { name: appName.trim() || undefined }, { timeoutMs: LONG_TIMEOUT_MS });
+        toast.success(t("已发布为应用，并固定到了菜单"));
+        onPublished?.();
+        onClose();
+        return;
+      }
+      const continuing = mode === "iterate" && !!selectedApp?.buildSessionId && continueSession;
+      const r = await post<{ sessionId: string; continued: boolean }>("/apps/create", {
+        mode,
+        description: description.trim(),
+        ...(agentId !== BUILDER && !continuing ? { agentId } : {}),
+        ...(mode === "iterate" ? { appId, continueSession: continuing } : {}),
+        ...(mode === "template" ? { templateId } : {}),
+      });
+      if (continuing && !r.continued) toast.info(t("原来的会话已不可用（已归档或 Agent 已不能做应用），在新会话里继续；Agent 会先读项目说明和改动记录。"));
+      onClose();
+      go({ name: "chat", sessionId: r.sessionId });
+    } catch (e) {
+      toast.error(t("没能开始：{error}", { error: (e as Error).message }));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !isImeComposing(e)) {
+      e.preventDefault();
+      void submit();
+    }
+  };
+
+  const modes: { value: CreateMode; label: string }[] = [
+    { value: "describe", label: t("描述") },
+    { value: "template", label: t("从模板") },
+    { value: "asset", label: t("从资产发布") },
+    { value: "iterate", label: t("迭代已有应用") },
+  ];
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>{t("创建应用")}</DialogTitle>
+          <DialogDescription>{t("说清楚要做什么，Agent 会在会话里开发、构建并发布；之后随时可以接着改。")}</DialogDescription>
+        </DialogHeader>
+        {loadError ? (
+          <p role="alert" className="m-0 text-ui text-err-fg">
+            {t("加载失败：{error}", { error: loadError })}
+          </p>
+        ) : !ready ? (
+          <div className="flex flex-col gap-2">
+            <Skeleton className="h-8 w-64" />
+            <Skeleton className="h-28 w-full" />
+          </div>
+        ) : !ready.canCreate ? (
+          <Readiness ready={ready} onClose={onClose} />
+        ) : (
+          <div className="flex min-w-0 flex-col gap-4">
+            <Segmented aria-label={t("怎么开始")} value={mode} onChange={setMode} options={modes} />
+            {mode === "describe" && (
+              <div className="flex flex-col gap-3">
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-caption font-medium text-ink-2">{t("要做一个什么样的应用？")}</span>
+                  <Textarea
+                    autoFocus
+                    rows={5}
+                    maxLength={8000}
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    onKeyDown={onKeyDown}
+                    placeholder={t("例如：做一个报销申请表单，填写金额、事由和日期，提交后汇总到共享表格，负责人可以批准或驳回。")}
+                  />
+                </label>
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-caption text-ink-3">{t("或者从一个例子开始（会填进上面，可以再改）：")}</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {BUILTIN_TEMPLATES.map((tpl) => {
+                      const Icon = ICONS[tpl.icon] ?? LayoutTemplate;
+                      return (
+                        <Button key={tpl.id} type="button" size="sm" variant="secondary" title={tpl.summary} onClick={() => setDescription(tpl.prompt)}>
+                          <Icon />
+                          {tpl.title}
+                        </Button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+            {mode === "template" && (
+              <TemplatePicker
+                teamTemplates={teamTemplates}
+                selected={templateId}
+                onTeam={(id) => setTemplateId(id)}
+                onBuiltin={(prompt) => {
+                  setDescription(prompt);
+                  setMode("describe");
+                }}
+                description={description}
+                setDescription={setDescription}
+                onKeyDown={onKeyDown}
+              />
+            )}
+            {mode === "asset" && (
+              <div className="flex flex-col gap-3">
+                <p className="m-0 text-caption text-ink-3">{t("已经有做好的 HTML 页面或项目包（zip）时，直接发布成应用；之后也能在会话里接着改。")}</p>
+                {!assets ? (
+                  <Skeleton className="h-20 w-full" />
+                ) : assets.length === 0 ? (
+                  <p className="m-0 text-ui text-ink-3">{t("资产库里没有你能编辑的 HTML 页面或项目包。")}</p>
+                ) : (
+                  <ChoiceList
+                    label={t("选择资产")}
+                    items={assets.map((a) => ({ id: a.id, title: a.name, meta: a.kind === "page" ? t("HTML 页面") : t("项目包（zip）") }))}
+                    selected={assetId}
+                    onSelect={(id) => {
+                      setAssetId(id);
+                      if (!appName) setAppName(assets.find((a) => a.id === id)?.name.replace(/\.(zip|html?)$/i, "") ?? "");
+                    }}
+                  />
+                )}
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-caption font-medium text-ink-2">{t("应用名")}</span>
+                  <Input value={appName} maxLength={80} onChange={(e) => setAppName(e.target.value)} placeholder={t("英文小写最好，会出现在访问地址里")} />
+                </label>
+              </div>
+            )}
+            {mode === "iterate" && (
+              <div className="flex flex-col gap-3">
+                {!apps ? (
+                  <Skeleton className="h-20 w-full" />
+                ) : apps.length === 0 ? (
+                  <p className="m-0 text-ui text-ink-3">{t("还没有你能编辑的应用。自己做的应用，以及别人设为「可编辑」分享给你的应用会出现在这里。")}</p>
+                ) : (
+                  <ChoiceList
+                    label={t("选择应用")}
+                    items={apps.map((a) => ({
+                      id: a.ref.slice(4),
+                      title: a.name,
+                      meta: [`v${a.version}`, a.ownerName || t("未知作者"), a.hasSource ? "" : t("没有源码，从构建产物起步")].filter(Boolean).join(" · "),
+                      iconUrl: a.iconUrl,
+                    }))}
+                    selected={appId}
+                    onSelect={setAppId}
+                  />
+                )}
+                {selectedApp &&
+                  (selectedApp.buildSessionId ? (
+                    // 两种都能选时才给选项；只有新会话一种时只说明 Agent 怎么了解来龙去脉，不做成单选
+                    <div role="radiogroup" aria-label={t("在哪里接着改")} className="flex flex-col gap-1.5">
+                      <ContextOption
+                        checked={continueSession}
+                        onSelect={() => setContinueSession(true)}
+                        title={t("回到上次制作的会话（推荐）")}
+                        hint={t("之前的需求、讨论和做过的决定都在，Agent 直接接着改。")}
+                      />
+                      <ContextOption
+                        checked={!continueSession}
+                        onSelect={() => setContinueSession(false)}
+                        title={t("开一个新会话")}
+                        hint={t("Agent 从源码、项目说明（APP_NOTES.md）和每一版的改动记录了解来龙去脉。")}
+                      />
+                    </div>
+                  ) : (
+                    <p className="m-0 text-caption text-ink-3">{t("会在新会话里接着改：Agent 从源码、项目说明（APP_NOTES.md）和每一版的改动记录了解来龙去脉。")}</p>
+                  ))}
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-caption font-medium text-ink-2">{t("要改什么？")}</span>
+                  <Textarea
+                    rows={4}
+                    maxLength={8000}
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    onKeyDown={onKeyDown}
+                    placeholder={t("例如：列表加一个按月份筛选；导出时带上审批意见。")}
+                  />
+                </label>
+              </div>
+            )}
+            {mode !== "asset" && !continuing && (
+              <div className="flex flex-col gap-1.5">
+                <span className="text-caption font-medium text-ink-2">{t("由谁来做")}</span>
+                <Select value={agentId} onValueChange={setAgentId}>
+                  <SelectTrigger aria-label={t("由谁来做")} className="w-full sm:w-80">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={BUILDER}>{t("应用构建助手（推荐）")}</SelectItem>
+                    {ready.agents
+                      .filter((a) => a.id !== ready.builderAgentId)
+                      .map((a) => (
+                        <SelectItem key={a.id} value={a.id}>
+                          {a.name}
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
+                {ready.noProvider && agentId === BUILDER && (
+                  <p className="m-0 flex items-start gap-1.5 text-caption text-warn-fg">
+                    <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
+                    {ready.isOwner ? t("还没有模型连接：构建助手会先用演示模型，做不出真正的应用。请先在「设置 → 模型」里添加。") : t("还没有模型连接：构建助手会先用演示模型，做不出真正的应用。请联系工作空间所有者添加模型。")}
+                  </p>
+                )}
+              </div>
+            )}
+            {mode === "describe" && description.trim() && (
+              <p className="m-0 truncate text-caption text-ink-3">{t("会话标题：{title}", { title: titleOf(description) })}</p>
+            )}
+          </div>
+        )}
+        <DialogFooter>
+          <Button variant="secondary" onClick={onClose}>
+            {t("取消")}
+          </Button>
+          {ready?.canCreate && (
+            <Button disabled={!canSubmit} onClick={() => void submit()} title={t("⌘ / Ctrl + Enter 发送")}>
+              {busy ? t("正在开始…") : mode === "asset" ? t("发布") : t("开始制作")}
+            </Button>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** 前置条件没满足：逐条说明；所有者给「去设置」，成员请联系所有者 */
+function Readiness({ ready, onClose }: { ready: AppCreateReadiness; onClose: () => void }) {
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="m-0 text-ui text-ink-2">{t("做应用之前还差这些：")}</p>
+      <ul className="m-0 flex list-none flex-col gap-2 p-0">
+        {ready.missing.map((m) => {
+          const info = missingInfo(m);
+          return (
+            <li key={m} className="flex items-start gap-2 rounded-md border border-border-soft bg-surface-2 px-3 py-2 text-ui text-ink">
+              <CircleAlert className="mt-0.5 size-4 shrink-0 text-warn-fg" />
+              <span className="min-w-0 flex-1">{info.label}</span>
+              {ready.isOwner && info.settings && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="shrink-0"
+                  onClick={() => {
+                    onClose();
+                    go({ name: "settings", tab: info.settings! });
+                  }}
+                >
+                  {t("去设置")}
+                </Button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {!ready.isOwner && !ready.missing.includes("viewer") && <p className="m-0 text-caption text-ink-3">{t("这些需要工作空间所有者来设置，请联系所有者。")}</p>}
+    </div>
+  );
+}
+
+function TemplatePicker({
+  teamTemplates,
+  selected,
+  onTeam,
+  onBuiltin,
+  description,
+  setDescription,
+  onKeyDown,
+}: {
+  teamTemplates: LibraryItem[] | null;
+  selected: string;
+  onTeam: (id: string) => void;
+  onBuiltin: (prompt: string) => void;
+  description: string;
+  setDescription: (v: string) => void;
+  onKeyDown: (e: React.KeyboardEvent<HTMLTextAreaElement>) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-4">
+      <section className="flex flex-col gap-2">
+        <h3 className="m-0 text-caption font-semibold text-ink-2">{t("团队模板")}</h3>
+        {!teamTemplates ? (
+          <Skeleton className="h-16 w-full" />
+        ) : teamTemplates.length === 0 ? (
+          <p className="m-0 text-caption text-ink-3">{t("还没有团队模板。在应用页的「⋯ → 存为团队模板」里，可以把做好的应用存成模板给大家用。")}</p>
+        ) : (
+          <ChoiceList
+            label={t("团队模板")}
+            items={teamTemplates.map((tpl) => ({ id: tpl.id, title: tpl.name, meta: tpl.description || tpl.ownerName, iconUrl: tpl.summary?.iconData || undefined }))}
+            selected={selected}
+            onSelect={onTeam}
+          />
+        )}
+        {selected && (
+          <label className="flex flex-col gap-1.5">
+            <span className="text-caption font-medium text-ink-2">{t("在模板基础上要改什么？（可选）")}</span>
+            <Textarea rows={3} maxLength={8000} value={description} onChange={(e) => setDescription(e.target.value)} onKeyDown={onKeyDown} />
+          </label>
+        )}
+      </section>
+      <section className="flex flex-col gap-2">
+        <h3 className="m-0 text-caption font-semibold text-ink-2">{t("常用例子")}</h3>
+        <ul className="m-0 grid list-none grid-cols-1 gap-2 p-0 sm:grid-cols-2">
+          {BUILTIN_TEMPLATES.map((tpl) => {
+            const Icon = ICONS[tpl.icon] ?? LayoutTemplate;
+            return (
+              <li key={tpl.id}>
+                <button
+                  type="button"
+                  onClick={() => onBuiltin(tpl.prompt)}
+                  className="flex w-full items-start gap-2.5 rounded-md border border-border-soft bg-surface px-3 py-2 text-left outline-none transition-colors duration-120 hover:bg-hover focus-visible:shadow-focus"
+                >
+                  <Icon className="mt-0.5 size-4 shrink-0 text-ink-3" />
+                  <span className="min-w-0">
+                    <span className="block truncate text-ui font-medium text-ink">{tpl.title}</span>
+                    <span className="block truncate text-caption text-ink-3">{tpl.summary}</span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+    </div>
+  );
+}
+
+/** 迭代在哪里接着改的选项 */
+function ContextOption({ checked, onSelect, title, hint }: { checked: boolean; onSelect: () => void; title: string; hint: string }) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={checked}
+      onClick={onSelect}
+      className={cn(
+        "flex items-start gap-2.5 rounded-md border px-3 py-2 text-left outline-none transition-colors duration-120 hover:bg-hover focus-visible:shadow-focus",
+        checked ? "border-border-strong bg-selected" : "border-border-soft",
+      )}
+    >
+      <span aria-hidden className={cn("mt-1 size-3 shrink-0 rounded-full border", checked ? "border-[5px] border-ink" : "border-border-strong")} />
+      <span className="min-w-0">
+        <span className="block text-ui font-medium text-ink">{title}</span>
+        <span className="block text-caption text-ink-3">{hint}</span>
+      </span>
+    </button>
+  );
+}
+
+/** 单选列表（资产、应用、团队模板） */
+function ChoiceList({ label, items, selected, onSelect }: { label: string; items: { id: string; title: string; meta?: string; iconUrl?: string }[]; selected: string; onSelect: (id: string) => void }) {
+  return (
+    <ul role="radiogroup" aria-label={label} className="m-0 flex max-h-56 list-none flex-col overflow-y-auto rounded-md border border-border-soft p-0">
+      {items.map((it) => (
+        <li key={it.id} className="border-b border-divider last:border-b-0">
+          <button
+            type="button"
+            role="radio"
+            aria-checked={selected === it.id}
+            onClick={() => onSelect(it.id)}
+            className={cn(
+              "flex w-full items-center gap-2.5 px-3 py-2 text-left outline-none transition-colors duration-120 hover:bg-hover focus-visible:shadow-focus",
+              selected === it.id && "bg-selected",
+            )}
+          >
+            <AppIcon name={it.title} iconUrl={it.iconUrl} className="size-6 rounded-md text-caption" />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-ui font-medium text-ink">{it.title}</span>
+              {it.meta && <span className="block truncate text-caption text-ink-3">{it.meta}</span>}
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}

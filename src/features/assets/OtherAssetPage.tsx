@@ -15,6 +15,7 @@ import { KIND_LABEL, TRASHABLE, canTransfer, deleteCopy, openRoute, publicLinksE
 import { ExposureLabel, NameChip, toastTrashed } from "./assetUi";
 import { ShareDialog } from "./ShareDialog";
 import { TransferDialog } from "./TransferDialog";
+import { CreateAppDialog } from "../apps/CreateAppDialog";
 import { t } from "@/lib/i18n";
 
 const ARTIFACT_KINDS = new Set(["page", "file", "app"]);
@@ -34,6 +35,7 @@ export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: stri
   const [sharing, setSharing] = useState(false);
   const [transferring, setTransferring] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [usingTemplate, setUsingTemplate] = useState(false);
   const load = useCallback(() => {
     api<Detail>(`/assets/${assetId}`)
       .then((detail) => {
@@ -122,6 +124,8 @@ export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: stri
           </article>
         ) : asset.kind === "table" ? (
           <TableRows assetId={asset.id} />
+        ) : asset.kind === "template" ? (
+          <TemplateBody data={data} canUse={canEditRole(boot.workspace.role)} onUse={() => setUsingTemplate(true)} />
         ) : (
           <p className="m-0 text-ui text-ink-3">{t("这类资产没有可以预览的内容。")}</p>
         )}
@@ -129,6 +133,7 @@ export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: stri
       {sharing && (
         <ShareDialog assetId={asset.id} name={asset.name} kind={asset.kind} publicLinksEnabled={publicLinksEnabled(boot.settings)} isWorkspaceOwner={boot.workspace.role === "owner"} onClose={() => setSharing(false)} onSaved={load} />
       )}
+      {usingTemplate && <CreateAppDialog initial={{ mode: "template", templateId: asset.id }} onClose={() => setUsingTemplate(false)} />}
       {transferring && (
         <TransferDialog
           asset={asset}
@@ -160,6 +165,32 @@ export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: stri
           back();
         }}
       />
+    </div>
+  );
+}
+
+/** 团队模板（docs/superpowers/specs/2026-10-07-app-creation-design.md §5）：说明、来源应用与版本、「用这个模板做应用」 */
+function TemplateBody({ data, canUse, onUse }: { data: any; canUse: boolean; onUse: () => void }) {
+  const prompt = String(data?.description || data?.prompt || "");
+  return (
+    <div className="mx-auto flex max-w-[720px] flex-col gap-4">
+      <section className="flex flex-col gap-1.5">
+        <h2 className="m-0 text-caption font-semibold text-ink-2">{t("说明")}</h2>
+        <p className="m-0 whitespace-pre-wrap text-ui text-ink [overflow-wrap:anywhere]">{prompt || t("没有说明")}</p>
+      </section>
+      {data?.sourceAppId && (
+        <p className="m-0 text-caption text-ink-3">
+          {t("来自应用的 v{version}", { version: data.sourceVersion ?? 0 })} ·{" "}
+          <Button variant="link" size="sm" className="h-auto p-0" onClick={() => go({ name: "app", ref: `res:${data.sourceAppId}` })}>
+            {t("查看来源应用")}
+          </Button>
+        </p>
+      )}
+      {canUse && (
+        <div>
+          <Button onClick={onUse}>{t("用这个模板做应用")}</Button>
+        </div>
+      )}
     </div>
   );
 }

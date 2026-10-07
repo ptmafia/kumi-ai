@@ -15,6 +15,7 @@ import { RunTraceDialog } from "./RunTrace";
 import { ConversationHeader } from "./ConversationHeader";
 import { SaveArtifactDialog } from "./SaveArtifactDialog";
 import { ShareDialog } from "../assets/ShareDialog";
+import { useComposerPrefill } from "@/lib/composerBus";
 import { Transcript } from "./Transcript";
 import { useApprovalInView } from "./useApprovalInView";
 import { useConversation } from "./useConversation";
@@ -24,6 +25,7 @@ import { t } from "@/lib/i18n";
 /** 会话页（spec §7）：编排在 useConversation，内容区在 Transcript；这里只管页面布局、⋯ 菜单与资产分栏。 */
 export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap; sessionId: string; refresh: () => Promise<void> }) {
   const c = useConversation({ sessionId, data, refresh });
+  useComposerPrefill(c.setDraft);
   const [open, setOpen] = useState<OpenArtifact | null>(null);
   const [saving, setSaving] = useState(false);
   /** 运行追踪对话框（Phase 7）：看最近一次运行的 span */

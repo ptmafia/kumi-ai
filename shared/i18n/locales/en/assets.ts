@@ -285,5 +285,11 @@ const dict: Record<string, string> = {
   "缺少 sessionId": "sessionId is required",
   "回收站里你放进去的内容会全部彻底删除，无法恢复。": "Everything you moved to Trash will be permanently deleted. This can't be undone.",
   "回收站里你放进去的 {n} 项会彻底删除，无法恢复。别人放进回收站的内容不受影响。": "The {n} items you moved to Trash will be permanently deleted. This can't be undone. Items other people moved to Trash aren't affected.",
+  "说明": "Description",
+  "没有说明": "No description",
+  "来自应用的 v{version}": "From v{version} of the app",
+  "查看来源应用": "View source app",
+  "用这个模板做应用": "Build an app from this template",
+  "应用模板": "App template",
 };
 export default dict;

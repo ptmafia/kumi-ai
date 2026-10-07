@@ -9,11 +9,11 @@ import { audit, fail, parse, requireEdit, type Context } from "../store";
 import { ASSET_KINDS, type AssetKind } from "./codecs";
 import { createAsset, getAsset, listAssets, patchAsset, purgeAsset, restoreAsset, shareAsset, sharingOf, trashAsset, type AssetMeta } from "./repo";
 
-/** 被 Agent 引用（模型连接、技能、工具、MCP、子 Agent）的资产不能删 */
+/** 被 Agent 引用（模型连接、技能、工具、MCP）的资产不能删；子 Agent 可以删，引用它的 Agent 下次保存时自动去掉绑定 */
 export async function assertUnreferenced(ctx: Context, id: string): Promise<void> {
   const agents = await listAssets({ ...ctx, trusted: true }, { kinds: ["agent"], withData: true });
   const refs = agents.filter(
-    (a) => a.id !== id && (a.data?.providerId === id || [...(a.data?.skillIds ?? []), ...(a.data?.toolIds ?? []), ...(a.data?.mcpIds ?? []), ...(a.data?.subAgentIds ?? [])].includes(id)),
+    (a) => a.id !== id && (a.data?.providerId === id || [...(a.data?.skillIds ?? []), ...(a.data?.toolIds ?? []), ...(a.data?.mcpIds ?? [])].includes(id)),
   );
   if (refs.length) fail(409, `请先在 ${refs.map((a) => a.name).join("、")} 中解除绑定`);
 }
@@ -82,8 +82,8 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
     const kinds = (url.searchParams.get("kind") || "").split(",").filter((k) => (ASSET_KINDS as readonly string[]).includes(k)) as AssetKind[];
     const scope = (["all", "mine", "shared", "trash"].includes(url.searchParams.get("scope") || "") ? url.searchParams.get("scope") : "all") as "all" | "mine" | "shared" | "trash";
     const parentParam = url.searchParams.get("parentId");
-    // 带了 q / kind / 回收站时不按目录过滤（搜索与类型筛选看全部）；否则 parentId 缺省 = 根目录
-    const flat = !!url.searchParams.get("q") || kinds.length > 0 || scope !== "all" || url.searchParams.get("flat") === "1";
+    // 搜索、「我的 / 共享给我 / 回收站」、flat=1 时不按目录过滤（看全部）；否则 parentId 缺省 = 根目录。kind 两种情况下都可以叠加
+    const flat = !!url.searchParams.get("q") || scope !== "all" || url.searchParams.get("flat") === "1";
     const list = await listAssets(ctx, {
       ...(kinds.length ? { kinds } : {}),
       ...(flat ? {} : { parentId: parentParam || null }),

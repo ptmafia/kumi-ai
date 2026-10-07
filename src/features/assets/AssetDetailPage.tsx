@@ -18,6 +18,8 @@ import { AssetHeader, type VersionOption } from "./AssetHeader";
 import { FileAssetPreview, ProjectPreview, downloadFileAsset, openFileAssetWindow } from "./FileAssetPreview";
 import { ASSET_KIND_LABEL, assetEditable, assetKind } from "./model";
 import { AppAssetPanel } from "./FileAsset";
+import { OtherAssetPage } from "./OtherAssetPage";
+import { ShareDialog } from "./ShareDialog";
 import { formatBytes } from "../../../shared/attachments";
 import { assetAgentName, assetDescriptionUpdate, assetUpdateBaseBytes, currentVersion, sourceSessionState, updateBlockedReason, updateBytesWith, type Asset } from "./model";
 
@@ -27,8 +29,33 @@ type Versions = { status: "loading" } | { status: "error"; message: string } | {
  * 资产详情 #/assets/:id（spec §11.2）：全宽预览、可切到代码；版本来自 GET /resources/:id/versions，切换后看旧版本的内容。
  * 资产只能经 AssetFrame 渲染（sandbox="allow-scripts"，spec §17 第 2 条）。
  */
-export function AssetDetailPage({ assetId, data, refresh }: { assetId: string; data: Bootstrap; refresh: () => Promise<void> }) {
-  const asset = data.resources.find((r) => r.kind === "artifact" && r.id === assetId) as Asset | undefined;
+export function AssetDetailPage(props: { assetId: string; data: Bootstrap; refresh: () => Promise<void> }) {
+  // 页面、文件、应用在 bootstrap 里；存下来的消息、数据表等其他类型按需读取
+  const listed = props.data.resources.some((r) => r.kind === "artifact" && r.id === props.assetId);
+  return listed ? <ArtifactDetail {...props} /> : <OtherAssetPage assetId={props.assetId} />;
+}
+
+function ArtifactDetail({ assetId, data, refresh }: { assetId: string; data: Bootstrap; refresh: () => Promise<void> }) {
+  const listed = data.resources.find((r) => r.kind === "artifact" && r.id === assetId) as Asset | undefined;
+  // bootstrap 不带页面正文（最大 1MB）：打开时取一次完整的一份；资产更新（updatedAt 变了）后重取
+  const isPage = !!listed && listed.data.format !== "file" && listed.data.format !== "app";
+  const [full, setFull] = useState<Asset | null>(null);
+  useEffect(() => {
+    if (!isPage) return;
+    let alive = true;
+    api<Asset>(`/resources/${assetId}`)
+      .then((r) => alive && setFull(r))
+      .catch((e) => alive && toast.error(`页面正文加载失败：${(e as Error).message}`));
+    return () => {
+      alive = false;
+    };
+  }, [assetId, isPage, listed?.updatedAt]);
+  const asset = useMemo(
+    () => (listed && isPage ? ({ ...listed, data: { ...listed.data, content: full?.id === listed.id ? full.data.content : "" } } as Asset) : listed),
+    [listed, isPage, full],
+  );
+  const contentLoading = isPage && !full;
+  const [sharing, setSharing] = useState(false);
   // 应用只有作者能改（服务端同样拦着）；别人看不到改描述、删除、下线这些按钮
   const canEdit = canEditRole(data.workspace.role) && (!asset || assetEditable(asset, data.workspace.role, data.user.id));
   const appOfOther = asset?.data.format === "app" && asset.data.ownerId !== data.user.id;
@@ -186,7 +213,10 @@ export function AssetDetailPage({ assetId, data, refresh }: { assetId: string; d
         }
         onOpenWindow={() => (isApp ? window.open(shownData.url, "_blank", "noopener,noreferrer") : isFile ? openFileAssetWindow(asset.id, shownSha) : openAssetWindow(shownName, content))}
         onDelete={() => setDeleting(true)}
+        deleteLabel={isApp ? "删除" : "移到回收站"}
+        onShare={asset.permission === "manage" ? () => setSharing(true) : undefined}
       />
+      {sharing && <ShareDialog assetId={asset.id} name={asset.name} onClose={() => setSharing(false)} onSaved={() => void refresh().catch(() => {})} />}
       {!canEdit && (
         <PermissionNote className="mx-6 mt-3">
           {appOfOther ? "这是别人的应用：可以打开使用；修改、下线和删除只有作者能做。" : "你是查看者：可以查看和下载资产；修改描述和删除需要所有者或编辑者权限。"}
@@ -254,6 +284,8 @@ export function AssetDetailPage({ assetId, data, refresh }: { assetId: string; d
           <ProjectPreview assetId={asset.id} canStart={canEdit} />
         ) : isFile ? (
           <FileAssetPreview asset={{ ...asset, name: shownName, data: shownData }} sha={shownSha} />
+        ) : contentLoading && !old ? (
+          <p className="m-4 text-ui text-ink-3">正在加载…</p>
         ) : view === "preview" ? (
           <AssetFrame title={shownName} content={content} />
         ) : (
@@ -263,12 +295,13 @@ export function AssetDetailPage({ assetId, data, refresh }: { assetId: string; d
       <ConfirmDialog
         open={deleting}
         onClose={() => setDeleting(false)}
-        title={`删除资产『${asset.name}』？`}
-        description="删除这份资产。删除后无法恢复。"
+        title={isApp ? `删除应用『${asset.name}』？` : `把『${asset.name}』移到回收站？`}
+        description={isApp ? "已发布的应用会先下线，删除后无法恢复。" : "30 天内可以在资产库的回收站恢复，之后自动彻底删除。"}
+        confirmLabel={isApp ? "确认删除" : "移到回收站"}
         errorPrefix="删除资产失败："
-        successMessage="资产已删除"
+        successMessage={isApp ? "应用已删除" : "已移到回收站"}
         onConfirm={async () => {
-          await del(`/resources/${asset.id}`);
+          await del(`/assets/${asset.id}`);
           // 资产已经删了，没保存的描述也没处可存：跳回资产库前放行，不再问"放弃未保存的更改？"
           guard.release();
           go({ name: "assets" });

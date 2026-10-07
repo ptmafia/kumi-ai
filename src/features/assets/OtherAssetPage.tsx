@@ -1,0 +1,154 @@
+import { useCallback, useEffect, useState } from "react";
+import { ArrowLeft, FileCode, Share2 } from "lucide-react";
+import { api, del } from "@/api";
+import { go } from "@/app/useRoute";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { EmptyState } from "@/components/EmptyState";
+import { JsonView } from "@/components/JsonView";
+import { Button } from "@/components/ui/button";
+import { formatTime } from "@/lib/format";
+import { MarkdownBody } from "../conversation/Messages";
+import { KIND_LABEL, VISIBILITY_SHORT, deleteCopy, openRoute, type LibraryItem } from "./library";
+import { ShareDialog } from "./ShareDialog";
+
+type Detail = { asset: LibraryItem; data: any; ancestors: { id: string; name: string }[] };
+type Row = { key: string; value: unknown; size: number; updatedAt: number };
+type State = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; detail: Detail };
+
+const PAGE = 100;
+
+/**
+ * 页面、文件、应用以外的资产详情 #/assets/:id：存下来的消息（Markdown）、应用数据表（逐行查看）。
+ * 目录、会话、Agent 这类有自己页面的，直接跳过去。
+ */
+export function OtherAssetPage({ assetId }: { assetId: string }) {
+  const [state, setState] = useState<State>({ status: "loading" });
+  const [sharing, setSharing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const load = useCallback(() => {
+    api<Detail>(`/assets/${assetId}`)
+      .then((detail) => {
+        // 有自己页面的类型：替换当前地址跳过去（后退不会回到这个中转页）
+        const target = openRoute(detail.asset);
+        if (target.name !== "asset") go(target);
+        else setState({ status: "ready", detail });
+      })
+      .catch((e) => setState({ status: "error", message: (e as Error).message }));
+  }, [assetId]);
+  useEffect(load, [load]);
+
+  if (state.status === "loading") return <p className="m-8 text-ui text-ink-3">正在加载…</p>;
+  if (state.status === "error")
+    return (
+      <EmptyState
+        icon={FileCode}
+        title="资产不存在"
+        description="它可能已被删除，或者没有分享给你。"
+        action={
+          <Button variant="secondary" onClick={() => go({ name: "assets" })}>
+            返回资产库
+          </Button>
+        }
+      />
+    );
+  const { asset, data, ancestors } = state.detail;
+  const back = () => go(ancestors.length ? { name: "assets", folderId: ancestors[ancestors.length - 1].id } : { name: "assets" });
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className="flex items-center gap-2 border-b border-divider px-6 py-3">
+        <Button variant="ghost" size="icon-sm" aria-label="返回资产库" onClick={back}>
+          <ArrowLeft />
+        </Button>
+        <div className="min-w-0 flex-1">
+          <h1 className="m-0 truncate font-serif text-title-sm font-semibold text-ink">{asset.name}</h1>
+          <p className="m-0 truncate text-caption text-ink-3">
+            {KIND_LABEL[asset.kind]} · {asset.ownerName || "—"} · {VISIBILITY_SHORT[asset.visibility]} · 更新于 {formatTime(asset.updatedAt)}
+          </p>
+        </div>
+        {asset.kind === "message" && data?.sessionId && (
+          <Button variant="ghost" size="sm" onClick={() => go({ name: "chat", sessionId: data.sessionId })}>
+            来自会话
+          </Button>
+        )}
+        {asset.permission === "manage" && (
+          <>
+            <Button variant="ghost" size="sm" onClick={() => setSharing(true)}>
+              <Share2 />
+              分享
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => setDeleting(true)}>
+              {deleteCopy(asset).confirmLabel}
+            </Button>
+          </>
+        )}
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+        {asset.kind === "message" ? (
+          <article className="mx-auto max-w-[720px]">
+            <MarkdownBody markdown={String(data?.content ?? "")} />
+          </article>
+        ) : asset.kind === "table" ? (
+          <TableRows assetId={asset.id} />
+        ) : (
+          <p className="m-0 text-ui text-ink-3">这类资产没有可以预览的内容。</p>
+        )}
+      </div>
+      {sharing && <ShareDialog assetId={asset.id} name={asset.name} onClose={() => setSharing(false)} onSaved={load} />}
+      <ConfirmDialog
+        open={deleting}
+        onClose={() => setDeleting(false)}
+        {...deleteCopy(asset)}
+        errorPrefix="删除失败："
+        successMessage="已删除"
+        onConfirm={async () => {
+          await del(`/assets/${asset.id}`);
+          back();
+        }}
+      />
+    </div>
+  );
+}
+
+/** 应用数据表：按键排序分页查看（只读；数据由应用自己写） */
+function TableRows({ assetId }: { assetId: string }) {
+  const [rows, setRows] = useState<Row[] | null>(null);
+  const [offset, setOffset] = useState(0);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    setRows(null);
+    api<Row[]>(`/assets/${assetId}/rows?offset=${offset}&limit=${PAGE}`)
+      .then(setRows)
+      .catch((e) => setError((e as Error).message));
+  }, [assetId, offset]);
+  if (error)
+    return (
+      <p role="alert" className="m-0 text-ui text-err-fg">
+        数据加载失败：{error}
+      </p>
+    );
+  if (!rows) return <p className="m-0 text-ui text-ink-3">正在加载…</p>;
+  if (!rows.length && offset === 0) return <EmptyState compact className="flex-none" title="还没有数据" description="应用写入数据后会出现在这里。" />;
+  return (
+    <div className="flex flex-col gap-3">
+      <ul aria-label="数据行" className="m-0 flex list-none flex-col rounded-lg border border-border-soft bg-surface p-0">
+        {rows.map((r) => (
+          <li key={r.key} className="flex flex-col gap-1 border-b border-divider px-4 py-3 last:border-b-0">
+            <span className="flex items-center justify-between gap-2">
+              <span className="truncate font-mono text-caption font-semibold text-ink">{r.key}</span>
+              <span className="text-caption text-ink-3">{formatTime(r.updatedAt)}</span>
+            </span>
+            <JsonView value={r.value} />
+          </li>
+        ))}
+      </ul>
+      <div className="flex items-center gap-2">
+        <Button variant="secondary" size="sm" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>
+          上一页
+        </Button>
+        <Button variant="secondary" size="sm" disabled={rows.length < PAGE} onClick={() => setOffset(offset + PAGE)}>
+          下一页
+        </Button>
+      </div>
+    </div>
+  );
+}

@@ -1,4 +1,4 @@
-import { ArrowLeft, Copy, History, MoreHorizontal, Trash2 } from "lucide-react";
+import { ArrowLeft, Copy, History, MoreHorizontal, Share2, Trash2 } from "lucide-react";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -37,6 +37,8 @@ export function EditorHeader(p: {
   copyLabel: string;
   onDelete?: () => void;
   deleteBlockedReason?: string | null;
+  /** 有管理权限时给：分享（可见性与指定成员） */
+  onShare?: () => void;
 }) {
   const current = STATUS_LABEL[p.status];
   const next = STATUS_LABEL[p.status === "ready" ? "draft" : "ready"];
@@ -67,6 +69,12 @@ export function EditorHeader(p: {
         <Button variant="ghost" size="sm" onClick={p.onHistory}>
           <History />
           历史版本
+        </Button>
+      )}
+      {p.onShare && (
+        <Button variant="ghost" size="sm" onClick={p.onShare}>
+          <Share2 />
+          分享
         </Button>
       )}
       {p.canEdit && (

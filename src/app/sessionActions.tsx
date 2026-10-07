@@ -69,10 +69,11 @@ export function useSessionActions(opts: {
       <ConfirmDialog
         open={!!deleting}
         onClose={() => setDeleting(null)}
-        title={`删除会话『${deletingName.current}』？`}
-        description="消息、运行记录和工具操作记录都将删除，无法撤销。"
+        title={`把会话『${deletingName.current}』移到回收站？`}
+        description="30 天内可以在资产库的回收站恢复，之后连同消息、运行记录一起彻底删除。"
+        confirmLabel="移到回收站"
         errorPrefix="删除会话失败："
-        successMessage="会话已删除"
+        successMessage="已移到回收站"
         onConfirm={async () => {
           const id = deleting!.id;
           await del(`/sessions/${id}`);

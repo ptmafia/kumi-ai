@@ -17,7 +17,7 @@ export type Route =
   | { name: "agents" }
   | { name: "agent"; agentId: string }
   | { name: "connections"; tab: ConnectionTab }
-  | { name: "assets" }
+  | { name: "assets"; folderId?: string }
   | { name: "asset"; assetId: string }
   | { name: "settings"; tab: SettingsTab }
   | { name: "apps"; tab: AppTab }
@@ -56,7 +56,7 @@ export function toHash(r: Route): string {
     case "connections":
       return `#/connections/${r.tab}`;
     case "assets":
-      return "#/assets";
+      return r.folderId ? `#/assets?folder=${e(r.folderId)}` : "#/assets";
     case "asset":
       return `#/assets/${e(r.assetId)}`;
     case "settings":
@@ -125,7 +125,8 @@ function parse(raw: string): Route {
     case "connections":
       return { name: "connections", tab: inList(CONNECTION_TABS, seg[1]) ? seg[1] : "tools" };
     case "assets":
-      return seg[1] ? { name: "asset", assetId: seg[1] } : { name: "assets" };
+      if (seg[1]) return { name: "asset", assetId: seg[1] };
+      return new URLSearchParams(query).get("folder") ? { name: "assets", folderId: new URLSearchParams(query).get("folder")! } : { name: "assets" };
     case "settings":
       return { name: "settings", tab: inList(SETTINGS_TABS, seg[1]) ? seg[1] : "models" };
     case "store":

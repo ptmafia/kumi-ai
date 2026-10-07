@@ -27,6 +27,7 @@ import { SectionNav } from "./SectionNav";
 import { UnsavedBar } from "./UnsavedBar";
 import { useAgentForm, type SectionProps } from "./useAgentForm";
 import { useLeaveConfirm } from "./useLeaveConfirm";
+import { ShareDialog } from "../../assets/ShareDialog";
 
 const NEW_AGENT_HASH = toHash({ name: "agent", agentId: "new" });
 type Created = { saved: Resource<AgentConfig>; send: string | null };
@@ -91,6 +92,7 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
   const deferredCreate = useRef<Created | null>(null);
   const mounted = useRef(false);
   const [discarding, setDiscarding] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [debugStatus, setDebugStatus] = useState<DebugStatus>(EMPTY_DEBUG);
   const debugHandle = useRef<DebugHandle | null>(null);
@@ -248,6 +250,7 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
         onCopy={original ? () => void actions.copy(original) : undefined}
         copyLabel={form.dirty ? "复制已保存的配置" : "复制"}
         onDelete={original ? () => actions.askDelete(original) : undefined}
+        onShare={original?.permission === "manage" ? () => setSharing(true) : undefined}
         deleteBlockedReason={original ? deleteBlockedReason(original.id, data.sessions) : null}
       />
       {!canEdit && (
@@ -323,6 +326,7 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
         confirmLabel="放弃更改"
         onConfirm={async () => form.discard()}
       />
+      {sharing && original && <ShareDialog assetId={original.id} name={original.name} onClose={() => setSharing(false)} onSaved={() => void refresh().catch(() => {})} />}
     </div>
   );
 }

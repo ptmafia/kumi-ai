@@ -8,10 +8,11 @@
 import { downloadFileAsset } from "../assets/FileAssetPreview";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { apiFetch, patch, post } from "@/api";
+import { api, apiFetch, patch, post } from "@/api";
 import { onAppEvent } from "@/lib/appEvents";
 import type { AgentConfig, Bootstrap, Resource, Session } from "../../../shared/types";
 import { canEdit as canEditRole } from "@/app/permissions";
+import { go } from "@/app/useRoute";
 import { detectArtifact, type DetectedArtifact } from "@/lib/artifact";
 import { approvalOrigin } from "./ApprovalCard";
 import { composerMode } from "./composerMode";
@@ -214,8 +215,12 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   // 资产卡片的位置（spec §7.5）：create_artifact 产出的挂在步骤下，消息里识别出的挂在消息下，其余（旧数据）放在末尾。
   // 已落库的文本项和步骤里的 artifactId 都只由 messages 决定（流式 partial 不参与检测），所以只在消息或资源变化时
   // 重算，不随每个流式 token 重跑 detectArtifact。
+  const ownArtifacts = useMemo(
+    () => data.resources.filter((r) => r.kind === "artifact" && (r.data as { sessionId?: string })?.sessionId === sessionId),
+    [data.resources, sessionId],
+  );
+  const sessionArtifacts = useFullPages(ownArtifacts);
   const artifacts = useMemo<ConversationArtifacts>(() => {
-    const sessionArtifacts = data.resources.filter((r) => r.kind === "artifact" && (r.data as { sessionId?: string })?.sessionId === sessionId);
     const inText = new Map<string, DetectedArtifact>();
     for (const t of turns)
       for (const i of t.items)
@@ -232,7 +237,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
       orphans: sessionArtifacts.filter((r) => !referenced.has(r.id) && !inMessages.has(contentOf(r))),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- turns 里参与计算的部分只由 live.messages 决定
-  }, [live.messages, data.resources, sessionId]);
+  }, [live.messages, sessionArtifacts]);
   const liveStepIds = useMemo(() => new Set(Object.keys(live.tools)), [live.tools]);
   const imageSrc = useEntryImages(sessionId, turns);
 
@@ -309,6 +314,12 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     imageSrc,
     onDownloadFile: downloadFile,
     onDownloadAsset: (assetId: string, name: string) => downloadFileAsset(assetId, name),
+    onSaveMessage: canEdit
+      ? (entryId: string) =>
+          void post<{ id: string; name: string }>("/assets/messages", { sessionId, entryId })
+            .then((a) => toast.success(`已存到资产库：${a.name}`, { action: { label: "查看", onClick: () => go({ name: "asset", assetId: a.id }) } }))
+            .catch((e) => toast.error(`保存失败：${(e as Error).message}`))
+      : undefined,
     // 分支操作（spec Phase 5）：重新生成 = 原文重发；编辑重发 = 把原文放进输入框、发送时走 resend；
     // 切换分支 = navigate 到目标叶子后重新拉取；标签用浏览器的 prompt 收一行文本。
     onRegenerate: (t) => {
@@ -421,3 +432,26 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
 }
 
 export type Conversation = ReturnType<typeof useConversation>;
+
+/**
+ * bootstrap 不带页面正文（每份最大 1MB）：本会话的页面资产在这里按需取完整的一份，按 id + updatedAt 缓存——
+ * 资产卡片打开、「已保存」判断都要用正文。取失败的保持空正文（卡片照样显示，打开后是空白页）。
+ */
+function useFullPages(list: Resource[]): Resource[] {
+  const [bodies, setBodies] = useState<Record<string, { at: number; content: string }>>({});
+  const pages = list.filter((r) => r.assetKind === "page");
+  const key = pages.map((r) => `${r.id}:${r.updatedAt}`).join(",");
+  useEffect(() => {
+    let alive = true;
+    for (const r of pages)
+      if (bodies[r.id]?.at !== r.updatedAt)
+        api<Resource>(`/resources/${r.id}`)
+          .then((full) => alive && setBodies((b) => ({ ...b, [r.id]: { at: r.updatedAt, content: String((full.data as { content?: string }).content ?? "") } })))
+          .catch(() => {});
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 只在页面集合或版本变化时重取
+  }, [key]);
+  return useMemo(() => list.map((r) => (r.assetKind === "page" && bodies[r.id] ? { ...r, data: { ...(r.data as object), content: bodies[r.id].content } } : r)), [list, bodies]);
+}

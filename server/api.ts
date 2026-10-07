@@ -398,7 +398,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         user,
         workspaces: list,
         workspace: list.find((w) => w.id === ctx.workspaceId),
-        resources: (await resources(ctx)),
+        // 页面正文（最大 1MB）不进 bootstrap：详情页按需 GET /resources/:id
+        resources: (await resources(ctx)).map((r) => (r.assetKind === "page" ? { ...r, data: { ...r.data, content: "" } } : r)),
         sessions,
         runs: await repo(Runs).find({
           where: { workspaceId: ctx.workspaceId, sessionId: In(sessionRows.length ? sessionRows.map((x) => x.id) : ["-"]) },

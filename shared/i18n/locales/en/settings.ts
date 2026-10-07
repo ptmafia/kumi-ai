@@ -24,7 +24,7 @@ const dict: Record<string, string> = {
   "保存失败：{message}": "Couldn't save: {message}",
   "当前工作空间": "Current workspace",
   "你的角色": "Your role",
-  "Agent 运行时": "Agent runtime",
+  "运行时版本": "Runtime version",
   "内网访问": "Private network access",
   "已开启（只允许清单里的地址）": "On (listed addresses only)",
   "未开启": "Off",

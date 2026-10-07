@@ -33,7 +33,8 @@ export function DataPage({ data }: { data: Bootstrap }) {
   const rows: [string, string][] = [
     [t("当前工作空间"), data.workspace.name],
     [t("你的角色"), ROLE_LABEL[data.workspace.role]],
-    [t("Agent 运行时"), `Pi Core ${PI_CORE_VERSION}`],
+    // 运行时版本是部署信息，对业务用户没有意义：只给平台管理员看，标签也不写内部组件名
+    ...(admin ? ([[t("运行时版本"), PI_CORE_VERSION]] as [string, string][]) : []),
     [t("数据库"), DATABASE_LABEL[storage.database]],
     ...(admin ? ([[t("内网访问"), data.settings.allowPrivateIntegrations ? t("已开启（只允许清单里的地址）") : t("未开启")]] as [string, string][]) : []),
   ];

@@ -30,7 +30,11 @@ import { modelFor } from "../runtime";
 import { withMandatoryReasoningRetry } from "./model-retry";
 import { buildBuiltinProvider } from "./catalog";
 import { resources, resourceSecret, type Context } from "../store";
-import { safeFetch } from "../network";
+import { llmFetch } from "../network";
+
+// LLM 生成走 safeFetch 的流式模式（llmFetch）：只限连接与空闲，不设总时限，正文上限 32MB——
+// 否则超过 60s 的生成会被拦腰截断再整轮重试。
+const safeFetch = llmFetch;
 import type { Resource } from "../../shared/types";
 
 // Models 里的静态目录条目只是查找用的元数据（contextWindow/cost/baseUrl 等）；

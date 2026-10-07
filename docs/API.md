@@ -23,6 +23,14 @@
 | PATCH                | /settings                    | 所有者配置脚本隔离服务                   |
 | GET / POST           | /resources                   | 读取 / 创建资源                          |
 | GET / PUT / DELETE   | /resources/:id               | 读取 / 更新 / 删除资源                   |
+| GET                  | /assets?parentId=&kind=&q=&scope=&flat= | 资产库列表：`{ items, ancestors }`。默认列根目录一层，`parentId` 进目录；`q`、`scope=mine|shared|trash`、`flat=1` 时不分目录；`kind` 逗号分隔，可与目录叠加。每项带 `permission`（view / edit / manage）、`ownerName`、`visibility`、`summary` |
+| POST                 | /assets/folders              | `{ name, parentId? }` 新建目录 |
+| POST                 | /assets/messages             | `{ sessionId, entryId, name?, parentId? }` 把会话里的一条回复存成资产（默认名字取第一行文字） |
+| GET / PATCH / DELETE | /assets/:id                  | 详情 `{ asset, data, ancestors, sharing? }`；改名 / 描述 / 移动（`parentId`，防成环）；删除：页面、文件、消息、会话、目录进回收站，`?purge=1` 或其他类型彻底删除 |
+| POST                 | /assets/:id/restore          | 从回收站恢复（上级目录已不在时放回根目录） |
+| GET / PUT            | /assets/:id/sharing          | 分享设置（需要管理权限）：`{ visibility: "private"|"view"|"edit", grants: [{ userId, permission }] }`，PUT 整体替换授权 |
+| GET                  | /assets/:id/rows?offset=&limit= | 应用数据表的行（按键排序，最多 500 行一页） |
+| GET                  | /workspace/people            | 本空间成员（分享选人用，所有成员可读） |
 | POST                 | /skills                      | filename + base64 上传 Skill             |
 | GET                  | /skills/example              | 下载示例 SKILL.md                        |
 | GET                  | /skills/:id/content?path=…   | 读取技能文件文本                         |
@@ -54,6 +62,8 @@
 | GET                  | /mcp/oauth/callback          | OAuth 回调，用 state + code 换取 token   |
 | GET                  | /audit?limit=&before=        | 操作审计日志，仅所有者                   |
 | GET                  | /providers/openrouter/models | OpenRouter 模型目录，仅所有者            |
+
+`/resources` 是资产的兼容视图（Agent、技能、工具、MCP、模型连接、记忆、页面 / 文件 / 应用统称 `artifact`），返回值多了 `assetKind`、`ownerId`、`visibility`、`parentId`、`permission`。`/bootstrap` 里的页面不带正文（`data.content` 为空），正文用 `GET /resources/:id` 取。看不到的资产一律 404，有查看权限但没有编辑 / 管理权限时 403。
 
 创建资源格式为 `{ "kind": "agent|tool|mcp|memory|provider", "name": "名称", "data": {…}, "secret": "可选密钥" }`。精确字段和范围以 `server/store.ts` 中的 Zod schema、`shared/types.ts` 为准。Skills 必须通过上传接口创建。
 

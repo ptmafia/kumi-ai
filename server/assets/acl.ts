@@ -21,7 +21,7 @@ const minLevel = (a: Level, b: Level): Level => (rank(a) <= rank(b) ? a : b);
 /** 配置类资产：工作空间所有者总能管理（团队的 Agent、技能、连接、模型、记忆） */
 const CONFIG_LIKE = new Set(["agent", "skill", "tool", "mcp", "provider", "memory"]);
 
-export type AclAsset = Pick<AssetRow, "id" | "kind" | "parentId" | "ownerId" | "visibility" | "summary">;
+export type AclAsset = Pick<AssetRow, "id" | "kind" | "parentId" | "ownerId" | "visibility"> & { summary: string | Record<string, unknown> };
 
 /** 一次计算里复用的数据：上级目录与当前用户的授权 */
 export type AclCache = { assets: Map<string, AclAsset | null>; grants: Map<string, Level> | null };
@@ -61,8 +61,10 @@ function outOfAgentScope(ctx: Context, a: AclAsset): boolean {
   if (!ctx.agentScope?.length) return false;
   if (a.kind === "agent") return !ctx.agentScope.includes(a.id);
   if (a.kind === "conversation") {
+    // summary 可能是库里的 JSON 文本，也可能是 metaOf 解析过的对象
     try {
-      return !ctx.agentScope.includes(String(JSON.parse(a.summary || "{}").agentId || ""));
+      const summary: any = typeof a.summary === "string" ? JSON.parse(a.summary || "{}") : a.summary;
+      return !ctx.agentScope.includes(String(summary?.agentId || ""));
     } catch {
       return true;
     }

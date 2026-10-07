@@ -22,7 +22,7 @@ onPurge("conversation", async (ctx, a) => {
   const s = await repo(Sessions).findOneBy({ id: a.id, workspaceId: ctx.workspaceId });
   if (s) {
     const locked = await repo(Sessions).update({ id: a.id, workspaceId: ctx.workspaceId, activeRun: IsNull() }, { activeRun: `deleting:${a.id}` });
-    if (!locked.affected) fail(409, a.summary?.agentId && ctx.userId ? "请先停止这个 Agent 的运行" : "请先停止当前运行");
+    if (!locked.affected) fail(409, "请先停止这个会话的运行");
   }
   await closeSessionHarness(ctx.workspaceId, a.id);
   await deleteSessionStorage(ctx, a.id);

@@ -9,7 +9,7 @@ after(async () => {
 });
 const { runRetention } = await import("../server/studio/retention");
 const { now } = await import("../server/store");
-await seedWorkspace({ workspaceId: "ws_ret", userId: "u_ret", name: "R" });
+const { ctx } = await seedWorkspace({ workspaceId: "ws_ret", userId: "u_ret", name: "R" });
 const DAY = 86_400_000;
 const old = now() - 100 * DAY;
 
@@ -60,4 +60,61 @@ test("同一毫秒创建的多个运行跨批次也都会被清（游标是 (cre
   const r = await runRetention({ days: 90, batch: 1 });
   assert.ok(r.runs >= 3, JSON.stringify(r));
   for (const id of ["run_tie_a", "run_tie_b", "run_tie_c"]) assert.equal(await countRows("events", { runId: id }), 0, id);
+});
+
+test("回收站：超过 30 天的彻底删除（目录连同内容），近期的保留；在跑的会话跳过不报错", async () => {
+  const { createAsset, trashAsset } = await import("../server/assets/repo");
+  const { repo } = await import("../server/db/data-source.ts");
+  const { Assets } = await import("../server/db/entities.ts");
+  const folder = await createAsset(ctx, "folder", "旧目录", {});
+  const inner = await createAsset(ctx, "page", "里面的页面", { content: "<p>x</p>" }, { parentId: folder.id });
+  const recent = await createAsset(ctx, "page", "刚删的", { content: "<p>y</p>" });
+  await trashAsset(ctx, folder.id);
+  await trashAsset(ctx, recent.id);
+  await repo(Assets).update({ id: folder.id }, { deletedAt: now() - 31 * DAY });
+  await repo(Assets).update({ id: inner.id }, { deletedAt: now() - 31 * DAY });
+  // 在跑的会话进了回收站且已过期：清理跳过它（下次再试），不影响其他资产
+  await insertRow("sessions", { id: "s_busy", workspaceId: "ws_ret", agentId: "a", name: "busy", activeRun: "run_busy", createdAt: old, updatedAt: old });
+  await repo(Assets).update({ id: "s_busy" }, { deletedAt: now() - 40 * DAY });
+  const r = await runRetention({ days: 90 });
+  assert.ok(r.trash >= 1, JSON.stringify(r));
+  assert.equal(await countRows("assets", { id: folder.id }), 0);
+  assert.equal(await countRows("assets", { id: inner.id }), 0);
+  assert.equal(await countRows("asset_pages", { id: inner.locatorId }), 0, "明细一起删");
+  assert.equal(await countRows("assets", { id: recent.id }), 1);
+  assert.equal(await countRows("assets", { id: "s_busy" }), 1);
+  assert.equal(await countRows("sessions", { id: "s_busy" }), 1);
+});
+
+test("文件正文回收：没有任何资产（含历史版本、回收站）引用、且超过 7 天的才删；商店快照目录不动", async () => {
+  const { mkdir, writeFile, utimes } = await import("node:fs/promises");
+  const { existsSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { dataDir, addResource, updateResource } = await import("../server/store");
+  const dir = join(dataDir, "artifacts", "ws_ret");
+  const storeDir = join(dataDir, "artifacts", "__store__");
+  await mkdir(dir, { recursive: true });
+  await mkdir(storeDir, { recursive: true });
+  const h = (c: string) => c.repeat(64);
+  const blob = async (d: string, name: string, ageDays: number) => {
+    await writeFile(join(d, name), "x");
+    const t = new Date(Date.now() - ageDays * DAY);
+    await utimes(join(d, name), t, t);
+  };
+  for (const [name, age] of [[h("a"), 10], [h("b"), 10], [h("c"), 10], [h("d"), 1], [h("e"), 10]] as const) await blob(dir, name, age);
+  await blob(dir, h("f") + ".tmp-1-abc", 3);
+  await blob(storeDir, h("9"), 100);
+  const file = await addResource(ctx, "artifact", "报告.pdf", { format: "file", content: "", fileName: "报告.pdf", mimeType: "application/pdf", size: 1, sha: h("a"), description: "", agentId: "", sessionId: "" } as any);
+  await updateResource(ctx, file.id, file.name, { ...file.data, sha: h("b") }); // h("a") 只在历史版本里
+  const app = await addResource(ctx, "artifact", "应用", { format: "app", content: "", bundleSha: h("e"), description: "", agentId: "", sessionId: "" } as any);
+  void app;
+  const r = await runRetention({ days: 90 });
+  assert.ok(existsSync(join(dir, h("a"))), "历史版本引用的保留");
+  assert.ok(existsSync(join(dir, h("b"))), "当前版本引用的保留");
+  assert.ok(!existsSync(join(dir, h("c"))), "无人引用且超过 7 天的删除");
+  assert.ok(existsSync(join(dir, h("d"))), "新写入的（可能还没登记到资产）保留");
+  assert.ok(existsSync(join(dir, h("e"))), "应用构建产物保留");
+  assert.ok(!existsSync(join(dir, h("f") + ".tmp-1-abc")), "残留的临时文件删除");
+  assert.ok(existsSync(join(storeDir, h("9"))), "商店快照不动");
+  assert.ok(r.blobs >= 2, JSON.stringify(r));
 });

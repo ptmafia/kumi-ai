@@ -118,7 +118,8 @@ export async function getAsset(
   const row = await rowOf(ctx, id, o.includeDeleted);
   if (!row || (o.kinds && !o.kinds.includes(row.kind as AssetKind))) fail(404, NOT_FOUND);
   const need = o.need ?? "view";
-  const permission: Level = skipsAcl(ctx, row!.kind as AssetKind) && need === "view" ? "view" : await permissionOf(ctx, row!);
+  // 系统内部维护拥有全部权限（清理钩子删别人的私有会话、保留期清理）；运行内部只是能读配置类资产
+  const permission: Level = ctx.system ? "manage" : skipsAcl(ctx, row!.kind as AssetKind) && need === "view" ? "view" : await permissionOf(ctx, row!);
   if (!atLeast(permission, "view")) fail(404, NOT_FOUND);
   if (!atLeast(permission, need)) fail(403, need === "manage" ? "只有所有者或管理者可以执行这个操作" : "你对这个资产只有查看权限");
   const data = o.withData === false ? undefined : await readDetail(row!.kind as AssetKind, row!);
@@ -191,7 +192,13 @@ export async function createAsset(
     });
   });
   if (o.secret) invalidateWorkspaceSecrets(ctx.workspaceId);
-  return getAsset({ ...ctx, system: true }, aid);
+  return reload(ctx, aid);
+}
+
+/** 写入后重读：读取本身不检查权限（为别人建的资产、刚改成私有的资产也要能返回），permission 按调用者真实计算 */
+async function reload(ctx: Context, id: string): Promise<LoadedAsset> {
+  const a = await getAsset({ ...ctx, system: true }, id);
+  return ctx.system ? a : { ...a, permission: await permissionOf(ctx, a) };
 }
 
 async function workspaceOwner(workspaceId: string): Promise<string> {
@@ -244,7 +251,7 @@ export async function updateAsset(
     }
     await repo(Assets).update({ id, workspaceId: ctx.workspaceId }, fields);
     void name;
-    return getAsset({ ...ctx, system: true }, id);
+    return reload(ctx, id);
   });
   if (patch.secret !== undefined || patch.data !== undefined) invalidateWorkspaceSecrets(ctx.workspaceId);
   return out;

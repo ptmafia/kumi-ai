@@ -1,19 +1,25 @@
 // 数据保留期清理（生产加固 2026-10-07，审查 D2）：事件 / 追踪 / 运行命令 / 幂等记录随运行无限增长，过期令牌也从不删除。
 //   - 结束了且早于 RETENTION_DAYS（默认 90 天）的运行：删它的 events、spans、run_commands、idempotency；runs 行保留作历史统计；
 //   - 过期的登录会话、OAuth state、应用令牌、过期 30 天以上的邀请；
+//   - 回收站里超过 30 天的资产彻底删除（走各类型的清理钩子；在跑的会话跳过，下次再试）；
+//   - 文件正文（DATA_DIR/artifacts/<空间>/<sha>）没有任何资产引用（当前、历史版本、回收站都算）且超过 7 天的删除；
 //   - 审计日志不删。
 // 按批次删（每批 500 个运行），游标记在 system_meta，下次从上次停下的地方继续，不会每次重扫全表。
 // 多个实例同时跑也安全（删除幂等）；默认每 6 小时一次（带抖动），由 server/index.ts 在就绪后启动。
+import { readdir, stat, unlink } from "node:fs/promises";
+import { join } from "node:path";
 import { In, IsNull, LessThan, MoreThan } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { AppTokens, AuthSessions, Events, Idempotency, Invites, OAuthStates, RunCommands, Runs, Spans, SystemMeta } from "../db/entities.ts";
-import { now } from "../store";
+import { AppTokens, AssetApps, AssetFiles, Assets, AssetVersions, AuthSessions, Events, Idempotency, Invites, OAuthStates, RunCommands, Runs, Spans, SystemMeta } from "../db/entities.ts";
+import { dataDir, now, type Context } from "../store";
+import { expiredTrash, purgeAsset } from "../assets/repo";
+import "../assets/hooks";
 import { RUNNING_STATUSES } from "./instance";
 
 const CURSOR = "retention_runs_cursor";
 const DAY = 86_400_000;
 
-export async function runRetention(o: { days?: number; batch?: number } = {}): Promise<{ runs: number; expired: number }> {
+export async function runRetention(o: { days?: number; batch?: number } = {}): Promise<{ runs: number; expired: number; trash: number; blobs: number }> {
   const days = o.days ?? (Number(process.env.RETENTION_DAYS) || 90);
   const batch = o.batch ?? 500;
   const cutoff = now() - days * DAY;
@@ -60,7 +66,81 @@ export async function runRetention(o: { days?: number; batch?: number } = {}): P
   expired += (await repo(Invites).delete({ expiresAt: LessThan(t - 30 * DAY), acceptedAt: IsNull() })).affected ?? 0;
   // 起运行前就中断留下的幂等空占位
   expired += (await repo(Idempotency).delete({ runId: IsNull(), createdAt: LessThan(t - 3600_000) })).affected ?? 0;
-  return { runs, expired };
+  return { runs, expired, trash: await purgeExpiredTrash(), blobs: await collectBlobs() };
+}
+
+const systemCtx = (workspaceId: string): Context => ({ workspaceId, userId: "system", role: "owner", system: true });
+
+/** 回收站过期的资产：逐个彻底删除；一个失败（在跑的会话 409、外部服务不可用）不影响其他，下次再试 */
+async function purgeExpiredTrash(): Promise<number> {
+  let n = 0;
+  for (const a of await expiredTrash()) {
+    // 目录先删时，里面的内容已经跟着删了
+    if (!(await repo(Assets).existsBy({ id: a.id }))) continue;
+    try {
+      await purgeAsset(systemCtx(a.workspaceId), a.id);
+      n++;
+    } catch (e) {
+      console.warn(`[retention] 回收站资产 ${a.id} 暂时删不掉：` + (e instanceof Error ? e.message : String(e)));
+    }
+  }
+  return n;
+}
+
+const SHA = /[a-f0-9]{64}/g;
+const BLOB_GRACE_MS = 7 * DAY;
+
+/**
+ * 文件正文回收：内容寻址存储，资产删了（或更新出新版本后旧版本也删了）正文不会自动删。
+ * 引用 = 本空间文件 / 应用资产（含回收站里的）当前明细与全部历史版本里出现的 sha。
+ * 只删超过 7 天的：storeAssetBytes 先写正文、再登记资产，刚写入的可能还没有引用。商店快照（__store__）不在这里管。
+ */
+async function collectBlobs(): Promise<number> {
+  const root = join(dataDir, "artifacts");
+  let spaces: string[];
+  try {
+    spaces = (await readdir(root, { withFileTypes: true })).filter((d) => d.isDirectory() && !d.name.startsWith("__")).map((d) => d.name);
+  } catch {
+    return 0;
+  }
+  let removed = 0;
+  const cutoff = Date.now() - BLOB_GRACE_MS;
+  for (const ws of spaces) {
+    const dir = join(root, ws);
+    const old: string[] = [];
+    for (const name of await readdir(dir).catch(() => [] as string[])) {
+      const st = await stat(join(dir, name)).catch(() => null);
+      if (!st?.isFile()) continue;
+      // 写到一半中断留下的临时文件：超过一天就删
+      if (name.includes(".tmp-")) {
+        if (st.mtimeMs < Date.now() - DAY && (await unlink(join(dir, name)).then(() => true, () => false))) removed++;
+        continue;
+      }
+      if (/^[a-f0-9]{64}$/.test(name) && st.mtimeMs < cutoff) old.push(name);
+    }
+    if (!old.length) continue;
+    const referenced = await referencedShas(ws);
+    for (const name of old) if (!referenced.has(name) && (await unlink(join(dir, name)).then(() => true, () => false))) removed++;
+  }
+  return removed;
+}
+
+async function referencedShas(workspaceId: string): Promise<Set<string>> {
+  const out = new Set<string>();
+  const add = (text: string | null | undefined) => {
+    for (const m of String(text ?? "").match(SHA) ?? []) out.add(m);
+  };
+  const assets = await repo(Assets).find({ where: { workspaceId, kind: In(["file", "app"]) }, select: { id: true, kind: true, locatorId: true } });
+  const locators = (kind: string) => assets.filter((a) => a.kind === kind && a.locatorId).map((a) => a.locatorId!);
+  for (let i = 0; i < assets.length; i += 500) {
+    const ids = assets.slice(i, i + 500).map((a) => a.id);
+    for (const v of await repo(AssetVersions).find({ where: { assetId: In(ids) }, select: { id: true, snapshot: true } })) add(v.snapshot);
+  }
+  const files = locators("file");
+  for (let i = 0; i < files.length; i += 500) for (const f of await repo(AssetFiles).find({ where: { id: In(files.slice(i, i + 500)) }, select: { id: true, sha: true } })) add(f.sha);
+  const apps = locators("app");
+  for (let i = 0; i < apps.length; i += 500) for (const a of await repo(AssetApps).find({ where: { id: In(apps.slice(i, i + 500)) }, select: { id: true, data: true } })) add(a.data);
+  return out;
 }
 
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -69,7 +149,7 @@ export function startRetention(): () => void {
   const schedule = (ms: number) => {
     timer = setTimeout(() => {
       void runRetention()
-        .then((r) => r.runs + r.expired > 0 && console.log(`[retention] 清理了 ${r.runs} 个过期运行的明细、${r.expired} 条过期令牌 / 会话`))
+        .then((r) => r.runs + r.expired + r.trash + r.blobs > 0 && console.log(`[retention] 清理了 ${r.runs} 个过期运行的明细、${r.expired} 条过期令牌 / 会话、${r.trash} 个回收站资产、${r.blobs} 个无人引用的文件`))
         .catch((e) => console.warn("[retention] 清理失败：" + (e instanceof Error ? e.message : String(e))))
         .finally(() => schedule(6 * 3600_000 + Math.random() * 1800_000));
     }, ms);

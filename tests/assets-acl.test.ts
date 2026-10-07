@@ -8,6 +8,7 @@ after(async () => {
   await teardownTestDb();
 });
 const repo = await import("../server/assets/repo");
+await import("../server/assets/hooks");
 const { addMember } = await import("./helpers/apps.ts");
 const { ctx: owner } = await seedWorkspace({ workspaceId: "ws_acl", userId: "u_acl_owner", name: "ACL" });
 const alice = await addMember("ws_acl", "u_alice", "editor");
@@ -101,4 +102,20 @@ test("版本：修改内容留版本，可以读回历史快照", async () => {
   assert.equal(versions.length, 1);
   assert.equal(versions[0].data.content, "<p>有版本的页面</p>");
   assert.equal((await repo.getAsset(alice, p.id)).data.content, "<p>v2</p>");
+});
+
+test("删除 Agent 时连同成员的私有会话一起清理（清理钩子以系统身份执行，不受会话私有性影响）；返回的 permission 是调用者的真实权限", async () => {
+  const { addResource, updateResource } = await import("../server/store");
+  const { createSession } = await import("../server/studio/sessions");
+  const { defaultAgent } = await import("../shared/types");
+  const agent = await addResource(owner, "agent", "助手", { ...defaultAgent, providerId: "demo" });
+  const s = await createSession(alice, agent.id, "alice 的私聊");
+  assert.equal((await repo.getAsset(alice, s.id, { withData: false })).visibility, "private");
+  await repo.purgeAsset(owner, agent.id);
+  assert.equal(await countRows("sessions", { id: s.id }), 0);
+  assert.equal(await countRows("assets", { id: s.id }), 0);
+  // 可编辑但不是所有者：更新后返回 edit，而不是系统身份的 manage
+  const shared = await repo.createAsset(alice, "page", "共编", { content: "<p>a</p>" }, { visibility: "edit" });
+  const updated = await updateResource(bob, shared.id, "共编 2", { format: "html", content: "<p>b</p>", description: "", agentId: "", sessionId: "" });
+  assert.equal(updated.permission, "edit");
 });

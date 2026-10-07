@@ -7,7 +7,7 @@
  * 失败只记日志；演示模式不调用模型。调用方不 await（fire-and-forget）。
  */
 import { repo } from "../db/data-source.ts";
-import { Sessions } from "../db/entities.ts";
+import { Assets, Sessions } from "../db/entities.ts";
 import { now, resource, resourceSecret, type Context } from "../store";
 import { modelFor, streamFor, streamOptionsFor } from "../runtime";
 import { safeFetch } from "../network";
@@ -69,7 +69,10 @@ export async function applyTitle(ctx: Context, sessionId: string, provisional: s
     { id: sessionId, workspaceId: ctx.workspaceId, name: provisional },
     { name: title },
   );
-  return Number(r.affected ?? 0) > 0;
+  if (!Number(r.affected ?? 0)) return false;
+  // 资产库里的会话名跟着改（列表、搜索用）；不改 updatedAt
+  await repo(Assets).update({ id: sessionId, workspaceId: ctx.workspaceId }, { name: title });
+  return true;
 }
 
 export async function maybeGenerateTitle(

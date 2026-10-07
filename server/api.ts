@@ -17,6 +17,7 @@ import { In, IsNull, LessThan, Not, MoreThan } from "typeorm";
 import { repo, isUniqueViolation } from "./db/data-source.ts";
 import {
   Actions,
+  Assets,
   Events,
   Idempotency,
   Memberships,
@@ -929,10 +930,11 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         let provisional: string | null = null;
         if (s.name === "新会话") {
           provisional = summary.slice(0, 32);
-          await repo(Sessions).update(
+          const took = await repo(Sessions).update(
             { id: s.id, workspaceId: ctx.workspaceId, name: "新会话" },
             { name: provisional },
           );
+          if (took.affected) await repo(Assets).update({ id: s.id, workspaceId: ctx.workspaceId }, { name: provisional });
         }
         // spec §15.2：运行已成功发起后，异步生成标题；不 await，失败只记日志
         if (provisional) void maybeGenerateTitle(ctx, s.id, s.agentId, summary, provisional);

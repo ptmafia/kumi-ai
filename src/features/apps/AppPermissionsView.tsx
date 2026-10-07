@@ -23,7 +23,7 @@ export function AppPermissionsView({ detail, busy, onRevoke, onGrant }: { detail
               </Button>
             ) : (
               <Button size="sm" variant="secondary" disabled={busy} onClick={() => onGrant(p.scope)}>
-                {revoked ? t("恢复") : t("grant::授权")}
+                {revoked ? t("grant::恢复") : t("grant::授权")}
               </Button>
             )}
           </li>

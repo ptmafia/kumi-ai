@@ -79,6 +79,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
           agent={c.agent}
           data={data}
           runs={c.detail.runs}
+          turns={c.transcript.turns}
           canEdit={canEdit}
           onRename={c.rename}
           onShare={canEdit ? () => setSharing(true) : undefined}

@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { Archive, ChevronDown, FlaskConical, Pencil, Share2 } from "lucide-react";
 import type { AgentConfig, Bootstrap, Resource, Run, Session } from "../../../shared/types";
+import type { Turn } from "./types";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { StatusPill } from "@/components/StatusPill";
 import { Button } from "@/components/ui/button";
@@ -20,6 +21,7 @@ export function ConversationHeader({
   agent,
   data,
   runs,
+  turns,
   canEdit,
   onRename,
   onShare,
@@ -30,6 +32,8 @@ export function ConversationHeader({
   agent?: Resource<AgentConfig>;
   data: Bootstrap;
   runs: Run[];
+  /** 会话的轮次（一问一答算一轮）：页头的「N 轮」按这里的用户消息数 */
+  turns: Turn[];
   canEdit: boolean;
   onRename: (name: string) => Promise<void>;
   /** 能分享时给：页头上可见的「分享」按钮（日文评审 #17） */
@@ -40,7 +44,7 @@ export function ConversationHeader({
   const [value, setValue] = useState(title);
   // Enter / Esc 之后输入框被卸载，浏览器可能还会补发一次 blur：同一次编辑只结束一次，Esc 不能被 blur 当成提交
   const settled = useRef(false);
-  const stats = sessionStats(runs);
+  const stats = sessionStats(runs, turns);
   const statsText =
     t("{turns} 轮 · {tools} 次工具调用", { turns: stats.turns, tools: stats.toolCalls }) +
     (stats.tokens !== null ? ` · ${formatTokens(stats.tokens)} tokens` : "") +

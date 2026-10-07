@@ -191,6 +191,21 @@ test("审查 I6：权限管理列出每项权限，已授权的可撤销，撤�
   assert.match(html, /以你的身份调用 Agent（写周报）[\s\S]*?恢复/);
 });
 
+test("权限管理的按钮用 grant:: 语境键：日文是一组动词（取り消す / 元に戻す / 許可する），不借资产库的「復元」、连接的「認可」", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { translate } = await import("../shared/i18n/index.ts");
+  const src = readFileSync(new URL("../src/features/apps/AppPermissionsView.tsx", import.meta.url), "utf8");
+  for (const key of ["撤销", "grant::恢复", "grant::授权"]) assert.ok(src.includes(`t("${key}")`), `应用权限页应使用 ${key}`);
+  assert.doesNotMatch(src, /t\("恢复"\)|t\("授权"\)/);
+  assert.deepEqual(["撤销", "grant::恢复", "grant::授权"].map((k) => translate("ja", k)), ["取り消す", "元に戻す", "許可する"]);
+  assert.deepEqual(["撤销", "grant::恢复", "grant::授权"].map((k) => translate("en", k)), ["Revoke", "Grant again", "Grant"]);
+  // 中文显示不变
+  assert.deepEqual(["grant::恢复", "grant::授权"].map((k) => translate("zh", k)), ["恢复", "授权"]);
+  // 资产库与连接里的同一中文保持原来的意思
+  assert.equal(translate("ja", "恢复"), "復元");
+  assert.equal(translate("ja", "授权"), "認可");
+});
+
 test("授权页标题：已安装只是插槽失效时写「为应用选择 Agent」，不说新权限（审查 minor）", () => {
   const html = renderToStaticMarkup(
     h(AppConsentView, {

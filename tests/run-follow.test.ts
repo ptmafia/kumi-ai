@@ -35,7 +35,11 @@ test("跨实例写事件：小 id 比大 id 晚提交（另一个实例写的审
   await new Promise((r) => setTimeout(r, 120));
   ac.abort();
   await done;
-  assert.deepEqual([...got].sort(), [900100, 900101, 900102]);
+  // pg 的测试辅助会忽略显式 id（自增），以库里这个运行的实际事件 id 为准；sqlite 上确实构造出了「晚提交的小 id」
+  const { findRows } = await import("./helpers/db.ts");
+  const ids = ((await findRows("events", { runId: "run_gap" })) as any[]).map((e) => Number(e.id)).sort((x, y) => x - y);
+  assert.equal(ids.length, 3);
+  assert.deepEqual([...got].sort((x, y) => x - y), ids);
   assert.equal(new Set(got).size, got.length, "不重复发");
 });
 

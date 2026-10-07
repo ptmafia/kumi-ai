@@ -7,7 +7,7 @@
  */
 import type { ChatMessage } from "../../../shared/types";
 import type { ErrorKind, LiveNotice, LiveTool, PendingApproval, QueuedItem } from "./types";
-import { t } from "@/lib/i18n";
+import { joinList, locale, t } from "@/lib/i18n";
 
 export type RunEvent = { id: number; type: string; data: any; createdAt: number };
 
@@ -176,7 +176,7 @@ function reduceEvent(s: LiveState, e: RunEvent): LiveState {
       // 服务端的运行期提示（Phase 9：沙箱不可用等）：一条提示条，不是错误
       return addNotice(s, `notice-${e.id}`, d.tone === "info" ? "info" : "warn", String(d.text ?? ""));
     case "interrupted_effects": {
-      const labels = (d.interrupted ?? []).map((t: { label: string }) => `「${t.label}」`).join("、");
+      const labels = joinList((d.interrupted ?? []).map((x: { label: string }) => (locale() === "en" ? `"${x.label}"` : `「${x.label}」`)));
       const text = d.message || t("上次运行执行{labels}时服务中断，结果未知", { labels });
       return addNotice(s, `notice-${e.id}`, "warn", text);
     }

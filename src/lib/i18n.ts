@@ -54,3 +54,6 @@ export function applyLocale(l: Locale, o: { explicit?: boolean } = {}): void {
   if (o.explicit) writeStorage(EXPLICIT_KEY, "1");
   if (typeof window !== "undefined") window.location.reload();
 }
+
+/** 并列项的分隔：中文、日文用顿号，英文用逗号 */
+export const joinList = (items: string[]): string => items.join(current === "en" ? ", " : "、");

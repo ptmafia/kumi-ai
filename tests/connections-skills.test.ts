@@ -39,3 +39,10 @@ test("skillPills：版本号等宽、文件数、含脚本时警示", () => {
   assert.deepEqual(filterSkills([skill], "LANDING").length, 1);
   assert.deepEqual(filterSkills([skill], "没有").length, 0);
 });
+
+test("中文界面的页签与字段名叫「技能」，不显示英文 Skills（docs/copy-style.md 术语表）", async () => {
+  const { TAB_LABEL } = await import("../src/features/connections/model.ts");
+  const { FIELD_LABEL } = await import("../src/features/agents/model.ts");
+  assert.equal(TAB_LABEL.skills, "技能");
+  assert.equal(FIELD_LABEL.skillIds, "技能");
+});

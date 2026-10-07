@@ -98,7 +98,7 @@ export function AssetHeader({
         <span className="min-w-0 truncate text-caption text-ink-3" title={meta}>
           {meta}
         </span>
-        {exposure && <span className="flex shrink-0 items-center gap-1 text-caption text-ink-3">· {exposure}</span>}
+        {exposure && <span className="-ml-1 flex shrink-0 items-center gap-1 text-caption text-ink-3">· {exposure}</span>}
         <span className="ml-auto" />
         {session !== "none" && (
           <span className="flex items-center gap-1.5">

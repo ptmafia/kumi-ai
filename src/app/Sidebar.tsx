@@ -73,7 +73,7 @@ export function Sidebar({
       </div>
       <Button variant="secondary" className="mb-0.5 w-full justify-start gap-2 px-2.5" onClick={() => go({ name: "home" })}>
         <SquarePen />
-        {t("新对话")}
+        {t("新会话")}
       </Button>
       <NavItem active={false} onClick={() => setSearching(true)} icon={<Search />}>
         {t("搜索")}

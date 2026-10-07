@@ -125,7 +125,7 @@ export function SaveTemplateDialog({ detail, onClose }: { detail: AppDetail; onC
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>{t("存为团队模板")}</DialogTitle>
-          <DialogDescription>{t("把这个应用当前版本的源码存成模板，全空间成员都能从它起步做自己的应用；原应用不受影响。")}</DialogDescription>
+          <DialogDescription>{t("把这个应用当前版本的源码存成模板，工作空间成员都能从它起步做自己的应用；原应用不受影响。")}</DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-3">
           <label className="flex flex-col gap-1.5">

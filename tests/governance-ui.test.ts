@@ -74,7 +74,7 @@ test("通知行：未读有圆点和读屏提示；资产已删除的禁用并�
 test("公开链接：错误按状态码说明；页面走沙箱 iframe，文件给下载地址，消息按 Markdown 渲染且不放行原始 HTML", () => {
   assert.equal(publicLinkError(404).title, "链接无效或已失效");
   assert.equal(publicLinkError(404).retry, false);
-  assert.equal(publicLinkError(429).title, "访问太频繁，请稍后再试");
+  assert.equal(publicLinkError(429).title, "访问太频繁，请稍后重试");
   assert.equal(publicLinkError(undefined).retry, true);
   assert.equal(publicLinkPath("a/b"), "/api/public/links/a%2Fb");
   const base = { name: "周报", description: "", updatedAt: 1, content: "", file: null };

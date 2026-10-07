@@ -59,7 +59,7 @@ export function AgentListPage({ data, refresh }: { data: Bootstrap; refresh: () 
       >
         {/* spec §14.1 规则 1：隐藏了写入口，就在页顶写清谁可以做（没有 Agent 时空状态里另有说明） */}
         {!canEdit && agents.length > 0 && (
-          <PermissionNote>{t("你是查看者：可以查看 Agent 的配置；新建、编辑、复制、删除和开始对话需要所有者或编辑者权限。")}</PermissionNote>
+          <PermissionNote>{t("你是查看者：可以查看 Agent 的配置；新建、编辑、复制、删除和开始会话需要所有者或编辑者权限。")}</PermissionNote>
         )}
         {agents.length > 0 && (
           // PageHeader 的 children 是 flex-col 的直接子项，默认会被拉伸铺满整行；

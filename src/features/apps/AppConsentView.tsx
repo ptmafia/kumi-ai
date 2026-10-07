@@ -80,7 +80,7 @@ export function AppConsentView({
       {slots.length > 0 && (
         <section className="flex flex-col gap-3">
           <p className="m-0 text-ui font-medium text-ink">{t("为应用选择 Agent")}</p>
-          {detail.agents.length === 0 && <p className="m-0 text-caption text-warn-fg">{t("这个空间还没有 Agent，先去创建一个。")}</p>}
+          {detail.agents.length === 0 && <p className="m-0 text-caption text-warn-fg">{t("这个工作空间还没有 Agent，先去创建一个。")}</p>}
           {slots.map(([slot, s]) => (
             <label key={slot} className="flex flex-col gap-1.5 text-caption text-ink-3">
               {s.description || slot}

@@ -62,25 +62,25 @@ export function MemorySection({ form, readOnly }: SectionProps) {
         </SwitchRow>
         <SwitchRow
           title={FIELD_LABEL.sandboxTools}
-          description={t("给 Agent 装上 bash / 读文件 / 写文件 / 编辑文件四个工具，全部在「模型与设置 → 执行服务」配置的沙箱里执行；bash、写入、编辑每次都需要你确认。绑定的 Skills 会同步进沙箱供它直接读取。未配置执行服务时开关无效。")}
+          description={t("给 Agent 加上 bash、读文件、写文件、编辑文件四个工具，在「工作空间设置 → 执行服务」配置的沙箱里运行；除读文件外每次都要你确认。没配置执行服务时不生效。")}
         >
           <Switch checked={d.sandboxTools} onCheckedChange={(v) => form.set("sandboxTools", v)} aria-label={FIELD_LABEL.sandboxTools} {...guard} />
         </SwitchRow>
         <SwitchRow
           title={FIELD_LABEL.skillCreator}
-          description={t("带上内置的 skill-creator 技能：Agent 可以按规范把一套做法沉淀成技能包（说明 + 脚本 + 参考资料），保存到工作空间并绑定给自己，当场生效。每次保存都需要你确认。配合沙箱工具时可以先在沙箱里写好、跑通脚本再保存。")}
+          description={t("带上内置的 skill-creator 技能：Agent 可以把一套做法整理成技能包（说明、脚本、参考资料），保存到工作空间并绑定给自己，马上就能用。每次保存都需要你确认。")}
         >
           <Switch checked={d.skillCreator === true} onCheckedChange={(v) => form.set("skillCreator", v)} aria-label={FIELD_LABEL.skillCreator} {...guard} />
         </SwitchRow>
         <SwitchRow
           title={FIELD_LABEL.integrationCreator}
-          description={t("带上内置的 integration-creator 技能：Agent 可以查文档、起草连接外部平台的系统集成，请你在界面里填凭据或授权，再逐个试调动作。保存集成和试调写操作都需要你确认；密钥不会经过对话。")}
+          description={t("带上内置的 integration-creator 技能：Agent 可以查文档、起草接入外部平台的系统集成，请你在界面里填凭据或授权，再逐个试调用动作。保存集成和试调用写操作都需要你确认；密钥不会经过对话。")}
         >
           <Switch checked={d.integrationCreator === true} onCheckedChange={(v) => form.set("integrationCreator", v)} aria-label={FIELD_LABEL.integrationCreator} {...guard} />
         </SwitchRow>
         <SwitchRow
           title={FIELD_LABEL.soloMode}
-          description={t("让 Agent 独立跑完整个任务：bash、写文件、脚本、HTTP、MCP 等工具调用不再等你确认（每次都记录在审计里），它委派的子 Agent 同样生效；系统提示词会要求它不中途提问、自行假设、做完汇报。上次中断、结果未知的调用不会被自动重复执行。长任务建议同时调高「最大轮数」和「运行时限」。")}
+          description={t("Agent 自己跑完整个任务：工具调用不再等你确认（都记在审计里），子 Agent 也一样；中断过、结果不明的调用不会自动重试。长任务记得调高「最大轮数」和「运行时限」。")}
           note={d.soloMode === true ? t("已开启：工具调用不会再弹出确认") : undefined}
         >
           <Switch
@@ -90,7 +90,7 @@ export function MemorySection({ form, readOnly }: SectionProps) {
               v
                 ? ask({
                     title: t("开启免确认独立运行？"),
-                    description: t("保存后，所有人使用这个 Agent（以及它委派的子 Agent）时，bash、写文件、HTTP、MCP 等工具调用都不再等人确认，只记录在审计里。请确认它的工具和权限范围可以放心交给它自己执行。"),
+                    description: t("保存后，所有人使用这个 Agent（以及它委派的子 Agent）时，工具调用都不再等人确认，只记录在审计里。开启前确认它的工具和权限可以无人值守地运行。"),
                     confirmLabel: t("开启"),
                     onConfirm: async () => form.set("soloMode", true),
                   })

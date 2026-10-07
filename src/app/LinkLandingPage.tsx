@@ -44,7 +44,7 @@ export function LinkLandingPage({ token, data, refresh }: { token: string; data:
           await refresh();
         } catch (e) {
           setWorkspace(prev);
-          setState({ status: "error", message: t("切换工作空间失败：{error}，请重试或刷新页面。", { error: (e as Error).message }) });
+          setState({ status: "error", message: t("切换工作空间失败：{error}，请稍后重试或刷新页面。", { error: (e as Error).message }) });
           return;
         }
       } else {

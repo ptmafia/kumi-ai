@@ -75,7 +75,7 @@ export function HistoryDrawer({
         onClose={onClose}
         eyebrow={t("历史版本")}
         title={agent.name}
-        description={t("每次保存时，保存前的配置会存为一个版本；在会话里勾选「以后自动允许」、回滚也各算一次。最多保留 20 个版本。")}
+        description={t("每次保存（包括回滚和勾选「以后自动允许」）都会留一个版本，最多保留 20 个。")}
       >
         <p className="mt-0 mb-3 text-caption text-ink-3">{t("当前 · 保存于 {time}", { time: formatTime(agent.updatedAt) })}</p>
         {error ? (
@@ -143,7 +143,7 @@ export function HistoryDrawer({
                           {missing.length === 0 ? (
                             <Button size="sm" variant="secondary" onClick={() => setPending({ kind: "rollback", version: v })}>
                               <RotateCcw />
-                              {t("回滚到此版本")}
+                              {t("回滚到这个版本")}
                             </Button>
                           ) : (
                             <Button size="sm" variant="secondary" onClick={() => (dirty ? setPending({ kind: "load", version: v }) : loadVersion(v))}>

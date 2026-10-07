@@ -73,8 +73,8 @@ export function deleteBlockedReason(agentId: string, sessions: Session[]): strin
 }
 
 export function deleteAgentDescription(parentNames: string[]): string {
-  if (!parentNames.length) return t("它的专属记忆和全部会话也会被删除。此操作无法撤销。");
+  if (!parentNames.length) return t("它的专属记忆和全部会话也会被删除，无法撤销。");
   // 名字之间：中文、日文是「A」「B」，英文是 "A", "B"（译文里外层引号已经写好）
   const names = parentNames.join(locale() === "en" ? '", "' : "」「");
-  return t("它的专属记忆和全部会话也会被删除。此操作无法撤销。它还是「{names}」的子 Agent，删除后那边保存时会自动去掉这个绑定。", { names });
+  return t("它的专属记忆和全部会话也会被删除，无法撤销。它还是「{names}」的子 Agent，删除后那边保存时会自动去掉这个绑定。", { names });
 }

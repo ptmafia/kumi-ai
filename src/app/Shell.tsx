@@ -96,14 +96,14 @@ export function Shell({
             <span className="truncate font-brand text-heading font-semibold text-ink">Pi Studio</span>
           </span>
           {bell}
-          <Button variant="ghost" size="icon-sm" aria-label={t("新对话")} onClick={() => go({ name: "home" })}>
+          <Button variant="ghost" size="icon-sm" aria-label={t("新会话")} onClick={() => go({ name: "home" })}>
             <SquarePen />
           </Button>
         </header>
         <Sheet open={drawer} onOpenChange={setDrawer}>
           <SheetContent side="left" showCloseButton={false} className="w-auto max-w-[85vw] border-r-0">
             <SheetTitle className="sr-only">{t("导航菜单")}</SheetTitle>
-            <SheetDescription className="sr-only">{t("页面导航、最近会话与账户")}</SheetDescription>
+            <SheetDescription className="sr-only">{t("页面导航、最近会话与账号")}</SheetDescription>
             {sidebar(true)}
           </SheetContent>
         </Sheet>
@@ -120,7 +120,7 @@ export function Shell({
           <RailButton label={t("展开侧栏")} onClick={() => set(false)}>
             <PanelLeftOpen />
           </RailButton>
-          <RailButton label={t("新对话")} onClick={() => go({ name: "home" })}>
+          <RailButton label={t("新会话")} onClick={() => go({ name: "home" })}>
             <SquarePen />
           </RailButton>
           {bell}

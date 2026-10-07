@@ -25,7 +25,7 @@ export function AppToolAgentsView({ detail, busy, onChange }: { detail: AppDetai
       {detail.manifest.network.length > 0 && <p className="m-0 text-caption text-ink-3">{t("工具可以访问：{hosts}", { hosts: detail.manifest.network.join(t("、")) })}</p>}
       <div className="flex flex-col gap-1.5">
         <p className="m-0 text-ui font-medium text-ink">{t("哪些 Agent 可以用这些工具")}</p>
-        {detail.agents.length === 0 && <p className="m-0 text-caption text-ink-3">{t("这个空间还没有 Agent。")}</p>}
+        {detail.agents.length === 0 && <p className="m-0 text-caption text-ink-3">{t("这个工作空间还没有 Agent。")}</p>}
         {detail.agents.map((a) => (
           <label key={a.id} className="flex items-center gap-2 text-ui text-ink-2">
             <Checkbox

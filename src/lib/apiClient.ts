@@ -15,7 +15,7 @@ export const API_MESSAGES = {
   timeout: t("请求超时，请检查网络后重试"),
   network: t("网络连接失败，请检查网络后重试"),
   unavailable: t("服务暂时不可用，请稍后重试"),
-  tooMany: t("请求太频繁，请稍后再试"),
+  tooMany: t("请求太频繁，请稍后重试"),
   badResponse: t("服务返回了无法识别的内容，请稍后重试"),
   failed: (status: number) => t("请求失败（HTTP {status}）", { status }),
 } as const;

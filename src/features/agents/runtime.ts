@@ -28,7 +28,7 @@ export function reasoningHint(providerId: string, resources: Resource[]): string
   if (providerId === "demo") return t("演示模型不使用推理，档位不会生效");
   const p = resources.find((r) => r.kind === "provider" && r.id === providerId);
   if (!p) return null;
-  return (p.data as ProviderData)?.supportsReasoning ? null : t("此模型连接不支持推理，档位不会生效");
+  return (p.data as ProviderData)?.supportsReasoning ? null : t("这个模型连接不支持推理，档位不会生效");
 }
 
 export const REASONING_OPTIONS: { value: AgentConfig["reasoningLevel"]; label: string }[] = [
@@ -50,7 +50,7 @@ export function rangeHelp(field: NumberField): string {
     case "timeoutSeconds":
       return t("范围 {min}–{max} 秒。包含等待工具确认的时间。", { min, max });
     case "approvalTimeoutSeconds":
-      return t("范围 {min}–{max} 秒。超过后只终止这一个待批动作，运行继续。", { min, max });
+      return t("范围 {min}–{max} 秒。超过后只终止这一个等待确认的动作，运行继续。", { min, max });
     case "temperature":
       return t("范围 {min}–{max}。模型支持时生效，较低值更稳定。", { min, max });
     default:

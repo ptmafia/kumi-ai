@@ -48,9 +48,9 @@ test("侧栏兜底：保留侧栏宽度，给「重试」", () => {
   assert.match(html, />重试<\/button>/);
 });
 
-test("消息兜底：「此消息无法显示」+ 原文放在 <pre> 里（转义），其余消息不受影响", () => {
+test("消息兜底：「这条消息无法显示」+ 原文放在 <pre> 里（转义），其余消息不受影响", () => {
   const html = renderToStaticMarkup(h(MessageFallback, { raw: "| 坏 | 表格 <script>" }));
-  assert.match(html, /此消息无法显示/);
+  assert.match(html, /这条消息无法显示/);
   assert.match(html, /<pre[^>]*>\| 坏 \| 表格 &lt;script&gt;<\/pre>/);
 });
 

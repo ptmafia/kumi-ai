@@ -43,8 +43,8 @@ export function SessionsPage({ data, refresh }: { data: Bootstrap; refresh: () =
         {list.length === 0 ? (
           <EmptyState
             compact
-            title={q.trim() ? t("没有匹配\"{q}\"的会话", { q: q.trim() }) : archived ? t("没有已归档的会话") : t("还没有会话")}
-            description={!q.trim() && !archived ? t("在首页选一个 Agent，开始第一次对话。") : undefined}
+            title={q.trim() ? t("没有匹配「{q}」的会话", { q: q.trim() }) : archived ? t("没有已归档的会话") : t("还没有会话")}
+            description={!q.trim() && !archived ? t("在首页选一个 Agent，开始第一个会话。") : undefined}
             action={
               q.trim() ? (
                 <Button variant="secondary" size="sm" onClick={() => setQ("")}>

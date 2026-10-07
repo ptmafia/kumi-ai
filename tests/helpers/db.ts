@@ -131,6 +131,8 @@ const TABLE_ENTITY = {
   app_data: "AppData",
   store_listings: "StoreListings",
   app_tokens: "AppTokens",
+  session_sandboxes: "SessionSandboxes",
+  publish_locks: "PublishLocks",
 } as const;
 export type TableName = keyof typeof TABLE_ENTITY;
 

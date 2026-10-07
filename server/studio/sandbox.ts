@@ -16,13 +16,13 @@ import {
   type ExecutionEnv,
   type Skill,
 } from "@earendil-works/pi-agent-core";
-import { repo } from "../db/data-source.ts";
-import { Workspaces } from "../db/entities.ts";
+import { repo, tx } from "../db/data-source.ts";
+import { SessionSandboxes, Workspaces } from "../db/entities.ts";
 import { decrypt, sha, type Context } from "../store";
 import { skillFile } from "../skills";
 import { openSandboxEnv } from "./sandbox-env";
 import { platformCloudflareSandbox } from "./cloudflare-platform";
-import { E2B_DEFAULT_TEMPLATE, E2B_IDLE_MS, E2bSandboxPool, realE2bBackend, type E2bBackend } from "./e2b-env";
+import { E2B_DEFAULT_TEMPLATE, E2B_IDLE_MS, E2bSandboxPool, realE2bBackend, type E2bBackend, type E2bSandboxStore } from "./e2b-env";
 import type { Resource, SkillConfig } from "../../shared/types";
 import type { StudioToolContext } from "./tools";
 
@@ -95,24 +95,77 @@ const e2bPools = new Map<string, E2bSandboxPool>();
 export function _setE2bBackendForTests(f: ((apiKey: string) => E2bBackend) | undefined) {
   e2bBackendFactory = f ?? realE2bBackend;
 }
+/** 测试用：彻底重置（kill 本进程开着的全部沙箱，含会话沙箱） */
 export async function _resetE2bPoolsForTests() {
-  await closeAllE2bSandboxes();
+  for (const pool of e2bPools.values()) await pool.closeAll();
+  e2bPools.clear();
+  for (const pool of previewPools.values()) await pool.closeAll();
+  previewPools.clear();
+}
+/** pool key（workspaceId/sessionId）→ 会话沙箱记录的主键 */
+const splitKey = (key: string) => {
+  const i = key.indexOf("/");
+  return { workspaceId: key.slice(0, i), sessionId: key.slice(i + 1) };
+};
+/** 会话沙箱 id 落 session_sandboxes：任意实例都能按会话重连同一个沙箱；模板变了就不再沿用 */
+function sessionSandboxStore(template: string): E2bSandboxStore {
+  return {
+    async load(key) {
+      const { workspaceId, sessionId } = splitKey(key);
+      const row = await repo(SessionSandboxes).findOne({ where: { sessionId, workspaceId } });
+      return row && row.provider === "e2b" && row.template === template ? row.sandboxId : undefined;
+    },
+    async save(key, sandboxId) {
+      const { workspaceId, sessionId } = splitKey(key);
+      await tx(async () => {
+        await repo(SessionSandboxes).delete({ sessionId });
+        await repo(SessionSandboxes).insert({ sessionId, workspaceId, provider: "e2b", sandboxId, template, updatedAt: Date.now() });
+      });
+    },
+    async remove(key) {
+      const { workspaceId, sessionId } = splitKey(key);
+      await repo(SessionSandboxes).delete({ sessionId, workspaceId });
+    },
+  };
 }
 function e2bPoolFor(s: { apiKey: string; template: string }): E2bSandboxPool {
   const key = `${sha(s.apiKey)}\0${s.template}`;
   let pool = e2bPools.get(key);
   if (!pool) {
-    pool = new E2bSandboxPool(e2bBackendFactory(s.apiKey), { template: s.template, idleMs: E2B_IDLE_MS });
+    pool = new E2bSandboxPool(e2bBackendFactory(s.apiKey), { template: s.template, idleMs: E2B_IDLE_MS, store: sessionSandboxStore(s.template) });
     e2bPools.set(key, pool);
   }
   return pool;
 }
-/** 停机时：销毁本进程开着的全部 E2B 沙箱（server/index.ts）。 */
+/**
+ * 停机时（server/index.ts）：会话沙箱已落库，只释放本地句柄、不 kill——部署 / 重启后同一会话由任意实例重连，
+ * 沙箱里的文件与开发服务器都还在；没人再用的由 E2B 的空闲超时（E2B_IDLE_MS）回收。
+ * 没落库的会话沙箱与预览沙箱（无法跨实例重连）照旧 kill。
+ */
 export async function closeAllE2bSandboxes(): Promise<void> {
-  for (const pool of e2bPools.values()) await pool.closeAll();
+  for (const pool of e2bPools.values()) await pool.releaseAll();
   e2bPools.clear();
   for (const pool of previewPools.values()) await pool.closeAll();
   previewPools.clear();
+}
+
+/** 删除会话时：kill 它的沙箱（本实例有句柄就直接 kill，否则按落库的 id kill）并删掉记录。失败只记日志。 */
+export async function destroySessionSandbox(ctx: Context, sessionId: string): Promise<void> {
+  const key = `${ctx.workspaceId}/${sessionId}`;
+  try {
+    for (const pool of e2bPools.values()) await pool.destroy(key);
+    const row = await repo(SessionSandboxes).findOne({ where: { sessionId, workspaceId: ctx.workspaceId } });
+    if (!row) return;
+    const s = await sandboxSettingsFor(ctx);
+    if (s?.mode === "e2b")
+      await Promise.resolve(e2bBackendFactory(s.apiKey).kill?.(row.sandboxId)).catch((e) => {
+        // 已经不存在也算成功；其它失败只记日志（E2B 空闲超时兜底回收）
+        console.warn(`[e2b] 删除会话时销毁沙箱 ${row.sandboxId} 失败：` + (e instanceof Error ? e.message : String(e)));
+      });
+    await repo(SessionSandboxes).delete({ sessionId, workspaceId: ctx.workspaceId });
+  } catch (e) {
+    console.warn(`[e2b] 删除会话 ${sessionId} 的沙箱失败：` + (e instanceof Error ? e.message : String(e)));
+  }
 }
 
 /** 资产预览用的沙箱：与会话沙箱分开的池，空闲 PREVIEW_IDLE_MS（默认 30 分钟）没人看就销毁。 */
@@ -268,7 +321,8 @@ export async function runSkillScriptInEnv(
     {
       cwd: dir,
       env: { SKILL_NAME: o.skill },
-      timeout: o.timeoutSeconds ?? 60,
+      // 没给就用沙箱 exec 统一的默认超时（env.exec 内部换算并夹到上限）
+      ...(o.timeoutSeconds ? { timeout: o.timeoutSeconds } : {}),
       capture: { limits: { maxBytes: 120_000, maxLines: 4000, retain: "tail" } },
       onUpdate: (u) => {
         if (u.kind === "replace") {

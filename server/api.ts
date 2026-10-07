@@ -1,4 +1,5 @@
 import { deleteSessionUploads, readUpload } from "./studio/uploads";
+import { destroySessionSandbox } from "./studio/sandbox";
 import { readAssetFile } from "./studio/assets";
 import { assetPreviewStatus, startAssetPreview } from "./studio/preview";
 import { publishAsset, unpublishApp } from "./studio/cloudflare-publish";
@@ -881,6 +882,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         await closeSessionHarness(ctx.workspaceId, s.id);
         await deleteSessionStorage(ctx, s.id);
         await deleteSessionUploads(ctx, s.id);
+        // 内置 E2B 的会话沙箱（可能在别的实例开着）：kill 并删掉 session_sandboxes 记录；失败只记日志
+        await destroySessionSandbox(ctx, s.id);
         await repo(Sessions).delete({ id: s.id, workspaceId: ctx.workspaceId });
         return send(res, { ok: true });
       }

@@ -12,8 +12,11 @@
 // （safeFetch 的 2 MB 请求体上限也不适合上传静态资源）。脚本名按工作空间隔离（publishScriptName）。
 import { createHash } from "node:crypto";
 import { unzipSync, zipSync } from "fflate";
-import { repo } from "../db/data-source.ts";
-import { Workspaces } from "../db/entities.ts";
+import { randomBytes } from "node:crypto";
+import { LessThan } from "typeorm";
+import { repo, isUniqueViolation } from "../db/data-source.ts";
+import { PublishLocks, Workspaces } from "../db/entities.ts";
+import { INSTANCE_ID } from "./instance";
 import { addResource, fail, resource, resources, sha, updateResource, type Context } from "../store";
 import { readAssetFile, mimeOfFile, PROJECT_SKIP_DIRS, readStoredBytes, storeAssetBytes } from "./assets";
 import { platformPublishConfig } from "./cloudflare-platform";
@@ -96,24 +99,64 @@ function multipart(parts: Part[]): { body: Buffer; contentType: string } {
 }
 
 const CF_NETWORK_RETRIES = 3;
+/** 429 / 5xx 重试等待上限（Retry-After 再大也不等更久，交给上层报错） */
+const CF_MAX_RETRY_DELAY_MS = 30_000;
 
-async function cfCall<T>(path: string, init: { method: string; token: string; body?: Buffer | string; contentType?: string }): Promise<T> {
-  // 网络层失败（连接断开、DNS、TLS）重试：发布的每一步重放都安全（上传会话、按 hash 上传、PUT 脚本都是覆盖式）。
-  // 实测本机到 api.cloudflare.com 偶发 fetch failed。HTTP 层的错误（4xx/5xx）不重试，原样报告。
+/** Retry-After（秒数或 HTTP 日期）→ 毫秒；没有或认不出返回 undefined */
+function retryAfterMs(r: Response): number | undefined {
+  const v = r.headers.get("retry-after");
+  if (!v) return undefined;
+  const secs = Number(v);
+  if (Number.isFinite(secs)) return Math.max(0, secs * 1000);
+  const at = Date.parse(v);
+  return Number.isFinite(at) ? Math.max(0, at - Date.now()) : undefined;
+}
+
+/** 可被中止的等待 */
+function sleep(ms: number, signal?: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason);
+    const t = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(t);
+      reject(signal!.reason);
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+async function cfCall<T>(path: string, init: { method: string; token: string; body?: Buffer | string; contentType?: string; signal?: AbortSignal }): Promise<T> {
+  // 发布的每一步重放都安全（上传会话、按 hash 上传、PUT 脚本都是覆盖式），所以这些情况都重试：
+  //   - 网络层失败（连接断开、DNS、TLS；实测本机到 api.cloudflare.com 偶发 fetch failed）；
+  //   - 429 限流与 5xx：指数退避 + 抖动，有 Retry-After 时按它等（上限 30s）。
+  // 其余 HTTP 错误（4xx）不重试，原样报告。调用方的中止信号（运行取消）随时生效，等待中也一样。
   let r: Response | undefined;
   for (let attempt = 0; ; attempt++) {
+    init.signal?.throwIfAborted();
+    const backoff = 300 * 2 ** attempt + Math.floor(Math.random() * 250);
     try {
       r = await fetch(apiBase() + path, {
         method: init.method,
         headers: { Authorization: `Bearer ${init.token}`, ...(init.contentType ? { "Content-Type": init.contentType } : {}) },
         ...(init.body !== undefined ? { body: init.body as BodyInit } : {}),
-        signal: AbortSignal.timeout(120_000),
+        signal: init.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(120_000)]) : AbortSignal.timeout(120_000),
       });
-      break;
     } catch (e) {
+      if (init.signal?.aborted) throw e;
       if (attempt >= CF_NETWORK_RETRIES) throw Object.assign(new Error(`连接 Cloudflare API 失败：${(e as Error).message}`), { status: 502 });
-      await new Promise((res) => setTimeout(res, 300 * 2 ** attempt));
+      await sleep(backoff, init.signal);
+      continue;
     }
+    if ((r.status === 429 || r.status >= 500) && attempt < CF_NETWORK_RETRIES) {
+      const wait = retryAfterMs(r);
+      await r.body?.cancel().catch(() => {});
+      await sleep(Math.min(wait !== undefined ? wait + Math.floor(Math.random() * 250) : backoff, CF_MAX_RETRY_DELAY_MS), init.signal);
+      continue;
+    }
+    break;
   }
   const json = (await r.json().catch(() => ({}))) as { success?: boolean; result?: T; errors?: { code: number; message: string }[] };
   if (!r.ok || json.success === false) {
@@ -134,7 +177,7 @@ export async function publishStaticSite(
   cfg: PublishConfig,
   scriptName: string,
   files: Record<string, Uint8Array>,
-  o: { spa?: boolean },
+  o: { spa?: boolean; signal?: AbortSignal },
 ): Promise<{ url: string; scriptName: string; fileCount: number }> {
   // /.studio/ 下是给 Studio 用的文件（应用的 tools.js），不作为静态资源对外暴露
   const toolsSource = files[TOOLS_PATH] ? Buffer.from(files[TOOLS_PATH]).toString("utf8") : undefined;
@@ -156,6 +199,7 @@ export async function publishStaticSite(
     token: cfg.apiToken,
     body: JSON.stringify({ manifest }),
     contentType: "application/json",
+    signal: o.signal,
   });
   let completion = session.jwt;
   for (const bucket of session.buckets ?? []) {
@@ -171,6 +215,7 @@ export async function publishStaticSite(
       token: session.jwt,
       body,
       contentType,
+      signal: o.signal,
     });
     if (up?.jwt) completion = up.jwt;
   }
@@ -191,7 +236,7 @@ export async function publishStaticSite(
     { name: "worker.js", filename: "worker.js", type: "application/javascript+module", data: worker },
     ...(toolsSource ? [{ name: "tools.js", filename: "tools.js", type: "application/javascript+module", data: toolsSource }] : []),
   ]);
-  await cfCall(scriptPath, { method: "PUT", token: cfg.apiToken, body, contentType });
+  await cfCall(scriptPath, { method: "PUT", token: cfg.apiToken, body, contentType, signal: o.signal });
   return { url: publishedUrl(cfg, scriptName), scriptName, fileCount: paths.length };
 }
 
@@ -306,12 +351,20 @@ export async function publishFilesAsApp(
   cfg: PublishConfig,
   name: string,
   files: Record<string, Uint8Array>,
-  meta: { description?: string; agentId?: string; sessionId?: string; sourceAssetId?: string; spa?: boolean; manifest?: AppManifest },
+  meta: { description?: string; agentId?: string; sessionId?: string; sourceAssetId?: string; spa?: boolean; manifest?: AppManifest; signal?: AbortSignal },
 ): Promise<Resource<AppAssetData>> {
-  // 同一作者同名并发发布（双击、Agent 重试）排队执行，不会各建一条应用
-  const lockKey = `${ctx.workspaceId}\0${ctx.userId}\0${nameKeyOf(name)}`;
+  // 同一作者同名并发发布（双击、Agent 重试）排队执行，不会各建一条应用。
+  // 进程内先排队（不用轮询数据库），再拿跨实例的数据库锁（多实例部署下另一个实例也可能在发布同一个应用）。
+  const lockKey = publishLockKey(ctx.workspaceId, ctx.userId, name);
   const prev = publishLocks.get(lockKey) ?? Promise.resolve();
-  const run = prev.catch(() => {}).then(() => publishFilesAsAppLocked(ctx, cfg, name, files, meta));
+  const run = prev.catch(() => {}).then(async () => {
+    const release = await acquirePublishLock(lockKey, meta.signal);
+    try {
+      return await publishFilesAsAppLocked(ctx, cfg, name, files, meta);
+    } finally {
+      await release();
+    }
+  });
   publishLocks.set(lockKey, run);
   try {
     return await run;
@@ -321,6 +374,38 @@ export async function publishFilesAsApp(
 }
 
 const publishLocks = new Map<string, Promise<unknown>>();
+/** 跨实例发布锁的键：sha256(空间 + 作者 + 规范化应用名)，与"是不是同一个应用"的判定一致 */
+export const publishLockKey = (workspaceId: string, ownerId: string, name: string) => sha(`${workspaceId}\0${ownerId}\0${nameKeyOf(name)}`);
+/** 锁的有效期：持锁实例崩溃后这么久自动失效（发布最长要传 100 MB，留足余量） */
+const PUBLISH_LOCK_TTL_MS = 10 * 60_000;
+/**
+ * 拿跨实例发布锁（publish_locks 主键裁决）。别人持有未过期的锁时轮询等待（PUBLISH_LOCK_WAIT_MS，默认 2 分钟），
+ * 等不到报 409；过期的锁（持锁实例崩溃）直接清掉接管。返回释放函数（只删自己持有的那一行）。
+ */
+async function acquirePublishLock(lockKey: string, signal?: AbortSignal): Promise<() => Promise<void>> {
+  const holder = `${INSTANCE_ID}:${randomBytes(6).toString("hex")}`;
+  const waitMs = Number(process.env.PUBLISH_LOCK_WAIT_MS) > 0 ? Number(process.env.PUBLISH_LOCK_WAIT_MS) : 2 * 60_000;
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    signal?.throwIfAborted();
+    const t = Date.now();
+    await repo(PublishLocks).delete({ lockKey, expiresAt: LessThan(t) });
+    try {
+      await repo(PublishLocks).insert({ lockKey, holder, expiresAt: t + PUBLISH_LOCK_TTL_MS });
+      return async () => {
+        await repo(PublishLocks)
+          .delete({ lockKey, holder })
+          .then(() => undefined)
+          .catch((e) => console.warn(`[publish] 释放发布锁失败（${PUBLISH_LOCK_TTL_MS / 60_000} 分钟后自动过期）：` + (e instanceof Error ? e.message : String(e))));
+      };
+    } catch (e) {
+      // 撞主键 = 别人持有；其它错误（库不可用等）原样抛出
+      if (!isUniqueViolation(e) && !(await repo(PublishLocks).findOne({ where: { lockKey } }))) throw e;
+    }
+    if (Date.now() >= deadline) fail(409, "这个应用正在发布中（可能在另一个窗口或实例），请稍后再试");
+    await sleep(150 + Math.floor(Math.random() * 150), signal);
+  }
+}
 /** 同名判断用的规范化名字：大小写与首尾空白不敏感 */
 const nameKeyOf = (name: string) => String(name).trim().toLowerCase();
 
@@ -329,7 +414,7 @@ async function publishFilesAsAppLocked(
   cfg: PublishConfig,
   name: string,
   files: Record<string, Uint8Array>,
-  meta: { description?: string; agentId?: string; sessionId?: string; sourceAssetId?: string; spa?: boolean; manifest?: AppManifest },
+  meta: { description?: string; agentId?: string; sessionId?: string; sourceAssetId?: string; spa?: boolean; manifest?: AppManifest; signal?: AbortSignal },
 ): Promise<Resource<AppAssetData>> {
   const key = nameKeyOf(name);
   const fresh = publishScriptName(ctx.workspaceId, ctx.userId, name);
@@ -344,12 +429,13 @@ async function publishFilesAsAppLocked(
     const old = await readAppBundle(ctx, existing.id).catch(() => ({}) as Record<string, Uint8Array>);
     if (old[TOOLS_PATH]) files = { ...files, [TOOLS_PATH]: old[TOOLS_PATH] };
   }
-  const r = await publishStaticSite(cfg, scriptName, files, { spa: meta.spa ?? true });
   const title = name.trim().slice(0, 120) || scriptName;
   // 没给 manifest（资产库「发布为应用」）时沿用已有的，不把 publish_app 发布的权限与插槽清空
   const manifest = meta.manifest ?? existing?.data.manifest ?? defaultManifest(title, meta.description);
   const iconData = iconDataOf(manifest, files);
+  // 顺序：先存构建产物（本地，失败就不动线上）→ 上传 Cloudflare → 最后写库
   const bundleSha = await storeAssetBytes(ctx, zipSync(Object.fromEntries(Object.entries(files).map(([p, b]) => [p.replace(/^\//, ""), b])), { level: 6 }));
+  const r = await publishStaticSite(cfg, scriptName, files, { spa: meta.spa ?? true, signal: meta.signal });
   const data: AppAssetData = {
     format: "app",
     content: "",
@@ -371,7 +457,17 @@ async function publishFilesAsAppLocked(
     agentId: meta.agentId ?? "",
     sessionId: meta.sessionId ?? "",
   };
-  return (existing ? await updateResource(ctx, existing.id, title, data) : await addResource(ctx, "artifact", title, data)) as Resource<AppAssetData>;
+  try {
+    return (existing ? await updateResource(ctx, existing.id, title, data) : await addResource(ctx, "artifact", title, data)) as Resource<AppAssetData>;
+  } catch (e) {
+    // 新应用的脚本已经上线、却没有记录：下线成墓碑，不留一个没人能管理的线上应用。
+    // 更新已有应用时不动（线上是新版本、库里是旧版本，再发布一次即可对齐）。
+    if (!existing)
+      await unpublishScript(cfg, scriptName).catch((err) =>
+        console.warn(`[publish] 写库失败后下线孤儿脚本 ${scriptName} 也失败了：` + (err instanceof Error ? err.message : String(err))),
+      );
+    throw e;
+  }
 }
 
 /** 应用某一版的构建产物（发布时存的 zip）还原成 { "/路径": 内容 }；sha 缺省为当前版本。 */

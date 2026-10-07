@@ -23,6 +23,36 @@ export function isPrivateAddress(address: string) {
   const a = address.toLowerCase();
   return !/^[23][0-9a-f]{3}:/.test(a) || a.startsWith("2001:db8:");
 }
+// DNS 解析没有自带超时：解析器卡住时整条调用会一直挂着，这里给一个上限（默认 10s）
+let dnsLookup: (hostname: string) => Promise<{ address: string; family: number }[]> = (hostname) =>
+  lookup(hostname, { all: true });
+export function _setDnsLookupForTests(f: typeof dnsLookup | undefined) {
+  dnsLookup = f ?? ((hostname) => lookup(hostname, { all: true }));
+}
+function envMs(name: string, fallback: number) {
+  const v = Number(process.env[name]);
+  return Number.isFinite(v) && v > 0 ? v : fallback;
+}
+async function lookupWithTimeout(hostname: string) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      dnsLookup(hostname),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error("dns timeout")),
+          envMs("DNS_LOOKUP_TIMEOUT_MS", 10_000),
+        );
+      }),
+    ]).catch((e) => {
+      if (e instanceof Error && e.message === "dns timeout")
+        fail(504, "解析服务地址超时，请稍后重试");
+      throw e;
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 export async function validateUrl(value: string) {
   let u: URL;
   try {
@@ -41,7 +71,7 @@ export async function validateUrl(value: string) {
       .includes(hostname);
   const addresses = isIP(hostname)
     ? [{ address: hostname, family: isIP(hostname) }]
-    : await lookup(hostname, { all: true });
+    : await lookupWithTimeout(hostname);
   if (!addresses.length) fail(400, "无法解析服务地址");
   if (!allow && addresses.some((a) => isPrivateAddress(a.address)))
     fail(
@@ -50,10 +80,18 @@ export async function validateUrl(value: string) {
     );
   return { url: u!, addresses };
 }
+export type SafeFetchInit = RequestInit & {
+  /** 非流式：整次请求（含响应体）的总时限；流式：连接到收到响应头的时限。默认 60s。 */
+  timeoutMs?: number;
+  /** 设置即进入流式模式：没有总时限，响应体相邻两块数据之间最长空闲这么久（每收到一块重新计时）。 */
+  idleTimeoutMs?: number;
+  /** 请求正文上限，默认 2MB（LLM 长上下文按调用放宽）。 */
+  maxBodyBytes?: number;
+};
 // DNS resolution is checked once and pinned into the socket lookup. Redirects are never followed.
 export async function safeFetch(
   input: string | URL | Request,
-  init: RequestInit & { timeoutMs?: number } = {},
+  init: SafeFetchInit = {},
 ): Promise<Response> {
   const request = input instanceof Request ? input : null;
   const { url, addresses } = await validateUrl(
@@ -83,13 +121,20 @@ export async function safeFetch(
       bytes = Buffer.from(body.buffer, body.byteOffset, body.byteLength);
     else fail(400, "不支持的请求正文");
   }
-  if (bytes && bytes.length > 2 * 1024 * 1024) fail(400, "请求正文过大");
-  // 默认 60s；沙箱 exec 这类调用方可以按自己的命令超时放宽（上限 15 分钟）
-  const timeoutMs = Math.min(Math.max(Number(init.timeoutMs) || 60_000, 1000), 15 * 60_000);
-  const signal = AbortSignal.any([
-    ...(init.signal ? [init.signal] : request?.signal ? [request.signal] : []),
-    AbortSignal.timeout(timeoutMs),
-  ]);
+  if (bytes && bytes.length > (init.maxBodyBytes ?? 2 * 1024 * 1024)) fail(400, "请求正文过大");
+  // 默认 60s；沙箱 exec 这类调用方可以按自己的命令超时放宽（上限 20 分钟，盖住命令超时上限 + 余量）
+  const timeoutMs = Math.min(Math.max(Number(init.timeoutMs) || 60_000, 1000), 20 * 60_000);
+  // 流式模式（LLM 生成、MCP 长连接）：不设总时限，只限制"到响应头"与"相邻两块之间的空闲"；
+  // 否则任何超过 timeoutMs 的生成都会被拦腰截断再重试。
+  const idleMs = Number(init.idleTimeoutMs) > 0 ? Number(init.idleTimeoutMs) : 0;
+  const deadline = new AbortController();
+  const callerSignal = init.signal ?? request?.signal ?? undefined;
+  const connectTimer = setTimeout(
+    () => deadline.abort(new DOMException(`请求超过 ${timeoutMs}ms 未完成`, "TimeoutError")),
+    timeoutMs,
+  );
+  connectTimer.unref?.();
+  const signal = callerSignal ? AbortSignal.any([callerSignal, deadline.signal]) : deadline.signal;
   return new Promise((resolve, reject) => {
     const req = (url.protocol === "https:" ? https : http).request(
       url,
@@ -114,19 +159,67 @@ export async function safeFetch(
         const responseHeaders = new Headers();
         for (const [k, v] of Object.entries(res.headers))
           if (v) responseHeaders.set(k, Array.isArray(v) ? v.join(", ") : v);
-        resolve(
-          new Response(
-            res.statusCode === 204 || res.statusCode === 304
-              ? null
-              : (Readable.toWeb(res) as any),
-            { status: res.statusCode || 502, headers: responseHeaders },
-          ),
-        );
+        const noBody = res.statusCode === 204 || res.statusCode === 304;
+        // 流式模式下连接时限到响应头为止；非流式保持原来的"整次请求总时限"
+        if (idleMs || noBody) clearTimeout(connectTimer);
+        const body = noBody
+          ? null
+          : idleMs
+            ? idleGuard(Readable.toWeb(res) as any, idleMs, (e) => deadline.abort(e))
+            : (Readable.toWeb(res) as any);
+        resolve(new Response(body, { status: res.statusCode || 502, headers: responseHeaders }));
       },
     );
-    req.once("error", reject);
+    req.once("error", (e) => {
+      clearTimeout(connectTimer);
+      reject(e);
+    });
     if (bytes) req.write(bytes);
     req.end();
+  });
+}
+/** 响应体空闲守卫：每次向上游要下一块时开始计时，idleMs 内没等到就中止整条连接。 */
+function idleGuard(
+  body: ReadableStream<Uint8Array>,
+  idleMs: number,
+  abort: (reason: unknown) => void,
+): ReadableStream<Uint8Array> {
+  const reader = body.getReader();
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const read = reader.read();
+      // 超时后上游的 read 也会随连接销毁而 reject，这里吞掉，避免成为未处理的 rejection
+      read.catch(() => {});
+      try {
+        const { done, value } = await Promise.race([
+          read,
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => {
+              const e = new DOMException(`响应流超过 ${idleMs}ms 没有新数据`, "TimeoutError");
+              abort(e);
+              reject(e);
+            }, idleMs);
+          }),
+        ]);
+        if (done) controller.close();
+        else controller.enqueue(value);
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+    cancel(reason) {
+      return reader.cancel(reason);
+    },
+  });
+}
+/** LLM 调用专用出口：流式模式（无总时限 + 空闲时限）、正文上限 32MB（长对话上下文）。 */
+export function llmFetch(input: string | URL | Request, init: SafeFetchInit = {}) {
+  return safeFetch(input, {
+    ...init,
+    timeoutMs: envMs("LLM_CONNECT_TIMEOUT_MS", 60_000),
+    idleTimeoutMs: envMs("LLM_IDLE_TIMEOUT_MS", 120_000),
+    maxBodyBytes: 32 * 1024 * 1024,
   });
 }
 export async function readLimited(response: Response, max = 256_000) {

@@ -43,6 +43,7 @@ export type OAuthStateRow = { state: string; workspaceId: string; resourceId: st
 export type AuditRow = { seq: number; id: string; workspaceId: string; userId: string; action: string; target: string; detail: string; createdAt: number };
 export type ResourceVersionRow = { id: string; resourceId: string; workspaceId: string; version: number; name: string; data: string; createdAt: number; createdBy: string };
 export type InviteRow = { id: string; workspaceId: string; email: string; role: string; tokenHash: string; invitedBy: string; createdAt: number; expiresAt: number; acceptedAt: number | null; acceptedBy: string | null; revokedAt: number | null };
+export type SystemMetaRow = { key: string; value: string; updatedAt: number };
 export type IdempotencyRow = { key: string; workspaceId: string; runId: string; sessionId: string; createdAt: number };
 /** 崩溃中断、外部结果未知的工具调用（限制 A 的 A-2）。announcedRunId：已在哪次新运行
  * 上向前端补发过提示；acknowledgedAt：人已就"要不要再执行一次"做过决定。 */
@@ -126,6 +127,7 @@ export let AppTokens: EntitySchema<AppTokenRow>;
 export let SessionSandboxes: EntitySchema<SessionSandboxRow>;
 export let PublishLocks: EntitySchema<PublishLockRow>;
 export let Invites: EntitySchema<InviteRow>;
+export let SystemMeta: EntitySchema<SystemMetaRow>;
 
 /**
  * 一份实体定义，三方言共用。dialect 参数只用来给大 JSON 列选 `longtext`（spec §4.3），
@@ -598,7 +600,16 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     indices: [{ name: "idx_invites_workspace_email", columns: ["workspaceId", "email"] }],
   });
 
+  SystemMeta = new EntitySchema<SystemMetaRow>({
+    name: "system_meta",
+    columns: {
+      key: key({ primary: true, length: 128 }),
+      value: text({ nullable: false }),
+      updatedAt: ms({ nullable: false }),
+    },
+  });
+
   return [Users, AuthSessions, Workspaces, Memberships, Resources, Sessions, Runs,
     Messages, Events, Actions, ApiKeys, OAuthStates, Audit, ResourceVersions, Idempotency,
-    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, AppInstalls, AppData, StoreListings, AppTokens, SessionSandboxes, PublishLocks, Invites];
+    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, AppInstalls, AppData, StoreListings, AppTokens, SessionSandboxes, PublishLocks, Invites, SystemMeta];
 }

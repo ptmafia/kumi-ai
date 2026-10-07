@@ -134,6 +134,14 @@ for (let attempt = 1; ; attempt++) {
     await new Promise((r) => setTimeout(r, wait));
   }
 }
+// 主密钥核对：对不上就拒绝启动（server/key-check.ts）
+try {
+  await (await import("./key-check")).verifyEncryptionKey();
+} catch (e) {
+  log.error((e as Error).message);
+  lock.release();
+  process.exit(1);
+}
 // 启动收尾（限制 A）：上次退出时还在跑的本实例运行 → interrupted、清 activeRun；动作 expired / unknown；
 // 在时间预算内把会话里的陈旧操作落定（不重跑工具、不联系模型）。见 server/studio/recovery.ts。
 const { settleInterruptedRunsAtStartup } = await import("./studio/recovery");

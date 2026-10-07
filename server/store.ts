@@ -114,23 +114,26 @@ export class ApiError extends Error {
   /** 未插值的源文案（翻译用的键） */
   public source: string;
   public params?: Params;
+  /** 给程序判断用的错误代码（例如 integration_not_connected）：随响应一起发给客户端 */
+  public code?: string;
   constructor(
     public status: number,
     message: string,
-    extra: { retryAfter?: number; params?: Params } = {},
+    extra: { retryAfter?: number; params?: Params; code?: string } = {},
   ) {
     super(interpolate(message, extra.params));
     this.source = message;
     if (extra.params) this.params = extra.params;
     if (extra.retryAfter) this.retryAfter = extra.retryAfter;
+    if (extra.code) this.code = extra.code;
   }
   /** 按语言渲染 */
   localized(locale: Locale): string {
     return translate(locale, this.source, this.params);
   }
 }
-export function fail(status: number, message: string, params?: Params): never {
-  throw new ApiError(status, message, params ? { params } : {});
+export function fail(status: number, message: string, params?: Params, extra: { code?: string } = {}): never {
+  throw new ApiError(status, message, { ...(params ? { params } : {}), ...extra });
 }
 export function transaction<T>(
   fn: () => Promise<T>,
@@ -332,7 +335,7 @@ export async function updateResource(
   return toResource(updated);
 }
 /**
- * 改系统集成（通用 PUT、回滚、AI 的 save_integration 都经过这里）：slug 查重；baseUrl 换了来源（协议 / 主机 / 端口）时，
+ * 改系统集成（通用 PUT、回滚、AI 的 save_integration 都经过这里）：slug 查重；baseUrl 或 OAuth 令牌地址换了来源（协议 / 主机 / 端口）时，
  * 全空间密钥清空（同一次请求里给了新密钥就用新的）、每个人的凭据全部删除——已有的凭据不能被带去新主机（与 MCP 改地址后回到未验证同一思路）。
  */
 async function updateIntegration(ctx: Context, old: Resource, name: string, data: any, secret?: string) {
@@ -342,7 +345,8 @@ async function updateIntegration(ctx: Context, old: Resource, name: string, data
     await assertSlugFree(ctx, data?.slug, old.id);
     // 锁内重读：比较的是此刻库里的地址，并发的另一次修改已经提交的话以它为准
     const current = await resource(ctx, old.id);
-    const moved = originOf(current.data?.baseUrl) !== originOf(data?.baseUrl);
+    // OAuth 令牌地址同理：刷新时 refresh token 与 clientSecret 会发到那里
+    const moved = originOf(current.data?.baseUrl) !== originOf(data?.baseUrl) || originOf(current.data?.auth?.oauth?.tokenUrl) !== originOf(data?.auth?.oauth?.tokenUrl);
     const updated = await updateAsset(ctx, old.id, { name, data, secret: moved && secret === undefined ? "" : secret, kind: "integration" });
     if (moved) await repo(IntegrationCredentials).delete({ integrationId: old.id, workspaceId: ctx.workspaceId });
     return updated;

@@ -862,6 +862,40 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         return res.end((await skillArchive(ctx, r.id)));
       }
     }
+    // 系统集成的连接与试调用（server/integrations）：读集成要能看到它；凭据内容不进响应、审计与日志
+    if (parts[0] === "integrations" && parts[1] && parts.length === 3) {
+      const { connectionOf, setCredential, clearCredential } = await import("./integrations/credentials");
+      const scopeSchema = z.enum(["workspace", "user"]);
+      if (parts[2] === "connection" && method === "GET") return send(res, await connectionOf(ctx, await resource(ctx, parts[1], "integration")));
+      if (parts[2] === "credentials" && method === "PUT") {
+        const b = parse(z.object({ scope: scopeSchema, credentials: z.unknown() }), await json(req, 100_000));
+        const out = await setCredential(ctx, parts[1], b.scope, b.credentials as any);
+        await audit(ctx, "integration.credentials.set", parts[1], { scope: b.scope });
+        return send(res, out);
+      }
+      if (parts[2] === "credentials" && method === "DELETE") {
+        const scope = parse(scopeSchema, url.searchParams.get("scope"));
+        const out = await clearCredential(ctx, parts[1], scope);
+        await audit(ctx, "integration.credentials.clear", parts[1], { scope });
+        return send(res, out);
+      }
+      if (parts[2] === "test" && method === "POST") {
+        const b = parse(z.object({ action: z.string().min(1).max(100), input: z.record(z.any()).default({}), confirm: z.boolean().optional() }), await json(req, 1_000_000));
+        const r = await resource(ctx, parts[1], "integration");
+        const action = (r.data?.actions ?? []).find((a: any) => a.name === b.action);
+        if (!action) fail(404, "集成「{name}」没有动作「{action}」", { name: r.name, action: b.action });
+        // 写操作：查看者不能借试调用改外部数据；需要确认的动作（写操作默认需要）要显式 confirm
+        if (action.effect === "write") requireEdit(ctx);
+        if ((action.approval ?? action.effect === "write") && b.confirm !== true) fail(400, "这个动作需要确认：请带上 confirm: true 再试");
+        const { callIntegration } = await import("./integrations/engine");
+        // 浏览器断开就不再等平台
+        const gone = new AbortController();
+        res.on("close", () => !res.writableEnded && gone.abort());
+        const out = await callIntegration(ctx, r, b.action, b.input ?? {}, { signal: gone.signal });
+        await audit(ctx, "integration.call", r.id, { action: b.action, status: out.status });
+        return send(res, out);
+      }
+    }
     if (parts[0] === "mcp" && parts[2] === "discover" && method === "POST") {
       requireOwner(ctx);
       const r = await resource(ctx, parts[1], "mcp");
@@ -1378,13 +1412,13 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     if (!res.headersSent) {
       if (e instanceof ApiError && e.retryAfter) res.setHeader("Retry-After", String(e.retryAfter));
       const lang = requestLocale(req);
-      if (e instanceof ApiError && e.status < 500) send(res, { error: redactSecrets(e.localized(lang)) }, e.status);
+      if (e instanceof ApiError && e.status < 500) send(res, { error: redactSecrets(e.localized(lang)), ...(e.code ? { code: e.code } : {}) }, e.status);
       else {
         // 意外错误：日志里记全（栈、请求 id），对外只给通用说明 + 请求 id（不暴露库错误、路径等内部细节）
         const reqId = (req as { reqId?: string }).reqId;
         log.error("接口异常", { reqId, method: req.method, path: req.url?.split("?")[0], err: e });
         const status = e instanceof ApiError ? e.status : 500;
-        send(res, { error: e instanceof ApiError ? redactSecrets(e.localized(lang)) : reqId ? translate(lang, "服务内部错误（请求 id：{id}）", { id: reqId }) : translate(lang, "服务内部错误"), ...(reqId ? { requestId: reqId } : {}) }, status);
+        send(res, { error: e instanceof ApiError ? redactSecrets(e.localized(lang)) : reqId ? translate(lang, "服务内部错误（请求 id：{id}）", { id: reqId }) : translate(lang, "服务内部错误"), ...(e instanceof ApiError && e.code ? { code: e.code } : {}), ...(reqId ? { requestId: reqId } : {}) }, status);
       }
     } else res.end();
   }

@@ -1,0 +1,201 @@
+// 系统集成的凭据（docs/superpowers/specs/2026-10-07-integrations-design.md §2、§6）：
+// - 全空间：资产明细行（asset_integrations）的加密密钥列，JSON 信封；只有工作空间所有者能设。
+// - 每个人：integration_credentials（workspaceId, integrationId, userId），成员自己连、只给自己用。
+// credentialScope=user 的集成只读调用者自己的那一份，绝不回落到全空间信封（全空间信封里只该有 OAuth 的 clientSecret）。
+// 这里的任何返回值、错误信息都不带凭据内容；写入后让工作空间的脱敏清单重载。
+import { repo } from "../db/data-source.ts";
+import { AssetIntegrations, Assets, IntegrationCredentials } from "../db/entities.ts";
+import { decrypt, encrypt, fail, now, requireOwner, resource, transaction, type Context } from "../store";
+import { invalidateWorkspaceSecrets } from "../redact";
+import type { Resource } from "../../shared/types";
+import { credentialEnvelopeSchema, type CredentialEnvelope, type IntegrationConfig } from "./schema";
+
+export type CredentialScope = "workspace" | "user";
+export type OAuthTokens = NonNullable<CredentialEnvelope["oauth"]>;
+export type Connection = { connected: boolean; scope: CredentialScope; expiresAt?: number; needsReauth?: boolean };
+
+/** 库里的信封解析不了（被改坏、旧格式）时当作没有，不抛出带内容的错误 */
+function parseStored(raw: string | null | undefined): CredentialEnvelope | null {
+  if (!raw) return null;
+  try {
+    const r = credentialEnvelopeSchema.safeParse(JSON.parse(raw));
+    return r.success ? (r.data as CredentialEnvelope) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 接口传进来的信封：校验结构（错误信息不带值），丢掉只能由服务端写的 needsReauth */
+function parseInput(value: unknown): CredentialEnvelope {
+  const r = credentialEnvelopeSchema.safeParse(value);
+  if (!r.success) fail(400, "凭据格式不正确：需要 JSON 对象（apiKey、token、username、password、clientSecret、oauth）");
+  const { needsReauth: _ignored, ...env } = r.data! as CredentialEnvelope;
+  return env;
+}
+
+const isEmpty = (env: CredentialEnvelope) => Object.values(env).every((v) => v === undefined || v === "");
+
+async function detailLocator(workspaceId: string, integrationId: string): Promise<string | null> {
+  const a = await repo(Assets).findOne({ where: { id: integrationId, workspaceId, kind: "integration" }, select: { id: true, locatorId: true } });
+  return a?.locatorId ?? null;
+}
+
+/** 全空间信封（不查权限：调用方已经按权限拿到了集成） */
+async function readWorkspace(workspaceId: string, integrationId: string): Promise<CredentialEnvelope | null> {
+  const loc = await detailLocator(workspaceId, integrationId);
+  if (!loc) return null;
+  const row = await repo(AssetIntegrations).findOne({ where: { id: loc }, select: { id: true, secret: true } });
+  try {
+    return parseStored(decrypt(row?.secret ?? null));
+  } catch {
+    return null;
+  }
+}
+
+/** 直接写明细行的密钥列：不改集成的修改时间与修改人（Agent 工具执行前比对 updatedAt；刷新 token 不算改集成） */
+async function writeWorkspace(workspaceId: string, integrationId: string, env: CredentialEnvelope | null): Promise<void> {
+  const loc = await detailLocator(workspaceId, integrationId);
+  if (!loc) fail(404, "找不到资源或资源不属于当前工作空间");
+  const empty = !env || isEmpty(env);
+  await repo(AssetIntegrations).update({ id: loc! }, { secret: empty ? null : encrypt(JSON.stringify(env)) });
+  await repo(Assets).update({ id: integrationId, workspaceId }, { hasSecret: !empty });
+}
+
+async function readUser(workspaceId: string, integrationId: string, userId: string): Promise<CredentialEnvelope | null> {
+  if (!userId) return null;
+  const row = await repo(IntegrationCredentials).findOne({ where: { integrationId, userId, workspaceId } });
+  if (!row) return null;
+  try {
+    return parseStored(decrypt(row.secret));
+  } catch {
+    return null;
+  }
+}
+
+async function writeUser(workspaceId: string, integrationId: string, userId: string, env: CredentialEnvelope | null): Promise<void> {
+  if (!env || isEmpty(env)) {
+    await repo(IntegrationCredentials).delete({ integrationId, userId, workspaceId });
+    return;
+  }
+  const row = { integrationId, userId, workspaceId, secret: encrypt(JSON.stringify(env)), updatedAt: now() };
+  const has = await repo(IntegrationCredentials).findOne({ where: { integrationId, userId }, select: { integrationId: true, userId: true, workspaceId: true } });
+  if (has && has.workspaceId !== workspaceId) fail(404, "找不到资源或资源不属于当前工作空间");
+  if (has) await repo(IntegrationCredentials).update({ integrationId, userId, workspaceId }, { secret: row.secret, updatedAt: row.updatedAt });
+  else await repo(IntegrationCredentials).insert(row);
+}
+
+const scopeOf = (integration: Resource<IntegrationConfig>): CredentialScope => (integration.data?.credentialScope === "user" ? "user" : "workspace");
+
+async function readScope(ctx: Context, integration: Resource<IntegrationConfig>, scope: CredentialScope) {
+  return scope === "user" ? readUser(ctx.workspaceId, integration.id, ctx.userId) : readWorkspace(ctx.workspaceId, integration.id);
+}
+async function writeScope(ctx: Context, integrationId: string, scope: CredentialScope, env: CredentialEnvelope | null) {
+  if (scope === "user") await writeUser(ctx.workspaceId, integrationId, ctx.userId, env);
+  else await writeWorkspace(ctx.workspaceId, integrationId, env);
+}
+
+/**
+ * 调用这个集成要用的凭据：credentialScope=user 按 ctx.userId 读自己的（没有就是 null，绝不用全空间的），否则读全空间信封。
+ * 不查权限——调用方已经按权限（或运行内部的 trusted 读取）拿到了集成。
+ */
+export async function getCredential(ctx: Context, integration: Resource<IntegrationConfig>): Promise<CredentialEnvelope | null> {
+  return readScope(ctx, integration, scopeOf(integration));
+}
+
+/** OAuth 刷新要的 clientSecret：属于集成本身，永远在全空间信封里 */
+export async function clientSecretOf(ctx: Context, integration: Resource<IntegrationConfig>): Promise<string | undefined> {
+  return (await readWorkspace(ctx.workspaceId, integration.id))?.clientSecret || undefined;
+}
+
+/** 这份凭据够不够按集成的认证方式发请求 */
+export function usable(cfg: IntegrationConfig, env: CredentialEnvelope | null): boolean {
+  switch (cfg.auth?.type) {
+    case "none":
+      return true;
+    case "api_key":
+      return !!env?.apiKey;
+    case "bearer":
+      return !!env?.token;
+    case "basic":
+      return !!env?.username;
+    case "oauth2":
+      return !!env?.oauth?.accessToken && !env.needsReauth;
+    default:
+      return false;
+  }
+}
+
+/** 调用者看到的连接状态（不含任何凭据内容） */
+export async function connectionOf(ctx: Context, integration: Resource<IntegrationConfig>): Promise<Connection> {
+  const cfg = integration.data;
+  const scope = scopeOf(integration);
+  if (cfg.auth?.type === "none") return { connected: true, scope };
+  const env = await getCredential(ctx, integration);
+  const out: Connection = { connected: usable(cfg, env), scope };
+  if (cfg.auth?.type === "oauth2" && env?.oauth?.expiresAt) out.expiresAt = env.oauth.expiresAt;
+  if (env?.needsReauth) out.needsReauth = true;
+  return out;
+}
+
+/**
+ * 设置凭据：scope=workspace 要工作空间所有者；scope=user 只写调用者自己的，而且集成得是每个人连自己的账号。
+ * 整份替换，但没给 oauth 时保留已有的 token（OAuth 授权拿到的 token 不因所有者重设 clientSecret 而丢失）。
+ */
+export async function setCredential(ctx: Context, id: string, scope: CredentialScope, value: CredentialEnvelope): Promise<Connection> {
+  const integration = (await resource(ctx, id, "integration")) as Resource<IntegrationConfig>;
+  if (scope === "workspace") requireOwner(ctx);
+  else if (scopeOf(integration) !== "user") fail(400, "这个集成用全空间共用的凭据，不能设置个人凭据");
+  const env = parseInput(value);
+  await transaction(async () => {
+    const old = await readScope(ctx, integration, scope);
+    const next: CredentialEnvelope = { ...env };
+    if (!env.oauth && old?.oauth) next.oauth = old.oauth;
+    if (!env.oauth && old?.needsReauth) next.needsReauth = true;
+    await writeScope(ctx, integration.id, scope, next);
+  });
+  invalidateWorkspaceSecrets(ctx.workspaceId);
+  return connectionOf(ctx, integration);
+}
+
+/** 清除凭据：全空间要所有者；每个人只清自己的 */
+export async function clearCredential(ctx: Context, id: string, scope: CredentialScope): Promise<Connection> {
+  const integration = (await resource(ctx, id, "integration")) as Resource<IntegrationConfig>;
+  if (scope === "workspace") requireOwner(ctx);
+  await writeScope(ctx, integration.id, scope, null);
+  invalidateWorkspaceSecrets(ctx.workspaceId);
+  return connectionOf(ctx, integration);
+}
+
+/**
+ * 存 OAuth token（授权完成、刷新成功）：合进对应范围的信封（全空间的 clientSecret 保留），清掉「需要重新授权」。
+ * expectRefreshToken：刷新时传入用掉的 refresh token——库里的已经不是它（凭据被清除、换了主机、别处已经刷新过）就不写，
+ * 免得把凭据写回一个已经清空的集成。调用方负责权限（授权流程按发起人与范围检查；刷新是调用者自己的凭据）。
+ */
+export async function saveOAuthTokens(
+  ctx: Context,
+  integration: Resource<IntegrationConfig>,
+  scope: CredentialScope,
+  tokens: OAuthTokens,
+  o: { expectRefreshToken?: string } = {},
+): Promise<boolean> {
+  const saved = await transaction(async () => {
+    const old = await readScope(ctx, integration, scope);
+    if (o.expectRefreshToken !== undefined && old?.oauth?.refreshToken !== o.expectRefreshToken) return false;
+    const { needsReauth: _done, ...rest } = old ?? {};
+    await writeScope(ctx, integration.id, scope, { ...rest, oauth: tokens });
+    return true;
+  });
+  if (saved) invalidateWorkspaceSecrets(ctx.workspaceId);
+  return saved;
+}
+
+/** 刷新失败：丢掉已经用不了的 token，标记需要重新授权（clientSecret 之类的其余字段保留）；同样只在 refresh token 没被换掉时写 */
+export async function markNeedsReauth(ctx: Context, integration: Resource<IntegrationConfig>, expectRefreshToken: string | undefined): Promise<void> {
+  const scope = scopeOf(integration);
+  await transaction(async () => {
+    const old = await readScope(ctx, integration, scope);
+    if (!old || old.oauth?.refreshToken !== expectRefreshToken) return;
+    const { oauth: _gone, ...rest } = old;
+    await writeScope(ctx, integration.id, scope, { ...rest, needsReauth: true });
+  });
+}

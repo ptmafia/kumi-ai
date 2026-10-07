@@ -376,5 +376,8 @@ const dict: Record<string, string> = {
   "发给 {email} 的邀请链接会立刻失效；之后要邀请需要重新生成并再发一次。": "The invite link sent to {email} stops working immediately. To invite them later, generate a new link and send it again.",
   "撤销失败：": "Failed to revoke: ",
   "发布别人应用的新版本": "Published a new version of someone else’s app",
+  "试调用系统集成": "Test-called an integration",
+  "设置系统集成凭据": "Set integration credentials",
+  "清除系统集成凭据": "Cleared integration credentials",
 };
 export default dict;

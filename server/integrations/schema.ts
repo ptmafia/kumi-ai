@@ -68,6 +68,8 @@ export const credentialEnvelopeSchema = z
         scope: z.string().max(4000).optional(),
       })
       .optional(),
+    /** 刷新失败、需要重新授权（服务端写入；接口传进来的会被丢掉） */
+    needsReauth: z.boolean().optional(),
   })
   .strict();
 
@@ -117,7 +119,7 @@ export function assertNoSecretsInDefinition(cfg: IntegrationConfig): void {
 }
 
 /** https；运维显式放行的本地主机（ALLOW_PRIVATE_INTEGRATIONS）可以是 http——本地联调与测试用 */
-function secureUrl(value: string): URL | null {
+export function secureUrl(value: string): URL | null {
   let u: URL;
   try {
     u = new URL(value);

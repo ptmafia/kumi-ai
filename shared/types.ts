@@ -84,6 +84,8 @@ export type CredentialEnvelope = {
   password?: string;
   clientSecret?: string;
   oauth?: { accessToken: string; refreshToken?: string; expiresAt?: number; scope?: string };
+  /** OAuth 刷新失败、需要重新授权（服务端写入） */
+  needsReauth?: boolean;
 };
 export type PromptTemplateConfig = { name: string; description?: string; content: string };
 export type EvalMetricKey = "answer_relevancy" | "task_completion" | "correctness" | "faithfulness" | "hallucination" | "tool_correctness" | "custom";

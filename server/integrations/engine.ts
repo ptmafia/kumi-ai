@@ -1,0 +1,281 @@
+// 系统集成的调用引擎（docs/superpowers/specs/2026-10-07-integrations-design.md §3）：Agent 工具、应用能力、试调用都经过这里。
+// - 构造请求：路径里的 {参数} 用输入替换（encodeURIComponent，. / .. 拒绝），其余输入 GET / DELETE 进查询串、其他方法进 JSON 请求体；
+//   拼出来的地址必须仍在 baseUrl 之下（同来源、同路径前缀），动作路径在调用前再查一遍（定义校验之外的第二道防线）。
+// - 认证：api_key（请求头 / 查询参数）、bearer、basic、oauth2（过期前 60 秒刷新；401 时刷新一次再试；刷新失败标记需要重新授权）。
+//   credentialScope=user 只用调用者自己的凭据，没有就 409（code integration_not_connected），绝不回落全空间。
+// - 出站一律 safeFetch（私网保护、DNS 固定、不跟随重定向）；30 秒超时与外部 signal 合并；响应最多读 256 KB（超出 truncated）。
+// - 非 2xx：ok:false + 状态 + 截断后的平台错误，经工作空间脱敏器处理（平台可能把收到的凭据回显在错误里）。
+import type { Resource } from "../../shared/types";
+import { ApiError, fail, type Context } from "../store";
+import { safeFetch, safeHeaders } from "../network";
+import { workspaceRedactor } from "../redact";
+import { safeActionPath, secureUrl, type CredentialEnvelope, type IntegrationAction, type IntegrationConfig } from "./schema";
+import { clientSecretOf, getCredential, markNeedsReauth, saveOAuthTokens } from "./credentials";
+
+export type IntegrationCallResult = { status: number; ok: boolean; data: unknown; truncated: boolean };
+
+/** 响应体最多读这么多字节 */
+export const MAX_RESPONSE_BYTES = 256 * 1024;
+/** 平台错误最多保留这么多字符（脱敏后返回） */
+const MAX_ERROR_CHARS = 4000;
+/** access token 剩余有效期少于这么久就先刷新 */
+const REFRESH_SKEW_MS = 60_000;
+/** 一次调用（含读响应）的时限：默认 30 秒，INTEGRATION_TIMEOUT_MS 可调（测试用短的） */
+function timeoutMs(): number {
+  const v = Number(process.env.INTEGRATION_TIMEOUT_MS);
+  return Number.isFinite(v) && v > 0 ? v : 30_000;
+}
+
+const PLACEHOLDER = /\{([A-Za-z_][A-Za-z0-9_]*)\}/g;
+
+function notConnected(integration: Resource<IntegrationConfig>, reauth = false): never {
+  if (reauth) fail(409, "「{name}」的授权已失效，请重新连接", { name: integration.name }, { code: "integration_not_connected" });
+  fail(409, "需要先连接「{name}」", { name: integration.name }, { code: "integration_not_connected" });
+}
+
+const queryValue = (v: unknown) => (typeof v === "string" ? v : typeof v === "number" || typeof v === "boolean" ? String(v) : JSON.stringify(v));
+
+/** 按动作与输入拼出地址、方法与请求体（不含认证） */
+function buildRequest(cfg: IntegrationConfig, action: IntegrationAction, input: Record<string, unknown>) {
+  if (!safeActionPath(action.path)) fail(400, "动作「{name}」的路径不安全，已拒绝调用", { name: action.name });
+  const base = secureUrl(cfg.baseUrl);
+  if (!base || base.search || base.hash) fail(400, "基础地址必须是 https 地址，不能带用户名、密码、查询参数或 #");
+  const rest: Record<string, unknown> = { ...input };
+  const path = action.path.replace(PLACEHOLDER, (_m, param: string) => {
+    const v = rest[param];
+    delete rest[param];
+    if (v === undefined || v === null || v === "") fail(400, "缺少路径参数「{param}」", { param });
+    const s = queryValue(v);
+    if (s === "." || s === "..") fail(400, "路径参数「{param}」的值不合法", { param });
+    return encodeURIComponent(s);
+  });
+  const prefix = base!.pathname.replace(/\/+$/, "");
+  const url = new URL(base!.origin + prefix + path);
+  // 拼完之后仍在 baseUrl 之下：同来源、同路径前缀（防止借集成访问别的地址）
+  if (url.origin !== base!.origin || !url.pathname.startsWith(prefix + "/")) fail(400, "动作「{name}」的路径不安全，已拒绝调用", { name: action.name });
+  let body: string | undefined;
+  if (action.method === "GET" || action.method === "DELETE") {
+    for (const [k, v] of Object.entries(rest)) {
+      if (v === undefined || v === null) continue;
+      if (Array.isArray(v)) for (const x of v) url.searchParams.append(k, queryValue(x));
+      else url.searchParams.append(k, queryValue(v));
+    }
+  } else body = JSON.stringify(rest);
+  return { url, body };
+}
+
+/** 设一个请求头（先去掉大小写不同的同名头） */
+function setHeader(headers: Record<string, string>, name: string, value: string) {
+  for (const k of Object.keys(headers)) if (k.toLowerCase() === name.toLowerCase()) delete headers[k];
+  headers[name] = value;
+}
+
+/** 把凭据放进请求（认证方式要的字段没有 → 409） */
+function applyAuth(integration: Resource<IntegrationConfig>, env: CredentialEnvelope | null, url: URL, headers: Record<string, string>): string | undefined {
+  const auth = integration.data.auth;
+  switch (auth.type) {
+    case "none":
+      return;
+    case "api_key":
+      if (!env?.apiKey) notConnected(integration);
+      if (auth.in === "query") url.searchParams.set(auth.name!, env!.apiKey!);
+      else setHeader(headers, auth.name!, env!.apiKey!);
+      return;
+    case "bearer":
+      if (!env?.token) notConnected(integration);
+      setHeader(headers, "Authorization", `Bearer ${env!.token}`);
+      return;
+    case "basic":
+      if (!env?.username) notConnected(integration);
+      setHeader(headers, "Authorization", `Basic ${Buffer.from(`${env!.username}:${env!.password ?? ""}`).toString("base64")}`);
+      return;
+    case "oauth2":
+      if (!env?.oauth?.accessToken || env.needsReauth) notConnected(integration, !!env?.needsReauth);
+      setHeader(headers, "Authorization", `Bearer ${env!.oauth!.accessToken}`);
+      return env!.oauth!.accessToken;
+    default:
+      fail(400, "不支持的认证方式");
+  }
+}
+
+/** 读响应体，最多 max 字节：超出的部分丢掉并标出 truncated（不像 readLimited 那样报错） */
+async function readCapped(response: Response, max: number): Promise<{ text: string; truncated: boolean }> {
+  if (!response.body) return { text: "", truncated: false };
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  let truncated = false;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (size + value.length > max) {
+        chunks.push(value.subarray(0, max - size));
+        size = max;
+        truncated = true;
+        await reader.cancel().catch(() => {});
+        break;
+      }
+      chunks.push(value);
+      size += value.length;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  // stream:true 让截在多字节字符中间的残片不变成替换字符（结果不会超过 max 字节）
+  return { text: new TextDecoder().decode(Buffer.concat(chunks), { stream: truncated }), truncated };
+}
+
+const expiringSoon = (o: CredentialEnvelope["oauth"]) => !!o?.expiresAt && o.expiresAt - Date.now() < REFRESH_SKEW_MS;
+
+/** 进行中的刷新：同一进程里同一个集成 + 同一份凭据（全空间 / 某个人）只刷一次，其余调用等它的结果 */
+const refreshing = new Map<string, Promise<string>>();
+
+/**
+ * 拿一个新的 access token。used：调用方手上那个（已过期或被平台拒绝的）token——库里的已经换成别的、又没快过期，
+ * 说明别处刚刷新过，直接用新的。返回新的 access token；刷新失败标记需要重新授权并 409。
+ */
+function refreshAccessToken(ctx: Context, integration: Resource<IntegrationConfig>, used: string): Promise<string> {
+  const who = integration.data.credentialScope === "user" ? ctx.userId : "*";
+  const key = `${ctx.workspaceId}:${integration.id}:${who}`;
+  let p = refreshing.get(key);
+  if (!p) {
+    p = doRefresh(ctx, integration, used).finally(() => refreshing.delete(key));
+    refreshing.set(key, p);
+  }
+  return p;
+}
+
+async function doRefresh(ctx: Context, integration: Resource<IntegrationConfig>, used: string): Promise<string> {
+  const env = await getCredential(ctx, integration);
+  if (!env?.oauth?.accessToken || env.needsReauth) notConnected(integration, !!env?.needsReauth);
+  const current = env!.oauth!;
+  if (current.accessToken !== used && !expiringSoon(current)) return current.accessToken;
+  const refreshToken = current.refreshToken;
+  if (!refreshToken) {
+    await markNeedsReauth(ctx, integration, undefined);
+    notConnected(integration, true);
+  }
+  const o = integration.data.auth.oauth!;
+  const clientSecret = await clientSecretOf(ctx, integration);
+  const form = new URLSearchParams({ grant_type: "refresh_token", refresh_token: refreshToken! });
+  const headers: Record<string, string> = { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" };
+  if (o.tokenAuth === "basic" && clientSecret)
+    headers.Authorization = `Basic ${Buffer.from(`${encodeURIComponent(o.clientId)}:${encodeURIComponent(clientSecret)}`).toString("base64")}`;
+  else {
+    form.set("client_id", o.clientId);
+    if (clientSecret) form.set("client_secret", clientSecret);
+  }
+  let res: Response;
+  let text = "";
+  try {
+    const ms = timeoutMs();
+    res = await safeFetch(o.tokenUrl, { method: "POST", headers, body: form, timeoutMs: ms, signal: AbortSignal.timeout(ms) });
+    text = (await readCapped(res, 64 * 1024)).text;
+  } catch (e) {
+    // 地址被私网保护拦下之类的明确错误照常给出；网络错误、超时不带细节（可能含请求内容），也不标记需要重新授权
+    if (e instanceof ApiError && e.status < 500) throw e;
+    fail(502, "刷新「{name}」的授权失败，请稍后重试", { name: integration.name });
+  }
+  // 平台临时出错：不算授权失效
+  if (res!.status >= 500 || res!.status === 429) fail(502, "刷新「{name}」的授权失败，请稍后重试", { name: integration.name });
+  let j: any = null;
+  try {
+    j = JSON.parse(text);
+  } catch {
+    j = null;
+  }
+  if (!res!.ok || typeof j?.access_token !== "string" || !j.access_token) {
+    // token 端点的错误正文不返回、不记录：里面可能回显 client secret / refresh token
+    await markNeedsReauth(ctx, integration, refreshToken);
+    notConnected(integration, true);
+  }
+  const expiresIn = Number(j.expires_in);
+  const tokens = {
+    accessToken: j.access_token as string,
+    refreshToken: typeof j.refresh_token === "string" && j.refresh_token ? j.refresh_token : refreshToken,
+    ...(Number.isFinite(expiresIn) && expiresIn > 0 ? { expiresAt: Date.now() + expiresIn * 1000 } : {}),
+    ...(typeof j.scope === "string" ? { scope: j.scope } : current.scope ? { scope: current.scope } : {}),
+  };
+  const saved = await saveOAuthTokens(ctx, integration, integration.data.credentialScope === "user" ? "user" : "workspace", tokens, { expectRefreshToken: refreshToken });
+  // 刷新期间凭据被清除（换了主机、被断开）：这次拿到的 token 也不用
+  if (!saved) notConnected(integration);
+  return tokens.accessToken;
+}
+
+/**
+ * 调用集成的一个动作。input 是模型 / 应用 / 试调用给的参数（已经是对象）；o.signal 是外部的取消信号（运行被停止）。
+ * 返回平台的状态与响应（JSON 能解析就解析）；没连接 409，地址 / 参数不合法 400，超时 504，连不上 502。
+ */
+export async function callIntegration(
+  ctx: Context,
+  integration: Resource<IntegrationConfig>,
+  actionName: string,
+  input: Record<string, unknown>,
+  o: { signal?: AbortSignal } = {},
+): Promise<IntegrationCallResult> {
+  const cfg = integration.data;
+  const action = cfg.actions?.find((a) => a.name === actionName);
+  if (!action) fail(404, "集成「{name}」没有动作「{action}」", { name: integration.name, action: actionName });
+  const { url, body } = buildRequest(cfg, action!, input && typeof input === "object" ? input : {});
+  const fixed = safeHeaders(cfg.headers ?? {});
+  if (!Object.keys(fixed).some((k) => k.toLowerCase() === "accept")) fixed.Accept = "application/json";
+  if (body !== undefined) setHeader(fixed, "Content-Type", "application/json");
+
+  let env = cfg.auth.type === "none" ? null : await getCredential(ctx, integration);
+  if (cfg.auth.type !== "none" && !env) notConnected(integration);
+  if (cfg.auth.type === "oauth2" && env?.oauth?.accessToken && !env.needsReauth && expiringSoon(env.oauth)) {
+    const token = await refreshAccessToken(ctx, integration, env.oauth.accessToken);
+    env = { ...env, oauth: { ...env.oauth, accessToken: token, expiresAt: undefined } };
+  }
+
+  const ms = timeoutMs();
+  const deadline = AbortSignal.timeout(ms);
+  const signal = o.signal ? AbortSignal.any([o.signal, deadline]) : deadline;
+  const failed = (e: unknown): never => {
+    if (e instanceof ApiError) throw e;
+    if (o.signal?.aborted) throw o.signal.reason ?? e;
+    if (deadline.aborted || (e as { name?: string })?.name === "TimeoutError")
+      fail(504, "调用「{name}」超时（{seconds} 秒）", { name: integration.name, seconds: Math.round(ms / 1000) });
+    fail(502, "无法连接「{name}」，请检查基础地址或稍后重试", { name: integration.name });
+  };
+  const send = async (credentials: CredentialEnvelope | null) => {
+    const u = new URL(url);
+    const headers = { ...fixed };
+    const token = applyAuth(integration, credentials, u, headers);
+    try {
+      return { res: await safeFetch(u, { method: action!.method, headers, body, signal, timeoutMs: ms }), token };
+    } catch (e) {
+      return failed(e);
+    }
+  };
+
+  let { res, token } = await send(env);
+  // OAuth：token 没过期但被平台拒绝（被撤销、提前失效）→ 刷新一次再试
+  if (res.status === 401 && cfg.auth.type === "oauth2" && token) {
+    await res.body?.cancel().catch(() => {});
+    const fresh = await refreshAccessToken(ctx, integration, token);
+    ({ res } = await send({ ...env, oauth: { ...env!.oauth!, accessToken: fresh } }));
+  }
+
+  let read: { text: string; truncated: boolean };
+  try {
+    read = await readCapped(res, MAX_RESPONSE_BYTES);
+  } catch (e) {
+    return failed(e);
+  }
+  const parse = (text: string): unknown => {
+    if (!text) return null;
+    try {
+      return JSON.parse(text);
+    } catch {
+      return text;
+    }
+  };
+  if (res.ok) return { status: res.status, ok: true, data: read.truncated ? read.text : parse(read.text), truncated: read.truncated };
+  // 平台错误：截断后脱敏（平台可能把收到的凭据回显在错误里）
+  const cut = read.text.length > MAX_ERROR_CHARS;
+  const raw = cut ? read.text.slice(0, MAX_ERROR_CHARS) : read.text;
+  const redact = await workspaceRedactor(ctx.workspaceId);
+  return { status: res.status, ok: false, data: redact(cut || read.truncated ? raw : parse(raw)), truncated: cut || read.truncated };
+}

@@ -387,5 +387,17 @@ const dict: Record<string, string> = {
   "动作「{name}」的参数 JSON Schema 根类型必须是 object": "The parameter JSON Schema of action “{name}” must have object as its root type",
   "动作「{name}」的路径参数「{param}」要在参数里声明": "Declare the path parameter “{param}” of action “{name}” in its parameters",
   "已有标识为「{slug}」的系统集成，请换一个标识": "An integration with the ID “{slug}” already exists. Use a different ID.",
+  "集成「{name}」没有动作「{action}」": "The integration “{name}” has no action “{action}”",
+  "「{name}」的授权已失效，请重新连接": "The authorization for “{name}” has expired. Reconnect it.",
+  "需要先连接「{name}」": "Connect “{name}” first",
+  "动作「{name}」的路径不安全，已拒绝调用": "The path of action “{name}” is unsafe, so the call was refused",
+  "缺少路径参数「{param}」": "Missing path parameter “{param}”",
+  "路径参数「{param}」的值不合法": "Invalid value for path parameter “{param}”",
+  "不支持的认证方式": "Unsupported authentication type",
+  "刷新「{name}」的授权失败，请稍后重试": "Couldn't refresh the authorization for “{name}”. Try again later.",
+  "调用「{name}」超时（{seconds} 秒）": "The call to “{name}” timed out ({seconds} seconds)",
+  "无法连接「{name}」，请检查基础地址或稍后重试": "Couldn't connect to “{name}”. Check the base URL or try again later.",
+  "这个动作需要确认：请带上 confirm: true 再试": "This action needs confirmation: retry with confirm: true",
+  "这个集成用全空间共用的凭据，不能设置个人凭据": "This integration uses shared workspace credentials, so personal credentials can't be set",
 };
 export default dict;

@@ -231,10 +231,26 @@ function pushOAuthSecrets(raw: string, out: string[]) {
     if (typeof v === "string") out.push(v);
 }
 
+/** 系统集成的凭据信封（JSON）：里面的每个字符串都算密钥（apiKey、token、用户名密码、clientSecret、OAuth 令牌） */
+function pushEnvelopeStrings(raw: string, out: string[]) {
+  let parsed: any;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    out.push(raw);
+    return;
+  }
+  const walk = (v: any, depth = 0) => {
+    if (typeof v === "string") out.push(v);
+    else if (v && typeof v === "object" && depth < 4) for (const x of Object.values(v)) walk(x, depth + 1);
+  };
+  walk(parsed);
+}
+
 /**
  * 一个工作区里应用自己知道的全部密钥明文：资源密钥（provider API Key、HTTP 工具
  * bearer、MCP bearer；OAuth 连接存的是 JSON，取 access/refresh token 与 client
- * secret）、工作区沙箱密钥、工具与 MCP 资源 data.headers 里名字像凭据的 header 值。
+ * secret；系统集成的全空间与每个人凭据信封里的每个字符串）、工作区沙箱密钥、工具与 MCP 资源 data.headers 里名字像凭据的 header 值。
  * 异步数据库访问——不要在 tx() 体内调用。
  */
 export async function collectWorkspaceSecrets(workspaceId: string): Promise<string[]> {
@@ -242,8 +258,8 @@ export async function collectWorkspaceSecrets(workspaceId: string): Promise<stri
   // 的失效函数；顶层导入会形成循环，也会让纯函数单元测试碰到数据目录。
   const { decrypt } = await import("./store.ts");
   const out: string[] = [];
-  // 资产里的配置与密钥（server/assets/secrets.ts：模型连接、工具、MCP）
-  const { configRowsOf } = await import("./assets/secrets.ts");
+  // 资产里的配置与密钥（server/assets/secrets.ts：模型连接、工具、MCP、系统集成）
+  const { configRowsOf, integrationCredentialSecrets } = await import("./assets/secrets.ts");
   const rows = await configRowsOf(workspaceId);
   const ws = await repo(Workspaces).findOne({
     where: { id: workspaceId },
@@ -260,7 +276,8 @@ export async function collectWorkspaceSecrets(workspaceId: string): Promise<stri
   for (const r of rows) {
     const raw = decrypted(r.secret);
     if (raw) {
-      if (raw.startsWith("{")) pushOAuthSecrets(raw, out);
+      if (r.kind === "integration") pushEnvelopeStrings(raw, out);
+      else if (raw.startsWith("{")) pushOAuthSecrets(raw, out);
       else out.push(raw);
     }
     if (r.kind === "tool" || r.kind === "mcp") {
@@ -275,6 +292,11 @@ export async function collectWorkspaceSecrets(workspaceId: string): Promise<stri
         // 没有可取的 header
       }
     }
+  }
+  // 系统集成每个人的凭据（integration_credentials）：同样是信封
+  for (const enc of await integrationCredentialSecrets(workspaceId)) {
+    const raw = decrypted(enc);
+    if (raw) pushEnvelopeStrings(raw, out);
   }
   // 平台内置 Cloudflare 的凭据（server/studio/cloudflare-platform.ts）：所有工作空间共用，同样只该出现在服务端
   for (const k of ["CF_API_TOKEN", "CF_SANDBOX_TOKEN"]) {

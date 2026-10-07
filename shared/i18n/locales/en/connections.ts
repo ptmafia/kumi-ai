@@ -280,5 +280,6 @@ const dict: Record<string, string> = {
   "noun::记忆": "memory",
   "digest::摘要": "Digest",
   "删除后无法恢复，也不会再注入新的运行。已经存在的历史会话不会被重写。": "This can’t be undone, and it won’t be injected into new runs. Existing conversations are not rewritten.",
+  "系统集成": "Integrations",
 };
 export default dict;

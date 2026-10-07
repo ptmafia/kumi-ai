@@ -53,6 +53,16 @@ async function lookupWithTimeout(hostname: string) {
     clearTimeout(timer);
   }
 }
+/** 运维在 .env 里显式放行的本地 / 私网主机（ALLOW_PRIVATE_INTEGRATIONS + PRIVATE_INTEGRATION_HOSTS） */
+export function privateHostAllowed(hostname: string): boolean {
+  return (
+    process.env.ALLOW_PRIVATE_INTEGRATIONS === "true" &&
+    (process.env.PRIVATE_INTEGRATION_HOSTS || "localhost,127.0.0.1")
+      .split(",")
+      .map((x) => x.trim())
+      .includes(hostname.replace(/^\[|\]$/g, ""))
+  );
+}
 export async function validateUrl(value: string) {
   let u: URL;
   try {
@@ -63,12 +73,7 @@ export async function validateUrl(value: string) {
   if (!["http:", "https:"].includes(u!.protocol) || u!.username || u!.password)
     fail(400, "只支持不含用户名和密码的 HTTP(S) URL");
   const hostname = u!.hostname.replace(/^\[|\]$/g, "");
-  const allow =
-    process.env.ALLOW_PRIVATE_INTEGRATIONS === "true" &&
-    (process.env.PRIVATE_INTEGRATION_HOSTS || "localhost,127.0.0.1")
-      .split(",")
-      .map((x) => x.trim())
-      .includes(hostname);
+  const allow = privateHostAllowed(hostname);
   const addresses = isIP(hostname)
     ? [{ address: hostname, family: isIP(hostname) }]
     : await lookupWithTimeout(hostname);

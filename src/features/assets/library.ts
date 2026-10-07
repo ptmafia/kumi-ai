@@ -29,13 +29,13 @@ export type LibraryItem = {
 export type Exposure = "public" | "members" | "link" | "folder" | "private";
 
 export type LibraryScope = "all" | "mine" | "shared" | "trash";
-export type LibraryKindFilter = "all" | "page" | "file" | "app" | "message" | "table" | "conversation" | "agent" | "skill" | "tool" | "mcp" | "memory" | "template" | "evalset";
+export type LibraryKindFilter = "all" | "page" | "file" | "app" | "message" | "table" | "conversation" | "agent" | "skill" | "tool" | "mcp" | "integration" | "memory" | "template" | "evalset";
 
 /**
- * 资产库里出现的类型（spec 2026-10-07-asset-governance-design.md §9.2）：工具、外部服务（MCP）、记忆也列出来，能按类型筛选，
+ * 资产库里出现的类型（spec 2026-10-07-asset-governance-design.md §9.2）：工具、外部服务（MCP）、系统集成、记忆也列出来，能按类型筛选，
  * 点开去「连接与能力」对应的页签；它们不能放进目录。模型连接只在设置里管，不进资产库。
  */
-export const LIBRARY_KINDS: AssetKind[] = ["folder", "page", "file", "app", "message", "table", "conversation", "agent", "skill", "tool", "mcp", "memory", "template", "evalset"];
+export const LIBRARY_KINDS: AssetKind[] = ["folder", "page", "file", "app", "message", "table", "conversation", "agent", "skill", "tool", "mcp", "integration", "memory", "template", "evalset"];
 
 export const KIND_LABEL: Record<AssetKind, string> = {
   folder: t("目录"),
@@ -49,6 +49,7 @@ export const KIND_LABEL: Record<AssetKind, string> = {
   skill: t("kind::技能"),
   tool: t("kind::工具"),
   mcp: "MCP",
+  integration: t("kind::系统集成"),
   provider: t("模型连接"),
   memory: t("kind::记忆"),
   template: t("应用模板"),
@@ -64,7 +65,7 @@ export const SCOPE_OPTIONS: { value: LibraryScope; label: string }[] = [
 
 export const KIND_OPTIONS: { value: LibraryKindFilter; label: string }[] = [
   { value: "all", label: t("所有类型") },
-  ...(["page", "file", "app", "template", "evalset", "message", "table", "conversation", "agent", "skill", "tool", "mcp", "memory"] as const).map((k) => ({ value: k, label: KIND_LABEL[k] })),
+  ...(["page", "file", "app", "template", "evalset", "message", "table", "conversation", "agent", "skill", "tool", "mcp", "integration", "memory"] as const).map((k) => ({ value: k, label: KIND_LABEL[k] })),
 ];
 
 export const VISIBILITY_SHORT: Record<AssetVisibility, string> = { private: t("私有"), view: t("成员可查看"), edit: t("成员可编辑") };
@@ -103,7 +104,7 @@ export const SCOPE_TITLE: Record<LibraryScope, string> = { all: t("资产库"), 
 export const trashWithoutConfirm = (item: { kind: AssetKind; deletedAt?: number | null }) => TRASHABLE.includes(item.kind) && !item.deletedAt && item.kind !== "folder";
 
 /** 可以放进目录的类型（与服务端 FOLDERABLE 一致，docs/superpowers/specs/2026-10-07-folder-permissions-design.md §2） */
-export const FOLDERABLE: AssetKind[] = ["folder", "page", "file", "message", "conversation", "app", "template", "evalset", "agent", "skill", "tool", "mcp"];
+export const FOLDERABLE: AssetKind[] = ["folder", "page", "file", "message", "conversation", "app", "template", "evalset", "agent", "skill", "tool", "mcp", "integration"];
 
 export const TRASHABLE: AssetKind[] = ["folder", "page", "file", "message", "conversation"];
 

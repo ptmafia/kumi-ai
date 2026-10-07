@@ -94,7 +94,7 @@ test("filterConnections：按名称、描述、URL 搜索，不分大小写；ta
   assert.deepEqual(filterConnections(list, "93.184").map((r) => r.id), ["tool_1", "tool_2"]);
   assert.deepEqual(filterConnections(list, "计算").map((r) => r.id), ["tool_2"]);
   assert.deepEqual(filterConnections(list, "  ").length, 2);
-  assert.deepEqual(tabCounts([...list, { kind: "mcp" } as any, { kind: "skill" } as any]), { tools: 2, mcp: 1, skills: 1, memory: 0 });
+  assert.deepEqual(tabCounts([...list, { kind: "mcp" } as any, { kind: "skill" } as any, { kind: "integration" } as any]), { tools: 2, mcp: 1, skills: 1, memory: 0, integrations: 1 });
 });
 
 test("changedFieldLabels：只列有变化的字段名；没有变化时为空", () => {

@@ -111,6 +111,7 @@ import { handoverSummary, removeMember } from "./assets/ownership";
 import { unreadCount } from "./assets/notifications";
 import { openPublicLink, openWorkspaceLink } from "./assets/links";
 import { assertUnreferenced, handleAssetsApi } from "./assets/api";
+import { parseCredentialEnvelope } from "./integrations/schema";
 import { handleEvalsApi } from "./evals/routes";
 import { registerGauge } from "./metrics";
 import { acceptInvite, createInvite, inviteInfo, listInvites, reissueInvite, revokeInvite } from "./invites";
@@ -723,6 +724,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
               "memory",
               "provider",
               "artifact",
+              "integration",
             ]),
             name: z.string().trim().min(1).max(80),
             data: z.any(),
@@ -731,6 +733,11 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           await json(req, 150000),
         );
         if (["mcp", "tool", "provider"].includes(b.kind)) requireOwner(ctx);
+        // 系统集成：编辑者以上就能建、能改（出站地址受校验、定义里不能有密钥）；全空间凭据只有工作空间所有者能设
+        if (b.kind === "integration" && b.secret !== undefined) {
+          requireOwner(ctx);
+          if (b.secret) parseCredentialEnvelope(b.secret);
+        }
         const old =
           method === "PUT" ? (await resource(ctx, parts[1], b.kind as Kind)) : null;
         if (old) requireAppAuthor(ctx, old);

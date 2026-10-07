@@ -2,7 +2,7 @@
 // 不导入 store.ts（redact.ts 在它的导入链上），只碰数据库。
 import { In, IsNull, Not, type EntitySchema } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { AssetAgents, AssetMcps, AssetMemories, AssetProviders, Assets, AssetSkills, AssetTools, type ConfigDetailRow } from "../db/entities.ts";
+import { AssetAgents, AssetIntegrations, AssetMcps, AssetMemories, AssetProviders, Assets, AssetSkills, AssetTools, IntegrationCredentials, type ConfigDetailRow } from "../db/entities.ts";
 
 const CONFIG_TABLES: Record<string, () => EntitySchema<ConfigDetailRow>> = {
   agent: () => AssetAgents,
@@ -11,10 +11,11 @@ const CONFIG_TABLES: Record<string, () => EntitySchema<ConfigDetailRow>> = {
   mcp: () => AssetMcps,
   provider: () => AssetProviders,
   memory: () => AssetMemories,
+  integration: () => AssetIntegrations,
 };
 
 /** 一个工作区里所有配置类资产的 config 与密钥（脱敏用） */
-export async function configRowsOf(workspaceId: string, kinds = ["tool", "mcp", "provider"]): Promise<{ id: string; kind: string; config: any; secret: string | null }[]> {
+export async function configRowsOf(workspaceId: string, kinds = ["tool", "mcp", "provider", "integration"]): Promise<{ id: string; kind: string; config: any; secret: string | null }[]> {
   const assets = await repo(Assets).find({ where: { workspaceId, kind: In(kinds) }, select: { id: true, kind: true, locatorId: true } });
   const out: { id: string; kind: string; config: any; secret: string | null }[] = [];
   for (const kind of kinds) {
@@ -35,6 +36,12 @@ export async function configRowsOf(workspaceId: string, kinds = ["tool", "mcp", 
     }
   }
   return out;
+}
+
+/** 一个工作区里每个人的系统集成凭据（加密后的信封原文，脱敏时由调用方解密）；只看本空间的行 */
+export async function integrationCredentialSecrets(workspaceId: string): Promise<string[]> {
+  const rows = await repo(IntegrationCredentials).find({ where: { workspaceId }, select: { integrationId: true, userId: true, secret: true } });
+  return rows.map((r) => r.secret).filter(Boolean);
 }
 
 /** MCP 资产的明细行 id（OAuth 凭证读写用） */

@@ -53,6 +53,6 @@ test("LIMITS 的字数与条数上限与 agentSchema 一致：到上限能过，
 
 test("LIMITS.name 与 /resources 路由里名称的上限一致（server/api.ts 的内联 schema，静态核对）", () => {
   const api = readFileSync(new URL("../server/api.ts", import.meta.url), "utf8");
-  const route = api.slice(api.indexOf('"artifact",\n            ]),'), api.indexOf("secret: z.string().max(12000)"));
+  const route = api.slice(api.indexOf('"integration",\n            ]),'), api.indexOf("secret: z.string().max(12000)"));
   assert.match(route, new RegExp(`name: z\\.string\\(\\)\\.trim\\(\\)\\.min\\(1\\)\\.max\\(${LIMITS.name}\\)`));
 });

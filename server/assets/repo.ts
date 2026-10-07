@@ -21,6 +21,7 @@ import {
   AssetSkills,
   AssetTables,
   AssetTools,
+  AssetIntegrations,
   AssetVersions,
   Memberships,
   Users,
@@ -76,10 +77,11 @@ function detailRepo(kind: AssetKind) {
     : t === "asset_templates" ? AssetTemplates
     : t === "asset_evalsets" ? AssetEvalsets
     : t === "asset_tables" ? AssetTables
+    : t === "asset_integrations" ? AssetIntegrations
     : null;
   return schema ? repo(schema) : null;
 }
-const hasSecretColumn = (kind: AssetKind) => kind === "agent" || kind === "skill" || kind === "tool" || kind === "mcp" || kind === "provider" || kind === "memory";
+const hasSecretColumn = (kind: AssetKind) => CONFIG_KINDS.has(kind);
 
 export function metaOf(row: AssetRow): AssetMeta {
   let summary: Record<string, unknown> = {};
@@ -587,10 +589,10 @@ function assertAppAuthor(ctx: Context, a: Pick<AssetMeta, "kind" | "ownerId">): 
 
 /**
  * 可以放进目录的类型（docs/superpowers/specs/2026-10-07-folder-permissions-design.md §2）：模型连接、记忆、应用数据表不放。
- * 其中 Agent、技能、工具、MCP、应用、模板、评估集不能进回收站（删除即彻底删除）：目录里有它们时目录不能删
+ * 其中 Agent、技能、工具、MCP、系统集成、应用、模板、评估集不能进回收站（删除即彻底删除）：目录里有它们时目录不能删
  * （见 trashAsset），不会被连带删掉、绕过各自的引用检查与清理（资产终审 I2）。
  */
-export const FOLDERABLE = new Set<AssetKind>(["folder", "page", "file", "message", "conversation", "app", "template", "evalset", "agent", "skill", "tool", "mcp"]);
+export const FOLDERABLE = new Set<AssetKind>(["folder", "page", "file", "message", "conversation", "app", "template", "evalset", "agent", "skill", "tool", "mcp", "integration"]);
 /** 能进回收站的类型（与 server/assets/api.ts 的 TRASHABLE 一致） */
 const TRASHABLE_KINDS = new Set<AssetKind>(["folder", "page", "file", "message", "conversation"]);
 

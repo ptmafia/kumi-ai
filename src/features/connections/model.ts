@@ -13,12 +13,12 @@ export type { McpAuthState } from "@/app/mcpStatus";
 export const joinList = (items: string[]) => items.join(locale() === "en" ? ", " : "、");
 
 export type ConnKind = "tool" | "mcp";
-export const TAB_LABEL: Record<ConnectionTab, string> = { tools: t("工具"), mcp: "MCP", skills: t("Skills"), memory: t("记忆") };
+export const TAB_LABEL: Record<ConnectionTab, string> = { tools: t("工具"), mcp: "MCP", skills: t("Skills"), memory: t("记忆"), integrations: t("系统集成") };
 
 /** Tab 上显示的是未过滤的总数（基线 §4）。 */
 export function tabCounts(resources: Resource[]): Record<ConnectionTab, number> {
   const n = (kind: string) => resources.filter((r) => r.kind === kind).length;
-  return { tools: n("tool"), mcp: n("mcp"), skills: n("skill"), memory: n("memory") };
+  return { tools: n("tool"), mcp: n("mcp"), skills: n("skill"), memory: n("memory"), integrations: n("integration") };
 }
 
 /** 工具页和 MCP 页的搜索（spec §10.1 新增）：名称、描述、URL，不分大小写。 */

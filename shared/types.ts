@@ -12,9 +12,10 @@ export type Kind =
   | "message"
   | "table"
   | "template"
-  | "evalset";
+  | "evalset"
+  | "integration";
 /** 资产类型（docs/superpowers/specs/2026-10-07-asset-model-design.md）：artifact 类型族细分为 page / file / app */
-export type AssetKind = "folder" | "file" | "page" | "app" | "skill" | "agent" | "tool" | "mcp" | "provider" | "memory" | "conversation" | "message" | "table" | "template" | "evalset";
+export type AssetKind = "folder" | "file" | "page" | "app" | "skill" | "agent" | "tool" | "mcp" | "provider" | "memory" | "conversation" | "message" | "table" | "template" | "evalset" | "integration";
 export type AssetPermission = "none" | "view" | "edit" | "manage";
 export type AssetVisibility = "private" | "view" | "edit";
 export type Resource<T = any> = {
@@ -40,6 +41,50 @@ export type Resource<T = any> = {
  * createdAt 是它被替换掉的时间（m2-facts §2.1）。连接抽屉的「历史」和资产详情的版本下拉都用它。
  */
 export type ResourceVersion<T = any> = { id: string; version: number; name: string; data: T; createdAt: number; createdBy: string };
+/**
+ * 系统集成的一个动作 = 一个 HTTP 接口（docs/superpowers/specs/2026-10-07-integrations-design.md §2）：
+ * path 以 / 开头、{参数} 用输入替换；其余输入 GET / DELETE 进查询串，其他方法进 JSON 请求体。
+ */
+export type IntegrationAction = {
+  name: string;
+  title: string;
+  description: string;
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  path: string;
+  /** 参数的 JSON Schema（根类型 object） */
+  input: Record<string, any>;
+  effect: "read" | "write";
+  /** 调用前要用户确认；不填时写操作需要、读操作不需要 */
+  approval?: boolean;
+};
+/** 系统集成的定义（资产的 config）：不含任何密钥，凭据另存（CredentialEnvelope） */
+export type IntegrationConfig = {
+  slug: string;
+  description: string;
+  icon?: string;
+  docsUrl?: string;
+  baseUrl: string;
+  auth: {
+    type: "none" | "api_key" | "bearer" | "basic" | "oauth2";
+    in?: "header" | "query";
+    name?: string;
+    oauth?: { authorizeUrl: string; tokenUrl: string; scopes: string[]; clientId: string; authParams?: Record<string, string>; tokenAuth: "body" | "basic" };
+  };
+  /** workspace：全空间共用一份凭据（所有者设置）；user：每个人连自己的账号 */
+  credentialScope: "workspace" | "user";
+  headers: Record<string, string>;
+  actions: IntegrationAction[];
+  status: "draft" | "ready";
+};
+/** 凭据信封（加密存储；全空间在资产的密钥列，每个人在 integration_credentials） */
+export type CredentialEnvelope = {
+  apiKey?: string;
+  token?: string;
+  username?: string;
+  password?: string;
+  clientSecret?: string;
+  oauth?: { accessToken: string; refreshToken?: string; expiresAt?: number; scope?: string };
+};
 export type PromptTemplateConfig = { name: string; description?: string; content: string };
 export type EvalMetricKey = "answer_relevancy" | "task_completion" | "correctness" | "faithfulness" | "hallucination" | "tool_correctness" | "custom";
 export type EvalMetricSpec = { id: string; key: EvalMetricKey; threshold: number; name?: string; criteria?: string };

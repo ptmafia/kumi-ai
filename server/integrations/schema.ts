@@ -1,0 +1,202 @@
+// 系统集成的定义与凭据信封（docs/superpowers/specs/2026-10-07-integrations-design.md §2）。
+// 定义（资产的 config）可以被编辑者与 AI 改、会进版本历史，所以里面绝不能有密钥；凭据另存（全空间：资产的密钥列；每个人：integration_credentials），都是加密的 JSON 信封。
+// 所有写入路径（通用 PUT、回滚、AI 的 save_integration）都经 store.ts validateResource → validateIntegration。
+import { z } from "zod";
+import { msg } from "../../shared/i18n/index.ts";
+import type { CredentialEnvelope, IntegrationAction, IntegrationConfig } from "../../shared/types.ts";
+import { fail, parse } from "../store";
+import { privateHostAllowed, safeHeaders, validateUrl } from "../network";
+
+export type { CredentialEnvelope, IntegrationAction, IntegrationConfig };
+
+export const INTEGRATION_SLUG = /^[a-z][a-z0-9-]{1,39}$/;
+export const ACTION_NAME = /^[a-z][a-z0-9_]{0,39}$/;
+export const MAX_ACTIONS = 50;
+
+export const integrationActionSchema = z.object({
+  name: z.string().regex(ACTION_NAME, msg("动作名只能用小写字母、数字和 _，以字母开头，不超过 40 个字符")),
+  title: z.string().trim().min(1).max(100),
+  description: z.string().max(2000).default(""),
+  method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]),
+  path: z.string().min(1).max(1000),
+  input: z.record(z.any()).default({ type: "object", properties: {} }),
+  effect: z.enum(["read", "write"]),
+  approval: z.boolean().optional(),
+});
+
+/** 集成定义。未知字段一律丢掉（不让密钥借别的字段名混进定义） */
+export const integrationSchema = z.object({
+  slug: z.string().regex(INTEGRATION_SLUG, msg("集成标识只能用小写字母、数字和 -，以字母开头，2–40 个字符")),
+  description: z.string().max(2000).default(""),
+  icon: z.string().max(60_000).optional(),
+  docsUrl: z.string().max(2048).optional(),
+  baseUrl: z.string().min(1).max(2048),
+  auth: z.object({
+    type: z.enum(["none", "api_key", "bearer", "basic", "oauth2"]),
+    in: z.enum(["header", "query"]).optional(),
+    name: z.string().regex(/^[A-Za-z0-9_.-]{1,100}$/).optional(),
+    oauth: z
+      .object({
+        authorizeUrl: z.string().min(1).max(2048),
+        tokenUrl: z.string().min(1).max(2048),
+        scopes: z.array(z.string().min(1).max(300)).max(100).default([]),
+        clientId: z.string().min(1).max(500),
+        authParams: z.record(z.string().max(1000)).optional(),
+        tokenAuth: z.enum(["body", "basic"]).default("body"),
+      })
+      .optional(),
+  }),
+  credentialScope: z.enum(["workspace", "user"]).default("workspace"),
+  headers: z.record(z.string().max(2000)).default({}),
+  actions: z.array(integrationActionSchema).max(MAX_ACTIONS).default([]),
+  status: z.enum(["draft", "ready"]).default("draft"),
+});
+
+/** 凭据信封：全空间存在资产的密钥列，每个人存在 integration_credentials.secret（都是加密后的 JSON） */
+export const credentialEnvelopeSchema = z
+  .object({
+    apiKey: z.string().max(8000).optional(),
+    token: z.string().max(8000).optional(),
+    username: z.string().max(1000).optional(),
+    password: z.string().max(8000).optional(),
+    clientSecret: z.string().max(8000).optional(),
+    oauth: z
+      .object({
+        accessToken: z.string().max(16_000),
+        refreshToken: z.string().max(16_000).optional(),
+        expiresAt: z.number().optional(),
+        scope: z.string().max(4000).optional(),
+      })
+      .optional(),
+  })
+  .strict();
+
+/** 解析凭据信封；错误信息里不带任何值（不能把密钥回显到响应或日志里） */
+export function parseCredentialEnvelope(raw: string): CredentialEnvelope {
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    fail(400, "凭据格式不正确：需要 JSON 对象（apiKey、token、username、password、clientSecret、oauth）");
+  }
+  const r = credentialEnvelopeSchema.safeParse(value);
+  if (!r.success) fail(400, "凭据格式不正确：需要 JSON 对象（apiKey、token、username、password、clientSecret、oauth）");
+  return r.data!;
+}
+
+/** 名字像凭据的请求头 / 参数 */
+const SECRET_NAME = /authorization|cookie|token|secret|key|password/i;
+
+/** 收集 JSON Schema 里的每个属性（含嵌套的 properties / items），给密钥检查用 */
+function eachProperty(schema: any, visit: (name: string, prop: any) => void, depth = 0) {
+  if (!schema || typeof schema !== "object" || depth > 8) return;
+  for (const [name, prop] of Object.entries<any>(schema.properties ?? {})) {
+    visit(name, prop);
+    eachProperty(prop, visit, depth + 1);
+  }
+  if (schema.items) eachProperty(schema.items, visit, depth + 1);
+}
+const hasPreset = (prop: any) =>
+  !!prop && typeof prop === "object" && [prop.default, prop.const, ...(Array.isArray(prop.enum) ? prop.enum : []), ...(Array.isArray(prop.examples) ? prop.examples : [])].some((v) => typeof v === "string" && v.trim() !== "");
+
+/**
+ * 定义里不能有密钥：名字像凭据的固定请求头（Authorization、Cookie、*token*、*secret*、*key*、*password*，api_key 认证自己的参数名除外——它的值在连接时填）、
+ * 值以 Bearer / Basic 开头的请求头、授权参数里的 secret / password、名字像凭据又带了默认值（default / const / enum / examples）的动作参数。
+ */
+export function assertNoSecretsInDefinition(cfg: IntegrationConfig): void {
+  const authName = cfg.auth.type === "api_key" && cfg.auth.in === "header" ? (cfg.auth.name ?? "").toLowerCase() : "";
+  for (const [name, value] of Object.entries(cfg.headers ?? {}))
+    if (SECRET_NAME.test(name) || name.toLowerCase() === authName || /^\s*(bearer|basic)\s/i.test(value))
+      fail(400, "集成定义里不能放密钥：请求头「{name}」请删掉，凭据在连接时填写", { name });
+  for (const name of Object.keys(cfg.auth.oauth?.authParams ?? {}))
+    if (/secret|password/i.test(name)) fail(400, "集成定义里不能放密钥：授权参数「{name}」请删掉，凭据在连接时填写", { name });
+  for (const a of cfg.actions)
+    eachProperty(a.input, (name, prop) => {
+      if (SECRET_NAME.test(name) && hasPreset(prop)) fail(400, "集成定义里不能放密钥：动作「{action}」的参数「{name}」不能带默认值或固定值", { action: a.name, name });
+    });
+}
+
+/** https；运维显式放行的本地主机（ALLOW_PRIVATE_INTEGRATIONS）可以是 http——本地联调与测试用 */
+function secureUrl(value: string): URL | null {
+  let u: URL;
+  try {
+    u = new URL(value);
+  } catch {
+    return null;
+  }
+  if (u.username || u.password) return null;
+  if (u.protocol === "https:" || (u.protocol === "http:" && privateHostAllowed(u.hostname))) return u;
+  return null;
+}
+
+/** 路径里的参数占位 {name} */
+const PLACEHOLDER = /\{([A-Za-z_][A-Za-z0-9_]*)\}/g;
+export const pathParams = (path: string) => [...path.matchAll(PLACEHOLDER)].map((m) => m[1]);
+
+/**
+ * 动作路径：以 / 开头，不能有 //、反斜杠、. / .. 段（含百分号编码后的）、查询串或 #、空白；花括号只能是 {参数名}。
+ * 这样拼到 baseUrl 后面不可能跑到别的主机或上级路径。
+ */
+export function safeActionPath(path: string): boolean {
+  if (!path.startsWith("/") || /[\s?#\\]/.test(path) || path.includes("//")) return false;
+  if (/[{}]/.test(path.replace(PLACEHOLDER, ""))) return false;
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(path.replace(PLACEHOLDER, "x"));
+  } catch {
+    return false;
+  }
+  if (decoded.includes("//") || /[\\?#]/.test(decoded)) return false;
+  return !decoded.split("/").some((seg) => seg === "." || seg === "..");
+}
+
+/** 结构之外的规则（同步）：地址、认证、请求头、动作、密钥 */
+export function assertIntegrationRules(cfg: IntegrationConfig): void {
+  const base = secureUrl(cfg.baseUrl);
+  if (!base || base.search || base.hash) fail(400, "基础地址必须是 https 地址，不能带用户名、密码、查询参数或 #");
+  if (cfg.docsUrl) {
+    let ok = false;
+    try {
+      ok = ["http:", "https:"].includes(new URL(cfg.docsUrl).protocol);
+    } catch {
+      ok = false;
+    }
+    if (!ok) fail(400, "文档地址必须是 http(s) 地址");
+  }
+  if (cfg.auth.type === "api_key" && (!cfg.auth.in || !cfg.auth.name)) fail(400, "API Key 认证要写明放在请求头还是查询参数（auth.in）和参数名（auth.name）");
+  if (cfg.auth.type === "oauth2") {
+    const o = cfg.auth.oauth;
+    if (!o) fail(400, "OAuth2 认证要填写授权地址、令牌地址与 Client ID（auth.oauth）");
+    if (!secureUrl(o!.authorizeUrl) || !secureUrl(o!.tokenUrl)) fail(400, "OAuth 的授权地址与令牌地址必须是 https 地址");
+  }
+  // 先查密钥：Cookie 之类的头给出「不能放密钥」的明确说明，而不是笼统的「不允许的字段」
+  assertNoSecretsInDefinition(cfg);
+  safeHeaders(cfg.headers);
+  const names = new Set<string>();
+  for (const a of cfg.actions) {
+    if (names.has(a.name)) fail(400, "动作名不能重复：{name}", { name: a.name });
+    names.add(a.name);
+    if (!safeActionPath(a.path)) fail(400, "动作「{name}」的路径必须以 / 开头，不能包含 //、..、查询串、协议或主机", { name: a.name });
+    if (a.input?.type !== "object") fail(400, "动作「{name}」的参数 JSON Schema 根类型必须是 object", { name: a.name });
+    const declared = a.input.properties && typeof a.input.properties === "object" ? a.input.properties : {};
+    for (const p of pathParams(a.path)) if (!(p in declared)) fail(400, "动作「{name}」的路径参数「{param}」要在参数里声明", { name: a.name, param: p });
+  }
+}
+
+/** 校验一份集成定义：结构 + 规则 + 出站地址（DNS 解析、私网保护：与调用时同一道 validateUrl） */
+export async function validateIntegration(input: unknown): Promise<IntegrationConfig> {
+  const cfg = parse(integrationSchema, input) as IntegrationConfig;
+  assertIntegrationRules(cfg);
+  await validateUrl(cfg.baseUrl);
+  if (cfg.auth.type === "oauth2") await validateUrl(cfg.auth.oauth!.tokenUrl);
+  return cfg;
+}
+
+/** baseUrl 的来源（协议 + 主机 + 端口）；解析不了当作空 */
+export function originOf(baseUrl: unknown): string {
+  try {
+    return new URL(String(baseUrl ?? "")).origin;
+  } catch {
+    return "";
+  }
+}

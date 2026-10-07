@@ -9,7 +9,7 @@ import { SkillsTab } from "./skills/SkillsTab";
 import { TAB_LABEL, tabCounts } from "./model";
 import { t } from "@/lib/i18n";
 
-/** 连接与能力 #/connections/:tab（spec §10.1）：衬线页头、四个带总数的 Tab；切换 Tab 就是切换路由。 */
+/** 连接与能力 #/connections/:tab（spec §10.1）：衬线页头、带总数的 Tab；切换 Tab 就是切换路由。系统集成页签的内容见 docs/superpowers/plans/2026-10-07-integrations.md Task 7。 */
 export function ConnectionsPage({ tab, data, refresh }: { tab: ConnectionTab; data: Bootstrap; refresh: () => Promise<void> }) {
   const counts = tabCounts(data.resources);
   return (
@@ -29,9 +29,9 @@ export function ConnectionsPage({ tab, data, refresh }: { tab: ConnectionTab; da
             <ConnectionsTab key={tab} kind={tab === "tools" ? "tool" : "mcp"} data={data} refresh={refresh} />
           ) : tab === "skills" ? (
             <SkillsTab data={data} refresh={refresh} />
-          ) : (
+          ) : tab === "memory" ? (
             <MemoryTab data={data} refresh={refresh} />
-          )}
+          ) : null}
         </TabsContent>
       </Tabs>
     </div>

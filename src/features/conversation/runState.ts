@@ -29,6 +29,10 @@ export type LiveState = {
   pendingUser: string | null;
   /** 运行中排队的插话，queue_updated 每次整体覆盖；运行结束清空 */
   queue: QueuedItem[];
+  /** 事件连接断了、正在自动重连（F1）：会话页显示一行安静的"重新连接中…"，不是错误 */
+  reconnecting: boolean;
+  /** 这一代订阅是从头回放（reset：打开页面时运行已经在跑）还是本页面刚发起的（sent）；判断一次性副作用是否新鲜用 */
+  replay: boolean;
 };
 
 export type LiveAction =
@@ -38,6 +42,7 @@ export type LiveAction =
   | { type: "sent"; runId: string; input: string }
   | { type: "sendFailed"; input: string; message: string }
   | { type: "streamLost"; message: string }
+  | { type: "streamStatus"; reconnecting: boolean }
   | { type: "dismissApproval"; actionId: string }
   | { type: "event"; event: RunEvent; epoch: number };
 
@@ -56,6 +61,8 @@ export const initialLive = (messages: ChatMessage[], runId: string | null): Live
   epoch: 0,
   pendingUser: null,
   queue: [],
+  reconnecting: false,
+  replay: !!runId,
 });
 
 const COMPACTED = "较早的对话已压缩为摘要";
@@ -79,11 +86,13 @@ export function liveReducer(s: LiveState, a: LiveAction): LiveState {
       // 上一次的错误与提示要清掉，否则发送期间它们会被 buildTurns 挪到 pending 轮里再显示一次
       return { ...s, pendingUser: a.input, error: null, errorKind: null, notices: [] };
     case "sent":
-      return { ...s, runId: a.runId, running: true, partial: "", tools: {}, approvals: [], notices: [], queue: [], error: null, errorKind: null, lastInput: a.input, cursor: 0, epoch: s.epoch + 1 };
+      return { ...s, runId: a.runId, running: true, partial: "", tools: {}, approvals: [], notices: [], queue: [], error: null, errorKind: null, lastInput: a.input, cursor: 0, epoch: s.epoch + 1, reconnecting: false, replay: false };
     case "sendFailed":
       return { ...s, running: false, error: a.message, errorKind: "send", lastInput: a.input };
     case "streamLost":
-      return { ...s, error: a.message, errorKind: "stream" };
+      return { ...s, error: a.message, errorKind: "stream", reconnecting: false };
+    case "streamStatus":
+      return s.reconnecting === a.reconnecting ? s : { ...s, reconnecting: a.reconnecting };
     case "dismissApproval":
       return { ...s, approvals: s.approvals.filter((x) => x.actionId !== a.actionId) };
     case "event":
@@ -154,7 +163,7 @@ function reduceEvent(s: LiveState, e: RunEvent): LiveState {
       return addNotice(s, `notice-${e.id}`, "warn", text);
     }
     case "run_finished": {
-      const base = { ...s, running: false, partial: "", approvals: [] as PendingApproval[], pendingUser: null, queue: [] as QueuedItem[] };
+      const base = { ...s, running: false, partial: "", approvals: [] as PendingApproval[], pendingUser: null, queue: [] as QueuedItem[], reconnecting: false };
       if (d.status === "cancelled") return addNotice(base, `notice-${e.id}`, "info", d.error || "已停止运行");
       return { ...base, error: d.error || null, errorKind: d.error ? "run" : null };
     }

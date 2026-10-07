@@ -1,8 +1,9 @@
 /**
  * 会话页的运行状态 hook：加载会话、订阅运行事件（SSE）、发送 / 插话 / 停止。
- * SSE 读取与重试策略在 runEvents.ts（readRunEvents，不依赖 React，有单测）：断线最多重试 4 次
- * （只统计连续失败）、间隔 800ms、带 after=<游标> 续传；连续失败用尽，或流意外结束（正常关闭却没等到
- * run_finished）时，这里提示"重新连接"并重新拉取消息，但不自动重试，避免死循环。
+ * SSE 读取与重试策略在 runEvents.ts（readRunEvents，不依赖 React，有单测）：指数退避 + 抖动、页面可见时不限次数、
+ * 带 after=<游标> 续传、读超时看门狗、服务端排空时的 reconnect 事件立即续连。重连期间只显示一行安静的
+ * "重新连接中…"（live.reconnecting）；只有 401 / 403 / 404 才提示"重新连接"（终态，不再自动重试）；
+ * 运行其实已经结束、终态事件缺失（lost: ended）时重新加载会话，按服务端的真实状态继续。
  * 每次订阅都带着当次的 epoch（对应 runState.ts 里 reset/sent 自增的代次），派发事件时原样带上，
  * 交给 reducer 判断是否过期；订阅的依赖数组包含 epoch，所以"重新连接"（重新 load() 触发 reset）
  * 即使 activeRun 没变也会重新以 after=0 订阅一次，回放期间的审批与流式文本才能被重建。
@@ -11,7 +12,8 @@ import { useCallback, useEffect, useReducer, useRef } from "react";
 import { toast } from "sonner";
 import { api, del, patch, post, workspaceId } from "@/api";
 import type { ChatMessage, Run, Session, SubRun } from "../../../shared/types";
-import { readRunEvents, runEventEffect } from "./runEvents";
+import { emitAppEvent } from "@/lib/appEvents";
+import { readRunEvents, runEventEffect, type FreshBoundary, type RunEventsLostReason } from "./runEvents";
 import { initialLive, liveReducer, type RunEvent } from "./runState";
 
 export type SessionDetail = {
@@ -24,10 +26,12 @@ export type SessionDetail = {
 };
 export type SendResult = { ok: true } | { ok: false; status?: number; message: string };
 const NETWORK_SEND_FAILED = "网络连接失败，消息没有发出";
-const LOST_MESSAGE = {
-  closed: "与运行的连接已断开，可以重新连接查看最新状态。",
-  retries: "事件连接中断，可以重新打开此会话恢复查看。",
-} as const;
+/** 事件连接的终态（不再自动重试）给用户的提示；ended 不提示，直接重新加载会话 */
+export const LOST_MESSAGE: Record<Exclude<RunEventsLostReason, "ended">, string> = {
+  unauthorized: "登录已过期，重新登录后可以重新连接。",
+  forbidden: "没有权限查看这次运行，可以重新连接再试。",
+  notFound: "找不到这次运行，可以重新连接查看最新状态。",
+};
 
 export function useRunStream(opts: { sessionId: string; onFinished: () => void; onArtifactCreated: () => void }) {
   const { sessionId } = opts;
@@ -51,15 +55,19 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
   const runId = live.runId;
   const running = live.running;
   const epoch = live.epoch;
+  const replay = live.replay;
+  const cursorRef = useRef(live.cursor);
+  cursorRef.current = live.cursor;
   useEffect(() => {
     if (!runId || !running) return;
     const controller = new AbortController();
     const myEpoch = epoch;
-    /** 回放期间不重复触发一次性副作用：新鲜度规则见 runEventEffect（订阅开始前 5 秒以内才算新鲜，run_finished 一律触发）。 */
-    const since = Date.now();
+    /** 回放期间不重复触发一次性副作用：新鲜度按游标与服务端时间判断（runEvents.ts 的 isFresh），与客户端时钟无关 */
+    const boundary: FreshBoundary = { afterId: cursorRef.current, replaySince: null };
+    let opened = false;
     const onEvent = (e: RunEvent) => {
       dispatch({ type: "event", event: e, epoch: myEpoch });
-      const fx = runEventEffect(e, since);
+      const fx = runEventEffect(e, boundary);
       // F5：回调本身抛出的异常不能被当成网络错误去重试连接（readRunEvents 另外也兜了一层）。
       try {
         if (fx?.type === "memorySaved") toast.success("已保存记忆：" + fx.name);
@@ -80,14 +88,29 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
       headers: { "x-workspace-id": workspaceId },
       signal: controller.signal,
       onEvent,
+      onOpen: (serverNow) => {
+        // 只看第一次连接：之后的重连都带着游标，不会再回放旧事件
+        if (opened) return;
+        opened = true;
+        if (replay) boundary.replaySince = serverNow ?? Date.now();
+      },
+      onStatus: (st) => dispatch({ type: "streamStatus", reconnecting: st === "reconnecting" }),
     }).then((r) => {
       // 订阅已经过期（effect 清理过）就不再报断线
       if (r.outcome !== "lost" || controller.signal.aborted) return;
+      if (r.reason === "ended") {
+        // 运行已经结束、终态事件缺失：按服务端的真实状态重新加载（还在跑会重新订阅）
+        dispatch({ type: "streamStatus", reconnecting: false });
+        void load().catch(() => dispatch({ type: "streamLost", message: LOST_MESSAGE.notFound }));
+        return;
+      }
+      if (r.reason === "unauthorized") emitAppEvent("unauthorized");
       dispatch({ type: "streamLost", message: LOST_MESSAGE[r.reason] });
       void reload().catch(() => {});
     });
     return () => controller.abort();
-  }, [runId, running, epoch, reload]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- replay 随 epoch 一起变
+  }, [runId, running, epoch, reload, load]);
 
   /**
    * 失败时带回 HTTP status（网络错误没有 status）和错误文案：会话页据此决定要不要重新同步——

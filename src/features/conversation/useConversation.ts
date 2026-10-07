@@ -9,6 +9,7 @@ import { downloadFileAsset } from "../assets/FileAssetPreview";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { apiFetch, patch, post } from "@/api";
+import { onAppEvent } from "@/lib/appEvents";
 import type { AgentConfig, Bootstrap, Resource, Session } from "../../../shared/types";
 import { canEdit as canEditRole } from "@/app/permissions";
 import { detectArtifact, type DetectedArtifact } from "@/lib/artifact";
@@ -263,6 +264,14 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
         quietRefresh();
       })
       .catch(() => toast.error("重新连接失败，请稍后再试"));
+  // 重新登录成功（F2）：事件连接因为 401 停了的话，自动重新连接
+  const reconnectRef = useRef(reconnect);
+  reconnectRef.current = reconnect;
+  const streamLost = live.errorKind === "stream";
+  useEffect(() => {
+    if (!streamLost) return;
+    return onAppEvent("reauthenticated", () => reconnectRef.current());
+  }, [streamLost]);
   /** 页头就地改名：成功后立即更新本地的会话名（M4），不等 bootstrap 刷新回来 */
   const rename = async (name: string) => {
     try {
@@ -288,6 +297,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     onDecide: decide,
     onRetry: retry,
     onReconnect: reconnect,
+    reconnecting: live.reconnecting,
     imageSrc,
     onDownloadFile: downloadFile,
     onDownloadAsset: (assetId: string, name: string) => downloadFileAsset(assetId, name),

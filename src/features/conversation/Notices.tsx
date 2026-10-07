@@ -1,5 +1,20 @@
-import { AlertTriangle, CircleAlert, RotateCcw } from "lucide-react";
+import { AlertTriangle, CircleAlert, Loader2, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+
+/** 会话里与连接、运行状态相关的提示文案（集中放，后续 i18n 抽取） */
+export const NOTICE_TEXT = {
+  reconnecting: "重新连接中…",
+} as const;
+
+/** 事件连接断了、正在自动重连（F1）：一行安静的状态，不是错误 */
+export function ReconnectingLine() {
+  return (
+    <div role="status" className="flex items-center gap-2 text-caption text-ink-4">
+      {NOTICE_TEXT.reconnecting}
+      <Loader2 aria-hidden className="size-3 animate-spin" />
+    </div>
+  );
+}
 
 export function NoticeLine({ tone, text }: { tone: "info" | "warn"; text: string }) {
   if (tone === "info")

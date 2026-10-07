@@ -222,6 +222,13 @@ test("Transcript：重试只挂在最后一轮的运行错误上；连接中断�
   assert.match(transcript({ turns: [turnWith(err("e3", "stream"))], onRetry: () => {} }), /重新连接/);
 });
 
+test("Transcript（F1）：事件连接自动重连期间显示一行安静的「重新连接中…」（role=status），不是错误、没有按钮", () => {
+  const html = transcript({ turns: [turnWith()], running: true, busy: true, reconnecting: true });
+  assert.match(html, /role="status"[^>]*>[^<]*重新连接中…/);
+  assert.doesNotMatch(html, /role="alert"/);
+  assert.doesNotMatch(transcript({ turns: [turnWith()], running: true, busy: true }), /重新连接中/);
+});
+
 test("AssistantText：协议相对的 //host 链接也按外链处理，在新标签页打开", () => {
   const html = renderToStaticMarkup(h(AssistantText, { markdown: "[外站](//evil.example/x)", streaming: false, createdAt: 0, showTokens: false }));
   assert.match(html, /<a href="\/\/evil\.example\/x" target="_blank" rel="noopener noreferrer">外站<\/a>/);

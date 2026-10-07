@@ -17,7 +17,7 @@ import { ASSET_KIND_LABEL, assetKind, type Asset } from "../assets/model";
 import type { OpenArtifact } from "./ArtifactSplit";
 import type { ApprovalDecision } from "./flows";
 import { AgentByline, AssistantText, Thinking, UserMessage } from "./Messages";
-import { NoticeLine, RunErrorItem } from "./Notices";
+import { NoticeLine, ReconnectingLine, RunErrorItem } from "./Notices";
 import { StepGroup } from "./Steps";
 import type { PendingApproval, Turn } from "./types";
 
@@ -51,6 +51,8 @@ export type TranscriptData = {
   onRetry?: () => void;
   /** 事件连接中断后重新连接 */
   onReconnect: () => void;
+  /** 事件连接正在自动重连（F1）：显示一行安静的"重新连接中…" */
+  reconnecting?: boolean;
   /** 已归档的会话不能发起运行，也就不显示分支操作（评审 I1） */
   archived?: boolean;
   /** 分支操作（spec Phase 5）。undefined：不显示对应控件（查看者、调试窄栏） */
@@ -225,6 +227,7 @@ export function Transcript(p: TranscriptProps) {
     <div className={cn("flex flex-col", LAYOUT[p.variant])}>
       {turns.map(renderTurn)}
       {artifacts.orphans.map((r) => card(r.name, contentOf(r), r.id))}
+      {p.running && p.reconnecting && <ReconnectingLine />}
       {p.running && !p.busy && <Thinking />}
       {!turns.length && !p.running && (
         <EmptyState compact title={agent ? `和${agent.name}开始对话` : "开始对话"} description={agent?.data.description || undefined} />

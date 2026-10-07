@@ -68,6 +68,20 @@ test("streamLost：错误来源是 stream（会话页给\"重新连接\"，不�
   assert.deepEqual([s.error, s.errorKind, s.lastInput], ["事件连接中断", "stream", "诊断"]);
 });
 
+test("F1：streamStatus 记下是否正在重新连接（安静提示，不是错误）；run_finished、reset、sent 都清掉它", () => {
+  const r = liveReducer(initialLive([], "r"), { type: "streamStatus", reconnecting: true });
+  assert.deepEqual([r.reconnecting, r.error], [true, null]);
+  assert.equal(liveReducer(r, { type: "streamStatus", reconnecting: false }).reconnecting, false);
+  assert.equal(run([ev("run_finished", { status: "completed" })], r).reconnecting, false);
+  assert.equal(liveReducer(r, { type: "reset", messages: [], runId: "r" }).reconnecting, false);
+  assert.equal(liveReducer(r, { type: "sent", runId: "r2", input: "x" }).reconnecting, false);
+});
+
+test("F1：replay——reset（打开页面时运行已在跑）从头回放；本页面 sent 发起的不是回放", () => {
+  assert.equal(liveReducer(initialLive([], null), { type: "reset", messages: [], runId: "r9" }).replay, true);
+  assert.equal(liveReducer(initialLive([], null), { type: "sent", runId: "r9", input: "x" }).replay, false);
+});
+
 test("reset：用接口返回的消息覆盖，并按 activeRun 决定是否处于运行中", () => {
   const s = liveReducer(initialLive([], null), { type: "reset", messages: [], runId: "r9" });
   assert.deepEqual([s.runId, s.running], ["r9", true]);

@@ -33,9 +33,9 @@ const call = async (path: string, headers: Record<string, string>, init: Request
 
 test("固定文案：默认中文；x-locale: en 英文；Accept-Language: ja 日文；x-locale 优先于 Accept-Language", async () => {
   assert.deepEqual(await call("/api/bootstrap", {}), { status: 401, body: { error: "请先登录" } });
-  assert.equal((await call("/api/bootstrap", { "x-locale": "en" })).body.error, "Please sign in first");
+  assert.equal((await call("/api/bootstrap", { "x-locale": "en" })).body.error, "Sign in first");
   assert.equal((await call("/api/bootstrap", { "accept-language": "ja-JP,ja;q=0.9,en;q=0.5" })).body.error, "先にログインしてください");
-  assert.equal((await call("/api/bootstrap", { "x-locale": "en", "accept-language": "ja" })).body.error, "Please sign in first");
+  assert.equal((await call("/api/bootstrap", { "x-locale": "en", "accept-language": "ja" })).body.error, "Sign in first");
 });
 
 test("带参数的文案：译文里插入参数", async () => {
@@ -46,8 +46,8 @@ test("带参数的文案：译文里插入参数", async () => {
       body: JSON.stringify({ skill: "no-such-skill" }),
     });
   assert.deepEqual(await run({}), { status: 404, body: { error: "该 Agent 没有绑定技能「no-such-skill」" } });
-  assert.equal((await run({ "x-locale": "en" })).body.error, 'This agent doesn\'t have the skill "no-such-skill" bound');
-  assert.equal((await run({ "accept-language": "ja" })).body.error, "このエージェントにはスキル「no-such-skill」がバインドされていません");
+  assert.equal((await run({ "x-locale": "en" })).body.error, 'This agent doesn\'t have the skill "no-such-skill" attached');
+  assert.equal((await run({ "accept-language": "ja" })).body.error, "このエージェントにはスキル「no-such-skill」が紐付けられていません");
 });
 
 test("参数校验失败：通用前缀按语言翻译，zod 的字段说明原样带上", async () => {

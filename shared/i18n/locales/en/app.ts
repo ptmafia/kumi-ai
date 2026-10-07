@@ -86,7 +86,7 @@ const dict: Record<string, string> = {
   "1 个 Agent 使用": "Used by 1 agent",
   "{n} 个 Agent 使用": "Used by {n} agents",
   "未使用": "Not used",
-  "{names}还在使用它。先在这些 Agent 的配置里解除绑定，再回来删除。": "This is still used by {names}. Remove it from those agents' settings first, then come back to delete it.",
+  "{names}还在使用它。先在这些 Agent 的配置里解除绑定，再回来删除。": "This is still used by {names}. Detach it in those agents' settings first, then come back to delete it.",
   "Pi Studio · Agent 工作台": "Pi Studio · Agent workbench",
   "基于 Pi Core 的本地 Agent 工作台：构建、Skills、工具、MCP、记忆与会话。": "An agent workbench built on Pi Core: build agents with skills, tools, MCP, memory and conversations.",
   "nav::Agent": "Agents",

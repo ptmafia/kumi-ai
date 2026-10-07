@@ -380,12 +380,12 @@ test("ResourceRow：名称、错误色描述、标签、用量、主操作、⋯
       menuLabel: "更多操作 · crm-bridge",
     }),
   );
-  assert.match(html, />crm-bridge<\/p><p class="[^"]*text-err-fg[^"]*">上次连接测试未通过。<\/p>/);
+  assert.match(html, />crm-bridge<\/p><p class="[^"]*text-err-fg[^"]*"[^>]*>上次连接测试未通过。<\/p>/);
   assert.match(html, /bg-err-bg[^"]*"><svg[^>]*lucide-x/);
   assert.match(html, />未使用<\/span>/);
   assert.match(html, />重新测试<\/button>/);
   assert.match(html, /aria-label="更多操作 · crm-bridge"/);
   const bare = renderToStaticMarkup(h(ResourceRow, { icon: null, name: "k", description: { text: "", tone: "muted", mono: false }, pills: [], primary: null, menu: [], menuLabel: "x" }));
   assert.doesNotMatch(bare, /aria-label="x"/);
-  assert.doesNotMatch(bare, /w-24/);
+  assert.doesNotMatch(bare, /w-32/); // 没有 usage 时不留用量列
 });

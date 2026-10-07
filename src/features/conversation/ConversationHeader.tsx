@@ -37,6 +37,10 @@ export function ConversationHeader({
   // Enter / Esc 之后输入框被卸载，浏览器可能还会补发一次 blur：同一次编辑只结束一次，Esc 不能被 blur 当成提交
   const settled = useRef(false);
   const stats = sessionStats(runs);
+  const statsText =
+    t("{turns} 轮 · {tools} 次工具", { turns: stats.turns, tools: stats.toolCalls }) +
+    (stats.tokens !== null ? ` · ${formatTokens(stats.tokens)} tokens` : "") +
+    (stats.cost !== null && stats.cost > 0 ? ` · $${stats.cost < 0.01 ? stats.cost.toFixed(5) : stats.cost.toFixed(3)}` : "");
   const finish = async (save: boolean) => {
     if (settled.current) return;
     settled.current = true;
@@ -92,9 +96,9 @@ export function ConversationHeader({
           {t("已归档")}
         </StatusPill>
       )}
-      <span className="ml-auto shrink-0 font-mono text-caption text-ink-3">
-        {t("{turns} 轮 · {tools} 次工具", { turns: stats.turns, tools: stats.toolCalls })}{stats.tokens !== null ? ` · ${formatTokens(stats.tokens)} tokens` : ""}
-        {stats.cost !== null && stats.cost > 0 ? ` · $${stats.cost < 0.01 ? stats.cost.toFixed(5) : stats.cost.toFixed(3)}` : ""}
+      {/* 英文 / 日文更长：统计可以截断（悬停看全文），不把会话名挤没 */}
+      <span className="ml-auto min-w-0 truncate font-mono text-caption text-ink-3" title={statsText}>
+        {statsText}
       </span>
       {menu}
     </header>

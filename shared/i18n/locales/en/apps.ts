@@ -110,7 +110,7 @@ const dict: Record<string, string> = {
   "应用调用中断": "The app request was interrupted",
   "需要先调用 studio.ready() 完成握手": "Call studio.ready() first to complete the handshake",
   "推荐": "Featured",
-  "我的": "Mine",
+  "apps::我的": "Mine",
   "已安装": "Installed",
   "应用商店": "App store",
   "本空间分享": "Shared in this workspace",

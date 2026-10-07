@@ -93,7 +93,8 @@ export function AgentCard({
         <Button variant="ghost" size="sm" onClick={onOpen}>
           {canEdit ? t("编辑") : t("查看配置")}
         </Button>
-        <span className="ml-auto text-micro text-ink-3" title={runsTitle}>
+        {/* 英文 / 日文更长：截断（悬停看全文），不换行，卡片高度保持一致 */}
+        <span className="ml-auto min-w-0 truncate text-micro text-ink-3" title={runsTitle ?? runsText}>
           {runsText}
         </span>
       </div>

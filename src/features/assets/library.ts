@@ -45,7 +45,7 @@ export const KIND_LABEL: Record<AssetKind, string> = {
 
 export const SCOPE_OPTIONS: { value: LibraryScope; label: string }[] = [
   { value: "all", label: t("全部") },
-  { value: "mine", label: t("我的") },
+  { value: "mine", label: t("assets::我的") },
   { value: "shared", label: t("共享给我") },
   { value: "trash", label: t("回收站") },
 ];

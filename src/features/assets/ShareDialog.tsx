@@ -96,7 +96,7 @@ export function ShareDialog({ assetId, name, onClose, onSaved }: { assetId: stri
                     <span className="truncate">{nameOf(g.userId)}</span>
                     <span className="flex items-center gap-1">
                       <Select value={g.permission} onValueChange={(v) => setGrants(sharing.grants.map((x) => (x.userId === g.userId ? { ...x, permission: v as Grant["permission"] } : x)))}>
-                        <SelectTrigger size="sm" className="w-24" aria-label={t("{name} 的权限", { name: nameOf(g.userId) })}>
+                        <SelectTrigger size="sm" className="w-32" aria-label={t("{name} 的权限", { name: nameOf(g.userId) })}>
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>

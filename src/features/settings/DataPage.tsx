@@ -17,7 +17,7 @@ export function DataPage({ data }: { data: Bootstrap }) {
   return (
     <>
       <SettingsHeader title={t("数据与存储")} description={t("这些信息只读，改动需要在服务端的配置里完成。")} />
-      <dl className="mx-8 mt-0 mb-4 grid max-w-xl grid-cols-[140px_1fr] overflow-hidden rounded-lg border border-border-soft bg-surface text-ui">
+      <dl className="mx-8 mt-0 mb-4 grid max-w-xl grid-cols-[180px_1fr] overflow-hidden rounded-lg border border-border-soft bg-surface text-ui">
         {rows.map(([k, v]) => (
           <div key={k} className="contents">
             <dt className="border-b border-divider px-4 py-2.5 text-ink-3">{k}</dt>

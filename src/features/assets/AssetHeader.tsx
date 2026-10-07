@@ -88,7 +88,9 @@ export function AssetHeader({
           <ArrowLeft />
         </Button>
         <h1 className="m-0 min-w-0 truncate font-serif text-title-sm font-semibold text-ink">{name}</h1>
-        <span className="shrink-0 text-caption text-ink-3">{meta}</span>
+        <span className="min-w-0 truncate text-caption text-ink-3" title={meta}>
+          {meta}
+        </span>
         <span className="ml-auto" />
         {session !== "none" && (
           <span className="flex items-center gap-1.5">
@@ -107,13 +109,12 @@ export function AssetHeader({
             {t("分享")}
           </Button>
         )}
-        <Button variant="ghost" size="sm" onClick={onDownload}>
+        {/* 下载、新窗口只放图标：英文 / 日文的按钮字更长，会把名称挤没 */}
+        <Button variant="ghost" size="icon-sm" aria-label={t("下载")} title={t("下载")} onClick={onDownload}>
           <Download />
-          {t("下载")}
         </Button>
-        <Button variant="ghost" size="sm" onClick={onOpenWindow}>
+        <Button variant="ghost" size="icon-sm" aria-label={t("新窗口")} title={t("新窗口")} onClick={onOpenWindow}>
           <ExternalLink />
-          {t("新窗口")}
         </Button>
         {canEdit && (
           <DropdownMenu>

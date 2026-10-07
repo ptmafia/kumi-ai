@@ -90,7 +90,7 @@ const dict: Record<string, string> = {
   "重试": "Retry",
   "还没有历史版本": "No earlier versions yet",
   "这个资源自创建后还没有被修改过。保存一次改动后，这里会出现可以回滚的历史版本。": "This hasn't been changed since it was created. Once you save a change, versions you can roll back to will appear here.",
-  "存档于 {time}": "Archived {time}",
+  "存档于 {time}": "Saved {time}",
   "与当前相比：{fields}": "Differs from current: {fields}",
   "与当前配置相同": "Same as the current configuration",
   "回滚到这个版本": "Roll back to this version",
@@ -258,7 +258,6 @@ const dict: Record<string, string> = {
   "使用它的 Agent": "Used by agents",
   "未使用": "Not used",
   "导入时间": "Imported",
-  "摘要": "Summary",
   "技能已导入，可以绑定给 Agent": "Skill imported. You can now attach it to agents",
   "导入技能失败：{error}": "Couldn't import the skill: {error}",
   "上传 Agent Skill": "Upload agent skill",
@@ -280,5 +279,6 @@ const dict: Record<string, string> = {
   "连接类型": "Connection type",
   "noun::连接": "connection",
   "noun::记忆": "memory",
+  "digest::摘要": "Digest",
 };
 export default dict;

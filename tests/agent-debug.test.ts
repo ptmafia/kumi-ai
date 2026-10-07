@@ -68,7 +68,7 @@ test("DebugHeader（Review Focus 5）：默认写明用的是已保存的配置�
   const base = { savedDuringRun: false, running: false, canOpen: true, canRestart: true, onOpen() {}, onRestart() {} };
   const idle = renderToStaticMarkup(h(DebugHeader, base));
   assert.match(idle, /使用已保存的配置/);
-  assert.match(idle, /在会话中打开/);
+  assert.match(idle, /<button[^>]*aria-label="在会话中打开"/); // 只放图标，保留无障碍名称
   assert.match(idle, /重新开始/);
   assert.doesNotMatch(idle, /disabled=""/); // 注意：按钮的 class 里本来就有 "disabled:" 前缀，只能匹配属性
   assert.doesNotMatch(idle, /运行中不能重新开始/);
@@ -77,9 +77,8 @@ test("DebugHeader（Review Focus 5）：默认写明用的是已保存的配置�
   assert.match(running, /配置已更新，下一条消息起生效/);
   assert.doesNotMatch(running, /使用已保存的配置/);
   assert.doesNotMatch(running, /在会话中打开/);
-  // 修复 F1：原因完整显示，不截断（1280 宽、侧栏展开时也放得下，t8 实测）
-  assert.match(running, /<span class="[^"]*">运行中不能重新开始<\/span>/);
-  assert.doesNotMatch(running, /<span class="[^"]*\btruncate\b[^"]*">运行中不能重新开始/);
+  // 原因完整写在禁用按钮的悬停提示里（英文 / 日文更长，调试栏放不下单独一段文字）
+  assert.match(running, /<button[^>]*title="运行中不能重新开始"/);
   // 这时栏头只剩「重新开始」一个按钮，它是禁用的
   assert.equal((running.match(/<button/g) ?? []).length, 1);
   assert.match(running, /<button[^>]*disabled=""/);

@@ -50,13 +50,24 @@ export function ArtifactSplit({ artifact, onClose, onSave }: { artifact: OpenArt
           ]}
         />
         <span className="ml-auto" />
-        <Button variant="ghost" size="sm" onClick={() => downloadAsset(artifact.title, artifact.content)}>
+        {/* 下载、新窗口只放图标：英文 / 日文的按钮字更长，会把标题挤没 */}
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={t("下载")}
+          title={t("下载")}
+          onClick={() => downloadAsset(artifact.title, artifact.content)}
+        >
           <Download />
-          {t("下载")}
         </Button>
-        <Button variant="ghost" size="sm" onClick={() => openAssetWindow(artifact.title, artifact.content)}>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={t("新窗口")}
+          title={t("新窗口")}
+          onClick={() => openAssetWindow(artifact.title, artifact.content)}
+        >
           <ExternalLink />
-          {t("新窗口")}
         </Button>
         {onSave && (
           <Button size="sm" onClick={onSave}>

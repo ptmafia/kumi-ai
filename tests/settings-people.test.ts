@@ -45,11 +45,11 @@ test("keyStatus / keyPills：过期的 Key 标「已过期」（中性），不�
   assert.deepEqual(keyPills(key({ revokedAt: NOW }) as any, NOW)[1], { tone: "neutral", icon: "slash", label: "已吊销" });
 });
 
-test("keyDescription：访问范围、最近使用、创建时间、过期时间（spec §12.3 新增后两项）", () => {
-  assert.equal(keyDescription(key() as any), "可访问全部 Agent · 尚未使用 · 创建于 9/28 19:26 · 长期有效");
+test("keyDescription：过期时间（放最前，截断时也看得到）、访问范围、最近使用、创建时间（spec §12.3 新增创建、过期）", () => {
+  assert.equal(keyDescription(key() as any), "长期有效 · 可访问全部 Agent · 尚未使用 · 创建于 9/28 19:26");
   assert.equal(
     keyDescription(key({ agentIds: ["a1"], lastUsedAt: new Date(2026, 8, 29, 9, 5).getTime(), expiresAt: new Date(2026, 9, 28, 19, 26).getTime() }) as any),
-    "限定 1 个 Agent · 最近使用 9/29 09:05 · 创建于 9/28 19:26 · 10/28 19:26 过期",
+    "10/28 19:26 过期 · 限定 1 个 Agent · 最近使用 9/29 09:05 · 创建于 9/28 19:26",
   );
 });
 

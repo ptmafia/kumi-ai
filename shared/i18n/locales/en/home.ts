@@ -8,7 +8,7 @@ const dict: Record<string, string> = {
   "晚上好": "Good evening",
   "新建会话失败：{message}": "Couldn't start a conversation: {message}",
   "先创建一个 Agent": "Create an agent first",
-  "Agent 决定了由谁来完成对话：它的职责、能用的技能和工具。": "An agent decides who handles the conversation: its role, and the skills and tools it can use.",
+  "Agent 决定了由谁来完成对话：它的职责、能用的技能和工具。": "An agent defines who handles the conversation: its role and the skills and tools it can use.",
   "新建 Agent": "New agent",
   "这个工作空间还没有 Agent": "This workspace has no agents yet",
   "请联系工作空间所有者创建。": "Ask the workspace owner to create one.",
@@ -17,7 +17,7 @@ const dict: Record<string, string> = {
   "今天想让 Agent 帮你做什么？": "What can the agent help you with today?",
   "你是查看者，无法发起会话": "You're a viewer and can't start conversations",
   "可用 {skills} 个技能、{tools} 个工具": "Skills: {skills} · Tools: {tools}",
-  "{name}的开场问题": "Starter from {name}",
+  "{name}的开场问题": "{name}'s conversation starter",
   "演示模式 · 未连接真实模型。": "Demo mode · not connected to a real model.",
   "去添加模型": "Add a model",
 };

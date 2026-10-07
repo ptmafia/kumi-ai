@@ -40,7 +40,9 @@ function StepRow({ step }: { step: Step }) {
       >
         <StatusDot status={step.status} />
         <span className="shrink-0 text-caption text-ink-3">{step.kindLabel}</span>
-        <span className={cn("shrink-0 text-ink", MONO.has(step.kind) && "font-mono text-caption")}>{step.name}</span>
+        <span className={cn("min-w-0 truncate text-ink", MONO.has(step.kind) && "font-mono text-caption")} title={step.name}>
+          {step.name}
+        </span>
         {step.argsSummary && <span className="min-w-0 truncate text-caption text-ink-3">{step.argsSummary}</span>}
         {step.status === "awaiting" && <span className="shrink-0 text-caption text-warn-fg">{t("等待你确认")}</span>}
         <span className="ml-auto shrink-0 font-mono text-micro text-ink-4">{step.durationMs !== undefined ? formatDuration(step.durationMs) : ""}</span>

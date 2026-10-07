@@ -122,7 +122,7 @@ const dict: Record<string, string> = {
   "另有等待审批的{names}尚未执行，审批已失效。": "In addition, {names} (awaiting approval) weren't run, and those approvals have expired.",
   "服务在上次运行等待审批的{names}时退出；尚未执行，审批已失效。": "The service exited while the last run was waiting for approval of {names}. They weren't run, and the approvals have expired.",
   "服务在上次运行期间退出；运行已中止，外部动作不会自动重试，请核实执行记录。": "The service exited during the last run. The run was aborted and external actions won't be retried automatically — check the run history.",
-  "运行中止时还有 {n} 条插话消息没有送达，如仍需要请重新发送。": "When the run stopped, {n} steer message(s) hadn't been delivered yet. Send them again if you still need them.",
+  "运行中止时还有 {n} 条插话消息没有送达，如仍需要请重新发送。": "The run stopped with undelivered steer messages: {n}. Send them again if you still need them.",
   "补充要求（可选），回车运行技能": "Additional instructions (optional), press Enter to run the skill",
   "填写模板参数（可选），回车发送": "Template arguments (optional), press Enter to send",
   "此会话已归档。": "This conversation is archived.",
@@ -182,7 +182,7 @@ const dict: Record<string, string> = {
   "存到资产库": "Save to Library",
   "正在思考": "Thinking",
   "正在思考…": "Thinking…",
-  "模板": "Template",
+  "模板": "Templates",
   "技能": "Skills",
   "斜杠命令": "Slash commands",
   "请输入资产名称": "Enter an asset name",
@@ -218,5 +218,6 @@ const dict: Record<string, string> = {
   "kind::技能": "Skill",
   "kind::资产": "Asset",
   "kind::子 Agent": "Sub-agent",
+  "服务在上次运行期间退出；外部动作不会自动重试，请核实执行记录。": "The service exited during the last run. External actions won't be retried automatically; please check the execution log.",
 };
 export default dict;

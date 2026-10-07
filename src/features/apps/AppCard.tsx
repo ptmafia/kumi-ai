@@ -17,7 +17,16 @@ export function AppCard({ app, onOpen, onToggleShare, onUninstall }: { app: AppS
           </p>
         </div>
         {app.source === "store" && <Badge variant="info">{t("商店")}</Badge>}
-        {app.mine && <Badge variant={app.visibility === "workspace" ? "ok" : "neutral"}>{app.visibility === "workspace" ? t("已分享") : t("仅自己可见")}</Badge>}
+        {app.mine && (
+          // 英文 / 日文更长：标签可以收缩截断（悬停看全文），不把应用名挤没
+          <Badge
+            variant={app.visibility === "workspace" ? "ok" : "neutral"}
+            className="min-w-0 shrink"
+            title={app.visibility === "workspace" ? t("已分享") : t("仅自己可见")}
+          >
+            <span className="truncate">{app.visibility === "workspace" ? t("已分享") : t("仅自己可见")}</span>
+          </Badge>
+        )}
       </div>
       <p className="m-0 line-clamp-2 min-h-[2.6em] text-caption text-ink-2">{app.description || t("没有简介")}</p>
       {!app.available && <p className="m-0 text-caption text-warn-fg">{app.unavailableReason ? t(app.unavailableReason) : null}</p>}

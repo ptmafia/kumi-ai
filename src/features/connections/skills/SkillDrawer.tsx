@@ -109,7 +109,7 @@ export function SkillDrawer({ skill, usedBy, open, onClose }: { skill: Resource<
           </div>
         </TabsContent>
         <TabsContent value="info">
-          <dl className="m-0 grid grid-cols-[96px_1fr] gap-x-3 gap-y-2 text-ui">
+          <dl className="m-0 grid grid-cols-[120px_1fr] gap-x-3 gap-y-2 text-ui">
             <dt className="text-ink-3">{t("版本")}</dt>
             <dd className="m-0 font-mono">v{skill.data.version}</dd>
             <dt className="text-ink-3">{t("兼容性")}</dt>

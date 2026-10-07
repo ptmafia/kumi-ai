@@ -181,7 +181,7 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
                   </span>
                 </span>
                 <span className="hidden w-28 truncate text-caption text-ink-3 md:block">{item.ownerName || "—"}</span>
-                <span className="hidden w-24 text-caption text-ink-3 md:block">{VISIBILITY_SHORT[item.visibility]}</span>
+                <span className="hidden w-32 shrink-0 truncate whitespace-nowrap text-caption text-ink-3 md:block">{VISIBILITY_SHORT[item.visibility]}</span>
                 <span className="w-32 text-right text-caption text-ink-3">{formatTime(trashed ? item.deletedAt! : item.updatedAt)}</span>
                 <RowMenu item={item} onPick={(type) => setPending({ type, item })} onRestore={() => void restore(item)} />
               </li>

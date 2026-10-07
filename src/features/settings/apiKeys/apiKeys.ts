@@ -37,13 +37,16 @@ export function keyPills(k: ApiKeyRecord, now: number): Pill[] {
   ];
 }
 
-/** 描述行：访问范围 · 最近使用 · 创建时间 · 过期时间（后两项是 spec §12.3 新增的）。 */
+/**
+ * 描述行：过期时间 · 访问范围 · 最近使用 · 创建时间（创建、过期是 spec §12.3 新增的）。
+ * 过期时间放最前：描述单行截断，英文 / 日文更长，放在末尾会被截掉。
+ */
 export function keyDescription(k: ApiKeyRecord): string {
   return [
+    k.expiresAt ? t("{time} 过期", { time: formatTime(k.expiresAt) }) : t("长期有效"),
     k.agentIds.length === 1 ? t("限定 1 个 Agent") : k.agentIds.length ? t("限定 {n} 个 Agent", { n: k.agentIds.length }) : t("可访问全部 Agent"),
     k.lastUsedAt ? t("最近使用 {time}", { time: formatTime(k.lastUsedAt) }) : t("尚未使用"),
     t("创建于 {time}", { time: formatTime(k.createdAt) }),
-    k.expiresAt ? t("{time} 过期", { time: formatTime(k.expiresAt) }) : t("长期有效"),
   ].join(" · ");
 }
 

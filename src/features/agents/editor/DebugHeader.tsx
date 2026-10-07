@@ -9,9 +9,9 @@ import { t } from "@/lib/i18n";
  * - savedDuringRun：调试运行中保存过配置，这次运行仍用旧配置跑完（裁定 M2-10）；
  * - canOpen：有对话记录、且不在运行中时才给「在会话中打开」；
  * - canRestart：有调试会话、且不在新建会话中时才给「重新开始」，否则不显示（修复 F2，与 canOpen 一样）；
- * - running：运行中「重新开始」禁用，并在旁边写明原因（裁定 M2-18）。
- * 修复 F1：原因不截断，"调试"标题也不换行。1280 宽、侧栏展开时调试栏只有约 490px，最长的两种栏头（"配置已更新…" +
- * 禁用原因 + 重新开始，或 + 在会话中打开 + 重新开始）要放得下，所以间距用 gap-1.5 / px-3，右侧按钮成一组、不留空的占位元素。
+ * - running：运行中「重新开始」禁用，原因写在按钮的悬停提示里（裁定 M2-18）。
+ * 调试栏只有约 470px，英文 / 日文的文案更长：状态标签可以收缩并截断（悬停看全文），"在会话中打开"只放图标（带无障碍名称），
+ * "调试"标题不换行，右侧按钮成一组、不留空的占位元素。
  */
 export function DebugHeader(p: {
   savedDuringRun: boolean;
@@ -26,27 +26,34 @@ export function DebugHeader(p: {
       <FlaskConical aria-hidden className="size-4 shrink-0 text-ink-3" />
       <h2 className="m-0 shrink-0 text-ui font-semibold whitespace-nowrap text-ink">{t("调试")}</h2>
       {p.savedDuringRun ? (
-        <StatusPill tone="warn" className="whitespace-nowrap">
-          {t("配置已更新，下一条消息起生效")}
+        <StatusPill tone="warn" className="min-w-0 shrink overflow-hidden" title={t("配置已更新，下一条消息起生效")}>
+          <span className="truncate">{t("配置已更新，下一条消息起生效")}</span>
         </StatusPill>
       ) : (
-        <StatusPill tone="neutral" icon={null} className="whitespace-nowrap">
-          {t("使用已保存的配置")}
+        <StatusPill tone="neutral" icon={null} className="min-w-0 shrink overflow-hidden" title={t("使用已保存的配置")}>
+          <span className="truncate">{t("使用已保存的配置")}</span>
         </StatusPill>
       )}
       <div className="ml-auto flex shrink-0 items-center gap-1.5">
         {p.canOpen && (
-          <Button variant="ghost" size="sm" onClick={p.onOpen}>
-            {t("在会话中打开")}
+          <Button variant="ghost" size="icon-sm" onClick={p.onOpen} aria-label={t("在会话中打开")} title={t("在会话中打开")}>
             <ArrowUpRight />
           </Button>
         )}
-        {p.canRestart && p.running && <span className="text-caption whitespace-nowrap text-ink-3">{t("运行中不能重新开始")}</span>}
         {p.canRestart && (
-          <Button variant="ghost" size="sm" disabled={p.running} onClick={p.onRestart}>
-            <RotateCcw />
-            {t("重新开始")}
-          </Button>
+          // 禁用的按钮在部分浏览器里不触发悬停提示，所以原因同时挂在外层 span 上
+          <span title={p.running ? t("运行中不能重新开始") : undefined}>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={p.running}
+              onClick={p.onRestart}
+              title={p.running ? t("运行中不能重新开始") : undefined}
+            >
+              <RotateCcw />
+              {t("重新开始")}
+            </Button>
+          </span>
         )}
       </div>
     </header>

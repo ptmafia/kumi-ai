@@ -38,7 +38,7 @@ export function SettingsPage({ tab, data, refresh }: { tab: SettingsTab; data: B
             aria-current={item === shown ? "page" : undefined}
             onClick={() => go({ name: "settings", tab: item })}
             className={cn(
-              "flex h-8 w-full items-center rounded-md px-2.5 text-left text-ui text-ink-2 outline-none transition-colors hover:bg-hover hover:text-ink focus-visible:shadow-focus",
+              "flex min-h-8 w-full items-center rounded-md px-2.5 py-1.5 text-left text-ui text-ink-2 outline-none transition-colors hover:bg-hover hover:text-ink focus-visible:shadow-focus",
               item === shown && "bg-selected font-medium text-ink hover:bg-selected",
             )}
           >

@@ -3,7 +3,7 @@ import type { AppDetail, AppSummary } from "../../../shared/types";
 import type { AppTab } from "@/app/routes";
 import { t } from "@/lib/i18n";
 
-export const APP_TAB_LABEL: Record<AppTab, string> = { discover: t("推荐"), mine: t("我的"), installed: t("已安装") };
+export const APP_TAB_LABEL: Record<AppTab, string> = { discover: t("推荐"), mine: t("apps::我的"), installed: t("已安装") };
 
 /** 推荐 = 应用商店 + 同空间别人分享的；我的 = 我创建的；已安装 = 我装过的（含已不可用的，方便卸载） */
 export function appsForTab(list: AppSummary[], tab: AppTab): AppSummary[] {

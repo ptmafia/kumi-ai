@@ -20,3 +20,35 @@ test("运行一直在途：轮询很多轮后 signal 上的 abort 监听器不�
   ac.abort();
   await done;
 });
+
+test("跨实例写事件：小 id 比大 id 晚提交（另一个实例写的审批决定），跟随者在回看窗口内补发，不丢", async () => {
+  await insertRow("sessions", { id: "s_gap", workspaceId: "ws_follow", agentId: "a", name: "s", createdAt: now(), updatedAt: now() });
+  await insertRow("runs", { id: "run_gap", workspaceId: "ws_follow", sessionId: "s_gap", status: "running", mode: "live", snapshot: "{}", createdAt: now() });
+  const ev = (id: number, type: string) => insertRow("events", { id, workspaceId: "ws_follow", runId: "run_gap", type, data: "{}", createdAt: now() });
+  await ev(900100, "a");
+  await ev(900102, "c");
+  const got: number[] = [];
+  const ac = new AbortController();
+  const done = followRunEvents(ctx, "run_gap", (e) => got.push(e.id), { signal: ac.signal, intervalMs: 5 });
+  await new Promise((r) => setTimeout(r, 80));
+  await ev(900101, "b"); // 晚提交的小 id
+  await new Promise((r) => setTimeout(r, 120));
+  ac.abort();
+  await done;
+  assert.deepEqual([...got].sort(), [900100, 900101, 900102]);
+  assert.equal(new Set(got).size, got.length, "不重复发");
+});
+
+test("空闲时轮询退避：没有新事件时查询频率降下来（不再每 180ms 打一次库）", async () => {
+  await insertRow("sessions", { id: "s_idle", workspaceId: "ws_follow", agentId: "a", name: "s", createdAt: now(), updatedAt: now() });
+  await insertRow("runs", { id: "run_idle", workspaceId: "ws_follow", sessionId: "s_idle", status: "awaiting_approval", mode: "live", snapshot: "{}", createdAt: now() });
+  const { _followStatsForTests } = await import("../server/studio/run-follow");
+  const before = _followStatsForTests().polls;
+  const ac = new AbortController();
+  const done = followRunEvents(ctx, "run_idle", () => {}, { signal: ac.signal, intervalMs: 10, maxIntervalMs: 200 });
+  await new Promise((r) => setTimeout(r, 1000));
+  ac.abort();
+  await done;
+  const polls = _followStatsForTests().polls - before;
+  assert.ok(polls < 30, `1 秒里轮询了 ${polls} 次（固定 10ms 间隔会是 ~100 次）`);
+});

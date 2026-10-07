@@ -5,14 +5,13 @@ import {
   readFileSync,
   writeFileSync,
   unlinkSync,
-  createReadStream,
-  statSync,
 } from "node:fs";
-import { resolve, join, extname } from "node:path";
+import { resolve, join } from "node:path";
 import { fileURLToPath } from "node:url";
 // Environment must be loaded before importing the database.
 if (existsSync(".env")) process.loadEnvFile(".env");
 const { handleApi } = await import("./api");
+const { serveStatic } = await import("./http-static");
 const { dataDir } = await import("./store");
 const { initDb, closeDb } = await import("./db/data-source.ts");
 const { drainHarnessRuns } = await import("./studio/concurrency");
@@ -75,43 +74,7 @@ const server = createServer(async (req, res) => {
     vite.middlewares(req, res);
     return;
   }
-  let path: string;
-  try {
-    path = decodeURIComponent((req.url || "/").split("?")[0]);
-  } catch {
-    res.writeHead(400);
-    res.end();
-    return;
-  }
-  const root = resolve("dist/client");
-  let file = resolve(root, "." + path);
-  if (!file.startsWith(root + "/") && file !== root) {
-    res.writeHead(403);
-    res.end();
-    return;
-  }
-  if (!existsSync(file) || !statSync(file).isFile())
-    file = join(root, "index.html");
-  const types: Record<string, string> = {
-    ".html": "text/html; charset=utf-8",
-    ".js": "text/javascript; charset=utf-8",
-    ".css": "text/css; charset=utf-8",
-    ".svg": "image/svg+xml",
-    ".png": "image/png",
-    ".woff2": "font/woff2",
-    ".json": "application/json",
-  };
-  res.setHeader(
-    "Content-Type",
-    types[extname(file)] || "application/octet-stream",
-  );
-  res.setHeader(
-    "Cache-Control",
-    path.startsWith("/assets/")
-      ? "public, max-age=31536000, immutable"
-      : "no-cache",
-  );
-  createReadStream(file).pipe(res);
+  serveStatic(req, res, resolve("dist/client"));
 });
 const port = Number(process.env.PORT || 3008),
   host = process.env.HOST || "127.0.0.1";

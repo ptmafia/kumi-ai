@@ -55,7 +55,8 @@ export function matchCommands(draft: string, commands: SlashCommand[]): SlashCom
   if (!p) return [];
   const typed = p.name.toLowerCase();
   const exact = commands.filter((c) => c.name.toLowerCase() === typed);
-  if (/\s/.test(draft)) return exact;
+  // 名字后面有空白 = 命令已选定（从菜单选中会填成「/名字 」）：菜单收起，输入框把命令显示成标签
+  if (/\s/.test(draft)) return [];
   // 精确项排最前（评审 M1）：默认高亮第 0 项，/foo 不能选中 foobar
   const prefix = commands.filter((c) => c.name.toLowerCase().startsWith(typed) && c.name.toLowerCase() !== typed);
   return [...exact, ...prefix];
@@ -67,15 +68,25 @@ export function looksLikeCommand(draft: string): boolean {
   return /^\/[a-z0-9][a-z0-9_-]*(?:\s|$)/i.test(draft);
 }
 
-/** Agent 当前可用的命令：模板来自配置，技能来自已绑定的技能资源（已删除的技能自然不出现）。 */
-export function commandsFor(agent: Resource<AgentConfig> | undefined, resources: Resource[]): SlashCommand[] {
+/** 草稿是「/名字 补充」且名字精确命中某个命令：拆成命令与补充文本（输入框把命令显示成标签）。还在输入名字时返回 null。 */
+export function selectedCommand(draft: string, commands: SlashCommand[]): { command: SlashCommand; rest: string } | null {
+  const m = /^\/(\S+)\s([\s\S]*)$/.exec(draft);
+  if (!m) return null;
+  const command = commands.find((c) => c.name.toLowerCase() === m[1].toLowerCase());
+  return command ? { command, rest: m[2] } : null;
+}
+
+/** Agent 当前可用的命令：模板来自配置，技能来自已绑定的技能资源（已删除的技能自然不出现）。
+ * builtin：服务端按 Agent 配置算出的可用内置技能（会话详情的 builtinSkills），不在 skillIds 里 */
+export function commandsFor(agent: Resource<AgentConfig> | undefined, resources: Resource[], builtin: { name: string; description: string }[] = []): SlashCommand[] {
   if (!agent) return [];
   const templates = (agent.data.promptTemplates ?? []).map((t) => ({ kind: "template" as const, name: t.name, description: t.description ?? "" }));
   const skills = (agent.data.skillIds ?? [])
     .map((id) => resources.find((r) => r.kind === "skill" && r.id === id))
     .filter((r): r is Resource => !!r)
     .map((r) => ({ kind: "skill" as const, name: r.name, description: String((r.data as { description?: string })?.description ?? "") }));
-  return [...templates, ...skills];
+  const extra = builtin.filter((b) => !skills.some((s) => s.name === b.name)).map((b) => ({ kind: "skill" as const, name: b.name, description: b.description }));
+  return [...templates, ...skills, ...extra];
 }
 
 /** 草稿精确命中一条命令时，转成运行请求体；否则 null（按普通消息发送）。 */

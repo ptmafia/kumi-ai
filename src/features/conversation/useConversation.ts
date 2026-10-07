@@ -321,7 +321,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
         .catch((e) => toast.error((e as Error).message));
     },
   };
-  const commands = useMemo(() => commandsFor(agent, data.resources), [agent, data.resources]);
+  const commands = useMemo(() => commandsFor(agent, data.resources, detail?.builtinSkills), [agent, data.resources, detail?.builtinSkills]);
   const composer = {
     value: draft,
     onChange: setDraft,

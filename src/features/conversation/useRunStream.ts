@@ -14,7 +14,14 @@ import type { ChatMessage, Run, Session, SubRun } from "../../../shared/types";
 import { readRunEvents, runEventEffect } from "./runEvents";
 import { initialLive, liveReducer, type RunEvent } from "./runState";
 
-export type SessionDetail = { session: Session; messages: ChatMessage[]; runs: Run[]; subRuns?: SubRun[] };
+export type SessionDetail = {
+  session: Session;
+  messages: ChatMessage[];
+  runs: Run[];
+  subRuns?: SubRun[];
+  /** 这个 Agent 现在能用的内置技能（app-creator 等），斜杠菜单用 */
+  builtinSkills?: { name: string; description: string }[];
+};
 export type SendResult = { ok: true } | { ok: false; status?: number; message: string };
 const NETWORK_SEND_FAILED = "网络连接失败，消息没有发出";
 const LOST_MESSAGE = {

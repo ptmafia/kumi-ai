@@ -97,6 +97,38 @@ test("preview_app：服务已在会话沙箱里跑起来时，返回预览地址
   }
 });
 
+test("preview_app：开发服务器按主机名拦截公网访问（Vite 6 的 allowedHosts）时报错并给出改法，而不是给出打不开的预览", async () => {
+  await setMode("e2b");
+  const backend = fakeE2bBackend();
+  _setE2bBackendForTests(() => backend);
+  const port = await freePort();
+  try {
+    const tc: StudioToolContext = { ctx, agentId: agent.id, runId: "run_pv", sessionId, skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agent.id], mcpServers: [], mcpConnections: [] };
+    const setup = await prepareSandbox(ctx, sessionId, []);
+    assert.ok("env" in setup);
+    tc.env = setup.env;
+    const tool = (await compileTools(tc)).find((t) => t.name === "preview_app")!;
+    // 只放行 localhost 的服务（与 Vite 一样：其他主机名回 403「Blocked request ... allowedHosts」）
+    const server = `import http.server
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.headers.get('Host','').startswith('localhost'):
+            self.send_response(200); self.end_headers(); self.wfile.write(b'ok'); return
+        self.send_response(403); self.end_headers()
+        self.wfile.write(b'Blocked request. This host ("x") is not allowed. To allow this host, add "x" to preview.allowedHosts in vite.config.js.')
+http.server.HTTPServer(('127.0.0.1', ${port}), H).serve_forever()
+`;
+    await setup.env.writeFile("/home/user/blocker.py", server, cc);
+    const started = await setup.env.exec(`(nohup python3 /home/user/blocker.py > /tmp/blk.log 2>&1 < /dev/null &)`, { timeout: 10 }, cc);
+    assert.ok(started.ok, JSON.stringify(started));
+    await assert.rejects(tool.execute("c2", { port, wait_seconds: 15 }, () => {}, tc, invocation, cc), (e: any) => /allowedHosts/.test(e.message) && /vite\.config/.test(e.message));
+    await setup.env.exec(`pkill -f "blocker.py" || true`, { timeout: 10 }, cc);
+  } finally {
+    _setE2bBackendForTests(undefined);
+    await _resetE2bPoolsForTests();
+  }
+});
+
 test("资产预览：静态站点项目 zip → 单开沙箱解压、启动静态服务，状态从 starting 到 ready 并给出地址；同一资产重复启动复用", async () => {
   await setMode("e2b");
   const backend = fakeE2bBackend();

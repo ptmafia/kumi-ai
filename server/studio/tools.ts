@@ -52,7 +52,7 @@ import { readSandboxDirFiles, readSandboxPath, storeAssetBytes } from "./assets"
 import { publishFilesAsApp, publishSettingsFor, readSandboxManifest, TOOLS_PATH } from "./cloudflare-publish";
 import { appsWithToolsFor, autoInstallForCreator, refOf } from "./apps/installs";
 import { appToolName, callAppTool } from "./apps/app-tools";
-import { waitForHttp } from "./preview";
+import { hostBlockedHint, waitForHttp } from "./preview";
 import { builtinSkillAllowed, builtinSkillsFor } from "./builtin-skills";
 import { safeFetch, safeHeaders, readLimited } from "../network";
 import { createSandboxTools, openSandboxFor, parseSandboxSettings, runSkillScriptInEnv } from "./sandbox";
@@ -1753,7 +1753,8 @@ export async function compileTools(
       description:
         "把沙箱里正在运行的 Web 服务给用户预览：返回公网预览地址，会话里出现可交互的预览窗口。" +
         "先用 bash 在后台启动服务并绑定 0.0.0.0，例如：cd /home/user/projects/app && (nohup python3 -m http.server 8000 --bind 0.0.0.0 > /tmp/app.log 2>&1 &)，" +
-        "或 (nohup npm run dev -- --host 0.0.0.0 --port 5173 > /tmp/app.log 2>&1 &)；然后用同一个端口调用本工具。",
+        "或 (nohup npm run dev -- --host 0.0.0.0 --port 5173 > /tmp/app.log 2>&1 &)；然后用同一个端口调用本工具。" +
+        "预览走公网域名：Vite 项目要在 vite.config 里设 server.allowedHosts / preview.allowedHosts 为 true，否则用户只会看到 403。",
       parameters: previewAppParams,
       executionMode: "sequential",
       async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
@@ -1765,6 +1766,8 @@ export async function compileTools(
         const base = await toolContext.env.exposePort(params.port, context);
         if (!base) fail(400, "当前执行服务不支持端口预览（需要 E2B，或实现了 /env/expose 的 Cloudflare / 自建执行服务）");
         const url = base!.replace(/\/?$/, "/") + String(params.path ?? "").replace(/^\/+/, "");
+        const blocked = await hostBlockedHint(toolContext.env, params.port, url, context);
+        if (blocked) fail(400, blocked);
         const title = (params.title?.trim() || `端口 ${params.port}`).slice(0, 80);
         emit(toolContext.ctx, toolContext.runId, "preview_ready", { url, port: params.port, title });
         return textResult({ preview: true, url, port: params.port, title, note: "预览地址在沙箱存活期间有效（空闲一段时间后沙箱会被回收，届时需要重新启动服务）。" });

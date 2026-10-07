@@ -419,3 +419,27 @@ test("ArtifactSplit：预览类（url）用 PreviewFrame 嵌入，不出现「�
   assert.doesNotMatch(html, />代码</);
   assert.doesNotMatch(html, /保存到资产库/);
 });
+
+test("Composer：选定的斜杠命令显示成标签（技能 / 模板 + 名字 + 移除），输入框里只剩补充文本，菜单收起", async () => {
+  const { Composer } = await import("../src/features/conversation/Composer.tsx");
+  const base = { onChange: () => {}, mode: "idle" as const, placeholder: "回复…", onSend: () => {}, onSteer: () => {}, onStop: () => {} };
+  const commands = [{ kind: "skill" as const, name: "app-creator", description: "创建应用" }];
+  const html = renderToStaticMarkup(h(Composer, { ...base, value: "/app-creator 做个待办", commands }));
+  assert.match(html, /data-slash-chip="skill"/);
+  assert.match(html, /\/app-creator/);
+  assert.match(html, /aria-label="移除技能 app-creator"/);
+  assert.match(html, /<textarea[^>]*>做个待办<\/textarea>/, "输入框里不再出现 /app-creator");
+  assert.doesNotMatch(html, /role="listbox"/, "选定后菜单收起");
+  const typing = renderToStaticMarkup(h(Composer, { ...base, value: "/app", commands }));
+  assert.match(typing, /role="listbox"/);
+  assert.doesNotMatch(typing, /data-slash-chip/);
+});
+
+test("UserMessage：调用技能的消息把技能名显示成标签，气泡里只剩补充要求", () => {
+  const html = renderToStaticMarkup(h(UserMessage, { text: "/app-creator 做个待办", skill: "app-creator", createdAt: 0 }));
+  assert.match(html, /data-skill-chip="app-creator"/);
+  assert.match(html, /做个待办/);
+  assert.doesNotMatch(html, />\/app-creator 做个待办</);
+  const plain = renderToStaticMarkup(h(UserMessage, { text: "/etc/hosts 怎么改", createdAt: 0 }));
+  assert.doesNotMatch(plain, /data-skill-chip/);
+});

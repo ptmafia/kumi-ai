@@ -35,11 +35,11 @@ export function PreviewFrame({ url, title }: { url: string; title: string }) {
   return (
     <object data={url} type="text/html" aria-label={`预览：${title}`} className="size-full bg-surface">
       <p className="m-0 p-6 text-ui text-ink-2">
-        浏览器无法内嵌这个预览，请
+        预览没有加载出来：服务可能已停止（沙箱空闲后会被回收），或拒绝了预览域名的访问。可以
         <a href={url} target="_blank" rel="noopener noreferrer">
           在新窗口打开
         </a>
-        。
+        查看具体原因，或让 Agent 重新启动服务后再预览。
       </p>
     </object>
   );

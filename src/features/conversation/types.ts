@@ -66,6 +66,8 @@ export type Turn = {
   user: {
     id: string;
     text: string;
+    /** 这条消息显式调用的技能（/名字）：气泡里显示成标签，text 仍是「/名字 补充要求」 */
+    skill?: string;
     createdAt: number;
     /** 主分支上同一位置的兄弟分支（spec Phase 5）：total>1 时显示 ‹ i/n › 切换器 */
     siblings?: { index: number; total: number; targets: string[] };

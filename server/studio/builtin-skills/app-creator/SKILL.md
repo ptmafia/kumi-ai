@@ -19,9 +19,9 @@ Pi Studio 里「一切扩展都是应用」。应用是一套静态前端（HTML
    mkdir -p /home/user/projects && cp -r <本技能目录>/templates/vite-ts /home/user/projects/<应用名>
    cd /home/user/projects/<应用名> && npm install
    ```
-   技能目录的位置见系统提示词里技能列表给出的路径。模板已经接好 SDK、manifest 和相对路径构建（`base: "./"`）。也可以换成 React / Vue 等框架，但要保留 `src/studio-sdk.js`、`studio-app.json`，并保持相对路径构建。
+   技能目录的位置见系统提示词里技能列表给出的路径。模板已经接好 SDK、manifest、Studio 主题（`src/studio-theme.css`）和相对路径构建（`base: "./"`）。也可以换成 React / Vue 等框架，但要保留 `src/studio-sdk.js`、`src/studio-theme.css`、`studio-app.json`，并保持相对路径构建；Vite 项目还要保留 `vite.config.ts` 里的 `allowedHosts: true`（否则预览打不开）。
 3. **写 `studio-app.json`**（见下文），只申请真正用到的权限。
-4. **写应用**：界面要完整可用，有加载中、空状态、出错状态；适配窄屏；中文文案。
+4. **写应用**：界面要完整可用，有加载中、空状态、出错状态；适配窄屏；中文文案；**外观严格遵循下文「界面风格」**，和 Studio 主界面一致。
 5. **构建并自查**：`npm run build`；需要看效果时 `npx vite preview --host 0.0.0.0 --port 4173` 后用 `preview_app` 预览。注意：在预览里应用连不上 Studio（`studio.ready()` 会报错），这是正常的——模板会显示「请在 Pi Studio 的应用页里打开」；只有发布后在 Studio 里打开才能调用能力。
 6. **发布**：`publish_app`，`path` 填构建产物目录（例如 `/home/user/projects/<应用名>/dist`），`name` 填应用名。
    `publish_app` 会自己去项目根目录（dist 的上一级）读 `studio-app.json` 和 `tools.js`，**不要**把它们复制进 dist（它们不该作为公开文件发布）。发布后应用自动安装到用户菜单栏，告诉用户可以在侧边栏的「应用」里打开，并说明它申请了哪些权限。
@@ -99,6 +99,19 @@ export default {
   平台没有配置 Studio 公网地址时 `studio` 为 null，工具里要判断。
 - 单次调用 30 秒超时。没有文件系统；需要持久化就用 `studio.data`。
 - **不要把密钥（第三方 API key 等）写进 tools.js**：应用上架到商店后，快照里的代码会随应用分发。需要调用要鉴权的外部服务时，先和用户确认方案。
+
+## 界面风格：必须和 Studio 一模一样
+
+应用嵌在 Studio 的页面里运行，外观和主界面不一致会显得很突兀。模板的 `src/studio-theme.css` 是 Studio 自己的设计变量与组件样式（由平台生成，**不要修改**），`main.ts` 第一行已经引入：
+
+- **只用它提供的变量和类**，不要自己定义颜色、字体、圆角、阴影，不要引入 Tailwind 主题色、Bootstrap、Material 等其他 UI 库的默认样式。需要额外样式时写在 `src/style.css`，取值只用 `var(--…)`。
+- 变量：表面 `--canvas`（页面底色）`--surface`（卡片）`--surface-2` `--hover` `--selected`；边框 `--border-strong`（控件）`--border-soft`（卡片）`--divider`；文字 `--ink` `--ink-2` `--ink-3` `--ink-4`；强调色 `--accent-ink` `--accent-soft`（只用于链接、焦点、少量强调）；状态 `--ok-bg/--ok-fg` `--warn-*` `--err-*` `--info-*`；字体 `--font-sans` `--font-serif`（只用于页面标题）`--font-mono`；圆角 `--radius-sm/md/lg/xl`；字号 `--text-caption/ui/body/heading/title-sm/title`。
+- 布局：`.page`（页面容器，窄内容加 `.page-narrow`）、`.page-header`、`.stack`（纵向间距）、`.row`（横向排列）、`.spacer`、`.divider`。
+- 文字：`.title`（衬线页面标题）、`.title-sm`、`.heading`、`.body`、`.muted`、`.caption`。
+- 组件：`<button>` 默认就是 Studio 的墨色主按钮，次要操作加 `.btn-secondary`，弱操作 `.btn-ghost`，危险 `.btn-danger`，小号 `.btn-sm`；`<input>` `<textarea>` `<select>` 直接就是 Studio 的输入框；`.field` + `<label>` + `.hint` 组成表单项；`.card`、`.list`（行列表）、`.badge` / `.badge-ok|warn|err|info`、`.alert` / `.alert-warn|err`、`.empty`（空状态）、`.spinner`、`.skeleton`、`<table>`。
+- Agent 的回复：渲染成 HTML 后放进 `.prose`（与会话正文同一排版）；流式阶段的纯文本用 `.prose.prose-plain`。
+- 风格基调：暖白纸色底、细边框、克制的强调色、留白充足；正文 13–14px；不要渐变、大面积色块、浓重阴影和 emoji 装饰。
+- 换成 React / Vue 等框架时，同样在入口引入 `studio-theme.css`，组件用上面的类名。
 
 ## SDK 要点（`src/studio-sdk.d.ts` 有完整类型）
 

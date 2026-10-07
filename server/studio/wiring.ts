@@ -56,7 +56,7 @@ import { registerRun, runContext, runOf } from "./run-context";
 import { acquireHarness, closeSessionHarness } from "./registry";
 import { skillResourcesFor, promptTemplatesFor } from "./skills-resources";
 import { mergeSkillLists, prepareSandbox, sandboxSettingsFor } from "./sandbox";
-import { builtinSkillsFor } from "./builtin-skills";
+import { builtinNamesFor, builtinSkillsFor } from "./builtin-skills";
 import { attachmentsBlock, saveUploads, syncUploadsToEnv, validateRunFiles, SANDBOX_UPLOADS_DIR, type RunFile, type UploadMeta } from "./uploads";
 import { applyRunCommand, enqueueRunCommand, pollRunCommands, recordHandledCommand, waitForCommandResult } from "./commands";
 import { INSTANCE_ID } from "./instance";
@@ -448,7 +448,8 @@ export async function runWithHarness(
         /* 失效绑定跳过 */
       }
     }
-    if (!bound) fail(404, `该 Agent 没有绑定技能「${request.name}」`);
+    // 内置技能（app-creator / skill-creator）不进 skillIds：提供条件满足就能直接用斜杠命令运行
+    if (!bound && !(await builtinNamesFor(ctx, cfg)).includes(request.name)) fail(404, `该 Agent 没有绑定技能「${request.name}」`);
   }
   if (request.kind === "template" && !promptTemplatesFor(cfg).some((t) => t.name === request.name))
     fail(404, `没有这个模板「${request.name}」`);

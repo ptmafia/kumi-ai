@@ -408,6 +408,7 @@ test("I6：显式调用技能落库的用户消息（<skill …> 全文）在转
   const messages: ChatMessage[] = [{ id: "u1", role: "user", content: invocation, data: { role: "user", content: invocation }, runId: "r1", createdAt: 1 }];
   const turns = buildTurns({ messages, running: false, partial: "", tools: {}, approvals: [], notices: [], error: null, label: (n: string) => ({ kind: "tool", kindLabel: "工具", name: n }) } as any);
   assert.equal(turns[0].user?.text, "/campaign-analysis 只看最近 7 天");
+  assert.equal(turns[0].user?.skill, "campaign-analysis", "标出调用的技能，气泡里显示成标签");
   const bare = invocation.split("\n\n只看最近 7 天")[0];
   const turns2 = buildTurns({ messages: [{ ...messages[0], content: bare, data: { role: "user", content: bare } }], running: false, partial: "", tools: {}, approvals: [], notices: [], error: null, label: (n: string) => ({ kind: "tool", kindLabel: "工具", name: n }) } as any);
   assert.equal(turns2[0].user?.text, "/campaign-analysis");

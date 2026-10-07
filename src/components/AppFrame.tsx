@@ -28,7 +28,7 @@ export const AppFrame = forwardRef<HTMLIFrameElement, { url: string; title: stri
       sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-downloads"
       referrerPolicy="no-referrer"
       allow="clipboard-write"
-      className="size-full border-0 bg-surface"
+      className="size-full border-0 bg-canvas"
     />
   );
 });

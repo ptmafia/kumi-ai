@@ -1,5 +1,5 @@
 import { formatBytes } from "../../../shared/attachments";
-import { FileText } from "lucide-react";
+import { BookOpen, FileText } from "lucide-react";
 import ReactMarkdown, { defaultUrlTransform, type Components, type UrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { AgentAvatar } from "@/components/AgentAvatar";
@@ -13,6 +13,8 @@ const hoverMeta =
 
 export type UserMessageProps = {
   text: string;
+  /** 显式调用的技能名：text 以「/名字」开头时把它显示成标签 */
+  skill?: string;
   createdAt: number;
   /** 同一位置的兄弟分支；total>1 时显示 ‹ i/n › 切换器（spec Phase 5） */
   siblings?: { index: number; total: number; targets: string[] };
@@ -32,7 +34,7 @@ export type UserMessageProps = {
   onDownloadFile?: (id: string, name: string) => void;
 };
 
-export function UserMessage({ text, createdAt, siblings, label, onSwitch, onEdit, onLabel, images, imageSrc, files, onDownloadFile }: UserMessageProps) {
+export function UserMessage({ text, skill, createdAt, siblings, label, onSwitch, onEdit, onLabel, images, imageSrc, files, onDownloadFile }: UserMessageProps) {
   // 没有 onSwitch（查看者、归档、运行中）时不显示切换器：点了没反应比不显示更糟（评审 M5）
   const many = !!siblings && siblings.total > 1 && !!onSwitch;
   const go = (delta: number) => {
@@ -74,7 +76,21 @@ export function UserMessage({ text, createdAt, siblings, label, onSwitch, onEdit
           ))}
         </div>
       )}
-      {text && <div className="max-w-[80%] rounded-xl rounded-br-xs bg-user-bubble px-3.5 py-2 text-body whitespace-pre-wrap break-words text-ink">{text}</div>}
+      {text && (
+        <div className="max-w-[80%] rounded-xl rounded-br-xs bg-user-bubble px-3.5 py-2 text-body whitespace-pre-wrap break-words text-ink">
+          {skill && text.startsWith(`/${skill}`) ? (
+            <>
+              <span data-skill-chip={skill} className="mr-1.5 inline-flex items-center gap-1 rounded-md bg-accent-soft px-1.5 align-[1px] text-caption text-accent-ink">
+                <BookOpen className="size-3.5" />
+                <span className="font-mono">/{skill}</span>
+              </span>
+              {text.slice(skill.length + 1).trim()}
+            </>
+          ) : (
+            text
+          )}
+        </div>
+      )}
       <div className={cn(hoverMeta, many && "opacity-100")}>
         {many && (
           <span className="flex items-center gap-0.5 text-ink-3">

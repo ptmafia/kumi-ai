@@ -2,7 +2,7 @@
 export declare const PROTOCOL: 1;
 export declare class StudioError extends Error {
   status: number;
-  /** 给程序判断的错误代码；"integration_not_connected"：使用者还没连接这个系统集成（或授权已失效），提示他去「连接与能力 → 系统集成」连接 */
+  /** 给程序判断的错误代码；"integration_not_connected"：使用者还没连接这个系统集成（或授权已失效），提示对方去「连接与能力 → 系统集成」连接 */
   code?: string;
   constructor(status: number, message: string, code?: string);
 }

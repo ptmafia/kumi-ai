@@ -278,7 +278,7 @@ const dict: Record<string, string> = {
   "转移所有权": "Transfer ownership",
   "邀请成员": "Invite member",
   "成员": "Members",
-  "缺少 sessionId": "sessionId is required",
+  "缺少会话信息，刷新页面后再试": "Conversation info is missing. Refresh the page and try again",
   "回收站里你放进去的内容会全部彻底删除，无法恢复。": "Everything you moved to Trash will be permanently deleted. This can't be undone.",
   "回收站里你放进去的 {n} 项会彻底删除，无法恢复。别人放进回收站的内容不受影响。": "The {n} items you moved to Trash will be permanently deleted. This can't be undone. Items other people moved to Trash aren't affected.",
   "说明": "Description",

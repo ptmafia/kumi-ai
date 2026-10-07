@@ -30,7 +30,7 @@ async function tableIdOf(w: Where): Promise<string | null> {
 async function ensureTable(w: Where): Promise<string> {
   const existing = await tableIdOf(w);
   if (existing) return existing;
-  if (!w.ctx) fail(500, "缺少应用数据表的上下文");
+  if (!w.ctx) fail(500, "应用数据暂时不可用，请稍后重试");
   const shared = w.userId === "";
   try {
     const a = await createAsset(

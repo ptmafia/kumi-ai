@@ -254,6 +254,6 @@ export async function oauthProviderFor(
   baseUrl: string,
 ) {
   const r = await resource(ctx, resourceId, "mcp");
-  if (r.data.auth !== "oauth") fail(400, "该 MCP 连接未启用 OAuth");
+  if (r.data.auth !== "oauth") fail(400, "这个 MCP 连接没有启用 OAuth");
   return new StudioOAuthProvider(ctx, resourceId, baseUrl);
 }

@@ -53,7 +53,7 @@ test("agentIds 里有不存在的 Agent 时拒绝创建：404 原文案，且不
     store.createApiKey(ctx, "k-unknown-agent", "editor", ["agent_does_not_exist"], null),
     (e: any) => {
       assert.equal(e.status, 404);
-      assert.equal(e.message, "找不到资源或资源不属于当前工作空间");
+      assert.equal(e.message, "找不到资产，或资产不属于当前工作空间");
       return true;
     },
   );

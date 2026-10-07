@@ -236,7 +236,7 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
   // GET /assets/messages?sessionId=：这个会话里哪些消息已经存进资产库（调用者看得到的），[{entryId, assetId}]
   if (method === "GET" && parts[1] === "messages" && parts.length === 2) {
     const sessionId = url.searchParams.get("sessionId") || "";
-    if (!sessionId) fail(400, "缺少 sessionId");
+    if (!sessionId) fail(400, "缺少会话信息，刷新页面后再试");
     const rows = await repo(Assets)
       .createQueryBuilder("a")
       .innerJoin("asset_messages", "m", "m.id = a.locatorId")
@@ -366,7 +366,7 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
       await h.json(req, 10000),
     );
     if (b.dryRun) {
-      if (b.parentId === undefined) fail(400, "缺少目标目录");
+      if (b.parentId === undefined) fail(400, "请选择目标目录");
       h.send(res, await previewMove(ctx, id, b.parentId ?? null, b.sharing ?? "follow"));
       return true;
     }

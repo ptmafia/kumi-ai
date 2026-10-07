@@ -200,7 +200,7 @@ test("read_skill_file 在技能未加载时拒绝", async () => {
         invocationStub,
         chordContext,
       ),
-    /请先加载此技能/,
+    /请先加载这个技能/,
   );
 });
 
@@ -964,7 +964,7 @@ test("执行前权限复核：自定义工具资源在注册之后被编辑过�
   await updateRows("assets", { id: toolRes.id }, { updatedAt: toolRes.updatedAt + 1000 });
   await assert.rejects(
     tool.execute("tc-drift", { operation: "add", a: 1, b: 1 }, () => {}, tc, invocationStub, chordContext),
-    /工具权限或配置已变更，请重新发起任务/,
+    /工具权限或配置已变更，请重新运行/,
   );
 });
 
@@ -1175,7 +1175,7 @@ test("call_agent 对未绑定的子 Agent 名称返回 403", async () => {
         invocationStub,
         chordContext,
       ),
-    /该子 Agent 未绑定到此 Agent/,
+    /这个子 Agent 没有绑定到当前 Agent/,
   );
 });
 
@@ -2088,7 +2088,7 @@ test("run_skill_script 在技能未加载时拒绝", async () => {
         invocationStub,
         chordContext,
       ),
-    /请先加载此技能/,
+    /请先加载这个技能/,
   );
 });
 
@@ -2209,7 +2209,7 @@ test("workspace 配置在运行期间发生漂移（settings 或 secret 改变�
           invocationStub,
           chordContext,
         ),
-      /脚本执行服务配置已变更，请重新发起任务/,
+      /执行服务配置已变更，请重新运行/,
     );
   } finally {
     await setWorkspaceSandbox(sandboxBase, "k");
@@ -2242,7 +2242,7 @@ test("run_skill_script 发往隔离执行服务的请求经过 safeFetch：未�
           invocationStub,
           chordContext,
         ),
-      /本地或私有网络/,
+      /本地或内网/,
     );
   } finally {
     await setWorkspaceSandbox(sandboxBase, "k");
@@ -2931,7 +2931,7 @@ test("执行前权限复核：MCP 资源在注册之后被编辑过（updatedAt 
         invocationStub,
         chordContext,
       ),
-    /MCP 权限或配置已变更，请重新发起任务/,
+    /MCP 权限或配置已变更，请重新运行/,
   );
 });
 

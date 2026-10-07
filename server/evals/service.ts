@@ -46,7 +46,7 @@ export async function evalStatus(ctx: Context): Promise<EvalStatus> {
 }
 
 export async function saveEvalSettings(ctx: Context, b: JudgeConfig): Promise<EvalStatus> {
-  if (ctx.role !== "owner") fail(403, "此操作需要工作空间所有者权限");
+  if (ctx.role !== "owner") fail(403, "只有工作空间所有者可以这样做");
   await resource({ ...ctx, trusted: true }, b.providerId, "provider");
   await transaction(async () => {
     const row = await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, settings: true } });
@@ -61,7 +61,7 @@ export async function saveEvalSettings(ctx: Context, b: JudgeConfig): Promise<Ev
   return evalStatus(ctx);
 }
 
-const NO_JUDGE = msg("还没有可用的评判模型：先在「设置 → 模型」里添加一个模型连接");
+const NO_JUDGE = msg("还没有可用的评判模型：先在「设置 → 模型连接」里添加一个模型连接");
 async function resolveJudge(ctx: Context, override?: Partial<JudgeConfig>): Promise<JudgeConfig> {
   if (override?.providerId) {
     // 指定评判模型：按调用者自己的权限读（不能借评估用到看不到的模型连接）
@@ -278,7 +278,7 @@ export async function createEvalRun(
   let metrics: MetricSpec[];
   const config: RunConfig = { metrics: [], judge };
   if (b.kind === "dataset") {
-    if (!b.setId) fail(400, "缺少评估集");
+    if (!b.setId) fail(400, "请选择评估集");
     const set = await getEvalSet(ctx, b.setId!);
     const cases: EvalSetCase[] = set.data.cases ?? [];
     if (!cases.length) fail(400, "评估集里还没有用例");
@@ -387,7 +387,7 @@ const assertRunOwner = (ctx: Context, run: EvalRunRow) => {
 export async function cancelEvalRun(ctx: Context, id: string): Promise<void> {
   requireEdit(ctx);
   const run = await evalRunFor(ctx, id);
-  if (run.kind === "auto") fail(400, "自动评估在 Agent 的评估设置里关闭");
+  if (run.kind === "auto") fail(400, "自动评估不能在这里取消，请在 Agent 的评估设置里关闭");
   assertRunOwner(ctx, run);
   await transaction(async () => {
     await lockRun(run.id);
@@ -986,7 +986,7 @@ async function waitCaseRun(ctx: Context, run: EvalRunRow, sessionId: string, run
       }
       if (r?.status === "awaiting_approval") {
         await cancelStudioRun({ ...ctx, system: true }, runId).catch(() => undefined);
-        throw new Error(msg("需要人工确认的工具调用，评估无法自动继续"));
+        throw new Error(msg("有工具调用需要人工确认，评估无法继续"));
       }
       const latest = await repo(EvalRuns).findOne({ where: { id: run.id }, select: { id: true, status: true } });
       if (latest?.status === "cancelled" || Date.now() > deadline) {

@@ -465,7 +465,7 @@ export async function runWithHarness(
       }
     }
     // 内置技能（app-creator / skill-creator）不进 skillIds：提供条件满足就能直接用斜杠命令运行
-    if (!bound && !(await builtinNamesFor(ctx, cfg)).includes(request.name)) fail(404, "该 Agent 没有绑定技能「{name}」", { name: request.name });
+    if (!bound && !(await builtinNamesFor(ctx, cfg)).includes(request.name)) fail(404, "这个 Agent 没有绑定技能「{name}」", { name: request.name });
   }
   if (request.kind === "template" && !promptTemplatesFor(cfg).some((t) => t.name === request.name))
     fail(404, "没有这个模板「{name}」", { name: request.name });
@@ -486,7 +486,7 @@ export async function runWithHarness(
   if (cfg.providerId !== "demo") {
     const p = await resource(ctx, cfg.providerId, "provider");
     // 必须 await：resourceSecret 是 async，漏掉的话 Promise 恒为 truthy，这道预检永不触发
-    if (!(await resourceSecret(ctx, p.id))) fail(400, "该模型连接尚未设置 API Key");
+    if (!(await resourceSecret(ctx, p.id))) fail(400, "这个模型连接还没有设置 API Key");
   }
   // ↓ 从并发检查到预留槽位必须在同一个同步区间内完成（spec §6.3 第三类）：上限是
   // 纯内存聚合判断（harnessRuns.size），数据库约束表达不了。下面的建行事务是让出
@@ -735,7 +735,7 @@ async function driveStudioRun(
           tc.sandboxSkills = setup.skills;
         } else {
           console.warn(`[wiring] 运行 ${runId} 沙箱不可用：${setup.error}`);
-          emit(ctx, runId, "run_notice", { text: `沙箱不可用，本次运行的 bash / read / write / edit 工具无法执行：${setup.error}` });
+          emit(ctx, runId, "run_notice", { text: `沙箱暂时不可用，这次运行用不了文件和命令工具：${setup.error}` });
         }
       }
       // 会话附件：沙箱开着就把全部附件（含之前消息的）同步进 /home/user/uploads（沙箱可能已被回收重建）；

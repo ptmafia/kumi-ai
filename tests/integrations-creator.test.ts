@@ -138,7 +138,7 @@ test("内置 integration-creator：SKILL.md 符合规范，带五个平台的参
   assert.equal(meta.name, "integration-creator");
   for (const p of ["google", "meta", "slack", "github", "notion"]) assert.ok(files[`references/${p}.md`], p);
   for (const tool of CREATOR_TOOLS) assert.match(files["SKILL.md"], new RegExp(tool));
-  assert.match(files["SKILL.md"], /绝不在对话里向用户要密钥/);
+  assert.match(files["SKILL.md"], /不在对话里向用户要密钥/);
   await assert.rejects(saveSkillFiles(owner, { "SKILL.md": Buffer.from(files["SKILL.md"]) }), /内置技能名/);
 });
 
@@ -340,13 +340,15 @@ test("集成构建助手：POST /integrations/assistant 返回开了 integration
   assert.equal(fresh.status, 200, JSON.stringify(fresh.body));
   assert.notEqual(fresh.body.agentId, a.body.agentId);
   const en = await resource(owner, fresh.body.agentId, "agent");
-  assert.equal(en.name, "Integration Builder");
+  assert.equal(en.name, "Integration builder");
   assert.doesNotMatch(en.data.prompt, /[㐀-鿿]/);
 });
 
 test("技能说明：应用授权按集成标识（slug）记录（删后同名新建，已授权的应用可以调用新的）；DELETE / PUT / PATCH 必须是写操作", () => {
   const creator = BUILTIN_SKILLS[INTEGRATION_CREATOR_NAME]["SKILL.md"];
   const app = BUILTIN_SKILLS["app-creator"]["SKILL.md"];
-  for (const md of [creator, app]) assert.match(md, /授权按集成标识（slug）记录：集成删除后再用同一个标识新建，已授权的应用可以调用新的集成/);
+  // 只在 integration-creator 第 4 步写一次，app-creator 引用它
+  assert.match(creator, /授权按集成标识（slug）记录：集成删除后再用同一个标识新建，已授权的应用可以调用新的集成/);
+  assert.match(app, /授权按集成标识记录（规则见 integration-creator 技能第 4 步）/);
   assert.match(creator, /`DELETE` \/ `PUT` \/ `PATCH` 必须是 `write`/);
 });

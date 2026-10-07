@@ -114,7 +114,7 @@ export async function rowOf(ctx: Context, id: string, includeDeleted = false): P
   return row;
 }
 
-const NOT_FOUND = msg("找不到资源或资源不属于当前工作空间");
+const NOT_FOUND = msg("找不到资产，或资产不属于当前工作空间");
 
 /** 读取跳过权限检查：系统内部维护全部跳过；运行内部（trusted）只对配置类资产跳过 */
 const skipsAcl = (ctx: Context, kind: AssetKind) => !!ctx.system || (!!ctx.trusted && CONFIG_KINDS.has(kind));
@@ -135,7 +135,7 @@ export async function getAsset(
   const permission: Level = ctx.system ? "manage" : skipsAcl(ctx, row!.kind as AssetKind) && need === "view" ? "view" : await permissionOf(ctx, row!);
   if (!atLeast(permission, "view")) fail(404, NOT_FOUND);
   if (!atLeast(permission, need)) {
-    if (need === "manage") fail(403, "只有所有者或管理者可以执行这个操作");
+    if (need === "manage") fail(403, "只有所有者或有管理权限的成员可以这样做");
     fail(403, "你对这个资产只有查看权限");
   }
   const data = o.withData === false ? undefined : await readDetail(row!.kind as AssetKind, row!);
@@ -361,7 +361,7 @@ export async function assetVersions(ctx: Context, id: string) {
 /** 某个版本的快照（回滚用；调用方负责重新校验 data） */
 export async function assetVersion(ctx: Context, id: string, version: number) {
   const row = await repo(AssetVersions).findOneBy({ assetId: id, workspaceId: ctx.workspaceId, version });
-  if (!row) fail(404, "该版本不存在");
+  if (!row) fail(404, "找不到这个版本");
   const snap = safeParse(row!.snapshot);
   return { name: row!.name, kind: snap.kind as AssetKind, data: snap.data ?? {} };
 }
@@ -488,7 +488,7 @@ export async function patchAsset(ctx: Context, id: string, p: { name?: string; d
   }
   if (p.description !== undefined) fields.description = String(p.description).slice(0, 2000);
   if (p.parentId !== undefined && p.parentId !== a.parentId) {
-    if (!atLeast(a.permission, "manage")) fail(403, "只有所有者或管理者可以移动这个资产");
+    if (!atLeast(a.permission, "manage")) fail(403, "只有所有者或有管理权限的成员可以移动这个资产");
     await assertMovable(ctx, a, p.parentId);
   }
   const move = p.parentId !== undefined && p.parentId !== a.parentId;
@@ -517,7 +517,7 @@ export async function shareAsset(
     if (s.grants) {
       const members = new Set((await repo(Memberships).find({ where: { workspaceId: ctx.workspaceId }, select: { userId: true } })).map((m) => m.userId));
       for (const g of s.grants) {
-        if (!members.has(g.userId)) fail(400, "只能分享给本工作空间的成员");
+        if (!members.has(g.userId)) fail(400, "只能分享给当前工作空间的成员");
         if (!["view", "edit", "manage"].includes(g.permission)) fail(400, "权限只能是查看、编辑或管理");
       }
       before = new Map((await repo(AssetGrants).find({ where: { assetId: id } })).map((g) => [g.userId, g.permission as Level]));

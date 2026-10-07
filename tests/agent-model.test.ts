@@ -85,7 +85,7 @@ test("draftFromResource：数字字段转成文本；字段集合与 DRAFT_KEYS 
   assert.equal(d.temperature, "0.5");
   assert.deepEqual(Object.keys(d).sort(), [...DRAFT_KEYS].sort());
   assert.equal(newAgentDraft().name, "");
-  assert.match(newAgentDraft().prompt, /营销分析助手/);
+  assert.match(newAgentDraft().prompt, /团队的助手/);
 });
 
 test("isDirty：老数据缺 artifactEnabled / starters / autoApprove / subAgentIds 等键，与写明默认值的同一份配置比较不算改动", () => {

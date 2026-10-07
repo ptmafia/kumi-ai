@@ -65,7 +65,7 @@ function takeRate(key: string) {
     windows.set(key, { count: 1, resetAt: t + 60_000 });
     return;
   }
-  if (w.count >= limit) fail(429, "应用调用太频繁（每分钟最多 {n} 次），请稍后再试", { n: limit });
+  if (w.count >= limit) fail(429, "应用调用太频繁（每分钟最多 {n} 次），请稍后重试", { n: limit });
   w.count++;
 }
 

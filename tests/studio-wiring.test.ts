@@ -651,7 +651,7 @@ test("前置项 4：运行结束后 MCP 连接被关闭，异常路径也不泄�
       const r2 = await runWithHarness(ctx, agent2.id, session2, "触发失败");
       row2 = await waitForRunSettled(r2.runId);
       assert.equal(row2.status, "failed", JSON.stringify(row2));
-      assert.match(row2.error || "", /找不到资源/);
+      assert.match(row2.error || "", /找不到资产/);
       assert.deepEqual(
         opened.filter((x) => x === r2.runId).sort(),
         closed.filter((x) => x === r2.runId).sort(),
@@ -747,7 +747,7 @@ test("修复 1-1 鉴权：viewer 角色发起运行应返回 403，且不产生�
     () => runWithHarness(viewerCtx, agent.id, sessionId, "尝试运行"),
     (err: any) => {
       assert.equal(err.status, 403);
-      assert.match(err.message, /当前成员只有查看权限/);
+      assert.match(err.message, /你是查看者，不能这样做；需要编辑权限请联系所有者。/);
       return true;
     },
   );
@@ -781,7 +781,7 @@ test("修复 1-3 API Key 预检且顺序正确：未设密钥的 provider 返回
     () => runWithHarness(ctx, agent.id, sessionId, "触发预检"),
     (err: any) => {
       assert.equal(err.status, 400);
-      assert.match(err.message, /该模型连接尚未设置 API Key/);
+      assert.match(err.message, /这个模型连接还没有设置 API Key/);
       return true;
     },
   );
@@ -897,7 +897,7 @@ test("修复 1-7 异常失败后释放会话互斥锁：失败路径不释放会
     const r1 = await runWithHarness(ctx, agent.id, sessionId, "触发失败");
     row1 = await waitForRunSettled(r1.runId);
     assert.equal(row1.status, "failed", JSON.stringify(row1));
-    assert.match(row1.error || "", /找不到资源/);
+    assert.match(row1.error || "", /找不到资产/);
   } finally {
     offDeleteProvider();
   }
@@ -3978,7 +3978,7 @@ test("终审 I7：执行服务不可达时，开了沙箱工具的 Agent 运行�
     assert.equal(row.status, "completed", JSON.stringify(row));
     const notice = (await eventsOfRun(r.runId)).find((e) => e.type === "run_notice");
     assert.ok(notice, "应有 run_notice");
-    assert.match(JSON.parse(notice!.data).text, /沙箱不可用/);
+    assert.match(JSON.parse(notice!.data).text, /沙箱暂时不可用/);
   } finally {
     await updateRows("workspaces", { id: workspaceId }, { settings: "{}" });
   }

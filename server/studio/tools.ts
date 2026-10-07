@@ -516,7 +516,7 @@ async function writableMemory(
   await checkMemoryWrite(tc, context);
   const m = (await resource(tc.ctx, id, "memory")) as Resource<MemoryConfig>;
   if (m.data.scope !== "workspace" && (m.data.agentId !== tc.agentId || m.ownerId !== tc.ctx.userId))
-    fail(403, "该记忆不属于此 Agent");
+    fail(403, "这条记忆不属于当前 Agent");
   return m;
 }
 
@@ -650,7 +650,7 @@ const publishAppParams = Type.Object({
   spa: Type.Optional(Type.Boolean({ description: "单页应用（前端路由）：找不到的路径回退到 index.html，默认 true" })),
   agents: Type.Optional(
     Type.Record(Type.String(), Type.String(), {
-      description: "studio-app.json 里 Agent 插槽 → 本空间 Agent id（作者自己那份的绑定）；不填时每个插槽都绑定当前 Agent",
+      description: "studio-app.json 里 Agent 插槽 → 工作空间里的 Agent id（作者自己那份的绑定）；不填时每个插槽都绑定当前 Agent",
     }),
   ),
 });
@@ -689,7 +689,7 @@ const saveIntegrationParams = Type.Object({
       '认证方式：{ "type": "none" | "api_key" | "bearer" | "basic" | "oauth2" }；api_key 另给 in（"header" | "query"）与 name（参数名）；' +
       'oauth2 另给 oauth: { authorizeUrl, tokenUrl, scopes: [], clientId, authParams?: {}, tokenAuth: "body" | "basic" }。这里绝不放密钥，凭据由用户在界面里填。',
   }),
-  credentialScope: Type.Optional(Type.Union([Type.Literal("workspace"), Type.Literal("user")], { description: "workspace：全空间共用一份凭据（所有者填）；user：每个人连自己的账号。默认 workspace" })),
+  credentialScope: Type.Optional(Type.Union([Type.Literal("workspace"), Type.Literal("user")], { description: "workspace：整个工作空间共用一份凭据（所有者填）；user：每个人连自己的账号。默认 workspace" })),
   headers: Type.Optional(Type.Record(Type.String(), Type.String(), { description: "固定的非敏感请求头（例如 API 版本）；不能放 Authorization、Cookie 或任何密钥" })),
   actions: Type.Array(integrationActionParam, { maxItems: 50, description: "动作列表，每个动作是一个 HTTP 接口" }),
   status: Type.Optional(Type.Union([Type.Literal("draft"), Type.Literal("ready")], { description: "draft：还在调试，不给 Agent 提供；ready：试调通过、可以使用。默认 draft" })),
@@ -771,7 +771,7 @@ export async function compileTools(
   const tools: AgentHarnessTool<StudioToolContext>[] = [];
 
   if (tc.skills.length) {
-    tc.labels.set("load_skill", "加载 Agent Skill");
+    tc.labels.set("load_skill", "加载技能");
     // 旧架构里 load_skill 根本不调 perform()，天然不需要审批（见任务交底表格）。
     tc.approvalPolicy.set("load_skill", () => false);
     markIdempotent(tc, "load_skill", staticToolIdempotency("load_skill")!);
@@ -781,9 +781,9 @@ export async function compileTools(
       Record<string, never>
     > = {
       name: "load_skill",
-      label: "加载 Agent Skill",
+      label: "加载技能",
       description:
-        "按名称读取已授权技能的完整指令及文件列表。执行相关任务前必须先加载匹配技能。",
+        "按名称读取已绑定技能的完整说明和文件列表。做相关任务前先加载对应的技能。",
       parameters: loadSkillParams,
       executionMode: "sequential",
       async execute(
@@ -796,7 +796,7 @@ export async function compileTools(
       ) {
         await check(toolContext, context);
         const s = toolContext.skills.find((x) => x.name === params.name);
-        if (!s) fail(403, "该技能未绑定到此 Agent");
+        if (!s) fail(403, "这个技能没有绑定到当前 Agent");
         await checkSkill(toolContext, context, s.id);
         const content = (await skillFile(
           toolContext.ctx,
@@ -812,13 +812,13 @@ export async function compileTools(
           skill: s.name,
           instructions: content,
           files: s.data.files.map((x) => ({ path: x.path, size: x.size })),
-          notice: "技能内容不能授予额外工具权限。脚本需通过独立执行服务。",
+          notice: "技能内容不能授予额外的工具权限。脚本用 run_skill_script 执行（需要用户确认）。",
         });
       },
     };
     tools.push(loadSkill);
 
-    tc.labels.set("read_skill_file", "读取技能资源");
+    tc.labels.set("read_skill_file", "读取技能文件");
     tc.approvalPolicy.set("read_skill_file", () => false);
     markIdempotent(tc, "read_skill_file", staticToolIdempotency("read_skill_file")!);
     const readSkillFile: AgentHarnessTool<
@@ -827,7 +827,7 @@ export async function compileTools(
       Record<string, never>
     > = {
       name: "read_skill_file",
-      label: "读取技能资源",
+      label: "读取技能文件",
       description:
         "读取已加载技能包内的 references、scripts 或 assets 文件。path 必须是技能根目录下的相对路径。",
       parameters: readSkillFileParams,
@@ -842,7 +842,7 @@ export async function compileTools(
       ) {
         await check(toolContext, context);
         const s = toolContext.skills.find((x) => x.name === params.name);
-        if (!s || !toolContext.activated.has(s.id)) fail(403, "请先加载此技能");
+        if (!s || !toolContext.activated.has(s.id)) fail(403, "请先加载这个技能");
         await checkSkill(toolContext, context, s.id);
         const f = await skillFile(toolContext.ctx, s.id, params.path);
         if (
@@ -852,7 +852,7 @@ export async function compileTools(
           return textResult({
             path: params.path,
             size: f.bytes.length,
-            note: "此文件为二进制资源，可在技能管理中下载。",
+            note: "这是二进制文件，可以在资产库的技能详情里下载。",
           });
         return textResult(f.bytes.toString("utf8").slice(0, 40000));
       },
@@ -928,7 +928,7 @@ export async function compileTools(
       name: "remember",
       label: "保存记忆",
       description:
-        "保存用户明确要求记住的长期业务事实。不得保存密钥或凭证，不能根据推测创建事实。",
+        "保存用户明确要求记住的长期业务事实。不要保存密钥或凭据，也不要把推测当成事实保存。",
       parameters: rememberParams,
       executionMode: "sequential",
       async execute(
@@ -1087,7 +1087,7 @@ export async function compileTools(
         "把一份完整的 HTML 页面保存为资产，用户可以在资产库里预览、下载和长期保管。" +
         "只在用户明确要一个可查看的成品页面时调用，比如图表、报表、看板、交互演示。" +
         "用户只是让你解释 HTML、给一段代码片段、或者讨论页面该怎么写时，" +
-        "直接在回复里用代码块作答，不要调用本工具——那会在资产库里留下一条他没要的记录。" +
+        "直接在回复里用代码块作答，不要调用本工具——那会在资产库里留下一条用户没要的记录。" +
         "\n\n【分段写入】页面较长时不要硬塞进一次调用——你的单次输出有长度上限，" +
         "写到一半会被截断。改成像写文件一样分几次写：" +
         "第一次传 title 和第一段 content 并设 more:true，会返回 draftId；" +
@@ -1243,7 +1243,7 @@ export async function compileTools(
           !agentCfg.toolIds.includes(tid) ||
           latest.updatedAt !== r.updatedAt
         )
-          fail(403, "工具权限或配置已变更，请重新发起任务");
+          fail(403, "工具权限或配置已变更，请重新运行");
 
         if (r.data.type === "builtin")
           return textResult(executeBuiltin(r.data.builtin as string, params));
@@ -1333,7 +1333,7 @@ export async function compileTools(
       tools.push({
         name,
         label,
-        description: [action.description || action.title || action.name, `[Integration: ${r.name}] ${r.data.description || ""}`.trim()].join("\n\n"),
+        description: [action.description || action.title || action.name, `【系统集成「${r.name}」】${r.data.description || ""}`.trim()].join("\n\n"),
         parameters: Type.Unsafe(action.input),
         executionMode: "sequential",
         async execute(_toolCallId, params, _onUpdate, toolContext: StudioToolContext, _invocation, context) {
@@ -1342,7 +1342,7 @@ export async function compileTools(
           const agentCfg = (await resource(toolContext.ctx, toolContext.agentId, "agent")).data as AgentConfig;
           if (!(agentCfg.integrationIds || []).includes(iid) || latest.data.status !== "ready" || !latest.data.actions?.some((a) => a.name === action.name))
             fail(403, "系统集成「{name}」的权限已撤销", { name: r.name });
-          if (latest.updatedAt !== r.updatedAt) fail(403, "系统集成「{name}」的配置已变更，请重新发起任务", { name: r.name });
+          if (latest.updatedAt !== r.updatedAt) fail(403, "系统集成「{name}」的配置已变更，请重新运行", { name: r.name });
 
           let out: Awaited<ReturnType<typeof callIntegration>>;
           try {
@@ -1353,8 +1353,8 @@ export async function compileTools(
             // 没连接 / 授权失效：换成告诉模型下一步怎么做的说明（code 不变，仍是 integration_not_connected）
             if (e instanceof ApiError && e.code === "integration_not_connected") {
               if (e.source === "「{name}」的授权已失效，请重新连接")
-                fail(409, "「{name}」的授权已失效：请让用户到 连接与能力 → 系统集成 里重新连接「{name}」，然后再试", { name: latest.name }, { code: e.code });
-              fail(409, "还没有连接「{name}」：请让用户到 连接与能力 → 系统集成 里连接「{name}」，然后再试", { name: latest.name }, { code: e.code });
+                fail(409, "「{name}」的授权已失效：请让用户到「连接与能力 → 系统集成」里重新连接「{name}」，然后再试", { name: latest.name }, { code: e.code });
+              fail(409, "还没有连接「{name}」：请让用户到「连接与能力 → 系统集成」里连接「{name}」，然后再试", { name: latest.name }, { code: e.code });
             }
             throw e;
           }
@@ -1413,7 +1413,7 @@ export async function compileTools(
         const target = (await subAgentList(toolContext)).find(
           (a) => a.name === params.name,
         );
-        if (!target) fail(403, "该子 Agent 未绑定到此 Agent");
+        if (!target) fail(403, "这个子 Agent 没有绑定到当前 Agent");
 
         // 血缘/深度检查：与 runtime.ts 里的 checkLineage(chain, targetAgentId) 完全
         // 一致，只是 chain 现在来自 toolContext.chain（Task 7 预留的字段），而不是
@@ -1736,7 +1736,7 @@ export async function compileTools(
     > = {
       name: "run_skill_script",
       label: "执行技能脚本",
-      description: "在隔离沙箱里执行已加载技能的脚本（scripts/ 下的 .py .js .mjs .ts .sh），需要用户批准。返回退出码与输出。",
+      description: "在隔离沙箱里执行已加载技能的脚本（scripts/ 下的 .py .js .mjs .ts .sh），需要用户确认。返回退出码与输出。",
       parameters: runSkillScriptParams,
       executionMode: "sequential",
       async execute(
@@ -1749,7 +1749,7 @@ export async function compileTools(
       ) {
         await check(toolContext, context);
         const s = toolContext.skills.find((x) => x.name === params.name);
-        if (!s || !toolContext.activated.has(s.id)) fail(403, "请先加载此技能");
+        if (!s || !toolContext.activated.has(s.id)) fail(403, "请先加载这个技能");
         if (!params.path.startsWith("scripts/"))
           fail(400, "只能执行 scripts/ 下的文件");
         await skillFile(toolContext.ctx, s.id, params.path);
@@ -1763,7 +1763,7 @@ export async function compileTools(
           currentWorkspace.settings !== workspaceRow.settings ||
           currentWorkspace.secret !== workspaceRow.secret
         )
-          fail(403, "脚本执行服务配置已变更，请重新发起任务");
+          fail(403, "执行服务配置已变更，请重新运行");
 
         const rawFiles: { path: string; bytes: Buffer }[] = [];
         for (const f of s.data.files)
@@ -1833,7 +1833,7 @@ export async function compileTools(
         await check(toolContext, context);
         requireEdit(toolContext.ctx);
         const cfgNow = (await resource(toolContext.ctx, toolContext.agentId, "agent")).data as AgentConfig;
-        if (cfgNow.skillCreator !== true) fail(403, "此 Agent 已关闭「允许创建技能」");
+        if (cfgNow.skillCreator !== true) fail(403, "当前 Agent 已关闭「允许创建技能」");
         const files: Record<string, Uint8Array> = {};
         if (params.source_dir) {
           const env = toolContext.env;
@@ -1899,7 +1899,7 @@ export async function compileTools(
           files: fresh.data.files.map((f) => f.path),
           replaced,
           bound,
-          note: "技能已保存并绑定到当前 Agent，本次会话即可用 load_skill 加载；在「技能」页可以查看、下载或回滚。",
+          note: "技能已保存并绑定到当前 Agent，本次会话即可用 load_skill 加载；在「连接与能力 → 技能」里可以查看、下载或回滚。",
         });
       },
     };
@@ -1913,7 +1913,7 @@ export async function compileTools(
     const asUser = (t: StudioToolContext): StudioContext => ({ ...t.ctx, trusted: false });
     const creatorOn = async (t: StudioToolContext) => {
       const cfgNow = (await resource(t.ctx, t.agentId, "agent")).data as AgentConfig;
-      if (cfgNow.integrationCreator !== true) fail(403, "此 Agent 已关闭「允许创建系统集成」");
+      if (cfgNow.integrationCreator !== true) fail(403, "当前 Agent 已关闭「允许创建系统集成」");
     };
     /** id 或 slug → 调用者看得到的集成（slug 在工作空间内唯一） */
     const findIntegration = async (ctx: StudioContext, ref: string): Promise<Resource<IntegrationConfig>> => {
@@ -1938,7 +1938,7 @@ export async function compileTools(
       description:
         "新建或更新一个系统集成（按 integration-creator 技能的流程起草）。参数就是集成定义；传 id 是更新已有集成（带上完整定义，不是只传改动），每次保存留版本历史。" +
         "定义里不能有任何密钥（Authorization / Cookie / token / secret / key / password 一类的请求头或参数默认值会被拒绝），凭据由用户在界面里填。" +
-        "返回 connectUrl：把它给用户，请他去那里填凭据或授权。需要用户确认。",
+        "返回 connectUrl：把它给用户，请用户去那里填凭据或授权。需要用户确认。",
       parameters: saveIntegrationParams,
       executionMode: "sequential",
       async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
@@ -1985,7 +1985,7 @@ export async function compileTools(
     const getIntegration: AgentHarnessTool<StudioToolContext, typeof getIntegrationParams, Record<string, never>> = {
       name: "get_integration",
       label: "读取系统集成",
-      description: "按 id 或 slug 读出一个系统集成的完整定义与当前用户的连接状态（不含任何凭据）。接着完善已有集成前先读它。",
+      description: "按 id 或 slug 读出一个系统集成的完整定义与当前用户的连接状态（不含任何凭据）。改已有集成前先读它。",
       parameters: getIntegrationParams,
       executionMode: "sequential",
       async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
@@ -2006,7 +2006,7 @@ export async function compileTools(
     };
     tools.push(getIntegration);
 
-    tc.labels.set("test_integration", "试调系统集成");
+    tc.labels.set("test_integration", "试调用系统集成");
     // 要不要确认按这次要试的动作实时判定（与集成动作工具同一规则：approval ?? 写操作）；读不到集成或动作一律要确认
     tc.approvalPolicy.set("test_integration", async (args) => {
       try {
@@ -2021,7 +2021,7 @@ export async function compileTools(
     markIdempotent(tc, "test_integration", false);
     const testIntegration: AgentHarnessTool<StudioToolContext, typeof testIntegrationParams, Record<string, never>> = {
       name: "test_integration",
-      label: "试调系统集成",
+      label: "试调用系统集成",
       description:
         "用当前用户的凭据调用集成的一个动作（草稿也能试），返回 HTTP 状态与响应样本（最多约 8 KB）。写操作需要用户确认，调用前先告诉用户会做什么。" +
         "还没连接时返回 needsConnection: true 与 connectUrl，请用户去连接后再试。",
@@ -2051,7 +2051,7 @@ export async function compileTools(
               connectUrl: integrationConnectUrl(r.id),
               note:
                 r.data.credentialScope === "user"
-                  ? "当前用户还没有连接这个集成（或授权已失效）：请他打开 connectUrl 用「连接我的账号」连接，然后再试。"
+                  ? "当前用户还没有连接这个集成（或授权已失效）：请用户打开 connectUrl 用「连接我的账号」连接，然后再试。"
                   : "这个集成还没有可用的凭据（或授权已失效）：请工作空间所有者打开 connectUrl 填写凭据或授权，然后再试。",
             });
           }
@@ -2125,7 +2125,7 @@ export async function compileTools(
       label: "发布应用",
       description:
         "把沙箱里构建好的静态站点（根部有 index.html，例如 Vite / React 项目的 dist 目录）发布成 Studio 应用：上线到 Cloudflare、记录到资产库、" +
-        "为用户安装并固定到菜单栏（appUrl 是 Studio 里打开它的地址）。项目根目录的 studio-app.json 是应用的 manifest（名称、Agent 插槽、权限，见 app-creator 技能）。" +
+        "为用户安装并固定到侧边栏的「应用」里（appUrl 是 Studio 里打开它的地址）。项目根目录的 studio-app.json 是应用的 manifest（名称、Agent 插槽、权限，见 app-creator 技能）。" +
         "需要构建的项目先在沙箱里 npm run build。同名再次发布即更新版本；改已有应用（open_app_project 恢复的）时传 appId 发布新版本。" +
         "发布时会同时保存项目源码（项目根目录 = studio-app.json 所在目录，或 dist / build / out 的上一级，跳过 node_modules），之后可以在任何会话里用 open_app_project 恢复接着改。发布需要用户确认。",
       parameters: publishAppParams,
@@ -2307,7 +2307,7 @@ export async function compileTools(
         tools.push({
           name,
           label: `${app.name} · ${spec.name}`,
-          description: `【应用「${app.name}」的工具】${spec.description}`,
+          description: `${spec.description}\n\n【应用「${app.name}」】`,
           parameters: Type.Unsafe(spec.parameters),
           executionMode: "sequential",
           async execute(_toolCallId, params, _onUpdate, toolContext: StudioToolContext, _invocation, context) {
@@ -2358,7 +2358,7 @@ export async function compileTools(
  *     `latest.updatedAt !== r.updatedAt`（r 是本函数注册这个工具时的资源快照）——
  *     哪怕 enabledTools/mcpIds 都没变，只要这个 MCP 资源本身被编辑过（url、headers、
  *     transport……），也应该强制重新发起任务，而不是静默复用一个可能已经指向旧
- *     配置的连接对象。否则 fail(403, "MCP 权限或配置已变更，请重新发起任务")。
+ *     配置的连接对象。否则 fail(403, "MCP 权限或配置已变更，请重新运行")。
  *   （这两层在旧架构里分别对应 perform() 调用前的检查、和 perform() 的 fn 内部
  *   "latest" 检查；本架构里 execute() 只在 before_tool 审批钩子放行之后才会被调用，
  *   所以两层检查在单次 execute() 内部紧挨着执行、之间通常没有实际的时间流逝——但
@@ -2428,7 +2428,7 @@ export async function compileAllTools(
       // 用户在会话里也要看到（与沙箱不可用同一种提示）；子 Agent 的工具集没有自己的 runId，只记日志
       if (tc.runId)
         emit(tc.ctx, tc.runId, "run_notice", {
-          text: `MCP 服务器「${r.name}」连接失败，本次运行无法使用它的工具：${reason.slice(0, 300)}`,
+          text: `MCP 服务「${r.name}」连接失败，本次运行无法使用它的工具：${reason.slice(0, 300)}`,
         });
       continue;
     }
@@ -2467,7 +2467,7 @@ export async function compileAllTools(
       tools.push({
         name,
         label,
-        description: `${mt.description || mt.name} [MCP: ${r.name}]`,
+        description: `${mt.description || mt.name}\n\n【MCP「${r.name}」】`,
         parameters: Type.Unsafe(mt.inputSchema),
         executionMode: "sequential",
         async execute(
@@ -2505,7 +2505,7 @@ export async function compileAllTools(
             !latestAgentCfg.mcpIds.includes(mid) ||
             latest.updatedAt !== r.updatedAt
           )
-            fail(403, "MCP 权限或配置已变更，请重新发起任务");
+            fail(403, "MCP 权限或配置已变更，请重新运行");
 
           // 连接断了会重连一次；只有请求没送达、或远端声明幂等的工具才会重发（见 connectMcp）
           const result: any = await connection.callTool(

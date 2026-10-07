@@ -48,7 +48,7 @@ export const INSTANCE_STALE_MS = Math.max(HEARTBEAT_MS * 2, Number(process.env.I
 export const RUNNING_STATUSES = ["running", "awaiting_approval"];
 
 /** 运行所有权丢失时（别的实例在本实例心跳中断期间把它判为失联并回收）本地中止用的原因 */
-export const LOST_OWNERSHIP_REASON = "本实例与数据库失联期间，运行所有权已被其他实例回收；已停止以免重复执行";
+export const LOST_OWNERSHIP_REASON = "服务切换时这次运行被中断，为免重复执行已停止。";
 
 /** 本实例心跳的健康情况：最近失败过就不回收别人（数据库中断 / 事件循环卡顿时，别的实例多半也写不进心跳，
  * 恢复的那一刻它们的心跳看起来都"过期"了，此时回收就是误杀活运行） */

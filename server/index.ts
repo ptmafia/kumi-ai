@@ -100,7 +100,7 @@ const server = createServer((req, res) => {
     serveStatic(req, res, clientDir!);
   })().catch((e) => {
     log.error("请求处理异常", { url: req.url, err: e });
-    if (!res.headersSent) res.writeHead(500, { "Content-Type": "application/json; charset=utf-8" }).end(JSON.stringify({ error: translate(requestLocale(req), "服务内部错误") }));
+    if (!res.headersSent) res.writeHead(500, { "Content-Type": "application/json; charset=utf-8" }).end(JSON.stringify({ error: translate(requestLocale(req), "服务出错了，请稍后重试") }));
     else res.destroy();
   });
 });

@@ -35,7 +35,7 @@ export const agentsChatCapability: Capability<ChatArgs> = {
     let sessionId: string;
     if (a.sessionId) {
       const s = (await ownSession(ctx, a.sessionId, "edit")) as { id: string; agentId: string; appRef?: string | null; appUserId?: string | null };
-      if (s.appRef !== app.ref || s.appUserId !== ctx.userId) fail(403, "只能继续你在本应用里发起的会话");
+      if (s.appRef !== app.ref || s.appUserId !== ctx.userId) fail(403, "只能继续你在这个应用里发起的会话");
       if (s.agentId !== agentId) fail(409, "这个会话属于另一个 Agent");
       sessionId = s.id;
     } else sessionId = (await createSession(ctx, agentId, app.manifest.name.slice(0, 60), { appRef: app.ref, appUserId: ctx.userId })).id;

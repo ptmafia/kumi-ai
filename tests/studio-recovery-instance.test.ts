@@ -116,7 +116,7 @@ test("所有权：本进程还在跑、但运行行已被别的实例回收（�
   harnessRuns.set(lost.runId, new Promise<void>(() => {}));
   await interruptRuns([lost.runId], [lost.sessionId], "别的实例回收");
   await heartbeatOnce();
-  assert.match(String(harnessCancelReasons.get(lost.runId)), /所有权/);
+  assert.match(String(harnessCancelReasons.get(lost.runId)), /服务切换时这次运行被中断/);
   harnessRuns.delete(lost.runId);
   harnessCancelReasons.delete(lost.runId);
 });

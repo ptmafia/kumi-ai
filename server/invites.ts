@@ -29,7 +29,7 @@ export async function createInvite(
   const email = emailSchema.parse(input.email);
   const role = roleSchema.parse(input.role);
   const existing = await repo(Users).findOne({ where: { email }, select: { id: true } });
-  if (existing && (await repo(Memberships).existsBy({ workspaceId: ctx.workspaceId, userId: existing.id }))) fail(409, "此用户已经是成员");
+  if (existing && (await repo(Memberships).existsBy({ workspaceId: ctx.workspaceId, userId: existing.id }))) fail(409, "这个用户已经是成员");
   const token = randomBytes(24).toString("base64url");
   const row: InviteRow = {
     id: id("inv"),
@@ -83,8 +83,8 @@ async function usable(token: string): Promise<InviteRow> {
   if (typeof token !== "string" || token.length < 16 || token.length > 100) fail(404, "邀请链接无效");
   const row = await repo(Invites).findOneBy({ tokenHash: sha(token) });
   if (!row) fail(404, "邀请链接无效");
-  if (row!.acceptedAt || row!.revokedAt) fail(410, "这个邀请链接已经用过或被撤销，请向空间所有者重新索取");
-  if (row!.expiresAt <= now()) fail(410, "这个邀请链接已过期，请向空间所有者重新索取");
+  if (row!.acceptedAt || row!.revokedAt) fail(410, "这个邀请链接已经用过或被撤销，请向工作空间所有者重新索取");
+  if (row!.expiresAt <= now()) fail(410, "这个邀请链接已过期，请向工作空间所有者重新索取");
   return row!;
 }
 
@@ -119,10 +119,10 @@ export async function acceptInvite(
   if (input.userId) {
     const u = await repo(Users).findOne({ where: { id: input.userId }, select: { id: true, email: true } });
     if (!u) fail(401, "请先登录");
-    if (u!.email.toLowerCase() !== row.email) fail(403, "这个邀请发给 {email}，请用该邮箱的账号登录后接受", { email: row.email });
+    if (u!.email.toLowerCase() !== row.email) fail(403, "这个邀请发给 {email}，请用这个邮箱的账号登录后接受", { email: row.email });
     userId = u!.id;
   } else {
-    if (await repo(Users).existsBy({ email: row.email })) fail(409, "{email} 已有账号，请先登录该账号再接受邀请", { email: row.email });
+    if (await repo(Users).existsBy({ email: row.email })) fail(409, "{email} 已有账号，请先登录这个账号再接受邀请", { email: row.email });
     const data = z.object({ name: z.string().trim().min(1).max(60), password: z.string().min(10).max(128) }).safeParse(input);
     if (!data.success) fail(400, "请填写姓名（1–60 个字）和密码（至少 10 个字符）");
     // scrypt 是同步计算，放在事务外
@@ -137,13 +137,13 @@ export async function acceptInvite(
       try {
         await repo(Users).insert({ id: userId, email: row.email, name, password, createdAt: now(), locale: input.locale ?? null });
       } catch (e) {
-        if (isUniqueViolation(e)) fail(409, "{email} 已有账号，请先登录该账号再接受邀请", { email: row.email });
+        if (isUniqueViolation(e)) fail(409, "{email} 已有账号，请先登录这个账号再接受邀请", { email: row.email });
         throw e;
       }
     }
     // 条件更新占用这条邀请：并发接受只有一个成功
     const used = await repo(Invites).update({ id: row.id, acceptedAt: IsNull(), revokedAt: IsNull() }, { acceptedAt: now(), acceptedBy: userId });
-    if (!used.affected) fail(410, "这个邀请链接已经用过或被撤销，请向空间所有者重新索取");
+    if (!used.affected) fail(410, "这个邀请链接已经用过或被撤销，请向工作空间所有者重新索取");
     const already = await repo(Memberships).findOneBy({ workspaceId: row.workspaceId, userId });
     if (!already) await repo(Memberships).insert({ workspaceId: row.workspaceId, userId, role: row.role });
   });

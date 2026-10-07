@@ -273,10 +273,10 @@ export async function unpublishApp(ctx: Context, assetId: string): Promise<void>
 
 async function unpublishAppLocked(ctx: Context, assetId: string): Promise<void> {
   const a = (await resource(ctx, assetId, "artifact")) as Resource<AppAssetData>;
-  if (!a.data.scriptName.startsWith(scriptPrefixOf(ctx.workspaceId))) fail(400, "这个应用的脚本不属于当前工作空间，拒绝下线");
+  if (!a.data.scriptName.startsWith(scriptPrefixOf(ctx.workspaceId))) fail(400, "这个应用不属于当前工作空间，不能下线");
   // 下线不看工作空间开关：关掉发布后已发布的应用仍要能下线
   const cfg = platformPublishConfig();
-  if (!cfg) fail(400, "平台的 Cloudflare 应用发布配置已被移除，无法下线");
+  if (!cfg) fail(400, "平台已关闭应用发布，无法下线，请联系平台管理员");
   await unpublishScript(cfg!, a.data.scriptName);
   await updateResource(ctx, a.id, a.name, { ...a.data, unpublishedAt: Date.now() });
 }
@@ -476,7 +476,7 @@ async function acquirePublishLock(lockKey: string, signal?: AbortSignal): Promis
       // 撞主键 = 别人持有；其它错误（库不可用等）原样抛出
       if (!isUniqueViolation(e) && !(await repo(PublishLocks).findOne({ where: { lockKey } }))) throw e;
     }
-    if (Date.now() >= deadline) fail(409, "这个应用正在发布中（可能在另一个窗口或实例），请稍后再试");
+    if (Date.now() >= deadline) fail(409, "这个应用正在发布中（可能在另一个窗口），请稍后重试");
     await sleep(150 + Math.floor(Math.random() * 150), signal);
   }
 }
@@ -507,7 +507,7 @@ async function publishFilesAsAppLocked(
     const apps = await workspaceAppAssets(ctx);
     existing = apps.find((a) => a.data.ownerId === ctx.userId && (a.data.nameKey === key || a.data.scriptName === fresh));
     // 脚本名撞上别人的应用（作者哈希碰撞等）：上传之前就拒绝，不覆盖别人的线上内容
-    if (apps.some((a) => a.data.scriptName === (existing?.data.scriptName ?? fresh) && a.data.ownerId !== ctx.userId)) fail(409, "应用「{name}」与同空间其他成员的应用冲突，换个名字", { name });
+    if (apps.some((a) => a.data.scriptName === (existing?.data.scriptName ?? fresh) && a.data.ownerId !== ctx.userId)) fail(409, "应用「{name}」与这个工作空间里其他成员的应用冲突，请换个名字", { name });
   }
   const scriptName = existing?.data.scriptName ?? fresh;
   // 沿用旧 manifest（资产库「发布为应用」）且它声明了工具时，从旧构建产物带上 tools.js，不让 manifest 与实现脱节（审查 I3）
@@ -626,7 +626,7 @@ export async function requirePublishSettings(ctx: Context): Promise<PublishConfi
   const cfg = await publishSettingsFor(ctx);
   if (!cfg) {
     if (platformPublishConfig()) fail(400, "应用发布还没开启：在「设置 → 应用发布」里打开");
-    fail(400, "这个 Studio 还没有开通应用发布（服务端未配置 Cloudflare）");
+    fail(400, "这个 Studio 还没有开通应用发布，请联系平台管理员");
   }
   return cfg!;
 }

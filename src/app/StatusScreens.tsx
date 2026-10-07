@@ -1,4 +1,6 @@
+import { useEffect, useRef } from "react";
 import { Loader2, WifiOff } from "lucide-react";
+import { createAutoRetry } from "@/lib/backoff";
 import { Button } from "@/components/ui/button";
 import { BrandMark } from "./Brand";
 
@@ -15,15 +17,42 @@ export function BootScreen() {
   );
 }
 
-/** 连接失败（spec §13）：居中卡片"无法连接本地服务"和「重试」。 */
-export function OfflineScreen({ error, onRetry }: { error: string; onRetry: () => void }) {
+export const OFFLINE_TEXT = {
+  title: "无法连接 Studio 服务",
+  hint: "请检查网络，正在自动重试…",
+  retry: "立即重试",
+} as const;
+
+/**
+ * 连接失败（spec §13，F7 改为 SaaS 文案）：居中卡片"无法连接 Studio 服务"，附原因。
+ * 自动重试（退避，2 秒起、30 秒封顶），网络恢复（online）时立即重试；也可以点「立即重试」。
+ * onRetry 要"安静地"重试（不切回启动页），否则每次重试都会卸载这个页面、退避计数从头来。
+ */
+export function OfflineScreen({ error, onRetry }: { error: string; onRetry: () => Promise<unknown> }) {
+  const retryRef = useRef(onRetry);
+  retryRef.current = onRetry;
+  const auto = useRef<ReturnType<typeof createAutoRetry> | null>(null);
+  useEffect(() => {
+    const r = createAutoRetry(() => retryRef.current());
+    auto.current = r;
+    r.start();
+    const onOnline = () => r.now();
+    window.addEventListener("online", onOnline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      r.stop();
+    };
+  }, []);
   return (
     <div className="flex h-dvh items-center justify-center bg-canvas p-6">
       <div className="flex w-[360px] flex-col items-center gap-3 rounded-lg border border-border-soft bg-surface p-6 text-center">
         <WifiOff className="size-6 text-ink-3" aria-hidden />
-        <h1 className="m-0 font-serif text-title-sm font-semibold">无法连接本地服务</h1>
-        <p className="m-0 text-ui break-all text-ink-3">{error}</p>
-        <Button onClick={onRetry}>重试</Button>
+        <h1 className="m-0 font-serif text-title-sm font-semibold">{OFFLINE_TEXT.title}</h1>
+        <p role="status" className="m-0 text-ui text-ink-3">
+          {OFFLINE_TEXT.hint}
+        </p>
+        <p className="m-0 text-caption break-all text-ink-4">{error}</p>
+        <Button onClick={() => auto.current?.now()}>{OFFLINE_TEXT.retry}</Button>
       </div>
     </div>
   );

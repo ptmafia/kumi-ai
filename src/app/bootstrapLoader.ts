@@ -22,11 +22,10 @@ type Waiter = { resolve: () => void; reject: (e: unknown) => void };
 export const STALE_MS = 20000;
 
 /**
- * 连接失败页（spec §13）的说明：服务端给了原因（带 HTTP status）就照写；没有 status 的是 fetch 本身失败
- * （浏览器给的是英文，Chrome "Failed to fetch"、Safari "Load failed"）或返回的不是 JSON，写一句中文
- * （与 M1 conversation/flows.ts 的 NETWORK_LOAD_FAILED 同一处理）。
+ * 连接失败页（spec §13）的说明：服务端给了原因（带 HTTP status）就照写；没有 status 的是网络层失败、超时
+ * 或返回的不是 JSON，写一句中文（与 M1 conversation/flows.ts 的 NETWORK_LOAD_FAILED 同一处理）。
  */
-export const OFFLINE_NETWORK_REASON = "请确认本地服务正在运行，然后重试。";
+export const OFFLINE_NETWORK_REASON = "网络连接失败或服务暂时不可用。";
 const offlineReason = (e: unknown) => {
   const err = e as { status?: number; message?: string } | null;
   return typeof err?.status === "number" && err.message ? err.message : OFFLINE_NETWORK_REASON;
@@ -47,6 +46,7 @@ const offlineReason = (e: unknown) => {
  *    （请求层统一发出 unauthorized 事件，见 lib/apiClient.ts）；
  *    返回 403 且本地记着工作空间 → 清掉它再重试一次。两者都按发起时的 token 判断是否仍是最新。
  * 4. init()（包括退出登录后重新初始化）让之前所有在途请求失效，它们晚到的结果一律丢弃。
+ *    init({ quiet: true })（连接失败页的自动重试）不先切到 loading：失败时停在连接失败页，不闪启动页。
  */
 export function createBootstrapLoader(deps: BootstrapLoaderDeps) {
   const gate = createLatestGate();
@@ -124,9 +124,9 @@ export function createBootstrapLoader(deps: BootstrapLoaderDeps) {
     return done;
   }
 
-  async function init(): Promise<void> {
+  async function init(opts: { quiet?: boolean } = {}): Promise<void> {
     const fresh = begin();
-    setState({ status: "loading" });
+    if (!opts.quiet) setState({ status: "loading" });
     try {
       const s = await deps.fetchAuthStatus();
       if (!fresh()) return;

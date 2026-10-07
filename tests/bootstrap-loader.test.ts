@@ -227,7 +227,15 @@ test("init() 网络失败：进入 offline 状态，不抛出；浏览器给的�
   auths[0].reject(new TypeError("Failed to fetch"));
   await init;
   assert.deepEqual(last(), { status: "offline", error: OFFLINE_NETWORK_REASON });
-  assert.match(OFFLINE_NETWORK_REASON, /本地服务/);
+  assert.doesNotMatch(OFFLINE_NETWORK_REASON, /本地服务/, "SaaS：不再提本地服务");
+});
+
+test("init({ quiet: true })（连接失败页的自动重试）：不先切到 loading，失败时直接给新的 offline 状态", T, async () => {
+  const { loader, auths, states } = setup();
+  const init = loader.init({ quiet: true });
+  auths[0].reject(new TypeError("Failed to fetch"));
+  await init;
+  assert.deepEqual(states, [{ status: "offline", error: OFFLINE_NETWORK_REASON }]);
 });
 
 test("init() 服务端返回错误（带 HTTP status）：offline 页照写服务端给的原因", T, async () => {

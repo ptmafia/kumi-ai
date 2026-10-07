@@ -33,7 +33,7 @@ export default function App() {
   }, [ready]);
 
   if (state.status === "loading") return <BootScreen />;
-  if (state.status === "offline") return <OfflineScreen error={state.error} onRetry={() => init()} />;
+  if (state.status === "offline") return <OfflineScreen error={state.error} onRetry={() => init({ quiet: true })} />;
   if (state.status === "auth")
     return (
       <>

@@ -13,6 +13,7 @@
  * - abort 之后不再派发任何事件；onEvent 自己抛的异常只记日志，不当成网络错误去重连（F5）。
  * onStatus 报告 connected / reconnecting，会话页据此显示一行安静的"重新连接中…"，而不是错误。
  */
+import { backoffDelay as backoffDelayWith } from "@/lib/backoff";
 import type { RunEvent } from "./runState";
 
 export type RunEventsLostReason = "unauthorized" | "forbidden" | "notFound" | "ended";
@@ -24,11 +25,8 @@ export const BACKOFF_MAX_MS = 30_000;
 export const WATCHDOG_MS = 45_000;
 export const MAX_EMPTY_CLOSES = 5;
 
-/** 第 attempt 次（从 0 起）重试前等多久：base·2^attempt 封顶，再乘 [0.5, 1] 的抖动，避免发布后所有客户端同时重连 */
-export function backoffDelay(attempt: number, random: () => number = Math.random): number {
-  const d = Math.min(BACKOFF_MAX_MS, BACKOFF_BASE_MS * 2 ** Math.min(attempt, 30));
-  return Math.round(d / 2 + (random() * d) / 2);
-}
+/** 第 attempt 次（从 0 起）重试前等多久：500ms 起、30s 封顶，带抖动（lib/backoff.ts） */
+export const backoffDelay = (attempt: number, random: () => number = Math.random) => backoffDelayWith(attempt, random, BACKOFF_BASE_MS, BACKOFF_MAX_MS);
 
 const TERMINAL: Record<number, RunEventsLostReason> = { 401: "unauthorized", 403: "forbidden", 404: "notFound" };
 

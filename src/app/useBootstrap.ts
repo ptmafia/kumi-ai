@@ -32,7 +32,7 @@ export function useBootstrap(currentSessionId: string | null) {
     });
   const loader = loaderRef.current;
 
-  const init = useCallback(() => loader.init(), [loader]);
+  const init = useCallback((opts?: { quiet?: boolean }) => loader.init(opts), [loader]);
   const refresh = useCallback(() => loader.refresh(), [loader]);
 
   useEffect(() => {

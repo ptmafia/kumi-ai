@@ -36,6 +36,12 @@ export function timeoutFor(options: ApiOptions): number {
   return large ? UPLOAD_TIMEOUT_MS : DEFAULT_TIMEOUT_MS;
 }
 
+/** 暂时性失败（值得自动重试）：网络错误、超时、5xx、429、408；其余 4xx 是服务端的明确结论 */
+export function isTransientError(e: unknown): boolean {
+  const status = (e as { status?: number } | null)?.status;
+  return status === undefined || status >= 500 || status === 429 || status === 408;
+}
+
 export function errorMessageFor(status: number): string {
   if (status === 429) return API_MESSAGES.tooMany;
   if (status >= 500) return API_MESSAGES.unavailable;

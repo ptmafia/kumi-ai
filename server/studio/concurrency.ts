@@ -19,6 +19,16 @@ import { cascadeParent } from "./run-tree";
 /** 每个实例同时在途的运行上限（顶层 + 子运行合计）。按实例规格用 MAX_CONCURRENT_RUNS 调整。 */
 export const MAX_CONCURRENT_RUNS = Math.max(1, Math.floor(Number(process.env.MAX_CONCURRENT_RUNS) || 12));
 
+/** 每个工作空间在本实例同时在途的顶层运行上限（默认实例上限的一半）：一个租户不能占满所有槽位 */
+export const MAX_RUNS_PER_WORKSPACE = Math.max(1, Math.floor(Number(process.env.MAX_RUNS_PER_WORKSPACE) || Math.ceil(MAX_CONCURRENT_RUNS / 2)));
+/** runId -> 工作空间（顶层运行）：按工作空间计数用 */
+export const runWorkspaces = new Map<string, string>();
+export function workspaceRunCount(workspaceId: string): number {
+  let n = 0;
+  for (const ws of runWorkspaces.values()) if (ws === workspaceId) n++;
+  return n;
+}
+
 /** 停机排空第二阶段中止运行时记的原因：driveStudioRun 据此把运行落成 interrupted（而不是用户停止的 cancelled），
  * 前端显示「服务升级中断了这次运行」并提供「继续」。 */
 export const SERVER_RESTART_REASON = "服务升级，运行被中断；可以点「继续」接着完成";

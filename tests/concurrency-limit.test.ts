@@ -10,6 +10,9 @@ import test, { after, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { setupTestDb, teardownTestDb, seedWorkspace, testDialect } from "./helpers/db.ts";
 
+// 这个文件验证的是实例总上限（全部在一个工作空间里打满）：按工作空间的上限放大，另见 workspace-concurrency.test.ts
+process.env.MAX_RUNS_PER_WORKSPACE = "1000";
+
 await setupTestDb("concurrency");
 const { harnessRuns, totalRunCount, MAX_CONCURRENT_RUNS, drainHarnessRuns } =
   await import("../server/studio/concurrency.ts");

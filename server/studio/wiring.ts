@@ -82,6 +82,9 @@ import {
   harnessCancelReasons,
   SERVER_RESTART_REASON,
   runAbortControllers,
+  runWorkspaces,
+  workspaceRunCount,
+  MAX_RUNS_PER_WORKSPACE,
 } from "./concurrency";
 import { assertAcceptingRuns, isDraining } from "../lifecycle";
 import type { AgentConfig, Resource, SkillConfig } from "../../shared/types";
@@ -485,6 +488,8 @@ export async function runWithHarness(
   // 超限。所以检查通过后立刻写入占位，事务提交后再换成真正的驱动 Promise。
   if (totalRunCount() >= MAX_CONCURRENT_RUNS)
     throw new ApiError(429, "当前运行数量已达上限，请稍后重试", { retryAfter: 5 });
+  if (workspaceRunCount(ctx.workspaceId) >= MAX_RUNS_PER_WORKSPACE)
+    throw new ApiError(429, `这个工作空间同时运行的任务已达上限（${MAX_RUNS_PER_WORKSPACE} 个），请等当前任务结束后再试`, { retryAfter: 5 });
   const runId = id("run");
   // 附件存盘（预检都过了才落盘；base64 不再随请求对象在内存里流转）。存盘是让出点，但不影响上面的
   // 并发判断——下面的占位在同一个同步区间里重新检查上限。
@@ -493,6 +498,8 @@ export async function runWithHarness(
     Object.assign(request, rest, { uploads: await saveUploads(ctx, sessionId, files) });
     delete (request as { files?: RunFile[] }).files;
     if (totalRunCount() >= MAX_CONCURRENT_RUNS) throw new ApiError(429, "当前运行数量已达上限，请稍后重试", { retryAfter: 5 });
+    if (workspaceRunCount(ctx.workspaceId) >= MAX_RUNS_PER_WORKSPACE)
+      throw new ApiError(429, `这个工作空间同时运行的任务已达上限（${MAX_RUNS_PER_WORKSPACE} 个），请等当前任务结束后再试`, { retryAfter: 5 });
   }
   // 占位是 deferred Promise（与 tools.ts call_agent 的先例一致），不是特殊值：
   // whenRunSettles / drainHarnessRuns 在占位期间拿到它都会正确等待，它在运行落定
@@ -508,10 +515,12 @@ export async function runWithHarness(
   // 认出来并记下原因（限制 H 的修复，584fa91）；若等事务提交后才登记，恰好落在
   // 那个间隙里的取消会被静默丢弃。
   harnessTopLevelRuns.add(runId);
+  runWorkspaces.set(runId, ctx.workspaceId);
   // ↑ 以上不得有 await
   const release = () => {
     harnessRuns.delete(runId);
     runAbortControllers.delete(runId);
+    runWorkspaces.delete(runId);
     harnessTopLevelRuns.delete(runId);
     // driveStudioRun 的 finally 已经删过一次；这里兜住在那之后、收尾落库期间
     // 到达的取消重新写入的那一条，否则会永久留在表里。
@@ -1230,6 +1239,7 @@ export async function forceFinishStuckRun(ctx: Context, runId: string, sessionId
   await closeSessionHarness(ctx.workspaceId, sessionId).catch(() => undefined);
   harnessRuns.delete(runId);
   runAbortControllers.delete(runId);
+  runWorkspaces.delete(runId);
   harnessRunLanes.delete(runId);
   cascadeLanes.delete(runId);
 }

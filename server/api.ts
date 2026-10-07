@@ -653,6 +653,17 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           // 删掉的行加锁：起跑先提交的，它的会话不满足 IS NULL、不会被删，随后的查询
           // 看得见它；起跑后到的，UPDATE 等本事务提交后发现行已删除，affected=0 → 409。
           // sqlite 下整个事务持锁串行，两种顺序都成立。
+          // 会话走与「删除会话」同一条清理路径（审查 D4）：正文、附件、沙箱先清，再删行。
+          // 先看有没有在跑的会话——有就 409，不动任何东西；删正文要从会话行读 storagePath，所以必须在删行之前。
+          if (await repo(Sessions).existsBy({ workspaceId: ctx.workspaceId, agentId: r.id, activeRun: Not(IsNull()) }))
+            fail(409, "请先停止这个 Agent 的运行");
+          const idle = await repo(Sessions).find({ where: { workspaceId: ctx.workspaceId, agentId: r.id, activeRun: IsNull() }, select: { id: true } });
+          for (const x of idle) {
+            await closeSessionHarness(ctx.workspaceId, x.id);
+            await deleteSessionStorage(ctx, x.id);
+            await deleteSessionUploads(ctx, x.id);
+            await destroySessionSandbox(ctx, x.id);
+          }
           await transaction(async () => {
             await repo(Sessions).delete({ workspaceId: ctx.workspaceId, agentId: r.id, activeRun: IsNull() });
             if (await repo(Sessions).existsBy({ workspaceId: ctx.workspaceId, agentId: r.id }))

@@ -134,6 +134,7 @@ const TABLE_ENTITY = {
   system_meta: "SystemMeta",
   assets: "Assets",
   asset_grants: "AssetGrants",
+  asset_paths: "AssetPaths",
   asset_versions: "AssetVersions",
   asset_agents: "AssetAgents",
   asset_skills: "AssetSkills",
@@ -180,8 +181,19 @@ export async function findRows<T = any>(
   return (await repoOf(table)).find({ where, order });
 }
 
+/** 直接插资产行的测试补上闭包表（server/assets/paths.ts）：自身一行 + 父目录的祖先 */
+async function addPaths(id: string, parentId: unknown): Promise<void> {
+  const paths = await repoOf("asset_paths");
+  await paths.insert({ ancestorId: id, assetId: id, depth: 0 });
+  if (parentId) {
+    const up = (await paths.find({ where: { assetId: String(parentId) } })) as { ancestorId: string; depth: number }[];
+    for (const a of up) await paths.insert({ ancestorId: a.ancestorId, assetId: id, depth: a.depth + 1 });
+  }
+}
+
 export async function insertRow(table: TableName, row: Record<string, unknown>): Promise<void> {
   await (await repoOf(table)).insert(row);
+  if (table === "assets") await addPaths(String(row.id), row.parentId);
   // 会话也是资产（conversation）：直接插会话行的测试同时补上资产行，全体成员可编辑（与改造前「会话人人可见」一致）。
   // 要测会话权限的用例自己用 createSession 或改资产的可见性。
   if (table === "sessions") {
@@ -206,6 +218,7 @@ export async function insertRow(table: TableName, row: Record<string, unknown>):
       updatedAt: t,
       deletedAt: null,
     });
+    await addPaths(String(row.id), null);
   }
 }
 

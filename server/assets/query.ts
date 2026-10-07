@@ -1,0 +1,115 @@
+// 资产列表的数据库侧过滤与游标分页（docs/superpowers/specs/2026-10-07-asset-governance-design.md §3）。
+// 「看得到」「能管理」翻译成 SQL：与 acl.ts 的内存规则等价（tests/assets-scale.test.ts 用随机目录树逐条对照），
+// 当前页再用 permissionsOf 精确计算权限级别——SQL 负责把范围缩到一页，内存规则负责最终结论，两道保险。
+import type { SelectQueryBuilder } from "typeorm";
+import { repo } from "../db/data-source.ts";
+import { Assets, type AssetRow } from "../db/entities.ts";
+import { fail, type Context } from "../store";
+import { CONFIG_LIKE, roleCap } from "./acl";
+
+export type ListScope = "all" | "mine" | "shared" | "trash";
+export type ListFilter = { kinds?: string[]; parentId?: string | null; scope?: ListScope; q?: string };
+
+const VISIBLE = ["view", "edit"];
+
+/** 不检查权限的读取：系统维护全部；运行内部只对配置类 */
+const skipsAll = (ctx: Context, kinds?: string[]) => !!ctx.system || (!!ctx.trusted && !!kinds?.length && kinds.every((k) => CONFIG_LIKE.includes(k)));
+
+/** 搜索词转 LIKE 模式：转义 ! % _（转义符用 !，三种数据库写法一致） */
+const likePattern = (q: string) => `%${q.toLowerCase().replace(/[!%_]/g, (c) => "!" + c)}%`;
+
+function scopedBase(ctx: Context, f: ListFilter): SelectQueryBuilder<AssetRow> {
+  const scope = f.scope ?? "all";
+  const qb = repo(Assets).createQueryBuilder("a").where("a.workspaceId = :ws", { ws: ctx.workspaceId });
+  qb.andWhere(scope === "trash" ? "a.deletedAt IS NOT NULL" : "a.deletedAt IS NULL");
+  if (f.kinds?.length) qb.andWhere("a.kind IN (:...kinds)", { kinds: f.kinds });
+  if (f.parentId !== undefined) qb.andWhere(f.parentId === null ? "a.parentId IS NULL" : "a.parentId = :parentId", { parentId: f.parentId });
+  if (scope === "mine") qb.andWhere("a.ownerId = :me", { me: ctx.userId });
+  if (scope === "shared") qb.andWhere("a.ownerId <> :me", { me: ctx.userId });
+  const q = f.q?.trim();
+  if (q) qb.andWhere("(LOWER(a.name) LIKE :q ESCAPE '!' OR LOWER(a.description) LIKE :q ESCAPE '!')", { q: likePattern(q) });
+  if (skipsAll(ctx, f.kinds)) return qb;
+
+  // 只读配置类免检（运行内部）：配置类直接放行，其余照常过滤
+  const trustedConfig = ctx.trusted ? "a.kind IN (:...configKinds)" : "1 = 0";
+  const ownerRole = ctx.role === "owner" && !ctx.apiKeyId ? "(a.kind IN (:...configKinds) OR a.visibility <> 'private')" : "1 = 0";
+  const me = ctx.userId || "\u0000";
+  if (scope === "trash") {
+    // 回收站：只列能管理的。角色封顶低于 manage（查看者、编辑者 Key）时为空
+    if (roleCap(ctx) !== "manage") qb.andWhere("1 = 0");
+    const sub = qb
+      .subQuery()
+      .select("1")
+      .from("asset_paths", "p")
+      .innerJoin("assets", "f", "f.id = p.ancestorId")
+      .leftJoin("asset_grants", "g", "g.assetId = p.ancestorId AND g.userId = :me")
+      .where("p.assetId = a.id")
+      .andWhere("(f.ownerId = :me OR g.permission = 'manage')")
+      .getQuery();
+    qb.andWhere(`(${ownerRole} OR EXISTS ${sub})`, { me, configKinds: CONFIG_LIKE });
+  } else {
+    const sub = qb
+      .subQuery()
+      .select("1")
+      .from("asset_paths", "p")
+      .innerJoin("assets", "f", "f.id = p.ancestorId")
+      .leftJoin("asset_grants", "g", "g.assetId = p.ancestorId AND g.userId = :me")
+      .where("p.assetId = a.id")
+      .andWhere("(f.ownerId = :me OR g.userId IS NOT NULL OR f.visibility IN (:...visible))")
+      .getQuery();
+    qb.andWhere(`(${trustedConfig} OR ${ownerRole} OR EXISTS ${sub})`, { me, visible: VISIBLE, configKinds: CONFIG_LIKE });
+  }
+  // API Key 限定了 Agent：范围外的 Agent、范围外 Agent 的会话不可见
+  if (ctx.agentScope?.length) {
+    const sessions = qb.subQuery().select("1").from("sessions", "s").where("s.id = a.id").andWhere("s.agentId IN (:...agentScope)").getQuery();
+    qb.andWhere(`(a.kind NOT IN ('agent', 'conversation') OR (a.kind = 'agent' AND a.id IN (:...agentScope)) OR (a.kind = 'conversation' AND EXISTS ${sessions}))`, { agentScope: ctx.agentScope });
+  }
+  return qb;
+}
+
+/** 全部符合条件的行（不分页）：bootstrap 的配置类、应用列表、引用检查等——范围本身有界的场景 */
+export async function findVisible(ctx: Context, f: ListFilter): Promise<AssetRow[]> {
+  return scopedBase(ctx, f).orderBy("a.updatedAt", "DESC").addOrderBy("a.id", "DESC").getMany();
+}
+
+/** 游标：目录在前（phase f），其余在后（phase o）；同一段内按 (updatedAt, id) 倒序 */
+type Cursor = { phase: "f" | "o"; u: number; id: string };
+export const encodeCursor = (c: Cursor) => Buffer.from(JSON.stringify(c)).toString("base64url");
+function decodeCursor(s: string | undefined | null): Cursor | null {
+  if (!s) return null;
+  try {
+    const c = JSON.parse(Buffer.from(s, "base64url").toString("utf8"));
+    if ((c.phase === "f" || c.phase === "o") && Number.isFinite(c.u) && typeof c.id === "string") return c;
+  } catch {
+    /* 落到下面报错 */
+  }
+  fail(400, "翻页参数无效，请刷新后重试");
+}
+
+/** 一页：目录在前，其余按更新时间倒序；返回下一页游标（没有更多时为 null） */
+export async function pageVisible(ctx: Context, f: ListFilter, o: { cursor?: string | null; limit: number }): Promise<{ rows: AssetRow[]; nextCursor: string | null }> {
+  const cursor = decodeCursor(o.cursor);
+  const wantFolders = !f.kinds?.length || f.kinds.includes("folder");
+  const out: AssetRow[] = [];
+  let next: Cursor | null = null;
+  const phases: ("f" | "o")[] = cursor?.phase === "o" ? ["o"] : wantFolders ? ["f", "o"] : ["o"];
+  for (const phase of phases) {
+    const remaining = o.limit - out.length;
+    if (remaining <= 0) break;
+    const qb = scopedBase(ctx, f);
+    qb.andWhere(phase === "f" ? "a.kind = 'folder'" : "a.kind <> 'folder'");
+    if (cursor && cursor.phase === phase) qb.andWhere("(a.updatedAt < :cu OR (a.updatedAt = :cu AND a.id < :cid))", { cu: cursor.u, cid: cursor.id });
+    // 多取一条判断是否还有下一页
+    const rows = await qb.orderBy("a.updatedAt", "DESC").addOrderBy("a.id", "DESC").take(remaining + 1).getMany();
+    if (rows.length > remaining) {
+      out.push(...rows.slice(0, remaining));
+      const last = out[out.length - 1];
+      next = { phase, u: Number(last.updatedAt), id: last.id };
+      break;
+    }
+    out.push(...rows);
+    // 这一段取完了：如果是目录段且还要继续，下一页从「其余」段开头开始
+    if (phase === "f" && out.length >= o.limit) next = { phase: "o", u: Number.MAX_SAFE_INTEGER, id: "￿" };
+  }
+  return { rows: out, nextCursor: next ? encodeCursor(next) : null };
+}

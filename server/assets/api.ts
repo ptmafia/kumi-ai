@@ -7,7 +7,7 @@ import { repo } from "../db/data-source.ts";
 import { Memberships, Sessions, Users } from "../db/entities.ts";
 import { audit, fail, parse, requireEdit, type Context } from "../store";
 import { ASSET_KINDS, type AssetKind } from "./codecs";
-import { createAsset, getAsset, listAssets, patchAsset, purgeAsset, restoreAsset, shareAsset, sharingOf, trashAsset, type AssetMeta } from "./repo";
+import { createAsset, getAsset, listAssets, pageAssets, patchAsset, purgeAsset, restoreAsset, shareAsset, sharingOf, trashAsset, type AssetMeta } from "./repo";
 
 /** 被 Agent 引用（模型连接、技能、工具、MCP）的资产不能删；子 Agent 可以删，引用它的 Agent 下次保存时自动去掉绑定 */
 export async function assertUnreferenced(ctx: Context, id: string): Promise<void> {
@@ -94,21 +94,26 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
   }
   if (parts[0] !== "assets") return false;
 
-  // GET /assets?parentId=&kind=&q=&scope=
+  // GET /assets?parentId=&kind=&q=&scope=&cursor=&limit=：一页（目录在前），nextCursor 为 null 表示没有更多
   if (method === "GET" && parts.length === 1) {
     const kinds = (url.searchParams.get("kind") || "").split(",").filter((k) => (ASSET_KINDS as readonly string[]).includes(k)) as AssetKind[];
     const scope = (["all", "mine", "shared", "trash"].includes(url.searchParams.get("scope") || "") ? url.searchParams.get("scope") : "all") as "all" | "mine" | "shared" | "trash";
     const parentParam = url.searchParams.get("parentId");
     // 搜索、「我的 / 共享给我 / 回收站」、flat=1 时不按目录过滤（看全部）；否则 parentId 缺省 = 根目录。kind 两种情况下都可以叠加
-    const flat = !!url.searchParams.get("q") || scope !== "all" || url.searchParams.get("flat") === "1";
-    const list = await listAssets(ctx, {
+    const q = (url.searchParams.get("q") || "").slice(0, 200);
+    const flat = !!q.trim() || scope !== "all" || url.searchParams.get("flat") === "1";
+    const page = await pageAssets(ctx, {
       ...(kinds.length ? { kinds } : {}),
       ...(flat ? {} : { parentId: parentParam || null }),
       scope,
-      q: url.searchParams.get("q") || undefined,
+      q: q || undefined,
+      cursor: url.searchParams.get("cursor"),
+      limit: Number(url.searchParams.get("limit")) || 50,
     });
-    const names = await ownerNames(list.map((a) => a.ownerId));
-    h.send(res, { items: list.map((a) => item(a, names)), ancestors: flat ? [] : await ancestors(ctx, parentParam || null) });
+    const names = await ownerNames(page.items.map((a) => a.ownerId));
+    // 面包屑只在第一页给（翻页时不变）
+    const first = !url.searchParams.get("cursor");
+    h.send(res, { items: page.items.map((a) => item(a, names)), ancestors: flat || !first ? [] : await ancestors(ctx, parentParam || null), nextCursor: page.nextCursor });
     return true;
   }
 

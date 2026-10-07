@@ -157,7 +157,7 @@ export async function loadApp(ctx: Context, ref: AppRef): Promise<LoadedApp> {
   }
   const r = (await resource(ctx, ref.slice(4), "artifact", { includeHidden: true })) as Resource<AppAssetData>;
   if (r.data.format !== "app") fail(404, "找不到这个应用");
-  const visible = atLeast(await permissionOf(ctx, { id: r.id, kind: "app", parentId: r.parentId ?? null, ownerId: r.ownerId ?? "", visibility: r.visibility ?? "private", summary: "{}" }), "view");
+  const visible = atLeast(await permissionOf(ctx, { id: r.id, kind: "app", ownerId: r.ownerId ?? "", visibility: r.visibility ?? "private", summary: "{}" }), "view");
   if (!visible && !(await installRow(ctx, ref))) fail(404, "找不到这个应用");
   return fromAsset(ctx, r, visible);
 }

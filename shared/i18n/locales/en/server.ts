@@ -301,5 +301,6 @@ const dict: Record<string, string> = {
   "这个会话正在运行，请等待完成或停止当前任务": "This conversation is running. Wait for it to finish or stop the current task",
   "新会话": "New conversation",
   "你是一名专业、可靠的营销分析助手。\n\n先理解用户的目标，再选择合适的技能和工具。\n所有结论都要有数据或明确的依据，区分事实、推测和建议。\n缺少信息时直接说明，不编造数据。涉及外部写入时先解释影响并遵循工具审批。": "You are a professional, reliable marketing analytics assistant.\n\nUnderstand the user's goal first, then pick the right skills and tools.\nBack every conclusion with data or clear evidence, and separate facts, assumptions and recommendations.\nWhen information is missing, say so directly and never make up data. Before writing to external systems, explain the impact and follow tool approvals.",
+  "翻页参数无效，请刷新后重试": "Invalid page cursor. Refresh and try again.",
 };
 export default dict;

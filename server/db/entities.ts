@@ -63,6 +63,8 @@ export type AssetRow = {
   deletedAt: number | null;
 };
 export type AssetGrantRow = { assetId: string; userId: string; permission: string; grantedBy: string; createdAt: number };
+/** 目录闭包表（docs/superpowers/specs/2026-10-07-asset-governance-design.md §1）：每个资产到自己（depth 0）与每一级上级目录各一行 */
+export type AssetPathRow = { ancestorId: string; assetId: string; depth: number };
 /** 配置类明细（agent / skill / tool / mcp / provider / memory）：config JSON + 加密密钥 */
 export type ConfigDetailRow = { id: string; config: string; secret: string | null };
 export type PageDetailRow = { id: string; content: string; agentId: string; sessionId: string };
@@ -144,6 +146,7 @@ export let Workspaces: EntitySchema<WorkspaceRow>;
 export let Memberships: EntitySchema<MembershipRow>;
 export let Assets: EntitySchema<AssetRow>;
 export let AssetGrants: EntitySchema<AssetGrantRow>;
+export let AssetPaths: EntitySchema<AssetPathRow>;
 export let AssetAgents: EntitySchema<ConfigDetailRow>;
 export let AssetSkills: EntitySchema<ConfigDetailRow>;
 export let AssetTools: EntitySchema<ConfigDetailRow>;
@@ -287,6 +290,8 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       { name: "idx_assets_parent", columns: ["workspaceId", "parentId"] },
       { name: "idx_assets_locator", columns: ["locatorId"] },
       { name: "idx_assets_owner", columns: ["workspaceId", "ownerId"] },
+      // 资产库翻页：按空间、回收站状态、目录过滤，按更新时间倒序
+      { name: "idx_assets_browse", columns: ["workspaceId", "deletedAt", "parentId", "updatedAt"] },
     ],
   });
   AssetGrants = new EntitySchema<AssetGrantRow>({
@@ -299,6 +304,15 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       createdAt: ms({ nullable: false }),
     },
     indices: [{ name: "idx_asset_grants_user", columns: ["userId"] }],
+  });
+  AssetPaths = new EntitySchema<AssetPathRow>({
+    name: "asset_paths",
+    columns: {
+      ancestorId: key({ primary: true, length: 64 }),
+      assetId: key({ primary: true, length: 64 }),
+      depth: int({ nullable: false }),
+    },
+    indices: [{ name: "idx_asset_paths_asset", columns: ["assetId"] }],
   });
   const configDetail = (name: string) =>
     new EntitySchema<ConfigDetailRow>({
@@ -738,6 +752,6 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
   return [Users, AuthSessions, Workspaces, Memberships, Sessions, Runs,
     Messages, Events, Actions, ApiKeys, OAuthStates, Audit, Idempotency,
     InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, AppInstalls, StoreListings, AppTokens, SessionSandboxes, PublishLocks, Invites, SystemMeta,
-    Assets, AssetGrants, AssetVersions, AssetAgents, AssetSkills, AssetTools, AssetMcps, AssetProviders, AssetMemories,
+    Assets, AssetGrants, AssetPaths, AssetVersions, AssetAgents, AssetSkills, AssetTools, AssetMcps, AssetProviders, AssetMemories,
     AssetPages, AssetFiles, AssetApps, AssetMessages, AssetTables, TableRows];
 }

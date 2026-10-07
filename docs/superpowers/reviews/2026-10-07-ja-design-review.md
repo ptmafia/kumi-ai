@@ -59,3 +59,17 @@
 - **A 基础（排版、IME、格式、窄屏）**：1、2、8、9、10、11、23、26、40、37（通用组件内的）。文件：`src/styles/**`、`src/lib/**`、`src/components/**`、`src/app/Shell.tsx`、`src/app/Sidebar.tsx`（只做响应式）、`index.html`、`server/http-static.ts`（lang 与标题）。字典：common、components。
 - **B 资产与会话**：3、4、12、13、14、16、17、18、24、25、30、31、32、33、41，以及 6 以外的资产相关文案。文件：`src/features/assets/**`、`src/features/conversation/**`、`src/features/home/**`、`src/features/connections/**`、`src/features/agents/**`、`server/assets/**`（资产列表带链接暴露信息、清空回收站、存消息命名）、`server/studio/session-title.ts`。字典：assets、conversation、home、connections、agents、apps。
 - **C 设置、账号、审计、通知、公开页与全局文案**：5、6、7、15、19、20、21、22、27、28、29、34、35、36、38、39。文件：`src/features/settings/**`、`src/features/auth/**`、`src/app/**`（Shell/Sidebar 除外）、`server/api.ts`、`server/auth.ts`、`server/seed.ts`、`server/studio/retention.ts`（如需）。字典：settings、auth、app、server。术语统一（28）各组在自己的字典模块里做。
+
+## 执行结果（2026-10-07）
+P0 全部、P1 除 SSO / 2FA 外全部、P2 全部完成（分支 feat/ja-ux）。39（未保存浮条遮挡）核对后无需改：编辑器滚动区已有 96px 底部留白。
+验收：三库全量测试；UI 走查、三语言走查、资产治理走查；日文界面截图复查（字体实测为 Hiragino Sans，不再出现中文字形）；独立安全复核（3 个 Important 已修并有回归测试）。
+
+### 决定
+- 审计日志遵循隐私优先：工作空间所有者在审计里看不到成员私有资产的名字（只显示「页面（非公开）」）；已彻底删除的资产，只有操作者本人能看到当时记下的名字。
+- 清空回收站只清自己放进去的、确认那一刻之前的内容；同事放进回收站的保留 30 天由他们自己处理。
+- 改密码是账号级操作，不写入工作空间审计（审计按工作空间）；失败按账号限次（15 分钟 10 次）。
+- 公开链接页显示分享者姓名与工作空间名（不显示邮箱）；默认工作空间名含创建者姓名——如需匿名可改名。
+
+### 延后
+- SSO（SAML）与双重认证：日本企业采购常见要求，需要单独设计。
+- 邮件通知（分享、邀请）：需要邮件基础设施。

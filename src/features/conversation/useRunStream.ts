@@ -13,6 +13,7 @@ import { toast } from "sonner";
 import { api, del, patch, post, workspaceId } from "@/api";
 import type { ChatMessage, Run, Session, SubRun } from "../../../shared/types";
 import { emitAppEvent } from "@/lib/appEvents";
+import { createInflightGuard } from "@/lib/inflight";
 import { createDeltaBatcher } from "./eventBatcher";
 import { readRunEvents, runEventEffect, type FreshBoundary, type RunEventsLostReason } from "./runEvents";
 import { initialLive, liveReducer, type RunEvent } from "./runState";
@@ -192,43 +193,53 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
     [sessionId, reload],
   );
 
+  /** F9：插话 / 停止 / 取消排队在途时再点不重复发请求 */
+  const guard = useRef(createInflightGuard()).current;
+
   const steer = useCallback(
     async (input: string, mode: "steer" | "followUp" | "nextRun") => {
       if (!runId || !running) return false;
-      try {
-        await post(`/runs/${runId}/steer`, { input, mode });
-        toast.success(mode === "steer" ? "已插入本轮" : mode === "followUp" ? "已排队，本次任务收尾后执行" : "已排队，本次运行结束后作为新一轮开始");
-        return true;
-      } catch (e) {
-        toast.error((e as Error).message);
-        return false;
-      }
+      const r = await guard.run("steer", async () => {
+        try {
+          await post(`/runs/${runId}/steer`, { input, mode });
+          toast.success(mode === "steer" ? "已插入本轮" : mode === "followUp" ? "已排队，本次任务收尾后执行" : "已排队，本次运行结束后作为新一轮开始");
+          return true;
+        } catch (e) {
+          toast.error((e as Error).message);
+          return false;
+        }
+      });
+      return !r.skipped && r.value;
     },
-    [runId, running],
+    [runId, running, guard],
   );
 
   /** 取消一条还没被 Agent 读到的排队插话；服务端返回 kind（cancelled / already_consumed / not_found）。 */
   const cancelQueued = useCallback(
     async (entryId: string) => {
       if (!runId || !running) return;
-      try {
-        const r = await del(`/runs/${runId}/queue/${entryId}`);
-        if (r?.kind === "already_consumed") toast.info("这条插话已经被 Agent 读到，来不及取消了");
-      } catch (e) {
-        toast.error((e as Error).message);
-      }
+      await guard.run(`cancel:${entryId}`, async () => {
+        try {
+          const r = await del(`/runs/${runId}/queue/${entryId}`);
+          if (r?.kind === "already_consumed") toast.info("这条插话已经被 Agent 读到，来不及取消了");
+        } catch (e) {
+          toast.error((e as Error).message);
+        }
+      });
     },
-    [runId, running],
+    [runId, running, guard],
   );
 
   const stop = useCallback(async () => {
     if (!runId || !running) return;
-    try {
-      await post(`/runs/${runId}/cancel`);
-    } catch (e) {
-      toast.error((e as Error).message);
-    }
-  }, [runId, running]);
+    await guard.run("stop", async () => {
+      try {
+        await post(`/runs/${runId}/cancel`);
+      } catch (e) {
+        toast.error((e as Error).message);
+      }
+    });
+  }, [runId, running, guard]);
 
   /** 审批决策提交成功后立即移除卡片（旧版同样本地先移除，approval_decided 事件随后到达，两者幂等）。 */
   const dismissApproval = useCallback((actionId: string) => dispatch({ type: "dismissApproval", actionId }), []);

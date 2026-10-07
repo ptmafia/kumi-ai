@@ -1,8 +1,8 @@
 // 系统集成界面走查（docs/superpowers/specs/2026-10-07-integrations-design.md §5）：在临时数据目录上启动生产构建，
 // 本地假平台（API Key 接口 + OAuth 授权 / 令牌端点 + Bearer 接口）用 ALLOW_PRIVATE_INTEGRATIONS 放行。
-// 空状态 → 用 AI 新建集成（打开集成构建助手的新会话）→ 经接口建集成（模拟 AI 的 save_integration）→ 列表 →
+// 空状态 → 用集成构建助手新建（打开集成构建助手的新会话）→ 经接口建集成（模拟 AI 的 save_integration）→ 列表 →
 // API Key 集成：所有者填凭据、看动作、试调读操作 → OAuth 每个人集成：假 OAuth 服务授权后连接状态变已连接（落地页自动关闭）→
-// 「让 AI 接着完善」→ Agent 编辑页勾选集成（未连接标出来）→ 资产库点开集成 → 日文界面。逐步截图。
+// 「让集成构建助手接着完善」→ Agent 编辑页勾选集成（未连接标出来）→ 资产库点开集成 → 日文界面。逐步截图。
 // 用法：npm run build && node scripts/integrations-walkthrough.mjs
 // 环境变量：CHROME_PATH（默认 macOS Chrome）、INT_WALK_OUT（默认 /tmp/pi-integrations-walkthrough/<时间戳>）
 import { spawn } from "node:child_process";
@@ -118,8 +118,8 @@ try {
     await page.goto(base + "/#/connections/integrations");
     await page.getByText("还没有系统集成").waitFor({ timeout: 10000 });
   });
-  await step(page, "用AI新建集成-助手新会话", async () => {
-    await page.getByRole("button", { name: "用 AI 新建集成" }).first().click();
+  await step(page, "用集成构建助手新建-助手新会话", async () => {
+    await page.getByRole("button", { name: "用集成构建助手新建" }).first().click();
     await page.waitForURL(/#\/c\//, { timeout: 15000 });
     await page.getByText("集成构建助手").first().waitFor({ timeout: 15000 });
   });
@@ -170,12 +170,12 @@ try {
     await page.reload();
     const list = page.getByRole("list", { name: "系统集成" });
     await list.getByText("Acme CRM").waitFor({ timeout: 10000 });
-    await list.getByText("我未连接").waitFor({ timeout: 10000 });
+    await list.getByText("你未连接").waitFor({ timeout: 10000 });
     await list.getByText("未连接").first().waitFor();
   });
   await step(page, "API-Key集成-详情", async () => {
     await page.getByRole("list", { name: "系统集成" }).getByRole("listitem").filter({ hasText: "Acme CRM" }).getByRole("button", { name: "连接" }).click();
-    await page.getByRole("dialog").getByText("全空间凭据").first().waitFor({ timeout: 10000 });
+    await page.getByRole("dialog").getByText("工作空间凭据").first().waitFor({ timeout: 10000 });
   });
   await step(page, "API-Key集成-填凭据", async () => {
     const dlg = page.getByRole("dialog");
@@ -204,7 +204,7 @@ try {
     await dlg.getByRole("combobox", { name: "动作" }).click();
     await page.getByRole("option", { name: /更新阶段/ }).click();
     await dlg.getByRole("button", { name: "调用（写操作）" }).click();
-    await page.getByRole("alertdialog").getByText("这会真的改动", { exact: false }).waitFor();
+    await page.getByRole("alertdialog").getByText("这会修改", { exact: false }).waitFor();
   });
   await page.getByRole("alertdialog").getByRole("button", { name: "取消" }).click();
   await page.keyboard.press("Escape");
@@ -223,7 +223,7 @@ try {
     const win = await popup;
     // 落地页通知本页刷新，并在本页回应后自己关掉
     await win.waitForEvent("close", { timeout: 15000 }).catch(() => errors.push("[OAuth] 落地页没有自动关闭"));
-    await dlg.getByText("我已连接").first().waitFor({ timeout: 15000 });
+    await dlg.getByText("你已连接").first().waitFor({ timeout: 15000 });
     await dlg.getByRole("button", { name: "断开" }).waitFor();
   });
   await step(page, "OAuth集成-试调用", async () => {
@@ -234,11 +234,11 @@ try {
   });
   await step(page, "列表-连接状态已更新", async () => {
     await page.keyboard.press("Escape");
-    await page.getByRole("list", { name: "系统集成" }).getByRole("listitem").filter({ hasText: "Acme 日历" }).getByText("我已连接").waitFor({ timeout: 10000 });
+    await page.getByRole("list", { name: "系统集成" }).getByRole("listitem").filter({ hasText: "Acme 日历" }).getByText("你已连接").waitFor({ timeout: 10000 });
   });
-  await step(page, "让AI接着完善", async () => {
+  await step(page, "让集成构建助手接着完善", async () => {
     await page.goto(base + `/#/connections/integrations?id=${crm.id}`);
-    await page.getByRole("dialog").getByRole("button", { name: "让 AI 接着完善" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "让集成构建助手接着完善" }).click();
     await page.waitForURL(/#\/c\//, { timeout: 15000 });
     const box = page.locator("textarea[data-composer]");
     await box.waitFor({ timeout: 10000 });

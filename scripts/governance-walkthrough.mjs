@@ -80,7 +80,7 @@ try {
     await bob.getByPlaceholder("你的名字").fill("Bob");
     await bob.locator('input[type="password"]').fill("governance-pass-2");
     await bob.locator('button[type="submit"]').click();
-    await bob.getByText("新对话").first().waitFor({ timeout: 15000 });
+    await bob.getByText("新会话").first().waitFor({ timeout: 15000 });
   });
   const ownerBoot = await api(owner, "GET", "/bootstrap");
   const bobId = (await api(owner, "GET", "/members")).body.find((m) => m.email === "bob@example.com").id;
@@ -99,20 +99,20 @@ try {
     await owner.waitForFunction(() => document.querySelectorAll('ul[aria-label="资产"] > li').length >= 60, null, { timeout: 10000 });
   });
 
-  // ---- 空间内链接：所有者在分享对话框里建链接，bob 打开后获得查看
+  // ---- 工作空间链接：所有者在分享对话框里建链接，bob 打开后获得查看
   const target = (await api(owner, "GET", "/assets?kind=page&q=" + encodeURIComponent("走查页面 07"))).body.items[0];
   let workspaceUrl = "";
-  await step(owner, "分享对话框-空间内链接", async () => {
+  await step(owner, "分享对话框-工作空间链接", async () => {
     await owner.goto(base + `/#/assets/${target.id}`);
     await owner.getByRole("button", { name: "分享" }).first().click();
     const dlg = owner.getByRole("dialog");
-    await dlg.getByRole("button", { name: "创建空间内链接" }).click();
+    await dlg.getByRole("button", { name: "创建工作空间链接" }).click();
     await dlg.getByRole("list", { name: "有效的链接" }).getByRole("listitem").first().waitFor();
     workspaceUrl = await dlg.getByRole("list", { name: "有效的链接" }).locator("input").first().inputValue();
     if (!workspaceUrl.includes("#/l/")) throw new Error("链接格式不对：" + workspaceUrl);
   });
   await owner.keyboard.press("Escape");
-  await step(bob, "成员打开空间内链接", async () => {
+  await step(bob, "成员打开工作空间链接", async () => {
     await bob.goto(workspaceUrl);
     await bob.waitForURL(new RegExp(`#/assets/${target.id}`), { timeout: 15000 });
     await bob.locator('iframe[sandbox="allow-scripts"]').first().waitFor();

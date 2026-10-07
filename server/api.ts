@@ -97,6 +97,7 @@ import { builtinSkillCommands } from "./studio/builtin-skills";
 import { log } from "./log";
 import { getAsset, listAssets, patchAsset, purgeAsset, trashAsset } from "./assets/repo";
 import "./assets/hooks";
+import { assertUnreferenced, handleAssetsApi } from "./assets/api";
 import { registerGauge } from "./metrics";
 import { acceptInvite, createInvite, inviteInfo, listInvites, revokeInvite } from "./invites";
 import { sessionTree, navigateSession, resendFrom, labelEntry } from "./studio/branches";
@@ -535,6 +536,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       res.end(f.bytes);
       return;
     }
+    // 资产库：列表、目录、分享、回收站、存消息、数据表的行、成员列表（server/assets/api.ts）
+    if ((parts[0] === "assets" || (parts[0] === "workspace" && parts[1] === "people")) && (await handleAssetsApi(req, res, ctx, parts, method, url, { send, json }))) return;
     if (parts[0] === "resources" && parts[2] === "versions" && method === "GET")
       return send(res, (await resourceVersions(ctx, parts[1])));
     if (
@@ -639,14 +642,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         // 删除需要 manage（所有者、管理者或工作空间所有者）；被 Agent 引用的不能删（含子 Agent）
         const r = await resource(ctx, parts[1]);
         await getAsset(ctx, r.id, { need: "manage", withData: false });
-        const refs = (await resources({ ...ctx, trusted: true }, "agent")).filter(
-          (a) =>
-            a.id !== r.id &&
-            (a.data.providerId === r.id ||
-              [...(a.data.skillIds ?? []), ...(a.data.toolIds ?? []), ...(a.data.mcpIds ?? []), ...(a.data.subAgentIds ?? [])].includes(r.id)),
-        );
-        if (refs.length)
-          fail(409, `请先在 ${refs.map((a) => a.name).join("、")} 中解除绑定`);
+        await assertUnreferenced(ctx, r.id);
         // 彻底删除：各类型的清理（会话、记忆、技能文件、应用下线……）在 server/assets/hooks.ts
         await purgeAsset(ctx, r.id);
         await audit(ctx, "resource.delete", r.id, { kind: r.kind, name: r.name });

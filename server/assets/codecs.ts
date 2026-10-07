@@ -1,6 +1,7 @@
 // 资产类型与明细编解码（docs/superpowers/specs/2026-10-07-asset-model-design.md §2）。
 // 纯函数、不碰数据库：明细行 ↔ 对外的 data、列表冗余字段（summary / size / description）、默认可见性。
 // 迁移脚本也用它把旧数据搬进新表。
+import { defaultAgent } from "../../shared/types.ts";
 
 export const ASSET_KINDS = ["folder", "file", "page", "app", "skill", "agent", "tool", "mcp", "provider", "memory", "conversation", "message", "table"] as const;
 export type AssetKind = (typeof ASSET_KINDS)[number];
@@ -118,6 +119,8 @@ export function encodeDetail(kind: AssetKind, data: any): Record<string, unknown
 export function decodeDetail(kind: AssetKind, row: any, asset: { description: string; ownerId: string; visibility: string }): any {
   switch (kind) {
     case "agent":
+      // 缺的键回落到默认配置（老数据、内部建的 Agent）：运行时不会因为 timeoutSeconds / maxTokens 之类缺失而出错
+      return { ...defaultAgent, ...parse(row?.config) };
     case "skill":
     case "tool":
     case "mcp":

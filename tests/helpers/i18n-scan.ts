@@ -23,7 +23,7 @@ function walk(dir: string, out: string[] = []): string[] {
 }
 
 const TRANSLATE_CALLS = new Set(["t", "msg", "tr"]);
-export type Found = { keys: Map<string, string>; untranslated: string[]; dynamicFail: string[] };
+export type Found = { keys: Map<string, string>; optionalKeys: Map<string, string>; untranslated: string[]; dynamicFail: string[] };
 
 function scan(file: string, f: Found, checkLiterals: boolean) {
   const rel = relative(ROOT, file);
@@ -39,7 +39,9 @@ function scan(file: string, f: Found, checkLiterals: boolean) {
       if (keyArg) {
         const k = literalText(keyArg);
         if (k !== null) {
+          // 含中文的是必须翻译的源文案；不含中文的（"Skills"、"Agent"）也收集——字典里可以给出译文，缺了不算错
           if (CJK.test(k)) f.keys.set(k, rel);
+          else if (TRANSLATE_CALLS.has(callee) && k.trim()) f.optionalKeys.set(k, rel);
           covered.add(keyArg);
         } else if (callee === "fail" && rel.startsWith("server/") && keyArg && containsCjk(keyArg)) f.dynamicFail.push(`${rel}:${line(n)}`);
       }
@@ -70,7 +72,7 @@ function scan(file: string, f: Found, checkLiterals: boolean) {
   visit(src);
 }
 
-export const found: Found = { keys: new Map(), untranslated: [], dynamicFail: [] };
+export const found: Found = { keys: new Map(), optionalKeys: new Map(), untranslated: [], dynamicFail: [] };
 for (const f of walk(join(ROOT, "src"))) scan(f, found, !SRC_EXEMPT.has(relative(ROOT, f)));
 for (const f of walk(join(ROOT, "server"))) if (!/builtin-skills\.generated\.ts$/.test(f)) scan(f, found, false);
 for (const f of walk(join(ROOT, "shared"))) if (!f.includes("/i18n/locales/")) scan(f, found, false);

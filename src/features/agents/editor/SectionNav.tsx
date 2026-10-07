@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { SectionId } from "../sections";
 
@@ -12,7 +13,7 @@ export function SectionNav({
   onJump: (id: SectionId) => void;
 }) {
   return (
-    <nav aria-label="配置分区" className="flex shrink-0 gap-0.5 overflow-x-auto border-b border-divider px-5 py-2">
+    <nav aria-label={t("配置分区")} className="flex shrink-0 gap-0.5 overflow-x-auto border-b border-divider px-5 py-2">
       {items.map((s) => (
         <button
           key={s.id}

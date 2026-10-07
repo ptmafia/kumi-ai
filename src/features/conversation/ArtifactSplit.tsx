@@ -4,6 +4,7 @@ import { AssetFrame, downloadAsset, openAssetWindow } from "@/components/AssetFr
 import { Button } from "@/components/ui/button";
 import { PreviewFrame } from "@/components/PreviewFrame";
 import { Segmented } from "@/components/ui/segmented";
+import { t } from "@/lib/i18n";
 
 /** 右侧分栏打开的东西：HTML 资产（content）或沙箱里运行的应用预览（url，content 为空） */
 export type OpenArtifact = { title: string; content: string; url?: string };
@@ -21,7 +22,7 @@ export function ArtifactSplit({ artifact, onClose, onSave }: { artifact: OpenArt
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
   return (
-    <aside aria-label={`资产：${artifact.title}`} className="flex h-full min-w-0 flex-col border-l border-border-soft bg-surface">
+    <aside aria-label={t("资产：{title}", { title: artifact.title })} className="flex h-full min-w-0 flex-col border-l border-border-soft bg-surface">
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-divider px-3">
         <h2 className="m-0 min-w-0 truncate text-ui font-semibold text-ink">{artifact.title}</h2>
         {artifact.url ? (
@@ -30,39 +31,39 @@ export function ArtifactSplit({ artifact, onClose, onSave }: { artifact: OpenArt
             <Button variant="ghost" size="sm" asChild>
               <a href={artifact.url} target="_blank" rel="noopener noreferrer">
                 <ExternalLink />
-                新窗口
+                {t("新窗口")}
               </a>
             </Button>
-            <Button variant="ghost" size="icon-sm" aria-label="关闭预览" onClick={onClose}>
+            <Button variant="ghost" size="icon-sm" aria-label={t("关闭预览")} onClick={onClose}>
               <X />
             </Button>
           </>
         ) : (
           <>
         <Segmented
-          aria-label="查看方式"
+          aria-label={t("查看方式")}
           value={view}
           onChange={setView}
           options={[
-            { value: "preview", label: "预览" },
-            { value: "code", label: "代码" },
+            { value: "preview", label: t("预览") },
+            { value: "code", label: t("代码") },
           ]}
         />
         <span className="ml-auto" />
         <Button variant="ghost" size="sm" onClick={() => downloadAsset(artifact.title, artifact.content)}>
           <Download />
-          下载
+          {t("下载")}
         </Button>
         <Button variant="ghost" size="sm" onClick={() => openAssetWindow(artifact.title, artifact.content)}>
           <ExternalLink />
-          新窗口
+          {t("新窗口")}
         </Button>
         {onSave && (
           <Button size="sm" onClick={onSave}>
-            保存到资产库
+            {t("保存到资产库")}
           </Button>
         )}
-        <Button variant="ghost" size="icon-sm" aria-label="关闭资产" onClick={onClose}>
+        <Button variant="ghost" size="icon-sm" aria-label={t("关闭资产")} onClick={onClose}>
           <X />
         </Button>
           </>

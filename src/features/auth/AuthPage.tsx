@@ -6,10 +6,12 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
+import { t } from "@/lib/i18n";
+import { LocaleSwitcher } from "./LocaleSwitcher";
 
 /** 登录 / 初始化失败时表单内的提示（基线 §7 的原文）：服务端给的原因加一句下一步。 */
 export const authErrorText = (setup: boolean, reason: string) =>
-  setup ? `创建账户失败：${reason}，请检查填写内容后重试。` : `登录失败：${reason}，请确认邮箱与密码后重试。`;
+  setup ? t("创建账户失败：{reason}，请检查填写内容后重试。", { reason }) : t("登录失败：{reason}，请确认邮箱与密码后重试。", { reason });
 
 /**
  * 发送前整理表单：邮箱去掉首尾空格；初始化时姓名也去掉首尾空格（服务端 accountSchema 的 name 不 trim，
@@ -22,7 +24,7 @@ export function authRequest(
   const email = f.email.trim();
   if (!setup) return { body: { email, password: f.password } };
   const name = f.name.trim();
-  if (!name) return { error: "请填写怎么称呼你，不能只有空格。" };
+  if (!name) return { error: t("请填写怎么称呼你，不能只有空格。") };
   const setupToken = f.setupToken?.trim();
   return { body: { name, email, password: f.password, ...(setupToken ? { setupToken } : {}) } };
 }
@@ -35,14 +37,15 @@ export function authRequest(
  */
 export function AuthPage({ setup, onDone }: { setup: boolean; onDone: () => void }) {
   return (
-    <main className="flex min-h-dvh items-center justify-center bg-canvas p-6">
+    <main className="relative flex min-h-dvh items-center justify-center bg-canvas p-6">
+      <LocaleSwitcher className="absolute top-4 right-4" />
       <div className="flex w-[360px] flex-col">
         <div className="mb-5 flex items-center justify-center gap-2">
           <BrandMark className="size-7 text-ui" />
           <span className="font-serif text-heading font-semibold text-ink">Pi Studio</span>
         </div>
-        <h1 className="m-0 text-center font-serif text-title font-semibold text-ink">{setup ? "创建你的账户" : "欢迎回来"}</h1>
-        <p className="mt-1 mb-5 text-center text-ui text-ink-3">{setup ? "这个账户将成为第一个工作空间的所有者。" : "登录后继续构建和运行你的 Agent。"}</p>
+        <h1 className="m-0 text-center font-serif text-title font-semibold text-ink">{setup ? t("创建你的账户") : t("欢迎回来")}</h1>
+        <p className="mt-1 mb-5 text-center text-ui text-ink-3">{setup ? t("这个账户将成为第一个工作空间的所有者。") : t("登录后继续构建和运行你的 Agent。")}</p>
         <AuthForm setup={setup} onDone={onDone} />
       </div>
     </main>
@@ -91,14 +94,14 @@ export function AuthForm({ setup, onDone }: { setup: boolean; onDone: () => void
       }}
     >
       {setup && (
-        <Field label="怎么称呼你">
-          <Input ref={nameRef} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} required maxLength={60} placeholder="你的名字" />
+        <Field label={t("怎么称呼你")}>
+          <Input ref={nameRef} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} required maxLength={60} placeholder={t("你的名字")} />
         </Field>
       )}
-      <Field label="邮箱">
+      <Field label={t("邮箱")}>
         <Input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required maxLength={200} placeholder="you@company.com" />
       </Field>
-      <Field label="密码" help={setup ? "至少 10 个字符。" : undefined}>
+      <Field label={t("密码")} help={setup ? t("至少 10 个字符。") : undefined}>
         <Input
           type="password"
           autoComplete={setup ? "new-password" : "current-password"}
@@ -107,11 +110,11 @@ export function AuthForm({ setup, onDone }: { setup: boolean; onDone: () => void
           required
           minLength={setup ? 10 : 1}
           maxLength={128}
-          placeholder={setup ? "设置登录密码" : "输入密码"}
+          placeholder={setup ? t("设置登录密码") : t("输入密码")}
         />
       </Field>
       {setup && tokenRequired && (
-        <Field label="初始化口令" help="部署时设置的 SETUP_TOKEN，向运维人员索取。">
+        <Field label={t("初始化口令")} help={t("部署时设置的 SETUP_TOKEN，向运维人员索取。")}>
           <Input type="password" autoComplete="off" value={setupToken} onChange={(e) => setSetupToken(e.target.value)} required maxLength={200} />
         </Field>
       )}
@@ -121,8 +124,8 @@ export function AuthForm({ setup, onDone }: { setup: boolean; onDone: () => void
         </Alert>
       )}
       <Button type="submit" size="lg" className="mt-1 w-full" disabled={busy}>
-        {busy && <Spinner label={setup ? "正在创建" : "正在登录"} className="size-3.5" />}
-        {setup ? "创建账户并进入" : "登录"}
+        {busy && <Spinner label={setup ? t("正在创建") : t("正在登录")} className="size-3.5" />}
+        {setup ? t("创建账户并进入") : t("登录")}
       </Button>
     </form>
   );

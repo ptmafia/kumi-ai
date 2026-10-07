@@ -10,6 +10,7 @@
  * 这里不能 import "@/api"（它在模块顶层读 localStorage，node 测试里没有）。
  */
 import type { AgentConfig, Resource } from "../../../../shared/types";
+import { t } from "@/lib/i18n";
 import { rebaseDraft } from "../merge";
 import { draftFromResource, firstErrorField, isDirty, sameValue, toSavePayload, validateAgent, type AgentDraft, type DraftKey } from "../model";
 
@@ -80,7 +81,7 @@ export async function saveAgentFlow(deps: SaveFlowDeps, s: SaveFlowState): Promi
         // 就拿这一刻的草稿重新合并一遍，否则复查期间敲的字会被悄悄吞掉（F2）
         const now = deps.readDraft();
         deps.update({ base: serverBase, draft: now === s.draft ? r.draft : rebaseDraft(s.base, now, serverBase).draft, stamp: fresh.updatedAt });
-        if (!r.conflicts.length && worthAnnouncing(r.adopted)) deps.notify("info", "已载入别处保存的新版本");
+        if (!r.conflicts.length && worthAnnouncing(r.adopted)) deps.notify("info", t("已载入别处保存的新版本"));
         // 页面上的资源表也跟上，否则表单会按旧表把新连接标成"已删除"
         void deps.refresh().catch(() => {});
       }
@@ -107,7 +108,7 @@ export async function saveAgentFlow(deps: SaveFlowDeps, s: SaveFlowState): Promi
     return { ok: true, saved };
   } catch (e) {
     // 依赖以非 Error 的值 reject 时也不能在这里再抛一次（复审遗留）
-    deps.notify("error", `保存 Agent 失败：${(e as Error)?.message ?? String(e)}，请检查填写内容后重试`);
+    deps.notify("error", t("保存 Agent 失败：{message}，请检查填写内容后重试", { message: (e as Error)?.message ?? String(e) }));
     // 404 多半是引用的资源刚在别处被删了：刷新资源表，下一次保存就能把它当作失效引用去掉
     if ((e as { status?: number } | undefined)?.status === 404) void deps.refresh().catch(() => {});
     return { ok: false, reason: "failed" };

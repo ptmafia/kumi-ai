@@ -35,7 +35,7 @@ function allowListOf(app: LoadedApp): string[] {
 
 export async function callAppTool(ctx: Context, app: LoadedApp, install: AppInstallState, tool: string, args: unknown, signal?: AbortSignal): Promise<unknown> {
   const spec = app.manifest.tools.find((t) => t.name === tool);
-  if (!spec) fail(404, `应用没有声明工具 ${tool}`);
+  if (!spec) fail(404, "应用没有声明工具 {tool}", { tool });
   const secret = process.env.CF_DISPATCH_SECRET;
   if (!secret) fail(400, "平台没有配置 CF_DISPATCH_SECRET（应用工具调用的验签密钥），应用工具不可用");
   const pub = process.env.STUDIO_PUBLIC_URL;
@@ -58,8 +58,8 @@ async function sendToolCall(app: LoadedApp, tool: string, args: unknown, pub: st
     // 不跟随重定向：tools.js 能改写包装器的响应，跟随就成了从 Studio 服务端发起、带着令牌的内网请求（审查 I2）
     r = await fetch(new URL(`__studio/tools/${tool}`, app.url), { method: "POST", headers, body, redirect: "manual", signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
   } catch (e) {
-    if (timeout.aborted) fail(504, `应用工具超过 ${Math.round(APP_TOOL_TIMEOUT_MS / 1000)} 秒没有返回`);
-    fail(502, `调用应用工具失败：${(e as Error).message}`);
+    if (timeout.aborted) fail(504, "应用工具超过 {seconds} 秒没有返回", { seconds: Math.round(APP_TOOL_TIMEOUT_MS / 1000) });
+    fail(502, "调用应用工具失败：{error}", { error: (e as Error).message });
   }
   if (r!.status >= 300 && r!.status < 400) fail(502, "应用工具返回了重定向，已拒绝");
   let text: string;
@@ -67,15 +67,21 @@ async function sendToolCall(app: LoadedApp, tool: string, args: unknown, pub: st
     // 先限量读再判断 256 KB：不把任意大的响应整个读进共享进程的内存
     text = await readLimited(r!, RESPONSE_MAX);
   } catch (e) {
-    fail(502, `应用工具的返回${(e as Error).message.includes("大小") ? "超过大小限制（1 MB）" : `读取失败：${(e as Error).message}`}`);
+    if ((e as Error).message.includes("大小")) fail(502, "应用工具的返回超过大小限制（1 MB）");
+    fail(502, "应用工具的返回读取失败：{error}", { error: (e as Error).message });
   }
   let out: { ok?: boolean; result?: unknown; error?: string };
   try {
     out = JSON.parse(text!);
   } catch {
-    fail(502, `应用工具返回了无法识别的内容（HTTP ${r!.status}）`);
+    fail(502, "应用工具返回了无法识别的内容（HTTP {status}）", { status: r!.status });
   }
-  if (!out!.ok) fail(r!.status >= 400 && r!.status < 500 && r!.status !== 404 ? r!.status : 502, out!.error || `应用工具调用失败（HTTP ${r!.status}）`);
+  if (!out!.ok) {
+    const status = r!.status >= 400 && r!.status < 500 && r!.status !== 404 ? r!.status : 502;
+    // 应用自己返回的错误原样转给调用方（应用作者的文案，不翻译）
+    if (out!.error) fail(status, out!.error);
+    fail(status, "应用工具调用失败（HTTP {status}）", { status: r!.status });
+  }
   const result = out!.result;
   const serialized = JSON.stringify(result ?? null);
   if (Buffer.byteLength(serialized) > RESULT_MAX) return { truncated: true, note: "结果超过 256 KB，已截断", preview: serialized.slice(0, 64 * 1024) };

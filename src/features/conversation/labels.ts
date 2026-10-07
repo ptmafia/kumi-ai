@@ -9,6 +9,7 @@
  */
 import type { Resource } from "../../../shared/types";
 import type { StepKind } from "./types";
+import { t } from "@/lib/i18n";
 
 export type ToolInfo = { kind: StepKind; kindLabel: string; name: string };
 export type Labeler = (toolName: string, args: Record<string, unknown>) => ToolInfo;
@@ -16,15 +17,15 @@ export type Labeler = (toolName: string, args: Record<string, unknown>) => ToolI
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : "");
 
 const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
-  load_skill: (a) => ({ kind: "skill", kindLabel: "技能", name: str(a.name) || "加载技能" }),
-  read_skill_file: (a) => ({ kind: "skill", kindLabel: "技能文件", name: [str(a.name), str(a.path)].filter(Boolean).join(" / ") || "读取技能文件" }),
-  search_memory: () => ({ kind: "memory", kindLabel: "记忆", name: "检索记忆" }),
-  remember: (a) => ({ kind: "memory", kindLabel: "记忆", name: str(a.name) ? `保存「${str(a.name)}」` : "保存记忆" }),
-  update_memory: (a) => ({ kind: "memory", kindLabel: "记忆", name: str(a.name) ? `更新「${str(a.name)}」` : "更新记忆" }),
-  forget_memory: () => ({ kind: "memory", kindLabel: "记忆", name: "停用记忆" }),
-  create_artifact: (a) => ({ kind: "artifact", kindLabel: "资产", name: str(a.title) || "创建资产" }),
-  call_agent: (a) => ({ kind: "subagent", kindLabel: "子 Agent", name: str(a.name) || "子 Agent" }),
-  run_skill_script: (a) => ({ kind: "script", kindLabel: "脚本", name: [str(a.name), str(a.path)].filter(Boolean).join(" / ") || "执行技能脚本" }),
+  load_skill: (a) => ({ kind: "skill", kindLabel: t("kind::技能"), name: str(a.name) || t("加载技能") }),
+  read_skill_file: (a) => ({ kind: "skill", kindLabel: t("技能文件"), name: [str(a.name), str(a.path)].filter(Boolean).join(" / ") || t("读取技能文件") }),
+  search_memory: () => ({ kind: "memory", kindLabel: t("记忆"), name: t("检索记忆") }),
+  remember: (a) => ({ kind: "memory", kindLabel: t("记忆"), name: str(a.name) ? t("保存「{name}」", { name: str(a.name) }) : t("保存记忆") }),
+  update_memory: (a) => ({ kind: "memory", kindLabel: t("记忆"), name: str(a.name) ? t("更新「{name}」", { name: str(a.name) }) : t("更新记忆") }),
+  forget_memory: () => ({ kind: "memory", kindLabel: t("记忆"), name: t("停用记忆") }),
+  create_artifact: (a) => ({ kind: "artifact", kindLabel: t("kind::资产"), name: str(a.title) || t("创建资产") }),
+  call_agent: (a) => ({ kind: "subagent", kindLabel: t("kind::子 Agent"), name: str(a.name) || t("子 Agent") }),
+  run_skill_script: (a) => ({ kind: "script", kindLabel: t("脚本"), name: [str(a.name), str(a.path)].filter(Boolean).join(" / ") || t("执行技能脚本") }),
 };
 
 export function createLabeler(resources: Resource[], mcpNames: Map<string, string> = new Map()): Labeler {
@@ -35,7 +36,7 @@ export function createLabeler(resources: Resource[], mcpNames: Map<string, strin
     const builtin = BUILTIN[toolName];
     if (builtin) return builtin(args ?? {});
     if (toolName.startsWith("mcp_")) return { kind: "mcp", kindLabel: "MCP", name: mcpNames.get(toolName) ?? toolName };
-    return { kind: "tool", kindLabel: "工具", name: tools.get(toolName) ?? toolName };
+    return { kind: "tool", kindLabel: t("kind::工具"), name: tools.get(toolName) ?? toolName };
   };
 }
 

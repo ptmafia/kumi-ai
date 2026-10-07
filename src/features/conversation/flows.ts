@@ -9,11 +9,12 @@ import { resyncOutcome } from "./resync";
 import { lastUserText } from "./runState";
 import type { PendingApproval } from "./types";
 import type { SendResult, SessionDetail } from "./useRunStream";
+import { t } from "@/lib/i18n";
 
 const errorMessage = (e: unknown) => (e as Error)?.message ?? String(e);
 const statusOf = (e: unknown) => (e as { status?: number })?.status;
 /** 没有 HTTP status 的加载失败：网络层失败、超时，或代理返回的不是 JSON */
-const NETWORK_LOAD_FAILED = "网络连接失败，请检查网络后重试。";
+const NETWORK_LOAD_FAILED = t("网络连接失败，请检查网络后重试。");
 
 /**
  * 打开会话：加载 → 先把会话显示出来 → 再按规则取用 outbox（spec §6）。

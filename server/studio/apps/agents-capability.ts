@@ -30,7 +30,7 @@ export const agentsChatCapability: Capability<ChatArgs> = {
   async handler({ ctx, app, install, signal }, a, emit) {
     requireEdit(ctx);
     const agentId = install.agentBindings[a.slot];
-    if (!agentId) fail(409, `插槽「${a.slot}」还没有绑定 Agent，请在应用的授权页里选择`);
+    if (!agentId) fail(409, "插槽「{slot}」还没有绑定 Agent，请在应用的授权页里选择", { slot: a.slot });
     requireAgentScope(ctx, agentId);
     let sessionId: string;
     if (a.sessionId) {

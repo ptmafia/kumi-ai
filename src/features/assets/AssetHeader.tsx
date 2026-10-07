@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
+import { t } from "@/lib/i18n";
 
 export type VersionOption = { value: string; label: string };
 
@@ -35,7 +36,7 @@ export function AssetHeader({
   onOpenWindow,
   onDelete,
   onShare,
-  deleteLabel = "删除",
+  deleteLabel = t("删除"),
 }: {
   name: string;
   meta: string;
@@ -81,9 +82,9 @@ export function AssetHeader({
     }
   };
   return (
-    <header aria-label="资产页头" className="flex flex-col gap-2 border-b border-divider px-6 pt-4 pb-3">
+    <header aria-label={t("资产页头")} className="flex flex-col gap-2 border-b border-divider px-6 pt-4 pb-3">
       <div className="flex items-center gap-2">
-        <Button variant="ghost" size="icon-sm" aria-label="返回资产库" onClick={onBack}>
+        <Button variant="ghost" size="icon-sm" aria-label={t("返回资产库")} onClick={onBack}>
           <ArrowLeft />
         </Button>
         <h1 className="m-0 min-w-0 truncate font-serif text-title-sm font-semibold text-ink">{name}</h1>
@@ -92,32 +93,32 @@ export function AssetHeader({
         {session !== "none" && (
           <span className="flex items-center gap-1.5">
             <Button variant="link" size="sm" disabled={session === "deleted"} onClick={onOpenSession}>
-              来自会话 ↗
+              {t("来自会话 ↗")}
             </Button>
-            {session === "deleted" && <span className="text-caption text-ink-4">会话已删除</span>}
+            {session === "deleted" && <span className="text-caption text-ink-4">{t("会话已删除")}</span>}
           </span>
         )}
         <div className="w-52">
-          <Pick label="查看版本" value={versionValue} onChange={onVersion} options={versionOptions} disabled={versionsLoading} />
+          <Pick label={t("查看版本")} value={versionValue} onChange={onVersion} options={versionOptions} disabled={versionsLoading} />
         </div>
         {onShare && (
           <Button variant="ghost" size="sm" onClick={onShare}>
             <Share2 />
-            分享
+            {t("分享")}
           </Button>
         )}
         <Button variant="ghost" size="sm" onClick={onDownload}>
           <Download />
-          下载
+          {t("下载")}
         </Button>
         <Button variant="ghost" size="sm" onClick={onOpenWindow}>
           <ExternalLink />
-          新窗口
+          {t("新窗口")}
         </Button>
         {canEdit && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon-sm" aria-label="资产操作">
+              <Button variant="ghost" size="icon-sm" aria-label={t("资产操作")}>
                 <MoreHorizontal />
               </Button>
             </DropdownMenuTrigger>
@@ -131,11 +132,11 @@ export function AssetHeader({
       </div>
       {editing === null ? (
         <div className="flex items-center gap-2 pl-9">
-          <p className="m-0 min-w-0 text-ui text-ink-2">{description || <span className="text-ink-4">没有描述</span>}</p>
+          <p className="m-0 min-w-0 text-ui text-ink-2">{description || <span className="text-ink-4">{t("没有描述")}</span>}</p>
           {canEdit && (
             <Button variant="ghost" size="sm" disabled={!!editBlockedReason} onClick={() => onEdit(description)}>
               <Pencil />
-              编辑描述
+              {t("编辑描述")}
             </Button>
           )}
           {canEdit && editBlockedReason && <span className="text-caption text-ink-3">{editBlockedReason}</span>}
@@ -151,7 +152,7 @@ export function AssetHeader({
         >
           <Input
             autoFocus
-            aria-label="资产描述"
+            aria-label={t("资产描述")}
             className="max-w-xl"
             value={editing}
             maxLength={500}
@@ -162,21 +163,21 @@ export function AssetHeader({
                 onCancelEdit();
               }
             }}
-            placeholder="一句话说明它是什么"
+            placeholder={t("一句话说明它是什么")}
           />
           <span className="text-micro tabular-nums text-ink-4">{editing.length} / 500</span>
           <Button type="submit" size="sm" disabled={!canSubmit}>
-            {savingDescription && <Spinner label="保存中" className="size-3.5" />}
-            保存
+            {savingDescription && <Spinner label={t("保存中")} className="size-3.5" />}
+            {t("保存")}
           </Button>
           <Button type="button" size="sm" variant="secondary" disabled={savingDescription} onClick={onCancelEdit}>
-            取消
+            {t("取消")}
           </Button>
           {/* 「保存」禁用的原因写成可见文字：太大改不了优先；没有改动时与各抽屉底栏同一句（终审 M3） */}
           {saveBlockedReason ? (
             <span className="text-caption text-ink-3">{saveBlockedReason}</span>
           ) : (
-            editing === description && <span className="text-caption text-ink-4">没有需要保存的更改</span>
+            editing === description && <span className="text-caption text-ink-4">{t("没有需要保存的更改")}</span>
           )}
         </form>
       )}

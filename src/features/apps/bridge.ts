@@ -5,6 +5,9 @@
  * 握手（hello → welcome）之后才转发请求；请求交给 invoke（AppPage 里是 POST /api/apps/:ref/invoke），
  * 流式片段按 id 回传。approval_pending 片段额外交给宿主弹出确认——批准只能由用户在 Studio 里点，应用没有批准接口。
  */
+// 相对路径：tests/apps-bridge-browser.test.ts 用 esbuild 单独打包这个文件，不认 @/ 别名
+import { t } from "../../lib/i18n";
+
 export const HOST_PROTOCOL = 1;
 
 type MessageTarget = { postMessage(message: unknown, targetOrigin: string): void };
@@ -42,7 +45,7 @@ export function createHostBridge(o: HostBridgeOptions): () => void {
     if (m.type !== "studio:request" || typeof m.id !== "string" || typeof m.capability !== "string") return;
     const id = m.id;
     if (!greeted) {
-      reply({ type: "studio:response", id, ok: false, error: { status: 400, message: "需要先调用 studio.ready() 完成握手" } });
+      reply({ type: "studio:response", id, ok: false, error: { status: 400, message: t("需要先调用 studio.ready() 完成握手") } });
       return;
     }
     const ac = new AbortController();

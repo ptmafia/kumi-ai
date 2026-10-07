@@ -17,6 +17,7 @@ import { AppToolAgentsView } from "./AppToolAgentsView";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { createHostBridge } from "./bridge";
 import { needsConsent } from "./model";
+import { t } from "@/lib/i18n";
 
 /**
  * 应用页 #/apps/:ref（spec 2026-10-06 §3）：授权页 → 应用栏 + AppFrame。宿主桥只认这个 iframe、这个应用的源，
@@ -85,17 +86,17 @@ export function AppPage({ appRef, refresh, isPlatformAdmin = false }: { appRef: 
       await post<AppInstallState>(`/apps/${encodeURIComponent(appRef)}/install`, { agentBindings: bindings }, { timeoutMs: LONG_TIMEOUT_MS });
       await Promise.all([load(), refresh().catch(() => {})]);
     } catch (e) {
-      toast.error(`安装失败：${(e as Error).message}`);
+      toast.error(t("安装失败：{error}", { error: (e as Error).message }));
     } finally {
       setBusy(false);
     }
   };
   const decide = async (actionId: string, approved: boolean) => {
     try {
-      await post(`/actions/${encodeURIComponent(actionId)}/decision`, { approved, reason: approved ? "" : "在应用里拒绝" });
+      await post(`/actions/${encodeURIComponent(actionId)}/decision`, { approved, reason: approved ? "" : t("在应用里拒绝") });
       setApprovals((list) => list.filter((a) => a.actionId !== actionId));
     } catch (e) {
-      toast.error(`操作失败：${(e as Error).message}`);
+      toast.error(t("操作失败：{error}", { error: (e as Error).message }));
     }
   };
   const togglePin = async (pinned: boolean) => {
@@ -111,7 +112,7 @@ export function AppPage({ appRef, refresh, isPlatformAdmin = false }: { appRef: 
     const visibility = detail.visibility === "workspace" ? "private" : "workspace";
     try {
       setDetail(await patch<AppDetail>(`/apps/${encodeURIComponent(appRef)}`, { visibility }));
-      toast.success(visibility === "workspace" ? "已分享到空间，成员可以在「探索应用」里安装" : "已取消分享");
+      toast.success(visibility === "workspace" ? t("已分享到空间，成员可以在「探索应用」里安装") : t("已取消分享"));
     } catch (e) {
       toast.error((e as Error).message);
     }
@@ -141,9 +142,9 @@ export function AppPage({ appRef, refresh, isPlatformAdmin = false }: { appRef: 
   const listInStore = async () => {
     try {
       await post("/store/listings", { ref: appRef });
-      toast.success("已上架到应用商店，所有空间的成员都能在「探索应用」里安装");
+      toast.success(t("已上架到应用商店，所有空间的成员都能在「探索应用」里安装"));
     } catch (e) {
-      toast.error(`上架失败：${(e as Error).message}`);
+      toast.error(t("上架失败：{error}", { error: (e as Error).message }));
     }
   };
   const uninstall = async () => {
@@ -161,9 +162,9 @@ export function AppPage({ appRef, refresh, isPlatformAdmin = false }: { appRef: 
       <div className="flex min-h-0 flex-1 items-center justify-center">
         <EmptyState
           icon={CircleAlert}
-          title={error.status === 404 ? "找不到这个应用" : "应用加载失败"}
-          description={error.status === 404 ? "它可能已被删除，或作者没有分享给你。" : error.message}
-          action={<Button onClick={() => go({ name: "apps", tab: "discover" })}>去探索应用</Button>}
+          title={error.status === 404 ? t("找不到这个应用") : t("应用加载失败")}
+          description={error.status === 404 ? t("它可能已被删除，或作者没有分享给你。") : error.message}
+          action={<Button onClick={() => go({ name: "apps", tab: "discover" })}>{t("去探索应用")}</Button>}
         />
       </div>
     );
@@ -179,14 +180,14 @@ export function AppPage({ appRef, refresh, isPlatformAdmin = false }: { appRef: 
       <div className="flex min-h-0 flex-1 items-center justify-center">
         <EmptyState
           icon={AppWindow}
-          title={detail.unavailableReason ?? "应用不可用"}
-          description="安装记录和你的数据都还在，应用恢复后可以继续使用。"
+          title={detail.unavailableReason ? t(detail.unavailableReason) : t("应用不可用")}
+          description={t("安装记录和你的数据都还在，应用恢复后可以继续使用。")}
           action={
             <div className="flex gap-2">
               <Button variant="secondary" onClick={() => void uninstall()}>
-                卸载
+                {t("卸载")}
               </Button>
-              <Button onClick={() => go({ name: "apps", tab: "installed" })}>返回已安装</Button>
+              <Button onClick={() => go({ name: "apps", tab: "installed" })}>{t("返回已安装")}</Button>
             </div>
           }
         />
@@ -222,13 +223,13 @@ export function AppPage({ appRef, refresh, isPlatformAdmin = false }: { appRef: 
       <Dialog open={permsOpen} onOpenChange={(o) => !o && setPermsOpen(false)}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle>「{detail.name}」的权限</DialogTitle>
-            <DialogDescription>撤销立即生效，确认新版本时也不会被重新授予；撤销过的可以在这里恢复。</DialogDescription>
+            <DialogTitle>{t("「{name}」的权限", { name: detail.name })}</DialogTitle>
+            <DialogDescription>{t("撤销立即生效，确认新版本时也不会被重新授予；撤销过的可以在这里恢复。")}</DialogDescription>
           </DialogHeader>
           <AppPermissionsView detail={detail} busy={busy} onRevoke={(s) => void changeScope(s, false)} onGrant={(s) => void changeScope(s, true)} />
           {detail.manifest.tools.length > 0 && (
             <section className="mt-2 flex flex-col gap-2 border-t border-divider pt-3">
-              <p className="m-0 text-ui font-semibold text-ink">给 Agent 用的工具</p>
+              <p className="m-0 text-ui font-semibold text-ink">{t("给 Agent 用的工具")}</p>
               <AppToolAgentsView detail={detail} busy={busy} onChange={(ids) => void setToolAgents(ids)} />
             </section>
           )}

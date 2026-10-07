@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { createAnswerGate } from "@/lib/answerGate";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { adoptsLatest, remoteChange, remoteChangeText, type RemoteChange } from "./remoteChangeState";
+import { t } from "@/lib/i18n";
 
 /**
  * 抽屉打开之后，这条资源在别处被删除或被修改（终审 I1、M1）。工具 / MCP、模型连接、记忆三类抽屉共用，判断见 remoteChangeState.ts。
@@ -52,7 +53,7 @@ export function useRemoteChange<R extends { updatedAt: number }>({
     if (paused || !resource || !adoptsLatest(raw, dirty)) return;
     seenAt.add(resource.updatedAt);
     rerender((n) => n + 1);
-    if (adoptRef.current(resource)) toast.info("已载入别处保存的新版本");
+    if (adoptRef.current(resource)) toast.info(t("已载入别处保存的新版本"));
   }, [paused, raw, dirty, resource, seenAt]);
 
   const [asking, setAsking] = useState(false);
@@ -82,9 +83,9 @@ export function useRemoteChange<R extends { updatedAt: number }>({
     <ConfirmDialog
       open={asking}
       onClose={() => answer(false)}
-      title="覆盖别处的修改？"
-      description={`这条${noun}在你打开之后被修改过。继续保存会用表单里的内容覆盖别处的修改。`}
-      confirmLabel="覆盖"
+      title={t("覆盖别处的修改？")}
+      description={t("这条{noun}在你打开之后被修改过。继续保存会用表单里的内容覆盖别处的修改。", { noun })}
+      confirmLabel={t("覆盖")}
       tone="primary"
       onConfirm={async () => answer(true)}
     />

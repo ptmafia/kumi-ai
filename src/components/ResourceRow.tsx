@@ -5,6 +5,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { StatusPill, type Tone } from "./StatusPill";
+import { t } from "@/lib/i18n";
 
 export type PillIcon = "check" | "clock" | "x" | "slash" | "alert" | "shield";
 /** 一个状态标签的内容；三重编码（图标 + 文字 + 底色）由 StatusPill 负责。纯函数模块只 import type 这个类型。 */
@@ -66,7 +67,7 @@ export function ResourceRow({
       {usage !== undefined && <span className="w-24 shrink-0 text-right text-caption text-ink-3">{usage}</span>}
       {primary && (
         <Button size="sm" variant={primary.strong ? "primary" : "secondary"} disabled={primary.busy || primary.disabled} onClick={primary.onClick}>
-          {primary.busy && <Spinner label="处理中" className="size-3.5" />}
+          {primary.busy && <Spinner label={t("处理中")} className="size-3.5" />}
           {primary.label}
         </Button>
       )}

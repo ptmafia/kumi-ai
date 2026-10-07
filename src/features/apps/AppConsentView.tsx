@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { AppIcon } from "./AppIcon";
+import { t } from "@/lib/i18n";
 
 /**
  * 授权页（spec 2026-10-06 §3 / §4.2）：第一次打开、新版本多申请了权限、或有 Agent 插槽没绑定时显示。
@@ -35,7 +36,7 @@ export function AppConsentView({
         <div className="min-w-0">
           <h1 className="m-0 truncate font-serif text-title font-semibold text-ink">{detail.name}</h1>
           <p className="m-0 text-caption text-ink-3">
-            {detail.ownerName || "未知作者"} · v{detail.version}
+            {detail.ownerName || t("未知作者")} · v{detail.version}
           </p>
         </div>
       </div>
@@ -44,43 +45,48 @@ export function AppConsentView({
         <p className="m-0 flex items-center gap-1.5 text-ui font-medium text-ink">
           <ShieldCheck className="size-4" />
           {!update
-            ? "这个应用会以你的身份"
+            ? t("这个应用会以你的身份")
             : detail.install.pendingScopes.length > 0
-              ? "新版本申请了新的权限"
+              ? t("新版本申请了新的权限")
               : detail.install.toolsChanged
-                ? "新版本的工具或可访问的外部主机有变化，确认前工具暂停"
-                : "请为应用重新选择 Agent（之前选的已不可用）"}
+                ? t("新版本的工具或可访问的外部主机有变化，确认前工具暂停")
+                : t("请为应用重新选择 Agent（之前选的已不可用）")}
         </p>
         {detail.permissions.length === 0 ? (
-          <p className="m-0 text-caption text-ink-3">不需要任何权限，只是一个页面。</p>
+          <p className="m-0 text-caption text-ink-3">{t("不需要任何权限，只是一个页面。")}</p>
         ) : (
           <ul className="m-0 flex list-disc flex-col gap-1 pl-5 text-ui text-ink-2">
             {detail.permissions.map((p) => (
               <li key={p.scope} className={detail.install.pendingScopes.includes(p.scope) ? "" : "text-ink-3"}>
                 {p.label}
-                {update && !detail.install.pendingScopes.includes(p.scope) && "（已授权）"}
+                {update && !detail.install.pendingScopes.includes(p.scope) && t("（已授权）")}
               </li>
             ))}
           </ul>
         )}
         {detail.manifest.tools.length > 0 && (
           <p className="m-0 text-ui text-ink-2">
-            还提供 {detail.manifest.tools.length} 个工具给 Agent 用（{detail.manifest.tools.map((t) => t.description).join("、")}）；装好后在「权限」里选择哪些 Agent 可以用。
-            {detail.manifest.network.length > 0 && ` 工具可以访问：${detail.manifest.network.join("、")}。`}
+            {detail.manifest.tools.length === 1
+              ? t("还提供 1 个工具给 Agent 用（{tools}）；装好后在「权限」里选择哪些 Agent 可以用。", { tools: detail.manifest.tools[0].description })
+              : t("还提供 {n} 个工具给 Agent 用（{tools}）；装好后在「权限」里选择哪些 Agent 可以用。", {
+                  n: detail.manifest.tools.length,
+                  tools: detail.manifest.tools.map((tool) => tool.description).join(t("、")),
+                })}
+            {detail.manifest.network.length > 0 && t(" 工具可以访问：{hosts}。", { hosts: detail.manifest.network.join(t("、")) })}
           </p>
         )}
-        <p className="m-0 text-caption text-ink-3">应用拿不到你的任何密钥；Agent 需要你确认的操作仍会在 Studio 里请你确认。</p>
+        <p className="m-0 text-caption text-ink-3">{t("应用拿不到你的任何密钥；Agent 需要你确认的操作仍会在 Studio 里请你确认。")}</p>
       </section>
       {slots.length > 0 && (
         <section className="flex flex-col gap-3">
-          <p className="m-0 text-ui font-medium text-ink">为应用选择 Agent</p>
-          {detail.agents.length === 0 && <p className="m-0 text-caption text-warn-fg">这个空间还没有 Agent，先去创建一个。</p>}
+          <p className="m-0 text-ui font-medium text-ink">{t("为应用选择 Agent")}</p>
+          {detail.agents.length === 0 && <p className="m-0 text-caption text-warn-fg">{t("这个空间还没有 Agent，先去创建一个。")}</p>}
           {slots.map(([slot, s]) => (
             <label key={slot} className="flex flex-col gap-1.5 text-caption text-ink-3">
               {s.description || slot}
               <Select value={bound(slot) ?? ""} onValueChange={(v) => onBind(slot, v)}>
-                <SelectTrigger aria-label={`插槽 ${slot}`}>
-                  <SelectValue placeholder="选择一个 Agent" />
+                <SelectTrigger aria-label={t("插槽 {slot}", { slot })}>
+                  <SelectValue placeholder={t("选择一个 Agent")} />
                 </SelectTrigger>
                 <SelectContent>
                   {detail.agents.map((a) => (
@@ -96,11 +102,11 @@ export function AppConsentView({
       )}
       <div className="flex items-center gap-2">
         <Button onClick={onConfirm} disabled={!ready || busy}>
-          {busy && <Spinner label="处理中" className="size-3.5" />}
-          {update ? "确认并打开" : "安装并打开"}
+          {busy && <Spinner label={t("处理中")} className="size-3.5" />}
+          {update ? t("确认并打开") : t("安装并打开")}
         </Button>
         <Button variant="ghost" onClick={onCancel}>
-          取消
+          {t("取消")}
         </Button>
       </div>
     </div>

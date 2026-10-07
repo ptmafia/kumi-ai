@@ -7,6 +7,8 @@
  * （tests/artifact-sandbox.test.ts 在真实 Chrome 里守着）。预览内容在别的域名上，与本站不同源。
  * 用 <object> 而不是 iframe：设计规范规则 5 把 iframe 留给 AssetFrame 一处。
  */
+import { t } from "@/lib/i18n";
+
 const E2B_HOST = /^[a-z0-9-]+\.e2b\.(app|dev)$/i;
 /** 平台的可信预览 / 发布主机（App 加载 bootstrap 后 setPreviewHosts）；本域与其子域都放行 */
 let extraHosts: string[] = [];
@@ -31,15 +33,17 @@ export function isPreviewUrl(url: string): boolean {
 }
 
 export function PreviewFrame({ url, title }: { url: string; title: string }) {
-  if (!isPreviewUrl(url)) return <p className="m-0 p-6 text-ui text-err-fg">「{url}」不是可信的预览地址，不在页面里嵌入。</p>;
+  if (!isPreviewUrl(url)) return <p className="m-0 p-6 text-ui text-err-fg">{t("「{url}」不是可信的预览地址，不在页面里嵌入。", { url })}</p>;
+  // 链接嵌在句子中间：整句一个键，按 {link} 切开，各语言的语序都能放对
+  const [before, after = ""] = t("预览没有加载出来：服务可能已停止（沙箱空闲后会被回收），或拒绝了预览域名的访问。可以{link}查看具体原因，或让 Agent 重新启动服务后再预览。").split("{link}");
   return (
-    <object data={url} type="text/html" aria-label={`预览：${title}`} className="size-full bg-surface">
+    <object data={url} type="text/html" aria-label={t("预览：{title}", { title })} className="size-full bg-surface">
       <p className="m-0 p-6 text-ui text-ink-2">
-        预览没有加载出来：服务可能已停止（沙箱空闲后会被回收），或拒绝了预览域名的访问。可以
+        {before}
         <a href={url} target="_blank" rel="noopener noreferrer">
-          在新窗口打开
+          {t("在新窗口打开")}
         </a>
-        查看具体原因，或让 Agent 重新启动服务后再预览。
+        {after}
       </p>
     </object>
   );

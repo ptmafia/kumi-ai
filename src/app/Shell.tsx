@@ -10,6 +10,7 @@ import { Sidebar } from "./Sidebar";
 import { go } from "./useRoute";
 import { toHash, type Route } from "./routes";
 import { readStorage, writeStorage } from "@/lib/storage";
+import { t } from "@/lib/i18n";
 
 const KEY = "pi-sidebar-collapsed";
 
@@ -49,10 +50,10 @@ export function Shell({
       {collapsed ? (
         /* 收起后留一条 48px 的窄栏，而不是浮在主区上的按钮——浮层按钮会盖住页面自己的控件 */
         <aside className="flex h-full w-12 shrink-0 flex-col items-center gap-1 bg-surface-2 py-2.5">
-          <RailButton label="展开侧栏" onClick={() => set(false)}>
+          <RailButton label={t("展开侧栏")} onClick={() => set(false)}>
             <PanelLeftOpen />
           </RailButton>
-          <RailButton label="新对话" onClick={() => go({ name: "home" })}>
+          <RailButton label={t("新对话")} onClick={() => go({ name: "home" })}>
             <SquarePen />
           </RailButton>
           {/* 固定的应用：收起时只显示图标（spec 2026-10-06 §6） */}
@@ -64,7 +65,7 @@ export function Shell({
                 <AppIcon name={p.name} iconUrl={p.iconUrl} className="size-4" />
               </RailButton>
             ))}
-          <RailButton label="探索应用" onClick={() => go({ name: "apps", tab: "discover" })}>
+          <RailButton label={t("探索应用")} onClick={() => go({ name: "apps", tab: "discover" })}>
             <Compass />
           </RailButton>
         </aside>

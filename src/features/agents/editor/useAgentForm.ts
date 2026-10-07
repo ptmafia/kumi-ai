@@ -13,6 +13,7 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, post, put } from "@/api";
+import { t } from "@/lib/i18n";
 import type { AgentConfig, Bootstrap, Resource } from "../../../../shared/types";
 import { conflictLabels, rebaseDraft } from "../merge";
 import { draftFromResource, isDirty, newAgentDraft, validateAgent, visibleErrors, type AgentDraft, type DraftKey } from "../model";
@@ -79,8 +80,8 @@ export function useAgentForm({
     setStamp(latestStamp);
     if (r.conflicts.length) {
       setConflicts((c) => [...new Set([...c, ...r.conflicts])]);
-      toast.warning(`这个 Agent 在别处保存了新版本。你改过的${conflictLabels(r.conflicts)}保留了你的内容，其余字段已更新为最新。`);
-    } else if (worthAnnouncing(r.adopted)) toast.info("已载入别处保存的新版本");
+      toast.warning(t("这个 Agent 在别处保存了新版本。你改过的{fields}保留了你的内容，其余字段已更新为最新。", { fields: conflictLabels(r.conflicts) }));
+    } else if (worthAnnouncing(r.adopted)) toast.info(t("已载入别处保存的新版本"));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 只在服务端版本变化时合并一次
   }, [latestStamp]);
 
@@ -89,7 +90,7 @@ export function useAgentForm({
   const shown = visibleErrors(errors, touched, submitted);
 
   const set = <K extends DraftKey>(key: K, value: AgentDraft[K]) => setDraft({ ...draftRef.current, [key]: value });
-  const touch = (field: string) => setTouched((t) => (t.has(field) ? t : new Set([...t, field])));
+  const touch = (field: string) => setTouched((prev) => (prev.has(field) ? prev : new Set([...prev, field])));
 
   /** 校验没过、用户取消覆盖、请求失败都返回 ok: false（失败时已经 toast）。新建成功的提示由页面决定（要不要带「打开」）。 */
   const save = (): Promise<SaveOutcome> => {
@@ -110,7 +111,7 @@ export function useAgentForm({
         if (p.stamp !== undefined) setStamp(p.stamp);
         if (p.conflicts) setConflicts(p.conflicts);
       },
-      account: (t) => void accounted.current.add(t),
+      account: (stamp) => void accounted.current.add(stamp),
       begin: () => setSaving(true),
       onInvalid,
       notify: (kind, m) => void (kind === "info" ? toast.info(m) : toast.error(m)),
@@ -126,7 +127,7 @@ export function useAgentForm({
       if (r.ok) {
         setSubmitted(false);
         setTouched(new Set());
-        if (!isNew) toast.success("Agent 已保存");
+        if (!isNew) toast.success(t("Agent 已保存"));
       }
       return r;
     };

@@ -16,7 +16,7 @@ export const APP_DATA_KEY_MAX = 200;
 export type Where = { appRef: string; workspaceId: string; userId: string; ctx?: Context; appName?: string };
 
 function checkKey(key: string) {
-  if (typeof key !== "string" || !key || key.length > APP_DATA_KEY_MAX) fail(400, `key 要是 1–${APP_DATA_KEY_MAX} 个字符`);
+  if (typeof key !== "string" || !key || key.length > APP_DATA_KEY_MAX) fail(400, "key 要是 1–{max} 个字符", { max: APP_DATA_KEY_MAX });
 }
 
 /** 这张表的明细 id（table_rows.tableId）；还没有就是 null */
@@ -85,7 +85,7 @@ export async function dataSet(w: Where, key: string, value: unknown): Promise<vo
   const text = JSON.stringify(value);
   const size = Buffer.byteLength(text);
   const limit = totalMax();
-  if (size > Math.min(VALUE_MAX, limit)) fail(413, `单个值不能超过 ${Math.round(Math.min(VALUE_MAX, limit) / 1024)} KB`);
+  if (size > Math.min(VALUE_MAX, limit)) fail(413, "单个值不能超过 {kb} KB", { kb: Math.round(Math.min(VALUE_MAX, limit) / 1024) });
   const tableId = await ensureTable(w);
   // 配额用 SUM 在库里算（不把全部行读进来）；整段放进事务：sqlite 下串行，pg/mysql 下并发最多超出「并发数 × 单值上限」。
   // 同一个 key 并发首写会撞主键：pg 的事务里一条语句失败整个事务就作废，所以撞了就整段重来（再来一次走更新）。
@@ -97,7 +97,7 @@ export async function dataSet(w: Where, key: string, value: unknown): Promise<vo
         .select("COALESCE(SUM(d.size), 0)", "total")
         .where("d.tableId IN (:...ids) AND NOT (d.tableId = :t AND d.key = :key)", { ids, t: tableId, key })
         .getRawOne<{ total: string | number }>();
-      if (Number(row?.total ?? 0) + size > limit) fail(413, `应用数据总量超过上限（${Math.round(limit / 1024 / 1024) || 1} MB）`);
+      if (Number(row?.total ?? 0) + size > limit) fail(413, "应用数据总量超过上限（{mb} MB）", { mb: Math.round(limit / 1024 / 1024) || 1 });
       const updated = await repo(TableRows).update({ tableId, key }, { value: text, size, updatedAt: now() });
       if (!updated.affected) await repo(TableRows).insert({ tableId, key, value: text, size, updatedAt: now() });
     });

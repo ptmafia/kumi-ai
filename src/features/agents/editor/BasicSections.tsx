@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { FieldDescription, FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { COLOR_OPTIONS, FIELD_LABEL, LIMITS } from "../model";
 import { fieldDomId } from "../sections";
@@ -18,7 +19,7 @@ export function BasicSection({ form, readOnly }: SectionProps) {
   const d = form.draft;
   const guard = readOnlyGuard(readOnly);
   return (
-    <Section id="basic" title="基本信息">
+    <Section id="basic" title={t("基本信息")}>
       <FormField field="name" label={FIELD_LABEL.name} error={form.shown.name}>
         {(a) => (
           <Input
@@ -26,13 +27,13 @@ export function BasicSection({ form, readOnly }: SectionProps) {
             value={d.name}
             maxLength={LIMITS.name}
             readOnly={readOnly}
-            placeholder="例如：增长分析助手"
+            placeholder={t("例如：增长分析助手")}
             onChange={(e) => form.set("name", e.target.value)}
             onBlur={() => form.touch("name")}
           />
         )}
       </FormField>
-      <FormField field="description" label={FIELD_LABEL.description} help="用一句话说明它能完成什么任务。显示在 Agent 列表和首页。" error={form.shown.description}>
+      <FormField field="description" label={FIELD_LABEL.description} help={t("用一句话说明它能完成什么任务。显示在 Agent 列表和首页。")} error={form.shown.description}>
         {(a) => (
           <Textarea
             {...a}
@@ -40,7 +41,7 @@ export function BasicSection({ form, readOnly }: SectionProps) {
             value={d.description}
             maxLength={LIMITS.description}
             readOnly={readOnly}
-            placeholder="分析业务数据，给出可执行的增长建议"
+            placeholder={t("分析业务数据，给出可执行的增长建议")}
             onChange={(e) => form.set("description", e.target.value)}
             onBlur={() => form.touch("description")}
           />
@@ -97,10 +98,10 @@ function StartersEditor({ form, readOnly }: Pick<SectionProps, "form" | "readOnl
                 value={s}
                 maxLength={LIMITS.starter}
                 readOnly={readOnly}
-                aria-label={`开场问题 ${i + 1}`}
+                aria-label={t("开场问题 {n}", { n: i + 1 })}
                 aria-invalid={err ? true : undefined}
                 aria-describedby={err ? `${fieldDomId(field)}-error` : undefined}
-                placeholder="例如：诊断本周落地页的转化漏斗"
+                placeholder={t("例如：诊断本周落地页的转化漏斗")}
                 onChange={(e) => update(i, e.target.value)}
                 onBlur={() => form.touch(field)}
               />
@@ -111,7 +112,7 @@ function StartersEditor({ form, readOnly }: Pick<SectionProps, "form" | "readOnl
                 variant="ghost"
                 size="icon-sm"
                 className="mt-0.5"
-                aria-label={`删除开场问题 ${i + 1}`}
+                aria-label={t("删除开场问题 {n}", { n: i + 1 })}
                 onClick={() => form.set("starters", list.filter((_, j) => j !== i))}
               >
                 <X />
@@ -120,18 +121,18 @@ function StartersEditor({ form, readOnly }: Pick<SectionProps, "form" | "readOnl
           </div>
         );
       })}
-      {list.length === 0 && <p className="m-0 text-caption text-ink-3">{readOnly ? "没有配置开场问题。" : "还没有开场问题。"}</p>}
+      {list.length === 0 && <p className="m-0 text-caption text-ink-3">{readOnly ? t("没有配置开场问题。") : t("还没有开场问题。")}</p>}
       {form.shown.starters && <FieldError>{form.shown.starters}</FieldError>}
       {!readOnly && (
         <div className="flex items-center gap-2">
           <Button variant="secondary" size="sm" disabled={full} onClick={() => form.set("starters", [...list, ""])}>
             <Plus />
-            添加开场问题
+            {t("添加开场问题")}
           </Button>
-          {full && <span className="text-caption text-ink-3">最多 4 条</span>}
+          {full && <span className="text-caption text-ink-3">{t("最多 {n} 条", { n: LIMITS.starters })}</span>}
         </div>
       )}
-      <FieldDescription>显示在首页输入框下方，点一下就填进输入框，不会直接发送。每条不超过 120 字。</FieldDescription>
+      <FieldDescription>{t("显示在首页输入框下方，点一下就填进输入框，不会直接发送。每条不超过 {n} 字。", { n: LIMITS.starter })}</FieldDescription>
     </div>
   );
 }
@@ -140,7 +141,7 @@ function StartersEditor({ form, readOnly }: Pick<SectionProps, "form" | "readOnl
 export function PromptSection({ form, readOnly }: SectionProps) {
   const d = form.draft;
   return (
-    <Section id="prompt" title="指令" description="说明职责、工作步骤、输出要求和边界。详细方法放进 Skill，外部操作交给工具；技能正文在运行时按需加载。">
+    <Section id="prompt" title={t("指令")} description={t("说明职责、工作步骤、输出要求和边界。详细方法放进 Skill，外部操作交给工具；技能正文在运行时按需加载。")}>
       <FormField field="prompt" label={FIELD_LABEL.prompt} error={form.shown.prompt} counter={`${d.prompt.length} / ${LIMITS.prompt}`}>
         {(a) => (
           <Textarea
@@ -164,11 +165,11 @@ export function PromptSection({ form, readOnly }: SectionProps) {
 function PromptTemplatesEditor({ form, readOnly }: Pick<SectionProps, "form" | "readOnly">) {
   const list = form.draft.promptTemplates;
   const full = list.length >= LIMITS.promptTemplates;
-  const update = (i: number, patch: Partial<(typeof list)[number]>) => form.set("promptTemplates", list.map((t, j) => (j === i ? { ...t, ...patch } : t)));
+  const update = (i: number, patch: Partial<(typeof list)[number]>) => form.set("promptTemplates", list.map((tpl, j) => (j === i ? { ...tpl, ...patch } : tpl)));
   return (
     <div id={fieldDomId("promptTemplates")} tabIndex={-1} className="flex flex-col gap-3 outline-none">
       <span className="text-ui font-medium text-ink">{FIELD_LABEL.promptTemplates}</span>
-      {list.map((t, i) => {
+      {list.map((tpl, i) => {
         const nameField = `promptTemplates.${i}.name`;
         const contentField = `promptTemplates.${i}.content`;
         const nameErr = form.shown[nameField];
@@ -179,12 +180,12 @@ function PromptTemplatesEditor({ form, readOnly }: Pick<SectionProps, "form" | "
               <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <Input
                   id={fieldDomId(nameField)}
-                  value={t.name}
+                  value={tpl.name}
                   maxLength={LIMITS.templateName}
                   readOnly={readOnly}
-                  aria-label={`模板 ${i + 1} 名字`}
+                  aria-label={t("模板 {n} 名字", { n: i + 1 })}
                   aria-invalid={nameErr ? true : undefined}
-                  placeholder="名字，例如 weekly（会话里输入 /weekly 调用）"
+                  placeholder={t("名字，例如 weekly（会话里输入 /weekly 调用）")}
                   className="font-mono"
                   onChange={(e) => update(i, { name: e.target.value })}
                   onBlur={() => form.touch(nameField)}
@@ -192,16 +193,16 @@ function PromptTemplatesEditor({ form, readOnly }: Pick<SectionProps, "form" | "
                 {nameErr && <FieldError id={`${fieldDomId(nameField)}-error`}>{nameErr}</FieldError>}
               </div>
               <Input
-                value={t.description ?? ""}
+                value={tpl.description ?? ""}
                 maxLength={200}
                 readOnly={readOnly}
-                aria-label={`模板 ${i + 1} 说明`}
-                placeholder="一句话说明（可选）"
+                aria-label={t("模板 {n} 说明", { n: i + 1 })}
+                placeholder={t("一句话说明（可选）")}
                 className="w-2/5"
                 onChange={(e) => update(i, { description: e.target.value })}
               />
               {!readOnly && (
-                <Button variant="ghost" size="icon-sm" className="mt-0.5" aria-label={`删除模板 ${i + 1}`} onClick={() => form.set("promptTemplates", list.filter((_, j) => j !== i))}>
+                <Button variant="ghost" size="icon-sm" className="mt-0.5" aria-label={t("删除模板 {n}", { n: i + 1 })} onClick={() => form.set("promptTemplates", list.filter((_, j) => j !== i))}>
                   <X />
                 </Button>
               )}
@@ -209,12 +210,12 @@ function PromptTemplatesEditor({ form, readOnly }: Pick<SectionProps, "form" | "
             <Textarea
               id={fieldDomId(contentField)}
               rows={3}
-              value={t.content}
+              value={tpl.content}
               maxLength={LIMITS.templateContent}
               readOnly={readOnly}
-              aria-label={`模板 ${i + 1} 正文`}
+              aria-label={t("模板 {n} 正文", { n: i + 1 })}
               aria-invalid={contentErr ? true : undefined}
-              placeholder="正文。$1、$2 取第几个参数，$ARGUMENTS 取全部参数。"
+              placeholder={t("正文。$1、$2 取第几个参数，$ARGUMENTS 取全部参数。")}
               className="font-mono text-caption"
               onChange={(e) => update(i, { content: e.target.value })}
               onBlur={() => form.touch(contentField)}
@@ -223,18 +224,18 @@ function PromptTemplatesEditor({ form, readOnly }: Pick<SectionProps, "form" | "
           </div>
         );
       })}
-      {list.length === 0 && <p className="m-0 text-caption text-ink-3">{readOnly ? "没有配置提示词模板。" : "还没有提示词模板。"}</p>}
+      {list.length === 0 && <p className="m-0 text-caption text-ink-3">{readOnly ? t("没有配置提示词模板。") : t("还没有提示词模板。")}</p>}
       {form.shown.promptTemplates && <FieldError>{form.shown.promptTemplates}</FieldError>}
       {!readOnly && (
         <div className="flex items-center gap-2">
           <Button variant="secondary" size="sm" disabled={full} onClick={() => form.set("promptTemplates", [...list, { name: "", content: "" }])}>
             <Plus />
-            添加模板
+            {t("添加模板")}
           </Button>
-          {full && <span className="text-caption text-ink-3">最多 {LIMITS.promptTemplates} 条</span>}
+          {full && <span className="text-caption text-ink-3">{t("最多 {n} 条", { n: LIMITS.promptTemplates })}</span>}
         </div>
       )}
-      <FieldDescription>会话输入框里输入 / 可以看到模板与已绑定技能的列表，`/名字 参数` 一次调用。</FieldDescription>
+      <FieldDescription>{t("会话输入框里输入 / 可以看到模板与已绑定技能的列表，`/名字 参数` 一次调用。")}</FieldDescription>
     </div>
   );
 }

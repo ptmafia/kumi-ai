@@ -1,4 +1,5 @@
 import { forwardRef } from "react";
+import { t } from "@/lib/i18n";
 
 /**
  * 应用的运行窗口（spec 2026-10-06 §3）。应用发布在 Cloudflare 的另一个域名上，与 Studio 不同源：
@@ -19,7 +20,7 @@ export function isAppFrameUrl(url: string, studioOrigin = typeof location !== "u
 }
 
 export const AppFrame = forwardRef<HTMLIFrameElement, { url: string; title: string }>(function AppFrame({ url, title }, ref) {
-  if (!isAppFrameUrl(url)) return <p className="m-0 p-6 text-ui text-ink-3">应用地址不可用。</p>;
+  if (!isAppFrameUrl(url)) return <p className="m-0 p-6 text-ui text-ink-3">{t("应用地址不可用。")}</p>;
   return (
     <iframe
       ref={ref}

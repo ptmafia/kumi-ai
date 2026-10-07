@@ -105,10 +105,10 @@ export async function acceptInvite(
   if (input.userId) {
     const u = await repo(Users).findOne({ where: { id: input.userId }, select: { id: true, email: true } });
     if (!u) fail(401, "请先登录");
-    if (u!.email.toLowerCase() !== row.email) fail(403, `这个邀请发给 ${row.email}，请用该邮箱的账号登录后接受`);
+    if (u!.email.toLowerCase() !== row.email) fail(403, "这个邀请发给 {email}，请用该邮箱的账号登录后接受", { email: row.email });
     userId = u!.id;
   } else {
-    if (await repo(Users).existsBy({ email: row.email })) fail(409, `${row.email} 已有账号，请先登录该账号再接受邀请`);
+    if (await repo(Users).existsBy({ email: row.email })) fail(409, "{email} 已有账号，请先登录该账号再接受邀请", { email: row.email });
     const data = z.object({ name: z.string().trim().min(1).max(60), password: z.string().min(10).max(128) }).safeParse(input);
     if (!data.success) fail(400, "请填写姓名（1–60 个字）和密码（至少 10 个字符）");
     // scrypt 是同步计算，放在事务外
@@ -123,7 +123,7 @@ export async function acceptInvite(
       try {
         await repo(Users).insert({ id: userId, email: row.email, name, password, createdAt: now() });
       } catch (e) {
-        if (isUniqueViolation(e)) fail(409, `${row.email} 已有账号，请先登录该账号再接受邀请`);
+        if (isUniqueViolation(e)) fail(409, "{email} 已有账号，请先登录该账号再接受邀请", { email: row.email });
         throw e;
       }
     }

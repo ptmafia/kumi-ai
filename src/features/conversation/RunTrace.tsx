@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "@/api";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { RunTraceList, type TraceSpan } from "./RunTraceList";
+import { t } from "@/lib/i18n";
 
 /** 查看某次运行的追踪（会话页 ⋯ 菜单）。 */
 export function RunTraceDialog({ runId, open, onClose }: { runId: string | null; open: boolean; onClose: () => void }) {
@@ -23,11 +24,11 @@ export function RunTraceDialog({ runId, open, onClose }: { runId: string | null;
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
-          <DialogTitle>运行追踪</DialogTitle>
-          <DialogDescription>这次运行里 harness 各步骤的耗时与状态，属性已脱敏。</DialogDescription>
+          <DialogTitle>{t("运行追踪")}</DialogTitle>
+          <DialogDescription>{t("这次运行里 harness 各步骤的耗时与状态，属性已脱敏。")}</DialogDescription>
         </DialogHeader>
         <div className="max-h-[60vh] overflow-y-auto">
-          {error ? <p className="m-0 text-caption text-err-fg">{error}</p> : spans === null ? <p className="m-0 text-caption text-ink-3">加载中…</p> : <RunTraceList spans={spans} />}
+          {error ? <p className="m-0 text-caption text-err-fg">{error}</p> : spans === null ? <p className="m-0 text-caption text-ink-3">{t("加载中…")}</p> : <RunTraceList spans={spans} />}
         </div>
       </DialogContent>
     </Dialog>

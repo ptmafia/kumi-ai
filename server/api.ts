@@ -1,4 +1,5 @@
-import { normalizeLocale, parseAcceptLanguage, pickLocale, translate, type Locale } from "../shared/i18n/index.ts";
+import { msg, translate } from "../shared/i18n/index.ts";
+import { requestLocale } from "./locale.ts";
 import { timingSafeEqual } from "node:crypto";
 import { deleteSessionUploads, readUpload } from "./studio/uploads";
 import { destroySessionSandbox } from "./studio/sandbox";
@@ -153,6 +154,11 @@ function ensureOrigin(req: IncomingMessage) {
   }
   if (req.headers["sec-fetch-site"] === "cross-site") fail(403, "拒绝跨站请求");
 }
+/** MCP OAuth 回调落地页（浏览器直接打开的 HTML，按请求语言） */
+function oauthPage(res: ServerResponse, status: number, title: string, body: string) {
+  res.writeHead(status, { "Content-Type": "text/html; charset=utf-8" });
+  res.end(`<!doctype html><meta charset=utf-8><title>${title}</title><body style="font-family:system-ui;padding:3rem;text-align:center"><h1>${title}</h1><p>${body}</p></body>`);
+}
 const INLINE_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 /** 首次初始化是否需要口令：生产环境一律需要（新部署谁先访问谁成为所有者，安全审查 C6）；设了 SETUP_TOKEN 也需要 */
 const setupTokenRequired = () => process.env.NODE_ENV === "production" || !!process.env.SETUP_TOKEN;
@@ -265,10 +271,7 @@ async function workspaceData(ctx: Context) {
     allowPrivateIntegrations: process.env.ALLOW_PRIVATE_INTEGRATIONS === "true",
   };
 }
-/** 这个请求要用的语言：前端每个请求带 x-locale；其他客户端看 Accept-Language；都没有用中文（源语言） */
-export function requestLocale(req: IncomingMessage): Locale {
-  return normalizeLocale(String(req.headers["x-locale"] ?? "")) ?? pickLocale(parseAcceptLanguage(String(req.headers["accept-language"] ?? "")), "zh");
-}
+export { requestLocale };
 
 export async function handleApi(req: IncomingMessage, res: ServerResponse) {
   try {
@@ -353,9 +356,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       const code = url.searchParams.get("code") || "";
       // 回调必须来自发起授权的那个浏览器：否则攻击者可以把自己发起的授权链接发给别人点，把别人的账号授权写进自己的连接
       if (!hasOauthStateCookie(req.headers.cookie, state)) {
-        res.writeHead(403, { "Content-Type": "text/html; charset=utf-8" });
-        res.end('<!doctype html><meta charset=utf-8><title>授权未完成</title><body style="font-family:system-ui;padding:3rem;text-align:center"><h1>授权未完成</h1><p>请在发起授权的同一个浏览器里完成授权，或回到 Pi Studio 重新发起。</p></body>');
-        return;
+        const lang = requestLocale(req);
+        return oauthPage(res, 403, translate(lang, "授权未完成"), translate(lang, "请在发起授权的同一个浏览器里完成授权，或回到 Pi Studio 重新发起。"));
       }
       const entry = await takePendingAuth(state);
       if (!entry) fail(400, "授权状态无效或已过期，请重新发起授权");
@@ -373,11 +375,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         fetchFn: safeFetch as any,
       });
       await audit(authCtx, "mcp.authorize.complete", entry.resourceId);
-      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-      res.end(
-        '<!doctype html><meta charset=utf-8><title>授权完成</title><body style="font-family:system-ui;padding:3rem;text-align:center"><h1>授权完成</h1><p>可以关闭此窗口，回到 Pi Studio 继续操作。</p></body>',
-      );
-      return;
+      const lang = requestLocale(req);
+      return oauthPage(res, 200, translate(lang, "授权完成"), translate(lang, "可以关闭此窗口，回到 Pi Studio 继续操作。"));
     }
     const user = viaApiKey ? { id: "", email: "", name: "" } : (await requireUser(req));
     if (parts[0] === "workspaces" && method === "POST" && parts.length === 1) {
@@ -930,16 +929,16 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
               files: z.array(z.object({ name: z.string().max(400), mimeType: z.string().max(200), data: z.string() })).max(8).optional(),
             })
             .refine((v) => [v.input, v.skill, v.template].filter((x) => x !== undefined).length >= 1, {
-              message: "需要 input、skill 或 template 之一",
+              message: msg("需要 input、skill 或 template 之一"),
             })
             .refine((v) => !(v.skill && v.template) && !(v.input && v.template), {
-              message: "input / skill / template 只能选一种（skill 可以带 input 作为补充要求）",
+              message: msg("input / skill / template 只能选一种（skill 可以带 input 作为补充要求）"),
             })
             .refine((v) => v.args === undefined || v.template !== undefined, {
-              message: "args 只能配合 template 使用",
+              message: msg("args 只能配合 template 使用"),
             })
             .refine((v) => (!v.images?.length && !v.files?.length) || (v.input !== undefined && !v.skill && !v.template), {
-              message: "images / files 只能配合 input 使用",
+              message: msg("images / files 只能配合 input 使用"),
             }),
           // 附件合计上限 40 MB，base64 膨胀后约 54 MB
           await json(req, 60 * 1024 * 1024),
@@ -1115,11 +1114,11 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           const taken = stale
             ? ((await repo(Idempotency).delete({ key: idempotencyKey, workspaceId: ctx.workspaceId, runId: IsNull(), createdAt: LessThan(Date.now() - 120_000) })).affected ?? 0) > 0
             : false;
-          if (!taken) throw new ApiError(409, "相同 Idempotency-Key 的请求正在处理，请稍后重试", { retryAfter: 1 });
+          if (!taken) throw new ApiError(409, msg("相同 Idempotency-Key 的请求正在处理，请稍后重试"), { retryAfter: 1 });
           try {
             await reserve();
           } catch (e2) {
-            if (isUniqueViolation(e2)) throw new ApiError(409, "相同 Idempotency-Key 的请求正在处理，请稍后重试", { retryAfter: 1 });
+            if (isUniqueViolation(e2)) throw new ApiError(409, msg("相同 Idempotency-Key 的请求正在处理，请稍后重试"), { retryAfter: 1 });
             throw e2;
           }
         }
@@ -1194,10 +1193,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         }),
         await json(req, 5000),
       );
-      return send(
-        res,
-        await decideStudioAction(ctx, parts[1], b.approved, b.reason),
-      );
+      const decided = await decideStudioAction(ctx, parts[1], b.approved, b.reason);
+      return send(res, decided.message ? { ...decided, message: translate(requestLocale(req), decided.message) } : decided);
     }
     fail(404, "接口不存在");
   } catch (e) {

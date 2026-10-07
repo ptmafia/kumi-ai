@@ -7,6 +7,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StoreListingRow } from "./StoreListingRow";
+import { t } from "@/lib/i18n";
 
 /**
  * 商店管理 #/store（spec 2026-10-06 §7）：只有平台管理员能进。上架在应用页的 ⋯ 菜单里（「上架到应用商店」），
@@ -19,7 +20,7 @@ export function StorePage({ isPlatformAdmin }: { isPlatformAdmin: boolean }) {
     try {
       setList(await api<StoreListing[]>("/store/listings"));
     } catch (e) {
-      toast.error(`商店列表加载失败：${(e as Error).message}`);
+      toast.error(t("商店列表加载失败：{error}", { error: (e as Error).message }));
       setList([]);
     }
   }, []);
@@ -36,14 +37,14 @@ export function StorePage({ isPlatformAdmin }: { isPlatformAdmin: boolean }) {
       setBusy(null);
     }
   };
-  if (!isPlatformAdmin) return <EmptyState icon={Store} title="只有平台管理员可以管理应用商店" />;
+  if (!isPlatformAdmin) return <EmptyState icon={Store} title={t("只有平台管理员可以管理应用商店")} />;
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <PageHeader title="商店管理" description="上架的是快照：作者之后再发布不影响商店里的版本，直到你在这里「更新上架版本」。在应用页的 ⋯ 菜单里把应用上架到商店。" />
+      <PageHeader title={t("商店管理")} description={t("上架的是快照：作者之后再发布不影响商店里的版本，直到你在这里「更新上架版本」。在应用页的 ⋯ 菜单里把应用上架到商店。")} />
       {!list ? (
         <Skeleton className="mx-8 h-32" />
       ) : list.length === 0 ? (
-        <EmptyState className="flex-none" icon={Store} title="商店里还没有应用" description="打开一个应用，在顶部 ⋯ 菜单里选「上架到应用商店」。" />
+        <EmptyState className="flex-none" icon={Store} title={t("商店里还没有应用")} description={t("打开一个应用，在顶部 ⋯ 菜单里选「上架到应用商店」。")} />
       ) : (
         <div className="mx-8 mb-8 overflow-hidden rounded-lg border border-border-soft bg-surface">
           {list.map((l) => (
@@ -51,9 +52,9 @@ export function StorePage({ isPlatformAdmin }: { isPlatformAdmin: boolean }) {
               key={l.id}
               listing={l}
               busy={busy === l.id}
-              onUpdate={() => void act(l, "update", "已更新为源应用的当前版本，1–2 分钟后全网生效")}
-              onDelist={() => void act(l, "delist", "已下架；安装者的数据保留")}
-              onRelist={() => void act(l, "relist", "已重新上架")}
+              onUpdate={() => void act(l, "update", t("已更新为源应用的当前版本，1–2 分钟后全网生效"))}
+              onDelist={() => void act(l, "delist", t("已下架；安装者的数据保留"))}
+              onRelist={() => void act(l, "relist", t("已重新上架"))}
             />
           ))}
         </div>

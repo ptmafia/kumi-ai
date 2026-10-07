@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createLeavePass, setLeaveGuard, type Leave } from "@/app/leaveGuard";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { t } from "@/lib/i18n";
 import { leaveAfterSave, leavePrompt, type SaveOutcome } from "./saveFlow";
 import type { AgentForm } from "./useAgentForm";
 
@@ -78,10 +79,10 @@ export function useLeaveConfirm({
     <ConfirmDialog
       open={!!pending}
       onClose={() => asking.current && close(false)}
-      title={whileSaving ? "正在保存更改" : "放弃未保存的更改？"}
-      description={whileSaving ? "保存完成后再离开，还是留在这里？" : `对「${title}」的修改还没有保存，离开后会丢失。`}
-      confirmLabel={whileSaving ? "保存完成后离开" : "放弃更改"}
-      cancelLabel={whileSaving ? "留下" : "取消"}
+      title={whileSaving ? t("正在保存更改") : t("放弃未保存的更改？")}
+      description={whileSaving ? t("保存完成后再离开，还是留在这里？") : t("对「{name}」的修改还没有保存，离开后会丢失。", { name: title })}
+      confirmLabel={whileSaving ? t("保存完成后离开") : t("放弃更改")}
+      cancelLabel={whileSaving ? t("留下") : t("取消")}
       tone={whileSaving ? "primary" : "danger"}
       onConfirm={async () => {
         const p = pending;
@@ -91,7 +92,7 @@ export function useLeaveConfirm({
           if (next === "stay") return; // 没保存成功：留下（关框时走 onClose），原因保存时已经提示
           if (next === "confirmDiscard") {
             setPending({ leave: p.leave, saving: null });
-            throw new Error("保存期间又改了内容，这部分还没有保存");
+            throw new Error(t("保存期间又改了内容，这部分还没有保存"));
           }
         }
         close(true);

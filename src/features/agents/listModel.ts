@@ -1,6 +1,7 @@
 /** Agent 列表（spec §8）的纯函数：筛选、计数、元信息行、子 Agent 引用、近 7 天运行、复制与删除的文案。 */
 import type { AgentConfig, Resource, Run, Session } from "../../../shared/types";
 import { agentCapabilities, agentModelLabel } from "@/app/agentInfo";
+import { locale, t } from "@/lib/i18n";
 import { LIMITS, normalizeAgent, stripDangling } from "./model";
 
 export type AgentResource = Resource<AgentConfig>;
@@ -31,12 +32,12 @@ export function agentMetaLine(agent: AgentResource, resources: Resource[]): stri
   const a = { ...agent, data: normalizeAgent(agent.data) };
   const c = agentCapabilities(a);
   const parts = [agentModelLabel(a, resources)];
-  if (c.skills) parts.push(`${c.skills} 技能`);
-  if (c.tools) parts.push(`${c.tools} 工具`);
+  if (c.skills) parts.push(c.skills === 1 ? t("1 技能") : t("{n} 技能", { n: c.skills }));
+  if (c.tools) parts.push(c.tools === 1 ? t("1 工具") : t("{n} 工具", { n: c.tools }));
   if (c.mcps) parts.push(`${c.mcps} MCP`);
-  if (a.data.memoryEnabled) parts.push("记忆");
+  if (a.data.memoryEnabled) parts.push(t("记忆"));
   const used = subAgentParents(agent.id, resources.filter((r) => r.kind === "agent") as AgentResource[]).length;
-  if (used) parts.push(`被 ${used} 个 Agent 作为子 Agent`);
+  if (used) parts.push(used === 1 ? t("被 1 个 Agent 作为子 Agent") : t("被 {n} 个 Agent 作为子 Agent", { n: used }));
   return parts.join(" · ");
 }
 
@@ -46,10 +47,12 @@ export function recentRunCount(agentId: string, sessions: Session[], runs: Run[]
   const ids = new Set(sessions.filter((s) => s.agentId === agentId).map((s) => s.id));
   return runs.filter((r) => ids.has(r.sessionId) && r.createdAt >= now - WEEK).length;
 }
-export const recentRunsText = (n: number): string => (n ? `近 7 天 ${n} 次运行` : "近 7 天未运行");
+export const recentRunsText = (n: number): string => (!n ? t("近 7 天未运行") : n === 1 ? t("近 7 天 1 次运行") : t("近 7 天 {n} 次运行", { n }));
 
-const COPY_SUFFIX = " 副本";
-export const copyName = (name: string): string => name.slice(0, LIMITS.name - COPY_SUFFIX.length) + COPY_SUFFIX;
+export const copyName = (name: string): string => {
+  const suffix = t(" 副本");
+  return name.slice(0, LIMITS.name - suffix.length) + suffix;
+};
 
 /**
  * 复制（spec §8）：前端 POST /resources 新建一份草稿。已删除的引用顺手去掉，否则服务端会 404（裁定 M2-3）；
@@ -65,11 +68,12 @@ export function copyPayload(agent: AgentResource, resources: Resource[]): { kind
 
 /** 服务端对有运行中会话的 Agent 删除返回 409（m2-facts §3）：提前禁用并说明原因。 */
 export function deleteBlockedReason(agentId: string, sessions: Session[]): string | null {
-  return sessions.some((s) => s.agentId === agentId && s.activeRun) ? "这个 Agent 有会话正在运行，请先停止运行" : null;
+  return sessions.some((s) => s.agentId === agentId && s.activeRun) ? t("这个 Agent 有会话正在运行，请先停止运行") : null;
 }
 
-const DELETE_AGENT_TEXT = "它的专属记忆和全部会话也会被删除。此操作无法撤销。";
 export function deleteAgentDescription(parentNames: string[]): string {
-  if (!parentNames.length) return DELETE_AGENT_TEXT;
-  return `${DELETE_AGENT_TEXT}它还是「${parentNames.join("」「")}」的子 Agent，删除后那边保存时会自动去掉这个绑定。`;
+  if (!parentNames.length) return t("它的专属记忆和全部会话也会被删除。此操作无法撤销。");
+  // 名字之间：中文、日文是「A」「B」，英文是 "A", "B"（译文里外层引号已经写好）
+  const names = parentNames.join(locale() === "en" ? '", "' : "」「");
+  return t("它的专属记忆和全部会话也会被删除。此操作无法撤销。它还是「{names}」的子 Agent，删除后那边保存时会自动去掉这个绑定。", { names });
 }

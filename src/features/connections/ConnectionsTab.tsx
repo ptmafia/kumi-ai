@@ -24,9 +24,8 @@ import {
   type ConnectionAction,
 } from "./model";
 import { useConnectionActions } from "./useConnectionActions";
+import { t } from "@/lib/i18n";
 
-/** "添加工具" / "添加 MCP 服务"：中文与英文之间留空格（旧页面的"添加MCP 服务"少一个，M0 报告遗留）。 */
-const noun = (prefix: string, kind: ConnKind) => (kind === "mcp" ? `${prefix} MCP 服务` : `${prefix}工具`);
 
 /** Sheet 的退场动画时长（src/components/ui/sheet.tsx 的 duration-180）。F5：抽屉关闭后先播完动画再卸载。 */
 const DRAWER_EXIT_MS = 180;
@@ -85,7 +84,7 @@ export function ConnectionsTab({ kind, data, refresh }: { kind: ConnKind; data: 
   useEffect(() => {
     if (!drawer?.id || drawerResource || owner) return;
     closeDrawer();
-    toast.info("这条连接已在别处被删除");
+    toast.info(t("这条连接已在别处被删除"));
   }, [drawer?.id, drawerResource, owner]);
 
   /**
@@ -113,45 +112,45 @@ export function ConnectionsTab({ kind, data, refresh }: { kind: ConnKind; data: 
   const add = owner ? (
     <Button onClick={() => openDrawer(null, "config")}>
       <Plus />
-      {noun("添加", kind)}
+      {kind === "mcp" ? t("添加 MCP 服务") : t("添加工具")}
     </Button>
   ) : null;
 
   return (
     <>
       <div className="flex items-center gap-2 px-8 pt-4 pb-3">
-        <SearchInput value={query} onChange={setQuery} placeholder={noun("搜索", kind)} className="w-60" />
+        <SearchInput value={query} onChange={setQuery} placeholder={kind === "mcp" ? t("搜索 MCP 服务") : t("搜索工具")} className="w-60" />
         <span className="ml-auto" />
         {add}
       </div>
-      {!owner && <PermissionNote className="mx-8 mb-3">只有工作空间所有者可以修改连接。你可以查看配置、可用工具和历史版本。</PermissionNote>}
+      {!owner && <PermissionNote className="mx-8 mb-3">{t("只有工作空间所有者可以修改连接。你可以查看配置、可用工具和历史版本。")}</PermissionNote>}
       {kind === "mcp" && (
-        <p className="mx-8 mt-0 mb-3 text-caption text-ink-3">支持远程 Streamable HTTP 与 SSE。连接后先选择允许使用的工具，再将服务绑定到 Agent。本地 stdio 服务需要先提供 HTTP 桥接。</p>
+        <p className="mx-8 mt-0 mb-3 text-caption text-ink-3">{t("支持远程 Streamable HTTP 与 SSE。连接后先选择允许使用的工具，再将服务绑定到 Agent。本地 stdio 服务需要先提供 HTTP 桥接。")}</p>
       )}
       {all.length === 0 ? (
         <EmptyState
           icon={kind === "tool" ? Wrench : Plug}
-          title={kind === "tool" ? "还没有集成工具" : "还没有 MCP 连接"}
+          title={kind === "tool" ? t("还没有集成工具") : t("还没有 MCP 连接")}
           description={
             (kind === "tool"
-              ? "添加一个带参数定义的 HTTP 工具，即可让 Agent 调用你的业务接口。"
-              : "填写服务地址、连接方式和认证密钥，保存后连接测试即可发现可用工具。") + (owner ? "" : "请联系工作空间所有者添加。")
+              ? t("添加一个带参数定义的 HTTP 工具，即可让 Agent 调用你的业务接口。")
+              : t("填写服务地址、连接方式和认证密钥，保存后连接测试即可发现可用工具。")) + (owner ? "" : t("请联系工作空间所有者添加。"))
           }
           action={add ?? undefined}
         />
       ) : list.length === 0 ? (
         <EmptyState
           compact
-          title={noun(`没有匹配"${query.trim()}"的`, kind)}
-          description="换个关键词，或者清空搜索查看全部。"
+          title={kind === "mcp" ? t('没有匹配"{query}"的 MCP 服务', { query: query.trim() }) : t('没有匹配"{query}"的工具', { query: query.trim() })}
+          description={t("换个关键词，或者清空搜索查看全部。")}
           action={
             <Button variant="secondary" size="sm" onClick={() => setQuery("")}>
-              清空搜索
+              {t("清空搜索")}
             </Button>
           }
         />
       ) : (
-        <ul aria-label={kind === "mcp" ? "MCP 服务" : "工具"} className="mx-8 mt-0 mb-6 list-none overflow-hidden rounded-lg border border-border-soft bg-surface p-0">
+        <ul aria-label={kind === "mcp" ? t("MCP 服务") : t("工具")} className="mx-8 mt-0 mb-6 list-none overflow-hidden rounded-lg border border-border-soft bg-surface p-0">
           {list.map((r) => {
             const primary = primaryConnectionAction(r, role);
             // 这一行有任何进行中的动作（包括从 ⋯ 点的）：主按钮禁用并转圈（F1.5、F7）
@@ -171,9 +170,10 @@ export function ConnectionsTab({ kind, data, refresh }: { kind: ConnKind; data: 
                       {hint}
                       {link && (
                         <>
-                          {" 没有看到授权页？"}
+                          {" "}
+                          {t("没有看到授权页？")}
                           <a href={link} target="_blank" rel="noopener noreferrer" className="text-accent-ink underline underline-offset-4">
-                            打开授权页 ↗
+                            {t("打开授权页 ↗")}
                           </a>
                         </>
                       )}
@@ -194,7 +194,7 @@ export function ConnectionsTab({ kind, data, refresh }: { kind: ConnKind; data: 
                   destructive: a === "delete",
                   disabled: busy && (a === "discover" || a === "authorize"),
                 }))}
-                menuLabel={`更多操作 · ${r.name}`}
+                menuLabel={t("更多操作 · {name}", { name: r.name })}
               />
             );
           })}
@@ -221,11 +221,11 @@ export function ConnectionsTab({ kind, data, refresh }: { kind: ConnKind; data: 
       <ConfirmDialog
         open={!!deleting}
         onClose={() => setDeleting(null)}
-        title={`${noun("删除", kind)}『${target?.name ?? ""}』？`}
-        description="连接配置和已保存的密钥会一起删除，无法撤销。"
+        title={kind === "mcp" ? t("删除 MCP 服务『{name}』？", { name: target?.name ?? "" }) : t("删除工具『{name}』？", { name: target?.name ?? "" })}
+        description={t("连接配置和已保存的密钥会一起删除，无法撤销。")}
         blockedReason={target ? inUseReason(agentsUsing(target, data.resources)) : null}
-        errorPrefix="删除连接失败："
-        successMessage="连接已删除"
+        errorPrefix={t("删除连接失败：")}
+        successMessage={t("连接已删除")}
         onConfirm={async () => {
           const id = deleting!.id;
           await del(`/resources/${id}`);

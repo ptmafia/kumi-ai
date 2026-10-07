@@ -12,6 +12,7 @@ import { Transcript } from "@/features/conversation/Transcript";
 import { useApprovalInView } from "@/features/conversation/useApprovalInView";
 import { useConversation } from "@/features/conversation/useConversation";
 import { useStickToBottom } from "@/features/conversation/useStickToBottom";
+import { t } from "@/lib/i18n";
 import { REMOVED_DEBUG_TEXT, debugStatusOf, type DebugStatus } from "../debug";
 
 /**
@@ -84,7 +85,7 @@ export function DebugConversation({
   if (c.status === "notFound")
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center px-5">
-        <EmptyState compact icon={MessageSquareOff} title="调试会话已被删除" description="点「重新开始」新建一个调试会话。" />
+        <EmptyState compact icon={MessageSquareOff} title={t("调试会话已被删除")} description={t("点「重新开始」新建一个调试会话。")} />
       </div>
     );
   if (c.status === "error")
@@ -93,11 +94,11 @@ export function DebugConversation({
         <EmptyState
           compact
           icon={CircleAlert}
-          title="调试会话加载失败"
+          title={t("调试会话加载失败")}
           description={c.loadError}
           action={
             <Button variant="secondary" size="sm" onClick={c.retryLoad}>
-              重试
+              {t("重试")}
             </Button>
           }
         />
@@ -122,16 +123,16 @@ export function DebugConversation({
         {!atBottom && (
           <Button variant="secondary" size="sm" className="absolute -top-10 left-1/2 -translate-x-1/2" onClick={scrollToBottom}>
             <ArrowDown />
-            回到最新
+            {t("回到最新")}
           </Button>
         )}
         {canEdit && live.approvals.length > 0 && !approvalInView && <ApprovalBanner count={live.approvals.length} scrollRoot={scrollEl} />}
         <Composer
           {...c.composer}
           mode={removed ? "readonly" : savingConfig || (saving && c.composer.mode === "idle") ? "sending" : c.composer.mode}
-          placeholder={live.running ? c.composer.placeholder : "发送测试消息…"}
+          placeholder={live.running ? c.composer.placeholder : t("发送测试消息…")}
           readonlyText={removed ? REMOVED_DEBUG_TEXT : c.composer.readonlyText}
-          sendLabel={needsSave ? "保存并发送" : undefined}
+          sendLabel={needsSave ? t("保存并发送") : undefined}
           onSend={needsSave ? () => void sendWithSave() : c.composer.onSend}
         />
       </div>

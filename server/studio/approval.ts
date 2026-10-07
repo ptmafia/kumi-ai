@@ -79,6 +79,7 @@ import { emit } from "../runtime";
 import { rootRunOf } from "./run-tree";
 import { runOf } from "./run-context";
 import { liveRedactor } from "../redact.ts";
+import { msg } from "../../shared/i18n/index.ts";
 import type { AgentConfig, Resource as ResourceRecord } from "../../shared/types";
 import type { HookHandler } from "@earendil-works/pi-agent-core";
 
@@ -626,5 +627,5 @@ export async function decideApproval(
     emit(ctx, root, "approval_decided", { actionId, approved, reason });
   return resolve
     ? { ok: true, resumed: true }
-    : { ok: true, resumed: false, message: "决策已记录；驱动该运行的实例会在轮询中继续执行" };
+    : { ok: true, resumed: false, message: msg("决策已记录；驱动该运行的实例会在轮询中继续执行") };
 }

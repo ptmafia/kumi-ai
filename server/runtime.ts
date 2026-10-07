@@ -185,7 +185,7 @@ export function modelFor(
     const wanted = modelId || provider.data.model;
     const base = builtinModel(provider.data.builtinProvider, wanted);
     if (!base)
-      fail(400, `内置目录里没有模型「${wanted}」（provider：${provider.data.builtinProvider}）`);
+      fail(400, "内置目录里没有模型「{model}」（provider：{provider}）", { model: wanted, provider: provider.data.builtinProvider });
     // 终审 I6：连接上手改的 contextWindow / 单价（非 0）覆盖目录值，0 沿用目录（与表单文案一致）
     const d = provider.data as { contextWindow?: number; inputCost?: number; outputCost?: number };
     const cost = { ...base.cost };
@@ -485,8 +485,11 @@ export async function testProvider(ctx: Context, rid: string) {
       maxRetries: 0,
     },
   ).result();
-  if (["error", "aborted"].includes(result.stopReason))
-    fail(400, result.errorMessage || "模型连接失败");
+  if (["error", "aborted"].includes(result.stopReason)) {
+    // 上游给的错误原文原样返回（不翻译）；没有原文时用固定文案
+    if (result.errorMessage) fail(400, result.errorMessage);
+    fail(400, "模型连接失败");
+  }
   return { ok: true, message: messageText(result), usage: result.usage };
 }
 type ChildResult = {

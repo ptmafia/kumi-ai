@@ -3,6 +3,7 @@ import { Plus, Server } from "lucide-react";
 import { toast } from "sonner";
 import { del, post } from "@/api";
 import { LONG_TIMEOUT_MS } from "@/lib/apiClient";
+import { t } from "@/lib/i18n";
 import type { Bootstrap, Resource } from "../../../../shared/types";
 import { isOwner } from "@/app/permissions";
 import { agentsUsing, inUseReason, usageText } from "@/app/usage";
@@ -63,7 +64,7 @@ export function ProvidersPage({ data, refresh }: { data: Bootstrap; refresh: () 
   useEffect(() => {
     if (!drawer?.id || current || owner) return;
     closeDrawer();
-    toast.info("这条模型连接已在别处被删除");
+    toast.info(t("这条模型连接已在别处被删除"));
   }, [drawer?.id, current, owner]);
   const target = deleting ?? shown.current;
 
@@ -82,28 +83,28 @@ export function ProvidersPage({ data, refresh }: { data: Bootstrap; refresh: () 
   const add = owner ? (
     <Button onClick={() => open(null)}>
       <Plus />
-      添加模型
+      {t("添加模型")}
     </Button>
   ) : null;
 
   return (
     <>
-      <SettingsHeader title="模型连接" description="保存后，在 Agent 的「模型与运行」里选择它。支持 OpenAI、Anthropic 和 OpenAI 兼容接口。" action={add} />
+      <SettingsHeader title={t("nav::模型连接")} description={t("保存后，在 Agent 的「模型与运行」里选择它。支持 OpenAI、Anthropic 和 OpenAI 兼容接口。")} action={add} />
       {testing && (
         <p role="status" className="mx-8 mt-0 mb-3 text-caption text-ink-3">
-          正在测试「{testing.name}」，一次只能测试一个连接。
+          {t("正在测试「{name}」，一次只能测试一个连接。", { name: testing.name })}
         </p>
       )}
       {providers.length === 0 ? (
         <EmptyState
           className="flex-none"
           icon={Server}
-          title="添加模型，开始真实运行"
-          description={`未配置模型时，可以用明确标注的演示模式体验技能加载和会话流程。${owner ? "" : "请联系工作空间所有者添加。"}`}
+          title={t("添加模型，开始真实运行")}
+          description={owner ? t("未配置模型时，可以用明确标注的演示模式体验技能加载和会话流程。") : t("未配置模型时，可以用明确标注的演示模式体验技能加载和会话流程。请联系工作空间所有者添加。")}
           action={add ?? undefined}
         />
       ) : (
-        <ul aria-label="模型连接" className="mx-8 mt-0 mb-6 list-none overflow-hidden rounded-lg border border-border-soft bg-surface p-0">
+        <ul aria-label={t("nav::模型连接")} className="mx-8 mt-0 mb-6 list-none overflow-hidden rounded-lg border border-border-soft bg-surface p-0">
           {providers.map((p) => (
             <ResourceRow
               key={p.id}
@@ -114,16 +115,16 @@ export function ProvidersPage({ data, refresh }: { data: Bootstrap; refresh: () 
               usage={usageText(agentsUsing(p, data.resources).length)}
               primary={
                 owner
-                  ? { label: testing?.id === p.id ? "测试中…" : "测试", busy: testing?.id === p.id, disabled: !!testing && testing.id !== p.id, onClick: () => void test(p) }
-                  : { label: "查看", onClick: () => open(p.id) }
+                  ? { label: testing?.id === p.id ? t("测试中…") : t("测试"), busy: testing?.id === p.id, disabled: !!testing && testing.id !== p.id, onClick: () => void test(p) }
+                  : { label: t("查看"), onClick: () => open(p.id) }
               }
               menu={
                 owner
                   ? [
-                      { key: "edit", label: "编辑", onSelect: () => open(p.id) },
+                      { key: "edit", label: t("编辑"), onSelect: () => open(p.id) },
                       {
                         key: "delete",
-                        label: "删除",
+                        label: t("删除"),
                         destructive: true,
                         onSelect: () => {
                           shown.current = p;
@@ -133,7 +134,7 @@ export function ProvidersPage({ data, refresh }: { data: Bootstrap; refresh: () 
                     ]
                   : []
               }
-              menuLabel={`更多操作 · ${p.name}`}
+              menuLabel={t("更多操作 · {name}", { name: p.name })}
             />
           ))}
         </ul>
@@ -152,11 +153,11 @@ export function ProvidersPage({ data, refresh }: { data: Bootstrap; refresh: () 
       <ConfirmDialog
         open={!!deleting}
         onClose={() => setDeleting(null)}
-        title={`删除模型连接『${target?.name ?? ""}』？`}
-        description="删除后无法恢复。仍有 Agent 在用这个连接时不能删除，需要先在它们的「模型与运行」里换成其他连接。"
+        title={t("删除模型连接『{name}』？", { name: target?.name ?? "" })}
+        description={t("删除后无法恢复。仍有 Agent 在用这个连接时不能删除，需要先在它们的「模型与运行」里换成其他连接。")}
         blockedReason={target ? inUseReason(agentsUsing(target, data.resources)) : null}
-        errorPrefix="删除模型连接失败："
-        successMessage="模型连接已删除"
+        errorPrefix={t("删除模型连接失败：")}
+        successMessage={t("模型连接已删除")}
         onConfirm={async () => {
           await del(`/resources/${deleting!.id}`);
           await refresh().catch(() => {});

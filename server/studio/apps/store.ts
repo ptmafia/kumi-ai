@@ -14,6 +14,7 @@ import { publishedUrl, publishStaticSite, readAppBundle, unpublishScript, type A
 import { unzipSync } from "fflate";
 import type { AppManifest } from "./manifest";
 import type { Resource } from "../../../shared/types";
+import { msg } from "../../../shared/i18n/index.ts";
 
 export type StoreListing = Omit<StoreListingRow, "manifest" | "iconData" | "status"> & {
   manifest: AppManifest;
@@ -94,7 +95,7 @@ async function saveSnapshot(files: Record<string, Uint8Array>): Promise<string> 
   return storeAssetBytes(STORE_CTX, zipSync(Object.fromEntries(Object.entries(files).map(([p, b]) => [p.replace(/^\//, ""), b])), { level: 6 }));
 }
 async function loadSnapshot(bundleSha: string): Promise<Record<string, Uint8Array>> {
-  const zip = await readStoredBytes(STORE_CTX, bundleSha, "商店快照丢失");
+  const zip = await readStoredBytes(STORE_CTX, bundleSha, msg("商店快照丢失"));
   return Object.fromEntries(Object.entries(unzipSync(zip)).filter(([p]) => !p.endsWith("/")).map(([p, b]) => [`/${p}`, b]));
 }
 
@@ -104,7 +105,10 @@ export async function createListing(ctx: Context, ref: `res:${string}`): Promise
   const cfg = publishCfg();
   const { loadApp } = await import("./installs");
   const app = await loadApp(ctx, ref);
-  if (!app.available || app.source !== "workspace") fail(400, app.unavailableReason ?? "只能上架空间里的应用");
+  if (!app.available || app.source !== "workspace") {
+    if (app.unavailableReason) fail(400, app.unavailableReason);
+    fail(400, "只能上架空间里的应用");
+  }
   if (await repo(StoreListings).findOneBy({ sourceAppId: app.assetId! })) fail(409, "这个应用已经上架过了；要换成新版本请用「更新上架版本」");
   const { files } = await sourceSnapshot(ctx.workspaceId, app.ownerId, app.assetId!);
   const listingId = id("listing");

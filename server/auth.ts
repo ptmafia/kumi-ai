@@ -91,7 +91,8 @@ export async function requestContext(req: IncomingMessage): Promise<Context> {
     if (!checkRateLimit(ctx.apiKeyId!))
       fail(
         429,
-        `该 API Key 每分钟最多 ${RATE_LIMIT_PER_MINUTE} 次请求，请稍后重试`,
+        "该 API Key 每分钟最多 {n} 次请求，请稍后重试",
+        { n: RATE_LIMIT_PER_MINUTE },
       );
     return ctx!;
   }

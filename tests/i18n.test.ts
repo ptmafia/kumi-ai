@@ -34,7 +34,7 @@ test("源码里的每条文案，英文、日文都有译文", () => {
 
 test("字典里没有源码已经不用的键；同一条文案在不同模块里的译文一致", () => {
   for (const lang of ["en", "ja"] as const) {
-    const stale = Object.keys(DICTS[lang]).filter((k) => !found.keys.has(k));
+    const stale = Object.keys(DICTS[lang]).filter((k) => !found.keys.has(k) && !found.optionalKeys.has(k));
     assert.deepEqual(stale.slice(0, 40), [], `${lang} 有 ${stale.length} 条用不到的键`);
     const seen = new Map<string, string>();
     for (const [mod, dict] of Object.entries(BY_MODULE[lang]))

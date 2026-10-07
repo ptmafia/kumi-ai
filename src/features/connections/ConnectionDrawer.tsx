@@ -9,6 +9,7 @@ import { useRemoteChange } from "@/components/useRemoteChange";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { t } from "@/lib/i18n";
 import { ConnectionFields } from "./ConnectionFields";
 import { HistoryPanel } from "./HistoryPanel";
 import { McpToolsPanel, type McpTool } from "./McpToolsPanel";
@@ -96,7 +97,7 @@ export function ConnectionDrawer({
     setTried(false);
     return next;
   };
-  const remote = useRemoteChange({ resource, dirty, noun: "连接", paused: testing, adopt: (r) => isDraftDirty(adopt(r), latest.current.draft) });
+  const remote = useRemoteChange({ resource, dirty, noun: t("noun::连接"), paused: testing, adopt: (r) => isDraftDirty(adopt(r), latest.current.draft) });
   const deletedElsewhere = remote.change === "deleted";
   // 这个抽屉自己 POST 出来的那一条（复审 N1）；抽屉按打开次数换 key，重新打开就是新实例，这里自然复位
   const created = useRef<Resource | null>(null);
@@ -122,7 +123,7 @@ export function ConnectionDrawer({
   // 「保存并测试」要先保存，走 canSubmit；没有改动时的「连接测试」不保存，只要求抽屉开着、没在忙
   const testSaves = !existing || dirty;
   const canRunTest = canTest && !deletedElsewhere && (testSaves ? canSubmit : open && !busy);
-  const saveReason = remoteSaveReason("连接", { change: remote.change, hasResource: !!existing, dirty });
+  const saveReason = remoteSaveReason(t("noun::连接"), { change: remote.change, hasResource: !!existing, dirty });
   // 挡住重入（F1）：连按两次 Enter、按 Enter 又点「保存」、连点「保存并测试」，都不该发出两次请求
   const submitting = useRef(false);
   const testRunning = useRef(false);
@@ -149,10 +150,10 @@ export function ConnectionDrawer({
         if (!resource) created.current = saved;
         remote.seen(saved);
         await refresh().catch(() => {});
-        toast.success("连接已保存");
+        toast.success(t("连接已保存"));
         return saved;
       } catch (e) {
-        toast.error(`保存连接失败：${(e as Error).message}`);
+        toast.error(t("保存连接失败：{error}", { error: (e as Error).message }));
         return null;
       } finally {
         setSaving(false);
@@ -200,7 +201,7 @@ export function ConnectionDrawer({
     }
   };
 
-  const title = shown?.name ?? (kind === "tool" ? "添加工具" : "添加 MCP 服务");
+  const title = shown?.name ?? (kind === "tool" ? t("添加工具") : t("添加 MCP 服务"));
   const tools: McpTool[] = shown?.data?.tools ?? [];
   // 被删除后「历史」拿不到了（版本接口 404），停在那一页的切回「配置」
   const history = deletedElsewhere ? null : existing;
@@ -209,25 +210,25 @@ export function ConnectionDrawer({
     <div className="flex w-full items-center gap-2">
       {canTest && (
         <Button variant="ghost" disabled={!canRunTest} onClick={() => void onTest()}>
-          {testing && <Spinner label="连接中" className="size-3.5" />}
-          {testSaves ? "保存并测试" : "连接测试"}
+          {testing && <Spinner label={t("连接中")} className="size-3.5" />}
+          {testSaves ? t("保存并测试") : t("连接测试")}
         </Button>
       )}
       <span className="ml-auto" />
       {readOnly ? (
         <Button variant="secondary" onClick={onClose}>
-          关闭
+          {t("关闭")}
         </Button>
       ) : (
         <>
           {saveReason && <span className="text-caption text-ink-4">{saveReason}</span>}
           <Button variant="secondary" disabled={busy} onClick={guard.requestClose}>
-            取消
+            {t("取消")}
           </Button>
           {/* 不用 type="submit" form=…：「工具」「历史」页上配置表单已经卸载（Radix Tabs 只渲染当前页），按钮会失效 */}
           <Button disabled={!canSubmit} onClick={() => void onSave()}>
-            {saving && <Spinner label="保存中" className="size-3.5" />}
-            保存
+            {saving && <Spinner label={t("保存中")} className="size-3.5" />}
+            {t("保存")}
           </Button>
         </>
       )}
@@ -240,9 +241,9 @@ export function ConnectionDrawer({
         open={open}
         onClose={readOnly ? onClose : guard.requestClose}
         busy={busy}
-        eyebrow={kind === "tool" ? "工具" : "MCP 服务"}
+        eyebrow={kind === "tool" ? t("工具") : t("MCP 服务")}
         title={title}
-        description={readOnly ? "只有工作空间所有者可以修改连接。" : undefined}
+        description={readOnly ? t("只有工作空间所有者可以修改连接。") : undefined}
         footer={footer}
       >
         {remote.banner}
@@ -253,10 +254,10 @@ export function ConnectionDrawer({
           </p>
         )}
         <Tabs value={shownTab} onValueChange={(v) => onTab(v as DrawerTab)}>
-          <TabsList aria-label="抽屉内容" className="-mx-5 mb-4 px-3">
-            <TabsTrigger value="config">配置</TabsTrigger>
-            {kind === "mcp" && shown && <TabsTrigger value="tools">工具</TabsTrigger>}
-            {history && <TabsTrigger value="history">历史</TabsTrigger>}
+          <TabsList aria-label={t("抽屉内容")} className="-mx-5 mb-4 px-3">
+            <TabsTrigger value="config">{t("配置")}</TabsTrigger>
+            {kind === "mcp" && shown && <TabsTrigger value="tools">{t("工具")}</TabsTrigger>}
+            {history && <TabsTrigger value="history">{t("历史")}</TabsTrigger>}
           </TabsList>
           <TabsContent value="config">
             <form
@@ -293,7 +294,7 @@ export function ConnectionDrawer({
                 kind={kind}
                 resource={history}
                 canRollback={!readOnly}
-                blockedReason={dirty ? "有未保存的更改：先保存或放弃，再回滚。" : null}
+                blockedReason={dirty ? t("有未保存的更改：先保存或放弃，再回滚。") : null}
                 onRolledBack={async (updated) => {
                   remote.seen(updated);
                   await refresh().catch(() => {});

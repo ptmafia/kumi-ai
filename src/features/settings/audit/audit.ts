@@ -1,26 +1,27 @@
 import type { Resource } from "../../../../shared/types";
 import { ROLE_LABEL, type Role } from "@/app/permissions";
+import { t } from "@/lib/i18n";
 
 /** 操作审计（spec §12.4）。条目字段见 server/store.ts 的 auditEntries；seq 是自增序号，按它倒序，也是翻页游标。 */
 export type AuditEntry = { id: string; seq: number; workspaceId: string; userId: string; action: string; target: string; detail: Record<string, any>; createdAt: number };
 
 /** action 代码 → 中文（基线 §6 列出的全部 11 个，与 server/api.ts 里的 audit(...) 调用一一对应）。 */
 export const AUDIT_ACTION_LABEL: Record<string, string> = {
-  "resource.create": "创建资源",
-  "resource.update": "更新资源",
-  "resource.delete": "删除资源",
-  "resource.rollback": "回滚资源",
-  "member.add": "添加成员",
-  "member.remove": "移除成员",
-  "settings.update": "修改脚本执行设置",
-  "apikey.create": "创建 API Key",
-  "apikey.revoke": "吊销 API Key",
-  "mcp.authorize.start": "发起 MCP 授权",
-  "mcp.authorize.complete": "完成 MCP 授权",
+  "resource.create": t("创建资源"),
+  "resource.update": t("更新资源"),
+  "resource.delete": t("删除资源"),
+  "resource.rollback": t("回滚资源"),
+  "member.add": t("audit::添加成员"),
+  "member.remove": t("移除成员"),
+  "settings.update": t("修改脚本执行设置"),
+  "apikey.create": t("创建 API Key"),
+  "apikey.revoke": t("吊销 API Key"),
+  "mcp.authorize.start": t("发起 MCP 授权"),
+  "mcp.authorize.complete": t("完成 MCP 授权"),
 };
 export const auditActionLabel = (code: string) => AUDIT_ACTION_LABEL[code] ?? code;
 
-const KIND_LABEL: Record<string, string> = { agent: "Agent", tool: "工具", mcp: "MCP 服务", skill: "技能", memory: "记忆", provider: "模型连接", artifact: "资产" };
+const KIND_LABEL: Record<string, string> = { agent: t("Agent"), tool: t("kind::工具"), mcp: t("kind::MCP 服务"), skill: t("kind::技能"), memory: t("kind::记忆"), provider: t("kind::模型连接"), artifact: t("kind::资产") };
 
 export type AuditLookups = { members: { id: string; name: string }[]; keys: { id: string; name: string }[]; resources: Resource[] };
 
@@ -48,13 +49,14 @@ export function auditTarget(e: AuditEntry, l: AuditLookups): { text: string; mon
     const name = d.name ?? r?.name;
     const kind = KIND_LABEL[d.kind ?? r?.kind ?? ""];
     if (!name) return { text: e.target, mono: true };
-    const head = `${kind ? `${kind}` : ""}「${name}」`;
+    const head = kind ? t("{kind}「{name}」", { kind, name }) : t("「{name}」", { name });
     return { text: e.action === "resource.rollback" && d.version ? `${head} → v${d.version}` : head, mono: false };
   }
   if (e.action.startsWith("member.")) {
     const m = l.members.find((x) => x.id === e.target);
-    const role = d.role ? `（${ROLE_LABEL[d.role as Role] ?? d.role}）` : "";
-    return m ? { text: `${m.name}${role}`, mono: false } : { text: `${e.target}${role}`, mono: true };
+    const role = d.role ? (ROLE_LABEL[d.role as Role] ?? d.role) : "";
+    const who = (name: string) => (role ? t("{name}（{role}）", { name, role }) : name);
+    return m ? { text: who(m.name), mono: false } : { text: who(e.target), mono: true };
   }
   if (e.action.startsWith("apikey.")) {
     const k = l.keys.find((x) => x.id === e.target);
@@ -62,9 +64,9 @@ export function auditTarget(e: AuditEntry, l: AuditLookups): { text: string; mon
   }
   if (e.action.startsWith("mcp.authorize.")) {
     const r = l.resources.find((x) => x.id === e.target);
-    return r ? { text: `MCP 服务「${r.name}」`, mono: false } : { text: e.target, mono: true };
+    return r ? { text: t("MCP 服务「{name}」", { name: r.name }), mono: false } : { text: e.target, mono: true };
   }
-  if (e.action === "settings.update") return { text: "脚本执行设置", mono: false };
+  if (e.action === "settings.update") return { text: t("脚本执行设置"), mono: false };
   return { text: e.target, mono: true };
 }
 

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, post, put } from "@/api";
 import { LONG_TIMEOUT_MS } from "@/lib/apiClient";
+import { t } from "@/lib/i18n";
 import type { CatalogProvider, OpenRouterModel, Resource } from "../../../../shared/types";
 import { Drawer } from "@/components/Drawer";
 import { drawerSubject, remoteSaveReason, saveRequest } from "@/components/remoteChangeState";
@@ -58,7 +59,8 @@ export function ProviderDrawer({
   const remote = useRemoteChange({
     resource: provider,
     dirty,
-    noun: "模型连接",
+    // noun 嵌在句中：英文要小写（中文、日文 toLowerCase 不变）
+    noun: t("noun::模型连接"),
     adopt: (r) => {
       const next = providerDraftFrom(r);
       setBase(next);
@@ -82,7 +84,7 @@ export function ProviderDrawer({
   // 「保存并测试」要先保存，走 canSubmit；没有改动时的「测试」不保存，只要求抽屉开着、没在忙
   const testSaves = !existing || dirty;
   const canRunTest = !deletedElsewhere && (testSaves ? canSubmit : open && !busy);
-  const saveReason = remoteSaveReason("模型连接", { change: remote.change, hasResource: !!existing, dirty });
+  const saveReason = remoteSaveReason(t("noun::模型连接"), { change: remote.change, hasResource: !!existing, dirty });
   // 挡住重入：连按两次 Enter、按 Enter 又点「保存」、连点「保存并测试」，都不该发出两次请求
   const submitting = useRef(false);
   const testRunning = useRef(false);
@@ -133,7 +135,7 @@ export function ProviderDrawer({
         if (!provider) created.current = saved;
         remote.seen(saved);
         await refresh().catch(() => {});
-        toast.success("模型连接已保存");
+        toast.success(t("模型连接已保存"));
         const next = providerDraftFrom(saved);
         setBase(next);
         setDraft(next);
@@ -141,7 +143,7 @@ export function ProviderDrawer({
         onSaved(saved.id);
         return saved;
       } catch (e) {
-        toast.error(`保存模型连接失败：${(e as Error).message}`);
+        toast.error(t("保存模型连接失败：{message}", { message: (e as Error).message }));
         return null;
       } finally {
         setBusy(null);
@@ -181,28 +183,28 @@ export function ProviderDrawer({
         open={open}
         onClose={readOnly ? onClose : guard.requestClose}
         busy={!!busy}
-        eyebrow="模型连接"
-        title={shown?.name ?? "添加模型连接"}
-        description={readOnly ? "只有工作空间所有者可以修改模型连接。" : "保存后，在 Agent 的「模型与运行」里选择它；不会自动切换已有 Agent。"}
+        eyebrow={t("模型连接")}
+        title={shown?.name ?? t("添加模型连接")}
+        description={readOnly ? t("只有工作空间所有者可以修改模型连接。") : t("保存后，在 Agent 的「模型与运行」里选择它；不会自动切换已有 Agent。")}
         footer={
           readOnly ? (
             <Button variant="secondary" className="ml-auto" onClick={onClose}>
-              关闭
+              {t("关闭")}
             </Button>
           ) : (
             <div className="flex w-full items-center gap-2">
               <Button variant="ghost" disabled={!canRunTest} onClick={() => void saveAndTest()}>
-                {busy === "test" && <Spinner label="测试中" className="size-3.5" />}
-                {testSaves ? "保存并测试" : "测试"}
+                {busy === "test" && <Spinner label={t("测试中")} className="size-3.5" />}
+                {testSaves ? t("保存并测试") : t("测试")}
               </Button>
               <span className="ml-auto" />
               {saveReason && <span className="text-caption text-ink-4">{saveReason}</span>}
               <Button variant="secondary" disabled={!!busy} onClick={guard.requestClose}>
-                取消
+                {t("取消")}
               </Button>
               <Button type="submit" form="provider-form" disabled={!canSubmit}>
-                {busy === "save" && <Spinner label="保存中" className="size-3.5" />}
-                保存
+                {busy === "save" && <Spinner label={t("保存中")} className="size-3.5" />}
+                {t("保存")}
               </Button>
             </div>
           )

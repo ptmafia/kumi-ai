@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AssetFrame } from "@/components/AssetFrame";
 import { THUMB_HEIGHT, THUMB_WIDTH, thumbScale } from "./model";
+import { t } from "@/lib/i18n";
 
 /**
  * 资产缩略图（spec §11.1、§20）：进入视口（前后留 200px）时才挂载沙箱 iframe，离开后卸载，控制内存。
@@ -30,7 +31,7 @@ export function AssetThumb({ title, content }: { title: string; content: string 
     <div ref={box} inert data-thumb={visible ? "mounted" : "idle"} className="relative aspect-[16/10] overflow-hidden border-b border-divider bg-surface-2">
       {visible && width > 0 && (
         <div className="pointer-events-none absolute top-0 left-0 origin-top-left" style={{ width: THUMB_WIDTH, height: THUMB_HEIGHT, transform: `scale(${thumbScale(width)})` }}>
-          <AssetFrame title={`缩略图：${title}`} content={content} />
+          <AssetFrame title={t("缩略图：{title}", { title })} content={content} />
         </div>
       )}
     </div>

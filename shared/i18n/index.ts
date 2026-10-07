@@ -49,10 +49,17 @@ export function interpolate(s: string, params?: Params): string {
   return s.replace(/\{(\w+)\}/g, (m, k: string) => (params[k] === undefined || params[k] === null ? m : String(params[k])));
 }
 
+/**
+ * 同一句中文在不同位置意思不同时（「工具」是导航标签 Tools，也是单个资产的类型 Tool），键前加语境：
+ * `t("kind::工具")`。中文与缺译时显示 `::` 之后的部分。语境名只用小写英文字母与连字符。
+ */
+const CONTEXT = /^[a-z][a-z-]*::/;
+export const stripContext = (source: string) => source.replace(CONTEXT, "");
+
 /** 翻译一条源文案到指定语言 */
 export function translate(locale: Locale, source: string, params?: Params): string {
   const hit = locale === "zh" ? undefined : DICTS[locale][source];
-  return interpolate(hit ?? source, params);
+  return interpolate(hit ?? stripContext(source), params);
 }
 
 /** 字典里有没有这条（静态检查与服务端渲染错误时用） */

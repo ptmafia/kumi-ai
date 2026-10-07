@@ -8,6 +8,7 @@ import type { Route } from "@/app/routes";
 import { cn } from "@/lib/utils";
 import { AppIcon } from "./AppIcon";
 import { reorderRefs } from "./model";
+import { t } from "@/lib/i18n";
 
 const row =
   "relative flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-ui text-ink-2 outline-none transition-colors hover:bg-selected/60 hover:text-ink focus-visible:shadow-focus [&>svg]:size-4 [&>svg]:shrink-0";
@@ -40,8 +41,8 @@ export function AppSidebarSection({
   };
   return (
     <>
-      <p className="m-0 px-2.5 pt-3 pb-1 text-micro text-ink-3">应用</p>
-      <ul aria-label="固定的应用" className="m-0 flex list-none flex-col gap-px p-0">
+      <p className="m-0 px-2.5 pt-3 pb-1 text-micro text-ink-3">{t("nav::应用")}</p>
+      <ul aria-label={t("固定的应用")} className="m-0 flex list-none flex-col gap-px p-0">
         {sorted.map((p) => {
           const active = route.name === "app" && route.ref === p.ref;
           return (
@@ -57,21 +58,21 @@ export function AppSidebarSection({
               <button type="button" onClick={() => go({ name: "app", ref: p.ref })} aria-current={active ? "page" : undefined} className={cn(row, active && activeRow, "pr-8")}>
                 <AppIcon name={p.name} iconUrl={p.iconUrl} />
                 <span className="min-w-0 flex-1 truncate">{p.name}</span>
-                {!p.available && <span className="text-micro text-ink-4">不可用</span>}
+                {!p.available && <span className="text-micro text-ink-4">{t("不可用")}</span>}
               </button>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
                     variant="ghost"
                     size="icon-sm"
-                    aria-label={`应用操作 · ${p.name}`}
+                    aria-label={t("应用操作 · {name}", { name: p.name })}
                     className="absolute right-0.5 size-6 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
                   >
                     <MoreHorizontal />
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" className="w-40">
-                  <DropdownMenuItem onSelect={() => onUnpin(p.ref)}>从菜单取消固定</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => onUnpin(p.ref)}>{t("从菜单取消固定")}</DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             </li>
@@ -84,12 +85,12 @@ export function AppSidebarSection({
       )}
       <button type="button" onClick={() => go({ name: "apps", tab: "discover" })} aria-current={route.name === "apps" ? "page" : undefined} className={cn(row, route.name === "apps" && activeRow)}>
         <Compass />
-        <span className="min-w-0 flex-1 truncate">探索应用</span>
+        <span className="min-w-0 flex-1 truncate">{t("探索应用")}</span>
       </button>
       {isPlatformAdmin && (
         <button type="button" onClick={() => go({ name: "store" })} aria-current={route.name === "store" ? "page" : undefined} className={cn(row, route.name === "store" && activeRow)}>
           <Store />
-          <span className="min-w-0 flex-1 truncate">商店管理</span>
+          <span className="min-w-0 flex-1 truncate">{t("商店管理")}</span>
         </button>
       )}
     </>

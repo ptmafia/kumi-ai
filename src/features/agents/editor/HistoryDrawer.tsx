@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToolLabeler } from "@/features/conversation/useToolLabeler";
 import { formatTime } from "@/lib/format";
+import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { AgentDraft } from "../model";
 import { describeMissing, diffAgent, draftFromVersion, missingReferences, versionSummary, type AgentVersion } from "../versions";
@@ -72,16 +73,16 @@ export function HistoryDrawer({
       <Drawer
         open={open}
         onClose={onClose}
-        eyebrow="历史版本"
+        eyebrow={t("历史版本")}
         title={agent.name}
-        description="每次保存时，保存前的配置会存为一个版本；在会话里勾选「以后自动允许」、回滚也各算一次。最多保留 20 个版本。"
+        description={t("每次保存时，保存前的配置会存为一个版本；在会话里勾选「以后自动允许」、回滚也各算一次。最多保留 20 个版本。")}
       >
-        <p className="mt-0 mb-3 text-caption text-ink-3">{`当前 · 保存于 ${formatTime(agent.updatedAt)}`}</p>
+        <p className="mt-0 mb-3 text-caption text-ink-3">{t("当前 · 保存于 {time}", { time: formatTime(agent.updatedAt) })}</p>
         {error ? (
           <div role="alert" className="flex items-center gap-3 rounded-md border border-err-border bg-err-surface px-3 py-2 text-ui text-err-fg">
-            <span className="min-w-0 flex-1">{`读取历史版本失败：${error}`}</span>
+            <span className="min-w-0 flex-1">{t("读取历史版本失败：{message}", { message: error })}</span>
             <Button variant="secondary" size="sm" onClick={() => void load()}>
-              重试
+              {t("重试")}
             </Button>
           </div>
         ) : !versions ? (
@@ -90,7 +91,7 @@ export function HistoryDrawer({
             <Skeleton className="h-14 w-full" />
           </div>
         ) : versions.length === 0 ? (
-          <EmptyState compact icon={History} title="还没有历史版本" description="下一次保存时，当前配置会存为第一个版本。" />
+          <EmptyState compact icon={History} title={t("还没有历史版本")} description={t("下一次保存时，当前配置会存为第一个版本。")} />
         ) : (
           <ol className="m-0 flex list-none flex-col gap-2 p-0">
             {versions.map((v) => {
@@ -107,7 +108,7 @@ export function HistoryDrawer({
                   >
                     <span className="font-mono text-ui font-semibold text-ink">{`v${v.version}`}</span>
                     <span className="min-w-0 flex-1">
-                      <span className="block text-caption text-ink-3">{`存档于 ${formatTime(v.createdAt)}`}</span>
+                      <span className="block text-caption text-ink-3">{t("存档于 {time}", { time: formatTime(v.createdAt) })}</span>
                       <span className="block text-ui text-ink-2">{versionSummary(changes)}</span>
                     </span>
                     <ChevronDown aria-hidden className={cn("mt-0.5 size-4 text-ink-3 transition-transform duration-120", isOpen && "rotate-180")} />
@@ -118,9 +119,9 @@ export function HistoryDrawer({
                         <table className="w-full border-collapse text-caption">
                           <thead>
                             <tr className="text-left text-ink-3">
-                              <th scope="col" className="w-24 pb-1 font-normal">字段</th>
-                              <th scope="col" className="pb-1 font-normal">这个版本</th>
-                              <th scope="col" className="pb-1 font-normal">当前</th>
+                              <th scope="col" className="w-24 pb-1 font-normal">{t("字段")}</th>
+                              <th scope="col" className="pb-1 font-normal">{t("这个版本")}</th>
+                              <th scope="col" className="pb-1 font-normal">{t("当前")}</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -135,18 +136,18 @@ export function HistoryDrawer({
                         </table>
                       )}
                       {missing.length > 0 && (
-                        <p className="m-0 text-caption text-warn-fg">{`这个版本引用的 ${describeMissing(missing)}已被删除，不能直接回滚。可以把其余配置载入编辑器，检查后再保存。`}</p>
+                        <p className="m-0 text-caption text-warn-fg">{t("这个版本引用的 {items}已被删除，不能直接回滚。可以把其余配置载入编辑器，检查后再保存。", { items: describeMissing(missing) })}</p>
                       )}
                       {canEdit && (
                         <div className="flex gap-2">
                           {missing.length === 0 ? (
                             <Button size="sm" variant="secondary" onClick={() => setPending({ kind: "rollback", version: v })}>
                               <RotateCcw />
-                              回滚到此版本
+                              {t("回滚到此版本")}
                             </Button>
                           ) : (
                             <Button size="sm" variant="secondary" onClick={() => (dirty ? setPending({ kind: "load", version: v }) : loadVersion(v))}>
-                              载入到编辑器
+                              {t("载入到编辑器")}
                             </Button>
                           )}
                         </div>
@@ -162,12 +163,16 @@ export function HistoryDrawer({
       <ConfirmDialog
         open={pending?.kind === "rollback"}
         onClose={() => setPending(null)}
-        title={`回滚到 v${shown?.version.version ?? ""}？`}
-        description={`${dirty ? "你还有未保存的更改，回滚会先放弃它们。" : ""}当前配置会先存为一个新版本，然后恢复成这个版本的全部内容，包括名称和免审批白名单。`}
-        confirmLabel={dirty ? "放弃更改并回滚" : "回滚"}
+        title={t("回滚到 v{version}？", { version: shown?.version.version ?? "" })}
+        description={
+          dirty
+            ? t("你还有未保存的更改，回滚会先放弃它们。当前配置会先存为一个新版本，然后恢复成这个版本的全部内容，包括名称和免审批白名单。")
+            : t("当前配置会先存为一个新版本，然后恢复成这个版本的全部内容，包括名称和免审批白名单。")
+        }
+        confirmLabel={dirty ? t("放弃更改并回滚") : t("回滚")}
         tone="primary"
-        errorPrefix="回滚失败："
-        successMessage={`已回滚到 v${shown?.version.version ?? ""}`}
+        errorPrefix={t("回滚失败：")}
+        successMessage={t("已回滚到 v{version}", { version: shown?.version.version ?? "" })}
         onConfirm={async () => {
           const v = pending!.version;
           const rolled = await post<Resource<AgentConfig>>(`/resources/${agent.id}/rollback`, { version: v.version });
@@ -178,9 +183,9 @@ export function HistoryDrawer({
       <ConfirmDialog
         open={pending?.kind === "load"}
         onClose={() => setPending(null)}
-        title={`载入 v${shown?.version.version ?? ""} 到编辑器？`}
-        description="你还有未保存的更改，载入会先放弃它们。载入后检查一下，点「保存」才会生效。"
-        confirmLabel="放弃更改并载入"
+        title={t("载入 v{version} 到编辑器？", { version: shown?.version.version ?? "" })}
+        description={t("你还有未保存的更改，载入会先放弃它们。载入后检查一下，点「保存」才会生效。")}
+        confirmLabel={t("放弃更改并载入")}
         onConfirm={async () => loadVersion(pending!.version)}
       />
     </>

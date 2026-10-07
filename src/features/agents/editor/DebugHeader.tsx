@@ -1,6 +1,7 @@
 import { ArrowUpRight, FlaskConical, RotateCcw } from "lucide-react";
 import { StatusPill } from "@/components/StatusPill";
 import { Button } from "@/components/ui/button";
+import { t } from "@/lib/i18n";
 
 /**
  * 调试栏头（spec §9.3，mockup 06 选项 B）："调试 · 使用已保存的配置 · 在会话中打开 · ↺ 重新开始"。
@@ -23,28 +24,28 @@ export function DebugHeader(p: {
   return (
     <header className="flex h-11 shrink-0 items-center gap-1.5 border-b border-border-soft px-3">
       <FlaskConical aria-hidden className="size-4 shrink-0 text-ink-3" />
-      <h2 className="m-0 shrink-0 text-ui font-semibold whitespace-nowrap text-ink">调试</h2>
+      <h2 className="m-0 shrink-0 text-ui font-semibold whitespace-nowrap text-ink">{t("调试")}</h2>
       {p.savedDuringRun ? (
         <StatusPill tone="warn" className="whitespace-nowrap">
-          配置已更新，下一条消息起生效
+          {t("配置已更新，下一条消息起生效")}
         </StatusPill>
       ) : (
         <StatusPill tone="neutral" icon={null} className="whitespace-nowrap">
-          使用已保存的配置
+          {t("使用已保存的配置")}
         </StatusPill>
       )}
       <div className="ml-auto flex shrink-0 items-center gap-1.5">
         {p.canOpen && (
           <Button variant="ghost" size="sm" onClick={p.onOpen}>
-            在会话中打开
+            {t("在会话中打开")}
             <ArrowUpRight />
           </Button>
         )}
-        {p.canRestart && p.running && <span className="text-caption whitespace-nowrap text-ink-3">运行中不能重新开始</span>}
+        {p.canRestart && p.running && <span className="text-caption whitespace-nowrap text-ink-3">{t("运行中不能重新开始")}</span>}
         {p.canRestart && (
           <Button variant="ghost" size="sm" disabled={p.running} onClick={p.onRestart}>
             <RotateCcw />
-            重新开始
+            {t("重新开始")}
           </Button>
         )}
       </div>

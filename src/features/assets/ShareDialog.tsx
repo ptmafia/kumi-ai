@@ -6,13 +6,14 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { AssetVisibility } from "../../../shared/types";
+import { t } from "@/lib/i18n";
 
 type Grant = { userId: string; permission: "view" | "edit" | "manage" };
 type Sharing = { visibility: AssetVisibility; ownerId: string; grants: Grant[] };
 type Person = { id: string; name: string; email: string; role: string };
 
-export const VISIBILITY_LABEL: Record<AssetVisibility, string> = { private: "仅限自己和被邀请的人", view: "空间成员都可以查看", edit: "空间成员都可以编辑" };
-const PERMISSION_LABEL: Record<Grant["permission"], string> = { view: "可查看", edit: "可编辑", manage: "可管理" };
+export const VISIBILITY_LABEL: Record<AssetVisibility, string> = { private: t("仅限自己和被邀请的人"), view: t("空间成员都可以查看"), edit: t("空间成员都可以编辑") };
+const PERMISSION_LABEL: Record<Grant["permission"], string> = { view: t("可查看"), edit: t("可编辑"), manage: t("可管理") };
 
 /**
  * 通用分享对话框（docs/superpowers/specs/2026-10-07-asset-model-design.md §2.3）：任何资产都一样——
@@ -43,11 +44,11 @@ export function ShareDialog({ assetId, name, onClose, onSaved }: { assetId: stri
     setSaving(true);
     try {
       const out = await put<Sharing>(`/assets/${assetId}/sharing`, { visibility: sharing.visibility, grants: sharing.grants });
-      toast.success("分享设置已保存");
+      toast.success(t("分享设置已保存"));
       onSaved?.(out);
       onClose();
     } catch (e) {
-      toast.error(`保存失败：${(e as Error).message}`);
+      toast.error(t("保存失败：{error}", { error: (e as Error).message }));
     } finally {
       setSaving(false);
     }
@@ -57,21 +58,21 @@ export function ShareDialog({ assetId, name, onClose, onSaved }: { assetId: stri
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>分享「{name}」</DialogTitle>
-          <DialogDescription>所有者和被授予「可管理」的人可以修改分享设置。分享目录时，目录里的内容一起分享。</DialogDescription>
+          <DialogTitle>{t("分享「{name}」", { name })}</DialogTitle>
+          <DialogDescription>{t("所有者和被授予「可管理」的人可以修改分享设置。分享目录时，目录里的内容一起分享。")}</DialogDescription>
         </DialogHeader>
         {error ? (
           <p role="alert" className="m-0 text-ui text-err-fg">
             {error}
           </p>
         ) : !sharing ? (
-          <p className="m-0 text-ui text-ink-3">正在加载…</p>
+          <p className="m-0 text-ui text-ink-3">{t("正在加载…")}</p>
         ) : (
           <div className="flex flex-col gap-4">
             <label className="flex flex-col gap-1.5">
-              <span className="text-caption font-medium text-ink-2">空间成员</span>
+              <span className="text-caption font-medium text-ink-2">{t("空间成员")}</span>
               <Select value={sharing.visibility} onValueChange={(v) => setSharing({ ...sharing, visibility: v as AssetVisibility })}>
-                <SelectTrigger aria-label="空间成员的权限">
+                <SelectTrigger aria-label={t("空间成员的权限")}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -84,18 +85,18 @@ export function ShareDialog({ assetId, name, onClose, onSaved }: { assetId: stri
               </Select>
             </label>
             <div className="flex flex-col gap-1.5">
-              <span className="text-caption font-medium text-ink-2">指定成员</span>
-              <ul aria-label="已授权的成员" className="m-0 flex list-none flex-col gap-1.5 p-0">
+              <span className="text-caption font-medium text-ink-2">{t("指定成员")}</span>
+              <ul aria-label={t("已授权的成员")} className="m-0 flex list-none flex-col gap-1.5 p-0">
                 <li className="flex items-center justify-between gap-2 text-ui">
                   <span className="truncate">{nameOf(sharing.ownerId)}</span>
-                  <span className="text-caption text-ink-3">所有者</span>
+                  <span className="text-caption text-ink-3">{t("所有者")}</span>
                 </li>
                 {sharing.grants.map((g) => (
                   <li key={g.userId} className="flex items-center justify-between gap-2 text-ui">
                     <span className="truncate">{nameOf(g.userId)}</span>
                     <span className="flex items-center gap-1">
                       <Select value={g.permission} onValueChange={(v) => setGrants(sharing.grants.map((x) => (x.userId === g.userId ? { ...x, permission: v as Grant["permission"] } : x)))}>
-                        <SelectTrigger size="sm" className="w-24" aria-label={`${nameOf(g.userId)} 的权限`}>
+                        <SelectTrigger size="sm" className="w-24" aria-label={t("{name} 的权限", { name: nameOf(g.userId) })}>
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -106,14 +107,14 @@ export function ShareDialog({ assetId, name, onClose, onSaved }: { assetId: stri
                           ))}
                         </SelectContent>
                       </Select>
-                      <Button variant="ghost" size="icon" aria-label={`移除 ${nameOf(g.userId)}`} onClick={() => setGrants(sharing.grants.filter((x) => x.userId !== g.userId))}>
+                      <Button variant="ghost" size="icon" aria-label={t("移除 {name}", { name: nameOf(g.userId) })} onClick={() => setGrants(sharing.grants.filter((x) => x.userId !== g.userId))}>
                         <X />
                       </Button>
                     </span>
                   </li>
                 ))}
               </ul>
-              {candidates.length === 0 && sharing.grants.length === 0 && <p className="m-0 text-caption text-ink-3">空间里还没有其他成员；在「设置 · 成员」里邀请后就可以分享给他们。</p>}
+              {candidates.length === 0 && sharing.grants.length === 0 && <p className="m-0 text-caption text-ink-3">{t("空间里还没有其他成员；在「设置 · 成员」里邀请后就可以分享给他们。")}</p>}
               {candidates.length > 0 && (
                 <Select
                   value={adding}
@@ -122,8 +123,8 @@ export function ShareDialog({ assetId, name, onClose, onSaved }: { assetId: stri
                     setAdding("");
                   }}
                 >
-                  <SelectTrigger aria-label="添加成员">
-                    <SelectValue placeholder="添加成员…" />
+                  <SelectTrigger aria-label={t("添加成员")}>
+                    <SelectValue placeholder={t("添加成员…")} />
                   </SelectTrigger>
                   <SelectContent>
                     {candidates.map((p) => (
@@ -139,10 +140,10 @@ export function ShareDialog({ assetId, name, onClose, onSaved }: { assetId: stri
         )}
         <DialogFooter>
           <Button variant="secondary" onClick={onClose}>
-            取消
+            {t("取消")}
           </Button>
           <Button disabled={!sharing || saving} onClick={() => void save()}>
-            {saving ? "保存中…" : "保存"}
+            {saving ? t("保存中…") : t("保存")}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -1,9 +1,10 @@
 import { AuthForm } from "@/features/auth/AuthPage";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { t } from "@/lib/i18n";
 
 export const REAUTH_TEXT = {
-  title: "登录已过期",
-  description: "重新登录后继续。当前页面和还没发送的内容都会保留。",
+  title: t("登录已过期"),
+  description: t("重新登录后继续。当前页面和还没发送的内容都会保留。"),
 } as const;
 
 /**

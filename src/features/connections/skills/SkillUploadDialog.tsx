@@ -8,6 +8,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { formatKB } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { UPLOAD_LIMITS, bytesToBase64, checkSkillFile } from "./skills";
+import { t } from "@/lib/i18n";
 
 /**
  * 上传技能（spec §10.3：一次性动作，用居中弹窗，支持拖放）。前端先查扩展名与 4 MB；按块转 base64 后 POST /skills。
@@ -42,11 +43,11 @@ export function SkillUploadDialog({ open, onClose, onUploaded }: { open: boolean
       const base64 = bytesToBase64(new Uint8Array(await file.arrayBuffer()));
       await post("/skills", { filename: file.name, base64 });
       await onUploaded();
-      toast.success("技能已导入，可以绑定给 Agent");
+      toast.success(t("技能已导入，可以绑定给 Agent"));
       reset();
       onClose();
     } catch (e) {
-      toast.error(`导入技能失败：${(e as Error).message}`);
+      toast.error(t("导入技能失败：{error}", { error: (e as Error).message }));
     } finally {
       setBusy(false);
     }
@@ -63,8 +64,8 @@ export function SkillUploadDialog({ open, onClose, onUploaded }: { open: boolean
     >
       <DialogContent className="w-[min(560px,calc(100vw-32px))]">
         <DialogHeader>
-          <DialogTitle>上传 Agent Skill</DialogTitle>
-          <DialogDescription>每次上传一个技能，支持 .md 或 .zip 文件。</DialogDescription>
+          <DialogTitle>{t("上传 Agent Skill")}</DialogTitle>
+          <DialogDescription>{t("每次上传一个技能，支持 .md 或 .zip 文件。")}</DialogDescription>
         </DialogHeader>
         <label
           onDragOver={(e) => {
@@ -79,9 +80,9 @@ export function SkillUploadDialog({ open, onClose, onUploaded }: { open: boolean
           )}
         >
           <Upload className="size-6 text-ink-3" aria-hidden />
-          <span className="text-ui font-medium text-ink">{file ? file.name : "把文件拖到这里，或点击选择"}</span>
-          <span className="text-caption text-ink-3">{file ? formatKB(file.size) : "SKILL.md 或 ZIP · 最大 4 MB"}</span>
-          <input type="file" accept=".md,.zip" aria-label="上传技能文件" className="sr-only" onChange={(e) => pick(e.target.files?.[0])} />
+          <span className="text-ui font-medium text-ink">{file ? file.name : t("把文件拖到这里，或点击选择")}</span>
+          <span className="text-caption text-ink-3">{file ? formatKB(file.size) : t("SKILL.md 或 ZIP · 最大 4 MB")}</span>
+          <input type="file" accept=".md,.zip" aria-label={t("上传技能文件")} className="sr-only" onChange={(e) => pick(e.target.files?.[0])} />
         </label>
         {problem && (
           <p role="alert" className="m-0 text-ui text-err-fg">
@@ -93,7 +94,7 @@ export function SkillUploadDialog({ open, onClose, onUploaded }: { open: boolean
             <li key={l}>{l}</li>
           ))}
         </ul>
-        <p className="m-0 text-caption text-ink-3">技能不能自行授予工具权限，脚本不会直接在宿主机执行。</p>
+        <p className="m-0 text-caption text-ink-3">{t("技能不能自行授予工具权限，脚本不会直接在宿主机执行。")}</p>
         <DialogFooter>
           <Button
             variant="secondary"
@@ -103,11 +104,11 @@ export function SkillUploadDialog({ open, onClose, onUploaded }: { open: boolean
               onClose();
             }}
           >
-            取消
+            {t("取消")}
           </Button>
           <Button disabled={busy || !file || !!problem} onClick={() => void submit()}>
-            {busy && <Spinner label="导入中" className="size-3.5" />}
-            导入技能
+            {busy && <Spinner label={t("导入中")} className="size-3.5" />}
+            {t("导入技能")}
           </Button>
         </DialogFooter>
       </DialogContent>

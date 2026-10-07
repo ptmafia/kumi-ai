@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 /** 从 Agent 回复里识别出的可渲染产物 */
 export type DetectedArtifact = { title: string; content: string };
 
@@ -20,7 +21,7 @@ export function detectArtifact(markdown: string): DetectedArtifact | null {
     const content = m[1].trim();
     if (!LOOKS_LIKE_DOCUMENT.test(content)) continue;
     const title = content.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1]?.trim();
-    return { title: title || "未命名页面", content };
+    return { title: title || t("未命名页面"), content };
   }
   return null;
 }

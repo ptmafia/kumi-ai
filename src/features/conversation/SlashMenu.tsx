@@ -1,17 +1,18 @@
 import { BookOpen, FileText } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { SlashCommand } from "./slash";
+import { t } from "@/lib/i18n";
 
 const KIND = {
-  template: { label: "模板", Icon: FileText },
-  skill: { label: "技能", Icon: BookOpen },
+  template: { label: t("模板"), Icon: FileText },
+  skill: { label: t("kind::技能"), Icon: BookOpen },
 } as const;
 
 /** 输入框上方的斜杠命令菜单：列出匹配的模板与技能，↑↓ 选择、Enter / 点击填入（spec §4 Phase 3）。 */
 export function SlashMenu({ commands, activeIndex, onPick }: { commands: SlashCommand[]; activeIndex: number; onPick: (c: SlashCommand) => void }) {
   if (!commands.length) return null;
   return (
-    <ul role="listbox" aria-label="斜杠命令" className="mb-2 max-h-64 overflow-y-auto rounded-lg border border-border-soft bg-surface p-1 shadow-pop">
+    <ul role="listbox" aria-label={t("斜杠命令")} className="mb-2 max-h-64 overflow-y-auto rounded-lg border border-border-soft bg-surface p-1 shadow-pop">
       {commands.map((c, i) => {
         const k = KIND[c.kind];
         const active = i === activeIndex;

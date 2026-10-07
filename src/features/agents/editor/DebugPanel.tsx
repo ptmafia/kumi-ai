@@ -5,6 +5,7 @@ import type { AgentConfig, Bootstrap, Resource, Session } from "../../../../shar
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { go } from "@/app/useRoute";
+import { t } from "@/lib/i18n";
 import { Composer } from "@/features/conversation/Composer";
 import { composerMode } from "@/features/conversation/composerMode";
 import { setOutbox, takeOutbox } from "@/features/conversation/outbox";
@@ -92,7 +93,7 @@ export function DebugPanel({
       setSessionId(s.id);
       void refresh().catch(() => {});
     } catch (e) {
-      toast.error(`开始调试失败：${(e as Error).message}`);
+      toast.error(t("开始调试失败：{message}", { message: (e as Error).message }));
     } finally {
       setStarting(false);
     }
@@ -168,8 +169,8 @@ export function DebugPanel({
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-y-auto px-5">
         <EmptyState
           compact
-          title="试运行这个 Agent"
-          description="调试使用已保存的配置。第一次发送时会新建一个调试会话，它会出现在会话列表里，带「调试」标记。"
+          title={t("试运行这个 Agent")}
+          description={t("调试使用已保存的配置。第一次发送时会新建一个调试会话，它会出现在会话列表里，带「调试」标记。")}
         />
         {starters.length > 0 && (
           <div className="flex max-w-md flex-wrap justify-center gap-2">
@@ -186,9 +187,9 @@ export function DebugPanel({
           value={draft}
           onChange={setDraft}
           mode={composerMode({ draft, running: false, sending: starting || saving, archived: false, canEdit: !removed })}
-          placeholder="发送测试消息…"
+          placeholder={t("发送测试消息…")}
           readonlyText={REMOVED_DEBUG_TEXT}
-          sendLabel={needsSave ? "保存并发送" : undefined}
+          sendLabel={needsSave ? t("保存并发送") : undefined}
           onSend={() => void start(draft.trim())}
           onSteer={() => {}}
           onStop={() => {}}

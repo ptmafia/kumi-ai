@@ -1,5 +1,6 @@
 import type { ArtifactConfig, Resource, Session } from "../../../shared/types";
 import { formatDay } from "@/lib/format";
+import { t } from "@/lib/i18n";
 
 export type Asset = Resource<ArtifactConfig>;
 /** POST / PUT /resources 的请求体上限（server/api.ts 的 json(req, 150000)，按字节数、> 才拒绝，m3-facts §5.1 实测）。 */
@@ -13,8 +14,8 @@ const agentOf = (a: Asset, resources: Resource[]) => resources.find((r) => r.kin
 
 /** 来源 Agent 的显示名：没有来源或来源已删除时写明。 */
 export function assetAgentName(a: Asset, resources: Resource[]): string {
-  if (!a.data?.agentId) return "没有来源 Agent";
-  return agentOf(a, resources)?.name ?? "来源 Agent 已删除";
+  if (!a.data?.agentId) return t("没有来源 Agent");
+  return agentOf(a, resources)?.name ?? t("来源 Agent 已删除");
 }
 
 /**
@@ -32,7 +33,7 @@ export function assetSourceOptions(assets: Asset[], resources: Resource[]): { va
     .map((g) => ({ value: `agent:${g.id}` as const, label: g.name, count: assets.filter((a) => a.data?.agentId === g.id).length }))
     .filter((o) => o.count > 0);
   const orphan = assets.filter((a) => !agentOf(a, resources)).length;
-  return [{ value: "all", label: "全部", count: assets.length }, ...byAgent, ...(orphan ? [{ value: "none" as const, label: "没有来源 Agent", count: orphan }] : [])];
+  return [{ value: "all", label: t("全部"), count: assets.length }, ...byAgent, ...(orphan ? [{ value: "none" as const, label: t("没有来源 Agent"), count: orphan }] : [])];
 }
 
 /**
@@ -80,7 +81,7 @@ export const updateBytesWith = (baseBytes: number, description: string) => baseB
 /** 请求体超过服务端上限时，描述不能在这里改：返回可见的原因（裁定 M3-5）；能改时返回 null。 */
 export function updateBlockedReason(bytes: number): string | null {
   if (bytes <= UPDATE_BODY_LIMIT) return null;
-  return `这份资产约 ${Math.ceil(bytes / 1024)} KB，超过服务端单次更新的上限（约 146 KB），描述暂时不能在这里修改。`;
+  return t("这份资产约 {kb} KB，超过服务端单次更新的上限（约 146 KB），描述暂时不能在这里修改。", { kb: Math.ceil(bytes / 1024) });
 }
 export const assetUpdateBlocked = (a: Asset, description: string, resources: Resource[]): string | null =>
   updateBlockedReason(updateBytesWith(assetUpdateBaseBytes(a, resources), description));
@@ -112,7 +113,7 @@ export function assetKind(a: Pick<Asset, "data">): AssetKind {
   if (TEXT_MIME.test(m)) return "text";
   return "other";
 }
-export const ASSET_KIND_LABEL: Record<AssetKind, string> = { html: "HTML 页面", pdf: "PDF", image: "图片", text: "文本", zip: "项目包", app: "已发布应用", other: "文件" };
+export const ASSET_KIND_LABEL: Record<AssetKind, string> = { html: t("HTML 页面"), pdf: "PDF", image: t("kind::图片"), text: t("文本"), zip: t("项目包"), app: t("已发布应用"), other: t("kind::文件") };
 
 /** 把已发布应用嵌入其他产品的代码 */
 export const embedCodeOf = (url: string) => `<iframe src="${url}" style="width:100%;height:640px;border:0" loading="lazy"></iframe>`;

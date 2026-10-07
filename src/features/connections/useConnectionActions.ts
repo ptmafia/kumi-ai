@@ -5,6 +5,7 @@ import { LONG_TIMEOUT_MS } from "@/lib/apiClient";
 import type { Resource } from "../../../shared/types";
 import { safeExternalUrl } from "@/lib/url";
 import { endBusy, startBusy, type BusyMap } from "./model";
+import { t } from "@/lib/i18n";
 
 const without = <T>(m: Record<string, T>, id: string) => {
   if (!(id in m)) return m;
@@ -42,19 +43,20 @@ export function useConnectionActions(refresh: () => Promise<void>) {
       setLastError((m) => without(m, r.id));
       setAuthStarted((m) => without(m, r.id));
       await refresh().catch(() => {});
-      const found = `已发现 ${updated.data?.tools?.length ?? 0} 个工具`;
+      const count = updated.data?.tools?.length ?? 0;
+      const found = count === 1 ? t("已发现 1 个工具") : t("已发现 {n} 个工具", { n: count });
       if (!showTools || showTools()) toast.success(found);
       else
-        toast.success(`连接测试完成：${found}`, {
-          description: "抽屉里还有没保存的内容，所以没有直接切过去。保存或关掉抽屉后点「查看工具」。",
+        toast.success(t("连接测试完成：{result}", { result: found }), {
+          description: t("抽屉里还有没保存的内容，所以没有直接切过去。保存或关掉抽屉后点「查看工具」。"),
           duration: DEFERRED_TOAST_MS,
           action: {
-            label: "查看工具",
+            label: t("查看工具"),
             onClick: (e) => {
               if (showTools()) return;
               // 抽屉里仍有没保存的内容：提示留着，不替换抽屉
               e.preventDefault();
-              toast("先保存或放弃抽屉里的更改，再查看工具");
+              toast(t("先保存或放弃抽屉里的更改，再查看工具"));
             },
           },
         });
@@ -62,7 +64,7 @@ export function useConnectionActions(refresh: () => Promise<void>) {
     } catch (e) {
       const message = (e as Error).message;
       setLastError((m) => ({ ...m, [r.id]: message }));
-      toast.error(`连接测试失败：${message}`);
+      toast.error(t("连接测试失败：{error}", { error: message }));
       await refresh().catch(() => {});
       return { error: message };
     } finally {
@@ -76,17 +78,17 @@ export function useConnectionActions(refresh: () => Promise<void>) {
       const result = await post<{ authorized: boolean; authorizationUrl: string | null }>(`/mcp/${r.id}/authorize`, {}, { timeoutMs: LONG_TIMEOUT_MS });
       if (result.authorized) {
         setAuthStarted((m) => without(m, r.id));
-        toast.success("该连接已经完成授权");
+        toast.success(t("该连接已经完成授权"));
         return;
       }
       const url = safeExternalUrl(result.authorizationUrl);
       if (!url) {
-        toast.error("授权服务器返回的跳转地址无效");
+        toast.error(t("授权服务器返回的跳转地址无效"));
         return;
       }
       window.open(url, "_blank", "noopener,noreferrer");
       setAuthStarted((m) => ({ ...m, [r.id]: url }));
-      toast("已打开授权页面，完成后回到这里点「连接测试」");
+      toast(t("已打开授权页面，完成后回到这里点「连接测试」"));
     } catch (e) {
       toast.error((e as Error).message);
     } finally {

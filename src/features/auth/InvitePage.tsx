@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { inviteStep, type InviteInfo } from "./invite";
+import { t } from "@/lib/i18n";
+import { LocaleSwitcher } from "./LocaleSwitcher";
 
 type Load = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; info: InviteInfo; me: { email: string } | null };
 
@@ -49,7 +51,8 @@ export function InvitePage({ token, onDone }: { token: string; onDone: (workspac
   };
 
   return (
-    <main className="flex min-h-dvh items-center justify-center bg-canvas p-6">
+    <main className="relative flex min-h-dvh items-center justify-center bg-canvas p-6">
+      <LocaleSwitcher className="absolute top-4 right-4" />
       <div className="flex w-[380px] flex-col">
         <div className="mb-5 flex items-center justify-center gap-2">
           <BrandMark className="size-7 text-ui" />
@@ -57,15 +60,15 @@ export function InvitePage({ token, onDone }: { token: string; onDone: (workspac
         </div>
         {load.status === "loading" && (
           <div className="flex justify-center py-10">
-            <Spinner label="正在读取邀请" className="size-5" />
+            <Spinner label={t("正在读取邀请")} className="size-5" />
           </div>
         )}
         {load.status === "error" && (
           <div className="flex flex-col items-center gap-3 text-center">
-            <h1 className="m-0 font-serif text-title-sm font-semibold text-ink">邀请链接不可用</h1>
+            <h1 className="m-0 font-serif text-title-sm font-semibold text-ink">{t("邀请链接不可用")}</h1>
             <p className="m-0 text-ui text-ink-3">{load.message}</p>
             <Button variant="secondary" onClick={() => (window.location.hash = "#/")}>
-              前往 Pi Studio
+              {t("前往 Pi Studio")}
             </Button>
           </div>
         )}
@@ -75,9 +78,11 @@ export function InvitePage({ token, onDone }: { token: string; onDone: (workspac
             const step = inviteStep(info, me);
             return (
               <>
-                <h1 className="m-0 text-center font-serif text-title font-semibold text-ink">加入「{info.workspaceName}」</h1>
+                <h1 className="m-0 text-center font-serif text-title font-semibold text-ink">{t("加入「{name}」", { name: info.workspaceName })}</h1>
                 <p className="mt-1 mb-5 text-center text-ui text-ink-3">
-                  {info.inviterName ? `${info.inviterName} 邀请` : "邀请"} {info.email} 以{ROLE_LABEL[info.role]}身份加入。
+                  {info.inviterName
+                    ? t("{inviter} 邀请 {email} 以{role}身份加入。", { inviter: info.inviterName, email: info.email, role: ROLE_LABEL[info.role].toLowerCase() })
+                    : t("邀请 {email} 以{role}身份加入。", { email: info.email, role: ROLE_LABEL[info.role].toLowerCase() })}
                 </p>
                 <form
                   className="flex flex-col gap-3"
@@ -85,7 +90,7 @@ export function InvitePage({ token, onDone }: { token: string; onDone: (workspac
                     e.preventDefault();
                     if (step === "create")
                       void run(async () => {
-                        if (!name.trim()) throw new Error("请填写怎么称呼你");
+                        if (!name.trim()) throw new Error(t("请填写怎么称呼你"));
                         await accept({ name: name.trim(), password });
                       });
                     else if (step === "login")
@@ -103,23 +108,23 @@ export function InvitePage({ token, onDone }: { token: string; onDone: (workspac
                 >
                   {step === "create" && (
                     <>
-                      <Field label="怎么称呼你">
-                        <Input autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} required maxLength={60} placeholder="你的名字" />
+                      <Field label={t("怎么称呼你")}>
+                        <Input autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} required maxLength={60} placeholder={t("你的名字")} />
                       </Field>
-                      <Field label="邮箱">
+                      <Field label={t("邮箱")}>
                         <Input type="email" value={info.email} readOnly />
                       </Field>
-                      <Field label="设置密码" help="至少 10 个字符。">
+                      <Field label={t("设置密码")} help={t("至少 10 个字符。")}>
                         <Input type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={10} maxLength={128} />
                       </Field>
                     </>
                   )}
                   {step === "login" && (
                     <>
-                      <Field label="邮箱">
+                      <Field label={t("邮箱")}>
                         <Input type="email" autoComplete="username" value={info.email} readOnly />
                       </Field>
-                      <Field label="密码">
+                      <Field label={t("密码")}>
                         <Input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required maxLength={128} />
                       </Field>
                     </>
@@ -127,7 +132,7 @@ export function InvitePage({ token, onDone }: { token: string; onDone: (workspac
                   {step === "switch" && (
                     <Alert>
                       <AlertDescription>
-                        当前登录的是 {me?.email}，这个邀请发给 {info.email}。请先退出，再用受邀邮箱继续。
+                        {t("当前登录的是 {me}，这个邀请发给 {email}。请先退出，再用受邀邮箱继续。", { me: me?.email, email: info.email })}
                       </AlertDescription>
                     </Alert>
                   )}
@@ -137,8 +142,8 @@ export function InvitePage({ token, onDone }: { token: string; onDone: (workspac
                     </Alert>
                   )}
                   <Button type="submit" size="lg" className="mt-1 w-full" disabled={busy}>
-                    {busy && <Spinner label="处理中" className="size-3.5" />}
-                    {step === "create" ? "创建账户并加入" : step === "login" ? "登录并加入" : step === "accept" ? "加入工作空间" : "退出当前账号"}
+                    {busy && <Spinner label={t("处理中")} className="size-3.5" />}
+                    {step === "create" ? t("创建账户并加入") : step === "login" ? t("登录并加入") : step === "accept" ? t("加入工作空间") : t("退出当前账号")}
                   </Button>
                 </form>
               </>

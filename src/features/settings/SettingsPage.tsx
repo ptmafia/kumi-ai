@@ -4,6 +4,7 @@ import type { SettingsTab } from "@/app/routes";
 import { isOwner, ROLE_LABEL } from "@/app/permissions";
 import { go, replaceRoute } from "@/app/useRoute";
 import { PermissionNote } from "@/components/PermissionNote";
+import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { ApiKeysPage } from "./apiKeys/ApiKeysPage";
 import { AuditPage } from "./audit/AuditPage";
@@ -28,27 +29,27 @@ export function SettingsPage({ tab, data, refresh }: { tab: SettingsTab; data: B
 
   return (
     <div className="flex min-h-0 flex-1">
-      <nav aria-label="设置分区" className="flex w-48 shrink-0 flex-col gap-px border-r border-divider px-3 py-6">
+      <nav aria-label={t("设置分区")} className="flex w-48 shrink-0 flex-col gap-px border-r border-divider px-3 py-6">
         <p className="m-0 truncate px-2.5 pb-1.5 text-micro text-ink-3">{data.workspace.name}</p>
-        {tabs.map((t) => (
+        {tabs.map((item) => (
           <button
-            key={t}
+            key={item}
             type="button"
-            aria-current={t === shown ? "page" : undefined}
-            onClick={() => go({ name: "settings", tab: t })}
+            aria-current={item === shown ? "page" : undefined}
+            onClick={() => go({ name: "settings", tab: item })}
             className={cn(
               "flex h-8 w-full items-center rounded-md px-2.5 text-left text-ui text-ink-2 outline-none transition-colors hover:bg-hover hover:text-ink focus-visible:shadow-focus",
-              t === shown && "bg-selected font-medium text-ink hover:bg-selected",
+              item === shown && "bg-selected font-medium text-ink hover:bg-selected",
             )}
           >
-            {SETTINGS_LABEL[t]}
+            {SETTINGS_LABEL[item]}
           </button>
         ))}
       </nav>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
         {!isOwner(role) && (
           <PermissionNote className="mx-8 mt-6">
-            你是{ROLE_LABEL[role]}：可以查看模型连接和数据与存储；成员、API Key、脚本执行和操作审计只有工作空间所有者可以管理。
+            {t("你是{role}：可以查看模型连接和数据与存储；成员、API Key、脚本执行和操作审计只有工作空间所有者可以管理。", { role: ROLE_LABEL[role] })}
           </PermissionNote>
         )}
         {shown === "models" ? (

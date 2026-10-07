@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { canSubmitMemory, memoryDraftFrom, memoryDrawerState, toMemoryPayload, validateMemory } from "./memory";
+import { t } from "@/lib/i18n";
 
 /**
  * 抽屉底栏：取消 + 保存。禁用原因用可见文字写出来，不止靠 title（修复第 1 轮 F1，违反 M3 全局约束
@@ -35,11 +36,11 @@ export function MemoryDrawerFooter({
     <div className="flex w-full items-center justify-end gap-2">
       {saveDisabledReason && <span className="text-caption text-ink-4">{saveDisabledReason}</span>}
       <Button variant="secondary" disabled={saving} onClick={onCancel}>
-        取消
+        {t("取消")}
       </Button>
       <Button type="submit" form="memory-form" disabled={!canSubmit} title={saveDisabledReason ?? undefined}>
-        {saving && <Spinner label="保存中" className="size-3.5" />}
-        保存
+        {saving && <Spinner label={t("保存中")} className="size-3.5" />}
+        {t("保存")}
       </Button>
     </div>
   );
@@ -82,7 +83,7 @@ export function MemoryDrawer({
   const remote = useRemoteChange({
     resource: memory,
     dirty,
-    noun: "记忆",
+    noun: t("noun::记忆"),
     adopt: (r) => {
       const next = memoryDraftFrom(r, agents);
       setBase(next);
@@ -121,10 +122,10 @@ export function MemoryDrawer({
         if (memory) remote.seen(await put<Resource>(`/resources/${memory.id}`, body));
         else await post("/resources", body);
         await refresh().catch(() => {});
-        toast.success("记忆已保存");
+        toast.success(t("记忆已保存"));
         onClose();
       } catch (e) {
-        toast.error(`保存记忆失败：${(e as Error).message}`);
+        toast.error(t("保存记忆失败：{error}", { error: (e as Error).message }));
       } finally {
         setSaving(false);
       }
@@ -139,7 +140,7 @@ export function MemoryDrawer({
         open={open}
         onClose={guard.requestClose}
         busy={saving}
-        eyebrow="记忆"
+        eyebrow={t("记忆")}
         title={title}
         footer={<MemoryDrawerFooter saving={saving} canSubmit={canSubmit} saveDisabledReason={saveDisabledReason} onCancel={guard.requestClose} />}
       >
@@ -154,29 +155,29 @@ export function MemoryDrawer({
             void save();
           }}
         >
-          <FormRow id="memory-name" label="标题" error={errors.name} counter={`${draft.name.length} / 80`}>
-            {(a) => <Input {...a} value={draft.name} onChange={(e) => set("name", e.target.value)} placeholder="例如：品牌与目标受众" />}
+          <FormRow id="memory-name" label={t("标题")} error={errors.name} counter={`${draft.name.length} / 80`}>
+            {(a) => <Input {...a} value={draft.name} onChange={(e) => set("name", e.target.value)} placeholder={t("例如：品牌与目标受众")} />}
           </FormRow>
-          <FormRow id="memory-content" label="内容" help="记录确定的业务事实，避免保存密码、Token 或其他凭证。" error={errors.content} counter={`${draft.content.length} / 10000`}>
+          <FormRow id="memory-content" label={t("内容")} help={t("记录确定的业务事实，避免保存密码、Token 或其他凭证。")} error={errors.content} counter={`${draft.content.length} / 10000`}>
             {(a) => <Textarea {...a} rows={8} value={draft.content} onChange={(e) => set("content", e.target.value)} />}
           </FormRow>
-          <FormRow id="memory-scope" label="适用范围">
+          <FormRow id="memory-scope" label={t("适用范围")}>
             {(a) => (
               <Pick
                 {...a}
-                label="适用范围"
+                label={t("适用范围")}
                 value={draft.scope}
                 onChange={(v) => set("scope", v as "workspace" | "agent")}
                 options={[
-                  { value: "workspace", label: "工作空间共享" },
-                  { value: "agent", label: "指定 Agent" },
+                  { value: "workspace", label: t("工作空间共享") },
+                  { value: "agent", label: t("指定 Agent") },
                 ]}
               />
             )}
           </FormRow>
           {draft.scope === "agent" && (
-            <FormRow id="memory-agentId" label="选择 Agent" error={errors.agentId}>
-              {(a) => <Pick {...a} label="选择 Agent" value={draft.agentId} onChange={(v) => set("agentId", v)} options={agents.map((g) => ({ value: g.id, label: g.name }))} />}
+            <FormRow id="memory-agentId" label={t("选择 Agent")} error={errors.agentId}>
+              {(a) => <Pick {...a} label={t("选择 Agent")} value={draft.agentId} onChange={(v) => set("agentId", v)} options={agents.map((g) => ({ value: g.id, label: g.name }))} />}
             </FormRow>
           )}
         </form>

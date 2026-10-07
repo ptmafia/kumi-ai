@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 import { COMPOSER_HINT, composerLimitHint, shouldSubmitOnKey, type ComposerMode } from "./composerMode";
 import { matchCommands, selectedCommand, type SlashCommand } from "./slash";
 import { SlashMenu } from "./SlashMenu";
+import { t } from "@/lib/i18n";
 
 type Props = {
   value: string;
@@ -44,7 +45,7 @@ type Props = {
 };
 export type ComposerAttachment = { id: string; name: string; mimeType: string; dataUrl: string; size?: number };
 
-const CHIP_PLACEHOLDER = { skill: "补充要求（可选），回车运行技能", template: "填写模板参数（可选），回车发送" } as const;
+const CHIP_PLACEHOLDER = { skill: t("补充要求（可选），回车运行技能"), template: t("填写模板参数（可选），回车发送") } as const;
 
 export function Composer(p: Props) {
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -74,10 +75,10 @@ export function Composer(p: Props) {
   if (p.mode === "archived")
     return (
       <div className="flex items-center gap-2 rounded-xl border border-dashed border-border-strong bg-surface-2 px-4 py-3 text-ui text-ink-3">
-        此会话已归档。
+        {t("此会话已归档。")}
         {p.onUnarchive && (
           <Button variant="link" size="sm" onClick={p.onUnarchive}>
-            取消归档后继续
+            {t("取消归档后继续")}
           </Button>
         )}
       </div>
@@ -100,10 +101,10 @@ export function Composer(p: Props) {
     >
       {p.editing && (
         <div className="mb-2 flex items-center gap-2 rounded-md bg-surface-2 px-3 py-1.5 text-caption text-ink-2">
-          <span className="shrink-0 text-ink-3">编辑重发</span>
-          <span className="min-w-0 flex-1 truncate">原消息：{p.editing.text}</span>
+          <span className="shrink-0 text-ink-3">{t("编辑重发")}</span>
+          <span className="min-w-0 flex-1 truncate">{t("原消息：{text}", { text: p.editing.text })}</span>
           <Button variant="ghost" size="sm" onClick={p.editing.onCancel}>
-            取消
+            {t("取消")}
           </Button>
         </div>
       )}
@@ -119,7 +120,7 @@ export function Composer(p: Props) {
             <span className="font-mono">/{chosen.command.name}</span>
             <button
               type="button"
-              aria-label={`移除${chosen.command.kind === "skill" ? "技能" : "模板"} ${chosen.command.name}`}
+              aria-label={chosen.command.kind === "skill" ? t("移除技能 {name}", { name: chosen.command.name }) : t("移除模板 {name}", { name: chosen.command.name })}
               className="flex size-4 items-center justify-center rounded-xs hover:bg-hover"
               onClick={clearChosen}
             >
@@ -133,7 +134,7 @@ export function Composer(p: Props) {
         value={text}
         disabled={readonly}
         autoFocus={p.autoFocus}
-        aria-label="发送给 Agent 的消息"
+        aria-label={t("发送给 Agent 的消息")}
         placeholder={readonly ? p.readonlyText : chosen ? CHIP_PLACEHOLDER[chosen.command.kind] : p.placeholder}
         onChange={(e) => setText(e.target.value)}
         onPaste={(e) => {
@@ -171,7 +172,7 @@ export function Composer(p: Props) {
       />
       </div>
       {attachments.length > 0 && (
-        <ul className="mt-2 flex flex-wrap gap-2" aria-label="待发送的附件">
+        <ul className="mt-2 flex flex-wrap gap-2" aria-label={t("待发送的附件")}>
           {attachments.map((a) => (
             <li key={a.id} className="relative">
               {a.mimeType.startsWith("image/") ? (
@@ -188,7 +189,7 @@ export function Composer(p: Props) {
               {p.onRemoveAttachment && (
                 <button
                   type="button"
-                  aria-label={`移除附件 ${a.name}`}
+                  aria-label={t("移除附件 {name}", { name: a.name })}
                   className="absolute -right-1.5 -top-1.5 flex size-5 items-center justify-center rounded-full bg-ink text-surface"
                   onClick={() => p.onRemoveAttachment!(a.id)}
                 >
@@ -203,7 +204,7 @@ export function Composer(p: Props) {
         {p.leading}
         {p.onAttach && (
           <>
-            <Button variant="ghost" size="icon-sm" aria-label="添加附件" title="添加附件：任意文件，图片也可以直接粘贴" disabled={!canAttach} onClick={() => fileInput.current?.click()}>
+            <Button variant="ghost" size="icon-sm" aria-label={t("添加附件")} title={t("添加附件：任意文件，图片也可以直接粘贴")} disabled={!canAttach} onClick={() => fileInput.current?.click()}>
               <Paperclip />
             </Button>
             <input
@@ -236,24 +237,24 @@ function PrimaryAction(p: Props & { tooLong: boolean }) {
           {p.sendLabel}
         </Button>
       ) : (
-        <Button variant="accent" size="icon" aria-label="发送" disabled={!p.value.trim() || p.tooLong} onClick={p.onSend}>
+        <Button variant="accent" size="icon" aria-label={t("发送")} disabled={!p.value.trim() || p.tooLong} onClick={p.onSend}>
           <ArrowUp />
         </Button>
       );
     case "sending":
       return p.sendLabel ? (
         <Button variant="accent" disabled>
-          <Spinner label="发送中" />
+          <Spinner label={t("发送中")} />
           {p.sendLabel}
         </Button>
       ) : (
-        <Button variant="accent" size="icon" aria-label="发送中" disabled>
-          <Spinner label="发送中" />
+        <Button variant="accent" size="icon" aria-label={t("发送中")} disabled>
+          <Spinner label={t("发送中")} />
         </Button>
       );
     case "stop":
       return (
-        <Button size="icon" aria-label="停止运行" title="立即中断当前任务" onClick={p.onStop}>
+        <Button size="icon" aria-label={t("停止运行")} title={t("立即中断当前任务")} onClick={p.onStop}>
           <Square className="size-3 fill-current" />
         </Button>
       );
@@ -262,31 +263,31 @@ function PrimaryAction(p: Props & { tooLong: boolean }) {
         <ButtonGroup>
           <Button variant="accent" disabled={p.tooLong} onClick={() => p.onSteer("steer")}>
             <CornerDownLeft />
-            插话
+            {t("插话")}
           </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="accent" size="icon" aria-label="其他发送方式">
+              <Button variant="accent" size="icon" aria-label={t("其他发送方式")}>
                 <ChevronUp />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent side="top" align="end" className="w-60">
               <DropdownMenuItem disabled={p.tooLong} onSelect={() => p.onSteer("followUp")}>
                 <span className="flex flex-col">
-                  <span className="font-medium">排队</span>
-                  <span className="text-caption text-ink-3">等这次任务收尾后，在同一次运行里继续</span>
+                  <span className="font-medium">{t("排队")}</span>
+                  <span className="text-caption text-ink-3">{t("等这次任务收尾后，在同一次运行里继续")}</span>
                 </span>
               </DropdownMenuItem>
               <DropdownMenuItem disabled={p.tooLong} onSelect={() => p.onSteer("nextRun")}>
                 <span className="flex flex-col">
-                  <span className="font-medium">下一轮再问</span>
-                  <span className="text-caption text-ink-3">等这次运行彻底结束后，作为新一轮开始</span>
+                  <span className="font-medium">{t("下一轮再问")}</span>
+                  <span className="text-caption text-ink-3">{t("等这次运行彻底结束后，作为新一轮开始")}</span>
                 </span>
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem variant="destructive" onSelect={p.onStop}>
                 <Square />
-                停止运行
+                {t("停止运行")}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>

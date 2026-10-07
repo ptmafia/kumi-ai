@@ -11,11 +11,12 @@ import { PageHeader } from "@/components/PageHeader";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AppCard } from "./AppCard";
 import { APP_TAB_LABEL, appsForTab, discoverSections } from "./model";
+import { t } from "@/lib/i18n";
 
 const EMPTY: Record<AppTab, { title: string; description: string }> = {
-  discover: { title: "还没有可以安装的应用", description: "应用商店上架的应用，以及同空间成员分享的应用，都会出现在这里。" },
-  mine: { title: "你还没有做过应用", description: "在对话里让开了沙箱工具的 Agent「做一个应用」，发布后就会出现在这里，并自动固定到菜单。" },
-  installed: { title: "还没有安装应用", description: "在「推荐」里挑一个装上，它会固定到左侧菜单。" },
+  discover: { title: t("还没有可以安装的应用"), description: t("应用商店上架的应用，以及同空间成员分享的应用，都会出现在这里。") },
+  mine: { title: t("你还没有做过应用"), description: t("在对话里让开了沙箱工具的 Agent「做一个应用」，发布后就会出现在这里，并自动固定到菜单。") },
+  installed: { title: t("还没有安装应用"), description: t("在「推荐」里挑一个装上，它会固定到左侧菜单。") },
 };
 
 /** 探索应用 #/apps（spec 2026-10-06 §6）：推荐（空间内分享）/ 我的 / 已安装。 */
@@ -25,7 +26,7 @@ export function ExplorePage({ tab, refresh }: { tab: AppTab; refresh: () => Prom
     try {
       setList(await api<AppSummary[]>("/apps"));
     } catch (e) {
-      toast.error(`应用列表加载失败：${(e as Error).message}`);
+      toast.error(t("应用列表加载失败：{error}", { error: (e as Error).message }));
       setList([]);
     }
   }, []);
@@ -50,12 +51,12 @@ export function ExplorePage({ tab, refresh }: { tab: AppTab; refresh: () => Prom
   const shown = list ? appsForTab(list, tab) : [];
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <PageHeader title="探索应用" description="应用是 Studio 的扩展：由 Agent 做出来，装上后固定在菜单里，以你的身份调用 Agent、数据与资产。">
+      <PageHeader title={t("探索应用")} description={t("应用是 Studio 的扩展：由 Agent 做出来，装上后固定在菜单里，以你的身份调用 Agent、数据与资产。")}>
         <FilterChips
-          aria-label="应用分类"
+          aria-label={t("应用分类")}
           value={tab}
-          onChange={(t) => go({ name: "apps", tab: t })}
-          options={(Object.keys(APP_TAB_LABEL) as AppTab[]).map((t) => ({ value: t, label: APP_TAB_LABEL[t] }))}
+          onChange={(k) => go({ name: "apps", tab: k })}
+          options={(Object.keys(APP_TAB_LABEL) as AppTab[]).map((k) => ({ value: k, label: APP_TAB_LABEL[k] }))}
         />
       </PageHeader>
       {!list ? (
@@ -70,7 +71,7 @@ export function ExplorePage({ tab, refresh }: { tab: AppTab; refresh: () => Prom
         (tab === "discover" ? discoverSections(list) : [{ title: "", apps: shown }]).map((section) => (
           <section key={section.title || tab} className="mx-8 mb-6">
             {section.title && <h2 className="mt-1 mb-2.5 text-ui font-semibold text-ink-2">{section.title}</h2>}
-            <ul aria-label={section.title || "应用"} className="m-0 grid list-none grid-cols-3 gap-3.5 p-0">
+            <ul aria-label={section.title || t("nav::应用")} className="m-0 grid list-none grid-cols-3 gap-3.5 p-0">
               {section.apps.map((a) => (
                 <li key={a.ref}>
                   <AppCard

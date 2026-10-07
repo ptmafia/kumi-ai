@@ -255,7 +255,7 @@ export async function saveSkillFiles(
     if ((e as { status?: number })?.status) throw e;
     fail(400, "SKILL.md 必须使用 UTF-8 编码");
   }
-  if (RESERVED_SKILL_NAMES.has(name!) && !o.allowReserved) fail(400, `「${name!}」是内置技能名，请换一个名称`);
+  if (RESERVED_SKILL_NAMES.has(name!) && !o.allowReserved) fail(400, "「{name}」是内置技能名，请换一个名称", { name: name! });
   const zipped: Record<string, Uint8Array> = {};
   for (const [p, b] of Object.entries(input)) zipped[`${name!}/${p.replaceAll("\\", "/")}`] = b;
   const { meta, files } = unpackSkill(`${name!}.zip`, zipSync(zipped));
@@ -270,7 +270,7 @@ export async function saveSkillFiles(
     }
     return { resource: r, replaced: false };
   }
-  if (!o.replace) fail(409, `已有同名技能「${meta.name}」。要更新它请带上 replace_existing=true，或换一个名称`);
+  if (!o.replace) fail(409, "已有同名技能「{name}」。要更新它请带上 replace_existing=true，或换一个名称", { name: meta.name });
   writeSkillDir(join(dataDir, "skills", ctx.workspaceId, existing.id), files);
   const r = await updateResource(ctx, existing.id, meta.name, skillConfigOf(meta, files));
   return { resource: r, replaced: true };

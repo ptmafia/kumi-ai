@@ -3,6 +3,7 @@ import { AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/EmptyState";
 import { reportError } from "@/lib/errorReporting";
+import { t } from "@/lib/i18n";
 
 type Props = { resetKey: string; children: ReactNode };
 type State = { resetKey: string; error: Error | null };
@@ -33,11 +34,11 @@ export class ErrorBoundary extends Component<Props, State> {
     return (
       <EmptyState
         icon={AlertTriangle}
-        title="页面出错了"
-        description={error.message || "未知错误"}
+        title={t("页面出错了")}
+        description={error.message || t("未知错误")}
         action={
           <Button variant="secondary" onClick={() => this.setState({ error: null })}>
-            重试
+            {t("重试")}
           </Button>
         }
       />

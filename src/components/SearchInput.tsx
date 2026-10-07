@@ -1,11 +1,12 @@
 import { Search, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { t } from "@/lib/i18n";
 
 export function SearchInput({
   value,
   onChange,
-  placeholder = "搜索",
+  placeholder = t("搜索"),
   className,
   autoFocus,
   "aria-label": ariaLabel,
@@ -32,7 +33,7 @@ export function SearchInput({
       {value && (
         <button
           type="button"
-          aria-label="清空搜索"
+          aria-label={t("清空搜索")}
           onClick={() => onChange("")}
           className="absolute top-1/2 right-1.5 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded-sm text-ink-3 hover:bg-hover"
         >

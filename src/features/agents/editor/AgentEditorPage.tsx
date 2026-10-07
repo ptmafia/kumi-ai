@@ -9,9 +9,10 @@ import { Button } from "@/components/ui/button";
 import { canEdit as canEditRole } from "@/app/permissions";
 import { toHash } from "@/app/routes";
 import { go, replaceRoute } from "@/app/useRoute";
+import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { useAgentActions } from "../agentActions";
-import { EMPTY_DEBUG, handoffDraft, peekEditorHandoff, setEditorHandoff, takeEditorHandoff, unsavedBarState, type DebugStatus } from "../debug";
+import { EMPTY_DEBUG, SAVE_AND_RETRY, handoffDraft, peekEditorHandoff, setEditorHandoff, takeEditorHandoff, unsavedBarState, type DebugStatus } from "../debug";
 import { deleteBlockedReason } from "../listModel";
 import { FIELD_LABEL, type DraftKey } from "../model";
 import { activeSection, fieldBaseKey, fieldDomId, sectionDomId, sectionLabel, type SectionId } from "../sections";
@@ -34,7 +35,7 @@ type Created = { saved: Resource<AgentConfig>; send: string | null };
 
 /** 新建保存成功、但用户已经离开了这一页：只提示，给一个回去的入口（终审 I1） */
 const announceCreated = (saved: Resource<AgentConfig>) =>
-  toast.success("Agent 已保存", { action: { label: "打开", onClick: () => go({ name: "agent", agentId: saved.id }) } });
+  toast.success(t("Agent 已保存"), { action: { label: t("打开"), onClick: () => go({ name: "agent", agentId: saved.id }) } });
 
 const motion = (): ScrollBehavior => (window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
 
@@ -46,7 +47,7 @@ const motion = (): ScrollBehavior => (window.matchMedia("(prefers-reduced-motion
 function focusField(field: string) {
   const el = document.getElementById(fieldDomId(field));
   if (!el) {
-    toast.error(`请先修正标出的字段：${FIELD_LABEL[fieldBaseKey(field) as DraftKey] ?? field}`);
+    toast.error(t("请先修正标出的字段：{field}", { field: FIELD_LABEL[fieldBaseKey(field) as DraftKey] ?? field }));
     return;
   }
   el.scrollIntoView({ block: "center", behavior: motion() });
@@ -129,11 +130,11 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
     if (landing(false) === "announce") return void announceCreated(c.saved);
     // 调试栏里的"保存并发送"：编辑器会以新 id 重新挂载，这条输入交给新实例接着发（裁定 M2-12）
     setEditorHandoff(c.saved.id, { saved: c.saved, send: c.send ?? undefined, debugDraft: debugHandle.current?.draft(), formDraft: form.current() });
-    toast.success("Agent 已保存");
+    toast.success(t("Agent 已保存"));
     // replaceRoute 经 hash 守卫的 bypass 放行，不走离开拦截（useRoute.ts）
     replaceRoute({ name: "agent", agentId: c.saved.id });
   };
-  const title = form.draft.name.trim() || (isNew ? "新建 Agent" : "未命名 Agent");
+  const title = form.draft.name.trim() || (isNew ? t("新建 Agent") : t("未命名 Agent"));
   const leaveGuard = useLeaveConfirm({
     title,
     blocking,
@@ -163,7 +164,7 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
   // 「保存并重试」（裁定 M2-11）：保存成功后新开一个调试会话，重发上一条调试输入
   const onBarSave = async () => {
     const saved = await saveAgent();
-    if (saved && bar.primary === "保存并重试") await debugHandle.current?.retry(saved);
+    if (saved && bar.primary === SAVE_AND_RETRY) await debugHandle.current?.retry(saved);
   };
 
   const props: SectionProps = { form, readOnly: !canEdit, data, agentId };
@@ -210,11 +211,11 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
       <div className="flex min-h-0 flex-1 items-center justify-center">
         <EmptyState
           icon={Bot}
-          title="查看者无法新建 Agent"
-          description="需要新建请联系工作空间的所有者或编辑者。"
+          title={t("查看者无法新建 Agent")}
+          description={t("需要新建请联系工作空间的所有者或编辑者。")}
           action={
             <Button variant="secondary" onClick={() => go({ name: "agents" })}>
-              返回 Agent 列表
+              {t("返回 Agent 列表")}
             </Button>
           }
         />
@@ -225,9 +226,9 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
       <div className="flex min-h-0 flex-1 items-center justify-center">
         <EmptyState
           icon={Bot}
-          title="Agent 不存在"
-          description="它可能已被移除。"
-          action={<Button onClick={() => go({ name: "agents" })}>返回 Agent 列表</Button>}
+          title={t("Agent 不存在")}
+          description={t("它可能已被移除。")}
+          action={<Button onClick={() => go({ name: "agents" })}>{t("返回 Agent 列表")}</Button>}
         />
       </div>
     );
@@ -242,28 +243,28 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
         canEdit={canEdit}
         savedAt={lastSavedAt.current}
         saving={form.saving}
-        saveDisabledReason={removed ? "这个 Agent 已被删除，无法保存" : form.canSave ? null : "没有需要保存的更改"}
+        saveDisabledReason={removed ? t("这个 Agent 已被删除，无法保存") : form.canSave ? null : t("没有需要保存的更改")}
         onBack={() => go({ name: "agents" })}
         onToggleStatus={() => form.set("status", d.status === "ready" ? "draft" : "ready")}
         onSave={() => void saveAgent()}
         onHistory={original ? () => setHistoryOpen(true) : undefined}
         onCopy={original ? () => void actions.copy(original) : undefined}
-        copyLabel={form.dirty ? "复制已保存的配置" : "复制"}
+        copyLabel={form.dirty ? t("复制已保存的配置") : t("复制")}
         onDelete={original ? () => actions.askDelete(original) : undefined}
         onShare={original?.permission === "manage" ? () => setSharing(true) : undefined}
         deleteBlockedReason={original ? deleteBlockedReason(original.id, data.sessions) : null}
       />
       {!canEdit && (
-        <PermissionNote className="mx-5 mt-3">你是查看者：可以查看全部配置，但不能修改。需要编辑请联系工作空间的所有者或编辑者。</PermissionNote>
+        <PermissionNote className="mx-5 mt-3">{t("你是查看者：可以查看全部配置，但不能修改。需要编辑请联系工作空间的所有者或编辑者。")}</PermissionNote>
       )}
       {removed && (
         <p role="alert" className="mx-5 mt-3 mb-0 flex items-center gap-2 rounded-md border border-warn-border bg-warn-surface px-3 py-2 text-ui text-warn-fg">
           <TriangleAlert aria-hidden className="size-4 shrink-0" />
-          这个 Agent 已在别处被删除。表单里的内容还在，但已经无法保存。
+          {t("这个 Agent 已在别处被删除。表单里的内容还在，但已经无法保存。")}
         </p>
       )}
       <div className="flex min-h-0 flex-1">
-        <section aria-label="Agent 配置" className={cn("relative flex min-w-0 flex-col", canEdit ? "w-[52%] shrink-0" : "flex-1")}>
+        <section aria-label={t("Agent 配置")} className={cn("relative flex min-w-0 flex-col", canEdit ? "w-[52%] shrink-0" : "flex-1")}>
           <SectionNav items={sections.map((s) => ({ id: s.id, label: sectionLabel(s.id), count: s.count }))} active={active} onJump={jump} />
           <div ref={scrollRef} onScroll={onScroll} className="relative min-h-0 flex-1 overflow-y-auto px-6 pb-24">
             <div className="mx-auto w-full max-w-[680px]">
@@ -273,11 +274,11 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
             </div>
           </div>
           {bar.visible && (
-            <UnsavedBar note={bar.note} primaryLabel={bar.primary} saving={form.saving} onDiscard={() => setDiscarding(true)} onSave={() => void onBarSave()} />
+            <UnsavedBar note={bar.note} primaryLabel={t(bar.primary)} saving={form.saving} onDiscard={() => setDiscarding(true)} onSave={() => void onBarSave()} />
           )}
         </section>
         {canEdit && (
-          <aside aria-label="调试对话" className="flex min-w-0 flex-1 flex-col border-l border-border-soft bg-surface-2">
+          <aside aria-label={t("调试对话")} className="flex min-w-0 flex-1 flex-col border-l border-border-soft bg-surface-2">
             <DebugPanel
               data={data}
               handoff={handoffSend}
@@ -313,7 +314,7 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
           }}
           onLoad={(draft, version) => {
             form.replaceDraft(draft);
-            toast.info(`已载入 v${version}，检查后点「保存」才会生效`);
+            toast.info(t("已载入 v{version}，检查后点「保存」才会生效", { version }));
           }}
         />
       )}
@@ -321,9 +322,9 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
       <ConfirmDialog
         open={discarding}
         onClose={() => setDiscarding(false)}
-        title="放弃未保存的更改？"
-        description="表单会恢复成上次保存的内容。"
-        confirmLabel="放弃更改"
+        title={t("放弃未保存的更改？")}
+        description={t("表单会恢复成上次保存的内容。")}
+        confirmLabel={t("放弃更改")}
         onConfirm={async () => form.discard()}
       />
       {sharing && original && <ShareDialog assetId={original.id} name={original.name} onClose={() => setSharing(false)} onSaved={() => void refresh().catch(() => {})} />}

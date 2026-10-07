@@ -3,6 +3,7 @@ import { Loader2, WifiOff } from "lucide-react";
 import { createAutoRetry } from "@/lib/backoff";
 import { Button } from "@/components/ui/button";
 import { BrandMark } from "./Brand";
+import { t } from "@/lib/i18n";
 
 /** 启动中（spec §13）：品牌标记 +"正在打开 Pi Studio…"。转圈图标只做装饰，读屏只念一遍可见文字。 */
 export function BootScreen() {
@@ -11,16 +12,16 @@ export function BootScreen() {
       <BrandMark className="size-9 text-heading" />
       <div role="status" className="flex items-center gap-2 text-ui">
         <Loader2 aria-hidden className="size-4 animate-spin" />
-        正在打开 Pi Studio…
+        {t("正在打开 Pi Studio…")}
       </div>
     </div>
   );
 }
 
 export const OFFLINE_TEXT = {
-  title: "无法连接 Studio 服务",
-  hint: "请检查网络，正在自动重试…",
-  retry: "立即重试",
+  title: t("无法连接 Studio 服务"),
+  hint: t("请检查网络，正在自动重试…"),
+  retry: t("立即重试"),
 } as const;
 
 /**

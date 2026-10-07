@@ -1,10 +1,11 @@
 import * as React from "react";
 import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { t } from "@/lib/i18n";
 
 export function Spinner({
   className,
-  label = "加载中",
+  label = t("加载中"),
   ...props
 }: React.ComponentProps<"svg"> & { label?: string }) {
   return (

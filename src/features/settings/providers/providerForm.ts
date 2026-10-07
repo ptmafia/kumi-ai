@@ -1,12 +1,13 @@
 import type { CatalogProvider, OpenRouterModel, Resource } from "../../../../shared/types";
 import type { Pill } from "@/components/ResourceRow";
+import { t } from "@/lib/i18n";
 
 /** 模型连接（spec §12.2、基线 §6）：列表标签与抽屉表单。数字字段在表单里存文本，保存时才转成数字，清空不会变成 0。 */
 export type Protocol = "openai" | "anthropic" | "openrouter" | "builtin";
-export const PROTOCOL_LABEL: Record<Protocol, string> = { openai: "OpenAI 兼容", anthropic: "Anthropic", openrouter: "OpenRouter", builtin: "内置目录" };
+export const PROTOCOL_LABEL: Record<Protocol, string> = { openai: t("OpenAI 兼容"), anthropic: "Anthropic", openrouter: "OpenRouter", builtin: t("内置目录") };
 export const PROTOCOL_OPTIONS: { value: Protocol; label: string }[] = [
-  { value: "builtin", label: "内置目录（pi-ai 自带 39 家 provider）" },
-  { value: "openai", label: "OpenAI / OpenAI 兼容接口" },
+  { value: "builtin", label: t("内置目录（pi-ai 自带 39 家 provider）") },
+  { value: "openai", label: t("OpenAI / OpenAI 兼容接口") },
   { value: "anthropic", label: "Anthropic Messages" },
   { value: "openrouter", label: "OpenRouter" },
 ];
@@ -111,9 +112,9 @@ export function withModel(d: ProviderDraft, model: string, catalogue: OpenRouter
 const INT = /^\d+$/;
 const DECIMAL = /^\d+(\.\d+)?$/;
 function num(text: string, { min, max, integer }: { min: number; max: number; integer: boolean }): number | null {
-  const t = text.trim();
-  if (!(integer ? INT : DECIMAL).test(t)) return null;
-  const n = Number(t);
+  const v = text.trim();
+  if (!(integer ? INT : DECIMAL).test(v)) return null;
+  const n = Number(v);
   return n >= min && n <= max ? n : null;
 }
 const RANGE = {
@@ -123,24 +124,24 @@ const RANGE = {
   maxRetries: { min: 0, max: 5, integer: true },
 } as const;
 const RANGE_TEXT: Record<keyof typeof RANGE, string> = {
-  contextWindow: "请输入 4096 到 2000000 之间的整数",
-  inputCost: "请输入 0 到 10000 之间的数字",
-  outputCost: "请输入 0 到 10000 之间的数字",
-  maxRetries: "请输入 0 到 5 之间的整数",
+  contextWindow: t("请输入 4096 到 2000000 之间的整数"),
+  inputCost: t("请输入 0 到 10000 之间的数字"),
+  outputCost: t("请输入 0 到 10000 之间的数字"),
+  maxRetries: t("请输入 0 到 5 之间的整数"),
 };
 
 /** 与服务端 providerSchema 一致的校验；没有已存密钥时 API Key 必填（基线 §6）。 */
 export function validateProvider(d: ProviderDraft, { hasSecret }: { hasSecret: boolean }): ProviderErrors {
   const e: ProviderErrors = {};
-  if (!d.name.trim()) e.name = "请输入连接名称";
-  else if (d.name.trim().length > 80) e.name = "名称最多 80 个字";
+  if (!d.name.trim()) e.name = t("请输入连接名称");
+  else if (d.name.trim().length > 80) e.name = t("名称最多 80 个字");
   if (d.protocol === "builtin") {
-    if (!d.builtinProvider.trim()) e.builtinProvider = "请选择内置目录里的 provider";
-  } else if (!d.baseUrl.trim()) e.baseUrl = "请输入 Base URL";
-  else if (!/^https?:\/\//i.test(d.baseUrl.trim())) e.baseUrl = "Base URL 要以 http:// 或 https:// 开头";
-  if (!d.model.trim()) e.model = d.protocol === "builtin" ? "请选择模型" : "请输入模型 ID";
-  else if (d.model.trim().length > 200) e.model = "模型 ID 最多 200 个字符";
-  if (!hasSecret && !d.secret.trim()) e.secret = "请填写 API Key；无密钥的本地兼容服务可以填 local";
+    if (!d.builtinProvider.trim()) e.builtinProvider = t("请选择内置目录里的 provider");
+  } else if (!d.baseUrl.trim()) e.baseUrl = t("请输入 Base URL");
+  else if (!/^https?:\/\//i.test(d.baseUrl.trim())) e.baseUrl = t("Base URL 要以 http:// 或 https:// 开头");
+  if (!d.model.trim()) e.model = d.protocol === "builtin" ? t("请选择模型") : t("请输入模型 ID");
+  else if (d.model.trim().length > 200) e.model = t("模型 ID 最多 200 个字符");
+  if (!hasSecret && !d.secret.trim()) e.secret = t("请填写 API Key；无密钥的本地兼容服务可以填 local");
   for (const k of Object.keys(RANGE) as (keyof typeof RANGE)[]) if (num(d[k], RANGE[k]) === null) e[k] = RANGE_TEXT[k];
   return e;
 }
@@ -168,19 +169,19 @@ export function toProviderPayload(d: ProviderDraft) {
 }
 
 /** "128k 上下文"（spec §12.2 新增）。 */
-export const contextLabel = (n: number) => `${Math.round(n / 1000)}k 上下文`;
+export const contextLabel = (n: number) => t("{n}k 上下文", { n: Math.round(n / 1000) });
 
 export function providerPills(r: Resource): Pill[] {
   const d = r.data ?? {};
   return [
-    { tone: "neutral", icon: null, label: protocolOf(d.protocol) === "builtin" ? `内置目录 · ${d.builtinProvider ?? ""}` : PROTOCOL_LABEL[protocolOf(d.protocol)] },
-    r.hasSecret ? { tone: "ok", icon: "shield", label: "密钥已加密保存" } : { tone: "warn", icon: "alert", label: "尚未设置密钥" },
-    ...(d.supportsReasoning ? [{ tone: "neutral" as const, icon: null, label: "推理" }] : []),
-    ...(d.supportsImages ? [{ tone: "neutral" as const, icon: null, label: "图片" }] : []),
+    { tone: "neutral", icon: null, label: protocolOf(d.protocol) === "builtin" ? t("内置目录 · {provider}", { provider: d.builtinProvider ?? "" }) : PROTOCOL_LABEL[protocolOf(d.protocol)] },
+    r.hasSecret ? { tone: "ok", icon: "shield", label: t("密钥已加密保存") } : { tone: "warn", icon: "alert", label: t("尚未设置密钥") },
+    ...(d.supportsReasoning ? [{ tone: "neutral" as const, icon: null, label: t("推理") }] : []),
+    ...(d.supportsImages ? [{ tone: "neutral" as const, icon: null, label: t("图片") }] : []),
     { tone: "neutral", icon: null, label: contextLabel(d.contextWindow ?? 128000) },
   ];
 }
 
 /** 测试成功："连接成功：" + 回复的前 70 个字（基线 §6）。 */
-export const testSuccessText = (message: string) => `连接成功：${message.slice(0, 70)}`;
-export const testFailureText = (message: string) => `连接测试失败：${message}，请检查 Base URL、API Key 与网络连通性`;
+export const testSuccessText = (message: string) => t("连接成功：{message}", { message: message.slice(0, 70) });
+export const testFailureText = (message: string) => t("连接测试失败：{message}，请检查 Base URL、API Key 与网络连通性", { message });

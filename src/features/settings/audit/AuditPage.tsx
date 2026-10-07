@@ -8,6 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatTime } from "@/lib/format";
+import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { LoadError, SettingsHeader } from "../SettingsHeader";
 import { appendAuditPage, auditActionLabel, auditActor, auditTarget, auditUrl, firstAuditPage, nextCursor, withMoreCleared, withMoreError, type AuditEntry, type AuditLoad, type AuditLookups } from "./audit";
@@ -52,25 +53,25 @@ export function AuditPage({ data }: { data: Bootstrap }) {
 
   return (
     <>
-      <SettingsHeader title="操作审计" description="记录资源增删改、成员变更、API Key 与执行服务配置的每一次操作。" />
+      <SettingsHeader title={t("操作审计")} description={t("记录资源增删改、成员变更、API Key 与执行服务配置的每一次操作。")} />
       {load.status === "loading" && (
-        <div className="mx-8 flex flex-col gap-2" aria-label="正在加载审计日志">
+        <div className="mx-8 flex flex-col gap-2" aria-label={t("正在加载审计日志")}>
           <Skeleton className="h-9" />
           <Skeleton className="h-9" />
           <Skeleton className="h-9" />
         </div>
       )}
-      {load.status === "error" && <LoadError what="审计日志" message={load.message} onRetry={first} />}
-      {load.status === "ready" && load.entries.length === 0 && <EmptyState className="flex-none" icon={ScrollText} title="暂无审计记录" description="有人改动资源、成员、API Key 或执行设置后，这里会出现记录。" />}
+      {load.status === "error" && <LoadError what={t("审计日志")} message={load.message} onRetry={first} />}
+      {load.status === "ready" && load.entries.length === 0 && <EmptyState className="flex-none" icon={ScrollText} title={t("暂无审计记录")} description={t("有人改动资源、成员、API Key 或执行设置后，这里会出现记录。")} />}
       {load.status === "ready" && load.entries.length > 0 && (
         <div className="mx-8 mb-6 overflow-hidden rounded-lg border border-border-soft bg-surface">
-          <Table aria-label="审计日志">
+          <Table aria-label={t("审计日志")}>
             <TableHeader>
               <TableRow>
-                <TableHead>时间</TableHead>
-                <TableHead>操作人</TableHead>
-                <TableHead>操作</TableHead>
-                <TableHead>对象</TableHead>
+                <TableHead>{t("时间")}</TableHead>
+                <TableHead>{t("操作人")}</TableHead>
+                <TableHead>{t("操作")}</TableHead>
+                <TableHead>{t("对象")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -89,23 +90,23 @@ export function AuditPage({ data }: { data: Bootstrap }) {
             </TableBody>
           </Table>
           <div className="flex items-center gap-3 border-t border-divider px-3 py-2">
-            <span className="text-caption text-ink-3">显示最近 {load.entries.length} 条</span>
+            <span className="text-caption text-ink-3">{load.entries.length === 1 ? t("显示最近 1 条") : t("显示最近 {n} 条", { n: load.entries.length })}</span>
             <span className="ml-auto" />
             {load.moreError ? (
               <>
-                <span className="text-caption text-err-fg">加载更多失败：{load.moreError}</span>
+                <span className="text-caption text-err-fg">{t("加载更多失败：{message}", { message: load.moreError })}</span>
                 <Button size="sm" variant="secondary" disabled={more} onClick={() => void loadMore(load.entries)}>
-                  {more && <Spinner label="加载中" className="size-3.5" />}
-                  重试
+                  {more && <Spinner label={t("加载中")} className="size-3.5" />}
+                  {t("重试")}
                 </Button>
               </>
             ) : load.hasMore ? (
               <Button size="sm" variant="secondary" disabled={more} onClick={() => void loadMore(load.entries)}>
-                {more && <Spinner label="加载中" className="size-3.5" />}
-                加载更多
+                {more && <Spinner label={t("加载中")} className="size-3.5" />}
+                {t("加载更多")}
               </Button>
             ) : (
-              <span className="text-caption text-ink-3">已经是全部记录</span>
+              <span className="text-caption text-ink-3">{t("已经是全部记录")}</span>
             )}
           </div>
         </div>

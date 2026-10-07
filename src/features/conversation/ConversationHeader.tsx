@@ -10,6 +10,7 @@ import { agentCapabilities, agentModelLabel, isDemoAgent } from "@/app/agentInfo
 import { go } from "@/app/useRoute";
 import { formatTokens } from "@/lib/format";
 import { sessionStats } from "./stats";
+import { t } from "@/lib/i18n";
 
 /** 会话页头（spec §7.1）：标题点击就地改名、Agent 胶囊（小卡片）、演示与归档标签、累计统计、⋯ 菜单。 */
 export function ConversationHeader({
@@ -50,7 +51,7 @@ export function ConversationHeader({
           autoFocus
           value={value}
           maxLength={120}
-          aria-label="会话名称"
+          aria-label={t("会话名称")}
           className="h-7 max-w-md"
           onChange={(e) => setValue(e.target.value)}
           onBlur={() => void finish(true)}
@@ -69,7 +70,7 @@ export function ConversationHeader({
         <button
           type="button"
           disabled={!canEdit}
-          title={canEdit ? "点击改名" : undefined}
+          title={canEdit ? t("点击改名") : undefined}
           onClick={() => {
             settled.current = false;
             setValue(title);
@@ -83,16 +84,16 @@ export function ConversationHeader({
       {agent && <AgentChip agent={agent} data={data} canEdit={canEdit} />}
       {agent && isDemoAgent(agent) && (
         <StatusPill tone="neutral" icon={FlaskConical}>
-          演示
+          {t("演示")}
         </StatusPill>
       )}
       {!!session.archived && (
         <StatusPill tone="neutral" icon={Archive}>
-          已归档
+          {t("已归档")}
         </StatusPill>
       )}
       <span className="ml-auto shrink-0 font-mono text-caption text-ink-3">
-        {stats.turns} 轮 · {stats.toolCalls} 次工具{stats.tokens !== null ? ` · ${formatTokens(stats.tokens)} tokens` : ""}
+        {t("{turns} 轮 · {tools} 次工具", { turns: stats.turns, tools: stats.toolCalls })}{stats.tokens !== null ? ` · ${formatTokens(stats.tokens)} tokens` : ""}
         {stats.cost !== null && stats.cost > 0 ? ` · $${stats.cost < 0.01 ? stats.cost.toFixed(5) : stats.cost.toFixed(3)}` : ""}
       </span>
       {menu}
@@ -121,12 +122,12 @@ function AgentChip({ agent, data, canEdit }: { agent: Resource<AgentConfig>; dat
         </div>
         {agent.data.description && <p className="m-0 text-ui text-ink-2">{agent.data.description}</p>}
         <p className="m-0 text-caption text-ink-3">
-          {agentModelLabel(agent, data.resources)} · {caps.skills} 个技能 · {caps.tools} 个工具 · {caps.mcps} 个 MCP
+          {agentModelLabel(agent, data.resources)} · {t("{skills} 个技能 · {tools} 个工具 · {mcps} 个 MCP", { skills: caps.skills, tools: caps.tools, mcps: caps.mcps })}
         </p>
         {canEdit && (
           <Button variant="secondary" size="sm" className="self-start" onClick={() => go({ name: "agent", agentId: agent.id })}>
             <Pencil />
-            编辑 Agent
+            {t("编辑 Agent")}
           </Button>
         )}
       </PopoverContent>

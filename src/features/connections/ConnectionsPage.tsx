@@ -7,15 +7,16 @@ import { ConnectionsTab } from "./ConnectionsTab";
 import { MemoryTab } from "./memory/MemoryTab";
 import { SkillsTab } from "./skills/SkillsTab";
 import { TAB_LABEL, tabCounts } from "./model";
+import { t } from "@/lib/i18n";
 
 /** 连接与能力 #/connections/:tab（spec §10.1）：衬线页头、四个带总数的 Tab；切换 Tab 就是切换路由。 */
 export function ConnectionsPage({ tab, data, refresh }: { tab: ConnectionTab; data: Bootstrap; refresh: () => Promise<void> }) {
   const counts = tabCounts(data.resources);
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <PageHeader title="连接与能力" description="Agent 能调用的外部能力。绑定到 Agent 后才会生效。" className="pb-2" />
+      <PageHeader title={t("连接与能力")} description={t("Agent 能调用的外部能力。绑定到 Agent 后才会生效。")} className="pb-2" />
       <Tabs value={tab} onValueChange={(v) => go({ name: "connections", tab: v as ConnectionTab })}>
-        <TabsList aria-label="连接类型" className="px-6">
+        <TabsList aria-label={t("连接类型")} className="px-6">
           {CONNECTION_TABS.map((t) => (
             <TabsTrigger key={t} value={t}>
               {TAB_LABEL[t]}

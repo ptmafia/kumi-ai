@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
 import { formatTime } from "@/lib/format";
+import { t } from "@/lib/i18n";
 import { AgentStatusPill } from "../list/AgentCard";
 import { STATUS_LABEL } from "../model";
 
@@ -43,8 +44,8 @@ export function EditorHeader(p: {
   const current = STATUS_LABEL[p.status];
   const next = STATUS_LABEL[p.status === "ready" ? "draft" : "ready"];
   return (
-    <header aria-label="编辑器页头" className="flex h-14 shrink-0 items-center gap-2.5 border-b border-divider px-5">
-      <Button variant="ghost" size="icon-sm" aria-label="返回 Agent 列表" onClick={p.onBack}>
+    <header aria-label={t("编辑器页头")} className="flex h-14 shrink-0 items-center gap-2.5 border-b border-divider px-5">
+      <Button variant="ghost" size="icon-sm" aria-label={t("返回 Agent 列表")} onClick={p.onBack}>
         <ArrowLeft />
       </Button>
       <AgentAvatar color={p.color} size="sm" />
@@ -53,8 +54,8 @@ export function EditorHeader(p: {
         <button
           type="button"
           onClick={p.onToggleStatus}
-          aria-label={`状态：${current}，点击切换为${next}`}
-          title={`点击切换为${next}，保存后生效`}
+          aria-label={t("状态：{current}，点击切换为{next}", { current, next })}
+          title={t("点击切换为{next}，保存后生效", { next })}
           className="shrink-0 rounded-full outline-none focus-visible:shadow-focus"
         >
           <AgentStatusPill status={p.status} />
@@ -62,33 +63,33 @@ export function EditorHeader(p: {
       ) : (
         <AgentStatusPill status={p.status} />
       )}
-      <span className="shrink-0 text-caption text-ink-3">{p.savedAt ? `上次保存 ${formatTime(p.savedAt)}` : "尚未保存"}</span>
+      <span className="shrink-0 text-caption text-ink-3">{p.savedAt ? t("上次保存 {time}", { time: formatTime(p.savedAt) }) : t("尚未保存")}</span>
       {p.canEdit && p.saveDisabledReason && <span className="shrink-0 text-caption text-ink-4">{p.saveDisabledReason}</span>}
       <span className="ml-auto" />
       {p.onHistory && (
         <Button variant="ghost" size="sm" onClick={p.onHistory}>
           <History />
-          历史版本
+          {t("历史版本")}
         </Button>
       )}
       {p.onShare && (
         <Button variant="ghost" size="sm" onClick={p.onShare}>
           <Share2 />
-          分享
+          {t("分享")}
         </Button>
       )}
       {p.canEdit && (
         <span title={p.saveDisabledReason ?? undefined} className="inline-flex">
           <Button size="sm" onClick={p.onSave} disabled={p.saving || !!p.saveDisabledReason}>
-            {p.saving && <Spinner label="保存中" />}
-            保存
+            {p.saving && <Spinner label={t("保存中")} />}
+            {t("保存")}
           </Button>
         </span>
       )}
       {p.canEdit && (p.onCopy || p.onDelete) && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon-sm" aria-label="Agent 操作">
+            <Button variant="ghost" size="icon-sm" aria-label={t("Agent 操作")}>
               <MoreHorizontal />
             </Button>
           </DropdownMenuTrigger>
@@ -105,7 +106,7 @@ export function EditorHeader(p: {
                 <DropdownMenuItem variant="destructive" disabled={!!p.deleteBlockedReason} onSelect={p.onDelete}>
                   <Trash2 />
                   <span className="flex flex-col">
-                    <span>删除…</span>
+                    <span>{t("删除…")}</span>
                     {p.deleteBlockedReason && <span className="text-caption text-ink-3">{p.deleteBlockedReason}</span>}
                   </span>
                 </DropdownMenuItem>

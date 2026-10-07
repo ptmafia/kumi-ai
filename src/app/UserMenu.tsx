@@ -42,7 +42,7 @@ export function UserMenu({ user, onSignedOut }: { user: Bootstrap["user"]; onSig
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          aria-label={`个人菜单 · ${user.name}`}
+          aria-label={t("个人菜单 · {name}", { name: user.name })}
           className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left outline-none transition-colors hover:bg-selected/60 focus-visible:shadow-focus data-[state=open]:bg-selected"
         >
           <span aria-hidden className="inline-flex size-[22px] shrink-0 items-center justify-center rounded-full bg-selected text-caption font-medium text-ink-2">
@@ -59,7 +59,7 @@ export function UserMenu({ user, onSignedOut }: { user: Bootstrap["user"]; onSig
           <span className="ml-auto min-w-0 truncate text-micro">{user.email}</span>
         </DropdownMenuLabel>
         {/* 平台管理员按用户 ID 配置（PLATFORM_ADMIN_USER_IDS），这里给出自己的 ID */}
-        <p className="m-0 truncate px-2 pb-1.5 font-mono text-micro text-ink-4" title="用户 ID">
+        <p className="m-0 truncate px-2 pb-1.5 font-mono text-micro text-ink-4" title={t("用户 ID")}>
           ID {user.id}
         </p>
         <DropdownMenuSeparator />
@@ -78,7 +78,7 @@ export function UserMenu({ user, onSignedOut }: { user: Bootstrap["user"]; onSig
         <DropdownMenuSeparator />
         <DropdownMenuItem variant="destructive" onSelect={() => requestLeave(() => signOut())}>
           <LogOut />
-          退出登录
+          {t("退出登录")}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

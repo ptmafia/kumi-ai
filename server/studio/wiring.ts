@@ -88,6 +88,7 @@ import {
 } from "./concurrency";
 import { assertAcceptingRuns, isDraining } from "../lifecycle";
 import { inc } from "../metrics";
+import { msg } from "../../shared/i18n/index.ts";
 import { defaultAgent, type AgentConfig, type Resource, type SkillConfig } from "../../shared/types";
 
 /** 等待某次运行真正落定（成功/失败都算）。如果这个 runId 已经不在飞行中（要么
@@ -222,16 +223,16 @@ const base64Bytes = (b64: string) => Math.floor((b64.replace(/=+$/, "").length *
 export function validateRunImages(images: RunImage[] | undefined, providerSupportsImages: boolean): void {
   if (!images?.length) return;
   if (!providerSupportsImages) fail(400, "当前模型连接未声明支持图片输入，请在模型连接里勾选「支持图片输入」");
-  if (images.length > IMAGE_MAX_COUNT) fail(400, `一次最多 ${IMAGE_MAX_COUNT} 张图片`);
+  if (images.length > IMAGE_MAX_COUNT) fail(400, "一次最多 {n} 张图片", { n: IMAGE_MAX_COUNT });
   let total = 0;
   for (const img of images) {
-    if (!IMAGE_MIME_TYPES.has(img.mimeType)) fail(400, `不支持的图片类型：${img.mimeType}（支持 png / jpeg / webp / gif）`);
+    if (!IMAGE_MIME_TYPES.has(img.mimeType)) fail(400, "不支持的图片类型：{type}（支持 png / jpeg / webp / gif）", { type: img.mimeType });
     if (typeof img.data !== "string" || !img.data) fail(400, "图片内容为空");
     const bytes = base64Bytes(img.data);
-    if (bytes > IMAGE_MAX_BYTES) fail(400, `单张图片不能超过 ${IMAGE_MAX_BYTES / 1024 / 1024} MB`);
+    if (bytes > IMAGE_MAX_BYTES) fail(400, "单张图片不能超过 {mb} MB", { mb: IMAGE_MAX_BYTES / 1024 / 1024 });
     total += bytes;
   }
-  if (total > IMAGE_MAX_TOTAL_BYTES) fail(400, `图片合计不能超过 ${IMAGE_MAX_TOTAL_BYTES / 1024 / 1024} MB`);
+  if (total > IMAGE_MAX_TOTAL_BYTES) fail(400, "图片合计不能超过 {mb} MB", { mb: IMAGE_MAX_TOTAL_BYTES / 1024 / 1024 });
 }
 
 export function normalizeRunRequest(input: string | RunRequest): RunRequest {
@@ -376,14 +377,14 @@ export async function steerStudioRun(
     const cid = await enqueueRunCommand(ctx, run.id, cmd);
     const remote = await waitForCommandResult(cid);
     if (!remote) return { ok: true as const, mode, queued: true as const };
-    if (!remote.ok) fail(409, remote.error);
+    if (!remote.ok) fail(409, remote.source ?? remote.error, remote.params);
     return { ok: true as const, mode, entryId: remote.entryId };
   }
   // 三种队列都是 harness 原生能力：steer 在当前轮的下一个可打断点插入；followUp 排到本次
   // 运行收尾之后、同一次运行里继续；nextRun 等本次运行彻底结束后作为新一轮开始。
   const result = await applyRunCommand(ctx, run.id, lane, cmd);
   void recordHandledCommand(ctx, run.id, cmd, result);
-  if (!result.ok) fail(409, result.error);
+  if (!result.ok) fail(409, result.source ?? result.error, result.params);
   return { ok: true as const, mode, entryId: result.entryId };
 }
 
@@ -403,12 +404,12 @@ export async function cancelQueuedStudioRun(
     const cid = await enqueueRunCommand(ctx, run.id, cmd);
     const remote = await waitForCommandResult(cid);
     if (!remote) return { ok: true, kind: "not_found" };
-    if (!remote.ok) fail(409, remote.error);
+    if (!remote.ok) fail(409, remote.source ?? remote.error, remote.params);
     return { ok: true, kind: (remote.kind as "cancelled" | "already_consumed" | "not_found") ?? "not_found" };
   }
   const result = await applyRunCommand(ctx, run.id, lane, cmd);
   void recordHandledCommand(ctx, run.id, cmd, result);
-  if (!result.ok) fail(409, result.error);
+  if (!result.ok) fail(409, result.source ?? result.error, result.params);
   return { ok: true, kind: (result.kind as "cancelled" | "already_consumed" | "not_found") ?? "not_found" };
 }
 
@@ -463,10 +464,10 @@ export async function runWithHarness(
       }
     }
     // 内置技能（app-creator / skill-creator）不进 skillIds：提供条件满足就能直接用斜杠命令运行
-    if (!bound && !(await builtinNamesFor(ctx, cfg)).includes(request.name)) fail(404, `该 Agent 没有绑定技能「${request.name}」`);
+    if (!bound && !(await builtinNamesFor(ctx, cfg)).includes(request.name)) fail(404, "该 Agent 没有绑定技能「{name}」", { name: request.name });
   }
   if (request.kind === "template" && !promptTemplatesFor(cfg).some((t) => t.name === request.name))
-    fail(404, `没有这个模板「${request.name}」`);
+    fail(404, "没有这个模板「{name}」", { name: request.name });
   if (request.kind === "prompt" && (request.images?.length || request.files?.length)) {
     const supports =
       cfg.providerId === "demo" || !!(await resource(ctx, cfg.providerId, "provider")).data.supportsImages;
@@ -492,11 +493,11 @@ export async function runWithHarness(
   // 超限。所以检查通过后立刻写入占位，事务提交后再换成真正的驱动 Promise。
   if (totalRunCount() >= MAX_CONCURRENT_RUNS) {
     inc("runs_rejected_total", { reason: "instance_limit" });
-    throw new ApiError(429, "当前运行数量已达上限，请稍后重试", { retryAfter: 5 });
+    throw new ApiError(429, msg("当前运行数量已达上限，请稍后重试"), { retryAfter: 5 });
   }
   if (workspaceRunCount(ctx.workspaceId) >= MAX_RUNS_PER_WORKSPACE) {
     inc("runs_rejected_total", { reason: "workspace_limit" });
-    throw new ApiError(429, `这个工作空间同时运行的任务已达上限（${MAX_RUNS_PER_WORKSPACE} 个），请等当前任务结束后再试`, { retryAfter: 5 });
+    throw new ApiError(429, msg("这个工作空间同时运行的任务已达上限（{n} 个），请等当前任务结束后再试"), { retryAfter: 5, params: { n: MAX_RUNS_PER_WORKSPACE } });
   }
   const runId = id("run");
   // 附件存盘（预检都过了才落盘；base64 不再随请求对象在内存里流转）。存盘是让出点，但不影响上面的
@@ -505,9 +506,9 @@ export async function runWithHarness(
     const { files, ...rest } = request;
     Object.assign(request, rest, { uploads: await saveUploads(ctx, sessionId, files) });
     delete (request as { files?: RunFile[] }).files;
-    if (totalRunCount() >= MAX_CONCURRENT_RUNS) throw new ApiError(429, "当前运行数量已达上限，请稍后重试", { retryAfter: 5 });
+    if (totalRunCount() >= MAX_CONCURRENT_RUNS) throw new ApiError(429, msg("当前运行数量已达上限，请稍后重试"), { retryAfter: 5 });
     if (workspaceRunCount(ctx.workspaceId) >= MAX_RUNS_PER_WORKSPACE)
-      throw new ApiError(429, `这个工作空间同时运行的任务已达上限（${MAX_RUNS_PER_WORKSPACE} 个），请等当前任务结束后再试`, { retryAfter: 5 });
+      throw new ApiError(429, msg("这个工作空间同时运行的任务已达上限（{n} 个），请等当前任务结束后再试"), { retryAfter: 5, params: { n: MAX_RUNS_PER_WORKSPACE } });
   }
   // 占位是 deferred Promise（与 tools.ts call_agent 的先例一致），不是特殊值：
   // whenRunSettles / drainHarnessRuns 在占位期间拿到它都会正确等待，它在运行落定

@@ -4,15 +4,18 @@
  */
 import type { AgentConfig, Resource } from "../../../shared/types";
 import { createLabeler, type Labeler } from "@/features/conversation/labels";
+import { t } from "@/lib/i18n";
 import {
   COLOR_OPTIONS,
   DRAFT_KEYS,
   FIELD_LABEL,
-  LIST_NOUN,
+  LIST_TEXT,
   STATUS_LABEL,
   danglingRefs,
   draftFromConfig,
+  joinList,
   normalizeAgent,
+  providerCountText,
   sameValue,
   stripDangling,
   type AgentDraft,
@@ -26,17 +29,16 @@ export type FieldChange = { key: DraftKey; label: string; before: string; after:
 export type MissingRef = { key: IdListKey | "providerId"; id: string };
 
 // 名词、颜色、推理档位、状态的写法都取自表单用的那一份（终审 Minor 6）
-const NOUN: Record<MissingRef["key"], string> = { ...LIST_NOUN, providerId: "模型连接" };
 const optionLabel = (options: readonly { value: string; label: string }[], v: string) => options.find((o) => o.value === v)?.label ?? v;
 const BOOLEAN_KEYS = new Set<DraftKey>(["memoryEnabled", "memoryWrite", "artifactEnabled"]);
 const LIST_KEYS = new Set<DraftKey>(["skillIds", "toolIds", "mcpIds", "subAgentIds"]);
 
 function display(key: DraftKey, d: AgentDraft, resources: Resource[], label: Labeler): string {
   const v = d[key];
-  if (BOOLEAN_KEYS.has(key)) return v ? "开启" : "关闭";
+  if (BOOLEAN_KEYS.has(key)) return v ? t("已开启") : t("已关闭");
   if (LIST_KEYS.has(key)) {
     const ids = v as string[];
-    return ids.length ? ids.map((id) => resources.find((r) => r.id === id)?.name ?? `已删除的${NOUN[key as IdListKey]}`).join("、") : "（无）";
+    return ids.length ? joinList(ids.map((id) => resources.find((r) => r.id === id)?.name ?? LIST_TEXT[key as IdListKey].deleted)) : t("（无）");
   }
   switch (key) {
     case "color":
@@ -46,20 +48,20 @@ function display(key: DraftKey, d: AgentDraft, resources: Resource[], label: Lab
     case "reasoningLevel":
       return optionLabel(REASONING_OPTIONS, v as string);
     case "providerId":
-      return v === "demo" ? "演示模型" : (resources.find((r) => r.id === v)?.name ?? "已删除的模型连接");
+      return v === "demo" ? t("演示模型") : (resources.find((r) => r.id === v)?.name ?? t("已删除的模型连接"));
     case "autoApprove":
       // 与审批分区同一套可读名（useToolLabeler 的纯函数部分）
-      return (v as string[]).map((t) => label(t, {}).name).join("、") || "（无）";
+      return joinList((v as string[]).map((name) => label(name, {}).name)) || t("（无）");
     case "starters": {
       const s = (v as string[]).map((x) => x.trim()).filter(Boolean);
-      return s.length ? s.join(" / ") : "（无）";
+      return s.length ? s.join(" / ") : t("（无）");
     }
     case "prompt": {
-      const t = v as string;
-      return t.length > 80 ? `${t.slice(0, 80)}…（共 ${t.length} 字）` : t || "（空）";
+      const text = v as string;
+      return text.length > 80 ? t("{head}…（共 {n} 字）", { head: text.slice(0, 80), n: text.length }) : text || t("（空）");
     }
     default:
-      return String(v).trim() || "（空）";
+      return String(v).trim() || t("（空）");
   }
 }
 
@@ -84,9 +86,9 @@ export function diffAgent(
 }
 
 export function versionSummary(changes: FieldChange[]): string {
-  if (!changes.length) return "与当前配置相同";
-  const head = changes.slice(0, 3).map((c) => c.label).join("、");
-  return changes.length > 3 ? `与当前相比：${head}等 ${changes.length} 项不同` : `与当前相比：${head}不同`;
+  if (!changes.length) return t("与当前配置相同");
+  const fields = joinList(changes.slice(0, 3).map((c) => c.label));
+  return changes.length > 3 ? t("与当前相比：{fields}等 {n} 项不同", { fields, n: changes.length }) : t("与当前相比：{fields}不同", { fields });
 }
 
 export function missingReferences(data: Partial<AgentConfig>, resources: Resource[]): MissingRef[] {
@@ -97,9 +99,9 @@ export function missingReferences(data: Partial<AgentConfig>, resources: Resourc
 }
 
 export function describeMissing(missing: MissingRef[]): string {
-  const counts = new Map<string, number>();
-  for (const m of missing) counts.set(NOUN[m.key], (counts.get(NOUN[m.key]) ?? 0) + 1);
-  return [...counts].map(([noun, n]) => `${n} 个${noun}`).join("、");
+  const counts = new Map<MissingRef["key"], number>();
+  for (const m of missing) counts.set(m.key, (counts.get(m.key) ?? 0) + 1);
+  return joinList([...counts].map(([key, n]) => (key === "providerId" ? providerCountText(n) : LIST_TEXT[key].count(n))));
 }
 
 /** "载入到编辑器"：去掉失效的列表引用；已删除的模型连接保留，交给 validateAgent 提示用户重新选择。 */

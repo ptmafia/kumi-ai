@@ -8,6 +8,7 @@ import { CopyButton } from "@/components/CopyButton";
 import { Spinner } from "@/components/ui/spinner";
 import { formatTime, formatTokens } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { t } from "@/lib/i18n";
 
 const hoverMeta =
   "flex items-center gap-1 text-caption text-ink-4 opacity-0 transition-opacity duration-120 group-hover:opacity-100 focus-within:opacity-100";
@@ -51,9 +52,9 @@ export function UserMessage({ text, skill, createdAt, siblings, label, onSwitch,
           {images.map((img) => {
             const src = imageSrc?.(img.index);
             return src ? (
-              <img key={img.index} src={src} alt={`图片 ${img.index}`} className="max-h-48 max-w-full rounded-lg border border-border-soft object-contain" />
+              <img key={img.index} src={src} alt={t("图片 {n}", { n: img.index })} className="max-h-48 max-w-full rounded-lg border border-border-soft object-contain" />
             ) : (
-              <span key={img.index} className="rounded-lg border border-border-soft bg-surface-2 px-2 py-1 text-caption text-ink-3">图片 {img.index} 载入中…</span>
+              <span key={img.index} className="rounded-lg border border-border-soft bg-surface-2 px-2 py-1 text-caption text-ink-3">{t("图片 {n} 载入中…", { n: img.index })}</span>
             );
           })}
         </div>
@@ -64,8 +65,8 @@ export function UserMessage({ text, skill, createdAt, siblings, label, onSwitch,
             <button
               key={f.id}
               type="button"
-              aria-label={`下载附件 ${f.name}`}
-              title={`下载 ${f.name}`}
+              aria-label={t("下载附件 {name}", { name: f.name })}
+              title={t("下载 {name}", { name: f.name })}
               disabled={!onDownloadFile}
               onClick={() => onDownloadFile?.(f.id, f.name)}
               className="flex max-w-60 items-center gap-1.5 rounded-lg border border-border-soft bg-surface px-2.5 py-1.5 text-caption text-ink-2 hover:bg-surface-2"
@@ -95,13 +96,13 @@ export function UserMessage({ text, skill, createdAt, siblings, label, onSwitch,
       <div className={cn(hoverMeta, many && "opacity-100")}>
         {many && (
           <span className="flex items-center gap-0.5 text-ink-3">
-            <button type="button" aria-label="上一个分支" className="rounded-xs px-1 hover:bg-surface-2" onClick={() => go(-1)}>
+            <button type="button" aria-label={t("上一个分支")} className="rounded-xs px-1 hover:bg-surface-2" onClick={() => go(-1)}>
               ‹
             </button>
             <span>
               {siblings!.index + 1} / {siblings!.total}
             </span>
-            <button type="button" aria-label="下一个分支" className="rounded-xs px-1 hover:bg-surface-2" onClick={() => go(1)}>
+            <button type="button" aria-label={t("下一个分支")} className="rounded-xs px-1 hover:bg-surface-2" onClick={() => go(1)}>
               ›
             </button>
           </span>
@@ -110,12 +111,12 @@ export function UserMessage({ text, skill, createdAt, siblings, label, onSwitch,
         <CopyButton text={text} />
         {onEdit && (
           <button type="button" className="rounded-xs px-1 hover:bg-surface-2 hover:text-ink-2" onClick={onEdit}>
-            编辑重发
+            {t("编辑重发")}
           </button>
         )}
         {onLabel && (
           <button type="button" className="rounded-xs px-1 hover:bg-surface-2 hover:text-ink-2" onClick={onLabel}>
-            {label ? "改标签" : "标签"}
+            {label ? t("改标签") : t("标签")}
           </button>
         )}
       </div>
@@ -165,7 +166,7 @@ const markdownComponents: Components = {
     if (!url) return null;
     return (
       <a href={url} target="_blank" rel="noopener noreferrer">
-        外部图片 · {alt || hostOf(url)}
+        {t("外部图片 · {name}", { name: alt || hostOf(url) })}
       </a>
     );
   },
@@ -223,7 +224,7 @@ export const AssistantText = memo(function AssistantText({
           {showTokens && tokens ? <span className="font-mono">· {formatTokens(tokens)} tokens</span> : null}
           <CopyButton text={markdown} />
           {onSave && (
-            <button type="button" onClick={onSave} aria-label="存到资产库" title="存到资产库" className="inline-flex size-6 items-center justify-center rounded-sm text-ink-3 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus">
+            <button type="button" onClick={onSave} aria-label={t("存到资产库")} title={t("存到资产库")} className="inline-flex size-6 items-center justify-center rounded-sm text-ink-3 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus">
               <BookmarkPlus className="size-3.5" />
             </button>
           )}
@@ -236,8 +237,8 @@ export const AssistantText = memo(function AssistantText({
 export function Thinking() {
   return (
     <div className="flex items-center gap-2 text-ui text-ink-3">
-      <Spinner label="正在思考" className="size-3.5" />
-      正在思考…
+      <Spinner label={t("正在思考")} className="size-3.5" />
+      {t("正在思考…")}
     </div>
   );
 }

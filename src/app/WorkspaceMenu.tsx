@@ -18,6 +18,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { requestLeave } from "./leaveGuard";
 import { isOwner, ROLE_LABEL } from "./permissions";
 import { go, replaceRoute } from "./useRoute";
+import { t } from "@/lib/i18n";
 
 function WorkspaceTile({ name, current }: { name: string; current?: boolean }) {
   return (
@@ -57,7 +58,7 @@ export function WorkspaceMenu({ data, refresh }: { data: Bootstrap; refresh: () 
     } catch (e) {
       // 切换失败时恢复原来的工作空间，否则之后的请求都会带着切换失败的那个 id
       setWorkspace(prev);
-      toast.error(`切换工作空间失败：${(e as Error).message}，请重试或刷新页面。`);
+      toast.error(t("切换工作空间失败：{error}，请重试或刷新页面。", { error: (e as Error).message }));
     }
   };
 
@@ -71,9 +72,9 @@ export function WorkspaceMenu({ data, refresh }: { data: Bootstrap; refresh: () 
       if (location.hash === from) replaceRoute({ name: "home" });
       setCreating(false);
       setName("");
-      toast.success("工作空间已创建");
+      toast.success(t("工作空间已创建"));
     } catch (err) {
-      toast.error(`创建工作空间失败：${(err as Error).message}，请检查名称后重试。`);
+      toast.error(t("创建工作空间失败：{error}，请检查名称后重试。", { error: (err as Error).message }));
     } finally {
       setBusy(false);
     }
@@ -96,26 +97,26 @@ export function WorkspaceMenu({ data, refresh }: { data: Bootstrap; refresh: () 
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent side="top" align="start" className="w-60">
-          <DropdownMenuLabel>工作空间</DropdownMenuLabel>
+          <DropdownMenuLabel>{t("工作空间")}</DropdownMenuLabel>
           {data.workspaces.map((w) => (
             <DropdownMenuItem key={w.id} onSelect={() => void switchTo(w.id)}>
               <WorkspaceTile name={w.name} current={w.id === data.workspace.id} />
               <span className="min-w-0 flex-1 truncate">{w.name}</span>
               <span className="text-micro text-ink-3">{ROLE_LABEL[w.role]}</span>
-              {w.id === data.workspace.id && <Check className="size-4 text-ink" aria-label="当前" />}
+              {w.id === data.workspace.id && <Check className="size-4 text-ink" aria-label={t("当前")} />}
             </DropdownMenuItem>
           ))}
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={() => setCreating(true)}>
             <Plus />
-            新建工作空间
+            {t("新建工作空间")}
           </DropdownMenuItem>
           <DropdownMenuItem className="items-start" onSelect={() => go({ name: "settings", tab: "models" })}>
             <Settings className="mt-0.5" />
             <span className="flex flex-col">
-              工作空间设置
+              {t("工作空间设置")}
               {/* mockup 04 的说明行（M0 报告遗留第 10 条）；非所有者只看得到两个子页 */}
-              <span className="text-micro text-ink-3">{isOwner(data.workspace.role) ? "模型 · 成员 · API Key · 脚本执行" : "模型连接 · 数据与存储"}</span>
+              <span className="text-micro text-ink-3">{isOwner(data.workspace.role) ? t("模型 · 成员 · API Key · 脚本执行") : t("模型连接 · 数据与存储")}</span>
             </span>
           </DropdownMenuItem>
         </DropdownMenuContent>
@@ -132,8 +133,8 @@ export function WorkspaceMenu({ data, refresh }: { data: Bootstrap; refresh: () 
       >
         <DialogContent className="w-[min(420px,calc(100vw-32px))]">
           <DialogHeader>
-            <DialogTitle>新建工作空间</DialogTitle>
-            <DialogDescription>每个工作空间独立保存 Agent、凭证、记忆与会话。</DialogDescription>
+            <DialogTitle>{t("新建工作空间")}</DialogTitle>
+            <DialogDescription>{t("每个工作空间独立保存 Agent、凭证、记忆与会话。")}</DialogDescription>
           </DialogHeader>
           <form
             className="flex flex-col gap-4"
@@ -142,7 +143,7 @@ export function WorkspaceMenu({ data, refresh }: { data: Bootstrap; refresh: () 
               requestLeave(() => createWorkspace());
             }}
           >
-            <Input value={name} onChange={(e) => setName(e.target.value)} required maxLength={60} placeholder="工作空间名称" aria-label="工作空间名称" autoFocus />
+            <Input value={name} onChange={(e) => setName(e.target.value)} required maxLength={60} placeholder={t("工作空间名称")} aria-label={t("工作空间名称")} autoFocus />
             <DialogFooter>
               <Button
                 type="button"
@@ -153,11 +154,11 @@ export function WorkspaceMenu({ data, refresh }: { data: Bootstrap; refresh: () 
                   setName("");
                 }}
               >
-                取消
+                {t("取消")}
               </Button>
               <Button type="submit" disabled={busy || !name.trim()}>
-                {busy && <Spinner label="创建中" />}
-                创建
+                {busy && <Spinner label={t("创建中")} />}
+                {t("创建")}
               </Button>
             </DialogFooter>
           </form>

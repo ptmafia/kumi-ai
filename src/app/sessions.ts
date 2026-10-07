@@ -1,10 +1,15 @@
 import type { Run, Session } from "../../shared/types";
 import type { Role } from "./permissions";
+import { t } from "@/lib/i18n";
+import { LOCALES, msg, translate } from "../../shared/i18n/index.ts";
 
 /** 调试会话的命名约定（spec §15.3）：名称以此开头即视为调试会话。 */
-export const DEBUG_PREFIX = "调试 · ";
+const DEBUG_SOURCE = msg("调试 · ");
+export const DEBUG_PREFIX = t(DEBUG_SOURCE);
+/** 识别时认三种语言的前缀：换了界面语言，以前建的调试会话照样有标记 */
+const DEBUG_PREFIXES = LOCALES.map((l) => translate(l, DEBUG_SOURCE));
 
-export type SessionGroup = { label: "今天" | "近 7 天" | "更早"; items: Session[] };
+export type SessionGroup = { label: string; items: Session[] };
 
 export function groupSessionsByDate(sessions: Session[], now: number, limit = 30): SessionGroup[] {
   const d = new Date(now);
@@ -12,9 +17,9 @@ export function groupSessionsByDate(sessions: Session[], now: number, limit = 30
   const todayStart = d.getTime();
   const weekStart = todayStart - 6 * 86400000;
   const groups: SessionGroup[] = [
-    { label: "今天", items: [] },
-    { label: "近 7 天", items: [] },
-    { label: "更早", items: [] },
+    { label: t("今天"), items: [] },
+    { label: t("近 7 天"), items: [] },
+    { label: t("更早"), items: [] },
   ];
   const list = sessions
     .filter((s) => !s.archived)
@@ -31,7 +36,7 @@ export function sessionBadges(s: Session, runs: Run[]): SessionBadges {
   return {
     running: !!s.activeRun,
     awaitingApproval: run?.status === "awaiting_approval",
-    debug: s.name.startsWith(DEBUG_PREFIX),
+    debug: DEBUG_PREFIXES.some((p) => s.name.startsWith(p)),
   };
 }
 
@@ -49,7 +54,7 @@ export function sessionMenuActions(s: Session, role: Role): SessionAction[] {
 
 /** 服务端对运行中的会话，归档和删除都会返回 409；前端提前禁用，并说明原因（spec §14.1 规则 2）。 */
 export function sessionActionDisabledReason(action: SessionAction, s: Session): string | null {
-  if ((action === "archive" || action === "delete") && s.activeRun) return "会话正在运行，请先停止运行";
+  if ((action === "archive" || action === "delete") && s.activeRun) return t("会话正在运行，请先停止运行");
   return null;
 }
 

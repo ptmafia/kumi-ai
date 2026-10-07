@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { MemoryCard } from "./MemoryCard";
 import { MemoryDrawer } from "./MemoryDrawer";
 import { filterMemories, memoryFilterOptions, memoryScopeLabel, memoryScopeOptionsKey, memorySourceLabel, memoryTogglePayload, type MemoryScopeFilter } from "./memory";
+import { t } from "@/lib/i18n";
 
 /** Sheet 的退场动画时长（src/components/ui/sheet.tsx 的 duration-180）。修复第 1 轮 F3：抽屉关闭后先播完动画再卸载，对齐 ConnectionsTab.tsx 的做法。 */
 const DRAWER_EXIT_MS = 180;
@@ -75,7 +76,7 @@ export function MemoryTab({ data, refresh }: { data: Bootstrap; refresh: () => P
       await put(`/resources/${m.id}`, memoryTogglePayload(latest, enabled));
       await refresh().catch(() => {});
     } catch (e) {
-      toast.error(`切换失败：${(e as Error).message}`);
+      toast.error(t("切换失败：{error}", { error: (e as Error).message }));
     } finally {
       setToggling(({ [m.id]: _done, ...rest }) => rest);
     }
@@ -84,46 +85,46 @@ export function MemoryTab({ data, refresh }: { data: Bootstrap; refresh: () => P
   const add = canEdit ? (
     <Button onClick={() => openDrawer(null)}>
       <Plus />
-      添加记忆
+      {t("添加记忆")}
     </Button>
   ) : null;
 
   return (
     <>
       <div className="flex items-center gap-2 px-8 pt-4 pb-3">
-        <SearchInput value={query} onChange={setQuery} placeholder="搜索记忆" className="w-60" />
+        <SearchInput value={query} onChange={setQuery} placeholder={t("搜索记忆")} className="w-60" />
         <span className="ml-auto" />
         {add}
       </div>
-      {!canEdit && <PermissionNote className="mx-8 mb-3">你是查看者：可以查看记忆；添加、修改、启停和删除需要所有者或编辑者权限。</PermissionNote>}
-      <p className="mx-8 mt-0 mb-3 text-caption text-ink-3">工作空间记忆可被当前工作空间的 Agent 使用；专属记忆仅对指定 Agent 生效。</p>
+      {!canEdit && <PermissionNote className="mx-8 mb-3">{t("你是查看者：可以查看记忆；添加、修改、启停和删除需要所有者或编辑者权限。")}</PermissionNote>}
+      <p className="mx-8 mt-0 mb-3 text-caption text-ink-3">{t("工作空间记忆可被当前工作空间的 Agent 使用；专属记忆仅对指定 Agent 生效。")}</p>
       {memories.length > 0 && (
         <div className="mx-8 mb-3">
-          <FilterChips aria-label="按适用范围筛选" value={scope} onChange={setScope} options={options} />
+          <FilterChips aria-label={t("按适用范围筛选")} value={scope} onChange={setScope} options={options} />
         </div>
       )}
       {memories.length === 0 ? (
         <EmptyState
           icon={Brain}
-          title="还没有长期记忆"
-          description="添加品牌背景、指标口径、目标受众或输出偏好。会话历史会单独保存，不会自动变成长期记忆。"
+          title={t("还没有长期记忆")}
+          description={t("添加品牌背景、指标口径、目标受众或输出偏好。会话历史会单独保存，不会自动变成长期记忆。")}
           action={add ?? undefined}
         />
       ) : list.length === 0 ? (
         <EmptyState
           compact
-          title={query.trim() ? `没有匹配"${query.trim()}"的记忆` : "这个范围里还没有记忆"}
-          description={query.trim() ? `换个关键词，或者清空搜索查看全部 ${memories.length} 条记忆。` : undefined}
+          title={query.trim() ? t('没有匹配"{query}"的记忆', { query: query.trim() }) : t("这个范围里还没有记忆")}
+          description={query.trim() ? t("换个关键词，或者清空搜索查看全部 {n} 条记忆。", { n: memories.length }) : undefined}
           action={
             query.trim() ? (
               <Button variant="secondary" size="sm" onClick={() => setQuery("")}>
-                清空搜索
+                {t("清空搜索")}
               </Button>
             ) : undefined
           }
         />
       ) : (
-        <div aria-label="记忆" role="list" className="mx-8 mb-6 grid grid-cols-3 gap-3">
+        <div aria-label={t("记忆")} role="list" className="mx-8 mb-6 grid grid-cols-3 gap-3">
           {list.map((m) => (
             <MemoryCard
               key={m.id}
@@ -149,10 +150,10 @@ export function MemoryTab({ data, refresh }: { data: Bootstrap; refresh: () => P
       <ConfirmDialog
         open={!!deleting}
         onClose={() => setDeleting(null)}
-        title={`删除记忆『${target?.name ?? ""}』？`}
-        description="删除后将不再注入新的运行。已经存在的历史会话不会被重写。"
-        errorPrefix="删除记忆失败："
-        successMessage="记忆已删除"
+        title={t("删除记忆『{name}』？", { name: target?.name ?? "" })}
+        description={t("删除后将不再注入新的运行。已经存在的历史会话不会被重写。")}
+        errorPrefix={t("删除记忆失败：")}
+        successMessage={t("记忆已删除")}
         onConfirm={async () => {
           await del(`/resources/${deleting!.id}`);
           await refresh().catch(() => {});

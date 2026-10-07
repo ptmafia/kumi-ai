@@ -10,6 +10,7 @@ import { SessionActionItems, useSessionActions } from "./sessionActions";
 import { groupSessionsByDate, sessionBadges, type SessionAction } from "./sessions";
 import { go } from "./useRoute";
 import type { Route } from "./routes";
+import { t } from "@/lib/i18n";
 
 export function SessionList({
   data,
@@ -28,12 +29,12 @@ export function SessionList({
     <div className="flex flex-col gap-px">
       {/* 「全部会话 ›」放在固定的一行：会话全部归档、分组为空时也不能消失 */}
       <div className="flex items-center px-2.5 pt-3 pb-1 text-micro text-ink-3">
-        最近
+        {t("最近")}
         <button type="button" onClick={() => go({ name: "sessions" })} className="ml-auto text-ink-3 hover:text-ink">
-          全部会话 ›
+          {t("全部会话 ›")}
         </button>
       </div>
-      {groups.length === 0 && <p className="m-0 px-2.5 py-2 text-caption text-ink-4">还没有会话</p>}
+      {groups.length === 0 && <p className="m-0 px-2.5 py-2 text-caption text-ink-4">{t("还没有会话")}</p>}
       {groups.map((g) => (
         <div key={g.label} className="flex flex-col gap-px">
           <div className="px-2.5 pt-2 pb-1 text-micro text-ink-4">{g.label}</div>
@@ -82,7 +83,7 @@ function SessionRow({
         className="flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-md pr-1 pl-2.5 text-left outline-none focus-visible:shadow-focus"
       >
         <SessionBadges badges={badges} dense>
-          {session.appRef && <AppWindow aria-label="来自应用" className="size-3.5 shrink-0 text-ink-3" />}
+          {session.appRef && <AppWindow aria-label={t("来自应用")} className="size-3.5 shrink-0 text-ink-3" />}
           <span className="min-w-0 flex-1 truncate">{session.name}</span>
         </SessionBadges>
       </button>
@@ -91,7 +92,7 @@ function SessionRow({
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label={`会话操作 · ${session.name}`}
+            aria-label={t("会话操作 · {name}", { name: session.name })}
             className="mr-0.5 size-6 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
           >
             <MoreHorizontal />

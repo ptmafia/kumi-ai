@@ -1,4 +1,5 @@
 import { workspaceId } from "@/api";
+import { locale, t } from "@/lib/i18n";
 
 /**
  * 宿主桥的 invoke：POST /api/apps/:ref/invoke。非流式能力返回 JSON {value}；流式能力（agents.chat）返回 SSE：
@@ -7,13 +8,13 @@ import { workspaceId } from "@/api";
 export async function invokeApp(ref: string, capability: string, args: unknown, onChunk: (c: unknown) => void, signal: AbortSignal): Promise<unknown> {
   const r = await fetch(`/api/apps/${encodeURIComponent(ref)}/invoke`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", "x-workspace-id": workspaceId },
+    headers: { "Content-Type": "application/json", "x-workspace-id": workspaceId, "x-locale": locale() },
     body: JSON.stringify({ capability, args }),
     signal,
   });
   if (!(r.headers.get("content-type") ?? "").includes("text/event-stream")) {
     const body = await r.json().catch(() => ({}));
-    if (!r.ok) throw Object.assign(new Error(body.error || "调用失败"), { status: r.status });
+    if (!r.ok) throw Object.assign(new Error(body.error || t("调用失败")), { status: r.status });
     return body.value;
   }
   const reader = r.body!.getReader();
@@ -35,5 +36,5 @@ export async function invokeApp(ref: string, capability: string, args: unknown, 
       if (m.chunk !== undefined) onChunk(m.chunk);
     }
   }
-  throw Object.assign(new Error("应用调用中断"), { status: 502 });
+  throw Object.assign(new Error(t("应用调用中断")), { status: 502 });
 }

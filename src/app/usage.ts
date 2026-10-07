@@ -1,4 +1,5 @@
 import type { Resource } from "../../shared/types";
+import { locale, t } from "@/lib/i18n";
 
 /**
  * 哪些 Agent 用到了这个资源（spec §10.2、§12.2 的"N 个 Agent 使用"）。规则与服务端删除时的引用检查一致
@@ -14,10 +15,12 @@ export function agentsUsing(target: Pick<Resource, "id" | "kind">, resources: Re
   });
 }
 
-export const usageText = (count: number): string => (count > 0 ? `${count} 个 Agent 使用` : "未使用");
+export const usageText = (count: number): string => (count === 1 ? t("1 个 Agent 使用") : count > 0 ? t("{n} 个 Agent 使用", { n: count }) : t("未使用"));
 
 /** 删除确认框里的禁用原因；没被使用时返回 null。 */
 export function inUseReason(agents: Pick<Resource, "name">[]): string | null {
   if (!agents.length) return null;
-  return `${agents.map((a) => `「${a.name}」`).join("")}还在使用它。先在这些 Agent 的配置里解除绑定，再回来删除。`;
+  // 名字的引号随语言：英文用 "A", "B"，中日文用「A」「B」
+  const names = locale() === "en" ? agents.map((a) => `"${a.name}"`).join(", ") : agents.map((a) => `「${a.name}」`).join("");
+  return t("{names}还在使用它。先在这些 Agent 的配置里解除绑定，再回来删除。", { names });
 }

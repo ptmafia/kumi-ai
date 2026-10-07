@@ -45,15 +45,15 @@ export function sanitizeFileName(raw: string): string {
 /** 运行请求里的附件校验（建 run 行之前）。 */
 export function validateRunFiles(files: RunFile[] | undefined): void {
   if (!files?.length) return;
-  if (files.length > FILE_MAX_COUNT) fail(400, `一条消息最多 ${FILE_MAX_COUNT} 个附件`);
+  if (files.length > FILE_MAX_COUNT) fail(400, "一条消息最多 {n} 个附件", { n: FILE_MAX_COUNT });
   let total = 0;
   for (const f of files) {
-    if (typeof f?.data !== "string" || !f.data) fail(400, `附件「${f?.name ?? ""}」内容为空`);
+    if (typeof f?.data !== "string" || !f.data) fail(400, "附件「{name}」内容为空", { name: f?.name ?? "" });
     const bytes = base64Bytes(f.data);
-    if (bytes > FILE_MAX_BYTES) fail(400, `单个文件不能超过 ${FILE_MAX_BYTES / 1024 / 1024} MB（${f.name}）`);
+    if (bytes > FILE_MAX_BYTES) fail(400, "单个文件不能超过 {mb} MB（{name}）", { mb: FILE_MAX_BYTES / 1024 / 1024, name: f.name });
     total += bytes;
   }
-  if (total > FILE_MAX_TOTAL_BYTES) fail(400, `附件合计不能超过 ${FILE_MAX_TOTAL_BYTES / 1024 / 1024} MB`);
+  if (total > FILE_MAX_TOTAL_BYTES) fail(400, "附件合计不能超过 {mb} MB", { mb: FILE_MAX_TOTAL_BYTES / 1024 / 1024 });
 }
 
 const SEGMENT = /^[A-Za-z0-9_-]{1,128}$/;

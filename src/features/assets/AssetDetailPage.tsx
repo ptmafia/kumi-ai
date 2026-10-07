@@ -22,6 +22,7 @@ import { OtherAssetPage } from "./OtherAssetPage";
 import { ShareDialog } from "./ShareDialog";
 import { formatBytes } from "../../../shared/attachments";
 import { assetAgentName, assetDescriptionUpdate, assetUpdateBaseBytes, currentVersion, sourceSessionState, updateBlockedReason, updateBytesWith, type Asset } from "./model";
+import { t } from "@/lib/i18n";
 
 type Versions = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; list: ResourceVersion[] };
 
@@ -45,7 +46,7 @@ function ArtifactDetail({ assetId, data, refresh }: { assetId: string; data: Boo
     let alive = true;
     api<Asset>(`/resources/${assetId}`)
       .then((r) => alive && setFull(r))
-      .catch((e) => alive && toast.error(`页面正文加载失败：${(e as Error).message}`));
+      .catch((e) => alive && toast.error(t("页面正文加载失败：{error}", { error: (e as Error).message })));
     return () => {
       alive = false;
     };
@@ -72,7 +73,7 @@ function ArtifactDetail({ assetId, data, refresh }: { assetId: string; data: Boo
   const guard = useDiscardGuard({
     active: !!asset && editing !== null && editing !== asset.data.description,
     onDiscard: () => setEditing(null),
-    description: "这次对描述的修改不会保存。",
+    description: t("这次对描述的修改不会保存。"),
   });
 
   const loadVersions = useCallback(() => {
@@ -93,11 +94,11 @@ function ArtifactDetail({ assetId, data, refresh }: { assetId: string; data: Boo
     return (
       <EmptyState
         icon={FileCode}
-        title="资产不存在"
-        description="它可能已被删除。"
+        title={t("资产不存在")}
+        description={t("它可能已被删除。")}
         action={
           <Button variant="secondary" onClick={() => go({ name: "assets" })}>
-            返回资产库
+            {t("返回资产库")}
           </Button>
         }
       />
@@ -117,50 +118,53 @@ function ArtifactDetail({ assetId, data, refresh }: { assetId: string; data: Boo
   const fileName = shownData.fileName ?? shownName;
   const options: VersionOption[] =
     versions.status === "ready"
-      ? [{ value: "current", label: `当前 · v${current}` }, ...list.map((v) => ({ value: String(v.version), label: `v${v.version} · 存档于 ${formatTime(v.createdAt)}` }))]
-      : [{ value: "current", label: versions.status === "loading" ? "正在加载版本…" : "当前版本" }];
+      ? [
+          { value: "current", label: t("当前 · v{n}", { n: current }) },
+          ...list.map((v) => ({ value: String(v.version), label: t("v{n} · 存档于 {time}", { n: v.version, time: formatTime(v.createdAt) }) })),
+        ]
+      : [{ value: "current", label: versions.status === "loading" ? t("正在加载版本…") : t("当前版本") }];
   const session = sourceSessionState(asset.data.sessionId, data.sessions);
 
   const [publishing, setPublishing] = useState(false);
   /** 发布 HTML 资产 / 项目包为应用（Cloudflare Workers for Platforms），成功后跳到那条已发布应用 */
   const publish = async (name?: string) => {
-    const appName = name ?? window.prompt("应用名（会出现在访问地址里，英文小写最好）", asset.name.replace(/\.zip$/i, ""));
+    const appName = name ?? window.prompt(t("应用名（会出现在访问地址里，英文小写最好）"), asset.name.replace(/\.zip$/i, ""));
     if (!appName) return;
     setPublishing(true);
     try {
       const app = await post<Asset>(`/assets/${asset.id}/publish`, { name: appName }, { timeoutMs: LONG_TIMEOUT_MS });
       await refresh().catch(() => {});
-      toast.success("已发布，几秒后即可访问");
+      toast.success(t("已发布，几秒后即可访问"));
       go({ name: "asset", assetId: app.id });
     } catch (e) {
-      toast.error(`发布失败：${(e as Error).message}`);
+      toast.error(t("发布失败：{error}", { error: (e as Error).message }));
     } finally {
       setPublishing(false);
     }
   };
   const unpublish = async () => {
-    if (!window.confirm("下线后访问这个地址会返回 410（约 1–2 分钟在全球生效）。确定下线？")) return;
+    if (!window.confirm(t("下线后访问这个地址会返回 410（约 1–2 分钟在全球生效）。确定下线？"))) return;
     try {
       await post(`/assets/${asset.id}/unpublish`);
       await refresh().catch(() => {});
-      toast.success("已下线");
+      toast.success(t("已下线"));
     } catch (e) {
-      toast.error(`下线失败：${(e as Error).message}`);
+      toast.error(t("下线失败：{error}", { error: (e as Error).message }));
     }
   };
   const republish = async () => {
     const source = asset.data.sourceAssetId ? data.resources.find((r) => r.id === asset.data.sourceAssetId) : undefined;
     if (!source) {
-      toast.error("这个应用是 Agent 从沙箱发布的，或来源资产已删除：请让 Agent 重新发布");
+      toast.error(t("这个应用是 Agent 从沙箱发布的，或来源资产已删除：请让 Agent 重新发布"));
       return;
     }
     setPublishing(true);
     try {
       await post(`/assets/${source.id}/publish`, { name: asset.name }, { timeoutMs: LONG_TIMEOUT_MS });
       await refresh().catch(() => {});
-      toast.success("已重新发布");
+      toast.success(t("已重新发布"));
     } catch (e) {
-      toast.error(`重新发布失败：${(e as Error).message}`);
+      toast.error(t("重新发布失败：{error}", { error: (e as Error).message }));
     } finally {
       setPublishing(false);
     }
@@ -178,10 +182,10 @@ function ArtifactDetail({ assetId, data, refresh }: { assetId: string; data: Boo
       }
       await put(`/resources/${asset.id}`, update.body);
       await refresh().catch(() => {});
-      toast.success("描述已保存，存成了一个新版本");
+      toast.success(t("描述已保存，存成了一个新版本"));
       return true;
     } catch (e) {
-      toast.error(`保存描述失败：${(e as Error).message}`);
+      toast.error(t("保存描述失败：{error}", { error: (e as Error).message }));
       return false;
     } finally {
       setSaving(false);
@@ -192,7 +196,7 @@ function ArtifactDetail({ assetId, data, refresh }: { assetId: string; data: Boo
     <div className="flex min-h-0 flex-1 flex-col">
       <AssetHeader
         name={shownName}
-        meta={`${assetAgentName(asset, data.resources)}${versions.status === "ready" ? ` · v${current}` : ""} · 更新于 ${formatTime(asset.updatedAt)}`}
+        meta={[assetAgentName(asset, data.resources), versions.status === "ready" ? `v${current}` : "", t("更新于 {time}", { time: formatTime(asset.updatedAt) })].filter(Boolean).join(" · ")}
         description={asset.data.description}
         canEdit={canEdit}
         blockedFor={(d) => updateBlockedReason(updateBytesWith(baseBytes, d))}
@@ -209,33 +213,33 @@ function ArtifactDetail({ assetId, data, refresh }: { assetId: string; data: Boo
         onVersion={setPicked}
         onBack={() => go({ name: "assets" })}
         onDownload={() =>
-          isApp ? void navigator.clipboard?.writeText(shownData.url ?? "").then(() => toast.success("已复制访问地址")) : isFile ? downloadFileAsset(asset.id, fileName, shownSha) : downloadAsset(shownName, content)
+          isApp ? void navigator.clipboard?.writeText(shownData.url ?? "").then(() => toast.success(t("已复制访问地址"))) : isFile ? downloadFileAsset(asset.id, fileName, shownSha) : downloadAsset(shownName, content)
         }
         onOpenWindow={() => (isApp ? window.open(shownData.url, "_blank", "noopener,noreferrer") : isFile ? openFileAssetWindow(asset.id, shownSha) : openAssetWindow(shownName, content))}
         onDelete={() => setDeleting(true)}
-        deleteLabel={isApp ? "删除" : "移到回收站"}
+        deleteLabel={isApp ? t("删除") : t("移到回收站")}
         onShare={asset.permission === "manage" ? () => setSharing(true) : undefined}
       />
       {sharing && <ShareDialog assetId={asset.id} name={asset.name} onClose={() => setSharing(false)} onSaved={() => void refresh().catch(() => {})} />}
       {!canEdit && (
         <PermissionNote className="mx-6 mt-3">
-          {appOfOther ? "这是别人的应用：可以打开使用；修改、下线和删除只有作者能做。" : "你是查看者：可以查看和下载资产；修改描述和删除需要所有者或编辑者权限。"}
+          {appOfOther ? t("这是别人的应用：可以打开使用；修改、下线和删除只有作者能做。") : t("你是查看者：可以查看和下载资产；修改描述和删除需要所有者或编辑者权限。")}
         </PermissionNote>
       )}
       <div className="flex items-center gap-3 px-6 py-2">
         {canPublish && (
           <Button variant="secondary" size="sm" disabled={publishing} onClick={() => void publish()}>
-            {publishing ? "发布中…" : "发布为应用"}
+            {publishing ? t("发布中…") : t("发布为应用")}
           </Button>
         )}
         {isFile && !old && assetKind({ data: shownData }) === "zip" && (
           <Segmented
-            aria-label="项目查看方式"
+            aria-label={t("项目查看方式")}
             value={projectView}
             onChange={setProjectView}
             options={[
-              { value: "files", label: "文件清单" },
-              { value: "run", label: "运行预览" },
+              { value: "files", label: t("文件清单") },
+              { value: "run", label: t("运行预览") },
             ]}
           />
         )}
@@ -245,28 +249,28 @@ function ArtifactDetail({ assetId, data, refresh }: { assetId: string; data: Boo
           </p>
         ) : (
           <Segmented
-            aria-label="查看方式"
+            aria-label={t("查看方式")}
             value={view}
             onChange={setView}
             options={[
-              { value: "preview", label: "预览" },
-              { value: "code", label: "代码" },
+              { value: "preview", label: t("预览") },
+              { value: "code", label: t("代码") },
             ]}
           />
         )}
         {old && (
           <p role="status" className="m-0 flex items-center gap-2 text-caption text-ink-2">
-            正在查看 <span className="font-mono">v{old.version}</span>（存档于 {formatTime(old.createdAt)}）的内容，旧版本只能查看。
+            {t("正在查看 v{n}（存档于 {time}）的内容，旧版本只能查看。", { n: old.version, time: formatTime(old.createdAt) })}
             <Button variant="link" size="sm" onClick={() => setPicked("current")}>
-              回到当前版本
+              {t("回到当前版本")}
             </Button>
           </p>
         )}
         {versions.status === "error" && (
           <p role="alert" className="m-0 flex items-center gap-2 text-caption text-err-fg">
-            版本历史加载失败：{versions.message}
+            {t("版本历史加载失败：{error}", { error: versions.message })}
             <Button variant="link" size="sm" onClick={loadVersions}>
-              重试
+              {t("重试")}
             </Button>
           </p>
         )}
@@ -285,7 +289,7 @@ function ArtifactDetail({ assetId, data, refresh }: { assetId: string; data: Boo
         ) : isFile ? (
           <FileAssetPreview asset={{ ...asset, name: shownName, data: shownData }} sha={shownSha} />
         ) : contentLoading && !old ? (
-          <p className="m-4 text-ui text-ink-3">正在加载…</p>
+          <p className="m-4 text-ui text-ink-3">{t("正在加载…")}</p>
         ) : view === "preview" ? (
           <AssetFrame title={shownName} content={content} />
         ) : (
@@ -295,11 +299,11 @@ function ArtifactDetail({ assetId, data, refresh }: { assetId: string; data: Boo
       <ConfirmDialog
         open={deleting}
         onClose={() => setDeleting(false)}
-        title={isApp ? `删除应用『${asset.name}』？` : `把『${asset.name}』移到回收站？`}
-        description={isApp ? "已发布的应用会先下线，删除后无法恢复。" : "30 天内可以在资产库的回收站恢复，之后自动彻底删除。"}
-        confirmLabel={isApp ? "确认删除" : "移到回收站"}
-        errorPrefix="删除资产失败："
-        successMessage={isApp ? "应用已删除" : "已移到回收站"}
+        title={isApp ? t("删除应用『{name}』？", { name: asset.name }) : t("把『{name}』移到回收站？", { name: asset.name })}
+        description={isApp ? t("已发布的应用会先下线，删除后无法恢复。") : t("30 天内可以在资产库的回收站恢复，之后自动彻底删除。")}
+        confirmLabel={isApp ? t("确认删除") : t("移到回收站")}
+        errorPrefix={t("删除资产失败：")}
+        successMessage={isApp ? t("应用已删除") : t("已移到回收站")}
         onConfirm={async () => {
           await del(`/assets/${asset.id}`);
           // 资产已经删了，没保存的描述也没处可存：跳回资产库前放行，不再问"放弃未保存的更改？"

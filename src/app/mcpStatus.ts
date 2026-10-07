@@ -1,5 +1,6 @@
 import type { Resource } from "../../shared/types";
 import type { Tone } from "@/components/StatusPill";
+import { t } from "@/lib/i18n";
 
 /**
  * MCP 服务的状态，连接页（src/features/connections）和 Agent 编辑器的"能力"分区（src/features/agents/capabilities.ts）
@@ -27,15 +28,15 @@ export function mcpAuthState(r: Pick<Resource, "data" | "hasSecret">): McpAuthSt
 export type McpConnState = { tone: Tone; label: string; unavailable: boolean };
 export function mcpConnState(r: Pick<Resource, "data" | "hasSecret">): McpConnState {
   const auth = mcpAuthState(r);
-  if (auth === "pending") return { tone: "warn", label: "待授权", unavailable: true };
-  if (r.data?.status === "error") return { tone: "err", label: "连接失败", unavailable: true };
-  if (auth === "unconfirmed") return { tone: "warn", label: "待确认", unavailable: false };
-  if (r.data?.status === "connected") return { tone: "ok", label: "已连接", unavailable: false };
-  return { tone: "neutral", label: "未验证", unavailable: false };
+  if (auth === "pending") return { tone: "warn", label: t("待授权"), unavailable: true };
+  if (r.data?.status === "error") return { tone: "err", label: t("连接失败"), unavailable: true };
+  if (auth === "unconfirmed") return { tone: "warn", label: t("待确认"), unavailable: false };
+  if (r.data?.status === "connected") return { tone: "ok", label: t("已连接"), unavailable: false };
+  return { tone: "neutral", label: t("未验证"), unavailable: false };
 }
 
 /** "N / M 个工具已选"：已勾选的 / 连接测试发现的（显示时配 tabular-nums）。 */
 export function mcpToolsText(r: Pick<Resource, "data">): string {
   const d = (r.data ?? {}) as { tools?: unknown[]; enabledTools?: unknown[] };
-  return `${d.enabledTools?.length ?? 0} / ${d.tools?.length ?? 0} 个工具已选`;
+  return t("{selected} / {total} 个工具已选", { selected: d.enabledTools?.length ?? 0, total: d.tools?.length ?? 0 });
 }

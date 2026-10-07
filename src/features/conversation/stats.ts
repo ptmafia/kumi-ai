@@ -1,4 +1,5 @@
 import type { Run, Session } from "../../../shared/types";
+import { t } from "@/lib/i18n";
 
 /** 页头统计是整场会话的累计值（spec §7.1）；只有存在真实模型运行时才显示 token，不显示成本。 */
 export function sessionStats(runs: Run[]) {
@@ -18,4 +19,4 @@ export function sessionStats(runs: Run[]) {
  * bootstrap 还没刷新回来（仍是这个旧名）之前先显示本地的，不闪回旧名。
  */
 export const sessionTitle = (fromBootstrap?: Session, loaded?: Session, staleBootName?: string | null) =>
-  (fromBootstrap && fromBootstrap.name !== staleBootName ? fromBootstrap.name : loaded?.name) ?? fromBootstrap?.name ?? "会话";
+  (fromBootstrap && fromBootstrap.name !== staleBootName ? fromBootstrap.name : loaded?.name) ?? fromBootstrap?.name ?? t("会话");

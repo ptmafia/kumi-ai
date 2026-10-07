@@ -1,3 +1,4 @@
+import { interpolate, msg, translate, type Locale, type Params } from "../shared/i18n/index.ts";
 import {
   mkdirSync,
   existsSync,
@@ -99,20 +100,33 @@ export function checkPassword(p: string, hash: string) {
     expected = Buffer.from(key || "", "hex");
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
+/**
+ * 给用户看的错误。message 是中文源文案（可带 {name} 占位符），params 是占位符的值：
+ * e.message 是插值后的中文（日志、测试照旧）；发给客户端时按请求语言翻译（server/api.ts，shared/i18n）。
+ */
 export class ApiError extends Error {
   /** 503 / 429 时告诉客户端多少秒后重试（Retry-After 头） */
   public retryAfter?: number;
+  /** 未插值的源文案（翻译用的键） */
+  public source: string;
+  public params?: Params;
   constructor(
     public status: number,
     message: string,
-    extra: { retryAfter?: number } = {},
+    extra: { retryAfter?: number; params?: Params } = {},
   ) {
-    super(message);
+    super(interpolate(message, extra.params));
+    this.source = message;
+    if (extra.params) this.params = extra.params;
     if (extra.retryAfter) this.retryAfter = extra.retryAfter;
   }
+  /** 按语言渲染 */
+  localized(locale: Locale): string {
+    return translate(locale, this.source, this.params);
+  }
 }
-export function fail(status: number, message: string): never {
-  throw new ApiError(status, message);
+export function fail(status: number, message: string, params?: Params): never {
+  throw new ApiError(status, message, params ? { params } : {});
 }
 export function transaction<T>(
   fn: () => Promise<T>,
@@ -291,11 +305,13 @@ export async function workspaces(userId: string): Promise<Workspace[]> {
 }
 export const parse = <T>(schema: z.ZodType<T>, value: unknown): T => {
   const r = schema.safeParse(value);
-  if (!r.success)
-    fail(
-      400,
-      r.error.issues.map((x) => `${x.path.join(".")}: ${x.message}`).join("; "),
-    );
+  if (!r.success) {
+    const issues = r.error.issues;
+    // 只有一条、且是我们自己写的中文校验文案（refine 里用 msg() 标记的源文案）：整句按请求语言翻译
+    if (issues.length === 1 && /[㐀-鿿]/.test(issues[0].message)) fail(400, issues[0].message);
+    // 其余是 zod 生成的字段级说明（英文），原样作为参数
+    fail(400, "请求参数不合法：{details}", { details: issues.map((x) => `${x.path.join(".")}: ${x.message}`).join("; ") });
+  }
   return r.data!;
 };
 export const agentSchema = z.object({
@@ -438,7 +454,7 @@ export const providerSchema = z
   maxRetries: z.number().int().min(0).max(5).default(2),
   })
   .refine((d) => d.protocol !== "builtin" || isBuiltinProvider(d.builtinProvider), {
-    message: "内置目录模式必须选择一个存在的内置 provider",
+    message: msg("内置目录模式必须选择一个存在的内置 provider"),
     path: ["builtinProvider"],
   });
 export async function validateResource(ctx: Context, kind: Kind, input: any): Promise<any> {

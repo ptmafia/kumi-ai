@@ -10,6 +10,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { AgentResource } from "../listModel";
+import { t } from "@/lib/i18n";
 import { STATUS_LABEL } from "../model";
 
 /** 就绪 / 草稿（三重编码）。编辑器页头也用它；文字取自 STATUS_LABEL。 */
@@ -58,20 +59,20 @@ export function AgentCard({
         {canEdit && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon-sm" aria-label={`Agent 操作 · ${agent.name}`}>
+              <Button variant="ghost" size="icon-sm" aria-label={t("Agent 操作 · {name}", { name: agent.name })}>
                 <MoreHorizontal />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
               <DropdownMenuItem onSelect={onCopy}>
                 <Copy />
-                复制
+                {t("复制")}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem variant="destructive" disabled={!!deleteBlockedReason} onSelect={onDelete}>
                 <Trash2 />
                 <span className="flex flex-col">
-                  <span>删除…</span>
+                  <span>{t("删除…")}</span>
                   {deleteBlockedReason && <span className="text-caption text-ink-3">{deleteBlockedReason}</span>}
                 </span>
               </DropdownMenuItem>
@@ -79,20 +80,21 @@ export function AgentCard({
           </DropdownMenu>
         )}
       </div>
-      <p className="m-0 line-clamp-2 min-h-9 text-caption text-ink-2">{agent.data?.description || "为这个 Agent 配置职责、技能与工具。"}</p>
+      <p className="m-0 line-clamp-2 min-h-9 text-caption text-ink-2">{agent.data?.description || t("为这个 Agent 配置职责、技能与工具。")}</p>
       <p className="m-0 truncate text-micro text-ink-3" title={meta}>
         {meta}
       </p>
       <div className="mt-0.5 flex items-center gap-1.5 border-t border-divider pt-2.5">
         {canEdit && (
           <Button variant="secondary" size="sm" onClick={onStart}>
-            开始对话
+            {t("开始对话")}
           </Button>
         )}
         <Button variant="ghost" size="sm" onClick={onOpen}>
-          {canEdit ? "编辑" : "查看配置"}
+          {canEdit ? t("编辑") : t("查看配置")}
         </Button>
-        <span className="ml-auto text-micro text-ink-3" title={runsTitle}>
+        {/* 英文 / 日文更长：截断（悬停看全文），不换行，卡片高度保持一致 */}
+        <span className="ml-auto min-w-0 truncate text-micro text-ink-3" title={runsTitle ?? runsText}>
           {runsText}
         </span>
       </div>

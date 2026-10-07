@@ -9,6 +9,8 @@
  */
 import type { AgentConfig, Resource } from "../../../shared/types";
 import { DEBUG_PREFIX } from "@/app/sessions";
+import { t } from "@/lib/i18n";
+import { msg } from "../../../shared/i18n/index.ts";
 import { lastUserText, type LiveState } from "@/features/conversation/runState";
 import { isDirty, type AgentDraft } from "./model";
 
@@ -28,19 +30,22 @@ export function debugStatusOf(live: Pick<LiveState, "messages" | "running" | "la
   return { hasHistory: live.running || live.messages.length > 0 || lastInput !== null, running: live.running, lastInput };
 }
 
-export type BarState = { visible: boolean; note: string | null; primary: "保存" | "保存并重试" };
+/** primary 是源文案（中文），显示时再 t()；页面用它判断是不是「保存并重试」 */
+const SAVE = msg("保存");
+export const SAVE_AND_RETRY = msg("保存并重试");
+export type BarState = { visible: boolean; note: string | null; primary: typeof SAVE | typeof SAVE_AND_RETRY };
 /** 未保存浮条（spec §9.4）：调试区正在用旧配置时追加说明；「保存并重试」要等调试运行结束（裁定 M2-10、M2-11）。 */
 export function unsavedBarState(s: { dirty: boolean; debug: DebugStatus }): BarState {
-  if (!s.dirty) return { visible: false, note: null, primary: "保存" };
+  if (!s.dirty) return { visible: false, note: null, primary: SAVE };
   const old = s.debug.hasHistory;
-  return { visible: true, note: old ? "调试仍在用旧配置" : null, primary: old && !s.debug.running && !!s.debug.lastInput ? "保存并重试" : "保存" };
+  return { visible: true, note: old ? t("调试仍在用旧配置") : null, primary: old && !s.debug.running && !!s.debug.lastInput ? SAVE_AND_RETRY : SAVE };
 }
 
 /** 发出一段输入后输入框里留下什么（修复 F4）：还是发出的那段就清空；保存 / 建会话期间又改过，就留下新内容。 */
 export const remainingDraft = (draft: string, sent: string): string => (draft.trim() === sent.trim() ? "" : draft);
 
 /** Agent 在别处被删了：调试区的输入框只读（修复 F3） */
-export const REMOVED_DEBUG_TEXT = "这个 Agent 已被删除，无法调试";
+export const REMOVED_DEBUG_TEXT = t("这个 Agent 已被删除，无法调试");
 
 /**
  * 新建 Agent 保存后交给新编辑器实例的内容。

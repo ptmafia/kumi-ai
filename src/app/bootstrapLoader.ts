@@ -1,5 +1,6 @@
 import type { Bootstrap } from "../../shared/types";
 import { createLatestGate } from "./gate";
+import { t } from "@/lib/i18n";
 
 export type AppState =
   | { status: "loading" }
@@ -25,7 +26,7 @@ export const STALE_MS = 20000;
  * 连接失败页（spec §13）的说明：服务端给了原因（带 HTTP status）就照写；没有 status 的是网络层失败、超时
  * 或返回的不是 JSON，写一句中文（与 M1 conversation/flows.ts 的 NETWORK_LOAD_FAILED 同一处理）。
  */
-export const OFFLINE_NETWORK_REASON = "网络连接失败或服务暂时不可用。";
+export const OFFLINE_NETWORK_REASON = t("网络连接失败或服务暂时不可用。");
 const offlineReason = (e: unknown) => {
   const err = e as { status?: number; message?: string } | null;
   return typeof err?.status === "number" && err.message ? err.message : OFFLINE_NETWORK_REASON;
@@ -110,7 +111,7 @@ export function createBootstrapLoader(deps: BootstrapLoaderDeps) {
       return load(fresh).then(
         () => finish(fresh),
         (e) => {
-          console.warn("后台刷新 bootstrap 失败：", e);
+          console.warn("后台刷新 bootstrap 失败：", e); // i18n-ignore：开发者日志
           finish(fresh, { e });
         },
       );

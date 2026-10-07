@@ -8,6 +8,7 @@
  * - toSavePayload：保存用的请求体，去掉已被删除的引用（裁定 M2-3）。
  */
 import { defaultAgent, type AgentConfig, type Resource } from "../../../shared/types";
+import { locale, t } from "@/lib/i18n";
 
 export const NUMBER_FIELDS = {
   maxTurns: { min: 1, max: 200, step: 1, integer: true },
@@ -83,42 +84,42 @@ export const SET_KEYS: ReadonlySet<DraftKey> = new Set<DraftKey>(["skillIds", "t
  * 单位（秒）和"可选"写在说明文字里，不写进字段名。
  */
 export const FIELD_LABEL: Record<DraftKey, string> = {
-  name: "名称",
-  description: "描述",
-  color: "标识颜色",
-  starters: "开场问题",
-  promptTemplates: "提示词模板",
-  prompt: "系统提示词",
-  skillIds: "Skills",
-  toolIds: "工具",
+  name: t("名称"),
+  description: t("描述"),
+  color: t("标识颜色"),
+  starters: t("开场问题"),
+  promptTemplates: t("提示词模板"),
+  prompt: t("系统提示词"),
+  skillIds: t("Skills"),
+  toolIds: t("工具"),
   mcpIds: "MCP",
-  subAgentIds: "子 Agent",
-  autoApprove: "免审批白名单",
-  memoryEnabled: "使用长期记忆",
-  memoryWrite: "允许保存记忆",
-  artifactEnabled: "允许产出资产",
-  sandboxTools: "沙箱工具",
-  skillCreator: "允许创建技能",
-  soloMode: "Solo 模式",
-  providerId: "模型连接",
-  model: "模型名称覆盖",
-  maxTurns: "最大轮数",
-  maxTokens: "单轮最大输出 tokens",
-  timeoutSeconds: "运行时限",
-  approvalTimeoutSeconds: "单次审批等待上限",
-  reasoningLevel: "推理档位",
+  subAgentIds: t("子 Agent"),
+  autoApprove: t("免审批白名单"),
+  memoryEnabled: t("使用长期记忆"),
+  memoryWrite: t("允许保存记忆"),
+  artifactEnabled: t("允许产出资产"),
+  sandboxTools: t("沙箱工具"),
+  skillCreator: t("允许创建技能"),
+  soloMode: t("Solo 模式"),
+  providerId: t("模型连接"),
+  model: t("模型名称覆盖"),
+  maxTurns: t("最大轮数"),
+  maxTokens: t("单轮最大输出 tokens"),
+  timeoutSeconds: t("运行时限"),
+  approvalTimeoutSeconds: t("单次审批等待上限"),
+  reasoningLevel: t("推理档位"),
   temperature: "Temperature",
-  status: "状态",
+  status: t("状态"),
 };
 
 /** 标识颜色：表单选项与版本差异都从这里取 */
 export const COLOR_OPTIONS = [
-  { value: "blue", label: "蓝色" },
-  { value: "violet", label: "紫色" },
-  { value: "teal", label: "青色" },
+  { value: "blue", label: t("蓝色") },
+  { value: "violet", label: t("紫色") },
+  { value: "teal", label: t("青色") },
 ] as const;
 /** 就绪 / 草稿：状态胶囊、页头、列表筛选、版本差异都从这里取 */
-export const STATUS_LABEL: Record<AgentConfig["status"], string> = { ready: "就绪", draft: "草稿" };
+export const STATUS_LABEL: Record<AgentConfig["status"], string> = { ready: t("就绪"), draft: t("草稿") };
 
 const COLORS: readonly string[] = COLOR_OPTIONS.map((o) => o.value);
 const REASONING: AgentConfig["reasoningLevel"][] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
@@ -190,7 +191,8 @@ export function draftFromConfig(name: string, data?: Partial<AgentConfig> | null
   };
 }
 export const draftFromResource = (r: Pick<Resource<AgentConfig>, "name" | "data">): AgentDraft => draftFromConfig(r.name, r.data);
-export const newAgentDraft = (): AgentDraft => draftFromConfig("", defaultAgent);
+// 默认系统提示词按界面语言（英文、日文界面不预填中文提示词）
+export const newAgentDraft = (): AgentDraft => draftFromConfig("", { ...defaultAgent, prompt: t(defaultAgent.prompt) });
 
 const DECIMAL = /^(?:\d+(?:\.\d*)?|\.\d+)$/;
 /** 与服务端 agentSchema.promptTemplates[].name 同一条正则。 */
@@ -210,7 +212,7 @@ function parseNumberField(field: NumberField, raw: string): number | null {
 }
 function numberError(field: NumberField): string {
   const s = NUMBER_FIELDS[field];
-  return `请填写 ${s.min}–${s.max} 之间的${s.integer ? "整数" : "数值"}`;
+  return s.integer ? t("请填写 {min}–{max} 之间的整数", { min: s.min, max: s.max }) : t("请填写 {min}–{max} 之间的数值", { min: s.min, max: s.max });
 }
 
 const isNumberKey = (k: DraftKey): k is NumberField => k in NUMBER_FIELDS;
@@ -234,40 +236,73 @@ export const isDirty = (original: AgentDraft, draft: AgentDraft): boolean => cha
 
 export type AgentErrors = Partial<Record<string, string>>;
 
-/** id 列表的名词。以拉丁字母开头的前面带一个空格："最多选 30 个 Skill"、"已删除的 Skill"。capabilities.ts、versions.ts 也用它 */
-export const LIST_NOUN: Record<IdListKey, string> = { skillIds: " Skill", toolIds: "工具", mcpIds: " MCP 服务", subAgentIds: "子 Agent" };
+/** 列表的分隔符：中文、日文用「、」，英文用逗号。 */
+export const joinList = (items: string[]): string => items.join(locale() === "en" ? ", " : "、");
+
+/**
+ * id 列表的整句文案（上限、已删除、失效引用、数量）。每种列表各写一整句，不拼名词：语序在英文 / 日文里不同。
+ * 英文要分单复数：n=1 单独一条键（中文两条写法相同）。capabilities.ts、versions.ts 也用它。
+ */
+export const LIST_TEXT: Record<IdListKey, { limit: (n: number) => string; deleted: string; dangling: (n: number) => string; count: (n: number) => string }> = {
+  skillIds: {
+    limit: (n) => t("最多选 {n} 个 Skill", { n }),
+    deleted: t("已删除的 Skill"),
+    dangling: (n) => (n === 1 ? t("配置里还有 1 个已删除的 Skill，保存时会自动移除。") : t("配置里还有 {n} 个已删除的 Skill，保存时会自动移除。", { n })),
+    count: (n) => (n === 1 ? t("1 个 Skill") : t("{n} 个 Skill", { n })),
+  },
+  toolIds: {
+    limit: (n) => t("最多选 {n} 个工具", { n }),
+    deleted: t("已删除的工具"),
+    dangling: (n) => (n === 1 ? t("配置里还有 1 个已删除的工具，保存时会自动移除。") : t("配置里还有 {n} 个已删除的工具，保存时会自动移除。", { n })),
+    count: (n) => (n === 1 ? t("1 个工具") : t("{n} 个工具", { n })),
+  },
+  mcpIds: {
+    limit: (n) => t("最多选 {n} 个 MCP 服务", { n }),
+    deleted: t("已删除的 MCP 服务"),
+    dangling: (n) => (n === 1 ? t("配置里还有 1 个已删除的 MCP 服务，保存时会自动移除。") : t("配置里还有 {n} 个已删除的 MCP 服务，保存时会自动移除。", { n })),
+    count: (n) => (n === 1 ? t("1 个 MCP 服务") : t("{n} 个 MCP 服务", { n })),
+  },
+  subAgentIds: {
+    limit: (n) => t("最多选 {n} 个子 Agent", { n }),
+    deleted: t("已删除的子 Agent"),
+    dangling: (n) => (n === 1 ? t("配置里还有 1 个已删除的子 Agent，保存时会自动移除。") : t("配置里还有 {n} 个已删除的子 Agent，保存时会自动移除。", { n })),
+    count: (n) => (n === 1 ? t("1 个子 Agent") : t("{n} 个子 Agent", { n })),
+  },
+};
+/** 模型连接的数量（版本引用了已删除的连接时用） */
+export const providerCountText = (n: number): string => (n === 1 ? t("1 个模型连接") : t("{n} 个模型连接", { n }));
 
 export function validateAgent(d: AgentDraft, opts: { resources?: Resource[] } = {}): AgentErrors {
   const e: AgentErrors = {};
   const name = d.name.trim();
-  if (!name) e.name = "请输入 Agent 名称";
-  else if (name.length > LIMITS.name) e.name = `名称最多 ${LIMITS.name} 个字`;
-  if (d.description.length > LIMITS.description) e.description = `描述最多 ${LIMITS.description} 个字`;
-  if (d.starters.filter((s) => s.trim()).length > LIMITS.starters) e.starters = `开场问题最多 ${LIMITS.starters} 条`;
+  if (!name) e.name = t("请输入 Agent 名称");
+  else if (name.length > LIMITS.name) e.name = t("名称最多 {n} 个字", { n: LIMITS.name });
+  if (d.description.length > LIMITS.description) e.description = t("描述最多 {n} 个字", { n: LIMITS.description });
+  if (d.starters.filter((s) => s.trim()).length > LIMITS.starters) e.starters = t("开场问题最多 {n} 条", { n: LIMITS.starters });
   d.starters.forEach((s, i) => {
-    if (s.trim().length > LIMITS.starter) e[`starters.${i}`] = `每条最多 ${LIMITS.starter} 个字`;
+    if (s.trim().length > LIMITS.starter) e[`starters.${i}`] = t("每条最多 {n} 个字", { n: LIMITS.starter });
   });
   // 提示词模板：与服务端 agentSchema.promptTemplates 一致。名字与正文都空的行是还没填的空行，
   // 保存时丢掉，不报错；只填了一边才算错。
   const filled = d.promptTemplates.filter((t) => t.name.trim() || t.content.trim());
-  if (filled.length > LIMITS.promptTemplates) e.promptTemplates = `提示词模板最多 ${LIMITS.promptTemplates} 条`;
+  if (filled.length > LIMITS.promptTemplates) e.promptTemplates = t("提示词模板最多 {n} 条", { n: LIMITS.promptTemplates });
   const seen = new Set<string>();
-  d.promptTemplates.forEach((t, i) => {
-    const name = t.name.trim();
-    if (!name && !t.content.trim()) return;
-    if (!name) e[`promptTemplates.${i}.name`] = "请填写模板名";
-    else if (!TEMPLATE_NAME.test(name)) e[`promptTemplates.${i}.name`] = `模板名只能用小写字母、数字、- 和 _，不超过 ${LIMITS.templateName} 个字符`;
-    else if (seen.has(name)) e[`promptTemplates.${i}.name`] = "模板名重复";
+  d.promptTemplates.forEach((tpl, i) => {
+    const name = tpl.name.trim();
+    if (!name && !tpl.content.trim()) return;
+    if (!name) e[`promptTemplates.${i}.name`] = t("请填写模板名");
+    else if (!TEMPLATE_NAME.test(name)) e[`promptTemplates.${i}.name`] = t("模板名只能用小写字母、数字、- 和 _，不超过 {n} 个字符", { n: LIMITS.templateName });
+    else if (seen.has(name)) e[`promptTemplates.${i}.name`] = t("模板名重复");
     seen.add(name);
-    if (!t.content.trim()) e[`promptTemplates.${i}.content`] = "请填写模板正文";
-    else if (t.content.length > LIMITS.templateContent) e[`promptTemplates.${i}.content`] = `模板正文最多 ${LIMITS.templateContent} 个字`;
+    if (!tpl.content.trim()) e[`promptTemplates.${i}.content`] = t("请填写模板正文");
+    else if (tpl.content.length > LIMITS.templateContent) e[`promptTemplates.${i}.content`] = t("模板正文最多 {n} 个字", { n: LIMITS.templateContent });
   });
-  if (!d.prompt.trim()) e.prompt = "请填写系统提示词";
-  else if (d.prompt.length > LIMITS.prompt) e.prompt = `系统提示词最多 ${LIMITS.prompt} 个字`;
-  for (const { key } of ID_LISTS) if (d[key].length > LIMITS[key]) e[key] = `最多选 ${LIMITS[key]} 个${LIST_NOUN[key]}`;
+  if (!d.prompt.trim()) e.prompt = t("请填写系统提示词");
+  else if (d.prompt.length > LIMITS.prompt) e.prompt = t("系统提示词最多 {n} 个字", { n: LIMITS.prompt });
+  for (const { key } of ID_LISTS) if (d[key].length > LIMITS[key]) e[key] = LIST_TEXT[key].limit(LIMITS[key]);
   if (opts.resources && d.providerId !== "demo" && !opts.resources.some((r) => r.kind === "provider" && r.id === d.providerId))
-    e.providerId = "所选的模型连接已被删除，请重新选择";
-  if (d.model.length > LIMITS.model) e.model = `模型名称最多 ${LIMITS.model} 个字`;
+    e.providerId = t("所选的模型连接已被删除，请重新选择");
+  if (d.model.length > LIMITS.model) e.model = t("模型名称最多 {n} 个字", { n: LIMITS.model });
   for (const k of NUMBER_KEYS) if (parseNumberField(k, d[k]) === null) e[k] = numberError(k);
   return e;
 }

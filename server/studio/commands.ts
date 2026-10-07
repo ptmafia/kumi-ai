@@ -7,7 +7,8 @@ import { BACKGROUND_CONTEXT, type AgentLane } from "@earendil-works/pi-agent-cor
 import { IsNull } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { RunCommands, type RunCommandRow } from "../db/entities.ts";
-import { id as newId, now, type Context } from "../store";
+import { ApiError, id as newId, now, type Context } from "../store";
+import { interpolate, msg, type Params } from "../../shared/i18n/index.ts";
 import { emit } from "../runtime";
 import { abortRunCascade, harnessCancelReasons } from "./concurrency";
 
@@ -18,7 +19,10 @@ export type RunCommand =
   | { kind: "cancelQueued"; entryId: string };
 export type CommandResult =
   | { ok: true; entryId?: string; kind?: string }
-  | { ok: false; error: string };
+  | { ok: false; error: string; source?: string; params?: Params };
+
+/** 失败结果：error 是插值后的中文（留痕、日志）；source + params 留给接口按请求语言翻译（fail(409, source, params)） */
+const failed = (source: string, params?: Params): CommandResult => ({ ok: false, error: interpolate(source, params), source, ...(params ? { params } : {}) });
 
 let commandPollMs = Math.max(20, Number(process.env.COMMAND_POLL_MS) || 500);
 export function _setCommandPollMsForTests(ms: number | undefined) {
@@ -70,7 +74,7 @@ export async function waitForCommandResult(commandId: string, timeoutMs = COMMAN
       try {
         return JSON.parse(row.result) as CommandResult;
       } catch {
-        return { ok: false, error: "命令结果无法解析" };
+        return failed(msg("命令结果无法解析"));
       }
     }
     if (Date.now() >= deadline) return undefined;
@@ -94,17 +98,18 @@ export async function applyRunCommand(ctx: Context, runId: string, lane: AgentLa
             : cmd.mode === "nextRun"
               ? await lane.nextRun(cmd.input, undefined, BACKGROUND_CONTEXT)
               : await lane.steer(cmd.input, undefined, BACKGROUND_CONTEXT);
-        if (!result.ok) return { ok: false, error: `插话失败：${result.error._tag}` };
+        if (!result.ok) return failed(msg("插话失败：{error}"), { error: result.error._tag });
         emit(ctx, runId, "steered", { mode: cmd.mode, input: cmd.input, entryId: result.value.entryId });
         return { ok: true, entryId: result.value.entryId };
       }
       case "cancelQueued": {
         const result = await lane.cancelQueued(cmd.entryId, BACKGROUND_CONTEXT);
-        if (!result.ok) return { ok: false, error: `取消排队项失败：${result.error._tag}` };
+        if (!result.ok) return failed(msg("取消排队项失败：{error}"), { error: result.error._tag });
         return { ok: true, kind: result.value.kind };
       }
     }
   } catch (e) {
+    if (e instanceof ApiError) return failed(e.source, e.params);
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }
 }
@@ -146,7 +151,7 @@ export function pollRunCommands(ctx: Context, runId: string, lane: AgentLane): (
         .catch(() => ({ affected: 0 }));
       if (!claimed.affected) continue;
       const cmd = parseCommand(row);
-      const result: CommandResult = cmd ? await applyRunCommand(ctx, runId, lane, cmd) : { ok: false, error: `无法识别的命令：${row.kind}` };
+      const result: CommandResult = cmd ? await applyRunCommand(ctx, runId, lane, cmd) : failed(msg("无法识别的命令：{kind}"), { kind: row.kind });
       await repo(RunCommands).update({ id: row.id }, { result: JSON.stringify(result) }).catch(() => undefined);
     }
   };

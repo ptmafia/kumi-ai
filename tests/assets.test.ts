@@ -159,8 +159,8 @@ test("AssetHeader（可编辑）：衬线名称、来自会话、版本选择、
   assert.match(html, /<h1 class="[^"]*font-serif[^"]*">落地页诊断报告<\/h1>/);
   assert.match(html, />来自会话 ↗<\/button>/);
   assert.match(html, /aria-label="查看版本"/);
-  assert.match(html, />下载<\/button>/);
-  assert.match(html, />新窗口<\/button>/);
+  assert.match(html, /<button[^>]*aria-label="下载"/); // 只放图标，无障碍名称不变
+  assert.match(html, /<button[^>]*aria-label="新窗口"/); // 只放图标，无障碍名称不变
   assert.match(html, /aria-label="资产操作"/);
   assert.match(html, />编辑描述<\/button>/);
   assert.match(html, /没有描述/);

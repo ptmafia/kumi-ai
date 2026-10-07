@@ -3,6 +3,7 @@ import { id, now, transaction, addResource, type Context } from "./store";
 import { repo } from "./db/data-source.ts";
 import { Workspaces, Memberships } from "./db/entities.ts";
 import { importSkill } from "./skills";
+import { translate, type Locale } from "../shared/i18n/index.ts";
 
 export const exampleSkill = `---
 name: landing-page-diagnosis
@@ -27,11 +28,62 @@ metadata:
 - 没有页面内容时，不推断具体设计问题。
 - 涉及投放、预算、消息发送时，先提出建议并等待业务授权。
 `;
+/** 示例技能的英文、日文版本（技能正文是给模型读的，按工作空间创建者的语言写） */
+const exampleSkillEn = `---
+name: landing-page-diagnosis
+description: Analyze landing page conversion drops, ad traffic quality and funnel issues. Use when the user asks about conversion rates, page performance or marketing optimization.
+license: MIT
+metadata:
+  author: Pi Studio
+  version: "1.0"
+---
+# Landing page diagnosis
+
+## Analysis order
+1. Confirm the target page, conversion event, time range and comparison period.
+2. Check metric definitions, sample size and data completeness.
+3. Use authorized tools to fetch data; clearly separate sample data from real business data.
+4. Break the change down by traffic source, device and funnel step.
+5. Report known facts, hypotheses to verify, next experiments and success metrics.
+
+## Output requirements
+- Back every conclusion with evidence and list missing information explicitly.
+- Do not treat correlation as causation.
+- Without page content, do not infer specific design problems.
+- For ad spend, budgets or outbound messages, propose first and wait for business approval.
+`;
+const exampleSkillJa = `---
+name: landing-page-diagnosis
+description: ランディングページのコンバージョン低下、広告流入の質、ファネルの問題を分析する。コンバージョン率、ページの成果、マーケティング改善について聞かれたときに使う。
+license: MIT
+metadata:
+  author: Pi Studio
+  version: "1.0"
+---
+# ランディングページ診断
+
+## 分析の順序
+1. 対象ページ、コンバージョンイベント、期間、比較期間を確認する。
+2. 指標の定義、サンプル数、データの完全性を確認する。
+3. 許可されたツールでデータを取得し、サンプルデータと実際の業務データを明確に区別する。
+4. 流入元、デバイス、ファネルの段階ごとに変化を分解する。
+5. 判明している事実、検証すべき仮説、次の実験、成功指標をまとめる。
+
+## 出力の要件
+- すべての結論に根拠を示し、不足している情報は明記する。
+- 相関を因果関係として扱わない。
+- ページの内容がない場合、具体的なデザインの問題を推測しない。
+- 広告配信、予算、メッセージ送信に関わる場合は、まず提案して業務側の承認を待つ。
+`;
+const EXAMPLE_SKILL: Record<Locale, string> = { zh: exampleSkill, en: exampleSkillEn, ja: exampleSkillJa };
+
 export async function createWorkspace(
   userId: string,
   name: string,
+  locale: Locale = "zh",
   withExample = true,
 ) {
+  const tr = (s: string) => translate(locale, s);
   const wid = id("ws"),
     ctx: Context = { workspaceId: wid, userId, role: "owner" };
   await transaction(async () => {
@@ -45,25 +97,25 @@ export async function createWorkspace(
     await repo(Memberships).insert({ workspaceId: wid, userId, role: "owner" });
   });
   if (withExample) {
-    const skill = await importSkill(ctx, "SKILL.md", Buffer.from(exampleSkill));
-    const metrics = await addResource(ctx, "tool", "示例营销指标", {
+    const skill = await importSkill(ctx, "SKILL.md", Buffer.from(EXAMPLE_SKILL[locale]));
+    const metrics = await addResource(ctx, "tool", tr("示例营销指标"), {
       description:
-        "返回明确标注为示例的落地页与渠道数据，用来验证工具调用流程。",
+        tr("返回明确标注为示例的落地页与渠道数据，用来验证工具调用流程。"),
       type: "builtin",
       builtin: "metrics_demo",
       url: "",
       method: "POST",
       schema: {
         type: "object",
-        properties: { period: { type: "string", description: "分析周期" } },
+        properties: { period: { type: "string", description: tr("分析周期") } },
         additionalProperties: false,
       },
       headers: {},
       approval: false,
       enabled: true,
     });
-    const calculator = await addResource(ctx, "tool", "指标计算器", {
-      description: "对输入数字进行加减乘除、转化率和变化率计算。",
+    const calculator = await addResource(ctx, "tool", tr("指标计算器"), {
+      description: tr("对输入数字进行加减乘除、转化率和变化率计算。"),
       type: "builtin",
       builtin: "calculator",
       url: "",
@@ -85,12 +137,13 @@ export async function createWorkspace(
       approval: false,
       enabled: true,
     });
-    await addResource(ctx, "agent", "落地页诊断助手", {
+    await addResource(ctx, "agent", tr("落地页诊断助手"), {
       ...defaultAgent,
-      description: "分析转化漏斗与流量质量，给出有依据、可验证的优化建议。",
+      prompt: tr(defaultAgent.prompt),
+      description: tr("分析转化漏斗与流量质量，给出有依据、可验证的优化建议。"),
       skillIds: [skill.id],
       toolIds: [metrics.id, calculator.id],
-      starters: ["诊断本周落地页的转化漏斗", "对比移动端和桌面端的跳出率"],
+      starters: [tr("诊断本周落地页的转化漏斗"), tr("对比移动端和桌面端的跳出率")],
       status: "ready",
     });
   }

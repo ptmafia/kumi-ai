@@ -12,24 +12,37 @@ import { now, resource, resourceSecret, type Context } from "../store";
 import { modelFor, streamFor, streamOptionsFor } from "../runtime";
 import { safeFetch } from "../network";
 import type { AgentConfig } from "../../shared/types";
+import { detectTextLocale, type Locale } from "../../shared/i18n/index.ts";
 
 export const TITLE_MAX = 16;
 
-const SYSTEM_PROMPT =
-  "你负责给对话起标题。用不超过 16 个字概括用户这次的任务，只输出标题本身，不要标点、引号或解释。";
+// i18n-ignore：发给模型的提示词，按用户输入的语言各写一份
+const TITLE_PROMPT: Record<Locale, string> = {
+  zh: "你负责给对话起标题。用不超过 16 个字概括用户这次的任务，只输出标题本身，不要标点、引号或解释。",
+  en: "You write titles for conversations. Summarize the user's task in at most 6 words. Output only the title itself, with no punctuation, quotes or explanation.",
+  ja: "あなたは会話にタイトルを付けます。ユーザーの依頼を 16 文字以内で要約し、タイトルだけを出力してください。句読点、引用符、説明は不要です。",
+};
+export const titlePromptFor = (lang: Locale) => TITLE_PROMPT[lang];
+/** 标题长度上限：中文、日文按字，英文按字符（不在单词中间断开） */
+const TITLE_LIMIT: Record<Locale, number> = { zh: TITLE_MAX, ja: TITLE_MAX, en: 40 };
 
 /** 清洗模型返回：取第一个非空行，去掉"标题："前缀、首尾引号括号、句末标点，截到 16 字；清洗后为空返回 null。 */
-export function sanitizeTitle(raw: string): string | null {
+export function sanitizeTitle(raw: string, lang: Locale = "zh"): string | null {
   let t =
     (raw || "")
       .split(/\r?\n/)
       .map((l) => l.trim())
       .find(Boolean) ?? "";
-  t = t.replace(/^(标题|题目|title)\s*[:：]\s*/i, "");
+  t = t.replace(/^(标题|题目|title|タイトル)\s*[:：]\s*/i, "");
   t = t.replace(/^["'“”‘’「」『』《》【】\s]+|["'“”‘’「」『』《》【】\s]+$/g, "");
   t = t.replace(/[。．.！!？?；;，,、]+$/u, "").trim();
   if (!t) return null;
-  return Array.from(t).slice(0, TITLE_MAX).join("");
+  const chars = Array.from(t);
+  if (chars.length <= TITLE_LIMIT[lang]) return t;
+  const cut = chars.slice(0, TITLE_LIMIT[lang]).join("");
+  // 英文：退到最后一个空格，不把单词截成半个
+  if (lang === "en") return cut.slice(0, cut.lastIndexOf(" ") > 0 ? cut.lastIndexOf(" ") : cut.length).trim();
+  return cut;
 }
 
 export type TitleDeps = {
@@ -44,7 +57,7 @@ async function completeWithAgentModel(ctx: Context, agent: AgentConfig, input: s
   const result = await streamFor(provider)(
     model as any,
     {
-      systemPrompt: SYSTEM_PROMPT,
+      systemPrompt: TITLE_PROMPT[detectTextLocale(input)],
       messages: [{ role: "user", content: input.slice(0, 2000), timestamp: now() }],
     },
     {
@@ -86,7 +99,7 @@ export async function maybeGenerateTitle(
   try {
     const agent = (await resource(ctx, agentId, "agent")).data as AgentConfig;
     if (!agent.providerId || agent.providerId === "demo") return;
-    const title = sanitizeTitle(await deps.complete(ctx, agent, input));
+    const title = sanitizeTitle(await deps.complete(ctx, agent, input), detectTextLocale(input));
     if (title && title !== provisional) await applyTitle(ctx, sessionId, provisional, title);
   } catch (e) {
     console.warn("[session-title] 自动命名失败：", (e as Error).message);

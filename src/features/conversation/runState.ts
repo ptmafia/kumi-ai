@@ -7,18 +7,21 @@
  */
 import type { ChatMessage } from "../../../shared/types";
 import type { ErrorKind, LiveNotice, LiveTool, PendingApproval, QueuedItem } from "./types";
+import { joinList, locale, t } from "@/lib/i18n";
 
 export type RunEvent = { id: number; type: string; data: any; createdAt: number };
 
 /** 被中断的运行（F8）：服务滚动升级时把在途运行停掉，run_finished / runs 表的 status 是 "interrupted" */
 export const INTERRUPTED_TEXT = {
-  notice: "服务升级中断了这次运行",
-  continue: "继续",
+  notice: t("服务升级中断了这次运行"),
+  continue: t("继续"),
+  // i18n-ignore：「继续」发给模型的提示词，按用户消息落库，不是界面文案
   prompt: "请继续完成刚才被中断的工作。",
 } as const;
 
 /** 给用户看的中断说明：服务升级（或没给原因）统一一句；其他原因（例如服务异常退出后的启动收尾）照写服务端的说明 */
 export function interruptedText(error: string | null | undefined): string {
+  // i18n-ignore：匹配服务端写进 runs.error 的固定原因（SERVER_RESTART_REASON），显示时再经 serverText 翻译
   return !error || error.includes("服务升级") ? INTERRUPTED_TEXT.notice : error;
 }
 
@@ -80,7 +83,7 @@ export const initialLive = (messages: ChatMessage[], runId: string | null): Live
   replay: !!runId,
 });
 
-const COMPACTED = "较早的对话已压缩为摘要";
+const COMPACTED = t("较早的对话已压缩为摘要");
 
 /** 最后一条用户消息的文本（trim 后）；没有用户消息时为 null。判断"某段输入是否已经落库"都用它。 */
 export function lastUserText(messages: ChatMessage[]): string | null {
@@ -173,13 +176,13 @@ function reduceEvent(s: LiveState, e: RunEvent): LiveState {
       // 服务端的运行期提示（Phase 9：沙箱不可用等）：一条提示条，不是错误
       return addNotice(s, `notice-${e.id}`, d.tone === "info" ? "info" : "warn", String(d.text ?? ""));
     case "interrupted_effects": {
-      const labels = (d.interrupted ?? []).map((t: { label: string }) => `「${t.label}」`).join("、");
-      const text = d.message || `上次运行执行${labels}时服务中断，结果未知`;
+      const labels = joinList((d.interrupted ?? []).map((x: { label: string }) => (locale() === "en" ? `"${x.label}"` : `「${x.label}」`)));
+      const text = d.message || t("上次运行执行{labels}时服务中断，结果未知", { labels });
       return addNotice(s, `notice-${e.id}`, "warn", text);
     }
     case "run_finished": {
       const base = { ...s, running: false, partial: "", approvals: [] as PendingApproval[], pendingUser: null, queue: [] as QueuedItem[], reconnecting: false };
-      if (d.status === "cancelled") return addNotice(base, `notice-${e.id}`, "info", d.error || "已停止运行");
+      if (d.status === "cancelled") return addNotice(base, `notice-${e.id}`, "info", d.error || t("已停止运行"));
       if (d.status === "interrupted") return { ...base, interrupted: interruptedText(d.error) };
       return { ...base, error: d.error || null, errorKind: d.error ? "run" : null };
     }

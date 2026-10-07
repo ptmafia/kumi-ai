@@ -5,6 +5,7 @@
 //             前端 / 负载均衡换个实例重试）；在途运行继续跑完；其余请求（读、SSE、审批）照常
 // 只进不退：draining 之后不会回到 ready。
 import { ApiError } from "./store";
+import { msg } from "../shared/i18n/index.ts";
 
 export type Phase = "starting" | "ready" | "draining";
 
@@ -27,7 +28,7 @@ export function beginDrain(): void {
 
 /** 新运行的入口（API 发起的顶层运行、nextRun 接力）调用：排空中直接拒绝。call_agent 子运行属于在途运行，不检查。 */
 export function assertAcceptingRuns(): void {
-  if (current === "draining") throw new ApiError(503, "服务正在升级，请稍后重试", { retryAfter: 2 });
+  if (current === "draining") throw new ApiError(503, msg("服务正在升级，请稍后重试"), { retryAfter: 2 });
 }
 
 export function _resetForTests(): void {

@@ -13,6 +13,7 @@ import { dataDelete, dataGet, dataList, dataSet, APP_DATA_KEY_MAX } from "./app-
 import { effectiveScopes, getInstall, loadApp, type AppInstallState, type AppRef, type LoadedApp } from "./installs";
 import { scopeLabel } from "./manifest";
 import type { ArtifactConfig, Resource } from "../../../shared/types";
+import { interpolate, msg, type Params } from "../../../shared/i18n/index.ts";
 
 export type InvokeContext = { ctx: Context; app: LoadedApp; install: AppInstallState; signal?: AbortSignal };
 export type Capability<A = any> = {
@@ -52,7 +53,7 @@ function takeRate(key: string) {
     windows.set(key, { count: 1, resetAt: t + 60_000 });
     return;
   }
-  if (w.count >= limit) fail(429, `应用调用太频繁（每分钟最多 ${limit} 次），请稍后再试`);
+  if (w.count >= limit) fail(429, "应用调用太频繁（每分钟最多 {n} 次），请稍后再试", { n: limit });
   w.count++;
 }
 
@@ -67,24 +68,24 @@ export async function invokeCapability(
   token?: { scopes: string[]; readOnly: boolean },
 ): Promise<unknown> {
   const cap = registry.get(name);
-  if (!cap) fail(400, `未知能力 ${name}`);
+  if (!cap) fail(400, "未知能力 {name}", { name });
   const app = await loadApp(ctx, ref);
   if (!app.available) fail(403, app.unavailableReason!);
   const install = await getInstall(ctx, ref);
   if (!install.installed) fail(403, "还没有安装这个应用");
   const parsed = cap!.schema.safeParse(rawArgs ?? {});
-  if (!parsed.success) fail(400, `参数不合法：${parsed.error.issues.map((i) => `${i.path.join(".") || "args"} ${i.message}`).join("；")}`);
+  if (!parsed.success) fail(400, "参数不合法：{details}", { details: parsed.error.issues.map((i) => `${i.path.join(".") || "args"} ${i.message}`).join("；") });
   // 限流放在所有拒绝之前：缺权限的调用同样计数，坏掉或恶意的应用刷不爆审计表
   takeRate(`${ref}\0${ctx.workspaceId}\0${ctx.userId}`);
-  const deny = async (status: number, message: string): Promise<never> => {
-    await audit(ctx, "app.invoke", ref, { capability: name, ok: false, error: message.slice(0, 200) });
-    fail(status, message);
+  const deny = async (status: number, message: string, params?: Params): Promise<never> => {
+    await audit(ctx, "app.invoke", ref, { capability: name, ok: false, error: interpolate(message, params).slice(0, 200) });
+    fail(status, message, params);
   };
   const scope = cap!.scope(parsed.data, app);
   // 工具后端（应用令牌）不能调 Agent：否则「Agent → 应用工具 → agents.chat → 同一个 Agent → 工具……」会无限递归
-  if (token && cap!.name === "agents.chat") await deny(403, "应用的工具里不能调用 Agent（会造成 Agent 与工具互相递归）；在应用页面里可以用 studio.agents.chat");
-  if (token?.readOnly && cap!.write) await deny(403, "只读工具不能调用有副作用的能力（在 studio-app.json 里把这个工具的 effect 改成 write）");
-  if (!effectiveScopes(app, install).includes(scope) || (token && !token.scopes.includes(scope))) await deny(403, `应用没有获得「${scopeLabel(scope, app.manifest)}」权限`);
+  if (token && cap!.name === "agents.chat") await deny(403, msg("应用的工具里不能调用 Agent（会造成 Agent 与工具互相递归）；在应用页面里可以用 studio.agents.chat"));
+  if (token?.readOnly && cap!.write) await deny(403, msg("只读工具不能调用有副作用的能力（在 studio-app.json 里把这个工具的 effect 改成 write）"));
+  if (!effectiveScopes(app, install).includes(scope) || (token && !token.scopes.includes(scope))) await deny(403, msg("应用没有获得「{scope}」权限"), { scope: scopeLabel(scope, app.manifest) });
   try {
     const value = await cap!.handler({ ctx, app, install, signal }, parsed.data, emit);
     // 只审计有副作用的调用（读调用每分钟可达上百次，记下来只会淹没审计表）；被拒的调用在下面一律记

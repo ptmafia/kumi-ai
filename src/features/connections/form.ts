@@ -1,4 +1,5 @@
 import type { Resource } from "../../../shared/types";
+import { t } from "@/lib/i18n";
 import type { ConnKind } from "./model";
 
 /**
@@ -34,7 +35,7 @@ export const MAX_ENABLED_TOOLS = 60;
 const pretty = (v: unknown) => JSON.stringify(v, null, 2);
 
 /** 新建工具时的参数定义（旧 Resources.tsx 的 toolDefaults）。 */
-export const DEFAULT_TOOL_SCHEMA = { type: "object", properties: { query: { type: "string", description: "查询内容" } }, required: ["query"] };
+export const DEFAULT_TOOL_SCHEMA = { type: "object", properties: { query: { type: "string", description: t("查询内容") } }, required: ["query"] };
 /** 切到内置工具时重置成的 schema（旧 ConnectionForm 的写法：切回 HTTP 时不恢复）。 */
 const BUILTIN_RESET_SCHEMA = { type: "object", properties: {}, additionalProperties: false };
 /** 选中某个内置能力时预设的 schema。 */
@@ -52,9 +53,9 @@ export const BUILTIN_SCHEMAS: Record<BuiltinId, object> = {
   metrics_demo: { type: "object", properties: { period: { type: "string" } } },
 };
 export const BUILTIN_LABEL: Record<BuiltinId, string> = {
-  current_time: "当前时间",
-  calculator: "指标计算器",
-  metrics_demo: "示例营销指标（固定演示数据）",
+  current_time: t("当前时间"),
+  calculator: t("指标计算器"),
+  metrics_demo: t("示例营销指标（固定演示数据）"),
 };
 
 export function draftFromResource(kind: ConnKind, r: Resource | null): ConnectionDraft {
@@ -112,9 +113,9 @@ export function savedSecretAfterSave(
   if (was === "oauth" && auth !== "oauth")
     return {
       keepsSecret: false,
-      note: auth === "bearer" ? "从 OAuth 切换过来：原来的授权凭证会在保存时清除，请填写新的 Token。" : "从 OAuth 切换过来：原来的授权凭证会在保存时清除。",
+      note: auth === "bearer" ? t("从 OAuth 切换过来：原来的授权凭证会在保存时清除，请填写新的 Token。") : t("从 OAuth 切换过来：原来的授权凭证会在保存时清除。"),
     };
-  if (was !== "oauth" && auth === "oauth") return { keepsSecret: false, note: had ? "切到 OAuth 后，已保存的 Bearer Token 会在保存时清除。" : null };
+  if (was !== "oauth" && auth === "oauth") return { keepsSecret: false, note: had ? t("切到 OAuth 后，已保存的 Bearer Token 会在保存时清除。") : null };
   return { keepsSecret: had, note: null };
 }
 /** 勾选"移除已保存的密钥"时清掉这次填的新值：两者不能同时生效。 */
@@ -127,7 +128,7 @@ export function toggleTool(d: ConnectionDraft, name: string): ConnectionDraft {
 
 const SENSITIVE = /authorization|token|secret|api.?key|password/i;
 const RESERVED = ["host", "cookie", "connection", "content-length", "transfer-encoding"];
-const NOT_JSON = "不是有效的 JSON：检查引号、逗号和括号是否成对";
+const NOT_JSON = t("不是有效的 JSON：检查引号、逗号和括号是否成对");
 const isPlainObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
 /** 额外请求头：空白视为 {}；规则与服务端 safeHeaders、敏感字段拦截一致，提前在表单里说清楚。 */
@@ -139,28 +140,28 @@ export function parseHeaders(text: string): { value: Record<string, string> } | 
   } catch {
     return { error: NOT_JSON };
   }
-  if (!isPlainObject(v)) return { error: '请求头要写成 JSON 对象，例如 {"X-Team": "growth"}' };
+  if (!isPlainObject(v)) return { error: t('请求头要写成 JSON 对象，例如 {example}', { example: '{"X-Team": "growth"}' }) };
   for (const [k, val] of Object.entries(v)) {
-    if (!/^[a-zA-Z0-9-]+$/.test(k)) return { error: `请求头名「${k}」只能包含字母、数字和连字符` };
-    if (RESERVED.includes(k.toLowerCase())) return { error: `「${k}」由系统设置，不能自定义` };
-    if (SENSITIVE.test(k)) return { error: `「${k}」像是认证信息，请填到上面的密钥栏，不要放进请求头` };
-    if (typeof val !== "string") return { error: `请求头「${k}」的值要用引号写成字符串` };
-    if (/[\r\n]/.test(val)) return { error: `请求头「${k}」的值不能换行` };
+    if (!/^[a-zA-Z0-9-]+$/.test(k)) return { error: t("请求头名「{name}」只能包含字母、数字和连字符", { name: k }) };
+    if (RESERVED.includes(k.toLowerCase())) return { error: t("「{name}」由系统设置，不能自定义", { name: k }) };
+    if (SENSITIVE.test(k)) return { error: t("「{name}」像是认证信息，请填到上面的密钥栏，不要放进请求头", { name: k }) };
+    if (typeof val !== "string") return { error: t("请求头「{name}」的值要用引号写成字符串", { name: k }) };
+    if (/[\r\n]/.test(val)) return { error: t("请求头「{name}」的值不能换行", { name: k }) };
   }
   return { value: v as Record<string, string> };
 }
 
 /** 参数定义：必须是 JSON 对象，根类型为 object（服务端 validateResource 的规则）。 */
 export function parseSchema(text: string): { value: Record<string, unknown> } | { error: string } {
-  if (!text.trim()) return { error: "请填写参数定义" };
+  if (!text.trim()) return { error: t("请填写参数定义") };
   let v: unknown;
   try {
     v = JSON.parse(text);
   } catch {
     return { error: NOT_JSON };
   }
-  if (!isPlainObject(v)) return { error: "参数定义要写成 JSON 对象" };
-  if (v.type !== "object") return { error: '参数定义的根类型必须是 object（"type": "object"）' };
+  if (!isPlainObject(v)) return { error: t("参数定义要写成 JSON 对象") };
+  if (v.type !== "object") return { error: t('参数定义的根类型必须是 object（"type": "object"）') };
   return { value: v };
 }
 
@@ -168,15 +169,15 @@ const needsUrl = (kind: ConnKind, d: ConnectionDraft) => kind === "mcp" || d.typ
 
 export function validateConnection(kind: ConnKind, d: ConnectionDraft): ConnErrors {
   const e: ConnErrors = {};
-  if (!d.name.trim()) e.name = "请输入名称";
-  else if (d.name.trim().length > 80) e.name = "名称最多 80 个字";
-  if (kind === "tool" && !d.description.trim()) e.description = "请描述用途：Agent 靠它判断什么时候调用这个工具";
-  else if (d.description.length > 1000) e.description = "描述最多 1000 个字";
+  if (!d.name.trim()) e.name = t("请输入名称");
+  else if (d.name.trim().length > 80) e.name = t("名称最多 80 个字");
+  if (kind === "tool" && !d.description.trim()) e.description = t("请描述用途：Agent 靠它判断什么时候调用这个工具");
+  else if (d.description.length > 1000) e.description = t("描述最多 1000 个字");
   if (needsUrl(kind, d)) {
     const url = d.url.trim();
-    if (!url) e.url = "请输入 URL";
-    else if (!/^https?:\/\//i.test(url)) e.url = "URL 要以 http:// 或 https:// 开头";
-    else if (url.length > 2048) e.url = "URL 最多 2048 个字符";
+    if (!url) e.url = t("请输入 URL");
+    else if (!/^https?:\/\//i.test(url)) e.url = t("URL 要以 http:// 或 https:// 开头");
+    else if (url.length > 2048) e.url = t("URL 最多 2048 个字符");
   }
   if (needsUrl(kind, d)) {
     const h = parseHeaders(d.headersText);

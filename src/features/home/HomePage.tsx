@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { agentCapabilities, agentModelLabel, isDemoAgent } from "@/app/agentInfo";
 import { canEdit as canEditRole } from "@/app/permissions";
 import { go } from "@/app/useRoute";
+import { t } from "@/lib/i18n";
 import { Composer } from "@/features/conversation/Composer";
 import { setOutbox } from "@/features/conversation/outbox";
 import { draftKey, usePersistentDraft } from "@/features/conversation/drafts";
@@ -49,7 +50,7 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
       go({ name: "chat", sessionId: s.id });
       void refresh().catch(() => {});
     } catch (e) {
-      toast.error(`新建会话失败：${(e as Error).message}`);
+      toast.error(t("新建会话失败：{message}", { message: (e as Error).message }));
       setBusy(false);
     }
   };
@@ -58,9 +59,9 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center">
         {canEdit ? (
-          <EmptyState icon={Bot} title="先创建一个 Agent" description="Agent 决定了由谁来完成对话：它的职责、能用的技能和工具。" action={<Button onClick={() => go({ name: "agent", agentId: "new" })}>新建 Agent</Button>} />
+          <EmptyState icon={Bot} title={t("先创建一个 Agent")} description={t("Agent 决定了由谁来完成对话：它的职责、能用的技能和工具。")} action={<Button onClick={() => go({ name: "agent", agentId: "new" })}>{t("新建 Agent")}</Button>} />
         ) : (
-          <EmptyState icon={Bot} title="这个工作空间还没有 Agent" description="请联系工作空间所有者创建。" />
+          <EmptyState icon={Bot} title={t("这个工作空间还没有 Agent")} description={t("请联系工作空间所有者创建。")} />
         )}
       </div>
     );
@@ -72,16 +73,16 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
       <div className="mt-[18vh] flex w-full max-w-[640px] flex-col gap-4">
         <div className="text-center">
           <h1 className="m-0 font-serif text-display font-medium text-ink">
-            {greeting(new Date())}，{data.user.name}
+            {t("{greeting}，{name}", { greeting: greeting(new Date()), name: data.user.name })}
           </h1>
-          <p className="mt-2 mb-0 text-body text-ink-3">选一个 Agent，告诉它你想完成什么。</p>
+          <p className="mt-2 mb-0 text-body text-ink-3">{t("选一个 Agent，告诉它你想完成什么。")}</p>
         </div>
         <Composer
           value={draft}
           onChange={setDraft}
           mode={!canEdit ? "readonly" : busy ? "sending" : "idle"}
-          placeholder="今天想让 Agent 帮你做什么？"
-          readonlyText="你是查看者，无法发起会话"
+          placeholder={t("今天想让 Agent 帮你做什么？")}
+          readonlyText={t("你是查看者，无法发起会话")}
           onSend={() => void send()}
           onSteer={() => {}}
           onStop={() => {}}
@@ -92,7 +93,7 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
               <AgentPicker agents={agents} value={agent} resources={data.resources} onChange={choose} />
               {agent && caps && (
                 <span className="min-w-0 truncate text-caption text-ink-3">
-                  · {agentModelLabel(agent, data.resources)} · 可用 {caps.skills} 个技能、{caps.tools + caps.mcps} 个工具
+                  · {agentModelLabel(agent, data.resources)} · {t("可用 {skills} 个技能、{tools} 个工具", { skills: caps.skills, tools: caps.tools + caps.mcps })}
                 </span>
               )}
             </>
@@ -108,7 +109,7 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
                 className="rounded-lg border border-border-soft bg-surface px-3 py-2.5 text-left outline-none transition-colors duration-120 hover:bg-hover focus-visible:shadow-focus"
               >
                 <span className="line-clamp-2 text-ui text-ink-2">{s}</span>
-                <span className="mt-0.5 block text-caption text-ink-4">{agent.name}的开场问题</span>
+                <span className="mt-0.5 block text-caption text-ink-4">{t("{name}的开场问题", { name: agent.name })}</span>
               </button>
             ))}
           </div>
@@ -116,9 +117,9 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
       </div>
       {agent && isDemoAgent(agent) && (
         <p className="absolute bottom-4 m-0 text-caption text-ink-4">
-          演示模式 · 未连接真实模型。
+          {t("演示模式 · 未连接真实模型。")}
           <a href="#/settings/models" className="text-accent-ink underline underline-offset-3">
-            去添加模型
+            {t("去添加模型")}
           </a>
         </p>
       )}

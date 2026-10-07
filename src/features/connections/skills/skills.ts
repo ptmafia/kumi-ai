@@ -1,21 +1,22 @@
 import type { Resource, SkillConfig } from "../../../../shared/types";
 import type { Pill } from "@/components/ResourceRow";
+import { t } from "@/lib/i18n";
 
 /** 上传前就告诉用户的服务端限制（server/skills.ts，spec §10.3「服务端的限制条件在上传前就提示给用户」）。 */
 export const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
 export const UPLOAD_LIMITS = [
-  "SKILL.md 或 ZIP，上传文件最大 4 MB",
-  "解压后单个文件不超过 1 MB，整个技能包不超过 8 MB，最多 80 个文件",
-  "必须恰好有一个 SKILL.md（不超过 120 KB、UTF-8 编码），以 YAML frontmatter 开头",
-  "ZIP 里的目录名要与 frontmatter 的 name 一致；name 为 1–64 位小写字母、数字和连字符，description 为 1–1024 字",
-  "同名技能不能覆盖：先在使用它的 Agent 里解除绑定，删除旧技能，再重新上传",
+  t("SKILL.md 或 ZIP，上传文件最大 4 MB"),
+  t("解压后单个文件不超过 1 MB，整个技能包不超过 8 MB，最多 80 个文件"),
+  t("必须恰好有一个 SKILL.md（不超过 120 KB、UTF-8 编码），以 YAML frontmatter 开头"),
+  t("ZIP 里的目录名要与 frontmatter 的 name 一致；name 为 1–64 位小写字母、数字和连字符，description 为 1–1024 字"),
+  t("同名技能不能覆盖：先在使用它的 Agent 里解除绑定，删除旧技能，再重新上传"),
 ];
 
 /** 前端预检（基线 §4）：只收 .md / .zip，不超过 4 MB。通过时返回 null。 */
 export function checkSkillFile(file: { name: string; size: number }): string | null {
-  if (!/\.(md|zip)$/i.test(file.name)) return "只能上传 SKILL.md（.md）或 ZIP 技能包（.zip）";
-  if (file.size > MAX_UPLOAD_BYTES) return "上传文件不能超过 4 MB";
-  if (file.size === 0) return "文件是空的";
+  if (!/\.(md|zip)$/i.test(file.name)) return t("只能上传 SKILL.md（.md）或 ZIP 技能包（.zip）");
+  if (file.size > MAX_UPLOAD_BYTES) return t("上传文件不能超过 4 MB");
+  if (file.size === 0) return t("文件是空的");
   return null;
 }
 
@@ -48,8 +49,8 @@ export const hasScripts = (files: SkillFile[]) => files.some((f) => f.path.start
 export function skillPills(skill: Resource<SkillConfig>): Pill[] {
   return [
     { tone: "neutral", icon: null, label: `v${skill.data.version}`, mono: true },
-    { tone: "neutral", icon: null, label: `${skill.data.files.length} 个文件` },
-    ...(hasScripts(skill.data.files) ? [{ tone: "warn" as const, icon: "alert" as const, label: "含脚本" }] : []),
+    { tone: "neutral", icon: null, label: skill.data.files.length === 1 ? t("1 个文件") : t("{n} 个文件", { n: skill.data.files.length }) },
+    ...(hasScripts(skill.data.files) ? [{ tone: "warn" as const, icon: "alert" as const, label: t("含脚本") }] : []),
   ];
 }
 

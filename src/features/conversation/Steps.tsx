@@ -6,12 +6,13 @@ import { formatDuration } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { summarizeSteps } from "./model";
 import type { Step, StepStatus } from "./types";
+import { t } from "@/lib/i18n";
 
 const DOT = "inline-flex size-4 shrink-0 items-center justify-center rounded-full [&>svg]:size-2.5";
-const STATUS_TEXT: Record<StepStatus, string> = { running: "进行中", done: "完成", error: "失败", awaiting: "等待确认", stopped: "未完成" };
+const STATUS_TEXT: Record<StepStatus, string> = { running: t("进行中"), done: t("完成"), error: t("失败"), awaiting: t("等待确认"), stopped: t("未完成") };
 
 function StatusDot({ status }: { status: StepStatus }) {
-  if (status === "running") return <Spinner label="进行中" className="size-4 shrink-0 text-ink-3" />;
+  if (status === "running") return <Spinner label={t("进行中")} className="size-4 shrink-0 text-ink-3" />;
   const cls = {
     done: "bg-ok-bg text-ok-fg",
     error: "bg-err-bg text-err-fg",
@@ -39,16 +40,18 @@ function StepRow({ step }: { step: Step }) {
       >
         <StatusDot status={step.status} />
         <span className="shrink-0 text-caption text-ink-3">{step.kindLabel}</span>
-        <span className={cn("shrink-0 text-ink", MONO.has(step.kind) && "font-mono text-caption")}>{step.name}</span>
+        <span className={cn("min-w-0 truncate text-ink", MONO.has(step.kind) && "font-mono text-caption")} title={step.name}>
+          {step.name}
+        </span>
         {step.argsSummary && <span className="min-w-0 truncate text-caption text-ink-3">{step.argsSummary}</span>}
-        {step.status === "awaiting" && <span className="shrink-0 text-caption text-warn-fg">等待你确认</span>}
+        {step.status === "awaiting" && <span className="shrink-0 text-caption text-warn-fg">{t("等待你确认")}</span>}
         <span className="ml-auto shrink-0 font-mono text-micro text-ink-4">{step.durationMs !== undefined ? formatDuration(step.durationMs) : ""}</span>
         <ChevronRight className={cn("size-3.5 shrink-0 text-ink-4 transition-transform duration-120", open && "rotate-90")} />
       </button>
       {open && (
         <div className="my-1 ml-6 flex flex-col gap-2">
-          <JsonView label="参数" value={step.args} />
-          {step.result !== undefined && <JsonView label={step.status === "error" ? "错误" : "结果"} value={step.result} />}
+          <JsonView label={t("参数")} value={step.args} />
+          {step.result !== undefined && <JsonView label={step.status === "error" ? t("错误") : t("结果")} value={step.result} />}
         </div>
       )}
       {step.children.length > 0 && (
@@ -74,12 +77,15 @@ export const StepGroup = memo(function StepGroup({ steps, live }: { steps: Step[
   const stopped = steps.filter((s) => s.status === "stopped").length;
 
   if (!open) {
-    const head = sum.failed || stopped ? `${sum.count} 个步骤` : `完成 ${sum.count} 个步骤`;
+    const head =
+      sum.failed || stopped
+        ? sum.count === 1 ? t("1 个步骤") : t("{n} 个步骤", { n: sum.count })
+        : sum.count === 1 ? t("完成 1 个步骤") : t("完成 {n} 个步骤", { n: sum.count });
     const tail = [
       sum.names,
       sum.durationMs !== null ? formatDuration(sum.durationMs) : "",
-      sum.failed ? `${sum.failed} 个失败` : "",
-      stopped ? `${stopped} 个未完成` : "",
+      sum.failed ? t("{n} 个失败", { n: sum.failed }) : "",
+      stopped ? t("{n} 个未完成", { n: stopped }) : "",
     ].filter(Boolean);
     return (
       <button
@@ -98,7 +104,7 @@ export const StepGroup = memo(function StepGroup({ steps, live }: { steps: Step[
     <div className="flex flex-col gap-1">
       {!active && (
         <button type="button" onClick={() => setExpanded(false)} className="self-start text-caption text-ink-3 hover:text-ink-2">
-          收起步骤
+          {t("收起步骤")}
         </button>
       )}
       <ul className="m-0 ml-2 flex list-none flex-col border-l border-border-strong p-0 pl-3.5">

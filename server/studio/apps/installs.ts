@@ -13,6 +13,7 @@ import { dropAppTables } from "./app-data";
 import type { AppManifest } from "./manifest";
 import type { AppAssetData } from "../cloudflare-publish";
 import type { Resource } from "../../../shared/types";
+import { msg } from "../../../shared/i18n/index.ts";
 
 /** res:<空间里的应用资产 id> 或 store:<商店上架 id> */
 export type AppRef = `res:${string}` | `store:${string}`;
@@ -100,7 +101,7 @@ const json = <T>(s: string | null | undefined, d: T): T => {
 /** visible：当前用户对这个应用资产有没有查看权限（资产权限，server/assets/acl.ts） */
 function fromAsset(ctx: Context, asset: Resource<AppAssetData>, visible: boolean): LoadedApp {
   const d = asset.data;
-  const unavailableReason = d.unpublishedAt ? "应用已下线" : !visible ? "应用已不再分享" : undefined;
+  const unavailableReason = d.unpublishedAt ? msg("应用已下线") : !visible ? msg("应用已不再分享") : undefined;
   return {
     ref: refOf(asset.id),
     source: "workspace",
@@ -120,7 +121,7 @@ function fromAsset(ctx: Context, asset: Resource<AppAssetData>, visible: boolean
 }
 
 function fromListing(l: import("../../db/entities.ts").StoreListingRow): LoadedApp {
-  const unavailableReason = l.status === "listed" ? undefined : l.status === "pending" ? "应用正在上架，稍后再试" : "应用已从商店下架";
+  const unavailableReason = l.status === "listed" ? undefined : l.status === "pending" ? msg("应用正在上架，稍后再试") : msg("应用已从商店下架");
   return {
     ref: storeRefOf(l.id),
     source: "store",
@@ -211,7 +212,7 @@ export async function install(ctx: Context, ref: AppRef, o: { agentBindings?: Re
   const row = await installRow(ctx, ref);
   const bindings = { ...(row ? json<Record<string, string>>(row.agentBindings, {}) : {}) };
   for (const [slot, agentId] of Object.entries(o.agentBindings ?? {})) {
-    if (!app.manifest.agents[slot]) fail(400, `应用没有声明插槽「${slot}」`);
+    if (!app.manifest.agents[slot]) fail(400, "应用没有声明插槽「{slot}」", { slot });
     await resource(ctx, agentId, "agent");
     bindings[slot] = agentId;
   }

@@ -21,6 +21,8 @@ import { InterruptedItem, NoticeLine, ReconnectingLine, RunErrorItem } from "./N
 import { StepGroup } from "./Steps";
 import type { PendingApproval, Turn, TurnItem } from "./types";
 import { MessageBoundary } from "@/components/Boundary";
+// Turn 变量在这里惯用名 t，翻译函数改名 tr（静态检查同样认 tr）
+import { t as tr } from "@/lib/i18n";
 
 /** 本会话的资产，按卡片位置分好（spec §7.5）：挂在步骤下的按 id 查；消息里识别出的按文本项 id 查；其余放末尾。 */
 export type ConversationArtifacts = {
@@ -189,10 +191,10 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
                   return (
                     <PreviewCard
                       key={`${i.id}-${s.id}`}
-                      title={`已发布应用：${r.name}`}
+                      title={tr("已发布应用：{name}", { name: r.name })}
                       url={(r.data as ArtifactConfig).url ?? ""}
                       active={false}
-                      openLabel="打开应用"
+                      openLabel={tr("打开应用")}
                       onOpen={() => go({ name: "app", ref: `res:${r.id}` })}
                     />
                   );
@@ -212,7 +214,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
                 const loading = v.running || v.liveStepIds.has(s.id);
                 return (
                   <p key={`${i.id}-${s.id}`} className="m-0 text-caption text-ink-3">
-                    {loading ? "资产已创建，正在载入…" : "资产已删除或不可用"}
+                    {loading ? tr("资产已创建，正在载入…") : tr("资产已删除或不可用")}
                   </p>
                 );
               })}
@@ -261,7 +263,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
         return <InterruptedItem key={i.id} text={i.text} onContinue={v.isLast && v.canContinue ? cb.continueRun : undefined} />;
       case "error":
         return i.kind === "stream" ? (
-          <RunErrorItem key={i.id} message={i.message} retryLabel="重新连接" onRetry={cb.reconnect} />
+          <RunErrorItem key={i.id} message={i.message} retryLabel={tr("重新连接")} onRetry={cb.reconnect} />
         ) : (
           // 重试重发的是最近一次的输入，只挂在最后一轮的错误上：更早的轮次重发它是错的
           <RunErrorItem key={i.id} message={i.message} onRetry={v.isLast && v.canRetry ? cb.retry : undefined} />
@@ -297,7 +299,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
       {v.isLast && t.user && branchOps && v.canRegenerate && t.items.some((i) => i.type === "text" || i.type === "steps") && (
         <div className="flex justify-start">
           <button type="button" className="rounded-xs px-1 text-caption text-ink-3 hover:bg-surface-2 hover:text-ink-2" onClick={() => cb.regenerate(t)}>
-            重新生成
+            {tr("重新生成")}
           </button>
         </div>
       )}
@@ -369,7 +371,7 @@ export function Transcript(p: TranscriptProps) {
       {p.running && p.reconnecting && <ReconnectingLine />}
       {p.running && !p.busy && <Thinking />}
       {!turns.length && !p.running && (
-        <EmptyState compact title={agent ? `和${agent.name}开始对话` : "开始对话"} description={agent?.data.description || undefined} />
+        <EmptyState compact title={agent ? tr("和{name}开始对话", { name: agent.name }) : tr("开始对话")} description={agent?.data.description || undefined} />
       )}
     </div>
   );

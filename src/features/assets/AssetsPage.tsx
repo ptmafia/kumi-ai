@@ -34,6 +34,7 @@ import {
   type LibraryKindFilter,
   type LibraryScope,
 } from "./library";
+import { t } from "@/lib/i18n";
 
 const ICON: Partial<Record<AssetKind, typeof Folder>> = {
   folder: Folder,
@@ -66,8 +67,8 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
 
   // 搜索词停顿 250ms 再请求
   useEffect(() => {
-    const t = setTimeout(() => setQ(query), 250);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => setQ(query), 250);
+    return () => clearTimeout(timer);
   }, [query]);
 
   // 只采用最后一次请求的结果：慢的旧请求（换了筛选、搜索词）回来时不能盖掉新的列表
@@ -95,10 +96,10 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
   const restore = async (item: LibraryItem) => {
     try {
       await post(`/assets/${item.id}/restore`);
-      toast.success(`已恢复「${item.name}」`);
+      toast.success(t("已恢复「{name}」", { name: item.name }));
       await reload();
     } catch (e) {
-      toast.error(`恢复失败：${(e as Error).message}`);
+      toast.error(t("恢复失败：{error}", { error: (e as Error).message }));
     }
   };
 
@@ -106,29 +107,29 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       <PageHeader
-        title="资产库"
-        description="团队的页面、文件、应用、存下来的消息、应用数据、会话与 Agent 都在这里：用目录整理，按需分享给成员。"
+        title={t("资产库")}
+        description={t("团队的页面、文件、应用、存下来的消息、应用数据、会话与 Agent 都在这里：用目录整理，按需分享给成员。")}
         actions={
           <>
-            <SearchInput value={query} onChange={setQuery} placeholder="搜索资产" className="w-56" />
+            <SearchInput value={query} onChange={setQuery} placeholder={t("搜索资产")} className="w-56" />
             {canWrite && inFolder && (
               <Button variant="secondary" onClick={() => setPending({ type: "folder" })}>
                 <FolderPlus />
-                新建目录
+                {t("新建目录")}
               </Button>
             )}
           </>
         }
       >
         <div className="flex flex-wrap items-center gap-3">
-          <FilterChips aria-label="范围" value={scope} onChange={setScope} options={SCOPE_OPTIONS} />
+          <FilterChips aria-label={t("范围")} value={scope} onChange={setScope} options={SCOPE_OPTIONS} />
           <span aria-hidden className="h-4 w-px bg-divider" />
-          <FilterChips aria-label="类型" value={kind} onChange={setKind} options={KIND_OPTIONS} />
+          <FilterChips aria-label={t("类型")} value={kind} onChange={setKind} options={KIND_OPTIONS} />
         </div>
         {inFolder && listing.status === "ready" && (
-          <nav aria-label="当前位置" className="flex flex-wrap items-center gap-1 text-ui text-ink-3">
+          <nav aria-label={t("当前位置")} className="flex flex-wrap items-center gap-1 text-ui text-ink-3">
             <a href={toHash({ name: "assets" })} className="text-ink-2 no-underline hover:text-ink">
-              全部资产
+              {t("全部资产")}
             </a>
             {listing.ancestors.map((a) => (
               <span key={a.id} className="flex items-center gap-1">
@@ -143,23 +144,23 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
       </PageHeader>
 
       {listing.status === "loading" ? (
-        <p className="mx-8 my-4 text-ui text-ink-3">正在加载…</p>
+        <p className="mx-8 my-4 text-ui text-ink-3">{t("正在加载…")}</p>
       ) : listing.status === "error" ? (
         <EmptyState
           compact
           className="flex-none"
-          title="资产加载失败"
+          title={t("资产加载失败")}
           description={listing.message}
           action={
             <Button variant="secondary" size="sm" onClick={() => void load()}>
-              重试
+              {t("重试")}
             </Button>
           }
         />
       ) : items.length === 0 ? (
         <EmptyState className="flex-none" icon={FileCode} title={emptyTitle(scope, q, !!folderId)} description={emptyDescription(scope, q)} />
       ) : (
-        <ul aria-label="资产" className="mx-8 mt-1 mb-8 flex list-none flex-col rounded-lg border border-border-soft bg-surface p-0">
+        <ul aria-label={t("资产")} className="mx-8 mt-1 mb-8 flex list-none flex-col rounded-lg border border-border-soft bg-surface p-0">
           {items.map((item) => {
             const Icon = ICON[item.kind] ?? FileText;
             const trashed = !!item.deletedAt;
@@ -180,7 +181,7 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
                   </span>
                 </span>
                 <span className="hidden w-28 truncate text-caption text-ink-3 md:block">{item.ownerName || "—"}</span>
-                <span className="hidden w-24 text-caption text-ink-3 md:block">{VISIBILITY_SHORT[item.visibility]}</span>
+                <span className="hidden w-32 shrink-0 truncate whitespace-nowrap text-caption text-ink-3 md:block">{VISIBILITY_SHORT[item.visibility]}</span>
                 <span className="w-32 text-right text-caption text-ink-3">{formatTime(trashed ? item.deletedAt! : item.updatedAt)}</span>
                 <RowMenu item={item} onPick={(type) => setPending({ type, item })} onRestore={() => void restore(item)} />
               </li>
@@ -191,9 +192,10 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
 
       {pending?.type === "folder" && (
         <NameDialog
-          title="新建目录"
+          title={t("新建目录")}
           initial=""
-          confirm="新建"
+          confirm={t("新建")}
+          failure={(error) => t("新建目录失败：{error}", { error })}
           onClose={() => setPending(null)}
           onSubmit={async (name) => {
             await post("/assets/folders", { name, parentId: folderId ?? null });
@@ -203,9 +205,10 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
       )}
       {pending?.type === "rename" && (
         <NameDialog
-          title="重命名"
+          title={t("重命名")}
           initial={pending.item.name}
-          confirm="保存"
+          confirm={t("保存")}
+          failure={(error) => t("重命名失败：{error}", { error })}
           onClose={() => setPending(null)}
           onSubmit={async (name) => {
             await patch(`/assets/${pending.item.id}`, { name });
@@ -220,8 +223,8 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
           open
           onClose={() => setPending(null)}
           {...deleteCopy(pending.item)}
-          errorPrefix="删除失败："
-          successMessage={TRASHABLE.includes(pending.item.kind) && !pending.item.deletedAt ? "已移到回收站" : "已删除"}
+          errorPrefix={t("删除失败：")}
+          successMessage={TRASHABLE.includes(pending.item.kind) && !pending.item.deletedAt ? t("已移到回收站") : t("已删除")}
           onConfirm={async () => {
             await del(`/assets/${pending.item.id}${pending.item.deletedAt ? "?purge=1" : ""}`);
             await reload();
@@ -238,14 +241,22 @@ function sortItems(items: LibraryItem[]): LibraryItem[] {
 }
 
 const emptyTitle = (scope: LibraryScope, q: string, inFolder: boolean) =>
-  q.trim() ? `没有匹配"${q.trim()}"的资产` : scope === "trash" ? "回收站是空的" : scope === "shared" ? "还没有人分享给你" : inFolder ? "这个目录是空的" : "还没有资产";
+  q.trim()
+    ? t('没有匹配"{q}"的资产', { q: q.trim() })
+    : scope === "trash"
+      ? t("回收站是空的")
+      : scope === "shared"
+        ? t("还没有人分享给你")
+        : inFolder
+          ? t("这个目录是空的")
+          : t("还没有资产");
 const emptyDescription = (scope: LibraryScope, q: string) =>
   q.trim()
-    ? "换个关键词，或者清空搜索查看全部。"
+    ? t("换个关键词，或者清空搜索查看全部。")
     : scope === "trash"
-      ? "删除的页面、文件、消息、会话和目录会在这里保留 30 天。"
+      ? t("删除的页面、文件、消息、会话和目录会在这里保留 30 天。")
       : scope === "all"
-        ? "让 Agent 产出页面、保存文件或发布应用，或者把会话里的一条回复存到资产库，就会出现在这里。"
+        ? t("让 Agent 产出页面、保存文件或发布应用，或者把会话里的一条回复存到资产库，就会出现在这里。")
         : undefined;
 
 function RowMenu({ item, onPick, onRestore }: { item: LibraryItem; onPick: (t: "rename" | "share" | "delete" | "move") => void; onRestore: () => void }) {
@@ -256,14 +267,14 @@ function RowMenu({ item, onPick, onRestore }: { item: LibraryItem; onPick: (t: "
     return (
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon" aria-label={`${item.name} 的操作`}>
+          <Button variant="ghost" size="icon" aria-label={t("{name} 的操作", { name: item.name })}>
             <MoreHorizontal />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem onSelect={onRestore}>恢复</DropdownMenuItem>
+          <DropdownMenuItem onSelect={onRestore}>{t("恢复")}</DropdownMenuItem>
           <DropdownMenuItem variant="destructive" onSelect={() => onPick("delete")}>
-            彻底删除
+            {t("彻底删除")}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -272,21 +283,21 @@ function RowMenu({ item, onPick, onRestore }: { item: LibraryItem; onPick: (t: "
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" aria-label={`${item.name} 的操作`}>
+        <Button variant="ghost" size="icon" aria-label={t("{name} 的操作", { name: item.name })}>
           <MoreHorizontal />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuItem onSelect={() => go(openRoute(item))}>打开</DropdownMenuItem>
-        {edit && <DropdownMenuItem onSelect={() => onPick("rename")}>重命名</DropdownMenuItem>}
+        <DropdownMenuItem onSelect={() => go(openRoute(item))}>{t("打开")}</DropdownMenuItem>
+        {edit && <DropdownMenuItem onSelect={() => onPick("rename")}>{t("重命名")}</DropdownMenuItem>}
         {/* 只有目录、页面、文件、消息、会话能放进目录（与服务端 FOLDERABLE 一致） */}
-        {manage && TRASHABLE.includes(item.kind) && <DropdownMenuItem onSelect={() => onPick("move")}>移动到…</DropdownMenuItem>}
-        {manage && <DropdownMenuItem onSelect={() => onPick("share")}>分享…</DropdownMenuItem>}
+        {manage && TRASHABLE.includes(item.kind) && <DropdownMenuItem onSelect={() => onPick("move")}>{t("移动到…")}</DropdownMenuItem>}
+        {manage && <DropdownMenuItem onSelect={() => onPick("share")}>{t("分享…")}</DropdownMenuItem>}
         {manage && (
           <>
             <DropdownMenuSeparator />
             <DropdownMenuItem variant="destructive" onSelect={() => onPick("delete")}>
-              {TRASHABLE.includes(item.kind) ? "移到回收站" : "删除"}
+              {TRASHABLE.includes(item.kind) ? t("移到回收站") : t("删除")}
             </DropdownMenuItem>
           </>
         )}
@@ -295,7 +306,22 @@ function RowMenu({ item, onPick, onRestore }: { item: LibraryItem; onPick: (t: "
   );
 }
 
-function NameDialog({ title, initial, confirm, onClose, onSubmit }: { title: string; initial: string; confirm: string; onClose: () => void; onSubmit: (name: string) => Promise<void> }) {
+function NameDialog({
+  title,
+  initial,
+  confirm,
+  failure,
+  onClose,
+  onSubmit,
+}: {
+  title: string;
+  initial: string;
+  confirm: string;
+  /** 失败提示（整句翻译，不拼接标题） */
+  failure: (error: string) => string;
+  onClose: () => void;
+  onSubmit: (name: string) => Promise<void>;
+}) {
   const [name, setName] = useState(initial);
   const [busy, setBusy] = useState(false);
   const submit = async () => {
@@ -305,7 +331,7 @@ function NameDialog({ title, initial, confirm, onClose, onSubmit }: { title: str
       await onSubmit(name.trim());
       onClose();
     } catch (e) {
-      toast.error(`${title}失败：${(e as Error).message}`);
+      toast.error(failure((e as Error).message));
     } finally {
       setBusy(false);
     }
@@ -315,7 +341,7 @@ function NameDialog({ title, initial, confirm, onClose, onSubmit }: { title: str
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
-          <DialogDescription className="sr-only">输入名称</DialogDescription>
+          <DialogDescription className="sr-only">{t("输入名称")}</DialogDescription>
         </DialogHeader>
         <form
           onSubmit={(e) => {
@@ -323,14 +349,14 @@ function NameDialog({ title, initial, confirm, onClose, onSubmit }: { title: str
             void submit();
           }}
         >
-          <Input autoFocus aria-label="名称" value={name} maxLength={200} onChange={(e) => setName(e.target.value)} />
+          <Input autoFocus aria-label={t("名称")} value={name} maxLength={200} onChange={(e) => setName(e.target.value)} />
         </form>
         <DialogFooter>
           <Button variant="secondary" onClick={onClose}>
-            取消
+            {t("取消")}
           </Button>
           <Button disabled={!name.trim() || busy || name.trim() === initial} onClick={() => void submit()}>
-            {busy ? "保存中…" : confirm}
+            {busy ? t("保存中…") : confirm}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -346,17 +372,17 @@ function MoveDialog({ item, onClose, onMoved }: { item: LibraryItem; onClose: ()
   useEffect(() => {
     api<{ items: LibraryItem[] }>("/assets?kind=folder&flat=1")
       .then((r) => setFolders(r.items.filter((f) => f.id !== item.id && canEditItem(f))))
-      .catch((e) => toast.error(`目录加载失败：${(e as Error).message}`));
+      .catch((e) => toast.error(t("目录加载失败：{error}", { error: (e as Error).message })));
   }, [item.id]);
   const submit = async () => {
     setBusy(true);
     try {
       await patch(`/assets/${item.id}`, { parentId: target });
-      toast.success("已移动");
+      toast.success(t("已移动"));
       await onMoved();
       onClose();
     } catch (e) {
-      toast.error(`移动失败：${(e as Error).message}`);
+      toast.error(t("移动失败：{error}", { error: (e as Error).message }));
     } finally {
       setBusy(false);
     }
@@ -378,19 +404,19 @@ function MoveDialog({ item, onClose, onMoved }: { item: LibraryItem; onClose: ()
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>把「{item.name}」移动到</DialogTitle>
-          <DialogDescription>移到目录后，目录的分享设置对它同样生效。</DialogDescription>
+          <DialogTitle>{t("把「{name}」移动到", { name: item.name })}</DialogTitle>
+          <DialogDescription>{t("移到目录后，目录的分享设置对它同样生效。")}</DialogDescription>
         </DialogHeader>
-        <ul aria-label="目标目录" className="m-0 flex max-h-72 list-none flex-col overflow-y-auto p-0">
-          {option(null, "全部资产（根目录）")}
+        <ul aria-label={t("目标目录")} className="m-0 flex max-h-72 list-none flex-col overflow-y-auto p-0">
+          {option(null, t("全部资产（根目录）"))}
           {folders?.map((f) => option(f.id, f.name))}
         </ul>
         <DialogFooter>
           <Button variant="secondary" onClick={onClose}>
-            取消
+            {t("取消")}
           </Button>
           <Button disabled={busy || target === item.parentId} onClick={() => void submit()}>
-            {busy ? "移动中…" : "移动"}
+            {busy ? t("移动中…") : t("移动")}
           </Button>
         </DialogFooter>
       </DialogContent>

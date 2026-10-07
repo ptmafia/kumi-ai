@@ -23,6 +23,7 @@ import {
 } from "../db/entities.ts";
 import { invalidateWorkspaceSecrets } from "../redact.ts";
 import { decrypt, encrypt, fail, now, transaction, type Context } from "../store";
+import { msg } from "../../shared/i18n/index.ts";
 import { atLeast, newAclCache, permissionOf, permissionsOf, isDescendant, type Level } from "./acl";
 import {
   ASSET_KINDS,
@@ -101,7 +102,7 @@ async function rowOf(ctx: Context, id: string, includeDeleted = false): Promise<
   return row;
 }
 
-const NOT_FOUND = "找不到资源或资源不属于当前工作空间";
+const NOT_FOUND = msg("找不到资源或资源不属于当前工作空间");
 
 /** 读取跳过权限检查：系统内部维护全部跳过；运行内部（trusted）只对配置类资产跳过 */
 const skipsAcl = (ctx: Context, kind: AssetKind) => !!ctx.system || (!!ctx.trusted && CONFIG_KINDS.has(kind));
@@ -121,7 +122,10 @@ export async function getAsset(
   // 系统内部维护拥有全部权限（清理钩子删别人的私有会话、保留期清理）；运行内部只是能读配置类资产
   const permission: Level = ctx.system ? "manage" : skipsAcl(ctx, row!.kind as AssetKind) && need === "view" ? "view" : await permissionOf(ctx, row!);
   if (!atLeast(permission, "view")) fail(404, NOT_FOUND);
-  if (!atLeast(permission, need)) fail(403, need === "manage" ? "只有所有者或管理者可以执行这个操作" : "你对这个资产只有查看权限");
+  if (!atLeast(permission, need)) {
+    if (need === "manage") fail(403, "只有所有者或管理者可以执行这个操作");
+    fail(403, "你对这个资产只有查看权限");
+  }
   const data = o.withData === false ? undefined : await readDetail(row!.kind as AssetKind, row!);
   return { ...metaOf(row!), data, permission };
 }

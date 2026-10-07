@@ -13,6 +13,7 @@ import { toast } from "sonner";
 import { AppSidebarSection } from "@/features/apps/AppSidebarSection";
 import { go } from "./useRoute";
 import type { Route } from "./routes";
+import { t } from "@/lib/i18n";
 
 function NavItem({ active, onClick, icon, children, count }: { active: boolean; onClick: () => void; icon: ReactNode; children: ReactNode; count?: number }) {
   return (
@@ -53,27 +54,27 @@ export function Sidebar({
       <div className="flex items-center gap-2 px-1.5 pt-1 pb-2.5">
         <BrandMark />
         <span className="font-serif text-heading font-semibold text-ink">Pi Studio</span>
-        <Button variant="ghost" size="icon-sm" aria-label="收起侧栏" className="ml-auto" onClick={onCollapse}>
+        <Button variant="ghost" size="icon-sm" aria-label={t("收起侧栏")} className="ml-auto" onClick={onCollapse}>
           <PanelLeftClose />
         </Button>
       </div>
       <Button variant="secondary" className="mb-0.5 w-full justify-start gap-2 px-2.5" onClick={() => go({ name: "home" })}>
         <SquarePen />
-        新对话
+        {t("新对话")}
       </Button>
       <NavItem active={false} onClick={() => setSearching(true)} icon={<Search />}>
-        搜索
+        {t("搜索")}
       </NavItem>
 
-      <p className="m-0 px-2.5 pt-3 pb-1 text-micro text-ink-3">构建</p>
+      <p className="m-0 px-2.5 pt-3 pb-1 text-micro text-ink-3">{t("构建")}</p>
       <NavItem active={route.name === "agents" || route.name === "agent"} onClick={() => go({ name: "agents" })} icon={<Bot />} count={agentCount}>
-        Agent
+        {t("nav::Agent")}
       </NavItem>
       <NavItem active={route.name === "connections"} onClick={() => go({ name: "connections", tab: "tools" })} icon={<Plug />}>
-        连接与能力
+        {t("连接与能力")}
       </NavItem>
       <NavItem active={route.name === "assets" || route.name === "asset"} onClick={() => go({ name: "assets" })} icon={<FileCode />}>
-        资产库
+        {t("资产库")}
       </NavItem>
 
       <AppSidebarSection

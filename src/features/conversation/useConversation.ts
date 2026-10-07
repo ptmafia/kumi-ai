@@ -28,6 +28,7 @@ import type { ApprovalView, ConversationArtifacts, TranscriptData } from "./Tran
 import type { PendingApproval, Turn } from "./types";
 import { useRunStream, type SessionDetail } from "./useRunStream";
 import { useToolLabeler } from "./useToolLabeler";
+import { t } from "@/lib/i18n";
 
 const contentOf = (r: Resource) => (r.data as { content: string }).content;
 /** 附件上限（与 server/studio/uploads.ts 的 FILE_MAX_COUNT / FILE_MAX_BYTES 同值，这里只是先一步提示） */
@@ -38,7 +39,7 @@ function readAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const r = new FileReader();
     r.onload = () => resolve(String(r.result));
-    r.onerror = () => reject(r.error ?? new Error("读取文件失败"));
+    r.onerror = () => reject(r.error ?? new Error(t("读取文件失败")));
     r.readAsDataURL(file);
   });
 }
@@ -121,7 +122,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
         const next: ComposerAttachment[] = [];
         for (const f of files) {
           if (f.size > FILE_MAX_BYTES) {
-            toast.error(`文件「${f.name}」超过 20 MB`);
+            toast.error(t("文件「{name}」超过 20 MB", { name: f.name }));
             continue;
           }
           try {
@@ -139,7 +140,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
         if (!next.length) return;
         setAttachments((cur) => {
           const merged = [...cur, ...next];
-          if (merged.length > FILE_MAX_COUNT) toast.error(`一条消息最多带 ${FILE_MAX_COUNT} 个附件`);
+          if (merged.length > FILE_MAX_COUNT) toast.error(t("一条消息最多带 {n} 个附件", { n: FILE_MAX_COUNT }));
           return merged.slice(0, FILE_MAX_COUNT);
         });
       })();
@@ -156,7 +157,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     (uploadId: string, name: string) => {
       void apiFetch(`/sessions/${sessionId}/uploads/${encodeURIComponent(uploadId)}`)
         .then(async (r) => {
-          if (!r.ok) throw new Error(r.status === 404 ? "附件不存在或已被删除" : `下载失败（HTTP ${r.status}）`);
+          if (!r.ok) throw new Error(r.status === 404 ? t("附件不存在或已被删除") : t("下载失败（HTTP {status}）", { status: r.status }));
           const url = URL.createObjectURL(await r.blob());
           const a = document.createElement("a");
           a.href = url;
@@ -277,7 +278,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
         setDetail(d);
         quietRefresh();
       })
-      .catch(() => toast.error("重新连接失败，请稍后再试"));
+      .catch(() => toast.error(t("重新连接失败，请稍后再试")));
   // 重新登录成功（F2）：事件连接因为 401 停了的话，自动重新连接
   const reconnectRef = useRef(reconnect);
   reconnectRef.current = reconnect;
@@ -319,8 +320,8 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     onSaveMessage: canEdit
       ? (entryId: string) =>
           void post<{ id: string; name: string }>("/assets/messages", { sessionId, entryId })
-            .then((a) => toast.success(`已存到资产库：${a.name}`, { action: { label: "查看", onClick: () => go({ name: "asset", assetId: a.id }) } }))
-            .catch((e) => toast.error(`保存失败：${(e as Error).message}`))
+            .then((a) => toast.success(t("已存到资产库：{name}", { name: a.name }), { action: { label: t("查看"), onClick: () => go({ name: "asset", assetId: a.id }) } }))
+            .catch((e) => toast.error(t("保存失败：{message}", { message: (e as Error).message })))
       : undefined,
     // 分支操作（spec Phase 5）：重新生成 = 原文重发；编辑重发 = 把原文放进输入框、发送时走 resend；
     // 切换分支 = navigate 到目标叶子后重新拉取；标签用浏览器的 prompt 收一行文本。
@@ -343,11 +344,11 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
         .then(setDetail)
         .catch((e) => toast.error((e as Error).message));
     },
-    onLabel: (t) => {
-      if (!t.user) return;
-      const next = window.prompt("给这条消息打个标签（留空清除）", t.user.label ?? "");
+    onLabel: (turn) => {
+      if (!turn.user) return;
+      const next = window.prompt(t("给这条消息打个标签（留空清除）"), turn.user.label ?? "");
       if (next === null) return;
-      void setLabel(t.user.id, next.trim() || null)
+      void setLabel(turn.user.id, next.trim() || null)
         .then(setDetail)
         .catch((e) => toast.error((e as Error).message));
     },
@@ -357,8 +358,8 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     value: draft,
     onChange: setDraft,
     mode: composerMode({ draft, running: live.running, sending, archived: !!session?.archived, canEdit }),
-    placeholder: live.running ? "Agent 运行中，可以补充要求…" : `回复${agent?.name ?? "Agent"}…（输入 / 调用模板或技能）`,
-    readonlyText: "你是查看者，无法发送消息",
+    placeholder: live.running ? t("Agent 运行中，可以补充要求…") : t("回复{name}…（输入 / 调用模板或技能）", { name: agent?.name ?? "Agent" }),
+    readonlyText: t("你是查看者，无法发送消息"),
     commands,
     editing: editing ? { text: editing.text, onCancel: () => { setEditing(null); setDraft(""); } } : null,
     attachments,
@@ -382,14 +383,14 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
       if (!cmd) {
         // 以 / 开头却不是任何命令：按普通消息发出去会让模型看到一串莫名其妙的斜杠文本，先提醒
         if (looksLikeCommand(text) && commands.length) {
-          toast.error("没有这个模板或技能：" + text.split(/\s/)[0]);
+          toast.error(t("没有这个模板或技能：{name}", { name: text.split(/\s/)[0] }));
           return;
         }
         void doSend(text, filesToSend());
         return;
       }
       if (attachments.length) {
-        toast.error("附件只能随普通消息发送，不能配合模板或技能命令");
+        toast.error(t("附件只能随普通消息发送，不能配合模板或技能命令"));
         return;
       }
       setSending(true);

@@ -15,7 +15,7 @@ export async function assertUnreferenced(ctx: Context, id: string): Promise<void
   const refs = agents.filter(
     (a) => a.id !== id && (a.data?.providerId === id || [...(a.data?.skillIds ?? []), ...(a.data?.toolIds ?? []), ...(a.data?.mcpIds ?? [])].includes(id)),
   );
-  if (refs.length) fail(409, `请先在 ${refs.map((a) => a.name).join("、")} 中解除绑定`);
+  if (refs.length) fail(409, "请先在 {names} 中解除绑定", { names: refs.map((a) => a.name).join("、") });
 }
 
 /** 消息的默认名字：第一行非空文字，去掉 Markdown 记号（标题、强调、代码、链接、列表符号），截到 60 字 */

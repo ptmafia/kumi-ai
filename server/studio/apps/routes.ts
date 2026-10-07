@@ -8,20 +8,22 @@ import { invokeCapability, isStreamingCapability } from "./capabilities";
 import { catalog, getInstall, install, loadApp, parseAppRef, reorderPinned, setVisibility, summaryOf, uninstall, updateInstall } from "./installs";
 import { scopeLabel } from "./manifest";
 import { sseHeartbeatMs } from "../run-follow";
+import { requestLocale } from "../../locale";
+import type { Locale } from "../../../shared/i18n/index.ts";
 
 type Helpers = {
   send: (res: ServerResponse, data: unknown, status?: number) => void;
   json: (req: IncomingMessage, max?: number) => Promise<any>;
 };
 
-export async function appDetail(ctx: Context, refRaw: string) {
+export async function appDetail(ctx: Context, refRaw: string, locale: Locale = "zh") {
   const ref = parseAppRef(refRaw);
   const app = await loadApp(ctx, ref);
   const summary = await summaryOf(ctx, app);
   return {
     ...summary,
     manifest: app.manifest,
-    permissions: app.manifest.permissions.map((scope) => ({ scope, label: scopeLabel(scope, app.manifest) })),
+    permissions: app.manifest.permissions.map((scope) => ({ scope, label: scopeLabel(scope, app.manifest, locale) })),
     install: await getInstall(ctx, ref),
     agents: (await resources(ctx, "agent")).map((a) => ({ id: a.id, name: a.name })),
   };
@@ -80,14 +82,14 @@ export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, c
   const ref = parseAppRef(raw);
   if (limit && limit.tokenRef !== ref) fail(403, "应用令牌不属于这个应用");
   if (parts.length === 2 && method === "GET") {
-    h.send(res, await appDetail(ctx, ref));
+    h.send(res, await appDetail(ctx, ref, requestLocale(req)));
     return true;
   }
   if (parts.length === 2 && method === "PATCH") {
     const b = parse(z.object({ visibility: z.enum(["private", "workspace"]) }).strict(), await h.json(req, 5000));
     await setVisibility(ctx, ref, b.visibility);
     await audit(ctx, "app.share", ref, { visibility: b.visibility });
-    h.send(res, await appDetail(ctx, ref));
+    h.send(res, await appDetail(ctx, ref, requestLocale(req)));
     return true;
   }
   if (parts[2] === "install") {

@@ -14,8 +14,9 @@ import { ResourceRow } from "@/components/ResourceRow";
 import { SkillDrawer } from "./SkillDrawer";
 import { SkillUploadDialog } from "./SkillUploadDialog";
 import { filterSkills, skillPills } from "./skills";
+import { t } from "@/lib/i18n";
 
-const downloadZip = (s: Resource) => download(`/skills/${s.id}/download`, `${s.name}.zip`).catch((e) => toast.error(`下载失败：${(e as Error).message}`));
+const downloadZip = (s: Resource) => download(`/skills/${s.id}/download`, `${s.name}.zip`).catch((e) => toast.error(t("下载失败：{error}", { error: (e as Error).message })));
 
 /** Sheet 的退场动画时长（src/components/ui/sheet.tsx 的 duration-180）。修复第 1 轮 F3：抽屉关闭后先播完动画再卸载，对齐 ConnectionsTab.tsx 的做法。 */
 const DRAWER_EXIT_MS = 180;
@@ -63,7 +64,7 @@ export function SkillsTab({ data, refresh }: { data: Bootstrap; refresh: () => P
   useEffect(() => {
     if (!viewing?.id || viewingSkill) return;
     closeViewer();
-    toast.info("这个技能已在别处被删除");
+    toast.info(t("这个技能已在别处被删除"));
   }, [viewing?.id, viewingSkill]);
   // 渲染 / 传给抽屉用 slot：退场动画期间继续显示刚才那一项，不会因为 viewing 变 null 而内容突然消失。
   // 在别处被删掉的那一项已经不在 all 里：用最后见到的那一份播完退场动画，不直接卸载
@@ -75,43 +76,43 @@ export function SkillsTab({ data, refresh }: { data: Bootstrap; refresh: () => P
   const upload = canEdit ? (
     <Button onClick={() => setUploading(true)}>
       <Upload />
-      上传技能
+      {t("上传技能")}
     </Button>
   ) : null;
 
   return (
     <>
       <div className="flex items-center gap-2 px-8 pt-4 pb-3">
-        <SearchInput value={query} onChange={setQuery} placeholder="搜索技能" className="w-60" />
+        <SearchInput value={query} onChange={setQuery} placeholder={t("搜索技能")} className="w-60" />
         <span className="ml-auto" />
-        <Button variant="secondary" onClick={() => download("/skills/example", "SKILL.md").catch((e) => toast.error(`下载失败：${(e as Error).message}`))}>
+        <Button variant="secondary" onClick={() => download("/skills/example", "SKILL.md").catch((e) => toast.error(t("下载失败：{error}", { error: (e as Error).message })))}>
           <Download />
-          示例 SKILL.md
+          {t("示例 SKILL.md")}
         </Button>
         {upload}
       </div>
-      {!canEdit && <PermissionNote className="mx-8 mb-3">你是查看者：可以查看和下载技能；上传和删除需要所有者或编辑者权限。</PermissionNote>}
-      <p className="mx-8 mt-0 mb-3 text-caption text-ink-3">支持标准 SKILL.md 和 ZIP 技能包，保留 references/、assets/ 与 scripts/。先加载目录，再按需读取正文和资源。</p>
+      {!canEdit && <PermissionNote className="mx-8 mb-3">{t("你是查看者：可以查看和下载技能；上传和删除需要所有者或编辑者权限。")}</PermissionNote>}
+      <p className="mx-8 mt-0 mb-3 text-caption text-ink-3">{t("支持标准 SKILL.md 和 ZIP 技能包，保留 references/、assets/ 与 scripts/。先加载目录，再按需读取正文和资源。")}</p>
       {all.length === 0 ? (
         <EmptyState
           icon={BookOpen}
-          title="添加你的第一个 Skill"
-          description={canEdit ? "将团队的分析方法、业务知识或操作规范整理为 SKILL.md，然后上传并绑定给 Agent。" : "这个工作空间还没有技能，请联系所有者或编辑者上传。"}
+          title={t("添加你的第一个 Skill")}
+          description={canEdit ? t("将团队的分析方法、业务知识或操作规范整理为 SKILL.md，然后上传并绑定给 Agent。") : t("这个工作空间还没有技能，请联系所有者或编辑者上传。")}
           action={upload ?? undefined}
         />
       ) : list.length === 0 ? (
         <EmptyState
           compact
-          title={`没有匹配"${query.trim()}"的技能`}
-          description={`换个关键词，或者清空搜索查看全部 ${all.length} 个技能。`}
+          title={t('没有匹配"{query}"的技能', { query: query.trim() })}
+          description={t("换个关键词，或者清空搜索查看全部 {n} 个技能。", { n: all.length })}
           action={
             <Button variant="secondary" size="sm" onClick={() => setQuery("")}>
-              清空搜索
+              {t("清空搜索")}
             </Button>
           }
         />
       ) : (
-        <ul aria-label="技能" className="mx-8 mt-0 mb-6 list-none overflow-hidden rounded-lg border border-border-soft bg-surface p-0">
+        <ul aria-label={t("技能")} className="mx-8 mt-0 mb-6 list-none overflow-hidden rounded-lg border border-border-soft bg-surface p-0">
           {list.map((s) => (
             <ResourceRow
               key={s.id}
@@ -120,14 +121,14 @@ export function SkillsTab({ data, refresh }: { data: Bootstrap; refresh: () => P
               description={{ text: s.data.description, tone: "muted", mono: false }}
               pills={skillPills(s)}
               usage={usageText(agentsUsing(s, data.resources).length)}
-              primary={{ label: "查看", onClick: () => openViewer(s.id) }}
+              primary={{ label: t("查看"), onClick: () => openViewer(s.id) }}
               menu={[
-                { key: "download", label: "下载 ZIP", onSelect: () => void downloadZip(s) },
+                { key: "download", label: t("下载 ZIP"), onSelect: () => void downloadZip(s) },
                 ...(canEdit
                   ? [
                       {
                         key: "delete",
-                        label: "删除",
+                        label: t("删除"),
                         destructive: true,
                         onSelect: () => {
                           shown.current = s;
@@ -137,7 +138,7 @@ export function SkillsTab({ data, refresh }: { data: Bootstrap; refresh: () => P
                     ]
                   : []),
               ]}
-              menuLabel={`更多操作 · ${s.name}`}
+              menuLabel={t("更多操作 · {name}", { name: s.name })}
             />
           ))}
         </ul>
@@ -147,11 +148,11 @@ export function SkillsTab({ data, refresh }: { data: Bootstrap; refresh: () => P
       <ConfirmDialog
         open={!!deleting}
         onClose={() => setDeleting(null)}
-        title={`删除技能『${target?.name ?? ""}』？`}
-        description="技能包文件会从本地移除，无法撤销。"
+        title={t("删除技能『{name}』？", { name: target?.name ?? "" })}
+        description={t("技能包文件会从本地移除，无法撤销。")}
         blockedReason={target ? inUseReason(agentsUsing(target, data.resources)) : null}
-        errorPrefix="删除技能失败："
-        successMessage="技能已删除"
+        errorPrefix={t("删除技能失败：")}
+        successMessage={t("技能已删除")}
         onConfirm={async () => {
           await del(`/resources/${deleting!.id}`);
           await refresh().catch(() => {});

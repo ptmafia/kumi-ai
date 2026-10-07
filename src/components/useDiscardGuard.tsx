@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createLeavePass, setLeaveGuard } from "@/app/leaveGuard";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { leaveBlocked, requestCloseAction, resolveConfirm, type Pending } from "./discardGuardState";
+import { t } from "@/lib/i18n";
 
 /**
  * 有还没保存（或不能再找回）的内容时，关掉之前先确认（裁定 M3-9、M3-10）。拦三类离开：
@@ -22,9 +23,9 @@ import { leaveBlocked, requestCloseAction, resolveConfirm, type Pending } from "
 export function useDiscardGuard({
   active,
   onDiscard,
-  title = "放弃未保存的更改？",
-  description = "关闭后，这次填写的内容不会保存。",
-  confirmLabel = "放弃更改",
+  title = t("放弃未保存的更改？"),
+  description = t("关闭后，这次填写的内容不会保存。"),
+  confirmLabel = t("放弃更改"),
 }: {
   active: boolean;
   onDiscard: () => void;

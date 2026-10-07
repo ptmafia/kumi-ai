@@ -14,6 +14,7 @@ import { repo } from "../db/data-source.ts";
 import { assetVersions } from "../assets/repo";
 import { dataDir, fail, resource, type Context } from "../store";
 import type { ArtifactConfig, Resource } from "../../shared/types";
+import { msg } from "../../shared/i18n/index.ts";
 import type { SandboxEnv } from "./sandbox";
 
 export const ASSET_FILE_MAX_BYTES = Math.max(1024 * 1024, Number(process.env.ASSET_FILE_MAX_BYTES) || 100 * 1024 * 1024);
@@ -72,7 +73,7 @@ const dirOf = (ctx: Context) => join(dataDir, "artifacts", ctx.workspaceId);
 
 /** 存一份文件正文，返回 sha256。 */
 export async function storeAssetBytes(ctx: Context, bytes: Uint8Array): Promise<string> {
-  if (bytes.byteLength > ASSET_FILE_MAX_BYTES) fail(400, `资产文件不能超过 ${Math.round(ASSET_FILE_MAX_BYTES / 1024 / 1024)} MB`);
+  if (bytes.byteLength > ASSET_FILE_MAX_BYTES) fail(400, "资产文件不能超过 {mb} MB", { mb: Math.round(ASSET_FILE_MAX_BYTES / 1024 / 1024) });
   const sha = createHash("sha256").update(bytes).digest("hex");
   const dir = dirOf(ctx);
   const target = join(dir, sha);
@@ -91,7 +92,7 @@ export async function storeAssetBytes(ctx: Context, bytes: Uint8Array): Promise<
 }
 
 /** 按 sha 读存过的正文（storeAssetBytes 的反操作）；不存在 404。 */
-export async function readStoredBytes(ctx: Context, sha: string, missing = "资产文件不存在"): Promise<Buffer> {
+export async function readStoredBytes(ctx: Context, sha: string, missing: string = msg("资产文件不存在")): Promise<Buffer> {
   const path = join(dirOf(ctx), sha);
   if (!/^[a-f0-9]{64}$/.test(sha) || !existsSync(path)) fail(404, missing);
   return readFile(path);
@@ -117,45 +118,48 @@ export type SandboxAssetPayload =
 /** 从沙箱里取出一个文件或整个目录（目录打成 zip，跳过依赖与缓存目录）。 */
 export async function readSandboxPath(env: SandboxEnv, path: string, context: ChordContext): Promise<SandboxAssetPayload> {
   const absR = await env.absolutePath(path, context);
-  if (!absR.ok) fail(400, `沙箱路径无效：${absR.error.message}`);
+  if (!absR.ok) fail(400, "沙箱路径无效：{error}", { error: absR.error.message });
   const abs = absR.value.replace(/\/+$/, "");
   const info = await env.fileInfo(abs, context);
-  if (!info.ok) fail(404, info.error.code === "not_found" ? `沙箱里不存在 ${abs}` : `读取 ${abs} 失败：${info.error.message}`);
+  if (!info.ok) {
+    if (info.error.code === "not_found") fail(404, "沙箱里不存在 {path}", { path: abs });
+    fail(404, "读取 {path} 失败：{error}", { path: abs, error: info.error.message });
+  }
   const base = abs.split("/").filter(Boolean).pop() || "project";
   if (info.value.kind === "file") {
-    if (info.value.size > ASSET_FILE_MAX_BYTES) fail(400, `文件超过 ${Math.round(ASSET_FILE_MAX_BYTES / 1024 / 1024)} MB`);
+    if (info.value.size > ASSET_FILE_MAX_BYTES) fail(400, "文件超过 {mb} MB", { mb: Math.round(ASSET_FILE_MAX_BYTES / 1024 / 1024) });
     const b = await env.readBinaryFile(abs, context);
-    if (!b.ok) fail(400, `读取 ${abs} 失败：${b.error.message}`);
+    if (!b.ok) fail(400, "读取 {path} 失败：{error}", { path: abs, error: b.error.message });
     const mime = mimeOfFile(base);
     if (mime === "text/html" && b.value.byteLength <= HTML_INLINE_MAX)
       return { format: "html", name: base, content: Buffer.from(b.value).toString("utf8") };
     return { format: "file", name: base, fileName: base, mimeType: mime, bytes: b.value };
   }
-  if (info.value.kind !== "directory") fail(400, `${abs} 不是普通文件或目录`);
+  if (info.value.kind !== "directory") fail(400, "{path} 不是普通文件或目录", { path: abs });
   const files: Record<string, Uint8Array> = {};
   const entries: { path: string; size: number }[] = [];
   let total = 0;
   const walk = async (dir: string): Promise<void> => {
     const list = await env.listDir(dir, context);
-    if (!list.ok) fail(400, `读取目录 ${dir} 失败：${list.error.message}`);
+    if (!list.ok) fail(400, "读取目录 {path} 失败：{error}", { path: dir, error: list.error.message });
     for (const e of list.value) {
       if (e.kind === "directory") {
         if (!PROJECT_SKIP_DIRS.has(e.name)) await walk(e.path);
         continue;
       }
       if (e.kind !== "file" || PROJECT_SKIP_FILES.has(e.name)) continue;
-      if (entries.length >= ASSET_ZIP_MAX_FILES) fail(400, `目录里的文件超过 ${ASSET_ZIP_MAX_FILES} 个，请先清理构建产物或只保存需要的子目录`);
+      if (entries.length >= ASSET_ZIP_MAX_FILES) fail(400, "目录里的文件超过 {n} 个，请先清理构建产物或只保存需要的子目录", { n: ASSET_ZIP_MAX_FILES });
       total += e.size;
-      if (total > ASSET_FILE_MAX_BYTES) fail(400, `目录合计超过 ${Math.round(ASSET_FILE_MAX_BYTES / 1024 / 1024)} MB，请先清理构建产物或只保存需要的子目录`);
+      if (total > ASSET_FILE_MAX_BYTES) fail(400, "目录合计超过 {mb} MB，请先清理构建产物或只保存需要的子目录", { mb: Math.round(ASSET_FILE_MAX_BYTES / 1024 / 1024) });
       const b = await env.readBinaryFile(e.path, context);
-      if (!b.ok) fail(400, `读取 ${e.path} 失败：${b.error.message}`);
+      if (!b.ok) fail(400, "读取 {path} 失败：{error}", { path: e.path, error: b.error.message });
       const rel = e.path.slice(abs.length + 1);
       files[`${base}/${rel}`] = b.value;
       entries.push({ path: rel, size: b.value.byteLength });
     }
   };
   await walk(abs);
-  if (!entries.length) fail(400, `目录 ${abs} 是空的（或只有被跳过的依赖 / 缓存目录）`);
+  if (!entries.length) fail(400, "目录 {path} 是空的（或只有被跳过的依赖 / 缓存目录）", { path: abs });
   entries.sort((x, y) => x.path.localeCompare(y.path));
   return { format: "file", name: `${base}.zip`, fileName: `${base}.zip`, mimeType: "application/zip", bytes: zipSync(files, { level: 6 }), entries };
 }
@@ -163,26 +167,26 @@ export async function readSandboxPath(env: SandboxEnv, path: string, context: Ch
 /** 读出沙箱里一个目录下的全部文件（路径以 / 开头，相对该目录），跳过依赖与缓存目录。发布应用用。 */
 export async function readSandboxDirFiles(env: SandboxEnv, path: string, context: ChordContext): Promise<Record<string, Uint8Array>> {
   const absR = await env.absolutePath(path, context);
-  if (!absR.ok) fail(400, `沙箱路径无效：${absR.error.message}`);
+  if (!absR.ok) fail(400, "沙箱路径无效：{error}", { error: absR.error.message });
   const abs = absR.value.replace(/\/+$/, "");
   const info = await env.fileInfo(abs, context);
-  if (!info.ok || info.value.kind !== "directory") fail(400, `沙箱里没有目录 ${abs}`);
+  if (!info.ok || info.value.kind !== "directory") fail(400, "沙箱里没有目录 {path}", { path: abs });
   const files: Record<string, Uint8Array> = {};
   let total = 0;
   const walk = async (dir: string): Promise<void> => {
     const list = await env.listDir(dir, context);
-    if (!list.ok) fail(400, `读取目录 ${dir} 失败：${list.error.message}`);
+    if (!list.ok) fail(400, "读取目录 {path} 失败：{error}", { path: dir, error: list.error.message });
     for (const e of list.value) {
       if (e.kind === "directory") {
         if (!PROJECT_SKIP_DIRS.has(e.name) && !e.name.startsWith(".")) await walk(e.path);
         continue;
       }
       if (e.kind !== "file" || PROJECT_SKIP_FILES.has(e.name)) continue;
-      if (Object.keys(files).length >= ASSET_ZIP_MAX_FILES) fail(400, `目录里的文件超过 ${ASSET_ZIP_MAX_FILES} 个`);
+      if (Object.keys(files).length >= ASSET_ZIP_MAX_FILES) fail(400, "目录里的文件超过 {n} 个", { n: ASSET_ZIP_MAX_FILES });
       total += e.size;
-      if (total > ASSET_FILE_MAX_BYTES) fail(400, `目录合计超过 ${Math.round(ASSET_FILE_MAX_BYTES / 1024 / 1024)} MB`);
+      if (total > ASSET_FILE_MAX_BYTES) fail(400, "目录合计超过 {mb} MB", { mb: Math.round(ASSET_FILE_MAX_BYTES / 1024 / 1024) });
       const b = await env.readBinaryFile(e.path, context);
-      if (!b.ok) fail(400, `读取 ${e.path} 失败：${b.error.message}`);
+      if (!b.ok) fail(400, "读取 {path} 失败：{error}", { path: e.path, error: b.error.message });
       files[e.path.slice(abs.length)] = b.value;
     }
   };

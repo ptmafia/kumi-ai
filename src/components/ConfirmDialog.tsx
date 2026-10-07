@@ -14,6 +14,7 @@ import {
   alertDialogContentClassName,
 } from "@/components/ui/alert-dialog";
 import { buttonVariants } from "@/components/ui/button";
+import { t } from "@/lib/i18n";
 
 /**
  * 对话框正文：Header、描述（含 blockedReason）、Footer（修复第 1 轮 F1）。
@@ -65,7 +66,7 @@ export function ConfirmDialogBody({
       <AlertDialogFooter>
         <AlertDialogCancel disabled={busy}>{cancelLabel}</AlertDialogCancel>
         <AlertDialogAction disabled={busy || !!blockedReason} className={buttonVariants({ variant: tone })} onClick={onConfirmClick}>
-          {busy ? "处理中…" : confirmLabel}
+          {busy ? t("处理中…") : confirmLabel}
         </AlertDialogAction>
       </AlertDialogFooter>
     </AlertDialogPrimitive.Content>
@@ -85,8 +86,8 @@ export function ConfirmDialog({
   onClose,
   title,
   description,
-  confirmLabel = "确认删除",
-  cancelLabel = "取消",
+  confirmLabel = t("确认删除"),
+  cancelLabel = t("取消"),
   errorPrefix = "",
   successMessage,
   tone = "danger",

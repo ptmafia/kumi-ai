@@ -1,3 +1,4 @@
+import { msg } from "./i18n/index.ts";
 export type Kind =
   | "agent"
   | "skill"
@@ -186,7 +187,8 @@ export type Workspace = {
   role: "owner" | "editor" | "viewer";
 };
 export type Bootstrap = {
-  user: { id: string; name: string; email: string };
+  /** locale：账号上存的界面语言（zh / en / ja），空 = 跟随浏览器 */
+  user: { id: string; name: string; email: string; locale?: string | null };
   workspaces: Workspace[];
   workspace: Workspace;
   resources: Resource[];
@@ -211,8 +213,10 @@ export type Bootstrap = {
 };
 export const defaultAgent: AgentConfig = {
   description: "",
-  prompt:
+  // 中文源文案；新建 Agent 与示例 Agent 按界面 / 创建者语言换成译文（src/features/agents/model.ts、server/seed.ts）
+  prompt: msg(
     "你是一名专业、可靠的营销分析助手。\n\n先理解用户的目标，再选择合适的技能和工具。\n所有结论都要有数据或明确的依据，区分事实、推测和建议。\n缺少信息时直接说明，不编造数据。涉及外部写入时先解释影响并遵循工具审批。",
+  ),
   color: "blue",
   providerId: "demo",
   model: "",

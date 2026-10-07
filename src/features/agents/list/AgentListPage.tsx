@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
 import { canEdit as canEditRole } from "@/app/permissions";
 import { go } from "@/app/useRoute";
+import { t } from "@/lib/i18n";
 import { useAgentActions } from "../agentActions";
 import {
   agentMetaLine,
@@ -34,23 +35,23 @@ export function AgentListPage({ data, refresh }: { data: Bootstrap; refresh: () 
   const list = filterAgents(agents, { query, status });
   const actions = useAgentActions({ data, refresh });
   const now = Date.now();
-  const runsTitle = data.runs.length >= 100 ? "按最近 100 次运行统计，可能少算" : undefined;
+  const runsTitle = data.runs.length >= 100 ? t("按最近 100 次运行统计，可能少算") : undefined;
   const create = canEdit ? (
     <Button onClick={() => go({ name: "agent", agentId: "new" })}>
       <Plus />
-      新建 Agent
+      {t("新建 Agent")}
     </Button>
   ) : null;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       <PageHeader
-        title="Agent"
-        description="把业务经验、工具与知识组合成能执行任务的 Agent。"
+        title={t("nav::Agent")}
+        description={t("把业务经验、工具与知识组合成能执行任务的 Agent。")}
         actions={
           agents.length > 0 ? (
             <>
-              <SearchInput value={query} onChange={setQuery} placeholder="搜索 Agent" className="w-56" />
+              <SearchInput value={query} onChange={setQuery} placeholder={t("搜索 Agent")} className="w-56" />
               {create}
             </>
           ) : undefined
@@ -58,18 +59,18 @@ export function AgentListPage({ data, refresh }: { data: Bootstrap; refresh: () 
       >
         {/* spec §14.1 规则 1：隐藏了写入口，就在页顶写清谁可以做（没有 Agent 时空状态里另有说明） */}
         {!canEdit && agents.length > 0 && (
-          <PermissionNote>你是查看者：可以查看 Agent 的配置；新建、编辑、复制、删除和开始对话需要所有者或编辑者权限。</PermissionNote>
+          <PermissionNote>{t("你是查看者：可以查看 Agent 的配置；新建、编辑、复制、删除和开始对话需要所有者或编辑者权限。")}</PermissionNote>
         )}
         {agents.length > 0 && (
           // PageHeader 的 children 是 flex-col 的直接子项，默认会被拉伸铺满整行；
           // 包一层 self-start 让筛选条按内容取宽，和 #/sessions 的筛选条一致（补充说明 A）。
           <div className="self-start">
             <Segmented
-              aria-label="按状态筛选"
+              aria-label={t("按状态筛选")}
               value={status}
               onChange={setStatus}
               options={[
-                { value: "all", label: `全部 ${counts.all}` },
+                { value: "all", label: t("全部 {n}", { n: counts.all }) },
                 { value: "ready", label: `${STATUS_LABEL.ready} ${counts.ready}` },
                 { value: "draft", label: `${STATUS_LABEL.draft} ${counts.draft}` },
               ]}
@@ -80,24 +81,24 @@ export function AgentListPage({ data, refresh }: { data: Bootstrap; refresh: () 
       {agents.length === 0 ? (
         <EmptyState
           icon={Bot}
-          title="还没有 Agent"
-          description={canEdit ? "把业务经验、工具与知识组合成能执行任务的 Agent。先新建一个。" : "这个工作空间还没有 Agent，请联系所有者"}
+          title={t("还没有 Agent")}
+          description={canEdit ? t("把业务经验、工具与知识组合成能执行任务的 Agent。先新建一个。") : t("这个工作空间还没有 Agent，请联系所有者")}
           action={create ?? undefined}
         />
       ) : list.length === 0 ? (
         query.trim() ? (
           <EmptyState
             compact
-            title="没有找到匹配的 Agent"
-            description="试试其他名称或描述。"
+            title={t("没有找到匹配的 Agent")}
+            description={t("试试其他名称或描述。")}
             action={
               <Button variant="secondary" size="sm" onClick={() => setQuery("")}>
-                清空搜索
+                {t("清空搜索")}
               </Button>
             }
           />
         ) : (
-          <EmptyState compact title={`没有${STATUS_LABEL[status === "ready" ? "ready" : "draft"]}状态的 Agent`} />
+          <EmptyState compact title={status === "ready" ? t("没有就绪状态的 Agent") : t("没有草稿状态的 Agent")} />
         )
       ) : (
         <div className="grid grid-cols-3 gap-3.5 px-8 pb-8">

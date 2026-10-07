@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { CopyButton } from "./CopyButton";
 import { cn } from "@/lib/utils";
+import { t } from "@/lib/i18n";
 
 /** 把工具参数或结果格式化成可读的 JSON。字符串如果本身是 JSON 就重新缩进，否则原样返回。 */
 export function formatJson(value: unknown): string {
@@ -53,7 +54,7 @@ export function JsonView({
           onClick={() => setOpen(true)}
           className="w-full px-2.5 py-2 text-left text-caption text-accent-ink underline underline-offset-4 hover:bg-hover"
         >
-          内容较长（{Math.ceil(bytes / 1024)} KB），点击展开
+          {t("内容较长（{kb} KB），点击展开", { kb: Math.ceil(bytes / 1024) })}
         </button>
       )}
     </div>

@@ -1038,8 +1038,8 @@ export async function compileTools(
           if (!found)
             fail(
               400,
-              `找不到草稿 ${params.draftId}（可能已经收尾、已过期，或者这个 id 不是本次写入返回的）。` +
-                "请不带 draftId 重新从第一段开始写。",
+              "找不到草稿 {draftId}（可能已经收尾、已过期，或者这个 id 不是本次写入返回的）。请不带 draftId 重新从第一段开始写。",
+              { draftId: params.draftId },
             );
           draft = found;
           draft.chunks.push(piece);
@@ -1092,8 +1092,7 @@ export async function compileTools(
           if (params.draftId) artifactDrafts.delete(params.draftId);
           fail(
             400,
-            "内容不像一份完整的 HTML 文档（需要含 <!doctype html>、<html> 或 <body>）。" +
-              "资产库放的是能直接打开的成品页面；片段和说明请直接写在回复里。",
+            "内容不像一份完整的 HTML 文档（需要含 <!doctype html>、<html> 或 <body>）。资产库放的是能直接打开的成品页面；片段和说明请直接写在回复里。",
           );
         }
         if (params.draftId) artifactDrafts.delete(params.draftId);
@@ -1493,7 +1492,8 @@ export async function compileTools(
           if (finalStatus !== "completed")
             fail(
               409,
-              `子 Agent「${target.name}」未能完成：${finalError || finalStatus}`,
+              "子 Agent「{name}」未能完成：{error}",
+              { name: target.name, error: finalError || finalStatus },
             );
           return textResult({ agent: target.name, output });
           } catch (e) {
@@ -1676,12 +1676,12 @@ export async function compileTools(
           const env = toolContext.env;
           if (!env) fail(400, "当前运行没有沙箱，不能用 source_dir；请改用 files 参数直接给出文件内容");
           const rootR = await env!.absolutePath(params.source_dir, context);
-          if (!rootR.ok) fail(400, `沙箱路径无效：${rootR.error.message}`);
+          if (!rootR.ok) fail(400, "沙箱路径无效：{error}", { error: rootR.error.message });
           const root = rootR.value.replace(/\/+$/, "");
           let total = 0;
           const walk = async (dir: string): Promise<void> => {
             const list = await env!.listDir(dir, context);
-            if (!list.ok) fail(400, `读取沙箱目录 ${dir} 失败：${list.error.message}`);
+            if (!list.ok) fail(400, "读取沙箱目录 {path} 失败：{error}", { path: dir, error: list.error.message });
             for (const e of list.value) {
               if (e.name.startsWith(".") || SKILL_DIR_SKIP.has(e.name)) continue;
               if (e.kind === "directory") await walk(e.path);
@@ -1690,7 +1690,7 @@ export async function compileTools(
                 total += e.size;
                 if (e.size > 1024 * 1024 || total > 8 * 1024 * 1024) fail(400, "单文件不能超过 1 MB，整个技能包不能超过 8 MB");
                 const b = await env!.readBinaryFile(e.path, context);
-                if (!b.ok) fail(400, `读取 ${e.path} 失败：${b.error.message}`);
+                if (!b.ok) fail(400, "读取 {path} 失败：{error}", { path: e.path, error: b.error.message });
                 files[e.path.slice(root.length + 1)] = b.value;
               }
             }
@@ -1768,7 +1768,7 @@ export async function compileTools(
           return { content: [{ type: "text", text: "沙箱不可用，无法预览。" }], details: {}, isError: true } as AgentToolResult<Record<string, never>>;
         await check(toolContext, context);
         const ready = await waitForHttp(toolContext.env, params.port, params.wait_seconds ?? 30, context);
-        if (!ready) fail(400, `沙箱里端口 ${params.port} 上没有服务在监听（等了 ${params.wait_seconds ?? 30} 秒）。请确认服务已在后台启动、绑定 0.0.0.0，必要时看日志排查。`);
+        if (!ready) fail(400, "沙箱里端口 {port} 上没有服务在监听（等了 {seconds} 秒）。请确认服务已在后台启动、绑定 0.0.0.0，必要时看日志排查。", { port: params.port, seconds: params.wait_seconds ?? 30 });
         const base = await toolContext.env.exposePort(params.port, context);
         if (!base) fail(400, "当前执行服务不支持端口预览（需要 E2B，或实现了 /env/expose 的 Cloudflare / 自建执行服务）");
         const url = base!.replace(/\/?$/, "/") + String(params.path ?? "").replace(/^\/+/, "");

@@ -5,6 +5,7 @@ import { copyText } from "@/components/CopyButton";
 import { useDiscardGuard } from "@/components/useDiscardGuard";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { t } from "@/lib/i18n";
 
 /**
  * 新建 API Key 后的明文弹窗（spec §12.3）：明文只显示这一次。
@@ -21,14 +22,14 @@ export function KeyRevealDialog({ secret, onClose }: { secret: string; onClose: 
   const guard = useDiscardGuard({
     active: true,
     onDiscard: onClose,
-    title: "关闭后无法再次查看这个 Key",
-    description: "这是唯一一次显示明文。确认已经把它存进密钥管理器了，再关闭。",
-    confirmLabel: "仍要关闭",
+    title: t("关闭后无法再次查看这个 Key"),
+    description: t("这是唯一一次显示明文。确认已经把它存进密钥管理器了，再关闭。"),
+    confirmLabel: t("仍要关闭"),
   });
   const copy = async () => {
     if (await copyText(secret)) {
       setManual(false); // 之前失败时留下的"请手动复制"说明，复制成功后不再显示
-      toast.success("已复制到剪贴板");
+      toast.success(t("已复制到剪贴板"));
       return;
     }
     box.current?.focus();
@@ -40,29 +41,29 @@ export function KeyRevealDialog({ secret, onClose }: { secret: string; onClose: 
       <Dialog open onOpenChange={(v) => !v && guard.requestClose()}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>保存好这个 API Key</DialogTitle>
-            <DialogDescription>这是唯一一次显示明文。关闭后无法再次查看，请立刻存进你的密钥管理器。</DialogDescription>
+            <DialogTitle>{t("保存好这个 API Key")}</DialogTitle>
+            <DialogDescription>{t("这是唯一一次显示明文。关闭后无法再次查看，请立刻存进你的密钥管理器。")}</DialogDescription>
           </DialogHeader>
           <textarea
             ref={box}
             readOnly
             rows={2}
-            aria-label="API Key 明文"
+            aria-label={t("API Key 明文")}
             value={secret}
             onFocus={(e) => e.currentTarget.select()}
             className="w-full resize-none rounded-md border border-border-strong bg-surface-2 px-2.5 py-2 font-mono text-caption break-all text-ink outline-none focus-visible:shadow-focus"
           />
           {manual && (
             <p role="status" className="m-0 text-caption text-warn-fg">
-              浏览器没有开放剪贴板：已经选中 Key，请按 Cmd/Ctrl+C 复制。
+              {t("浏览器没有开放剪贴板：已经选中 Key，请按 Cmd/Ctrl+C 复制。")}
             </p>
           )}
           <DialogFooter>
             <Button variant="secondary" onClick={() => void copy()}>
               <Copy />
-              复制
+              {t("复制")}
             </Button>
-            <Button onClick={onClose}>我已保存</Button>
+            <Button onClick={onClose}>{t("我已保存")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

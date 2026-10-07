@@ -4,6 +4,7 @@ import { del, post } from "@/api";
 import type { Bootstrap } from "../../../shared/types";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { go } from "@/app/useRoute";
+import { t } from "@/lib/i18n";
 import { copyPayload, deleteAgentDescription, subAgentParents, type AgentResource } from "./listModel";
 
 /**
@@ -28,12 +29,12 @@ export function useAgentActions({
     try {
       const created = await post<AgentResource>("/resources", copyPayload(agent, data.resources));
       await refresh().catch(() => {});
-      toast.success(`已复制为「${created.name}」`, {
-        action: { label: "打开", onClick: () => go({ name: "agent", agentId: created.id }) },
+      toast.success(t("已复制为「{name}」", { name: created.name }), {
+        action: { label: t("打开"), onClick: () => go({ name: "agent", agentId: created.id }) },
       });
       return created;
     } catch (e) {
-      toast.error(`复制 Agent 失败：${(e as Error).message}`);
+      toast.error(t("复制 Agent 失败：{message}", { message: (e as Error).message }));
       return null;
     }
   };
@@ -44,10 +45,10 @@ export function useAgentActions({
     <ConfirmDialog
       open={!!deleting}
       onClose={() => setDeleting(null)}
-      title={`删除 Agent『${target?.name ?? ""}』？`}
+      title={t("删除 Agent『{name}』？", { name: target?.name ?? "" })}
       description={deleteAgentDescription(parents)}
-      errorPrefix="删除 Agent 失败："
-      successMessage="Agent 已删除"
+      errorPrefix={t("删除 Agent 失败：")}
+      successMessage={t("Agent 已删除")}
       onConfirm={async () => {
         const id = deleting!.id;
         await del(`/resources/${id}`);

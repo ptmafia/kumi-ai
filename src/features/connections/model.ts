@@ -4,12 +4,16 @@ import { isOwner, type Role } from "@/app/permissions";
 import { mcpAuthState, mcpToolsText, type McpAuthState } from "@/app/mcpStatus";
 import type { Pill } from "@/components/ResourceRow";
 import { formatTime } from "@/lib/format";
+import { locale, t } from "@/lib/i18n";
 import { draftFromResource, isDraftDirty, type ConnectionDraft } from "./form";
 
 export type { McpAuthState } from "@/app/mcpStatus";
 
+/** 并列项的分隔：中文、日文用顿号，英文用逗号。 */
+export const joinList = (items: string[]) => items.join(locale() === "en" ? ", " : "、");
+
 export type ConnKind = "tool" | "mcp";
-export const TAB_LABEL: Record<ConnectionTab, string> = { tools: "工具", mcp: "MCP", skills: "Skills", memory: "记忆" };
+export const TAB_LABEL: Record<ConnectionTab, string> = { tools: t("工具"), mcp: "MCP", skills: t("Skills"), memory: t("记忆") };
 
 /** Tab 上显示的是未过滤的总数（基线 §4）。 */
 export function tabCounts(resources: Resource[]): Record<ConnectionTab, number> {
@@ -58,19 +62,19 @@ export function menuConnectionActions(r: Resource, role: Role): ConnectionAction
 export function actionLabel(action: ConnectionAction, r: Resource, role: Role): string {
   switch (action) {
     case "authorize":
-      return mcpAuthState(r) === "pending" ? "授权" : "重新授权";
+      return mcpAuthState(r) === "pending" ? t("授权") : t("重新授权");
     case "discover":
-      return r.data?.status === "error" ? "重新测试" : "连接测试";
+      return r.data?.status === "error" ? t("重新测试") : t("连接测试");
     case "tools":
-      return isOwner(role) ? "选择工具" : "查看工具";
+      return isOwner(role) ? t("选择工具") : t("查看工具");
     case "edit":
-      return "编辑";
+      return t("编辑");
     case "view":
-      return "查看";
+      return t("查看");
     case "history":
-      return "历史";
+      return t("历史");
     case "delete":
-      return "删除";
+      return t("删除");
   }
 }
 
@@ -80,27 +84,27 @@ export function actionLabel(action: ConnectionAction, r: Resource, role: Role): 
  */
 export function connectionPills(r: Resource): Pill[] {
   const d = r.data ?? {};
-  const approval: Pill[] = d.approval ? [{ tone: "warn", icon: "alert", label: "调用前确认" }] : [];
+  const approval: Pill[] = d.approval ? [{ tone: "warn", icon: "alert", label: t("调用前确认") }] : [];
   if (r.kind !== "mcp")
     return [
-      { tone: "neutral", icon: null, label: d.type === "builtin" ? "内置工具" : `${d.method ?? "POST"} API` },
-      d.enabled === false ? { tone: "neutral", icon: "slash", label: "已停用" } : { tone: "ok", icon: "check", label: "已启用" },
+      { tone: "neutral", icon: null, label: d.type === "builtin" ? t("内置工具") : `${d.method ?? "POST"} API` },
+      d.enabled === false ? { tone: "neutral", icon: "slash", label: t("已停用") } : { tone: "ok", icon: "check", label: t("已启用") },
       ...approval,
     ];
   const status: Pill =
     d.status === "connected"
-      ? { tone: "ok", icon: "check", label: "已连接" }
+      ? { tone: "ok", icon: "check", label: t("已连接") }
       : d.status === "error"
-        ? { tone: "err", icon: "x", label: "连接失败" }
-        : { tone: "neutral", icon: "clock", label: "未验证" };
+        ? { tone: "err", icon: "x", label: t("连接失败") }
+        : { tone: "neutral", icon: "clock", label: t("未验证") };
   const auth = mcpAuthState(r);
   const oauth: Pill[] =
     auth === "pending"
-      ? [{ tone: "warn", icon: "clock", label: "OAuth 待授权" }]
+      ? [{ tone: "warn", icon: "clock", label: t("OAuth 待授权") }]
       : auth === "unconfirmed"
-        ? [{ tone: "warn", icon: "clock", label: "OAuth 待确认" }]
+        ? [{ tone: "warn", icon: "clock", label: t("OAuth 待确认") }]
         : auth === "authorized"
-          ? [{ tone: "ok", icon: "shield", label: "OAuth 已授权" }]
+          ? [{ tone: "ok", icon: "shield", label: t("OAuth 已授权") }]
           : [];
   return [
     status,
@@ -120,30 +124,32 @@ export function connectionDescription(r: Resource, lastError?: string, readOnly 
   const d = r.data ?? {};
   if (r.kind === "mcp" && d.status === "error") {
     const head = lastError
-      ? `连接测试失败：${lastError}。`
-      : `上次连接测试未通过${d.lastChecked ? `（${formatTime(d.lastChecked)}）` : ""}。`;
+      ? t("连接测试失败：{error}。", { error: lastError })
+      : d.lastChecked
+        ? t("上次连接测试未通过（{time}）。", { time: formatTime(d.lastChecked) })
+        : t("上次连接测试未通过。");
     const pending = mcpAuthState(r) === "pending";
     const tail = readOnly
       ? pending
-        ? "所有者完成授权后，Agent 才能调用这个服务。"
-        : "所有者检查并重新测试通过后，Agent 才能调用这个服务。"
+        ? t("所有者完成授权后，Agent 才能调用这个服务。")
+        : t("所有者检查并重新测试通过后，Agent 才能调用这个服务。")
       : pending
-        ? "先点「授权」完成授权，再做连接测试。"
+        ? t("先点「授权」完成授权，再做连接测试。")
         : d.auth === "oauth"
-          ? "检查服务地址后点「重新测试」；授权没有完成的话，在 ⋯ 里点「重新授权」。"
-          : "检查服务地址与认证信息后点「重新测试」。";
+          ? t("检查服务地址后点「重新测试」；授权没有完成的话，在 ⋯ 里点「重新授权」。")
+          : t("检查服务地址与认证信息后点「重新测试」。");
     return { text: head + tail, tone: "err", mono: false };
   }
   if (d.description) return { text: d.description, tone: "muted", mono: false };
-  return r.kind === "mcp" ? { text: d.url ?? "", tone: "muted", mono: true } : { text: "暂无描述", tone: "muted", mono: false };
+  return r.kind === "mcp" ? { text: d.url ?? "", tone: "muted", mono: true } : { text: t("暂无描述"), tone: "muted", mono: false };
 }
 
 /** OAuth 行的补充说明：刚点过「授权」，或者授权还没被一次成功的连接测试确认过。写的都是操作指引，只给所有者（F3）。 */
 export function oauthHint(r: Resource, startedThisSession: boolean, role: Role): string | null {
   const auth = mcpAuthState(r);
   if (!isOwner(role) || auth === "none" || auth === "authorized") return null;
-  if (startedThisSession) return "授权页已在新标签页打开。完成授权后回到这里点「连接测试」。";
-  if (auth === "unconfirmed" && r.data?.status !== "error") return "已经发起过授权，但还没有用它连上过服务：点「连接测试」确认；授权没有完成的话，在 ⋯ 里点「重新授权」。";
+  if (startedThisSession) return t("授权页已在新标签页打开。完成授权后回到这里点「连接测试」。");
+  if (auth === "unconfirmed" && r.data?.status !== "error") return t("已经发起过授权，但还没有用它连上过服务：点「连接测试」确认；授权没有完成的话，在 ⋯ 里点「重新授权」。");
   return null;
 }
 
@@ -163,8 +169,8 @@ export function drawerCanTest(kind: ConnKind, authState: McpAuthState, readOnly:
 
 /** 抽屉里连接测试失败的说明（F5，显示在页签上方，哪一页都看得到）：OAuth 连接提示可以重新授权。 */
 export function drawerTestFailure(r: Pick<Resource, "data">, error: string): string {
-  const tail = r.data?.auth === "oauth" ? "检查服务地址后重新测试；授权没有完成的话，关掉抽屉后在列表的 ⋯ 里点「重新授权」。" : "检查服务地址与认证信息后重新测试。";
-  return `连接测试失败：${error}。${tail}`;
+  const tail = r.data?.auth === "oauth" ? t("检查服务地址后重新测试；授权没有完成的话，关掉抽屉后在列表的 ⋯ 里点「重新授权」。") : t("检查服务地址与认证信息后重新测试。");
+  return t("连接测试失败：{error}。", { error }) + tail;
 }
 
 /**
@@ -207,28 +213,28 @@ export function endBusy(m: BusyMap, id: string, b: ConnBusy): BusyMap {
 /** 历史版本与当前配置相比，哪些字段不一样（只列字段名，spec §10.3「历史」页）。 */
 const FIELD_LABELS: Record<ConnKind, [string, string][]> = {
   tool: [
-    ["name", "名称"],
-    ["description", "描述"],
-    ["type", "工具类型"],
-    ["builtin", "内置能力"],
+    ["name", t("名称")],
+    ["description", t("描述")],
+    ["type", t("工具类型")],
+    ["builtin", t("内置能力")],
     ["url", "URL"],
-    ["method", "请求方法"],
-    ["schema", "参数定义"],
-    ["headers", "额外请求头"],
-    ["approval", "调用前确认"],
-    ["enabled", "启用"],
+    ["method", t("请求方法")],
+    ["schema", t("参数定义")],
+    ["headers", t("额外请求头")],
+    ["approval", t("调用前确认")],
+    ["enabled", t("启用")],
   ],
   mcp: [
-    ["name", "名称"],
-    ["description", "描述"],
-    ["url", "服务 URL"],
-    ["transport", "连接方式"],
-    ["auth", "认证方式"],
-    ["headers", "额外请求头"],
-    ["approval", "调用前确认"],
-    ["enabledTools", "已选工具"],
-    ["tools", "发现的工具"],
-    ["status", "连接状态"],
+    ["name", t("名称")],
+    ["description", t("描述")],
+    ["url", t("服务 URL")],
+    ["transport", t("连接方式")],
+    ["auth", t("认证方式")],
+    ["headers", t("额外请求头")],
+    ["approval", t("调用前确认")],
+    ["enabledTools", t("已选工具")],
+    ["tools", t("发现的工具")],
+    ["status", t("连接状态")],
   ],
 };
 const canonical = (key: string, v: unknown) =>

@@ -1,5 +1,6 @@
 import type { Pill } from "@/components/ResourceRow";
 import { formatTime } from "@/lib/format";
+import { t } from "@/lib/i18n";
 
 /** API Key（spec §12.3、基线 §6）。记录的字段见 server/store.ts 的 ApiKeyRecord。 */
 export type ApiKeyRecord = {
@@ -27,22 +28,25 @@ export function keyStatus(k: Pick<ApiKeyRecord, "revokedAt" | "expiresAt">, now:
 export function keyPills(k: ApiKeyRecord, now: number): Pill[] {
   const status = keyStatus(k, now);
   return [
-    { tone: "neutral", icon: null, label: k.role === "editor" ? "可编辑" : "只读" },
+    { tone: "neutral", icon: null, label: k.role === "editor" ? t("可编辑") : t("只读") },
     status === "active"
-      ? { tone: "ok", icon: "check", label: "启用中" }
+      ? { tone: "ok", icon: "check", label: t("启用中") }
       : status === "expired"
-        ? { tone: "neutral", icon: "clock", label: "已过期" }
-        : { tone: "neutral", icon: "slash", label: "已吊销" },
+        ? { tone: "neutral", icon: "clock", label: t("已过期") }
+        : { tone: "neutral", icon: "slash", label: t("已吊销") },
   ];
 }
 
-/** 描述行：访问范围 · 最近使用 · 创建时间 · 过期时间（后两项是 spec §12.3 新增的）。 */
+/**
+ * 描述行：过期时间 · 访问范围 · 最近使用 · 创建时间（创建、过期是 spec §12.3 新增的）。
+ * 过期时间放最前：描述单行截断，英文 / 日文更长，放在末尾会被截掉。
+ */
 export function keyDescription(k: ApiKeyRecord): string {
   return [
-    k.agentIds.length ? `限定 ${k.agentIds.length} 个 Agent` : "可访问全部 Agent",
-    k.lastUsedAt ? `最近使用 ${formatTime(k.lastUsedAt)}` : "尚未使用",
-    `创建于 ${formatTime(k.createdAt)}`,
-    k.expiresAt ? `${formatTime(k.expiresAt)} 过期` : "长期有效",
+    k.expiresAt ? t("{time} 过期", { time: formatTime(k.expiresAt) }) : t("长期有效"),
+    k.agentIds.length === 1 ? t("限定 1 个 Agent") : k.agentIds.length ? t("限定 {n} 个 Agent", { n: k.agentIds.length }) : t("可访问全部 Agent"),
+    k.lastUsedAt ? t("最近使用 {time}", { time: formatTime(k.lastUsedAt) }) : t("尚未使用"),
+    t("创建于 {time}", { time: formatTime(k.createdAt) }),
   ].join(" · ");
 }
 
@@ -52,9 +56,9 @@ export const MAX_KEY_AGENTS = 50;
 
 export function validateApiKey(d: ApiKeyDraft): Partial<Record<"name" | "days", string>> {
   const e: Partial<Record<"name" | "days", string>> = {};
-  if (!d.name.trim()) e.name = "请写清用途，方便日后吊销";
-  else if (d.name.trim().length > 80) e.name = "用途名称最多 80 个字";
-  if (!/^\d+$/.test(d.days.trim()) || Number(d.days) > 3650) e.days = "请输入 0 到 3650 之间的整数，0 表示长期有效";
+  if (!d.name.trim()) e.name = t("请写清用途，方便日后吊销");
+  else if (d.name.trim().length > 80) e.name = t("用途名称最多 80 个字");
+  if (!/^\d+$/.test(d.days.trim()) || Number(d.days) > 3650) e.days = t("请输入 0 到 3650 之间的整数，0 表示长期有效");
   return e;
 }
 

@@ -1,0 +1,63 @@
+/**
+ * 国际化静态检查（docs/superpowers/specs/2026-10-07-i18n-design.md §3）：
+ *   1. 源码里 t("…") / msg("…") / translate(x, "…") / fail(n, "…") 的每条源文案，英文、日文字典都要有；
+ *   2. 字典里不能有源码里已经不用的键；占位符 {x} 译文与原文一一对应；
+ *   3. 界面代码（src/）里不能再有没包进 t() / msg() 的中文字面量（注释不算；例外见 SRC_EXEMPT，
+ *      或在这一行 / 上一行写 `i18n-ignore：理由`——只用于不是界面文案的中文，例如匹配服务端固定输出的正则）；
+ *   4. 服务端 fail() 的文案必须是字面量（动态内容走参数），否则没法翻译。
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+import { DICTS, BY_MODULE } from "../shared/i18n/locales/index.ts";
+import { interpolate, normalizeLocale, parseAcceptLanguage, pickLocale, translate } from "../shared/i18n/index.ts";
+
+import { found } from "./helpers/i18n-scan.ts";
+
+test("语言判定：zh*/ja*/en* 归一，其余回落；Accept-Language 按权重；插值保留没给的占位符", () => {
+  assert.equal(normalizeLocale("zh-TW"), "zh");
+  assert.equal(normalizeLocale("ja-JP"), "ja");
+  assert.equal(normalizeLocale("fr"), null);
+  assert.equal(pickLocale(["fr-FR", "ja"]), "ja");
+  assert.equal(pickLocale(["fr-FR"]), "en");
+  assert.deepEqual(parseAcceptLanguage("en;q=0.5, ja-JP, *"), ["ja-JP", "en"]);
+  assert.equal(interpolate("删除「{name}」{x}", { name: "A" }), "删除「A」{x}");
+  assert.equal(translate("zh", "随便一句"), "随便一句");
+  assert.equal(translate("en", "没有译文的句子"), "没有译文的句子", "缺译回落中文");
+});
+
+test("源码里的每条文案，英文、日文都有译文", () => {
+  for (const lang of ["en", "ja"] as const) {
+    const missing = [...found.keys].filter(([k]) => !(k in DICTS[lang])).map(([k, f]) => `${f}: ${k}`);
+    assert.deepEqual(missing.slice(0, 40), [], `${lang} 缺 ${missing.length} 条`);
+  }
+});
+
+test("字典里没有源码已经不用的键；同一条文案在不同模块里的译文一致", () => {
+  for (const lang of ["en", "ja"] as const) {
+    const stale = Object.keys(DICTS[lang]).filter((k) => !found.keys.has(k) && !found.optionalKeys.has(k));
+    assert.deepEqual(stale.slice(0, 40), [], `${lang} 有 ${stale.length} 条用不到的键`);
+    const seen = new Map<string, string>();
+    for (const [mod, dict] of Object.entries(BY_MODULE[lang]))
+      for (const [k, v] of Object.entries(dict)) {
+        if (seen.has(k) && seen.get(k) !== v) assert.fail(`${lang}「${k}」在 ${mod} 与其他模块的译文不一致`);
+        seen.set(k, v);
+      }
+  }
+});
+
+test("占位符 {x} 在译文里与原文一致；译文里不残留中文", () => {
+  const ph = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(",");
+  for (const lang of ["en", "ja"] as const)
+    for (const [k, v] of Object.entries(DICTS[lang])) {
+      assert.equal(ph(v), ph(k), `${lang}「${k}」→「${v}」占位符不一致`);
+      if (lang === "en") assert.ok(!/[㐀-鿿]/.test(v), `en「${k}」→「${v}」里还有中文`);
+    }
+});
+
+test("界面代码里没有未翻译的中文字面量", () => {
+  assert.deepEqual(found.untranslated.slice(0, 60), [], `还有 ${found.untranslated.length} 处`);
+});
+
+test("服务端 fail() 的文案是字面量（动态部分用参数）", () => {
+  assert.deepEqual(found.dynamicFail.slice(0, 60), [], `还有 ${found.dynamicFail.length} 处`);
+});

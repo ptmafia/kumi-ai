@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 /**
  * 抽屉打开之后，正在编辑的这条资源在别处（另一个标签页、别的成员、Agent 运行）发生的变化（终审 I1、M1）。
  * 工具 / MCP、模型连接、记忆三类抽屉共用，React 部分在 useRemoteChange.tsx；这里是纯函数，方便脱离 React 测。
@@ -25,8 +26,8 @@ export const adoptsLatest = (change: RemoteChange, dirty: boolean): boolean => c
 
 /** 底栏「保存」禁用时写出来的原因（可见文字）。noun 是"连接""模型连接""记忆"。 */
 export function remoteSaveReason(noun: string, { change, hasResource, dirty }: { change: RemoteChange; hasResource: boolean; dirty: boolean }): string | null {
-  if (change === "deleted") return `这条${noun}已被删除，无法保存`;
-  return hasResource && !dirty ? "没有需要保存的更改" : null;
+  if (change === "deleted") return t("这条{noun}已被删除，无法保存", { noun });
+  return hasResource && !dirty ? t("没有需要保存的更改") : null;
 }
 
 /**
@@ -43,7 +44,7 @@ export function saveRequest(subject: { id: string } | null): { method: "PUT" | "
 
 /** 抽屉顶部横幅的文字（被删除时的写法照记忆抽屉，预检 M9）。 */
 export function remoteChangeText(noun: string, change: RemoteChange): string | null {
-  if (change === "deleted") return `这条${noun}已在别处被删除。表单里的内容还在，但已经无法保存。`;
-  if (change === "modified") return `这条${noun}在你打开之后被修改过。保存会覆盖别处的修改，保存前会再确认一次。`;
+  if (change === "deleted") return t("这条{noun}已在别处被删除。表单里的内容还在，但已经无法保存。", { noun });
+  if (change === "modified") return t("这条{noun}在你打开之后被修改过。保存会覆盖别处的修改，保存前会再确认一次。", { noun });
   return null;
 }

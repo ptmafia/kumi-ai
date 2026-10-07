@@ -11,6 +11,7 @@ import { formatTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { splitForwardedName } from "./labels";
 import type { PendingApproval } from "./types";
+import { t } from "@/lib/i18n";
 
 export function splitApprovalName(name: string): { source: string | null; name: string } {
   const f = splitForwardedName(name);
@@ -42,7 +43,7 @@ export function approvalOrigin(
 const isPlainObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
 function timeoutText(seconds: number) {
-  return seconds < 120 ? `${seconds} 秒内未处理将自动拒绝` : `${Math.round(seconds / 60)} 分钟内未处理将自动拒绝`;
+  return seconds < 120 ? t("{n} 秒内未处理将自动拒绝", { n: seconds }) : t("{n} 分钟内未处理将自动拒绝", { n: Math.round(seconds / 60) });
 }
 
 /**
@@ -85,7 +86,7 @@ export function ApprovalCard({
 
   return (
     <section
-      aria-label={retry ? "上次执行结果未知，确认再执行一次？" : `需要你确认：${name}`}
+      aria-label={retry ? t("上次执行结果未知，确认再执行一次？") : t("需要你确认：{name}", { name })}
       data-approval={approval.actionId}
       className={cn("flex flex-col gap-2.5 rounded-lg border px-4 py-3", retry ? "border-err-border bg-err-surface" : "border-warn-border bg-warn-surface")}
     >
@@ -93,10 +94,10 @@ export function ApprovalCard({
         <span className={cn("inline-flex size-5 items-center justify-center rounded-full", retry ? "bg-err-bg text-err-fg" : "bg-warn-bg text-warn-fg")}>
           <AlertTriangle className="size-3" />
         </span>
-        <h3 className="m-0 text-ui font-semibold text-ink">{retry ? "上次执行结果未知，确认再执行一次？" : `需要你确认：${name}`}</h3>
+        <h3 className="m-0 text-ui font-semibold text-ink">{retry ? t("上次执行结果未知，确认再执行一次？") : t("需要你确认：{name}", { name })}</h3>
         {source && (
           <StatusPill tone="warn" icon={null}>
-            来自子 Agent · {source}
+            {t("来自子 Agent · {source}", { source })}
           </StatusPill>
         )}
       </header>
@@ -105,7 +106,9 @@ export function ApprovalCard({
           <Alert variant="destructive">
             <AlertTriangle />
             <AlertDescription>
-              上次执行结果未知（服务中断{approval.interruptedAt ? `，${formatTime(approval.interruptedAt)}` : ""}）：这个工具用同样的参数执行到一半就中断了，可能已经生效。请先核实，确认要再执行一次吗？
+              {approval.interruptedAt
+                ? t("上次执行结果未知（服务中断，{time}）：这个工具用同样的参数执行到一半就中断了，可能已经生效。请先核实，确认要再执行一次吗？", { time: formatTime(approval.interruptedAt) })
+                : t("上次执行结果未知（服务中断）：这个工具用同样的参数执行到一半就中断了，可能已经生效。请先核实，确认要再执行一次吗？")}
             </AlertDescription>
           </Alert>
           <p className="m-0 text-ui text-ink-2">{name}</p>
@@ -113,10 +116,10 @@ export function ApprovalCard({
       )}
       <div className="rounded-md border border-warn-border bg-surface">
         <div className="flex items-center border-b border-divider py-0.5 pr-1 pl-2.5 text-caption text-ink-3">
-          <span>参数</span>
+          <span>{t("参数")}</span>
           {entries && (
             <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setRaw(!raw)}>
-              {raw ? "键值视图" : "原始 JSON"}
+              {raw ? t("键值视图") : t("原始 JSON")}
             </Button>
           )}
         </div>
@@ -141,36 +144,36 @@ export function ApprovalCard({
               maxLength={500}
               value={reason}
               autoFocus
-              aria-label="审批理由"
-              placeholder="说明批准或拒绝的理由，模型会看到"
+              aria-label={t("审批理由")}
+              placeholder={t("说明批准或拒绝的理由，模型会看到")}
               onChange={(e) => setReason(e.target.value)}
             />
           ) : (
             <Button variant="ghost" size="sm" className="self-start" onClick={() => setReasonOpen(true)}>
               <Plus />
-              附上理由（模型会看到）
+              {t("附上理由（模型会看到）")}
             </Button>
           )}
           <div className="flex flex-wrap items-center gap-2">
             {approval.tool && !retry && (
               <label className="flex items-center gap-2 text-caption text-ink-2">
                 <Checkbox checked={always} onCheckedChange={(v) => setAlways(!!v)} />
-                以后自动允许「{name}」
+                {t("以后自动允许「{name}」", { name })}
               </label>
             )}
             <span className="ml-auto text-caption text-ink-3">{timeoutText(timeoutSeconds)}</span>
             <Button variant="secondary" size="sm" disabled={!!busy} onClick={() => void decide(false)}>
-              {busy === "deny" && <Spinner label="处理中" />}
-              拒绝
+              {busy === "deny" && <Spinner label={t("处理中")} />}
+              {t("拒绝")}
             </Button>
             <Button size="sm" disabled={!!busy} onClick={() => void decide(true)}>
-              {busy === "allow" && <Spinner label="处理中" />}
-              {retry ? "确认再执行一次" : "允许执行"}
+              {busy === "allow" && <Spinner label={t("处理中")} />}
+              {retry ? t("确认再执行一次") : t("允许执行")}
             </Button>
           </div>
         </>
       ) : (
-        <p className="m-0 text-caption text-ink-3">查看者无法处理审批。</p>
+        <p className="m-0 text-caption text-ink-3">{t("查看者无法处理审批。")}</p>
       )}
     </section>
   );

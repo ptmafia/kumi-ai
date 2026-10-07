@@ -3,6 +3,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { conflictLabels } from "../merge";
 import type { DraftKey } from "../model";
 import { createAnswerGate } from "@/lib/answerGate";
+import { t } from "@/lib/i18n";
 
 /**
  * "覆盖别处的修改？"（裁定 M2-2）：ask 返回一个 Promise，用户点「仍然保存」为 true，取消或关闭为 false。
@@ -27,9 +28,9 @@ export function useOverwriteConfirm() {
     <ConfirmDialog
       open={!!keys}
       onClose={() => answer(false)}
-      title="覆盖别处的修改？"
-      description={`你编辑期间，${conflictLabels(lastKeys.current)}在别处（另一个标签页或其他成员）也被修改并保存了。继续保存会用你的内容覆盖这些字段；其余字段已经合并了最新的值。`}
-      confirmLabel="仍然保存"
+      title={t("覆盖别处的修改？")}
+      description={t("你编辑期间，{fields}在别处（另一个标签页或其他成员）也被修改并保存了。继续保存会用你的内容覆盖这些字段；其余字段已经合并了最新的值。", { fields: conflictLabels(lastKeys.current) })}
+      confirmLabel={t("仍然保存")}
       tone="primary"
       onConfirm={async () => answer(true)}
     />

@@ -78,3 +78,12 @@ test("maybeGenerateTitle：演示模式不调用模型", async () => {
   assert.equal(called, false);
   assert.equal(await nameOf(id), "原名");
 });
+
+test("标题按输入的语言：英文截到 40 个字符、不在单词中间断开；提示词跟着语言", async () => {
+  const { titlePromptFor } = await import("../server/studio/session-title.ts");
+  assert.equal(sanitizeTitle("Title: Diagnose the landing page conversion funnel drop this week.", "en"), "Diagnose the landing page conversion");
+  assert.equal(sanitizeTitle("ランディングページの転換率診断", "ja"), "ランディングページの転換率診断");
+  assert.match(titlePromptFor("en"), /title/i);
+  assert.match(titlePromptFor("ja"), /タイトル/);
+  assert.match(titlePromptFor("zh"), /标题/);
+});

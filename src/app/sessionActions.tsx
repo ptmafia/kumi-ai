@@ -12,13 +12,14 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import type { Role } from "./permissions";
 import { sessionMenuActions, sessionMenuReasons, type SessionAction } from "./sessions";
 import { go } from "./useRoute";
+import { t } from "@/lib/i18n";
 
 const ACTION_LABEL: Record<SessionAction, string> = {
-  rename: "重命名",
-  export: "导出 JSON",
-  archive: "归档",
-  unarchive: "取消归档",
-  delete: "删除…",
+  rename: t("重命名"),
+  export: t("导出 JSON"),
+  archive: t("归档"),
+  unarchive: t("取消归档"),
+  delete: t("删除…"),
 };
 const ACTION_ICON = { rename: Pencil, export: Download, archive: Archive, unarchive: ArchiveRestore, delete: Trash2 };
 
@@ -49,7 +50,7 @@ export function useSessionActions(opts: {
       else {
         await patch(`/sessions/${s.id}`, { archived: action === "archive" });
         await refresh();
-        toast.success(action === "archive" ? "已归档" : "已取消归档");
+        toast.success(action === "archive" ? t("已归档") : t("已取消归档"));
       }
     } catch (e) {
       toast.error((e as Error).message);
@@ -69,11 +70,11 @@ export function useSessionActions(opts: {
       <ConfirmDialog
         open={!!deleting}
         onClose={() => setDeleting(null)}
-        title={`把会话『${deletingName.current}』移到回收站？`}
-        description="30 天内可以在资产库的回收站恢复，之后连同消息、运行记录一起彻底删除。"
-        confirmLabel="移到回收站"
-        errorPrefix="删除会话失败："
-        successMessage="已移到回收站"
+        title={t("把会话『{name}』移到回收站？", { name: deletingName.current })}
+        description={t("30 天内可以在资产库的回收站恢复，之后连同消息、运行记录一起彻底删除。")}
+        confirmLabel={t("移到回收站")}
+        errorPrefix={t("删除会话失败：")}
+        successMessage={t("已移到回收站")}
         onConfirm={async () => {
           const id = deleting!.id;
           await del(`/sessions/${id}`);
@@ -154,8 +155,8 @@ function RenameDialog({
         className="w-[min(420px,calc(100vw-32px))]"
       >
         <DialogHeader>
-          <DialogTitle>重命名会话</DialogTitle>
-          <DialogDescription>名称最多 120 个字。</DialogDescription>
+          <DialogTitle>{t("重命名会话")}</DialogTitle>
+          <DialogDescription>{t("名称最多 120 个字。")}</DialogDescription>
         </DialogHeader>
         <form
           className="flex flex-col gap-4"
@@ -172,14 +173,14 @@ function RenameDialog({
             }
           }}
         >
-          <Input value={name} onChange={(e) => setName(e.target.value)} required maxLength={120} aria-label="会话名称" autoFocus />
+          <Input value={name} onChange={(e) => setName(e.target.value)} required maxLength={120} aria-label={t("会话名称")} autoFocus />
           <DialogFooter>
             <Button type="button" variant="secondary" onClick={onClose} disabled={busy}>
-              取消
+              {t("取消")}
             </Button>
             <Button type="submit" disabled={busy || !name.trim()}>
-              {busy && <Spinner label="保存中" />}
-              保存
+              {busy && <Spinner label={t("保存中")} />}
+              {t("保存")}
             </Button>
           </DialogFooter>
         </form>

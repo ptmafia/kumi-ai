@@ -17,6 +17,7 @@ import { createInflightGuard } from "@/lib/inflight";
 import { createDeltaBatcher } from "./eventBatcher";
 import { readRunEvents, runEventEffect, type FreshBoundary, type RunEventsLostReason } from "./runEvents";
 import { initialLive, liveReducer, type RunEvent } from "./runState";
+import { t } from "@/lib/i18n";
 
 export type SessionDetail = {
   session: Session;
@@ -27,12 +28,12 @@ export type SessionDetail = {
   builtinSkills?: { name: string; description: string }[];
 };
 export type SendResult = { ok: true } | { ok: false; status?: number; message: string };
-const NETWORK_SEND_FAILED = "网络连接失败，消息没有发出";
+const NETWORK_SEND_FAILED = t("网络连接失败，消息没有发出");
 /** 事件连接的终态（不再自动重试）给用户的提示；ended 不提示，直接重新加载会话 */
 export const LOST_MESSAGE: Record<Exclude<RunEventsLostReason, "ended">, string> = {
-  unauthorized: "登录已过期，重新登录后可以重新连接。",
-  forbidden: "没有权限查看这次运行，可以重新连接再试。",
-  notFound: "找不到这次运行，可以重新连接查看最新状态。",
+  unauthorized: t("登录已过期，重新登录后可以重新连接。"),
+  forbidden: t("没有权限查看这次运行，可以重新连接再试。"),
+  notFound: t("找不到这次运行，可以重新连接查看最新状态。"),
 };
 
 export function useRunStream(opts: { sessionId: string; onFinished: () => void; onArtifactCreated: () => void }) {
@@ -74,11 +75,11 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
       const fx = runEventEffect(e, boundary);
       // F5：回调本身抛出的异常不能被当成网络错误去重试连接（readRunEvents 另外也兜了一层）。
       try {
-        if (fx?.type === "memorySaved") toast.success("已保存记忆：" + fx.name);
+        if (fx?.type === "memorySaved") toast.success(t("已保存记忆：{name}", { name: fx.name }));
         else if (fx?.type === "artifactCreated") cbs.current.onArtifactCreated();
         else if (fx?.type === "skillCreated") {
           // Agent 自建 / 更新了技能：刷新资源（技能页、Agent 绑定），提示一下
-          toast.success(`${fx.replaced ? "已更新" : "已创建"}技能「${fx.name}」，并绑定到当前 Agent`);
+          toast.success(fx.replaced ? t("已更新技能「{name}」，并绑定到当前 Agent", { name: fx.name }) : t("已创建技能「{name}」，并绑定到当前 Agent", { name: fx.name }));
           cbs.current.onArtifactCreated();
         }
         else if (fx?.type === "finished") cbs.current.onFinished();
@@ -202,7 +203,7 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
       const r = await guard.run("steer", async () => {
         try {
           await post(`/runs/${runId}/steer`, { input, mode });
-          toast.success(mode === "steer" ? "已插入本轮" : mode === "followUp" ? "已排队，本次任务收尾后执行" : "已排队，本次运行结束后作为新一轮开始");
+          toast.success(mode === "steer" ? t("已插入本轮") : mode === "followUp" ? t("已排队，本次任务收尾后执行") : t("已排队，本次运行结束后作为新一轮开始"));
           return true;
         } catch (e) {
           toast.error((e as Error).message);
@@ -221,7 +222,7 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
       await guard.run(`cancel:${entryId}`, async () => {
         try {
           const r = await del(`/runs/${runId}/queue/${entryId}`);
-          if (r?.kind === "already_consumed") toast.info("这条插话已经被 Agent 读到，来不及取消了");
+          if (r?.kind === "already_consumed") toast.info(t("这条插话已经被 Agent 读到，来不及取消了"));
         } catch (e) {
           toast.error((e as Error).message);
         }

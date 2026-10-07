@@ -3,6 +3,7 @@ import { formatBytes } from "../../../shared/attachments";
 import { Button } from "@/components/ui/button";
 import { formatKB } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { t } from "@/lib/i18n";
 
 /** 会话里的资产卡片（spec §7.5）。缩略图是占位，不渲染 iframe。正在查看时用墨色描边，不用强调色。 */
 export function ArtifactCard({
@@ -26,11 +27,11 @@ export function ArtifactCard({
       <div className="min-w-0 flex-1">
         <p className="m-0 truncate text-ui font-medium text-ink">{title}</p>
         <p className="m-0 text-caption text-ink-3">
-          HTML 页面 · {formatKB(bytes)} · {active ? "正在查看" : saved ? "已保存到资产库" : "未保存"}
+          {t("HTML 页面")} · {formatKB(bytes)} · {active ? t("正在查看") : saved ? t("已保存到资产库") : t("未保存")}
         </p>
       </div>
       <Button variant="secondary" size="sm" onClick={onOpen}>
-        打开
+        {t("打开")}
       </Button>
     </div>
   );
@@ -58,21 +59,21 @@ export function FileArtifactCard({
       <div className="min-w-0 flex-1">
         <p className="m-0 truncate text-ui font-medium text-ink">{name}</p>
         <p className="m-0 text-caption text-ink-3">
-          {kindLabel} · {formatBytes(size)} · 已保存到资产库
+          {kindLabel} · {formatBytes(size)} · {t("已保存到资产库")}
         </p>
       </div>
-      <Button variant="ghost" size="icon-sm" aria-label={`下载 ${name}`} onClick={onDownload}>
+      <Button variant="ghost" size="icon-sm" aria-label={t("下载 {name}", { name })} onClick={onDownload}>
         <Download />
       </Button>
       <Button variant="secondary" size="sm" onClick={onOpen}>
-        查看
+        {t("查看")}
       </Button>
     </div>
   );
 }
 
 /** 沙箱里运行的应用的预览卡（preview_app）：「打开预览」在右侧分栏里嵌入，「新窗口」直接打开公网地址。 */
-export function PreviewCard({ title, url, active, onOpen, openLabel = "打开预览" }: { title: string; url: string; active: boolean; onOpen: () => void; openLabel?: string }) {
+export function PreviewCard({ title, url, active, onOpen, openLabel = t("打开预览") }: { title: string; url: string; active: boolean; onOpen: () => void; openLabel?: string }) {
   return (
     <div className={cn("flex max-w-md items-center gap-3 rounded-lg border bg-surface px-3 py-2.5", active ? "border-ink" : "border-border-soft")}>
       <span aria-hidden className="flex h-10 w-13 shrink-0 items-center justify-center rounded-sm border border-border-strong bg-surface-2">
@@ -85,7 +86,7 @@ export function PreviewCard({ title, url, active, onOpen, openLabel = "打开预
       <Button variant="ghost" size="sm" asChild>
         <a href={url} target="_blank" rel="noopener noreferrer">
           <ExternalLink />
-          新窗口
+          {t("新窗口")}
         </a>
       </Button>
       <Button variant="secondary" size="sm" onClick={onOpen}>

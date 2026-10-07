@@ -18,6 +18,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { LoadError, SettingsHeader } from "../SettingsHeader";
 import { EMPTY_MEMBER, canRemoveMember, validateMember, type Member, type PendingInvite } from "./members";
 import { formatDay } from "@/lib/format";
+import { t } from "@/lib/i18n";
 
 type Load = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; members: Member[]; invites: PendingInvite[] };
 
@@ -70,23 +71,23 @@ export function MembersPage({ data }: { data: Bootstrap }) {
   const add = (
     <Button onClick={openAdd}>
       <Plus />
-      邀请成员
+      {t("邀请成员")}
     </Button>
   );
 
   return (
     <>
-      <SettingsHeader title="成员" description="用邀请链接添加成员：对方打开链接后自己设置密码（已有账号的用该邮箱登录）即可加入。链接 7 天有效，只能使用一次。" action={add} />
+      <SettingsHeader title={t("成员")} description={t("用邀请链接添加成员：对方打开链接后自己设置密码（已有账号的用该邮箱登录）即可加入。链接 7 天有效，只能使用一次。")} action={add} />
       {load.status === "loading" && (
-        <div className="mx-8 flex flex-col gap-2" aria-label="正在加载成员">
+        <div className="mx-8 flex flex-col gap-2" aria-label={t("正在加载成员")}>
           <Skeleton className="h-14" />
           <Skeleton className="h-14" />
         </div>
       )}
-      {load.status === "error" && <LoadError what="成员列表" message={load.message} onRetry={() => void reload()} />}
+      {load.status === "error" && <LoadError what={t("成员列表")} message={load.message} onRetry={() => void reload()} />}
       {load.status === "ready" && (
         <>
-          <ul aria-label="成员" className="mx-8 mt-0 mb-4 list-none overflow-hidden rounded-lg border border-border-soft bg-surface p-0">
+          <ul aria-label={t("成员")} className="mx-8 mt-0 mb-4 list-none overflow-hidden rounded-lg border border-border-soft bg-surface p-0">
             {load.members.map((m) => (
               <li key={m.id} className="flex items-center gap-3 border-b border-divider px-4 py-3 last:border-0">
                 <span aria-hidden className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-selected text-ui font-medium text-ink-2">
@@ -95,7 +96,7 @@ export function MembersPage({ data }: { data: Bootstrap }) {
                 <div className="min-w-0 flex-1">
                   <p className="m-0 truncate text-ui font-semibold text-ink">
                     {m.name}
-                    {m.id === data.user.id && <span className="font-normal text-ink-3">（你）</span>}
+                    {m.id === data.user.id && <span className="font-normal text-ink-3">{t("（你）")}</span>}
                   </p>
                   <p className="m-0 truncate text-caption text-ink-3">{m.email}</p>
                 </div>
@@ -106,7 +107,7 @@ export function MembersPage({ data }: { data: Bootstrap }) {
                   <Button
                     variant="ghost"
                     size="icon-sm"
-                    aria-label={`移除 ${m.name}`}
+                    aria-label={t("移除 {name}", { name: m.name })}
                     onClick={() => {
                       shown.current = m;
                       setRemoving(m);
@@ -122,13 +123,13 @@ export function MembersPage({ data }: { data: Bootstrap }) {
           </ul>
           {load.invites.length > 0 && (
             <section className="mx-8 mb-4">
-              <h2 className="m-0 mb-2 text-ui font-semibold text-ink-2">待接受的邀请</h2>
-              <ul aria-label="待接受的邀请" className="m-0 list-none overflow-hidden rounded-lg border border-border-soft bg-surface p-0">
+              <h2 className="m-0 mb-2 text-ui font-semibold text-ink-2">{t("待接受的邀请")}</h2>
+              <ul aria-label={t("待接受的邀请")} className="m-0 list-none overflow-hidden rounded-lg border border-border-soft bg-surface p-0">
                 {load.invites.map((i) => (
                   <li key={i.id} className="flex items-center gap-3 border-b border-divider px-4 py-3 last:border-0">
                     <div className="min-w-0 flex-1">
                       <p className="m-0 truncate text-ui text-ink">{i.email}</p>
-                      <p className="m-0 truncate text-caption text-ink-3">{formatDay(i.expiresAt)} 前有效</p>
+                      <p className="m-0 truncate text-caption text-ink-3">{t("{date} 前有效", { date: formatDay(i.expiresAt) })}</p>
                     </div>
                     <StatusPill tone="neutral" icon={null}>
                       {ROLE_LABEL[i.role]}
@@ -140,13 +141,13 @@ export function MembersPage({ data }: { data: Bootstrap }) {
                         try {
                           await del(`/members/invites/${i.id}`);
                           await reload();
-                          toast.success("已撤销邀请");
+                          toast.success(t("已撤销邀请"));
                         } catch (e) {
-                          toast.error(`撤销失败：${(e as Error).message}`);
+                          toast.error(t("撤销失败：{message}", { message: (e as Error).message }));
                         }
                       }}
                     >
-                      撤销
+                      {t("撤销")}
                     </Button>
                   </li>
                 ))}
@@ -154,7 +155,7 @@ export function MembersPage({ data }: { data: Bootstrap }) {
             </section>
           )}
           {load.members.length <= 1 && (
-            <EmptyState compact className="flex-none" icon={Users} title="还没有其他成员" description="邀请成员后，他们可以用自己的账号登录这个工作空间。" action={add} />
+            <EmptyState compact className="flex-none" icon={Users} title={t("还没有其他成员")} description={t("邀请成员后，他们可以用自己的账号登录这个工作空间。")} action={add} />
           )}
         </>
       )}
@@ -162,11 +163,11 @@ export function MembersPage({ data }: { data: Bootstrap }) {
       <ConfirmDialog
         open={!!removing}
         onClose={() => setRemoving(null)}
-        title={`移除成员『${target?.name ?? ""}』？`}
-        description="移除后该账户立刻失去当前工作空间的访问权；需要恢复时可以重新邀请同一邮箱。"
-        confirmLabel="确认移除"
-        errorPrefix="移除成员失败："
-        successMessage="已移除成员"
+        title={t("移除成员『{name}』？", { name: target?.name ?? "" })}
+        description={t("移除后该账户立刻失去当前工作空间的访问权；需要恢复时可以重新邀请同一邮箱。")}
+        confirmLabel={t("确认移除")}
+        errorPrefix={t("移除成员失败：")}
+        successMessage={t("已移除成员")}
         onConfirm={async () => {
           await del(`/members/${removing!.id}`);
           await reload();
@@ -196,9 +197,9 @@ function MemberDrawer({ open, onClose, onAdded }: { open: boolean; onClose: () =
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(link!);
-      toast.success("邀请链接已复制");
+      toast.success(t("邀请链接已复制"));
     } catch {
-      toast.error("复制失败，请手动选中链接复制");
+      toast.error(t("复制失败，请手动选中链接复制"));
     }
   };
   const submit = async () => {
@@ -216,7 +217,7 @@ function MemberDrawer({ open, onClose, onAdded }: { open: boolean; onClose: () =
         setLink(r.inviteUrl);
         await onAdded();
       } catch (e) {
-        toast.error(`邀请失败：${(e as Error).message}`);
+        toast.error(t("邀请失败：{message}", { message: (e as Error).message }));
       } finally {
         setSaving(false);
       }
@@ -230,21 +231,21 @@ function MemberDrawer({ open, onClose, onAdded }: { open: boolean; onClose: () =
         open={open}
         onClose={guard.requestClose}
         busy={saving}
-        eyebrow="成员"
-        title={link ? "把邀请链接发给对方" : "邀请工作空间成员"}
-        description={link ? `对方打开链接后自己设置密码（已有账号的用 ${draft.email.trim()} 登录）即可加入。链接 7 天有效、只能使用一次，不会发送邮件。` : "生成一个只能使用一次的邀请链接，由你发给对方。"}
+        eyebrow={t("成员")}
+        title={link ? t("把邀请链接发给对方") : t("邀请工作空间成员")}
+        description={link ? t("对方打开链接后自己设置密码（已有账号的用 {email} 登录）即可加入。链接 7 天有效、只能使用一次，不会发送邮件。", { email: draft.email.trim() }) : t("生成一个只能使用一次的邀请链接，由你发给对方。")}
         footer={
           <div className="flex w-full justify-end gap-2">
             {link ? (
-              <Button onClick={onClose}>完成</Button>
+              <Button onClick={onClose}>{t("完成")}</Button>
             ) : (
               <>
                 <Button variant="secondary" disabled={saving} onClick={guard.requestClose}>
-                  取消
+                  {t("取消")}
                 </Button>
                 <Button type="submit" form="member-form" disabled={!canSubmit}>
-                  {saving && <Spinner label="生成中" className="size-3.5" />}
-                  生成邀请链接
+                  {saving && <Spinner label={t("生成中")} className="size-3.5" />}
+                  {t("生成邀请链接")}
                 </Button>
               </>
             )}
@@ -253,10 +254,10 @@ function MemberDrawer({ open, onClose, onAdded }: { open: boolean; onClose: () =
       >
         {link ? (
           <div className="flex flex-col gap-2">
-            <Input readOnly aria-label="邀请链接" value={link} onFocus={(e) => e.currentTarget.select()} />
+            <Input readOnly aria-label={t("邀请链接")} value={link} onFocus={(e) => e.currentTarget.select()} />
             <Button variant="secondary" className="self-start" onClick={() => void copy()}>
               <Copy />
-              复制链接
+              {t("复制链接")}
             </Button>
           </div>
         ) : (
@@ -270,19 +271,19 @@ function MemberDrawer({ open, onClose, onAdded }: { open: boolean; onClose: () =
               void submit();
             }}
           >
-            <FormRow id="member-email" label="邮箱" error={errors.email}>
+            <FormRow id="member-email" label={t("邮箱")} error={errors.email}>
               {(a) => <Input {...a} type="email" value={draft.email} onChange={(e) => set("email", e.target.value)} />}
             </FormRow>
-            <FormRow id="member-role" label="角色">
+            <FormRow id="member-role" label={t("角色")}>
               {(a) => (
                 <Pick
                   {...a}
-                  label="角色"
+                  label={t("角色")}
                   value={draft.role}
                   onChange={(v) => set("role", v as "editor" | "viewer")}
                   options={[
-                    { value: "editor", label: "编辑者：构建 Agent、运行会话、管理技能与记忆" },
-                    { value: "viewer", label: "查看者：只能查看当前工作空间内容" },
+                    { value: "editor", label: t("编辑者：构建 Agent、运行会话、管理技能与记忆") },
+                    { value: "viewer", label: t("查看者：只能查看当前工作空间内容") },
                   ]}
                 />
               )}

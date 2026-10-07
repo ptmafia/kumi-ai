@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { formatTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { t } from "@/lib/i18n";
 
 /**
  * 记忆卡片（spec §10.6）：卡片头的启用开关立即生效；正文超过 6 行时折叠，可以展开。
@@ -49,10 +50,10 @@ export function MemoryCard({
         <Brain className="size-4 shrink-0 text-ink-3" aria-hidden />
         <h3 className="m-0 min-w-0 flex-1 truncate text-ui font-semibold text-ink">{name}</h3>
         {canEdit ? (
-          <Switch aria-label={`启用 ${name}`} checked={enabled} disabled={toggling} onCheckedChange={onToggle} />
+          <Switch aria-label={t("启用 {name}", { name })} checked={enabled} disabled={toggling} onCheckedChange={onToggle} />
         ) : (
           <StatusPill tone={enabled ? "ok" : "neutral"} icon={null}>
-            {enabled ? "已启用" : "已停用"}
+            {enabled ? t("已启用") : t("已停用")}
           </StatusPill>
         )}
       </header>
@@ -61,7 +62,7 @@ export function MemoryCard({
       </p>
       {(overflows || expanded) && (
         <Button variant="link" size="sm" className="self-start" onClick={() => setExpanded((v) => !v)}>
-          {expanded ? "收起" : "展开全文"}
+          {expanded ? t("收起") : t("展开全文")}
         </Button>
       )}
       <div className="flex flex-wrap gap-1.5">
@@ -77,10 +78,10 @@ export function MemoryCard({
         <span className="flex-1 text-caption text-ink-3">{formatTime(updatedAt)}</span>
         {canEdit && (
           <>
-            <Button size="icon-sm" variant="ghost" aria-label={`编辑 ${name}`} onClick={onEdit}>
+            <Button size="icon-sm" variant="ghost" aria-label={t("编辑 {name}", { name })} onClick={onEdit}>
               <Pencil />
             </Button>
-            <Button size="icon-sm" variant="ghost" aria-label={`删除 ${name}`} onClick={onDelete}>
+            <Button size="icon-sm" variant="ghost" aria-label={t("删除 {name}", { name })} onClick={onDelete}>
               <Trash2 />
             </Button>
           </>

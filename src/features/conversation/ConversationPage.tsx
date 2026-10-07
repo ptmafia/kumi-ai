@@ -19,6 +19,7 @@ import { Transcript } from "./Transcript";
 import { useApprovalInView } from "./useApprovalInView";
 import { useConversation } from "./useConversation";
 import { useStickToBottom } from "./useStickToBottom";
+import { t } from "@/lib/i18n";
 
 /** 会话页（spec §7）：编排在 useConversation，内容区在 Transcript；这里只管页面布局、⋯ 菜单与资产分栏。 */
 export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap; sessionId: string; refresh: () => Promise<void> }) {
@@ -41,9 +42,9 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
       <div className="flex min-h-0 flex-1 items-center justify-center">
         <EmptyState
           icon={MessageSquareOff}
-          title="会话不存在"
-          description="它可能已被删除。"
-          action={<Button onClick={() => go({ name: "home" })}>返回首页</Button>}
+          title={t("会话不存在")}
+          description={t("它可能已被删除。")}
+          action={<Button onClick={() => go({ name: "home" })}>{t("返回首页")}</Button>}
         />
       </div>
     );
@@ -51,7 +52,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
   if (c.status === "error")
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center">
-        <EmptyState icon={CircleAlert} title="会话加载失败" description={c.loadError} action={<Button onClick={c.retryLoad}>重试</Button>} />
+        <EmptyState icon={CircleAlert} title={t("会话加载失败")} description={c.loadError} action={<Button onClick={c.retryLoad}>{t("重试")}</Button>} />
       </div>
     );
   if (!c.detail || !c.session)
@@ -78,7 +79,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
           menu={
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon-sm" aria-label="会话操作">
+                <Button variant="ghost" size="icon-sm" aria-label={t("会话操作")}>
                   <MoreHorizontal />
                 </Button>
               </DropdownMenuTrigger>
@@ -92,13 +93,13 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
                 {canEdit && (
                   <>
                     <DropdownMenuSeparator />
-                    <DropdownMenuItem onSelect={() => setSharing(true)}>分享会话…</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => setSharing(true)}>{t("分享会话…")}</DropdownMenuItem>
                   </>
                 )}
                 {c.detail.runs.length > 0 && (
                   <>
                     <DropdownMenuSeparator />
-                    <DropdownMenuItem onSelect={() => setTraceOpen(true)}>查看运行追踪</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => setTraceOpen(true)}>{t("查看运行追踪")}</DropdownMenuItem>
                   </>
                 )}
               </DropdownMenuContent>
@@ -112,7 +113,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
           {!atBottom && (
             <Button variant="secondary" size="sm" className="absolute -top-10 left-1/2 -translate-x-1/2" onClick={scrollToBottom}>
               <ArrowDown />
-              回到最新
+              {t("回到最新")}
             </Button>
           )}
           <div className="mx-auto w-full max-w-[720px]">

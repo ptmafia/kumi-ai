@@ -5,6 +5,7 @@ import { LONG_TIMEOUT_MS, isTransientError } from "@/lib/apiClient";
 import { nextPollDelay } from "./previewPoll";
 import { FilePreviewBody, ProjectPreviewPanel, type ProjectPreviewState } from "./FileAsset";
 import { TEXT_PREVIEW_MAX_BYTES, assetKind, type Asset, type AssetKind } from "./model";
+import { t } from "@/lib/i18n";
 
 /**
  * 文件资产的取文件与预览。下载接口 GET /api/assets/:id/file 一律 attachment、要带工作空间头：
@@ -15,7 +16,7 @@ export const assetFilePath = (id: string, sha?: string) => `/assets/${encodeURIC
 
 export async function fetchAssetBlob(id: string, sha?: string): Promise<Blob> {
   const r = await apiFetch(assetFilePath(id, sha));
-  if (!r.ok) throw new Error(r.status === 404 ? "资产文件不存在" : `读取资产文件失败（HTTP ${r.status}）`);
+  if (!r.ok) throw new Error(r.status === 404 ? t("资产文件不存在") : t("读取资产文件失败（HTTP {status}）", { status: r.status }));
   return r.blob();
 }
 
@@ -98,7 +99,7 @@ export function useProjectPreview(assetId: string) {
     const delay = nextPollDelay(state.status, failures);
     if (delay === null) return;
     let alive = true;
-    const t = setTimeout(() => {
+    const timer = setTimeout(() => {
       api<ProjectPreviewState>(`/assets/${assetId}/preview`)
         .then((s) => {
           if (!alive) return;
@@ -113,11 +114,11 @@ export function useProjectPreview(assetId: string) {
     }, delay);
     return () => {
       alive = false;
-      clearTimeout(t);
+      clearTimeout(timer);
     };
   }, [assetId, state, failures]);
   const start = (restart = false) => {
-    setState({ status: "starting", log: ["正在准备沙箱…"] });
+    setState({ status: "starting", log: [t("正在准备沙箱…")] });
     post<ProjectPreviewState>(`/assets/${assetId}/preview${restart ? "?restart=1" : ""}`, {}, { timeoutMs: LONG_TIMEOUT_MS })
       .then(setState)
       .catch((e) => setState({ status: "failed", error: (e as Error).message }));

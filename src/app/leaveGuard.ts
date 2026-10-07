@@ -19,6 +19,7 @@ export function createLeaveGuards(onOverride?: (message: string) => void) {
   let current: LeaveGuard | null = null;
   return {
     set(g: LeaveGuard): () => void {
+      // i18n-ignore：开发构建里的 console 警告，不是界面文案
       if (current && current !== g) onOverride?.("leaveGuard：上一个离开拦截还没注销就又注册了一个，前一个会失效（裁定 M3-24：同一时间只能有一个注册位置）");
       current = g;
       return () => {

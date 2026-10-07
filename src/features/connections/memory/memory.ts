@@ -1,5 +1,6 @@
 import type { Resource } from "../../../../shared/types";
 import { remoteSaveReason } from "@/components/remoteChangeState";
+import { t } from "@/lib/i18n";
 
 /** 记忆页（spec §10.6、基线 §4）的纯函数：筛选、标签、表单。 */
 export type MemoryScopeFilter = "all" | "workspace" | `agent:${string}`;
@@ -9,8 +10,8 @@ export function memoryFilterOptions(memories: Resource[], agents: Resource[]): {
     .map((a) => ({ value: `agent:${a.id}` as const, label: a.name, count: memories.filter((m) => m.data?.scope === "agent" && m.data?.agentId === a.id).length }))
     .filter((o) => o.count > 0);
   return [
-    { value: "all", label: "全部", count: memories.length },
-    { value: "workspace", label: "工作空间共享", count: memories.filter((m) => m.data?.scope !== "agent").length },
+    { value: "all", label: t("全部"), count: memories.length },
+    { value: "workspace", label: t("工作空间共享"), count: memories.filter((m) => m.data?.scope !== "agent").length },
     ...byAgent,
   ];
 }
@@ -25,10 +26,10 @@ export function filterMemories(memories: Resource[], filter: MemoryScopeFilter, 
 }
 
 export function memoryScopeLabel(m: Resource, resources: Resource[]): string {
-  if (m.data?.scope !== "agent") return "工作空间共享";
-  return resources.find((a) => a.kind === "agent" && a.id === m.data?.agentId)?.name ?? "Agent 专属";
+  if (m.data?.scope !== "agent") return t("工作空间共享");
+  return resources.find((a) => a.kind === "agent" && a.id === m.data?.agentId)?.name ?? t("Agent 专属");
 }
-export const memorySourceLabel = (m: Resource) => (m.data?.source === "agent" ? "Agent 保存" : "手动添加");
+export const memorySourceLabel = (m: Resource) => (m.data?.source === "agent" ? t("Agent 保存") : t("手动添加"));
 
 export type MemoryDraft = { name: string; content: string; scope: "workspace" | "agent"; agentId: string };
 export type MemoryErrors = Partial<Record<keyof MemoryDraft, string>>;
@@ -44,11 +45,11 @@ export function memoryDraftFrom(r: Resource | null, agents: Resource[]): MemoryD
 
 export function validateMemory(d: MemoryDraft, agents: Resource[]): MemoryErrors {
   const e: MemoryErrors = {};
-  if (!d.name.trim()) e.name = "请输入标题";
-  else if (d.name.trim().length > 80) e.name = "标题最多 80 个字";
-  if (!d.content.trim()) e.content = "请填写内容";
-  else if (d.content.length > 10000) e.content = "内容最多 10000 个字";
-  if (d.scope === "agent" && !agents.some((a) => a.id === d.agentId)) e.agentId = agents.length ? "请选择一个 Agent" : "还没有 Agent，只能保存为工作空间共享";
+  if (!d.name.trim()) e.name = t("请输入标题");
+  else if (d.name.trim().length > 80) e.name = t("标题最多 80 个字");
+  if (!d.content.trim()) e.content = t("请填写内容");
+  else if (d.content.length > 10000) e.content = t("内容最多 10000 个字");
+  if (d.scope === "agent" && !agents.some((a) => a.id === d.agentId)) e.agentId = agents.length ? t("请选择一个 Agent") : t("还没有 Agent，只能保存为工作空间共享");
   return e;
 }
 
@@ -110,7 +111,7 @@ export function memoryDrawerState(original: Resource | null, memory: Resource | 
   const deletedElsewhere = !!original && !memory;
   return {
     deletedElsewhere,
-    title: original ? original.name : "添加记忆",
-    saveDisabledReason: remoteSaveReason("记忆", { change: deletedElsewhere ? "deleted" : null, hasResource: !!memory, dirty }),
+    title: original ? original.name : t("添加记忆"),
+    saveDisabledReason: remoteSaveReason(t("noun::记忆"), { change: deletedElsewhere ? "deleted" : null, hasResource: !!memory, dirty }),
   };
 }

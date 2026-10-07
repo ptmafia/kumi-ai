@@ -1,3 +1,4 @@
+import { localeTag } from "@/lib/i18n";
 import { withCsp } from "@/lib/artifact";
 import { cn } from "@/lib/utils";
 
@@ -29,7 +30,7 @@ const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;")
  * 是否继承主应用 index.html 的 CSP（内联预览靠的是 index.html 里的同一条）。
  */
 export function assetWindowHtml(title: string, content: string): string {
-  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="frame-src 'none'"><title>${escapeHtml(title)}</title><style>html,body{margin:0;height:100%}iframe{display:block;border:0;width:100%;height:100%}</style></head><body><iframe sandbox="allow-scripts" srcdoc="${escapeHtml(withCsp(content))}"></iframe></body></html>`;
+  return `<!doctype html><html lang="${localeTag()}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="frame-src 'none'"><title>${escapeHtml(title)}</title><style>html,body{margin:0;height:100%}iframe{display:block;border:0;width:100%;height:100%}</style></head><body><iframe sandbox="allow-scripts" srcdoc="${escapeHtml(withCsp(content))}"></iframe></body></html>`;
 }
 
 export function openAssetWindow(title: string, content: string) {

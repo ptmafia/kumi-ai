@@ -12,6 +12,7 @@
  *   所以集合字段不会产生冲突。典型场景：本地点了「恢复询问」，同时调试栏勾了"以后自动允许"。
  * - adopted：合并后与本地 draft 不同、取了别处新值的字段。调用方据此提示"已载入别处保存的新版本"。
  */
+import { locale } from "@/lib/i18n";
 import { DRAFT_KEYS, FIELD_LABEL, SET_KEYS, sameValue, type AgentDraft, type DraftKey } from "./model";
 
 function mergeSet(base: string[], draft: string[], latest: string[]): string[] {
@@ -42,4 +43,6 @@ export function rebaseDraft(
   return { draft: next, conflicts, adopted };
 }
 
-export const conflictLabels = (keys: DraftKey[]): string => keys.map((k) => `「${FIELD_LABEL[k]}」`).join("");
+/** 「描述」「名称」：每个字段加引号；英文用 "Description", "Name" */
+export const conflictLabels = (keys: DraftKey[]): string =>
+  locale() === "en" ? keys.map((k) => `"${FIELD_LABEL[k]}"`).join(", ") : keys.map((k) => `「${FIELD_LABEL[k]}」`).join("");

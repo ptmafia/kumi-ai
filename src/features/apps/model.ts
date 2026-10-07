@@ -1,8 +1,9 @@
 /** 应用的前端纯逻辑（spec 2026-10-06 §6）：探索页分组、授权判断。 */
 import type { AppDetail, AppSummary } from "../../../shared/types";
 import type { AppTab } from "@/app/routes";
+import { t } from "@/lib/i18n";
 
-export const APP_TAB_LABEL: Record<AppTab, string> = { discover: "推荐", mine: "我的", installed: "已安装" };
+export const APP_TAB_LABEL: Record<AppTab, string> = { discover: t("推荐"), mine: t("apps::我的"), installed: t("已安装") };
 
 /** 推荐 = 应用商店 + 同空间别人分享的；我的 = 我创建的；已安装 = 我装过的（含已不可用的，方便卸载） */
 export function appsForTab(list: AppSummary[], tab: AppTab): AppSummary[] {
@@ -14,8 +15,8 @@ export function appsForTab(list: AppSummary[], tab: AppTab): AppSummary[] {
 /** 推荐页的两块：平台精选的应用商店、同空间成员分享的。空的块不出现。 */
 export function discoverSections(list: AppSummary[]): { title: string; apps: AppSummary[] }[] {
   return [
-    { title: "应用商店", apps: list.filter((a) => a.source === "store" && a.available) },
-    { title: "本空间分享", apps: list.filter((a) => a.source === "workspace" && !a.mine && a.visibility === "workspace" && a.available) },
+    { title: t("应用商店"), apps: list.filter((a) => a.source === "store" && a.available) },
+    { title: t("本空间分享"), apps: list.filter((a) => a.source === "workspace" && !a.mine && a.visibility === "workspace" && a.available) },
   ].filter((s) => s.apps.length > 0);
 }
 

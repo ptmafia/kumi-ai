@@ -10,6 +10,7 @@ import { FieldError } from "@/components/ui/field";
 import type { Route } from "@/app/routes";
 import { go } from "@/app/useRoute";
 import { useToolLabeler } from "@/features/conversation/useToolLabeler";
+import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { MCP_UNAVAILABLE_HINT, danglingText, limitReason, mcpState, mcpToolsText, toggleId, toolTags } from "../capabilities";
 import { FIELD_LABEL, LIMITS, danglingRefs, type IdListKey } from "../model";
@@ -48,10 +49,10 @@ function ChoiceGroup({
       <div className="flex items-center gap-2">
         <h3 className="m-0 text-ui font-semibold text-ink">{title}</h3>
         <span className="text-micro tabular-nums text-ink-3">{`${selected.length}/${max}`}</span>
-        {!readOnly && selected.length >= max && <span className="text-caption text-ink-3">已达上限，取消勾选其他项后才能再选</span>}
+        {!readOnly && selected.length >= max && <span className="text-caption text-ink-3">{t("已达上限，取消勾选其他项后才能再选")}</span>}
         {manage && (
           <Button variant="link" size="sm" className="ml-auto" onClick={() => go(manage)}>
-            管理
+            {t("管理")}
             <ArrowUpRight />
           </Button>
         )}
@@ -106,8 +107,8 @@ export function CapabilitySection({ form, readOnly, data }: SectionProps) {
   return (
     <Section
       id="capabilities"
-      title="能力"
-      description="只开放任务需要的能力。技能先只给名称和描述，匹配任务后再加载全文，不会自动扩大工具权限；工具和 MCP 可以设成每次调用前确认。"
+      title={t("能力")}
+      description={t("只开放任务需要的能力。技能先只给名称和描述，匹配任务后再加载全文，不会自动扩大工具权限；工具和 MCP 可以设成每次调用前确认。")}
     >
       <ChoiceGroup
         form={form}
@@ -116,7 +117,7 @@ export function CapabilitySection({ form, readOnly, data }: SectionProps) {
         title={FIELD_LABEL.skillIds}
         manage={{ name: "connections", tab: "skills" }}
         dangling={countOf(dangling, "skillIds")}
-        empty="技能库为空。先上传 SKILL.md 或完整 ZIP 技能包，再绑定给 Agent。"
+        empty={t("技能库为空。先上传 SKILL.md 或完整 ZIP 技能包，再绑定给 Agent。")}
         items={of("skill").map((s) => ({
           id: s.id,
           title: s.name,
@@ -128,7 +129,7 @@ export function CapabilitySection({ form, readOnly, data }: SectionProps) {
           description: (
             <>
               {s.data?.description}
-              <span className="block text-ink-4">{`${s.data?.files?.length ?? 0} 个文件 · 按需加载`}</span>
+              <span className="block text-ink-4">{(s.data?.files?.length ?? 0) === 1 ? t("1 个文件 · 按需加载") : t("{n} 个文件 · 按需加载", { n: s.data?.files?.length ?? 0 })}</span>
             </>
           ),
         }))}
@@ -140,12 +141,12 @@ export function CapabilitySection({ form, readOnly, data }: SectionProps) {
         title={FIELD_LABEL.toolIds}
         manage={{ name: "connections", tab: "tools" }}
         dangling={countOf(dangling, "toolIds")}
-        empty="还没有工具。"
-        items={of("tool").map((t) => {
-          const tag = toolTags(t);
+        empty={t("还没有工具。")}
+        items={of("tool").map((tool) => {
+          const tag = toolTags(tool);
           return {
-            id: t.id,
-            title: t.name,
+            id: tool.id,
+            title: tool.name,
             tags: (
               <>
                 <StatusPill tone="neutral" icon={null}>
@@ -153,17 +154,17 @@ export function CapabilitySection({ form, readOnly, data }: SectionProps) {
                 </StatusPill>
                 {tag.disabled && (
                   <StatusPill tone="neutral" icon={CircleSlash}>
-                    已停用
+                    {t("已停用")}
                   </StatusPill>
                 )}
                 {tag.approval && (
                   <StatusPill tone="warn" icon={ShieldCheck}>
-                    调用前确认
+                    {t("调用前确认")}
                   </StatusPill>
                 )}
               </>
             ),
-            description: t.data?.description,
+            description: tool.data?.description,
           };
         })}
       />
@@ -174,7 +175,7 @@ export function CapabilitySection({ form, readOnly, data }: SectionProps) {
         title={FIELD_LABEL.mcpIds}
         manage={{ name: "connections", tab: "mcp" }}
         dangling={countOf(dangling, "mcpIds")}
-        empty="尚未添加 MCP 服务。支持 Streamable HTTP 与 SSE 连接。"
+        empty={t("尚未添加 MCP 服务。支持 Streamable HTTP 与 SSE 连接。")}
         items={of("mcp").map((m) => {
           const st = mcpState(m);
           return {
@@ -200,19 +201,19 @@ export function CapabilitySection({ form, readOnly, data }: SectionProps) {
 export function SubAgentSection({ form, readOnly, data, agentId }: SectionProps) {
   const others = data.resources.filter((r) => r.kind === "agent" && r.id !== agentId) as Resource<AgentConfig>[];
   return (
-    <Section id="subagents" title="子 Agent" description="子 Agent 会作为 call_agent 工具交给本 Agent 调用。调用链最多 3 层，自动防环，子运行 token 计入本次。">
+    <Section id="subagents" title={t("子 Agent")} description={t("子 Agent 会作为 call_agent 工具交给本 Agent 调用。调用链最多 3 层，自动防环，子运行 token 计入本次。")}>
       <ChoiceGroup
         form={form}
         readOnly={readOnly}
         field="subAgentIds"
         title={FIELD_LABEL.subAgentIds}
         dangling={countOf(danglingRefs(form.draft, data.resources), "subAgentIds")}
-        empty="还没有其他 Agent 可以作为子 Agent。先创建一个专职 Agent 再回来绑定。"
+        empty={t("还没有其他 Agent 可以作为子 Agent。先创建一个专职 Agent 再回来绑定。")}
         items={others.map((a) => ({
           id: a.id,
           title: a.name,
           tags: <AgentAvatar color={a.data?.color} size="xs" />,
-          description: a.data?.description || "没有填写描述",
+          description: a.data?.description || t("没有填写描述"),
         }))}
       />
     </Section>
@@ -226,12 +227,12 @@ export function ApprovalSection({ form, readOnly, data }: SectionProps) {
   return (
     <Section
       id="approvals"
-      title="审批"
-      description="白名单里的工具不再逐次询问，直接执行。白名单只能在会话的审批卡上勾选「以后自动允许」来添加，这里只能移除。"
+      title={t("审批")}
+      description={t("白名单里的工具不再逐次询问，直接执行。白名单只能在会话的审批卡上勾选「以后自动允许」来添加，这里只能移除。")}
     >
       <h3 className="m-0 text-ui font-semibold text-ink">{FIELD_LABEL.autoApprove}</h3>
       {list.length === 0 ? (
-        <p className="m-0 text-caption text-ink-3">当前没有免审批工具，所有标记了「调用前确认」的工具都会逐次询问。</p>
+        <p className="m-0 text-caption text-ink-3">{t("当前没有免审批工具，所有标记了「调用前确认」的工具都会逐次询问。")}</p>
       ) : (
         <div className="rounded-lg border border-border-soft bg-surface px-3">
           {list.map((name) => (
@@ -243,7 +244,7 @@ export function ApprovalSection({ form, readOnly, data }: SectionProps) {
               {!readOnly && (
                 <Button variant="secondary" size="sm" onClick={() => form.set("autoApprove", list.filter((x) => x !== name))}>
                   <Undo2 />
-                  恢复询问
+                  {t("恢复询问")}
                 </Button>
               )}
             </div>

@@ -8,15 +8,16 @@
  * - 401：通知 onUnauthorized（应用弹出重新登录，不卸载当前页面）；登录相关接口（/auth/…）自己的 401 不算。
  * - 每个响应的 x-app-version 交给 onVersion（版本检查，见 lib/appVersion.ts）。
  */
+import { locale, t } from "./i18n";
 
-/** 用户可见的文案集中在这里，后续 i18n 统一抽取 */
+/** 用户可见的文案集中在这里 */
 export const API_MESSAGES = {
-  timeout: "请求超时，请检查网络后重试",
-  network: "网络连接失败，请检查网络后重试",
-  unavailable: "服务暂时不可用，请稍后重试",
-  tooMany: "请求太频繁，请稍后再试",
-  badResponse: "服务返回了无法识别的内容，请稍后重试",
-  failed: (status: number) => `请求失败（HTTP ${status}）`,
+  timeout: t("请求超时，请检查网络后重试"),
+  network: t("网络连接失败，请检查网络后重试"),
+  unavailable: t("服务暂时不可用，请稍后重试"),
+  tooMany: t("请求太频繁，请稍后再试"),
+  badResponse: t("服务返回了无法识别的内容，请稍后重试"),
+  failed: (status: number) => t("请求失败（HTTP {status}）", { status }),
 } as const;
 
 export type ApiError = Error & { status?: number; timeout?: boolean };
@@ -115,6 +116,8 @@ export function createApiClient(deps: ApiClientDeps) {
         headers: {
           ...(json ? { "Content-Type": "application/json" } : {}),
           "x-workspace-id": deps.getWorkspaceId(),
+          // 服务端按它渲染错误信息的语言
+          "x-locale": locale(),
           ...(init.headers as Record<string, string> | undefined),
         },
       });

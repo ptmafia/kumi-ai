@@ -17,6 +17,7 @@ import type { Labeler } from "./labels";
 import { splitForwardedName } from "./labels";
 import { interruptedText } from "./runState";
 import type { ErrorKind, LiveNotice, LiveTool, PendingApproval, Step, Turn, TurnItem } from "./types";
+import { joinList, t } from "@/lib/i18n";
 
 export { INTERRUPTED_TEXT, interruptedText } from "./runState";
 
@@ -294,7 +295,7 @@ export function buildTurns(input: BuildInput): Turn[] {
     parent.children.push({
       id: tool.callId,
       kind: childName.includes(" / ") ? "mcp" : "tool",
-      kindLabel: childName.includes(" / ") ? "MCP" : "工具",
+      kindLabel: childName.includes(" / ") ? "MCP" : t("kind::工具"),
       name: childName,
       toolName: childName,
       args,
@@ -441,10 +442,7 @@ export function summarizeSteps(steps: Step[]) {
   const durations = steps.map((s) => s.durationMs).filter((d): d is number => typeof d === "number");
   return {
     count: steps.length,
-    names: steps
-      .slice(0, 2)
-      .map((s) => `${s.kindLabel} ${s.name}`)
-      .join("、"),
+    names: joinList(steps.slice(0, 2).map((s) => `${s.kindLabel} ${s.name}`)),
     durationMs: durations.length ? durations.reduce((a, b) => a + b, 0) : null,
     failed: steps.filter((s) => s.status === "error").length,
   };

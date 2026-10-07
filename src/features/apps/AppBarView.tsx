@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Switch } from "@/components/ui/switch";
 import { AppIcon } from "./AppIcon";
+import { t } from "@/lib/i18n";
 
 export type PendingApproval = { actionId: string; name: string };
 export type AppMenuAction = "permissions" | "share" | "list" | "manage" | "uninstall";
@@ -11,11 +12,11 @@ export type AppMenuAction = "permissions" | "share" | "list" | "manage" | "unins
 /** 应用栏 ⋯ 菜单的条目（纯函数，便于测试）：作者多「分享」「管理（资产详情）」，平台管理员多「上架到应用商店」。 */
 export function appMenuActions(detail: AppDetail, canList: boolean): { action: AppMenuAction; label: string }[] {
   return [
-    { action: "permissions" as const, label: "权限" },
-    ...(detail.mine ? [{ action: "share" as const, label: detail.visibility === "workspace" ? "取消分享" : "分享到空间" }] : []),
-    ...(canList ? [{ action: "list" as const, label: "上架到应用商店" }] : []),
-    ...(detail.mine ? [{ action: "manage" as const, label: "管理（资产详情）" }] : []),
-    { action: "uninstall" as const, label: "卸载" },
+    { action: "permissions" as const, label: t("权限") },
+    ...(detail.mine ? [{ action: "share" as const, label: detail.visibility === "workspace" ? t("取消分享") : t("分享到空间") }] : []),
+    ...(canList ? [{ action: "list" as const, label: t("上架到应用商店") }] : []),
+    ...(detail.mine ? [{ action: "manage" as const, label: t("管理（资产详情）") }] : []),
+    { action: "uninstall" as const, label: t("卸载") },
   ];
 }
 
@@ -56,18 +57,18 @@ export function AppBarView({
         <span className="min-w-0 truncate text-ui font-semibold text-ink">{detail.name}</span>
         <span className="text-caption text-ink-4">v{detail.version}</span>
         {detail.source === "store" ? (
-          <span className="text-caption text-ink-3">来自应用商店 · {detail.ownerName || "未知作者"}</span>
+          <span className="text-caption text-ink-3">{t("来自应用商店 · {author}", { author: detail.ownerName || t("未知作者") })}</span>
         ) : (
-          detail.mine && <span className="text-caption text-ink-3">{detail.visibility === "workspace" ? "已分享到空间" : "仅自己可见"}</span>
+          detail.mine && <span className="text-caption text-ink-3">{detail.visibility === "workspace" ? t("已分享到空间") : t("仅自己可见")}</span>
         )}
         <span className="flex-1" />
         <label className="flex items-center gap-2 text-caption text-ink-3">
-          固定到菜单
-          <Switch checked={detail.install.pinned} onCheckedChange={onTogglePin} aria-label="固定到菜单" />
+          {t("固定到菜单")}
+          <Switch checked={detail.install.pinned} onCheckedChange={onTogglePin} aria-label={t("固定到菜单")} />
         </label>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon-sm" aria-label="应用操作">
+            <Button variant="ghost" size="icon-sm" aria-label={t("应用操作")}>
               <MoreHorizontal />
             </Button>
           </DropdownMenuTrigger>
@@ -89,13 +90,13 @@ export function AppBarView({
         <div key={a.actionId} role="alert" className="flex items-center gap-2 border-t border-divider bg-warn-bg px-4 py-2 text-ui text-warn-fg">
           <ShieldAlert className="size-4 shrink-0" />
           <span className="min-w-0 flex-1 truncate">
-            应用让 Agent 执行「{a.name}」，等待你确认
+            {t("应用让 Agent 执行「{name}」，等待你确认", { name: a.name })}
           </span>
           <Button size="sm" onClick={() => onDecide(a.actionId, true)}>
-            批准
+            {t("批准")}
           </Button>
           <Button size="sm" variant="ghost" onClick={() => onDecide(a.actionId, false)}>
-            拒绝
+            {t("拒绝")}
           </Button>
         </div>
       ))}

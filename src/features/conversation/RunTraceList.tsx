@@ -1,5 +1,6 @@
 import { formatDuration } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { t } from "@/lib/i18n";
 
 /** GET /runs/:id/spans 的一条记录 */
 export type TraceSpan = {
@@ -46,7 +47,7 @@ const summarize = (attrs: Record<string, unknown>) =>
 /** 运行追踪列表（spec Phase 7）：studio.run 根 span 与挂在其下的 harness 钩子 span。 */
 export function RunTraceList({ spans }: { spans: TraceSpan[] }) {
   const rows = flattenSpans(spans);
-  if (!rows.length) return <p className="m-0 text-caption text-ink-3">没有追踪记录。</p>;
+  if (!rows.length) return <p className="m-0 text-caption text-ink-3">{t("没有追踪记录。")}</p>;
   return (
     <ul role="tree" className="flex flex-col gap-1 font-mono text-caption">
       {rows.map(({ span, level }) => (

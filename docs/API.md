@@ -12,6 +12,7 @@
 | POST                 | /auth/login                  | email、password                          |
 | POST                 | /auth/logout                 | 退出                                     |
 | POST                 | /auth/signup                 | 仅 ALLOW_SIGNUP=true 时开放              |
+| PATCH                | /auth/locale                 | `{ locale: "zh"|"en"|"ja" }` 保存当前用户的界面语言 |
 | GET                  | /bootstrap                   | 当前用户、工作空间、资源与最近会话、运行 |
 | POST                 | /workspaces                  | 创建工作空间：name                       |
 | GET / POST           | /members                     | 所有者读取成员 / 邀请成员：email、role，返回一次性 inviteUrl（7 天有效） |
@@ -83,7 +84,7 @@
 
 `/runs/:id/steer` 的 `mode` 有三种：`steer` 在当前这步之后进入本轮，`followUp` 排到整次任务收尾之后（同一次运行里继续），`nextRun` 等本次运行彻底结束后作为新一轮开始；返回 `{ ok, mode, entryId }`。运行已结束时返回 409。排队项可用 `DELETE /runs/:id/queue/:entryId` 取消，返回 `{ ok, kind }`，`kind` 为 `cancelled`、`already_consumed` 或 `not_found`。队列每次变化都会发 `queue_updated` 事件，`items` 为 `{ entryId, kind, text }` 列表。
 
-错误返回 `{ "error": "说明" }`。跨空间资源返回 404，没有工作空间成员身份返回 403，未登录返回 401，并发运行和仍被引用的资源删除返回 409。工具返回的业务错误也会作为模型可见的工具结果保存。
+错误返回 `{ "error": "说明" }`，说明按请求语言给出：请求头 `x-locale: zh|en|ja` 优先，其次 `Accept-Language`，都没有时是简体中文。跨空间资源返回 404，没有工作空间成员身份返回 403，未登录返回 401，并发运行和仍被引用的资源删除返回 409。工具返回的业务错误也会作为模型可见的工具结果保存。
 
 ### 外部调用
 

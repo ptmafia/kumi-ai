@@ -2,6 +2,7 @@
 // 发布时校验并存进应用资产；授权页、能力调用的权限检查都以它为准。
 import { z } from "zod";
 import { fail } from "../../store";
+import { msg, translate, type Locale } from "../../../shared/i18n/index.ts";
 
 /** 能力清单里不带参数的权限（agents.chat 带插槽参数，单独处理）。 */
 export const KNOWN_SCOPES = ["user.read", "data.user", "data.shared", "assets.read", "assets.write"] as const;
@@ -82,22 +83,22 @@ export function parseManifest(raw: unknown): AppManifest {
   if (!r.success) {
     const i = r.error.issues[0];
     const where = i.path.length ? `${i.path.join(".")}：` : "";
-    const msg = i.code === "unrecognized_keys" ? `不认识的字段 ${(i as { keys: string[] }).keys.join("、")}` : i.message;
-    fail(400, `studio-app.json 不合法：${where}${msg}`);
+    if (i.code === "unrecognized_keys") fail(400, "studio-app.json 不合法：{where}不认识的字段 {keys}", { where, keys: (i as { keys: string[] }).keys.join("、") });
+    fail(400, "studio-app.json 不合法：{where}{detail}", { where, detail: i.message });
   }
   const m = r.data as AppManifest;
-  for (const slot of Object.keys(m.agents)) if (!SLOT.test(slot)) fail(400, `studio-app.json 不合法：插槽名「${slot}」只能用小写字母开头的字母、数字、- 和 _`);
+  for (const slot of Object.keys(m.agents)) if (!SLOT.test(slot)) fail(400, "studio-app.json 不合法：插槽名「{slot}」只能用小写字母开头的字母、数字、- 和 _", { slot });
   const seen = new Set<string>();
   for (const t of m.tools) {
-    if (seen.has(t.name)) fail(400, `studio-app.json 不合法：工具名「${t.name}」重复`);
+    if (seen.has(t.name)) fail(400, "studio-app.json 不合法：工具名「{name}」重复", { name: t.name });
     seen.add(t.name);
   }
   const permissions = [...new Set(m.permissions)];
   for (const p of permissions) {
     const slot = agentSlotOf(p);
     if (slot !== undefined) {
-      if (!m.agents[slot]) fail(400, `studio-app.json 不合法：权限 ${p} 用到的插槽「${slot}」没有在 agents 里声明`);
-    } else if (!(KNOWN_SCOPES as readonly string[]).includes(p)) fail(400, `studio-app.json 不合法：未知权限 ${p}`);
+      if (!m.agents[slot]) fail(400, "studio-app.json 不合法：权限 {permission} 用到的插槽「{slot}」没有在 agents 里声明", { permission: p, slot });
+    } else if (!(KNOWN_SCOPES as readonly string[]).includes(p)) fail(400, "studio-app.json 不合法：未知权限 {permission}", { permission: p });
   }
   return { ...m, permissions, network: [...new Set(m.network.map((h) => h.toLowerCase()))] };
 }
@@ -113,16 +114,17 @@ export function agentSlotOf(scope: string): string | undefined {
 }
 
 const LABELS: Record<(typeof KNOWN_SCOPES)[number], string> = {
-  "user.read": "读取你的名字与所在工作空间",
-  "data.user": "保存只属于你的应用数据",
-  "data.shared": "保存本空间所有使用者共享的应用数据",
-  "assets.read": "读取本空间的资产",
-  "assets.write": "把结果保存成新资产",
+  "user.read": msg("读取你的名字与所在工作空间"),
+  "data.user": msg("保存只属于你的应用数据"),
+  "data.shared": msg("保存本空间所有使用者共享的应用数据"),
+  "assets.read": msg("读取本空间的资产"),
+  "assets.write": msg("把结果保存成新资产"),
 };
 
-/** 授权页与审计里用的中文说明。 */
-export function scopeLabel(scope: string, m: Pick<AppManifest, "agents">): string {
+/** 授权页与审计里用的说明（默认中文；授权页按请求语言）。 */
+export function scopeLabel(scope: string, m: Pick<AppManifest, "agents">, locale: Locale = "zh"): string {
   const slot = agentSlotOf(scope);
-  if (slot !== undefined) return `以你的身份调用 Agent（${m.agents[slot]?.description || slot}）`;
-  return LABELS[scope as keyof typeof LABELS] ?? scope;
+  if (slot !== undefined) return translate(locale, "以你的身份调用 Agent（{agent}）", { agent: m.agents[slot]?.description || slot });
+  const label = LABELS[scope as keyof typeof LABELS];
+  return label ? translate(locale, label) : scope;
 }

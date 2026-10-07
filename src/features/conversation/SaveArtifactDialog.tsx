@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import type { OpenArtifact } from "./ArtifactSplit";
+import { t } from "@/lib/i18n";
 
 /**
  * 保存到资产库（字段与逻辑同旧版，基线 §1）：本会话已有资产时才出现"保存方式"，
@@ -45,7 +46,7 @@ export function SaveArtifactDialog({
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
-      toast.error("请输入资产名称");
+      toast.error(t("请输入资产名称"));
       return;
     }
     setBusy(true);
@@ -57,13 +58,14 @@ export function SaveArtifactDialog({
       };
       if (target === "new") await post("/resources", body);
       else await put(`/resources/${target}`, body);
-      toast.success(target === "new" ? "已保存到资产库" : "已保存为新版本");
+      toast.success(target === "new" ? t("已保存到资产库") : t("已保存为新版本"));
       onClose();
       await onSaved().catch((refreshErr) => {
         // 保存本身已经成功（上面的 toast 已经提示了），这里只是刷新列表失败，
         // 不能把它当成保存失败重新抛出，但也不能悄悄吞掉——用户需要知道该手动刷新了。
+        // i18n-ignore：控制台日志，不是界面文案
         console.warn("保存后刷新资产列表失败", refreshErr);
-        toast.error("已保存，但列表刷新失败，请刷新页面后再继续");
+        toast.error(t("已保存，但列表刷新失败，请刷新页面后再继续"));
       });
     } catch (err) {
       toast.error((err as Error).message);
@@ -76,33 +78,33 @@ export function SaveArtifactDialog({
     <Dialog open={open} onOpenChange={(v) => !v && !busy && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>保存到资产库</DialogTitle>
-          <DialogDescription>留存这份产出，之后可以在「资产库」里找到它。</DialogDescription>
+          <DialogTitle>{t("保存到资产库")}</DialogTitle>
+          <DialogDescription>{t("留存这份产出，之后可以在「资产库」里找到它。")}</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="flex flex-col gap-4">
           {sessionArtifacts.length > 0 && (
-            <Field label="保存方式">
+            <Field label={t("保存方式")}>
               <Pick
-                label="保存方式"
+                label={t("保存方式")}
                 value={target}
                 onChange={setTarget}
-                options={[{ value: "new", label: "新建资产" }, ...sessionArtifacts.map((r) => ({ value: r.id, label: `更新到「${r.name}」` }))]}
+                options={[{ value: "new", label: t("新建资产") }, ...sessionArtifacts.map((r) => ({ value: r.id, label: t("更新到「{name}」", { name: r.name }) }))]}
               />
             </Field>
           )}
-          <Field label="名称">
-            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="给这份资产起个名字" maxLength={80} />
+          <Field label={t("名称")}>
+            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={t("给这份资产起个名字")} maxLength={80} />
           </Field>
-          <Field label="描述" help="一句话说明它是什么，方便以后找到它。">
-            <Input value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="可留空" maxLength={500} />
+          <Field label={t("描述")} help={t("一句话说明它是什么，方便以后找到它。")}>
+            <Input value={desc} onChange={(e) => setDesc(e.target.value)} placeholder={t("可留空")} maxLength={500} />
           </Field>
           <DialogFooter>
             <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>
-              取消
+              {t("取消")}
             </Button>
             <Button type="submit" disabled={busy}>
-              {busy && <Spinner label="保存中" />}
-              保存
+              {busy && <Spinner label={t("保存中")} />}
+              {t("保存")}
             </Button>
           </DialogFooter>
         </form>

@@ -27,6 +27,8 @@ const PRESTOP_DELAY_MS = num("PRESTOP_DELAY_MS", production ? 5_000 : 0);
 
 const { handleApi, closeAllRunStreams } = await import("./api");
 const { serveStatic } = await import("./http-static");
+const { requestLocale } = await import("./locale");
+const { translate } = await import("../shared/i18n/index.ts");
 const { handleHealth, configureHealth, appVersion } = await import("./health");
 const { handleMetrics, countHttp } = await import("./metrics");
 const lifecycle = await import("./lifecycle");
@@ -75,7 +77,7 @@ const server = createServer((req, res) => {
     if (lifecycle.isDraining()) res.setHeader("Connection", "close");
     if (lifecycle.phase() === "starting") {
       res.writeHead(503, { "Content-Type": "application/json; charset=utf-8", "Retry-After": "2" });
-      res.end(JSON.stringify({ error: "服务正在启动，请稍后重试" }));
+      res.end(JSON.stringify({ error: translate(requestLocale(req), "服务正在启动，请稍后重试") }));
       return;
     }
     if (req.url?.startsWith("/api/")) {
@@ -96,7 +98,7 @@ const server = createServer((req, res) => {
     serveStatic(req, res, clientDir!);
   })().catch((e) => {
     log.error("请求处理异常", { url: req.url, err: e });
-    if (!res.headersSent) res.writeHead(500, { "Content-Type": "application/json; charset=utf-8" }).end(JSON.stringify({ error: "服务内部错误" }));
+    if (!res.headersSent) res.writeHead(500, { "Content-Type": "application/json; charset=utf-8" }).end(JSON.stringify({ error: translate(requestLocale(req), "服务内部错误") }));
     else res.destroy();
   });
 });

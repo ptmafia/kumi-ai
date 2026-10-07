@@ -5,6 +5,8 @@ import { timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { monitorEventLoopDelay } from "node:perf_hooks";
 import { phase } from "./lifecycle";
+import { requestLocale } from "./locale";
+import { translate } from "../shared/i18n/index.ts";
 import { MAX_CONCURRENT_RUNS, totalRunCount } from "./studio/concurrency";
 
 type Labels = Record<string, string>;
@@ -81,13 +83,13 @@ export function handleMetrics(req: IncomingMessage, res: ServerResponse): boolea
   if ((req.url || "").split("?")[0] !== "/api/metrics" || req.method !== "GET") return false;
   const token = String(process.env.METRICS_TOKEN || "");
   if (!token) {
-    res.writeHead(404, { "Content-Type": "application/json; charset=utf-8" }).end(JSON.stringify({ error: "接口不存在" }));
+    res.writeHead(404, { "Content-Type": "application/json; charset=utf-8" }).end(JSON.stringify({ error: translate(requestLocale(req), "接口不存在") }));
     return true;
   }
   const given = Buffer.from(String(req.headers.authorization || "").replace(/^Bearer\s+/i, ""));
   const want = Buffer.from(token);
   if (given.length !== want.length || !timingSafeEqual(given, want)) {
-    res.writeHead(401, { "Content-Type": "application/json; charset=utf-8" }).end(JSON.stringify({ error: "需要指标令牌" }));
+    res.writeHead(401, { "Content-Type": "application/json; charset=utf-8" }).end(JSON.stringify({ error: translate(requestLocale(req), "需要指标令牌") }));
     return true;
   }
   res.writeHead(200, { "Content-Type": "text/plain; version=0.0.4; charset=utf-8", "Cache-Control": "no-store" });

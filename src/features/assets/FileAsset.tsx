@@ -4,6 +4,7 @@ import { PreviewFrame } from "@/components/PreviewFrame";
 import { Button } from "@/components/ui/button";
 import { AppIcon } from "@/features/apps/AppIcon";
 import { ASSET_KIND_LABEL, assetExtLabel, assetKind, embedCodeOf, type Asset, type AssetKind } from "./model";
+import { t } from "@/lib/i18n";
 
 /**
  * 文件资产（沙箱产出的 pdf / 图片 / 代码 / 项目 zip）在资产库里的展示。
@@ -19,7 +20,7 @@ export function FileAssetThumb({ asset }: { asset: Asset }) {
       <span className="font-mono text-ui font-semibold text-ink-2">{assetExtLabel(asset)}</span>
       <span className="text-caption text-ink-4">
         {ASSET_KIND_LABEL[kind]} · {formatBytes(asset.data.size ?? 0)}
-        {kind === "zip" && asset.data.entries ? ` · ${asset.data.entries.length} 个文件` : ""}
+        {kind === "zip" && asset.data.entries ? " · " + (asset.data.entries.length === 1 ? t("1 个文件") : t("{n} 个文件", { n: asset.data.entries.length })) : ""}
       </span>
     </div>
   );
@@ -47,7 +48,9 @@ export function FilePreviewBody({
   if (kind === "zip")
     return (
       <div className="size-full overflow-auto p-4">
-        <p className="m-0 mb-2 text-caption text-ink-3">{entries?.length ?? 0} 个文件（已跳过依赖与缓存目录）。下载后解压即可得到完整项目。</p>
+        <p className="m-0 mb-2 text-caption text-ink-3">{entries?.length === 1
+            ? t("1 个文件（已跳过依赖与缓存目录）。下载后解压即可得到完整项目。")
+            : t("{n} 个文件（已跳过依赖与缓存目录）。下载后解压即可得到完整项目。", { n: entries?.length ?? 0 })}</p>
         <table className="w-full border-collapse text-caption">
           <tbody>
             {(entries ?? []).map((e) => (
@@ -60,14 +63,14 @@ export function FilePreviewBody({
         </table>
       </div>
     );
-  if (kind === "other") return <p className="m-0 p-6 text-ui text-ink-2">「{name}」这类文件不能在页面里预览，请点右上角「下载」后用本地软件打开。</p>;
-  if (loading || (kind === "text" ? text === undefined : !url)) return <p className="m-0 p-6 text-ui text-ink-3">正在载入…</p>;
+  if (kind === "other") return <p className="m-0 p-6 text-ui text-ink-2">{t("「{name}」这类文件不能在页面里预览，请点右上角「下载」后用本地软件打开。", { name })}</p>;
+  if (loading || (kind === "text" ? text === undefined : !url)) return <p className="m-0 p-6 text-ui text-ink-3">{t("正在载入…")}</p>;
   // PDF 用 <object>：浏览器内置的 PDF 查看器在独立进程里渲染；不用 iframe（设计规范规则 5：iframe 只给 AssetFrame，
   // 而带 sandbox 的 iframe 里 Chrome 会拒绝显示 PDF）。地址是 blob:，内容不以本站源内联执行。
   if (kind === "pdf")
     return (
       <object data={url} type="application/pdf" aria-label={name} className="size-full">
-        <p className="m-0 p-6 text-ui text-ink-2">浏览器无法内嵌显示这个 PDF，请点右上角「下载」或「新窗口打开」。</p>
+        <p className="m-0 p-6 text-ui text-ink-2">{t("浏览器无法内嵌显示这个 PDF，请点右上角「下载」或「新窗口打开」。")}</p>
       </object>
     );
   if (kind === "image")
@@ -94,16 +97,16 @@ export function ProjectPreviewPanel({ state, canStart, onStart }: { state: Proje
           <span className="min-w-0 truncate font-mono">{state.url}</span>
           <span className="ml-auto" />
           <a href={state.url} target="_blank" rel="noopener noreferrer" className="text-ink-2">
-            新窗口打开
+            {t("新窗口打开")}
           </a>
           {canStart && (
             <Button variant="ghost" size="sm" onClick={() => onStart(true)}>
-              重新启动
+              {t("重新启动")}
             </Button>
           )}
         </div>
         <div className="min-h-0 flex-1">
-          <PreviewFrame url={state.url} title="项目预览" />
+          <PreviewFrame url={state.url} title={t("项目预览")} />
         </div>
       </div>
     );
@@ -111,7 +114,7 @@ export function ProjectPreviewPanel({ state, canStart, onStart }: { state: Proje
     <div className="flex size-full flex-col items-center justify-center gap-3 p-6 text-center">
       {state.status === "starting" ? (
         <>
-          <p className="m-0 text-ui text-ink-2">正在沙箱里启动项目…</p>
+          <p className="m-0 text-ui text-ink-2">{t("正在沙箱里启动项目…")}</p>
           <ol className="m-0 list-none p-0 text-caption text-ink-3">
             {(state.log ?? []).map((l, i) => (
               <li key={i}>{l}</li>
@@ -123,19 +126,19 @@ export function ProjectPreviewPanel({ state, canStart, onStart }: { state: Proje
           <p role="alert" className="m-0 max-w-xl text-ui whitespace-pre-wrap text-err-fg">{state.error}</p>
           {canStart && (
             <Button variant="secondary" size="sm" onClick={() => onStart(true)}>
-              重试
+              {t("重试")}
             </Button>
           )}
         </>
       ) : (
         <>
           <p className="m-0 max-w-md text-ui text-ink-2">
-            在 E2B 沙箱里把这个项目真正跑起来：有 index.html 直接起静态服务；有 package.json 时先 npm install，再 npm run build 或 npm start。约 30 分钟没人查看会自动关闭。
+            {t("在 E2B 沙箱里把这个项目真正跑起来：有 index.html 直接起静态服务；有 package.json 时先 npm install，再 npm run build 或 npm start。约 30 分钟没人查看会自动关闭。")}
           </p>
           {canStart ? (
-            <Button onClick={() => onStart(false)}>启动预览</Button>
+            <Button onClick={() => onStart(false)}>{t("启动预览")}</Button>
           ) : (
-            <p className="m-0 text-caption text-ink-3">启动预览需要所有者或编辑者权限。</p>
+            <p className="m-0 text-caption text-ink-3">{t("启动预览需要所有者或编辑者权限。")}</p>
           )}
         </>
       )}
@@ -158,7 +161,7 @@ export function AppAssetThumb({ asset }: { asset: Asset }) {
     <div className="relative flex aspect-[16/10] flex-col items-center justify-center gap-1.5 border-b border-divider bg-surface-2 px-3">
       {asset.data.iconData ? <AppIcon name={asset.name} iconUrl={asset.data.iconData} className="size-10 rounded-lg" /> : <Globe aria-hidden className="size-8 text-ink-3" />}
       <span className="max-w-full truncate font-mono text-caption text-ink-2">{hostOf(asset.data.url ?? "")}</span>
-      <span className={down ? "text-caption text-err-fg" : "text-caption text-ink-4"}>{down ? "已下线" : `已发布 · ${asset.data.fileCount ?? 0} 个文件`}</span>
+      <span className={down ? "text-caption text-err-fg" : "text-caption text-ink-4"}>{down ? t("已下线") : (asset.data.fileCount === 1 ? t("已发布 · 1 个文件") : t("已发布 · {n} 个文件", { n: asset.data.fileCount ?? 0 }))}</span>
     </div>
   );
 }
@@ -184,34 +187,34 @@ export function AppAssetPanel({
     <div className="flex size-full flex-col">
       <div className="flex flex-col gap-2 border-b border-divider px-4 py-3">
         <div className="flex items-center gap-2 text-caption">
-          <span className={down ? "text-err-fg" : "text-ink-3"}>{down ? "已下线（访问返回 410）" : "已发布"}</span>
+          <span className={down ? "text-err-fg" : "text-ink-3"}>{down ? t("已下线（访问返回 410）") : t("已发布")}</span>
           <a href={url} target="_blank" rel="noopener noreferrer" className="min-w-0 truncate font-mono text-ink-2">
             {url}
           </a>
           <span className="ml-auto" />
           {onOpenApp && !down && (
             <Button size="sm" onClick={onOpenApp}>
-              打开应用
+              {t("打开应用")}
             </Button>
           )}
           {canEdit &&
             (down ? (
               <Button variant="secondary" size="sm" onClick={onRepublish}>
-                重新发布
+                {t("重新发布")}
               </Button>
             ) : (
               <Button variant="ghost" size="sm" onClick={onUnpublish}>
-                下线
+                {t("下线")}
               </Button>
             ))}
         </div>
         <label className="flex flex-col gap-1 text-caption text-ink-3">
-          嵌入代码（贴进你的应用即可）
+          {t("嵌入代码（贴进你的应用即可）")}
           <textarea readOnly rows={2} value={embedCodeOf(url)} className="resize-none rounded-md border border-border-soft bg-surface-2 p-2 font-mono text-caption text-ink-2" />
         </label>
-        <p className="m-0 text-caption text-ink-4">更新与下线在 Cloudflare 边缘生效约需 1–2 分钟；首次发布几秒内可访问。</p>
+        <p className="m-0 text-caption text-ink-4">{t("更新与下线在 Cloudflare 边缘生效约需 1–2 分钟；首次发布几秒内可访问。")}</p>
       </div>
-      <div className="min-h-0 flex-1">{down ? <p className="m-0 p-6 text-ui text-ink-3">应用已下线，重新发布后恢复访问。</p> : <PreviewFrame url={url} title={asset.name} />}</div>
+      <div className="min-h-0 flex-1">{down ? <p className="m-0 p-6 text-ui text-ink-3">{t("应用已下线，重新发布后恢复访问。")}</p> : <PreviewFrame url={url} title={asset.name} />}</div>
     </div>
   );
 }

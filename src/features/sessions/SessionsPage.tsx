@@ -12,6 +12,7 @@ import { SessionBadges } from "@/app/SessionBadges";
 import { sessionBadges } from "@/app/sessions";
 import { go } from "@/app/useRoute";
 import { formatTime } from "@/lib/format";
+import { t } from "@/lib/i18n";
 import { filterSessions } from "./filter";
 
 /** 全部会话（spec §7.8）：搜索、进行中 / 已归档切换；数据受 bootstrap 最多 300 条的限制。 */
@@ -21,20 +22,20 @@ export function SessionsPage({ data, refresh }: { data: Bootstrap; refresh: () =
   const list = useMemo(() => filterSessions(data.sessions, { archived, query: q }), [data.sessions, archived, q]);
   const { run, dialogs } = useSessionActions({ data, refresh, currentSessionId: null });
   const active = data.sessions.filter((s) => !s.archived).length;
-  const agentName = (id: string) => data.resources.find((r) => r.id === id)?.name ?? "已删除的 Agent";
+  const agentName = (id: string) => data.resources.find((r) => r.id === id)?.name ?? t("已删除的 Agent");
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <PageHeader title="全部会话" description="搜索会话，或查看已归档的会话。" />
+      <PageHeader title={t("全部会话")} description={t("搜索会话，或查看已归档的会话。")} />
       <div className="flex items-center gap-3 px-8 pb-3">
-        <SearchInput value={q} onChange={setQ} placeholder="搜索会话" className="w-72" />
+        <SearchInput value={q} onChange={setQ} placeholder={t("搜索会话")} className="w-72" />
         <Segmented
-          aria-label="会话范围"
+          aria-label={t("会话范围")}
           value={archived ? "archived" : "active"}
           onChange={(v) => setArchived(v === "archived")}
           options={[
-            { value: "active", label: `进行中 ${active}` },
-            { value: "archived", label: `已归档 ${data.sessions.length - active}` },
+            { value: "active", label: t("进行中 {n}", { n: active }) },
+            { value: "archived", label: t("已归档 {n}", { n: data.sessions.length - active }) },
           ]}
         />
       </div>
@@ -42,12 +43,12 @@ export function SessionsPage({ data, refresh }: { data: Bootstrap; refresh: () =
         {list.length === 0 ? (
           <EmptyState
             compact
-            title={q.trim() ? `没有匹配"${q.trim()}"的会话` : archived ? "没有已归档的会话" : "还没有会话"}
-            description={!q.trim() && !archived ? "在首页选一个 Agent，开始第一次对话。" : undefined}
+            title={q.trim() ? t("没有匹配\"{q}\"的会话", { q: q.trim() }) : archived ? t("没有已归档的会话") : t("还没有会话")}
+            description={!q.trim() && !archived ? t("在首页选一个 Agent，开始第一次对话。") : undefined}
             action={
               q.trim() ? (
                 <Button variant="secondary" size="sm" onClick={() => setQ("")}>
-                  清空搜索
+                  {t("清空搜索")}
                 </Button>
               ) : undefined
             }
@@ -71,7 +72,7 @@ export function SessionsPage({ data, refresh }: { data: Bootstrap; refresh: () =
                   </button>
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
-                      <Button variant="ghost" size="icon-sm" aria-label={`会话操作 · ${s.name}`}>
+                      <Button variant="ghost" size="icon-sm" aria-label={t("会话操作 · {name}", { name: s.name })}>
                         <MoreHorizontal />
                       </Button>
                     </DropdownMenuTrigger>
@@ -85,7 +86,7 @@ export function SessionsPage({ data, refresh }: { data: Bootstrap; refresh: () =
           </ul>
         )}
       </div>
-      {data.sessions.length >= 300 && <p className="mx-8 mt-0 mb-8 text-caption text-ink-4">显示最近 300 个会话。</p>}
+      {data.sessions.length >= 300 && <p className="mx-8 mt-0 mb-8 text-caption text-ink-4">{t("显示最近 300 个会话。")}</p>}
       {dialogs}
     </div>
   );

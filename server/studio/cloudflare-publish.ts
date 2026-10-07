@@ -26,6 +26,7 @@ import { defaultManifest, parseManifest, type AppManifest } from "./apps/manifes
 import { TOOL_WRAPPER_SOURCE } from "./apps/tool-wrapper";
 import { autoInstallForCreator, refOf, workspaceAppAssets } from "./apps/installs";
 import type { ArtifactConfig, Resource } from "../../shared/types";
+import { msg } from "../../shared/i18n/index.ts";
 
 export type PublishConfig = { accountId: string; namespace: string; apiToken: string; urlTemplate: string };
 
@@ -183,9 +184,9 @@ export async function publishStaticSite(
   const toolsSource = files[TOOLS_PATH] ? Buffer.from(files[TOOLS_PATH]).toString("utf8") : undefined;
   const paths = Object.keys(files).filter((p) => !p.startsWith("/.studio/"));
   if (!paths.includes("/index.html")) fail(400, "要发布的目录根部需要有 index.html（静态站点或构建产物）");
-  if (paths.length > PUBLISH_MAX_FILES) fail(400, `文件超过 ${PUBLISH_MAX_FILES} 个`);
+  if (paths.length > PUBLISH_MAX_FILES) fail(400, "文件超过 {n} 个", { n: PUBLISH_MAX_FILES });
   const total = paths.reduce((n, p) => n + files[p].byteLength, 0);
-  if (total > PUBLISH_MAX_BYTES) fail(400, `文件合计超过 ${PUBLISH_MAX_BYTES / 1024 / 1024} MB`);
+  if (total > PUBLISH_MAX_BYTES) fail(400, "文件合计超过 {mb} MB", { mb: PUBLISH_MAX_BYTES / 1024 / 1024 });
   const scriptPath = `/accounts/${cfg.accountId}/workers/dispatch/namespaces/${encodeURIComponent(cfg.namespace)}/scripts/${scriptName}`;
   const manifest: Record<string, { hash: string; size: number }> = {};
   const byHash = new Map<string, { path: string; bytes: Uint8Array }>();
@@ -423,7 +424,7 @@ async function publishFilesAsAppLocked(
   const existing = apps.find((a) => a.data.ownerId === ctx.userId && (a.data.nameKey === key || a.data.scriptName === fresh));
   const scriptName = existing?.data.scriptName ?? fresh;
   // 脚本名撞上别人的应用（作者哈希碰撞等）：上传之前就拒绝，不覆盖别人的线上内容
-  if (apps.some((a) => a.data.scriptName === scriptName && a.data.ownerId !== ctx.userId)) fail(409, `应用「${name}」与同空间其他成员的应用冲突，换个名字`);
+  if (apps.some((a) => a.data.scriptName === scriptName && a.data.ownerId !== ctx.userId)) fail(409, "应用「{name}」与同空间其他成员的应用冲突，换个名字", { name });
   // 沿用旧 manifest（资产库「发布为应用」）且它声明了工具时，从旧构建产物带上 tools.js，不让 manifest 与实现脱节（审查 I3）
   if (!meta.manifest && existing?.data.manifest.tools.length && !files[TOOLS_PATH]) {
     const old = await readAppBundle(ctx, existing.id).catch(() => ({}) as Record<string, Uint8Array>);
@@ -474,14 +475,17 @@ async function publishFilesAsAppLocked(
 export async function readAppBundle(ctx: Context, assetId: string, sha?: string): Promise<Record<string, Uint8Array>> {
   const a = (await resource(ctx, assetId, "artifact", { includeHidden: true })) as Resource<AppAssetData>;
   if (a.data.format !== "app") fail(400, "这不是应用");
-  const zip = await readStoredBytes(ctx, sha ?? a.data.bundleSha, "找不到应用的构建产物");
+  const zip = await readStoredBytes(ctx, sha ?? a.data.bundleSha, msg("找不到应用的构建产物"));
   return Object.fromEntries(Object.entries(unzipSync(zip)).filter(([p]) => !p.endsWith("/")).map(([p, b]) => [`/${p}`, b]));
 }
 
 /** 资产库里的「发布」：HTML 资产直接发布；项目 zip 取其中可直接发布的静态目录。 */
 export async function publishAsset(ctx: Context, assetId: string, o: { name?: string }): Promise<Resource<AppAssetData>> {
   const cfg = await publishSettingsFor(ctx);
-  if (!cfg) fail(400, platformPublishConfig() ? "应用发布还没开启：在「设置 → 应用发布」里打开" : "这个 Studio 还没有开通应用发布（服务端未配置 Cloudflare）");
+  if (!cfg) {
+    if (platformPublishConfig()) fail(400, "应用发布还没开启：在「设置 → 应用发布」里打开");
+    fail(400, "这个 Studio 还没有开通应用发布（服务端未配置 Cloudflare）");
+  }
   const a = (await resource(ctx, assetId, "artifact")) as Resource<ArtifactConfig>;
   const name = o.name?.trim() || a.name.replace(/\.zip$/i, "");
   let files: Record<string, Uint8Array>;
@@ -522,12 +526,12 @@ export async function readSandboxManifest(
       try {
         raw = JSON.parse(r.value);
       } catch {
-        fail(400, `studio-app.json 不是合法的 JSON（${posix.join(d, "studio-app.json")}）`);
+        fail(400, "studio-app.json 不是合法的 JSON（{path}）", { path: posix.join(d, "studio-app.json") });
       }
       const manifest = parseManifest(raw);
       if (!manifest.tools.length) return { manifest, dir: d };
       const t = await env.readTextFile(posix.join(d, "tools.js"), context);
-      if (!t.ok) fail(400, `studio-app.json 声明了工具，但 ${posix.join(d, "tools.js")} 不存在：工具实现要写在 studio-app.json 旁的 tools.js 里`);
+      if (!t.ok) fail(400, "studio-app.json 声明了工具，但 {path} 不存在：工具实现要写在 studio-app.json 旁的 tools.js 里", { path: posix.join(d, "tools.js") });
       return { manifest, tools: t.value, dir: d };
     }
     const up = posix.dirname(d);

@@ -18,7 +18,7 @@ const sys = (ctx: Context): Context => ({ ...ctx, role: "owner", system: true })
 /** 会话进回收站：在运行就不能删（直接删或随目录删都一样）；进回收站后释放 harness */
 onTrash("conversation", async (ctx, a) => {
   const s = await repo(Sessions).findOne({ where: { id: a.id, workspaceId: ctx.workspaceId }, select: { id: true, activeRun: true } });
-  if (s?.activeRun) fail(409, `「${a.name}」正在运行，请先停止`);
+  if (s?.activeRun) fail(409, "「{name}」正在运行，请先停止", { name: a.name });
   await closeSessionHarness(ctx.workspaceId, a.id);
 });
 

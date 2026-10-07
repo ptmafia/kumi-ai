@@ -1,12 +1,14 @@
+import { t } from "@/lib/i18n";
+
 /** 编辑器左栏的分区（spec §9.2）：顶部锚点点击滚动到分区，滚动时锚点跟随高亮。 */
 const SECTIONS = [
-  { id: "basic", label: "基本信息" },
-  { id: "prompt", label: "指令" },
-  { id: "capabilities", label: "能力" },
-  { id: "subagents", label: "子 Agent" },
-  { id: "approvals", label: "审批" },
-  { id: "memory", label: "记忆与资产" },
-  { id: "runtime", label: "模型与运行" },
+  { id: "basic", label: t("基本信息") },
+  { id: "prompt", label: t("指令") },
+  { id: "capabilities", label: t("能力") },
+  { id: "subagents", label: t("子 Agent") },
+  { id: "approvals", label: t("审批") },
+  { id: "memory", label: t("记忆与资产") },
+  { id: "runtime", label: t("模型与运行") },
 ] as const;
 export type SectionId = (typeof SECTIONS)[number]["id"];
 
@@ -22,6 +24,6 @@ export function activeSection(tops: { id: SectionId; top: number }[], scrollTop:
   if (!tops.length) return null;
   if (atBottom) return tops[tops.length - 1].id;
   let current = tops[0].id;
-  for (const t of tops) if (t.top <= scrollTop + offset) current = t.id;
+  for (const s of tops) if (s.top <= scrollTop + offset) current = s.id;
   return current;
 }

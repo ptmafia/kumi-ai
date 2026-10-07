@@ -15,6 +15,7 @@
  */
 import { backoffDelay as backoffDelayWith } from "@/lib/backoff";
 import type { RunEvent } from "./runState";
+import { t } from "@/lib/i18n";
 
 export type RunEventsLostReason = "unauthorized" | "forbidden" | "notFound" | "ended";
 export type RunEventsResult = { outcome: "finished" } | { outcome: "aborted" } | { outcome: "lost"; reason: RunEventsLostReason };
@@ -46,7 +47,7 @@ function defaultWake(trigger: () => void): () => void {
 
 class HttpStatusError extends Error {
   constructor(readonly status: number) {
-    super(`无法连接运行事件（HTTP ${status}）`);
+    super(t("无法连接运行事件（HTTP {status}）", { status }));
   }
 }
 
@@ -127,7 +128,7 @@ export async function readRunEvents(opts: {
         arm();
         const response = await opts.fetch(`/api/runs/${opts.runId}/events?after=${cursor}`, { headers: opts.headers, signal: attemptCtl.signal });
         if (!response.ok) throw new HttpStatusError(response.status);
-        if (!response.body) throw new Error("浏览器不支持流式读取");
+        if (!response.body) throw new Error(t("浏览器不支持流式读取"));
         const date = Date.parse(response.headers.get("date") ?? "");
         opts.onOpen?.(Number.isNaN(date) ? null : date);
         report("connected");
@@ -152,6 +153,7 @@ export async function readRunEvents(opts: {
             try {
               e = JSON.parse(line.slice(6));
             } catch (err) {
+              // i18n-ignore：控制台日志，不是界面文案
               console.error("运行事件解析失败：", err);
               continue;
             }
@@ -173,7 +175,7 @@ export async function readRunEvents(opts: {
           emptyCloses = 0;
           continue;
         }
-        if (stalled) throw new Error("运行事件读超时");
+        if (stalled) throw new Error(t("运行事件读超时"));
         // 正常关闭却没等到 run_finished：带着游标续传
         if (receivedAny) {
           attempt = 0;

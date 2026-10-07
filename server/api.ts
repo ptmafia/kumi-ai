@@ -96,7 +96,7 @@ import { openSessionStore, deleteSessionStorage } from "./studio/sessions";
 import { readSessionDetail, readEntryImage, RUN_SUMMARY_COLUMNS } from "./studio/session-read";
 import { builtinSkillCommands } from "./studio/builtin-skills";
 import { log } from "./log";
-import { getAsset, listAssets, patchAsset, purgeAsset, trashAsset } from "./assets/repo";
+import { dropMemberGrants, getAsset, patchAsset, purgeAsset, trashAsset, visibleConversations } from "./assets/repo";
 import "./assets/hooks";
 import { assertUnreferenced, handleAssetsApi } from "./assets/api";
 import { registerGauge } from "./metrics";
@@ -383,23 +383,30 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       const list = await workspaces(user.id);
       // 限定了 Agent 的 API Key 只看得到这些 Agent 的会话与运行
       const scope = ctx.agentScope?.length ? ctx.agentScope : null;
-      // 只列当前用户看得到的会话（conversation 资产权限），按最近活动排序
-      const visible = new Set((await listAssets(ctx, { kinds: ["conversation"] })).map((a) => a.id));
-      const sessionRows = (
-        await repo(Sessions).find({
+      // 只列当前用户看得到的会话（conversation 资产权限），按最近活动取前 300 个：按批往下翻、每批只算这一批的权限，
+      // 不把整个空间的会话一次读出来（资产终审 I7）；最多翻 20 批
+      const sessionRows: SessionRow[] = [];
+      for (let page = 0; page < 20 && sessionRows.length < 300; page++) {
+        const batch = await repo(Sessions).find({
           where: { workspaceId: ctx.workspaceId, ...(scope ? { agentId: In(scope) } : {}) },
           select: { id: true, agentId: true, name: true, archived: true,
             activeRun: true, createdAt: true, updatedAt: true, appRef: true },
-          order: { updatedAt: "DESC" },
-        })
-      ).filter((x) => visible.has(x.id)).slice(0, 300);
+          order: { updatedAt: "DESC", id: "ASC" },
+          skip: page * 300,
+          take: 300,
+        });
+        if (!batch.length) break;
+        const visible = await visibleConversations(ctx, batch.map((x) => x.id));
+        sessionRows.push(...batch.filter((x) => visible.has(x.id)).slice(0, 300 - sessionRows.length));
+        if (batch.length < 300) break;
+      }
       const sessions = sessionRows.map(wireSession);
       return send(res, {
         user,
         workspaces: list,
         workspace: list.find((w) => w.id === ctx.workspaceId),
         // 页面正文（最大 1MB）不进 bootstrap：详情页按需 GET /resources/:id
-        resources: (await resources(ctx)).map((r) => (r.assetKind === "page" ? { ...r, data: { ...r.data, content: "" } } : r)),
+        resources: await resources(ctx, undefined, { pageContent: false }),
         sessions,
         runs: await repo(Runs).find({
           where: { workspaceId: ctx.workspaceId, sessionId: In(sessionRows.length ? sessionRows.map((x) => x.id) : ["-"]) },
@@ -443,6 +450,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           userId: uid,
           role: Not("owner"),
         });
+        await dropMemberGrants(ctx.workspaceId, uid);
         await audit(ctx, "member.remove", uid);
         return send(res, { ok: true });
       }
@@ -943,7 +951,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       }
     }
     if (parts[0] === "runs") {
-      const r = await ownRun(ctx, parts[1]);
+      // 读（详情、事件、追踪）要能查看会话；插话、停止、取消排队要能编辑会话
+      const r = await ownRun(ctx, parts[1], method === "GET" ? "view" : "edit");
       if (method === "POST" && parts[2] === "cancel")
         return send(res, (await cancelStudioRun(ctx, r.id)));
       if (method === "POST" && parts[2] === "steer") {
@@ -1156,11 +1165,11 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       parts[2] === "decision" &&
       method === "POST"
     ) {
-      // 限定了 Agent 的 Key 只能审批自己范围内 Agent 的动作（动作 → 运行 → 会话 → Agent）
-      if (ctx.agentScope?.length) {
+      // 审批要能编辑这个动作所在的会话（动作 → 运行 → 会话）；限定了 Agent 的 Key 同时受 Agent 范围约束
+      {
         const act = await repo(Actions).findOne({ where: { id: parts[1], workspaceId: ctx.workspaceId }, select: { id: true, runId: true } });
         if (!act) fail(404, "动作不存在");
-        await ownRun(ctx, act!.runId);
+        await ownRun(ctx, act!.runId, "edit");
       }
       const b = parse(
         z.object({

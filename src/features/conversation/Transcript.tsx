@@ -30,6 +30,8 @@ export type ConversationArtifacts = {
   inText: Map<string, DetectedArtifact>;
   /** 找不到归属消息的资产（旧数据），放在会话末尾 */
   orphans: Resource[];
+  /** 页面正文还在按需加载：这期间不判断「已保存」，免得把已保存的页面又显示成可保存 */
+  loading?: boolean;
 };
 
 export type ApprovalView = { source: string | null; label: string; timeoutSeconds: number };
@@ -151,7 +153,7 @@ type TurnViewProps = {
  */
 const TurnView = memo(function TurnView(v: TurnViewProps) {
   const { turn: t, agent, canEdit, artifacts, cb, branchOps } = v;
-  const isSaved = (content: string) => artifacts.sessionArtifacts.some((r) => contentOf(r) === content);
+  const isSaved = (content: string) => !!artifacts.loading || artifacts.sessionArtifacts.some((r) => contentOf(r) === content);
   const card = (title: string, content: string, key: string) => (
     <ArtifactCard
       key={key}
@@ -326,7 +328,7 @@ export function Transcript(p: TranscriptProps) {
     }),
     [],
   );
-  const isSaved = (content: string) => artifacts.sessionArtifacts.some((r) => contentOf(r) === content);
+  const isSaved = (content: string) => !!artifacts.loading || artifacts.sessionArtifacts.some((r) => contentOf(r) === content);
   const branchOps = canEdit && !p.running && !p.archived;
 
   return (

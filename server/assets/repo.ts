@@ -131,7 +131,7 @@ export type ListScope = "all" | "mine" | "shared" | "trash";
 /** 列表：只含有查看权限的资产；默认不读明细（列表字段在 summary 里），withData 时一并读出（bootstrap 的配置类用） */
 export async function listAssets(
   ctx: Context,
-  o: { kinds?: AssetKind[]; parentId?: string | null; scope?: ListScope; q?: string; withData?: boolean; limit?: number } = {},
+  o: { kinds?: AssetKind[]; parentId?: string | null; scope?: ListScope; q?: string; withData?: boolean; limit?: number; pageContent?: boolean } = {},
 ): Promise<(AssetMeta & { permission: Level; data?: any })[]> {
   const scope = o.scope ?? "all";
   const where: Record<string, unknown> = { workspaceId: ctx.workspaceId, deletedAt: scope === "trash" ? Not(IsNull()) : IsNull() };
@@ -148,8 +148,44 @@ export async function listAssets(
   if (scope === "shared") visible = visible.filter((r) => r.ownerId !== ctx.userId);
   if (scope === "trash") visible = visible.filter((r) => atLeast(perms.get(r.id) ?? "none", "manage"));
   if (q) visible = visible.filter((r) => r.name.toLowerCase().includes(q) || r.description.toLowerCase().includes(q));
-  const out: (AssetMeta & { permission: Level; data?: any })[] = [];
-  for (const r of visible) out.push({ ...metaOf(r), permission: perms.get(r.id)!, ...(o.withData ? { data: await readDetail(r.kind as AssetKind, r) } : {}) });
+  const details = o.withData ? await readDetails(visible, { pageContent: o.pageContent !== false }) : null;
+  return visible.map((r) => ({ ...metaOf(r), permission: perms.get(r.id)!, ...(details ? { data: details.get(r.id) } : {}) }));
+}
+
+/** 成员被移出空间：撤掉他在本空间资产上的全部授权（再次加入时不会自动恢复访问） */
+export async function dropMemberGrants(workspaceId: string, userId: string): Promise<void> {
+  const ids = (await repo(Assets).find({ where: { workspaceId }, select: { id: true } })).map((a) => a.id);
+  for (let i = 0; i < ids.length; i += 500) await repo(AssetGrants).delete({ userId, assetId: In(ids.slice(i, i + 500)) });
+}
+
+/** 这批会话里当前用户看得到的（不在回收站、有查看权限） */
+export async function visibleConversations(ctx: Context, ids: string[]): Promise<Set<string>> {
+  if (!ids.length) return new Set();
+  const rows = await repo(Assets).find({ where: { workspaceId: ctx.workspaceId, id: In(ids), kind: "conversation", deletedAt: IsNull() } });
+  const perms = await permissionsOf(ctx, rows, newAclCache());
+  return new Set(rows.filter((r) => atLeast(perms.get(r.id) ?? "none", "view")).map((r) => r.id));
+}
+
+/** 批量读明细：每种类型一次 IN 查询（不逐条查）；pageContent=false 时页面正文不读（bootstrap，正文最大 1MB） */
+async function readDetails(rows: AssetRow[], o: { pageContent: boolean }): Promise<Map<string, any>> {
+  const out = new Map<string, any>();
+  const byKind = new Map<AssetKind, AssetRow[]>();
+  for (const r of rows) byKind.set(r.kind as AssetKind, [...(byKind.get(r.kind as AssetKind) ?? []), r]);
+  for (const [kind, list] of byKind) {
+    const r = detailRepo(kind);
+    if (!r) {
+      for (const row of list) out.set(row.id, await readDetail(kind, row));
+      continue;
+    }
+    const locators = list.map((x) => x.locatorId).filter((x): x is string => !!x);
+    const found = new Map<string, any>();
+    for (let i = 0; i < locators.length; i += 500) {
+      const ids = locators.slice(i, i + 500);
+      const select = kind === "page" && !o.pageContent ? { id: true, agentId: true, sessionId: true } : undefined;
+      for (const d of await r.find({ where: { id: In(ids) }, ...(select ? { select: select as never } : {}) })) found.set((d as { id: string }).id, d);
+    }
+    for (const row of list) out.set(row.id, decodeDetail(kind, row.locatorId ? found.get(row.locatorId) : null, row));
+  }
   return out;
 }
 
@@ -162,7 +198,10 @@ export async function createAsset(
   o: { secret?: string; parentId?: string | null; visibility?: Visibility; ownerId?: string; id?: string; locatorId?: string } = {},
 ): Promise<LoadedAsset> {
   if (!(ASSET_KINDS as readonly string[]).includes(kind)) fail(400, "不支持的资产类型");
-  if (o.parentId) await requireFolder(ctx, o.parentId, "edit");
+  if (o.parentId) {
+    if (!FOLDERABLE.has(kind)) fail(400, "这类资产不能放进目录");
+    await requireFolder(ctx, o.parentId, "edit");
+  }
   const t = now();
   const aid = o.id ?? assetId(kind);
   const detail = encodeDetail(kind, kind === "table" ? { ...data, workspaceId: ctx.workspaceId } : data);
@@ -201,7 +240,7 @@ async function reload(ctx: Context, id: string): Promise<LoadedAsset> {
   return ctx.system ? a : { ...a, permission: await permissionOf(ctx, a) };
 }
 
-async function workspaceOwner(workspaceId: string): Promise<string> {
+export async function workspaceOwner(workspaceId: string): Promise<string> {
   const m = await repo(Memberships).findOne({ where: { workspaceId, role: "owner" }, select: { userId: true } });
   return m?.userId ?? "system";
 }
@@ -303,6 +342,7 @@ export async function assetSecret(ctx: Context, id: string): Promise<string> {
 /** 改名 / 描述 / 移动（需要 edit；移动到别的目录还需要本资产 manage 与目标目录 edit） */
 export async function patchAsset(ctx: Context, id: string, p: { name?: string; description?: string; parentId?: string | null }): Promise<LoadedAsset> {
   const a = await getAsset(ctx, id, { need: "edit", withData: false });
+  assertAppAuthor(ctx, a);
   const fields: Partial<AssetRow> = { updatedAt: now(), updatedBy: ctx.userId || "system" };
   if (p.name !== undefined) {
     const name = p.name.trim();
@@ -313,6 +353,7 @@ export async function patchAsset(ctx: Context, id: string, p: { name?: string; d
   if (p.parentId !== undefined && p.parentId !== a.parentId) {
     if (!atLeast(a.permission, "manage")) fail(403, "只有所有者或管理者可以移动这个资产");
     if (p.parentId) {
+      if (!FOLDERABLE.has(a.kind)) fail(400, "这类资产不能放进目录");
       await requireFolder(ctx, p.parentId, "edit");
       if (p.parentId === a.id || (a.kind === "folder" && (await isDescendant(ctx, p.parentId, a.id)))) fail(400, "不能把目录移到它自己里面");
     }
@@ -329,6 +370,7 @@ export async function shareAsset(
   s: { visibility?: Visibility; grants?: { userId: string; permission: Exclude<Level, "none"> }[] },
 ): Promise<{ visibility: string; grants: { userId: string; permission: string }[] }> {
   const a = await getAsset(ctx, id, { need: "manage", withData: false });
+  assertAppAuthor(ctx, a);
   if (ctx.role === "viewer") fail(403, "查看者不能分享");
   await transaction(async () => {
     if (s.visibility) await repo(Assets).update({ id, workspaceId: ctx.workspaceId }, { visibility: s.visibility, updatedAt: now() });
@@ -362,30 +404,74 @@ export function onPurge(kind: AssetKind, hook: PurgeHook) {
   purgeHooks.set(kind, [...(purgeHooks.get(kind) ?? []), hook]);
 }
 
-/** 移到回收站（需要 manage）；目录连同其中所有内容 */
-export async function trashAsset(ctx: Context, id: string): Promise<void> {
-  const a = await getAsset(ctx, id, { need: "manage", withData: false });
-  const t = now();
-  const ids = [a.id, ...(a.kind === "folder" ? await descendantIds(ctx, a.id) : [])];
-  await repo(Assets).update({ id: In(ids), workspaceId: ctx.workspaceId, deletedAt: IsNull() }, { deletedAt: t, updatedAt: t });
+/** 应用只有作者能改名、分享、删除（下线影响所有安装者；与 guardAppUpdate、setVisibility 一致） */
+function assertAppAuthor(ctx: Context, a: Pick<AssetMeta, "kind" | "ownerId">): void {
+  if (a.kind === "app" && !ctx.system && a.ownerId !== ctx.userId) fail(403, "应用只有作者能修改、分享或删除");
 }
 
+/** 可以放进目录、进回收站的类型；其余类型（Agent、技能、连接、应用、数据表……）删除即彻底删除，不进目录——
+ * 否则删一个目录会把它们连带删掉，绕过各自的引用检查与清理（资产终审 I2） */
+export const FOLDERABLE = new Set<AssetKind>(["folder", "page", "file", "message", "conversation"]);
+
+const trashHooks = new Map<AssetKind, ((ctx: Context, a: AssetMeta) => Promise<void>)[]>();
+/** 进回收站前的检查（例如会话在运行时不能删），抛错即中止整次操作 */
+export function onTrash(kind: AssetKind, hook: (ctx: Context, a: AssetMeta) => Promise<void>): void {
+  trashHooks.set(kind, [...(trashHooks.get(kind) ?? []), hook]);
+}
+
+/**
+ * 移到回收站（需要 manage）；目录连同其中的内容。目录里调用者不能管理的内容（别人的私有文件放在共享目录里）
+ * 不跟着进回收站，移回根目录——删目录不能顺带删掉自己无权删除的东西。
+ */
+export async function trashAsset(ctx: Context, id: string): Promise<void> {
+  const a = await getAsset(ctx, id, { need: "manage", withData: false });
+  assertAppAuthor(ctx, a);
+  const inside = a.kind === "folder" ? await descendantRows(ctx, a.id) : [];
+  // 这一批的时间戳要比目录里之前单独进回收站的都晚：恢复目录时靠它区分「一起删的」与「之前删的」（同一毫秒也不能撞）
+  const earlier = a.kind === "folder" ? (await descendantRows(ctx, a.id, true)).map((r) => Number(r.deletedAt) || 0) : [];
+  const t = Math.max(now(), ...earlier.map((x) => x + 1));
+  const perms = ctx.system ? null : await permissionsOf(ctx, inside, newAclCache());
+  const keep = inside.filter((r) => perms && perms.get(r.id) !== "manage");
+  const keepIds = new Set(keep.map((r) => r.id));
+  const doomed = [metaOf(await rowOf(ctx, a.id) as AssetRow), ...inside.filter((r) => !keepIds.has(r.id)).map(metaOf)];
+  for (const d of doomed) for (const hook of trashHooks.get(d.kind) ?? []) await hook(ctx, d);
+  await transaction(async () => {
+    // 留下的内容里，上级目录也要进回收站的那些移回根目录
+    const doomedIds = new Set(doomed.map((d) => d.id));
+    const orphaned = keep.filter((r) => r.parentId && doomedIds.has(r.parentId)).map((r) => r.id);
+    if (orphaned.length) await repo(Assets).update({ id: In(orphaned), workspaceId: ctx.workspaceId }, { parentId: null });
+    await repo(Assets).update({ id: In([...doomedIds]), workspaceId: ctx.workspaceId, deletedAt: IsNull() }, { deletedAt: t, updatedAt: t });
+  });
+}
+
+/** 从回收站恢复：目录只恢复和它一起进回收站的内容（之前单独删掉的继续留在回收站） */
 export async function restoreAsset(ctx: Context, id: string): Promise<LoadedAsset> {
   const a = await getAsset(ctx, id, { need: "manage", includeDeleted: true, withData: false });
   if (!a.deletedAt) return a;
-  const ids = [a.id, ...(a.kind === "folder" ? await descendantIds(ctx, a.id, true) : [])];
+  const together = a.kind === "folder" ? (await descendantRows(ctx, a.id, true)).filter((r) => Number(r.deletedAt) === Number(a.deletedAt)).map((r) => r.id) : [];
   // 上级目录已经不在了（被删或在回收站）：放回根目录
   const parent = a.parentId ? await rowOf(ctx, a.parentId) : null;
-  await repo(Assets).update({ id: In(ids), workspaceId: ctx.workspaceId }, { deletedAt: null, updatedAt: now() });
+  await repo(Assets).update({ id: In([a.id, ...together]), workspaceId: ctx.workspaceId }, { deletedAt: null, updatedAt: now() });
   if (a.parentId && !parent) await repo(Assets).update({ id: a.id }, { parentId: null });
-  return getAsset(ctx, id);
+  return reload(ctx, id);
 }
 
-/** 彻底删除（需要 manage）：先跑各类型的清理，再删明细、授权、版本、主表；目录连同其中所有内容 */
+/**
+ * 彻底删除（需要 manage）：先跑各类型的清理，再删明细、授权、版本、主表；目录连同其中的内容。
+ * 目录里调用者不能管理的内容不删，放回根目录（同 trashAsset）；系统维护（保留期清理）全部删除。
+ */
 export async function purgeAsset(ctx: Context, id: string): Promise<void> {
   const a = await getAsset(ctx, id, { need: "manage", includeDeleted: true });
-  const children = a.kind === "folder" ? await descendantIds(ctx, a.id, true) : [];
-  for (const cid of children.reverse()) await purgeOne(ctx, await getAsset({ ...ctx, system: true }, cid, { includeDeleted: true }));
+  assertAppAuthor(ctx, a);
+  const inside = a.kind === "folder" ? await descendantRows(ctx, a.id, true) : [];
+  const perms = ctx.system ? null : await permissionsOf(ctx, inside, newAclCache());
+  for (const r of inside.reverse()) {
+    if (perms && perms.get(r.id) !== "manage") {
+      await repo(Assets).update({ id: r.id, workspaceId: ctx.workspaceId }, { parentId: null, deletedAt: null });
+      continue;
+    }
+    await purgeOne(ctx, await getAsset({ ...ctx, system: true }, r.id, { includeDeleted: true }));
+  }
   await purgeOne(ctx, a);
 }
 
@@ -400,19 +486,18 @@ async function purgeOne(ctx: Context, a: LoadedAsset) {
   if (a.hasSecret) invalidateWorkspaceSecrets(ctx.workspaceId);
 }
 
-async function descendantIds(ctx: Context, folderId: string, includeDeleted = false): Promise<string[]> {
-  const out: string[] = [];
+/** 目录下全部内容的行（按层，从上到下） */
+async function descendantRows(ctx: Context, folderId: string, includeDeleted = false): Promise<AssetRow[]> {
+  const out: AssetRow[] = [];
   let frontier = [folderId];
   for (let depth = 0; frontier.length && depth < 64; depth++) {
-    const rows = await repo(Assets).find({
-      where: { workspaceId: ctx.workspaceId, parentId: In(frontier), ...(includeDeleted ? {} : { deletedAt: IsNull() }) },
-      select: { id: true, kind: true },
-    });
-    out.push(...rows.map((r) => r.id));
+    const rows = await repo(Assets).find({ where: { workspaceId: ctx.workspaceId, parentId: In(frontier), ...(includeDeleted ? {} : { deletedAt: IsNull() }) } });
+    out.push(...rows);
     frontier = rows.filter((r) => r.kind === "folder").map((r) => r.id);
   }
   return out;
 }
+
 
 /** 回收站里超过 30 天的资产（保留期清理用，系统身份） */
 export async function expiredTrash(before = now() - TRASH_DAYS * 86_400_000) {

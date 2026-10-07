@@ -219,7 +219,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     () => data.resources.filter((r) => r.kind === "artifact" && (r.data as { sessionId?: string })?.sessionId === sessionId),
     [data.resources, sessionId],
   );
-  const sessionArtifacts = useFullPages(ownArtifacts);
+  const { list: sessionArtifacts, pending: pendingPages } = useFullPages(ownArtifacts);
   const artifacts = useMemo<ConversationArtifacts>(() => {
     const inText = new Map<string, DetectedArtifact>();
     for (const t of turns)
@@ -234,10 +234,12 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
       sessionArtifacts,
       byId: new Map(sessionArtifacts.map((r) => [r.id, r])),
       inText,
-      orphans: sessionArtifacts.filter((r) => !referenced.has(r.id) && !inMessages.has(contentOf(r))),
+      // 正文还没取回的页面先不算孤儿（否则空正文对不上消息里的页面，会在末尾多出一张卡片）
+      orphans: sessionArtifacts.filter((r) => !referenced.has(r.id) && !(r.assetKind === "page" && pendingPages.has(r.id)) && !inMessages.has(contentOf(r))),
+      loading: pendingPages.size > 0,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- turns 里参与计算的部分只由 live.messages 决定
-  }, [live.messages, sessionArtifacts]);
+  }, [live.messages, sessionArtifacts, pendingPages]);
   const liveStepIds = useMemo(() => new Set(Object.keys(live.tools)), [live.tools]);
   const imageSrc = useEntryImages(sessionId, turns);
 
@@ -437,8 +439,10 @@ export type Conversation = ReturnType<typeof useConversation>;
  * bootstrap 不带页面正文（每份最大 1MB）：本会话的页面资产在这里按需取完整的一份，按 id + updatedAt 缓存——
  * 资产卡片打开、「已保存」判断都要用正文。取失败的保持空正文（卡片照样显示，打开后是空白页）。
  */
-function useFullPages(list: Resource[]): Resource[] {
+function useFullPages(list: Resource[]): { list: Resource[]; pending: Set<string> } {
   const [bodies, setBodies] = useState<Record<string, { at: number; content: string }>>({});
+  // 取失败的不再算「加载中」（否则「已保存」判断一直挂着）
+  const [failed, setFailed] = useState<Set<string>>(() => new Set());
   const pages = list.filter((r) => r.assetKind === "page");
   const key = pages.map((r) => `${r.id}:${r.updatedAt}`).join(",");
   useEffect(() => {
@@ -447,11 +451,15 @@ function useFullPages(list: Resource[]): Resource[] {
       if (bodies[r.id]?.at !== r.updatedAt)
         api<Resource>(`/resources/${r.id}`)
           .then((full) => alive && setBodies((b) => ({ ...b, [r.id]: { at: r.updatedAt, content: String((full.data as { content?: string }).content ?? "") } })))
-          .catch(() => {});
+          .catch(() => alive && setFailed((f) => new Set(f).add(r.id)));
     return () => {
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 只在页面集合或版本变化时重取
   }, [key]);
-  return useMemo(() => list.map((r) => (r.assetKind === "page" && bodies[r.id] ? { ...r, data: { ...(r.data as object), content: bodies[r.id].content } } : r)), [list, bodies]);
+  return useMemo(() => {
+    const pending = new Set(pages.filter((r) => bodies[r.id]?.at !== r.updatedAt && !failed.has(r.id)).map((r) => r.id));
+    return { list: list.map((r) => (r.assetKind === "page" && bodies[r.id] ? { ...r, data: { ...(r.data as object), content: bodies[r.id].content } } : r)), pending };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- pages 由 list 决定
+  }, [list, bodies, failed]);
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AppWindow, Bot, ChevronRight, FileText, FileCode, Folder, FolderPlus, MessageSquareText, MessagesSquare, MoreHorizontal, Sparkles, Table2 } from "lucide-react";
 import { toast } from "sonner";
 import type { Bootstrap, AssetKind } from "../../../shared/types";
@@ -55,7 +55,7 @@ type Pending = { type: "rename" | "share" | "delete" | "move"; item: LibraryItem
  * 目录（可嵌套）、页面、文件、应用、存下来的消息、应用数据表、会话、Agent、技能。
  * 按「全部 / 我的 / 共享给我 / 回收站」和类型筛选、搜索；改名、移动、分享、删除、恢复都在每行的 ⋯ 菜单里。
  */
-export function AssetsPage({ data, folderId }: { data: Bootstrap; folderId?: string }) {
+export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folderId?: string; refresh: () => Promise<void> }) {
   const [scope, setScope] = useState<LibraryScope>("all");
   const [kind, setKind] = useState<LibraryKindFilter>("all");
   const [query, setQuery] = useState("");
@@ -70,14 +70,22 @@ export function AssetsPage({ data, folderId }: { data: Bootstrap; folderId?: str
     return () => clearTimeout(t);
   }, [query]);
 
+  // 只采用最后一次请求的结果：慢的旧请求（换了筛选、搜索词）回来时不能盖掉新的列表
+  const seq = useRef(0);
   const load = useCallback(async () => {
+    const mine = ++seq.current;
     try {
       const r = await api<{ items: LibraryItem[]; ancestors: { id: string; name: string }[] }>(listPath({ folderId, scope, kind, q }));
-      setListing({ status: "ready", items: sortItems(r.items), ancestors: r.ancestors });
+      if (mine === seq.current) setListing({ status: "ready", items: sortItems(r.items), ancestors: r.ancestors });
     } catch (e) {
-      setListing({ status: "error", message: (e as Error).message });
+      if (mine === seq.current) setListing({ status: "error", message: (e as Error).message });
     }
   }, [folderId, scope, kind, q]);
+  /** 改动之后：列表重取，全局数据（侧栏会话、资源）也刷新 */
+  const reload = useCallback(async () => {
+    await load();
+    await refresh().catch(() => {});
+  }, [load, refresh]);
   useEffect(() => {
     setListing({ status: "loading" });
     void load();
@@ -88,7 +96,7 @@ export function AssetsPage({ data, folderId }: { data: Bootstrap; folderId?: str
     try {
       await post(`/assets/${item.id}/restore`);
       toast.success(`已恢复「${item.name}」`);
-      await load();
+      await reload();
     } catch (e) {
       toast.error(`恢复失败：${(e as Error).message}`);
     }
@@ -189,7 +197,7 @@ export function AssetsPage({ data, folderId }: { data: Bootstrap; folderId?: str
           onClose={() => setPending(null)}
           onSubmit={async (name) => {
             await post("/assets/folders", { name, parentId: folderId ?? null });
-            await load();
+            await reload();
           }}
         />
       )}
@@ -201,12 +209,12 @@ export function AssetsPage({ data, folderId }: { data: Bootstrap; folderId?: str
           onClose={() => setPending(null)}
           onSubmit={async (name) => {
             await patch(`/assets/${pending.item.id}`, { name });
-            await load();
+            await reload();
           }}
         />
       )}
-      {pending?.type === "move" && <MoveDialog item={pending.item} onClose={() => setPending(null)} onMoved={load} />}
-      {pending?.type === "share" && <ShareDialog assetId={pending.item.id} name={pending.item.name} onClose={() => setPending(null)} onSaved={() => void load()} />}
+      {pending?.type === "move" && <MoveDialog item={pending.item} onClose={() => setPending(null)} onMoved={reload} />}
+      {pending?.type === "share" && <ShareDialog assetId={pending.item.id} name={pending.item.name} onClose={() => setPending(null)} onSaved={() => void reload()} />}
       {pending?.type === "delete" && (
         <ConfirmDialog
           open
@@ -216,7 +224,7 @@ export function AssetsPage({ data, folderId }: { data: Bootstrap; folderId?: str
           successMessage={TRASHABLE.includes(pending.item.kind) && !pending.item.deletedAt ? "已移到回收站" : "已删除"}
           onConfirm={async () => {
             await del(`/assets/${pending.item.id}${pending.item.deletedAt ? "?purge=1" : ""}`);
-            await load();
+            await reload();
           }}
         />
       )}
@@ -271,7 +279,8 @@ function RowMenu({ item, onPick, onRestore }: { item: LibraryItem; onPick: (t: "
       <DropdownMenuContent align="end">
         <DropdownMenuItem onSelect={() => go(openRoute(item))}>打开</DropdownMenuItem>
         {edit && <DropdownMenuItem onSelect={() => onPick("rename")}>重命名</DropdownMenuItem>}
-        {manage && <DropdownMenuItem onSelect={() => onPick("move")}>移动到…</DropdownMenuItem>}
+        {/* 只有目录、页面、文件、消息、会话能放进目录（与服务端 FOLDERABLE 一致） */}
+        {manage && TRASHABLE.includes(item.kind) && <DropdownMenuItem onSelect={() => onPick("move")}>移动到…</DropdownMenuItem>}
         {manage && <DropdownMenuItem onSelect={() => onPick("share")}>分享…</DropdownMenuItem>}
         {manage && (
           <>

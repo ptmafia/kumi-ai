@@ -56,7 +56,7 @@ export const KIND_OPTIONS: { value: LibraryKindFilter; label: string }[] = [
 
 export const VISIBILITY_SHORT: Record<AssetVisibility, string> = { private: "私有", view: "成员可查看", edit: "成员可编辑" };
 
-/** 回收站里可以恢复的类型（与 server/assets/api.ts TRASHABLE 一致）；其余类型删除即彻底删除 */
+/** 回收站里可以恢复、可以放进目录的类型（与服务端 TRASHABLE / FOLDERABLE 一致）；其余类型删除即彻底删除 */
 export const TRASHABLE: AssetKind[] = ["folder", "page", "file", "message", "conversation"];
 
 /**

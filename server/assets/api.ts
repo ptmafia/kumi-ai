@@ -4,7 +4,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { In } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { Memberships, Users } from "../db/entities.ts";
+import { Memberships, Sessions, Users } from "../db/entities.ts";
 import { audit, fail, parse, requireEdit, type Context } from "../store";
 import { ASSET_KINDS, type AssetKind } from "./codecs";
 import { createAsset, getAsset, listAssets, patchAsset, purgeAsset, restoreAsset, shareAsset, sharingOf, trashAsset, type AssetMeta } from "./repo";
@@ -86,6 +86,8 @@ const visibilitySchema = z.enum(["private", "view", "edit"]);
 export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse, ctx: Context, parts: string[], method: string, url: URL, h: Helpers): Promise<boolean> {
   // GET /workspace/people：本空间成员（分享选人用，所有成员可读）
   if (parts[0] === "workspace" && parts[1] === "people" && method === "GET") {
+    // 给分享选人用的：只对登录用户开放（API Key 不需要、也不该拿到成员邮箱）
+    if (ctx.apiKeyId) fail(403, "这个接口只对登录用户开放");
     const rows = await repo(Memberships).createQueryBuilder("m").innerJoin("users", "u", "m.userId = u.id").select(["u.id AS id", "u.name AS name", "u.email AS email", "m.role AS role"]).where("m.workspaceId = :ws", { ws: ctx.workspaceId }).getRawMany();
     h.send(res, rows);
     return true;
@@ -184,7 +186,9 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
 
   // GET /assets/:id：资产 + 明细 + 面包屑（+ manage 时的分享设置）
   if (method === "GET") {
-    const a = await getAsset(ctx, id, { includeDeleted: url.searchParams.get("trash") === "1" });
+    // 回收站里的内容：能恢复 / 彻底删除的人（manage）才能看
+    const inTrash = url.searchParams.get("trash") === "1";
+    const a = await getAsset(ctx, id, { includeDeleted: inTrash, ...(inTrash ? { need: "manage" as const } : {}) });
     const names = await ownerNames([a.ownerId]);
     h.send(res, {
       asset: item(a, names),
@@ -199,6 +203,8 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
   if (method === "PATCH") {
     const b = parse(z.object({ name: z.string().optional(), description: z.string().max(2000).optional(), parentId: z.string().nullable().optional() }), await h.json(req, 10000));
     const a = await patchAsset(ctx, id, b);
+    // 会话的名字同时在会话表里（侧栏、会话页显示的是它）
+    if (a.kind === "conversation" && b.name) await repo(Sessions).update({ id, workspaceId: ctx.workspaceId }, { name: a.name });
     await audit(ctx, "asset.update", id, { ...(b.parentId !== undefined ? { moved: true } : {}), ...(b.name ? { name: b.name } : {}) });
     h.send(res, item(a, await ownerNames([a.ownerId])));
     return true;

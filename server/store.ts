@@ -191,8 +191,8 @@ export async function resource(ctx: Context, rid: string, kind?: Kind, o: { incl
   if (!kind && !DEFAULT_LIST_KINDS.includes(a.kind) && a.kind !== "folder") return toResource(a);
   return toResource(a);
 }
-export async function resources(ctx: Context, kind?: Kind, o: { includeHidden?: boolean } = {}): Promise<Resource[]> {
-  const list = await listAssets(o.includeHidden ? { ...ctx, system: true } : ctx, { kinds: kind ? assetKindsOf(kind) : DEFAULT_LIST_KINDS, withData: true });
+export async function resources(ctx: Context, kind?: Kind, o: { includeHidden?: boolean; pageContent?: boolean } = {}): Promise<Resource[]> {
+  const list = await listAssets(o.includeHidden ? { ...ctx, system: true } : ctx, { kinds: kind ? assetKindsOf(kind) : DEFAULT_LIST_KINDS, withData: true, pageContent: o.pageContent });
   return list.map(toResource);
 }
 export async function resourceSecret(ctx: Context, rid: string): Promise<string> {
@@ -265,11 +265,11 @@ export async function ownSession(ctx: Context, sid: string, need: "view" | "edit
   }
   return s!;
 }
-export async function ownRun(ctx: Context, rid: string) {
+export async function ownRun(ctx: Context, rid: string, need: "view" | "edit" = "view") {
   const r = await repo(Runs).findOneBy({ id: rid, workspaceId: ctx.workspaceId });
   if (!r) fail(404, "运行不存在");
-  // 运行跟着它的会话走：看得到会话才看得到运行
-  await ownSession(ctx, r!.sessionId).catch((e) => {
+  // 运行跟着它的会话走：看得到会话才看得到运行；插话、停止、审批要能编辑会话
+  await ownSession(ctx, r!.sessionId, need).catch((e) => {
     if ((e as ApiError).status === 404) fail(404, "运行不存在");
     throw e;
   });

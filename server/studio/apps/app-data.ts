@@ -6,7 +6,7 @@ import { In } from "typeorm";
 import { isSerializationFailure, isUniqueViolation, repo } from "../../db/data-source.ts";
 import { Assets, AssetTables, TableRows } from "../../db/entities.ts";
 import { fail, now, transaction, type Context } from "../../store";
-import { createAsset } from "../../assets/repo";
+import { createAsset, workspaceOwner } from "../../assets/repo";
 
 const VALUE_MAX = 256 * 1024;
 const totalMax = () => Math.max(1024, Number(process.env.APP_DATA_MAX_BYTES) || 20 * 1024 * 1024);
@@ -37,7 +37,8 @@ async function ensureTable(w: Where): Promise<string> {
       "table",
       `${w.appName || "应用"} · ${shared ? "共享数据" : "我的数据"}`,
       { appRef: w.appRef, scope: shared ? "shared" : "user", userId: w.userId },
-      { ...(shared ? {} : { ownerId: w.userId }) },
+      // 共享表归工作空间所有者（不是第一个写入的成员——否则那个人能删掉、私有化所有人的共享数据）
+      { ownerId: shared ? await workspaceOwner(w.workspaceId) : w.userId },
     );
     return a.locatorId!;
   } catch (e) {

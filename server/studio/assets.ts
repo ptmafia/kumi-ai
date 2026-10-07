@@ -6,7 +6,7 @@
 //   - 读取必须经过资产资源本身（readAssetFile）：sha 必须是该资产当前或历史版本里出现过的，防止拿任意 sha 读别的资产。
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { zipSync } from "fflate";
 import type { Context as ChordContext } from "@earendil-works/pi-agent-core";
@@ -76,7 +76,11 @@ export async function storeAssetBytes(ctx: Context, bytes: Uint8Array): Promise<
   const sha = createHash("sha256").update(bytes).digest("hex");
   const dir = dirOf(ctx);
   const target = join(dir, sha);
-  if (!existsSync(target)) {
+  if (existsSync(target)) {
+    // 内容相同的正文已经在了：刷新修改时间，保留期回收以修改时间判断「新写入、可能还没登记到资产」（资产终审 I3）
+    const t = new Date();
+    await utimes(target, t, t).catch(() => undefined);
+  } else {
     await mkdir(dir, { recursive: true, mode: 0o700 });
     // 临时文件名要带随机串：同一毫秒里并发写同样的内容时，只用 pid + 时间戳会撞名，后一个 rename 报 ENOENT
     const tmp = `${target}.tmp-${process.pid}-${randomBytes(6).toString("hex")}`;

@@ -120,7 +120,13 @@ async function collectBlobs(): Promise<number> {
     }
     if (!old.length) continue;
     const referenced = await referencedShas(ws);
-    for (const name of old) if (!referenced.has(name) && (await unlink(join(dir, name)).then(() => true, () => false))) removed++;
+    for (const name of old) {
+      if (referenced.has(name)) continue;
+      // 删之前再看一次修改时间：扫描引用期间可能刚有人存了同样的内容（storeAssetBytes 会刷新修改时间）
+      const again = await stat(join(dir, name)).catch(() => null);
+      if (!again || again.mtimeMs >= cutoff) continue;
+      if (await unlink(join(dir, name)).then(() => true, () => false)) removed++;
+    }
   }
   return removed;
 }
@@ -132,9 +138,11 @@ async function referencedShas(workspaceId: string): Promise<Set<string>> {
   };
   const assets = await repo(Assets).find({ where: { workspaceId, kind: In(["file", "app"]) }, select: { id: true, kind: true, locatorId: true } });
   const locators = (kind: string) => assets.filter((a) => a.kind === kind && a.locatorId).map((a) => a.locatorId!);
-  for (let i = 0; i < assets.length; i += 500) {
-    const ids = assets.slice(i, i + 500).map((a) => a.id);
-    for (const v of await repo(AssetVersions).find({ where: { assetId: In(ids) }, select: { id: true, snapshot: true } })) add(v.snapshot);
+  // 历史版本：本空间全部资产的（文件可能后来变成了页面，旧版本里的 sha 仍然可以回滚、下载——资产终审 I4）
+  for (let skip = 0; ; skip += 500) {
+    const versions = await repo(AssetVersions).find({ where: { workspaceId }, select: { id: true, snapshot: true }, order: { id: "ASC" }, skip, take: 500 });
+    for (const v of versions) add(v.snapshot);
+    if (versions.length < 500) break;
   }
   const files = locators("file");
   for (let i = 0; i < files.length; i += 500) for (const f of await repo(AssetFiles).find({ where: { id: In(files.slice(i, i + 500)) }, select: { id: true, sha: true } })) add(f.sha);

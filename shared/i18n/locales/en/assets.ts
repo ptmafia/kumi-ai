@@ -297,5 +297,7 @@ const dict: Record<string, string> = {
   "撤销空间内链接？": "Revoke the workspace link?",
   "拿到这个链接的人会立刻打不开；撤销后不能恢复，需要时可以再创建一个新链接。": "Anyone with this link loses access immediately. This can’t be undone — create a new link if you need one later.",
   "撤销链接失败：": "Failed to revoke the link: ",
+  "已显示 {shown} / 共 {total} 项": "Showing {shown} of {total}",
+  "共 {total} 项": "{total} items",
 };
 export default dict;

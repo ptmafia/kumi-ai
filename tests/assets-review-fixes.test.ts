@@ -29,6 +29,7 @@ const cookieOf = async (userId: string) => {
   return `pi_session=${token}`;
 };
 const ALICE = await cookieOf("u_rv_alice");
+const BOB_COOKIE = await cookieOf("u_rv_bob");
 const call = async (cookie: string, path: string, method = "GET", body?: unknown) => {
   const r = await fetch(base + "/api" + path, { method, headers: { cookie, "x-workspace-id": ws, "content-type": "application/json", origin: base }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
   return { status: r.status, body: await r.json().catch(() => null) };
@@ -95,12 +96,20 @@ test("I3：存同样内容的正文时刷新修改时间（保留期回收不会
   assert.ok((await stat(file)).mtimeMs > Date.now() - 60_000);
 });
 
-test("I7：bootstrap 的资源不带页面正文", async () => {
-  const p = await page(alice, "大页面");
+test("I7（资产多时加载慢）：bootstrap 与 GET /resources 只带配置类，页面、文件、应用不全量下发；会话的产出按会话读，按权限过滤、不带正文", async () => {
+  const s = await createSession(alice, agent.id, "有产出的会话");
+  const mine = await repo.createAsset(alice, "page", "会话里的页面", { content: "<p>正文</p>", agentId: agent.id, sessionId: s.id });
+  await page(alice, "别处的页面");
   const boot = await call(ALICE, "/bootstrap");
-  const r = boot.body.resources.find((x: any) => x.id === p.id);
-  assert.ok(r);
-  assert.equal(r.data.content, "");
+  assert.ok(boot.body.resources.every((x: any) => x.kind !== "artifact"), "bootstrap 不带页面、文件、应用");
+  assert.ok(boot.body.resources.some((x: any) => x.kind === "agent"), "配置类照常在");
+  assert.ok((await call(ALICE, "/resources")).body.every((x: any) => x.kind !== "artifact"));
+  const list = await call(ALICE, `/sessions/${s.id}/artifacts`);
+  assert.equal(list.status, 200);
+  assert.deepEqual(list.body.map((x: any) => x.id), [mine.id], "只有这个会话的产出");
+  assert.equal(list.body[0].data.content, "", "不带正文（卡片按需取）");
+  assert.equal((await call(BOB_COOKIE, `/sessions/${s.id}/artifacts`)).status, 404, "看不到会话就看不到它的产出");
+  assert.equal((await call(ALICE, `/resources/${mine.id}`)).body.data.content, "<p>正文</p>", "详情按需取完整的一份");
 });
 
 test("I8：上次删除中途失败留下的删除锁可以接手，会话不会永远删不掉", async () => {
@@ -121,4 +130,16 @@ test("M3：在资产库改会话名，会话列表里的名字跟着变；M2：�
   assert.equal(await countRows("asset_grants", { userId: "u_rv_bob" }), 1);
   await repo.dropMemberGrants(ws, "u_rv_bob");
   assert.equal(await countRows("asset_grants", { userId: "u_rv_bob" }), 0);
+});
+
+test("资产库分页带总数：按当前用户的权限算，只在第一页给；只有一页时就是条数", async () => {
+  for (let i = 0; i < 55; i++) await page(alice, `总数测试 ${i}`);
+  const first = await call(ALICE, "/assets?kind=page&q=" + encodeURIComponent("总数测试") + "&limit=50");
+  assert.equal(first.body.items.length, 50);
+  assert.equal(first.body.total, 55);
+  const second = await call(ALICE, "/assets?kind=page&q=" + encodeURIComponent("总数测试") + `&limit=50&cursor=${encodeURIComponent(first.body.nextCursor)}`);
+  assert.equal(second.body.items.length, 5);
+  assert.equal(second.body.total, undefined, "翻页时不重算");
+  const bob = await call(BOB_COOKIE, "/assets?kind=page&q=" + encodeURIComponent("总数测试") + "&limit=50");
+  assert.equal(bob.body.total, 0, "别人的私有页面不算进总数");
 });

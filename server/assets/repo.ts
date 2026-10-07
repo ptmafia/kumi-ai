@@ -30,7 +30,7 @@ import { msg } from "../../shared/i18n/index.ts";
 import { atLeast, permissionOf, permissionsOf, rank, type Level } from "./acl";
 import { notify } from "./notifications";
 import { deletePaths, insertPaths, lockTree, moveSubtree, subtree } from "./paths";
-import { findVisible, pageVisible, type ListFilter, type ListScope } from "./query";
+import { countVisible, findVisible, pageVisible, type ListFilter, type ListScope } from "./query";
 import {
   ASSET_KINDS,
   CONFIG_KINDS,
@@ -162,10 +162,12 @@ export async function listAssets(ctx: Context, o: ListFilter & { withData?: bool
 }
 
 /** 资产库的一页：目录在前、其余按更新时间倒序；游标翻页，不重不漏 */
-export async function pageAssets(ctx: Context, o: ListFilter & { cursor?: string | null; limit?: number }): Promise<{ items: Listed[]; nextCursor: string | null }> {
+export async function pageAssets(ctx: Context, o: ListFilter & { cursor?: string | null; limit?: number }): Promise<{ items: Listed[]; nextCursor: string | null; total?: number }> {
   const limit = Math.min(Math.max(Number(o.limit) || 50, 1), 200);
   const { rows, nextCursor } = await pageVisible(ctx, o, { cursor: o.cursor, limit });
-  return { items: await finish(ctx, rows, o.scope ?? "all", {}), nextCursor };
+  // 总数只在第一页算（翻页时不变）；只有一页时就是这页的条数
+  const total = o.cursor ? undefined : nextCursor ? await countVisible(ctx, o) : rows.length;
+  return { items: await finish(ctx, rows, o.scope ?? "all", {}), nextCursor, ...(total !== undefined ? { total } : {}) };
 }
 
 /** 成员被移出空间：撤掉他在本空间资产上的全部授权（按用户查，数量小；再次加入时不会自动恢复访问） */

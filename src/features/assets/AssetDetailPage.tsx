@@ -38,13 +38,34 @@ type Versions = { status: "loading" } | { status: "error"; message: string } | {
  * 资产只能经 AssetFrame 渲染（sandbox="allow-scripts"，spec §17 第 2 条）。
  */
 export function AssetDetailPage(props: { assetId: string; data: Bootstrap; refresh: () => Promise<void> }) {
-  // 页面、文件、应用在 bootstrap 里；存下来的消息、数据表等其他类型按需读取
-  const listed = props.data.resources.some((r) => r.kind === "artifact" && r.id === props.assetId);
-  return listed ? <ArtifactDetail {...props} /> : <OtherAssetPage assetId={props.assetId} data={props.data} refresh={props.refresh} />;
+  // 页面、文件、应用不在 bootstrap 里（资产多时 bootstrap 会很大）：打开时按需读取这一份；
+  // 读不到或不是这三类（存下来的消息、数据表、目录……）交给 OtherAssetPage（它负责 404 与跳转）
+  const [state, setState] = useState<{ status: "loading" } | { status: "artifact"; asset: Asset } | { status: "other" }>({ status: "loading" });
+  const reload = useCallback(async () => {
+    try {
+      const r = await api<Asset>(`/resources/${encodeURIComponent(props.assetId)}`);
+      setState(r.kind === "artifact" ? { status: "artifact", asset: r } : { status: "other" });
+    } catch {
+      setState({ status: "other" });
+    }
+  }, [props.assetId]);
+  useEffect(() => void reload(), [reload]);
+  if (state.status === "loading") return <p className="m-8 text-ui text-ink-3">{t("正在加载…")}</p>;
+  if (state.status === "other") return <OtherAssetPage assetId={props.assetId} data={props.data} refresh={props.refresh} />;
+  return (
+    <ArtifactDetail
+      assetId={props.assetId}
+      data={props.data}
+      listed={state.asset}
+      // 改动之后：全局数据（会话、Agent 等）与这一份资产都重读
+      refresh={async () => {
+        await Promise.all([props.refresh().catch(() => {}), reload()]);
+      }}
+    />
+  );
 }
 
-function ArtifactDetail({ assetId, data, refresh }: { assetId: string; data: Bootstrap; refresh: () => Promise<void> }) {
-  const listed = data.resources.find((r) => r.kind === "artifact" && r.id === assetId) as Asset | undefined;
+function ArtifactDetail({ assetId, data, refresh, listed }: { assetId: string; data: Bootstrap; refresh: () => Promise<void>; listed: Asset | undefined }) {
   // bootstrap 不带页面正文（最大 1MB）：打开时取一次完整的一份；资产更新（updatedAt 变了）后重取
   const isPage = !!listed && listed.data.format !== "file" && listed.data.format !== "app";
   const [full, setFull] = useState<Asset | null>(null);

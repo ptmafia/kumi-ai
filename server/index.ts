@@ -1,3 +1,4 @@
+import { startPublicTunnel } from "./studio/public-tunnel";
 import { createServer } from "node:http";
 import {
   existsSync,
@@ -114,11 +115,22 @@ const server = createServer(async (req, res) => {
 });
 const port = Number(process.env.PORT || 3008),
   host = process.env.HOST || "127.0.0.1";
-server.listen(port, host, () =>
+// 本地开发：STUDIO_PUBLIC_TUNNEL=cloudflared 且没配 STUDIO_PUBLIC_URL 时，开 cloudflared 临时隧道给应用工具回调用
+let tunnel: { url: string; stop: () => void } | undefined;
+server.listen(port, host, () => {
   console.log(
     `\n  π Pi Studio\n  http://${host}:${port}\n  数据保存在 ${dataDir}\n  按 Ctrl+C 停止服务\n`,
-  ),
-);
+  );
+  if (process.env.STUDIO_PUBLIC_TUNNEL === "cloudflared" && !process.env.STUDIO_PUBLIC_URL)
+    void startPublicTunnel(port).then(
+      (t) => {
+        tunnel = t;
+        process.env.STUDIO_PUBLIC_URL = t.url;
+        console.log(`  公网地址（cloudflared 临时隧道，应用工具回调用）：${t.url}\n`);
+      },
+      (e) => console.warn(`  应用工具的公网地址不可用：${(e as Error).message}\n`),
+    );
+});
 server.on("error", (e) => {
   try {
     unlinkSync(lock);
@@ -150,6 +162,7 @@ const stop = async () => {
   if (stopping) return;
   stopping = true;
   server.close();
+  tunnel?.stop();
   void vite?.close();
   const drained = await drainHarnessRuns(SHUTDOWN_GRACE_MS);
   // 在途运行落定后再关会话级 harness（会一并关掉会话文件与 MCP 连接）。
@@ -180,6 +193,7 @@ const stop = async () => {
 process.on("SIGINT", () => void stop());
 process.on("SIGTERM", () => void stop());
 process.on("exit", () => {
+  tunnel?.stop();
   try {
     if (readFileSync(lock, "utf8") === String(process.pid)) unlinkSync(lock);
   } catch {}

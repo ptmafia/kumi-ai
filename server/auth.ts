@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
-import { LessThan } from "typeorm";
+import { LessThan, Not } from "typeorm";
 import { repo, isUniqueViolation, isSerializationFailure } from "./db/data-source.ts";
 import { Users, AuthSessions } from "./db/entities.ts";
 import {
@@ -240,4 +240,36 @@ export async function signIn(input: any) {
   }
   emailFailures.delete(x.email);
   return { id: u!.id, email: u!.email, name: u!.name };
+}
+
+/** 修改显示名（个人菜单「账号设置」）。名字规则与注册一致：去掉首尾空格后 1–60 个字 */
+export async function updateProfile(userId: string, input: unknown): Promise<{ name: string }> {
+  const b = parse(z.object({ name: z.string().trim().min(1).max(60) }), input);
+  await repo(Users).update({ id: userId }, { name: b.name });
+  return { name: b.name };
+}
+
+/**
+ * 修改密码：先核对当前密码（与登录同一个哈希比对），新密码与注册同一长度要求；
+ * 成功后这个账号的其他登录会话全部失效，只保留发起修改的这一个（别处登录着的设备要重新登录）。
+ * 当前密码不对返回 400 而不是 401：401 会让前端当成登录过期、弹出重新登录。
+ */
+export async function changePassword(
+  req: Pick<IncomingMessage, "headers">,
+  userId: string,
+  input: unknown,
+): Promise<{ signedOutSessions: number }> {
+  const b = parse(z.object({ current: z.string().min(1).max(128), next: accountSchema.shape.password }), input);
+  const u = await repo(Users).findOne({ where: { id: userId }, select: { id: true, password: true } });
+  if (!u) fail(401, "请先登录");
+  if (!checkPassword(b.current, u!.password)) fail(400, "当前密码不正确");
+  if (b.current === b.next) fail(400, "新密码不能与当前密码相同");
+  // scrypt 是同步计算，放在数据库调用之外
+  const password = hashPassword(b.next);
+  const keep = sessionToken(req);
+  return transaction(async () => {
+    await repo(Users).update({ id: userId }, { password });
+    const r = await repo(AuthSessions).delete(keep ? { userId, token: Not(sha(keep)) } : { userId });
+    return { signedOutSessions: Number(r.affected ?? 0) };
+  });
 }

@@ -1,0 +1,170 @@
+import { useRef, useState } from "react";
+import { toast } from "sonner";
+import { patch, post } from "@/api";
+import type { Bootstrap } from "../../shared/types";
+import { CopyButton } from "@/components/CopyButton";
+import { FormRow } from "@/components/FormRow";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
+import { t } from "@/lib/i18n";
+
+/** 让外壳重新拉一次 bootstrap（改了名字之后侧栏、成员列表要跟着变）。useBootstrap 监听这个事件 */
+export const REFRESH_EVENT = "pi:refresh-bootstrap";
+
+export const MIN_PASSWORD = 10;
+export type PasswordDraft = { current: string; next: string; confirm: string };
+/** 改密码表单的校验（与注册同一长度要求，服务端 accountSchema） */
+export function validatePassword(d: PasswordDraft): Partial<Record<keyof PasswordDraft, string>> {
+  const e: Partial<Record<keyof PasswordDraft, string>> = {};
+  if (!d.current) e.current = t("请输入当前密码");
+  if (d.next.length < MIN_PASSWORD) e.next = t("新密码至少 {n} 个字符", { n: MIN_PASSWORD });
+  else if (d.next.length > 128) e.next = t("新密码最多 128 个字符");
+  else if (d.next === d.current) e.next = t("新密码不能与当前密码相同");
+  if (!e.next && d.confirm !== d.next) e.confirm = t("两次输入的新密码不一致");
+  return e;
+}
+
+/**
+ * 账号设置（日文评审第 20 条）：改显示名、改密码，显示邮箱与用户 ID（可复制）。从个人菜单打开。
+ * 改密码成功后，这个账号在其他设备上的登录全部失效，当前这个保留（server/auth.ts changePassword）。SSO / 两步验证不在这里。
+ */
+export function AccountDialog({ user, open, onClose }: { user: Bootstrap["user"]; open: boolean; onClose: () => void }) {
+  return (
+    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{t("账号设置")}</DialogTitle>
+          <DialogDescription>{t("修改显示名与登录密码。")}</DialogDescription>
+        </DialogHeader>
+        {open && <AccountBody user={user} />}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function AccountBody({ user }: { user: Bootstrap["user"] }) {
+  const [name, setName] = useState(user.name);
+  const [savingName, setSavingName] = useState(false);
+  const [nameError, setNameError] = useState<string | null>(null);
+  const saveName = async () => {
+    const v = name.trim();
+    if (!v || v.length > 60) {
+      setNameError(t("名字需要 1–60 个字"));
+      return;
+    }
+    setNameError(null);
+    setSavingName(true);
+    try {
+      const r = await patch<{ name: string }>("/auth/profile", { name: v });
+      setName(r.name);
+      window.dispatchEvent(new Event(REFRESH_EVENT));
+      toast.success(t("显示名已更新"));
+    } catch (e) {
+      toast.error(t("保存失败：{message}", { message: (e as Error).message }));
+    } finally {
+      setSavingName(false);
+    }
+  };
+
+  const empty: PasswordDraft = { current: "", next: "", confirm: "" };
+  const [pw, setPw] = useState(empty);
+  const [tried, setTried] = useState(false);
+  const [savingPw, setSavingPw] = useState(false);
+  const [pwError, setPwError] = useState<string | null>(null);
+  const submitting = useRef(false);
+  const all = validatePassword(pw);
+  const errors = tried ? all : {};
+  const changePassword = async () => {
+    if (submitting.current) return;
+    setTried(true);
+    setPwError(null);
+    const first = (["current", "next", "confirm"] as const).find((k) => all[k]);
+    if (first) {
+      document.getElementById(`account-${first}`)?.focus();
+      return;
+    }
+    submitting.current = true;
+    setSavingPw(true);
+    try {
+      const r = await post<{ signedOutSessions: number }>("/auth/password", { current: pw.current, next: pw.next });
+      setPw(empty);
+      setTried(false);
+      toast.success(r.signedOutSessions > 0 ? t("密码已修改，其他设备上的登录已退出") : t("密码已修改"));
+    } catch (e) {
+      // 当前密码不对等：留在表单里显示，不清空输入
+      setPwError((e as Error).message);
+    } finally {
+      setSavingPw(false);
+      submitting.current = false;
+    }
+  };
+
+  const changed = name.trim() !== user.name;
+  return (
+    <div className="flex flex-col gap-5">
+      <section className="flex flex-col gap-3">
+        <form
+          noValidate
+          className="flex items-end gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (changed && !savingName) void saveName();
+          }}
+        >
+          <div className="min-w-0 flex-1">
+            <FormRow id="account-name" label={t("显示名")} help={t("工作空间成员看到的名字。")} error={nameError ?? undefined}>
+              {(a) => <Input {...a} value={name} maxLength={60} autoComplete="name" onChange={(e) => setName(e.target.value)} />}
+            </FormRow>
+          </div>
+          <Button type="submit" variant="secondary" disabled={!changed || savingName} className={nameError ? "mb-6" : undefined}>
+            {savingName && <Spinner label={t("保存中…")} className="size-3.5" />}
+            {t("保存")}
+          </Button>
+        </form>
+        <dl className="m-0 grid grid-cols-[100px_1fr] items-center gap-x-3 gap-y-2 text-ui">
+          <dt className="text-ink-3">{t("邮箱")}</dt>
+          <dd className="m-0 min-w-0 truncate text-ink">{user.email}</dd>
+          <dt className="text-ink-3">{t("用户 ID")}</dt>
+          <dd className="m-0 flex min-w-0 items-center gap-1">
+            <span className="min-w-0 truncate font-mono text-caption text-ink-2">{user.id}</span>
+            <CopyButton text={user.id} />
+          </dd>
+        </dl>
+      </section>
+      <section className="flex flex-col gap-3 border-t border-divider pt-4">
+        <h3 className="m-0 text-ui font-semibold text-ink">{t("修改密码")}</h3>
+        <form
+          noValidate
+          className="flex flex-col gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void changePassword();
+          }}
+        >
+          {/* 帮密码管理器认出是哪个账号 */}
+          <input type="email" name="username" autoComplete="username" value={user.email} readOnly hidden />
+          <FormRow id="account-current" label={t("当前密码")} error={errors.current}>
+            {(a) => <Input {...a} type="password" autoComplete="current-password" value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} />}
+          </FormRow>
+          <FormRow id="account-next" label={t("新密码")} help={t("至少 {n} 个字符。修改后，其他设备上的登录会退出。", { n: MIN_PASSWORD })} error={errors.next}>
+            {(a) => <Input {...a} type="password" autoComplete="new-password" value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} />}
+          </FormRow>
+          <FormRow id="account-confirm" label={t("再次输入新密码")} error={errors.confirm}>
+            {(a) => <Input {...a} type="password" autoComplete="new-password" value={pw.confirm} onChange={(e) => setPw({ ...pw, confirm: e.target.value })} />}
+          </FormRow>
+          {pwError && (
+            <p role="alert" className="m-0 text-caption text-err-fg">
+              {pwError}
+            </p>
+          )}
+          <Button type="submit" className="self-start" disabled={savingPw}>
+            {savingPw && <Spinner label={t("保存中…")} className="size-3.5" />}
+            {t("修改密码")}
+          </Button>
+        </form>
+      </section>
+    </div>
+  );
+}

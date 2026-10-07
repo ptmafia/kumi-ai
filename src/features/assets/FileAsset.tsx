@@ -18,7 +18,7 @@ export function FileAssetThumb({ asset }: { asset: Asset }) {
     <div className="relative flex aspect-[16/10] flex-col items-center justify-center gap-1.5 border-b border-divider bg-surface-2">
       <Icon aria-hidden className="size-8 text-ink-3" />
       <span className="font-mono text-ui font-semibold text-ink-2">{assetExtLabel(asset)}</span>
-      <span className="text-caption text-ink-4">
+      <span className="text-caption text-ink-3">
         {ASSET_KIND_LABEL[kind]} · {formatBytes(asset.data.size ?? 0)}
         {kind === "zip" && asset.data.entries ? " · " + (asset.data.entries.length === 1 ? t("1 个文件") : t("{n} 个文件", { n: asset.data.entries.length })) : ""}
       </span>
@@ -56,7 +56,7 @@ export function FilePreviewBody({
             {(entries ?? []).map((e) => (
               <tr key={e.path} className="border-b border-divider">
                 <td className="py-1 pr-3 font-mono text-ink-2">{e.path}</td>
-                <td className="py-1 text-right whitespace-nowrap text-ink-4">{formatBytes(e.size)}</td>
+                <td className="py-1 text-right whitespace-nowrap text-ink-3">{formatBytes(e.size)}</td>
               </tr>
             ))}
           </tbody>
@@ -161,7 +161,7 @@ export function AppAssetThumb({ asset }: { asset: Asset }) {
     <div className="relative flex aspect-[16/10] flex-col items-center justify-center gap-1.5 border-b border-divider bg-surface-2 px-3">
       {asset.data.iconData ? <AppIcon name={asset.name} iconUrl={asset.data.iconData} className="size-10 rounded-lg" /> : <Globe aria-hidden className="size-8 text-ink-3" />}
       <span className="max-w-full truncate font-mono text-caption text-ink-2">{hostOf(asset.data.url ?? "")}</span>
-      <span className={down ? "text-caption text-err-fg" : "text-caption text-ink-4"}>{down ? t("已下线") : (asset.data.fileCount === 1 ? t("已发布 · 1 个文件") : t("已发布 · {n} 个文件", { n: asset.data.fileCount ?? 0 }))}</span>
+      <span className={down ? "text-caption text-err-fg" : "text-caption text-ink-3"}>{down ? t("已下线") : (asset.data.fileCount === 1 ? t("已发布 · 1 个文件") : t("已发布 · {n} 个文件", { n: asset.data.fileCount ?? 0 }))}</span>
     </div>
   );
 }
@@ -212,7 +212,7 @@ export function AppAssetPanel({
           {t("嵌入代码（贴进你的应用即可）")}
           <textarea readOnly rows={2} value={embedCodeOf(url)} className="resize-none rounded-md border border-border-soft bg-surface-2 p-2 font-mono text-caption text-ink-2" />
         </label>
-        <p className="m-0 text-caption text-ink-4">{t("更新与下线在 Cloudflare 边缘生效约需 1–2 分钟；首次发布几秒内可访问。")}</p>
+        <p className="m-0 text-caption text-ink-3">{t("更新与下线在 Cloudflare 边缘生效约需 1–2 分钟；首次发布几秒内可访问。")}</p>
       </div>
       <div className="min-h-0 flex-1">{down ? <p className="m-0 p-6 text-ui text-ink-3">{t("应用已下线，重新发布后恢复访问。")}</p> : <PreviewFrame url={url} title={asset.name} />}</div>
     </div>

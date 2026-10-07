@@ -9,9 +9,10 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { canEdit as canEditRole } from "@/app/permissions";
 import type { Bootstrap } from "../../../shared/types";
-import { formatTime } from "@/lib/format";
+import { formatFullTime, formatListTime, formatTime } from "@/lib/format";
 import { MarkdownBody } from "../conversation/Messages";
-import { KIND_LABEL, VISIBILITY_SHORT, canTransfer, deleteCopy, openRoute, publicLinksEnabled, type LibraryItem } from "./library";
+import { KIND_LABEL, TRASHABLE, canTransfer, deleteCopy, openRoute, publicLinksEnabled, type LibraryItem } from "./library";
+import { ExposureLabel, NameChip, toastTrashed } from "./assetUi";
 import { ShareDialog } from "./ShareDialog";
 import { TransferDialog } from "./TransferDialog";
 import { t } from "@/lib/i18n";
@@ -77,8 +78,12 @@ export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: stri
         </Button>
         <div className="min-w-0 flex-1">
           <h1 className="m-0 truncate font-serif text-title-sm font-semibold text-ink">{asset.name}</h1>
-          <p className="m-0 truncate text-caption text-ink-3">
-            {KIND_LABEL[asset.kind]} · {asset.ownerName || "—"} · {VISIBILITY_SHORT[asset.visibility]} · {t("更新于 {time}", { time: formatTime(asset.updatedAt) })}
+          <p className="m-0 flex min-w-0 items-center gap-1 text-caption text-ink-3">
+            <span className="shrink-0">
+              {KIND_LABEL[asset.kind]} · {asset.ownerName || "—"} ·
+            </span>
+            <ExposureLabel item={asset} className="shrink-0" />
+            <span className="truncate">· {t("更新于 {time}", { time: formatTime(asset.updatedAt) })}</span>
           </p>
         </div>
         {asset.kind === "message" && data?.sessionId && (
@@ -122,7 +127,7 @@ export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: stri
         )}
       </div>
       {sharing && (
-        <ShareDialog assetId={asset.id} name={asset.name} kind={asset.kind} publicLinksEnabled={publicLinksEnabled(boot.settings)} onClose={() => setSharing(false)} onSaved={load} />
+        <ShareDialog assetId={asset.id} name={asset.name} kind={asset.kind} publicLinksEnabled={publicLinksEnabled(boot.settings)} isWorkspaceOwner={boot.workspace.role === "owner"} onClose={() => setSharing(false)} onSaved={load} />
       )}
       {transferring && (
         <TransferDialog
@@ -138,11 +143,20 @@ export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: stri
       <ConfirmDialog
         open={deleting}
         onClose={() => setDeleting(false)}
-        {...deleteCopy(asset)}
+        title={deleteCopy(asset).title}
+        description={
+          <>
+            <NameChip name={asset.name} />
+            {deleteCopy(asset).description}
+          </>
+        }
+        confirmLabel={deleteCopy(asset).confirmLabel}
         errorPrefix={t("删除失败：")}
-        successMessage={t("已删除")}
+        successMessage={TRASHABLE.includes(asset.kind) ? undefined : t("已删除")}
         onConfirm={async () => {
           await del(`/assets/${asset.id}`);
+          // 移到回收站：提示带「撤销」，撤销后回到这一页
+          if (TRASHABLE.includes(asset.kind)) toastTrashed(asset, () => go({ name: "asset", assetId: asset.id }));
           back();
         }}
       />
@@ -176,7 +190,7 @@ function TableRows({ assetId }: { assetId: string }) {
           <li key={r.key} className="flex flex-col gap-1 border-b border-divider px-4 py-3 last:border-b-0">
             <span className="flex items-center justify-between gap-2">
               <span className="truncate font-mono text-caption font-semibold text-ink">{r.key}</span>
-              <span className="text-caption text-ink-3">{formatTime(r.updatedAt)}</span>
+              <span className="text-caption tabular-nums text-ink-3" title={formatFullTime(r.updatedAt)}>{formatListTime(r.updatedAt)}</span>
             </span>
             <JsonView value={r.value} />
           </li>

@@ -12,7 +12,9 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
-import { COMPOSER_HINT, composerLimitHint, shouldSubmitOnKey, type ComposerMode } from "./composerMode";
+import { COMPOSER_HINT, SEND_KEY_STORAGE, composerLimitHint, parseSendKey, sendHint, shouldSubmitOnKey, type ComposerMode, type SendKey } from "./composerMode";
+import { isImeComposing } from "@/lib/ime";
+import { readStorage, writeStorage } from "@/lib/storage";
 import { matchCommands, selectedCommand, type SlashCommand } from "./slash";
 import { SlashMenu } from "./SlashMenu";
 import { t } from "@/lib/i18n";
@@ -49,6 +51,13 @@ const CHIP_PLACEHOLDER = { skill: t("补充要求（可选），回车运行技�
 
 export function Composer(p: Props) {
   const ref = useRef<HTMLTextAreaElement>(null);
+  const [sendKey, setSendKey] = useState<SendKey>(() => parseSendKey(readStorage(SEND_KEY_STORAGE)));
+  const toggleSendKey = () => {
+    const next: SendKey = sendKey === "enter" ? "mod-enter" : "enter";
+    setSendKey(next);
+    writeStorage(SEND_KEY_STORAGE, next);
+    ref.current?.focus();
+  };
   const commands = p.commands ?? [];
   const matches = p.mode === "idle" ? matchCommands(p.value, commands) : [];
   const [activeIndex, setActiveIndex] = useState(0);
@@ -91,7 +100,9 @@ export function Composer(p: Props) {
   // M10：不设 maxLength（浏览器会静默截断粘贴的内容），超限时禁用发送 / 插话并提示
   const limitHint = composerLimitHint(p.mode, p.value);
   const tooLong = limitHint !== null;
-  const hint = limitHint ?? (p.hint === undefined ? COMPOSER_HINT[p.mode] : p.hint);
+  // 空闲时的默认提示写明当前发送键，点它切换（日文评审 #41）
+  const sendKeyHint = !limitHint && p.hint === undefined && p.mode === "idle";
+  const hint = limitHint ?? (p.hint === undefined ? (p.mode === "idle" ? sendHint(sendKey) : COMPOSER_HINT[p.mode]) : p.hint);
   return (
     <div
       className={cn(
@@ -147,7 +158,7 @@ export function Composer(p: Props) {
         }}
         onKeyDown={(e) => {
           // 标签后面没有文字时按退格：去掉选定的命令
-          if (chosen && e.key === "Backspace" && !text && !e.nativeEvent.isComposing) {
+          if (chosen && e.key === "Backspace" && !text && !isImeComposing(e)) {
             e.preventDefault();
             clearChosen();
             return;
@@ -156,13 +167,13 @@ export function Composer(p: Props) {
           if (matches.length && !/\s/.test(p.value)) {
             if (e.key === "ArrowDown") { e.preventDefault(); setActiveIndex((i) => (i + 1) % matches.length); return; }
             if (e.key === "ArrowUp") { e.preventDefault(); setActiveIndex((i) => (i - 1 + matches.length) % matches.length); return; }
-            if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing)) {
+            if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey && !isImeComposing(e))) {
               e.preventDefault();
               pick(matches[activeIndex] ?? matches[0]);
               return;
             }
           }
-          if (!shouldSubmitOnKey({ key: e.key, shiftKey: e.shiftKey, isComposing: e.nativeEvent.isComposing, keyCode: e.keyCode })) return;
+          if (!shouldSubmitOnKey({ key: e.key, shiftKey: e.shiftKey, metaKey: e.metaKey, ctrlKey: e.ctrlKey, isComposing: isImeComposing(e), keyCode: e.keyCode }, sendKey)) return;
           e.preventDefault();
           if (tooLong) return;
           if (p.mode === "idle" && p.value.trim()) p.onSend();
@@ -182,7 +193,7 @@ export function Composer(p: Props) {
                   <FileText className="size-5 shrink-0 text-ink-3" />
                   <div className="min-w-0">
                     <div className="truncate text-caption text-ink">{a.name}</div>
-                    {typeof a.size === "number" && <div className="text-micro text-ink-4">{formatBytes(a.size)}</div>}
+                    {typeof a.size === "number" && <div className="text-micro text-ink-3">{formatBytes(a.size)}</div>}
                   </div>
                 </div>
               )}
@@ -220,7 +231,19 @@ export function Composer(p: Props) {
             />
           </>
         )}
-        {hint && <span className={cn("min-w-0 truncate text-caption", tooLong ? "text-err-fg" : "text-ink-3")}>{hint}</span>}
+        {hint &&
+          (sendKeyHint ? (
+            <button
+              type="button"
+              onClick={toggleSendKey}
+              title={t("点击切换发送键")}
+              className="min-w-0 truncate rounded-xs px-1 text-left text-caption text-ink-3 outline-none hover:bg-hover hover:text-ink-2 focus-visible:shadow-focus"
+            >
+              {hint}
+            </button>
+          ) : (
+            <span className={cn("min-w-0 truncate text-caption", tooLong ? "text-err-fg" : "text-ink-3")}>{hint}</span>
+          ))}
         <span className="ml-auto" />
         <PrimaryAction {...p} tooLong={tooLong} />
       </div>

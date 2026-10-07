@@ -22,7 +22,8 @@ export function AgentPicker({
         <button
           type="button"
           aria-label={t("选择 Agent")}
-          className="inline-flex max-w-56 shrink-0 items-center gap-1.5 rounded-full border border-border-strong bg-surface py-0.5 pr-2.5 pl-0.5 text-caption text-ink-2 outline-none transition-colors duration-120 hover:bg-hover focus-visible:shadow-focus"
+          title={value?.name}
+          className="inline-flex max-w-[280px] shrink-0 items-center gap-1.5 rounded-full border border-border-strong bg-surface py-0.5 pr-2.5 pl-0.5 text-caption text-ink-2 outline-none transition-colors duration-120 hover:bg-hover focus-visible:shadow-focus"
         >
           <AgentAvatar color={value?.data.color} size="xs" />
           <span className="truncate">{value?.name ?? t("选择 Agent")}</span>

@@ -3,11 +3,14 @@ import { Slot } from "radix-ui";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
-const INK = "bg-ink text-ink-inverse hover:bg-ink/90";
-const DANGER = "bg-err-fg text-ink-inverse hover:bg-err-fg/90";
+// 实心按钮禁用时不再整体降透明度（白字落在半透明深色上只有 ~2.9:1，日文设计评审 #8）：
+// 换成浅底 + ink-3 文字，一眼看得出不可用，文字仍可读（selected 上 ~4.2:1）
+const FILLED_DISABLED = "disabled:bg-selected disabled:text-ink-3 disabled:opacity-100";
+const INK = `bg-ink text-ink-inverse hover:bg-ink/90 ${FILLED_DISABLED}`;
+const DANGER = `bg-err-fg text-ink-inverse hover:bg-err-fg/90 ${FILLED_DISABLED}`;
 
 export const buttonVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-transparent font-medium outline-none transition-colors duration-120 focus-visible:shadow-focus disabled:pointer-events-none disabled:opacity-45 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-transparent font-medium outline-none transition-colors duration-120 focus-visible:shadow-focus disabled:pointer-events-none disabled:opacity-60 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
@@ -16,7 +19,7 @@ export const buttonVariants = cva(
         ghost: "text-ink-2 hover:bg-hover hover:text-ink",
         danger: DANGER,
         "danger-soft": "bg-err-bg text-err-fg hover:bg-err-bg/80",
-        accent: "bg-accent-ink text-ink-inverse hover:bg-accent-ink/90",
+        accent: `bg-accent-ink text-ink-inverse hover:bg-accent-ink/90 ${FILLED_DISABLED}`,
         link: "h-auto border-0 px-0 text-accent-ink underline underline-offset-4 hover:text-accent-ink/80",
       },
       size: {

@@ -59,7 +59,7 @@ export function AppBarView({
       <div className="flex h-11 items-center gap-2.5 px-4">
         <AppIcon name={detail.name} iconUrl={detail.iconUrl} className="size-5" />
         <span className="min-w-0 truncate text-ui font-semibold text-ink">{detail.name}</span>
-        <span className="text-caption text-ink-4">v{detail.version}</span>
+        <span className="text-caption text-ink-3">v{detail.version}</span>
         {detail.source === "store" ? (
           <span className="text-caption text-ink-3">{t("来自应用商店 · {author}", { author: detail.ownerName || t("未知作者") })}</span>
         ) : (

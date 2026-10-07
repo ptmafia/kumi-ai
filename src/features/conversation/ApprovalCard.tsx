@@ -163,11 +163,11 @@ export function ApprovalCard({
             )}
             <span className="ml-auto text-caption text-ink-3">{timeoutText(timeoutSeconds)}</span>
             <Button variant="secondary" size="sm" disabled={!!busy} onClick={() => void decide(false)}>
-              {busy === "deny" && <Spinner label={t("处理中")} />}
+              {busy === "deny" && <Spinner label={t("处理中…")} />}
               {t("拒绝")}
             </Button>
             <Button size="sm" disabled={!!busy} onClick={() => void decide(true)}>
-              {busy === "allow" && <Spinner label={t("处理中")} />}
+              {busy === "allow" && <Spinner label={t("处理中…")} />}
               {retry ? t("确认再执行一次") : t("允许执行")}
             </Button>
           </div>

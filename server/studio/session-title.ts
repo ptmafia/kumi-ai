@@ -1,7 +1,7 @@
 /**
  * 会话自动命名（spec §15.2）。
  *
- * 第一次运行时，api.ts 仍然先把"新会话"截断成输入的前 32 个字作为临时名；
+ * 第一次运行时，api.ts 先用 provisionalTitle() 把输入按词组边界截到 32 字（加「…」）作为临时名；
  * 如果 Agent 用的是真实模型，这里再异步调用它的模型生成一个不超过 16 字的标题。
  * 写回用"比较并交换"：只有会话名仍等于那个临时名时才改——用户在此期间手动改过名就不覆盖。
  * 失败只记日志；演示模式不调用模型。调用方不 await（fire-and-forget）。
@@ -13,6 +13,9 @@ import { modelFor, streamFor, streamOptionsFor } from "../runtime";
 import { safeFetch } from "../network";
 import type { AgentConfig } from "../../shared/types";
 import { detectTextLocale, type Locale } from "../../shared/i18n/index.ts";
+import { clipTitle } from "../../shared/session-title.ts";
+
+export { provisionalTitle } from "../../shared/session-title.ts";
 
 export const TITLE_MAX = 16;
 
@@ -26,7 +29,7 @@ export const titlePromptFor = (lang: Locale) => TITLE_PROMPT[lang];
 /** 标题长度上限：中文、日文按字，英文按字符（不在单词中间断开） */
 const TITLE_LIMIT: Record<Locale, number> = { zh: TITLE_MAX, ja: TITLE_MAX, en: 40 };
 
-/** 清洗模型返回：取第一个非空行，去掉"标题："前缀、首尾引号括号、句末标点，截到 16 字；清洗后为空返回 null。 */
+/** 清洗模型返回：取第一个非空行，去掉"标题："前缀、首尾引号括号、句末标点，超长按词组边界截断加「…」；清洗后为空返回 null。 */
 export function sanitizeTitle(raw: string, lang: Locale = "zh"): string | null {
   let t =
     (raw || "")
@@ -37,12 +40,8 @@ export function sanitizeTitle(raw: string, lang: Locale = "zh"): string | null {
   t = t.replace(/^["'“”‘’「」『』《》【】\s]+|["'“”‘’「」『』《》【】\s]+$/g, "");
   t = t.replace(/[。．.！!？?；;，,、]+$/u, "").trim();
   if (!t) return null;
-  const chars = Array.from(t);
-  if (chars.length <= TITLE_LIMIT[lang]) return t;
-  const cut = chars.slice(0, TITLE_LIMIT[lang]).join("");
-  // 英文：退到最后一个空格，不把单词截成半个
-  if (lang === "en") return cut.slice(0, cut.lastIndexOf(" ") > 0 ? cut.lastIndexOf(" ") : cut.length).trim();
-  return cut;
+  // 超长时在词组边界截断并加「…」（英文不把单词截成半个）
+  return clipTitle(t, TITLE_LIMIT[lang]);
 }
 
 export type TitleDeps = {

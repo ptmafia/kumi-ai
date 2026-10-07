@@ -50,7 +50,7 @@ export type AssetMeta = Omit<AssetRow, "kind" | "summary"> & { kind: AssetKind; 
 export type LoadedAsset = AssetMeta & { data: any; permission: Level };
 
 const VERSION_HISTORY_LIMIT = 20;
-const TRASH_DAYS = 30;
+export const TRASH_DAYS = 30;
 
 /** 资产 id：沿用 `<前缀>_<uuid>`（工具名依赖 id 末尾字符），artifact 类型族沿用 artifact 前缀 */
 export const assetId = (kind: AssetKind | WireKind) => `${kind === "page" || kind === "file" || kind === "app" ? "artifact" : kind}_${randomUUID().replaceAll("-", "")}`;

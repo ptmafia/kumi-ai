@@ -3,6 +3,7 @@ import { Dialog as SheetPrimitive } from "radix-ui";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
+import { guardImeEscape } from "@/lib/ime";
 
 export function Sheet(props: React.ComponentProps<typeof SheetPrimitive.Root>) {
   return <SheetPrimitive.Root data-slot="sheet" {...props} />;
@@ -30,8 +31,10 @@ export function SheetContent({
   children,
   side = "right",
   closeLabel = t("关闭"),
+  showCloseButton = true,
+  onEscapeKeyDown,
   ...props
-}: React.ComponentProps<typeof SheetPrimitive.Content> & { side?: "right" | "left"; closeLabel?: string }) {
+}: React.ComponentProps<typeof SheetPrimitive.Content> & { side?: "right" | "left"; closeLabel?: string; showCloseButton?: boolean }) {
   return (
     <SheetPortal>
       <SheetOverlay />
@@ -45,14 +48,17 @@ export function SheetContent({
           className,
         )}
         {...props}
+        onEscapeKeyDown={guardImeEscape(onEscapeKeyDown)}
       >
         {children}
-        <SheetPrimitive.Close
-          aria-label={closeLabel}
-          className="absolute top-3.5 right-3.5 inline-flex size-7 items-center justify-center rounded-sm text-ink-3 outline-none transition-colors hover:bg-hover hover:text-ink focus-visible:shadow-focus"
-        >
-          <X className="size-4" />
-        </SheetPrimitive.Close>
+        {showCloseButton && (
+          <SheetPrimitive.Close
+            aria-label={closeLabel}
+            className="absolute top-3.5 right-3.5 inline-flex size-7 items-center justify-center rounded-sm text-ink-3 outline-none transition-colors hover:bg-hover hover:text-ink focus-visible:shadow-focus"
+          >
+            <X className="size-4" />
+          </SheetPrimitive.Close>
+        )}
       </SheetPrimitive.Content>
     </SheetPortal>
   );

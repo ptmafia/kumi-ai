@@ -56,7 +56,7 @@ export function InvitePage({ token, onDone }: { token: string; onDone: (workspac
       <div className="flex w-[380px] flex-col">
         <div className="mb-5 flex items-center justify-center gap-2">
           <BrandMark className="size-7 text-ui" />
-          <span className="font-serif text-heading font-semibold text-ink">Pi Studio</span>
+          <span className="font-brand text-heading font-semibold text-ink">Pi Studio</span>
         </div>
         {load.status === "loading" && (
           <div className="flex justify-center py-10">
@@ -142,7 +142,7 @@ export function InvitePage({ token, onDone }: { token: string; onDone: (workspac
                     </Alert>
                   )}
                   <Button type="submit" size="lg" className="mt-1 w-full" disabled={busy}>
-                    {busy && <Spinner label={t("处理中")} className="size-3.5" />}
+                    {busy && <Spinner label={t("处理中…")} className="size-3.5" />}
                     {step === "create" ? t("创建账户并加入") : step === "login" ? t("登录并加入") : step === "accept" ? t("加入工作空间") : t("退出当前账号")}
                   </Button>
                 </form>

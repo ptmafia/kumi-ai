@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
-import { Copy, X } from "lucide-react";
+import { Copy, Globe, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, del, post, put } from "@/api";
+import { go } from "@/app/useRoute";
 import { copyText } from "@/components/CopyButton";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { formatTime } from "@/lib/format";
+import { formatFullTime, formatTime } from "@/lib/format";
+import { NameChip } from "./assetUi";
 import type { AssetKind, AssetVisibility } from "../../../shared/types";
 import { LINK_EXPIRY_OPTIONS, canOfferPublic, linkUrl, publicLinkNote, type AssetLink, type LinkAudience } from "./library";
 import { t } from "@/lib/i18n";
@@ -33,6 +35,7 @@ export function ShareDialog({
   name,
   kind,
   publicLinksEnabled = false,
+  isWorkspaceOwner = false,
   onClose,
   onSaved,
 }: {
@@ -42,6 +45,8 @@ export function ShareDialog({
   kind?: AssetKind;
   /** 工作空间设置里是否允许公开链接（bootstrap 的 settings.sharing.publicLinks） */
   publicLinksEnabled?: boolean;
+  /** 工作空间所有者：公开链接没开启时给「打开设置」 */
+  isWorkspaceOwner?: boolean;
   onClose: () => void;
   onSaved?: (s: Sharing) => void;
 }) {
@@ -83,9 +88,11 @@ export function ShareDialog({
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>{t("分享「{name}」", { name })}</DialogTitle>
+          {/* 标题用固定短句，名字放在下面的芯片里（日文评审 #12） */}
+          <DialogTitle>{t("分享设置")}</DialogTitle>
           <DialogDescription>{t("所有者和被授予「可管理」的人可以修改分享设置。分享目录时，目录里的内容一起分享。")}</DialogDescription>
         </DialogHeader>
+        <NameChip name={name} className="mb-0" />
         {error ? (
           <p role="alert" className="m-0 text-ui text-err-fg">
             {error}
@@ -95,6 +102,14 @@ export function ShareDialog({
         ) : (
           // 链接多了会变高：中间这一块自己滚动，标题和底部按钮始终可见
           <div className="-mx-1 flex min-h-0 flex-col gap-4 overflow-y-auto px-1">
+            {/* 两段生效方式不同（日文评审 #16）：成员的设置点「保存」后生效；链接创建、撤销立即生效 */}
+            <section aria-labelledby={`members-${assetId}`} className="flex flex-col gap-3">
+            <header className="flex items-baseline justify-between gap-2">
+              <h3 id={`members-${assetId}`} className="m-0 text-ui font-semibold text-ink">
+                {t("成员")}
+              </h3>
+              <span className="text-caption text-ink-3">{t("点「保存」后生效")}</span>
+            </header>
             <label className="flex flex-col gap-1.5">
               <span className="text-caption font-medium text-ink-2">{t("空间成员")}</span>
               <Select value={sharing.visibility} onValueChange={(v) => setSharing({ ...sharing, visibility: v as AssetVisibility })}>
@@ -162,7 +177,20 @@ export function ShareDialog({
                 </Select>
               )}
             </div>
-            <LinksSection assetId={assetId} kind={kind} publicLinksEnabled={publicLinksEnabled} />
+            </section>
+            <LinksSection
+              assetId={assetId}
+              kind={kind}
+              publicLinksEnabled={publicLinksEnabled}
+              onOpenSettings={
+                isWorkspaceOwner
+                  ? () => {
+                      onClose();
+                      go({ name: "settings", tab: "sharing" });
+                    }
+                  : undefined
+              }
+            />
           </div>
         )}
         <DialogFooter>
@@ -182,7 +210,7 @@ export function ShareDialog({
  * 链接分享（spec 2026-10-07-asset-governance-design.md §9.1）：创建、复制、撤销立即生效，不等对话框的「保存」。
  * 空间内链接所有类型都可以；公开链接只给页面、文件、存下来的消息，并且要工作空间开启。
  */
-function LinksSection({ assetId, kind, publicLinksEnabled }: { assetId: string; kind?: AssetKind; publicLinksEnabled: boolean }) {
+function LinksSection({ assetId, kind, publicLinksEnabled, onOpenSettings }: { assetId: string; kind?: AssetKind; publicLinksEnabled: boolean; onOpenSettings?: () => void }) {
   const [links, setLinks] = useState<AssetLink[] | null>(null);
   const [error, setError] = useState("");
   const [expiry, setExpiry] = useState("never");
@@ -229,9 +257,12 @@ function LinksSection({ assetId, kind, publicLinksEnabled }: { assetId: string; 
 
   return (
     <section aria-labelledby={`links-${assetId}`} className="flex flex-col gap-2 border-t border-divider pt-3">
-      <h3 id={`links-${assetId}`} className="m-0 text-caption font-medium text-ink-2">
-        {t("链接")}
-      </h3>
+      <header className="flex items-baseline justify-between gap-2">
+        <h3 id={`links-${assetId}`} className="m-0 text-ui font-semibold text-ink">
+          {t("链接")}
+        </h3>
+        <span className="text-caption text-ink-3">{t("链接创建后立即生效")}</span>
+      </header>
       <p className="m-0 text-caption text-ink-3">
         {offerPublic ? t("空间内链接：本空间成员打开后获得「可查看」权限。公开链接：任何人无需登录即可只读查看。") : t("空间内链接：本空间成员打开后获得「可查看」权限。")}
       </p>
@@ -253,16 +284,22 @@ function LinksSection({ assetId, kind, publicLinksEnabled }: { assetId: string; 
               return (
                 <li key={l.id} className="flex flex-col gap-1">
                   <span className="flex items-center justify-between gap-2 text-caption text-ink-3">
-                    <span className="font-medium text-ink-2">{words.label}</span>
-                    <span>{l.expiresAt ? t("{time} 到期", { time: formatTime(l.expiresAt) }) : t("不过期")}</span>
+                    <span className={l.audience === "public" ? "flex items-center gap-1 font-medium text-warn-fg" : "font-medium text-ink-2"}>
+                      {l.audience === "public" && <Globe aria-hidden className="size-3.5" />}
+                      {words.label}
+                    </span>
+                    <span className="tabular-nums" title={l.expiresAt ? formatFullTime(l.expiresAt) : undefined}>
+                      {l.expiresAt ? t("有效期至 {time}", { time: formatTime(l.expiresAt) }) : t("不过期")}
+                    </span>
                   </span>
+                  {l.audience === "public" && <span className="text-caption text-warn-fg">{t("知道这个链接的任何人无需登录都能查看。")}</span>}
                   <span className="flex items-center gap-1">
                     <Input readOnly value={url} aria-label={words.url} className="min-w-0 flex-1 font-mono text-caption" onFocus={(e) => e.currentTarget.select()} />
                     <Button variant="ghost" size="icon" aria-label={words.copy} title={t("复制")} onClick={() => void copy(url)}>
                       <Copy />
                     </Button>
                     <Button variant="ghost" size="sm" aria-label={words.revoke} onClick={() => void revoke(l)}>
-                      {t("撤销")}
+                      {t("link::撤销")}
                     </Button>
                   </span>
                 </li>
@@ -293,7 +330,16 @@ function LinksSection({ assetId, kind, publicLinksEnabled }: { assetId: string; 
           </Button>
         )}
       </div>
-      {note && <p className="m-0 text-caption text-ink-3">{note}</p>}
+      {note && (
+        <p className="m-0 flex flex-wrap items-center gap-2 text-caption text-ink-3">
+          {note}
+          {onOpenSettings && (
+            <Button variant="link" size="sm" onClick={onOpenSettings}>
+              {t("打开设置")}
+            </Button>
+          )}
+        </p>
+      )}
     </section>
   );
 }

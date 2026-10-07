@@ -18,7 +18,7 @@ export function SettingsHeader({ title, description, action }: { title: string; 
 /** 页面级的加载失败：原地显示 + 重试（spec §14.2）。 */
 export function LoadError({ what, message, onRetry }: { what: string; message: string; onRetry: () => void }) {
   return (
-    <div role="alert" className="mx-8 mb-4 flex items-center gap-3 rounded-md bg-err-surface px-3 py-2 text-ui text-err-fg">
+    <div role="alert" className="mx-4 md:mx-8 mb-4 flex items-center gap-3 rounded-md bg-err-surface px-3 py-2 text-ui text-err-fg">
       <span className="min-w-0 flex-1">
         {t("{what}加载失败：{message}", { what, message })}
       </span>

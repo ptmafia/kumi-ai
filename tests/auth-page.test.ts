@@ -11,7 +11,7 @@ const { BootScreen } = await import("../src/app/StatusScreens.tsx");
 test("登录页：居中单卡片，衬线品牌与标题，没有深色营销区（spec §13）", () => {
   const html = renderToStaticMarkup(h(AuthPage, { setup: false, onDone() {} }));
   assert.match(html, /<main class="[^"]*bg-canvas/);
-  assert.match(html, /font-serif[^"]*">Pi Studio</);
+  assert.match(html, /font-brand[^"]*">Pi Studio</);
   assert.match(html, /<h1[^>]*font-serif[^>]*>欢迎回来<\/h1>/);
   assert.match(html, /type="email"/);
   assert.match(html, /type="password"[^>]*minLength="1"/);

@@ -23,7 +23,7 @@ const pub = (r: InviteRow): PendingInvite => ({ id: r.id, email: r.email, role: 
 export async function createInvite(
   ctx: Context,
   input: { email: string; role: string },
-  o: { ttlMs?: number } = {},
+  o: { ttlMs?: number; reissuedFrom?: string } = {},
 ): Promise<{ token: string; invite: PendingInvite }> {
   requireOwner(ctx);
   const email = emailSchema.parse(input.email);
@@ -49,14 +49,28 @@ export async function createInvite(
     await repo(Invites).update({ workspaceId: ctx.workspaceId, email, acceptedAt: IsNull(), revokedAt: IsNull() }, { revokedAt: now() });
     await repo(Invites).insert(row);
   });
-  await audit(ctx, "member.invite", row.id, { email, role });
+  if (o.reissuedFrom) await audit(ctx, "member.invite.reissue", row.id, { email, role, previous: o.reissuedFrom });
+  else await audit(ctx, "member.invite", row.id, { email, role });
   return { token, invite: pub(row) };
+}
+
+/**
+ * 重新生成邀请链接（对方说链接丢了、过期了）：旧链接立即作废，按同一邮箱与角色发一条新的、重新计 7 天。
+ * 已接受、已撤销的邀请不能再生成（撤销了就重新邀请）。
+ */
+export async function reissueInvite(ctx: Context, inviteId: string, o: { ttlMs?: number } = {}): Promise<{ token: string; invite: PendingInvite }> {
+  requireOwner(ctx);
+  const old = await repo(Invites).findOneBy({ id: inviteId, workspaceId: ctx.workspaceId });
+  if (!old || old.acceptedAt || old.revokedAt) fail(404, "邀请不存在、已被接受或已撤销");
+  // createInvite 会在同一事务里作废这个邮箱的其他待接受邀请（包括这一条）
+  return createInvite(ctx, { email: old!.email, role: old!.role }, { ...o, reissuedFrom: old!.id });
 }
 
 export async function listInvites(ctx: Context): Promise<PendingInvite[]> {
   requireOwner(ctx);
   const rows = await repo(Invites).find({ where: { workspaceId: ctx.workspaceId, acceptedAt: IsNull(), revokedAt: IsNull() }, order: { createdAt: "DESC" } });
-  return rows.filter((r) => r.expiresAt > now()).map(pub);
+  // 过期的也列出来（界面标「已过期」并提供「重新生成链接」）；过期 30 天后由保留期清理删除
+  return rows.map(pub);
 }
 
 export async function revokeInvite(ctx: Context, inviteId: string): Promise<void> {

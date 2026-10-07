@@ -17,7 +17,6 @@ const dict: Record<string, string> = {
   "今天想让 Agent 帮你做什么？": "What can the agent help you with today?",
   "你是查看者，无法发起会话": "You're a viewer and can't start conversations",
   "可用 {skills} 个技能、{tools} 个工具": "Skills: {skills} · Tools: {tools}",
-  "{name}的开场问题": "{name}'s conversation starter",
   "演示模式 · 未连接真实模型。": "Demo mode · not connected to a real model.",
   "去添加模型": "Add a model",
 };

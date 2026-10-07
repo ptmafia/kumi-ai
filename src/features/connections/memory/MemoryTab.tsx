@@ -91,15 +91,15 @@ export function MemoryTab({ data, refresh }: { data: Bootstrap; refresh: () => P
 
   return (
     <>
-      <div className="flex items-center gap-2 px-8 pt-4 pb-3">
+      <div className="flex items-center gap-2 px-4 md:px-8 pt-4 pb-3">
         <SearchInput value={query} onChange={setQuery} placeholder={t("搜索记忆")} className="w-60" />
         <span className="ml-auto" />
         {add}
       </div>
-      {!canEdit && <PermissionNote className="mx-8 mb-3">{t("你是查看者：可以查看记忆；添加、修改、启停和删除需要所有者或编辑者权限。")}</PermissionNote>}
-      <p className="mx-8 mt-0 mb-3 text-caption text-ink-3">{t("工作空间记忆可被当前工作空间的 Agent 使用；专属记忆仅对指定 Agent 生效。")}</p>
+      {!canEdit && <PermissionNote className="mx-4 md:mx-8 mb-3">{t("你是查看者：可以查看记忆；添加、修改、启停和删除需要所有者或编辑者权限。")}</PermissionNote>}
+      <p className="mx-4 md:mx-8 mt-0 mb-3 text-caption text-ink-3">{t("工作空间记忆可被当前工作空间的 Agent 使用；专属记忆仅对指定 Agent 生效。")}</p>
       {memories.length > 0 && (
-        <div className="mx-8 mb-3">
+        <div className="mx-4 md:mx-8 mb-3">
           <FilterChips aria-label={t("按适用范围筛选")} value={scope} onChange={setScope} options={options} />
         </div>
       )}
@@ -124,7 +124,7 @@ export function MemoryTab({ data, refresh }: { data: Bootstrap; refresh: () => P
           }
         />
       ) : (
-        <div aria-label={t("记忆")} role="list" className="mx-8 mb-6 grid grid-cols-3 gap-3">
+        <div aria-label={t("记忆")} role="list" className="mx-4 md:mx-8 mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {list.map((m) => (
             <MemoryCard
               key={m.id}

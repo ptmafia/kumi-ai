@@ -13,7 +13,7 @@ export const NOTICE_TEXT = {
 /** 事件连接断了、正在自动重连（F1）：一行安静的状态，不是错误 */
 export function ReconnectingLine() {
   return (
-    <div role="status" className="flex items-center gap-2 text-caption text-ink-4">
+    <div role="status" className="flex items-center gap-2 text-caption text-ink-3">
       {NOTICE_TEXT.reconnecting}
       <Loader2 aria-hidden className="size-3 animate-spin" />
     </div>
@@ -25,7 +25,7 @@ export const NoticeLine = memo(function NoticeLine({ tone, text }: { tone: "info
     return (
       <div
         role="note"
-        className="flex items-center gap-3 text-caption text-ink-4 before:flex-1 before:border-t before:border-dashed before:border-border-strong after:flex-1 after:border-t after:border-dashed after:border-border-strong"
+        className="flex items-center gap-3 text-caption text-ink-3 before:flex-1 before:border-t before:border-dashed before:border-border-strong after:flex-1 after:border-t after:border-dashed after:border-border-strong"
       >
         {serverText(text)}
       </div>

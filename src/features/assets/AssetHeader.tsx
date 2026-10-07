@@ -1,10 +1,11 @@
-import { useRef } from "react";
+import { useRef, type ReactNode } from "react";
 import { ArrowLeft, Download, ExternalLink, MoreHorizontal, Pencil, Share2 } from "lucide-react";
 import { Pick } from "@/components/Field";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
+import { isImeComposing } from "@/lib/ime";
 import { t } from "@/lib/i18n";
 
 export type VersionOption = { value: string; label: string };
@@ -17,6 +18,7 @@ export type VersionOption = { value: string; label: string };
 export function AssetHeader({
   name,
   meta,
+  exposure,
   description,
   canEdit,
   blockedFor,
@@ -41,6 +43,8 @@ export function AssetHeader({
 }: {
   name: string;
   meta: string;
+  /** 公开范围（ExposureLabel）：接在 meta 后面 */
+  exposure?: ReactNode;
   description: string;
   canEdit: boolean;
   /** 用这段描述更新时，请求体会不会超过服务端上限；超过时返回可见的原因（裁定 M3-5） */
@@ -94,13 +98,14 @@ export function AssetHeader({
         <span className="min-w-0 truncate text-caption text-ink-3" title={meta}>
           {meta}
         </span>
+        {exposure && <span className="flex shrink-0 items-center gap-1 text-caption text-ink-3">· {exposure}</span>}
         <span className="ml-auto" />
         {session !== "none" && (
           <span className="flex items-center gap-1.5">
             <Button variant="link" size="sm" disabled={session === "deleted"} onClick={onOpenSession}>
               {t("来自会话 ↗")}
             </Button>
-            {session === "deleted" && <span className="text-caption text-ink-4">{t("会话已删除")}</span>}
+            {session === "deleted" && <span className="text-caption text-ink-3">{t("会话已删除")}</span>}
           </span>
         )}
         <div className="w-52">
@@ -126,7 +131,7 @@ export function AssetHeader({
                 <MoreHorizontal />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-44">
+            <DropdownMenuContent align="end" className="min-w-[200px]">
               {onTransfer && <DropdownMenuItem onSelect={onTransfer}>{t("转移所有权…")}</DropdownMenuItem>}
               {canEdit && (
                 <DropdownMenuItem variant="destructive" onSelect={onDelete}>
@@ -139,7 +144,7 @@ export function AssetHeader({
       </div>
       {editing === null ? (
         <div className="flex items-center gap-2 pl-9">
-          <p className="m-0 min-w-0 text-ui text-ink-2">{description || <span className="text-ink-4">{t("没有描述")}</span>}</p>
+          <p className="m-0 min-w-0 text-ui text-ink-2">{description || <span className="text-ink-3">{t("没有描述")}</span>}</p>
           {canEdit && (
             <Button variant="ghost" size="sm" disabled={!!editBlockedReason} onClick={() => onEdit(description)}>
               <Pencil />
@@ -165,6 +170,11 @@ export function AssetHeader({
             maxLength={500}
             onChange={(e) => onEdit(e.target.value)}
             onKeyDown={(e) => {
+              // 输入法变换中：Esc 是取消变换、Enter 是确定候选，都不能当成取消编辑 / 提交（日文评审 #2）
+              if (isImeComposing(e)) {
+                if (e.key === "Enter") e.preventDefault();
+                return;
+              }
               if (e.key === "Escape") {
                 e.preventDefault();
                 onCancelEdit();
@@ -172,7 +182,7 @@ export function AssetHeader({
             }}
             placeholder={t("一句话说明它是什么")}
           />
-          <span className="text-micro tabular-nums text-ink-4">{editing.length} / 500</span>
+          <span className="text-micro tabular-nums text-ink-3">{editing.length} / 500</span>
           <Button type="submit" size="sm" disabled={!canSubmit}>
             {savingDescription && <Spinner label={t("保存中")} className="size-3.5" />}
             {t("保存")}
@@ -184,7 +194,7 @@ export function AssetHeader({
           {saveBlockedReason ? (
             <span className="text-caption text-ink-3">{saveBlockedReason}</span>
           ) : (
-            editing === description && <span className="text-caption text-ink-4">{t("没有需要保存的更改")}</span>
+            editing === description && <span className="text-caption text-ink-3">{t("没有需要保存的更改")}</span>
           )}
         </form>
       )}

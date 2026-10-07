@@ -1,10 +1,12 @@
+import { useState } from "react";
 import type { CatalogProvider, OpenRouterModel } from "../../../../shared/types";
 import { Pick } from "@/components/Field";
 import { FormRow } from "@/components/FormRow";
 import { readOnlyGuard } from "@/components/readOnly";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { t } from "@/lib/i18n";
+import { locale, t } from "@/lib/i18n";
+import { LOCALE_TAG } from "../../../../shared/i18n/index.ts";
 import { PROTOCOL_OPTIONS, withBuiltinModel, withModel, withProtocol, type Protocol, type ProviderDraft, type ProviderErrors } from "./providerForm";
 
 /** 模型连接表单的字段（字段、帮助文字、联动与基线 §6 一致）。只负责显示和改 draft。 */
@@ -31,8 +33,10 @@ export function ProviderFields({
   const set = <K extends keyof ProviderDraft>(k: K, v: ProviderDraft[K]) => onChange({ ...d, [k]: v });
   const guard = readOnlyGuard(readOnly);
   const numberInput = (k: "contextWindow" | "inputCost" | "outputCost" | "maxRetries", a: object, step?: string) => (
-    <Input {...a} type="number" inputMode="decimal" step={step} className="tabular-nums" value={d[k]} readOnly={readOnly} onChange={(e) => set(k, e.target.value)} />
+    <NumberInput {...a} step={step} value={d[k]} readOnly={readOnly} onChange={(v) => set(k, v)} />
   );
+  // 「高级设置」里的字段出错时自动展开（保存时 ProviderDrawer 会聚焦第一个出错的字段）
+  const advancedError = !!(errors.contextWindow || errors.maxRetries);
   return (
     <div className="flex flex-col gap-4">
       <FormRow id="provider-name" label={t("连接名称")} error={errors.name}>
@@ -124,17 +128,20 @@ export function ProviderFields({
           )}
         </FormRow>
       )}
-      <FormRow id="provider-context" label={t("上下文窗口 Tokens")} help={t("用于限制传给模型的历史上下文，请按实际模型填写。4096–2000000。")} error={errors.contextWindow}>
-        {(a) => numberInput("contextWindow", a)}
-      </FormRow>
       <div className="grid grid-cols-2 gap-3">
-        <FormRow id="provider-input-cost" label={t("输入单价")} help={t("每百万 token 的价格，用于成本统计。不清楚可留 0。")} error={errors.inputCost}>
+        <FormRow id="provider-input-cost" label={t("输入单价（USD / 百万 tokens）")} help={t("用于成本统计。不清楚可留 0。")} error={errors.inputCost}>
           {(a) => numberInput("inputCost", a, "0.01")}
         </FormRow>
-        <FormRow id="provider-output-cost" label={t("输出单价")} help={t("每百万 token 的价格。")} error={errors.outputCost}>
+        <FormRow id="provider-output-cost" label={t("输出单价（USD / 百万 tokens）")} error={errors.outputCost}>
           {(a) => numberInput("outputCost", a, "0.01")}
         </FormRow>
       </div>
+      <details open={advancedError || undefined} className="group rounded-lg border border-border-soft bg-surface px-3 py-2 [&[open]]:pb-3">
+        <summary className="cursor-pointer rounded-sm py-1 text-ui font-medium text-ink outline-none select-none focus-visible:shadow-focus">{t("高级设置")}</summary>
+        <div className="mt-3 flex flex-col gap-4">
+      <FormRow id="provider-context" label={t("上下文窗口 Tokens")} help={t("用于限制传给模型的历史上下文，请按实际模型填写。4096–2000000。")} error={errors.contextWindow}>
+        {(a) => numberInput("contextWindow", a)}
+      </FormRow>
       <FormRow id="provider-cache" label={t("提示词缓存")} help={t("系统提示词、技能和记忆每轮重复发送，开启缓存能显著降低成本。服务不支持时会被忽略。")}>
         {(a) => (
           <Pick
@@ -154,6 +161,8 @@ export function ProviderFields({
       <FormRow id="provider-max-retries" label={t("失败重试次数")} help={t("遇到限流或服务端错误时自动重试，0 表示立即失败。0–5。")} error={errors.maxRetries}>
         {(a) => numberInput("maxRetries", a)}
       </FormRow>
+        </div>
+      </details>
       <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
         <legend className="mb-1.5 p-0 text-ui font-medium text-ink">{t("模型能力")}</legend>
         <label className="flex items-center gap-2 text-ui text-ink-2">
@@ -166,5 +175,29 @@ export function ProviderFields({
         </label>
       </fieldset>
     </div>
+  );
+}
+
+/** 数字按界面语言加千分位（128,000）；聚焦编辑时显示原样数字，避免光标跳动。值本身始终是不带分隔符的字符串 */
+export function formatNumberText(v: string): string {
+  if (!/^-?\d+(\.\d+)?$/.test(v.trim())) return v;
+  const [, frac = ""] = v.trim().split(".");
+  return new Intl.NumberFormat(LOCALE_TAG[locale()], { minimumFractionDigits: frac.length, maximumFractionDigits: Math.max(frac.length, 0) }).format(Number(v));
+}
+function NumberInput({ value, onChange, readOnly, step, ...a }: { value: string; onChange: (v: string) => void; readOnly: boolean; step?: string } & Record<string, unknown>) {
+  const [editing, setEditing] = useState(false);
+  return (
+    <Input
+      {...a}
+      type="text"
+      inputMode={step ? "decimal" : "numeric"}
+      className="tabular-nums"
+      value={editing ? value : formatNumberText(value)}
+      readOnly={readOnly}
+      onFocus={() => setEditing(true)}
+      onBlur={() => setEditing(false)}
+      // 粘贴进来的千分位、全角数字一并去掉 / 转成半角
+      onChange={(e) => onChange(e.target.value.replace(/[０-９．]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/[,，\s]/g, ""))}
+    />
   );
 }

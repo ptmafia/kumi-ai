@@ -3,7 +3,7 @@ import { Brain, Pencil, Trash2 } from "lucide-react";
 import { StatusPill } from "@/components/StatusPill";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { formatTime } from "@/lib/format";
+import { formatFullTime, formatListTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
 
@@ -75,7 +75,7 @@ export function MemoryCard({
       </div>
       {/* mt-auto：网格把同一行卡片拉成等高，底栏贴底才对齐（Task 14 遗留 1） */}
       <footer className="mt-auto flex items-center gap-1 border-t border-divider pt-2">
-        <span className="flex-1 text-caption text-ink-3">{formatTime(updatedAt)}</span>
+        <span className="flex-1 text-caption tabular-nums text-ink-3" title={formatFullTime(updatedAt)}>{formatListTime(updatedAt)}</span>
         {canEdit && (
           <>
             <Button size="icon-sm" variant="ghost" aria-label={t("编辑 {name}", { name })} onClick={onEdit}>

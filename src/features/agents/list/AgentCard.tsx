@@ -53,7 +53,10 @@ export function AgentCard({
       <div className="flex items-center gap-2.5">
         <AgentAvatar color={agent.data?.color} size="md" />
         <div className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
-          <h3 className="m-0 w-full truncate font-serif text-heading font-semibold text-ink">{agent.name}</h3>
+          {/* 名字允许两行（日文评审 #33）：日文名称较长，一行常被截断；悬停看全名 */}
+          <h3 className="m-0 line-clamp-2 w-full font-serif text-heading font-semibold break-words text-ink" title={agent.name}>
+            {agent.name}
+          </h3>
           <AgentStatusPill status={agent.data?.status} />
         </div>
         {canEdit && (

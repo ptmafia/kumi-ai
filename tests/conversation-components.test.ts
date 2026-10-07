@@ -57,7 +57,7 @@ test("AssistantText：http(s) 链接在新标签页打开，站内 #/ 链接保�
 
 test("StepGroup：已结束的步骤折叠成一行摘要", () => {
   const html = renderToStaticMarkup(h(StepGroup, { steps: [step({ kind: "skill", kindLabel: "技能", name: "landing", durationMs: 400 }), step()], live: false }));
-  assert.match(html, /完成 2 个步骤 · 技能 landing、工具 示例营销指标 · 1\.0s/);
+  assert.match(html, /完成 2 个步骤 · 技能 landing、工具 示例营销指标 · 1\.0 秒/);
   assert.doesNotMatch(html, /range: 7d/);
 });
 
@@ -349,7 +349,7 @@ test("RunTraceList：按父子关系缩进列出 span，显示名字、耗时与
   assert.equal((html.match(/pi\.harness\.hook/g) || []).length, 2);
   assert.match(html, /aria-level="1"/);
   assert.match(html, /aria-level="2"/);
-  assert.match(html, /2\.5s/);
+  assert.match(html, /2\.5 秒/);
   assert.match(html, /boom/);
   const empty = renderToStaticMarkup(h(RunTraceList, { spans: [] }));
   assert.match(empty, /没有追踪记录/);

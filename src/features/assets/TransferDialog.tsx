@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api, post } from "@/api";
+import { go } from "@/app/useRoute";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { AssetKind } from "../../../shared/types";
+import { NameChip } from "./assetUi";
 import { transferCandidates } from "./library";
 import { t } from "@/lib/i18n";
 
@@ -53,7 +55,7 @@ export function TransferDialog({
         ...(asset.kind === "folder" ? { includeContents } : {}),
       });
       const name = candidates.find((p) => p.id === to)?.name ?? "";
-      toast.success(t("已把「{asset}」转给 {name}", { asset: asset.name, name }));
+      toast.success(t("已转移所有权"), { description: <span className="line-clamp-2 break-all">{t("已把「{asset}」转给 {name}", { asset: asset.name, name })}</span> });
       await onDone();
       onClose();
     } catch (e) {
@@ -67,9 +69,10 @@ export function TransferDialog({
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>{t("转移「{name}」的所有权", { name: asset.name })}</DialogTitle>
+          <DialogTitle>{t("转移所有权")}</DialogTitle>
           <DialogDescription>{t("新所有者可以管理、分享和删除它。只能转给不是查看者的空间成员。")}</DialogDescription>
         </DialogHeader>
+        <NameChip name={asset.name} className="mb-0" />
         {error ? (
           <p role="alert" className="m-0 text-ui text-err-fg">
             {t("成员加载失败：{error}", { error })}
@@ -77,7 +80,20 @@ export function TransferDialog({
         ) : !people ? (
           <p className="m-0 text-ui text-ink-3">{t("正在加载…")}</p>
         ) : candidates.length === 0 ? (
-          <p className="m-0 text-ui text-ink-3">{t("空间里没有可以接收的成员：接收人必须是所有者或编辑者。")}</p>
+          <p className="m-0 flex flex-wrap items-center gap-2 text-ui text-ink-3">
+            {t("空间里没有可以接收的成员：接收人必须是所有者或编辑者。")}
+            {/* 死路给出口（日文评审 #18）：去成员页邀请 */}
+            <Button
+              variant="link"
+              size="sm"
+              onClick={() => {
+                onClose();
+                go({ name: "settings", tab: "members" });
+              }}
+            >
+              {t("邀请成员")}
+            </Button>
+          </p>
         ) : (
           <div className="flex flex-col gap-3">
             <label className="flex flex-col gap-1.5">

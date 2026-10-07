@@ -102,7 +102,7 @@ export function AppConsentView({
       )}
       <div className="flex items-center gap-2">
         <Button onClick={onConfirm} disabled={!ready || busy}>
-          {busy && <Spinner label={t("处理中")} className="size-3.5" />}
+          {busy && <Spinner label={t("处理中…")} className="size-3.5" />}
           {update ? t("确认并打开") : t("安装并打开")}
         </Button>
         <Button variant="ghost" onClick={onCancel}>

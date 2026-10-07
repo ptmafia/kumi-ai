@@ -5,7 +5,7 @@ import { t } from "@/lib/i18n";
 
 export function Spinner({
   className,
-  label = t("加载中"),
+  label = t("正在加载…"),
   ...props
 }: React.ComponentProps<"svg"> & { label?: string }) {
   return (

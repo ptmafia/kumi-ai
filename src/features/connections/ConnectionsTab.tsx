@@ -118,14 +118,14 @@ export function ConnectionsTab({ kind, data, refresh }: { kind: ConnKind; data: 
 
   return (
     <>
-      <div className="flex items-center gap-2 px-8 pt-4 pb-3">
+      <div className="flex items-center gap-2 px-4 md:px-8 pt-4 pb-3">
         <SearchInput value={query} onChange={setQuery} placeholder={kind === "mcp" ? t("搜索 MCP 服务") : t("搜索工具")} className="w-60" />
         <span className="ml-auto" />
         {add}
       </div>
-      {!owner && <PermissionNote className="mx-8 mb-3">{t("只有工作空间所有者可以修改连接。你可以查看配置、可用工具和历史版本。")}</PermissionNote>}
+      {!owner && <PermissionNote className="mx-4 md:mx-8 mb-3">{t("只有工作空间所有者可以修改连接。你可以查看配置、可用工具和历史版本。")}</PermissionNote>}
       {kind === "mcp" && (
-        <p className="mx-8 mt-0 mb-3 text-caption text-ink-3">{t("支持远程 Streamable HTTP 与 SSE。连接后先选择允许使用的工具，再将服务绑定到 Agent。本地 stdio 服务需要先提供 HTTP 桥接。")}</p>
+        <p className="mx-4 md:mx-8 mt-0 mb-3 text-caption text-ink-3">{t("支持远程 Streamable HTTP 与 SSE。连接后先选择允许使用的工具，再将服务绑定到 Agent。本地 stdio 服务需要先提供 HTTP 桥接。")}</p>
       )}
       {all.length === 0 ? (
         <EmptyState
@@ -150,7 +150,7 @@ export function ConnectionsTab({ kind, data, refresh }: { kind: ConnKind; data: 
           }
         />
       ) : (
-        <ul aria-label={kind === "mcp" ? t("MCP 服务") : t("工具")} className="mx-8 mt-0 mb-6 list-none overflow-hidden rounded-lg border border-border-soft bg-surface p-0">
+        <ul aria-label={kind === "mcp" ? t("MCP 服务") : t("工具")} className="mx-4 md:mx-8 mt-0 mb-6 list-none overflow-hidden rounded-lg border border-border-soft bg-surface p-0">
           {list.map((r) => {
             const primary = primaryConnectionAction(r, role);
             // 这一行有任何进行中的动作（包括从 ⋯ 点的）：主按钮禁用并转圈（F1.5、F7）

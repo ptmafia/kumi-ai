@@ -136,9 +136,12 @@ export function NotificationsPopover({
       <PopoverContent side={side} align={side === "right" ? "start" : "center"} className="flex max-h-[min(560px,calc(100dvh-32px))] w-[360px] flex-col p-0">
         <div className="flex items-center gap-2 border-b border-divider px-3 py-2">
           <h2 className="m-0 flex-1 text-ui font-semibold text-ink">{t("通知")}</h2>
-          <Button variant="ghost" size="sm" disabled={!hasUnread} onClick={markAll}>
-            {t("全部标为已读")}
-          </Button>
+          {/* 列表为空时不显示（日文评审第 35 条）；有通知但都已读时保持禁用，位置不跳 */}
+          {!(load.status === "ready" && load.items.length === 0) && (
+            <Button variant="ghost" size="sm" disabled={!hasUnread} onClick={markAll}>
+              {t("全部标为已读")}
+            </Button>
+          )}
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto">
           {(load.status === "loading" || load.status === "idle") && (

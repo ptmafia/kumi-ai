@@ -46,7 +46,7 @@ export function FormRow({
           ) : (
             <span className="flex-1" />
           )}
-          {counter && <span className="shrink-0 text-micro tabular-nums text-ink-4">{counter}</span>}
+          {counter && <span className="shrink-0 text-micro tabular-nums text-ink-3">{counter}</span>}
         </div>
       )}
     </div>

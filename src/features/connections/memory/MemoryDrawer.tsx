@@ -34,7 +34,7 @@ export function MemoryDrawerFooter({
 }) {
   return (
     <div className="flex w-full items-center justify-end gap-2">
-      {saveDisabledReason && <span className="text-caption text-ink-4">{saveDisabledReason}</span>}
+      {saveDisabledReason && <span className="text-caption text-ink-3">{saveDisabledReason}</span>}
       <Button variant="secondary" disabled={saving} onClick={onCancel}>
         {t("取消")}
       </Button>

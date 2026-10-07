@@ -77,7 +77,7 @@ export function SandboxPage({ data, refresh }: { data: Bootstrap; refresh: () =>
       />
       <form
         noValidate
-        className="mx-8 mb-8 flex max-w-xl flex-col gap-4"
+        className="mx-4 md:mx-8 mb-8 flex max-w-xl flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault();
           if (!canSubmit) return;
@@ -93,7 +93,7 @@ export function SandboxPage({ data, refresh }: { data: Bootstrap; refresh: () =>
             {saving && <Spinner label={t("保存中")} className="size-3.5" />}
             {t("保存执行设置")}
           </Button>
-          {!dirty && <span className="text-caption text-ink-4">{t("没有需要保存的更改")}</span>}
+          {!dirty && <span className="text-caption text-ink-3">{t("没有需要保存的更改")}</span>}
         </div>
       </form>
       {guard.dialog}

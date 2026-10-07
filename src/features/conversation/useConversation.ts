@@ -6,7 +6,7 @@
  * 不依赖 React 的部分在 flows.ts / runEvents.ts / model.ts，有单测；这里只做接线。
  */
 import { downloadFileAsset } from "../assets/FileAssetPreview";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, apiFetch, patch, post } from "@/api";
 import { onAppEvent } from "@/lib/appEvents";
@@ -65,6 +65,43 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   /** M4：页头就地改名成功那一刻 bootstrap 里的旧名；bootstrap 刷新回来（名字变了）后清掉 */
   const [staleBootName, setStaleBootName] = useState<string | null>(null);
   const label = useToolLabeler(data.resources);
+  /**
+   * 这个会话里已经存进资产库的消息：entryId → assetId（日文评审 #13）。打开会话时取一次（GET /assets/messages），
+   * 存成功后加进来；存过的按钮变成「已保存」，点了打开那份资产，不会再生成一份重复的。
+   */
+  const [savedMessages, setSavedMessages] = useState<ReadonlyMap<string, string>>(new Map());
+  const savingMessages = useRef(new Set<string>());
+  useEffect(() => {
+    setSavedMessages(new Map());
+    let alive = true;
+    api<{ entryId: string; assetId: string }[]>(`/assets/messages?sessionId=${encodeURIComponent(sessionId)}`).then(
+      (list) => alive && setSavedMessages(new Map(list.map((x) => [x.entryId, x.assetId]))),
+      () => {},
+    );
+    return () => {
+      alive = false;
+    };
+  }, [sessionId]);
+  const saveMessage = useCallback(
+    (entryId: string) => {
+      const existing = savedMessages.get(entryId);
+      if (existing) return go({ name: "asset", assetId: existing });
+      if (savingMessages.current.has(entryId)) return;
+      savingMessages.current.add(entryId);
+      void post<{ id: string; name: string }>("/assets/messages", { sessionId, entryId })
+        .then((a) => {
+          setSavedMessages((m) => new Map(m).set(entryId, a.id));
+          // 标题固定、名字放第二行（一行截断）：长名字不把提示撑高（日文评审 #12）
+          toast.success(t("已存到资产库"), {
+            description: createElement("span", { className: "line-clamp-1 break-all" }, a.name),
+            action: { label: t("查看"), onClick: () => go({ name: "asset", assetId: a.id }) },
+          });
+        })
+        .catch((e) => toast.error(t("保存失败：{message}", { message: (e as Error).message })))
+        .finally(() => savingMessages.current.delete(entryId));
+    },
+    [savedMessages, sessionId],
+  );
   const quietRefresh = useCallback(() => void refresh().catch(() => {}), [refresh]);
 
   const titleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -317,12 +354,8 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     imageSrc,
     onDownloadFile: downloadFile,
     onDownloadAsset: (assetId: string, name: string) => downloadFileAsset(assetId, name),
-    onSaveMessage: canEdit
-      ? (entryId: string) =>
-          void post<{ id: string; name: string }>("/assets/messages", { sessionId, entryId })
-            .then((a) => toast.success(t("已存到资产库：{name}", { name: a.name }), { action: { label: t("查看"), onClick: () => go({ name: "asset", assetId: a.id }) } }))
-            .catch((e) => toast.error(t("保存失败：{message}", { message: (e as Error).message })))
-      : undefined,
+    onSaveMessage: canEdit ? saveMessage : undefined,
+    savedMessages,
     // 分支操作（spec Phase 5）：重新生成 = 原文重发；编辑重发 = 把原文放进输入框、发送时走 resend；
     // 切换分支 = navigate 到目标叶子后重新拉取；标签用浏览器的 prompt 收一行文本。
     onRegenerate: (t) => {
@@ -358,7 +391,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     value: draft,
     onChange: setDraft,
     mode: composerMode({ draft, running: live.running, sending, archived: !!session?.archived, canEdit }),
-    placeholder: live.running ? t("Agent 运行中，可以补充要求…") : t("回复{name}…（输入 / 调用模板或技能）", { name: agent?.name ?? "Agent" }),
+    placeholder: live.running ? t("Agent 运行中，可以补充要求…") : t("输入消息（输入 / 调用模板或技能）"),
     readonlyText: t("你是查看者，无法发送消息"),
     commands,
     editing: editing ? { text: editing.text, onCancel: () => { setEditing(null); setDraft(""); } } : null,

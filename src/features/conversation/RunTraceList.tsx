@@ -49,11 +49,12 @@ export function RunTraceList({ spans }: { spans: TraceSpan[] }) {
   const rows = flattenSpans(spans);
   if (!rows.length) return <p className="m-0 text-caption text-ink-3">{t("没有追踪记录。")}</p>;
   return (
-    <ul role="tree" className="flex flex-col gap-1 font-mono text-caption">
+    <ul role="tree" className="flex flex-col gap-1 font-sans text-caption">
       {rows.map(({ span, level }) => (
         <li key={span.id} role="treeitem" aria-level={level} className="flex items-baseline gap-2" style={{ paddingLeft: `${(level - 1) * 16}px` }}>
-          <span className={cn("shrink-0", span.status === "error" ? "text-err-fg" : "text-ink")}>{span.name}</span>
-          <span className="shrink-0 text-ink-3">{formatDuration(Math.max(0, span.endedAt - span.startedAt))}</span>
+          {/* 等宽只给标识符（span 名）；时长、说明里可能有日文，用正文字体 + 等宽数字（日文评审 #11） */}
+          <span className={cn("shrink-0 font-mono", span.status === "error" ? "text-err-fg" : "text-ink")}>{span.name}</span>
+          <span className="shrink-0 tabular-nums text-ink-3">{formatDuration(Math.max(0, span.endedAt - span.startedAt))}</span>
           <span className="min-w-0 truncate text-ink-3">{summarize(span.attributes)}</span>
           {span.error && <span className="min-w-0 truncate text-err-fg">{span.error}</span>}
         </li>

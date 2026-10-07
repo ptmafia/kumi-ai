@@ -34,10 +34,10 @@ export function SessionList({
           {t("全部会话 ›")}
         </button>
       </div>
-      {groups.length === 0 && <p className="m-0 px-2.5 py-2 text-caption text-ink-4">{t("还没有会话")}</p>}
+      {groups.length === 0 && <p className="m-0 px-2.5 py-2 text-caption text-ink-3">{t("还没有会话")}</p>}
       {groups.map((g) => (
         <div key={g.label} className="flex flex-col gap-px">
-          <div className="px-2.5 pt-2 pb-1 text-micro text-ink-4">{g.label}</div>
+          <div className="px-2.5 pt-2 pb-1 text-micro text-ink-3">{g.label}</div>
           {g.items.map((s) => (
             <SessionRow
               key={s.id}

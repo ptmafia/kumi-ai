@@ -1,17 +1,20 @@
 import { memo } from "react";
 import { formatBytes } from "../../../shared/attachments";
-import { BookOpen, BookmarkPlus, FileText } from "lucide-react";
+import { BookOpen, BookmarkCheck, BookmarkPlus, FileText, RotateCcw } from "lucide-react";
 import ReactMarkdown, { defaultUrlTransform, type Components, type UrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { CopyButton } from "@/components/CopyButton";
 import { Spinner } from "@/components/ui/spinner";
-import { formatTime, formatTokens } from "@/lib/format";
+import { formatFullTime, formatTime, formatTokens } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
 
+const actionButton =
+  "inline-flex h-6 items-center gap-1 rounded-sm px-1.5 whitespace-nowrap text-ink-3 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus";
+
 const hoverMeta =
-  "flex items-center gap-1 text-caption text-ink-4 opacity-0 transition-opacity duration-120 group-hover:opacity-100 focus-within:opacity-100";
+  "flex items-center gap-1 text-caption text-ink-3 opacity-0 transition-opacity duration-120 group-hover:opacity-100 focus-within:opacity-100";
 
 export type UserMessageProps = {
   text: string;
@@ -73,7 +76,7 @@ export function UserMessage({ text, skill, createdAt, siblings, label, onSwitch,
             >
               <FileText className="size-3.5 shrink-0 text-ink-3" />
               <span className="truncate">{f.name}</span>
-              <span className="shrink-0 text-ink-4">{formatBytes(f.size)}</span>
+              <span className="shrink-0 text-ink-3">{formatBytes(f.size)}</span>
             </button>
           ))}
         </div>
@@ -107,7 +110,7 @@ export function UserMessage({ text, skill, createdAt, siblings, label, onSwitch,
             </button>
           </span>
         )}
-        <span>{formatTime(createdAt)}</span>
+        <span title={formatFullTime(createdAt)}>{formatTime(createdAt)}</span>
         <CopyButton text={text} />
         {onEdit && (
           <button type="button" className="rounded-xs px-1 hover:bg-surface-2 hover:text-ink-2" onClick={onEdit}>
@@ -201,6 +204,8 @@ export const AssistantText = memo(function AssistantText({
   createdAt,
   showTokens,
   onSave,
+  saved = false,
+  onRegenerate,
 }: {
   markdown: string;
   streaming: boolean;
@@ -209,6 +214,10 @@ export const AssistantText = memo(function AssistantText({
   showTokens: boolean;
   /** 把这条回复存到资产库（查看者、调试窄栏不给） */
   onSave?: () => void;
+  /** 这条回复已经存进资产库：按钮变「已保存」，点了打开那份资产（onSave 负责） */
+  saved?: boolean;
+  /** 最后一段回复：「重新生成」放在同一行 */
+  onRegenerate?: () => void;
 }) {
   return (
     <div className="group">
@@ -219,13 +228,27 @@ export const AssistantText = memo(function AssistantText({
         {streaming && <span aria-hidden className="ml-0.5 inline-block h-4 w-0.5 translate-y-0.5 animate-pulse bg-ink-3" />}
       </div>
       {!streaming && (
-        <div className={`mt-1 ${hoverMeta}`}>
-          <span>{formatTime(createdAt)}</span>
-          {showTokens && tokens ? <span className="font-mono">· {formatTokens(tokens)} tokens</span> : null}
+        // 操作行常驻（60% 不透明度，悬停或聚焦时完全显示）：存到资产库是常用操作，不该藏起来（日文评审 #13）
+        <div className="mt-1 flex items-center gap-1 text-caption text-ink-3 opacity-60 transition-opacity duration-120 group-hover:opacity-100 focus-within:opacity-100">
+          <span className="tabular-nums" title={formatFullTime(createdAt)}>{formatTime(createdAt)}</span>
+          {showTokens && tokens ? <span className="tabular-nums">· {formatTokens(tokens)} tokens</span> : null}
           <CopyButton text={markdown} />
-          {onSave && (
-            <button type="button" onClick={onSave} aria-label={t("存到资产库")} title={t("存到资产库")} className="inline-flex size-6 items-center justify-center rounded-sm text-ink-3 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus">
-              <BookmarkPlus className="size-3.5" />
+          {onSave &&
+            (saved ? (
+              <button type="button" onClick={onSave} title={t("打开资产库里的这份")} className={actionButton}>
+                <BookmarkCheck className="size-3.5 fill-current" />
+                {t("已保存")}
+              </button>
+            ) : (
+              <button type="button" onClick={onSave} className={actionButton}>
+                <BookmarkPlus className="size-3.5" />
+                {t("存到资产库")}
+              </button>
+            ))}
+          {onRegenerate && (
+            <button type="button" onClick={onRegenerate} className={actionButton}>
+              <RotateCcw className="size-3.5" />
+              {t("重新生成")}
             </button>
           )}
         </div>

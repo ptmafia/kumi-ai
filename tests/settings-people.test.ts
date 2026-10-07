@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { canRemoveMember, validateMember, EMPTY_MEMBER } from "../src/features/settings/members/members.ts";
-import { keyDescription, keyPills, keyStatus, toApiKeyPayload, validateApiKey, EMPTY_KEY } from "../src/features/settings/apiKeys/apiKeys.ts";
+import { keyDescription, keyPills, keyStatus, toApiKeyPayload, validateApiKey, EMPTY_KEY, KEY_EXPIRY_OPTIONS } from "../src/features/settings/apiKeys/apiKeys.ts";
 
 const NOW = new Date(2026, 8, 29, 12, 0).getTime();
 const key = (over: any = {}) => ({ id: "key_1", name: "CI", role: "editor", agentIds: [], createdAt: new Date(2026, 8, 28, 19, 26).getTime(), lastUsedAt: null, expiresAt: null, revokedAt: null, ...over });
@@ -59,4 +59,9 @@ test("validateApiKey / toApiKeyPayload：有效天数 0 表示长期有效，这
   assert.equal(validateApiKey({ ...EMPTY_KEY, name: "CI", days: "1.5" }).days, "请输入 0 到 3650 之间的整数，0 表示长期有效");
   assert.deepEqual(toApiKeyPayload({ name: " CI ", role: "viewer", agentIds: ["a1"], days: "0" }), { name: "CI", role: "viewer", agentIds: ["a1"] });
   assert.deepEqual(toApiKeyPayload({ name: "CI", role: "editor", agentIds: [], days: "30" }), { name: "CI", role: "editor", agentIds: [], expiresInDays: 30 });
+  // 有效期是选择项，默认 90 天（日文评审第 21 条）；每个选项都能通过校验
+  assert.equal(EMPTY_KEY.days, "90");
+  assert.deepEqual(KEY_EXPIRY_OPTIONS.map((o) => o.value), ["30", "90", "365", "0"]);
+  for (const o of KEY_EXPIRY_OPTIONS) assert.equal(validateApiKey({ ...EMPTY_KEY, name: "CI", days: o.value }).days, undefined);
+  assert.deepEqual(toApiKeyPayload({ ...EMPTY_KEY, name: "CI" }), { name: "CI", role: "editor", agentIds: [], expiresInDays: 90 });
 });

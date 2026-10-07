@@ -1,27 +1,46 @@
 import type { Resource } from "../../../../shared/types";
+import { AUDIT_ACTIONS, auditActionSource, type AuditFilter } from "../../../../shared/audit";
+import { ASSET_KIND_LABEL } from "@/app/assetRoute";
 import { ROLE_LABEL, type Role } from "@/app/permissions";
 import { t } from "@/lib/i18n";
 
-/** 操作审计（spec §12.4）。条目字段见 server/store.ts 的 auditEntries；seq 是自增序号，按它倒序，也是翻页游标。 */
-export type AuditEntry = { id: string; seq: number; workspaceId: string; userId: string; action: string; target: string; detail: Record<string, any>; createdAt: number };
-
-/** action 代码 → 中文（基线 §6 列出的全部 11 个，与 server/api.ts 里的 audit(...) 调用一一对应）。 */
-export const AUDIT_ACTION_LABEL: Record<string, string> = {
-  "resource.create": t("创建资源"),
-  "resource.update": t("更新资源"),
-  "resource.delete": t("删除资源"),
-  "resource.rollback": t("回滚资源"),
-  "member.add": t("audit::添加成员"),
-  "member.remove": t("移除成员"),
-  "settings.update": t("修改脚本执行设置"),
-  "apikey.create": t("创建 API Key"),
-  "apikey.revoke": t("吊销 API Key"),
-  "mcp.authorize.start": t("发起 MCP 授权"),
-  "mcp.authorize.complete": t("完成 MCP 授权"),
+/**
+ * 操作审计（spec §12.4）。条目字段见 server/store.ts 的 auditEntries；seq 是自增序号，按它倒序，也是翻页游标。
+ * actorName / targetName / targetKind 由服务端按批补上（server/audit-view.ts），旧服务端没有。
+ */
+export type AuditEntry = {
+  id: string;
+  seq: number;
+  workspaceId: string;
+  userId: string;
+  action: string;
+  target: string;
+  detail: Record<string, any>;
+  createdAt: number;
+  actorName?: string | null;
+  targetName?: string | null;
+  targetKind?: string | null;
+  targetAvailable?: boolean;
 };
-export const auditActionLabel = (code: string) => AUDIT_ACTION_LABEL[code] ?? code;
 
-const KIND_LABEL: Record<string, string> = { agent: t("Agent"), tool: t("kind::工具"), mcp: t("kind::MCP 服务"), skill: t("kind::技能"), memory: t("kind::记忆"), provider: t("kind::模型连接"), artifact: t("kind::资产") };
+/** action 代码 → 可读标签（shared/audit.ts 列出 server/ 里每一处 audit(...) 的代码，日文评审第 5 条）。 */
+export const AUDIT_ACTION_LABEL: Record<string, string> = Object.fromEntries(Object.entries(AUDIT_ACTIONS).map(([code, source]) => [code, t(source)]));
+/** 带细节时说得更具体（公开 / 空间内链接、开关开 / 关）；不认识的代码原样显示 */
+export const auditActionLabel = (code: string, detail?: Record<string, unknown>) => {
+  const source = auditActionSource(code, detail);
+  return source ? t(source) : code;
+};
+
+const KIND_LABEL: Record<string, string> = {
+  ...(ASSET_KIND_LABEL as Record<string, string>),
+  agent: t("Agent"),
+  tool: t("kind::工具"),
+  mcp: t("kind::MCP 服务"),
+  skill: t("kind::技能"),
+  memory: t("kind::记忆"),
+  provider: t("kind::模型连接"),
+  artifact: t("kind::资产"),
+};
 
 export type AuditLookups = { members: { id: string; name: string }[]; keys: { id: string; name: string }[]; resources: Resource[] };
 
@@ -30,24 +49,31 @@ export type AuditLookups = { members: { id: string; name: string }[]; keys: { id
  * 服务端拿不到 userId 时记成 "api-key:<keyId>"（server/store.ts 的 audit），映射成 "API Key · {名称}"；
  * 映射不到的原样显示 ID（spec §12.4），这时用等宽字体。
  */
-export function auditActor(userId: string, l: AuditLookups): { text: string; mono: boolean } {
-  const member = l.members.find((m) => m.id === userId);
-  if (member) return { text: member.name, mono: false };
+export function auditActor(userId: string, l: AuditLookups, serverName?: string | null): { text: string; mono: boolean } {
   if (userId.startsWith("api-key:")) {
     const id = userId.slice("api-key:".length);
-    const key = l.keys.find((k) => k.id === id);
-    return key ? { text: `API Key · ${key.name}`, mono: false } : { text: userId, mono: true };
+    const name = serverName ?? l.keys.find((k) => k.id === id)?.name;
+    return name ? { text: t("API Key · {name}", { name }), mono: false } : { text: userId, mono: true };
   }
-  return { text: userId, mono: true };
+  const name = l.members.find((m) => m.id === userId)?.name ?? serverName;
+  return name ? { text: name, mono: false } : { text: userId, mono: true };
 }
 
 /** 操作对象：尽量写成人能看懂的名字，查不到时退回 target 原文（等宽）。 */
 export function auditTarget(e: AuditEntry, l: AuditLookups): { text: string; mono: boolean } {
   const d = e.detail ?? {};
+  if (e.action === "settings.sharing") return { text: t("分享设置"), mono: false };
+  if (e.action === "settings.publish") return { text: t("应用发布设置"), mono: false };
+  if (e.action === "asset.trash.empty") return { text: t("回收站"), mono: false };
+  // 服务端补好的名字：资产带类型（「页面「周报」」），其余直接用名字
+  if (e.targetName && !e.action.startsWith("resource.") && !e.action.startsWith("member.") && !e.action.startsWith("mcp.authorize.")) {
+    const kind = KIND_LABEL[e.targetKind ?? ""];
+    return { text: kind ? t("{kind}「{name}」", { kind, name: e.targetName }) : e.targetName, mono: false };
+  }
   if (e.action.startsWith("resource.")) {
     const r = l.resources.find((x) => x.id === e.target);
-    const name = d.name ?? r?.name;
-    const kind = KIND_LABEL[d.kind ?? r?.kind ?? ""];
+    const name = d.name ?? r?.name ?? e.targetName;
+    const kind = KIND_LABEL[d.kind ?? r?.kind ?? e.targetKind ?? ""];
     if (!name) return { text: e.target, mono: true };
     const head = kind ? t("{kind}「{name}」", { kind, name }) : t("「{name}」", { name });
     return { text: e.action === "resource.rollback" && d.version ? `${head} → v${d.version}` : head, mono: false };
@@ -56,15 +82,16 @@ export function auditTarget(e: AuditEntry, l: AuditLookups): { text: string; mon
     const m = l.members.find((x) => x.id === e.target);
     const role = d.role ? (ROLE_LABEL[d.role as Role] ?? d.role) : "";
     const who = (name: string) => (role ? t("{name}（{role}）", { name, role }) : name);
-    return m ? { text: who(m.name), mono: false } : { text: who(e.target), mono: true };
+    const name = m?.name ?? e.targetName ?? (typeof d.email === "string" ? d.email : null);
+    return name ? { text: who(name), mono: false } : { text: who(e.target), mono: true };
   }
   if (e.action.startsWith("apikey.")) {
     const k = l.keys.find((x) => x.id === e.target);
     return k ? { text: k.name, mono: false } : d.name ? { text: d.name, mono: false } : { text: e.target, mono: true };
   }
   if (e.action.startsWith("mcp.authorize.")) {
-    const r = l.resources.find((x) => x.id === e.target);
-    return r ? { text: t("MCP 服务「{name}」", { name: r.name }), mono: false } : { text: e.target, mono: true };
+    const name = l.resources.find((x) => x.id === e.target)?.name ?? e.targetName;
+    return name ? { text: t("MCP 服务「{name}」", { name }), mono: false } : { text: e.target, mono: true };
   }
   if (e.action === "settings.update") return { text: t("脚本执行设置"), mono: false };
   return { text: e.target, mono: true };
@@ -75,7 +102,42 @@ export function auditTarget(e: AuditEntry, l: AuditLookups): { text: string; mon
  * （M3 时服务端游标比较的是 SQLite rowid、条目里没有，只能把 limit 递增到 500，即裁定 M3-4；合并 main 的 ORM 改造后条目带 seq，改成真正的游标。）
  */
 export const AUDIT_PAGE = 100;
-export const auditUrl = (before: number | null) => `/audit?limit=${AUDIT_PAGE}${before === null ? "" : `&before=${before}`}`;
+/** 筛选条件 → 查询串（空的不带）。列表与 CSV 导出共用 */
+export function auditQuery(filter: AuditFilter = {}): string {
+  const q = new URLSearchParams();
+  if (filter.from) q.set("from", String(filter.from));
+  if (filter.to) q.set("to", String(filter.to));
+  if (filter.actor) q.set("actor", filter.actor);
+  if (filter.action) q.set("action", filter.action);
+  return q.toString();
+}
+export const auditUrl = (before: number | null, filter: AuditFilter = {}) => {
+  const q = auditQuery(filter);
+  return `/audit?limit=${AUDIT_PAGE}${before === null ? "" : `&before=${before}`}${q ? `&${q}` : ""}`;
+};
+/** CSV 导出地址（经接口层下载：要带工作空间头）；tz 让服务端按导出者的时区写时间 */
+export const auditExportUrl = (filter: AuditFilter, tz: string) => {
+  const q = auditQuery(filter);
+  return `/audit/export.csv?${q ? `${q}&` : ""}tz=${encodeURIComponent(tz)}`;
+};
+
+/** 日期输入（YYYY-MM-DD，本地时区）→ 时间段：起始日 0 点到结束日次日 0 点；没填的一侧不限 */
+export function auditRange(fromDay: string, toDay: string): Pick<AuditFilter, "from" | "to"> {
+  const day = (s: string) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+    return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime() : undefined;
+  };
+  const from = day(fromDay);
+  const to = day(toDay);
+  return { ...(from ? { from } : {}), ...(to ? { to: to + 86_400_000 } : {}) };
+}
+
+/** 完整时间：2026/10/07 16:25:03（本地时区，24 小时制；审计要能精确到秒） */
+export function auditTime(ms: number): string {
+  const d = new Date(ms);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
 /** 下一页的游标：已加载的最早一条的 seq。没有条目、或有条目没带可用的 seq 时返回 null——不带游标再请求只会拿回第一页。 */
 export function nextCursor(entries: AuditEntry[]): number | null {
   if (!entries.length || !entries.every((e) => Number.isFinite(e.seq) && e.seq > 0)) return null;

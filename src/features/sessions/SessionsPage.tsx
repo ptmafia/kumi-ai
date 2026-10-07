@@ -11,7 +11,7 @@ import { SessionActionItems, useSessionActions } from "@/app/sessionActions";
 import { SessionBadges } from "@/app/SessionBadges";
 import { sessionBadges } from "@/app/sessions";
 import { go } from "@/app/useRoute";
-import { formatTime } from "@/lib/format";
+import { formatFullTime, formatListTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { filterSessions } from "./filter";
 
@@ -27,7 +27,7 @@ export function SessionsPage({ data, refresh }: { data: Bootstrap; refresh: () =
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       <PageHeader title={t("全部会话")} description={t("搜索会话，或查看已归档的会话。")} />
-      <div className="flex items-center gap-3 px-8 pb-3">
+      <div className="flex items-center gap-3 px-4 md:px-8 pb-3">
         <SearchInput value={q} onChange={setQ} placeholder={t("搜索会话")} className="w-72" />
         <Segmented
           aria-label={t("会话范围")}
@@ -39,7 +39,7 @@ export function SessionsPage({ data, refresh }: { data: Bootstrap; refresh: () =
           ]}
         />
       </div>
-      <div className="mx-8 mb-4 overflow-hidden rounded-lg border border-border-soft bg-surface">
+      <div className="mx-4 md:mx-8 mb-4 overflow-hidden rounded-lg border border-border-soft bg-surface">
         {list.length === 0 ? (
           <EmptyState
             compact
@@ -68,7 +68,7 @@ export function SessionsPage({ data, refresh }: { data: Bootstrap; refresh: () =
                       </span>
                       <span className="block truncate text-caption text-ink-3">{agentName(s.agentId)}</span>
                     </span>
-                    <span className="shrink-0 text-caption text-ink-3">{formatTime(s.updatedAt)}</span>
+                    <span className="shrink-0 text-caption tabular-nums text-ink-3" title={formatFullTime(s.updatedAt)}>{formatListTime(s.updatedAt)}</span>
                   </button>
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
@@ -86,7 +86,7 @@ export function SessionsPage({ data, refresh }: { data: Bootstrap; refresh: () =
           </ul>
         )}
       </div>
-      {data.sessions.length >= 300 && <p className="mx-8 mt-0 mb-8 text-caption text-ink-4">{t("显示最近 300 个会话。")}</p>}
+      {data.sessions.length >= 300 && <p className="mx-4 md:mx-8 mt-0 mb-8 text-caption text-ink-3">{t("显示最近 300 个会话。")}</p>}
       {dialogs}
     </div>
   );

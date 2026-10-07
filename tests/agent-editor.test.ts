@@ -134,11 +134,11 @@ test("EditorHeader：新建时显示「尚未保存」，没有历史版本和 �
   assert.doesNotMatch(html, /历史版本/);
   assert.doesNotMatch(html, /Agent 操作/);
   const clean = header({ saveDisabledReason: "没有需要保存的更改" });
-  assert.match(clean, /上次保存 [^<]*<\/span><span[^>]*class="[^"]*text-caption text-ink-4[^"]*"[^>]*>没有需要保存的更改<\/span>/);
+  assert.match(clean, /上次保存 [^<]*<\/span><span[^>]*class="[^"]*text-caption text-ink-3[^"]*"[^>]*>没有需要保存的更改<\/span>/);
   assert.match(clean, /<button[^>]*disabled=""[^>]*>保存<\/button>/);
   assert.match(clean, /<span[^>]*title="没有需要保存的更改"[^>]*><button[^>]*disabled=""/);
   const removed = header({ saveDisabledReason: "这个 Agent 已被删除，无法保存" });
-  assert.match(removed, /<span[^>]*text-ink-4[^>]*>这个 Agent 已被删除，无法保存<\/span>/);
+  assert.match(removed, /<span[^>]*text-ink-3[^>]*>这个 Agent 已被删除，无法保存<\/span>/);
   const enabled = header();
   assert.match(enabled, /上次保存 [^<]*<\/span><span class="ml-auto"><\/span>/);
   assert.doesNotMatch(enabled, /<span[^>]*title="[^"]*"[^>]*><button[^>]*>保存/);

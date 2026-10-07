@@ -101,7 +101,7 @@ export function AgentListPage({ data, refresh }: { data: Bootstrap; refresh: () 
           <EmptyState compact title={status === "ready" ? t("没有就绪状态的 Agent") : t("没有草稿状态的 Agent")} />
         )
       ) : (
-        <div className="grid grid-cols-3 gap-3.5 px-8 pb-8">
+        <div className="grid grid-cols-1 gap-3.5 px-4 pb-8 sm:grid-cols-2 md:px-8 xl:grid-cols-3">
           {list.map((a) => (
             <AgentCard
               key={a.id}

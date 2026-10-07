@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, patch, setWorkspace, workspaceId } from "@/api";
 import type { Bootstrap } from "../../shared/types";
 import { createBootstrapLoader, type AppState } from "./bootstrapLoader";
+import { REFRESH_EVENT } from "./AccountDialog";
 import { shouldPoll } from "./sessions";
 import { previewHostsFrom, setPreviewHosts } from "@/components/PreviewFrame";
 
@@ -41,6 +42,12 @@ export function useBootstrap(currentSessionId: string | null) {
   useEffect(() => {
     void init();
   }, [init]);
+  // 外壳之外的地方（账号设置改了名字）请求刷新一次全局数据
+  useEffect(() => {
+    const onRefresh = () => void loader.refresh();
+    window.addEventListener(REFRESH_EVENT, onRefresh);
+    return () => window.removeEventListener(REFRESH_EVENT, onRefresh);
+  }, [loader]);
 
   const polling = state.status === "ready" && shouldPoll(state.data.sessions, currentSessionId);
   useEffect(() => {

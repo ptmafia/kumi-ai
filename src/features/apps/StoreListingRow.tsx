@@ -25,7 +25,7 @@ export function StoreListingRow({
       <AppIcon name={listing.name} iconUrl={listing.iconData} className="size-8 rounded-md" />
       <div className="min-w-0 flex-1">
         <p className="m-0 truncate text-ui font-medium text-ink">
-          {listing.name} <span className="text-caption text-ink-4">v{listing.sourceVersion}</span>
+          {listing.name} <span className="text-caption text-ink-3">v{listing.sourceVersion}</span>
         </p>
         <p className="m-0 truncate text-caption text-ink-3">
           {t("作者 {name}", { name: listing.ownerName || t("未知") })} · {listing.manifest.permissions.length === 1 ? t("1 项权限") : t("{n} 项权限", { n: listing.manifest.permissions.length })} · {t("更新于 {time}", { time: formatTime(listing.updatedAt) })}

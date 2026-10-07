@@ -66,10 +66,10 @@ export function ResourceRow({
         <Pills pills={pills} />
         {hint && <div className="mt-1.5 text-caption text-ink-3">{hint}</div>}
       </div>
-      {usage !== undefined && <span className="w-32 shrink-0 text-right text-caption whitespace-nowrap text-ink-3">{usage}</span>}
+      {usage !== undefined && <span className="min-w-32 shrink-0 text-right text-caption whitespace-nowrap text-ink-3">{usage}</span>}
       {primary && (
         <Button size="sm" variant={primary.strong ? "primary" : "secondary"} disabled={primary.busy || primary.disabled} onClick={primary.onClick}>
-          {primary.busy && <Spinner label={t("处理中")} className="size-3.5" />}
+          {primary.busy && <Spinner label={t("处理中…")} className="size-3.5" />}
           {primary.label}
         </Button>
       )}

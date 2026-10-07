@@ -55,7 +55,7 @@ export function ExplorePage({ tab, refresh }: { tab: AppTab; refresh: () => Prom
         />
       </PageHeader>
       {!list ? (
-        <div className="mx-8 grid grid-cols-3 gap-3.5">
+        <div className="mx-4 md:mx-8 grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-3">
           {[0, 1, 2].map((i) => (
             <Skeleton key={i} className="h-36" />
           ))}
@@ -64,9 +64,9 @@ export function ExplorePage({ tab, refresh }: { tab: AppTab; refresh: () => Prom
         <EmptyState className="flex-none" icon={Compass} title={EMPTY[tab].title} description={EMPTY[tab].description} />
       ) : (
         (tab === "discover" ? discoverSections(list) : [{ title: "", apps: shown }]).map((section) => (
-          <section key={section.title || tab} className="mx-8 mb-6">
+          <section key={section.title || tab} className="mx-4 md:mx-8 mb-6">
             {section.title && <h2 className="mt-1 mb-2.5 text-ui font-semibold text-ink-2">{section.title}</h2>}
-            <ul aria-label={section.title || t("nav::应用")} className="m-0 grid list-none grid-cols-3 gap-3.5 p-0">
+            <ul aria-label={section.title || t("nav::应用")} className="m-0 grid list-none grid-cols-1 gap-3.5 p-0 sm:grid-cols-2 xl:grid-cols-3">
               {section.apps.map((a) => (
                 <li key={a.ref}>
                   <AppCard

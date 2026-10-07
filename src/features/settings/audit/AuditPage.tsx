@@ -1,35 +1,90 @@
-import { useCallback, useEffect, useState } from "react";
-import { ScrollText } from "lucide-react";
-import { api } from "@/api";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Download, ScrollText } from "lucide-react";
+import { toast } from "sonner";
+import { api, download } from "@/api";
 import type { Bootstrap } from "../../../../shared/types";
 import { EmptyState } from "@/components/EmptyState";
+import { Pick } from "@/components/Field";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { assetRoute } from "@/app/assetRoute";
+import { go } from "@/app/useRoute";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { formatTime } from "@/lib/format";
+import { formatFullTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { LoadError, SettingsHeader } from "../SettingsHeader";
-import { appendAuditPage, auditActionLabel, auditActor, auditTarget, auditUrl, firstAuditPage, nextCursor, withMoreCleared, withMoreError, type AuditEntry, type AuditLoad, type AuditLookups } from "./audit";
+import {
+  AUDIT_ACTION_LABEL,
+  appendAuditPage,
+  auditActionLabel,
+  auditActor,
+  auditExportUrl,
+  auditRange,
+  auditTarget,
+  auditTime,
+  auditUrl,
+  firstAuditPage,
+  nextCursor,
+  withMoreCleared,
+  withMoreError,
+  type AuditEntry,
+  type AuditLoad,
+  type AuditLookups,
+} from "./audit";
 
-/** 设置 · 操作审计（spec §12.4）：操作人映射成名字、action 翻译成中文、「加载更多」。只有所有者进得来。 */
+const ALL = "all";
+
+/**
+ * 设置 · 操作审计（spec §12.4，日文评审第 5 条）：操作人与对象显示名字（服务端按批补上，资产可点开），
+ * 操作显示可读标签（原始代码放在提示里），时间精确到秒；按期间、操作人、操作筛选；导出 CSV（同样的筛选）。只有所有者进得来。
+ */
 export function AuditPage({ data }: { data: Bootstrap }) {
   const [load, setLoad] = useState<AuditLoad>({ status: "loading" });
   const [more, setMore] = useState(false);
   const [lookups, setLookups] = useState<AuditLookups>({ members: [], keys: [], resources: data.resources });
+  const [fromDay, setFromDay] = useState("");
+  const [toDay, setToDay] = useState("");
+  const [actor, setActor] = useState(ALL);
+  const [action, setAction] = useState(ALL);
+  const filter = useMemo(
+    () => ({ ...auditRange(fromDay, toDay), ...(actor !== ALL ? { actor } : {}), ...(action !== ALL ? { action } : {}) }),
+    [fromDay, toDay, actor, action],
+  );
+  const filtered = !!(fromDay || toDay || actor !== ALL || action !== ALL);
+  const [exporting, setExporting] = useState(false);
+  const exportCsv = async () => {
+    setExporting(true);
+    try {
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+      await download(auditExportUrl(filter, tz), `audit-${auditTime(Date.now()).slice(0, 10).replaceAll("/", "")}.csv`);
+    } catch (e) {
+      toast.error(t("导出失败：{message}", { message: (e as Error).message }));
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const first = useCallback(() => {
     setLoad({ status: "loading" });
-    api<{ entries: AuditEntry[] }>(auditUrl(null))
-      .then((r) => setLoad(firstAuditPage(r.entries)))
-      .catch((e) => setLoad({ status: "error", message: (e as Error).message }));
-    // 名字映射用的两份列表：失败时不挡审计本身，退回显示 ID
+    let live = true;
+    api<{ entries: AuditEntry[] }>(auditUrl(null, filter))
+      .then((r) => live && setLoad(firstAuditPage(r.entries)))
+      .catch((e) => live && setLoad({ status: "error", message: (e as Error).message }));
+    return () => {
+      live = false;
+    };
+  }, [filter]);
+  useEffect(first, [first]);
+  // 名字映射与「操作人」筛选用的两份列表：失败时不挡审计本身，退回服务端给的名字或 ID
+  useEffect(() => {
     void Promise.all([api<{ id: string; name: string }[]>("/members").catch(() => []), api<{ id: string; name: string }[]>("/api-keys").catch(() => [])]).then(([members, keys]) =>
       setLookups((l) => ({ ...l, members, keys })),
     );
   }, []);
-  useEffect(first, [first]);
   useEffect(() => setLookups((l) => ({ ...l, resources: data.resources })), [data.resources]);
 
   /**
@@ -42,7 +97,7 @@ export function AuditPage({ data }: { data: Bootstrap }) {
     setMore(true);
     setLoad((l) => withMoreCleared(l));
     try {
-      const r = await api<{ entries: AuditEntry[] }>(auditUrl(before));
+      const r = await api<{ entries: AuditEntry[] }>(auditUrl(before, filter));
       setLoad((l) => appendAuditPage(l, r.entries));
     } catch (e) {
       setLoad((l) => withMoreError(l, (e as Error).message));
@@ -53,18 +108,77 @@ export function AuditPage({ data }: { data: Bootstrap }) {
 
   return (
     <>
-      <SettingsHeader title={t("操作审计")} description={t("记录资源增删改、成员变更、API Key 与执行服务配置的每一次操作。")} />
+      <SettingsHeader
+        title={t("操作审计")}
+        description={t("记录资产、成员、分享、API Key 与工作空间设置的每一次操作。")}
+        action={
+          <Button variant="secondary" disabled={exporting} onClick={() => void exportCsv()}>
+            {exporting ? <Spinner label={t("正在导出…")} className="size-3.5" /> : <Download />}
+            {t("导出 CSV")}
+          </Button>
+        }
+      />
+      <div role="group" aria-label={t("筛选")} className="mx-4 md:mx-8 mb-3 flex flex-wrap items-end gap-3">
+        <label className="flex flex-col gap-1 text-caption text-ink-3">
+          {t("开始日期")}
+          <Input type="date" className="w-40 tabular-nums" value={fromDay} max={toDay || undefined} onChange={(e) => setFromDay(e.target.value)} />
+        </label>
+        <label className="flex flex-col gap-1 text-caption text-ink-3">
+          {t("结束日期")}
+          <Input type="date" className="w-40 tabular-nums" value={toDay} min={fromDay || undefined} onChange={(e) => setToDay(e.target.value)} />
+        </label>
+        <div className="flex w-48 flex-col gap-1 text-caption text-ink-3">
+          {t("操作人")}
+          <Pick
+            label={t("操作人")}
+            value={actor}
+            onChange={setActor}
+            options={[
+              { value: ALL, label: t("全部成员") },
+              ...lookups.members.map((m) => ({ value: m.id, label: m.name })),
+              ...lookups.keys.map((k) => ({ value: `api-key:${k.id}`, label: t("API Key · {name}", { name: k.name }) })),
+            ]}
+          />
+        </div>
+        <div className="flex w-56 flex-col gap-1 text-caption text-ink-3">
+          {t("操作")}
+          <Pick
+            label={t("操作")}
+            value={action}
+            onChange={setAction}
+            options={[{ value: ALL, label: t("全部操作") }, ...Object.entries(AUDIT_ACTION_LABEL).map(([value, label]) => ({ value, label }))]}
+          />
+        </div>
+        {filtered && (
+          <Button
+            variant="ghost"
+            onClick={() => {
+              setFromDay("");
+              setToDay("");
+              setActor(ALL);
+              setAction(ALL);
+            }}
+          >
+            {t("清除筛选")}
+          </Button>
+        )}
+      </div>
       {load.status === "loading" && (
-        <div className="mx-8 flex flex-col gap-2" aria-label={t("正在加载审计日志")}>
+        <div className="mx-4 md:mx-8 flex flex-col gap-2" aria-label={t("正在加载审计日志")}>
           <Skeleton className="h-9" />
           <Skeleton className="h-9" />
           <Skeleton className="h-9" />
         </div>
       )}
       {load.status === "error" && <LoadError what={t("审计日志")} message={load.message} onRetry={first} />}
-      {load.status === "ready" && load.entries.length === 0 && <EmptyState className="flex-none" icon={ScrollText} title={t("暂无审计记录")} description={t("有人改动资源、成员、API Key 或执行设置后，这里会出现记录。")} />}
+      {load.status === "ready" && load.entries.length === 0 &&
+        (filtered ? (
+          <EmptyState className="flex-none" icon={ScrollText} title={t("没有符合条件的记录")} description={t("换一个期间或清除筛选后再看看。")} />
+        ) : (
+          <EmptyState className="flex-none" icon={ScrollText} title={t("暂无审计记录")} description={t("成员改动资产、成员、分享、API Key 或工作空间设置后，这里会出现记录。")} />
+        ))}
       {load.status === "ready" && load.entries.length > 0 && (
-        <div className="mx-8 mb-6 overflow-hidden rounded-lg border border-border-soft bg-surface">
+        <div className="mx-4 md:mx-8 mb-6 overflow-hidden rounded-lg border border-border-soft bg-surface">
           <Table aria-label={t("审计日志")}>
             <TableHeader>
               <TableRow>
@@ -76,14 +190,36 @@ export function AuditPage({ data }: { data: Bootstrap }) {
             </TableHeader>
             <TableBody>
               {load.entries.map((e) => {
-                const actor = auditActor(e.userId, lookups);
+                const who = auditActor(e.userId, lookups, e.actorName);
                 const target = auditTarget(e, lookups);
+                const open = e.targetAvailable && e.targetKind ? assetRoute(e.targetKind, e.target) : null;
                 return (
                   <TableRow key={e.id}>
-                    <TableCell className="whitespace-nowrap text-ink-3 tabular-nums">{formatTime(e.createdAt)}</TableCell>
-                    <TableCell className={cn(actor.mono && "font-mono text-caption")}>{actor.text}</TableCell>
-                    <TableCell>{auditActionLabel(e.action)}</TableCell>
-                    <TableCell className={cn("break-all", target.mono && "font-mono text-caption")}>{target.text}</TableCell>
+                    <TableCell className="whitespace-nowrap text-ink-3 tabular-nums" title={formatFullTime(e.createdAt)}>
+                      {auditTime(e.createdAt)}
+                    </TableCell>
+                    <TableCell className={cn(who.mono && "font-mono text-caption")}>{who.text}</TableCell>
+                    <TableCell>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <span tabIndex={0} className="rounded-sm outline-none focus-visible:shadow-focus">
+                            {auditActionLabel(e.action, e.detail)}
+                          </span>
+                        </TooltipTrigger>
+                        <TooltipContent>
+                          <span className="font-mono">{e.action}</span>
+                        </TooltipContent>
+                      </Tooltip>
+                    </TableCell>
+                    <TableCell className={cn("break-all", target.mono && "font-mono text-caption")}>
+                      {open ? (
+                        <button type="button" className="rounded-sm text-left text-accent-ink underline-offset-2 outline-none hover:underline focus-visible:shadow-focus" onClick={() => go(open)}>
+                          {target.text}
+                        </button>
+                      ) : (
+                        target.text
+                      )}
+                    </TableCell>
                   </TableRow>
                 );
               })}
@@ -96,13 +232,13 @@ export function AuditPage({ data }: { data: Bootstrap }) {
               <>
                 <span className="text-caption text-err-fg">{t("加载更多失败：{message}", { message: load.moreError })}</span>
                 <Button size="sm" variant="secondary" disabled={more} onClick={() => void loadMore(load.entries)}>
-                  {more && <Spinner label={t("加载中")} className="size-3.5" />}
+                  {more && <Spinner label={t("正在加载…")} className="size-3.5" />}
                   {t("重试")}
                 </Button>
               </>
             ) : load.hasMore ? (
               <Button size="sm" variant="secondary" disabled={more} onClick={() => void loadMore(load.entries)}>
-                {more && <Spinner label={t("加载中")} className="size-3.5" />}
+                {more && <Spinner label={t("正在加载…")} className="size-3.5" />}
                 {t("加载更多")}
               </Button>
             ) : (

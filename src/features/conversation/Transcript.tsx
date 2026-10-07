@@ -75,6 +75,8 @@ export type TranscriptData = {
   onDownloadAsset?: (assetId: string, name: string) => void;
   /** 把一条 Agent 回复存成资产（entryId = 会话条目 id）；undefined 时不显示 */
   onSaveMessage?: (entryId: string) => void;
+  /** 已经存进资产库的消息：entryId → assetId（存过的显示「已保存」，点了打开它） */
+  savedMessages?: ReadonlyMap<string, string>;
 };
 
 export type TranscriptProps = TranscriptData & {
@@ -146,6 +148,7 @@ type TurnViewProps = {
   canRetry: boolean;
   canDownloadFile: boolean;
   canContinue: boolean;
+  savedMessages?: ReadonlyMap<string, string>;
   cb: TurnCallbacks;
 };
 
@@ -155,6 +158,9 @@ type TurnViewProps = {
  */
 const TurnView = memo(function TurnView(v: TurnViewProps) {
   const { turn: t, agent, canEdit, artifacts, cb, branchOps } = v;
+  // 「重新生成」放在最后一段回复的操作行里（日文评审 #13）；这一轮没有文字回复（只有步骤）时单独一行
+  const canRegen = v.isLast && !!t.user && branchOps && v.canRegenerate && t.items.some((i) => i.type === "text" || i.type === "steps");
+  const lastTextId = [...t.items].reverse().find((i) => i.type === "text" && !i.streaming)?.id;
   const isSaved = (content: string) => !!artifacts.loading || artifacts.sessionArtifacts.some((r) => contentOf(r) === content);
   const card = (title: string, content: string, key: string) => (
     <ArtifactCard
@@ -232,6 +238,8 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
               showTokens={canEdit}
               // 一条消息被工具调用分成几段时，文本项 id 是「条目 id-t序号」；存的是整条消息
               onSave={cb.saveMessage && !i.streaming ? () => cb.saveMessage!(i.id.replace(/-t\d+$/, "")) : undefined}
+              saved={!!v.savedMessages?.has(i.id.replace(/-t\d+$/, ""))}
+              onRegenerate={canRegen && i.id === lastTextId ? () => cb.regenerate(t) : undefined}
             />
             {art && card(art.title, art.content, `${i.id}-art`)}
           </Fragment>
@@ -296,7 +304,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
           {renderItem(i)}
         </MessageBoundary>
       ))}
-      {v.isLast && t.user && branchOps && v.canRegenerate && t.items.some((i) => i.type === "text" || i.type === "steps") && (
+      {canRegen && !lastTextId && (
         <div className="flex justify-start">
           <button type="button" className="rounded-xs px-1 text-caption text-ink-3 hover:bg-surface-2 hover:text-ink-2" onClick={() => cb.regenerate(t)}>
             {tr("重新生成")}
@@ -355,6 +363,7 @@ export function Transcript(p: TranscriptProps) {
           canRetry={!!p.onRetry}
           canDownloadFile={!!p.onDownloadFile}
           canContinue={!!p.onContinue}
+          savedMessages={p.savedMessages}
           cb={cb}
         />
       ))}

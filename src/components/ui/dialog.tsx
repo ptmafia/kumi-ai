@@ -3,6 +3,7 @@ import { Dialog as DialogPrimitive } from "radix-ui";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
+import { guardImeEscape } from "@/lib/ime";
 
 export function Dialog(props: React.ComponentProps<typeof DialogPrimitive.Root>) {
   return <DialogPrimitive.Root data-slot="dialog" {...props} />;
@@ -30,6 +31,7 @@ export function DialogContent({
   children,
   closeLabel = t("关闭"),
   showCloseButton = true,
+  onEscapeKeyDown,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & { closeLabel?: string; showCloseButton?: boolean }) {
   return (
@@ -42,6 +44,7 @@ export function DialogContent({
           className,
         )}
         {...props}
+        onEscapeKeyDown={guardImeEscape(onEscapeKeyDown)}
       >
         {children}
         {showCloseButton && (

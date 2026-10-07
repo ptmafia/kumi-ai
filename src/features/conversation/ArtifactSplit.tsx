@@ -4,6 +4,7 @@ import { AssetFrame, downloadAsset, openAssetWindow } from "@/components/AssetFr
 import { Button } from "@/components/ui/button";
 import { PreviewFrame } from "@/components/PreviewFrame";
 import { Segmented } from "@/components/ui/segmented";
+import { isImeComposing } from "@/lib/ime";
 import { t } from "@/lib/i18n";
 
 /** 右侧分栏打开的东西：HTML 资产（content）或沙箱里运行的应用预览（url，content 为空） */
@@ -16,7 +17,7 @@ export function ArtifactSplit({ artifact, onClose, onSave }: { artifact: OpenArt
     const onKey = (e: KeyboardEvent) => {
       // Radix 弹层（保存弹窗、Pick 下拉、菜单）只 preventDefault()，不 stopPropagation()：
       // 冒泡到这里时事件已经被它们标记为"已处理"。不检查这个会导致一次 Esc 同时关掉弹层和分栏。
-      if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing) onClose();
+      if (e.key === "Escape" && !e.defaultPrevented && !isImeComposing(e)) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

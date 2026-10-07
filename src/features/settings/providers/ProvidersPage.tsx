@@ -91,7 +91,7 @@ export function ProvidersPage({ data, refresh }: { data: Bootstrap; refresh: () 
     <>
       <SettingsHeader title={t("nav::模型连接")} description={t("保存后，在 Agent 的「模型与运行」里选择它。支持 OpenAI、Anthropic 和 OpenAI 兼容接口。")} action={add} />
       {testing && (
-        <p role="status" className="mx-8 mt-0 mb-3 text-caption text-ink-3">
+        <p role="status" className="mx-4 md:mx-8 mt-0 mb-3 text-caption text-ink-3">
           {t("正在测试「{name}」，一次只能测试一个连接。", { name: testing.name })}
         </p>
       )}
@@ -104,7 +104,7 @@ export function ProvidersPage({ data, refresh }: { data: Bootstrap; refresh: () 
           action={add ?? undefined}
         />
       ) : (
-        <ul aria-label={t("nav::模型连接")} className="mx-8 mt-0 mb-6 list-none overflow-hidden rounded-lg border border-border-soft bg-surface p-0">
+        <ul aria-label={t("nav::模型连接")} className="mx-4 md:mx-8 mt-0 mb-6 list-none overflow-hidden rounded-lg border border-border-soft bg-surface p-0">
           {providers.map((p) => (
             <ResourceRow
               key={p.id}

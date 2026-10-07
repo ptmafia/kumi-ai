@@ -1,4 +1,5 @@
 import { interpolate, msg, translate, type Locale, type Params } from "../shared/i18n/index.ts";
+import type { AuditFilter } from "../shared/audit.ts";
 import {
   mkdirSync,
   existsSync,
@@ -602,7 +603,7 @@ export async function audit(
     } as any);
   } catch {}
 }
-export async function auditEntries(ctx: Context, limit = 100, before = 0) {
+export async function auditEntries(ctx: Context, limit = 100, before = 0, filter: AuditFilter = {}) {
   requireOwner(ctx);
   // 游标从 sqlite 专有的 rowid 换成 seq（spec §5.2）
   const qb = repo(Audit).createQueryBuilder("a")
@@ -610,6 +611,11 @@ export async function auditEntries(ctx: Context, limit = 100, before = 0) {
     .orderBy("a.seq", "DESC")
     .limit(limit);
   if (before) qb.andWhere("a.seq < :before", { before });
+  // 筛选：时间段 [from, to)、操作人、操作（审计页与 CSV 导出共用）
+  if (filter.from) qb.andWhere("a.createdAt >= :from", { from: filter.from });
+  if (filter.to) qb.andWhere("a.createdAt < :to", { to: filter.to });
+  if (filter.actor) qb.andWhere("a.userId = :actor", { actor: filter.actor });
+  if (filter.action) qb.andWhere("a.action = :action", { action: filter.action });
   const rows = await qb.getMany();
   return {
     entries: rows.map((r) => ({

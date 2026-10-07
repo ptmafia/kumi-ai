@@ -23,6 +23,8 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "integration.call": msg("试调用系统集成"),
   "integration.credentials.set": msg("设置系统集成凭据"),
   "integration.credentials.clear": msg("清除系统集成凭据"),
+  "integration.authorize.start": msg("发起系统集成授权"),
+  "integration.authorize.complete": msg("完成系统集成授权"),
   "asset.folder.create": msg("新建目录"),
   "asset.message.save": msg("把消息存到资产库"),
   "asset.share": msg("修改资产的分享设置"),

@@ -379,5 +379,7 @@ const dict: Record<string, string> = {
   "试调用系统集成": "Test-called an integration",
   "设置系统集成凭据": "Set integration credentials",
   "清除系统集成凭据": "Cleared integration credentials",
+  "发起系统集成授权": "Started integration authorization",
+  "完成系统集成授权": "Completed integration authorization",
 };
 export default dict;

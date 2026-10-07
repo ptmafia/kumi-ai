@@ -35,7 +35,21 @@ export type PendingAuth = {
   workspaceId: string;
   resourceId: string;
   userId: string;
+  /** 发起时要带到回调的私有数据（系统集成：{ kind: "integration", scope, verifier, … }）；加密存在 oauth_states.data。MCP 不用 */
+  data?: Record<string, unknown>;
 };
+/** 授权流程的种类：MCP（data 为空）或系统集成（data.kind === "integration"）。回调只兑现自己那一种的 state */
+export type PendingKind = "mcp" | "integration";
+const kindOf = (data: Record<string, unknown> | undefined): PendingKind => (data?.kind === "integration" ? "integration" : "mcp");
+function parseData(raw: string | null | undefined): Record<string, unknown> | undefined {
+  if (!raw) return undefined;
+  try {
+    const v = JSON.parse(decrypt(raw));
+    return v && typeof v === "object" && !Array.isArray(v) ? v : undefined;
+  } catch {
+    return undefined;
+  }
+}
 const STATE_TTL = 10 * 60 * 1000;
 
 async function sweep() {
@@ -49,22 +63,27 @@ export async function rememberPendingAuth(
   await sweep();
   await repo(OAuthStates).upsert(
     { state, workspaceId: entry.workspaceId, resourceId: entry.resourceId,
-      userId: entry.userId, expiresAt: now() + ttl },
+      userId: entry.userId, expiresAt: now() + ttl,
+      data: entry.data ? encrypt(JSON.stringify(entry.data)) : null },
     ["state"],
   );
 }
-export async function takePendingAuth(state: string): Promise<PendingAuth | null> {
+/** kind：调用方是哪种流程的回调——别的流程发起的 state 不兑现也不删除（MCP 的回调不能把系统集成的授权吃掉，反之亦然） */
+export async function takePendingAuth(state: string, kind: PendingKind = "mcp"): Promise<PendingAuth | null> {
   // 读取与删除放在同一事务里，并以 DELETE 的受影响行数为准：state 只能兑现一次
   return tx(async () => {
     await sweep();
     const row = await repo(OAuthStates).findOneBy({ state });
     if (!row) return null;
+    const data = parseData(row.data);
+    if (kindOf(data) !== kind) return null;
     const del = await repo(OAuthStates).delete({ state });
     if (del.affected !== 1) return null;
     return {
       workspaceId: row.workspaceId,
       resourceId: row.resourceId,
       userId: row.userId,
+      ...(data ? { data } : {}),
     };
   });
 }
@@ -215,10 +234,11 @@ export function studioBaseUrl(req?: { headers: { host?: string } }): string {
 }
 
 /** 绑定发起授权的浏览器（安全审查 C3）：发起时下发、回调时核对的 Cookie。SameSite=Lax——从授权服务器跳回是跨站顶层跳转，Strict 的会话 Cookie 不会带上。
- * 每次授权一个 Cookie（名字里带 state）：同时给两个 MCP 连接授权不会互相覆盖（终审 M21）。 */
+ * 每次授权一个 Cookie（名字里带 state）：同时给两个 MCP 连接授权不会互相覆盖（终审 M21）。
+ * path：Cookie 只发给对应的回调（MCP：/api/mcp/oauth；系统集成：/api/integrations/oauth）。 */
 const stateCookieName = (state: string) => `pi_oauth_${state.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64)}`;
-export function oauthStateCookie(state: string): string {
-  return `${stateCookieName(state)}=1; Path=/api/mcp/oauth; HttpOnly; SameSite=Lax; Max-Age=900${process.env.COOKIE_SECURE === "true" ? "; Secure" : ""}`;
+export function oauthStateCookie(state: string, path = "/api/mcp/oauth"): string {
+  return `${stateCookieName(state)}=1; Path=${path}; HttpOnly; SameSite=Lax; Max-Age=900${process.env.COOKIE_SECURE === "true" ? "; Secure" : ""}`;
 }
 export function hasOauthStateCookie(cookieHeader: string | undefined, state: string): boolean {
   if (!state) return false;

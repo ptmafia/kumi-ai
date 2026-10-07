@@ -399,5 +399,12 @@ const dict: Record<string, string> = {
   "无法连接「{name}」，请检查基础地址或稍后重试": "Couldn't connect to “{name}”. Check the base URL or try again later.",
   "这个动作需要确认：请带上 confirm: true 再试": "This action needs confirmation: retry with confirm: true",
   "这个集成用全空间共用的凭据，不能设置个人凭据": "This integration uses shared workspace credentials, so personal credentials can't be set",
+  "授权被拒绝或已取消，可以回到 Pi Studio 重新发起。": "Authorization was denied or cancelled. You can go back to Pi Studio and start again.",
+  "这个集成不使用 OAuth2 授权": "This integration doesn't use OAuth2 authorization",
+  "这个集成每个人连自己的账号，请用「连接我的账号」授权": "Everyone connects their own account to this integration. Use “Connect my account” to authorize.",
+  "这个集成用全空间共用的凭据，只能由所有者为全空间授权": "This integration uses shared workspace credentials. Only an owner can authorize it for the workspace.",
+  "授权期间集成的授权地址或令牌地址被修改了，请重新发起授权": "The integration's authorization or token URL changed during authorization. Please start the authorization again.",
+  "连不上「{name}」的令牌地址，请稍后重新授权": "Couldn't reach the token URL of “{name}”. Please authorize again later.",
+  "「{name}」的令牌地址拒绝了授权（HTTP {status}），请检查 Client ID、Client Secret 与回调地址后重新授权": "The token URL of “{name}” rejected the authorization (HTTP {status}). Check the Client ID, Client Secret and callback URL, then authorize again.",
 };
 export default dict;

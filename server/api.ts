@@ -166,10 +166,11 @@ function ensureOrigin(req: IncomingMessage) {
   }
   if (req.headers["sec-fetch-site"] === "cross-site") fail(403, "拒绝跨站请求");
 }
-/** MCP OAuth 回调落地页（浏览器直接打开的 HTML，按请求语言） */
+/** OAuth 回调落地页（MCP 与系统集成；浏览器直接打开的 HTML，按请求语言）。文案里可能带集成名之类的用户输入：一律转义 */
 function oauthPage(res: ServerResponse, status: number, title: string, body: string) {
+  const esc = (v: string) => v.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
   res.writeHead(status, { "Content-Type": "text/html; charset=utf-8" });
-  res.end(`<!doctype html><meta charset=utf-8><title>${title}</title><body style="font-family:system-ui;padding:3rem;text-align:center"><h1>${title}</h1><p>${body}</p></body>`);
+  res.end(`<!doctype html><meta charset=utf-8><title>${esc(title)}</title><body style="font-family:system-ui;padding:3rem;text-align:center"><h1>${esc(title)}</h1><p>${esc(body)}</p></body>`);
 }
 const INLINE_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 /** 首次初始化是否需要口令：生产环境一律需要（新部署谁先访问谁成为所有者，安全审查 C6）；设了 SETUP_TOKEN 也需要 */
@@ -472,6 +473,26 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       await audit(authCtx, "mcp.authorize.complete", entry.resourceId);
       const lang = requestLocale(req);
       return oauthPage(res, 200, translate(lang, "授权完成"), translate(lang, "可以关闭此窗口，回到 Pi Studio 继续操作。"));
+    }
+    // 系统集成的 OAuth 回调（server/integrations/oauth.ts）：公开路由，同样核对发起时下发的 state Cookie；结果一律是落地页
+    if (parts[0] === "integrations" && parts[1] === "oauth" && parts[2] === "callback" && parts.length === 3 && method === "GET") {
+      const lang = requestLocale(req);
+      const state = url.searchParams.get("state") || "";
+      if (!hasOauthStateCookie(req.headers.cookie, state))
+        return oauthPage(res, 403, translate(lang, "授权未完成"), translate(lang, "请在发起授权的同一个浏览器里完成授权，或回到 Pi Studio 重新发起。"));
+      const entry = await takePendingAuth(state, "integration");
+      if (!entry) return oauthPage(res, 400, translate(lang, "授权未完成"), translate(lang, "授权状态无效或已过期，请重新发起授权"));
+      // 用户在平台上拒绝了授权（error=access_denied 之类）：state 已经用掉，提示重新发起；平台给的说明不回显
+      if (url.searchParams.get("error")) return oauthPage(res, 400, translate(lang, "授权未完成"), translate(lang, "授权被拒绝或已取消，可以回到 Pi Studio 重新发起。"));
+      try {
+        const { completeIntegrationAuth } = await import("./integrations/oauth");
+        const done = await completeIntegrationAuth(entry, url.searchParams.get("code") || "");
+        await audit(done.ctx, "integration.authorize.complete", done.integration.id, { scope: done.scope });
+        return oauthPage(res, 200, translate(lang, "授权完成"), translate(lang, "可以关闭此窗口，回到 Pi Studio 继续操作。"));
+      } catch (e) {
+        if (!(e instanceof ApiError)) throw e;
+        return oauthPage(res, e.status, translate(lang, "授权未完成"), redactSecrets(e.localized(lang)));
+      }
     }
     const user = viaApiKey ? { id: "", email: "", name: "" } : (await requireUser(req));
     // 空间内分享链接：登录用户打开，本空间成员获得查看权限，返回去哪个空间、哪个资产
@@ -861,6 +882,16 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         });
         return res.end((await skillArchive(ctx, r.id)));
       }
+    }
+    // 系统集成：发起 OAuth 授权：返回授权地址，并下发绑定这个浏览器的 state Cookie（只发给集成的回调路径）
+    if (parts[0] === "integrations" && parts[1] && parts[2] === "oauth" && parts[3] === "start" && parts.length === 4 && method === "POST") {
+      requireInteractive(ctx);
+      const b = parse(z.object({ scope: z.enum(["workspace", "user"]) }), await json(req, 5000));
+      const { startIntegrationAuth } = await import("./integrations/oauth");
+      const out = await startIntegrationAuth(ctx, parts[1], b.scope, `${studioBaseUrl(req)}/api/integrations/oauth/callback`);
+      await audit(ctx, "integration.authorize.start", parts[1], { scope: b.scope });
+      res.setHeader("Set-Cookie", oauthStateCookie(out.state, "/api/integrations/oauth"));
+      return send(res, { authorizeUrl: out.authorizeUrl });
     }
     // 系统集成的连接与试调用（server/integrations）：读集成要能看到它；凭据内容不进响应、审计与日志
     if (parts[0] === "integrations" && parts[1] && parts.length === 3) {

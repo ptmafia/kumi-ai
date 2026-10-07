@@ -10,7 +10,7 @@ import { ApiError, fail, type Context } from "../store";
 import { safeFetch, safeHeaders } from "../network";
 import { workspaceRedactor } from "../redact";
 import { safeActionPath, secureUrl, type CredentialEnvelope, type IntegrationAction, type IntegrationConfig } from "./schema";
-import { clientSecretOf, getCredential, markNeedsReauth, saveOAuthTokens } from "./credentials";
+import { clientSecretOf, getCredential, markNeedsReauth, saveOAuthTokens, withCredentialLock, type OAuthTokens } from "./credentials";
 
 export type IntegrationCallResult = { status: number; ok: boolean; data: unknown; truncated: boolean };
 
@@ -128,7 +128,7 @@ async function readCapped(response: Response, max: number): Promise<{ text: stri
 
 const expiringSoon = (o: CredentialEnvelope["oauth"]) => !!o?.expiresAt && o.expiresAt - Date.now() < REFRESH_SKEW_MS;
 
-/** 进行中的刷新：同一进程里同一个集成 + 同一份凭据（全空间 / 某个人）只刷一次，其余调用等它的结果 */
+/** 进行中的刷新：同一进程里同一个集成 + 同一份凭据（全空间 / 某个人）只刷一次，其余调用等它的结果（跨实例靠 refreshOAuthToken 的行锁） */
 const refreshing = new Map<string, Promise<string>>();
 
 /**
@@ -140,25 +140,22 @@ function refreshAccessToken(ctx: Context, integration: Resource<IntegrationConfi
   const key = `${ctx.workspaceId}:${integration.id}:${who}`;
   let p = refreshing.get(key);
   if (!p) {
-    p = doRefresh(ctx, integration, used).finally(() => refreshing.delete(key));
+    p = refreshOAuthToken(ctx, integration, used).finally(() => refreshing.delete(key));
     refreshing.set(key, p);
   }
   return p;
 }
 
-async function doRefresh(ctx: Context, integration: Resource<IntegrationConfig>, used: string): Promise<string> {
-  const env = await getCredential(ctx, integration);
-  if (!env?.oauth?.accessToken || env.needsReauth) notConnected(integration, !!env?.needsReauth);
-  const current = env!.oauth!;
-  if (current.accessToken !== used && !expiringSoon(current)) return current.accessToken;
-  const refreshToken = current.refreshToken;
-  if (!refreshToken) {
-    await markNeedsReauth(ctx, integration, undefined);
-    notConnected(integration, true);
-  }
-  const o = integration.data.auth.oauth!;
-  const clientSecret = await clientSecretOf(ctx, integration);
-  const form = new URLSearchParams({ grant_type: "refresh_token", refresh_token: refreshToken! });
+type OAuthSettings = NonNullable<IntegrationConfig["auth"]["oauth"]>;
+
+/**
+ * 向令牌端点发一次表单请求（授权码换 token、刷新 token）：按 tokenAuth 放 client 凭据（body：client_id + client_secret 表单；
+ * basic：Authorization: Basic）；没有 clientSecret 时只带 client_id（公开客户端 + PKCE）。safeFetch、超时。
+ * 返回状态与解析后的 JSON（解析不了是 null）；连不上 / 超时返回 null，不带细节（可能含请求内容）；私网拦截之类的明确错误照常抛出。
+ * 正文绝不返回给用户、也不记录：里面可能回显 client secret / refresh token / 授权码。
+ */
+export async function tokenRequest(o: OAuthSettings, clientSecret: string | undefined, params: Record<string, string>): Promise<{ status: number; json: any } | null> {
+  const form = new URLSearchParams(params);
   const headers: Record<string, string> = { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" };
   if (o.tokenAuth === "basic" && clientSecret)
     headers.Authorization = `Basic ${Buffer.from(`${encodeURIComponent(o.clientId)}:${encodeURIComponent(clientSecret)}`).toString("base64")}`;
@@ -173,34 +170,72 @@ async function doRefresh(ctx: Context, integration: Resource<IntegrationConfig>,
     res = await safeFetch(o.tokenUrl, { method: "POST", headers, body: form, timeoutMs: ms, signal: AbortSignal.timeout(ms) });
     text = (await readCapped(res, 64 * 1024)).text;
   } catch (e) {
-    // 地址被私网保护拦下之类的明确错误照常给出；网络错误、超时不带细节（可能含请求内容），也不标记需要重新授权
     if (e instanceof ApiError && e.status < 500) throw e;
-    fail(502, "刷新「{name}」的授权失败，请稍后重试", { name: integration.name });
+    return null;
   }
-  // 平台临时出错：不算授权失效
-  if (res!.status >= 500 || res!.status === 429) fail(502, "刷新「{name}」的授权失败，请稍后重试", { name: integration.name });
-  let j: any = null;
+  let json: any = null;
   try {
-    j = JSON.parse(text);
+    json = JSON.parse(text);
   } catch {
-    j = null;
+    json = null;
   }
-  if (!res!.ok || typeof j?.access_token !== "string" || !j.access_token) {
-    // token 端点的错误正文不返回、不记录：里面可能回显 client secret / refresh token
-    await markNeedsReauth(ctx, integration, refreshToken);
-    notConnected(integration, true);
-  }
+  return { status: res.status, json };
+}
+
+/** 令牌端点的成功响应 → 存储用的 token（没给新的 refresh token / scope 时沿用 previous 的） */
+export function tokensFrom(j: any, previous: { refreshToken?: string; scope?: string } = {}): OAuthTokens | null {
+  if (typeof j?.access_token !== "string" || !j.access_token) return null;
   const expiresIn = Number(j.expires_in);
-  const tokens = {
-    accessToken: j.access_token as string,
-    refreshToken: typeof j.refresh_token === "string" && j.refresh_token ? j.refresh_token : refreshToken,
+  const refreshToken = typeof j.refresh_token === "string" && j.refresh_token ? j.refresh_token : previous.refreshToken;
+  const scope = typeof j.scope === "string" ? j.scope : previous.scope;
+  return {
+    accessToken: j.access_token,
+    ...(refreshToken ? { refreshToken } : {}),
     ...(Number.isFinite(expiresIn) && expiresIn > 0 ? { expiresAt: Date.now() + expiresIn * 1000 } : {}),
-    ...(typeof j.scope === "string" ? { scope: j.scope } : current.scope ? { scope: current.scope } : {}),
+    ...(scope ? { scope } : {}),
   };
-  const saved = await saveOAuthTokens(ctx, integration, integration.data.credentialScope === "user" ? "user" : "workspace", tokens, { expectRefreshToken: refreshToken });
-  // 刷新期间凭据被清除（换了主机、被断开）：这次拿到的 token 也不用
-  if (!saved) notConnected(integration);
-  return tokens.accessToken;
+}
+
+/**
+ * 刷新 access token，跨实例串行（withCredentialLock：pg / mysql 锁住凭据所在的行，sqlite 进程内排队）：
+ * 锁内重新读信封——别处（别的实例）已经刷新过、新 token 又没快过期，直接用它；否则才去令牌端点刷新，并在同一个锁里写回。
+ * 不做进程内合并（refreshAccessToken 在它外面合并同一进程的并发调用）；测试直接调用它来模拟两个实例。
+ * 返回新的 access token；刷新被拒标记需要重新授权并 409，平台临时出错 502（不算授权失效）。
+ */
+export async function refreshOAuthToken(ctx: Context, integration: Resource<IntegrationConfig>, used: string): Promise<string> {
+  const scope = integration.data.credentialScope === "user" ? "user" : "workspace";
+  // 锁里不抛错（抛错会让事务回滚，「需要重新授权」的标记也跟着没了）：失败以函数带出，放锁之后再抛
+  const out = await withCredentialLock(ctx, integration, async (env): Promise<string | (() => never)> => {
+    if (!env?.oauth?.accessToken || env.needsReauth) return () => notConnected(integration, !!env?.needsReauth);
+    const current = env.oauth;
+    if (current.accessToken !== used && !expiringSoon(current)) return current.accessToken;
+    const refreshToken = current.refreshToken;
+    if (!refreshToken) {
+      await markNeedsReauth(ctx, integration, undefined);
+      return () => notConnected(integration, true);
+    }
+    const clientSecret = scope === "workspace" ? env.clientSecret || undefined : await clientSecretOf(ctx, integration);
+    let r: Awaited<ReturnType<typeof tokenRequest>>;
+    try {
+      r = await tokenRequest(integration.data.auth.oauth!, clientSecret, { grant_type: "refresh_token", refresh_token: refreshToken });
+    } catch (e) {
+      return () => {
+        throw e;
+      };
+    }
+    // 连不上、超时、平台临时出错：不算授权失效
+    if (!r || r.status >= 500 || r.status === 429) return () => fail(502, "刷新「{name}」的授权失败，请稍后重试", { name: integration.name });
+    const tokens = r.status >= 200 && r.status < 300 ? tokensFrom(r.json, { refreshToken, scope: current.scope }) : null;
+    if (!tokens) {
+      await markNeedsReauth(ctx, integration, refreshToken);
+      return () => notConnected(integration, true);
+    }
+    const saved = await saveOAuthTokens(ctx, integration, scope, tokens, { expectRefreshToken: refreshToken });
+    // 刷新期间凭据被清除（换了主机、被断开）：这次拿到的 token 也不用
+    if (!saved) return () => notConnected(integration);
+    return tokens.accessToken;
+  });
+  return typeof out === "string" ? out : out();
 }
 
 /**

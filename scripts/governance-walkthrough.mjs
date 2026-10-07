@@ -123,6 +123,8 @@ try {
     await owner.goto(base + "/#/settings/sharing");
     const sw = owner.getByRole("switch", { name: "允许公开链接" });
     await sw.click();
+    // 开启要确认（日文评审 #15）
+    await owner.getByRole("alertdialog").getByRole("button", { name: "允许公开链接" }).click();
     await owner.waitForFunction(() => document.querySelector('[role="switch"][aria-checked="true"]'), null, { timeout: 5000 });
   });
   const link = await api(owner, "POST", `/assets/${target.id}/links`, { audience: "public", expiresInDays: 7 });

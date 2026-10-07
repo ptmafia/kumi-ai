@@ -323,7 +323,7 @@ const dict: Record<string, string> = {
   "目录已被删除或移动，请刷新后重试": "The folder was deleted or moved. Refresh and try again.",
   "不能把别人的资产转给自己": "You can't transfer someone else's asset to yourself.",
   "个人的 Agent 记忆不能转移": "Personal agent memories can't be transferred.",
-  "{name} 的工作空间": "{name}'s workspace",
+  "{name}的工作空间": "{name}'s workspace",
   "操作人 ID": "Actor ID",
   "操作代码": "Action code",
   "对象 ID": "Target ID",

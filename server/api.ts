@@ -344,7 +344,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const lang = requestLocale(req);
         if (parts[1] !== "login") await repo(Users).update({ id: user.id }, { locale: lang });
         if (!(await workspaces(user.id)).length)
-          await createWorkspace(user.id, translate(lang, "{name} 的工作空间", { name: user.name }), lang);
+          await createWorkspace(user.id, translate(lang, "{name}的工作空间", { name: user.name }), lang);
         await setLogin(res, user.id);
         return send(res, { user });
       }

@@ -101,6 +101,7 @@ docker run -d --name pi-studio -p 3008:3008 -v pi-studio-data:/data \
 Kubernetes 示例见 [`deploy/k8s/studio.yaml`](../deploy/k8s/studio.yaml)（StatefulSet + 迁移 Job + PDB）。
 
 1. **检查迁移**：本次的数据库迁移只能「加」（新表、新列、新索引），旧版本代码在新 schema 上要能继续工作。删除 / 改名放到下一次发布（expand / contract）。
+   例外：`1758000018000-IdempotencyScope` 重建了 `idempotency` 表（上线前的一次性调整，幂等记录本身是短期数据）；从这一版往后都遵守只加不删。
 2. **备份**：对数据库打快照（PITR 标记）；`DATA_DIR` 卷在数据库快照之后打快照。
 3. **迁移**：运行一次性任务 `node dist/migrate.js`（Job）。它持有跨实例锁（pg 咨询锁 / mysql `GET_LOCK`），可以重复执行；pg 上建索引用 `CONCURRENTLY`，不锁写。实例设 `MIGRATE_ON_START=false`，发现有未执行的迁移会拒绝启动并重试，直到迁移完成。
 4. **滚动更新**：一次替换一个实例。每个旧实例收到 `SIGTERM` 后：
@@ -110,6 +111,9 @@ Kubernetes 示例见 [`deploy/k8s/studio.yaml`](../deploy/k8s/studio.yaml)（Sta
    4. 还没跑完的，以「服务升级」原因中止并落成 `interrupted`，用户在会话里点「继续」即可接着做；
    5. 通知打开着的事件流去别的实例续传，释放沙箱句柄（沙箱本身保留，下一次运行在任意实例上重连），刷完事件、关库、退出。
    - `terminationGracePeriodSeconds` 必须 ≥ `PRESTOP_DELAY_MS + DRAIN_TIMEOUT_MS + SHUTDOWN_GRACE_MS + 30s`；整个停机有硬截止，不会无限挂住。
+   - StatefulSet 一次换一个实例，被换的实例排空期间不在服务内：建议至少 3 个副本（排空期间只少三分之一的容量）。
+   - 同一个 `INSTANCE_ID` 绝不能同时有两个进程（蓝绿发布、手动并行起新旧两套都要注意）：新进程的启动收尾会把旧进程的在途运行当成自己的遗留来中断。
+   - 迁移 Job 的模板不可修改：每次发布用新的 Job 名（例如带版本号），或先删除上一次的 Job。
 5. **验证**：`studio_ready`、`studio_http_requests_total{status="5xx"}`、`studio_runs_finished_total{status="interrupted"}`（应接近 0）、`studio_runs_reclaimed_total`（应为 0）。
 6. **回滚**：重新部署上一个镜像即可（expand-only 的迁移保证旧代码能跑在新 schema 上）。
 
@@ -134,7 +138,7 @@ Kubernetes 示例见 [`deploy/k8s/studio.yaml`](../deploy/k8s/studio.yaml)（Sta
 - 页面带 `frame-ancestors 'self'` 与 `X-Frame-Options`（防点击劫持）、HSTS；资产预览在 AssetFrame 的沙箱与内层 CSP 里运行。
 - 成员只能用一次性邀请链接加入（7 天有效）；首次初始化需要 `SETUP_TOKEN`。
 - 登录按真实客户端 IP 与邮箱双重限流（需要正确设置 `TRUST_PROXY`）。
-- API Key：限定了 Agent 的 Key 只能访问这些 Agent；不限定的编辑者 Key 等同编辑者（可以审批，见 [API.md](API.md)），请按最小权限发放。
+- API Key：限定了 Agent 的 Key 只能访问这些 Agent；不限定的编辑者 Key 等同编辑者——可以审批工具调用、改自动批准（这是 [API.md](API.md) 承诺给外部系统的集成能力），请按最小权限发放、只给需要的 Agent。
 - 应用发布目前是路径模式（所有应用在同一个域名下），应用之间不是隔离的源；对外开放应用商店前建议改为子域名模式（`CF_PUBLISH_URL_TEMPLATE` 用 `https://{name}.apps.example.com/`，域名与 Studio 不同站）。
 
 ## 9. 指标

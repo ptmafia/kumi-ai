@@ -38,11 +38,12 @@ spec:
     requests:
       storage: 50Gi
 ---
-# 发布前先跑迁移（带跨实例锁，可重复执行）；新版本的 schema 必须兼容旧版本代码（只加不删，expand/contract）
+# 发布前先跑迁移（带跨实例锁，可重复执行）；新版本的 schema 必须兼容旧版本代码（只加不删，expand/contract）。
+# Job 的模板不可修改：每次发布用新名字（例如带版本号），或先删掉上一次的 Job 再创建。
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: pi-studio-migrate
+  name: pi-studio-migrate-VERSION
 spec:
   backoffLimit: 3
   template:
@@ -62,18 +63,19 @@ spec:
         - name: data
           persistentVolumeClaim: { claimName: pi-studio-data }
 ---
-# StatefulSet：每个实例有稳定的名字（pi-studio-0、-1…）作为 INSTANCE_ID，重启后不变
+# StatefulSet：每个实例有稳定的名字（pi-studio-0、-1…）作为 INSTANCE_ID，重启后不变。
+# 同一个 INSTANCE_ID 绝不能同时有两个进程在跑（蓝绿 / 并行起新旧两套时，新进程的启动收尾会把旧进程的在途运行当成自己的遗留来中断）。
+# 滚动更新一次换一个实例，被换的实例要排空（最长 DRAIN_TIMEOUT_MS）才退出、新实例才启动：建议至少 3 个副本，排空期间容量只少三分之一。
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: pi-studio
 spec:
   serviceName: pi-studio
-  replicas: 2
+  replicas: 3
   podManagementPolicy: Parallel
   updateStrategy:
     type: RollingUpdate
-    rollingUpdate: { maxUnavailable: 1 }
   selector:
     matchLabels: { app: pi-studio }
   template:

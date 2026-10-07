@@ -78,10 +78,11 @@ test("握手前的请求被拒；握手后请求转发给 invoke，响应按 id 
   assert.deepEqual(b.toApp.at(-1)!.msg, { type: "studio:response", id: "r1", ok: true, value: { ok: "data.get" } });
 });
 
-test("流式片段转发；approval_pending 交给宿主弹确认且仍转发给应用；错误带 status", async () => {
+test("流式片段转发；approval_pending 交给宿主弹确认且仍转发给应用；错误带 status（有错误代码时带上 code）", async () => {
   const b = setup({
     invoke: async (cap, _args, onChunk) => {
       if (cap === "boom") throw Object.assign(new Error("应用没有获得权限"), { status: 403 });
+      if (cap === "integrations.call") throw Object.assign(new Error("需要先连接「Sheets」"), { status: 409, code: "integration_not_connected" });
       onChunk({ kind: "delta", text: "你" });
       onChunk({ kind: "approval_pending", actionId: "act1", name: "发送邮件" });
       return { status: "completed" };
@@ -90,12 +91,14 @@ test("流式片段转发；approval_pending 交给宿主弹确认且仍转发给
   b.fromApp({ type: "studio:hello", protocol: 1 });
   b.fromApp({ type: "studio:request", id: "r1", capability: "agents.chat", args: {} });
   b.fromApp({ type: "studio:request", id: "r2", capability: "boom", args: {} });
+  b.fromApp({ type: "studio:request", id: "r3", capability: "integrations.call", args: {} });
   await new Promise((r) => setTimeout(r, 5));
   const msgs = b.toApp.map((x) => x.msg);
   assert.ok(msgs.some((m) => m.type === "studio:chunk" && m.id === "r1" && m.chunk.kind === "delta"));
   assert.ok(msgs.some((m) => m.type === "studio:chunk" && m.chunk?.kind === "approval_pending"));
   assert.deepEqual(b.approvals, [{ kind: "approval_pending", actionId: "act1", name: "发送邮件" }]);
   assert.deepEqual(msgs.find((m) => m.id === "r2"), { type: "studio:response", id: "r2", ok: false, error: { status: 403, message: "应用没有获得权限" } });
+  assert.deepEqual(msgs.find((m) => m.id === "r3"), { type: "studio:response", id: "r3", ok: false, error: { status: 409, message: "需要先连接「Sheets」", code: "integration_not_connected" } });
 });
 
 test("cancel 中止对应请求；dispose 后不再处理消息", async () => {

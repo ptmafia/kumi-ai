@@ -1,5 +1,6 @@
 // 系统集成的调用引擎（docs/superpowers/specs/2026-10-07-integrations-design.md §3）：Agent 工具、应用能力、试调用都经过这里。
-// - 构造请求：路径里的 {参数} 用输入替换（encodeURIComponent，. / .. 拒绝），其余输入 GET / DELETE 进查询串、其他方法进 JSON 请求体；
+// - 构造请求：路径里的 {参数} 用输入替换（encodeURIComponent，. / .. 拒绝），动作 query 列出的参数进查询串，
+//   其余输入 GET / DELETE 进查询串、其他方法进 JSON 请求体；
 //   拼出来的地址必须仍在 baseUrl 之下（同来源、同路径前缀），动作路径在调用前再查一遍（定义校验之外的第二道防线）。
 // - 认证：api_key（请求头 / 查询参数）、bearer、basic、oauth2（过期前 60 秒刷新；401 时刷新一次再试；刷新失败标记需要重新授权）。
 //   credentialScope=user 只用调用者自己的凭据，没有就 409（code integration_not_connected），绝不回落全空间。
@@ -53,14 +54,22 @@ function buildRequest(cfg: IntegrationConfig, action: IntegrationAction, input: 
   const url = new URL(base!.origin + prefix + path);
   // 拼完之后仍在 baseUrl 之下：同来源、同路径前缀（防止借集成访问别的地址）
   if (url.origin !== base!.origin || !url.pathname.startsWith(prefix + "/")) fail(400, "动作「{name}」的路径不安全，已拒绝调用", { name: action.name });
+  const appendQuery = (k: string, v: unknown) => {
+    if (v === undefined || v === null) return;
+    if (Array.isArray(v)) for (const x of v) url.searchParams.append(k, queryValue(x));
+    else url.searchParams.append(k, queryValue(v));
+  };
   let body: string | undefined;
-  if (action.method === "GET" || action.method === "DELETE") {
-    for (const [k, v] of Object.entries(rest)) {
-      if (v === undefined || v === null) continue;
-      if (Array.isArray(v)) for (const x of v) url.searchParams.append(k, queryValue(x));
-      else url.searchParams.append(k, queryValue(v));
+  if (action.method === "GET" || action.method === "DELETE") for (const [k, v] of Object.entries(rest)) appendQuery(k, v);
+  else {
+    // 动作的 query 列出的参数不论方法都进查询串，其余作为 JSON 请求体
+    for (const k of action.query ?? []) {
+      if (!Object.hasOwn(rest, k)) continue;
+      appendQuery(k, rest[k]);
+      delete rest[k];
     }
-  } else body = JSON.stringify(rest);
+    body = JSON.stringify(rest);
+  }
   return { url, body };
 }
 

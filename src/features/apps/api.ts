@@ -14,7 +14,7 @@ export async function invokeApp(ref: string, capability: string, args: unknown, 
   });
   if (!(r.headers.get("content-type") ?? "").includes("text/event-stream")) {
     const body = await r.json().catch(() => ({}));
-    if (!r.ok) throw Object.assign(new Error(body.error || t("调用失败")), { status: r.status });
+    if (!r.ok) throw Object.assign(new Error(body.error || t("调用失败")), { status: r.status, ...(body.code ? { code: body.code } : {}) });
     return body.value;
   }
   const reader = r.body!.getReader();
@@ -30,8 +30,8 @@ export async function invokeApp(ref: string, capability: string, args: unknown, 
       buf = buf.slice(i + 2);
       const line = block.split("\n").find((l) => l.startsWith("data: "));
       if (!line) continue;
-      const m = JSON.parse(line.slice(6)) as { chunk?: unknown; done?: boolean; value?: unknown; error?: { status: number; message: string } };
-      if (m.error) throw Object.assign(new Error(m.error.message), { status: m.error.status });
+      const m = JSON.parse(line.slice(6)) as { chunk?: unknown; done?: boolean; value?: unknown; error?: { status: number; message: string; code?: string } };
+      if (m.error) throw Object.assign(new Error(m.error.message), { status: m.error.status, ...(m.error.code ? { code: m.error.code } : {}) });
       if (m.done) return m.value;
       if (m.chunk !== undefined) onChunk(m.chunk);
     }

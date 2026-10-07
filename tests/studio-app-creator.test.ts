@@ -12,7 +12,7 @@ after(async () => {
 });
 const { encrypt } = await import("../server/store");
 const { BUILTIN_SKILLS, APP_CREATOR_NAME, SKILL_CREATOR_NAME, builtinSkillsFor, builtinSkillAllowed } = await import("../server/studio/builtin-skills");
-const { parseSkill } = await import("../server/skills");
+const { parseSkill, saveSkillFiles, RESERVED_SKILL_NAMES } = await import("../server/skills");
 const { parseManifest } = await import("../server/studio/apps/manifest");
 import type { AgentConfig } from "../shared/types";
 
@@ -32,6 +32,11 @@ test("SKILL.md 合规；模板齐全：SDK、类型、manifest（能通过发布
   assert.match(files["templates/vite-ts/vite.config.ts"], /base: "\.\/"/);
   assert.match(files["templates/vite-ts/vite.config.ts"], /server: \{ allowedHosts: true \}/, "沙箱预览走公网域名，dev 不能拦主机名");
   assert.match(files["templates/vite-ts/vite.config.ts"], /preview: \{ allowedHosts: true \}/, "vite preview 同样不能拦主机名");
+});
+
+test("内置技能名都是保留名：用户 / Agent 不能新建或覆盖 app-creator", async () => {
+  for (const name of Object.keys(BUILTIN_SKILLS)) assert.ok(RESERVED_SKILL_NAMES.has(name), name);
+  await assert.rejects(saveSkillFiles(ctx, { "SKILL.md": Buffer.from(BUILTIN_SKILLS[APP_CREATOR_NAME]["SKILL.md"]) }), /内置技能名/);
 });
 
 test("只有「沙箱工具 + 平台与空间都开了应用发布」时才提供 app-creator；skill-creator 照旧按开关", async () => {

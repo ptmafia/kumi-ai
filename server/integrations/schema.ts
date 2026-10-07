@@ -22,6 +22,12 @@ export const integrationActionSchema = z.object({
   input: z.record(z.any()).default({ type: "object", properties: {} }),
   effect: z.enum(["read", "write"]),
   approval: z.boolean().optional(),
+  /** 不论方法都放进查询串的参数名（POST 接口也要查询参数时用，例如 Google Sheets 的 valueInputOption） */
+  query: z
+    .array(z.string().min(1).max(100))
+    .max(50)
+    .transform((names) => [...new Set(names)])
+    .optional(),
 });
 
 /** 集成定义。未知字段一律丢掉（不让密钥借别的字段名混进定义） */
@@ -181,7 +187,14 @@ export function assertIntegrationRules(cfg: IntegrationConfig): void {
     if (!safeActionPath(a.path)) fail(400, "动作「{name}」的路径必须以 / 开头，不能包含 //、..、查询串、协议或主机", { name: a.name });
     if (a.input?.type !== "object") fail(400, "动作「{name}」的参数 JSON Schema 根类型必须是 object", { name: a.name });
     const declared = a.input.properties && typeof a.input.properties === "object" ? a.input.properties : {};
-    for (const p of pathParams(a.path)) if (!(p in declared)) fail(400, "动作「{name}」的路径参数「{param}」要在参数里声明", { name: a.name, param: p });
+    const inPath = pathParams(a.path);
+    for (const p of inPath) if (!(p in declared)) fail(400, "动作「{name}」的路径参数「{param}」要在参数里声明", { name: a.name, param: p });
+    for (const q of a.query ?? []) {
+      if (!Object.hasOwn(declared, q)) fail(400, "动作「{name}」的查询参数「{param}」要在参数里声明", { name: a.name, param: q });
+      if (inPath.includes(q)) fail(400, "动作「{name}」的参数「{param}」已经用在路径里，不能再放进查询串", { name: a.name, param: q });
+      if (cfg.auth.type === "api_key" && cfg.auth.in === "query" && cfg.auth.name === q)
+        fail(400, "动作「{name}」的查询参数「{param}」与 API Key 的参数名相同", { name: a.name, param: q });
+    }
   }
 }
 

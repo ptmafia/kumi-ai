@@ -198,6 +198,42 @@ test("POST：路径参数之外的输入是 JSON 请求体", async () => {
   assert.deepEqual(s.query, {});
 });
 
+test("动作的 query：列出的参数对任何方法都进查询串（数组逐个），其余照旧；没给的不出现；api_key 查询参数照常带上", async () => {
+  const qActions = [
+    {
+      name: "append_row",
+      title: "追加行",
+      description: "",
+      method: "POST",
+      path: "/sheets/{sheet}/values/{range}:append",
+      input: { type: "object", properties: { sheet: { type: "string" }, range: { type: "string" }, valueInputOption: { type: "string" }, fields: { type: "array" }, values: { type: "array" } } },
+      query: ["valueInputOption", "fields"],
+      effect: "write",
+    },
+    { name: "put_it", title: "改", description: "", method: "PUT", path: "/things", input: { type: "object", properties: { v: { type: "string" }, name: { type: "string" } } }, query: ["v"], effect: "write" },
+    { name: "get_it", title: "读", description: "", method: "GET", path: "/things", input: { type: "object", properties: { v: { type: "string" }, w: { type: "string" } } }, query: ["v"], effect: "read" },
+  ];
+  const id = await make({ actions: qActions, auth: { type: "api_key", in: "query", name: "key" } }, { apiKey: "ws-api-key-9876" });
+  const integ = await load(owner, id);
+  const r = await callIntegration(owner, integ, "append_row", { sheet: "s1", range: "Sheet1!A1", valueInputOption: "USER_ENTERED", fields: ["a", "b"], values: [["x", 1]] });
+  assert.equal(r.ok, true);
+  let s = last();
+  assert.equal(s.method, "POST");
+  assert.equal(s.path, "/v1/sheets/s1/values/Sheet1!A1:append");
+  assert.deepEqual(s.query, { valueInputOption: ["USER_ENTERED"], fields: ["a", "b"], key: ["ws-api-key-9876"] });
+  assert.deepEqual(JSON.parse(s.body), { values: [["x", 1]] });
+
+  await callIntegration(owner, integ, "put_it", { name: "n" });
+  s = last();
+  assert.equal(s.method, "PUT");
+  assert.deepEqual(s.query, { key: ["ws-api-key-9876"] }, "没给的 query 参数不出现");
+  assert.deepEqual(JSON.parse(s.body), { name: "n" });
+
+  await callIntegration(owner, integ, "get_it", { v: "1", w: "2" });
+  assert.deepEqual(last().query, { v: ["1"], w: ["2"], key: ["ws-api-key-9876"] });
+  assert.equal(last().body, "");
+});
+
 test("认证注入：api_key（请求头 / 查询参数）、bearer、basic、none", async () => {
   const header = await make({ auth: { type: "api_key", in: "header", name: "X-Api-Key" } }, { apiKey: "hdr-api-key-123" });
   await callIntegration(owner, await load(owner, header), "get_item", { id: "1" });

@@ -46,7 +46,32 @@ Google 的用户数据接口要用 OAuth 2.0（API Key 只能访问公开数据�
 
 - 读区域：`GET /spreadsheets/{spreadsheetId}/values/{range}`，`range` 例如 `Sheet1!A1:D20`（会自动编码）。
 - 读表格信息（工作表名）：`GET /spreadsheets/{spreadsheetId}`，可加查询参数 `fields=sheets.properties`。
-- 写入：`values:append` / `values/{range}` 的 PUT 要求查询参数 `valueInputOption`，这里的写操作只能把参数放进请求体，所以改用 `POST /spreadsheets/{spreadsheetId}/values:batchUpdate`，请求体 `{ "valueInputOption": "USER_ENTERED", "data": [{ "range": "Sheet1!A1", "values": [["a", "b"]] }] }`。
+- 追加行：`POST /spreadsheets/{spreadsheetId}/values/{range}:append`，`valueInputOption` 是查询参数，所以动作里写 `"query": ["valueInputOption"]`，`values` 留在请求体：
+
+  ```json
+  {
+    "name": "append_row",
+    "title": "追加行",
+    "description": "在表格末尾追加一行或多行。range 写工作表名或起始单元格，例如 Sheet1!A1；values 是二维数组，每个内层数组是一行。",
+    "method": "POST",
+    "path": "/spreadsheets/{spreadsheetId}/values/{range}:append",
+    "query": ["valueInputOption"],
+    "input": {
+      "type": "object",
+      "properties": {
+        "spreadsheetId": { "type": "string" },
+        "range": { "type": "string" },
+        "valueInputOption": { "type": "string", "enum": ["USER_ENTERED", "RAW"], "default": "USER_ENTERED" },
+        "values": { "type": "array", "items": { "type": "array" } }
+      },
+      "required": ["spreadsheetId", "range", "valueInputOption", "values"]
+    },
+    "effect": "write"
+  }
+  ```
+
+  `default` 只是提示，调用方不传就不会带上；平台要求必填的写进 `required`。
+- 覆盖一个区域：`PUT /spreadsheets/{spreadsheetId}/values/{range}`，同样 `"query": ["valueInputOption"]`，请求体 `{ "values": [[...]] }`。一次写多个区域用 `POST /spreadsheets/{spreadsheetId}/values:batchUpdate`（`valueInputOption` 在请求体里）。
 - 表格 id 在表格网址 `/d/` 和 `/edit` 之间，可以让用户直接给网址再从中取。
 
 **Drive**：`https://www.googleapis.com/drive/v3`——列文件 `GET /files`（查询参数 `q`、`pageSize`、`fields`），取元数据 `GET /files/{fileId}`。

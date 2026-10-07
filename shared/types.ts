@@ -56,6 +56,8 @@ export type IntegrationAction = {
   effect: "read" | "write";
   /** 调用前要用户确认；不填时写操作需要、读操作不需要 */
   approval?: boolean;
+  /** 不论方法都放进查询串的参数名（须在 input.properties 里声明、不能是路径参数）；其余参数 GET / DELETE 进查询串、其他方法进 JSON 请求体 */
+  query?: string[];
 };
 /** 系统集成的定义（资产的 config）：不含任何密钥，凭据另存（CredentialEnvelope） */
 export type IntegrationConfig = {

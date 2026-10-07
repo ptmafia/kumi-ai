@@ -425,5 +425,11 @@ const dict: Record<string, string> = {
   "新建系统集成要给一个名称（name）": "A new integration needs a name (name)",
   "系统集成的名称不能超过 80 个字符": "Integration names can't exceed 80 characters",
   "系统集成「{name}」没有动作「{action}」，现有动作：{list}": "Integration \"{name}\" has no action \"{action}\". Available actions: {list}",
+  "动作「{name}」的查询参数「{param}」要在参数里声明": "Declare the query parameter “{param}” of action “{name}” in its parameters",
+  "动作「{name}」的参数「{param}」已经用在路径里，不能再放进查询串": "Parameter “{param}” of action “{name}” is already used in the path and can't also go in the query string",
+  "动作「{name}」的查询参数「{param}」与 API Key 的参数名相同": "Query parameter “{param}” of action “{name}” has the same name as the API key parameter",
+  "系统集成「{name}」还没有标记为可用，暂时不能调用": "The integration “{name}” isn't marked as ready yet, so it can't be called",
+  "studio-app.json 不合法：权限 {permission} 里的集成标识只能用小写字母、数字和 -，以字母开头，2–40 个字符": "Invalid studio-app.json: the integration slug in permission {permission} may only contain lowercase letters, digits and -, must start with a letter, and be 2–40 characters",
+  "以你的身份调用系统集成（{slug}）": "Call an integration as you ({slug})",
 };
 export default dict;

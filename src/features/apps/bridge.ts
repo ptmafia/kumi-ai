@@ -64,9 +64,10 @@ export function createHostBridge(o: HostBridgeOptions): () => void {
         inflight.delete(id);
         if (!ac.signal.aborted) reply({ type: "studio:response", id, ok: true, value });
       },
-      (err: { status?: number; message?: string }) => {
+      (err: { status?: number; message?: string; code?: string }) => {
         inflight.delete(id);
-        if (!ac.signal.aborted) reply({ type: "studio:response", id, ok: false, error: { status: err?.status ?? 500, message: err?.message ?? String(err) } });
+        if (!ac.signal.aborted)
+          reply({ type: "studio:response", id, ok: false, error: { status: err?.status ?? 500, message: err?.message ?? String(err), ...(err?.code ? { code: err.code } : {}) } });
       },
     );
   };

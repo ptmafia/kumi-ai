@@ -671,7 +671,8 @@ const integrationActionParam = Type.Object({
   description: Type.Optional(Type.String({ description: "什么时候用、参数怎么填（模型靠它选工具）" })),
   method: Type.Union([Type.Literal("GET"), Type.Literal("POST"), Type.Literal("PUT"), Type.Literal("PATCH"), Type.Literal("DELETE")]),
   path: Type.String({ description: "以 / 开头，路径参数写成 {参数名} 并在 input 里声明；不能带查询串、//、..、协议或主机" }),
-  input: Type.Optional(Type.Unsafe<Record<string, unknown>>({ type: "object", description: "参数的 JSON Schema（根类型 object）。路径参数替换进路径；其余 GET / DELETE 进查询串，其他方法作为 JSON 请求体" })),
+  input: Type.Optional(Type.Unsafe<Record<string, unknown>>({ type: "object", description: "参数的 JSON Schema（根类型 object）。路径参数替换进路径；query 里列出的进查询串；其余 GET / DELETE 进查询串，其他方法作为 JSON 请求体" })),
+  query: Type.Optional(Type.Array(Type.String(), { description: "不论方法都放进查询串的参数名（POST / PUT / PATCH 接口也要查询参数时用）；必须在 input.properties 里声明，不能是路径参数" })),
   effect: Type.Union([Type.Literal("read"), Type.Literal("write")], { description: "read 只读；write 会改外部数据（默认需要用户确认）" }),
   approval: Type.Optional(Type.Boolean({ description: "显式指定是否需要用户确认；不填时写操作需要、读操作不需要" })),
 });

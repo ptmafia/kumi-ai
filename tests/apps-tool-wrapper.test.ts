@@ -17,6 +17,7 @@ writeFileSync(
     async boom() { throw new Error("工具出错了"); },
     async remember(args, { studio }) { await studio.data.user.set("last", args.text); return { saved: await studio.data.user.get("last"), me: (await studio.user.get()).user.name }; },
     async no_studio(_a, { studio }) { return { hasStudio: studio !== null }; },
+    async sheet(_a, { studio }) { try { return await studio.integrations.call("sheets", "read_range", { range: "A1" }); } catch (e) { return { status: e.status, code: e.code }; } },
     notAFunction: 1,
     helper(x) { return x * 2; },
     async uses_this(args) { return this.helper(args.n); },
@@ -37,6 +38,7 @@ const studio = http.createServer(async (req, res) => {
   if (body.capability === "data.set") store.set(body.args.key, body.args.value), res.end(JSON.stringify({ value: null }));
   else if (body.capability === "data.get") res.end(JSON.stringify({ value: store.get(body.args.key) ?? null }));
   else if (body.capability === "user.get") res.end(JSON.stringify({ value: { user: { id: "u", name: "小王" } } }));
+  else if (body.capability === "integrations.call") res.writeHead(409).end(JSON.stringify({ error: "需要先连接「Sheets」", code: "integration_not_connected" }));
   else res.writeHead(403).end(JSON.stringify({ error: "应用没有获得权限" }));
 });
 await new Promise<void>((r) => studio.listen(0, "127.0.0.1", r));
@@ -64,6 +66,12 @@ test("工具里的 studio 用应用令牌回调 Studio 的 invoke；没给 studi
   assert.equal(seen[0].path, "/api/apps/res%3Aartifact_1/invoke");
   assert.equal(seen[0].auth, "Bearer app_tok");
   assert.deepEqual(await (await call("no_studio", { args: {} })).json(), { ok: true, result: { hasStudio: false } });
+});
+
+test("工具里的 studio.integrations.call：映射到 integrations.call，错误带上 code（还没连接）", async () => {
+  const r = await (await call("sheet", { args: {}, studio: { url: studioUrl, token: "app_tok", ref: "res:artifact_1" } })).json();
+  assert.deepEqual(r, { ok: true, result: { status: 409, code: "integration_not_connected" } });
+  assert.deepEqual(seen.at(-1).body, { capability: "integrations.call", args: { integration: "sheets", action: "read_range", input: { range: "A1" } } });
 });
 
 test("审查 M15：工具函数以 tools 对象为 this 调用（对象方法里可以用 this.helper）", async () => {

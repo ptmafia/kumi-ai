@@ -3,7 +3,7 @@ name: integration-creator
 description: 创建或完善系统集成（连接外部平台的 HTTP 接口，例如 Google Sheets、Meta 广告、Slack、GitHub、Notion）。当用户要求"连上某个平台 / 接入某个 API / 让 Agent 能读写某个系统 / 给某个集成加动作、改参数"时使用。集成经 save_integration 保存，用户在界面里填凭据或授权，用 test_integration 逐个试调动作，可用后绑定给 Agent（每个动作是一个工具）或在应用里调用。
 metadata:
   builtin: "true"
-  version: "1.0"
+  version: "1.1"
 ---
 
 # 集成创建器
@@ -37,7 +37,8 @@ metadata:
    - `baseUrl`：https 地址，不带查询串；写到所有动作共同的前缀为止（例如 `https://sheets.googleapis.com/v4`）。
    - 动作 `name`：小写字母、数字和 `_`，以字母开头。`title` 写给人看的短名，`description` 写清楚什么时候用、参数怎么填（模型靠它选工具）。
    - `path` 以 `/` 开头，路径参数写成 `{参数名}`，并且必须在 `input.properties` 里声明；不能带查询串、`//`、`..`、协议或主机。
-   - 参数去向：路径参数替换进路径（会编码）；其余参数 GET / DELETE 放进查询串，POST / PUT / PATCH 作为 JSON 请求体。所以写接口没法同时带查询参数——平台要求查询参数的写接口，换一个把参数放在请求体里的接口，或者告诉用户做不了。
+   - 参数去向：路径参数替换进路径（会编码）；其余参数 GET / DELETE 放进查询串，POST / PUT / PATCH 作为 JSON 请求体。
+   - 写接口还要查询参数（例如 Google Sheets 追加行要 `?valueInputOption=USER_ENTERED`）：把这些参数名写进动作的 `query`，例如 `"query": ["valueInputOption"]`。列在 `query` 里的参数不论什么方法都进查询串，其余照旧进请求体。`query` 里的名字必须在 `input.properties` 里声明，不能是路径参数，也不能和 API Key 的查询参数同名。
    - `input` 是 JSON Schema，根类型必须是 object；写上 `required`、`enum`、`description`，能减少模型填错。
    - `effect`：只读的 `read`，会改外部数据的 `write`（写操作在 Agent 里默认要用户确认）。读操作也想确认时设 `approval: true`。
    - `headers` 只放固定的非敏感头（API 版本之类）。
@@ -55,7 +56,7 @@ metadata:
 8. **标记可用**：所有动作都试过、结果对了，用 `save_integration` 把 `status` 改成 `ready`（只有 `ready` 的集成会给 Agent 提供工具）。
 9. **告诉用户怎么用**：
    - 给 Agent 用：在 Agent 编辑页「能力 → 系统集成」里勾选它，每个动作会成为这个 Agent 的一个工具；`credentialScope: "user"` 时，每个人用的是自己连接的账号，没连接的人会被提示去连接。
-   - 在应用里用：应用的 `studio-app.json` 声明权限 `integrations.call:<slug>`，代码里调用 `studio.invoke("integrations.call", { integration: "<slug>", action: "<动作名>", input: {...} })`，以使用者的身份和凭据执行。
+   - 在应用里用：应用的 `studio-app.json` 声明权限 `integrations.call:<slug>`，代码里调用 `studio.integrations.call("<slug>", "<动作名>", { ...参数 })`（等同于 `studio.invoke("integrations.call", { integration, action, input })`），以使用者的身份和凭据执行，返回 `{ ok, status, data, truncated }`。集成必须是 `ready`；使用者没连接时报错 409、`code` 为 `integration_not_connected`，应用要提示他去连接。只读的应用工具不能调写操作。把 slug 和动作名告诉做应用的人（或开了应用发布的 Agent）。
    - 以后要加动作、改参数：在任何会话里让开了「允许创建系统集成」的 Agent 接着改，先 `get_integration` 读出当前定义。
 
 ## 接着完善已有集成

@@ -163,6 +163,36 @@ test("地址与路径：baseUrl 必须是 https；动作路径以 / 开头，不
   assert.equal((await create(ED, def({ slug: "many", actions: Array.from({ length: 51 }, (_, i) => ({ ...action, name: `a${i}` })) }), "x")).status, 400, "最多 50 个动作");
 });
 
+test("动作的 query：列出的参数要在 input 里声明、不能是路径参数、不能与 API Key 的查询参数同名；重复的去掉", async () => {
+  const append = {
+    name: "append_row",
+    title: "追加行",
+    description: "",
+    method: "POST",
+    path: "/sheets/{sheet}/values/{range}:append",
+    input: { type: "object", properties: { sheet: { type: "string" }, range: { type: "string" }, valueInputOption: { type: "string" }, values: { type: "array" } } },
+    query: ["valueInputOption"],
+    effect: "write",
+  };
+  const bad = [
+    def({ slug: "q1", actions: [{ ...append, query: ["nope"] }] }),
+    def({ slug: "q2", actions: [{ ...append, query: ["range"] }] }),
+    def({ slug: "q3", auth: { type: "api_key", in: "query", name: "valueInputOption" }, actions: [append] }),
+    def({ slug: "q4", actions: [{ ...append, query: "valueInputOption" }] }),
+    def({ slug: "q5", actions: [{ ...append, query: ["toString"] }] }),
+  ];
+  for (const d of bad) {
+    const r = await create(ED, d, "x");
+    assert.equal(r.status, 400, `${d.slug}: ${JSON.stringify(r.body)}`);
+  }
+  assert.match((await create(ED, bad[0], "x")).body.error, /查询参数「nope」要在参数里声明/);
+  const ok = await create(ED, def({ slug: "q-ok", actions: [{ ...append, query: ["valueInputOption", "valueInputOption"] }] }), "Sheets");
+  assert.equal(ok.status, 201, JSON.stringify(ok.body));
+  assert.deepEqual(ok.body.data.actions[0].query, ["valueInputOption"]);
+  // 不写 query 的动作照旧没有这个字段
+  assert.equal((await create(ED, def({ slug: "q-none" }), "x")).body.data.actions[0].query, undefined);
+});
+
 test("slug 在工作空间内唯一：重复新建 409、改成别人的 slug 409；同时新建同名的只有一个成功", async () => {
   assert.equal((await create(ED, def(), "另一个")).status, 409);
   const other = await create(ED, def({ slug: "other-one" }), "Other");

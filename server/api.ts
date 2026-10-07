@@ -92,6 +92,7 @@ import {
 import { openSessionStore, deleteSessionStorage } from "./studio/sessions";
 import { readSessionDetail, readEntryImage, RUN_SUMMARY_COLUMNS } from "./studio/session-read";
 import { builtinSkillCommands } from "./studio/builtin-skills";
+import { log } from "./log";
 import { sessionTree, navigateSession, resendFrom, labelEntry } from "./studio/branches";
 import { builtinCatalog } from "./studio/catalog";
 import { readSpans } from "./studio/telemetry";
@@ -143,6 +144,13 @@ function ensureOrigin(req: IncomingMessage) {
   }
   if (req.headers["sec-fetch-site"] === "cross-site") fail(403, "拒绝跨站请求");
 }
+/** 打开着的运行事件流：停机前逐个发 {type:"reconnect"} 并结束，前端立即从游标续传到别的实例（事件在 events 表里）。 */
+const openRunStreams = new Set<() => void>();
+export function closeAllRunStreams(): number {
+  const n = openRunStreams.size;
+  for (const close of [...openRunStreams]) close();
+  return n;
+}
 function streamRunEvents(
   ctx: Context,
   res: ServerResponse,
@@ -157,11 +165,17 @@ function streamRunEvents(
   });
   res.flushHeaders();
   const ac = new AbortController();
+  const closeForRestart = () => {
+    if (!res.writableEnded && !res.destroyed) res.write(`data: ${JSON.stringify({ type: "reconnect" })}\n\n`);
+    ac.abort();
+  };
+  openRunStreams.add(closeForRestart);
   res.on("close", () => ac.abort());
   const heartbeat = setInterval(() => !res.writableEnded && !res.destroyed && res.write(": ping\n\n"), sseHeartbeatMs());
   void followRunEvents(ctx, runId, (e) => res.write(`id: ${e.id}\ndata: ${JSON.stringify(e)}\n\n`), { after, signal: ac.signal })
     .catch(() => {})
     .finally(() => {
+      openRunStreams.delete(closeForRestart);
       clearInterval(heartbeat);
       res.end();
     });
@@ -1141,11 +1155,14 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
   } catch (e) {
     if (!res.headersSent) {
       if (e instanceof ApiError && e.retryAfter) res.setHeader("Retry-After", String(e.retryAfter));
-      send(
-        res,
-        { error: safeError(e) },
-        e instanceof ApiError ? e.status : 500,
-      );
+      if (e instanceof ApiError && e.status < 500) send(res, { error: safeError(e) }, e.status);
+      else {
+        // 意外错误：日志里记全（栈、请求 id），对外只给通用说明 + 请求 id（不暴露库错误、路径等内部细节）
+        const reqId = (req as { reqId?: string }).reqId;
+        log.error("接口异常", { reqId, method: req.method, path: req.url?.split("?")[0], err: e });
+        const status = e instanceof ApiError ? e.status : 500;
+        send(res, { error: e instanceof ApiError ? safeError(e) : `服务内部错误${reqId ? `（请求 id：${reqId}）` : ""}`, ...(reqId ? { requestId: reqId } : {}) }, status);
+      }
     } else res.end();
   }
 }

@@ -1121,14 +1121,18 @@ async function driveStudioRun(
   // 评审 M6：nextRun 队列在释放会话锁**之前**取出并取消——否则锁释放到接力之间的窗口里，
   // 别人对这个会话的导航会在 SDK 内部触发一次"续跑"，把排着的消息消费掉。
   let queuedNext: string[] = [];
-  // 排空中不接力（新运行会被拒绝）：排着的 nextRun 消息留在 lane 的持久化队列里，不取出、不丢
-  if (mainLane && !isDraining()) {
+  if (mainLane) {
     try {
       queuedNext = await drainNextRunQueue(mainLane);
     } catch (e) {
       console.warn("[wiring] 读取 nextRun 队列失败：" + (e instanceof Error ? e.message : String(e)));
     }
   }
+  // 服务升级（排空中 / 被排空中止）不能接力新运行：把排队的消息原样还给用户，在会话里提示重新发送
+  // （终审 I6：以前会被静默留在队列里）。在 run_finished 之前发，前端事件流还开着
+  if (queuedNext.length && finalStatus !== "cancelled" && (isDraining() || finalStatus === "interrupted"))
+    emit(ctx, runId, "run_notice", { text: `服务升级期间，排队的消息没有发出，请重新发送：\n${queuedNext.join("\n\n")}` });
+
   const releaseSession = () =>
     repo(Sessions).update(
       { id: sessionId, activeRun: runId },
@@ -1217,7 +1221,8 @@ async function driveStudioRun(
   // （落定后仍留在持久化 inbox，只会被用户下一条消息悄悄捕获拼在前面），所以这里接力：
   // 会话锁已释放，取出所有 nextRun 项、从队列里取消、合成一条新输入发起新一轮。
   // 用户停止运行（cancelled）时只丢弃，不接力。
-  if (queuedNext.length && finalStatus !== "cancelled" && finalStatus !== "interrupted") {
+  // 排空中（服务升级）不能接力新运行：把排队的消息原样还给用户，在会话里提示重新发送（终审 I6：以前会被静默留在队列里）
+  if (queuedNext.length && finalStatus !== "cancelled" && finalStatus !== "interrupted" && !isDraining()) {
     void runWithHarness(ctx, agent.id, sessionId, queuedNext.join("\n\n")).catch((e) =>
       console.warn("[wiring] nextRun 接力发起失败：" + (e instanceof Error ? e.message : String(e))),
     );

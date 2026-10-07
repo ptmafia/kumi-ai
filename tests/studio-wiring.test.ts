@@ -4081,3 +4081,28 @@ test("Solo：系统提示词带上 Solo 运行约定（不中途提问、自行�
   assert.match(buildSystemPrompt(solo.data as AgentConfig, [], []), /不要停下来/);
   assert.doesNotMatch(buildSystemPrompt(normal.data as AgentConfig, [], []), /Solo 模式/);
 });
+
+test("服务升级中断的运行：排队的 nextRun 消息不接力新运行，而是在 run_finished 之前用提示原样还给用户（终审 I6）", async () => {
+  const { requestRunCancel, SERVER_RESTART_REASON } = await import("../server/studio/concurrency");
+  const hang = await startHangingChatServer();
+  try {
+    const provider = await makeProvider(hang.base + "/v1");
+    const agent = await makeAgent(provider.id, { timeoutSeconds: 30 });
+    const sessionId = await makeSession(agent.id, "drain-queue");
+    const { runId } = await runWithHarness(ctx, agent.id, sessionId, "开始一个会挂住的任务");
+    await waitUntil(() => hang.requests() >= 1, 5000, "模型请求到达");
+    await steerStudioRun(ctx, runId, "升级时排着的追问", "nextRun");
+    await waitUntil(async () => (await eventsOfRun(runId, "queue_updated")).length >= 1, 5000, "入队");
+    requestRunCancel(runId, SERVER_RESTART_REASON);
+    await whenRunSettles(runId);
+    const all = await eventsOfRun(runId);
+    const notice = all.findIndex((e: any) => e.type === "run_notice" && /升级时排着的追问/.test(e.data));
+    const finished = all.findIndex((e: any) => e.type === "run_finished");
+    assert.ok(notice >= 0, "要有提示");
+    assert.ok(notice < finished, "提示在 run_finished 之前");
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal(await countRows("runs", { sessionId }), 1, "没有接力新运行");
+  } finally {
+    await hang.close();
+  }
+});

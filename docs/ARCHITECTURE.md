@@ -109,4 +109,4 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 
 仍按实例计、不跨实例汇总的：并发上限 `MAX_CONCURRENT_RUNS`、按 API Key 限流与登录失败计数、harness 空闲淘汰。这些是容量与防护参数，多实例时按实例数折算即可。
 
-发布时可以滚动：新实例启动收尾不会碰旧实例正在驱动的运行；旧实例停机前 `drainHarnessRuns` 会给在途运行发中止并等待落定，没落定的由活着的实例按心跳过期回收。升级前已有 JSONL 正文的会话在切到 `SESSION_STORE=db` 后继续用 JSONL（历史不迁移），这些老会话同样只能由单实例访问。
+发布时可以滚动、零停机（完整手册见 [DEPLOY.md](DEPLOY.md)）：新实例启动收尾不会碰旧实例正在驱动的运行；旧实例收到 SIGTERM 后先把 `/api/readyz` 变成 503、不再接新运行，**让在途运行自然跑完**（`finishHarnessRuns`，最多 `DRAIN_TIMEOUT_MS`），到期仍没跑完的才以「服务升级」原因中止并落成 `interrupted`（`drainHarnessRuns`），最后通知事件流去别的实例续传。心跳只续本进程内存里真在跑的运行；被别的实例回收的运行会在下一次心跳时本地停止，收尾写库带状态条件，不会覆盖回收结果。升级前已有 JSONL 正文的会话在切到 `SESSION_STORE=db` 后继续用 JSONL（历史不迁移），这些老会话同样只能由单实例访问。

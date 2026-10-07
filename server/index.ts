@@ -156,6 +156,8 @@ if (settled.settled + settled.failed + settled.pending > 0)
       (settled.pending ? `，${settled.pending} 个超出预算` : "") +
       (settled.failed || settled.pending ? "（将在下次发消息时再处理）" : ""),
   );
+// 数据保留期清理（server/studio/retention.ts）：过期运行的事件 / 追踪等明细、过期令牌
+(await import("./studio/retention")).startRetention();
 lifecycle.markReady();
 log.info("Pi Studio 已就绪", { url: `http://${host}:${port}`, dataDir, version: appVersion(), production });
 if (!production) console.log(`\n  π Pi Studio\n  http://${host}:${port}\n  数据保存在 ${dataDir}\n  按 Ctrl+C 停止服务\n`);

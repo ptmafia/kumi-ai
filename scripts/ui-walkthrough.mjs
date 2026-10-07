@@ -211,8 +211,10 @@ try {
   const m2boot = await apiCall("GET", "/bootstrap");
   const m2seed = m2boot.resources.find((r) => r.kind === "agent" && r.name === "落地页诊断助手");
   // 查看者成员先以 owner 身份建好，最后两步用它登录
-  const m2member = await apiCall("POST", "/members", { name: "只读者", email: "viewer@example.com", password: "viewer-pass-123", role: "viewer" });
-  if (m2member.error) errors.push("创建查看者失败：" + m2member.error);
+  // 添加成员 = 一次性邀请链接（安全审查 C1）：退出登录后用这个链接建号加入
+  const m2member = await apiCall("POST", "/members", { email: "viewer@example.com", role: "viewer" });
+  if (m2member.error) errors.push("邀请查看者失败：" + m2member.error);
+  const viewerInvite = new URL(m2member.inviteUrl ?? base).hash;
   // "审批"那一步把"示例营销指标"改成了调用前确认；下面的调试发送要一次跑完，这里改回来
   const m2metrics = m2boot.resources.find((r) => r.kind === "tool" && r.name === "示例营销指标");
   if (m2metrics?.data.approval) {
@@ -356,21 +358,68 @@ try {
     if (again !== saved) throw new Error(`放弃后再打开应是已保存的描述，实测"${again}"`);
   });
   await m3close();
-  // ---- M3：资产库缩略图与详情（"资产分栏"那一步建过一份"走查资产"）
-  await step("资产库-缩略图", async () => {
+  // ---- 资产库（资产模型重构）：列表、新建目录、移动进目录、面包屑、分享对话框、回收站与恢复、详情（"资产分栏"那一步建过一份"走查资产"）
+  const assetList = () => page.getByRole("list", { name: "资产" });
+  const rowMenu = (name) => assetList().getByRole("listitem").filter({ hasText: name }).getByRole("button", { name: `${name} 的操作` });
+  await step("资产库-列表", async () => {
     await page.goto(base + "/#/assets");
-    await page.getByRole("list", { name: "资产" }).getByRole("link", { name: /走查资产/ }).locator('[data-thumb="mounted"] iframe[sandbox="allow-scripts"]').waitFor();
+    await assetList().getByRole("link", { name: "走查资产" }).waitFor();
+  });
+  await step("资产库-新建目录", async () => {
+    await page.getByRole("button", { name: "新建目录", exact: true }).click();
+    await page.getByRole("dialog").getByLabel("名称").fill("走查目录");
+    await page.getByRole("dialog").getByRole("button", { name: "新建", exact: true }).click();
+    await assetList().getByRole("link", { name: "走查目录" }).waitFor();
+  });
+  await step("资产库-移动", async () => {
+    await rowMenu("走查资产").click();
+    await page.getByRole("menuitem", { name: "移动到…" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "走查目录" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "移动", exact: true }).click();
+    await page.getByRole("dialog").waitFor({ state: "detached" });
+    if (await assetList().getByRole("link", { name: "走查资产" }).count()) throw new Error("移进目录后不应再出现在根目录");
+  });
+  await step("资产库-目录与面包屑", async () => {
+    await assetList().getByRole("link", { name: "走查目录" }).click();
+    await page.getByRole("navigation", { name: "当前位置" }).getByRole("link", { name: "走查目录" }).waitFor();
+    await assetList().getByRole("link", { name: "走查资产" }).waitFor();
+  });
+  await step("资产库-分享对话框", async () => {
+    await rowMenu("走查资产").click();
+    await page.getByRole("menuitem", { name: "分享…" }).click();
+    const dlg = page.getByRole("dialog").filter({ hasText: "分享「走查资产」" });
+    await dlg.getByRole("combobox", { name: "空间成员的权限" }).waitFor();
+    await dlg.getByRole("button", { name: "取消", exact: true }).click();
+    await dlg.waitFor({ state: "detached" });
+  });
+  await step("资产库-回收站与恢复", async () => {
+    await rowMenu("走查资产").click();
+    await page.getByRole("menuitem", { name: "移到回收站" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "移到回收站", exact: true }).click();
+    await page.getByRole("alertdialog").waitFor({ state: "detached" });
+    await page.getByRole("radiogroup", { name: "范围" }).getByRole("radio", { name: "回收站" }).click();
+    await rowMenu("走查资产").click();
+    await page.getByRole("menuitem", { name: "恢复" }).click();
+    await page.getByText("已恢复「走查资产」").first().waitFor();
+    await page.getByRole("radiogroup", { name: "范围" }).getByRole("radio", { name: "全部" }).click();
   });
   await step("资产详情", async () => {
-    await page.getByRole("list", { name: "资产" }).getByRole("link", { name: /走查资产/ }).click();
+    await page.goto(base + "/#/assets");
+    await assetList().getByRole("link", { name: "走查目录" }).click();
+    await assetList().getByRole("link", { name: "走查资产" }).click();
     await page.locator('header[aria-label="资产页头"]').getByRole("heading", { name: "走查资产" }).waitFor();
     // 原 ui-audit-legacy 的 R3：预览要撑满剩余高度，不能只有内容那么高
-    const h = (await page.locator('iframe[sandbox="allow-scripts"]').boundingBox())?.height ?? 0;
+    const frame = page.locator('iframe[sandbox="allow-scripts"]').first();
+    await frame.waitFor();
+    const h = (await frame.boundingBox())?.height ?? 0;
     if (h < 400) throw new Error(`资产预览只有 ${Math.round(h)}px 高`);
+    // bootstrap 不带正文：详情页按需取回，iframe 里有内容
+    const html = (await frame.first().getAttribute("srcdoc")) ?? "";
+    if (!html.includes("&lt;h1&gt;走查资产")) throw new Error("资产预览没有正文");
   });
   // ---- M3：设置页逐个子页（spec §18.3 第 8 步）
   await page.goto(base + "/#/settings/models");
-  for (const label of ["模型连接", "成员", "API Key", "脚本执行", "操作审计", "数据与存储"])
+  for (const label of ["模型连接", "成员", "API Key", "执行服务（沙箱）", "应用发布", "操作审计", "数据与存储"])
     await step(`设置-${label}`, async () => {
       await page.getByRole("navigation", { name: "设置分区" }).getByRole("button", { name: label, exact: true }).click();
       await page.getByRole("heading", { name: label, exact: true }).waitFor();
@@ -399,9 +448,12 @@ try {
     if ((await page.content()).includes(secret)) throw new Error("关掉之后页面上不应再出现明文");
   });
   // 原 ui-audit-legacy 的 R4：失败提示不能是白底
+  let sandboxModeBefore = "";
   await step("设置-失败提示", async () => {
     allowHttp400 = true;
-    await page.getByRole("navigation", { name: "设置分区" }).getByRole("button", { name: "脚本执行", exact: true }).click();
+    await page.getByRole("navigation", { name: "设置分区" }).getByRole("button", { name: "执行服务（沙箱）", exact: true }).click();
+    sandboxModeBefore = (await page.getByRole("radio", { checked: true }).first().textContent()) ?? "";
+    await page.getByRole("radio", { name: "自建执行服务", exact: true }).click();
     await page.getByLabel("执行服务 URL").fill("https://10.0.0.1/execute");
     await page.getByRole("button", { name: "保存执行设置", exact: true }).click();
     const toast = page.locator('[data-sonner-toast][data-type="error"]').first();
@@ -411,8 +463,9 @@ try {
     if (/^rgba?\(255, 255, 255(, 1)?\)$/.test(bg) || bg === "rgba(0, 0, 0, 0)") throw new Error("失败提示是白底：" + bg);
   });
   allowHttp400 = false;
-  // 没保存成功的 URL 留在表单里，之后离开这一页会先问"放弃未保存的更改？"（终审 M2）：清回已保存的空值
+  // 没保存成功的 URL 留在表单里，之后离开这一页会先问"放弃未保存的更改？"（终审 M2）：清回已保存的空值、切回原来的模式
   await page.getByLabel("执行服务 URL").fill("");
+  if (sandboxModeBefore) await page.getByRole("radio", { name: sandboxModeBefore, exact: true }).click();
 
   await step("搜索弹窗", async () => {
     await page.getByRole("button", { name: "搜索", exact: true }).click();
@@ -424,6 +477,9 @@ try {
   });
   await page.keyboard.press("Escape");
 
+  // 会话默认私有（资产模型）：先分享给空间成员查看，查看者那一步才看得到
+  const shared = await apiCall("PUT", `/assets/${sessionId}/sharing`, { visibility: "view" });
+  if (shared.error) errors.push("分享会话失败：" + shared.error);
   // ---- M3：退出登录（spec §18.3 第 9 步），之后用查看者登录
   await step("退出登录", async () => {
     await page.getByRole("button", { name: /^个人菜单 · / }).click();
@@ -433,8 +489,8 @@ try {
 
   // ---- M2：查看者（spec §3、§9.7）
   await step("查看者-Agent 列表", async () => {
-    await page.locator('input[type="email"]').waitFor();
-    await page.locator('input[type="email"]').fill("viewer@example.com");
+    await page.goto(base + "/" + viewerInvite);
+    await page.getByPlaceholder("你的名字").fill("只读者");
     await page.locator('input[type="password"]').fill("viewer-pass-123");
     await page.locator('button[type="submit"]').click();
     await page.getByText("新对话").first().waitFor({ timeout: 15000 });

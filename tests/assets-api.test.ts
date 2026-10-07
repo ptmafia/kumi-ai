@@ -95,6 +95,7 @@ test("会话消息存成资产；数据表的行可以查看", async () => {
   const saved = await call(ALICE, "/assets/messages", "POST", { sessionId: s.id, entryId: reply.id });
   assert.equal(saved.status, 201, JSON.stringify(saved.body));
   assert.equal(saved.body.kind, "message");
+  assert.doesNotMatch(saved.body.name, /[*`#_]|\]\(/, "自动取的名字不带 Markdown 记号：" + saved.body.name);
   assert.equal((await call(ALICE, `/assets/${saved.body.id}`)).body.data.content, reply.content);
   assert.equal((await call(BOB, "/assets/messages", "POST", { sessionId: s.id, entryId: reply.id })).status, 404, "看不到的会话不能存");
 
@@ -107,4 +108,13 @@ test("会话消息存成资产；数据表的行可以查看", async () => {
   const rows = await call(ALICE, `/assets/${t.id}/rows`);
   assert.deepEqual(rows.body.map((x: any) => [x.key, x.value]), [["week-1", { done: 3 }]]);
   assert.equal((await call(BOB, `/assets/${t.id}/rows`)).status, 404, "个人数据表别人看不到");
+});
+
+test("plainTitle：去掉标题、强调、代码、链接、列表记号；跳过代码块围栏；标识符里的下划线保留", async () => {
+  const { plainTitle } = await import("../server/assets/api.ts");
+  assert.equal(plainTitle("当前为**演示模式**，说明"), "当前为演示模式，说明");
+  assert.equal(plainTitle("## 标题 `code` 和 [链接](http://x)"), "标题 code 和 链接");
+  assert.equal(plainTitle("- 列表 *强调* 与 landing_page"), "列表 强调 与 landing_page");
+  assert.equal(plainTitle("```\nconst a\n```"), "const a");
+  assert.equal(Array.from(plainTitle("字".repeat(100))).length, 60);
 });

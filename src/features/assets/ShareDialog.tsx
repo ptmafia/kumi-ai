@@ -113,6 +113,7 @@ export function ShareDialog({ assetId, name, onClose, onSaved }: { assetId: stri
                   </li>
                 ))}
               </ul>
+              {candidates.length === 0 && sharing.grants.length === 0 && <p className="m-0 text-caption text-ink-3">空间里还没有其他成员；在「设置 · 成员」里邀请后就可以分享给他们。</p>}
               {candidates.length > 0 && (
                 <Select
                   value={adding}

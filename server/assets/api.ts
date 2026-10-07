@@ -18,6 +18,21 @@ export async function assertUnreferenced(ctx: Context, id: string): Promise<void
   if (refs.length) fail(409, `请先在 ${refs.map((a) => a.name).join("、")} 中解除绑定`);
 }
 
+/** 消息的默认名字：第一行非空文字，去掉 Markdown 记号（标题、强调、代码、链接、列表符号），截到 60 字 */
+export function plainTitle(markdown: string): string {
+  const line = markdown.split("\n").map((l) => l.trim()).find((l) => l && !/^(```|---|\|)/.test(l)) ?? "";
+  const text = line
+    .replace(/^#+\s*/, "")
+    .replace(/^([-*+]|\d+\.)\s+/, "")
+    .replace(/^>\s*/, "")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/(\*\*|__|`|~~)/g, "")
+    // 单个 * / _ 只在成对包住文字（强调）时去掉，landing_page 这类标识符保留
+    .replace(/(^|[\s(（])[*_]([^*_\s][^*_]*?)[*_](?=$|[\s,.，。:：;；!！?？)）])/g, "$1$2")
+    .trim();
+  return Array.from(text).slice(0, 60).join("");
+}
+
 type Helpers = { send: (res: ServerResponse, body: unknown, status?: number) => void; json: (req: IncomingMessage, max: number) => Promise<unknown> };
 
 /** 回收站里可以恢复的类型；其余类型删除即彻底删除（有引用或外部副作用：发布的应用、Agent 的会话……） */
@@ -117,7 +132,7 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
     if (!m) fail(404, "找不到这条消息");
     const content = String(m!.content || "").trim();
     if (!content) fail(400, "这条消息没有文字内容");
-    const name = b.name || content.split("\n")[0].replace(/^#+\s*/, "").slice(0, 60) || "保存的消息";
+    const name = b.name || plainTitle(content) || "保存的消息";
     const a = await createAsset(ctx, "message", name, { content, sessionId: s.id, entryId: b.entryId, agentId: s.agentId }, { parentId: b.parentId ?? null });
     await audit(ctx, "asset.message.save", a.id, { sessionId: s.id });
     h.send(res, item(a, await ownerNames([a.ownerId])), 201);

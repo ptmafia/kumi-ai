@@ -126,7 +126,7 @@ import { auth as mcpAuth } from "@modelcontextprotocol/sdk/client/auth.js";
 import { hasOauthStateCookie, oauthProviderFor, oauthStateCookie, studioBaseUrl, takePendingAuth } from "./oauth";
 import { validateUrl, safeHeaders, safeFetch } from "./network";
 import { invalidateWorkspaceSecrets, workspaceRedactor } from "./redact";
-import type { AgentConfig, Kind } from "../shared/types";
+import type { AgentConfig, IntegrationConfig, Kind, Resource } from "../shared/types";
 
 /** 应用资产（format:"app"）只有作者能改、删、下线；分享到空间只是让别人能用 */
 function requireAppAuthor(ctx: Context, r: { kind: string; data: any }) {
@@ -167,10 +167,15 @@ function ensureOrigin(req: IncomingMessage) {
   if (req.headers["sec-fetch-site"] === "cross-site") fail(403, "拒绝跨站请求");
 }
 /** OAuth 回调落地页（MCP 与系统集成；浏览器直接打开的 HTML，按请求语言）。文案里可能带集成名之类的用户输入：一律转义 */
-function oauthPage(res: ServerResponse, status: number, title: string, body: string) {
+/**
+ * 系统集成授权成功的落地页：经同源的 BroadcastChannel 告诉本站页面刷新连接状态；发起授权的那个页面回 ack 时自己关掉
+ * （只有本站页面用 window.open 打开的窗口才关得掉；频道天然只在同源之间，授权页与平台收不到）。频道名同 src/features/connections/integrations/api.ts。
+ */
+const OAUTH_DONE_SCRIPT = `<script>(function(){try{var c=new BroadcastChannel("pi-integration-oauth");c.onmessage=function(e){if(e.data&&e.data.type==="ack"){c.close();window.close()}};c.postMessage({type:"done"});setTimeout(function(){c.close()},5000)}catch(e){}})()</script>`;
+function oauthPage(res: ServerResponse, status: number, title: string, body: string, o: { notify?: boolean } = {}) {
   const esc = (v: string) => v.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
   res.writeHead(status, { "Content-Type": "text/html; charset=utf-8" });
-  res.end(`<!doctype html><meta charset=utf-8><title>${esc(title)}</title><body style="font-family:system-ui;padding:3rem;text-align:center"><h1>${esc(title)}</h1><p>${esc(body)}</p></body>`);
+  res.end(`<!doctype html><meta charset=utf-8><title>${esc(title)}</title><body style="font-family:system-ui;padding:3rem;text-align:center"><h1>${esc(title)}</h1><p>${esc(body)}</p>${o.notify ? OAUTH_DONE_SCRIPT : ""}</body>`);
 }
 const INLINE_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 /** 首次初始化是否需要口令：生产环境一律需要（新部署谁先访问谁成为所有者，安全审查 C6）；设了 SETUP_TOKEN 也需要 */
@@ -488,7 +493,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const { completeIntegrationAuth } = await import("./integrations/oauth");
         const done = await completeIntegrationAuth(entry, url.searchParams.get("code") || "");
         await audit(done.ctx, "integration.authorize.complete", done.integration.id, { scope: done.scope });
-        return oauthPage(res, 200, translate(lang, "授权完成"), translate(lang, "可以关闭此窗口，回到 Pi Studio 继续操作。"));
+        return oauthPage(res, 200, translate(lang, "授权完成"), translate(lang, "可以关闭此窗口，回到 Pi Studio 继续操作。"), { notify: true });
       } catch (e) {
         if (!(e instanceof ApiError)) throw e;
         return oauthPage(res, e.status, translate(lang, "授权未完成"), redactSecrets(e.localized(lang)));
@@ -894,6 +899,11 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       await audit(ctx, "integration.authorize.start", parts[1], { scope: b.scope });
       res.setHeader("Set-Cookie", oauthStateCookie(out.state, "/api/integrations/oauth"));
       return send(res, { authorizeUrl: out.authorizeUrl });
+    }
+    // 当前用户对本空间看得到的每个集成的连接状态（列表、Agent 编辑页一次取齐）：规则同 GET /integrations/:id/connection
+    if (parts[0] === "integrations" && parts[1] === "connections" && parts.length === 2 && method === "GET") {
+      const { connectionsOf } = await import("./integrations/credentials");
+      return send(res, await connectionsOf(ctx, (await resources(ctx, "integration")) as Resource<IntegrationConfig>[]));
     }
     // 集成构建助手（「用 AI 新建集成」）：返回开了「允许创建系统集成」的 Agent，没有就建一个（每个工作空间一个）
     if (parts[0] === "integrations" && parts[1] === "assistant" && parts.length === 2 && method === "POST") {

@@ -500,3 +500,39 @@ test("改了 OAuth 令牌地址的主机：已存的凭据同样清掉（refresh
   assert.equal(await countRows("integration_credentials", { integrationId: id }), 0);
   void encrypt;
 });
+
+test("批量连接状态 GET /integrations/connections：只含调用者看得到的集成；每个人凭据只看自己的；全空间看信封；无需认证一律已连接；需要重新授权带出来", async () => {
+  const wsConnected = await make({}, { token: "batch-ws-token-111" });
+  const wsEmpty = await make();
+  const perUser = await make({ credentialScope: "user" });
+  const none = await make({ auth: { type: "none" } });
+  const reauth = await make({ credentialScope: "user", auth: oauthAuth() });
+  assert.equal((await call(ALICE, `/integrations/${perUser}/credentials`, "PUT", { scope: "user", credentials: { token: "batch-alice-222" } })).status, 200);
+  // 有 token 但标了需要重新授权：直接写库（只能由服务端写入）
+  await insertRow("integration_credentials", { integrationId: reauth, userId: "u_ie_alice", workspaceId: ws, secret: encrypt(JSON.stringify({ oauth: { accessToken: "batch-old-333", expiresAt: 123 }, needsReauth: true })), updatedAt: Date.now() });
+  // Alice 自己的私有集成：Bob 看不到，也不该出现在他的结果里
+  const priv = await call(ALICE, "/resources", "POST", { kind: "integration", name: "Private", data: def({ slug: "batch-private" }) });
+  assert.equal(priv.status, 201, JSON.stringify(priv.body));
+  assert.equal((await call(ALICE, `/assets/${priv.body.id}/sharing`, "PUT", { visibility: "private" })).status, 200);
+
+  const a = await call(ALICE, "/integrations/connections");
+  assert.equal(a.status, 200, JSON.stringify(a.body));
+  assert.deepEqual(a.body[wsConnected], { connected: true, scope: "workspace" });
+  assert.deepEqual(a.body[wsEmpty], { connected: false, scope: "workspace" });
+  assert.deepEqual(a.body[perUser], { connected: true, scope: "user" });
+  assert.deepEqual(a.body[none], { connected: true, scope: "workspace" });
+  assert.deepEqual(a.body[reauth], { connected: false, scope: "user", expiresAt: 123, needsReauth: true });
+  assert.ok(priv.body.id in a.body);
+  assert.ok(!a.text.includes("batch-"), "响应里没有凭据");
+  // 与单个接口一致
+  for (const id of [wsConnected, wsEmpty, perUser, none, reauth]) assert.deepEqual((await call(ALICE, `/integrations/${id}/connection`)).body, a.body[id]);
+
+  const b = await call(BOB, "/integrations/connections");
+  assert.equal(b.status, 200);
+  assert.deepEqual(b.body[perUser], { connected: false, scope: "user" }, "不用 Alice 的");
+  assert.deepEqual(b.body[reauth], { connected: false, scope: "user" });
+  assert.deepEqual(b.body[wsConnected], { connected: true, scope: "workspace" });
+  assert.ok(!(priv.body.id in b.body), "看不到的集成不在结果里");
+  // 查看者同样能查自己的
+  assert.equal((await call(VIEWER, "/integrations/connections")).status, 200);
+});

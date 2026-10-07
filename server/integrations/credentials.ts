@@ -3,6 +3,7 @@
 // - 每个人：integration_credentials（workspaceId, integrationId, userId），成员自己连、只给自己用。
 // credentialScope=user 的集成只读调用者自己的那一份，绝不回落到全空间信封（全空间信封里只该有 OAuth 的 clientSecret）。
 // 这里的任何返回值、错误信息都不带凭据内容；写入后让工作空间的脱敏清单重载。
+import { In } from "typeorm";
 import { getDataSource, repo } from "../db/data-source.ts";
 import { AssetIntegrations, Assets, IntegrationCredentials } from "../db/entities.ts";
 import { decrypt, encrypt, fail, now, requireOwner, resource, transaction, type Context } from "../store";
@@ -156,16 +157,53 @@ export function usable(cfg: IntegrationConfig, env: CredentialEnvelope | null): 
   }
 }
 
-/** 调用者看到的连接状态（不含任何凭据内容） */
-export async function connectionOf(ctx: Context, integration: Resource<IntegrationConfig>): Promise<Connection> {
+/** 按凭据算连接状态（不含任何凭据内容） */
+function connectionFrom(integration: Resource<IntegrationConfig>, env: CredentialEnvelope | null): Connection {
   const cfg = integration.data;
   const scope = scopeOf(integration);
   if (cfg.auth?.type === "none") return { connected: true, scope };
-  const env = await getCredential(ctx, integration);
   const out: Connection = { connected: usable(cfg, env), scope };
   if (cfg.auth?.type === "oauth2" && env?.oauth?.expiresAt) out.expiresAt = env.oauth.expiresAt;
   if (env?.needsReauth) out.needsReauth = true;
   return out;
+}
+
+/** 调用者看到的连接状态（不含任何凭据内容） */
+export async function connectionOf(ctx: Context, integration: Resource<IntegrationConfig>): Promise<Connection> {
+  if (integration.data.auth?.type === "none") return connectionFrom(integration, null);
+  return connectionFrom(integration, await getCredential(ctx, integration));
+}
+
+const decryptStored = (raw: string | null | undefined) => {
+  try {
+    return parseStored(decrypt(raw ?? null));
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * 一批集成的连接状态（列表、Agent 编辑页用，免得逐个请求）：规则与 connectionOf 相同——每个人凭据只看调用者自己的，
+ * 全空间看集成的信封。调用方负责只传调用者看得到的集成。全空间与每个人各查一次库（分批 In）。
+ */
+export async function connectionsOf(ctx: Context, list: Resource<IntegrationConfig>[]): Promise<Record<string, Connection>> {
+  const needs = list.filter((i) => i.data.auth?.type !== "none");
+  const wsIds = needs.filter((i) => scopeOf(i) === "workspace").map((i) => i.id);
+  const userIds = needs.filter((i) => scopeOf(i) === "user").map((i) => i.id);
+  const envs = new Map<string, CredentialEnvelope | null>();
+  for (let n = 0; n < wsIds.length; n += 500) {
+    const assets = await repo(Assets).find({ where: { workspaceId: ctx.workspaceId, kind: "integration", id: In(wsIds.slice(n, n + 500)) }, select: { id: true, locatorId: true } });
+    const locs = assets.map((a) => a.locatorId).filter((l): l is string => !!l);
+    const rows = locs.length ? await repo(AssetIntegrations).find({ where: { id: In(locs) }, select: { id: true, secret: true } }) : [];
+    const secretOf = new Map(rows.map((r) => [r.id, r.secret]));
+    for (const a of assets) envs.set(a.id, decryptStored(a.locatorId ? secretOf.get(a.locatorId) : null));
+  }
+  if (ctx.userId)
+    for (let n = 0; n < userIds.length; n += 500) {
+      const rows = await repo(IntegrationCredentials).find({ where: { workspaceId: ctx.workspaceId, userId: ctx.userId, integrationId: In(userIds.slice(n, n + 500)) } });
+      for (const r of rows) envs.set(r.integrationId, decryptStored(r.secret));
+    }
+  return Object.fromEntries(list.map((i) => [i.id, connectionFrom(i, envs.get(i.id) ?? null)]));
 }
 
 /**

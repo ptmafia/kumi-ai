@@ -6,7 +6,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatTime } from "@/lib/format";
-import { changedFieldLabels, joinList, type ConnKind } from "./model";
+import { changedFieldLabels, joinList, type HistoryKind } from "./model";
 import { t } from "@/lib/i18n";
 
 /**
@@ -21,7 +21,7 @@ export function HistoryPanel({
   blockedReason,
   onRolledBack,
 }: {
-  kind: ConnKind;
+  kind: HistoryKind;
   resource: Resource;
   canRollback: boolean;
   blockedReason: string | null;

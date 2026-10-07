@@ -210,8 +210,21 @@ export function endBusy(m: BusyMap, id: string, b: ConnBusy): BusyMap {
   return rest;
 }
 
-/** 历史版本与当前配置相比，哪些字段不一样（只列字段名，spec §10.3「历史」页）。 */
-const FIELD_LABELS: Record<ConnKind, [string, string][]> = {
+/** 历史版本与当前配置相比，哪些字段不一样（只列字段名，spec §10.3「历史」页）。系统集成的抽屉也用这个「历史」页。 */
+export type HistoryKind = ConnKind | "integration";
+const FIELD_LABELS: Record<HistoryKind, [string, string][]> = {
+  integration: [
+    ["name", t("名称")],
+    ["description", t("说明")],
+    ["slug", t("标识")],
+    ["status", t("状态")],
+    ["docsUrl", t("文档链接")],
+    ["baseUrl", t("基础地址")],
+    ["auth", t("认证方式")],
+    ["credentialScope", t("凭据范围")],
+    ["headers", t("固定请求头")],
+    ["actions", t("动作")],
+  ],
   tool: [
     ["name", t("名称")],
     ["description", t("描述")],
@@ -240,7 +253,7 @@ const FIELD_LABELS: Record<ConnKind, [string, string][]> = {
 const canonical = (key: string, v: unknown) =>
   JSON.stringify(key === "enabledTools" && Array.isArray(v) ? [...v].sort() : v === undefined ? null : v);
 
-export function changedFieldLabels(kind: ConnKind, before: { name: string; data: any }, after: { name: string; data: any }): string[] {
+export function changedFieldLabels(kind: HistoryKind, before: { name: string; data: any }, after: { name: string; data: any }): string[] {
   return FIELD_LABELS[kind]
     .filter(([key]) =>
       key === "name" ? before.name !== after.name : canonical(key, before.data?.[key]) !== canonical(key, after.data?.[key]),

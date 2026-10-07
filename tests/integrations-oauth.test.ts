@@ -231,6 +231,9 @@ test("回调：没有 state Cookie 拒绝（不换 token、state 仍可用）；
 
   const ok = await callback(`code=${s.code}&state=${s.state}`, s.cookie);
   assert.equal(ok.status, 200, ok.text);
+  // 成功页经同源频道通知本站页面刷新（发起授权的页面回 ack 后自己关掉）；失败页不带脚本
+  assert.match(ok.text, /new BroadcastChannel\("pi-integration-oauth"\)/);
+  assert.ok(!stranger.text.includes("<script>"));
   assert.equal(fake.calls.length, before + 1);
   const tc = fake.calls.at(-1)!;
   assert.equal(tc.form.get("grant_type"), "authorization_code");

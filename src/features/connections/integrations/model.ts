@@ -1,0 +1,209 @@
+/**
+ * 「连接与能力 → 系统集成」的纯逻辑（docs/superpowers/specs/2026-10-07-integrations-design.md §5）：
+ * 列表的状态标签与搜索、连接状态、凭据表单的字段（随认证方式与凭据范围变化）、动作参数、试调用的参数预填与解析。
+ * 凭据只经 PUT /integrations/:id/credentials 写入，这里不保存、也不回显任何凭据。
+ */
+import type { CredentialEnvelope, IntegrationAction, IntegrationConfig, Resource } from "../../../../shared/types";
+import type { Pill } from "@/components/ResourceRow";
+import { integrationTags } from "@/features/agents/capabilities";
+import { t } from "@/lib/i18n";
+
+export type CredentialScope = IntegrationConfig["credentialScope"];
+/** GET /integrations/:id/connection 与 GET /integrations/connections 的一项（server/integrations/credentials.ts） */
+export type Connection = { connected: boolean; scope: CredentialScope; expiresAt?: number; needsReauth?: boolean };
+export type ConnectionMap = Record<string, Connection>;
+/** 连接状态：还没查到（loading）时不显示 */
+export type ConnectionState = "connected" | "disconnected" | "reauth" | "unknown";
+
+export const configOf = (r: Pick<Resource, "data">): Partial<IntegrationConfig> => (r.data ?? {}) as Partial<IntegrationConfig>;
+
+export function connectionState(c: Connection | undefined): ConnectionState {
+  if (!c) return "unknown";
+  if (c.needsReauth) return "reauth";
+  return c.connected ? "connected" : "disconnected";
+}
+
+/** 连接状态的标签；每个人凭据写「我的…」，免得以为是全空间的状态 */
+export function connectionPill(c: Connection | undefined): Pill | null {
+  const s = connectionState(c);
+  if (s === "unknown") return null;
+  if (s === "reauth") return { tone: "warn", icon: "alert", label: t("需要重新授权") };
+  const mine = c!.scope === "user";
+  return s === "connected"
+    ? { tone: "ok", icon: "check", label: mine ? t("我已连接") : t("已连接") }
+    : { tone: "neutral", icon: "slash", label: mine ? t("我未连接") : t("未连接") };
+}
+
+/** 列表行的标签：状态（草稿 / 可用）、我的连接状态、认证方式、动作数 */
+export function integrationPills(r: Pick<Resource, "data">, c: Connection | undefined): Pill[] {
+  const tag = integrationTags(r);
+  const conn = connectionPill(c);
+  return [
+    tag.draft ? { tone: "neutral", icon: "clock", label: tag.statusLabel } : { tone: "ok", icon: "check", label: tag.statusLabel },
+    ...(conn ? [conn] : []),
+    { tone: "neutral", icon: null, label: tag.authLabel },
+    { tone: "neutral", icon: null, label: tag.actionsText },
+  ];
+}
+
+/** 搜索：名称、slug、说明，不分大小写 */
+export function filterIntegrations<T extends Pick<Resource, "name" | "data">>(list: T[], query: string): T[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return list;
+  return list.filter((r) => {
+    const d = configOf(r);
+    return `${r.name} ${d.slug ?? ""} ${d.description ?? ""}`.toLowerCase().includes(q);
+  });
+}
+
+/** 列表行的主操作：没连接（且需要连接的人能连）时「连接」，其余「查看」 */
+export function primaryIntegrationAction(r: Pick<Resource, "data">, c: Connection | undefined, owner: boolean): "connect" | "open" {
+  const s = connectionState(c);
+  if (s !== "disconnected" && s !== "reauth") return "open";
+  // 全空间凭据只有所有者能填；每个人凭据人人都能连自己的
+  return c!.scope === "user" || owner ? "connect" : "open";
+}
+
+/** 连接状态合并：批量结果里没有的（刚建的、没查到的）保留原来的；单个接口拿到的覆盖进去 */
+export function mergeConnections(prev: ConnectionMap, next: ConnectionMap): ConnectionMap {
+  return { ...prev, ...next };
+}
+
+/** OAuth 回调地址：要在平台的应用设置里登记 */
+export const oauthCallbackUrl = (origin: string) => `${origin.replace(/\/+$/, "")}/api/integrations/oauth/callback`;
+
+// ---- 凭据表单 ----------------------------------------------------------------
+
+export type CredentialField = "apiKey" | "token" | "username" | "password" | "clientSecret";
+export const CREDENTIAL_LABEL: Record<CredentialField, () => string> = {
+  apiKey: () => "API Key",
+  token: () => "Token",
+  username: () => t("用户名"),
+  password: () => t("密码"),
+  clientSecret: () => "Client Secret",
+};
+
+/**
+ * 一个范围的凭据表单该有哪些输入框：
+ * - workspace 范围（所有者填）：凭据是全空间的 → 按认证方式；OAuth 只填 Client Secret（令牌靠「授权」拿）；
+ *   凭据是每个人的 → 全空间只放 OAuth 的 Client Secret（属于集成本身），其他认证方式没有全空间表单。
+ * - user 范围（每个人填自己的）：按认证方式；OAuth 不填表单，走「授权」。
+ */
+export function credentialFields(auth: IntegrationConfig["auth"]["type"] | undefined, credentialScope: CredentialScope, formScope: CredentialScope): CredentialField[] {
+  if (formScope === "workspace" && credentialScope === "user") return auth === "oauth2" ? ["clientSecret"] : [];
+  switch (auth) {
+    case "api_key":
+      return ["apiKey"];
+    case "bearer":
+      return ["token"];
+    case "basic":
+      return ["username", "password"];
+    case "oauth2":
+      return formScope === "workspace" ? ["clientSecret"] : [];
+    default:
+      return [];
+  }
+}
+
+/** 必填的字段：Basic 的密码可以空（有的平台把 Key 当用户名、密码留空），OAuth 公开客户端可以没有 Client Secret */
+export const requiredFields = (fields: CredentialField[]): CredentialField[] => fields.filter((f) => f !== "password" && f !== "clientSecret");
+
+export function canSaveCredentials(fields: CredentialField[], values: Partial<Record<CredentialField, string>>): boolean {
+  if (!fields.length) return false;
+  const required = requiredFields(fields);
+  if (required.length) return required.every((f) => !!values[f]?.trim());
+  return fields.some((f) => !!values[f]?.trim());
+}
+
+/** 表单 → 凭据信封：只带这张表单的字段、去掉空的；密钥两头的空白去掉（粘贴时常带换行） */
+export function credentialEnvelope(fields: CredentialField[], values: Partial<Record<CredentialField, string>>): CredentialEnvelope {
+  const out: CredentialEnvelope = {};
+  for (const f of fields) {
+    const v = values[f]?.trim();
+    if (v) out[f] = v;
+  }
+  return out;
+}
+
+// ---- 动作与试调用 --------------------------------------------------------------
+
+export type ActionParam = { name: string; type: string; required: boolean; description: string; location: "path" | "query" | "body" };
+
+/** 动作的参数：input 的 properties；位置按调用引擎的规则（路径里的 {x}、query 列出的、其余 GET / DELETE 进查询串、其他进请求体） */
+export function actionParams(a: Pick<IntegrationAction, "path" | "method" | "input" | "query">): ActionParam[] {
+  const props = (a.input?.properties ?? {}) as Record<string, any>;
+  const required = new Set<string>(Array.isArray(a.input?.required) ? a.input.required : []);
+  const inPath = new Set([...(a.path ?? "").matchAll(/\{([^}]+)\}/g)].map((m) => m[1]));
+  const inQuery = new Set(a.query ?? []);
+  const bodyless = a.method === "GET" || a.method === "DELETE";
+  return Object.entries(props).map(([name, s]) => ({
+    name,
+    type: Array.isArray(s?.type) ? s.type.join(" | ") : String(s?.type ?? (s?.enum ? "enum" : "any")),
+    required: required.has(name) || inPath.has(name),
+    description: String(s?.description ?? ""),
+    location: inPath.has(name) ? "path" : inQuery.has(name) || bodyless ? "query" : "body",
+  }));
+}
+
+/** 需要确认：没写 approval 时写操作需要（与运行时一致） */
+export const needsApproval = (a: Pick<IntegrationAction, "approval" | "effect">) => a.approval ?? a.effect === "write";
+
+function sampleOf(schema: any): unknown {
+  if (schema && "default" in schema) return schema.default;
+  if (Array.isArray(schema?.enum) && schema.enum.length) return schema.enum[0];
+  const type = Array.isArray(schema?.type) ? schema.type[0] : schema?.type;
+  switch (type) {
+    case "number":
+    case "integer":
+      return 0;
+    case "boolean":
+      return false;
+    case "array":
+      return [];
+    case "object":
+      return {};
+    default:
+      return "";
+  }
+}
+
+/** 试调用的参数预填：必填参数（含路径参数）按类型给个空值，其余不填 */
+export function inputTemplate(a: Pick<IntegrationAction, "path" | "method" | "input" | "query">): string {
+  const props = (a.input?.properties ?? {}) as Record<string, any>;
+  const out: Record<string, unknown> = {};
+  for (const p of actionParams(a)) if (p.required) out[p.name] = sampleOf(props[p.name]);
+  return JSON.stringify(out, null, 2);
+}
+
+/** 试调用的参数：必须是 JSON 对象 */
+export function parseTestInput(text: string): { ok: true; value: Record<string, unknown> } | { ok: false; error: string } {
+  if (!text.trim()) return { ok: true, value: {} };
+  let v: unknown;
+  try {
+    v = JSON.parse(text);
+  } catch (e) {
+    return { ok: false, error: t("参数不是合法的 JSON：{error}", { error: (e as Error).message }) };
+  }
+  if (!v || typeof v !== "object" || Array.isArray(v)) return { ok: false, error: t("参数要是一个 JSON 对象") };
+  return { ok: true, value: v as Record<string, unknown> };
+}
+
+/** 抽屉里可编辑的几项：名称、说明、状态；完整定义（动作、认证、地址）交给 AI */
+export type BasicsDraft = { name: string; description: string; status: IntegrationConfig["status"] };
+export const basicsOf = (r: Pick<Resource, "name" | "data">): BasicsDraft => ({ name: r.name, description: configOf(r).description ?? "", status: configOf(r).status === "ready" ? "ready" : "draft" });
+export const basicsDirty = (a: BasicsDraft, b: BasicsDraft) => a.name !== b.name || a.description !== b.description || a.status !== b.status;
+export function basicsError(d: BasicsDraft): string | null {
+  if (!d.name.trim()) return t("名称不能为空");
+  if (d.name.trim().length > 80) return t("名称不能超过 80 个字符");
+  return null;
+}
+
+/** 当前用户对这个集成能做什么：编辑看资产权限（没有资产权限信息时按角色），删除要 manage */
+export function integrationAbilities(r: Pick<Resource, "permission">, role: "owner" | "editor" | "viewer") {
+  const edit = r.permission ? r.permission === "edit" || r.permission === "manage" : role !== "viewer";
+  const remove = r.permission ? r.permission === "manage" : role === "owner";
+  return { edit, remove };
+}
+
+/** 「让 AI 接着完善」预填到输入框的话 */
+export const refinePrompt = (r: Pick<Resource, "id" | "name">) => t("接着完善集成「{name}」（{id}）：", { name: r.name, id: r.id });

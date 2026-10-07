@@ -10,6 +10,8 @@ import { FieldError } from "@/components/ui/field";
 import type { Route } from "@/app/routes";
 import { go } from "@/app/useRoute";
 import { useToolLabeler } from "@/features/conversation/useToolLabeler";
+import { useIntegrationConnections } from "@/features/connections/integrations/api";
+import { connectionState } from "@/features/connections/integrations/model";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { INTEGRATION_DRAFT_HINT, MCP_UNAVAILABLE_HINT, danglingText, integrationTags, limitReason, mcpState, mcpToolsText, toggleId, toolTags } from "../capabilities";
@@ -109,6 +111,8 @@ export function CapabilitySection({ form, readOnly, data }: SectionProps) {
   const dangling = danglingRefs(form.draft, data.resources);
   const hidden = hiddenRefsOf(form.draft, data.resources);
   const of = (kind: string) => data.resources.filter((r) => r.kind === kind);
+  // 我对每个集成的连接状态（一次取齐）：未连接的标出来——每个人凭据的集成，运行时用运行者自己的账号
+  const conns = useIntegrationConnections(of("integration").map((r) => r.id));
   return (
     <Section
       id="capabilities"
@@ -212,6 +216,7 @@ export function CapabilitySection({ form, readOnly, data }: SectionProps) {
         empty={t("还没有系统集成。可以在「连接与能力 → 系统集成」里让 AI 帮你新建。")}
         items={of("integration").map((i) => {
           const tag = integrationTags(i);
+          const conn = connectionState(conns.map[i.id]);
           return {
             id: i.id,
             title: i.name,
@@ -221,12 +226,21 @@ export function CapabilitySection({ form, readOnly, data }: SectionProps) {
                 <StatusPill tone="neutral" icon={null}>
                   {tag.authLabel}
                 </StatusPill>
+                {conn === "disconnected" && <StatusPill tone="warn">{t("未连接")}</StatusPill>}
+                {conn === "reauth" && <StatusPill tone="warn">{t("需要重新授权")}</StatusPill>}
                 <span className="text-caption font-normal text-ink-3 tabular-nums">{tag.actionsText}</span>
               </>
             ),
             description: i.data?.description,
             // 草稿也能绑定（先绑好、改成可用后就生效），但要说清楚现在运行时没有它的工具
-            hint: () => (tag.draft ? <span className="mt-1 block text-caption text-warn-fg">{INTEGRATION_DRAFT_HINT}</span> : null),
+            hint: (checked) =>
+              tag.draft ? (
+                <span className="mt-1 block text-caption text-warn-fg">{INTEGRATION_DRAFT_HINT}</span>
+              ) : checked && (conn === "disconnected" || conn === "reauth") ? (
+                <span className="mt-1 block text-caption text-warn-fg">
+                  {conns.map[i.id]?.scope === "user" ? t("你还没有连接自己的账号，运行到这里会提示先连接。") : t("还没有设置凭据，运行时调用会失败。")}
+                </span>
+              ) : null,
           };
         })}
       />

@@ -4,6 +4,7 @@ import { AppIcon } from "@/features/apps/AppIcon";
 import type { Bootstrap } from "../../shared/types";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Boundary, SidebarFallback } from "@/components/Boundary";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { Sidebar } from "./Sidebar";
 import { go } from "./useRoute";
@@ -68,7 +69,9 @@ export function Shell({
           </RailButton>
         </aside>
       ) : (
-        <Sidebar data={data} route={route} refresh={refresh} onCollapse={() => set(true)} onSignedOut={onSignedOut} />
+        <Boundary source="sidebar" fallback={(_e, reset) => <SidebarFallback onRetry={reset} />}>
+          <Sidebar data={data} route={route} refresh={refresh} onCollapse={() => set(true)} onSignedOut={onSignedOut} />
+        </Boundary>
       )}
       <main className="relative flex min-w-0 flex-1 flex-col overflow-y-auto">
         <ErrorBoundary resetKey={toHash(route)}>{children}</ErrorBoundary>

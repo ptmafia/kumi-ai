@@ -19,7 +19,8 @@ import type { ApprovalDecision } from "./flows";
 import { AgentByline, AssistantText, Thinking, UserMessage } from "./Messages";
 import { NoticeLine, ReconnectingLine, RunErrorItem } from "./Notices";
 import { StepGroup } from "./Steps";
-import type { PendingApproval, Turn } from "./types";
+import type { PendingApproval, Turn, TurnItem } from "./types";
+import { MessageBoundary } from "@/components/Boundary";
 
 /** 本会话的资产，按卡片位置分好（spec §7.5）：挂在步骤下的按 id 查；消息里识别出的按文本项 id 查；其余放末尾。 */
 export type ConversationArtifacts = {
@@ -76,6 +77,22 @@ export type TranscriptProps = TranscriptData & {
   onOpenArtifact: (a: OpenArtifact) => void;
 };
 
+/** 一条内容渲染不出来时（MessageBoundary 的兜底）给用户看的原文 */
+export function rawTextOf(i: TurnItem): string {
+  switch (i.type) {
+    case "text":
+      return i.markdown;
+    case "notice":
+      return i.text;
+    case "error":
+      return i.message;
+    case "steps":
+      return i.steps.map((s) => `${s.name}${s.argsSummary ? ` · ${s.argsSummary}` : ""}`).join("\n");
+    case "approvals":
+      return i.approvals.map((a) => `${a.name} ${JSON.stringify(a.args ?? {})}`).join("\n");
+  }
+}
+
 const bytesOf = (s: string) => new Blob([s]).size;
 const contentOf = (r: Resource) => (r.data as { content: string }).content;
 
@@ -100,119 +117,126 @@ export function Transcript(p: TranscriptProps) {
   );
 
   const branchOps = canEdit && !p.running && !p.archived;
+  const renderItem = (t: Turn, i: TurnItem) => {
+    switch (i.type) {
+      case "steps":
+        return (
+          <Fragment key={i.id}>
+            <StepGroup steps={i.steps} live={t.running} />
+            {i.steps
+              .filter((s) => s.preview)
+              .map((s) => (
+                <PreviewCard
+                  key={`${i.id}-${s.id}-preview`}
+                  title={s.preview!.title}
+                  url={s.preview!.url}
+                  active={p.activeArtifact === s.preview!.url}
+                  onOpen={() => p.onOpenArtifact({ title: s.preview!.title, content: "", url: s.preview!.url })}
+                />
+              ))}
+            {i.steps
+              .filter((s) => s.artifactId)
+              .map((s) => {
+                const r = artifacts.byId.get(s.artifactId!);
+                if (r && (r.data as ArtifactConfig).format === "app")
+                  return (
+                    <PreviewCard
+                      key={`${i.id}-${s.id}`}
+                      title={`已发布应用：${r.name}`}
+                      url={(r.data as ArtifactConfig).url ?? ""}
+                      active={false}
+                      openLabel="打开应用"
+                      onOpen={() => go({ name: "app", ref: `res:${r.id}` })}
+                    />
+                  );
+                if (r && (r.data as ArtifactConfig).format === "file")
+                  return (
+                    <FileArtifactCard
+                      key={`${i.id}-${s.id}`}
+                      name={r.name}
+                      kindLabel={ASSET_KIND_LABEL[assetKind(r as Asset)]}
+                      size={(r.data as ArtifactConfig).size ?? 0}
+                      onOpen={() => go({ name: "asset", assetId: r.id })}
+                      onDownload={() => p.onDownloadAsset?.(r.id, (r.data as ArtifactConfig).fileName ?? r.name)}
+                    />
+                  );
+                if (r) return card(r.name, contentOf(r), `${i.id}-${s.id}`);
+                // M5：运行中或刚在本页创建的，多半是 bootstrap 还没刷新回来；其余情况是资产已经不在了
+                const loading = p.running || p.liveStepIds.has(s.id);
+                return (
+                  <p key={`${i.id}-${s.id}`} className="m-0 text-caption text-ink-3">
+                    {loading ? "资产已创建，正在载入…" : "资产已删除或不可用"}
+                  </p>
+                );
+              })}
+          </Fragment>
+        );
+      case "text": {
+        const art = i.streaming ? null : (artifacts.inText.get(i.id) ?? null);
+        return (
+          <Fragment key={i.id}>
+            <AssistantText markdown={i.markdown} streaming={i.streaming} tokens={i.tokens} createdAt={i.createdAt} showTokens={canEdit} />
+            {art && card(art.title, art.content, `${i.id}-art`)}
+          </Fragment>
+        );
+      }
+      case "approvals":
+        // M6：外面包一层带 key 的 Fragment——嵌套数组按位置隐式定 key，前面的项增减会让卡片重新挂载、丢掉填了一半的理由
+        return (
+          <Fragment key={i.id}>
+            {i.approvals.map((a) => {
+              const v = p.approvalView(a);
+              return (
+                <ApprovalCard
+                  key={a.actionId}
+                  approval={a}
+                  source={v.source}
+                  label={v.label}
+                  timeoutSeconds={v.timeoutSeconds}
+                  canEdit={canEdit}
+                  onDecide={(d) => p.onDecide(a, d)}
+                />
+              );
+            })}
+          </Fragment>
+        );
+      case "notice":
+        return <NoticeLine key={i.id} tone={i.tone} text={i.text} />;
+      case "error":
+        return i.kind === "stream" ? (
+          <RunErrorItem key={i.id} message={i.message} retryLabel="重新连接" onRetry={p.onReconnect} />
+        ) : (
+          // 重试重发的是最近一次的输入，只挂在最后一轮的错误上：更早的轮次重发它是错的
+          <RunErrorItem key={i.id} message={i.message} onRetry={t === last ? p.onRetry : undefined} />
+        );
+    }
+  };
   const renderTurn = (t: Turn) => (
     <section key={t.id} className="flex flex-col gap-3">
       {t.user && (
-        <UserMessage
-          text={t.user.text}
-          skill={t.user.skill}
-          createdAt={t.user.createdAt}
-          siblings={t.user.siblings}
-          label={t.user.label}
-          onSwitch={branchOps && p.onSwitchBranch ? p.onSwitchBranch : undefined}
-          onEdit={branchOps && p.onEditResend ? () => p.onEditResend!(t) : undefined}
-          onLabel={branchOps && p.onLabel ? () => p.onLabel!(t) : undefined}
-          images={t.user.images}
-          imageSrc={p.imageSrc ? (i) => p.imageSrc!(t.user!.id, i) : undefined}
-          files={t.user.files}
-          onDownloadFile={p.onDownloadFile}
-        />
+        <MessageBoundary raw={t.user.text}>
+          <UserMessage
+            text={t.user.text}
+            skill={t.user.skill}
+            createdAt={t.user.createdAt}
+            siblings={t.user.siblings}
+            label={t.user.label}
+            onSwitch={branchOps && p.onSwitchBranch ? p.onSwitchBranch : undefined}
+            onEdit={branchOps && p.onEditResend ? () => p.onEditResend!(t) : undefined}
+            onLabel={branchOps && p.onLabel ? () => p.onLabel!(t) : undefined}
+            images={t.user.images}
+            imageSrc={p.imageSrc ? (i) => p.imageSrc!(t.user!.id, i) : undefined}
+            files={t.user.files}
+            onDownloadFile={p.onDownloadFile}
+          />
+        </MessageBoundary>
       )}
       {t.items.length > 0 && agent && <AgentByline name={agent.name} color={agent.data.color} />}
-      {t.items.map((i) => {
-        switch (i.type) {
-          case "steps":
-            return (
-              <Fragment key={i.id}>
-                <StepGroup steps={i.steps} live={t.running} />
-                {i.steps
-                  .filter((s) => s.preview)
-                  .map((s) => (
-                    <PreviewCard
-                      key={`${i.id}-${s.id}-preview`}
-                      title={s.preview!.title}
-                      url={s.preview!.url}
-                      active={p.activeArtifact === s.preview!.url}
-                      onOpen={() => p.onOpenArtifact({ title: s.preview!.title, content: "", url: s.preview!.url })}
-                    />
-                  ))}
-                {i.steps
-                  .filter((s) => s.artifactId)
-                  .map((s) => {
-                    const r = artifacts.byId.get(s.artifactId!);
-                    if (r && (r.data as ArtifactConfig).format === "app")
-                      return (
-                        <PreviewCard
-                          key={`${i.id}-${s.id}`}
-                          title={`已发布应用：${r.name}`}
-                          url={(r.data as ArtifactConfig).url ?? ""}
-                          active={false}
-                          openLabel="打开应用"
-                          onOpen={() => go({ name: "app", ref: `res:${r.id}` })}
-                        />
-                      );
-                    if (r && (r.data as ArtifactConfig).format === "file")
-                      return (
-                        <FileArtifactCard
-                          key={`${i.id}-${s.id}`}
-                          name={r.name}
-                          kindLabel={ASSET_KIND_LABEL[assetKind(r as Asset)]}
-                          size={(r.data as ArtifactConfig).size ?? 0}
-                          onOpen={() => go({ name: "asset", assetId: r.id })}
-                          onDownload={() => p.onDownloadAsset?.(r.id, (r.data as ArtifactConfig).fileName ?? r.name)}
-                        />
-                      );
-                    if (r) return card(r.name, contentOf(r), `${i.id}-${s.id}`);
-                    // M5：运行中或刚在本页创建的，多半是 bootstrap 还没刷新回来；其余情况是资产已经不在了
-                    const loading = p.running || p.liveStepIds.has(s.id);
-                    return (
-                      <p key={`${i.id}-${s.id}`} className="m-0 text-caption text-ink-3">
-                        {loading ? "资产已创建，正在载入…" : "资产已删除或不可用"}
-                      </p>
-                    );
-                  })}
-              </Fragment>
-            );
-          case "text": {
-            const art = i.streaming ? null : (artifacts.inText.get(i.id) ?? null);
-            return (
-              <Fragment key={i.id}>
-                <AssistantText markdown={i.markdown} streaming={i.streaming} tokens={i.tokens} createdAt={i.createdAt} showTokens={canEdit} />
-                {art && card(art.title, art.content, `${i.id}-art`)}
-              </Fragment>
-            );
-          }
-          case "approvals":
-            // M6：外面包一层带 key 的 Fragment——嵌套数组按位置隐式定 key，前面的项增减会让卡片重新挂载、丢掉填了一半的理由
-            return (
-              <Fragment key={i.id}>
-                {i.approvals.map((a) => {
-                  const v = p.approvalView(a);
-                  return (
-                    <ApprovalCard
-                      key={a.actionId}
-                      approval={a}
-                      source={v.source}
-                      label={v.label}
-                      timeoutSeconds={v.timeoutSeconds}
-                      canEdit={canEdit}
-                      onDecide={(d) => p.onDecide(a, d)}
-                    />
-                  );
-                })}
-              </Fragment>
-            );
-          case "notice":
-            return <NoticeLine key={i.id} tone={i.tone} text={i.text} />;
-          case "error":
-            return i.kind === "stream" ? (
-              <RunErrorItem key={i.id} message={i.message} retryLabel="重新连接" onRetry={p.onReconnect} />
-            ) : (
-              // 重试重发的是最近一次的输入，只挂在最后一轮的错误上：更早的轮次重发它是错的
-              <RunErrorItem key={i.id} message={i.message} onRetry={t === last ? p.onRetry : undefined} />
-            );
-        }
-      })}
+      {t.items.map((i) => (
+        <MessageBoundary key={i.id} raw={rawTextOf(i)}>
+          {renderItem(t, i)}
+        </MessageBoundary>
+      ))}
       {t === last && t.user && branchOps && p.onRegenerate && t.items.some((i) => i.type === "text" || i.type === "steps") && (
         <div className="flex justify-start">
           <button type="button" className="rounded-xs px-1 text-caption text-ink-3 hover:bg-surface-2 hover:text-ink-2" onClick={() => p.onRegenerate!(t)}>

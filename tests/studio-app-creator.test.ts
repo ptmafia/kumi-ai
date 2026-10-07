@@ -30,6 +30,8 @@ test("SKILL.md 合规；模板齐全：SDK、类型、manifest（能通过发布
     assert.ok(files[`templates/vite-ts/${f}`] !== undefined, f);
   assert.doesNotThrow(() => parseManifest(JSON.parse(files["templates/vite-ts/studio-app.json"])));
   assert.match(files["templates/vite-ts/vite.config.ts"], /base: "\.\/"/);
+  assert.match(files["templates/vite-ts/vite.config.ts"], /server: \{ allowedHosts: true \}/, "沙箱预览走公网域名，dev 不能拦主机名");
+  assert.match(files["templates/vite-ts/vite.config.ts"], /preview: \{ allowedHosts: true \}/, "vite preview 同样不能拦主机名");
 });
 
 test("只有「沙箱工具 + 平台与空间都开了应用发布」时才提供 app-creator；skill-creator 照旧按开关", async () => {

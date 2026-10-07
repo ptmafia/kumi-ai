@@ -72,6 +72,30 @@ export async function waitForHttp(env: SandboxEnv, port: number, seconds: number
   }
 }
 
+/**
+ * 开发服务器按主机名拦截公网访问时（Vite 6 的 server / preview.allowedHosts、webpack-dev-server 的 allowedHosts），
+ * 沙箱里用 localhost 访问一切正常，用户从预览地址打开却只得到 403「Blocked request」，嵌入窗口显示不出来。
+ * 在沙箱里带上预览地址的主机名再请求一次：被拦截时返回给 Agent 的改法，否则 null。
+ */
+export async function hostBlockedHint(env: SandboxEnv, port: number, publicUrl: string, context: ChordContext = BACKGROUND_CONTEXT): Promise<string | null> {
+  let host: string;
+  try {
+    host = new URL(publicUrl).host;
+  } catch {
+    return null;
+  }
+  const probe = `python3 -c ${sq(
+    `import urllib.request,urllib.error\nreq=urllib.request.Request('http://127.0.0.1:${port}/', headers={'Host': ${JSON.stringify(host)}})\ntry:\n    urllib.request.urlopen(req, timeout=5)\n    print('ok')\nexcept urllib.error.HTTPError as e:\n    body=e.read(4000).decode('utf-8','replace')\n    print('blocked' if e.code in (400,403) and ('allowedHosts' in body or 'is not allowed' in body or 'Invalid Host header' in body) else 'ok')\nexcept Exception:\n    print('ok')`,
+  )}`;
+  const r = await sh(env, probe, 15, context);
+  if (!r.out.includes("blocked")) return null;
+  return (
+    `端口 ${port} 上的开发服务器拒绝了预览域名（${host}）的访问（Vite 6 等默认只允许 localhost），用户会看到 403「Blocked request」。` +
+    `请修改配置后重启服务再预览：Vite 在 vite.config 里加 server: { allowedHosts: true } 与 preview: { allowedHosts: true }；` +
+    `webpack-dev-server 设 allowedHosts: "all"；或者先 npm run build，再用 python3 -m http.server ${port} --bind 0.0.0.0 在构建目录里预览静态文件。`
+  );
+}
+
 /** 按计划在 dir 里启动项目；返回预览地址。log 回调给出阶段说明（资产预览的状态里展示）。 */
 export async function runPreviewPlan(
   env: SandboxEnv,
@@ -112,6 +136,8 @@ export async function runPreviewPlan(
     const tail = await sh(env, "tail -n 40 /tmp/preview-server.log 2>/dev/null", 10, context);
     throw new Error(`服务没有在端口 ${port} 上响应。日志：\n${tail.out}`);
   }
+  const blocked = await hostBlockedHint(env, port, url, context);
+  if (blocked) throw new Error(blocked);
   return url;
 }
 

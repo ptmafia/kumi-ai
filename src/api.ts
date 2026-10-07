@@ -1,39 +1,37 @@
-export let workspaceId = localStorage.getItem("pi-workspace") || "";
+import { createApiClient, readErrorMessage, type ApiOptions } from "@/lib/apiClient";
+import { emitAppEvent } from "@/lib/appEvents";
+import { readStorage, writeStorage } from "@/lib/storage";
+
+const WORKSPACE_KEY = "pi-workspace";
+export let workspaceId = readStorage(WORKSPACE_KEY) || "";
 export function setWorkspace(id: string) {
   workspaceId = id;
-  localStorage.setItem("pi-workspace", id);
+  writeStorage(WORKSPACE_KEY, id);
 }
-export async function api<T = any>(
-  path: string,
-  options: RequestInit = {},
-): Promise<T> {
-  const r = await fetch("/api" + path, {
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      "x-workspace-id": workspaceId,
-      ...options.headers,
-    },
-  });
-  const result = await r.json();
-  if (!r.ok)
-    throw Object.assign(new Error(result.error || "请求失败"), {
-      status: r.status,
-    });
-  return result;
-}
-export const post = <T = any>(path: string, data: any = {}) =>
-  api<T>(path, { method: "POST", body: JSON.stringify(data) });
-export const put = <T = any>(path: string, data: any) =>
-  api<T>(path, { method: "PUT", body: JSON.stringify(data) });
-export const patch = <T = any>(path: string, data: any) =>
-  api<T>(path, { method: "PATCH", body: JSON.stringify(data) });
-export const del = (path: string) => api(path, { method: "DELETE" });
+
+/** 超时、错误体解析、GET 重试、401 与版本头的处理都在 lib/apiClient.ts */
+const client = createApiClient({
+  fetch: (url, init) => fetch(url, init),
+  getWorkspaceId: () => workspaceId,
+  onUnauthorized: () => emitAppEvent("unauthorized"),
+});
+
+export type { ApiOptions };
+export const api = client.request;
+/** 原样拿回 Response 的请求（下载 blob）：同样带工作空间头、超时与 401 处理 */
+export const apiFetch = client.fetchRaw;
+export { readErrorMessage };
+
+export const post = <T = any>(path: string, data: any = {}, options: ApiOptions = {}) =>
+  api<T>(path, { ...options, method: "POST", body: JSON.stringify(data) });
+export const put = <T = any>(path: string, data: any, options: ApiOptions = {}) =>
+  api<T>(path, { ...options, method: "PUT", body: JSON.stringify(data) });
+export const patch = <T = any>(path: string, data: any, options: ApiOptions = {}) =>
+  api<T>(path, { ...options, method: "PATCH", body: JSON.stringify(data) });
+export const del = (path: string, options: ApiOptions = {}) => api(path, { ...options, method: "DELETE" });
 export async function download(path: string, filename: string) {
-  const r = await fetch("/api" + path, {
-    headers: { "x-workspace-id": workspaceId },
-  });
-  if (!r.ok) throw new Error((await r.json()).error);
+  const r = await apiFetch(path);
+  if (!r.ok) throw Object.assign(new Error(await readErrorMessage(r)), { status: r.status });
   const blob = await r.blob(),
     url = URL.createObjectURL(blob),
     a = document.createElement("a");

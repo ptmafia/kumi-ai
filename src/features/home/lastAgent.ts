@@ -1,20 +1,9 @@
 import type { Resource } from "../../../shared/types";
+import { readStorage, writeStorage } from "@/lib/storage";
 
 const key = (ws: string) => `pi-last-agent:${ws}`;
-export function readLastAgent(ws: string): string | null {
-  try {
-    return localStorage.getItem(key(ws));
-  } catch {
-    return null;
-  }
-}
-export function writeLastAgent(ws: string, id: string) {
-  try {
-    localStorage.setItem(key(ws), id);
-  } catch {
-    // 无痕模式等场景写不进去就算了
-  }
-}
+export const readLastAgent = (ws: string): string | null => readStorage(key(ws));
+export const writeLastAgent = (ws: string, id: string) => writeStorage(key(ws), id);
 
 /** 首页默认选中的 Agent（spec §6）：?agent= 参数 → 上次用过的（按工作空间记）→ 第一个"就绪"的 → 第一个。 */
 export function pickAgent(agents: Resource[], opts: { routeAgentId?: string; lastAgentId?: string | null }): Resource | undefined {

@@ -33,12 +33,6 @@ export function authRequest(
  * 提交前的整理见 authRequest。
  */
 export function AuthPage({ setup, onDone }: { setup: boolean; onDone: () => void }) {
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const nameRef = useRef<HTMLInputElement>(null);
   return (
     <main className="flex min-h-dvh items-center justify-center bg-canvas p-6">
       <div className="flex w-[360px] flex-col">
@@ -48,61 +42,74 @@ export function AuthPage({ setup, onDone }: { setup: boolean; onDone: () => void
         </div>
         <h1 className="m-0 text-center font-serif text-title font-semibold text-ink">{setup ? "创建你的账户" : "欢迎回来"}</h1>
         <p className="mt-1 mb-5 text-center text-ui text-ink-3">{setup ? "这个账户将成为第一个工作空间的所有者。" : "登录后继续构建和运行你的 Agent。"}</p>
-        <form
-          className="flex flex-col gap-3"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            if (busy) return;
-            const req = authRequest(setup, { name, email, password });
-            if ("error" in req) {
-              setError(req.error);
-              nameRef.current?.focus();
-              return;
-            }
-            setBusy(true);
-            setError("");
-            try {
-              await post(`/auth/${setup ? "setup" : "login"}`, req.body);
-              onDone();
-            } catch (err) {
-              setError(authErrorText(setup, (err as Error).message));
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          {setup && (
-            <Field label="怎么称呼你">
-              <Input ref={nameRef} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} required maxLength={60} placeholder="你的名字" />
-            </Field>
-          )}
-          <Field label="邮箱">
-            <Input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required maxLength={200} placeholder="you@company.com" />
-          </Field>
-          <Field label="密码" help={setup ? "至少 10 个字符，仅用于登录本地工作台。" : undefined}>
-            <Input
-              type="password"
-              autoComplete={setup ? "new-password" : "current-password"}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-              minLength={setup ? 10 : 1}
-              maxLength={128}
-              placeholder={setup ? "设置登录密码" : "输入密码"}
-            />
-          </Field>
-          {error && (
-            <Alert variant="destructive">
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          )}
-          <Button type="submit" size="lg" className="mt-1 w-full" disabled={busy}>
-            {busy && <Spinner label={setup ? "正在创建" : "正在登录"} className="size-3.5" />}
-            {setup ? "创建账户并进入" : "登录"}
-          </Button>
-        </form>
+        <AuthForm setup={setup} onDone={onDone} />
         <p className="mt-4 mb-0 text-center text-caption text-ink-4">本地运行 · 数据保存在这台机器上</p>
       </div>
     </main>
+  );
+}
+
+/** 登录 / 初始化表单：登录页与"登录已过期"的重新登录对话框（app/ReauthDialog.tsx）共用。 */
+export function AuthForm({ setup, onDone }: { setup: boolean; onDone: () => void }) {
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const nameRef = useRef<HTMLInputElement>(null);
+  return (
+    <form
+      className="flex flex-col gap-3"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (busy) return;
+        const req = authRequest(setup, { name, email, password });
+        if ("error" in req) {
+          setError(req.error);
+          nameRef.current?.focus();
+          return;
+        }
+        setBusy(true);
+        setError("");
+        try {
+          await post(`/auth/${setup ? "setup" : "login"}`, req.body);
+          onDone();
+        } catch (err) {
+          setError(authErrorText(setup, (err as Error).message));
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      {setup && (
+        <Field label="怎么称呼你">
+          <Input ref={nameRef} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} required maxLength={60} placeholder="你的名字" />
+        </Field>
+      )}
+      <Field label="邮箱">
+        <Input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required maxLength={200} placeholder="you@company.com" />
+      </Field>
+      <Field label="密码" help={setup ? "至少 10 个字符，仅用于登录本地工作台。" : undefined}>
+        <Input
+          type="password"
+          autoComplete={setup ? "new-password" : "current-password"}
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          required
+          minLength={setup ? 10 : 1}
+          maxLength={128}
+          placeholder={setup ? "设置登录密码" : "输入密码"}
+        />
+      </Field>
+      {error && (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+      <Button type="submit" size="lg" className="mt-1 w-full" disabled={busy}>
+        {busy && <Spinner label={setup ? "正在创建" : "正在登录"} className="size-3.5" />}
+        {setup ? "创建账户并进入" : "登录"}
+      </Button>
+    </form>
   );
 }

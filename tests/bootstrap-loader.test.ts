@@ -162,6 +162,23 @@ test("(d) 401：进入 auth 状态，setupRequired 取自 auth/status", T, async
   assert.deepEqual(last(), { status: "auth", setupRequired: true });
 });
 
+test("(d'') 已经进入应用后再遇到 401（登录过期）：不切到登录页、不卸载页面——state 保持 ready，交给重新登录对话框", T, async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const { loader, boots, auths, states, last } = setup();
+  const first = loader.refresh();
+  boots[0].resolve(boot("A"));
+  await first;
+  const fg = loader.refresh();
+  boots[1].reject(httpError(401));
+  await assert.rejects(fg, (e: any) => e.status === 401);
+  const bg = loader.refresh({ background: true });
+  boots[2].reject(httpError(401));
+  await bg;
+  assert.equal(auths.length, 0, "不去查 auth/status");
+  assert.deepEqual(last(), { status: "ready", data: boot("A") });
+  assert.ok(!states.some((s) => s.status === "auth"));
+});
+
 test("(d') 401 之后 auth/status 返回前被新请求取代：auth 结果丢弃", T, async () => {
   const { loader, boots, auths, last } = setup();
   const a = loader.refresh();

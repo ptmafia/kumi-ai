@@ -8,6 +8,7 @@ import { ErrorBoundary } from "./ErrorBoundary";
 import { Sidebar } from "./Sidebar";
 import { go } from "./useRoute";
 import { toHash, type Route } from "./routes";
+import { readStorage, writeStorage } from "@/lib/storage";
 
 const KEY = "pi-sidebar-collapsed";
 
@@ -37,10 +38,10 @@ export function Shell({
   onSignedOut: () => void;
   children: ReactNode;
 }) {
-  const [collapsed, setCollapsed] = useState(() => localStorage.getItem(KEY) === "1");
+  const [collapsed, setCollapsed] = useState(() => readStorage(KEY) === "1");
   const set = (v: boolean) => {
     setCollapsed(v);
-    localStorage.setItem(KEY, v ? "1" : "0");
+    writeStorage(KEY, v ? "1" : "0");
   };
   return (
     <div className="flex h-dvh overflow-hidden bg-canvas text-ink">

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { api, post, workspaceId } from "@/api";
+import { api, apiFetch, post } from "@/api";
 import { FilePreviewBody, ProjectPreviewPanel, type ProjectPreviewState } from "./FileAsset";
 import { TEXT_PREVIEW_MAX_BYTES, assetKind, type Asset, type AssetKind } from "./model";
 
@@ -8,10 +8,11 @@ import { TEXT_PREVIEW_MAX_BYTES, assetKind, type Asset, type AssetKind } from ".
  * 文件资产的取文件与预览。下载接口 GET /api/assets/:id/file 一律 attachment、要带工作空间头：
  * 预览统一 fetch 成 blob 再生成 blob: 地址，不在本站源下内联打开用户产出的内容。
  */
-export const assetFileUrl = (id: string, sha?: string) => `/api/assets/${encodeURIComponent(id)}/file${sha ? `?sha=${sha}` : ""}`;
+/** 相对 /api 的路径（apiFetch 自己加前缀） */
+export const assetFilePath = (id: string, sha?: string) => `/assets/${encodeURIComponent(id)}/file${sha ? `?sha=${sha}` : ""}`;
 
 export async function fetchAssetBlob(id: string, sha?: string): Promise<Blob> {
-  const r = await fetch(assetFileUrl(id, sha), { headers: { "x-workspace-id": workspaceId } });
+  const r = await apiFetch(assetFilePath(id, sha));
   if (!r.ok) throw new Error(r.status === 404 ? "资产文件不存在" : `读取资产文件失败（HTTP ${r.status}）`);
   return r.blob();
 }

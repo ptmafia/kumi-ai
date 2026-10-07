@@ -8,7 +8,7 @@
 import { downloadFileAsset } from "../assets/FileAssetPreview";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { patch, post, workspaceId } from "@/api";
+import { apiFetch, patch, post } from "@/api";
 import type { AgentConfig, Bootstrap, Resource, Session } from "../../../shared/types";
 import { canEdit as canEditRole } from "@/app/permissions";
 import { detectArtifact, type DetectedArtifact } from "@/lib/artifact";
@@ -150,7 +150,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   /** 下载用户消息里的附件：要带工作空间头，<a href> 带不了，fetch 成 blob 再触发下载 */
   const downloadFile = useCallback(
     (uploadId: string, name: string) => {
-      void fetch(`/api/sessions/${sessionId}/uploads/${encodeURIComponent(uploadId)}`, { headers: { "x-workspace-id": workspaceId } })
+      void apiFetch(`/sessions/${sessionId}/uploads/${encodeURIComponent(uploadId)}`)
         .then(async (r) => {
           if (!r.ok) throw new Error(r.status === 404 ? "附件不存在或已被删除" : `下载失败（HTTP ${r.status}）`);
           const url = URL.createObjectURL(await r.blob());

@@ -1,6 +1,8 @@
-import { LogOut, MoreHorizontal } from "lucide-react";
+import { Check, Languages, LogOut, MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
-import { post } from "@/api";
+import { patch, post } from "@/api";
+import { applyLocale, locale, t } from "@/lib/i18n";
+import { LOCALES, LOCALE_LABEL, type Locale } from "../../shared/i18n/index.ts";
 import type { Bootstrap } from "../../shared/types";
 import {
   DropdownMenu,
@@ -19,6 +21,17 @@ export function UserMenu({ user, onSignedOut }: { user: Bootstrap["user"]; onSig
       // 退出时清掉还挂着的提示：sonner 的提示存在模块级 store 里，不清就会带进下一个账号的界面（预检 M5）
       toast.dismiss();
       onSignedOut();
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+
+  /** 切换界面语言：存到账号上（换设备也一样），再整页刷新 */
+  const switchLocale = async (l: Locale) => {
+    if (l === locale()) return;
+    try {
+      await patch("/auth/locale", { locale: l });
+      applyLocale(l);
     } catch (e) {
       toast.error((e as Error).message);
     }
@@ -49,6 +62,19 @@ export function UserMenu({ user, onSignedOut }: { user: Bootstrap["user"]; onSig
         <p className="m-0 truncate px-2 pb-1.5 font-mono text-micro text-ink-4" title="用户 ID">
           ID {user.id}
         </p>
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel className="flex items-center gap-1.5 text-micro text-ink-3">
+          <Languages className="size-3.5" aria-hidden />
+          {t("界面语言")}
+        </DropdownMenuLabel>
+        {LOCALES.map((l) => (
+          <DropdownMenuItem key={l} onSelect={() => requestLeave(() => void switchLocale(l))} aria-checked={l === locale()} role="menuitemradio">
+            <span lang={l} className="flex-1">
+              {LOCALE_LABEL[l]}
+            </span>
+            {l === locale() && <Check aria-hidden />}
+          </DropdownMenuItem>
+        ))}
         <DropdownMenuSeparator />
         <DropdownMenuItem variant="destructive" onSelect={() => requestLeave(() => signOut())}>
           <LogOut />

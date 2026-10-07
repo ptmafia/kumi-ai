@@ -8,6 +8,7 @@
  * - 401：通知 onUnauthorized（应用弹出重新登录，不卸载当前页面）；登录相关接口（/auth/…）自己的 401 不算。
  * - 每个响应的 x-app-version 交给 onVersion（版本检查，见 lib/appVersion.ts）。
  */
+import { locale } from "./i18n";
 
 /** 用户可见的文案集中在这里，后续 i18n 统一抽取 */
 export const API_MESSAGES = {
@@ -115,6 +116,8 @@ export function createApiClient(deps: ApiClientDeps) {
         headers: {
           ...(json ? { "Content-Type": "application/json" } : {}),
           "x-workspace-id": deps.getWorkspaceId(),
+          // 服务端按它渲染错误信息的语言
+          "x-locale": locale(),
           ...(init.headers as Record<string, string> | undefined),
         },
       });

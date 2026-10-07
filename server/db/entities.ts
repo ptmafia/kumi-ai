@@ -37,7 +37,7 @@ const bigintToNumber = {
     v === null || v === undefined ? null : Number(v),
 };
 
-export type UserRow = { id: string; email: string; name: string; password: string; createdAt: number };
+export type UserRow = { id: string; email: string; name: string; password: string; createdAt: number; locale?: string | null };
 export type AuthSessionRow = { token: string; userId: string; expiresAt: number };
 export type WorkspaceRow = { id: string; name: string; createdAt: number; settings: string; secret: string | null };
 export type MembershipRow = { workspaceId: string; userId: string; role: string };
@@ -222,6 +222,8 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       name: text({ nullable: false }),
       password: text({ nullable: false }),
       createdAt: ms({ nullable: false }),
+      // 界面语言（zh / en / ja），空 = 跟随浏览器
+      locale: key({ nullable: true, length: 16 }),
     },
   });
 

@@ -186,7 +186,8 @@ export type Workspace = {
   role: "owner" | "editor" | "viewer";
 };
 export type Bootstrap = {
-  user: { id: string; name: string; email: string };
+  /** locale：账号上存的界面语言（zh / en / ja），空 = 跟随浏览器 */
+  user: { id: string; name: string; email: string; locale?: string | null };
   workspaces: Workspace[];
   workspace: Workspace;
   resources: Resource[];

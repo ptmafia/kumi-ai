@@ -43,17 +43,17 @@ function sessionToken(req: Pick<IncomingMessage, "headers">): string | undefined
 }
 export async function getUser(
   req: IncomingMessage,
-): Promise<{ id: string; email: string; name: string } | undefined> {
+): Promise<{ id: string; email: string; name: string; locale: string | null } | undefined> {
   const raw = sessionToken(req);
   if (!raw) return undefined;
   const row = await repo(AuthSessions)
     .createQueryBuilder("s")
     .innerJoin("users", "u", "s.userId = u.id")
-    .select(["u.id AS id", "u.email AS email", "u.name AS name"])
+    .select(["u.id AS id", "u.email AS email", "u.name AS name", "u.locale AS locale"])
     .where("s.token = :token", { token: sha(raw) })
     .andWhere("s.expiresAt > :t", { t: now() })
     .getRawOne();
-  return row ? { id: row.id, email: row.email, name: row.name } : undefined;
+  return row ? { id: row.id, email: row.email, name: row.name, locale: row.locale ?? null } : undefined;
 }
 export async function requireUser(req: IncomingMessage) {
   const u = await getUser(req);

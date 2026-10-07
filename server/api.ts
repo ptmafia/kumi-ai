@@ -1,3 +1,4 @@
+import { normalizeLocale, parseAcceptLanguage, pickLocale, translate, type Locale } from "../shared/i18n/index.ts";
 import { timingSafeEqual } from "node:crypto";
 import { deleteSessionUploads, readUpload } from "./studio/uploads";
 import { destroySessionSandbox } from "./studio/sandbox";
@@ -81,7 +82,7 @@ import {
 import {
   testProvider,
   openrouterModels,
-  safeError,
+  redactSecrets,
 } from "./runtime";
 import {
   runWithHarness,
@@ -264,6 +265,11 @@ async function workspaceData(ctx: Context) {
     allowPrivateIntegrations: process.env.ALLOW_PRIVATE_INTEGRATIONS === "true",
   };
 }
+/** 这个请求要用的语言：前端每个请求带 x-locale；其他客户端看 Accept-Language；都没有用中文（源语言） */
+export function requestLocale(req: IncomingMessage): Locale {
+  return normalizeLocale(String(req.headers["x-locale"] ?? "")) ?? pickLocale(parseAcceptLanguage(String(req.headers["accept-language"] ?? "")), "zh");
+}
+
 export async function handleApi(req: IncomingMessage, res: ServerResponse) {
   try {
     const url = new URL(
@@ -303,10 +309,20 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           parts[1] === "login"
             ? (await signIn(body))
             : (await signUp(body, parts[1] === "setup"));
+        // 新账号记下注册时的界面语言；第一个工作空间（含示例内容）按这个语言建
+        const lang = requestLocale(req);
+        if (parts[1] !== "login") await repo(Users).update({ id: user.id }, { locale: lang });
         if (!(await workspaces(user.id)).length)
-          await createWorkspace(user.id, "Martech 工作空间");
+          await createWorkspace(user.id, translate(lang, "Martech 工作空间"), lang);
         await setLogin(res, user.id);
         return send(res, { user });
+      }
+      // 界面语言（个人菜单里切换）：存在账号上，换设备也一样
+      if (method === "PATCH" && parts[1] === "locale") {
+        const me = await requireUser(req);
+        const b = parse(z.object({ locale: z.enum(["zh", "en", "ja"]) }), await json(req, 1000));
+        await repo(Users).update({ id: me.id }, { locale: b.locale });
+        return send(res, { ok: true, locale: b.locale });
       }
       if (method === "POST" && parts[1] === "logout") {
         await logout(req, res);
@@ -371,7 +387,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         z.object({ name: z.string().trim().min(1).max(60) }),
         await json(req, 5000),
       );
-      return send(res, (await createWorkspace(user.id, body.name)), 201);
+      return send(res, (await createWorkspace(user.id, body.name, requestLocale(req))), 201);
     }
     const ctx = await requestContext(req);
     if (parts[0] === "apps" || parts[0] === "store") {
@@ -1187,13 +1203,14 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
   } catch (e) {
     if (!res.headersSent) {
       if (e instanceof ApiError && e.retryAfter) res.setHeader("Retry-After", String(e.retryAfter));
-      if (e instanceof ApiError && e.status < 500) send(res, { error: safeError(e) }, e.status);
+      const lang = requestLocale(req);
+      if (e instanceof ApiError && e.status < 500) send(res, { error: redactSecrets(e.localized(lang)) }, e.status);
       else {
         // 意外错误：日志里记全（栈、请求 id），对外只给通用说明 + 请求 id（不暴露库错误、路径等内部细节）
         const reqId = (req as { reqId?: string }).reqId;
         log.error("接口异常", { reqId, method: req.method, path: req.url?.split("?")[0], err: e });
         const status = e instanceof ApiError ? e.status : 500;
-        send(res, { error: e instanceof ApiError ? safeError(e) : `服务内部错误${reqId ? `（请求 id：${reqId}）` : ""}`, ...(reqId ? { requestId: reqId } : {}) }, status);
+        send(res, { error: e instanceof ApiError ? redactSecrets(e.localized(lang)) : reqId ? translate(lang, "服务内部错误（请求 id：{id}）", { id: reqId }) : translate(lang, "服务内部错误"), ...(reqId ? { requestId: reqId } : {}) }, status);
       }
     } else res.end();
   }

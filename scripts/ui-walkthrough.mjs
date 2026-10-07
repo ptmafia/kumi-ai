@@ -36,7 +36,8 @@ const errors = [];
 try {
   if (!logs.includes(base)) throw new Error("服务启动失败：\n" + logs);
   browser = await chromium.launch({ executablePath: CHROME, headless: true });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  // 走查按中文界面写（断言里是中文文案）；其他语言另有 scripts/i18n-walkthrough.mjs
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: "zh-CN" });
   page.on("pageerror", (e) => errors.push(String(e)));
   // M3：只有"设置-失败提示"一步故意触发 400（原 ui-audit-legacy 的 allowHttp400 做法），这一步里的 400 不算页面错误
   let allowHttp400 = false;

@@ -1226,6 +1226,31 @@ test("问题 3：cancelStudioRun 能真正中止一次挂起的 harness 运行�
   }
 });
 
+test("零停机发布：排空第二阶段以「服务升级」原因中止的运行落成 interrupted（不是用户停止的 cancelled），run_finished 同样标 interrupted，会话锁释放", async () => {
+  const { requestRunCancel, SERVER_RESTART_REASON } = await import("../server/studio/concurrency");
+  const hang = await startHangingChatServer();
+  try {
+    const provider = await makeProvider(hang.base + "/v1");
+    const agent = await makeAgent(provider.id, { timeoutSeconds: 900 });
+    const sessionId = await makeSession(agent.id, "drain-interrupt");
+    const r = await runWithHarness(ctx, agent.id, sessionId, "这次请求永远不会有响应");
+    const start = Date.now();
+    while (hang.requests() < 1) {
+      if (Date.now() - start > 5000) throw new Error("等待 fixture 收到请求超时");
+      await new Promise((res) => setTimeout(res, 5));
+    }
+    requestRunCancel(r.runId, SERVER_RESTART_REASON);
+    const row = await waitForRunSettled(r.runId, 5000);
+    assert.equal(row.status, "interrupted", JSON.stringify(row));
+    assert.match(String(row.error || ""), /服务升级/);
+    const fin = (await eventsOfRun(r.runId, "run_finished"))[0] as any;
+    assert.equal(JSON.parse(fin.data).status, "interrupted");
+    assert.equal(((await findRow("sessions", { id: sessionId })) as any).activeRun, null);
+  } finally {
+    await hang.close();
+  }
+});
+
 test("问题 3：cancelStudioRun 对已经结束/从未在本进程飞行过的 harness runId 是安全的空操作（幂等，不报错）", async () => {
   const provider = await makeProvider(chatFixtureBase + "/v1");
   const agent = await makeAgent(provider.id);

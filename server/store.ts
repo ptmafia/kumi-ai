@@ -74,11 +74,15 @@ export function checkPassword(p: string, hash: string) {
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 export class ApiError extends Error {
+  /** 503 / 429 时告诉客户端多少秒后重试（Retry-After 头） */
+  public retryAfter?: number;
   constructor(
     public status: number,
     message: string,
+    extra: { retryAfter?: number } = {},
   ) {
     super(message);
+    if (extra.retryAfter) this.retryAfter = extra.retryAfter;
   }
 }
 export function fail(status: number, message: string): never {

@@ -1139,12 +1139,13 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     }
     fail(404, "接口不存在");
   } catch (e) {
-    if (!res.headersSent)
+    if (!res.headersSent) {
+      if (e instanceof ApiError && e.retryAfter) res.setHeader("Retry-After", String(e.retryAfter));
       send(
         res,
         { error: safeError(e) },
         e instanceof ApiError ? e.status : 500,
       );
-    else res.end();
+    } else res.end();
   }
 }

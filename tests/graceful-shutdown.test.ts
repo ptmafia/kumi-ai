@@ -96,3 +96,37 @@ test("中止信号级联到 call_agent 派生的子运行", async () => {
   assert.ok(seen.includes("parent"), "父运行应被中止");
   assert.ok(seen.includes("child"), "子运行应被级联中止");
 });
+
+test("排空第一阶段 finishHarnessRuns：不发中止信号，等在途运行自然跑完；中途新登记的运行（子运行 / 接力）也等", async () => {
+  const { finishHarnessRuns } = await import("../server/studio/concurrency");
+  const seen: string[] = [];
+  let releaseA!: () => void;
+  harnessRuns.set("run_a", new Promise<void>((res) => (releaseA = res)).then(() => void harnessRuns.delete("run_a")));
+  cascadeLanes.set("run_a", fakeLane(seen));
+  let releaseB!: () => void;
+  setTimeout(() => {
+    // 第一个运行还没完时又登记了一个（子运行），排空必须把它也等完
+    harnessRuns.set("run_b", new Promise<void>((res) => (releaseB = res)).then(() => void harnessRuns.delete("run_b")));
+    releaseA();
+  }, 40);
+  setTimeout(() => releaseB(), 160);
+  const t0 = Date.now();
+  const r = await finishHarnessRuns(5_000);
+  assert.equal(r.finished, true);
+  assert.ok(Date.now() - t0 >= 150, "要等到后登记的运行也落定");
+  assert.deepEqual(seen, [], "第一阶段不能中止任何运行");
+});
+
+test("排空第一阶段到期仍有运行：返回 finished:false，不中止；第二阶段 drainHarnessRuns 带原因中止，运行按「服务升级」原因收尾", async () => {
+  const { finishHarnessRuns, harnessCancelReasons, SERVER_RESTART_REASON } = await import("../server/studio/concurrency");
+  const seen: string[] = [];
+  harnessRuns.set("run_long", new Promise<void>(() => {}));
+  cascadeLanes.set("run_long", fakeLane(seen));
+  const r = await finishHarnessRuns(100);
+  assert.equal(r.finished, false);
+  assert.deepEqual(seen, []);
+  await drainHarnessRuns(50, SERVER_RESTART_REASON);
+  assert.deepEqual(seen, ["run_long"]);
+  assert.equal(harnessCancelReasons.get("run_long"), SERVER_RESTART_REASON);
+  harnessCancelReasons.clear();
+});

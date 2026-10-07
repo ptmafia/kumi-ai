@@ -40,6 +40,7 @@ import {
   fail,
   id,
   now,
+  ApiError,
   type Context,
 } from "../store";
 import { emit, eventsFlushed, redactSecrets } from "../runtime";
@@ -78,7 +79,9 @@ import {
   cascadeParent,
   abortRunCascade,
   harnessCancelReasons,
+  SERVER_RESTART_REASON,
 } from "./concurrency";
+import { assertAcceptingRuns, isDraining } from "../lifecycle";
 import type { AgentConfig, Resource, SkillConfig } from "../../shared/types";
 
 /** 等待某次运行真正落定（成功/失败都算）。如果这个 runId 已经不在飞行中（要么
@@ -431,6 +434,7 @@ export async function runWithHarness(
   input: string | RunRequest,
 ): Promise<{ runId: string; status: string }> {
   requireEdit(ctx);
+  assertAcceptingRuns();
   const request = normalizeRunRequest(input);
   const session = await ownSession(ctx, sessionId);
   if (session.archived) fail(409, "请先取消归档再继续会话");
@@ -477,7 +481,7 @@ export async function runWithHarness(
   // 点，若等它提交后才登记，并发请求会同时读到旧的 totalRunCount 双双通过、静默
   // 超限。所以检查通过后立刻写入占位，事务提交后再换成真正的驱动 Promise。
   if (totalRunCount() >= MAX_CONCURRENT_RUNS)
-    fail(429, "当前运行数量已达上限，请稍后重试");
+    throw new ApiError(429, "当前运行数量已达上限，请稍后重试", { retryAfter: 5 });
   const runId = id("run");
   // 附件存盘（预检都过了才落盘；base64 不再随请求对象在内存里流转）。存盘是让出点，但不影响上面的
   // 并发判断——下面的占位在同一个同步区间里重新检查上限。
@@ -485,7 +489,7 @@ export async function runWithHarness(
     const { files, ...rest } = request;
     Object.assign(request, rest, { uploads: await saveUploads(ctx, sessionId, files) });
     delete (request as { files?: RunFile[] }).files;
-    if (totalRunCount() >= MAX_CONCURRENT_RUNS) fail(429, "当前运行数量已达上限，请稍后重试");
+    if (totalRunCount() >= MAX_CONCURRENT_RUNS) throw new ApiError(429, "当前运行数量已达上限，请稍后重试", { retryAfter: 5 });
   }
   // 占位是 deferred Promise（与 tools.ts call_agent 的先例一致），不是特殊值：
   // whenRunSettles / drainHarnessRuns 在占位期间拿到它都会正确等待，它在运行落定
@@ -886,7 +890,7 @@ async function driveStudioRun(
         // 超时或用户停止发生在拿到 lane 之前——见上面计时器回调与
         // cancelStudioRun 的注释，此时还没有 active operation 可以
         // requestAbort，直接跳过 accept/drive。
-        finalStatus = "cancelled";
+        finalStatus = cancelledStatus(runId);
         finalError = harnessCancelReasons.get(runId)!;
       } else {
         // 前置项 1：operationId 必须与上面 runWithHarness 已经插入的 runs.id 完全
@@ -975,7 +979,7 @@ async function driveStudioRun(
             // 停止了运行"/"已达到运行时间上限"），镜像旧运行时
             // `failure = live.cancelReason || safeError(e)` 的优先级；两者都没有
             // 时退化到库自己的错误信息，最后兜底一个通用文案。
-            finalStatus = "cancelled";
+            finalStatus = cancelledStatus(runId);
             finalError =
               harnessCancelReasons.get(runId) ||
               driven.value.outcome.error?.message ||
@@ -1087,7 +1091,8 @@ async function driveStudioRun(
   // 评审 M6：nextRun 队列在释放会话锁**之前**取出并取消——否则锁释放到接力之间的窗口里，
   // 别人对这个会话的导航会在 SDK 内部触发一次"续跑"，把排着的消息消费掉。
   let queuedNext: string[] = [];
-  if (mainLane) {
+  // 排空中不接力（新运行会被拒绝）：排着的 nextRun 消息留在 lane 的持久化队列里，不取出、不丢
+  if (mainLane && !isDraining()) {
     try {
       queuedNext = await drainNextRunQueue(mainLane);
     } catch (e) {
@@ -1179,11 +1184,16 @@ async function driveStudioRun(
   // （落定后仍留在持久化 inbox，只会被用户下一条消息悄悄捕获拼在前面），所以这里接力：
   // 会话锁已释放，取出所有 nextRun 项、从队列里取消、合成一条新输入发起新一轮。
   // 用户停止运行（cancelled）时只丢弃，不接力。
-  if (queuedNext.length && finalStatus !== "cancelled") {
+  if (queuedNext.length && finalStatus !== "cancelled" && finalStatus !== "interrupted") {
     void runWithHarness(ctx, agent.id, sessionId, queuedNext.join("\n\n")).catch((e) =>
       console.warn("[wiring] nextRun 接力发起失败：" + (e instanceof Error ? e.message : String(e))),
     );
   }
+}
+
+/** 被中止的运行落成什么状态：停机排空以「服务升级」原因中止的是 interrupted（前端提供「继续」），其余是 cancelled。 */
+function cancelledStatus(runId: string): string {
+  return harnessCancelReasons.get(runId) === SERVER_RESTART_REASON ? "interrupted" : "cancelled";
 }
 
 /** 取出并取消 lane 上所有排着的 nextRun 消息，返回它们的文本（顺序保持）。 */

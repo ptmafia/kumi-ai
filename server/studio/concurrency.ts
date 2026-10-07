@@ -16,7 +16,12 @@ import { BACKGROUND_CONTEXT, type AgentLane } from "@earendil-works/pi-agent-cor
 import { forceRejectPendingApprovals } from "./approval";
 import { cascadeParent } from "./run-tree";
 
-export const MAX_CONCURRENT_RUNS = 12;
+/** 每个实例同时在途的运行上限（顶层 + 子运行合计）。按实例规格用 MAX_CONCURRENT_RUNS 调整。 */
+export const MAX_CONCURRENT_RUNS = Math.max(1, Math.floor(Number(process.env.MAX_CONCURRENT_RUNS) || 12));
+
+/** 停机排空第二阶段中止运行时记的原因：driveStudioRun 据此把运行落成 interrupted（而不是用户停止的 cancelled），
+ * 前端显示「服务升级中断了这次运行」并提供「继续」。 */
+export const SERVER_RESTART_REASON = "服务升级，运行被中断；可以点「继续」接着完成";
 
 /** runId -> 该次运行的后台驱动 Promise，运行落定（成功/失败都算）后自己从这张表里
  * 删除。既是并发计数的来源，也给 wiring.ts 的 whenRunSettles 提供了不用轮询的
@@ -123,18 +128,57 @@ export function abortRunCascade(runId: string): void {
  */
 export async function drainHarnessRuns(
   graceMs: number,
+  reason?: string,
 ): Promise<{ total: number; settled: boolean }> {
   const ids = [...harnessRuns.keys()];
-  for (const rid of ids) abortRunCascade(rid);
-  const pending = [...harnessRuns.values()];
-  if (pending.length === 0) return { total: ids.length, settled: true };
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const settled = await Promise.race([
-    Promise.allSettled(pending).then(() => true),
-    new Promise<boolean>((resolve) => {
-      timer = setTimeout(() => resolve(false), graceMs);
-    }),
-  ]);
-  if (timer) clearTimeout(timer);
-  return { total: ids.length, settled };
+  for (const rid of ids) {
+    if (reason) requestRunCancel(rid, reason);
+    else abortRunCascade(rid);
+  }
+  if (ids.length === 0) return { total: 0, settled: true };
+  return { total: ids.length, settled: await waitUntilEmpty(graceMs) };
+}
+
+/**
+ * 停机排空第一阶段（零停机发布）：**不发任何中止信号**，等在途运行自然跑完，最多 `finishMs`。
+ * 每一轮重新读 harnessRuns——排空期间才登记的子运行（call_agent）、审批通过后继续的运行都要等到。
+ * 这期间实例已不接新运行（server/lifecycle.ts 的 draining），心跳照常续，别的实例不会回收这些运行；
+ * 审批可以从任何实例做出（驱动实例轮询 actions 表）。到期仍没跑完的交给第二阶段 drainHarnessRuns 中止。
+ */
+export async function finishHarnessRuns(finishMs: number): Promise<{ total: number; finished: boolean }> {
+  const total = harnessRuns.size;
+  return { total, finished: await waitUntilEmpty(finishMs) };
+}
+
+/** 等 harnessRuns 里的运行全部落定（每轮重读，覆盖中途新登记的运行），最多 ms 毫秒。
+ * 以驱动 Promise 是否落定为准（落定后表项由各自的 finally 删除，但不依赖删除的时机）。 */
+const settledRuns = new WeakSet<Promise<void>>();
+function pendingRuns(): Promise<void>[] {
+  const out: Promise<void>[] = [];
+  for (const p of harnessRuns.values()) {
+    if (settledRuns.has(p)) continue;
+    out.push(p);
+    void p.then(
+      () => settledRuns.add(p),
+      () => settledRuns.add(p),
+    );
+  }
+  return out;
+}
+async function waitUntilEmpty(ms: number): Promise<boolean> {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    const pending = pendingRuns();
+    if (!pending.length) return true;
+    const left = deadline - Date.now();
+    if (left <= 0) return false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      Promise.allSettled(pending),
+      new Promise<void>((resolve) => (timer = setTimeout(resolve, Math.min(left, 500)))),
+    ]);
+    if (timer) clearTimeout(timer);
+    // 让落定标记（上面的 then）先跑完再判断
+    await new Promise((r) => setImmediate(r));
+  }
 }

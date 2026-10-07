@@ -89,3 +89,29 @@ test("SIGTERM 排空：readyz 立即 503，排空期间普通请求照常；随�
     child.kill("SIGKILL");
   }
 });
+
+test("启动中（数据库还连不上、正在重试）收到 SIGTERM：立即退出（不等编排系统 SIGKILL），并释放进程锁", { timeout: 60_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "srv-early-"));
+  const port = await freePort();
+  const child = spawn(process.execPath, ["--import", "tsx", "server/index.ts", "--production"], {
+    cwd: process.cwd(),
+    env: { PATH: process.env.PATH, DATA_DIR: join(dir, "data"), PORT: String(port), HOST: "127.0.0.1", DATABASE_URL: "postgres://u:p@127.0.0.1:1/none", STUDIO_CLIENT_DIR: dir, LOG_FORMAT: "json" },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let out = "";
+  child.stdout.on("data", (d) => (out += d));
+  child.stderr.on("data", (d) => (out += d));
+  const exited = new Promise<number | null>((r) => child.on("exit", (code) => r(code)));
+  try {
+    await until(async () => (/数据库初始化失败/.test(out) ? true : undefined), 30_000, "进入数据库重试\n" + out);
+    const r = await fetch(`http://127.0.0.1:${port}/api/readyz`);
+    assert.equal((await r.json()).status, "starting");
+    const t0 = Date.now();
+    child.kill("SIGTERM");
+    assert.equal(await exited, 0, out);
+    assert.ok(Date.now() - t0 < 3000, "立即退出");
+    assert.equal(existsSync(join(dir, "data", ".server-lock")), false);
+  } finally {
+    child.kill("SIGKILL");
+  }
+});

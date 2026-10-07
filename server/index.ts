@@ -42,6 +42,18 @@ const { startPublicTunnel } = await import("./studio/public-tunnel");
 // ---------- 进程锁：默认一个 DATA_DIR 一个进程；多实例按 INSTANCE_ID 分文件（server/process-lock.ts） ----------
 const lockName = process.env.INSTANCE_ID ? `.server-lock-${process.env.INSTANCE_ID.replace(/[^A-Za-z0-9_-]/g, "_")}` : ".server-lock";
 const lock = acquireProcessLock(join(dataDir, lockName));
+// 信号处理尽早注册：启动中（迁移等待、数据库重试、启动收尾）收到 SIGTERM 直接退出——没有在途运行需要排空；
+// 进程作为 PID 1 时，没注册处理函数的 SIGTERM 会被忽略，编排系统只能等到宽限期结束再 SIGKILL（终审 I3）
+const onSignal = (sig: string) => {
+  if (lifecycle.phase() === "starting") {
+    log.info(`启动中收到 ${sig}，直接退出`);
+    lock.release();
+    process.exit(0);
+  }
+  void stop(sig);
+};
+process.on("SIGINT", () => onSignal("SIGINT"));
+process.on("SIGTERM", () => onSignal("SIGTERM"));
 
 // ---------- HTTP 服务：先开端口（启动探针能看到 starting），就绪前除健康检查外一律 503 ----------
 // 生产的前端产物相对服务端 bundle（dist/server.js → dist/client）定位，不依赖工作目录。
@@ -233,8 +245,6 @@ async function stop(reason: string, exitCode = 0, drainMs = DRAIN_TIMEOUT_MS) {
   log.info("已停机");
   process.exit(exitCode);
 }
-process.on("SIGINT", () => void stop("SIGINT"));
-process.on("SIGTERM", () => void stop("SIGTERM"));
 // 未处理的 Promise 拒绝通常只影响一处调用：记下（带栈）继续服务，不因为一处疏漏中断所有用户的运行
 process.on("unhandledRejection", (reason) => log.error("未处理的 Promise 拒绝", { err: reason }));
 // 未捕获的同步异常说明进程状态可能已经不一致：记下后优雅停机（不等在途运行跑完，只做中止与落定），由编排系统重启

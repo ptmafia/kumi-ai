@@ -52,9 +52,14 @@ test("readyz：数据库不可用时 503 db_down；前端产物缺失时 503 cli
   lifecycle._resetForTests();
   lifecycle.markReady();
   const { _setDbPingForTests } = await import("../server/health");
+  // 刚刚还成功过：一次失败不摘除（持续 30 秒不可用才算 db_down）
+  assert.equal((await fetch(`${base}/api/readyz`)).status, 200);
   _setDbPingForTests(async () => {
     throw new Error("connection refused");
   });
+  assert.equal((await fetch(`${base}/api/readyz`)).status, 200, "短暂抖动不摘除");
+  const { _resetDbHealthForTests } = await import("../server/health");
+  _resetDbHealthForTests();
   let r = await fetch(`${base}/api/readyz`);
   assert.equal(r.status, 503);
   assert.equal((await r.json()).status, "db_down");

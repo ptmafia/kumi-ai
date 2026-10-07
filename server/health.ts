@@ -13,6 +13,9 @@ import { MAX_CONCURRENT_RUNS, totalRunCount } from "./studio/concurrency";
 let clientDir: string | undefined;
 let version: string | undefined;
 let dbPing: (() => Promise<unknown>) | undefined;
+let lastDbOkAt = 0;
+const DB_DOWN_AFTER_MS = 30_000;
+export const _resetDbHealthForTests = () => (lastDbOkAt = 0);
 
 /** 生产模式传 dist/client 的绝对路径（就绪检查确认前端产物在、读版本号）；开发模式不传。 */
 export function configureHealth(o: { clientDir?: string }): void {
@@ -44,10 +47,13 @@ async function readiness(): Promise<{ ok: boolean; status: string }> {
   const p = phase();
   if (p !== "ready") return { ok: false, status: p };
   if (clientDir && !existsSync(join(clientDir, "index.html"))) return { ok: false, status: "client_missing" };
+  // 数据库要**持续**不可用（DB_DOWN_AFTER_MS 内一次成功都没有）才判不就绪：一次慢查询 / 短暂抖动就让所有实例
+  // 同时被负载均衡摘掉，静态页面、事件流续传、审批也会跟着全部失败（终审 I2）
   try {
-    await withTimeout(dbPing ? dbPing() : getDataSource().query("SELECT 1"), 1500);
+    await withTimeout(dbPing ? dbPing() : getDataSource().query("SELECT 1"), 1000);
+    lastDbOkAt = Date.now();
   } catch {
-    return { ok: false, status: "db_down" };
+    if (Date.now() - lastDbOkAt > DB_DOWN_AFTER_MS) return { ok: false, status: "db_down" };
   }
   return { ok: true, status: "ready" };
 }

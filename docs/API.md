@@ -18,13 +18,13 @@
 | GET / POST           | /members                     | 所有者读取成员 / 邀请成员：email、role，返回一次性 inviteUrl（7 天有效） |
 | GET                  | /members/invites             | 所有者查看待接受的邀请                   |
 | DELETE               | /members/invites/:id         | 所有者撤销邀请                           |
-| DELETE               | /members/:userId             | 所有者移除成员                           |
+| DELETE               | /members/:userId?transferTo= | 所有者移除成员：名下有资产时必须指定接收人（同一事务转移资产、撤销授权、吊销其 API Key）；他的个人 Agent 记忆删除 |
 | GET                  | /invites/:token              | 邀请信息（无需登录）                     |
 | POST                 | /invites/:token/accept       | 接受邀请：已登录（邮箱须一致）直接加入；新邮箱带 name、password 建号 |
 | PATCH                | /settings                    | 所有者配置脚本隔离服务                   |
 | GET / POST           | /resources                   | 读取 / 创建资源                          |
 | GET / PUT / DELETE   | /resources/:id               | 读取 / 更新 / 删除资源                   |
-| GET                  | /assets?parentId=&kind=&q=&scope=&flat= | 资产库列表：`{ items, ancestors }`。默认列根目录一层，`parentId` 进目录；`q`、`scope=mine|shared|trash`、`flat=1` 时不分目录；`kind` 逗号分隔，可与目录叠加。每项带 `permission`（view / edit / manage）、`ownerName`、`visibility`、`summary` |
+| GET                  | /assets?parentId=&kind=&q=&scope=&flat=&cursor=&limit= | 资产库的一页：`{ items, ancestors, nextCursor }`。目录在前、其余按更新时间倒序；`nextCursor` 为 null 表示没有更多（每页默认 50、最多 200）。默认列根目录一层，`parentId` 进目录；`q`、`scope=mine|shared|trash`、`flat=1` 时不分目录；`kind` 逗号分隔，可与目录叠加。权限过滤在数据库里完成。每项带 `permission`（view / edit / manage）、`ownerName`、`visibility`、`summary` |
 | POST                 | /assets/folders              | `{ name, parentId? }` 新建目录 |
 | POST                 | /assets/messages             | `{ sessionId, entryId, name?, parentId? }` 把会话里的一条回复存成资产（默认名字取第一行文字） |
 | GET / PATCH / DELETE | /assets/:id                  | 详情 `{ asset, data, ancestors, sharing? }`；改名 / 描述 / 移动（`parentId`，防成环）；删除：页面、文件、消息、会话、目录进回收站，`?purge=1` 或其他类型彻底删除 |
@@ -32,6 +32,16 @@
 | GET / PUT            | /assets/:id/sharing          | 分享设置（需要管理权限）：`{ visibility: "private"|"view"|"edit", grants: [{ userId, permission }] }`，PUT 整体替换授权 |
 | GET                  | /assets/:id/rows?offset=&limit= | 应用数据表的行（按键排序，最多 500 行一页） |
 | GET                  | /workspace/people            | 本空间成员（分享选人用，所有成员可读） |
+| POST                 | /assets/:id/transfer         | `{ toUserId, keepAccess?, includeContents? }` 转移所有权：所有者或工作空间所有者；接收人须是非查看者成员；`keepAccess`（默认 true）原所有者保留可编辑；目录可连同其中原所有者的内容；接收人已有同名应用时 409 |
+| GET / POST           | /assets/:id/links            | 分享链接（需要管理权限）：`{ audience: "workspace"|"public", expiresInDays? }`。空间内链接：本空间成员打开即获可查看；公开链接：只用于页面、文件、消息，需空间所有者开启 |
+| DELETE               | /assets/:id/links/:linkId    | 撤销链接 |
+| POST                 | /links/:token/open           | 登录用户打开空间内链接，返回 `{ workspaceId, assetId, kind }` |
+| GET                  | /public/links/:token[/file]  | 公开链接（无需登录、按 IP 限流）：内容 / 文件下载（一律 attachment） |
+| PATCH                | /settings/sharing            | `{ publicLinks }` 是否允许公开链接（工作空间所有者）；关闭后已有公开链接立即失效 |
+| GET                  | /notifications?cursor=&limit= | 站内通知（分享给你、转给你、交接给你），新的在前 |
+| GET                  | /notifications/unread-count  | 未读数（bootstrap 里也有 `unreadNotifications`） |
+| POST                 | /notifications/read          | `{ ids? }` 标为已读，不带 ids 为全部 |
+| GET                  | /members/:userId/handover    | 移出前的交接情况：名下资产（按类型）、API Key、正在运行的会话 |
 | POST                 | /skills                      | filename + base64 上传 Skill             |
 | GET                  | /skills/example              | 下载示例 SKILL.md                        |
 | GET                  | /skills/:id/content?path=…   | 读取技能文件文本                         |

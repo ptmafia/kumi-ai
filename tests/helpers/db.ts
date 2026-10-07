@@ -156,6 +156,8 @@ const TABLE_ENTITY = {
   eval_runs: "EvalRuns",
   eval_results: "EvalResults",
   eval_policies: "EvalPolicies",
+  asset_integrations: "AssetIntegrations",
+  integration_credentials: "IntegrationCredentials",
 } as const;
 export type TableName = keyof typeof TABLE_ENTITY;
 
@@ -292,7 +294,7 @@ export async function lastEventOfType(runId: string, type: string) {
 export async function assetSecretRow(assetId: string): Promise<{ secret: string | null } | null> {
   const a = (await findRow("assets", { id: assetId })) as { kind: string; locatorId: string } | null;
   if (!a) return null;
-  const table = ({ tool: "asset_tools", mcp: "asset_mcps", provider: "asset_providers", agent: "asset_agents", skill: "asset_skills", memory: "asset_memories" } as Record<string, TableName>)[a.kind];
+  const table = ({ tool: "asset_tools", mcp: "asset_mcps", provider: "asset_providers", agent: "asset_agents", skill: "asset_skills", memory: "asset_memories", integration: "asset_integrations" } as Record<string, TableName>)[a.kind];
   return table ? ((await findRow(table, { id: a.locatorId })) as { secret: string | null }) : null;
 }
 export async function setAssetSecret(assetId: string, encrypted: string | null): Promise<void> {

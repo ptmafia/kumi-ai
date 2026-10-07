@@ -29,9 +29,11 @@ import {
   ApiKeys,
   Audit,
   Assets,
+  IntegrationCredentials,
 } from "./db/entities.ts";
 import { assetSecret, assetVersion, assetVersions, createAsset, getAsset, listAssets, updateAsset, type AssetMeta, type LoadedAsset } from "./assets/repo";
 import { assetKindFor, type AssetKind, type WireKind } from "./assets/codecs";
+import { lockTree } from "./assets/paths";
 
 export { initDb };
 
@@ -112,23 +114,26 @@ export class ApiError extends Error {
   /** 未插值的源文案（翻译用的键） */
   public source: string;
   public params?: Params;
+  /** 给程序判断用的错误代码（例如 integration_not_connected）：随响应一起发给客户端 */
+  public code?: string;
   constructor(
     public status: number,
     message: string,
-    extra: { retryAfter?: number; params?: Params } = {},
+    extra: { retryAfter?: number; params?: Params; code?: string } = {},
   ) {
     super(interpolate(message, extra.params));
     this.source = message;
     if (extra.params) this.params = extra.params;
     if (extra.retryAfter) this.retryAfter = extra.retryAfter;
+    if (extra.code) this.code = extra.code;
   }
   /** 按语言渲染 */
   localized(locale: Locale): string {
     return translate(locale, this.source, this.params);
   }
 }
-export function fail(status: number, message: string, params?: Params): never {
-  throw new ApiError(status, message, params ? { params } : {});
+export function fail(status: number, message: string, params?: Params, extra: { code?: string } = {}): never {
+  throw new ApiError(status, message, { ...(params ? { params } : {}), ...extra });
 }
 export function transaction<T>(
   fn: () => Promise<T>,
@@ -181,7 +186,7 @@ function assetKindsOf(kind: Kind): AssetKind[] {
   return kind === "artifact" ? ["page", "file", "app"] : [kind as AssetKind];
 }
 /** 不传类型时 resources() 列出的类型（bootstrap 用）：配置类 + 产物；目录、会话、消息、数据表走资产接口 */
-const DEFAULT_LIST_KINDS: AssetKind[] = ["agent", "skill", "tool", "mcp", "provider", "memory", "page", "file", "app"];
+const DEFAULT_LIST_KINDS: AssetKind[] = ["agent", "skill", "tool", "mcp", "provider", "memory", "integration", "page", "file", "app"];
 
 export function toResource(a: LoadedAsset | (AssetMeta & { permission: string; data?: any })): Resource {
   return {
@@ -226,7 +231,7 @@ export async function withHiddenRefs(ctx: Context, list: Resource[]): Promise<Re
   return list.map((r) => (r.kind === "agent" ? { ...r, hiddenRefs: agentRefIds(r.data).filter((id) => hidden.has(id)) } : r));
 }
 /** bootstrap 与 GET /resources 列出的类型：配置类。页面、文件、应用数量可以很大，按需读（资产库分页、会话的产出、详情页） */
-export const CONFIG_LIST_KINDS: AssetKind[] = ["agent", "skill", "tool", "mcp", "provider", "memory"];
+export const CONFIG_LIST_KINDS: AssetKind[] = ["agent", "skill", "tool", "mcp", "provider", "memory", "integration"];
 
 /**
  * 这个会话产出的页面、文件、应用（会话里的资产卡片用）：按资产摘要里的 sessionId 找，再按当前用户的权限过滤。
@@ -261,8 +266,33 @@ export async function addResource(
   secret = "",
   o: { parentId?: string | null; ownerId?: string } = {},
 ): Promise<Resource> {
+  if (kind === "integration")
+    return toResource(
+      await transaction(async () => {
+        await lockTree(ctx.workspaceId);
+        await assertSlugFree(ctx, data?.slug, null);
+        return createAsset(ctx, "integration", name, data, { secret: secret || undefined, ...o });
+      }),
+    );
   const a = await createAsset(ctx, assetKindFor(kind as WireKind, data), name, data, { secret: secret || undefined, ...o });
   return toResource(a);
+}
+/**
+ * 系统集成的 slug 在工作空间内唯一（应用按 slug 调用、Agent 工具名里也有它）：调用方先锁工作空间行（lockTree），
+ * 再按列表摘要里的 slug 查重——查重与写入在同一事务、同一把锁下，并发新建同名的只有一个成功（sqlite 的事务本身串行）。
+ * 不看权限：别人私有目录里的同名集成同样算占用。
+ */
+async function assertSlugFree(ctx: Context, slug: unknown, selfId: string | null) {
+  const s = String(slug ?? "");
+  // 只查合法的 slug（定义已经校验过；也保证 LIKE 里不会有 % / _ 通配符）
+  if (!/^[a-z][a-z0-9-]{1,39}$/.test(s)) return;
+  const taken = await repo(Assets)
+    .createQueryBuilder("a")
+    .select(["a.id"])
+    .where("a.workspaceId = :ws AND a.kind = 'integration'", { ws: ctx.workspaceId })
+    .andWhere("a.summary LIKE :slug", { slug: `%"slug":"${s}"%` })
+    .getMany();
+  if (taken.some((a) => a.id !== selfId)) fail(409, "已有标识为「{slug}」的系统集成，请换一个标识", { slug: s });
 }
 export async function resourceVersions(ctx: Context, rid: string) {
   return assetVersions(ctx, rid);
@@ -297,11 +327,30 @@ export async function updateResource(
   const old = await resource(ctx, rid);
   guardAppUpdate(ctx, old, data);
   const kind = old.kind === "artifact" ? assetKindFor("artifact", data) : (old.assetKind as AssetKind);
+  if (kind === "integration") return toResource(await updateIntegration(ctx, old, name, data, secret));
   const updated = await updateAsset(ctx, rid, { name, data, secret, kind });
   // 应用的分享状态（data.visibility）是资产的属性：映射到资产对全体成员的可见性（作者才能改，guardAppUpdate 已保证）
   if (kind === "app" && data?.visibility && data.visibility !== old.data?.visibility)
     return toResource(await (await import("./assets/repo")).shareAsset({ ...ctx, role: ctx.role === "viewer" ? "editor" : ctx.role }, rid, { visibility: data.visibility === "workspace" ? "view" : "private" }).then(() => getAsset(ctx, rid)));
   return toResource(updated);
+}
+/**
+ * 改系统集成（通用 PUT、回滚、AI 的 save_integration 都经过这里）：slug 查重；baseUrl 或 OAuth 令牌地址换了来源（协议 / 主机 / 端口）时，
+ * 全空间密钥清空（同一次请求里给了新密钥就用新的）、每个人的凭据全部删除——已有的凭据不能被带去新主机（与 MCP 改地址后回到未验证同一思路）。
+ */
+async function updateIntegration(ctx: Context, old: Resource, name: string, data: any, secret?: string) {
+  const { originOf } = await import("./integrations/schema.ts");
+  return transaction(async () => {
+    await lockTree(ctx.workspaceId);
+    await assertSlugFree(ctx, data?.slug, old.id);
+    // 锁内重读：比较的是此刻库里的地址，并发的另一次修改已经提交的话以它为准
+    const current = await resource(ctx, old.id);
+    // OAuth 令牌地址同理：刷新时 refresh token 与 clientSecret 会发到那里
+    const moved = originOf(current.data?.baseUrl) !== originOf(data?.baseUrl) || originOf(current.data?.auth?.oauth?.tokenUrl) !== originOf(data?.auth?.oauth?.tokenUrl);
+    const updated = await updateAsset(ctx, old.id, { name, data, secret: moved && secret === undefined ? "" : secret, kind: "integration" });
+    if (moved) await repo(IntegrationCredentials).delete({ integrationId: old.id, workspaceId: ctx.workspaceId });
+    return updated;
+  });
 }
 /** 限定了 Agent 的 API Key 是否能碰这个 Agent 的东西（不在范围内的会话 / 运行一律当作不存在） */
 export const inAgentScope = (ctx: Context, agentId: string) => !ctx.agentScope?.length || ctx.agentScope.includes(agentId);
@@ -378,6 +427,8 @@ export const agentSchema = z.object({
   skillIds: z.array(z.string()).max(30).default([]),
   toolIds: z.array(z.string()).max(30).default([]),
   mcpIds: z.array(z.string()).max(10).default([]),
+  /** 绑定的系统集成（草稿也能绑定，运行时只提供 status=ready 的） */
+  integrationIds: z.array(z.string()).max(10).default([]),
   memoryEnabled: z.boolean().default(true),
   memoryWrite: z.boolean().default(false),
   artifactEnabled: z.boolean().default(true),
@@ -385,6 +436,8 @@ export const agentSchema = z.object({
   sandboxTools: z.boolean().default(false),
   /** 允许 Agent 自己创建技能：带上内置 skill-creator 技能与 create_skill 工具。默认关。 */
   skillCreator: z.boolean().default(false),
+  /** 允许 Agent 创建系统集成：带上内置 integration-creator 技能与 save / get / test_integration 工具（server/studio/tools.ts）。默认关。 */
+  integrationCreator: z.boolean().default(false),
   /** Solo 模式：Agent 独立跑完整个任务——需要审批的工具自动放行（留痕），结果未知的重调直接拒绝，系统提示词要求不中途提问。 */
   soloMode: z.boolean().default(false),
   maxTurns: z.number().int().min(1).max(200).default(12),
@@ -517,6 +570,7 @@ const AGENT_REF_LISTS = [
   ["skillIds", "skill"],
   ["toolIds", "tool"],
   ["mcpIds", "mcp"],
+  ["integrationIds", "integration"],
   ["subAgentIds", "agent"],
 ] as const;
 export const agentRefIds = (d: any): string[] => AGENT_REF_LISTS.flatMap(([key]) => (Array.isArray(d?.[key]) ? (d[key] as string[]) : []));
@@ -538,6 +592,7 @@ export async function validateResource(ctx: Context, kind: Kind, input: any, bou
       fail(400, "工具参数 JSON Schema 的根类型必须是 object");
     if (data.type === "builtin" && !data.builtin) fail(400, "请选择内置工具");
   } else if (kind === "mcp") data = parse(mcpSchema, input);
+  else if (kind === "integration") data = await (await import("./integrations/schema.ts")).validateIntegration(input);
   else if (kind === "provider") data = parse(providerSchema, input);
   else if (kind === "memory") {
     data = parse(memorySchema, input);

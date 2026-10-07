@@ -17,6 +17,7 @@ export const BIG_TEXT_COLUMNS: ReadonlyArray<readonly [string, string]> = [
   ["asset_mcps", "config"],
   ["asset_providers", "config"],
   ["asset_memories", "config"],
+  ["asset_integrations", "config"],
   ["asset_pages", "content"],
   ["asset_files", "entries"],
   ["asset_apps", "data"],
@@ -146,7 +147,10 @@ export type MessageRow = { seq: number; id: string; workspaceId: string; session
 export type EventRow = { id: number; workspaceId: string; runId: string; type: string; data: string; createdAt: number };
 export type ActionRow = { id: string; workspaceId: string; runId: string; toolCallId: string; name: string; args: string; status: string; result: string | null; createdAt: number; updatedAt: number; decidedBy: string | null; reason: string | null };
 export type ApiKeyRow = { id: string; workspaceId: string; userId: string; name: string; hash: string; role: string; agentIds: string; createdAt: number; lastUsedAt: number | null; expiresAt: number | null; revokedAt: number | null };
-export type OAuthStateRow = { state: string; workspaceId: string; resourceId: string; userId: string; expiresAt: number };
+/** data：发起方自己的附加数据（JSON 文本，可空），例如系统集成的 OAuth 存 PKCE verifier 与授权范围 */
+export type OAuthStateRow = { state: string; workspaceId: string; resourceId: string; userId: string; expiresAt: number; data?: string | null };
+/** 系统集成的每个人凭据（credentialScope=user）：一人一份，secret 是加密后的凭据信封（server/integrations/schema.ts CredentialEnvelope） */
+export type IntegrationCredentialRow = { integrationId: string; userId: string; workspaceId: string; secret: string; updatedAt: number };
 export type AuditRow = { seq: number; id: string; workspaceId: string; userId: string; action: string; target: string; detail: string; createdAt: number };
 export type AssetVersionRow = { id: string; assetId: string; workspaceId: string; version: number; name: string; snapshot: string; createdAt: number; createdBy: string };
 export type InviteRow = { id: string; workspaceId: string; email: string; role: string; tokenHash: string; invitedBy: string; createdAt: number; expiresAt: number; acceptedAt: number | null; acceptedBy: string | null; revokedAt: number | null };
@@ -221,6 +225,8 @@ export let AssetTools: EntitySchema<ConfigDetailRow>;
 export let AssetMcps: EntitySchema<ConfigDetailRow>;
 export let AssetProviders: EntitySchema<ConfigDetailRow>;
 export let AssetMemories: EntitySchema<ConfigDetailRow>;
+export let AssetIntegrations: EntitySchema<ConfigDetailRow>;
+export let IntegrationCredentials: EntitySchema<IntegrationCredentialRow>;
 export let AssetPages: EntitySchema<PageDetailRow>;
 export let AssetFiles: EntitySchema<FileDetailRow>;
 export let AssetApps: EntitySchema<AppDetailRow>;
@@ -269,6 +275,9 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     ({ type: "text", ...o }) as EntitySchemaColumnOptions;
   const big = (o: Partial<EntitySchemaColumnOptions> = {}): EntitySchemaColumnOptions =>
     ({ type: bigText, ...o }) as EntitySchemaColumnOptions;
+  // 加密后可能超过 64 KB 的密钥列（系统集成的凭据信封）：mysql 的 TEXT 只有 64 KB，用 MEDIUMTEXT
+  const mediumText = (o: Partial<EntitySchemaColumnOptions> = {}): EntitySchemaColumnOptions =>
+    ({ type: dialect === "mysql" ? "mediumtext" : "text", ...o }) as EntitySchemaColumnOptions;
   // 毫秒时间戳保持整数，不转 Date：存量数据与 shared/types.ts 都是 number。
   // bigint 在 TypeORM 里运行时读回是 string，挂 transformer 转回 number（见上方注释）。
   const ms = (o: Partial<EntitySchemaColumnOptions> = {}): EntitySchemaColumnOptions =>
@@ -426,10 +435,10 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       { name: "idx_notifications_unread", columns: ["userId", "workspaceId", "readAt"] },
     ],
   });
-  const configDetail = (name: string) =>
+  const configDetail = (name: string, secret = text) =>
     new EntitySchema<ConfigDetailRow>({
       name,
-      columns: { id: key({ primary: true, length: 64 }), config: big({ nullable: false }), secret: text({ nullable: true }) },
+      columns: { id: key({ primary: true, length: 64 }), config: big({ nullable: false }), secret: secret({ nullable: true }) },
     });
   AssetAgents = configDetail("asset_agents");
   AssetSkills = configDetail("asset_skills");
@@ -437,6 +446,18 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
   AssetMcps = configDetail("asset_mcps");
   AssetProviders = configDetail("asset_providers");
   AssetMemories = configDetail("asset_memories");
+  AssetIntegrations = configDetail("asset_integrations", mediumText);
+  IntegrationCredentials = new EntitySchema<IntegrationCredentialRow>({
+    name: "integration_credentials",
+    columns: {
+      integrationId: key({ primary: true, length: 64 }),
+      userId: key({ primary: true, length: 64 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      secret: mediumText({ nullable: false }),
+      updatedAt: ms({ nullable: false }),
+    },
+    indices: [{ name: "idx_integration_credentials_ws", columns: ["workspaceId"] }],
+  });
   AssetPages = new EntitySchema<PageDetailRow>({
     name: "asset_pages",
     columns: { id: key({ primary: true, length: 64 }), content: big({ nullable: false }), agentId: key({ nullable: false, length: 64 }), sessionId: key({ nullable: false, length: 64 }) },
@@ -725,6 +746,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       resourceId: key({ nullable: false }),
       userId: key({ nullable: false }),
       expiresAt: ms({ nullable: false }),
+      data: text({ nullable: true }),
     },
     indices: [{ name: "idx_oauth_states_expires", columns: ["expiresAt"] }],
   });
@@ -965,5 +987,5 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     Messages, Events, Actions, ApiKeys, OAuthStates, Audit, Idempotency,
     InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, AppInstalls, StoreListings, AppTokens, SessionSandboxes, PublishLocks, Invites, SystemMeta,
     Assets, AssetGrants, AssetPaths, AssetLinks, Notifications, AssetVersions, AssetAgents, AssetSkills, AssetTools, AssetMcps, AssetProviders, AssetMemories,
-    AssetPages, AssetFiles, AssetApps, AssetMessages, AssetTables, TableRows, AssetTemplates, AppBuilds, AssetEvalsets, EvalRuns, EvalResults, EvalPolicies];
+    AssetPages, AssetFiles, AssetApps, AssetMessages, AssetTables, TableRows, AssetTemplates, AppBuilds, AssetEvalsets, EvalRuns, EvalResults, EvalPolicies, AssetIntegrations, IntegrationCredentials];
 }

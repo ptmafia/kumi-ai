@@ -44,7 +44,7 @@ function fakeHost(w: ReturnType<typeof windowPair>, answer: (cap: string, args: 
         const value = await answer(m.capability, m.args, (chunk) => w.app.postMessage({ type: "studio:chunk", id: m.id, chunk }, e.origin));
         w.app.postMessage({ type: "studio:response", id: m.id, ok: true, value }, e.origin);
       } catch (err: any) {
-        w.app.postMessage({ type: "studio:response", id: m.id, ok: false, error: { status: err.status ?? 500, message: err.message } }, e.origin);
+        w.app.postMessage({ type: "studio:response", id: m.id, ok: false, error: { status: err.status ?? 500, message: err.message, ...(err.code ? { code: err.code } : {}) } }, e.origin);
       }
     }
   });
@@ -66,13 +66,16 @@ test("请求与响应按 id 配对；并发请求互不串；错误转成 Studio
   fakeHost(w, async (cap, args) => {
     if (cap === "data.get") return { key: args.key };
     if (cap === "boom") throw Object.assign(new Error("应用没有获得权限"), { status: 403 });
+    if (cap === "integrations.call") throw Object.assign(new Error("需要先连接「Sheets」"), { status: 409, code: "integration_not_connected" });
     return null;
   });
   const studio = createStudio({ self: w.app as any, target: w.host as any });
   const [a, b] = await Promise.all([studio.data.user.get("a"), studio.data.shared.get("b")]);
   assert.deepEqual(a, { key: "a" });
   assert.deepEqual(b, { key: "b" });
-  await assert.rejects(studio.invoke("boom", {}), (e: any) => e instanceof StudioError && e.status === 403 && /权限/.test(e.message));
+  await assert.rejects(studio.invoke("boom", {}), (e: any) => e instanceof StudioError && e.status === 403 && /权限/.test(e.message) && e.code === undefined);
+  // 错误代码（例如还没连接系统集成）原样带到 StudioError.code
+  await assert.rejects(studio.integrations.call("sheets", "read_range", {}), (e: any) => e instanceof StudioError && e.status === 409 && e.code === "integration_not_connected");
 });
 
 test("便捷方法映射到能力与参数", async () => {
@@ -87,6 +90,8 @@ test("便捷方法映射到能力与参数", async () => {
   await studio.assets.list();
   await studio.assets.read("artifact_9");
   await studio.assets.save({ name: "x", html: "<p/>" });
+  await studio.integrations.call("google-sheets", "read_range", { range: "A1" });
+  await studio.integrations.call("google-sheets", "list_sheets");
   assert.deepEqual(calls, [
     ["user.get", {}],
     ["data.set", { scope: "user", key: "k", value: { v: 1 } }],
@@ -95,6 +100,8 @@ test("便捷方法映射到能力与参数", async () => {
     ["assets.list", {}],
     ["assets.read", { id: "artifact_9" }],
     ["assets.save", { name: "x", html: "<p/>" }],
+    ["integrations.call", { integration: "google-sheets", action: "read_range", input: { range: "A1" } }],
+    ["integrations.call", { integration: "google-sheets", action: "list_sheets", input: {} }],
   ]);
 });
 

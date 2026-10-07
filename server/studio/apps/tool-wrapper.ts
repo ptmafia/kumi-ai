@@ -17,13 +17,13 @@ function makeStudio(s) {
       for (const line of (await r.text()).split("\n")) {
         if (!line.startsWith("data: ")) continue;
         const m = JSON.parse(line.slice(6));
-        if (m.error) { const e = new Error(m.error.message); e.status = m.error.status; throw e; }
+        if (m.error) { const e = new Error(m.error.message); e.status = m.error.status; if (m.error.code) e.code = m.error.code; throw e; }
         if (m.done) last = m.value;
       }
       return last;
     }
     const b = await r.json().catch(() => ({}));
-    if (!r.ok) { const e = new Error(b.error || "Studio 返回 " + r.status); e.status = r.status; throw e; }
+    if (!r.ok) { const e = new Error(b.error || "Studio 返回 " + r.status); e.status = r.status; if (b.code) e.code = b.code; throw e; }
     return b.value;
   };
   const data = (scope) => ({
@@ -38,6 +38,7 @@ function makeStudio(s) {
     data: { user: data("user"), shared: data("shared") },
     assets: { list: () => invoke("assets.list", {}), read: (id) => invoke("assets.read", { id }), save: (a) => invoke("assets.save", a) },
     agents: { chat: (slot, input, o = {}) => invoke("agents.chat", o.sessionId ? { slot, input, sessionId: o.sessionId } : { slot, input }) },
+    integrations: { call: (integration, action, input = {}) => invoke("integrations.call", { integration, action, input }) },
   };
 }
 export default {

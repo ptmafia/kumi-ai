@@ -325,5 +325,6 @@ const dict: Record<string, string> = {
   "等": " and others",
   "跟随所在目录（你无权查看这个目录）：{who}": "Follows its folder (you can't view that folder): {who}",
   "你无权查看的上级目录上授权的人没有列出。": "People granted access on parent folders you can't view are not listed.",
+  "kind::系统集成": "Integration",
 };
 export default dict;

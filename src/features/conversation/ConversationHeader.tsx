@@ -139,7 +139,7 @@ function AgentChip({ agent, data, canEdit }: { agent: Resource<AgentConfig>; dat
         </div>
         {agent.data.description && <p className="m-0 text-ui text-ink-2">{agent.data.description}</p>}
         <p className="m-0 text-caption text-ink-3">
-          {agentModelLabel(agent, data.resources)} · {t("{skills} 个技能 · {tools} 个工具 · {mcps} 个 MCP", { skills: caps.skills, tools: caps.tools, mcps: caps.mcps })}
+          {agentModelLabel(agent, data.resources)} · {t("{skills} 个技能 · {tools} 个工具 · {mcps} 个 MCP", { skills: caps.skills, tools: caps.tools + caps.integrations, mcps: caps.mcps })}
         </p>
         {canEdit && (
           <Button variant="secondary" size="sm" className="self-start" onClick={() => go({ name: "agent", agentId: agent.id })}>

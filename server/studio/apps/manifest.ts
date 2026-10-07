@@ -3,10 +3,14 @@
 import { z } from "zod";
 import { fail } from "../../store";
 import { msg, translate, type Locale } from "../../../shared/i18n/index.ts";
+import { INTEGRATION_SLUG } from "../../integrations/schema";
 
-/** 能力清单里不带参数的权限（agents.chat 带插槽参数，单独处理）。 */
+/** 能力清单里不带参数的权限（agents.chat 带插槽参数、integrations.call 带集成标识，单独处理）。 */
 export const KNOWN_SCOPES = ["user.read", "data.user", "data.shared", "assets.read", "assets.write"] as const;
 const AGENT_SCOPE = /^agents\.chat:([a-z][a-z0-9_-]{0,31})$/;
+/** integrations.call:<集成标识>：标识规则与集成定义的 slug 相同 */
+const INTEGRATION_PREFIX = "integrations.call:";
+const INTEGRATION_SCOPE = new RegExp(`^integrations\\.call:(${INTEGRATION_SLUG.source.replace(/^\^|\$$/g, "")})$`);
 const SLOT = /^[a-z][a-z0-9_-]{0,31}$/;
 
 export type AppManifest = {
@@ -98,6 +102,9 @@ export function parseManifest(raw: unknown): AppManifest {
     const slot = agentSlotOf(p);
     if (slot !== undefined) {
       if (!m.agents[slot]) fail(400, "studio-app.json 不合法：权限 {permission} 用到的插槽「{slot}」没有在 agents 里声明", { permission: p, slot });
+    } else if (p.startsWith(INTEGRATION_PREFIX)) {
+      if (integrationSlugOf(p) === undefined)
+        fail(400, "studio-app.json 不合法：权限 {permission} 里的集成标识只能用小写字母、数字和 -，以字母开头，2–40 个字符", { permission: p });
     } else if (!(KNOWN_SCOPES as readonly string[]).includes(p)) fail(400, "studio-app.json 不合法：未知权限 {permission}", { permission: p });
   }
   return { ...m, permissions, network: [...new Set(m.network.map((h) => h.toLowerCase()))] };
@@ -113,6 +120,11 @@ export function agentSlotOf(scope: string): string | undefined {
   return AGENT_SCOPE.exec(scope)?.[1];
 }
 
+/** integrations.call:<集成标识> → 集成标识；别的权限 → undefined。 */
+export function integrationSlugOf(scope: string): string | undefined {
+  return INTEGRATION_SCOPE.exec(scope)?.[1];
+}
+
 const LABELS: Record<(typeof KNOWN_SCOPES)[number], string> = {
   "user.read": msg("读取你的名字与所在工作空间"),
   "data.user": msg("保存只属于你的应用数据"),
@@ -125,6 +137,8 @@ const LABELS: Record<(typeof KNOWN_SCOPES)[number], string> = {
 export function scopeLabel(scope: string, m: Pick<AppManifest, "agents">, locale: Locale = "zh"): string {
   const slot = agentSlotOf(scope);
   if (slot !== undefined) return translate(locale, "以你的身份调用 Agent（{agent}）", { agent: m.agents[slot]?.description || slot });
+  const slug = integrationSlugOf(scope);
+  if (slug !== undefined) return translate(locale, "以你的身份调用系统集成（{slug}）", { slug });
   const label = LABELS[scope as keyof typeof LABELS];
   return label ? translate(locale, label) : scope;
 }

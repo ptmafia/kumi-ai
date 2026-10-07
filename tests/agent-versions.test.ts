@@ -92,3 +92,20 @@ test("diffAgent（终审 Minor 6）：免审批白名单显示可读名（与审
   }));
   assert.equal(mcp[0].before, "增长数据 / query");
 });
+
+test("diffAgent：沙箱工具、允许创建技能、允许创建系统集成、Solo 模式这些开关显示开启 / 关闭，不是 true / false", () => {
+  const changes = diffAgent(
+    { name: "A", data: { prompt: "p", sandboxTools: false, skillCreator: false, integrationCreator: false, soloMode: false } },
+    { name: "A", data: { prompt: "p", sandboxTools: true, skillCreator: true, integrationCreator: true, soloMode: true } },
+    resources,
+  );
+  assert.deepEqual(
+    changes.map((c) => [c.key, c.label, c.before, c.after]),
+    [
+      ["sandboxTools", "沙箱工具", "关闭", "开启"],
+      ["skillCreator", "允许创建技能", "关闭", "开启"],
+      ["integrationCreator", "允许创建系统集成", "关闭", "开启"],
+      ["soloMode", "Solo 模式", "关闭", "开启"],
+    ],
+  );
+});

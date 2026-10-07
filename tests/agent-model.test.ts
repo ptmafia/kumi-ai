@@ -39,11 +39,13 @@ test("normalizeAgent：缺省字段补成与服务端 agentSchema 相同的默�
     skillIds: [],
     toolIds: [],
     mcpIds: [],
+    integrationIds: [],
     memoryEnabled: true,
     memoryWrite: false,
     artifactEnabled: true,
     sandboxTools: false,
     skillCreator: false,
+    integrationCreator: false,
     soloMode: false,
     maxTurns: 12,
     maxTokens: 4096,
@@ -337,4 +339,32 @@ test("hiddenRefs：绑定着、但在我看不到的目录里的不算已删除�
   assert.deepEqual(danglingRefs(d, withHidden), [{ key: "skillIds", id: "skill_gone" }]);
   assert.deepEqual(hiddenRefsOf(d, withHidden), [{ key: "skillIds", id: "skill_hidden" }]);
   assert.deepEqual(toSavePayload(d, withHidden).data.skillIds, ["skill_1", "skill_hidden"]);
+});
+
+test("系统集成：integrationIds 缺失读成 []、上限 10、字段与标签齐全；integrationCreator 缺失读成 false", () => {
+  assert.deepEqual(normalizeAgent({}).integrationIds, []);
+  assert.deepEqual(normalizeAgent({ integrationIds: ["int_1", 3] } as any).integrationIds, ["int_1"]);
+  assert.equal(normalizeAgent({}).integrationCreator, false);
+  assert.equal(normalizeAgent({ integrationCreator: true } as any).integrationCreator, true);
+  for (const k of ["integrationIds", "integrationCreator"]) assert.ok((DRAFT_KEYS as readonly string[]).includes(k), k);
+  assert.equal((FIELD_LABEL as Record<string, string>).integrationIds, "系统集成");
+  assert.equal((FIELD_LABEL as Record<string, string>).integrationCreator, "允许创建系统集成");
+  const ok = { ...valid(), integrationIds: Array.from({ length: 10 }, (_, i) => `int_${i}`) };
+  assert.equal(validateAgent(ok).integrationIds, undefined);
+  assert.equal(validateAgent({ ...ok, integrationIds: [...ok.integrationIds, "int_x"] }).integrationIds, "最多选 10 个系统集成");
+  // 按集合比较：换了顺序不算改动
+  const a = draftFromConfig("A", { prompt: "p", integrationIds: ["int_1", "int_2"] });
+  assert.equal(isDirty(a, { ...a, integrationIds: ["int_2", "int_1"] }), false);
+  assert.equal(isDirty(a, { ...a, integrationIds: ["int_1"] }), true);
+});
+
+test("系统集成：已删除的集成在保存时去掉，看不到的（在别人的目录里）保留；kind 不对也算已删除", () => {
+  const withInt = [...resources, { id: "int_1", kind: "integration" }, { id: "agent_x", kind: "agent", name: "X", data: {}, hiddenRefs: ["int_hidden"] }] as any[];
+  const d = draftFromConfig("A", { prompt: "p", integrationIds: ["int_1", "int_hidden", "int_gone", "tool_1"] });
+  assert.deepEqual(danglingRefs(d, withInt), [
+    { key: "integrationIds", id: "int_gone" },
+    { key: "integrationIds", id: "tool_1" },
+  ]);
+  assert.deepEqual(hiddenRefsOf(d, withInt), [{ key: "integrationIds", id: "int_hidden" }]);
+  assert.deepEqual(toSavePayload(d, withInt).data.integrationIds, ["int_1", "int_hidden"]);
 });

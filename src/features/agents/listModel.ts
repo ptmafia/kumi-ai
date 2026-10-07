@@ -26,7 +26,7 @@ export function subAgentParents(agentId: string, agents: AgentResource[]): Agent
   return agents.filter((a) => a.id !== agentId && (a.data?.subAgentIds ?? []).includes(agentId));
 }
 
-/** 卡片元信息行（spec §8）："{模型} · N 技能 · N 工具 · N MCP · 记忆 · 被 N 个 Agent 作为子 Agent"，只列非零计数（裁定 M2-14）。 */
+/** 卡片元信息行（spec §8）："{模型} · N 技能 · N 工具 · N MCP · N 系统集成 · 记忆 · 被 N 个 Agent 作为子 Agent"，只列非零计数（裁定 M2-14）。 */
 export function agentMetaLine(agent: AgentResource, resources: Resource[]): string {
   // 老数据兜底集中在 normalizeAgent：先补齐（例如缺 providerId 时补成 demo），再交给 M1 的 agentModelLabel（它的语义有 M1 的测试锁住，不改它）
   const a = { ...agent, data: normalizeAgent(agent.data) };
@@ -35,6 +35,7 @@ export function agentMetaLine(agent: AgentResource, resources: Resource[]): stri
   if (c.skills) parts.push(c.skills === 1 ? t("1 技能") : t("{n} 技能", { n: c.skills }));
   if (c.tools) parts.push(c.tools === 1 ? t("1 工具") : t("{n} 工具", { n: c.tools }));
   if (c.mcps) parts.push(`${c.mcps} MCP`);
+  if (c.integrations) parts.push(c.integrations === 1 ? t("1 系统集成") : t("{n} 系统集成", { n: c.integrations }));
   if (a.data.memoryEnabled) parts.push(t("记忆"));
   const used = subAgentParents(agent.id, resources.filter((r) => r.kind === "agent") as AgentResource[]).length;
   if (used) parts.push(used === 1 ? t("被 1 个 Agent 作为子 Agent") : t("被 {n} 个 Agent 作为子 Agent", { n: used }));

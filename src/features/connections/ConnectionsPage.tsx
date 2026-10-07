@@ -4,13 +4,14 @@ import { go } from "@/app/useRoute";
 import { PageHeader } from "@/components/PageHeader";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ConnectionsTab } from "./ConnectionsTab";
+import { IntegrationsTab } from "./integrations/IntegrationsTab";
 import { MemoryTab } from "./memory/MemoryTab";
 import { SkillsTab } from "./skills/SkillsTab";
 import { TAB_LABEL, tabCounts } from "./model";
 import { t } from "@/lib/i18n";
 
-/** 连接与能力 #/connections/:tab（spec §10.1）：衬线页头、四个带总数的 Tab；切换 Tab 就是切换路由。 */
-export function ConnectionsPage({ tab, data, refresh }: { tab: ConnectionTab; data: Bootstrap; refresh: () => Promise<void> }) {
+/** 连接与能力 #/connections/:tab（spec §10.1）：衬线页头、带总数的 Tab；切换 Tab 就是切换路由。系统集成页签带可选的 id（打开某个集成的详情）。 */
+export function ConnectionsPage({ tab, id, data, refresh }: { tab: ConnectionTab; id?: string; data: Bootstrap; refresh: () => Promise<void> }) {
   const counts = tabCounts(data.resources);
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
@@ -29,9 +30,11 @@ export function ConnectionsPage({ tab, data, refresh }: { tab: ConnectionTab; da
             <ConnectionsTab key={tab} kind={tab === "tools" ? "tool" : "mcp"} data={data} refresh={refresh} />
           ) : tab === "skills" ? (
             <SkillsTab data={data} refresh={refresh} />
-          ) : (
+          ) : tab === "memory" ? (
             <MemoryTab data={data} refresh={refresh} />
-          )}
+          ) : tab === "integrations" ? (
+            <IntegrationsTab data={data} refresh={refresh} routeId={id} />
+          ) : null}
         </TabsContent>
       </Tabs>
     </div>

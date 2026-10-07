@@ -175,7 +175,7 @@ async function makeAgent(
     model: "",
     skillIds: [],
     toolIds: [],
-    mcpIds: [],
+    mcpIds: [], integrationIds: [],
     memoryEnabled: false,
     memoryWrite: false,
     artifactEnabled: true,

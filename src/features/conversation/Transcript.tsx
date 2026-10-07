@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { ApprovalCard } from "./ApprovalCard";
 import { ArtifactCard, FileArtifactCard, PreviewCard } from "./ArtifactCard";
 import { AppPublishedCard } from "../apps/AppPublishedCard";
+import { IntegrationCard } from "./IntegrationCard";
 import { go } from "@/app/useRoute";
 import { ASSET_KIND_LABEL, assetKind, type Asset } from "../assets/model";
 import type { OpenArtifact } from "./ArtifactSplit";
@@ -192,6 +193,11 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
                   active={v.activeArtifact === s.preview!.url}
                   onOpen={() => cb.openArtifact({ title: s.preview!.title, content: "", url: s.preview!.url })}
                 />
+              ))}
+            {i.steps
+              .filter((s) => s.integration)
+              .map((s) => (
+                <IntegrationCard key={`${i.id}-${s.id}-integration`} integration={s.integration!} />
               ))}
             {i.steps
               .filter((s) => s.artifactId)

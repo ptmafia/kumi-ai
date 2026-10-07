@@ -4,10 +4,11 @@
  * 标签表只在运行期间存在于服务端内存，所以这里按后端相同的命名规则在前端重建：
  * - 固定内置工具：静态表；
  * - 业务工具 "tool_" + 资源 id 末 12 位；
- * - MCP 工具 "mcp_" + MCP 资源 id 末 8 位 + "_" + sha256(远端工具名) 前 8 位 hex。
+ * - MCP 工具 "mcp_" + MCP 资源 id 末 8 位 + "_" + sha256(远端工具名) 前 8 位 hex；
+ * - 系统集成动作 integrationToolName（"int_" + 集成 id 末 8 位 + "_" + 动作名），显示「集成名 · 动作标题」。
  *   浏览器端用 Web Crypto 异步计算；非安全上下文里没有 crypto.subtle，就退回显示内部名。
  */
-import type { Resource } from "../../../shared/types";
+import { integrationToolName, type IntegrationConfig, type Resource } from "../../../shared/types";
 import type { StepKind } from "./types";
 import { t } from "@/lib/i18n";
 
@@ -25,6 +26,9 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   forget_memory: () => ({ kind: "memory", kindLabel: t("记忆"), name: t("停用记忆") }),
   create_artifact: (a) => ({ kind: "artifact", kindLabel: t("kind::资产"), name: str(a.title) || t("创建资产") }),
   call_agent: (a) => ({ kind: "subagent", kindLabel: t("kind::子 Agent"), name: str(a.name) || t("子 Agent") }),
+  save_integration: (a) => ({ kind: "tool", kindLabel: t("系统集成"), name: str(a.name) ? t("保存「{name}」", { name: str(a.name) }) : t("保存系统集成") }),
+  get_integration: (a) => ({ kind: "tool", kindLabel: t("系统集成"), name: str(a.id) ? t("读取「{name}」", { name: str(a.id) }) : t("读取系统集成") }),
+  test_integration: (a) => ({ kind: "tool", kindLabel: t("系统集成"), name: str(a.action) ? t("试调「{action}」", { action: str(a.action) }) : t("试调系统集成") }),
   run_skill_script: (a) => ({ kind: "script", kindLabel: t("脚本"), name: [str(a.name), str(a.path)].filter(Boolean).join(" / ") || t("执行技能脚本") }),
 };
 
@@ -32,9 +36,15 @@ export function createLabeler(resources: Resource[], mcpNames: Map<string, strin
   const tools = new Map(
     resources.filter((r) => r.kind === "tool").map((r) => ["tool_" + r.id.slice(-12), r.name] as const),
   );
+  const integrations = new Map(
+    resources
+      .filter((r) => r.kind === "integration")
+      .flatMap((r) => ((r.data as Partial<IntegrationConfig> | undefined)?.actions ?? []).map((a) => [integrationToolName(r.id, a.name), `${r.name} · ${a.title || a.name}`] as const)),
+  );
   return (toolName, args) => {
     const builtin = BUILTIN[toolName];
     if (builtin) return builtin(args ?? {});
+    if (toolName.startsWith("int_")) return { kind: "tool", kindLabel: t("系统集成"), name: integrations.get(toolName) ?? toolName };
     if (toolName.startsWith("mcp_")) return { kind: "mcp", kindLabel: "MCP", name: mcpNames.get(toolName) ?? toolName };
     return { kind: "tool", kindLabel: t("kind::工具"), name: tools.get(toolName) ?? toolName };
   };

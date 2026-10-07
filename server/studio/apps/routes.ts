@@ -206,8 +206,8 @@ export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, c
       res.end();
     } catch (e) {
       if (!res.headersSent) throw e;
-      const err = e as { status?: number; message?: string };
-      write({ error: { status: err.status ?? 500, message: err.message ?? String(e) } });
+      const err = e as { status?: number; message?: string; code?: string };
+      write({ error: { status: err.status ?? 500, message: err.message ?? String(e), ...(err.code ? { code: err.code } : {}) } });
       res.end();
     } finally {
       clearInterval(heartbeat);

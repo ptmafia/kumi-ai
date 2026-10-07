@@ -3,11 +3,11 @@
 // 迁移脚本也用它把旧数据搬进新表。
 import { defaultAgent } from "../../shared/types.ts";
 
-export const ASSET_KINDS = ["folder", "file", "page", "app", "skill", "agent", "tool", "mcp", "provider", "memory", "conversation", "message", "table", "template", "evalset"] as const;
+export const ASSET_KINDS = ["folder", "file", "page", "app", "skill", "agent", "tool", "mcp", "provider", "memory", "conversation", "message", "table", "template", "evalset", "integration"] as const;
 export type AssetKind = (typeof ASSET_KINDS)[number];
 
 /** 对外的资源类型（Resource.kind）：page / file / app 合成 artifact 类型族（data.format 区分），其余与资产类型相同 */
-export type WireKind = "agent" | "skill" | "tool" | "mcp" | "memory" | "provider" | "artifact" | "folder" | "conversation" | "message" | "table" | "template" | "evalset";
+export type WireKind = "agent" | "skill" | "tool" | "mcp" | "memory" | "provider" | "artifact" | "folder" | "conversation" | "message" | "table" | "template" | "evalset" | "integration";
 
 export const wireKindOf = (kind: AssetKind): WireKind => (kind === "page" || kind === "file" || kind === "app" ? "artifact" : kind);
 
@@ -20,7 +20,7 @@ export function assetKindFor(wire: WireKind, data: any): AssetKind {
 }
 
 /** 哪个明细表；folder 没有明细，conversation 的明细是 sessions 表（由会话模块自己写） */
-export type DetailTable = "asset_agents" | "asset_skills" | "asset_tools" | "asset_mcps" | "asset_providers" | "asset_memories" | "asset_pages" | "asset_files" | "asset_apps" | "asset_messages" | "asset_tables" | "asset_templates" | "asset_evalsets" | null;
+export type DetailTable = "asset_agents" | "asset_skills" | "asset_tools" | "asset_mcps" | "asset_providers" | "asset_memories" | "asset_pages" | "asset_files" | "asset_apps" | "asset_messages" | "asset_tables" | "asset_templates" | "asset_evalsets" | "asset_integrations" | null;
 export const DETAIL_TABLE: Record<AssetKind, DetailTable> = {
   folder: null,
   conversation: null,
@@ -37,17 +37,18 @@ export const DETAIL_TABLE: Record<AssetKind, DetailTable> = {
   table: "asset_tables",
   template: "asset_templates",
   evalset: "asset_evalsets",
+  integration: "asset_integrations",
 };
-export const CONFIG_KINDS = new Set<AssetKind>(["agent", "skill", "tool", "mcp", "provider", "memory"]);
+export const CONFIG_KINDS = new Set<AssetKind>(["agent", "skill", "tool", "mcp", "provider", "memory", "integration"]);
 /** 有版本历史的类型 */
-export const VERSIONED_KINDS = new Set<AssetKind>(["agent", "skill", "tool", "mcp", "provider", "memory", "page", "file"]);
+export const VERSIONED_KINDS = new Set<AssetKind>(["agent", "skill", "tool", "mcp", "provider", "memory", "integration", "page", "file"]);
 
 export type Visibility = "private" | "view" | "edit";
 
 /**
  * 新建资产的默认可见性（对工作空间全体成员）：
  *   - 团队协作的配置（agent、skill、工作空间级记忆）= edit；Agent 级记忆按用户隔离 = private；
- *   - 带密钥的连接（tool、mcp、provider）= view：大家都能在 Agent 里用，只有所有者 / 管理者能改；
+ *   - 带密钥的连接（tool、mcp、provider、integration）= view：大家都能在 Agent 里用，只有所有者 / 管理者能改；
  *   - 个人内容（会话、文件、页面、应用、消息、目录、个人数据表）= private，需要时再分享；
  *   - 应用的共享数据表 = edit。
  */
@@ -62,6 +63,7 @@ export function defaultVisibility(kind: AssetKind, data: any): Visibility {
     case "tool":
     case "mcp":
     case "provider":
+    case "integration":
     case "template":
     case "evalset":
       return "view";
@@ -93,6 +95,7 @@ export function encodeDetail(kind: AssetKind, data: any): Record<string, unknown
     case "mcp":
     case "provider":
     case "memory":
+    case "integration":
       return { config: json(data) };
     case "page":
       return { content: str(data?.content), agentId: str(data?.agentId), sessionId: str(data?.sessionId) };
@@ -135,6 +138,7 @@ export function decodeDetail(kind: AssetKind, row: any, asset: { description: st
     case "mcp":
     case "provider":
     case "memory":
+    case "integration":
       return parse(row?.config);
     case "page":
       return { format: "html", content: str(row?.content), description: asset.description, agentId: str(row?.agentId), sessionId: str(row?.sessionId) };
@@ -254,6 +258,9 @@ export function summarize(kind: AssetKind, data: any): Record<string, unknown> {
       return { status: str(data?.status), transport: str(data?.transport) };
     case "provider":
       return { protocol: str(data?.protocol), model: str(data?.model) };
+    case "integration":
+      // slug 也用来做工作空间内唯一的查重（store.ts）
+      return { slug: str(data?.slug), status: str(data?.status), authType: str(data?.auth?.type), credentialScope: str(data?.credentialScope), actions: Array.isArray(data?.actions) ? data.actions.length : 0 };
     case "memory":
       return { scope: str(data?.scope), agentId: str(data?.agentId), enabled: data?.enabled !== false };
     case "message":

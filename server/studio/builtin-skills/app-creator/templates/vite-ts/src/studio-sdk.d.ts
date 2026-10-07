@@ -2,7 +2,9 @@
 export declare const PROTOCOL: 1;
 export declare class StudioError extends Error {
   status: number;
-  constructor(status: number, message: string);
+  /** 给程序判断的错误代码；"integration_not_connected"：使用者还没连接这个系统集成（或授权已失效），提示他去「连接与能力 → 系统集成」连接 */
+  code?: string;
+  constructor(status: number, message: string, code?: string);
 }
 export type ChatEvent =
   | { kind: "delta"; text: string }
@@ -15,6 +17,8 @@ export type AssetContent =
   | { id: string; name: string; format: "html"; content: string }
   | { id: string; name: string; format: "file"; fileName: string; mimeType: string; base64: string }
   | { id: string; name: string; format: "app"; url: string };
+/** 系统集成一次调用的结果：平台返回的 HTTP 状态与响应（JSON 能解析就是对象，否则是文本；超过 256 KB 截断） */
+export type IntegrationCallResult<T = unknown> = { ok: boolean; status: number; data: T; truncated: boolean };
 type DataApi = {
   get<T = unknown>(key: string): Promise<T | null>;
   set(key: string, value: unknown): Promise<null>;
@@ -33,6 +37,10 @@ export type Studio = {
     list(): Promise<AssetSummary[]>;
     read(id: string): Promise<AssetContent>;
     save(asset: { name: string; description?: string; html: string } | { name: string; description?: string; file: { mimeType: string; base64: string; fileName?: string } }): Promise<{ id: string; name: string }>;
+  };
+  integrations: {
+    /** 以使用者的身份与凭据调用系统集成的一个动作；需要权限 integrations.call:<integration> */
+    call<T = unknown>(integration: string, action: string, input?: Record<string, unknown>): Promise<IntegrationCallResult<T>>;
   };
 };
 export type Transport = { start(onMessage: (m: any) => void): void; send(m: any): void; stop?(): void };

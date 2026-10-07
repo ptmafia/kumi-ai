@@ -234,7 +234,7 @@ export async function importSkill(ctx: Context, filename: string, bytes: Uint8Ar
 }
 
 /** 内置技能名：用户 / Agent 不能新建或覆盖同名技能。 */
-export const RESERVED_SKILL_NAMES = new Set(["skill-creator"]);
+export const RESERVED_SKILL_NAMES = new Set(["skill-creator", "app-creator", "integration-creator"]);
 
 /**
  * 按文件表保存技能（Agent 的 create_skill 与内置技能安装共用）：

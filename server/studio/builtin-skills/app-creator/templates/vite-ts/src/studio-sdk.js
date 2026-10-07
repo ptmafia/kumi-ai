@@ -7,6 +7,7 @@
 //   const board = await studio.data.shared.get("board");     // data.shared：本空间所有使用者共享
 //   const r = await studio.agents.chat("writer", "写一份周报", { onDelta: (t) => out.append(t) }); // agents.chat:writer
 //   const list = await studio.assets.list();                 // assets.read；保存用 studio.assets.save（assets.write）
+//   const res = await studio.integrations.call("google-sheets", "read_range", { spreadsheetId, range }); // integrations.call:google-sheets
 //
 // 权限在项目根目录的 studio-app.json 里声明，用户安装时确认。所有调用都经 Studio 页面转发并在服务端检查，应用拿不到任何密钥。
 // 传输层可替换（transport）：现在是 postMessage，以后在 Studio 之外运行时换成令牌直连，应用代码不用改。
@@ -14,10 +15,12 @@
 export const PROTOCOL = 1;
 
 export class StudioError extends Error {
-  constructor(status, message) {
+  constructor(status, message, code) {
     super(message);
     this.name = "StudioError";
     this.status = status;
+    // 给程序判断的错误代码，例如 integration_not_connected（使用者还没连接这个系统集成）
+    if (code) this.code = code;
   }
 }
 
@@ -71,7 +74,7 @@ export function createStudio({ transport, self, target, timeoutMs = 10000 } = {}
       pending.delete(m.id);
       p.cleanup?.();
       if (m.ok) p.resolve(m.value);
-      else p.reject(new StudioError(m.error?.status ?? 500, m.error?.message ?? "调用失败"));
+      else p.reject(new StudioError(m.error?.status ?? 500, m.error?.message ?? "调用失败", m.error?.code));
     }
   });
 
@@ -137,6 +140,9 @@ export function createStudio({ transport, self, target, timeoutMs = 10000 } = {}
       list: () => invoke("assets.list", {}),
       read: (id) => invoke("assets.read", { id }),
       save: (asset) => invoke("assets.save", asset),
+    },
+    integrations: {
+      call: (integration, action, input = {}) => invoke("integrations.call", { integration, action, input }),
     },
   };
 }

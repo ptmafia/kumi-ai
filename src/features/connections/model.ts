@@ -13,12 +13,12 @@ export type { McpAuthState } from "@/app/mcpStatus";
 export const joinList = (items: string[]) => items.join(locale() === "en" ? ", " : "、");
 
 export type ConnKind = "tool" | "mcp";
-export const TAB_LABEL: Record<ConnectionTab, string> = { tools: t("工具"), mcp: "MCP", skills: t("Skills"), memory: t("记忆") };
+export const TAB_LABEL: Record<ConnectionTab, string> = { tools: t("工具"), mcp: "MCP", skills: t("Skills"), memory: t("记忆"), integrations: t("系统集成") };
 
 /** Tab 上显示的是未过滤的总数（基线 §4）。 */
 export function tabCounts(resources: Resource[]): Record<ConnectionTab, number> {
   const n = (kind: string) => resources.filter((r) => r.kind === kind).length;
-  return { tools: n("tool"), mcp: n("mcp"), skills: n("skill"), memory: n("memory") };
+  return { tools: n("tool"), mcp: n("mcp"), skills: n("skill"), memory: n("memory"), integrations: n("integration") };
 }
 
 /** 工具页和 MCP 页的搜索（spec §10.1 新增）：名称、描述、URL，不分大小写。 */
@@ -210,8 +210,21 @@ export function endBusy(m: BusyMap, id: string, b: ConnBusy): BusyMap {
   return rest;
 }
 
-/** 历史版本与当前配置相比，哪些字段不一样（只列字段名，spec §10.3「历史」页）。 */
-const FIELD_LABELS: Record<ConnKind, [string, string][]> = {
+/** 历史版本与当前配置相比，哪些字段不一样（只列字段名，spec §10.3「历史」页）。系统集成的抽屉也用这个「历史」页。 */
+export type HistoryKind = ConnKind | "integration";
+const FIELD_LABELS: Record<HistoryKind, [string, string][]> = {
+  integration: [
+    ["name", t("名称")],
+    ["description", t("说明")],
+    ["slug", t("标识")],
+    ["status", t("状态")],
+    ["docsUrl", t("文档链接")],
+    ["baseUrl", t("基础地址")],
+    ["auth", t("认证方式")],
+    ["credentialScope", t("凭据范围")],
+    ["headers", t("固定请求头")],
+    ["actions", t("动作")],
+  ],
   tool: [
     ["name", t("名称")],
     ["description", t("描述")],
@@ -240,7 +253,7 @@ const FIELD_LABELS: Record<ConnKind, [string, string][]> = {
 const canonical = (key: string, v: unknown) =>
   JSON.stringify(key === "enabledTools" && Array.isArray(v) ? [...v].sort() : v === undefined ? null : v);
 
-export function changedFieldLabels(kind: ConnKind, before: { name: string; data: any }, after: { name: string; data: any }): string[] {
+export function changedFieldLabels(kind: HistoryKind, before: { name: string; data: any }, after: { name: string; data: any }): string[] {
   return FIELD_LABELS[kind]
     .filter(([key]) =>
       key === "name" ? before.name !== after.name : canonical(key, before.data?.[key]) !== canonical(key, after.data?.[key]),

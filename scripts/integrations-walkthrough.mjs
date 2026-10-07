@@ -1,0 +1,299 @@
+// 系统集成界面走查（docs/superpowers/specs/2026-10-07-integrations-design.md §5）：在临时数据目录上启动生产构建，
+// 本地假平台（API Key 接口 + OAuth 授权 / 令牌端点 + Bearer 接口）用 ALLOW_PRIVATE_INTEGRATIONS 放行。
+// 空状态 → 用 AI 新建集成（打开集成构建助手的新会话）→ 经接口建集成（模拟 AI 的 save_integration）→ 列表 →
+// API Key 集成：所有者填凭据、看动作、试调读操作 → OAuth 每个人集成：假 OAuth 服务授权后连接状态变已连接（落地页自动关闭）→
+// 「让 AI 接着完善」→ Agent 编辑页勾选集成（未连接标出来）→ 资产库点开集成 → 日文界面。逐步截图。
+// 用法：npm run build && node scripts/integrations-walkthrough.mjs
+// 环境变量：CHROME_PATH（默认 macOS Chrome）、INT_WALK_OUT（默认 /tmp/pi-integrations-walkthrough/<时间戳>）
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { createServer as createHttp } from "node:http";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { chromium } from "playwright-core";
+
+const CHROME = process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+if (!existsSync("dist/server.js")) throw new Error("先运行 npm run build");
+const out = process.env.INT_WALK_OUT || join("/tmp/pi-integrations-walkthrough", new Date().toISOString().replace(/[:.]/g, "-"));
+mkdirSync(out, { recursive: true });
+
+// ---- 假平台：/crm 要 X-Api-Key；/oauth/authorize 直接同意并带 code 跳回；/oauth/token 发令牌；/cal 要 Bearer
+const API_KEY = "walk-api-key-123";
+const calls = { crm: 0, token: 0, cal: 0 };
+const platform = createHttp((req, res) => {
+  const u = new URL(req.url, "http://x");
+  let body = "";
+  req.on("data", (d) => (body += d));
+  req.on("end", () => {
+    const json = (status, v) => {
+      res.writeHead(status, { "content-type": "application/json" });
+      res.end(JSON.stringify(v));
+    };
+    if (u.pathname === "/crm/customers" && req.method === "GET") {
+      calls.crm++;
+      if (req.headers["x-api-key"] !== API_KEY) return json(401, { error: "bad key" });
+      return json(200, { customers: [{ id: "c1", name: "北辰贸易", stage: "跟进中" }, { id: "c2", name: "青禾餐饮", stage: "已签约" }], limit: Number(u.searchParams.get("limit") || 0) });
+    }
+    if (u.pathname === "/oauth/authorize") {
+      const back = new URL(u.searchParams.get("redirect_uri"));
+      back.searchParams.set("code", "walk-code-1");
+      back.searchParams.set("state", u.searchParams.get("state"));
+      res.writeHead(302, { location: back.toString() });
+      return res.end();
+    }
+    if (u.pathname === "/oauth/token" && req.method === "POST") {
+      calls.token++;
+      return json(200, { access_token: "walk-access-token", refresh_token: "walk-refresh-token", token_type: "Bearer", expires_in: 3600 });
+    }
+    if (u.pathname.startsWith("/cal/")) {
+      calls.cal++;
+      if (req.headers.authorization !== "Bearer walk-access-token") return json(401, { error: "bad token" });
+      return json(200, { events: [] });
+    }
+    json(404, { error: "not found" });
+  });
+});
+await new Promise((r) => platform.listen(0, "127.0.0.1", r));
+const PLATFORM = `http://127.0.0.1:${platform.address().port}`;
+
+const probe = createServer();
+await new Promise((r) => probe.listen(0, "127.0.0.1", r));
+const port = probe.address().port;
+await new Promise((r) => probe.close(r));
+const base = `http://127.0.0.1:${port}`;
+const dataDir = mkdtempSync(join(tmpdir(), "pi-intwalk-"));
+const server = spawn(process.execPath, ["dist/server.js", "--production"], {
+  env: { ...process.env, HOST: "127.0.0.1", PORT: String(port), DATA_DIR: dataDir, COOKIE_SECURE: "false", STUDIO_PUBLIC_TUNNEL: "0", ALLOW_PRIVATE_INTEGRATIONS: "true" },
+  stdio: ["ignore", "pipe", "pipe"],
+});
+let logs = "";
+server.stdout.on("data", (d) => (logs += d));
+server.stderr.on("data", (d) => (logs += d));
+for (let i = 0; i < 150 && !logs.includes(base); i++) await new Promise((r) => setTimeout(r, 100));
+
+const errors = [];
+let browser;
+let n = 0;
+try {
+  browser = await chromium.launch({ executablePath: CHROME, headless: true });
+  const mk = async (label, locale = "zh-CN", storageState) => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale, ...(storageState ? { storageState } : {}) });
+    const page = await ctx.newPage();
+    page.on("pageerror", (e) => errors.push(`[${label}] ${e}`));
+    page.on("console", (m) => m.type() === "error" && !/status of (400|401|403|404|409)/.test(m.text()) && errors.push(`[${label}] ${m.text()}`));
+    return page;
+  };
+  const page = await mk("owner");
+  const shot = async (p, name) => {
+    await p.waitForTimeout(500);
+    await p.screenshot({ path: join(out, `${String(++n).padStart(2, "0")}-${name}.png`) });
+  };
+  const step = async (p, name, fn) => {
+    try {
+      await fn();
+      await shot(p, name);
+    } catch (e) {
+      errors.push(`[${name}] ${e.message.split("\n")[0]}`);
+      await shot(p, name + "-失败");
+    }
+  };
+  const api = (p, method, path, body) =>
+    p.evaluate(
+      async ({ method, path, body }) => {
+        const r = await fetch("/api" + path, { method, credentials: "same-origin", headers: { "content-type": "application/json", "x-workspace-id": localStorage.getItem("pi-workspace") || "" }, body: body === undefined ? undefined : JSON.stringify(body) });
+        return { status: r.status, body: await r.json().catch(() => null) };
+      },
+      { method, path, body },
+    );
+
+  await page.goto(base);
+  await page.locator("input").first().fill("所有者");
+  await page.locator('input[type="email"]').fill("owner@example.com");
+  await page.locator('input[type="password"]').fill("int-walk-pass-1");
+  await page.locator('button[type="submit"]').click();
+  await page.getByText("好，所有者", { exact: false }).first().waitFor({ timeout: 15000 });
+
+  await step(page, "空状态", async () => {
+    await page.goto(base + "/#/connections/integrations");
+    await page.getByText("还没有系统集成").waitFor({ timeout: 10000 });
+  });
+  await step(page, "用AI新建集成-助手新会话", async () => {
+    await page.getByRole("button", { name: "用 AI 新建集成" }).first().click();
+    await page.waitForURL(/#\/c\//, { timeout: 15000 });
+    await page.getByText("集成构建助手").first().waitFor({ timeout: 15000 });
+  });
+
+  // ---- 模拟 AI 的 save_integration：经接口建三个集成
+  const mkInt = async (name, data) => {
+    const r = await api(page, "POST", "/resources", { kind: "integration", name, data });
+    if (r.status !== 201) throw new Error(`建集成「${name}」失败：${JSON.stringify(r.body)}`);
+    return r.body;
+  };
+  const crm = await mkInt("Acme CRM", {
+    slug: "acme-crm",
+    description: "查询客户与跟进阶段",
+    docsUrl: "https://docs.acme.example/crm",
+    baseUrl: PLATFORM + "/crm",
+    auth: { type: "api_key", in: "header", name: "X-Api-Key" },
+    credentialScope: "workspace",
+    headers: {},
+    actions: [
+      { name: "list_customers", title: "列出客户", description: "按阶段列出客户", method: "GET", path: "/customers", input: { type: "object", properties: { limit: { type: "integer", description: "最多返回几条" }, stage: { type: "string" } }, required: ["limit"] }, effect: "read" },
+      { name: "update_stage", title: "更新阶段", description: "", method: "PATCH", path: "/customers/{id}", input: { type: "object", properties: { id: { type: "string" }, stage: { type: "string" } }, required: ["id", "stage"] }, effect: "write" },
+    ],
+    status: "ready",
+  });
+  const cal = await mkInt("Acme 日历", {
+    slug: "acme-calendar",
+    description: "读写每个人自己的日程",
+    baseUrl: PLATFORM + "/cal",
+    auth: { type: "oauth2", oauth: { authorizeUrl: PLATFORM + "/oauth/authorize", tokenUrl: PLATFORM + "/oauth/token", scopes: ["calendar.read"], clientId: "walk-client", tokenAuth: "body" } },
+    credentialScope: "user",
+    headers: {},
+    actions: [{ name: "list_events", title: "列出日程", description: "", method: "GET", path: "/events", input: { type: "object", properties: {} }, effect: "read" }],
+    status: "ready",
+  });
+  await mkInt("Acme 账单", {
+    slug: "acme-billing",
+    description: "还在起草",
+    baseUrl: PLATFORM + "/billing",
+    auth: { type: "bearer" },
+    credentialScope: "workspace",
+    headers: {},
+    actions: [],
+    status: "draft",
+  });
+
+  await step(page, "列表", async () => {
+    await page.goto(base + "/#/connections/integrations");
+    await page.reload();
+    const list = page.getByRole("list", { name: "系统集成" });
+    await list.getByText("Acme CRM").waitFor({ timeout: 10000 });
+    await list.getByText("我未连接").waitFor({ timeout: 10000 });
+    await list.getByText("未连接").first().waitFor();
+  });
+  await step(page, "API-Key集成-详情", async () => {
+    await page.getByRole("list", { name: "系统集成" }).getByRole("listitem").filter({ hasText: "Acme CRM" }).getByRole("button", { name: "连接" }).click();
+    await page.getByRole("dialog").getByText("全空间凭据").first().waitFor({ timeout: 10000 });
+  });
+  await step(page, "API-Key集成-填凭据", async () => {
+    const dlg = page.getByRole("dialog");
+    await dlg.getByLabel("API Key").fill(API_KEY);
+    await dlg.getByRole("button", { name: "保存凭据" }).click();
+    await page.getByText("凭据已保存").first().waitFor({ timeout: 10000 });
+    await dlg.getByText("已连接", { exact: true }).first().waitFor({ timeout: 10000 });
+    if ((await dlg.getByLabel("API Key").inputValue()) !== "") throw new Error("保存后输入框没有清空");
+  });
+  await step(page, "API-Key集成-动作", async () => {
+    await page.getByRole("dialog").getByRole("tab", { name: /动作/ }).click();
+    await page.getByRole("dialog").getByText("update_stage").waitFor();
+  });
+  await step(page, "API-Key集成-试调读操作", async () => {
+    const dlg = page.getByRole("dialog");
+    await dlg.getByRole("tab", { name: "试调用" }).click();
+    const input = dlg.getByLabel("参数（JSON）");
+    if (!(await input.inputValue()).includes('"limit"')) throw new Error("没有预填必填参数");
+    await input.fill('{ "limit": 2 }');
+    await dlg.getByRole("button", { name: "调用", exact: true }).click();
+    await dlg.getByText("状态 200").waitFor({ timeout: 15000 });
+    await dlg.getByText("北辰贸易", { exact: false }).first().waitFor();
+  });
+  await step(page, "API-Key集成-写操作要确认", async () => {
+    const dlg = page.getByRole("dialog");
+    await dlg.getByRole("combobox", { name: "动作" }).click();
+    await page.getByRole("option", { name: /更新阶段/ }).click();
+    await dlg.getByRole("button", { name: "调用（写操作）" }).click();
+    await page.getByRole("alertdialog").getByText("这会真的改动", { exact: false }).waitFor();
+  });
+  await page.getByRole("alertdialog").getByRole("button", { name: "取消" }).click();
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(400);
+
+  await step(page, "OAuth集成-详情", async () => {
+    await page.goto(base + `/#/connections/integrations?id=${cal.id}`);
+    const dlg = page.getByRole("dialog");
+    await dlg.getByText("/api/integrations/oauth/callback", { exact: false }).waitFor({ timeout: 10000 });
+    await dlg.getByRole("button", { name: "连接我的账号" }).waitFor();
+  });
+  await step(page, "OAuth集成-授权后已连接", async () => {
+    const dlg = page.getByRole("dialog");
+    const popup = page.context().waitForEvent("page", { timeout: 15000 });
+    await dlg.getByRole("button", { name: "连接我的账号" }).click();
+    const win = await popup;
+    // 落地页通知本页刷新，并在本页回应后自己关掉
+    await win.waitForEvent("close", { timeout: 15000 }).catch(() => errors.push("[OAuth] 落地页没有自动关闭"));
+    await dlg.getByText("我已连接").first().waitFor({ timeout: 15000 });
+    await dlg.getByRole("button", { name: "断开" }).waitFor();
+  });
+  await step(page, "OAuth集成-试调用", async () => {
+    const dlg = page.getByRole("dialog");
+    await dlg.getByRole("tab", { name: "试调用" }).click();
+    await dlg.getByRole("button", { name: "调用", exact: true }).click();
+    await dlg.getByText("状态 200").waitFor({ timeout: 15000 });
+  });
+  await step(page, "列表-连接状态已更新", async () => {
+    await page.keyboard.press("Escape");
+    await page.getByRole("list", { name: "系统集成" }).getByRole("listitem").filter({ hasText: "Acme 日历" }).getByText("我已连接").waitFor({ timeout: 10000 });
+  });
+  await step(page, "让AI接着完善", async () => {
+    await page.goto(base + `/#/connections/integrations?id=${crm.id}`);
+    await page.getByRole("dialog").getByRole("button", { name: "让 AI 接着完善" }).click();
+    await page.waitForURL(/#\/c\//, { timeout: 15000 });
+    const box = page.locator("textarea[data-composer]");
+    await box.waitFor({ timeout: 10000 });
+    const v = await box.inputValue();
+    if (!v.includes(`接着完善集成「Acme CRM」（${crm.id}）`)) throw new Error("输入框没有预填：" + v);
+  });
+
+  const boot = await api(page, "GET", "/bootstrap");
+  const agent = boot.body.resources.find((r) => r.kind === "agent" && !/集成构建助手/.test(r.name));
+  await step(page, "Agent编辑页-勾选集成", async () => {
+    await page.goto(base + `/#/agents/${agent.id}`);
+    await page.getByRole("heading", { name: "系统集成", exact: true }).first().scrollIntoViewIfNeeded({ timeout: 15000 });
+    await page.locator("label").filter({ hasText: "Acme CRM" }).getByRole("checkbox").click();
+    await page.locator("label").filter({ hasText: "Acme 账单" }).getByRole("checkbox").click();
+    await page.getByText("草稿，运行时不提供").first().waitFor();
+    await page.getByText("未连接", { exact: true }).first().waitFor({ timeout: 10000 });
+    await page.getByRole("heading", { name: "系统集成", exact: true }).first().scrollIntoViewIfNeeded();
+  });
+  await step(page, "Agent编辑页-保存绑定", async () => {
+    await page.getByRole("button", { name: "保存", exact: true }).first().click();
+    await page.waitForTimeout(1200);
+    const r = await api(page, "GET", `/resources/${agent.id}`);
+    if (!(r.body.data.integrationIds ?? []).includes(crm.id)) throw new Error("保存后没有绑定集成");
+  });
+  await step(page, "资产库点开集成", async () => {
+    await page.goto(base + "/#/assets");
+    await page.reload();
+    await page.getByRole("link", { name: "Acme CRM" }).first().click({ timeout: 15000 });
+    await page.waitForURL(/#\/connections\/integrations\?id=/, { timeout: 10000 });
+    await page.getByRole("dialog").getByText("acme-crm").first().waitFor({ timeout: 10000 });
+  });
+
+  const ja = await mk("ja", "ja-JP", await page.context().storageState());
+  await step(ja, "日文-系统集成", async () => {
+    await ja.goto(base + "/#/connections/integrations");
+    await ja.waitForLoadState("networkidle");
+    await api(ja, "PATCH", "/auth/locale", { locale: "ja" });
+    await ja.goto(base + `/#/connections/integrations?id=${cal.id}`);
+    await ja.reload();
+    await ja.getByText("認証と接続").first().waitFor({ timeout: 15000 });
+    await api(ja, "PATCH", "/auth/locale", { locale: "zh" });
+  });
+  if (calls.crm === 0) errors.push("[假平台] API Key 接口一次都没被调用");
+  if (calls.token === 0) errors.push("[假平台] OAuth 令牌端点一次都没被调用");
+} catch (e) {
+  errors.push("走查中断：" + e.message);
+} finally {
+  if (browser) await browser.close().catch(() => {});
+  server.kill("SIGTERM");
+  platform.close();
+  await new Promise((r) => setTimeout(r, 500));
+  rmSync(dataDir, { recursive: true, force: true });
+}
+console.log(`截图：${out}（假平台调用：CRM ${calls.crm} 次、令牌 ${calls.token} 次、日历 ${calls.cal} 次）`);
+if (errors.length) {
+  console.log("问题：\n" + errors.map((e) => " - " + e).join("\n"));
+  process.exitCode = 1;
+} else console.log("系统集成走查通过");

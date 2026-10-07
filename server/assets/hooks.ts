@@ -2,7 +2,7 @@
 // 由 server/api.ts 在启动时导入一次完成登记；资产层（repo.ts）不直接依赖这些业务模块，避免循环引用。
 import { IsNull, Not } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { Assets, Sessions, TableRows } from "../db/entities.ts";
+import { Assets, IntegrationCredentials, Sessions, TableRows } from "../db/entities.ts";
 import { fail, now, type Context } from "../store";
 import { removeSkillFiles } from "../skills";
 import { unpublishApp } from "../studio/cloudflare-publish";
@@ -105,3 +105,7 @@ onPurge("table", async (_ctx, a) => {
   if (a.locatorId) await repo(TableRows).delete({ tableId: a.locatorId });
 });
 
+/** 系统集成：每个人的凭据随集成一起删（全空间凭据在明细行的密钥列里，随明细删） */
+onPurge("integration", async (ctx, a) => {
+  await repo(IntegrationCredentials).delete({ integrationId: a.id, workspaceId: ctx.workspaceId });
+});

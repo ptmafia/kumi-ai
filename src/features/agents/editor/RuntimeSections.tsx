@@ -73,6 +73,12 @@ export function MemorySection({ form, readOnly }: SectionProps) {
           <Switch checked={d.skillCreator === true} onCheckedChange={(v) => form.set("skillCreator", v)} aria-label={FIELD_LABEL.skillCreator} {...guard} />
         </SwitchRow>
         <SwitchRow
+          title={FIELD_LABEL.integrationCreator}
+          description={t("带上内置的 integration-creator 技能：Agent 可以查文档、起草连接外部平台的系统集成，请你在界面里填凭据或授权，再逐个试调动作。保存集成和试调写操作都需要你确认；密钥不会经过对话。")}
+        >
+          <Switch checked={d.integrationCreator === true} onCheckedChange={(v) => form.set("integrationCreator", v)} aria-label={FIELD_LABEL.integrationCreator} {...guard} />
+        </SwitchRow>
+        <SwitchRow
           title={FIELD_LABEL.soloMode}
           description={t("让 Agent 独立跑完整个任务：bash、写文件、脚本、HTTP、MCP 等工具调用不再等你确认（每次都记录在审计里），它委派的子 Agent 同样生效；系统提示词会要求它不中途提问、自行假设、做完汇报。上次中断、结果未知的调用不会被自动重复执行。长任务建议同时调高「最大轮数」和「运行时限」。")}
           note={d.soloMode === true ? t("已开启：工具调用不会再弹出确认") : undefined}

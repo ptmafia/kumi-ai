@@ -16,7 +16,7 @@ import type { ChatMessage, SubRun } from "../../../shared/types";
 import type { Labeler } from "./labels";
 import { splitForwardedName } from "./labels";
 import { interruptedText } from "./runState";
-import type { ErrorKind, LiveNotice, LiveTool, PendingApproval, Step, Turn, TurnItem } from "./types";
+import type { ErrorKind, IntegrationRef, LiveNotice, LiveTool, PendingApproval, Step, Turn, TurnItem } from "./types";
 import { joinList, t } from "@/lib/i18n";
 
 export { INTERRUPTED_TEXT, interruptedText } from "./runState";
@@ -125,6 +125,24 @@ function parseArtifact(resultText: string): { id: string; version?: number } | u
     const v = JSON.parse(resultText);
     if (!v || typeof v.id !== "string" || (v.created !== true && v.published !== true)) return undefined;
     return { id: v.id, ...(typeof v.version === "number" ? { version: v.version } : {}) };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * save_integration / test_integration 的结果 → 集成卡片（docs/superpowers/specs/2026-10-07-integrations-design.md §4）。
+ * save 的结果是平铺的 { saved, id, name, status, connected }；test 的结果把集成放在 integration 里，needsConnection 表示还没连接。
+ */
+export function parseIntegration(resultText: string): IntegrationRef | undefined {
+  try {
+    const v = JSON.parse(resultText);
+    if (!v || typeof v !== "object") return undefined;
+    const src = v.saved === true ? v : v.integration;
+    if (!src || typeof src.id !== "string" || !src.id) return undefined;
+    const status = src.status === "ready" ? "ready" : "draft";
+    const connected = typeof v.connected === "boolean" ? v.connected : v.needsConnection === true ? false : v.tested === true ? true : undefined;
+    return { id: src.id, name: typeof src.name === "string" && src.name ? src.name : src.id, status, ...(connected !== undefined ? { connected } : {}) };
   } catch {
     return undefined;
   }
@@ -262,6 +280,7 @@ export function buildTurns(input: BuildInput): Turn[] {
         if (a?.version !== undefined) meta.step.artifactVersion = a.version;
       }
       if (meta.step.toolName === "preview_app" && !isError) meta.step.preview = parsePreview(resultText);
+      if ((meta.step.toolName === "save_integration" || meta.step.toolName === "test_integration") && !isError) meta.step.integration = parseIntegration(resultText);
     }
   }
 

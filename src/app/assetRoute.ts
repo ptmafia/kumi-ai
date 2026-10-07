@@ -2,7 +2,7 @@ import type { Route } from "./routes";
 
 /**
  * 只知道资产的类型和 id 时去哪打开（通知、空间内分享链接）：
- * 目录进目录；会话、Agent、应用去各自的页面；技能、工具、MCP、记忆去「连接与能力」对应的页签；
+ * 目录进目录；会话、Agent、应用去各自的页面；技能、工具、MCP、记忆去「连接与能力」对应的页签，系统集成去它的页签并打开这一个；
  * 页面、文件、消息、数据表进资产详情。模型连接只在设置里。
  */
 export function assetRoute(kind: string | undefined, id: string): Route {
@@ -21,6 +21,8 @@ export function assetRoute(kind: string | undefined, id: string): Route {
       return { name: "connections", tab: "tools" };
     case "mcp":
       return { name: "connections", tab: "mcp" };
+    case "integration":
+      return { name: "connections", tab: "integrations", id };
     case "memory":
       return { name: "connections", tab: "memory" };
     case "provider":

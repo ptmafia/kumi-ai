@@ -111,6 +111,7 @@ import { handoverSummary, removeMember } from "./assets/ownership";
 import { unreadCount } from "./assets/notifications";
 import { openPublicLink, openWorkspaceLink } from "./assets/links";
 import { assertUnreferenced, handleAssetsApi } from "./assets/api";
+import { parseCredentialEnvelope } from "./integrations/schema";
 import { handleEvalsApi } from "./evals/routes";
 import { registerGauge } from "./metrics";
 import { acceptInvite, createInvite, inviteInfo, listInvites, reissueInvite, revokeInvite } from "./invites";
@@ -125,7 +126,7 @@ import { auth as mcpAuth } from "@modelcontextprotocol/sdk/client/auth.js";
 import { hasOauthStateCookie, oauthProviderFor, oauthStateCookie, studioBaseUrl, takePendingAuth } from "./oauth";
 import { validateUrl, safeHeaders, safeFetch } from "./network";
 import { invalidateWorkspaceSecrets, workspaceRedactor } from "./redact";
-import type { AgentConfig, Kind } from "../shared/types";
+import type { AgentConfig, IntegrationConfig, Kind, Resource } from "../shared/types";
 
 /** 应用资产（format:"app"）只有作者能改、删、下线；分享到空间只是让别人能用 */
 function requireAppAuthor(ctx: Context, r: { kind: string; data: any }) {
@@ -165,10 +166,16 @@ function ensureOrigin(req: IncomingMessage) {
   }
   if (req.headers["sec-fetch-site"] === "cross-site") fail(403, "拒绝跨站请求");
 }
-/** MCP OAuth 回调落地页（浏览器直接打开的 HTML，按请求语言） */
-function oauthPage(res: ServerResponse, status: number, title: string, body: string) {
+/** OAuth 回调落地页（MCP 与系统集成；浏览器直接打开的 HTML，按请求语言）。文案里可能带集成名之类的用户输入：一律转义 */
+/**
+ * 系统集成授权成功的落地页：经同源的 BroadcastChannel 告诉本站页面刷新连接状态；发起授权的那个页面回 ack 时自己关掉
+ * （只有本站页面用 window.open 打开的窗口才关得掉；频道天然只在同源之间，授权页与平台收不到）。频道名同 src/features/connections/integrations/api.ts。
+ */
+const OAUTH_DONE_SCRIPT = `<script>(function(){try{var c=new BroadcastChannel("pi-integration-oauth");c.onmessage=function(e){if(e.data&&e.data.type==="ack"){c.close();window.close()}};c.postMessage({type:"done"});setTimeout(function(){c.close()},5000)}catch(e){}})()</script>`;
+function oauthPage(res: ServerResponse, status: number, title: string, body: string, o: { notify?: boolean } = {}) {
+  const esc = (v: string) => v.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
   res.writeHead(status, { "Content-Type": "text/html; charset=utf-8" });
-  res.end(`<!doctype html><meta charset=utf-8><title>${title}</title><body style="font-family:system-ui;padding:3rem;text-align:center"><h1>${title}</h1><p>${body}</p></body>`);
+  res.end(`<!doctype html><meta charset=utf-8><title>${esc(title)}</title><body style="font-family:system-ui;padding:3rem;text-align:center"><h1>${esc(title)}</h1><p>${esc(body)}</p>${o.notify ? OAUTH_DONE_SCRIPT : ""}</body>`);
 }
 const INLINE_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 /** 首次初始化是否需要口令：生产环境一律需要（新部署谁先访问谁成为所有者，安全审查 C6）；设了 SETUP_TOKEN 也需要 */
@@ -310,6 +317,9 @@ async function activePublicLinkCount(workspaceId: string): Promise<number> {
     .andWhere("(l.expiresAt IS NULL OR l.expiresAt > :t)", { t: now() })
     .getCount();
 }
+
+/** 系统集成的 OAuth 回调地址：发起授权与界面显示都用它（STUDIO_PUBLIC_URL 优先，否则按请求的 Host） */
+const integrationRedirectUri = (req: IncomingMessage) => `${studioBaseUrl(req)}/api/integrations/oauth/callback`;
 
 export async function handleApi(req: IncomingMessage, res: ServerResponse) {
   try {
@@ -472,6 +482,26 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       const lang = requestLocale(req);
       return oauthPage(res, 200, translate(lang, "授权完成"), translate(lang, "可以关闭此窗口，回到 Pi Studio 继续操作。"));
     }
+    // 系统集成的 OAuth 回调（server/integrations/oauth.ts）：公开路由，同样核对发起时下发的 state Cookie；结果一律是落地页
+    if (parts[0] === "integrations" && parts[1] === "oauth" && parts[2] === "callback" && parts.length === 3 && method === "GET") {
+      const lang = requestLocale(req);
+      const state = url.searchParams.get("state") || "";
+      if (!hasOauthStateCookie(req.headers.cookie, state))
+        return oauthPage(res, 403, translate(lang, "授权未完成"), translate(lang, "请在发起授权的同一个浏览器里完成授权，或回到 Pi Studio 重新发起。"));
+      const entry = await takePendingAuth(state, "integration");
+      if (!entry) return oauthPage(res, 400, translate(lang, "授权未完成"), translate(lang, "授权状态无效或已过期，请重新发起授权"));
+      // 用户在平台上拒绝了授权（error=access_denied 之类）：state 已经用掉，提示重新发起；平台给的说明不回显
+      if (url.searchParams.get("error")) return oauthPage(res, 400, translate(lang, "授权未完成"), translate(lang, "授权被拒绝或已取消，可以回到 Pi Studio 重新发起。"));
+      try {
+        const { completeIntegrationAuth } = await import("./integrations/oauth");
+        const done = await completeIntegrationAuth(entry, url.searchParams.get("code") || "");
+        await audit(done.ctx, "integration.authorize.complete", done.integration.id, { scope: done.scope });
+        return oauthPage(res, 200, translate(lang, "授权完成"), translate(lang, "可以关闭此窗口，回到 Pi Studio 继续操作。"), { notify: true });
+      } catch (e) {
+        if (!(e instanceof ApiError)) throw e;
+        return oauthPage(res, e.status, translate(lang, "授权未完成"), redactSecrets(e.localized(lang)));
+      }
+    }
     const user = viaApiKey ? { id: "", email: "", name: "" } : (await requireUser(req));
     // 空间内分享链接：登录用户打开，本空间成员获得查看权限，返回去哪个空间、哪个资产
     if (parts[0] === "links" && parts[1] && parts[2] === "open" && parts.length === 3 && method === "POST") {
@@ -614,6 +644,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             ...(prevSettings.sharing ? { sharing: prevSettings.sharing } : {}),
             // 应用构建助手的记录（server/studio/apps/creation.ts）：丢了下次会再建一个
             ...(prevSettings.appBuilder ? { appBuilder: prevSettings.appBuilder } : {}),
+            // 集成构建助手的记录（server/integrations/assistant.ts）
+            ...(prevSettings.integrationBuilder ? { integrationBuilder: prevSettings.integrationBuilder } : {}),
             sandboxMode: body.sandboxMode,
             sandboxUrl: body.sandboxMode === "external" ? body.sandboxUrl : "",
             e2bTemplate: body.sandboxMode === "e2b" ? body.e2bTemplate : "",
@@ -723,6 +755,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
               "memory",
               "provider",
               "artifact",
+              "integration",
             ]),
             name: z.string().trim().min(1).max(80),
             data: z.any(),
@@ -731,6 +764,11 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           await json(req, 150000),
         );
         if (["mcp", "tool", "provider"].includes(b.kind)) requireOwner(ctx);
+        // 系统集成：编辑者以上就能建、能改（出站地址受校验、定义里不能有密钥）；全空间凭据只有工作空间所有者能设
+        if (b.kind === "integration" && b.secret !== undefined) {
+          requireOwner(ctx);
+          if (b.secret) parseCredentialEnvelope(b.secret);
+        }
         const old =
           method === "PUT" ? (await resource(ctx, parts[1], b.kind as Kind)) : null;
         if (old) requireAppAuthor(ctx, old);
@@ -853,6 +891,69 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           "Content-Disposition": `attachment; filename="${r.name}.zip"`,
         });
         return res.end((await skillArchive(ctx, r.id)));
+      }
+    }
+    // 系统集成：发起 OAuth 授权：返回授权地址，并下发绑定这个浏览器的 state Cookie（只发给集成的回调路径）
+    if (parts[0] === "integrations" && parts[1] && parts[2] === "oauth" && parts[3] === "start" && parts.length === 4 && method === "POST") {
+      requireInteractive(ctx);
+      const b = parse(z.object({ scope: z.enum(["workspace", "user"]) }), await json(req, 5000));
+      const { startIntegrationAuth } = await import("./integrations/oauth");
+      const out = await startIntegrationAuth(ctx, parts[1], b.scope, integrationRedirectUri(req));
+      await audit(ctx, "integration.authorize.start", parts[1], { scope: b.scope });
+      res.setHeader("Set-Cookie", oauthStateCookie(out.state, "/api/integrations/oauth"));
+      return send(res, { authorizeUrl: out.authorizeUrl });
+    }
+    // 当前用户对本空间看得到的每个集成的连接状态（列表、Agent 编辑页一次取齐）：规则同 GET /integrations/:id/connection
+    if (parts[0] === "integrations" && parts[1] === "connections" && parts.length === 2 && method === "GET") {
+      const { connectionsOf } = await import("./integrations/credentials");
+      return send(res, await connectionsOf(ctx, (await resources(ctx, "integration")) as Resource<IntegrationConfig>[]));
+    }
+    // 集成构建助手（「用 AI 新建集成」）：返回开了「允许创建系统集成」的 Agent，没有就建一个（每个工作空间一个）
+    if (parts[0] === "integrations" && parts[1] === "assistant" && parts.length === 2 && method === "POST") {
+      requireInteractive(ctx);
+      const { ensureIntegrationAssistant } = await import("./integrations/assistant");
+      return send(res, { agentId: await ensureIntegrationAssistant(ctx, requestLocale(req)) });
+    }
+    // 系统集成的连接与试调用（server/integrations）：读集成要能看到它；凭据内容不进响应、审计与日志
+    if (parts[0] === "integrations" && parts[1] && parts.length === 3) {
+      const { connectionOf, setCredential, clearCredential } = await import("./integrations/credentials");
+      const scopeSchema = z.enum(["workspace", "user"]);
+      if (parts[2] === "connection" && method === "GET") {
+        const r = (await resource(ctx, parts[1], "integration")) as Resource<IntegrationConfig>;
+        // OAuth：带上要在平台登记的回调地址（与发起授权时实际用的同一个，界面不自己按浏览器地址拼）
+        return send(res, { ...(await connectionOf(ctx, r)), ...(r.data?.auth?.type === "oauth2" ? { redirectUri: integrationRedirectUri(req) } : {}) });
+      }
+      // 凭据只能由登录用户在界面里设置 / 清除：API Key 是给自动化调用 Agent 的，不能用来改连接
+      if (parts[2] === "credentials") requireInteractive(ctx);
+      if (parts[2] === "credentials" && method === "PUT") {
+        const b = parse(z.object({ scope: scopeSchema, credentials: z.unknown() }), await json(req, 100_000));
+        const out = await setCredential(ctx, parts[1], b.scope, b.credentials as any);
+        await audit(ctx, "integration.credentials.set", parts[1], { scope: b.scope });
+        return send(res, out);
+      }
+      if (parts[2] === "credentials" && method === "DELETE") {
+        const scope = parse(scopeSchema, url.searchParams.get("scope"));
+        const out = await clearCredential(ctx, parts[1], scope);
+        await audit(ctx, "integration.credentials.clear", parts[1], { scope });
+        return send(res, out);
+      }
+      if (parts[2] === "test" && method === "POST") {
+        // 限定了 Agent 的 Key 只能用那些 Agent，不能绕开 Agent 直接调集成
+        if (ctx.agentScope?.length) fail(403, "限定了 Agent 的 API Key 不能试调用系统集成");
+        const b = parse(z.object({ action: z.string().min(1).max(100), input: z.record(z.any()).default({}), confirm: z.boolean().optional() }), await json(req, 1_000_000));
+        const r = await resource(ctx, parts[1], "integration");
+        const action = (r.data?.actions ?? []).find((a: any) => a.name === b.action);
+        if (!action) fail(404, "集成「{name}」没有动作「{action}」", { name: r.name, action: b.action });
+        // 写操作：查看者不能借试调用改外部数据；需要确认的动作（写操作默认需要）要显式 confirm
+        if (action.effect === "write") requireEdit(ctx);
+        if ((action.approval ?? action.effect === "write") && b.confirm !== true) fail(400, "这个动作需要确认：请带上 confirm: true 再试");
+        const { callIntegration } = await import("./integrations/engine");
+        // 浏览器断开就不再等平台
+        const gone = new AbortController();
+        res.on("close", () => !res.writableEnded && gone.abort());
+        const out = await callIntegration(ctx, r, b.action, b.input ?? {}, { signal: gone.signal });
+        await audit(ctx, "integration.call", r.id, { action: b.action, status: out.status });
+        return send(res, out);
       }
     }
     if (parts[0] === "mcp" && parts[2] === "discover" && method === "POST") {
@@ -1371,13 +1472,13 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     if (!res.headersSent) {
       if (e instanceof ApiError && e.retryAfter) res.setHeader("Retry-After", String(e.retryAfter));
       const lang = requestLocale(req);
-      if (e instanceof ApiError && e.status < 500) send(res, { error: redactSecrets(e.localized(lang)) }, e.status);
+      if (e instanceof ApiError && e.status < 500) send(res, { error: redactSecrets(e.localized(lang)), ...(e.code ? { code: e.code } : {}) }, e.status);
       else {
         // 意外错误：日志里记全（栈、请求 id），对外只给通用说明 + 请求 id（不暴露库错误、路径等内部细节）
         const reqId = (req as { reqId?: string }).reqId;
         log.error("接口异常", { reqId, method: req.method, path: req.url?.split("?")[0], err: e });
         const status = e instanceof ApiError ? e.status : 500;
-        send(res, { error: e instanceof ApiError ? redactSecrets(e.localized(lang)) : reqId ? translate(lang, "服务内部错误（请求 id：{id}）", { id: reqId }) : translate(lang, "服务内部错误"), ...(reqId ? { requestId: reqId } : {}) }, status);
+        send(res, { error: e instanceof ApiError ? redactSecrets(e.localized(lang)) : reqId ? translate(lang, "服务内部错误（请求 id：{id}）", { id: reqId }) : translate(lang, "服务内部错误"), ...(e instanceof ApiError && e.code ? { code: e.code } : {}), ...(reqId ? { requestId: reqId } : {}) }, status);
       }
     } else res.end();
   }

@@ -3,7 +3,7 @@
  * 新格式都以 "#/" 开头；不以 "/" 开头的 hash 一律按旧格式 "#view/id" 解析，
  * 再映射成新路由，这样旧书签和旧页面里的 navigate(view, id) 调用都不会失效。
  */
-export const CONNECTION_TABS = ["tools", "mcp", "skills", "memory"] as const;
+export const CONNECTION_TABS = ["tools", "mcp", "skills", "memory", "integrations"] as const;
 export type ConnectionTab = (typeof CONNECTION_TABS)[number];
 export const SETTINGS_TABS = ["models", "members", "api-keys", "sandbox", "publish", "sharing", "audit", "data"] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
@@ -18,7 +18,8 @@ export type Route =
   | { name: "sessions" }
   | { name: "agents" }
   | { name: "agent"; agentId: string }
-  | { name: "connections"; tab: ConnectionTab }
+  /** id：打开页签里的某一项（系统集成详情） */
+  | { name: "connections"; tab: ConnectionTab; id?: string }
   | { name: "assets"; folderId?: string }
   | { name: "asset"; assetId: string }
   | { name: "settings"; tab: SettingsTab }
@@ -64,7 +65,7 @@ export function toHash(r: Route): string {
     case "agent":
       return `#/agents/${e(r.agentId)}`;
     case "connections":
-      return `#/connections/${r.tab}`;
+      return `#/connections/${r.tab}${r.id ? `?id=${e(r.id)}` : ""}`;
     case "assets":
       return r.folderId ? `#/assets?folder=${e(r.folderId)}` : "#/assets";
     case "asset":
@@ -142,8 +143,10 @@ function parse(raw: string): Route {
       return { name: "sessions" };
     case "agents":
       return seg[1] ? { name: "agent", agentId: seg[1] } : { name: "agents" };
-    case "connections":
-      return { name: "connections", tab: inList(CONNECTION_TABS, seg[1]) ? seg[1] : "tools" };
+    case "connections": {
+      const id = new URLSearchParams(query).get("id");
+      return { name: "connections", tab: inList(CONNECTION_TABS, seg[1]) ? seg[1] : "tools", ...(id ? { id } : {}) };
+    }
     case "assets":
       if (seg[1]) return { name: "asset", assetId: seg[1] };
       return new URLSearchParams(query).get("folder") ? { name: "assets", folderId: new URLSearchParams(query).get("folder")! } : { name: "assets" };

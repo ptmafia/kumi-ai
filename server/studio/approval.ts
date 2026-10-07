@@ -261,7 +261,8 @@ export function onApprovalRequired(cb: () => void): () => void {
  * 的工具名都必须落到"需要审批"这个安全默认值上，本函数的默认参数 `() => true`
  * 正是这个安全默认值。
  */
-export type ApprovalPolicy = (toolName: string) => boolean | Promise<boolean>;
+/** args：这次调用的参数——同一个工具按参数决定要不要确认时用（例如 test_integration 按要试的动作）；多数工具不看它 */
+export type ApprovalPolicy = (toolName: string, args?: unknown) => boolean | Promise<boolean>;
 
 /**
  * 构造一份挂到某个 agent 执行上的 before_tool 审批钩子。
@@ -351,7 +352,7 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
     // load_skill/read_skill_file/四个记忆工具）在旧架构里根本不经过 perform()，
     // 它们自己的 execute() 里有独立的权限检查（server/studio/tools.ts 的 check()
     // 及其变体），这里不重复做一次，也不产生任何 actions/事件副作用。
-    if (!isRetry && !(await needsApproval(name))) return undefined;
+    if (!isRetry && !(await needsApproval(name, event.args))) return undefined;
 
     // 与 server/studio/tools.ts 的 check() 用同一个模式（也与 server/api.ts:126-128
     // 的 SSE 长连接循环一致）：API Key 上下文没有 memberships 行，访问权在 key 解析

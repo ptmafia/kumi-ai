@@ -42,7 +42,7 @@ export function RouteView({
     case "agent":
       return <AgentEditorPage key={route.agentId} data={data} agentId={route.agentId} refresh={refresh} />;
     case "connections":
-      return <ConnectionsPage key={ws} tab={route.tab} data={data} refresh={refresh} />;
+      return <ConnectionsPage key={ws} tab={route.tab} id={route.id} data={data} refresh={refresh} />;
     case "assets":
       return <AssetsPage key={route.folderId ?? "root"} data={data} folderId={route.folderId} refresh={refresh} />;
     case "asset":

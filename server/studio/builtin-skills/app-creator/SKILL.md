@@ -1,9 +1,9 @@
 ---
 name: app-creator
-description: 创建或改进 Pi Studio 应用（Web 应用插件）。当用户要求"做一个应用 / 做个小工具 / 做一个能调用 Agent 的页面 / 把这个流程做成应用 / 改进某个应用"时使用。应用在沙箱里用模板开发、构建，经 publish_app 发布后成为 Studio 的一部分：自动安装并固定到用户的菜单栏，可以分享给同空间的人，并能以使用者身份调用 Agent、保存数据、读写资产库。
+description: 创建或改进 Pi Studio 应用（Web 应用插件）。当用户要求"做一个应用 / 做个小工具 / 做一个能调用 Agent 的页面 / 把这个流程做成应用 / 改进某个应用"时使用。应用在沙箱里用模板开发、构建，经 publish_app 发布后成为 Studio 的一部分：自动安装并固定到用户的菜单栏，可以分享给同空间的人，并能以使用者身份调用 Agent、调用系统集成（Google、Slack 等外部平台）、保存数据、读写资产库。
 metadata:
   builtin: "true"
-  version: "1.1"
+  version: "1.2"
 ---
 
 # 应用创建器
@@ -73,8 +73,41 @@ Pi Studio 里「一切扩展都是应用」。应用是一套静态前端（HTML
 | `assets.read` | `studio.assets.list()` / `read(id)` | 读取空间里的资产（HTML 页面、文件、应用） |
 | `assets.write` | `studio.assets.save({...})` | 把结果存成新资产 |
 | `agents.chat:<插槽>` | `studio.agents.chat(插槽, 输入, {onDelta})` | 以使用者身份让绑定的 Agent 干活，流式返回 |
+| `integrations.call:<集成标识>` | `studio.integrations.call(集成标识, 动作, 参数)` | 以使用者身份调用空间里的一个系统集成（见下文「调用系统集成」） |
 
 - `tools` / `network`：应用提供给 Agent 调用的工具与工具代码的出网白名单，见下一节；不需要就留空。`backend` 暂时为 null。
+
+## 调用系统集成（Google、Slack、内部系统……）
+
+要读写外部平台，不要在应用里放密钥，用空间里的**系统集成**：集成定义了平台地址、认证方式和一组动作，凭据由使用者在「连接与能力 → 系统集成」里填写或授权，应用只说「调哪个集成的哪个动作」。
+
+1. 先确认集成存在且是「可用」状态，记下它的**标识**（slug，例如 `google-sheets`）和要用的**动作名**（例如 `append_row`）。可以在「连接与能力 → 系统集成」里看，开了「允许创建系统集成」的 Agent 也能用 `get_integration` 读出来。没有合适的集成，先让用户用集成构建助手建一个。
+2. `studio-app.json` 每个用到的集成声明一条权限：`"permissions": ["integrations.call:google-sheets"]`。授权按集成标识（slug）记录：集成删除后再用同一个标识新建，已授权的应用可以调用新的集成。
+3. 调用：
+
+```ts
+import { studio, StudioError } from "./studio-sdk.js";
+
+try {
+  const r = await studio!.integrations.call("google-sheets", "append_row", {
+    spreadsheetId, range: "Sheet1!A1", valueInputOption: "USER_ENTERED", values: [[name, amount]],
+  });
+  // r = { ok, status, data, truncated }：status 是平台返回的 HTTP 状态，data 是响应（JSON 已解析）
+  if (!r.ok) showError(`平台返回 ${r.status}`);
+} catch (e) {
+  if (e instanceof StudioError && e.code === "integration_not_connected") {
+    showHint("请先到 Studio 的「连接与能力 → 系统集成」里连接 Google Sheets，再回来重试");
+  } else showError((e as Error).message);
+}
+```
+
+- `input` 的字段就是动作参数（路径参数、查询参数、请求体都放在这一个对象里，怎么发出去由集成定义决定）。
+- 每个人用自己的凭据：集成是「每个人连自己的账号」时，没连接的人会收到 409 `integration_not_connected`，界面上要告诉他去连接，不要当成普通错误。全空间共用凭据的集成由所有者连一次即可。
+- 平台的 4xx / 5xx 不会抛错，而是 `ok: false` + `status`，`data` 里是平台的错误信息（已脱敏），按需展示。
+- 其他错误：404 集成不存在或使用者看不到（被删、改了标识、放进了别人的私有目录）；409 且没有 code 是集成还在草稿状态；403 缺权限。
+- 响应超过 256 KB 会被截断（`truncated: true`，`data` 是截断后的文本），读接口尽量带上平台的筛选、分页参数。
+- 写操作（动作是 `write`）要求使用者对空间有编辑权限：查看者调写操作会收到 403，读操作照常。
+- `tools.js` 里同样可以用 `studio.integrations.call`；声明为 `read` 的工具只能调集成的读操作，调写操作会被拒绝（403）。
 
 ## 应用工具（让 Agent 也能用你的应用）
 
@@ -110,11 +143,11 @@ export default {
 ```
 
 - 每个函数收到 `(args, { studio })`，返回值（可 JSON 序列化，≤ 256 KB）交给 Agent；抛出的错误信息也会交给 Agent。
-- `studio` 与前端 SDK 同一套能力、同一套权限（`studio.data`、`studio.assets`、`studio.user`），以**调用工具的那个用户**的身份执行。
+- `studio` 与前端 SDK 同一套能力、同一套权限（`studio.data`、`studio.assets`、`studio.user`、`studio.integrations`），以**调用工具的那个用户**的身份执行。
   工具里**不能**调用 `studio.agents.chat`（会造成 Agent 与工具互相递归）；声明为 `read` 的工具只能读，不能写。
   平台没有配置 Studio 公网地址时 `studio` 为 null，工具里要判断。
 - 单次调用 30 秒超时。没有文件系统；需要持久化就用 `studio.data`。
-- **不要把密钥（第三方 API key 等）写进 tools.js**：应用上架到商店后，快照里的代码会随应用分发。需要调用要鉴权的外部服务时，先和用户确认方案。
+- **不要把密钥（第三方 API key 等）写进 tools.js**：应用上架到商店后，快照里的代码会随应用分发。需要调用要鉴权的外部服务时，用系统集成（见上文「调用系统集成」）。
 
 ## 界面风格：必须和 Studio 一模一样
 
@@ -141,7 +174,7 @@ const r = await studio!.agents.chat("writer", prompt, {
 // r = { sessionId, runId, status, text }；继续同一段对话传 { sessionId: r.sessionId }
 ```
 
-- 每次调用都可能失败（`StudioError`，带 `status` 与中文 `message`）：403 多半是缺权限或用户撤销了授权，429 是调用太频繁。界面上要把 message 展示出来。
+- 每次调用都可能失败（`StudioError`，带 `status`、中文 `message`，有些还带 `code`）：403 多半是缺权限或用户撤销了授权，429 是调用太频繁，`code === "integration_not_connected"` 是使用者还没连接系统集成。界面上要把 message 展示出来。
 - Agent 需要审批的操作（发邮件、写外部系统……）由用户在 Studio 页面顶部确认，应用只会收到 `approval_pending` 事件，**不要**尝试自己批准。
 - 数据值是 JSON，单个值 ≤ 256 KB；大内容存成资产（`assets.save`）。key 用有意义的名字，列表类数据用前缀（如 `report:2026-10-06`）配合 `list(prefix)`。
 - 应用运行在独立域名的 iframe 里：可以用 localStorage，但用户数据请用 `studio.data`，这样换设备也在。

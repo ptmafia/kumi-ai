@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { danglingText, limitReason, mcpState, mcpToolsText, toggleId, toolTags } from "../src/features/agents/capabilities.ts";
+import { danglingText, integrationTags, limitReason, mcpState, mcpToolsText, toggleId, toolTags } from "../src/features/agents/capabilities.ts";
 import { ApprovalSection, CapabilitySection } from "../src/features/agents/editor/CapabilitySections.tsx";
 import { draftFromConfig } from "../src/features/agents/model.ts";
 
@@ -91,4 +91,45 @@ test("ApprovalSection：白名单显示可读名称和原始名，说明只能�
   assert.match(editor, /白名单只能在会话的审批卡上勾选「以后自动允许」来添加/);
   const viewer = renderToStaticMarkup(h(ApprovalSection, { form: f, readOnly: true, data, agentId: "a" }));
   assert.doesNotMatch(viewer, /恢复询问/);
+});
+
+test("integrationTags：草稿 / 可用、动作数、认证方式（协议名不翻译）", () => {
+  assert.deepEqual(integrationTags({ data: { status: "draft", actions: [{ name: "a" }], auth: { type: "oauth2" } } } as any), {
+    draft: true,
+    statusLabel: "草稿",
+    actionsText: "1 个动作",
+    authLabel: "OAuth 2.0",
+  });
+  assert.deepEqual(integrationTags({ data: { status: "ready", actions: [{ name: "a" }, { name: "b" }], auth: { type: "none" } } } as any), {
+    draft: false,
+    statusLabel: "可用",
+    actionsText: "2 个动作",
+    authLabel: "无需认证",
+  });
+  assert.equal(integrationTags({ data: {} } as any).draft, true);
+  assert.equal(limitReason("integrationIds", Array(10).fill("i"), "x"), "最多选 10 个系统集成");
+});
+
+test("CapabilitySection：系统集成一组——名称、状态、动作数、认证方式，草稿标出「草稿，运行时不提供」，「管理」去连接与能力的系统集成页签", () => {
+  const withInt = {
+    ...data,
+    resources: [
+      ...data.resources,
+      { id: "integration_1", kind: "integration", name: "Google Sheets", data: { status: "ready", description: "读写表格", actions: [{ name: "a" }, { name: "b" }], auth: { type: "oauth2" } } },
+      { id: "integration_2", kind: "integration", name: "Notion 草稿", data: { status: "draft", description: "", actions: [], auth: { type: "bearer" } } },
+    ],
+  };
+  const html = renderToStaticMarkup(h(CapabilitySection, { form: form({ integrationIds: ["integration_2"] }), readOnly: false, data: withInt, agentId: "a" }));
+  assert.match(html, /系统集成/);
+  assert.match(html, /1\/10/);
+  assert.match(html, /Google Sheets/);
+  assert.match(html, /读写表格/);
+  assert.match(html, /2 个动作/);
+  assert.match(html, /OAuth 2\.0/);
+  assert.match(html, /Bearer Token/);
+  assert.match(html, /可用/);
+  assert.equal(html.match(/草稿，运行时不提供/g)?.length, 1);
+  assert.ok(html.match(/<button[^>]*aria-label="Notion 草稿"[^>]*>/), "草稿也能勾选");
+  const empty = renderToStaticMarkup(h(CapabilitySection, { form: form(), readOnly: false, data, agentId: "a" }));
+  assert.match(empty, /还没有系统集成/);
 });

@@ -14,14 +14,17 @@ import { permissionsOf } from "./acl";
 import { listNotifications, markRead, unreadCount } from "./notifications";
 import { createAsset, getAsset, listAssets, pageAssets, patchAsset, purgeAsset, restoreAsset, shareAsset, sharingOf, trashAsset, TRASH_DAYS, type AssetMeta, previewMove } from "./repo";
 
+/** Agent 上不能被删掉的引用列表（子 Agent 不在其中） */
+const BLOCKING_REF_LISTS = ["skillIds", "toolIds", "mcpIds", "integrationIds"] as const;
+
 /**
- * 被 Agent 引用（模型连接、技能、工具、MCP）的资产不能删；子 Agent 可以删，引用它的 Agent 下次保存时自动去掉绑定。
+ * 被 Agent 引用（模型连接、技能、工具、MCP、系统集成）的资产不能删；子 Agent 可以删，引用它的 Agent 下次保存时自动去掉绑定。
  * 提示里只写调用者看得到的 Agent 名字，其余只给数量（资产终审 M10：不泄露看不到的 Agent）。
  */
 export async function assertUnreferenced(ctx: Context, id: string): Promise<void> {
   const agents = await listAssets({ ...ctx, trusted: true }, { kinds: ["agent"], withData: true });
   const refs = agents.filter(
-    (a) => a.id !== id && (a.data?.providerId === id || [...(a.data?.skillIds ?? []), ...(a.data?.toolIds ?? []), ...(a.data?.mcpIds ?? [])].includes(id)),
+    (a) => a.id !== id && (a.data?.providerId === id || BLOCKING_REF_LISTS.some((key) => Array.isArray(a.data?.[key]) && a.data[key].includes(id))),
   );
   if (!refs.length) return;
   const perms = await permissionsOf(ctx, refs);

@@ -1,0 +1,177 @@
+import { useEffect, useRef, useState } from "react";
+import { Cable, Sparkles } from "lucide-react";
+import { toast } from "sonner";
+import { del } from "@/api";
+import type { Bootstrap, Resource } from "../../../../shared/types";
+import { canEdit as canEditRole, isOwner } from "@/app/permissions";
+import { agentsUsing, inUseReason, usageText } from "@/app/usage";
+import { go, replaceRoute } from "@/app/useRoute";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { EmptyState } from "@/components/EmptyState";
+import { PermissionNote } from "@/components/PermissionNote";
+import { ResourceRow } from "@/components/ResourceRow";
+import { SearchInput } from "@/components/SearchInput";
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
+import { t } from "@/lib/i18n";
+import { openIntegrationAssistant, useIntegrationConnections } from "./api";
+import { IntegrationDrawer } from "./IntegrationDrawer";
+import { configOf, filterIntegrations, integrationAbilities, integrationPills, primaryIntegrationAction } from "./model";
+
+/** Sheet 的退场动画时长（同 ConnectionsTab） */
+const DRAWER_EXIT_MS = 180;
+
+/**
+ * 「连接与能力 → 系统集成」页签（docs/superpowers/specs/2026-10-07-integrations-design.md §5）：
+ * 列表（名称、slug、状态、我的连接状态、认证方式、动作数）、「用 AI 新建集成」、详情抽屉。
+ * 抽屉由路由的 id 决定（#/connections/integrations?id=…）：资产库、会话卡片、通知都能直接打开某一个；关掉时换回不带 id 的地址。
+ */
+export function IntegrationsTab({ data, refresh, routeId }: { data: Bootstrap; refresh: () => Promise<void>; routeId?: string }) {
+  const role = data.workspace.role;
+  const owner = isOwner(role);
+  const editor = canEditRole(role);
+  const [query, setQuery] = useState("");
+  const [creating, setCreating] = useState(false);
+  const all = data.resources.filter((r) => r.kind === "integration");
+  const list = filterIntegrations(all, query);
+  const conns = useIntegrationConnections(all.map((r) => r.id));
+
+  // 抽屉：开着的是路由里的 id；关掉后再留 180ms 播退场动画
+  const current = routeId ? (all.find((r) => r.id === routeId) ?? null) : null;
+  const last = useRef<Resource | null>(null);
+  if (current) last.current = current;
+  const [mounted, setMounted] = useState(!!current);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (timer.current) clearTimeout(timer.current);
+    if (current) setMounted(true);
+    else timer.current = setTimeout(() => setMounted(false), DRAWER_EXIT_MS);
+    return () => {
+      if (timer.current) clearTimeout(timer.current);
+    };
+  }, [!!current]);
+  // 路由里的 id 找不到：可能是刚由 AI 建好、页面数据还没刷新，先刷新一次；仍然没有（被删除、没有权限）就提示一句并换回列表
+  const reloadedFor = useRef<string | null>(null);
+  const [reloaded, setReloaded] = useState(0);
+  useEffect(() => {
+    if (!routeId || current) return;
+    if (reloadedFor.current !== routeId) {
+      reloadedFor.current = routeId;
+      void refresh()
+        .catch(() => {})
+        .finally(() => setReloaded((n) => n + 1));
+      return;
+    }
+    toast.info(t("找不到这个系统集成，可能已被删除或你没有查看权限"));
+    replaceRoute({ name: "connections", tab: "integrations" });
+  }, [routeId, !!current, reloaded]);
+  const open = (id: string) => go({ name: "connections", tab: "integrations", id });
+  const close = () => replaceRoute({ name: "connections", tab: "integrations" });
+
+  const [deleting, setDeleting] = useState<Resource | null>(null);
+  const shownDelete = useRef<Resource | null>(null);
+  if (deleting) shownDelete.current = deleting;
+  const target = deleting ?? shownDelete.current;
+
+  const create = async () => {
+    setCreating(true);
+    try {
+      await openIntegrationAssistant(refresh);
+    } finally {
+      setCreating(false);
+    }
+  };
+  const add = editor ? (
+    <Button onClick={() => void create()} disabled={creating}>
+      {creating ? <Spinner label={t("处理中…")} className="size-3.5" /> : <Sparkles />}
+      {t("用 AI 新建集成")}
+    </Button>
+  ) : null;
+
+  const drawerResource = current ?? last.current;
+  return (
+    <>
+      <div className="flex items-center gap-2 px-4 md:px-8 pt-4 pb-3">
+        <SearchInput value={query} onChange={setQuery} placeholder={t("搜索系统集成")} className="w-60" />
+        <span className="ml-auto" />
+        {add}
+      </div>
+      {!editor && <PermissionNote className="mx-4 md:mx-8 mb-3">{t("你是查看者：可以查看集成、连接自己的账号、试调读操作。新建和修改需要编辑权限。")}</PermissionNote>}
+      {all.length === 0 ? (
+        <EmptyState
+          icon={Cable}
+          title={t("还没有系统集成")}
+          description={
+            t("系统集成把 Google、Meta、Slack 这类平台的接口整理成动作，绑定给 Agent 后每个动作就是一个工具，应用也能调用。告诉 AI 要连哪个平台、做什么，它会查文档、起草、请你填凭据并试调。") +
+            (editor ? "" : t("请联系所有者或编辑者新建。"))
+          }
+          action={add ?? undefined}
+        />
+      ) : list.length === 0 ? (
+        <EmptyState
+          compact
+          title={t('没有匹配"{query}"的系统集成', { query: query.trim() })}
+          description={t("换个关键词，或者清空搜索查看全部。")}
+          action={
+            <Button variant="secondary" size="sm" onClick={() => setQuery("")}>
+              {t("清空搜索")}
+            </Button>
+          }
+        />
+      ) : (
+        <ul aria-label={t("系统集成")} className="mx-4 md:mx-8 mt-0 mb-6 list-none overflow-hidden rounded-lg border border-border-soft bg-surface p-0">
+          {list.map((r) => {
+            const d = configOf(r);
+            const c = conns.map[r.id];
+            const primary = primaryIntegrationAction(r, c, owner);
+            const can = integrationAbilities(r, role);
+            return (
+              <ResourceRow
+                key={r.id}
+                icon={<Cable />}
+                name={r.name}
+                description={{ text: [d.slug, d.description].filter(Boolean).join(" · ") || t("暂无描述"), tone: "muted", mono: false }}
+                pills={integrationPills(r, c)}
+                usage={usageText(agentsUsing(r, data.resources).length)}
+                primary={{ label: primary === "connect" ? t("连接") : t("查看"), onClick: () => open(r.id), strong: primary === "connect" }}
+                menu={[
+                  { key: "open", label: t("查看"), onSelect: () => open(r.id) },
+                  ...(can.remove ? [{ key: "delete", label: t("删除"), onSelect: () => setDeleting(r), destructive: true }] : []),
+                ].filter((m) => !(m.key === "open" && primary === "open"))}
+                menuLabel={t("更多操作 · {name}", { name: r.name })}
+              />
+            );
+          })}
+        </ul>
+      )}
+      {mounted && drawerResource && (
+        <IntegrationDrawer
+          key={drawerResource.id}
+          resource={drawerResource}
+          open={!!current}
+          role={role}
+          connection={conns.map[drawerResource.id]}
+          onConnection={(c) => conns.setOne(drawerResource.id, c)}
+          refresh={refresh}
+          onClose={close}
+          onDelete={(r) => setDeleting(r)}
+        />
+      )}
+      <ConfirmDialog
+        open={!!deleting}
+        onClose={() => setDeleting(null)}
+        title={t("删除系统集成『{name}』？", { name: target?.name ?? "" })}
+        description={t("定义、全空间凭据和每个人连接的账号会一起删除，无法撤销。用到这个标识（{slug}）的应用会失效。", { slug: target ? (configOf(target).slug ?? "") : "" })}
+        blockedReason={target ? inUseReason(agentsUsing(target, data.resources)) : null}
+        errorPrefix={t("删除失败：")}
+        successMessage={t("系统集成已删除")}
+        onConfirm={async () => {
+          const id = deleting!.id;
+          await del(`/resources/${id}`);
+          if (routeId === id) close();
+          await refresh().catch(() => {});
+        }}
+      />
+    </>
+  );
+}

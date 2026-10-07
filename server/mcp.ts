@@ -108,7 +108,15 @@ export async function connectMcp(
   let closed = false;
   const abort = () => void client.close();
   signal?.addEventListener("abort", abort, { once: true });
-  const reconnect = async (callSignal?: AbortSignal) => {
+  // 单飞重连（终审 M15）：并行的几个调用同时发现断开时只重连一次；发现时客户端已经被别人换掉了就直接用新的，
+  // 不再把别人刚建好的连接又关掉
+  let reconnecting: Promise<void> | undefined;
+  const reconnect = (callSignal?: AbortSignal, seen: Client = client): Promise<void> => {
+    if (client !== seen && !broken) return Promise.resolve();
+    reconnecting ??= doReconnect(callSignal).finally(() => (reconnecting = undefined));
+    return reconnecting;
+  };
+  const doReconnect = async (callSignal?: AbortSignal) => {
     if (closed) throw new Error("MCP 连接已关闭");
     const old = client;
     await old.close().catch(() => {});
@@ -154,13 +162,14 @@ export async function connectMcp(
         retry: { idempotent?: boolean } = {},
       ): Promise<any> {
         if (broken) await reconnect(opts.signal);
+        const used = client;
         try {
-          return await client.callTool(params, undefined, opts);
+          return await used.callTool(params, undefined, opts);
         } catch (e) {
           if (opts.signal?.aborted || closed || !transportError(e)) throw e;
-          broken = true;
+          if (client === used) broken = true;
           if (!notSent(e) && !retry.idempotent) throw e;
-          await reconnect(opts.signal);
+          await reconnect(opts.signal, used);
           return await client.callTool(params, undefined, opts);
         }
       },

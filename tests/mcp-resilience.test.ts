@@ -26,6 +26,7 @@ const { ctx, workspaceId } = await seedWorkspace({ workspaceId: "ws_mcp_res" });
 // 极简 JSON-RPC over HTTP 的 MCP 服务器（与 tests/studio-tools.test.ts 的 fixture 同一写法）。
 // dropNextCall：下一次 tools/call 直接掐断连接（请求已到达服务端、但客户端拿不到响应）。
 let dropNextCall = 0;
+let inits = 0;
 const calls: string[] = [];
 let fixture: Server;
 let base = "";
@@ -42,6 +43,7 @@ before(async () => {
       return;
     }
     let result: any = {};
+    if (b.method === "initialize") inits++;
     if (b.method === "initialize")
       result = { protocolVersion: b.params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "f", version: "1" } };
     else if (b.method === "tools/list")
@@ -126,6 +128,20 @@ test("幂等（readOnly）工具调用中途断线：重连后重发一次并成
     const r = await c.callTool({ name: "read_thing", arguments: {} }, { timeout: 5000 }, { idempotent: true });
     assert.equal(r.content[0].text, "ok:read_thing");
     assert.deepEqual(calls, ["read_thing", "read_thing"]);
+  } finally {
+    await c.close();
+  }
+});
+
+test("断开后并行的多个调用只重连一次（单飞），而且都成功——不会互相关掉对方刚建好的连接（终审 M15）", async () => {
+  const mcp = await makeMcp(base + "/mcp", ["write_thing"]);
+  const c = await connectMcp(ctx, mcp.id);
+  try {
+    await c.client.close();
+    const before = inits;
+    const rs = await Promise.all([1, 2, 3].map(() => c.callTool({ name: "write_thing", arguments: {} }, { timeout: 5000 })));
+    for (const r of rs) assert.equal(r.content[0].text, "ok:write_thing");
+    assert.equal(inits - before, 1, "只重连一次");
   } finally {
     await c.close();
   }

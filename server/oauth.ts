@@ -207,17 +207,18 @@ export function studioBaseUrl(req?: { headers: { host?: string } }): string {
   return `http://${process.env.HOST || "127.0.0.1"}:${process.env.PORT || 3008}`;
 }
 
-/** 绑定发起授权的浏览器（安全审查 C3）：发起时下发、回调时核对的 Cookie。SameSite=Lax——从授权服务器跳回是跨站顶层跳转，Strict 的会话 Cookie 不会带上。 */
-export const OAUTH_STATE_COOKIE = "pi_oauth_state";
+/** 绑定发起授权的浏览器（安全审查 C3）：发起时下发、回调时核对的 Cookie。SameSite=Lax——从授权服务器跳回是跨站顶层跳转，Strict 的会话 Cookie 不会带上。
+ * 每次授权一个 Cookie（名字里带 state）：同时给两个 MCP 连接授权不会互相覆盖（终审 M21）。 */
+const stateCookieName = (state: string) => `pi_oauth_${state.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64)}`;
 export function oauthStateCookie(state: string): string {
-  return `${OAUTH_STATE_COOKIE}=${state}; Path=/api/mcp/oauth; HttpOnly; SameSite=Lax; Max-Age=900${process.env.COOKIE_SECURE === "true" ? "; Secure" : ""}`;
+  return `${stateCookieName(state)}=1; Path=/api/mcp/oauth; HttpOnly; SameSite=Lax; Max-Age=900${process.env.COOKIE_SECURE === "true" ? "; Secure" : ""}`;
 }
-export function oauthStateFromCookie(cookieHeader: string | undefined): string | undefined {
-  for (const part of String(cookieHeader || "").split(";")) {
-    const [k, ...v] = part.trim().split("=");
-    if (k === OAUTH_STATE_COOKIE) return v.join("=");
-  }
-  return undefined;
+export function hasOauthStateCookie(cookieHeader: string | undefined, state: string): boolean {
+  if (!state) return false;
+  const name = stateCookieName(state);
+  return String(cookieHeader || "")
+    .split(";")
+    .some((part) => part.trim() === `${name}=1`);
 }
 
 export async function oauthProviderFor(

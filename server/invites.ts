@@ -100,6 +100,8 @@ export async function acceptInvite(
   const row = await usable(token);
   let userId: string;
   let created = false;
+  let password = "";
+  let name = "";
   if (input.userId) {
     const u = await repo(Users).findOne({ where: { id: input.userId }, select: { id: true, email: true } });
     if (!u) fail(401, "请先登录");
@@ -109,17 +111,22 @@ export async function acceptInvite(
     if (await repo(Users).existsBy({ email: row.email })) fail(409, `${row.email} 已有账号，请先登录该账号再接受邀请`);
     const data = z.object({ name: z.string().trim().min(1).max(60), password: z.string().min(10).max(128) }).safeParse(input);
     if (!data.success) fail(400, "请填写姓名（1–60 个字）和密码（至少 10 个字符）");
-    const password = hashPassword(data.data!.password);
+    // scrypt 是同步计算，放在事务外
+    password = hashPassword(data.data!.password);
+    name = data.data!.name;
     userId = id("usr");
-    try {
-      await repo(Users).insert({ id: userId, email: row.email, name: data.data!.name, password, createdAt: now() });
-    } catch (e) {
-      if (isUniqueViolation(e)) fail(409, `${row.email} 已有账号，请先登录该账号再接受邀请`);
-      throw e;
-    }
     created = true;
   }
+  // 建号、占用邀请、加成员在同一个事务里：并发撤销 / 并发接受时不会留下没有成员关系的孤儿账号（终审 M22）
   await transaction(async () => {
+    if (created) {
+      try {
+        await repo(Users).insert({ id: userId, email: row.email, name, password, createdAt: now() });
+      } catch (e) {
+        if (isUniqueViolation(e)) fail(409, `${row.email} 已有账号，请先登录该账号再接受邀请`);
+        throw e;
+      }
+    }
     // 条件更新占用这条邀请：并发接受只有一个成功
     const used = await repo(Invites).update({ id: row.id, acceptedAt: IsNull(), revokedAt: IsNull() }, { acceptedAt: now(), acceptedBy: userId });
     if (!used.affected) fail(410, "这个邀请链接已经用过或被撤销，请向空间所有者重新索取");

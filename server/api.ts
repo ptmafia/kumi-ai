@@ -106,7 +106,7 @@ import { maybeGenerateTitle } from "./studio/session-title";
 import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core";
 import { connectMcp } from "./mcp";
 import { auth as mcpAuth } from "@modelcontextprotocol/sdk/client/auth.js";
-import { oauthProviderFor, oauthStateCookie, oauthStateFromCookie, studioBaseUrl, takePendingAuth } from "./oauth";
+import { hasOauthStateCookie, oauthProviderFor, oauthStateCookie, studioBaseUrl, takePendingAuth } from "./oauth";
 import { validateUrl, safeHeaders, safeFetch } from "./network";
 import { invalidateWorkspaceSecrets, workspaceRedactor } from "./redact";
 import type { AgentConfig, Kind } from "../shared/types";
@@ -333,7 +333,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       const state = url.searchParams.get("state") || "";
       const code = url.searchParams.get("code") || "";
       // 回调必须来自发起授权的那个浏览器：否则攻击者可以把自己发起的授权链接发给别人点，把别人的账号授权写进自己的连接
-      if (!state || oauthStateFromCookie(req.headers.cookie) !== state) {
+      if (!hasOauthStateCookie(req.headers.cookie, state)) {
         res.writeHead(403, { "Content-Type": "text/html; charset=utf-8" });
         res.end('<!doctype html><meta charset=utf-8><title>授权未完成</title><body style="font-family:system-ui;padding:3rem;text-align:center"><h1>授权未完成</h1><p>请在发起授权的同一个浏览器里完成授权，或回到 Pi Studio 重新发起。</p></body>');
         return;

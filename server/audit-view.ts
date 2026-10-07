@@ -16,6 +16,8 @@ export type DescribedEntry = Entry & { actorName: string | null; targetName: str
 const API_KEY_ACTOR = "api-key:";
 const assetIdOf = (e: Entry): string | null => {
   if (e.action.startsWith("asset.") || e.action.startsWith("resource.") || e.action.startsWith("mcp.authorize.")) return e.target || null;
+  // 评估集、评估报告是资产；修改自动评估的对象是 Agent（也是资产）
+  if (e.action.startsWith("eval.set.") || e.action === "eval.report.save" || e.action === "eval.policy") return e.target || null;
   if (e.action.startsWith("app.") && e.target.startsWith("res:")) return e.target.slice(4);
   return null;
 };

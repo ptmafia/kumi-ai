@@ -80,7 +80,8 @@ export function auditTarget(e: AuditEntry, l: AuditLookups): { text: string; mon
   if (e.action.startsWith("resource.")) {
     const r = l.resources.find((x) => x.id === e.target);
     const name = d.name ?? r?.name ?? e.targetName;
-    const kind = KIND_LABEL[d.kind ?? r?.kind ?? e.targetKind ?? ""];
+    // 服务端从资产表补的类型更具体（同是 artifact，资产表里分页面 / 文件），优先用它，和资产操作那一行的叫法一致
+    const kind = KIND_LABEL[e.targetKind ?? d.kind ?? r?.kind ?? ""];
     if (!name) return { text: e.target, mono: true };
     const head = kind ? t("{kind}「{name}」", { kind, name }) : t("「{name}」", { name });
     return { text: e.action === "resource.rollback" && d.version ? `${head} → v${d.version}` : head, mono: false };
@@ -101,6 +102,9 @@ export function auditTarget(e: AuditEntry, l: AuditLookups): { text: string; mon
     return name ? { text: t("MCP 服务「{name}」", { name }), mono: false } : { text: e.target, mono: true };
   }
   if (e.action === "settings.update") return { text: t("执行服务设置"), mono: false };
+  // 评估：任务本身不是资产，没有名字可显示，不露出 evrun_ 这样的 ID；评估集、报告、Agent 的自动评估由服务端按资产补名字（上面那条分支）
+  if (e.action.startsWith("eval.run.")) return { text: t("audit::评估任务"), mono: false };
+  if (e.action === "eval.settings") return { text: t("评判模型"), mono: false };
   return { text: e.target, mono: true };
 }
 

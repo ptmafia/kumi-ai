@@ -79,7 +79,7 @@ export function AuthPage({ setup, onDone }: { setup: boolean; onDone: () => void
           <Field label="邮箱">
             <Input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required maxLength={200} placeholder="you@company.com" />
           </Field>
-          <Field label="密码" help={setup ? "至少 10 个字符，仅用于登录本地工作台。" : undefined}>
+          <Field label="密码" help={setup ? "至少 10 个字符。" : undefined}>
             <Input
               type="password"
               autoComplete={setup ? "new-password" : "current-password"}
@@ -101,7 +101,7 @@ export function AuthPage({ setup, onDone }: { setup: boolean; onDone: () => void
             {setup ? "创建账户并进入" : "登录"}
           </Button>
         </form>
-        <p className="mt-4 mb-0 text-center text-caption text-ink-4">本地运行 · 数据保存在这台机器上</p>
+        
       </div>
     </main>
   );

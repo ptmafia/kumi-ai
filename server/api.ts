@@ -52,7 +52,7 @@ import {
   ownRun,
   workspaces,
   encrypt,
-  hashPassword,
+
   transaction,
   type Context,
 } from "./store";
@@ -66,7 +66,7 @@ import {
   setLogin,
   logout,
   limitLogin,
-  accountSchema,
+
 } from "./auth";
 import { createWorkspace, exampleSkill } from "./seed";
 import {
@@ -93,6 +93,7 @@ import { openSessionStore, deleteSessionStorage } from "./studio/sessions";
 import { readSessionDetail, readEntryImage, RUN_SUMMARY_COLUMNS } from "./studio/session-read";
 import { builtinSkillCommands } from "./studio/builtin-skills";
 import { log } from "./log";
+import { acceptInvite, createInvite, inviteInfo, listInvites, revokeInvite } from "./invites";
 import { sessionTree, navigateSession, resendFrom, labelEntry } from "./studio/branches";
 import { builtinCatalog } from "./studio/catalog";
 import { readSpans } from "./studio/telemetry";
@@ -292,6 +293,19 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       }
       fail(404, "接口不存在");
     }
+    // 成员邀请链接（server/invites.ts）：打开链接时还没登录，所以在鉴权之前处理
+    if (parts[0] === "invites" && parts[1]) {
+      if (method === "GET" && parts.length === 2) return send(res, await inviteInfo(parts[1]));
+      if (method === "POST" && parts[2] === "accept" && parts.length === 3) {
+        limitLogin(req);
+        const me = await getUser(req);
+        const body = me ? {} : ((await json(req, 10000)) as { name?: string; password?: string });
+        const r = await acceptInvite(parts[1], me ? { userId: me.id } : { name: body?.name, password: body?.password });
+        if (r.created) await setLogin(res, r.userId);
+        return send(res, { workspaceId: r.workspaceId });
+      }
+      fail(404, "接口不存在");
+    }
     if (
       parts[0] === "mcp" &&
       parts[1] === "oauth" &&
@@ -365,7 +379,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     }
     if (parts[0] === "members") {
       requireOwner(ctx);
-      if (method === "GET")
+      if (method === "GET" && parts.length === 1)
         return send(
           res,
           await repo(Memberships)
@@ -375,37 +389,16 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             .where("m.workspaceId = :ws", { ws: ctx.workspaceId })
             .getRawMany(),
         );
-      if (method === "POST") {
-        const body = parse(
-          accountSchema.extend({ role: z.enum(["editor", "viewer"]) }),
-          await json(req, 10000),
-        );
-        // scrypt 是同步 CPU 计算，事务体内只允许数据库调用，所以先算好
-        const password = hashPassword(body.password);
-        const uid = await transaction(async () => {
-          // 1) 用户"存在则复用"：INSERT … 冲突时什么都不做（三方言分别生成
-          //    ON CONFLICT DO NOTHING / INSERT IGNORE / INSERT OR IGNORE）。不能"INSERT
-          //    捕获冲突后在同一事务里回查"：pg 上语句一失败整个事务进入 aborted，之后的
-          //    查询都报 25P02，而给第二个工作空间加已存在用户是正常业务（F9）。
-          await repo(Users)
-            .createQueryBuilder()
-            .insert()
-            .values({ id: id("usr"), email: body.email, name: body.name, password, createdAt: now() })
-            .orIgnore()
-            .execute();
-          // 2) 再 SELECT 取 id——无论刚插入的还是既有的
-          const u = await repo(Users).findOneOrFail({ where: { email: body.email }, select: { id: true } });
-          // 3) memberships 的唯一冲突放在最后一条语句，映射为 409；不再先查再插
-          try {
-            await repo(Memberships).insert({ workspaceId: ctx.workspaceId, userId: u.id, role: body.role });
-          } catch (e) {
-            if (isUniqueViolation(e)) fail(409, "此用户已经是成员");
-            throw e;
-          }
-          return u.id;
-        });
-        await audit(ctx, "member.add", uid, { role: body.role });
+      if (method === "GET" && parts[1] === "invites" && parts.length === 2) return send(res, await listInvites(ctx));
+      if (method === "DELETE" && parts[1] === "invites" && parts[2]) {
+        await revokeInvite(ctx, parts[2]);
         return send(res, { ok: true });
+      }
+      if (method === "POST" && parts.length === 1) {
+        // 添加成员 = 生成一次性邀请链接（不再用所有者设的密码建号、不再静默复用已有账号，安全审查 C1）
+        const { token, invite } = await createInvite(ctx, (await json(req, 10000)) as { email: string; role: string });
+        const base = (process.env.STUDIO_PUBLIC_URL || String(req.headers.origin || `http://${req.headers.host}`)).replace(/\/+$/, "");
+        return send(res, { invite, inviteUrl: `${base}/#/invite/${token}` });
       }
       if (method === "DELETE") {
         const uid = parts[1];

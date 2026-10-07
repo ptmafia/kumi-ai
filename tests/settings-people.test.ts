@@ -6,11 +6,25 @@ import { keyDescription, keyPills, keyStatus, toApiKeyPayload, validateApiKey, E
 const NOW = new Date(2026, 8, 29, 12, 0).getTime();
 const key = (over: any = {}) => ({ id: "key_1", name: "CI", role: "editor", agentIds: [], createdAt: new Date(2026, 8, 28, 19, 26).getTime(), lastUsedAt: null, expiresAt: null, revokedAt: null, ...over });
 
-test("validateMember：与 accountSchema 一致（姓名 1–60、邮箱、密码 ≥10）", () => {
-  assert.deepEqual(Object.keys(validateMember(EMPTY_MEMBER)).sort(), ["email", "name", "password"]);
-  assert.deepEqual(validateMember({ name: "小王", email: "w@example.com", password: "0123456789", role: "viewer" }), {});
-  assert.equal(validateMember({ name: "小王", email: "w@example", password: "0123456789", role: "viewer" }).email, "请输入有效的邮箱");
-  assert.equal(validateMember({ name: "小王", email: "w@example.com", password: "012345678", role: "viewer" }).password, "初始密码至少 10 个字符");
+test("validateMember：邀请只要邮箱与角色（密码由受邀人自己设，安全审查 C1）", () => {
+  assert.deepEqual(Object.keys(validateMember(EMPTY_MEMBER)), ["email"]);
+  assert.deepEqual(validateMember({ email: "w@example.com", role: "viewer" }), {});
+  assert.equal(validateMember({ email: "w@example", role: "viewer" }).email, "请输入有效的邮箱");
+});
+
+test("inviteStep：邀请页按账号情况决定下一步——新邮箱建号、已登录本人直接加入、未登录要登录、登录的是别人要切换", async () => {
+  const { inviteStep } = await import("../src/features/auth/invite.ts");
+  const info = { email: "a@example.com", accountExists: false } as any;
+  assert.equal(inviteStep(info, null), "create");
+  assert.equal(inviteStep({ ...info, accountExists: true }, null), "login");
+  assert.equal(inviteStep({ ...info, accountExists: true }, { email: "A@example.com" }), "accept");
+  assert.equal(inviteStep({ ...info, accountExists: true }, { email: "b@example.com" }), "switch");
+  assert.equal(inviteStep(info, { email: "b@example.com" }), "switch", "登录着别人的账号时，先退出再为受邀邮箱建号");
+});
+
+test("路由：#/invite/<token> 是邀请页", async () => {
+  const { parseHash } = await import("../src/app/routes.ts");
+  assert.deepEqual(parseHash("#/invite/abc_DEF-123"), { name: "invite", token: "abc_DEF-123" });
 });
 
 test("canRemoveMember：所有者和自己都不能移除", () => {

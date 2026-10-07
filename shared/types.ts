@@ -5,7 +5,15 @@ export type Kind =
   | "mcp"
   | "memory"
   | "provider"
-  | "artifact";
+  | "artifact"
+  | "folder"
+  | "conversation"
+  | "message"
+  | "table";
+/** 资产类型（docs/superpowers/specs/2026-10-07-asset-model-design.md）：artifact 类型族细分为 page / file / app */
+export type AssetKind = "folder" | "file" | "page" | "app" | "skill" | "agent" | "tool" | "mcp" | "provider" | "memory" | "conversation" | "message" | "table";
+export type AssetPermission = "none" | "view" | "edit" | "manage";
+export type AssetVisibility = "private" | "view" | "edit";
 export type Resource<T = any> = {
   id: string;
   workspaceId: string;
@@ -15,6 +23,12 @@ export type Resource<T = any> = {
   hasSecret: boolean;
   createdAt: number;
   updatedAt: number;
+  /** 资产层的属性：具体类型、所有者、对全体成员的可见性、所在目录、当前用户的有效权限 */
+  assetKind?: AssetKind;
+  ownerId?: string;
+  visibility?: AssetVisibility;
+  parentId?: string | null;
+  permission?: AssetPermission;
 };
 /**
  * GET /resources/:id/versions 的一项（server/store.ts 的 resourceVersions）：那次保存之前的配置，

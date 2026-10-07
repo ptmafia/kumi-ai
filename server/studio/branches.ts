@@ -60,7 +60,7 @@ function ancestors(byId: Map<string, Entry>, start: string | null): string[] {
 }
 
 async function idleSession(ctx: Context, sessionId: string) {
-  const s = await ownSession(ctx, sessionId);
+  const s = await ownSession(ctx, sessionId, "edit");
   if (s.activeRun) fail(409, "会话正在运行，请先停止或等待它结束");
   return s;
 }

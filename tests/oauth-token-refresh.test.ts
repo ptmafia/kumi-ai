@@ -32,24 +32,21 @@ async function seedMcpResource() {
   const rid = id("mcp");
   const at = now() - 60_000; // 明显早于"现在"，这样被推动时一定看得出来
   await seedWorkspace({ workspaceId: wsId, name: "oauth-refresh-fixture", createdAt: at, member: false });
-  await insertRow("resources", {
-    id: rid,
-    workspaceId: wsId,
-    kind: "mcp",
-    name: "fixture mcp",
-    data: JSON.stringify({ url: "https://example.com/mcp", enabledTools: ["echo"] }),
-    secret: encrypt(JSON.stringify({})),
-    createdAt: at,
-    updatedAt: at,
+  // 资产模型：主表 assets（updatedAt）+ 明细 asset_mcps（config、加密的 OAuth 凭证）
+  const loc = "mcpd_" + rid;
+  await insertRow("asset_mcps", { id: loc, config: JSON.stringify({ url: "https://example.com/mcp", enabledTools: ["echo"], auth: "oauth" }), secret: encrypt(JSON.stringify({})) });
+  await insertRow("assets", {
+    id: rid, workspaceId: wsId, kind: "mcp", locatorId: loc, parentId: null, name: "fixture mcp", description: "", ownerId: "system",
+    visibility: "view", summary: "{}", size: 0, hasSecret: true, version: 0, createdBy: "system", updatedBy: "system", createdAt: at, updatedAt: at, deletedAt: null,
   });
   return { wsId, rid, at };
 }
 
-const readRow = async (rid: string) =>
-  (await findRow("resources", { id: rid })) as {
-    secret: string;
-    updatedAt: number;
-  };
+const readRow = async (rid: string) => {
+  const a = (await findRow("assets", { id: rid })) as { updatedAt: number; locatorId: string };
+  const d = (await findRow("asset_mcps", { id: a.locatorId })) as { secret: string };
+  return { secret: d.secret, updatedAt: Number(a.updatedAt) };
+};
 
 const providerFor = (wsId: string, rid: string) =>
   new StudioOAuthProvider(

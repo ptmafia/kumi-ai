@@ -379,9 +379,9 @@ test("审查 I1：作者哈希 8 位；同名应用若查到属于别人（哈�
   const { publishFilesAsApp } = await import("../server/studio/cloudflare-publish");
   const mine = await publishFilesAsApp(ctx, cfg, "collide", { "/index.html": Buffer.from("<h1>mine</h1>") }, {});
   const { repo } = await import("../server/db/data-source.ts");
-  const { Resources } = await import("../server/db/entities.ts");
+  const { Assets } = await import("../server/db/entities.ts");
   // 伪造：这条应用记录的作者是别人，但脚本名与当前用户算出来的相同
-  await repo(Resources).update({ id: mine.id }, { data: JSON.stringify({ ...mine.data, ownerId: "someone-else" }) });
+  await repo(Assets).update({ id: mine.id }, { ownerId: "someone-else" });
   await assert.rejects(publishFilesAsApp(ctx, cfg, "collide", { "/index.html": Buffer.from("<h1>attacker</h1>") }, {}), (e: any) => e.status === 409);
   assert.equal(fake.fetchApp(mine.data.scriptName, "/")!.body, "<h1>mine</h1>", "线上内容没被覆盖");
 });

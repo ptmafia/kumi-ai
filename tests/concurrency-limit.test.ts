@@ -28,7 +28,8 @@ const agentId = (await addResource(ctx, "agent", "A", { ...defaultAgent, provide
 
 async function seedSession(): Promise<string> {
   const sid = id("session");
-  await repo(Sessions).insert({
+  const { insertRow } = await import("./helpers/db.ts");
+  await insertRow("sessions", {
     id: sid, workspaceId: ctx.workspaceId, agentId, name: sid, archived: false,
     activeRun: null, createdAt: now(), updatedAt: now(), storagePath: null,
     activeBranch: null, lastPreview: null, needsResume: false,

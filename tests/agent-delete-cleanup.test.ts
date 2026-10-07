@@ -30,9 +30,12 @@ test("删除 Agent 时清掉它所有会话的正文与会话行", async () => {
   const file = path && !path.startsWith("db://") ? join(dataDir, "sessions", path) : "";
   if (file) assert.ok(existsSync(file), "正文文件存在：" + file);
   await closeSessionStore(ctx, s.id);
+  // 删除需要 manage：工作空间所有者（编辑者角色的 API Key 删不了别人建的 Agent）
   const key = (await createApiKey(ctx, "k", "editor", [], null)).key;
-  const r = await fetch(`${base}/api/resources/${agentId}`, { method: "DELETE", headers: { authorization: `Bearer ${key}` } });
-  assert.equal(r.status, 200, await r.text());
+  const denied = await fetch(`${base}/api/resources/${agentId}`, { method: "DELETE", headers: { authorization: `Bearer ${key}` } });
+  assert.equal(denied.status, 403, "编辑者 Key 不能删除");
+  const { purgeAsset } = await import("../server/assets/repo");
+  await purgeAsset(ctx, agentId);
   assert.equal(await countRows("sessions", { agentId }), 0);
   if (file) assert.equal(existsSync(file), false, "正文文件被删");
   assert.equal(await countRows("session_meta", { sessionId: s.id }), 0);

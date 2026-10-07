@@ -48,9 +48,12 @@ test("同空间两个人用同一个应用名各自发布：脚本名带作者�
   assert.notEqual(x.data.scriptName, y.data.scriptName);
 });
 
-test("其他类型的资产不受影响，空间内都可见", async () => {
+test("资产模型：新建的页面默认私有，分享给全体成员后其他成员可见", async () => {
   const { addResource } = await import("../server/store");
+  const { shareAsset } = await import("../server/assets/repo");
   const html = await addResource(a, "artifact", "页面", { format: "html", content: "<p>x</p>", description: "", agentId: "", sessionId: "" });
+  assert.ok(!(await resources(b, "artifact")).some((r) => r.id === html.id));
+  await shareAsset(a, html.id, { visibility: "view" });
   assert.ok((await resources(b, "artifact")).some((r) => r.id === html.id));
 });
 
@@ -73,9 +76,9 @@ test("回滚对应用资产禁用；下线只认本空间的脚本名（审查 I
   await publishTestApp(a, "no-rollback", undefined, "<h1>v2</h1>");
   await assert.rejects(rollbackResource(a, app.id, 1), (e: any) => e.status === 400 && /应用/.test(e.message));
   const { repo } = await import("../server/db/data-source.ts");
-  const { Resources } = await import("../server/db/entities.ts");
-  const row = await repo(Resources).findOneBy({ id: app.id });
-  await repo(Resources).update({ id: app.id }, { data: JSON.stringify({ ...JSON.parse(row!.data), scriptName: "a-ffffffff-someone-else" }) });
+  const { Assets, AssetApps } = await import("../server/db/entities.ts");
+  const row = await repo(Assets).findOneBy({ id: app.id });
+  await repo(AssetApps).update({ id: row!.locatorId! }, { scriptName: "a-ffffffff-someone-else" });
   await assert.rejects(unpublishApp(a, app.id), (e: any) => e.status === 400 && /不属于/.test(e.message));
 });
 
@@ -92,8 +95,9 @@ test("审查 C1：按「作者 + 应用名」找已有应用——旧格式脚�
   // 模拟早期版本发布的应用：脚本名是旧格式（不带作者哈希）
   const legacyScript = "a-" + app.data.scriptName.split("-")[1] + "-legacy-named";
   const { repo } = await import("../server/db/data-source.ts");
-  const { Resources } = await import("../server/db/entities.ts");
-  await repo(Resources).update({ id: app.id }, { data: JSON.stringify({ ...app.data, scriptName: legacyScript }) });
+  const { Assets, AssetApps } = await import("../server/db/entities.ts");
+  const row = await repo(Assets).findOneBy({ id: app.id });
+  await repo(AssetApps).update({ id: row!.locatorId! }, { scriptName: legacyScript });
   const again = await publishTestApp(a, "legacy-named", undefined, "<h1>v2</h1>");
   assert.equal(again.id, app.id);
   assert.equal(again.data.scriptName, legacyScript);

@@ -7,7 +7,8 @@ import type {
 } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { LessThanOrEqual } from "typeorm";
 import { repo, tx, getDataSource } from "./db/data-source.ts";
-import { OAuthStates, Resources } from "./db/entities.ts";
+import { Assets, OAuthStates } from "./db/entities.ts";
+import { mcpDetailRepo, mcpLocator } from "./assets/secrets.ts";
 import { invalidateWorkspaceSecrets } from "./redact.ts";
 import {
   now,
@@ -73,10 +74,8 @@ export async function pendingAuthCount() {
 }
 
 async function readAuth(rid: string): Promise<StoredAuth> {
-  const row = await repo(Resources).findOne({
-    where: { id: rid },
-    select: { id: true, secret: true },
-  });
+  const loc = await mcpLocator(rid);
+  const row = loc ? await mcpDetailRepo().findOne({ where: { id: loc }, select: { id: true, secret: true } }) : null;
   if (!row?.secret) return {};
   try {
     const raw = decrypt(row.secret);
@@ -103,7 +102,10 @@ async function readAuth(rid: string): Promise<StoredAuth> {
  * data 才更新 updatedAt，单独写 secret 时不碰它。这里与之对齐。
  */
 async function writeAuth(rid: string, value: StoredAuth) {
-  await repo(Resources).update({ id: rid }, { secret: encrypt(JSON.stringify(value)) });
+  const loc = await mcpLocator(rid);
+  if (!loc) return;
+  await mcpDetailRepo().update({ id: loc }, { secret: encrypt(JSON.stringify(value)) });
+  await repo(Assets).update({ id: rid }, { hasSecret: true });
 }
 /**
  * 读-改-写放进同一事务：原先同步执行天然原子，异步化后不能让两次写入交错丢字段。
@@ -118,12 +120,10 @@ async function writeAuth(rid: string, value: StoredAuth) {
  */
 async function patchAuth(rid: string, patch: Partial<StoredAuth>) {
   await tx(async () => {
-    if (getDataSource().options.type !== "better-sqlite3")
-      await repo(Resources)
-        .createQueryBuilder("r")
-        .setLock("pessimistic_write")
-        .where("r.id = :rid", { rid })
-        .getOne();
+    if (getDataSource().options.type !== "better-sqlite3") {
+      const loc = await mcpLocator(rid);
+      if (loc) await mcpDetailRepo().createQueryBuilder("m").setLock("pessimistic_write").where("m.id = :loc", { loc }).getOne();
+    }
     await writeAuth(rid, { ...(await readAuth(rid)), ...patch });
   });
   // 限制 F：token 刷新 / 授权完成后 access/refresh token 变了，展示层脱敏缓存重载。

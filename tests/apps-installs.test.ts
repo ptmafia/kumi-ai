@@ -139,11 +139,13 @@ test("removeAppEverywhere 清掉安装与数据", async () => {
   const app = await publishTestApp(a, "to-delete", { permissions: ["data.user"] });
   const ref = apps.refOf(app.id);
   await apps.autoInstallForCreator(a, ref, {});
-  const { insertRow } = await import("./helpers/db.ts");
-  await insertRow("app_data", { appRef: ref, workspaceId, userId: a.userId, key: "k", value: "1", size: 1, updatedAt: Date.now() });
+  const { dataSet } = await import("../server/studio/apps/app-data");
+  await dataSet({ appRef: ref, workspaceId, userId: a.userId, ctx: a, appName: "to-delete" }, "k", 1);
+  assert.equal(await countRows("asset_tables", { appRef: ref }), 1, "应用数据是一张数据表资产");
   await apps.removeAppEverywhere(workspaceId, ref);
   assert.equal(await countRows("app_installs", { appRef: ref }), 0);
-  assert.equal(await countRows("app_data", { appRef: ref }), 0);
+  assert.equal(await countRows("asset_tables", { appRef: ref }), 0);
+  assert.equal(await countRows("assets", { kind: "table", workspaceId }), 0, "数据表资产一并删除");
 });
 
 test("图标：发布时把 manifest.icon 内联成 data URL（主应用 CSP 只允许 data: 图片）；太大或格式不对就不带", async () => {

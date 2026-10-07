@@ -3,7 +3,8 @@
 // 直到用到某个已存的 API Key / 模型密钥时才报解密错误，而且新存的密钥用新密钥加密，库里两代密钥混在一起，谁也解不全。
 import { IsNull, Not } from "typeorm";
 import { repo } from "./db/data-source.ts";
-import { Resources, SystemMeta, Workspaces } from "./db/entities.ts";
+import { SystemMeta, Workspaces } from "./db/entities.ts";
+import { anyAssetSecret } from "./assets/secrets.ts";
 import { decrypt, encryptionKeyFingerprint, now } from "./store";
 export { parseKeyFromEnv } from "./store";
 
@@ -25,7 +26,7 @@ export async function verifyEncryptionKey(): Promise<void> {
   // 还没有指纹：拿一条已有的加密数据试解密（全新库没有就直接记下）
   const sample =
     (await repo(Workspaces).findOne({ where: { secret: Not(IsNull()) }, select: { id: true, secret: true } }))?.secret ??
-    (await repo(Resources).findOne({ where: { secret: Not(IsNull()) }, select: { id: true, secret: true } }))?.secret;
+    (await anyAssetSecret());
   if (sample) {
     try {
       decrypt(sample);

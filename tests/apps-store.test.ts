@@ -57,8 +57,8 @@ test("上架 = 快照：生成独立的 s- 脚本；源应用之后更新不影�
   assert.equal(platform.fake.fetchApp(listing.scriptName, "/")!.body, "<h1>snap v2</h1>");
 
   const { repo: r } = await import("../server/db/data-source.ts");
-  const { Resources } = await import("../server/db/entities.ts");
-  await r(Resources).delete({ id: app.id });
+  const { Assets } = await import("../server/db/entities.ts");
+  await r(Assets).delete({ id: app.id });
   assert.equal((await store.getListing(listing.id)).status, "listed");
   assert.equal(platform.fake.fetchApp(listing.scriptName, "/")!.status, 200);
   await assert.rejects(store.updateListing(admin, listing.id), (e: any) => e.status === 404 && /源应用/.test(e.message));

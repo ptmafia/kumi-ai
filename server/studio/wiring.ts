@@ -443,9 +443,12 @@ export async function runWithHarness(
   requireAgentScope(ctx, agentId);
   assertAcceptingRuns();
   const request = normalizeRunRequest(input);
-  const session = await ownSession(ctx, sessionId);
+  const session = await ownSession(ctx, sessionId, "edit");
   if (session.archived) fail(409, "请先取消归档再继续会话");
+  // 运行者要能看到这个 Agent（资产权限）；之后按 Agent 的配置加载它引用的技能、工具、模型连接、子 Agent、记忆，
+  // 不再逐个校验运行者的权限——分享出去的 Agent 才能正常运行（内容类资产照常检查，server/assets/repo.ts）
   const agent = (await resource(ctx, agentId, "agent")) as Resource<AgentConfig>;
+  ctx = { ...ctx, trusted: true };
   const cfg = agent.data;
   // skill / template 在建 run 行之前预检：harness 的 accept 也会以 UnknownSkill /
   // UnknownTemplate 拒绝，但那时运行行已经建好、会留下一次 failed 运行。

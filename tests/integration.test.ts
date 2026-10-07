@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { createServer, type Server } from "node:http";
 import { zipSync, strToU8 } from "fflate";
 
-import { setupTestDb, teardownTestDb, findRow, updateRows, countRows } from "./helpers/db.ts";
+import { setupTestDb, teardownTestDb, findRow, updateRows, countRows, assetSecretRow, setAssetSecret } from "./helpers/db.ts";
 
 await setupTestDb("test");
 process.env.ALLOW_SIGNUP = "true";
@@ -572,7 +572,7 @@ test("OpenAI-compatible adapter, tool approval, MCP discovery/call, skill refere
   assert.equal("secret" in p, false);
   assert.ok(
     !String(
-      ((await findRow("resources", { id: p.id })) as any).secret,
+      ((await assetSecretRow(p.id)) as any).secret,
     ).includes("fixture-only-key"),
   );
   assert.equal(
@@ -1546,7 +1546,7 @@ test("MCP OAuth：发起授权、回调换取 token，凭证加密落库", async
   );
   assert.equal(oauthTokenCalls, before + 1, "应调用一次 token 端点");
 
-  const row = (await findRow("resources", { id: mcp.id })) as any;
+  const row = (await assetSecretRow(mcp.id)) as any;
   assert.ok(row.secret, "凭证应落库");
   assert.ok(
     !String(row.secret).includes("fixture-access-token-abc"),
@@ -1742,11 +1742,7 @@ test("OAuth 凭证不会被资源更新覆盖，切换认证方式才清空", as
     auth: "oauth",
   });
   // 模拟授权完成：OAuth 信封写进 secret。
-  await updateRows(
-    "resources",
-    { id: mcp.id },
-    { secret: encrypt(JSON.stringify({ tokens: { access_token: "live-token-123" } })) },
-  );
+  await setAssetSecret(mcp.id, encrypt(JSON.stringify({ tokens: { access_token: "live-token-123" } })));
 
   const save = async (data: any, secret?: string) =>
     await request(
@@ -1762,7 +1758,7 @@ test("OAuth 凭证不会被资源更新覆盖，切换认证方式才清空", as
       workspaceA,
     );
   const envelope = async () => {
-    const row = (await findRow("resources", { id: mcp.id })) as any;
+    const row = (await assetSecretRow(mcp.id)) as any;
     return row.secret ? JSON.parse(decrypt(row.secret)) : null;
   };
 
@@ -1799,7 +1795,7 @@ test("OAuth 凭证不会被资源更新覆盖，切换认证方式才清空", as
     (await save({ ...oauthData, auth: "bearer" }, "new-bearer-token")).status,
     200,
   );
-  const row = (await findRow("resources", { id: mcp.id })) as any;
+  const row = (await assetSecretRow(mcp.id)) as any;
   assert.equal(decrypt(row.secret), "new-bearer-token");
 });
 
@@ -1837,7 +1833,7 @@ test("删除会话时 jsonl 正文一并删除", async () => {
   assert.equal(existsSync(file), true, "前置：正文文件应已被创建");
 
   assert.equal(
-    (await request("/sessions/" + s.id, "DELETE", undefined, accountA, workspaceA))
+    (await request("/sessions/" + s.id + "?purge=1", "DELETE", undefined, accountA, workspaceA))
       .status,
     200,
   );
@@ -1998,7 +1994,7 @@ test("附件 API：POST runs 带 files（任意类型）→ 201；GET /sessions/
   assert.equal(Buffer.from(await r.arrayBuffer()).toString(), "%PDF-1.4 hello");
   const bad = await request("/sessions/" + s.id + "/runs", "POST", { input: "x", files: [{ name: "x", mimeType: "text/plain", data: "" }] }, accountA, workspaceA);
   assert.equal(bad.status, 400);
-  const del = await request("/sessions/" + s.id, "DELETE", undefined, accountA, workspaceA);
+  const del = await request("/sessions/" + s.id + "?purge=1", "DELETE", undefined, accountA, workspaceA);
   assert.equal(del.status, 200);
   assert.deepEqual(await listUploads({ workspaceId: workspaceA, userId: accountA.id, role: "owner" }, s.id), []);
 });
@@ -2174,7 +2170,7 @@ test("应用 API（spec 2026-10-06 §6/§4）：安装、分享、目录、调�
     assert.equal((await request(`/resources/${app.id}`, "DELETE", undefined, mate, workspaceA)).status, 403);
     assert.equal((await request(`/resources/${app.id}`, "DELETE", undefined, accountA, workspaceA)).status, 200);
     assert.equal(await countRows("app_installs", { appRef: ref }), 0);
-    assert.equal(await countRows("app_data", { appRef: ref }), 0);
+    assert.equal(await countRows("asset_tables", { appRef: ref }), 0);
   } finally {
     await platform.close();
   }

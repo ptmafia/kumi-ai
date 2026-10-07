@@ -49,7 +49,7 @@ test("应用发起的会话只能由发起人续聊：同应用的其他安装�
   const other = await addMember(workspaceId, "u_chat_other", "editor");
   await apps.install(other, ref, { agentBindings: { writer } });
   const mine: any = await invokeCapability(a, ref, "agents.chat", { slot: "writer", input: "我的会话" }, () => {});
-  await assert.rejects(invokeCapability(other, ref, "agents.chat", { slot: "writer", input: "偷看", sessionId: mine.sessionId }, () => {}), (e: any) => e.status === 403);
+  await assert.rejects(invokeCapability(other, ref, "agents.chat", { slot: "writer", input: "偷看", sessionId: mine.sessionId }, () => {}), (e: any) => e.status === 403 || e.status === 404, "别人的应用会话：看不到（会话资产私有）或被拒");
 });
 
 test("插槽没绑定 409；查看者 403", async () => {

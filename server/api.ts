@@ -21,7 +21,6 @@ import {
   Idempotency,
   Memberships,
   Messages,
-  Resources,
   Runs,
   Sessions,
   Users,
@@ -96,6 +95,8 @@ import { openSessionStore, deleteSessionStorage } from "./studio/sessions";
 import { readSessionDetail, readEntryImage, RUN_SUMMARY_COLUMNS } from "./studio/session-read";
 import { builtinSkillCommands } from "./studio/builtin-skills";
 import { log } from "./log";
+import { getAsset, listAssets, patchAsset, purgeAsset, trashAsset } from "./assets/repo";
+import "./assets/hooks";
 import { registerGauge } from "./metrics";
 import { acceptInvite, createInvite, inviteInfo, listInvites, revokeInvite } from "./invites";
 import { sessionTree, navigateSession, resendFrom, labelEntry } from "./studio/branches";
@@ -380,15 +381,16 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       const list = await workspaces(user.id);
       // 限定了 Agent 的 API Key 只看得到这些 Agent 的会话与运行
       const scope = ctx.agentScope?.length ? ctx.agentScope : null;
+      // 只列当前用户看得到的会话（conversation 资产权限），按最近活动排序
+      const visible = new Set((await listAssets(ctx, { kinds: ["conversation"] })).map((a) => a.id));
       const sessionRows = (
         await repo(Sessions).find({
           where: { workspaceId: ctx.workspaceId, ...(scope ? { agentId: In(scope) } : {}) },
           select: { id: true, agentId: true, name: true, archived: true,
             activeRun: true, createdAt: true, updatedAt: true, appRef: true },
           order: { updatedAt: "DESC" },
-          take: 300,
         })
-      );
+      ).filter((x) => visible.has(x.id)).slice(0, 300);
       const sessions = sessionRows.map(wireSession);
       return send(res, {
         user,
@@ -397,7 +399,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         resources: (await resources(ctx)),
         sessions,
         runs: await repo(Runs).find({
-          where: { workspaceId: ctx.workspaceId, ...(scope ? { sessionId: In(sessionRows.map((x) => x.id)) } : {}) },
+          where: { workspaceId: ctx.workspaceId, sessionId: In(sessionRows.length ? sessionRows.map((x) => x.id) : ["-"]) },
           select: RUN_SUMMARY_COLUMNS,
           order: { createdAt: "DESC" },
           take: 100,
@@ -634,62 +636,19 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         return send(res, saved, method === "POST" ? 201 : 200);
       }
       if (method === "DELETE") {
+        // 删除需要 manage（所有者、管理者或工作空间所有者）；被 Agent 引用的不能删（含子 Agent）
         const r = await resource(ctx, parts[1]);
-        if (["mcp", "tool", "provider"].includes(r.kind)) requireOwner(ctx);
-        requireAppAuthor(ctx, r);
-        const refs = (await resources(ctx, "agent")).filter(
+        await getAsset(ctx, r.id, { need: "manage", withData: false });
+        const refs = (await resources({ ...ctx, trusted: true }, "agent")).filter(
           (a) =>
-            a.data.providerId === r.id ||
-            [...a.data.skillIds, ...a.data.toolIds, ...a.data.mcpIds].includes(
-              r.id,
-            ),
+            a.id !== r.id &&
+            (a.data.providerId === r.id ||
+              [...(a.data.skillIds ?? []), ...(a.data.toolIds ?? []), ...(a.data.mcpIds ?? []), ...(a.data.subAgentIds ?? [])].includes(r.id)),
         );
         if (refs.length)
           fail(409, `请先在 ${refs.map((a) => a.name).join("、")} 中解除绑定`);
-        if (r.kind === "agent") {
-          // "有活跃会话"检查与删除必须是同一个原子操作（Ruling AA / Minor 5）：原先先
-          // existsBy 再开事务删除，中间插进一次起跑（wiring.ts 的 `UPDATE sessions SET
-          // activeRun … WHERE activeRun IS NULL`），就会把正在运行的会话连同 Agent 一起删掉。
-          // 改为事务里先只删空闲会话（DELETE 带 activeRun IS NULL 条件），再查还剩没剩
-          // 活跃会话，剩了就 409 回滚。pg/mysql 下 DELETE 按最新提交版本判定条件、并对
-          // 删掉的行加锁：起跑先提交的，它的会话不满足 IS NULL、不会被删，随后的查询
-          // 看得见它；起跑后到的，UPDATE 等本事务提交后发现行已删除，affected=0 → 409。
-          // sqlite 下整个事务持锁串行，两种顺序都成立。
-          // 会话走与「删除会话」同一条清理路径（审查 D4）：正文、附件、沙箱先清，再删行。
-          // 先看有没有在跑的会话——有就 409，不动任何东西；删正文要从会话行读 storagePath，所以必须在删行之前。
-          if (await repo(Sessions).existsBy({ workspaceId: ctx.workspaceId, agentId: r.id, activeRun: Not(IsNull()) }))
-            fail(409, "请先停止这个 Agent 的运行");
-          const idle = await repo(Sessions).find({ where: { workspaceId: ctx.workspaceId, agentId: r.id, activeRun: IsNull() }, select: { id: true } });
-          for (const x of idle) {
-            await closeSessionHarness(ctx.workspaceId, x.id);
-            await deleteSessionStorage(ctx, x.id);
-            await deleteSessionUploads(ctx, x.id);
-            await destroySessionSandbox(ctx, x.id);
-          }
-          await transaction(async () => {
-            await repo(Sessions).delete({ workspaceId: ctx.workspaceId, agentId: r.id, activeRun: IsNull() });
-            if (await repo(Sessions).existsBy({ workspaceId: ctx.workspaceId, agentId: r.id }))
-              fail(409, "请先停止这个 Agent 的运行");
-            // json_extract 是 sqlite 专有，三方言语法完全不同。memory 资源在单个工作空间内
-            // 数量级很小，改为查出后在 JS 里过滤，零方言依赖。
-            const memories = await repo(Resources).find({
-              where: { workspaceId: ctx.workspaceId, kind: "memory" },
-              select: { id: true, data: true },
-            });
-            const doomed = memories
-              .filter((m) => { try { return JSON.parse(m.data).agentId === r.id; } catch { return false; } })
-              .map((m) => m.id);
-            if (doomed.length) await repo(Resources).delete({ id: In(doomed) });
-            await repo(Resources).delete({ id: r.id, workspaceId: ctx.workspaceId });
-          });
-        } else {
-          // 已发布的应用：先在 Cloudflare 上下线（墓碑），再删资产记录；下线失败就不删，免得留下没人管的线上应用
-          const isApp = r.kind === "artifact" && (r.data as { format?: string })?.format === "app";
-          if (isApp && !(r.data as { unpublishedAt?: number }).unpublishedAt) await unpublishApp(ctx, r.id);
-          await repo(Resources).delete({ id: r.id, workspaceId: ctx.workspaceId });
-          if (isApp) await removeAppEverywhere(ctx.workspaceId, refOf(r.id));
-        }
-        if (r.kind === "skill") removeSkillFiles(ctx, r.id);
+        // 彻底删除：各类型的清理（会话、记忆、技能文件、应用下线……）在 server/assets/hooks.ts
+        await purgeAsset(ctx, r.id);
         await audit(ctx, "resource.delete", r.id, { kind: r.kind, name: r.name });
         return send(res, { ok: true });
       }
@@ -817,7 +776,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           201,
         );
       }
-      const s = await ownSession(ctx, parts[1]);
+      // 会话权限（conversation 资产）：读 view、删除 manage、其余操作 edit
+      const s = await ownSession(ctx, parts[1], method === "GET" ? "view" : method === "DELETE" ? "manage" : "edit");
       if (method === "GET" && parts[2] === "tree") return send(res, await sessionTree(ctx, s.id));
       if (method === "GET" && parts[2] === "uploads" && parts[3]) {
         // 附件下载：一律 attachment（不在站内内联渲染用户上传的任意内容），nosniff 由全局头保证
@@ -917,26 +877,19 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             updatedAt: now(),
           },
         );
+        // 资产名跟着会话名走（资产库、搜索用）
+        if (b.name) await patchAsset(ctx, s.id, { name: b.name });
         // 归档的会话不会再运行，立刻释放它的 harness（空闲淘汰要等 10 分钟）。
         if (b.archived === true) await closeSessionHarness(ctx.workspaceId, s.id);
         return send(res, wireSession(await ownSession(ctx, s.id)));
       }
       if (method === "DELETE") {
         if (s.activeRun) fail(409, "请先停止当前运行");
-        // 正文先删、会话行后删，顺序不能反：deleteSessionStorage 要从 sessions 行
-        // 读 storagePath 拿权威路径。万一删文件失败就在这里抛出、行保留不动——
-        // 宁可两样都留着让用户重试，也不要删了行、把正文变成谁也管不到的孤儿文件。
-        //
-        // 迁移前这里不需要任何代码：正文在 messages 表，靠
-        // `sessionId REFERENCES sessions(id) ON DELETE CASCADE` 由 SQLite 连带删掉。
-        // 改存 jsonl 之后级联失效，必须显式删。
-        // 会话级 harness 先关（它持有这个会话的 JSONL 文件句柄与 MCP 连接），再删正文。
+        // 删除会话 = 移到回收站（资产库里可以恢复）；30 天后由保留期清理彻底删除——正文、附件、沙箱的清理在
+        // server/assets/hooks.ts 的 conversation 钩子里。?purge=1 直接彻底删除。
         await closeSessionHarness(ctx.workspaceId, s.id);
-        await deleteSessionStorage(ctx, s.id);
-        await deleteSessionUploads(ctx, s.id);
-        // 内置 E2B 的会话沙箱（可能在别的实例开着）：kill 并删掉 session_sandboxes 记录；失败只记日志
-        await destroySessionSandbox(ctx, s.id);
-        await repo(Sessions).delete({ id: s.id, workspaceId: ctx.workspaceId });
+        if (url.searchParams.get("purge") === "1") await purgeAsset(ctx, s.id);
+        else await trashAsset(ctx, s.id);
         return send(res, { ok: true });
       }
       if (method === "POST" && parts[2] === "runs") {
@@ -1151,7 +1104,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       let startedRunId: string;
       try {
         session = b.sessionId
-          ? (await ownSession(ctx, b.sessionId))
+          ? (await ownSession(ctx, b.sessionId, "edit"))
           : (await createSession(ctx, agent.id, b.sessionName || "外部调用"));
         // 会话必须属于这个 Agent：不能拿别的 Agent 的对话历史来跑（安全审查 C2）
         if (session.agentId !== agent.id) fail(400, "这个会话不属于该 Agent");

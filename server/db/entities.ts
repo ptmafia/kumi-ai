@@ -9,10 +9,20 @@ export const BIG_TEXT_COLUMNS: ReadonlyArray<readonly [string, string]> = [
   ["events", "data"],
   ["actions", "args"],
   ["actions", "result"],
-  ["resource_versions", "data"],
-  ["resources", "data"],
+  ["asset_versions", "snapshot"],
+  ["assets", "summary"],
+  ["asset_agents", "config"],
+  ["asset_skills", "config"],
+  ["asset_tools", "config"],
+  ["asset_mcps", "config"],
+  ["asset_providers", "config"],
+  ["asset_memories", "config"],
+  ["asset_pages", "content"],
+  ["asset_files", "entries"],
+  ["asset_apps", "data"],
+  ["asset_messages", "content"],
+  ["table_rows", "value"],
   ["interrupted_effects", "args"],
-  ["app_data", "value"],
   ["store_listings", "iconData"],
   ["store_listings", "manifest"],
 ];
@@ -31,7 +41,36 @@ export type UserRow = { id: string; email: string; name: string; password: strin
 export type AuthSessionRow = { token: string; userId: string; expiresAt: number };
 export type WorkspaceRow = { id: string; name: string; createdAt: number; settings: string; secret: string | null };
 export type MembershipRow = { workspaceId: string; userId: string; role: string };
-export type ResourceRow = { id: string; workspaceId: string; kind: string; name: string; data: string; secret: string | null; createdAt: number; updatedAt: number };
+/** 资产主表（docs/superpowers/specs/2026-10-07-asset-model-design.md §2.1）：所有类型共用，权限只看这一张 */
+export type AssetRow = {
+  id: string;
+  workspaceId: string;
+  kind: string;
+  locatorId: string | null;
+  parentId: string | null;
+  name: string;
+  description: string;
+  ownerId: string;
+  visibility: string;
+  summary: string;
+  size: number;
+  hasSecret: boolean;
+  version: number;
+  createdBy: string;
+  updatedBy: string;
+  createdAt: number;
+  updatedAt: number;
+  deletedAt: number | null;
+};
+export type AssetGrantRow = { assetId: string; userId: string; permission: string; grantedBy: string; createdAt: number };
+/** 配置类明细（agent / skill / tool / mcp / provider / memory）：config JSON + 加密密钥 */
+export type ConfigDetailRow = { id: string; config: string; secret: string | null };
+export type PageDetailRow = { id: string; content: string; agentId: string; sessionId: string };
+export type FileDetailRow = { id: string; fileName: string; mimeType: string; size: number; sha: string; entries: string | null; agentId: string; sessionId: string };
+export type AppDetailRow = { id: string; nameKey: string; scriptName: string; data: string };
+export type MessageDetailRow = { id: string; content: string; sessionId: string; entryId: string; agentId: string };
+export type TableDetailRow = { id: string; workspaceId: string; appRef: string; scope: string; userId: string };
+export type TableRowRow = { tableId: string; key: string; value: string; size: number; updatedAt: number };
 export type SessionRow = { id: string; workspaceId: string; agentId: string; name: string; archived: boolean; activeRun: string | null; createdAt: number; updatedAt: number; storagePath: string | null; activeBranch: string | null; lastPreview: string | null; needsResume: boolean; migratedAt: number | null; appRef: string | null; appUserId: string | null };
 /** lane / parentRunId / parentToolCallId：子 Agent 运行（跑在父会话 harness 的 `sub:<runId>` lane 上）才有值，顶层运行为 null。 */
 export type RunRow = { id: string; workspaceId: string; sessionId: string; status: string; mode: string; snapshot: string; inputTokens: number; outputTokens: number; turns: number; toolCalls: number; error: string | null; createdAt: number; finishedAt: number | null; lane: string | null; parentRunId: string | null; parentToolCallId: string | null; cost: number; instanceId: string | null; heartbeatAt: number | null };
@@ -41,7 +80,7 @@ export type ActionRow = { id: string; workspaceId: string; runId: string; toolCa
 export type ApiKeyRow = { id: string; workspaceId: string; userId: string; name: string; hash: string; role: string; agentIds: string; createdAt: number; lastUsedAt: number | null; expiresAt: number | null; revokedAt: number | null };
 export type OAuthStateRow = { state: string; workspaceId: string; resourceId: string; userId: string; expiresAt: number };
 export type AuditRow = { seq: number; id: string; workspaceId: string; userId: string; action: string; target: string; detail: string; createdAt: number };
-export type ResourceVersionRow = { id: string; resourceId: string; workspaceId: string; version: number; name: string; data: string; createdAt: number; createdBy: string };
+export type AssetVersionRow = { id: string; assetId: string; workspaceId: string; version: number; name: string; snapshot: string; createdAt: number; createdBy: string };
 export type InviteRow = { id: string; workspaceId: string; email: string; role: string; tokenHash: string; invitedBy: string; createdAt: number; expiresAt: number; acceptedAt: number | null; acceptedBy: string | null; revokedAt: number | null };
 export type SystemMetaRow = { key: string; value: string; updatedAt: number };
 export type IdempotencyRow = { key: string; workspaceId: string; runId: string | null; sessionId: string | null; createdAt: number };
@@ -96,7 +135,6 @@ export type StoreListingRow = {
 export type AppTokenRow = { tokenHash: string; workspaceId: string; userId: string; appRef: string; scopes: string; readOnly: boolean; expiresAt: number; createdAt: number };
 export type SessionSandboxRow = { sessionId: string; workspaceId: string; provider: string; sandboxId: string; template: string; updatedAt: number };
 export type PublishLockRow = { lockKey: string; holder: string; expiresAt: number };
-export type AppDataRow = { appRef: string; workspaceId: string; userId: string; key: string; value: string; size: number; updatedAt: number };
 export type InterruptedEffectRow = { id: string; workspaceId: string; sessionId: string; staleRunId: string; toolCallId: string; tool: string; label: string | null; argsHash: string; args: string; createdAt: number; announcedRunId: string | null; acknowledgedAt: number | null };
 
 // 各 EntitySchema 由 buildEntities 内部构造后赋给这些导出，供 store.ts 取 Repository。
@@ -104,7 +142,20 @@ export let Users: EntitySchema<UserRow>;
 export let AuthSessions: EntitySchema<AuthSessionRow>;
 export let Workspaces: EntitySchema<WorkspaceRow>;
 export let Memberships: EntitySchema<MembershipRow>;
-export let Resources: EntitySchema<ResourceRow>;
+export let Assets: EntitySchema<AssetRow>;
+export let AssetGrants: EntitySchema<AssetGrantRow>;
+export let AssetAgents: EntitySchema<ConfigDetailRow>;
+export let AssetSkills: EntitySchema<ConfigDetailRow>;
+export let AssetTools: EntitySchema<ConfigDetailRow>;
+export let AssetMcps: EntitySchema<ConfigDetailRow>;
+export let AssetProviders: EntitySchema<ConfigDetailRow>;
+export let AssetMemories: EntitySchema<ConfigDetailRow>;
+export let AssetPages: EntitySchema<PageDetailRow>;
+export let AssetFiles: EntitySchema<FileDetailRow>;
+export let AssetApps: EntitySchema<AppDetailRow>;
+export let AssetMessages: EntitySchema<MessageDetailRow>;
+export let AssetTables: EntitySchema<TableDetailRow>;
+export let TableRows: EntitySchema<TableRowRow>;
 export let Sessions: EntitySchema<SessionRow>;
 export let Runs: EntitySchema<RunRow>;
 export let Messages: EntitySchema<MessageRow>;
@@ -113,7 +164,7 @@ export let Actions: EntitySchema<ActionRow>;
 export let ApiKeys: EntitySchema<ApiKeyRow>;
 export let OAuthStates: EntitySchema<OAuthStateRow>;
 export let Audit: EntitySchema<AuditRow>;
-export let ResourceVersions: EntitySchema<ResourceVersionRow>;
+export let AssetVersions: EntitySchema<AssetVersionRow>;
 export let Idempotency: EntitySchema<IdempotencyRow>;
 export let InterruptedEffects: EntitySchema<InterruptedEffectRow>;
 export let Spans: EntitySchema<SpanRow>;
@@ -121,7 +172,6 @@ export let RunCommands: EntitySchema<RunCommandRow>;
 export let SessionMeta: EntitySchema<SessionMetaRow>;
 export let SessionCommits: EntitySchema<SessionCommitRow>;
 export let AppInstalls: EntitySchema<AppInstallRow>;
-export let AppData: EntitySchema<AppDataRow>;
 export let StoreListings: EntitySchema<StoreListingRow>;
 export let AppTokens: EntitySchema<AppTokenRow>;
 export let SessionSandboxes: EntitySchema<SessionSandboxRow>;
@@ -208,19 +258,104 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     },
   });
 
-  Resources = new EntitySchema<ResourceRow>({
-    name: "resources",
+  Assets = new EntitySchema<AssetRow>({
+    name: "assets",
     columns: {
-      id: key({ primary: true }),
-      workspaceId: key({ nullable: false }),
-      kind: key({ nullable: false }),
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      kind: key({ nullable: false, length: 32 }),
+      locatorId: key({ nullable: true, length: 64 }),
+      parentId: key({ nullable: true, length: 64 }),
       name: text({ nullable: false }),
-      data: big({ nullable: false }),
-      secret: text({ nullable: true }),
+      description: text({ nullable: false }),
+      ownerId: key({ nullable: false, length: 64 }),
+      visibility: key({ nullable: false, length: 16 }),
+      summary: big({ nullable: false }),
+      size: ms({ nullable: false, default: 0 }),
+      hasSecret: bool({ nullable: false, default: false }),
+      version: int({ nullable: false, default: 0 }),
+      createdBy: key({ nullable: false, length: 64 }),
+      updatedBy: key({ nullable: false, length: 64 }),
       createdAt: ms({ nullable: false }),
       updatedAt: ms({ nullable: false }),
+      deletedAt: ms({ nullable: true }),
     },
-    indices: [{ name: "idx_resources_workspace_kind", columns: ["workspaceId", "kind"] }],
+    indices: [
+      { name: "idx_assets_workspace_kind", columns: ["workspaceId", "kind", "deletedAt"] },
+      { name: "idx_assets_parent", columns: ["workspaceId", "parentId"] },
+      { name: "idx_assets_locator", columns: ["locatorId"] },
+      { name: "idx_assets_owner", columns: ["workspaceId", "ownerId"] },
+    ],
+  });
+  AssetGrants = new EntitySchema<AssetGrantRow>({
+    name: "asset_grants",
+    columns: {
+      assetId: key({ primary: true, length: 64 }),
+      userId: key({ primary: true, length: 64 }),
+      permission: key({ nullable: false, length: 16 }),
+      grantedBy: key({ nullable: false, length: 64 }),
+      createdAt: ms({ nullable: false }),
+    },
+    indices: [{ name: "idx_asset_grants_user", columns: ["userId"] }],
+  });
+  const configDetail = (name: string) =>
+    new EntitySchema<ConfigDetailRow>({
+      name,
+      columns: { id: key({ primary: true, length: 64 }), config: big({ nullable: false }), secret: text({ nullable: true }) },
+    });
+  AssetAgents = configDetail("asset_agents");
+  AssetSkills = configDetail("asset_skills");
+  AssetTools = configDetail("asset_tools");
+  AssetMcps = configDetail("asset_mcps");
+  AssetProviders = configDetail("asset_providers");
+  AssetMemories = configDetail("asset_memories");
+  AssetPages = new EntitySchema<PageDetailRow>({
+    name: "asset_pages",
+    columns: { id: key({ primary: true, length: 64 }), content: big({ nullable: false }), agentId: key({ nullable: false, length: 64 }), sessionId: key({ nullable: false, length: 64 }) },
+  });
+  AssetFiles = new EntitySchema<FileDetailRow>({
+    name: "asset_files",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      fileName: text({ nullable: false }),
+      mimeType: key({ nullable: false, length: 200 }),
+      size: ms({ nullable: false }),
+      sha: key({ nullable: false, length: 64 }),
+      entries: big({ nullable: true }),
+      agentId: key({ nullable: false, length: 64 }),
+      sessionId: key({ nullable: false, length: 64 }),
+    },
+    indices: [{ name: "idx_asset_files_sha", columns: ["sha"] }],
+  });
+  AssetApps = new EntitySchema<AppDetailRow>({
+    name: "asset_apps",
+    columns: { id: key({ primary: true, length: 64 }), nameKey: key({ nullable: false, length: 200 }), scriptName: key({ nullable: false, length: 128 }), data: big({ nullable: false }) },
+    indices: [{ name: "idx_asset_apps_name", columns: ["nameKey"] }, { name: "idx_asset_apps_script", columns: ["scriptName"] }],
+  });
+  AssetMessages = new EntitySchema<MessageDetailRow>({
+    name: "asset_messages",
+    columns: { id: key({ primary: true, length: 64 }), content: big({ nullable: false }), sessionId: key({ nullable: false, length: 64 }), entryId: key({ nullable: false, length: 64 }), agentId: key({ nullable: false, length: 64 }) },
+  });
+  AssetTables = new EntitySchema<TableDetailRow>({
+    name: "asset_tables",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      appRef: key({ nullable: false, length: 128 }),
+      scope: key({ nullable: false, length: 16 }),
+      userId: key({ nullable: false, length: 64 }),
+    },
+    indices: [{ name: "uq_asset_tables_app", columns: ["workspaceId", "appRef", "userId"], unique: true }],
+  });
+  TableRows = new EntitySchema<TableRowRow>({
+    name: "table_rows",
+    columns: {
+      tableId: key({ primary: true, length: 64 }),
+      key: key({ primary: true, length: 200 }),
+      value: big({ nullable: false }),
+      size: int({ nullable: false }),
+      updatedAt: ms({ nullable: false }),
+    },
   });
 
   Sessions = new EntitySchema<SessionRow>({
@@ -381,19 +516,19 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     indices: [{ name: "idx_audit_workspace", columns: ["workspaceId", "seq"] }],
   });
 
-  ResourceVersions = new EntitySchema<ResourceVersionRow>({
-    name: "resource_versions",
+  AssetVersions = new EntitySchema<AssetVersionRow>({
+    name: "asset_versions",
     columns: {
-      id: key({ primary: true }),
-      resourceId: key({ nullable: false }),
-      workspaceId: key({ nullable: false }),
+      id: key({ primary: true, length: 64 }),
+      assetId: key({ nullable: false, length: 64 }),
+      workspaceId: key({ nullable: false, length: 64 }),
       version: int({ nullable: false }),
       name: text({ nullable: false }),
-      data: big({ nullable: false }),
+      snapshot: big({ nullable: false }),
       createdAt: ms({ nullable: false }),
-      createdBy: key({ nullable: false }),
+      createdBy: key({ nullable: false, length: 64 }),
     },
-    indices: [{ name: "idx_resource_versions", columns: ["resourceId", "version"] }],
+    indices: [{ name: "uq_asset_versions", columns: ["assetId", "version"], unique: true }],
   });
 
   Idempotency = new EntitySchema<IdempotencyRow>({
@@ -504,18 +639,6 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       { name: "idx_app_installs_app", columns: ["appRef"] },
     ],
   });
-  AppData = new EntitySchema<AppDataRow>({
-    name: "app_data",
-    columns: {
-      appRef: key({ primary: true, length: 128 }),
-      workspaceId: key({ primary: true, length: 64 }),
-      userId: key({ primary: true, length: 64 }),
-      key: key({ primary: true, length: 200 }),
-      value: big({ nullable: false }),
-      size: int({ nullable: false }),
-      updatedAt: ms({ nullable: false }),
-    },
-  });
 
   StoreListings = new EntitySchema<StoreListingRow>({
     name: "store_listings",
@@ -610,7 +733,9 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     },
   });
 
-  return [Users, AuthSessions, Workspaces, Memberships, Resources, Sessions, Runs,
-    Messages, Events, Actions, ApiKeys, OAuthStates, Audit, ResourceVersions, Idempotency,
-    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, AppInstalls, AppData, StoreListings, AppTokens, SessionSandboxes, PublishLocks, Invites, SystemMeta];
+  return [Users, AuthSessions, Workspaces, Memberships, Sessions, Runs,
+    Messages, Events, Actions, ApiKeys, OAuthStates, Audit, Idempotency,
+    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, AppInstalls, StoreListings, AppTokens, SessionSandboxes, PublishLocks, Invites, SystemMeta,
+    Assets, AssetGrants, AssetVersions, AssetAgents, AssetSkills, AssetTools, AssetMcps, AssetProviders, AssetMemories,
+    AssetPages, AssetFiles, AssetApps, AssetMessages, AssetTables, TableRows];
 }

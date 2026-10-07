@@ -118,7 +118,7 @@ test("create_skill：同名已存在且没给 replace_existing 时报错并提�
   assert.ok(skill.data.files.some((f: any) => f.path === "references/a.md"));
   const ids = (await resource(ctx, agent.id, "agent")).data.skillIds.filter((x: string) => x === first.skillId);
   assert.equal(ids.length, 1);
-  const versions = await findRows("resource_versions", { resourceId: first.skillId });
+  const versions = await findRows("asset_versions", { assetId: first.skillId });
   assert.ok(versions.length >= 1, "更新要留版本");
 });
 

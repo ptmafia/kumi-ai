@@ -17,7 +17,7 @@
 // 字符；这里不截断、保持 JSON 形状、只替换字符串叶子、不原地修改输入（输入常常是
 // 模型那一侧正在用的内存消息对象）。
 import { repo, outsideTx } from "./db/data-source.ts";
-import { Resources, Workspaces } from "./db/entities.ts";
+import { Workspaces } from "./db/entities.ts";
 
 export const REDACTED = "[已隐藏]";
 /** 已知密钥参与精确替换的最短长度：更短的值（"json"、"true"）替换了只会误伤。 */
@@ -242,10 +242,9 @@ export async function collectWorkspaceSecrets(workspaceId: string): Promise<stri
   // 的失效函数；顶层导入会形成循环，也会让纯函数单元测试碰到数据目录。
   const { decrypt } = await import("./store.ts");
   const out: string[] = [];
-  const rows = await repo(Resources).find({
-    where: { workspaceId },
-    select: { id: true, kind: true, data: true, secret: true },
-  });
+  // 资产里的配置与密钥（server/assets/secrets.ts：模型连接、工具、MCP）
+  const { configRowsOf } = await import("./assets/secrets.ts");
+  const rows = await configRowsOf(workspaceId);
   const ws = await repo(Workspaces).findOne({
     where: { id: workspaceId },
     select: { id: true, secret: true },
@@ -266,14 +265,14 @@ export async function collectWorkspaceSecrets(workspaceId: string): Promise<stri
     }
     if (r.kind === "tool" || r.kind === "mcp") {
       try {
-        const headers = JSON.parse(r.data)?.headers;
+        const headers = r.config?.headers;
         // 只收名字像凭据的 header：Content-Type / Accept / 日期之类的值若也当密钥，
         // 会把正常输出里的 application/json 之类遮掉
         if (headers && typeof headers === "object")
           for (const [k, v] of Object.entries(headers))
             if (typeof v === "string" && SECRET_HEADER.test(k)) out.push(v);
       } catch {
-        // data 不是合法 JSON：没有可取的 header
+        // 没有可取的 header
       }
     }
   }

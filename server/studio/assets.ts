@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { zipSync } from "fflate";
 import type { Context as ChordContext } from "@earendil-works/pi-agent-core";
 import { repo } from "../db/data-source.ts";
-import { ResourceVersions } from "../db/entities.ts";
+import { assetVersions } from "../assets/repo";
 import { dataDir, fail, resource, type Context } from "../store";
 import type { ArtifactConfig, Resource } from "../../shared/types";
 import type { SandboxEnv } from "./sandbox";
@@ -99,8 +99,8 @@ export async function readAssetFile(ctx: Context, assetId: string, sha?: string)
   let meta: ArtifactConfig | undefined;
   if (!sha || a.data.sha === sha) meta = a.data;
   else {
-    const versions = await repo(ResourceVersions).find({ where: { resourceId: a.id, workspaceId: ctx.workspaceId }, select: { data: true } });
-    meta = versions.map((v) => JSON.parse(v.data) as ArtifactConfig).find((d) => d.format === "file" && d.sha === sha);
+    const versions = await assetVersions(ctx, a.id);
+    meta = versions.map((v) => v.data as ArtifactConfig).find((d) => d.format === "file" && d.sha === sha);
   }
   if (!meta || meta.format !== "file" || !meta.sha) fail(404, "资产文件不存在");
   return { bytes: await readStoredBytes(ctx, meta!.sha!), fileName: meta!.fileName || a.name, mimeType: meta!.mimeType || "application/octet-stream" };

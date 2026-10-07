@@ -202,7 +202,8 @@ test("审查 M9：工具名哈希 8 位，长应用名与长工具名截断时�
 });
 
 test("审查 M12：受 Agent 范围限制的 API Key 不能给范围外的 Agent 开应用工具", async () => {
-  await assert.rejects(apps.updateInstall({ ...ctx, apiKeyId: "k", agentScope: [otherAgent] }, ref, { toolAgents: [agentId] }), (e: any) => e.status === 403);
+  // 范围外的 Agent 对这把 Key 不可见（资产权限 404）或被拒（403）
+  await assert.rejects(apps.updateInstall({ ...ctx, apiKeyId: "k", agentScope: [otherAgent] }, ref, { toolAgents: [agentId] }), (e: any) => e.status === 403 || e.status === 404);
 });
 
 test("审查 M14：发布地址模板必须以 / 结尾（否则工具调用会丢掉脚本名那一段）", async () => {

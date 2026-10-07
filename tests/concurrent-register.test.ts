@@ -11,7 +11,7 @@ const auth = await import("../server/auth.ts");
 const { repo, tx, getDataSource } = await import("../server/db/data-source.ts");
 // initDb() 之后才取实体（Global Constraints：模块级 let 导出在 initDb 里才赋值）
 const entities = await import("../server/db/entities.ts");
-const { Users, Memberships, OAuthStates, Sessions, Resources } = entities;
+const { Users, Memberships, OAuthStates, Sessions, Assets } = entities;
 const { IsNull } = await import("typeorm");
 after(async () => { await teardownTestDb(); });
 
@@ -136,7 +136,8 @@ test("删除 Agent 与会话起跑并发：不会留下 Agent 已删、会话却
     const ctx = { workspaceId: ws, userId: me.id, role: "owner" as const };
     const agent = await addResource(ctx, "agent", "待删 Agent", { providerId: "demo", prompt: "x", skillIds: [], toolIds: [], mcpIds: [], subAgentIds: [] } as any);
     const sid = "ses_del_race";
-    await repo(Sessions).insert({ id: sid, workspaceId: ws, agentId: agent.id, name: "s",
+    const { insertRow } = await import("./helpers/db.ts");
+    await insertRow("sessions", { id: sid, workspaceId: ws, agentId: agent.id, name: "s",
       archived: false, activeRun: null, createdAt: Date.now(), updatedAt: Date.now(), needsResume: false });
 
     // 与 wiring.ts runWithHarness 的会话互斥语句逐字一致（含所在事务）
@@ -165,7 +166,7 @@ test("删除 Agent 与会话起跑并发：不会留下 Agent 已删、会话却
     }
     assert.ok(claimed, "前提：删除路径应当碰过 sessions 表：" + JSON.stringify(del));
     const won = await claimed;
-    const agentLeft = await repo(Resources).countBy({ id: agent.id });
+    const agentLeft = await repo(Assets).countBy({ id: agent.id });
     const session = await repo(Sessions).findOneBy({ id: sid });
     assert.ok(!(won && del.status === 200),
       `起跑占住了会话，删除却也成功了（del=${del.status} ${JSON.stringify(del.body)}，session=${JSON.stringify(session)}）`);

@@ -17,19 +17,18 @@ import {
 } from "node:crypto";
 import { z } from "zod";
 import { isBuiltinProvider } from "./studio/catalog";
-import { LessThanOrEqual } from "typeorm";
 import type { Resource, Kind, Workspace } from "../shared/types";
 import { repo, tx, initDb, getDataSource } from "./db/data-source.ts";
 import { invalidateWorkspaceSecrets } from "./redact.ts";
 import {
-  Resources,
   Memberships,
   Sessions,
   Runs,
-  ResourceVersions,
   ApiKeys,
   Audit,
 } from "./db/entities.ts";
+import { assetSecret, assetVersion, assetVersions, createAsset, getAsset, listAssets, updateAsset, type AssetMeta, type LoadedAsset } from "./assets/repo";
+import { assetKindFor, type AssetKind, type WireKind } from "./assets/codecs";
 
 export { initDb };
 
@@ -132,6 +131,11 @@ export type Context = {
   /** Present only for API-key contexts: an empty array means every agent. */
   agentScope?: string[];
   apiKeyId?: string;
+  /** 运行内部按 Agent 配置加载被引用的资产（技能、工具、模型连接、子 Agent、记忆）：这些配置类资产的读取不检查权限；
+   * 内容类（会话、文件、页面、应用、消息、数据表、目录）照常检查——Agent 不能借别人的运行读到私有内容（server/assets/repo.ts） */
+  trusted?: boolean;
+  /** 系统内部维护（清理钩子、应用模块判断可用性等）：读取完全不检查权限 */
+  system?: boolean;
 };
 export async function authorize(userId: string, workspaceId: string): Promise<Context> {
   const row = await repo(Memberships).findOneBy({ workspaceId, userId });
@@ -152,46 +156,47 @@ export function requireAgentScope(ctx: Context, agentId: string) {
   )
     fail(403, "此 API Key 无权访问该 Agent");
 }
-/**
- * 应用（artifact / format:"app"）有所有者：只对作者与已分享到空间时可见（spec 2026-10-06 §2.1）。
- * 其他资源在空间内都可见。
- */
-export function isAppVisible(ctx: Pick<Context, "userId">, r: Pick<Resource, "kind" | "data">): boolean {
-  const d = r.data as { format?: string; ownerId?: string; visibility?: string } | undefined;
-  if (r.kind !== "artifact" || d?.format !== "app") return true;
-  return d.ownerId === ctx.userId || d.visibility === "workspace";
+// ---------- 资源（兼容外观）：底层是资产模型（server/assets，docs/superpowers/specs/2026-10-07-asset-model-design.md） ----------
+// resource() / resources() / addResource() / updateResource() 的形状不变，读写都经资产权限：
+//   读需要 view、改需要 edit；没有权限当作不存在（404）。运行内部加载被引用的资产用 ctx.trusted（只限读）。
+
+/** 对外类型 → 资产类型（artifact 类型族对应 page / file / app） */
+function assetKindsOf(kind: Kind): AssetKind[] {
+  return kind === "artifact" ? ["page", "file", "app"] : [kind as AssetKind];
 }
-/** includeHidden：应用模块自己判断可用性时用（例如告诉安装者「已不再分享」而不是 404）。 */
-export async function resource(ctx: Context, rid: string, kind?: Kind, o: { includeHidden?: boolean } = {}): Promise<Resource> {
-  const row = await repo(Resources).findOneBy({ id: rid, workspaceId: ctx.workspaceId });
-  if (!row || (kind && row.kind !== kind))
-    fail(404, "找不到资源或资源不属于当前工作空间");
-  const r = unpack(row);
-  if (!o.includeHidden && !isAppVisible(ctx, r)) fail(404, "找不到资源或资源不属于当前工作空间");
-  return r;
-}
-export function unpack(row: any): Resource {
-  // bigint 列（createdAt/updatedAt 等）已经在 entities.ts 的 bigintToNumber
-  // transformer 里转回 number，repo() 读回的行不需要再转一次（Task 3）。
+/** 不传类型时 resources() 列出的类型（bootstrap 用）：配置类 + 产物；目录、会话、消息、数据表走资产接口 */
+const DEFAULT_LIST_KINDS: AssetKind[] = ["agent", "skill", "tool", "mcp", "provider", "memory", "page", "file", "app"];
+
+export function toResource(a: LoadedAsset | (AssetMeta & { permission: string; data?: any })): Resource {
   return {
-    ...row,
-    data: JSON.parse(row.data),
-    hasSecret: !!row.secret,
-    secret: undefined,
+    id: a.id,
+    workspaceId: a.workspaceId,
+    kind: a.wireKind as Kind,
+    name: a.name,
+    data: a.data,
+    hasSecret: !!a.hasSecret,
+    createdAt: a.createdAt,
+    updatedAt: a.updatedAt,
+    assetKind: a.kind,
+    ownerId: a.ownerId,
+    visibility: a.visibility as Resource["visibility"],
+    parentId: a.parentId,
+    permission: a.permission as Resource["permission"],
   };
 }
+
+/** includeHidden：应用模块自己判断可用性时用（例如告诉安装者「已不再分享」而不是 404）——不检查权限的读取 */
+export async function resource(ctx: Context, rid: string, kind?: Kind, o: { includeHidden?: boolean } = {}): Promise<Resource> {
+  const a = await getAsset(o.includeHidden ? { ...ctx, system: true } : ctx, rid, kind ? { kinds: assetKindsOf(kind) } : {});
+  if (!kind && !DEFAULT_LIST_KINDS.includes(a.kind) && a.kind !== "folder") return toResource(a);
+  return toResource(a);
+}
 export async function resources(ctx: Context, kind?: Kind, o: { includeHidden?: boolean } = {}): Promise<Resource[]> {
-  const rows = await repo(Resources).find({
-    where: kind ? { workspaceId: ctx.workspaceId, kind } : { workspaceId: ctx.workspaceId },
-    order: { updatedAt: "DESC" },
-  });
-  const all = rows.map(unpack);
-  return o.includeHidden ? all : all.filter((r) => isAppVisible(ctx, r));
+  const list = await listAssets(o.includeHidden ? { ...ctx, system: true } : ctx, { kinds: kind ? assetKindsOf(kind) : DEFAULT_LIST_KINDS, withData: true });
+  return list.map(toResource);
 }
 export async function resourceSecret(ctx: Context, rid: string): Promise<string> {
-  const row = await repo(Resources).findOneBy({ id: rid, workspaceId: ctx.workspaceId });
-  if (!row) fail(404, "资源不存在");
-  return decrypt(row.secret);
+  return assetSecret(ctx, rid);
 }
 export async function addResource(
   ctx: Context,
@@ -199,65 +204,19 @@ export async function addResource(
   name: string,
   data: any,
   secret = "",
+  o: { parentId?: string | null; ownerId?: string } = {},
 ): Promise<Resource> {
-  const rid = id(kind),
-    t = now();
-  await repo(Resources).insert({
-    id: rid,
-    workspaceId: ctx.workspaceId,
-    kind,
-    name,
-    data: JSON.stringify(data),
-    secret: secret ? encrypt(secret) : null,
-    createdAt: t,
-    updatedAt: t,
-  });
-  // 限制 F：新资源可能带新密钥或 header 字面值，展示层脱敏缓存重载
-  invalidateWorkspaceSecrets(ctx.workspaceId);
-  return resource(ctx, rid);
-}
-const VERSION_HISTORY_LIMIT = 20;
-export async function archiveResource(ctx: Context, r: Resource): Promise<number> {
-  const maxRow = await repo(ResourceVersions)
-    .createQueryBuilder("rv")
-    .select("MAX(rv.version)", "v")
-    .where("rv.resourceId = :rid", { rid: r.id })
-    .getRawOne();
-  const next = Number(maxRow?.v) + 1 || 1;
-  await repo(ResourceVersions).insert({
-    id: id("ver"),
-    resourceId: r.id,
-    workspaceId: ctx.workspaceId,
-    version: next,
-    name: r.name,
-    data: JSON.stringify(r.data),
-    createdAt: now(),
-    createdBy: ctx.userId || "api-key",
-  });
-  await repo(ResourceVersions).delete({
-    resourceId: r.id,
-    version: LessThanOrEqual(next - VERSION_HISTORY_LIMIT),
-  });
-  return next;
+  const a = await createAsset(ctx, assetKindFor(kind as WireKind, data), name, data, { secret: secret || undefined, ...o });
+  return toResource(a);
 }
 export async function resourceVersions(ctx: Context, rid: string) {
-  await resource(ctx, rid);
-  const rows = await repo(ResourceVersions).find({
-    where: { resourceId: rid, workspaceId: ctx.workspaceId },
-    order: { version: "DESC" },
-  });
-  return rows.map((row) => ({ ...row, data: JSON.parse(row.data) }));
+  return assetVersions(ctx, rid);
 }
 export async function rollbackResource(ctx: Context, rid: string, version: number): Promise<Resource> {
   const current = await resource(ctx, rid);
   if (current.kind === "artifact" && current.data?.format === "app") fail(400, "应用的版本靠重新发布产生，不能回滚");
-  const target = await repo(ResourceVersions).findOneBy({
-    resourceId: rid,
-    workspaceId: ctx.workspaceId,
-    version,
-  });
-  if (!target) fail(404, "该版本不存在");
-  const data = await validateResource(ctx, current.kind, JSON.parse(target.data));
+  const target = await assetVersion(ctx, rid, version);
+  const data = await validateResource(ctx, current.kind, target.data);
   return updateResource(ctx, rid, target.name, data);
 }
 /**
@@ -269,9 +228,9 @@ function guardAppUpdate(ctx: Context, old: Resource, data: any) {
   const isApp = old.kind === "artifact" && data?.format === "app";
   if (!wasApp && !isApp) return;
   if (!wasApp) fail(400, "应用要通过发布产生");
-  if (old.data.ownerId !== ctx.userId) fail(403, "只有应用作者可以修改这个应用");
+  if (old.ownerId !== ctx.userId) fail(403, "只有应用作者可以修改这个应用");
   if (!isApp) fail(400, "应用不能改成其他类型的资产");
-  if (data.scriptName !== old.data.scriptName || data.ownerId !== old.data.ownerId) fail(400, "应用的脚本名与作者不能修改");
+  if (data.scriptName !== old.data.scriptName || (data.ownerId && data.ownerId !== old.ownerId)) fail(400, "应用的脚本名与作者不能修改");
 }
 export async function updateResource(
   ctx: Context,
@@ -280,53 +239,40 @@ export async function updateResource(
   data: any,
   secret?: string,
 ): Promise<Resource> {
-  // archiveResource 的 MAX(version)+1 再 INSERT 是 check-then-act，并发更新同一
-  // 资源会产生重复版本号；整体包进 transaction，sqlite 下由 Task 4B 的进程内锁
-  // 串行（Ruling S / N5）。pg/mysql 的事务本身不串行（默认 READ COMMITTED /
-  // REPEATABLE READ），Task 12 的三方言测试实测会出现重复版本号：事务一开始先对
-  // 资源行加写锁（SELECT … FOR UPDATE），并发更新同一资源在这里排队，之后读旧值与
-  // MAX(version) 都看到前一个事务已提交的结果（mysql 的一致性快照在第一条普通
-  // SELECT 才建立，晚于拿到锁）。sqlite 已由进程锁串行，TypeORM 的 sqlite 驱动也
-  // 不支持悲观锁，跳过。
-  const updated = await transaction(async () => {
-    if (getDataSource().options.type !== "better-sqlite3")
-      await repo(Resources)
-        .createQueryBuilder("r")
-        .setLock("pessimistic_write")
-        .where("r.id = :rid AND r.workspaceId = :ws", { rid, ws: ctx.workspaceId })
-        .getOne();
-    const old = await resource(ctx, rid);
-    guardAppUpdate(ctx, old, data);
-    await archiveResource(ctx, old);
-    await repo(Resources).update(
-      { id: rid, workspaceId: ctx.workspaceId },
-      { name, data: JSON.stringify(data), updatedAt: now() },
-    );
-    if (secret !== undefined)
-      await repo(Resources).update(
-        { id: rid, workspaceId: ctx.workspaceId },
-        { secret: secret ? encrypt(secret) : null },
-      );
-    return resource(ctx, rid, old.kind);
-  });
-  // 限制 F：事务提交之后再让展示层脱敏缓存重载（headers / 密钥可能变了）
-  invalidateWorkspaceSecrets(ctx.workspaceId);
-  return updated;
+  const old = await resource(ctx, rid);
+  guardAppUpdate(ctx, old, data);
+  const kind = old.kind === "artifact" ? assetKindFor("artifact", data) : (old.assetKind as AssetKind);
+  const updated = await updateAsset(ctx, rid, { name, data, secret, kind });
+  // 应用的分享状态（data.visibility）是资产的属性：映射到资产对全体成员的可见性（作者才能改，guardAppUpdate 已保证）
+  if (kind === "app" && data?.visibility && data.visibility !== old.data?.visibility)
+    return toResource(await (await import("./assets/repo")).shareAsset({ ...ctx, role: ctx.role === "viewer" ? "editor" : ctx.role }, rid, { visibility: data.visibility === "workspace" ? "view" : "private" }).then(() => getAsset(ctx, rid)));
+  return toResource(updated);
 }
 /** 限定了 Agent 的 API Key 是否能碰这个 Agent 的东西（不在范围内的会话 / 运行一律当作不存在） */
 export const inAgentScope = (ctx: Context, agentId: string) => !ctx.agentScope?.length || ctx.agentScope.includes(agentId);
-export async function ownSession(ctx: Context, sid: string) {
+/**
+ * 会话（conversation 资产）：读需要 view，发消息 / 改名 / 导航需要 edit，删除需要 manage（资产权限）。
+ * 看不到的一律 404。
+ */
+export async function ownSession(ctx: Context, sid: string, need: "view" | "edit" | "manage" = "view") {
   const s = await repo(Sessions).findOneBy({ id: sid, workspaceId: ctx.workspaceId });
   if (!s || !inAgentScope(ctx, s.agentId)) fail(404, "会话不存在");
+  try {
+    await getAsset(ctx, sid, { kinds: ["conversation"], need, withData: false });
+  } catch (e) {
+    if ((e as ApiError).status === 404) fail(404, "会话不存在");
+    throw e;
+  }
   return s!;
 }
 export async function ownRun(ctx: Context, rid: string) {
   const r = await repo(Runs).findOneBy({ id: rid, workspaceId: ctx.workspaceId });
   if (!r) fail(404, "运行不存在");
-  if (ctx.agentScope?.length) {
-    const s = await repo(Sessions).findOne({ where: { id: r!.sessionId, workspaceId: ctx.workspaceId }, select: { id: true, agentId: true } });
-    if (!s || !inAgentScope(ctx, s.agentId)) fail(404, "运行不存在");
-  }
+  // 运行跟着它的会话走：看得到会话才看得到运行
+  await ownSession(ctx, r!.sessionId).catch((e) => {
+    if ((e as ApiError).status === 404) fail(404, "运行不存在");
+    throw e;
+  });
   return r!;
 }
 /** 只允许登录用户做的操作（审批工具调用、改自动批准、改资源配置……）：API Key 是给自动化调用 Agent 的，

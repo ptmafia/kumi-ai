@@ -219,5 +219,15 @@ const dict: Record<string, string> = {
   "没有源码，从构建产物起步": "no source — starts from the build output",
   "说清楚要做什么，Agent 会在会话里开发、构建并发布；之后随时可以接着改。": "Describe what you want. An agent builds and publishes it in a conversation, and you can keep improving it any time.",
   "会在新会话里接着改：Agent 从源码、项目说明（APP_NOTES.md）和每一版的改动记录了解来龙去脉。": "This continues in a new conversation. The agent catches up from the source, the project notes (APP_NOTES.md) and each version’s change log.",
+  "卸载「{name}」？": "Uninstall “{name}”?",
+  "会从菜单移除，并清除你给它的授权、Agent 绑定和工具设置；你在应用里的数据会保留，重新安装时需要再次授权。": "It will be removed from your menu, and the permissions, agent bindings and tool settings you gave it are cleared. Your data in the app is kept; reinstalling asks for permission again.",
+  "上架到应用商店？": "List in the app store?",
+  "「{name}」当前版本的快照会出现在所有工作空间的「探索应用」里，任何成员都能安装。之后作者再发布不会影响商店里的版本。": "A snapshot of the current version of “{name}” will appear in “Explore apps” in every workspace, and any member can install it. Later publishes by the author don’t change the store version.",
+  "上架": "List",
+  "更新上架版本？": "Update the listed version?",
+  "「{name}」在商店里的版本会换成源应用的当前版本，所有安装者 1–2 分钟后都会用上新版本。": "The store version of “{name}” will be replaced with the source app’s current version. Everyone who installed it gets the new version within 1–2 minutes.",
+  "更新": "Update",
+  "从商店下架？": "Delist from the store?",
+  "「{name}」会从所有工作空间的「探索应用」里消失，已安装的人无法再打开它；他们的数据保留，重新上架后恢复。": "“{name}” will disappear from “Explore apps” in every workspace, and people who installed it can no longer open it. Their data is kept and comes back if it’s listed again.",
 };
 export default dict;

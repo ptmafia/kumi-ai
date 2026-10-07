@@ -290,5 +290,8 @@ const dict: Record<string, string> = {
   "回到最新": "Jump to latest",
   "toggle::开启": "On",
   "toggle::关闭": "Off",
+  "开启免确认独立运行？": "Turn on solo mode?",
+  "保存后，所有人使用这个 Agent（以及它委派的子 Agent）时，bash、写文件、HTTP、MCP 等工具调用都不再等人确认，只记录在审计里。请确认它的工具和权限范围可以放心交给它自己执行。": "Once saved, tool calls such as bash, file writes, HTTP and MCP will no longer wait for confirmation for anyone using this agent (or the sub-agents it delegates to) — they are only recorded in the audit log. Make sure its tools and permissions are safe to run unattended.",
+  "开启": "Turn on",
 };
 export default dict;

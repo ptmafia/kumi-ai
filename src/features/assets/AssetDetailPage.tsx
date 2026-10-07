@@ -8,6 +8,10 @@ import { canEdit as canEditRole } from "@/app/permissions";
 import { go } from "@/app/useRoute";
 import { AssetFrame, downloadAsset, openAssetWindow } from "@/components/AssetFrame";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { useConfirm } from "@/components/useConfirm";
+import { isImeComposing } from "@/lib/ime";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { EmptyState } from "@/components/EmptyState";
 import { PermissionNote } from "@/components/PermissionNote";
 import { useDiscardGuard } from "@/components/useDiscardGuard";
@@ -21,7 +25,7 @@ import { AppAssetPanel } from "./FileAsset";
 import { OtherAssetPage } from "./OtherAssetPage";
 import { ShareDialog } from "./ShareDialog";
 import { TransferDialog } from "./TransferDialog";
-import { TRASHABLE, canTransfer, publicLinksEnabled, type LibraryItem } from "./library";
+import { TRASHABLE, canTransfer, publicLinksEnabled, trashWithoutConfirm, type LibraryItem } from "./library";
 import { ExposureLabel, NameChip, toastTrashed } from "./assetUi";
 import { formatBytes } from "../../../shared/attachments";
 import { assetAgentName, assetDescriptionUpdate, assetUpdateBaseBytes, currentVersion, sourceSessionState, updateBlockedReason, updateBytesWith, type Asset } from "./model";
@@ -60,6 +64,8 @@ function ArtifactDetail({ assetId, data, refresh }: { assetId: string; data: Boo
   );
   const contentLoading = isPage && !full;
   const [sharing, setSharing] = useState(false);
+  const [naming, setNaming] = useState<string | null>(null);
+  const [confirmEl, ask] = useConfirm();
   const [transferring, setTransferring] = useState(false);
   // 公开范围（有公开链接时不能显示「私有」，日文评审 #4）：bootstrap 不带链接信息，单独取一次资产本身
   const [meta, setMeta] = useState<Pick<LibraryItem, "visibility" | "exposure"> | null>(null);
@@ -147,9 +153,7 @@ function ArtifactDetail({ assetId, data, refresh }: { assetId: string; data: Boo
   const session = sourceSessionState(asset.data.sessionId, data.sessions);
 
   /** 发布 HTML 资产 / 项目包为应用（Cloudflare Workers for Platforms），成功后跳到那条已发布应用 */
-  const publish = async (name?: string) => {
-    const appName = name ?? window.prompt(t("应用名（会出现在访问地址里，英文小写最好）"), asset.name.replace(/\.zip$/i, ""));
-    if (!appName) return;
+  const publish = async (appName: string) => {
     setPublishing(true);
     try {
       const app = await post<Asset>(`/assets/${asset.id}/publish`, { name: appName }, { timeoutMs: LONG_TIMEOUT_MS });
@@ -162,16 +166,32 @@ function ArtifactDetail({ assetId, data, refresh }: { assetId: string; data: Boo
       setPublishing(false);
     }
   };
-  const unpublish = async () => {
-    if (!window.confirm(t("下线后访问这个地址会返回 410（约 1–2 分钟在全球生效）。确定下线？"))) return;
-    try {
-      await post(`/assets/${asset.id}/unpublish`);
-      await refresh().catch(() => {});
-      toast.success(t("已下线"));
-    } catch (e) {
-      toast.error(t("下线失败：{error}", { error: (e as Error).message }));
-    }
+  // 下线影响所有访问者（含外部嵌入的地址）：确认一次
+  const removeAsset = async () => {
+    await del(`/assets/${asset.id}`);
+    // 移到回收站：提示带「撤销」（8 秒），撤销后回到这一页
+    if (!isApp && TRASHABLE.includes(assetKindOf))
+      toastTrashed(asset, async () => {
+        await refresh().catch(() => {});
+        go({ name: "asset", assetId: asset.id });
+      });
+    // 资产已经删了，没保存的描述也没处可存：跳回资产库前放行，不再问"放弃未保存的更改？"
+    guard.release();
+    go({ name: "assets" });
+    await refresh().catch(() => {});
   };
+  const unpublish = () =>
+    ask({
+      title: t("下线应用？"),
+      description: t("下线后访问这个地址会返回 410（约 1–2 分钟在全球生效），使用它的人都打不开；之后可以重新发布。"),
+      confirmLabel: t("下线"),
+      errorPrefix: t("下线失败："),
+      successMessage: t("已下线"),
+      onConfirm: async () => {
+        await post(`/assets/${asset.id}/unpublish`);
+        await refresh().catch(() => {});
+      },
+    });
   const republish = async () => {
     const source = asset.data.sourceAssetId ? data.resources.find((r) => r.id === asset.data.sourceAssetId) : undefined;
     if (!source) {
@@ -237,7 +257,12 @@ function ArtifactDetail({ assetId, data, refresh }: { assetId: string; data: Boo
           isApp ? void navigator.clipboard?.writeText(shownData.url ?? "").then(() => toast.success(t("已复制访问地址"))) : isFile ? downloadFileAsset(asset.id, fileName, shownSha) : downloadAsset(shownName, content)
         }
         onOpenWindow={() => (isApp ? window.open(shownData.url, "_blank", "noopener,noreferrer") : isFile ? openFileAssetWindow(asset.id, shownSha) : openAssetWindow(shownName, content))}
-        onDelete={() => setDeleting(true)}
+        onDelete={() =>
+          // 能恢复的（移到回收站）不弹确认，提示里带「撤销」；应用删除不可恢复，要确认
+          !isApp && trashWithoutConfirm({ kind: assetKindOf })
+            ? void removeAsset().catch((e) => toast.error(t("删除资产失败：{error}", { error: (e as Error).message })))
+            : setDeleting(true)
+        }
         deleteLabel={isApp ? t("删除") : t("移到回收站")}
         onShare={asset.permission === "manage" ? () => setSharing(true) : undefined}
         onTransfer={asset.ownerId && canEditRole(data.workspace.role) && canTransfer({ ownerId: asset.ownerId }, { userId: data.user.id, role: data.workspace.role }) ? () => setTransferring(true) : undefined}
@@ -271,7 +296,7 @@ function ArtifactDetail({ assetId, data, refresh }: { assetId: string; data: Boo
       )}
       <div className="flex items-center gap-3 px-6 py-2">
         {canPublish && (
-          <Button variant="secondary" size="sm" disabled={publishing} onClick={() => void publish()}>
+          <Button variant="secondary" size="sm" disabled={publishing} onClick={() => setNaming(asset.name.replace(/\.(zip|html?)$/i, ""))}>
             {publishing ? t("发布中…") : t("发布为应用")}
           </Button>
         )}
@@ -323,7 +348,7 @@ function ArtifactDetail({ assetId, data, refresh }: { assetId: string; data: Boo
           <AppAssetPanel
             asset={{ ...asset, name: shownName, data: shownData }}
             canEdit={canEdit && !old}
-            onUnpublish={() => void unpublish()}
+            onUnpublish={unpublish}
             onRepublish={() => void republish()}
             onOpenApp={() => go({ name: "app", ref: `res:${asset.id}` })}
           />
@@ -339,6 +364,18 @@ function ArtifactDetail({ assetId, data, refresh }: { assetId: string; data: Boo
           <pre className="m-0 size-full overflow-auto bg-surface-2 p-4 font-mono text-caption break-all whitespace-pre-wrap text-ink-2">{content}</pre>
         )}
       </div>
+      {confirmEl}
+      {naming !== null && (
+        <PublishAppDialog
+          initialName={naming}
+          busy={publishing}
+          onClose={() => setNaming(null)}
+          onPublish={async (name) => {
+            setNaming(null);
+            await publish(name);
+          }}
+        />
+      )}
       <ConfirmDialog
         open={deleting}
         onClose={() => setDeleting(false)}
@@ -352,20 +389,45 @@ function ArtifactDetail({ assetId, data, refresh }: { assetId: string; data: Boo
         confirmLabel={isApp ? t("确认删除") : t("移到回收站")}
         errorPrefix={t("删除资产失败：")}
         successMessage={isApp ? t("应用已删除") : undefined}
-        onConfirm={async () => {
-          await del(`/assets/${asset.id}`);
-          // 移到回收站：提示带「撤销」（8 秒），撤销后回到这一页
-          if (!isApp && TRASHABLE.includes(assetKindOf)) toastTrashed(asset, async () => {
-            await refresh().catch(() => {});
-            go({ name: "asset", assetId: asset.id });
-          });
-          // 资产已经删了，没保存的描述也没处可存：跳回资产库前放行，不再问"放弃未保存的更改？"
-          guard.release();
-          go({ name: "assets" });
-          await refresh().catch(() => {});
-        }}
+        onConfirm={removeAsset}
       />
       {guard.dialog}
     </div>
+  );
+}
+
+/** 发布为应用：填应用名，并说明发布后会部署到公开地址（替代 window.prompt，也起到确认的作用） */
+function PublishAppDialog({ initialName, busy, onClose, onPublish }: { initialName: string; busy: boolean; onClose: () => void; onPublish: (name: string) => Promise<void> }) {
+  const [name, setName] = useState(initialName);
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>{t("发布为应用")}</DialogTitle>
+          <DialogDescription>{t("会部署到一个公开地址：知道地址的人可以打开页面本身；在 Studio 里调用 Agent、读写数据仍需要登录和授权。发布后先只有你能在菜单里看到，可以再分享给同事。")}</DialogDescription>
+        </DialogHeader>
+        <label className="flex flex-col gap-1.5">
+          <span className="text-caption font-medium text-ink-2">{t("应用名")}</span>
+          <Input
+            autoFocus
+            value={name}
+            maxLength={80}
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !isImeComposing(e) && name.trim()) void onPublish(name.trim());
+            }}
+            placeholder={t("英文小写最好，会出现在访问地址里")}
+          />
+        </label>
+        <DialogFooter>
+          <Button variant="secondary" onClick={onClose}>
+            {t("取消")}
+          </Button>
+          <Button disabled={busy || !name.trim()} onClick={() => void onPublish(name.trim())}>
+            {busy ? t("发布中…") : t("发布")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

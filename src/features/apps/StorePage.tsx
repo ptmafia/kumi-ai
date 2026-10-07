@@ -7,6 +7,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StoreListingRow } from "./StoreListingRow";
+import { useConfirm } from "@/components/useConfirm";
 import { t } from "@/lib/i18n";
 
 /**
@@ -16,6 +17,7 @@ import { t } from "@/lib/i18n";
 export function StorePage({ isPlatformAdmin }: { isPlatformAdmin: boolean }) {
   const [list, setList] = useState<StoreListing[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [confirmEl, ask] = useConfirm();
   const load = useCallback(async () => {
     try {
       setList(await api<StoreListing[]>("/store/listings"));
@@ -52,13 +54,29 @@ export function StorePage({ isPlatformAdmin }: { isPlatformAdmin: boolean }) {
               key={l.id}
               listing={l}
               busy={busy === l.id}
-              onUpdate={() => void act(l, "update", t("已更新为源应用的当前版本，1–2 分钟后全网生效"))}
-              onDelist={() => void act(l, "delist", t("已下架；安装者的数据保留"))}
+              onUpdate={() =>
+                ask({
+                  title: t("更新上架版本？"),
+                  description: t("「{name}」在商店里的版本会换成源应用的当前版本，所有安装者 1–2 分钟后都会用上新版本。", { name: l.name }),
+                  confirmLabel: t("更新"),
+                  tone: "primary",
+                  onConfirm: () => act(l, "update", t("已更新为源应用的当前版本，1–2 分钟后全网生效")),
+                })
+              }
+              onDelist={() =>
+                ask({
+                  title: t("从商店下架？"),
+                  description: t("「{name}」会从所有工作空间的「探索应用」里消失，已安装的人无法再打开它；他们的数据保留，重新上架后恢复。", { name: l.name }),
+                  confirmLabel: t("下架"),
+                  onConfirm: () => act(l, "delist", t("已下架；安装者的数据保留")),
+                })
+              }
               onRelist={() => void act(l, "relist", t("已重新上架"))}
             />
           ))}
         </div>
       )}
+      {confirmEl}
     </div>
   );
 }

@@ -94,6 +94,12 @@ export const purgeCountdown = (days: number) => (days <= 0 ? t("即将彻底删�
 export const SCOPE_TITLE: Record<LibraryScope, string> = { all: t("资产库"), mine: t("我的资产"), shared: t("共享给我"), trash: t("回收站") };
 
 /** 回收站里可以恢复、可以放进目录的类型（与服务端 TRASHABLE / FOLDERABLE 一致）；其余类型删除即彻底删除 */
+/**
+ * 直接移到回收站、不弹确认（只给撤销提示）：能恢复的单个资产。目录会连同里面的内容一起移走，仍要确认；
+ * 已在回收站里的再删就是彻底删除，也要确认（docs/superpowers/reviews/2026-10-07-confirmations.md）。
+ */
+export const trashWithoutConfirm = (item: { kind: AssetKind; deletedAt?: number | null }) => TRASHABLE.includes(item.kind) && !item.deletedAt && item.kind !== "folder";
+
 export const TRASHABLE: AssetKind[] = ["folder", "page", "file", "message", "conversation"];
 
 /**

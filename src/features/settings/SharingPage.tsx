@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { toast } from "sonner";
 import { api, patch } from "@/api";
 import type { Bootstrap } from "../../../shared/types";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -72,7 +73,19 @@ export function SharingPage({ data, refresh }: { data: Bootstrap; refresh: () =>
     <>
       <SettingsHeader title={t("nav::分享")} description={t("成员可以用链接分享资产。空间内链接只对本工作空间的成员有效，始终可用；公开链接需要在这里开启。")} />
       <div className="mx-4 md:mx-8 mb-8 flex max-w-xl flex-col gap-4">
-        <PublicLinksToggle enabled={enabled} busy={pending !== null} onChange={(v) => setPending(v)} />
+        <PublicLinksToggle
+          enabled={enabled}
+          busy={pending !== null}
+          onChange={(v) =>
+            // 关闭且确定没有有效的公开链接：不影响任何人，直接关；其余情况（开启、有链接、数量未知）先确认
+            !v && activeLinks === 0
+              ? void apply(false).then(
+                  () => toast.success(t("已关闭公开链接")),
+                  (e) => toast.error(t("保存失败：{error}", { error: (e as Error).message })),
+                )
+              : setPending(v)
+          }
+        />
         {enabled && activeLinks !== null && (
           <p className="m-0 text-caption text-ink-3">{activeLinks === 1 ? t("当前有 1 个有效的公开链接。") : t("当前有 {n} 个有效的公开链接。", { n: activeLinks })}</p>
         )}

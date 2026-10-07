@@ -49,6 +49,7 @@ import {
   type LibraryPage,
   type LibraryKindFilter,
   type LibraryScope,
+  trashWithoutConfirm,
 } from "./library";
 import { t } from "@/lib/i18n";
 
@@ -143,6 +144,16 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
 
   const inFolder = browsing({ scope, q });
   const trash = scope === "trash";
+  // 能恢复的单个资产：直接移到回收站，提示里带「撤销」，不再弹确认
+  const trashNow = async (item: LibraryItem) => {
+    try {
+      await del(`/assets/${item.id}`);
+      toastTrashed(item, reload);
+      await reload();
+    } catch (e) {
+      toast.error(t("删除失败：{error}", { error: (e as Error).message }));
+    }
+  };
   const restore = async (item: LibraryItem) => {
     try {
       await post(`/assets/${item.id}/restore`);
@@ -305,7 +316,7 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
                     item={item}
                     transferable={canWrite && canTransfer(item, me)}
                     transferBlocked={noCandidates ? noTransferCandidatesReason() : null}
-                    onPick={(type) => setPending({ type, item })}
+                    onPick={(type) => (type === "delete" && trashWithoutConfirm(item) ? void trashNow(item) : setPending({ type, item }))}
                   />
                 )}
               </li>

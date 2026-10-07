@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Archive, ArchiveRestore, Download, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { del, download, patch } from "@/api";
@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { toastTrashed } from "@/features/assets/assetUi";
 import type { Role } from "./permissions";
 import { sessionMenuActions, sessionMenuReasons, type SessionAction } from "./sessions";
 import { go } from "./useRoute";
@@ -19,7 +19,7 @@ const ACTION_LABEL: Record<SessionAction, string> = {
   export: t("导出 JSON"),
   archive: t("归档"),
   unarchive: t("取消归档"),
-  delete: t("删除…"),
+  delete: t("移到回收站"),
 };
 const ACTION_ICON = { rename: Pencil, export: Download, archive: Archive, unarchive: ArchiveRestore, delete: Trash2 };
 
@@ -34,18 +34,18 @@ export function useSessionActions(opts: {
 }): { run: (action: SessionAction, s: Session) => void; dialogs: ReactNode } {
   const { refresh, currentSessionId } = opts;
   const [renaming, setRenaming] = useState<Session | null>(null);
-  const [deleting, setDeleting] = useState<Session | null>(null);
-  // 关闭动画期间 deleting 已经是 null，标题要继续显示刚才那个会话的名称，不能闪成『』
-  const deletingName = useRef("");
 
   const run = async (action: SessionAction, s: Session) => {
     if (action === "rename") return setRenaming(s);
-    if (action === "delete") {
-      deletingName.current = s.name;
-      return setDeleting(s);
-    }
     try {
-      if (action === "export")
+      // 删除 = 移到回收站（30 天内可恢复）：不弹确认，提示里带「撤销」（docs/superpowers/reviews/2026-10-07-confirmations.md）
+      if (action === "delete") {
+        await del(`/sessions/${s.id}`);
+        // 先离开被删的会话，再刷新；刷新失败不能被报成"删除失败"
+        if (currentSessionId === s.id) go({ name: "home" });
+        toastTrashed(s, refresh);
+        await refresh().catch(() => {});
+      } else if (action === "export")
         await download(`/sessions/${s.id}/export`, `conversation-${s.id.slice(-6)}.json`);
       else {
         await patch(`/sessions/${s.id}`, { archived: action === "archive" });
@@ -65,22 +65,6 @@ export function useSessionActions(opts: {
         onSaved={async () => {
           setRenaming(null);
           await refresh();
-        }}
-      />
-      <ConfirmDialog
-        open={!!deleting}
-        onClose={() => setDeleting(null)}
-        title={t("把会话『{name}』移到回收站？", { name: deletingName.current })}
-        description={t("30 天内可以在资产库的回收站恢复，之后连同消息、运行记录一起彻底删除。")}
-        confirmLabel={t("移到回收站")}
-        errorPrefix={t("删除会话失败：")}
-        successMessage={t("已移到回收站")}
-        onConfirm={async () => {
-          const id = deleting!.id;
-          await del(`/sessions/${id}`);
-          // 删除已经成功：先离开被删的会话，再刷新；刷新失败不能被报成"删除失败"
-          if (currentSessionId === id) go({ name: "home" });
-          await refresh().catch(() => {});
         }}
       />
     </>

@@ -17,6 +17,7 @@ import { AppToolAgentsView } from "./AppToolAgentsView";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ShareDialog } from "../assets/ShareDialog";
 import { createHostBridge } from "./bridge";
+import { useConfirm } from "@/components/useConfirm";
 import { AppVersionsDialog, SaveTemplateDialog } from "./AppIterationDialogs";
 import { CreateAppDialog } from "./CreateAppDialog";
 import { needsConsent } from "./model";
@@ -49,6 +50,7 @@ export function AppPage({
   const [templating, setTemplating] = useState(false);
   const [iterating, setIterating] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
+  const [confirmEl, ask] = useConfirm();
 
   const load = useCallback(async () => {
     try {
@@ -222,15 +224,32 @@ export function AppPage({
         onDecide={(id, ok) => void decide(id, ok)}
         onTogglePin={(v) => void togglePin(v)}
         onShare={() => setSharing(true)}
-        onUninstall={() => void uninstall()}
+        onUninstall={() =>
+          // 卸载会丢掉插槽绑定、已授权的权限和给 Agent 的工具；再装要重新授权（应用数据保留）
+          ask({
+            title: t("卸载「{name}」？", { name: detail.name }),
+            description: t("会从菜单移除，并清除你给它的授权、Agent 绑定和工具设置；你在应用里的数据会保留，重新安装时需要再次授权。"),
+            confirmLabel: t("卸载"),
+            onConfirm: uninstall,
+          })
+        }
         isPlatformAdmin={isPlatformAdmin}
-        onListInStore={() => void listInStore()}
+        onListInStore={() =>
+          ask({
+            title: t("上架到应用商店？"),
+            description: t("「{name}」当前版本的快照会出现在所有工作空间的「探索应用」里，任何成员都能安装。之后作者再发布不会影响商店里的版本。", { name: detail.name }),
+            confirmLabel: t("上架"),
+            tone: "primary",
+            onConfirm: listInStore,
+          })
+        }
         onManage={detail.source === "workspace" ? () => go({ name: "asset", assetId: appRef.slice(4) }) : undefined}
         onPermissions={() => setPermsOpen(true)}
         onVersions={() => setVersionsOpen(true)}
         onSaveTemplate={() => setTemplating(true)}
         onIterate={detail.source === "workspace" && detail.canEdit && canEditWorkspace ? () => setIterating(true) : undefined}
       />
+      {confirmEl}
       {versionsOpen && <AppVersionsDialog detail={detail} onClose={() => setVersionsOpen(false)} onRolledBack={() => void load()} />}
       {templating && <SaveTemplateDialog detail={detail} onClose={() => setTemplating(false)} />}
       {iterating && <CreateAppDialog initial={{ mode: "iterate", appId: appRef.slice(4) }} onClose={() => setIterating(false)} />}

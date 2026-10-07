@@ -205,9 +205,9 @@ test("decideApproval：写白名单失败 → 不提交决策、不刷新，提�
 });
 
 test("decideApproval：409（已处理或已超时）→ 移除卡片并提示", async () => {
-  const h = decideHarness({ path: "decision", err: httpError(409, "该审批已经处理或过期") });
+  const h = decideHarness({ path: "decision", err: httpError(409, "这条审批已经处理或已过期") });
   await decideApproval(h.deps, approval, { approved: false, reason: "", alwaysAllow: false });
-  assert.deepEqual(h.log.slice(1), ["dismiss:act1", "toast:该审批已经处理或过期"]);
+  assert.deepEqual(h.log.slice(1), ["dismiss:act1", "toast:这条审批已经处理或已过期"]);
 });
 
 const run = (o: any = {}) => ({ id: "r1", status: "completed", mode: "live", error: null, ...o });

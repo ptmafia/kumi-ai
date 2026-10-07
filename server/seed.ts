@@ -26,7 +26,7 @@ metadata:
 - 每个结论给出依据，缺失信息要明确列出。
 - 相关性不能直接当作因果关系。
 - 没有页面内容时，不推断具体设计问题。
-- 涉及投放、预算、消息发送时，先提出建议并等待业务授权。
+- 涉及投放、预算、消息发送时，先给出建议，等用户确认后再做。
 `;
 /** 示例技能的英文、日文版本（技能正文是给模型读的，按工作空间创建者的语言写） */
 const exampleSkillEn = `---
@@ -50,7 +50,7 @@ metadata:
 - Back every conclusion with evidence and list missing information explicitly.
 - Do not treat correlation as causation.
 - Without page content, do not infer specific design problems.
-- For ad spend, budgets or outbound messages, propose first and wait for business approval.
+- For ad spend, budgets or outbound messages, give a recommendation first and act only after the user confirms.
 `;
 const exampleSkillJa = `---
 name: landing-page-diagnosis
@@ -73,7 +73,7 @@ metadata:
 - すべての結論に根拠を示し、不足している情報は明記する。
 - 相関を因果関係として扱わない。
 - ページの内容がない場合、具体的なデザインの問題を推測しない。
-- 広告配信、予算、メッセージ送信に関わる場合は、まず提案して業務側の承認を待つ。
+- 広告配信、予算、メッセージ送信に関わる場合は、まず提案し、ユーザーが確認してから実行する。
 `;
 const EXAMPLE_SKILL: Record<Locale, string> = { zh: exampleSkill, en: exampleSkillEn, ja: exampleSkillJa };
 
@@ -115,7 +115,7 @@ export async function createWorkspace(
       enabled: true,
     });
     const calculator = await addResource(ctx, "tool", tr("指标计算器"), {
-      description: tr("对输入数字进行加减乘除、转化率和变化率计算。"),
+      description: tr("计算加减乘除、转化率和变化率。"),
       type: "builtin",
       builtin: "calculator",
       url: "",
@@ -139,11 +139,14 @@ export async function createWorkspace(
     });
     await addResource(ctx, "agent", tr("落地页诊断助手"), {
       ...defaultAgent,
-      prompt: tr(defaultAgent.prompt),
+      // 示例 Agent 的人设；新建 Agent 用 defaultAgent 的中性模板
+      prompt: tr(
+        "你是营销分析助手。\n\n先弄清用户要什么，再选技能和工具。\n结论要有数据或明确的依据，分清事实、推测和建议。\n缺信息就直说，不编数据。要写外部系统时，先给出建议，等用户确认后再做。",
+      ),
       description: tr("分析转化漏斗与流量质量，给出有依据、可验证的优化建议。"),
       skillIds: [skill.id],
       toolIds: [metrics.id, calculator.id],
-      starters: [tr("诊断本周落地页的转化漏斗"), tr("对比移动端和桌面端的跳出率")],
+      starters: [tr("诊断本周落地页的转化漏斗"), tr("对比移动端和桌面端的转化率")],
       status: "ready",
     });
   }

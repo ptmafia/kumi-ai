@@ -66,7 +66,7 @@ async function readWorkspace(workspaceId: string, integrationId: string): Promis
  * locked 是同一事务里 readScopeLocked 的结果（assets 行已锁）；hasSecret 没变就不碰 assets 行。
  */
 async function writeWorkspace(workspaceId: string, integrationId: string, env: CredentialEnvelope | null, locked: Locked): Promise<void> {
-  if (!locked.loc) fail(404, "找不到资源或资源不属于当前工作空间");
+  if (!locked.loc) fail(404, "找不到资产，或资产不属于当前工作空间");
   const empty = !env || isEmpty(env);
   await repo(AssetIntegrations).update({ id: locked.loc! }, { secret: empty ? null : encrypt(JSON.stringify(env)) });
   if (locked.hasSecret !== !empty) await repo(Assets).update({ id: integrationId, workspaceId }, { hasSecret: !empty });
@@ -90,7 +90,7 @@ async function writeUser(workspaceId: string, integrationId: string, userId: str
   }
   const row = { integrationId, userId, workspaceId, secret: encrypt(JSON.stringify(env)), updatedAt: now() };
   const has = await repo(IntegrationCredentials).findOne({ where: { integrationId, userId }, select: { integrationId: true, userId: true, workspaceId: true } });
-  if (has && has.workspaceId !== workspaceId) fail(404, "找不到资源或资源不属于当前工作空间");
+  if (has && has.workspaceId !== workspaceId) fail(404, "找不到资产，或资产不属于当前工作空间");
   if (has) await repo(IntegrationCredentials).update({ integrationId, userId, workspaceId }, { secret: row.secret, updatedAt: row.updatedAt });
   else await repo(IntegrationCredentials).insert(row);
 }
@@ -223,7 +223,7 @@ export async function connectionsOf(ctx: Context, list: Resource<IntegrationConf
 export async function setCredential(ctx: Context, id: string, scope: CredentialScope, value: CredentialEnvelope): Promise<Connection> {
   const integration = (await resource(ctx, id, "integration")) as Resource<IntegrationConfig>;
   if (scope === "workspace") requireOwner(ctx);
-  else if (scopeOf(integration) !== "user") fail(400, "这个集成用全空间共用的凭据，不能设置个人凭据");
+  else if (scopeOf(integration) !== "user") fail(400, "这个集成使用整个工作空间共用的凭据，不能设置个人凭据");
   const env = parseInput(value);
   await transaction(async () => {
     const locked = await readScopeLocked(ctx, integration.id, scope);

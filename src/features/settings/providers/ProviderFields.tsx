@@ -42,12 +42,12 @@ export function ProviderFields({
       <FormRow id="provider-name" label={t("连接名称")} error={errors.name}>
         {(a) => <Input {...a} value={d.name} readOnly={readOnly} onChange={(e) => set("name", e.target.value)} placeholder={t("例如：团队默认模型")} />}
       </FormRow>
-      <FormRow id="provider-protocol" label={t("接口协议")} help={isNew ? t("切换协议时会换成该协议的默认 Base URL。") : undefined}>
+      <FormRow id="provider-protocol" label={t("接口协议")} help={isNew ? t("切换协议时，Base URL 会换成这个协议的默认地址。") : undefined}>
         {(a) => <Pick {...a} {...guard} label={t("接口协议")} value={d.protocol} onChange={(v) => onChange(withProtocol(d, v as Protocol, isNew))} options={PROTOCOL_OPTIONS} />}
       </FormRow>
       {d.protocol === "builtin" ? (
         <>
-          <FormRow id="provider-builtin-provider" label={t("模型服务商")} help={t("来自 pi-ai 内置目录：Base URL、上下文窗口、价格与能力自动带出。")} error={errors.builtinProvider}>
+          <FormRow id="provider-builtin-provider" label={t("模型服务商")} help={t("选择后，Base URL、上下文窗口、价格和能力会自动填好。")} error={errors.builtinProvider}>
             {(a) => (
               <Pick
                 {...a}
@@ -99,7 +99,7 @@ export function ProviderFields({
               readOnly={readOnly}
               list={d.protocol === "openrouter" && !readOnly ? "openrouter-models" : undefined}
               onChange={(e) => onChange(withModel(d, e.target.value, catalogue))}
-              placeholder={d.protocol === "openrouter" ? "anthropic/claude-sonnet-4.5" : t("模型服务中的 model ID")}
+              placeholder={d.protocol === "openrouter" ? "anthropic/claude-sonnet-4.5" : t("模型服务里的模型 ID")}
             />
             {d.protocol === "openrouter" && !readOnly && (
               <datalist id="openrouter-models">
@@ -120,7 +120,7 @@ export function ProviderFields({
         <FormRow
           id="provider-secret"
           label="API Key"
-          help={hasSecret ? t("已保存，留空保持原密钥。") : d.protocol === "openrouter" ? t("在 openrouter.ai/keys 创建 Key 后填入。") : t("无密钥的本地兼容服务可以填写 local。")}
+          help={hasSecret ? t("密钥已保存，留空则不变。") : d.protocol === "openrouter" ? t("在 openrouter.ai/keys 创建 Key 后填入。") : t("无密钥的本地兼容服务可以填写 local。")}
           error={errors.secret}
         >
           {(a) => (
@@ -139,7 +139,7 @@ export function ProviderFields({
       <details open={advancedError || undefined} className="group rounded-lg border border-border-soft bg-surface px-3 py-2 [&[open]]:pb-3">
         <summary className="cursor-pointer rounded-sm py-1 text-ui font-medium text-ink outline-none select-none focus-visible:shadow-focus">{t("高级设置")}</summary>
         <div className="mt-3 flex flex-col gap-4">
-      <FormRow id="provider-context" label={t("上下文窗口 Tokens")} help={t("用于限制传给模型的历史上下文，请按实际模型填写。4096–2000000。")} error={errors.contextWindow}>
+      <FormRow id="provider-context" label={t("上下文窗口（tokens）")} help={t("用于限制传给模型的历史上下文，请按实际模型填写。4096–2000000。")} error={errors.contextWindow}>
         {(a) => numberInput("contextWindow", a)}
       </FormRow>
       <FormRow id="provider-cache" label={t("提示词缓存")} help={t("系统提示词、技能和记忆每轮重复发送，开启缓存能显著降低成本。服务不支持时会被忽略。")}>
@@ -167,7 +167,7 @@ export function ProviderFields({
         <legend className="mb-1.5 p-0 text-ui font-medium text-ink">{t("模型能力")}</legend>
         <label className="flex items-center gap-2 text-ui text-ink-2">
           <Checkbox {...guard} checked={d.supportsReasoning} onCheckedChange={(v) => set("supportsReasoning", !!v)} />
-          {t("支持推理/思考（Agent 才能设置推理档位）")}
+          {t("支持推理（勾选后 Agent 可设置推理强度）")}
         </label>
         <label className="flex items-center gap-2 text-ui text-ink-2">
           <Checkbox {...guard} checked={d.supportsImages} onCheckedChange={(v) => set("supportsImages", !!v)} />

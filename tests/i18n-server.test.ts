@@ -45,7 +45,7 @@ test("带参数的文案：译文里插入参数", async () => {
       headers: auth,
       body: JSON.stringify({ skill: "no-such-skill" }),
     });
-  assert.deepEqual(await run({}), { status: 404, body: { error: "该 Agent 没有绑定技能「no-such-skill」" } });
+  assert.deepEqual(await run({}), { status: 404, body: { error: "这个 Agent 没有绑定技能「no-such-skill」" } });
   assert.equal((await run({ "x-locale": "en" })).body.error, 'This agent doesn\'t have the skill "no-such-skill" attached');
   assert.equal((await run({ "accept-language": "ja" })).body.error, "このエージェントにはスキル「no-such-skill」が紐付けられていません");
 });

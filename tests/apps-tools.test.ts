@@ -135,7 +135,7 @@ test("没配 CF_DISPATCH_SECRET 时工具报清楚的错，不发请求", async 
   try {
     const r = await lookup.execute("c", { key: "k1" }, () => {}, tc, inv, cc);
     assert.equal((r as any).isError, true);
-    assert.match((r.content as any[])[0].text, /CF_DISPATCH_SECRET/);
+    assert.match((r.content as any[])[0].text, /应用工具暂不可用/);
   } finally {
     process.env.CF_DISPATCH_SECRET = SECRET;
   }

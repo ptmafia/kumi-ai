@@ -63,7 +63,7 @@ export function AgentEvalSection({ agentId, readOnly }: { agentId: string; readO
       </p>
       <SwitchRow
         title={t("自动评估")}
-        description={t("每次运行结束后按抽样比例自动打分（用这个工作空间的评判模型，会产生模型调用费用）。低分的记录可以一键加入评估集。")}
+        description={t("每次运行结束后按抽样比例自动打分（用这个工作空间的评判模型，会产生模型调用费用）。低分的记录可以直接加入评估集。")}
       >
         <Switch checked={policy.enabled} disabled={readOnly || !status.available} onCheckedChange={(v) => set({ enabled: v })} aria-label={t("自动评估")} />
       </SwitchRow>

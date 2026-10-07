@@ -50,7 +50,7 @@ Graph API 接受 `Authorization: Bearer <令牌>` 请求头，`bearer` 认证直
 - 广告账户列表：`GET /me/adaccounts`（`fields=id,name,account_status`）。
 - 广告报表：`GET /act_{ad_account_id}/insights`，常用查询参数 `fields`（例如 `spend,impressions,clicks,ctr,cpc`）、`date_preset`（`last_7d` 等）或 `time_range`、`level`（`account` / `campaign` / `adset` / `ad`）。`ad_account_id` 是不带 `act_` 前缀的数字。
 - 广告系列：`GET /act_{ad_account_id}/campaigns`；改状态或预算：`POST /{campaign_id}`，请求体例如 `{ "status": "PAUSED" }`（写操作，先和用户确认）。
-- 主页帖子：`GET /{page_id}/posts`。注意主页接口多数要用主页令牌，不是用户令牌。
+- 主页帖子：`GET /{page_id}/posts`。主页接口多数要用主页令牌，不是用户令牌。
 
 ## 要点
 

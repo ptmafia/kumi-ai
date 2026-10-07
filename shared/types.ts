@@ -282,9 +282,9 @@ export type Bootstrap = {
 };
 export const defaultAgent: AgentConfig = {
   description: "",
-  // 中文源文案；新建 Agent 与示例 Agent 按界面 / 创建者语言换成译文（src/features/agents/model.ts、server/seed.ts）
+  // 中文源文案；新建 Agent 按界面语言换成译文（src/features/agents/model.ts）。示例 Agent 有自己的提示词（server/seed.ts）
   prompt: msg(
-    "你是一名专业、可靠的营销分析助手。\n\n先理解用户的目标，再选择合适的技能和工具。\n所有结论都要有数据或明确的依据，区分事实、推测和建议。\n缺少信息时直接说明，不编造数据。涉及外部写入时先解释影响并遵循工具审批。",
+    "你是团队的助手。\n\n先弄清用户要什么，再选技能和工具。\n结论要有依据，分清事实、推测和建议；缺信息就直说，不编数据。\n写外部系统前先说明影响。",
   ),
   color: "blue",
   providerId: "demo",

@@ -83,7 +83,7 @@ export function EvalSetPage({ setId, data }: { setId: string; data: Bootstrap })
           <h1 className="m-0 truncate font-serif text-title-sm font-semibold text-ink">{set.name}</h1>
           <p className="m-0 text-caption text-ink-3">{t("{n} 条用例", { n: cases.length })}</p>
         </div>
-        {canEdit && cases.length > 0 && agents.length > 0 && <Button onClick={() => setRunning(true)}>{t("运行评估")}</Button>}
+        {canEdit && cases.length > 0 && agents.length > 0 && <Button onClick={() => setRunning(true)}>{t("开始评估")}</Button>}
         {canEdit && (
           <Button variant="secondary" size="sm" onClick={() => setEditing("new")}>
             <Plus />

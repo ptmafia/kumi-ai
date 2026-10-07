@@ -585,7 +585,7 @@ export async function decideApproval(
   const a = await repo(Actions).findOneBy({ id: actionId, workspaceId: ctx.workspaceId });
   if (!a) fail(404, "审批不存在");
   if (a.status !== "awaiting_approval" || deciding.has(actionId))
-    fail(409, "该审批已经处理或过期");
+    fail(409, "这条审批已经处理或已过期");
   // 从这里到 resolve 之间有 await：先同步占住这次决策、取走 resolver（计时器与
   // forceRejectPendingApprovals 只认仍登记在 pending 里的 resolver，取走后不会
   // 抢跑），保证决策先落库、再唤醒等待方——等待方醒来就会执行工具，
@@ -608,8 +608,8 @@ export async function decideApproval(
       },
     );
     if (!changed.affected) {
-      resolve?.({ approved: false, reason: "该审批已经处理或过期" });
-      fail(409, "该审批已经处理或过期");
+      resolve?.({ approved: false, reason: "这条审批已经处理或已过期" });
+      fail(409, "这条审批已经处理或已过期");
     }
     // 本进程没有等待者（运行由另一个实例驱动，或崩溃重启后由新进程重跑钩子）：决策已落库，
     // 驱动方的钩子会在 APPROVAL_POLL_MS 内轮询到并继续执行——不再把状态改成 expired。
@@ -628,5 +628,5 @@ export async function decideApproval(
     emit(ctx, root, "approval_decided", { actionId, approved, reason });
   return resolve
     ? { ok: true, resumed: true }
-    : { ok: true, resumed: false, message: msg("决策已记录；驱动该运行的实例会在轮询中继续执行") };
+    : { ok: true, resumed: false, message: msg("已记录你的选择，运行稍后会继续。") };
 }

@@ -100,7 +100,7 @@ export type ApprovalDecision = { approved: boolean; reason: string; alwaysAllow:
 /**
  * 提交审批决策。"以后自动允许"要先调 auto-approve 再调 decision（基线 §1）；auto-approve 成功后安静刷新
  * 一次 bootstrap（M3）：否则前端的 Agent 配置里 autoApprove 还是旧值，之后在编辑器里整份保存会把它覆盖掉。
- * 409：该审批已经处理或过期（例如等待超时后被自动拒绝，超时不会发 approval_decided）——移除卡片。
+ * 409：这条审批已经处理或已过期（例如等待超时后被自动拒绝，超时不会发 approval_decided）——移除卡片。
  */
 export async function decideApproval(
   deps: {

@@ -1,16 +1,16 @@
 ---
 name: skill-creator
-description: 创建或改进 Agent Skill（技能包）。当用户要求"做一个技能 / 把这个流程沉淀成技能 / 新建 skill / 改进某个技能 / 给技能加脚本"，或你发现某类任务会反复出现、值得固化成可复用的说明与脚本时使用。产出的技能经 create_skill 工具保存后立即绑定到当前 Agent 并生效。
+description: 创建或改进技能。当用户要求"做一个技能 / 把这个流程沉淀成技能 / 新建 skill / 改进某个技能 / 给技能加脚本"，或你发现某类任务会反复出现、值得固化成可复用的说明与脚本时使用。产出的技能经 create_skill 工具保存后立即绑定到当前 Agent 并生效。
 metadata:
   builtin: "true"
-  version: "1.0"
+  version: "1.1"
 ---
 
-# 技能创建器
+# 技能构建
 
-技能（Skill）是一个目录：一份 `SKILL.md` 说明，加上可选的 `scripts/`、`references/`、`assets/`。它把"某类任务怎么做"的程序性知识打包给 Agent：元数据（name + description）常驻系统提示词，用来判断何时触发；正文在触发后才加载；脚本与参考资料按需读取或执行。
+技能（Skill）是一个目录：一份 `SKILL.md` 说明，加上可选的 `scripts/`、`references/`、`assets/`。它把某类任务的做法打包给 Agent：元数据（name + description）常驻系统提示词，用来判断何时触发；正文在触发后才加载；脚本与参考资料按需读取或执行。
 
-在这个平台上，技能做好后**必须调用 `create_skill` 工具保存**——它会校验格式、存进工作空间、绑定到当前 Agent，本次会话就能 `load_skill` 使用。只把文件写在沙箱里不算创建完成。
+在这个平台上，技能做好后要调用 `create_skill` 工具保存：它会校验格式、存进工作空间、绑定到当前 Agent，本次会话就能 `load_skill` 使用。只把文件写在沙箱里，其他会话和 Agent 都用不到，不算创建完成。
 
 ## 工作流程
 
@@ -73,7 +73,7 @@ python3 /home/user/skills/skill-creator/scripts/validate_skill.py /home/user/wor
 
 这一步需要用户确认。保存后告诉用户技能名、它会在什么情况下触发、包含哪些文件。
 
-### 8. 试用与迭代
+### 8. 试用与修改
 
 保存后马上用一个真实例子试一次：`load_skill` 加载，按技能说明完成任务，脚本用 `run_skill_script` 或 bash 执行。发现说明不清、脚本出错，就改文件后用 `replace_existing=true` 再保存。
 

@@ -55,7 +55,7 @@ export async function requirePlatformAdmin(ctx: Context): Promise<void> {
 
 function publishCfg() {
   const cfg = platformPublishConfig();
-  if (!cfg) fail(400, "这个 Studio 还没有开通应用发布（服务端未配置 Cloudflare），商店不可用");
+  if (!cfg) fail(400, "这个 Studio 还没有开通应用发布，商店暂不可用，请联系平台管理员");
   return cfg!;
 }
 
@@ -108,7 +108,7 @@ export async function createListing(ctx: Context, ref: `res:${string}`): Promise
   const app = await loadApp(ctx, ref);
   if (!app.available || app.source !== "workspace") {
     if (app.unavailableReason) fail(400, app.unavailableReason);
-    fail(400, "只能上架空间里的应用");
+    fail(400, "只能上架工作空间里的应用");
   }
   if (await repo(StoreListings).findOneBy({ sourceAppId: app.assetId! })) fail(409, "这个应用已经上架过了；要换成新版本请用「更新上架版本」");
   const { files } = await sourceSnapshot(ctx.workspaceId, app.ownerId, app.assetId!);

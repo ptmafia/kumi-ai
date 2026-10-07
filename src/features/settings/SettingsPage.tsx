@@ -53,7 +53,7 @@ export function SettingsPage({ tab, data, refresh }: { tab: SettingsTab; data: B
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
         {!isOwner(role) && (
           <PermissionNote className="mx-4 mt-6 md:mx-8">
-            {t("你是{role}：可以查看模型连接和数据与存储；成员、API Key、脚本执行和操作审计只有工作空间所有者可以管理。", { role: ROLE_LABEL[role] })}
+            {t("你是{role}：可以查看模型连接和数据与存储，其他设置只有工作空间所有者可以管理。", { role: ROLE_LABEL[role] })}
           </PermissionNote>
         )}
         {shown === "models" ? (

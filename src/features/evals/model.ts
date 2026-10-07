@@ -8,9 +8,9 @@ export const METRIC_INFO: Record<EvalMetricKey, { label: string; help: string; n
   task_completion: { label: t("任务完成度"), help: t("结合调用的工具，判断用户要办的事是否办成"), needs: "" },
   correctness: { label: t("正确性"), help: t("与期望输出比对：关键事实是否一致"), needs: t("需要期望输出") },
   faithfulness: { label: t("忠实度"), help: t("回答是否有参考资料 / 工具返回内容的依据"), needs: t("需要参考资料或工具返回") },
-  hallucination: { label: t("无幻觉"), help: t("回答是否与给定的参考资料矛盾（分数越高越好）"), needs: t("需要参考资料") },
+  hallucination: { label: t("无幻觉"), help: t("回答不与参考资料矛盾（分数越高越好）"), needs: t("需要参考资料") },
   tool_correctness: { label: t("工具调用正确"), help: t("是否调用了期望的工具"), needs: t("需要期望工具") },
-  custom: { label: t("自定义标准"), help: t("用你自己的评判标准（例如语气、格式、合规）打分"), needs: "" },
+  custom: { label: t("自定义指标"), help: t("用你自己的评判标准（例如语气、格式、合规）打分"), needs: "" },
 };
 
 export const metricLabel = (m: { key: string; name?: string }) => (m.key === "custom" ? m.name || METRIC_INFO.custom.label : (METRIC_INFO[m.key as EvalMetricKey]?.label ?? m.key));
@@ -73,7 +73,7 @@ export function parseCases(text: string): { cases: Omit<EvalSetCase, "id">[]; er
       });
       return { cases, errors };
     } catch (e) {
-      return { cases: [], errors: [t("不是合法的 JSON：{error}", { error: (e as Error).message })] };
+      return { cases: [], errors: [t("不是有效的 JSON：{error}", { error: (e as Error).message })] };
     }
   }
   const rows = parseCsv(trimmed);

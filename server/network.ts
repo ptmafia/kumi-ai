@@ -81,7 +81,7 @@ export async function validateUrl(value: string) {
   if (!allow && addresses.some((a) => isPrivateAddress(a.address)))
     fail(
       400,
-      "该地址属于本地或私有网络；如需连接本地服务，请在 .env 中显式允许该主机",
+      "这个地址在本地或内网，不能直接访问。如需连接，请联系平台管理员放行。",
     );
   return { url: u!, addresses };
 }

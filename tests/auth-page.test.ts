@@ -44,7 +44,7 @@ test("AuthForm：登录表单可以单独渲染（登录过期时叠在页面上
 
 test("authErrorText：表单内错误文案与基线 §7 一致", () => {
   assert.equal(authErrorText(false, "邮箱或密码不正确"), "登录失败：邮箱或密码不正确，请确认邮箱与密码后重试。");
-  assert.equal(authErrorText(true, "初始账户已经创建"), "创建账号失败：初始账户已经创建，请检查填写内容后重试。");
+  assert.equal(authErrorText(true, "初始账号已经创建"), "创建账号失败：初始账号已经创建，请检查填写内容后重试。");
 });
 
 test("authRequest：初始化时姓名去掉首尾空格，只有空格就在表单内报错、不发请求；邮箱 trim，密码原样（M3 验收，预检 M12）", () => {

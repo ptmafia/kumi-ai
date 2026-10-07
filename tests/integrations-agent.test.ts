@@ -249,7 +249,7 @@ test("每个人凭据：用运行用户自己的 token；B 没连接时工具错
     assert.ok(e instanceof ApiError);
     assert.equal(e.code, "integration_not_connected");
     assert.match(e.message, /还没有连接「个人平台」/);
-    assert.match(e.message, /请让用户到 连接与能力 → 系统集成 里连接「个人平台」/);
+    assert.match(e.message, /请让用户到「连接与能力 → 系统集成」里连接「个人平台」/);
     assert.doesNotMatch(e.message, /alice-token/);
     return true;
   });
@@ -263,7 +263,7 @@ test("每个人凭据：用运行用户自己的 token；B 没连接时工具错
   const agent2 = await makeAgent(BOB, [oauthInteg.id]);
   const tcB2 = await runTc(bob, agent2.id);
   const tool2 = (await compileTools(tcB2)).find((t) => t.name === nameOf(oauthInteg.id, "get_item"))!;
-  await assert.rejects(run(tool2, tcB2, { id: "1" }), /「授权平台」的授权已失效：请让用户到 连接与能力 → 系统集成 里重新连接「授权平台」/);
+  await assert.rejects(run(tool2, tcB2, { id: "1" }), /「授权平台」的授权已失效：请让用户到「连接与能力 → 系统集成」里重新连接「授权平台」/);
 });
 
 test("集成被编辑过（updatedAt 变了）后拒绝执行；Agent 解除绑定后同样拒绝", async () => {
@@ -276,7 +276,7 @@ test("集成被编辑过（updatedAt 变了）后拒绝执行；Agent 解除绑�
 
   await updateRows("assets", { id: integ.id }, { updatedAt: Date.now() + 1000 });
   const before = seen.length;
-  await assert.rejects(run(tool, tc, { id: "1" }), /系统集成「被改的平台」的配置已变更，请重新发起任务/);
+  await assert.rejects(run(tool, tc, { id: "1" }), /系统集成「被改的平台」的配置已变更，请重新运行/);
   assert.equal(seen.length, before);
 
   // 解除绑定

@@ -26,7 +26,7 @@ test("同一邮箱并发注册：恰好一个成功，另一个是 409 而非 50
   assert.equal(ok.length, 1, `应恰好一个成功，实际 ${ok.length}`);
   assert.equal(bad.length, 1);
   assert.equal(bad[0].reason.status, 409, "必须是 409，不能是约束冲突导致的 500：" + String(bad[0].reason));
-  assert.equal(bad[0].reason.message, "此邮箱已注册");
+  assert.equal(bad[0].reason.message, "这个邮箱已注册");
   // 成功一方的行确实落库（2026-09-24 预检修正，Ruling Q）：F2 那种"报成功、实际没写入"
   // 或"报失败、却写进去了"的情形，只看状态码抓不到
   const row = await repo(Users).findOneBy({ email: "race@x.com" });
@@ -47,7 +47,7 @@ test("isSetup 并发、不同邮箱：只建出一个初始账户（N17）", asy
     JSON.stringify(results.map((r) => r.status === "rejected" ? String(r.reason) : "ok")));
   const bad = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
   assert.equal(bad.reason.status, 409);
-  assert.equal(bad.reason.message, "初始账户已经创建");
+  assert.equal(bad.reason.message, "初始账号已经创建");
   assert.equal(await countRows("users"), 1);
 });
 
@@ -105,7 +105,7 @@ test("邀请已存在的用户加入第二个工作空间：登录后接受 → 
     assert.deepEqual(pending2.map((p: any) => [p.email, p.role]), [["pending@m.test", "editor"]]);
     const again = await call("/members", { email: "exist@m.test", role: "viewer" }, owner.cookie, ws);
     assert.equal(again.status, 409, JSON.stringify(again.body));
-    assert.equal(again.body.error ?? again.body.message, "此用户已经是成员");
+    assert.equal(again.body.error ?? again.body.message, "这个用户已经是成员");
     assert.equal(await repo(Users).countBy({ email: "exist@m.test" }), 1, "不能新建重复用户");
     // 新邮箱：受邀人用链接自己设密码，用户与成员关系一并建出，并直接登录
     const freshInvite = await call("/members", { email: "fresh@m.test", role: "editor" }, owner.cookie, ws);

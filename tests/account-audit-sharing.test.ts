@@ -72,7 +72,7 @@ test("注册：默认工作空间名按语言带上名字（日文「{name}さ�
   // 当前密码不对：400（不是 401，前端不会当成登录过期），两边登录都还在
   const wrong = await call(first, "/auth/password", "POST", { current: "nope-nope-nope", next: "second-password-2" }, { "accept-language": "ja" });
   assert.equal(wrong.status, 400);
-  assert.equal(wrong.body.error, "現在のパスワードが正しくありません。");
+  assert.equal(wrong.body.error, "現在のパスワードが正しくありません");
   assert.equal((await call(first, "/auth/password", "POST", { current: "first-password-1", next: "short" })).status, 400, "新密码长度与注册一致");
   assert.equal((await call(first, "/auth/password", "POST", { current: "first-password-1", next: "first-password-1" })).status, 400, "不能与当前相同");
   assert.equal((await call(second, "/auth/status")).body.user?.id, userId);

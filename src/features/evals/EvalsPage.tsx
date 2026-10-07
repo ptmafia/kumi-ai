@@ -53,12 +53,12 @@ export function EvalsPage({ tab, agentId, data }: { tab: EvalTab; agentId?: stri
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       <PageHeader
         title={t("评估")}
-        description={t("用 deepeval 给 Agent 的真实运行记录打分，看质量趋势；把低分的记录加入评估集，改完 Agent 后重跑，确认变好且没有退化。")}
+        description={t("给 Agent 的真实运行记录打分，看质量趋势；把低分记录加入评估集，改完 Agent 后重跑，确认问题解决、别处没变差。")}
         actions={
           canRun ? (
             <Button onClick={() => setStarting({ kind: "records" })}>
               <Plus />
-              {t("发起评估")}
+              {t("开始评估")}
             </Button>
           ) : undefined
         }
@@ -185,7 +185,7 @@ function Overview() {
               </span>
               <span className="text-ui tabular-nums text-ink-2">{t("{n} 条", { n: a.evaluated })}</span>
               <span className="text-ui font-semibold tabular-nums text-ink">{pct(a.passRate)}</span>
-              <span>{a.policy.enabled ? <Badge variant="ok">{t("开 · 抽样 {n}%", { n: a.policy.samplePercent })}</Badge> : <Badge>{t("关")}</Badge>}</span>
+              <span>{a.policy.enabled ? <Badge variant="ok">{t("开启 · 抽样 {n}%", { n: a.policy.samplePercent })}</Badge> : <Badge>{t("未开启")}</Badge>}</span>
             </button>
           </li>
         ))}
@@ -325,7 +325,7 @@ function RunsList() {
       });
   }, []);
   if (!list) return <Skeleton className="h-40" />;
-  if (!list.length) return <EmptyState className="flex-none" icon={ListChecks} title={t("还没有评估任务")} description={t("点右上角「发起评估」，或在 Agent 的设置里开启自动评估。")} />;
+  if (!list.length) return <EmptyState className="flex-none" icon={ListChecks} title={t("还没有评估任务")} description={t("点右上角「开始评估」，或在 Agent 的设置里开启自动评估。")} />;
   return (
     <ul aria-label={t("评估任务")} className="m-0 flex list-none flex-col rounded-lg border border-border-soft bg-surface p-0">
       {list.map((r) => (
@@ -391,7 +391,7 @@ function SetsList({ sets, editable, onCreated }: { sets: SetItem[] | null; edita
                     {s.ownerName} · <span title={formatFullTime(s.updatedAt)}>{formatListTime(s.updatedAt)}</span>
                   </span>
                 </span>
-                <span className="text-ui tabular-nums text-ink-2">{t("{n} 条", { n: s.summary?.cases ?? 0 })}</span>
+                <span className="text-ui tabular-nums text-ink-2">{t("{n} 条用例", { n: s.summary?.cases ?? 0 })}</span>
               </button>
             </li>
           ))}

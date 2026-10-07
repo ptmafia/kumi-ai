@@ -27,7 +27,7 @@ export type AuditEntry = {
 
 /** action 代码 → 可读标签（shared/audit.ts 列出 server/ 里每一处 audit(...) 的代码，日文评审第 5 条）。 */
 export const AUDIT_ACTION_LABEL: Record<string, string> = Object.fromEntries(Object.entries(AUDIT_ACTIONS).map(([code, source]) => [code, t(source)]));
-/** 带细节时说得更具体（公开 / 空间内链接、开关开 / 关）；不认识的代码原样显示 */
+/** 带细节时说得更具体（公开 / 工作空间链接、开关开 / 关）；不认识的代码原样显示 */
 export const auditActionLabel = (code: string, detail?: Record<string, unknown>) => {
   const source = auditActionSource(code, detail);
   return source ? t(source) : code;
@@ -100,7 +100,7 @@ export function auditTarget(e: AuditEntry, l: AuditLookups): { text: string; mon
     const name = l.resources.find((x) => x.id === e.target)?.name ?? e.targetName;
     return name ? { text: t("MCP 服务「{name}」", { name }), mono: false } : { text: e.target, mono: true };
   }
-  if (e.action === "settings.update") return { text: t("脚本执行设置"), mono: false };
+  if (e.action === "settings.update") return { text: t("执行服务设置"), mono: false };
   return { text: e.target, mono: true };
 }
 

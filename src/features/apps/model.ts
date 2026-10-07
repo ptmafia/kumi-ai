@@ -16,7 +16,7 @@ export function appsForTab(list: AppSummary[], tab: AppTab): AppSummary[] {
 export function discoverSections(list: AppSummary[]): { title: string; apps: AppSummary[] }[] {
   return [
     { title: t("应用商店"), apps: list.filter((a) => a.source === "store" && a.available) },
-    { title: t("本空间分享"), apps: list.filter((a) => a.source === "workspace" && !a.mine && a.visibility === "workspace" && a.available) },
+    { title: t("本空间分享"), apps: list.filter((a) => a.source === "workspace" && !a.mine && a.visibility !== "private" && a.available) },
   ].filter((s) => s.apps.length > 0);
 }
 

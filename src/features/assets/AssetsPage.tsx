@@ -23,6 +23,7 @@ import { isImeComposing } from "@/lib/ime";
 import { formatBytes } from "../../../shared/attachments";
 import { ExposureLabel, NameChip, toastTrashed } from "./assetUi";
 import { ShareDialog } from "./ShareDialog";
+import { joinList } from "../connections/model";
 import { TransferDialog } from "./TransferDialog";
 import {
   FOLDER_PICKER_LIMIT,
@@ -595,9 +596,13 @@ type MoveImpact = {
   effectiveBefore: AssetVisibility;
   effectiveAfter: AssetVisibility;
   folder: { id: string; name: string; visibility: AssetVisibility } | null;
+  losing: { userId: string; name: string; before: string; after: string }[];
+  losingCount: number;
   narrows: boolean;
   widens: boolean;
 };
+/** 某人能做什么（移动影响的逐人说明） */
+const LEVEL_SHORT: Record<string, string> = { none: t("不能访问"), view: t("可查看"), edit: t("可编辑"), manage: t("可管理") };
 /** 「全体成员」能做什么 */
 const VIS_AUDIENCE: Record<AssetVisibility, string> = { private: t("不可见（只有所有者和被授权的人）"), view: t("可查看"), edit: t("可编辑") };
 
@@ -611,13 +616,16 @@ function MoveDialog({ item, onClose, onMoved }: { item: LibraryItem; onClose: ()
   // 移动后的分享：跟随目标目录（默认）/ 保持现有分享；每次选目录都让服务端算一次对权限的影响
   const [sharing, setSharing] = useState<"follow" | "keep">("follow");
   const [impact, setImpact] = useState<MoveImpact | null>(null);
+  // 影响还没算出来（或算失败）时不能提交：不然会绕过收窄确认
+  const [impactError, setImpactError] = useState<string | null>(null);
   useEffect(() => {
     setImpact(null);
+    setImpactError(null);
     if (target === item.parentId) return;
     let alive = true;
     patch<MoveImpact>(`/assets/${item.id}`, { parentId: target, sharing, dryRun: true })
       .then((r) => alive && setImpact(r))
-      .catch(() => alive && setImpact(null));
+      .catch((e) => alive && setImpactError((e as Error).message));
     return () => {
       alive = false;
     };
@@ -695,6 +703,11 @@ function MoveDialog({ item, onClose, onMoved }: { item: LibraryItem; onClose: ()
                 { value: "keep", label: t("保持现有分享") },
               ]}
             />
+            {impactError && (
+              <p role="alert" className="m-0 text-caption text-err-fg">
+                {t("不能移到这里：{error}", { error: impactError })}
+              </p>
+            )}
             {impact && (
               <>
                 <p className="m-0 text-caption text-ink-2">
@@ -705,9 +718,19 @@ function MoveDialog({ item, onClose, onMoved }: { item: LibraryItem; onClose: ()
                       : t("移出到根目录后恢复这类资产的默认分享；全体成员：{who}", { who: VIS_AUDIENCE[impact.effectiveAfter] })}
                 </p>
                 {impact.narrows && (
-                  <p role="alert" className="m-0 rounded-md bg-warn-surface px-3 py-2 text-caption text-warn-fg">
-                    {t("会收窄访问：全体成员从「{before}」变为「{after}」。目录或资产上单独授权的人不受影响。", { before: VIS_AUDIENCE[impact.effectiveBefore], after: VIS_AUDIENCE[impact.effectiveAfter] })}
-                  </p>
+                  <div role="alert" className="flex flex-col gap-1 rounded-md bg-warn-surface px-3 py-2 text-caption text-warn-fg">
+                    {impact.effectiveAfter !== impact.effectiveBefore && (
+                      <p className="m-0">{t("会收窄访问：全体成员从「{before}」变为「{after}」。", { before: VIS_AUDIENCE[impact.effectiveBefore], after: VIS_AUDIENCE[impact.effectiveAfter] })}</p>
+                    )}
+                    {impact.losingCount > 0 && (
+                      <p className="m-0">
+                        {t("{n} 人会失去访问或权限降低：{who}", {
+                          n: impact.losingCount,
+                          who: joinList(impact.losing.map((l) => t("{name}（{before} → {after}）", { name: l.name, before: LEVEL_SHORT[l.before] ?? l.before, after: LEVEL_SHORT[l.after] ?? l.after }))) + (impact.losingCount > impact.losing.length ? t("等") : ""),
+                        })}
+                      </p>
+                    )}
+                  </div>
                 )}
                 {impact.widens && (
                   <p className="m-0 rounded-md bg-info-bg px-3 py-2 text-caption text-info-fg">
@@ -722,7 +745,7 @@ function MoveDialog({ item, onClose, onMoved }: { item: LibraryItem; onClose: ()
           <Button variant="secondary" onClick={onClose}>
             {t("取消")}
           </Button>
-          <Button variant={impact?.narrows ? "danger" : "primary"} disabled={busy || target === item.parentId} onClick={() => void submit()}>
+          <Button variant={impact?.narrows ? "danger" : "primary"} disabled={busy || target === item.parentId || !impact} onClick={() => void submit()}>
             {busy ? t("移动中…") : impact?.narrows ? t("移动（收窄访问）") : t("移动")}
           </Button>
         </DialogFooter>

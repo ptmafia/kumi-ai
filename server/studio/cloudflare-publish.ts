@@ -353,7 +353,7 @@ export type AppAssetData = {
   /** 应用即扩展（spec 2026-10-06 §2.1）：manifest、作者、可见性、版本 */
   manifest: AppManifest;
   ownerId: string;
-  visibility: "private" | "workspace";
+  visibility: "private" | "workspace" | "folder";
   version: number;
   /** manifest.icon 内联成的 data URL（主应用 CSP 的 img-src 只允许 'self' 与 data:） */
   iconData?: string;

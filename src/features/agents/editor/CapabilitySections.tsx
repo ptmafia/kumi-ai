@@ -13,7 +13,7 @@ import { useToolLabeler } from "@/features/conversation/useToolLabeler";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { MCP_UNAVAILABLE_HINT, danglingText, limitReason, mcpState, mcpToolsText, toggleId, toolTags } from "../capabilities";
-import { FIELD_LABEL, LIMITS, danglingRefs, type IdListKey } from "../model";
+import { FIELD_LABEL, LIMITS, danglingRefs, hiddenRefsOf, type IdListKey } from "../model";
 import { fieldDomId } from "../sections";
 import { Section } from "./FormField";
 import type { AgentForm, SectionProps } from "./useAgentForm";
@@ -28,6 +28,7 @@ function ChoiceGroup({
   form,
   readOnly,
   dangling,
+  hidden = 0,
   empty,
   items,
 }: {
@@ -37,6 +38,8 @@ function ChoiceGroup({
   form: AgentForm;
   readOnly: boolean;
   dangling: number;
+  /** 绑定着、但在我看不到的目录里的（保存时保留） */
+  hidden?: number;
   empty: string;
   items: Item[];
 }) {
@@ -59,6 +62,7 @@ function ChoiceGroup({
       </div>
       {error && <FieldError>{error}</FieldError>}
       {dangling > 0 && <p className="m-0 text-caption text-warn-fg">{danglingText(field, dangling)}</p>}
+      {hidden > 0 && <p className="m-0 text-caption text-ink-3">{t("另有 {n} 项绑定在你无权查看的目录里，保存时会保留。", { n: hidden })}</p>}
       {items.length === 0 ? (
         <p className="m-0 text-caption text-ink-3">{empty}</p>
       ) : (
@@ -103,6 +107,7 @@ const countOf = (list: { key: IdListKey }[], key: IdListKey) => list.filter((x) 
 /** 能力（spec §9.2）：Skills、工具、MCP 三组，上限 30 / 30 / 10。 */
 export function CapabilitySection({ form, readOnly, data }: SectionProps) {
   const dangling = danglingRefs(form.draft, data.resources);
+  const hidden = hiddenRefsOf(form.draft, data.resources);
   const of = (kind: string) => data.resources.filter((r) => r.kind === kind);
   return (
     <Section
@@ -117,6 +122,7 @@ export function CapabilitySection({ form, readOnly, data }: SectionProps) {
         title={FIELD_LABEL.skillIds}
         manage={{ name: "connections", tab: "skills" }}
         dangling={countOf(dangling, "skillIds")}
+        hidden={countOf(hidden, "skillIds")}
         empty={t("技能库为空。先上传 SKILL.md 或完整 ZIP 技能包，再绑定给 Agent。")}
         items={of("skill").map((s) => ({
           id: s.id,
@@ -141,6 +147,7 @@ export function CapabilitySection({ form, readOnly, data }: SectionProps) {
         title={FIELD_LABEL.toolIds}
         manage={{ name: "connections", tab: "tools" }}
         dangling={countOf(dangling, "toolIds")}
+        hidden={countOf(hidden, "toolIds")}
         empty={t("还没有工具。")}
         items={of("tool").map((tool) => {
           const tag = toolTags(tool);
@@ -175,6 +182,7 @@ export function CapabilitySection({ form, readOnly, data }: SectionProps) {
         title={FIELD_LABEL.mcpIds}
         manage={{ name: "connections", tab: "mcp" }}
         dangling={countOf(dangling, "mcpIds")}
+        hidden={countOf(hidden, "mcpIds")}
         empty={t("尚未添加 MCP 服务。支持 Streamable HTTP 与 SSE 连接。")}
         items={of("mcp").map((m) => {
           const st = mcpState(m);
@@ -208,6 +216,7 @@ export function SubAgentSection({ form, readOnly, data, agentId }: SectionProps)
         field="subAgentIds"
         title={FIELD_LABEL.subAgentIds}
         dangling={countOf(danglingRefs(form.draft, data.resources), "subAgentIds")}
+        hidden={countOf(hiddenRefsOf(form.draft, data.resources), "subAgentIds")}
         empty={t("还没有其他 Agent 可以作为子 Agent。先创建一个专职 Agent 再回来绑定。")}
         items={others.map((a) => ({
           id: a.id,

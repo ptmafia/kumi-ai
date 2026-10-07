@@ -3,7 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { In, IsNull, LessThan, Not } from "typeorm";
 import { z } from "zod";
-import { getDataSource, isUniqueViolation, repo } from "../db/data-source.ts";
+import { getDataSource, isSerializationFailure, isUniqueViolation, repo } from "../db/data-source.ts";
 import { Assets, EvalPolicies, EvalResults, EvalRuns, Runs, Sessions, Workspaces, type EvalResultRow, type EvalRunRow } from "../db/entities.ts";
 import { authorize, evalMetricsSchema, fail, now, parse, requireEdit, resource, resources, transaction, type Context } from "../store";
 import { createAsset, onPurge, purgeAsset, updateAsset } from "../assets/repo";
@@ -329,8 +329,23 @@ async function lockRun(runId: string): Promise<EvalRunRow | null> {
  * 取消也不会被收尾中的行改回去。状态只会从「进行中」变成「已完成」（取消、自动评估不变）。
  * 通过率只算打完分的（done）；评判出错、运行出错的单独计数，不算 Agent 的质量问题。
  */
+/**
+ * mysql 的间隙锁死锁、pg 的序列化失败：同一任务的几行并发处理完时会撞上（实测 mysql ER_LOCK_DEADLOCK）。
+ * 语句 / 事务已整体回滚，按数据库的建议重试。
+ */
+async function retryConflict<T>(fn: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fn();
+    } catch (e) {
+      if (attempt >= 4 || !isSerializationFailure(e)) throw e;
+      await new Promise((r) => setTimeout(r, 10 * 2 ** attempt + Math.random() * 10));
+    }
+  }
+}
+
 async function refreshRun(runId: string): Promise<void> {
-  await transaction(async () => {
+  await retryConflict(() => transaction(async () => {
     const run = await lockRun(runId);
     if (!run) return;
     const rows = await repo(EvalResults).find({ where: { evalRunId: runId }, select: { id: true, status: true, passed: true, scores: true } });
@@ -361,7 +376,7 @@ async function refreshRun(runId: string): Promise<void> {
         ...(finish ? { status: "completed", finishedAt: now() } : {}),
       },
     );
-  });
+  }));
 }
 
 /** 只有发起人或工作空间所有者能取消、删除评估任务 */
@@ -726,7 +741,9 @@ let active = 0;
 let ticking = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let started = false;
-let idleWaiters: (() => void)[] = [];
+/** 等队列清空的（测试用）：只由登记之后才开始的 tick 判定清空——之前开始的 tick 看到的是旧状态 */
+let idleWaiters: { after: number; resolve: () => void }[] = [];
+let tickSeq = 0;
 
 function kick(): void {
   if (!started) return;
@@ -752,6 +769,7 @@ async function tick(): Promise<void> {
     return;
   }
   ticking = true;
+  const seq = ++tickSeq;
   try {
     // 心跳过期的（实例崩溃 / 重启）放回队列；重试次数用完的记为出错
     const stale = now() - STALE_MS;
@@ -775,12 +793,14 @@ async function tick(): Promise<void> {
         .getMany();
       for (const c of candidates) {
         if (active >= CONCURRENCY) break;
-        const claimed = await repo(EvalResults)
-          .createQueryBuilder()
-          .update()
-          .set({ status: "running", instanceId: INSTANCE_ID, heartbeatAt: now(), attempts: () => `${quoteCol("attempts")} + 1` })
-          .where("id = :id AND status = :st", { id: c.id, st: "pending" })
-          .execute();
+        const claimed = await retryConflict(() =>
+          repo(EvalResults)
+            .createQueryBuilder()
+            .update()
+            .set({ status: "running", instanceId: INSTANCE_ID, heartbeatAt: now(), attempts: () => `${quoteCol("attempts")} + 1` })
+            .where("id = :id AND status = :st", { id: c.id, st: "pending" })
+            .execute(),
+        );
         if (!claimed.affected) continue;
         active++;
         void processRow(c.id).finally(() => {
@@ -794,10 +814,10 @@ async function tick(): Promise<void> {
   } finally {
     ticking = false;
   }
-  if (active === 0 && !(await repo(EvalResults).existsBy({ status: "pending" }).catch(() => false))) {
-    const w = idleWaiters;
-    idleWaiters = [];
-    for (const f of w) f();
+  if (active === 0 && idleWaiters.some((w) => w.after < seq) && !(await repo(EvalResults).existsBy({ status: "pending" }).catch(() => false))) {
+    const ready = idleWaiters.filter((w) => w.after < seq);
+    idleWaiters = idleWaiters.filter((w) => w.after >= seq);
+    for (const w of ready) w.resolve();
   }
   if (started && !timer) timer = setTimeout(() => void tick(), active ? 1000 : 2000);
 }
@@ -810,16 +830,19 @@ function quoteCol(c: string): string {
 export function _drainEvals(timeoutMs = 60_000): Promise<void> {
   return new Promise((resolve, reject) => {
     const t = setTimeout(() => reject(new Error("评估队列没有在时限内清空")), timeoutMs);
-    idleWaiters.push(() => {
-      clearTimeout(t);
-      resolve();
+    idleWaiters.push({
+      after: tickSeq,
+      resolve: () => {
+        clearTimeout(t);
+        resolve();
+      },
     });
     kick();
   });
 }
 
 async function heartbeat(id: string): Promise<void> {
-  await repo(EvalResults).update({ id, status: "running", instanceId: INSTANCE_ID }, { heartbeatAt: now() });
+  await retryConflict(() => repo(EvalResults).update({ id, status: "running", instanceId: INSTANCE_ID }, { heartbeatAt: now() }));
 }
 
 /** 运行限流 / 排空：放回队列，延后一段时间再认领，不算一次尝试 */
@@ -860,7 +883,7 @@ async function processRow(id: string): Promise<void> {
     // 评判出错（模型不可用、回复不合格式）不是 Agent 的质量问题：这一行记为出错，不进通过率
     const judgeError = scores.find((m) => m.error)?.error;
     const latest = await repo(EvalRuns).findOne({ where: { id: run.id }, select: { id: true, status: true } });
-    await repo(EvalResults).update(
+    await retryConflict(() => repo(EvalResults).update(
       { id, status: "running" },
       {
         status: latest?.status === "cancelled" ? "cancelled" : judgeError ? "error" : "done",
@@ -874,9 +897,19 @@ async function processRow(id: string): Promise<void> {
         error: judgeError ? msg("评判出错") : null,
         finishedAt: now(),
       },
-    );
+    ));
   } catch (e) {
-    if (e instanceof RetryLater) {
+    if (isSerializationFailure(e)) {
+      // 处理途中撞上数据库并发冲突（重试也没过）：放回队列马上再来，不算一次尝试，也不记成出错
+      await retryConflict(() =>
+        repo(EvalResults)
+          .createQueryBuilder()
+          .update()
+          .set({ status: "pending", instanceId: null, heartbeatAt: null, attempts: () => `${quoteCol("attempts")} - 1` })
+          .where("id = :id AND status = :st", { id, st: "running" })
+          .execute(),
+      ).catch(() => undefined);
+    } else if (e instanceof RetryLater) {
       await repo(EvalResults)
         .createQueryBuilder()
         .update()
@@ -886,12 +919,12 @@ async function processRow(id: string): Promise<void> {
         .catch(() => undefined);
     } else {
       const latest = await repo(EvalRuns).findOne({ where: { id: row.evalRunId }, select: { id: true, status: true } }).catch(() => null);
-      await repo(EvalResults)
-        .update(
+      await retryConflict(() =>
+        repo(EvalResults).update(
           { id, status: "running" },
           latest?.status === "cancelled" ? { status: "cancelled", finishedAt: now() } : { status: "error", passed: null, error: String((e as Error).message ?? e).slice(0, 1000), finishedAt: now() },
-        )
-        .catch(() => undefined);
+        ),
+      ).catch(() => undefined);
     }
   } finally {
     clearInterval(hb);

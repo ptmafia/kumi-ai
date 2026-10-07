@@ -306,7 +306,6 @@ const dict: Record<string, string> = {
   "保持现有分享；全体成员：{who}": "Keeps current sharing. Everyone in the workspace: {who}",
   "移入后跟随目录「{folder}」；全体成员：{who}": "After the move it follows the folder “{folder}”. Everyone in the workspace: {who}",
   "移出到根目录后恢复这类资产的默认分享；全体成员：{who}": "Moving to the top level restores the default sharing for this kind of asset. Everyone in the workspace: {who}",
-  "会收窄访问：全体成员从「{before}」变为「{after}」。目录或资产上单独授权的人不受影响。": "This narrows access: everyone in the workspace goes from “{before}” to “{after}”. People granted access on the folder or the asset are not affected.",
   "会扩大访问：全体成员从「{before}」变为「{after}」。": "This widens access: everyone in the workspace goes from “{before}” to “{after}”.",
   "移动（收窄访问）": "Move (narrows access)",
   "跟随目录": "Follows folder",
@@ -318,5 +317,13 @@ const dict: Record<string, string> = {
   " 等 {n} 人": " ({n} people in total)",
   "下面的设置只能在目录之上再多开放，不能比目录更窄。": "The settings below can only open access further than the folder does, not narrow it.",
   "跟随目录（不额外开放）": "Follow the folder (no extra access)",
+  "不能访问": "no access",
+  "不能移到这里：{error}": "Can't move here: {error}",
+  "会收窄访问：全体成员从「{before}」变为「{after}」。": "This narrows access: everyone in the workspace goes from “{before}” to “{after}”.",
+  "{n} 人会失去访问或权限降低：{who}": "{n} people will lose access or get a lower permission: {who}",
+  "{name}（{before} → {after}）": "{name} ({before} → {after})",
+  "等": " and others",
+  "跟随所在目录（你无权查看这个目录）：{who}": "Follows its folder (you can't view that folder): {who}",
+  "你无权查看的上级目录上授权的人没有列出。": "People granted access on parent folders you can't view are not listed.",
 };
 export default dict;

@@ -370,5 +370,6 @@ const dict: Record<string, string> = {
   "应用已被作者下线，只有作者能重新发布": "The author has unpublished this app — only the author can publish it again",
   "缺少目标目录": "Target folder is missing",
   "目录里有 {n} 个不能进回收站的资产（Agent、技能、工具、应用等）：先把它们移出目录或单独删除": "The folder contains {n} assets that can't go to the trash (agents, skills, tools, apps, etc.). Move them out of the folder or delete them individually first.",
+  "目标目录不存在或已删除": "The target folder doesn't exist or has been deleted",
 };
 export default dict;

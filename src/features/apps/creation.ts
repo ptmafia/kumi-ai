@@ -83,15 +83,15 @@ export function missingInfo(m: AppCreateReadiness["missing"][number]): { label: 
   }
 }
 
-export type AppStage = "private" | "shared" | "listed";
+export type AppStage = "private" | "folder" | "shared" | "listed";
 
 /** 我的应用处在哪个阶段：仅自己可见 → 已分享到空间 → 已上架商店 */
 export function stageOf(a: Pick<AppSummary, "listed" | "visibility">): AppStage {
   if (a.listed) return "listed";
-  return a.visibility === "workspace" ? "shared" : "private";
+  return a.visibility === "workspace" ? "shared" : a.visibility === "folder" ? "folder" : "private";
 }
 
-export const STAGE_LABEL: Record<AppStage, string> = { private: t("仅自己可见"), shared: t("已分享到空间"), listed: t("已上架商店") };
+export const STAGE_LABEL: Record<AppStage, string> = { private: t("仅自己可见"), folder: t("跟随目录"), shared: t("已分享到空间"), listed: t("已上架商店") };
 
 /** 描述的第一行作为标题预览（与服务端一致：最多 40 个字符） */
 export function titleOf(description: string): string {

@@ -349,15 +349,26 @@ export function draftToPayload(d: AgentDraft): { name: string; data: AgentConfig
 
 const refKey = (kind: string, id: string) => `${kind}:${id}`;
 
+/** 资源表里各 Agent 标出的「还存在、但我看不到」的绑定（服务端 withHiddenRefs）：保留，不算已删除 */
+export function hiddenRefIds(resources: Resource[]): Set<string> {
+  return new Set(resources.flatMap((r) => r.hiddenRefs ?? []));
+}
+/** 配置里引用了、我看不到但还存在的（在别人的目录里）：编辑页说明会保留 */
+export function hiddenRefsOf(d: Pick<AgentConfig, IdListKey>, resources: Resource[]): { key: IdListKey; id: string }[] {
+  const hidden = hiddenRefIds(resources);
+  return ID_LISTS.flatMap(({ key }) => d[key].filter((id) => hidden.has(id)).map((id) => ({ key, id })));
+}
 /** 配置里引用了、但传入的资源表里已经没有（或 kind 不对）的资源。资源表必须与这份配置来自同一时刻（裁定 M2-2、M2-3）。 */
 export function danglingRefs(d: Pick<AgentConfig, IdListKey>, resources: Resource[]): { key: IdListKey; id: string }[] {
   const have = new Set(resources.map((r) => refKey(r.kind, r.id)));
-  return ID_LISTS.flatMap(({ key, kind }) => d[key].filter((id) => !have.has(refKey(kind, id))).map((id) => ({ key, id })));
+  const hidden = hiddenRefIds(resources);
+  return ID_LISTS.flatMap(({ key, kind }) => d[key].filter((id) => !have.has(refKey(kind, id)) && !hidden.has(id)).map((id) => ({ key, id })));
 }
 export function stripDangling<T extends Pick<AgentConfig, IdListKey>>(d: T, resources: Resource[]): T {
   const have = new Set(resources.map((r) => refKey(r.kind, r.id)));
+  const hidden = hiddenRefIds(resources);
   const next = { ...d };
-  for (const { key, kind } of ID_LISTS) (next as Pick<AgentConfig, IdListKey>)[key] = d[key].filter((id) => have.has(refKey(kind, id)));
+  for (const { key, kind } of ID_LISTS) (next as Pick<AgentConfig, IdListKey>)[key] = d[key].filter((id) => have.has(refKey(kind, id)) || hidden.has(id));
   return next;
 }
 export function toSavePayload(d: AgentDraft, resources: Resource[]): { name: string; data: AgentConfig } {

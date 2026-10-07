@@ -1,5 +1,5 @@
 import { msg, NEW_SESSION_NAME, NEW_SESSION_NAMES, translate } from "../shared/i18n/index.ts";
-import { CONFIG_LIST_KINDS, sessionArtifacts } from "./store";
+import { CONFIG_LIST_KINDS, agentRefIds, sessionArtifacts, withHiddenRefs } from "./store";
 import { requestLocale } from "./locale.ts";
 import { timingSafeEqual } from "node:crypto";
 import { deleteSessionUploads, readUpload } from "./studio/uploads";
@@ -266,7 +266,7 @@ function messageText(m: any): string {
 async function listConfigResources(ctx: Context) {
   const { listAssets } = await import("./assets/repo");
   const { toResource } = await import("./store");
-  return (await listAssets(ctx, { kinds: CONFIG_LIST_KINDS, withData: true, pageContent: false })).map(toResource);
+  return withHiddenRefs(ctx, (await listAssets(ctx, { kinds: CONFIG_LIST_KINDS, withData: true, pageContent: false })).map(toResource));
 }
 
 async function workspaceData(ctx: Context) {
@@ -709,7 +709,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       if (method === "GET" && parts.length === 1)
         return send(res, await listConfigResources(ctx));
       if (method === "GET" && parts[1])
-        return send(res, (await resource(ctx, parts[1])));
+        return send(res, (await withHiddenRefs(ctx, [await resource(ctx, parts[1])]))[0]);
       requireEdit(ctx);
       // 限定了 Agent 的 API Key 只能改自己范围内的 Agent，不能建 / 改 / 删其他资源
       if (ctx.agentScope?.length && !(method !== "POST" && parts[1] && ctx.agentScope.includes(parts[1]))) fail(403, "此 API Key 无权修改这个资源");
@@ -738,7 +738,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         if (b.kind === "artifact" && (b.data as { format?: string })?.format === "app" && !old) fail(400, "应用要通过发布产生");
         // 应用资产经通用接口只能改名称与描述；地址、脚本名、作者、manifest 等由发布 / 分享 / 下线接口维护
         const input = old?.kind === "artifact" && old.data?.format === "app" ? { ...old.data, description: String(b.data?.description ?? old.data.description) } : b.data;
-        const data = await validateResource(ctx, b.kind as Kind, input);
+        const data = await validateResource(ctx, b.kind as Kind, input, old?.kind === "agent" ? new Set(agentRefIds(old.data)) : undefined);
         if (b.kind === "provider") await validateUrl(data.baseUrl);
         if ((b.kind === "tool" && data.type === "http") || b.kind === "mcp") {
           await validateUrl(data.url);

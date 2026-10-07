@@ -74,7 +74,7 @@ type Listing =
   | { status: "error"; message: string }
   | { status: "ready"; items: LibraryItem[]; ancestors: { id: string; name: string }[]; nextCursor: string | null; append: Append };
 type RowAction = "rename" | "share" | "delete" | "move" | "transfer";
-type Pending = { type: RowAction; item: LibraryItem } | { type: "folder" } | { type: "empty-trash" } | null;
+type Pending = { type: RowAction; item: LibraryItem } | { type: "folder" } | { type: "empty-trash"; before: number; count: number | null } | null;
 type Person = { id: string; name: string; email: string; role: string };
 
 /**
@@ -175,7 +175,14 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
           <>
             <SearchInput value={query} onChange={setQuery} placeholder={t("搜索资产")} className="w-56" />
             {trash && items.some(canManage) && (
-              <Button variant="secondary" onClick={() => setPending({ type: "empty-trash" })}>
+              <Button variant="secondary" onClick={() => {
+                  // 范围定在打开确认框这一刻：之后才进回收站的不会被一起删掉；先显示「全部」，数量取回后再写明
+                  const before = Date.now();
+                  setPending({ type: "empty-trash", before, count: null });
+                  void api<{ count: number }>(`/assets/trash/count?before=${before}`)
+                    .then((r) => setPending((p) => (p?.type === "empty-trash" && p.before === before ? { ...p, count: r.count } : p)))
+                    .catch(() => undefined);
+                }}>
                 <Trash2 />
                 {t("清空回收站")}
               </Button>
@@ -399,11 +406,15 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
           open
           onClose={() => setPending(null)}
           title={t("清空回收站？")}
-          description={t("回收站里你能管理的内容会全部彻底删除，无法恢复。")}
+          description={
+            pending.count == null
+              ? t("回收站里你放进去的内容会全部彻底删除，无法恢复。")
+              : t("回收站里你放进去的 {n} 项会彻底删除，无法恢复。别人放进回收站的内容不受影响。", { n: pending.count })
+          }
           confirmLabel={t("彻底删除")}
           errorPrefix={t("清空回收站失败：")}
           onConfirm={async () => {
-            const r = (await del("/assets/trash")) as { purged: number; skipped: number };
+            const r = (await del(`/assets/trash?before=${pending.before}`)) as { purged: number; skipped: number };
             if (r.skipped) toast.warning(t("已彻底删除 {n} 项，{m} 项没能删除，请稍后重试。", { n: r.purged, m: r.skipped }));
             else toast.success(t("已清空回收站"));
             await reload();

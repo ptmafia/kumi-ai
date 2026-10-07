@@ -1130,7 +1130,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         auditFilterFrom(url.searchParams),
       );
       // 操作人、对象按批补上名字（已移出的成员、已删除的资产也尽量给出名字）
-      return send(res, { entries: await describeAuditEntries(ctx.workspaceId, page.entries) });
+      return send(res, { entries: await describeAuditEntries(ctx, page.entries) });
     }
     // CSV 导出（只有所有者）：与列表同样的筛选，UTF-8 带 BOM，最多 5 万行，逐批写出
     if (parts[0] === "audit" && parts[1] === "export.csv" && parts.length === 2 && method === "GET") {
@@ -1145,12 +1145,30 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         "X-Content-Type-Options": "nosniff",
       });
       if (!first.done) res.write(first.value);
+      // 对方断开（取消下载）就停：不再查库，也不永远等一个不会来的 drain
+      const gone = () => res.destroyed || res.writableEnded;
       try {
-        for await (const c of chunks) if (!res.write(c)) await new Promise((r) => res.once("drain", r));
+        for await (const c of chunks) {
+          if (gone()) break;
+          if (!res.write(c))
+            await new Promise<void>((r) => {
+              const done = () => {
+                res.off("drain", done);
+                res.off("close", done);
+                r();
+              };
+              res.once("drain", done);
+              res.once("close", done);
+            });
+        }
+        if (gone()) await chunks.return(undefined);
       } catch (e) {
+        // 写到一半出错：直接断开连接，浏览器显示下载失败，而不是拿到一份看起来完整、实际被截断的文件
         log.error("审计导出中断", { err: e });
+        res.destroy(e as Error);
+        return;
       }
-      res.end();
+      if (!gone()) res.end();
       return;
     }
     if (parts[0] === "mcp" && parts[2] === "authorize" && method === "POST") {

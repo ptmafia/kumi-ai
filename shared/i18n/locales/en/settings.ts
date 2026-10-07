@@ -367,5 +367,7 @@ const dict: Record<string, string> = {
   "关闭公开链接": "Turn off public links",
   "开启应用发布": "Turn on app publishing",
   "关闭应用发布": "Turn off app publishing",
+  "{kind}（非公开）": "{kind} (private)",
+  "非公开的资产": "Private asset",
 };
 export default dict;

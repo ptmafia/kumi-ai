@@ -256,7 +256,6 @@ const dict: Record<string, string> = {
   "更新时间": "Updated",
   "移到回收站：{time}": "Moved to Trash: {time}",
   "清空回收站？": "Empty Trash?",
-  "回收站里你能管理的内容会全部彻底删除，无法恢复。": "Everything in Trash that you can manage will be permanently deleted. This can't be undone.",
   "清空回收站失败：": "Couldn't empty Trash: ",
   "已彻底删除 {n} 项，{m} 项没能删除，请稍后重试。": "Permanently deleted {n} items; {m} couldn't be deleted. Please try again later.",
   "已清空回收站": "Trash emptied",
@@ -284,5 +283,7 @@ const dict: Record<string, string> = {
   "邀请成员": "Invite member",
   "成员": "Members",
   "缺少 sessionId": "sessionId is required",
+  "回收站里你放进去的内容会全部彻底删除，无法恢复。": "Everything you moved to Trash will be permanently deleted. This can't be undone.",
+  "回收站里你放进去的 {n} 项会彻底删除，无法恢复。别人放进回收站的内容不受影响。": "The {n} items you moved to Trash will be permanently deleted. This can't be undone. Items other people moved to Trash aren't affected.",
 };
 export default dict;

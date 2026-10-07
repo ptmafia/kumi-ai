@@ -58,6 +58,11 @@
  */
 :lang(ja) body {
   line-break: strict;
+  /* break-word 不改变最小内容宽度：表格单元格、flex 子项不会被挤成一两个字宽；
+     超长不可断的串（URL、ID）只在正文段落里用 anywhere 强制断开 */
+  overflow-wrap: break-word;
+}
+:lang(ja) :is(p, li, dd, blockquote) {
   overflow-wrap: anywhere;
 }
 :lang(ja) :is(h1, h2, h3, h4, h5, h6, p, li, dt, dd, label, button, [role="button"], th, td, figcaption, blockquote) {

@@ -425,7 +425,8 @@ export async function shareAsset(
 }
 
 export async function sharingOf(ctx: Context, id: string) {
-  const a = await getAsset(ctx, id, { withData: false });
+  // 回收站里的资产同样能看分享设置（详情页带 ?trash=1 时）
+  const a = await getAsset(ctx, id, { withData: false, includeDeleted: true });
   const grants = await repo(AssetGrants).find({ where: { assetId: id } });
   return { visibility: a.visibility, ownerId: a.ownerId, grants: grants.map((g) => ({ userId: g.userId, permission: g.permission })) };
 }

@@ -188,3 +188,29 @@ test("回收站：条目带 purgeAt（删除后 30 天）；清空回收站逐�
   for (const id of [folder.body.id, inner.id, loose.id]) assert.equal((await call(ALICE, `/assets/${id}?trash=1`)).status, 404);
   assert.ok((await call(BOB, "/assets?scope=trash")).body.items.some((x: any) => x.id === bobs.id), "别人的回收站不受影响");
 });
+
+test("清空回收站：只删自己的、确认时刻之前进回收站的；同事的（哪怕所有者能管理）不动；API Key 不能清空", async () => {
+  const OWNER_C = await cookieOf("u_aa_owner");
+  const mk = (name: string, ctx: any) => addResource(ctx, "artifact", name, { format: "html", content: "<p/>", description: "", agentId: "", sessionId: "" });
+  const colleague = await mk("同事共享的页面", alice);
+  await call(ALICE, `/assets/${colleague.id}/sharing`, "PUT", { visibility: "edit" });
+  await call(ALICE, `/assets/${colleague.id}`, "DELETE");
+  const mine = await mk("所有者自己的页面", owner);
+  await call(OWNER_C, `/assets/${mine.id}`, "DELETE");
+  const before = Date.now();
+  await new Promise((r) => setTimeout(r, 5));
+  const late = await mk("之后才删的页面", owner);
+  const delLate = await call(OWNER_C, `/assets/${late.id}`, "DELETE");
+  assert.equal(delLate.body.purged, false, "删除之后的页面应进回收站：" + JSON.stringify(delLate.body));
+  assert.equal((await call(OWNER_C, `/assets/trash/count?before=${before}`)).body.count, 1);
+  const t0 = (await call(OWNER_C, "/assets?scope=trash")).body.items.map((x: any) => [x.name, x.deletedAt, x.ownerId]);
+  const r = await call(OWNER_C, `/assets/trash?before=${before}`, "DELETE");
+  assert.equal(r.body.purged, 1, JSON.stringify(r.body) + JSON.stringify(t0) + " before=" + before);
+  const t1 = (await call(OWNER_C, "/assets?scope=trash")).body.items.map((x: any) => [x.name, x.deletedAt]);
+  const lateNow = await call(OWNER_C, `/assets/${late.id}?trash=1`);
+  assert.deepEqual(t1.map((x: any) => x[0]).sort(), ["之后才删的页面", "同事共享的页面"].sort());
+  assert.equal(lateNow.status, 200, "确认之后才进回收站的保留：" + JSON.stringify(lateNow.body));
+  assert.equal((await call(ALICE, `/assets/${colleague.id}?trash=1`)).status, 200, "同事的保留");
+  const { emptyTrash } = await import("../server/assets/api.ts");
+  await assert.rejects(emptyTrash({ ...owner, apiKeyId: "k" } as any, Date.now()), (e: any) => e.status === 403);
+});

@@ -5,12 +5,13 @@ import { In } from "typeorm";
 import { repo } from "./db/data-source.ts";
 import { ApiKeys, Assets, Invites, StoreListings, Users } from "./db/entities.ts";
 import { auditEntries, type Context } from "./store";
+import { permissionsOf } from "./assets/acl";
 import { auditActionSource, type AuditFilter } from "../shared/audit.ts";
 import { translate, type Locale } from "../shared/i18n/index.ts";
 
 type Entry = Awaited<ReturnType<typeof auditEntries>>["entries"][number];
 /** targetAvailable：对象是资产且还在（没进回收站、没被删）——界面据此决定能不能点开 */
-export type DescribedEntry = Entry & { actorName: string | null; targetName: string | null; targetKind: string | null; targetAvailable: boolean };
+export type DescribedEntry = Entry & { actorName: string | null; targetName: string | null; targetKind: string | null; targetAvailable: boolean; targetHidden?: boolean };
 
 const API_KEY_ACTOR = "api-key:";
 const assetIdOf = (e: Entry): string | null => {
@@ -19,8 +20,13 @@ const assetIdOf = (e: Entry): string | null => {
   return null;
 };
 
-/** 按批补名字。查不到（已彻底删除、已移出）时用条目自己记下的名字（detail.name / email），再查不到就是 null，界面显示 ID */
-export async function describeAuditEntries(workspaceId: string, entries: Entry[]): Promise<DescribedEntry[]> {
+/**
+ * 按批补名字。查不到（已彻底删除、已移出）时用条目自己记下的名字（detail.name / email），再查不到就是 null，界面显示 ID。
+ * 资产名按查看者的权限：工作空间所有者也看不到成员私有内容（隐私优先，server/assets/acl.ts）——
+ * 看不到的资产不给名字，条目里记下的 detail 也不返回（targetHidden）；已彻底删除的资产只有操作者本人能看到当时记下的名字。
+ */
+export async function describeAuditEntries(ctx: Context, entries: Entry[]): Promise<DescribedEntry[]> {
+  const workspaceId = ctx.workspaceId;
   const userIds = new Set<string>();
   const keyIds = new Set<string>();
   const assetIds = new Set<string>();
@@ -41,13 +47,14 @@ export async function describeAuditEntries(workspaceId: string, entries: Entry[]
   const [users, keys, assets, invites, listings] = await Promise.all([
     userIds.size ? repo(Users).find({ where: { id: In(ids(userIds)) }, select: { id: true, name: true } }) : [],
     keyIds.size ? repo(ApiKeys).find({ where: { id: In(ids(keyIds)), workspaceId }, select: { id: true, name: true } }) : [],
-    assetIds.size ? repo(Assets).find({ where: { id: In(ids(assetIds)), workspaceId }, select: { id: true, name: true, kind: true, deletedAt: true } }) : [],
+    assetIds.size ? repo(Assets).find({ where: { id: In(ids(assetIds)), workspaceId }, select: { id: true, name: true, kind: true, deletedAt: true, ownerId: true, visibility: true, summary: true } }) : [],
     inviteIds.size ? repo(Invites).find({ where: { id: In(ids(inviteIds)), workspaceId }, select: { id: true, email: true } }) : [],
     listingIds.size ? repo(StoreListings).find({ where: { id: In(ids(listingIds)) }, select: { id: true, name: true } }) : [],
   ]);
   const userName = new Map(users.map((u) => [u.id, u.name]));
   const keyName = new Map(keys.map((k) => [k.id, k.name]));
   const asset = new Map(assets.map((a) => [a.id, a]));
+  const seeable = await permissionsOf(ctx, assets);
   const inviteEmail = new Map(invites.map((i) => [i.id, i.email]));
   const listingName = new Map(listings.map((l) => [l.id, l.name]));
   return entries.map((e) => {
@@ -59,6 +66,8 @@ export async function describeAuditEntries(workspaceId: string, entries: Entry[]
     const a = assetIdOf(e);
     if (a) {
       const row = asset.get(a);
+      const visible = row ? (seeable.get(row.id) ?? "none") !== "none" : e.userId === ctx.userId;
+      if (!visible) return { ...e, detail: {}, actorName, targetName: null, targetKind: row?.kind ?? null, targetAvailable: false, targetHidden: true };
       targetAvailable = !!row && row.deletedAt == null;
       targetName = row?.name ?? (typeof d.name === "string" ? d.name : null);
       targetKind = row?.kind ?? (typeof d.kind === "string" ? d.kind : null);
@@ -90,7 +99,8 @@ const CSV_BATCH = 1000;
 const csvCell = (v: unknown) => {
   let s = v === null || v === undefined ? "" : String(v);
   // 以 = + - @ 开头的单元格在 Excel 里会被当公式执行（CSV 注入）：前面加单引号
-  if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+  // 全角的 ＝＋－＠ 在日文 Excel 里同样可能被当公式
+  if (/^[=+\-@\t\r＝＋－＠]/.test(s)) s = "'" + s;
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
@@ -134,7 +144,7 @@ export async function* auditCsv(ctx: Context, filter: AuditFilter, lang: Locale,
   let first = true;
   for (;;) {
     const page = await auditEntries(ctx, Math.min(CSV_BATCH, AUDIT_EXPORT_MAX - written), before, filter);
-    const rows = await describeAuditEntries(ctx.workspaceId, page.entries);
+    const rows = await describeAuditEntries(ctx, page.entries);
     let chunk = first ? "﻿" + header.map(csvCell).join(",") + "\r\n" : "";
     first = false;
     for (const e of rows) {

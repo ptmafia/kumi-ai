@@ -336,5 +336,7 @@ const dict: Record<string, string> = {
   "操作人": "Actor",
   "操作": "Action",
   "对象": "Target",
+  "API Key 不能清空回收站": "API keys can't empty the Trash.",
+  "当前密码输错次数过多，请 15 分钟后再试": "Too many incorrect attempts. Try again in 15 minutes.",
 };
 export default dict;

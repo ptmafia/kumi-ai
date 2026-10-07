@@ -55,12 +55,23 @@ export function messageAssetName(sessionName: string, content: string, at: numbe
   return Array.from(title).slice(0, 180).join("") + (detectTextLocale(title) === "en" ? ` (${date})` : `（${date}）`);
 }
 
+/** 「清空回收站」的范围：调用者自己的、在 before（打开确认框时）之前进回收站的。别人放进回收站的内容
+ * （工作空间所有者能管理的同事内容）不在其中——同事还指望 30 天内恢复。 */
+async function ownTrash(ctx: Context, before: number) {
+  return (await listAssets(ctx, { scope: "trash" })).filter((a) => a.ownerId === ctx.userId && Number(a.deletedAt) <= before);
+}
+
+export async function trashCount(ctx: Context, before: number): Promise<number> {
+  return (await ownTrash(ctx, before)).length;
+}
+
 /**
- * 清空回收站：只删「顶层」条目（上级目录不在这批里的），目录由 purgeAsset 连同内容一起删；
+ * 清空回收站：只删自己的、确认时已经在回收站里的；只删「顶层」条目（上级目录不在这批里的），目录由 purgeAsset 连同内容一起删；
  * 单个失败（并发已被删、清理钩子报错……）跳过、计数，不影响其余。purged = 实际消失的条目数（含目录里的内容）。
  */
-export async function emptyTrash(ctx: Context): Promise<{ purged: number; skipped: number }> {
-  const all = await listAssets(ctx, { scope: "trash" });
+export async function emptyTrash(ctx: Context, before: number): Promise<{ purged: number; skipped: number }> {
+  if (ctx.apiKeyId) fail(403, "API Key 不能清空回收站");
+  const all = await ownTrash(ctx, before);
   const ids = new Set(all.map((a) => a.id));
   const roots = all.filter((a) => !a.parentId || !ids.has(a.parentId));
   let skipped = 0;
@@ -236,9 +247,13 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
     return true;
   }
 
-  // DELETE /assets/trash：清空回收站——彻底删除调用者能管理的全部内容（逐个走 purgeAsset，失败的跳过并计数）
+  // GET /assets/trash/count?before= 与 DELETE /assets/trash?before=：清空回收站——只删自己的、确认时已经在回收站里的（逐个走 purgeAsset，失败的跳过并计数）
+  if (method === "GET" && parts[1] === "trash" && parts[2] === "count" && parts.length === 3) {
+    h.send(res, { count: await trashCount(ctx, Number(url.searchParams.get("before")) || Date.now()) });
+    return true;
+  }
   if (method === "DELETE" && parts[1] === "trash" && parts.length === 2) {
-    const r = await emptyTrash(ctx);
+    const r = await emptyTrash(ctx, Number(url.searchParams.get("before")) || Date.now());
     await audit(ctx, "asset.trash.empty", "", r);
     h.send(res, r);
     return true;

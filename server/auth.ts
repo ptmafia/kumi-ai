@@ -254,6 +254,10 @@ export async function updateProfile(userId: string, input: unknown): Promise<{ n
  * 成功后这个账号的其他登录会话全部失效，只保留发起修改的这一个（别处登录着的设备要重新登录）。
  * 当前密码不对返回 400 而不是 401：401 会让前端当成登录过期、弹出重新登录。
  */
+const PASSWORD_WINDOW_MS = 15 * 60_000;
+const PASSWORD_MAX_FAILURES = 10;
+const passwordFailures = new Map<string, { count: number; since: number }>();
+
 export async function changePassword(
   req: Pick<IncomingMessage, "headers">,
   userId: string,
@@ -262,7 +266,16 @@ export async function changePassword(
   const b = parse(z.object({ current: z.string().min(1).max(128), next: accountSchema.shape.password }), input);
   const u = await repo(Users).findOne({ where: { id: userId }, select: { id: true, password: true } });
   if (!u) fail(401, "请先登录");
-  if (!checkPassword(b.current, u!.password)) fail(400, "当前密码不正确");
+  // 按账号计失败次数（会话被盗时换 IP 猜当前密码也会被挡住）：15 分钟内 10 次失败就暂停
+  const t = now();
+  const f = passwordFailures.get(userId);
+  if (f && t - f.since < PASSWORD_WINDOW_MS && f.count >= PASSWORD_MAX_FAILURES) fail(429, "当前密码输错次数过多，请 15 分钟后再试");
+  if (!checkPassword(b.current, u!.password)) {
+    const cur = f && t - f.since < PASSWORD_WINDOW_MS ? f : { count: 0, since: t };
+    passwordFailures.set(userId, { count: cur.count + 1, since: cur.since });
+    fail(400, "当前密码不正确");
+  }
+  passwordFailures.delete(userId);
   if (b.current === b.next) fail(400, "新密码不能与当前密码相同");
   // scrypt 是同步计算，放在数据库调用之外
   const password = hashPassword(b.next);

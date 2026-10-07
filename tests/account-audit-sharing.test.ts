@@ -144,8 +144,17 @@ test("分享设置：GET 返回开关与有效公开链接数（撤销、过期�
 });
 
 test("审计：按操作、操作人、时间筛选；补上操作人与对象名字（资产被删了也有名字）；CSV 导出带 BOM、同样的筛选、只有所有者", async () => {
-  const pg = await repo.createAsset(alice, "page", "周报", { content: "<p>x</p>" });
+  // 共享给成员的页面：所有者看得到名字；成员私有的页面：所有者在审计里也看不到名字（隐私优先）
+  const pg = await repo.createAsset(alice, "page", "周报", { content: "<p>x</p>" }, { visibility: "view" });
   await call(ALICE, `/assets/${pg.id}`, "PATCH", { name: "周报 v2" });
+  const secret = await repo.createAsset(alice, "page", "裁员计划", { content: "<p>x</p>" });
+  await call(ALICE, `/assets/${secret.id}`, "PATCH", { name: "裁员计划 v2" });
+  const hidden = (await call(OWNER, "/audit")).body.entries.find((e: any) => e.action === "asset.update" && e.target === secret.id);
+  assert.equal(hidden.targetName, null);
+  assert.equal(hidden.targetHidden, true);
+  assert.deepEqual(hidden.detail, {}, "记下的名字也不返回");
+  const csvHidden = await fetch(base + "/api/audit/export.csv", { headers: { cookie: OWNER, "x-workspace-id": ws } }).then((r) => r.text());
+  assert.ok(!csvHidden.includes("裁员计划"), "CSV 里也没有");
   const all = await call(OWNER, "/audit");
   assert.equal(all.status, 200);
   const upd = all.body.entries.find((e: any) => e.action === "asset.update" && e.target === pg.id);

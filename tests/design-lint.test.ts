@@ -330,3 +330,24 @@ test("规则 5 补充：<object> 只能出现在 PreviewFrame（E2B 预览）与
   const bad = files.filter((f) => /<object\b/.test(f.s) && !OBJECT_ALLOWED.has(f.p)).map((f) => f.p);
   assert.deepEqual(bad, []);
 });
+
+test("规则 8：按语言调整断行的元素选择器规则放在 @layer base 里，不盖过 truncate / whitespace-nowrap 等工具类", () => {
+  // 不分层的规则优先级高于所有分层规则：曾经 `:lang(zh) p { text-wrap: pretty }` 不分层，把 truncate 的不换行冲掉，窄屏列表名称一字一行
+  const css = readFileSync(join(SRC, "styles/base.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const bad: string[] = [];
+  const stack: string[] = [];
+  let head = "";
+  for (const ch of css) {
+    if (ch === "{") {
+      const sel = head.trim();
+      if (!stack.some((s) => s.startsWith("@layer")) && /:lang\(/.test(sel) && /text-wrap|word-break|overflow-wrap|white-space/.test(css.slice(css.indexOf(sel)).split("}")[0])) bad.push(sel);
+      stack.push(sel);
+      head = "";
+    } else if (ch === "}") {
+      stack.pop();
+      head = "";
+    } else if (ch === ";") head = "";
+    else head += ch;
+  }
+  assert.deepEqual(bad, []);
+});

@@ -186,7 +186,7 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
     <div ref={scroller} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       <PageHeader
         title={SCOPE_TITLE[scope]}
-        description={scope === "all" ? t("团队的页面、文件、应用、存下来的消息、应用数据、会话与 Agent 都在这里：用目录整理，按需分享给成员。") : undefined}
+        description={scope === "all" ? t("团队的资产都在这里，可以用目录整理、分享给成员。") : undefined}
         actions={
           <>
             <SearchInput value={query} onChange={setQuery} placeholder={t("搜索资产")} className="w-56" />
@@ -449,7 +449,7 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
 
 const emptyTitle = (scope: LibraryScope, q: string, inFolder: boolean) =>
   q.trim()
-    ? t('没有匹配"{q}"的资产', { q: q.trim() })
+    ? t("没有匹配「{q}」的资产", { q: q.trim() })
     : scope === "trash"
       ? t("回收站是空的")
       : scope === "shared"
@@ -461,7 +461,7 @@ const emptyDescription = (scope: LibraryScope, q: string) =>
   q.trim()
     ? t("换个关键词，或者清空搜索查看全部。")
     : scope === "trash"
-      ? t("删除的页面、文件、消息、会话和目录会在这里保留 30 天。")
+      ? t("删除的内容会在这里保留 30 天。")
       : scope === "all"
         ? t("让 Agent 产出页面、保存文件或发布应用，或者把会话里的一条回复存到资产库，就会出现在这里。")
         : undefined;
@@ -712,15 +712,15 @@ function MoveDialog({ item, onClose, onMoved }: { item: LibraryItem; onClose: ()
               <>
                 <p className="m-0 text-caption text-ink-2">
                   {sharing === "keep"
-                    ? t("保持现有分享；全体成员：{who}", { who: VIS_AUDIENCE[impact.effectiveAfter] })
+                    ? t("保持现有分享；工作空间成员：{who}", { who: VIS_AUDIENCE[impact.effectiveAfter] })
                     : target
-                      ? t("移入后跟随目录「{folder}」；全体成员：{who}", { folder: impact.folder?.name ?? "", who: VIS_AUDIENCE[impact.effectiveAfter] })
-                      : t("移出到根目录后恢复这类资产的默认分享；全体成员：{who}", { who: VIS_AUDIENCE[impact.effectiveAfter] })}
+                      ? t("移入后跟随目录「{folder}」；工作空间成员：{who}", { folder: impact.folder?.name ?? "", who: VIS_AUDIENCE[impact.effectiveAfter] })
+                      : t("移出到根目录后恢复这类资产的默认分享；工作空间成员：{who}", { who: VIS_AUDIENCE[impact.effectiveAfter] })}
                 </p>
                 {impact.narrows && (
                   <div role="alert" className="flex flex-col gap-1 rounded-md bg-warn-surface px-3 py-2 text-caption text-warn-fg">
                     {impact.effectiveAfter !== impact.effectiveBefore && (
-                      <p className="m-0">{t("会收窄访问：全体成员从「{before}」变为「{after}」。", { before: VIS_AUDIENCE[impact.effectiveBefore], after: VIS_AUDIENCE[impact.effectiveAfter] })}</p>
+                      <p className="m-0">{t("会收窄访问：工作空间成员从「{before}」变为「{after}」。", { before: VIS_AUDIENCE[impact.effectiveBefore], after: VIS_AUDIENCE[impact.effectiveAfter] })}</p>
                     )}
                     {impact.losingCount > 0 && (
                       <p className="m-0">
@@ -734,7 +734,7 @@ function MoveDialog({ item, onClose, onMoved }: { item: LibraryItem; onClose: ()
                 )}
                 {impact.widens && (
                   <p className="m-0 rounded-md bg-info-bg px-3 py-2 text-caption text-info-fg">
-                    {t("会扩大访问：全体成员从「{before}」变为「{after}」。", { before: VIS_AUDIENCE[impact.effectiveBefore], after: VIS_AUDIENCE[impact.effectiveAfter] })}
+                    {t("会扩大访问：工作空间成员从「{before}」变为「{after}」。", { before: VIS_AUDIENCE[impact.effectiveBefore], after: VIS_AUDIENCE[impact.effectiveAfter] })}
                   </p>
                 )}
               </>

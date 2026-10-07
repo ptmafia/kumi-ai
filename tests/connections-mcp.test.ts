@@ -153,7 +153,7 @@ const oauthFields = (authState: string, readOnly: boolean) =>
 test("ConnectionFields（只读，OAuth）：认证说明与授权状态说明都不出现「点「…」」这类写操作指引（F3）", () => {
   for (const state of ["pending", "unconfirmed", "authorized"]) assert.doesNotMatch(oauthFields(state, true), /点「/, state);
   assert.match(oauthFields("pending", true), /所有者完成授权后，Agent 才能调用这个服务。/);
-  assert.match(oauthFields("unconfirmed", true), /所有者做过连接测试后才能确认授权已完成。/);
+  assert.match(oauthFields("unconfirmed", true), /所有者做过连接测试后才能确认。/);
   // 所有者照旧看到操作指引
   assert.match(oauthFields("pending", false), /保存后回到列表点「授权」/);
 });
@@ -161,7 +161,7 @@ test("ConnectionFields（只读，OAuth）：认证说明与授权状态说明�
 test("OAuth 已授权的说明不再说重新授权能换账号（F4：服务端有 refresh_token 时直接刷新，不开授权页）", () => {
   for (const readOnly of [false, true]) {
     const html = oauthFields("authorized", readOnly);
-    assert.match(html, /已完成 OAuth 授权，凭证由服务端加密保管并自动续期。/);
+    assert.match(html, /已完成 OAuth 授权，凭据已加密保存，会自动续期。/);
     assert.doesNotMatch(html, /换账号/);
   }
 });
@@ -169,7 +169,7 @@ test("OAuth 已授权的说明不再说重新授权能换账号（F4：服务端
 test("drawerTestFailure（F5）：抽屉里连接测试失败的说明；OAuth 连接提示可以重新授权", () => {
   assert.equal(
     drawerTestFailure(mcp({ auth: "oauth" }, { hasSecret: true }), "Unauthorized"),
-    "连接测试失败：Unauthorized。检查服务地址后重新测试；授权没有完成的话，关掉抽屉后在列表的 ⋯ 里点「重新授权」。",
+    "连接测试失败：Unauthorized。检查服务地址后重新测试；授权没有完成的话，关闭面板后在列表的 ⋯ 里点「重新授权」。",
   );
   assert.equal(drawerTestFailure(mcp(), "connect ECONNREFUSED 127.0.0.1:1"), "连接测试失败：connect ECONNREFUSED 127.0.0.1:1。检查服务地址与认证信息后重新测试。");
 });

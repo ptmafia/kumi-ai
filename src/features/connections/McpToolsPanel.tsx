@@ -32,7 +32,7 @@ export function McpToolsPanel({
         <span className="tabular-nums">
           {enabled.length} / {tools.length}
         </span>{" "}
-        {t("已选 · 只有勾选的工具会暴露给绑定这个服务的 Agent")}
+        {t("已选 · 只有勾选的工具能被绑定这个服务的 Agent 使用")}
         {full && !readOnly && <span className="text-warn-fg"> · {t("已选满 {n} 个，先取消几个再选", { n: MAX_ENABLED_TOOLS })}</span>}
       </p>
       <ul className="m-0 list-none overflow-hidden rounded-lg border border-border-soft p-0">
@@ -50,7 +50,7 @@ export function McpToolsPanel({
               />
               <div className="min-w-0 flex-1">
                 <p className="m-0 font-mono text-caption text-ink">{tool.name}</p>
-                <p className="m-0 text-caption text-ink-3">{tool.description || t("无描述")}</p>
+                <p className="m-0 text-caption text-ink-3">{tool.description || t("暂无描述")}</p>
               </div>
             </li>
           );

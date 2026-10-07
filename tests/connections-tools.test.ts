@@ -279,17 +279,17 @@ test("ConnectionFields（MCP）：OAuth 下不显示密钥输入框，按授权�
   const base = { kind: "mcp", errors: {}, onChange() {}, readOnly: false, hasSecret: true };
   const oauth = renderToStaticMarkup(h(ConnectionFields, { ...base, draft: { ...draftFromResource("mcp", mcp()), auth: "oauth" }, authState: "unconfirmed" } as any));
   assert.doesNotMatch(oauth, /Bearer Token（可选）/);
-  assert.match(oauth, /已经发起过授权，但还没有用它连上过服务/);
+  assert.match(oauth, /授权可能还没完成/);
   const none = renderToStaticMarkup(h(ConnectionFields, { ...base, draft: { ...draftFromResource("mcp", mcp()), auth: "none" }, authState: "none" } as any));
   assert.doesNotMatch(none, /Bearer Token/);
   assert.match(none, /不发送任何认证信息。/);
-  assert.match(none, /服务 URL/);
+  assert.match(none, /服务地址/);
 });
 
 test("savedSecretAfterSave：OAuth 与其他方式之间切换时，已存凭证保存后会被服务端清掉（server/api.ts:527-535）", () => {
   const oauthSaved = mcp({ auth: "oauth" }, { hasSecret: true });
   assert.deepEqual(savedSecretAfterSave("mcp", oauthSaved, "oauth"), { keepsSecret: true, note: null });
-  assert.deepEqual(savedSecretAfterSave("mcp", oauthSaved, "bearer"), { keepsSecret: false, note: "从 OAuth 切换过来：原来的授权凭证会在保存时清除，请填写新的 Token。" });
+  assert.deepEqual(savedSecretAfterSave("mcp", oauthSaved, "bearer"), { keepsSecret: false, note: "从 OAuth 切换过来：原来的授权凭据会在保存时清除，请填写新的 Token。" });
   assert.equal(savedSecretAfterSave("mcp", oauthSaved, "none").keepsSecret, false);
   const bearerSaved = mcp({ auth: "bearer" }, { hasSecret: true });
   assert.deepEqual(savedSecretAfterSave("mcp", bearerSaved, "bearer"), { keepsSecret: true, note: null });
@@ -311,7 +311,7 @@ test("ConnectionFields（MCP，OAuth → Bearer）：不说「留空保持不变
   assert.match(html, /Bearer Token（可选）/);
   assert.doesNotMatch(html, /留空保持不变/);
   assert.doesNotMatch(html, /移除已保存的密钥/);
-  assert.match(html, /从 OAuth 切换过来：原来的授权凭证会在保存时清除，请填写新的 Token。/);
+  assert.match(html, /从 OAuth 切换过来：原来的授权凭据会在保存时清除，请填写新的 Token。/);
 });
 
 test("ConnectionFields（MCP，Bearer → OAuth）：提醒已保存的 Bearer Token 会被清除；只读时不显示提醒", () => {
@@ -332,7 +332,7 @@ test("ConnectionFields（工具，可编辑）：已有密钥时留空保持不�
   const html = fields();
   assert.match(html, /<label[^>]*for="tool-name"/);
   assert.match(html, /Bearer Token（可选）/);
-  assert.match(html, /已保存密钥，留空保持不变。/);
+  assert.match(html, /密钥已保存，留空则不变。/);
   assert.match(html, /移除已保存的密钥/);
   assert.match(html, /参数定义（JSON Schema）/);
   assert.match(html, /aria-label="启用工具"/);
@@ -361,7 +361,7 @@ test("ConnectionFields（只读）：输入框 readOnly 不禁用；开关带 ar
 
 test("ConnectionFields（内置工具）：不显示 URL、请求方法和密钥", () => {
   const html = fields({ draft: withType(draftFromResource("tool", tool()), "builtin") });
-  assert.match(html, /内置能力/);
+  assert.match(html, /内置工具/);
   assert.doesNotMatch(html, /API URL/);
   assert.doesNotMatch(html, /请求方法/);
   assert.doesNotMatch(html, /Bearer Token/);

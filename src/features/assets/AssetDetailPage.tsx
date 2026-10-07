@@ -204,7 +204,7 @@ function ArtifactDetail({ assetId, data, refresh, listed }: { assetId: string; d
   const unpublish = () =>
     ask({
       title: t("下线应用？"),
-      description: t("下线后访问这个地址会返回 410（约 1–2 分钟在全球生效），使用它的人都打不开；之后可以重新发布。"),
+      description: t("下线后约 1–2 分钟内，这个地址就打不开了；之后可以重新发布。"),
       confirmLabel: t("下线"),
       errorPrefix: t("下线失败："),
       successMessage: t("已下线"),
@@ -425,7 +425,7 @@ function PublishAppDialog({ initialName, busy, onClose, onPublish }: { initialNa
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>{t("发布为应用")}</DialogTitle>
-          <DialogDescription>{t("会部署到一个公开地址：知道地址的人可以打开页面本身；在 Studio 里调用 Agent、读写数据仍需要登录和授权。发布后先只有你能在菜单里看到，可以再分享给同事。")}</DialogDescription>
+          <DialogDescription>{t("会部署到一个公开地址：知道地址的人可以打开页面本身；调用 Agent、读写数据仍需要登录和授权。发布后先只出现在你侧边栏的「应用」里，之后可以分享给同事。")}</DialogDescription>
         </DialogHeader>
         <label className="flex flex-col gap-1.5">
           <span className="text-caption font-medium text-ink-2">{t("应用名")}</span>

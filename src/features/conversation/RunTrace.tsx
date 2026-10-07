@@ -25,7 +25,7 @@ export function RunTraceDialog({ runId, open, onClose }: { runId: string | null;
       <DialogContent className="max-w-2xl">
         <DialogHeader>
           <DialogTitle>{t("运行追踪")}</DialogTitle>
-          <DialogDescription>{t("这次运行里 harness 各步骤的耗时与状态，属性已脱敏。")}</DialogDescription>
+          <DialogDescription>{t("这次运行每一步的耗时和状态（敏感信息已隐藏）。")}</DialogDescription>
         </DialogHeader>
         <div className="max-h-[60vh] overflow-y-auto">
           {error ? <p className="m-0 text-caption text-err-fg">{error}</p> : spans === null ? <p className="m-0 text-caption text-ink-3">{t("加载中…")}</p> : <RunTraceList spans={spans} />}

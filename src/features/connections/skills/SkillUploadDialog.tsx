@@ -43,11 +43,11 @@ export function SkillUploadDialog({ open, onClose, onUploaded }: { open: boolean
       const base64 = bytesToBase64(new Uint8Array(await file.arrayBuffer()));
       await post("/skills", { filename: file.name, base64 });
       await onUploaded();
-      toast.success(t("技能已导入，可以绑定给 Agent"));
+      toast.success(t("技能已上传，可以绑定给 Agent"));
       reset();
       onClose();
     } catch (e) {
-      toast.error(t("导入技能失败：{error}", { error: (e as Error).message }));
+      toast.error(t("上传技能失败：{error}", { error: (e as Error).message }));
     } finally {
       setBusy(false);
     }
@@ -64,7 +64,7 @@ export function SkillUploadDialog({ open, onClose, onUploaded }: { open: boolean
     >
       <DialogContent className="w-[min(560px,calc(100vw-32px))]">
         <DialogHeader>
-          <DialogTitle>{t("上传 Agent Skill")}</DialogTitle>
+          <DialogTitle>{t("上传技能")}</DialogTitle>
           <DialogDescription>{t("每次上传一个技能，支持 .md 或 .zip 文件。")}</DialogDescription>
         </DialogHeader>
         <label
@@ -94,7 +94,7 @@ export function SkillUploadDialog({ open, onClose, onUploaded }: { open: boolean
             <li key={l}>{l}</li>
           ))}
         </ul>
-        <p className="m-0 text-caption text-ink-3">{t("技能不能自行授予工具权限，脚本不会直接在宿主机执行。")}</p>
+        <p className="m-0 text-caption text-ink-3">{t("技能不能自己开通工具权限；脚本只在隔离的沙箱里运行。")}</p>
         <DialogFooter>
           <Button
             variant="secondary"
@@ -107,8 +107,8 @@ export function SkillUploadDialog({ open, onClose, onUploaded }: { open: boolean
             {t("取消")}
           </Button>
           <Button disabled={busy || !file || !!problem} onClick={() => void submit()}>
-            {busy && <Spinner label={t("导入中")} className="size-3.5" />}
-            {t("导入技能")}
+            {busy && <Spinner label={t("上传中…")} className="size-3.5" />}
+            {t("上传技能")}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -84,7 +84,7 @@ export function IntegrationsTab({ data, refresh, routeId }: { data: Bootstrap; r
   const add = editor ? (
     <Button onClick={() => void create()} disabled={creating}>
       {creating ? <Spinner label={t("处理中…")} className="size-3.5" /> : <Sparkles />}
-      {t("用 AI 新建集成")}
+      {t("用集成构建助手新建")}
     </Button>
   ) : null;
 
@@ -96,13 +96,13 @@ export function IntegrationsTab({ data, refresh, routeId }: { data: Bootstrap; r
         <span className="ml-auto" />
         {add}
       </div>
-      {!editor && <PermissionNote className="mx-4 md:mx-8 mb-3">{t("你是查看者：可以查看集成、连接自己的账号、试调读操作。新建和修改需要编辑权限。")}</PermissionNote>}
+      {!editor && <PermissionNote className="mx-4 md:mx-8 mb-3">{t("你是查看者：可以查看集成、连接自己的账号、试调用读操作；新建和修改需要所有者或编辑者权限。")}</PermissionNote>}
       {all.length === 0 ? (
         <EmptyState
           icon={Cable}
           title={t("还没有系统集成")}
           description={
-            t("系统集成把 Google、Meta、Slack 这类平台的接口整理成动作，绑定给 Agent 后每个动作就是一个工具，应用也能调用。告诉 AI 要连哪个平台、做什么，它会查文档、起草、请你填凭据并试调。") +
+            t("把 Google、Meta、Slack 等平台的接口做成动作，Agent 和应用都能调用。告诉集成构建助手要连哪个平台、做什么，它会查文档、起草，并请你填凭据、试调用。") +
             (editor ? "" : t("请联系所有者或编辑者新建。"))
           }
           action={add ?? undefined}
@@ -110,7 +110,7 @@ export function IntegrationsTab({ data, refresh, routeId }: { data: Bootstrap; r
       ) : list.length === 0 ? (
         <EmptyState
           compact
-          title={t('没有匹配"{query}"的系统集成', { query: query.trim() })}
+          title={t("没有匹配「{query}」的系统集成", { query: query.trim() })}
           description={t("换个关键词，或者清空搜索查看全部。")}
           action={
             <Button variant="secondary" size="sm" onClick={() => setQuery("")}>
@@ -160,8 +160,8 @@ export function IntegrationsTab({ data, refresh, routeId }: { data: Bootstrap; r
       <ConfirmDialog
         open={!!deleting}
         onClose={() => setDeleting(null)}
-        title={t("删除系统集成『{name}』？", { name: target?.name ?? "" })}
-        description={t("定义、全空间凭据和每个人连接的账号会一起删除，无法撤销。用到这个标识（{slug}）的应用会失效。", { slug: target ? (configOf(target).slug ?? "") : "" })}
+        title={t("删除系统集成「{name}」？", { name: target?.name ?? "" })}
+        description={t("定义、工作空间凭据和每个人连接的账号会一起删除，无法撤销。用到这个标识（{slug}）的应用会失效。", { slug: target ? (configOf(target).slug ?? "") : "" })}
         blockedReason={target ? inUseReason(agentsUsing(target, data.resources)) : null}
         errorPrefix={t("删除失败：")}
         successMessage={t("系统集成已删除")}

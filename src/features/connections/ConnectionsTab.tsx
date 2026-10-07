@@ -125,23 +125,23 @@ export function ConnectionsTab({ kind, data, refresh }: { kind: ConnKind; data: 
       </div>
       {!owner && <PermissionNote className="mx-4 md:mx-8 mb-3">{t("只有工作空间所有者可以修改连接。你可以查看配置、可用工具和历史版本。")}</PermissionNote>}
       {kind === "mcp" && (
-        <p className="mx-4 md:mx-8 mt-0 mb-3 text-caption text-ink-3">{t("支持远程 Streamable HTTP 与 SSE。连接后先选择允许使用的工具，再将服务绑定到 Agent。本地 stdio 服务需要先提供 HTTP 桥接。")}</p>
+        <p className="mx-4 md:mx-8 mt-0 mb-3 text-caption text-ink-3">{t("支持远程 Streamable HTTP 和 SSE 服务。连上后先选允许使用的工具，再绑定到 Agent。本地 stdio 服务需要先接一个 HTTP 桥。")}</p>
       )}
       {all.length === 0 ? (
         <EmptyState
           icon={kind === "tool" ? Wrench : Plug}
-          title={kind === "tool" ? t("还没有集成工具") : t("还没有 MCP 连接")}
+          title={kind === "tool" ? t("还没有工具") : t("还没有 MCP 服务")}
           description={
             (kind === "tool"
-              ? t("添加一个带参数定义的 HTTP 工具，即可让 Agent 调用你的业务接口。")
-              : t("填写服务地址、连接方式和认证密钥，保存后连接测试即可发现可用工具。")) + (owner ? "" : t("请联系工作空间所有者添加。"))
+              ? t("添加一个带参数定义的 HTTP 工具，Agent 就能调用你的业务接口。")
+              : t("填好服务地址、连接方式和密钥，保存并测试连接后就能看到可用工具。")) + (owner ? "" : t("请联系工作空间所有者添加。"))
           }
           action={add ?? undefined}
         />
       ) : list.length === 0 ? (
         <EmptyState
           compact
-          title={kind === "mcp" ? t('没有匹配"{query}"的 MCP 服务', { query: query.trim() }) : t('没有匹配"{query}"的工具', { query: query.trim() })}
+          title={kind === "mcp" ? t("没有匹配「{query}」的 MCP 服务", { query: query.trim() }) : t("没有匹配「{query}」的工具", { query: query.trim() })}
           description={t("换个关键词，或者清空搜索查看全部。")}
           action={
             <Button variant="secondary" size="sm" onClick={() => setQuery("")}>
@@ -221,7 +221,7 @@ export function ConnectionsTab({ kind, data, refresh }: { kind: ConnKind; data: 
       <ConfirmDialog
         open={!!deleting}
         onClose={() => setDeleting(null)}
-        title={kind === "mcp" ? t("删除 MCP 服务『{name}』？", { name: target?.name ?? "" }) : t("删除工具『{name}』？", { name: target?.name ?? "" })}
+        title={kind === "mcp" ? t("删除 MCP 服务「{name}」？", { name: target?.name ?? "" }) : t("删除工具「{name}」？", { name: target?.name ?? "" })}
         description={t("连接配置和已保存的密钥会一起删除，无法撤销。")}
         blockedReason={target ? inUseReason(agentsUsing(target, data.resources)) : null}
         errorPrefix={t("删除连接失败：")}

@@ -158,7 +158,7 @@ export function MemoryDrawer({
           <FormRow id="memory-name" label={t("标题")} error={errors.name} counter={`${draft.name.length} / 80`}>
             {(a) => <Input {...a} value={draft.name} onChange={(e) => set("name", e.target.value)} placeholder={t("例如：品牌与目标受众")} />}
           </FormRow>
-          <FormRow id="memory-content" label={t("内容")} help={t("记录确定的业务事实，避免保存密码、Token 或其他凭证。")} error={errors.content} counter={`${draft.content.length} / 10000`}>
+          <FormRow id="memory-content" label={t("内容")} help={t("记录已确定的业务事实，不要写入密码、令牌等凭据。")} error={errors.content} counter={`${draft.content.length} / 10000`}>
             {(a) => <Textarea {...a} rows={8} value={draft.content} onChange={(e) => set("content", e.target.value)} />}
           </FormRow>
           <FormRow id="memory-scope" label={t("适用范围")}>

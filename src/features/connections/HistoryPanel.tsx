@@ -56,7 +56,7 @@ export function HistoryPanel({
         </p>
       )}
       {state.status === "loading" && (
-        <div className="flex flex-col gap-2" aria-label={t("正在加载历史版本")}>
+        <div className="flex flex-col gap-2" aria-label={t("正在加载历史版本…")}>
           <Skeleton className="h-12" />
           <Skeleton className="h-12" />
         </div>
@@ -70,7 +70,7 @@ export function HistoryPanel({
         </div>
       )}
       {state.status === "ready" && state.versions.length === 0 && (
-        <EmptyState compact title={t("还没有历史版本")} description={t("这个资源自创建后还没有被修改过。保存一次改动后，这里会出现可以回滚的历史版本。")} />
+        <EmptyState compact title={t("还没有历史版本")} description={t("创建后还没有改过。保存改动后，可以在这里回滚到之前的版本。")} />
       )}
       {state.status === "ready" && state.versions.length > 0 && (
         <ul className="m-0 list-none overflow-hidden rounded-lg border border-border-soft p-0">

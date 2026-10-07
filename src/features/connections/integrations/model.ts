@@ -37,8 +37,8 @@ export function connectionPill(c: Connection | undefined): Pill | null {
   if (s === "reauth") return { tone: "warn", icon: "alert", label: t("需要重新授权") };
   const mine = c!.scope === "user";
   return s === "connected"
-    ? { tone: "ok", icon: "check", label: mine ? t("我已连接") : t("已连接") }
-    : { tone: "neutral", icon: "slash", label: mine ? t("我未连接") : t("未连接") };
+    ? { tone: "ok", icon: "check", label: mine ? t("你已连接") : t("已连接") }
+    : { tone: "neutral", icon: "slash", label: mine ? t("你未连接") : t("未连接") };
 }
 
 /** 列表行的标签：状态（草稿 / 可用）、我的连接状态、认证方式、动作数 */
@@ -189,7 +189,7 @@ export function parseTestInput(text: string): { ok: true; value: Record<string, 
   try {
     v = JSON.parse(text);
   } catch (e) {
-    return { ok: false, error: t("参数不是合法的 JSON：{error}", { error: (e as Error).message }) };
+    return { ok: false, error: t("参数不是有效的 JSON：{error}", { error: (e as Error).message }) };
   }
   if (!v || typeof v !== "object" || Array.isArray(v)) return { ok: false, error: t("参数要是一个 JSON 对象") };
   return { ok: true, value: v as Record<string, unknown> };
@@ -200,8 +200,8 @@ export type BasicsDraft = { name: string; description: string; status: Integrati
 export const basicsOf = (r: Pick<Resource, "name" | "data">): BasicsDraft => ({ name: r.name, description: configOf(r).description ?? "", status: configOf(r).status === "ready" ? "ready" : "draft" });
 export const basicsDirty = (a: BasicsDraft, b: BasicsDraft) => a.name !== b.name || a.description !== b.description || a.status !== b.status;
 export function basicsError(d: BasicsDraft): string | null {
-  if (!d.name.trim()) return t("名称不能为空");
-  if (d.name.trim().length > 80) return t("名称不能超过 80 个字符");
+  if (!d.name.trim()) return t("请输入名称");
+  if (d.name.trim().length > 80) return t("名称最多 80 个字");
   return null;
 }
 

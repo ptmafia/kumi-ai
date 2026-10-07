@@ -508,5 +508,5 @@ test("buildTurns：save_integration / test_integration 的结果挂集成卡片�
   assert.equal(steps[4].integration, undefined);
   assert.equal(steps[0].name, "保存「Google Sheets」");
   assert.equal(steps[0].kindLabel, "系统集成");
-  assert.equal(steps[1].name, "试调「read_values」");
+  assert.equal(steps[1].name, "试调用「read_values」");
 });

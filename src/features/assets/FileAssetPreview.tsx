@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api, apiFetch, post } from "@/api";
-import { isTransientError } from "@/lib/apiClient";
+import { LONG_TIMEOUT_MS, isTransientError } from "@/lib/apiClient";
 import { nextPollDelay } from "./previewPoll";
 import { FilePreviewBody, ProjectPreviewPanel, type ProjectPreviewState } from "./FileAsset";
 import { TEXT_PREVIEW_MAX_BYTES, assetKind, type Asset, type AssetKind } from "./model";
@@ -118,7 +118,7 @@ export function useProjectPreview(assetId: string) {
   }, [assetId, state, failures]);
   const start = (restart = false) => {
     setState({ status: "starting", log: ["正在准备沙箱…"] });
-    post<ProjectPreviewState>(`/assets/${assetId}/preview${restart ? "?restart=1" : ""}`)
+    post<ProjectPreviewState>(`/assets/${assetId}/preview${restart ? "?restart=1" : ""}`, {}, { timeoutMs: LONG_TIMEOUT_MS })
       .then(setState)
       .catch((e) => setState({ status: "failed", error: (e as Error).message }));
   };

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, post, put } from "@/api";
+import { LONG_TIMEOUT_MS } from "@/lib/apiClient";
 import type { CatalogProvider, OpenRouterModel, Resource } from "../../../../shared/types";
 import { Drawer } from "@/components/Drawer";
 import { drawerSubject, remoteSaveReason, saveRequest } from "@/components/remoteChangeState";
@@ -159,7 +160,7 @@ export function ProviderDrawer({
       setBusy("test");
       setResult(null);
       try {
-        const r = await post<{ message: string }>(`/providers/${target.id}/test`);
+        const r = await post<{ message: string }>(`/providers/${target.id}/test`, {}, { timeoutMs: LONG_TIMEOUT_MS });
         setResult({ ok: true, text: testSuccessText(r.message) });
         toast.success(testSuccessText(r.message));
       } catch (e) {

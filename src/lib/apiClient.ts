@@ -1,6 +1,6 @@
 /**
  * 前端请求客户端（不依赖浏览器全局，依赖全部注入，tests/api-client.test.ts 覆盖）。src/api.ts 用它组装出 api / post / … 。
- * - 超时：默认 30 秒，大请求体（上传附件）默认 5 分钟，可逐次用 timeoutMs 覆盖；与调用方的 signal 合并。
+ * - 超时：默认 30 秒，大请求体（上传附件）与下载（fetchRaw）默认 5 分钟，可逐次用 timeoutMs 覆盖；与调用方的 signal 合并。
  *   超时报一个没有 status 的错误（timeout: true）——调用方原有的"没有 status = 网络层失败"判断照样成立。
  * - 错误体：先看 content-type，是 JSON 才取 error；代理返回的 HTML 502/503 页面换成按状态码的中文说明，
  *   不再冒出 "Unexpected token '<'"。
@@ -24,6 +24,8 @@ export type ApiOptions = RequestInit & { timeoutMs?: number };
 
 export const DEFAULT_TIMEOUT_MS = 30_000;
 export const UPLOAD_TIMEOUT_MS = 300_000;
+/** 服务端要做重活的操作（发布、启动预览沙箱、测试模型 / MCP 连接）逐次用它覆盖默认超时 */
+export const LONG_TIMEOUT_MS = 120_000;
 /** 请求体超过这个长度就按上传处理（base64 附件） */
 export const LARGE_BODY_CHARS = 1024 * 1024;
 export const GET_RETRY_DELAY_MS = 400;
@@ -154,8 +156,8 @@ export function createApiClient(deps: ApiClientDeps) {
     }
   }
 
-  /** 下载类请求（blob）：同样的头、超时、重试与 401 / 版本处理，但把 Response 原样交回 */
-  const fetchRaw = (path: string, options: ApiOptions = {}) => withRetry(path, options, false);
+  /** 下载类请求（blob）：同样的头、重试与 401 / 版本处理，但把 Response 原样交回；超时按传输大文件算（读响应体也计时） */
+  const fetchRaw = (path: string, options: ApiOptions = {}) => withRetry(path, { timeoutMs: UPLOAD_TIMEOUT_MS, ...options }, false);
 
   return { request, fetchRaw };
 }

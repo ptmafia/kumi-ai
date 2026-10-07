@@ -165,15 +165,23 @@ if (settled.settled + settled.failed + settled.pending > 0)
 lifecycle.markReady();
 log.info("Pi Studio 已就绪", { url: `http://${host}:${port}`, dataDir, version: appVersion(), production });
 if (!production) console.log(`\n  π Pi Studio\n  http://${host}:${port}\n  数据保存在 ${dataDir}\n  按 Ctrl+C 停止服务\n`);
-if (process.env.STUDIO_PUBLIC_TUNNEL === "cloudflared" && !process.env.STUDIO_PUBLIC_URL)
-  void startPublicTunnel(port).then(
-    (t) => {
-      tunnel = t;
-      process.env.STUDIO_PUBLIC_URL = t.url;
-      console.log(`  公网地址（cloudflared 临时隧道，应用工具回调用）：${t.url}\n`);
-    },
-    (e) => log.warn(`应用工具的公网地址不可用：${(e as Error).message}`),
-  );
+if (process.env.STUDIO_PUBLIC_TUNNEL === "cloudflared" && !process.env.STUDIO_PUBLIC_URL) {
+  // 临时隧道偶尔会被 Cloudflare 限流（429）：退避重试，恢复后自动连上，不用重启服务
+  const openTunnel = (attempt: number) =>
+    void startPublicTunnel(port).then(
+      (t) => {
+        tunnel = t;
+        process.env.STUDIO_PUBLIC_URL = t.url;
+        console.log(`  公网地址（cloudflared 临时隧道，应用工具回调用）：${t.url}\n`);
+      },
+      (e) => {
+        const wait = Math.min(15 * 60_000, 30_000 * 2 ** attempt);
+        log.warn(`应用工具的公网地址不可用（${Math.round(wait / 1000)} 秒后重试）：${(e as Error).message.split("\n")[0]}`);
+        if (!stopping) setTimeout(() => openTunnel(attempt + 1), wait).unref();
+      },
+    );
+  openTunnel(0);
+}
 
 // ---------- 停机：两阶段排空（零停机发布，docs/DEPLOY.md） ----------
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

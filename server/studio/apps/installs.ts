@@ -5,8 +5,11 @@
 // 权限以「安装时授权的 ∩ 当前 manifest 申请的」为准：新版多申请的权限要安装者再确认（再 install 一次）才生效。
 import { In } from "typeorm";
 import { isSerializationFailure, isUniqueViolation, repo } from "../../db/data-source.ts";
-import { AppData, AppInstalls, Resources, StoreListings, Users, type AppInstallRow } from "../../db/entities.ts";
-import { fail, id, isAppVisible, now, requireAgentScope, requireEdit, resource, resources, sha, transaction, unpack, updateResource, type Context } from "../../store";
+import { AppInstalls, StoreListings, Users, type AppInstallRow } from "../../db/entities.ts";
+import { fail, id, now, requireAgentScope, requireEdit, resource, resources, sha, toResource, transaction, type Context } from "../../store";
+import { listAssets, shareAsset } from "../../assets/repo";
+import { atLeast, permissionOf, permissionsOf } from "../../assets/acl";
+import { dropAppTables } from "./app-data";
 import type { AppManifest } from "./manifest";
 import type { AppAssetData } from "../cloudflare-publish";
 import type { Resource } from "../../../shared/types";
@@ -94,9 +97,9 @@ const json = <T>(s: string | null | undefined, d: T): T => {
   }
 };
 
-function fromAsset(ctx: Context, asset: Resource<AppAssetData>): LoadedApp {
+/** visible：当前用户对这个应用资产有没有查看权限（资产权限，server/assets/acl.ts） */
+function fromAsset(ctx: Context, asset: Resource<AppAssetData>, visible: boolean): LoadedApp {
   const d = asset.data;
-  const visible = isAppVisible(ctx, asset);
   const unavailableReason = d.unpublishedAt ? "应用已下线" : !visible ? "应用已不再分享" : undefined;
   return {
     ref: refOf(asset.id),
@@ -153,8 +156,9 @@ export async function loadApp(ctx: Context, ref: AppRef): Promise<LoadedApp> {
   }
   const r = (await resource(ctx, ref.slice(4), "artifact", { includeHidden: true })) as Resource<AppAssetData>;
   if (r.data.format !== "app") fail(404, "找不到这个应用");
-  if (!isAppVisible(ctx, r) && !(await installRow(ctx, ref))) fail(404, "找不到这个应用");
-  return fromAsset(ctx, r);
+  const visible = atLeast(await permissionOf(ctx, { id: r.id, kind: "app", parentId: r.parentId ?? null, ownerId: r.ownerId ?? "", visibility: r.visibility ?? "private", summary: "{}" }), "view");
+  if (!visible && !(await installRow(ctx, ref))) fail(404, "找不到这个应用");
+  return fromAsset(ctx, r, visible);
 }
 
 /** 插槽：manifest 声明的 agents。绑定指向已删除的 Agent 也算未绑定。 */
@@ -289,26 +293,22 @@ export async function updateInstall(
   return stateOf(ctx, app, await installRow(ctx, ref));
 }
 
-/** 改分享状态：只有作者，只对空间应用。 */
+/** 改分享状态：只有作者，只对空间应用。分享 = 资产对全体成员可查看（server/assets） */
 export async function setVisibility(ctx: Context, ref: AppRef, visibility: "private" | "workspace"): Promise<LoadedApp> {
   const app = await loadApp(ctx, ref);
   if (app.source !== "workspace") fail(400, "商店应用不能改分享");
   if (app.ownerId !== ctx.userId) fail(403, "只有应用作者可以修改分享");
   // 分享出去需要编辑权限；撤回成私有是收紧，被降为查看者的作者也可以
   if (visibility === "workspace") requireEdit(ctx);
-  const asset = (await resource(ctx, app.assetId!, "artifact")) as Resource<AppAssetData>;
-  const updated = (await updateResource(ctx, asset.id, asset.name, { ...asset.data, visibility })) as Resource<AppAssetData>;
-  return fromAsset(ctx, updated);
+  await shareAsset({ ...ctx, role: ctx.role === "viewer" ? "editor" : ctx.role }, app.assetId!, { visibility: visibility === "workspace" ? "view" : "private" });
+  return loadApp(ctx, ref);
 }
 
-/** 本空间里的应用资产：先在库里按 data 文本粗筛，再按解析后的 format 精确判断（不把整个资产库连同 HTML 正文读进来） */
-export async function workspaceAppAssets(ctx: Context): Promise<Resource<AppAssetData>[]> {
-  const rows = await repo(Resources)
-    .createQueryBuilder("r")
-    .where("r.workspaceId = :ws AND r.kind = :kind AND r.data LIKE :pat", { ws: ctx.workspaceId, kind: "artifact", pat: '%"format":"app"%' })
-    .orderBy("r.updatedAt", "DESC")
-    .getMany();
-  return rows.map(unpack).filter((r) => (r.data as AppAssetData).format === "app") as Resource<AppAssetData>[];
+/** 本空间里的应用资产（带当前用户能不能看到；装过但已不再分享的应用也要列出来） */
+export async function workspaceAppAssets(ctx: Context): Promise<(Resource<AppAssetData> & { visible: boolean })[]> {
+  const all = await listAssets({ ...ctx, system: true }, { kinds: ["app"], withData: true });
+  const perms = await permissionsOf(ctx, all.map((a) => ({ id: a.id, kind: a.kind, parentId: a.parentId, ownerId: a.ownerId, visibility: a.visibility, summary: JSON.stringify(a.summary) })));
+  return all.map((a) => ({ ...(toResource({ ...a, permission: perms.get(a.id) ?? "none" }) as Resource<AppAssetData>), visible: atLeast(perms.get(a.id) ?? "none", "view") }));
 }
 
 /** 安装数：空间应用按本空间计，商店应用跨空间计（GROUP BY，不把安装行读进内存） */
@@ -366,9 +366,9 @@ const myInstallRows = (ctx: Context) => repo(AppInstalls).find({ where: { worksp
 export async function catalog(ctx: Context): Promise<AppSummary[]> {
   const mineRows = await myInstallRows(ctx);
   const installedRefs = new Set(mineRows.map((r) => r.appRef));
-  const assets = (await workspaceAppAssets(ctx)).filter((r) => isAppVisible(ctx, r) || installedRefs.has(refOf(r.id)));
+  const assets = (await workspaceAppAssets(ctx)).filter((r) => r.visible || installedRefs.has(refOf(r.id)));
   const listings = (await repo(StoreListings).find({ order: { listedAt: "DESC" } })).filter((l) => l.status === "listed" || installedRefs.has(storeRefOf(l.id)));
-  return summarize(ctx, [...assets.map((a) => fromAsset(ctx, a)), ...listings.map(fromListing)], mineRows);
+  return summarize(ctx, [...assets.map((a) => fromAsset(ctx, a, a.visible)), ...listings.map(fromListing)], mineRows);
 }
 
 /** 单个应用的目录条目（详情页用，不跑整个目录） */
@@ -406,7 +406,7 @@ export async function reorderPinned(ctx: Context, refs: string[]): Promise<void>
 /** 删除应用：清掉所有人的安装与应用数据。 */
 export async function removeAppEverywhere(workspaceId: string, ref: AppRef): Promise<void> {
   await repo(AppInstalls).delete({ workspaceId, appRef: ref });
-  await repo(AppData).delete({ workspaceId, appRef: ref });
+  await dropAppTables(workspaceId, ref);
 }
 
 /** 本次运行的用户在本空间里给这个 Agent 开了工具的应用（可用的才算）。 */

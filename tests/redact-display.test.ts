@@ -425,7 +425,7 @@ test("call_agent 子运行：子运行事件与转发到顶层的那份都脱敏
 test("密钥来源齐全，资源更新 / 沙箱密钥写入后脱敏缓存重载", async () => {
   const { collectWorkspaceSecrets, workspaceRedactor, liveRedactor } = await import("../server/redact.ts");
   const { encrypt } = await import("../server/store.ts");
-  const { Resources } = await import("../server/db/entities.ts");
+  const { setAssetSecret } = await import("./helpers/db.ts");
   const mcp = await resource("mcp", "Redact OAuth MCP", {
     url: remote + "/mcp",
     transport: "streamable-http",
@@ -441,16 +441,14 @@ test("密钥来源齐全，资源更新 / 沙箱密钥写入后脱敏缓存重�
     status: "unverified",
   });
   // OAuth 连接的 secret 列存 JSON（server/oauth.ts 的 StoredAuth）
-  await repo(Resources).update(
-    { id: mcp.id },
-    {
-      secret: encrypt(
-        JSON.stringify({
-          tokens: { access_token: "oauth-access-token-AAAA", refresh_token: "oauth-refresh-token-BBBB", token_type: "Bearer" },
-          clientInformation: { client_id: "cid", client_secret: "oauth-client-secret-CCCC" },
-        }),
-      ),
-    },
+  await setAssetSecret(
+    mcp.id,
+    encrypt(
+      JSON.stringify({
+        tokens: { access_token: "oauth-access-token-AAAA", refresh_token: "oauth-refresh-token-BBBB", token_type: "Bearer" },
+        clientInformation: { client_id: "cid", client_secret: "oauth-client-secret-CCCC" },
+      }),
+    ),
   );
   const settings = await request("/settings", "PATCH", { sandboxUrl: "", sandboxKey: "sandbox-key-DDDDDDDD" });
   assert.equal(settings.status, 200, settings.text);

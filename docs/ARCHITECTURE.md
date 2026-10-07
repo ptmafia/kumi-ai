@@ -22,7 +22,9 @@ flowchart TD
 
 登录产生随机会话令牌。浏览器通过 HttpOnly / SameSite=Strict cookie 发送令牌，数据库只保存令牌摘要。每次 API 请求将当前用户与工作空间成员关系绑定为可信 Context，查询同时限定资源 ID 和 workspaceId。
 
-所有者管理模型、工具、MCP、执行服务和成员。编辑者可以管理 Agent、Skills、记忆和会话并运行任务；查看者只有读取权限。当前工作空间内成员共享历史与资源，未实现 Agent 级成员 ACL。
+所有者管理模型、工具、MCP、执行服务和成员。编辑者可以管理 Agent、Skills、记忆和会话并运行任务；查看者只有读取权限。
+
+**资产与权限**（[设计](superpowers/specs/2026-10-07-asset-model-design.md)）：一切可以列表、分享的对象都是资产——目录（可嵌套）、页面、文件、应用、存下来的消息、应用数据表、会话、Agent、技能、工具、MCP、模型连接、记忆。`assets` 主表冗余列表要展示的通用字段（名称、描述、类型、所有者、可见性、上级目录、摘要、大小、时间、回收站标记），明细放在每种类型自己的表里，经 `locatorId` 关联。权限只看资产（`server/assets/acl.ts`）：所有者 = 管理；工作空间所有者角色管理全部配置类资产与非私有内容，**别人的私有内容同样看不到**；其余成员按可见性（private / view / edit）与授权（view / edit / manage，目录上的授权对其中所有内容生效）取最大值，再按角色封顶（查看者最多查看，API Key 按其角色与 Agent 范围）。内容默认私有，团队配置（Agent、技能、工作空间级记忆）默认成员可编辑，带密钥的连接默认成员可查看。运行内部（`ctx.trusted`）只能免检读取配置类资产，读不到别人私有的内容；系统维护（`ctx.system`）完全免检。页面、文件、消息、会话、目录删除后进回收站，30 天后由保留期任务彻底删除。
 
 外部请求只接受 HTTP(S)，默认拒绝本地与私有地址；显式主机白名单可开启内网集成。DNS 解析结果绑定到实际连接，不跟随重定向。API Key 使用服务端加密字段，不通过前端 bootstrap 返回，也不写入系统提示词。
 
@@ -71,7 +73,10 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 | ------------------------ | ------------------------------------------ |
 | users / auth_sessions    | 本地账户和登录会话                         |
 | workspaces / memberships | 租户工作空间和角色                         |
-| resources                | Agent、模型、工具、MCP、Skill 元数据、记忆 |
+| assets / asset_grants / asset_versions | 资产主表（列表字段冗余）、成员授权、版本历史 |
+| asset_agents / asset_skills / asset_tools / asset_mcps / asset_providers / asset_memories | 配置类资产明细（配置 JSON + 加密密钥） |
+| asset_pages / asset_files / asset_apps / asset_messages | 页面正文、文件元数据、已发布应用、存下来的消息 |
+| asset_tables / table_rows | 应用的持久化数据表（按应用 × 用户 / 共享）与行 |
 | sessions / messages      | 会话及完整 Pi 消息结构                     |
 | runs / events            | 运行状态、配置快照和可重放事件             |
 | actions                  | 工具参数、确认状态、执行结果               |
@@ -79,7 +84,7 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 | run_commands             | 跨实例的插话 / 停止 / 取消排队命令与处理结果 |
 | session_meta / session_commits | `SESSION_STORE=db` 时的会话正文（提交日志，按 seq 回放） |
 | workspaces.settings.publish | 应用发布配置（Cloudflare Account ID / dispatch namespace / 地址模板 / 加密的 API 令牌）；发布的应用记为 `format: "app"` 的资产（地址、脚本名、文件数、下线时间），脚本名 `a-<工作空间哈希>-<应用名>` 按租户隔离（`server/studio/cloudflare-publish.ts`） |
-| data/artifacts           | 文件资产正文（按工作空间、按 sha256 内容寻址；资源 data 只记文件名 / MIME / 大小 / sha / zip 清单，历史版本按 sha 读取） |
+| data/artifacts           | 文件资产正文（按工作空间、按 sha256 内容寻址；`asset_files` 只记文件名 / MIME / 大小 / sha / zip 清单，历史版本按 sha 读取；没有任何资产引用且超过 7 天的正文由保留期任务回收） |
 | data/uploads             | 消息附件（按工作空间 / 会话分目录，index.json 记元数据） |
 | data/sessions            | 默认（`SESSION_STORE=jsonl`）的会话正文 JSONL |
 | data/skills              | 原始技能包文件                             |

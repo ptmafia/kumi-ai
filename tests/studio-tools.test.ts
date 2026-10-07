@@ -961,7 +961,7 @@ test("执行前权限复核：自定义工具资源在注册之后被编辑过�
   // "执行前权限复核：MCP 资源在注册之后被编辑过..." 用同一个手法——保证漂移量
   // 确定为 1000ms，不依赖两次 Date.now() 调用之间是否跨过毫秒边界（编译与更新
   // 之间的同步代码非常快，同一毫秒内完成是完全可能的，会让这条测试偶发不稳定）。
-  await updateRows("resources", { id: toolRes.id }, { updatedAt: toolRes.updatedAt + 1000 });
+  await updateRows("assets", { id: toolRes.id }, { updatedAt: toolRes.updatedAt + 1000 });
   await assert.rejects(
     tool.execute("tc-drift", { operation: "add", a: 1, b: 1 }, () => {}, tc, invocationStub, chordContext),
     /工具权限或配置已变更，请重新发起任务/,
@@ -2918,7 +2918,7 @@ test("执行前权限复核：MCP 资源在注册之后被编辑过（updatedAt 
   // 直接改 updatedAt（而不是内容）：即便 enabledTools/agent.mcpIds 都没变，这个
   // MCP 资源本身被编辑过，也必须强制要求重新发起任务——不能静默复用可能已经过时的
   // 连接。
-  await updateRows("resources", { id: mcp.id }, { updatedAt: mcp.updatedAt + 1000 });
+  await updateRows("assets", { id: mcp.id }, { updatedAt: mcp.updatedAt + 1000 });
 
   await assert.rejects(
     () =>
@@ -3279,7 +3279,7 @@ test("存量 Agent（data 里没有 artifactEnabled）仍然默认开", async ()
   const { agent, tc } = await artifactAgentCtx();
   const stripped = { ...(agent.data as AgentConfig) } as Record<string, unknown>;
   delete stripped.artifactEnabled;
-  await updateRows("resources", { id: agent.id }, { data: JSON.stringify(stripped) });
+  await updateRows("asset_agents", { id: ((await findRow("assets", { id: agent.id })) as any).locatorId }, { config: JSON.stringify(stripped) });
   assert.ok(
     (await compileTools(tc)).map((t) => t.name).includes("create_artifact"),
     "字段缺失必须视为开启，不能视为关闭",

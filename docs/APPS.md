@@ -7,7 +7,7 @@
 - 应用是资产：`artifact` / `format: "app"`，带 `manifest`（studio-app.json）、`ownerId`、`visibility`（`private` 默认 / `workspace` 分享到空间）、`version`、`iconData`（发布时内联的图标）。
 - 应用标识 `appRef`：`res:<资产 id>`。
 - 每个人在每个空间里各自安装（`app_installs`）：固定到菜单与顺序、已授权的权限、Agent 插槽绑定。
-- 应用数据（`app_data`）按 (应用, 安装空间, 用户) 隔离；`userId` 为空串是空间共享数据。单值 ≤ 256 KB，总量 `APP_DATA_MAX_BYTES`（默认 20 MB）。
+- 应用数据是资产：每个应用在每个空间按需建数据表（`asset_tables`，个人表归使用者所有、默认私有；共享表默认成员可编辑），行存在 `table_rows`。数据表出现在资产库里，可以查看行、分享、删除。单值 ≤ 256 KB，一个应用在一个空间的总量 `APP_DATA_MAX_BYTES`（默认 20 MB）。
 - 只有作者能修改、下线、删除、改分享；删除时清掉所有人的安装与数据。
 
 ## 创建
@@ -37,7 +37,7 @@
 - 平台管理员：`.env` 的 `PLATFORM_ADMIN_USER_IDS`（逗号分隔的用户 ID，个人菜单里能看到自己的 ID；不按邮箱——Studio 不验证邮箱）。侧边栏多「商店管理」（`#/store`）；应用页 ⋯ 菜单里「上架到应用商店」。
 - 上架 = 快照：每次发布都把构建产物存成 zip（`bundleSha`）；上架时从源应用当前版本重新发布成独立脚本 `s-<12 位 hex>`，快照 zip 另存在
   `DATA_DIR/artifacts/__store__/`。作者之后的更新不影响商店，直到管理员「更新上架版本」。下架 = 商店脚本换墓碑；重新上架从快照恢复。源应用删除后商店版本照常。
-- 商店应用的 `appRef` 是 `store:<上架 id>`。任何空间的成员都能在「探索应用 → 推荐 → 应用商店」安装到当前空间；数据（`app_data` 按安装空间）、资产、Agent 能力都只作用于安装方空间。
+- 商店应用的 `appRef` 是 `store:<上架 id>`。任何空间的成员都能在「探索应用 → 推荐 → 应用商店」安装到当前空间；数据（数据表按安装空间）、资产、Agent 能力都只作用于安装方空间。
 - 接口：`GET /api/store/listings`（普通用户只看上架中的）、`POST /api/store/listings {ref}`、`POST /api/store/listings/:id/update|delist|relist`。
 
 ## 应用工具（给 Agent 用）

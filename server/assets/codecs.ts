@@ -1,0 +1,220 @@
+// 资产类型与明细编解码（docs/superpowers/specs/2026-10-07-asset-model-design.md §2）。
+// 纯函数、不碰数据库：明细行 ↔ 对外的 data、列表冗余字段（summary / size / description）、默认可见性。
+// 迁移脚本也用它把旧数据搬进新表。
+import { defaultAgent } from "../../shared/types.ts";
+
+export const ASSET_KINDS = ["folder", "file", "page", "app", "skill", "agent", "tool", "mcp", "provider", "memory", "conversation", "message", "table"] as const;
+export type AssetKind = (typeof ASSET_KINDS)[number];
+
+/** 对外的资源类型（Resource.kind）：page / file / app 合成 artifact 类型族（data.format 区分），其余与资产类型相同 */
+export type WireKind = "agent" | "skill" | "tool" | "mcp" | "memory" | "provider" | "artifact" | "folder" | "conversation" | "message" | "table";
+
+export const wireKindOf = (kind: AssetKind): WireKind => (kind === "page" || kind === "file" || kind === "app" ? "artifact" : kind);
+
+/** artifact 类型族按 data.format 落到具体的资产类型 */
+export function assetKindFor(wire: WireKind, data: any): AssetKind {
+  if (wire !== "artifact") return wire;
+  if (data?.format === "app") return "app";
+  if (data?.format === "file") return "file";
+  return "page";
+}
+
+/** 哪个明细表；folder 没有明细，conversation 的明细是 sessions 表（由会话模块自己写） */
+export type DetailTable = "asset_agents" | "asset_skills" | "asset_tools" | "asset_mcps" | "asset_providers" | "asset_memories" | "asset_pages" | "asset_files" | "asset_apps" | "asset_messages" | "asset_tables" | null;
+export const DETAIL_TABLE: Record<AssetKind, DetailTable> = {
+  folder: null,
+  conversation: null,
+  agent: "asset_agents",
+  skill: "asset_skills",
+  tool: "asset_tools",
+  mcp: "asset_mcps",
+  provider: "asset_providers",
+  memory: "asset_memories",
+  page: "asset_pages",
+  file: "asset_files",
+  app: "asset_apps",
+  message: "asset_messages",
+  table: "asset_tables",
+};
+export const CONFIG_KINDS = new Set<AssetKind>(["agent", "skill", "tool", "mcp", "provider", "memory"]);
+/** 有版本历史的类型 */
+export const VERSIONED_KINDS = new Set<AssetKind>(["agent", "skill", "tool", "mcp", "provider", "memory", "page", "file"]);
+
+export type Visibility = "private" | "view" | "edit";
+
+/**
+ * 新建资产的默认可见性（对工作空间全体成员）：
+ *   - 团队协作的配置（agent、skill、记忆）= edit；
+ *   - 带密钥的连接（tool、mcp、provider）= view：大家都能在 Agent 里用，只有所有者 / 管理者能改；
+ *   - 个人内容（会话、文件、页面、应用、消息、目录、个人数据表）= private，需要时再分享；
+ *   - 应用的共享数据表 = edit。
+ */
+export function defaultVisibility(kind: AssetKind, data: any): Visibility {
+  switch (kind) {
+    case "agent":
+    case "skill":
+      return "edit";
+    case "memory":
+      // Agent 级记忆也是团队可编辑：同一个 Agent 被不同成员运行时都要能更新、遗忘它（资产终审 I6）
+      return "edit";
+    case "tool":
+    case "mcp":
+    case "provider":
+      return "view";
+    case "table":
+      return data?.scope === "shared" ? "edit" : "private";
+    default:
+      return "private";
+  }
+}
+
+const str = (v: unknown) => (typeof v === "string" ? v : "");
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+const json = (v: unknown) => JSON.stringify(v ?? null);
+const parse = (v: string | null | undefined, fallback: any = {}) => {
+  if (v == null || v === "") return fallback;
+  try {
+    return JSON.parse(v);
+  } catch {
+    return fallback;
+  }
+};
+
+/** 写明细行（不含 id）；asset 上的 description 由 describe() 单独给 */
+export function encodeDetail(kind: AssetKind, data: any): Record<string, unknown> | null {
+  switch (kind) {
+    case "agent":
+    case "skill":
+    case "tool":
+    case "mcp":
+    case "provider":
+    case "memory":
+      return { config: json(data) };
+    case "page":
+      return { content: str(data?.content), agentId: str(data?.agentId), sessionId: str(data?.sessionId) };
+    case "file":
+      return {
+        fileName: str(data?.fileName),
+        mimeType: str(data?.mimeType) || "application/octet-stream",
+        size: num(data?.size),
+        sha: str(data?.sha),
+        entries: data?.entries ? json(data.entries) : null,
+        agentId: str(data?.agentId),
+        sessionId: str(data?.sessionId),
+      };
+    case "app": {
+      // ownerId / visibility 是资产本身的属性（assets 表），不重复存
+      const { ownerId: _o, visibility: _v, nameKey, scriptName, ...rest } = data ?? {};
+      return { nameKey: str(nameKey), scriptName: str(scriptName), data: json(rest) };
+    }
+    case "message":
+      return { content: str(data?.content), sessionId: str(data?.sessionId), entryId: str(data?.entryId), agentId: str(data?.agentId) };
+    case "table":
+      return { workspaceId: str(data?.workspaceId), appRef: str(data?.appRef), scope: data?.scope === "shared" ? "shared" : "user", userId: str(data?.userId) };
+    default:
+      return null;
+  }
+}
+
+/** 读明细行 → 对外的 data（artifact 类型族补上 format / description；应用补上作者与可见性） */
+export function decodeDetail(kind: AssetKind, row: any, asset: { description: string; ownerId: string; visibility: string }): any {
+  switch (kind) {
+    case "agent":
+      // 缺的键回落到默认配置（老数据、内部建的 Agent）：运行时不会因为 timeoutSeconds / maxTokens 之类缺失而出错
+      return { ...defaultAgent, ...parse(row?.config) };
+    case "skill":
+    case "tool":
+    case "mcp":
+    case "provider":
+    case "memory":
+      return parse(row?.config);
+    case "page":
+      return { format: "html", content: str(row?.content), description: asset.description, agentId: str(row?.agentId), sessionId: str(row?.sessionId) };
+    case "file":
+      return {
+        format: "file",
+        content: "",
+        fileName: str(row?.fileName),
+        mimeType: str(row?.mimeType),
+        size: num(row?.size),
+        sha: str(row?.sha),
+        ...(row?.entries ? { entries: parse(row.entries, []) } : {}),
+        description: asset.description,
+        agentId: str(row?.agentId),
+        sessionId: str(row?.sessionId),
+      };
+    case "app":
+      return {
+        ...parse(row?.data),
+        nameKey: str(row?.nameKey),
+        scriptName: str(row?.scriptName),
+        format: "app",
+        content: "",
+        description: asset.description,
+        ownerId: asset.ownerId,
+        visibility: asset.visibility === "private" ? "private" : "workspace",
+      };
+    case "message":
+      return { content: str(row?.content), sessionId: str(row?.sessionId), entryId: str(row?.entryId), agentId: str(row?.agentId) };
+    case "table":
+      return { appRef: str(row?.appRef), scope: str(row?.scope), userId: str(row?.userId) };
+    default:
+      return {};
+  }
+}
+
+/** 资产上冗余的描述（列表、搜索用） */
+export function describe(kind: AssetKind, data: any): string {
+  if (kind === "memory") return str(data?.content).slice(0, 300);
+  if (kind === "message") return str(data?.content).slice(0, 300);
+  if (kind === "app") return str(data?.description) || str(data?.manifest?.description);
+  return str(data?.description);
+}
+
+/** 列表冗余字段：列表 / bootstrap 不需要读明细（尤其是 1MB 的页面正文） */
+export function summarize(kind: AssetKind, data: any): Record<string, unknown> {
+  switch (kind) {
+    case "page":
+      return { format: "html", agentId: str(data?.agentId), sessionId: str(data?.sessionId) };
+    case "file":
+      return { format: "file", fileName: str(data?.fileName), mimeType: str(data?.mimeType), size: num(data?.size), agentId: str(data?.agentId), sessionId: str(data?.sessionId), entryCount: Array.isArray(data?.entries) ? data.entries.length : 0 };
+    case "app":
+      return {
+        format: "app",
+        url: str(data?.url),
+        iconData: str(data?.iconData).slice(0, 60_000),
+        version: num(data?.version),
+        unpublishedAt: data?.unpublishedAt ?? null,
+        agentId: str(data?.agentId),
+        sessionId: str(data?.sessionId),
+      };
+    case "agent":
+      return { color: str(data?.color), status: str(data?.status), providerId: str(data?.providerId), model: str(data?.model) };
+    case "skill":
+      return { version: str(data?.version), fileCount: Array.isArray(data?.files) ? data.files.length : 0, builtin: data?.frontmatter?.metadata?.builtin === "true" };
+    case "tool":
+      return { type: str(data?.type) };
+    case "mcp":
+      return { status: str(data?.status), transport: str(data?.transport) };
+    case "provider":
+      return { protocol: str(data?.protocol), model: str(data?.model) };
+    case "memory":
+      return { scope: str(data?.scope), agentId: str(data?.agentId), enabled: data?.enabled !== false };
+    case "message":
+      return { sessionId: str(data?.sessionId), agentId: str(data?.agentId) };
+    case "table":
+      return { appRef: str(data?.appRef), scope: str(data?.scope), rows: num(data?.rows) };
+    case "conversation":
+      return { agentId: str(data?.agentId), appRef: str(data?.appRef) };
+    default:
+      return {};
+  }
+}
+
+/** 资产大小（字节）：配额与列表展示 */
+export function sizeOf(kind: AssetKind, data: any): number {
+  if (kind === "page") return Buffer.byteLength(str(data?.content));
+  if (kind === "file") return num(data?.size);
+  if (kind === "message") return Buffer.byteLength(str(data?.content));
+  return 0;
+}

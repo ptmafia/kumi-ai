@@ -644,7 +644,7 @@ test("前置项 4：运行结束后 MCP 连接被关闭，异常路径也不泄�
     const session2 = await makeSession(agent2.id, "w4");
     const offDeleteProvider = onMcpConnectionLifecycle(async (e) => {
       if (e.kind === "opened")
-        await deleteRows("resources", { id: provider2.id });
+        await deleteRows("assets", { id: provider2.id });
     });
     let row2: any;
     try {
@@ -890,7 +890,7 @@ test("修复 1-7 异常失败后释放会话互斥锁：失败路径不释放会
   const sessionId = await makeSession(agent.id, "release-fail");
 
   const offDeleteProvider = onMcpConnectionLifecycle(async (e) => {
-    if (e.kind === "opened") await deleteRows("resources", { id: provider.id });
+    if (e.kind === "opened") await deleteRows("assets", { id: provider.id });
   });
   let row1: any;
   try {
@@ -3285,7 +3285,7 @@ test("C2：运行之间绑定的技能被删掉，系统提示词跳过它，运
     const r1 = await runWithHarness(ctx, agent.id, sessionId, "第一次");
     await whenRunSettles(r1.runId);
     // 直接删资源行（Agent 仍引用它）：模拟并发删除或编辑器保存竞态
-    await deleteRows("resources", { id: skill.id });
+    await deleteRows("assets", { id: skill.id });
     const r2 = await runWithHarness(ctx, agent.id, sessionId, "第二次");
     await whenRunSettles(r2.runId);
     const run2 = await findRow("runs", { id: r2.runId });

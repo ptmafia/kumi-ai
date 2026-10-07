@@ -30,6 +30,8 @@ export type ConversationArtifacts = {
   inText: Map<string, DetectedArtifact>;
   /** 找不到归属消息的资产（旧数据），放在会话末尾 */
   orphans: Resource[];
+  /** 页面正文还在按需加载：这期间不判断「已保存」，免得把已保存的页面又显示成可保存 */
+  loading?: boolean;
 };
 
 export type ApprovalView = { source: string | null; label: string; timeoutSeconds: number };
@@ -69,6 +71,8 @@ export type TranscriptData = {
   onDownloadFile?: (uploadId: string, name: string) => void;
   /** 下载保存到资产库的文件资产 */
   onDownloadAsset?: (assetId: string, name: string) => void;
+  /** 把一条 Agent 回复存成资产（entryId = 会话条目 id）；undefined 时不显示 */
+  onSaveMessage?: (entryId: string) => void;
 };
 
 export type TranscriptProps = TranscriptData & {
@@ -118,6 +122,7 @@ type TurnCallbacks = {
   downloadFile: (uploadId: string, name: string) => void;
   downloadAsset: (assetId: string, name: string) => void;
   continueRun: () => void;
+  saveMessage?: (entryId: string) => void;
 };
 
 type TurnViewProps = {
@@ -148,7 +153,7 @@ type TurnViewProps = {
  */
 const TurnView = memo(function TurnView(v: TurnViewProps) {
   const { turn: t, agent, canEdit, artifacts, cb, branchOps } = v;
-  const isSaved = (content: string) => artifacts.sessionArtifacts.some((r) => contentOf(r) === content);
+  const isSaved = (content: string) => !!artifacts.loading || artifacts.sessionArtifacts.some((r) => contentOf(r) === content);
   const card = (title: string, content: string, key: string) => (
     <ArtifactCard
       key={key}
@@ -217,7 +222,15 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
         const art = i.streaming ? null : (artifacts.inText.get(i.id) ?? null);
         return (
           <Fragment key={i.id}>
-            <AssistantText markdown={i.markdown} streaming={i.streaming} tokens={i.tokens} createdAt={i.createdAt} showTokens={canEdit} />
+            <AssistantText
+              markdown={i.markdown}
+              streaming={i.streaming}
+              tokens={i.tokens}
+              createdAt={i.createdAt}
+              showTokens={canEdit}
+              // 一条消息被工具调用分成几段时，文本项 id 是「条目 id-t序号」；存的是整条消息
+              onSave={cb.saveMessage && !i.streaming ? () => cb.saveMessage!(i.id.replace(/-t\d+$/, "")) : undefined}
+            />
             {art && card(art.title, art.content, `${i.id}-art`)}
           </Fragment>
         );
@@ -311,10 +324,11 @@ export function Transcript(p: TranscriptProps) {
       downloadFile: (id, name) => latest.current.onDownloadFile?.(id, name),
       downloadAsset: (id, name) => latest.current.onDownloadAsset?.(id, name),
       continueRun: () => latest.current.onContinue?.(),
+      saveMessage: p.onSaveMessage ? (id) => latest.current.onSaveMessage?.(id) : undefined,
     }),
     [],
   );
-  const isSaved = (content: string) => artifacts.sessionArtifacts.some((r) => contentOf(r) === content);
+  const isSaved = (content: string) => !!artifacts.loading || artifacts.sessionArtifacts.some((r) => contentOf(r) === content);
   const branchOps = canEdit && !p.running && !p.archived;
 
   return (

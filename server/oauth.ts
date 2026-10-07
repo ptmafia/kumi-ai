@@ -7,7 +7,8 @@ import type {
 } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { LessThanOrEqual } from "typeorm";
 import { repo, tx, getDataSource } from "./db/data-source.ts";
-import { OAuthStates, Resources } from "./db/entities.ts";
+import { Assets, OAuthStates } from "./db/entities.ts";
+import { mcpDetailRepo, mcpLocator } from "./assets/secrets.ts";
 import { invalidateWorkspaceSecrets } from "./redact.ts";
 import {
   now,
@@ -73,13 +74,14 @@ export async function pendingAuthCount() {
 }
 
 async function readAuth(rid: string): Promise<StoredAuth> {
-  const row = await repo(Resources).findOne({
-    where: { id: rid },
-    select: { id: true, secret: true },
-  });
-  if (!row?.secret) return {};
+  const loc = await mcpLocator(rid);
+  const row = loc ? await mcpDetailRepo().findOne({ where: { id: loc }, select: { id: true, secret: true } }) : null;
+  return parseAuth(row?.secret ?? null);
+}
+function parseAuth(secret: string | null): StoredAuth {
+  if (!secret) return {};
   try {
-    const raw = decrypt(row.secret);
+    const raw = decrypt(secret);
     // A bearer-auth resource stores the raw token, not a JSON envelope.
     return raw.startsWith("{") ? JSON.parse(raw) : {};
   } catch {
@@ -103,7 +105,10 @@ async function readAuth(rid: string): Promise<StoredAuth> {
  * data 才更新 updatedAt，单独写 secret 时不碰它。这里与之对齐。
  */
 async function writeAuth(rid: string, value: StoredAuth) {
-  await repo(Resources).update({ id: rid }, { secret: encrypt(JSON.stringify(value)) });
+  const loc = await mcpLocator(rid);
+  if (!loc) return;
+  await mcpDetailRepo().update({ id: loc }, { secret: encrypt(JSON.stringify(value)) });
+  await repo(Assets).update({ id: rid }, { hasSecret: true });
 }
 /**
  * 读-改-写放进同一事务：原先同步执行天然原子，异步化后不能让两次写入交错丢字段。
@@ -118,13 +123,15 @@ async function writeAuth(rid: string, value: StoredAuth) {
  */
 async function patchAuth(rid: string, patch: Partial<StoredAuth>) {
   await tx(async () => {
-    if (getDataSource().options.type !== "better-sqlite3")
-      await repo(Resources)
-        .createQueryBuilder("r")
-        .setLock("pessimistic_write")
-        .where("r.id = :rid", { rid })
-        .getOne();
-    await writeAuth(rid, { ...(await readAuth(rid)), ...patch });
+    let current: StoredAuth;
+    if (getDataSource().options.type !== "better-sqlite3") {
+      // 加锁读出的就是最新提交的值，直接用它：mysql 的可重复读下，事务里之前的普通查询已经定下了快照，
+      // 锁之后再用普通查询读到的仍是旧快照（并发 patch 丢字段）
+      const loc = await mcpLocator(rid);
+      const locked = loc ? await mcpDetailRepo().createQueryBuilder("m").setLock("pessimistic_write").where("m.id = :loc", { loc }).getOne() : null;
+      current = parseAuth(locked?.secret ?? null);
+    } else current = await readAuth(rid);
+    await writeAuth(rid, { ...current, ...patch });
   });
   // 限制 F：token 刷新 / 授权完成后 access/refresh token 变了，展示层脱敏缓存重载。
   // 这里拿不到 workspaceId（只有资源 id），失效全部已缓存的工作区——重载很便宜。

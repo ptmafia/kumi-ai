@@ -40,7 +40,7 @@ export function RouteView({
     case "connections":
       return <ConnectionsPage key={ws} tab={route.tab} data={data} refresh={refresh} />;
     case "assets":
-      return <AssetsPage data={data} />;
+      return <AssetsPage key={route.folderId ?? "root"} data={data} folderId={route.folderId} refresh={refresh} />;
     case "asset":
       return <AssetDetailPage key={route.assetId} assetId={route.assetId} data={data} refresh={refresh} />;
     case "settings":

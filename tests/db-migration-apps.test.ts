@@ -1,5 +1,5 @@
 /**
- * 应用即扩展（spec 2026-10-06 §2.2 / §2.3）：app_installs、app_data 两张表与 sessions.appRef 列。
+ * 应用即扩展（spec 2026-10-06 §2.2 / §2.3）：app_installs 表与 sessions.appRef 列；应用数据见数据表资产（2026-10-07）。
  */
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
@@ -40,12 +40,12 @@ test("app_installs：写入读回；同一用户同一应用只能有一条", as
   assert.equal((await findRows("app_installs", { appRef: "res:artifact_1" })).length, 2);
 });
 
-test("app_data：按 (appRef, workspaceId, userId, key) 唯一；共享数据 userId 为空串", async () => {
-  const row = (userId: string, value: string) => ({ appRef: "res:artifact_1", workspaceId, userId, key: "k", value, size: value.length, updatedAt: now() });
-  await insertRow("app_data", row("u_apps", '"mine"'));
-  await insertRow("app_data", row("", '"shared"'));
-  await assert.rejects(insertRow("app_data", row("u_apps", '"again"')));
-  assert.equal((await findRow("app_data", { userId: "", key: "k" })).value, '"shared"');
+test("应用数据（资产模型后是数据表资产）：asset_tables 按 (workspaceId, appRef, userId) 唯一；table_rows 按 (tableId, key) 唯一", async () => {
+  await insertRow("asset_tables", { id: "tabled_1", workspaceId, appRef: "res:artifact_1", scope: "user", userId: "u_apps" });
+  await assert.rejects(insertRow("asset_tables", { id: "tabled_2", workspaceId, appRef: "res:artifact_1", scope: "user", userId: "u_apps" }));
+  await insertRow("table_rows", { tableId: "tabled_1", key: "k", value: '"mine"', size: 6, updatedAt: now() });
+  await assert.rejects(insertRow("table_rows", { tableId: "tabled_1", key: "k", value: '"again"', size: 7, updatedAt: now() }));
+  assert.equal((await findRow("table_rows", { tableId: "tabled_1", key: "k" })).value, '"mine"');
 });
 
 test("sessions.appRef：可写可空", async () => {

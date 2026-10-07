@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { ArrowLeft, Download, ExternalLink, MoreHorizontal, Pencil } from "lucide-react";
+import { ArrowLeft, Download, ExternalLink, MoreHorizontal, Pencil, Share2 } from "lucide-react";
 import { Pick } from "@/components/Field";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -34,6 +34,8 @@ export function AssetHeader({
   onDownload,
   onOpenWindow,
   onDelete,
+  onShare,
+  deleteLabel = "删除",
 }: {
   name: string;
   meta: string;
@@ -59,6 +61,9 @@ export function AssetHeader({
   onDownload: () => void;
   onOpenWindow: () => void;
   onDelete: () => void;
+  /** 有管理权限时给：打开分享对话框 */
+  onShare?: () => void;
+  deleteLabel?: string;
 }) {
   const editBlockedReason = blockedFor(description);
   const saveBlockedReason = editing === null ? null : blockedFor(editing);
@@ -95,6 +100,12 @@ export function AssetHeader({
         <div className="w-52">
           <Pick label="查看版本" value={versionValue} onChange={onVersion} options={versionOptions} disabled={versionsLoading} />
         </div>
+        {onShare && (
+          <Button variant="ghost" size="sm" onClick={onShare}>
+            <Share2 />
+            分享
+          </Button>
+        )}
         <Button variant="ghost" size="sm" onClick={onDownload}>
           <Download />
           下载
@@ -112,7 +123,7 @@ export function AssetHeader({
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-40">
               <DropdownMenuItem variant="destructive" onSelect={onDelete}>
-                删除
+                {deleteLabel}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>

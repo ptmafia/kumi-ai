@@ -14,6 +14,7 @@ import { QueuePanel } from "./QueuePanel";
 import { RunTraceDialog } from "./RunTrace";
 import { ConversationHeader } from "./ConversationHeader";
 import { SaveArtifactDialog } from "./SaveArtifactDialog";
+import { ShareDialog } from "../assets/ShareDialog";
 import { Transcript } from "./Transcript";
 import { useApprovalInView } from "./useApprovalInView";
 import { useConversation } from "./useConversation";
@@ -26,6 +27,8 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
   const [saving, setSaving] = useState(false);
   /** 运行追踪对话框（Phase 7）：看最近一次运行的 span */
   const [traceOpen, setTraceOpen] = useState(false);
+  /** 会话也是资产：分享给成员查看或一起继续 */
+  const [sharing, setSharing] = useState(false);
   const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
   const actions = useSessionActions({ data, refresh, currentSessionId: sessionId });
   // M9：稳定引用，资产分栏的 Esc 监听不随每个流式 token 重新注册
@@ -86,6 +89,12 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
                   exclude={["rename"]}
                   onAction={(a) => actions.run(a, session)}
                 />
+                {canEdit && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onSelect={() => setSharing(true)}>分享会话…</DropdownMenuItem>
+                  </>
+                )}
                 {c.detail.runs.length > 0 && (
                   <>
                     <DropdownMenuSeparator />
@@ -131,6 +140,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
         />
       )}
       {actions.dialogs}
+      {sharing && <ShareDialog assetId={sessionId} name={c.title} onClose={() => setSharing(false)} />}
       <RunTraceDialog runId={live.runId ?? c.detail.runs.at(-1)?.id ?? null} open={traceOpen} onClose={() => setTraceOpen(false)} />
     </div>
   );

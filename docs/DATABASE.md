@@ -158,9 +158,9 @@ pg/mysql。
 
 ## 5. 已知的方言差异
 
-- **大 JSON / 正文列在 mysql 上是 `longtext`**：`runs.snapshot`、`messages.data`、
-  `messages.content`、`events.data`、`actions.args`、`actions.result`、
-  `resource_versions.data`、`resources.data` 共 8 列。mysql 的 `TEXT` 只有 64KB 上限，
+- **大 JSON / 正文列在 mysql 上是 `longtext`**：运行快照、消息、事件、工具参数与结果、
+  资产摘要与版本快照、各类资产明细（配置、页面正文、文件清单、应用数据、存下来的消息）、
+  数据表的行值等，完整清单见 `server/db/entities.ts` 的 `BIG_TEXT_COLUMNS`。mysql 的 `TEXT` 只有 64KB 上限，
   这些列的内容（完整消息结构、运行快照等）可能超过，所以 mysql 下一律用 `longtext`；
   sqlite / postgres 下是普通 `text`，没有这个上限问题。
 - **key 列（主键 / 唯一 / 外键 / 索引列）只在 mysql 上是 `VARCHAR(255)`**：mysql 的 `TEXT`

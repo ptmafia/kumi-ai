@@ -14,7 +14,7 @@ import {
 } from "./store";
 import type { SkillConfig } from "../shared/types";
 import { repo } from "./db/data-source.ts";
-import { Resources } from "./db/entities.ts";
+import { purgeAsset } from "./assets/repo";
 
 export function safePath(path: string) {
   const p = path.replaceAll("\\", "/");
@@ -223,7 +223,7 @@ export async function importSkill(ctx: Context, filename: string, bytes: Uint8Ar
   try {
     writeSkillDir(join(dataDir, "skills", ctx.workspaceId, r.id), files);
   } catch (e) {
-    await repo(Resources).delete({ id: r.id, workspaceId: ctx.workspaceId });
+    await purgeAsset({ ...ctx, role: "owner", system: true }, r.id).catch(() => undefined);
     rmSync(join(dataDir, "skills", ctx.workspaceId, r.id), {
       recursive: true,
       force: true,
@@ -265,7 +265,7 @@ export async function saveSkillFiles(
     try {
       writeSkillDir(join(dataDir, "skills", ctx.workspaceId, r.id), files);
     } catch (e) {
-      await repo(Resources).delete({ id: r.id, workspaceId: ctx.workspaceId });
+      await purgeAsset({ ...ctx, role: "owner", system: true }, r.id).catch(() => undefined);
       throw e;
     }
     return { resource: r, replaced: false };

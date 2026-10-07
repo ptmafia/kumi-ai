@@ -78,6 +78,8 @@ test("assets：list / read 只看得到可见资产；save 存成新资产；查
   await apps.install(b, ref, {});
   await apps.install(viewer, ref, {});
   const page = await addResource(a, "artifact", "周报", { format: "html", content: "<h1>周报</h1>", description: "", agentId: "", sessionId: "" });
+  // 资产模型：新页面默认私有，分享给全体成员后别人（以及以别人身份运行的应用）才看得到
+  await (await import("../server/assets/repo")).shareAsset(a, page.id, { visibility: "view" });
   const privateApp = await publishTestApp(a, "cap-private");
   const list: any[] = (await call(b, ref, "assets.list")) as any[];
   assert.ok(list.some((x) => x.id === page.id && x.format === "html"));

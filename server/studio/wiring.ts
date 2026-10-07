@@ -88,7 +88,7 @@ import {
 } from "./concurrency";
 import { assertAcceptingRuns, isDraining } from "../lifecycle";
 import { inc } from "../metrics";
-import type { AgentConfig, Resource, SkillConfig } from "../../shared/types";
+import { defaultAgent, type AgentConfig, type Resource, type SkillConfig } from "../../shared/types";
 
 /** 等待某次运行真正落定（成功/失败都算）。如果这个 runId 已经不在飞行中（要么
  * 从未启动过、要么早就跑完了），返回 undefined——调用方应改为直接查 runs 表当前
@@ -443,9 +443,12 @@ export async function runWithHarness(
   requireAgentScope(ctx, agentId);
   assertAcceptingRuns();
   const request = normalizeRunRequest(input);
-  const session = await ownSession(ctx, sessionId);
+  const session = await ownSession(ctx, sessionId, "edit");
   if (session.archived) fail(409, "请先取消归档再继续会话");
+  // 运行者要能看到这个 Agent（资产权限）；之后按 Agent 的配置加载它引用的技能、工具、模型连接、子 Agent、记忆，
+  // 不再逐个校验运行者的权限——分享出去的 Agent 才能正常运行（内容类资产照常检查，server/assets/repo.ts）
   const agent = (await resource(ctx, agentId, "agent")) as Resource<AgentConfig>;
+  ctx = { ...ctx, trusted: true };
   const cfg = agent.data;
   // skill / template 在建 run 行之前预检：harness 的 accept 也会以 UnknownSkill /
   // UnknownTemplate 拒绝，但那时运行行已经建好、会留下一次 failed 运行。
@@ -665,20 +668,22 @@ async function driveStudioRun(
   // 单独 requestAbort 在"卡在审批等待"或"卡在 call_agent 子运行"这两种状态下
   // 都不够，必须换成 abortRunCascade（见该函数与 approval.ts
   // forceRejectPendingApprovals 的注释）。
+  // 配置里没有或不合法的时间上限（老数据、内部建的 Agent）回落到默认值：NaN 会让计时器立刻触发、运行一开始就被中止
+  const runTimeoutMs = (Number(cfg.timeoutSeconds) > 0 ? Number(cfg.timeoutSeconds) : defaultAgent.timeoutSeconds) * 1000;
   const timeoutTimer = setTimeout(() => {
     harnessCancelReasons.set(runId, "已达到运行时间上限");
     if (harnessRunLanes.has(runId)) abortRunCascade(runId);
-  }, cfg.timeoutSeconds * 1000);
+  }, runTimeoutMs);
   // 硬看门狗：中止只是信号——工具不理会中止（外部命令、没接信号的请求）时 drive 会一直等。
   // 超过上限再宽限 RUN_WATCHDOG_GRACE_MS 还没落定，就强制落定，释放会话锁与并发槽位。
   const watchdogTimer = setTimeout(() => {
     if (harnessRuns.has(runId)) void forceFinishStuckRun(ctx, runId, sessionId);
-  }, cfg.timeoutSeconds * 1000 + RUN_WATCHDOG_GRACE_MS);
+  }, runTimeoutMs + RUN_WATCHDOG_GRACE_MS);
   watchdogTimer.unref();
 
   // 限制 A：等收尾的上限。收尾卡住时让这次运行失败并保留 needsResume，而不是
   // 让这个会话之后的每条消息都无限期卡在收尾上。
-  const settleWaitMs = Math.min(cfg.timeoutSeconds * 1000, SETTLE_WAIT_MS);
+  const settleWaitMs = Math.min(runTimeoutMs, SETTLE_WAIT_MS);
   const settleTimedOut = async (): Promise<never> => {
     await repo(Sessions).update(
       { id: sessionId, workspaceId: ctx.workspaceId },

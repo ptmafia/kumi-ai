@@ -49,8 +49,10 @@ test("16 张表全部存在（基线 15 张 + A-2 的 interrupted_effects）", s
     "SELECT name FROM sqlite_master WHERE type='table'",
   );
   const names = new Set(rows.map((r) => r.name));
-  for (const t of ["users", "auth_sessions", "workspaces", "memberships", "resources",
+  // 资产模型（2026-10-07）之后 resources / resource_versions 由 assets / asset_versions 取代
+  for (const t of ["users", "auth_sessions", "workspaces", "memberships", "assets",
     "sessions", "runs", "messages", "events", "actions", "api_keys", "oauth_states",
-    "audit", "resource_versions", "idempotency", "interrupted_effects"])
+    "audit", "asset_versions", "idempotency", "interrupted_effects"])
     assert.ok(names.has(t), `缺表 ${t}`);
+  for (const t of ["resources", "resource_versions", "app_data"]) assert.ok(!names.has(t), `旧表 ${t} 应已删除`);
 });

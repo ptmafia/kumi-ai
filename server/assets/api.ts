@@ -1,0 +1,225 @@
+// 资产接口（docs/superpowers/specs/2026-10-07-asset-model-design.md §4）：资产库的列表、目录、分享、回收站，
+// 以及把会话消息存成资产、查看数据表的行、分享选人用的成员列表。权限全部在资产层（repo.ts）检查。
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { z } from "zod";
+import { In } from "typeorm";
+import { repo } from "../db/data-source.ts";
+import { Memberships, Sessions, Users } from "../db/entities.ts";
+import { audit, fail, parse, requireEdit, type Context } from "../store";
+import { ASSET_KINDS, type AssetKind } from "./codecs";
+import { createAsset, getAsset, listAssets, patchAsset, purgeAsset, restoreAsset, shareAsset, sharingOf, trashAsset, type AssetMeta } from "./repo";
+
+/** 被 Agent 引用（模型连接、技能、工具、MCP）的资产不能删；子 Agent 可以删，引用它的 Agent 下次保存时自动去掉绑定 */
+export async function assertUnreferenced(ctx: Context, id: string): Promise<void> {
+  const agents = await listAssets({ ...ctx, trusted: true }, { kinds: ["agent"], withData: true });
+  const refs = agents.filter(
+    (a) => a.id !== id && (a.data?.providerId === id || [...(a.data?.skillIds ?? []), ...(a.data?.toolIds ?? []), ...(a.data?.mcpIds ?? [])].includes(id)),
+  );
+  if (refs.length) fail(409, `请先在 ${refs.map((a) => a.name).join("、")} 中解除绑定`);
+}
+
+/** 消息的默认名字：第一行非空文字，去掉 Markdown 记号（标题、强调、代码、链接、列表符号），截到 60 字 */
+export function plainTitle(markdown: string): string {
+  const line = markdown.split("\n").map((l) => l.trim()).find((l) => l && !/^(```|---|\|)/.test(l)) ?? "";
+  const text = line
+    .replace(/^#+\s*/, "")
+    .replace(/^([-*+]|\d+\.)\s+/, "")
+    .replace(/^>\s*/, "")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/(\*\*|__|`|~~)/g, "")
+    // 单个 * / _ 只在成对包住文字（强调）时去掉，landing_page 这类标识符保留
+    .replace(/(^|[\s(（])[*_]([^*_\s][^*_]*?)[*_](?=$|[\s,.，。:：;；!！?？)）])/g, "$1$2")
+    .trim();
+  return Array.from(text).slice(0, 60).join("");
+}
+
+type Helpers = { send: (res: ServerResponse, body: unknown, status?: number) => void; json: (req: IncomingMessage, max: number) => Promise<unknown> };
+
+/** 回收站里可以恢复的类型；其余类型删除即彻底删除（有引用或外部副作用：发布的应用、Agent 的会话……） */
+export const TRASHABLE = new Set<AssetKind>(["folder", "page", "file", "message", "conversation"]);
+
+async function ownerNames(ids: string[]): Promise<Map<string, string>> {
+  const uniq = [...new Set(ids.filter(Boolean))];
+  if (!uniq.length) return new Map();
+  const rows = await repo(Users).find({ where: { id: In(uniq) }, select: { id: true, name: true } });
+  return new Map(rows.map((u) => [u.id, u.name]));
+}
+
+function item(a: AssetMeta & { permission: string }, names: Map<string, string>) {
+  return {
+    id: a.id,
+    kind: a.kind,
+    wireKind: a.wireKind,
+    name: a.name,
+    description: a.description,
+    ownerId: a.ownerId,
+    ownerName: names.get(a.ownerId) ?? "",
+    visibility: a.visibility,
+    parentId: a.parentId,
+    summary: a.summary,
+    size: Number(a.size) || 0,
+    permission: a.permission,
+    createdAt: a.createdAt,
+    updatedAt: a.updatedAt,
+    deletedAt: a.deletedAt ?? null,
+  };
+}
+
+/** 面包屑：从根目录到这个资产所在的目录（看不到的上级目录不显示名字） */
+async function ancestors(ctx: Context, parentId: string | null) {
+  const out: { id: string; name: string }[] = [];
+  let cur = parentId;
+  for (let depth = 0; cur && depth < 64; depth++) {
+    try {
+      const f = await getAsset(ctx, cur, { withData: false });
+      out.unshift({ id: f.id, name: f.name });
+      cur = f.parentId;
+    } catch {
+      break;
+    }
+  }
+  return out;
+}
+
+const visibilitySchema = z.enum(["private", "view", "edit"]);
+
+export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse, ctx: Context, parts: string[], method: string, url: URL, h: Helpers): Promise<boolean> {
+  // GET /workspace/people：本空间成员（分享选人用，所有成员可读）
+  if (parts[0] === "workspace" && parts[1] === "people" && method === "GET") {
+    // 给分享选人用的：只对登录用户开放（API Key 不需要、也不该拿到成员邮箱）
+    if (ctx.apiKeyId) fail(403, "这个接口只对登录用户开放");
+    const rows = await repo(Memberships).createQueryBuilder("m").innerJoin("users", "u", "m.userId = u.id").select(["u.id AS id", "u.name AS name", "u.email AS email", "m.role AS role"]).where("m.workspaceId = :ws", { ws: ctx.workspaceId }).getRawMany();
+    h.send(res, rows);
+    return true;
+  }
+  if (parts[0] !== "assets") return false;
+
+  // GET /assets?parentId=&kind=&q=&scope=
+  if (method === "GET" && parts.length === 1) {
+    const kinds = (url.searchParams.get("kind") || "").split(",").filter((k) => (ASSET_KINDS as readonly string[]).includes(k)) as AssetKind[];
+    const scope = (["all", "mine", "shared", "trash"].includes(url.searchParams.get("scope") || "") ? url.searchParams.get("scope") : "all") as "all" | "mine" | "shared" | "trash";
+    const parentParam = url.searchParams.get("parentId");
+    // 搜索、「我的 / 共享给我 / 回收站」、flat=1 时不按目录过滤（看全部）；否则 parentId 缺省 = 根目录。kind 两种情况下都可以叠加
+    const flat = !!url.searchParams.get("q") || scope !== "all" || url.searchParams.get("flat") === "1";
+    const list = await listAssets(ctx, {
+      ...(kinds.length ? { kinds } : {}),
+      ...(flat ? {} : { parentId: parentParam || null }),
+      scope,
+      q: url.searchParams.get("q") || undefined,
+    });
+    const names = await ownerNames(list.map((a) => a.ownerId));
+    h.send(res, { items: list.map((a) => item(a, names)), ancestors: flat ? [] : await ancestors(ctx, parentParam || null) });
+    return true;
+  }
+
+  // POST /assets/folders {name, parentId?}
+  if (method === "POST" && parts[1] === "folders" && parts.length === 2) {
+    requireEdit(ctx);
+    const b = parse(z.object({ name: z.string().trim().min(1).max(200), parentId: z.string().nullable().optional() }), await h.json(req, 5000));
+    const f = await createAsset(ctx, "folder", b.name, {}, { parentId: b.parentId ?? null });
+    await audit(ctx, "asset.folder.create", f.id, { name: b.name });
+    h.send(res, item(f, await ownerNames([f.ownerId])), 201);
+    return true;
+  }
+
+  // POST /assets/messages {sessionId, entryId}：把会话里的一条消息存成资产
+  if (method === "POST" && parts[1] === "messages" && parts.length === 2) {
+    requireEdit(ctx);
+    const b = parse(z.object({ sessionId: z.string().min(1), entryId: z.string().min(1), name: z.string().trim().max(200).optional(), parentId: z.string().nullable().optional() }), await h.json(req, 5000));
+    const { ownSession } = await import("../store");
+    const s = await ownSession(ctx, b.sessionId);
+    const { readSessionDetail } = await import("../studio/session-read");
+    const detail = await readSessionDetail(ctx, s);
+    const m = detail.messages.find((x) => x.id === b.entryId);
+    if (!m) fail(404, "找不到这条消息");
+    const content = String(m!.content || "").trim();
+    if (!content) fail(400, "这条消息没有文字内容");
+    const name = b.name || plainTitle(content) || "保存的消息";
+    const a = await createAsset(ctx, "message", name, { content, sessionId: s.id, entryId: b.entryId, agentId: s.agentId }, { parentId: b.parentId ?? null });
+    await audit(ctx, "asset.message.save", a.id, { sessionId: s.id });
+    h.send(res, item(a, await ownerNames([a.ownerId])), 201);
+    return true;
+  }
+
+  const id = parts[1];
+  if (!id) return false;
+
+  // GET /assets/:id/rows：数据表的行
+  if (method === "GET" && parts[2] === "rows" && parts.length === 3) {
+    const a = await getAsset(ctx, id, { kinds: ["table"], withData: false });
+    const { tableRows } = await import("../studio/apps/app-data");
+    h.send(res, await tableRows(a.locatorId!, { offset: Number(url.searchParams.get("offset")) || 0, limit: Number(url.searchParams.get("limit")) || 100 }));
+    return true;
+  }
+
+  // GET / PUT /assets/:id/sharing
+  if (parts[2] === "sharing" && parts.length === 3) {
+    if (method === "GET") {
+      await getAsset(ctx, id, { need: "manage", withData: false });
+      h.send(res, await sharingOf(ctx, id));
+      return true;
+    }
+    if (method === "PUT") {
+      const b = parse(
+        z.object({
+          visibility: visibilitySchema.optional(),
+          grants: z.array(z.object({ userId: z.string().min(1), permission: z.enum(["view", "edit", "manage"]) })).max(200).optional(),
+        }),
+        await h.json(req, 20000),
+      );
+      const out = await shareAsset(ctx, id, b);
+      await audit(ctx, "asset.share", id, { visibility: b.visibility, grants: b.grants?.length ?? undefined });
+      h.send(res, out);
+      return true;
+    }
+  }
+
+  // POST /assets/:id/restore
+  if (method === "POST" && parts[2] === "restore" && parts.length === 3) {
+    const a = await restoreAsset(ctx, id);
+    await audit(ctx, "asset.restore", id, {});
+    h.send(res, item(a, await ownerNames([a.ownerId])));
+    return true;
+  }
+
+  if (parts.length !== 2) return false;
+
+  // GET /assets/:id：资产 + 明细 + 面包屑（+ manage 时的分享设置）
+  if (method === "GET") {
+    // 回收站里的内容：能恢复 / 彻底删除的人（manage）才能看
+    const inTrash = url.searchParams.get("trash") === "1";
+    const a = await getAsset(ctx, id, { includeDeleted: inTrash, ...(inTrash ? { need: "manage" as const } : {}) });
+    const names = await ownerNames([a.ownerId]);
+    h.send(res, {
+      asset: item(a, names),
+      data: a.data,
+      ancestors: await ancestors(ctx, a.parentId),
+      ...(a.permission === "manage" ? { sharing: await sharingOf(ctx, id) } : {}),
+    });
+    return true;
+  }
+
+  // PATCH /assets/:id {name?, description?, parentId?}
+  if (method === "PATCH") {
+    const b = parse(z.object({ name: z.string().optional(), description: z.string().max(2000).optional(), parentId: z.string().nullable().optional() }), await h.json(req, 10000));
+    const a = await patchAsset(ctx, id, b);
+    // 会话的名字同时在会话表里（侧栏、会话页显示的是它）
+    if (a.kind === "conversation" && b.name) await repo(Sessions).update({ id, workspaceId: ctx.workspaceId }, { name: a.name });
+    await audit(ctx, "asset.update", id, { ...(b.parentId !== undefined ? { moved: true } : {}), ...(b.name ? { name: b.name } : {}) });
+    h.send(res, item(a, await ownerNames([a.ownerId])));
+    return true;
+  }
+
+  // DELETE /assets/:id：可恢复的类型进回收站，?purge=1 或其他类型彻底删除
+  if (method === "DELETE") {
+    const a = await getAsset(ctx, id, { need: "manage", includeDeleted: true, withData: false });
+    const purge = url.searchParams.get("purge") === "1" || !TRASHABLE.has(a.kind) || !!a.deletedAt;
+    if (!TRASHABLE.has(a.kind)) await assertUnreferenced(ctx, id);
+    if (purge) await purgeAsset(ctx, id);
+    else await trashAsset(ctx, id);
+    await audit(ctx, purge ? "asset.purge" : "asset.trash", id, { kind: a.kind, name: a.name });
+    h.send(res, { ok: true, purged: purge });
+    return true;
+  }
+  return false;
+}

@@ -32,6 +32,7 @@
 // 常量，包没有导出，这里按文档固定值镜像），再统一走 `repo.open()`。分支/条目/
 // 提交格式之后全部交给 Core 处理，我们没有重新发明 JSONL 存储格式，只是跳过了
 // `create()` 这一层有缺陷的路径计算。
+import { createAsset } from "../assets/repo";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import {
@@ -43,7 +44,7 @@ import {
   type Session,
 } from "@earendil-works/pi-agent-core";
 import { createLocalFileSystem } from "./filesystem";
-import { dataDir, id, now, ownSession, resource, type Context } from "../store";
+import { dataDir, id, now, ownSession, resource, transaction, type Context } from "../store";
 // 本文件已有局部变量 repo（JsonlSessionRepo），ORM 的 repo() 换个名字避免遮蔽
 import { repo as dbRepo, tx, isUniqueViolation } from "../db/data-source.ts";
 import { Sessions } from "../db/entities.ts";
@@ -436,6 +437,7 @@ export async function deleteSessionStorage(
 export async function createSession(ctx: Context, agentId: string, name: string, o: { appRef?: string; appUserId?: string } = {}) {
   const a = await resource(ctx, agentId, "agent"),
     sid = id("session");
+  await transaction(async () => {
   await dbRepo(Sessions).insert({
     id: sid,
     workspaceId: ctx.workspaceId,
@@ -451,6 +453,9 @@ export async function createSession(ctx: Context, agentId: string, name: string,
     needsResume: false,
     appRef: o.appRef ?? null,
     appUserId: o.appUserId ?? null,
+  });
+  // 会话也是资产（docs/superpowers/specs/2026-10-07-asset-model-design.md）：默认私有，归创建者（应用发起的归使用者）
+  await createAsset(ctx, "conversation", name, { agentId: a.id, appRef: o.appRef ?? "" }, { id: sid, locatorId: sid, ...(o.appUserId ? { ownerId: o.appUserId } : {}) });
   });
   return ownSession(ctx, sid);
 }

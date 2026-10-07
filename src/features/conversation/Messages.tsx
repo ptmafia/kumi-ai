@@ -1,6 +1,6 @@
 import { memo } from "react";
 import { formatBytes } from "../../../shared/attachments";
-import { BookOpen, FileText } from "lucide-react";
+import { BookOpen, BookmarkPlus, FileText } from "lucide-react";
 import ReactMarkdown, { defaultUrlTransform, type Components, type UrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { AgentAvatar } from "@/components/AgentAvatar";
@@ -181,6 +181,17 @@ const markdownComponents: Components = {
     ),
 };
 
+/** 一段 Markdown（与 Agent 回复同样的渲染与链接 / 图片规则）：资产库里存下来的消息用 */
+export function MarkdownBody({ markdown }: { markdown: string }) {
+  return (
+    <div className="prose-chat">
+      <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={markdownComponents} urlTransform={urlTransform}>
+        {markdown}
+      </ReactMarkdown>
+    </div>
+  );
+}
+
 /** F6：props 都是基本类型，memo 让没变的回复不再随每个流式 token 重新解析 Markdown */
 export const AssistantText = memo(function AssistantText({
   markdown,
@@ -188,12 +199,15 @@ export const AssistantText = memo(function AssistantText({
   tokens,
   createdAt,
   showTokens,
+  onSave,
 }: {
   markdown: string;
   streaming: boolean;
   tokens?: number;
   createdAt: number;
   showTokens: boolean;
+  /** 把这条回复存到资产库（查看者、调试窄栏不给） */
+  onSave?: () => void;
 }) {
   return (
     <div className="group">
@@ -208,6 +222,11 @@ export const AssistantText = memo(function AssistantText({
           <span>{formatTime(createdAt)}</span>
           {showTokens && tokens ? <span className="font-mono">· {formatTokens(tokens)} tokens</span> : null}
           <CopyButton text={markdown} />
+          {onSave && (
+            <button type="button" onClick={onSave} aria-label="存到资产库" title="存到资产库" className="inline-flex size-6 items-center justify-center rounded-sm text-ink-3 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus">
+              <BookmarkPlus className="size-3.5" />
+            </button>
+          )}
         </div>
       )}
     </div>

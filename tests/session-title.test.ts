@@ -37,6 +37,7 @@ test("applyTitle 只在名字仍是临时名时写入", async () => {
   const id = await newSession(liveAgent.id, "临时名");
   assert.equal(await applyTitle(ctx, id, "临时名", "新标题"), true);
   assert.equal(await nameOf(id), "新标题");
+  assert.equal((await findRow<{ name: string }>("assets", { id }))!.name, "新标题", "资产库里的会话名同步");
   assert.equal(await applyTitle(ctx, id, "临时名", "再改"), false);
   assert.equal(await nameOf(id), "新标题");
 });

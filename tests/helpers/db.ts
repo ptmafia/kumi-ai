@@ -111,7 +111,6 @@ const TABLE_ENTITY = {
   auth_sessions: "AuthSessions",
   workspaces: "Workspaces",
   memberships: "Memberships",
-  resources: "Resources",
   sessions: "Sessions",
   runs: "Runs",
   messages: "Messages",
@@ -120,7 +119,6 @@ const TABLE_ENTITY = {
   api_keys: "ApiKeys",
   oauth_states: "OAuthStates",
   audit: "Audit",
-  resource_versions: "ResourceVersions",
   idempotency: "Idempotency",
   interrupted_effects: "InterruptedEffects",
   spans: "Spans",
@@ -128,13 +126,27 @@ const TABLE_ENTITY = {
   session_meta: "SessionMeta",
   session_commits: "SessionCommits",
   app_installs: "AppInstalls",
-  app_data: "AppData",
   store_listings: "StoreListings",
   app_tokens: "AppTokens",
   session_sandboxes: "SessionSandboxes",
   publish_locks: "PublishLocks",
   invites: "Invites",
   system_meta: "SystemMeta",
+  assets: "Assets",
+  asset_grants: "AssetGrants",
+  asset_versions: "AssetVersions",
+  asset_agents: "AssetAgents",
+  asset_skills: "AssetSkills",
+  asset_tools: "AssetTools",
+  asset_mcps: "AssetMcps",
+  asset_providers: "AssetProviders",
+  asset_memories: "AssetMemories",
+  asset_pages: "AssetPages",
+  asset_files: "AssetFiles",
+  asset_apps: "AssetApps",
+  asset_messages: "AssetMessages",
+  asset_tables: "AssetTables",
+  table_rows: "TableRows",
 } as const;
 export type TableName = keyof typeof TABLE_ENTITY;
 
@@ -170,6 +182,31 @@ export async function findRows<T = any>(
 
 export async function insertRow(table: TableName, row: Record<string, unknown>): Promise<void> {
   await (await repoOf(table)).insert(row);
+  // 会话也是资产（conversation）：直接插会话行的测试同时补上资产行，全体成员可编辑（与改造前「会话人人可见」一致）。
+  // 要测会话权限的用例自己用 createSession 或改资产的可见性。
+  if (table === "sessions") {
+    const t = Number(row.createdAt ?? Date.now());
+    await (await repoOf("assets")).insert({
+      id: String(row.id),
+      workspaceId: String(row.workspaceId),
+      kind: "conversation",
+      locatorId: String(row.id),
+      parentId: null,
+      name: String(row.name ?? "会话"),
+      description: "",
+      ownerId: String(row.appUserId ?? "system"),
+      visibility: "edit",
+      summary: JSON.stringify({ agentId: row.agentId ?? "", appRef: row.appRef ?? "" }),
+      size: 0,
+      hasSecret: false,
+      version: 0,
+      createdBy: "system",
+      updatedBy: "system",
+      createdAt: t,
+      updatedAt: t,
+      deletedAt: null,
+    });
+  }
 }
 
 /** 返回受影响行数。 */
@@ -229,3 +266,16 @@ export async function lastEventOfType(runId: string, type: string) {
   return repo(Events).findOne({ where: { runId, type }, order: { id: "DESC" } });
 }
 
+
+/** 资产明细行里的加密密钥（资产模型：密钥在明细表，按 assets.locatorId 找） */
+export async function assetSecretRow(assetId: string): Promise<{ secret: string | null } | null> {
+  const a = (await findRow("assets", { id: assetId })) as { kind: string; locatorId: string } | null;
+  if (!a) return null;
+  const table = ({ tool: "asset_tools", mcp: "asset_mcps", provider: "asset_providers", agent: "asset_agents", skill: "asset_skills", memory: "asset_memories" } as Record<string, TableName>)[a.kind];
+  return table ? ((await findRow(table, { id: a.locatorId })) as { secret: string | null }) : null;
+}
+export async function setAssetSecret(assetId: string, encrypted: string | null): Promise<void> {
+  const a = (await findRow("assets", { id: assetId })) as { kind: string; locatorId: string };
+  const table = ({ tool: "asset_tools", mcp: "asset_mcps", provider: "asset_providers" } as Record<string, TableName>)[a.kind];
+  await updateRows(table, { id: a.locatorId }, { secret: encrypted });
+}

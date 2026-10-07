@@ -111,7 +111,7 @@ registerCapability({
 
 const dataScope = z.enum(["user", "shared"]);
 const dataKey = z.string().min(1).max(APP_DATA_KEY_MAX);
-const whereOf = (c: InvokeContext, scope: "user" | "shared") => ({ appRef: c.app.ref, workspaceId: c.ctx.workspaceId, userId: scope === "user" ? c.ctx.userId : "" });
+const whereOf = (c: InvokeContext, scope: "user" | "shared") => ({ appRef: c.app.ref, workspaceId: c.ctx.workspaceId, userId: scope === "user" ? c.ctx.userId : "", ctx: c.ctx, appName: c.app.name });
 const dataPerm = <T extends { scope: "user" | "shared" }>(a: T) => (a.scope === "user" ? "data.user" : "data.shared");
 
 registerCapability({

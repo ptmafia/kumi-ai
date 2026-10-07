@@ -112,7 +112,7 @@ const fields = (over: any = {}) =>
   renderToStaticMarkup(h(ProviderFields, { draft: providerDraftFrom(provider()), errors: {}, onChange() {}, isNew: false, hasSecret: true, readOnly: false, catalogue: [], ...over }));
 
 test("ProviderFields（所有者）：已有密钥时 API Key 可留空；OpenRouter 下有模型目录 datalist", () => {
-  assert.match(fields(), /已保存，留空保持原密钥。/);
+  assert.match(fields(), /密钥已保存，留空则不变。/);
   const or = fields({ draft: { ...providerDraftFrom(provider()), protocol: "openrouter" }, catalogue: [{ id: "openai/gpt-5", name: "GPT-5", contextWindow: 400000 }] });
   assert.match(or, /<datalist id="openrouter-models"><option value="openai\/gpt-5">GPT-5<\/option><\/datalist>/);
   assert.match(or, /list="openrouter-models"/);
@@ -190,7 +190,7 @@ test("ProviderFields（builtin）：显示目录 provider 与模型两个下拉�
 
 test("providerPills（builtin）：协议标签写明内置目录里的 provider", () => {
   const pills = providerPills({ id: "p", kind: "provider", name: "x", hasSecret: true, data: { protocol: "builtin", builtinProvider: "anthropic", contextWindow: 1000000 } } as any);
-  assert.ok(pills.some((p) => /内置目录.*anthropic/.test(p.label)));
+  assert.ok(pills.some((p) => /内置服务商.*anthropic/.test(p.label)));
 });
 
 test("sandboxForm：E2B 模式只要 API Key（已存密钥时可留空）；外部模式 URL 必须是 http(s)；payload 只带本模式的字段", () => {
@@ -248,7 +248,7 @@ test("PublishToggle：平台已开通时是一个开关；没开通时说明需�
 test("设置导航：所有者多了「应用发布」，执行服务页改名", () => {
   assert.ok(visibleSettingsTabs("owner").includes("publish"));
   assert.equal(SETTINGS_LABEL.publish, "应用发布");
-  assert.equal(SETTINGS_LABEL.sandbox, "执行服务（沙箱）");
+  assert.equal(SETTINGS_LABEL.sandbox, "执行服务");
   assert.ok(!visibleSettingsTabs("editor").includes("publish"));
 });
 

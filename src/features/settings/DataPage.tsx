@@ -22,7 +22,7 @@ export function dataHandlingStatements(storage: Storage): string[] {
     t("工作空间的 Agent、会话、资产与设置保存在本服务的 {db} 数据库中；上传的文件和技能包保存在服务端的数据目录。", { db: DATABASE_LABEL[storage.database] }),
     t("模型连接、执行服务、MCP 与工具的密钥用 AES-256-GCM 加密后保存；登录密码与 API Key 只保存哈希值，无法还原。会话与资产内容不做额外加密。"),
     t("运行的事件与追踪明细在运行结束 {n} 天后删除（运行记录本身保留）；回收站里的内容 30 天后彻底删除；操作审计不会自动删除。", { n: storage.retentionDays }),
-    t("运行 Agent 时，提示词、对话历史、工具结果以及用到的技能和记忆会发送给「模型连接」里配置的模型服务商；对方是否保存或用于训练，以该服务商的条款为准。"),
+    t("运行 Agent 时，提示词、对话历史、工具结果以及用到的技能和记忆会发送给「模型连接」里配置的模型服务商；服务商是否保存或用于训练，以服务商的条款为准。"),
   ];
 }
 
@@ -35,7 +35,7 @@ export function DataPage({ data }: { data: Bootstrap }) {
     [t("你的角色"), ROLE_LABEL[data.workspace.role]],
     [t("Agent 运行时"), `Pi Core ${PI_CORE_VERSION}`],
     [t("数据库"), DATABASE_LABEL[storage.database]],
-    ...(admin ? ([[t("私有网络集成"), data.settings.allowPrivateIntegrations ? t("按 .env 主机清单允许") : t("未开启")]] as [string, string][]) : []),
+    ...(admin ? ([[t("内网访问"), data.settings.allowPrivateIntegrations ? t("已开启（只允许清单里的地址）") : t("未开启")]] as [string, string][]) : []),
   ];
   return (
     <>
@@ -63,7 +63,7 @@ export function DataPage({ data }: { data: Bootstrap }) {
           <h2 id="data-ops" className="m-0 text-ui font-semibold text-ink-2">
             {t("部署运维（仅平台管理员可见）")}
           </h2>
-          <p className="m-0">{t("备份时先对数据库做快照，再对数据目录做快照；主密钥（STUDIO_ENCRYPTION_KEY）丢失后无法解密已保存的凭证。详见 docs/DEPLOY.md。")}</p>
+          <p className="m-0">{t("备份时先对数据库做快照，再对数据目录做快照；主密钥（STUDIO_ENCRYPTION_KEY）丢失后无法解密已保存的凭据。详见 docs/DEPLOY.md。")}</p>
           <p className="m-0">{t("连接本地 MCP 或 Ollama 等服务时，在 .env 中设置 ALLOW_PRIVATE_INTEGRATIONS 与 PRIVATE_INTEGRATION_HOSTS 后重启。")}</p>
         </section>
       )}

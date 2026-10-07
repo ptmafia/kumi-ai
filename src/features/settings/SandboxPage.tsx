@@ -72,8 +72,8 @@ export function SandboxPage({ data, refresh }: { data: Bootstrap; refresh: () =>
   return (
     <>
       <SettingsHeader
-        title={t("执行服务（沙箱）")}
-        description={t("Agent 的沙箱工具（bash / 读写文件）与 Skills 脚本都在这里配置的沙箱里执行。留空时仍可使用技能正文和引用文件。")}
+        title={t("执行服务")}
+        description={t("Agent 的沙箱工具（bash / 读写文件）与技能脚本都在这里配置的沙箱里执行。留空时仍可使用技能正文和引用文件。")}
       />
       <form
         noValidate
@@ -86,12 +86,12 @@ export function SandboxPage({ data, refresh }: { data: Bootstrap; refresh: () =>
       >
         <SandboxFields form={form} hasKey={data.settings.hasSandboxKey} cloudflareAvailable={!!data.settings.cloudflare?.sandbox} error={error} onChange={set} />
         <p className="m-0 rounded-md bg-surface-2 px-3 py-2 text-ui text-ink-2">
-          {t("bash、写文件、编辑文件与脚本执行每次都需要在会话中确认；读文件免确认。工作台自身不执行上传的 Shell、Python 或 JavaScript。")}
+          {t("bash、写文件、编辑文件和运行脚本每次都需要在会话中确认；读文件不需要确认。Studio 本身不会运行上传的 Shell、Python 或 JavaScript。")}
         </p>
         <div className="flex items-center gap-3">
           <Button type="submit" disabled={!canSubmit}>
             {saving && <Spinner label={t("保存中")} className="size-3.5" />}
-            {t("保存执行设置")}
+            {t("保存执行服务设置")}
           </Button>
           {!dirty && <span className="text-caption text-ink-3">{t("没有需要保存的更改")}</span>}
         </div>

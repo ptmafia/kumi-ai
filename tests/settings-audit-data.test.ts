@@ -85,7 +85,7 @@ test("auditTarget：资源写成「类型「名称」」，回滚带版本号；
   assert.deepEqual(auditTarget(entry("member.add", "usr_1", { role: "viewer" }), lookups), { text: "走查员（查看者）", mono: false });
   assert.deepEqual(auditTarget(entry("apikey.revoke", "key_1"), lookups), { text: "CI", mono: false });
   assert.deepEqual(auditTarget(entry("mcp.authorize.start", "mcp_1"), lookups), { text: "MCP 服务「ads-mcp」", mono: false });
-  assert.deepEqual(auditTarget(entry("settings.update", "ws_1", { sandboxUrl: "" }), lookups), { text: "脚本执行设置", mono: false });
+  assert.deepEqual(auditTarget(entry("settings.update", "ws_1", { sandboxUrl: "" }), lookups), { text: "执行服务设置", mono: false });
 });
 
 /** 服务端按 seq 倒序返回：第一页 seq 从 top 往下数 n 条 */

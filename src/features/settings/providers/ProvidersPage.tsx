@@ -100,7 +100,7 @@ export function ProvidersPage({ data, refresh }: { data: Bootstrap; refresh: () 
           className="flex-none"
           icon={Server}
           title={t("添加模型，开始真实运行")}
-          description={owner ? t("未配置模型时，可以用明确标注的演示模式体验技能加载和会话流程。") : t("未配置模型时，可以用明确标注的演示模式体验技能加载和会话流程。请联系工作空间所有者添加。")}
+          description={owner ? t("还没有模型时，可以先用演示模式试一试。") : t("还没有模型时，可以先用演示模式试一试。请联系工作空间所有者添加模型。")}
           action={add ?? undefined}
         />
       ) : (
@@ -153,7 +153,7 @@ export function ProvidersPage({ data, refresh }: { data: Bootstrap; refresh: () 
       <ConfirmDialog
         open={!!deleting}
         onClose={() => setDeleting(null)}
-        title={t("删除模型连接『{name}』？", { name: target?.name ?? "" })}
+        title={t("删除模型连接「{name}」？", { name: target?.name ?? "" })}
         description={t("删除后无法恢复。仍有 Agent 在用这个连接时不能删除，需要先在它们的「模型与运行」里换成其他连接。")}
         blockedReason={target ? inUseReason(agentsUsing(target, data.resources)) : null}
         errorPrefix={t("删除模型连接失败：")}

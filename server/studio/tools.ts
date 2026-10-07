@@ -1823,6 +1823,7 @@ export async function compileTools(
           sessionId: toolContext.sessionId,
           spa: params.spa !== false,
           ...(manifest ? { manifest } : {}),
+          ...(context.abortSignal ? { signal: context.abortSignal } : {}),
         });
         const ref = refOf(app.id);
         const bindings = Object.fromEntries(Object.keys(app.data.manifest.agents).map((slot) => [slot, params.agents?.[slot] ?? toolContext.agentId]));

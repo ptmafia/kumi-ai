@@ -789,7 +789,7 @@ async function driveStudioRun(
           agent,
           sessionId,
           allTools,
-          (name) => toolNeedsApproval(tc, name),
+          (name, args) => toolNeedsApproval(tc, name, args),
           tc,
           subAgents,
           // 注册表构造的实例不带构造期回退：解析不到 runId 的调用一律拒绝审批（评审 I4）。

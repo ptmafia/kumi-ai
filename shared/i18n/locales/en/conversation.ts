@@ -224,5 +224,13 @@ const dict: Record<string, string> = {
   "分享": "Share",
   "输入消息（输入 / 调用模板或技能）": "Message (type / for templates or skills)",
   "处理中…": "Working…",
+  "未连接": "Not connected",
+  "去连接": "Connect",
+  "打开集成": "Open integration",
+  "保存系统集成": "Save integration",
+  "读取「{name}」": "Read \"{name}\"",
+  "读取系统集成": "Read integration",
+  "试调「{action}」": "Try \"{action}\"",
+  "试调系统集成": "Try integration",
 };
 export default dict;

@@ -19,8 +19,19 @@ export type Step = {
   artifactId?: string;
   /** publish_app：发布的版本号（重新发布也显示卡片，标出版本） */
   artifactVersion?: number;
+  /** save_integration / test_integration 的结果里的集成（会话里挂集成卡片：「去连接」「打开集成」） */
+  integration?: IntegrationRef;
   /** preview_app 成功后的预览地址与标题（会话里挂预览卡片） */
   preview?: { url: string; title: string };
+};
+
+/** 集成卡片要的信息：只取结果里的公开字段（不含凭据——工具本来也不返回） */
+export type IntegrationRef = {
+  id: string;
+  name: string;
+  status: "draft" | "ready";
+  /** 当前用户是否已连接：save 的结果里有；test 的结果按是否 needsConnection 推断；不知道时不填 */
+  connected?: boolean;
 };
 
 export type PendingApproval = {

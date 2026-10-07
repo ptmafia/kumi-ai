@@ -50,7 +50,7 @@ const chordContext = BACKGROUND_CONTEXT;
 function hookWith(
   hookCtx: Context,
   agent: any,
-  needsApproval?: (name: string) => boolean | Promise<boolean>,
+  needsApproval?: (name: string, args?: unknown) => boolean | Promise<boolean>,
   labelFor?: (name: string) => string,
 ) {
   return createApprovalHook(() => ({
@@ -427,6 +427,21 @@ test("needsApproval 返回 false 时，工具调用完全放行：不查/写 act
   } finally {
     off();
   }
+});
+
+test("needsApproval 拿到这次调用的参数：同一个工具按参数决定要不要确认（test_integration 按要试的动作）", { timeout: 3000 }, async () => {
+  const runId = id("run");
+  await makeRun(runId);
+  const agent = await makeAgent({ approvalTimeoutSeconds: 0.05 });
+  const seen: unknown[] = [];
+  const hook = hookWith(ctx, agent, (_name, args) => {
+    seen.push(args);
+    return (args as { action?: string })?.action === "create_item";
+  });
+  const r = await hook.handler({ lane: "main", runId, toolCallId: "tc-args", toolName: "test_integration", args: { id: "x", action: "get_item" } }, chordContext);
+  assert.equal(r?.block, undefined, "读操作的参数判定为不需要确认，直接放行");
+  assert.deepEqual(seen, [{ id: "x", action: "get_item" }]);
+  assert.equal((await actionsOfRun(runId)).length, 0);
 });
 
 test("needsApproval 返回 true 的工具（未被豁免）仍然正常走完整审批流程", async () => {

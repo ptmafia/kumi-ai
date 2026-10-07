@@ -230,7 +230,7 @@ export function approvalInfoFromRegistry(runId: string): ApprovalRunInfo | undef
   return {
     ctx: rec.ctx,
     agent: rec.agent,
-    needsApproval: (name) => toolNeedsApproval(rec.tc, name),
+    needsApproval: (name, args) => toolNeedsApproval(rec.tc, name, args),
     labelFor: (name) => rec.tc.labels.get(name) ?? name,
     retryGuard: {
       sessionId: rec.sessionId,

@@ -485,3 +485,28 @@ test("buildTurns：重新发布（created:false、published:true）也挂应用�
   assert.equal(steps[0].artifactVersion, 4);
   assert.equal(steps[1].artifactId, undefined);
 });
+
+test("buildTurns：save_integration / test_integration 的结果挂集成卡片（名称、状态、是否已连接）；失败与 get_integration 不挂", () => {
+  const messages = [
+    user("连 Google Sheets", 1),
+    call("c1", "save_integration", { name: "Google Sheets", slug: "gsheets" }, 2),
+    result("c1", "save_integration", JSON.stringify({ saved: true, created: true, id: "integration_1", name: "Google Sheets", slug: "gsheets", status: "draft", version: 1, connected: false, connectUrl: "#/connections/integrations?id=integration_1" }), 3),
+    call("c2", "test_integration", { id: "integration_1", action: "read_values" }, 4),
+    result("c2", "test_integration", JSON.stringify({ needsConnection: true, integration: { id: "integration_1", name: "Google Sheets", slug: "gsheets", status: "draft" }, connectUrl: "#/connections/integrations?id=integration_1" }), 5),
+    call("c3", "test_integration", { id: "integration_1", action: "read_values" }, 6),
+    result("c3", "test_integration", JSON.stringify({ tested: true, integration: { id: "integration_1", name: "Google Sheets", slug: "gsheets", status: "ready" }, ok: true, status: 200, sample: {} }), 7),
+    call("c4", "get_integration", { id: "gsheets" }, 8),
+    result("c4", "get_integration", JSON.stringify({ id: "integration_1", name: "Google Sheets", definition: {} }), 9),
+    call("c5", "save_integration", { name: "坏的" }, 10),
+    result("c5", "save_integration", "集成定义里不能放密钥", 11, true),
+  ];
+  const steps = (buildTurns({ ...empty, messages })[0].items[0] as any).steps;
+  assert.deepEqual(steps[0].integration, { id: "integration_1", name: "Google Sheets", status: "draft", connected: false });
+  assert.deepEqual(steps[1].integration, { id: "integration_1", name: "Google Sheets", status: "draft", connected: false });
+  assert.deepEqual(steps[2].integration, { id: "integration_1", name: "Google Sheets", status: "ready", connected: true });
+  assert.equal(steps[3].integration, undefined);
+  assert.equal(steps[4].integration, undefined);
+  assert.equal(steps[0].name, "保存「Google Sheets」");
+  assert.equal(steps[0].kindLabel, "系统集成");
+  assert.equal(steps[1].name, "试调「read_values」");
+});

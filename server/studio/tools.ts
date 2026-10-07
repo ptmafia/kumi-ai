@@ -38,6 +38,7 @@ import {
   resources,
   addResource,
   updateResource,
+  validateResource,
   requireEdit,
   authorize,
   ownSession,
@@ -91,6 +92,8 @@ import { registerRun, runContext, runOf } from "./run-context";
 import { integrationToolName, type AgentConfig, type IntegrationConfig, type Resource, type SkillConfig } from "../../shared/types";
 import { msg } from "../../shared/i18n/index.ts";
 import { callIntegration } from "../integrations/engine";
+import { connectionOf } from "../integrations/credentials";
+import { getAsset } from "../assets/repo";
 
 /**
  * MCP 服务器资源的数据形状。目前 shared/types.ts 还没有为 "mcp" 这个 Kind 定义具体
@@ -205,7 +208,7 @@ export type StudioToolContext = {
    * 用 `toolNeedsApproval(tc, toolName)` 读取；未登记的工具名一律按"需要审批"处理
    * （安全默认值，见该函数实现）。
    */
-  approvalPolicy: Map<string, () => boolean | Promise<boolean>>;
+  approvalPolicy: Map<string, (args?: unknown) => boolean | Promise<boolean>>;
   /** Phase 9：这次运行打开的沙箱（自建执行服务或内置 E2B）；没开起来就是 undefined，内置工具会返回 isError。 */
   env?: import("./sandbox").SandboxEnv;
   /** Phase 9：loadSkills 从沙箱目录加载到的技能（filePath 真实），供 resources 与系统提示词使用。 */
@@ -355,9 +358,10 @@ export async function compileSubToolsetFor(
 export async function toolNeedsApproval(
   tc: StudioToolContext,
   toolName: string,
+  args?: unknown,
 ): Promise<boolean> {
-  // 自定义工具 / MCP 工具的判定要实时读资源（async），其余是同步常量
-  return (await tc.approvalPolicy.get(toolName)?.()) ?? true;
+  // 自定义工具 / MCP 工具的判定要实时读资源（async），其余是同步常量；test_integration 按这次的参数（要试的动作）判定
+  return (await tc.approvalPolicy.get(toolName)?.(args)) ?? true;
 }
 
 /**
@@ -657,6 +661,50 @@ const openAppProjectParams = Type.Object({
   into: Type.Optional(Type.String({ description: "恢复到 /home/user/projects/ 下的目录名，默认用应用 / 模板名" })),
   overwrite: Type.Optional(Type.Boolean({ description: "目标目录已有文件时覆盖同名文件（默认不覆盖、报错）" })),
 });
+
+// 系统集成的创建工具（integration-creator，docs/superpowers/specs/2026-10-07-integrations-design.md §4）。
+// save_integration 的参数就是集成定义（加上显示名与可选 id）；真正的校验一律交给 validateResource（结构、地址、动作、定义里不能有密钥），
+// 这里的 schema 只给模型看形状，嵌套部分放宽，免得 schema 校验先于业务校验给出看不懂的错误。
+const integrationActionParam = Type.Object({
+  name: Type.String({ description: "动作名：小写字母、数字和 _，以字母开头，不超过 40 个字符，集成内唯一" }),
+  title: Type.String({ description: "给人看的短名" }),
+  description: Type.Optional(Type.String({ description: "什么时候用、参数怎么填（模型靠它选工具）" })),
+  method: Type.Union([Type.Literal("GET"), Type.Literal("POST"), Type.Literal("PUT"), Type.Literal("PATCH"), Type.Literal("DELETE")]),
+  path: Type.String({ description: "以 / 开头，路径参数写成 {参数名} 并在 input 里声明；不能带查询串、//、..、协议或主机" }),
+  input: Type.Optional(Type.Unsafe<Record<string, unknown>>({ type: "object", description: "参数的 JSON Schema（根类型 object）。路径参数替换进路径；其余 GET / DELETE 进查询串，其他方法作为 JSON 请求体" })),
+  effect: Type.Union([Type.Literal("read"), Type.Literal("write")], { description: "read 只读；write 会改外部数据（默认需要用户确认）" }),
+  approval: Type.Optional(Type.Boolean({ description: "显式指定是否需要用户确认；不填时写操作需要、读操作不需要" })),
+});
+const saveIntegrationParams = Type.Object({
+  id: Type.Optional(Type.String({ description: "更新已有集成时传它的 id（先用 get_integration 读出完整定义再改）；新建时不传" })),
+  name: Type.Optional(Type.String({ description: "集成的显示名，例如「Google Sheets」。新建时必填" })),
+  slug: Type.String({ description: "集成标识：小写字母、数字和 -，2–40 个字符，工作空间内唯一（应用按它调用）" }),
+  description: Type.Optional(Type.String({ description: "一两句话说明这个集成连什么、能做什么" })),
+  docsUrl: Type.Optional(Type.String({ description: "平台官方文档地址" })),
+  baseUrl: Type.String({ description: "所有动作共同的 https 前缀，例如 https://sheets.googleapis.com/v4；不带查询串" }),
+  auth: Type.Unsafe<Record<string, unknown>>({
+    type: "object",
+    description:
+      '认证方式：{ "type": "none" | "api_key" | "bearer" | "basic" | "oauth2" }；api_key 另给 in（"header" | "query"）与 name（参数名）；' +
+      'oauth2 另给 oauth: { authorizeUrl, tokenUrl, scopes: [], clientId, authParams?: {}, tokenAuth: "body" | "basic" }。这里绝不放密钥，凭据由用户在界面里填。',
+  }),
+  credentialScope: Type.Optional(Type.Union([Type.Literal("workspace"), Type.Literal("user")], { description: "workspace：全空间共用一份凭据（所有者填）；user：每个人连自己的账号。默认 workspace" })),
+  headers: Type.Optional(Type.Record(Type.String(), Type.String(), { description: "固定的非敏感请求头（例如 API 版本）；不能放 Authorization、Cookie 或任何密钥" })),
+  actions: Type.Array(integrationActionParam, { maxItems: 50, description: "动作列表，每个动作是一个 HTTP 接口" }),
+  status: Type.Optional(Type.Union([Type.Literal("draft"), Type.Literal("ready")], { description: "draft：还在调试，不给 Agent 提供；ready：试调通过、可以使用。默认 draft" })),
+});
+const getIntegrationParams = Type.Object({
+  id: Type.String({ description: "集成 id 或 slug" }),
+});
+const testIntegrationParams = Type.Object({
+  id: Type.String({ description: "集成 id 或 slug" }),
+  action: Type.String({ description: "要试调的动作名" }),
+  input: Type.Optional(Type.Record(Type.String(), Type.Unknown(), { description: "动作的参数（按动作的 input schema）" })),
+});
+/** test_integration 返回给模型的响应样本上限（字符）：够看清结构，又不把上下文撑爆 */
+export const INTEGRATION_SAMPLE_CHARS = 8 * 1024;
+/** 集成在「连接与能力 → 系统集成」里的地址：去连接、打开集成都跳这里 */
+export const integrationConnectUrl = (id: string) => `#/connections/integrations?id=${encodeURIComponent(id)}`;
 
 const runSkillScriptParams = Type.Object({
   name: Type.String(),
@@ -1849,6 +1897,174 @@ export async function compileTools(
       },
     };
     tools.push(createSkill);
+  }
+
+  // 创建系统集成（integration-creator，docs/superpowers/specs/2026-10-07-integrations-design.md §4）：Agent 开了 integrationCreator 时提供。
+  // 一律以运行用户本人的权限操作（去掉运行内部的 trusted：看不到的集成读不到，改集成要对它有 edit），凭据按运行用户取。
+  // 返回值不带任何凭据；集成卡片（会话里「去连接」「打开集成」）由前端按返回值里的 id / name / status 渲染。
+  if ((memoryCfg as AgentConfig).integrationCreator === true) {
+    const asUser = (t: StudioToolContext): StudioContext => ({ ...t.ctx, trusted: false });
+    const creatorOn = async (t: StudioToolContext) => {
+      const cfgNow = (await resource(t.ctx, t.agentId, "agent")).data as AgentConfig;
+      if (cfgNow.integrationCreator !== true) fail(403, "此 Agent 已关闭「允许创建系统集成」");
+    };
+    /** id 或 slug → 调用者看得到的集成（slug 在工作空间内唯一） */
+    const findIntegration = async (ctx: StudioContext, ref: string): Promise<Resource<IntegrationConfig>> => {
+      const key = String(ref ?? "").trim();
+      try {
+        return (await resource(ctx, key, "integration")) as Resource<IntegrationConfig>;
+      } catch (e) {
+        if (!(e instanceof ApiError) || e.status !== 404) throw e;
+      }
+      const hit = (await resources(ctx, "integration")).find((r) => (r.data as IntegrationConfig)?.slug === key);
+      if (!hit) fail(404, "找不到系统集成「{ref}」", { ref: key });
+      return hit as Resource<IntegrationConfig>;
+    };
+    const brief = (r: Resource<IntegrationConfig>) => ({ id: r.id, name: r.name, slug: r.data.slug, status: r.data.status });
+
+    tc.labels.set("save_integration", "保存系统集成");
+    tc.approvalPolicy.set("save_integration", () => true);
+    markIdempotent(tc, "save_integration", false);
+    const saveIntegration: AgentHarnessTool<StudioToolContext, typeof saveIntegrationParams, Record<string, never>> = {
+      name: "save_integration",
+      label: "保存系统集成",
+      description:
+        "新建或更新一个系统集成（按 integration-creator 技能的流程起草）。参数就是集成定义；传 id 是更新已有集成（带上完整定义，不是只传改动），每次保存留版本历史。" +
+        "定义里不能有任何密钥（Authorization / Cookie / token / secret / key / password 一类的请求头或参数默认值会被拒绝），凭据由用户在界面里填。" +
+        "返回 connectUrl：把它给用户，请他去那里填凭据或授权。需要用户确认。",
+      parameters: saveIntegrationParams,
+      executionMode: "sequential",
+      async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
+        await check(toolContext, context);
+        await creatorOn(toolContext);
+        const ctx = asUser(toolContext);
+        requireEdit(ctx);
+        const { id: targetId, name: rawName, ...definition } = params as typeof params & Record<string, unknown>;
+        const old = targetId ? await findIntegration(ctx, targetId) : null;
+        if (old && old.permission !== "edit" && old.permission !== "manage") fail(403, "你对系统集成「{name}」只有查看权限，不能修改", { name: old.name });
+        const name = String(rawName ?? "").trim() || old?.name || "";
+        if (!name) fail(400, "新建系统集成要给一个名称（name）");
+        if (name.length > 80) fail(400, "系统集成的名称不能超过 80 个字符");
+        // 与通用接口同一套校验：结构、https 基础地址、动作规则、定义里不能有密钥、出站地址的私网保护
+        const data = (await validateResource(ctx, "integration", definition)) as IntegrationConfig;
+        const saved = (old ? await updateResource(ctx, old.id, name, data) : await addResource(ctx, "integration", name, data)) as Resource<IntegrationConfig>;
+        const version = Number((await getAsset({ ...ctx, system: true }, saved.id, { withData: false })).version ?? 0) + 1;
+        const conn = await connectionOf(ctx, saved);
+        const publicUrl = String(process.env.STUDIO_PUBLIC_URL || "").trim().replace(/\/+$/, "");
+        return textResult({
+          saved: true,
+          created: !old,
+          ...brief(saved),
+          version,
+          actions: saved.data.actions.map((a) => ({ name: a.name, method: a.method, effect: a.effect })),
+          auth: saved.data.auth.type,
+          credentialScope: saved.data.credentialScope,
+          connected: conn.connected,
+          connectUrl: integrationConnectUrl(saved.id),
+          ...(saved.data.auth.type === "oauth2" ? { redirectUri: `${publicUrl || "<Studio 访问地址>"}/api/integrations/oauth/callback` } : {}),
+          note: conn.connected
+            ? "已保存。接下来用 test_integration 逐个试调动作。"
+            : saved.data.credentialScope === "user"
+              ? "已保存。请用户打开 connectUrl，用「连接我的账号」连接自己的账号；连好后再用 test_integration 试调。"
+              : "已保存。请工作空间所有者打开 connectUrl 填写凭据或授权；连好后再用 test_integration 试调。",
+        });
+      },
+    };
+    tools.push(saveIntegration);
+
+    tc.labels.set("get_integration", "读取系统集成");
+    tc.approvalPolicy.set("get_integration", () => false);
+    markIdempotent(tc, "get_integration", true);
+    const getIntegration: AgentHarnessTool<StudioToolContext, typeof getIntegrationParams, Record<string, never>> = {
+      name: "get_integration",
+      label: "读取系统集成",
+      description: "按 id 或 slug 读出一个系统集成的完整定义与当前用户的连接状态（不含任何凭据）。接着完善已有集成前先读它。",
+      parameters: getIntegrationParams,
+      executionMode: "sequential",
+      async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
+        await check(toolContext, context);
+        await creatorOn(toolContext);
+        const ctx = asUser(toolContext);
+        const r = await findIntegration(ctx, params.id);
+        const conn = await connectionOf(ctx, r);
+        return textResult({
+          id: r.id,
+          name: r.name,
+          definition: r.data,
+          canEdit: r.permission === "edit" || r.permission === "manage",
+          connection: conn,
+          connectUrl: integrationConnectUrl(r.id),
+        });
+      },
+    };
+    tools.push(getIntegration);
+
+    tc.labels.set("test_integration", "试调系统集成");
+    // 要不要确认按这次要试的动作实时判定（与集成动作工具同一规则：approval ?? 写操作）；读不到集成或动作一律要确认
+    tc.approvalPolicy.set("test_integration", async (args) => {
+      try {
+        const a = (args ?? {}) as { id?: unknown; action?: unknown };
+        const r = await findIntegration(asUser(tc), String(a.id ?? ""));
+        const action = r.data.actions?.find((x) => x.name === a.action);
+        return action ? (action.approval ?? action.effect === "write") : true;
+      } catch {
+        return true;
+      }
+    });
+    markIdempotent(tc, "test_integration", false);
+    const testIntegration: AgentHarnessTool<StudioToolContext, typeof testIntegrationParams, Record<string, never>> = {
+      name: "test_integration",
+      label: "试调系统集成",
+      description:
+        "用当前用户的凭据调用集成的一个动作（草稿也能试），返回 HTTP 状态与响应样本（最多约 8 KB）。写操作需要用户确认，调用前先告诉用户会做什么。" +
+        "还没连接时返回 needsConnection: true 与 connectUrl，请用户去连接后再试。",
+      parameters: testIntegrationParams,
+      executionMode: "sequential",
+      async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
+        await check(toolContext, context);
+        await creatorOn(toolContext);
+        const ctx = asUser(toolContext);
+        const r = await findIntegration(ctx, params.id);
+        if (!r.data.actions?.some((a) => a.name === params.action))
+          fail(404, "系统集成「{name}」没有动作「{action}」，现有动作：{list}", { name: r.name, action: params.action, list: r.data.actions.map((a) => a.name).join(", ") || "—" });
+        let out: Awaited<ReturnType<typeof callIntegration>>;
+        try {
+          out = await callIntegration(ctx, r, params.action, params.input && typeof params.input === "object" ? (params.input as Record<string, unknown>) : {}, {
+            signal: context.abortSignal,
+          });
+        } catch (e) {
+          // 没连接 / 授权失效不是错误：告诉模型请用户去连接
+          if (e instanceof ApiError && e.code === "integration_not_connected") {
+            const conn = await connectionOf(ctx, r).catch(() => null);
+            return textResult({
+              needsConnection: true,
+              integration: brief(r),
+              action: params.action,
+              ...(conn?.needsReauth ? { needsReauth: true } : {}),
+              connectUrl: integrationConnectUrl(r.id),
+              note:
+                r.data.credentialScope === "user"
+                  ? "当前用户还没有连接这个集成（或授权已失效）：请他打开 connectUrl 用「连接我的账号」连接，然后再试。"
+                  : "这个集成还没有可用的凭据（或授权已失效）：请工作空间所有者打开 connectUrl 填写凭据或授权，然后再试。",
+            });
+          }
+          throw e;
+        }
+        const text = typeof out.data === "string" ? out.data : JSON.stringify(out.data ?? null, null, 2);
+        const cut = out.truncated || text.length > INTEGRATION_SAMPLE_CHARS;
+        return textResult({
+          tested: true,
+          integration: brief(r),
+          action: params.action,
+          ok: out.ok,
+          status: out.status,
+          truncated: cut,
+          sample: cut ? text.slice(0, INTEGRATION_SAMPLE_CHARS) : out.data,
+          ...(cut ? { note: `响应较大，只保留了前 ${INTEGRATION_SAMPLE_CHARS} 个字符；需要时在动作里加字段筛选或分页参数。` } : {}),
+        });
+      },
+    };
+    tools.push(testIntegration);
   }
 
   if ((memoryCfg as AgentConfig).sandboxTools === true && sandboxSettings) {

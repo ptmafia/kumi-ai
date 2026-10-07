@@ -636,6 +636,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             ...(prevSettings.sharing ? { sharing: prevSettings.sharing } : {}),
             // 应用构建助手的记录（server/studio/apps/creation.ts）：丢了下次会再建一个
             ...(prevSettings.appBuilder ? { appBuilder: prevSettings.appBuilder } : {}),
+            // 集成构建助手的记录（server/integrations/assistant.ts）
+            ...(prevSettings.integrationBuilder ? { integrationBuilder: prevSettings.integrationBuilder } : {}),
             sandboxMode: body.sandboxMode,
             sandboxUrl: body.sandboxMode === "external" ? body.sandboxUrl : "",
             e2bTemplate: body.sandboxMode === "e2b" ? body.e2bTemplate : "",
@@ -892,6 +894,12 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       await audit(ctx, "integration.authorize.start", parts[1], { scope: b.scope });
       res.setHeader("Set-Cookie", oauthStateCookie(out.state, "/api/integrations/oauth"));
       return send(res, { authorizeUrl: out.authorizeUrl });
+    }
+    // 集成构建助手（「用 AI 新建集成」）：返回开了「允许创建系统集成」的 Agent，没有就建一个（每个工作空间一个）
+    if (parts[0] === "integrations" && parts[1] === "assistant" && parts.length === 2 && method === "POST") {
+      requireInteractive(ctx);
+      const { ensureIntegrationAssistant } = await import("./integrations/assistant");
+      return send(res, { agentId: await ensureIntegrationAssistant(ctx, requestLocale(req)) });
     }
     // 系统集成的连接与试调用（server/integrations）：读集成要能看到它；凭据内容不进响应、审计与日志
     if (parts[0] === "integrations" && parts[1] && parts.length === 3) {

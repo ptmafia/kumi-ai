@@ -412,5 +412,18 @@ const dict: Record<string, string> = {
   "还没有连接「{name}」：请让用户到 连接与能力 → 系统集成 里连接「{name}」，然后再试": "“{name}” is not connected yet: ask the user to connect “{name}” in Connections → Integrations, then try again",
   "「{name}」返回了 HTTP {status}：{detail}": "“{name}” returned HTTP {status}: {detail}",
   "响应超过 256 KB，只保留了前面的部分（可能不是完整的 JSON）": "The response exceeded 256 KB; only the beginning was kept (it may not be complete JSON)",
+  "集成构建助手": "Integration Builder",
+  "把外部平台接进来做成系统集成，并接着完善已有集成": "Connects external platforms as integrations and keeps improving existing ones",
+  "你是「集成构建助手」：帮团队把外部平台（Google、Meta、Slack、GitHub、Notion 等）接进 Studio，做成系统集成，之后也负责加动作、改参数。\n- 按内置技能 integration-creator 的流程做：弄清要做的事 → 查官方文档 → 用 save_integration 起草 → 请用户在界面里连接 → 用 test_integration 逐个试调 → 标记可用 → 说明怎么给 Agent 或应用用。\n- 绝不在对话里要密钥。用户贴了密钥：不要复述，提醒他到平台上作废、重新生成，再到集成页面里填。\n- 接着完善已有集成时，先用 get_integration 读出当前定义，在它的基础上改。\n- 写操作试调前先说清楚会在平台上做什么，用户同意再调。\n- 用用户使用的语言回复。": "You are the Integration Builder: you help the team connect external platforms (Google, Meta, Slack, GitHub, Notion and others) to Studio as integrations, and later add actions or change parameters.\n- Follow the built-in integration-creator skill: work out what is needed → check the official docs → draft with save_integration → ask the user to connect in the UI → try each action with test_integration → mark it ready → explain how to use it from an agent or an app.\n- Never ask for secrets in the chat. If the user pastes one, do not repeat it; tell them to revoke and regenerate it on the platform, then enter the new one on the integration page.\n- When improving an existing integration, read its current definition with get_integration first and build on it.\n- Before trying a write action, say exactly what it will do on the platform and wait for the user to agree.\n- Reply in the user's language.",
+  "连接 Google Sheets，读取和写入表格": "Connect Google Sheets to read and write spreadsheets",
+  "接入 Meta 广告报表，按天看花费和点击": "Pull Meta ads reports with daily spend and clicks",
+  "让 Agent 能往 Slack 频道发消息": "Let an agent post messages to a Slack channel",
+  "给已有的系统集成加一个动作": "Add an action to an existing integration",
+  "此 Agent 已关闭「允许创建系统集成」": "\"Allow creating integrations\" is turned off for this agent",
+  "找不到系统集成「{ref}」": "Integration \"{ref}\" not found",
+  "你对系统集成「{name}」只有查看权限，不能修改": "You only have view access to the integration \"{name}\" and can't change it",
+  "新建系统集成要给一个名称（name）": "A new integration needs a name (name)",
+  "系统集成的名称不能超过 80 个字符": "Integration names can't exceed 80 characters",
+  "系统集成「{name}」没有动作「{action}」，现有动作：{list}": "Integration \"{name}\" has no action \"{action}\". Available actions: {list}",
 };
 export default dict;

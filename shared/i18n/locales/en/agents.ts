@@ -309,5 +309,6 @@ const dict: Record<string, string> = {
   "配置里还有 {n} 个已删除的系统集成，保存时会自动移除。": "The configuration still references {n} deleted integrations. They will be removed automatically when you save.",
   "1 个系统集成": "1 integration",
   "{n} 个系统集成": "{n} integrations",
+  "带上内置的 integration-creator 技能：Agent 可以查文档、起草连接外部平台的系统集成，请你在界面里填凭据或授权，再逐个试调动作。保存集成和试调写操作都需要你确认；密钥不会经过对话。": "Adds the built-in integration-creator skill: the agent can read docs and draft an integration to an external platform, ask you to enter credentials or authorize in the UI, then try each action. Saving an integration and trying write actions both need your confirmation; secrets never go through the chat.",
 };
 export default dict;

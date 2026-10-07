@@ -21,6 +21,7 @@ import { takeOutbox } from "./outbox";
 import { sessionTitle } from "./stats";
 import { commandRequest, commandsFor, looksLikeCommand } from "./slash";
 import type { ComposerAttachment } from "./Composer";
+import { draftKey, usePersistentDraft } from "./drafts";
 import { useEntryImages } from "./useEntryImages";
 import type { ApprovalView, ConversationArtifacts, TranscriptData } from "./Transcript";
 import type { PendingApproval } from "./types";
@@ -52,7 +53,8 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   const [detail, setDetail] = useState<SessionDetail | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [draft, setDraft] = useState("");
+  // F5：草稿按工作空间 + 会话持久化，刷新、重新登录后还在
+  const [draft, setDraft] = usePersistentDraft(draftKey(data.workspace.id, sessionId));
   const [sending, setSending] = useState(false);
   /** 正在编辑重发的历史用户消息（spec Phase 5）：发送时走 resend，而不是普通 send */
   const [editing, setEditing] = useState<{ entryId: string; text: string } | null>(null);

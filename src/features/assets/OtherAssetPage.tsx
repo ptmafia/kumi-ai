@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, FileCode, MoreHorizontal, Share2 } from "lucide-react";
 import { api, del } from "@/api";
 import { go } from "@/app/useRoute";
@@ -16,6 +16,7 @@ import { ShareDialog } from "./ShareDialog";
 import { TransferDialog } from "./TransferDialog";
 import { t } from "@/lib/i18n";
 
+const ARTIFACT_KINDS = new Set(["page", "file", "app"]);
 type Detail = { asset: LibraryItem; data: any; ancestors: { id: string; name: string }[] };
 type Row = { key: string; value: unknown; size: number; updatedAt: number };
 type State = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; detail: Detail };
@@ -28,6 +29,7 @@ const PAGE = 100;
  */
 export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: string; data: Bootstrap; refresh: () => Promise<void> }) {
   const [state, setState] = useState<State>({ status: "loading" });
+  const refreshed = useRef(false);
   const [sharing, setSharing] = useState(false);
   const [transferring, setTransferring] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -37,7 +39,14 @@ export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: stri
         // 有自己页面的类型：替换当前地址跳过去（后退不会回到这个中转页）
         const target = openRoute(detail.asset);
         if (target.name !== "asset") go(target);
-        else setState({ status: "ready", detail });
+        // 页面、文件、应用由 ArtifactDetail 呈现，它读的是 bootstrap：刚拿到权限（分享、链接、转移）时全局数据还没有它，刷新一次
+        else if (ARTIFACT_KINDS.has(detail.asset.kind) && !refreshed.current) {
+          refreshed.current = true;
+          void refresh().then(
+            () => setState({ status: "ready", detail }),
+            () => setState({ status: "ready", detail }),
+          );
+        } else setState({ status: "ready", detail });
       })
       .catch((e) => setState({ status: "error", message: (e as Error).message }));
   }, [assetId]);

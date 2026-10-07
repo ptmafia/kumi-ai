@@ -42,6 +42,24 @@ export function NotificationsPopover({
     unreadRef.current = unread;
     setCount(unread);
   }, [unread]);
+  // 未读数自己轮询（页面可见时每分钟一次，回到窗口时立刻一次）：bootstrap 只在有运行中的会话时才轮询
+  useEffect(() => {
+    const poll = () => {
+      if (document.visibilityState === "hidden") return;
+      void api<{ count: number }>("/notifications/unread-count")
+        .then((r) => {
+          unreadRef.current = r.count;
+          setCount(r.count);
+        })
+        .catch(() => undefined);
+    };
+    const timer = setInterval(poll, 60_000);
+    window.addEventListener("focus", poll);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", poll);
+    };
+  }, []);
   const [load, setLoad] = useState<Load>({ status: "idle" });
   // 只认最近一次请求：关了又开、翻页途中重开时，旧响应丢弃
   const seq = useRef(0);

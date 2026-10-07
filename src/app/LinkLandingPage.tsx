@@ -47,6 +47,9 @@ export function LinkLandingPage({ token, data, refresh }: { token: string; data:
           setState({ status: "error", message: t("切换工作空间失败：{error}，请重试或刷新页面。", { error: (e as Error).message }) });
           return;
         }
+      } else {
+        // 打开链接刚刚拿到查看权限：先刷新全局数据，资产详情页才认得这个资产（页面、文件、应用在 bootstrap 里）
+        await refresh().catch(() => undefined);
       }
       replaceRoute(assetRoute(r.kind, r.assetId));
     })();

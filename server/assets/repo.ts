@@ -24,7 +24,8 @@ import {
 import { invalidateWorkspaceSecrets } from "../redact.ts";
 import { decrypt, encrypt, fail, now, transaction, type Context } from "../store";
 import { msg } from "../../shared/i18n/index.ts";
-import { atLeast, permissionOf, permissionsOf, type Level } from "./acl";
+import { atLeast, permissionOf, permissionsOf, rank, type Level } from "./acl";
+import { notify } from "./notifications";
 import { deletePaths, insertPaths, moveSubtree, subtree } from "./paths";
 import { findVisible, pageVisible, type ListFilter, type ListScope } from "./query";
 import {
@@ -98,7 +99,7 @@ const safeParse = (s: string) => {
 };
 
 /** 资产行（不检查权限）：同一工作空间内按 id */
-async function rowOf(ctx: Context, id: string, includeDeleted = false): Promise<AssetRow | null> {
+export async function rowOf(ctx: Context, id: string, includeDeleted = false): Promise<AssetRow | null> {
   const row = await repo(Assets).findOneBy({ id, workspaceId: ctx.workspaceId });
   if (!row || (!includeDeleted && row.deletedAt)) return null;
   return row;
@@ -386,6 +387,7 @@ export async function shareAsset(
   const a = await getAsset(ctx, id, { need: "manage", withData: false });
   assertAppAuthor(ctx, a);
   if (ctx.role === "viewer") fail(403, "查看者不能分享");
+  let before = new Map<string, Level>();
   await transaction(async () => {
     if (s.visibility) await repo(Assets).update({ id, workspaceId: ctx.workspaceId }, { visibility: s.visibility, updatedAt: now() });
     if (s.grants) {
@@ -394,12 +396,19 @@ export async function shareAsset(
         if (!members.has(g.userId)) fail(400, "只能分享给本工作空间的成员");
         if (!["view", "edit", "manage"].includes(g.permission)) fail(400, "权限只能是查看、编辑或管理");
       }
+      before = new Map((await repo(AssetGrants).find({ where: { assetId: id } })).map((g) => [g.userId, g.permission as Level]));
       await repo(AssetGrants).delete({ assetId: id });
       const t = now();
       const rows = s.grants.filter((g) => g.userId !== a.ownerId).map((g) => ({ assetId: id, userId: g.userId, permission: g.permission, grantedBy: ctx.userId, createdAt: t }));
       if (rows.length) await repo(AssetGrants).insert(rows);
     }
   });
+  // 通知新拿到权限、或权限提升的人（降级、撤销不通知）
+  for (const g of s.grants ?? []) {
+    const was = before.get(g.userId) ?? "none";
+    if (g.userId !== a.ownerId && rank(g.permission) > rank(was))
+      await notify({ workspaceId: ctx.workspaceId, userId: g.userId, actorId: ctx.userId, kind: "share", assetId: id, data: { name: a.name, assetKind: a.kind, permission: g.permission } });
+  }
   return sharingOf(ctx, id);
 }
 

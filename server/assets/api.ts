@@ -7,15 +7,27 @@ import { repo } from "../db/data-source.ts";
 import { Memberships, Sessions, Users } from "../db/entities.ts";
 import { audit, fail, parse, requireEdit, type Context } from "../store";
 import { ASSET_KINDS, type AssetKind } from "./codecs";
+import { transferAsset } from "./ownership";
+import { permissionsOf } from "./acl";
+import { listNotifications, markRead, unreadCount } from "./notifications";
 import { createAsset, getAsset, listAssets, pageAssets, patchAsset, purgeAsset, restoreAsset, shareAsset, sharingOf, trashAsset, type AssetMeta } from "./repo";
 
-/** 被 Agent 引用（模型连接、技能、工具、MCP）的资产不能删；子 Agent 可以删，引用它的 Agent 下次保存时自动去掉绑定 */
+/**
+ * 被 Agent 引用（模型连接、技能、工具、MCP）的资产不能删；子 Agent 可以删，引用它的 Agent 下次保存时自动去掉绑定。
+ * 提示里只写调用者看得到的 Agent 名字，其余只给数量（资产终审 M10：不泄露看不到的 Agent）。
+ */
 export async function assertUnreferenced(ctx: Context, id: string): Promise<void> {
   const agents = await listAssets({ ...ctx, trusted: true }, { kinds: ["agent"], withData: true });
   const refs = agents.filter(
     (a) => a.id !== id && (a.data?.providerId === id || [...(a.data?.skillIds ?? []), ...(a.data?.toolIds ?? []), ...(a.data?.mcpIds ?? [])].includes(id)),
   );
-  if (refs.length) fail(409, "请先在 {names} 中解除绑定", { names: refs.map((a) => a.name).join("、") });
+  if (!refs.length) return;
+  const perms = await permissionsOf(ctx, refs);
+  const seen = refs.filter((a) => (perms.get(a.id) ?? "none") !== "none").map((a) => a.name);
+  const hidden = refs.length - seen.length;
+  if (!seen.length) fail(409, "有 {n} 个你无权查看的 Agent 正在使用它，请联系它们的所有者解除绑定", { n: hidden });
+  if (hidden) fail(409, "请先在 {names} 中解除绑定（另有 {n} 个你无权查看的 Agent 也在使用它）", { names: seen.join("、"), n: hidden });
+  fail(409, "请先在 {names} 中解除绑定", { names: seen.join("、") });
 }
 
 /** 消息的默认名字：第一行非空文字，去掉 Markdown 记号（标题、强调、代码、链接、列表符号），截到 60 字 */
@@ -91,6 +103,23 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
     const rows = await repo(Memberships).createQueryBuilder("m").innerJoin("users", "u", "m.userId = u.id").select(["u.id AS id", "u.name AS name", "u.email AS email", "m.role AS role"]).where("m.workspaceId = :ws", { ws: ctx.workspaceId }).getRawMany();
     h.send(res, rows);
     return true;
+  }
+  // 站内通知（§9.5）
+  if (parts[0] === "notifications") {
+    if (method === "GET" && parts.length === 1) {
+      h.send(res, await listNotifications(ctx, { cursor: url.searchParams.get("cursor"), limit: Number(url.searchParams.get("limit")) || 30 }));
+      return true;
+    }
+    if (method === "GET" && parts[1] === "unread-count" && parts.length === 2) {
+      h.send(res, { count: await unreadCount(ctx) });
+      return true;
+    }
+    if (method === "POST" && parts[1] === "read" && parts.length === 2) {
+      const b = parse(z.object({ ids: z.array(z.string().min(1)).max(500).optional() }), await h.json(req, 50000));
+      h.send(res, { updated: await markRead(ctx, b.ids) });
+      return true;
+    }
+    return false;
   }
   if (parts[0] !== "assets") return false;
 
@@ -177,6 +206,15 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
       h.send(res, out);
       return true;
     }
+  }
+
+  // POST /assets/:id/transfer {toUserId, keepAccess?, includeContents?}
+  if (method === "POST" && parts[2] === "transfer" && parts.length === 3) {
+    const b = parse(z.object({ toUserId: z.string().min(1), keepAccess: z.boolean().optional(), includeContents: z.boolean().optional() }), await h.json(req, 5000));
+    const r = await transferAsset(ctx, id, b);
+    await audit(ctx, "asset.transfer", id, { to: b.toUserId, count: r.transferred });
+    h.send(res, r);
+    return true;
   }
 
   // POST /assets/:id/restore

@@ -13,6 +13,7 @@ import { repo } from "../db/data-source.ts";
 import { AppTokens, AssetApps, AssetFiles, Assets, AssetVersions, AuthSessions, Events, Idempotency, Invites, OAuthStates, RunCommands, Runs, Spans, SystemMeta } from "../db/entities.ts";
 import { dataDir, now, type Context } from "../store";
 import { expiredTrash, purgeAsset } from "../assets/repo";
+import { pruneNotifications } from "../assets/notifications";
 import "../assets/hooks";
 import { RUNNING_STATUSES } from "./instance";
 
@@ -64,6 +65,8 @@ export async function runRetention(o: { days?: number; batch?: number } = {}): P
   expired += (await repo(OAuthStates).delete({ expiresAt: LessThan(t) })).affected ?? 0;
   expired += (await repo(AppTokens).delete({ expiresAt: LessThan(t) })).affected ?? 0;
   expired += (await repo(Invites).delete({ expiresAt: LessThan(t - 30 * DAY), acceptedAt: IsNull() })).affected ?? 0;
+  // 站内通知：已读 90 天、未读 180 天
+  expired += await pruneNotifications(t);
   // 起运行前就中断留下的幂等空占位
   expired += (await repo(Idempotency).delete({ runId: IsNull(), createdAt: LessThan(t - 3600_000) })).affected ?? 0;
   return { runs, expired, trash: await purgeExpiredTrash(), blobs: await collectBlobs() };

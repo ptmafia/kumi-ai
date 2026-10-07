@@ -566,12 +566,18 @@ export async function contextForApiKey(token: string): Promise<Context | null> {
   if (!row) return null;
   if (row.revokedAt) return null;
   if (row.expiresAt && Number(row.expiresAt) < now()) return null;
+  // Key 跟着创建者的成员资格走：成员被移出后 Key 失效；有效角色取 Key 的角色与成员当前角色中较低的（成员被降级，Key 同步降级）
+  const member = await repo(Memberships).findOneBy({ workspaceId: row.workspaceId, userId: row.userId });
+  if (!member) return null;
+  const ROLE_RANK = { viewer: 0, editor: 1, owner: 2 } as const;
+  const keyRole = row.role as Context["role"];
+  const role = (ROLE_RANK[member.role as Context["role"]] ?? 0) < (ROLE_RANK[keyRole] ?? 0) ? (member.role as Context["role"]) : keyRole;
   // 最近使用时间按分钟更新：每个请求都写一次会放大写入、在热点行上争锁
   if (!row.lastUsedAt || now() - Number(row.lastUsedAt) > 60_000) await repo(ApiKeys).update({ id: row.id }, { lastUsedAt: now() });
   return {
     workspaceId: row.workspaceId,
     userId: row.userId,
-    role: row.role as Context["role"],
+    role,
     agentScope: JSON.parse(row.agentIds || "[]"),
     apiKeyId: row.id,
   };

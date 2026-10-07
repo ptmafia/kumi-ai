@@ -210,6 +210,8 @@ export type Bootstrap = {
   apps: { pinned: PinnedApp[] };
   /** 平台管理员（.env 的 PLATFORM_ADMIN_EMAILS）：可以管理应用商店 */
   isPlatformAdmin: boolean;
+  /** 未读的站内通知数 */
+  unreadNotifications?: number;
 };
 export const defaultAgent: AgentConfig = {
   description: "",

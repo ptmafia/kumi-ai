@@ -98,8 +98,10 @@ import { openSessionStore, deleteSessionStorage } from "./studio/sessions";
 import { readSessionDetail, readEntryImage, RUN_SUMMARY_COLUMNS } from "./studio/session-read";
 import { builtinSkillCommands } from "./studio/builtin-skills";
 import { log } from "./log";
-import { dropMemberGrants, getAsset, patchAsset, purgeAsset, trashAsset, visibleConversations } from "./assets/repo";
+import { getAsset, patchAsset, purgeAsset, trashAsset, visibleConversations } from "./assets/repo";
 import "./assets/hooks";
+import { handoverSummary, removeMember } from "./assets/ownership";
+import { unreadCount } from "./assets/notifications";
 import { assertUnreferenced, handleAssetsApi } from "./assets/api";
 import { registerGauge } from "./metrics";
 import { acceptInvite, createInvite, inviteInfo, listInvites, revokeInvite } from "./invites";
@@ -432,6 +434,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         settings: (await workspaceData(ctx)),
         apps: { pinned: await pinnedApps(ctx) },
         isPlatformAdmin: await isPlatformAdmin(user.id),
+        unreadNotifications: await unreadCount(ctx),
       });
     }
     if (parts[0] === "members") {
@@ -457,17 +460,14 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const base = (process.env.STUDIO_PUBLIC_URL || String(req.headers.origin || `http://${req.headers.host}`)).replace(/\/+$/, "");
         return send(res, { invite, inviteUrl: `${base}/#/invite/${token}` });
       }
-      if (method === "DELETE") {
-        const uid = parts[1];
-        if (uid === user.id) fail(400, "不能移除自己");
-        await repo(Memberships).delete({
-          workspaceId: ctx.workspaceId,
-          userId: uid,
-          role: Not("owner"),
-        });
-        await dropMemberGrants(ctx.workspaceId, uid);
-        await audit(ctx, "member.remove", uid);
-        return send(res, { ok: true });
+      // 移出前的交接情况：名下资产（按类型）、API Key、正在运行的会话
+      if (method === "GET" && parts[1] && parts[2] === "handover" && parts.length === 3) return send(res, await handoverSummary(ctx, parts[1]));
+      // 移出成员：名下有资产时 ?transferTo= 指定接收人（docs/superpowers/specs/2026-10-07-asset-governance-design.md §5）
+      if (method === "DELETE" && parts[1] && parts.length === 2) {
+        const transferTo = url.searchParams.get("transferTo") || null;
+        const r = await removeMember(ctx, parts[1], transferTo);
+        await audit(ctx, "member.remove", parts[1], { transferTo, transferred: r.transferred, revokedKeys: r.revokedKeys });
+        return send(res, { ok: true, ...r });
       }
     }
     if (parts[0] === "settings" && !parts[1] && method === "PATCH") {
@@ -561,8 +561,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       res.end(f.bytes);
       return;
     }
-    // 资产库：列表、目录、分享、回收站、存消息、数据表的行、成员列表（server/assets/api.ts）
-    if ((parts[0] === "assets" || (parts[0] === "workspace" && parts[1] === "people")) && (await handleAssetsApi(req, res, ctx, parts, method, url, { send, json }))) return;
+    // 资产库：列表、目录、分享、回收站、转移、存消息、数据表的行、成员列表、站内通知（server/assets/api.ts）
+    if ((parts[0] === "assets" || parts[0] === "notifications" || (parts[0] === "workspace" && parts[1] === "people")) && (await handleAssetsApi(req, res, ctx, parts, method, url, { send, json }))) return;
     if (parts[0] === "resources" && parts[2] === "versions" && method === "GET")
       return send(res, (await resourceVersions(ctx, parts[1])));
     if (

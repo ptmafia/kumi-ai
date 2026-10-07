@@ -3,11 +3,11 @@
 // 迁移脚本也用它把旧数据搬进新表。
 import { defaultAgent } from "../../shared/types.ts";
 
-export const ASSET_KINDS = ["folder", "file", "page", "app", "skill", "agent", "tool", "mcp", "provider", "memory", "conversation", "message", "table", "template"] as const;
+export const ASSET_KINDS = ["folder", "file", "page", "app", "skill", "agent", "tool", "mcp", "provider", "memory", "conversation", "message", "table", "template", "evalset"] as const;
 export type AssetKind = (typeof ASSET_KINDS)[number];
 
 /** 对外的资源类型（Resource.kind）：page / file / app 合成 artifact 类型族（data.format 区分），其余与资产类型相同 */
-export type WireKind = "agent" | "skill" | "tool" | "mcp" | "memory" | "provider" | "artifact" | "folder" | "conversation" | "message" | "table" | "template";
+export type WireKind = "agent" | "skill" | "tool" | "mcp" | "memory" | "provider" | "artifact" | "folder" | "conversation" | "message" | "table" | "template" | "evalset";
 
 export const wireKindOf = (kind: AssetKind): WireKind => (kind === "page" || kind === "file" || kind === "app" ? "artifact" : kind);
 
@@ -20,7 +20,7 @@ export function assetKindFor(wire: WireKind, data: any): AssetKind {
 }
 
 /** 哪个明细表；folder 没有明细，conversation 的明细是 sessions 表（由会话模块自己写） */
-export type DetailTable = "asset_agents" | "asset_skills" | "asset_tools" | "asset_mcps" | "asset_providers" | "asset_memories" | "asset_pages" | "asset_files" | "asset_apps" | "asset_messages" | "asset_tables" | "asset_templates" | null;
+export type DetailTable = "asset_agents" | "asset_skills" | "asset_tools" | "asset_mcps" | "asset_providers" | "asset_memories" | "asset_pages" | "asset_files" | "asset_apps" | "asset_messages" | "asset_tables" | "asset_templates" | "asset_evalsets" | null;
 export const DETAIL_TABLE: Record<AssetKind, DetailTable> = {
   folder: null,
   conversation: null,
@@ -36,6 +36,7 @@ export const DETAIL_TABLE: Record<AssetKind, DetailTable> = {
   message: "asset_messages",
   table: "asset_tables",
   template: "asset_templates",
+  evalset: "asset_evalsets",
 };
 export const CONFIG_KINDS = new Set<AssetKind>(["agent", "skill", "tool", "mcp", "provider", "memory"]);
 /** 有版本历史的类型 */
@@ -62,6 +63,7 @@ export function defaultVisibility(kind: AssetKind, data: any): Visibility {
     case "mcp":
     case "provider":
     case "template":
+    case "evalset":
       return "view";
     case "table":
       return data?.scope === "shared" ? "edit" : "private";
@@ -113,6 +115,8 @@ export function encodeDetail(kind: AssetKind, data: any): Record<string, unknown
       return { content: str(data?.content), sessionId: str(data?.sessionId), entryId: str(data?.entryId), agentId: str(data?.agentId) };
     case "table":
       return { workspaceId: str(data?.workspaceId), appRef: str(data?.appRef), scope: data?.scope === "shared" ? "shared" : "user", userId: str(data?.userId) };
+    case "evalset":
+      return { cases: JSON.stringify(Array.isArray(data?.cases) ? data.cases : []) };
     case "template":
       return { prompt: str(data?.prompt).slice(0, 8000), sourceSha: str(data?.sourceSha), sourceAppId: str(data?.sourceAppId), sourceVersion: num(data?.sourceVersion), iconData: str(data?.iconData).slice(0, 60_000) };
     default:
@@ -162,6 +166,15 @@ export function decodeDetail(kind: AssetKind, row: any, asset: { description: st
       return { content: str(row?.content), sessionId: str(row?.sessionId), entryId: str(row?.entryId), agentId: str(row?.agentId) };
     case "table":
       return { appRef: str(row?.appRef), scope: str(row?.scope), userId: str(row?.userId) };
+    case "evalset": {
+      let cases: unknown[] = [];
+      try {
+        cases = JSON.parse(str(row?.cases) || "[]");
+      } catch {
+        cases = [];
+      }
+      return { cases, description: asset.description };
+    }
     case "template":
       return { prompt: str(row?.prompt), sourceSha: str(row?.sourceSha), sourceAppId: str(row?.sourceAppId), sourceVersion: num(row?.sourceVersion), iconData: str(row?.iconData), description: asset.description };
     default:
@@ -248,6 +261,8 @@ export function summarize(kind: AssetKind, data: any): Record<string, unknown> {
       return { appRef: str(data?.appRef), scope: str(data?.scope), rows: num(data?.rows) };
     case "conversation":
       return { agentId: str(data?.agentId), appRef: str(data?.appRef) };
+    case "evalset":
+      return { cases: Array.isArray(data?.cases) ? data.cases.length : 0 };
     case "template":
       return { sourceAppId: str(data?.sourceAppId), sourceVersion: num(data?.sourceVersion), hasSource: !!str(data?.sourceSha), iconData: str(data?.iconData).slice(0, 60_000) };
     default:

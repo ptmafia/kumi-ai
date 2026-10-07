@@ -315,6 +315,20 @@ export const parse = <T>(schema: z.ZodType<T>, value: unknown): T => {
   }
   return r.data!;
 };
+/** 评估指标配置（docs/superpowers/specs/2026-10-07-agent-eval-design.md §4）；评估任务与 Agent 的自动评估策略共用 */
+export const evalMetricSchema = z.object({
+  id: z.string().trim().min(1).max(80),
+  key: z.enum(["answer_relevancy", "task_completion", "correctness", "faithfulness", "hallucination", "tool_correctness", "custom"]),
+  threshold: z.number().min(0).max(1).default(0.5),
+  name: z.string().trim().max(80).optional(),
+  criteria: z.string().trim().max(4000).optional(),
+}).refine((m) => m.key !== "custom" || (!!m.name && !!m.criteria), { message: msg("自定义指标需要名称和评判标准") });
+export const evalMetricsSchema = z
+  .array(evalMetricSchema)
+  .min(1)
+  .max(12)
+  .refine((ms) => new Set(ms.map((m) => m.id)).size === ms.length, { message: msg("指标 id 不能重复") });
+
 export const agentSchema = z.object({
   description: z.string().max(600).default(""),
   prompt: z.string().min(1).max(40000),

@@ -152,6 +152,10 @@ const TABLE_ENTITY = {
   table_rows: "TableRows",
   asset_templates: "AssetTemplates",
   app_builds: "AppBuilds",
+  asset_evalsets: "AssetEvalsets",
+  eval_runs: "EvalRuns",
+  eval_results: "EvalResults",
+  eval_policies: "EvalPolicies",
 } as const;
 export type TableName = keyof typeof TABLE_ENTITY;
 

@@ -110,6 +110,7 @@ import { handoverSummary, removeMember } from "./assets/ownership";
 import { unreadCount } from "./assets/notifications";
 import { openPublicLink, openWorkspaceLink } from "./assets/links";
 import { assertUnreferenced, handleAssetsApi } from "./assets/api";
+import { handleEvalsApi } from "./evals/routes";
 import { registerGauge } from "./metrics";
 import { acceptInvite, createInvite, inviteInfo, listInvites, reissueInvite, revokeInvite } from "./invites";
 import { sessionTree, navigateSession, resendFrom, labelEntry } from "./studio/branches";
@@ -484,6 +485,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       if (ctx.apiKeyId) fail(403, "应用与商店接口需要登录使用，不接受 API Key");
       if (await handleAppsApi(req, res, ctx, parts, method!, { send, json })) return;
     }
+    // Agent 评估（API Key 可以用：接进 CI；受 Agent 范围限制）
+    if (parts[0] === "evals" && (await handleEvalsApi(req, res, ctx, parts, method!, url, { send, json }))) return;
     if (parts[0] === "bootstrap" && method === "GET") {
       const list = await workspaces(user.id);
       // 限定了 Agent 的 API Key 只看得到这些 Agent 的会话与运行

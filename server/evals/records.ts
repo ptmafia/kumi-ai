@@ -1,0 +1,73 @@
+// 运行记录 → 评估输入（docs/superpowers/specs/2026-10-07-agent-eval-design.md §1）：一次顶层运行的用户输入、最终回答、
+// 调用的工具（名字与参数）、工具返回的内容（作为检索上下文）直接组成 deepeval 的测试用例。
+import { repo } from "../db/data-source.ts";
+import { Runs } from "../db/entities.ts";
+import { fail, type Context } from "../store";
+import { readSessionDetail } from "../studio/session-read";
+import type { ChatMessage } from "../../shared/types";
+import type { EvalCase } from "./metrics";
+
+const INPUT_MAX = 20_000;
+const OUTPUT_MAX = 60_000;
+const TOOL_RESULT_MAX = 3000;
+const TOOL_RESULTS_MAX = 12;
+
+const blocks = (m: ChatMessage): any[] => {
+  const c = m.data?.content;
+  return Array.isArray(c) ? c : typeof c === "string" ? [{ type: "text", text: c }] : [];
+};
+const textOf = (m: ChatMessage) =>
+  blocks(m)
+    .filter((b) => b?.type === "text" && typeof b.text === "string")
+    .map((b) => b.text as string)
+    .join("\n")
+    .trim();
+
+export type RunRecord = EvalCase & { runId: string; sessionId: string; agentId: string; status: string; createdAt: number };
+
+/** 从一组消息（同一次运行的）整理出评估输入。纯函数，便于测试。 */
+export function caseFromMessages(messages: ChatMessage[]): EvalCase {
+  const user = messages.find((m) => m.role === "user");
+  const assistants = messages.filter((m) => m.role === "assistant");
+  // 最终回答：最后一条有文字的助手消息（中间穿插工具调用时，前面那些多是「我先查一下」）
+  const final = [...assistants].reverse().find((m) => textOf(m));
+  const toolsCalled = assistants.flatMap((m) =>
+    blocks(m)
+      .filter((b) => b?.type === "toolCall" && typeof b.name === "string")
+      .map((b) => ({ name: String(b.name), ...(b.arguments && typeof b.arguments === "object" ? { input: b.arguments as Record<string, unknown> } : {}) })),
+  );
+  const retrievalContext = messages
+    .filter((m) => m.role === "toolResult" && !m.data?.isError)
+    .map((m) => textOf(m).slice(0, TOOL_RESULT_MAX))
+    .filter(Boolean)
+    .slice(0, TOOL_RESULTS_MAX);
+  return {
+    input: (user ? textOf(user) : "").slice(0, INPUT_MAX),
+    actualOutput: (final ? textOf(final) : "").slice(0, OUTPUT_MAX),
+    toolsCalled,
+    ...(retrievalContext.length ? { retrievalContext } : {}),
+  };
+}
+
+/**
+ * 读一次顶层运行的记录。要能看到那个会话（会话默认私有：评估只能评自己看得到的记录）。
+ * 子 Agent 的运行（lane 非空）不单独评估。
+ */
+export async function recordOfRun(ctx: Context, runId: string): Promise<RunRecord> {
+  const run = await repo(Runs).findOne({
+    where: { id: runId, workspaceId: ctx.workspaceId },
+    select: { id: true, sessionId: true, status: true, lane: true, createdAt: true, snapshot: true },
+  });
+  if (!run || run.lane) fail(404, "运行不存在");
+  const { ownSession } = await import("../store");
+  await ownSession(ctx, run!.sessionId, "view");
+  let agentId = "";
+  try {
+    agentId = JSON.parse(run!.snapshot || "{}").id ?? "";
+  } catch {
+    agentId = "";
+  }
+  const detail = await readSessionDetail(ctx, run!.sessionId);
+  const own = detail.messages.filter((m) => m.runId === runId);
+  return { ...caseFromMessages(own), runId, sessionId: run!.sessionId, agentId, status: run!.status, createdAt: run!.createdAt };
+}

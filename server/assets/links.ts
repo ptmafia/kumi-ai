@@ -142,8 +142,8 @@ export async function openPublicLink(token: string) {
  * > link = 有有效的空间内链接（拿到链接的成员可以打开）> private。
  * 一页资产一次 IN 查询；链接创建者是否仍有管理权限不在这里复查（打开时 resolve() 会复查并撤销）。
  */
-export type Exposure = "public" | "members" | "link" | "private";
-export async function exposureOf(workspaceId: string, assets: { id: string; visibility: string }[]): Promise<Map<string, Exposure>> {
+export type Exposure = "public" | "members" | "link" | "folder" | "private";
+export async function exposureOf(workspaceId: string, assets: { id: string; visibility: string; parentId?: string | null }[]): Promise<Map<string, Exposure>> {
   const out = new Map<string, Exposure>();
   if (!assets.length) return out;
   const at = now();
@@ -161,7 +161,8 @@ export async function exposureOf(workspaceId: string, assets: { id: string; visi
   const publicOk = live.some((l) => l.audience === "public") && (await publicLinksAllowed(workspaceId));
   const has = (id: string, audience: Audience) => live.some((l) => l.assetId === id && l.audience === audience);
   for (const a of assets) {
-    out.set(a.id, publicOk && has(a.id, "public") ? "public" : a.visibility !== "private" ? "members" : has(a.id, "workspace") ? "link" : "private");
+    // 在目录里、自己私有：跟随目录（谁能看由目录决定）
+    out.set(a.id, publicOk && has(a.id, "public") ? "public" : a.visibility !== "private" ? "members" : has(a.id, "workspace") ? "link" : a.parentId ? "folder" : "private");
   }
   return out;
 }

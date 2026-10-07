@@ -12,6 +12,7 @@ import {
   AssetMcps,
   AssetMemories,
   AssetMessages,
+  AssetPaths,
   AssetTemplates,
   AssetEvalsets,
   AssetPages,
@@ -247,7 +248,8 @@ export async function createAsset(
       name,
       description: describe(kind, data),
       ownerId: owner,
-      visibility: o.visibility ?? defaultVisibility(kind, data),
+      // 在目录里新建：默认跟随目录（自己私有，权限由上级目录给）——docs/superpowers/specs/2026-10-07-folder-permissions-design.md §3
+      visibility: o.visibility ?? (o.parentId ? "private" : defaultVisibility(kind, data)),
       summary: JSON.stringify(summarize(kind, data)),
       size: sizeOf(kind, data),
       hasSecret: !!o.secret,
@@ -370,7 +372,63 @@ export async function assetSecret(ctx: Context, id: string): Promise<string> {
 }
 
 /** 改名 / 描述 / 移动（需要 edit；移动到别的目录还需要本资产 manage 与目标目录 edit） */
-export async function patchAsset(ctx: Context, id: string, p: { name?: string; description?: string; parentId?: string | null }): Promise<LoadedAsset> {
+export type MoveImpact = {
+  /** 资产自己对全体成员的可见性：移动前 → 移动后 */
+  from: Visibility;
+  to: Visibility;
+  /** 移动后对全体成员的有效可见性（取自己与目标目录链上的最大值）；none = 只有所有者与被授权的人 */
+  effectiveBefore: Visibility;
+  effectiveAfter: Visibility;
+  /** 目标目录（根目录为 null）与它给全体成员的权限 */
+  folder: { id: string; name: string; visibility: Visibility } | null;
+  narrows: boolean;
+  widens: boolean;
+};
+
+const VIS_RANK: Record<string, number> = { private: 0, view: 1, edit: 2 };
+const maxVis = (...vs: string[]): Visibility => (vs.reduce((a, b) => (VIS_RANK[b] > VIS_RANK[a] ? b : a), "private") as Visibility);
+
+/** 目录链（含自身）上给全体成员的最大可见性 */
+async function chainVisibility(ctx: Context, folderId: string | null): Promise<Visibility> {
+  if (!folderId) return "private";
+  const ups = await repo(AssetPaths).find({ where: { assetId: folderId }, select: { ancestorId: true } });
+  const rows = await repo(Assets).find({ where: { id: In(ups.map((u) => u.ancestorId)), workspaceId: ctx.workspaceId }, select: { id: true, visibility: true } });
+  return maxVis(...rows.map((r) => r.visibility));
+}
+
+/**
+ * 移动对权限的影响（移动对话框据此说明、需要时确认）：follow = 移进目录后跟随目录（自己私有）、移出到根目录恢复类型默认；
+ * keep = 保持资产自己的分享不变。只比较「对全体成员」的范围；单独授权不受移动影响。
+ */
+async function moveImpact(ctx: Context, a: AssetMeta, parentId: string | null, sharing: "follow" | "keep"): Promise<MoveImpact> {
+  const from = a.visibility as Visibility;
+  const to: Visibility = sharing === "keep" ? from : parentId ? "private" : defaultVisibility(a.kind, {});
+  const before = maxVis(from, await chainVisibility(ctx, a.parentId));
+  const folderVis = await chainVisibility(ctx, parentId);
+  const after = maxVis(to, folderVis);
+  const folder = parentId ? await rowOf(ctx, parentId) : null;
+  return {
+    from,
+    to,
+    effectiveBefore: before,
+    effectiveAfter: after,
+    folder: folder ? { id: folder.id, name: folder.name, visibility: folderVis } : null,
+    narrows: VIS_RANK[after] < VIS_RANK[before],
+    widens: VIS_RANK[after] > VIS_RANK[before],
+  };
+}
+
+/** 只算移动的影响，不移动（dryRun） */
+export async function previewMove(ctx: Context, id: string, parentId: string | null, sharing: "follow" | "keep" = "follow"): Promise<MoveImpact> {
+  const a = await getAsset(ctx, id, { need: "manage", withData: false });
+  if (parentId) {
+    if (!FOLDERABLE.has(a.kind)) fail(400, "这类资产不能放进目录");
+    await requireFolder(ctx, parentId, "edit");
+  }
+  return moveImpact(ctx, a, parentId, sharing);
+}
+
+export async function patchAsset(ctx: Context, id: string, p: { name?: string; description?: string; parentId?: string | null; sharing?: "follow" | "keep" }): Promise<LoadedAsset> {
   const a = await getAsset(ctx, id, { need: "edit", withData: false });
   assertAppAuthor(ctx, a);
   const fields: Partial<AssetRow> = { updatedAt: now(), updatedBy: ctx.userId || "system" };
@@ -388,6 +446,8 @@ export async function patchAsset(ctx: Context, id: string, p: { name?: string; d
     }
   }
   const move = p.parentId !== undefined && p.parentId !== a.parentId;
+  // 跟随目录（默认）：移进目录后自己私有、权限由目录给；移出到根目录恢复这个类型的默认可见性。单独授权保留
+  if (move && (p.sharing ?? "follow") === "follow") fields.visibility = p.parentId ? "private" : defaultVisibility(a.kind, {});
   await transaction(async () => {
     // 移动走闭包表（同一空间串行、在事务里检查成环）
     if (move) await moveSubtree(ctx.workspaceId, id, p.parentId ?? null);
@@ -434,7 +494,28 @@ export async function sharingOf(ctx: Context, id: string) {
   // 回收站里的资产同样能看分享设置（详情页带 ?trash=1 时）
   const a = await getAsset(ctx, id, { withData: false, includeDeleted: true });
   const grants = await repo(AssetGrants).find({ where: { assetId: id } });
-  return { visibility: a.visibility, ownerId: a.ownerId, grants: grants.map((g) => ({ userId: g.userId, permission: g.permission })) };
+  return { visibility: a.visibility, ownerId: a.ownerId, grants: grants.map((g) => ({ userId: g.userId, permission: g.permission })), inherited: await inheritedSharing(ctx, a.parentId) };
+}
+
+/**
+ * 从上级目录继承的权限（分享对话框「跟随目录」的说明）：所在目录、目录链给全体成员的最大可见性、
+ * 目录链上的单独授权与目录所有者（每人取最大）。根目录下的资产没有。
+ */
+async function inheritedSharing(ctx: Context, parentId: string | null): Promise<{ folder: { id: string; name: string }; visibility: Visibility; grants: { userId: string; permission: string }[] } | null> {
+  if (!parentId) return null;
+  const ups = (await repo(AssetPaths).find({ where: { assetId: parentId }, select: { ancestorId: true } })).map((u) => u.ancestorId);
+  const folders = await repo(Assets).find({ where: { id: In(ups), workspaceId: ctx.workspaceId }, select: { id: true, name: true, visibility: true, ownerId: true } });
+  const folderGrants = await repo(AssetGrants).find({ where: { assetId: In(ups) } });
+  const per = new Map<string, Level>();
+  const bump = (u: string, l: Level) => per.set(u, rank(l) > rank(per.get(u) ?? "none") ? l : (per.get(u) ?? l));
+  for (const f of folders) bump(f.ownerId, "manage");
+  for (const g of folderGrants) bump(g.userId, g.permission as Level);
+  const parent = folders.find((f) => f.id === parentId);
+  return {
+    folder: { id: parentId, name: parent?.name ?? "" },
+    visibility: maxVis(...folders.map((f) => f.visibility)),
+    grants: [...per.entries()].map(([userId, permission]) => ({ userId, permission })),
+  };
 }
 
 // ---------- 回收站与彻底删除 ----------
@@ -451,9 +532,14 @@ function assertAppAuthor(ctx: Context, a: Pick<AssetMeta, "kind" | "ownerId">): 
   if (a.kind === "app" && !ctx.system && a.ownerId !== ctx.userId) fail(403, "应用只有作者能修改、分享或删除");
 }
 
-/** 可以放进目录、进回收站的类型；其余类型（Agent、技能、连接、应用、数据表……）删除即彻底删除，不进目录——
- * 否则删一个目录会把它们连带删掉，绕过各自的引用检查与清理（资产终审 I2） */
-export const FOLDERABLE = new Set<AssetKind>(["folder", "page", "file", "message", "conversation"]);
+/**
+ * 可以放进目录的类型（docs/superpowers/specs/2026-10-07-folder-permissions-design.md §2）：模型连接、记忆、应用数据表不放。
+ * 其中 Agent、技能、工具、MCP、应用、模板、评估集不能进回收站（删除即彻底删除）：目录里有它们时目录不能删
+ * （见 trashAsset），不会被连带删掉、绕过各自的引用检查与清理（资产终审 I2）。
+ */
+export const FOLDERABLE = new Set<AssetKind>(["folder", "page", "file", "message", "conversation", "app", "template", "evalset", "agent", "skill", "tool", "mcp"]);
+/** 能进回收站的类型（与 server/assets/api.ts 的 TRASHABLE 一致） */
+const TRASHABLE_KINDS = new Set<AssetKind>(["folder", "page", "file", "message", "conversation"]);
 
 const trashHooks = new Map<AssetKind, ((ctx: Context, a: AssetMeta) => Promise<void>)[]>();
 /** 进回收站前的检查（例如会话在运行时不能删），抛错即中止整次操作 */
@@ -476,6 +562,9 @@ export async function trashAsset(ctx: Context, id: string): Promise<void> {
     const earlier = a.kind === "folder" ? (await descendantRows(ctx, a.id, true)).map((r) => Number(r.deletedAt) || 0) : [];
     const t = Math.max(now(), ...earlier.map((x) => x + 1));
     const perms = ctx.system ? null : await permissionsOf(ctx, inside);
+    // 目录里有不能进回收站的资产（Agent、技能、应用……）：不删目录，先让人移出或单独删除
+    const stuck = inside.filter((r) => !TRASHABLE_KINDS.has(r.kind as AssetKind));
+    if (stuck.length) fail(409, "目录里有 {n} 个不能进回收站的资产（Agent、技能、工具、应用等）：先把它们移出目录或单独删除", { n: stuck.length });
     const keep = inside.filter((r) => perms && perms.get(r.id) !== "manage");
     const keepIds = new Set(keep.map((r) => r.id));
     const self = await rowOf(ctx, a.id);

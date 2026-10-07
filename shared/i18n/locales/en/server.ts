@@ -316,5 +316,10 @@ const dict: Record<string, string> = {
   "该成员名下还有 {n} 个资产，请先指定接收人": "This member still owns {n} assets. Choose who receives them first.",
   "接收人不能是被移出的成员": "The recipient can't be the member being removed.",
   "接收人已有同名应用：{names}。请先改名再移出成员": "The recipient already has apps with these names: {names}. Rename them before removing the member.",
+  "链接无效或已失效": "This link is invalid or has expired.",
+  "API Key 不能创建分享链接": "API keys can't create share links.",
+  "只有页面、文件和存下来的消息可以公开分享": "Only pages, files and saved messages can be shared publicly.",
+  "工作空间未开启公开链接，请联系工作空间所有者": "Public links are turned off for this workspace. Ask a workspace owner to turn them on.",
+  "链接不存在或已撤销": "The link doesn't exist or has been revoked.",
 };
 export default dict;

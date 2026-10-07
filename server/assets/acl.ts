@@ -23,7 +23,6 @@ const minLevel = (a: Level, b: Level): Level => (rank(a) <= rank(b) ? a : b);
 
 /** 配置类资产：工作空间所有者总能管理（团队的 Agent、技能、连接、模型、记忆） */
 export const CONFIG_LIKE = ["agent", "skill", "tool", "mcp", "provider", "memory"];
-const CONFIG_SET = new Set(CONFIG_LIKE);
 
 export type AclAsset = Pick<AssetRow, "id" | "kind" | "ownerId" | "visibility"> & { summary: string | Record<string, unknown> };
 
@@ -33,9 +32,13 @@ export function roleCap(ctx: Context): Level {
   return "manage";
 }
 
+/** 所有者角色总能管理的配置类：记忆除外——Agent 级记忆是个人的（私有），工作空间级记忆本来就对全员可编辑 */
+export const OWNER_MANAGED = CONFIG_LIKE.filter((k) => k !== "memory");
+const OWNER_MANAGED_SET = new Set(OWNER_MANAGED);
+
 /** 工作空间所有者角色的管理规则是否适用于这个资产（只看资产自身，不向下继承） */
 export const ownerRoleManages = (ctx: Context, a: Pick<AssetRow, "kind" | "visibility">) =>
-  ctx.role === "owner" && !ctx.apiKeyId && (CONFIG_SET.has(a.kind) || a.visibility !== "private");
+  ctx.role === "owner" && !ctx.apiKeyId && (OWNER_MANAGED_SET.has(a.kind) || a.visibility !== "private");
 
 /** API Key 的 Agent 范围：范围外的 Agent、以及范围外 Agent 的会话一律不可见 */
 function outOfAgentScope(ctx: Context, a: AclAsset): boolean {

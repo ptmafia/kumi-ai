@@ -135,6 +135,8 @@ const TABLE_ENTITY = {
   assets: "Assets",
   asset_grants: "AssetGrants",
   asset_paths: "AssetPaths",
+  asset_links: "AssetLinks",
+  notifications: "Notifications",
   asset_versions: "AssetVersions",
   asset_agents: "AssetAgents",
   asset_skills: "AssetSkills",

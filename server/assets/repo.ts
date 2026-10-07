@@ -8,6 +8,7 @@ import {
   AssetApps,
   AssetFiles,
   AssetGrants,
+  AssetLinks,
   AssetMcps,
   AssetMemories,
   AssetMessages,
@@ -508,6 +509,7 @@ async function purgeOne(ctx: Context, a: LoadedAsset) {
   await transaction(async () => {
     if (a.locatorId && detailRepo(a.kind)) await detailRepo(a.kind)!.delete({ id: a.locatorId });
     await repo(AssetGrants).delete({ assetId: a.id });
+    await repo(AssetLinks).delete({ assetId: a.id });
     await repo(AssetVersions).delete({ assetId: a.id });
     await repo(Assets).delete({ id: a.id, workspaceId: ctx.workspaceId });
     await deletePaths([a.id]);

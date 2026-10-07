@@ -5,7 +5,7 @@ import type { SelectQueryBuilder } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { Assets, type AssetRow } from "../db/entities.ts";
 import { fail, type Context } from "../store";
-import { CONFIG_LIKE, roleCap } from "./acl";
+import { CONFIG_LIKE, OWNER_MANAGED, roleCap } from "./acl";
 
 export type ListScope = "all" | "mine" | "shared" | "trash";
 export type ListFilter = { kinds?: string[]; parentId?: string | null; scope?: ListScope; q?: string };
@@ -32,7 +32,7 @@ function scopedBase(ctx: Context, f: ListFilter): SelectQueryBuilder<AssetRow> {
 
   // 只读配置类免检（运行内部）：配置类直接放行，其余照常过滤
   const trustedConfig = ctx.trusted ? "a.kind IN (:...configKinds)" : "1 = 0";
-  const ownerRole = ctx.role === "owner" && !ctx.apiKeyId ? "(a.kind IN (:...configKinds) OR a.visibility <> 'private')" : "1 = 0";
+  const ownerRole = ctx.role === "owner" && !ctx.apiKeyId ? "(a.kind IN (:...ownerKinds) OR a.visibility <> 'private')" : "1 = 0";
   const me = ctx.userId || "\u0000";
   if (scope === "trash") {
     // 回收站：只列能管理的。角色封顶低于 manage（查看者、编辑者 Key）时为空
@@ -46,7 +46,7 @@ function scopedBase(ctx: Context, f: ListFilter): SelectQueryBuilder<AssetRow> {
       .where("p.assetId = a.id")
       .andWhere("(f.ownerId = :me OR g.permission = 'manage')")
       .getQuery();
-    qb.andWhere(`(${ownerRole} OR EXISTS ${sub})`, { me, configKinds: CONFIG_LIKE });
+    qb.andWhere(`(${ownerRole} OR EXISTS ${sub})`, { me, ownerKinds: OWNER_MANAGED });
   } else {
     const sub = qb
       .subQuery()
@@ -57,7 +57,7 @@ function scopedBase(ctx: Context, f: ListFilter): SelectQueryBuilder<AssetRow> {
       .where("p.assetId = a.id")
       .andWhere("(f.ownerId = :me OR g.userId IS NOT NULL OR f.visibility IN (:...visible))")
       .getQuery();
-    qb.andWhere(`(${trustedConfig} OR ${ownerRole} OR EXISTS ${sub})`, { me, visible: VISIBLE, configKinds: CONFIG_LIKE });
+    qb.andWhere(`(${trustedConfig} OR ${ownerRole} OR EXISTS ${sub})`, { me, visible: VISIBLE, configKinds: CONFIG_LIKE, ownerKinds: OWNER_MANAGED });
   }
   // API Key 限定了 Agent：范围外的 Agent、范围外 Agent 的会话不可见
   if (ctx.agentScope?.length) {

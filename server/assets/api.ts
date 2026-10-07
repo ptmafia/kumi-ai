@@ -8,6 +8,7 @@ import { Memberships, Sessions, Users } from "../db/entities.ts";
 import { audit, fail, parse, requireEdit, type Context } from "../store";
 import { ASSET_KINDS, type AssetKind } from "./codecs";
 import { transferAsset } from "./ownership";
+import { createLink, listLinks, revokeLink } from "./links";
 import { permissionsOf } from "./acl";
 import { listNotifications, markRead, unreadCount } from "./notifications";
 import { createAsset, getAsset, listAssets, pageAssets, patchAsset, purgeAsset, restoreAsset, shareAsset, sharingOf, trashAsset, type AssetMeta } from "./repo";
@@ -204,6 +205,27 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
       const out = await shareAsset(ctx, id, b);
       await audit(ctx, "asset.share", id, { visibility: b.visibility, grants: b.grants?.length ?? undefined });
       h.send(res, out);
+      return true;
+    }
+  }
+
+  // 分享链接：GET 列表 / POST 新建 {audience, expiresInDays?} / DELETE /assets/:id/links/:linkId 撤销
+  if (parts[2] === "links") {
+    if (method === "GET" && parts.length === 3) {
+      h.send(res, await listLinks(ctx, id));
+      return true;
+    }
+    if (method === "POST" && parts.length === 3) {
+      const b = parse(z.object({ audience: z.enum(["workspace", "public"]), expiresInDays: z.number().int().min(1).max(365).nullable().optional() }), await h.json(req, 2000));
+      const link = await createLink(ctx, id, b);
+      await audit(ctx, "asset.link.create", id, { link: link.id, audience: b.audience, expiresInDays: b.expiresInDays ?? null });
+      h.send(res, link, 201);
+      return true;
+    }
+    if (method === "DELETE" && parts[3] && parts.length === 4) {
+      await revokeLink(ctx, id, parts[3]);
+      await audit(ctx, "asset.link.revoke", id, { link: parts[3] });
+      h.send(res, { ok: true });
       return true;
     }
   }

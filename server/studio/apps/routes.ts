@@ -5,7 +5,7 @@ import { z } from "zod";
 import { audit, fail, parse, resources, type Context } from "../../store";
 import { createListing, delistListing, isPlatformAdmin, listStore, relistListing, updateListing } from "./store";
 import { invokeCapability, isStreamingCapability } from "./capabilities";
-import { catalog, getInstall, install, loadApp, parseAppRef, reorderPinned, setVisibility, summaryOf, uninstall, updateInstall } from "./installs";
+import { catalog, getInstall, install, loadApp, parseAppRef, reorderPinned, summaryOf, uninstall, updateInstall } from "./installs";
 import { scopeLabel } from "./manifest";
 import { sseHeartbeatMs } from "../run-follow";
 import { requestLocale } from "../../locale";
@@ -85,13 +85,7 @@ export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, c
     h.send(res, await appDetail(ctx, ref, requestLocale(req)));
     return true;
   }
-  if (parts.length === 2 && method === "PATCH") {
-    const b = parse(z.object({ visibility: z.enum(["private", "workspace"]) }).strict(), await h.json(req, 5000));
-    await setVisibility(ctx, ref, b.visibility);
-    await audit(ctx, "app.share", ref, { visibility: b.visibility });
-    h.send(res, await appDetail(ctx, ref, requestLocale(req)));
-    return true;
-  }
+  // 应用的分享走统一的资产分享（PUT /assets/:id/sharing，docs/superpowers/specs/2026-10-07-asset-governance-design.md §9.3）
   if (parts[2] === "install") {
     if (method === "POST") {
       const b = parse(z.object({ agentBindings: z.record(z.string(), z.string().max(100)).optional() }).strict(), await h.json(req, 10000));

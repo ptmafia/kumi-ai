@@ -71,6 +71,8 @@ import {
   setLogin,
   logout,
   limitLogin,
+  checkRateLimit,
+  clientIp,
 
 } from "./auth";
 import { createWorkspace, exampleSkill } from "./seed";
@@ -102,6 +104,7 @@ import { getAsset, patchAsset, purgeAsset, trashAsset, visibleConversations } fr
 import "./assets/hooks";
 import { handoverSummary, removeMember } from "./assets/ownership";
 import { unreadCount } from "./assets/notifications";
+import { openPublicLink, openWorkspaceLink } from "./assets/links";
 import { assertUnreferenced, handleAssetsApi } from "./assets/api";
 import { registerGauge } from "./metrics";
 import { acceptInvite, createInvite, inviteInfo, listInvites, revokeInvite } from "./invites";
@@ -335,6 +338,38 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       }
       fail(404, "接口不存在");
     }
+    // 公开分享链接（server/assets/links.ts）：任何人无需登录、只读；按 IP 限流
+    if (parts[0] === "public" && parts[1] === "links" && parts[2] && method === "GET") {
+      if (!checkRateLimit("public-link:" + clientIp(req))) fail(429, "请求太频繁，请稍后再试");
+      const { link, asset } = await openPublicLink(parts[2]);
+      if (parts[3] === "file" && parts.length === 4) {
+        if (asset.kind !== "file") fail(404, "链接无效或已失效");
+        const f = await readAssetFile({ workspaceId: link.workspaceId, userId: "", role: "owner", system: true }, asset.id);
+        // 一律下载，不在本站源下内联打开用户内容
+        res.writeHead(200, {
+          "Content-Type": f.mimeType,
+          "Content-Length": f.bytes.byteLength,
+          "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(f.fileName)}`,
+          "Cache-Control": "private, no-store",
+          "X-Content-Type-Options": "nosniff",
+          "Content-Security-Policy": "sandbox",
+          "Referrer-Policy": "no-referrer",
+        });
+        res.end(f.bytes);
+        return;
+      }
+      if (parts.length !== 3) fail(404, "接口不存在");
+      log.info("公开链接访问", { link: link.id, asset: asset.id });
+      const d = asset.data ?? {};
+      return send(res, {
+        name: asset.name,
+        kind: asset.kind,
+        description: asset.description,
+        updatedAt: Number(asset.updatedAt),
+        content: asset.kind === "file" ? "" : String(d.content ?? ""),
+        file: asset.kind === "file" ? { fileName: d.fileName ?? asset.name, mimeType: d.mimeType ?? "", size: Number(d.size) || 0 } : null,
+      });
+    }
     // 成员邀请链接（server/invites.ts）：打开链接时还没登录，所以在鉴权之前处理
     if (parts[0] === "invites" && parts[1]) {
       if (method === "GET" && parts.length === 2) return send(res, await inviteInfo(parts[1]));
@@ -381,6 +416,11 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       return oauthPage(res, 200, translate(lang, "授权完成"), translate(lang, "可以关闭此窗口，回到 Pi Studio 继续操作。"));
     }
     const user = viaApiKey ? { id: "", email: "", name: "" } : (await requireUser(req));
+    // 空间内分享链接：登录用户打开，本空间成员获得查看权限，返回去哪个空间、哪个资产
+    if (parts[0] === "links" && parts[1] && parts[2] === "open" && parts.length === 3 && method === "POST") {
+      if (viaApiKey) fail(403, "这个接口只对登录用户开放");
+      return send(res, await openWorkspaceLink(user.id, parts[1]));
+    }
     if (parts[0] === "workspaces" && method === "POST" && parts.length === 1) {
       // API Key 不能建工作空间（先校验 Key：无效的回 401，有效的回 403）
       if (viaApiKey) requireInteractive(await requestContext(req));
@@ -470,6 +510,15 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         return send(res, { ok: true, ...r });
       }
     }
+    // 分享设置：是否允许公开链接（只有工作空间所有者）。关闭后已有公开链接立即失效
+    if (parts[0] === "settings" && parts[1] === "sharing" && parts.length === 2 && method === "PATCH") {
+      requireOwner(ctx);
+      const b = parse(z.object({ publicLinks: z.boolean() }), await json(req, 1000));
+      const prev = JSON.parse(((await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, settings: true } })) as { settings: string }).settings || "{}");
+      await repo(Workspaces).update({ id: ctx.workspaceId }, { settings: JSON.stringify({ ...prev, sharing: { ...(prev.sharing ?? {}), publicLinks: b.publicLinks } }) });
+      await audit(ctx, "settings.sharing", ctx.workspaceId, { publicLinks: b.publicLinks });
+      return send(res, { publicLinks: b.publicLinks });
+    }
     if (parts[0] === "settings" && !parts[1] && method === "PATCH") {
       requireOwner(ctx);
       // 执行服务三种模式：external = 自建执行服务（URL + Token）；e2b = 内置 E2B（只需 API Key + 可选模板）；
@@ -492,6 +541,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         {
           settings: JSON.stringify({
             ...(prevSettings.publish ? { publish: prevSettings.publish } : {}),
+            ...(prevSettings.sharing ? { sharing: prevSettings.sharing } : {}),
             sandboxMode: body.sandboxMode,
             sandboxUrl: body.sandboxMode === "external" ? body.sandboxUrl : "",
             e2bTemplate: body.sandboxMode === "e2b" ? body.e2bTemplate : "",

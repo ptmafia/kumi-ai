@@ -2113,8 +2113,8 @@ test("应用 API（spec 2026-10-06 §6/§4）：安装、分享、目录、调�
     // 分享前：同空间成员看不到，也改不了分享
     assert.ok(!(await request("/apps", "GET", undefined, mate, workspaceA)).result.some((x: any) => x.ref === ref));
     assert.equal((await request(`/apps/${ref}`, "GET", undefined, mate, workspaceA)).status, 404);
-    assert.equal((await request(`/apps/${ref}`, "PATCH", { visibility: "workspace" }, mate, workspaceA)).status, 404);
-    assert.equal((await request(`/apps/${ref}`, "PATCH", { visibility: "workspace" }, accountA, workspaceA)).status, 200);
+    assert.equal((await request(`/assets/${ref.slice(4)}/sharing`, "PUT", { visibility: "view" }, mate, workspaceA)).status, 404);
+    assert.equal((await request(`/assets/${ref.slice(4)}/sharing`, "PUT", { visibility: "view" }, accountA, workspaceA)).status, 200);
 
     const detail = await request(`/apps/${ref}`, "GET", undefined, mate, workspaceA);
     // 前端用 encodeURIComponent 拼路径（res: 的冒号会被编码），服务端要能解开
@@ -2149,7 +2149,7 @@ test("应用 API（spec 2026-10-06 §6/§4）：安装、分享、目录、调�
     assert.equal((await request(`/apps/${ref}/install`, "PATCH", { pinned: false }, mate, workspaceA)).result.pinned, false);
 
     // 取消分享：成员调用被拒，说明原因
-    await request(`/apps/${ref}`, "PATCH", { visibility: "private" }, accountA, workspaceA);
+    await request(`/assets/${ref.slice(4)}/sharing`, "PUT", { visibility: "private" }, accountA, workspaceA);
     const denied = await request(`/apps/${ref}/invoke`, "POST", { capability: "data.get", args: { scope: "user", key: "x" } }, mate, workspaceA);
     assert.equal(denied.status, 403);
     assert.match(denied.result.error, /不再分享/);
@@ -2166,7 +2166,7 @@ test("应用 API（spec 2026-10-06 §6/§4）：安装、分享、目录、调�
     assert.equal((await request(`/resources/${app.id}/rollback`, "POST", { version: 1 }, accountA, workspaceA)).status, 400);
 
     // 只有作者能删；删除后安装与数据清空
-    await request(`/apps/${ref}`, "PATCH", { visibility: "workspace" }, accountA, workspaceA);
+    await request(`/assets/${ref.slice(4)}/sharing`, "PUT", { visibility: "view" }, accountA, workspaceA);
     assert.equal((await request(`/resources/${app.id}`, "DELETE", undefined, mate, workspaceA)).status, 403);
     assert.equal((await request(`/resources/${app.id}`, "DELETE", undefined, accountA, workspaceA)).status, 200);
     assert.equal(await countRows("app_installs", { appRef: ref }), 0);
@@ -2189,7 +2189,7 @@ test("应用商店 API（spec 2026-10-06 §7）：只有平台管理员能上架
     assert.equal((await request("/bootstrap", "GET", undefined, accountA, workspaceA)).result.isPlatformAdmin, false);
 
     const app = await publishTestApp({ workspaceId: workspaceA, userId: accountA.id, role: "owner" }, "store-board", { permissions: ["data.shared"] });
-    await request(`/apps/res:${app.id}`, "PATCH", { visibility: "workspace" }, accountA, workspaceA);
+    await request(`/assets/${app.id}/sharing`, "PUT", { visibility: "view" }, accountA, workspaceA);
     assert.equal((await request("/store/listings", "POST", { ref: `res:${app.id}` }, accountA, workspaceA)).status, 403);
     const listed = await request("/store/listings", "POST", { ref: `res:${app.id}` }, admin, workspaceA);
     assert.equal(listed.status, 200, JSON.stringify(listed.result));

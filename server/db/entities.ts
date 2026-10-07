@@ -66,7 +66,7 @@ export type AssetGrantRow = { assetId: string; userId: string; permission: strin
 /** 目录闭包表（docs/superpowers/specs/2026-10-07-asset-governance-design.md §1）：每个资产到自己（depth 0）与每一级上级目录各一行 */
 export type AssetPathRow = { ancestorId: string; assetId: string; depth: number };
 /** 分享链接（§9.1）：令牌只存哈希；audience = workspace（本空间成员凭链接获得查看）或 public（任何人只读） */
-export type AssetLinkRow = { id: string; tokenHash: string; assetId: string; workspaceId: string; audience: string; createdBy: string; createdAt: number; expiresAt: number | null; revokedAt: number | null };
+export type AssetLinkRow = { id: string; tokenHash: string; secret: string; assetId: string; workspaceId: string; audience: string; createdBy: string; createdAt: number; expiresAt: number | null; revokedAt: number | null };
 /** 站内通知（§9.5） */
 export type NotificationRow = { id: string; workspaceId: string; userId: string; kind: string; actorId: string; assetId: string | null; data: string; createdAt: number; readAt: number | null };
 /** 配置类明细（agent / skill / tool / mcp / provider / memory）：config JSON + 加密密钥 */
@@ -325,6 +325,8 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     columns: {
       id: key({ primary: true, length: 64 }),
       tokenHash: key({ nullable: false, length: 64 }),
+      // 令牌本身加密存放（主密钥），管理者可以再次复制链接；查找只用哈希
+      secret: text({ nullable: false }),
       assetId: key({ nullable: false, length: 64 }),
       workspaceId: key({ nullable: false, length: 64 }),
       audience: key({ nullable: false, length: 16 }),

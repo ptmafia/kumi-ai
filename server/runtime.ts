@@ -272,8 +272,9 @@ export function memorySection(memories: { name: string; content: string }[]) {
  * ctx+agentId，供构造 harness 时的系统提示词组装使用）。
  */
 export async function agentMemories(ctx: Context, agentId: string): Promise<Resource[]> {
+  // Agent 级记忆按用户隔离（docs/superpowers/specs/2026-10-07-asset-governance-design.md §9.4）：只取运行这次任务的用户自己的
   return (await resources(ctx, "memory")).filter(
-    (m) => m.data.enabled && (m.data.scope === "workspace" || m.data.agentId === agentId),
+    (m) => m.data.enabled && (m.data.scope === "workspace" || (m.data.agentId === agentId && m.ownerId === ctx.userId)),
   );
 }
 /**

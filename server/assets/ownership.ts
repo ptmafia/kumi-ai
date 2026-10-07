@@ -4,7 +4,7 @@ import { repo } from "../db/data-source.ts";
 import { ApiKeys, AssetApps, AssetGrants, Assets, Memberships, Sessions, Users, type AssetRow } from "../db/entities.ts";
 import { fail, now, transaction, type Context } from "../store";
 import { permissionOf } from "./acl";
-import { rowOf } from "./repo";
+import { purgeAsset, rowOf } from "./repo";
 import { subtree } from "./paths";
 import { notify } from "./notifications";
 
@@ -105,7 +105,16 @@ export async function removeMember(ctx: Context, userId: string, transferTo: str
   const m = await repo(Memberships).findOneBy({ workspaceId: ctx.workspaceId, userId });
   if (!m) fail(404, "该用户不是本工作空间的成员");
   if (m!.role === "owner") fail(400, "不能移除工作空间所有者");
-  const owned = await repo(Assets).find({ where: { workspaceId: ctx.workspaceId, ownerId: userId } });
+  // 他在各 Agent 上的个人记忆不交接给别人（按用户隔离的私人内容）：先彻底删除
+  const personal = (await repo(Assets).find({ where: { workspaceId: ctx.workspaceId, ownerId: userId, kind: "memory" }, select: { id: true, summary: true } })).filter((m) => {
+    try {
+      return JSON.parse(m.summary || "{}").scope === "agent";
+    } catch {
+      return false;
+    }
+  });
+  const personalIds = new Set(personal.map((m) => m.id));
+  const owned = (await repo(Assets).find({ where: { workspaceId: ctx.workspaceId, ownerId: userId } })).filter((a) => !personalIds.has(a.id));
   if (owned.length && !transferTo) fail(409, "该成员名下还有 {n} 个资产，请先指定接收人", { n: owned.length });
   if (transferTo) {
     if (transferTo === userId) fail(400, "接收人不能是被移出的成员");
@@ -113,6 +122,8 @@ export async function removeMember(ctx: Context, userId: string, transferTo: str
     const conflicts = await appConflicts(ctx.workspaceId, owned.filter((a) => a.kind === "app"), transferTo);
     if (conflicts.length) fail(409, "接收人已有同名应用：{names}。请先改名再移出成员", { names: conflicts.join("、") });
   }
+  // 校验都通过之后才动数据：个人记忆删除、其余交接
+  for (const m of personal) await purgeAsset({ ...ctx, system: true }, m.id);
   let revokedKeys = 0;
   await transaction(async () => {
     if (owned.length && transferTo) await reassign(ctx.workspaceId, owned.map((a) => a.id), userId, transferTo, ctx.userId, false);

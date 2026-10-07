@@ -22,7 +22,7 @@ export class LinksAndNotifications1758000022000 implements MigrationInterface {
     };
     if (!(await exists("asset_links")))
       await q.query(
-        `CREATE TABLE ${Q("asset_links")}(${Q("id")} ${VC(64)} PRIMARY KEY, ${Q("tokenHash")} ${VC(64)} NOT NULL, ${Q("assetId")} ${VC(64)} NOT NULL, ${Q("workspaceId")} ${VC(64)} NOT NULL, ${Q("audience")} ${VC(16)} NOT NULL, ${Q("createdBy")} ${VC(64)} NOT NULL, ${Q("createdAt")} ${MS} NOT NULL, ${Q("expiresAt")} ${MS}, ${Q("revokedAt")} ${MS})`,
+        `CREATE TABLE ${Q("asset_links")}(${Q("id")} ${VC(64)} PRIMARY KEY, ${Q("tokenHash")} ${VC(64)} NOT NULL, ${Q("secret")} TEXT NOT NULL, ${Q("assetId")} ${VC(64)} NOT NULL, ${Q("workspaceId")} ${VC(64)} NOT NULL, ${Q("audience")} ${VC(16)} NOT NULL, ${Q("createdBy")} ${VC(64)} NOT NULL, ${Q("createdAt")} ${MS} NOT NULL, ${Q("expiresAt")} ${MS}, ${Q("revokedAt")} ${MS})`,
       );
     await index("uq_asset_links_token", "asset_links", ["tokenHash"], true);
     await index("idx_asset_links_asset", "asset_links", ["assetId"]);

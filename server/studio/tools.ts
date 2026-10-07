@@ -243,6 +243,8 @@ export type StudioToolContext = {
    * 补上的缺口，见 task-11-report.md。
    */
   mcpConnections?: Awaited<ReturnType<typeof connectMcp>>[];
+  /** 这次运行的中止信号（可选）：compileAllTools 连接 MCP 时跟随它，运行被取消就不再等连接。 */
+  abortSignal?: AbortSignal;
   /**
    * 这次运行自身的 lane（Task 9 新增，可选）。`AgentHarnessToolInvocation` 不携带
    * lane 引用，toolContext 是唯一能把"当前这次运行挂在哪个 AgentLane 上"传给
@@ -1975,18 +1977,50 @@ export async function compileTools(
  * 只负责把连接建立起来、注册进 tc.mcpConnections，不负责关闭；关闭的责任在调用方
  * （真正驱动这次运行的代码）。
  */
+/** connectMcp + 截止信号：信号先到就当失败返回；之后才连上的连接立即关掉，不泄漏。 */
+function connectWithin(ctx: StudioContext, rid: string, signal: AbortSignal) {
+  const pending = connectMcp(ctx, rid, signal);
+  return new Promise<Awaited<typeof pending>>((resolve, reject) => {
+    const onAbort = () => {
+      reject(new Error("连接超时或运行已中止"));
+      void pending.then((c) => c.close()).catch(() => {});
+    };
+    if (signal.aborted) return onAbort();
+    signal.addEventListener("abort", onAbort, { once: true });
+    pending.then(
+      (c) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(c);
+      },
+      (e) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(e);
+      },
+    );
+  });
+}
 export async function compileAllTools(
   tc: StudioToolContext,
 ): Promise<AgentHarnessTool<StudioToolContext>[]> {
   const tools = await compileTools(tc);
   const taken = new Set(tools.map((t) => t.name));
 
-  for (const r of tc.mcpServers) {
-    if (!r.data.enabledTools?.length) continue;
+  // B3：多个 MCP 服务器并行连接，整体有一个截止时间（MCP_CONNECT_DEADLINE_MS，默认 30s），并跟随
+  // 运行的中止信号——一个挂住的服务器不能把整次运行的启动拖到运行超时。结果仍按绑定顺序处理，
+  // 工具名冲突时"先绑定的优先"不变。
+  const wanted = tc.mcpServers.filter((r) => r.data.enabledTools?.length);
+  const deadlineMs = Number(process.env.MCP_CONNECT_DEADLINE_MS) > 0 ? Number(process.env.MCP_CONNECT_DEADLINE_MS) : 30_000;
+  const connectSignal = tc.abortSignal
+    ? AbortSignal.any([tc.abortSignal, AbortSignal.timeout(deadlineMs)])
+    : AbortSignal.timeout(deadlineMs);
+  const settled = await Promise.allSettled(wanted.map((r) => connectWithin(tc.ctx, r.id, connectSignal)));
 
+  for (const [i, r] of wanted.entries()) {
+    const outcome = settled[i];
     let connection: Awaited<ReturnType<typeof connectMcp>>;
     try {
-      connection = await connectMcp(tc.ctx, r.id);
+      if (outcome.status === "rejected") throw outcome.reason;
+      connection = outcome.value;
     } catch (e) {
       // Task 17c：与 Task 17a 的 P1 修复同一类缺口在第二个出口（服务器日志）上的
       // 表现——MCP 资源配置了 bearer 密钥时，远端认证失败若在响应体/异常信息里
@@ -1996,10 +2030,13 @@ export async function compileAllTools(
       // 未脱敏的原文会直接进 console.warn -> 服务器日志。落库/emit 前已经统一
       // 经过 redactSecrets（见上面 driveStudioRun/call_agent 两处），这里同一套
       // 脱敏也要盖住，日志不该出现明文密钥。
-      console.warn(
-        `[mcp] 连接 MCP 服务器「${r.name}」失败，本次运行跳过它的全部工具：` +
-          redactSecrets(e instanceof Error ? e.message : String(e)),
-      );
+      const reason = redactSecrets(e instanceof Error ? e.message : String(e));
+      console.warn(`[mcp] 连接 MCP 服务器「${r.name}」失败，本次运行跳过它的全部工具：` + reason);
+      // 用户在会话里也要看到（与沙箱不可用同一种提示）；子 Agent 的工具集没有自己的 runId，只记日志
+      if (tc.runId)
+        emit(tc.ctx, tc.runId, "run_notice", {
+          text: `MCP 服务器「${r.name}」连接失败，本次运行无法使用它的工具：${reason.slice(0, 300)}`,
+        });
       continue;
     }
     (tc.mcpConnections ??= []).push(connection);
@@ -2077,10 +2114,11 @@ export async function compileAllTools(
           )
             fail(403, "MCP 权限或配置已变更，请重新发起任务");
 
-          const result: any = await connection.client.callTool(
+          // 连接断了会重连一次；只有请求没送达、或远端声明幂等的工具才会重发（见 connectMcp）
+          const result: any = await connection.callTool(
             { name: mt.name, arguments: params as Record<string, unknown> },
-            undefined,
             { signal: context.abortSignal, timeout: 45000 },
+            { idempotent: !!(mt.annotations?.readOnlyHint || mt.annotations?.idempotentHint) },
           );
           if (result.isError)
             throw new Error(JSON.stringify(result.content).slice(0, 2000));

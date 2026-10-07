@@ -123,7 +123,7 @@ export function IntegrationDrawer({
       {can.edit && (
         <Button variant="ghost" disabled={opening} onClick={() => void refine()}>
           {opening ? <Spinner label={t("处理中…")} className="size-3.5" /> : <Sparkles />}
-          {t("让 AI 接着完善")}
+          {t("让集成构建助手接着完善")}
         </Button>
       )}
       <span className="ml-auto" />
@@ -142,7 +142,7 @@ export function IntegrationDrawer({
     <>
       <Drawer open={open} onClose={guard.requestClose} busy={saving} eyebrow={t("系统集成")} title={resource.name} width={560} footer={footer}>
         <Tabs value={tab} onValueChange={(v) => setTab(v as IntegrationDrawerTab)}>
-          <TabsList aria-label={t("抽屉内容")} className="-mx-5 mb-4 px-3">
+          <TabsList aria-label={t("详情分页")} className="-mx-5 mb-4 px-3">
             <TabsTrigger value="overview">{t("概览")}</TabsTrigger>
             <TabsTrigger value="actions">
               {t("动作")}
@@ -192,9 +192,9 @@ export function IntegrationDrawer({
                         { value: "ready", label: t("可用") },
                       ]}
                     />
-                    <span className="text-caption text-ink-3">{draft.status === "ready" ? t("绑定的 Agent 和应用可以调用。") : t("运行时不提供它的动作。")}</span>
+                    <span className="text-caption text-ink-3">{draft.status === "ready" ? t("绑定的 Agent 和应用可以调用。") : t("Agent 和应用还不能调用它的动作。")}</span>
                   </div>
-                  <p className="m-0 text-caption text-ink-3">{t("地址、认证和动作请让 AI 修改。")}</p>
+                  <p className="m-0 text-caption text-ink-3">{t("地址、认证和动作请让集成构建助手修改。")}</p>
                   <div>
                     <Button type="submit" size="sm" disabled={!dirty || !!error || saving}>
                       {saving && <Spinner label={t("保存中")} className="size-3.5" />}

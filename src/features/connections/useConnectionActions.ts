@@ -48,7 +48,7 @@ export function useConnectionActions(refresh: () => Promise<void>) {
       if (!showTools || showTools()) toast.success(found);
       else
         toast.success(t("连接测试完成：{result}", { result: found }), {
-          description: t("抽屉里还有没保存的内容，所以没有直接切过去。保存或关掉抽屉后点「查看工具」。"),
+          description: t("有未保存的更改。先保存或关闭面板，再点「查看工具」。"),
           duration: DEFERRED_TOAST_MS,
           action: {
             label: t("查看工具"),
@@ -56,7 +56,7 @@ export function useConnectionActions(refresh: () => Promise<void>) {
               if (showTools()) return;
               // 抽屉里仍有没保存的内容：提示留着，不替换抽屉
               e.preventDefault();
-              toast(t("先保存或放弃抽屉里的更改，再查看工具"));
+              toast(t("有未保存的更改。先保存或关闭面板，再点「查看工具」。"));
             },
           },
         });
@@ -78,7 +78,7 @@ export function useConnectionActions(refresh: () => Promise<void>) {
       const result = await post<{ authorized: boolean; authorizationUrl: string | null }>(`/mcp/${r.id}/authorize`, {}, { timeoutMs: LONG_TIMEOUT_MS });
       if (result.authorized) {
         setAuthStarted((m) => without(m, r.id));
-        toast.success(t("该连接已经完成授权"));
+        toast.success(t("这个连接已经授权过了"));
         return;
       }
       const url = safeExternalUrl(result.authorizationUrl);

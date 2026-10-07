@@ -133,7 +133,7 @@ export function ProjectPreviewPanel({ state, canStart, onStart }: { state: Proje
       ) : (
         <>
           <p className="m-0 max-w-md text-ui text-ink-2">
-            {t("在 E2B 沙箱里把这个项目真正跑起来：有 index.html 直接起静态服务；有 package.json 时先 npm install，再 npm run build 或 npm start。约 30 分钟没人查看会自动关闭。")}
+            {t("在沙箱里运行这个项目并预览，约 30 分钟没人查看会自动关闭。")}
           </p>
           {canStart ? (
             <Button onClick={() => onStart(false)}>{t("启动预览")}</Button>
@@ -187,7 +187,7 @@ export function AppAssetPanel({
     <div className="flex size-full flex-col">
       <div className="flex flex-col gap-2 border-b border-divider px-4 py-3">
         <div className="flex items-center gap-2 text-caption">
-          <span className={down ? "text-err-fg" : "text-ink-3"}>{down ? t("已下线（访问返回 410）") : t("已发布")}</span>
+          <span className={down ? "text-err-fg" : "text-ink-3"}>{down ? t("已下线") : t("已发布")}</span>
           <a href={url} target="_blank" rel="noopener noreferrer" className="min-w-0 truncate font-mono text-ink-2">
             {url}
           </a>
@@ -212,7 +212,7 @@ export function AppAssetPanel({
           {t("嵌入代码（贴进你的应用即可）")}
           <textarea readOnly rows={2} value={embedCodeOf(url)} className="resize-none rounded-md border border-border-soft bg-surface-2 p-2 font-mono text-caption text-ink-2" />
         </label>
-        <p className="m-0 text-caption text-ink-3">{t("更新与下线在 Cloudflare 边缘生效约需 1–2 分钟；首次发布几秒内可访问。")}</p>
+        <p className="m-0 text-caption text-ink-3">{t("首次发布几秒内可以访问；更新和下线约 1–2 分钟后生效。")}</p>
       </div>
       <div className="min-h-0 flex-1">{down ? <p className="m-0 p-6 text-ui text-ink-3">{t("应用已下线，重新发布后恢复访问。")}</p> : <PreviewFrame url={url} title={asset.name} />}</div>
     </div>

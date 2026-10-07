@@ -89,7 +89,7 @@ test("assetUpdateBlocked：请求体按 UTF-8 字节算，恰好 150000 可以�
   const exact = asset("x", { content: "a".repeat(UPDATE_BODY_LIMIT - overhead) });
   assert.equal(assetUpdateBlocked(exact, "", resources), null);
   const over = asset("x", { content: "a".repeat(UPDATE_BODY_LIMIT - overhead + 1) });
-  assert.match(assetUpdateBlocked(over, "", resources)!, /^这份资产约 147 KB，超过服务端单次更新的上限（约 146 KB），描述暂时不能在这里修改。$/);
+  assert.match(assetUpdateBlocked(over, "", resources)!, /^这份资产太大，描述暂时不能在这里修改。$/);
   // 中文一个字 3 字节：5 万字的正文就超了
   assert.notEqual(assetUpdateBlocked(asset("x", { content: "中".repeat(50000) }), "", resources), null);
 });
@@ -105,7 +105,7 @@ test("assetDescriptionUpdate：改描述只换 description，正文取最新 GET
   const grown = asset("x", { content: "a".repeat(UPDATE_BODY_LIMIT) });
   const blocked = assetDescriptionUpdate(grown, "新描述", resources);
   assert.ok("blocked" in blocked);
-  assert.match(blocked.blocked, /超过服务端单次更新的上限/);
+  assert.match(blocked.blocked, /这份资产太大/);
 });
 
 test("updateBytesWith：基准字节数加上描述的转义字节数，与整份序列化的结果一致（含引号、反斜杠、换行、中文）", () => {
@@ -237,7 +237,7 @@ test("ProjectPreviewPanel：未启动时给「启动预览」与说明；启动�
   const { ProjectPreviewPanel } = await import("../src/features/assets/FileAsset.tsx");
   const idle = renderToStaticMarkup(h(ProjectPreviewPanel, { state: { status: "idle" }, canStart: true, onStart: () => {} }));
   assert.match(idle, />启动预览</);
-  assert.match(idle, /E2B/);
+  assert.match(idle, /在沙箱里运行这个项目/);
   const starting = renderToStaticMarkup(h(ProjectPreviewPanel, { state: { status: "starting", log: ["解压", "安装依赖：npm install"] }, canStart: true, onStart: () => {} }));
   assert.match(starting, /安装依赖：npm install/);
   const ready = renderToStaticMarkup(h(ProjectPreviewPanel, { state: { status: "ready", url: "https://8000-x.e2b.app/" }, canStart: true, onStart: () => {} }));

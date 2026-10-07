@@ -47,7 +47,7 @@ function defaultWake(trigger: () => void): () => void {
 
 class HttpStatusError extends Error {
   constructor(readonly status: number) {
-    super(t("无法连接运行事件（HTTP {status}）", { status }));
+    super(t("没能连接到这次运行（HTTP {status}）", { status }));
   }
 }
 
@@ -175,7 +175,7 @@ export async function readRunEvents(opts: {
           emptyCloses = 0;
           continue;
         }
-        if (stalled) throw new Error(t("运行事件读超时"));
+        if (stalled) throw new Error(t("等待运行进度超时"));
         // 正常关闭却没等到 run_finished：带着游标续传
         if (receivedAny) {
           attempt = 0;

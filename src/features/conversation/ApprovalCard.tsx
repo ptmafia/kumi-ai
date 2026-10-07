@@ -145,7 +145,7 @@ export function ApprovalCard({
               value={reason}
               autoFocus
               aria-label={t("审批理由")}
-              placeholder={t("说明批准或拒绝的理由，模型会看到")}
+              placeholder={t("说明允许或拒绝的理由，模型会看到")}
               onChange={(e) => setReason(e.target.value)}
             />
           ) : (

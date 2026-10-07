@@ -35,7 +35,7 @@ export function sortedFiles(files: SkillFile[]): SkillFile[] {
 }
 
 /**
- * 预览方式：文本读内容；图片显示"图片资源，请下载查看"（spec §10.3）；其他二进制文件不去读——服务端会把字节按 UTF-8
+ * 预览方式：文本读内容；图片显示"图片文件，下载后查看"（spec §10.3）；其他二进制文件不去读——服务端会把字节按 UTF-8
  * 解出来，得到一堆乱码（server/api.ts 的 /skills/:id/content，裁定 M3-14）。
  */
 export function fileKind(file: Pick<SkillFile, "type">): "text" | "image" | "binary" {

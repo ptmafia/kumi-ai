@@ -238,7 +238,7 @@ export function CapabilitySection({ form, readOnly, data }: SectionProps) {
                 <span className="mt-1 block text-caption text-warn-fg">{INTEGRATION_DRAFT_HINT}</span>
               ) : checked && (conn === "disconnected" || conn === "reauth") ? (
                 <span className="mt-1 block text-caption text-warn-fg">
-                  {conns.map[i.id]?.scope === "user" ? t("你还没有连接自己的账号，运行到这里会提示先连接。") : t("还没有设置凭据，运行时调用会失败。")}
+                  {conns.map[i.id]?.scope === "user" ? t("你还没连接自己的账号，Agent 用到它时会提示你先连接。") : t("还没有设置凭据，调用会失败。")}
                 </span>
               ) : null,
           };

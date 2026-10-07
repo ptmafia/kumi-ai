@@ -22,25 +22,25 @@ import { t } from "@/lib/i18n";
 
 const AUTH_HELP: Record<AuthMode, string> = {
   bearer: t("把令牌填在下方密钥栏，每次请求作为 Bearer 发送。"),
-  oauth: t("保存后在列表里点「授权」完成 OAuth，凭证会加密存储并自动续期。"),
+  oauth: t("保存后在列表里点「授权」完成 OAuth，凭据会加密保存并自动续期。"),
   none: t("不发送任何认证信息。"),
 };
 /** 已授权时不再提"重新授权换账号"：服务端有 refresh_token 时直接刷新，不会再打开授权页（F4）。 */
-const AUTHORIZED_NOTE = t("已完成 OAuth 授权，凭证由服务端加密保管并自动续期。");
+const AUTHORIZED_NOTE = t("已完成 OAuth 授权，凭据已加密保存，会自动续期。");
 const OAUTH_NOTE: Record<Exclude<McpAuthState, "none">, string> = {
   pending: t("保存后回到列表点「授权」，在浏览器里完成一次授权即可，不需要手填令牌；授权完成后再做连接测试。"),
-  unconfirmed: t("已经发起过授权，但还没有用它连上过服务。保存后在列表里点「连接测试」确认；授权没有完成的话，点「重新授权」。"),
+  unconfirmed: t("授权可能还没完成：保存后在列表里点「连接测试」确认；不成功就在 ⋯ 里点「重新授权」。"),
   authorized: AUTHORIZED_NOTE,
 };
 /** 只读（非所有者）时的说法：只陈述状态、谁来处理，不写"点「…」"这类他们做不了的操作（F3，与 McpToolsPanel 只读空状态一致）。 */
 const AUTH_HELP_READONLY: Record<AuthMode, string> = {
   bearer: t("每次请求用已保存的令牌作为 Bearer 发送。"),
-  oauth: t("用 OAuth 授权，凭证加密存储并自动续期。"),
+  oauth: t("用 OAuth 授权，凭据加密保存并自动续期。"),
   none: t("不发送任何认证信息。"),
 };
 const OAUTH_NOTE_READONLY: Record<Exclude<McpAuthState, "none">, string> = {
   pending: t("还没有完成 OAuth 授权。所有者完成授权后，Agent 才能调用这个服务。"),
-  unconfirmed: t("已经发起过授权，但还没有用它连上过服务。所有者做过连接测试后才能确认授权已完成。"),
+  unconfirmed: t("授权可能还没完成，所有者做过连接测试后才能确认。"),
   authorized: AUTHORIZED_NOTE,
 };
 const code = "font-mono text-caption";
@@ -150,12 +150,12 @@ export function ConnectionFields({
       )}
 
       {kind === "tool" && d.type === "builtin" && (
-        <FormRow id={id("builtin")} label={t("内置能力")}>
+        <FormRow id={id("builtin")} label={t("内置工具")}>
           {(a) => (
             <Pick
               {...a}
               {...guard}
-              label={t("内置能力")}
+              label={t("内置工具")}
               value={d.builtin}
               onChange={(v) => onChange(withBuiltin(d, v as BuiltinId))}
               options={(Object.keys(BUILTIN_LABEL) as BuiltinId[]).map((v) => ({ value: v, label: BUILTIN_LABEL[v] }))}
@@ -168,7 +168,7 @@ export function ConnectionFields({
         <>
           <FormRow
             id={id("url")}
-            label={kind === "mcp" ? t("服务 URL") : "API URL"}
+            label={kind === "mcp" ? t("服务地址") : "API URL"}
             help={kind === "mcp" ? t("填写完整 MCP 端点地址，例如 https://example.com/mcp") : t("GET 会把参数转为查询字符串，其余方法发送 JSON 正文。")}
             error={errors.url}
           >
@@ -188,7 +188,7 @@ export function ConnectionFields({
             <FormRow
               id={id("secret")}
               label={t("Bearer Token（可选）")}
-              help={hasSecret ? t("已保存密钥，留空保持不变。") : t("密钥在服务端加密保存，不会进入模型上下文。")}
+              help={hasSecret ? t("密钥已保存，留空则不变。") : t("密钥加密保存，不会发给模型。")}
             >
               {(a) => (
                 <Input
@@ -217,7 +217,7 @@ export function ConnectionFields({
       )}
 
       {kind === "tool" && (
-        <FormRow id={id("schema")} label={t("参数定义（JSON Schema）")} help={t("根类型必须为 object。模型会根据此定义生成工具参数。")} error={errors.schemaText}>
+        <FormRow id={id("schema")} label={t("参数定义（JSON Schema）")} help={t("根类型必须是 object。模型会按这个定义生成工具参数。")} error={errors.schemaText}>
           {(a) => <Textarea {...a} rows={8} spellCheck={false} className={code} value={d.schemaText} readOnly={readOnly} onChange={(e) => set("schemaText", e.target.value)} />}
         </FormRow>
       )}

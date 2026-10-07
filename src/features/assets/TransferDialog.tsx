@@ -70,7 +70,7 @@ export function TransferDialog({
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>{t("转移所有权")}</DialogTitle>
-          <DialogDescription>{t("新所有者可以管理、分享和删除它。只能转给不是查看者的空间成员。")}</DialogDescription>
+          <DialogDescription>{t("新所有者可以管理、分享和删除它。只能转给不是查看者的工作空间成员。")}</DialogDescription>
         </DialogHeader>
         <NameChip name={asset.name} className="mb-0" />
         {error ? (
@@ -81,7 +81,7 @@ export function TransferDialog({
           <p className="m-0 text-ui text-ink-3">{t("正在加载…")}</p>
         ) : candidates.length === 0 ? (
           <p className="m-0 flex flex-wrap items-center gap-2 text-ui text-ink-3">
-            {t("空间里没有可以接收的成员：接收人必须是所有者或编辑者。")}
+            {t("工作空间里没有可以接收的成员：接收人必须是所有者或编辑者。")}
             {/* 死路给出口（日文评审 #18）：去成员页邀请 */}
             <Button
               variant="link"

@@ -92,18 +92,18 @@ export function SkillsTab({ data, refresh }: { data: Bootstrap; refresh: () => P
         {upload}
       </div>
       {!canEdit && <PermissionNote className="mx-4 md:mx-8 mb-3">{t("你是查看者：可以查看和下载技能；上传和删除需要所有者或编辑者权限。")}</PermissionNote>}
-      <p className="mx-4 md:mx-8 mt-0 mb-3 text-caption text-ink-3">{t("支持标准 SKILL.md 和 ZIP 技能包，保留 references/、assets/ 与 scripts/。先加载目录，再按需读取正文和资源。")}</p>
+      <p className="mx-4 md:mx-8 mt-0 mb-3 text-caption text-ink-3">{t("支持标准 SKILL.md 和 ZIP 技能包，保留 references/、assets/ 与 scripts/。")}</p>
       {all.length === 0 ? (
         <EmptyState
           icon={BookOpen}
-          title={t("添加你的第一个 Skill")}
-          description={canEdit ? t("将团队的分析方法、业务知识或操作规范整理为 SKILL.md，然后上传并绑定给 Agent。") : t("这个工作空间还没有技能，请联系所有者或编辑者上传。")}
+          title={t("上传第一个技能")}
+          description={canEdit ? t("把团队的分析方法、业务知识或操作规范整理成 SKILL.md，上传后绑定给 Agent。") : t("这个工作空间还没有技能，请联系所有者或编辑者上传。")}
           action={upload ?? undefined}
         />
       ) : list.length === 0 ? (
         <EmptyState
           compact
-          title={t('没有匹配"{query}"的技能', { query: query.trim() })}
+          title={t("没有匹配「{query}」的技能", { query: query.trim() })}
           description={t("换个关键词，或者清空搜索查看全部 {n} 个技能。", { n: all.length })}
           action={
             <Button variant="secondary" size="sm" onClick={() => setQuery("")}>
@@ -148,8 +148,8 @@ export function SkillsTab({ data, refresh }: { data: Bootstrap; refresh: () => P
       <ConfirmDialog
         open={!!deleting}
         onClose={() => setDeleting(null)}
-        title={t("删除技能『{name}』？", { name: target?.name ?? "" })}
-        description={t("技能包文件会从本地移除，无法撤销。")}
+        title={t("删除技能「{name}」？", { name: target?.name ?? "" })}
+        description={t("技能包会被删除，无法撤销。")}
         blockedReason={target ? inUseReason(agentsUsing(target, data.resources)) : null}
         errorPrefix={t("删除技能失败：")}
         successMessage={t("技能已删除")}

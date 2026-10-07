@@ -149,7 +149,7 @@ export function oauthHint(r: Resource, startedThisSession: boolean, role: Role):
   const auth = mcpAuthState(r);
   if (!isOwner(role) || auth === "none" || auth === "authorized") return null;
   if (startedThisSession) return t("授权页已在新标签页打开。完成授权后回到这里点「连接测试」。");
-  if (auth === "unconfirmed" && r.data?.status !== "error") return t("已经发起过授权，但还没有用它连上过服务：点「连接测试」确认；授权没有完成的话，在 ⋯ 里点「重新授权」。");
+  if (auth === "unconfirmed" && r.data?.status !== "error") return t("授权可能还没完成：点「连接测试」确认；不成功就在 ⋯ 里点「重新授权」。");
   return null;
 }
 
@@ -169,7 +169,7 @@ export function drawerCanTest(kind: ConnKind, authState: McpAuthState, readOnly:
 
 /** 抽屉里连接测试失败的说明（F5，显示在页签上方，哪一页都看得到）：OAuth 连接提示可以重新授权。 */
 export function drawerTestFailure(r: Pick<Resource, "data">, error: string): string {
-  const tail = r.data?.auth === "oauth" ? t("检查服务地址后重新测试；授权没有完成的话，关掉抽屉后在列表的 ⋯ 里点「重新授权」。") : t("检查服务地址与认证信息后重新测试。");
+  const tail = r.data?.auth === "oauth" ? t("检查服务地址后重新测试；授权没有完成的话，关闭面板后在列表的 ⋯ 里点「重新授权」。") : t("检查服务地址与认证信息后重新测试。");
   return t("连接测试失败：{error}。", { error }) + tail;
 }
 
@@ -229,7 +229,7 @@ const FIELD_LABELS: Record<HistoryKind, [string, string][]> = {
     ["name", t("名称")],
     ["description", t("描述")],
     ["type", t("工具类型")],
-    ["builtin", t("内置能力")],
+    ["builtin", t("内置工具")],
     ["url", "URL"],
     ["method", t("请求方法")],
     ["schema", t("参数定义")],
@@ -240,7 +240,7 @@ const FIELD_LABELS: Record<HistoryKind, [string, string][]> = {
   mcp: [
     ["name", t("名称")],
     ["description", t("描述")],
-    ["url", t("服务 URL")],
+    ["url", t("服务地址")],
     ["transport", t("连接方式")],
     ["auth", t("认证方式")],
     ["headers", t("额外请求头")],

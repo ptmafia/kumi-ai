@@ -84,7 +84,7 @@ export function Composer(p: Props) {
   if (p.mode === "archived")
     return (
       <div className="flex items-center gap-2 rounded-xl border border-dashed border-border-strong bg-surface-2 px-4 py-3 text-ui text-ink-3">
-        {t("此会话已归档。")}
+        {t("这个会话已归档。")}
         {p.onUnarchive && (
           <Button variant="link" size="sm" onClick={p.onUnarchive}>
             {t("取消归档后继续")}
@@ -268,12 +268,12 @@ function PrimaryAction(p: Props & { tooLong: boolean }) {
     case "sending":
       return p.sendLabel ? (
         <Button variant="accent" disabled>
-          <Spinner label={t("发送中")} />
+          <Spinner label={t("发送中…")} />
           {p.sendLabel}
         </Button>
       ) : (
-        <Button variant="accent" size="icon" aria-label={t("发送中")} disabled>
-          <Spinner label={t("发送中")} />
+        <Button variant="accent" size="icon" aria-label={t("发送中…")} disabled>
+          <Spinner label={t("发送中…")} />
         </Button>
       );
     case "stop":

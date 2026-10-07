@@ -394,7 +394,7 @@ export function Transcript(p: TranscriptProps) {
       {p.running && p.reconnecting && <ReconnectingLine />}
       {p.running && !p.busy && <Thinking />}
       {!turns.length && !p.running && (
-        <EmptyState compact title={agent ? tr("和{name}开始对话", { name: agent.name }) : tr("开始对话")} description={agent?.data.description || undefined} />
+        <EmptyState compact title={agent ? tr("和{name}开始会话", { name: agent.name }) : tr("开始会话")} description={agent?.data.description || undefined} />
       )}
     </div>
   );

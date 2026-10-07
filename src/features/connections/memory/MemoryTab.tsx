@@ -97,7 +97,7 @@ export function MemoryTab({ data, refresh }: { data: Bootstrap; refresh: () => P
         {add}
       </div>
       {!canEdit && <PermissionNote className="mx-4 md:mx-8 mb-3">{t("你是查看者：可以查看记忆；添加、修改、启停和删除需要所有者或编辑者权限。")}</PermissionNote>}
-      <p className="mx-4 md:mx-8 mt-0 mb-3 text-caption text-ink-3">{t("工作空间记忆可被当前工作空间的 Agent 使用；专属记忆仅对指定 Agent 生效。")}</p>
+      <p className="mx-4 md:mx-8 mt-0 mb-3 text-caption text-ink-3">{t("工作空间共享的记忆，这个工作空间的所有 Agent 都能用；Agent 专属的记忆只对选中的 Agent 生效。")}</p>
       {memories.length > 0 && (
         <div className="mx-4 md:mx-8 mb-3">
           <FilterChips aria-label={t("按适用范围筛选")} value={scope} onChange={setScope} options={options} />
@@ -113,7 +113,7 @@ export function MemoryTab({ data, refresh }: { data: Bootstrap; refresh: () => P
       ) : list.length === 0 ? (
         <EmptyState
           compact
-          title={query.trim() ? t('没有匹配"{query}"的记忆', { query: query.trim() }) : t("这个范围里还没有记忆")}
+          title={query.trim() ? t("没有匹配「{query}」的记忆", { query: query.trim() }) : t("这个范围里还没有记忆")}
           description={query.trim() ? t("换个关键词，或者清空搜索查看全部 {n} 条记忆。", { n: memories.length }) : undefined}
           action={
             query.trim() ? (
@@ -150,8 +150,8 @@ export function MemoryTab({ data, refresh }: { data: Bootstrap; refresh: () => P
       <ConfirmDialog
         open={!!deleting}
         onClose={() => setDeleting(null)}
-        title={t("删除记忆『{name}』？", { name: target?.name ?? "" })}
-        description={t("删除后无法恢复，也不会再注入新的运行。已经存在的历史会话不会被重写。")}
+        title={t("删除记忆「{name}」？", { name: target?.name ?? "" })}
+        description={t("删除后无法恢复，之后的会话不会再用到这条记忆；已有会话不受影响。")}
         errorPrefix={t("删除记忆失败：")}
         successMessage={t("记忆已删除")}
         onConfirm={async () => {

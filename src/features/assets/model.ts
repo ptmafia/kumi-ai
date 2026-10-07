@@ -81,7 +81,7 @@ export const updateBytesWith = (baseBytes: number, description: string) => baseB
 /** 请求体超过服务端上限时，描述不能在这里改：返回可见的原因（裁定 M3-5）；能改时返回 null。 */
 export function updateBlockedReason(bytes: number): string | null {
   if (bytes <= UPDATE_BODY_LIMIT) return null;
-  return t("这份资产约 {kb} KB，超过服务端单次更新的上限（约 146 KB），描述暂时不能在这里修改。", { kb: Math.ceil(bytes / 1024) });
+  return t("这份资产太大，描述暂时不能在这里修改。");
 }
 export const assetUpdateBlocked = (a: Asset, description: string, resources: Resource[]): string | null =>
   updateBlockedReason(updateBytesWith(assetUpdateBaseBytes(a, resources), description));

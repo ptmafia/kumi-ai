@@ -254,7 +254,7 @@ export function ConnectionDrawer({
           </p>
         )}
         <Tabs value={shownTab} onValueChange={(v) => onTab(v as DrawerTab)}>
-          <TabsList aria-label={t("抽屉内容")} className="-mx-5 mb-4 px-3">
+          <TabsList aria-label={t("详情分页")} className="-mx-5 mb-4 px-3">
             <TabsTrigger value="config">{t("配置")}</TabsTrigger>
             {kind === "mcp" && shown && <TabsTrigger value="tools">{t("工具")}</TabsTrigger>}
             {history && <TabsTrigger value="history">{t("历史")}</TabsTrigger>}

@@ -47,8 +47,8 @@ test("connectionState / connectionPill：未取到不显示；需要重新授权
   assert.equal(connectionState({ connected: false, scope: "user", needsReauth: true }), "reauth");
   assert.deepEqual(connectionPill({ connected: true, scope: "workspace" }), { tone: "ok", icon: "check", label: "已连接" });
   assert.deepEqual(connectionPill({ connected: false, scope: "workspace" }), { tone: "neutral", icon: "slash", label: "未连接" });
-  assert.equal(connectionPill({ connected: true, scope: "user" })!.label, "我已连接");
-  assert.equal(connectionPill({ connected: false, scope: "user" })!.label, "我未连接");
+  assert.equal(connectionPill({ connected: true, scope: "user" })!.label, "你已连接");
+  assert.equal(connectionPill({ connected: false, scope: "user" })!.label, "你未连接");
   assert.equal(connectionPill({ connected: false, scope: "user", needsReauth: true })!.label, "需要重新授权");
 });
 
@@ -60,7 +60,7 @@ test("integrationPills：状态（草稿 / 可用）、连接状态（取到时�
   );
   assert.deepEqual(
     integrationPills(integration({ auth: { type: "oauth2" }, credentialScope: "user" }), { connected: false, scope: "user" }).map((p) => p.label),
-    ["草稿", "我未连接", "OAuth 2.0", "0 个动作"],
+    ["草稿", "你未连接", "OAuth 2.0", "0 个动作"],
   );
 });
 
@@ -165,7 +165,7 @@ test("parseTestInput：空 = {}；要是 JSON 对象", () => {
   assert.deepEqual(parseTestInput('{"id":"1"}'), { ok: true, value: { id: "1" } });
   const bad = parseTestInput("{id:1}");
   assert.equal(bad.ok, false);
-  assert.match((bad as any).error, /^参数不是合法的 JSON/);
+  assert.match((bad as any).error, /^参数不是有效的 JSON/);
   assert.deepEqual(parseTestInput("[1]"), { ok: false, error: "参数要是一个 JSON 对象" });
   assert.deepEqual(parseTestInput("3"), { ok: false, error: "参数要是一个 JSON 对象" });
 });
@@ -191,8 +191,8 @@ test("名称 / 说明 / 状态的编辑；权限；「让 AI 接着完善」的�
   assert.deepEqual(b, { name: "Acme CRM", description: "客户与订单", status: "draft" });
   assert.equal(basicsDirty(b, { ...b }), false);
   assert.equal(basicsDirty(b, { ...b, status: "ready" }), true);
-  assert.equal(basicsError({ ...b, name: "  " }), "名称不能为空");
-  assert.equal(basicsError({ ...b, name: "x".repeat(81) }), "名称不能超过 80 个字符");
+  assert.equal(basicsError({ ...b, name: "  " }), "请输入名称");
+  assert.equal(basicsError({ ...b, name: "x".repeat(81) }), "名称最多 80 个字");
   assert.equal(basicsError(b), null);
   assert.deepEqual(integrationAbilities({ permission: "view" }, "editor"), { edit: false, remove: false });
   assert.deepEqual(integrationAbilities({ permission: "edit" }, "viewer"), { edit: true, remove: false });

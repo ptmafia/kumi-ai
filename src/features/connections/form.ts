@@ -113,7 +113,7 @@ export function savedSecretAfterSave(
   if (was === "oauth" && auth !== "oauth")
     return {
       keepsSecret: false,
-      note: auth === "bearer" ? t("从 OAuth 切换过来：原来的授权凭证会在保存时清除，请填写新的 Token。") : t("从 OAuth 切换过来：原来的授权凭证会在保存时清除。"),
+      note: auth === "bearer" ? t("从 OAuth 切换过来：原来的授权凭据会在保存时清除，请填写新的 Token。") : t("从 OAuth 切换过来：原来的授权凭据会在保存时清除。"),
     };
   if (was !== "oauth" && auth === "oauth") return { keepsSecret: false, note: had ? t("切到 OAuth 后，已保存的 Bearer Token 会在保存时清除。") : null };
   return { keepsSecret: had, note: null };

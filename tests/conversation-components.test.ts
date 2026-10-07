@@ -434,3 +434,12 @@ test("Composer：选定的斜杠命令显示成标签（技能 / 模板 + 名字
   assert.match(typing, /role="listbox"/);
   assert.doesNotMatch(typing, /data-slash-chip/);
 });
+
+test("UserMessage：调用技能的消息把技能名显示成标签，气泡里只剩补充要求", () => {
+  const html = renderToStaticMarkup(h(UserMessage, { text: "/app-creator 做个待办", skill: "app-creator", createdAt: 0 }));
+  assert.match(html, /data-skill-chip="app-creator"/);
+  assert.match(html, /做个待办/);
+  assert.doesNotMatch(html, />\/app-creator 做个待办</);
+  const plain = renderToStaticMarkup(h(UserMessage, { text: "/etc/hosts 怎么改", createdAt: 0 }));
+  assert.doesNotMatch(plain, /data-skill-chip/);
+});

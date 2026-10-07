@@ -177,6 +177,7 @@ export function buildTurns(input: BuildInput): Turn[] {
         user: {
           id: m.id,
           text: displayUserText(stripAttachmentsBlock(m.content || textOf(m)).text),
+          ...(SKILL_INVOCATION.exec(m.content || textOf(m)) ? { skill: SKILL_INVOCATION.exec(m.content || textOf(m))![1] } : {}),
           ...(stripAttachmentsBlock(m.content || textOf(m)).files.length ? { files: stripAttachmentsBlock(m.content || textOf(m)).files } : {}),
           createdAt: m.createdAt,
           ...(m.siblings ? { siblings: m.siblings } : {}),

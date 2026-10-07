@@ -103,6 +103,7 @@ export function Transcript(p: TranscriptProps) {
       {t.user && (
         <UserMessage
           text={t.user.text}
+          skill={t.user.skill}
           createdAt={t.user.createdAt}
           siblings={t.user.siblings}
           label={t.user.label}

@@ -67,7 +67,7 @@ docker run -d --name pi-studio -p 3008:3008 -v pi-studio-data:/data \
 |---|---|---|
 | `MAX_CONCURRENT_RUNS` | 12 | 每个实例同时在途的运行数 |
 | `MAX_RUNS_PER_WORKSPACE` | 实例上限的一半 | 每个工作空间在每个实例上同时在途的运行数（一个租户不能占满实例） |
-| `TRUST_PROXY` | 0 | 前面有几层可信代理；按 `X-Forwarded-For` 取真实客户端 IP（登录限流用）。在负载均衡后面必须设，否则所有人共享一个限流额度 |
+| `TRUST_PROXY` | 0 | 前面有几层可信代理；按 `X-Forwarded-For` 取真实客户端 IP（登录限流、公开分享链接限流用）。在负载均衡后面必须设，否则所有人共享一个限流额度 |
 | `DB_POOL_MAX` / `DB_CONNECT_TIMEOUT_MS` / `DB_STATEMENT_TIMEOUT_MS` | 10 / 10000 / 60000 | 连接池与超时（pg 另有 2 分钟的事务空闲超时） |
 | `RETENTION_DAYS` | 90 | 结束了的运行，其事件 / 追踪 / 命令明细保留多久（运行记录本身与审计日志不删） |
 | `MIGRATE_ON_START` | true | 多实例设 `false`，迁移由发布流程单独执行（见第 5 节） |
@@ -138,6 +138,7 @@ Kubernetes 示例见 [`deploy/k8s/studio.yaml`](../deploy/k8s/studio.yaml)（Sta
 - 页面带 `frame-ancestors 'self'` 与 `X-Frame-Options`（防点击劫持）、HSTS；资产预览在 AssetFrame 的沙箱与内层 CSP 里运行。
 - 成员只能用一次性邀请链接加入（7 天有效）；首次初始化需要 `SETUP_TOKEN`。
 - 登录按真实客户端 IP 与邮箱双重限流（需要正确设置 `TRUST_PROXY`）。
+- 公开分享链接默认关闭，由工作空间所有者在「设置 · 分享」开启；访问按真实客户端 IP 限流（同样依赖 `TRUST_PROXY`），文件一律以附件下载。分享链接与邀请的令牌在访问日志里打码。
 - API Key：限定了 Agent 的 Key 只能访问这些 Agent；不限定的编辑者 Key 等同编辑者——可以审批工具调用、改自动批准（这是 [API.md](API.md) 承诺给外部系统的集成能力），请按最小权限发放、只给需要的 Agent。
 - 应用发布目前是路径模式（所有应用在同一个域名下），应用之间不是隔离的源；对外开放应用商店前建议改为子域名模式（`CF_PUBLISH_URL_TEMPLATE` 用 `https://{name}.apps.example.com/`，域名与 Studio 不同站）。
 

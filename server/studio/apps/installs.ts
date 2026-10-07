@@ -131,7 +131,7 @@ function fromAsset(ctx: Context, asset: Resource<AppAssetData>, visible: boolean
     ...(unavailableReason ? { unavailableReason } : {}),
     permission: asset.permission,
     hasSource: !!d.sourceSha,
-    versions: d.history?.length || d.version,
+    versions: d.version,
     ...(d.sessionId ? { sessionId: d.sessionId } : {}),
   };
 }
@@ -342,15 +342,15 @@ async function installCounts(ctx: Context, refs: { workspace: string[]; store: s
   return counts;
 }
 
-/** 这些资产里当前用户看得到的（没删的、权限至少查看） */
-async function visibleIds(ctx: Context, ids: string[]): Promise<Set<string>> {
+/** 这些资产里当前用户权限至少为 need 的（没删的） */
+async function visibleIds(ctx: Context, ids: string[], need: "view" | "edit" = "view"): Promise<Set<string>> {
   const rows = await repo(Assets).find({
     where: { id: In(ids), workspaceId: ctx.workspaceId },
     select: { id: true, kind: true, parentId: true, ownerId: true, visibility: true, summary: true, deletedAt: true },
   });
   const live = rows.filter((r) => !r.deletedAt);
   const perms = await permissionsOf(ctx, live);
-  return new Set(live.filter((r) => atLeast(perms.get(r.id) ?? "none", "view")).map((r) => r.id));
+  return new Set(live.filter((r) => atLeast(perms.get(r.id) ?? "none", need)).map((r) => r.id));
 }
 
 /** 把加载好的应用拼成目录条目（目录、详情、菜单共用） */
@@ -367,9 +367,9 @@ async function summarize(ctx: Context, loaded: LoadedApp[], mineRows: AppInstall
   const listedIds = new Set(
     assetIds.length ? (await repo(StoreListings).find({ where: { sourceAppId: In(assetIds), status: "listed" }, select: { id: true, sourceAppId: true } })).map((l) => l.sourceAppId) : [],
   );
-  // 最近一次发布的会话：只给自己看得到的（会话默认私有）
+  // 最近一次发布的会话：只给自己能在里面接着改的（能编辑；会话默认私有）——与「回到原会话接着迭代」的条件一致
   const sessionIds = [...new Set(loaded.map((a) => a.sessionId).filter((s): s is string => !!s))];
-  const visibleSessions = sessionIds.length ? await visibleIds(ctx, sessionIds) : new Set<string>();
+  const visibleSessions = sessionIds.length ? await visibleIds(ctx, sessionIds, "edit") : new Set<string>();
   return loaded.map((app) => {
     const row = byRef.get(app.ref);
     return {

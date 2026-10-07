@@ -1062,7 +1062,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const runId = await dispatchRun(ctx, s.agentId, s.id, request);
         // 在会话里显式调用 app-creator：登记「制作中」（docs/superpowers/specs/2026-10-07-app-creation-design.md §4）；登记失败不影响运行
         if (b.skill === "app-creator")
-          await registerBuild(ctx, { sessionId: s.id, title: NEW_SESSION_NAMES.includes(s.name) ? Array.from(b.input ?? "").slice(0, 40).join("") || s.name : s.name, mode: "describe" }).catch((e) =>
+          await registerBuild(ctx, { sessionId: s.id, title: NEW_SESSION_NAMES.includes(s.name) ? Array.from(b.input ?? "").slice(0, 40).join("") || s.name : s.name, mode: "describe", reopen: true }).catch((e) =>
             console.warn("[apps] 登记制作中失败：" + (e instanceof Error ? e.message : String(e))),
           );
         // 临时标题在运行**成功发起后**再写：预检 404/400 时不能把"新会话"改成 "/不存在的模板"（评审 M2）

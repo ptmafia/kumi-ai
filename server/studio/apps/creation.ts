@@ -4,7 +4,7 @@ import { repo } from "../../db/data-source.ts";
 import { In } from "typeorm";
 import { Users, Workspaces } from "../../db/entities.ts";
 import { addResource, agentSchema, fail, ownSession, parse, requireEdit, resource, resources, toResource, transaction, updateResource, type Context } from "../../store";
-import { createAsset } from "../../assets/repo";
+import { createAsset, purgeAsset } from "../../assets/repo";
 import type { Resource } from "../../../shared/types.ts";
 import { lockTree } from "../../assets/paths";
 import { msg, translate, type Locale } from "../../../shared/i18n/index.ts";
@@ -134,12 +134,12 @@ export async function startAppBuild(
   locale: Locale,
 ): Promise<{ sessionId: string; runId: string; agentId: string; continued: boolean }> {
   const ready = await createReadiness(ctx);
-  if (ready.missing.length) fail(400, READINESS_MESSAGE[ready.missing[0]]);
-  let agentId = b.agentId;
-  if (agentId) {
-    const a = await resource(ctx, agentId, "agent");
+  if (ready.missing.length) fail(ready.missing[0] === "viewer" ? 403 : 400, READINESS_MESSAGE[ready.missing[0]]);
+  // 选了 Agent 先校验；没选时等确定要开新会话再建 / 取构建助手（回到原会话接着改用的是原会话的 Agent）
+  if (b.agentId) {
+    const a = await resource(ctx, b.agentId, "agent");
     if ((a.data as AgentConfig).sandboxTools !== true) fail(400, "这个 Agent 没有开启沙箱工具，不能做应用；换一个 Agent，或使用应用构建助手");
-  } else agentId = await ensureBuilderAgent(ctx, locale);
+  }
   const description = b.description.trim();
   let title: string;
   let input: string;
@@ -192,10 +192,18 @@ export async function startAppBuild(
     title = Array.from(description.split("\n")[0].trim()).slice(0, 40).join("");
     input = description;
   }
-  const s = await createSession(ctx, agentId!, title);
-  const { runId } = await runWithHarness(ctx, agentId!, s.id, { kind: "skill", name: "app-creator", additionalInstructions: input });
+  const agentId = b.agentId ?? (await ensureBuilderAgent(ctx, locale));
+  const s = await createSession(ctx, agentId, title);
+  let runId: string;
+  try {
+    ({ runId } = await runWithHarness(ctx, agentId, s.id, { kind: "skill", name: "app-creator", additionalInstructions: input }));
+  } catch (e) {
+    // 发起失败（并发上限、API Key 的 Agent 范围、技能不可用……）：不留一个空会话
+    await purgeAsset({ ...ctx, system: true }, s.id).catch(() => undefined);
+    throw e;
+  }
   await registerBuild(ctx, { sessionId: s.id, title, mode: b.mode, appId });
-  return { sessionId: s.id, runId, agentId: agentId!, continued: false };
+  return { sessionId: s.id, runId, agentId, continued: false };
 }
 
 /**

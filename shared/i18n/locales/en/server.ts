@@ -367,5 +367,6 @@ const dict: Record<string, string> = {
   "应用已下线，不能回滚": "The app is offline and can’t be rolled back",
   "找不到版本 v{version}（只保留最近 {max} 个版本）": "Version v{version} not found (only the latest {max} versions are kept)",
   "已经是这个版本": "It’s already on this version",
+  "应用已被作者下线，只有作者能重新发布": "The author has unpublished this app — only the author can publish it again",
 };
 export default dict;

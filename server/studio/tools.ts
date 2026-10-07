@@ -1859,7 +1859,10 @@ export async function compileTools(
         const ref = refOf(app.id);
         const bindings = Object.fromEntries(Object.keys(app.data.manifest.agents).map((slot) => [slot, params.agents?.[slot] ?? toolContext.agentId]));
         await autoInstallForCreator(toolContext.ctx, ref, bindings);
-        await markBuildPublished(toolContext.ctx, toolContext.sessionId, app.id);
+        // 应用已经上线、版本已写库：登记失败只记日志，不能把这次发布报成失败（否则 Agent 会重发一版，终审 I5）
+        await markBuildPublished(toolContext.ctx, toolContext.sessionId, app.id).catch((e) =>
+          console.warn("[apps] 登记发布失败：" + (e instanceof Error ? e.message : String(e))),
+        );
         emit(toolContext.ctx, toolContext.runId, "artifact_created", { id: app.id, name: app.name });
         return textResult({
           published: true,

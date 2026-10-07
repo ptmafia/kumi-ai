@@ -322,7 +322,7 @@ test("创建入口：描述起步 → 自动建应用构建助手（只建一个
   assert.deepEqual(builds.body.map((x: any) => x.sessionId), [b.body.sessionId]);
   assert.equal((await call(EDITOR, `/apps/builds/${b.body.sessionId}`, "DELETE")).status, 200);
   assert.equal((await call(EDITOR, "/apps/builds")).body.length, 0);
-  assert.equal((await call(VIEWER, "/apps/create", "POST", { mode: "describe", description: "x" })).status, 400);
+  assert.equal((await call(VIEWER, "/apps/create", "POST", { mode: "describe", description: "x" })).status, 403);
   assert.equal((await call(EDITOR, "/apps/create", "POST", { mode: "describe", description: "  " })).status, 400);
 });
 
@@ -440,4 +440,91 @@ test("上下文延续：迭代默认回到最近一次发布所在的会话（�
 
   const versions = (await call(OTHER, `/apps/res:${out.id}/versions`)).body;
   assert.equal(versions[0].changes, "首个版本");
+});
+
+// ---- 终审回归 ----
+test("终审 I6：应用令牌调不了创建、制作中、版本、回滚、存模板接口", async () => {
+  const { issueAppToken } = await import("../server/studio/apps/tokens");
+  const token = await issueAppToken(owner, `res:${appId}`, ["data.user"], 60_000);
+  const hit = (path: string, method = "GET", body?: unknown) =>
+    fetch(base + "/api" + path, { method, headers: { "content-type": "application/json", authorization: `Bearer ${token}`, "x-workspace-id": ws }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) }).then((r) => r.status);
+  for (const [path, method, body] of [
+    ["/apps/create/readiness", "GET"],
+    ["/apps/create", "POST", { mode: "describe", description: "x" }],
+    ["/apps/builds", "GET"],
+    [`/apps/res:${appId}/versions`, "GET"],
+    [`/apps/res:${appId}/rollback`, "POST", { version: 1 }],
+    [`/apps/res:${appId}/template`, "POST", {}],
+  ] as [string, string, unknown?][])
+    assert.ok([401, 403].includes(await hit(path, method, body)), `${method} ${path} 应拒绝应用令牌`);
+});
+
+test("终审 I1：同一个应用按名字（作者）与按 appId（编辑者）同时发布，排队执行，版本号各不相同、历史不丢", async () => {
+  const base1 = await publishFilesAsApp(owner, cfg, "race-app", { "/index.html": Buffer.from("<p>0</p>") }, {});
+  const { shareAsset } = await import("../server/assets/repo");
+  await shareAsset(owner, base1.id, { grants: [{ userId: editor.userId, permission: "edit" }] });
+  const results = await Promise.all([
+    publishFilesAsApp(owner, cfg, "race-app", { "/index.html": Buffer.from("<p>by name</p>") }, {}),
+    publishFilesAsApp(editor, cfg, "", { "/index.html": Buffer.from("<p>by id</p>") }, { appId: base1.id }),
+    publishFilesAsApp(owner, cfg, "", { "/index.html": Buffer.from("<p>owner by id</p>") }, { appId: base1.id }),
+  ]);
+  assert.deepEqual(results.map((r) => r.data.version).sort(), [2, 3, 4]);
+  const final = await resource(owner, base1.id, "artifact");
+  assert.deepEqual(final.data.history.map((h: any) => h.version), [1, 2, 3, 4]);
+});
+
+test("终审 I2：作者下线后，编辑者不能按 appId 把它发回线上；作者可以", async () => {
+  const { unpublishApp } = await import("../server/studio/cloudflare-publish");
+  const a = await publishFilesAsApp(owner, cfg, "offline-app", { "/index.html": Buffer.from("x") }, {});
+  const { shareAsset } = await import("../server/assets/repo");
+  await shareAsset(owner, a.id, { grants: [{ userId: editor.userId, permission: "edit" }] });
+  await unpublishApp(owner, a.id);
+  await assert.rejects(publishFilesAsApp(editor, cfg, "", { "/index.html": Buffer.from("y") }, { appId: a.id }), /只有作者能重新发布/);
+  const back = await publishFilesAsApp(owner, cfg, "", { "/index.html": Buffer.from("z") }, { appId: a.id });
+  assert.equal(back.data.unpublishedAt, undefined);
+});
+
+test("终审 I3：源码快照不带 .env、.npmrc、私钥等；常见配置点文件保留；放所有项目的目录不当项目根", async () => {
+  const s = await session(owner);
+  const dir = "/home/user/projects/secret-app";
+  await writeProject(s.env, dir, "s1");
+  for (const [f, c] of [[".env", "TOKEN=abc"], [".env.local", "X=1"], [".npmrc", "//registry/:_authToken=t"], ["deploy.pem", "-----BEGIN"], [".gitignore", "node_modules"]])
+    await s.env.writeFile(`${dir}/${f}`, c, cc);
+  const out = await s.call("publish_app", { path: `${dir}/dist`, name: "secret-app" });
+  const names = await zipNames(owner, (await resource(owner, out.id, "artifact")).data.sourceSha);
+  assert.ok(names.includes(".gitignore"));
+  for (const bad of [".env", ".env.local", ".npmrc", "deploy.pem"]) assert.ok(!names.includes(bad), bad);
+  await s.env.writeFile("/home/user/projects/dist/index.html", "<p>x</p>", cc);
+  const broad = await s.call("publish_app", { path: "/home/user/projects/dist", name: "broad-app" });
+  assert.equal(broad.sourceSaved, false);
+});
+
+test("终审 I4：manifest 没变的版本不重复存；回滚到哪一版用那一版生效的 manifest；迭代不清空简介", async () => {
+  const m1 = { ...manifest, name: "m-app", permissions: ["data.user"] };
+  const m2 = { ...manifest, name: "m-app", permissions: ["data.user", "data.shared"] };
+  const a = await publishFilesAsApp(owner, cfg, "m-app", { "/index.html": Buffer.from("1") }, { manifest: m1 as any, description: "简介" });
+  await publishFilesAsApp(owner, cfg, "m-app", { "/index.html": Buffer.from("2") }, { manifest: m1 as any });
+  await publishFilesAsApp(owner, cfg, "m-app", { "/index.html": Buffer.from("3") }, { manifest: m2 as any });
+  const h = (await resource(owner, a.id, "artifact")).data.history;
+  assert.ok(h[0].manifest && !h[1].manifest && h[2].manifest, "第 2 版与第 1 版相同，不再存");
+  const back = await rollbackApp(owner, a.id, 2);
+  assert.deepEqual(back.data.manifest.permissions, ["data.user"], "v2 生效的是 v1 的 manifest");
+  assert.equal(back.data.description, "简介");
+  const { appendHistory } = await import("../server/studio/cloudflare-publish");
+  let hist: any[] = [];
+  for (let v = 1; v <= HISTORY_MAX + 5; v++) hist = appendHistory(hist, { version: v, bundleSha: "x", manifest: m1 as any, publishedAt: v, publishedBy: "u", sessionId: "" });
+  assert.equal(hist.length, HISTORY_MAX);
+  assert.ok(hist[0].manifest, "截断后留下的第一条补上生效的 manifest");
+  assert.equal(hist.filter((e) => e.manifest).length, 1);
+});
+
+test("终审：查看者调创建接口是 403；发起失败不留空会话", async () => {
+  assert.equal((await call(VIEWER, "/apps/create", "POST", { mode: "describe", description: "x" })).status, 403);
+  const before = await countRows("sessions");
+  const { _setRunQuotaForTests } = (await import("../server/studio/wiring")) as any;
+  void _setRunQuotaForTests;
+  // API Key 限定了别的 Agent：建会话前就会被拒（runWithHarness 的 Agent 范围检查）
+  const { startAppBuild } = await import("../server/studio/apps/creation");
+  await assert.rejects(startAppBuild({ ...editor, agentScope: ["agent_other"] }, { mode: "describe", description: "做个表单", agentId: agent.id }, "zh"));
+  assert.equal(await countRows("sessions"), before, "失败后会话被清掉");
 });

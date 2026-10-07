@@ -10,10 +10,12 @@ export function prefillComposer(text: string): void {
   window.dispatchEvent(new CustomEvent<string>(EVENT, { detail: text }));
 }
 
-export function useComposerPrefill(setDraft: (text: string) => void): void {
+export function useComposerPrefill(setDraft: (update: (draft: string) => string) => void): void {
   useEffect(() => {
     const on = (e: Event) => {
-      setDraft((e as CustomEvent<string>).detail);
+      const text = (e as CustomEvent<string>).detail;
+      // 已经写了一半的内容不覆盖：接在后面另起一行
+      setDraft((draft) => (draft.trim() ? `${draft.replace(/\s+$/, "")}\n${text}` : text));
       requestAnimationFrame(() => {
         const el = document.querySelector<HTMLTextAreaElement>("textarea[data-composer]");
         if (!el) return;

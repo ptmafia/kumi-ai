@@ -28,10 +28,31 @@ export function projectRootOf(publishDir: string, manifestDir?: string): string 
   return BUILD_DIRS.has(posix.basename(p)) ? posix.dirname(p) : p;
 }
 
-/** 根目录范围太大（根、home、沙箱工作目录或它们的上级）时不存源码：会把无关文件都打进去 */
+/** 根目录范围太大（根、home、放所有项目的目录、沙箱工作目录或它们的上级）时不存源码：会把无关文件、别的项目都打进去 */
 function tooBroad(root: string, cwd: string): boolean {
   const c = cwd.replace(/\/+$/, "") || "/";
-  return root === "/" || root === "/home" || root === "/home/user" || root === c || c.startsWith(`${root}/`);
+  return root === "/" || root === "/home" || root === "/home/user" || root === PROJECTS_ROOT || root === c || c.startsWith(`${root}/`);
+}
+
+/** 源码快照里可以保留的点文件（配置，不含凭据）；其余点文件（.env、.npmrc……）与密钥、证书文件一律不存 */
+const SAFE_DOTFILES = new Set([".gitignore", ".gitattributes", ".editorconfig", ".prettierrc", ".prettierignore", ".nvmrc", ".node-version", ".browserslistrc", ".eslintrc", ".eslintrc.json", ".eslintrc.cjs", ".eslintignore"]);
+const SECRET_FILE = /\.(pem|key|p12|pfx|crt|cer|jks|keystore)$/i;
+
+/**
+ * 去掉可能含凭据的文件（终审 I3）：源码快照能被看得到应用的人恢复、能存成全员可见的团队模板，不能带上 .env、令牌、私钥。
+ * 键是以 "/" 开头的相对路径。
+ */
+export function withoutSecrets(files: Record<string, Uint8Array>): Record<string, Uint8Array> {
+  const out: Record<string, Uint8Array> = {};
+  for (const [p, b] of Object.entries(files)) {
+    const segs = p.split("/").filter(Boolean);
+    const name = segs[segs.length - 1] ?? "";
+    if (segs.slice(0, -1).some((s) => s.startsWith("."))) continue;
+    if (name.startsWith(".") && !SAFE_DOTFILES.has(name)) continue;
+    if (SECRET_FILE.test(name)) continue;
+    out[p] = b;
+  }
+  return out;
 }
 
 export type SourceCapture = { files?: Record<string, Uint8Array>; root: string; note?: string };
@@ -50,9 +71,9 @@ export async function captureSource(
   const root = projectRootOf(publishDir, manifestDir);
   const dir = publishDir.replace(/\/+$/, "") || "/";
   if (tooBroad(root, env.cwd)) return { root, note: `项目根目录 ${root} 范围太大，源码没有保存：把项目放在 ${PROJECTS_ROOT}/<应用名>/ 下` };
-  if (root === dir) return { root, files: { ...published } };
+  if (root === dir) return { root, files: withoutSecrets(published) };
   try {
-    return { root, files: await readSandboxDirFiles(env, root, context, { skip: [dir] }) };
+    return { root, files: withoutSecrets(await readSandboxDirFiles(env, root, context, { skip: [dir] })) };
   } catch (e) {
     return { root, note: `源码没有保存：${e instanceof Error ? e.message : String(e)}` };
   }

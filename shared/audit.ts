@@ -37,6 +37,7 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "app.uninstall": msg("卸载应用"),
   "app.build.start": msg("开始做应用"),
   "app.rollback": msg("回滚应用版本"),
+  "app.publish": msg("发布别人应用的新版本"),
   "app.template.create": msg("存为团队模板"),
   "app.invoke": msg("调用应用能力"),
   "store.list": msg("上架到应用商店"),

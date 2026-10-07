@@ -67,7 +67,8 @@ export function AppVersionsDialog({ detail, onClose, onRolledBack }: { detail: A
                       {t("当前版本")}
                     </Badge>
                   ) : (
-                    detail.canEdit && (
+                    detail.canEdit &&
+                    detail.available && (
                       <Button size="sm" variant="secondary" className="shrink-0" onClick={() => setTarget(v)}>
                         {t("回滚到这一版")}
                       </Button>

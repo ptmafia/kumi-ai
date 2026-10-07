@@ -1,6 +1,6 @@
 // 应用「制作中」记录（docs/superpowers/specs/2026-10-07-app-creation-design.md §4）：从创建入口发起、或在会话里显式调用 app-creator 时登记，
 // publish_app 发布后写上应用 id 与发布时间。只依赖数据库，tools.ts / api.ts 都能直接引用。
-import { In } from "typeorm";
+import { In, IsNull } from "typeorm";
 import { repo } from "../../db/data-source.ts";
 import { AppBuilds, Assets, Sessions } from "../../db/entities.ts";
 import { now, type Context } from "../../store";
@@ -34,8 +34,7 @@ export async function markBuildPublished(ctx: Context, sessionId: string | undef
 
 /** 我的制作中：还没发布、会话还在（没删、没归档）的，新的在前 */
 export async function listBuilds(ctx: Context): Promise<AppBuild[]> {
-  const rows = await repo(AppBuilds).find({ where: { workspaceId: ctx.workspaceId, userId: ctx.userId }, order: { updatedAt: "DESC" }, take: 100 });
-  const pending = rows.filter((r) => !r.publishedAt);
+  const pending = await repo(AppBuilds).find({ where: { workspaceId: ctx.workspaceId, userId: ctx.userId, publishedAt: IsNull() }, order: { updatedAt: "DESC" }, take: 100 });
   if (!pending.length) return [];
   const ids = pending.map((r) => r.sessionId);
   const sessions = new Map((await repo(Sessions).find({ where: { id: In(ids), workspaceId: ctx.workspaceId }, select: { id: true, archived: true, activeRun: true } })).map((s) => [s.id, s]));

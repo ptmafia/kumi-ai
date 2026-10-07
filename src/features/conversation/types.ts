@@ -54,7 +54,8 @@ export type QueuedItem = { entryId: string; kind: QueuedKind; text: string };
 
 export type TurnItem =
   | { type: "steps"; id: string; steps: Step[] }
-  | { type: "text"; id: string; markdown: string; streaming: boolean; tokens?: number; createdAt: number }
+  /** runId：这段回复属于哪次运行（评估这次回答、加入评估集用） */
+  | { type: "text"; id: string; markdown: string; streaming: boolean; tokens?: number; createdAt: number; runId?: string }
   | { type: "approvals"; id: string; approvals: PendingApproval[] }
   | { type: "notice"; id: string; tone: "info" | "warn"; text: string }
   /** kind：send 发送失败 · run 运行失败（可用同一段输入重试）· stream 事件连接中断（应"重新连接"，不能重发输入） */

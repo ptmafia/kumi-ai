@@ -1,0 +1,421 @@
+import { useCallback, useEffect, useState } from "react";
+import { ArrowLeft, Gauge, ListChecks, Plus } from "lucide-react";
+import { toast } from "sonner";
+import { api, post, put } from "@/api";
+import { go } from "@/app/useRoute";
+import type { EvalTab } from "@/app/routes";
+import { canEdit } from "@/app/permissions";
+import { EmptyState } from "@/components/EmptyState";
+import { FilterChips } from "@/components/FilterChips";
+import { PageHeader } from "@/components/PageHeader";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { formatFullTime, formatListTime } from "@/lib/format";
+import type { Bootstrap } from "../../../shared/types";
+import { metricLabel, pct, score2 } from "./model";
+import { AddToSetDialog, EvalUnavailable, PassRate, ScoreChip, StartEvalDialog } from "./parts";
+import type { AgentQuality, EvalRun, EvalStatus } from "./types";
+import { t } from "@/lib/i18n";
+
+const TAB_LABEL: Record<EvalTab, string> = { overview: t("质量概览"), runs: t("评估任务"), sets: t("评估集") };
+export const KIND_LABEL: Record<EvalRun["kind"], string> = { records: t("运行记录"), dataset: t("评估集"), auto: t("自动评估") };
+export const STATUS_LABEL: Record<EvalRun["status"], string> = { running: t("进行中"), completed: t("已完成"), cancelled: t("已取消"), failed: t("失败") };
+
+type SetItem = { id: string; name: string; summary: { cases?: number }; ownerName: string; updatedAt: number; permission: string };
+
+/**
+ * 评估 #/evals（docs/superpowers/specs/2026-10-07-agent-eval-design.md §6）：质量概览（每个 Agent 的通过率与趋势）、
+ * 评估任务、评估集。评判模型不可用时说明原因并引导去添加模型。
+ */
+export function EvalsPage({ tab, agentId, data }: { tab: EvalTab; agentId?: string; data: Bootstrap }) {
+  const [status, setStatus] = useState<EvalStatus | null>(null);
+  const [starting, setStarting] = useState<{ kind: "records" | "dataset"; agentId?: string; setId?: string } | null>(null);
+  const [sets, setSets] = useState<SetItem[] | null>(null);
+  const editable = canEdit(data.workspace.role);
+  const agents = data.resources.filter((r) => r.kind === "agent").map((a) => ({ id: a.id, name: a.name }));
+  const loadSets = useCallback(() => {
+    api<{ items: SetItem[] }>("/assets?kind=evalset&flat=1&limit=200")
+      .then((p) => setSets(p.items))
+      .catch(() => setSets([]));
+  }, []);
+  useEffect(() => {
+    api<EvalStatus>("/evals/status")
+      .then(setStatus)
+      .catch((e) => toast.error((e as Error).message));
+    loadSets();
+  }, [loadSets]);
+  const canRun = editable && !!status?.available;
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <PageHeader
+        title={t("评估")}
+        description={t("用 deepeval 给 Agent 的真实运行记录打分，看质量趋势；把低分的记录加入评估集，改完 Agent 后重跑，确认变好且没有退化。")}
+        actions={
+          canRun ? (
+            <Button onClick={() => setStarting({ kind: "records" })}>
+              <Plus />
+              {t("发起评估")}
+            </Button>
+          ) : undefined
+        }
+      >
+        <FilterChips aria-label={t("评估分类")} value={tab} onChange={(k) => go({ name: "evals", tab: k })} options={(Object.keys(TAB_LABEL) as EvalTab[]).map((k) => ({ value: k, label: TAB_LABEL[k] }))} />
+      </PageHeader>
+      <div className="mx-4 mb-8 flex flex-col gap-4 md:mx-8">
+        {status && !status.available && <EvalUnavailable status={status} />}
+        {status?.available && <JudgeLine status={status} onSaved={setStatus} />}
+        {tab === "overview" && (agentId ? <AgentQualityView agentId={agentId} canRun={canRun} onEvaluate={(id) => setStarting({ kind: "records", agentId: id })} /> : <Overview />)}
+        {tab === "runs" && <RunsList />}
+        {tab === "sets" && <SetsList sets={sets} editable={editable} onCreated={loadSets} />}
+      </div>
+      {starting && (
+        <StartEvalDialog
+          agents={agents}
+          sets={(sets ?? []).map((s) => ({ id: s.id, name: s.name, cases: s.summary?.cases ?? 0 }))}
+          initial={starting}
+          onClose={() => setStarting(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+/** 当前评判模型；所有者可以换 */
+function JudgeLine({ status, onSaved }: { status: EvalStatus; onSaved: (s: EvalStatus) => void }) {
+  const [open, setOpen] = useState(false);
+  const [providerId, setProviderId] = useState(status.judge?.providerId ?? "");
+  const [model, setModel] = useState(status.judge?.model ?? "");
+  const save = async () => {
+    try {
+      onSaved(await put<EvalStatus>("/evals/settings", { providerId, model }));
+      toast.success(t("评判模型已保存"));
+      setOpen(false);
+    } catch (e) {
+      toast.error(t("保存失败：{error}", { error: (e as Error).message }));
+    }
+  };
+  return (
+    <p className="m-0 flex flex-wrap items-center gap-x-2 text-caption text-ink-3">
+      {t("评判模型：{name}（{model}）", { name: status.judge!.name, model: status.judge!.model || "—" })}
+      {status.isOwner && (
+        <Button variant="link" size="sm" className="h-auto p-0" onClick={() => setOpen(true)}>
+          {t("更换")}
+        </Button>
+      )}
+      {open && (
+        <Dialog open onOpenChange={(o) => !o && setOpen(false)}>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle>{t("评判模型")}</DialogTitle>
+              <DialogDescription>{t("评估时由这个模型阅读对话并打分。建议用比被评估的 Agent 更强、更稳定的模型。")}</DialogDescription>
+            </DialogHeader>
+            <div className="flex flex-col gap-3">
+              <Select value={providerId} onValueChange={(v) => {
+                setProviderId(v);
+                setModel(status.providers.find((p) => p.id === v)?.model ?? "");
+              }}>
+                <SelectTrigger aria-label={t("模型连接")}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {status.providers.map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {p.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <label className="flex flex-col gap-1.5">
+                <span className="text-caption font-medium text-ink-2">{t("模型名称（留空用连接的默认模型）")}</span>
+                <Input value={model} maxLength={200} onChange={(e) => setModel(e.target.value)} />
+              </label>
+            </div>
+            <DialogFooter>
+              <Button variant="secondary" onClick={() => setOpen(false)}>
+                {t("取消")}
+              </Button>
+              <Button disabled={!providerId} onClick={() => void save()}>
+                {t("保存")}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
+    </p>
+  );
+}
+
+function Overview() {
+  const [list, setList] = useState<AgentQuality[] | null>(null);
+  useEffect(() => {
+    api<{ agents: AgentQuality[] }>("/evals/overview?days=7")
+      .then((r) => setList(r.agents))
+      .catch((e) => {
+        toast.error((e as Error).message);
+        setList([]);
+      });
+  }, []);
+  if (!list) return <Skeleton className="h-40" />;
+  if (!list.length) return <EmptyState className="flex-none" icon={Gauge} title={t("还没有 Agent")} description={t("创建 Agent 并使用一段时间后，可以在这里看它的回答质量。")} />;
+  return (
+    <section aria-label={t("各 Agent 最近 7 天的质量")} className="overflow-hidden rounded-lg border border-border-soft bg-surface">
+      <div className="grid grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))] gap-3 border-b border-divider px-4 py-2 text-caption text-ink-3 max-md:hidden">
+        <span>Agent</span>
+        <span>{t("最近 7 天评估")}</span>
+        <span>{t("通过率")}</span>
+        <span>{t("自动评估")}</span>
+      </div>
+      <ul className="m-0 list-none p-0">
+        {list.map((a) => (
+          <li key={a.agentId} className="border-b border-divider last:border-b-0">
+            <button
+              type="button"
+              onClick={() => go({ name: "evals", tab: "overview", agentId: a.agentId })}
+              className="grid w-full grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))] items-center gap-3 px-4 py-3 text-left outline-none hover:bg-hover focus-visible:shadow-focus max-md:grid-cols-2"
+            >
+              <span className="min-w-0">
+                <span className="block truncate text-ui font-medium text-ink">{a.agentName}</span>
+                <span className="block truncate text-caption text-ink-3">
+                  {Object.keys(a.metrics).length ? Object.values(a.metrics).map((m) => `${labelOfMetricName(m.name)} ${score2(m.avg)}`).join(" · ") : t("还没有评估")}
+                </span>
+              </span>
+              <span className="text-ui tabular-nums text-ink-2">{t("{n} 条", { n: a.evaluated })}</span>
+              <span className="text-ui font-semibold tabular-nums text-ink">{pct(a.passRate)}</span>
+              <span>{a.policy.enabled ? <Badge variant="ok">{t("开 · 抽样 {n}%", { n: a.policy.samplePercent })}</Badge> : <Badge>{t("关")}</Badge>}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** 汇总里的指标名是 key（内置）或自定义名称 */
+const labelOfMetricName = (name: string) => metricLabel({ key: name, name });
+
+/** 一个 Agent 的质量：通过率、各指标平均、每天的通过率、最近的低分记录（可加入评估集、打开会话） */
+export function AgentQualityView({ agentId, canRun, onEvaluate, compact = false }: { agentId: string; canRun: boolean; onEvaluate?: (agentId: string) => void; compact?: boolean }) {
+  const [q, setQ] = useState<AgentQuality | null>(null);
+  const [error, setError] = useState("");
+  const [adding, setAdding] = useState<{ resultId: string; expected: string } | null>(null);
+  useEffect(() => {
+    api<AgentQuality>(`/evals/agents/${encodeURIComponent(agentId)}/quality?days=30`)
+      .then(setQ)
+      .catch((e) => setError((e as Error).message));
+  }, [agentId]);
+  if (error) return <p role="alert" className="m-0 text-ui text-err-fg">{t("加载失败：{error}", { error })}</p>;
+  if (!q) return <Skeleton className="h-40" />;
+  const days = q.daily ?? [];
+  return (
+    <div className="flex flex-col gap-4">
+      {!compact && (
+        <div className="flex items-center gap-2">
+          <Button variant="ghost" size="icon-sm" aria-label={t("返回质量概览")} onClick={() => go({ name: "evals", tab: "overview" })}>
+            <ArrowLeft />
+          </Button>
+          <h2 className="m-0 min-w-0 flex-1 truncate font-serif text-title-sm font-semibold text-ink">{q.agentName}</h2>
+          <Button variant="secondary" size="sm" onClick={() => go({ name: "agent", agentId })}>
+            {t("自动评估设置")}
+          </Button>
+          {canRun && onEvaluate && (
+            <Button size="sm" onClick={() => onEvaluate(agentId)}>
+              {t("评估最近的记录")}
+            </Button>
+          )}
+        </div>
+      )}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <Stat label={t("最近 30 天通过率")} value={<PassRate value={q.passRate} />} hint={t("共评估 {n} 条", { n: q.evaluated })} />
+        <Stat
+          label={t("各指标平均分")}
+          value={
+            Object.keys(q.metrics).length ? (
+              <span className="flex flex-col gap-0.5 text-ui">
+                {Object.values(q.metrics).map((m) => (
+                  <span key={m.name} className="flex justify-between gap-2 tabular-nums">
+                    <span className="truncate text-ink-2">{labelOfMetricName(m.name)}</span>
+                    <span className="font-medium text-ink">{score2(m.avg)}</span>
+                  </span>
+                ))}
+              </span>
+            ) : (
+              <span className="text-ui text-ink-3">—</span>
+            )
+          }
+        />
+        <Stat label={t("自动评估")} value={<span className="text-ui text-ink">{q.policy.enabled ? t("开启 · 抽样 {n}%", { n: q.policy.samplePercent }) : t("未开启")}</span>} />
+      </div>
+      {days.length > 0 && (
+        <section aria-label={t("每天的通过率")} className="rounded-lg border border-border-soft bg-surface p-4">
+          <h3 className="m-0 mb-3 text-caption font-semibold text-ink-2">{t("每天的通过率")}</h3>
+          <div className="flex h-28 items-end gap-1.5" role="list">
+            {days.map((d) => (
+              <div key={d.day} role="listitem" className="flex w-full min-w-0 max-w-10 flex-1 flex-col items-center gap-1" title={t("{day}：{rate}（{n} 条）", { day: d.day, rate: pct(d.passRate), n: d.n })}>
+                <div className="w-full rounded-t-xs bg-accent-soft" style={{ height: `${Math.max(4, (d.passRate ?? 0) * 96)}px` }} />
+                <span className="text-micro tabular-nums text-ink-3">{d.day.slice(5)}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+      <section aria-label={t("最近未通过的记录")} className="flex flex-col gap-2">
+        <h3 className="m-0 text-caption font-semibold text-ink-2">{t("最近未通过的记录")}</h3>
+        {!q.low?.length ? (
+          <p className="m-0 text-ui text-ink-3">{q.evaluated ? t("最近没有未通过的记录。") : t("还没有评估记录。开启自动评估，或点「评估最近的记录」。")}</p>
+        ) : (
+          <ul className="m-0 flex list-none flex-col rounded-lg border border-border-soft bg-surface p-0">
+            {q.low.map((r) => (
+              <li key={r.id} className="flex flex-col gap-1.5 border-b border-divider px-4 py-3 last:border-b-0">
+                {r.hidden ? (
+                  <p className="m-0 text-caption text-ink-3">{t("这条记录所在的会话你看不到，只显示分数。")}</p>
+                ) : (
+                  <p className="m-0 line-clamp-2 text-ui text-ink [overflow-wrap:anywhere]">{r.input}</p>
+                )}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {r.scores.map((m) => (
+                    <ScoreChip key={m.id} m={m} />
+                  ))}
+                  <span className="text-caption text-ink-3" title={formatFullTime(r.createdAt)}>
+                    {formatListTime(r.createdAt)}
+                  </span>
+                  <span className="flex-1" />
+                  {!r.hidden && r.sessionId && (
+                    <Button variant="ghost" size="sm" onClick={() => go({ name: "chat", sessionId: r.sessionId! })}>
+                      {t("打开会话")}
+                    </Button>
+                  )}
+                  {!r.hidden && canRun && (
+                    <Button variant="ghost" size="sm" onClick={() => setAdding({ resultId: r.id, expected: r.actualOutput })}>
+                      {t("加入评估集")}
+                    </Button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      {adding && <AddToSetDialog source={{ resultId: adding.resultId }} defaultExpected={adding.expected} onClose={() => setAdding(null)} />}
+    </div>
+  );
+}
+
+function Stat({ label, value, hint }: { label: string; value: React.ReactNode; hint?: string }) {
+  return (
+    <div className="flex flex-col gap-1 rounded-lg border border-border-soft bg-surface px-4 py-3">
+      <span className="text-caption text-ink-3">{label}</span>
+      {value}
+      {hint && <span className="text-caption text-ink-3">{hint}</span>}
+    </div>
+  );
+}
+
+function RunsList() {
+  const [list, setList] = useState<EvalRun[] | null>(null);
+  useEffect(() => {
+    api<EvalRun[]>("/evals/runs?limit=100")
+      .then(setList)
+      .catch((e) => {
+        toast.error((e as Error).message);
+        setList([]);
+      });
+  }, []);
+  if (!list) return <Skeleton className="h-40" />;
+  if (!list.length) return <EmptyState className="flex-none" icon={ListChecks} title={t("还没有评估任务")} description={t("点右上角「发起评估」，或在 Agent 的设置里开启自动评估。")} />;
+  return (
+    <ul aria-label={t("评估任务")} className="m-0 flex list-none flex-col rounded-lg border border-border-soft bg-surface p-0">
+      {list.map((r) => (
+        <li key={r.id} className="border-b border-divider last:border-b-0">
+          <button type="button" onClick={() => go({ name: "evalRun", runId: r.id })} className="flex w-full items-center gap-3 px-4 py-3 text-left outline-none hover:bg-hover focus-visible:shadow-focus">
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-ui font-medium text-ink">
+                {r.agentName}
+                <span className="ml-2 font-normal text-ink-3">
+                  {KIND_LABEL[r.kind]}
+                  {r.kind === "dataset" && r.config.setName ? ` · ${r.config.setName}` : r.kind === "auto" && r.day ? ` · ${r.day}` : ""}
+                </span>
+              </span>
+              <span className="block truncate text-caption text-ink-3">
+                {r.status === "running" && r.kind !== "auto" ? t("进行中：{done}/{total}", { done: r.done, total: r.total }) : t("{n} 条", { n: r.done })} ·{" "}
+                <span title={formatFullTime(r.createdAt)}>{formatListTime(r.createdAt)}</span>
+              </span>
+            </span>
+            {r.kind !== "auto" && r.status !== "completed" && <Badge variant={r.status === "running" ? "info" : "neutral"}>{STATUS_LABEL[r.status]}</Badge>}
+            <span className="w-14 text-right text-ui font-semibold tabular-nums text-ink">{pct(r.summary.passRate)}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function SetsList({ sets, editable, onCreated }: { sets: SetItem[] | null; editable: boolean; onCreated: () => void }) {
+  const [creating, setCreating] = useState(false);
+  const [name, setName] = useState("");
+  const create = async () => {
+    try {
+      const s = await post<{ id: string }>("/evals/sets", { name: name.trim() });
+      onCreated();
+      setCreating(false);
+      go({ name: "evalSet", setId: s.id });
+    } catch (e) {
+      toast.error(t("新建失败：{error}", { error: (e as Error).message }));
+    }
+  };
+  return (
+    <div className="flex flex-col gap-3">
+      {editable && (
+        <div>
+          <Button variant="secondary" onClick={() => setCreating(true)}>
+            <Plus />
+            {t("新建评估集")}
+          </Button>
+        </div>
+      )}
+      {!sets ? (
+        <Skeleton className="h-32" />
+      ) : !sets.length ? (
+        <EmptyState className="flex-none" icon={ListChecks} title={t("还没有评估集")} description={t("评估集是一组固定的用例（输入 + 期望输出），改 Agent 前后各跑一次，确认没有退化。可以新建后导入，也可以从运行记录里「加入评估集」。")} />
+      ) : (
+        <ul aria-label={t("评估集")} className="m-0 flex list-none flex-col rounded-lg border border-border-soft bg-surface p-0">
+          {sets.map((s) => (
+            <li key={s.id} className="border-b border-divider last:border-b-0">
+              <button type="button" onClick={() => go({ name: "evalSet", setId: s.id })} className="flex w-full items-center gap-3 px-4 py-3 text-left outline-none hover:bg-hover focus-visible:shadow-focus">
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-ui font-medium text-ink">{s.name}</span>
+                  <span className="block truncate text-caption text-ink-3">
+                    {s.ownerName} · <span title={formatFullTime(s.updatedAt)}>{formatListTime(s.updatedAt)}</span>
+                  </span>
+                </span>
+                <span className="text-ui tabular-nums text-ink-2">{t("{n} 条", { n: s.summary?.cases ?? 0 })}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {creating && (
+        <Dialog open onOpenChange={(o) => !o && setCreating(false)}>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle>{t("新建评估集")}</DialogTitle>
+              <DialogDescription>{t("建好后可以逐条添加用例，或导入 JSON / CSV。")}</DialogDescription>
+            </DialogHeader>
+            <Input autoFocus aria-label={t("评估集名称")} placeholder={t("例如：客服常见问题回归")} value={name} maxLength={120} onChange={(e) => setName(e.target.value)} />
+            <DialogFooter>
+              <Button variant="secondary" onClick={() => setCreating(false)}>
+                {t("取消")}
+              </Button>
+              <Button disabled={!name.trim()} onClick={() => void create()}>
+                {t("新建")}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
+    </div>
+  );
+}

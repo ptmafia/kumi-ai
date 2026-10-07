@@ -1,0 +1,250 @@
+import { useCallback, useEffect, useState } from "react";
+import { ArrowLeft, ChevronDown, ChevronRight, CircleAlert } from "lucide-react";
+import { toast } from "sonner";
+import { api, del, post } from "@/api";
+import { go } from "@/app/useRoute";
+import { useConfirm } from "@/components/useConfirm";
+import { EmptyState } from "@/components/EmptyState";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { formatFullTime, formatListTime } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import { MarkdownBody } from "../conversation/Messages";
+import { metricLabel, score2, scoreState, skippedReason } from "./model";
+import { AddToSetDialog, PassRate, ScoreChip } from "./parts";
+import { KIND_LABEL, STATUS_LABEL } from "./EvalsPage";
+import type { EvalResult, EvalRunDetail } from "./types";
+import { t } from "@/lib/i18n";
+
+const RESULT_STATUS: Record<EvalResult["status"], string> = { pending: t("排队中"), running: t("评估中"), done: t("完成"), error: t("出错"), cancelled: t("已取消") };
+
+/** 评估任务详情 #/evals/runs/:id：进度、通过率与上一次对比、各指标平均、逐条结果。进行中时自动刷新。 */
+export function EvalRunPage({ runId, canEdit }: { runId: string; canEdit: boolean }) {
+  const [run, setRun] = useState<EvalRunDetail | null>(null);
+  const [error, setError] = useState<{ status?: number; message: string } | null>(null);
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const [filter, setFilter] = useState<"all" | "failed">("all");
+  const [adding, setAdding] = useState<EvalResult | null>(null);
+  const [confirmEl, ask] = useConfirm();
+  const load = useCallback(async () => {
+    try {
+      setRun(await api<EvalRunDetail>(`/evals/runs/${encodeURIComponent(runId)}`));
+      setError(null);
+    } catch (e) {
+      setError({ status: (e as { status?: number }).status, message: (e as Error).message });
+    }
+  }, [runId]);
+  useEffect(() => void load(), [load]);
+  // 进行中：每 3 秒刷新一次（自动评估任务一直是进行中，按 15 秒刷新）
+  useEffect(() => {
+    if (!run || run.status !== "running") return;
+    const id = setInterval(() => void load(), run.kind === "auto" ? 15_000 : 3000);
+    return () => clearInterval(id);
+  }, [run, load]);
+
+  if (error)
+    return (
+      <EmptyState
+        icon={CircleAlert}
+        title={error.status === 404 ? t("评估任务不存在") : t("加载失败")}
+        description={error.status === 404 ? t("它可能已被删除。") : error.message}
+        action={<Button onClick={() => go({ name: "evals", tab: "runs" })}>{t("返回评估任务")}</Button>}
+      />
+    );
+  if (!run)
+    return (
+      <div className="flex flex-col gap-3 p-6">
+        <Skeleton className="h-8 w-64" />
+        <Skeleton className="h-40" />
+      </div>
+    );
+  const prev = run.previous?.summary;
+  const metricIds = Object.keys(run.summary.metrics ?? {});
+  const shown = run.results.filter((r) => filter === "all" || r.passed === false || r.status === "error");
+  const toggle = (id: string) => setOpen((s) => (s.has(id) ? new Set([...s].filter((x) => x !== id)) : new Set([...s, id])));
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <header className="flex items-center gap-2 border-b border-divider px-6 py-3">
+        <Button variant="ghost" size="icon-sm" aria-label={t("返回评估任务")} onClick={() => go({ name: "evals", tab: "runs" })}>
+          <ArrowLeft />
+        </Button>
+        <div className="min-w-0 flex-1">
+          <h1 className="m-0 truncate font-serif text-title-sm font-semibold text-ink">
+            {run.agentName} · {KIND_LABEL[run.kind]}
+            {run.kind === "dataset" && run.config.setName ? ` · ${run.config.setName}` : run.kind === "auto" && run.day ? ` · ${run.day}` : ""}
+          </h1>
+          <p className="m-0 truncate text-caption text-ink-3">
+            <span title={formatFullTime(run.createdAt)}>{formatListTime(run.createdAt)}</span> · {t("评判模型：{model}", { model: run.config.judge.model || run.config.judge.providerId })}
+          </p>
+        </div>
+        {run.kind !== "auto" && <Badge variant={run.status === "completed" ? "ok" : run.status === "running" ? "info" : "neutral"}>{STATUS_LABEL[run.status]}</Badge>}
+        {canEdit && run.status === "running" && run.kind !== "auto" && (
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() =>
+              ask({
+                title: t("取消这次评估？"),
+                description: t("还没评的用例不再处理，正在重跑的 Agent 运行会停止；已有的结果保留。"),
+                confirmLabel: t("取消评估"),
+                cancelLabel: t("继续评估"),
+                onConfirm: async () => {
+                  await post(`/evals/runs/${encodeURIComponent(run.id)}/cancel`, {});
+                  await load();
+                },
+              })
+            }
+          >
+            {t("取消评估")}
+          </Button>
+        )}
+        {canEdit && run.status !== "running" && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() =>
+              ask({
+                title: t("删除这次评估？"),
+                description: t("评估结果会被删除，无法恢复；被评估的会话不受影响。"),
+                confirmLabel: t("删除"),
+                errorPrefix: t("删除失败："),
+                onConfirm: async () => {
+                  await del(`/evals/runs/${encodeURIComponent(run.id)}`);
+                  go({ name: "evals", tab: "runs" });
+                },
+              })
+            }
+          >
+            {t("删除")}
+          </Button>
+        )}
+      </header>
+      <div className="flex flex-col gap-4 px-6 py-5">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+          <div className="flex flex-col gap-1 rounded-lg border border-border-soft bg-surface px-4 py-3">
+            <span className="text-caption text-ink-3">{t("通过率")}</span>
+            <PassRate value={run.summary.passRate} before={prev ? prev.passRate : undefined} />
+            <span className="text-caption text-ink-3">
+              {run.status === "running" && run.kind !== "auto" ? t("进行中：{done}/{total}", { done: run.done, total: run.total }) : t("{passed} / {done} 条通过", { passed: run.passed, done: run.done })}
+              {run.previous && (
+                <>
+                  {" · "}
+                  <button type="button" className="underline-offset-2 hover:underline" onClick={() => go({ name: "evalRun", runId: run.previous!.id })}>
+                    {t("上一次：{time}", { time: formatListTime(run.previous.createdAt) })}
+                  </button>
+                </>
+              )}
+            </span>
+          </div>
+          <div className="flex flex-col gap-1.5 rounded-lg border border-border-soft bg-surface px-4 py-3">
+            <span className="text-caption text-ink-3">{t("各指标平均分（与上一次相比）")}</span>
+            {metricIds.length ? (
+              <ul className="m-0 grid list-none grid-cols-1 gap-x-6 gap-y-1 p-0 sm:grid-cols-2">
+                {metricIds.map((id) => {
+                  const m = run.summary.metrics[id];
+                  const p = prev?.metrics?.[id];
+                  const d = p && m.avg !== null && p.avg !== null ? Math.round((m.avg - p.avg) * 100) : null;
+                  return (
+                    <li key={id} className="flex items-baseline justify-between gap-2 text-ui tabular-nums">
+                      <span className="truncate text-ink-2">{metricLabel({ key: m.key, name: m.name })}</span>
+                      <span className="text-ink">
+                        <span className="font-semibold">{score2(m.avg)}</span>
+                        {d !== null && Math.abs(d) >= 1 && <span className={cn("ml-1.5 text-caption", d > 0 ? "text-ok-fg" : "text-err-fg")}>{d > 0 ? `▲${d}` : `▼${-d}`}</span>}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <span className="text-ui text-ink-3">{run.status === "running" ? t("评估中…") : "—"}</span>
+            )}
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <h2 className="m-0 flex-1 text-caption font-semibold text-ink-2">{t("逐条结果")}</h2>
+          <Button variant={filter === "all" ? "secondary" : "ghost"} size="sm" onClick={() => setFilter("all")}>
+            {t("全部 {n}", { n: run.results.length })}
+          </Button>
+          <Button variant={filter === "failed" ? "secondary" : "ghost"} size="sm" onClick={() => setFilter("failed")}>
+            {t("未通过 {n}", { n: run.results.filter((r) => r.passed === false || r.status === "error").length })}
+          </Button>
+        </div>
+        <ul aria-label={t("逐条结果")} className="m-0 flex list-none flex-col rounded-lg border border-border-soft bg-surface p-0">
+          {shown.map((r) => {
+            const expanded = open.has(r.id);
+            return (
+              <li key={r.id} className="border-b border-divider last:border-b-0">
+                <button type="button" aria-expanded={expanded} onClick={() => toggle(r.id)} className="flex w-full items-start gap-2.5 px-4 py-3 text-left outline-none hover:bg-hover focus-visible:shadow-focus">
+                  {expanded ? <ChevronDown className="mt-0.5 size-4 shrink-0 text-ink-3" /> : <ChevronRight className="mt-0.5 size-4 shrink-0 text-ink-3" />}
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-ui text-ink">{r.hidden ? t("（看不到这条记录所在的会话）") : r.input || "—"}</span>
+                    <span className="mt-1 flex flex-wrap items-center gap-1.5">
+                      {r.status !== "done" && <Badge variant={r.status === "error" ? "warn" : "neutral"}>{RESULT_STATUS[r.status]}</Badge>}
+                      {r.scores.map((m) => (
+                        <ScoreChip key={m.id} m={m} />
+                      ))}
+                    </span>
+                  </span>
+                  {r.status === "done" && <Badge variant={r.passed ? "ok" : "err"}>{r.passed ? t("通过") : t("未通过")}</Badge>}
+                </button>
+                {expanded && (
+                  <div className="flex flex-col gap-3 border-t border-divider bg-surface-2 px-4 py-3 pl-10">
+                    {r.error && <p className="m-0 rounded-md bg-warn-surface px-3 py-2 text-ui text-warn-fg [overflow-wrap:anywhere]">{t(r.error)}</p>}
+                    {!r.hidden && (
+                      <>
+                        <Field label={t("输入")} text={r.input} />
+                        <div className="flex flex-col gap-1">
+                          <span className="text-caption font-semibold text-ink-2">{t("回答")}</span>
+                          <div className="max-h-80 overflow-y-auto rounded-md border border-border-soft bg-surface px-3 py-2">
+                            {r.actualOutput ? <MarkdownBody markdown={r.actualOutput} /> : <span className="text-ui text-ink-3">—</span>}
+                          </div>
+                        </div>
+                        {r.expectedOutput && <Field label={t("期望输出")} text={r.expectedOutput} />}
+                        {r.toolsCalled.length > 0 && <Field label={t("调用的工具")} text={[...new Set(r.toolsCalled.map((x) => x.name))].join("、")} />}
+                      </>
+                    )}
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-caption font-semibold text-ink-2">{t("评判理由")}</span>
+                      {r.scores.map((m) => (
+                        <p key={m.id} className="m-0 text-ui text-ink-2 [overflow-wrap:anywhere]">
+                          <span className="font-medium text-ink">{metricLabel(m)}</span>
+                          {" · "}
+                          {scoreState(m) === "skipped" ? skippedReason(m) : scoreState(m) === "error" ? m.error : t("{score}（通过线 {th}）— {reason}", { score: (m.score ?? 0).toFixed(2), th: m.threshold, reason: m.reason || t("没有理由") })}
+                        </p>
+                      ))}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {!r.hidden && r.sessionId && (
+                        <Button variant="secondary" size="sm" onClick={() => go({ name: "chat", sessionId: r.sessionId! })}>
+                          {t("打开会话")}
+                        </Button>
+                      )}
+                      {!r.hidden && canEdit && r.status === "done" && (
+                        <Button variant="secondary" size="sm" onClick={() => setAdding(r)}>
+                          {t("加入评估集")}
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+          {!shown.length && <li className="px-4 py-6 text-center text-ui text-ink-3">{filter === "failed" ? t("没有未通过的。") : t("还没有结果。")}</li>}
+        </ul>
+      </div>
+      {adding && <AddToSetDialog source={{ resultId: adding.id }} defaultExpected={adding.expectedOutput || adding.actualOutput} onClose={() => setAdding(null)} />}
+      {confirmEl}
+    </div>
+  );
+}
+
+function Field({ label, text }: { label: string; text: string }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="text-caption font-semibold text-ink-2">{label}</span>
+      <p className="m-0 max-h-60 overflow-y-auto whitespace-pre-wrap text-ui text-ink [overflow-wrap:anywhere]">{text}</p>
+    </div>
+  );
+}

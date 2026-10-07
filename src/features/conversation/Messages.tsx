@@ -1,6 +1,7 @@
 import { memo } from "react";
 import { formatBytes } from "../../../shared/attachments";
-import { BookOpen, BookmarkCheck, BookmarkPlus, FileText, RotateCcw } from "lucide-react";
+import { BookOpen, BookmarkCheck, BookmarkPlus, FileText, Gauge, RotateCcw } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import ReactMarkdown, { defaultUrlTransform, type Components, type UrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { AgentAvatar } from "@/components/AgentAvatar";
@@ -206,6 +207,8 @@ export const AssistantText = memo(function AssistantText({
   onSave,
   saved = false,
   onRegenerate,
+  onEvaluate,
+  onAddToEvalSet,
 }: {
   markdown: string;
   streaming: boolean;
@@ -218,6 +221,9 @@ export const AssistantText = memo(function AssistantText({
   saved?: boolean;
   /** 最后一段回复：「重新生成」放在同一行 */
   onRegenerate?: () => void;
+  /** 每轮的最终回答：评估这次回答、加入评估集（docs/superpowers/specs/2026-10-07-agent-eval-design.md §6） */
+  onEvaluate?: () => void;
+  onAddToEvalSet?: () => void;
 }) {
   return (
     <div className="group">
@@ -250,6 +256,20 @@ export const AssistantText = memo(function AssistantText({
               <RotateCcw className="size-3.5" />
               {t("重新生成")}
             </button>
+          )}
+          {(onEvaluate || onAddToEvalSet) && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button type="button" className={actionButton}>
+                  <Gauge className="size-3.5" />
+                  {t("评估…")}
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="w-44">
+                {onEvaluate && <DropdownMenuItem onSelect={onEvaluate}>{t("评估这次回答")}</DropdownMenuItem>}
+                {onAddToEvalSet && <DropdownMenuItem onSelect={onAddToEvalSet}>{t("加入评估集…")}</DropdownMenuItem>}
+              </DropdownMenuContent>
+            </DropdownMenu>
           )}
         </div>
       )}

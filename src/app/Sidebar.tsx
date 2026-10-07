@@ -1,5 +1,5 @@
 import { useState, type ComponentProps, type ReactNode } from "react";
-import { Bell, Bot, FileCode, PanelLeftClose, Plug, Search, SquarePen } from "lucide-react";
+import { Bell, Bot, FileCode, Gauge, PanelLeftClose, Plug, Search, SquarePen } from "lucide-react";
 import type { Bootstrap } from "../../shared/types";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -95,6 +95,9 @@ export function Sidebar({
       </NavItem>
       <NavItem active={route.name === "assets" || route.name === "asset"} onClick={() => go({ name: "assets" })} icon={<FileCode />}>
         {t("资产库")}
+      </NavItem>
+      <NavItem active={route.name === "evals" || route.name === "evalRun" || route.name === "evalSet"} onClick={() => go({ name: "evals", tab: "overview" })} icon={<Gauge />}>
+        {t("nav::评估")}
       </NavItem>
 
       <AppSidebarSection

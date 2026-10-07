@@ -1,0 +1,96 @@
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import { api, put } from "@/api";
+import { go } from "@/app/useRoute";
+import { SwitchRow } from "@/components/FormRow";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import type { EvalMetricSpec } from "../../../shared/types";
+import { pct } from "./model";
+import { EvalUnavailable, MetricsPicker, metricsValid } from "./parts";
+import type { AgentQuality, EvalPolicy, EvalStatus } from "./types";
+import { t } from "@/lib/i18n";
+
+/**
+ * Agent 编辑页的「质量评估」（docs/superpowers/specs/2026-10-07-agent-eval-design.md §6）：自动评估开关、抽样比例、指标；
+ * 最近 30 天的通过率。单独保存（不进 Agent 的配置与版本）。
+ */
+export function AgentEvalSection({ agentId, readOnly }: { agentId: string; readOnly: boolean }) {
+  const [status, setStatus] = useState<EvalStatus | null>(null);
+  const [policy, setPolicy] = useState<EvalPolicy | null>(null);
+  const [saved, setSaved] = useState<string>("");
+  const [quality, setQuality] = useState<AgentQuality | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (agentId === "new") return;
+    api<EvalStatus>("/evals/status").then(setStatus).catch(() => setStatus(null));
+    api<EvalPolicy>(`/evals/agents/${encodeURIComponent(agentId)}/policy`)
+      .then((p) => {
+        setPolicy(p);
+        setSaved(JSON.stringify(p));
+      })
+      .catch(() => setPolicy(null));
+    api<AgentQuality>(`/evals/agents/${encodeURIComponent(agentId)}/quality?days=30`).then(setQuality).catch(() => setQuality(null));
+  }, [agentId]);
+  if (agentId === "new") return <p className="m-0 text-ui text-ink-3">{t("保存 Agent 之后可以设置自动评估。")}</p>;
+  if (!policy || !status) return <p className="m-0 text-ui text-ink-3">{t("正在加载…")}</p>;
+  const dirty = JSON.stringify(policy) !== saved;
+  const set = (patch: Partial<EvalPolicy>) => setPolicy({ ...policy, ...patch });
+  const save = async () => {
+    setBusy(true);
+    try {
+      const p = await put<EvalPolicy>(`/evals/agents/${encodeURIComponent(agentId)}/policy`, { enabled: policy.enabled, samplePercent: policy.samplePercent, metrics: policy.metrics });
+      setPolicy(p);
+      setSaved(JSON.stringify(p));
+      toast.success(t("评估设置已保存"));
+    } catch (e) {
+      toast.error(t("保存失败：{error}", { error: (e as Error).message }));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex flex-col gap-4">
+      {!status.available && <EvalUnavailable status={status} />}
+      <p className="m-0 flex flex-wrap items-center gap-x-2 text-ui text-ink-2">
+        {quality && quality.evaluated > 0 ? t("最近 30 天评估 {n} 条，通过率 {rate}。", { n: quality.evaluated, rate: pct(quality.passRate) }) : t("最近 30 天还没有评估。")}
+        <Button variant="link" size="sm" className="h-auto p-0" onClick={() => go({ name: "evals", tab: "overview", agentId })}>
+          {t("查看质量详情")}
+        </Button>
+      </p>
+      <SwitchRow
+        title={t("自动评估")}
+        description={t("每次运行结束后按抽样比例自动打分（用这个工作空间的评判模型，会产生模型调用费用）。低分的记录可以一键加入评估集。")}
+      >
+        <Switch checked={policy.enabled} disabled={readOnly || !status.available} onCheckedChange={(v) => set({ enabled: v })} aria-label={t("自动评估")} />
+      </SwitchRow>
+      {policy.enabled && (
+        <div className="flex flex-col gap-3 pl-1">
+          <label className="flex items-center gap-2 text-ui text-ink-2">
+            {t("抽样比例")}
+            <Input
+              type="number"
+              min={1}
+              max={100}
+              disabled={readOnly}
+              value={policy.samplePercent}
+              onChange={(e) => set({ samplePercent: Math.max(1, Math.min(100, Number(e.target.value) || 1)) })}
+              className="w-20"
+              aria-label={t("抽样比例（%）")}
+            />
+            %
+          </label>
+          <MetricsPicker value={policy.metrics} onChange={(metrics: EvalMetricSpec[]) => set({ metrics })} />
+        </div>
+      )}
+      {!readOnly && (
+        <div>
+          <Button variant="secondary" disabled={!dirty || busy || (policy.enabled && !metricsValid(policy.metrics))} onClick={() => void save()}>
+            {busy ? t("保存中…") : t("保存评估设置")}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}

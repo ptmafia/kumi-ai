@@ -8,6 +8,8 @@ export type ConnectionTab = (typeof CONNECTION_TABS)[number];
 export const SETTINGS_TABS = ["models", "members", "api-keys", "sandbox", "publish", "sharing", "audit", "data"] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 export const APP_TABS = ["discover", "mine", "installed"] as const;
+export const EVAL_TABS = ["overview", "runs", "sets"] as const;
+export type EvalTab = (typeof EVAL_TABS)[number];
 export type AppTab = (typeof APP_TABS)[number];
 
 export type Route =
@@ -22,6 +24,10 @@ export type Route =
   | { name: "settings"; tab: SettingsTab }
   | { name: "apps"; tab: AppTab }
   | { name: "store" }
+  /** Agent 评估（docs/superpowers/specs/2026-10-07-agent-eval-design.md §6）：质量概览 / 评估任务 / 评估集；agentId 打开某个 Agent 的质量 */
+  | { name: "evals"; tab: EvalTab; agentId?: string }
+  | { name: "evalRun"; runId: string }
+  | { name: "evalSet"; setId: string }
   | { name: "app"; ref: `res:${string}` | `store:${string}` }
   | { name: "invite"; token: string }
   /** 空间内分享链接（登录后打开，获得查看权限后跳到资产） */
@@ -69,6 +75,12 @@ export function toHash(r: Route): string {
       return r.tab === "discover" ? "#/apps" : `#/apps/${r.tab}`;
     case "store":
       return "#/store";
+    case "evals":
+      return `#/evals${r.tab === "overview" ? "" : `/${r.tab}`}${r.agentId ? `?agent=${e(r.agentId)}` : ""}`;
+    case "evalRun":
+      return `#/evals/runs/${e(r.runId)}`;
+    case "evalSet":
+      return `#/evals/sets/${e(r.setId)}`;
     case "app":
       return `#/apps/${e(r.ref)}`;
     case "invite":
@@ -139,6 +151,12 @@ function parse(raw: string): Route {
       return { name: "settings", tab: inList(SETTINGS_TABS, seg[1]) ? seg[1] : "models" };
     case "store":
       return { name: "store" };
+    case "evals": {
+      if (seg[1] === "runs" && seg[2]) return { name: "evalRun", runId: seg[2] };
+      if (seg[1] === "sets" && seg[2]) return { name: "evalSet", setId: seg[2] };
+      const agentId = new URLSearchParams(query).get("agent");
+      return { name: "evals", tab: inList(EVAL_TABS, seg[1]) ? seg[1] : "overview", ...(agentId ? { agentId } : {}) };
+    }
     case "invite":
       return seg[1] ? { name: "invite", token: seg[1] } : HOME;
     case "l":

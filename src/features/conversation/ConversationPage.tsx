@@ -16,6 +16,7 @@ import { ConversationHeader } from "./ConversationHeader";
 import { SaveArtifactDialog } from "./SaveArtifactDialog";
 import { ShareDialog } from "../assets/ShareDialog";
 import { useComposerPrefill } from "@/lib/composerBus";
+import { AddToSetDialog, StartEvalDialog } from "../evals/parts";
 import { Transcript } from "./Transcript";
 import { useApprovalInView } from "./useApprovalInView";
 import { useConversation } from "./useConversation";
@@ -26,6 +27,8 @@ import { t } from "@/lib/i18n";
 export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap; sessionId: string; refresh: () => Promise<void> }) {
   const c = useConversation({ sessionId, data, refresh });
   useComposerPrefill(c.setDraft);
+  // 评估这次回答 / 加入评估集（docs/superpowers/specs/2026-10-07-agent-eval-design.md §6）
+  const [evalTarget, setEvalTarget] = useState<{ runId: string; answer: string; mode: "evaluate" | "addToSet" } | null>(null);
   const [open, setOpen] = useState<OpenArtifact | null>(null);
   const [saving, setSaving] = useState(false);
   /** 运行追踪对话框（Phase 7）：看最近一次运行的 span */
@@ -111,7 +114,13 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
           }
         />
         <div ref={setScrollEl} className="relative min-h-0 flex-1 overflow-y-auto">
-          <Transcript variant="page" {...c.transcript} activeArtifact={open?.url ?? open?.content} onOpenArtifact={setOpen} />
+          <Transcript
+            variant="page"
+            {...c.transcript}
+            activeArtifact={open?.url ?? open?.content}
+            onOpenArtifact={setOpen}
+            onEvalRun={canEdit && session ? (runId, answer, mode) => setEvalTarget({ runId, answer, mode }) : undefined}
+          />
         </div>
         <div className="relative shrink-0 px-6 pb-4">
           {!atBottom && (
@@ -145,6 +154,10 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
         />
       )}
       {actions.dialogs}
+      {evalTarget?.mode === "evaluate" && session && (
+        <StartEvalDialog agents={[{ id: session.agentId, name: c.agent?.name ?? "" }]} sets={[]} initial={{ kind: "records", agentId: session.agentId, runIds: [evalTarget.runId] }} onClose={() => setEvalTarget(null)} />
+      )}
+      {evalTarget?.mode === "addToSet" && <AddToSetDialog source={{ runId: evalTarget.runId }} defaultExpected={evalTarget.answer} onClose={() => setEvalTarget(null)} />}
       {sharing && <ShareDialog assetId={sessionId} name={c.title} kind="conversation" onClose={() => setSharing(false)} />}
       <RunTraceDialog runId={live.runId ?? c.detail.runs.at(-1)?.id ?? null} open={traceOpen} onClose={() => setTraceOpen(false)} />
     </div>

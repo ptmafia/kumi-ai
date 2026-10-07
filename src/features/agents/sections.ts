@@ -9,6 +9,7 @@ const SECTIONS = [
   { id: "approvals", label: t("审批") },
   { id: "memory", label: t("记忆与资产") },
   { id: "runtime", label: t("模型与运行") },
+  { id: "quality", label: t("质量评估") },
 ] as const;
 export type SectionId = (typeof SECTIONS)[number]["id"];
 

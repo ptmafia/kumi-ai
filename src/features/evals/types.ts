@@ -1,0 +1,58 @@
+/** 评估接口的返回（与 server/evals/service.ts 对应） */
+import type { EvalMetricKey, EvalMetricSpec } from "../../../shared/types";
+
+export type JudgeConfig = { providerId: string; model: string };
+export type EvalStatus = { available: boolean; judge: (JudgeConfig & { name: string }) | null; providers: { id: string; name: string; model: string }[]; isOwner: boolean };
+export type MetricResult = { id: string; key: EvalMetricKey; name: string; threshold: number; score?: number; success?: boolean; reason?: string; skipped?: string[]; error?: string };
+export type EvalRunSummary = { passRate: number | null; metrics: Record<string, { name: string; key: string; avg: number | null; passRate: number | null; n: number }> };
+export type EvalRun = {
+  id: string;
+  kind: "records" | "dataset" | "auto";
+  agentId: string;
+  agentName: string;
+  setId: string | null;
+  day: string | null;
+  config: { metrics: EvalMetricSpec[]; judge: JudgeConfig; setName?: string };
+  status: "running" | "completed" | "cancelled" | "failed";
+  total: number;
+  done: number;
+  passed: number;
+  failed: number;
+  summary: EvalRunSummary;
+  createdBy: string;
+  createdAt: number;
+  finishedAt: number | null;
+  previous?: { id: string; createdAt: number; summary: EvalRunSummary } | null;
+};
+export type EvalResult = {
+  id: string;
+  status: "pending" | "running" | "done" | "error" | "cancelled";
+  caseId: string | null;
+  index?: number;
+  sourceRunId: string | null;
+  sessionId: string | null;
+  input: string;
+  actualOutput: string;
+  expectedOutput: string;
+  toolsCalled: { name: string }[];
+  scores: MetricResult[];
+  passed: boolean | null;
+  error: string | null;
+  createdAt: number;
+  finishedAt: number | null;
+  hidden: boolean;
+};
+export type EvalRunDetail = EvalRun & { results: EvalResult[] };
+export type AgentQuality = {
+  agentId: string;
+  agentName: string;
+  evaluated: number;
+  passRate: number | null;
+  metrics: Record<string, { name: string; avg: number | null; n: number }>;
+  daily?: { day: string; n: number; passRate: number | null }[];
+  low?: EvalResult[];
+  policy: { enabled: boolean; samplePercent: number };
+};
+export type EvalPolicy = { agentId: string; enabled: boolean; samplePercent: number; metrics: EvalMetricSpec[]; judge: Partial<JudgeConfig> };
+export type EvalSetCase = { id: string; input: string; expectedOutput?: string; context?: string[]; expectedTools?: string[]; tags?: string[]; sourceRunId?: string };
+export type EvalSet = { id: string; name: string; permission: string; data: { cases: EvalSetCase[]; description?: string } };

@@ -25,6 +25,8 @@ export function assetRoute(kind: string | undefined, id: string): Route {
       return { name: "connections", tab: "memory" };
     case "provider":
       return { name: "settings", tab: "models" };
+    case "evalset":
+      return { name: "evalSet", setId: id };
     default:
       return { name: "asset", assetId: id };
   }

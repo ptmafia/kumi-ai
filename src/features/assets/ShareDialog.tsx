@@ -12,6 +12,7 @@ import { formatFullTime, formatTime } from "@/lib/format";
 import { NameChip } from "./assetUi";
 import type { AssetKind, AssetVisibility } from "../../../shared/types";
 import { LINK_EXPIRY_OPTIONS, canOfferPublic, linkUrl, publicLinkNote, type AssetLink, type LinkAudience } from "./library";
+import { useConfirm } from "@/components/useConfirm";
 import { t } from "@/lib/i18n";
 
 type Grant = { userId: string; permission: "view" | "edit" | "manage" };
@@ -245,18 +246,24 @@ function LinksSection({ assetId, kind, publicLinksEnabled, onOpenSettings }: { a
       setBusy(false);
     }
   };
-  const revoke = async (link: AssetLink) => {
-    try {
-      await del(`/assets/${assetId}/links/${link.id}`);
-      setLinks((list) => (list ?? []).filter((l) => l.id !== link.id));
-      toast.success(t("链接已撤销"));
-    } catch (e) {
-      toast.error(t("撤销链接失败：{error}", { error: (e as Error).message }));
-    }
-  };
+  // 撤销不可恢复：拿着链接的人立刻打不开，重新创建的是新地址——确认一次
+  const [confirmEl, ask] = useConfirm();
+  const revoke = (link: AssetLink) =>
+    ask({
+      title: link.audience === "public" ? t("撤销公开链接？") : t("撤销空间内链接？"),
+      description: t("拿到这个链接的人会立刻打不开；撤销后不能恢复，需要时可以再创建一个新链接。"),
+      confirmLabel: t("link::撤销"),
+      errorPrefix: t("撤销链接失败："),
+      successMessage: t("链接已撤销"),
+      onConfirm: async () => {
+        await del(`/assets/${assetId}/links/${link.id}`);
+        setLinks((list) => (list ?? []).filter((l) => l.id !== link.id));
+      },
+    });
 
   return (
     <section aria-labelledby={`links-${assetId}`} className="flex flex-col gap-2 border-t border-divider pt-3">
+      {confirmEl}
       <header className="flex items-baseline justify-between gap-2">
         <h3 id={`links-${assetId}`} className="m-0 text-ui font-semibold text-ink">
           {t("链接")}
@@ -298,7 +305,7 @@ function LinksSection({ assetId, kind, publicLinksEnabled, onOpenSettings }: { a
                     <Button variant="ghost" size="icon" aria-label={words.copy} title={t("复制")} onClick={() => void copy(url)}>
                       <Copy />
                     </Button>
-                    <Button variant="ghost" size="sm" aria-label={words.revoke} onClick={() => void revoke(l)}>
+                    <Button variant="ghost" size="sm" aria-label={words.revoke} onClick={() => revoke(l)}>
                       {t("link::撤销")}
                     </Button>
                   </span>

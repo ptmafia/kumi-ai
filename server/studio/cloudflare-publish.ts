@@ -17,8 +17,10 @@ import { LessThan } from "typeorm";
 import { repo, isUniqueViolation } from "../db/data-source.ts";
 import { PublishLocks, Workspaces } from "../db/entities.ts";
 import { INSTANCE_ID } from "./instance";
-import { addResource, fail, resource, resources, sha, updateResource, type Context } from "../store";
+import { addResource, audit, fail, resource, resources, sha, toResource, updateResource, type Context } from "../store";
+import { updateAsset } from "../assets/repo";
 import { readAssetFile, mimeOfFile, PROJECT_SKIP_DIRS, readStoredBytes, storeAssetBytes } from "./assets";
+import { withoutSecrets } from "./apps/project";
 import { platformPublishConfig } from "./cloudflare-platform";
 import { posix } from "node:path";
 import type { ExecutionEnv } from "@earendil-works/pi-agent-core";
@@ -263,8 +265,14 @@ export async function unpublishScript(cfg: PublishConfig, scriptName: string): P
 
 /** 资产里的已发布应用下线：写墓碑并在资产上记 unpublishedAt。 */
 export async function unpublishApp(ctx: Context, assetId: string): Promise<void> {
+  const first = (await resource(ctx, assetId, "artifact")) as Resource<AppAssetData>;
+  if (first.data.format !== "app") fail(400, "这不是已发布的应用");
+  // 与发布同一把锁：并发的「编辑者发布新版本」不会在下线之后又把线上改回来，库与线上不会不一致（终审 I2）
+  await withPublishLock(appLockKey(ctx.workspaceId, first), undefined, () => unpublishAppLocked(ctx, assetId));
+}
+
+async function unpublishAppLocked(ctx: Context, assetId: string): Promise<void> {
   const a = (await resource(ctx, assetId, "artifact")) as Resource<AppAssetData>;
-  if (a.data.format !== "app") fail(400, "这不是已发布的应用");
   if (!a.data.scriptName.startsWith(scriptPrefixOf(ctx.workspaceId))) fail(400, "这个应用的脚本不属于当前工作空间，拒绝下线");
   // 下线不看工作空间开关：关掉发布后已发布的应用仍要能下线
   const cfg = platformPublishConfig();
@@ -303,6 +311,33 @@ export function staticRootOf(files: Record<string, Uint8Array>): Record<string, 
   return undefined;
 }
 
+/** 发布历史的一条：回滚时用这一版的构建产物、manifest（权限与工具要与 tools.js 对得上）、SPA 设置与源码快照重新发布 */
+/** changes：这一版改了什么（Agent 发布时写，一两句话）——新会话接着迭代时据此了解来龙去脉 */
+export type AppVersionEntry = { version: number; bundleSha: string; sourceSha?: string; manifest?: AppManifest; spa?: boolean; publishedAt: number; publishedBy: string; sessionId: string; note?: string; changes?: string };
+export const HISTORY_MAX = 50;
+
+/** 某一版生效的 manifest：历史里只在 manifest 变了的那一版存，往前找最近的一条（终审 I4：不让每条历史都带一份完整 manifest） */
+export function manifestAt(history: AppVersionEntry[], index: number): AppManifest | undefined {
+  for (let i = index; i >= 0; i--) if (history[i].manifest) return history[i].manifest;
+  return undefined;
+}
+
+/** 追加一版并截到 HISTORY_MAX：manifest 与上一版相同就不重复存；截掉之后，留下的第一条补上它生效的 manifest */
+export function appendHistory(history: AppVersionEntry[], entry: AppVersionEntry): AppVersionEntry[] {
+  const prev = history.length ? manifestAt(history, history.length - 1) : undefined;
+  const e: AppVersionEntry = { ...entry };
+  if (prev && e.manifest && JSON.stringify(prev) === JSON.stringify(e.manifest)) delete e.manifest;
+  const all: AppVersionEntry[] = [...history, e];
+  const cut = Math.max(0, all.length - HISTORY_MAX);
+  if (!cut) return all;
+  const kept = all.slice(cut);
+  if (!kept[0].manifest) {
+    const m = manifestAt(all, cut);
+    if (m) kept[0] = { ...kept[0], manifest: m };
+  }
+  return kept;
+}
+
 export type AppAssetData = {
   format: "app";
   content: "";
@@ -326,6 +361,11 @@ export type AppAssetData = {
   nameKey?: string;
   /** 这一版的构建产物（zip，存在资产文件库）：商店上架快照从它重新发布（spec 2026-10-06 §7） */
   bundleSha: string;
+  /** 这一版的项目源码（zip）：在新会话里恢复到沙箱接着改（docs/superpowers/specs/2026-10-07-app-creation-design.md §2）。
+   * 从资产发布、或源码过大时没有 */
+  sourceSha?: string;
+  /** 发布历史（新的在后，最多 HISTORY_MAX 条）：版本号、构建产物、源码、谁在哪个会话发布的；回滚按它重新发布 */
+  history?: AppVersionEntry[];
   description: string;
   agentId: string;
   sessionId: string;
@@ -347,21 +387,54 @@ function iconDataOf(m: AppManifest, files: Record<string, Uint8Array>): string |
  * 脚本名按「空间 + 作者 + 应用名」生成（publishScriptName），同名再次发布更新同一个应用。
  * 新发布的应用私有（作者可见），更新时保留分享状态，版本 +1。
  */
+/**
+ * 发布的附加信息。appId：更新指定的应用（需要对它有编辑权限，作者不变）——团队成员接着迭代同一个应用；
+ * 不给时按「作者 + 规范化名字」找已有应用。source：项目源码（存成快照，下次恢复到沙箱接着改）；
+ * sourceSha：直接沿用已存的源码快照（回滚）。note：写进发布历史（例如回滚到哪一版）。
+ */
+export type PublishMeta = {
+  description?: string;
+  agentId?: string;
+  sessionId?: string;
+  sourceAssetId?: string;
+  spa?: boolean;
+  manifest?: AppManifest;
+  signal?: AbortSignal;
+  appId?: string;
+  source?: Record<string, Uint8Array>;
+  sourceSha?: string;
+  note?: string;
+  changes?: string;
+};
+
 export async function publishFilesAsApp(
   ctx: Context,
   cfg: PublishConfig,
   name: string,
   files: Record<string, Uint8Array>,
-  meta: { description?: string; agentId?: string; sessionId?: string; sourceAssetId?: string; spa?: boolean; manifest?: AppManifest; signal?: AbortSignal },
+  meta: PublishMeta,
 ): Promise<Resource<AppAssetData>> {
-  // 同一作者同名并发发布（双击、Agent 重试）排队执行，不会各建一条应用。
-  // 进程内先排队（不用轮询数据库），再拿跨实例的数据库锁（多实例部署下另一个实例也可能在发布同一个应用）。
-  const lockKey = publishLockKey(ctx.workspaceId, ctx.userId, name);
+  // 同一个应用的并发发布（双击、Agent 重试、按名字与按 appId 同时发、回滚、下线）排队执行：锁键只由「应用」决定——
+  // 作者 + 规范化名字（按 appId 发布时先查出目标应用的作者与名字），两种发布方式落到同一把锁上（终审 I1）。
+  let lockKey = publishLockKey(ctx.workspaceId, ctx.userId, name);
+  if (meta.appId) {
+    const target = (await resource(ctx, meta.appId, "artifact")) as Resource<AppAssetData>;
+    if (target.data.format !== "app") fail(400, "appId 不是应用");
+    lockKey = appLockKey(ctx.workspaceId, target);
+  }
+  return withPublishLock(lockKey, meta.signal, () => publishFilesAsAppLocked(ctx, cfg, name, files, meta));
+}
+
+/** 应用的发布锁键（与按名字发布的键一致） */
+const appLockKey = (workspaceId: string, app: Resource<AppAssetData>) => publishLockKey(workspaceId, app.data.ownerId, app.data.nameKey ?? nameKeyOf(app.name));
+
+/** 进程内先排队（不用轮询数据库），再拿跨实例的数据库锁（多实例部署下另一个实例也可能在处理同一个应用）。 */
+async function withPublishLock<T>(lockKey: string, signal: AbortSignal | undefined, fn: () => Promise<T>): Promise<T> {
   const prev = publishLocks.get(lockKey) ?? Promise.resolve();
   const run = prev.catch(() => {}).then(async () => {
-    const release = await acquirePublishLock(lockKey, meta.signal);
+    const release = await acquirePublishLock(lockKey, signal);
     try {
-      return await publishFilesAsAppLocked(ctx, cfg, name, files, meta);
+      return await fn();
     } finally {
       await release();
     }
@@ -415,27 +488,47 @@ async function publishFilesAsAppLocked(
   cfg: PublishConfig,
   name: string,
   files: Record<string, Uint8Array>,
-  meta: { description?: string; agentId?: string; sessionId?: string; sourceAssetId?: string; spa?: boolean; manifest?: AppManifest; signal?: AbortSignal },
+  meta: PublishMeta,
 ): Promise<Resource<AppAssetData>> {
-  const key = nameKeyOf(name);
+  let existing: Resource<AppAssetData> | undefined;
+  if (meta.appId) {
+    // 按应用发布新版本：要能编辑这个应用；作者、脚本名、名字都沿用原应用
+    const target = (await resource(ctx, meta.appId, "artifact")) as Resource<AppAssetData>;
+    if (target.data.format !== "app") fail(400, "appId 不是应用");
+    if (target.permission !== "edit" && target.permission !== "manage") fail(403, "你对这个应用只有查看权限，不能发布新版本");
+    // 下线只有作者能做，重新上线也只能是作者（终审 I2）
+    if (target.data.unpublishedAt && target.data.ownerId !== ctx.userId) fail(409, "应用已被作者下线，只有作者能重新发布");
+    existing = target;
+  }
+  const key = existing?.data.nameKey ?? nameKeyOf(name);
   const fresh = publishScriptName(ctx.workspaceId, ctx.userId, name);
-  // 按「作者 + 规范化的应用名」找已有应用（不依赖脚本名格式：命名规则变了也会更新原应用、沿用原脚本名）
-  const apps = await workspaceAppAssets(ctx);
-  const existing = apps.find((a) => a.data.ownerId === ctx.userId && (a.data.nameKey === key || a.data.scriptName === fresh));
+  if (!existing) {
+    // 按「作者 + 规范化的应用名」找已有应用（不依赖脚本名格式：命名规则变了也会更新原应用、沿用原脚本名）
+    const apps = await workspaceAppAssets(ctx);
+    existing = apps.find((a) => a.data.ownerId === ctx.userId && (a.data.nameKey === key || a.data.scriptName === fresh));
+    // 脚本名撞上别人的应用（作者哈希碰撞等）：上传之前就拒绝，不覆盖别人的线上内容
+    if (apps.some((a) => a.data.scriptName === (existing?.data.scriptName ?? fresh) && a.data.ownerId !== ctx.userId)) fail(409, "应用「{name}」与同空间其他成员的应用冲突，换个名字", { name });
+  }
   const scriptName = existing?.data.scriptName ?? fresh;
-  // 脚本名撞上别人的应用（作者哈希碰撞等）：上传之前就拒绝，不覆盖别人的线上内容
-  if (apps.some((a) => a.data.scriptName === scriptName && a.data.ownerId !== ctx.userId)) fail(409, "应用「{name}」与同空间其他成员的应用冲突，换个名字", { name });
   // 沿用旧 manifest（资产库「发布为应用」）且它声明了工具时，从旧构建产物带上 tools.js，不让 manifest 与实现脱节（审查 I3）
   if (!meta.manifest && existing?.data.manifest.tools.length && !files[TOOLS_PATH]) {
     const old = await readAppBundle(ctx, existing.id).catch(() => ({}) as Record<string, Uint8Array>);
     if (old[TOOLS_PATH]) files = { ...files, [TOOLS_PATH]: old[TOOLS_PATH] };
   }
-  const title = name.trim().slice(0, 120) || scriptName;
+  const title = meta.appId && existing ? existing.name : name.trim().slice(0, 120) || scriptName;
   // 没给 manifest（资产库「发布为应用」）时沿用已有的，不把 publish_app 发布的权限与插槽清空
   const manifest = meta.manifest ?? existing?.data.manifest ?? defaultManifest(title, meta.description);
   const iconData = iconDataOf(manifest, files);
   // 顺序：先存构建产物（本地，失败就不动线上）→ 上传 Cloudflare → 最后写库
   const bundleSha = await storeAssetBytes(ctx, zipSync(Object.fromEntries(Object.entries(files).map(([p, b]) => [p.replace(/^\//, ""), b])), { level: 6 }));
+  // 源码快照：存不下（过大）时照常发布，只是这一版不能在新会话里恢复
+  let sourceSha = meta.sourceSha;
+  if (!sourceSha && meta.source && Object.keys(meta.source).length) {
+    sourceSha = await storeAssetBytes(ctx, zipSync(Object.fromEntries(Object.entries(meta.source).map(([p, b]) => [p.replace(/^\//, ""), b])), { level: 6 })).catch((e) => {
+      console.warn("[publish] 源码快照没有保存：" + (e instanceof Error ? e.message : String(e)));
+      return undefined;
+    });
+  }
   const r = await publishStaticSite(cfg, scriptName, files, { spa: meta.spa ?? true, signal: meta.signal });
   const data: AppAssetData = {
     format: "app",
@@ -451,15 +544,35 @@ async function publishFilesAsAppLocked(
     nameKey: key,
     ...(iconData ? { iconData } : {}),
     bundleSha,
-    ownerId: ctx.userId,
+    ...(sourceSha ? { sourceSha } : {}),
+    ownerId: existing?.data.ownerId ?? ctx.userId,
     visibility: existing?.data.visibility ?? "private",
     version: (existing?.data.version ?? 0) + 1,
-    description: (meta.description ?? "").slice(0, 500),
+    // 迭代时没给说明就沿用原来的，不把应用简介清空
+    description: (meta.description ?? existing?.data.description ?? "").slice(0, 500),
     agentId: meta.agentId ?? "",
     sessionId: meta.sessionId ?? "",
   };
+  data.history = appendHistory(existing?.data.history ?? [], {
+    version: data.version,
+    bundleSha,
+    ...(sourceSha ? { sourceSha } : {}),
+    manifest,
+    spa: meta.spa ?? true,
+    publishedAt: data.publishedAt,
+    publishedBy: ctx.userId,
+    sessionId: meta.sessionId ?? "",
+    ...(meta.note ? { note: meta.note } : {}),
+    ...(meta.changes?.trim() ? { changes: meta.changes.trim().slice(0, 1000) } : {}),
+  });
   try {
-    return (existing ? await updateResource(ctx, existing.id, title, data) : await addResource(ctx, "artifact", title, data)) as Resource<AppAssetData>;
+    if (!existing) return (await addResource(ctx, "artifact", title, data)) as Resource<AppAssetData>;
+    // 更新：作者本人走常规更新；有编辑权限的成员（按 appId 发布）直接写资产——作者、脚本名不变，分享设置不动
+    if (existing.data.ownerId === ctx.userId) return (await updateResource(ctx, existing.id, title, data)) as Resource<AppAssetData>;
+    const updated = toResource(await updateAsset(ctx, existing.id, { name: title, data, kind: "app" })) as Resource<AppAssetData>;
+    // 别人的应用发了新版本（会以每个安装者已授予的权限运行）：单独记审计，作者能查到是谁、哪一版
+    await audit(ctx, "app.publish", existing.id, { version: data.version, owner: existing.data.ownerId });
+    return updated;
   } catch (e) {
     // 新应用的脚本已经上线、却没有记录：下线成墓碑，不留一个没人能管理的线上应用。
     // 更新已有应用时不动（线上是新版本、库里是旧版本，再发布一次即可对齐）。
@@ -479,17 +592,54 @@ export async function readAppBundle(ctx: Context, assetId: string, sha?: string)
   return Object.fromEntries(Object.entries(unzipSync(zip)).filter(([p]) => !p.endsWith("/")).map(([p, b]) => [`/${p}`, b]));
 }
 
-/** 资产库里的「发布」：HTML 资产直接发布；项目 zip 取其中可直接发布的静态目录。 */
-export async function publishAsset(ctx: Context, assetId: string, o: { name?: string }): Promise<Resource<AppAssetData>> {
+/**
+ * 回滚（spec 2026-10-07-app-creation-design.md §2.4）：把历史里某一版的构建产物、manifest 与源码快照重新发布成新版本，
+ * 历史记 note = rollback:vN。要对应用有编辑权限；工作空间关了发布时不能回滚。
+ */
+export async function rollbackApp(ctx: Context, assetId: string, version: number, signal?: AbortSignal): Promise<Resource<AppAssetData>> {
+  const cfg = await requirePublishSettings(ctx);
+  const a = (await resource(ctx, assetId, "artifact")) as Resource<AppAssetData>;
+  if (a.data.format !== "app") fail(400, "这不是应用");
+  if (a.permission !== "edit" && a.permission !== "manage") fail(403, "你对这个应用只有查看权限，不能发布新版本");
+  if (a.data.unpublishedAt) fail(400, "应用已下线，不能回滚");
+  const history = a.data.history ?? [];
+  const index = history.findIndex((h) => h.version === version);
+  const entry = index >= 0 ? history[index] : undefined;
+  if (!entry) fail(404, "找不到版本 v{version}（只保留最近 {max} 个版本）", { version, max: HISTORY_MAX });
+  if (version === a.data.version) fail(400, "已经是这个版本");
+  const files = await readAppBundle(ctx, a.id, entry!.bundleSha);
+  return publishFilesAsApp(ctx, cfg, a.name, files, {
+    appId: a.id,
+    manifest: manifestAt(history, index) ?? a.data.manifest,
+    spa: entry!.spa ?? true,
+    sourceSha: entry!.sourceSha,
+    note: `rollback:v${version}`,
+    description: a.data.description,
+    agentId: a.data.agentId,
+    sessionId: a.data.sessionId,
+    signal,
+  });
+}
+
+/** 发布配置；没开通 / 没开启时 400 并说明原因 */
+export async function requirePublishSettings(ctx: Context): Promise<PublishConfig> {
   const cfg = await publishSettingsFor(ctx);
   if (!cfg) {
     if (platformPublishConfig()) fail(400, "应用发布还没开启：在「设置 → 应用发布」里打开");
     fail(400, "这个 Studio 还没有开通应用发布（服务端未配置 Cloudflare）");
   }
+  return cfg!;
+}
+
+/** 资产库里的「发布」：HTML 资产直接发布；项目 zip 取其中可直接发布的静态目录。 */
+export async function publishAsset(ctx: Context, assetId: string, o: { name?: string }): Promise<Resource<AppAssetData>> {
+  const cfg = await requirePublishSettings(ctx);
   const a = (await resource(ctx, assetId, "artifact")) as Resource<ArtifactConfig>;
   const name = o.name?.trim() || a.name.replace(/\.zip$/i, "");
   let files: Record<string, Uint8Array>;
-  if (a.data.format === "html") files = { "/index.html": Buffer.from(a.data.content, "utf8") };
+  // 源码快照：HTML 页面就是它自己；项目包是包里除构建目录以外的全部文件——之后能在会话里恢复接着改
+  let source: Record<string, Uint8Array> | undefined;
+  if (a.data.format === "html") source = files = { "/index.html": Buffer.from(a.data.content, "utf8") };
   else if (a.data.format === "file" && a.data.mimeType === "application/zip") {
     const unzipped = unzipSync(new Uint8Array((await readAssetFile(ctx, assetId)).bytes));
     // save_asset 打的包有一个顶层目录（<项目名>/...）
@@ -503,8 +653,15 @@ export async function publishAsset(ctx: Context, assetId: string, o: { name?: st
     if (!root)
       fail(400, "这个项目里没有可直接发布的 index.html（dist / build / out / 根目录）。需要先构建：让 Agent 在沙箱里构建后用 publish_app 发布，或保存构建产物后再发布");
     files = root!;
+    const built = ["dist/", "build/", "out/"].find((p) => rel[`${p}index.html`]);
+    source = {};
+    for (const [p, b] of Object.entries(rel)) {
+      if ((built && p.startsWith(built)) || p.split("/").some((seg) => PROJECT_SKIP_DIRS.has(seg) || seg.startsWith("."))) continue;
+      source[`/${p}`] = b;
+    }
+    source = withoutSecrets(source);
   } else fail(400, "只有 HTML 资产和项目包（zip）可以发布");
-  const app = await publishFilesAsApp(ctx, cfg!, name, files!, { description: a.data.description, agentId: a.data.agentId, sessionId: a.data.sessionId, sourceAssetId: a.id });
+  const app = await publishFilesAsApp(ctx, cfg, name, files!, { description: a.data.description, agentId: a.data.agentId, sessionId: a.data.sessionId, sourceAssetId: a.id, source });
   await autoInstallForCreator(ctx, refOf(app.id), {});
   return app;
 }

@@ -29,13 +29,13 @@ export type LibraryItem = {
 export type Exposure = "public" | "members" | "link" | "private";
 
 export type LibraryScope = "all" | "mine" | "shared" | "trash";
-export type LibraryKindFilter = "all" | "page" | "file" | "app" | "message" | "table" | "conversation" | "agent" | "skill" | "tool" | "mcp" | "memory";
+export type LibraryKindFilter = "all" | "page" | "file" | "app" | "message" | "table" | "conversation" | "agent" | "skill" | "tool" | "mcp" | "memory" | "template";
 
 /**
  * 资产库里出现的类型（spec 2026-10-07-asset-governance-design.md §9.2）：工具、外部服务（MCP）、记忆也列出来，能按类型筛选，
  * 点开去「连接与能力」对应的页签；它们不能放进目录。模型连接只在设置里管，不进资产库。
  */
-export const LIBRARY_KINDS: AssetKind[] = ["folder", "page", "file", "app", "message", "table", "conversation", "agent", "skill", "tool", "mcp", "memory"];
+export const LIBRARY_KINDS: AssetKind[] = ["folder", "page", "file", "app", "message", "table", "conversation", "agent", "skill", "tool", "mcp", "memory", "template"];
 
 export const KIND_LABEL: Record<AssetKind, string> = {
   folder: t("目录"),
@@ -51,6 +51,7 @@ export const KIND_LABEL: Record<AssetKind, string> = {
   mcp: "MCP",
   provider: t("模型连接"),
   memory: t("kind::记忆"),
+  template: t("应用模板"),
 };
 
 export const SCOPE_OPTIONS: { value: LibraryScope; label: string }[] = [
@@ -62,7 +63,7 @@ export const SCOPE_OPTIONS: { value: LibraryScope; label: string }[] = [
 
 export const KIND_OPTIONS: { value: LibraryKindFilter; label: string }[] = [
   { value: "all", label: t("所有类型") },
-  ...(["page", "file", "app", "message", "table", "conversation", "agent", "skill", "tool", "mcp", "memory"] as const).map((k) => ({ value: k, label: KIND_LABEL[k] })),
+  ...(["page", "file", "app", "template", "message", "table", "conversation", "agent", "skill", "tool", "mcp", "memory"] as const).map((k) => ({ value: k, label: KIND_LABEL[k] })),
 ];
 
 export const VISIBILITY_SHORT: Record<AssetVisibility, string> = { private: t("私有"), view: t("成员可查看"), edit: t("成员可编辑") };
@@ -93,6 +94,12 @@ export const purgeCountdown = (days: number) => (days <= 0 ? t("即将彻底删�
 export const SCOPE_TITLE: Record<LibraryScope, string> = { all: t("资产库"), mine: t("我的资产"), shared: t("共享给我"), trash: t("回收站") };
 
 /** 回收站里可以恢复、可以放进目录的类型（与服务端 TRASHABLE / FOLDERABLE 一致）；其余类型删除即彻底删除 */
+/**
+ * 直接移到回收站、不弹确认（只给撤销提示）：能恢复的单个资产。目录会连同里面的内容一起移走，仍要确认；
+ * 已在回收站里的再删就是彻底删除，也要确认（docs/superpowers/reviews/2026-10-07-confirmations.md）。
+ */
+export const trashWithoutConfirm = (item: { kind: AssetKind; deletedAt?: number | null }) => TRASHABLE.includes(item.kind) && !item.deletedAt && item.kind !== "folder";
+
 export const TRASHABLE: AssetKind[] = ["folder", "page", "file", "message", "conversation"];
 
 /**

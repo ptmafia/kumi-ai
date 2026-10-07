@@ -10,9 +10,10 @@ export type Kind =
   | "folder"
   | "conversation"
   | "message"
-  | "table";
+  | "table"
+  | "template";
 /** 资产类型（docs/superpowers/specs/2026-10-07-asset-model-design.md）：artifact 类型族细分为 page / file / app */
-export type AssetKind = "folder" | "file" | "page" | "app" | "skill" | "agent" | "tool" | "mcp" | "provider" | "memory" | "conversation" | "message" | "table";
+export type AssetKind = "folder" | "file" | "page" | "app" | "skill" | "agent" | "tool" | "mcp" | "provider" | "memory" | "conversation" | "message" | "table" | "template";
 export type AssetPermission = "none" | "view" | "edit" | "manage";
 export type AssetVisibility = "private" | "view" | "edit";
 export type Resource<T = any> = {
@@ -298,7 +299,27 @@ export type AppSummary = {
   mine: boolean;
   available: boolean;
   unavailableReason?: string;
+  /** 持续迭代与阶段（docs/superpowers/specs/2026-10-07-app-creation-design.md §4）：能不能发布新版本、有没有源码快照、
+   * 已上架商店、版本数、最近一次发布所在的会话（自己看得到时才有） */
+  canEdit: boolean;
+  hasSource: boolean;
+  listed: boolean;
+  versions: number;
+  buildSessionId?: string;
 };
+/** 做应用的前置条件（GET /apps/create/readiness） */
+export type AppCreateReadiness = {
+  canCreate: boolean;
+  missing: ("viewer" | "publish_unavailable" | "publish_disabled" | "sandbox_missing")[];
+  isOwner: boolean;
+  agents: { id: string; name: string }[];
+  builderAgentId: string | null;
+  noProvider: boolean;
+};
+/** 制作中（GET /apps/builds）：还没发布的「做应用 / 迭代应用」会话 */
+export type AppBuild = { sessionId: string; title: string; mode: "describe" | "template" | "iterate"; appId: string | null; running: boolean; createdAt: number; updatedAt: number };
+/** 应用的一个发布版本（GET /apps/:ref/versions，新的在前） */
+export type AppVersion = { version: number; publishedAt: number; publishedBy: string; publishedByName: string; hasSource: boolean; note?: string; changes?: string; current: boolean };
 export type AppInstallState = {
   installed: boolean;
   pinned: boolean;

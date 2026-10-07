@@ -17,6 +17,9 @@ import { AppToolAgentsView } from "./AppToolAgentsView";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ShareDialog } from "../assets/ShareDialog";
 import { createHostBridge } from "./bridge";
+import { useConfirm } from "@/components/useConfirm";
+import { AppVersionsDialog, SaveTemplateDialog } from "./AppIterationDialogs";
+import { CreateAppDialog } from "./CreateAppDialog";
 import { needsConsent } from "./model";
 import { t } from "@/lib/i18n";
 
@@ -24,7 +27,18 @@ import { t } from "@/lib/i18n";
  * 应用页 #/apps/:ref（spec 2026-10-06 §3）：授权页 → 应用栏 + AppFrame。宿主桥只认这个 iframe、这个应用的源，
  * 把应用的调用转给 /api/apps/:ref/invoke；应用触发的需确认操作在应用栏里由用户批准或拒绝。
  */
-export function AppPage({ appRef, refresh, isPlatformAdmin = false }: { appRef: AppRef; refresh: () => Promise<void>; isPlatformAdmin?: boolean }) {
+export function AppPage({
+  appRef,
+  refresh,
+  isPlatformAdmin = false,
+  canEditWorkspace = true,
+}: {
+  appRef: AppRef;
+  refresh: () => Promise<void>;
+  isPlatformAdmin?: boolean;
+  /** 工作空间角色不是查看者（查看者不能发起会话，也就不能迭代） */
+  canEditWorkspace?: boolean;
+}) {
   const [detail, setDetail] = useState<AppDetail | null>(null);
   const [error, setError] = useState<{ status?: number; message: string } | null>(null);
   const [bindings, setBindings] = useState<Record<string, string>>({});
@@ -32,7 +46,11 @@ export function AppPage({ appRef, refresh, isPlatformAdmin = false }: { appRef: 
   const [approvals, setApprovals] = useState<PendingApproval[]>([]);
   const [permsOpen, setPermsOpen] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [versionsOpen, setVersionsOpen] = useState(false);
+  const [templating, setTemplating] = useState(false);
+  const [iterating, setIterating] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
+  const [confirmEl, ask] = useConfirm();
 
   const load = useCallback(async () => {
     try {
@@ -206,12 +224,35 @@ export function AppPage({ appRef, refresh, isPlatformAdmin = false }: { appRef: 
         onDecide={(id, ok) => void decide(id, ok)}
         onTogglePin={(v) => void togglePin(v)}
         onShare={() => setSharing(true)}
-        onUninstall={() => void uninstall()}
+        onUninstall={() =>
+          // 卸载会丢掉插槽绑定、已授权的权限和给 Agent 的工具；再装要重新授权（应用数据保留）
+          ask({
+            title: t("卸载「{name}」？", { name: detail.name }),
+            description: t("会从菜单移除，并清除你给它的授权、Agent 绑定和工具设置；你在应用里的数据会保留，重新安装时需要再次授权。"),
+            confirmLabel: t("卸载"),
+            onConfirm: uninstall,
+          })
+        }
         isPlatformAdmin={isPlatformAdmin}
-        onListInStore={() => void listInStore()}
+        onListInStore={() =>
+          ask({
+            title: t("上架到应用商店？"),
+            description: t("「{name}」当前版本的快照会出现在所有工作空间的「探索应用」里，任何成员都能安装。之后作者再发布不会影响商店里的版本。", { name: detail.name }),
+            confirmLabel: t("上架"),
+            tone: "primary",
+            onConfirm: listInStore,
+          })
+        }
         onManage={detail.source === "workspace" ? () => go({ name: "asset", assetId: appRef.slice(4) }) : undefined}
         onPermissions={() => setPermsOpen(true)}
+        onVersions={() => setVersionsOpen(true)}
+        onSaveTemplate={() => setTemplating(true)}
+        onIterate={detail.source === "workspace" && detail.canEdit && canEditWorkspace ? () => setIterating(true) : undefined}
       />
+      {confirmEl}
+      {versionsOpen && <AppVersionsDialog detail={detail} onClose={() => setVersionsOpen(false)} onRolledBack={() => void load()} />}
+      {templating && <SaveTemplateDialog detail={detail} onClose={() => setTemplating(false)} />}
+      {iterating && <CreateAppDialog initial={{ mode: "iterate", appId: appRef.slice(4) }} onClose={() => setIterating(false)} />}
       {/* 分享：应用的可见性 / 授权即资产的（spec 2026-10-07-asset-governance-design.md §9.3）；商店应用（store:）不能分享 */}
       {sharing && appRef.startsWith("res:") && (
         <ShareDialog

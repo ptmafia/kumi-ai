@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AppWindow, Bot, Brain, ChevronRight, FileText, FileCode, Folder, FolderPlus, MessageSquareText, MessagesSquare, MoreHorizontal, Plug, Sparkles, Table2, Trash2, Wrench } from "lucide-react";
+import { AppWindow, Bot, Brain, ChevronRight, FileText, FileCode, Folder, FolderPlus, MessageSquareText, MessagesSquare, MoreHorizontal, Plug, Sparkles, Table2, Trash2, Wrench, LayoutTemplate } from "lucide-react";
 import { toast } from "sonner";
 import type { Bootstrap, AssetKind } from "../../../shared/types";
 import { api, del, patch, post } from "@/api";
@@ -49,6 +49,7 @@ import {
   type LibraryPage,
   type LibraryKindFilter,
   type LibraryScope,
+  trashWithoutConfirm,
 } from "./library";
 import { t } from "@/lib/i18n";
 
@@ -65,6 +66,7 @@ const ICON: Partial<Record<AssetKind, typeof Folder>> = {
   tool: Wrench,
   mcp: Plug,
   memory: Brain,
+  template: LayoutTemplate,
 };
 
 /** 追加下一页的状态：idle 可以继续加载；error 显示原因和重试，已加载的内容保留 */
@@ -142,6 +144,16 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
 
   const inFolder = browsing({ scope, q });
   const trash = scope === "trash";
+  // 能恢复的单个资产：直接移到回收站，提示里带「撤销」，不再弹确认
+  const trashNow = async (item: LibraryItem) => {
+    try {
+      await del(`/assets/${item.id}`);
+      toastTrashed(item, reload);
+      await reload();
+    } catch (e) {
+      toast.error(t("删除失败：{error}", { error: (e as Error).message }));
+    }
+  };
   const restore = async (item: LibraryItem) => {
     try {
       await post(`/assets/${item.id}/restore`);
@@ -304,7 +316,7 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
                     item={item}
                     transferable={canWrite && canTransfer(item, me)}
                     transferBlocked={noCandidates ? noTransferCandidatesReason() : null}
-                    onPick={(type) => setPending({ type, item })}
+                    onPick={(type) => (type === "delete" && trashWithoutConfirm(item) ? void trashNow(item) : setPending({ type, item }))}
                   />
                 )}
               </li>

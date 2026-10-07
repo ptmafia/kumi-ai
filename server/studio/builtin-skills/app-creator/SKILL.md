@@ -3,7 +3,7 @@ name: app-creator
 description: 创建或改进 Pi Studio 应用（Web 应用插件）。当用户要求"做一个应用 / 做个小工具 / 做一个能调用 Agent 的页面 / 把这个流程做成应用 / 改进某个应用"时使用。应用在沙箱里用模板开发、构建，经 publish_app 发布后成为 Studio 的一部分：自动安装并固定到用户的菜单栏，可以分享给同空间的人，并能以使用者身份调用 Agent、保存数据、读写资产库。
 metadata:
   builtin: "true"
-  version: "1.0"
+  version: "1.1"
 ---
 
 # 应用创建器
@@ -13,6 +13,12 @@ Pi Studio 里「一切扩展都是应用」。应用是一套静态前端（HTML
 
 ## 工作流程
 
+0. **改已有应用、或从团队模板起步时，先恢复源码**（不要从头重写）：
+   - 改已有应用：`open_app_project { app: "<应用 id 或名字>" }`，源码恢复到 `/home/user/projects/<目录>/`；改完构建后 `publish_app` **传 `appId`** 发布新版本（名字、作者、用户的安装和数据都不变；别人做的应用只要你有编辑权限也能这样更新）。
+   - 从团队模板起步：`open_app_project { template: "<模板 id>" }`，把 `studio-app.json` 里的 `name` 改成新应用名，发布时**不传 `appId`**——这是一个新应用。
+   - **先读上下文再动手**：结果里的 `context.notes` 是项目说明 `APP_NOTES.md`，`context.recentChanges` 是最近几版谁改了什么。按里面记下的约定和决定改，不要推翻之前定好的东西（除非用户要求）。
+   - 如果就在之前做这个应用的会话里接着改，对话上下文都还在；沙箱里项目目录还在就直接改，不在了（沙箱已回收）再 `open_app_project` 恢复。
+   - 工具结果里的 `next` 就是下一步要做的事。之后的第 1–5 步照常，只是不需要再复制模板。
 1. **弄清楚要做什么**：应用给谁用、核心操作是什么、需要 Agent 做什么、要记住哪些数据（只属于自己的，还是整个空间共享的）。不清楚就先问用户。
 2. **从模板开始**：把本技能的 `templates/vite-ts/` 整个复制到 `/home/user/projects/<应用名>/`（应用名用英文小写和连字符，它会出现在访问地址里）：
    ```bash
@@ -20,12 +26,22 @@ Pi Studio 里「一切扩展都是应用」。应用是一套静态前端（HTML
    cd /home/user/projects/<应用名> && npm install
    ```
    技能目录的位置见系统提示词里技能列表给出的路径。模板已经接好 SDK、manifest、Studio 主题（`src/studio-theme.css`）和相对路径构建（`base: "./"`）。也可以换成 React / Vue 等框架，但要保留 `src/studio-sdk.js`、`src/studio-theme.css`、`studio-app.json`，并保持相对路径构建；Vite 项目还要保留 `vite.config.ts` 里的 `allowedHosts: true`（否则预览打不开）。
-3. **写 `studio-app.json`**（见下文），只申请真正用到的权限。
-4. **写应用**：界面要完整可用，有加载中、空状态、出错状态；适配窄屏；中文文案；**外观严格遵循下文「界面风格」**，和 Studio 主界面一致。
+3. **写 `studio-app.json`**（见下文），只申请真正用到的权限。同时填好项目根目录的 **`APP_NOTES.md`**（模板里有骨架）——这是给之后接着改的人（包括换了会话的你、团队里的其他人）看的项目说明：
+   ```markdown
+   # <应用名>
+   ## 用途与使用者
+   ## 页面与主要操作
+   ## 数据（app 数据的键、共享还是个人、字段）
+   ## 关键决定（为什么这样做，用户明确要求过的事）
+   ## 待办 / 已知问题
+   ```
+   每次发布前更新它（尤其是「关键决定」和「待办」），它会随源码一起保存。
+4. **写应用**：界面要完整可用，有加载中、空状态、出错状态；适配窄屏；文案用用户使用的语言；**外观严格遵循下文「界面风格」**，和 Studio 主界面一致。
 5. **构建并自查**：`npm run build`；需要看效果时 `npx vite preview --host 0.0.0.0 --port 4173` 后用 `preview_app` 预览。注意：在预览里应用连不上 Studio（`studio.ready()` 会报错），这是正常的——模板会显示「请在 Pi Studio 的应用页里打开」；只有发布后在 Studio 里打开才能调用能力。
-6. **发布**：`publish_app`，`path` 填构建产物目录（例如 `/home/user/projects/<应用名>/dist`），`name` 填应用名。
+6. **发布**：`publish_app`，`path` 填构建产物目录（例如 `/home/user/projects/<应用名>/dist`），`name` 填应用名，`changes` 写这一版做了什么（第一版写「首个版本：……」）。
    `publish_app` 会自己去项目根目录（dist 的上一级）读 `studio-app.json` 和 `tools.js`，**不要**把它们复制进 dist（它们不该作为公开文件发布）。发布后应用自动安装到用户菜单栏，告诉用户可以在侧边栏的「应用」里打开，并说明它申请了哪些权限。
-7. **改进**：改代码后用**同一个 name** 再次 `publish_app`，就是新版本；用户的安装和数据都保留。新版本多申请的权限要用户下次打开时确认。
+7. **改进**：改代码、更新 `APP_NOTES.md` 后再次 `publish_app` 就是新版本（同一个会话里用同一个 name，或任何时候传 `appId`），**`changes` 里用一两句话写这一版改了什么**（会进版本历史）；用户的安装和数据都保留。新版本多申请的权限要用户下次打开时确认。
+   发布会同时保存项目源码（项目根目录里除 `node_modules`、隐藏目录和构建目录以外的文件），所以之后在任何会话里都能用 `open_app_project` 接着改；结果里 `sourceSaved: false` 时说明原因（`sourceNote`），并提醒用户。项目一定要放在 `/home/user/projects/<应用名>/` 下。
 
 ## studio-app.json
 

@@ -9,6 +9,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { FormRow } from "@/components/FormRow";
 import { StatusPill } from "@/components/StatusPill";
 import { useDiscardGuard } from "@/components/useDiscardGuard";
+import { useConfirm } from "@/components/useConfirm";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -34,6 +35,7 @@ const DRAWER_EXIT_MS = 180;
  */
 export function MembersPage({ data }: { data: Bootstrap }) {
   const [load, setLoad] = useState<Load>({ status: "loading" });
+  const [confirmEl, ask] = useConfirm();
   const reload = useCallback(() => {
     setLoad((l) => (l.status === "ready" ? l : { status: "loading" }));
     return Promise.all([api<Member[]>("/members"), api<PendingInvite[]>("/members/invites")])
@@ -79,6 +81,7 @@ export function MembersPage({ data }: { data: Bootstrap }) {
 
   return (
     <>
+      {confirmEl}
       <SettingsHeader
         title={t("成员")}
         description={t("用邀请链接添加成员：Pi Studio 不会发送邮件，请把链接复制给对方。对方打开链接后自己设置密码（已有账号的用该邮箱登录）即可加入。链接 7 天有效，只能使用一次。")}
@@ -149,15 +152,20 @@ export function MembersPage({ data }: { data: Bootstrap }) {
                     <Button
                       variant="ghost"
                       size="sm"
-                      onClick={async () => {
-                        try {
-                          await del(`/members/invites/${i.id}`);
-                          await reload();
-                          toast.success(t("已撤销邀请"));
-                        } catch (e) {
-                          toast.error(t("撤销失败：{message}", { message: (e as Error).message }));
-                        }
-                      }}
+                      onClick={() =>
+                        // 对方手里的链接会立刻失效：确认一次（重新生成链接同样有确认）
+                        ask({
+                          title: t("撤销邀请？"),
+                          description: t("发给 {email} 的邀请链接会立刻失效；之后要邀请需要重新生成并再发一次。", { email: i.email }),
+                          confirmLabel: t("撤销邀请"),
+                          errorPrefix: t("撤销失败："),
+                          successMessage: t("已撤销邀请"),
+                          onConfirm: async () => {
+                            await del(`/members/invites/${i.id}`);
+                            await reload();
+                          },
+                        })
+                      }
                     >
                       {t("撤销")}
                     </Button>

@@ -2,10 +2,27 @@ import type { AppSummary } from "../../../shared/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AppIcon } from "./AppIcon";
+import { STAGE_LABEL, stageOf } from "./creation";
 import { t } from "@/lib/i18n";
 
-/** 探索应用页的卡片（spec 2026-10-06 §6）。作者自己的卡片多一个「分享…」（打开通用分享对话框）。 */
-export function AppCard({ app, onOpen, onShare, onUninstall }: { app: AppSummary; onOpen: () => void; onShare?: () => void; onUninstall?: () => void }) {
+/**
+ * 探索应用页的卡片（spec 2026-10-06 §6）。作者自己的卡片多一个「分享…」（打开通用分享对话框）并标出阶段
+ * （仅自己可见 → 已分享到空间 → 已上架商店）；能编辑的应用多一个「继续迭代」（docs/superpowers/specs/2026-10-07-app-creation-design.md §2.5）。
+ */
+export function AppCard({
+  app,
+  onOpen,
+  onShare,
+  onUninstall,
+  onIterate,
+}: {
+  app: AppSummary;
+  onOpen: () => void;
+  onShare?: () => void;
+  onUninstall?: () => void;
+  onIterate?: () => void;
+}) {
+  const stage = stageOf(app);
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-border-soft bg-surface p-4">
       <div className="flex items-start gap-3">
@@ -19,12 +36,8 @@ export function AppCard({ app, onOpen, onShare, onUninstall }: { app: AppSummary
         {app.source === "store" && <Badge variant="info">{t("商店")}</Badge>}
         {app.mine && (
           // 英文 / 日文更长：标签可以收缩截断（悬停看全文），不把应用名挤没
-          <Badge
-            variant={app.visibility === "workspace" ? "ok" : "neutral"}
-            className="min-w-0 shrink"
-            title={app.visibility === "workspace" ? t("已分享") : t("仅自己可见")}
-          >
-            <span className="truncate">{app.visibility === "workspace" ? t("已分享") : t("仅自己可见")}</span>
+          <Badge variant={stage === "private" ? "neutral" : stage === "listed" ? "info" : "ok"} className="min-w-0 shrink" title={STAGE_LABEL[stage]}>
+            <span className="truncate">{STAGE_LABEL[stage]}</span>
           </Badge>
         )}
       </div>
@@ -39,6 +52,11 @@ export function AppCard({ app, onOpen, onShare, onUninstall }: { app: AppSummary
         {!app.available && app.installed && onUninstall && (
           <Button size="sm" variant="secondary" onClick={onUninstall}>
             {t("卸载")}
+          </Button>
+        )}
+        {onIterate && (
+          <Button size="sm" variant="ghost" onClick={onIterate}>
+            {t("继续迭代")}
           </Button>
         )}
         {onShare && (

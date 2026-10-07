@@ -70,7 +70,6 @@ const dict: Record<string, string> = {
   "这个范围里还没有记忆": "No memory in this scope yet",
   "换个关键词，或者清空搜索查看全部 {n} 条记忆。": "Try a different keyword, or clear the search to see all {n} memories.",
   "删除记忆『{name}』？": "Delete memory \"{name}\"?",
-  "删除后将不再注入新的运行。已经存在的历史会话不会被重写。": "Once deleted, it won't be added to new runs. Existing conversations won't be rewritten.",
   "删除记忆失败：": "Couldn't delete the memory: ",
   "记忆已删除": "Memory deleted",
   "全部": "All",
@@ -280,5 +279,6 @@ const dict: Record<string, string> = {
   "noun::连接": "connection",
   "noun::记忆": "memory",
   "digest::摘要": "Digest",
+  "删除后无法恢复，也不会再注入新的运行。已经存在的历史会话不会被重写。": "This can’t be undone, and it won’t be injected into new runs. Existing conversations are not rewritten.",
 };
 export default dict;

@@ -10,7 +10,7 @@ import { readdir, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { In, IsNull, LessThan, MoreThan } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { AppTokens, AssetApps, AssetFiles, Assets, AssetVersions, AuthSessions, Events, Idempotency, Invites, OAuthStates, RunCommands, Runs, Spans, SystemMeta } from "../db/entities.ts";
+import { AppTokens, AssetApps, AssetFiles, AssetTemplates, Assets, AssetVersions, AuthSessions, Events, Idempotency, Invites, OAuthStates, RunCommands, Runs, Spans, SystemMeta } from "../db/entities.ts";
 import { dataDir, now, type Context } from "../store";
 import { expiredTrash, purgeAsset } from "../assets/repo";
 import { pruneNotifications } from "../assets/notifications";
@@ -98,7 +98,7 @@ const BLOB_GRACE_MS = 7 * DAY;
 
 /**
  * 文件正文回收：内容寻址存储，资产删了（或更新出新版本后旧版本也删了）正文不会自动删。
- * 引用 = 本空间文件 / 应用资产（含回收站里的）当前明细与全部历史版本里出现的 sha。
+ * 引用 = 本空间文件 / 应用 / 团队模板资产（含回收站里的）当前明细与全部历史版本里出现的 sha（应用的发布历史在明细里，每一版的构建产物与源码快照都算引用）。
  * 只删超过 7 天的：storeAssetBytes 先写正文、再登记资产，刚写入的可能还没有引用。商店快照（__store__）不在这里管。
  */
 async function collectBlobs(): Promise<number> {
@@ -142,7 +142,7 @@ async function referencedShas(workspaceId: string): Promise<Set<string>> {
   const add = (text: string | null | undefined) => {
     for (const m of String(text ?? "").match(SHA) ?? []) out.add(m);
   };
-  const assets = await repo(Assets).find({ where: { workspaceId, kind: In(["file", "app"]) }, select: { id: true, kind: true, locatorId: true } });
+  const assets = await repo(Assets).find({ where: { workspaceId, kind: In(["file", "app", "template"]) }, select: { id: true, kind: true, locatorId: true } });
   const locators = (kind: string) => assets.filter((a) => a.kind === kind && a.locatorId).map((a) => a.locatorId!);
   // 历史版本：本空间全部资产的（文件可能后来变成了页面，旧版本里的 sha 仍然可以回滚、下载——资产终审 I4）
   for (let skip = 0; ; skip += 500) {
@@ -154,6 +154,8 @@ async function referencedShas(workspaceId: string): Promise<Set<string>> {
   for (let i = 0; i < files.length; i += 500) for (const f of await repo(AssetFiles).find({ where: { id: In(files.slice(i, i + 500)) }, select: { id: true, sha: true } })) add(f.sha);
   const apps = locators("app");
   for (let i = 0; i < apps.length; i += 500) for (const a of await repo(AssetApps).find({ where: { id: In(apps.slice(i, i + 500)) }, select: { id: true, data: true } })) add(a.data);
+  const templates = locators("template");
+  for (let i = 0; i < templates.length; i += 500) for (const t of await repo(AssetTemplates).find({ where: { id: In(templates.slice(i, i + 500)) }, select: { id: true, sourceSha: true } })) add(t.sourceSha);
   return out;
 }
 

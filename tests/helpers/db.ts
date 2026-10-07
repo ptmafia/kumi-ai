@@ -150,6 +150,8 @@ const TABLE_ENTITY = {
   asset_messages: "AssetMessages",
   asset_tables: "AssetTables",
   table_rows: "TableRows",
+  asset_templates: "AssetTemplates",
+  app_builds: "AppBuilds",
 } as const;
 export type TableName = keyof typeof TABLE_ENTITY;
 

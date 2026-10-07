@@ -51,6 +51,8 @@ import { saveSkillFiles, skillFile } from "../skills";
 import { readSandboxDirFiles, readSandboxPath, storeAssetBytes } from "./assets";
 import { publishFilesAsApp, publishSettingsFor, readSandboxManifest, TOOLS_PATH } from "./cloudflare-publish";
 import { appsWithToolsFor, autoInstallForCreator, refOf } from "./apps/installs";
+import { captureSource, NOTES_FILE, openProject } from "./apps/project";
+import { markBuildPublished } from "./apps/builds";
 import { appToolName, callAppTool } from "./apps/app-tools";
 import { hostBlockedHint, waitForHttp } from "./preview";
 import { builtinSkillAllowed, builtinSkillsFor } from "./builtin-skills";
@@ -615,14 +617,27 @@ const previewAppParams = Type.Object({
 
 const publishAppParams = Type.Object({
   path: Type.String({ description: "沙箱里要发布的目录：根部有 index.html 的静态站点或构建产物（如 /home/user/projects/app/dist）" }),
-  name: Type.String({ description: "应用名（英文小写最好，会出现在访问地址里）；同名再次发布会更新同一个应用" }),
+  name: Type.Optional(Type.String({ description: "应用名（英文小写最好，会出现在访问地址里）；同名再次发布会更新同一个应用。传了 appId 时不用填（沿用原名）" })),
+  appId: Type.Optional(
+    Type.String({ description: "给已有应用发布新版本时传它的 id（open_app_project 返回的 app.id）：别人做的应用也能更新（需要编辑权限），名字与作者不变" }),
+  ),
   description: Type.Optional(Type.String({ description: "一句话说明" })),
+  changes: Type.Optional(
+    Type.String({ description: "这一版改了什么（一两句话，面向之后接着改的人）：会记进版本历史，下次 open_app_project 时一起返回" }),
+  ),
   spa: Type.Optional(Type.Boolean({ description: "单页应用（前端路由）：找不到的路径回退到 index.html，默认 true" })),
   agents: Type.Optional(
     Type.Record(Type.String(), Type.String(), {
       description: "studio-app.json 里 Agent 插槽 → 本空间 Agent id（作者自己那份的绑定）；不填时每个插槽都绑定当前 Agent",
     }),
   ),
+});
+
+const openAppProjectParams = Type.Object({
+  app: Type.Optional(Type.String({ description: "要接着改的应用：应用 id（publish_app 返回的 id）或应用名" })),
+  template: Type.Optional(Type.String({ description: "团队模板 id：从模板起步做新应用时传它" })),
+  into: Type.Optional(Type.String({ description: "恢复到 /home/user/projects/ 下的目录名，默认用应用 / 模板名" })),
+  overwrite: Type.Optional(Type.Boolean({ description: "目标目录已有文件时覆盖同名文件（默认不覆盖、报错）" })),
 });
 
 const runSkillScriptParams = Type.Object({
@@ -1795,7 +1810,8 @@ export async function compileTools(
       description:
         "把沙箱里构建好的静态站点（根部有 index.html，例如 Vite / React 项目的 dist 目录）发布成 Studio 应用：上线到 Cloudflare、记录到资产库、" +
         "为用户安装并固定到菜单栏（appUrl 是 Studio 里打开它的地址）。项目根目录的 studio-app.json 是应用的 manifest（名称、Agent 插槽、权限，见 app-creator 技能）。" +
-        "需要构建的项目先在沙箱里 npm run build。同名再次发布即更新版本。发布需要用户确认。",
+        "需要构建的项目先在沙箱里 npm run build。同名再次发布即更新版本；改已有应用（open_app_project 恢复的）时传 appId 发布新版本。" +
+        "发布时会同时保存项目源码（项目根目录 = studio-app.json 所在目录，或 dist / build / out 的上一级，跳过 node_modules），之后可以在任何会话里用 open_app_project 恢复接着改。发布需要用户确认。",
       parameters: publishAppParams,
       executionMode: "sequential",
       async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
@@ -1805,19 +1821,34 @@ export async function compileTools(
         requireEdit(toolContext.ctx);
         const cfg = await publishSettingsFor(toolContext.ctx);
         if (!cfg) fail(400, "应用发布配置已被移除");
+        if (!params.name?.trim() && !params.appId) fail(400, "需要 name（新应用）或 appId（给已有应用发布新版本）");
+        // 按应用发布：先确认能发布新版本，不白读一遍沙箱文件（发布时在锁里还会再查一次）
+        if (params.appId) {
+          const target = await resource(toolContext.ctx, params.appId, "artifact");
+          if (target.data?.format !== "app") fail(400, "appId 不是应用");
+          if (target.permission !== "edit" && target.permission !== "manage") fail(403, "你对这个应用只有查看权限，不能发布新版本");
+        }
+        const absR = await toolContext.env.absolutePath(params.path, context);
+        if (!absR.ok) fail(400, "沙箱路径无效：{error}", { error: absR.error.message });
+        const publishDir = absR.value.replace(/\/+$/, "") || "/";
         // 应用即扩展：项目里的 studio-app.json（发布目录或其上两级）是应用的 manifest；没有就是纯展示应用
-        const found = await readSandboxManifest(toolContext.env, params.path, context);
+        const found = await readSandboxManifest(toolContext.env, publishDir, context);
         const manifest = found?.manifest;
         // 插槽绑定在发布前校验：Agent id 不存在时不能先把线上应用改了再报错
         for (const agentId of Object.values(params.agents ?? {})) await resource(toolContext.ctx, agentId, "agent");
-        const files = await readSandboxDirFiles(toolContext.env, params.path, context);
+        const files = await readSandboxDirFiles(toolContext.env, publishDir, context);
+        // 源码快照（持续迭代）：在改动发布文件之前取，项目根就是发布目录时直接复用
+        const source = await captureSource(toolContext.env, publishDir, found?.dir, files, context);
         if (found?.tools !== undefined) files[TOOLS_PATH] = Buffer.from(found.tools, "utf8");
         // 发布目录就是项目根目录时，manifest 与工具源码不能作为公开静态文件（审查 I6）
-        if (found && found.dir.replace(/\/+$/, "") === params.path.replace(/\/+$/, "")) {
+        if (found && found.dir.replace(/\/+$/, "") === publishDir) {
           delete files["/studio-app.json"];
           delete files["/tools.js"];
         }
-        const app = await publishFilesAsApp(toolContext.ctx, cfg!, params.name, files, {
+        const app = await publishFilesAsApp(toolContext.ctx, cfg!, params.name?.trim() ?? "", files, {
+          ...(params.appId ? { appId: params.appId } : {}),
+          ...(source.files ? { source: source.files } : {}),
+          ...(params.changes ? { changes: params.changes } : {}),
           description: params.description,
           agentId: toolContext.agentId,
           sessionId: toolContext.sessionId,
@@ -1828,6 +1859,10 @@ export async function compileTools(
         const ref = refOf(app.id);
         const bindings = Object.fromEntries(Object.keys(app.data.manifest.agents).map((slot) => [slot, params.agents?.[slot] ?? toolContext.agentId]));
         await autoInstallForCreator(toolContext.ctx, ref, bindings);
+        // 应用已经上线、版本已写库：登记失败只记日志，不能把这次发布报成失败（否则 Agent 会重发一版，终审 I5）
+        await markBuildPublished(toolContext.ctx, toolContext.sessionId, app.id).catch((e) =>
+          console.warn("[apps] 登记发布失败：" + (e instanceof Error ? e.message : String(e))),
+        );
         emit(toolContext.ctx, toolContext.runId, "artifact_created", { id: app.id, name: app.name });
         return textResult({
           published: true,
@@ -1836,6 +1871,9 @@ export async function compileTools(
           ref,
           name: app.name,
           version: app.data.version,
+          sourceSaved: !!app.data.sourceSha && !!source.files,
+          ...(source.note ? { sourceNote: source.note } : {}),
+          iterate: `之后在任何会话里接着改：open_app_project { app: "${app.id}" }，改完构建后 publish_app 传 appId: "${app.id}"`,
           appUrl: `#/apps/${ref}`,
           url: app.data.url,
           files: app.data.fileCount,
@@ -1845,6 +1883,44 @@ export async function compileTools(
       },
     };
     tools.push(publishApp);
+
+    // 持续迭代：把应用（或团队模板）的源码恢复到沙箱接着改（spec 2026-10-07-app-creation-design.md §2.2）。只写沙箱，不需要确认。
+    tc.labels.set("open_app_project", "打开应用源码");
+    tc.approvalPolicy.set("open_app_project", () => false);
+    markIdempotent(tc, "open_app_project", false);
+    const openAppProject: AgentHarnessTool<StudioToolContext, typeof openAppProjectParams, Record<string, never>> = {
+      name: "open_app_project",
+      label: "打开应用源码",
+      description:
+        "把已发布应用（或团队模板）的项目源码恢复到沙箱 /home/user/projects/<目录>/，用来接着改已有应用、或从模板起步做新应用。" +
+        "改已有应用：恢复 → 修改 → npm install && npm run build → publish_app 传 appId 发布新版本（不要换名字另建应用）。" +
+        "从模板起步：恢复 → 改 studio-app.json 里的 name 等 → 构建 → publish_app 用新名字发布（不传 appId）。",
+      parameters: openAppProjectParams,
+      executionMode: "sequential",
+      async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
+        if (!toolContext.env)
+          return { content: [{ type: "text", text: "沙箱不可用，无法恢复源码。" }], details: {}, isError: true } as AgentToolResult<Record<string, never>>;
+        await check(toolContext, context);
+        const opened = await openProject(toolContext.ctx, toolContext.env, params, context);
+        const build = opened.hasPackageJson ? `cd ${opened.path} && npm install && npm run build` : "（纯静态项目，不需要构建）";
+        const publishPath = opened.hasPackageJson ? `${opened.path}/dist` : opened.path;
+        const next = opened.app
+          ? opened.app.canPublish
+            ? `修改代码 → ${build} → publish_app { path: "${publishPath}", appId: "${opened.app.id}" } 发布 v${opened.app.version + 1}`
+            : `你对这个应用只有查看权限：可以参考源码，但不能给它发布新版本；要发布就用新名字发布成自己的应用（不传 appId）`
+          : `改 studio-app.json 里的 name 等成新应用 → ${build} → publish_app { path: "${publishPath}", name: "<新应用名>" }（不传 appId）`;
+        return textResult({
+          opened: true,
+          ...opened,
+          ...(opened.from === "bundle" ? { note: "这个应用没有保存源码（例如从资产发布的），恢复的是构建产物：直接改这些文件后发布，下次发布就会保存源码。" } : {}),
+          contextHint: opened.context.notesMissing
+            ? `项目里还没有 ${NOTES_FILE}：先根据现有代码和下面的版本记录写一份（用途、使用者、数据结构、关键决定、待办），之后每次发布前更新它`
+            : `先读 context.notes（${NOTES_FILE}）和 context.recentChanges 了解来龙去脉再动手；改完更新 ${NOTES_FILE}，发布时用 changes 写这一版改了什么`,
+          next,
+        });
+      },
+    };
+    tools.push(openAppProject);
   }
 
   // 沙箱产出进资产库：写好的项目、生成的 pdf / html / 图片 / 表格，用户在资产库预览和下载。

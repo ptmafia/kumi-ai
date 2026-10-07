@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { go } from "@/app/useRoute";
+import { useConfirm } from "@/components/useConfirm";
 import { t } from "@/lib/i18n";
 import { FIELD_LABEL, LIMITS, NUMBER_FIELDS, type NumberField } from "../model";
 import { REASONING_OPTIONS, providerOptions, rangeHelp, reasoningHint } from "../runtime";
@@ -32,8 +33,10 @@ export function MemorySection({ form, readOnly }: SectionProps) {
   const guard = readOnlyGuard(readOnly);
   // 有权限但条件不满足才禁用（spec §14.1 规则 2）；查看者一律只读不置灰
   const writeBlocked = !readOnly && !d.memoryEnabled;
+  const [confirmEl, ask] = useConfirm();
   return (
     <Section id="memory" title={t("记忆与资产")}>
+      {confirmEl}
       <div className="rounded-lg border border-border-soft bg-surface px-3">
         <SwitchRow title={FIELD_LABEL.memoryEnabled} description={t("加载工作空间记忆与当前 Agent 专属记忆。会话历史会独立保存。")}>
           <Switch checked={d.memoryEnabled} onCheckedChange={(v) => form.set("memoryEnabled", v)} aria-label={FIELD_LABEL.memoryEnabled} {...guard} />
@@ -74,7 +77,22 @@ export function MemorySection({ form, readOnly }: SectionProps) {
           description={t("让 Agent 独立跑完整个任务：bash、写文件、脚本、HTTP、MCP 等工具调用不再等你确认（每次都记录在审计里），它委派的子 Agent 同样生效；系统提示词会要求它不中途提问、自行假设、做完汇报。上次中断、结果未知的调用不会被自动重复执行。长任务建议同时调高「最大轮数」和「运行时限」。")}
           note={d.soloMode === true ? t("已开启：工具调用不会再弹出确认") : undefined}
         >
-          <Switch checked={d.soloMode === true} onCheckedChange={(v) => form.set("soloMode", v)} aria-label={FIELD_LABEL.soloMode} {...guard} />
+          <Switch
+            checked={d.soloMode === true}
+            onCheckedChange={(v) =>
+              // 打开会让所有使用这个 Agent 的人的工具调用都不再确认：先说清楚再开；关闭是收紧，直接生效
+              v
+                ? ask({
+                    title: t("开启免确认独立运行？"),
+                    description: t("保存后，所有人使用这个 Agent（以及它委派的子 Agent）时，bash、写文件、HTTP、MCP 等工具调用都不再等人确认，只记录在审计里。请确认它的工具和权限范围可以放心交给它自己执行。"),
+                    confirmLabel: t("开启"),
+                    onConfirm: async () => form.set("soloMode", true),
+                  })
+                : form.set("soloMode", false)
+            }
+            aria-label={FIELD_LABEL.soloMode}
+            {...guard}
+          />
         </SwitchRow>
       </div>
       <p className="m-0 flex flex-wrap items-center gap-x-2 text-caption text-ink-3">

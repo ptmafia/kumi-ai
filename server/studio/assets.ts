@@ -165,20 +165,22 @@ export async function readSandboxPath(env: SandboxEnv, path: string, context: Ch
 }
 
 /** 读出沙箱里一个目录下的全部文件（路径以 / 开头，相对该目录），跳过依赖与缓存目录。发布应用用。 */
-export async function readSandboxDirFiles(env: SandboxEnv, path: string, context: ChordContext): Promise<Record<string, Uint8Array>> {
+/** skip：不读的子目录（绝对路径），例如存源码快照时跳过已经单独存了的构建目录 */
+export async function readSandboxDirFiles(env: SandboxEnv, path: string, context: ChordContext, o: { skip?: string[] } = {}): Promise<Record<string, Uint8Array>> {
   const absR = await env.absolutePath(path, context);
   if (!absR.ok) fail(400, "沙箱路径无效：{error}", { error: absR.error.message });
   const abs = absR.value.replace(/\/+$/, "");
   const info = await env.fileInfo(abs, context);
   if (!info.ok || info.value.kind !== "directory") fail(400, "沙箱里没有目录 {path}", { path: abs });
   const files: Record<string, Uint8Array> = {};
+  const skip = new Set((o.skip ?? []).map((p) => p.replace(/\/+$/, "")));
   let total = 0;
   const walk = async (dir: string): Promise<void> => {
     const list = await env.listDir(dir, context);
     if (!list.ok) fail(400, "读取目录 {path} 失败：{error}", { path: dir, error: list.error.message });
     for (const e of list.value) {
       if (e.kind === "directory") {
-        if (!PROJECT_SKIP_DIRS.has(e.name) && !e.name.startsWith(".")) await walk(e.path);
+        if (!PROJECT_SKIP_DIRS.has(e.name) && !e.name.startsWith(".") && !skip.has(e.path.replace(/\/+$/, ""))) await walk(e.path);
         continue;
       }
       if (e.kind !== "file" || PROJECT_SKIP_FILES.has(e.name)) continue;

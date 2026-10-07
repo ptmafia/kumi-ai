@@ -164,10 +164,14 @@ test("审查 I5：作者在应用栏有「管理（资产详情）」；所有�
   assert.match(bar, /应用操作/);
   const { appMenuActions } = await import("../src/features/apps/AppBarView.tsx");
   const labels = (d: any, canList = false) => appMenuActions(d, canList).map((x: any) => x.label);
-  assert.deepEqual(labels(detail({ mine: true, visibility: "private" })), ["权限", "分享…", "管理（资产详情）", "卸载"]);
-  assert.deepEqual(labels(detail({ mine: true, visibility: "workspace" })), ["权限", "分享…", "管理（资产详情）", "卸载"], "已分享的也是打开分享对话框，不再是开关");
-  assert.deepEqual(labels(detail({ mine: false })), ["权限", "卸载"]);
-  assert.deepEqual(labels(detail({ mine: false }), true), ["权限", "上架到应用商店", "卸载"]);
+  assert.deepEqual(labels(detail({ mine: true, visibility: "private" })), ["权限", "版本历史", "分享…", "管理（资产详情）", "卸载"]);
+  assert.deepEqual(labels(detail({ mine: true, visibility: "workspace" })), ["权限", "版本历史", "分享…", "管理（资产详情）", "卸载"], "已分享的也是打开分享对话框，不再是开关");
+  assert.deepEqual(labels(detail({ mine: false })), ["权限", "版本历史", "卸载"]);
+  assert.deepEqual(labels(detail({ mine: false }), true), ["权限", "版本历史", "上架到应用商店", "卸载"]);
+  // 存为团队模板：能编辑且有源码（docs/superpowers/specs/2026-10-07-app-creation-design.md §5）；商店应用没有版本历史
+  assert.deepEqual(labels(detail({ mine: false, canEdit: true, hasSource: true })), ["权限", "版本历史", "存为团队模板…", "卸载"]);
+  assert.deepEqual(labels(detail({ mine: false, canEdit: true, hasSource: false })), ["权限", "版本历史", "卸载"], "没有源码不能存模板");
+  assert.deepEqual(labels(detail({ mine: false, source: "store", ref: "store:x" })), ["权限", "卸载"]);
   const gone = renderToStaticMarkup(h(AppCard, { app: detail({ installed: true, available: false, unavailableReason: "应用已不再分享" }), onOpen() {}, onUninstall() {} } as any));
   assert.match(gone, /应用已不再分享/);
   assert.match(gone, />卸载</);
@@ -262,4 +266,21 @@ test("应用发布设置：路径形式下提示所有应用共用一个来源�
   assert.match(path, /共用一个来源/);
   const sub = renderToStaticMarkup(h(PublishToggle, { available: true, enabled: true, busy: false, onChange() {}, urlTemplate: "https://{name}.apps.example.com/" } as any));
   assert.doesNotMatch(sub, /共用一个来源/);
+});
+
+test("创建应用：阶段（仅自己可见 → 已分享 → 已上架）；前置条件的说明与「去设置」只给能设置的项；内置模板 8 个且都有预设描述", async () => {
+  const { stageOf, missingInfo, BUILTIN_TEMPLATES, titleOf } = await import("../src/features/apps/creation.ts");
+  assert.equal(stageOf({ listed: false, visibility: "private" }), "private");
+  assert.equal(stageOf({ listed: false, visibility: "workspace" }), "shared");
+  assert.equal(stageOf({ listed: true, visibility: "private" }), "listed");
+  assert.equal(missingInfo("publish_disabled").settings, "publish");
+  assert.equal(missingInfo("sandbox_missing").settings, "sandbox");
+  assert.equal(missingInfo("viewer").settings, undefined);
+  assert.equal(missingInfo("publish_unavailable").settings, undefined, "平台没开通，工作空间设置里也改不了");
+  assert.equal(BUILTIN_TEMPLATES.length, 8);
+  assert.ok(BUILTIN_TEMPLATES.every((t) => t.prompt.length > 20 && t.title && t.summary));
+  assert.equal(titleOf("做一个报销申请表单\n要有金额"), "做一个报销申请表单");
+  const card = renderToStaticMarkup(h(AppCard, { app: detail({ mine: true, listed: true }), onOpen() {}, onIterate() {} } as any));
+  assert.match(card, /已上架商店/);
+  assert.match(card, />继续迭代</);
 });

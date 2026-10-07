@@ -102,6 +102,7 @@ import {
 import { openSessionStore, deleteSessionStorage } from "./studio/sessions";
 import { readSessionDetail, readEntryImage, RUN_SUMMARY_COLUMNS } from "./studio/session-read";
 import { builtinSkillCommands } from "./studio/builtin-skills";
+import { registerBuild } from "./studio/apps/builds";
 import { log } from "./log";
 import { getAsset, patchAsset, purgeAsset, trashAsset, visibleConversations } from "./assets/repo";
 import "./assets/hooks";
@@ -599,6 +600,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           settings: JSON.stringify({
             ...(prevSettings.publish ? { publish: prevSettings.publish } : {}),
             ...(prevSettings.sharing ? { sharing: prevSettings.sharing } : {}),
+            // 应用构建助手的记录（server/studio/apps/creation.ts）：丢了下次会再建一个
+            ...(prevSettings.appBuilder ? { appBuilder: prevSettings.appBuilder } : {}),
             sandboxMode: body.sandboxMode,
             sandboxUrl: body.sandboxMode === "external" ? body.sandboxUrl : "",
             e2bTemplate: body.sandboxMode === "e2b" ? body.e2bTemplate : "",
@@ -1057,6 +1060,11 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             : { kind: "prompt", text: b.input!, ...(b.images?.length ? { images: b.images } : {}), ...(b.files?.length ? { files: b.files } : {}) };
         const summary = runRequestSummary(request);
         const runId = await dispatchRun(ctx, s.agentId, s.id, request);
+        // 在会话里显式调用 app-creator：登记「制作中」（docs/superpowers/specs/2026-10-07-app-creation-design.md §4）；登记失败不影响运行
+        if (b.skill === "app-creator")
+          await registerBuild(ctx, { sessionId: s.id, title: NEW_SESSION_NAMES.includes(s.name) ? Array.from(b.input ?? "").slice(0, 40).join("") || s.name : s.name, mode: "describe", reopen: true }).catch((e) =>
+            console.warn("[apps] 登记制作中失败：" + (e instanceof Error ? e.message : String(e))),
+          );
         // 临时标题在运行**成功发起后**再写：预检 404/400 时不能把"新会话"改成 "/不存在的模板"（评审 M2）
         let provisional: string | null = null;
         if (NEW_SESSION_NAMES.includes(s.name)) {

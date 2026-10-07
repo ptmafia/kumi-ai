@@ -227,7 +227,6 @@ const dict: Record<string, string> = {
   "待接受的邀请": "Pending invites",
   "{date} 前有效": "Valid until {date}",
   "已撤销邀请": "Invite revoked",
-  "撤销失败：{message}": "Couldn't revoke: {message}",
   "撤销": "Revoke",
   "还没有其他成员": "No other members yet",
   "邀请成员后，他们可以用自己的账号登录这个工作空间。": "Once invited, members can sign in to this workspace with their own accounts.",
@@ -369,5 +368,13 @@ const dict: Record<string, string> = {
   "关闭应用发布": "Turn off app publishing",
   "{kind}（非公开）": "{kind} (private)",
   "非公开的资产": "Private asset",
+  "存为团队模板": "Save as team template",
+  "开始做应用": "Start building an app",
+  "回滚应用版本": "Roll back app version",
+  "已关闭公开链接": "Public links turned off",
+  "撤销邀请？": "Revoke the invite?",
+  "发给 {email} 的邀请链接会立刻失效；之后要邀请需要重新生成并再发一次。": "The invite link sent to {email} stops working immediately. To invite them later, generate a new link and send it again.",
+  "撤销失败：": "Failed to revoke: ",
+  "发布别人应用的新版本": "Published a new version of someone else’s app",
 };
 export default dict;

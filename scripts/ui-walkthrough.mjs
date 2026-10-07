@@ -397,8 +397,11 @@ try {
   await step("资产库-回收站与恢复", async () => {
     await rowMenu("走查资产").click();
     await page.getByRole("menuitem", { name: "移到回收站" }).click();
-    await page.getByRole("alertdialog").getByRole("button", { name: "移到回收站", exact: true }).click();
-    await page.getByRole("alertdialog").waitFor({ state: "detached" });
+    // 能恢复的单个资产不再弹确认：直接移走，提示里带「撤销」
+    await page.getByText("已移到回收站").first().waitFor({ timeout: 10000 });
+    if (await page.getByRole("alertdialog").count()) throw new Error("移到回收站不应再弹确认");
+    await page.getByRole("button", { name: "撤销", exact: true }).first().waitFor();
+    await page.waitForTimeout(400);
     await page.getByRole("radiogroup", { name: "范围" }).getByRole("radio", { name: "回收站" }).click();
     // 回收站里「恢复」直接在行内（日文评审 #14）
     await assetList().getByRole("listitem").filter({ hasText: "走查资产" }).getByRole("button", { name: /^恢复/ }).click();

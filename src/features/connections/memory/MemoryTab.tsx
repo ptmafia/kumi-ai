@@ -151,7 +151,7 @@ export function MemoryTab({ data, refresh }: { data: Bootstrap; refresh: () => P
         open={!!deleting}
         onClose={() => setDeleting(null)}
         title={t("删除记忆『{name}』？", { name: target?.name ?? "" })}
-        description={t("删除后将不再注入新的运行。已经存在的历史会话不会被重写。")}
+        description={t("删除后无法恢复，也不会再注入新的运行。已经存在的历史会话不会被重写。")}
         errorPrefix={t("删除记忆失败：")}
         successMessage={t("记忆已删除")}
         onConfirm={async () => {

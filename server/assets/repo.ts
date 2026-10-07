@@ -12,6 +12,7 @@ import {
   AssetMcps,
   AssetMemories,
   AssetMessages,
+  AssetTemplates,
   AssetPages,
   AssetProviders,
   Assets,
@@ -69,6 +70,7 @@ function detailRepo(kind: AssetKind) {
     : t === "asset_files" ? AssetFiles
     : t === "asset_apps" ? AssetApps
     : t === "asset_messages" ? AssetMessages
+    : t === "asset_templates" ? AssetTemplates
     : t === "asset_tables" ? AssetTables
     : null;
   return schema ? repo(schema) : null;

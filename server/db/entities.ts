@@ -21,6 +21,8 @@ export const BIG_TEXT_COLUMNS: ReadonlyArray<readonly [string, string]> = [
   ["asset_files", "entries"],
   ["asset_apps", "data"],
   ["asset_messages", "content"],
+  ["asset_templates", "prompt"],
+  ["asset_templates", "iconData"],
   ["table_rows", "value"],
   ["interrupted_effects", "args"],
   ["store_listings", "iconData"],
@@ -75,6 +77,10 @@ export type PageDetailRow = { id: string; content: string; agentId: string; sess
 export type FileDetailRow = { id: string; fileName: string; mimeType: string; size: number; sha: string; entries: string | null; agentId: string; sessionId: string };
 export type AppDetailRow = { id: string; nameKey: string; scriptName: string; data: string };
 export type MessageDetailRow = { id: string; content: string; sessionId: string; entryId: string; agentId: string };
+/** 团队应用模板（docs/superpowers/specs/2026-10-07-app-creation-design.md §5）：起步说明 + 源码快照 */
+export type TemplateDetailRow = { id: string; prompt: string; sourceSha: string; sourceAppId: string; sourceVersion: number; iconData: string };
+/** 应用制作记录（§4）：一次「做应用 / 迭代应用」的会话；发布后记上应用 id */
+export type AppBuildRow = { sessionId: string; workspaceId: string; userId: string; title: string; mode: string; appId: string | null; publishedAt: number | null; createdAt: number; updatedAt: number };
 export type TableDetailRow = { id: string; workspaceId: string; appRef: string; scope: string; userId: string };
 export type TableRowRow = { tableId: string; key: string; value: string; size: number; updatedAt: number };
 export type SessionRow = { id: string; workspaceId: string; agentId: string; name: string; archived: boolean; activeRun: string | null; createdAt: number; updatedAt: number; storagePath: string | null; activeBranch: string | null; lastPreview: string | null; needsResume: boolean; migratedAt: number | null; appRef: string | null; appUserId: string | null };
@@ -163,6 +169,8 @@ export let AssetPages: EntitySchema<PageDetailRow>;
 export let AssetFiles: EntitySchema<FileDetailRow>;
 export let AssetApps: EntitySchema<AppDetailRow>;
 export let AssetMessages: EntitySchema<MessageDetailRow>;
+export let AssetTemplates: EntitySchema<TemplateDetailRow>;
+export let AppBuilds: EntitySchema<AppBuildRow>;
 export let AssetTables: EntitySchema<TableDetailRow>;
 export let TableRows: EntitySchema<TableRowRow>;
 export let Sessions: EntitySchema<SessionRow>;
@@ -395,6 +403,32 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
   AssetMessages = new EntitySchema<MessageDetailRow>({
     name: "asset_messages",
     columns: { id: key({ primary: true, length: 64 }), content: big({ nullable: false }), sessionId: key({ nullable: false, length: 64 }), entryId: key({ nullable: false, length: 64 }), agentId: key({ nullable: false, length: 64 }) },
+  });
+  AssetTemplates = new EntitySchema<TemplateDetailRow>({
+    name: "asset_templates",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      prompt: big({ nullable: false }),
+      sourceSha: key({ nullable: false, length: 64 }),
+      sourceAppId: key({ nullable: false, length: 64 }),
+      sourceVersion: int({ nullable: false, default: 0 }),
+      iconData: big({ nullable: false }),
+    },
+  });
+  AppBuilds = new EntitySchema<AppBuildRow>({
+    name: "app_builds",
+    columns: {
+      sessionId: key({ primary: true, length: 64 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      userId: key({ nullable: false, length: 64 }),
+      title: text({ nullable: false }),
+      mode: key({ nullable: false, length: 16 }),
+      appId: key({ nullable: true, length: 64 }),
+      publishedAt: ms({ nullable: true }),
+      createdAt: ms({ nullable: false }),
+      updatedAt: ms({ nullable: false }),
+    },
+    indices: [{ name: "idx_app_builds_user", columns: ["workspaceId", "userId", "updatedAt"] }],
   });
   AssetTables = new EntitySchema<TableDetailRow>({
     name: "asset_tables",
@@ -797,5 +831,5 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     Messages, Events, Actions, ApiKeys, OAuthStates, Audit, Idempotency,
     InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, AppInstalls, StoreListings, AppTokens, SessionSandboxes, PublishLocks, Invites, SystemMeta,
     Assets, AssetGrants, AssetPaths, AssetLinks, Notifications, AssetVersions, AssetAgents, AssetSkills, AssetTools, AssetMcps, AssetProviders, AssetMemories,
-    AssetPages, AssetFiles, AssetApps, AssetMessages, AssetTables, TableRows];
+    AssetPages, AssetFiles, AssetApps, AssetMessages, AssetTables, TableRows, AssetTemplates, AppBuilds];
 }

@@ -5,7 +5,7 @@
 // 权限以「安装时授权的 ∩ 当前 manifest 申请的」为准：新版多申请的权限要安装者再确认（再 install 一次）才生效。
 import { In } from "typeorm";
 import { isSerializationFailure, isUniqueViolation, repo } from "../../db/data-source.ts";
-import { AppInstalls, StoreListings, Users, type AppInstallRow } from "../../db/entities.ts";
+import { AppInstalls, Assets, StoreListings, Users, type AppInstallRow } from "../../db/entities.ts";
 import { fail, id, now, requireAgentScope, requireEdit, resource, resources, sha, toResource, transaction, type Context } from "../../store";
 import { listAssets, shareAsset } from "../../assets/repo";
 import { atLeast, permissionOf, permissionsOf } from "../../assets/acl";
@@ -51,6 +51,11 @@ export type LoadedApp = {
   iconData?: string;
   available: boolean;
   unavailableReason?: string;
+  /** source=workspace：当前用户对应用资产的权限、有没有源码快照、发布过几个版本（历史条数）、最近一次发布的会话 */
+  permission?: string;
+  hasSource?: boolean;
+  versions?: number;
+  sessionId?: string;
 };
 
 export type AppInstallState = {
@@ -87,6 +92,13 @@ export type AppSummary = {
   mine: boolean;
   available: boolean;
   unavailableReason?: string;
+  /** 持续迭代与阶段（docs/superpowers/specs/2026-10-07-app-creation-design.md §4）：能不能发布新版本、有没有源码、
+   * 已上架商店、版本数、最近一次发布所在的会话（自己看得到时才给） */
+  canEdit: boolean;
+  hasSource: boolean;
+  listed: boolean;
+  versions: number;
+  buildSessionId?: string;
 };
 
 const json = <T>(s: string | null | undefined, d: T): T => {
@@ -117,6 +129,10 @@ function fromAsset(ctx: Context, asset: Resource<AppAssetData>, visible: boolean
     ...(d.iconData ? { iconData: d.iconData } : {}),
     available: !unavailableReason,
     ...(unavailableReason ? { unavailableReason } : {}),
+    permission: asset.permission,
+    hasSource: !!d.sourceSha,
+    versions: d.history?.length || d.version,
+    ...(d.sessionId ? { sessionId: d.sessionId } : {}),
   };
 }
 
@@ -326,6 +342,17 @@ async function installCounts(ctx: Context, refs: { workspace: string[]; store: s
   return counts;
 }
 
+/** 这些资产里当前用户看得到的（没删的、权限至少查看） */
+async function visibleIds(ctx: Context, ids: string[]): Promise<Set<string>> {
+  const rows = await repo(Assets).find({
+    where: { id: In(ids), workspaceId: ctx.workspaceId },
+    select: { id: true, kind: true, parentId: true, ownerId: true, visibility: true, summary: true, deletedAt: true },
+  });
+  const live = rows.filter((r) => !r.deletedAt);
+  const perms = await permissionsOf(ctx, live);
+  return new Set(live.filter((r) => atLeast(perms.get(r.id) ?? "none", "view")).map((r) => r.id));
+}
+
 /** 把加载好的应用拼成目录条目（目录、详情、菜单共用） */
 async function summarize(ctx: Context, loaded: LoadedApp[], mineRows: AppInstallRow[]): Promise<AppSummary[]> {
   if (!loaded.length) return [];
@@ -336,6 +363,13 @@ async function summarize(ctx: Context, loaded: LoadedApp[], mineRows: AppInstall
   const ownerIds = [...new Set(loaded.filter((a) => !a.ownerName).map((a) => a.ownerId))];
   const owners = new Map(ownerIds.length ? (await repo(Users).find({ where: { id: In(ownerIds) }, select: { id: true, name: true } })).map((u) => [u.id, u.name]) : []);
   const byRef = new Map(mineRows.map((r) => [r.appRef, r]));
+  const assetIds = loaded.filter((a) => a.assetId).map((a) => a.assetId!);
+  const listedIds = new Set(
+    assetIds.length ? (await repo(StoreListings).find({ where: { sourceAppId: In(assetIds), status: "listed" }, select: { id: true, sourceAppId: true } })).map((l) => l.sourceAppId) : [],
+  );
+  // 最近一次发布的会话：只给自己看得到的（会话默认私有）
+  const sessionIds = [...new Set(loaded.map((a) => a.sessionId).filter((s): s is string => !!s))];
+  const visibleSessions = sessionIds.length ? await visibleIds(ctx, sessionIds) : new Set<string>();
   return loaded.map((app) => {
     const row = byRef.get(app.ref);
     return {
@@ -355,6 +389,11 @@ async function summarize(ctx: Context, loaded: LoadedApp[], mineRows: AppInstall
       mine: app.source === "workspace" && app.ownerId === ctx.userId,
       available: app.available,
       ...(app.unavailableReason ? { unavailableReason: app.unavailableReason } : {}),
+      canEdit: app.permission === "edit" || app.permission === "manage",
+      hasSource: !!app.hasSource,
+      listed: app.source === "store" || (!!app.assetId && listedIds.has(app.assetId)),
+      versions: app.versions ?? app.version,
+      ...(app.sessionId && visibleSessions.has(app.sessionId) ? { buildSessionId: app.sessionId } : {}),
     };
   });
 }

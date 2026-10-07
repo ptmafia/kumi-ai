@@ -2,7 +2,10 @@
 // server/api.ts 在 parts[0] === "apps" 时委托过来。
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
-import { audit, fail, parse, resources, type Context } from "../../store";
+import { audit, fail, parse, requireEdit, resources, type Context } from "../../store";
+import { appHistory, createReadiness, saveAsTemplate, startAppBuild } from "./creation";
+import { dismissBuild, listBuilds } from "./builds";
+import { rollbackApp } from "../cloudflare-publish";
 import { createListing, delistListing, isPlatformAdmin, listStore, relistListing, updateListing } from "./store";
 import { invokeCapability, isStreamingCapability } from "./capabilities";
 import { catalog, getInstall, install, loadApp, parseAppRef, reorderPinned, summaryOf, uninstall, updateInstall } from "./installs";
@@ -66,6 +69,43 @@ export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, c
     h.send(res, await catalog(ctx));
     return true;
   }
+  // 创建入口与制作中（docs/superpowers/specs/2026-10-07-app-creation-design.md §3、§4）：应用令牌不能调用
+  if (parts[1] === "create" || parts[1] === "builds") {
+    if (limit) fail(403, "应用令牌不能调用这个接口");
+    if (parts[1] === "create" && parts[2] === "readiness" && parts.length === 3 && method === "GET") {
+      h.send(res, await createReadiness(ctx));
+      return true;
+    }
+    if (parts[1] === "create" && parts.length === 2 && method === "POST") {
+      const b = parse(
+        z
+          .object({
+            mode: z.enum(["describe", "template", "iterate"]),
+            description: z.string().max(8000).default(""),
+            agentId: z.string().max(100).optional(),
+            appId: z.string().max(100).optional(),
+            templateId: z.string().max(100).optional(),
+            continueSession: z.boolean().optional(),
+          })
+          .strict(),
+        await h.json(req, 50_000),
+      );
+      const r = await startAppBuild(ctx, { ...b, description: b.description ?? "" }, requestLocale(req));
+      await audit(ctx, "app.build.start", r.sessionId, { mode: b.mode, ...(b.appId ? { appId: b.appId } : {}), ...(b.templateId ? { templateId: b.templateId } : {}) });
+      h.send(res, r, 201);
+      return true;
+    }
+    if (parts[1] === "builds" && parts.length === 2 && method === "GET") {
+      h.send(res, await listBuilds(ctx));
+      return true;
+    }
+    if (parts[1] === "builds" && parts.length === 3 && method === "DELETE") {
+      await dismissBuild(ctx, parts[2]);
+      h.send(res, { ok: true });
+      return true;
+    }
+    return false;
+  }
   if (parts[1] === "pinned-order" && parts.length === 2 && method === "PUT") {
     const b = parse(z.object({ refs: z.array(z.string().max(200)).max(500) }).strict(), await h.json(req, 50_000));
     await reorderPinned(ctx, b.refs);
@@ -84,6 +124,32 @@ export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, c
   if (parts.length === 2 && method === "GET") {
     h.send(res, await appDetail(ctx, ref, requestLocale(req)));
     return true;
+  }
+  // 版本历史、回滚、存为团队模板（spec 2026-10-07-app-creation-design.md §2.4、§5）：只对空间应用，应用令牌不能调用
+  if ((parts[2] === "versions" || parts[2] === "rollback" || parts[2] === "template") && parts.length === 3) {
+    if (limit) fail(403, "应用令牌不能调用这个接口");
+    if (!ref.startsWith("res:")) fail(400, "商店应用没有版本历史");
+    const assetId = ref.slice(4);
+    if (parts[2] === "versions" && method === "GET") {
+      h.send(res, await appHistory(ctx, assetId));
+      return true;
+    }
+    if (parts[2] === "rollback" && method === "POST") {
+      requireEdit(ctx);
+      const b = parse(z.object({ version: z.number().int().min(1) }).strict(), await h.json(req, 1000));
+      const app = await rollbackApp(ctx, assetId, b.version);
+      await audit(ctx, "app.rollback", ref, { to: b.version, version: app.data.version });
+      h.send(res, await appDetail(ctx, ref, requestLocale(req)));
+      return true;
+    }
+    if (parts[2] === "template" && method === "POST") {
+      const b = parse(z.object({ name: z.string().trim().max(120).optional(), prompt: z.string().max(8000).optional() }).strict(), await h.json(req, 20_000));
+      const t = await saveAsTemplate(ctx, assetId, b);
+      await audit(ctx, "app.template.create", t.id, { app: assetId });
+      h.send(res, t, 201);
+      return true;
+    }
+    return false;
   }
   // 应用的分享走统一的资产分享（PUT /assets/:id/sharing，docs/superpowers/specs/2026-10-07-asset-governance-design.md §9.3）
   if (parts[2] === "install") {

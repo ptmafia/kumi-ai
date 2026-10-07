@@ -38,12 +38,18 @@ export interface E2bSandboxLike {
     rename(from: string, to: string): Promise<unknown>;
   };
   commands: {
-    run(cmd: string, opts?: { cwd?: string; envs?: Record<string, string>; timeoutMs?: number }): Promise<{ exitCode: number; stdout: string; stderr: string }>;
+    run(cmd: string, opts?: { cwd?: string; envs?: Record<string, string>; timeoutMs?: number; background?: false }): Promise<{ exitCode: number; stdout: string; stderr: string }>;
+    /** 后台启动：拿到句柄，运行被中止时可以 kill 掉沙箱里的进程（前台 run 断开连接并不会杀进程） */
+    run(cmd: string, opts: { cwd?: string; envs?: Record<string, string>; timeoutMs?: number; background: true }): Promise<E2bCommandHandle>;
   };
   setTimeout(ms: number): Promise<unknown>;
   kill(): Promise<unknown>;
   /** E2B 给沙箱里某个端口分配的公网主机名（<port>-<sandboxId>.e2b.app） */
   getHost?(port: number): string;
+}
+export interface E2bCommandHandle {
+  wait(): Promise<{ exitCode: number; stdout: string; stderr: string }>;
+  kill(): Promise<boolean>;
 }
 export interface E2bBackend {
   create(template: string, opts: { timeoutMs: number }): Promise<E2bSandboxLike>;
@@ -59,8 +65,19 @@ export const E2B_DEFAULT_TEMPLATE = "base";
 /** 沙箱空闲多久后回收（同时作为 E2B 侧存活上限，每次使用续期） */
 export const E2B_IDLE_MS = Math.max(30_000, Number(process.env.E2B_IDLE_MS) || 10 * 60_000);
 const COMMAND_TIMEOUT_MS = 60_000;
-/** bash 工具没给 timeout 时的默认上限：写代码要装依赖、编译、跑测试，60 秒不够 */
-export const E2B_EXEC_DEFAULT_TIMEOUT_MS = Math.max(60_000, Number(process.env.E2B_EXEC_TIMEOUT_MS) || 600_000);
+/** bash 工具没给 timeout 时的默认上限：写代码要装依赖、编译、跑测试，60 秒不够。E2B / 自建执行服务 / Cloudflare 共用 */
+export const E2B_EXEC_DEFAULT_TIMEOUT_MS = Math.max(
+  60_000,
+  Number(process.env.E2B_EXEC_DEFAULT_TIMEOUT_MS || process.env.E2B_EXEC_TIMEOUT_MS) || 600_000,
+);
+/** 模型给的 timeout 上限（默认 15 分钟）：防止一个离谱的 timeout 把沙箱续命几个小时 */
+export const EXEC_MAX_TIMEOUT_MS = Math.max(E2B_EXEC_DEFAULT_TIMEOUT_MS, Number(process.env.SANDBOX_EXEC_MAX_TIMEOUT_MS) || 15 * 60_000);
+/** 命令超时（毫秒）：没给（或非法）用默认值，给了按秒换算并夹到 [1s, 上限] */
+export function execTimeoutMs(seconds: number | undefined): number {
+  const n = Number(seconds);
+  if (!Number.isFinite(n) || n <= 0) return E2B_EXEC_DEFAULT_TIMEOUT_MS;
+  return Math.min(Math.max(Math.round(n * 1000), 1000), EXEC_MAX_TIMEOUT_MS);
+}
 
 /** 真实后端：懒加载 e2b 包（只有配置了内置 E2B 的工作空间才会用到）。 */
 export function realE2bBackend(apiKey: string): E2bBackend {
@@ -256,19 +273,40 @@ export class E2bExecutionEnv implements ExecutionEnv {
     const maxLines = limits?.maxLines ?? 2000;
     const envs = options?.env ? Object.fromEntries(Object.entries(options.env).map(([k, v]) => [k, String(v)])) : undefined;
     let r: { exitCode: number; stdout: string; stderr: string };
-    const timeoutMs = options?.timeout ? options.timeout * 1000 : E2B_EXEC_DEFAULT_TIMEOUT_MS;
+    // 模型给的 timeout 夹到上限；没给用统一默认值（与自建执行服务 / Cloudflare 一致）
+    const timeoutMs = execTimeoutMs(options?.timeout);
     // 沙箱寿命要覆盖这条命令（E2B 到时会直接销毁沙箱）；空闲回收按池的 lastUsed 另算
     await this.sandbox.setTimeout(timeoutMs + 60_000).catch(() => undefined);
+    const signal = context.abortSignal;
+    let onAbort: (() => void) | undefined;
     try {
-      r = await this.sandbox.commands.run(command, {
+      // 后台启动 + 等结果：运行被中止时 kill 掉沙箱里的进程并立即返回，而不是空等到命令超时
+      const handle = await this.sandbox.commands.run(command, {
         cwd: options?.cwd ? absIn(options.cwd) : E2B_HOME,
         ...(envs ? { envs } : {}),
         timeoutMs,
+        background: true,
       });
+      const aborted = new Promise<"aborted">((resolve) => {
+        onAbort = () => {
+          void handle.kill().catch(() => false);
+          resolve("aborted");
+        };
+        if (signal?.aborted) onAbort();
+        else signal?.addEventListener("abort", onAbort, { once: true });
+      });
+      const waited = handle.wait();
+      waited.catch(() => undefined);
+      const out = await Promise.race([waited, aborted]);
+      if (out === "aborted") return err(new ExecutionError("aborted", "操作已中止"));
+      r = out;
     } catch (e) {
+      if (signal?.aborted) return err(new ExecutionError("aborted", "操作已中止"));
       if (this.backend.isCommandExit(e)) r = { exitCode: e.exitCode, stdout: e.stdout, stderr: e.stderr };
       else if (this.backend.isTimeout(e)) return err(new ExecutionError("timeout", String((e as Error)?.message ?? "命令超时")));
       else return err(new ExecutionError("unknown", String((e as Error)?.message ?? e)));
+    } finally {
+      if (onAbort) signal?.removeEventListener("abort", onAbort);
     }
     const t = truncateTail(String(r.stdout ?? "") + String(r.stderr ?? ""), { maxBytes, maxLines });
     const { content, ...truncation } = t;

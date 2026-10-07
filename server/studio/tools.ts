@@ -57,6 +57,7 @@ import { builtinSkillAllowed, builtinSkillsFor } from "./builtin-skills";
 import { safeFetch, safeHeaders, readLimited } from "../network";
 import { createSandboxTools, openSandboxFor, parseSandboxSettings, runSkillScriptInEnv } from "./sandbox";
 import { INSTANCE_ID } from "./instance";
+import { E2B_EXEC_DEFAULT_TIMEOUT_MS } from "./e2b-env";
 import {
   emit,
   eventsFlushed,
@@ -1632,8 +1633,11 @@ export async function compileTools(
             path: params.path,
             args: params.arguments,
             files,
+            // 与沙箱 exec 统一的命令超时（秒）；HTTP 等待再留 30s 余量，而不是 safeFetch 默认的 60s
+            timeout: E2B_EXEC_DEFAULT_TIMEOUT_MS / 1000,
           }),
           signal: context.abortSignal,
+          timeoutMs: E2B_EXEC_DEFAULT_TIMEOUT_MS + 30_000,
         });
         if (!result.ok)
           throw new Error(`隔离执行服务返回 HTTP ${result.status}`);

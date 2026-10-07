@@ -8,7 +8,7 @@
 
 只读指令型、参考资料型 Skills 不需要执行服务。
 
-沙箱里写的代码项目约定放在 `/home/user/projects/<项目名>/`；产出用 `save_asset` 保存进资产库（目录打成 zip，跳过 node_modules / .git / __pycache__ / .venv 等；`.html` 存成可预览的页面；其余文件按 MIME 存为文件资产，单个上限 `ASSET_FILE_MAX_BYTES`，默认 100 MB）。内置 E2B 模式下 bash 命令没给 timeout 时默认最长 10 分钟（`E2B_EXEC_TIMEOUT_MS`），并把沙箱寿命延长到命令结束之后。
+沙箱里写的代码项目约定放在 `/home/user/projects/<项目名>/`；产出用 `save_asset` 保存进资产库（目录打成 zip，跳过 node_modules / .git / __pycache__ / .venv 等；`.html` 存成可预览的页面；其余文件按 MIME 存为文件资产，单个上限 `ASSET_FILE_MAX_BYTES`，默认 100 MB）。bash 命令没给 timeout 时默认最长 10 分钟（`E2B_EXEC_DEFAULT_TIMEOUT_MS`，旧名 `E2B_EXEC_TIMEOUT_MS` 仍可用；内置 E2B、自建执行服务、Cloudflare 一致，会作为 `timeout` 发给执行服务），模型给的 timeout 夹到上限 `SANDBOX_EXEC_MAX_TIMEOUT_MS`（默认 15 分钟）；内置 E2B 把沙箱寿命延长到命令结束之后，运行被中止时会杀掉沙箱里仍在跑的命令。
 
 项目预览（仅内置 E2B）：E2B 给沙箱端口分配公网地址 `https://<port>-<sandboxId>.e2b.app`。会话里 Agent 用 bash 在后台启动服务（绑定 0.0.0.0）后调用 `preview_app`；资产库的项目 zip「运行预览」会单开一个预览沙箱（空闲 `PREVIEW_IDLE_MS`，默认 30 分钟），解压后按入口启动：dist / build / out 下有 index.html 直接静态服务，有 package.json 时先 `npm install`，再 `npm run build`（之后静态服务产物）或 `npm start` / `npm run dev`（带 `--host 0.0.0.0`），根目录有 index.html 时静态服务。主应用 CSP 的 frame-src 只放行 `https://*.e2b.app`、`https://*.e2b.dev`；HTML 资产在自带 `frame-src 'none'` 的外壳里渲染，自我导航仍被挡住。
 

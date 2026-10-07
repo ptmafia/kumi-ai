@@ -268,7 +268,8 @@ export async function runSkillScriptInEnv(
     {
       cwd: dir,
       env: { SKILL_NAME: o.skill },
-      timeout: o.timeoutSeconds ?? 60,
+      // 没给就用沙箱 exec 统一的默认超时（env.exec 内部换算并夹到上限）
+      ...(o.timeoutSeconds ? { timeout: o.timeoutSeconds } : {}),
       capture: { limits: { maxBytes: 120_000, maxLines: 4000, retain: "tail" } },
       onUpdate: (u) => {
         if (u.kind === "replace") {

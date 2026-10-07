@@ -122,8 +122,8 @@ export async function safeFetch(
     else fail(400, "不支持的请求正文");
   }
   if (bytes && bytes.length > (init.maxBodyBytes ?? 2 * 1024 * 1024)) fail(400, "请求正文过大");
-  // 默认 60s；沙箱 exec 这类调用方可以按自己的命令超时放宽（上限 15 分钟）
-  const timeoutMs = Math.min(Math.max(Number(init.timeoutMs) || 60_000, 1000), 15 * 60_000);
+  // 默认 60s；沙箱 exec 这类调用方可以按自己的命令超时放宽（上限 20 分钟，盖住命令超时上限 + 余量）
+  const timeoutMs = Math.min(Math.max(Number(init.timeoutMs) || 60_000, 1000), 20 * 60_000);
   // 流式模式（LLM 生成、MCP 长连接）：不设总时限，只限制"到响应头"与"相邻两块之间的空闲"；
   // 否则任何超过 timeoutMs 的生成都会被拦腰截断再重试。
   const idleMs = Number(init.idleTimeoutMs) > 0 ? Number(init.idleTimeoutMs) : 0;

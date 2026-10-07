@@ -104,15 +104,17 @@ export class FakeE2bSandbox implements E2bSandboxLike {
       return { path: to };
     },
   };
+  /** 后台命令被 kill 的次数（E2bExecutionEnv 响应中止信号的断言用） */
+  killedCommands = 0;
   commands = {
-    run: async (cmd: string, opts?: { cwd?: string; envs?: Record<string, string>; timeoutMs?: number }) => {
+    run: async (cmd: string, opts?: { cwd?: string; envs?: Record<string, string>; timeoutMs?: number; background?: boolean }): Promise<any> => {
       const cwd = this.host(opts?.cwd ?? "/home/user");
       await fs.mkdir(cwd, { recursive: true });
       await fs.mkdir(this.host("/tmp"), { recursive: true });
       // 假沙箱没有 chroot：把命令里的沙箱绝对路径改写成宿主机上的映射路径（仅测试用）
       const mapped = cmd.replaceAll("/home/user", this.host("/home/user")).replaceAll("/tmp/", this.host("/tmp") + "/");
-      return new Promise<{ exitCode: number; stdout: string; stderr: string }>((res, rej) => {
-        const child = spawn("bash", ["-c", mapped], { cwd, env: { PATH: process.env.PATH ?? "", HOME: this.host("/home/user"), ...(opts?.envs ?? {}) } });
+      const child = spawn("bash", ["-c", mapped], { cwd, env: { PATH: process.env.PATH ?? "", HOME: this.host("/home/user"), ...(opts?.envs ?? {}) } });
+      const done = new Promise<{ exitCode: number; stdout: string; stderr: string }>((res, rej) => {
         let out = "", err = "", timedOut = false;
         child.stdout.on("data", (c) => (out += c));
         child.stderr.on("data", (c) => (err += c));
@@ -124,6 +126,14 @@ export class FakeE2bSandbox implements E2bSandboxLike {
           else rej(new FakeCommandExitError(code ?? 1, out, err));
         });
       });
+      if (!opts?.background) return done;
+      return {
+        wait: () => done,
+        kill: async () => {
+          this.killedCommands++;
+          return child.kill("SIGKILL");
+        },
+      };
     },
   };
   async setTimeout(ms: number) {

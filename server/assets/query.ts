@@ -33,7 +33,7 @@ function scopedBase(ctx: Context, f: ListFilter): SelectQueryBuilder<AssetRow> {
   // 只读配置类免检（运行内部）：配置类直接放行，其余照常过滤
   const trustedConfig = ctx.trusted ? "a.kind IN (:...configKinds)" : "1 = 0";
   const ownerRole = ctx.role === "owner" && !ctx.apiKeyId ? "(a.kind IN (:...ownerKinds) OR a.visibility <> 'private')" : "1 = 0";
-  const me = ctx.userId || "\u0000";
+  const me = ctx.userId || "-"; // 没有用户（系统维护）时不会走到这里；占位不能用 NUL，pg 不接受
   if (scope === "trash") {
     // 回收站：只列能管理的。角色封顶低于 manage（查看者、编辑者 Key）时为空
     if (roleCap(ctx) !== "manage") qb.andWhere("1 = 0");

@@ -9,6 +9,15 @@ import { fail } from "../store";
 const CHUNK = 500;
 const chunks = <T>(xs: T[]) => Array.from({ length: Math.ceil(xs.length / CHUNK) }, (_, i) => xs.slice(i * CHUNK, (i + 1) * CHUNK));
 
+/**
+ * 目录结构锁：同一工作空间里改目录结构的操作（在目录里新建、移动、回收、恢复、彻底删除）串行执行，锁工作空间行，
+ * 事务结束时释放。sqlite 本身串行写，不需要。必须在事务里调用。
+ */
+export async function lockTree(workspaceId: string): Promise<void> {
+  if (getDataSource().options.type !== "better-sqlite3")
+    await repo(Workspaces).createQueryBuilder("w").setLock("pessimistic_write").where("w.id = :id", { id: workspaceId }).getOne();
+}
+
 /** 新资产：自身一行 + 父目录的每个祖先（含父目录自身）各一行 */
 export async function insertPaths(id: string, parentId: string | null): Promise<void> {
   const rows = [{ ancestorId: id, assetId: id, depth: 0 }];
@@ -35,8 +44,7 @@ export async function isWithin(folderId: string, of: string): Promise<boolean> {
  * 同一工作空间的移动串行执行（锁工作空间行）：并发的「A 移进 B」「B 移进 A」不会各自通过成环检查后造出环。
  */
 export async function moveSubtree(workspaceId: string, id: string, newParentId: string | null): Promise<void> {
-  if (getDataSource().options.type !== "better-sqlite3")
-    await repo(Workspaces).createQueryBuilder("w").setLock("pessimistic_write").where("w.id = :id", { id: workspaceId }).getOne();
+  await lockTree(workspaceId);
   if (newParentId && (await isWithin(newParentId, id))) fail(400, "不能把目录移到它自己里面");
   const nodes = await subtree(id);
   const nodeIds = nodes.map((n) => n.assetId);

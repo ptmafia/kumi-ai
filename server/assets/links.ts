@@ -5,7 +5,7 @@
 // 令牌 32 字节随机数：库里存 SHA-256 用于查找、另存一份主密钥加密的原文给管理者再次复制。
 import { randomBytes, randomUUID } from "node:crypto";
 import { IsNull, LessThan } from "typeorm";
-import { repo } from "../db/data-source.ts";
+import { isUniqueViolation, repo } from "../db/data-source.ts";
 import { AssetGrants, AssetLinks, Assets, Memberships, Workspaces, type AssetLinkRow } from "../db/entities.ts";
 import { decrypt, encrypt, fail, now, sha, type Context } from "../store";
 import { getAsset } from "./repo";
@@ -83,6 +83,19 @@ async function resolve(token: string): Promise<AssetLinkRow> {
   if (!/^[A-Za-z0-9_-]{20,100}$/.test(token)) fail(404, "链接无效或已失效");
   const l = await repo(AssetLinks).findOneBy({ tokenHash: sha(token) });
   if (!l || !active(l)) fail(404, "链接无效或已失效");
+  // 链接跟着创建者走：创建者已离开空间、或对这个资产不再有管理权限（被降级、授权被收回、资产转走了）时失效，
+  // 并顺手撤销，之后不再查
+  const creator = await repo(Memberships).findOneBy({ workspaceId: l!.workspaceId, userId: l!.createdBy });
+  const still =
+    !!creator &&
+    (await getAsset({ workspaceId: l!.workspaceId, userId: l!.createdBy, role: creator.role as Context["role"] }, l!.assetId, { need: "manage", withData: false }).then(
+      () => true,
+      () => false,
+    ));
+  if (!still) {
+    await repo(AssetLinks).update({ id: l!.id, revokedAt: IsNull() }, { revokedAt: now() });
+    fail(404, "链接无效或已失效");
+  }
   return l!;
 }
 
@@ -105,7 +118,10 @@ export async function openWorkspaceLink(userId: string, token: string): Promise<
   if (!seen) {
     await repo(AssetGrants)
       .insert({ assetId: a!.id, userId, permission: "view", grantedBy: l.createdBy, createdAt: now() })
-      .catch(() => undefined); // 并发打开同一链接：授权已存在
+      .catch((e) => {
+        // 并发打开同一链接：授权已存在，算成功；其他数据库错误照常报出
+        if (!isUniqueViolation(e)) throw e;
+      });
   }
   return { workspaceId: l.workspaceId, assetId: a!.id, kind: a!.kind };
 }

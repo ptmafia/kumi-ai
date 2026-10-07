@@ -1,10 +1,11 @@
 // 所有权转移与成员离职交接（docs/superpowers/specs/2026-10-07-asset-governance-design.md §4–§6）。
 import { In, IsNull, Not } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { ApiKeys, AssetApps, AssetGrants, Assets, Memberships, Sessions, Users, type AssetRow } from "../db/entities.ts";
+import { ApiKeys, AssetApps, AssetGrants, AssetLinks, Assets, Memberships, Sessions, Users, type AssetRow } from "../db/entities.ts";
+import { log } from "../log";
 import { fail, now, transaction, type Context } from "../store";
 import { permissionOf } from "./acl";
-import { purgeAsset, rowOf } from "./repo";
+import { dropMemberGrants, purgeAsset, rowOf } from "./repo";
 import { subtree } from "./paths";
 import { notify } from "./notifications";
 
@@ -61,6 +62,10 @@ export async function transferAsset(ctx: Context, id: string, o: { toUserId: str
     fail(403, "只有所有者或工作空间所有者可以转移所有权");
   }
   if (o.toUserId === row!.ownerId) fail(400, "接收人已经是所有者");
+  // 工作空间所有者替别人转移是管理操作，不能借此把别人的内容转给自己（转了就能看到——违背隐私优先）
+  if (!isOwner && o.toUserId === ctx.userId) fail(403, "不能把别人的资产转给自己");
+  // 个人 Agent 记忆按用户隔离，不能转给别人
+  if (row!.kind === "memory" && (await personalMemoryIds(ctx.workspaceId, row!.ownerId)).includes(row!.id)) fail(400, "个人的 Agent 记忆不能转移");
   await assertSuccessor(ctx.workspaceId, o.toUserId);
   const from = row!.ownerId;
   let targets: AssetRow[] = [row!];
@@ -116,40 +121,58 @@ export async function handoverSummary(ctx: Context, userId: string) {
 }
 
 /**
- * 移出成员：名下有资产时必须指定接收人。一个事务里转移全部资产（不给离开的人保留访问）、撤销他的授权、
- * 吊销他在本空间的 API Key、删除成员关系。应用重名冲突时整体 409，什么都不改。
+ * 移出成员：名下有资产时必须指定接收人。一个事务里：先删成员关系（从此他发起的请求鉴权失败，不再新建资产），
+ * 再在事务内重新读他名下的资产并全部转给接收人（不给离开的人保留访问）、撤销授权、吊销 API Key、撤销他建的分享链接。
+ * 应用重名冲突、缺接收人时整体回滚，什么都不改。提交之后：删除他的个人 Agent 记忆、停止他名下正在运行的会话。
  */
 export async function removeMember(ctx: Context, userId: string, transferTo: string | null): Promise<{ transferred: number; revokedKeys: number }> {
   if (userId === ctx.userId) fail(400, "不能移除自己");
   const m = await repo(Memberships).findOneBy({ workspaceId: ctx.workspaceId, userId });
   if (!m) fail(404, "该用户不是本工作空间的成员");
   if (m!.role === "owner") fail(400, "不能移除工作空间所有者");
-  // 他在各 Agent 上的个人记忆不交接给别人（按用户隔离的私人内容）：校验通过后彻底删除
-  const personal = await personalMemoryIds(ctx.workspaceId, userId);
-  const personalIds = new Set(personal);
-  const owned = (await repo(Assets).find({ where: { workspaceId: ctx.workspaceId, ownerId: userId } })).filter((a) => !personalIds.has(a.id));
-  if (owned.length && !transferTo) fail(409, "该成员名下还有 {n} 个资产，请先指定接收人", { n: owned.length });
   if (transferTo) {
     if (transferTo === userId) fail(400, "接收人不能是被移出的成员");
     await assertSuccessor(ctx.workspaceId, transferTo);
-    const conflicts = await appConflicts(ctx.workspaceId, owned.filter((a) => a.kind === "app"), transferTo);
-    if (conflicts.length) fail(409, "接收人已有同名应用：{names}。请先改名再移出成员", { names: conflicts.join("、") });
   }
-  // 校验都通过之后才动数据：个人记忆删除、其余交接
-  for (const mid of personal) await purgeAsset({ ...ctx, system: true }, mid);
+  // 他名下正在运行的会话：提交后停止（运行用的是他的身份）
+  const running = (
+    await repo(Sessions)
+      .createQueryBuilder("s")
+      .innerJoin("assets", "a", "a.id = s.id")
+      .select(["s.activeRun AS \"runId\""])
+      .where("s.workspaceId = :ws AND a.ownerId = :u AND s.activeRun IS NOT NULL", { ws: ctx.workspaceId, u: userId })
+      .getRawMany<{ runId: string }>()
+  )
+    .map((r) => r.runId)
+    .filter((id) => id && !id.startsWith("deleting:"));
+  let transferred = 0;
   let revokedKeys = 0;
+  let personal: string[] = [];
   await transaction(async () => {
-    if (owned.length && transferTo) await reassign(ctx.workspaceId, owned.map((a) => a.id), userId, transferTo, ctx.userId, false);
-    // 他在本空间资产上的授权
-    const ids = (await repo(Assets).find({ where: { workspaceId: ctx.workspaceId }, select: { id: true } })).map((a) => a.id);
-    for (let i = 0; i < ids.length; i += CHUNK) await repo(AssetGrants).delete({ userId, assetId: In(ids.slice(i, i + CHUNK)) });
-    revokedKeys = Number((await repo(ApiKeys).update({ workspaceId: ctx.workspaceId, userId, revokedAt: IsNull() }, { revokedAt: now() })).affected ?? 0);
     await repo(Memberships).delete({ workspaceId: ctx.workspaceId, userId, role: Not("owner") });
+    // 他在各 Agent 上的个人记忆不交接（按用户隔离的私人内容），提交后删除
+    personal = await personalMemoryIds(ctx.workspaceId, userId);
+    const personalIds = new Set(personal);
+    const owned = (await repo(Assets).find({ where: { workspaceId: ctx.workspaceId, ownerId: userId } })).filter((a) => !personalIds.has(a.id));
+    if (owned.length && !transferTo) fail(409, "该成员名下还有 {n} 个资产，请先指定接收人", { n: owned.length });
+    if (owned.length && transferTo) {
+      const conflicts = await appConflicts(ctx.workspaceId, owned.filter((a) => a.kind === "app"), transferTo);
+      if (conflicts.length) fail(409, "接收人已有同名应用：{names}。请先改名再移出成员", { names: conflicts.join("、") });
+      await reassign(ctx.workspaceId, owned.map((a) => a.id), userId, transferTo, ctx.userId, false);
+    }
+    transferred = owned.length;
+    await dropMemberGrants(ctx.workspaceId, userId);
+    revokedKeys = Number((await repo(ApiKeys).update({ workspaceId: ctx.workspaceId, userId, revokedAt: IsNull() }, { revokedAt: now() })).affected ?? 0);
+    await repo(AssetLinks).update({ workspaceId: ctx.workspaceId, createdBy: userId, revokedAt: IsNull() }, { revokedAt: now() });
   });
-  if (owned.length && transferTo) {
-    const name = (await repo(Users).findOne({ where: { id: userId }, select: { name: true } }))?.name ?? "";
-    await notify({ workspaceId: ctx.workspaceId, userId: transferTo, actorId: ctx.userId, kind: "handover", assetId: null, data: { name, count: owned.length } });
+  for (const mid of personal) await purgeAsset({ ...ctx, system: true }, mid).catch((e) => log.warn("移出成员后删除个人记忆失败", { asset: mid, err: e }));
+  if (running.length) {
+    const { cancelStudioRun } = await import("../studio/wiring");
+    for (const runId of running) await cancelStudioRun({ ...ctx, system: true }, runId).catch((e: unknown) => log.warn("移出成员后停止运行失败", { runId, err: e }));
   }
-  return { transferred: owned.length, revokedKeys };
+  if (transferred && transferTo) {
+    const name = (await repo(Users).findOne({ where: { id: userId }, select: { name: true } }))?.name ?? "";
+    await notify({ workspaceId: ctx.workspaceId, userId: transferTo, actorId: ctx.userId, kind: "handover", assetId: null, data: { name, count: transferred } });
+  }
+  return { transferred, revokedKeys };
 }
-

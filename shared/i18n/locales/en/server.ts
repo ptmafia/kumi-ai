@@ -321,5 +321,8 @@ const dict: Record<string, string> = {
   "只有页面、文件和存下来的消息可以公开分享": "Only pages, files and saved messages can be shared publicly.",
   "工作空间未开启公开链接，请联系工作空间所有者": "Public links are turned off for this workspace. Ask a workspace owner to turn them on.",
   "链接不存在或已撤销": "The link doesn't exist or has been revoked.",
+  "目录已被删除或移动，请刷新后重试": "The folder was deleted or moved. Refresh and try again.",
+  "不能把别人的资产转给自己": "You can't transfer someone else's asset to yourself.",
+  "个人的 Agent 记忆不能转移": "Personal agent memories can't be transferred.",
 };
 export default dict;

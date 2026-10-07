@@ -27,7 +27,7 @@ import { decrypt, encrypt, fail, now, transaction, type Context } from "../store
 import { msg } from "../../shared/i18n/index.ts";
 import { atLeast, permissionOf, permissionsOf, rank, type Level } from "./acl";
 import { notify } from "./notifications";
-import { deletePaths, insertPaths, moveSubtree, subtree } from "./paths";
+import { deletePaths, insertPaths, lockTree, moveSubtree, subtree } from "./paths";
 import { findVisible, pageVisible, type ListFilter, type ListScope } from "./query";
 import {
   ASSET_KINDS,
@@ -164,10 +164,15 @@ export async function pageAssets(ctx: Context, o: ListFilter & { cursor?: string
   return { items: await finish(ctx, rows, o.scope ?? "all", {}), nextCursor };
 }
 
-/** 成员被移出空间：撤掉他在本空间资产上的全部授权（再次加入时不会自动恢复访问） */
+/** 成员被移出空间：撤掉他在本空间资产上的全部授权（按用户查，数量小；再次加入时不会自动恢复访问） */
 export async function dropMemberGrants(workspaceId: string, userId: string): Promise<void> {
-  const ids = (await repo(Assets).find({ where: { workspaceId }, select: { id: true } })).map((a) => a.id);
-  for (let i = 0; i < ids.length; i += 500) await repo(AssetGrants).delete({ userId, assetId: In(ids.slice(i, i + 500)) });
+  const rows = await repo(AssetGrants)
+    .createQueryBuilder("g")
+    .innerJoin("assets", "a", "a.id = g.assetId")
+    .select(["g.assetId AS \"assetId\""])
+    .where("g.userId = :u AND a.workspaceId = :ws", { u: userId, ws: workspaceId })
+    .getRawMany<{ assetId: string }>();
+  for (let i = 0; i < rows.length; i += 500) await repo(AssetGrants).delete({ userId, assetId: In(rows.slice(i, i + 500).map((r) => r.assetId)) });
 }
 
 /** 这批会话里当前用户看得到的（不在回收站、有查看权限） */
@@ -220,6 +225,12 @@ export async function createAsset(
   const locatorId = o.locatorId ?? (detail ? locatorIdFor(kind) : kind === "conversation" ? aid : null);
   const owner = o.ownerId ?? (ctx.userId || (await workspaceOwner(ctx.workspaceId)));
   await transaction(async () => {
+    if (o.parentId) {
+      // 与移动、回收同一把锁：父目录的祖先在这期间不会变；锁内再确认父目录还在（没被同时删掉或放进回收站）
+      await lockTree(ctx.workspaceId);
+      const parent = await rowOf(ctx, o.parentId);
+      if (!parent || parent.kind !== "folder") fail(409, "目录已被删除或移动，请刷新后重试");
+    }
     if (detail) await detailRepo(kind)!.insert({ id: locatorId, ...detail, ...(hasSecretColumn(kind) ? { secret: o.secret ? encrypt(o.secret) : null } : {}) });
     await repo(Assets).insert({
       id: aid,
@@ -450,16 +461,20 @@ export function onTrash(kind: AssetKind, hook: (ctx: Context, a: AssetMeta) => P
 export async function trashAsset(ctx: Context, id: string): Promise<void> {
   const a = await getAsset(ctx, id, { need: "manage", withData: false });
   assertAppAuthor(ctx, a);
-  const inside = a.kind === "folder" ? await descendantRows(ctx, a.id) : [];
-  // 这一批的时间戳要比目录里之前单独进回收站的都晚：恢复目录时靠它区分「一起删的」与「之前删的」（同一毫秒也不能撞）
-  const earlier = a.kind === "folder" ? (await descendantRows(ctx, a.id, true)).map((r) => Number(r.deletedAt) || 0) : [];
-  const t = Math.max(now(), ...earlier.map((x) => x + 1));
-  const perms = ctx.system ? null : await permissionsOf(ctx, inside);
-  const keep = inside.filter((r) => perms && perms.get(r.id) !== "manage");
-  const keepIds = new Set(keep.map((r) => r.id));
-  const doomed = [metaOf(await rowOf(ctx, a.id) as AssetRow), ...inside.filter((r) => !keepIds.has(r.id)).map(metaOf)];
-  for (const d of doomed) for (const hook of trashHooks.get(d.kind) ?? []) await hook(ctx, d);
+  // 目录结构锁内算「目录里有什么、谁能删」：期间不会有内容被移进 / 移出这个目录
   await transaction(async () => {
+    await lockTree(ctx.workspaceId);
+    const inside = a.kind === "folder" ? await descendantRows(ctx, a.id) : [];
+    // 这一批的时间戳要比目录里之前单独进回收站的都晚：恢复目录时靠它区分「一起删的」与「之前删的」（同一毫秒也不能撞）
+    const earlier = a.kind === "folder" ? (await descendantRows(ctx, a.id, true)).map((r) => Number(r.deletedAt) || 0) : [];
+    const t = Math.max(now(), ...earlier.map((x) => x + 1));
+    const perms = ctx.system ? null : await permissionsOf(ctx, inside);
+    const keep = inside.filter((r) => perms && perms.get(r.id) !== "manage");
+    const keepIds = new Set(keep.map((r) => r.id));
+    const self = await rowOf(ctx, a.id);
+    if (!self) fail(404, NOT_FOUND);
+    const doomed = [metaOf(self!), ...inside.filter((r) => !keepIds.has(r.id)).map(metaOf)];
+    for (const d of doomed) for (const hook of trashHooks.get(d.kind) ?? []) await hook(ctx, d);
     // 留下的内容里，上级目录也要进回收站的那些移回根目录
     const doomedIds = new Set(doomed.map((d) => d.id));
     const orphaned = keep.filter((r) => r.parentId && doomedIds.has(r.parentId)).map((r) => r.id);
@@ -472,10 +487,11 @@ export async function trashAsset(ctx: Context, id: string): Promise<void> {
 export async function restoreAsset(ctx: Context, id: string): Promise<LoadedAsset> {
   const a = await getAsset(ctx, id, { need: "manage", includeDeleted: true, withData: false });
   if (!a.deletedAt) return a;
-  const together = a.kind === "folder" ? (await descendantRows(ctx, a.id, true)).filter((r) => Number(r.deletedAt) === Number(a.deletedAt)).map((r) => r.id) : [];
-  // 上级目录已经不在了（被删或在回收站）：放回根目录
-  const parent = a.parentId ? await rowOf(ctx, a.parentId) : null;
   await transaction(async () => {
+    await lockTree(ctx.workspaceId);
+    const together = a.kind === "folder" ? (await descendantRows(ctx, a.id, true)).filter((r) => Number(r.deletedAt) === Number(a.deletedAt)).map((r) => r.id) : [];
+    // 上级目录已经不在了（被删或在回收站）：放回根目录
+    const parent = a.parentId ? await rowOf(ctx, a.parentId) : null;
     await repo(Assets).update({ id: In([a.id, ...together]), workspaceId: ctx.workspaceId }, { deletedAt: null, updatedAt: now() });
     if (a.parentId && !parent) await moveSubtree(ctx.workspaceId, a.id, null);
   });

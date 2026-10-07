@@ -84,7 +84,9 @@ const server = createServer((req, res) => {
       res.setHeader("x-app-version", appVersion());
       const started = Date.now();
       res.once("finish", () => {
-        const fields = { reqId, method: req.method, path: req.url?.split("?")[0], status: res.statusCode, ms: Date.now() - started };
+        // 分享链接、邀请的令牌就在路径里：日志里打码
+        const path = (req.url?.split("?")[0] ?? "").replace(/\/(links|invites)\/[^/]+/, "/$1/***");
+        const fields = { reqId, method: req.method, path, status: res.statusCode, ms: Date.now() - started };
         countHttp(req.method, res.statusCode, fields.ms);
         if (res.statusCode >= 500) log.warn("请求失败", fields);
         else if (req.method === "GET") log.debug("请求", fields);

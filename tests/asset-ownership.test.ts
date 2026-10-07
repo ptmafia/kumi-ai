@@ -178,3 +178,34 @@ test("引用提示只写看得到的 Agent 名字，看不到的只给数量", a
   assert.doesNotMatch(r.body.error, /bob 的私有 Agent/);
   assert.match(r.body.error, /1 个你无权查看/);
 });
+
+test("终审 1：工作空间所有者不能把别人的资产转给自己；个人 Agent 记忆不能转", async () => {
+  const p = await page(alice, "alice 私人");
+  assert.equal(await status(transferAsset(owner, p.id, { toUserId: "u_own_owner" })), 403);
+  assert.equal((await findRow<any>("assets", { id: p.id })).ownerId, "u_own_alice");
+  const agent = await addResource(owner, "agent", "记忆用", { ...defaultAgent, providerId: "demo" });
+  const m = await addResource(alice, "memory", "偏好", { content: "x", scope: "agent", agentId: agent.id, enabled: true, source: "agent" } as any);
+  assert.equal(await status(transferAsset(alice, m.id, { toUserId: "u_own_bob" })), 400);
+});
+
+test("终审 2：在已进回收站的目录里新建内容被拒（锁内复查父目录）", async () => {
+  const f = await repo.createAsset(alice, "folder", "将被删", {});
+  await repo.trashAsset(alice, f.id);
+  assert.equal(await status(page(alice, "迟到的内容", { parentId: f.id })), 404);
+});
+
+test("终审 3 / 4：移出成员时撤销他建的分享链接；链接在创建者失去管理权限后失效", async () => {
+  const erin = await addMember(ws, "u_own_erin", "editor");
+  const p = await page(erin, "erin 的页面");
+  const { createLink, openWorkspaceLink } = await import("../server/assets/links");
+  const link = await createLink(erin, p.id, { audience: "workspace" });
+  // 资产转走（不保留访问）：创建者不再能管理，链接失效
+  await transferAsset(erin, p.id, { toUserId: "u_own_bob", keepAccess: false });
+  assert.equal(await status(openWorkspaceLink("u_own_alice", link.token)), 404);
+  const p2 = await page(erin, "erin 的第二个页面");
+  const link2 = await createLink(erin, p2.id, { audience: "workspace" });
+  await removeMember(owner, "u_own_erin", "u_own_bob");
+  assert.equal((await findRow<any>("asset_links", { id: link2.id })).revokedAt != null, true, "移出时撤销");
+  assert.equal(await status(openWorkspaceLink("u_own_alice", link2.token)), 404);
+  assert.equal(await countRows("memberships", { workspaceId: ws, userId: "u_own_erin" }), 0);
+});

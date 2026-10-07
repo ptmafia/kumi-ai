@@ -2,7 +2,7 @@
 
 「模型与设置 → 执行服务（沙箱）」有三种模式：
 
-- **E2B（内置，推荐）**：填一把 [E2B](https://e2b.dev) API Key（存工作空间密钥，加密）与可选模板名，Studio 主进程直接用 e2b SDK 为每个会话创建云沙箱（`server/studio/e2b-env.ts`）。同一会话复用同一个沙箱，空闲 `E2B_IDLE_MS`（默认 10 分钟）后销毁；进程停机时销毁本进程开着的沙箱。不需要再部署任何服务。e2b SDK 走自己的 HTTPS 客户端到 E2B 官方 API（不经 `safeFetch`，目标域名固定、凭据是租户自己的 key）。
+- **E2B（内置，推荐）**：填一把 [E2B](https://e2b.dev) API Key（存工作空间密钥，加密）与可选模板名，Studio 主进程直接用 e2b SDK 为每个会话创建云沙箱（`server/studio/e2b-env.ts`）。同一会话复用同一个沙箱：沙箱 id 记在 `session_sandboxes` 表里，任意实例都能重连（部署 / 重启后沙箱里的文件与开发服务器都还在）；空闲 `E2B_IDLE_MS`（默认 10 分钟）没人用由 E2B 的超时回收，池里的沙箱已被回收时自动换新的；进程停机只释放句柄、不销毁会话沙箱（预览沙箱照旧销毁）；删除会话时销毁它的沙箱。不需要再部署任何服务。e2b SDK 走自己的 HTTPS 客户端到 E2B 官方 API（不经 `safeFetch`，目标域名固定、凭据是租户自己的 key）。
 - **Cloudflare（平台内置）**：平台运营方部署一次仓库附带的桥接 Worker（[`sandbox/cloudflare-executor`](../sandbox/cloudflare-executor/README.md)，基于 Sandbox SDK 1.x 与 Containers，实现下文的 `/env` 协议与端口预览），把地址与 Token 写进服务端 `.env`（`CF_SANDBOX_URL` / `CF_SANDBOX_TOKEN`，可选 `CF_SANDBOX_PREVIEW_DOMAIN`）。工作空间不填任何东西，选中即用；服务端没配时这一项不出现。
 - **自建执行服务**：自己部署实现下文协议的服务，填 URL 与 Token。主程序没有内置宿主机脚本执行器，也没有附带 Docker 沙箱实现。
 

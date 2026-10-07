@@ -137,6 +137,8 @@ export class FakeE2bSandbox implements E2bSandboxLike {
     },
   };
   async setTimeout(ms: number) {
+    // 与 E2B 一致：已销毁的沙箱续期报 not found
+    if (this.killed) throw new FakeNotFoundError(`sandbox ${this.sandboxId} not found`);
     this.timeoutCalls.push(ms);
   }
   async kill() {
@@ -155,6 +157,15 @@ export function fakeE2bBackend(): E2bBackend & { created: FakeE2bSandbox[] } {
       const sb = new FakeE2bSandbox(mkdtempSync(join(tmpdir(), "fake-e2b-")), `sbx_${++n}`);
       created.push(sb);
       return sb;
+    },
+    async connect(sandboxId, _opts) {
+      const sb = created.find((s) => s.sandboxId === sandboxId);
+      if (!sb || sb.killed) throw new FakeNotFoundError(`sandbox ${sandboxId} not found`);
+      return sb;
+    },
+    async kill(sandboxId) {
+      const sb = created.find((s) => s.sandboxId === sandboxId);
+      if (sb) sb.killed = true;
     },
     isNotFound: (e) => e instanceof FakeNotFoundError,
     isCommandExit: (e): e is { exitCode: number; stdout: string; stderr: string } => e instanceof FakeCommandExitError,

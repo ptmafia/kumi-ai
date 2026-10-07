@@ -1,0 +1,313 @@
+import { useCallback, useEffect, useState } from "react";
+import { ArrowLeft, CircleAlert, Download, Pencil, Plus, Share2, Trash2, Upload } from "lucide-react";
+import { toast } from "sonner";
+import { api, del, put } from "@/api";
+import { go } from "@/app/useRoute";
+import { useConfirm } from "@/components/useConfirm";
+import { EmptyState } from "@/components/EmptyState";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
+import type { Bootstrap } from "../../../shared/types";
+import { ShareDialog } from "../assets/ShareDialog";
+import { parseCases } from "./model";
+import { StartEvalDialog } from "./parts";
+import type { EvalSet, EvalSetCase } from "./types";
+import { t } from "@/lib/i18n";
+
+/** 评估集 #/evals/sets/:id：用例增删改、导入 JSON / CSV、导出、运行评估、分享与删除（评估集是资产）。 */
+export function EvalSetPage({ setId, data }: { setId: string; data: Bootstrap }) {
+  const [set, setSet] = useState<EvalSet | null>(null);
+  const [error, setError] = useState<{ status?: number; message: string } | null>(null);
+  const [editing, setEditing] = useState<EvalSetCase | "new" | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [running, setRunning] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const [confirmEl, ask] = useConfirm();
+  const load = useCallback(async () => {
+    try {
+      setSet(await api<EvalSet>(`/evals/sets/${encodeURIComponent(setId)}`));
+      setError(null);
+    } catch (e) {
+      setError({ status: (e as { status?: number }).status, message: (e as Error).message });
+    }
+  }, [setId]);
+  useEffect(() => void load(), [load]);
+  const save = async (cases: EvalSetCase[], done: string) => {
+    try {
+      // 新建 / 导入的用例还没有 id：交给服务端生成
+      setSet(await put<EvalSet>(`/evals/sets/${encodeURIComponent(setId)}`, { cases: cases.map(({ id, ...c }) => (id ? { id, ...c } : c)) }));
+      toast.success(done);
+      return true;
+    } catch (e) {
+      toast.error(t("保存失败：{error}", { error: (e as Error).message }));
+      return false;
+    }
+  };
+  if (error)
+    return (
+      <EmptyState
+        icon={CircleAlert}
+        title={error.status === 404 ? t("评估集不存在") : t("加载失败")}
+        description={error.status === 404 ? t("它可能已被删除，或没有分享给你。") : error.message}
+        action={<Button onClick={() => go({ name: "evals", tab: "sets" })}>{t("返回评估集")}</Button>}
+      />
+    );
+  if (!set)
+    return (
+      <div className="flex flex-col gap-3 p-6">
+        <Skeleton className="h-8 w-64" />
+        <Skeleton className="h-40" />
+      </div>
+    );
+  const cases = set.data.cases ?? [];
+  const canEdit = set.permission === "edit" || set.permission === "manage";
+  const agents = data.resources.filter((r) => r.kind === "agent").map((a) => ({ id: a.id, name: a.name }));
+  const exportJson = () => {
+    const blob = new Blob([JSON.stringify({ name: set.name, cases: cases.map(({ id: _id, ...c }) => c) }, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${set.name}.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <header className="flex flex-wrap items-center gap-2 border-b border-divider px-6 py-3">
+        <Button variant="ghost" size="icon-sm" aria-label={t("返回评估集")} onClick={() => go({ name: "evals", tab: "sets" })}>
+          <ArrowLeft />
+        </Button>
+        <div className="min-w-0 flex-1">
+          <h1 className="m-0 truncate font-serif text-title-sm font-semibold text-ink">{set.name}</h1>
+          <p className="m-0 text-caption text-ink-3">{t("{n} 条用例", { n: cases.length })}</p>
+        </div>
+        {canEdit && cases.length > 0 && agents.length > 0 && <Button onClick={() => setRunning(true)}>{t("运行评估")}</Button>}
+        {canEdit && (
+          <Button variant="secondary" size="sm" onClick={() => setEditing("new")}>
+            <Plus />
+            {t("添加用例")}
+          </Button>
+        )}
+        {canEdit && (
+          <Button variant="ghost" size="sm" onClick={() => setImporting(true)}>
+            <Upload />
+            {t("导入")}
+          </Button>
+        )}
+        <Button variant="ghost" size="sm" onClick={exportJson} disabled={!cases.length}>
+          <Download />
+          {t("导出")}
+        </Button>
+        {set.permission === "manage" && (
+          <>
+            <Button variant="ghost" size="sm" onClick={() => setSharing(true)}>
+              <Share2 />
+              {t("分享")}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() =>
+                ask({
+                  title: t("删除评估集？"),
+                  description: t("「{name}」和里面的 {n} 条用例会被删除，无法恢复；已有的评估结果保留。", { name: set.name, n: cases.length }),
+                  confirmLabel: t("删除"),
+                  errorPrefix: t("删除失败："),
+                  successMessage: t("已删除"),
+                  onConfirm: async () => {
+                    await del(`/assets/${encodeURIComponent(set.id)}`);
+                    go({ name: "evals", tab: "sets" });
+                  },
+                })
+              }
+            >
+              <Trash2 />
+              {t("删除")}
+            </Button>
+          </>
+        )}
+      </header>
+      <div className="px-6 py-5">
+        {!cases.length ? (
+          <EmptyState
+            className="flex-none"
+            title={t("还没有用例")}
+            description={t("每条用例是一个输入，以及可选的期望输出、期望调用的工具、参考资料。也可以从评估结果或会话里「加入评估集」。")}
+            action={
+              canEdit ? (
+                <div className="flex gap-2">
+                  <Button onClick={() => setEditing("new")}>{t("添加用例")}</Button>
+                  <Button variant="secondary" onClick={() => setImporting(true)}>
+                    {t("导入")}
+                  </Button>
+                </div>
+              ) : undefined
+            }
+          />
+        ) : (
+          <ol aria-label={t("用例")} className="m-0 flex list-none flex-col rounded-lg border border-border-soft bg-surface p-0">
+            {cases.map((c, i) => (
+              <li key={c.id} className="flex items-start gap-3 border-b border-divider px-4 py-3 last:border-b-0">
+                <span className="w-6 shrink-0 pt-0.5 text-right text-caption tabular-nums text-ink-3">{i + 1}</span>
+                <div className="min-w-0 flex-1">
+                  <p className="m-0 line-clamp-2 text-ui text-ink [overflow-wrap:anywhere]">{c.input}</p>
+                  <p className="m-0 line-clamp-1 text-caption text-ink-3 [overflow-wrap:anywhere]">
+                    {[
+                      c.expectedOutput ? t("期望：{text}", { text: c.expectedOutput }) : t("没有期望输出"),
+                      c.expectedTools?.length ? t("工具：{names}", { names: c.expectedTools.join("、") }) : "",
+                      c.context?.length ? t("参考资料 {n} 条", { n: c.context.length }) : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                </div>
+                {canEdit && (
+                  <>
+                    <Button variant="ghost" size="icon-sm" aria-label={t("编辑第 {n} 条", { n: i + 1 })} onClick={() => setEditing(c)}>
+                      <Pencil />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={t("删除第 {n} 条", { n: i + 1 })}
+                      onClick={() =>
+                        ask({
+                          title: t("删除这条用例？"),
+                          description: c.input.slice(0, 200),
+                          confirmLabel: t("删除"),
+                          onConfirm: async () => {
+                            if (!(await save(cases.filter((x) => x.id !== c.id), t("已删除")))) throw new Error(t("保存失败"));
+                          },
+                        })
+                      }
+                    >
+                      <Trash2 />
+                    </Button>
+                  </>
+                )}
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
+      {editing && (
+        <CaseDialog
+          initial={editing === "new" ? null : editing}
+          onClose={() => setEditing(null)}
+          onSave={async (c) => {
+            const next = editing === "new" ? [...cases, c] : cases.map((x) => (x.id === c.id ? c : x));
+            if (await save(next, editing === "new" ? t("已添加") : t("已保存"))) setEditing(null);
+          }}
+        />
+      )}
+      {importing && (
+        <ImportDialog
+          onClose={() => setImporting(false)}
+          onImport={async (added) => {
+            if (await save([...cases, ...added.map((c) => ({ ...c, id: "" }) as EvalSetCase)], t("已导入 {n} 条", { n: added.length }))) setImporting(false);
+          }}
+        />
+      )}
+      {running && <StartEvalDialog agents={agents} sets={[{ id: set.id, name: set.name, cases: cases.length }]} initial={{ kind: "dataset", setId: set.id }} onClose={() => setRunning(false)} />}
+      {sharing && <ShareDialog assetId={set.id} name={set.name} kind="evalset" onClose={() => setSharing(false)} onSaved={() => void load()} />}
+      {confirmEl}
+    </div>
+  );
+}
+
+function CaseDialog({ initial, onClose, onSave }: { initial: EvalSetCase | null; onClose: () => void; onSave: (c: EvalSetCase) => Promise<void> }) {
+  const [input, setInput] = useState(initial?.input ?? "");
+  const [expected, setExpected] = useState(initial?.expectedOutput ?? "");
+  const [tools, setTools] = useState((initial?.expectedTools ?? []).join(", "));
+  const [context, setContext] = useState((initial?.context ?? []).join("\n\n"));
+  const [busy, setBusy] = useState(false);
+  const submit = async () => {
+    setBusy(true);
+    const list = (s: string, sep: RegExp) => s.split(sep).map((x) => x.trim()).filter(Boolean);
+    await onSave({
+      id: initial?.id ?? "",
+      input: input.trim(),
+      ...(expected.trim() ? { expectedOutput: expected.trim() } : {}),
+      ...(list(tools, /[,，、]/).length ? { expectedTools: list(tools, /[,，、]/) } : {}),
+      ...(list(context, /\n\s*\n/).length ? { context: list(context, /\n\s*\n/) } : {}),
+      ...(initial?.sourceRunId ? { sourceRunId: initial.sourceRunId } : {}),
+    });
+    setBusy(false);
+  };
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-xl">
+        <DialogHeader>
+          <DialogTitle>{initial ? t("编辑用例") : t("添加用例")}</DialogTitle>
+          <DialogDescription>{t("只有输入是必填的；期望输出、期望工具、参考资料填了才会启用对应的指标。")}</DialogDescription>
+        </DialogHeader>
+        <div className="flex flex-col gap-3">
+          <label className="flex flex-col gap-1.5">
+            <span className="text-caption font-medium text-ink-2">{t("输入（用户会怎么问）")}</span>
+            <Textarea autoFocus rows={3} maxLength={8000} value={input} onChange={(e) => setInput(e.target.value)} />
+          </label>
+          <label className="flex flex-col gap-1.5">
+            <span className="text-caption font-medium text-ink-2">{t("期望输出（正确答案的要点）")}</span>
+            <Textarea rows={3} maxLength={20_000} value={expected} onChange={(e) => setExpected(e.target.value)} />
+          </label>
+          <label className="flex flex-col gap-1.5">
+            <span className="text-caption font-medium text-ink-2">{t("期望调用的工具（用逗号分隔）")}</span>
+            <Input value={tools} onChange={(e) => setTools(e.target.value)} placeholder="search_orders, refund" />
+          </label>
+          <label className="flex flex-col gap-1.5">
+            <span className="text-caption font-medium text-ink-2">{t("参考资料（多条之间空一行）")}</span>
+            <Textarea rows={3} maxLength={40_000} value={context} onChange={(e) => setContext(e.target.value)} />
+          </label>
+        </div>
+        <DialogFooter>
+          <Button variant="secondary" onClick={onClose}>
+            {t("取消")}
+          </Button>
+          <Button disabled={busy || !input.trim()} onClick={() => void submit()}>
+            {busy ? t("保存中…") : t("保存")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ImportDialog({ onClose, onImport }: { onClose: () => void; onImport: (cases: Omit<EvalSetCase, "id">[]) => Promise<void> }) {
+  const [text, setText] = useState("");
+  const parsed = parseCases(text);
+  const readFile = async (f: File | undefined) => {
+    if (!f) return;
+    if (f.size > 5 * 1024 * 1024) return void toast.error(t("文件太大（最多 5 MB）"));
+    setText(await f.text());
+  };
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-xl">
+        <DialogHeader>
+          <DialogTitle>{t("导入用例")}</DialogTitle>
+          <DialogDescription>{t("粘贴或选择 JSON（用例数组）或 CSV（第一行是表头：input, expectedOutput, expectedTools, context；多个工具、多条资料用 | 分隔）。")}</DialogDescription>
+        </DialogHeader>
+        <div className="flex flex-col gap-2">
+          <Input type="file" accept=".json,.csv,application/json,text/csv" aria-label={t("选择文件")} onChange={(e) => void readFile(e.target.files?.[0])} />
+          <Textarea rows={8} aria-label={t("用例内容")} value={text} onChange={(e) => setText(e.target.value)} placeholder={'[{ "input": "…", "expectedOutput": "…" }]'} className="font-mono text-caption" />
+          {text.trim() && (
+            <p className="m-0 text-caption text-ink-3">
+              {t("识别到 {n} 条", { n: parsed.cases.length })}
+              {parsed.errors.length > 0 && <span className="text-warn-fg">{` · ${parsed.errors.slice(0, 3).join(" / ")}`}</span>}
+            </p>
+          )}
+        </div>
+        <DialogFooter>
+          <Button variant="secondary" onClick={onClose}>
+            {t("取消")}
+          </Button>
+          <Button disabled={!parsed.cases.length} onClick={() => void onImport(parsed.cases)}>
+            {t("导入 {n} 条", { n: parsed.cases.length })}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

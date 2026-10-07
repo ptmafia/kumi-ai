@@ -166,6 +166,8 @@ if (settled.settled + settled.failed + settled.pending > 0)
   );
 // 数据保留期清理（server/studio/retention.ts）：过期运行的事件 / 追踪等明细、过期令牌
 (await import("./studio/retention")).startRetention();
+// Agent 评估的队列运行器（排空时停下：不再认领新的评估，进行中的照常收尾）
+const stopEvalRunner = (await import("./evals/service")).startEvalRunner();
 lifecycle.markReady();
 log.info("Pi Studio 已就绪", { url: `http://${host}:${port}`, dataDir, version: appVersion(), production });
 if (!production) console.log(`\n  π Pi Studio\n  http://${host}:${port}\n  数据保存在 ${dataDir}\n  按 Ctrl+C 停止服务\n`);
@@ -226,6 +228,7 @@ async function stop(reason: string, exitCode = 0, drainMs = DRAIN_TIMEOUT_MS) {
   }
   stopping = true;
   lifecycle.beginDrain();
+  stopEvalRunner();
   log.info(`开始停机（${reason}）`, { drainMs, graceMs: SHUTDOWN_GRACE_MS });
   setTimeout(() => {
     log.error("停机超过硬截止，强制退出");

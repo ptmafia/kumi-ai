@@ -5,6 +5,7 @@ export type ConfirmOptions = {
   title: string;
   description: ReactNode;
   confirmLabel: string;
+  cancelLabel?: string;
   tone?: "danger" | "primary";
   errorPrefix?: string;
   successMessage?: string;
@@ -25,6 +26,7 @@ export function useConfirm(): [ReactNode, (o: ConfirmOptions) => void] {
       title={pending.title}
       description={pending.description}
       confirmLabel={pending.confirmLabel}
+      {...(pending.cancelLabel ? { cancelLabel: pending.cancelLabel } : {})}
       tone={pending.tone ?? "danger"}
       errorPrefix={pending.errorPrefix}
       successMessage={pending.successMessage}

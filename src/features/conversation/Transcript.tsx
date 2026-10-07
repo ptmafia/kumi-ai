@@ -76,6 +76,8 @@ export type TranscriptData = {
   onDownloadAsset?: (assetId: string, name: string) => void;
   /** 把一条 Agent 回复存成资产（entryId = 会话条目 id）；undefined 时不显示 */
   onSaveMessage?: (entryId: string) => void;
+  /** 评估这次回答 / 加入评估集（有编辑权限、会话页才给） */
+  onEvalRun?: (runId: string, answer: string, mode: "evaluate" | "addToSet") => void;
   /** 已经存进资产库的消息：entryId → assetId（存过的显示「已保存」，点了打开它） */
   savedMessages?: ReadonlyMap<string, string>;
 };
@@ -128,6 +130,7 @@ type TurnCallbacks = {
   downloadAsset: (assetId: string, name: string) => void;
   continueRun: () => void;
   saveMessage?: (entryId: string) => void;
+  evalRun?: (runId: string, answer: string, mode: "evaluate" | "addToSet") => void;
 };
 
 type TurnViewProps = {
@@ -241,6 +244,9 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
               onSave={cb.saveMessage && !i.streaming ? () => cb.saveMessage!(i.id.replace(/-t\d+$/, "")) : undefined}
               saved={!!v.savedMessages?.has(i.id.replace(/-t\d+$/, ""))}
               onRegenerate={canRegen && i.id === lastTextId ? () => cb.regenerate(t) : undefined}
+              // 只给每轮的最终回答（运行结束后）；评估的是整次运行（输入、回答、工具调用）
+              onEvaluate={cb.evalRun && i.runId && i.id === lastTextId && !(t.running) ? () => cb.evalRun!(i.runId!, i.markdown, "evaluate") : undefined}
+              onAddToEvalSet={cb.evalRun && i.runId && i.id === lastTextId && !(t.running) ? () => cb.evalRun!(i.runId!, i.markdown, "addToSet") : undefined}
             />
             {art && card(art.title, art.content, `${i.id}-art`)}
           </Fragment>
@@ -336,6 +342,7 @@ export function Transcript(p: TranscriptProps) {
       downloadAsset: (id, name) => latest.current.onDownloadAsset?.(id, name),
       continueRun: () => latest.current.onContinue?.(),
       saveMessage: p.onSaveMessage ? (id) => latest.current.onSaveMessage?.(id) : undefined,
+      evalRun: p.onEvalRun ? (runId, answer, mode) => latest.current.onEvalRun?.(runId, answer, mode) : undefined,
     }),
     [],
   );

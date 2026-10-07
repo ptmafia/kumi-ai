@@ -23,6 +23,15 @@ export const BIG_TEXT_COLUMNS: ReadonlyArray<readonly [string, string]> = [
   ["asset_messages", "content"],
   ["asset_templates", "prompt"],
   ["asset_templates", "iconData"],
+  ["asset_evalsets", "cases"],
+  ["eval_runs", "config"],
+  ["eval_runs", "summary"],
+  ["eval_results", "input"],
+  ["eval_results", "actualOutput"],
+  ["eval_results", "expectedOutput"],
+  ["eval_results", "data"],
+  ["eval_results", "scores"],
+  ["eval_policies", "metrics"],
   ["table_rows", "value"],
   ["interrupted_effects", "args"],
   ["store_listings", "iconData"],
@@ -79,6 +88,53 @@ export type AppDetailRow = { id: string; nameKey: string; scriptName: string; da
 export type MessageDetailRow = { id: string; content: string; sessionId: string; entryId: string; agentId: string };
 /** 团队应用模板（docs/superpowers/specs/2026-10-07-app-creation-design.md §5）：起步说明 + 源码快照 */
 export type TemplateDetailRow = { id: string; prompt: string; sourceSha: string; sourceAppId: string; sourceVersion: number; iconData: string };
+/** 评估集（docs/superpowers/specs/2026-10-07-agent-eval-design.md §3）：用例 JSON */
+export type EvalsetDetailRow = { id: string; cases: string };
+/** 一次评估任务：records（评估已有运行记录）/ dataset（评估集重跑）/ auto（自动评估，每个 Agent 每天一条） */
+export type EvalRunRow = {
+  id: string;
+  workspaceId: string;
+  kind: string;
+  agentId: string;
+  setId: string | null;
+  day: string | null;
+  config: string;
+  status: string;
+  total: number;
+  done: number;
+  passed: number;
+  failed: number;
+  summary: string;
+  createdBy: string;
+  createdAt: number;
+  finishedAt: number | null;
+  error: string | null;
+};
+/** Agent 的自动评估策略（每个 Agent 一行；不放进 Agent 配置，免得编辑器保存时覆盖） */
+export type EvalPolicyRow = { agentId: string; workspaceId: string; enabled: boolean; samplePercent: number; metrics: string; judge: string; updatedBy: string; updatedAt: number };
+/** 每条被评估的回答一行；也是评估队列（status = pending 的由运行器认领） */
+export type EvalResultRow = {
+  id: string;
+  evalRunId: string;
+  workspaceId: string;
+  agentId: string;
+  caseId: string | null;
+  sourceRunId: string | null;
+  sessionId: string | null;
+  input: string;
+  actualOutput: string;
+  expectedOutput: string;
+  data: string;
+  scores: string;
+  passed: boolean | null;
+  status: string;
+  error: string | null;
+  attempts: number;
+  heartbeatAt: number | null;
+  instanceId: string | null;
+  createdAt: number;
+  finishedAt: number | null;
+};
 /** 应用制作记录（§4）：一次「做应用 / 迭代应用」的会话；发布后记上应用 id */
 export type AppBuildRow = { sessionId: string; workspaceId: string; userId: string; title: string; mode: string; appId: string | null; publishedAt: number | null; createdAt: number; updatedAt: number };
 export type TableDetailRow = { id: string; workspaceId: string; appRef: string; scope: string; userId: string };
@@ -171,6 +227,10 @@ export let AssetApps: EntitySchema<AppDetailRow>;
 export let AssetMessages: EntitySchema<MessageDetailRow>;
 export let AssetTemplates: EntitySchema<TemplateDetailRow>;
 export let AppBuilds: EntitySchema<AppBuildRow>;
+export let AssetEvalsets: EntitySchema<EvalsetDetailRow>;
+export let EvalRuns: EntitySchema<EvalRunRow>;
+export let EvalResults: EntitySchema<EvalResultRow>;
+export let EvalPolicies: EntitySchema<EvalPolicyRow>;
 export let AssetTables: EntitySchema<TableDetailRow>;
 export let TableRows: EntitySchema<TableRowRow>;
 export let Sessions: EntitySchema<SessionRow>;
@@ -413,6 +473,80 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       sourceAppId: key({ nullable: false, length: 64 }),
       sourceVersion: int({ nullable: false, default: 0 }),
       iconData: big({ nullable: false }),
+    },
+  });
+  AssetEvalsets = new EntitySchema<EvalsetDetailRow>({
+    name: "asset_evalsets",
+    columns: { id: key({ primary: true, length: 64 }), cases: big({ nullable: false }) },
+  });
+  EvalRuns = new EntitySchema<EvalRunRow>({
+    name: "eval_runs",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      kind: key({ nullable: false, length: 16 }),
+      agentId: key({ nullable: false, length: 64 }),
+      setId: key({ nullable: true, length: 64 }),
+      day: key({ nullable: true, length: 10 }),
+      config: big({ nullable: false }),
+      status: key({ nullable: false, length: 16 }),
+      total: int({ nullable: false, default: 0 }),
+      done: int({ nullable: false, default: 0 }),
+      passed: int({ nullable: false, default: 0 }),
+      failed: int({ nullable: false, default: 0 }),
+      summary: big({ nullable: false }),
+      createdBy: key({ nullable: false, length: 64 }),
+      createdAt: ms({ nullable: false }),
+      finishedAt: ms({ nullable: true }),
+      error: text({ nullable: true }),
+    },
+    indices: [
+      { name: "idx_eval_runs_agent", columns: ["workspaceId", "agentId", "createdAt"] },
+      { name: "uq_eval_runs_auto_day", columns: ["agentId", "day"], unique: true },
+    ],
+  });
+  EvalResults = new EntitySchema<EvalResultRow>({
+    name: "eval_results",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      evalRunId: key({ nullable: false, length: 64 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      agentId: key({ nullable: false, length: 64 }),
+      caseId: key({ nullable: true, length: 64 }),
+      sourceRunId: key({ nullable: true, length: 64 }),
+      sessionId: key({ nullable: true, length: 64 }),
+      input: big({ nullable: false }),
+      actualOutput: big({ nullable: false }),
+      expectedOutput: big({ nullable: false }),
+      data: big({ nullable: false }),
+      scores: big({ nullable: false }),
+      passed: bool({ nullable: true }),
+      status: key({ nullable: false, length: 16 }),
+      error: text({ nullable: true }),
+      attempts: int({ nullable: false, default: 0 }),
+      heartbeatAt: ms({ nullable: true }),
+      instanceId: key({ nullable: true, length: 128 }),
+      createdAt: ms({ nullable: false }),
+      finishedAt: ms({ nullable: true }),
+    },
+    indices: [
+      { name: "idx_eval_results_run", columns: ["evalRunId", "createdAt"] },
+      { name: "idx_eval_results_queue", columns: ["status", "heartbeatAt"] },
+      { name: "idx_eval_results_agent", columns: ["workspaceId", "agentId", "createdAt"] },
+      { name: "idx_eval_results_source", columns: ["sourceRunId"] },
+    ],
+  });
+  EvalPolicies = new EntitySchema<EvalPolicyRow>({
+    name: "eval_policies",
+    columns: {
+      agentId: key({ primary: true, length: 64 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      enabled: bool({ nullable: false, default: false }),
+      samplePercent: int({ nullable: false, default: 20 }),
+      metrics: big({ nullable: false }),
+      judge: text({ nullable: false }),
+      updatedBy: key({ nullable: false, length: 64 }),
+      updatedAt: ms({ nullable: false }),
     },
   });
   AppBuilds = new EntitySchema<AppBuildRow>({
@@ -831,5 +965,5 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     Messages, Events, Actions, ApiKeys, OAuthStates, Audit, Idempotency,
     InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, AppInstalls, StoreListings, AppTokens, SessionSandboxes, PublishLocks, Invites, SystemMeta,
     Assets, AssetGrants, AssetPaths, AssetLinks, Notifications, AssetVersions, AssetAgents, AssetSkills, AssetTools, AssetMcps, AssetProviders, AssetMemories,
-    AssetPages, AssetFiles, AssetApps, AssetMessages, AssetTables, TableRows, AssetTemplates, AppBuilds];
+    AssetPages, AssetFiles, AssetApps, AssetMessages, AssetTables, TableRows, AssetTemplates, AppBuilds, AssetEvalsets, EvalRuns, EvalResults, EvalPolicies];
 }

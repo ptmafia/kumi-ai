@@ -10,6 +10,9 @@ WORKDIR /app
 ENV SITES_PNPM_SHARED_STORE=/pnpm-store
 RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+# 安装时要用到：pnpm 的依赖补丁（patchedDependencies）与本地包（@sentry/node 的空实现，file: 依赖）
+COPY patches ./patches
+COPY vendor ./vendor
 RUN --mount=type=cache,id=pi-studio-pnpm,target=/pnpm-store pnpm install --frozen-lockfile
 COPY . .
 ARG APP_VERSION=""

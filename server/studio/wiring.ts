@@ -18,6 +18,7 @@
 //
 // 本文件必须逐条处理设计文档「接线必须处理的五个前置项」，每一条在代码里都有对应
 // 注释标注，测试见 tests/studio-wiring.test.ts。
+import { fireRunFinished } from "./run-hooks";
 import {
   BACKGROUND_CONTEXT,
   type AgentLane,
@@ -634,6 +635,8 @@ async function driveStudioRun(
 
   let finalStatus = "failed";
   let finalError = "";
+  /** 本实例把运行行条件收尾成终态了（别的实例已回收时为 false） */
+  let settledHere = false;
   let inputTokens = 0;
   let outputTokens = 0;
   let unsubscribe: (() => void) | undefined;
@@ -1190,6 +1193,7 @@ async function driveStudioRun(
         );
         await releaseSession();
         if (!finalized.affected) return;
+        settledHere = true;
         inc("runs_finished_total", { status: finalStatus });
         await repo(Events).insert({
           workspaceId: ctx.workspaceId,
@@ -1223,6 +1227,8 @@ async function driveStudioRun(
         (e instanceof Error ? e.message : String(e)),
     );
   }
+  // 运行结束钩子（自动评估等）：只通知顶层运行、只由真正收尾了它的实例通知一次；订阅者出错不影响这里
+  if (settledHere) fireRunFinished({ workspaceId: ctx.workspaceId, userId: ctx.userId, runId, sessionId, agentId: agent.id, status: finalStatus, demo: cfg.providerId === "demo" });
   // 评审 I2：nextRun 队列的语义是"本次运行结束后作为新一轮开始"。harness 本身不会驱动它
   // （落定后仍留在持久化 inbox，只会被用户下一条消息悄悄捕获拼在前面），所以这里接力：
   // 会话锁已释放，取出所有 nextRun 项、从队列里取消、合成一条新输入发起新一轮。

@@ -1,0 +1,131 @@
+/** 评估的前端纯逻辑：指标说明、分数格式、与上一次比较、用例导入。 */
+import type { EvalMetricKey, EvalMetricSpec } from "../../../shared/types";
+import type { EvalRunSummary, EvalSetCase, MetricResult } from "./types";
+import { t } from "@/lib/i18n";
+
+export const METRIC_INFO: Record<EvalMetricKey, { label: string; help: string; needs: string }> = {
+  answer_relevancy: { label: t("回答相关性"), help: t("回答是否切题、没有答非所问"), needs: "" },
+  task_completion: { label: t("任务完成度"), help: t("结合调用的工具，判断用户要办的事是否办成"), needs: "" },
+  correctness: { label: t("正确性"), help: t("与期望输出比对：关键事实是否一致"), needs: t("需要期望输出") },
+  faithfulness: { label: t("忠实度"), help: t("回答是否有参考资料 / 工具返回内容的依据"), needs: t("需要参考资料或工具返回") },
+  hallucination: { label: t("无幻觉"), help: t("回答是否与给定的参考资料矛盾（分数越高越好）"), needs: t("需要参考资料") },
+  tool_correctness: { label: t("工具调用正确"), help: t("是否调用了期望的工具"), needs: t("需要期望工具") },
+  custom: { label: t("自定义标准"), help: t("用你自己的评判标准（例如语气、格式、合规）打分"), needs: "" },
+};
+
+export const metricLabel = (m: { key: string; name?: string }) => (m.key === "custom" ? m.name || METRIC_INFO.custom.label : (METRIC_INFO[m.key as EvalMetricKey]?.label ?? m.key));
+
+export const DEFAULT_RECORD_METRICS: EvalMetricSpec[] = [
+  { id: "answer_relevancy", key: "answer_relevancy", threshold: 0.5 },
+  { id: "task_completion", key: "task_completion", threshold: 0.5 },
+];
+
+/** 0–1 → 「87%」；没有数据 → 「—」 */
+export const pct = (v: number | null | undefined) => (v === null || v === undefined || Number.isNaN(v) ? "—" : `${Math.round(v * 100)}%`);
+/** 分数 → 「0.87」 */
+export const score2 = (v: number | null | undefined) => (v === null || v === undefined ? "—" : v.toFixed(2));
+
+/** 与上一次比较：百分点差，±1 以内算持平 */
+export function delta(now: number | null | undefined, before: number | null | undefined): { text: string; tone: "up" | "down" | "flat" } | null {
+  if (now === null || now === undefined || before === null || before === undefined) return null;
+  const d = Math.round((now - before) * 100);
+  if (Math.abs(d) < 1) return { text: t("持平"), tone: "flat" };
+  return { text: `${d > 0 ? "+" : ""}${d}`, tone: d > 0 ? "up" : "down" };
+}
+
+/** 指标结果的展示状态 */
+export function scoreState(m: MetricResult): "pass" | "fail" | "skipped" | "error" {
+  if (m.error) return "error";
+  if (m.skipped) return "skipped";
+  return m.success ? "pass" : "fail";
+}
+
+/** 不适用的原因：缺哪些字段 */
+export function skippedReason(m: MetricResult): string {
+  const names: Record<string, string> = { expectedOutput: t("期望输出"), expectedTools: t("期望工具"), context: t("参考资料"), retrievalContext: t("参考资料或工具返回"), input: t("输入"), actualOutput: t("回答") };
+  return t("不适用：缺少{fields}", { fields: (m.skipped ?? []).map((f) => names[f] ?? f).join("、") });
+}
+
+export const summaryMetricIds = (s: EvalRunSummary) => Object.keys(s.metrics ?? {});
+
+/**
+ * 导入用例：JSON（数组，或 { cases: [...] }）或 CSV（表头 input / expectedOutput / expectedTools / context，
+ * 多个工具、多条资料用「|」分隔）。返回用例与出错的行。
+ */
+export function parseCases(text: string): { cases: Omit<EvalSetCase, "id">[]; errors: string[] } {
+  const trimmed = text.trim();
+  if (!trimmed) return { cases: [], errors: [] };
+  if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
+    try {
+      const raw = JSON.parse(trimmed);
+      const list: unknown[] = Array.isArray(raw) ? raw : Array.isArray(raw?.cases) ? raw.cases : [];
+      const cases: Omit<EvalSetCase, "id">[] = [];
+      const errors: string[] = [];
+      list.forEach((c: any, i) => {
+        const input = String(c?.input ?? "").trim();
+        if (!input) return void errors.push(t("第 {n} 条没有 input", { n: i + 1 }));
+        cases.push({
+          input,
+          ...(c.expectedOutput ? { expectedOutput: String(c.expectedOutput) } : {}),
+          ...(Array.isArray(c.expectedTools) && c.expectedTools.length ? { expectedTools: c.expectedTools.map(String) } : {}),
+          ...(Array.isArray(c.context) && c.context.length ? { context: c.context.map(String) } : {}),
+        });
+      });
+      return { cases, errors };
+    } catch (e) {
+      return { cases: [], errors: [t("不是合法的 JSON：{error}", { error: (e as Error).message })] };
+    }
+  }
+  const rows = parseCsv(trimmed);
+  const head = (rows.shift() ?? []).map((h) => h.trim());
+  const col = (name: string) => head.findIndex((h) => h.toLowerCase() === name.toLowerCase());
+  const [ci, ce, ct, cc] = [col("input"), col("expectedOutput"), col("expectedTools"), col("context")];
+  if (ci < 0) return { cases: [], errors: [t("CSV 第一行要有 input 列")] };
+  const cases: Omit<EvalSetCase, "id">[] = [];
+  const errors: string[] = [];
+  rows.forEach((r, i) => {
+    const input = (r[ci] ?? "").trim();
+    if (!input) return void errors.push(t("第 {n} 行没有 input", { n: i + 2 }));
+    const split = (v?: string) => (v ?? "").split("|").map((x) => x.trim()).filter(Boolean);
+    cases.push({
+      input,
+      ...(ce >= 0 && r[ce]?.trim() ? { expectedOutput: r[ce].trim() } : {}),
+      ...(ct >= 0 && split(r[ct]).length ? { expectedTools: split(r[ct]) } : {}),
+      ...(cc >= 0 && split(r[cc]).length ? { context: split(r[cc]) } : {}),
+    });
+  });
+  return { cases, errors };
+}
+
+/** 最小的 CSV 解析：引号包裹、双引号转义、引号内换行 */
+export function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch === '"' && text[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else if (ch === '"') quoted = false;
+      else cell += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === ",") {
+      row.push(cell);
+      cell = "";
+    } else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && text[i + 1] === "\n") i++;
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = "";
+    } else cell += ch;
+  }
+  if (cell || row.length) {
+    row.push(cell);
+    rows.push(row);
+  }
+  return rows.filter((r) => r.some((c) => c.trim()));
+}

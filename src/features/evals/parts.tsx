@@ -1,0 +1,378 @@
+import { useEffect, useState } from "react";
+import { CircleAlert, Plus, X } from "lucide-react";
+import { toast } from "sonner";
+import { api, post } from "@/api";
+import { go } from "@/app/useRoute";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Segmented } from "@/components/ui/segmented";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
+import type { EvalMetricKey, EvalMetricSpec } from "../../../shared/types";
+import { DEFAULT_RECORD_METRICS, METRIC_INFO, metricLabel, pct, scoreState, skippedReason } from "./model";
+import type { EvalRunDetail, EvalSet, EvalStatus, MetricResult } from "./types";
+import { t } from "@/lib/i18n";
+
+const BUILTIN: Exclude<EvalMetricKey, "custom">[] = ["answer_relevancy", "task_completion", "correctness", "faithfulness", "hallucination", "tool_correctness"];
+
+/** 评估不可用（没有模型连接）：说明原因；所有者直接去添加模型，成员请所有者添加 */
+export function EvalUnavailable({ status }: { status: EvalStatus }) {
+  return (
+    <div role="alert" className="flex items-start gap-3 rounded-lg border border-warn-border bg-warn-surface px-4 py-3">
+      <CircleAlert className="mt-0.5 size-4 shrink-0 text-warn-fg" />
+      <div className="min-w-0 flex-1">
+        <p className="m-0 text-ui font-medium text-ink">{t("评估暂不可用：还没有模型连接")}</p>
+        <p className="m-0 text-caption text-ink-2">
+          {status.isOwner ? t("评估用一个模型来当评判，给 Agent 的回答打分。先添加一个模型连接。") : t("评估用一个模型来当评判，给 Agent 的回答打分。请联系工作空间所有者添加模型连接。")}
+        </p>
+      </div>
+      {status.isOwner && (
+        <Button size="sm" onClick={() => go({ name: "settings", tab: "models" })}>
+          {t("去添加模型")}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/** 指标选择：内置指标勾选、阈值、可加多个自定义标准 */
+export function MetricsPicker({ value, onChange, disabled = false }: { value: EvalMetricSpec[]; onChange: (v: EvalMetricSpec[]) => void; disabled?: boolean }) {
+  const byKey = new Map(value.filter((m) => m.key !== "custom").map((m) => [m.key, m]));
+  const customs = value.filter((m) => m.key === "custom");
+  const toggle = (key: Exclude<EvalMetricKey, "custom">, on: boolean) =>
+    onChange(on ? [...value, { id: key, key, threshold: 0.5 }] : value.filter((m) => m.key !== key));
+  const setThreshold = (id: string, th: number) => onChange(value.map((m) => (m.id === id ? { ...m, threshold: Math.max(0, Math.min(1, th)) } : m)));
+  const setCustom = (id: string, patch: Partial<EvalMetricSpec>) => onChange(value.map((m) => (m.id === id ? { ...m, ...patch } : m)));
+  return (
+    <div className="flex flex-col gap-2">
+      <ul aria-label={t("评估指标")} className="m-0 flex list-none flex-col gap-1 p-0">
+        {BUILTIN.map((key) => {
+          const m = byKey.get(key);
+          return (
+            <li key={key} className="flex items-start gap-2.5 rounded-md px-1 py-1.5">
+              <Checkbox id={`metric-${key}`} checked={!!m} disabled={disabled} onCheckedChange={(v) => toggle(key, !!v)} className="mt-0.5" />
+              <label htmlFor={`metric-${key}`} className="min-w-0 flex-1 cursor-pointer">
+                <span className="block text-ui text-ink">
+                  {METRIC_INFO[key].label}
+                  {METRIC_INFO[key].needs && <span className="ml-1.5 text-caption text-ink-3">{METRIC_INFO[key].needs}</span>}
+                </span>
+                <span className="block text-caption text-ink-3">{METRIC_INFO[key].help}</span>
+              </label>
+              {m && <ThresholdInput disabled={disabled} value={m.threshold} onChange={(v) => setThreshold(m.id, v)} label={t("{metric} 的通过线", { metric: METRIC_INFO[key].label })} />}
+            </li>
+          );
+        })}
+      </ul>
+      {customs.map((m) => (
+        <div key={m.id} className="flex flex-col gap-1.5 rounded-md border border-border-soft p-2.5">
+          <div className="flex items-center gap-2">
+            <Input aria-label={t("自定义指标名称")} value={m.name ?? ""} maxLength={80} placeholder={t("名称，例如：语气专业")} onChange={(e) => setCustom(m.id, { name: e.target.value })} className="min-w-0 flex-1" />
+            <ThresholdInput value={m.threshold} onChange={(v) => setThreshold(m.id, v)} label={t("{metric} 的通过线", { metric: m.name || METRIC_INFO.custom.label })} />
+            <Button variant="ghost" size="icon-sm" aria-label={t("删除这个自定义指标")} onClick={() => onChange(value.filter((x) => x.id !== m.id))}>
+              <X />
+            </Button>
+          </div>
+          <Textarea aria-label={t("评判标准")} rows={2} maxLength={4000} value={m.criteria ?? ""} placeholder={t("评判标准，例如：回答使用敬语，不承诺具体的赔偿金额")} onChange={(e) => setCustom(m.id, { criteria: e.target.value })} />
+        </div>
+      ))}
+      <div>
+        <Button variant="ghost" size="sm" disabled={disabled} onClick={() => onChange([...value, { id: `custom_${Date.now().toString(36)}`, key: "custom", threshold: 0.5, name: "", criteria: "" }])}>
+          <Plus />
+          {t("添加自定义标准")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function ThresholdInput({ value, onChange, label, disabled = false }: { value: number; onChange: (v: number) => void; label: string; disabled?: boolean }) {
+  return (
+    <label className="flex shrink-0 items-center gap-1 text-caption text-ink-3" title={t("分数达到这个值算通过（0–1）")}>
+      {t("通过线")}
+      <Input
+        aria-label={label}
+        type="number"
+        min={0}
+        max={1}
+        step={0.05}
+        disabled={disabled}
+        value={value}
+        // 清空或输入非数字时不改（否则会变成 0，所有分数都算通过）
+        onChange={(e) => e.target.value.trim() !== "" && !Number.isNaN(Number(e.target.value)) && onChange(Number(e.target.value))}
+        className="h-7 w-16 px-1.5 text-caption"
+      />
+    </label>
+  );
+}
+
+export const metricsValid = (ms: EvalMetricSpec[]) => ms.length > 0 && ms.every((m) => m.key !== "custom" || (m.name?.trim() && m.criteria?.trim()));
+
+const RANGES = [
+  { value: "1", label: t("最近 24 小时") },
+  { value: "7", label: t("最近 7 天") },
+  { value: "30", label: t("最近 30 天") },
+] as const;
+
+/**
+ * 发起评估：records（评估这个 Agent 最近的真实运行记录，或指定的那一次）/ dataset（评估集重跑）。
+ * 发起后跳到评估任务详情。
+ */
+export function StartEvalDialog({
+  agents,
+  sets,
+  initial,
+  onClose,
+}: {
+  agents: { id: string; name: string }[];
+  sets: { id: string; name: string; cases: number }[];
+  initial: { kind: "records" | "dataset"; agentId?: string; setId?: string; runIds?: string[] };
+  onClose: () => void;
+}) {
+  const [kind, setKind] = useState(initial.kind);
+  const [agentId, setAgentId] = useState(initial.agentId ?? agents[0]?.id ?? "");
+  const [setId, setSetId] = useState(initial.setId ?? sets[0]?.id ?? "");
+  const [range, setRange] = useState<string>("7");
+  const [limit, setLimit] = useState(30);
+  const [metrics, setMetrics] = useState<EvalMetricSpec[]>(DEFAULT_RECORD_METRICS);
+  const [useDefault, setUseDefault] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const single = !!initial.runIds?.length;
+  const ready = !!agentId && (kind === "records" || !!setId) && (useDefault || metricsValid(metrics));
+  const submit = async () => {
+    setBusy(true);
+    try {
+      const since = Date.now() - Number(range) * 86_400_000;
+      const r = await post<{ id: string }>("/evals/runs", {
+        kind,
+        agentId,
+        ...(kind === "dataset" ? { setId } : single ? { runIds: initial.runIds } : { since, limit }),
+        ...(useDefault ? {} : { metrics }),
+      });
+      onClose();
+      go({ name: "evalRun", runId: r.id });
+    } catch (e) {
+      toast.error(t("没能发起评估：{error}", { error: (e as Error).message }));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-xl">
+        <DialogHeader>
+          <DialogTitle>{single ? t("评估这次回答") : t("发起评估")}</DialogTitle>
+          <DialogDescription>
+            {kind === "records"
+              ? t("直接用真实的运行记录（用户输入、回答、调用的工具与返回）打分，不重新运行 Agent。只评估你看得到的会话。")
+              : t("让 Agent 逐条回答评估集里的用例，再打分；可以和上一次比较，确认改动没有让效果变差。")}
+          </DialogDescription>
+        </DialogHeader>
+        <div className="flex min-w-0 flex-col gap-4">
+          {!single && (
+            <Segmented
+              aria-label={t("评估什么")}
+              value={kind}
+              onChange={setKind}
+              options={[
+                { value: "records", label: t("运行记录") },
+                { value: "dataset", label: t("评估集") },
+              ]}
+            />
+          )}
+          {!single && (
+            <label className="flex flex-col gap-1.5">
+              <span className="text-caption font-medium text-ink-2">Agent</span>
+              <Select value={agentId} onValueChange={setAgentId}>
+                <SelectTrigger aria-label="Agent" className="w-full sm:w-80">
+                  <SelectValue placeholder={t("选择 Agent…")} />
+                </SelectTrigger>
+                <SelectContent>
+                  {agents.map((a) => (
+                    <SelectItem key={a.id} value={a.id}>
+                      {a.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </label>
+          )}
+          {kind === "records" && !single && (
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="flex flex-col gap-1.5">
+                <span className="text-caption font-medium text-ink-2">{t("时间范围")}</span>
+                <Select value={range} onValueChange={setRange}>
+                  <SelectTrigger aria-label={t("时间范围")} className="w-44">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {RANGES.map((r) => (
+                      <SelectItem key={r.value} value={r.value}>
+                        {r.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </label>
+              <label className="flex flex-col gap-1.5">
+                <span className="text-caption font-medium text-ink-2">{t("最多评估几条（最新的在前）")}</span>
+                <Input type="number" min={1} max={200} value={limit} onChange={(e) => setLimit(Math.max(1, Math.min(200, Number(e.target.value) || 1)))} className="w-28" />
+              </label>
+            </div>
+          )}
+          {kind === "dataset" &&
+            (sets.length ? (
+              <label className="flex flex-col gap-1.5">
+                <span className="text-caption font-medium text-ink-2">{t("评估集")}</span>
+                <Select value={setId} onValueChange={setSetId}>
+                  <SelectTrigger aria-label={t("评估集")} className="w-full sm:w-80">
+                    <SelectValue placeholder={t("选择评估集…")} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {sets.map((s) => (
+                      <SelectItem key={s.id} value={s.id}>
+                        {s.name} · {t("{n} 条", { n: s.cases })}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </label>
+            ) : (
+              <p className="m-0 text-ui text-ink-3">{t("还没有评估集：在「评估集」页新建，或从运行记录里「加入评估集」。")}</p>
+            ))}
+          <div className="flex flex-col gap-2">
+            <label className="flex items-center gap-2 text-ui text-ink-2">
+              <Checkbox checked={useDefault} onCheckedChange={(v) => setUseDefault(!!v)} />
+              {kind === "records" ? t("用默认指标（回答相关性、任务完成度）") : t("按评估集的内容自动选指标（有期望输出时比对正确性）")}
+            </label>
+            {!useDefault && <MetricsPicker value={metrics} onChange={setMetrics} />}
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="secondary" onClick={onClose}>
+            {t("取消")}
+          </Button>
+          <Button disabled={!ready || busy} onClick={() => void submit()}>
+            {busy ? t("正在发起…") : t("开始评估")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** 加入评估集：选评估集（或新建），期望输出默认是这次回答，可以改 */
+export function AddToSetDialog({ source, defaultExpected, onClose }: { source: { resultId: string } | { runId: string }; defaultExpected: string; onClose: () => void }) {
+  const [sets, setSets] = useState<{ id: string; name: string }[] | null>(null);
+  const [setId, setSetId] = useState("");
+  const [newName, setNewName] = useState("");
+  const [expected, setExpected] = useState(defaultExpected);
+  const [busy, setBusy] = useState(false);
+  // 新建评估集成功、但追加失败时：重试用刚建的，不重复建
+  const [created, setCreated] = useState<string | null>(null);
+  useEffect(() => {
+    api<{ items: { id: string; name: string; permission: string }[] }>("/assets?kind=evalset&flat=1&limit=100")
+      .then((p) => {
+        const editable = p.items.filter((s) => s.permission !== "view");
+        setSets(editable);
+        setSetId(editable[0]?.id ?? "__new__");
+      })
+      .catch(() => setSets([]));
+  }, []);
+  const submit = async () => {
+    setBusy(true);
+    try {
+      let target = setId;
+      if (target === "__new__") {
+        target = created ?? (await post<{ id: string }>("/evals/sets", { name: newName.trim() })).id;
+        setCreated(target);
+      }
+      if ("resultId" in source) await post(`/evals/results/${source.resultId}/to-set`, { setId: target, expectedOutput: expected });
+      else await post(`/evals/sets/${target}/cases`, { fromRunId: source.runId, expectedOutput: expected });
+      toast.success(t("已加入评估集"), { action: { label: t("查看"), onClick: () => go({ name: "evalSet", setId: target }) } });
+      onClose();
+    } catch (e) {
+      toast.error(t("加入失败：{error}", { error: (e as Error).message }));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{t("加入评估集")}</DialogTitle>
+          <DialogDescription>{t("这次的输入会成为一条回归用例。改好 Agent 之后重跑评估集，就能确认这个问题已经解决、且没有影响别的。")}</DialogDescription>
+        </DialogHeader>
+        <div className="flex flex-col gap-3">
+          <label className="flex flex-col gap-1.5">
+            <span className="text-caption font-medium text-ink-2">{t("评估集")}</span>
+            <Select value={setId} onValueChange={setSetId} disabled={!sets}>
+              <SelectTrigger aria-label={t("评估集")}>
+                <SelectValue placeholder={t("正在加载…")} />
+              </SelectTrigger>
+              <SelectContent>
+                {(sets ?? []).map((s) => (
+                  <SelectItem key={s.id} value={s.id}>
+                    {s.name}
+                  </SelectItem>
+                ))}
+                <SelectItem value="__new__">{t("新建评估集…")}</SelectItem>
+              </SelectContent>
+            </Select>
+          </label>
+          {setId === "__new__" && (
+            <>
+              <Input aria-label={t("新评估集的名字")} placeholder={t("新评估集的名字")} value={newName} maxLength={120} onChange={(e) => setNewName(e.target.value)} />
+              <p className="m-0 text-caption text-ink-3">{t("新评估集默认全空间成员可查看（用例里有这段对话的输入与期望输出）；建好后可以在评估集页改分享范围。")}</p>
+            </>
+          )}
+          <label className="flex flex-col gap-1.5">
+            <span className="text-caption font-medium text-ink-2">{t("期望输出（可改成正确答案；留空则只评相关性等不需要标准答案的指标）")}</span>
+            <Textarea rows={5} maxLength={20_000} value={expected} onChange={(e) => setExpected(e.target.value)} />
+          </label>
+        </div>
+        <DialogFooter>
+          <Button variant="secondary" onClick={onClose}>
+            {t("取消")}
+          </Button>
+          <Button disabled={busy || !setId || (setId === "__new__" && !newName.trim())} onClick={() => void submit()}>
+            {busy ? t("加入中…") : t("加入")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** 一个指标结果的小标签：通过 / 未通过 / 不适用 / 出错，悬停看理由 */
+export function ScoreChip({ m }: { m: MetricResult }) {
+  const state = scoreState(m);
+  const title = state === "skipped" ? skippedReason(m) : state === "error" ? m.error : m.reason;
+  return (
+    <Badge variant={state === "pass" ? "ok" : state === "fail" ? "err" : state === "error" ? "warn" : "neutral"} title={title || undefined} className="gap-1 tabular-nums">
+      <span>{metricLabel(m)}</span>
+      <span className="font-semibold">{state === "skipped" ? t("不适用") : state === "error" ? t("出错") : (m.score ?? 0).toFixed(2)}</span>
+    </Badge>
+  );
+}
+
+/** 通过率大字 + 与上一次的升降 */
+export function PassRate({ value, before, className }: { value: number | null | undefined; before?: number | null; className?: string }) {
+  const d = before === undefined ? null : before === null || value === null || value === undefined ? null : Math.round((value - before) * 100);
+  return (
+    <span className={cn("inline-flex items-baseline gap-1.5", className)}>
+      <span className="font-serif text-title-sm font-semibold tabular-nums text-ink">{pct(value)}</span>
+      {d !== null && (
+        <span className={cn("text-caption tabular-nums", d > 0 ? "text-ok-fg" : d < 0 ? "text-err-fg" : "text-ink-3")} title={t("与上一次相比（百分点）")}>
+          {Math.abs(d) < 1 ? t("持平") : `${d > 0 ? "▲" : "▼"} ${Math.abs(d)}`}
+        </span>
+      )}
+    </span>
+  );
+}
+
+export type { EvalRunDetail, EvalSet };

@@ -1,4 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { AgentEvalSection } from "../../evals/AgentEvalSection";
+import { Section } from "./FormField";
 import { Bot, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import type { AgentConfig, Bootstrap, Resource } from "../../../../shared/types";
@@ -177,6 +179,14 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
     { id: "approvals", count: d.autoApprove.length, node: <ApprovalSection {...props} /> },
     { id: "memory", node: <MemorySection {...props} /> },
     { id: "runtime", node: <RuntimeSection {...props} /> },
+    {
+      id: "quality",
+      node: (
+        <Section id="quality" title={sectionLabel("quality")} description={t("用 deepeval 给这个 Agent 的真实运行打分，持续看质量。")}>
+          <AgentEvalSection agentId={agentId} readOnly={!canEdit} />
+        </Section>
+      ),
+    },
   ];
 
   const onScroll = () => {

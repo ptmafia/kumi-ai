@@ -220,6 +220,7 @@ export function buildTurns(input: BuildInput): Turn[] {
               id: `${m.id}-t${t.items.length}`,
               markdown: text.trim(),
               streaming: false,
+              ...(m.runId ? { runId: m.runId } : {}),
               ...(isLastText && tokens ? { tokens } : {}),
               createdAt: ts,
             });
@@ -235,7 +236,7 @@ export function buildTurns(input: BuildInput): Turn[] {
         }
       }
       if (text.trim()) {
-        t.items.push({ type: "text", id: m.id, markdown: text.trim(), streaming: false, ...(tokens ? { tokens } : {}), createdAt: ts });
+        t.items.push({ type: "text", id: m.id, markdown: text.trim(), streaming: false, ...(m.runId ? { runId: m.runId } : {}), ...(tokens ? { tokens } : {}), createdAt: ts });
       }
       if (m.data?.stopReason === "error" && m.data?.errorMessage)
         t.items.push({ type: "error", id: `${m.id}-err`, message: String(m.data.errorMessage) });

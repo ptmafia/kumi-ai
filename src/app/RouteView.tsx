@@ -11,6 +11,9 @@ import { SettingsPage } from "@/features/settings/SettingsPage";
 import { AppPage } from "@/features/apps/AppPage";
 import { ExplorePage } from "@/features/apps/ExplorePage";
 import { StorePage } from "@/features/apps/StorePage";
+import { EvalsPage } from "@/features/evals/EvalsPage";
+import { EvalRunPage } from "@/features/evals/EvalRunPage";
+import { EvalSetPage } from "@/features/evals/EvalSetPage";
 import type { Route } from "./routes";
 import { LinkLandingPage } from "./LinkLandingPage";
 
@@ -52,6 +55,12 @@ export function RouteView({
       return <AppPage key={`${ws}/${route.ref}`} appRef={route.ref} refresh={refresh} isPlatformAdmin={!!data.isPlatformAdmin} canEditWorkspace={data.workspace.role !== "viewer"} />;
     case "store":
       return <StorePage isPlatformAdmin={!!data.isPlatformAdmin} />;
+    case "evals":
+      return <EvalsPage key={`${ws}/${route.tab}/${route.agentId ?? ""}`} tab={route.tab} agentId={route.agentId} data={data} />;
+    case "evalRun":
+      return <EvalRunPage key={route.runId} runId={route.runId} canEdit={data.workspace.role !== "viewer"} me={{ userId: data.user.id, isOwner: data.workspace.role === "owner" }} />;
+    case "evalSet":
+      return <EvalSetPage key={route.setId} setId={route.setId} data={data} />;
     case "link":
       return <LinkLandingPage key={route.token} token={route.token} data={data} refresh={refresh} />;
   }

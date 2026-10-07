@@ -18,7 +18,7 @@ test("limitReason：达到上限后，没勾选的项给出原因，已勾选的
   assert.equal(limitReason("subAgentIds", full, "agent_9"), "最多选 5 个子 Agent");
   assert.equal(limitReason("subAgentIds", full, "agent_0"), null);
   assert.equal(limitReason("mcpIds", ["m"], "x"), null);
-  assert.equal(limitReason("skillIds", Array(30).fill("s"), "x"), "最多选 30 个 Skill");
+  assert.equal(limitReason("skillIds", Array(30).fill("s"), "x"), "最多选 30 个技能");
   assert.equal(limitReason("mcpIds", Array(10).fill("m"), "x"), "最多选 10 个 MCP 服务");
 });
 
@@ -39,7 +39,7 @@ test("toolTags：类型标签、已停用、调用前确认", () => {
 
 test("danglingText：写明有几个已删除的引用、保存时会移除", () => {
   assert.equal(danglingText("subAgentIds", 1), "配置里还有 1 个已删除的子 Agent，保存时会自动移除。");
-  assert.equal(danglingText("skillIds", 2), "配置里还有 2 个已删除的 Skill，保存时会自动移除。");
+  assert.equal(danglingText("skillIds", 2), "配置里还有 2 个已删除的技能，保存时会自动移除。");
 });
 
 const data = {

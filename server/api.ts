@@ -398,7 +398,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       res.setHeader("Referrer-Policy", "no-referrer");
     }
     if (parts[0] === "public" && parts[1] === "links" && parts[2] && method === "GET") {
-      if (!checkRateLimit("public-link:" + clientIp(req))) fail(429, "请求太频繁，请稍后再试");
+      if (!checkRateLimit("public-link:" + clientIp(req))) fail(429, "请求太频繁，请稍后重试");
       const { link, asset } = await openPublicLink(parts[2]);
       if (parts[3] === "file" && parts.length === 4) {
         if (asset.kind !== "file") fail(404, "链接无效或已失效");
@@ -480,7 +480,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       });
       await audit(authCtx, "mcp.authorize.complete", entry.resourceId);
       const lang = requestLocale(req);
-      return oauthPage(res, 200, translate(lang, "授权完成"), translate(lang, "可以关闭此窗口，回到 Pi Studio 继续操作。"));
+      return oauthPage(res, 200, translate(lang, "授权完成"), translate(lang, "可以关闭这个窗口，回到 Pi Studio 继续操作。"));
     }
     // 系统集成的 OAuth 回调（server/integrations/oauth.ts）：公开路由，同样核对发起时下发的 state Cookie；结果一律是落地页
     if (parts[0] === "integrations" && parts[1] === "oauth" && parts[2] === "callback" && parts.length === 3 && method === "GET") {
@@ -496,7 +496,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const { completeIntegrationAuth } = await import("./integrations/oauth");
         const done = await completeIntegrationAuth(entry, url.searchParams.get("code") || "");
         await audit(done.ctx, "integration.authorize.complete", done.integration.id, { scope: done.scope });
-        return oauthPage(res, 200, translate(lang, "授权完成"), translate(lang, "可以关闭此窗口，回到 Pi Studio 继续操作。"), { notify: true });
+        return oauthPage(res, 200, translate(lang, "授权完成"), translate(lang, "可以关闭这个窗口，回到 Pi Studio 继续操作。"), { notify: true });
       } catch (e) {
         if (!(e instanceof ApiError)) throw e;
         return oauthPage(res, e.status, translate(lang, "授权未完成"), redactSecrets(e.localized(lang)));
@@ -633,7 +633,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         }),
         await json(req, 10000),
       );
-      if (body.sandboxMode === "cloudflare" && !platformCloudflareSandbox()) fail(400, "这个 Studio 还没有开通 Cloudflare 沙箱（服务端未配置）");
+      if (body.sandboxMode === "cloudflare" && !platformCloudflareSandbox()) fail(400, "这个 Studio 还没有开通 Cloudflare 沙箱，请联系平台管理员");
       if (body.sandboxMode === "external" && body.sandboxUrl) await validateUrl(body.sandboxUrl);
       const prevSettings = JSON.parse(((await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, settings: true } })) as { settings: string }).settings || "{}");
       await repo(Workspaces).update(
@@ -670,7 +670,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       // 应用发布（平台内置的 Cloudflare Workers for Platforms）：工作空间只有开关，凭据在服务端 env
       requireOwner(ctx);
       const body = parse(z.object({ enabled: z.boolean() }), await json(req, 10000));
-      if (body.enabled && !platformPublishConfig()) fail(400, "这个 Studio 还没有开通应用发布（服务端未配置 Cloudflare）");
+      if (body.enabled && !platformPublishConfig()) fail(400, "这个 Studio 还没有开通应用发布，请联系平台管理员");
       const w = (await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, settings: true } })) as { settings: string };
       const settings = JSON.parse(w.settings || "{}");
       settings.publish = { enabled: body.enabled };
@@ -725,7 +725,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       method === "POST"
     ) {
       requireEdit(ctx);
-      if (ctx.agentScope?.length && !ctx.agentScope.includes(parts[1])) fail(403, "此 API Key 无权修改这个资源");
+      if (ctx.agentScope?.length && !ctx.agentScope.includes(parts[1])) fail(403, "这个 API Key 不能修改这个资产");
       const r = await resource(ctx, parts[1]);
       if (["mcp", "tool", "provider"].includes(r.kind)) requireOwner(ctx);
       const b = parse(
@@ -744,7 +744,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         return send(res, (await withHiddenRefs(ctx, [await resource(ctx, parts[1])]))[0]);
       requireEdit(ctx);
       // 限定了 Agent 的 API Key 只能改自己范围内的 Agent，不能建 / 改 / 删其他资源
-      if (ctx.agentScope?.length && !(method !== "POST" && parts[1] && ctx.agentScope.includes(parts[1]))) fail(403, "此 API Key 无权修改这个资源");
+      if (ctx.agentScope?.length && !(method !== "POST" && parts[1] && ctx.agentScope.includes(parts[1]))) fail(403, "这个 API Key 不能修改这个资产");
       if (method === "POST" || method === "PUT") {
         const b = parse(
           z.object({
@@ -773,7 +773,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           method === "PUT" ? (await resource(ctx, parts[1], b.kind as Kind)) : null;
         if (old) requireAppAuthor(ctx, old);
         // 应用资产只能经发布产生（publish_app / 资产库「发布为应用」），不能手工建
-        if (b.kind === "artifact" && (b.data as { format?: string })?.format === "app" && !old) fail(400, "应用要通过发布产生");
+        if (b.kind === "artifact" && (b.data as { format?: string })?.format === "app" && !old) fail(400, "应用只能通过发布创建");
         // 应用资产经通用接口只能改名称与描述；地址、脚本名、作者、manifest 等由发布 / 分享 / 下线接口维护
         const input = old?.kind === "artifact" && old.data?.format === "app" ? { ...old.data, description: String(b.data?.description ?? old.data.description) } : b.data;
         const data = await validateResource(ctx, b.kind as Kind, input, old?.kind === "agent" ? new Set(agentRefIds(old.data)) : undefined);
@@ -1401,7 +1401,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           ? (await ownSession(ctx, b.sessionId, "edit"))
           : (await createSession(ctx, agent.id, b.sessionName || "外部调用"));
         // 会话必须属于这个 Agent：不能拿别的 Agent 的对话历史来跑（安全审查 C2）
-        if (session.agentId !== agent.id) fail(400, "这个会话不属于该 Agent");
+        if (session.agentId !== agent.id) fail(400, "这个会话不属于当前 Agent");
         startedRunId = await dispatchRun(
           ctx,
           agent.id,
@@ -1478,7 +1478,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const reqId = (req as { reqId?: string }).reqId;
         log.error("接口异常", { reqId, method: req.method, path: req.url?.split("?")[0], err: e });
         const status = e instanceof ApiError ? e.status : 500;
-        send(res, { error: e instanceof ApiError ? redactSecrets(e.localized(lang)) : reqId ? translate(lang, "服务内部错误（请求 id：{id}）", { id: reqId }) : translate(lang, "服务内部错误"), ...(e instanceof ApiError && e.code ? { code: e.code } : {}), ...(reqId ? { requestId: reqId } : {}) }, status);
+        send(res, { error: e instanceof ApiError ? redactSecrets(e.localized(lang)) : reqId ? translate(lang, "服务出错了，请稍后重试（请求 ID：{id}）", { id: reqId }) : translate(lang, "服务出错了，请稍后重试"), ...(e instanceof ApiError && e.code ? { code: e.code } : {}), ...(reqId ? { requestId: reqId } : {}) }, status);
       }
     } else res.end();
   }

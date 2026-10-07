@@ -85,7 +85,7 @@ test("draftFromResource：数字字段转成文本；字段集合与 DRAFT_KEYS 
   assert.equal(d.temperature, "0.5");
   assert.deepEqual(Object.keys(d).sort(), [...DRAFT_KEYS].sort());
   assert.equal(newAgentDraft().name, "");
-  assert.match(newAgentDraft().prompt, /营销分析助手/);
+  assert.match(newAgentDraft().prompt, /团队的助手/);
 });
 
 test("isDirty：老数据缺 artifactEnabled / starters / autoApprove / subAgentIds 等键，与写明默认值的同一份配置比较不算改动", () => {
@@ -172,7 +172,7 @@ test("validateAgent：开场问题每条最多 120 字、最多 4 条（空行�
 test("validateAgent：id 列表超过上限报错；传入 resources 时检查所选模型连接是否还在", () => {
   const many = Array.from({ length: 6 }, (_, i) => `agent_${i}`);
   assert.equal(validateAgent({ ...valid(), subAgentIds: many }).subAgentIds, "最多选 5 个子 Agent");
-  assert.equal(validateAgent({ ...valid(), skillIds: Array(31).fill("s") }).skillIds, "最多选 30 个 Skill");
+  assert.equal(validateAgent({ ...valid(), skillIds: Array(31).fill("s") }).skillIds, "最多选 30 个技能");
   assert.equal(validateAgent({ ...valid(), providerId: "prov_gone" }).providerId, undefined);
   assert.equal(validateAgent({ ...valid(), providerId: "prov_gone" }, { resources }).providerId, "所选的模型连接已被删除，请重新选择");
   assert.equal(validateAgent({ ...valid(), providerId: "prov_1" }, { resources }).providerId, undefined);

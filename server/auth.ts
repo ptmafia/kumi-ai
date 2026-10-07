@@ -91,7 +91,7 @@ export async function requestContext(req: IncomingMessage): Promise<Context> {
     if (!checkRateLimit(ctx.apiKeyId!))
       fail(
         429,
-        "该 API Key 每分钟最多 {n} 次请求，请稍后重试",
+        "这个 API Key 每分钟最多 {n} 次请求，请稍后重试",
         { n: RATE_LIMIT_PER_MINUTE },
       );
     return ctx!;
@@ -190,7 +190,7 @@ export async function signUp(input: any, isSetup = false) {
       // 各插各的邮箱，实测建出两个初始账户），所以这里开 SERIALIZABLE，由数据库把
       // 后到的一方判为序列化失败，重试时它就会读到 1。
       const count = await repo(Users).count();
-      if (isSetup && count > 0) fail(409, "初始账户已经创建");
+      if (isSetup && count > 0) fail(409, "初始账号已经创建");
       if (!isSetup && process.env.ALLOW_SIGNUP !== "true")
         fail(403, "开放注册未启用，请由工作空间所有者添加成员");
       const uid = id("usr");
@@ -207,7 +207,7 @@ export async function signUp(input: any, isSetup = false) {
           createdAt: now(),
         });
       } catch (e) {
-        if (isUniqueViolation(e)) fail(409, "此邮箱已注册");
+        if (isUniqueViolation(e)) fail(409, "这个邮箱已注册");
         throw e;
       }
       return { id: uid, name: data.name, email: data.email };

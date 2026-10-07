@@ -68,7 +68,7 @@ export function SkillDrawer({ skill, usedBy, open, onClose }: { skill: Resource<
       }
     >
       <Tabs value={tab} onValueChange={(v) => setTab(v as "files" | "info")}>
-        <TabsList aria-label={t("抽屉内容")} className="-mx-5 mb-4 px-3">
+        <TabsList aria-label={t("详情分页")} className="-mx-5 mb-4 px-3">
           <TabsTrigger value="files">{t("文件")}</TabsTrigger>
           <TabsTrigger value="info">{t("信息")}</TabsTrigger>
         </TabsList>
@@ -91,11 +91,11 @@ export function SkillDrawer({ skill, usedBy, open, onClose }: { skill: Resource<
             </div>
             <p className="m-0 text-caption text-ink-3">{files.length === 1 ? t("共 1 个文件") : t("共 {n} 个文件", { n: files.length })}</p>
             {kind === "image" ? (
-              <p className="m-0 rounded-md bg-surface-2 px-3 py-6 text-center text-ui text-ink-3">{t("图片资源，请下载查看")}</p>
+              <p className="m-0 rounded-md bg-surface-2 px-3 py-6 text-center text-ui text-ink-3">{t("图片文件，下载后查看")}</p>
             ) : kind === "binary" ? (
-              <p className="m-0 rounded-md bg-surface-2 px-3 py-6 text-center text-ui text-ink-3">{t("二进制文件，请下载查看")}</p>
+              <p className="m-0 rounded-md bg-surface-2 px-3 py-6 text-center text-ui text-ink-3">{t("二进制文件，下载后查看")}</p>
             ) : content.status === "loading" ? (
-              <Skeleton className="h-60" aria-label={t("正在读取文件")} />
+              <Skeleton className="h-60" aria-label={t("正在读取文件…")} />
             ) : content.status === "error" ? (
               <div role="alert" className="flex items-center gap-2 rounded-md bg-err-surface px-3 py-2 text-ui text-err-fg">
                 <span className="min-w-0 flex-1">{t("读取失败：{error}", { error: content.message })}</span>
@@ -113,12 +113,12 @@ export function SkillDrawer({ skill, usedBy, open, onClose }: { skill: Resource<
             <dt className="text-ink-3">{t("版本")}</dt>
             <dd className="m-0 font-mono">v{skill.data.version}</dd>
             <dt className="text-ink-3">{t("兼容性")}</dt>
-            <dd className="m-0">{skill.data.frontmatter?.compatibility || t("无额外环境声明")}</dd>
+            <dd className="m-0">{skill.data.frontmatter?.compatibility || t("没有额外的环境要求")}</dd>
             <dt className="text-ink-3">{t("文件")}</dt>
             <dd className="m-0">{skill.data.files.length === 1 ? t("1 个") : t("{n} 个", { n: skill.data.files.length })}</dd>
             <dt className="text-ink-3">{t("使用它的 Agent")}</dt>
             <dd className="m-0">{usedBy.length ? joinList(usedBy) : t("未使用")}</dd>
-            <dt className="text-ink-3">{t("导入时间")}</dt>
+            <dt className="text-ink-3">{t("上传时间")}</dt>
             <dd className="m-0">{formatTime(skill.createdAt)}</dd>
             <dt className="text-ink-3">{t("digest::摘要")}</dt>
             <dd className="m-0 font-mono text-caption break-all text-ink-3">{skill.data.digest}</dd>

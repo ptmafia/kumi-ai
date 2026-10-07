@@ -11,7 +11,7 @@ import { LocaleSwitcher } from "./LocaleSwitcher";
 
 /** 登录 / 初始化失败时表单内的提示（基线 §7 的原文）：服务端给的原因加一句下一步。 */
 export const authErrorText = (setup: boolean, reason: string) =>
-  setup ? t("创建账户失败：{reason}，请检查填写内容后重试。", { reason }) : t("登录失败：{reason}，请确认邮箱与密码后重试。", { reason });
+  setup ? t("创建账号失败：{reason}，请检查填写内容后重试。", { reason }) : t("登录失败：{reason}，请确认邮箱与密码后重试。", { reason });
 
 /**
  * 发送前整理表单：邮箱去掉首尾空格；初始化时姓名也去掉首尾空格（服务端 accountSchema 的 name 不 trim，
@@ -44,8 +44,8 @@ export function AuthPage({ setup, onDone }: { setup: boolean; onDone: () => void
           <BrandMark className="size-7 text-ui" />
           <span className="font-brand text-heading font-semibold text-ink">Pi Studio</span>
         </div>
-        <h1 className="m-0 text-center font-serif text-title font-semibold text-ink">{setup ? t("创建你的账户") : t("欢迎回来")}</h1>
-        <p className="mt-1 mb-5 text-center text-ui text-ink-3">{setup ? t("这个账户将成为第一个工作空间的所有者。") : t("登录后继续构建和运行你的 Agent。")}</p>
+        <h1 className="m-0 text-center font-serif text-title font-semibold text-ink">{setup ? t("创建你的账号") : t("欢迎回来")}</h1>
+        <p className="mt-1 mb-5 text-center text-ui text-ink-3">{setup ? t("这个账号将成为第一个工作空间的所有者。") : t("登录后继续构建和运行你的 Agent。")}</p>
         <AuthForm setup={setup} onDone={onDone} />
       </div>
     </main>
@@ -114,7 +114,7 @@ export function AuthForm({ setup, onDone }: { setup: boolean; onDone: () => void
         />
       </Field>
       {setup && tokenRequired && (
-        <Field label={t("初始化口令")} help={t("部署时设置的 SETUP_TOKEN，向运维人员索取。")}>
+        <Field label={t("初始化口令")} help={t("部署时设置的 SETUP_TOKEN，请向平台管理员索取。")}>
           <Input type="password" autoComplete="off" value={setupToken} onChange={(e) => setSetupToken(e.target.value)} required maxLength={200} />
         </Field>
       )}
@@ -125,7 +125,7 @@ export function AuthForm({ setup, onDone }: { setup: boolean; onDone: () => void
       )}
       <Button type="submit" size="lg" className="mt-1 w-full" disabled={busy}>
         {busy && <Spinner label={setup ? t("正在创建") : t("正在登录")} className="size-3.5" />}
-        {setup ? t("创建账户并进入") : t("登录")}
+        {setup ? t("创建账号并进入") : t("登录")}
       </Button>
     </form>
   );

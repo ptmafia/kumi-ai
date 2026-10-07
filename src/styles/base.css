@@ -74,6 +74,10 @@
 :lang(ja) :is(h1, h2, h3, h4, h5, h6, label, button, [role="button"], th) {
   text-wrap: balance;
 }
+/* 中文段落同样避免末行只剩一两个字（不支持的浏览器忽略） */
+:lang(zh) :is(p, li, dd, blockquote, figcaption) {
+  text-wrap: pretty;
+}
 
 /* 会话正文与技能预览的 Markdown 排版。行高 1.75 是 mockup 05 确认过的阅读密度。 */
 .prose-chat {

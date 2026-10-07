@@ -10,8 +10,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { extname, join, resolve } from "node:path";
 import { LOCALE_TAG, msg, parseAcceptLanguage, pickLocale, translate, type Locale } from "../shared/i18n/index.ts";
 
-const TITLE = msg("Pi Studio · Agent 工作台");
-const DESCRIPTION = msg("基于 Pi Core 的本地 Agent 工作台：构建、Skills、工具、MCP、记忆与会话。");
+const TITLE = msg("Pi Studio · 构建和运行 Agent");
+const DESCRIPTION = msg("构建 Agent，连接工具和系统集成，管理资产，做评估，发布应用。");
 const escapeAttr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /** 把 index.html 的 lang、<title>、<meta name="description"> 换成这个语言的 */

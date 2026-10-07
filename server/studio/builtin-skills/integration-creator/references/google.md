@@ -19,7 +19,7 @@ Google 的用户数据接口要用 OAuth 2.0（API Key 只能访问公开数据�
 3. 「凭据 → 创建凭据 → OAuth 客户端 ID」，类型选「Web 应用」，「已获授权的重定向 URI」填 `save_integration` 结果里的 `redirectUri`。
 4. 把客户端 ID 告诉你（写进 `auth.oauth.clientId`，它不是密钥），客户端密钥由工作空间所有者在集成页面里填。
 
-注意：外部应用处于「测试」发布状态时，refresh token 7 天后失效，用户会被提示重新连接；长期使用要把应用发布为正式版。敏感 / 受限 scope（例如 Gmail 读信）发布时需要 Google 审核。
+外部应用处于「测试」发布状态时，refresh token 7 天后失效，用户会被提示重新连接；长期使用要把应用发布为正式版。敏感 / 受限 scope（例如 Gmail 读信）发布时需要 Google 审核。
 
 ## 常用 scope
 

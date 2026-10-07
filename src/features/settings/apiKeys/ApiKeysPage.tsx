@@ -80,7 +80,7 @@ export function ApiKeysPage({ data }: { data: Bootstrap }) {
 
   return (
     <>
-      <SettingsHeader title="API Key" description={t("供外部系统调用 Agent。明文只在创建时显示一次，之后只存哈希。")} action={create} />
+      <SettingsHeader title="API Key" description={t("供外部系统调用 Agent。Key 只在创建时显示一次。")} action={create} />
       {load.status === "loading" && (
         <div className="mx-4 md:mx-8 flex flex-col gap-2" aria-label={t("正在加载 API Key")}>
           <Skeleton className="h-16" />
@@ -89,7 +89,7 @@ export function ApiKeysPage({ data }: { data: Bootstrap }) {
       )}
       {load.status === "error" && <LoadError what={t("API Key 列表")} message={load.message} onRetry={() => void reload()} />}
       {load.status === "ready" && load.keys.length === 0 && (
-        <EmptyState className="flex-none" icon={KeyRound} title={t("还没有 API Key")} description={t("创建后可用 Bearer 认证从外部驱动 Agent 运行。")} action={create} />
+        <EmptyState className="flex-none" icon={KeyRound} title={t("还没有 API Key")} description={t("创建后，外部系统可以用它调用 Agent。")} action={create} />
       )}
       {load.status === "ready" && load.keys.length > 0 && (
         <ul aria-label="API Key" className="mx-4 md:mx-8 mt-0 mb-6 list-none overflow-hidden rounded-lg border border-border-soft bg-surface p-0">
@@ -133,8 +133,8 @@ export function ApiKeysPage({ data }: { data: Bootstrap }) {
       <ConfirmDialog
         open={!!revoking}
         onClose={() => setRevoking(null)}
-        title={t("吊销 API Key『{name}』？", { name: target?.name ?? "" })}
-        description={t("吊销立刻生效且无法恢复，使用这个 Key 的外部集成会马上开始收到 401。之后需要继续使用时，只能创建一个新的 Key 并更新调用方的配置。")}
+        title={t("吊销 API Key「{name}」？", { name: target?.name ?? "" })}
+        description={t("吊销后立即生效，无法恢复。用这个 Key 的外部系统会马上调用失败，需要换成新 Key。")}
         confirmLabel={t("确认吊销")}
         errorPrefix={t("吊销 API Key 失败：")}
         successMessage={t("API Key 已吊销")}
@@ -208,7 +208,7 @@ function ApiKeyDrawer({
               {t("取消")}
             </Button>
             <Button type="submit" form="apikey-form" disabled={!canSubmit}>
-              {saving && <Spinner label={t("创建中")} className="size-3.5" />}
+              {saving && <Spinner label={t("创建中…")} className="size-3.5" />}
               {t("创建")}
             </Button>
           </div>

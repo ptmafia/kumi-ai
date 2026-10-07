@@ -182,7 +182,7 @@ function registerDemoProvider(
     }),
   );
   const resolved = models.getModel(DEMO_PROVIDER_ID, DEMO_PROVIDER_ID);
-  if (!resolved) fail(500, "演示模型注册失败");
+  if (!resolved) fail(500, "演示模型不可用");
   return resolved;
 }
 
@@ -201,7 +201,7 @@ function resolveAgentModel(
   cfg: AgentConfig,
 ): Model<Api> {
   const provider = models.getProvider(providerResource.id);
-  if (!provider) fail(500, "模型连接未在 Models 目录中注册");
+  if (!provider) fail(500, "这个模型连接不可用，请检查配置后重试");
   const agentModel: Model<Api> = {
     ...(modelFor(providerResource, cfg.model, cfg.maxTokens) as Model<Api>),
     // 与 models.ts 的硬约束 1 一致：查找主键必须是 provider 资源 id，不是协议名。
@@ -213,7 +213,7 @@ function resolveAgentModel(
     getModels: () => [...otherModels, agentModel],
   });
   const resolved = models.getModel(providerResource.id, agentModel.id);
-  if (!resolved) fail(500, "模型注册失败");
+  if (!resolved) fail(500, "这个模型连接不可用，请检查配置后重试");
   return resolved;
 }
 

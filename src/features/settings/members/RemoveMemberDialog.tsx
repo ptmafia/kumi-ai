@@ -49,7 +49,7 @@ export function RemoveMemberDialog({
     <ConfirmDialog
       open={open}
       onClose={onClose}
-      title={t("移除成员『{name}』？", { name: member?.name ?? "" })}
+      title={t("移除成员「{name}」？", { name: member?.name ?? "" })}
       description={
         <HandoverDetails load={load} name={member?.name ?? ""} candidates={candidates} transferTo={transferTo} onPick={setTransferTo} />
       }
@@ -83,12 +83,12 @@ export function HandoverDetails({
   transferTo: string;
   onPick: (id: string) => void;
 }) {
-  const base = t("移除后该账户立刻失去当前工作空间的访问权；需要恢复时可以重新邀请同一邮箱。");
+  const base = t("移除后，对方立即失去这个工作空间的访问权限；要恢复可以重新邀请同一个邮箱。");
   if (load.status === "loading")
     return (
       <span className="flex flex-col gap-2">
         <span className="block">{base}</span>
-        <span className="block text-ink-3">{t("正在统计该成员名下的资产…")}</span>
+        <span className="block text-ink-3">{t("正在统计这位成员名下的资产…")}</span>
       </span>
     );
   if (load.status === "error")
@@ -107,7 +107,7 @@ export function HandoverDetails({
       <span className="block">{base}</span>
       {h.transferable > 0 && (
         <span className="flex flex-col gap-2">
-          <span className="block">{t("{name} 名下有 {n} 个资产（含回收站），会全部转给接收人，他自己不再保留访问：", { name, n: h.transferable })}</span>
+          <span className="block">{t("{name} 名下有 {n} 个资产（含回收站），会全部转给接收人，对方不再保留访问权限：", { name, n: h.transferable })}</span>
           <span className="block text-caption text-ink-3">{lines.join(" · ")}</span>
           {candidates.length > 0 ? (
             <Pick
@@ -122,15 +122,15 @@ export function HandoverDetails({
           )}
         </span>
       )}
-      {h.personalMemories > 0 && <span className="block text-caption text-ink-3">{t("他在各 Agent 上的个人记忆会被删除，不会转交。")}</span>}
+      {h.personalMemories > 0 && <span className="block text-caption text-ink-3">{t("对方在各 Agent 上的个人记忆会被删除，不会转交。")}</span>}
       {h.apiKeys > 0 && (
         <span className="block">
-          {h.apiKeys === 1 ? t("他创建的 1 个 API Key 会被吊销，使用它的集成会立即失效。") : t("他创建的 {n} 个 API Key 会被吊销，使用它们的集成会立即失效。", { n: h.apiKeys })}
+          {h.apiKeys === 1 ? t("对方创建的 1 个 API Key 会被吊销，用它的外部系统会立即无法调用。") : t("对方创建的 {n} 个 API Key 会被吊销，用它们的外部系统会立即无法调用。", { n: h.apiKeys })}
         </span>
       )}
       {h.running > 0 && (
         <span className="block rounded-md bg-warn-bg px-3 py-2 text-warn-fg">
-          {h.running === 1 ? t("他有 1 个会话正在运行，建议等运行结束后再移除。") : t("他有 {n} 个会话正在运行，建议等运行结束后再移除。", { n: h.running })}
+          {h.running === 1 ? t("对方有 1 个会话正在运行，建议等运行结束后再移除。") : t("对方有 {n} 个会话正在运行，建议等运行结束后再移除。", { n: h.running })}
         </span>
       )}
     </span>

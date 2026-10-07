@@ -68,7 +68,7 @@ test("modelFor（builtin）：contextWindow / cost / input / reasoning 取目录
   assert.equal(out.contextWindow, m.contextWindow);
   assert.equal(out.maxTokens, 2048);
   assert.deepEqual(out.cost.input, m.cost.input);
-  assert.throws(() => modelFor({ id: "r", data: { protocol: "builtin", builtinProvider: "anthropic", model: "no-such" } } as any, "", 1), /目录/);
+  assert.throws(() => modelFor({ id: "r", data: { protocol: "builtin", builtinProvider: "anthropic", model: "no-such" } } as any, "", 1), /内置模型列表/);
 });
 
 test("buildBuiltinProvider：流函数被包了一层受控 fetch（不直连）", async () => {

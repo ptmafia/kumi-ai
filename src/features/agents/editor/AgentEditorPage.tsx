@@ -182,7 +182,7 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
     {
       id: "quality",
       node: (
-        <Section id="quality" title={sectionLabel("quality")} description={t("用 deepeval 给这个 Agent 的真实运行打分，持续看质量。")}>
+        <Section id="quality" title={sectionLabel("quality")} description={t("给这个 Agent 的真实运行打分，持续看质量。")}>
           <AgentEvalSection agentId={agentId} readOnly={!canEdit} />
         </Section>
       ),
@@ -288,7 +288,7 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
           )}
         </section>
         {canEdit && (
-          <aside aria-label={t("调试对话")} className="flex min-w-0 flex-1 flex-col border-l border-border-soft bg-surface-2">
+          <aside aria-label={t("调试会话")} className="flex min-w-0 flex-1 flex-col border-l border-border-soft bg-surface-2">
             <DebugPanel
               data={data}
               handoff={handoffSend}

@@ -23,7 +23,7 @@ export function KeyRevealDialog({ secret, onClose }: { secret: string; onClose: 
     active: true,
     onDiscard: onClose,
     title: t("关闭后无法再次查看这个 Key"),
-    description: t("这是唯一一次显示明文。确认已经把它存进密钥管理器了，再关闭。"),
+    description: t("这个 Key 只显示这一次。确认已经存进密钥管理器后再关闭。"),
     confirmLabel: t("仍要关闭"),
   });
   const copy = async () => {
@@ -42,13 +42,13 @@ export function KeyRevealDialog({ secret, onClose }: { secret: string; onClose: 
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t("保存好这个 API Key")}</DialogTitle>
-            <DialogDescription>{t("这是唯一一次显示明文。关闭后无法再次查看，请立刻存进你的密钥管理器。")}</DialogDescription>
+            <DialogDescription>{t("这个 Key 只显示这一次，关闭后无法再次查看，请立刻存进你的密钥管理器。")}</DialogDescription>
           </DialogHeader>
           <textarea
             ref={box}
             readOnly
             rows={2}
-            aria-label={t("API Key 明文")}
+            aria-label={t("新的 API Key")}
             value={secret}
             onFocus={(e) => e.currentTarget.select()}
             className="w-full resize-none rounded-md border border-border-strong bg-surface-2 px-2.5 py-2 font-mono text-caption break-all text-ink outline-none focus-visible:shadow-focus"

@@ -4,7 +4,7 @@
 //   await studio.ready();                                   // 握手；不在 Studio 里打开时会报错
 //   const me = await studio.user.get();                      // 需要权限 user.read
 //   await studio.data.user.set("draft", { text: "…" });      // data.user：只属于当前用户的数据
-//   const board = await studio.data.shared.get("board");     // data.shared：本空间所有使用者共享
+//   const board = await studio.data.shared.get("board");     // data.shared：工作空间里所有使用者共享
 //   const r = await studio.agents.chat("writer", "写一份周报", { onDelta: (t) => out.append(t) }); // agents.chat:writer
 //   const list = await studio.assets.list();                 // assets.read；保存用 studio.assets.save（assets.write）
 //   const res = await studio.integrations.call("google-sheets", "read_range", { spreadsheetId, range }); // integrations.call:google-sheets

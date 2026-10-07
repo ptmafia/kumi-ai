@@ -140,11 +140,11 @@ try {
   const sid2 = await chat(agent.id, "怎么修改收货地址？");
 
   let runUrl = "";
-  await step(page, "发起评估-运行记录", async () => {
+  await step(page, "开始评估-运行记录", async () => {
     await page.goto(base + "/#/evals");
     await page.reload();
     await page.getByText("评判模型：评判模型", { exact: false }).waitFor({ timeout: 10000 });
-    await page.getByRole("button", { name: "发起评估" }).click();
+    await page.getByRole("button", { name: "开始评估" }).click();
     const dlg = page.getByRole("dialog");
     await dlg.getByRole("radio", { name: "运行记录" }).waitFor();
   });
@@ -187,7 +187,7 @@ try {
   await step(page, "评估集重跑", async () => {
     for (let round = 0; round < 2; round++) {
       await page.goto(base + `/#/evals/sets/${sets[0].id}`);
-      await page.getByRole("button", { name: "运行评估" }).click({ timeout: 10000 });
+      await page.getByRole("button", { name: "开始评估" }).click({ timeout: 10000 });
       await page.getByRole("dialog").getByRole("button", { name: "开始评估" }).click();
       await page.waitForURL(/#\/evals\/runs\//, { timeout: 15000 });
       await page.getByText("已完成").first().waitFor({ timeout: 60000 });

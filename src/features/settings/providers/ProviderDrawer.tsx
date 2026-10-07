@@ -197,7 +197,7 @@ export function ProviderDrawer({
           ) : (
             <div className="flex w-full items-center gap-2">
               <Button variant="ghost" disabled={!canRunTest} onClick={() => void saveAndTest()}>
-                {busy === "test" && <Spinner label={t("测试中")} className="size-3.5" />}
+                {busy === "test" && <Spinner label={t("测试中…")} className="size-3.5" />}
                 {testSaves ? t("保存并测试") : t("测试")}
               </Button>
               <span className="ml-auto" />

@@ -143,7 +143,7 @@ export function InvitePage({ token, onDone }: { token: string; onDone: (workspac
                   )}
                   <Button type="submit" size="lg" className="mt-1 w-full" disabled={busy}>
                     {busy && <Spinner label={t("处理中…")} className="size-3.5" />}
-                    {step === "create" ? t("创建账户并加入") : step === "login" ? t("登录并加入") : step === "accept" ? t("加入工作空间") : t("退出当前账号")}
+                    {step === "create" ? t("创建账号并加入") : step === "login" ? t("登录并加入") : step === "accept" ? t("加入工作空间") : t("退出当前账号")}
                   </Button>
                 </form>
               </>

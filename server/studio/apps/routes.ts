@@ -45,7 +45,7 @@ async function handleStoreApi(req: IncomingMessage, res: ServerResponse, ctx: Co
   if (parts.length === 2 && method === "POST") {
     const b = parse(z.object({ ref: z.string().max(200) }).strict(), await h.json(req, 5000));
     const ref = parseAppRef(b.ref);
-    if (!ref.startsWith("res:")) fail(400, "只能上架空间里的应用");
+    if (!ref.startsWith("res:")) fail(400, "只能上架工作空间里的应用");
     h.send(res, await createListing(ctx, ref as `res:${string}`));
     return true;
   }

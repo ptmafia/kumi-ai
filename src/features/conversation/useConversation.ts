@@ -314,7 +314,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
         setDetail(d);
         quietRefresh();
       })
-      .catch(() => toast.error(t("重新连接失败，请稍后再试")));
+      .catch(() => toast.error(t("重新连接失败，请稍后重试")));
   // 重新登录成功（F2）：事件连接因为 401 停了的话，自动重新连接
   const reconnectRef = useRef(reconnect);
   reconnectRef.current = reconnect;

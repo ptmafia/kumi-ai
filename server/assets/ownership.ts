@@ -14,7 +14,7 @@ const CHUNK = 500;
 /** 接收人：本空间成员、不是查看者 */
 async function assertSuccessor(workspaceId: string, userId: string): Promise<void> {
   const m = await repo(Memberships).findOneBy({ workspaceId, userId });
-  if (!m) fail(400, "接收人不是本工作空间的成员");
+  if (!m) fail(400, "接收人不是当前工作空间的成员");
   if (m!.role === "viewer") fail(400, "不能转给查看者：查看者无法管理资产");
 }
 
@@ -54,12 +54,12 @@ async function reassign(workspaceId: string, ids: string[], from: string, to: st
 export async function transferAsset(ctx: Context, id: string, o: { toUserId: string; keepAccess?: boolean; includeContents?: boolean }): Promise<{ transferred: number }> {
   if (ctx.apiKeyId) fail(403, "API Key 不能转移所有权");
   const row = await rowOf(ctx, id, true);
-  if (!row) fail(404, "找不到资源或资源不属于当前工作空间");
+  if (!row) fail(404, "找不到资产，或资产不属于当前工作空间");
   const isOwner = row!.ownerId === ctx.userId;
   if (!isOwner && ctx.role !== "owner") {
     // 看不到的不暴露存在性
-    if ((await permissionOf(ctx, row!)) === "none") fail(404, "找不到资源或资源不属于当前工作空间");
-    fail(403, "只有所有者或工作空间所有者可以转移所有权");
+    if ((await permissionOf(ctx, row!)) === "none") fail(404, "找不到资产，或资产不属于当前工作空间");
+    fail(403, "只有资产所有者或工作空间所有者可以转移所有权");
   }
   if (o.toUserId === row!.ownerId) fail(400, "接收人已经是所有者");
   // 工作空间所有者替别人转移是管理操作，不能借此把别人的内容转给自己（转了就能看到——违背隐私优先）
@@ -128,7 +128,7 @@ export async function handoverSummary(ctx: Context, userId: string) {
 export async function removeMember(ctx: Context, userId: string, transferTo: string | null): Promise<{ transferred: number; revokedKeys: number }> {
   if (userId === ctx.userId) fail(400, "不能移除自己");
   const m = await repo(Memberships).findOneBy({ workspaceId: ctx.workspaceId, userId });
-  if (!m) fail(404, "该用户不是本工作空间的成员");
+  if (!m) fail(404, "这个用户不是当前工作空间的成员");
   if (m!.role === "owner") fail(400, "不能移除工作空间所有者");
   if (transferTo) {
     if (transferTo === userId) fail(400, "接收人不能是被移出的成员");
@@ -154,7 +154,7 @@ export async function removeMember(ctx: Context, userId: string, transferTo: str
     personal = await personalMemoryIds(ctx.workspaceId, userId);
     const personalIds = new Set(personal);
     const owned = (await repo(Assets).find({ where: { workspaceId: ctx.workspaceId, ownerId: userId } })).filter((a) => !personalIds.has(a.id));
-    if (owned.length && !transferTo) fail(409, "该成员名下还有 {n} 个资产，请先指定接收人", { n: owned.length });
+    if (owned.length && !transferTo) fail(409, "这个成员名下还有 {n} 个资产，请先指定接收人", { n: owned.length });
     if (owned.length && transferTo) {
       const conflicts = await appConflicts(ctx.workspaceId, owned.filter((a) => a.kind === "app"), transferTo);
       if (conflicts.length) fail(409, "接收人已有同名应用：{names}。请先改名再移出成员", { names: conflicts.join("、") });

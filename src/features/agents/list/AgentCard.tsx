@@ -90,7 +90,7 @@ export function AgentCard({
       <div className="mt-0.5 flex items-center gap-1.5 border-t border-divider pt-2.5">
         {canEdit && (
           <Button variant="secondary" size="sm" onClick={onStart}>
-            {t("开始对话")}
+            {t("开始会话")}
           </Button>
         )}
         <Button variant="ghost" size="sm" onClick={onOpen}>

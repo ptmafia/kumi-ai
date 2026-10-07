@@ -82,7 +82,7 @@ export function MetricsPicker({ value, onChange, disabled = false }: { value: Ev
       <div>
         <Button variant="ghost" size="sm" disabled={disabled} onClick={() => onChange([...value, { id: `custom_${Date.now().toString(36)}`, key: "custom", threshold: 0.5, name: "", criteria: "" }])}>
           <Plus />
-          {t("添加自定义标准")}
+          {t("添加自定义指标")}
         </Button>
       </div>
     </div>
@@ -164,7 +164,7 @@ export function StartEvalDialog({
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-xl">
         <DialogHeader>
-          <DialogTitle>{single ? t("评估这次回答") : t("发起评估")}</DialogTitle>
+          <DialogTitle>{single ? t("评估这次回答") : t("开始评估")}</DialogTitle>
           <DialogDescription>
             {kind === "records"
               ? t("直接用真实的运行记录（用户输入、回答、调用的工具与返回）打分，不重新运行 Agent。只评估你看得到的会话。")
@@ -234,7 +234,7 @@ export function StartEvalDialog({
                   <SelectContent>
                     {sets.map((s) => (
                       <SelectItem key={s.id} value={s.id}>
-                        {s.name} · {t("{n} 条", { n: s.cases })}
+                        {s.name} · {t("{n} 条用例", { n: s.cases })}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -327,12 +327,13 @@ export function AddToSetDialog({ source, defaultExpected, onClose }: { source: {
           {setId === "__new__" && (
             <>
               <Input aria-label={t("新评估集的名字")} placeholder={t("新评估集的名字")} value={newName} maxLength={120} onChange={(e) => setNewName(e.target.value)} />
-              <p className="m-0 text-caption text-ink-3">{t("新评估集默认全空间成员可查看（用例里有这段对话的输入与期望输出）；建好后可以在评估集页改分享范围。")}</p>
+              <p className="m-0 text-caption text-ink-3">{t("新评估集默认工作空间成员都可以查看（用例里有这段对话的输入与期望输出）；建好后可以在评估集页改分享范围。")}</p>
             </>
           )}
           <label className="flex flex-col gap-1.5">
-            <span className="text-caption font-medium text-ink-2">{t("期望输出（可改成正确答案；留空则只评相关性等不需要标准答案的指标）")}</span>
+            <span className="text-caption font-medium text-ink-2">{t("期望输出")}</span>
             <Textarea rows={5} maxLength={20_000} value={expected} onChange={(e) => setExpected(e.target.value)} />
+            <span className="text-caption text-ink-3">{t("可以改成正确答案；留空则只用回答相关性等不需要标准答案的指标打分。")}</span>
           </label>
         </div>
         <DialogFooter>

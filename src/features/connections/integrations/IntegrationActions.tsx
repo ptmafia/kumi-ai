@@ -19,7 +19,7 @@ const LOCATION_LABEL: Record<ActionParam["location"], () => string> = { path: ()
 /** 「动作」页：每个动作的标题、name、方法与路径、读 / 写、需要确认、参数 */
 export function IntegrationActionList({ resource }: { resource: Resource }) {
   const actions = configOf(resource).actions ?? [];
-  if (!actions.length) return <EmptyState compact title={t("还没有动作")} description={t("让 AI 接着完善这个集成，加上需要的动作。")} />;
+  if (!actions.length) return <EmptyState compact title={t("还没有动作")} description={t("让集成构建助手接着完善这个集成，加上需要的动作。")} />;
   return (
     <ul className="m-0 flex list-none flex-col gap-3 p-0" aria-label={t("动作")}>
       {actions.map((a) => {
@@ -94,7 +94,7 @@ export function IntegrationTestPanel({ resource, canWrite }: { resource: Resourc
   const write = action?.effect === "write";
   // 需要确认的动作（approval ?? 写操作）一律先弹确认框，确认后带 confirm: true
   const confirmKind = testConfirmKind(action);
-  const blocked = write && !canWrite ? t("查看者不能试调写操作。") : null;
+  const blocked = write && !canWrite ? t("查看者不能试调用写操作。") : null;
 
   const call = async () => {
     if (!action || !parsed.ok || inFlight.current) return;
@@ -139,7 +139,7 @@ export function IntegrationTestPanel({ resource, canWrite }: { resource: Resourc
       </FormRow>
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" disabled={!parsed.ok || running || !!blocked} onClick={() => (confirmKind ? setConfirming(true) : void call())}>
-          {running && <Spinner label={t("调用中")} className="size-3.5" />}
+          {running && <Spinner label={t("调用中…")} className="size-3.5" />}
           {write ? t("调用（写操作）") : t("调用")}
         </Button>
         {blocked && <span className="text-caption text-ink-3">{blocked}</span>}
@@ -166,7 +166,7 @@ export function IntegrationTestPanel({ resource, canWrite }: { resource: Resourc
         onClose={() => setConfirming(false)}
         tone="primary"
         title={confirmKind === "write" ? t("调用写操作「{action}」？", { action: action?.title || name }) : t("调用「{action}」？", { action: action?.title || name })}
-        description={confirmKind === "write" ? t("这会真的改动「{name}」那边的数据。", { name: resource.name }) : t("这个动作设为调用前需要确认。")}
+        description={confirmKind === "write" ? t("这会修改「{name}」里的真实数据。", { name: resource.name }) : t("这个动作每次调用前都要确认。")}
         confirmLabel={t("调用")}
         onConfirm={async () => {
           // 确认框先关，结果显示在下面

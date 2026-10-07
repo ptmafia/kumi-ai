@@ -183,7 +183,7 @@ export async function navigateSession(
     withMainLane(ctx, sessionId, s.agentId, async (lane) => {
       const r = await lane.navigateTree(targetId, { summarize: false }, BACKGROUND_CONTEXT);
       if (!r.ok) {
-        if (r.error._tag === "LaneBusy") fail(409, "会话上一次运行还没有收尾，请稍后再试");
+        if (r.error._tag === "LaneBusy") fail(409, "会话上一次运行还没有收尾，请稍后重试");
         fail(400, "切换分支失败：{error}", { error: r.error._tag });
       }
       return { tipId: await lane.getTipId(BACKGROUND_CONTEXT) };

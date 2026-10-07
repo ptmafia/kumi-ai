@@ -15,7 +15,7 @@ export function ConnectionsPage({ tab, id, data, refresh }: { tab: ConnectionTab
   const counts = tabCounts(data.resources);
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <PageHeader title={t("连接与能力")} description={t("Agent 能调用的外部能力。绑定到 Agent 后才会生效。")} className="pb-2" />
+      <PageHeader title={t("连接与能力")} description={t("Agent 能用的工具、技能、记忆和系统集成，绑定到 Agent 后生效。")} className="pb-2" />
       <Tabs value={tab} onValueChange={(v) => go({ name: "connections", tab: v as ConnectionTab })}>
         <TabsList aria-label={t("连接类型")} className="px-6">
           {CONNECTION_TABS.map((t) => (

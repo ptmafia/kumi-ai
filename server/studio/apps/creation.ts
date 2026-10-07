@@ -63,13 +63,13 @@ export async function createReadiness(ctx: Context): Promise<CreateReadiness> {
   };
 }
 
-const BUILDER_PROMPT = [
-  "你是「应用构建助手」：帮团队成员把需求做成 Pi Studio 应用（Web 应用），并在之后持续迭代。",
-  "- 做新应用或改已有应用都按内置技能 app-creator 的流程：在沙箱里开发、构建，用 publish_app 发布。",
-  "- 改已有应用：先用 open_app_project 恢复它的源码，改完构建，再用 publish_app 并传 appId 发布新版本——不要从头重写，也不要换名字另建一个应用。",
-  "- 需求不清楚时先用一两句话确认关键点（给谁用、要哪些字段 / 页面），然后直接动手；做完说明怎么打开、申请了哪些权限、下一步可以怎么改。",
-  "- 用用户使用的语言回复。",
-].join("\n");
+/** 应用构建助手的名称、说明、提示词、开场问题（中文是键，按发起人的语言写入；与集成构建助手 server/integrations/assistant.ts 一致） */
+export const BUILDER_NAME = msg("应用构建助手");
+const BUILDER_DESCRIPTION = msg("把需求做成应用，也能接着改已有应用");
+const BUILDER_PROMPT = msg(
+  "你是「应用构建助手」：帮团队成员把需求做成 Pi Studio 应用（Web 应用），之后也负责改。\n- 做新应用、改已有应用都按内置技能 app-creator 做。\n- 改已有应用时，先用 open_app_project 恢复它的源码，在它的基础上改，再用 publish_app 传 appId 发布新版本。不要从头重写，也不要换个名字另建一个应用。\n- 需求不清楚时，先用一两句话确认关键点（给谁用、要哪些字段或页面），然后直接动手。做完说明怎么打开、申请了哪些权限；有没做完的就说明。\n- 用用户的语言回复。",
+);
+const BUILDER_STARTERS = [msg("做一个团队周报收集页"), msg("把报销申请的表单流程做成应用"), msg("做一个活动报名页，报名记录存在应用里")];
 
 /**
  * 应用构建助手：工作空间里第一次从创建入口做应用（且没选 Agent）时建一个，id 记在工作空间设置 appBuilder.agentId，之后复用。
@@ -92,20 +92,21 @@ export async function ensureBuilderAgent(ctx: Context, locale: Locale): Promise<
       }
     }
     const data = parse(agentSchema, {
-      description: translate(locale, "把需求做成应用，并持续迭代已有应用"),
-      prompt: BUILDER_PROMPT,
+      description: translate(locale, BUILDER_DESCRIPTION),
+      prompt: translate(locale, BUILDER_PROMPT),
       color: "violet",
       providerId: first?.id ?? "demo",
       model: (first?.data as { model?: string } | undefined)?.model ?? "",
       sandboxTools: true,
       artifactEnabled: true,
       memoryEnabled: false,
+      starters: BUILDER_STARTERS.map((s) => translate(locale, s)),
       maxTurns: 80,
       maxTokens: 16000,
       timeoutSeconds: 3600,
       status: "ready",
     });
-    const a = await addResource(ctx, "agent", translate(locale, "应用构建助手"), data);
+    const a = await addResource(ctx, "agent", translate(locale, BUILDER_NAME), data);
     let parsed: Record<string, unknown> = {};
     try {
       parsed = JSON.parse(settings || "{}");
@@ -118,8 +119,8 @@ export async function ensureBuilderAgent(ctx: Context, locale: Locale): Promise<
 }
 
 const READINESS_MESSAGE: Record<CreateMissing, string> = {
-  viewer: msg("当前成员只有查看权限"),
-  publish_unavailable: msg("这个 Studio 还没有开通应用发布（服务端未配置 Cloudflare）"),
+  viewer: msg("你是查看者，不能这样做；需要编辑权限请联系所有者。"),
+  publish_unavailable: msg("这个 Studio 还没有开通应用发布，请联系平台管理员"),
   publish_disabled: msg("应用发布还没开启：在「设置 → 应用发布」里打开"),
   sandbox_missing: msg("还没有配置执行服务：在「设置 → 执行服务」里配置后，Agent 才能在沙箱里开发应用"),
 };
@@ -145,7 +146,7 @@ export async function startAppBuild(
   let input: string;
   let appId: string | null = null;
   if (b.mode === "iterate") {
-    if (!b.appId) fail(400, "缺少要迭代的应用");
+    if (!b.appId) fail(400, "请选择要修改的应用");
     const app = (await resource(ctx, b.appId!, "artifact")) as Resource<AppAssetData>;
     if (app.data.format !== "app") fail(400, "这不是应用");
     if (app.permission !== "edit" && app.permission !== "manage") fail(403, "你对这个应用只有查看权限：请作者把你设为可编辑，或基于它的团队模板做一个新应用");
@@ -157,7 +158,7 @@ export async function startAppBuild(
       const prior = await ownSession(ctx, app.data.sessionId, "edit").catch(() => null);
       const agentOk = prior && !prior.archived ? await resource(ctx, prior.agentId, "agent").then((a) => (a.data as AgentConfig).sandboxTools === true, () => false) : false;
       if (prior && agentOk) {
-        const input = translate(locale, "接着迭代应用「{name}」（appId: {id}，当前 v{version}）。沙箱里如果已经没有这个项目目录，先用 open_app_project 恢复源码；改完更新 APP_NOTES.md，构建后用 publish_app 传 appId 并在 changes 里写这一版改了什么。\n\n要改的地方：\n{request}", {
+        const input = translate(locale, "接着改应用「{name}」（appId: {id}，当前 v{version}）。沙箱里如果已经没有这个项目目录，先用 open_app_project 恢复源码；改完更新 APP_NOTES.md，构建后用 publish_app 传 appId 并在 changes 里写这一版改了什么。\n\n要改的地方：\n{request}", {
           name: app.name,
           id: app.id,
           version: app.data.version,
@@ -168,14 +169,14 @@ export async function startAppBuild(
         return { sessionId: prior.id, runId, agentId: prior.agentId, continued: true };
       }
     }
-    input = translate(locale, "继续迭代应用「{name}」（appId: {id}，当前 v{version}）。先调用 open_app_project 恢复它的源码，读结果里的 context（APP_NOTES.md 与最近几版的改动）了解来龙去脉，再按下面的要求修改并构建；改完更新 APP_NOTES.md，用 publish_app 传 appId 并在 changes 里写这一版改了什么。\n\n要改的地方：\n{request}", {
+    input = translate(locale, "接着改应用「{name}」（appId: {id}，当前 v{version}）。先调用 open_app_project 恢复它的源码，读结果里的 context（APP_NOTES.md 与最近几版的改动）了解来龙去脉，再按下面的要求修改并构建；改完更新 APP_NOTES.md，用 publish_app 传 appId 并在 changes 里写这一版改了什么。\n\n要改的地方：\n{request}", {
       name: app.name,
       id: app.id,
       version: app.data.version,
       request: description,
     });
   } else if (b.mode === "template") {
-    if (!b.templateId) fail(400, "缺少模板");
+    if (!b.templateId) fail(400, "请选择模板");
     const tpl = await resource(ctx, b.templateId!, "template");
     // 资产库里改过描述时以描述为准
     const d = tpl.data as { prompt?: string; description?: string };

@@ -55,7 +55,7 @@ test("validateMemory：标题 ≤80、内容 1–10000、选 Agent 时 Agent 必
   assert.equal(d.agentId, "a1");
   assert.deepEqual(Object.keys(validateMemory(d, agents)).sort(), ["content", "name"]);
   assert.deepEqual(validateMemory({ ...d, name: "x", content: "y", scope: "agent", agentId: "gone" }, agents), { agentId: "请选择一个 Agent" });
-  assert.equal(validateMemory({ ...d, name: "x", content: "y", scope: "agent" }, []).agentId, "还没有 Agent，只能保存为工作空间共享");
+  assert.equal(validateMemory({ ...d, name: "x", content: "y", scope: "agent" }, []).agentId, "还没有 Agent，只能保存为「工作空间共享」");
   assert.equal(validateMemory({ ...d, name: "x", content: "y".repeat(10001) }, agents).content, "内容最多 10000 个字");
 });
 

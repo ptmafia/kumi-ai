@@ -31,8 +31,8 @@ export const publicLinkPath = (token: string) => `/api/public/links/${encodeURIC
 /** 打不开时的说法：404 = 无效 / 过期 / 撤销 / 关闭了公开链接（服务端不区分）；429 = 限流；其余可重试 */
 export function publicLinkError(status: number | undefined): { title: string; description: string; retry: boolean } {
   if (status === 404)
-    return { title: t("链接无效或已失效"), description: t("链接可能已被撤销、已过期，或者分享者所在的工作空间关闭了公开链接。请联系分享给你的人，请对方重新发一个链接。"), retry: false };
-  if (status === 429) return { title: t("访问太频繁，请稍后再试"), description: t("短时间内打开的次数太多，过一会儿再刷新页面。"), retry: true };
+    return { title: t("链接无效或已失效"), description: t("链接可能已被撤销、已过期，或者分享者所在的工作空间关闭了公开链接。请联系分享给你的人重新发一个链接。"), retry: false };
+  if (status === 429) return { title: t("访问太频繁，请稍后重试"), description: t("短时间内打开的次数太多，过一会儿再刷新页面。"), retry: true };
   return { title: t("暂时打不开这个链接"), description: t("网络连接失败或服务暂时不可用。"), retry: true };
 }
 

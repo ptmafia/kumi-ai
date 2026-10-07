@@ -84,7 +84,7 @@ export function MembersPage({ data }: { data: Bootstrap }) {
       {confirmEl}
       <SettingsHeader
         title={t("成员")}
-        description={t("用邀请链接添加成员：Pi Studio 不会发送邮件，请把链接复制给对方。对方打开链接后自己设置密码（已有账号的用该邮箱登录）即可加入。链接 7 天有效，只能使用一次。")}
+        description={t("用邀请链接添加成员，链接 7 天有效、只能使用一次。")}
         action={add}
       />
       {load.status === "loading" && (
@@ -176,7 +176,7 @@ export function MembersPage({ data }: { data: Bootstrap }) {
           )}
           {/* 有待接受的邀请时不再说「还没有其他成员」：页头的「邀请成员」已经够用 */}
           {load.members.length <= 1 && load.invites.length === 0 && (
-            <EmptyState compact className="flex-none" icon={Users} title={t("还没有其他成员")} description={t("邀请成员后，他们可以用自己的账号登录这个工作空间。")} action={add} />
+            <EmptyState compact className="flex-none" icon={Users} title={t("还没有其他成员")} description={t("邀请成员后，对方可以用自己的账号登录这个工作空间。")} action={add} />
           )}
         </>
       )}
@@ -235,7 +235,7 @@ function MemberDrawer({ open, onClose, onAdded }: { open: boolean; onClose: () =
         busy={saving}
         eyebrow={t("成员")}
         title={link ? t("把邀请链接发给对方") : t("邀请工作空间成员")}
-        description={link ? t("对方打开链接后自己设置密码（已有账号的用 {email} 登录）即可加入。链接 7 天有效、只能使用一次，不会发送邮件。", { email: draft.email.trim() }) : t("生成一个只能使用一次的邀请链接。Pi Studio 不会发送邮件，请自己把链接发给对方。")}
+        description={link ? t("对方打开链接后自己设置密码（已有账号的用 {email} 登录）即可加入。链接 7 天有效、只能使用一次。", { email: draft.email.trim() }) : t("生成一个只能使用一次的邀请链接。Pi Studio 不会发送邮件，请自己把链接发给对方。")}
         footer={
           <div className="flex w-full justify-end gap-2">
             {link ? (
@@ -246,7 +246,7 @@ function MemberDrawer({ open, onClose, onAdded }: { open: boolean; onClose: () =
                   {t("取消")}
                 </Button>
                 <Button type="submit" form="member-form" disabled={!canSubmit}>
-                  {saving && <Spinner label={t("生成中")} className="size-3.5" />}
+                  {saving && <Spinner label={t("生成中…")} className="size-3.5" />}
                   {t("生成邀请链接")}
                 </Button>
               </>
@@ -284,7 +284,7 @@ function MemberDrawer({ open, onClose, onAdded }: { open: boolean; onClose: () =
 /** 角色单选卡片：每个角色一行说明，不再截断在下拉框里（日文评审第 19 条） */
 export const INVITE_ROLES: { value: "editor" | "viewer"; title: string; description: string }[] = [
   { value: "editor", title: t("编辑者"), description: t("构建 Agent、运行会话、管理技能与记忆，可以创建和分享资产。") },
-  { value: "viewer", title: t("查看者"), description: t("只能查看分享给他的内容，不能运行或修改。") },
+  { value: "viewer", title: t("查看者"), description: t("只能查看分享给对方的内容，不能运行或修改。") },
 ];
 export function RoleCards({ value, onChange }: { value: "editor" | "viewer"; onChange: (v: "editor" | "viewer") => void }) {
   return (
@@ -365,7 +365,7 @@ function ReissueDialog({ invite, onClose, onDone }: { invite: PendingInvite; onC
           <DialogDescription>
             {link
               ? t("新链接 7 天有效、只能使用一次。之前发出的链接已经作废。")
-              : t("将为 {email} 生成新的邀请链接，之前发出的链接会立即作废。Pi Studio 不会发送邮件，生成后请把链接复制给对方。", { email: invite.email })}
+              : t("将为 {email} 生成新的邀请链接，之前发出的链接会立即作废。", { email: invite.email })}
           </DialogDescription>
         </DialogHeader>
         {link && (
@@ -382,7 +382,7 @@ function ReissueDialog({ invite, onClose, onDone }: { invite: PendingInvite; onC
                 {t("取消")}
               </Button>
               <Button disabled={busy} onClick={() => void reissue()}>
-                {busy && <Spinner label={t("生成中")} className="size-3.5" />}
+                {busy && <Spinner label={t("生成中…")} className="size-3.5" />}
                 {t("重新生成链接")}
               </Button>
             </>

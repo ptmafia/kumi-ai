@@ -1,5 +1,5 @@
 // 应用创建与持续迭代的端到端走查（docs/superpowers/specs/2026-10-07-app-creation-design.md）：在临时数据目录上启动生产构建，
-// 发布走假 Cloudflare（tests/helpers/fake-cloudflare.ts）。前置条件引导 → 描述起步进会话 → 制作中 → 从资产发布 → 阶段与继续迭代 →
+// 发布走假 Cloudflare（tests/helpers/fake-cloudflare.ts）。前置条件引导 → 描述起步进会话 → 制作中 → 从资产发布 → 阶段与接着改 →
 // 版本历史与回滚（确认）→ 存为团队模板 → 从模板起步 → 日文界面 → 查看者看不到入口。逐步截图。
 // 用法：npm run build && node --import tsx scripts/app-creation-walkthrough.mjs
 // 环境变量：CHROME_PATH（默认 macOS Chrome）、APP_WALK_OUT（默认 /tmp/pi-app-walkthrough/<时间戳>）
@@ -146,14 +146,14 @@ try {
   const apps = (await api(owner, "GET", "/apps")).body;
   const app = apps.find((a) => a.name === "sales-board");
   if (!app?.hasSource) errors.push("[从资产发布] 应该保存了源码");
-  await step(owner, "我的-阶段与继续迭代", async () => {
+  await step(owner, "我的-阶段与接着改", async () => {
     const card = owner.getByRole("list", { name: "已发布" }).getByRole("listitem").filter({ hasText: "sales-board" });
     await card.getByText("仅自己可见").waitFor();
-    await card.getByRole("button", { name: "继续迭代" }).click();
+    await card.getByRole("button", { name: "接着改" }).click();
     const dlg = owner.getByRole("dialog");
     await dlg.getByText("会在新会话里接着改", { exact: false }).waitFor({ timeout: 10000 });
     if (!(await dlg.getByRole("radiogroup", { name: "选择应用" }).getByRole("radio", { name: /sales-board/ }).getAttribute("aria-checked"))?.includes("true"))
-      throw new Error("迭代对话框没有预选这个应用");
+      throw new Error("「接着改」对话框没有预选这个应用");
   });
   await owner.keyboard.press("Escape");
 
@@ -163,7 +163,7 @@ try {
   await api(owner, "POST", `/assets/${srcAsset.id}/publish`, { name: "sales-board" });
   await step(owner, "应用页-版本历史", async () => {
     await owner.goto(base + `/#/apps/${encodeURIComponent(app.ref)}`);
-    await owner.getByRole("button", { name: "继续迭代" }).waitFor({ timeout: 15000 });
+    await owner.getByRole("button", { name: "接着改" }).waitFor({ timeout: 15000 });
     await owner.getByRole("button", { name: "应用操作", exact: true }).click();
     await owner.getByRole("menuitem", { name: "版本历史" }).click();
     const list = owner.getByRole("dialog").getByRole("list", { name: "版本" });

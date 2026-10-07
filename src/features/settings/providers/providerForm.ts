@@ -4,9 +4,9 @@ import { t } from "@/lib/i18n";
 
 /** 模型连接（spec §12.2、基线 §6）：列表标签与抽屉表单。数字字段在表单里存文本，保存时才转成数字，清空不会变成 0。 */
 export type Protocol = "openai" | "anthropic" | "openrouter" | "builtin";
-export const PROTOCOL_LABEL: Record<Protocol, string> = { openai: t("OpenAI 兼容"), anthropic: "Anthropic", openrouter: "OpenRouter", builtin: t("内置目录") };
+export const PROTOCOL_LABEL: Record<Protocol, string> = { openai: t("OpenAI 兼容"), anthropic: "Anthropic", openrouter: "OpenRouter", builtin: t("内置服务商") };
 export const PROTOCOL_OPTIONS: { value: Protocol; label: string }[] = [
-  { value: "builtin", label: t("内置目录（pi-ai 自带 39 家 provider）") },
+  { value: "builtin", label: t("内置服务商列表（39 家）") },
   { value: "openai", label: t("OpenAI / OpenAI 兼容接口") },
   { value: "anthropic", label: "Anthropic Messages" },
   { value: "openrouter", label: "OpenRouter" },
@@ -136,7 +136,7 @@ export function validateProvider(d: ProviderDraft, { hasSecret }: { hasSecret: b
   if (!d.name.trim()) e.name = t("请输入连接名称");
   else if (d.name.trim().length > 80) e.name = t("名称最多 80 个字");
   if (d.protocol === "builtin") {
-    if (!d.builtinProvider.trim()) e.builtinProvider = t("请选择内置目录里的 provider");
+    if (!d.builtinProvider.trim()) e.builtinProvider = t("请选择模型服务商");
   } else if (!d.baseUrl.trim()) e.baseUrl = t("请输入 Base URL");
   else if (!/^https?:\/\//i.test(d.baseUrl.trim())) e.baseUrl = t("Base URL 要以 http:// 或 https:// 开头");
   if (!d.model.trim()) e.model = d.protocol === "builtin" ? t("请选择模型") : t("请输入模型 ID");
@@ -174,7 +174,7 @@ export const contextLabel = (n: number) => t("{n}k 上下文", { n: Math.round(n
 export function providerPills(r: Resource): Pill[] {
   const d = r.data ?? {};
   return [
-    { tone: "neutral", icon: null, label: protocolOf(d.protocol) === "builtin" ? t("内置目录 · {provider}", { provider: d.builtinProvider ?? "" }) : PROTOCOL_LABEL[protocolOf(d.protocol)] },
+    { tone: "neutral", icon: null, label: protocolOf(d.protocol) === "builtin" ? t("内置服务商 · {provider}", { provider: d.builtinProvider ?? "" }) : PROTOCOL_LABEL[protocolOf(d.protocol)] },
     r.hasSecret ? { tone: "ok", icon: "shield", label: t("密钥已加密保存") } : { tone: "warn", icon: "alert", label: t("尚未设置密钥") },
     ...(d.supportsReasoning ? [{ tone: "neutral" as const, icon: null, label: t("推理") }] : []),
     ...(d.supportsImages ? [{ tone: "neutral" as const, icon: null, label: t("图片") }] : []),

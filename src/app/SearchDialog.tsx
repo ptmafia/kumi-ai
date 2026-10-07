@@ -53,7 +53,7 @@ export function SearchDialog({ open, onClose, data }: { open: boolean; onClose: 
               {!!s.archived && <span className="text-micro text-ink-3">{t("已归档")}</span>}
             </button>
           ))}
-          {result.agents.length > 0 && <p className="m-0 px-2 pt-2 pb-1 text-micro text-ink-3">{t("Agent · 开始新对话")}</p>}
+          {result.agents.length > 0 && <p className="m-0 px-2 pt-2 pb-1 text-micro text-ink-3">{t("Agent · 开始新会话")}</p>}
           {result.agents.map((a) => (
             <button key={a.id} type="button" className={row} onClick={() => pick({ name: "home", agentId: a.id })}>
               <AgentAvatar color={(a.data as any)?.color} size="xs" />
@@ -61,7 +61,7 @@ export function SearchDialog({ open, onClose, data }: { open: boolean; onClose: 
             </button>
           ))}
           {!result.sessions.length && !result.agents.length && (
-            <p className="m-0 px-2 py-6 text-center text-ui text-ink-3">{t('没有匹配"{q}"的会话或 Agent', { q: q.trim() })}</p>
+            <p className="m-0 px-2 py-6 text-center text-ui text-ink-3">{t('没有匹配「{q}」的会话或 Agent', { q: q.trim() })}</p>
           )}
         </div>
       </DialogContent>

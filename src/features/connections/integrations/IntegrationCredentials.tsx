@@ -138,7 +138,7 @@ export function IntegrationCredentials({
       const c = await del(`/integrations/${resource.id}/credentials?scope=${formScope}`);
       if (formScope === scope) onConnection(c as Connection);
       await refresh().catch(() => {});
-      toast.success(formScope === "user" ? t("已断开你的账号") : t("已清除全空间凭据"));
+      toast.success(formScope === "user" ? t("已断开你的账号") : t("工作空间凭据已清除"));
     });
   const authorize = (formScope: CredentialScope) =>
     run(`oauth-${formScope}`, async () => {
@@ -162,19 +162,19 @@ export function IntegrationCredentials({
         <StatusPill tone="neutral" icon={null}>
           {integrationTags(resource).authLabel}
         </StatusPill>
-        <span className="text-caption text-ink-3">{auth === "none" ? t("不需要凭据") : scope === "user" ? t("每个人连接自己的账号，只给自己用") : t("全空间共用一份凭据")}</span>
+        <span className="text-caption text-ink-3">{auth === "none" ? t("不需要凭据") : scope === "user" ? t("每个人连接自己的账号，只给自己用") : t("整个工作空间共用一份凭据")}</span>
         {pill && auth !== "none" && (
           <StatusPill tone={pill.tone} className="ml-auto">
             {pill.label}
           </StatusPill>
         )}
       </div>
-      {state === "reauth" && <p className="m-0 rounded-md bg-warn-surface px-3 py-2 text-ui text-warn-fg">{t("授权已失效（刷新令牌没有成功），需要重新授权。")}</p>}
+      {state === "reauth" && <p className="m-0 rounded-md bg-warn-surface px-3 py-2 text-ui text-warn-fg">{t("授权已失效，请重新授权。")}</p>}
 
       {showWorkspace && (
-        <section className={box} aria-label={t("全空间凭据")}>
+        <section className={box} aria-label={t("工作空间凭据")}>
           <div className="flex items-center gap-2">
-            <h4 className="m-0 text-ui font-semibold text-ink">{scope === "user" ? t("OAuth 应用凭据（全空间）") : t("全空间凭据")}</h4>
+            <h4 className="m-0 text-ui font-semibold text-ink">{scope === "user" ? t("OAuth 应用凭据（工作空间）") : t("工作空间凭据")}</h4>
             {resource.hasSecret && <span className="text-caption text-ink-3">{t("已保存")}</span>}
           </div>
           {!owner ? (
@@ -213,7 +213,7 @@ export function IntegrationCredentials({
       {scope === "user" && auth !== "none" && (
         <section className={box} aria-label={t("我的账号")}>
           <h4 className="m-0 text-ui font-semibold text-ink">{t("我的账号")}</h4>
-          {state === "connected" && <p className="m-0 text-caption text-ink-3">{t("已连接。运行和应用里以你的身份调用时用这份凭据。")}</p>}
+          {state === "connected" && <p className="m-0 text-caption text-ink-3">{t("已连接。Agent 和应用以你的身份调用时会用这个账号。")}</p>}
           {oauth ? (
             <div>
               <Button size="sm" variant={state === "connected" ? "secondary" : "primary"} disabled={!!busy} onClick={() => void authorize("user")}>

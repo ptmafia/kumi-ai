@@ -37,7 +37,7 @@ function assertCanAuthorize(ctx: Context, integration: Resource<IntegrationConfi
   if (integration.data?.auth?.type !== "oauth2" || !integration.data.auth.oauth) fail(400, "这个集成不使用 OAuth2 授权");
   if (scope !== scopeOf(integration)) {
     if (scopeOf(integration) === "user") fail(400, "这个集成每个人连自己的账号，请用「连接我的账号」授权");
-    fail(400, "这个集成用全空间共用的凭据，只能由所有者为全空间授权");
+    fail(400, "这个集成使用整个工作空间共用的凭据，只能由所有者为整个工作空间授权");
   }
   if (scope === "workspace") requireOwner(ctx);
 }

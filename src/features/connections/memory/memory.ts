@@ -47,9 +47,9 @@ export function validateMemory(d: MemoryDraft, agents: Resource[]): MemoryErrors
   const e: MemoryErrors = {};
   if (!d.name.trim()) e.name = t("请输入标题");
   else if (d.name.trim().length > 80) e.name = t("标题最多 80 个字");
-  if (!d.content.trim()) e.content = t("请填写内容");
+  if (!d.content.trim()) e.content = t("请输入内容");
   else if (d.content.length > 10000) e.content = t("内容最多 10000 个字");
-  if (d.scope === "agent" && !agents.some((a) => a.id === d.agentId)) e.agentId = agents.length ? t("请选择一个 Agent") : t("还没有 Agent，只能保存为工作空间共享");
+  if (d.scope === "agent" && !agents.some((a) => a.id === d.agentId)) e.agentId = agents.length ? t("请选择一个 Agent") : t("还没有 Agent，只能保存为「工作空间共享」");
   return e;
 }
 

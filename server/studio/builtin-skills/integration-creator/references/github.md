@@ -33,7 +33,7 @@
 ## 常用接口
 
 - 当前用户：`GET /user`
-- 列 issue：`GET /repos/{owner}/{repo}/issues`，查询参数 `state`（`open` / `closed` / `all`）、`labels`、`per_page`、`page`。注意结果里也包含 PR（带 `pull_request` 字段）。
+- 列 issue：`GET /repos/{owner}/{repo}/issues`，查询参数 `state`（`open` / `closed` / `all`）、`labels`、`per_page`、`page`。结果里也包含 PR（带 `pull_request` 字段）。
 - 建 issue：`POST /repos/{owner}/{repo}/issues`，请求体 `{ "title": "...", "body": "...", "labels": ["bug"] }`。
 - 评论 issue / PR：`POST /repos/{owner}/{repo}/issues/{issue_number}/comments`，请求体 `{ "body": "..." }`。
 - 列 PR：`GET /repos/{owner}/{repo}/pulls`。

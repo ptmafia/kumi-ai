@@ -164,10 +164,10 @@ export async function authorize(userId: string, workspaceId: string): Promise<Co
   return { workspaceId, userId, role: row.role as Context["role"] };
 }
 export function requireEdit(ctx: Context) {
-  if (ctx.role === "viewer") fail(403, "当前成员只有查看权限");
+  if (ctx.role === "viewer") fail(403, "你是查看者，不能这样做；需要编辑权限请联系所有者。");
 }
 export function requireOwner(ctx: Context) {
-  if (ctx.role !== "owner") fail(403, "此操作需要工作空间所有者权限");
+  if (ctx.role !== "owner") fail(403, "只有工作空间所有者可以这样做");
 }
 export function requireAgentScope(ctx: Context, agentId: string) {
   if (
@@ -175,7 +175,7 @@ export function requireAgentScope(ctx: Context, agentId: string) {
     ctx.agentScope.length &&
     !ctx.agentScope.includes(agentId)
   )
-    fail(403, "此 API Key 无权访问该 Agent");
+    fail(403, "这个 API Key 无权访问这个 Agent");
 }
 // ---------- 资源（兼容外观）：底层是资产模型（server/assets，docs/superpowers/specs/2026-10-07-asset-model-design.md） ----------
 // resource() / resources() / addResource() / updateResource() 的形状不变，读写都经资产权限：
@@ -299,7 +299,7 @@ export async function resourceVersions(ctx: Context, rid: string) {
 }
 export async function rollbackResource(ctx: Context, rid: string, version: number): Promise<Resource> {
   const current = await resource(ctx, rid);
-  if (current.kind === "artifact" && current.data?.format === "app") fail(400, "应用的版本靠重新发布产生，不能回滚");
+  if (current.kind === "artifact" && current.data?.format === "app") fail(400, "应用请在版本历史里回滚");
   const target = await assetVersion(ctx, rid, version);
   const data = await validateResource(ctx, current.kind, target.data, new Set([...agentRefIds(current.data), ...agentRefIds(target.data)]));
   return updateResource(ctx, rid, target.name, data);
@@ -312,7 +312,7 @@ function guardAppUpdate(ctx: Context, old: Resource, data: any) {
   const wasApp = old.kind === "artifact" && old.data?.format === "app";
   const isApp = old.kind === "artifact" && data?.format === "app";
   if (!wasApp && !isApp) return;
-  if (!wasApp) fail(400, "应用要通过发布产生");
+  if (!wasApp) fail(400, "应用只能通过发布创建");
   if (old.ownerId !== ctx.userId) fail(403, "只有应用作者可以修改这个应用");
   if (!isApp) fail(400, "应用不能改成其他类型的资产");
   if (data.scriptName !== old.data.scriptName || (data.ownerId && data.ownerId !== old.ownerId)) fail(400, "应用的脚本名与作者不能修改");
@@ -382,7 +382,7 @@ export async function ownRun(ctx: Context, rid: string, need: "view" | "edit" = 
 /** 只允许登录用户做的操作（审批工具调用、改自动批准、改资源配置……）：API Key 是给自动化调用 Agent 的，
  * 不能用来批准它自己发起的动作或改 Agent 的权限，否则人工确认形同虚设（安全审查 C2）。 */
 export function requireInteractive(ctx: Context) {
-  if (ctx.apiKeyId) fail(403, "此操作需要登录使用，不接受 API Key");
+  if (ctx.apiKeyId) fail(403, "这个操作需要登录使用，不接受 API Key");
 }
 export async function workspaces(userId: string): Promise<Workspace[]> {
   return (await repo(Memberships)
@@ -562,7 +562,7 @@ export const providerSchema = z
   maxRetries: z.number().int().min(0).max(5).default(2),
   })
   .refine((d) => d.protocol !== "builtin" || isBuiltinProvider(d.builtinProvider), {
-    message: msg("内置目录模式必须选择一个存在的内置 provider"),
+    message: msg("请从内置列表选择一个服务商"),
     path: ["builtinProvider"],
   });
 /** Agent 引用其他配置的几个列表 */
@@ -603,7 +603,7 @@ export async function validateResource(ctx: Context, kind: Kind, input: any, bou
     // 来源可选，但填了就必须真的存在——否则资产详情会指向一个已删除的 Agent。
     // sessionId 不校验：会话可以归档或删除，资产不该因此失效。
     if (data.agentId) await resource(ctx, data.agentId, "agent");
-  } else fail(400, "Skills 请通过技能上传接口管理");
+  } else fail(400, "技能请通过「上传技能」管理");
   return data;
 }
 

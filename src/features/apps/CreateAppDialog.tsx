@@ -106,7 +106,7 @@ export function CreateAppDialog({
     try {
       if (mode === "asset") {
         await post(`/assets/${assetId}/publish`, { name: appName.trim() || undefined }, { timeoutMs: LONG_TIMEOUT_MS });
-        toast.success(t("已发布为应用，并固定到了菜单"));
+        toast.success(t("已发布为应用，并固定到了侧边栏"));
         onPublished?.();
         onClose();
         return;
@@ -139,7 +139,7 @@ export function CreateAppDialog({
     { value: "describe", label: t("描述") },
     { value: "template", label: t("从模板") },
     { value: "asset", label: t("从资产发布") },
-    { value: "iterate", label: t("迭代已有应用") },
+    { value: "iterate", label: t("修改已有应用") },
   ];
 
   return (
@@ -304,7 +304,7 @@ export function CreateAppDialog({
                 {ready.noProvider && agentId === BUILDER && (
                   <p className="m-0 flex items-start gap-1.5 text-caption text-warn-fg">
                     <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
-                    {ready.isOwner ? t("还没有模型连接：构建助手会先用演示模型，做不出真正的应用。请先在「设置 → 模型」里添加。") : t("还没有模型连接：构建助手会先用演示模型，做不出真正的应用。请联系工作空间所有者添加模型。")}
+                    {ready.isOwner ? t("还没有模型连接：构建助手会先用演示模型，做不出真正的应用。请先在「设置 → 模型连接」里添加。") : t("还没有模型连接：构建助手会先用演示模型，做不出真正的应用。请联系工作空间所有者添加模型。")}
                   </p>
                 )}
               </div>

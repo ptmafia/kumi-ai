@@ -37,7 +37,7 @@ async function main() {
       const r = await studio!.agents.chat("assistant", text, {
         onDelta: (t) => (output.textContent += t),
         onEvent: (ev) => {
-          if (ev.kind === "approval_pending") output.textContent += `\n（等待你在 Studio 顶部确认：${ev.name}）\n`;
+          if (ev.kind === "approval_pending") output.textContent += `\n（等你在 Studio 顶部确认：${ev.name}）\n`;
         },
       });
       if (r.status !== "completed") output.textContent += `\n（运行${r.status === "cancelled" ? "已取消" : "失败"}${r.error ? `：${r.error}` : ""}）`;

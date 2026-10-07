@@ -71,7 +71,7 @@ export function SharingPage({ data, refresh }: { data: Bootstrap; refresh: () =>
   };
   return (
     <>
-      <SettingsHeader title={t("nav::分享")} description={t("成员可以用链接分享资产。空间内链接只对本工作空间的成员有效，始终可用；公开链接需要在这里开启。")} />
+      <SettingsHeader title={t("nav::分享")} description={t("成员可以用链接分享资产。工作空间链接只对这个工作空间的成员有效，始终可用；公开链接需要在这里开启。")} />
       <div className="mx-4 md:mx-8 mb-8 flex max-w-xl flex-col gap-4">
         <PublicLinksToggle
           enabled={enabled}

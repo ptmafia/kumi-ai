@@ -128,8 +128,8 @@ export function integrationSlugOf(scope: string): string | undefined {
 const LABELS: Record<(typeof KNOWN_SCOPES)[number], string> = {
   "user.read": msg("读取你的名字与所在工作空间"),
   "data.user": msg("保存只属于你的应用数据"),
-  "data.shared": msg("保存本空间所有使用者共享的应用数据"),
-  "assets.read": msg("读取本空间的资产"),
+  "data.shared": msg("保存这个工作空间所有使用者共享的应用数据"),
+  "assets.read": msg("读取这个工作空间的资产"),
   "assets.write": msg("把结果保存成新资产"),
 };
 

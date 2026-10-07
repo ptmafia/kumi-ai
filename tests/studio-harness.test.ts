@@ -347,7 +347,7 @@ test("系统提示词四段拼接：有技能有记忆，与 buildSystemPrompt()
   ]);
   assert.equal(lastSystemPrompt, expected, "实际收到：" + lastSystemPrompt);
   assert.match(lastSystemPrompt, /## 运行约束/);
-  assert.match(lastSystemPrompt, /## 可用 Agent Skills/);
+  assert.match(lastSystemPrompt, /## 可用技能/);
   assert.match(lastSystemPrompt, /## 已授权记忆/);
 });
 
@@ -367,7 +367,7 @@ test("系统提示词四段拼接：有技能无记忆，与 buildSystemPrompt()
 
   const expected = buildSystemPrompt(agent.data as AgentConfig, [skill], []);
   assert.equal(lastSystemPrompt, expected, "实际收到：" + lastSystemPrompt);
-  assert.match(lastSystemPrompt, /## 可用 Agent Skills/);
+  assert.match(lastSystemPrompt, /## 可用技能/);
   assert.doesNotMatch(lastSystemPrompt, /## 已授权记忆/);
 });
 
@@ -387,7 +387,7 @@ test("系统提示词四段拼接：无技能有记忆，与 buildSystemPrompt()
     { name: memory.name, content: (memory.data as any).content },
   ]);
   assert.equal(lastSystemPrompt, expected, "实际收到：" + lastSystemPrompt);
-  assert.doesNotMatch(lastSystemPrompt, /## 可用 Agent Skills/);
+  assert.doesNotMatch(lastSystemPrompt, /## 可用技能/);
   assert.match(lastSystemPrompt, /## 已授权记忆/);
 });
 
@@ -405,7 +405,7 @@ test("系统提示词四段拼接：都没有技能也没有记忆，只有 agen
   const expected = buildSystemPrompt(agent.data as AgentConfig, [], []);
   assert.equal(lastSystemPrompt, expected, "实际收到：" + lastSystemPrompt);
   assert.match(lastSystemPrompt, /## 运行约束/);
-  assert.doesNotMatch(lastSystemPrompt, /## 可用 Agent Skills/);
+  assert.doesNotMatch(lastSystemPrompt, /## 可用技能/);
   assert.doesNotMatch(lastSystemPrompt, /## 已授权记忆/);
 });
 

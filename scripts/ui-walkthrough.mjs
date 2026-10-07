@@ -139,7 +139,7 @@ try {
     });
     if (updated.error) throw new Error("更新工具审批属性失败：" + updated.error);
 
-    await page.getByRole("button", { name: "新对话" }).click();
+    await page.getByRole("button", { name: "新会话" }).click();
     // 等首页真正渲染出来再填输入框：点击后路由切换是异步的（hashchange），
     // 不等待的话 composer() 可能还命中上一个会话页的输入框，把这句话发进第一个会话里。
     await page.getByText("好，走查员", { exact: false }).first().waitFor({ timeout: 15000 });
@@ -262,7 +262,7 @@ try {
   await page.keyboard.press("Escape");
   // 调试栏（Task 8）：表单是干净的，主按钮是图标按钮「发送」；跑完后栏头出现「在会话中打开」
   await step("编辑器-调试发送", async () => {
-    const debug = page.getByRole("complementary", { name: "调试对话" });
+    const debug = page.getByRole("complementary", { name: "调试会话" });
     const box = debug.getByLabel("发送给 Agent 的消息");
     await box.fill("诊断一下本周的落地页");
     await box.press("Enter");
@@ -316,7 +316,7 @@ try {
   await step("连接-MCP 抽屉", async () => {
     await page.goto(base + "/#/connections/mcp");
     await page.getByRole("button", { name: "添加 MCP 服务", exact: true }).first().click();
-    await m3drawer().getByLabel("服务 URL").waitFor();
+    await m3drawer().getByLabel("服务地址").waitFor();
     await m3drawer().getByRole("combobox", { name: "认证方式" }).waitFor();
   });
   await m3close();
@@ -390,7 +390,7 @@ try {
     await page.getByRole("menuitem", { name: "分享…" }).click();
     const dlg = page.getByRole("dialog").filter({ hasText: "分享设置" });
     await dlg.getByText("走查资产").first().waitFor();
-    await dlg.getByRole("combobox", { name: "空间成员的权限" }).waitFor();
+    await dlg.getByRole("combobox", { name: "工作空间成员的权限" }).waitFor();
     await dlg.getByRole("button", { name: "取消", exact: true }).click();
     await dlg.waitFor({ state: "detached" });
   });
@@ -424,7 +424,7 @@ try {
   });
   // ---- M3：设置页逐个子页（spec §18.3 第 8 步）
   await page.goto(base + "/#/settings/models");
-  for (const label of ["模型连接", "成员", "API Key", "执行服务（沙箱）", "应用发布", "操作审计", "数据与存储"])
+  for (const label of ["模型连接", "成员", "API Key", "执行服务", "应用发布", "操作审计", "数据与存储"])
     await step(`设置-${label}`, async () => {
       await page.getByRole("navigation", { name: "设置分区" }).getByRole("button", { name: label, exact: true }).click();
       await page.getByRole("heading", { name: label, exact: true }).waitFor();
@@ -438,14 +438,14 @@ try {
     await m3drawer().getByRole("button", { name: "创建", exact: true }).click();
     const reveal = page.getByRole("dialog").filter({ hasText: "保存好这个 API Key" });
     await reveal.waitFor();
-    const secret = await reveal.getByLabel("API Key 明文").inputValue();
+    const secret = await reveal.getByLabel("新的 API Key").inputValue();
     if (!secret.startsWith("pi_")) throw new Error("明文弹窗里没有 Key：" + secret);
     await page.keyboard.press("Escape");
     const warn = page.getByRole("alertdialog").filter({ hasText: "关闭后无法再次查看这个 Key" });
     await warn.waitFor();
     await warn.getByRole("button", { name: "取消", exact: true }).click();
     await confirmGone();
-    if ((await reveal.getByLabel("API Key 明文").inputValue()) !== secret) throw new Error("取消后明文应当还在");
+    if ((await reveal.getByLabel("新的 API Key").inputValue()) !== secret) throw new Error("取消后明文应当还在");
     await reveal.getByRole("button", { name: "我已保存", exact: true }).click();
     await reveal.waitFor({ state: "detached" });
     if (await page.getByRole("alertdialog").count()) throw new Error("「我已保存」应直接关闭，不再确认");
@@ -456,11 +456,11 @@ try {
   let sandboxModeBefore = "";
   await step("设置-失败提示", async () => {
     allowHttp400 = true;
-    await page.getByRole("navigation", { name: "设置分区" }).getByRole("button", { name: "执行服务（沙箱）", exact: true }).click();
+    await page.getByRole("navigation", { name: "设置分区" }).getByRole("button", { name: "执行服务", exact: true }).click();
     sandboxModeBefore = (await page.getByRole("radio", { checked: true }).first().textContent()) ?? "";
     await page.getByRole("radio", { name: "自建执行服务", exact: true }).click();
     await page.getByLabel("执行服务 URL").fill("https://10.0.0.1/execute");
-    await page.getByRole("button", { name: "保存执行设置", exact: true }).click();
+    await page.getByRole("button", { name: "保存执行服务设置", exact: true }).click();
     const toast = page.locator('[data-sonner-toast][data-type="error"]').first();
     await toast.waitFor();
     await page.waitForTimeout(400);
@@ -498,7 +498,7 @@ try {
     await page.getByPlaceholder("你的名字").fill("只读者");
     await page.locator('input[type="password"]').fill("viewer-pass-123");
     await page.locator('button[type="submit"]').click();
-    await page.getByText("新对话").first().waitFor({ timeout: 15000 });
+    await page.getByText("新会话").first().waitFor({ timeout: 15000 });
     await page.goto(base + "/#/agents");
     await page.getByText(/^你是查看者：可以查看 Agent 的配置/).waitFor();
     if (await page.getByRole("button", { name: "新建 Agent" }).count()) throw new Error("查看者不应看到「新建 Agent」");
@@ -510,7 +510,7 @@ try {
     await page.goto(base + `/#/agents/${m2seed.id}`);
     await page.getByText(/^你是查看者：可以查看全部配置/).waitFor();
     if (await page.getByRole("button", { name: "保存", exact: true }).count()) throw new Error("查看者不应看到「保存」");
-    if (await page.getByRole("complementary", { name: "调试对话" }).count()) throw new Error("查看者不应看到调试区");
+    if (await page.getByRole("complementary", { name: "调试会话" }).count()) throw new Error("查看者不应看到调试区");
   });
   // ---- M3：查看者身份下真实点击 Switch / Select 不会生效（M2 终审 I2 指出的缺口：readOnlyGuard 只在捕获阶段
   // 拦事件，控件看起来正常、能聚焦，原 ui-audit-legacy 的"查看者点「状态」下拉不会打开""查看者点记忆开关不会

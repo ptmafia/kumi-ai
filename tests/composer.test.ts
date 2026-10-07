@@ -48,7 +48,7 @@ test("Composer：运行中有输入时主按钮是插话，另有其他发送方
 
 test("Composer：已归档时换成横条，并提供取消归档入口", () => {
   const html = render({ mode: "archived", onUnarchive: noop });
-  assert.match(html, /此会话已归档/);
+  assert.match(html, /这个会话已归档/);
   assert.match(html, /取消归档后继续/);
   assert.doesNotMatch(html, /<textarea/);
 });

@@ -19,15 +19,15 @@ import { t } from "@/lib/i18n";
 type Grant = { userId: string; permission: "view" | "edit" | "manage" };
 /** inherited：在目录里时，从上级目录继承的（目录链给全体成员的最大可见性、目录上的授权与目录所有者） */
 type Sharing = { visibility: AssetVisibility; ownerId: string; grants: Grant[]; inherited?: { folder: { id: string; name: string } | null; visibility: AssetVisibility; grants: { userId: string; permission: string }[]; hidden?: boolean } | null };
-const INHERITED_AUDIENCE: Record<AssetVisibility, string> = { private: t("全体成员不可见，只有下面这些人"), view: t("全体成员可查看"), edit: t("全体成员可编辑") };
+const INHERITED_AUDIENCE: Record<AssetVisibility, string> = { private: t("工作空间成员不可见，只有下面这些人"), view: t("工作空间成员可查看"), edit: t("工作空间成员可编辑") };
 const PERMISSION_SHORT: Record<string, string> = { view: t("可查看"), edit: t("可编辑"), manage: t("可管理") };
 type Person = { id: string; name: string; email: string; role: string };
 
-export const VISIBILITY_LABEL: Record<AssetVisibility, string> = { private: t("仅限自己和被邀请的人"), view: t("空间成员都可以查看"), edit: t("空间成员都可以编辑") };
+export const VISIBILITY_LABEL: Record<AssetVisibility, string> = { private: t("仅限自己和被邀请的人"), view: t("工作空间成员都可以查看"), edit: t("工作空间成员都可以编辑") };
 const PERMISSION_LABEL: Record<Grant["permission"], string> = { view: t("可查看"), edit: t("可编辑"), manage: t("可管理") };
 /** 每种链接的显示文案（整句，不拼接：英文 / 日文的语序与大小写不同） */
 const AUDIENCE: Record<LinkAudience, { label: string; url: string; copy: string; revoke: string }> = {
-  workspace: { label: t("空间内链接"), url: t("空间内链接地址"), copy: t("复制空间内链接"), revoke: t("撤销空间内链接") },
+  workspace: { label: t("工作空间链接"), url: t("工作空间链接地址"), copy: t("复制工作空间链接"), revoke: t("撤销工作空间链接") },
   public: { label: t("公开链接"), url: t("公开链接地址"), copy: t("复制公开链接"), revoke: t("撤销公开链接") },
 };
 
@@ -147,9 +147,9 @@ export function ShareDialog({
               </div>
             )}
             <label className="flex flex-col gap-1.5">
-              <span className="text-caption font-medium text-ink-2">{t("空间成员")}</span>
+              <span className="text-caption font-medium text-ink-2">{t("工作空间成员")}</span>
               <Select value={sharing.visibility} onValueChange={(v) => setSharing({ ...sharing, visibility: v as AssetVisibility })}>
-                <SelectTrigger aria-label={t("空间成员的权限")}>
+                <SelectTrigger aria-label={t("工作空间成员的权限")}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -191,7 +191,7 @@ export function ShareDialog({
                   </li>
                 ))}
               </ul>
-              {candidates.length === 0 && sharing.grants.length === 0 && <p className="m-0 text-caption text-ink-3">{t("空间里还没有其他成员；在「设置 · 成员」里邀请后就可以分享给他们。")}</p>}
+              {candidates.length === 0 && sharing.grants.length === 0 && <p className="m-0 text-caption text-ink-3">{t("工作空间里还没有其他成员；在「工作空间设置 → 成员」里邀请后就可以分享给对方。")}</p>}
               {candidates.length > 0 && (
                 <Select
                   value={adding}
@@ -285,7 +285,7 @@ function LinksSection({ assetId, kind, publicLinksEnabled, onOpenSettings }: { a
   const [confirmEl, ask] = useConfirm();
   const revoke = (link: AssetLink) =>
     ask({
-      title: link.audience === "public" ? t("撤销公开链接？") : t("撤销空间内链接？"),
+      title: link.audience === "public" ? t("撤销公开链接？") : t("撤销工作空间链接？"),
       description: t("拿到这个链接的人会立刻打不开；撤销后不能恢复，需要时可以再创建一个新链接。"),
       confirmLabel: t("link::撤销"),
       errorPrefix: t("撤销链接失败："),
@@ -306,7 +306,7 @@ function LinksSection({ assetId, kind, publicLinksEnabled, onOpenSettings }: { a
         <span className="text-caption text-ink-3">{t("链接创建后立即生效")}</span>
       </header>
       <p className="m-0 text-caption text-ink-3">
-        {offerPublic ? t("空间内链接：本空间成员打开后获得「可查看」权限。公开链接：任何人无需登录即可只读查看。") : t("空间内链接：本空间成员打开后获得「可查看」权限。")}
+        {offerPublic ? t("工作空间链接：工作空间成员打开后获得「可查看」权限。公开链接：任何人无需登录即可只读查看。") : t("工作空间链接：工作空间成员打开后获得「可查看」权限。")}
       </p>
       {error ? (
         <p role="alert" className="m-0 flex items-center gap-2 text-caption text-err-fg">
@@ -364,7 +364,7 @@ function LinksSection({ assetId, kind, publicLinksEnabled, onOpenSettings }: { a
           </SelectContent>
         </Select>
         <Button variant="secondary" size="sm" disabled={busy} onClick={() => void create("workspace")}>
-          {t("创建空间内链接")}
+          {t("创建工作空间链接")}
         </Button>
         {offerPublic && (
           <Button variant="secondary" size="sm" disabled={busy} onClick={() => void create("public")}>

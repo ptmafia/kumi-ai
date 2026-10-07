@@ -20,12 +20,12 @@ import { APP_TAB_LABEL, appsForTab, discoverSections } from "./model";
 import { t } from "@/lib/i18n";
 
 const EMPTY: Record<AppTab, { title: string; description: string }> = {
-  discover: { title: t("还没有可以安装的应用"), description: t("应用商店上架的应用，以及同空间成员分享的应用，都会出现在这里。") },
-  mine: { title: t("你还没有做过应用"), description: t("用一句话描述想要的应用，Agent 会在会话里把它做出来，发布后自动固定到菜单，之后随时可以接着改。") },
-  installed: { title: t("还没有安装应用"), description: t("在「推荐」里挑一个装上，它会固定到左侧菜单。") },
+  discover: { title: t("还没有可以安装的应用"), description: t("应用商店上架的应用，以及工作空间成员分享的应用，都会出现在这里。") },
+  mine: { title: t("你还没有做过应用"), description: t("用一句话描述想要的应用，Agent 会在会话里把它做出来，发布后自动固定到侧边栏，之后随时可以接着改。") },
+  installed: { title: t("还没有安装应用"), description: t("在「推荐」里挑一个装上，它会固定到侧边栏。") },
 };
 
-const BUILD_MODE_LABEL: Record<AppBuild["mode"], string> = { describe: t("新应用"), template: t("从模板"), iterate: t("迭代") };
+const BUILD_MODE_LABEL: Record<AppBuild["mode"], string> = { describe: t("新应用"), template: t("从模板"), iterate: t("修改") };
 
 type Creating = { mode?: CreateMode; appId?: string; description?: string } | null;
 
@@ -77,7 +77,7 @@ export function ExplorePage({ tab, refresh, role }: { tab: AppTab; refresh: () =
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       <PageHeader
         title={t("探索应用")}
-        description={t("应用是 Studio 的扩展：由 Agent 做出来，装上后固定在菜单里，以你的身份调用 Agent、数据与资产。")}
+        description={t("应用是 Studio 的扩展：由 Agent 做出来，装上后固定在侧边栏，以你的身份使用 Agent、数据与资产。")}
         actions={
           editable ? (
             <Button onClick={() => setCreating({})}>

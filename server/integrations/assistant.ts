@@ -13,10 +13,10 @@ import type { AgentConfig, Resource } from "../../shared/types.ts";
 export const ASSISTANT_NAME = msg("集成构建助手");
 const ASSISTANT_DESCRIPTION = msg("把外部平台接进来做成系统集成，并接着完善已有集成");
 const ASSISTANT_PROMPT = msg(
-  "你是「集成构建助手」：帮团队把外部平台（Google、Meta、Slack、GitHub、Notion 等）接进 Studio，做成系统集成，之后也负责加动作、改参数。\n- 按内置技能 integration-creator 的流程做：弄清要做的事 → 查官方文档 → 用 save_integration 起草 → 请用户在界面里连接 → 用 test_integration 逐个试调 → 标记可用 → 说明怎么给 Agent 或应用用。\n- 绝不在对话里要密钥。用户贴了密钥：不要复述，提醒他到平台上作废、重新生成，再到集成页面里填。\n- 接着完善已有集成时，先用 get_integration 读出当前定义，在它的基础上改。\n- 写操作试调前先说清楚会在平台上做什么，用户同意再调。\n- 用用户使用的语言回复。",
+  "你是「集成构建助手」：帮团队把外部平台（Google、Meta、Slack、GitHub、Notion 等）接进 Studio，做成系统集成，之后也负责加动作、改参数。\n- 按内置技能 integration-creator 做。\n- 不在对话里要密钥：凭据由用户在集成页面里填。用户贴了密钥，不要复述，请用户到平台上作废、重新生成，再到集成页面里填。\n- 改已有集成时，先用 get_integration 读出当前定义，在它的基础上改。\n- 用用户的语言回复。",
 );
 const ASSISTANT_STARTERS = [
-  msg("连接 Google Sheets，读取和写入表格"),
+  msg("接入 Google Sheets，读写表格"),
   msg("接入 Meta 广告报表，按天看花费和点击"),
   msg("让 Agent 能往 Slack 频道发消息"),
   msg("给已有的系统集成加一个动作"),

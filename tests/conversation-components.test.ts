@@ -180,7 +180,7 @@ test("Transcript：variant 控制宽度与留白——page 居中限宽 720px，
 });
 
 test("Transcript：没有轮次也不在运行时显示空状态；运行中且没有可见进展时显示正在思考", () => {
-  assert.match(transcript(), /和落地页诊断助手开始对话/);
+  assert.match(transcript(), /和落地页诊断助手开始会话/);
   assert.match(transcript({ turns: [turnWith()], running: true }), /正在思考…/);
   assert.doesNotMatch(transcript({ turns: [turnWith()], running: true, busy: true }), /正在思考…/);
 });

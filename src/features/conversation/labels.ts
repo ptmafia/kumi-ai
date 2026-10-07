@@ -28,7 +28,7 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   call_agent: (a) => ({ kind: "subagent", kindLabel: t("kind::子 Agent"), name: str(a.name) || t("子 Agent") }),
   save_integration: (a) => ({ kind: "tool", kindLabel: t("系统集成"), name: str(a.name) ? t("保存「{name}」", { name: str(a.name) }) : t("保存系统集成") }),
   get_integration: (a) => ({ kind: "tool", kindLabel: t("系统集成"), name: str(a.id) ? t("读取「{name}」", { name: str(a.id) }) : t("读取系统集成") }),
-  test_integration: (a) => ({ kind: "tool", kindLabel: t("系统集成"), name: str(a.action) ? t("试调「{action}」", { action: str(a.action) }) : t("试调系统集成") }),
+  test_integration: (a) => ({ kind: "tool", kindLabel: t("系统集成"), name: str(a.action) ? t("试调用「{action}」", { action: str(a.action) }) : t("step::试调用系统集成") }),
   run_skill_script: (a) => ({ kind: "script", kindLabel: t("脚本"), name: [str(a.name), str(a.path)].filter(Boolean).join(" / ") || t("执行技能脚本") }),
 };
 

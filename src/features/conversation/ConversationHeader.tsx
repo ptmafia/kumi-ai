@@ -42,7 +42,7 @@ export function ConversationHeader({
   const settled = useRef(false);
   const stats = sessionStats(runs);
   const statsText =
-    t("{turns} 轮 · {tools} 次工具", { turns: stats.turns, tools: stats.toolCalls }) +
+    t("{turns} 轮 · {tools} 次工具调用", { turns: stats.turns, tools: stats.toolCalls }) +
     (stats.tokens !== null ? ` · ${formatTokens(stats.tokens)} tokens` : "") +
     (stats.cost !== null && stats.cost > 0 ? ` · $${stats.cost < 0.01 ? stats.cost.toFixed(5) : stats.cost.toFixed(3)}` : "");
   const finish = async (save: boolean) => {

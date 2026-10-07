@@ -58,7 +58,7 @@ export function validateRunFiles(files: RunFile[] | undefined): void {
 
 const SEGMENT = /^[A-Za-z0-9_-]{1,128}$/;
 function dirOf(ctx: Context, sessionId: string): string {
-  if (!SEGMENT.test(ctx.workspaceId) || !SEGMENT.test(sessionId)) fail(400, "会话 id 非法");
+  if (!SEGMENT.test(ctx.workspaceId) || !SEGMENT.test(sessionId)) fail(400, "会话 ID 无效");
   return join(dataDir, "uploads", ctx.workspaceId, sessionId);
 }
 

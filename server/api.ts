@@ -1107,42 +1107,43 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       // 运行启动后才返回 400，客户端重试会再起一个重复运行。
       if (idempotencyKey.length > 255)
         fail(400, "Idempotency-Key 长度不能超过 255 个字符");
+      // 幂等（审查 D3）：先占位再起运行——并发的同键请求只有一个能插进去；
+      // 别人已经起好了就返回同一个运行，还在起就 409（稍后重试会拿到结果）；起运行失败则释放占位，允许用同一个键重试
       if (idempotencyKey) {
-        const seen = await repo(Idempotency).findOne({
-          where: { key: idempotencyKey, workspaceId: ctx.workspaceId },
-          select: { key: true, runId: true, sessionId: true },
-        });
-        if (seen)
-          return send(res, {
-            runId: seen.runId,
-            sessionId: seen.sessionId,
-            reused: true,
+        try {
+          await repo(Idempotency).insert({ key: idempotencyKey, workspaceId: ctx.workspaceId, runId: null, sessionId: null, createdAt: Date.now() });
+        } catch (e) {
+          if (!isUniqueViolation(e)) throw e;
+          const seen = await repo(Idempotency).findOne({
+            where: { key: idempotencyKey, workspaceId: ctx.workspaceId },
+            select: { key: true, runId: true, sessionId: true },
           });
+          if (seen?.runId) return send(res, { runId: seen.runId, sessionId: seen.sessionId, reused: true });
+          throw new ApiError(409, "相同 Idempotency-Key 的请求正在处理，请稍后重试", { retryAfter: 1 });
+        }
       }
-      const session = b.sessionId
-        ? (await ownSession(ctx, b.sessionId))
-        : (await createSession(ctx, agent.id, b.sessionName || "外部调用"));
-      const startedRunId = await dispatchRun(
-        ctx,
-        agent.id,
-        session.id,
-        b.images?.length || b.files?.length
-          ? { kind: "prompt", text: b.input, ...(b.images?.length ? { images: b.images } : {}), ...(b.files?.length ? { files: b.files } : {}) }
-          : b.input,
-      );
+      let session: Awaited<ReturnType<typeof ownSession>>;
+      let startedRunId: string;
+      try {
+        session = b.sessionId
+          ? (await ownSession(ctx, b.sessionId))
+          : (await createSession(ctx, agent.id, b.sessionName || "外部调用"));
+        // 会话必须属于这个 Agent：不能拿别的 Agent 的对话历史来跑（安全审查 C2）
+        if (session.agentId !== agent.id) fail(400, "这个会话不属于该 Agent");
+        startedRunId = await dispatchRun(
+          ctx,
+          agent.id,
+          session.id,
+          b.images?.length || b.files?.length
+            ? { kind: "prompt", text: b.input, ...(b.images?.length ? { images: b.images } : {}), ...(b.files?.length ? { files: b.files } : {}) }
+            : b.input,
+        );
+      } catch (e) {
+        if (idempotencyKey) await repo(Idempotency).delete({ key: idempotencyKey, workspaceId: ctx.workspaceId, runId: IsNull() }).catch(() => undefined);
+        throw e;
+      }
       if (idempotencyKey)
-        await repo(Idempotency)
-          .createQueryBuilder()
-          .insert()
-          .values({
-            key: idempotencyKey,
-            workspaceId: ctx.workspaceId,
-            runId: startedRunId,
-            sessionId: session.id,
-            createdAt: Date.now(),
-          })
-          .orIgnore()
-          .execute();
+        await repo(Idempotency).update({ key: idempotencyKey, workspaceId: ctx.workspaceId }, { runId: startedRunId, sessionId: session.id });
       if (url.searchParams.get("stream"))
         return streamRunEvents(ctx, res, startedRunId);
       return send(res, { runId: startedRunId, sessionId: session.id }, 201);

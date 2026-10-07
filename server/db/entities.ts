@@ -44,7 +44,7 @@ export type AuditRow = { seq: number; id: string; workspaceId: string; userId: s
 export type ResourceVersionRow = { id: string; resourceId: string; workspaceId: string; version: number; name: string; data: string; createdAt: number; createdBy: string };
 export type InviteRow = { id: string; workspaceId: string; email: string; role: string; tokenHash: string; invitedBy: string; createdAt: number; expiresAt: number; acceptedAt: number | null; acceptedBy: string | null; revokedAt: number | null };
 export type SystemMetaRow = { key: string; value: string; updatedAt: number };
-export type IdempotencyRow = { key: string; workspaceId: string; runId: string; sessionId: string; createdAt: number };
+export type IdempotencyRow = { key: string; workspaceId: string; runId: string | null; sessionId: string | null; createdAt: number };
 /** 崩溃中断、外部结果未知的工具调用（限制 A 的 A-2）。announcedRunId：已在哪次新运行
  * 上向前端补发过提示；acknowledgedAt：人已就"要不要再执行一次"做过决定。 */
 /** harness / AI 遥测 span（server/studio/telemetry.ts）。attributes 是脱敏后的 JSON。 */
@@ -399,12 +399,13 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
   Idempotency = new EntitySchema<IdempotencyRow>({
     name: "idempotency",
     columns: {
+      workspaceId: key({ primary: true, length: 64 }),
       key: key({ primary: true }),
-      workspaceId: key({ nullable: false }),
-      runId: key({ nullable: false }),
-      sessionId: key({ nullable: false }),
+      runId: key({ nullable: true, length: 64 }),
+      sessionId: key({ nullable: true, length: 64 }),
       createdAt: ms({ nullable: false }),
     },
+    indices: [{ name: "idx_idempotency_run", columns: ["runId"] }],
   });
 
   // 列定义与 migrations/1758000002000-InterruptedEffects.ts 必须一致，改列时两处同改。

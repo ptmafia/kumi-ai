@@ -1,0 +1,8 @@
+{
+  "name": "@sentry/node",
+  "version": "0.0.0-pi-noop",
+  "private": true,
+  "description": "空实现：deepeval（TypeScript）加载时引用 @sentry/node 但没有声明依赖；Pi Studio 关闭了 deepeval 的遥测与错误上报，这里保证即使配置出错也不会向外发送任何数据。",
+  "main": "index.js",
+  "license": "MIT"
+}

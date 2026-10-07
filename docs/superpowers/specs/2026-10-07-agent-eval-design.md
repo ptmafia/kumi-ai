@@ -1,61 +1,76 @@
-# Agent 评估模块（基于 deepeval）
+# Agent 评估模块（基于 deepeval，运行记录闭环）
 
-用户要求（2026-10-07）：「补充 agent 评估模块，基于 deepeval 开源框架来实现」，一直做到交付。系统未上线，不做兼容。
+用户要求（2026-10-07）：
+- 「补充 agent 评估模块，基于 deepeval 开源框架来实现」，一直做到交付；系统未上线，不做兼容。
+- 「评估服务不要用 python，用 typescript，我不想做成异构应用」。
+- 「引入 deepeval 的目的，是因为我可以构建 agent，agent 记录可以成为 deepeval 的输入，这样的评估可以直接闭环」。
 
-## 1. 目标
-- 团队能为 Agent 准备**评估集**（一组用例：输入、期望输出、参考资料、期望调用的工具），对某个 Agent 一键**批量运行并打分**，看到通过率、每条用例的分数与理由，和上一次比是变好还是变差（回归）。
-- 打分用 deepeval 的指标（LLM-as-judge + 规则类），评判模型用工作空间已有的模型连接。
-- API Key 能触发评估并读结果，接进 CI。
-
-## 2. 架构
+## 1. 目标：闭环
 ```
-浏览器 ──> Node 服务端 ──(1) 跑 Agent：harness 会话（真实运行，工具、沙箱、记忆照常）
-                │
-                ├──(2) POST /evaluate ──> eval-worker（Python，FastAPI + deepeval==4.2.8）
-                │                              │ deepeval 指标需要评判模型时
-                └──(3) POST /api/evals/judge <─┘ （带签名、限时的评判令牌；服务端用模型连接补全并返回）
+Agent 真实运行（会话记录）──> deepeval 打分（手动挑选 / 自动抽样）──> 质量趋势、低分记录
+        ^                                                              │
+        │                                                     一键加入评估集（回归用例）
+        └── 改 Agent（提示词、工具、模型）<── 评估集重跑 + 与上一次对比 <──┘
 ```
-- **密钥不出服务端**：worker 不接触任何 API Key。deepeval 的自定义评判模型（`DeepEvalBaseLLM`）把每次 `generate(prompt, schema)` 回调到服务端；服务端用工作空间的模型连接（复用 `streamFor` / `modelFor`，支持全部协议）补全，要求按 schema 返回 JSON；worker 校验成 pydantic 实例，失败带错误重试一次。
-- **评判令牌**：HMAC 签名（空间、模型连接、模型、过期时间），无状态，多实例都能验；只能用于评判接口。
-- **演示评判**：评判模型选「演示模型」时，服务端按 schema 生成确定的结果，界面明确标注「演示评判，分数不代表真实质量」——没有模型连接时也能把流程走通、用于测试。
-- worker 部署：`eval-worker/`（pyproject + uv lock、Dockerfile）。服务端配置 `EVAL_WORKER_URL`、`EVAL_WORKER_TOKEN`（worker 校验）、`EVAL_CALLBACK_URL`（worker 回调服务端的地址，默认本机）。没配时评估页显示「未开通」并说明。
+- **运行记录就是评估输入**：一次运行的用户输入、最终回答、调用的工具（名字与参数）、工具返回的内容（作为检索上下文）直接组成 deepeval 的 `LLMTestCase`，不需要重跑。
+- **自动评估**：Agent 上设评估策略（开关、抽样比例、指标），运行结束后按比例自动打分，持续积累。
+- **回归**：评估集（用例 = 输入 + 期望输出 / 期望工具 / 参考资料）对 Agent 批量重跑并打分，和上一次比较。低分记录一键变成评估集用例。
+
+## 2. 架构：TypeScript、进程内
+- 用 deepeval 官方的 TypeScript SDK（npm `deepeval`，与 Python 版同一仓库 confident-ai/deepeval，Apache-2.0）。固定 **0.9.21**（pnpm 的最低发布时长策略不允许更新的 0.9.22；不绕过）。
+- 指标在 Node 服务端进程内运行，没有单独的评估服务。
+- **评判模型**：实现 deepeval 的 `DeepEvalBaseLLM`，`generate(prompt, schema)` 直接用工作空间的模型连接补全（复用 `streamFor` / `modelFor`，支持全部协议），按 schema（deepeval 自带的 zod 4 → JSON Schema）要求返回 JSON，校验失败带错误重试一次。没有模型连接时用「演示评判」（按 schema 生成确定结果，界面标注「演示评判，分数不代表真实质量」）。
+- **deepeval 的副作用全部关掉**：加载前设置 `DEEPEVAL_TELEMETRY_OPT_OUT`、`DEEPEVAL_DISABLE_DOTENV`（不读 .env）、缓存目录放进数据目录；`@sentry/node` 用仓库内的空实现（deepeval 加载时引用它却没声明依赖），保证不向外发送任何数据。
+- **发包缺陷**：0.9.21 的 `dist/telemetry.js` 与同名目录冲突导致 `measure()` 报错，用 pnpm `patchedDependencies` 打最小补丁（`patches/deepeval@0.9.21.patch`），升级时重新确认。
 
 ## 3. 数据
-- **评估集**是资产（新类型 `evalset`，明细表 `asset_evalsets`：cases JSON），可分享、可删、出现在资产库；默认全员可查看。用例 `{ id, input, expectedOutput?, context?: string[], expectedTools?: string[], tags?: string[] }`，最多 500 条，单条输入 ≤ 8000 字。
-- `eval_runs`：id、空间、评估集（及当时的用例快照）、Agent（及当时的配置版本）、指标配置、评判模型、状态（queued / running / completed / failed / cancelled）、进度、汇总（通过率、各指标平均分）、发起人、时间、错误、心跳 / 实例。
-- `eval_results`：运行、用例 id、输入、实际输出、调用的工具、会话 id、各指标结果 `[{ key, name, score, threshold, success, reason, error? }]`、是否通过、错误、耗时、tokens。
+- **评估集**是资产（新类型 `evalset`，明细表 `asset_evalsets`：cases JSON），可分享、可删、出现在资产库；默认全员可查看。用例 `{ id, input, expectedOutput?, context?: string[], expectedTools?: string[], tags?: string[], sourceRunId? }`，最多 500 条。
+- `eval_runs`（一次评估任务）：kind = `records`（评估已有运行记录）/ `dataset`（评估集重跑）/ `auto`（自动评估，每个 Agent 每天一条，按天聚合）；Agent、评估集、指标配置、评判模型、状态、进度、汇总、发起人、时间、错误。
+- `eval_results`（每条被评估的运行一行）：所属任务、Agent、被评估的运行 id 与会话 id、用例 id、输入、实际输出、期望输出、调用的工具、各指标结果 `[{ id, key, name, score, threshold, success, reason, skipped?, error? }]`、是否通过、状态（pending / running / done / error / cancelled）、心跳、时间。
+- **队列就是 eval_results**：待处理的行由运行器认领（条件更新 pending → running + 心跳），处理完写结果；心跳过期的 running 行重新认领——多实例安全、重启续跑。
 
-## 4. 指标（首批）
+## 4. 指标
 | key | deepeval | 需要 |
 |---|---|---|
 | answer_relevancy | AnswerRelevancyMetric | 输入、输出 |
+| task_completion | TaskCompletionMetric | 输入、输出（工具调用一起给评判） |
 | correctness | GEval（与期望输出比对） | 期望输出 |
-| faithfulness | FaithfulnessMetric | 参考资料（用例的 context；没有时用本次工具结果） |
-| hallucination | HallucinationMetric | 用例的 context |
+| faithfulness | FaithfulnessMetric | 检索上下文（用例 context，或本次工具返回的内容） |
+| hallucination | HallucinationMetric | 用例 context |
 | tool_correctness | ToolCorrectnessMetric | 期望工具 |
-| task_completion | TaskCompletionMetric | 输入、输出、调用的工具 |
-| custom（可多个） | GEval（自定义名称与标准） | — |
-每个指标有阈值（默认 0.5）。缺少所需字段的用例跳过该指标（记「不适用」，不算失败）。用例通过 = 所有适用指标都通过且运行没有出错。
+| custom | GEval（自定义名称与标准，可多个） | 输入、输出 |
+阈值默认 0.5（0–1，越高越好）。缺少所需字段的指标记「不适用」，不算失败。一条通过 = 所有适用指标都通过且没有出错。
 
-## 5. 运行
-- 服务端运行器：每个评估运行内 2 条用例并发，全局同时最多 4 个评估运行（`EVAL_MAX_RUNS`）。每条用例：新建会话（标题「[评估] 评估集 · 第 n 条」，跑完归档，不进侧栏）→ `runWithHarness` 发起 → 等结束（超过 Agent 运行时限 + 30 秒算超时）；遇到需要人工确认的工具调用就停止该次运行，记「需要人工确认，评估无法自动继续」（建议给评估用的 Agent 开免确认或调整审批）→ 取最终回答与工具调用 → 交 worker 打分 → 写结果。
-- 断点续跑：运行记录心跳；进程重启后，心跳过期的 running 运行由其他实例 / 重启后的实例认领，已完成的用例不重跑。
-- 取消：停止排队与进行中的 Agent 运行，已完成的结果保留。
-- 权限：发起要编辑者以上、能看到评估集与 Agent；查看结果要能看到评估集。API Key 受 Agent 范围限制。
+## 5. 运行器
+- 进程内并发 `EVAL_CONCURRENCY`（默认 3）条；每 2 秒认领一次，新任务入队时立即唤醒。
+- `records` / `auto`：读出那次运行的记录直接打分。
+- `dataset`：先新建会话（「[评估] 评估集 · 第 n 条」，跑完归档）用 `runWithHarness` 让 Agent 回答，等运行结束（超过 Agent 运行时限 + 30 秒算超时）；遇到需要人工确认的工具调用就停止该次运行，记「需要人工确认，评估无法自动继续」。评估会话发起的运行不触发自动评估。
+- 自动评估：运行结束（completed）的顶层运行，Agent 开了自动评估、按抽样比例命中时入队；评估会话、演示模型的运行不评。
+- 取消：未开始的行标记 cancelled，进行中的 Agent 运行停止。
 
 ## 6. 界面
-- 侧栏「构建」下新增「评估」：评估集列表、最近运行。
-- 评估集详情：用例表（增删改、批量导入 JSON / CSV、导出），「运行评估」。
-- 会话里的消息菜单：「加入评估集」（输入 = 用户那条消息，期望输出 = 这条回复，可改）。
-- 运行对话框：选 Agent、指标（带说明与所需字段提示）、阈值、评判模型、自定义标准。
-- 运行详情：进度、通过率、各指标平均分、与上一次（同 Agent + 同评估集）对比的升降；用例表可展开看实际输出、每个指标的分数与理由、跳到会话。
-- Agent 编辑页：显示最近一次评估的通过率，链接到评估。
+- 侧栏「构建」下新增「评估」（#/evals）：
+  - **质量概览**：每个 Agent 最近 7 / 30 天的通过率、各指标平均分、趋势、低分记录；
+  - **评估任务**：列表与详情（进度、通过率、各指标平均、与上一次对比、逐条结果：输入、回答、各指标分数与理由、跳到会话、「加入评估集」）；
+  - **评估集**：列表与详情（用例增删改、导入 JSON / CSV、导出、「运行评估」）。
+- 「评估运行记录」：选 Agent、时间范围、最多多少条（或在会话页对这次运行评估）。
+- Agent 编辑页：「质量评估」一节——自动评估开关、抽样比例、指标；最近通过率，链接到质量概览。
+- 会话页：每一轮回复菜单里「评估这次回答」「加入评估集」。
+- 设置 · 评估：默认评判模型（所有者）。
 
 ## 7. API
-- `GET /evals/status`；`GET/POST /evals/sets`、`GET/PUT /evals/sets/:id`（用例）、`POST /evals/sets/:id/cases`（追加，含从会话消息添加）；资产通用接口负责改名、分享、删除。
-- `POST /evals/runs`、`GET /evals/runs?agentId=&setId=`、`GET /evals/runs/:id`（含结果）、`POST /evals/runs/:id/cancel`、`DELETE /evals/runs/:id`。
-- `POST /evals/judge`（只认评判令牌）。
+- `GET /evals/overview?days=`、`GET /evals/agents/:id/quality?days=`
+- `POST /evals/runs`（kind=records：agentId + runIds 或时间范围 / limit；kind=dataset：agentId + setId）、`GET /evals/runs?agentId=`、`GET /evals/runs/:id`、`POST /evals/runs/:id/cancel`、`DELETE /evals/runs/:id`
+- `POST /evals/results/:id/to-set { setId, expectedOutput? }`（闭环）
+- `POST /evals/sets`、`GET /evals/sets/:id`、`PUT /evals/sets/:id`（用例）、`POST /evals/sets/:id/cases`（追加，可从运行记录生成）
+- `GET/PUT /evals/settings`（评判模型）
+- API Key 能发起与读取（受 Agent 范围限制），接进 CI。
 
-## 8. 验收
-- 三库全量测试；worker 的 pytest（假评判模型跑全部指标）；服务端测试用真实 worker 子进程 + 演示评判跑端到端（评估集 → 运行 → 打分 → 汇总 → 对比），以及权限、取消、续跑、评判令牌校验、需要确认的工具调用。
-- 浏览器走查：建评估集、导入、运行、详情与对比、从会话加入评估集、日文界面。
+## 8. 权限
+- 发起评估、改评估集、改 Agent 的评估策略：编辑者以上，且能看到对应 Agent / 评估集 / 被评估的会话（只评估自己看得到的运行记录）。
+- 查看结果：评估任务跟发起人与 Agent 走——能看到 Agent 的成员能看汇总；逐条结果（含对话内容）只给能看到对应会话的人，看不到的只显示分数、不显示内容。
+- 设置默认评判模型：所有者。
+
+## 9. 验收
+- 三库全量测试；端到端：运行记录 → 打分（演示评判 + 假评判模型覆盖全部指标）→ 汇总 → 质量趋势 → 低分加入评估集 → 评估集重跑 → 对比；自动抽样；队列认领与续跑；取消；需要确认的工具调用；权限（看不到的会话不给内容）。
+- 浏览器走查：质量概览、评估任务详情、评估集编辑、从会话评估与加入评估集、Agent 的自动评估设置、日文界面。

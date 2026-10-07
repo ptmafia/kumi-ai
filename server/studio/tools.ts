@@ -704,6 +704,10 @@ const testIntegrationParams = Type.Object({
 });
 /** test_integration 返回给模型的响应样本上限（字符）：够看清结构，又不把上下文撑爆 */
 export const INTEGRATION_SAMPLE_CHARS = 8 * 1024;
+/** Agent 集成工具交给模型的结果上限（字节） */
+export const INTEGRATION_RESULT_BYTES = 64 * 1024;
+/** 按 UTF-8 字节截断，不留半个字符 */
+const cutBytes = (text: string, max: number) => new TextDecoder().decode(Buffer.from(text).subarray(0, max), { stream: true });
 /** 集成在「连接与能力 → 系统集成」里的地址：去连接、打开集成都跳这里 */
 export const integrationConnectUrl = (id: string) => `#/connections/integrations?id=${encodeURIComponent(id)}`;
 
@@ -1359,8 +1363,10 @@ export async function compileTools(
             const detail = typeof out.data === "string" ? out.data : JSON.stringify(out.data ?? null);
             fail(502, "「{name}」返回了 HTTP {status}：{detail}", { name: latest.name, status: out.status, detail: detail + (out.truncated ? " …" : "") });
           }
-          if (out.truncated)
-            return textResult({ truncated: true, note: msg("响应超过 256 KB，只保留了前面的部分（可能不是完整的 JSON）"), content: out.data });
+          // 给模型的结果最多 64 KB（引擎读 256 KB 只为判断是否完整）：超出或引擎已截断时只给前面的部分并说明怎么缩小范围
+          const text = typeof out.data === "string" ? out.data : JSON.stringify(out.data ?? { status: out.status }, null, 2);
+          if (out.truncated || Buffer.byteLength(text) > INTEGRATION_RESULT_BYTES)
+            return textResult({ truncated: true, note: msg("结果太长已截断，可用分页 / fields 参数缩小范围"), content: cutBytes(text, INTEGRATION_RESULT_BYTES) });
           return textResult(out.data ?? { status: out.status });
         },
       });

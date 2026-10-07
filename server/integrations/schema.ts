@@ -61,15 +61,15 @@ export const integrationSchema = z.object({
 /** 凭据信封：全空间存在资产的密钥列，每个人存在 integration_credentials.secret（都是加密后的 JSON） */
 export const credentialEnvelopeSchema = z
   .object({
-    apiKey: z.string().max(8000).optional(),
-    token: z.string().max(8000).optional(),
+    apiKey: z.string().max(4000).optional(),
+    token: z.string().max(4000).optional(),
     username: z.string().max(1000).optional(),
-    password: z.string().max(8000).optional(),
-    clientSecret: z.string().max(8000).optional(),
+    password: z.string().max(4000).optional(),
+    clientSecret: z.string().max(4000).optional(),
     oauth: z
       .object({
-        accessToken: z.string().max(16_000),
-        refreshToken: z.string().max(16_000).optional(),
+        accessToken: z.string().max(8000),
+        refreshToken: z.string().max(8000).optional(),
         expiresAt: z.number().optional(),
         scope: z.string().max(4000).optional(),
       })
@@ -184,6 +184,9 @@ export function assertIntegrationRules(cfg: IntegrationConfig): void {
   for (const a of cfg.actions) {
     if (names.has(a.name)) fail(400, "动作名不能重复：{name}", { name: a.name });
     names.add(a.name);
+    // 删除 / 修改类方法一定有副作用：不能标成读操作（读操作不需要确认、只读令牌也能调）；POST 可以是查询类接口
+    if (a.effect !== "write" && ["DELETE", "PUT", "PATCH"].includes(a.method))
+      fail(400, "动作「{name}」用的是 {method}，必须标为写操作（effect: write）", { name: a.name, method: a.method });
     if (!safeActionPath(a.path)) fail(400, "动作「{name}」的路径必须以 / 开头，不能包含 //、..、查询串、协议或主机", { name: a.name });
     if (a.input?.type !== "object") fail(400, "动作「{name}」的参数 JSON Schema 根类型必须是 object", { name: a.name });
     const declared = a.input.properties && typeof a.input.properties === "object" ? a.input.properties : {};

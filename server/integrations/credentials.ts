@@ -26,6 +26,14 @@ function parseStored(raw: string | null | undefined): CredentialEnvelope | null 
   }
 }
 
+function decryptStored(raw: string | null | undefined): CredentialEnvelope | null {
+  try {
+    return parseStored(decrypt(raw ?? null));
+  } catch {
+    return null;
+  }
+}
+
 /** 接口传进来的信封：校验结构（错误信息不带值），丢掉只能由服务端写的 needsReauth */
 function parseInput(value: unknown): CredentialEnvelope {
   const r = credentialEnvelopeSchema.safeParse(value);
@@ -53,13 +61,15 @@ async function readWorkspace(workspaceId: string, integrationId: string): Promis
   }
 }
 
-/** 直接写明细行的密钥列：不改集成的修改时间与修改人（Agent 工具执行前比对 updatedAt；刷新 token 不算改集成） */
-async function writeWorkspace(workspaceId: string, integrationId: string, env: CredentialEnvelope | null): Promise<void> {
-  const loc = await detailLocator(workspaceId, integrationId);
-  if (!loc) fail(404, "找不到资源或资源不属于当前工作空间");
+/**
+ * 直接写明细行的密钥列：不改集成的修改时间与修改人（Agent 工具执行前比对 updatedAt；刷新 token 不算改集成）。
+ * locked 是同一事务里 readScopeLocked 的结果（assets 行已锁）；hasSecret 没变就不碰 assets 行。
+ */
+async function writeWorkspace(workspaceId: string, integrationId: string, env: CredentialEnvelope | null, locked: Locked): Promise<void> {
+  if (!locked.loc) fail(404, "找不到资源或资源不属于当前工作空间");
   const empty = !env || isEmpty(env);
-  await repo(AssetIntegrations).update({ id: loc! }, { secret: empty ? null : encrypt(JSON.stringify(env)) });
-  await repo(Assets).update({ id: integrationId, workspaceId }, { hasSecret: !empty });
+  await repo(AssetIntegrations).update({ id: locked.loc! }, { secret: empty ? null : encrypt(JSON.stringify(env)) });
+  if (locked.hasSecret !== !empty) await repo(Assets).update({ id: integrationId, workspaceId }, { hasSecret: !empty });
 }
 
 async function readUser(workspaceId: string, integrationId: string, userId: string): Promise<CredentialEnvelope | null> {
@@ -92,38 +102,45 @@ async function readScope(ctx: Context, integration: Resource<IntegrationConfig>,
 }
 const isSqlite = () => getDataSource().options.type === "better-sqlite3";
 
+/** 加锁读的结果：信封、集成的明细行 id、assets 行上的 hasSecret（全空间写回时用来判断要不要改 assets 行） */
+type Locked = { env: CredentialEnvelope | null; loc: string | null; hasSecret: boolean };
+
 /**
- * 读-改-写里的「读」：必须在事务里调用。pg / mysql 先对凭据所在的行 SELECT … FOR UPDATE（全空间：集成的明细行；
- * 每个人：integration_credentials 的那一行），并直接用加锁读出的值——mysql 可重复读下，事务里之前的普通查询已经定下快照，
- * 锁之后再用普通查询读到的仍可能是旧值（与 server/oauth.ts 的 patchAuth 同一做法）。sqlite 事务本身串行，普通读即可。
+ * 读-改-写里的「读」：必须在事务里调用。pg / mysql 的加锁顺序与 updateAsset 一致——先 SELECT … FOR UPDATE 集成的 assets 行，
+ * 再锁凭据所在的行（全空间：集成的明细行；每个人：integration_credentials 的那一行）。顺序反过来的话，
+ * 刷新持明细行等 assets 行、保存集成持 assets 行等明细行，就会死锁。每个人的凭据也先锁 assets 行：
+ * 换主机清空凭据（updateAsset 里删 integration_credentials）同样是先 assets 后凭据；同一集成的读-改-写因此全部串行，
+ * 也避开了 mysql 对还不存在的行加间隙锁、两边各自插入时的死锁。
+ * 直接用加锁读出的值——mysql 可重复读下，事务里之前的普通查询已经定下快照，锁之后再用普通查询读到的仍可能是旧值
+ * （与 server/oauth.ts 的 patchAuth 同一做法）。sqlite 事务本身串行，普通读即可。
  */
-async function readScopeLocked(ctx: Context, integrationId: string, scope: CredentialScope): Promise<CredentialEnvelope | null> {
-  if (isSqlite()) return scope === "user" ? readUser(ctx.workspaceId, integrationId, ctx.userId) : readWorkspace(ctx.workspaceId, integrationId);
+async function readScopeLocked(ctx: Context, integrationId: string, scope: CredentialScope): Promise<Locked> {
+  const assets = repo(Assets).createQueryBuilder("a").select(["a.id", "a.locatorId", "a.hasSecret"]);
+  if (!isSqlite()) assets.setLock("pessimistic_write");
+  const a = await assets.where("a.id = :id AND a.workspaceId = :ws AND a.kind = :kind", { id: integrationId, ws: ctx.workspaceId, kind: "integration" }).getOne();
+  const locked: Locked = { env: null, loc: a?.locatorId ?? null, hasSecret: !!a?.hasSecret };
+  if (!a) return locked;
   let secret: string | null | undefined;
   if (scope === "user") {
-    if (!ctx.userId) return null;
-    const row = await repo(IntegrationCredentials)
+    if (!ctx.userId) return locked;
+    const q = repo(IntegrationCredentials)
       .createQueryBuilder("c")
-      .setLock("pessimistic_write")
-      .where("c.integrationId = :id AND c.userId = :uid AND c.workspaceId = :ws", { id: integrationId, uid: ctx.userId, ws: ctx.workspaceId })
-      .getOne();
-    secret = row?.secret;
+      .where("c.integrationId = :id AND c.userId = :uid AND c.workspaceId = :ws", { id: integrationId, uid: ctx.userId, ws: ctx.workspaceId });
+    if (!isSqlite()) q.setLock("pessimistic_write");
+    secret = (await q.getOne())?.secret;
   } else {
-    const loc = await detailLocator(ctx.workspaceId, integrationId);
-    if (!loc) return null;
-    const row = await repo(AssetIntegrations).createQueryBuilder("d").setLock("pessimistic_write").where("d.id = :loc", { loc }).getOne();
-    secret = row?.secret;
+    if (!locked.loc) return locked;
+    const q = repo(AssetIntegrations).createQueryBuilder("d").where("d.id = :loc", { loc: locked.loc });
+    if (!isSqlite()) q.setLock("pessimistic_write");
+    secret = (await q.getOne())?.secret;
   }
-  try {
-    return parseStored(decrypt(secret ?? null));
-  } catch {
-    return null;
-  }
+  locked.env = decryptStored(secret);
+  return locked;
 }
 
-async function writeScope(ctx: Context, integrationId: string, scope: CredentialScope, env: CredentialEnvelope | null) {
+async function writeScope(ctx: Context, integrationId: string, scope: CredentialScope, env: CredentialEnvelope | null, locked: Locked) {
   if (scope === "user") await writeUser(ctx.workspaceId, integrationId, ctx.userId, env);
-  else await writeWorkspace(ctx.workspaceId, integrationId, env);
+  else await writeWorkspace(ctx.workspaceId, integrationId, env, locked);
 }
 
 /**
@@ -174,13 +191,6 @@ export async function connectionOf(ctx: Context, integration: Resource<Integrati
   return connectionFrom(integration, await getCredential(ctx, integration));
 }
 
-const decryptStored = (raw: string | null | undefined) => {
-  try {
-    return parseStored(decrypt(raw ?? null));
-  } catch {
-    return null;
-  }
-};
 
 /**
  * 一批集成的连接状态（列表、Agent 编辑页用，免得逐个请求）：规则与 connectionOf 相同——每个人凭据只看调用者自己的，
@@ -216,12 +226,14 @@ export async function setCredential(ctx: Context, id: string, scope: CredentialS
   else if (scopeOf(integration) !== "user") fail(400, "这个集成用全空间共用的凭据，不能设置个人凭据");
   const env = parseInput(value);
   await transaction(async () => {
-    const old = await readScopeLocked(ctx, integration.id, scope);
+    const locked = await readScopeLocked(ctx, integration.id, scope);
+    const old = locked.env;
     const next: CredentialEnvelope = { ...env };
     if (!env.oauth && old?.oauth) next.oauth = old.oauth;
     if (!env.oauth && old?.needsReauth) next.needsReauth = true;
-    await writeScope(ctx, integration.id, scope, next);
+    await writeScope(ctx, integration.id, scope, next, locked);
   });
+  // 事务提交之后再让脱敏清单重载（提交前重载可能读到旧值）
   invalidateWorkspaceSecrets(ctx.workspaceId);
   return connectionOf(ctx, integration);
 }
@@ -230,7 +242,8 @@ export async function setCredential(ctx: Context, id: string, scope: CredentialS
 export async function clearCredential(ctx: Context, id: string, scope: CredentialScope): Promise<Connection> {
   const integration = (await resource(ctx, id, "integration")) as Resource<IntegrationConfig>;
   if (scope === "workspace") requireOwner(ctx);
-  await writeScope(ctx, integration.id, scope, null);
+  // 同样先锁再写（与刷新、保存集成同一加锁顺序）
+  await transaction(async () => writeScope(ctx, integration.id, scope, null, await readScopeLocked(ctx, integration.id, scope)));
   invalidateWorkspaceSecrets(ctx.workspaceId);
   return connectionOf(ctx, integration);
 }
@@ -239,22 +252,25 @@ export async function clearCredential(ctx: Context, id: string, scope: Credentia
  * 存 OAuth token（授权完成、刷新成功）：合进对应范围的信封（全空间的 clientSecret 保留），清掉「需要重新授权」。
  * expectRefreshToken：刷新时传入用掉的 refresh token——库里的已经不是它（凭据被清除、换了主机、别处已经刷新过）就不写，
  * 免得把凭据写回一个已经清空的集成。调用方负责权限（授权流程按发起人与范围检查；刷新是调用者自己的凭据）。
+ * invalidate：写成功后让脱敏清单重载（默认）；在 withCredentialLock 里调用时传 false，由调用方在锁（事务）结束后再重载——
+ * 事务提交前重载可能读到旧值。
  */
 export async function saveOAuthTokens(
   ctx: Context,
   integration: Resource<IntegrationConfig>,
   scope: CredentialScope,
   tokens: OAuthTokens,
-  o: { expectRefreshToken?: string } = {},
+  o: { expectRefreshToken?: string; invalidate?: boolean } = {},
 ): Promise<boolean> {
   const saved = await transaction(async () => {
-    const old = await readScopeLocked(ctx, integration.id, scope);
+    const locked = await readScopeLocked(ctx, integration.id, scope);
+    const old = locked.env;
     if (o.expectRefreshToken !== undefined && old?.oauth?.refreshToken !== o.expectRefreshToken) return false;
     const { needsReauth: _done, ...rest } = old ?? {};
-    await writeScope(ctx, integration.id, scope, { ...rest, oauth: tokens });
+    await writeScope(ctx, integration.id, scope, { ...rest, oauth: tokens }, locked);
     return true;
   });
-  if (saved) invalidateWorkspaceSecrets(ctx.workspaceId);
+  if (saved && o.invalidate !== false) invalidateWorkspaceSecrets(ctx.workspaceId);
   return saved;
 }
 
@@ -262,10 +278,11 @@ export async function saveOAuthTokens(
 export async function markNeedsReauth(ctx: Context, integration: Resource<IntegrationConfig>, expectRefreshToken: string | undefined): Promise<void> {
   const scope = scopeOf(integration);
   await transaction(async () => {
-    const old = await readScopeLocked(ctx, integration.id, scope);
+    const locked = await readScopeLocked(ctx, integration.id, scope);
+    const old = locked.env;
     if (!old || old.oauth?.refreshToken !== expectRefreshToken) return;
     const { oauth: _gone, ...rest } = old;
-    await writeScope(ctx, integration.id, scope, { ...rest, needsReauth: true });
+    await writeScope(ctx, integration.id, scope, { ...rest, needsReauth: true }, locked);
   });
 }
 
@@ -288,8 +305,11 @@ async function localQueue<T>(key: string, fn: () => Promise<T>): Promise<T> {
 /**
  * 跨实例串行化一份凭据的读-改-写（OAuth 刷新）：多实例部署时两个实例可能同时发现 token 快过期，
  * 平台若每次刷新都轮换 refresh token，后到的一方会被拒、还会误标需要重新授权。
- * - pg / mysql：在事务里锁住凭据所在的行，fn 拿到锁内读出的最新信封；fn 里的 saveOAuthTokens / markNeedsReauth 加入同一事务，
- *   提交时一并写回、放锁。fn 会在持锁时等 token 端点（有超时）——别在里面做别的慢事。
+ * - pg / mysql：在事务里先锁集成的 assets 行、再锁凭据所在的行（readScopeLocked，与 updateAsset 同一顺序），
+ *   fn 拿到锁内读出的最新信封；fn 里的 saveOAuthTokens / markNeedsReauth 加入同一事务，提交时一并写回、放锁。
+ *   fn 会在持锁时等 token 端点（有超时）——别在里面做别的慢事。持锁请求是有意的：refresh token 会轮换的平台，
+ *   同一个 refresh token 被两个实例各用一次，后到的会被拒，有的平台还会因此吊销整组 token，所以「只刷新一次」必须靠锁住整个请求。
+ *   fn 里写回的 token 要在这里返回之后（事务已提交）再让脱敏清单重载（saveOAuthTokens 传 invalidate: false）。
  *   fn 抛错整个事务回滚：要写回的结果（例如标记需要重新授权）请以返回值带出、在外面再抛。
  * - sqlite：单进程，按集成 + 凭据范围在进程内排队，fn 拿到排队后读出的信封（写入各自开事务）。
  */
@@ -303,5 +323,5 @@ export async function withCredentialLock<T>(
     const key = `${ctx.workspaceId}:${integration.id}:${scope === "user" ? ctx.userId : "*"}`;
     return localQueue(key, async () => fn(await readScope(ctx, integration, scope)));
   }
-  return transaction(async () => fn(await readScopeLocked(ctx, integration.id, scope)));
+  return transaction(async () => fn((await readScopeLocked(ctx, integration.id, scope)).env));
 }

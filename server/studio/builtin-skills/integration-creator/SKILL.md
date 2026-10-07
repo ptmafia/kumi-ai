@@ -33,14 +33,14 @@ metadata:
    - 全空间共用一个账号：`credentialScope: "workspace"`，只有工作空间所有者能填凭据或授权。
    - 能用令牌就先用令牌：配置简单、少一次 OAuth 应用注册。需要每个人用自己的账号时才上 OAuth。
 4. **起草**：只放用户这次要的动作（通常 1–5 个），`status` 先用 `draft`。规则：
-   - `slug`：小写字母、数字和 `-`，2–40 个字符，工作空间内唯一（应用按它调用）。
+   - `slug`：小写字母、数字和 `-`，2–40 个字符，工作空间内唯一（应用按它调用）。应用的授权按 slug 记录：集成删除后再用同一个 slug 新建，已授权的应用可以调用新的集成，所以别拿一个旧 slug 去接一个不相干的平台。
    - `baseUrl`：https 地址，不带查询串；写到所有动作共同的前缀为止（例如 `https://sheets.googleapis.com/v4`）。
    - 动作 `name`：小写字母、数字和 `_`，以字母开头。`title` 写给人看的短名，`description` 写清楚什么时候用、参数怎么填（模型靠它选工具）。
    - `path` 以 `/` 开头，路径参数写成 `{参数名}`，并且必须在 `input.properties` 里声明；不能带查询串、`//`、`..`、协议或主机。
    - 参数去向：路径参数替换进路径（会编码）；其余参数 GET / DELETE 放进查询串，POST / PUT / PATCH 作为 JSON 请求体。
    - 写接口还要查询参数（例如 Google Sheets 追加行要 `?valueInputOption=USER_ENTERED`）：把这些参数名写进动作的 `query`，例如 `"query": ["valueInputOption"]`。列在 `query` 里的参数不论什么方法都进查询串，其余照旧进请求体。`query` 里的名字必须在 `input.properties` 里声明，不能是路径参数，也不能和 API Key 的查询参数同名。
    - `input` 是 JSON Schema，根类型必须是 object；写上 `required`、`enum`、`description`，能减少模型填错。
-   - `effect`：只读的 `read`，会改外部数据的 `write`（写操作在 Agent 里默认要用户确认）。读操作也想确认时设 `approval: true`。
+   - `effect`：只读的 `read`，会改外部数据的 `write`（写操作在 Agent 里默认要用户确认）。读操作也想确认时设 `approval: true`。`DELETE` / `PUT` / `PATCH` 必须是 `write`（否则保存时报错）；`POST` 的查询类接口可以是 `read`。
    - `headers` 只放固定的非敏感头（API 版本之类）。
    - OAuth：`auth.oauth` 填授权地址、令牌地址、`scopes`、`clientId`；需要额外授权参数（例如 Google 的 `access_type: offline`）放在 `authParams`；令牌接口要求 HTTP Basic 传 client 凭据时 `tokenAuth: "basic"`，否则 `body`。client secret 不写在定义里，由所有者在界面里填。
 5. **保存并请用户连接**：调用 `save_integration`。把结果里的 `connectUrl` 给用户，告诉他去那里做什么：
@@ -50,13 +50,13 @@ metadata:
 6. **逐个试调读操作**：`test_integration`，每个读操作至少调一次，用真实的参数（向用户要表格 id、频道名这类非敏感的值）。看返回：
    - 401 / 403：凭据或权限不对，按平台的错误信息告诉用户该补什么权限、重新连接。
    - 404 / 400：多半是路径或参数写错，对照文档改定义再保存、再试。
-   - 返回很大：在 `description` 里提示用字段筛选或分页参数，必要时加上这些参数。
+   - 返回很大：在 `description` 里提示用字段筛选或分页参数，必要时加上这些参数（Agent 调用时结果超过 64 KB 会被截断）。
    - `needsConnection: true`：用户还没连接（或授权失效），把 `connectUrl` 再给他。
 7. **写操作先说明再试**：告诉用户这一步会在平台上实际做什么（例如「会在 #test 频道发一条测试消息」），用户同意后再调用 `test_integration`；尽量用测试数据、测试频道。
 8. **标记可用**：所有动作都试过、结果对了，用 `save_integration` 把 `status` 改成 `ready`（只有 `ready` 的集成会给 Agent 提供工具）。
 9. **告诉用户怎么用**：
    - 给 Agent 用：在 Agent 编辑页「能力 → 系统集成」里勾选它，每个动作会成为这个 Agent 的一个工具；`credentialScope: "user"` 时，每个人用的是自己连接的账号，没连接的人会被提示去连接。
-   - 在应用里用：应用的 `studio-app.json` 声明权限 `integrations.call:<slug>`，代码里调用 `studio.integrations.call("<slug>", "<动作名>", { ...参数 })`（等同于 `studio.invoke("integrations.call", { integration, action, input })`），以使用者的身份和凭据执行，返回 `{ ok, status, data, truncated }`。集成必须是 `ready`；使用者没连接时报错 409、`code` 为 `integration_not_connected`，应用要提示他去连接。只读的应用工具不能调写操作。把 slug 和动作名告诉做应用的人（或开了应用发布的 Agent）。
+   - 在应用里用：应用的 `studio-app.json` 声明权限 `integrations.call:<slug>`，代码里调用 `studio.integrations.call("<slug>", "<动作名>", { ...参数 })`（等同于 `studio.invoke("integrations.call", { integration, action, input })`），以使用者的身份和凭据执行，返回 `{ ok, status, data, truncated }`。集成必须是 `ready`；使用者没连接时报错 409、`code` 为 `integration_not_connected`，应用要提示他去连接。只读的应用工具不能调写操作，查看者也不能调写操作。授权按集成标识（slug）记录：集成删除后再用同一个标识新建，已授权的应用可以调用新的集成。把 slug 和动作名告诉做应用的人（或开了应用发布的 Agent）。
    - 以后要加动作、改参数：在任何会话里让开了「允许创建系统集成」的 Agent 接着改，先 `get_integration` 读出当前定义。
 
 ## 接着完善已有集成

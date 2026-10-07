@@ -161,7 +161,7 @@ export function IntegrationsTab({ data, refresh, routeId }: { data: Bootstrap; r
         open={!!deleting}
         onClose={() => setDeleting(null)}
         title={t("删除系统集成『{name}』？", { name: target?.name ?? "" })}
-        description={t("定义、全空间凭据和每个人连接的账号会一起删除，无法撤销。")}
+        description={t("定义、全空间凭据和每个人连接的账号会一起删除，无法撤销。用到这个标识（{slug}）的应用会失效。", { slug: target ? (configOf(target).slug ?? "") : "" })}
         blockedReason={target ? inUseReason(agentsUsing(target, data.resources)) : null}
         errorPrefix={t("删除失败：")}
         successMessage={t("系统集成已删除")}

@@ -20,8 +20,8 @@ import {
   integrationPills,
   mergeConnections,
   needsApproval,
-  oauthCallbackUrl,
   parseTestInput,
+  testConfirmKind,
   primaryIntegrationAction,
   refinePrompt,
 } from "../src/features/connections/integrations/model.ts";
@@ -177,7 +177,15 @@ test("needsApproval：没写 approval 时写操作需要", () => {
   assert.equal(needsApproval({ effect: "read", approval: true }), true);
 });
 
-test("名称 / 说明 / 状态的编辑；权限；回调地址；「让 AI 接着完善」的预填；历史的字段名", () => {
+test("试调用前的确认：动作需要确认（approval ?? 写操作）就先弹确认框——写操作、要确认的读操作；不需要确认的写操作直接调", () => {
+  assert.equal(testConfirmKind({ effect: "write" }), "write");
+  assert.equal(testConfirmKind({ effect: "read", approval: true }), "approval");
+  assert.equal(testConfirmKind({ effect: "write", approval: false }), null);
+  assert.equal(testConfirmKind({ effect: "read" }), null);
+  assert.equal(testConfirmKind(undefined), null);
+});
+
+test("名称 / 说明 / 状态的编辑；权限；「让 AI 接着完善」的预填；历史的字段名", () => {
   const r = integration();
   const b = basicsOf(r);
   assert.deepEqual(b, { name: "Acme CRM", description: "客户与订单", status: "draft" });
@@ -190,7 +198,6 @@ test("名称 / 说明 / 状态的编辑；权限；回调地址；「让 AI 接�
   assert.deepEqual(integrationAbilities({ permission: "edit" }, "viewer"), { edit: true, remove: false });
   assert.deepEqual(integrationAbilities({ permission: "manage" }, "editor"), { edit: true, remove: true });
   assert.deepEqual(integrationAbilities({}, "editor"), { edit: true, remove: false });
-  assert.equal(oauthCallbackUrl("https://studio.example.com/"), "https://studio.example.com/api/integrations/oauth/callback");
   assert.equal(refinePrompt(r), "接着完善集成「Acme CRM」（int_0123456789abcdef）：");
   assert.deepEqual(changedFieldLabels("integration", { name: "A", data: r.data }, { name: "B", data: { ...r.data, status: "ready", actions: [{ name: "x" }] } }), ["名称", "状态", "动作"]);
 });

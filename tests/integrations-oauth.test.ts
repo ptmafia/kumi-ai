@@ -437,3 +437,82 @@ test("刷新被拒仍标记需要重新授权（锁内写回不因抛错回滚�
   assert.equal(conn.needsReauth, true);
   assert.equal((await wsEnvelope(id)).clientSecret, "cs-reject");
 });
+
+test("授权期间编辑者把基础地址改到别的主机、或改了 Client ID：回调拒绝（409），不换 token、不存 token", async () => {
+  // Alice（编辑者）建的集成：她能改定义，全空间授权由所有者发起
+  const made = await call(ALICE, "/resources", "POST", { kind: "integration", name: "Moved", data: oauthDef({}, { slug: "oauth-moved" }) });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const id = made.body.id as string;
+  const s = await start(OWNER, id, "workspace");
+  const cur = await load(owner, id);
+  // 同一台假平台，换成 localhost 也是另一个来源：授权完成后 token 会被发往新主机
+  const otherHost = PLATFORM.replace("127.0.0.1", "localhost") + "/v1";
+  const put = await call(ALICE, `/resources/${id}`, "PUT", { kind: "integration", name: cur.name, data: { ...cur.data, baseUrl: otherHost } });
+  assert.equal(put.status, 200, JSON.stringify(put.body));
+  const n = fake.calls.length;
+  const page = await callback(`code=${s.code}&state=${s.state}`, s.cookie);
+  assert.equal(page.status, 409, page.text);
+  assert.equal(fake.calls.length, n, "没有请求令牌地址");
+  assert.equal((await wsEnvelope(id))?.oauth, undefined, "没有 token 存下");
+  // 同主机换路径不算换主机：照常完成
+  const s2 = await start(OWNER, id, "workspace");
+  const cur2 = await load(owner, id);
+  assert.equal((await call(ALICE, `/resources/${id}`, "PUT", { kind: "integration", name: cur2.name, data: { ...cur2.data, baseUrl: otherHost + "/v2" } })).status, 200);
+  assert.equal((await callback(`code=${s2.code}&state=${s2.state}`, s2.cookie)).status, 200);
+  // Client ID 被改：拒绝
+  const s3 = await start(OWNER, id, "workspace");
+  const cur3 = await load(owner, id);
+  const changed = { ...cur3.data, auth: { ...cur3.data.auth, oauth: { ...cur3.data.auth.oauth, clientId: "cid-other" } } };
+  assert.equal((await call(ALICE, `/resources/${id}`, "PUT", { kind: "integration", name: cur3.name, data: changed })).status, 200);
+  const before = (await wsEnvelope(id)).oauth.accessToken;
+  const m = fake.calls.length;
+  assert.equal((await callback(`code=${s3.code}&state=${s3.state}`, s3.cookie)).status, 409);
+  assert.equal(fake.calls.length, m);
+  assert.equal((await wsEnvelope(id)).oauth.accessToken, before, "已有 token 不被覆盖");
+});
+
+// pg / mysql：刷新锁住凭据所在的行时，另一边在「保存集成说明」（updateAsset：先锁 assets 行再改明细行）。
+// 两边加锁顺序必须一致，否则刷新持明细行等 assets 行、保存持 assets 行等明细行，死锁、其中一方失败。
+for (const scope of ["workspace", "user"] as const) {
+  test(`刷新与保存集成说明并发（${scope}）：不死锁，两边都成功，新 token 存下、说明也改了`, async () => {
+    const id = await make({}, { credentialScope: scope }, { clientSecret: "cs-lock-order" });
+    const integ = await load(owner, id);
+    const ctx = scope === "user" ? alice : owner;
+    const rt = `lock-order-refresh-${scope}`;
+    const oauth = { accessToken: `lock-order-old-${scope}`, refreshToken: rt, expiresAt: Date.now() + 10_000 };
+    await setCredential(ctx, id, scope, scope === "workspace" ? { clientSecret: "cs-lock-order", oauth } : { oauth });
+    fake.delayMs = 300; // 刷新持锁等令牌端点期间，保存说明到达
+    let token: string;
+    let put: Awaited<ReturnType<typeof call>>;
+    try {
+      const refreshing = refreshOAuthToken(ctx, integ, oauth.accessToken);
+      await new Promise((r) => setTimeout(r, 80));
+      const cur = await load(owner, id);
+      [token, put] = await Promise.all([refreshing, call(OWNER, `/resources/${id}`, "PUT", { kind: "integration", name: cur.name, data: { ...cur.data, description: `改过的说明 ${scope}` } })]);
+    } finally {
+      fake.delayMs = 0;
+    }
+    assert.equal(put!.status, 200, JSON.stringify(put!.body));
+    assert.match(token!, /^oauth-access-/);
+    const after = await load(owner, id);
+    assert.equal(after.data.description, `改过的说明 ${scope}`);
+    const env = await getCredential(ctx, after);
+    assert.equal(env!.oauth!.accessToken, token!);
+    assert.equal(env!.needsReauth, undefined);
+    if (scope === "workspace") {
+      assert.equal(env!.clientSecret, "cs-lock-order");
+      assert.equal((await findRow("assets", { id })).hasSecret ? true : false, true);
+    }
+  });
+}
+
+test("回调地址由服务端给：OAuth 集成的连接接口带 redirectUri，与发起授权时实际用的 redirect_uri 一致；其他认证方式不带", async () => {
+  const id = await make();
+  const conn = await call(ALICE, `/integrations/${id}/connection`);
+  assert.equal(conn.status, 200);
+  assert.equal(conn.body.redirectUri, base + "/api/integrations/oauth/callback");
+  const s = await start(OWNER, id, "workspace");
+  assert.equal(s.url.searchParams.get("redirect_uri"), conn.body.redirectUri);
+  const bearer = await call(OWNER, "/resources", "POST", { kind: "integration", name: "Bearer R", data: { ...oauthDef({}, { slug: "bearer-r" }), auth: { type: "bearer" } } });
+  assert.equal((await call(ALICE, `/integrations/${bearer.body.id}/connection`)).body.redirectUri, undefined);
+});

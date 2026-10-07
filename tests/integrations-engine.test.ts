@@ -524,8 +524,11 @@ test("批量连接状态 GET /integrations/connections：只含调用者看得�
   assert.deepEqual(a.body[reauth], { connected: false, scope: "user", expiresAt: 123, needsReauth: true });
   assert.ok(priv.body.id in a.body);
   assert.ok(!a.text.includes("batch-"), "响应里没有凭据");
-  // 与单个接口一致
-  for (const id of [wsConnected, wsEmpty, perUser, none, reauth]) assert.deepEqual((await call(ALICE, `/integrations/${id}/connection`)).body, a.body[id]);
+  // 与单个接口一致（单个接口对 OAuth 集成另带回调地址 redirectUri）
+  for (const id of [wsConnected, wsEmpty, perUser, none, reauth]) {
+    const { redirectUri: _uri, ...one } = (await call(ALICE, `/integrations/${id}/connection`)).body;
+    assert.deepEqual(one, a.body[id]);
+  }
 
   const b = await call(BOB, "/integrations/connections");
   assert.equal(b.status, 200);
@@ -535,4 +538,59 @@ test("批量连接状态 GET /integrations/connections：只含调用者看得�
   assert.ok(!(priv.body.id in b.body), "看不到的集成不在结果里");
   // 查看者同样能查自己的
   assert.equal((await call(VIEWER, "/integrations/connections")).status, 200);
+});
+
+test("API Key：设置 / 清除凭据、发起 OAuth、集成构建助手只接受登录使用（403）；限定 Agent 的 Key 不能试调用；连接状态照常可读", async () => {
+  const id = await make({}, { token: "ws-key-token-123" });
+  const keyOf = async (agentIds: string[]) => {
+    const token = "pi_test_" + Math.random().toString(36).slice(2);
+    await insertRow("api_keys", { id: "key_" + Math.random().toString(36).slice(2), workspaceId: ws, userId: "u_ie_owner", name: "k", hash: sha(token), role: "owner", agentIds: JSON.stringify(agentIds), createdAt: Date.now(), lastUsedAt: null, expiresAt: null, revokedAt: null });
+    return token;
+  };
+  const viaKey = async (token: string, path: string, method = "GET", body?: unknown) => {
+    const r = await fetch(base + "/api" + path, { method, headers: { authorization: `Bearer ${token}`, "x-workspace-id": ws, "content-type": "application/json" }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
+    return { status: r.status, body: await r.json().catch(() => null) };
+  };
+  const plain = await keyOf([]);
+  const scoped = await keyOf(["agt_some_agent"]);
+  for (const key of [plain, scoped]) {
+    assert.equal((await viaKey(key, `/integrations/${id}/credentials`, "PUT", { scope: "workspace", credentials: { token: "key-set-token-999" } })).status, 403);
+    assert.equal((await viaKey(key, `/integrations/${id}/credentials?scope=workspace`, "DELETE")).status, 403);
+    assert.equal((await viaKey(key, `/integrations/${id}/oauth/start`, "POST", { scope: "workspace" })).status, 403);
+    assert.equal((await viaKey(key, `/integrations/assistant`, "POST", {})).status, 403);
+    assert.equal((await viaKey(key, `/integrations/${id}/connection`)).status, 200);
+    assert.equal((await viaKey(key, `/integrations/connections`)).status, 200);
+  }
+  assert.equal((await getCredential(owner, await load(owner, id)))!.token, "ws-key-token-123", "凭据没被改");
+  const before = seen.length;
+  assert.equal((await viaKey(scoped, `/integrations/${id}/test`, "POST", { action: "get_item", input: { id: "1" } })).status, 403);
+  assert.equal(seen.length, before, "限定 Agent 的 Key 没有发出请求");
+  const ok = await viaKey(plain, `/integrations/${id}/test`, "POST", { action: "get_item", input: { id: "1" } });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+});
+
+test("OAuth：没有 refresh token 时平台返回 401 → 作为 ok:false 返回平台的 401，不刷新、不清 token、不标记需要重新授权", async () => {
+  const id = await make({ auth: oauthAuth() }, { clientSecret: "client-secret-xyz", oauth: { accessToken: "access-norefresh-8", expiresAt: Date.now() + 3600_000 } });
+  const integ = await load(owner, id);
+  const before = oauth.refreshes;
+  const r = await callIntegration(owner, integ, "protected", {});
+  assert.equal(r.ok, false);
+  assert.equal(r.status, 401);
+  assert.deepEqual(r.data, { error: "invalid_token" });
+  assert.equal(oauth.refreshes, before, "没有去刷新");
+  const env = await getCredential(owner, integ);
+  assert.equal(env!.oauth!.accessToken, "access-norefresh-8", "token 保留");
+  assert.equal(env!.needsReauth, undefined);
+  assert.equal((await connectionOf(owner, integ)).connected, true);
+  // 快过期但还没过期、又没有 refresh token：照常用它，不提前作废
+  oauth.valid.add("access-soon-8");
+  await setCredential(owner, id, "workspace", { clientSecret: "client-secret-xyz", oauth: { accessToken: "access-soon-8", expiresAt: Date.now() + 20_000 } });
+  assert.equal((await callIntegration(owner, await load(owner, id), "protected", {})).ok, true);
+  assert.equal(oauth.refreshes, before);
+  assert.equal((await getCredential(owner, integ))!.oauth!.accessToken, "access-soon-8");
+  // 有 refresh token 时仍是「刷新一次再试」
+  await setCredential(owner, id, "workspace", { clientSecret: "client-secret-xyz", oauth: { accessToken: "access-revoked-8", refreshToken: "refresh-ws-8", expiresAt: Date.now() + 3600_000 } });
+  const again = await callIntegration(owner, await load(owner, id), "protected", {});
+  assert.equal(again.ok, true, JSON.stringify(again));
+  assert.equal(oauth.refreshes, before + 1);
 });

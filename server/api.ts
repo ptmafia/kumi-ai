@@ -318,6 +318,9 @@ async function activePublicLinkCount(workspaceId: string): Promise<number> {
     .getCount();
 }
 
+/** 系统集成的 OAuth 回调地址：发起授权与界面显示都用它（STUDIO_PUBLIC_URL 优先，否则按请求的 Host） */
+const integrationRedirectUri = (req: IncomingMessage) => `${studioBaseUrl(req)}/api/integrations/oauth/callback`;
+
 export async function handleApi(req: IncomingMessage, res: ServerResponse) {
   try {
     const url = new URL(
@@ -895,7 +898,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       requireInteractive(ctx);
       const b = parse(z.object({ scope: z.enum(["workspace", "user"]) }), await json(req, 5000));
       const { startIntegrationAuth } = await import("./integrations/oauth");
-      const out = await startIntegrationAuth(ctx, parts[1], b.scope, `${studioBaseUrl(req)}/api/integrations/oauth/callback`);
+      const out = await startIntegrationAuth(ctx, parts[1], b.scope, integrationRedirectUri(req));
       await audit(ctx, "integration.authorize.start", parts[1], { scope: b.scope });
       res.setHeader("Set-Cookie", oauthStateCookie(out.state, "/api/integrations/oauth"));
       return send(res, { authorizeUrl: out.authorizeUrl });
@@ -915,7 +918,13 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     if (parts[0] === "integrations" && parts[1] && parts.length === 3) {
       const { connectionOf, setCredential, clearCredential } = await import("./integrations/credentials");
       const scopeSchema = z.enum(["workspace", "user"]);
-      if (parts[2] === "connection" && method === "GET") return send(res, await connectionOf(ctx, await resource(ctx, parts[1], "integration")));
+      if (parts[2] === "connection" && method === "GET") {
+        const r = (await resource(ctx, parts[1], "integration")) as Resource<IntegrationConfig>;
+        // OAuth：带上要在平台登记的回调地址（与发起授权时实际用的同一个，界面不自己按浏览器地址拼）
+        return send(res, { ...(await connectionOf(ctx, r)), ...(r.data?.auth?.type === "oauth2" ? { redirectUri: integrationRedirectUri(req) } : {}) });
+      }
+      // 凭据只能由登录用户在界面里设置 / 清除：API Key 是给自动化调用 Agent 的，不能用来改连接
+      if (parts[2] === "credentials") requireInteractive(ctx);
       if (parts[2] === "credentials" && method === "PUT") {
         const b = parse(z.object({ scope: scopeSchema, credentials: z.unknown() }), await json(req, 100_000));
         const out = await setCredential(ctx, parts[1], b.scope, b.credentials as any);
@@ -929,6 +938,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         return send(res, out);
       }
       if (parts[2] === "test" && method === "POST") {
+        // 限定了 Agent 的 Key 只能用那些 Agent，不能绕开 Agent 直接调集成
+        if (ctx.agentScope?.length) fail(403, "限定了 Agent 的 API Key 不能试调用系统集成");
         const b = parse(z.object({ action: z.string().min(1).max(100), input: z.record(z.any()).default({}), confirm: z.boolean().optional() }), await json(req, 1_000_000));
         const r = await resource(ctx, parts[1], "integration");
         const action = (r.data?.actions ?? []).find((a: any) => a.name === b.action);

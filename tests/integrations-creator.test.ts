@@ -343,3 +343,10 @@ test("集成构建助手：POST /integrations/assistant 返回开了 integration
   assert.equal(en.name, "Integration Builder");
   assert.doesNotMatch(en.data.prompt, /[㐀-鿿]/);
 });
+
+test("技能说明：应用授权按集成标识（slug）记录（删后同名新建，已授权的应用可以调用新的）；DELETE / PUT / PATCH 必须是写操作", () => {
+  const creator = BUILTIN_SKILLS[INTEGRATION_CREATOR_NAME]["SKILL.md"];
+  const app = BUILTIN_SKILLS["app-creator"]["SKILL.md"];
+  for (const md of [creator, app]) assert.match(md, /授权按集成标识（slug）记录：集成删除后再用同一个标识新建，已授权的应用可以调用新的集成/);
+  assert.match(creator, /`DELETE` \/ `PUT` \/ `PATCH` 必须是 `write`/);
+});

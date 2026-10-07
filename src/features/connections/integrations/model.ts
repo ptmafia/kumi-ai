@@ -10,7 +10,14 @@ import { t } from "@/lib/i18n";
 
 export type CredentialScope = IntegrationConfig["credentialScope"];
 /** GET /integrations/:id/connection 与 GET /integrations/connections 的一项（server/integrations/credentials.ts） */
-export type Connection = { connected: boolean; scope: CredentialScope; expiresAt?: number; needsReauth?: boolean };
+export type Connection = {
+  connected: boolean;
+  scope: CredentialScope;
+  expiresAt?: number;
+  needsReauth?: boolean;
+  /** 只有单个接口、OAuth 集成才有：要在平台登记的回调地址（服务端按实际使用的地址给） */
+  redirectUri?: string;
+};
 export type ConnectionMap = Record<string, Connection>;
 /** 连接状态：还没查到（loading）时不显示 */
 export type ConnectionState = "connected" | "disconnected" | "reauth" | "unknown";
@@ -68,9 +75,6 @@ export function primaryIntegrationAction(r: Pick<Resource, "data">, c: Connectio
 export function mergeConnections(prev: ConnectionMap, next: ConnectionMap): ConnectionMap {
   return { ...prev, ...next };
 }
-
-/** OAuth 回调地址：要在平台的应用设置里登记 */
-export const oauthCallbackUrl = (origin: string) => `${origin.replace(/\/+$/, "")}/api/integrations/oauth/callback`;
 
 // ---- 凭据表单 ----------------------------------------------------------------
 
@@ -147,6 +151,9 @@ export function actionParams(a: Pick<IntegrationAction, "path" | "method" | "inp
 
 /** 需要确认：没写 approval 时写操作需要（与运行时一致） */
 export const needsApproval = (a: Pick<IntegrationAction, "approval" | "effect">) => a.approval ?? a.effect === "write";
+/** 试调用前要不要先确认、用哪种说法：规则同 needsApproval（服务端同样要求 confirm: true）；写操作与「要确认的读操作」文案不同 */
+export const testConfirmKind = (a: Pick<IntegrationAction, "approval" | "effect"> | undefined): "write" | "approval" | null =>
+  !a || !needsApproval(a) ? null : a.effect === "write" ? "write" : "approval";
 
 function sampleOf(schema: any): unknown {
   if (schema && "default" in schema) return schema.default;

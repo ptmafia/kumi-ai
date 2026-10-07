@@ -261,13 +261,13 @@ test("能放进目录：移进目录后跟随目录", async () => {
   assert.equal(p.status, 200);
 });
 
-test("脱敏：全空间信封与每个人凭据里的每个字符串都进工作区密钥清单，出现在输出里会被替换", async () => {
+test("脱敏：全空间信封与每个人凭据里的密钥字段进工作区密钥清单，出现在输出里会被替换", async () => {
   const r = await create(OWNER, def({ slug: "redact-me", credentialScope: "user", auth: { type: "basic" } }), "Redact", JSON.stringify({ username: "acme-user-name", password: "acme-pass-word-1", clientSecret: "acme-client-secret-1" }));
   assert.equal(r.status, 201, JSON.stringify(r.body));
   await insertRow("integration_credentials", { integrationId: r.body.id, userId: "u_int_ed", workspaceId: ws, secret: encrypt(JSON.stringify({ oauth: { accessToken: "per-user-access-1", refreshToken: "per-user-refresh-1", expiresAt: 1 } })), updatedAt: Date.now() });
   const { collectWorkspaceSecrets, workspaceRedactor, invalidateWorkspaceSecrets } = await import("../server/redact.ts");
   const secrets = await collectWorkspaceSecrets(ws);
-  for (const s of ["acme-pass-word-1", "acme-client-secret-1", "acme-user-name", "per-user-access-1", "per-user-refresh-1"]) assert.ok(secrets.includes(s), s);
+  for (const s of ["acme-pass-word-1", "acme-client-secret-1", "per-user-access-1", "per-user-refresh-1"]) assert.ok(secrets.includes(s), s);
   invalidateWorkspaceSecrets(ws);
   const hide = await workspaceRedactor(ws);
   const out = hide({ text: "token=per-user-access-1 and acme-pass-word-1 / " + Buffer.from("acme-user-name:acme-pass-word-1").toString("base64") });
@@ -306,4 +306,33 @@ test("前端：资产库里的叫法、能放进目录；点开去「连接与�
   assert.ok(lib.FOLDERABLE.includes("integration"));
   assert.ok(lib.LIBRARY_KINDS.includes("integration"));
   assert.ok(lib.KIND_LABEL.integration);
+});
+
+test("动作方法与读写：DELETE / PUT / PATCH 必须是写操作（effect=write，否则 400）；POST 可以是读操作（查询类接口）", async () => {
+  const action = def().actions[0];
+  for (const method of ["DELETE", "PUT", "PATCH"]) {
+    const r = await create(ED, def({ slug: `m-${method.toLowerCase()}`, actions: [{ ...action, method, effect: "read" }] }), "x");
+    assert.equal(r.status, 400, `${method}: ${JSON.stringify(r.body)}`);
+    assert.match(r.body.error, new RegExp(method));
+    assert.equal((await create(ED, def({ slug: `mw-${method.toLowerCase()}`, actions: [{ ...action, method, effect: "write" }] }), "x")).status, 201, method);
+  }
+  assert.equal((await create(ED, def({ slug: "m-post-read", actions: [{ ...action, method: "POST", path: "/contacts/search", input: { type: "object", properties: {} }, effect: "read" }] }), "x")).status, 201);
+});
+
+test("脱敏只收真正的密钥字段：apiKey / token / password / clientSecret / access / refresh token 隐藏；用户名、OAuth scope、过期时间不收", async () => {
+  const r = await create(OWNER, def({ slug: "redact-fields", credentialScope: "user", auth: { type: "basic" } }), "Redact fields", JSON.stringify({ username: "plain-login-name", password: "real-pass-word-2", clientSecret: "real-client-secret-2", apiKey: "real-api-key-2", token: "real-bearer-token-2" }));
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  const scopeUrl = "https://www.googleapis.com/auth/spreadsheets";
+  await insertRow("integration_credentials", { integrationId: r.body.id, userId: "u_int_ed2", workspaceId: ws, secret: encrypt(JSON.stringify({ username: "another-login-name", oauth: { accessToken: "user-access-2", refreshToken: "user-refresh-2", expiresAt: 1791000000000, scope: scopeUrl } })), updatedAt: Date.now() });
+  const { collectWorkspaceSecrets, workspaceRedactor, invalidateWorkspaceSecrets } = await import("../server/redact.ts");
+  const secrets = await collectWorkspaceSecrets(ws);
+  for (const s of ["real-pass-word-2", "real-client-secret-2", "real-api-key-2", "real-bearer-token-2", "user-access-2", "user-refresh-2"]) assert.ok(secrets.includes(s), s);
+  for (const s of ["plain-login-name", "another-login-name", scopeUrl, "1791000000000"]) assert.ok(!secrets.includes(s), s);
+  invalidateWorkspaceSecrets(ws);
+  const hide = await workspaceRedactor(ws);
+  const out = hide({ text: `user plain-login-name, scope ${scopeUrl}, token real-bearer-token-2, ` + Buffer.from("plain-login-name:real-pass-word-2").toString("base64") });
+  assert.match(out.text, /plain-login-name/);
+  assert.ok(out.text.includes(scopeUrl), out.text);
+  assert.ok(!out.text.includes("real-bearer-token-2"));
+  assert.ok(!out.text.includes(Buffer.from("plain-login-name:real-pass-word-2").toString("base64")), "Basic 凭据的 base64 照样隐藏");
 });

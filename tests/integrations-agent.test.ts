@@ -45,6 +45,11 @@ const platform: Server = createServer(async (req, res) => {
     // 平台把收到的凭据回显在错误里：交给模型前要脱敏
     return res.end(JSON.stringify({ error: "forbidden", echo: String(req.headers.authorization ?? "") }));
   }
+  if (u.pathname === "/v1/medium") {
+    // 100 KB：引擎读得下（256 KB 以内）、不截断，但给模型的结果超过 64 KB
+    res.writeHead(200, { "content-type": "application/json" });
+    return res.end(JSON.stringify({ items: Array.from({ length: 1000 }, (_, i) => ({ id: i, text: "y".repeat(90) })) }));
+  }
   if (u.pathname === "/v1/big") {
     res.writeHead(200, { "content-type": "application/json" });
     return res.end(JSON.stringify({ blob: "x".repeat(300_000) }));
@@ -110,6 +115,7 @@ const actions = [
   { name: "peek", title: "敏感读取", description: "", method: "GET", path: "/peek", input: { type: "object", properties: {} }, effect: "read", approval: true },
   { name: "fail", title: "出错", description: "", method: "GET", path: "/fail", input: { type: "object", properties: {} }, effect: "read" },
   { name: "big", title: "大响应", description: "", method: "GET", path: "/big", input: { type: "object", properties: {} }, effect: "read" },
+  { name: "medium", title: "中等响应", description: "", method: "GET", path: "/medium", input: { type: "object", properties: {} }, effect: "read" },
 ];
 let slugN = 0;
 const def = (extra: any = {}) => ({
@@ -282,7 +288,7 @@ test("集成被编辑过（updatedAt 变了）后拒绝执行；Agent 解除绑�
   await assert.rejects(run(tool2, tc2, { id: "1" }), /系统集成「被改的平台」的权限已撤销/);
 });
 
-test("平台返回非 2xx：工具错误带 HTTP 状态与平台错误（凭据已脱敏）；超过 256 KB 的响应截断并说明", async () => {
+test("平台返回非 2xx：工具错误带 HTTP 状态与平台错误（凭据已脱敏）；给模型的结果最多 64 KB，超出截断并提示用分页 / fields 缩小范围", async () => {
   const integ = await makeIntegration({ credentialScope: "workspace" }, "出错平台", { token: "ws-secret-token-xyz" });
   const agent = await makeAgent(ALICE, [integ.id]);
   const tc = await runTc(alice, agent.id);
@@ -297,9 +303,16 @@ test("平台返回非 2xx：工具错误带 HTTP 状态与平台错误（凭据�
   const big = tools.find((t) => t.name === nameOf(integ.id, "big"))!;
   const r = JSON.parse(textOf(await run(big, tc, {})));
   assert.equal(r.truncated, true);
-  assert.match(r.note, /256 KB/);
+  assert.equal(r.note, "结果太长已截断，可用分页 / fields 参数缩小范围");
   assert.equal(typeof r.content, "string");
-  assert.ok(r.content.length <= 256 * 1024);
+  assert.ok(Buffer.byteLength(r.content) <= 64 * 1024);
+  // 引擎没截断（256 KB 以内），但超过 64 KB：同样截断
+  const medium = tools.find((t) => t.name === nameOf(integ.id, "medium"))!;
+  const m = JSON.parse(textOf(await run(medium, tc, {})));
+  assert.equal(m.truncated, true);
+  assert.equal(m.note, "结果太长已截断，可用分页 / fields 参数缩小范围");
+  assert.ok(Buffer.byteLength(m.content) <= 64 * 1024 && Buffer.byteLength(m.content) > 60 * 1024);
+  assert.match(m.content, /^\{/);
 });
 
 test("子 Agent：子 Agent 绑定的集成也编译进它的工具集，合并进父运行的工具表后用子 Agent 的上下文能调用", async () => {

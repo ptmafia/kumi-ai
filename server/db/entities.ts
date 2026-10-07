@@ -275,6 +275,9 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     ({ type: "text", ...o }) as EntitySchemaColumnOptions;
   const big = (o: Partial<EntitySchemaColumnOptions> = {}): EntitySchemaColumnOptions =>
     ({ type: bigText, ...o }) as EntitySchemaColumnOptions;
+  // 加密后可能超过 64 KB 的密钥列（系统集成的凭据信封）：mysql 的 TEXT 只有 64 KB，用 MEDIUMTEXT
+  const mediumText = (o: Partial<EntitySchemaColumnOptions> = {}): EntitySchemaColumnOptions =>
+    ({ type: dialect === "mysql" ? "mediumtext" : "text", ...o }) as EntitySchemaColumnOptions;
   // 毫秒时间戳保持整数，不转 Date：存量数据与 shared/types.ts 都是 number。
   // bigint 在 TypeORM 里运行时读回是 string，挂 transformer 转回 number（见上方注释）。
   const ms = (o: Partial<EntitySchemaColumnOptions> = {}): EntitySchemaColumnOptions =>
@@ -432,10 +435,10 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       { name: "idx_notifications_unread", columns: ["userId", "workspaceId", "readAt"] },
     ],
   });
-  const configDetail = (name: string) =>
+  const configDetail = (name: string, secret = text) =>
     new EntitySchema<ConfigDetailRow>({
       name,
-      columns: { id: key({ primary: true, length: 64 }), config: big({ nullable: false }), secret: text({ nullable: true }) },
+      columns: { id: key({ primary: true, length: 64 }), config: big({ nullable: false }), secret: secret({ nullable: true }) },
     });
   AssetAgents = configDetail("asset_agents");
   AssetSkills = configDetail("asset_skills");
@@ -443,14 +446,14 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
   AssetMcps = configDetail("asset_mcps");
   AssetProviders = configDetail("asset_providers");
   AssetMemories = configDetail("asset_memories");
-  AssetIntegrations = configDetail("asset_integrations");
+  AssetIntegrations = configDetail("asset_integrations", mediumText);
   IntegrationCredentials = new EntitySchema<IntegrationCredentialRow>({
     name: "integration_credentials",
     columns: {
       integrationId: key({ primary: true, length: 64 }),
       userId: key({ primary: true, length: 64 }),
       workspaceId: key({ nullable: false, length: 64 }),
-      secret: text({ nullable: false }),
+      secret: mediumText({ nullable: false }),
       updatedAt: ms({ nullable: false }),
     },
     indices: [{ name: "idx_integration_credentials_ws", columns: ["workspaceId"] }],

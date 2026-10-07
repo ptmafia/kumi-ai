@@ -275,6 +275,8 @@ registerCapability({
     const write = isWriteAction(integration, a.action);
     // 管线检查之后定义可能刚被改成写操作：以这次读到的为准再拦一次
     if (c.readOnly && write) fail(403, "只读工具不能调用有副作用的能力（在 studio-app.json 里把这个工具的 effect 改成 write）");
+    // 写操作要求使用者有编辑权限（与其他写类能力一致）：查看者不能借应用改外部数据
+    if (write) requireEdit(c.ctx);
     const out = await callIntegration(c.ctx, integration, a.action, a.input ?? {}, { signal: c.signal });
     // 写操作记一条 integration.call（只有动作、状态与应用，不含输入输出正文）；读操作不记，免得淹没审计表
     if (write) await audit(c.ctx, "integration.call", integration.id, { action: a.action, status: out.status, app: c.app.ref });

@@ -691,6 +691,9 @@ export async function purgeAsset(ctx: Context, id: string): Promise<void> {
 async function purgeOne(ctx: Context, a: LoadedAsset) {
   for (const hook of purgeHooks.get(a.kind) ?? []) await hook(ctx, a);
   await transaction(async () => {
+    // 先锁 assets 行再动明细行：与 updateAsset、系统集成凭据的读-改-写同一加锁顺序（反过来会与它们死锁）
+    if (getDataSource().options.type !== "better-sqlite3")
+      await repo(Assets).createQueryBuilder("a").setLock("pessimistic_write").where("a.id = :id AND a.workspaceId = :ws", { id: a.id, ws: ctx.workspaceId }).getOne();
     if (a.locatorId && detailRepo(a.kind)) await detailRepo(a.kind)!.delete({ id: a.locatorId });
     await repo(AssetGrants).delete({ assetId: a.id });
     await repo(AssetLinks).delete({ assetId: a.id });

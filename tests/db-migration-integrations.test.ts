@@ -47,3 +47,32 @@ test("迁移幂等：对已迁移的库再执行一次 up 不报错，数据不�
   }
   assert.equal(await countRows("integration_credentials", { integrationId: "integration_1" }), 2);
 });
+
+test("凭据列存得下上限内最大的信封（mysql 是 MEDIUMTEXT，TEXT 只有 64 KB）：全空间密钥列与每个人凭据都能写能读", async () => {
+  const { encrypt, decrypt } = await import("../server/store");
+  const { credentialEnvelopeSchema } = await import("../server/integrations/schema.ts");
+  // 每个字段都到上限，且全是三字节字符：加密后远超 64 KB
+  const wide = (n: number) => "密".repeat(n);
+  const env = { apiKey: wide(4000), token: wide(4000), username: wide(1000), password: wide(4000), clientSecret: wide(4000), oauth: { accessToken: wide(8000), refreshToken: wide(8000), expiresAt: 1, scope: wide(4000) } };
+  assert.ok(credentialEnvelopeSchema.safeParse(env).success, "上限内");
+  const enc = encrypt(JSON.stringify(env));
+  assert.ok(Buffer.byteLength(enc) > 65_535);
+  await insertRow("asset_integrations", { id: "integrationd_big", config: "{}", secret: enc });
+  assert.equal(decrypt((await findRow("asset_integrations", { id: "integrationd_big" })).secret), JSON.stringify(env));
+  await insertRow("integration_credentials", { integrationId: "integration_big", userId: "u_im", workspaceId, secret: enc, updatedAt: now() });
+  assert.equal(decrypt((await findRow("integration_credentials", { integrationId: "integration_big", userId: "u_im" })).secret), JSON.stringify(env));
+});
+
+test("凭据信封各字段的上限：access / refresh token 8000，clientSecret / apiKey / token / password 4000", async () => {
+  const { credentialEnvelopeSchema } = await import("../server/integrations/schema.ts");
+  const ok = (v: unknown) => credentialEnvelopeSchema.safeParse(v).success;
+  for (const k of ["apiKey", "token", "password", "clientSecret"]) {
+    assert.ok(ok({ [k]: "x".repeat(4000) }), k);
+    assert.ok(!ok({ [k]: "x".repeat(4001) }), k);
+  }
+  for (const k of ["accessToken", "refreshToken"]) {
+    const o = { accessToken: "a", [k]: "x".repeat(8000) };
+    assert.ok(ok({ oauth: o }), k);
+    assert.ok(!ok({ oauth: { ...o, [k]: "x".repeat(8001) } }), k);
+  }
+});

@@ -2,14 +2,15 @@
 // - 构造请求：路径里的 {参数} 用输入替换（encodeURIComponent，. / .. 拒绝），动作 query 列出的参数进查询串，
 //   其余输入 GET / DELETE 进查询串、其他方法进 JSON 请求体；
 //   拼出来的地址必须仍在 baseUrl 之下（同来源、同路径前缀），动作路径在调用前再查一遍（定义校验之外的第二道防线）。
-// - 认证：api_key（请求头 / 查询参数）、bearer、basic、oauth2（过期前 60 秒刷新；401 时刷新一次再试；刷新失败标记需要重新授权）。
+// - 认证：api_key（请求头 / 查询参数）、bearer、basic、oauth2（过期前 60 秒刷新；有 refresh token 时 401 刷新一次再试，
+//   没有就把 401 原样交回、不动 token；刷新失败标记需要重新授权）。
 //   credentialScope=user 只用调用者自己的凭据，没有就 409（code integration_not_connected），绝不回落全空间。
 // - 出站一律 safeFetch（私网保护、DNS 固定、不跟随重定向）；30 秒超时与外部 signal 合并；响应最多读 256 KB（超出 truncated）。
 // - 非 2xx：ok:false + 状态 + 截断后的平台错误，经工作空间脱敏器处理（平台可能把收到的凭据回显在错误里）。
 import type { Resource } from "../../shared/types";
 import { ApiError, fail, type Context } from "../store";
 import { safeFetch, safeHeaders } from "../network";
-import { workspaceRedactor } from "../redact";
+import { invalidateWorkspaceSecrets, workspaceRedactor } from "../redact";
 import { safeActionPath, secureUrl, type CredentialEnvelope, type IntegrationAction, type IntegrationConfig } from "./schema";
 import { clientSecretOf, getCredential, markNeedsReauth, saveOAuthTokens, withCredentialLock, type OAuthTokens } from "./credentials";
 
@@ -214,6 +215,7 @@ export function tokensFrom(j: any, previous: { refreshToken?: string; scope?: st
 export async function refreshOAuthToken(ctx: Context, integration: Resource<IntegrationConfig>, used: string): Promise<string> {
   const scope = integration.data.credentialScope === "user" ? "user" : "workspace";
   // 锁里不抛错（抛错会让事务回滚，「需要重新授权」的标记也跟着没了）：失败以函数带出，放锁之后再抛
+  let wrote = false;
   const out = await withCredentialLock(ctx, integration, async (env): Promise<string | (() => never)> => {
     if (!env?.oauth?.accessToken || env.needsReauth) return () => notConnected(integration, !!env?.needsReauth);
     const current = env.oauth;
@@ -239,11 +241,14 @@ export async function refreshOAuthToken(ctx: Context, integration: Resource<Inte
       await markNeedsReauth(ctx, integration, refreshToken);
       return () => notConnected(integration, true);
     }
-    const saved = await saveOAuthTokens(ctx, integration, scope, tokens, { expectRefreshToken: refreshToken });
+    const saved = await saveOAuthTokens(ctx, integration, scope, tokens, { expectRefreshToken: refreshToken, invalidate: false });
+    wrote = saved;
     // 刷新期间凭据被清除（换了主机、被断开）：这次拿到的 token 也不用
     if (!saved) return () => notConnected(integration);
     return tokens.accessToken;
   });
+  // 锁（事务）已经结束：新 token 已提交，这时再让脱敏清单重载
+  if (wrote) invalidateWorkspaceSecrets(ctx.workspaceId);
   return typeof out === "string" ? out : out();
 }
 
@@ -268,7 +273,9 @@ export async function callIntegration(
 
   let env = cfg.auth.type === "none" ? null : await getCredential(ctx, integration);
   if (cfg.auth.type !== "none" && !env) notConnected(integration);
-  if (cfg.auth.type === "oauth2" && env?.oauth?.accessToken && !env.needsReauth && expiringSoon(env.oauth)) {
+  // 快过期就先刷新；没有 refresh token、又还没真正过期时照常用它（刷新不了，也不该提前把还能用的 token 作废）
+  const canRefresh = !!env?.oauth?.refreshToken || (env?.oauth?.expiresAt ?? Infinity) <= Date.now();
+  if (cfg.auth.type === "oauth2" && env?.oauth?.accessToken && !env.needsReauth && expiringSoon(env.oauth) && canRefresh) {
     const token = await refreshAccessToken(ctx, integration, env.oauth.accessToken);
     env = { ...env, oauth: { ...env.oauth, accessToken: token, expiresAt: undefined } };
   }
@@ -295,8 +302,9 @@ export async function callIntegration(
   };
 
   let { res, token } = await send(env);
-  // OAuth：token 没过期但被平台拒绝（被撤销、提前失效）→ 刷新一次再试
-  if (res.status === 401 && cfg.auth.type === "oauth2" && token) {
+  // OAuth：token 没过期但被平台拒绝（被撤销、提前失效）→ 有 refresh token 就刷新一次再试；
+  // 没有 refresh token 时不动已存的 token（401 也可能只是这个接口缺权限），把平台的 401 作为 ok:false 原样交回
+  if (res.status === 401 && cfg.auth.type === "oauth2" && token && env?.oauth?.refreshToken) {
     await res.body?.cancel().catch(() => {});
     const fresh = await refreshAccessToken(ctx, integration, token);
     ({ res } = await send({ ...env, oauth: { ...env!.oauth!, accessToken: fresh } }));

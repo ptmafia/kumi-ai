@@ -12,7 +12,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { LONG_TIMEOUT_MS } from "@/lib/apiClient";
 import { t } from "@/lib/i18n";
-import { actionParams, configOf, inputTemplate, needsApproval, parseTestInput, type ActionParam } from "./model";
+import { actionParams, configOf, inputTemplate, needsApproval, parseTestInput, testConfirmKind, type ActionParam } from "./model";
 
 const LOCATION_LABEL: Record<ActionParam["location"], () => string> = { path: () => t("路径"), query: () => t("查询"), body: () => t("请求体") };
 
@@ -92,6 +92,8 @@ export function IntegrationTestPanel({ resource, canWrite }: { resource: Resourc
 
   if (!actions.length) return <EmptyState compact title={t("还没有动作")} description={t("加上动作后才能试调用。")} />;
   const write = action?.effect === "write";
+  // 需要确认的动作（approval ?? 写操作）一律先弹确认框，确认后带 confirm: true
+  const confirmKind = testConfirmKind(action);
   const blocked = write && !canWrite ? t("查看者不能试调写操作。") : null;
 
   const call = async () => {
@@ -101,7 +103,7 @@ export function IntegrationTestPanel({ resource, canWrite }: { resource: Resourc
     try {
       const out = await post<TestResult>(
         `/integrations/${resource.id}/test`,
-        { action: action.name, input: parsed.value, ...(needsApproval(action) ? { confirm: true } : {}) },
+        { action: action.name, input: parsed.value, ...(confirmKind ? { confirm: true } : {}) },
         { timeoutMs: LONG_TIMEOUT_MS },
       );
       setResult({ action: action.name, out });
@@ -136,7 +138,7 @@ export function IntegrationTestPanel({ resource, canWrite }: { resource: Resourc
         {(a11y) => <Textarea {...a11y} rows={6} spellCheck={false} className="font-mono text-caption" value={text} onChange={(e) => setText(e.target.value)} />}
       </FormRow>
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" disabled={!parsed.ok || running || !!blocked} onClick={() => (write ? setConfirming(true) : void call())}>
+        <Button size="sm" disabled={!parsed.ok || running || !!blocked} onClick={() => (confirmKind ? setConfirming(true) : void call())}>
           {running && <Spinner label={t("调用中")} className="size-3.5" />}
           {write ? t("调用（写操作）") : t("调用")}
         </Button>
@@ -163,8 +165,8 @@ export function IntegrationTestPanel({ resource, canWrite }: { resource: Resourc
         open={confirming}
         onClose={() => setConfirming(false)}
         tone="primary"
-        title={t("调用写操作「{action}」？", { action: action?.title || name })}
-        description={t("这会真的改动「{name}」那边的数据。", { name: resource.name })}
+        title={confirmKind === "write" ? t("调用写操作「{action}」？", { action: action?.title || name }) : t("调用「{action}」？", { action: action?.title || name })}
+        description={confirmKind === "write" ? t("这会真的改动「{name}」那边的数据。", { name: resource.name }) : t("这个动作设为调用前需要确认。")}
         confirmLabel={t("调用")}
         onConfirm={async () => {
           // 确认框先关，结果显示在下面

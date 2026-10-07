@@ -202,3 +202,16 @@ test("只读令牌（只读工具）：写操作 403、不发请求；读操作�
   assert.equal(((await invoke(alice, ref, { integration: "items", action: "touch", input: {} }, { scopes: ro.scopes, readOnly: false })) as any).ok, true);
   await assert.rejects(invoke(alice, ref, { integration: "items", action: "get_item", input: { id: "7" } }, { scopes: [], readOnly: true }), status(403));
 });
+
+test("查看者经应用调写操作 403、不发请求；读操作照常", async () => {
+  const viewer = await addMember(ws, "u_iapp_viewer", "viewer");
+  await setCredential(viewer, items.id, "user", { token: "viewer-token-789" });
+  const ref = await publish("int-viewer", ["integrations.call:items"]);
+  await apps.install(viewer, ref as any, {});
+  const before = seen.length;
+  for (const action of ["create_item", "touch"]) await assert.rejects(invoke(viewer, ref, { integration: "items", action, input: {} }), status(403), action);
+  assert.equal(seen.length, before, "写操作没有发出请求");
+  const r: any = await invoke(viewer, ref, { integration: "items", action: "get_item", input: { id: "9" } });
+  assert.equal(r.ok, true);
+  assert.equal(last().auth, "Bearer viewer-token-789");
+});

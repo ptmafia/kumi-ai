@@ -19,7 +19,6 @@ import {
   connectionState,
   credentialEnvelope,
   credentialFields,
-  oauthCallbackUrl,
   type Connection,
   type CredentialField,
   type CredentialScope,
@@ -82,17 +81,19 @@ const box = "flex flex-col gap-3 rounded-lg border border-border-soft bg-surface
  * 详情抽屉的「认证与连接」：
  * - 全空间凭据：所有者看到表单（按认证方式）与「断开」；OAuth 是「授权」；其他人看到「由工作空间所有者设置」；
  * - 每个人凭据：「连接我的账号」（表单或 OAuth）与「断开」；OAuth 的 Client Secret 属于集成本身，仍由所有者在全空间里填；
- * - OAuth 显示要在平台登记的回调地址。
+ * - OAuth 显示要在平台登记的回调地址（服务端给的 redirectUri，与发起授权时实际用的一致）。
  */
 export function IntegrationCredentials({
   resource,
   connection,
+  redirectUri,
   owner,
   onConnection,
   refresh,
 }: {
   resource: Resource;
   connection: Connection | undefined;
+  redirectUri: string | undefined;
   owner: boolean;
   onConnection: (c: Connection) => void;
   refresh: () => Promise<void>;
@@ -153,7 +154,7 @@ export function IntegrationCredentials({
   const oauth = auth === "oauth2";
   // 全空间这一块：凭据是全空间的（认证方式不是 none），或者每个人 OAuth 需要的 Client Secret
   const showWorkspace = auth !== "none" && (scope === "workspace" || wsFields.length > 0);
-  const callback = typeof location === "undefined" ? "" : oauthCallbackUrl(location.origin);
+  const callback = redirectUri ?? "";
 
   return (
     <div className="flex flex-col gap-3">
@@ -249,7 +250,7 @@ export function IntegrationCredentials({
         </p>
       )}
 
-      {oauth && (
+      {oauth && callback && (
         <div className="flex flex-col gap-1">
           <p className="m-0 text-caption text-ink-3">{t("在平台的应用设置里登记这个回调地址：")}</p>
           <div className="flex items-center gap-1 rounded-md bg-surface-2 py-0.5 pr-1 pl-2.5">

@@ -231,7 +231,10 @@ function pushOAuthSecrets(raw: string, out: string[]) {
     if (typeof v === "string") out.push(v);
 }
 
-/** 系统集成的凭据信封（JSON）：里面的每个字符串都算密钥（apiKey、token、用户名密码、clientSecret、OAuth 令牌） */
+/**
+ * 系统集成的凭据信封（JSON）：只收真正的密钥字段——apiKey、token、password、clientSecret、OAuth 的 access / refresh token。
+ * 用户名、OAuth scope（常是 https://… 地址）、过期时间不收：它们会正常出现在输出里，遮掉只会误伤。
+ */
 function pushEnvelopeStrings(raw: string, out: string[]) {
   let parsed: any;
   try {
@@ -240,17 +243,21 @@ function pushEnvelopeStrings(raw: string, out: string[]) {
     out.push(raw);
     return;
   }
-  const walk = (v: any, depth = 0) => {
-    if (typeof v === "string") out.push(v);
-    else if (v && typeof v === "object" && depth < 4) for (const x of Object.values(v)) walk(x, depth + 1);
+  if (!parsed || typeof parsed !== "object") return;
+  const add = (v: unknown) => {
+    if (typeof v === "string" && v) out.push(v);
   };
-  walk(parsed);
+  for (const k of ["apiKey", "token", "password", "clientSecret"]) add(parsed[k]);
+  add(parsed.oauth?.accessToken);
+  add(parsed.oauth?.refreshToken);
+  // Basic 认证：「用户名:密码」整体算密钥（它的 base64 形式就是请求头里的凭据）；用户名单独出现不遮
+  if (typeof parsed.username === "string" && typeof parsed.password === "string" && parsed.password) add(`${parsed.username}:${parsed.password}`);
 }
 
 /**
  * 一个工作区里应用自己知道的全部密钥明文：资源密钥（provider API Key、HTTP 工具
  * bearer、MCP bearer；OAuth 连接存的是 JSON，取 access/refresh token 与 client
- * secret；系统集成的全空间与每个人凭据信封里的每个字符串）、工作区沙箱密钥、工具与 MCP 资源 data.headers 里名字像凭据的 header 值。
+ * secret；系统集成的全空间与每个人凭据信封里的密钥字段）、工作区沙箱密钥、工具与 MCP 资源 data.headers 里名字像凭据的 header 值。
  * 异步数据库访问——不要在 tx() 体内调用。
  */
 export async function collectWorkspaceSecrets(workspaceId: string): Promise<string[]> {

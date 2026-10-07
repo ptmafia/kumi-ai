@@ -1,9 +1,9 @@
 // 系统集成的通用 OAuth2 授权（授权码 + PKCE；docs/superpowers/specs/2026-10-07-integrations-design.md §2、§6）：
 // - 发起：scope 必须与集成的 credentialScope 一致；scope=workspace 只有工作空间所有者能发起；集成的认证方式必须是 oauth2。
-//   state 一次性、10 分钟（复用 MCP 的 oauth_states，data 加密存 { kind: "integration", scope, verifier, redirectUri, authorizeUrl, tokenUrl }）；
+//   state 一次性、10 分钟（复用 MCP 的 oauth_states，data 加密存 { kind: "integration", scope, verifier, redirectUri, authorizeUrl, tokenUrl, baseOrigin, clientId }）；
 //   回调还要核对发起时下发的 state Cookie（绑定发起授权的浏览器，同 MCP）。
-// - 回调：以发起人身份重新读集成（还能看到、范围仍一致、workspace 时仍是所有者），授权地址 / 令牌地址在授权期间被改了就拒绝
-//   （不能把授权码与 code_verifier 送去新地址）；按 tokenAuth 换 token（clientSecret 来自全空间信封，没有也行：公开客户端 + PKCE），
+// - 回调：以发起人身份重新读集成（还能看到、范围仍一致、workspace 时仍是所有者），授权地址 / 令牌地址 / Client ID /
+//   基础地址的来源在授权期间被改了就拒绝（不能把授权码与 code_verifier 送去新地址，也不能把授权出来的 token 交给新主机）；按 tokenAuth 换 token（clientSecret 来自全空间信封，没有也行：公开客户端 + PKCE），
 //   存到对应范围并清掉「需要重新授权」。令牌端点的正文与 client secret 不进错误、日志与审计。
 import { createHash, randomBytes } from "node:crypto";
 import type { Resource } from "../../shared/types";
@@ -11,10 +11,20 @@ import { authorize, fail, requireOwner, resource, type Context } from "../store"
 import { rememberPendingAuth, type PendingAuth } from "../oauth";
 import { clientSecretOf, saveOAuthTokens, type CredentialScope } from "./credentials";
 import { tokenRequest, tokensFrom } from "./engine";
-import { secureUrl, type IntegrationConfig } from "./schema";
+import { originOf, secureUrl, type IntegrationConfig } from "./schema";
 
 /** 发起时存进 oauth_states.data 的内容（加密） */
-type IntegrationAuthData = { kind: "integration"; scope: CredentialScope; verifier: string; redirectUri: string; authorizeUrl: string; tokenUrl: string };
+type IntegrationAuthData = {
+  kind: "integration";
+  scope: CredentialScope;
+  verifier: string;
+  redirectUri: string;
+  authorizeUrl: string;
+  tokenUrl: string;
+  /** 发起时 baseUrl 的来源：token 会被带去这个主机 */
+  baseOrigin: string;
+  clientId: string;
+};
 
 const b64url = (buf: Buffer) => buf.toString("base64url");
 /** PKCE S256：BASE64URL(SHA256(verifier)) */
@@ -49,7 +59,16 @@ export async function startIntegrationAuth(
   if (!url || !secureUrl(o.tokenUrl)) fail(400, "OAuth 的授权地址与令牌地址必须是 https 地址");
   const state = b64url(randomBytes(24));
   const verifier = b64url(randomBytes(32));
-  const data: IntegrationAuthData = { kind: "integration", scope, verifier, redirectUri, authorizeUrl: o.authorizeUrl, tokenUrl: o.tokenUrl };
+  const data: IntegrationAuthData = {
+    kind: "integration",
+    scope,
+    verifier,
+    redirectUri,
+    authorizeUrl: o.authorizeUrl,
+    tokenUrl: o.tokenUrl,
+    baseOrigin: originOf(integration.data.baseUrl),
+    clientId: o.clientId,
+  };
   await rememberPendingAuth(state, { workspaceId: ctx.workspaceId, resourceId: integration.id, userId: ctx.userId, data });
   // 先放平台要的额外参数，再放协议参数：authParams 不能覆盖 state / redirect_uri / PKCE
   for (const [k, v] of Object.entries(o.authParams ?? {})) url!.searchParams.set(k, v);
@@ -67,7 +86,7 @@ export async function startIntegrationAuth(
 function authDataOf(entry: PendingAuth): IntegrationAuthData | null {
   const d = entry.data as Partial<IntegrationAuthData> | undefined;
   if (d?.kind !== "integration" || (d.scope !== "workspace" && d.scope !== "user")) return null;
-  if (typeof d.verifier !== "string" || typeof d.redirectUri !== "string" || typeof d.authorizeUrl !== "string" || typeof d.tokenUrl !== "string") return null;
+  for (const k of ["verifier", "redirectUri", "authorizeUrl", "tokenUrl", "baseOrigin", "clientId"] as const) if (typeof d[k] !== "string") return null;
   return d as IntegrationAuthData;
 }
 
@@ -85,6 +104,7 @@ export async function completeIntegrationAuth(entry: PendingAuth, code: string):
   assertCanAuthorize(ctx, integration, d!.scope);
   const o = integration.data.auth.oauth!;
   if (o.authorizeUrl !== d!.authorizeUrl || o.tokenUrl !== d!.tokenUrl) fail(409, "授权期间集成的授权地址或令牌地址被修改了，请重新发起授权");
+  if (o.clientId !== d!.clientId || originOf(integration.data.baseUrl) !== d!.baseOrigin) fail(409, "授权期间集成的基础地址或 Client ID 被修改了，请重新发起授权");
   const clientSecret = await clientSecretOf(ctx, integration);
   const r = await tokenRequest(o, clientSecret, { grant_type: "authorization_code", code, redirect_uri: d!.redirectUri, code_verifier: d!.verifier });
   if (!r) fail(502, "连不上「{name}」的令牌地址，请稍后重新授权", { name: integration.name });

@@ -55,6 +55,8 @@ export function IntegrationDrawer({
   const [draft, setDraft] = useState<BasicsDraft>(base);
   const [saving, setSaving] = useState(false);
   const [opening, setOpening] = useState(false);
+  // OAuth 回调地址由服务端给（与发起授权时实际用的一致），不按浏览器地址自己拼
+  const [redirectUri, setRedirectUri] = useState<string | undefined>(undefined);
   const dirty = can.edit && open && basicsDirty(draft, base);
   const guard = useDiscardGuard({ active: dirty, onDiscard: onClose });
   const error = basicsError(draft);
@@ -68,16 +70,21 @@ export function IntegrationDrawer({
     setBase(next);
   }, [resource.updatedAt]);
 
-  // 连接状态以单个接口为准（打开时取一次）：批量结果可能是刚才的
+  // 连接状态以单个接口为准（打开时取一次；认证方式变了再取）：批量结果可能是刚才的
   useEffect(() => {
     let live = true;
     api<Connection>(`/integrations/${resource.id}/connection`)
-      .then((c) => live && onConnection(c))
+      .then((c) => {
+        if (!live) return;
+        setRedirectUri(c.redirectUri);
+        const { redirectUri: _uri, ...rest } = c;
+        onConnection(rest);
+      })
       .catch(() => {});
     return () => {
       live = false;
     };
-  }, [resource.id]);
+  }, [resource.id, d.auth?.type]);
 
   const saveBasics = async () => {
     if (!dirty || error || saving) return;
@@ -202,7 +209,7 @@ export function IntegrationDrawer({
                 <h3 id="int-auth-title" className="m-0 text-ui font-semibold text-ink">
                   {t("认证与连接")}
                 </h3>
-                <IntegrationCredentials resource={resource} connection={connection} owner={owner} onConnection={onConnection} refresh={refresh} />
+                <IntegrationCredentials resource={resource} connection={connection} redirectUri={redirectUri} owner={owner} onConnection={onConnection} refresh={refresh} />
               </section>
             </div>
           </TabsContent>

@@ -1,7 +1,7 @@
 // 英文：evals 模块的译文（键 = 简体中文源文案；同一句在不同位置意思不同时用「语境::原文」区分）。
 const dict: Record<string, string> = {
   "nav::评估": "Evals",
-  "用 deepeval 给这个 Agent 的真实运行打分，持续看质量。": "Score this agent's real runs and keep an eye on quality.",
+  "给这个 Agent 的真实运行打分，持续看质量。": "Score this agent's real runs and keep an eye on quality.",
   "质量评估": "Quality",
   "评估集": "Eval set",
   "评估这次回答": "Evaluate this answer",

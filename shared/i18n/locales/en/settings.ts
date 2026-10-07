@@ -32,7 +32,7 @@ const dict: Record<string, string> = {
   "应用发布已开启": "App publishing is on",
   "应用发布已关闭；已发布的应用仍在线，可在资产库里下线": "App publishing is off. Published apps stay online; you can unpublish them from the Library",
   "把 Agent 做好的 Web 应用发布上线，得到可以直接用 iframe 嵌入你自己产品的地址。": "Publish web apps built by your agents and get a URL you can embed in your own product with an iframe.",
-  "这个 Studio 还没有开通应用发布，请联系平台管理员。": "App publishing isn't set up for this Studio yet. Contact your platform admin.",
+  "这个 Studio 还没有开通应用发布，请联系平台管理员。": "App publishing isn't available on this Studio yet. Contact your platform administrator.",
   "启用应用发布": "Enable app publishing",
   "开启后，Agent 可以把沙箱里构建好的站点发布上线（每次需要你确认），资产库里的 HTML 页面与项目包也可以直接发布。": "When on, agents can put sites built in the sandbox online (with your approval each time), and HTML pages and project bundles in the Library can be published directly.",
   "当前用路径形式发布，应用之间没有完全隔离（能读到彼此的浏览器存储）。正式使用前，请让平台管理员改成子域名形式。": "Apps are currently published under paths, so they aren't fully isolated from each other (they can read each other's browser storage). Before using this in production, ask your platform admin to switch to subdomains.",

@@ -53,7 +53,6 @@ const dict: Record<string, string> = {
   "重新连接": "Reconnect",
   "重新生成": "Regenerate",
   "和{name}开始会话": "Start a conversation with {name}",
-  "开始对话": "Start a conversation",
   "开始会话": "Start a conversation",
   "{n} 秒内未处理将自动拒绝": "Auto-denied if not handled within {n} seconds",
   "{n} 分钟内未处理将自动拒绝": "Auto-denied if not handled within {n} minutes",

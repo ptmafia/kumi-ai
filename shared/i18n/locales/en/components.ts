@@ -11,7 +11,7 @@ const dict: Record<string, string> = {
   "确认删除": "Delete",
   "取消": "Cancel",
   "复制": "Copy",
-  "复制失败：浏览器没有开放剪贴板权限，请手动选中文本后复制": "Couldn't copy: the browser didn't allow clipboard access. Select the text and copy it manually.",
+  "复制失败：浏览器没有开放剪贴板权限，请手动选中文本后复制": "Couldn't copy: the browser didn't allow clipboard access. Select the text and copy it manually",
   "已复制": "Copied",
   "内容较长（{kb} KB），点击展开": "Long content ({kb} KB). Click to expand",
   "「{url}」不是可信的预览地址，不在页面里嵌入。": "\"{url}\" isn't a trusted preview URL, so it won't be embedded in the page.",

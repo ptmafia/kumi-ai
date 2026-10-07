@@ -182,7 +182,7 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
     {
       id: "quality",
       node: (
-        <Section id="quality" title={sectionLabel("quality")} description={t("用 deepeval 给这个 Agent 的真实运行打分，持续看质量。")}>
+        <Section id="quality" title={sectionLabel("quality")} description={t("给这个 Agent 的真实运行打分，持续看质量。")}>
           <AgentEvalSection agentId={agentId} readOnly={!canEdit} />
         </Section>
       ),

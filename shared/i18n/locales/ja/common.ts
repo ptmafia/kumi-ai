@@ -4,8 +4,6 @@ const dict: Record<string, string> = {
   "网络连接失败，请检查网络后重试": "ネットワークに接続できませんでした。ネットワークを確認してもう一度お試しください",
   "服务暂时不可用，请稍后重试": "サービスは一時的に利用できません。しばらくしてからもう一度お試しください",
   "请求太频繁，请稍后重试": "リクエストが多すぎます。しばらくしてからもう一度お試しください",
-  // 旧键：server（server/api.ts、server/http-static.ts）还在用，服务端改成上一行的新键后删除
-  "请求太频繁，请稍后再试": "リクエストが多すぎます。しばらくしてからもう一度お試しください",
   "服务返回了无法识别的内容，请稍后重试": "サービスから認識できない応答が返されました。しばらくしてからもう一度お試しください",
   "请求失败（HTTP {status}）": "リクエストを処理できませんでした（HTTP {status}）",
   "Studio 已更新，刷新后使用新版本": "Studio が更新されました。再読み込みすると新しいバージョンを使えます",
@@ -18,10 +16,6 @@ const dict: Record<string, string> = {
   "{m} 分 {s} 秒": "{m} 分 {s} 秒",
   // server/http-static.ts：按请求语言写进 index.html
   "Pi Studio · 构建和运行 Agent": "Pi Studio · エージェントの構築と実行",
-  // 旧键：server（server/api.ts、server/http-static.ts）还在用，服务端改成上一行的新键后删除
-  "Pi Studio · Agent 工作台": "Pi Studio · エージェントワークベンチ",
   "构建 Agent，连接工具和系统集成，管理资产，做评估，发布应用。": "エージェントの構築、ツールやシステム連携の接続、アセットの管理、評価、アプリの公開ができます。",
-  // 旧键：server（server/api.ts、server/http-static.ts）还在用，服务端改成上一行的新键后删除
-  "基于 Pi Core 的本地 Agent 工作台：构建、Skills、工具、MCP、记忆与会话。": "Pi Core をベースにしたエージェントワークベンチ：構築、スキル、ツール、MCP、メモリ、会話。",
 };
 export default dict;

@@ -7,16 +7,26 @@
     <title>我的应用</title>
   </head>
   <body>
-    <main id="app">
-      <header>
-        <h1>我的应用</h1>
-        <p id="hello" class="muted">正在连接 Studio…</p>
+    <main class="page page-narrow">
+      <header class="page-header">
+        <div>
+          <h1 class="title">我的应用</h1>
+          <p id="hello" class="muted row"><span class="spinner"></span>正在连接 Studio…</p>
+        </div>
       </header>
-      <form id="ask">
-        <textarea id="input" rows="3" placeholder="想让 Agent 做什么？"></textarea>
-        <button type="submit">发送</button>
+      <form id="ask" class="card stack" hidden>
+        <div class="field">
+          <label for="input">想让 Agent 做什么？</label>
+          <textarea id="input" rows="3" placeholder="例如：帮我把这周的进展整理成周报"></textarea>
+        </div>
+        <div class="row">
+          <span class="spacer"></span>
+          <button type="submit">发送</button>
+        </div>
       </form>
-      <pre id="output"></pre>
+      <section id="result" class="card" hidden>
+        <div id="output" class="prose prose-plain"></div>
+      </section>
     </main>
     <script type="module" src="./src/main.ts"></script>
   </body>

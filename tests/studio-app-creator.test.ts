@@ -77,3 +77,20 @@ test("斜杠命令运行内置技能：没绑定在 skillIds 里的 app-creator 
   await whenRunSettles(r.runId);
   await assert.rejects(runWithHarness(ctx, agentId, s.id, { kind: "skill", name: SKILL_CREATOR_NAME }), (e: any) => e.status === 404);
 });
+
+test("应用主题与 Studio 完全一致：模板带 studio-theme.css，变量逐个等于 Studio 的 tokens.css；模板入口引入它、不另起配色", async () => {
+  const { readFileSync } = await import("node:fs");
+  const files = BUILTIN_SKILLS[APP_CREATOR_NAME];
+  const theme = files["templates/vite-ts/src/studio-theme.css"];
+  assert.ok(theme, "模板里有 studio-theme.css");
+  const tokens = readFileSync(new URL("../src/styles/tokens.css", import.meta.url), "utf8");
+  const decls = [...tokens.matchAll(/^\s*(--(?!color-)[\w-]+):\s*([^;]+);/gm)];
+  assert.ok(decls.length > 40, "tokens.css 解析出了变量");
+  for (const [, name, value] of decls) assert.ok(theme.includes(`${name}: ${value.trim()};`), `${name} 与 Studio 一致`);
+  assert.match(theme, /\.btn-secondary/);
+  assert.match(theme, /\.card\b/);
+  assert.match(files["templates/vite-ts/src/main.ts"], /import "\.\/studio-theme\.css";/);
+  const style = files["templates/vite-ts/src/style.css"] ?? "";
+  assert.doesNotMatch(style, /#[0-9a-f]{3,8}\b|rgb\(|Canvas/i, "模板自己的样式不另起配色");
+  assert.match(files["SKILL.md"], /studio-theme\.css/);
+});

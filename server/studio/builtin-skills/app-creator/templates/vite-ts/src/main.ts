@@ -1,27 +1,28 @@
+import "./studio-theme.css";
 import "./style.css";
 import { studio } from "./studio-sdk.js";
 
 const hello = document.querySelector<HTMLParagraphElement>("#hello")!;
 const form = document.querySelector<HTMLFormElement>("#ask")!;
 const input = document.querySelector<HTMLTextAreaElement>("#input")!;
-const output = document.querySelector<HTMLPreElement>("#output")!;
+const output = document.querySelector<HTMLDivElement>("#output")!;
+const result = document.querySelector<HTMLElement>("#result")!;
 const button = form.querySelector("button")!;
 
 async function main() {
   if (!studio) {
     hello.textContent = "请在 Pi Studio 的应用页里打开这个应用。";
-    form.hidden = true;
     return;
   }
   try {
     await studio.ready();
     const me = await studio.user.get();
     hello.textContent = `你好，${me.user.name}（${me.workspace.name}）`;
+    form.hidden = false;
     const draft = await studio.data.user.get<string>("draft");
     if (draft) input.value = draft;
   } catch (e) {
     hello.textContent = (e as Error).message;
-    form.hidden = true;
     return;
   }
   input.addEventListener("change", () => void studio!.data.user.set("draft", input.value));
@@ -30,6 +31,7 @@ async function main() {
     const text = input.value.trim();
     if (!text) return;
     button.disabled = true;
+    result.hidden = false;
     output.textContent = "";
     try {
       const r = await studio!.agents.chat("assistant", text, {

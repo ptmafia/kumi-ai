@@ -1,10 +1,5 @@
-:root { color-scheme: light dark; font-family: system-ui, -apple-system, "PingFang SC", sans-serif; }
-body { margin: 0; background: Canvas; color: CanvasText; }
-#app { max-width: 720px; margin: 0 auto; padding: 32px 20px; display: flex; flex-direction: column; gap: 16px; }
-h1 { margin: 0; font-size: 22px; }
-.muted { margin: 4px 0 0; opacity: 0.6; font-size: 14px; }
-form { display: flex; flex-direction: column; gap: 8px; }
-textarea { font: inherit; padding: 10px; border-radius: 8px; border: 1px solid color-mix(in srgb, CanvasText 20%, transparent); background: transparent; color: inherit; }
-button { align-self: flex-end; font: inherit; padding: 8px 16px; border-radius: 8px; border: 0; background: CanvasText; color: Canvas; cursor: pointer; }
-button:disabled { opacity: 0.5; cursor: default; }
-pre { white-space: pre-wrap; font: inherit; line-height: 1.6; margin: 0; }
+/* 应用自己的样式：只用 studio-theme.css 里的变量（var(--ink)、var(--surface)、var(--radius-lg)…）和类，不要另起配色、字体与圆角。 */
+#output:empty::before {
+  content: "Agent 的回复会显示在这里";
+  color: var(--ink-4);
+}

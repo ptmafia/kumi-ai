@@ -46,6 +46,7 @@ import {
   createApiKey,
   revokeApiKey,
   requireAgentScope,
+  requireInteractive,
   audit,
   auditEntries,
   resourceVersions,
@@ -339,6 +340,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     }
     const user = viaApiKey ? { id: "", email: "", name: "" } : (await requireUser(req));
     if (parts[0] === "workspaces" && method === "POST" && parts.length === 1) {
+      // API Key 不能建工作空间（先校验 Key：无效的回 401，有效的回 403）
+      if (viaApiKey) requireInteractive(await requestContext(req));
       const body = parse(
         z.object({ name: z.string().trim().min(1).max(60) }),
         await json(req, 5000),
@@ -353,22 +356,26 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     }
     if (parts[0] === "bootstrap" && method === "GET") {
       const list = await workspaces(user.id);
+      // 限定了 Agent 的 API Key 只看得到这些 Agent 的会话与运行
+      const scope = ctx.agentScope?.length ? ctx.agentScope : null;
+      const sessionRows = (
+        await repo(Sessions).find({
+          where: { workspaceId: ctx.workspaceId, ...(scope ? { agentId: In(scope) } : {}) },
+          select: { id: true, agentId: true, name: true, archived: true,
+            activeRun: true, createdAt: true, updatedAt: true, appRef: true },
+          order: { updatedAt: "DESC" },
+          take: 300,
+        })
+      );
+      const sessions = sessionRows.map(wireSession);
       return send(res, {
         user,
         workspaces: list,
         workspace: list.find((w) => w.id === ctx.workspaceId),
         resources: (await resources(ctx)),
-        sessions: (
-          await repo(Sessions).find({
-            where: { workspaceId: ctx.workspaceId },
-            select: { id: true, agentId: true, name: true, archived: true,
-              activeRun: true, createdAt: true, updatedAt: true, appRef: true },
-            order: { updatedAt: "DESC" },
-            take: 300,
-          })
-        ).map(wireSession),
+        sessions,
         runs: await repo(Runs).find({
-          where: { workspaceId: ctx.workspaceId },
+          where: { workspaceId: ctx.workspaceId, ...(scope ? { sessionId: In(sessionRows.map((x) => x.id)) } : {}) },
           select: RUN_SUMMARY_COLUMNS,
           order: { createdAt: "DESC" },
           take: 100,
@@ -512,6 +519,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       method === "POST"
     ) {
       requireEdit(ctx);
+      if (ctx.agentScope?.length && !ctx.agentScope.includes(parts[1])) fail(403, "此 API Key 无权修改这个资源");
       const r = await resource(ctx, parts[1]);
       if (["mcp", "tool", "provider"].includes(r.kind)) requireOwner(ctx);
       const b = parse(
@@ -528,6 +536,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       if (method === "GET" && parts[1])
         return send(res, (await resource(ctx, parts[1])));
       requireEdit(ctx);
+      // 限定了 Agent 的 API Key 只能改自己范围内的 Agent，不能建 / 改 / 删其他资源
+      if (ctx.agentScope?.length && !(method !== "POST" && parts[1] && ctx.agentScope.includes(parts[1]))) fail(403, "此 API Key 无权修改这个资源");
       if (method === "POST" || method === "PUT") {
         const b = parse(
           z.object({
@@ -767,6 +777,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           }),
           await json(req, 5000),
         );
+        requireAgentScope(ctx, b.agentId);
         return send(
           res,
           wireSession(await createSession(ctx, b.agentId, b.name || "新会话")),
@@ -1113,6 +1124,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       method === "POST"
     ) {
       requireEdit(ctx);
+      requireAgentScope(ctx, parts[1]);
       const b = parse(
         z.object({
           tool: z.string().min(1).max(80),
@@ -1135,6 +1147,12 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       parts[2] === "decision" &&
       method === "POST"
     ) {
+      // 限定了 Agent 的 Key 只能审批自己范围内 Agent 的动作（动作 → 运行 → 会话 → Agent）
+      if (ctx.agentScope?.length) {
+        const act = await repo(Actions).findOne({ where: { id: parts[1], workspaceId: ctx.workspaceId }, select: { id: true, runId: true } });
+        if (!act) fail(404, "动作不存在");
+        await ownRun(ctx, act!.runId);
+      }
       const b = parse(
         z.object({
           approved: z.boolean(),

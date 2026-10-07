@@ -286,15 +286,26 @@ export async function updateResource(
   invalidateWorkspaceSecrets(ctx.workspaceId);
   return updated;
 }
+/** 限定了 Agent 的 API Key 是否能碰这个 Agent 的东西（不在范围内的会话 / 运行一律当作不存在） */
+export const inAgentScope = (ctx: Context, agentId: string) => !ctx.agentScope?.length || ctx.agentScope.includes(agentId);
 export async function ownSession(ctx: Context, sid: string) {
   const s = await repo(Sessions).findOneBy({ id: sid, workspaceId: ctx.workspaceId });
-  if (!s) fail(404, "会话不存在");
-  return s;
+  if (!s || !inAgentScope(ctx, s.agentId)) fail(404, "会话不存在");
+  return s!;
 }
 export async function ownRun(ctx: Context, rid: string) {
   const r = await repo(Runs).findOneBy({ id: rid, workspaceId: ctx.workspaceId });
   if (!r) fail(404, "运行不存在");
-  return r;
+  if (ctx.agentScope?.length) {
+    const s = await repo(Sessions).findOne({ where: { id: r!.sessionId, workspaceId: ctx.workspaceId }, select: { id: true, agentId: true } });
+    if (!s || !inAgentScope(ctx, s.agentId)) fail(404, "运行不存在");
+  }
+  return r!;
+}
+/** 只允许登录用户做的操作（审批工具调用、改自动批准、改资源配置……）：API Key 是给自动化调用 Agent 的，
+ * 不能用来批准它自己发起的动作或改 Agent 的权限，否则人工确认形同虚设（安全审查 C2）。 */
+export function requireInteractive(ctx: Context) {
+  if (ctx.apiKeyId) fail(403, "此操作需要登录使用，不接受 API Key");
 }
 export async function workspaces(userId: string): Promise<Workspace[]> {
   return (await repo(Memberships)
@@ -566,7 +577,8 @@ export async function contextForApiKey(token: string): Promise<Context | null> {
   if (!row) return null;
   if (row.revokedAt) return null;
   if (row.expiresAt && Number(row.expiresAt) < now()) return null;
-  await repo(ApiKeys).update({ id: row.id }, { lastUsedAt: now() });
+  // 最近使用时间按分钟更新：每个请求都写一次会放大写入、在热点行上争锁
+  if (!row.lastUsedAt || now() - Number(row.lastUsedAt) > 60_000) await repo(ApiKeys).update({ id: row.id }, { lastUsedAt: now() });
   return {
     workspaceId: row.workspaceId,
     userId: row.userId,

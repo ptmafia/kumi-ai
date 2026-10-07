@@ -36,6 +36,7 @@ import {
   ownSession,
   ownRun,
   requireEdit,
+  requireAgentScope,
   transaction,
   fail,
   id,
@@ -435,6 +436,7 @@ export async function runWithHarness(
   input: string | RunRequest,
 ): Promise<{ runId: string; status: string }> {
   requireEdit(ctx);
+  requireAgentScope(ctx, agentId);
   assertAcceptingRuns();
   const request = normalizeRunRequest(input);
   const session = await ownSession(ctx, sessionId);

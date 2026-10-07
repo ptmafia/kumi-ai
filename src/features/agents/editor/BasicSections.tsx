@@ -141,7 +141,7 @@ function StartersEditor({ form, readOnly }: Pick<SectionProps, "form" | "readOnl
 export function PromptSection({ form, readOnly }: SectionProps) {
   const d = form.draft;
   return (
-    <Section id="prompt" title={t("指令")} description={t("说明职责、工作步骤、输出要求和边界。详细方法放进 Skill，外部操作交给工具；技能正文在运行时按需加载。")}>
+    <Section id="prompt" title={t("指令")} description={t("说明职责、工作步骤、输出要求和边界。详细方法放进技能，外部操作交给工具；技能正文在运行时按需加载。")}>
       <FormField field="prompt" label={FIELD_LABEL.prompt} error={form.shown.prompt} counter={`${d.prompt.length} / ${LIMITS.prompt}`}>
         {(a) => (
           <Textarea

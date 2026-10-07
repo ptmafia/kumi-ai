@@ -84,14 +84,14 @@ test("删除：有会话正在运行时禁用并说明原因；被当作子 Agen
   ] as any;
   assert.equal(deleteBlockedReason("agent_1", sessions), "这个 Agent 有会话正在运行，请先停止运行");
   assert.equal(deleteBlockedReason("agent_2", sessions), null);
-  assert.equal(deleteAgentDescription([]), "它的专属记忆和全部会话也会被删除。此操作无法撤销。");
+  assert.equal(deleteAgentDescription([]), "它的专属记忆和全部会话也会被删除，无法撤销。");
   assert.equal(
     deleteAgentDescription(["总控"]),
-    "它的专属记忆和全部会话也会被删除。此操作无法撤销。它还是「总控」的子 Agent，删除后那边保存时会自动去掉这个绑定。",
+    "它的专属记忆和全部会话也会被删除，无法撤销。它还是「总控」的子 Agent，删除后那边保存时会自动去掉这个绑定。",
   );
   assert.equal(
     deleteAgentDescription(["总控", "周报"]),
-    "它的专属记忆和全部会话也会被删除。此操作无法撤销。它还是「总控」「周报」的子 Agent，删除后那边保存时会自动去掉这个绑定。",
+    "它的专属记忆和全部会话也会被删除，无法撤销。它还是「总控」「周报」的子 Agent，删除后那边保存时会自动去掉这个绑定。",
   );
 });
 
@@ -110,9 +110,9 @@ const card = (canEdit: boolean, a = a1) =>
     }),
   );
 
-test("AgentCard：可编辑的用户看到开始对话、编辑和 ⋯ 菜单；名称衬线，状态三重编码", () => {
+test("AgentCard：可编辑的用户看到开始会话、编辑和 ⋯ 菜单；名称衬线，状态三重编码", () => {
   const html = card(true);
-  assert.match(html, /开始对话/);
+  assert.match(html, /开始会话/);
   assert.match(html, />编辑</);
   assert.match(html, /aria-label="Agent 操作 · 落地页诊断助手"/);
   assert.match(html, /font-serif/);
@@ -121,10 +121,10 @@ test("AgentCard：可编辑的用户看到开始对话、编辑和 ⋯ 菜单；
   assert.match(html, /bg-ok-bg[^"]*"><svg[^>]*lucide-circle-check/);
 });
 
-test("AgentCard：查看者只看到「查看配置」，没有开始对话和 ⋯（spec §8、裁定 M2-13）", () => {
+test("AgentCard：查看者只看到「查看配置」，没有开始会话和 ⋯（spec §8、裁定 M2-13）", () => {
   const html = card(false);
   assert.match(html, /查看配置/);
-  assert.doesNotMatch(html, /开始对话/);
+  assert.doesNotMatch(html, /开始会话/);
   assert.doesNotMatch(html, /Agent 操作/);
 });
 

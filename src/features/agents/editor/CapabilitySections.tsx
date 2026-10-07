@@ -117,7 +117,7 @@ export function CapabilitySection({ form, readOnly, data }: SectionProps) {
     <Section
       id="capabilities"
       title={t("能力")}
-      description={t("只开放任务需要的能力。技能先只给名称和描述，匹配任务后再加载全文，不会自动扩大工具权限；工具和 MCP 可以设成每次调用前确认。")}
+      description={t("只开放任务需要的能力。技能用到时才加载全文，不会扩大工具权限。")}
     >
       <ChoiceGroup
         form={form}
@@ -127,7 +127,7 @@ export function CapabilitySection({ form, readOnly, data }: SectionProps) {
         manage={{ name: "connections", tab: "skills" }}
         dangling={countOf(dangling, "skillIds")}
         hidden={countOf(hidden, "skillIds")}
-        empty={t("技能库为空。先上传 SKILL.md 或完整 ZIP 技能包，再绑定给 Agent。")}
+        empty={t("还没有技能。先上传 SKILL.md 或完整的 ZIP 技能包，再绑定给 Agent。")}
         items={of("skill").map((s) => ({
           id: s.id,
           title: s.name,
@@ -213,7 +213,7 @@ export function CapabilitySection({ form, readOnly, data }: SectionProps) {
         manage={{ name: "connections", tab: "integrations" }}
         dangling={countOf(dangling, "integrationIds")}
         hidden={countOf(hidden, "integrationIds")}
-        empty={t("还没有系统集成。可以在「连接与能力 → 系统集成」里让 AI 帮你新建。")}
+        empty={t("还没有系统集成。可以在「连接与能力 → 系统集成」里让集成构建助手帮你新建。")}
         items={of("integration").map((i) => {
           const tag = integrationTags(i);
           const conn = connectionState(conns.map[i.id]);
@@ -252,7 +252,7 @@ export function CapabilitySection({ form, readOnly, data }: SectionProps) {
 export function SubAgentSection({ form, readOnly, data, agentId }: SectionProps) {
   const others = data.resources.filter((r) => r.kind === "agent" && r.id !== agentId) as Resource<AgentConfig>[];
   return (
-    <Section id="subagents" title={t("子 Agent")} description={t("子 Agent 会作为 call_agent 工具交给本 Agent 调用。调用链最多 3 层，自动防环，子运行 token 计入本次。")}>
+    <Section id="subagents" title={t("子 Agent")} description={t("这个 Agent 可以把任务交给子 Agent。最多套 3 层，子 Agent 用掉的 token 计入这次运行。")}>
       <ChoiceGroup
         form={form}
         readOnly={readOnly}
@@ -284,7 +284,7 @@ export function ApprovalSection({ form, readOnly, data }: SectionProps) {
     >
       <h3 className="m-0 text-ui font-semibold text-ink">{FIELD_LABEL.autoApprove}</h3>
       {list.length === 0 ? (
-        <p className="m-0 text-caption text-ink-3">{t("当前没有免审批工具，所有标记了「调用前确认」的工具都会逐次询问。")}</p>
+        <p className="m-0 text-caption text-ink-3">{t("当前没有免审批工具，所有设成「调用前确认」的工具都会逐次询问。")}</p>
       ) : (
         <div className="rounded-lg border border-border-soft bg-surface px-3">
           {list.map((name) => (

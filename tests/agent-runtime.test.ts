@@ -21,7 +21,7 @@ test("providerOptions：演示模型排第一；选项写出模型、协议与�
 test("reasoningHint：所选连接不支持推理时提示档位不会生效；支持时不提示（spec §9.2）", () => {
   const res = [p("prov_1", { supportsReasoning: true }), p("prov_2", { supportsReasoning: false })];
   assert.equal(reasoningHint("prov_1", res), null);
-  assert.equal(reasoningHint("prov_2", res), "此模型连接不支持推理，档位不会生效");
+  assert.equal(reasoningHint("prov_2", res), "这个模型连接不支持推理，档位不会生效");
   assert.equal(reasoningHint("demo", res), "演示模型不使用推理，档位不会生效");
   assert.equal(reasoningHint("prov_gone", res), null);
 });

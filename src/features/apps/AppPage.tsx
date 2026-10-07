@@ -152,7 +152,7 @@ export function AppPage({
   const listInStore = async () => {
     try {
       await post("/store/listings", { ref: appRef });
-      toast.success(t("已上架到应用商店，所有空间的成员都能在「探索应用」里安装"));
+      toast.success(t("已上架到应用商店，所有工作空间的成员都能在「探索应用」里安装"));
     } catch (e) {
       toast.error(t("上架失败：{error}", { error: (e as Error).message }));
     }
@@ -228,7 +228,7 @@ export function AppPage({
           // 卸载会丢掉插槽绑定、已授权的权限和给 Agent 的工具；再装要重新授权（应用数据保留）
           ask({
             title: t("卸载「{name}」？", { name: detail.name }),
-            description: t("会从菜单移除，并清除你给它的授权、Agent 绑定和工具设置；你在应用里的数据会保留，重新安装时需要再次授权。"),
+            description: t("会从侧边栏移除，并清除你给它的授权、Agent 绑定和工具设置；你在应用里的数据会保留，重新安装时需要再次授权。"),
             confirmLabel: t("卸载"),
             onConfirm: uninstall,
           })

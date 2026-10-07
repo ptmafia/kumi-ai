@@ -29,7 +29,7 @@ export function AppPublishedCard({ assetId, name, url, version, canEdit }: { ass
     try {
       await patch(`/apps/${encodeURIComponent(ref)}/install`, { pinned });
       setDetail({ ...detail, install: { ...detail.install, pinned } });
-      toast.success(pinned ? t("已固定到菜单") : t("已从菜单取消固定"));
+      toast.success(pinned ? t("已固定到侧边栏") : t("已从侧边栏取消固定"));
     } catch (e) {
       toast.error((e as Error).message);
     }
@@ -61,7 +61,7 @@ export function AppPublishedCard({ assetId, name, url, version, canEdit }: { ass
         <div className="flex flex-wrap items-center gap-1.5 border-t border-divider pt-2">
           {detail.install.installed && (
             <Button variant="ghost" size="sm" onClick={() => void togglePin()}>
-              {detail.install.pinned ? t("取消固定") : t("固定到菜单")}
+              {detail.install.pinned ? t("取消固定") : t("固定到侧边栏")}
             </Button>
           )}
           {detail.mine && (
@@ -71,10 +71,10 @@ export function AppPublishedCard({ assetId, name, url, version, canEdit }: { ass
           )}
           {canEdit && detail.canEdit && (
             <Button variant="ghost" size="sm" onClick={() => prefillComposer(t("接着改「{name}」：", { name: detail.name }))}>
-              {t("继续迭代")}
+              {t("接着改")}
             </Button>
           )}
-          <span className="ml-auto text-caption text-ink-3">{detail.install.pinned ? t("已固定在左侧菜单") : t("没有固定在菜单")}</span>
+          <span className="ml-auto text-caption text-ink-3">{detail.install.pinned ? t("已固定在侧边栏") : t("没有固定在侧边栏")}</span>
         </div>
       )}
       {sharing && <ShareDialog assetId={assetId} name={name} kind="app" onClose={() => setSharing(false)} />}

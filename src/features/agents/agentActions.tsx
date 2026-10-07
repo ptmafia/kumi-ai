@@ -45,7 +45,7 @@ export function useAgentActions({
     <ConfirmDialog
       open={!!deleting}
       onClose={() => setDeleting(null)}
-      title={t("删除 Agent『{name}』？", { name: target?.name ?? "" })}
+      title={t("删除 Agent「{name}」？", { name: target?.name ?? "" })}
       description={deleteAgentDescription(parents)}
       errorPrefix={t("删除 Agent 失败：")}
       successMessage={t("Agent 已删除")}

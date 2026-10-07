@@ -288,7 +288,7 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
           )}
         </section>
         {canEdit && (
-          <aside aria-label={t("调试对话")} className="flex min-w-0 flex-1 flex-col border-l border-border-soft bg-surface-2">
+          <aside aria-label={t("调试会话")} className="flex min-w-0 flex-1 flex-col border-l border-border-soft bg-surface-2">
             <DebugPanel
               data={data}
               handoff={handoffSend}

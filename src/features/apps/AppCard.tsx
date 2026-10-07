@@ -56,7 +56,7 @@ export function AppCard({
         )}
         {onIterate && (
           <Button size="sm" variant="ghost" onClick={onIterate}>
-            {t("继续迭代")}
+            {t("接着改")}
           </Button>
         )}
         {onShare && (

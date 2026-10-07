@@ -58,7 +58,7 @@ export function WorkspaceMenu({ data, refresh }: { data: Bootstrap; refresh: () 
     } catch (e) {
       // 切换失败时恢复原来的工作空间，否则之后的请求都会带着切换失败的那个 id
       setWorkspace(prev);
-      toast.error(t("切换工作空间失败：{error}，请重试或刷新页面。", { error: (e as Error).message }));
+      toast.error(t("切换工作空间失败：{error}，请稍后重试或刷新页面。", { error: (e as Error).message }));
     }
   };
 
@@ -116,7 +116,7 @@ export function WorkspaceMenu({ data, refresh }: { data: Bootstrap; refresh: () 
             <span className="flex flex-col">
               {t("工作空间设置")}
               {/* mockup 04 的说明行（M0 报告遗留第 10 条）；非所有者只看得到两个子页 */}
-              <span className="text-micro text-ink-3">{isOwner(data.workspace.role) ? t("模型 · 成员 · API Key · 脚本执行") : t("模型连接 · 数据与存储")}</span>
+              <span className="text-micro text-ink-3">{isOwner(data.workspace.role) ? t("模型 · 成员 · API Key · 执行服务") : t("模型连接 · 数据与存储")}</span>
             </span>
           </DropdownMenuItem>
         </DropdownMenuContent>
@@ -134,7 +134,7 @@ export function WorkspaceMenu({ data, refresh }: { data: Bootstrap; refresh: () 
         <DialogContent className="w-[min(420px,calc(100vw-32px))]">
           <DialogHeader>
             <DialogTitle>{t("新建工作空间")}</DialogTitle>
-            <DialogDescription>{t("每个工作空间独立保存 Agent、凭证、记忆与会话。")}</DialogDescription>
+            <DialogDescription>{t("每个工作空间独立保存 Agent、凭据、记忆与会话。")}</DialogDescription>
           </DialogHeader>
           <form
             className="flex flex-col gap-4"

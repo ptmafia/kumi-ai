@@ -90,7 +90,7 @@ export const SET_KEYS: ReadonlySet<DraftKey> = new Set<DraftKey>(["skillIds", "t
 export const FIELD_LABEL: Record<DraftKey, string> = {
   name: t("名称"),
   description: t("描述"),
-  color: t("标识颜色"),
+  color: t("颜色"),
   starters: t("开场问题"),
   promptTemplates: t("提示词模板"),
   prompt: t("系统提示词"),
@@ -253,10 +253,10 @@ export const joinList = (items: string[]): string => items.join(locale() === "en
  */
 export const LIST_TEXT: Record<IdListKey, { limit: (n: number) => string; deleted: string; dangling: (n: number) => string; count: (n: number) => string }> = {
   skillIds: {
-    limit: (n) => t("最多选 {n} 个 Skill", { n }),
-    deleted: t("已删除的 Skill"),
-    dangling: (n) => (n === 1 ? t("配置里还有 1 个已删除的 Skill，保存时会自动移除。") : t("配置里还有 {n} 个已删除的 Skill，保存时会自动移除。", { n })),
-    count: (n) => (n === 1 ? t("1 个 Skill") : t("{n} 个 Skill", { n })),
+    limit: (n) => t("最多选 {n} 个技能", { n }),
+    deleted: t("已删除的技能"),
+    dangling: (n) => (n === 1 ? t("配置里还有 1 个已删除的技能，保存时会自动移除。") : t("配置里还有 {n} 个已删除的技能，保存时会自动移除。", { n })),
+    count: (n) => (n === 1 ? t("1 个技能") : t("{n} 个技能", { n })),
   },
   toolIds: {
     limit: (n) => t("最多选 {n} 个工具", { n }),

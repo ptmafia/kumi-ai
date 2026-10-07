@@ -74,17 +74,17 @@ export function AppBarView({
         {detail.source === "store" ? (
           <span className="text-caption text-ink-3">{t("来自应用商店 · {author}", { author: detail.ownerName || t("未知作者") })}</span>
         ) : (
-          detail.mine && <span className="text-caption text-ink-3">{detail.visibility === "workspace" ? t("已分享到空间") : detail.visibility === "folder" ? t("跟随目录") : t("仅自己可见")}</span>
+          detail.mine && <span className="text-caption text-ink-3">{detail.visibility === "workspace" ? t("已分享到工作空间") : detail.visibility === "folder" ? t("跟随目录") : t("仅自己可见")}</span>
         )}
         <span className="flex-1" />
         {onIterate && (
           <Button size="sm" variant="secondary" onClick={onIterate}>
-            {t("继续迭代")}
+            {t("接着改")}
           </Button>
         )}
         <label className="flex items-center gap-2 text-caption text-ink-3">
-          {t("固定到菜单")}
-          <Switch checked={detail.install.pinned} onCheckedChange={onTogglePin} aria-label={t("固定到菜单")} />
+          {t("固定到侧边栏")}
+          <Switch checked={detail.install.pinned} onCheckedChange={onTogglePin} aria-label={t("固定到侧边栏")} />
         </label>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -113,7 +113,7 @@ export function AppBarView({
             {t("应用让 Agent 执行「{name}」，等待你确认", { name: a.name })}
           </span>
           <Button size="sm" onClick={() => onDecide(a.actionId, true)}>
-            {t("批准")}
+            {t("允许执行")}
           </Button>
           <Button size="sm" variant="ghost" onClick={() => onDecide(a.actionId, false)}>
             {t("拒绝")}

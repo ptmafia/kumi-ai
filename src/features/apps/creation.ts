@@ -16,7 +16,7 @@ export const BUILTIN_TEMPLATES: BuiltinTemplate[] = [
     icon: "ClipboardList",
     title: t("表单收集"),
     summary: t("收集信息，自动汇总成表"),
-    prompt: t("做一个表单收集应用：大家填写表单（姓名、部门、内容、附件说明），提交后汇总到一张全空间共享的表里，可以按部门筛选、导出 CSV。"),
+    prompt: t("做一个表单收集应用：大家填写表单（姓名、部门、内容、附件说明），提交后汇总到一张工作空间共享的表里，可以按部门筛选、导出 CSV。"),
   },
   {
     id: "dashboard",
@@ -30,14 +30,14 @@ export const BUILTIN_TEMPLATES: BuiltinTemplate[] = [
     icon: "BadgeCheck",
     title: t("审批流"),
     summary: t("提交申请，负责人审批"),
-    prompt: t("做一个审批应用：成员提交申请（类型、金额、事由），负责人在列表里批准或驳回并填写意见，申请人能看到进度；数据全空间共享。"),
+    prompt: t("做一个审批应用：成员提交申请（类型、金额、事由），负责人在列表里批准或驳回并填写意见，申请人能看到进度；数据在工作空间内共享。"),
   },
   {
     id: "crm",
     icon: "Contact",
     title: t("客户名录"),
     summary: t("记录客户与跟进情况"),
-    prompt: t("做一个客户名录：记录客户公司、联系人、阶段、下次跟进日期和备注，支持搜索和按阶段筛选，到期未跟进的标红；数据全空间共享。"),
+    prompt: t("做一个客户名录：记录客户公司、联系人、阶段、下次跟进日期和备注，支持搜索和按阶段筛选，到期未跟进的标红；数据在工作空间内共享。"),
   },
   {
     id: "weekly",
@@ -51,7 +51,7 @@ export const BUILTIN_TEMPLATES: BuiltinTemplate[] = [
     icon: "KanbanSquare",
     title: t("待办看板"),
     summary: t("按状态拖动管理任务"),
-    prompt: t("做一个待办看板：待处理 / 进行中 / 已完成三列，任务有标题、负责人、截止日期，可以拖动换列，过期任务醒目提示；数据全空间共享。"),
+    prompt: t("做一个待办看板：待处理 / 进行中 / 已完成三列，任务有标题、负责人、截止日期，可以拖动换列，过期任务醒目提示；数据在工作空间内共享。"),
   },
   {
     id: "survey",
@@ -75,7 +75,7 @@ export function missingInfo(m: AppCreateReadiness["missing"][number]): { label: 
     case "viewer":
       return { label: t("你是查看者，不能做应用。需要编辑权限时请联系工作空间所有者。") };
     case "publish_unavailable":
-      return { label: t("这个 Studio 还没有开通应用发布（需要服务端配置 Cloudflare）。") };
+      return { label: t("这个 Studio 还没有开通应用发布，请联系平台管理员。") };
     case "publish_disabled":
       return { label: t("工作空间还没有开启应用发布。"), settings: "publish" };
     case "sandbox_missing":
@@ -91,7 +91,7 @@ export function stageOf(a: Pick<AppSummary, "listed" | "visibility">): AppStage 
   return a.visibility === "workspace" ? "shared" : a.visibility === "folder" ? "folder" : "private";
 }
 
-export const STAGE_LABEL: Record<AppStage, string> = { private: t("仅自己可见"), folder: t("跟随目录"), shared: t("已分享到空间"), listed: t("已上架商店") };
+export const STAGE_LABEL: Record<AppStage, string> = { private: t("仅自己可见"), folder: t("跟随目录"), shared: t("已分享到工作空间"), listed: t("已上架商店") };
 
 /** 描述的第一行作为标题预览（与服务端一致：最多 40 个字符） */
 export function titleOf(description: string): string {

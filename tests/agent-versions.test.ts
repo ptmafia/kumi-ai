@@ -36,7 +36,7 @@ test("diffAgent：老版本缺字段时按默认值补齐再比较；长提示�
   );
   assert.deepEqual(changes.map((c) => c.key), ["prompt", "skillIds"]);
   assert.equal(changes[0].before, "字".repeat(80) + "…（共 100 字）");
-  assert.equal(changes[1].before, "已删除的 Skill");
+  assert.equal(changes[1].before, "已删除的技能");
 });
 
 test("versionSummary：没有差异、不超过 3 项、超过 3 项", () => {
@@ -58,7 +58,7 @@ test("missingReferences / describeMissing：列出版本里已经不存在的 Sk
     { key: "subAgentIds", id: "agent_gone" },
     { key: "providerId", id: "prov_gone" },
   ]);
-  assert.equal(describeMissing(m), "1 个 Skill、2 个工具、1 个子 Agent、1 个模型连接");
+  assert.equal(describeMissing(m), "1 个技能、2 个工具、1 个子 Agent、1 个模型连接");
   assert.deepEqual(missingReferences({ prompt: "p", providerId: "prov_1", toolIds: ["tool_1"] }, resources), []);
 });
 

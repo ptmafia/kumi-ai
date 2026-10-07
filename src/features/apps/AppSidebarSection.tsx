@@ -72,7 +72,7 @@ export function AppSidebarSection({
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" className="w-40">
-                  <DropdownMenuItem onSelect={() => onUnpin(p.ref)}>{t("从菜单取消固定")}</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => onUnpin(p.ref)}>{t("从侧边栏取消固定")}</DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             </li>

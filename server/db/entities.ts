@@ -174,7 +174,10 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       userId: key({ nullable: false }),
       expiresAt: ms({ nullable: false }),
     },
-    indices: [{ name: "idx_auth_sessions_user", columns: ["userId"] }],
+    indices: [
+      { name: "idx_auth_sessions_user", columns: ["userId"] },
+      { name: "idx_auth_sessions_expires", columns: ["expiresAt"] },
+    ],
   });
 
   Workspaces = new EntitySchema<WorkspaceRow>({
@@ -236,7 +239,10 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       /** 由应用发起的会话属于哪个用户（续聊只能续自己的） */
       appUserId: key({ nullable: true }),
     },
-    indices: [{ name: "idx_sessions_workspace", columns: ["workspaceId", "updatedAt"] }],
+    indices: [
+      { name: "idx_sessions_workspace", columns: ["workspaceId", "updatedAt"] },
+      { name: "idx_sessions_active_run", columns: ["activeRun"] },
+    ],
   });
 
   Runs = new EntitySchema<RunRow>({
@@ -265,6 +271,9 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     indices: [
       { name: "idx_runs_workspace", columns: ["workspaceId", "createdAt"] },
       { name: "idx_runs_parent", columns: ["parentRunId"] },
+      { name: "idx_runs_status_heartbeat", columns: ["status", "heartbeatAt"] },
+      { name: "idx_runs_instance_status", columns: ["instanceId", "status"] },
+      { name: "idx_runs_session", columns: ["sessionId", "createdAt"] },
     ],
   });
 
@@ -346,6 +355,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       userId: key({ nullable: false }),
       expiresAt: ms({ nullable: false }),
     },
+    indices: [{ name: "idx_oauth_states_expires", columns: ["expiresAt"] }],
   });
 
   Audit = new EntitySchema<AuditRow>({

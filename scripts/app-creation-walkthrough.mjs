@@ -219,7 +219,7 @@ try {
     await ja.reload();
     await ja.getByRole("button", { name: "アプリを作成" }).first().click({ timeout: 15000 });
     const dlg = ja.getByRole("dialog");
-    await dlg.getByRole("radio", { name: "既存アプリを改善" }).waitFor({ timeout: 10000 });
+    await dlg.getByRole("radio", { name: "既存のアプリを修正" }).waitFor({ timeout: 10000 });
     await dlg.getByText("どんなアプリを作りますか？").waitFor();
   });
   await step(ja, "日文-我的", async () => {

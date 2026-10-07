@@ -164,7 +164,7 @@ function Overview() {
   return (
     <section aria-label={t("各 Agent 最近 7 天的质量")} className="overflow-hidden rounded-lg border border-border-soft bg-surface">
       <div className="grid grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))] gap-3 border-b border-divider px-4 py-2 text-caption text-ink-3 max-md:hidden">
-        <span>Agent</span>
+        <span>{t("Agent")}</span>
         <span>{t("最近 7 天评估")}</span>
         <span>{t("通过率")}</span>
         <span>{t("自动评估")}</span>

@@ -185,9 +185,9 @@ export function StartEvalDialog({
           )}
           {!single && (
             <label className="flex flex-col gap-1.5">
-              <span className="text-caption font-medium text-ink-2">Agent</span>
+              <span className="text-caption font-medium text-ink-2">{t("Agent")}</span>
               <Select value={agentId} onValueChange={setAgentId}>
-                <SelectTrigger aria-label="Agent" className="w-full sm:w-80">
+                <SelectTrigger aria-label={t("Agent")} className="w-full sm:w-80">
                   <SelectValue placeholder={t("选择 Agent…")} />
                 </SelectTrigger>
                 <SelectContent>

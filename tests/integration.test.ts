@@ -1527,10 +1527,17 @@ test("MCP OAuth：发起授权、回调换取 token，凭证加密落库", async
   const state = authUrl.searchParams.get("state")!;
   assert.ok(state, "应带 state");
 
+  // 回调绑定发起授权的浏览器（安全审查 C3）：没有发起时下发的 Cookie（例如攻击者把授权链接发给别人点）一律拒绝，不换 token
+  const bound = String(start.headers.get("set-cookie") || "");
+  assert.match(bound, /pi_oauth_state=/);
+  assert.match(bound, /SameSite=Lax/);
   const before = oauthTokenCalls;
+  const stranger = await fetch(base + "/api/mcp/oauth/callback?code=fixture-code&state=" + state, { redirect: "manual" });
+  assert.equal(stranger.status, 403);
+  assert.equal(oauthTokenCalls, before, "别的浏览器回调不能换 token");
   const callback = await fetch(
     base + "/api/mcp/oauth/callback?code=fixture-code&state=" + state,
-    { redirect: "manual" },
+    { redirect: "manual", headers: { cookie: bound.split(";")[0] } },
   );
   const callbackBody = await callback.text();
   assert.ok(
@@ -1552,7 +1559,7 @@ test("MCP OAuth：发起授权、回调换取 token，凭证加密落库", async
 
   const unknownState = await fetch(
     base + "/api/mcp/oauth/callback?code=x&state=not-a-real-state",
-    { redirect: "manual" },
+    { redirect: "manual", headers: { cookie: "pi_oauth_state=not-a-real-state" } },
   );
   assert.equal(unknownState.status, 400, "未知 state 必须被拒");
 });

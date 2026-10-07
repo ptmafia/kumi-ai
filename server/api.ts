@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import { deleteSessionUploads, readUpload } from "./studio/uploads";
 import { destroySessionSandbox } from "./studio/sandbox";
 import { readAssetFile } from "./studio/assets";
@@ -104,7 +105,7 @@ import { maybeGenerateTitle } from "./studio/session-title";
 import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core";
 import { connectMcp } from "./mcp";
 import { auth as mcpAuth } from "@modelcontextprotocol/sdk/client/auth.js";
-import { oauthProviderFor, takePendingAuth } from "./oauth";
+import { oauthProviderFor, oauthStateCookie, oauthStateFromCookie, studioBaseUrl, takePendingAuth } from "./oauth";
 import { validateUrl, safeHeaders, safeFetch } from "./network";
 import { invalidateWorkspaceSecrets, workspaceRedactor } from "./redact";
 import type { AgentConfig, Kind } from "../shared/types";
@@ -146,6 +147,17 @@ function ensureOrigin(req: IncomingMessage) {
     if (u!.host !== req.headers.host) fail(403, "拒绝跨站请求");
   }
   if (req.headers["sec-fetch-site"] === "cross-site") fail(403, "拒绝跨站请求");
+}
+const INLINE_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+/** 首次初始化是否需要口令：生产环境一律需要（新部署谁先访问谁成为所有者，安全审查 C6）；设了 SETUP_TOKEN 也需要 */
+const setupTokenRequired = () => process.env.NODE_ENV === "production" || !!process.env.SETUP_TOKEN;
+function checkSetupToken(given: unknown) {
+  if (!setupTokenRequired()) return;
+  const expected = String(process.env.SETUP_TOKEN || "");
+  if (!expected) fail(403, "生产环境初始化前需要先设置环境变量 SETUP_TOKEN，并在初始化时填写它");
+  const a = Buffer.from(String(given ?? ""));
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) fail(403, "初始化口令不正确");
 }
 /** 打开着的运行事件流：停机前逐个发 {type:"reconnect"} 并结束，前端立即从游标续传到别的实例（事件在 events 表里）。 */
 const openRunStreams = new Set<() => void>();
@@ -273,6 +285,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           setupRequired: !(await repo(Users).exists()),
           user: (await getUser(req)) || null,
           allowSignup: process.env.ALLOW_SIGNUP === "true",
+          setupTokenRequired: setupTokenRequired(),
         });
       if (
         method === "POST" &&
@@ -280,6 +293,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       ) {
         limitLogin(req);
         const body = await json(req, 10000);
+        if (parts[1] === "setup") checkSetupToken((body as { setupToken?: unknown })?.setupToken);
         const user =
           parts[1] === "login"
             ? (await signIn(body))
@@ -316,6 +330,12 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     ) {
       const state = url.searchParams.get("state") || "";
       const code = url.searchParams.get("code") || "";
+      // 回调必须来自发起授权的那个浏览器：否则攻击者可以把自己发起的授权链接发给别人点，把别人的账号授权写进自己的连接
+      if (!state || oauthStateFromCookie(req.headers.cookie) !== state) {
+        res.writeHead(403, { "Content-Type": "text/html; charset=utf-8" });
+        res.end('<!doctype html><meta charset=utf-8><title>授权未完成</title><body style="font-family:system-ui;padding:3rem;text-align:center"><h1>授权未完成</h1><p>请在发起授权的同一个浏览器里完成授权，或回到 Pi Studio 重新发起。</p></body>');
+        return;
+      }
       const entry = await takePendingAuth(state);
       if (!entry) fail(400, "授权状态无效或已过期，请重新发起授权");
       if (!code) fail(400, "授权服务器未返回 code");
@@ -324,7 +344,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       const provider = (await oauthProviderFor(
         authCtx,
         entry.resourceId,
-        `http://${req.headers.host || "localhost"}`,
+        studioBaseUrl(req),
       ));
       await mcpAuth(provider, {
         serverUrl: r.data.url,
@@ -802,7 +822,15 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const idx = Number(parts[5]);
         if (!Number.isInteger(idx) || idx < 0) fail(400, "图片序号无效");
         const img = await readEntryImage(ctx, s.id, parts[3], idx);
-        res.writeHead(200, { "Content-Type": img.mimeType, "Content-Length": img.bytes.byteLength, "Cache-Control": "private, max-age=3600" });
+        // 只把位图类型内联给浏览器；其他类型（svg / html 等可执行内容）一律按附件下载，并加 CSP 沙箱（安全审查 C8）
+        const inline = INLINE_IMAGE_TYPES.has(img.mimeType);
+        res.writeHead(200, {
+          "Content-Type": inline ? img.mimeType : "application/octet-stream",
+          "Content-Length": img.bytes.byteLength,
+          "Cache-Control": "private, max-age=3600",
+          "Content-Security-Policy": "sandbox; default-src 'none'",
+          ...(inline ? {} : { "Content-Disposition": "attachment" }),
+        });
         res.end(Buffer.from(img.bytes));
         return;
       }
@@ -1010,8 +1038,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     if (parts[0] === "mcp" && parts[2] === "authorize" && method === "POST") {
       requireOwner(ctx);
       const r = await resource(ctx, parts[1], "mcp");
-      const origin = `http://${req.headers.host || "localhost"}`;
-      const provider = await oauthProviderFor(ctx, r.id, origin);
+      const provider = await oauthProviderFor(ctx, r.id, studioBaseUrl(req));
       const outcome = await mcpAuth(provider, {
         serverUrl: r.data.url,
         fetchFn: safeFetch as any,
@@ -1020,6 +1047,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         return send(res, { authorized: true, authorizationUrl: null });
       if (!provider.authorizationUrl) fail(502, "授权服务器未返回跳转地址");
       await audit(ctx, "mcp.authorize.start", r.id);
+      const state = provider.authorizationUrl!.searchParams.get("state");
+      if (state) res.setHeader("Set-Cookie", oauthStateCookie(state));
       return send(res, {
         authorized: false,
         authorizationUrl: provider.authorizationUrl.toString(),

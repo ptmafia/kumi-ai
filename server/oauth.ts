@@ -196,6 +196,30 @@ export class StudioOAuthProvider implements OAuthClientProvider {
   }
 }
 
+/**
+ * OAuth 回调等对外地址的基准：生产用配置的 STUDIO_PUBLIC_URL（https，与在授权服务器上登记的一致）；
+ * 没配时（本地开发）退回请求的 Host，再退回本机监听地址。
+ */
+export function studioBaseUrl(req?: { headers: { host?: string } }): string {
+  const pub = String(process.env.STUDIO_PUBLIC_URL || "").trim().replace(/\/+$/, "");
+  if (pub) return pub;
+  if (req?.headers.host) return `http://${req.headers.host}`;
+  return `http://${process.env.HOST || "127.0.0.1"}:${process.env.PORT || 3008}`;
+}
+
+/** 绑定发起授权的浏览器（安全审查 C3）：发起时下发、回调时核对的 Cookie。SameSite=Lax——从授权服务器跳回是跨站顶层跳转，Strict 的会话 Cookie 不会带上。 */
+export const OAUTH_STATE_COOKIE = "pi_oauth_state";
+export function oauthStateCookie(state: string): string {
+  return `${OAUTH_STATE_COOKIE}=${state}; Path=/api/mcp/oauth; HttpOnly; SameSite=Lax; Max-Age=900${process.env.COOKIE_SECURE === "true" ? "; Secure" : ""}`;
+}
+export function oauthStateFromCookie(cookieHeader: string | undefined): string | undefined {
+  for (const part of String(cookieHeader || "").split(";")) {
+    const [k, ...v] = part.trim().split("=");
+    if (k === OAUTH_STATE_COOKIE) return v.join("=");
+  }
+  return undefined;
+}
+
 export async function oauthProviderFor(
   ctx: Context,
   resourceId: string,

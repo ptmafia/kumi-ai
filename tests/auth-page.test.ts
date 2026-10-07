@@ -53,6 +53,10 @@ test("authRequest：初始化时姓名去掉首尾空格，只有空格就在表
     body: { name: "小王", email: "a@b.co", password: " pass word 1 " },
   });
   assert.deepEqual(authRequest(true, { name: " \u3000 ", email: "a@b.co", password: "x".repeat(10) }), { error: "请填写怎么称呼你，不能只有空格。" });
+  // 生产环境初始化要带运维设置的口令（安全审查 C6）：填了就发，去掉首尾空格
+  assert.deepEqual(authRequest(true, { name: "小王", email: "a@b.co", password: "x".repeat(10), setupToken: " tok " }), {
+    body: { name: "小王", email: "a@b.co", password: "x".repeat(10), setupToken: "tok" },
+  });
   // 登录不需要姓名，也不发
   assert.deepEqual(authRequest(false, { name: "", email: " a@b.co", password: "p" }), { body: { email: "a@b.co", password: "p" } });
 });

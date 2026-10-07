@@ -1,5 +1,5 @@
-import { useRef, useState } from "react";
-import { post } from "@/api";
+import { useEffect, useRef, useState } from "react";
+import { api, post } from "@/api";
 import { BrandMark } from "@/app/Brand";
 import { Field } from "@/components/Field";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -17,13 +17,14 @@ export const authErrorText = (setup: boolean, reason: string) =>
  */
 export function authRequest(
   setup: boolean,
-  f: { name: string; email: string; password: string },
-): { body: { name?: string; email: string; password: string } } | { error: string } {
+  f: { name: string; email: string; password: string; setupToken?: string },
+): { body: { name?: string; email: string; password: string; setupToken?: string } } | { error: string } {
   const email = f.email.trim();
   if (!setup) return { body: { email, password: f.password } };
   const name = f.name.trim();
   if (!name) return { error: "请填写怎么称呼你，不能只有空格。" };
-  return { body: { name, email, password: f.password } };
+  const setupToken = f.setupToken?.trim();
+  return { body: { name, email, password: f.password, ...(setupToken ? { setupToken } : {}) } };
 }
 
 /**
@@ -56,13 +57,22 @@ export function AuthForm({ setup, onDone }: { setup: boolean; onDone: () => void
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const nameRef = useRef<HTMLInputElement>(null);
+  // 生产环境首次初始化要填运维设置的 SETUP_TOKEN（server/api.ts checkSetupToken）
+  const [setupToken, setSetupToken] = useState("");
+  const [tokenRequired, setTokenRequired] = useState(false);
+  useEffect(() => {
+    if (!setup) return;
+    void api<{ setupTokenRequired?: boolean }>("/auth/status")
+      .then((s) => setTokenRequired(!!s.setupTokenRequired))
+      .catch(() => undefined);
+  }, [setup]);
   return (
     <form
       className="flex flex-col gap-3"
       onSubmit={async (e) => {
         e.preventDefault();
         if (busy) return;
-        const req = authRequest(setup, { name, email, password });
+        const req = authRequest(setup, { name, email, password, setupToken });
         if ("error" in req) {
           setError(req.error);
           nameRef.current?.focus();
@@ -100,6 +110,11 @@ export function AuthForm({ setup, onDone }: { setup: boolean; onDone: () => void
           placeholder={setup ? "设置登录密码" : "输入密码"}
         />
       </Field>
+      {setup && tokenRequired && (
+        <Field label="初始化口令" help="部署时设置的 SETUP_TOKEN，向运维人员索取。">
+          <Input type="password" autoComplete="off" value={setupToken} onChange={(e) => setSetupToken(e.target.value)} required maxLength={200} />
+        </Field>
+      )}
       {error && (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>

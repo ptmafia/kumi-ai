@@ -51,6 +51,9 @@ const server = createServer((req, res) => {
   void (async () => {
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "same-origin");
+    // 安全头（安全审查 C5）：不允许别的站点嵌入 Studio（防点击劫持审批按钮）；https 部署加 HSTS
+    res.setHeader("X-Frame-Options", "SAMEORIGIN");
+    if (config.cookieSecure) res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
     if (handleHealth(req, res)) return;
     const reqId = String(req.headers["x-request-id"] || "").slice(0, 100) || randomUUID();
     (req as { reqId?: string }).reqId = reqId;
@@ -75,6 +78,7 @@ const server = createServer((req, res) => {
       return;
     }
     if (vite) return void vite.middlewares(req, res);
+    res.setHeader("Content-Security-Policy", PAGE_CSP);
     serveStatic(req, res, clientDir!);
   })().catch((e) => {
     log.error("请求处理异常", { url: req.url, err: e });
@@ -82,6 +86,23 @@ const server = createServer((req, res) => {
     else res.destroy();
   });
 });
+/** 页面的内容安全策略（与 index.html 里的 meta 同时生效）：脚本只来自本站；预览窗口（<object> 嵌 https 预览地址、PDF 的 blob）、
+ * 应用 / 资产窗口（iframe 嵌 https 发布地址）照常；图片只允许本站、data（应用图标）与 blob。 */
+const PAGE_CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "connect-src 'self'",
+  "frame-src https:",
+  "object-src 'self' blob: https:",
+  "media-src 'self' blob:",
+  "worker-src 'self' blob:",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'self'",
+].join("; ");
 // 负载均衡的空闲连接超时通常 60s：Node 的 keepAlive 要比它长，否则会偶发 502（LB 复用了 Node 已关的连接）
 server.keepAliveTimeout = num("KEEP_ALIVE_TIMEOUT_MS", 65_000);
 server.headersTimeout = server.keepAliveTimeout + 1_000;

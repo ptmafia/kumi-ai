@@ -64,7 +64,15 @@ test("SIGTERM 排空：readyz 立即 503，排空期间普通请求照常；随�
     const api = await fetch(`${base}/api/auth/status`);
     assert.equal(api.headers.get("x-app-version"), "t-1");
     assert.ok(api.headers.get("x-request-id"));
-    assert.equal((await fetch(`${base}/some/route`)).status, 200, "SPA 回落 index.html");
+    const page = await fetch(`${base}/some/route`);
+    assert.equal(page.status, 200, "SPA 回落 index.html");
+    // 安全头（安全审查 C5）：页面不允许被别的站点嵌入（防点击劫持），脚本只能来自本站
+    const csp = page.headers.get("content-security-policy") || "";
+    assert.match(csp, /frame-ancestors 'self'/);
+    assert.match(csp, /script-src 'self'/);
+    assert.match(csp, /object-src [^;]*https:/, "项目预览用 <object> 嵌 https 预览地址");
+    assert.equal(page.headers.get("x-frame-options"), "SAMEORIGIN");
+    assert.equal(api.headers.get("x-frame-options"), "SAMEORIGIN");
     assert.ok(existsSync(join(dir, "data", ".server-lock")));
 
     child.kill("SIGTERM");

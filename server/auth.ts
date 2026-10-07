@@ -28,14 +28,23 @@ export const accountSchema = z.object({
   name: z.string().min(1).max(60),
   password: z.string().min(10).max(128),
 });
+/**
+ * 会话 Cookie 名：生产（COOKIE_SECURE，https）用 __Host- 前缀——浏览器只接受 Secure、Path=/、不带 Domain 的写入，
+ * 同站的子域（例如发布出去的应用）既不能写入也不能覆盖它（安全审查 C5 的 cookie tossing）。开发（http）用普通名字。
+ */
+export const sessionCookieName = () => (process.env.COOKIE_SECURE === "true" ? "__Host-pi_session" : "pi_session");
+function sessionToken(req: Pick<IncomingMessage, "headers">): string | undefined {
+  const name = sessionCookieName() + "=";
+  return req.headers.cookie
+    ?.split(";")
+    .map((x) => x.trim())
+    .find((x) => x.startsWith(name))
+    ?.slice(name.length);
+}
 export async function getUser(
   req: IncomingMessage,
 ): Promise<{ id: string; email: string; name: string } | undefined> {
-  const raw = req.headers.cookie
-    ?.split(";")
-    .find((x) => x.trim().startsWith("pi_session="))
-    ?.trim()
-    .slice("pi_session=".length);
+  const raw = sessionToken(req);
   if (!raw) return undefined;
   const row = await repo(AuthSessions)
     .createQueryBuilder("s")
@@ -102,32 +111,73 @@ export async function setLogin(res: ServerResponse, userId: string) {
   });
   res.setHeader(
     "Set-Cookie",
-    `pi_session=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=604800${process.env.COOKIE_SECURE === "true" ? "; Secure" : ""}`,
+    `${sessionCookieName()}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=604800${process.env.COOKIE_SECURE === "true" ? "; Secure" : ""}`,
   );
 }
 export async function logout(req: IncomingMessage, res: ServerResponse) {
-  const token = req.headers.cookie
-    ?.split(";")
-    .find((x) => x.trim().startsWith("pi_session="))
-    ?.trim()
-    .slice(11);
+  const token = sessionToken(req);
   if (token)
     await repo(AuthSessions).delete({ token: sha(token) });
   res.setHeader(
     "Set-Cookie",
-    "pi_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0",
+    `${sessionCookieName()}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${process.env.COOKIE_SECURE === "true" ? "; Secure" : ""}`,
   );
 }
+/**
+ * 真实客户端 IP（安全审查 C4）：在负载均衡 / 反向代理后面，socket 地址都是代理的。TRUST_PROXY=N 表示前面有 N 层可信代理，
+ * 取 X-Forwarded-For 里倒数第 N 个（最后一层可信代理追加的那个，客户端自己塞进去的前缀不算）。默认 0：不信任该头。
+ */
+export function clientIp(req: Pick<IncomingMessage, "headers" | "socket">): string {
+  const remote = req.socket?.remoteAddress || "local";
+  const trust = Math.max(0, Math.floor(Number(process.env.TRUST_PROXY) || 0));
+  if (!trust) return remote;
+  const hops = String(req.headers["x-forwarded-for"] || "")
+    .split(",")
+    .map((x) => x.trim())
+    .filter(Boolean);
+  hops.push(remote);
+  return hops[Math.max(0, hops.length - 1 - trust)];
+}
+
+const LOGIN_PER_IP_PER_MINUTE = 30;
+const EMAIL_FAILURES_MAX = 10;
+const EMAIL_WINDOW_MS = 15 * 60_000;
 const attempts = new Map<string, { count: number; since: number }>();
-export function limitLogin(req: IncomingMessage) {
-  const key = req.socket.remoteAddress || "local";
+const emailFailures = new Map<string, { count: number; since: number }>();
+export function _resetLoginLimitsForTests() {
+  attempts.clear();
+  emailFailures.clear();
+}
+// 限流表定期清理过期项（否则每个来过的 IP / 邮箱 / Key 都永久占一条）
+setInterval(() => {
+  const t = now();
+  for (const [k, v] of attempts) if (t - v.since > 60_000) attempts.delete(k);
+  for (const [k, v] of emailFailures) if (t - v.since > EMAIL_WINDOW_MS) emailFailures.delete(k);
+  for (const [k, v] of rateWindows) if (v.resetAt <= t) rateWindows.delete(k);
+}, 5 * 60_000).unref();
+
+/** 登录 / 注册 / 接受邀请的入口限流：按真实客户端 IP，每分钟 30 次。 */
+export function limitLogin(req: Pick<IncomingMessage, "headers" | "socket">) {
+  const key = clientIp(req);
   const a = attempts.get(key);
   if (!a || now() - a.since > 60_000) {
     attempts.set(key, { count: 1, since: now() });
     return;
   }
-  if (++a.count > 12) fail(429, "登录尝试过于频繁，请稍后重试");
+  if (++a.count > LOGIN_PER_IP_PER_MINUTE) fail(429, "登录尝试过于频繁，请稍后重试");
 }
+/** 按邮箱限制失败次数：分布式撞库换 IP 也绕不过去 */
+function emailLocked(email: string): boolean {
+  const f = emailFailures.get(email);
+  return !!f && now() - f.since <= EMAIL_WINDOW_MS && f.count >= EMAIL_FAILURES_MAX;
+}
+function noteEmailFailure(email: string) {
+  const f = emailFailures.get(email);
+  if (!f || now() - f.since > EMAIL_WINDOW_MS) emailFailures.set(email, { count: 1, since: now() });
+  else f.count++;
+}
+/** 账号不存在时用来比对的固定哈希：让「邮箱没注册」和「密码不对」耗时一样，不能靠响应时间探测邮箱 */
+const DUMMY_HASH = hashPassword("pi-studio-dummy-password");
 export async function signUp(input: any, isSetup = false) {
   const data = parse(accountSchema, input);
   // scrypt 是同步 CPU 计算，放在事务外先算好，事务体内只剩数据库调用
@@ -180,8 +230,13 @@ export async function signIn(input: any) {
     }),
     input,
   );
+  if (emailLocked(x.email)) fail(429, "这个账号的密码错误次数过多，请 15 分钟后再试");
   const u = await repo(Users).findOneBy({ email: x.email });
-  if (!u || !checkPassword(x.password, u.password))
+  const ok = checkPassword(x.password, u ? u.password : DUMMY_HASH);
+  if (!u || !ok) {
+    noteEmailFailure(x.email);
     fail(401, "邮箱或密码不正确");
+  }
+  emailFailures.delete(x.email);
   return { id: u!.id, email: u!.email, name: u!.name };
 }

@@ -118,7 +118,7 @@ export function listPath(o: { folderId?: string; scope: LibraryScope; kind: Libr
 }
 
 /** GET /assets 的一页：目录在前、其余按更新时间倒序（服务端排好）；ancestors 只在第一页有 */
-export type LibraryPage = { items: LibraryItem[]; ancestors?: { id: string; name: string }[]; nextCursor: string | null };
+export type LibraryPage = { items: LibraryItem[]; ancestors?: { id: string; name: string }[]; nextCursor: string | null; total?: number };
 
 /**
  * 接上一页：保持服务端给的顺序（不跨页重排，否则目录在前 / 时间倒序会被打乱），按 id 去掉重复的

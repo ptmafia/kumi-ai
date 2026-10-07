@@ -28,6 +28,7 @@ import {
   Runs,
   ApiKeys,
   Audit,
+  Assets,
 } from "./db/entities.ts";
 import { assetSecret, assetVersion, assetVersions, createAsset, getAsset, listAssets, updateAsset, type AssetMeta, type LoadedAsset } from "./assets/repo";
 import { assetKindFor, type AssetKind, type WireKind } from "./assets/codecs";
@@ -206,6 +207,27 @@ export async function resource(ctx: Context, rid: string, kind?: Kind, o: { incl
   if (!kind && !DEFAULT_LIST_KINDS.includes(a.kind) && a.kind !== "folder") return toResource(a);
   return toResource(a);
 }
+/** bootstrap 与 GET /resources 列出的类型：配置类。页面、文件、应用数量可以很大，按需读（资产库分页、会话的产出、详情页） */
+export const CONFIG_LIST_KINDS: AssetKind[] = ["agent", "skill", "tool", "mcp", "provider", "memory"];
+
+/**
+ * 这个会话产出的页面、文件、应用（会话里的资产卡片用）：按资产摘要里的 sessionId 找，再按当前用户的权限过滤。
+ * 页面正文不带（卡片按需取）。
+ */
+export async function sessionArtifacts(ctx: Context, sessionId: string): Promise<Resource[]> {
+  const rows = await repo(Assets)
+    .createQueryBuilder("a")
+    .select(["a.id"])
+    .where("a.workspaceId = :ws", { ws: ctx.workspaceId })
+    .andWhere("a.kind IN (:...kinds)", { kinds: ["page", "file", "app"] })
+    .andWhere("a.deletedAt IS NULL")
+    .andWhere("a.summary LIKE :sid", { sid: `%"sessionId":"${sessionId.replace(/[^A-Za-z0-9_-]/g, "")}"%` })
+    .limit(500)
+    .getMany();
+  if (!rows.length) return [];
+  return (await listAssets(ctx, { kinds: ["page", "file", "app"], ids: rows.map((r) => r.id), withData: true, pageContent: false })).map(toResource);
+}
+
 export async function resources(ctx: Context, kind?: Kind, o: { includeHidden?: boolean; pageContent?: boolean } = {}): Promise<Resource[]> {
   const list = await listAssets(o.includeHidden ? { ...ctx, system: true } : ctx, { kinds: kind ? assetKindsOf(kind) : DEFAULT_LIST_KINDS, withData: true, pageContent: o.pageContent });
   return list.map(toResource);

@@ -8,7 +8,7 @@ import { fail, type Context } from "../store";
 import { CONFIG_LIKE, OWNER_MANAGED, roleCap } from "./acl";
 
 export type ListScope = "all" | "mine" | "shared" | "trash";
-export type ListFilter = { kinds?: string[]; parentId?: string | null; scope?: ListScope; q?: string };
+export type ListFilter = { kinds?: string[]; parentId?: string | null; scope?: ListScope; q?: string; ids?: string[] };
 
 const VISIBLE = ["view", "edit"];
 
@@ -23,6 +23,7 @@ function scopedBase(ctx: Context, f: ListFilter): SelectQueryBuilder<AssetRow> {
   const qb = repo(Assets).createQueryBuilder("a").where("a.workspaceId = :ws", { ws: ctx.workspaceId });
   qb.andWhere(scope === "trash" ? "a.deletedAt IS NOT NULL" : "a.deletedAt IS NULL");
   if (f.kinds?.length) qb.andWhere("a.kind IN (:...kinds)", { kinds: f.kinds });
+  if (f.ids) qb.andWhere("a.id IN (:...ids)", { ids: f.ids.length ? f.ids : ["-"] });
   if (f.parentId !== undefined) qb.andWhere(f.parentId === null ? "a.parentId IS NULL" : "a.parentId = :parentId", { parentId: f.parentId });
   if (scope === "mine") qb.andWhere("a.ownerId = :me", { me: ctx.userId });
   if (scope === "shared") qb.andWhere("a.ownerId <> :me", { me: ctx.userId });
@@ -87,6 +88,11 @@ function decodeCursor(s: string | undefined | null): Cursor | null {
 }
 
 /** 一页：目录在前，其余按更新时间倒序；返回下一页游标（没有更多时为 null） */
+/** 符合筛选、当前用户看得到的总数（资产库底部「已显示 x / 共 n 项」）；同一套权限 SQL，只第一页算 */
+export async function countVisible(ctx: Context, f: ListFilter): Promise<number> {
+  return scopedBase(ctx, f).getCount();
+}
+
 export async function pageVisible(ctx: Context, f: ListFilter, o: { cursor?: string | null; limit: number }): Promise<{ rows: AssetRow[]; nextCursor: string | null }> {
   const cursor = decodeCursor(o.cursor);
   const wantFolders = !f.kinds?.length || f.kinds.includes("folder");

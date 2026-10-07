@@ -75,7 +75,7 @@ type Append = { status: "idle" } | { status: "loading" } | { status: "error"; me
 type Listing =
   | { status: "loading" }
   | { status: "error"; message: string }
-  | { status: "ready"; items: LibraryItem[]; ancestors: { id: string; name: string }[]; nextCursor: string | null; append: Append };
+  | { status: "ready"; items: LibraryItem[]; ancestors: { id: string; name: string }[]; nextCursor: string | null; append: Append; total: number | null };
 type RowAction = "rename" | "share" | "delete" | "move" | "transfer";
 type Pending = { type: RowAction; item: LibraryItem } | { type: "folder" } | { type: "empty-trash"; before: number; count: number | null } | null;
 type Person = { id: string; name: string; email: string; role: string };
@@ -113,7 +113,7 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
     const mine = ++seq.current;
     try {
       const r = await api<LibraryPage>(listPath({ folderId, scope, kind, q }));
-      if (mine === seq.current) setListing({ status: "ready", items: r.items, ancestors: r.ancestors ?? [], nextCursor: r.nextCursor, append: { status: "idle" } });
+      if (mine === seq.current) setListing({ status: "ready", items: r.items, ancestors: r.ancestors ?? [], nextCursor: r.nextCursor, append: { status: "idle" }, total: r.total ?? null });
     } catch (e) {
       if (mine === seq.current) setListing({ status: "error", message: (e as Error).message });
     }
@@ -345,6 +345,12 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
             </li>
           )}
         </ul>
+        {/* 分页说明：符合当前筛选、你看得到的总数，已经显示了多少（滚到底自动加载下一页） */}
+        {listing.status === "ready" && listing.total !== null && listing.items.length > 0 && (
+          <p className="m-0 px-1 pt-2 text-right text-caption tabular-nums text-ink-3">
+            {listing.nextCursor ? t("已显示 {shown} / 共 {total} 项", { shown: listing.items.length, total: listing.total }) : t("共 {total} 项", { total: listing.total })}
+          </p>
+        )}
         </div>
       )}
 

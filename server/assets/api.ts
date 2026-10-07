@@ -197,7 +197,7 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
     });
     // 面包屑只在第一页给（翻页时不变）
     const first = !url.searchParams.get("cursor");
-    h.send(res, { items: await present(ctx, page.items), ancestors: flat || !first ? [] : await ancestors(ctx, parentParam || null), nextCursor: page.nextCursor });
+    h.send(res, { items: await present(ctx, page.items), ancestors: flat || !first ? [] : await ancestors(ctx, parentParam || null), nextCursor: page.nextCursor, ...(page.total !== undefined ? { total: page.total } : {}) });
     return true;
   }
 

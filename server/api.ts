@@ -1,4 +1,5 @@
 import { msg, NEW_SESSION_NAME, NEW_SESSION_NAMES, translate } from "../shared/i18n/index.ts";
+import { CONFIG_LIST_KINDS, sessionArtifacts } from "./store";
 import { requestLocale } from "./locale.ts";
 import { timingSafeEqual } from "node:crypto";
 import { deleteSessionUploads, readUpload } from "./studio/uploads";
@@ -261,6 +262,13 @@ function messageText(m: any): string {
 }
 
 
+/** 配置类资源（bootstrap、GET /resources）：页面、文件、应用不在里面 */
+async function listConfigResources(ctx: Context) {
+  const { listAssets } = await import("./assets/repo");
+  const { toResource } = await import("./store");
+  return (await listAssets(ctx, { kinds: CONFIG_LIST_KINDS, withData: true, pageContent: false })).map(toResource);
+}
+
 async function workspaceData(ctx: Context) {
   const w = (await repo(Workspaces).findOne({
     where: { id: ctx.workspaceId },
@@ -513,8 +521,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         user,
         workspaces: list,
         workspace: list.find((w) => w.id === ctx.workspaceId),
-        // 页面正文（最大 1MB）不进 bootstrap：详情页按需 GET /resources/:id
-        resources: await resources(ctx, undefined, { pageContent: false }),
+        // 只带配置类（Agent、技能、工具、MCP、模型连接、记忆）：页面、文件、应用可以有成千上万个，
+        // 资产库分页读、会话的产出按会话读（GET /sessions/:id/artifacts）、详情页按需 GET /resources/:id
+        resources: await listConfigResources(ctx),
         sessions,
         runs: await repo(Runs).find({
           where: { workspaceId: ctx.workspaceId, sessionId: In(sessionRows.length ? sessionRows.map((x) => x.id) : ["-"]) },
@@ -696,8 +705,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       return send(res, rolled);
     }
     if (parts[0] === "resources") {
+      // 列表只给配置类（与 bootstrap 一致）；页面、文件、应用用分页的 GET /assets
       if (method === "GET" && parts.length === 1)
-        return send(res, (await resources(ctx)));
+        return send(res, await listConfigResources(ctx));
       if (method === "GET" && parts[1])
         return send(res, (await resource(ctx, parts[1])));
       requireEdit(ctx);
@@ -913,6 +923,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       // 会话权限（conversation 资产）：读 view、删除 manage、其余操作 edit
       const s = await ownSession(ctx, parts[1], method === "GET" ? "view" : method === "DELETE" ? "manage" : "edit");
       if (method === "GET" && parts[2] === "tree") return send(res, await sessionTree(ctx, s.id));
+      // 这个会话产出的页面、文件、应用（会话里的资产卡片；不再随 bootstrap 全量下发）
+      if (method === "GET" && parts[2] === "artifacts" && parts.length === 3) return send(res, await sessionArtifacts(ctx, s.id));
       if (method === "GET" && parts[2] === "uploads" && parts[3]) {
         // 附件下载：一律 attachment（不在站内内联渲染用户上传的任意内容），nosniff 由全局头保证
         const { meta, bytes } = await readUpload(ctx, s.id, parts[3]);

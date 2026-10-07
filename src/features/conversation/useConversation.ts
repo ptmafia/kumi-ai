@@ -253,10 +253,8 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   // 资产卡片的位置（spec §7.5）：create_artifact 产出的挂在步骤下，消息里识别出的挂在消息下，其余（旧数据）放在末尾。
   // 已落库的文本项和步骤里的 artifactId 都只由 messages 决定（流式 partial 不参与检测），所以只在消息或资源变化时
   // 重算，不随每个流式 token 重跑 detectArtifact。
-  const ownArtifacts = useMemo(
-    () => data.resources.filter((r) => r.kind === "artifact" && (r.data as { sessionId?: string })?.sessionId === sessionId),
-    [data.resources, sessionId],
-  );
+  // 这个会话产出的资产按会话读（不再随 bootstrap 全量下发）：消息里出现新的产出、或全局刷新后重读
+  const { list: ownArtifacts, loaded: artifactsLoaded } = useSessionArtifacts(sessionId, live.messages, data.resources);
   const { list: sessionArtifacts, pending: pendingPages } = useFullPages(ownArtifacts);
   const artifacts = useMemo<ConversationArtifacts>(() => {
     const inText = new Map<string, DetectedArtifact>();
@@ -274,10 +272,11 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
       inText,
       // 正文还没取回的页面先不算孤儿（否则空正文对不上消息里的页面，会在末尾多出一张卡片）
       orphans: sessionArtifacts.filter((r) => !referenced.has(r.id) && !(r.assetKind === "page" && pendingPages.has(r.id)) && !inMessages.has(contentOf(r))),
-      loading: pendingPages.size > 0,
+      // 第一次还没读回来：引用到的资产先显示「正在载入」，不显示「已删除」
+      loading: pendingPages.size > 0 || !artifactsLoaded,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- turns 里参与计算的部分只由 live.messages 决定
-  }, [live.messages, sessionArtifacts, pendingPages]);
+  }, [live.messages, sessionArtifacts, pendingPages, artifactsLoaded]);
   const liveStepIds = useMemo(() => new Set(Object.keys(live.tools)), [live.tools]);
   const imageSrc = useEntryImages(sessionId, turns);
 
@@ -473,6 +472,36 @@ export type Conversation = ReturnType<typeof useConversation>;
  * bootstrap 不带页面正文（每份最大 1MB）：本会话的页面资产在这里按需取完整的一份，按 id + updatedAt 缓存——
  * 资产卡片打开、「已保存」判断都要用正文。取失败的保持空正文（卡片照样显示，打开后是空白页）。
  */
+/**
+ * 会话的产出列表：GET /sessions/:id/artifacts。打开时读一次；之后消息条数变化（新的工具结果可能产出了资产）
+ * 或全局数据刷新（保存、发布、删除之后）时再读，300ms 内合并。
+ */
+function useSessionArtifacts(sessionId: string, messages: unknown[], refreshToken: unknown): { list: Resource[]; loaded: boolean } {
+  const [list, setList] = useState<Resource[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const first = useRef(true);
+  const count = messages.length;
+  useEffect(() => {
+    let alive = true;
+    // 第一次立即读；之后的变化 300ms 内合并成一次
+    const t = setTimeout(
+      () => {
+        first.current = false;
+        api<Resource[]>(`/sessions/${encodeURIComponent(sessionId)}/artifacts`)
+          .then((r) => alive && setList(r))
+          .catch(() => undefined)
+          .finally(() => alive && setLoaded(true));
+      },
+      first.current ? 0 : 300,
+    );
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
+  }, [sessionId, count, refreshToken]);
+  return { list, loaded };
+}
+
 function useFullPages(list: Resource[]): { list: Resource[]; pending: Set<string> } {
   const [bodies, setBodies] = useState<Record<string, { at: number; content: string }>>({});
   // 取失败的不再算「加载中」（否则「已保存」判断一直挂着）

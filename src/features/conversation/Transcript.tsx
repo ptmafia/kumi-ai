@@ -220,8 +220,8 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
                     />
                   );
                 if (r) return card(r.name, contentOf(r), `${i.id}-${s.id}`);
-                // M5：运行中或刚在本页创建的，多半是 bootstrap 还没刷新回来；其余情况是资产已经不在了
-                const loading = v.running || v.liveStepIds.has(s.id);
+                // M5：运行中、刚在本页创建的、或会话的产出还没读回来——正在载入；其余情况是资产已经不在了
+                const loading = v.running || v.liveStepIds.has(s.id) || !!artifacts.loading;
                 return (
                   <p key={`${i.id}-${s.id}`} className="m-0 text-caption text-ink-3">
                     {loading ? tr("资产已创建，正在载入…") : tr("资产已删除或不可用")}

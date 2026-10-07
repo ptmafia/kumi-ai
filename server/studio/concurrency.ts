@@ -83,6 +83,10 @@ export { cascadeParent };
  * 写它。 */
 export const harnessCancelReasons = new Map<string, string>();
 
+/** runId -> 这次运行的 AbortController：取消 / 超时 / 排空中止时一并 abort，跟随它的操作（MCP 连接等）立即停下。
+ * 由 wiring.ts 的 driveStudioRun 登记，运行落定后删除。 */
+export const runAbortControllers = new Map<string, AbortController>();
+
 /** 带原因地取消一次运行：先记原因，再级联中止。lane 尚未建好（cascadeLanes 里
  * 没有）也没关系——原因已记下，driveStudioRun 在拿到 lane 后会读到并跳过/中止。 */
 export function requestRunCancel(runId: string, reason: string): void {
@@ -91,6 +95,7 @@ export function requestRunCancel(runId: string, reason: string): void {
 }
 
 export function abortRunCascade(runId: string): void {
+  runAbortControllers.get(runId)?.abort();
   const lane = cascadeLanes.get(runId);
   if (lane) void lane.requestAbort(runId, BACKGROUND_CONTEXT).catch(() => {});
   forceRejectPendingApprovals(runId, "运行已终止");

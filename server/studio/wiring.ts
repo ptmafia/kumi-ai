@@ -80,6 +80,7 @@ import {
   abortRunCascade,
   harnessCancelReasons,
   SERVER_RESTART_REASON,
+  runAbortControllers,
 } from "./concurrency";
 import { assertAcceptingRuns, isDraining } from "../lifecycle";
 import type { AgentConfig, Resource, SkillConfig } from "../../shared/types";
@@ -508,6 +509,7 @@ export async function runWithHarness(
   // ↑ 以上不得有 await
   const release = () => {
     harnessRuns.delete(runId);
+    runAbortControllers.delete(runId);
     harnessTopLevelRuns.delete(runId);
     // driveStudioRun 的 finally 已经删过一次；这里兜住在那之后、收尾落库期间
     // 到达的取消重新写入的那一条，否则会永久留在表里。
@@ -604,6 +606,11 @@ async function driveStudioRun(
     mcpServers: [],
     mcpConnections: [],
   };
+  // 运行的中止信号：取消 / 超时 / 排空中止时由 abortRunCascade 触发（MCP 连接等跟随它）
+  const runAbort = new AbortController();
+  runAbortControllers.set(runId, runAbort);
+  if (harnessCancelReasons.has(runId)) runAbort.abort();
+  tc.abortSignal = runAbort.signal;
 
   let finalStatus = "failed";
   let finalError = "";
@@ -1220,6 +1227,7 @@ export async function forceFinishStuckRun(ctx: Context, runId: string, sessionId
   }
   await closeSessionHarness(ctx.workspaceId, sessionId).catch(() => undefined);
   harnessRuns.delete(runId);
+  runAbortControllers.delete(runId);
   harnessRunLanes.delete(runId);
   cascadeLanes.delete(runId);
 }

@@ -130,3 +130,12 @@ test("排空第一阶段到期仍有运行：返回 finished:false，不中止�
   assert.equal(harnessCancelReasons.get("run_long"), SERVER_RESTART_REASON);
   harnessCancelReasons.clear();
 });
+
+test("运行的中止信号：取消 / 超时 / 排空中止时一并触发（MCP 连接等跟随它，不再等到超时）", async () => {
+  const { runAbortControllers, requestRunCancel } = await import("../server/studio/concurrency");
+  const ac = new AbortController();
+  runAbortControllers.set("run_sig", ac);
+  requestRunCancel("run_sig", "用户停止了运行");
+  assert.equal(ac.signal.aborted, true);
+  runAbortControllers.delete("run_sig");
+});

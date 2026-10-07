@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { formatBytes } from "../../../shared/attachments";
 import { BookOpen, FileText } from "lucide-react";
 import ReactMarkdown, { defaultUrlTransform, type Components, type UrlTransform } from "react-markdown";
@@ -155,6 +156,8 @@ const hostOf = (url: string) => {
   }
 };
 
+const REMARK_PLUGINS = [remarkGfm];
+
 const markdownComponents: Components = {
   img: ({ node: _node, src, alt, ...rest }) => {
     const url = typeof src === "string" ? src : "";
@@ -178,7 +181,8 @@ const markdownComponents: Components = {
     ),
 };
 
-export function AssistantText({
+/** F6：props 都是基本类型，memo 让没变的回复不再随每个流式 token 重新解析 Markdown */
+export const AssistantText = memo(function AssistantText({
   markdown,
   streaming,
   tokens,
@@ -194,7 +198,7 @@ export function AssistantText({
   return (
     <div className="group">
       <div className="prose-chat">
-        <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents} urlTransform={urlTransform}>
+        <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={markdownComponents} urlTransform={urlTransform}>
           {markdown}
         </ReactMarkdown>
         {streaming && <span aria-hidden className="ml-0.5 inline-block h-4 w-0.5 translate-y-0.5 animate-pulse bg-ink-3" />}
@@ -208,7 +212,7 @@ export function AssistantText({
       )}
     </div>
   );
-}
+});
 
 export function Thinking() {
   return (

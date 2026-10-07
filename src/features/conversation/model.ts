@@ -15,7 +15,10 @@ import { stripAttachmentsBlock } from "../../../shared/attachments";
 import type { ChatMessage, SubRun } from "../../../shared/types";
 import type { Labeler } from "./labels";
 import { splitForwardedName } from "./labels";
+import { interruptedText } from "./runState";
 import type { ErrorKind, LiveNotice, LiveTool, PendingApproval, Step, Turn, TurnItem } from "./types";
+
+export { INTERRUPTED_TEXT, interruptedText } from "./runState";
 
 export type BuildInput = {
   messages: ChatMessage[];
@@ -35,6 +38,8 @@ export type BuildInput = {
    * cancelled + error（达到运行时间上限、用户停止）→ 补一条提示。
    */
   lastRun?: { status: string; error?: string | null };
+  /** 本页面实时收到的运行中断（F8，runState 的 interrupted） */
+  interrupted?: string | null;
   /** 子 Agent 的运行（会话详情的 subRuns）：刷新后用它重建 call_agent 步骤下的子步骤（按 parentToolCallId 挂）。 */
   subRuns?: SubRun[];
 };
@@ -346,11 +351,12 @@ export function buildTurns(input: BuildInput): Turn[] {
 
   // I5：运行中、或者已经发出下一条（pending 轮）时，最后一轮不是这次运行的，不补
   const settled = !running && !pendingUser ? lastRun : undefined;
-  // cancelled：超时或用户停止；interrupted：服务重启时把在途运行标成这个状态（server/index.ts）
-  const runNotice = (settled?.status === "cancelled" || settled?.status === "interrupted") && settled.error ? settled.error : null;
+  // cancelled：超时或用户停止 → 提示；interrupted：服务升级 / 重启时把在途运行标成这个状态 → 中断项（F8，可继续）
+  const runNotice = settled?.status === "cancelled" && settled.error ? settled.error : null;
+  const interrupted = input.interrupted ?? (settled?.status === "interrupted" ? interruptedText(settled.error) : null);
   const runError = settled?.status === "failed" && settled.error ? settled.error : null;
 
-  if (approvals.length || partial || notices.length || error || runNotice || runError) {
+  if (approvals.length || partial || notices.length || error || runNotice || runError || interrupted) {
     const t = current();
     if (approvals.length) {
       const lastSteps = t.items.map((i) => i.type).lastIndexOf("steps");
@@ -362,6 +368,7 @@ export function buildTurns(input: BuildInput): Turn[] {
     // 实时 run_finished 已经加过同一条提示（runState 的 cancelled 分支）时不重复
     if (runNotice && !t.items.some((i) => i.type === "notice" && i.text === runNotice))
       t.items.push({ type: "notice", id: "last-run-notice", tone: "info", text: runNotice });
+    if (interrupted) t.items.push({ type: "interrupted", id: "interrupted", text: interrupted });
     if (partial) t.items.push({ type: "text", id: "partial", markdown: partial, streaming: true, createdAt: Date.now() });
     if (error) {
       // fix F7：这一轮已经有一条 message 完全相同的 error 项（多半来自 assistant 消息的
@@ -385,6 +392,49 @@ export function lastSettledRun<R extends { id: string; status: string }>(runs: R
   const last = runs.at(-1);
   if (!last || last.status === "running" || last.status === "awaiting_approval") return undefined;
   return liveRunId === null || liveRunId === last.id ? last : undefined;
+}
+
+/** 结构相等（只含普通对象、数组与基本类型，buildTurns 的输出就是这样） */
+function deepEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) {
+    const bb = b as unknown[];
+    return a.length === bb.length && a.every((x, i) => deepEqual(x, bb[i]));
+  }
+  const ka = Object.keys(a);
+  const kb = Object.keys(b);
+  if (ka.length !== kb.length) return false;
+  return ka.every((k) => Object.prototype.hasOwnProperty.call(b, k) && deepEqual((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+}
+
+/**
+ * 结构共享（F6）：buildTurns 每次都产出全新对象；流式输出时只有最后一轮在变。这里把内容没变的条目、用户消息、
+ * 整轮都换回上一次的对象，React.memo（TurnView、AssistantText、StepGroup）才能跳过它们，不用每个 token 都重新解析
+ * 整个会话的 Markdown。条目按 id 对应。
+ */
+export function stabilizeTurns(prev: Turn[] | undefined, next: Turn[]): Turn[] {
+  if (!prev?.length) return next;
+  const prevTurns = new Map(prev.map((t) => [t.id, t]));
+  let allSame = prev.length === next.length;
+  const out = next.map((t, idx) => {
+    const old = prevTurns.get(t.id);
+    if (!old) {
+      allSame = false;
+      return t;
+    }
+    const oldItems = new Map(old.items.map((i) => [i.id, i]));
+    const items = t.items.map((i) => {
+      const o = oldItems.get(i.id);
+      return o && deepEqual(o, i) ? o : i;
+    });
+    const user = old.user && t.user && deepEqual(old.user, t.user) ? old.user : t.user;
+    const same = user === old.user && old.running === t.running && items.length === old.items.length && items.every((i, k) => i === old.items[k]);
+    if (!same || prev[idx] !== old) allSame = false;
+    return same ? old : { ...t, user, items };
+  });
+  return allSame ? prev : out;
 }
 
 export function summarizeSteps(steps: Step[]) {

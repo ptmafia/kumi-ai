@@ -8,21 +8,23 @@
 import { downloadFileAsset } from "../assets/FileAssetPreview";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { patch, post, workspaceId } from "@/api";
+import { apiFetch, patch, post } from "@/api";
+import { onAppEvent } from "@/lib/appEvents";
 import type { AgentConfig, Bootstrap, Resource, Session } from "../../../shared/types";
 import { canEdit as canEditRole } from "@/app/permissions";
 import { detectArtifact, type DetectedArtifact } from "@/lib/artifact";
 import { approvalOrigin } from "./ApprovalCard";
 import { composerMode } from "./composerMode";
 import { decideApproval, needsTitleRefresh, openConversation, retryInputFor, sendWithResync, type ApprovalDecision } from "./flows";
-import { buildTurns, lastSettledRun, stepArtifactIds } from "./model";
+import { INTERRUPTED_TEXT, buildTurns, lastSettledRun, stabilizeTurns, stepArtifactIds } from "./model";
 import { takeOutbox } from "./outbox";
 import { sessionTitle } from "./stats";
 import { commandRequest, commandsFor, looksLikeCommand } from "./slash";
 import type { ComposerAttachment } from "./Composer";
+import { draftKey, usePersistentDraft } from "./drafts";
 import { useEntryImages } from "./useEntryImages";
 import type { ApprovalView, ConversationArtifacts, TranscriptData } from "./Transcript";
-import type { PendingApproval } from "./types";
+import type { PendingApproval, Turn } from "./types";
 import { useRunStream, type SessionDetail } from "./useRunStream";
 import { useToolLabeler } from "./useToolLabeler";
 
@@ -51,7 +53,8 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   const [detail, setDetail] = useState<SessionDetail | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [draft, setDraft] = useState("");
+  // F5：草稿按工作空间 + 会话持久化，刷新、重新登录后还在
+  const [draft, setDraft] = usePersistentDraft(draftKey(data.workspace.id, sessionId));
   const [sending, setSending] = useState(false);
   /** 正在编辑重发的历史用户消息（spec Phase 5）：发送时走 resend，而不是普通 send */
   const [editing, setEditing] = useState<{ entryId: string; text: string } | null>(null);
@@ -150,7 +153,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   /** 下载用户消息里的附件：要带工作空间头，<a href> 带不了，fetch 成 blob 再触发下载 */
   const downloadFile = useCallback(
     (uploadId: string, name: string) => {
-      void fetch(`/api/sessions/${sessionId}/uploads/${encodeURIComponent(uploadId)}`, { headers: { "x-workspace-id": workspaceId } })
+      void apiFetch(`/sessions/${sessionId}/uploads/${encodeURIComponent(uploadId)}`)
         .then(async (r) => {
           if (!r.ok) throw new Error(r.status === 404 ? "附件不存在或已被删除" : `下载失败（HTTP ${r.status}）`);
           const url = URL.createObjectURL(await r.blob());
@@ -187,9 +190,11 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   }, [sessionId]);
 
   const lastRun = useMemo(() => lastSettledRun(detail?.runs ?? [], live.runId), [detail, live.runId]);
+  // F6：内容没变的轮次 / 条目沿用上一次的对象（stabilizeTurns），流式输出时只有最后一轮重新渲染
+  const prevTurns = useRef<Turn[] | undefined>(undefined);
   const turns = useMemo(
     () =>
-      buildTurns({
+      (prevTurns.current = stabilizeTurns(prevTurns.current, buildTurns({
         messages: live.messages,
         running: live.running,
         partial: live.partial,
@@ -199,10 +204,11 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
         error: live.error,
         errorKind: live.errorKind,
         pendingUser: live.pendingUser,
+        interrupted: live.interrupted,
         lastRun,
         label,
         subRuns: detail?.subRuns,
-      }),
+      }))),
     [live, label, lastRun, detail?.subRuns],
   );
   // 资产卡片的位置（spec §7.5）：create_artifact 产出的挂在步骤下，消息里识别出的挂在消息下，其余（旧数据）放在末尾。
@@ -248,6 +254,8 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     !!last?.items.some((i) => i.type === "steps" && i.steps.some((s) => s.status === "running" || s.status === "awaiting"));
   const retryInput = retryInputFor(live.lastInput, lastRun, live.messages);
   const retry = canEdit && retryInput && !live.running && !sending ? () => void doSend(retryInput) : undefined;
+  // F8：被服务升级中断的运行，「继续」= 发一句固定的话，走普通发送
+  const continueRun = canEdit && !live.running && !sending && !session?.archived ? () => void doSend(INTERRUPTED_TEXT.prompt) : undefined;
 
   const decide = (a: PendingApproval, d: ApprovalDecision) =>
     decideApproval({ post, dismiss: dismissApproval, refreshQuietly: quietRefresh, toastError: (m) => toast.error(m) }, a, d);
@@ -263,6 +271,14 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
         quietRefresh();
       })
       .catch(() => toast.error("重新连接失败，请稍后再试"));
+  // 重新登录成功（F2）：事件连接因为 401 停了的话，自动重新连接
+  const reconnectRef = useRef(reconnect);
+  reconnectRef.current = reconnect;
+  const streamLost = live.errorKind === "stream";
+  useEffect(() => {
+    if (!streamLost) return;
+    return onAppEvent("reauthenticated", () => reconnectRef.current());
+  }, [streamLost]);
   /** 页头就地改名：成功后立即更新本地的会话名（M4），不等 bootstrap 刷新回来 */
   const rename = async (name: string) => {
     try {
@@ -288,6 +304,8 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     onDecide: decide,
     onRetry: retry,
     onReconnect: reconnect,
+    reconnecting: live.reconnecting,
+    onContinue: continueRun,
     imageSrc,
     onDownloadFile: downloadFile,
     onDownloadAsset: (assetId: string, name: string) => downloadFileAsset(assetId, name),

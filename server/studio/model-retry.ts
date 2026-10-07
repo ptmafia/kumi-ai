@@ -36,6 +36,26 @@ export function isMandatoryReasoningError(event: {
     MANDATORY_REASONING.test(event.error.errorMessage)
   );
 }
+function errorMessageFor(model: any, e: unknown) {
+  return {
+    role: "assistant",
+    content: [],
+    api: model?.api,
+    provider: model?.provider,
+    model: model?.id,
+    usage: {
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 0,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    },
+    stopReason: "error",
+    errorMessage: e instanceof Error ? e.message : String(e),
+    timestamp: Date.now(),
+  };
+}
 type StreamImpl = (model: any, context: any, options?: any) => any;
 export function withMandatoryReasoningRetry<F extends StreamImpl>(impl: F): F {
   return ((model: any, context: any, options?: any) => {
@@ -63,13 +83,21 @@ export function withMandatoryReasoningRetry<F extends StreamImpl>(impl: F): F {
     void (async () => {
       let forwarded = 0;
       let mandatory: any;
-      for await (const event of first) {
-        if (forwarded === 0 && isMandatoryReasoningError(event)) {
-          mandatory = event;
-          break;
+      try {
+        for await (const event of first) {
+          if (forwarded === 0 && isMandatoryReasoningError(event)) {
+            mandatory = event;
+            break;
+          }
+          forwarded++;
+          out.push(event);
         }
-        forwarded++;
-        out.push(event);
+      } catch (e) {
+        // 底层流迭代抛错（理论上 provider 都会收成 error 事件，但不能指望）：不能让它
+        // 变成未处理的 rejection 顶掉进程，也不能让 out 永远不结束——收成一条 error 事件。
+        out.push({ type: "error", reason: "error", error: errorMessageFor(model, e) } as any);
+        out.end();
+        return;
       }
       if (mandatory) {
         const patched = {

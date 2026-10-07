@@ -42,7 +42,9 @@ export type ApiKeyRow = { id: string; workspaceId: string; userId: string; name:
 export type OAuthStateRow = { state: string; workspaceId: string; resourceId: string; userId: string; expiresAt: number };
 export type AuditRow = { seq: number; id: string; workspaceId: string; userId: string; action: string; target: string; detail: string; createdAt: number };
 export type ResourceVersionRow = { id: string; resourceId: string; workspaceId: string; version: number; name: string; data: string; createdAt: number; createdBy: string };
-export type IdempotencyRow = { key: string; workspaceId: string; runId: string; sessionId: string; createdAt: number };
+export type InviteRow = { id: string; workspaceId: string; email: string; role: string; tokenHash: string; invitedBy: string; createdAt: number; expiresAt: number; acceptedAt: number | null; acceptedBy: string | null; revokedAt: number | null };
+export type SystemMetaRow = { key: string; value: string; updatedAt: number };
+export type IdempotencyRow = { key: string; workspaceId: string; runId: string | null; sessionId: string | null; createdAt: number };
 /** 崩溃中断、外部结果未知的工具调用（限制 A 的 A-2）。announcedRunId：已在哪次新运行
  * 上向前端补发过提示；acknowledgedAt：人已就"要不要再执行一次"做过决定。 */
 /** harness / AI 遥测 span（server/studio/telemetry.ts）。attributes 是脱敏后的 JSON。 */
@@ -92,6 +94,8 @@ export type StoreListingRow = {
   updatedAt: number;
 };
 export type AppTokenRow = { tokenHash: string; workspaceId: string; userId: string; appRef: string; scopes: string; readOnly: boolean; expiresAt: number; createdAt: number };
+export type SessionSandboxRow = { sessionId: string; workspaceId: string; provider: string; sandboxId: string; template: string; updatedAt: number };
+export type PublishLockRow = { lockKey: string; holder: string; expiresAt: number };
 export type AppDataRow = { appRef: string; workspaceId: string; userId: string; key: string; value: string; size: number; updatedAt: number };
 export type InterruptedEffectRow = { id: string; workspaceId: string; sessionId: string; staleRunId: string; toolCallId: string; tool: string; label: string | null; argsHash: string; args: string; createdAt: number; announcedRunId: string | null; acknowledgedAt: number | null };
 
@@ -120,6 +124,10 @@ export let AppInstalls: EntitySchema<AppInstallRow>;
 export let AppData: EntitySchema<AppDataRow>;
 export let StoreListings: EntitySchema<StoreListingRow>;
 export let AppTokens: EntitySchema<AppTokenRow>;
+export let SessionSandboxes: EntitySchema<SessionSandboxRow>;
+export let PublishLocks: EntitySchema<PublishLockRow>;
+export let Invites: EntitySchema<InviteRow>;
+export let SystemMeta: EntitySchema<SystemMetaRow>;
 
 /**
  * 一份实体定义，三方言共用。dialect 参数只用来给大 JSON 列选 `longtext`（spec §4.3），
@@ -174,7 +182,10 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       userId: key({ nullable: false }),
       expiresAt: ms({ nullable: false }),
     },
-    indices: [{ name: "idx_auth_sessions_user", columns: ["userId"] }],
+    indices: [
+      { name: "idx_auth_sessions_user", columns: ["userId"] },
+      { name: "idx_auth_sessions_expires", columns: ["expiresAt"] },
+    ],
   });
 
   Workspaces = new EntitySchema<WorkspaceRow>({
@@ -236,7 +247,10 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       /** 由应用发起的会话属于哪个用户（续聊只能续自己的） */
       appUserId: key({ nullable: true }),
     },
-    indices: [{ name: "idx_sessions_workspace", columns: ["workspaceId", "updatedAt"] }],
+    indices: [
+      { name: "idx_sessions_workspace", columns: ["workspaceId", "updatedAt"] },
+      { name: "idx_sessions_active_run", columns: ["activeRun"] },
+    ],
   });
 
   Runs = new EntitySchema<RunRow>({
@@ -265,6 +279,9 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     indices: [
       { name: "idx_runs_workspace", columns: ["workspaceId", "createdAt"] },
       { name: "idx_runs_parent", columns: ["parentRunId"] },
+      { name: "idx_runs_status_heartbeat", columns: ["status", "heartbeatAt"] },
+      { name: "idx_runs_instance_status", columns: ["instanceId", "status"] },
+      { name: "idx_runs_session", columns: ["sessionId", "createdAt"] },
     ],
   });
 
@@ -346,6 +363,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       userId: key({ nullable: false }),
       expiresAt: ms({ nullable: false }),
     },
+    indices: [{ name: "idx_oauth_states_expires", columns: ["expiresAt"] }],
   });
 
   Audit = new EntitySchema<AuditRow>({
@@ -381,12 +399,13 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
   Idempotency = new EntitySchema<IdempotencyRow>({
     name: "idempotency",
     columns: {
+      workspaceId: key({ primary: true, length: 64 }),
       key: key({ primary: true }),
-      workspaceId: key({ nullable: false }),
-      runId: key({ nullable: false }),
-      sessionId: key({ nullable: false }),
+      runId: key({ nullable: true, length: 64 }),
+      sessionId: key({ nullable: true, length: 64 }),
       createdAt: ms({ nullable: false }),
     },
+    indices: [{ name: "idx_idempotency_run", columns: ["runId"] }],
   });
 
   // 列定义与 migrations/1758000002000-InterruptedEffects.ts 必须一致，改列时两处同改。
@@ -540,7 +559,58 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     indices: [{ name: "idx_app_tokens_expires", columns: ["expiresAt"] }],
   });
 
+  // 会话的内置 E2B 沙箱 id：跨实例 / 跨重启重连同一个沙箱（迁移 1758000015000）
+  SessionSandboxes = new EntitySchema<SessionSandboxRow>({
+    name: "session_sandboxes",
+    columns: {
+      sessionId: key({ primary: true }),
+      workspaceId: key({ nullable: false }),
+      provider: key({ nullable: false }),
+      sandboxId: key({ nullable: false }),
+      template: key({ nullable: false }),
+      updatedAt: ms({ nullable: false }),
+    },
+    indices: [{ name: "idx_session_sandboxes_ws", columns: ["workspaceId"] }],
+  });
+
+  // 应用发布的跨实例互斥锁（迁移 1758000015100）：lockKey 是 sha256(空间 + 作者 + 规范化应用名)
+  PublishLocks = new EntitySchema<PublishLockRow>({
+    name: "publish_locks",
+    columns: {
+      lockKey: key({ primary: true, length: 64 }),
+      holder: key({ nullable: false }),
+      expiresAt: ms({ nullable: false }),
+    },
+  });
+
+  Invites = new EntitySchema<InviteRow>({
+    name: "invites",
+    columns: {
+      id: key({ primary: true }),
+      workspaceId: key({ nullable: false }),
+      email: key({ nullable: false }),
+      role: key({ nullable: false }),
+      tokenHash: key({ nullable: false, length: 64 }),
+      invitedBy: key({ nullable: false }),
+      createdAt: ms({ nullable: false }),
+      expiresAt: ms({ nullable: false }),
+      acceptedAt: ms({ nullable: true }),
+      acceptedBy: key({ nullable: true }),
+      revokedAt: ms({ nullable: true }),
+    },
+    indices: [{ name: "idx_invites_workspace_email", columns: ["workspaceId", "email"] }],
+  });
+
+  SystemMeta = new EntitySchema<SystemMetaRow>({
+    name: "system_meta",
+    columns: {
+      key: key({ primary: true, length: 128 }),
+      value: text({ nullable: false }),
+      updatedAt: ms({ nullable: false }),
+    },
+  });
+
   return [Users, AuthSessions, Workspaces, Memberships, Resources, Sessions, Runs,
     Messages, Events, Actions, ApiKeys, OAuthStates, Audit, ResourceVersions, Idempotency,
-    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, AppInstalls, AppData, StoreListings, AppTokens];
+    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, AppInstalls, AppData, StoreListings, AppTokens, SessionSandboxes, PublishLocks, Invites, SystemMeta];
 }

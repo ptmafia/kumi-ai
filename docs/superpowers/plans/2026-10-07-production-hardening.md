@@ -1,0 +1,111 @@
+# 生产加固（2026-10-07）
+
+用户要求：产品要上生产，稳定第一，服务更新时服务不断；完成全部 review 修复后支持中英日三语。
+本文件汇总 6 路只读审查（稳定性/生命周期、数据层、安全、外部依赖韧性、前端健壮性、运维）的结论与处置，
+是这轮工作的权威清单（SDD 账本是易失 scratch，结论落这里）。
+
+## 部署契约（决定）
+
+- 生产形态：PostgreSQL（或 MySQL）+ `SESSION_STORE=db` + ≥2 个实例 + 稳定 `INSTANCE_ID` + 共享 `DATA_DIR` 卷。
+  sqlite / JSONL 仍是单机默认形态，但**不能零停机**（一个数据目录一个进程），文档写明。
+- 滚动发布：`maxUnavailable=0, maxSurge=1`；`/api/readyz` 做就绪探针、`/api/livez` 做存活探针；
+  SIGTERM 后先排空（drain）再停；`terminationGracePeriodSeconds ≥ DRAIN_TIMEOUT_MS + SHUTDOWN_GRACE_MS + 30s`。
+- 迁移：只做 expand/contract（新版本的 schema 必须能被旧版本代码使用）；跨实例迁移锁；可单独 `migrate` 一步执行。
+- 应用发布保持路径模式（用户 2026-10-06 决定），同源风险写进文档，不在本轮改。
+
+## 工作分组
+
+### A 生命周期与零停机（我）
+- A1 进程级 `unhandledRejection` / `uncaughtException`：记录（带栈）→ 走同一套优雅停机 → exit(1)。
+- A2 进程锁：锁内容 `{pid, host, bootId, startedAt}`；pid==自己 / 主机或启动不同 → 视为陈旧；多实例（DATABASE_URL）必须显式 INSTANCE_ID。
+- A3 健康检查：`/api/livez`（事件循环活着）、`/api/readyz`（初始化完成、未在排空、DB `SELECT 1` 1s 内、前端产物存在）。不鉴权、不过 CSRF。
+- A4 排空：`lifecycle` 模块持有 draining 状态。SIGTERM → readyz 503 → 等 `PRESTOP_DELAY_MS` → 停止接新连接、新运行回 503 + Retry-After →
+  在途运行**自然跑完**（`DRAIN_TIMEOUT_MS`，每轮重读运行表，覆盖后起的子运行 / nextRun 接力）→ 剩余的以「服务升级」原因取消并等 `SHUTDOWN_GRACE_MS` →
+  关 SSE（destroy，客户端从 events 表续传）→ 各收尾步骤带超时 → 刷事件、关库 → 退出；整体有硬截止看门狗。
+- A5 HTTP 超时：`keepAliveTimeout 65s`、`headersTimeout 66s`，可配。
+- A6 配置校验 `validateConfig()`：枚举、数字严格解析、生产（`NODE_ENV=production`）下：`HOST` 默认 0.0.0.0、Cookie Secure 由 https 的 `STUDIO_PUBLIC_URL` 推出、禁止隧道、多实例前提齐全；`MAX_CONCURRENT_RUNS` 可配。
+- A7 迁移：pg advisory lock / mysql GET_LOCK 包住 runMigrations；pg `lock_timeout`；`MIGRATE_ON_START=false` + `npm run migrate`。
+- A8 DB 连接：池大小、连接超时、语句超时、idle-in-transaction 超时可配；`initDb` 连接失败带退避重试。
+- A9 运行所有权：心跳只续本进程内存里的运行，续不上（被别人回收）就本地中止；收尾 UPDATE 带 `status IN running` 条件；
+  自己心跳最近失败过就不回收别人；`interruptRuns` 补发 `run_finished{interrupted}`；运行硬看门狗（timeoutSeconds + 宽限仍未落定 → 强制落定、释放会话锁）。
+- A10 主密钥：支持 `STUDIO_ENCRYPTION_KEY`；库里存密钥指纹，不匹配拒绝启动；只有空库才自动生成。
+
+### B 外部依赖韧性（并行 agent）
+- B1 模型请求：去掉整体 60s 截止，改「首字节超时 + 空闲超时（每块重置）」；运行级 timeoutSeconds 兜底。
+- B2 模型请求正文上限 2MB → 放宽到 32MB（其余调用保持）。
+- B3 MCP：SSE / 流式不设整体超时；断线重连一次；连接失败发 run_notice；并行连接 + 总截止 + 运行信号。
+- B4 执行超时统一：外部 / Cloudflare 执行服务与 E2B 同一默认（600s）；模型给的 bash 超时夹到剩余运行时间；E2B 命令响应中止信号。
+- B5 E2B：沙箱 id 按会话落库、任意实例 `Sandbox.connect` 复用；停机只释放不销毁；acquire 发现沙箱已死就重建；文件操作 / release 也续期。
+- B6 Cloudflare：429/5xx 按 Retry-After 退避重试；发布锁改 DB 唯一约束 / 咨询锁；先存产物再上传再写库。
+- B7 重试只留一层（pi-ai 内层），harness 层 0–1 次。
+- B8 每个工作空间的并发运行上限与沙箱数上限。
+
+### C 安全（我）
+- C1 成员邀请：不再用所有者设的密码建号 / 静默复用已有账号；改邀请链接（一次性 token，受邀人设密码或登录后接受）。
+- C2 API Key：agent 范围在 runWithHarness / ownSession / ownRun 统一强制；API Key 不能审批、不能改自动批准、不能改资源（或按范围）。
+- C3 MCP OAuth 回调绑定发起用户（登录态 + 用户匹配）；redirect 统一用 `STUDIO_PUBLIC_URL`。
+- C4 `TRUST_PROXY` 取真实客户端 IP；登录按 IP + 邮箱限流；限流表定期清理。
+- C5 生产 Cookie：`__Host-` 前缀 + Secure；HTTP 头：HSTS、CSP（含 frame-ancestors）、X-Frame-Options。
+- C6 首次初始化需要 `SETUP_TOKEN`（生产）。
+- C7 500 错误：对外通用消息 + 请求 id，日志里记栈。
+- C8 会话图片只放行图片 MIME + `CSP: sandbox`；非法 Bearer 不能走到建空间；登录用户不存在时也算 scrypt。
+
+### D 数据层（我）
+- D1 索引迁移：runs(status, heartbeatAt)、runs(instanceId, status)、runs(sessionId, createdAt)、sessions(activeRun)、过期字段。
+- D2 保留期清理任务：events / spans / run_commands / idempotency / 过期令牌，按天批量删，可配。
+- D3 幂等键：主键 (workspaceId, key)，先占位后执行。
+- D4 删除 Agent 走会话删除路径（清会话正文 / 上传）。
+- D5 SSE 跨实例事件空洞：跟随者对 id 空洞做短时回补。
+- D6 SSE 轮询退避 + 鉴权结果缓存；只读会话缓存 LRU 淘汰。
+
+### E 可观测性与运维（我）
+- E1 结构化日志（JSON / pretty）、请求 id、访问日志、`LOG_LEVEL`。
+- E2 `/api/metrics`（Prometheus，令牌保护）：运行数、拒绝数、HTTP、DB、SSE 连接、沙箱等。
+- E3 Dockerfile、`docs/DEPLOY.md`（环境变量表、探针、滚动发布手册、备份恢复、密钥管理）、k8s 示例清单。
+
+### F 前端健壮性（并行 agent）
+- F1 SSE：无限次指数退避重连（可见时）、`online` / `visibilitychange` 立即重连、心跳看门狗、干净关闭也续传、只有 401/403/404 停。
+- F2 API 客户端：默认超时、非 JSON 错误体友好提示、幂等 GET 对 502/503/504 自动重试一次；401 统一处理不丢页面状态。
+- F3 根错误边界 + 侧边栏边界 + 逐条消息边界。
+- F4 版本检查：服务端回 `x-app-version`，不一致提示刷新。
+- F5 草稿持久化（localStorage，安全封装）。
+- F6 流式渲染：消息组件 memo、增量按帧合批。
+- F7 离线页文案与自动重试；预览保活与图片重试的退避。
+- F8 因服务升级中断的运行：明确提示 +「继续」。
+
+### H 资产模型重构（用户 2026-10-07 要求；生产加固完成后做，排在国际化之前，避免先翻译再重写）
+用户原话要点：任何类型都可以被资产化；资产化后都能做权限与分享；每种类型一张 asset 主表 + 具体 detail 表，
+通过 locatorId 关联明细；列表需要的通用信息冗余到 asset 表；权限只控制 asset。常见资产：
+1 文件 2 目录（可嵌套）3 应用 4 skill 5 agent 6 agent message（会话消息）7 table（应用的持久化存储 = 一张表，存个性化数据）8 其他。
+不考虑历史兼容（系统未上线、无真实用户），按生产最佳实践重构，中间不需要确认。
+- 设计要点（实施前写 spec）：`assets(id, workspaceId, kind, locatorId, parentId(目录树), name, ownerId, visibility, 冗余展示字段, createdAt, updatedAt, deletedAt)`；
+  各类明细表；统一的 ACL（`asset_grants(assetId, principal(user/workspace/role), permission)`）与分享；目录嵌套与移动；
+  现有 resources / artifact / app / app_data / sessions 等迁到新模型；API 与前端资产库统一按 asset 列表 + 类型明细渲染。
+
+### G 国际化（全部审查修复完成后）
+中 / 英 / 日。前端文案集中、服务端错误改错误码 + 参数、日期数字按语言格式化、按浏览器语言默认 + 用户可切换。
+
+## 不在本轮
+- 应用改子域名模式（用户决定保持路径模式）。
+- 主密钥轮换工具、信封加密（记录为后续）。
+- 会话正文快照压缩（D 之后视耗时）。
+
+## 执行结果（2026-10-07）
+
+A–F 全部完成（分支 feat/prod-hardening，含合并进来的 feat/external-resilience、feat/frontend-hardening），
+终审（独立审查）1 个 Critical、6 个 Important 已全部修复并有测试；验证：sqlite / pg / mysql 全量测试、
+两实例零停机端到端测试（pg）、Docker 镜像实际构建运行、真实浏览器冒烟。
+
+### 决定（Rulings）
+- 不限定 Agent 的编辑者 API Key 保留审批与改自动批准的能力：docs/API.md 把它作为外部系统集成能力承诺过；
+  限定了 Agent 的 Key 在所有入口按范围收口。代价：泄露的不限定 Key 可以批准自己发起的动作——文档要求按最小权限发放。
+- 页面 CSP 头只保留 frame-ancestors：资产预览的 srcdoc / blob 文档继承页面 CSP，收紧 script-src 会让 HTML 资产失效。
+  页面自身的 frame-src / img-src 限制仍在 index.html 的 meta 里。
+- 应用发布保持路径模式（用户决定），同源风险写进 DEPLOY.md「安全要点」。
+- 幂等表在上线前重建一次（1758000018000），之后的迁移遵守只加不删。
+
+### 延后的小问题（Deferred minors）
+- 发布锁 10 分钟 TTL 不续期：极端情况下（多次重试的超大发布）另一个实例可能拿到锁。
+- 登录按邮箱的失败计数在每个实例内存里，多实例时有效上限 ×N；任何人都能锁住一个已知邮箱 15 分钟。
+- 排空时项目预览沙箱（非会话沙箱）会被销毁，正在看预览的用户需要重新启动预览。
+- `__Host-` Cookie 改名在第一次滚动发布期间会让已登录用户重新登录一次（上线前无影响）。

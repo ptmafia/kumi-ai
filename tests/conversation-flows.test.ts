@@ -77,7 +77,7 @@ test("openConversation（I2）：404 以外的错误 → 原地报错、不动 o
 test("openConversation：网络层失败（没有 status，浏览器给的是英文 Failed to fetch）也走原地报错，提示改成中文", async () => {
   const h = openHarness(async () => Promise.reject(new TypeError("Failed to fetch")));
   await h.run();
-  assert.deepEqual(h.log, ["error:网络连接失败，请确认本地服务正在运行后重试。"]);
+  assert.deepEqual(h.log, ["error:网络连接失败，请检查网络后重试。"]);
 });
 
 test("openConversation：已经过期（切走了 / StrictMode 的第一次 effect）就什么都不做", async () => {

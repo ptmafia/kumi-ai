@@ -16,7 +16,22 @@ import { BACKGROUND_CONTEXT, type AgentLane } from "@earendil-works/pi-agent-cor
 import { forceRejectPendingApprovals } from "./approval";
 import { cascadeParent } from "./run-tree";
 
-export const MAX_CONCURRENT_RUNS = 12;
+/** 每个实例同时在途的运行上限（顶层 + 子运行合计）。按实例规格用 MAX_CONCURRENT_RUNS 调整。 */
+export const MAX_CONCURRENT_RUNS = Math.max(1, Math.floor(Number(process.env.MAX_CONCURRENT_RUNS) || 12));
+
+/** 每个工作空间在本实例同时在途的顶层运行上限（默认实例上限的一半）：一个租户不能占满所有槽位 */
+export const MAX_RUNS_PER_WORKSPACE = Math.max(1, Math.floor(Number(process.env.MAX_RUNS_PER_WORKSPACE) || Math.ceil(MAX_CONCURRENT_RUNS / 2)));
+/** runId -> 工作空间（顶层运行）：按工作空间计数用 */
+export const runWorkspaces = new Map<string, string>();
+export function workspaceRunCount(workspaceId: string): number {
+  let n = 0;
+  for (const ws of runWorkspaces.values()) if (ws === workspaceId) n++;
+  return n;
+}
+
+/** 停机排空第二阶段中止运行时记的原因：driveStudioRun 据此把运行落成 interrupted（而不是用户停止的 cancelled），
+ * 前端显示「服务升级中断了这次运行」并提供「继续」。 */
+export const SERVER_RESTART_REASON = "服务升级，运行被中断；可以点「继续」接着完成";
 
 /** runId -> 该次运行的后台驱动 Promise，运行落定（成功/失败都算）后自己从这张表里
  * 删除。既是并发计数的来源，也给 wiring.ts 的 whenRunSettles 提供了不用轮询的
@@ -78,6 +93,10 @@ export { cascadeParent };
  * 写它。 */
 export const harnessCancelReasons = new Map<string, string>();
 
+/** runId -> 这次运行的 AbortController：取消 / 超时 / 排空中止时一并 abort，跟随它的操作（MCP 连接等）立即停下。
+ * 由 wiring.ts 的 driveStudioRun 登记，运行落定后删除。 */
+export const runAbortControllers = new Map<string, AbortController>();
+
 /** 带原因地取消一次运行：先记原因，再级联中止。lane 尚未建好（cascadeLanes 里
  * 没有）也没关系——原因已记下，driveStudioRun 在拿到 lane 后会读到并跳过/中止。 */
 export function requestRunCancel(runId: string, reason: string): void {
@@ -86,6 +105,7 @@ export function requestRunCancel(runId: string, reason: string): void {
 }
 
 export function abortRunCascade(runId: string): void {
+  runAbortControllers.get(runId)?.abort();
   const lane = cascadeLanes.get(runId);
   if (lane) void lane.requestAbort(runId, BACKGROUND_CONTEXT).catch(() => {});
   forceRejectPendingApprovals(runId, "运行已终止");
@@ -123,18 +143,67 @@ export function abortRunCascade(runId: string): void {
  */
 export async function drainHarnessRuns(
   graceMs: number,
+  reason?: string,
 ): Promise<{ total: number; settled: boolean }> {
   const ids = [...harnessRuns.keys()];
-  for (const rid of ids) abortRunCascade(rid);
-  const pending = [...harnessRuns.values()];
-  if (pending.length === 0) return { total: ids.length, settled: true };
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const settled = await Promise.race([
-    Promise.allSettled(pending).then(() => true),
-    new Promise<boolean>((resolve) => {
-      timer = setTimeout(() => resolve(false), graceMs);
-    }),
-  ]);
-  if (timer) clearTimeout(timer);
-  return { total: ids.length, settled };
+  for (const rid of ids) {
+    if (reason) requestRunCancel(rid, reason);
+    else abortRunCascade(rid);
+  }
+  if (ids.length === 0) return { total: 0, settled: true };
+  return { total: ids.length, settled: await waitUntilEmpty(graceMs) };
+}
+
+/**
+ * 停机排空第一阶段（零停机发布）：**不发任何中止信号**，等在途运行自然跑完，最多 `finishMs`。
+ * 每一轮重新读 harnessRuns——排空期间才登记的子运行（call_agent）、审批通过后继续的运行都要等到。
+ * 这期间实例已不接新运行（server/lifecycle.ts 的 draining），心跳照常续，别的实例不会回收这些运行；
+ * 审批可以从任何实例做出（驱动实例轮询 actions 表）。到期仍没跑完的交给第二阶段 drainHarnessRuns 中止。
+ */
+export async function finishHarnessRuns(finishMs: number): Promise<{ total: number; finished: boolean }> {
+  const total = harnessRuns.size;
+  return { total, finished: await waitUntilEmpty(finishMs) };
+}
+
+/** 等 harnessRuns 里的运行全部落定（每轮重读，覆盖中途新登记的运行），最多 ms 毫秒。
+ * 以驱动 Promise 是否落定为准（落定后表项由各自的 finally 删除，但不依赖删除的时机）。 */
+const settledRuns = new WeakSet<Promise<void>>();
+const watchedRuns = new WeakSet<Promise<void>>();
+/** 有运行落定时唤醒正在等待的排空循环 */
+let wake: (() => void) | undefined;
+function pendingRuns(): Promise<void>[] {
+  const out: Promise<void>[] = [];
+  for (const p of harnessRuns.values()) {
+    if (settledRuns.has(p)) continue;
+    out.push(p);
+    // 每个 Promise 只挂一次落定标记（排空期间每 500ms 一轮，不能每轮都挂）
+    if (!watchedRuns.has(p)) {
+      watchedRuns.add(p);
+      const mark = () => {
+        settledRuns.add(p);
+        wake?.();
+      };
+      void p.then(mark, mark);
+    }
+  }
+  return out;
+}
+async function waitUntilEmpty(ms: number): Promise<boolean> {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    const pending = pendingRuns();
+    if (!pending.length) return true;
+    const left = deadline - Date.now();
+    if (left <= 0) return false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // 等任意一个运行落定（由上面挂的标记唤醒）或 500ms；不在每一轮给每个 Promise 挂新回调
+    await new Promise<void>((resolve) => {
+      wake = resolve;
+      timer = setTimeout(resolve, Math.min(left, 500));
+    });
+    wake = undefined;
+    if (timer) clearTimeout(timer);
+    // 让落定标记（上面的 then）先跑完再判断
+    await new Promise((r) => setImmediate(r));
+  }
 }

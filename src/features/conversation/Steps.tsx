@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { Check, ChevronRight, Minus, X } from "lucide-react";
 import { JsonView } from "@/components/JsonView";
 import { Spinner } from "@/components/ui/spinner";
@@ -62,8 +62,11 @@ function StepRow({ step }: { step: Step }) {
   );
 }
 
-/** 同一轮里连续的工具调用（spec §7.3）：运行中自动展开；结束后折叠成一行摘要，点开能看每一步。 */
-export function StepGroup({ steps, live }: { steps: Step[]; live: boolean }) {
+/**
+ * 同一轮里连续的工具调用（spec §7.3）：运行中自动展开；结束后折叠成一行摘要，点开能看每一步。
+ * F6：steps 来自 stabilizeTurns，没变时是同一个数组，memo 跳过重渲染。
+ */
+export const StepGroup = memo(function StepGroup({ steps, live }: { steps: Step[]; live: boolean }) {
   const active = live && steps.some((s) => s.status === "running" || s.status === "awaiting");
   const [expanded, setExpanded] = useState<boolean | null>(null);
   const open = expanded ?? active;
@@ -105,4 +108,4 @@ export function StepGroup({ steps, live }: { steps: Step[]; live: boolean }) {
       </ul>
     </div>
   );
-}
+});

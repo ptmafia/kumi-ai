@@ -79,27 +79,41 @@ async function startApp() {
 // 这是正常业务路径（给第二个工作空间加一个已存在的用户），不是偶发竞态。
 // sqlite 上测不出来，所以这条在 TEST_DB=pg / mysql（DB_SMOKE=1）下才有意义，
 // 但三方言都跑——sqlite 上它是普通的功能回归。
-test("添加已存在的用户为第二个工作空间的成员：200，且重复添加是 409", async () => {
+test("邀请已存在的用户加入第二个工作空间：登录后接受 → 成员；再邀请已是成员的邮箱 409；新邮箱用链接建号并加入", async () => {
   const { base, call, close } = await startApp();
   try {
     const owner = await call("/auth/signup", { email: "own@m.test", name: "O", password: "pw12345678" });
     assert.equal(owner.status, 200, JSON.stringify(owner.body));
-    const other = await seedWorkspace({ workspaceId: "ws_m2", userId: "u_exist" });   // u_exist 已存在
+    const existing = await call("/auth/signup", { email: "exist@m.test", name: "E", password: "pw12345678" });
+    assert.equal(existing.status, 200, JSON.stringify(existing.body));
     const boot = await fetch(base + "/api/bootstrap", { headers: { cookie: owner.cookie! } }).then((r) => r.json());
     const ws = boot.workspace.id;
-    const member = { email: "u_exist@example.com", name: "E", password: "pw12345678", role: "viewer" };
-    const first = await call("/members", member, owner.cookie, ws);
+    const tokenOf = (r: any) => String(r.body.inviteUrl).split("/#/invite/")[1];
+    const first = await call("/members", { email: "exist@m.test", role: "viewer" }, owner.cookie, ws);
     assert.equal(first.status, 200, JSON.stringify(first.body));
-    const again = await call("/members", member, owner.cookie, ws);
+    const anonymous = await call(`/invites/${tokenOf(first)}/accept`, { name: "x", password: "pw12345678" });
+    assert.equal(anonymous.status, 409, "已有账号必须先登录");
+    const accepted = await call(`/invites/${tokenOf(first)}/accept`, {}, existing.cookie);
+    assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
+    const u = await repo(Users).findOneByOrFail({ email: "exist@m.test" });
+    assert.equal(await repo(Memberships).countBy({ workspaceId: ws, userId: u.id }), 1);
+    const pendingRes = await fetch(base + "/api/members/invites", { headers: { cookie: owner.cookie!, "x-workspace-id": ws } }).then((r) => r.json());
+    assert.deepEqual(pendingRes, [], "接受后没有待接受的邀请（GET /members/invites 不能被 GET /members 抢走）");
+    const pendingInvite = await call("/members", { email: "pending@m.test", role: "editor" }, owner.cookie, ws);
+    assert.equal(pendingInvite.status, 200);
+    const pending2 = await fetch(base + "/api/members/invites", { headers: { cookie: owner.cookie!, "x-workspace-id": ws } }).then((r) => r.json());
+    assert.deepEqual(pending2.map((p: any) => [p.email, p.role]), [["pending@m.test", "editor"]]);
+    const again = await call("/members", { email: "exist@m.test", role: "viewer" }, owner.cookie, ws);
     assert.equal(again.status, 409, JSON.stringify(again.body));
     assert.equal(again.body.error ?? again.body.message, "此用户已经是成员");
-    assert.equal(await repo(Memberships).countBy({ workspaceId: ws, userId: other.userId }), 1);
-    assert.equal(await repo(Users).countBy({ email: "u_exist@example.com" }), 1, "不能新建重复用户");
-    // 新邮箱：用户与成员关系一并建出
-    const fresh = await call("/members", { ...member, email: "fresh@m.test" }, owner.cookie, ws);
+    assert.equal(await repo(Users).countBy({ email: "exist@m.test" }), 1, "不能新建重复用户");
+    // 新邮箱：受邀人用链接自己设密码，用户与成员关系一并建出，并直接登录
+    const freshInvite = await call("/members", { email: "fresh@m.test", role: "editor" }, owner.cookie, ws);
+    const fresh = await call(`/invites/${tokenOf(freshInvite)}/accept`, { name: "F", password: "pw12345678" });
     assert.equal(fresh.status, 200, JSON.stringify(fresh.body));
-    const u = await repo(Users).findOneByOrFail({ email: "fresh@m.test" });
-    assert.equal(await repo(Memberships).countBy({ workspaceId: ws, userId: u.id }), 1);
+    assert.ok(fresh.cookie, "建号后直接登录");
+    const f = await repo(Users).findOneByOrFail({ email: "fresh@m.test" });
+    assert.equal(await repo(Memberships).countBy({ workspaceId: ws, userId: f.id }), 1);
   } finally {
     await close();
   }

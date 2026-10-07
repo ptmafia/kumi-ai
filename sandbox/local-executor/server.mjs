@@ -222,7 +222,7 @@ async function legacyExecute(rootDir, body, maxOutputBytes) {
   const env = makeEnv(work);
   const argv = Array.isArray(args) ? args.map(String) : [];
   const cmd = [...interpreter, rel, ...argv].map(shellQuote).join(" ");
-  const r = await env.exec({ command: cmd, env: { SKILL_NAME: skill }, maxOutputBytes });
+  const r = await env.exec({ command: cmd, env: { SKILL_NAME: skill }, maxOutputBytes, ...(body.timeout ? { timeout: body.timeout } : {}) });
   if (!r.ok) return { exitCode: 124, stdout: "", stderr: r.error.message, artifacts: [] };
   return { exitCode: r.value.exitCode, stdout: r.value.stdout, stderr: r.value.stderr, artifacts: [] };
 }

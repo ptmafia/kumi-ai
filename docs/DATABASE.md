@@ -68,6 +68,8 @@ esbuild 打包，glob 字符串在打包后找不到迁移文件所在目录）�
 - `1758000006000-RunCommands`：`run_commands` 表（跨实例命令）。
 - `1758000007000-SessionStore`：`session_meta` / `session_commits`（`SESSION_STORE=db` 的会话正文）。
 - `1758000008000-RunInstance`：`runs.instanceId / heartbeatAt`（实例标识与心跳）。
+- `1758000015000-SessionSandboxes`：`session_sandboxes` 表（会话的内置 E2B 沙箱 id，跨实例 / 跨重启重连同一个沙箱）。
+- `1758000015100-PublishLocks`：`publish_locks` 表（应用发布的跨实例互斥锁，带过期时间）。
 
 ### 存量 sqlite 升级注意事项
 

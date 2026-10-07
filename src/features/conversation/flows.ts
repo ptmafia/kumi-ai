@@ -12,8 +12,8 @@ import type { SendResult, SessionDetail } from "./useRunStream";
 
 const errorMessage = (e: unknown) => (e as Error)?.message ?? String(e);
 const statusOf = (e: unknown) => (e as { status?: number })?.status;
-/** 没有 HTTP status 的加载失败：fetch 本身报错（浏览器给的是英文 "Failed to fetch"），或代理返回的不是 JSON */
-const NETWORK_LOAD_FAILED = "网络连接失败，请确认本地服务正在运行后重试。";
+/** 没有 HTTP status 的加载失败：网络层失败、超时，或代理返回的不是 JSON */
+const NETWORK_LOAD_FAILED = "网络连接失败，请检查网络后重试。";
 
 /**
  * 打开会话：加载 → 先把会话显示出来 → 再按规则取用 outbox（spec §6）。

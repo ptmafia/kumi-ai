@@ -3,7 +3,7 @@
 前缀 `/api`，JSON 请求与响应。认证有两种：
 
 - **登录 cookie**（管理界面）：工作空间请求带 `x-workspace-id`。该头只是工作空间选择，服务端必须同时验证登录用户的成员关系。
-- **API Key**（外部系统）：`Authorization: Bearer pi_...`。Key 自带工作空间、角色与 Agent 作用域，不需要 `x-workspace-id`。Bearer 请求跳过 Origin 校验（CSRF 只对浏览器 Cookie 有意义），但受每分钟 60 次的限流。
+- **API Key**（外部系统）：`Authorization: Bearer pi_...`。Key 自带工作空间、角色与 Agent 作用域，不需要 `x-workspace-id`。限定了 Agent 的 Key 只能访问这些 Agent 的会话、运行、审批，只能修改这些 Agent 本身，不能建或改其他资源；任何 Key 都不能建工作空间。Bearer 请求跳过 Origin 校验（CSRF 只对浏览器 Cookie 有意义），但受每分钟 60 次的限流。
 
 | 方法                 | 路径                         | 用途                                     |
 | -------------------- | ---------------------------- | ---------------------------------------- |
@@ -14,8 +14,12 @@
 | POST                 | /auth/signup                 | 仅 ALLOW_SIGNUP=true 时开放              |
 | GET                  | /bootstrap                   | 当前用户、工作空间、资源与最近会话、运行 |
 | POST                 | /workspaces                  | 创建工作空间：name                       |
-| GET / POST           | /members                     | 所有者读取 / 添加成员                    |
+| GET / POST           | /members                     | 所有者读取成员 / 邀请成员：email、role，返回一次性 inviteUrl（7 天有效） |
+| GET                  | /members/invites             | 所有者查看待接受的邀请                   |
+| DELETE               | /members/invites/:id         | 所有者撤销邀请                           |
 | DELETE               | /members/:userId             | 所有者移除成员                           |
+| GET                  | /invites/:token              | 邀请信息（无需登录）                     |
+| POST                 | /invites/:token/accept       | 接受邀请：已登录（邮箱须一致）直接加入；新邮箱带 name、password 建号 |
 | PATCH                | /settings                    | 所有者配置脚本隔离服务                   |
 | GET / POST           | /resources                   | 读取 / 创建资源                          |
 | GET / PUT / DELETE   | /resources/:id               | 读取 / 更新 / 删除资源                   |

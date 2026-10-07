@@ -1,200 +1,258 @@
-import { startPublicTunnel } from "./studio/public-tunnel";
 import { createServer } from "node:http";
-import {
-  existsSync,
-  readFileSync,
-  writeFileSync,
-  unlinkSync,
-  createReadStream,
-  statSync,
-} from "node:fs";
-import { resolve, join, extname } from "node:path";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
-// Environment must be loaded before importing the database.
+// 环境变量必须在导入数据库等模块之前加载。
 if (existsSync(".env")) process.loadEnvFile(".env");
-const { handleApi } = await import("./api");
+const { validateConfig } = await import("./config");
+const { log } = await import("./log");
+
+// ---------- 配置校验：配错就带着原因退出（生产部署见 docs/DEPLOY.md） ----------
+const config = validateConfig();
+for (const w of config.warnings) log.warn(w);
+if (config.errors.length) {
+  for (const e of config.errors) log.error("配置错误：" + e);
+  process.exit(1);
+}
+if (config.cookieSecure) process.env.COOKIE_SECURE = "true";
+const production = config.production || process.argv.includes("--production");
+const num = (k: string, dflt: number) => (process.env[k] ? Number(process.env[k]) : dflt);
+/** 排空第一阶段：等在途运行自然跑完的上限。生产默认 10 分钟（与 terminationGracePeriodSeconds 对齐），开发默认 0（Ctrl+C 立即停） */
+const DRAIN_TIMEOUT_MS = num("DRAIN_TIMEOUT_MS", production ? 600_000 : 0);
+/** 排空第二阶段：中止剩余运行后等它们落定 */
+const SHUTDOWN_GRACE_MS = num("SHUTDOWN_GRACE_MS", 5_000);
+/** 收到 SIGTERM 后先保持服务这么久，让负载均衡看到 readyz 503 把本实例摘掉，再停止接收新连接 */
+const PRESTOP_DELAY_MS = num("PRESTOP_DELAY_MS", production ? 5_000 : 0);
+
+const { handleApi, closeAllRunStreams } = await import("./api");
+const { serveStatic } = await import("./http-static");
+const { handleHealth, configureHealth, appVersion } = await import("./health");
+const { handleMetrics, countHttp } = await import("./metrics");
+const lifecycle = await import("./lifecycle");
+const { acquireProcessLock } = await import("./process-lock");
 const { dataDir } = await import("./store");
 const { initDb, closeDb } = await import("./db/data-source.ts");
-const { drainHarnessRuns } = await import("./studio/concurrency");
+const { finishHarnessRuns, drainHarnessRuns, SERVER_RESTART_REASON } = await import("./studio/concurrency");
 const { closeAllHarnesses } = await import("./studio/registry");
 const { closeAllE2bSandboxes } = await import("./studio/sandbox");
 const { allEventsFlushed } = await import("./runtime");
+const { startPublicTunnel } = await import("./studio/public-tunnel");
 
-/** 停机时给在途的 harness 运行多少时间落定。见下面 stop() 里的说明。
- * 可以用环境变量覆盖，主要是给「工具普遍很慢、希望多等一会」的部署留个口子。 */
-const SHUTDOWN_GRACE_MS = Number(process.env.SHUTDOWN_GRACE_MS) || 5_000;
-// 进程锁：默认一个 DATA_DIR 只允许一个进程（sqlite 单连接的前提）。多实例部署（INSTANCE_ID 显式指定、
-// DATABASE_URL 指向 pg/mysql、SESSION_STORE=db）共享 DATA_DIR 只为技能文件与加密主密钥，锁按实例分文件。
+// ---------- 进程锁：默认一个 DATA_DIR 一个进程；多实例按 INSTANCE_ID 分文件（server/process-lock.ts） ----------
 const lockName = process.env.INSTANCE_ID ? `.server-lock-${process.env.INSTANCE_ID.replace(/[^A-Za-z0-9_-]/g, "_")}` : ".server-lock";
-const lock = join(dataDir, lockName);
-if (existsSync(lock)) {
-  const old = Number(readFileSync(lock, "utf8"));
-  let alive = false;
+const lock = acquireProcessLock(join(dataDir, lockName));
+// 信号处理尽早注册：启动中（迁移等待、数据库重试、启动收尾）收到 SIGTERM 直接退出——没有在途运行需要排空；
+// 进程作为 PID 1 时，没注册处理函数的 SIGTERM 会被忽略，编排系统只能等到宽限期结束再 SIGKILL（终审 I3）
+const onSignal = (sig: string) => {
+  if (lifecycle.phase() === "starting") {
+    log.info(`启动中收到 ${sig}，直接退出`);
+    lock.release();
+    process.exit(0);
+  }
+  void stop(sig);
+};
+process.on("SIGINT", () => onSignal("SIGINT"));
+process.on("SIGTERM", () => onSignal("SIGTERM"));
+
+// ---------- HTTP 服务：先开端口（启动探针能看到 starting），就绪前除健康检查外一律 503 ----------
+// 生产的前端产物相对服务端 bundle（dist/server.js → dist/client）定位，不依赖工作目录。
+const clientDir = production ? process.env.STUDIO_CLIENT_DIR || fileURLToPath(new URL("./client/", import.meta.url)) : undefined;
+configureHealth({ clientDir });
+const vite = production ? null : await (await import("vite")).createServer({ server: { middlewareMode: true }, appType: "spa" });
+const server = createServer((req, res) => {
+  void (async () => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "same-origin");
+    // 安全头（安全审查 C5）：不允许别的站点嵌入 Studio（防点击劫持审批按钮）；https 部署加 HSTS
+    res.setHeader("X-Frame-Options", "SAMEORIGIN");
+    if (config.cookieSecure) res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+    if (handleHealth(req, res) || handleMetrics(req, res)) return;
+    const reqId = String(req.headers["x-request-id"] || "").slice(0, 100) || randomUUID();
+    (req as { reqId?: string }).reqId = reqId;
+    res.setHeader("X-Request-Id", reqId);
+    // 排空中：让客户端别复用这条连接，下一个请求经负载均衡去别的实例
+    if (lifecycle.isDraining()) res.setHeader("Connection", "close");
+    if (lifecycle.phase() === "starting") {
+      res.writeHead(503, { "Content-Type": "application/json; charset=utf-8", "Retry-After": "2" });
+      res.end(JSON.stringify({ error: "服务正在启动，请稍后重试" }));
+      return;
+    }
+    if (req.url?.startsWith("/api/")) {
+      res.setHeader("x-app-version", appVersion());
+      const started = Date.now();
+      res.once("finish", () => {
+        const fields = { reqId, method: req.method, path: req.url?.split("?")[0], status: res.statusCode, ms: Date.now() - started };
+        countHttp(req.method, res.statusCode, fields.ms);
+        if (res.statusCode >= 500) log.warn("请求失败", fields);
+        else if (req.method === "GET") log.debug("请求", fields);
+        else log.info("请求", fields);
+      });
+      await handleApi(req, res);
+      return;
+    }
+    if (vite) return void vite.middlewares(req, res);
+    res.setHeader("Content-Security-Policy", PAGE_CSP);
+    serveStatic(req, res, clientDir!);
+  })().catch((e) => {
+    log.error("请求处理异常", { url: req.url, err: e });
+    if (!res.headersSent) res.writeHead(500, { "Content-Type": "application/json; charset=utf-8" }).end(JSON.stringify({ error: "服务内部错误" }));
+    else res.destroy();
+  });
+});
+/**
+ * 页面的内容安全策略头：只做防点击劫持（frame-ancestors，meta 里表达不了）。
+ * 不在这里收紧 script-src 等：资产预览用 srcdoc / blob 文档，它们**继承**页面的 CSP，
+ * 收紧会让 HTML 资产里的内联脚本全部失效（资产的隔离由 AssetFrame 自己的 sandbox + 内层 CSP 负责，
+ * 页面本身的 frame-src / img-src 限制在 index.html 的 meta 里）。
+ */
+const PAGE_CSP = "frame-ancestors 'self'";
+// 负载均衡的空闲连接超时通常 60s：Node 的 keepAlive 要比它长，否则会偶发 502（LB 复用了 Node 已关的连接）
+server.keepAliveTimeout = num("KEEP_ALIVE_TIMEOUT_MS", 65_000);
+server.headersTimeout = server.keepAliveTimeout + 1_000;
+
+const port = num("PORT", 3008);
+const host = config.host;
+// 本地开发：STUDIO_PUBLIC_TUNNEL=cloudflared 且没配 STUDIO_PUBLIC_URL 时，开 cloudflared 临时隧道给应用工具回调用
+let tunnel: { url: string; stop: () => void } | undefined;
+server.on("error", (e) => {
+  log.error("HTTP 服务启动失败", { err: e });
+  lock.release();
+  process.exit(1);
+});
+await new Promise<void>((resolve) => server.listen(port, host, resolve));
+
+// ---------- 初始化：数据库（带退避重试，数据库晚于本服务就绪时不至于崩溃重启）、启动收尾、心跳 ----------
+for (let attempt = 1; ; attempt++) {
   try {
-    process.kill(old, 0);
-    alive = true;
-  } catch {}
-  if (alive) throw new Error("已有服务正在使用此数据目录，请先停止它");
-  unlinkSync(lock);
+    await initDb();
+    break;
+  } catch (e) {
+    if (attempt >= 10) {
+      log.error("数据库初始化失败，放弃启动", { err: e });
+      lock.release();
+      process.exit(1);
+    }
+    const wait = Math.min(30_000, 1000 * 2 ** (attempt - 1));
+    log.warn(`数据库初始化失败，${Math.round(wait / 1000)} 秒后重试（第 ${attempt} 次）`, { err: e });
+    await new Promise((r) => setTimeout(r, wait));
+  }
 }
-writeFileSync(lock, String(process.pid), { flag: "wx", mode: 0o600 });
-await initDb();
-// 启动收尾（限制 A）：查出上次退出时还在跑的运行，运行 → interrupted、清 activeRun；
-// 已批准/执行中的动作 → unknown，等审批的动作 → expired（未执行）；并在 server.listen 之前用 lane.abort()
-// 把这些会话 JSONL 里的陈旧操作落定——不重跑工具、不联系模型。整体有时间预算
-// （STARTUP_SETTLE_BUDGET_MS，默认 10 秒），逐会话 try/catch；没处理完的会话留着
-// sessions.needsResume，下次发消息时懒收尾。见 server/studio/recovery.ts。
+// 主密钥核对：对不上就拒绝启动（server/key-check.ts）
+try {
+  await (await import("./key-check")).verifyEncryptionKey();
+} catch (e) {
+  log.error((e as Error).message);
+  lock.release();
+  process.exit(1);
+}
+// 启动收尾（限制 A）：上次退出时还在跑的本实例运行 → interrupted、清 activeRun；动作 expired / unknown；
+// 在时间预算内把会话里的陈旧操作落定（不重跑工具、不联系模型）。见 server/studio/recovery.ts。
 const { settleInterruptedRunsAtStartup } = await import("./studio/recovery");
-// 查询/标记这一步失败说明数据库本身有问题，与原先纯 SQL 清理失败时一样让启动失败；
-// 单个会话的落定失败在函数内部吞掉，不影响启动。
 const settled = await settleInterruptedRunsAtStartup();
-// Phase 10 实例标识：本实例在途运行的心跳（多实例部署下启动收尾据此判断谁死了）
+// 实例心跳：本实例在途运行的心跳（多实例部署下别的实例据此判断谁死了）
 const { startInstanceHeartbeat } = await import("./studio/instance");
 startInstanceHeartbeat();
 if (settled.settled + settled.failed + settled.pending > 0)
-  console.log(
+  log.info(
     `启动收尾：${settled.settled} 个会话已落定` +
       (settled.failed ? `，${settled.failed} 个失败` : "") +
       (settled.pending ? `，${settled.pending} 个超出预算` : "") +
       (settled.failed || settled.pending ? "（将在下次发消息时再处理）" : ""),
   );
-const production = process.argv.includes("--production");
-const vite = production
-  ? null
-  : await (
-      await import("vite")
-    ).createServer({ server: { middlewareMode: true }, appType: "spa" });
-const server = createServer(async (req, res) => {
-  res.setHeader("X-Content-Type-Options", "nosniff");
-  res.setHeader("Referrer-Policy", "same-origin");
-  if (req.url?.startsWith("/api/")) {
-    await handleApi(req, res);
-    return;
-  }
-  if (vite) {
-    vite.middlewares(req, res);
-    return;
-  }
-  let path: string;
-  try {
-    path = decodeURIComponent((req.url || "/").split("?")[0]);
-  } catch {
-    res.writeHead(400);
-    res.end();
-    return;
-  }
-  const root = resolve("dist/client");
-  let file = resolve(root, "." + path);
-  if (!file.startsWith(root + "/") && file !== root) {
-    res.writeHead(403);
-    res.end();
-    return;
-  }
-  if (!existsSync(file) || !statSync(file).isFile())
-    file = join(root, "index.html");
-  const types: Record<string, string> = {
-    ".html": "text/html; charset=utf-8",
-    ".js": "text/javascript; charset=utf-8",
-    ".css": "text/css; charset=utf-8",
-    ".svg": "image/svg+xml",
-    ".png": "image/png",
-    ".woff2": "font/woff2",
-    ".json": "application/json",
-  };
-  res.setHeader(
-    "Content-Type",
-    types[extname(file)] || "application/octet-stream",
+// 数据保留期清理（server/studio/retention.ts）：过期运行的事件 / 追踪等明细、过期令牌
+(await import("./studio/retention")).startRetention();
+lifecycle.markReady();
+log.info("Pi Studio 已就绪", { url: `http://${host}:${port}`, dataDir, version: appVersion(), production });
+if (!production) console.log(`\n  π Pi Studio\n  http://${host}:${port}\n  数据保存在 ${dataDir}\n  按 Ctrl+C 停止服务\n`);
+if (process.env.STUDIO_PUBLIC_TUNNEL === "cloudflared" && !process.env.STUDIO_PUBLIC_URL)
+  void startPublicTunnel(port).then(
+    (t) => {
+      tunnel = t;
+      process.env.STUDIO_PUBLIC_URL = t.url;
+      console.log(`  公网地址（cloudflared 临时隧道，应用工具回调用）：${t.url}\n`);
+    },
+    (e) => log.warn(`应用工具的公网地址不可用：${(e as Error).message}`),
   );
-  res.setHeader(
-    "Cache-Control",
-    path.startsWith("/assets/")
-      ? "public, max-age=31536000, immutable"
-      : "no-cache",
-  );
-  createReadStream(file).pipe(res);
-});
-const port = Number(process.env.PORT || 3008),
-  host = process.env.HOST || "127.0.0.1";
-// 本地开发：STUDIO_PUBLIC_TUNNEL=cloudflared 且没配 STUDIO_PUBLIC_URL 时，开 cloudflared 临时隧道给应用工具回调用
-let tunnel: { url: string; stop: () => void } | undefined;
-server.listen(port, host, () => {
-  console.log(
-    `\n  π Pi Studio\n  http://${host}:${port}\n  数据保存在 ${dataDir}\n  按 Ctrl+C 停止服务\n`,
-  );
-  if (process.env.STUDIO_PUBLIC_TUNNEL === "cloudflared" && !process.env.STUDIO_PUBLIC_URL)
-    void startPublicTunnel(port).then(
-      (t) => {
-        tunnel = t;
-        process.env.STUDIO_PUBLIC_URL = t.url;
-        console.log(`  公网地址（cloudflared 临时隧道，应用工具回调用）：${t.url}\n`);
-      },
-      (e) => console.warn(`  应用工具的公网地址不可用：${(e as Error).message}\n`),
-    );
-});
-server.on("error", (e) => {
-  try {
-    unlinkSync(lock);
-  } catch {}
-  console.error(e.message);
-  process.exit(1);
-});
+
+// ---------- 停机：两阶段排空（零停机发布，docs/DEPLOY.md） ----------
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    p,
+    new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => {
+        log.warn(`停机：${what}超过 ${ms}ms，跳过`);
+        resolve(undefined);
+      }, ms);
+    }),
+  ])
+    .catch((e) => {
+      log.warn(`停机：${what}失败`, { err: e });
+      return undefined;
+    })
+    .finally(() => clearTimeout(timer));
+}
 let stopping = false;
+let forceNow: () => void = () => {};
+const forced = new Promise<void>((r) => (forceNow = r));
 /**
- * 优雅停机：中止所有在途运行并等它们落定，然后退出。
- *
- * ## 为什么必须等，不能发完信号就 exit
- *
- * 旧运行时的 `controller.abort()` 是同步生效的——abort 之后那次运行就地结束，
- * 没有需要等待的收尾，所以它的停机可以「发信号 → 立刻退出」。harness 不是：
- * `abortRunCascade` 只**发信号**就返回（见它自己的注释），真正让运行落定的是
- * 各自 `lane.drive()` 内部的 await。
- *
- * 所以如果这里照搬「发信号 → 立刻 exit」，对一个正在飞行中的工具调用（HTTP
- * 请求已发出、MCP 调用进行中）来说，和完全不发信号没有本质区别：lane 状态照样
- * 停在「调用已发出、无结果」，外部结果未知（docs/harness-switch-known-limitations.md
- * 的限制 A）。下次启动时 settleInterruptedRunsAtStartup 会用 abort 落定它、不重跑，
- * 但那次调用到底生效没有，仍然只能靠人去核实。
- *
- * `drainHarnessRuns` 做的就是发完信号之后**真的等**，最多等 SHUTDOWN_GRACE_MS，
- * 让能响应中止的工具在停机前自己落定，尽量不留下"结果未知"的调用。
+ * 优雅停机：
+ *   1. 标记 draining：readyz 503，负载均衡摘除本实例；新运行回 503（换实例重试）；
+ *   2. 等 PRESTOP_DELAY_MS 让摘除生效，然后停止接收新连接（已有连接上的请求照常，响应带 Connection: close）；
+ *   3. 第一阶段：在途运行自然跑完，最多 DRAIN_TIMEOUT_MS（心跳照常，别的实例不会回收；审批可在任何实例做出）；
+ *   4. 第二阶段：剩下的以「服务升级」原因中止（落成 interrupted，前端可「继续」），最多等 SHUTDOWN_GRACE_MS；
+ *   5. 通知打开着的事件流去别的实例续传；关 harness / 释放沙箱（各自限时）；刷完事件再关库；退出。
+ * 整体有硬截止：超过就直接退出，不让编排系统 SIGKILL 时留下更糟的状态。再收到一次信号 = 跳过第一阶段。
  */
-const stop = async () => {
-  if (stopping) return;
+async function stop(reason: string, exitCode = 0, drainMs = DRAIN_TIMEOUT_MS) {
+  if (stopping) {
+    log.warn("再次收到停机信号：跳过等待，立即中止在途运行");
+    forceNow();
+    return;
+  }
   stopping = true;
+  lifecycle.beginDrain();
+  log.info(`开始停机（${reason}）`, { drainMs, graceMs: SHUTDOWN_GRACE_MS });
+  setTimeout(() => {
+    log.error("停机超过硬截止，强制退出");
+    process.exit(exitCode || 1);
+  }, PRESTOP_DELAY_MS + drainMs + SHUTDOWN_GRACE_MS + 30_000).unref();
+  await Promise.race([sleep(PRESTOP_DELAY_MS), forced]);
   server.close();
+  server.closeIdleConnections();
   tunnel?.stop();
   void vite?.close();
-  const drained = await drainHarnessRuns(SHUTDOWN_GRACE_MS);
-  // 在途运行落定后再关会话级 harness（会一并关掉会话文件与 MCP 连接）。
-  await closeAllHarnesses();
-  // 内置 E2B：销毁本进程开着的沙箱（同一会话下次运行再建；不销毁会一直计费到空闲上限）
-  await closeAllE2bSandboxes().catch(() => undefined);
-  if (drained.total > 0) {
-    console.log(
+  const finished = await Promise.race([finishHarnessRuns(drainMs), forced.then(() => ({ total: -1, finished: false }))]);
+  if (!finished.finished) {
+    const drained = await drainHarnessRuns(SHUTDOWN_GRACE_MS, SERVER_RESTART_REASON);
+    log.warn(
       drained.settled
-        ? `停机：${drained.total} 个在途运行已全部落定`
-        : `停机：${drained.total} 个在途运行未能在 ${SHUTDOWN_GRACE_MS}ms 内落定，` +
-          `将强制退出——这些运行最后一次工具调用的结果未知，下次启动时会标记为中断`,
+        ? `停机：${drained.total} 个运行没能在排空期内跑完，已中止并落定（用户可点「继续」）`
+        : `停机：${drained.total} 个运行中止后未能在 ${SHUTDOWN_GRACE_MS}ms 内落定，强制退出——下次启动或其他实例会把它们标记为中断`,
     );
   }
-  setTimeout(() => {
-    try {
-      unlinkSync(lock);
-    } catch {}
-    // emit() 异步排队写入：关库前等队列里的事件落完，不然最后几条会丢
-    void allEventsFlushed()
-      .then(() => closeDb())
-      .finally(() => process.exit(0));
-  }, 700).unref();
-};
-// stop() 是 async：signal handler 忽略它返回的 Promise，但 drainHarnessRuns
-// 内部的等待仍然有效——等待期间 event loop 里有 pending 的定时器/驱动 Promise，
-// 进程不会提前退出。
-process.on("SIGINT", () => void stop());
-process.on("SIGTERM", () => void stop());
+  const streams = closeAllRunStreams();
+  if (streams) log.info(`停机：通知 ${streams} 个事件流到其他实例续传`);
+  await withTimeout(closeAllHarnesses(), 10_000, "关闭会话 harness");
+  await withTimeout(closeAllE2bSandboxes(), 10_000, "释放沙箱");
+  // emit() 异步排队写入：关库前等队列里的事件落完，不然最后几条会丢
+  await withTimeout(allEventsFlushed(), 5_000, "写完事件");
+  await withTimeout(closeDb(), 5_000, "关闭数据库");
+  server.closeAllConnections();
+  lock.release();
+  log.info("已停机");
+  process.exit(exitCode);
+}
+// 未处理的 Promise 拒绝通常只影响一处调用：记下（带栈）继续服务，不因为一处疏漏中断所有用户的运行
+process.on("unhandledRejection", (reason) => log.error("未处理的 Promise 拒绝", { err: reason }));
+// 未捕获的同步异常说明进程状态可能已经不一致：记下后优雅停机（不等在途运行跑完，只做中止与落定），由编排系统重启
+process.on("uncaughtException", (e) => {
+  log.error("未捕获的异常，进程将重启", { err: e });
+  void stop("uncaughtException", 1, 0);
+});
 process.on("exit", () => {
   tunnel?.stop();
-  try {
-    if (readFileSync(lock, "utf8") === String(process.pid)) unlinkSync(lock);
-  } catch {}
+  lock.release();
 });

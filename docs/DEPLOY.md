@@ -1,0 +1,157 @@
+# 生产部署
+
+这份文档说明怎样把 Pi Studio 作为多租户 SaaS 跑在生产环境，并做到**发布更新时服务不中断**。
+本地开发不需要读这一篇（`npm run dev` 即可）。
+
+## 1. 部署形态
+
+| 形态 | 数据库 | 会话正文 | 实例数 | 发布时 |
+|---|---|---|---|---|
+| **生产（推荐）** | PostgreSQL（或 MySQL） | `SESSION_STORE=db` | ≥ 2 | 滚动发布，**零停机**：在途运行在旧实例上跑完，新请求进新实例 |
+| 单机 | sqlite（默认） | JSONL（默认） | 1 | 重启期间不可用；在途运行最多等 `DRAIN_TIMEOUT_MS` 后中断，用户可点「继续」 |
+
+单机形态一个 `DATA_DIR` 只能有一个进程（进程锁），做不到零停机。启动时如果检测到生产环境不是多实例形态，会在日志里警告。
+
+## 2. 镜像
+
+```bash
+docker build -t registry.example.com/pi-studio:$(git rev-parse --short HEAD) \
+  --build-arg APP_VERSION=$(git rev-parse --short HEAD) .
+```
+
+- 运行镜像基于 `node:24-bookworm-slim`，以 `node` 用户（uid 1000）运行；服务自己处理 `SIGTERM`（两阶段排空），直接作为 PID 1 运行。
+- 只写 `/data`（`DATA_DIR`）和 `/tmp`；根文件系统可以只读。
+- 不要把 `.env` 打进镜像：配置全部用环境变量注入（`.dockerignore` 已排除）。
+- `APP_VERSION` 会写进前端的 `version.json` 与 API 响应头 `x-app-version`：发布后，已打开的页面会提示「Studio 已更新，刷新后使用新版本」。
+
+单机快速试用：
+
+```bash
+docker run -d --name pi-studio -p 3008:3008 -v pi-studio-data:/data \
+  -e STUDIO_PUBLIC_URL=https://studio.example.com -e SETUP_TOKEN=$(openssl rand -hex 16) \
+  registry.example.com/pi-studio:VERSION
+```
+
+## 3. 环境变量
+
+启动时会校验配置（`server/config.ts`）：数字写错、枚举写错、生产缺必填项都会**直接退出并说明原因**，不会带着默认值悄悄跑起来。
+
+### 生产必填
+
+| 变量 | 说明 |
+|---|---|
+| `NODE_ENV=production` | 生产模式：监听 `0.0.0.0`、JSON 日志、Cookie Secure、强制下面几项 |
+| `STUDIO_PUBLIC_URL` | 用户访问的 https 地址。OAuth 回调、应用工具回调、邀请链接、Cookie 安全属性都依赖它 |
+| `SETUP_TOKEN` | 首次初始化口令：新部署的空库只有带上它才能创建第一个所有者（防止谁先访问谁成为所有者） |
+| `DATABASE_URL` | `postgres://…`（推荐）或 `mysql://…` |
+| `SESSION_STORE=db` | 会话正文存数据库（多实例必需） |
+| `INSTANCE_ID` | 每个实例稳定且唯一的名字（StatefulSet 的 pod 名）；多实例形态缺了直接拒绝启动 |
+| `STUDIO_ENCRYPTION_KEY` | 主密钥：`openssl rand -base64 32`。放在密钥管理服务里注入；**丢了它，库里所有模型 / 执行服务密钥都解不开** |
+
+### 排空与超时
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `PRESTOP_DELAY_MS` | 生产 5000 | 收到 SIGTERM 后先保持服务这么久，让负载均衡看到 `/api/readyz` 503 摘掉本实例 |
+| `DRAIN_TIMEOUT_MS` | 生产 600000 | 第一阶段：等在途运行**自然跑完**的上限 |
+| `SHUTDOWN_GRACE_MS` | 5000 | 第二阶段：剩余运行以「服务升级」原因中止后，等它们落定 |
+| `KEEP_ALIVE_TIMEOUT_MS` | 65000 | 必须大于负载均衡的空闲超时（常见 60s），否则偶发 502 |
+| `RUN_WATCHDOG_GRACE_MS` | 60000 | 运行超过 Agent 的时间上限后再等这么久仍未停止就强制收尾 |
+| `LLM_CONNECT_TIMEOUT_MS` / `LLM_IDLE_TIMEOUT_MS` | 60000 / 120000 | 模型请求的连接时限 / 流式输出空闲时限（没有总时限，长输出不会被截断） |
+| `MCP_CONNECT_DEADLINE_MS` / `MCP_IDLE_TIMEOUT_MS` | 30000 / 300000 | MCP 连接截止时间 / 长连接空闲时限 |
+| `E2B_EXEC_DEFAULT_TIMEOUT_MS` / `SANDBOX_EXEC_MAX_TIMEOUT_MS` | 600000 / 900000 | 沙箱命令默认 / 最长时限（所有执行后端一致） |
+
+### 容量与防护
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `MAX_CONCURRENT_RUNS` | 12 | 每个实例同时在途的运行数 |
+| `MAX_RUNS_PER_WORKSPACE` | 实例上限的一半 | 每个工作空间在每个实例上同时在途的运行数（一个租户不能占满实例） |
+| `TRUST_PROXY` | 0 | 前面有几层可信代理；按 `X-Forwarded-For` 取真实客户端 IP（登录限流用）。在负载均衡后面必须设，否则所有人共享一个限流额度 |
+| `DB_POOL_MAX` / `DB_CONNECT_TIMEOUT_MS` / `DB_STATEMENT_TIMEOUT_MS` | 10 / 10000 / 60000 | 连接池与超时（pg 另有 2 分钟的事务空闲超时） |
+| `RETENTION_DAYS` | 90 | 结束了的运行，其事件 / 追踪 / 命令明细保留多久（运行记录本身与审计日志不删） |
+| `MIGRATE_ON_START` | true | 多实例设 `false`，迁移由发布流程单独执行（见第 5 节） |
+
+### 可观测性
+
+| 变量 | 说明 |
+|---|---|
+| `LOG_FORMAT=json` / `LOG_LEVEL` | 生产默认 JSON 一行一条，带 `reqId`；密钥自动脱敏 |
+| `METRICS_TOKEN` | 设置后开放 `GET /api/metrics`（Prometheus，`Authorization: Bearer <METRICS_TOKEN>`） |
+
+### 不能在生产设置
+
+`STUDIO_PUBLIC_TUNNEL`、`STUDIO_TUNNEL_BIN`（本地开发用的临时隧道）、`DB_LOGGING`（会把 SQL 参数打进日志）。
+
+平台内置能力（Cloudflare 应用发布 / 沙箱、E2B 等）的变量见 `.env.example`、[APPS.md](APPS.md)、[SANDBOX.md](SANDBOX.md)。
+
+## 4. 探针与负载均衡
+
+| 路径 | 用途 | 说明 |
+|---|---|---|
+| `GET /api/livez` | 存活探针 | 进程在响应就 200；**不查数据库**（数据库抖动不该让所有实例被重启） |
+| `GET /api/readyz` | 就绪 / 启动探针 | 初始化完成、没在排空、数据库 1.5 秒内可用、前端产物在 → 200；否则 503 + `status`（`starting` / `draining` / `db_down` / `client_missing`） |
+
+- 进程先开端口，再迁移 / 收尾：就绪前除健康检查外一律 503。启动探针给足时间（示例里 10 分钟）。
+- 负载均衡的空闲超时要小于 `KEEP_ALIVE_TIMEOUT_MS`；运行事件流（SSE）每 15 秒有心跳，**不需要会话粘滞**——任何实例都能从数据库续传。
+- 反向代理不要缓冲 `text/event-stream`（响应已带 `X-Accel-Buffering: no`）。
+
+## 5. 发布（零停机）
+
+Kubernetes 示例见 [`deploy/k8s/studio.yaml`](../deploy/k8s/studio.yaml)（StatefulSet + 迁移 Job + PDB）。
+
+1. **检查迁移**：本次的数据库迁移只能「加」（新表、新列、新索引），旧版本代码在新 schema 上要能继续工作。删除 / 改名放到下一次发布（expand / contract）。
+   例外：`1758000018000-IdempotencyScope` 重建了 `idempotency` 表（上线前的一次性调整，幂等记录本身是短期数据）；从这一版往后都遵守只加不删。
+2. **备份**：对数据库打快照（PITR 标记）；`DATA_DIR` 卷在数据库快照之后打快照。
+3. **迁移**：运行一次性任务 `node dist/migrate.js`（Job）。它持有跨实例锁（pg 咨询锁 / mysql `GET_LOCK`），可以重复执行；pg 上建索引用 `CONCURRENTLY`，不锁写。实例设 `MIGRATE_ON_START=false`，发现有未执行的迁移会拒绝启动并重试，直到迁移完成。
+4. **滚动更新**：一次替换一个实例。每个旧实例收到 `SIGTERM` 后：
+   1. `/api/readyz` 立即 503，负载均衡摘掉它；新运行回 503 + `Retry-After`（前端 / 负载均衡换实例重试）；
+   2. 等 `PRESTOP_DELAY_MS` 后停止接收新连接；已有连接上的请求照常处理，响应带 `Connection: close`；
+   3. **在途运行自然跑完**（最多 `DRAIN_TIMEOUT_MS`）：心跳照常，别的实例不会回收它们；审批可以在任何实例上做出；
+   4. 还没跑完的，以「服务升级」原因中止并落成 `interrupted`，用户在会话里点「继续」即可接着做；
+   5. 通知打开着的事件流去别的实例续传，释放沙箱句柄（沙箱本身保留，下一次运行在任意实例上重连），刷完事件、关库、退出。
+   - `terminationGracePeriodSeconds` 必须 ≥ `PRESTOP_DELAY_MS + DRAIN_TIMEOUT_MS + SHUTDOWN_GRACE_MS + 30s`；整个停机有硬截止，不会无限挂住。
+   - StatefulSet 一次换一个实例，被换的实例排空期间不在服务内：建议至少 3 个副本（排空期间只少三分之一的容量）。
+   - 同一个 `INSTANCE_ID` 绝不能同时有两个进程（蓝绿发布、手动并行起新旧两套都要注意）：新进程的启动收尾会把旧进程的在途运行当成自己的遗留来中断。
+   - 迁移 Job 的模板不可修改：每次发布用新的 Job 名（例如带版本号），或先删除上一次的 Job。
+5. **验证**：`studio_ready`、`studio_http_requests_total{status="5xx"}`、`studio_runs_finished_total{status="interrupted"}`（应接近 0）、`studio_runs_reclaimed_total`（应为 0）。
+6. **回滚**：重新部署上一个镜像即可（expand-only 的迁移保证旧代码能跑在新 schema 上）。
+
+已打开的页面不需要刷新也能继续用：前端对 API 有超时与重试，事件流断开会自动退避重连并从游标续传；检测到新版本时提示刷新。
+
+## 6. 运行中的保护
+
+- **实例失联**：每个实例每 `HEARTBEAT_MS` 给自己在跑的运行续心跳；超过 `INSTANCE_STALE_MS` 没续的，由活着的实例回收（落成 interrupted、释放会话锁）。自己心跳最近失败过的实例不回收别人（防止数据库恢复的瞬间误杀）；被回收的运行，原实例会在下一次心跳时发现并停止（不会两个实例同时驱动一个会话）。
+- **卡死的运行**：超过 Agent 的时间上限先发中止；工具不理会中止的，再过 `RUN_WATCHDOG_GRACE_MS` 强制收尾、释放会话与并发槽位。
+- **未捕获异常**：未处理的 Promise 拒绝只记日志（带栈）不退出；未捕获的同步异常走优雅停机后以退出码 1 退出，由编排系统重启。
+- **进程锁**：锁文件记主机名与开机时间，容器里非正常退出后重启（PID 相同）不会卡死。
+
+## 7. 密钥与备份
+
+- 主密钥：生产用 `STUDIO_ENCRYPTION_KEY`。库里记着主密钥指纹，启动时核对；对不上（卷没挂、换了卷、只恢复了数据库）直接拒绝启动并说明原因。**不要**删掉 `system_meta` 里的指纹来绕过——那只会让密钥再也解不开。
+- 备份：数据库用 PITR；`DATA_DIR`（技能包文件、资产与上传、未使用环境变量时的 `.encryption-key`）在数据库快照之后打快照。资产按内容寻址、不会被覆盖，所以这个顺序是安全的。
+- 恢复演练：在独立环境用同一个 `STUDIO_ENCRYPTION_KEY` 恢复数据库与卷，`/api/readyz` 为 200 且能读出模型连接的密钥即为成功。
+
+## 8. 安全要点
+
+- 会话 Cookie：生产为 `__Host-pi_session`（Secure、HttpOnly、SameSite=Strict），同站子域无法写入或覆盖。
+- 页面带 `frame-ancestors 'self'` 与 `X-Frame-Options`（防点击劫持）、HSTS；资产预览在 AssetFrame 的沙箱与内层 CSP 里运行。
+- 成员只能用一次性邀请链接加入（7 天有效）；首次初始化需要 `SETUP_TOKEN`。
+- 登录按真实客户端 IP 与邮箱双重限流（需要正确设置 `TRUST_PROXY`）。
+- API Key：限定了 Agent 的 Key 只能访问这些 Agent；不限定的编辑者 Key 等同编辑者——可以审批工具调用、改自动批准（这是 [API.md](API.md) 承诺给外部系统的集成能力），请按最小权限发放、只给需要的 Agent。
+- 应用发布目前是路径模式（所有应用在同一个域名下），应用之间不是隔离的源；对外开放应用商店前建议改为子域名模式（`CF_PUBLISH_URL_TEMPLATE` 用 `https://{name}.apps.example.com/`，域名与 Studio 不同站）。
+
+## 9. 指标
+
+`GET /api/metrics`（需要 `METRICS_TOKEN`）：
+
+| 指标 | 说明 |
+|---|---|
+| `studio_ready` / `studio_draining` | 实例状态 |
+| `studio_runs_in_flight` / `studio_runs_max` | 在途运行与上限（接近上限就该扩容） |
+| `studio_runs_finished_total{status}` | 运行结束计数（关注 `failed`、`interrupted`） |
+| `studio_runs_rejected_total{reason}` | 因实例 / 工作空间上限被拒（429） |
+| `studio_runs_reclaimed_total` / `studio_heartbeat_failures_total` | 实例失联与数据库可用性 |
+| `studio_http_requests_total{method,status}` / `studio_http_request_duration_seconds` | 请求量、错误率、耗时 |
+| `studio_sse_streams_open` | 打开着的事件流 |
+| `process_resident_memory_bytes` / `nodejs_eventloop_lag_p99_seconds` | 内存与事件循环延迟 |

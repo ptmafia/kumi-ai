@@ -12,6 +12,8 @@ export type FakeCf = {
   base: string;
   /** 接下来 n 个请求直接断开连接（模拟网络抖动） */
   dropNext(n: number): void;
+  /** 接下来 n 个请求返回 HTTP status（模拟 429 限流 / 5xx），可带响应头（如 Retry-After） */
+  failNext(n: number, status: number, headers?: Record<string, string>): void;
   calls: { method: string; path: string }[];
   scripts: Map<string, { metadata: any; modules: Record<string, string>; assets: Record<string, Buffer> }>;
   fetchApp(script: string, path: string): { status: number; body: string } | undefined;
@@ -57,6 +59,7 @@ export async function startFakeCloudflare(o: { token: string; accountId: string;
     res.end(JSON.stringify({ success: false, errors: [{ code: status, message }], messages: [], result: null }));
   };
   let drops = 0;
+  let fails = { n: 0, status: 500, headers: {} as Record<string, string> };
   const server: Server = createServer(async (req, res) => {
     // 模拟网络层断开（实测本机到 api.cloudflare.com 偶发 fetch failed）：不回任何响应直接断开
     if (drops > 0) {
@@ -69,6 +72,12 @@ export async function startFakeCloudflare(o: { token: string; accountId: string;
     const body = Buffer.concat(chunks);
     const url = new URL(req.url!, "http://x");
     calls.push({ method: req.method!, path: url.pathname });
+    if (fails.n > 0) {
+      fails.n--;
+      res.writeHead(fails.status, { "content-type": "application/json", ...fails.headers });
+      res.end(JSON.stringify({ success: false, errors: [{ code: fails.status, message: "模拟的错误" }], messages: [], result: null }));
+      return;
+    }
     const auth = String(req.headers.authorization ?? "");
     const prefix = `/client/v4/accounts/${o.accountId}`;
     const scriptPath = new RegExp(`^${prefix}/workers/dispatch/namespaces/${o.namespace}/scripts/([a-z0-9-]+)(/assets-upload-session)?$`);
@@ -131,6 +140,9 @@ export async function startFakeCloudflare(o: { token: string; accountId: string;
     base: `http://127.0.0.1:${(server.address() as any).port}/client/v4`,
     dropNext(n: number) {
       drops = n;
+    },
+    failNext(n, status, headers = {}) {
+      fails = { n, status, headers };
     },
     calls,
     scripts,

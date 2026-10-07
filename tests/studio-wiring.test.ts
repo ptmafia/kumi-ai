@@ -1226,6 +1226,56 @@ test("问题 3：cancelStudioRun 能真正中止一次挂起的 harness 运行�
   }
 });
 
+test("零停机发布：排空第二阶段以「服务升级」原因中止的运行落成 interrupted（不是用户停止的 cancelled），run_finished 同样标 interrupted，会话锁释放", async () => {
+  const { requestRunCancel, SERVER_RESTART_REASON } = await import("../server/studio/concurrency");
+  const hang = await startHangingChatServer();
+  try {
+    const provider = await makeProvider(hang.base + "/v1");
+    const agent = await makeAgent(provider.id, { timeoutSeconds: 900 });
+    const sessionId = await makeSession(agent.id, "drain-interrupt");
+    const r = await runWithHarness(ctx, agent.id, sessionId, "这次请求永远不会有响应");
+    const start = Date.now();
+    while (hang.requests() < 1) {
+      if (Date.now() - start > 5000) throw new Error("等待 fixture 收到请求超时");
+      await new Promise((res) => setTimeout(res, 5));
+    }
+    requestRunCancel(r.runId, SERVER_RESTART_REASON);
+    const row = await waitForRunSettled(r.runId, 5000);
+    assert.equal(row.status, "interrupted", JSON.stringify(row));
+    assert.match(String(row.error || ""), /服务升级/);
+    const fin = (await eventsOfRun(r.runId, "run_finished"))[0] as any;
+    assert.equal(JSON.parse(fin.data).status, "interrupted");
+    assert.equal(((await findRow("sessions", { id: sessionId })) as any).activeRun, null);
+  } finally {
+    await hang.close();
+  }
+});
+
+test("所有权 fencing：运行已被别的实例回收（interrupted）后，原驱动实例收尾不能把它改回 cancelled / completed，也不重复发 run_finished", async () => {
+  const { interruptRuns } = await import("../server/studio/recovery");
+  const { heartbeatOnce } = await import("../server/studio/instance");
+  const hang = await startHangingChatServer();
+  try {
+    const provider = await makeProvider(hang.base + "/v1");
+    const agent = await makeAgent(provider.id, { timeoutSeconds: 900 });
+    const sessionId = await makeSession(agent.id, "fencing");
+    const r = await runWithHarness(ctx, agent.id, sessionId, "这次请求永远不会有响应");
+    const start = Date.now();
+    while (hang.requests() < 1) {
+      if (Date.now() - start > 5000) throw new Error("等待 fixture 收到请求超时");
+      await new Promise((res) => setTimeout(res, 5));
+    }
+    await interruptRuns([r.runId], [sessionId], "别的实例回收了它");
+    await heartbeatOnce(); // 发现所有权丢失 → 本地中止
+    const row = await waitForRunSettled(r.runId, 5000);
+    assert.equal(row.status, "interrupted");
+    assert.match(String(row.error), /别的实例回收了它/);
+    assert.equal((await eventsOfRun(r.runId, "run_finished")).length, 1, "只有回收方那一条 run_finished");
+  } finally {
+    await hang.close();
+  }
+});
+
 test("问题 3：cancelStudioRun 对已经结束/从未在本进程飞行过的 harness runId 是安全的空操作（幂等，不报错）", async () => {
   const provider = await makeProvider(chatFixtureBase + "/v1");
   const agent = await makeAgent(provider.id);
@@ -4030,4 +4080,29 @@ test("Solo：系统提示词带上 Solo 运行约定（不中途提问、自行�
   assert.match(buildSystemPrompt(solo.data as AgentConfig, [], []), /## Solo 模式/);
   assert.match(buildSystemPrompt(solo.data as AgentConfig, [], []), /不要停下来/);
   assert.doesNotMatch(buildSystemPrompt(normal.data as AgentConfig, [], []), /Solo 模式/);
+});
+
+test("服务升级中断的运行：排队的 nextRun 消息不接力新运行，而是在 run_finished 之前用提示原样还给用户（终审 I6）", async () => {
+  const { requestRunCancel, SERVER_RESTART_REASON } = await import("../server/studio/concurrency");
+  const hang = await startHangingChatServer();
+  try {
+    const provider = await makeProvider(hang.base + "/v1");
+    const agent = await makeAgent(provider.id, { timeoutSeconds: 30 });
+    const sessionId = await makeSession(agent.id, "drain-queue");
+    const { runId } = await runWithHarness(ctx, agent.id, sessionId, "开始一个会挂住的任务");
+    await waitUntil(() => hang.requests() >= 1, 5000, "模型请求到达");
+    await steerStudioRun(ctx, runId, "升级时排着的追问", "nextRun");
+    await waitUntil(async () => (await eventsOfRun(runId, "queue_updated")).length >= 1, 5000, "入队");
+    requestRunCancel(runId, SERVER_RESTART_REASON);
+    await whenRunSettles(runId);
+    const all = await eventsOfRun(runId);
+    const notice = all.findIndex((e: any) => e.type === "run_notice" && /升级时排着的追问/.test(e.data));
+    const finished = all.findIndex((e: any) => e.type === "run_finished");
+    assert.ok(notice >= 0, "要有提示");
+    assert.ok(notice < finished, "提示在 run_finished 之前");
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal(await countRows("runs", { sessionId }), 1, "没有接力新运行");
+  } finally {
+    await hang.close();
+  }
 });

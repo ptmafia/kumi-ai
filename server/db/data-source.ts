@@ -1,6 +1,6 @@
 import "reflect-metadata";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { DataSource, type EntityManager, type EntitySchema, type ObjectLiteral,
+import { DataSource, MigrationExecutor, type EntityManager, type EntitySchema, type ObjectLiteral,
   type QueryRunner, type Repository } from "typeorm";
 import { mkdirSync, chmodSync, existsSync, rmSync, renameSync } from "node:fs";
 import { dirname } from "node:path";
@@ -20,6 +20,12 @@ import { StoreListings1758000010000 } from "./migrations/1758000010000-StoreList
 import { AppTokens1758000011000 } from "./migrations/1758000011000-AppTokens.ts";
 import { AppToolGuards1758000012000 } from "./migrations/1758000012000-AppToolGuards.ts";
 import { AppsHardening1758000013000 } from "./migrations/1758000013000-AppsHardening.ts";
+import { HotIndexes1758000014000 } from "./migrations/1758000014000-HotIndexes.ts";
+import { SessionSandboxes1758000015000 } from "./migrations/1758000015000-SessionSandboxes.ts";
+import { PublishLocks1758000015100 } from "./migrations/1758000015100-PublishLocks.ts";
+import { Invites1758000016000 } from "./migrations/1758000016000-Invites.ts";
+import { SystemMeta1758000017000 } from "./migrations/1758000017000-SystemMeta.ts";
+import { IdempotencyScope1758000018000 } from "./migrations/1758000018000-IdempotencyScope.ts";
 
 let ds: DataSource | null = null;
 let initializing: Promise<DataSource> | null = null;
@@ -136,12 +142,31 @@ export async function initDb(opts: { dropSchema?: boolean } = {}): Promise<DataS
   // Minor 4）。必须在 initialize() 之前取——initialize() 会把文件建出来。
   const sqliteFileExisted = cfg.type === "better-sqlite3" && existsSync(cfg.database);
   const entities = buildEntities(cfg.type);
+  // 连接池（pg / mysql）：DB_POOL_MAX（默认 10）、DB_CONNECT_TIMEOUT_MS（默认 10s）、DB_STATEMENT_TIMEOUT_MS（pg，默认 60s）
+  const pool = {
+    max: Number(process.env.DB_POOL_MAX) || 10,
+    connectMs: Number(process.env.DB_CONNECT_TIMEOUT_MS) || 10_000,
+    statementMs: Number(process.env.DB_STATEMENT_TIMEOUT_MS) || 60_000,
+  };
   const source = new DataSource({
     ...(cfg.type === "better-sqlite3"
       ? { type: "better-sqlite3" as const, database: cfg.database }
       : cfg.type === "mysql"
-        ? { type: "mysql" as const, url: cfg.url }
-        : { type: "postgres" as const, url: cfg.url }),
+        ? {
+            type: "mysql" as const,
+            url: cfg.url,
+            poolSize: pool.max,
+            connectTimeout: pool.connectMs,
+            extra: { enableKeepAlive: true },
+          }
+        : {
+            type: "postgres" as const,
+            url: cfg.url,
+            poolSize: pool.max,
+            connectTimeoutMS: pool.connectMs,
+            // 语句超时 / 事务空闲超时：数据库或网络卡住时请求与运行不会无限期挂着，连接也不会被半截事务长期占住
+            extra: { statement_timeout: pool.statementMs, idle_in_transaction_session_timeout: 120_000, keepAlive: true, idleTimeoutMillis: 30_000 },
+          }),
     entities,
     synchronize: false,
     dropSchema: opts.dropSchema === true,
@@ -149,7 +174,9 @@ export async function initDb(opts: { dropSchema?: boolean } = {}): Promise<DataS
     // --packages=external）看不到 glob 指向哪些文件，迁移类不会被打进
     // dist/server.js；生产环境 node dist/server.js 时该路径相对 cwd 也不存在，
     // 结果是开发环境迁移正常、生产环境一张表都不建，且不报错。
-    migrations: [Baseline1758000000000, MessageAuditSeq1758000001000, InterruptedEffects1758000002000, RunLanes1758000003000, RunCost1758000004000, Spans1758000005000, RunCommands1758000006000, SessionStore1758000007000, RunInstance1758000008000, Apps1758000009000, StoreListings1758000010000, AppTokens1758000011000, AppToolGuards1758000012000, AppsHardening1758000013000],
+    migrations: [Baseline1758000000000, MessageAuditSeq1758000001000, InterruptedEffects1758000002000, RunLanes1758000003000, RunCost1758000004000, Spans1758000005000, RunCommands1758000006000, SessionStore1758000007000, RunInstance1758000008000, Apps1758000009000, StoreListings1758000010000, AppTokens1758000011000, AppToolGuards1758000012000, AppsHardening1758000013000, HotIndexes1758000014000, SessionSandboxes1758000015000, PublishLocks1758000015100, Invites1758000016000, SystemMeta1758000017000, IdempotencyScope1758000018000],
+    // 每个迁移各自一个事务：个别迁移（如 pg 的 CREATE INDEX CONCURRENTLY）必须在事务外执行
+    migrationsTransactionMode: "each",
     logging: process.env.DB_LOGGING === "true",
   });
   initializing = (async () => {
@@ -203,7 +230,11 @@ export async function initDb(opts: { dropSchema?: boolean } = {}): Promise<DataS
           }
         }
       }
-      await source.runMigrations();
+      if (process.env.MIGRATE_ON_START === "false") {
+        // 多实例部署：迁移由单独的一步（npm run migrate / Kubernetes Job）先做完；实例启动只核对
+        if (await source.showMigrations())
+          throw new Error("数据库有待执行的迁移：请先运行 npm run migrate（MIGRATE_ON_START=false 时实例启动不会自己迁移）");
+      } else await runMigrationsLocked(source);
       // 迁移期间 ds 尚未发布，不可能有并发访问；迁移本身不走 tx()，所以拦截装在
       // runMigrations() 之后、发布 ds 之前（Task 4B）。
       if (cfg.type === "better-sqlite3") installSqliteStatementLock(source);
@@ -237,6 +268,54 @@ export async function initDb(opts: { dropSchema?: boolean } = {}): Promise<DataS
     }
   })();
   return initializing;
+}
+
+/**
+ * 跨实例安全地执行待跑迁移：pg 用会话级咨询锁、mysql 用 GET_LOCK，同一时刻只有一个实例在迁移，
+ * 后到的等锁、拿到锁时迁移已完成就什么也不做（多个新实例同时启动不再抢着建表、互相报错）。
+ * 迁移连接上关掉语句超时（大表建索引可能很久），但设锁等待超时：DDL 等不到表锁就失败重试，
+ * 不会排在长事务后面把所有读写都堵住。
+ */
+export async function runMigrationsLocked(source: DataSource): Promise<void> {
+  const d = source.options.type;
+  if (d === "better-sqlite3") {
+    await source.runMigrations({ transaction: "each" });
+    return;
+  }
+  const qr = source.createQueryRunner();
+  await qr.connect();
+  try {
+    if (d === "postgres") {
+      await qr.query("SET statement_timeout = 0");
+      await qr.query("SET lock_timeout = '15s'");
+      // 用 try 版轮询而不是阻塞等锁：阻塞中的 pg_advisory_lock 是一条一直开着的语句，
+      // 拿到锁的一方执行 CREATE INDEX CONCURRENTLY 时要等所有进行中的事务结束——两边互等，死锁（实测）
+      const deadline = Date.now() + 10 * 60_000;
+      for (;;) {
+        const [r] = await qr.query("SELECT pg_try_advisory_lock(77310001) AS ok");
+        if (r?.ok === true || r?.ok === "t") break;
+        if (Date.now() > deadline) throw new Error("等待迁移锁超时（另一个实例正在迁移）");
+        await new Promise((res) => setTimeout(res, 500));
+      }
+    } else {
+      const [r] = await qr.query("SELECT GET_LOCK('pi_studio_migrations', 600) AS ok");
+      if (Number(r?.ok) !== 1) throw new Error("等待迁移锁超时（另一个实例正在迁移）");
+    }
+    const executor = new MigrationExecutor(source, qr);
+    executor.transaction = "each";
+    await executor.executePendingMigrations();
+  } finally {
+    try {
+      if (d === "postgres") {
+        await qr.query("SELECT pg_advisory_unlock(77310001)");
+        await qr.query("RESET statement_timeout");
+        await qr.query("RESET lock_timeout");
+      } else await qr.query("SELECT RELEASE_LOCK('pi_studio_migrations')");
+    } catch {
+      /* 连接坏了：锁随会话结束自动释放 */
+    }
+    await qr.release();
+  }
 }
 
 export async function closeDb(): Promise<void> {

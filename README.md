@@ -6,6 +6,8 @@
 
 需要 **Node.js 22.19 或更高版本**（推荐 Node.js 24）。首次安装依赖需要联网；不需要部署平台、云数据库或 Docker。
 
+**生产部署**（多实例、滚动发布零停机、Docker 镜像、Kubernetes 示例、环境变量与运维手册）见 [docs/DEPLOY.md](docs/DEPLOY.md)。
+
 解压后，在 `pi-agent-studio-local` 文件夹中打开终端：
 
 ```bash

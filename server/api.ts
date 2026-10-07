@@ -1,4 +1,6 @@
+import { timingSafeEqual } from "node:crypto";
 import { deleteSessionUploads, readUpload } from "./studio/uploads";
+import { destroySessionSandbox } from "./studio/sandbox";
 import { readAssetFile } from "./studio/assets";
 import { assetPreviewStatus, startAssetPreview } from "./studio/preview";
 import { publishAsset, unpublishApp } from "./studio/cloudflare-publish";
@@ -11,7 +13,7 @@ import { createSession } from "./studio/sessions";
 import { platformCloudflareSandbox, platformPublishConfig, platformTrustedHosts } from "./studio/cloudflare-platform";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
-import { In, IsNull, Not, MoreThan } from "typeorm";
+import { In, IsNull, LessThan, Not, MoreThan } from "typeorm";
 import { repo, isUniqueViolation } from "./db/data-source.ts";
 import {
   Actions,
@@ -45,6 +47,7 @@ import {
   createApiKey,
   revokeApiKey,
   requireAgentScope,
+  requireInteractive,
   audit,
   auditEntries,
   resourceVersions,
@@ -52,7 +55,7 @@ import {
   ownRun,
   workspaces,
   encrypt,
-  hashPassword,
+
   transaction,
   type Context,
 } from "./store";
@@ -66,7 +69,7 @@ import {
   setLogin,
   logout,
   limitLogin,
-  accountSchema,
+
 } from "./auth";
 import { createWorkspace, exampleSkill } from "./seed";
 import {
@@ -92,6 +95,9 @@ import {
 import { openSessionStore, deleteSessionStorage } from "./studio/sessions";
 import { readSessionDetail, readEntryImage, RUN_SUMMARY_COLUMNS } from "./studio/session-read";
 import { builtinSkillCommands } from "./studio/builtin-skills";
+import { log } from "./log";
+import { registerGauge } from "./metrics";
+import { acceptInvite, createInvite, inviteInfo, listInvites, revokeInvite } from "./invites";
 import { sessionTree, navigateSession, resendFrom, labelEntry } from "./studio/branches";
 import { builtinCatalog } from "./studio/catalog";
 import { readSpans } from "./studio/telemetry";
@@ -100,7 +106,7 @@ import { maybeGenerateTitle } from "./studio/session-title";
 import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core";
 import { connectMcp } from "./mcp";
 import { auth as mcpAuth } from "@modelcontextprotocol/sdk/client/auth.js";
-import { oauthProviderFor, takePendingAuth } from "./oauth";
+import { hasOauthStateCookie, oauthProviderFor, oauthStateCookie, studioBaseUrl, takePendingAuth } from "./oauth";
 import { validateUrl, safeHeaders, safeFetch } from "./network";
 import { invalidateWorkspaceSecrets, workspaceRedactor } from "./redact";
 import type { AgentConfig, Kind } from "../shared/types";
@@ -143,6 +149,25 @@ function ensureOrigin(req: IncomingMessage) {
   }
   if (req.headers["sec-fetch-site"] === "cross-site") fail(403, "拒绝跨站请求");
 }
+const INLINE_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+/** 首次初始化是否需要口令：生产环境一律需要（新部署谁先访问谁成为所有者，安全审查 C6）；设了 SETUP_TOKEN 也需要 */
+const setupTokenRequired = () => process.env.NODE_ENV === "production" || !!process.env.SETUP_TOKEN;
+function checkSetupToken(given: unknown) {
+  if (!setupTokenRequired()) return;
+  const expected = String(process.env.SETUP_TOKEN || "");
+  if (!expected) fail(403, "生产环境初始化前需要先设置环境变量 SETUP_TOKEN，并在初始化时填写它");
+  const a = Buffer.from(String(given ?? ""));
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) fail(403, "初始化口令不正确");
+}
+/** 打开着的运行事件流：停机前逐个发 {type:"reconnect"} 并结束，前端立即从游标续传到别的实例（事件在 events 表里）。 */
+const openRunStreams = new Set<() => void>();
+registerGauge("sse_streams_open", () => openRunStreams.size);
+export function closeAllRunStreams(): number {
+  const n = openRunStreams.size;
+  for (const close of [...openRunStreams]) close();
+  return n;
+}
 function streamRunEvents(
   ctx: Context,
   res: ServerResponse,
@@ -157,11 +182,17 @@ function streamRunEvents(
   });
   res.flushHeaders();
   const ac = new AbortController();
+  const closeForRestart = () => {
+    if (!res.writableEnded && !res.destroyed) res.write(`data: ${JSON.stringify({ type: "reconnect" })}\n\n`);
+    ac.abort();
+  };
+  openRunStreams.add(closeForRestart);
   res.on("close", () => ac.abort());
   const heartbeat = setInterval(() => !res.writableEnded && !res.destroyed && res.write(": ping\n\n"), sseHeartbeatMs());
   void followRunEvents(ctx, runId, (e) => res.write(`id: ${e.id}\ndata: ${JSON.stringify(e)}\n\n`), { after, signal: ac.signal })
     .catch(() => {})
     .finally(() => {
+      openRunStreams.delete(closeForRestart);
       clearInterval(heartbeat);
       res.end();
     });
@@ -256,6 +287,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           setupRequired: !(await repo(Users).exists()),
           user: (await getUser(req)) || null,
           allowSignup: process.env.ALLOW_SIGNUP === "true",
+          setupTokenRequired: setupTokenRequired(),
         });
       if (
         method === "POST" &&
@@ -263,6 +295,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       ) {
         limitLogin(req);
         const body = await json(req, 10000);
+        if (parts[1] === "setup") checkSetupToken((body as { setupToken?: unknown })?.setupToken);
         const user =
           parts[1] === "login"
             ? (await signIn(body))
@@ -278,6 +311,19 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       }
       fail(404, "接口不存在");
     }
+    // 成员邀请链接（server/invites.ts）：打开链接时还没登录，所以在鉴权之前处理
+    if (parts[0] === "invites" && parts[1]) {
+      if (method === "GET" && parts.length === 2) return send(res, await inviteInfo(parts[1]));
+      if (method === "POST" && parts[2] === "accept" && parts.length === 3) {
+        limitLogin(req);
+        const me = await getUser(req);
+        const body = me ? {} : ((await json(req, 10000)) as { name?: string; password?: string });
+        const r = await acceptInvite(parts[1], me ? { userId: me.id } : { name: body?.name, password: body?.password });
+        if (r.created) await setLogin(res, r.userId);
+        return send(res, { workspaceId: r.workspaceId });
+      }
+      fail(404, "接口不存在");
+    }
     if (
       parts[0] === "mcp" &&
       parts[1] === "oauth" &&
@@ -286,6 +332,12 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     ) {
       const state = url.searchParams.get("state") || "";
       const code = url.searchParams.get("code") || "";
+      // 回调必须来自发起授权的那个浏览器：否则攻击者可以把自己发起的授权链接发给别人点，把别人的账号授权写进自己的连接
+      if (!hasOauthStateCookie(req.headers.cookie, state)) {
+        res.writeHead(403, { "Content-Type": "text/html; charset=utf-8" });
+        res.end('<!doctype html><meta charset=utf-8><title>授权未完成</title><body style="font-family:system-ui;padding:3rem;text-align:center"><h1>授权未完成</h1><p>请在发起授权的同一个浏览器里完成授权，或回到 Pi Studio 重新发起。</p></body>');
+        return;
+      }
       const entry = await takePendingAuth(state);
       if (!entry) fail(400, "授权状态无效或已过期，请重新发起授权");
       if (!code) fail(400, "授权服务器未返回 code");
@@ -294,7 +346,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       const provider = (await oauthProviderFor(
         authCtx,
         entry.resourceId,
-        `http://${req.headers.host || "localhost"}`,
+        studioBaseUrl(req),
       ));
       await mcpAuth(provider, {
         serverUrl: r.data.url,
@@ -310,6 +362,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     }
     const user = viaApiKey ? { id: "", email: "", name: "" } : (await requireUser(req));
     if (parts[0] === "workspaces" && method === "POST" && parts.length === 1) {
+      // API Key 不能建工作空间（先校验 Key：无效的回 401，有效的回 403）
+      if (viaApiKey) requireInteractive(await requestContext(req));
       const body = parse(
         z.object({ name: z.string().trim().min(1).max(60) }),
         await json(req, 5000),
@@ -324,22 +378,26 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     }
     if (parts[0] === "bootstrap" && method === "GET") {
       const list = await workspaces(user.id);
+      // 限定了 Agent 的 API Key 只看得到这些 Agent 的会话与运行
+      const scope = ctx.agentScope?.length ? ctx.agentScope : null;
+      const sessionRows = (
+        await repo(Sessions).find({
+          where: { workspaceId: ctx.workspaceId, ...(scope ? { agentId: In(scope) } : {}) },
+          select: { id: true, agentId: true, name: true, archived: true,
+            activeRun: true, createdAt: true, updatedAt: true, appRef: true },
+          order: { updatedAt: "DESC" },
+          take: 300,
+        })
+      );
+      const sessions = sessionRows.map(wireSession);
       return send(res, {
         user,
         workspaces: list,
         workspace: list.find((w) => w.id === ctx.workspaceId),
         resources: (await resources(ctx)),
-        sessions: (
-          await repo(Sessions).find({
-            where: { workspaceId: ctx.workspaceId },
-            select: { id: true, agentId: true, name: true, archived: true,
-              activeRun: true, createdAt: true, updatedAt: true, appRef: true },
-            order: { updatedAt: "DESC" },
-            take: 300,
-          })
-        ).map(wireSession),
+        sessions,
         runs: await repo(Runs).find({
-          where: { workspaceId: ctx.workspaceId },
+          where: { workspaceId: ctx.workspaceId, ...(scope ? { sessionId: In(sessionRows.map((x) => x.id)) } : {}) },
           select: RUN_SUMMARY_COLUMNS,
           order: { createdAt: "DESC" },
           take: 100,
@@ -351,7 +409,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     }
     if (parts[0] === "members") {
       requireOwner(ctx);
-      if (method === "GET")
+      if (method === "GET" && parts.length === 1)
         return send(
           res,
           await repo(Memberships)
@@ -361,37 +419,16 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             .where("m.workspaceId = :ws", { ws: ctx.workspaceId })
             .getRawMany(),
         );
-      if (method === "POST") {
-        const body = parse(
-          accountSchema.extend({ role: z.enum(["editor", "viewer"]) }),
-          await json(req, 10000),
-        );
-        // scrypt 是同步 CPU 计算，事务体内只允许数据库调用，所以先算好
-        const password = hashPassword(body.password);
-        const uid = await transaction(async () => {
-          // 1) 用户"存在则复用"：INSERT … 冲突时什么都不做（三方言分别生成
-          //    ON CONFLICT DO NOTHING / INSERT IGNORE / INSERT OR IGNORE）。不能"INSERT
-          //    捕获冲突后在同一事务里回查"：pg 上语句一失败整个事务进入 aborted，之后的
-          //    查询都报 25P02，而给第二个工作空间加已存在用户是正常业务（F9）。
-          await repo(Users)
-            .createQueryBuilder()
-            .insert()
-            .values({ id: id("usr"), email: body.email, name: body.name, password, createdAt: now() })
-            .orIgnore()
-            .execute();
-          // 2) 再 SELECT 取 id——无论刚插入的还是既有的
-          const u = await repo(Users).findOneOrFail({ where: { email: body.email }, select: { id: true } });
-          // 3) memberships 的唯一冲突放在最后一条语句，映射为 409；不再先查再插
-          try {
-            await repo(Memberships).insert({ workspaceId: ctx.workspaceId, userId: u.id, role: body.role });
-          } catch (e) {
-            if (isUniqueViolation(e)) fail(409, "此用户已经是成员");
-            throw e;
-          }
-          return u.id;
-        });
-        await audit(ctx, "member.add", uid, { role: body.role });
+      if (method === "GET" && parts[1] === "invites" && parts.length === 2) return send(res, await listInvites(ctx));
+      if (method === "DELETE" && parts[1] === "invites" && parts[2]) {
+        await revokeInvite(ctx, parts[2]);
         return send(res, { ok: true });
+      }
+      if (method === "POST" && parts.length === 1) {
+        // 添加成员 = 生成一次性邀请链接（不再用所有者设的密码建号、不再静默复用已有账号，安全审查 C1）
+        const { token, invite } = await createInvite(ctx, (await json(req, 10000)) as { email: string; role: string });
+        const base = (process.env.STUDIO_PUBLIC_URL || String(req.headers.origin || `http://${req.headers.host}`)).replace(/\/+$/, "");
+        return send(res, { invite, inviteUrl: `${base}/#/invite/${token}` });
       }
       if (method === "DELETE") {
         const uid = parts[1];
@@ -504,6 +541,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       method === "POST"
     ) {
       requireEdit(ctx);
+      if (ctx.agentScope?.length && !ctx.agentScope.includes(parts[1])) fail(403, "此 API Key 无权修改这个资源");
       const r = await resource(ctx, parts[1]);
       if (["mcp", "tool", "provider"].includes(r.kind)) requireOwner(ctx);
       const b = parse(
@@ -520,6 +558,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       if (method === "GET" && parts[1])
         return send(res, (await resource(ctx, parts[1])));
       requireEdit(ctx);
+      // 限定了 Agent 的 API Key 只能改自己范围内的 Agent，不能建 / 改 / 删其他资源
+      if (ctx.agentScope?.length && !(method !== "POST" && parts[1] && ctx.agentScope.includes(parts[1]))) fail(403, "此 API Key 无权修改这个资源");
       if (method === "POST" || method === "PUT") {
         const b = parse(
           z.object({
@@ -615,6 +655,17 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           // 删掉的行加锁：起跑先提交的，它的会话不满足 IS NULL、不会被删，随后的查询
           // 看得见它；起跑后到的，UPDATE 等本事务提交后发现行已删除，affected=0 → 409。
           // sqlite 下整个事务持锁串行，两种顺序都成立。
+          // 会话走与「删除会话」同一条清理路径（审查 D4）：正文、附件、沙箱先清，再删行。
+          // 先看有没有在跑的会话——有就 409，不动任何东西；删正文要从会话行读 storagePath，所以必须在删行之前。
+          if (await repo(Sessions).existsBy({ workspaceId: ctx.workspaceId, agentId: r.id, activeRun: Not(IsNull()) }))
+            fail(409, "请先停止这个 Agent 的运行");
+          const idle = await repo(Sessions).find({ where: { workspaceId: ctx.workspaceId, agentId: r.id, activeRun: IsNull() }, select: { id: true } });
+          for (const x of idle) {
+            await closeSessionHarness(ctx.workspaceId, x.id);
+            await deleteSessionStorage(ctx, x.id);
+            await deleteSessionUploads(ctx, x.id);
+            await destroySessionSandbox(ctx, x.id);
+          }
           await transaction(async () => {
             await repo(Sessions).delete({ workspaceId: ctx.workspaceId, agentId: r.id, activeRun: IsNull() });
             if (await repo(Sessions).existsBy({ workspaceId: ctx.workspaceId, agentId: r.id }))
@@ -759,6 +810,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           }),
           await json(req, 5000),
         );
+        requireAgentScope(ctx, b.agentId);
         return send(
           res,
           wireSession(await createSession(ctx, b.agentId, b.name || "新会话")),
@@ -783,7 +835,15 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const idx = Number(parts[5]);
         if (!Number.isInteger(idx) || idx < 0) fail(400, "图片序号无效");
         const img = await readEntryImage(ctx, s.id, parts[3], idx);
-        res.writeHead(200, { "Content-Type": img.mimeType, "Content-Length": img.bytes.byteLength, "Cache-Control": "private, max-age=3600" });
+        // 只把位图类型内联给浏览器；其他类型（svg / html 等可执行内容）一律按附件下载，并加 CSP 沙箱（安全审查 C8）
+        const inline = INLINE_IMAGE_TYPES.has(img.mimeType);
+        res.writeHead(200, {
+          "Content-Type": inline ? img.mimeType : "application/octet-stream",
+          "Content-Length": img.bytes.byteLength,
+          "Cache-Control": "private, max-age=3600",
+          "Content-Security-Policy": "sandbox; default-src 'none'",
+          ...(inline ? {} : { "Content-Disposition": "attachment" }),
+        });
         res.end(Buffer.from(img.bytes));
         return;
       }
@@ -874,6 +934,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         await closeSessionHarness(ctx.workspaceId, s.id);
         await deleteSessionStorage(ctx, s.id);
         await deleteSessionUploads(ctx, s.id);
+        // 内置 E2B 的会话沙箱（可能在别的实例开着）：kill 并删掉 session_sandboxes 记录；失败只记日志
+        await destroySessionSandbox(ctx, s.id);
         await repo(Sessions).delete({ id: s.id, workspaceId: ctx.workspaceId });
         return send(res, { ok: true });
       }
@@ -989,8 +1051,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     if (parts[0] === "mcp" && parts[2] === "authorize" && method === "POST") {
       requireOwner(ctx);
       const r = await resource(ctx, parts[1], "mcp");
-      const origin = `http://${req.headers.host || "localhost"}`;
-      const provider = await oauthProviderFor(ctx, r.id, origin);
+      const provider = await oauthProviderFor(ctx, r.id, studioBaseUrl(req));
       const outcome = await mcpAuth(provider, {
         serverUrl: r.data.url,
         fetchFn: safeFetch as any,
@@ -999,6 +1060,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         return send(res, { authorized: true, authorizationUrl: null });
       if (!provider.authorizationUrl) fail(502, "授权服务器未返回跳转地址");
       await audit(ctx, "mcp.authorize.start", r.id);
+      const state = provider.authorizationUrl!.searchParams.get("state");
+      if (state) res.setHeader("Set-Cookie", oauthStateCookie(state));
       return send(res, {
         authorized: false,
         authorizationUrl: provider.authorizationUrl.toString(),
@@ -1057,42 +1120,57 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       // 运行启动后才返回 400，客户端重试会再起一个重复运行。
       if (idempotencyKey.length > 255)
         fail(400, "Idempotency-Key 长度不能超过 255 个字符");
+      // 幂等（审查 D3）：先占位再起运行——并发的同键请求只有一个能插进去；
+      // 别人已经起好了就返回同一个运行，还在起就 409（稍后重试会拿到结果）；起运行失败则释放占位，允许用同一个键重试
       if (idempotencyKey) {
-        const seen = await repo(Idempotency).findOne({
-          where: { key: idempotencyKey, workspaceId: ctx.workspaceId },
-          select: { key: true, runId: true, sessionId: true },
-        });
-        if (seen)
-          return send(res, {
-            runId: seen.runId,
-            sessionId: seen.sessionId,
-            reused: true,
+        const reserve = () => repo(Idempotency).insert({ key: idempotencyKey, workspaceId: ctx.workspaceId, runId: null, sessionId: null, createdAt: Date.now() });
+        try {
+          await reserve();
+        } catch (e) {
+          if (!isUniqueViolation(e)) throw e;
+          const seen = await repo(Idempotency).findOne({
+            where: { key: idempotencyKey, workspaceId: ctx.workspaceId },
+            select: { key: true, runId: true, sessionId: true, createdAt: true },
           });
+          if (seen?.runId) return send(res, { runId: seen.runId, sessionId: seen.sessionId, reused: true });
+          // 空占位超过 2 分钟：上一个请求在占位与起运行之间死掉了（进程被杀等），条件删除后由本请求接手
+          const stale = seen && Date.now() - Number(seen.createdAt) > 120_000;
+          const taken = stale
+            ? ((await repo(Idempotency).delete({ key: idempotencyKey, workspaceId: ctx.workspaceId, runId: IsNull(), createdAt: LessThan(Date.now() - 120_000) })).affected ?? 0) > 0
+            : false;
+          if (!taken) throw new ApiError(409, "相同 Idempotency-Key 的请求正在处理，请稍后重试", { retryAfter: 1 });
+          try {
+            await reserve();
+          } catch (e2) {
+            if (isUniqueViolation(e2)) throw new ApiError(409, "相同 Idempotency-Key 的请求正在处理，请稍后重试", { retryAfter: 1 });
+            throw e2;
+          }
+        }
       }
-      const session = b.sessionId
-        ? (await ownSession(ctx, b.sessionId))
-        : (await createSession(ctx, agent.id, b.sessionName || "外部调用"));
-      const startedRunId = await dispatchRun(
-        ctx,
-        agent.id,
-        session.id,
-        b.images?.length || b.files?.length
-          ? { kind: "prompt", text: b.input, ...(b.images?.length ? { images: b.images } : {}), ...(b.files?.length ? { files: b.files } : {}) }
-          : b.input,
-      );
+      let session: Awaited<ReturnType<typeof ownSession>> | undefined;
+      let startedRunId: string;
+      try {
+        session = b.sessionId
+          ? (await ownSession(ctx, b.sessionId))
+          : (await createSession(ctx, agent.id, b.sessionName || "外部调用"));
+        // 会话必须属于这个 Agent：不能拿别的 Agent 的对话历史来跑（安全审查 C2）
+        if (session.agentId !== agent.id) fail(400, "这个会话不属于该 Agent");
+        startedRunId = await dispatchRun(
+          ctx,
+          agent.id,
+          session.id,
+          b.images?.length || b.files?.length
+            ? { kind: "prompt", text: b.input, ...(b.images?.length ? { images: b.images } : {}), ...(b.files?.length ? { files: b.files } : {}) }
+            : b.input,
+        );
+      } catch (e) {
+        if (idempotencyKey) await repo(Idempotency).delete({ key: idempotencyKey, workspaceId: ctx.workspaceId, runId: IsNull() }).catch(() => undefined);
+        // 为这次调用新建的会话没跑起来（排空 503、上限 429 等）：删掉，不留空的「外部调用」会话（终审 M10）
+        if (!b.sessionId && session) await repo(Sessions).delete({ id: session.id, workspaceId: ctx.workspaceId, activeRun: IsNull() }).catch(() => undefined);
+        throw e;
+      }
       if (idempotencyKey)
-        await repo(Idempotency)
-          .createQueryBuilder()
-          .insert()
-          .values({
-            key: idempotencyKey,
-            workspaceId: ctx.workspaceId,
-            runId: startedRunId,
-            sessionId: session.id,
-            createdAt: Date.now(),
-          })
-          .orIgnore()
-          .execute();
+        await repo(Idempotency).update({ key: idempotencyKey, workspaceId: ctx.workspaceId }, { runId: startedRunId, sessionId: session!.id });
       if (url.searchParams.get("stream"))
         return streamRunEvents(ctx, res, startedRunId);
       return send(res, { runId: startedRunId, sessionId: session.id }, 201);
@@ -1103,6 +1181,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       method === "POST"
     ) {
       requireEdit(ctx);
+      requireAgentScope(ctx, parts[1]);
       const b = parse(
         z.object({
           tool: z.string().min(1).max(80),
@@ -1125,6 +1204,12 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       parts[2] === "decision" &&
       method === "POST"
     ) {
+      // 限定了 Agent 的 Key 只能审批自己范围内 Agent 的动作（动作 → 运行 → 会话 → Agent）
+      if (ctx.agentScope?.length) {
+        const act = await repo(Actions).findOne({ where: { id: parts[1], workspaceId: ctx.workspaceId }, select: { id: true, runId: true } });
+        if (!act) fail(404, "动作不存在");
+        await ownRun(ctx, act!.runId);
+      }
       const b = parse(
         z.object({
           approved: z.boolean(),
@@ -1139,12 +1224,16 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     }
     fail(404, "接口不存在");
   } catch (e) {
-    if (!res.headersSent)
-      send(
-        res,
-        { error: safeError(e) },
-        e instanceof ApiError ? e.status : 500,
-      );
-    else res.end();
+    if (!res.headersSent) {
+      if (e instanceof ApiError && e.retryAfter) res.setHeader("Retry-After", String(e.retryAfter));
+      if (e instanceof ApiError && e.status < 500) send(res, { error: safeError(e) }, e.status);
+      else {
+        // 意外错误：日志里记全（栈、请求 id），对外只给通用说明 + 请求 id（不暴露库错误、路径等内部细节）
+        const reqId = (req as { reqId?: string }).reqId;
+        log.error("接口异常", { reqId, method: req.method, path: req.url?.split("?")[0], err: e });
+        const status = e instanceof ApiError ? e.status : 500;
+        send(res, { error: e instanceof ApiError ? safeError(e) : `服务内部错误${reqId ? `（请求 id：${reqId}）` : ""}`, ...(reqId ? { requestId: reqId } : {}) }, status);
+      }
+    } else res.end();
   }
 }

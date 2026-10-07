@@ -79,6 +79,32 @@ function repoFor(workspaceId: string): JsonlSessionRepo {
  * Session 实例。 */
 const openSessions = new Map<string, Promise<Session<JsonlSessionMetadata>>>();
 
+/** 每个缓存会话最近一次被取用的时间：只读打开（看会话详情）的会话没有 harness 管它的生命周期，要靠空闲淘汰 */
+const lastUsed = new Map<string, number>();
+export const _openSessionKeysForTests = () => [...openSessions.keys()];
+
+/**
+ * 关掉空闲超过 idleMs、且没有 harness 在用的缓存会话（只看过的会话不能永久常驻内存）。
+ * inUse 默认看 harness 注册表：harness 持有的会话由它自己的空闲淘汰（HARNESS_IDLE_MS）负责。
+ */
+export async function evictIdleSessions(idleMs: number, inUse?: (workspaceId: string, sessionId: string) => boolean): Promise<number> {
+  const busy = inUse ?? (await import("./registry")).peekHarness;
+  const t = Date.now();
+  let n = 0;
+  for (const [key, promise] of [...openSessions]) {
+    if (t - (lastUsed.get(key) ?? 0) < idleMs) continue;
+    const [workspaceId, sessionId] = key.split("\0");
+    if (busy(workspaceId, sessionId)) continue;
+    openSessions.delete(key);
+    lastUsed.delete(key);
+    n++;
+    void promise.then((s) => s.close(BACKGROUND_CONTEXT as ChordContext)).catch(() => undefined);
+  }
+  return n;
+}
+const SESSION_CACHE_IDLE_MS = Math.max(60_000, Number(process.env.SESSION_CACHE_IDLE_MS) || 10 * 60_000);
+setInterval(() => void evictIdleSessions(SESSION_CACHE_IDLE_MS).catch(() => undefined), 60_000).unref();
+
 function cacheKey(workspaceId: string, sessionId: string): string {
   return `${workspaceId}\0${sessionId}`;
 }
@@ -108,6 +134,7 @@ function invalidateCacheOnClose<S extends { close(context: ChordContext): Promis
     const closed = originalClose(context);
     closed.finally(() => {
       openSessions.delete(key);
+      lastUsed.delete(key);
     });
     return closed;
   }) as S["close"];
@@ -227,6 +254,7 @@ export async function openSessionStore(
 ): Promise<Session<JsonlSessionMetadata>> {
   const workspaceId = ctx.workspaceId;
   const key = cacheKey(workspaceId, sessionId);
+  lastUsed.set(key, Date.now());
   const cached = openSessions.get(key);
   if (cached) {
     // 终审 C3：多实例下别的实例可能写过这个会话（运行、导航、标签）。数据库存储能比对 max(seq) 判断

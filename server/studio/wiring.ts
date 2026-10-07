@@ -25,7 +25,7 @@ import {
   type OperationRequest,
   withTelemetryContext,
 } from "@earendil-works/pi-agent-core";
-import { IsNull, Not } from "typeorm";
+import { In, IsNull, Not } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { Actions, Events, Runs, Sessions } from "../db/entities.ts";
 import {
@@ -36,10 +36,12 @@ import {
   ownSession,
   ownRun,
   requireEdit,
+  requireAgentScope,
   transaction,
   fail,
   id,
   now,
+  ApiError,
   type Context,
 } from "../store";
 import { emit, eventsFlushed, redactSecrets } from "../runtime";
@@ -59,7 +61,7 @@ import { mergeSkillLists, prepareSandbox, sandboxSettingsFor } from "./sandbox";
 import { builtinNamesFor, builtinSkillsFor } from "./builtin-skills";
 import { attachmentsBlock, saveUploads, syncUploadsToEnv, validateRunFiles, SANDBOX_UPLOADS_DIR, type RunFile, type UploadMeta } from "./uploads";
 import { applyRunCommand, enqueueRunCommand, pollRunCommands, recordHandledCommand, waitForCommandResult } from "./commands";
-import { INSTANCE_ID } from "./instance";
+import { INSTANCE_ID, RUNNING_STATUSES } from "./instance";
 import { compileSubToolsets, mergeTools } from "./toolsets";
 import { openRootSpan } from "./telemetry";
 import { openSessionStore, closeSessionStore } from "./sessions";
@@ -78,7 +80,14 @@ import {
   cascadeParent,
   abortRunCascade,
   harnessCancelReasons,
+  SERVER_RESTART_REASON,
+  runAbortControllers,
+  runWorkspaces,
+  workspaceRunCount,
+  MAX_RUNS_PER_WORKSPACE,
 } from "./concurrency";
+import { assertAcceptingRuns, isDraining } from "../lifecycle";
+import { inc } from "../metrics";
 import type { AgentConfig, Resource, SkillConfig } from "../../shared/types";
 
 /** 等待某次运行真正落定（成功/失败都算）。如果这个 runId 已经不在飞行中（要么
@@ -431,6 +440,8 @@ export async function runWithHarness(
   input: string | RunRequest,
 ): Promise<{ runId: string; status: string }> {
   requireEdit(ctx);
+  requireAgentScope(ctx, agentId);
+  assertAcceptingRuns();
   const request = normalizeRunRequest(input);
   const session = await ownSession(ctx, sessionId);
   if (session.archived) fail(409, "请先取消归档再继续会话");
@@ -476,8 +487,14 @@ export async function runWithHarness(
   // 纯内存聚合判断（harnessRuns.size），数据库约束表达不了。下面的建行事务是让出
   // 点，若等它提交后才登记，并发请求会同时读到旧的 totalRunCount 双双通过、静默
   // 超限。所以检查通过后立刻写入占位，事务提交后再换成真正的驱动 Promise。
-  if (totalRunCount() >= MAX_CONCURRENT_RUNS)
-    fail(429, "当前运行数量已达上限，请稍后重试");
+  if (totalRunCount() >= MAX_CONCURRENT_RUNS) {
+    inc("runs_rejected_total", { reason: "instance_limit" });
+    throw new ApiError(429, "当前运行数量已达上限，请稍后重试", { retryAfter: 5 });
+  }
+  if (workspaceRunCount(ctx.workspaceId) >= MAX_RUNS_PER_WORKSPACE) {
+    inc("runs_rejected_total", { reason: "workspace_limit" });
+    throw new ApiError(429, `这个工作空间同时运行的任务已达上限（${MAX_RUNS_PER_WORKSPACE} 个），请等当前任务结束后再试`, { retryAfter: 5 });
+  }
   const runId = id("run");
   // 附件存盘（预检都过了才落盘；base64 不再随请求对象在内存里流转）。存盘是让出点，但不影响上面的
   // 并发判断——下面的占位在同一个同步区间里重新检查上限。
@@ -485,7 +502,9 @@ export async function runWithHarness(
     const { files, ...rest } = request;
     Object.assign(request, rest, { uploads: await saveUploads(ctx, sessionId, files) });
     delete (request as { files?: RunFile[] }).files;
-    if (totalRunCount() >= MAX_CONCURRENT_RUNS) fail(429, "当前运行数量已达上限，请稍后重试");
+    if (totalRunCount() >= MAX_CONCURRENT_RUNS) throw new ApiError(429, "当前运行数量已达上限，请稍后重试", { retryAfter: 5 });
+    if (workspaceRunCount(ctx.workspaceId) >= MAX_RUNS_PER_WORKSPACE)
+      throw new ApiError(429, `这个工作空间同时运行的任务已达上限（${MAX_RUNS_PER_WORKSPACE} 个），请等当前任务结束后再试`, { retryAfter: 5 });
   }
   // 占位是 deferred Promise（与 tools.ts call_agent 的先例一致），不是特殊值：
   // whenRunSettles / drainHarnessRuns 在占位期间拿到它都会正确等待，它在运行落定
@@ -501,9 +520,12 @@ export async function runWithHarness(
   // 认出来并记下原因（限制 H 的修复，584fa91）；若等事务提交后才登记，恰好落在
   // 那个间隙里的取消会被静默丢弃。
   harnessTopLevelRuns.add(runId);
+  runWorkspaces.set(runId, ctx.workspaceId);
   // ↑ 以上不得有 await
   const release = () => {
     harnessRuns.delete(runId);
+    runAbortControllers.delete(runId);
+    runWorkspaces.delete(runId);
     harnessTopLevelRuns.delete(runId);
     // driveStudioRun 的 finally 已经删过一次；这里兜住在那之后、收尾落库期间
     // 到达的取消重新写入的那一条，否则会永久留在表里。
@@ -600,6 +622,11 @@ async function driveStudioRun(
     mcpServers: [],
     mcpConnections: [],
   };
+  // 运行的中止信号：取消 / 超时 / 排空中止时由 abortRunCascade 触发（MCP 连接等跟随它）
+  const runAbort = new AbortController();
+  runAbortControllers.set(runId, runAbort);
+  if (harnessCancelReasons.has(runId)) runAbort.abort();
+  tc.abortSignal = runAbort.signal;
 
   let finalStatus = "failed";
   let finalError = "";
@@ -642,6 +669,12 @@ async function driveStudioRun(
     harnessCancelReasons.set(runId, "已达到运行时间上限");
     if (harnessRunLanes.has(runId)) abortRunCascade(runId);
   }, cfg.timeoutSeconds * 1000);
+  // 硬看门狗：中止只是信号——工具不理会中止（外部命令、没接信号的请求）时 drive 会一直等。
+  // 超过上限再宽限 RUN_WATCHDOG_GRACE_MS 还没落定，就强制落定，释放会话锁与并发槽位。
+  const watchdogTimer = setTimeout(() => {
+    if (harnessRuns.has(runId)) void forceFinishStuckRun(ctx, runId, sessionId);
+  }, cfg.timeoutSeconds * 1000 + RUN_WATCHDOG_GRACE_MS);
+  watchdogTimer.unref();
 
   // 限制 A：等收尾的上限。收尾卡住时让这次运行失败并保留 needsResume，而不是
   // 让这个会话之后的每条消息都无限期卡在收尾上。
@@ -886,7 +919,7 @@ async function driveStudioRun(
         // 超时或用户停止发生在拿到 lane 之前——见上面计时器回调与
         // cancelStudioRun 的注释，此时还没有 active operation 可以
         // requestAbort，直接跳过 accept/drive。
-        finalStatus = "cancelled";
+        finalStatus = cancelledStatus(runId);
         finalError = harnessCancelReasons.get(runId)!;
       } else {
         // 前置项 1：operationId 必须与上面 runWithHarness 已经插入的 runs.id 完全
@@ -975,7 +1008,7 @@ async function driveStudioRun(
             // 停止了运行"/"已达到运行时间上限"），镜像旧运行时
             // `failure = live.cancelReason || safeError(e)` 的优先级；两者都没有
             // 时退化到库自己的错误信息，最后兜底一个通用文案。
-            finalStatus = "cancelled";
+            finalStatus = cancelledStatus(runId);
             finalError =
               harnessCancelReasons.get(runId) ||
               driven.value.outcome.error?.message ||
@@ -993,6 +1026,7 @@ async function driveStudioRun(
       }
     } finally {
       clearTimeout(timeoutTimer);
+      clearTimeout(watchdogTimer);
       if (stopCommandPoll) await stopCommandPoll().catch(() => undefined);
       if (unsubscribe) unsubscribe();
       // 前置项 4：MCP 连接必须由调用方在 try/finally 里关闭——AgentHarness 没有
@@ -1094,6 +1128,11 @@ async function driveStudioRun(
       console.warn("[wiring] 读取 nextRun 队列失败：" + (e instanceof Error ? e.message : String(e)));
     }
   }
+  // 服务升级（排空中 / 被排空中止）不能接力新运行：把排队的消息原样还给用户，在会话里提示重新发送
+  // （终审 I6：以前会被静默留在队列里）。在 run_finished 之前发，前端事件流还开着
+  if (queuedNext.length && finalStatus !== "cancelled" && (isDraining() || finalStatus === "interrupted"))
+    emit(ctx, runId, "run_notice", { text: `服务升级期间，排队的消息没有发出，请重新发送：\n${queuedNext.join("\n\n")}` });
+
   const releaseSession = () =>
     repo(Sessions).update(
       { id: sessionId, activeRun: runId },
@@ -1129,8 +1168,9 @@ async function driveStudioRun(
       finalError = redactSecrets(finalError);
 
       await transaction(async () => {
-        await repo(Runs).update(
-          { id: runId },
+        // 条件收尾（fencing）：行已经被别的实例回收成终态时（本实例失联期间），不能再改回来、也不重复发 run_finished
+        const finalized = await repo(Runs).update(
+          { id: runId, status: In(RUNNING_STATUSES) },
           {
             status: finalStatus,
             inputTokens,
@@ -1143,6 +1183,8 @@ async function driveStudioRun(
           },
         );
         await releaseSession();
+        if (!finalized.affected) return;
+        inc("runs_finished_total", { status: finalStatus });
         await repo(Events).insert({
           workspaceId: ctx.workspaceId,
           runId,
@@ -1179,11 +1221,49 @@ async function driveStudioRun(
   // （落定后仍留在持久化 inbox，只会被用户下一条消息悄悄捕获拼在前面），所以这里接力：
   // 会话锁已释放，取出所有 nextRun 项、从队列里取消、合成一条新输入发起新一轮。
   // 用户停止运行（cancelled）时只丢弃，不接力。
-  if (queuedNext.length && finalStatus !== "cancelled") {
+  // 排空中（服务升级）不能接力新运行：把排队的消息原样还给用户，在会话里提示重新发送（终审 I6：以前会被静默留在队列里）
+  if (queuedNext.length && finalStatus !== "cancelled" && finalStatus !== "interrupted" && !isDraining()) {
     void runWithHarness(ctx, agent.id, sessionId, queuedNext.join("\n\n")).catch((e) =>
       console.warn("[wiring] nextRun 接力发起失败：" + (e instanceof Error ? e.message : String(e))),
     );
   }
+}
+
+/** 运行超过时间上限后再等多久仍未落定就强制收尾 */
+const RUN_WATCHDOG_GRACE_MS = Math.max(1000, Number(process.env.RUN_WATCHDOG_GRACE_MS) || 60_000);
+
+/**
+ * 强制收尾一个卡死的运行（硬看门狗）：落 interrupted、释放会话锁、补发 run_finished（interruptRuns），
+ * 关掉这个会话的 harness（下一次运行重建，不复用卡住的实例），并从在途表里摘掉释放并发槽位。
+ * 卡住的驱动之后若终于返回，条件收尾不会再改这一行。
+ */
+export async function forceFinishStuckRun(ctx: Context, runId: string, sessionId: string): Promise<void> {
+  console.warn(`[wiring] 运行 ${runId} 超过时间上限后仍未停止，强制结束`);
+  harnessCancelReasons.set(runId, "已达到运行时间上限");
+  abortRunCascade(runId);
+  // 连同卡住的子运行（call_agent）一起：它们同样不会自己落定，会一直占槽位、续心跳
+  const tree: string[] = [runId];
+  for (let i = 0; i < tree.length; i++) for (const [child, parent] of cascadeParent) if (parent === tree[i] && !tree.includes(child)) tree.push(child);
+  try {
+    const { interruptRuns } = await import("./recovery");
+    await interruptRuns(tree, [sessionId], "运行超过时间上限后仍未停止（可能有工具没有响应中止），已强制结束；外部动作是否生效请核实执行记录。");
+  } catch (e) {
+    console.warn("[wiring] 强制结束运行写库失败：" + (e instanceof Error ? e.message : String(e)));
+  }
+  await closeSessionHarness(ctx.workspaceId, sessionId).catch(() => undefined);
+  for (const id of tree) {
+    harnessRuns.delete(id);
+    runAbortControllers.delete(id);
+    runWorkspaces.delete(id);
+    harnessRunLanes.delete(id);
+    cascadeLanes.delete(id);
+    cascadeParent.delete(id);
+  }
+}
+
+/** 被中止的运行落成什么状态：停机排空以「服务升级」原因中止的是 interrupted（前端提供「继续」），其余是 cancelled。 */
+function cancelledStatus(runId: string): string {
+  return harnessCancelReasons.get(runId) === SERVER_RESTART_REASON ? "interrupted" : "cancelled";
 }
 
 /** 取出并取消 lane 上所有排着的 nextRun 消息，返回它们的文本（顺序保持）。 */

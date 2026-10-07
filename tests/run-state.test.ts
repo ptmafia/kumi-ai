@@ -48,6 +48,16 @@ test("run_finished：失败时记下错误；被停止时是一条提示而不�
   assert.equal(cancelled.notices.at(-1)?.text, "用户停止了运行");
 });
 
+test("F8：run_finished interrupted（服务升级把运行停了）→ 记下中断提示，不是错误，也不能「重试」；下一次发送清掉", () => {
+  const s = run([ev("run_started"), ev("run_finished", { status: "interrupted", error: "服务升级，运行已中断" })]);
+  assert.equal(s.running, false);
+  assert.equal(s.error, null);
+  assert.equal(s.errorKind, null);
+  assert.equal(s.interrupted, "服务升级中断了这次运行");
+  assert.equal(liveReducer(s, { type: "sending", input: "继续" }).interrupted, null);
+  assert.equal(liveReducer(s, { type: "sent", runId: "r2", input: "继续" }).interrupted, null);
+});
+
 test("游标跟随事件 id；重复或更旧的事件不回退游标", () => {
   const s = liveReducer(liveReducer(initialLive([], "r"), { type: "event", event: { id: 10, type: "turn_started", data: {}, createdAt: 0 }, epoch: 0 }), { type: "event", event: { id: 3, type: "turn_started", data: {}, createdAt: 0 }, epoch: 0 });
   assert.equal(s.cursor, 10);
@@ -66,6 +76,20 @@ test("sendFailed：保留输入以便重试，显示错误，不在运行中", (
 test("streamLost：错误来源是 stream（会话页给\"重新连接\"，不能重发输入）", () => {
   const s = liveReducer({ ...initialLive([], "r"), lastInput: "诊断" }, { type: "streamLost", message: "事件连接中断" });
   assert.deepEqual([s.error, s.errorKind, s.lastInput], ["事件连接中断", "stream", "诊断"]);
+});
+
+test("F1：streamStatus 记下是否正在重新连接（安静提示，不是错误）；run_finished、reset、sent 都清掉它", () => {
+  const r = liveReducer(initialLive([], "r"), { type: "streamStatus", reconnecting: true });
+  assert.deepEqual([r.reconnecting, r.error], [true, null]);
+  assert.equal(liveReducer(r, { type: "streamStatus", reconnecting: false }).reconnecting, false);
+  assert.equal(run([ev("run_finished", { status: "completed" })], r).reconnecting, false);
+  assert.equal(liveReducer(r, { type: "reset", messages: [], runId: "r" }).reconnecting, false);
+  assert.equal(liveReducer(r, { type: "sent", runId: "r2", input: "x" }).reconnecting, false);
+});
+
+test("F1：replay——reset（打开页面时运行已在跑）从头回放；本页面 sent 发起的不是回放", () => {
+  assert.equal(liveReducer(initialLive([], null), { type: "reset", messages: [], runId: "r9" }).replay, true);
+  assert.equal(liveReducer(initialLive([], null), { type: "sent", runId: "r9", input: "x" }).replay, false);
 });
 
 test("reset：用接口返回的消息覆盖，并按 activeRun 决定是否处于运行中", () => {

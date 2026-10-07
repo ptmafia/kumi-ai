@@ -22,6 +22,7 @@ import {
   type ShellExecResult,
 } from "@earendil-works/pi-agent-core";
 import { readLimited, safeFetch } from "../network";
+import { execTimeoutMs } from "./e2b-env";
 
 /** 执行服务单次响应体上限（终审 I2：URL 是租户配置的，不能让一个租户把共享进程的内存吃光） */
 export const SANDBOX_RESPONSE_MAX_BYTES = Math.max(64 * 1024, Number(process.env.SANDBOX_RESPONSE_MAX_BYTES) || 4 * 1024 * 1024);
@@ -161,6 +162,8 @@ export class SandboxExecutionEnv implements ExecutionEnv {
     const limits = options?.capture?.limits;
     const maxBytes = limits?.maxBytes ?? 50 * 1024;
     const maxLines = limits?.maxLines ?? 2000;
+    // 与内置 E2B 统一：没给 timeout 用默认 600s，模型给的夹到上限；执行服务与 HTTP 两头都按它来
+    const timeoutMs = execTimeoutMs(options?.timeout);
     try {
       const r = await this.post<{ exitCode: number; stdout: string; stderr: string; truncated: boolean }>(
         "/env/exec",
@@ -168,13 +171,13 @@ export class SandboxExecutionEnv implements ExecutionEnv {
           command,
           ...(options?.cwd ? { cwd: options.cwd } : {}),
           ...(options?.env ? { env: options.env } : {}),
-          ...(options?.timeout ? { timeout: options.timeout } : {}),
+          timeout: timeoutMs / 1000,
           // 服务端截尾略宽于 harness 的字节上限，行数截断在这里做
           maxOutputBytes: maxBytes * 2,
         },
         context,
-        // 命令允许跑多久，HTTP 就等多久（再加 5s 余量）；没给 timeout 用 safeFetch 默认的 60s
-        options?.timeout ? options.timeout * 1000 + 5000 : undefined,
+        // 命令允许跑多久，HTTP 就等多久（再加 30s 余量）
+        timeoutMs + 30_000,
       );
       if (!r.ok) {
         const code = r.error?.code;

@@ -10,10 +10,12 @@ import { hostname } from "node:os";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { In, LessThan, Not } from "typeorm";
+import { In, LessThan } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { Runs } from "../db/entities.ts";
 import { dataDir, now } from "../store";
+import { harnessRuns, requestRunCancel } from "./concurrency";
+import { inc } from "../metrics";
 
 /** 缺省实例 id：DATA_DIR/.instance-id 里的值，没有就生成一个并写下（主机名-随机），重启后不变。 */
 export function resolveInstanceId(dir: string): string {
@@ -45,29 +47,56 @@ export const INSTANCE_STALE_MS = Math.max(HEARTBEAT_MS * 2, Number(process.env.I
 
 export const RUNNING_STATUSES = ["running", "awaiting_approval"];
 
-/** 刷新本实例所有在途运行的心跳。失败只记日志（下一次会再刷）。 */
+/** 运行所有权丢失时（别的实例在本实例心跳中断期间把它判为失联并回收）本地中止用的原因 */
+export const LOST_OWNERSHIP_REASON = "本实例与数据库失联期间，运行所有权已被其他实例回收；已停止以免重复执行";
+
+/** 本实例心跳的健康情况：最近失败过就不回收别人（数据库中断 / 事件循环卡顿时，别的实例多半也写不进心跳，
+ * 恢复的那一刻它们的心跳看起来都"过期"了，此时回收就是误杀活运行） */
+let lastHeartbeatFailAt = 0;
+export const _noteHeartbeatFailureForTests = () => (lastHeartbeatFailAt = now());
+export const _resetHeartbeatHealthForTests = () => (lastHeartbeatFailAt = 0);
+
+/**
+ * 刷新本进程**内存里真在跑**的运行的心跳（只按 id 续，不再按 instanceId 批量续——收尾写库失败留下的僵尸行
+ * 不能被永远续命，过期后由回收释放会话锁）。续完核对所有权：内存里还在跑、但行已被别的实例改成终态的，
+ * 本地立即中止（fencing），避免两个实例同时驱动同一个会话。
+ */
 export async function heartbeatOnce(): Promise<void> {
+  const ids = [...harnessRuns.keys()];
+  if (!ids.length) return;
   try {
-    await repo(Runs).update({ instanceId: INSTANCE_ID, status: In(RUNNING_STATUSES) }, { heartbeatAt: now() });
+    await repo(Runs).update({ id: In(ids), instanceId: INSTANCE_ID, status: In(RUNNING_STATUSES) }, { heartbeatAt: now() });
+    const rows = await repo(Runs).find({ where: { id: In(ids) }, select: { id: true, status: true, instanceId: true } });
+    for (const r of rows)
+      if (r.status === "interrupted" || (r.instanceId && r.instanceId !== INSTANCE_ID)) requestRunCancel(r.id, LOST_OWNERSHIP_REASON);
   } catch (e) {
+    lastHeartbeatFailAt = now();
+    inc("heartbeat_failures_total");
     console.warn("[instance] 心跳写入失败：" + (e instanceof Error ? e.message : String(e)));
   }
 }
 
 /**
- * 回收别的实例遗留的、心跳已过期的运行：落 interrupted、释放会话锁、审批过期、会话标 needsResume
- * （lane 上的陈旧操作由下一次发消息时懒收尾）。多个活实例同时回收也安全——落定用条件更新。
+ * 回收心跳已过期的运行（别的实例遗留的，或本实例名下但已不在内存里的僵尸行）：落 interrupted、释放会话锁、
+ * 审批过期、会话标 needsResume（lane 上的陈旧操作由下一次发消息时懒收尾）、补发 run_finished。
+ * 多个活实例同时回收也安全——落定用条件更新。本实例自己的心跳在最近一个过期窗口内失败过就先不回收。
  */
 export async function reclaimStaleRuns(): Promise<{ reclaimed: number }> {
+  if (lastHeartbeatFailAt && now() - lastHeartbeatFailAt < INSTANCE_STALE_MS) return { reclaimed: 0 };
   const staleBefore = now() - INSTANCE_STALE_MS;
-  const rows = await repo(Runs).find({
-    where: { status: In(RUNNING_STATUSES), instanceId: Not(INSTANCE_ID), heartbeatAt: LessThan(staleBefore) },
-    select: { id: true, sessionId: true },
-  });
+  const rows = (
+    await repo(Runs).find({
+      where: { status: In(RUNNING_STATUSES), heartbeatAt: LessThan(staleBefore) },
+      select: { id: true, sessionId: true },
+    })
+  ).filter((r) => !harnessRuns.has(r.id));
   if (!rows.length) return { reclaimed: 0 };
   const { interruptRuns } = await import("./recovery");
-  const n = await interruptRuns(rows.map((r) => r.id), [...new Set(rows.map((r) => r.sessionId))], "驱动该运行的实例已失联；外部动作不会自动重试，请核实执行记录。");
-  if (n) console.warn(`[instance] 回收了 ${n} 个失联实例遗留的运行`);
+  const n = await interruptRuns(rows.map((r) => r.id), [...new Set(rows.map((r) => r.sessionId))], "驱动该运行的实例已失联；外部动作不会自动重试，请核实执行记录。", { staleBefore });
+  if (n) {
+    inc("runs_reclaimed_total", {}, n);
+    console.warn(`[instance] 回收了 ${n} 个失联的运行`);
+  }
   return { reclaimed: n };
 }
 

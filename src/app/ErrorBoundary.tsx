@@ -1,7 +1,8 @@
-import { Component, type ReactNode } from "react";
+import { Component, type ErrorInfo, type ReactNode } from "react";
 import { AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/EmptyState";
+import { reportError } from "@/lib/errorReporting";
 
 type Props = { resetKey: string; children: ReactNode };
 type State = { resetKey: string; error: Error | null };
@@ -20,6 +21,10 @@ export class ErrorBoundary extends Component<Props, State> {
 
   static getDerivedStateFromProps(props: Props, state: State): Partial<State> | null {
     return props.resetKey === state.resetKey ? null : { resetKey: props.resetKey, error: null };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    reportError(error, { source: "page", route: this.props.resetKey, componentStack: info.componentStack ?? undefined });
   }
 
   render() {

@@ -239,6 +239,32 @@ export function approvalInfoFromRegistry(runId: string): ApprovalRunInfo | undef
   };
 }
 
+/**
+ * B7：Harness 层的整轮重试策略。pi-ai 内层已按 provider 的 maxRetries 重试建连失败
+ * （尊重 Retry-After、带抖动），这一层只为"流中途断开"再整轮重来最多 1 次——两层相乘
+ * 原先最多会有 (2+1)×(2+1)=9 次计费请求。baseDelayMs 每个 harness 随机抖动到
+ * [1000, 2000)，避免多会话/多实例在同一时刻齐刷刷重试。
+ *
+ * Task 6 审查建议从框架的 DEFAULT_RETRY_POLICY 导入这个字面量，避免将来
+ * 框架调整默认值时这里静默失配。实测发现行不通：DEFAULT_RETRY_POLICY
+ * 定义在 pi-agent-core/dist/harness/config.js，但该文件既不在包根
+ * index.d.ts 的 re-export 列表里，也没有出现在 package.json 的
+ * "exports" 字段里——两种方式导入都会失败（根导入拿不到这个名字；直接按
+ * dist 路径导入会被 Node 的 exports 白名单拒绝，报
+ * ERR_PACKAGE_PATH_NOT_EXPORTED）。这个值目前只能作为字面量常量维护，
+ * 与框架当前的 DEFAULT_RETRY_POLICY.baseDelayMs（同为 1000）手动保持
+ * 一致；一旦框架把这个默认值放进公开导出，再切回导入。
+ */
+export function harnessRetryPolicy(
+  providerMaxRetries: number | undefined,
+  random: () => number = Math.random,
+): RetryPolicy {
+  return {
+    enabled: true,
+    maxRetries: Math.min(providerMaxRetries ?? 2, 1),
+    baseDelayMs: 1000 + Math.floor(random() * 1000),
+  };
+}
 export async function createHarness(
   ctx: Context,
   agent: Resource<AgentConfig>,
@@ -378,20 +404,7 @@ export async function createHarness(
     };
     thinkingLevel = rawStreamOptions.reasoning;
 
-    retry = {
-      enabled: true,
-      maxRetries: providerResource.data.maxRetries ?? 2,
-      // Task 6 审查建议从框架的 DEFAULT_RETRY_POLICY 导入这个字面量，避免将来
-      // 框架调整默认值时这里静默失配。实测发现行不通：DEFAULT_RETRY_POLICY
-      // 定义在 pi-agent-core/dist/harness/config.js，但该文件既不在包根
-      // index.d.ts 的 re-export 列表里，也没有出现在 package.json 的
-      // "exports" 字段里——两种方式导入都会失败（根导入拿不到这个名字；直接按
-      // dist 路径导入会被 Node 的 exports 白名单拒绝，报
-      // ERR_PACKAGE_PATH_NOT_EXPORTED）。这个值目前只能作为字面量常量维护，
-      // 与框架当前的 DEFAULT_RETRY_POLICY.baseDelayMs（同为 1000）手动保持
-      // 一致；一旦框架把这个默认值放进公开导出，再切回导入。
-      baseDelayMs: 1000,
-    };
+    retry = harnessRetryPolicy(providerResource.data.maxRetries);
   }
 
   for (const extra of extraAgents) {

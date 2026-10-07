@@ -2,13 +2,13 @@
 
 「模型与设置 → 执行服务（沙箱）」有三种模式：
 
-- **E2B（内置，推荐）**：填一把 [E2B](https://e2b.dev) API Key（存工作空间密钥，加密）与可选模板名，Studio 主进程直接用 e2b SDK 为每个会话创建云沙箱（`server/studio/e2b-env.ts`）。同一会话复用同一个沙箱，空闲 `E2B_IDLE_MS`（默认 10 分钟）后销毁；进程停机时销毁本进程开着的沙箱。不需要再部署任何服务。e2b SDK 走自己的 HTTPS 客户端到 E2B 官方 API（不经 `safeFetch`，目标域名固定、凭据是租户自己的 key）。
+- **E2B（内置，推荐）**：填一把 [E2B](https://e2b.dev) API Key（存工作空间密钥，加密）与可选模板名，Studio 主进程直接用 e2b SDK 为每个会话创建云沙箱（`server/studio/e2b-env.ts`）。同一会话复用同一个沙箱：沙箱 id 记在 `session_sandboxes` 表里，任意实例都能重连（部署 / 重启后沙箱里的文件与开发服务器都还在）；空闲 `E2B_IDLE_MS`（默认 10 分钟）没人用由 E2B 的超时回收，池里的沙箱已被回收时自动换新的；进程停机只释放句柄、不销毁会话沙箱（预览沙箱照旧销毁）；删除会话时销毁它的沙箱。不需要再部署任何服务。e2b SDK 走自己的 HTTPS 客户端到 E2B 官方 API（不经 `safeFetch`，目标域名固定、凭据是租户自己的 key）。
 - **Cloudflare（平台内置）**：平台运营方部署一次仓库附带的桥接 Worker（[`sandbox/cloudflare-executor`](../sandbox/cloudflare-executor/README.md)，基于 Sandbox SDK 1.x 与 Containers，实现下文的 `/env` 协议与端口预览），把地址与 Token 写进服务端 `.env`（`CF_SANDBOX_URL` / `CF_SANDBOX_TOKEN`，可选 `CF_SANDBOX_PREVIEW_DOMAIN`）。工作空间不填任何东西，选中即用；服务端没配时这一项不出现。
 - **自建执行服务**：自己部署实现下文协议的服务，填 URL 与 Token。主程序没有内置宿主机脚本执行器，也没有附带 Docker 沙箱实现。
 
 只读指令型、参考资料型 Skills 不需要执行服务。
 
-沙箱里写的代码项目约定放在 `/home/user/projects/<项目名>/`；产出用 `save_asset` 保存进资产库（目录打成 zip，跳过 node_modules / .git / __pycache__ / .venv 等；`.html` 存成可预览的页面；其余文件按 MIME 存为文件资产，单个上限 `ASSET_FILE_MAX_BYTES`，默认 100 MB）。内置 E2B 模式下 bash 命令没给 timeout 时默认最长 10 分钟（`E2B_EXEC_TIMEOUT_MS`），并把沙箱寿命延长到命令结束之后。
+沙箱里写的代码项目约定放在 `/home/user/projects/<项目名>/`；产出用 `save_asset` 保存进资产库（目录打成 zip，跳过 node_modules / .git / __pycache__ / .venv 等；`.html` 存成可预览的页面；其余文件按 MIME 存为文件资产，单个上限 `ASSET_FILE_MAX_BYTES`，默认 100 MB）。bash 命令没给 timeout 时默认最长 10 分钟（`E2B_EXEC_DEFAULT_TIMEOUT_MS`，旧名 `E2B_EXEC_TIMEOUT_MS` 仍可用；内置 E2B、自建执行服务、Cloudflare 一致，会作为 `timeout` 发给执行服务），模型给的 timeout 夹到上限 `SANDBOX_EXEC_MAX_TIMEOUT_MS`（默认 15 分钟）；内置 E2B 把沙箱寿命延长到命令结束之后，运行被中止时会杀掉沙箱里仍在跑的命令。
 
 项目预览（仅内置 E2B）：E2B 给沙箱端口分配公网地址 `https://<port>-<sandboxId>.e2b.app`。会话里 Agent 用 bash 在后台启动服务（绑定 0.0.0.0）后调用 `preview_app`；资产库的项目 zip「运行预览」会单开一个预览沙箱（空闲 `PREVIEW_IDLE_MS`，默认 30 分钟），解压后按入口启动：dist / build / out 下有 index.html 直接静态服务，有 package.json 时先 `npm install`，再 `npm run build`（之后静态服务产物）或 `npm start` / `npm run dev`（带 `--host 0.0.0.0`），根目录有 index.html 时静态服务。主应用 CSP 的 frame-src 只放行 `https://*.e2b.app`、`https://*.e2b.dev`；HTML 资产在自带 `frame-src 'none'` 的外壳里渲染，自我导航仍被挡住。
 

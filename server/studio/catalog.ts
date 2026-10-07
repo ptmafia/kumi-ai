@@ -19,7 +19,7 @@ import {
 import type { Api, Model, Provider } from "@earendil-works/pi-ai";
 import { withMandatoryReasoningRetry } from "./model-retry";
 import { resourceSecret, type Context } from "../store";
-import { safeFetch } from "../network";
+import { llmFetch, safeFetch } from "../network";
 import type { Resource } from "../../shared/types";
 
 export type CatalogModel = {
@@ -103,10 +103,10 @@ function baseProvider(providerId: string): Provider {
 }
 
 type StreamImpl = (model: any, context: any, options?: any) => any;
-/** 出站 fetch：生产恒为 safeFetch；测试用 _setOutboundFetchForTests 换成记录用的假 fetch 验证"每个 provider 都经它出站"。 */
-let outboundFetch: typeof safeFetch = safeFetch;
+/** 出站 fetch：生产恒为 llmFetch（safeFetch 的流式模式：无总时限 + 空闲时限）；测试用 _setOutboundFetchForTests 换成记录用的假 fetch 验证"每个 provider 都经它出站"。 */
+let outboundFetch: typeof safeFetch = llmFetch;
 export function _setOutboundFetchForTests(f: typeof safeFetch | undefined) {
-  outboundFetch = f ?? safeFetch;
+  outboundFetch = f ?? llmFetch;
 }
 const withSafeFetch = (impl: StreamImpl): StreamImpl => (model, context, options) =>
   impl(model, context, { ...options, fetch: (input: any, init?: any) => outboundFetch(input, init) });

@@ -1,5 +1,5 @@
-import { useRef, useState } from "react";
-import { post } from "@/api";
+import { useEffect, useRef, useState } from "react";
+import { api, post } from "@/api";
 import { BrandMark } from "@/app/Brand";
 import { Field } from "@/components/Field";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -17,13 +17,14 @@ export const authErrorText = (setup: boolean, reason: string) =>
  */
 export function authRequest(
   setup: boolean,
-  f: { name: string; email: string; password: string },
-): { body: { name?: string; email: string; password: string } } | { error: string } {
+  f: { name: string; email: string; password: string; setupToken?: string },
+): { body: { name?: string; email: string; password: string; setupToken?: string } } | { error: string } {
   const email = f.email.trim();
   if (!setup) return { body: { email, password: f.password } };
   const name = f.name.trim();
   if (!name) return { error: "请填写怎么称呼你，不能只有空格。" };
-  return { body: { name, email, password: f.password } };
+  const setupToken = f.setupToken?.trim();
+  return { body: { name, email, password: f.password, ...(setupToken ? { setupToken } : {}) } };
 }
 
 /**
@@ -33,12 +34,6 @@ export function authRequest(
  * 提交前的整理见 authRequest。
  */
 export function AuthPage({ setup, onDone }: { setup: boolean; onDone: () => void }) {
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const nameRef = useRef<HTMLInputElement>(null);
   return (
     <main className="flex min-h-dvh items-center justify-center bg-canvas p-6">
       <div className="flex w-[360px] flex-col">
@@ -48,61 +43,87 @@ export function AuthPage({ setup, onDone }: { setup: boolean; onDone: () => void
         </div>
         <h1 className="m-0 text-center font-serif text-title font-semibold text-ink">{setup ? "创建你的账户" : "欢迎回来"}</h1>
         <p className="mt-1 mb-5 text-center text-ui text-ink-3">{setup ? "这个账户将成为第一个工作空间的所有者。" : "登录后继续构建和运行你的 Agent。"}</p>
-        <form
-          className="flex flex-col gap-3"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            if (busy) return;
-            const req = authRequest(setup, { name, email, password });
-            if ("error" in req) {
-              setError(req.error);
-              nameRef.current?.focus();
-              return;
-            }
-            setBusy(true);
-            setError("");
-            try {
-              await post(`/auth/${setup ? "setup" : "login"}`, req.body);
-              onDone();
-            } catch (err) {
-              setError(authErrorText(setup, (err as Error).message));
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          {setup && (
-            <Field label="怎么称呼你">
-              <Input ref={nameRef} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} required maxLength={60} placeholder="你的名字" />
-            </Field>
-          )}
-          <Field label="邮箱">
-            <Input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required maxLength={200} placeholder="you@company.com" />
-          </Field>
-          <Field label="密码" help={setup ? "至少 10 个字符，仅用于登录本地工作台。" : undefined}>
-            <Input
-              type="password"
-              autoComplete={setup ? "new-password" : "current-password"}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-              minLength={setup ? 10 : 1}
-              maxLength={128}
-              placeholder={setup ? "设置登录密码" : "输入密码"}
-            />
-          </Field>
-          {error && (
-            <Alert variant="destructive">
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          )}
-          <Button type="submit" size="lg" className="mt-1 w-full" disabled={busy}>
-            {busy && <Spinner label={setup ? "正在创建" : "正在登录"} className="size-3.5" />}
-            {setup ? "创建账户并进入" : "登录"}
-          </Button>
-        </form>
-        <p className="mt-4 mb-0 text-center text-caption text-ink-4">本地运行 · 数据保存在这台机器上</p>
+        <AuthForm setup={setup} onDone={onDone} />
       </div>
     </main>
+  );
+}
+
+/** 登录 / 初始化表单：登录页与"登录已过期"的重新登录对话框（app/ReauthDialog.tsx）共用。 */
+export function AuthForm({ setup, onDone }: { setup: boolean; onDone: () => void }) {
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const nameRef = useRef<HTMLInputElement>(null);
+  // 生产环境首次初始化要填运维设置的 SETUP_TOKEN（server/api.ts checkSetupToken）
+  const [setupToken, setSetupToken] = useState("");
+  const [tokenRequired, setTokenRequired] = useState(false);
+  useEffect(() => {
+    if (!setup) return;
+    void api<{ setupTokenRequired?: boolean }>("/auth/status")
+      .then((s) => setTokenRequired(!!s.setupTokenRequired))
+      .catch(() => undefined);
+  }, [setup]);
+  return (
+    <form
+      className="flex flex-col gap-3"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (busy) return;
+        const req = authRequest(setup, { name, email, password, setupToken });
+        if ("error" in req) {
+          setError(req.error);
+          nameRef.current?.focus();
+          return;
+        }
+        setBusy(true);
+        setError("");
+        try {
+          await post(`/auth/${setup ? "setup" : "login"}`, req.body);
+          onDone();
+        } catch (err) {
+          setError(authErrorText(setup, (err as Error).message));
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      {setup && (
+        <Field label="怎么称呼你">
+          <Input ref={nameRef} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} required maxLength={60} placeholder="你的名字" />
+        </Field>
+      )}
+      <Field label="邮箱">
+        <Input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required maxLength={200} placeholder="you@company.com" />
+      </Field>
+      <Field label="密码" help={setup ? "至少 10 个字符。" : undefined}>
+        <Input
+          type="password"
+          autoComplete={setup ? "new-password" : "current-password"}
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          required
+          minLength={setup ? 10 : 1}
+          maxLength={128}
+          placeholder={setup ? "设置登录密码" : "输入密码"}
+        />
+      </Field>
+      {setup && tokenRequired && (
+        <Field label="初始化口令" help="部署时设置的 SETUP_TOKEN，向运维人员索取。">
+          <Input type="password" autoComplete="off" value={setupToken} onChange={(e) => setSetupToken(e.target.value)} required maxLength={200} />
+        </Field>
+      )}
+      {error && (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+      <Button type="submit" size="lg" className="mt-1 w-full" disabled={busy}>
+        {busy && <Spinner label={setup ? "正在创建" : "正在登录"} className="size-3.5" />}
+        {setup ? "创建账户并进入" : "登录"}
+      </Button>
+    </form>
   );
 }

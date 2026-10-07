@@ -12,40 +12,71 @@ export type FollowedEvent = { id: number; type: string; data: any; createdAt: nu
 export const sseHeartbeatMs = () => Math.max(10, Number(process.env.SSE_HEARTBEAT_MS) || 15_000);
 
 const BATCH = 300;
+/** 回看窗口：不同实例往同一个运行写事件时（例如别的实例处理了审批），自增 id 的提交顺序不等于 id 顺序——
+ * 小 id 可能比已经发出去的大 id 晚提交。跟随者把最近这段时间内发出的 id 记下，从更早的游标再查一遍、补发漏掉的。 */
+const LOOKBACK_MS = 3000;
+/** 登录态的成员关系复核间隔（被移出空间后最多这么久断流），不必每一轮都查 */
+const REAUTH_MS = 15_000;
+
+let polls = 0;
+export const _followStatsForTests = () => ({ polls });
 
 export async function followRunEvents(
   ctx: Context,
   runId: string,
   onEvent: (e: FollowedEvent) => void,
-  o: { after?: number; signal?: AbortSignal; intervalMs?: number } = {},
+  o: { after?: number; signal?: AbortSignal; intervalMs?: number; maxIntervalMs?: number } = {},
 ): Promise<void> {
-  let cursor = Math.max(0, o.after ?? 0);
-  const interval = o.intervalMs ?? 180;
+  // stable：这个 id 及以前的都已经发过、且早于回看窗口；recent：回看窗口内已经发出的 id 与发出时间
+  let stable = Math.max(0, o.after ?? 0);
+  const recent = new Map<number, number>();
+  const base = o.intervalMs ?? 150;
+  const maxInterval = Math.max(base, o.maxIntervalMs ?? 1000);
+  let interval = base;
+  let authorizedAt = 0;
   while (!o.signal?.aborted) {
-    // API Key 的访问在解析 key 时已经确定；登录态每轮复核成员关系（被移出空间后断流）
-    if (!ctx.apiKeyId) await authorize(ctx.userId, ctx.workspaceId);
+    polls++;
+    // API Key 的访问在解析 key 时已经确定；登录态定期复核成员关系（被移出空间后断流）
+    if (!ctx.apiKeyId && Date.now() - authorizedAt > REAUTH_MS) {
+      await authorize(ctx.userId, ctx.workspaceId);
+      authorizedAt = Date.now();
+    }
     // 先读状态、再读事件：读到终态时，终态之前落库的事件（含 run_finished）都在这一批里，不会漏
     const run = await repo(Runs).findOne({ where: { id: runId }, select: { id: true, status: true } });
     const events = await repo(Events).find({
-      where: { runId, workspaceId: ctx.workspaceId, id: MoreThan(cursor) },
+      where: { runId, workspaceId: ctx.workspaceId, id: MoreThan(stable) },
       select: { id: true, type: true, data: true, createdAt: true },
       order: { id: "ASC" },
-      take: BATCH,
+      take: BATCH + recent.size,
     });
     if (o.signal?.aborted) return;
     // 限制 F：事件写入时已脱敏；读出时再过一遍（幂等），把改动之前落库的历史事件也遮住
     const hide = await workspaceRedactor(ctx.workspaceId);
+    let fresh = 0;
+    const t = Date.now();
     for (const e of events) {
-      cursor = e.id;
+      if (recent.has(e.id)) continue;
+      recent.set(e.id, t);
+      fresh++;
       onEvent({ id: e.id, type: e.type, data: hide(JSON.parse(e.data)), createdAt: e.createdAt });
     }
-    if (!["running", "awaiting_approval"].includes(run?.status as string) && events.length < BATCH) return;
-    if (events.length < BATCH)
-      await new Promise<void>((resolve) => {
-        // 正常到点时要把 abort 监听器摘掉，否则每 180ms 累积一个（长时间等审批时成千上万个）
-        const onAbort = () => (clearTimeout(t), resolve());
-        const t = setTimeout(() => (o.signal?.removeEventListener("abort", onAbort), resolve()), interval);
-        o.signal?.addEventListener("abort", onAbort, { once: true });
-      });
+    // 早于回看窗口的 id 移出 recent，游标推进到它们之中最大的那个
+    for (const [id, at] of recent)
+      if (t - at > LOOKBACK_MS) {
+        if (id > stable) stable = id;
+        recent.delete(id);
+      }
+    for (const id of recent.keys()) if (id <= stable) recent.delete(id);
+    const full = events.length >= BATCH + recent.size;
+    if (!["running", "awaiting_approval"].includes(run?.status as string) && !full) return;
+    if (full) continue;
+    // 有新事件时保持快速轮询；空闲时逐步放慢到 maxIntervalMs，减轻数据库压力
+    interval = fresh ? base : Math.min(maxInterval, Math.round(interval * 1.5));
+    await new Promise<void>((resolve) => {
+      // 正常到点时要把 abort 监听器摘掉，否则每一轮累积一个（长时间等审批时成千上万个）
+      const onAbort = () => (clearTimeout(timer), resolve());
+      const timer = setTimeout(() => (o.signal?.removeEventListener("abort", onAbort), resolve()), interval);
+      o.signal?.addEventListener("abort", onAbort, { once: true });
+    });
   }
 }

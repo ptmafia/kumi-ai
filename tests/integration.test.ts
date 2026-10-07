@@ -53,6 +53,13 @@ async function request(
   const result = await r.json();
   return { status: r.status, result, headers: r.headers };
 }
+/** 添加成员（邀请链接流程，server/invites.ts）：所有者生成邀请 → 受邀人用链接自己设密码建号并加入。返回与 request() 同形。 */
+async function addMember(body: { name: string; email: string; password: string; role: string }, account: any, workspace: string) {
+  const inv = await request("/members", "POST", { email: body.email, role: body.role }, account, workspace);
+  if (inv.status !== 200) return inv;
+  const token = String(inv.result.inviteUrl).split("/#/invite/")[1];
+  return request(`/invites/${token}/accept`, "POST", { name: body.name, password: body.password });
+}
 async function createAccount(email: string, setup = false) {
   const r = await request("/auth/" + (setup ? "setup" : "signup"), "POST", {
     email,
@@ -451,10 +458,7 @@ test("authentication, workspace boundaries, encrypted secrets and viewer permiss
   const cipher = encrypt("sample-key-not-a-real-credential");
   assert.notEqual(cipher, "sample-key-not-a-real-credential");
   assert.equal(decrypt(cipher), "sample-key-not-a-real-credential");
-  const add = await request(
-    "/members",
-    "POST",
-    {
+  const add = await addMember({
       name: "Viewer",
       email: "viewer@example.test",
       password: "test-viewer-password",
@@ -874,10 +878,7 @@ test("OpenRouter provider: protocol accepted, live call works, model catalogue i
     contextWindow: 400000,
   });
   assert.equal(list.result.models[2].contextWindow, 0);
-  const add = await request(
-    "/members",
-    "POST",
-    {
+  const add = await addMember({
       name: "Router viewer",
       email: "router-viewer@example.test",
       password: "test-viewer-password",
@@ -1477,10 +1478,7 @@ test("关键操作写入审计日志，仅所有者可查", async () => {
     "应记录操作人",
   );
 
-  const add = await request(
-    "/members",
-    "POST",
-    {
+  const add = await addMember({
       name: "Audit viewer",
       email: "audit-viewer@example.test",
       password: "test-viewer-password",
@@ -1529,10 +1527,17 @@ test("MCP OAuth：发起授权、回调换取 token，凭证加密落库", async
   const state = authUrl.searchParams.get("state")!;
   assert.ok(state, "应带 state");
 
+  // 回调绑定发起授权的浏览器（安全审查 C3）：没有发起时下发的 Cookie（例如攻击者把授权链接发给别人点）一律拒绝，不换 token
+  const bound = String(start.headers.get("set-cookie") || "");
+  assert.match(bound, /pi_oauth_[A-Za-z0-9_-]+=1/);
+  assert.match(bound, /SameSite=Lax/);
   const before = oauthTokenCalls;
+  const stranger = await fetch(base + "/api/mcp/oauth/callback?code=fixture-code&state=" + state, { redirect: "manual" });
+  assert.equal(stranger.status, 403);
+  assert.equal(oauthTokenCalls, before, "别的浏览器回调不能换 token");
   const callback = await fetch(
     base + "/api/mcp/oauth/callback?code=fixture-code&state=" + state,
-    { redirect: "manual" },
+    { redirect: "manual", headers: { cookie: bound.split(";")[0] } },
   );
   const callbackBody = await callback.text();
   assert.ok(
@@ -1554,7 +1559,7 @@ test("MCP OAuth：发起授权、回调换取 token，凭证加密落库", async
 
   const unknownState = await fetch(
     base + "/api/mcp/oauth/callback?code=x&state=not-a-real-state",
-    { redirect: "manual" },
+    { redirect: "manual", headers: { cookie: "pi_oauth_not-a-real-state=1" } },
   );
   assert.equal(unknownState.status, 400, "未知 state 必须被拒");
 });
@@ -2093,7 +2098,7 @@ test("应用 API（spec 2026-10-06 §6/§4）：安装、分享、目录、调�
   const { startAppsPlatform, publishTestApp } = await import("./helpers/apps.ts");
   const platform = await startAppsPlatform();
   try {
-    await request("/members", "POST", { name: "Mate", email: "mate@example.test", password: "test-mate-password", role: "editor" }, accountA, workspaceA);
+    await addMember({ name: "Mate", email: "mate@example.test", password: "test-mate-password", role: "editor" }, accountA, workspaceA);
     const login = await request("/auth/login", "POST", { email: "mate@example.test", password: "test-mate-password" });
     const mate = { cookie: login.headers.get("set-cookie")!.split(";")[0] };
     const actx = { workspaceId: workspaceA, userId: accountA.id, role: "owner" as const };
@@ -2180,7 +2185,7 @@ test("应用商店 API（spec 2026-10-06 §7）：只有平台管理员能上架
   const platform = await startAppsPlatform();
   try {
     // 管理员是空间 A 的成员；按用户 ID 指定
-    await request("/members", "POST", { name: "Store Admin", email: "store-admin@example.test", password: "test-admin-password", role: "editor" }, accountA, workspaceA);
+    await addMember({ name: "Store Admin", email: "store-admin@example.test", password: "test-admin-password", role: "editor" }, accountA, workspaceA);
     const login = await request("/auth/login", "POST", { email: "store-admin@example.test", password: "test-admin-password" });
     const admin = { cookie: login.headers.get("set-cookie")!.split(";")[0] };
     process.env.PLATFORM_ADMIN_USER_IDS = login.result.user.id;

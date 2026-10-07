@@ -1,0 +1,53 @@
+/** 启动配置校验：生产环境配错就在启动时失败（并说清楚），而不是运行中才暴露。 */
+import test from "node:test";
+import assert from "node:assert/strict";
+import { validateConfig } from "../server/config.ts";
+
+const prod = { NODE_ENV: "production", STUDIO_PUBLIC_URL: "https://studio.example.com", DATABASE_URL: "postgres://u:p@db/x", SESSION_STORE: "db", INSTANCE_ID: "studio-0" };
+
+test("完整的生产多实例配置：没有错误；推导出 Cookie Secure、监听 0.0.0.0", () => {
+  const r = validateConfig(prod);
+  assert.deepEqual(r.errors, []);
+  assert.equal(r.production, true);
+  assert.equal(r.cookieSecure, true);
+  assert.equal(r.host, "0.0.0.0");
+});
+
+test("数字配置写错（非数字 / 负数）直接报错，而不是悄悄回落默认值", () => {
+  const r = validateConfig({ HEARTBEAT_MS: "15s", MAX_CONCURRENT_RUNS: "-3", DRAIN_TIMEOUT_MS: "600000" });
+  assert.equal(r.errors.length, 2);
+  assert.match(r.errors.join("\n"), /HEARTBEAT_MS/);
+  assert.match(r.errors.join("\n"), /MAX_CONCURRENT_RUNS/);
+});
+
+test("枚举：SESSION_STORE 只能是 jsonl / db，LOG_FORMAT 只能是 json / pretty", () => {
+  assert.match(validateConfig({ SESSION_STORE: "database" }).errors.join(), /SESSION_STORE/);
+  assert.match(validateConfig({ LOG_FORMAT: "xml" }).errors.join(), /LOG_FORMAT/);
+});
+
+test("生产必须有 https 的 STUDIO_PUBLIC_URL；不能开本地开发用的隧道", () => {
+  assert.match(validateConfig({ ...prod, STUDIO_PUBLIC_URL: "" }).errors.join(), /STUDIO_PUBLIC_URL/);
+  assert.match(validateConfig({ ...prod, STUDIO_PUBLIC_URL: "http://studio.example.com" }).errors.join(), /https/);
+  assert.match(validateConfig({ ...prod, STUDIO_PUBLIC_TUNNEL: "cloudflared" }).errors.join(), /STUDIO_PUBLIC_TUNNEL/);
+});
+
+test("多实例（数据库会话存储）必须显式 INSTANCE_ID：缺省值落在共享卷里，所有实例会共用一个 id、互相误收尾", () => {
+  const { INSTANCE_ID: _x, ...noId } = prod;
+  assert.match(validateConfig(noId).errors.join(), /INSTANCE_ID/);
+  assert.equal(validateConfig({ DATABASE_URL: "postgres://x", SESSION_STORE: "db" }).errors.length, 0, "非生产只警告");
+  assert.match(validateConfig({ DATABASE_URL: "postgres://x", SESSION_STORE: "db" }).warnings.join(), /INSTANCE_ID/);
+});
+
+test("生产用 sqlite 或 JSONL 会话：警告不能零停机发布", () => {
+  const r = validateConfig({ NODE_ENV: "production", STUDIO_PUBLIC_URL: "https://s.example.com" });
+  assert.deepEqual(r.errors, []);
+  assert.match(r.warnings.join(), /零停机/);
+});
+
+test("开发默认：127.0.0.1、Cookie 不强制 Secure", () => {
+  const r = validateConfig({});
+  assert.equal(r.production, false);
+  assert.equal(r.host, "127.0.0.1");
+  assert.equal(r.cookieSecure, false);
+  assert.equal(validateConfig({ HOST: "0.0.0.0", COOKIE_SECURE: "true" }).cookieSecure, true);
+});

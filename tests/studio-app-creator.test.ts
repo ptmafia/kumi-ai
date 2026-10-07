@@ -48,3 +48,30 @@ test("builtinSkillAllowed：app-creator 在可用时允许 load_skill，不可�
   assert.equal(await builtinSkillAllowed(ctx, cfg({ sandboxTools: true }), skill), true);
   assert.equal(await builtinSkillAllowed(ctx, cfg({ sandboxTools: false }), skill), false);
 });
+
+test("斜杠命令：builtinSkillCommands 列出这个 Agent 可用的内置技能（名字 + 描述），不可用时为空", async () => {
+  const { builtinSkillCommands } = await import("../server/studio/builtin-skills");
+  await setWorkspace({ sandboxMode: "e2b", publish: { enabled: true } });
+  const cmds = await builtinSkillCommands(ctx, cfg({ sandboxTools: true, skillCreator: true }));
+  assert.deepEqual(cmds.map((c) => c.name).sort(), [APP_CREATOR_NAME, SKILL_CREATOR_NAME]);
+  assert.ok(cmds.every((c) => c.description.length > 0));
+  assert.deepEqual(await builtinSkillCommands(ctx, cfg({})), []);
+});
+
+test("斜杠命令运行内置技能：没绑定在 skillIds 里的 app-creator 也能以 { skill } 请求运行；不可用时 404", async () => {
+  const { addAgent } = await import("./helpers/apps.ts");
+  const { updateResource } = await import("../server/store");
+  const { createSession } = await import("../server/studio/sessions");
+  const { runWithHarness } = await import("../server/studio/wiring");
+  await setWorkspace({ sandboxMode: "e2b", publish: { enabled: true } });
+  const agentId = await addAgent(ctx, "做应用");
+  const { resource } = await import("../server/store");
+  const agent = await resource(ctx, agentId, "agent");
+  await updateResource({ ...ctx, role: "owner" }, agentId, agent.name, { ...(agent.data as object), sandboxTools: true });
+  const s = await createSession(ctx, agentId, "做应用");
+  const r = await runWithHarness(ctx, agentId, s.id, { kind: "skill", name: APP_CREATOR_NAME });
+  assert.ok(r.runId);
+  const { whenRunSettles } = await import("../server/studio/wiring");
+  await whenRunSettles(r.runId);
+  await assert.rejects(runWithHarness(ctx, agentId, s.id, { kind: "skill", name: SKILL_CREATOR_NAME }), (e: any) => e.status === 404);
+});

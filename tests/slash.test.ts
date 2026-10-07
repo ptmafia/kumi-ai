@@ -19,7 +19,8 @@ test("parseSlash：/name 参数… 拆成名字、余下文本与 shell 风格�
 test("matchCommands：按名字前缀匹配（大小写不敏感），完整输入时只剩精确项；不是斜杠命令返回空", () => {
   assert.deepEqual(matchCommands("/we", commands).map((c) => c.name), ["weekly", "welcome"]);
   assert.deepEqual(matchCommands("/WEEK", commands).map((c) => c.name), ["weekly"]);
-  assert.deepEqual(matchCommands("/weekly 市场部", commands).map((c) => c.name), ["weekly"]);
+  assert.deepEqual(matchCommands("/weekly 市场部", commands), [], "选定命令（名字后有空格）后菜单收起");
+  assert.deepEqual(matchCommands("/weekly ", commands), [], "从菜单选中后草稿是「/名字 」，菜单要收起");
   assert.deepEqual(matchCommands("/nope", commands), []);
   assert.deepEqual(matchCommands("普通消息", commands), []);
   assert.equal(matchCommands("/", commands).length, 3, "只有斜杠时列出全部");
@@ -51,4 +52,27 @@ test("M1：matchCommands 精确匹配的命令排在最前面（/foo 不会选�
     { kind: "skill", name: "foo", description: "" },
   ];
   assert.deepEqual(matchCommands("/foo", cmds).map((c) => c.name), ["foo", "foobar"]);
+});
+
+test("commandsFor：可用的内置技能（app-creator 等）也列出来，与已绑定的同名技能去重", () => {
+  const agent = { id: "a", data: { skillIds: ["s1"], promptTemplates: [] } } as any;
+  const resources = [{ id: "s1", kind: "skill", name: "app-creator", data: { description: "工作空间里的副本" } }] as any;
+  const builtin = [
+    { name: "app-creator", description: "创建应用" },
+    { name: "skill-creator", description: "创建技能" },
+  ];
+  assert.deepEqual(commandsFor(agent, resources, builtin), [
+    { kind: "skill", name: "app-creator", description: "工作空间里的副本" },
+    { kind: "skill", name: "skill-creator", description: "创建技能" },
+  ]);
+});
+
+test("selectedCommand：草稿是「/名字 补充」且名字精确命中时拆成命令 + 补充文本（输入框显示成标签）；否则 null", async () => {
+  const { selectedCommand } = await import("../src/features/conversation/slash.ts");
+  assert.deepEqual(selectedCommand("/campaign-analysis ", commands), { command: commands[2], rest: "" });
+  assert.deepEqual(selectedCommand("/weekly 市场部 本周", commands), { command: commands[0], rest: "市场部 本周" });
+  assert.deepEqual(selectedCommand("/WEEKLY\n第二行", commands), { command: commands[0], rest: "第二行" });
+  assert.equal(selectedCommand("/weekly", commands), null, "还在输入名字时不算选定");
+  assert.equal(selectedCommand("/nope 文本", commands), null);
+  assert.equal(selectedCommand("普通消息", commands), null);
 });

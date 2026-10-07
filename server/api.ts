@@ -91,6 +91,7 @@ import {
 } from "./studio/wiring";
 import { openSessionStore, deleteSessionStorage } from "./studio/sessions";
 import { readSessionDetail, readEntryImage, RUN_SUMMARY_COLUMNS } from "./studio/session-read";
+import { builtinSkillCommands } from "./studio/builtin-skills";
 import { sessionTree, navigateSession, resendFrom, labelEntry } from "./studio/branches";
 import { builtinCatalog } from "./studio/catalog";
 import { readSpans } from "./studio/telemetry";
@@ -102,7 +103,7 @@ import { auth as mcpAuth } from "@modelcontextprotocol/sdk/client/auth.js";
 import { oauthProviderFor, takePendingAuth } from "./oauth";
 import { validateUrl, safeHeaders, safeFetch } from "./network";
 import { invalidateWorkspaceSecrets, workspaceRedactor } from "./redact";
-import type { Kind } from "../shared/types";
+import type { AgentConfig, Kind } from "../shared/types";
 
 /** 应用资产（format:"app"）只有作者能改、删、下线；分享到空间只是让别人能用 */
 function requireAppAuthor(ctx: Context, r: { kind: string; data: any }) {
@@ -809,6 +810,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           messages: annotate(redactMessages(detail.messages)),
           runs: detail.runs,
           subRuns: detail.subRuns.map((sr) => ({ ...sr, messages: redactMessages(sr.messages) })),
+          // 输入框斜杠菜单：这个 Agent 现在能用的内置技能（不在 skillIds 里，前端拿不到）
+          builtinSkills: await builtinSkillCommands(ctx, ((await resource(ctx, s.agentId, "agent").catch(() => null))?.data ?? {}) as AgentConfig),
         };
         if (parts[2] === "export") {
           res.setHeader(

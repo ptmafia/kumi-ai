@@ -1,6 +1,6 @@
 import { formatBytes } from "../../../shared/attachments";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowUp, ChevronUp, CornerDownLeft, FileText, Paperclip, Square, X } from "lucide-react";
+import { ArrowUp, BookOpen, ChevronUp, CornerDownLeft, FileText, Paperclip, Square, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import {
@@ -13,7 +13,7 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { COMPOSER_HINT, composerLimitHint, shouldSubmitOnKey, type ComposerMode } from "./composerMode";
-import { matchCommands, type SlashCommand } from "./slash";
+import { matchCommands, selectedCommand, type SlashCommand } from "./slash";
 import { SlashMenu } from "./SlashMenu";
 
 type Props = {
@@ -44,6 +44,8 @@ type Props = {
 };
 export type ComposerAttachment = { id: string; name: string; mimeType: string; dataUrl: string; size?: number };
 
+const CHIP_PLACEHOLDER = { skill: "补充要求（可选），回车运行技能", template: "填写模板参数（可选），回车发送" } as const;
+
 export function Composer(p: Props) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const commands = p.commands ?? [];
@@ -52,6 +54,14 @@ export function Composer(p: Props) {
   useEffect(() => setActiveIndex(0), [p.value]);
   const pick = (c: SlashCommand) => {
     p.onChange(`/${c.name} `);
+    ref.current?.focus();
+  };
+  // 选定的命令显示成输入框前的标签，输入框里只编辑补充文本；草稿本身仍是「/名字 补充」（发送逻辑不变）
+  const chosen = p.mode === "readonly" ? null : selectedCommand(p.value, commands);
+  const text = chosen ? chosen.rest : p.value;
+  const setText = (v: string) => p.onChange(chosen ? `/${chosen.command.name} ${v}` : v);
+  const clearChosen = () => {
+    p.onChange(chosen?.rest ?? "");
     ref.current?.focus();
   };
   useLayoutEffect(() => {
@@ -98,15 +108,34 @@ export function Composer(p: Props) {
         </div>
       )}
       {matches.length > 0 && <SlashMenu commands={matches} activeIndex={activeIndex} onPick={pick} />}
+      <div className={cn(chosen && "flex items-start gap-2")}>
+        {chosen && (
+          <span
+            data-slash-chip={chosen.command.kind}
+            title={chosen.command.description || undefined}
+            className="mt-px inline-flex h-6 shrink-0 items-center gap-1 rounded-md bg-accent-soft pl-2 pr-1 text-caption text-accent-ink"
+          >
+            {chosen.command.kind === "skill" ? <BookOpen className="size-3.5" /> : <FileText className="size-3.5" />}
+            <span className="font-mono">/{chosen.command.name}</span>
+            <button
+              type="button"
+              aria-label={`移除${chosen.command.kind === "skill" ? "技能" : "模板"} ${chosen.command.name}`}
+              className="flex size-4 items-center justify-center rounded-xs hover:bg-hover"
+              onClick={clearChosen}
+            >
+              <X className="size-3" />
+            </button>
+          </span>
+        )}
       <textarea
         ref={ref}
         rows={1}
-        value={p.value}
+        value={text}
         disabled={readonly}
         autoFocus={p.autoFocus}
         aria-label="发送给 Agent 的消息"
-        placeholder={readonly ? p.readonlyText : p.placeholder}
-        onChange={(e) => p.onChange(e.target.value)}
+        placeholder={readonly ? p.readonlyText : chosen ? CHIP_PLACEHOLDER[chosen.command.kind] : p.placeholder}
+        onChange={(e) => setText(e.target.value)}
         onPaste={(e) => {
           if (!canAttach) return;
           const files = Array.from(e.clipboardData?.files ?? []);
@@ -116,6 +145,12 @@ export function Composer(p: Props) {
           }
         }}
         onKeyDown={(e) => {
+          // 标签后面没有文字时按退格：去掉选定的命令
+          if (chosen && e.key === "Backspace" && !text && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            clearChosen();
+            return;
+          }
           // 斜杠菜单打开且还在选命令（没输入参数）时，↑↓ 换项、Tab / Enter 填入名字
           if (matches.length && !/\s/.test(p.value)) {
             if (e.key === "ArrowDown") { e.preventDefault(); setActiveIndex((i) => (i + 1) % matches.length); return; }
@@ -132,8 +167,9 @@ export function Composer(p: Props) {
           if (p.mode === "idle" && p.value.trim()) p.onSend();
           else if (p.mode === "steer") p.onSteer("steer");
         }}
-        className="block max-h-[40vh] min-h-6 w-full resize-none bg-transparent text-body text-ink outline-none placeholder:text-ink-4 disabled:cursor-not-allowed"
+        className="block max-h-[40vh] min-h-6 w-full min-w-0 flex-1 resize-none bg-transparent text-body text-ink outline-none placeholder:text-ink-4 disabled:cursor-not-allowed"
       />
+      </div>
       {attachments.length > 0 && (
         <ul className="mt-2 flex flex-wrap gap-2" aria-label="待发送的附件">
           {attachments.map((a) => (

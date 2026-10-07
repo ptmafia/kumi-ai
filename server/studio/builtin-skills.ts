@@ -10,7 +10,7 @@
 // 同步进沙箱 / run_skill_script——不需要为内置技能另写一套读取路径。内置文件有更新时（digest 变了）
 // 自动覆盖成新版本。工作空间里已有用户自己上传的同名技能时不覆盖，返回 undefined。
 import { BUILTIN_SKILL_FILES } from "./builtin-skills.generated";
-import { saveSkillFiles } from "../skills";
+import { parseSkill, saveSkillFiles } from "../skills";
 import { resources, sha, type Context } from "../store";
 import { sandboxSettingsFor } from "./sandbox";
 import { publishSettingsFor } from "./cloudflare-publish";
@@ -66,7 +66,7 @@ async function appCreatorAvailable(ctx: Context, cfg: Pick<AgentConfig, "sandbox
   return cfg.sandboxTools === true && !!(await sandboxSettingsFor(ctx)) && !!(await publishSettingsFor(ctx));
 }
 
-async function builtinNamesFor(ctx: Context, cfg: Pick<AgentConfig, "skillCreator" | "sandboxTools">): Promise<string[]> {
+export async function builtinNamesFor(ctx: Context, cfg: Pick<AgentConfig, "skillCreator" | "sandboxTools">): Promise<string[]> {
   const names: string[] = [];
   if (cfg.skillCreator === true) names.push(SKILL_CREATOR_NAME);
   if (await appCreatorAvailable(ctx, cfg)) names.push(APP_CREATOR_NAME);
@@ -85,6 +85,11 @@ export async function builtinSkillsFor(ctx: Context, cfg: Pick<AgentConfig, "ski
     }
   }
   return out;
+}
+
+/** 输入框斜杠菜单用：这个 Agent 现在能用的内置技能（只读，不安装；运行时再由 builtinSkillsFor 装好）。 */
+export async function builtinSkillCommands(ctx: Context, cfg: Pick<AgentConfig, "skillCreator" | "sandboxTools">): Promise<{ name: string; description: string }[]> {
+  return (await builtinNamesFor(ctx, cfg)).map((name) => ({ name, description: String(parseSkill(BUILTIN_SKILLS[name]["SKILL.md"]).frontmatter.description ?? "") }));
 }
 
 /** load_skill / read_skill_file 的授权：没绑定在 skillIds 里的内置技能，在提供条件满足时放行。 */

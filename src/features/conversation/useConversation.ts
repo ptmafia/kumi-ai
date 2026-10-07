@@ -16,7 +16,7 @@ import { detectArtifact, type DetectedArtifact } from "@/lib/artifact";
 import { approvalOrigin } from "./ApprovalCard";
 import { composerMode } from "./composerMode";
 import { decideApproval, needsTitleRefresh, openConversation, retryInputFor, sendWithResync, type ApprovalDecision } from "./flows";
-import { buildTurns, lastSettledRun, stepArtifactIds } from "./model";
+import { buildTurns, lastSettledRun, stabilizeTurns, stepArtifactIds } from "./model";
 import { takeOutbox } from "./outbox";
 import { sessionTitle } from "./stats";
 import { commandRequest, commandsFor, looksLikeCommand } from "./slash";
@@ -24,7 +24,7 @@ import type { ComposerAttachment } from "./Composer";
 import { draftKey, usePersistentDraft } from "./drafts";
 import { useEntryImages } from "./useEntryImages";
 import type { ApprovalView, ConversationArtifacts, TranscriptData } from "./Transcript";
-import type { PendingApproval } from "./types";
+import type { PendingApproval, Turn } from "./types";
 import { useRunStream, type SessionDetail } from "./useRunStream";
 import { useToolLabeler } from "./useToolLabeler";
 
@@ -190,9 +190,11 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   }, [sessionId]);
 
   const lastRun = useMemo(() => lastSettledRun(detail?.runs ?? [], live.runId), [detail, live.runId]);
+  // F6：内容没变的轮次 / 条目沿用上一次的对象（stabilizeTurns），流式输出时只有最后一轮重新渲染
+  const prevTurns = useRef<Turn[] | undefined>(undefined);
   const turns = useMemo(
     () =>
-      buildTurns({
+      (prevTurns.current = stabilizeTurns(prevTurns.current, buildTurns({
         messages: live.messages,
         running: live.running,
         partial: live.partial,
@@ -205,7 +207,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
         lastRun,
         label,
         subRuns: detail?.subRuns,
-      }),
+      }))),
     [live, label, lastRun, detail?.subRuns],
   );
   // 资产卡片的位置（spec §7.5）：create_artifact 产出的挂在步骤下，消息里识别出的挂在消息下，其余（旧数据）放在末尾。

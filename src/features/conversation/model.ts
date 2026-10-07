@@ -387,6 +387,49 @@ export function lastSettledRun<R extends { id: string; status: string }>(runs: R
   return liveRunId === null || liveRunId === last.id ? last : undefined;
 }
 
+/** 结构相等（只含普通对象、数组与基本类型，buildTurns 的输出就是这样） */
+function deepEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) {
+    const bb = b as unknown[];
+    return a.length === bb.length && a.every((x, i) => deepEqual(x, bb[i]));
+  }
+  const ka = Object.keys(a);
+  const kb = Object.keys(b);
+  if (ka.length !== kb.length) return false;
+  return ka.every((k) => Object.prototype.hasOwnProperty.call(b, k) && deepEqual((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+}
+
+/**
+ * 结构共享（F6）：buildTurns 每次都产出全新对象；流式输出时只有最后一轮在变。这里把内容没变的条目、用户消息、
+ * 整轮都换回上一次的对象，React.memo（TurnView、AssistantText、StepGroup）才能跳过它们，不用每个 token 都重新解析
+ * 整个会话的 Markdown。条目按 id 对应。
+ */
+export function stabilizeTurns(prev: Turn[] | undefined, next: Turn[]): Turn[] {
+  if (!prev?.length) return next;
+  const prevTurns = new Map(prev.map((t) => [t.id, t]));
+  let allSame = prev.length === next.length;
+  const out = next.map((t, idx) => {
+    const old = prevTurns.get(t.id);
+    if (!old) {
+      allSame = false;
+      return t;
+    }
+    const oldItems = new Map(old.items.map((i) => [i.id, i]));
+    const items = t.items.map((i) => {
+      const o = oldItems.get(i.id);
+      return o && deepEqual(o, i) ? o : i;
+    });
+    const user = old.user && t.user && deepEqual(old.user, t.user) ? old.user : t.user;
+    const same = user === old.user && old.running === t.running && items.length === old.items.length && items.every((i, k) => i === old.items[k]);
+    if (!same || prev[idx] !== old) allSame = false;
+    return same ? old : { ...t, user, items };
+  });
+  return allSame ? prev : out;
+}
+
 export function summarizeSteps(steps: Step[]) {
   const durations = steps.map((s) => s.durationMs).filter((d): d is number => typeof d === "number");
   return {

@@ -4,7 +4,7 @@
  * 这条接口要带 x-workspace-id 头，<img src> 带不了，所以用 fetch 取回 blob 再生成 blob: URL。
  * 每张图只取一次；组件卸载时统一 revoke。
  */
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { workspaceId } from "@/api";
 import type { Turn } from "./types";
 
@@ -45,5 +45,6 @@ export function useEntryImages(sessionId: string, turns: Turn[]): (entryId: stri
     [],
   );
 
-  return (entryId, index) => urls[keyOf(entryId, index)];
+  // 引用只随取到的图片变化（F6：会话的 TurnView 是 memo 的）
+  return useCallback((entryId: string, index: number) => urls[keyOf(entryId, index)], [urls]);
 }

@@ -13,6 +13,7 @@ import { toast } from "sonner";
 import { api, del, patch, post, workspaceId } from "@/api";
 import type { ChatMessage, Run, Session, SubRun } from "../../../shared/types";
 import { emitAppEvent } from "@/lib/appEvents";
+import { createDeltaBatcher } from "./eventBatcher";
 import { readRunEvents, runEventEffect, type FreshBoundary, type RunEventsLostReason } from "./runEvents";
 import { initialLive, liveReducer, type RunEvent } from "./runState";
 
@@ -65,8 +66,10 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
     /** 回放期间不重复触发一次性副作用：新鲜度按游标与服务端时间判断（runEvents.ts 的 isFresh），与客户端时钟无关 */
     const boundary: FreshBoundary = { afterId: cursorRef.current, replaySince: null };
     let opened = false;
+    // F6：text_delta 按动画帧合并后再派发；其他事件到达前先派发攒着的，顺序不变
+    const batcher = createDeltaBatcher((e) => dispatch({ type: "event", event: e, epoch: myEpoch }));
     const onEvent = (e: RunEvent) => {
-      dispatch({ type: "event", event: e, epoch: myEpoch });
+      batcher.push(e);
       const fx = runEventEffect(e, boundary);
       // F5：回调本身抛出的异常不能被当成网络错误去重试连接（readRunEvents 另外也兜了一层）。
       try {
@@ -98,6 +101,7 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
     }).then((r) => {
       // 订阅已经过期（effect 清理过）就不再报断线
       if (r.outcome !== "lost" || controller.signal.aborted) return;
+      batcher.flush();
       if (r.reason === "ended") {
         // 运行已经结束、终态事件缺失：按服务端的真实状态重新加载（还在跑会重新订阅）
         dispatch({ type: "streamStatus", reconnecting: false });
@@ -108,7 +112,10 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
       dispatch({ type: "streamLost", message: LOST_MESSAGE[r.reason] });
       void reload().catch(() => {});
     });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      batcher.dispose();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- replay 随 epoch 一起变
   }, [runId, running, epoch, reload, load]);
 

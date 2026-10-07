@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { AlertTriangle, CircleAlert, Loader2, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
@@ -16,7 +17,7 @@ export function ReconnectingLine() {
   );
 }
 
-export function NoticeLine({ tone, text }: { tone: "info" | "warn"; text: string }) {
+export const NoticeLine = memo(function NoticeLine({ tone, text }: { tone: "info" | "warn"; text: string }) {
   if (tone === "info")
     return (
       <div
@@ -32,7 +33,7 @@ export function NoticeLine({ tone, text }: { tone: "info" | "warn"; text: string
       <span>{text}</span>
     </div>
   );
-}
+});
 
 export function RunErrorItem({ message, onRetry, retryLabel = "重试" }: { message: string; onRetry?: () => void; retryLabel?: string }) {
   return (

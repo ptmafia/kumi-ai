@@ -73,6 +73,15 @@
 - F7 离线页文案与自动重试；预览保活与图片重试的退避。
 - F8 因服务升级中断的运行：明确提示 +「继续」。
 
+### H 资产模型重构（用户 2026-10-07 要求；生产加固完成后做，排在国际化之前，避免先翻译再重写）
+用户原话要点：任何类型都可以被资产化；资产化后都能做权限与分享；每种类型一张 asset 主表 + 具体 detail 表，
+通过 locatorId 关联明细；列表需要的通用信息冗余到 asset 表；权限只控制 asset。常见资产：
+1 文件 2 目录（可嵌套）3 应用 4 skill 5 agent 6 agent message（会话消息）7 table（应用的持久化存储 = 一张表，存个性化数据）8 其他。
+不考虑历史兼容（系统未上线、无真实用户），按生产最佳实践重构，中间不需要确认。
+- 设计要点（实施前写 spec）：`assets(id, workspaceId, kind, locatorId, parentId(目录树), name, ownerId, visibility, 冗余展示字段, createdAt, updatedAt, deletedAt)`；
+  各类明细表；统一的 ACL（`asset_grants(assetId, principal(user/workspace/role), permission)`）与分享；目录嵌套与移动；
+  现有 resources / artifact / app / app_data / sessions 等迁到新模型；API 与前端资产库统一按 asset 列表 + 类型明细渲染。
+
 ### G 国际化（全部审查修复完成后）
 中 / 英 / 日。前端文案集中、服务端错误改错误码 + 参数、日期数字按语言格式化、按浏览器语言默认 + 用户可切换。
 

@@ -162,7 +162,7 @@ try {
     await page.getByText("这是演示模式", { exact: false }).first().waitFor({ timeout: 20000 });
     // 光等文字出现只保证流式输出已经开始（这句话在回复最前面），不保证这一轮已经跑完；
     // 输入框主按钮回到「发送」（而不是「停止运行」）才是这一轮真正结束的标志。
-    await page.getByRole("button", { name: "发送" }).waitFor({ timeout: 10000 });
+    await page.getByRole("button", { name: "发送", exact: true }).waitFor({ timeout: 10000 });
   });
 
   await step("资产分栏", async () => {
@@ -388,7 +388,8 @@ try {
   await step("资产库-分享对话框", async () => {
     await rowMenu("走查资产").click();
     await page.getByRole("menuitem", { name: "分享…" }).click();
-    const dlg = page.getByRole("dialog").filter({ hasText: "分享「走查资产」" });
+    const dlg = page.getByRole("dialog").filter({ hasText: "分享设置" });
+    await dlg.getByText("走查资产").first().waitFor();
     await dlg.getByRole("combobox", { name: "空间成员的权限" }).waitFor();
     await dlg.getByRole("button", { name: "取消", exact: true }).click();
     await dlg.waitFor({ state: "detached" });
@@ -399,9 +400,9 @@ try {
     await page.getByRole("alertdialog").getByRole("button", { name: "移到回收站", exact: true }).click();
     await page.getByRole("alertdialog").waitFor({ state: "detached" });
     await page.getByRole("radiogroup", { name: "范围" }).getByRole("radio", { name: "回收站" }).click();
-    await rowMenu("走查资产").click();
-    await page.getByRole("menuitem", { name: "恢复" }).click();
-    await page.getByText("已恢复「走查资产」").first().waitFor();
+    // 回收站里「恢复」直接在行内（日文评审 #14）
+    await assetList().getByRole("listitem").filter({ hasText: "走查资产" }).getByRole("button", { name: /^恢复/ }).click();
+    await page.getByText("已恢复").first().waitFor();
     await page.getByRole("radiogroup", { name: "范围" }).getByRole("radio", { name: "全部" }).click();
   });
   await step("资产详情", async () => {
@@ -474,7 +475,7 @@ try {
   });
   await page.keyboard.press("Escape");
   await step("工作空间菜单", async () => {
-    await page.getByText("Martech 工作空间").first().click();
+    await page.getByText("走查员的工作空间").first().click();
   });
   await page.keyboard.press("Escape");
 

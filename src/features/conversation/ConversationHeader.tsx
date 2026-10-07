@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from "react";
-import { Archive, ChevronDown, FlaskConical, Pencil } from "lucide-react";
+import { Archive, ChevronDown, FlaskConical, Pencil, Share2 } from "lucide-react";
 import type { AgentConfig, Bootstrap, Resource, Run, Session } from "../../../shared/types";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { StatusPill } from "@/components/StatusPill";
@@ -9,6 +9,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { agentCapabilities, agentModelLabel, isDemoAgent } from "@/app/agentInfo";
 import { go } from "@/app/useRoute";
 import { formatTokens } from "@/lib/format";
+import { isImeComposing } from "@/lib/ime";
 import { sessionStats } from "./stats";
 import { t } from "@/lib/i18n";
 
@@ -21,6 +22,7 @@ export function ConversationHeader({
   runs,
   canEdit,
   onRename,
+  onShare,
   menu,
 }: {
   title: string;
@@ -30,6 +32,8 @@ export function ConversationHeader({
   runs: Run[];
   canEdit: boolean;
   onRename: (name: string) => Promise<void>;
+  /** 能分享时给：页头上可见的「分享」按钮（日文评审 #17） */
+  onShare?: () => void;
   menu: ReactNode;
 }) {
   const [editing, setEditing] = useState(false);
@@ -60,7 +64,9 @@ export function ConversationHeader({
           onChange={(e) => setValue(e.target.value)}
           onBlur={() => void finish(true)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+            // 输入法变换中的 Enter / Esc 属于输入法（确定候选 / 取消变换），不能当成保存或放弃改名（日文评审 #2）
+            if (isImeComposing(e)) return;
+            if (e.key === "Enter") {
               e.preventDefault();
               void finish(true);
             }
@@ -97,9 +103,16 @@ export function ConversationHeader({
         </StatusPill>
       )}
       {/* 英文 / 日文更长：统计可以截断（悬停看全文），不把会话名挤没 */}
-      <span className="ml-auto min-w-0 truncate font-mono text-caption text-ink-3" title={statsText}>
+      {/* 含日文的文字不用等宽字体，数字用等宽数字（日文评审 #11） */}
+      <span className="ml-auto min-w-0 truncate font-sans text-caption tabular-nums text-ink-3" title={statsText}>
         {statsText}
       </span>
+      {onShare && (
+        <Button variant="ghost" size="sm" className="shrink-0 whitespace-nowrap" onClick={onShare}>
+          <Share2 />
+          {t("分享")}
+        </Button>
+      )}
       {menu}
     </header>
   );

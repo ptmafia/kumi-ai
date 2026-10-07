@@ -52,7 +52,7 @@ export function OfflineScreen({ error, onRetry }: { error: string; onRetry: () =
         <p role="status" className="m-0 text-ui text-ink-3">
           {OFFLINE_TEXT.hint}
         </p>
-        <p className="m-0 text-caption break-all text-ink-4">{error}</p>
+        <p className="m-0 text-caption break-all text-ink-3">{error}</p>
         <Button onClick={() => auto.current?.now()}>{OFFLINE_TEXT.retry}</Button>
       </div>
     </div>

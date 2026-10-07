@@ -20,7 +20,13 @@ export type LibraryItem = {
   createdAt: number;
   updatedAt: number;
   deletedAt: number | null;
+  /** 回收站里的条目：保留期清理彻底删除的时间（deletedAt + 30 天） */
+  purgeAt?: number | null;
+  /** 最高暴露程度（server/assets/links.ts exposureOf）：公开链接 > 全体成员 > 空间内链接 > 私有 */
+  exposure?: Exposure;
 };
+
+export type Exposure = "public" | "members" | "link" | "private";
 
 export type LibraryScope = "all" | "mine" | "shared" | "trash";
 export type LibraryKindFilter = "all" | "page" | "file" | "app" | "message" | "table" | "conversation" | "agent" | "skill" | "tool" | "mcp" | "memory";
@@ -60,6 +66,31 @@ export const KIND_OPTIONS: { value: LibraryKindFilter; label: string }[] = [
 ];
 
 export const VISIBILITY_SHORT: Record<AssetVisibility, string> = { private: t("私有"), view: t("成员可查看"), edit: t("成员可编辑") };
+
+/**
+ * 「公开范围」的显示（日文评审 #4）：按最高暴露程度——有公开链接时不能再写「私有」。
+ * tone = warn 时用地球图标 + 警示色（任何人无需登录都能看）。
+ */
+export function exposureOf(item: Pick<LibraryItem, "visibility" | "exposure">): { label: string; tone: "warn" | "normal"; exposure: Exposure } {
+  const e: Exposure = item.exposure ?? (item.visibility === "private" ? "private" : "members");
+  if (e === "public") return { label: t("有公开链接（任何人可查看）"), tone: "warn", exposure: e };
+  if (e === "link") return { label: t("知道链接的成员"), tone: "normal", exposure: e };
+  return { label: VISIBILITY_SHORT[e === "members" && item.visibility === "private" ? "view" : item.visibility], tone: "normal", exposure: e };
+}
+
+/** 回收站保留期（与服务端 TRASH_DAYS 一致） */
+export const TRASH_DAYS = 30;
+const DAY = 86_400_000;
+/** 离彻底删除还有几天（向上取整，最少 0）；服务端没给 purgeAt 时按 deletedAt + 30 天算 */
+export function daysUntilPurge(item: Pick<LibraryItem, "deletedAt" | "purgeAt">, at = Date.now()): number | null {
+  const purgeAt = item.purgeAt ?? (item.deletedAt ? item.deletedAt + TRASH_DAYS * DAY : null);
+  if (purgeAt == null) return null;
+  return Math.max(0, Math.ceil((purgeAt - at) / DAY));
+}
+export const purgeCountdown = (days: number) => (days <= 0 ? t("即将彻底删除") : t("{n} 天后彻底删除", { n: days }));
+
+/** 每个范围的页标题（日文评审 #24） */
+export const SCOPE_TITLE: Record<LibraryScope, string> = { all: t("资产库"), mine: t("我的资产"), shared: t("共享给我"), trash: t("回收站") };
 
 /** 回收站里可以恢复、可以放进目录的类型（与服务端 TRASHABLE / FOLDERABLE 一致）；其余类型删除即彻底删除 */
 export const TRASHABLE: AssetKind[] = ["folder", "page", "file", "message", "conversation"];
@@ -126,6 +157,9 @@ export const publicLinksEnabled = (settings: unknown): boolean => (settings as {
 /** 所有权转移（spec §4）：资产的所有者，或工作空间所有者角色可以转 */
 export const canTransfer = (item: Pick<LibraryItem, "ownerId">, me: { userId: string; role: string }) => item.ownerId === me.userId || me.role === "owner";
 
+/** 没有可以接收的成员时，转移菜单项禁用并写明原因（日文评审 #18） */
+export const noTransferCandidatesReason = () => t("没有可以接收的成员（所有者或编辑者）");
+
 /** 接收人候选：本空间成员中不是当前所有者、角色不是查看者的人 */
 export function transferCandidates<P extends { id: string; role: string }>(people: P[], ownerId: string): P[] {
   return people.filter((p) => p.id !== ownerId && p.role !== "viewer");
@@ -150,13 +184,14 @@ export const canManage = (item: Pick<LibraryItem, "permission">) => item.permiss
 export const canEditItem = (item: Pick<LibraryItem, "permission">) => item.permission === "edit" || item.permission === "manage";
 
 /** 删除的说明：可恢复的进回收站；其余彻底删除（会话、发布的应用等有外部副作用） */
+/** 标题用固定短句（日文评审 #12）：名字可能很长，放在正文的单行芯片里（NameChip） */
 export function deleteCopy(item: Pick<LibraryItem, "kind" | "name" | "deletedAt">): { title: string; description: string; confirmLabel: string } {
-  if (item.deletedAt) return { title: t("彻底删除「{name}」？", { name: item.name }), description: t("彻底删除后无法恢复。"), confirmLabel: t("彻底删除") };
+  if (item.deletedAt) return { title: t("彻底删除？"), description: t("彻底删除后无法恢复。"), confirmLabel: t("彻底删除") };
   if (TRASHABLE.includes(item.kind))
     return {
-      title: t("把「{name}」移到回收站？", { name: item.name }),
+      title: t("移到回收站？"),
       description: item.kind === "folder" ? t("目录里的内容一起移到回收站。30 天内可以在回收站恢复，之后自动彻底删除。") : t("30 天内可以在回收站恢复，之后自动彻底删除。"),
       confirmLabel: t("移到回收站"),
     };
-  return { title: t("删除「{name}」？", { name: item.name }), description: item.kind === "app" ? t("已发布的应用会先下线，删除后无法恢复。") : t("删除后无法恢复。"), confirmLabel: t("确认删除") };
+  return { title: t("删除？"), description: item.kind === "app" ? t("已发布的应用会先下线，删除后无法恢复。") : t("删除后无法恢复。"), confirmLabel: t("确认删除") };
 }

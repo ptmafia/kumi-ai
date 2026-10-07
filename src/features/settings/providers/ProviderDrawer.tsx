@@ -121,7 +121,10 @@ export function ProviderDrawer({
       setTried(true);
       const first = PROVIDER_FIELD_DOM.find(([f]) => all[f]);
       if (first) {
-        document.getElementById(first[1])?.focus();
+        const el = document.getElementById(first[1]);
+        // 出错的字段在收起的「高级设置」里：先展开再聚焦
+        el?.closest("details")?.setAttribute("open", "");
+        el?.focus();
         return null;
       }
       // 别处改过（M1）：先问要不要覆盖，取消就不保存，草稿留着
@@ -198,7 +201,7 @@ export function ProviderDrawer({
                 {testSaves ? t("保存并测试") : t("测试")}
               </Button>
               <span className="ml-auto" />
-              {saveReason && <span className="text-caption text-ink-4">{saveReason}</span>}
+              {saveReason && <span className="text-caption text-ink-3">{saveReason}</span>}
               <Button variant="secondary" disabled={!!busy} onClick={guard.requestClose}>
                 {t("取消")}
               </Button>

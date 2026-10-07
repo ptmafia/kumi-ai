@@ -19,7 +19,7 @@ function SwitchRow({ title, description, note, children }: { title: string; desc
       <div className="min-w-0 flex-1">
         <p className="m-0 text-ui font-medium text-ink">{title}</p>
         <p className="m-0 text-caption text-ink-3">{description}</p>
-        {note && <p className="mt-0.5 mb-0 text-caption text-ink-4">{note}</p>}
+        {note && <p className="mt-0.5 mb-0 text-caption text-ink-3">{note}</p>}
       </div>
       {children}
     </div>

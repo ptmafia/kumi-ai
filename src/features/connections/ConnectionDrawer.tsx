@@ -221,7 +221,7 @@ export function ConnectionDrawer({
         </Button>
       ) : (
         <>
-          {saveReason && <span className="text-caption text-ink-4">{saveReason}</span>}
+          {saveReason && <span className="text-caption text-ink-3">{saveReason}</span>}
           <Button variant="secondary" disabled={busy} onClick={guard.requestClose}>
             {t("取消")}
           </Button>

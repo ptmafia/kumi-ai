@@ -93,3 +93,18 @@ test("Composer：插话草稿超过 4000 字时禁用插话按钮，改显示超
   assert.match(html, /插话最多 4000 字（当前 4001 字）/);
   assert.match(html, /<button[^>]*\bdisabled\b[^>]*>(?:(?!<\/?button)[\s\S])*插话/);
 });
+
+test("发送键（日文评审 #41）：mod-enter 时 ⌘/Ctrl+Enter 发送、Enter 换行；组字中都不提交；提示写明当前设置", async () => {
+  const { parseSendKey, sendHint } = await import("../src/features/conversation/composerMode.ts");
+  assert.equal(shouldSubmitOnKey({ key: "Enter", shiftKey: false }, "mod-enter"), false);
+  assert.equal(shouldSubmitOnKey({ key: "Enter", shiftKey: false, metaKey: true }, "mod-enter"), true);
+  assert.equal(shouldSubmitOnKey({ key: "Enter", shiftKey: false, ctrlKey: true }, "mod-enter"), true);
+  assert.equal(shouldSubmitOnKey({ key: "Enter", shiftKey: false, metaKey: true, isComposing: true }, "mod-enter"), false);
+  assert.equal(shouldSubmitOnKey({ key: "Enter", shiftKey: false, ctrlKey: true, keyCode: 229 }, "mod-enter"), false);
+  assert.equal(parseSendKey(null), "enter");
+  assert.equal(parseSendKey("mod-enter"), "mod-enter");
+  assert.equal(parseSendKey("garbage"), "enter");
+  assert.equal(sendHint("enter", true), "Enter 发送 · Shift+Enter 换行");
+  assert.equal(sendHint("mod-enter", true), "⌘+Enter 发送 · Enter 换行");
+  assert.equal(sendHint("mod-enter", false), "Ctrl+Enter 发送 · Enter 换行");
+});

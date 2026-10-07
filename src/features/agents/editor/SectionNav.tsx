@@ -26,7 +26,7 @@ export function SectionNav({
           )}
         >
           {s.label}
-          {s.count ? <span className="text-micro text-ink-4">{s.count}</span> : null}
+          {s.count ? <span className="text-micro text-ink-3">{s.count}</span> : null}
         </button>
       ))}
     </nav>

@@ -29,11 +29,11 @@ const dict: Record<string, string> = {
   "请填写怎么称呼你": "Enter your name",
   "设置密码": "Set a password",
   "当前登录的是 {me}，这个邀请发给 {email}。请先退出，再用受邀邮箱继续。": "You're signed in as {me}, but this invitation was sent to {email}. Sign out, then continue with the invited email.",
-  "处理中": "Processing…",
   "创建账户并加入": "Create account and join",
   "登录并加入": "Sign in and join",
   "加入工作空间": "Join workspace",
   "退出当前账号": "Sign out of this account",
   "界面语言": "Language",
+  "处理中…": "Working…",
 };
 export default dict;

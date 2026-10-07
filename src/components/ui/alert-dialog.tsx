@@ -2,6 +2,7 @@ import * as React from "react";
 import { AlertDialog as AlertDialogPrimitive } from "radix-ui";
 import { cn } from "@/lib/utils";
 import { buttonVariants } from "./button";
+import { guardImeEscape } from "@/lib/ime";
 
 export function AlertDialog(props: React.ComponentProps<typeof AlertDialogPrimitive.Root>) {
   return <AlertDialogPrimitive.Root data-slot="alert-dialog" {...props} />;
@@ -25,7 +26,7 @@ export function AlertDialogOverlay({ className, ...props }: React.ComponentProps
 export const alertDialogContentClassName =
   "fixed top-1/2 left-1/2 z-50 flex w-[min(440px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-lg border border-border-soft bg-surface p-5 text-ink shadow-pop outline-none duration-180 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95";
 
-export function AlertDialogContent({ className, ...props }: React.ComponentProps<typeof AlertDialogPrimitive.Content>) {
+export function AlertDialogContent({ className, onEscapeKeyDown, ...props }: React.ComponentProps<typeof AlertDialogPrimitive.Content>) {
   return (
     <AlertDialogPortal>
       <AlertDialogOverlay />
@@ -33,6 +34,7 @@ export function AlertDialogContent({ className, ...props }: React.ComponentProps
         data-slot="alert-dialog-content"
         className={cn(alertDialogContentClassName, className)}
         {...props}
+        onEscapeKeyDown={guardImeEscape(onEscapeKeyDown)}
       />
     </AlertDialogPortal>
   );

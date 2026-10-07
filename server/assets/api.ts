@@ -4,14 +4,15 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { In } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { Memberships, Sessions, Users } from "../db/entities.ts";
+import { AssetMessages, Assets, Memberships, Sessions, Users } from "../db/entities.ts";
+import { detectTextLocale, NEW_SESSION_NAMES } from "../../shared/i18n/index.ts";
 import { audit, fail, parse, requireEdit, type Context } from "../store";
-import { ASSET_KINDS, type AssetKind } from "./codecs";
+import { ASSET_KINDS, stripInlineMarkdown, type AssetKind } from "./codecs";
 import { transferAsset } from "./ownership";
-import { createLink, listLinks, revokeLink } from "./links";
+import { createLink, exposureOf, listLinks, revokeLink, type Exposure } from "./links";
 import { permissionsOf } from "./acl";
 import { listNotifications, markRead, unreadCount } from "./notifications";
-import { createAsset, getAsset, listAssets, pageAssets, patchAsset, purgeAsset, restoreAsset, shareAsset, sharingOf, trashAsset, type AssetMeta } from "./repo";
+import { createAsset, getAsset, listAssets, pageAssets, patchAsset, purgeAsset, restoreAsset, shareAsset, sharingOf, trashAsset, TRASH_DAYS, type AssetMeta } from "./repo";
 
 /**
  * 被 Agent 引用（模型连接、技能、工具、MCP）的资产不能删；子 Agent 可以删，引用它的 Agent 下次保存时自动去掉绑定。
@@ -34,16 +35,58 @@ export async function assertUnreferenced(ctx: Context, id: string): Promise<void
 /** 消息的默认名字：第一行非空文字，去掉 Markdown 记号（标题、强调、代码、链接、列表符号），截到 60 字 */
 export function plainTitle(markdown: string): string {
   const line = markdown.split("\n").map((l) => l.trim()).find((l) => l && !/^(```|---|\|)/.test(l)) ?? "";
-  const text = line
-    .replace(/^#+\s*/, "")
-    .replace(/^([-*+]|\d+\.)\s+/, "")
-    .replace(/^>\s*/, "")
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/(\*\*|__|`|~~)/g, "")
-    // 单个 * / _ 只在成对包住文字（强调）时去掉，landing_page 这类标识符保留
-    .replace(/(^|[\s(（])[*_]([^*_\s][^*_]*?)[*_](?=$|[\s,.，。:：;；!！?？)）])/g, "$1$2")
-    .trim();
-  return Array.from(text).slice(0, 60).join("");
+  return Array.from(stripInlineMarkdown(line)).slice(0, 60).join("");
+}
+
+/** 日期 YYYY/MM/DD（服务器本地时区） */
+export function ymd(t: number): string {
+  const d = new Date(t);
+  return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/**
+ * 存消息的默认名字：「会话标题（YYYY/MM/DD）」（日文评审 #3：不用正文前 60 字）；英文标题用半角括号。
+ * 会话还没有名字（仍是「新会话」）时退回正文第一行。
+ */
+export function messageAssetName(sessionName: string, content: string, at: number): string {
+  const title = (sessionName || "").trim();
+  if (!title || NEW_SESSION_NAMES.includes(title)) return plainTitle(content);
+  const date = ymd(at);
+  return Array.from(title).slice(0, 180).join("") + (detectTextLocale(title) === "en" ? ` (${date})` : `（${date}）`);
+}
+
+/** 「清空回收站」的范围：调用者自己的、在 before（打开确认框时）之前进回收站的。别人放进回收站的内容
+ * （工作空间所有者能管理的同事内容）不在其中——同事还指望 30 天内恢复。 */
+async function ownTrash(ctx: Context, before: number) {
+  return (await listAssets(ctx, { scope: "trash" })).filter((a) => a.ownerId === ctx.userId && Number(a.deletedAt) <= before);
+}
+
+export async function trashCount(ctx: Context, before: number): Promise<number> {
+  return (await ownTrash(ctx, before)).length;
+}
+
+/**
+ * 清空回收站：只删自己的、确认时已经在回收站里的；只删「顶层」条目（上级目录不在这批里的），目录由 purgeAsset 连同内容一起删；
+ * 单个失败（并发已被删、清理钩子报错……）跳过、计数，不影响其余。purged = 实际消失的条目数（含目录里的内容）。
+ */
+export async function emptyTrash(ctx: Context, before: number): Promise<{ purged: number; skipped: number }> {
+  if (ctx.apiKeyId) fail(403, "API Key 不能清空回收站");
+  const all = await ownTrash(ctx, before);
+  const ids = new Set(all.map((a) => a.id));
+  const roots = all.filter((a) => !a.parentId || !ids.has(a.parentId));
+  let skipped = 0;
+  for (const a of roots) {
+    try {
+      await purgeAsset(ctx, a.id);
+    } catch (e) {
+      skipped++;
+      console.warn("[assets] 清空回收站时跳过", a.id, (e as Error).message);
+    }
+  }
+  let left = 0;
+  const list = [...ids];
+  for (let i = 0; i < list.length; i += 500) left += await repo(Assets).count({ where: { workspaceId: ctx.workspaceId, id: In(list.slice(i, i + 500)) } });
+  return { purged: list.length - left, skipped };
 }
 
 type Helpers = { send: (res: ServerResponse, body: unknown, status?: number) => void; json: (req: IncomingMessage, max: number) => Promise<unknown> };
@@ -58,7 +101,9 @@ async function ownerNames(ids: string[]): Promise<Map<string, string>> {
   return new Map(rows.map((u) => [u.id, u.name]));
 }
 
-function item(a: AssetMeta & { permission: string }, names: Map<string, string>) {
+const DAY = 86_400_000;
+
+function item(a: AssetMeta & { permission: string }, names: Map<string, string>, exposure: Map<string, Exposure>) {
   return {
     id: a.id,
     kind: a.kind,
@@ -75,8 +120,18 @@ function item(a: AssetMeta & { permission: string }, names: Map<string, string>)
     createdAt: a.createdAt,
     updatedAt: a.updatedAt,
     deletedAt: a.deletedAt ?? null,
+    // 回收站里的条目：哪天被保留期清理彻底删除
+    purgeAt: a.deletedAt ? Number(a.deletedAt) + TRASH_DAYS * DAY : null,
+    exposure: exposure.get(a.id) ?? (a.visibility === "private" ? "private" : "members"),
   };
 }
+
+/** 一批资产 → 对外形状：所有者名字与链接暴露程度各一次批量查询 */
+async function present(ctx: Context, list: (AssetMeta & { permission: string })[]) {
+  const [names, exposure] = await Promise.all([ownerNames(list.map((a) => a.ownerId)), exposureOf(ctx.workspaceId, list)]);
+  return list.map((a) => item(a, names, exposure));
+}
+const presentOne = async (ctx: Context, a: AssetMeta & { permission: string }) => (await present(ctx, [a]))[0];
 
 /** 面包屑：从根目录到这个资产所在的目录（看不到的上级目录不显示名字） */
 async function ancestors(ctx: Context, parentId: string | null) {
@@ -140,10 +195,9 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
       cursor: url.searchParams.get("cursor"),
       limit: Number(url.searchParams.get("limit")) || 50,
     });
-    const names = await ownerNames(page.items.map((a) => a.ownerId));
     // 面包屑只在第一页给（翻页时不变）
     const first = !url.searchParams.get("cursor");
-    h.send(res, { items: page.items.map((a) => item(a, names)), ancestors: flat || !first ? [] : await ancestors(ctx, parentParam || null), nextCursor: page.nextCursor });
+    h.send(res, { items: await present(ctx, page.items), ancestors: flat || !first ? [] : await ancestors(ctx, parentParam || null), nextCursor: page.nextCursor });
     return true;
   }
 
@@ -153,7 +207,7 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
     const b = parse(z.object({ name: z.string().trim().min(1).max(200), parentId: z.string().nullable().optional() }), await h.json(req, 5000));
     const f = await createAsset(ctx, "folder", b.name, {}, { parentId: b.parentId ?? null });
     await audit(ctx, "asset.folder.create", f.id, { name: b.name });
-    h.send(res, item(f, await ownerNames([f.ownerId])), 201);
+    h.send(res, await presentOne(ctx, f), 201);
     return true;
   }
 
@@ -169,10 +223,39 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
     if (!m) fail(404, "找不到这条消息");
     const content = String(m!.content || "").trim();
     if (!content) fail(400, "这条消息没有文字内容");
-    const name = b.name || plainTitle(content) || "保存的消息";
+    const name = b.name || messageAssetName(s.name, content, Date.now()) || "保存的消息";
     const a = await createAsset(ctx, "message", name, { content, sessionId: s.id, entryId: b.entryId, agentId: s.agentId }, { parentId: b.parentId ?? null });
     await audit(ctx, "asset.message.save", a.id, { sessionId: s.id });
-    h.send(res, item(a, await ownerNames([a.ownerId])), 201);
+    h.send(res, await presentOne(ctx, a), 201);
+    return true;
+  }
+
+  // GET /assets/messages?sessionId=：这个会话里哪些消息已经存进资产库（调用者看得到的），[{entryId, assetId}]
+  if (method === "GET" && parts[1] === "messages" && parts.length === 2) {
+    const sessionId = url.searchParams.get("sessionId") || "";
+    if (!sessionId) fail(400, "缺少 sessionId");
+    const rows = await repo(Assets)
+      .createQueryBuilder("a")
+      .innerJoin("asset_messages", "m", "m.id = a.locatorId")
+      .where("a.workspaceId = :ws AND a.kind = 'message' AND a.deletedAt IS NULL AND m.sessionId = :sid", { ws: ctx.workspaceId, sid: sessionId })
+      .getMany();
+    const perms = await permissionsOf(ctx, rows);
+    const seen = rows.filter((a) => (perms.get(a.id) ?? "none") !== "none" && a.locatorId);
+    const details = seen.length ? await repo(AssetMessages).find({ where: { id: In(seen.map((a) => a.locatorId!)) }, select: { id: true, entryId: true } }) : [];
+    const entryOf = new Map(details.map((d) => [d.id, d.entryId]));
+    h.send(res, seen.map((a) => ({ entryId: entryOf.get(a.locatorId!) ?? "", assetId: a.id })).filter((x) => x.entryId));
+    return true;
+  }
+
+  // GET /assets/trash/count?before= 与 DELETE /assets/trash?before=：清空回收站——只删自己的、确认时已经在回收站里的（逐个走 purgeAsset，失败的跳过并计数）
+  if (method === "GET" && parts[1] === "trash" && parts[2] === "count" && parts.length === 3) {
+    h.send(res, { count: await trashCount(ctx, Number(url.searchParams.get("before")) || Date.now()) });
+    return true;
+  }
+  if (method === "DELETE" && parts[1] === "trash" && parts.length === 2) {
+    const r = await emptyTrash(ctx, Number(url.searchParams.get("before")) || Date.now());
+    await audit(ctx, "asset.trash.empty", "", r);
+    h.send(res, r);
     return true;
   }
 
@@ -243,7 +326,7 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
   if (method === "POST" && parts[2] === "restore" && parts.length === 3) {
     const a = await restoreAsset(ctx, id);
     await audit(ctx, "asset.restore", id, {});
-    h.send(res, item(a, await ownerNames([a.ownerId])));
+    h.send(res, await presentOne(ctx, a));
     return true;
   }
 
@@ -253,11 +336,12 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
   if (method === "GET") {
     // 回收站里的内容：能恢复 / 彻底删除的人（manage）才能看
     const inTrash = url.searchParams.get("trash") === "1";
-    const a = await getAsset(ctx, id, { includeDeleted: inTrash, ...(inTrash ? { need: "manage" as const } : {}) });
-    const names = await ownerNames([a.ownerId]);
+    // meta=1：只要资产本身（页头的公开范围等），不读明细（页面正文最大 1MB）
+    const metaOnly = url.searchParams.get("meta") === "1";
+    const a = await getAsset(ctx, id, { includeDeleted: inTrash, ...(inTrash ? { need: "manage" as const } : {}), ...(metaOnly ? { withData: false } : {}) });
     h.send(res, {
-      asset: item(a, names),
-      data: a.data,
+      asset: await presentOne(ctx, a),
+      ...(metaOnly ? {} : { data: a.data }),
       ancestors: await ancestors(ctx, a.parentId),
       ...(a.permission === "manage" ? { sharing: await sharingOf(ctx, id) } : {}),
     });
@@ -271,7 +355,7 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
     // 会话的名字同时在会话表里（侧栏、会话页显示的是它）
     if (a.kind === "conversation" && b.name) await repo(Sessions).update({ id, workspaceId: ctx.workspaceId }, { name: a.name });
     await audit(ctx, "asset.update", id, { ...(b.parentId !== undefined ? { moved: true } : {}), ...(b.name ? { name: b.name } : {}) });
-    h.send(res, item(a, await ownerNames([a.ownerId])));
+    h.send(res, await presentOne(ctx, a));
     return true;
   }
 

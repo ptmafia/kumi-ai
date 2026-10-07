@@ -163,10 +163,46 @@ export function decodeDetail(kind: AssetKind, row: any, asset: { description: st
   }
 }
 
+/** 一行 Markdown 去掉记号（标题、引用、列表、链接、图片、强调、行内代码），只留文字 */
+export function stripInlineMarkdown(line: string): string {
+  return line
+    .replace(/^#+\s*/, "")
+    .replace(/^>\s*/, "")
+    .replace(/^([-*+]|\d+\.)\s+(\[[ xX]\]\s+)?/, "")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/(\*\*|__|`|~~)/g, "")
+    // 单个 * / _ 只在成对包住文字（强调）时去掉，landing_page 这类标识符保留
+    .replace(/(^|[\s(（])[*_]([^*_\s][^*_]*?)[*_](?=$|[\s,.，。:：;；!！?？)）])/g, "$1$2")
+    .replace(/<[^>]+>/g, "")
+    .trim();
+}
+
+/**
+ * Markdown → 纯文字摘要（资产库描述、公开链接页给外部访客看的说明）：跳过代码块与表格分隔行，
+ * 每行去掉记号后用空格连起来，超过 max 字截断并加「…」。
+ */
+export function plainExcerpt(markdown: string, max = 120): string {
+  const out: string[] = [];
+  let fenced = false;
+  for (const raw of markdown.split("\n")) {
+    const l = raw.trim();
+    if (/^(```|~~~)/.test(l)) {
+      fenced = !fenced;
+      continue;
+    }
+    if (fenced || !l || /^(-{3,}|\*{3,}|_{3,})$/.test(l) || /^\|?\s*:?-{2,}/.test(l)) continue;
+    const text = stripInlineMarkdown(l.startsWith("|") ? l.replace(/^\||\|$/g, "").split("|").map((c) => c.trim()).filter(Boolean).join(" ") : l);
+    if (text) out.push(text);
+    if (out.join(" ").length > max * 2) break;
+  }
+  const chars = Array.from(out.join(" ").replace(/\s+/g, " ").trim());
+  return chars.length > max ? chars.slice(0, max - 1).join("").trimEnd() + "…" : chars.join("");
+}
+
 /** 资产上冗余的描述（列表、搜索用） */
 export function describe(kind: AssetKind, data: any): string {
   if (kind === "memory") return str(data?.content).slice(0, 300);
-  if (kind === "message") return str(data?.content).slice(0, 300);
+  if (kind === "message") return plainExcerpt(str(data?.content), 120);
   if (kind === "app") return str(data?.description) || str(data?.manifest?.description);
   return str(data?.description);
 }
@@ -201,7 +237,7 @@ export function summarize(kind: AssetKind, data: any): Record<string, unknown> {
     case "memory":
       return { scope: str(data?.scope), agentId: str(data?.agentId), enabled: data?.enabled !== false };
     case "message":
-      return { sessionId: str(data?.sessionId), agentId: str(data?.agentId) };
+      return { sessionId: str(data?.sessionId), entryId: str(data?.entryId), agentId: str(data?.agentId) };
     case "table":
       return { appRef: str(data?.appRef), scope: str(data?.scope), rows: num(data?.rows) };
     case "conversation":

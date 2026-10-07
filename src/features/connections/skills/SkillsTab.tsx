@@ -82,7 +82,7 @@ export function SkillsTab({ data, refresh }: { data: Bootstrap; refresh: () => P
 
   return (
     <>
-      <div className="flex items-center gap-2 px-8 pt-4 pb-3">
+      <div className="flex items-center gap-2 px-4 md:px-8 pt-4 pb-3">
         <SearchInput value={query} onChange={setQuery} placeholder={t("搜索技能")} className="w-60" />
         <span className="ml-auto" />
         <Button variant="secondary" onClick={() => download("/skills/example", "SKILL.md").catch((e) => toast.error(t("下载失败：{error}", { error: (e as Error).message })))}>
@@ -91,8 +91,8 @@ export function SkillsTab({ data, refresh }: { data: Bootstrap; refresh: () => P
         </Button>
         {upload}
       </div>
-      {!canEdit && <PermissionNote className="mx-8 mb-3">{t("你是查看者：可以查看和下载技能；上传和删除需要所有者或编辑者权限。")}</PermissionNote>}
-      <p className="mx-8 mt-0 mb-3 text-caption text-ink-3">{t("支持标准 SKILL.md 和 ZIP 技能包，保留 references/、assets/ 与 scripts/。先加载目录，再按需读取正文和资源。")}</p>
+      {!canEdit && <PermissionNote className="mx-4 md:mx-8 mb-3">{t("你是查看者：可以查看和下载技能；上传和删除需要所有者或编辑者权限。")}</PermissionNote>}
+      <p className="mx-4 md:mx-8 mt-0 mb-3 text-caption text-ink-3">{t("支持标准 SKILL.md 和 ZIP 技能包，保留 references/、assets/ 与 scripts/。先加载目录，再按需读取正文和资源。")}</p>
       {all.length === 0 ? (
         <EmptyState
           icon={BookOpen}
@@ -112,7 +112,7 @@ export function SkillsTab({ data, refresh }: { data: Bootstrap; refresh: () => P
           }
         />
       ) : (
-        <ul aria-label={t("技能")} className="mx-8 mt-0 mb-6 list-none overflow-hidden rounded-lg border border-border-soft bg-surface p-0">
+        <ul aria-label={t("技能")} className="mx-4 md:mx-8 mt-0 mb-6 list-none overflow-hidden rounded-lg border border-border-soft bg-surface p-0">
           {list.map((s) => (
             <ResourceRow
               key={s.id}

@@ -3,6 +3,7 @@
  * 抽成普通函数是为了能测（tests/conversation-flows.test.ts）——这些正是 Task 5、Task 9 修过好几轮的地方。
  * 这里不能 import "@/api"：它在模块顶层读 localStorage，Node 测试里没有。
  */
+import { provisionalTitle } from "../../../shared/session-title";
 import type { ChatMessage } from "../../../shared/types";
 import { shouldSendOutbox } from "./outbox";
 import { resyncOutcome } from "./resync";
@@ -124,10 +125,15 @@ export async function decideApproval(
   }
 }
 
-/** 服务端给"新会话"起的临时名：第一条输入（zod 已经 trim 过）的前 32 个字（server/api.ts POST /sessions/:id/runs）。 */
-const provisionalName = (messages: ChatMessage[]) => {
+/**
+ * 服务端给"新会话"起的临时名（server/api.ts POST /sessions/:id/runs）：第一条输入按词组边界截到 32 字加「…」
+ * （shared/session-title.ts）；也认旧写法「前 32 个字」，两边不同步部署时不误判。
+ */
+const provisionalNames = (messages: ChatMessage[]): string[] => {
   const first = messages.find((m) => m.role === "user");
-  return first ? (first.content ?? "").trim().slice(0, 32) : null;
+  if (!first) return [];
+  const text = (first.content ?? "").trim();
+  return [provisionalTitle(text), text.slice(0, 32)];
 };
 
 /**
@@ -139,8 +145,7 @@ export function needsTitleRefresh(detail: SessionDetail): boolean {
   const [first, ...rest] = detail.runs;
   if (!first || rest.length || first.mode !== "live") return false;
   if (first.status === "running" || first.status === "awaiting_approval") return false;
-  const provisional = provisionalName(detail.messages);
-  return !!provisional && detail.session.name === provisional;
+  return provisionalNames(detail.messages).some((p) => !!p && detail.session.name === p);
 }
 
 /**

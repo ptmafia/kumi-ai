@@ -17,24 +17,30 @@ export type NotificationPage = { items: NotificationItem[]; nextCursor: string |
 
 const PERMISSION_LABEL: Record<string, string> = { view: t("可查看"), edit: t("可编辑"), manage: t("可管理") };
 
-/** 一条通知的正文。名字缺失时（账号已删除、旧数据）给一个不突兀的说法 */
+/**
+ * 一条通知的正文。操作者名字缺失时（账号已删除、旧数据）用不带操作者的句子——
+ * 日文里只有真实名字才加「さん」，不能出现「誰かさん」（日文评审第 6 条）。
+ */
 export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" | "data">): string {
-  const actor = n.actorName || t("有人");
+  const actor = (n.actorName ?? "").trim();
   const name = n.data.name || t("未命名");
   const count = Number(n.data.count) || 0;
   switch (n.kind) {
     case "share": {
       const permission = PERMISSION_LABEL[n.data.permission ?? ""];
+      if (!actor) return permission ? t("「{name}」已分享给你（{permission}）", { name, permission }) : t("「{name}」已分享给你", { name });
       return permission ? t("{actor} 与你分享了「{name}」（{permission}）", { actor, name, permission }) : t("{actor} 与你分享了「{name}」", { actor, name });
     }
     case "transfer":
+      if (!actor) return count > 1 ? t("「{name}」连同其中 {n} 项内容已转给你", { name, n: count - 1 }) : t("「{name}」的所有权已转给你", { name });
       return count > 1
         ? t("{actor} 把「{name}」连同其中 {n} 项内容转给了你", { actor, name, n: count - 1 })
         : t("{actor} 把「{name}」的所有权转给了你", { actor, name });
     case "handover":
+      if (!actor) return count === 1 ? t("{name} 名下的 1 个资产已交接给你", { name }) : t("{name} 名下的 {n} 个资产已交接给你", { name, n: count });
       return count === 1 ? t("{actor} 把 {name} 名下的 1 个资产交接给了你", { actor, name }) : t("{actor} 把 {name} 名下的 {n} 个资产交接给了你", { actor, name, n: count });
     default:
-      return t("{actor} 有一条新动态", { actor });
+      return actor ? t("{actor} 有一条新动态", { actor }) : t("有一条新通知");
   }
 }
 

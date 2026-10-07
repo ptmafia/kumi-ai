@@ -35,7 +35,6 @@ const dict: Record<string, string> = {
   "这个空间还没有 Agent，先去创建一个。": "This workspace has no agents yet. Create one first.",
   "插槽 {slot}": "Slot {slot}",
   "选择一个 Agent": "Choose an agent",
-  "处理中": "Processing…",
   "确认并打开": "Confirm and open",
   "安装并打开": "Install and open",
   "取消": "Cancel",
@@ -113,5 +112,6 @@ const dict: Record<string, string> = {
   "grant::授权": "Grant",
   "nav::应用": "Apps",
   "分享…": "Share…",
+  "处理中…": "Working…",
 };
 export default dict;

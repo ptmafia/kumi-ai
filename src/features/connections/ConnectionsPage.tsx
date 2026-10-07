@@ -20,7 +20,7 @@ export function ConnectionsPage({ tab, data, refresh }: { tab: ConnectionTab; da
           {CONNECTION_TABS.map((t) => (
             <TabsTrigger key={t} value={t}>
               {TAB_LABEL[t]}
-              <span className="text-micro tabular-nums text-ink-4">{counts[t]}</span>
+              <span className="text-micro tabular-nums text-ink-3">{counts[t]}</span>
             </TabsTrigger>
           ))}
         </TabsList>

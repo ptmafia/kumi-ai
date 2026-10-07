@@ -1,4 +1,5 @@
-import { Check, Languages, LogOut, MoreHorizontal } from "lucide-react";
+import { useState } from "react";
+import { Check, Languages, LogOut, MoreHorizontal, UserCog } from "lucide-react";
 import { toast } from "sonner";
 import { patch, post } from "@/api";
 import { applyLocale, locale, t } from "@/lib/i18n";
@@ -12,9 +13,11 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { AccountDialog } from "./AccountDialog";
 import { requestLeave } from "./leaveGuard";
 
 export function UserMenu({ user, onSignedOut }: { user: Bootstrap["user"]; onSignedOut: () => void }) {
+  const [account, setAccount] = useState(false);
   const signOut = async () => {
     try {
       await post("/auth/logout");
@@ -38,6 +41,7 @@ export function UserMenu({ user, onSignedOut }: { user: Bootstrap["user"]; onSig
   };
 
   return (
+    <>
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button
@@ -59,9 +63,13 @@ export function UserMenu({ user, onSignedOut }: { user: Bootstrap["user"]; onSig
           <span className="ml-auto min-w-0 truncate text-micro">{user.email}</span>
         </DropdownMenuLabel>
         {/* 平台管理员按用户 ID 配置（PLATFORM_ADMIN_USER_IDS），这里给出自己的 ID */}
-        <p className="m-0 truncate px-2 pb-1.5 font-mono text-micro text-ink-4" title={t("用户 ID")}>
+        <p className="m-0 truncate px-2 pb-1.5 font-mono text-micro text-ink-3" title={t("用户 ID")}>
           ID {user.id}
         </p>
+        <DropdownMenuItem onSelect={() => setAccount(true)}>
+          <UserCog />
+          {t("账号设置")}
+        </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuLabel className="flex items-center gap-1.5 text-micro text-ink-3">
           <Languages className="size-3.5" aria-hidden />
@@ -82,5 +90,7 @@ export function UserMenu({ user, onSignedOut }: { user: Bootstrap["user"]; onSig
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+    <AccountDialog user={user} open={account} onClose={() => setAccount(false)} />
+    </>
   );
 }

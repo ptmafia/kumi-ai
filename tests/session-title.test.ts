@@ -28,7 +28,7 @@ test("sanitizeTitle：去掉前缀、引号、句末标点，只取第一行，�
   assert.equal(sanitizeTitle("标题：落地页转化诊断。"), "落地页转化诊断");
   assert.equal(sanitizeTitle("「Q3 投放复盘」\n第二行"), "Q3 投放复盘");
   assert.equal(sanitizeTitle('"周报"'), "周报");
-  assert.equal(sanitizeTitle("一二三四五六七八九十一二三四五六七八"), "一二三四五六七八九十一二三四五六");
+  assert.equal(sanitizeTitle("一二三四五六七八九十一二三四五六七八"), "一二三四五六七八九十一二三四五…");
   assert.equal(sanitizeTitle("   "), null);
   assert.equal(sanitizeTitle(""), null);
 });
@@ -81,9 +81,20 @@ test("maybeGenerateTitle：演示模式不调用模型", async () => {
 
 test("标题按输入的语言：英文截到 40 个字符、不在单词中间断开；提示词跟着语言", async () => {
   const { titlePromptFor } = await import("../server/studio/session-title.ts");
-  assert.equal(sanitizeTitle("Title: Diagnose the landing page conversion funnel drop this week.", "en"), "Diagnose the landing page conversion");
+  assert.equal(sanitizeTitle("Title: Diagnose the landing page conversion funnel drop this week.", "en"), "Diagnose the landing page conversion…");
   assert.equal(sanitizeTitle("ランディングページの転換率診断", "ja"), "ランディングページの転換率診断");
   assert.match(titlePromptFor("en"), /title/i);
   assert.match(titlePromptFor("ja"), /タイトル/);
   assert.match(titlePromptFor("zh"), /标题/);
+});
+
+test("provisionalTitle / clipTitle：短的原样；超长在词组边界截断加「…」，总长不超过上限", async () => {
+  const { provisionalTitle, clipTitle } = await import("../shared/session-title.ts");
+  assert.equal(provisionalTitle("帮我看看最近转化率"), "帮我看看最近转化率");
+  const ja = "今週のランディングページの転換率を診断して、改善案を三つ、優先度順に提案してください。";
+  const t = provisionalTitle(ja);
+  assert.ok(t.endsWith("…") && Array.from(t).length <= 32, t);
+  assert.equal(t, "今週のランディングページの転換率を診断して、改善案を三つ…");
+  assert.equal(clipTitle("Summarize the quarterly marketing report for the board", 32), "Summarize the quarterly…");
+  assert.equal(clipTitle("一".repeat(40), 10), "一".repeat(9) + "…", "没有断开点时按字截断");
 });

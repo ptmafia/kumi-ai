@@ -16,9 +16,10 @@ import { platformCloudflareSandbox, platformPublishConfig, platformTrustedHosts 
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { In, IsNull, LessThan, Not, MoreThan } from "typeorm";
-import { repo, isUniqueViolation } from "./db/data-source.ts";
+import { repo, isUniqueViolation, getDataSource } from "./db/data-source.ts";
 import {
   Actions,
+  AssetLinks,
   Assets,
   Events,
   Idempotency,
@@ -73,9 +74,11 @@ import {
   limitLogin,
   checkRateLimit,
   clientIp,
-
+  updateProfile,
+  changePassword,
 } from "./auth";
 import { createWorkspace, exampleSkill } from "./seed";
+import { auditCsv, auditFilterFrom, describeAuditEntries } from "./audit-view";
 import {
   importSkill,
   skillFile,
@@ -107,12 +110,12 @@ import { unreadCount } from "./assets/notifications";
 import { openPublicLink, openWorkspaceLink } from "./assets/links";
 import { assertUnreferenced, handleAssetsApi } from "./assets/api";
 import { registerGauge } from "./metrics";
-import { acceptInvite, createInvite, inviteInfo, listInvites, revokeInvite } from "./invites";
+import { acceptInvite, createInvite, inviteInfo, listInvites, reissueInvite, revokeInvite } from "./invites";
 import { sessionTree, navigateSession, resendFrom, labelEntry } from "./studio/branches";
 import { builtinCatalog } from "./studio/catalog";
 import { readSpans } from "./studio/telemetry";
 import { closeSessionHarness } from "./studio/registry";
-import { maybeGenerateTitle } from "./studio/session-title";
+import { maybeGenerateTitle, provisionalTitle } from "./studio/session-title";
 import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core";
 import { connectMcp } from "./mcp";
 import { auth as mcpAuth } from "@modelcontextprotocol/sdk/client/auth.js";
@@ -274,9 +277,29 @@ async function workspaceData(ctx: Context) {
     cloudflare: { sandbox: !!platformCloudflareSandbox(), hosts: platformTrustedHosts() },
     hasSandboxKey: !!w.secret,
     allowPrivateIntegrations: process.env.ALLOW_PRIVATE_INTEGRATIONS === "true",
+    // 设置 · 数据与存储页的数据处理说明：用哪种数据库、运行明细保留多少天（server/studio/retention.ts）
+    storage: { database: databaseKind(), retentionDays: Number(process.env.RETENTION_DAYS) || 90 },
   };
 }
+function databaseKind(): "sqlite" | "postgres" | "mysql" {
+  const type = String(getDataSource().options.type);
+  return type === "postgres" ? "postgres" : type === "mysql" || type === "mariadb" ? "mysql" : "sqlite";
+}
 export { requestLocale };
+
+const inviteUrlOf = (req: IncomingMessage, token: string) =>
+  `${(process.env.STUDIO_PUBLIC_URL || String(req.headers.origin || `http://${req.headers.host}`)).replace(/\/+$/, "")}/#/invite/${token}`;
+
+/** 未撤销、未过期的公开链接条数（分享设置页的确认框用） */
+async function activePublicLinkCount(workspaceId: string): Promise<number> {
+  return repo(AssetLinks)
+    .createQueryBuilder("l")
+    .where("l.workspaceId = :ws", { ws: workspaceId })
+    .andWhere("l.audience = :aud", { aud: "public" })
+    .andWhere("l.revokedAt IS NULL")
+    .andWhere("(l.expiresAt IS NULL OR l.expiresAt > :t)", { t: now() })
+    .getCount();
+}
 
 export async function handleApi(req: IncomingMessage, res: ServerResponse) {
   try {
@@ -321,7 +344,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const lang = requestLocale(req);
         if (parts[1] !== "login") await repo(Users).update({ id: user.id }, { locale: lang });
         if (!(await workspaces(user.id)).length)
-          await createWorkspace(user.id, translate(lang, "Martech 工作空间"), lang);
+          await createWorkspace(user.id, translate(lang, "{name}的工作空间", { name: user.name }), lang);
         await setLogin(res, user.id);
         return send(res, { user });
       }
@@ -332,6 +355,16 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         await repo(Users).update({ id: me.id }, { locale: b.locale });
         return send(res, { ok: true, locale: b.locale });
       }
+      // 账号设置：改显示名、改密码（改密码后其他设备上的登录全部失效，当前这个保留）
+      if (method === "PATCH" && parts[1] === "profile" && parts.length === 2) {
+        const me = await requireUser(req);
+        return send(res, await updateProfile(me.id, await json(req, 2000)));
+      }
+      if (method === "POST" && parts[1] === "password" && parts.length === 2) {
+        limitLogin(req);
+        const me = await requireUser(req);
+        return send(res, { ok: true, ...(await changePassword(req, me.id, await json(req, 2000))) });
+      }
       if (method === "POST" && parts[1] === "logout") {
         await logout(req, res);
         return send(res, { ok: true });
@@ -339,6 +372,11 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       fail(404, "接口不存在");
     }
     // 公开分享链接（server/assets/links.ts）：任何人无需登录、只读；按 IP 限流
+    if (parts[0] === "public") {
+      // 公开内容不进搜索引擎（错误响应也带上：无效链接页同样不该被收录）
+      res.setHeader("X-Robots-Tag", "noindex, nofollow");
+      res.setHeader("Referrer-Policy", "no-referrer");
+    }
     if (parts[0] === "public" && parts[1] === "links" && parts[2] && method === "GET") {
       if (!checkRateLimit("public-link:" + clientIp(req))) fail(429, "请求太频繁，请稍后再试");
       const { link, asset } = await openPublicLink(parts[2]);
@@ -361,10 +399,19 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       if (parts.length !== 3) fail(404, "接口不存在");
       log.info("公开链接访问", { link: link.id, asset: asset.id });
       const d = asset.data ?? {};
+      // 页脚的上下文：哪个工作空间、谁分享的、何时失效（只给名字，不给邮箱与 ID）
+      const [ws, sharer] = await Promise.all([
+        repo(Workspaces).findOne({ where: { id: link.workspaceId }, select: { id: true, name: true } }),
+        repo(Users).findOne({ where: { id: link.createdBy }, select: { id: true, name: true } }),
+      ]);
       return send(res, {
         name: asset.name,
         kind: asset.kind,
+        // 消息的描述是去掉 Markdown 的纯文本摘录（server/assets，≤120 字），页面上两行截断
         description: asset.description,
+        workspaceName: ws?.name ?? "",
+        sharedBy: sharer?.name ?? "",
+        expiresAt: link.expiresAt == null ? null : Number(link.expiresAt),
         updatedAt: Number(asset.updatedAt),
         content: asset.kind === "file" ? "" : String(d.content ?? ""),
         file: asset.kind === "file" ? { fileName: d.fileName ?? asset.name, mimeType: d.mimeType ?? "", size: Number(d.size) || 0 } : null,
@@ -490,6 +537,11 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             .getRawMany(),
         );
       if (method === "GET" && parts[1] === "invites" && parts.length === 2) return send(res, await listInvites(ctx));
+      // 重新生成邀请链接：旧链接作废，返回新链接
+      if (method === "POST" && parts[1] === "invites" && parts[2] && parts[3] === "reissue" && parts.length === 4) {
+        const { token, invite } = await reissueInvite(ctx, parts[2]);
+        return send(res, { invite, inviteUrl: inviteUrlOf(req, token) });
+      }
       if (method === "DELETE" && parts[1] === "invites" && parts[2]) {
         await revokeInvite(ctx, parts[2]);
         return send(res, { ok: true });
@@ -497,8 +549,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       if (method === "POST" && parts.length === 1) {
         // 添加成员 = 生成一次性邀请链接（不再用所有者设的密码建号、不再静默复用已有账号，安全审查 C1）
         const { token, invite } = await createInvite(ctx, (await json(req, 10000)) as { email: string; role: string });
-        const base = (process.env.STUDIO_PUBLIC_URL || String(req.headers.origin || `http://${req.headers.host}`)).replace(/\/+$/, "");
-        return send(res, { invite, inviteUrl: `${base}/#/invite/${token}` });
+        return send(res, { invite, inviteUrl: inviteUrlOf(req, token) });
       }
       // 移出前的交接情况：名下资产（按类型）、API Key、正在运行的会话
       if (method === "GET" && parts[1] && parts[2] === "handover" && parts.length === 3) return send(res, await handoverSummary(ctx, parts[1]));
@@ -511,12 +562,18 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       }
     }
     // 分享设置：是否允许公开链接（只有工作空间所有者）。关闭后已有公开链接立即失效
+    if (parts[0] === "settings" && parts[1] === "sharing" && parts.length === 2 && method === "GET") {
+      requireOwner(ctx);
+      const prev = JSON.parse(((await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, settings: true } })) as { settings: string }).settings || "{}");
+      // 切换开关前的确认框要说清影响多少条：未撤销、未过期的公开链接（开关关着时它们暂时失效，重新开启后恢复）
+      return send(res, { publicLinks: prev.sharing?.publicLinks === true, activePublicLinks: await activePublicLinkCount(ctx.workspaceId) });
+    }
     if (parts[0] === "settings" && parts[1] === "sharing" && parts.length === 2 && method === "PATCH") {
       requireOwner(ctx);
       const b = parse(z.object({ publicLinks: z.boolean() }), await json(req, 1000));
       const prev = JSON.parse(((await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, settings: true } })) as { settings: string }).settings || "{}");
       await repo(Workspaces).update({ id: ctx.workspaceId }, { settings: JSON.stringify({ ...prev, sharing: { ...(prev.sharing ?? {}), publicLinks: b.publicLinks } }) });
-      await audit(ctx, "settings.sharing", ctx.workspaceId, { publicLinks: b.publicLinks });
+      await audit(ctx, "settings.sharing", ctx.workspaceId, { publicLinks: b.publicLinks, activePublicLinks: await activePublicLinkCount(ctx.workspaceId) });
       return send(res, { publicLinks: b.publicLinks });
     }
     if (parts[0] === "settings" && !parts[1] && method === "PATCH") {
@@ -1003,7 +1060,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         // 临时标题在运行**成功发起后**再写：预检 404/400 时不能把"新会话"改成 "/不存在的模板"（评审 M2）
         let provisional: string | null = null;
         if (NEW_SESSION_NAMES.includes(s.name)) {
-          provisional = summary.slice(0, 32);
+          provisional = provisionalTitle(summary);
           const took = await repo(Sessions).update(
             { id: s.id, workspaceId: ctx.workspaceId, name: s.name },
             { name: provisional },
@@ -1065,15 +1122,55 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         });
       }
     }
-    if (parts[0] === "audit" && method === "GET")
-      return send(
-        res,
-        await auditEntries(
-          ctx,
-          Math.min(Number(url.searchParams.get("limit")) || 100, 500),
-          Number(url.searchParams.get("before")) || 0,
-        ),
+    if (parts[0] === "audit" && method === "GET" && parts.length === 1) {
+      const page = await auditEntries(
+        ctx,
+        Math.min(Number(url.searchParams.get("limit")) || 100, 500),
+        Number(url.searchParams.get("before")) || 0,
+        auditFilterFrom(url.searchParams),
       );
+      // 操作人、对象按批补上名字（已移出的成员、已删除的资产也尽量给出名字）
+      return send(res, { entries: await describeAuditEntries(ctx, page.entries) });
+    }
+    // CSV 导出（只有所有者）：与列表同样的筛选，UTF-8 带 BOM，最多 5 万行，逐批写出
+    if (parts[0] === "audit" && parts[1] === "export.csv" && parts.length === 2 && method === "GET") {
+      requireOwner(ctx);
+      const chunks = auditCsv(ctx, auditFilterFrom(url.searchParams), requestLocale(req), url.searchParams.get("tz"));
+      const first = await chunks.next();
+      const day = new Date().toISOString().slice(0, 10);
+      res.writeHead(200, {
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": `attachment; filename="audit-${day}.csv"`,
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+      });
+      if (!first.done) res.write(first.value);
+      // 对方断开（取消下载）就停：不再查库，也不永远等一个不会来的 drain
+      const gone = () => res.destroyed || res.writableEnded;
+      try {
+        for await (const c of chunks) {
+          if (gone()) break;
+          if (!res.write(c))
+            await new Promise<void>((r) => {
+              const done = () => {
+                res.off("drain", done);
+                res.off("close", done);
+                r();
+              };
+              res.once("drain", done);
+              res.once("close", done);
+            });
+        }
+        if (gone()) await chunks.return(undefined);
+      } catch (e) {
+        // 写到一半出错：直接断开连接，浏览器显示下载失败，而不是拿到一份看起来完整、实际被截断的文件
+        log.error("审计导出中断", { err: e });
+        res.destroy(e as Error);
+        return;
+      }
+      if (!gone()) res.end();
+      return;
+    }
     if (parts[0] === "mcp" && parts[2] === "authorize" && method === "POST") {
       requireOwner(ctx);
       const r = await resource(ctx, parts[1], "mcp");

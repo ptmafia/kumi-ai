@@ -6,7 +6,7 @@ import { t } from "@/lib/i18n";
 export const SETTINGS_LABEL: Record<SettingsTab, string> = {
   models: t("nav::模型连接"),
   members: t("成员"),
-  "api-keys": "API Key",
+  "api-keys": t("API Key"),
   sandbox: t("执行服务（沙箱）"),
   publish: t("应用发布"),
   sharing: t("nav::分享"),

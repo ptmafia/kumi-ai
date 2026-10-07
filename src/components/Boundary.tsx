@@ -54,7 +54,7 @@ export function RootCrash({ error }: { error: Error }) {
         <AlertTriangle className="size-6 text-ink-3" aria-hidden />
         <h1 className="m-0 font-serif text-title-sm font-semibold">{BOUNDARY_TEXT.root.title}</h1>
         <p className="m-0 text-ui text-ink-3">{BOUNDARY_TEXT.root.description}</p>
-        {error.message && <p className="m-0 text-caption break-all text-ink-4">{error.message}</p>}
+        {error.message && <p className="m-0 text-caption break-all text-ink-3">{error.message}</p>}
         <Button onClick={() => window.location.reload()}>{BOUNDARY_TEXT.root.reload}</Button>
       </div>
     </div>

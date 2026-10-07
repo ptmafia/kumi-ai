@@ -1,6 +1,7 @@
 import * as React from "react";
 import { Popover as PopoverPrimitive } from "radix-ui";
 import { cn } from "@/lib/utils";
+import { guardImeEscape } from "@/lib/ime";
 
 export function Popover(props: React.ComponentProps<typeof PopoverPrimitive.Root>) {
   return <PopoverPrimitive.Root data-slot="popover" {...props} />;
@@ -11,7 +12,7 @@ export function PopoverTrigger(props: React.ComponentProps<typeof PopoverPrimiti
 export function PopoverAnchor(props: React.ComponentProps<typeof PopoverPrimitive.Anchor>) {
   return <PopoverPrimitive.Anchor data-slot="popover-anchor" {...props} />;
 }
-export function PopoverContent({ className, align = "start", sideOffset = 6, ...props }: React.ComponentProps<typeof PopoverPrimitive.Content>) {
+export function PopoverContent({ className, align = "start", sideOffset = 6, onEscapeKeyDown, ...props }: React.ComponentProps<typeof PopoverPrimitive.Content>) {
   return (
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Content
@@ -23,6 +24,7 @@ export function PopoverContent({ className, align = "start", sideOffset = 6, ...
           className,
         )}
         {...props}
+        onEscapeKeyDown={guardImeEscape(onEscapeKeyDown)}
       />
     </PopoverPrimitive.Portal>
   );

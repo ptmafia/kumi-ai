@@ -29,7 +29,32 @@ export const COMPOSER_HINT: Partial<Record<ComposerMode, string>> = {
   steer: t("插话：Agent 在当前步骤结束后读到"),
 };
 
-/** 输入法组字中按 Enter 是在选词，不能提交（isComposing；Safari 在组字时 keyCode 为 229）。 */
-export function shouldSubmitOnKey(e: { key: string; shiftKey: boolean; isComposing?: boolean; keyCode?: number }): boolean {
-  return e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229;
+/**
+ * 发送键（日文评审 #41）：enter = Enter 发送、Shift+Enter 换行（默认）；
+ * mod-enter = ⌘/Ctrl+Enter 发送、Enter 换行（习惯用 Enter 换行写长文的人）。存在本机（localStorage），所有输入框共用。
+ */
+export type SendKey = "enter" | "mod-enter";
+export const SEND_KEY_STORAGE = "pi.composer.sendKey";
+export const parseSendKey = (raw: string | null | undefined): SendKey => (raw === "mod-enter" ? "mod-enter" : "enter");
+
+const isMac = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || "");
+/** 修饰键的写法：Mac 上 ⌘，其余 Ctrl */
+export const modKeyLabel = (mac = isMac()) => (mac ? "⌘" : "Ctrl");
+
+/** 空闲时的提示：写明当前的发送键（点它可以切换） */
+export function sendHint(key: SendKey, mac = isMac()): string {
+  return key === "enter" ? t("Enter 发送 · Shift+Enter 换行") : t("{mod}+Enter 发送 · Enter 换行", { mod: modKeyLabel(mac) });
+}
+
+/**
+ * 这次按键要不要提交。输入法组字中按 Enter 是在选词，不能提交（isComposing；Safari 在组字时 keyCode 为 229）。
+ * enter：Enter 提交、Shift+Enter 换行；mod-enter：⌘/Ctrl+Enter 提交，其余 Enter 换行。
+ */
+export function shouldSubmitOnKey(
+  e: { key: string; shiftKey: boolean; metaKey?: boolean; ctrlKey?: boolean; isComposing?: boolean; keyCode?: number },
+  sendKey: SendKey = "enter",
+): boolean {
+  if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return false;
+  if (sendKey === "mod-enter") return !!(e.metaKey || e.ctrlKey);
+  return !e.shiftKey;
 }

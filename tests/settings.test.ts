@@ -251,3 +251,20 @@ test("设置导航：所有者多了「应用发布」，执行服务页改名",
   assert.equal(SETTINGS_LABEL.sandbox, "执行服务（沙箱）");
   assert.ok(!visibleSettingsTabs("editor").includes("publish"));
 });
+
+test("日文评审 C 组：数字千分位显示、公开链接开关的确认说法、改密码表单校验", async () => {
+  const { formatNumberText } = await import("../src/features/settings/providers/ProviderFields.tsx");
+  assert.equal(formatNumberText("128000"), "128,000");
+  assert.equal(formatNumberText("2.5"), "2.5");
+  assert.equal(formatNumberText("abc"), "abc", "不是数字时原样显示，交给校验");
+  const { publicLinksConfirm } = await import("../src/features/settings/SharingPage.tsx");
+  assert.equal(publicLinksConfirm(true, 3).tone, "primary");
+  assert.match(publicLinksConfirm(false, 3).description, /现有的 3 个公开链接会立即失效/);
+  assert.match(publicLinksConfirm(false, 0).description, /目前没有有效的公开链接/);
+  assert.equal(publicLinksConfirm(false, 1).tone, "danger");
+  const { validatePassword } = await import("../src/app/AccountDialog.tsx");
+  assert.deepEqual(validatePassword({ current: "old-password-1", next: "new-password-2", confirm: "new-password-2" }), {});
+  assert.ok(validatePassword({ current: "", next: "short", confirm: "" }).current);
+  assert.ok(validatePassword({ current: "x", next: "short", confirm: "short" }).next);
+  assert.ok(validatePassword({ current: "x", next: "new-password-2", confirm: "other" }).confirm);
+});

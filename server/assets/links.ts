@@ -4,7 +4,7 @@
 //     需要工作空间所有者在设置里开启「允许公开链接」，关闭后已有公开链接立即失效。
 // 令牌 32 字节随机数：库里存 SHA-256 用于查找、另存一份主密钥加密的原文给管理者再次复制。
 import { randomBytes, randomUUID } from "node:crypto";
-import { IsNull, LessThan } from "typeorm";
+import { In, IsNull, LessThan } from "typeorm";
 import { isUniqueViolation, repo } from "../db/data-source.ts";
 import { AssetGrants, AssetLinks, Assets, Memberships, Workspaces, type AssetLinkRow } from "../db/entities.ts";
 import { decrypt, encrypt, fail, now, sha, type Context } from "../store";
@@ -134,6 +134,36 @@ export async function openPublicLink(token: string) {
   const a = await getAsset(system, l.assetId).catch(() => null);
   if (!a || !PUBLIC_KINDS.has(a.kind)) fail(404, "链接无效或已失效");
   return { link: l, asset: a! };
+}
+
+/**
+ * 最高暴露程度（资产库列表、资产页头、分享对话框显示用）：
+ * public = 有有效的公开链接（且工作空间允许公开链接）> members = 全体成员可见（可见性不是私有）
+ * > link = 有有效的空间内链接（拿到链接的成员可以打开）> private。
+ * 一页资产一次 IN 查询；链接创建者是否仍有管理权限不在这里复查（打开时 resolve() 会复查并撤销）。
+ */
+export type Exposure = "public" | "members" | "link" | "private";
+export async function exposureOf(workspaceId: string, assets: { id: string; visibility: string }[]): Promise<Map<string, Exposure>> {
+  const out = new Map<string, Exposure>();
+  if (!assets.length) return out;
+  const at = now();
+  const ids = [...new Set(assets.map((a) => a.id))];
+  const rows: AssetLinkRow[] = [];
+  for (let i = 0; i < ids.length; i += 500) {
+    rows.push(
+      ...(await repo(AssetLinks).find({
+        where: { workspaceId, assetId: In(ids.slice(i, i + 500)), revokedAt: IsNull() },
+        select: { id: true, assetId: true, audience: true, expiresAt: true, revokedAt: true },
+      })),
+    );
+  }
+  const live = rows.filter((l) => active(l, at));
+  const publicOk = live.some((l) => l.audience === "public") && (await publicLinksAllowed(workspaceId));
+  const has = (id: string, audience: Audience) => live.some((l) => l.assetId === id && l.audience === audience);
+  for (const a of assets) {
+    out.set(a.id, publicOk && has(a.id, "public") ? "public" : a.visibility !== "private" ? "members" : has(a.id, "workspace") ? "link" : "private");
+  }
+  return out;
 }
 
 /** 保留期：撤销或过期超过 30 天的链接删除 */

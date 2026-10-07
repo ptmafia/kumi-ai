@@ -45,7 +45,7 @@ function StepRow({ step }: { step: Step }) {
         </span>
         {step.argsSummary && <span className="min-w-0 truncate text-caption text-ink-3">{step.argsSummary}</span>}
         {step.status === "awaiting" && <span className="shrink-0 text-caption text-warn-fg">{t("等待你确认")}</span>}
-        <span className="ml-auto shrink-0 font-mono text-micro text-ink-4">{step.durationMs !== undefined ? formatDuration(step.durationMs) : ""}</span>
+        <span className="ml-auto shrink-0 font-sans text-micro tabular-nums text-ink-3">{step.durationMs !== undefined ? formatDuration(step.durationMs) : ""}</span>
         <ChevronRight className={cn("size-3.5 shrink-0 text-ink-4 transition-transform duration-120", open && "rotate-90")} />
       </button>
       {open && (

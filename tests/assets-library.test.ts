@@ -143,6 +143,29 @@ test("itemMeta：类型 + 文件名 / 行数 / 下线状态", () => {
 test("AssistantText：给了 onSave 才显示「存到资产库」", async () => {
   const { AssistantText } = await import("../src/features/conversation/Messages.tsx");
   const base = { markdown: "你好", streaming: false, createdAt: 1, showTokens: false };
-  assert.match(renderToStaticMarkup(h(AssistantText, { ...base, onSave: () => {} })), /aria-label="存到资产库"/);
+  // 按钮带文字（日文评审 #13）
+  assert.match(renderToStaticMarkup(h(AssistantText, { ...base, onSave: () => {} })), /<button[^>]*>.*存到资产库<\/button>/);
   assert.doesNotMatch(renderToStaticMarkup(h(AssistantText, base)), /存到资产库/);
+  // 存过的：显示「已保存」，不再是「存到资产库」；最后一段回复的「重新生成」在同一行
+  const saved = renderToStaticMarkup(h(AssistantText, { ...base, onSave: () => {}, saved: true, onRegenerate: () => {} }));
+  assert.match(saved, /已保存/);
+  assert.doesNotMatch(saved, /存到资产库/);
+  assert.match(saved, /重新生成/);
+});
+
+test("公开范围、回收站倒计时、删除确认的固定短标题（日文评审 #4 #12 #14）", async () => {
+  const { exposureOf, daysUntilPurge, purgeCountdown, deleteCopy: copy } = await import("../src/features/assets/library.ts");
+  assert.deepEqual(exposureOf({ visibility: "private", exposure: "public" }), { label: "有公开链接（任何人可查看）", tone: "warn", exposure: "public" });
+  assert.equal(exposureOf({ visibility: "private", exposure: "link" }).label, "知道链接的成员");
+  assert.equal(exposureOf({ visibility: "edit", exposure: "members" }).label, "成员可编辑");
+  assert.equal(exposureOf({ visibility: "private" }).label, "私有", "服务端没给 exposure 时按可见性");
+  const day = 86_400_000;
+  assert.equal(daysUntilPurge({ deletedAt: 0, purgeAt: 30 * day }, 2.5 * day), 28);
+  assert.equal(daysUntilPurge({ deletedAt: day }, 30.5 * day), 1, "没给 purgeAt 时按 deletedAt + 30 天");
+  assert.equal(daysUntilPurge({ deletedAt: 0, purgeAt: day }, 2 * day), 0);
+  assert.equal(daysUntilPurge({ deletedAt: null }), null);
+  assert.equal(purgeCountdown(3), "3 天后彻底删除");
+  const long = "很长的名字".repeat(20);
+  for (const c of [copy({ kind: "page", name: long, deletedAt: null }), copy({ kind: "page", name: long, deletedAt: 1 }), copy({ kind: "agent", name: long, deletedAt: null })])
+    assert.ok(!c.title.includes(long), "标题里不放名字：" + c.title);
 });

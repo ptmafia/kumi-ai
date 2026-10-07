@@ -2,13 +2,18 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
 import {
   AUDIT_ACTION_LABEL,
   AUDIT_PAGE,
   appendAuditPage,
   auditActionLabel,
   auditActor,
+  auditExportUrl,
+  auditRange,
   auditTarget,
+  auditTime,
   auditUrl,
   firstAuditPage,
   nextCursor,
@@ -26,21 +31,45 @@ const lookups = {
 };
 const entry = (action: string, target: string, detail: any = {}, userId = "usr_1") => ({ id: "aud_1", seq: 1, workspaceId: "w", userId, action, target, detail, createdAt: 1 });
 
-test("AUDIT_ACTION_LABEL：基线 §6 的 11 个 action 逐一核对中文（修复 F3：从抽样改成整表 deepEqual）；未知的原样显示", () => {
-  assert.deepEqual(AUDIT_ACTION_LABEL, {
-    "resource.create": "创建资源",
-    "resource.update": "更新资源",
-    "resource.delete": "删除资源",
-    "resource.rollback": "回滚资源",
-    "member.add": "添加成员",
-    "member.remove": "移除成员",
-    "settings.update": "修改脚本执行设置",
-    "apikey.create": "创建 API Key",
-    "apikey.revoke": "吊销 API Key",
-    "mcp.authorize.start": "发起 MCP 授权",
-    "mcp.authorize.complete": "完成 MCP 授权",
-  });
+test("AUDIT_ACTION_LABEL：server/ 里每一处 audit(ctx, \"…\") 的动作代码都有可读标签（日文评审第 5 条）；带细节的说得更具体；未知的原样显示", () => {
+  const codes = new Set<string>();
+  const walk = (dir: string) => {
+    for (const name of readdirSync(dir)) {
+      const p = join(dir, name);
+      if (statSync(p).isDirectory()) walk(p);
+      else if (p.endsWith(".ts"))
+        for (const m of readFileSync(p, "utf8").matchAll(/audit\(\s*\w+,\s*(?:purge \? )?"([a-z.]+)"(?:\s*:\s*"([a-z.]+)")?/g)) {
+          codes.add(m[1]);
+          if (m[2]) codes.add(m[2]);
+        }
+    }
+  };
+  walk(new URL("../server", import.meta.url).pathname);
+  codes.add("resource.create").add("resource.update"); // server/api.ts 里按方法二选一
+  assert.ok(codes.size >= 30, `只找到 ${codes.size} 个动作代码`);
+  for (const c of codes) assert.ok(AUDIT_ACTION_LABEL[c], `动作 ${c} 没有标签`);
+  assert.equal(AUDIT_ACTION_LABEL["asset.message.save"], "把消息存到资产库");
+  assert.equal(auditActionLabel("asset.link.create", { audience: "public" }), "创建公开链接");
+  assert.equal(auditActionLabel("settings.sharing", { publicLinks: false }), "关闭公开链接");
   assert.equal(auditActionLabel("future.thing"), "future.thing");
+});
+
+test("auditTime：完整时间精确到秒；auditRange：结束日包含当天；auditUrl / auditExportUrl 带上筛选", () => {
+  assert.equal(auditTime(new Date(2026, 9, 7, 16, 25, 3).getTime()), "2026/10/07 16:25:03");
+  const r = auditRange("2026-10-01", "2026-10-07");
+  assert.equal(r.from, new Date(2026, 9, 1).getTime());
+  assert.equal(r.to, new Date(2026, 9, 8).getTime());
+  assert.deepEqual(auditRange("", "bad"), {});
+  assert.equal(auditUrl(null, { actor: "usr_1", action: "asset.share" }), "/audit?limit=100&actor=usr_1&action=asset.share");
+  assert.equal(auditExportUrl({ from: 5 }, "Asia/Tokyo"), "/audit/export.csv?from=5&tz=Asia%2FTokyo");
+});
+
+test("服务端补的名字优先：已移出的成员、已删除的资产也显示名字", () => {
+  assert.deepEqual(auditActor("usr_gone", lookups, "离职的人"), { text: "离职的人", mono: false });
+  assert.deepEqual(auditTarget({ ...entry("asset.share", "pg_1"), targetName: "周报", targetKind: "page" }, lookups), { text: "页面「周报」", mono: false });
+  assert.deepEqual(auditTarget({ ...entry("member.remove", "usr_gone"), targetName: "离职的人" }, lookups), { text: "离职的人", mono: false });
+  assert.deepEqual(auditTarget(entry("member.invite", "inv_1", { email: "a@x.com", role: "viewer" }), lookups), { text: "a@x.com（查看者）", mono: false });
+  assert.deepEqual(auditTarget(entry("settings.sharing", "ws_1", { publicLinks: true }), lookups), { text: "分享设置", mono: false });
 });
 
 test("auditActor：成员 id → 名字；api-key:<id> → API Key · 名称；映射不到显示 ID（等宽）", () => {
@@ -126,9 +155,19 @@ test("修复 F1：withMoreError 只在 ready 态生效，保留原有 entries/ha
 test("DataPage：运行时版本来自构建注入；node 里没有注入时显示「未知」，不再写死 0.85.1", () => {
   assert.equal(PI_CORE_VERSION, "未知");
   const html = renderToStaticMarkup(
-    h(DataPage, { data: { workspace: { id: "w", name: "Martech 工作空间", role: "viewer" }, settings: { sandboxUrl: "", hasSandboxKey: false, allowPrivateIntegrations: false } } as any }),
+    h(DataPage, { data: { workspace: { id: "w", name: "Martech 工作空间", role: "viewer" }, settings: { sandboxUrl: "", hasSandboxKey: false, allowPrivateIntegrations: false, storage: { database: "postgres", retentionDays: 30 } }, isPlatformAdmin: false } as any }),
   );
   assert.match(html, /Pi Core 未知/);
   assert.match(html, />查看者</);
-  assert.match(html, />未开启</);
+  assert.match(html, />PostgreSQL</);
+  // 普通成员看到数据处理说明（保留天数来自服务端），看不到自建部署的说明（.env、data 目录）
+  assert.match(html, /数据处理说明/);
+  assert.match(html, /运行结束 30 天后删除/);
+  assert.doesNotMatch(html, /\.env|ALLOW_PRIVATE_INTEGRATIONS|DEPLOY\.md/);
+  const admin = renderToStaticMarkup(
+    h(DataPage, { data: { workspace: { id: "w", name: "W", role: "owner" }, settings: { allowPrivateIntegrations: false }, isPlatformAdmin: true } as any }),
+  );
+  assert.match(admin, />未开启</);
+  assert.match(admin, /ALLOW_PRIVATE_INTEGRATIONS/);
+  assert.match(admin, />SQLite</, "旧服务端没有 storage 时按 SQLite 说");
 });

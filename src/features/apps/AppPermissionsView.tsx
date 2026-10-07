@@ -16,7 +16,7 @@ export function AppPermissionsView({ detail, busy, onRevoke, onGrant }: { detail
         return (
           <li key={p.scope} className="flex items-center gap-3 rounded-md px-2 py-1.5 hover:bg-surface-2">
             <span className={granted ? "min-w-0 flex-1 text-ui text-ink" : "min-w-0 flex-1 text-ui text-ink-3"}>{p.label}</span>
-            <span className="text-caption text-ink-4">{granted ? t("已授权") : revoked ? t("已撤销") : t("待确认")}</span>
+            <span className="text-caption text-ink-3">{granted ? t("已授权") : revoked ? t("已撤销") : t("待确认")}</span>
             {granted ? (
               <Button size="sm" variant="ghost" disabled={busy} onClick={() => onRevoke(p.scope)}>
                 {t("撤销")}

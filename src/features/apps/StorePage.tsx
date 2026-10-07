@@ -42,11 +42,11 @@ export function StorePage({ isPlatformAdmin }: { isPlatformAdmin: boolean }) {
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       <PageHeader title={t("商店管理")} description={t("上架的是快照：作者之后再发布不影响商店里的版本，直到你在这里「更新上架版本」。在应用页的 ⋯ 菜单里把应用上架到商店。")} />
       {!list ? (
-        <Skeleton className="mx-8 h-32" />
+        <Skeleton className="mx-4 md:mx-8 h-32" />
       ) : list.length === 0 ? (
         <EmptyState className="flex-none" icon={Store} title={t("商店里还没有应用")} description={t("打开一个应用，在顶部 ⋯ 菜单里选「上架到应用商店」。")} />
       ) : (
-        <div className="mx-8 mb-8 overflow-hidden rounded-lg border border-border-soft bg-surface">
+        <div className="mx-4 md:mx-8 mb-8 overflow-hidden rounded-lg border border-border-soft bg-surface">
           {list.map((l) => (
             <StoreListingRow
               key={l.id}

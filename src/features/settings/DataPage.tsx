@@ -4,20 +4,43 @@ import { PI_CORE_VERSION } from "@/lib/buildInfo";
 import { t } from "@/lib/i18n";
 import { SettingsHeader } from "./SettingsHeader";
 
-/** 设置 · 数据与存储（spec §12.5：内容不变，所有人能看）。运行时版本从构建时注入的依赖版本读取。 */
+/** 服务端在 settings 里带的存储信息（server/api.ts workspaceData）；旧服务端没有时按默认值说 */
+type Storage = { database: "sqlite" | "postgres" | "mysql"; retentionDays: number };
+const storageOf = (settings: Bootstrap["settings"]): Storage => {
+  const s = (settings as { storage?: Partial<Storage> } | undefined)?.storage ?? {};
+  return { database: s.database ?? "sqlite", retentionDays: Number(s.retentionDays) || 90 };
+};
+const DATABASE_LABEL: Record<Storage["database"], string> = { sqlite: "SQLite", postgres: "PostgreSQL", mysql: "MySQL" };
+
+/**
+ * 数据处理说明（日文评审第 34 条）：给所有成员看的、与代码一致的事实——
+ * 存在哪（服务端数据库 + 数据目录）、哪些加密（模型 / 执行服务 / MCP / 工具的凭证用 AES-256-GCM，密码与 API Key 只存哈希）、
+ * 保留多久（server/studio/retention.ts：运行明细 N 天、回收站 30 天、审计日志不删）、模型服务商收到什么。
+ */
+export function dataHandlingStatements(storage: Storage): string[] {
+  return [
+    t("工作空间的 Agent、会话、资产与设置保存在本服务的 {db} 数据库中；上传的文件和技能包保存在服务端的数据目录。", { db: DATABASE_LABEL[storage.database] }),
+    t("模型连接、执行服务、MCP 与工具的密钥用 AES-256-GCM 加密后保存；登录密码与 API Key 只保存哈希值，无法还原。会话与资产内容不做额外加密。"),
+    t("运行的事件与追踪明细在运行结束 {n} 天后删除（运行记录本身保留）；回收站里的内容 30 天后彻底删除；操作审计不会自动删除。", { n: storage.retentionDays }),
+    t("运行 Agent 时，提示词、对话历史、工具结果以及用到的技能和记忆会发送给「模型连接」里配置的模型服务商；对方是否保存或用于训练，以该服务商的条款为准。"),
+  ];
+}
+
+/** 设置 · 数据与存储（所有人能看）。自建部署的运维说明只给平台管理员看；其他人看到的是数据处理说明。 */
 export function DataPage({ data }: { data: Bootstrap }) {
+  const storage = storageOf(data.settings);
+  const admin = data.isPlatformAdmin === true;
   const rows: [string, string][] = [
     [t("当前工作空间"), data.workspace.name],
     [t("你的角色"), ROLE_LABEL[data.workspace.role]],
     [t("Agent 运行时"), `Pi Core ${PI_CORE_VERSION}`],
-    [t("配置与会话"), t("本地 SQLite")],
-    [t("Skills 文件"), t("本地工作空间目录")],
-    [t("私有网络集成"), data.settings.allowPrivateIntegrations ? t("按 .env 主机清单允许") : t("未开启")],
+    [t("数据库"), DATABASE_LABEL[storage.database]],
+    ...(admin ? ([[t("私有网络集成"), data.settings.allowPrivateIntegrations ? t("按 .env 主机清单允许") : t("未开启")]] as [string, string][]) : []),
   ];
   return (
     <>
-      <SettingsHeader title={t("数据与存储")} description={t("这些信息只读，改动需要在服务端的配置里完成。")} />
-      <dl className="mx-8 mt-0 mb-4 grid max-w-xl grid-cols-[180px_1fr] overflow-hidden rounded-lg border border-border-soft bg-surface text-ui">
+      <SettingsHeader title={t("数据与存储")} description={t("你的数据存放在哪里、如何保护、保留多久。")} />
+      <dl className="mx-4 md:mx-8 mt-0 mb-4 grid max-w-2xl grid-cols-[200px_1fr] overflow-hidden rounded-lg border border-border-soft bg-surface text-ui">
         {rows.map(([k, v]) => (
           <div key={k} className="contents">
             <dt className="border-b border-divider px-4 py-2.5 text-ink-3">{k}</dt>
@@ -25,10 +48,25 @@ export function DataPage({ data }: { data: Bootstrap }) {
           </div>
         ))}
       </dl>
-      <div className="mx-8 mb-8 flex max-w-xl flex-col gap-2 text-caption text-ink-3">
-        <p className="m-0">{t("备份时停止服务，完整复制 data 目录，包含数据库、技能文件和加密密钥。密钥文件丢失后无法解密已保存的凭证。")}</p>
-        <p className="m-0">{t("连接本地 MCP 或 Ollama 等服务时，在 .env 中设置 ALLOW_PRIVATE_INTEGRATIONS 与 PRIVATE_INTEGRATION_HOSTS 后重启。")}</p>
-      </div>
+      <section aria-labelledby="data-handling" className="mx-4 md:mx-8 mb-6 flex max-w-2xl flex-col gap-2">
+        <h2 id="data-handling" className="m-0 text-ui font-semibold text-ink">
+          {t("数据处理说明")}
+        </h2>
+        <ul className="m-0 flex list-disc flex-col gap-1.5 pl-5 text-ui text-ink-2">
+          {dataHandlingStatements(storage).map((s) => (
+            <li key={s}>{s}</li>
+          ))}
+        </ul>
+      </section>
+      {admin && (
+        <section aria-labelledby="data-ops" className="mx-4 md:mx-8 mb-8 flex max-w-2xl flex-col gap-2 text-caption text-ink-3">
+          <h2 id="data-ops" className="m-0 text-ui font-semibold text-ink-2">
+            {t("部署运维（仅平台管理员可见）")}
+          </h2>
+          <p className="m-0">{t("备份时先对数据库做快照，再对数据目录做快照；主密钥（STUDIO_ENCRYPTION_KEY）丢失后无法解密已保存的凭证。详见 docs/DEPLOY.md。")}</p>
+          <p className="m-0">{t("连接本地 MCP 或 Ollama 等服务时，在 .env 中设置 ALLOW_PRIVATE_INTEGRATIONS 与 PRIVATE_INTEGRATION_HOSTS 后重启。")}</p>
+        </section>
+      )}
     </>
   );
 }

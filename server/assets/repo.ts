@@ -50,7 +50,7 @@ export type AssetMeta = Omit<AssetRow, "kind" | "summary"> & { kind: AssetKind; 
 export type LoadedAsset = AssetMeta & { data: any; permission: Level };
 
 const VERSION_HISTORY_LIMIT = 20;
-const TRASH_DAYS = 30;
+export const TRASH_DAYS = 30;
 
 /** 资产 id：沿用 `<前缀>_<uuid>`（工具名依赖 id 末尾字符），artifact 类型族沿用 artifact 前缀 */
 export const assetId = (kind: AssetKind | WireKind) => `${kind === "page" || kind === "file" || kind === "app" ? "artifact" : kind}_${randomUUID().replaceAll("-", "")}`;
@@ -425,7 +425,8 @@ export async function shareAsset(
 }
 
 export async function sharingOf(ctx: Context, id: string) {
-  const a = await getAsset(ctx, id, { withData: false });
+  // 回收站里的资产同样能看分享设置（详情页带 ?trash=1 时）
+  const a = await getAsset(ctx, id, { withData: false, includeDeleted: true });
   const grants = await repo(AssetGrants).find({ where: { assetId: id } });
   return { visibility: a.visibility, ownerId: a.ownerId, grants: grants.map((g) => ({ userId: g.userId, permission: g.permission })) };
 }

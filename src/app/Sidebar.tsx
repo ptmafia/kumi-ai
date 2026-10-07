@@ -50,12 +50,15 @@ export function Sidebar({
   refresh,
   onCollapse,
   onSignedOut,
+  collapseLabel = t("收起侧栏"),
 }: {
   data: Bootstrap;
   route: Route;
   refresh: () => Promise<void>;
   onCollapse: () => void;
   onSignedOut: () => void;
+  /** 窄屏抽屉里这个按钮是「关闭菜单」 */
+  collapseLabel?: string;
 }) {
   const [searching, setSearching] = useState(false);
   const agentCount = data.resources.filter((r) => r.kind === "agent").length;
@@ -63,8 +66,8 @@ export function Sidebar({
     <aside className="flex h-full w-[252px] shrink-0 flex-col gap-px bg-surface-2 px-2.5 pt-2.5 pb-2">
       <div className="flex items-center gap-2 px-1.5 pt-1 pb-2.5">
         <BrandMark />
-        <span className="font-serif text-heading font-semibold text-ink">Pi Studio</span>
-        <Button variant="ghost" size="icon-sm" aria-label={t("收起侧栏")} className="ml-auto" onClick={onCollapse}>
+        <span className="font-brand text-heading font-semibold text-ink">Pi Studio</span>
+        <Button variant="ghost" size="icon-sm" aria-label={collapseLabel} className="ml-auto" onClick={onCollapse}>
           <PanelLeftClose />
         </Button>
       </div>

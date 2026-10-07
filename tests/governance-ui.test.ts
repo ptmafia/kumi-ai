@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { assetRoute } from "../src/app/assetRoute.ts";
 import { badgeText, notificationTarget, notificationText, type NotificationItem } from "../src/app/notifications.ts";
 import { NotificationRow } from "../src/app/NotificationsPopover.tsx";
-import { PublicLinkBody, publicLinkError, publicLinkPath } from "../src/app/PublicLinkPage.tsx";
+import { PublicLinkBody, publicLinkError, publicLinkFooter, publicLinkPath } from "../src/app/PublicLinkPage.tsx";
 import { canConfirmRemoval, handoverAssetLines, removeSuccessText, successorOptions, type Member } from "../src/features/settings/members/members.ts";
 import { HandoverDetails } from "../src/features/settings/members/RemoveMemberDialog.tsx";
 import { PublicLinksToggle, publicLinksEnabled } from "../src/features/settings/SharingPage.tsx";
@@ -32,7 +32,10 @@ test("通知文案：分享带权限、转移区分是否连同目录内容、�
   assert.equal(notificationText(ntf({ kind: "transfer", data: { name: "资料", assetKind: "folder", count: 4 } })), "王五 把「资料」连同其中 3 项内容转给了你");
   assert.equal(notificationText(ntf({ kind: "handover", assetId: null, data: { name: "李四", count: 1 } })), "王五 把 李四 名下的 1 个资产交接给了你");
   assert.equal(notificationText(ntf({ kind: "handover", assetId: null, data: { name: "李四", count: 12 } })), "王五 把 李四 名下的 12 个资产交接给了你");
-  assert.equal(notificationText(ntf({ actorName: "", data: {} })), "有人 与你分享了「未命名」");
+  // 没有操作者名字：用不带操作者的句子（日文不能出现「誰かさん」）
+  assert.equal(notificationText(ntf({ actorName: "", data: {} })), "「未命名」已分享给你");
+  assert.equal(notificationText(ntf({ actorName: "", kind: "transfer", data: { name: "周报", count: 1 } })), "「周报」的所有权已转给你");
+  assert.equal(notificationText(ntf({ actorName: " ", kind: "handover", assetId: null, data: { name: "李四", count: 2 } })), "李四 名下的 2 个资产已交接给你");
 });
 
 test("通知去处：按资产类型；资产已删除的不能打开；交接去资产库", () => {
@@ -84,6 +87,12 @@ test("公开链接：错误按状态码说明；页面走沙箱 iframe，文件�
   const msg = renderToStaticMarkup(h(PublicLinkBody, { token: "tok", link: { ...base, kind: "message", content: "**加粗**<script>alert(1)</script>" } }));
   assert.match(msg, /<strong>加粗<\/strong>/);
   assert.doesNotMatch(msg, /<script>/);
+  // 消息的描述（服务端给的纯文本摘录）两行截断显示；页脚说明来源、只读与有效期
+  const withCtx = renderToStaticMarkup(h(PublicLinkBody, { token: "tok", link: { ...base, kind: "message", description: "本周转化率下降", content: "正文", workspaceName: "市场部", sharedBy: "王五", expiresAt: null } }));
+  assert.match(withCtx, /<p class="[^"]*line-clamp-2[^"]*"[^>]*>本周转化率下降<\/p>/);
+  assert.match(withCtx, /<footer[^>]*>市场部 的 王五 分享 · 只读<\/footer>/);
+  assert.equal(publicLinkFooter({ sharedBy: "", workspaceName: "", expiresAt: null }), "只读");
+  assert.match(publicLinkFooter({ sharedBy: "王五", expiresAt: Date.now() + 86400000 }), /^王五 分享 · 只读 · 有效期至 /);
 });
 
 const members: Member[] = [

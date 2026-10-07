@@ -1,9 +1,9 @@
 import { useCallback, useState } from "react";
-import { ArrowDown, CircleAlert, MessageSquareOff, MoreHorizontal } from "lucide-react";
+import { Activity, ArrowDown, CircleAlert, MessageSquareOff, MoreHorizontal, Share2 } from "lucide-react";
 import type { Bootstrap } from "../../../shared/types";
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SessionActionItems, useSessionActions } from "@/app/sessionActions";
 import { go } from "@/app/useRoute";
@@ -76,6 +76,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
           runs={c.detail.runs}
           canEdit={canEdit}
           onRename={c.rename}
+          onShare={canEdit ? () => setSharing(true) : undefined}
           menu={
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -83,25 +84,26 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
                   <MoreHorizontal />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-44">
+              {/* 顺序（日文评审 #17）：分享 / 运行追踪 / 导出 / 归档 / 分隔线 / 删除——破坏性操作在最后 */}
+              <DropdownMenuContent align="end" className="min-w-[200px] whitespace-nowrap">
+                {canEdit && (
+                  <DropdownMenuItem onSelect={() => setSharing(true)}>
+                    <Share2 />
+                    {t("分享会话…")}
+                  </DropdownMenuItem>
+                )}
+                {c.detail.runs.length > 0 && (
+                  <DropdownMenuItem onSelect={() => setTraceOpen(true)}>
+                    <Activity />
+                    {t("查看运行追踪")}
+                  </DropdownMenuItem>
+                )}
                 <SessionActionItems
                   session={{ ...session, activeRun: live.running ? live.runId : null }}
                   role={data.workspace.role}
                   exclude={["rename"]}
                   onAction={(a) => actions.run(a, session)}
                 />
-                {canEdit && (
-                  <>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem onSelect={() => setSharing(true)}>{t("分享会话…")}</DropdownMenuItem>
-                  </>
-                )}
-                {c.detail.runs.length > 0 && (
-                  <>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem onSelect={() => setTraceOpen(true)}>{t("查看运行追踪")}</DropdownMenuItem>
-                  </>
-                )}
               </DropdownMenuContent>
             </DropdownMenu>
           }

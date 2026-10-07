@@ -1,5 +1,5 @@
 import type { Pill } from "@/components/ResourceRow";
-import { formatTime } from "@/lib/format";
+import { formatListTime, formatTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 
 /** API Key（spec §12.3、基线 §6）。记录的字段见 server/store.ts 的 ApiKeyRecord。 */
@@ -45,13 +45,20 @@ export function keyDescription(k: ApiKeyRecord): string {
   return [
     k.expiresAt ? t("{time} 过期", { time: formatTime(k.expiresAt) }) : t("长期有效"),
     k.agentIds.length === 1 ? t("限定 1 个 Agent") : k.agentIds.length ? t("限定 {n} 个 Agent", { n: k.agentIds.length }) : t("可访问全部 Agent"),
-    k.lastUsedAt ? t("最近使用 {time}", { time: formatTime(k.lastUsedAt) }) : t("尚未使用"),
-    t("创建于 {time}", { time: formatTime(k.createdAt) }),
+    k.lastUsedAt ? t("最近使用 {time}", { time: formatListTime(k.lastUsedAt) }) : t("尚未使用"),
+    t("创建于 {time}", { time: formatListTime(k.createdAt) }),
   ].join(" · ");
 }
 
 export type ApiKeyDraft = { name: string; role: "editor" | "viewer"; agentIds: string[]; days: string };
-export const EMPTY_KEY: ApiKeyDraft = { name: "", role: "editor", agentIds: [], days: "0" };
+/** 有效期选项（日文评审第 21 条）：默认 90 天；"0" 表示长期有效（不建议） */
+export const KEY_EXPIRY_OPTIONS: { value: string; label: string }[] = [
+  { value: "30", label: t("30 天") },
+  { value: "90", label: t("90 天（推荐）") },
+  { value: "365", label: t("1 年") },
+  { value: "0", label: t("长期有效") },
+];
+export const EMPTY_KEY: ApiKeyDraft = { name: "", role: "editor", agentIds: [], days: "90" };
 export const MAX_KEY_AGENTS = 50;
 
 export function validateApiKey(d: ApiKeyDraft): Partial<Record<"name" | "days", string>> {

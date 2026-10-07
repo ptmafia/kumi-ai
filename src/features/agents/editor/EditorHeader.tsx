@@ -66,7 +66,7 @@ export function EditorHeader(p: {
       <span className="shrink-0 whitespace-nowrap text-caption text-ink-3">{p.savedAt ? t("上次保存 {time}", { time: formatTime(p.savedAt) }) : t("尚未保存")}</span>
       {/* 英文 / 日文的原因更长：可以截断（悬停看全文），收缩得比名称快，不把名称挤没 */}
       {p.canEdit && p.saveDisabledReason && (
-        <span className="min-w-0 shrink-4 truncate text-caption text-ink-4" title={p.saveDisabledReason}>
+        <span className="min-w-0 shrink-4 truncate text-caption text-ink-3" title={p.saveDisabledReason}>
           {p.saveDisabledReason}
         </span>
       )}

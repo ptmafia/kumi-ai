@@ -21,7 +21,8 @@ import { AppAssetPanel } from "./FileAsset";
 import { OtherAssetPage } from "./OtherAssetPage";
 import { ShareDialog } from "./ShareDialog";
 import { TransferDialog } from "./TransferDialog";
-import { canTransfer, publicLinksEnabled } from "./library";
+import { TRASHABLE, canTransfer, publicLinksEnabled, type LibraryItem } from "./library";
+import { ExposureLabel, NameChip, toastTrashed } from "./assetUi";
 import { formatBytes } from "../../../shared/attachments";
 import { assetAgentName, assetDescriptionUpdate, assetUpdateBaseBytes, currentVersion, sourceSessionState, updateBlockedReason, updateBytesWith, type Asset } from "./model";
 import { t } from "@/lib/i18n";
@@ -60,6 +61,19 @@ function ArtifactDetail({ assetId, data, refresh }: { assetId: string; data: Boo
   const contentLoading = isPage && !full;
   const [sharing, setSharing] = useState(false);
   const [transferring, setTransferring] = useState(false);
+  // 公开范围（有公开链接时不能显示「私有」，日文评审 #4）：bootstrap 不带链接信息，单独取一次资产本身
+  const [meta, setMeta] = useState<Pick<LibraryItem, "visibility" | "exposure"> | null>(null);
+  const [metaTick, setMetaTick] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    api<{ asset: LibraryItem }>(`/assets/${assetId}?meta=1`).then(
+      (r) => alive && setMeta(r.asset),
+      () => alive && setMeta(null),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [assetId, metaTick, listed?.updatedAt]);
   // 应用只有作者能改（服务端同样拦着）；别人看不到改描述、删除、下线这些按钮
   const canEdit = canEditRole(data.workspace.role) && (!asset || assetEditable(asset, data.workspace.role, data.user.id));
   const appOfOther = asset?.data.format === "app" && asset.data.ownerId !== data.user.id;
@@ -203,6 +217,7 @@ function ArtifactDetail({ assetId, data, refresh }: { assetId: string; data: Boo
       <AssetHeader
         name={shownName}
         meta={[assetAgentName(asset, data.resources), versions.status === "ready" ? `v${current}` : "", t("更新于 {time}", { time: formatTime(asset.updatedAt) })].filter(Boolean).join(" · ")}
+        exposure={meta ? <ExposureLabel item={meta} /> : undefined}
         description={asset.data.description}
         canEdit={canEdit}
         blockedFor={(d) => updateBlockedReason(updateBytesWith(baseBytes, d))}
@@ -232,8 +247,12 @@ function ArtifactDetail({ assetId, data, refresh }: { assetId: string; data: Boo
           assetId={asset.id}
           name={asset.name}
           kind={assetKindOf}
-          publicLinksEnabled={publicLinksEnabled(data.settings)}
-          onClose={() => setSharing(false)}
+          publicLinksEnabled={publicLinksEnabled(data.settings)} isWorkspaceOwner={data.workspace.role === "owner"}
+          onClose={() => {
+            setSharing(false);
+            // 链接的创建、撤销不经过「保存」：关掉对话框时重取一次公开范围
+            setMetaTick((n) => n + 1);
+          }}
           onSaved={() => void refresh().catch(() => {})}
         />
       )}
@@ -323,13 +342,23 @@ function ArtifactDetail({ assetId, data, refresh }: { assetId: string; data: Boo
       <ConfirmDialog
         open={deleting}
         onClose={() => setDeleting(false)}
-        title={isApp ? t("删除应用『{name}』？", { name: asset.name }) : t("把『{name}』移到回收站？", { name: asset.name })}
-        description={isApp ? t("已发布的应用会先下线，删除后无法恢复。") : t("30 天内可以在资产库的回收站恢复，之后自动彻底删除。")}
+        title={isApp ? t("删除应用？") : t("移到回收站？")}
+        description={
+          <>
+            <NameChip name={asset.name} />
+            {isApp ? t("已发布的应用会先下线，删除后无法恢复。") : t("30 天内可以在资产库的回收站恢复，之后自动彻底删除。")}
+          </>
+        }
         confirmLabel={isApp ? t("确认删除") : t("移到回收站")}
         errorPrefix={t("删除资产失败：")}
-        successMessage={isApp ? t("应用已删除") : t("已移到回收站")}
+        successMessage={isApp ? t("应用已删除") : undefined}
         onConfirm={async () => {
           await del(`/assets/${asset.id}`);
+          // 移到回收站：提示带「撤销」（8 秒），撤销后回到这一页
+          if (!isApp && TRASHABLE.includes(assetKindOf)) toastTrashed(asset, async () => {
+            await refresh().catch(() => {});
+            go({ name: "asset", assetId: asset.id });
+          });
           // 资产已经删了，没保存的描述也没处可存：跳回资产库前放行，不再问"放弃未保存的更改？"
           guard.release();
           go({ name: "assets" });

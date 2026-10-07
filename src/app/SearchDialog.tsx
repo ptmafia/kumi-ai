@@ -50,7 +50,7 @@ export function SearchDialog({ open, onClose, data }: { open: boolean; onClose: 
             <button key={s.id} type="button" className={row} onClick={() => pick({ name: "chat", sessionId: s.id })}>
               <MessageSquare className="size-4 text-ink-3" aria-hidden />
               <span className="min-w-0 flex-1 truncate">{s.name}</span>
-              {!!s.archived && <span className="text-micro text-ink-4">{t("已归档")}</span>}
+              {!!s.archived && <span className="text-micro text-ink-3">{t("已归档")}</span>}
             </button>
           ))}
           {result.agents.length > 0 && <p className="m-0 px-2 pt-2 pb-1 text-micro text-ink-3">{t("Agent · 开始新对话")}</p>}

@@ -18,7 +18,6 @@ const dict: Record<string, string> = {
   "预览没有加载出来：服务可能已停止（沙箱空闲后会被回收），或拒绝了预览域名的访问。可以{link}查看具体原因，或让 Agent 重新启动服务后再预览。": "The preview didn't load. The service may have stopped (idle sandboxes are reclaimed), or it refused access from the preview domain. {link} to see why, or ask the agent to restart the service and preview again.",
   "预览：{title}": "Preview: {title}",
   "在新窗口打开": "Open in a new window",
-  "处理中": "Processing…",
   "搜索": "Search",
   "清空搜索": "Clear search",
   "这条{noun}已被删除，无法保存": "This {noun} has been deleted and can't be saved",
@@ -26,7 +25,6 @@ const dict: Record<string, string> = {
   "这条{noun}已在别处被删除。表单里的内容还在，但已经无法保存。": "This {noun} was deleted elsewhere. What you entered in the form is still here, but it can no longer be saved.",
   "这条{noun}在你打开之后被修改过。保存会覆盖别处的修改，保存前会再确认一次。": "This {noun} was changed after you opened it. Saving will overwrite those changes, and you'll be asked to confirm first.",
   "关闭": "Close",
-  "加载中": "Loading",
   "放弃未保存的更改？": "Discard unsaved changes?",
   "关闭后，这次填写的内容不会保存。": "If you close now, what you've entered won't be saved.",
   "放弃更改": "Discard changes",
@@ -34,5 +32,15 @@ const dict: Record<string, string> = {
   "覆盖别处的修改？": "Overwrite changes made elsewhere?",
   "这条{noun}在你打开之后被修改过。继续保存会用表单里的内容覆盖别处的修改。": "This {noun} was changed after you opened it. Saving will replace those changes with what's in your form.",
   "覆盖": "Overwrite",
+  // 窄屏外壳（src/app/Shell.tsx、Sidebar.tsx 的响应式部分）
+  "打开菜单": "Open menu",
+  "关闭菜单": "Close menu",
+  "导航菜单": "Navigation menu",
+  "页面导航、最近会话与账户": "Page navigation, recent conversations, and account",
+  "新对话": "New chat",
+  "通知": "Notifications",
+  "通知（{n} 条未读）": "Notifications ({n} unread)",
+  "收起侧栏": "Collapse sidebar",
+  "正在加载…": "Loading…",
 };
 export default dict;

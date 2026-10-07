@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AppWindow, Bot, Brain, ChevronRight, FileText, FileCode, Folder, FolderPlus, MessageSquareText, MessagesSquare, MoreHorizontal, Plug, Sparkles, Table2, Wrench } from "lucide-react";
+import { AppWindow, Bot, Brain, ChevronRight, FileText, FileCode, Folder, FolderPlus, MessageSquareText, MessagesSquare, MoreHorizontal, Plug, Sparkles, Table2, Trash2, Wrench } from "lucide-react";
 import { toast } from "sonner";
 import type { Bootstrap, AssetKind } from "../../../shared/types";
 import { api, del, patch, post } from "@/api";
@@ -9,6 +9,7 @@ import { canEdit as canEditRole } from "@/app/permissions";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { EmptyState } from "@/components/EmptyState";
 import { FilterChips } from "@/components/FilterChips";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { PageHeader } from "@/components/PageHeader";
 import { SearchInput } from "@/components/SearchInput";
 import { Button } from "@/components/ui/button";
@@ -16,27 +17,34 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { formatTime } from "@/lib/format";
+import { formatFullTime, formatListTime } from "@/lib/format";
+import { isImeComposing } from "@/lib/ime";
 import { formatBytes } from "../../../shared/attachments";
+import { ExposureLabel, NameChip, toastTrashed } from "./assetUi";
 import { ShareDialog } from "./ShareDialog";
 import { TransferDialog } from "./TransferDialog";
 import {
   FOLDER_PICKER_LIMIT,
   KIND_OPTIONS,
   SCOPE_OPTIONS,
+  SCOPE_TITLE,
   TRASHABLE,
-  VISIBILITY_SHORT,
+  TRASH_DAYS,
   appendPage,
   browsing,
   canTransfer,
   canEditItem,
   canManage,
+  daysUntilPurge,
   deleteCopy,
   folderPickerPath,
   itemMeta,
   listPath,
+  noTransferCandidatesReason,
   openRoute,
+  purgeCountdown,
   publicLinksEnabled,
+  transferCandidates,
   type LibraryItem,
   type LibraryPage,
   type LibraryKindFilter,
@@ -66,7 +74,8 @@ type Listing =
   | { status: "error"; message: string }
   | { status: "ready"; items: LibraryItem[]; ancestors: { id: string; name: string }[]; nextCursor: string | null; append: Append };
 type RowAction = "rename" | "share" | "delete" | "move" | "transfer";
-type Pending = { type: RowAction; item: LibraryItem } | { type: "folder" } | null;
+type Pending = { type: RowAction; item: LibraryItem } | { type: "folder" } | { type: "empty-trash"; before: number; count: number | null } | null;
+type Person = { id: string; name: string; email: string; role: string };
 
 /**
  * 资产库 #/assets（docs/superpowers/specs/2026-10-07-asset-model-design.md §4）：所有类型的资产在一处——
@@ -81,6 +90,12 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
   const [listing, setListing] = useState<Listing>({ status: "loading" });
   const [pending, setPending] = useState<Pending>(null);
   const canWrite = canEditRole(data.workspace.role);
+  // 成员列表（判断「转移所有权」有没有可以接收的人，日文评审 #18）：只取一次，失败时不禁用（对话框里会再说明）
+  const [people, setPeople] = useState<Person[] | null>(null);
+  useEffect(() => {
+    if (!canWrite) return;
+    api<Person[]>("/workspace/people").then(setPeople, () => setPeople(null));
+  }, [canWrite]);
 
   // 搜索词停顿 250ms 再请求
   useEffect(() => {
@@ -126,10 +141,11 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
   }, [load]);
 
   const inFolder = browsing({ scope, q });
+  const trash = scope === "trash";
   const restore = async (item: LibraryItem) => {
     try {
       await post(`/assets/${item.id}/restore`);
-      toast.success(t("已恢复「{name}」", { name: item.name }));
+      toast.success(t("已恢复"), { description: <span className="line-clamp-1 break-all">{item.name}</span> });
       await reload();
     } catch (e) {
       toast.error(t("恢复失败：{error}", { error: (e as Error).message }));
@@ -153,11 +169,24 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
   return (
     <div ref={scroller} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       <PageHeader
-        title={t("资产库")}
-        description={t("团队的页面、文件、应用、存下来的消息、应用数据、会话与 Agent 都在这里：用目录整理，按需分享给成员。")}
+        title={SCOPE_TITLE[scope]}
+        description={scope === "all" ? t("团队的页面、文件、应用、存下来的消息、应用数据、会话与 Agent 都在这里：用目录整理，按需分享给成员。") : undefined}
         actions={
           <>
             <SearchInput value={query} onChange={setQuery} placeholder={t("搜索资产")} className="w-56" />
+            {trash && items.some(canManage) && (
+              <Button variant="secondary" onClick={() => {
+                  // 范围定在打开确认框这一刻：之后才进回收站的不会被一起删掉；先显示「全部」，数量取回后再写明
+                  const before = Date.now();
+                  setPending({ type: "empty-trash", before, count: null });
+                  void api<{ count: number }>(`/assets/trash/count?before=${before}`)
+                    .then((r) => setPending((p) => (p?.type === "empty-trash" && p.before === before ? { ...p, count: r.count } : p)))
+                    .catch(() => undefined);
+                }}>
+                <Trash2 />
+                {t("清空回收站")}
+              </Button>
+            )}
             {canWrite && inFolder && (
               <Button variant="secondary" onClick={() => setPending({ type: "folder" })}>
                 <FolderPlus />
@@ -170,8 +199,24 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
         <div className="flex flex-wrap items-center gap-3">
           <FilterChips aria-label={t("范围")} value={scope} onChange={setScope} options={SCOPE_OPTIONS} />
           <span aria-hidden className="h-4 w-px bg-divider" />
-          <FilterChips aria-label={t("类型")} value={kind} onChange={setKind} options={KIND_OPTIONS} />
+          <Select value={kind} onValueChange={(v) => setKind(v as LibraryKindFilter)}>
+            <SelectTrigger size="sm" className="w-40" aria-label={t("类型")}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {KIND_OPTIONS.map((o) => (
+                <SelectItem key={o.value} value={o.value}>
+                  {o.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
+        {trash && (
+          <p role="note" className="m-0 rounded-md bg-surface-2 px-3 py-2 text-ui text-ink-2">
+            {t("回收站里的内容在移入 {n} 天后自动彻底删除。", { n: TRASH_DAYS })}
+          </p>
+        )}
         {inFolder && listing.status === "ready" && (
           <nav aria-label={t("当前位置")} className="flex flex-wrap items-center gap-1 text-ui text-ink-3">
             <a href={toHash({ name: "assets" })} className="text-ink-2 no-underline hover:text-ink">
@@ -190,7 +235,7 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
       </PageHeader>
 
       {listing.status === "loading" ? (
-        <p className="mx-8 my-4 text-ui text-ink-3">{t("正在加载…")}</p>
+        <p className="mx-4 md:mx-8 my-4 text-ui text-ink-3">{t("正在加载…")}</p>
       ) : listing.status === "error" ? (
         <EmptyState
           compact
@@ -206,18 +251,33 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
       ) : items.length === 0 ? (
         <EmptyState className="flex-none" icon={FileCode} title={emptyTitle(scope, q, !!folderId)} description={emptyDescription(scope, q)} />
       ) : (
-        <ul aria-label={t("资产")} className="mx-8 mt-1 mb-8 flex list-none flex-col rounded-lg border border-border-soft bg-surface p-0">
+        <div className="mx-4 md:mx-8 mt-1 mb-8 rounded-lg border border-border-soft bg-surface">
+          {/* 表头（日文评审 #24）：滚动时贴在顶部；顺序由服务端决定（目录在前、其余按更新时间倒序） */}
+          <div aria-hidden className="sticky top-0 z-10 flex items-center gap-3 rounded-t-lg border-b border-divider bg-surface px-4 py-2 text-caption font-medium text-ink-3">
+            <span className="w-4 shrink-0" />
+            <span className="min-w-0 flex-1">{t("名称")}</span>
+            <span className="hidden w-28 shrink-0 min-[1100px]:block">{t("所有者")}</span>
+            <span className="hidden w-44 shrink-0 min-[1100px]:block">{t("公开范围")}</span>
+            <span className="w-36 shrink-0 text-right">{trash ? t("彻底删除倒计时") : t("更新时间")}</span>
+            <span className={trash ? "w-40 shrink-0" : "w-8 shrink-0"} />
+          </div>
+        <ul aria-label={t("资产")} className="m-0 flex list-none flex-col p-0">
           {items.map((item) => {
             const Icon = ICON[item.kind] ?? FileText;
             const trashed = !!item.deletedAt;
+            const days = trashed ? daysUntilPurge(item) : null;
+            const time = trashed ? item.deletedAt! : item.updatedAt;
+            const noCandidates = !!people && transferCandidates(people, item.ownerId).length === 0;
             return (
               <li key={item.id} className="flex items-center gap-3 border-b border-divider px-4 py-2.5 last:border-b-0">
                 <Icon aria-hidden className="size-4 shrink-0 text-ink-3" />
                 <span className="flex min-w-0 flex-1 flex-col">
                   {trashed ? (
-                    <span className="truncate text-ui font-medium text-ink-2">{item.name}</span>
+                    <span className="truncate text-ui font-medium text-ink-2" title={item.name}>
+                      {item.name}
+                    </span>
                   ) : (
-                    <a href={toHash(openRoute(item))} className="truncate text-ui font-medium text-ink no-underline hover:underline">
+                    <a href={toHash(openRoute(item))} className="truncate text-ui font-medium text-ink no-underline hover:underline" title={item.name}>
                       {item.name}
                     </a>
                   )}
@@ -226,10 +286,27 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
                     {item.size > 0 ? ` · ${formatBytes(item.size)}` : ""}
                   </span>
                 </span>
-                <span className="hidden w-28 truncate text-caption text-ink-3 md:block">{item.ownerName || "—"}</span>
-                <span className="hidden w-32 shrink-0 truncate whitespace-nowrap text-caption text-ink-3 md:block">{VISIBILITY_SHORT[item.visibility]}</span>
-                <span className="w-32 text-right text-caption text-ink-3">{formatTime(trashed ? item.deletedAt! : item.updatedAt)}</span>
-                <RowMenu item={item} transferable={canWrite && canTransfer(item, me)} onPick={(type) => setPending({ type, item })} onRestore={() => void restore(item)} />
+                <span className="hidden w-28 shrink-0 truncate text-caption text-ink-3 min-[1100px]:block">{item.ownerName || "—"}</span>
+                <ExposureLabel item={item} className="hidden w-44 shrink-0 text-caption text-ink-3 min-[1100px]:inline-flex" />
+                {trashed && days != null ? (
+                  <span className="w-36 shrink-0 text-right text-caption whitespace-nowrap text-ink-3" title={t("移到回收站：{time}", { time: formatFullTime(time) })}>
+                    {purgeCountdown(days)}
+                  </span>
+                ) : (
+                  <span className="w-36 shrink-0 text-right text-caption whitespace-nowrap text-ink-3 tabular-nums" title={formatFullTime(time)}>
+                    {formatListTime(time)}
+                  </span>
+                )}
+                {trashed ? (
+                  <TrashActions item={item} onRestore={() => void restore(item)} onPurge={() => setPending({ type: "delete", item })} />
+                ) : (
+                  <RowMenu
+                    item={item}
+                    transferable={canWrite && canTransfer(item, me)}
+                    transferBlocked={noCandidates ? noTransferCandidatesReason() : null}
+                    onPick={(type) => setPending({ type, item })}
+                  />
+                )}
               </li>
             );
           })}
@@ -255,6 +332,7 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
             </li>
           )}
         </ul>
+        </div>
       )}
 
       {pending?.type === "folder" && (
@@ -289,21 +367,56 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
           assetId={pending.item.id}
           name={pending.item.name}
           kind={pending.item.kind}
-          publicLinksEnabled={publicLinksEnabled(data.settings)}
+          publicLinksEnabled={publicLinksEnabled(data.settings)} isWorkspaceOwner={data.workspace.role === "owner"}
           onClose={() => setPending(null)}
           onSaved={() => void reload()}
         />
       )}
       {pending?.type === "transfer" && <TransferDialog asset={pending.item} actorIsOwner={pending.item.ownerId === data.user.id} onClose={() => setPending(null)} onDone={reload} />}
-      {pending?.type === "delete" && (
+      {pending?.type === "delete" &&
+        (() => {
+          const item = pending.item;
+          const copy = deleteCopy(item);
+          const toTrash = TRASHABLE.includes(item.kind) && !item.deletedAt;
+          return (
+            <ConfirmDialog
+              open
+              onClose={() => setPending(null)}
+              title={copy.title}
+              description={
+                <>
+                  <NameChip name={item.name} />
+                  {copy.description}
+                </>
+              }
+              confirmLabel={copy.confirmLabel}
+              errorPrefix={t("删除失败：")}
+              successMessage={toTrash ? undefined : t("已删除")}
+              onConfirm={async () => {
+                await del(`/assets/${item.id}${item.deletedAt ? "?purge=1" : ""}`);
+                // 移到回收站：提示带「撤销」（8 秒）
+                if (toTrash) toastTrashed(item, reload);
+                await reload();
+              }}
+            />
+          );
+        })()}
+      {pending?.type === "empty-trash" && (
         <ConfirmDialog
           open
           onClose={() => setPending(null)}
-          {...deleteCopy(pending.item)}
-          errorPrefix={t("删除失败：")}
-          successMessage={TRASHABLE.includes(pending.item.kind) && !pending.item.deletedAt ? t("已移到回收站") : t("已删除")}
+          title={t("清空回收站？")}
+          description={
+            pending.count == null
+              ? t("回收站里你放进去的内容会全部彻底删除，无法恢复。")
+              : t("回收站里你放进去的 {n} 项会彻底删除，无法恢复。别人放进回收站的内容不受影响。", { n: pending.count })
+          }
+          confirmLabel={t("彻底删除")}
+          errorPrefix={t("清空回收站失败：")}
           onConfirm={async () => {
-            await del(`/assets/${pending.item.id}${pending.item.deletedAt ? "?purge=1" : ""}`);
+            const r = (await del(`/assets/trash?before=${pending.before}`)) as { purged: number; skipped: number };
+            if (r.skipped) toast.warning(t("已彻底删除 {n} 项，{m} 项没能删除，请稍后重试。", { n: r.purged, m: r.skipped }));
+            else toast.success(t("已清空回收站"));
             await reload();
           }}
         />
@@ -331,27 +444,24 @@ const emptyDescription = (scope: LibraryScope, q: string) =>
         ? t("让 Agent 产出页面、保存文件或发布应用，或者把会话里的一条回复存到资产库，就会出现在这里。")
         : undefined;
 
-function RowMenu({ item, transferable, onPick, onRestore }: { item: LibraryItem; transferable: boolean; onPick: (t: RowAction) => void; onRestore: () => void }) {
+/** 回收站里的一行：「恢复」「彻底删除」直接放在行内（日文评审 #14） */
+function TrashActions({ item, onRestore, onPurge }: { item: LibraryItem; onRestore: () => void; onPurge: () => void }) {
+  if (!canManage(item)) return <span className="w-40 shrink-0" />;
+  return (
+    <span className="flex w-40 shrink-0 items-center justify-end gap-1">
+      <Button variant="ghost" size="sm" className="whitespace-nowrap" onClick={onRestore} aria-label={t("恢复 {name}", { name: item.name })}>
+        {t("恢复")}
+      </Button>
+      <Button variant="ghost" size="sm" className="whitespace-nowrap text-err-fg" onClick={onPurge} aria-label={t("彻底删除 {name}", { name: item.name })}>
+        {t("彻底删除")}
+      </Button>
+    </span>
+  );
+}
+
+function RowMenu({ item, transferable, transferBlocked, onPick }: { item: LibraryItem; transferable: boolean; transferBlocked: string | null; onPick: (t: RowAction) => void }) {
   const manage = canManage(item);
   const edit = canEditItem(item);
-  if (item.deletedAt) {
-    if (!manage) return <span className="size-8" />;
-    return (
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon" aria-label={t("{name} 的操作", { name: item.name })}>
-            <MoreHorizontal />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem onSelect={onRestore}>{t("恢复")}</DropdownMenuItem>
-          <DropdownMenuItem variant="destructive" onSelect={() => onPick("delete")}>
-            {t("彻底删除")}
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    );
-  }
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -359,13 +469,22 @@ function RowMenu({ item, transferable, onPick, onRestore }: { item: LibraryItem;
           <MoreHorizontal />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
+      <DropdownMenuContent align="end" className="min-w-[200px]">
         <DropdownMenuItem onSelect={() => go(openRoute(item))}>{t("打开")}</DropdownMenuItem>
         {edit && <DropdownMenuItem onSelect={() => onPick("rename")}>{t("重命名")}</DropdownMenuItem>}
         {/* 只有目录、页面、文件、消息、会话能放进目录（与服务端 FOLDERABLE 一致） */}
         {manage && TRASHABLE.includes(item.kind) && <DropdownMenuItem onSelect={() => onPick("move")}>{t("移动到…")}</DropdownMenuItem>}
         {manage && <DropdownMenuItem onSelect={() => onPick("share")}>{t("分享…")}</DropdownMenuItem>}
-        {transferable && <DropdownMenuItem onSelect={() => onPick("transfer")}>{t("转移所有权…")}</DropdownMenuItem>}
+        {transferable &&
+          (transferBlocked ? (
+            // 禁用的菜单项收不到悬停：原因直接写在第二行（日文评审 #18）
+            <DropdownMenuItem disabled className="flex-col items-start gap-0.5">
+              {t("转移所有权…")}
+              <span className="text-micro text-ink-3">{transferBlocked}</span>
+            </DropdownMenuItem>
+          ) : (
+            <DropdownMenuItem onSelect={() => onPick("transfer")}>{t("转移所有权…")}</DropdownMenuItem>
+          ))}
         {manage && (
           <>
             <DropdownMenuSeparator />
@@ -422,7 +541,15 @@ function NameDialog({
             void submit();
           }}
         >
-          <Input autoFocus aria-label={t("名称")} value={name} maxLength={200} onChange={(e) => setName(e.target.value)} />
+          <Input
+            autoFocus
+            aria-label={t("名称")}
+            value={name}
+            maxLength={200}
+            onChange={(e) => setName(e.target.value)}
+            // 输入法变换中按 Enter 是确定候选，不能提交表单
+            onKeyDown={(e) => e.key === "Enter" && isImeComposing(e) && e.preventDefault()}
+          />
         </form>
         <DialogFooter>
           <Button variant="secondary" onClick={onClose}>
@@ -498,9 +625,10 @@ function MoveDialog({ item, onClose, onMoved }: { item: LibraryItem; onClose: ()
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>{t("把「{name}」移动到", { name: item.name })}</DialogTitle>
+          <DialogTitle>{t("移动到")}</DialogTitle>
           <DialogDescription>{t("移到目录后，目录的分享设置对它同样生效。")}</DialogDescription>
         </DialogHeader>
+        <NameChip name={item.name} className="mb-0" />
         <SearchInput value={query} onChange={setQuery} placeholder={t("搜索目录")} />
         <ul aria-label={t("目标目录")} aria-busy={!folders} className="m-0 flex max-h-72 min-h-0 list-none flex-col overflow-y-auto p-0">
           {!q.trim() && option(null, t("全部资产（根目录）"))}

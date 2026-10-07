@@ -93,7 +93,7 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
               <AgentPicker agents={agents} value={agent} resources={data.resources} onChange={choose} />
               {agent && caps && (
                 <span className="min-w-0 truncate text-caption text-ink-3">
-                  · {agentModelLabel(agent, data.resources)} · {t("可用 {skills} 个技能、{tools} 个工具", { skills: caps.skills, tools: caps.tools + caps.mcps })}
+                  {agentModelLabel(agent, data.resources)} · {t("可用 {skills} 个技能、{tools} 个工具", { skills: caps.skills, tools: caps.tools + caps.mcps })}
                 </span>
               )}
             </>
@@ -108,15 +108,15 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
                 onClick={() => setDraft(s)}
                 className="rounded-lg border border-border-soft bg-surface px-3 py-2.5 text-left outline-none transition-colors duration-120 hover:bg-hover focus-visible:shadow-focus"
               >
+                {/* 不再重复 Agent 名（日文评审 #30）：上面的胶囊已经写明是谁 */}
                 <span className="line-clamp-2 text-ui text-ink-2">{s}</span>
-                <span className="mt-0.5 block text-caption text-ink-4">{t("{name}的开场问题", { name: agent.name })}</span>
               </button>
             ))}
           </div>
         )}
       </div>
       {agent && isDemoAgent(agent) && (
-        <p className="absolute bottom-4 m-0 text-caption text-ink-4">
+        <p className="absolute bottom-4 m-0 text-caption text-ink-3">
           {t("演示模式 · 未连接真实模型。")}
           <a href="#/settings/models" className="text-accent-ink underline underline-offset-3">
             {t("去添加模型")}

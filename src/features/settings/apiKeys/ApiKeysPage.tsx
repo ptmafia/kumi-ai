@@ -17,7 +17,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { t } from "@/lib/i18n";
 import { LoadError, SettingsHeader } from "../SettingsHeader";
-import { EMPTY_KEY, MAX_KEY_AGENTS, keyDescription, keyPills, keyStatus, toApiKeyPayload, validateApiKey, type ApiKeyRecord } from "./apiKeys";
+import { EMPTY_KEY, KEY_EXPIRY_OPTIONS, MAX_KEY_AGENTS, keyDescription, keyPills, keyStatus, toApiKeyPayload, validateApiKey, type ApiKeyRecord } from "./apiKeys";
 import { KeyRevealDialog } from "./KeyRevealDialog";
 
 type Load = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; keys: ApiKeyRecord[] };
@@ -82,7 +82,7 @@ export function ApiKeysPage({ data }: { data: Bootstrap }) {
     <>
       <SettingsHeader title="API Key" description={t("供外部系统调用 Agent。明文只在创建时显示一次，之后只存哈希。")} action={create} />
       {load.status === "loading" && (
-        <div className="mx-8 flex flex-col gap-2" aria-label={t("正在加载 API Key")}>
+        <div className="mx-4 md:mx-8 flex flex-col gap-2" aria-label={t("正在加载 API Key")}>
           <Skeleton className="h-16" />
           <Skeleton className="h-16" />
         </div>
@@ -92,7 +92,7 @@ export function ApiKeysPage({ data }: { data: Bootstrap }) {
         <EmptyState className="flex-none" icon={KeyRound} title={t("还没有 API Key")} description={t("创建后可用 Bearer 认证从外部驱动 Agent 运行。")} action={create} />
       )}
       {load.status === "ready" && load.keys.length > 0 && (
-        <ul aria-label="API Key" className="mx-8 mt-0 mb-6 list-none overflow-hidden rounded-lg border border-border-soft bg-surface p-0">
+        <ul aria-label="API Key" className="mx-4 md:mx-8 mt-0 mb-6 list-none overflow-hidden rounded-lg border border-border-soft bg-surface p-0">
           {load.keys.map((k) => (
             <ResourceRow
               key={k.id}
@@ -262,8 +262,8 @@ function ApiKeyDrawer({
               );
             })}
           </fieldset>
-          <FormRow id="apikey-days" label={t("有效天数")} help={t("填 0 表示长期有效，最多 3650 天。")} error={errors.days}>
-            {(a) => <Input {...a} type="number" min={0} max={3650} className="tabular-nums" value={draft.days} onChange={(e) => setDraft({ ...draft, days: e.target.value })} />}
+          <FormRow id="apikey-days" label={t("有效期")} help={t("到期后这个 Key 自动失效，需要时再新建。建议不要选择长期有效。")} error={errors.days}>
+            {(a) => <Pick {...a} label={t("有效期")} value={draft.days} onChange={(v) => setDraft({ ...draft, days: v })} options={KEY_EXPIRY_OPTIONS} />}
           </FormRow>
         </form>
       </Drawer>

@@ -10,5 +10,12 @@ const dict: Record<string, string> = {
   "刷新": "Refresh",
   "未命名页面": "Untitled page",
   "未知": "Unknown",
+  // src/lib/format.ts：时长与相对时间
+  "刚刚": "Just now",
+  "{n} 秒": "{n}s",
+  "{m} 分 {s} 秒": "{m}m {s}s",
+  // server/http-static.ts：按请求语言写进 index.html
+  "Pi Studio · Agent 工作台": "Pi Studio · Agent workbench",
+  "基于 Pi Core 的本地 Agent 工作台：构建、Skills、工具、MCP、记忆与会话。": "An agent workbench built on Pi Core: build agents with skills, tools, MCP, memory and conversations.",
 };
 export default dict;

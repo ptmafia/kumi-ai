@@ -129,7 +129,7 @@ export function CapabilitySection({ form, readOnly, data }: SectionProps) {
           description: (
             <>
               {s.data?.description}
-              <span className="block text-ink-4">{(s.data?.files?.length ?? 0) === 1 ? t("1 个文件 · 按需加载") : t("{n} 个文件 · 按需加载", { n: s.data?.files?.length ?? 0 })}</span>
+              <span className="block text-ink-3">{(s.data?.files?.length ?? 0) === 1 ? t("1 个文件 · 按需加载") : t("{n} 个文件 · 按需加载", { n: s.data?.files?.length ?? 0 })}</span>
             </>
           ),
         }))}

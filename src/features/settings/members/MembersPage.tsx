@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Copy, Plus, Trash2, Users } from "lucide-react";
+import { Copy, Plus, RefreshCw, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
 import { api, del, post } from "@/api";
 import type { Bootstrap } from "../../../../shared/types";
 import { ROLE_LABEL } from "@/app/permissions";
 import { Drawer } from "@/components/Drawer";
 import { EmptyState } from "@/components/EmptyState";
-import { Pick } from "@/components/Field";
 import { FormRow } from "@/components/FormRow";
 import { StatusPill } from "@/components/StatusPill";
 import { useDiscardGuard } from "@/components/useDiscardGuard";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
@@ -19,6 +19,7 @@ import { RemoveMemberDialog } from "./RemoveMemberDialog";
 import { EMPTY_MEMBER, canRemoveMember, validateMember, type Member, type PendingInvite } from "./members";
 import { formatDay } from "@/lib/format";
 import { t } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
 
 type Load = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; members: Member[]; invites: PendingInvite[] };
 
@@ -65,6 +66,7 @@ export function MembersPage({ data }: { data: Bootstrap }) {
   };
 
   const [removing, setRemoving] = useState<Member | null>(null);
+  const [reissuing, setReissuing] = useState<PendingInvite | null>(null);
   // 移除确认框关闭动画期间 removing 已经是 null，标题要继续显示刚才那一项
   const shown = useRef<Member | null>(null);
   const target = removing ?? shown.current;
@@ -77,9 +79,13 @@ export function MembersPage({ data }: { data: Bootstrap }) {
 
   return (
     <>
-      <SettingsHeader title={t("成员")} description={t("用邀请链接添加成员：对方打开链接后自己设置密码（已有账号的用该邮箱登录）即可加入。链接 7 天有效，只能使用一次。")} action={add} />
+      <SettingsHeader
+        title={t("成员")}
+        description={t("用邀请链接添加成员：Pi Studio 不会发送邮件，请把链接复制给对方。对方打开链接后自己设置密码（已有账号的用该邮箱登录）即可加入。链接 7 天有效，只能使用一次。")}
+        action={add}
+      />
       {load.status === "loading" && (
-        <div className="mx-8 flex flex-col gap-2" aria-label={t("正在加载成员")}>
+        <div className="mx-4 md:mx-8 flex flex-col gap-2" aria-label={t("正在加载成员")}>
           <Skeleton className="h-14" />
           <Skeleton className="h-14" />
         </div>
@@ -87,7 +93,7 @@ export function MembersPage({ data }: { data: Bootstrap }) {
       {load.status === "error" && <LoadError what={t("成员列表")} message={load.message} onRetry={() => void reload()} />}
       {load.status === "ready" && (
         <>
-          <ul aria-label={t("成员")} className="mx-8 mt-0 mb-4 list-none overflow-hidden rounded-lg border border-border-soft bg-surface p-0">
+          <ul aria-label={t("成员")} className="mx-4 md:mx-8 mt-0 mb-4 list-none overflow-hidden rounded-lg border border-border-soft bg-surface p-0">
             {load.members.map((m) => (
               <li key={m.id} className="flex items-center gap-3 border-b border-divider px-4 py-3 last:border-0">
                 <span aria-hidden className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-selected text-ui font-medium text-ink-2">
@@ -122,18 +128,24 @@ export function MembersPage({ data }: { data: Bootstrap }) {
             ))}
           </ul>
           {load.invites.length > 0 && (
-            <section className="mx-8 mb-4">
+            <section className="mx-4 md:mx-8 mb-4">
               <h2 className="m-0 mb-2 text-ui font-semibold text-ink-2">{t("待接受的邀请")}</h2>
               <ul aria-label={t("待接受的邀请")} className="m-0 list-none overflow-hidden rounded-lg border border-border-soft bg-surface p-0">
                 {load.invites.map((i) => (
                   <li key={i.id} className="flex items-center gap-3 border-b border-divider px-4 py-3 last:border-0">
                     <div className="min-w-0 flex-1">
                       <p className="m-0 truncate text-ui text-ink">{i.email}</p>
-                      <p className="m-0 truncate text-caption text-ink-3">{t("{date} 前有效", { date: formatDay(i.expiresAt) })}</p>
+                      <p className={cn("m-0 truncate text-caption", i.expiresAt <= Date.now() ? "text-warn-fg" : "text-ink-3")}>
+                        {i.expiresAt <= Date.now() ? t("链接已过期，重新生成后再发给对方") : t("{date} 前有效", { date: formatDay(i.expiresAt) })}
+                      </p>
                     </div>
                     <StatusPill tone="neutral" icon={null}>
                       {ROLE_LABEL[i.role]}
                     </StatusPill>
+                    <Button variant="ghost" size="sm" onClick={() => setReissuing(i)}>
+                      <RefreshCw />
+                      {t("重新生成链接")}
+                    </Button>
                     <Button
                       variant="ghost"
                       size="sm"
@@ -154,12 +166,14 @@ export function MembersPage({ data }: { data: Bootstrap }) {
               </ul>
             </section>
           )}
-          {load.members.length <= 1 && (
+          {/* 有待接受的邀请时不再说「还没有其他成员」：页头的「邀请成员」已经够用 */}
+          {load.members.length <= 1 && load.invites.length === 0 && (
             <EmptyState compact className="flex-none" icon={Users} title={t("还没有其他成员")} description={t("邀请成员后，他们可以用自己的账号登录这个工作空间。")} action={add} />
           )}
         </>
       )}
       {mounted && <MemberDrawer open={adding} onClose={closeAdd} onAdded={reload} />}
+      {reissuing && <ReissueDialog invite={reissuing} onClose={() => setReissuing(null)} onDone={reload} />}
       <RemoveMemberDialog open={!!removing} member={target} members={load.status === "ready" ? load.members : []} onClose={() => setRemoving(null)} onRemoved={reload} />
     </>
   );
@@ -182,14 +196,6 @@ function MemberDrawer({ open, onClose, onAdded }: { open: boolean; onClose: () =
   const canSubmit = open && !saving && !link;
   const submitting = useRef(false);
   const set = <K extends keyof typeof draft>(k: K, v: (typeof draft)[K]) => setDraft((d) => ({ ...d, [k]: v }));
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(link!);
-      toast.success(t("邀请链接已复制"));
-    } catch {
-      toast.error(t("复制失败，请手动选中链接复制"));
-    }
-  };
   const submit = async () => {
     if (submitting.current || !canSubmit) return;
     submitting.current = true;
@@ -221,7 +227,7 @@ function MemberDrawer({ open, onClose, onAdded }: { open: boolean; onClose: () =
         busy={saving}
         eyebrow={t("成员")}
         title={link ? t("把邀请链接发给对方") : t("邀请工作空间成员")}
-        description={link ? t("对方打开链接后自己设置密码（已有账号的用 {email} 登录）即可加入。链接 7 天有效、只能使用一次，不会发送邮件。", { email: draft.email.trim() }) : t("生成一个只能使用一次的邀请链接，由你发给对方。")}
+        description={link ? t("对方打开链接后自己设置密码（已有账号的用 {email} 登录）即可加入。链接 7 天有效、只能使用一次，不会发送邮件。", { email: draft.email.trim() }) : t("生成一个只能使用一次的邀请链接。Pi Studio 不会发送邮件，请自己把链接发给对方。")}
         footer={
           <div className="flex w-full justify-end gap-2">
             {link ? (
@@ -242,11 +248,7 @@ function MemberDrawer({ open, onClose, onAdded }: { open: boolean; onClose: () =
       >
         {link ? (
           <div className="flex flex-col gap-2">
-            <Input readOnly aria-label={t("邀请链接")} value={link} onFocus={(e) => e.currentTarget.select()} />
-            <Button variant="secondary" className="self-start" onClick={() => void copy()}>
-              <Copy />
-              {t("复制链接")}
-            </Button>
+            <InviteLink link={link} />
           </div>
         ) : (
           <form
@@ -262,24 +264,123 @@ function MemberDrawer({ open, onClose, onAdded }: { open: boolean; onClose: () =
             <FormRow id="member-email" label={t("邮箱")} error={errors.email}>
               {(a) => <Input {...a} type="email" value={draft.email} onChange={(e) => set("email", e.target.value)} />}
             </FormRow>
-            <FormRow id="member-role" label={t("角色")}>
-              {(a) => (
-                <Pick
-                  {...a}
-                  label={t("角色")}
-                  value={draft.role}
-                  onChange={(v) => set("role", v as "editor" | "viewer")}
-                  options={[
-                    { value: "editor", label: t("编辑者：构建 Agent、运行会话、管理技能与记忆") },
-                    { value: "viewer", label: t("查看者：只能查看当前工作空间内容") },
-                  ]}
-                />
-              )}
-            </FormRow>
+            <RoleCards value={draft.role} onChange={(v) => set("role", v)} />
           </form>
         )}
       </Drawer>
       {guard.dialog}
     </>
+  );
+}
+
+/** 角色单选卡片：每个角色一行说明，不再截断在下拉框里（日文评审第 19 条） */
+export const INVITE_ROLES: { value: "editor" | "viewer"; title: string; description: string }[] = [
+  { value: "editor", title: t("编辑者"), description: t("构建 Agent、运行会话、管理技能与记忆，可以创建和分享资产。") },
+  { value: "viewer", title: t("查看者"), description: t("只能查看分享给他的内容，不能运行或修改。") },
+];
+export function RoleCards({ value, onChange }: { value: "editor" | "viewer"; onChange: (v: "editor" | "viewer") => void }) {
+  return (
+    <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
+      <legend className="mb-1.5 p-0 text-ui font-medium text-ink">{t("角色")}</legend>
+      <div role="radiogroup" aria-label={t("角色")} className="flex flex-col gap-2">
+        {INVITE_ROLES.map((r) => {
+          const on = value === r.value;
+          return (
+            <button
+              key={r.value}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              onClick={() => onChange(r.value)}
+              className={cn(
+                "flex items-start gap-2.5 rounded-lg border px-3 py-2.5 text-left outline-none transition-colors focus-visible:shadow-focus",
+                on ? "border-ink bg-selected" : "border-border-soft bg-surface hover:bg-hover",
+              )}
+            >
+              <span aria-hidden className={cn("mt-1 inline-flex size-3.5 shrink-0 items-center justify-center rounded-full border", on ? "border-ink" : "border-border-strong")}>
+                {on && <span className="size-1.5 rounded-full bg-ink" />}
+              </span>
+              <span className="flex min-w-0 flex-col gap-0.5">
+                <span className="text-ui font-medium text-ink">{r.title}</span>
+                <span className="text-caption text-ink-3">{r.description}</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}
+
+/** 生成好的邀请链接：只读输入框 + 复制按钮；说明不会发邮件 */
+function InviteLink({ link }: { link: string }) {
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(link);
+      toast.success(t("邀请链接已复制"));
+    } catch {
+      toast.error(t("复制失败，请手动选中链接复制"));
+    }
+  };
+  return (
+    <>
+      <Input readOnly aria-label={t("邀请链接")} value={link} onFocus={(e) => e.currentTarget.select()} />
+      <Button variant="secondary" className="self-start" onClick={() => void copy()}>
+        <Copy />
+        {t("复制链接")}
+      </Button>
+    </>
+  );
+}
+
+/** 重新生成邀请链接：先确认（旧链接会作废），生成后显示新链接 */
+function ReissueDialog({ invite, onClose, onDone }: { invite: PendingInvite; onClose: () => void; onDone: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [link, setLink] = useState<string | null>(null);
+  const reissue = async () => {
+    setBusy(true);
+    try {
+      const r = await post<{ inviteUrl: string }>(`/members/invites/${encodeURIComponent(invite.id)}/reissue`);
+      setLink(r.inviteUrl);
+      await onDone();
+    } catch (e) {
+      toast.error(t("重新生成失败：{message}", { message: (e as Error).message }));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog open onOpenChange={(v) => !v && !busy && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{link ? t("把新的邀请链接发给对方") : t("重新生成邀请链接？")}</DialogTitle>
+          <DialogDescription>
+            {link
+              ? t("新链接 7 天有效、只能使用一次。之前发出的链接已经作废。")
+              : t("将为 {email} 生成新的邀请链接，之前发出的链接会立即作废。Pi Studio 不会发送邮件，生成后请把链接复制给对方。", { email: invite.email })}
+          </DialogDescription>
+        </DialogHeader>
+        {link && (
+          <div className="flex flex-col gap-2">
+            <InviteLink link={link} />
+          </div>
+        )}
+        <DialogFooter>
+          {link ? (
+            <Button onClick={onClose}>{t("完成")}</Button>
+          ) : (
+            <>
+              <Button variant="secondary" disabled={busy} onClick={onClose}>
+                {t("取消")}
+              </Button>
+              <Button disabled={busy} onClick={() => void reissue()}>
+                {busy && <Spinner label={t("生成中")} className="size-3.5" />}
+                {t("重新生成链接")}
+              </Button>
+            </>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

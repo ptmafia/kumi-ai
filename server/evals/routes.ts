@@ -22,6 +22,8 @@ import {
   saveEvalSettings,
   savePolicy,
 } from "./service";
+import { saveEvalReport } from "./report";
+import { requestLocale } from "../locale";
 
 type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<any> };
 const judgeSchema = z.object({ providerId: z.string().min(1).max(100), model: z.string().max(200).default("") }).strict();
@@ -121,6 +123,10 @@ export async function handleEvalsApi(req: IncomingMessage, res: ServerResponse, 
       await deleteEvalRun(ctx, id);
       await audit(ctx, "eval.run.delete", id, {});
       return h.send(res, { ok: true }), true;
+    }
+    if (parts[3] === "report" && parts.length === 4 && method === "POST") {
+      const b = parse(z.object({ name: z.string().trim().max(120).optional() }).strict(), await h.json(req, 5000));
+      return h.send(res, await saveEvalReport(ctx, id, b, requestLocale(req)), 201), true;
     }
     if (parts[3] === "cancel" && parts.length === 4 && method === "POST") {
       await cancelEvalRun(ctx, id);

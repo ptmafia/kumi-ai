@@ -27,6 +27,19 @@ export function EvalRunPage({ runId, canEdit, me }: { runId: string; canEdit: bo
   const [filter, setFilter] = useState<"all" | "failed">("all");
   const [adding, setAdding] = useState<EvalResult | null>(null);
   const [confirmEl, ask] = useConfirm();
+  const [saving, setSaving] = useState(false);
+  // 存为评估报告（页面资产）：之后在资产库里预览、分享、存档
+  const saveReport = async () => {
+    setSaving(true);
+    try {
+      const a = await post<{ id: string }>(`/evals/runs/${encodeURIComponent(runId)}/report`, {});
+      toast.success(t("已存为评估报告"), { description: t("报告只包含你能看到的内容，可以在资产库里分享。"), action: { label: t("查看"), onClick: () => go({ name: "asset", assetId: a.id }) } });
+    } catch (e) {
+      toast.error(t("保存失败：{error}", { error: (e as Error).message }));
+    } finally {
+      setSaving(false);
+    }
+  };
   const load = useCallback(async () => {
     try {
       setRun(await api<EvalRunDetail>(`/evals/runs/${encodeURIComponent(runId)}`));
@@ -103,6 +116,11 @@ export function EvalRunPage({ runId, canEdit, me }: { runId: string; canEdit: bo
             }
           >
             {t("取消评估")}
+          </Button>
+        )}
+        {canEdit && (run.status !== "running" || run.kind === "auto") && run.done > 0 && (
+          <Button variant="secondary" size="sm" disabled={saving} onClick={() => void saveReport()}>
+            {saving ? t("保存中…") : t("存为报告")}
           </Button>
         )}
         {mine && run.status !== "running" && (

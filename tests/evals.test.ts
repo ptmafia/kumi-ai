@@ -350,3 +350,25 @@ test("API Key：能发起与读取（接 CI），受 Agent 范围限制", async 
   assert.equal((await call(scoped.key, `/evals/runs/${r.body.id}`)).body.status, "completed");
   assert.ok((await countRows("eval_results")) > 0);
 });
+
+test("存为评估报告：页面资产（默认私有），按生成者能看到的范围；内容做 HTML 转义", async () => {
+  const c = await chat(EDITOR, "<script>alert(1)</script> 报告里的问题");
+  const r = await call(EDITOR, "/evals/runs", "POST", { kind: "records", agentId: agent.id, runIds: [c.runId, record1.runId] });
+  await evals._drainEvals();
+  const mine = await call(EDITOR, `/evals/runs/${r.body.id}/report`, "POST", {});
+  assert.equal(mine.status, 201, JSON.stringify(mine.body));
+  const page = await call(EDITOR, `/resources/${mine.body.id}`);
+  assert.equal(page.body.data.format, "html");
+  const html: string = page.body.data.content;
+  assert.match(html, /评估报告/);
+  assert.match(html, /客服助手/);
+  assert.ok(!html.includes("<script>alert(1)</script>"), "对话内容转义");
+  assert.equal((await call(OTHER, `/resources/${mine.body.id}`)).status, 404, "报告默认私有");
+  // 别人生成同一次评估的报告：看不到的会话只有分数
+  const theirs = await call(OTHER, `/evals/runs/${r.body.id}/report`, "POST", {});
+  assert.equal(theirs.status, 201);
+  const theirHtml: string = (await call(OTHER, `/resources/${theirs.body.id}`)).body.data.content;
+  assert.ok(!theirHtml.includes("报告里的问题") && !theirHtml.includes("退货要多久到账"), "不含别人会话的内容");
+  assert.match(theirHtml, /看不到的会话只列出分数（2 条）/);
+  assert.equal((await call(VIEWER, `/evals/runs/${r.body.id}/report`, "POST", {})).status, 403);
+});

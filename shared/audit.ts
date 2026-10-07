@@ -45,6 +45,7 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "eval.run.start": msg("发起评估"),
   "eval.run.cancel": msg("取消评估"),
   "eval.run.delete": msg("删除评估任务"),
+  "eval.report.save": msg("存为评估报告"),
   "app.template.create": msg("存为团队模板"),
   "app.invoke": msg("调用应用能力"),
   "store.list": msg("上架到应用商店"),

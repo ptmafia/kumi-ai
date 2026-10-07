@@ -155,6 +155,18 @@ try {
     await page.getByText("已完成").first().waitFor({ timeout: 30000 });
     await page.getByRole("list", { name: "逐条结果" }).getByRole("listitem").first().waitFor();
   });
+  await step(page, "存为评估报告", async () => {
+    await page.getByRole("button", { name: "存为报告" }).click();
+    await page.getByText("已存为评估报告").first().waitFor({ timeout: 10000 });
+    await page.getByRole("button", { name: "查看" }).first().click();
+    await page.waitForURL(/#\/assets\//, { timeout: 10000 });
+    // 页面资产在沙箱 iframe 里（srcdoc），读不到里面的 DOM：检查正文
+    await page.locator('iframe[sandbox="allow-scripts"]').first().waitFor({ timeout: 10000 });
+    const srcdoc = (await page.locator('iframe[sandbox="allow-scripts"]').first().getAttribute("srcdoc")) ?? "";
+    if (!srcdoc.includes("评估报告")) throw new Error("报告正文不对");
+    await page.goto(runUrl);
+    await page.getByText("已完成").first().waitFor({ timeout: 15000 });
+  });
   await step(page, "展开结果-理由与加入评估集", async () => {
     await page.getByRole("list", { name: "逐条结果" }).getByRole("button").first().click();
     await page.getByText("评判理由").waitFor();

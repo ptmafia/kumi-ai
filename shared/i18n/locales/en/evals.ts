@@ -141,7 +141,6 @@ const dict: Record<string, string> = {
   "评估集里还没有用例": "The eval set has no cases yet",
   "没有可以评估的运行记录（只评估已完成、你看得到的会话）": "No run records to evaluate (only completed runs in conversations you can see are evaluated)",
   "自动评估在 Agent 的评估设置里关闭": "Turn auto eval off in the agent’s eval settings",
-  "只有发起人或工作空间所有者可以删除评估任务": "Only the person who started it or the workspace owner can delete an eval run",
   "评估结果不存在": "Eval result not found",
   "你看不到这条记录的对话内容，不能加入评估集": "You can’t see this record’s conversation, so it can’t be added to an eval set",
   "这次运行没有用户输入": "This run has no user input",
@@ -225,5 +224,11 @@ const dict: Record<string, string> = {
   "自定义指标需要名称和评判标准": "A custom metric needs a name and criteria",
   "指标 id 不能重复": "Metric ids must be unique",
   "{score}（通过线 {th}）— {reason}": "{score} (pass at {th}) — {reason}",
+  "{n} 条出错（不计入通过率）": "{n} errored (not counted in the pass rate)",
+  "回答和评判理由属于发起人的评估会话，你看不到；这里只显示分数。": "The answer and the judge’s reasons belong to the evaluation conversation of the person who started it, which you can’t see. Only the scores are shown here.",
+  "新评估集默认全空间成员可查看（用例里有这段对话的输入与期望输出）；建好后可以在评估集页改分享范围。": "New eval sets are visible to everyone in the workspace by default (the case contains this conversation’s input and expected output). You can change who can see it on the eval set page.",
+  "只有发起人或工作空间所有者可以取消或删除评估任务": "Only the person who started it or the workspace owner can cancel or delete an eval run",
+  "评判出错": "Judge error",
+  "运行或评判出错": "Run or judge error",
 };
 export default dict;

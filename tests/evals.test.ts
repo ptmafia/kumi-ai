@@ -144,8 +144,11 @@ test("权限：别人能看汇总分数，但看不到别人会话里的对话�
     assert.equal(r.hidden, true);
     assert.equal(r.input, "");
     assert.equal(r.actualOutput, "");
+    assert.equal(r.sessionId, null);
     assert.ok(r.scores.length > 0, "分数照常显示");
+    for (const m of r.scores) assert.equal(m.reason, undefined, "评判理由常引用对话内容，看不到会话时不给（终审 I1）");
   }
+  assert.ok(!JSON.stringify(theirs.body).includes("退货要多久到账"), "响应里任何地方都没有对话内容");
   const set = await call(OTHER, "/evals/sets", "POST", { name: "别人的集" });
   assert.equal((await call(OTHER, `/evals/results/${theirs.body.results[0].id}/to-set`, "POST", { setId: set.body.id })).status, 403);
   assert.equal((await call(VIEWER, "/evals/runs", "POST", { kind: "records", agentId: agent.id })).status, 403);
@@ -174,7 +177,6 @@ test("闭环：评估结果 / 运行记录一键加入评估集（期望输出�
 });
 
 test("评估集重跑：每条新会话里让 Agent 真实回答再打分（评估会话归档、不触发自动评估）；第二次能和上一次对比", async () => {
-  await updateRows("eval_policies", { agentId: agent.id }, {}).catch(() => undefined);
   const first = await call(EDITOR, "/evals/runs", "POST", { kind: "dataset", agentId: agent.id, setId });
   assert.equal(first.status, 201, JSON.stringify(first.body));
   assert.equal(first.body.total, 3);
@@ -189,6 +191,21 @@ test("评估集重跑：每条新会话里让 Agent 真实回答再打分（评�
   }
   const s = await call(EDITOR, `/sessions/${done.body.results[0].sessionId}`);
   assert.ok(s.body.session.archived, "评估会话跑完归档");
+  // 评估会话不会被自动评估（即使开了 100% 抽样）
+  await call(EDITOR, `/evals/agents/${agent.id}/policy`, "PUT", { enabled: true, samplePercent: 100 });
+  evals._setRandomForTests(() => 0);
+  const evalRow = done.body.results[0];
+  assert.equal(await evals.maybeAutoEval({ workspaceId: ws, userId: editor.userId, runId: evalRow.sourceRunId, sessionId: evalRow.sessionId, agentId: agent.id, status: "completed", demo: false }), false);
+  await call(EDITOR, `/evals/agents/${agent.id}/policy`, "PUT", { enabled: false, samplePercent: 20 });
+  // 别人：能看到评估集（默认全员可查看）就能看输入与期望；回答、理由属于发起人的评估会话，看不到（终审 I2）
+  const theirs = await call(OTHER, `/evals/runs/${first.body.id}`);
+  for (const r of theirs.body.results) {
+    assert.ok(r.input, "评估集看得到，输入可见");
+    assert.equal(r.inputHidden, false);
+    assert.equal(r.hidden, true);
+    assert.equal(r.actualOutput, "");
+    for (const m of r.scores) assert.equal(m.reason, undefined);
+  }
   assert.equal(done.body.previous, null);
   const second = await call(EDITOR, "/evals/runs", "POST", { kind: "dataset", agentId: agent.id, setId });
   await evals._drainEvals();
@@ -228,6 +245,68 @@ test("自动评估：Agent 开启后运行结束按抽样入队（每个 Agent �
   assert.ok(ov.body.agents.some((a: any) => a.agentId === agent.id && a.evaluated > 0));
 });
 
+test("私有评估集：别人连输入都看不到；保存用例不丢说明；删除评估任务连评估会话一起删", async () => {
+  const set = await call(EDITOR, "/evals/sets", "POST", { name: "私有集", description: "只给自己", cases: [{ input: "私有问题" }] });
+  await call(EDITOR, `/assets/${set.body.id}/sharing`, "PUT", { visibility: "private" });
+  await call(EDITOR, `/evals/sets/${set.body.id}/cases`, "POST", { cases: [{ input: "第二条" }] });
+  const after = await call(EDITOR, `/evals/sets/${set.body.id}`);
+  assert.equal(after.body.data.description, "只给自己", "保存用例不丢说明（终审 I9）");
+  // 并发追加不丢
+  await Promise.all([1, 2, 3].map((n) => call(EDITOR, `/evals/sets/${set.body.id}/cases`, "POST", { cases: [{ input: `并发 ${n}` }] })));
+  assert.equal((await call(EDITOR, `/evals/sets/${set.body.id}`)).body.data.cases.length, 5);
+  const r = await call(EDITOR, "/evals/runs", "POST", { kind: "dataset", agentId: agent.id, setId: set.body.id });
+  await evals._drainEvals();
+  const theirs = await call(OTHER, `/evals/runs/${r.body.id}`);
+  assert.ok(theirs.body.results.every((x: any) => x.inputHidden && x.input === ""), "看不到私有评估集，输入也不给");
+  const sessions = (await call(EDITOR, `/evals/runs/${r.body.id}`)).body.results.map((x: any) => x.sessionId);
+  assert.equal((await call(EDITOR, `/evals/runs/${r.body.id}`, "DELETE")).status, 200);
+  for (const sid of sessions) assert.equal((await call(EDITOR, `/sessions/${sid}`)).status, 404, "评估会话一起删掉，不会再被当成真实记录");
+});
+
+test("续跑：评估集的一条上次的 Agent 运行没完成（中断）→ 在新会话里重跑，不把半截回答当结果（终审 I4）", async () => {
+  const set = await call(EDITOR, "/evals/sets", "POST", { name: "续跑集", cases: [{ input: "续跑问题" }] });
+  const r = await call(EDITOR, "/evals/runs", "POST", { kind: "dataset", agentId: agent.id, setId: set.body.id });
+  await evals._drainEvals();
+  const row = (await call(EDITOR, `/evals/runs/${r.body.id}`)).body.results[0];
+  // 模拟：那次运行被中断、行被另一个实例认领后崩溃
+  await updateRows("runs", { id: row.sourceRunId }, { status: "interrupted" });
+  await updateRows("eval_results", { id: row.id }, { status: "running", heartbeatAt: 1, instanceId: "dead", attempts: 1 });
+  await updateRows("eval_runs", { id: r.body.id }, { status: "running" });
+  await evals._drainEvals();
+  const again = (await call(EDITOR, `/evals/runs/${r.body.id}`)).body;
+  assert.equal(again.results[0].status, "done");
+  assert.notEqual(again.results[0].sourceRunId, row.sourceRunId, "重跑了一次");
+  assert.notEqual(again.results[0].sessionId, row.sessionId, "在新会话里");
+  assert.equal(again.status, "completed");
+});
+
+test("评判模型出错：这一条记为出错，不算 Agent 不通过，不进通过率", async () => {
+  evals._setCompleterForTests(async () => async () => {
+    throw new Error("评判模型不可用");
+  });
+  try {
+    const r = await call(EDITOR, "/evals/runs", "POST", { kind: "records", agentId: agent.id, runIds: [record1.runId] });
+    await evals._drainEvals();
+    const done = (await call(EDITOR, `/evals/runs/${r.body.id}`)).body;
+    assert.equal(done.results[0].status, "error");
+    assert.equal(done.results[0].passed, null);
+    assert.equal(done.summary.passRate, null, "出错的不算进通过率");
+    assert.equal(done.summary.errors, 1);
+    assert.equal(done.status, "completed");
+  } finally {
+    evals._setCompleterForTests(async () => async (p, s) => fakeCompleter(p, s));
+  }
+});
+
+test("会话彻底删除：评估结果里的对话副本一起删", async () => {
+  const c = await chat(EDITOR, "要被删掉的对话");
+  const r = await call(EDITOR, "/evals/runs", "POST", { kind: "records", agentId: agent.id, runIds: [c.runId] });
+  await evals._drainEvals();
+  assert.equal((await call(EDITOR, `/sessions/${c.sessionId}?purge=1`, "DELETE")).status, 200);
+  const after = (await call(EDITOR, `/evals/runs/${r.body.id}`)).body;
+  assert.equal(after.results.length, 0);
+});
+
 test("取消：未开始的不再处理；删除只给发起人或所有者", async () => {
   const r = await call(EDITOR, "/evals/runs", "POST", { kind: "dataset", agentId: agent.id, setId });
   const c = await call(EDITOR, `/evals/runs/${r.body.id}/cancel`, "POST", {});
@@ -237,6 +316,7 @@ test("取消：未开始的不再处理；删除只给发起人或所有者", as
   assert.equal(after.body.status, "cancelled");
   assert.ok(after.body.results.every((x: any) => ["cancelled", "done", "error"].includes(x.status)));
   assert.equal((await call(OTHER, `/evals/runs/${r.body.id}`, "DELETE")).status, 403);
+  assert.equal((await call(OTHER, `/evals/runs/${r.body.id}/cancel`, "POST", {})).status, 403, "取消也只给发起人或所有者");
   assert.equal((await call(EDITOR, `/evals/runs/${r.body.id}`, "DELETE")).status, 200);
   assert.equal((await call(EDITOR, `/evals/runs/${r.body.id}`)).status, 404);
 });

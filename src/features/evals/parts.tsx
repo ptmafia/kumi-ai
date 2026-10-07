@@ -40,7 +40,7 @@ export function EvalUnavailable({ status }: { status: EvalStatus }) {
 }
 
 /** 指标选择：内置指标勾选、阈值、可加多个自定义标准 */
-export function MetricsPicker({ value, onChange }: { value: EvalMetricSpec[]; onChange: (v: EvalMetricSpec[]) => void }) {
+export function MetricsPicker({ value, onChange, disabled = false }: { value: EvalMetricSpec[]; onChange: (v: EvalMetricSpec[]) => void; disabled?: boolean }) {
   const byKey = new Map(value.filter((m) => m.key !== "custom").map((m) => [m.key, m]));
   const customs = value.filter((m) => m.key === "custom");
   const toggle = (key: Exclude<EvalMetricKey, "custom">, on: boolean) =>
@@ -54,7 +54,7 @@ export function MetricsPicker({ value, onChange }: { value: EvalMetricSpec[]; on
           const m = byKey.get(key);
           return (
             <li key={key} className="flex items-start gap-2.5 rounded-md px-1 py-1.5">
-              <Checkbox id={`metric-${key}`} checked={!!m} onCheckedChange={(v) => toggle(key, !!v)} className="mt-0.5" />
+              <Checkbox id={`metric-${key}`} checked={!!m} disabled={disabled} onCheckedChange={(v) => toggle(key, !!v)} className="mt-0.5" />
               <label htmlFor={`metric-${key}`} className="min-w-0 flex-1 cursor-pointer">
                 <span className="block text-ui text-ink">
                   {METRIC_INFO[key].label}
@@ -62,7 +62,7 @@ export function MetricsPicker({ value, onChange }: { value: EvalMetricSpec[]; on
                 </span>
                 <span className="block text-caption text-ink-3">{METRIC_INFO[key].help}</span>
               </label>
-              {m && <ThresholdInput value={m.threshold} onChange={(v) => setThreshold(m.id, v)} label={t("{metric} 的通过线", { metric: METRIC_INFO[key].label })} />}
+              {m && <ThresholdInput disabled={disabled} value={m.threshold} onChange={(v) => setThreshold(m.id, v)} label={t("{metric} 的通过线", { metric: METRIC_INFO[key].label })} />}
             </li>
           );
         })}
@@ -80,7 +80,7 @@ export function MetricsPicker({ value, onChange }: { value: EvalMetricSpec[]; on
         </div>
       ))}
       <div>
-        <Button variant="ghost" size="sm" onClick={() => onChange([...value, { id: `custom_${Date.now().toString(36)}`, key: "custom", threshold: 0.5, name: "", criteria: "" }])}>
+        <Button variant="ghost" size="sm" disabled={disabled} onClick={() => onChange([...value, { id: `custom_${Date.now().toString(36)}`, key: "custom", threshold: 0.5, name: "", criteria: "" }])}>
           <Plus />
           {t("添加自定义标准")}
         </Button>
@@ -89,11 +89,22 @@ export function MetricsPicker({ value, onChange }: { value: EvalMetricSpec[]; on
   );
 }
 
-function ThresholdInput({ value, onChange, label }: { value: number; onChange: (v: number) => void; label: string }) {
+function ThresholdInput({ value, onChange, label, disabled = false }: { value: number; onChange: (v: number) => void; label: string; disabled?: boolean }) {
   return (
     <label className="flex shrink-0 items-center gap-1 text-caption text-ink-3" title={t("分数达到这个值算通过（0–1）")}>
       {t("通过线")}
-      <Input aria-label={label} type="number" min={0} max={1} step={0.05} value={value} onChange={(e) => onChange(Number(e.target.value))} className="h-7 w-16 px-1.5 text-caption" />
+      <Input
+        aria-label={label}
+        type="number"
+        min={0}
+        max={1}
+        step={0.05}
+        disabled={disabled}
+        value={value}
+        // 清空或输入非数字时不改（否则会变成 0，所有分数都算通过）
+        onChange={(e) => e.target.value.trim() !== "" && !Number.isNaN(Number(e.target.value)) && onChange(Number(e.target.value))}
+        className="h-7 w-16 px-1.5 text-caption"
+      />
     </label>
   );
 }
@@ -260,6 +271,8 @@ export function AddToSetDialog({ source, defaultExpected, onClose }: { source: {
   const [newName, setNewName] = useState("");
   const [expected, setExpected] = useState(defaultExpected);
   const [busy, setBusy] = useState(false);
+  // 新建评估集成功、但追加失败时：重试用刚建的，不重复建
+  const [created, setCreated] = useState<string | null>(null);
   useEffect(() => {
     api<{ items: { id: string; name: string; permission: string }[] }>("/assets?kind=evalset&flat=1&limit=100")
       .then((p) => {
@@ -273,7 +286,10 @@ export function AddToSetDialog({ source, defaultExpected, onClose }: { source: {
     setBusy(true);
     try {
       let target = setId;
-      if (target === "__new__") target = (await post<{ id: string }>("/evals/sets", { name: newName.trim() })).id;
+      if (target === "__new__") {
+        target = created ?? (await post<{ id: string }>("/evals/sets", { name: newName.trim() })).id;
+        setCreated(target);
+      }
       if ("resultId" in source) await post(`/evals/results/${source.resultId}/to-set`, { setId: target, expectedOutput: expected });
       else await post(`/evals/sets/${target}/cases`, { fromRunId: source.runId, expectedOutput: expected });
       toast.success(t("已加入评估集"), { action: { label: t("查看"), onClick: () => go({ name: "evalSet", setId: target }) } });
@@ -308,7 +324,12 @@ export function AddToSetDialog({ source, defaultExpected, onClose }: { source: {
               </SelectContent>
             </Select>
           </label>
-          {setId === "__new__" && <Input aria-label={t("新评估集的名字")} placeholder={t("新评估集的名字")} value={newName} maxLength={120} onChange={(e) => setNewName(e.target.value)} />}
+          {setId === "__new__" && (
+            <>
+              <Input aria-label={t("新评估集的名字")} placeholder={t("新评估集的名字")} value={newName} maxLength={120} onChange={(e) => setNewName(e.target.value)} />
+              <p className="m-0 text-caption text-ink-3">{t("新评估集默认全空间成员可查看（用例里有这段对话的输入与期望输出）；建好后可以在评估集页改分享范围。")}</p>
+            </>
+          )}
           <label className="flex flex-col gap-1.5">
             <span className="text-caption font-medium text-ink-2">{t("期望输出（可改成正确答案；留空则只评相关性等不需要标准答案的指标）")}</span>
             <Textarea rows={5} maxLength={20_000} value={expected} onChange={(e) => setExpected(e.target.value)} />

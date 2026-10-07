@@ -20,7 +20,7 @@ import { t } from "@/lib/i18n";
 const RESULT_STATUS: Record<EvalResult["status"], string> = { pending: t("排队中"), running: t("评估中"), done: t("完成"), error: t("出错"), cancelled: t("已取消") };
 
 /** 评估任务详情 #/evals/runs/:id：进度、通过率与上一次对比、各指标平均、逐条结果。进行中时自动刷新。 */
-export function EvalRunPage({ runId, canEdit }: { runId: string; canEdit: boolean }) {
+export function EvalRunPage({ runId, canEdit, me }: { runId: string; canEdit: boolean; me: { userId: string; isOwner: boolean } }) {
   const [run, setRun] = useState<EvalRunDetail | null>(null);
   const [error, setError] = useState<{ status?: number; message: string } | null>(null);
   const [open, setOpen] = useState<Set<string>>(new Set());
@@ -32,7 +32,11 @@ export function EvalRunPage({ runId, canEdit }: { runId: string; canEdit: boolea
       setRun(await api<EvalRunDetail>(`/evals/runs/${encodeURIComponent(runId)}`));
       setError(null);
     } catch (e) {
-      setError({ status: (e as { status?: number }).status, message: (e as Error).message });
+      // 已经显示着的任务刷新失败（网络抖动）：保留页面，下一次轮询再试；只有第一次加载失败才显示错误页
+      setRun((cur) => {
+        if (!cur) setError({ status: (e as { status?: number }).status, message: (e as Error).message });
+        return cur;
+      });
     }
   }, [runId]);
   useEffect(() => void load(), [load]);
@@ -60,6 +64,8 @@ export function EvalRunPage({ runId, canEdit }: { runId: string; canEdit: boolea
       </div>
     );
   const prev = run.previous?.summary;
+  // 取消、删除只给发起人或工作空间所有者（与服务端一致）
+  const mine = canEdit && (run.createdBy === me.userId || me.isOwner);
   const metricIds = Object.keys(run.summary.metrics ?? {});
   const shown = run.results.filter((r) => filter === "all" || r.passed === false || r.status === "error");
   const toggle = (id: string) => setOpen((s) => (s.has(id) ? new Set([...s].filter((x) => x !== id)) : new Set([...s, id])));
@@ -79,7 +85,7 @@ export function EvalRunPage({ runId, canEdit }: { runId: string; canEdit: boolea
           </p>
         </div>
         {run.kind !== "auto" && <Badge variant={run.status === "completed" ? "ok" : run.status === "running" ? "info" : "neutral"}>{STATUS_LABEL[run.status]}</Badge>}
-        {canEdit && run.status === "running" && run.kind !== "auto" && (
+        {mine && run.status === "running" && run.kind !== "auto" && (
           <Button
             variant="secondary"
             size="sm"
@@ -99,7 +105,7 @@ export function EvalRunPage({ runId, canEdit }: { runId: string; canEdit: boolea
             {t("取消评估")}
           </Button>
         )}
-        {canEdit && run.status !== "running" && (
+        {mine && run.status !== "running" && (
           <Button
             variant="ghost"
             size="sm"
@@ -126,7 +132,8 @@ export function EvalRunPage({ runId, canEdit }: { runId: string; canEdit: boolea
             <span className="text-caption text-ink-3">{t("通过率")}</span>
             <PassRate value={run.summary.passRate} before={prev ? prev.passRate : undefined} />
             <span className="text-caption text-ink-3">
-              {run.status === "running" && run.kind !== "auto" ? t("进行中：{done}/{total}", { done: run.done, total: run.total }) : t("{passed} / {done} 条通过", { passed: run.passed, done: run.done })}
+              {run.status === "running" && run.kind !== "auto" ? t("进行中：{done}/{total}", { done: run.done, total: run.total }) : t("{passed} / {done} 条通过", { passed: run.passed, done: run.done - (run.summary.errors ?? 0) })}
+              {(run.summary.errors ?? 0) > 0 && <> · <span className="text-warn-fg">{t("{n} 条出错（不计入通过率）", { n: run.summary.errors ?? 0 })}</span></>}
               {run.previous && (
                 <>
                   {" · "}
@@ -178,7 +185,7 @@ export function EvalRunPage({ runId, canEdit }: { runId: string; canEdit: boolea
                 <button type="button" aria-expanded={expanded} onClick={() => toggle(r.id)} className="flex w-full items-start gap-2.5 px-4 py-3 text-left outline-none hover:bg-hover focus-visible:shadow-focus">
                   {expanded ? <ChevronDown className="mt-0.5 size-4 shrink-0 text-ink-3" /> : <ChevronRight className="mt-0.5 size-4 shrink-0 text-ink-3" />}
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-ui text-ink">{r.hidden ? t("（看不到这条记录所在的会话）") : r.input || "—"}</span>
+                    <span className="block truncate text-ui text-ink">{r.inputHidden ? t("（看不到这条记录所在的会话）") : r.input || "—"}</span>
                     <span className="mt-1 flex flex-wrap items-center gap-1.5">
                       {r.status !== "done" && <Badge variant={r.status === "error" ? "warn" : "neutral"}>{RESULT_STATUS[r.status]}</Badge>}
                       {r.scores.map((m) => (
@@ -191,19 +198,20 @@ export function EvalRunPage({ runId, canEdit }: { runId: string; canEdit: boolea
                 {expanded && (
                   <div className="flex flex-col gap-3 border-t border-divider bg-surface-2 px-4 py-3 pl-10">
                     {r.error && <p className="m-0 rounded-md bg-warn-surface px-3 py-2 text-ui text-warn-fg [overflow-wrap:anywhere]">{t(r.error)}</p>}
+                    {r.hidden && !r.inputHidden && <p className="m-0 text-caption text-ink-3">{t("回答和评判理由属于发起人的评估会话，你看不到；这里只显示分数。")}</p>}
+                    {!r.inputHidden && <Field label={t("输入")} text={r.input} />}
                     {!r.hidden && (
                       <>
-                        <Field label={t("输入")} text={r.input} />
                         <div className="flex flex-col gap-1">
                           <span className="text-caption font-semibold text-ink-2">{t("回答")}</span>
                           <div className="max-h-80 overflow-y-auto rounded-md border border-border-soft bg-surface px-3 py-2">
                             {r.actualOutput ? <MarkdownBody markdown={r.actualOutput} /> : <span className="text-ui text-ink-3">—</span>}
                           </div>
                         </div>
-                        {r.expectedOutput && <Field label={t("期望输出")} text={r.expectedOutput} />}
                         {r.toolsCalled.length > 0 && <Field label={t("调用的工具")} text={[...new Set(r.toolsCalled.map((x) => x.name))].join("、")} />}
                       </>
                     )}
+                    {!r.inputHidden && r.expectedOutput && <Field label={t("期望输出")} text={r.expectedOutput} />}
                     <div className="flex flex-col gap-1.5">
                       <span className="text-caption font-semibold text-ink-2">{t("评判理由")}</span>
                       {r.scores.map((m) => (

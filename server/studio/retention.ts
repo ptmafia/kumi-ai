@@ -15,6 +15,7 @@ import { dataDir, now, type Context } from "../store";
 import { expiredTrash, purgeAsset } from "../assets/repo";
 import { pruneNotifications } from "../assets/notifications";
 import { pruneLinks } from "../assets/links";
+import { pruneEvalResults } from "../evals/service";
 import "../assets/hooks";
 import { RUNNING_STATUSES } from "./instance";
 
@@ -70,6 +71,8 @@ export async function runRetention(o: { days?: number; batch?: number } = {}): P
   expired += await pruneNotifications(t);
   // 撤销或过期 30 天以上的分享链接
   expired += await pruneLinks(t);
+  // Agent 评估的结果（存有对话内容的副本）：与运行明细同一保留期
+  expired += await pruneEvalResults(cutoff);
   // 起运行前就中断留下的幂等空占位
   expired += (await repo(Idempotency).delete({ runId: IsNull(), createdAt: LessThan(t - 3600_000) })).affected ?? 0;
   return { runs, expired, trash: await purgeExpiredTrash(), blobs: await collectBlobs() };

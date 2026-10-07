@@ -22,6 +22,7 @@ export function AgentEvalSection({ agentId, readOnly }: { agentId: string; readO
   const [saved, setSaved] = useState<string>("");
   const [quality, setQuality] = useState<AgentQuality | null>(null);
   const [busy, setBusy] = useState(false);
+  const [loadError, setLoadError] = useState("");
   useEffect(() => {
     if (agentId === "new") return;
     api<EvalStatus>("/evals/status").then(setStatus).catch(() => setStatus(null));
@@ -30,10 +31,11 @@ export function AgentEvalSection({ agentId, readOnly }: { agentId: string; readO
         setPolicy(p);
         setSaved(JSON.stringify(p));
       })
-      .catch(() => setPolicy(null));
+      .catch((e) => setLoadError((e as Error).message));
     api<AgentQuality>(`/evals/agents/${encodeURIComponent(agentId)}/quality?days=30`).then(setQuality).catch(() => setQuality(null));
   }, [agentId]);
   if (agentId === "new") return <p className="m-0 text-ui text-ink-3">{t("保存 Agent 之后可以设置自动评估。")}</p>;
+  if (loadError) return <p role="alert" className="m-0 text-ui text-err-fg">{t("加载失败：{error}", { error: loadError })}</p>;
   if (!policy || !status) return <p className="m-0 text-ui text-ink-3">{t("正在加载…")}</p>;
   const dirty = JSON.stringify(policy) !== saved;
   const set = (patch: Partial<EvalPolicy>) => setPolicy({ ...policy, ...patch });
@@ -81,7 +83,7 @@ export function AgentEvalSection({ agentId, readOnly }: { agentId: string; readO
             />
             %
           </label>
-          <MetricsPicker value={policy.metrics} onChange={(metrics: EvalMetricSpec[]) => set({ metrics })} />
+          <MetricsPicker disabled={readOnly} value={policy.metrics} onChange={(metrics: EvalMetricSpec[]) => set({ metrics })} />
         </div>
       )}
       {!readOnly && (

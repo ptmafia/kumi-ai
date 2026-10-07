@@ -58,7 +58,7 @@ export function RouteView({
     case "evals":
       return <EvalsPage key={`${ws}/${route.tab}/${route.agentId ?? ""}`} tab={route.tab} agentId={route.agentId} data={data} />;
     case "evalRun":
-      return <EvalRunPage key={route.runId} runId={route.runId} canEdit={data.workspace.role !== "viewer"} />;
+      return <EvalRunPage key={route.runId} runId={route.runId} canEdit={data.workspace.role !== "viewer"} me={{ userId: data.user.id, isOwner: data.workspace.role === "owner" }} />;
     case "evalSet":
       return <EvalSetPage key={route.setId} setId={route.setId} data={data} />;
     case "link":

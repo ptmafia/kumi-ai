@@ -6,11 +6,13 @@ import { z } from "zod";
 import { getDataSource, isUniqueViolation, repo } from "../db/data-source.ts";
 import { Assets, EvalPolicies, EvalResults, EvalRuns, Runs, Sessions, Workspaces, type EvalResultRow, type EvalRunRow } from "../db/entities.ts";
 import { authorize, evalMetricsSchema, fail, now, parse, requireEdit, resource, resources, transaction, type Context } from "../store";
-import { createAsset, updateAsset } from "../assets/repo";
+import { createAsset, onPurge, purgeAsset, updateAsset } from "../assets/repo";
+import { lockTree } from "../assets/paths";
 import { atLeast, permissionsOf } from "../assets/acl";
 import { msg } from "../../shared/i18n/index.ts";
 import type { AgentConfig, Resource } from "../../shared/types";
 import { INSTANCE_ID, RUNNING_STATUSES } from "../studio/instance";
+import { isDraining } from "../lifecycle";
 import { onRunFinished } from "../studio/run-hooks";
 import { makeJudge, providerCompleter, type Completer } from "./deepeval";
 import { casePassed, scoreCase, type EvalCase, type MetricResult, type MetricSpec } from "./metrics";
@@ -62,7 +64,8 @@ export async function saveEvalSettings(ctx: Context, b: JudgeConfig): Promise<Ev
 const NO_JUDGE = msg("还没有可用的评判模型：先在「设置 → 模型」里添加一个模型连接");
 async function resolveJudge(ctx: Context, override?: Partial<JudgeConfig>): Promise<JudgeConfig> {
   if (override?.providerId) {
-    const p = await resource({ ...ctx, trusted: true }, override.providerId, "provider");
+    // 指定评判模型：按调用者自己的权限读（不能借评估用到看不到的模型连接）
+    const p = await resource(ctx, override.providerId, "provider");
     return { providerId: p.id, model: override.model?.trim() || String((p.data as { model?: string }).model ?? "") };
   }
   const st = await evalStatus(ctx);
@@ -124,14 +127,20 @@ export async function saveEvalSetCases(ctx: Context, id: string, cases: unknown[
   requireEdit(ctx);
   const set = await getEvalSet(ctx, id);
   const { toResource } = await import("../store");
-  return toResource(await updateAsset(ctx, set.id, { data: { cases: normalizeCases(cases), description: (set as any).description ?? "" }, kind: "evalset" }, { need: "edit" }));
+  const description = String((set.data as { description?: string }).description ?? "");
+  return toResource(await updateAsset(ctx, set.id, { data: { cases: normalizeCases(cases), description }, kind: "evalset" }, { need: "edit" }));
 }
 
+/** 追加用例：读改写在事务里、锁住工作空间行，并发的「加入评估集」不会互相覆盖 */
 export async function appendEvalSetCases(ctx: Context, id: string, add: unknown[]): Promise<Resource> {
-  const set = await getEvalSet(ctx, id);
-  const current = set.data.cases ?? [];
-  if (current.length + add.length > CASES_MAX) fail(400, "评估集最多 {n} 条用例", { n: CASES_MAX });
-  return saveEvalSetCases(ctx, id, [...current, ...add]);
+  requireEdit(ctx);
+  return transaction(async () => {
+    await lockTree(ctx.workspaceId);
+    const set = await getEvalSet(ctx, id);
+    const current = set.data.cases ?? [];
+    if (current.length + add.length > CASES_MAX) fail(400, "评估集最多 {n} 条用例", { n: CASES_MAX });
+    return saveEvalSetCases(ctx, id, [...current, ...add]);
+  });
 }
 
 // ---------------- 评估任务 ----------------
@@ -149,7 +158,7 @@ function defaultDatasetMetrics(cases: EvalSetCase[]): MetricSpec[] {
 }
 
 export type RunConfig = { metrics: MetricSpec[]; judge: JudgeConfig; setName?: string; filter?: { since?: number; until?: number; limit?: number } };
-export type EvalRunSummary = { passRate: number | null; metrics: Record<string, { name: string; key: string; avg: number | null; passRate: number | null; n: number }> };
+export type EvalRunSummary = { passRate: number | null; metrics: Record<string, { name: string; key: string; avg: number | null; passRate: number | null; n: number }>; errors?: number };
 
 const newId = (p: string) => `${p}_${randomUUID().replaceAll("-", "")}`;
 const RECORDS_LIMIT_MAX = 200;
@@ -174,20 +183,33 @@ async function visibleSessionIds(ctx: Context, ids: string[]): Promise<Set<strin
   return new Set(live.filter((r) => atLeast(perms.get(r.id) ?? "none", "view")).map((r) => r.id));
 }
 
-/** 选运行记录：指定的 runIds，或时间范围内这个 Agent 已完成的顶层运行（新的在前，最多 limit 条）；只选自己看得到的会话 */
+/**
+ * 选运行记录：指定的 runIds，或时间范围内这个 Agent 已完成的顶层运行（新的在前，最多 limit 条）。
+ * 只选已完成、自己看得到、不是评估会话的；按页往前找直到够数（评估集重跑产生的大量评估会话不会把真实记录挤掉）。
+ */
 async function pickRecords(ctx: Context, agentId: string, b: { runIds?: string[]; since?: number; until?: number; limit?: number }): Promise<{ runId: string; sessionId: string }[]> {
-  let rows: { id: string; sessionId: string }[];
+  const keep = async (rows: { id: string; sessionId: string }[]) => {
+    const visible = await visibleSessionIds(ctx, rows.map((r) => r.sessionId));
+    const evalSessions = await evalSessionIds(ctx.workspaceId, rows.map((r) => r.sessionId));
+    return rows.filter((r) => visible.has(r.sessionId) && !evalSessions.has(r.sessionId)).map((r) => ({ runId: r.id, sessionId: r.sessionId }));
+  };
   if (b.runIds?.length) {
-    rows = await repo(Runs).find({ where: { id: In(b.runIds.slice(0, RECORDS_LIMIT_MAX)), workspaceId: ctx.workspaceId, lane: IsNull() }, select: { id: true, sessionId: true } });
-    const sessions = await repo(Sessions).find({ where: { id: In([...new Set(rows.map((r) => r.sessionId))]), workspaceId: ctx.workspaceId }, select: { id: true, agentId: true } });
-    const ofAgent = new Set(sessions.filter((s) => s.agentId === agentId).map((s) => s.id));
-    rows = rows.filter((r) => ofAgent.has(r.sessionId));
-  } else {
-    const limit = Math.min(RECORDS_LIMIT_MAX, Math.max(1, b.limit ?? 50));
-    const qb = repo(Runs)
+    const rows = await repo(Runs).find({
+      where: { id: In(b.runIds.slice(0, RECORDS_LIMIT_MAX)), workspaceId: ctx.workspaceId, lane: IsNull(), status: "completed" },
+      select: { id: true, sessionId: true },
+    });
+    const sessions = await repo(Sessions).find({ where: { id: In([...new Set(rows.map((r) => r.sessionId))].concat("_")), workspaceId: ctx.workspaceId }, select: { id: true, agentId: true } });
+    const ofAgent = new Set(sessions.filter((x) => x.agentId === agentId).map((x) => x.id));
+    return keep(rows.filter((r) => ofAgent.has(r.sessionId)));
+  }
+  const limit = Math.min(RECORDS_LIMIT_MAX, Math.max(1, b.limit ?? 50));
+  const PAGE = 200;
+  const out: { runId: string; sessionId: string }[] = [];
+  for (let page = 0; page < 20 && out.length < limit; page++) {
+    const rows = await repo(Runs)
       .createQueryBuilder("r")
       .innerJoin("sessions", "s", "s.id = r.sessionId")
-      .select(["r.id", "r.sessionId"])
+      .select(["r.id", "r.sessionId", "r.createdAt"])
       .where("r.workspaceId = :ws", { ws: ctx.workspaceId })
       .andWhere("s.agentId = :agent", { agent: agentId })
       .andWhere("r.lane IS NULL")
@@ -195,15 +217,14 @@ async function pickRecords(ctx: Context, agentId: string, b: { runIds?: string[]
       .andWhere("r.createdAt >= :since", { since: b.since ?? 0 })
       .andWhere("r.createdAt <= :until", { until: b.until ?? now() })
       .orderBy("r.createdAt", "DESC")
-      .limit(limit * 3);
-    rows = await qb.getMany();
+      .addOrderBy("r.id", "DESC")
+      .offset(page * PAGE)
+      .limit(PAGE)
+      .getMany();
+    out.push(...(await keep(rows)));
+    if (rows.length < PAGE) break;
   }
-  const visible = await visibleSessionIds(ctx, rows.map((r) => r.sessionId));
-  const evalSessions = await evalSessionIds(ctx.workspaceId, rows.map((r) => r.sessionId));
-  return rows
-    .filter((r) => visible.has(r.sessionId) && !evalSessions.has(r.sessionId))
-    .slice(0, b.runIds?.length ? RECORDS_LIMIT_MAX : Math.min(RECORDS_LIMIT_MAX, Math.max(1, b.limit ?? 50)))
-    .map((r) => ({ runId: r.id, sessionId: r.sessionId }));
+  return out.slice(0, limit);
 }
 
 const blankResult = (o: Partial<EvalResultRow> & Pick<EvalResultRow, "evalRunId" | "workspaceId" | "agentId">): EvalResultRow => ({
@@ -296,54 +317,87 @@ export async function createEvalRun(
   return run;
 }
 
-/** 汇总：已完成的行里各指标平均分与通过率、整体通过率 */
-async function refreshRun(runId: string): Promise<void> {
-  const run = await repo(EvalRuns).findOne({ where: { id: runId } });
-  if (!run) return;
-  const rows = await repo(EvalResults).find({ where: { evalRunId: runId }, select: { id: true, status: true, passed: true, scores: true } });
-  const finished = rows.filter((r) => r.status === "done" || r.status === "error");
-  const summary: EvalRunSummary = { passRate: null, metrics: {} };
-  for (const r of rows.filter((x) => x.status === "done")) {
-    for (const m of JSON.parse(r.scores || "[]") as MetricResult[]) {
-      if (m.skipped || m.error || m.score === undefined) continue;
-      const s = (summary.metrics[m.id] ??= { name: m.name, key: m.key, avg: 0, passRate: 0, n: 0 });
-      s.avg = (s.avg! * s.n + m.score) / (s.n + 1);
-      s.passRate = (s.passRate! * s.n + (m.success ? 1 : 0)) / (s.n + 1);
-      s.n++;
-    }
-  }
-  const passed = finished.filter((r) => r.passed).length;
-  summary.passRate = finished.length ? passed / finished.length : null;
-  const open = rows.some((r) => r.status === "pending" || r.status === "running");
-  const status = run.kind === "auto" ? "running" : run.status === "cancelled" ? "cancelled" : open ? "running" : "completed";
-  await repo(EvalRuns).update(
-    { id: runId },
-    { total: rows.length, done: finished.length, passed, failed: finished.length - passed, summary: JSON.stringify(summary), status, ...(status !== "running" && !run.finishedAt ? { finishedAt: now() } : {}) },
-  );
+/** 锁住评估任务行（pg / mysql 行锁；sqlite 本身串行写）。必须在事务里调用。 */
+async function lockRun(runId: string): Promise<EvalRunRow | null> {
+  const qb = repo(EvalRuns).createQueryBuilder("r").where("r.id = :id", { id: runId });
+  if (getDataSource().options.type !== "better-sqlite3") qb.setLock("pessimistic_write");
+  return qb.getOne();
 }
+
+/**
+ * 汇总：已完成的行里各指标平均分与通过率、整体通过率。锁住任务行再读、再写——并发收尾的两行不会互相覆盖成旧值，
+ * 取消也不会被收尾中的行改回去。状态只会从「进行中」变成「已完成」（取消、自动评估不变）。
+ * 通过率只算打完分的（done）；评判出错、运行出错的单独计数，不算 Agent 的质量问题。
+ */
+async function refreshRun(runId: string): Promise<void> {
+  await transaction(async () => {
+    const run = await lockRun(runId);
+    if (!run) return;
+    const rows = await repo(EvalResults).find({ where: { evalRunId: runId }, select: { id: true, status: true, passed: true, scores: true } });
+    const done = rows.filter((r) => r.status === "done");
+    const errored = rows.filter((r) => r.status === "error").length;
+    const summary: EvalRunSummary = { passRate: null, metrics: {}, errors: errored };
+    for (const r of done) {
+      for (const m of JSON.parse(r.scores || "[]") as MetricResult[]) {
+        if (m.skipped || m.error || m.score === undefined) continue;
+        const x = (summary.metrics[m.id] ??= { name: m.name, key: m.key, avg: 0, passRate: 0, n: 0 });
+        x.avg = (x.avg! * x.n + m.score) / (x.n + 1);
+        x.passRate = (x.passRate! * x.n + (m.success ? 1 : 0)) / (x.n + 1);
+        x.n++;
+      }
+    }
+    const passed = done.filter((r) => r.passed).length;
+    summary.passRate = done.length ? passed / done.length : null;
+    const open = rows.some((r) => r.status === "pending" || r.status === "running");
+    const finish = run.kind !== "auto" && run.status === "running" && !open;
+    await repo(EvalRuns).update(
+      { id: runId },
+      {
+        total: rows.length,
+        done: done.length + errored,
+        passed,
+        failed: done.length - passed,
+        summary: JSON.stringify(summary),
+        ...(finish ? { status: "completed", finishedAt: now() } : {}),
+      },
+    );
+  });
+}
+
+/** 只有发起人或工作空间所有者能取消、删除评估任务 */
+const assertRunOwner = (ctx: Context, run: EvalRunRow) => {
+  if (run.createdBy !== ctx.userId && ctx.role !== "owner") fail(403, "只有发起人或工作空间所有者可以取消或删除评估任务");
+};
 
 export async function cancelEvalRun(ctx: Context, id: string): Promise<void> {
   requireEdit(ctx);
   const run = await evalRunFor(ctx, id);
   if (run.kind === "auto") fail(400, "自动评估在 Agent 的评估设置里关闭");
-  await repo(EvalRuns).update({ id: run.id }, { status: "cancelled", finishedAt: now() });
-  await repo(EvalResults).update({ evalRunId: run.id, status: "pending" }, { status: "cancelled", finishedAt: now() });
+  assertRunOwner(ctx, run);
+  await transaction(async () => {
+    await lockRun(run.id);
+    await repo(EvalRuns).update({ id: run.id, status: "running" }, { status: "cancelled", finishedAt: now() });
+    await repo(EvalResults).update({ evalRunId: run.id, status: "pending" }, { status: "cancelled", finishedAt: now() });
+  });
   // 正在重跑的 Agent 运行一并停止（处理中的行收尾时看到任务已取消，记为取消）
   const running = await repo(EvalResults).find({ where: { evalRunId: run.id, status: "running" }, select: { id: true, sourceRunId: true, caseId: true } });
   const { cancelStudioRun } = await import("../studio/wiring");
-  for (const r of running) if (r.caseId && r.sourceRunId) await cancelStudioRun(ctx, r.sourceRunId).catch(() => undefined);
+  for (const r of running) if (r.caseId && r.sourceRunId) await cancelStudioRun({ ...ctx, system: true }, r.sourceRunId).catch(() => undefined);
   await refreshRun(run.id);
 }
 
+/** 删除评估任务：结果一并删除；评估集重跑时建的评估会话也删掉（它们只为这次评估存在，留下会被当成真实记录） */
 export async function deleteEvalRun(ctx: Context, id: string): Promise<void> {
   requireEdit(ctx);
   const run = await evalRunFor(ctx, id);
-  if (run.createdBy !== ctx.userId && ctx.role !== "owner") fail(403, "只有发起人或工作空间所有者可以删除评估任务");
+  assertRunOwner(ctx, run);
   if (run.status === "running" && run.kind !== "auto") await cancelEvalRun(ctx, id);
+  const evalSessions = run.kind === "dataset" ? (await repo(EvalResults).find({ where: { evalRunId: run.id, caseId: Not(IsNull()) }, select: { id: true, sessionId: true } })).map((r) => r.sessionId).filter((x): x is string => !!x) : [];
   await transaction(async () => {
     await repo(EvalResults).delete({ evalRunId: run.id });
     await repo(EvalRuns).delete({ id: run.id });
   });
+  for (const sid of new Set(evalSessions)) await purgeAsset({ ...ctx, system: true, role: "owner" }, sid).catch((e) => console.warn("[evals] 删除评估会话失败：" + (e instanceof Error ? e.message : String(e))));
 }
 
 /** 看得到这个 Agent 才能看它的评估任务 */
@@ -371,8 +425,10 @@ export type EvalResultView = {
   error: string | null;
   createdAt: number;
   finishedAt: number | null;
-  /** 对话内容只给看得到那个会话的人；看不到时只有分数 */
+  /** 回答、工具、评判理由只给看得到那个会话的人；看不到时只有分数 */
   hidden: boolean;
+  /** 输入与期望输出也看不到（真实记录看不到会话；评估集重跑看不到评估集） */
+  inputHidden: boolean;
 };
 
 const runView = (r: EvalRunRow, agentName: string): EvalRunView => ({ ...r, config: JSON.parse(r.config || "{}"), summary: JSON.parse(r.summary || "{}"), agentName });
@@ -388,29 +444,38 @@ export async function listEvalRuns(ctx: Context, q: { agentId?: string; limit?: 
   return rows.filter((r) => agents.has(r.agentId)).map((r) => runView(r, agents.get(r.agentId)!));
 }
 
-async function resultViews(ctx: Context, kind: string, rows: EvalResultRow[]): Promise<EvalResultView[]> {
+/**
+ * 结果的可见范围（终审 I1 / I2）：
+ * - 回答、调用的工具、评判理由（理由常常引用对话内容）：要能看到那次运行所在的会话——真实记录是用户的会话，
+ *   评估集重跑是发起人的评估会话（回答可能用到发起人的个人记忆与数据）；看不到时只有分数。
+ * - 输入、期望输出：真实记录同上；评估集重跑要能看到那个评估集。
+ */
+async function resultViews(ctx: Context, run: { kind: string; setId: string | null }, rows: EvalResultRow[]): Promise<EvalResultView[]> {
   const visible = await visibleSessionIds(ctx, rows.map((r) => r.sessionId ?? ""));
+  const setVisible = run.kind === "dataset" && run.setId ? (await visibleSessionIds(ctx, [run.setId])).has(run.setId) : false;
   return rows.map((r) => {
     const d = JSON.parse(r.data || "{}");
-    // 评估集重跑的输入来自评估集（看得到任务就看得到）；真实运行记录要能看到那个会话
-    const hidden = kind !== "dataset" && !!r.sessionId && !visible.has(r.sessionId);
+    const hidden = !!r.sessionId && !visible.has(r.sessionId);
+    const inputHidden = run.kind === "dataset" ? !setVisible : hidden;
+    const scores = (JSON.parse(r.scores || "[]") as MetricResult[]).map((m) => (hidden ? (({ reason: _r, error: _e, ...rest }) => ({ ...rest, ...(m.error ? { error: msg("评判出错") } : {}) }))(m) : m));
     return {
       id: r.id,
       status: r.status,
       caseId: r.caseId,
       ...(d.index ? { index: d.index } : {}),
-      sourceRunId: r.sourceRunId,
+      sourceRunId: hidden ? null : r.sourceRunId,
       sessionId: hidden ? null : r.sessionId,
-      input: hidden ? "" : r.input,
+      input: inputHidden ? "" : r.input,
       actualOutput: hidden ? "" : r.actualOutput,
-      expectedOutput: hidden ? "" : r.expectedOutput,
+      expectedOutput: inputHidden ? "" : r.expectedOutput,
       toolsCalled: hidden ? [] : ((d.toolsCalled ?? []) as { name: string }[]).map((t) => ({ name: t.name })),
-      scores: JSON.parse(r.scores || "[]"),
+      scores,
       passed: r.passed,
-      error: r.error,
+      error: hidden && r.error ? msg("运行或评判出错") : r.error,
       createdAt: r.createdAt,
       finishedAt: r.finishedAt,
       hidden,
+      inputHidden,
     };
   });
 }
@@ -427,7 +492,7 @@ export async function getEvalRun(ctx: Context, id: string): Promise<EvalRunView 
   return {
     ...runView(run, agent.name),
     previous: prev && run.kind !== "auto" ? { id: prev.id, createdAt: prev.createdAt, summary: JSON.parse(prev.summary || "{}") } : null,
-    results: await resultViews(ctx, run.kind, rows),
+    results: await resultViews(ctx, run, rows),
   };
 }
 
@@ -437,8 +502,8 @@ export async function resultToSet(ctx: Context, resultId: string, b: { setId: st
   const row = await repo(EvalResults).findOne({ where: { id: resultId, workspaceId: ctx.workspaceId } });
   if (!row) fail(404, "评估结果不存在");
   const run = await evalRunFor(ctx, row!.evalRunId);
-  const [view] = await resultViews(ctx, run.kind, [row!]);
-  if (view.hidden || !view.input) fail(403, "你看不到这条记录的对话内容，不能加入评估集");
+  const [view] = await resultViews(ctx, run, [row!]);
+  if (view.hidden || view.inputHidden || !view.input) fail(403, "你看不到这条记录的对话内容，不能加入评估集");
   const d = JSON.parse(row!.data || "{}");
   const tools = [...new Set(((d.toolsCalled ?? []) as { name: string }[]).map((t) => t.name))];
   return appendEvalSetCases(ctx, b.setId, [
@@ -521,12 +586,16 @@ export async function maybeAutoEval(e: { workspaceId: string; userId: string; ru
   const policy = await repo(EvalPolicies).findOne({ where: { agentId: e.agentId, workspaceId: e.workspaceId } });
   if (!policy?.enabled || random() * 100 >= policy.samplePercent) return false;
   if ((await evalSessionIds(e.workspaceId, [e.sessionId])).size) return false;
+  // 运行的用户不是成员（应用、公开链接发起的运行等）：取不到它的记录权限，不评
+  if (!(await authorize(e.userId, e.workspaceId).catch(() => null))) return false;
+  // 指标与评判模型在入队时按当前策略定下来（终审 I10：改了策略立即生效，不用等到第二天）
+  const owner = await authorize(policy.updatedBy, e.workspaceId).catch(() => null);
+  const judge = owner ? await resolveJudge(owner, JSON.parse(policy.judge || "{}")).catch(() => null) : null;
+  if (!judge) return false;
+  const metrics = JSON.parse(policy.metrics || "[]") as MetricSpec[];
   const day = dayOf(now());
   let run = await repo(EvalRuns).findOne({ where: { agentId: e.agentId, day } });
   if (!run) {
-    const ctx = await authorize(policy.updatedBy, e.workspaceId).catch(() => null);
-    const judge = ctx ? await resolveJudge(ctx, JSON.parse(policy.judge || "{}")).catch(() => null) : null;
-    if (!judge) return false;
     const fresh: EvalRunRow = {
       id: newId("evrun"),
       workspaceId: e.workspaceId,
@@ -534,7 +603,7 @@ export async function maybeAutoEval(e: { workspaceId: string; userId: string; ru
       agentId: e.agentId,
       setId: null,
       day,
-      config: JSON.stringify({ metrics: JSON.parse(policy.metrics || "[]"), judge } satisfies RunConfig),
+      config: JSON.stringify({ metrics, judge } satisfies RunConfig),
       status: "running",
       total: 0,
       done: 0,
@@ -557,7 +626,7 @@ export async function maybeAutoEval(e: { workspaceId: string; userId: string; ru
     }
   }
   await repo(EvalResults).insert(
-    blankResult({ evalRunId: run.id, workspaceId: e.workspaceId, agentId: e.agentId, sourceRunId: e.runId, sessionId: e.sessionId, data: JSON.stringify({ actor: e.userId }) }),
+    blankResult({ evalRunId: run.id, workspaceId: e.workspaceId, agentId: e.agentId, sourceRunId: e.runId, sessionId: e.sessionId, data: JSON.stringify({ actor: e.userId, metrics, judge }) }),
   );
   kick();
   return true;
@@ -577,17 +646,19 @@ export type AgentQuality = {
   policy: { enabled: boolean; samplePercent: number };
 };
 
-export async function agentQuality(ctx: Context, agentId: string, days = 30): Promise<AgentQuality> {
+export async function agentQuality(ctx: Context, agentId: string, days = 30, o: { withDetail?: boolean } = { withDetail: true }): Promise<AgentQuality> {
   const agent = await resource(ctx, agentId, "agent");
   const since = now() - Math.max(1, Math.min(180, days)) * 86_400_000;
+  // 只取打分需要的列（不读输入、回答这些大字段）
   const rows = await repo(EvalResults)
     .createQueryBuilder("r")
+    .select(["r.id", "r.scores", "r.passed", "r.createdAt"])
     .where("r.workspaceId = :ws", { ws: ctx.workspaceId })
     .andWhere("r.agentId = :agent", { agent: agent.id })
     .andWhere("r.status = :st", { st: "done" })
     .andWhere("r.createdAt >= :since", { since })
     .orderBy("r.createdAt", "DESC")
-    .limit(2000)
+    .limit(5000)
     .getMany();
   const metrics: AgentQuality["metrics"] = {};
   const byDay = new Map<string, { n: number; passed: number }>();
@@ -598,15 +669,23 @@ export async function agentQuality(ctx: Context, agentId: string, days = 30): Pr
     byDay.set(dayOf(r.createdAt), d);
     for (const m of JSON.parse(r.scores || "[]") as MetricResult[]) {
       if (m.skipped || m.error || m.score === undefined) continue;
-      const s = (metrics[m.id] ??= { name: m.name, avg: 0, n: 0 });
-      s.avg = (s.avg! * s.n + m.score) / (s.n + 1);
-      s.n++;
+      const x = (metrics[m.id] ??= { name: m.name, avg: 0, n: 0 });
+      x.avg = (x.avg! * x.n + m.score) / (x.n + 1);
+      x.n++;
     }
   }
-  const lowRows = rows.filter((r) => r.passed === false).slice(0, 20);
-  const runs = new Map((await repo(EvalRuns).find({ where: { id: In([...new Set(lowRows.map((r) => r.evalRunId))].concat("_")) }, select: { id: true, kind: true } })).map((r) => [r.id, r.kind]));
-  const low: EvalResultView[] = [];
-  for (const r of lowRows) low.push(...(await resultViews(ctx, runs.get(r.evalRunId) ?? "records", [r])));
+  let low: EvalResultView[] = [];
+  if (o.withDetail) {
+    const lowRows = await repo(EvalResults).find({
+      where: { workspaceId: ctx.workspaceId, agentId: agent.id, status: "done", passed: false },
+      order: { createdAt: "DESC" },
+      take: 20,
+    });
+    const runs = new Map((await repo(EvalRuns).find({ where: { id: In([...new Set(lowRows.map((r) => r.evalRunId))].concat("_")) }, select: { id: true, kind: true, setId: true } })).map((r) => [r.id, r]));
+    // 按所属任务分组批量判断可见范围
+    for (const [runId, group] of groupBy(lowRows, (r) => r.evalRunId)) low.push(...(await resultViews(ctx, runs.get(runId) ?? { kind: "records", setId: null }, group)));
+    low = low.sort((a, b) => b.createdAt - a.createdAt);
+  }
   const policy = await repo(EvalPolicies).findOne({ where: { agentId: agent.id, workspaceId: ctx.workspaceId } });
   return {
     agentId: agent.id,
@@ -620,11 +699,17 @@ export async function agentQuality(ctx: Context, agentId: string, days = 30): Pr
   };
 }
 
+function groupBy<T>(list: T[], key: (t: T) => string): Map<string, T[]> {
+  const m = new Map<string, T[]>();
+  for (const x of list) m.set(key(x), [...(m.get(key(x)) ?? []), x]);
+  return m;
+}
+
 export async function overview(ctx: Context, days = 7): Promise<{ status: EvalStatus; agents: Omit<AgentQuality, "low" | "daily">[] }> {
   const agents = await resources(ctx, "agent");
   const out: Omit<AgentQuality, "low" | "daily">[] = [];
   for (const a of agents) {
-    const { low: _l, daily: _d, ...q } = await agentQuality(ctx, a.id, days);
+    const { low: _l, daily: _d, ...q } = await agentQuality(ctx, a.id, days, { withDetail: false });
     out.push(q);
   }
   return { status: await evalStatus(ctx), agents: out };
@@ -635,7 +720,10 @@ export async function overview(ctx: Context, days = 7): Promise<{ status: EvalSt
 const CONCURRENCY = Math.max(1, Number(process.env.EVAL_CONCURRENCY) || 3);
 const STALE_MS = Math.max(30_000, Number(process.env.EVAL_STALE_MS) || 3 * 60_000);
 const MAX_ATTEMPTS = 3;
+/** 运行并发满了（429）/ 服务排空中（503）：延后再试，不算一次失败 */
+const RETRY_BACKOFF_MS = Math.max(1000, Number(process.env.EVAL_RETRY_BACKOFF_MS) || 30_000);
 let active = 0;
+let ticking = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let started = false;
 let idleWaiters: (() => void)[] = [];
@@ -646,7 +734,7 @@ function kick(): void {
   timer = setTimeout(() => void tick(), 0);
 }
 
-/** 启动运行器（服务启动后调用一次）。测试里也用它，配合 _drainEvals 等待队列清空。 */
+/** 启动运行器（服务启动后调用一次；返回停止函数，排空时调用）。测试里也用它，配合 _drainEvals 等待队列清空。 */
 export function startEvalRunner(): () => void {
   started = true;
   kick();
@@ -658,24 +746,39 @@ export function startEvalRunner(): () => void {
 
 async function tick(): Promise<void> {
   timer = undefined;
+  // 同一时刻只跑一个 tick：并发的 tick 各自按旧的空位认领，会超出并发上限（终审 I6）
+  if (ticking) {
+    if (started) timer = setTimeout(() => void tick(), 200);
+    return;
+  }
+  ticking = true;
   try {
     // 心跳过期的（实例崩溃 / 重启）放回队列；重试次数用完的记为出错
     const stale = now() - STALE_MS;
-    await repo(EvalResults).update({ status: "running", heartbeatAt: LessThan(stale), attempts: LessThan(MAX_ATTEMPTS) }, { status: "pending", instanceId: null });
+    await repo(EvalResults).update({ status: "running", heartbeatAt: LessThan(stale), attempts: LessThan(MAX_ATTEMPTS) }, { status: "pending", instanceId: null, heartbeatAt: null });
     const dead = await repo(EvalResults).find({ where: { status: "running", heartbeatAt: LessThan(stale) }, select: { id: true, evalRunId: true } });
     for (const d of dead) {
-      await repo(EvalResults).update({ id: d.id, status: "running" }, { status: "error", error: msg("多次中断，已放弃"), finishedAt: now() });
-      await refreshRun(d.evalRunId);
+      const r = await repo(EvalResults).update({ id: d.id, status: "running", heartbeatAt: LessThan(stale) }, { status: "error", error: msg("多次中断，已放弃"), finishedAt: now() });
+      if (r.affected) await refreshRun(d.evalRunId);
     }
-    const free = CONCURRENCY - active;
-    if (free > 0) {
-      const candidates = await repo(EvalResults).find({ where: { status: "pending" }, select: { id: true }, order: { createdAt: "ASC" }, take: free });
+    // 排空中（服务升级）不认领新的：评估集重跑要发起 Agent 运行，排空期间会被拒绝
+    if (!isDraining() && active < CONCURRENCY) {
+      const t0 = now();
+      const candidates = await repo(EvalResults)
+        .createQueryBuilder("r")
+        .select(["r.id"])
+        .where("r.status = :st", { st: "pending" })
+        // 待处理行的 heartbeatAt 是「不早于」：被限流延后的行到时间才认领
+        .andWhere("(r.heartbeatAt IS NULL OR r.heartbeatAt <= :t)", { t: t0 })
+        .orderBy("r.createdAt", "ASC")
+        .limit(CONCURRENCY - active)
+        .getMany();
       for (const c of candidates) {
-        const t = now();
+        if (active >= CONCURRENCY) break;
         const claimed = await repo(EvalResults)
           .createQueryBuilder()
           .update()
-          .set({ status: "running", instanceId: INSTANCE_ID, heartbeatAt: t, attempts: () => `${quoteCol("attempts")} + 1` })
+          .set({ status: "running", instanceId: INSTANCE_ID, heartbeatAt: now(), attempts: () => `${quoteCol("attempts")} + 1` })
           .where("id = :id AND status = :st", { id: c.id, st: "pending" })
           .execute();
         if (!claimed.affected) continue;
@@ -688,6 +791,8 @@ async function tick(): Promise<void> {
     }
   } catch (e) {
     console.warn("[evals] 运行器出错：" + (e instanceof Error ? e.message : String(e)));
+  } finally {
+    ticking = false;
   }
   if (active === 0 && !(await repo(EvalResults).existsBy({ status: "pending" }).catch(() => false))) {
     const w = idleWaiters;
@@ -701,7 +806,7 @@ function quoteCol(c: string): string {
   return getDataSource().driver.escape(c);
 }
 
-/** 测试用：等队列处理完 */
+/** 测试用：等队列处理完（被延后的行不等） */
 export function _drainEvals(timeoutMs = 60_000): Promise<void> {
   return new Promise((resolve, reject) => {
     const t = setTimeout(() => reject(new Error("评估队列没有在时限内清空")), timeoutMs);
@@ -717,6 +822,9 @@ async function heartbeat(id: string): Promise<void> {
   await repo(EvalResults).update({ id, status: "running", instanceId: INSTANCE_ID }, { heartbeatAt: now() });
 }
 
+/** 运行限流 / 排空：放回队列，延后一段时间再认领，不算一次尝试 */
+class RetryLater extends Error {}
+
 async function processRow(id: string): Promise<void> {
   const row = await repo(EvalResults).findOne({ where: { id } });
   if (!row) return;
@@ -731,8 +839,11 @@ async function processRow(id: string): Promise<void> {
     const ctx = await authorize(d.actor || run.createdBy, run.workspaceId).catch(() => null);
     if (!ctx) throw new Error(msg("发起人已不在这个工作空间"));
     const config = JSON.parse(run.config || "{}") as RunConfig;
+    // 自动评估的指标与评判模型在入队时定下（行上），其余跟着任务
+    const metrics: MetricSpec[] = d.metrics ?? config.metrics;
+    const judgeCfg: JudgeConfig = d.judge ?? config.judge;
     let sourceRunId = row.sourceRunId;
-    if (row.caseId && !sourceRunId) sourceRunId = await executeCase(ctx, run, row, d);
+    if (row.caseId) sourceRunId = await ensureCaseRun(ctx, run, row, d);
     const rec = await recordOfRun({ ...ctx, system: true }, sourceRunId!);
     const c: EvalCase = {
       input: row.caseId ? row.input : rec.input,
@@ -744,65 +855,127 @@ async function processRow(id: string): Promise<void> {
       toolsCalled: rec.toolsCalled,
       ...(d.expectedTools?.length ? { expectedTools: d.expectedTools } : {}),
     };
-    const judge = await makeJudge(await completerFor(ctx, config.judge), config.judge.model || config.judge.providerId);
-    const scores = await scoreCase(c, config.metrics, judge);
+    const judge = await makeJudge(await completerFor(ctx, judgeCfg), judgeCfg.model || judgeCfg.providerId);
+    const scores = await scoreCase(c, metrics, judge);
+    // 评判出错（模型不可用、回复不合格式）不是 Agent 的质量问题：这一行记为出错，不进通过率
+    const judgeError = scores.find((m) => m.error)?.error;
     const latest = await repo(EvalRuns).findOne({ where: { id: run.id }, select: { id: true, status: true } });
     await repo(EvalResults).update(
       { id, status: "running" },
       {
-        status: latest?.status === "cancelled" ? "cancelled" : "done",
+        status: latest?.status === "cancelled" ? "cancelled" : judgeError ? "error" : "done",
         sourceRunId,
         sessionId: rec.sessionId,
         input: c.input,
         actualOutput: c.actualOutput,
         data: JSON.stringify({ ...d, toolsCalled: c.toolsCalled, retrievalContext: c.retrievalContext }),
         scores: JSON.stringify(scores),
-        passed: casePassed(scores),
+        passed: judgeError ? null : casePassed(scores),
+        error: judgeError ? msg("评判出错") : null,
         finishedAt: now(),
       },
     );
   } catch (e) {
-    await repo(EvalResults)
-      .update({ id, status: "running" }, { status: "error", passed: false, error: String((e as Error).message ?? e).slice(0, 1000), finishedAt: now() })
-      .catch(() => undefined);
+    if (e instanceof RetryLater) {
+      await repo(EvalResults)
+        .createQueryBuilder()
+        .update()
+        .set({ status: "pending", instanceId: null, heartbeatAt: now() + RETRY_BACKOFF_MS, attempts: () => `${quoteCol("attempts")} - 1` })
+        .where("id = :id AND status = :st", { id, st: "running" })
+        .execute()
+        .catch(() => undefined);
+    } else {
+      const latest = await repo(EvalRuns).findOne({ where: { id: row.evalRunId }, select: { id: true, status: true } }).catch(() => null);
+      await repo(EvalResults)
+        .update(
+          { id, status: "running" },
+          latest?.status === "cancelled" ? { status: "cancelled", finishedAt: now() } : { status: "error", passed: null, error: String((e as Error).message ?? e).slice(0, 1000), finishedAt: now() },
+        )
+        .catch(() => undefined);
+    }
   } finally {
     clearInterval(hb);
     await refreshRun(row.evalRunId).catch(() => undefined);
   }
 }
 
-/** 评估集重跑一条：新会话里让 Agent 回答，等运行结束；需要人工确认的工具调用无法自动继续 */
+/**
+ * 评估集一条的 Agent 运行：已有完成的运行就用它；上次的运行还在跑（实例重启后接手）就等它；
+ * 上次没跑完（中断、失败、被取消）就在新会话里重跑——不把半截的回答当结果打分（终审 I4）。
+ */
+async function ensureCaseRun(ctx: Context, run: EvalRunRow, row: EvalResultRow, d: { index?: number }): Promise<string> {
+  if (row.sourceRunId) {
+    const prev = await repo(Runs).findOne({ where: { id: row.sourceRunId }, select: { id: true, status: true } });
+    if (prev?.status === "completed") return prev.id;
+    if (prev && RUNNING_STATUSES.includes(prev.status)) return waitCaseRun(ctx, run, row.sessionId!, prev.id);
+  }
+  return executeCase(ctx, run, row, d);
+}
+
+/** 新会话里让 Agent 回答这条用例（每次重跑都用新会话：上一次的对话不会混进来） */
 async function executeCase(ctx: Context, run: EvalRunRow, row: EvalResultRow, d: { index?: number }): Promise<string> {
   const config = JSON.parse(run.config || "{}") as RunConfig;
   const agent = (await resource(ctx, run.agentId, "agent")) as Resource<AgentConfig>;
   const { createSession } = await import("../studio/sessions");
-  const { runWithHarness, cancelStudioRun } = await import("../studio/wiring");
-  let sessionId = row.sessionId;
-  if (!sessionId) {
-    const s = await createSession(ctx, agent.id, `[评估] ${(config.setName ?? "").slice(0, 60)} · ${d.index ?? ""}`.trim());
-    sessionId = s.id;
-    // 先记下会话：自动评估据此跳过评估会话
-    await repo(EvalResults).update({ id: row.id }, { sessionId });
+  const { runWithHarness } = await import("../studio/wiring");
+  if (row.sessionId) await archiveSession(ctx, row.sessionId);
+  const s = await createSession(ctx, agent.id, `[评估] ${(config.setName ?? "").slice(0, 60)} · ${d.index ?? ""}`.trim());
+  // 先记下会话：自动评估据此跳过评估会话
+  await repo(EvalResults).update({ id: row.id }, { sessionId: s.id, sourceRunId: null });
+  let runId: string;
+  try {
+    ({ runId } = await runWithHarness(ctx, agent.id, s.id, row.input));
+  } catch (e) {
+    await archiveSession(ctx, s.id);
+    const status = (e as { status?: number }).status;
+    if (status === 429 || status === 503) throw new RetryLater();
+    throw e;
   }
-  const { runId } = await runWithHarness(ctx, agent.id, sessionId, row.input);
   await repo(EvalResults).update({ id: row.id }, { sourceRunId: runId });
-  const deadline = Date.now() + ((agent.data.timeoutSeconds || 180) + 30) * 1000;
-  for (;;) {
-    const r = await repo(Runs).findOne({ where: { id: runId }, select: { id: true, status: true, error: true } });
-    if (r && !RUNNING_STATUSES.includes(r.status)) {
-      await repo(Sessions).update({ id: sessionId, workspaceId: ctx.workspaceId }, { archived: true });
-      if (r.status !== "completed") throw new Error(`${msg("Agent 运行没有完成")}（${r.status}）${r.error ? ` ${r.error}` : ""}`);
-      return runId;
+  return waitCaseRun(ctx, run, s.id, runId);
+}
+
+async function archiveSession(ctx: Context, sessionId: string): Promise<void> {
+  await repo(Sessions).update({ id: sessionId, workspaceId: ctx.workspaceId }, { archived: true }).catch(() => undefined);
+}
+
+/** 等这条用例的 Agent 运行结束；需要人工确认的工具调用无法自动继续；不管结果如何，评估会话都归档 */
+async function waitCaseRun(ctx: Context, run: EvalRunRow, sessionId: string, runId: string): Promise<string> {
+  const { cancelStudioRun } = await import("../studio/wiring");
+  const agent = (await resource({ ...ctx, trusted: true }, run.agentId, "agent").catch(() => null)) as Resource<AgentConfig> | null;
+  const deadline = Date.now() + ((agent?.data.timeoutSeconds || 180) + 30) * 1000;
+  try {
+    for (;;) {
+      const r = await repo(Runs).findOne({ where: { id: runId }, select: { id: true, status: true } });
+      if (r && !RUNNING_STATUSES.includes(r.status)) {
+        if (r.status !== "completed") throw new Error(msg("Agent 运行没有完成"));
+        return runId;
+      }
+      if (r?.status === "awaiting_approval") {
+        await cancelStudioRun({ ...ctx, system: true }, runId).catch(() => undefined);
+        throw new Error(msg("需要人工确认的工具调用，评估无法自动继续"));
+      }
+      const latest = await repo(EvalRuns).findOne({ where: { id: run.id }, select: { id: true, status: true } });
+      if (latest?.status === "cancelled" || Date.now() > deadline) {
+        await cancelStudioRun({ ...ctx, system: true }, runId).catch(() => undefined);
+        throw new Error(latest?.status === "cancelled" ? msg("评估已取消") : msg("Agent 运行超时"));
+      }
+      await new Promise((res) => setTimeout(res, 300));
     }
-    if (r?.status === "awaiting_approval") {
-      await cancelStudioRun(ctx, runId).catch(() => undefined);
-      throw new Error(msg("需要人工确认的工具调用，评估无法自动继续"));
-    }
-    const latest = await repo(EvalRuns).findOne({ where: { id: run.id }, select: { id: true, status: true } });
-    if (latest?.status === "cancelled" || Date.now() > deadline) {
-      await cancelStudioRun(ctx, runId).catch(() => undefined);
-      throw new Error(latest?.status === "cancelled" ? msg("评估已取消") : msg("Agent 运行超时"));
-    }
-    await new Promise((res) => setTimeout(res, 300));
+  } finally {
+    await archiveSession(ctx, sessionId);
   }
+}
+
+/** 会话被彻底删除：评估结果里存的那份对话内容一并删掉（不留副本） */
+onPurge("conversation", async (ctx, a) => {
+  await repo(EvalResults).delete({ workspaceId: ctx.workspaceId, sessionId: a.id });
+});
+
+/** 保留期：早于期限的评估结果删除（与运行明细同一期限）；没有结果的旧评估任务一并删除 */
+export async function pruneEvalResults(cutoff: number): Promise<number> {
+  const r = await repo(EvalResults).delete({ createdAt: LessThan(cutoff), status: In(["done", "error", "cancelled"]) });
+  const old = await repo(EvalRuns).find({ where: { createdAt: LessThan(cutoff) }, select: { id: true } });
+  for (const run of old) if (!(await repo(EvalResults).existsBy({ evalRunId: run.id }))) await repo(EvalRuns).delete({ id: run.id });
+  return Number(r.affected ?? 0);
 }

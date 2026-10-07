@@ -4,7 +4,7 @@ import type { EvalMetricKey, EvalMetricSpec } from "../../../shared/types";
 export type JudgeConfig = { providerId: string; model: string };
 export type EvalStatus = { available: boolean; judge: (JudgeConfig & { name: string }) | null; providers: { id: string; name: string; model: string }[]; isOwner: boolean };
 export type MetricResult = { id: string; key: EvalMetricKey; name: string; threshold: number; score?: number; success?: boolean; reason?: string; skipped?: string[]; error?: string };
-export type EvalRunSummary = { passRate: number | null; metrics: Record<string, { name: string; key: string; avg: number | null; passRate: number | null; n: number }> };
+export type EvalRunSummary = { passRate: number | null; metrics: Record<string, { name: string; key: string; avg: number | null; passRate: number | null; n: number }>; errors?: number };
 export type EvalRun = {
   id: string;
   kind: "records" | "dataset" | "auto";
@@ -41,6 +41,7 @@ export type EvalResult = {
   createdAt: number;
   finishedAt: number | null;
   hidden: boolean;
+  inputHidden: boolean;
 };
 export type EvalRunDetail = EvalRun & { results: EvalResult[] };
 export type AgentQuality = {

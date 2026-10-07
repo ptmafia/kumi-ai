@@ -51,7 +51,8 @@ export const missingFields = (key: MetricKey, c: EvalCase): string[] => REQUIRES
 
 async function buildMetric(spec: MetricSpec, judge: unknown) {
   const { metrics: M, testCase } = await deepeval();
-  const common = { threshold: spec.threshold, model: judge, asyncMode: false } as any;
+  // 不要进度动画与详细输出：服务端日志是 JSON，进度条会写进 stderr
+  const common = { threshold: spec.threshold, model: judge, asyncMode: false, showIndicator: false, verboseMode: false } as any;
   const P = testCase.SingleTurnParams;
   switch (spec.key) {
     case "answer_relevancy":

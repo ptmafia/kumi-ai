@@ -92,6 +92,8 @@ export type StoreListingRow = {
   updatedAt: number;
 };
 export type AppTokenRow = { tokenHash: string; workspaceId: string; userId: string; appRef: string; scopes: string; readOnly: boolean; expiresAt: number; createdAt: number };
+export type SessionSandboxRow = { sessionId: string; workspaceId: string; provider: string; sandboxId: string; template: string; updatedAt: number };
+export type PublishLockRow = { lockKey: string; holder: string; expiresAt: number };
 export type AppDataRow = { appRef: string; workspaceId: string; userId: string; key: string; value: string; size: number; updatedAt: number };
 export type InterruptedEffectRow = { id: string; workspaceId: string; sessionId: string; staleRunId: string; toolCallId: string; tool: string; label: string | null; argsHash: string; args: string; createdAt: number; announcedRunId: string | null; acknowledgedAt: number | null };
 
@@ -120,6 +122,8 @@ export let AppInstalls: EntitySchema<AppInstallRow>;
 export let AppData: EntitySchema<AppDataRow>;
 export let StoreListings: EntitySchema<StoreListingRow>;
 export let AppTokens: EntitySchema<AppTokenRow>;
+export let SessionSandboxes: EntitySchema<SessionSandboxRow>;
+export let PublishLocks: EntitySchema<PublishLockRow>;
 
 /**
  * 一份实体定义，三方言共用。dialect 参数只用来给大 JSON 列选 `longtext`（spec §4.3），
@@ -540,7 +544,31 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     indices: [{ name: "idx_app_tokens_expires", columns: ["expiresAt"] }],
   });
 
+  // 会话的内置 E2B 沙箱 id：跨实例 / 跨重启重连同一个沙箱（迁移 1758000015000）
+  SessionSandboxes = new EntitySchema<SessionSandboxRow>({
+    name: "session_sandboxes",
+    columns: {
+      sessionId: key({ primary: true }),
+      workspaceId: key({ nullable: false }),
+      provider: key({ nullable: false }),
+      sandboxId: key({ nullable: false }),
+      template: key({ nullable: false }),
+      updatedAt: ms({ nullable: false }),
+    },
+    indices: [{ name: "idx_session_sandboxes_ws", columns: ["workspaceId"] }],
+  });
+
+  // 应用发布的跨实例互斥锁（迁移 1758000015100）：lockKey 是 sha256(空间 + 作者 + 规范化应用名)
+  PublishLocks = new EntitySchema<PublishLockRow>({
+    name: "publish_locks",
+    columns: {
+      lockKey: key({ primary: true, length: 64 }),
+      holder: key({ nullable: false }),
+      expiresAt: ms({ nullable: false }),
+    },
+  });
+
   return [Users, AuthSessions, Workspaces, Memberships, Resources, Sessions, Runs,
     Messages, Events, Actions, ApiKeys, OAuthStates, Audit, ResourceVersions, Idempotency,
-    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, AppInstalls, AppData, StoreListings, AppTokens];
+    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, AppInstalls, AppData, StoreListings, AppTokens, SessionSandboxes, PublishLocks];
 }

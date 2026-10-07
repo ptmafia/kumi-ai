@@ -19,7 +19,7 @@ docker build -t registry.example.com/pi-studio:$(git rev-parse --short HEAD) \
   --build-arg APP_VERSION=$(git rev-parse --short HEAD) .
 ```
 
-- 基于 `node:24-bookworm-slim`，以 `node` 用户（uid 1000）运行，`tini` 作为 PID 1 转发 `SIGTERM`。
+- 运行镜像基于 `node:24-bookworm-slim`，以 `node` 用户（uid 1000）运行；服务自己处理 `SIGTERM`（两阶段排空），直接作为 PID 1 运行。
 - 只写 `/data`（`DATA_DIR`）和 `/tmp`；根文件系统可以只读。
 - 不要把 `.env` 打进镜像：配置全部用环境变量注入（`.dockerignore` 已排除）。
 - `APP_VERSION` 会写进前端的 `version.json` 与 API 响应头 `x-app-version`：发布后，已打开的页面会提示「Studio 已更新，刷新后使用新版本」。
@@ -131,7 +131,7 @@ Kubernetes 示例见 [`deploy/k8s/studio.yaml`](../deploy/k8s/studio.yaml)（Sta
 ## 8. 安全要点
 
 - 会话 Cookie：生产为 `__Host-pi_session`（Secure、HttpOnly、SameSite=Strict），同站子域无法写入或覆盖。
-- 页面带 CSP（`script-src 'self'`、`frame-ancestors 'self'`）、`X-Frame-Options`、HSTS。
+- 页面带 `frame-ancestors 'self'` 与 `X-Frame-Options`（防点击劫持）、HSTS；资产预览在 AssetFrame 的沙箱与内层 CSP 里运行。
 - 成员只能用一次性邀请链接加入（7 天有效）；首次初始化需要 `SETUP_TOKEN`。
 - 登录按真实客户端 IP 与邮箱双重限流（需要正确设置 `TRUST_PROXY`）。
 - API Key：限定了 Agent 的 Key 只能访问这些 Agent；不限定的编辑者 Key 等同编辑者（可以审批，见 [API.md](API.md)），请按最小权限发放。

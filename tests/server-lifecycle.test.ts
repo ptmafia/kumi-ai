@@ -69,8 +69,8 @@ test("SIGTERM 排空：readyz 立即 503，排空期间普通请求照常；随�
     // 安全头（安全审查 C5）：页面不允许被别的站点嵌入（防点击劫持），脚本只能来自本站
     const csp = page.headers.get("content-security-policy") || "";
     assert.match(csp, /frame-ancestors 'self'/);
-    assert.match(csp, /script-src 'self'/);
-    assert.match(csp, /object-src [^;]*https:/, "项目预览用 <object> 嵌 https 预览地址");
+    // 不能收紧 script-src：资产预览的 srcdoc / blob 文档继承页面 CSP，会让 HTML 资产里的内联脚本失效（终审 Critical 1）
+    assert.doesNotMatch(csp, /script-src|default-src/);
     assert.equal(page.headers.get("x-frame-options"), "SAMEORIGIN");
     assert.equal(api.headers.get("x-frame-options"), "SAMEORIGIN");
     assert.ok(existsSync(join(dir, "data", ".server-lock")));

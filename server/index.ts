@@ -88,23 +88,13 @@ const server = createServer((req, res) => {
     else res.destroy();
   });
 });
-/** 页面的内容安全策略（与 index.html 里的 meta 同时生效）：脚本只来自本站；预览窗口（<object> 嵌 https 预览地址、PDF 的 blob）、
- * 应用 / 资产窗口（iframe 嵌 https 发布地址）照常；图片只允许本站、data（应用图标）与 blob。 */
-const PAGE_CSP = [
-  "default-src 'self'",
-  "script-src 'self'",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
-  "font-src 'self' data:",
-  "connect-src 'self'",
-  "frame-src https:",
-  "object-src 'self' blob: https:",
-  "media-src 'self' blob:",
-  "worker-src 'self' blob:",
-  "base-uri 'self'",
-  "form-action 'self'",
-  "frame-ancestors 'self'",
-].join("; ");
+/**
+ * 页面的内容安全策略头：只做防点击劫持（frame-ancestors，meta 里表达不了）。
+ * 不在这里收紧 script-src 等：资产预览用 srcdoc / blob 文档，它们**继承**页面的 CSP，
+ * 收紧会让 HTML 资产里的内联脚本全部失效（资产的隔离由 AssetFrame 自己的 sandbox + 内层 CSP 负责，
+ * 页面本身的 frame-src / img-src 限制在 index.html 的 meta 里）。
+ */
+const PAGE_CSP = "frame-ancestors 'self'";
 // 负载均衡的空闲连接超时通常 60s：Node 的 keepAlive 要比它长，否则会偶发 502（LB 复用了 Node 已关的连接）
 server.keepAliveTimeout = num("KEEP_ALIVE_TIMEOUT_MS", 65_000);
 server.headersTimeout = server.keepAliveTimeout + 1_000;

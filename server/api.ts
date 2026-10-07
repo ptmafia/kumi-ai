@@ -96,6 +96,7 @@ import { openSessionStore, deleteSessionStorage } from "./studio/sessions";
 import { readSessionDetail, readEntryImage, RUN_SUMMARY_COLUMNS } from "./studio/session-read";
 import { builtinSkillCommands } from "./studio/builtin-skills";
 import { log } from "./log";
+import { registerGauge } from "./metrics";
 import { acceptInvite, createInvite, inviteInfo, listInvites, revokeInvite } from "./invites";
 import { sessionTree, navigateSession, resendFrom, labelEntry } from "./studio/branches";
 import { builtinCatalog } from "./studio/catalog";
@@ -161,6 +162,7 @@ function checkSetupToken(given: unknown) {
 }
 /** 打开着的运行事件流：停机前逐个发 {type:"reconnect"} 并结束，前端立即从游标续传到别的实例（事件在 events 表里）。 */
 const openRunStreams = new Set<() => void>();
+registerGauge("sse_streams_open", () => openRunStreams.size);
 export function closeAllRunStreams(): number {
   const n = openRunStreams.size;
   for (const close of [...openRunStreams]) close();

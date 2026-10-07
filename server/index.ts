@@ -28,6 +28,7 @@ const PRESTOP_DELAY_MS = num("PRESTOP_DELAY_MS", production ? 5_000 : 0);
 const { handleApi, closeAllRunStreams } = await import("./api");
 const { serveStatic } = await import("./http-static");
 const { handleHealth, configureHealth, appVersion } = await import("./health");
+const { handleMetrics, countHttp } = await import("./metrics");
 const lifecycle = await import("./lifecycle");
 const { acquireProcessLock } = await import("./process-lock");
 const { dataDir } = await import("./store");
@@ -54,7 +55,7 @@ const server = createServer((req, res) => {
     // 安全头（安全审查 C5）：不允许别的站点嵌入 Studio（防点击劫持审批按钮）；https 部署加 HSTS
     res.setHeader("X-Frame-Options", "SAMEORIGIN");
     if (config.cookieSecure) res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
-    if (handleHealth(req, res)) return;
+    if (handleHealth(req, res) || handleMetrics(req, res)) return;
     const reqId = String(req.headers["x-request-id"] || "").slice(0, 100) || randomUUID();
     (req as { reqId?: string }).reqId = reqId;
     res.setHeader("X-Request-Id", reqId);
@@ -70,6 +71,7 @@ const server = createServer((req, res) => {
       const started = Date.now();
       res.once("finish", () => {
         const fields = { reqId, method: req.method, path: req.url?.split("?")[0], status: res.statusCode, ms: Date.now() - started };
+        countHttp(req.method, res.statusCode, fields.ms);
         if (res.statusCode >= 500) log.warn("请求失败", fields);
         else if (req.method === "GET") log.debug("请求", fields);
         else log.info("请求", fields);

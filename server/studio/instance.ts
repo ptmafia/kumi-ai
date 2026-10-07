@@ -15,6 +15,7 @@ import { repo } from "../db/data-source.ts";
 import { Runs } from "../db/entities.ts";
 import { dataDir, now } from "../store";
 import { harnessRuns, requestRunCancel } from "./concurrency";
+import { inc } from "../metrics";
 
 /** 缺省实例 id：DATA_DIR/.instance-id 里的值，没有就生成一个并写下（主机名-随机），重启后不变。 */
 export function resolveInstanceId(dir: string): string {
@@ -70,6 +71,7 @@ export async function heartbeatOnce(): Promise<void> {
       if (r.status === "interrupted" || (r.instanceId && r.instanceId !== INSTANCE_ID)) requestRunCancel(r.id, LOST_OWNERSHIP_REASON);
   } catch (e) {
     lastHeartbeatFailAt = now();
+    inc("heartbeat_failures_total");
     console.warn("[instance] 心跳写入失败：" + (e instanceof Error ? e.message : String(e)));
   }
 }
@@ -91,7 +93,10 @@ export async function reclaimStaleRuns(): Promise<{ reclaimed: number }> {
   if (!rows.length) return { reclaimed: 0 };
   const { interruptRuns } = await import("./recovery");
   const n = await interruptRuns(rows.map((r) => r.id), [...new Set(rows.map((r) => r.sessionId))], "驱动该运行的实例已失联；外部动作不会自动重试，请核实执行记录。");
-  if (n) console.warn(`[instance] 回收了 ${n} 个失联的运行`);
+  if (n) {
+    inc("runs_reclaimed_total", {}, n);
+    console.warn(`[instance] 回收了 ${n} 个失联的运行`);
+  }
   return { reclaimed: n };
 }
 

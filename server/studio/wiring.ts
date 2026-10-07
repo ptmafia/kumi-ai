@@ -87,6 +87,7 @@ import {
   MAX_RUNS_PER_WORKSPACE,
 } from "./concurrency";
 import { assertAcceptingRuns, isDraining } from "../lifecycle";
+import { inc } from "../metrics";
 import type { AgentConfig, Resource, SkillConfig } from "../../shared/types";
 
 /** 等待某次运行真正落定（成功/失败都算）。如果这个 runId 已经不在飞行中（要么
@@ -486,10 +487,14 @@ export async function runWithHarness(
   // 纯内存聚合判断（harnessRuns.size），数据库约束表达不了。下面的建行事务是让出
   // 点，若等它提交后才登记，并发请求会同时读到旧的 totalRunCount 双双通过、静默
   // 超限。所以检查通过后立刻写入占位，事务提交后再换成真正的驱动 Promise。
-  if (totalRunCount() >= MAX_CONCURRENT_RUNS)
+  if (totalRunCount() >= MAX_CONCURRENT_RUNS) {
+    inc("runs_rejected_total", { reason: "instance_limit" });
     throw new ApiError(429, "当前运行数量已达上限，请稍后重试", { retryAfter: 5 });
-  if (workspaceRunCount(ctx.workspaceId) >= MAX_RUNS_PER_WORKSPACE)
+  }
+  if (workspaceRunCount(ctx.workspaceId) >= MAX_RUNS_PER_WORKSPACE) {
+    inc("runs_rejected_total", { reason: "workspace_limit" });
     throw new ApiError(429, `这个工作空间同时运行的任务已达上限（${MAX_RUNS_PER_WORKSPACE} 个），请等当前任务结束后再试`, { retryAfter: 5 });
+  }
   const runId = id("run");
   // 附件存盘（预检都过了才落盘；base64 不再随请求对象在内存里流转）。存盘是让出点，但不影响上面的
   // 并发判断——下面的占位在同一个同步区间里重新检查上限。
@@ -1175,6 +1180,7 @@ async function driveStudioRun(
         );
         await releaseSession();
         if (!finalized.affected) return;
+        inc("runs_finished_total", { status: finalStatus });
         await repo(Events).insert({
           workspaceId: ctx.workspaceId,
           runId,

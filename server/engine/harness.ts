@@ -57,6 +57,7 @@ import { sessionApprovalMode } from "./approval-mode";
 import { toolNeedsApproval } from "./tools";
 import { createPayloadHook, createTurnGuard } from "./generation";
 import { createAfterToolHook } from "./tool-hooks";
+import { NO_ONE_TO_ANSWER_PROMPT } from "./interactive";
 import { builtinSkillsFor } from "./builtin-skills";
 import { skillResourcesFor, promptTemplatesFor } from "./skills-resources";
 import {
@@ -474,7 +475,9 @@ export async function createHarness(
           }
         }
         try {
-          return buildSystemPrompt(promptCfg, sk, mem, subs, rec?.tc.sandboxSkills);
+          const prompt = buildSystemPrompt(promptCfg, sk, mem, subs, rec?.tc.sandboxSkills);
+          // 没有人能回答问题（API Key、应用 / 外部发起；Solo 已有自己的一节）：按合理假设继续并写明假设（交互卡片 §3.1）
+          return rec?.tc.noOneToAnswer && promptCfg.soloMode !== true ? prompt + NO_ONE_TO_ANSWER_PROMPT : prompt;
         } catch (e) {
           console.warn("[harness] 系统提示词拼接失败，退回纯指令：" + (e instanceof Error ? e.message : String(e)));
           return a.data.prompt;

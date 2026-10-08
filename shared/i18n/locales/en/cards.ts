@@ -122,5 +122,12 @@ const dict: Record<string, string> = {
   "动作「{name}」的可修改字段「{path}」不在参数里": "Editable field \"{path}\" of action \"{name}\" isn't one of its parameters",
   "audit::修改后执行": "Edited and ran a tool call",
   "打开后，Agent 可以用卡片展示数据和选项，也可以用表单向你提问。": "When on, the agent can show data and options as cards and ask you questions with a form.",
+  "有一个问题在等你回答：{name}": "A question is waiting for your answer: {name}",
+  "audit::回答 Agent 的提问": "Answered an agent's question",
+  "回答问题需要登录 Kumi": "Sign in to Kumi to answer questions",
+  "这个问题不存在": "This question doesn't exist",
+  "这个问题已经回答过或已过期": "This question has already been answered or has expired",
+  "这个问题不能跳过": "This question can't be skipped",
+  "回答里有几项要改一下": "Some answers need changes",
 };
 export default dict;

@@ -10,7 +10,8 @@ import { log } from "../log";
 /** role：所有者改了你的角色或把所有者身份转让给你（K-15） */
 /** setup_request：成员请所有者完成系统集成的设置（K-02） */
 /** approval_pending：有操作等你确认了一段时间（K-31） */
-export type NotificationKind = "share" | "transfer" | "handover" | "role" | "setup_request" | "approval_pending";
+/** question_pending：有问题等你回答了一段时间（交互卡片 ask_user） */
+export type NotificationKind = "share" | "transfer" | "handover" | "role" | "setup_request" | "approval_pending" | "question_pending";
 
 export async function notify(n: { workspaceId: string; userId: string; actorId: string; kind: NotificationKind; assetId: string | null; data: Record<string, unknown> }): Promise<void> {
   if (!n.userId || n.userId === n.actorId) return;

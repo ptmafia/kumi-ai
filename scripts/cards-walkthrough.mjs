@@ -509,7 +509,11 @@ try {
     }
     checks++;
     if (!heights.zh || !heights.ja) throw new Error("没找到对比卡片的长正文");
-    if (heights.zh.now !== heights.ja.now) errors.push(`[日文断行] 同一段中文正文的折行点不同：中文界面 ${heights.zh.now}；日文界面 ${heights.ja.now}`);
+    // 日文界面用日文字体（字宽与标点宽度不同），折行点不会和中文界面完全一样；要求的是不再按日文词组提前折行：
+    // 行数比「套用词组断行」少，并且和中文界面最多差一行
+    const count = (x) => x.split(",").length;
+    if (!(count(heights.ja.now) < count(heights.ja.before)) || Math.abs(count(heights.ja.now) - count(heights.zh.now)) > 1)
+      errors.push(`[日文断行] 中文正文：中文界面 ${count(heights.zh.now)} 行，日文界面 ${count(heights.ja.now)} 行，套用词组断行 ${count(heights.ja.before)} 行`);
     console.log(`  对比卡片长正文的折行点（每行第一个字的序号）：中文界面 ${heights.zh.now}；日文界面 ${heights.ja.now}；日文界面若套用词组断行 ${heights.ja.before}`);
   });
   await setLocale("zh");

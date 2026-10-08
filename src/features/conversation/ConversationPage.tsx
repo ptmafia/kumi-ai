@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { StartReviewDialog } from "../reviews/StartReviewDialog";
 import { useActionCardInView } from "./useActionCardInView";
 import { Activity, ArrowDown, CircleAlert, Lock, MessageSquareOff, MoreHorizontal, Share2 } from "lucide-react";
 import type { Bootstrap } from "../../../shared/types";
@@ -189,6 +190,9 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
         />
       )}
       {actions.dialogs}
+      {c.reviewing && (
+        <StartReviewDialog sessionId={sessionId} stepId={c.reviewing.stepId} title={c.reviewing.title} me={data.user.id} onClose={c.closeReviewing} onStarted={c.reloadReviews} />
+      )}
       {evalTarget?.mode === "evaluate" && session && (
         <StartEvalDialog agents={[{ id: session.agentId, name: c.agent?.name ?? "" }]} sets={[]} initial={{ kind: "records", agentId: session.agentId, runIds: [evalTarget.runId] }} onClose={() => setEvalTarget(null)} />
       )}

@@ -70,9 +70,12 @@ export function PreviewPanel({ preview, args, editing, onArgs }: { preview: Prev
           ))}
         </dl>
       )}
-      <div className="min-w-0 rounded-md border border-warn-border bg-surface p-3">
-        <Body card={card} degraded={false} state={state} setState={setState} readOnly warnAt={warnLookup(card.warnings)} />
-      </div>
+      {/* 只有影响面、没有组件数据（例如改预算只列前后两个值）时不画空的组件 */}
+      {!((preview.component === "diff" || preview.component === "table") && !(card.data as { rows?: unknown[] }).rows?.length) && (
+        <div className="min-w-0 rounded-md border border-warn-border bg-surface p-3">
+          <Body card={card} degraded={false} state={state} setState={setState} readOnly warnAt={warnLookup(card.warnings)} />
+        </div>
+      )}
       {card.warnings.length > 0 && (
         <ul aria-label={t("渠道提示")} className="m-0 flex list-none flex-col gap-0.5 p-0">
           {card.warnings.map((w) => (

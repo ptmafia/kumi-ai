@@ -58,3 +58,45 @@ Graph API 接受 `Authorization: Bearer <令牌>` 请求头，`bearer` 认证直
 - 列表接口分页：响应里有 `paging.next`；在动作里加 `limit` 和 `after` 参数。
 - 错误体形如 `{ "error": { "message": "...", "type": "OAuthException", "code": 190 } }`；`code: 190` 表示令牌失效，请用户重新填或重新连接；`code: 200` 一类是权限不够。
 - 频率限制按应用和广告账户计算，报表接口不要高频调用。
+
+## 写操作的预览
+
+建广告、改预算前让用户看到「发出去的样子」和影响面（写法见 SKILL.md「写操作的预览」）。
+
+**新建广告创意**（`POST /act_{ad_account_id}/adcreatives`，请求体里 `object_story_spec.link_data` 是文案与链接）：
+
+```json
+"preview": {
+  "component": "meta_ad",
+  "fields": {
+    "pageName": "/page_name",
+    "placement": "feed",
+    "primaryText": "/object_story_spec/link_data/message",
+    "headline": "/object_story_spec/link_data/name",
+    "description": "/object_story_spec/link_data/description",
+    "media": "/object_story_spec/link_data/picture",
+    "cta": "/object_story_spec/link_data/call_to_action/type",
+    "linkUrl": "/object_story_spec/link_data/link"
+  },
+  "editable": ["/object_story_spec/link_data/message", "/object_story_spec/link_data/name", "/object_story_spec/link_data/description"]
+}
+```
+
+`page_name` 不是平台参数，可以在动作的 `input` 里声明成可选参数让模型带上主页名，只用于预览（平台会忽略多余字段时才这样做；否则 `pageName` 写成常量）。正文超过 125 字、标题超过 40 字时确认卡会提示「可能被折叠」。
+
+**改广告系列日预算**（`POST /{campaign_id}`，请求体 `{ "daily_budget": 80000 }`，单位是账户币种的最小单位，例如分）：先加一个读操作 `get_campaign`（`GET /{campaign_id}`，`fields=name,daily_budget,status`），再：
+
+```json
+"preview": {
+  "component": "diff",
+  "fields": {},
+  "lookups": [{ "id": "current", "action": "get_campaign", "input": { "campaign_id": "/campaign_id", "fields": "name,daily_budget,status" } }],
+  "impact": [
+    { "label": "当前日预算", "value": "lookup:current#/daily_budget", "format": "count" },
+    { "label": "新的日预算", "value": "/daily_budget", "format": "count" }
+  ],
+  "editable": ["/daily_budget"]
+}
+```
+
+`diff` 组件的数据是 `rows: [{ label, before, after }]`，平台接口不会直接返回这个形状，所以这里 `fields` 留空、用 `impact` 把前后两个值并排列出来（确认卡上醒目显示），用户在「修改」里只能改 `daily_budget`。

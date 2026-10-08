@@ -3,7 +3,7 @@ name: integration-creator
 description: 创建或完善系统集成（连接外部平台的 HTTP 接口，例如 Google Sheets、Meta 广告、Slack、GitHub、Notion）。当用户要求"连上某个平台 / 接入某个 API / 让 Agent 能读写某个系统 / 给某个集成加动作、改参数"时使用。用 save_integration 保存后，请用户在界面里填凭据或授权，再用 test_integration 逐个试调动作；用户在界面里发布后绑定给 Agent（每个动作是一个工具）或在应用里调用。
 metadata:
   builtin: "true"
-  version: "1.2"
+  version: "1.3"
 ---
 
 # 集成构建
@@ -60,6 +60,31 @@ metadata:
    - 把 slug 和动作名告诉做应用的人（或做应用的 Agent）。
    - 以后要加动作、改参数：在任何会话里让开了「允许创建系统集成」的 Agent 接着改，先 `get_integration` 读出当前定义。
 
+## 写操作的预览（preview）
+
+会发出去、花钱、改配置的写操作（发邮件、建广告、改预算、发帖），给动作加一个 `preview`：用户在确认卡上看到「发出去的样子」和影响面（收件人数、预算变化），还能改了再执行。预览只来自这次要提交的参数和读操作的结果，不由模型另写，所以和实际发出去的一致。
+
+```json
+"preview": {
+  "component": "email",
+  "fields": { "subject": "/subject", "html": "/content/html", "fromName": "/from/name", "fromAddress": "/from/email", "recipients": "lookup:list#/member_count", "sendAt": "/send_at" },
+  "lookups": [{ "id": "list", "action": "get_list", "input": { "list_id": "/list_id" } }],
+  "impact": [
+    { "label": "收件人数", "value": "lookup:list#/member_count", "format": "count" },
+    { "label": "发送时间", "value": "/send_at", "format": "datetime" }
+  ],
+  "editable": ["/subject", "/preheader", "/content/html", "/send_at"]
+}
+```
+
+- `component`：`email`、`meta_ad`、`google_ad`、`channel_post`、`diff`（变更前后，预算 / 出价 / 状态）、`table`。每种组件的字段见 `references/` 里各平台的例子和 Kumi 文档 CARDS.md。
+- `fields`：组件字段 ← 参数的 JSON Pointer（以 `/` 开头，参数里必须有）、`lookup:<id>#<pointer>`（查数结果），或常量（例如固定的 `"cta": "SHOP_NOW"`）。
+- `lookups`（最多 3 个）：确认前用**同一集成的读操作**查出影响面，例如改预算前读当前预算、发邮件前读列表人数。输入里 `/pointer` 从参数取值。每次 5 秒，查不到时那一条显示「没能取到」，不挡确认。
+- `impact`（最多 4 条）：醒目展示的影响面，值只能取参数或查数结果；`format`：`count` / `currency` / `percent` / `datetime` / `text`。
+- `editable`：允许用户在确认卡上改的参数路径（文案、主题、发送时间、预算这类）。账户 id、收件列表这类改了就换对象的参数不要放进来。
+- 只能写在写操作（`effect: "write"`）上；保存时会校验路径、组件和查数动作。
+- 平台没有合适的读接口时可以不写 `lookups`，只用参数做预览。
+
 ## 改已有集成
 
 先 `get_integration` 读出完整定义，在它的基础上改，`save_integration` 时带上 `id` 和**完整的**定义（不是只传改动的部分）。改了 `baseUrl`、OAuth 令牌地址的主机或 `clientId`，已经保存的凭据会被清空；改已有集成时 `clientId` 原样带上（所有者登记的值），用户要重新连接——改之前告诉用户。
@@ -95,8 +120,9 @@ metadata:
 
 接这些平台前先读对应的参考文件（授权地址、令牌地址、常用 scope、基础地址、注意事项）：
 
-- Google（Sheets、Drive、Calendar、Gmail）：`references/google.md`
+- Google（Sheets、Drive、Calendar、Gmail、Google Ads）：`references/google.md`
 - Meta（Graph API、Marketing API、Instagram）：`references/meta.md`
+- 邮件发送（SendGrid、Mailchimp、Amazon SES）：`references/email.md`
 - Slack：`references/slack.md`
 - GitHub：`references/github.md`
 - Notion：`references/notion.md`

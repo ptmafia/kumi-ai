@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "@/api";
 import type { AppDetail, AppSummary } from "../../../shared/types";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AppIcon } from "./AppIcon";
 import { t } from "@/lib/i18n";
@@ -33,30 +33,32 @@ export function AppPreviewDialog({ app, onClose, onOpen }: { app: AppSummary; on
             </div>
           </div>
         </DialogHeader>
-        <p className="m-0 text-ui whitespace-pre-wrap text-ink-2">{app.description || t("没有简介")}</p>
-        <section className="flex flex-col gap-2 rounded-lg border border-border-soft bg-surface-2 p-3">
-          <p className="m-0 text-ui font-medium text-ink">{t("需要的权限")}</p>
-          {error ? (
-            <p role="alert" className="m-0 text-caption text-err-fg">
-              {t("加载失败：{error}", { error })}
-            </p>
-          ) : !detail ? (
-            <Skeleton className="h-10 w-full" />
-          ) : detail.permissions.length === 0 ? (
-            <p className="m-0 text-caption text-ink-3">{t("不需要任何权限，只是一个页面。")}</p>
-          ) : (
-            <ul className="m-0 flex list-disc flex-col gap-1 pl-5 text-caption text-ink-2">
-              {detail.permissions.map((p) => (
-                <li key={p.scope}>{p.label}</li>
-              ))}
-            </ul>
-          )}
-          {detail && detail.manifest.tools.length > 0 && (
-            <p className="m-0 text-caption text-ink-2">
-              {detail.manifest.tools.length === 1 ? t("还给 Agent 提供 1 个工具。") : t("还给 Agent 提供 {n} 个工具。", { n: detail.manifest.tools.length })}
-            </p>
-          )}
-        </section>
+        <DialogBody>
+          <p className="m-0 text-ui whitespace-pre-wrap text-ink-2">{app.description || t("没有简介")}</p>
+          <section className="flex flex-col gap-2 rounded-lg border border-border-soft bg-surface-2 p-3">
+            <p className="m-0 text-ui font-medium text-ink">{t("需要的权限")}</p>
+            {error ? (
+              <p role="alert" className="m-0 text-caption text-err-fg">
+                {t("加载失败：{error}", { error })}
+              </p>
+            ) : !detail ? (
+              <Skeleton className="h-10 w-full" />
+            ) : detail.permissions.length === 0 ? (
+              <p className="m-0 text-caption text-ink-3">{t("不需要任何权限，只是一个页面。")}</p>
+            ) : (
+              <ul className="m-0 flex list-disc flex-col gap-1 pl-5 text-caption text-ink-2">
+                {detail.permissions.map((p) => (
+                  <li key={p.scope}>{p.label}</li>
+                ))}
+              </ul>
+            )}
+            {detail && detail.manifest.tools.length > 0 && (
+              <p className="m-0 text-caption text-ink-2">
+                {detail.manifest.tools.length === 1 ? t("还给 Agent 提供 1 个工具。") : t("还给 Agent 提供 {n} 个工具。", { n: detail.manifest.tools.length })}
+              </p>
+            )}
+          </section>
+        </DialogBody>
         <DialogFooter>
           <Button variant="secondary" onClick={onClose}>
             {t("关闭")}

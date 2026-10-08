@@ -6,7 +6,7 @@ import { go } from "@/app/useRoute";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -185,86 +185,88 @@ export function StartEvalDialog({
               : t("让 Agent 逐条回答评估集里的用例，再打分；可以和上一次比较，确认改动没有让效果变差。")}
           </DialogDescription>
         </DialogHeader>
-        <div className="flex min-w-0 flex-col gap-4">
-          {!single && (
-            <Segmented
-              aria-label={t("评估什么")}
-              value={kind}
-              onChange={setKind}
-              options={[
-                { value: "records", label: t("运行记录") },
-                { value: "dataset", label: t("评估集") },
-              ]}
-            />
-          )}
-          {!single && (
-            <label className="flex flex-col gap-1.5">
-              <span className="text-caption font-medium text-ink-2">{t("Agent")}</span>
-              <Select value={agentId} onValueChange={setAgentId}>
-                <SelectTrigger aria-label={t("Agent")} className="w-full sm:w-80">
-                  <SelectValue placeholder={t("选择 Agent…")} />
-                </SelectTrigger>
-                <SelectContent>
-                  {agents.map((a) => (
-                    <SelectItem key={a.id} value={a.id}>
-                      {a.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </label>
-          )}
-          {kind === "records" && !single && (
-            <div className="flex flex-wrap items-end gap-3">
+        <DialogBody>
+          <div className="flex min-w-0 flex-col gap-4">
+            {!single && (
+              <Segmented
+                aria-label={t("评估什么")}
+                value={kind}
+                onChange={setKind}
+                options={[
+                  { value: "records", label: t("运行记录") },
+                  { value: "dataset", label: t("评估集") },
+                ]}
+              />
+            )}
+            {!single && (
               <label className="flex flex-col gap-1.5">
-                <span className="text-caption font-medium text-ink-2">{t("时间范围")}</span>
-                <Select value={range} onValueChange={setRange}>
-                  <SelectTrigger aria-label={t("时间范围")} className="w-44">
-                    <SelectValue />
+                <span className="text-caption font-medium text-ink-2">{t("Agent")}</span>
+                <Select value={agentId} onValueChange={setAgentId}>
+                  <SelectTrigger aria-label={t("Agent")} className="w-full sm:w-80">
+                    <SelectValue placeholder={t("选择 Agent…")} />
                   </SelectTrigger>
                   <SelectContent>
-                    {RANGES.map((r) => (
-                      <SelectItem key={r.value} value={r.value}>
-                        {r.label}
+                    {agents.map((a) => (
+                      <SelectItem key={a.id} value={a.id}>
+                        {a.name}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
               </label>
-              <label className="flex flex-col gap-1.5">
-                <span className="text-caption font-medium text-ink-2">{t("最多评估几条（最新的在前）")}</span>
-                <Input type="number" min={1} max={200} value={limit} onChange={(e) => setLimit(Math.max(1, Math.min(200, Number(e.target.value) || 1)))} className="w-28" />
+            )}
+            {kind === "records" && !single && (
+              <div className="flex flex-wrap items-end gap-3">
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-caption font-medium text-ink-2">{t("时间范围")}</span>
+                  <Select value={range} onValueChange={setRange}>
+                    <SelectTrigger aria-label={t("时间范围")} className="w-44">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {RANGES.map((r) => (
+                        <SelectItem key={r.value} value={r.value}>
+                          {r.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </label>
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-caption font-medium text-ink-2">{t("最多评估几条（最新的在前）")}</span>
+                  <Input type="number" min={1} max={200} value={limit} onChange={(e) => setLimit(Math.max(1, Math.min(200, Number(e.target.value) || 1)))} className="w-28" />
+                </label>
+              </div>
+            )}
+            {kind === "dataset" &&
+              (sets.length ? (
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-caption font-medium text-ink-2">{t("评估集")}</span>
+                  <Select value={setId} onValueChange={setSetId}>
+                    <SelectTrigger aria-label={t("评估集")} className="w-full sm:w-80">
+                      <SelectValue placeholder={t("选择评估集…")} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {sets.map((s) => (
+                        <SelectItem key={s.id} value={s.id}>
+                          {s.name} · {t("{n} 条用例", { n: s.cases })}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </label>
+              ) : (
+                <p className="m-0 text-ui text-ink-3">{t("还没有评估集：在「评估集」页新建，或从运行记录里「加入评估集」。")}</p>
+              ))}
+            <div className="flex flex-col gap-2">
+              <label className="flex items-center gap-2 text-ui text-ink-2">
+                <Checkbox checked={useDefault} onCheckedChange={(v) => setUseDefault(!!v)} />
+                {kind === "records" ? t("用默认指标（回答相关性、任务完成度）") : t("按评估集的内容自动选指标（有期望输出时比对正确性）")}
               </label>
+              {!useDefault && <MetricsPicker value={metrics} onChange={setMetrics} />}
             </div>
-          )}
-          {kind === "dataset" &&
-            (sets.length ? (
-              <label className="flex flex-col gap-1.5">
-                <span className="text-caption font-medium text-ink-2">{t("评估集")}</span>
-                <Select value={setId} onValueChange={setSetId}>
-                  <SelectTrigger aria-label={t("评估集")} className="w-full sm:w-80">
-                    <SelectValue placeholder={t("选择评估集…")} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {sets.map((s) => (
-                      <SelectItem key={s.id} value={s.id}>
-                        {s.name} · {t("{n} 条用例", { n: s.cases })}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </label>
-            ) : (
-              <p className="m-0 text-ui text-ink-3">{t("还没有评估集：在「评估集」页新建，或从运行记录里「加入评估集」。")}</p>
-            ))}
-          <div className="flex flex-col gap-2">
-            <label className="flex items-center gap-2 text-ui text-ink-2">
-              <Checkbox checked={useDefault} onCheckedChange={(v) => setUseDefault(!!v)} />
-              {kind === "records" ? t("用默认指标（回答相关性、任务完成度）") : t("按评估集的内容自动选指标（有期望输出时比对正确性）")}
-            </label>
-            {!useDefault && <MetricsPicker value={metrics} onChange={setMetrics} />}
           </div>
-        </div>
+        </DialogBody>
         <DialogFooter>
           <Button variant="secondary" onClick={onClose}>
             {t("取消")}
@@ -336,50 +338,52 @@ export function AddToSetDialog({ source, answer, passed, expected: existing, onC
           <DialogTitle>{t("加入评估集")}</DialogTitle>
           <DialogDescription>{t("这次的输入会成为一条回归用例。改好 Agent 之后重跑评估集，就能确认这个问题已经解决、且没有影响别的。")}</DialogDescription>
         </DialogHeader>
-        <div className="flex flex-col gap-3">
-          <label className="flex flex-col gap-1.5">
-            <span className="text-caption font-medium text-ink-2">{t("评估集")}</span>
-            <Select value={setId} onValueChange={setSetId} disabled={!sets}>
-              <SelectTrigger aria-label={t("评估集")}>
-                <SelectValue placeholder={t("正在加载…")} />
-              </SelectTrigger>
-              <SelectContent>
-                {(sets ?? []).map((s) => (
-                  <SelectItem key={s.id} value={s.id}>
-                    {s.name}
-                  </SelectItem>
-                ))}
-                <SelectItem value="__new__">{t("新建评估集…")}</SelectItem>
-              </SelectContent>
-            </Select>
-          </label>
-          {setId === "__new__" && (
-            <>
-              <Input aria-label={t("新评估集的名字")} placeholder={t("新评估集的名字")} value={newName} maxLength={120} onChange={(e) => setNewName(e.target.value)} />
-              <p className="m-0 text-caption text-ink-3">{t("新评估集默认工作空间成员都可以查看（用例里有这段对话的输入与期望输出）；建好后可以在评估集页改分享范围。")}</p>
-            </>
-          )}
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-baseline gap-2">
-              <label htmlFor="eval-add-expected" className="flex-1 text-caption font-medium text-ink-2">
-                {t("期望输出")}
-              </label>
-              {defaults.offerAnswer && expected !== answer && (
-                <Button type="button" variant="link" size="sm" className="h-auto p-0 text-caption" onClick={() => setExpected(answer)}>
-                  {t("用这次的回答")}
-                </Button>
-              )}
+        <DialogBody>
+          <div className="flex flex-col gap-3">
+            <label className="flex flex-col gap-1.5">
+              <span className="text-caption font-medium text-ink-2">{t("评估集")}</span>
+              <Select value={setId} onValueChange={setSetId} disabled={!sets}>
+                <SelectTrigger aria-label={t("评估集")}>
+                  <SelectValue placeholder={t("正在加载…")} />
+                </SelectTrigger>
+                <SelectContent>
+                  {(sets ?? []).map((s) => (
+                    <SelectItem key={s.id} value={s.id}>
+                      {s.name}
+                    </SelectItem>
+                  ))}
+                  <SelectItem value="__new__">{t("新建评估集…")}</SelectItem>
+                </SelectContent>
+              </Select>
+            </label>
+            {setId === "__new__" && (
+              <>
+                <Input aria-label={t("新评估集的名字")} placeholder={t("新评估集的名字")} value={newName} maxLength={120} onChange={(e) => setNewName(e.target.value)} />
+                <p className="m-0 text-caption text-ink-3">{t("新评估集默认工作空间成员都可以查看（用例里有这段对话的输入与期望输出）；建好后可以在评估集页改分享范围。")}</p>
+              </>
+            )}
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-baseline gap-2">
+                <label htmlFor="eval-add-expected" className="flex-1 text-caption font-medium text-ink-2">
+                  {t("期望输出")}
+                </label>
+                {defaults.offerAnswer && expected !== answer && (
+                  <Button type="button" variant="link" size="sm" className="h-auto p-0 text-caption" onClick={() => setExpected(answer)}>
+                    {t("用这次的回答")}
+                  </Button>
+                )}
+              </div>
+              <Textarea id="eval-add-expected" autoFocus={!defaults.initial} rows={5} maxLength={20_000} value={expected} placeholder={t("写下正确的回答（可选）")} onChange={(e) => setExpected(e.target.value)} />
+              <span className={cn("text-caption", passed === false && !defaults.initial ? "text-warn-fg" : "text-ink-3")}>{defaults.hint}</span>
             </div>
-            <Textarea id="eval-add-expected" autoFocus={!defaults.initial} rows={5} maxLength={20_000} value={expected} placeholder={t("写下正确的回答（可选）")} onChange={(e) => setExpected(e.target.value)} />
-            <span className={cn("text-caption", passed === false && !defaults.initial ? "text-warn-fg" : "text-ink-3")}>{defaults.hint}</span>
+            {answer && (
+              <details className="rounded-md border border-border-soft bg-surface-2 px-3 py-2">
+                <summary className="cursor-pointer text-caption font-medium text-ink-2">{t("这次的回答")}</summary>
+                <p className="m-0 mt-2 max-h-40 overflow-y-auto whitespace-pre-wrap text-ui text-ink-2 [overflow-wrap:anywhere]">{answer}</p>
+              </details>
+            )}
           </div>
-          {answer && (
-            <details className="rounded-md border border-border-soft bg-surface-2 px-3 py-2">
-              <summary className="cursor-pointer text-caption font-medium text-ink-2">{t("这次的回答")}</summary>
-              <p className="m-0 mt-2 max-h-40 overflow-y-auto whitespace-pre-wrap text-ui text-ink-2 [overflow-wrap:anywhere]">{answer}</p>
-            </details>
-          )}
-        </div>
+        </DialogBody>
         <DialogFooter>
           <Button variant="secondary" onClick={onClose}>
             {t("取消")}

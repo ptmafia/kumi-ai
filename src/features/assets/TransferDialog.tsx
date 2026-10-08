@@ -4,7 +4,7 @@ import { api, post } from "@/api";
 import { go } from "@/app/useRoute";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { AssetKind } from "../../../shared/types";
 import { NameChip } from "./assetUi";
@@ -72,59 +72,61 @@ export function TransferDialog({
           <DialogTitle>{t("转移所有权")}</DialogTitle>
           <DialogDescription>{t("新所有者可以管理、分享和删除它。只能转给不是查看者的工作空间成员。")}</DialogDescription>
         </DialogHeader>
-        <NameChip name={asset.name} className="mb-0" />
-        {error ? (
-          <p role="alert" className="m-0 text-ui text-err-fg">
-            {t("成员加载失败：{error}", { error })}
-          </p>
-        ) : !people ? (
-          <p className="m-0 text-ui text-ink-3">{t("正在加载…")}</p>
-        ) : candidates.length === 0 ? (
-          <p className="m-0 flex flex-wrap items-center gap-2 text-ui text-ink-3">
-            {t("工作空间里没有可以接收的成员：接收人必须是所有者或编辑者。")}
-            {/* 死路给出口（日文评审 #18）：去成员页邀请 */}
-            <Button
-              variant="link"
-              size="sm"
-              onClick={() => {
-                onClose();
-                go({ name: "settings", tab: "members" });
-              }}
-            >
-              {t("邀请成员")}
-            </Button>
-          </p>
-        ) : (
-          <div className="flex flex-col gap-3">
-            <label className="flex flex-col gap-1.5">
-              <span className="text-caption font-medium text-ink-2">{t("新所有者")}</span>
-              <Select value={to} onValueChange={setTo}>
-                <SelectTrigger aria-label={t("新所有者")}>
-                  <SelectValue placeholder={t("选择成员…")} />
-                </SelectTrigger>
-                <SelectContent>
-                  {candidates.map((p) => (
-                    <SelectItem key={p.id} value={p.id}>
-                      {p.name} · {p.email}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </label>
-            {actorIsOwner && (
-              <label className="flex items-center gap-2 text-ui text-ink-2">
-                <Checkbox checked={keepAccess} onCheckedChange={(v) => setKeepAccess(!!v)} />
-                {t("保留我的编辑权限")}
+        <DialogBody>
+          <NameChip name={asset.name} className="mb-0" />
+          {error ? (
+            <p role="alert" className="m-0 text-ui text-err-fg">
+              {t("成员加载失败：{error}", { error })}
+            </p>
+          ) : !people ? (
+            <p className="m-0 text-ui text-ink-3">{t("正在加载…")}</p>
+          ) : candidates.length === 0 ? (
+            <p className="m-0 flex flex-wrap items-center gap-2 text-ui text-ink-3">
+              {t("工作空间里没有可以接收的成员：接收人必须是所有者或编辑者。")}
+              {/* 死路给出口（日文评审 #18）：去成员页邀请 */}
+              <Button
+                variant="link"
+                size="sm"
+                onClick={() => {
+                  onClose();
+                  go({ name: "settings", tab: "members" });
+                }}
+              >
+                {t("邀请成员")}
+              </Button>
+            </p>
+          ) : (
+            <div className="flex flex-col gap-3">
+              <label className="flex flex-col gap-1.5">
+                <span className="text-caption font-medium text-ink-2">{t("新所有者")}</span>
+                <Select value={to} onValueChange={setTo}>
+                  <SelectTrigger aria-label={t("新所有者")}>
+                    <SelectValue placeholder={t("选择成员…")} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {candidates.map((p) => (
+                      <SelectItem key={p.id} value={p.id}>
+                        {p.name} · {p.email}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </label>
-            )}
-            {asset.kind === "folder" && (
-              <label className="flex items-center gap-2 text-ui text-ink-2">
-                <Checkbox checked={includeContents} onCheckedChange={(v) => setIncludeContents(!!v)} />
-                {actorIsOwner ? t("同时转移目录里我拥有的内容") : t("同时转移目录里原所有者拥有的内容")}
-              </label>
-            )}
-          </div>
-        )}
+              {actorIsOwner && (
+                <label className="flex items-center gap-2 text-ui text-ink-2">
+                  <Checkbox checked={keepAccess} onCheckedChange={(v) => setKeepAccess(!!v)} />
+                  {t("保留我的编辑权限")}
+                </label>
+              )}
+              {asset.kind === "folder" && (
+                <label className="flex items-center gap-2 text-ui text-ink-2">
+                  <Checkbox checked={includeContents} onCheckedChange={(v) => setIncludeContents(!!v)} />
+                  {actorIsOwner ? t("同时转移目录里我拥有的内容") : t("同时转移目录里原所有者拥有的内容")}
+                </label>
+              )}
+            </div>
+          )}
+        </DialogBody>
         <DialogFooter>
           <Button variant="secondary" onClick={onClose}>
             {t("取消")}

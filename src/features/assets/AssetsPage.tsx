@@ -14,7 +14,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { SearchInput } from "@/components/SearchInput";
 import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
@@ -564,22 +564,24 @@ function NameDialog({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription className="sr-only">{t("输入名称")}</DialogDescription>
         </DialogHeader>
-        <form
+        <form className="contents"
           onSubmit={(e) => {
             e.preventDefault();
             void submit();
           }}
         >
-          <Input
-            autoFocus
-            aria-label={t("名称")}
-            placeholder={t("名称")}
-            value={name}
-            maxLength={200}
-            onChange={(e) => setName(e.target.value)}
-            // 输入法变换中按 Enter 是确定候选，不能提交表单
-            onKeyDown={(e) => e.key === "Enter" && isImeComposing(e) && e.preventDefault()}
-          />
+        <DialogBody>
+            <Input
+              autoFocus
+              aria-label={t("名称")}
+              placeholder={t("名称")}
+              value={name}
+              maxLength={200}
+              onChange={(e) => setName(e.target.value)}
+              // 输入法变换中按 Enter 是确定候选，不能提交表单
+              onKeyDown={(e) => e.key === "Enter" && isImeComposing(e) && e.preventDefault()}
+            />
+        </DialogBody>
         </form>
         <DialogFooter>
           <Button variant="secondary" onClick={onClose}>
@@ -693,64 +695,66 @@ function MoveDialog({ item, onClose, onMoved }: { item: LibraryItem; onClose: ()
           <DialogTitle>{t("移动到")}</DialogTitle>
           <DialogDescription>{t("移到目录后，目录的分享设置对它同样生效。")}</DialogDescription>
         </DialogHeader>
-        <NameChip name={item.name} className="mb-0" />
-        <SearchInput value={query} onChange={setQuery} placeholder={t("搜索目录")} />
-        <ul aria-label={t("目标目录")} aria-busy={!folders} className="m-0 flex max-h-72 min-h-0 list-none flex-col overflow-y-auto p-0">
-          {!q.trim() && option(null, t("全部资产（根目录）"))}
-          {folders?.map((f) => option(f.id, f.name))}
-          {!folders && <li className="px-2 py-1.5 text-caption text-ink-3">{t("正在加载…")}</li>}
-          {folders?.length === 0 && q.trim() && <li className="px-2 py-1.5 text-caption text-ink-3">{t("没有匹配的目录")}</li>}
-        </ul>
-        {more && <p className="m-0 text-caption text-ink-3">{t("只显示前 {n} 个目录，输入名称缩小范围。", { n: FOLDER_PICKER_LIMIT })}</p>}
-        {target !== item.parentId && (
-          <div className="flex flex-col gap-2 border-t border-divider pt-3">
-            <Segmented
-              aria-label={t("移动后的分享")}
-              value={sharing}
-              onChange={setSharing}
-              options={[
-                { value: "follow", label: target ? t("跟随目录") : t("恢复默认分享") },
-                { value: "keep", label: t("保持现有分享") },
-              ]}
-            />
-            {impactError && (
-              <p role="alert" className="m-0 text-caption text-err-fg">
-                {t("不能移到这里：{error}", { error: impactError })}
-              </p>
-            )}
-            {impact && (
-              <>
-                <p className="m-0 text-caption text-ink-2">
-                  {sharing === "keep"
-                    ? t("保持现有分享；工作空间成员：{who}", { who: VIS_AUDIENCE[impact.effectiveAfter] })
-                    : target
-                      ? t("移入后跟随目录「{folder}」；工作空间成员：{who}", { folder: impact.folder?.name ?? "", who: VIS_AUDIENCE[impact.effectiveAfter] })
-                      : t("移出到根目录后恢复这类资产的默认分享；工作空间成员：{who}", { who: VIS_AUDIENCE[impact.effectiveAfter] })}
+        <DialogBody>
+          <NameChip name={item.name} className="mb-0" />
+          <SearchInput value={query} onChange={setQuery} placeholder={t("搜索目录")} />
+          <ul aria-label={t("目标目录")} aria-busy={!folders} className="m-0 flex max-h-72 min-h-0 list-none flex-col overflow-y-auto p-0">
+            {!q.trim() && option(null, t("全部资产（根目录）"))}
+            {folders?.map((f) => option(f.id, f.name))}
+            {!folders && <li className="px-2 py-1.5 text-caption text-ink-3">{t("正在加载…")}</li>}
+            {folders?.length === 0 && q.trim() && <li className="px-2 py-1.5 text-caption text-ink-3">{t("没有匹配的目录")}</li>}
+          </ul>
+          {more && <p className="m-0 text-caption text-ink-3">{t("只显示前 {n} 个目录，输入名称缩小范围。", { n: FOLDER_PICKER_LIMIT })}</p>}
+          {target !== item.parentId && (
+            <div className="flex flex-col gap-2 border-t border-divider pt-3">
+              <Segmented
+                aria-label={t("移动后的分享")}
+                value={sharing}
+                onChange={setSharing}
+                options={[
+                  { value: "follow", label: target ? t("跟随目录") : t("恢复默认分享") },
+                  { value: "keep", label: t("保持现有分享") },
+                ]}
+              />
+              {impactError && (
+                <p role="alert" className="m-0 text-caption text-err-fg">
+                  {t("不能移到这里：{error}", { error: impactError })}
                 </p>
-                {impact.narrows && (
-                  <div role="alert" className="flex flex-col gap-1 rounded-md bg-warn-surface px-3 py-2 text-caption text-warn-fg">
-                    {impact.effectiveAfter !== impact.effectiveBefore && (
-                      <p className="m-0">{t("会收窄访问：工作空间成员从「{before}」变为「{after}」。", { before: VIS_AUDIENCE[impact.effectiveBefore], after: VIS_AUDIENCE[impact.effectiveAfter] })}</p>
-                    )}
-                    {impact.losingCount > 0 && (
-                      <p className="m-0">
-                        {t("{n} 人会失去访问或权限降低：{who}", {
-                          n: impact.losingCount,
-                          who: joinList(impact.losing.map((l) => t("{name}（{before} → {after}）", { name: l.name, before: LEVEL_SHORT[l.before] ?? l.before, after: LEVEL_SHORT[l.after] ?? l.after }))) + (impact.losingCount > impact.losing.length ? t("等") : ""),
-                        })}
-                      </p>
-                    )}
-                  </div>
-                )}
-                {impact.widens && (
-                  <p className="m-0 rounded-md bg-info-bg px-3 py-2 text-caption text-info-fg">
-                    {t("会扩大访问：工作空间成员从「{before}」变为「{after}」。", { before: VIS_AUDIENCE[impact.effectiveBefore], after: VIS_AUDIENCE[impact.effectiveAfter] })}
+              )}
+              {impact && (
+                <>
+                  <p className="m-0 text-caption text-ink-2">
+                    {sharing === "keep"
+                      ? t("保持现有分享；工作空间成员：{who}", { who: VIS_AUDIENCE[impact.effectiveAfter] })
+                      : target
+                        ? t("移入后跟随目录「{folder}」；工作空间成员：{who}", { folder: impact.folder?.name ?? "", who: VIS_AUDIENCE[impact.effectiveAfter] })
+                        : t("移出到根目录后恢复这类资产的默认分享；工作空间成员：{who}", { who: VIS_AUDIENCE[impact.effectiveAfter] })}
                   </p>
-                )}
-              </>
-            )}
-          </div>
-        )}
+                  {impact.narrows && (
+                    <div role="alert" className="flex flex-col gap-1 rounded-md bg-warn-surface px-3 py-2 text-caption text-warn-fg">
+                      {impact.effectiveAfter !== impact.effectiveBefore && (
+                        <p className="m-0">{t("会收窄访问：工作空间成员从「{before}」变为「{after}」。", { before: VIS_AUDIENCE[impact.effectiveBefore], after: VIS_AUDIENCE[impact.effectiveAfter] })}</p>
+                      )}
+                      {impact.losingCount > 0 && (
+                        <p className="m-0">
+                          {t("{n} 人会失去访问或权限降低：{who}", {
+                            n: impact.losingCount,
+                            who: joinList(impact.losing.map((l) => t("{name}（{before} → {after}）", { name: l.name, before: LEVEL_SHORT[l.before] ?? l.before, after: LEVEL_SHORT[l.after] ?? l.after }))) + (impact.losingCount > impact.losing.length ? t("等") : ""),
+                          })}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                  {impact.widens && (
+                    <p className="m-0 rounded-md bg-info-bg px-3 py-2 text-caption text-info-fg">
+                      {t("会扩大访问：工作空间成员从「{before}」变为「{after}」。", { before: VIS_AUDIENCE[impact.effectiveBefore], after: VIS_AUDIENCE[impact.effectiveAfter] })}
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+        </DialogBody>
         <DialogFooter>
           <Button variant="secondary" onClick={onClose}>
             {t("取消")}

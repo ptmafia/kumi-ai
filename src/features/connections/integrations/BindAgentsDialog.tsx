@@ -6,7 +6,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { ChoiceList } from "@/components/ChoiceList";
 import { useBuilderAgentIds } from "@/app/builderAgents";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { t } from "@/lib/i18n";
 import { bindOptions, bindPayload, boundToast, type BindOption } from "./bind";
@@ -76,35 +76,37 @@ export function BindAgentsDialog({
           <DialogTitle>{t("把「{name}」绑定到 Agent", { name: integration.name })}</DialogTitle>
           <DialogDescription>{t("绑定后，Agent 运行时可以调用这个集成的动作。只能选你有编辑权限的 Agent。")}</DialogDescription>
         </DialogHeader>
-        {failed ? (
-          <p role="alert" className="m-0 text-ui text-err-fg">
-            {t("没能读取 Agent 列表：{error}", { error: failed })}
-          </p>
-        ) : !options ? (
-          <Spinner label={t("加载中…")} />
-        ) : !options.length ? (
-          <EmptyState compact title={t("还没有 Agent")} description={t("先新建一个 Agent，再回来绑定。")} />
-        ) : (
-          <ChoiceList
-            label={t("Agent")}
-            items={options.map((o) => ({
-              id: o.id,
-              label: o.name,
-              searchText: o.description,
-              checked: o.bound || picked.has(o.id),
-              disabled: !o.selectable || saving,
-              reason: o.reason,
-            }))}
-            onToggle={(id, v) =>
-              setPicked((s) => {
-                const next = new Set(s);
-                if (v) next.add(id);
-                else next.delete(id);
-                return next;
-              })
-            }
-          />
-        )}
+        <DialogBody>
+          {failed ? (
+            <p role="alert" className="m-0 text-ui text-err-fg">
+              {t("没能读取 Agent 列表：{error}", { error: failed })}
+            </p>
+          ) : !options ? (
+            <Spinner label={t("加载中…")} />
+          ) : !options.length ? (
+            <EmptyState compact title={t("还没有 Agent")} description={t("先新建一个 Agent，再回来绑定。")} />
+          ) : (
+            <ChoiceList
+              label={t("Agent")}
+              items={options.map((o) => ({
+                id: o.id,
+                label: o.name,
+                searchText: o.description,
+                checked: o.bound || picked.has(o.id),
+                disabled: !o.selectable || saving,
+                reason: o.reason,
+              }))}
+              onToggle={(id, v) =>
+                setPicked((s) => {
+                  const next = new Set(s);
+                  if (v) next.add(id);
+                  else next.delete(id);
+                  return next;
+                })
+              }
+            />
+          )}
+        </DialogBody>
         <DialogFooter>
           <Button variant="secondary" disabled={saving} onClick={onClose}>
             {t("取消")}

@@ -6,7 +6,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { CopyButton } from "@/components/CopyButton";
 import { FormRow } from "@/components/FormRow";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { LONG_TIMEOUT_MS } from "@/lib/apiClient";
@@ -60,7 +60,9 @@ export function AppAddressDialog({ detail, onClose, onChanged }: { detail: AppDe
             <DialogTitle>{t("「{name}」的访问地址", { name: detail.name })}</DialogTitle>
             <DialogDescription>{t("地址标识出现在应用的访问地址里，和显示名无关。")}</DialogDescription>
           </DialogHeader>
-          <AppAddressBody detail={detail} value={value} onChange={setValue} error={error} />
+          <DialogBody>
+            <AppAddressBody detail={detail} value={value} onChange={setValue} error={error} />
+          </DialogBody>
           <DialogFooter>
             <Button variant="secondary" onClick={onClose}>
               {t("关闭")}
@@ -118,16 +120,18 @@ export function AppRenameDialog({ detail, onClose, onRenamed }: { detail: AppDet
           <DialogTitle>{t("重命名应用")}</DialogTitle>
           <DialogDescription>{t("显示名出现在侧边栏、卡片和应用商店里，访问地址不变。")}</DialogDescription>
         </DialogHeader>
-        <form
+        <form className="contents"
           onSubmit={(e) => {
             e.preventDefault();
             void submit();
           }}
         >
-          <FormRow id="app-title" label={t("显示名")}>
-            {(a11y) => <Input {...a11y} value={name} maxLength={120} autoFocus onChange={(e) => setName(e.target.value)} />}
-          </FormRow>
-          <DialogFooter className="mt-4">
+        <DialogBody>
+            <FormRow id="app-title" label={t("显示名")}>
+              {(a11y) => <Input {...a11y} value={name} maxLength={120} autoFocus onChange={(e) => setName(e.target.value)} />}
+            </FormRow>
+        </DialogBody>
+          <DialogFooter>
             <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>
               {t("取消")}
             </Button>

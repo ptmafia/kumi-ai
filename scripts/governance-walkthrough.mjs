@@ -213,7 +213,7 @@ try {
     await dlg.getByText(/名下有 \d+ 个资产/).waitFor({ timeout: 10000 });
     await dlg.getByRole("combobox", { name: "选择接收人" }).click();
     await owner.getByRole("option", { name: /所有者/ }).first().click();
-    await dlg.getByRole("button", { name: "确认移除" }).click();
+    await dlg.getByRole("button", { name: "移除", exact: true }).click();
     await dlg.waitFor({ state: "detached", timeout: 10000 });
     const members = (await api(owner, "GET", "/members")).body;
     if (members.some((m) => m.id === bobId)) throw new Error("Bob 还在成员列表里");

@@ -201,12 +201,12 @@ export function AssetHeader({
             placeholder={t("一句话说明它是什么")}
           />
           <span className="text-micro tabular-nums text-ink-3">{editing.length} / 500</span>
-          <Button type="submit" size="sm" disabled={!canSubmit}>
-            {savingDescription && <Spinner label={t("保存中")} className="size-3.5" />}
-            {t("保存")}
-          </Button>
           <Button type="button" size="sm" variant="secondary" disabled={savingDescription} onClick={onCancelEdit}>
             {t("取消")}
+          </Button>
+          <Button type="submit" size="sm" disabled={!canSubmit}>
+            {savingDescription && <Spinner aria-hidden className="size-3.5" />}
+            {savingDescription ? t("保存中…") : t("保存")}
           </Button>
           {/* 「保存」禁用的原因写成可见文字：太大改不了优先；没有改动时与各抽屉底栏同一句（终审 M3） */}
           {saveBlockedReason ? (

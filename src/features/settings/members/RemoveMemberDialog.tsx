@@ -53,7 +53,7 @@ export function RemoveMemberDialog({
       description={
         <HandoverDetails load={load} name={member?.name ?? ""} candidates={candidates} transferTo={transferTo} onPick={setTransferTo} />
       }
-      confirmLabel={t("确认移除")}
+      confirmLabel={t("移除")}
       errorPrefix={t("移除成员失败：")}
       confirmDisabled={!canConfirmRemoval(handover, transferTo)}
       onConfirm={async () => {

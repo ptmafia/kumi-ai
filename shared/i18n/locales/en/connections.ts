@@ -9,7 +9,6 @@ const dict: Record<string, string> = {
   "连接测试": "Test connection",
   "关闭": "Close",
   "取消": "Cancel",
-  "保存中": "Saving…",
   "保存": "Save",
   "工具": "Tools",
   "MCP 服务": "MCP servers",

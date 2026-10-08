@@ -7,6 +7,8 @@
  *   5. <iframe 只能出现在资产组件里，必须 sandbox="allow-scripts"，不能出现 allow-same-origin
  *   6. 整个 src 只用设计 tokens：不用 Tailwind 自带的调色板、字号、阴影，圆角只用刻度里的几档，也不用 M3 删掉的旧别名
  *   7. 旧页面与兼容层已经删除：没有文件再引用 .legacy-page、LegacyPage、legacyNavigate、components/common、style.css
+ *   9. 对话框 / 抽屉底栏不自己排版：左侧辅助操作用 DialogFooter / SheetFooter 的 start（Drawer 的 footerStart），
+ *      底栏里不写 ml-auto 占位、justify-between / justify-start、w-full 包一层（docs/ui-patterns.md「按钮位置」）
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -348,6 +350,37 @@ test("规则 8：按语言调整断行的元素选择器规则放在 @layer base
       head = "";
     } else if (ch === ";") head = "";
     else head += ch;
+  }
+  assert.deepEqual(bad, []);
+});
+
+/** 规则 9：<DialogFooter> 元素与 <Drawer footer= / footerStart=> 属性里的 JSX 源码片段 */
+function footerSources(path: string, source: string): { text: string; line: number }[] {
+  const sf = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const out: { text: string; line: number }[] = [];
+  const line = (n: ts.Node) => sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
+  const visit = (node: ts.Node) => {
+    if (ts.isJsxElement(node) && /^(DialogFooter|SheetFooter)$/.test(node.openingElement.tagName.getText(sf))) out.push({ text: node.getText(sf), line: line(node) });
+    if (ts.isJsxAttribute(node) && /^(footer|footerStart)$/.test(node.name.getText(sf)) && node.initializer) out.push({ text: node.initializer.getText(sf), line: line(node) });
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return out;
+}
+const FOOTER_LAYOUT = /\b(ml-auto|mr-auto|justify-between|justify-start|w-full)\b/;
+
+test("规则 9 的匹配器：认得出 DialogFooter 里的占位与 Drawer footer 属性里的 w-full 包层", () => {
+  const bad = footerSources("x.tsx", `const a = <DialogFooter><span className="ml-auto" /><Button>保存</Button></DialogFooter>;
+const b = <Drawer footer={<div className="flex w-full items-center gap-2"><Button>保存</Button></div>} />;`);
+  assert.equal(bad.filter((f) => FOOTER_LAYOUT.test(f.text)).length, 2);
+  const ok = footerSources("y.tsx", `const c = <DialogFooter start={<a href="#">了解更多</a>}><Button>保存</Button></DialogFooter>;`);
+  assert.equal(ok.filter((f) => FOOTER_LAYOUT.test(f.text)).length, 0);
+});
+
+test("规则 9：对话框 / 抽屉底栏的左右分区只用 start / footerStart，不自己写 ml-auto、justify-between、w-full", () => {
+  const bad: string[] = [];
+  for (const f of code.filter((x) => x.p.endsWith(".tsx") && !x.p.startsWith("src/components/ui/"))) {
+    for (const part of footerSources(f.p, f.s)) if (FOOTER_LAYOUT.test(part.text)) bad.push(`${f.p}:${part.line}`);
   }
   assert.deepEqual(bad, []);
 });

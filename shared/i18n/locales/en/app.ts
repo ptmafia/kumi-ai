@@ -65,7 +65,6 @@ const dict: Record<string, string> = {
   "重命名会话": "Rename conversation",
   "名称最多 120 个字。": "Names can be up to 120 characters.",
   "会话名称": "Conversation name",
-  "保存中": "Saving…",
   "保存": "Save",
   "调试 · ": "Debug · ",
   "今天": "Today",

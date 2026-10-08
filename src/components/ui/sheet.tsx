@@ -66,8 +66,18 @@ export function SheetContent({
 export function SheetHeader({ className, ...props }: React.ComponentProps<"div">) {
   return <div data-slot="sheet-header" className={cn("flex flex-col gap-1 border-b border-divider px-5 pt-4 pb-3 pr-12", className)} {...props} />;
 }
-export function SheetFooter({ className, ...props }: React.ComponentProps<"div">) {
-  return <div data-slot="sheet-footer" className={cn("mt-auto flex items-center gap-2 border-t border-divider px-5 py-3", className)} {...props} />;
+/** 抽屉底栏：主要操作右对齐（次要 → 主要）；辅助操作（测试、让助手接着完善、删除）放 start，靠左。与 DialogFooter 同一套写法 */
+export function SheetFooter({ className, start, children, ...props }: React.ComponentProps<"div"> & { start?: React.ReactNode }) {
+  return (
+    <div data-slot="sheet-footer" className={cn("mt-auto flex flex-wrap items-center justify-end gap-2 border-t border-divider px-5 py-3", className)} {...props}>
+      {start && (
+        <div data-slot="sheet-footer-start" className="mr-auto flex min-w-0 items-center gap-2">
+          {start}
+        </div>
+      )}
+      {children}
+    </div>
+  );
 }
 export function SheetTitle({ className, ...props }: React.ComponentProps<typeof SheetPrimitive.Title>) {
   return <SheetPrimitive.Title data-slot="sheet-title" className={cn("m-0 font-serif text-title-sm font-semibold", className)} {...props} />;

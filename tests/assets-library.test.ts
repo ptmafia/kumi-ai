@@ -150,7 +150,7 @@ test("删除文案：可恢复的类型进回收站（目录说明连同内容�
   assert.equal(deleteCopy(item({ kind: "page" })).confirmLabel, "移到回收站");
   assert.match(deleteCopy(item({ kind: "folder" })).description, /目录里的内容一起/);
   assert.match(deleteCopy(item({ kind: "app" })).description, /先下线/);
-  assert.equal(deleteCopy(item({ kind: "agent" })).confirmLabel, "确认删除");
+  assert.equal(deleteCopy(item({ kind: "agent" })).confirmLabel, "删除");
   assert.equal(deleteCopy(item({ kind: "page", deletedAt: 5 })).confirmLabel, "彻底删除");
 });
 

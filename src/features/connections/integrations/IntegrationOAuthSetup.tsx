@@ -3,6 +3,7 @@ import { ArrowUpRight, Check } from "lucide-react";
 import type { Resource } from "../../../../shared/types";
 import { CopyButton } from "@/components/CopyButton";
 import { FormRow } from "@/components/FormRow";
+import { FormActions } from "@/components/FormActions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
@@ -118,12 +119,12 @@ export function OAuthSetupSteps({
             >
               {(a11y) => <Input {...a11y} type="password" autoComplete="new-password" value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} />}
             </FormRow>
-            <div>
+            <FormActions>
               <Button type="submit" size="sm" disabled={!canSave}>
-                {busy === "oauth-app" && <Spinner label={t("保存中")} className="size-3.5" />}
-                {t("保存")}
+                {busy === "oauth-app" && <Spinner aria-hidden className="size-3.5" />}
+                {busy === "oauth-app" ? t("保存中…") : t("保存")}
               </Button>
-            </div>
+            </FormActions>
           </form>
         ) : steps.credentials ? (
           <p className="m-0 text-caption text-ink-3">{t("工作空间所有者已经完成这一步。")}</p>

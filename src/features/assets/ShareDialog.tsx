@@ -191,7 +191,7 @@ export function ShareDialog({
                   </li>
                 ))}
               </ul>
-              {candidates.length === 0 && sharing.grants.length === 0 && <p className="m-0 text-caption text-ink-3">{t("工作空间里还没有其他成员；在「工作空间设置 → 成员」里邀请后就可以分享给对方。")}</p>}
+              {candidates.length === 0 && sharing.grants.length === 0 && <p className="m-0 text-caption text-ink-3">{t("工作空间里还没有其他成员；在「设置 → 成员」里邀请后就可以分享给对方。")}</p>}
               {candidates.length > 0 && (
                 <Select
                   value={adding}

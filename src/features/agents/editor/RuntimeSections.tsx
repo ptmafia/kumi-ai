@@ -62,7 +62,7 @@ export function MemorySection({ form, readOnly }: SectionProps) {
         </SwitchRow>
         <SwitchRow
           title={FIELD_LABEL.sandboxTools}
-          description={t("给 Agent 加上 bash、读文件、写文件、编辑文件四个工具，在「工作空间设置 → 执行服务」配置的沙箱里运行；除读文件外每次都要你确认。没配置执行服务时不生效。")}
+          description={t("给 Agent 加上 bash、读文件、写文件、编辑文件四个工具，在「设置 → 执行服务」配置的沙箱里运行；除读文件外每次都要你确认。没配置执行服务时不生效。")}
         >
           <Switch checked={d.sandboxTools} onCheckedChange={(v) => form.set("sandboxTools", v)} aria-label={FIELD_LABEL.sandboxTools} {...guard} />
         </SwitchRow>

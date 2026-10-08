@@ -154,3 +154,18 @@ test("「待确认」点了去最近一个在等确认的会话", async () => {
   assert.equal(nextPendingSession(sessions, runs)?.id, "new");
   assert.equal(nextPendingSession([], runs), null);
 });
+
+// —— 5. 最近会话更好区分 ——
+test("「最近」每条会话前有所属 Agent 的小标识（AgentAvatar 的颜色），悬停看得到 Agent 名与完整标题；状态图标保留", () => {
+  const data = {
+    ...boot([session("s1", { name: "很长很长的会话标题", agentId: "w", activeRun: "r1" }), session("s2", { name: "另一个", agentId: "gone" })]),
+    resources: [{ id: "w", kind: "agent", name: "写手", data: { color: "violet" } }],
+    runs: [{ id: "r1", status: "awaiting_approval" }],
+  };
+  const html = renderToStaticMarkup(h(SessionList, { data, route: { name: "home" }, refresh: noop }));
+  assert.match(html, /title="写手 · 很长很长的会话标题"[\s\S]*?bg-agent-violet-bg[\s\S]*?很长很长的会话标题/);
+  assert.match(html, /title="已删除的 Agent · 另一个"/);
+  assert.match(html, /aria-label="运行中"/);
+  assert.match(html, /待审批/);
+  assert.match(html, /truncate/);
+});

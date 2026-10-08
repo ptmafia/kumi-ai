@@ -11,7 +11,7 @@ const { ErrorBoundary } = await import("../src/app/ErrorBoundary.tsx");
 const { SessionBadges } = await import("../src/app/SessionBadges.tsx");
 
 const boot = (sessions: any[]) =>
-  ({ sessions, runs: [], workspace: { id: "w", name: "工作空间", role: "owner" } }) as any;
+  ({ sessions, runs: [], resources: [], workspace: { id: "w", name: "工作空间", role: "owner" } }) as any;
 const session = (id: string, extra: any = {}) =>
   ({ id, agentId: "a", name: "会话 " + id, archived: 0, createdAt: 1, updatedAt: Date.now(), activeRun: null, ...extra }) as any;
 const noop = async () => {};

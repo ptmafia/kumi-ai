@@ -16,7 +16,6 @@ const dict: Record<string, string> = {
   "最近": "Recent",
   "全部会话 ›": "All conversations ›",
   "还没有会话": "No conversations yet",
-  "来自应用": "From an app",
   "会话操作 · {name}": "Conversation actions · {name}",
   "展开侧栏": "Expand sidebar",
   "新会话": "New conversation",

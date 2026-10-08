@@ -1,6 +1,7 @@
 import { useMemo } from "react";
-import { AppWindow, MoreHorizontal } from "lucide-react";
-import type { Bootstrap, Session } from "../../shared/types";
+import { MoreHorizontal } from "lucide-react";
+import type { AgentConfig, Bootstrap, Resource, Session } from "../../shared/types";
+import { AgentAvatar } from "@/components/AgentAvatar";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
@@ -24,6 +25,7 @@ export function SessionList({
   const groups = useMemo(() => groupSessionsByDate(recentSessions(data.sessions), Date.now()), [data.sessions]);
   const currentId = route.name === "chat" ? route.sessionId : null;
   const { run, dialogs } = useSessionActions({ data, refresh, currentSessionId: currentId });
+  const agents = useMemo(() => new Map(data.resources.filter((r) => r.kind === "agent").map((r) => [r.id, r as Resource<AgentConfig>])), [data.resources]);
 
   return (
     <div className="flex flex-col gap-px">
@@ -42,6 +44,7 @@ export function SessionList({
             <SessionRow
               key={s.id}
               session={s}
+              agent={agents.get(s.agentId)}
               active={s.id === currentId}
               badges={sessionBadges(s, data.runs)}
               role={data.workspace.role}
@@ -56,19 +59,24 @@ export function SessionList({
   );
 }
 
+/** 会话行（feat/sidebar）：名字前是所属 Agent 的小标识（AgentAvatar 的颜色），悬停提示写「Agent 名 · 完整标题」 */
 function SessionRow({
   session,
+  agent,
   active,
   badges,
   role,
   onAction,
 }: {
   session: Session;
+  agent: Resource<AgentConfig> | undefined;
   active: boolean;
   badges: ReturnType<typeof sessionBadges>;
   role: Role;
   onAction: (a: SessionAction) => void;
 }) {
+  const name = sessionDisplayName(session);
+  const agentName = agent?.name ?? t("已删除的 Agent");
   return (
     <div
       className={cn(
@@ -80,11 +88,15 @@ function SessionRow({
         type="button"
         onClick={() => go({ name: "chat", sessionId: session.id })}
         aria-current={active ? "page" : undefined}
-        className="flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-md pr-1 pl-2.5 text-left outline-none focus-visible:shadow-focus"
+        title={`${agentName} · ${name}`}
+        className="flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-md pr-1 pl-2 text-left outline-none focus-visible:shadow-focus"
       >
+        <AgentAvatar color={agent?.data?.color} size="2xs" />
         <SessionBadges badges={badges} dense>
-          {session.appRef && <AppWindow aria-label={t("来自应用")} className="size-3.5 shrink-0 text-ink-3" />}
-          <span className="min-w-0 flex-1 truncate">{sessionDisplayName(session)}</span>
+          <span className="min-w-0 flex-1 truncate">
+            {name}
+            <span className="sr-only"> · {agentName}</span>
+          </span>
         </SessionBadges>
       </button>
       <DropdownMenu>

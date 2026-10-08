@@ -260,7 +260,7 @@ npm run smoke
 | `tests/` | 测试 |
 | `docs/` | 架构、API、部署、数据库、执行服务、应用 |
 
-界面文案的写法见 [docs/copy-style.md](docs/copy-style.md)；对话框结构、按钮位置（主要操作右下、辅助操作左下、分块表单的按钮在块末尾右对齐）、按钮状态与动效时长见 [docs/ui-patterns.md](docs/ui-patterns.md)。
+界面文案的写法见 [docs/copy-style.md](docs/copy-style.md)；对话框结构、按钮位置（主要操作右下、辅助操作左下、分块表单的按钮在块末尾右对齐）、按钮状态、关闭保护、焦点与截断规则、动效时长见 [docs/ui-patterns.md](docs/ui-patterns.md)；颜色、文字层级、间距、圆角、图标与暗色模式的现状见 [docs/design-system.md](docs/design-system.md)。
 
 ## 9. 用于正式多租户 SaaS 时
 

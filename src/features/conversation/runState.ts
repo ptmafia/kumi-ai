@@ -48,6 +48,8 @@ export type LiveState = {
   pendingAttachments: AttachmentRef[] | null;
   /** 随 pendingUser 一起发出的引用：乐观显示在那条用户消息上 */
   pendingReferences: ReferenceRef[] | null;
+  /** 最近一次发送带的引用：「重试」时一起重发 */
+  lastReferences: ReferenceRef[] | null;
   /** 运行当前所处的阶段（run_phase 事件）："sandbox" = 正在准备沙箱；null = 没有特别的阶段（显示「正在思考…」） */
   phase: string | null;
   /** 运行中排队的插话，queue_updated 每次整体覆盖；运行结束清空 */
@@ -87,6 +89,7 @@ export const initialLive = (messages: ChatMessage[], runId: string | null): Live
   pendingUser: null,
   pendingAttachments: null,
   pendingReferences: null,
+  lastReferences: null,
   phase: null,
   queue: [],
   reconnecting: false,
@@ -106,7 +109,7 @@ export function lastUserText(messages: ChatMessage[]): string | null {
 export function liveReducer(s: LiveState, a: LiveAction): LiveState {
   switch (a.type) {
     case "reset":
-      return { ...initialLive(a.messages, a.runId), lastInput: s.lastInput, epoch: s.epoch + 1 };
+      return { ...initialLive(a.messages, a.runId), lastInput: s.lastInput, lastReferences: s.lastReferences, epoch: s.epoch + 1 };
     case "messages": {
       // 重新拉取（运行结束 / 断线 / 发送失败后重新同步）时，待发送的那条已经落库：不再乐观显示
       const landed = s.pendingUser !== null && lastUserText(a.messages) === s.pendingUser.trim();
@@ -114,7 +117,7 @@ export function liveReducer(s: LiveState, a: LiveAction): LiveState {
     }
     case "sending":
       // 上一次的错误与提示要清掉，否则发送期间它们会被 buildTurns 挪到 pending 轮里再显示一次
-      return { ...s, pendingUser: a.input, pendingAttachments: a.attachments?.length ? a.attachments : null, pendingReferences: a.references?.length ? a.references : null, error: null, errorKind: null, notices: [], interrupted: null, phase: null };
+      return { ...s, pendingUser: a.input, pendingAttachments: a.attachments?.length ? a.attachments : null, pendingReferences: a.references?.length ? a.references : null, lastReferences: a.references?.length ? a.references : null, error: null, errorKind: null, notices: [], interrupted: null, phase: null };
     case "sent":
       return { ...s, runId: a.runId, running: true, partial: "", tools: {}, approvals: [], notices: [], queue: [], error: null, errorKind: null, lastInput: a.input, cursor: 0, epoch: s.epoch + 1, reconnecting: false, interrupted: null, replay: false };
     case "sendFailed":

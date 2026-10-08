@@ -4,7 +4,7 @@
  * 这里不能 import "@/api"：它在模块顶层读 localStorage，Node 测试里没有。
  */
 import { provisionalTitle } from "../../../shared/session-title";
-import { splitUserContent } from "../../../shared/references";
+import { splitUserContent, type ReferenceRef } from "../../../shared/references";
 import type { ChatMessage } from "../../../shared/types";
 import { shouldSendOutbox } from "./outbox";
 import { resyncOutcome } from "./resync";
@@ -169,4 +169,21 @@ export function retryInputFor(
   const lastUser = messages.filter((m) => m.role === "user").at(-1);
   if (!lastUser || (lastRun.createdAt !== undefined && lastUser.createdAt < lastRun.createdAt)) return null;
   return lastUserText(messages);
+}
+
+/**
+ * 「重试」时一起重发的引用：与 retryInputFor 同一套来源——本页面发过的就用当时带的引用；
+ * 刚打开的页面用最后一条用户消息里的引用（条件与 retryInputFor 相同，不能重试时返回 undefined）。
+ */
+export function retryReferencesFor(
+  lastInput: string | null,
+  lastReferences: ReferenceRef[] | null,
+  lastRun: { status: string; error?: string | null; createdAt?: number } | undefined,
+  messages: ChatMessage[],
+): ReferenceRef[] | undefined {
+  if (lastInput) return lastReferences?.length ? lastReferences : undefined;
+  if (retryInputFor(null, lastRun, messages) === null) return undefined;
+  const lastUser = messages.filter((m) => m.role === "user").at(-1);
+  const refs = lastUser ? splitUserContent(lastUser.content ?? "").refs : [];
+  return refs.length ? refs : undefined;
 }

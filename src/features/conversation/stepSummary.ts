@@ -8,6 +8,7 @@
  */
 import { t } from "@/lib/i18n";
 import type { Step } from "./types";
+import { referenceStepSummary } from "./references";
 
 /** 第一句（最多 120 字）：收起的步骤组、发布失败卡片写失败原因用 */
 export function firstSentence(text: string | undefined): string {
@@ -74,7 +75,12 @@ export function failureReason(result: string | undefined): string {
   return http ? httpReason(http.status) : firstSentence(result);
 }
 
-export function stepSummary(step: Pick<Step, "name" | "status" | "result">): string {
+export function stepSummary(step: Pick<Step, "name" | "status" | "result"> & { toolName?: string }): string {
+  // 引用工具（会话里 @ 的资产）：写读到了什么、搜到了什么
+  if (step.status === "done" && step.toolName) {
+    const ref = referenceStepSummary(step.toolName, step.result);
+    if (ref) return ref;
+  }
   switch (step.status) {
     case "error": {
       const http = parseHttpFailure(step.result);

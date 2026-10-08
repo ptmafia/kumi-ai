@@ -14,6 +14,13 @@ import { ReferenceIcon, REFERENCE_KIND_LABEL } from "./ReferenceIcon";
 /** 选择列表里的一项（GET /assets 的列表项里用到的字段） */
 export type PickerItem = { id: string; kind: ReferenceKind; name: string; description: string; updatedAt: number; size: number };
 
+/** 「最近使用」里已经列出的项，下面的列表里不再重复 */
+export function withoutRecent<T extends { id: string }>(items: T[], recent: ReferenceRef[]): T[] {
+  if (!recent.length) return items;
+  const seen = new Set(recent.map((r) => r.id));
+  return items.filter((i) => !seen.has(i.id));
+}
+
 export type PickerAction = "up" | "down" | "pick" | "enter" | "back" | "close";
 /** 键盘 → 动作：↑↓ 换项、Enter / Tab 选中、→ 进目录（当前项是目录时）、← 回上一级（在目录里时）、Esc 关闭 */
 export function pickerKeyAction(key: string, o: { activeIsFolder?: boolean; inFolder?: boolean } = {}): PickerAction | null {
@@ -291,7 +298,8 @@ export function ReferencePicker(p: {
   }, [page.nextCursor, loadingMore, query, filter, folderId, searching]);
 
   const showRecent = !query.trim() && !trail.length && filter === "all" ? recent : [];
-  const options = useMemo<{ id: string; kind: ReferenceKind; name: string }[]>(() => [...showRecent, ...page.items], [showRecent, page.items]);
+  const listItems = useMemo(() => withoutRecent(page.items, showRecent), [page.items, showRecent]);
+  const options = useMemo<{ id: string; kind: ReferenceKind; name: string }[]>(() => [...showRecent, ...listItems], [showRecent, listItems]);
   const current = options[active];
   const enter = (f: { id: string; name: string }) => {
     if (p.inline && query) return; // @ 查询中不进目录（查询词仍在输入框里）
@@ -345,7 +353,7 @@ export function ReferencePicker(p: {
       filter={filter}
       trail={searching ? [] : trail}
       recent={recent}
-      items={page.items}
+      items={listItems}
       status={status}
       error={error}
       hasMore={!!page.nextCursor}

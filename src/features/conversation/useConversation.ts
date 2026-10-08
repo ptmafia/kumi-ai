@@ -17,7 +17,7 @@ import { go } from "@/app/useRoute";
 import { detectArtifact, type DetectedArtifact } from "@/lib/artifact";
 import { approvalOrigin } from "./ApprovalCard";
 import { composerMode } from "./composerMode";
-import { decideApproval, needsTitleRefresh, openConversation, retryInputFor, sendWithResync, type ApprovalDecision } from "./flows";
+import { decideApproval, needsTitleRefresh, openConversation, retryInputFor, retryReferencesFor, sendWithResync, type ApprovalDecision } from "./flows";
 import { INTERRUPTED_TEXT, buildTurns, lastSettledRun, stabilizeTurns, stepArtifactIds } from "./model";
 import { takeOutbox, takeOutboxReferences } from "./outbox";
 import { addReference, rememberRefs, visibleRefsPath, type ReferenceRef } from "./references";
@@ -451,7 +451,9 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     live.approvals.length > 0 ||
     !!last?.items.some((i) => i.type === "steps" && i.steps.some((s) => s.status === "running" || s.status === "awaiting"));
   const retryInput = retryInputFor(live.lastInput, lastRun, live.messages);
-  const retry = canEdit && retryInput && !live.running && !sending ? () => void doSend(retryInput) : undefined;
+  // 重试时带上原来的引用（不只发文字）
+  const retryRefs = retryReferencesFor(live.lastInput, live.lastReferences, lastRun, live.messages);
+  const retry = canEdit && retryInput && !live.running && !sending ? () => void doSend(retryInput, undefined, retryRefs) : undefined;
   // F8：被服务升级中断的运行，「继续」= 发一句固定的话，走普通发送
   const continueRun = canEdit && !live.running && !sending && !session?.archived ? () => void doSend(INTERRUPTED_TEXT.prompt) : undefined;
   // K-13：连上之后「重试这一步」= 告诉 Agent 已经连接、请重新执行刚才失败的那一步（走普通发送，会话里看得到这句话）

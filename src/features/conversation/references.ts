@@ -3,7 +3,7 @@
  * 服务端见 server/engine/references.ts；消息里的引用块解析在 shared/references.ts。
  */
 import { REFERENCE_KINDS, REFERENCE_MAX_COUNT, type ReferenceKind, type ReferenceRef } from "../../../shared/references";
-import { t } from "@/lib/i18n";
+import { joinList, t } from "@/lib/i18n";
 
 export { REFERENCE_KINDS, REFERENCE_MAX_COUNT, type ReferenceKind, type ReferenceRef };
 
@@ -122,6 +122,39 @@ export function referenceStepName(toolName: string, args: Record<string, unknown
     const total = typeof parsed?.total === "number" ? parsed.total : null;
     if (!q) return total === null ? t("列出引用范围里的内容") : t("列出引用范围里的内容：{n} 项", { n: total });
     return total === null ? t("在引用范围里搜索「{q}」", { q }) : t("在引用范围里搜索「{q}」：{n} 个结果", { q, n: total });
+  }
+  return null;
+}
+
+/**
+ * 引用工具成功后的一句摘要（展开步骤时看到的那句，stepSummary.ts 调用）：读了哪一段、目录清单、放进沙箱的路径；搜到几个、是哪些。
+ * 认不出结果时返回 null，走通用的「名字：成功」。
+ */
+export function referenceStepSummary(toolName: string, result: string | undefined): string | null {
+  if (toolName !== "read_reference" && toolName !== "search_references") return null;
+  let r: Record<string, any>;
+  try {
+    r = JSON.parse(result ?? "");
+  } catch {
+    return null;
+  }
+  if (!r || typeof r !== "object") return null;
+  if (toolName === "search_references") {
+    if (typeof r.total !== "number") return null;
+    if (!r.total) return t("在引用范围里没有找到「{q}」", { q: String(r.query ?? "") });
+    const names = (Array.isArray(r.results) ? r.results : []).slice(0, 5).map((x: any) => String(x?.name ?? "")).filter(Boolean);
+    return t("找到 {n} 个结果：{names}", { n: r.total, names: joinList(names) + (r.total > names.length ? "…" : "") });
+  }
+  const name = String(r.name ?? "");
+  if (!name) return null;
+  if (typeof r.listing === "string") return t("读取「{name}」：目录清单", { name });
+  if (typeof r.path === "string") return t("「{name}」已放进沙箱：{path}", { name, path: r.path });
+  if (typeof r.content === "string" && typeof r.length === "number") {
+    const from = (Number(r.offset) || 0) + 1;
+    const to = (Number(r.offset) || 0) + r.content.length;
+    return typeof r.nextOffset === "number"
+      ? t("读取「{name}」：第 {from}–{to} 字，共 {total} 字，还有后续", { name, from, to, total: r.length })
+      : t("读取「{name}」：第 {from}–{to} 字，共 {total} 字", { name, from, to, total: r.length });
   }
   return null;
 }

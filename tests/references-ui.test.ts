@@ -242,3 +242,40 @@ test("首页也能 @：引用随第一条输入放进 outbox，会话页取出�
   setOutbox("s_home2", "hi");
   assert.equal(takeOutboxReferences("s_home2"), null);
 });
+
+test("步骤摘要（stepSummary）：引用工具写读到了什么、搜到了什么，不写「成功」", async () => {
+  const { stepSummary } = await import("../src/features/conversation/stepSummary.ts");
+  const read = (result: object) => stepSummary({ name: "读取「Q3 投放复盘」", status: "done", toolName: "read_reference", result: JSON.stringify(result) });
+  assert.equal(read({ name: "Q3 投放复盘", offset: 0, length: 40000, content: "x".repeat(32768), nextOffset: 32768 }), "读取「Q3 投放复盘」：第 1–32768 字，共 40000 字，还有后续");
+  assert.equal(read({ name: "Q3 投放复盘", offset: 32768, length: 40000, content: "x".repeat(7232) }), "读取「Q3 投放复盘」：第 32769–40000 字，共 40000 字");
+  assert.equal(read({ name: "市场资料", listing: "目录…" }), "读取「市场资料」：目录清单");
+  assert.equal(read({ name: "报告.pdf", path: "/home/user/references/abc-报告.pdf" }), "「报告.pdf」已放进沙箱：/home/user/references/abc-报告.pdf");
+  const search = (result: object) => stepSummary({ name: "x", status: "done", toolName: "search_references", result: JSON.stringify(result) });
+  assert.equal(search({ query: "转化率", total: 3, results: [{ name: "A" }, { name: "B" }, { name: "C" }] }), "找到 3 个结果：A、B、C");
+  assert.equal(search({ query: "转化率", total: 0, results: [] }), "在引用范围里没有找到「转化率」");
+  // 失败仍按通用规则
+  assert.equal(stepSummary({ name: "读取引用的内容", status: "error", toolName: "read_reference", result: "这项内容不在本会话的引用范围里：只能读取……" }), "读取引用的内容失败：这项内容不在本会话的引用范围里：只能读取……");
+});
+
+test("重试：发送失败后重试时带上原来的引用（刷新后从最后一条用户消息里取）", async () => {
+  const { retryReferencesFor } = await import("../src/features/conversation/flows.ts");
+  const ref = { id: "artifact_p", kind: "page" as const, name: "Q3 投放复盘" };
+  let s = liveReducer(initialLive([], null), { type: "sending", input: "总结一下", references: [ref] } as any);
+  s = liveReducer(s, { type: "sendFailed", input: "总结一下", message: "x" });
+  assert.deepEqual((s as any).lastReferences, [ref]);
+  assert.deepEqual(retryReferencesFor("总结一下", [ref], undefined, []), [ref]);
+  const content = `总结一下\n\n<references>\n<ref id="artifact_p" kind="page" name="Q3 投放复盘" updated="2026-10-08" size="1">\nx\n</ref>\n</references>`;
+  const m = { ...msg("user", content), createdAt: 10 };
+  assert.deepEqual(retryReferencesFor(null, null, { status: "failed", error: "boom", createdAt: 5 }, [m]), [ref]);
+  assert.equal(retryReferencesFor(null, null, { status: "done" }, [m]), undefined);
+});
+
+test("资产选择：「最近使用」里已有的项不在下面的列表里重复", async () => {
+  const { withoutRecent } = await import("../src/features/conversation/ReferencePicker.tsx");
+  const items = [
+    { id: "a", kind: "page" as const, name: "A", description: "", updatedAt: 0, size: 0 },
+    { id: "b", kind: "page" as const, name: "B", description: "", updatedAt: 0, size: 0 },
+  ];
+  assert.deepEqual(withoutRecent(items, [{ id: "a", kind: "page", name: "A" }]).map((i) => i.id), ["b"]);
+  assert.deepEqual(withoutRecent(items, []).map((i) => i.id), ["a", "b"]);
+});

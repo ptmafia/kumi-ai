@@ -16,7 +16,7 @@ import { StatusPill } from "@/components/StatusPill";
 import { useDiscardGuard } from "@/components/useDiscardGuard";
 import { useConfirm } from "@/components/useConfirm";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
@@ -534,11 +534,13 @@ function ReissueDialog({ invite, onClose, onDone }: { invite: PendingInvite; onC
               : t("将为 {email} 生成新的邀请链接，之前发出的链接会立即作废。", { email: invite.email })}
           </DialogDescription>
         </DialogHeader>
-        {link && (
-          <div className="flex flex-col gap-2">
-            <InviteLink link={link} />
-          </div>
-        )}
+        <DialogBody>
+          {link && (
+            <div className="flex flex-col gap-2">
+              <InviteLink link={link} />
+            </div>
+          )}
+        </DialogBody>
         <DialogFooter>
           {link ? (
             <Button onClick={onClose}>{t("完成")}</Button>

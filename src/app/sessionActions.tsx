@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { del, download, patch } from "@/api";
 import type { Bootstrap, Session } from "../../shared/types";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
@@ -147,7 +147,7 @@ function RenameDialog({
           <DialogDescription>{t("名称最多 120 个字。")}</DialogDescription>
         </DialogHeader>
         <form
-          className="flex flex-col gap-4"
+          className="contents"
           onSubmit={async (e) => {
             e.preventDefault();
             setBusy(true);
@@ -161,7 +161,9 @@ function RenameDialog({
             }
           }}
         >
-          <Input value={name} onChange={(e) => setName(e.target.value)} required maxLength={120} aria-label={t("会话名称")} autoFocus />
+        <DialogBody>
+            <Input value={name} onChange={(e) => setName(e.target.value)} required maxLength={120} aria-label={t("会话名称")} autoFocus />
+        </DialogBody>
           <DialogFooter>
             <Button type="button" variant="secondary" onClick={onClose} disabled={busy}>
               {t("取消")}

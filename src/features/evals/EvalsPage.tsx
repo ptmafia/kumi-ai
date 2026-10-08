@@ -10,7 +10,7 @@ import { FilterChips } from "@/components/FilterChips";
 import { PageHeader } from "@/components/PageHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -121,27 +121,29 @@ function JudgeLine({ status, onSaved }: { status: EvalStatus; onSaved: (s: EvalS
               <DialogTitle>{t("评判模型")}</DialogTitle>
               <DialogDescription>{t("评估时由这个模型阅读对话并打分。建议用比被评估的 Agent 更强、更稳定的模型。")}</DialogDescription>
             </DialogHeader>
-            <div className="flex flex-col gap-3">
-              <Select value={providerId} onValueChange={(v) => {
-                setProviderId(v);
-                setModel(status.providers.find((p) => p.id === v)?.model ?? "");
-              }}>
-                <SelectTrigger aria-label={t("模型连接")}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {status.providers.map((p) => (
-                    <SelectItem key={p.id} value={p.id}>
-                      {p.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <label className="flex flex-col gap-1.5">
-                <span className="text-caption font-medium text-ink-2">{t("模型名称（留空用连接的默认模型）")}</span>
-                <Input value={model} maxLength={200} onChange={(e) => setModel(e.target.value)} />
-              </label>
-            </div>
+            <DialogBody>
+              <div className="flex flex-col gap-3">
+                <Select value={providerId} onValueChange={(v) => {
+                  setProviderId(v);
+                  setModel(status.providers.find((p) => p.id === v)?.model ?? "");
+                }}>
+                  <SelectTrigger aria-label={t("模型连接")}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {status.providers.map((p) => (
+                      <SelectItem key={p.id} value={p.id}>
+                        {p.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-caption font-medium text-ink-2">{t("模型名称（留空用连接的默认模型）")}</span>
+                  <Input value={model} maxLength={200} onChange={(e) => setModel(e.target.value)} />
+                </label>
+              </div>
+            </DialogBody>
             <DialogFooter>
               <Button variant="secondary" onClick={() => setOpen(false)}>
                 {t("取消")}
@@ -478,7 +480,9 @@ function SetsList({ sets, error, onRetry, editable, onCreated }: { sets: SetItem
               <DialogTitle>{t("新建评估集")}</DialogTitle>
               <DialogDescription>{t("建好后可以逐条添加用例，或导入 JSON / CSV。")}</DialogDescription>
             </DialogHeader>
-            <Input autoFocus aria-label={t("评估集名称")} placeholder={t("例如：客服常见问题回归")} value={name} maxLength={120} onChange={(e) => setName(e.target.value)} />
+            <DialogBody>
+              <Input autoFocus aria-label={t("评估集名称")} placeholder={t("例如：客服常见问题回归")} value={name} maxLength={120} onChange={(e) => setName(e.target.value)} />
+            </DialogBody>
             <DialogFooter>
               <Button variant="secondary" onClick={() => setCreating(false)}>
                 {t("取消")}

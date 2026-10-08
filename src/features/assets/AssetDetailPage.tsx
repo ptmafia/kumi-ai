@@ -10,7 +10,7 @@ import { AssetFrame, downloadAsset, openAssetWindow } from "@/components/AssetFr
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { useConfirm } from "@/components/useConfirm";
 import { isImeComposing } from "@/lib/ime";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { EmptyState } from "@/components/EmptyState";
 import { PermissionNote } from "@/components/PermissionNote";
@@ -442,19 +442,21 @@ function PublishAppDialog({ initialName, busy, onClose, onPublish }: { initialNa
           <DialogTitle>{t("发布为应用")}</DialogTitle>
           <DialogDescription>{t("会部署到一个公开地址：知道地址的人可以打开页面本身；调用 Agent、读写数据仍需要登录和授权。发布后先只出现在你侧边栏的「应用」里，之后可以分享给同事。")}</DialogDescription>
         </DialogHeader>
-        <label className="flex flex-col gap-1.5">
-          <span className="text-caption font-medium text-ink-2">{t("应用名")}</span>
-          <Input
-            autoFocus
-            value={name}
-            maxLength={80}
-            onChange={(e) => setName(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !isImeComposing(e) && name.trim()) void onPublish(name.trim());
-            }}
-            placeholder={t("英文小写最好，会出现在访问地址里")}
-          />
-        </label>
+        <DialogBody>
+          <label className="flex flex-col gap-1.5">
+            <span className="text-caption font-medium text-ink-2">{t("应用名")}</span>
+            <Input
+              autoFocus
+              value={name}
+              maxLength={80}
+              onChange={(e) => setName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !isImeComposing(e) && name.trim()) void onPublish(name.trim());
+              }}
+              placeholder={t("英文小写最好，会出现在访问地址里")}
+            />
+          </label>
+        </DialogBody>
         <DialogFooter>
           <Button variant="secondary" onClick={onClose}>
             {t("取消")}

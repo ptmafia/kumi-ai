@@ -9,7 +9,7 @@ import { AgentAvatar } from "@/components/AgentAvatar";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ChoiceList } from "@/components/ChoiceList";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { t } from "@/lib/i18n";
 import { applyModelCandidates, withProvider } from "./applyModel";
 import { builderAgentIds } from "@/features/home/lastAgent";
@@ -68,30 +68,32 @@ export function ApplyModelDialog({ provider, data, refresh, onClose, onDone }: {
           <DialogTitle>{t("让 Agent 用「{name}」", { name: provider.name })}</DialogTitle>
           <DialogDescription>{t("勾选的 Agent 会改用这个模型连接，下一次运行起生效。")}</DialogDescription>
         </DialogHeader>
-        {candidates.length === 0 ? (
-          <p className="m-0 text-ui text-ink-3">{t("你能编辑的 Agent 都已经在用它了。")}</p>
-        ) : (
-          <ChoiceList
-            label={t("要切换的 Agent")}
-            groups={[{ key: "builtin", title: t("内置助手") }]}
-            items={candidates.map(({ agent, builtin }) => ({
-              id: agent.id,
-              label: agent.name,
-              searchText: agent.data?.description,
-              checked: checked.has(agent.id),
-              leading: <AgentAvatar color={agent.data?.color} size="xs" />,
-              ...(builtin ? { group: "builtin" } : {}),
-              description: t("现在：{model}", { model: agentModelLabel(agent, data.resources) }),
-            }))}
-            onToggle={(id) => toggle(id)}
-          />
-        )}
-        {!isDefault && (
-          <label className="flex items-start gap-2 text-ui text-ink-2">
-            <Checkbox className="mt-0.5" checked={makeDefault} onCheckedChange={(v) => setMakeDefault(!!v)} />
-            {t("设为默认模型：以后新建的 Agent 默认用它")}
-          </label>
-        )}
+        <DialogBody>
+          {candidates.length === 0 ? (
+            <p className="m-0 text-ui text-ink-3">{t("你能编辑的 Agent 都已经在用它了。")}</p>
+          ) : (
+            <ChoiceList
+              label={t("要切换的 Agent")}
+              groups={[{ key: "builtin", title: t("内置助手") }]}
+              items={candidates.map(({ agent, builtin }) => ({
+                id: agent.id,
+                label: agent.name,
+                searchText: agent.data?.description,
+                checked: checked.has(agent.id),
+                leading: <AgentAvatar color={agent.data?.color} size="xs" />,
+                ...(builtin ? { group: "builtin" } : {}),
+                description: t("现在：{model}", { model: agentModelLabel(agent, data.resources) }),
+              }))}
+              onToggle={(id) => toggle(id)}
+            />
+          )}
+          {!isDefault && (
+            <label className="flex items-start gap-2 text-ui text-ink-2">
+              <Checkbox className="mt-0.5" checked={makeDefault} onCheckedChange={(v) => setMakeDefault(!!v)} />
+              {t("设为默认模型：以后新建的 Agent 默认用它")}
+            </label>
+          )}
+        </DialogBody>
         <DialogFooter>
           <Button variant="secondary" disabled={busy} onClick={onClose}>
             {t("取消")}

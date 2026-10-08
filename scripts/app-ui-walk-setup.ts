@@ -1,0 +1,129 @@
+// 应用界面走查（scripts/app-ui-walkthrough.mjs）的准备：在走查服务启动之前、同一个数据目录上，用 Kumi 自己的代码
+// 建好所有者、模型连接、Agent，并把一个带工具界面的应用发布（假 Cloudflare）、安装、给 Agent 开工具。
+// 沙箱里的 publish_app 要真实沙箱，走查环境没有，所以直接调发布函数（与 tests/apps-tools.test.ts 同一条路）。
+// 用法：node --import tsx scripts/app-ui-walk-setup.ts（环境变量由走查传入）；结果以一行 JSON 打到标准输出。
+import http from "node:http";
+import { readFileSync } from "node:fs";
+
+const SDK = readFileSync(new URL("../server/engine/builtin-skills/app-creator/templates/vite-ts/src/kumi-sdk.js", import.meta.url), "utf8");
+
+// 应用：按渠道分预算（带界面）、查 / 改日预算（改的带预览）、只给界面用的「重新计算」
+const TOOLS_JS = `export default {
+  async plan(args) {
+    const total = Number(args.total) || 0;
+    const rows = [["Meta", 0.4], ["Google", 0.35], ["LINE", 0.25]].map(([channel, share]) => ({ id: channel, channel, amount: Math.round(total * share) }));
+    return { content: [{ type: "text", text: "预算已分配到 " + rows.length + " 个渠道。" }], structuredContent: { total, rows }, _meta: { layout: "table" } };
+  },
+  async get_budget(args) { return { channel: args.channel, amount: 50000 }; },
+  async set_budget(args) { return { content: [{ type: "text", text: "已把 " + args.channel + " 的日预算改成 " + args.amount }], structuredContent: { saved: true, channel: args.channel, amount: args.amount } }; },
+  async recalc(args) { return { structuredContent: { total: args.total, note: "预估已重新计算" } }; },
+};`;
+
+const PLAN_HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body{margin:0;font:14px/1.5 system-ui,sans-serif;background:#fffdf9;color:#1f1d1a}main{padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #eee7dc;padding:6px 8px;text-align:left}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button{font:inherit;padding:5px 12px;border-radius:8px;border:1px solid #d9d2c5;background:#2b2722;color:#fff}button.secondary{background:#fff;color:#2b2722}.muted{color:#7a7368}</style></head>
+<body><main><p id="status" class="muted">正在连接 Kumi…</p><table id="t" hidden><thead><tr><th></th><th>渠道</th><th>预算</th></tr></thead><tbody id="rows"></tbody></table>
+<div class="row"><button id="use" disabled>用这个方案</button><button id="set" class="secondary">把 Meta 日预算改成 80000</button><button id="recalc" class="secondary">重新计算</button><span id="note" class="muted"></span></div></main>
+<script type="module">
+import { createKumi } from "../kumi-sdk.js";
+const kumi = createKumi();
+const $ = (id) => document.getElementById(id);
+let selected = null;
+window.__view = { ready: false, input: null, result: null, notes: [] };
+const note = (t) => { $("note").textContent = t; window.__view.notes.push(t); };
+try {
+  await kumi.ready();
+  window.__view.ready = true;
+  document.body.dataset.view = kumi.host.view;
+  window.__view.input = await kumi.toolInput();
+  kumi.onToolResult((r) => {
+    window.__view.result = r;
+    $("status").textContent = "总预算 " + r.structuredContent.total;
+    $("rows").replaceChildren(...r.structuredContent.rows.map((x) => {
+      const tr = document.createElement("tr");
+      tr.innerHTML = '<td><input type="radio" name="pick" aria-label="选 ' + x.channel + '"></td><td>' + x.channel + '</td><td>' + x.amount + '</td>';
+      tr.querySelector("input").addEventListener("change", async () => { selected = x.channel; $("use").disabled = false; await kumi.updateModelContext({ selected: x.channel, amount: x.amount }); note("已告诉 Agent：选了 " + x.channel); });
+      return tr;
+    }));
+    $("t").hidden = false;
+  });
+  $("use").addEventListener("click", async () => { await kumi.sendMessage("用 " + selected + " 的方案"); note("已发到会话"); });
+  $("set").addEventListener("click", async () => {
+    try { const r = await kumi.callTool("set_budget", { channel: "Meta", amount: 80000 }); note(r.content[0].text); }
+    catch (e) { note("没执行：" + e.message + (e.code ? "（" + e.code + "）" : "")); }
+  });
+  $("recalc").addEventListener("click", async () => { const r = await kumi.callTool("recalc", { total: 1 }); note(r.structuredContent.note); });
+  kumi.onTeardown(async () => { window.__view.teardown = true; });
+} catch (e) { $("status").textContent = e.message; }
+</script></body></html>`;
+
+const env = process.env;
+const { initDb, closeDb } = await import("../server/db/data-source.ts");
+await initDb();
+const { handleApi } = await import("../server/api");
+const app = http.createServer((req, res) => void handleApi(req, res));
+await new Promise<void>((r) => app.listen(0, "127.0.0.1", r));
+const base = `http://127.0.0.1:${(app.address() as { port: number }).port}`;
+let cookie = "";
+let workspace = "";
+const request = async (path: string, method = "GET", body?: unknown) => {
+  const r = await fetch(base + "/api" + path, { method, headers: { "content-type": "application/json", origin: base, cookie, ...(workspace ? { "x-workspace-id": workspace } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const text = await r.text();
+  if (r.status >= 400) throw new Error(`${method} ${path} → ${r.status} ${text}`);
+  return text ? JSON.parse(text) : null;
+};
+const setup = await fetch(base + "/api/auth/setup", { method: "POST", headers: { "content-type": "application/json", origin: base }, body: JSON.stringify({ name: "所有者", email: env.WALK_EMAIL, password: env.WALK_PASSWORD }) });
+if (!setup.ok) throw new Error("建所有者失败：" + (await setup.text()));
+cookie = setup.headers.get("set-cookie")!.split(";")[0];
+const boot = await request("/bootstrap");
+workspace = boot.workspace.id;
+const userId = boot.user.id as string;
+const provider = await request("/resources", "POST", { kind: "provider", name: "假模型", data: { protocol: "openai", baseUrl: env.WALK_MODEL_BASE, model: "fake-appui" }, secret: "sk-walk" });
+const agent = await request("/resources", "POST", { kind: "agent", name: "预算助手", data: { prompt: "你是预算助手", providerId: provider.id, model: "", status: "ready", sandboxTools: false, memoryEnabled: false, toolIds: [] } });
+
+const ctx = { workspaceId: workspace, userId, role: "owner" as const };
+const { parseManifest } = await import("../server/engine/apps/manifest");
+const { publishFilesAsApp } = await import("../server/engine/cloudflare-publish");
+const { platformPublishConfig } = await import("../server/engine/cloudflare-platform");
+const apps = await import("../server/engine/apps/installs");
+const manifest = parseManifest({
+  manifestVersion: 2,
+  name: "预算",
+  description: "按渠道分预算",
+  tools: [
+    { name: "plan", description: "按渠道分配预算", parameters: { type: "object", properties: { total: { type: "number" } }, required: ["total"] }, effect: "read", ui: { entry: "/ui/plan.html", height: 320 } },
+    { name: "get_budget", description: "查一个渠道的日预算", parameters: { type: "object", properties: { channel: { type: "string" } } }, effect: "read" },
+    {
+      name: "set_budget",
+      description: "改一个渠道的日预算",
+      parameters: { type: "object", properties: { channel: { type: "string" }, amount: { type: "number" } }, required: ["channel", "amount"] },
+      effect: "write",
+      preview: {
+        component: "diff",
+        fields: {},
+        lookups: [{ id: "now", action: "get_budget", input: { channel: "/channel" } }],
+        impact: [
+          { label: "现在的日预算", value: "lookup:now#/amount", format: "count" },
+          { label: "新的日预算", value: "/amount", format: "count" },
+        ],
+        editable: ["/amount"],
+      },
+    },
+    { name: "recalc", description: "重新计算预估", parameters: { type: "object", properties: { total: { type: "number" } } }, effect: "read", visibility: ["app"] },
+  ],
+});
+const files: Record<string, Uint8Array> = {
+  "/index.html": Buffer.from("<!doctype html><h1>预算</h1>"),
+  "/kumi-sdk.js": Buffer.from(SDK),
+  "/ui/plan.html": Buffer.from(PLAN_HTML),
+  "/.kumi/tools.js": Buffer.from(TOOLS_JS),
+};
+const published = await publishFilesAsApp(ctx, platformPublishConfig()!, "budget", files, { manifest, title: "预算" });
+const ref = apps.refOf(published.id);
+await apps.autoInstallForCreator(ctx, ref, {});
+await apps.updateInstall(ctx, ref, { toolAgents: [agent.id] });
+app.close();
+await closeDb();
+process.stdout.write(JSON.stringify({ agentId: agent.id, appRef: ref, appUrl: published.data.url, appName: published.name }) + "\n");
+process.exit(0);

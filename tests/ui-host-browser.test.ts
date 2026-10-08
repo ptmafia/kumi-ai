@@ -140,7 +140,10 @@ test("MCP Apps：SDK v2 ↔ 宿主、官方 App ↔ 宿主、SDK v2 ↔ 官方 A
             updateModelContext: async (p) => void window.calls.push({ context: p.structuredContent }),
             openLink: async (url) => void window.calls.push({ link: url }),
             requestDisplayMode: async (mode) => (window.calls.push({ mode }), mode),
-            sizeChanged: (d) => d.height === 321 && window.calls.push({ size: d.height }),
+            sizeChanged: (d) => {
+              window.sizes = (window.sizes || []).concat(d.height);
+              if (d.height === 321) window.calls.push({ size: d.height });
+            },
           },
         });
         window.host.sendToolInput({ total: 9 });
@@ -193,6 +196,8 @@ test("MCP Apps：SDK v2 ↔ 宿主、官方 App ↔ 宿主、SDK v2 ↔ 官方 A
     assert.equal(result.streamed, "你好");
     assert.equal(result.chat.text, "你好");
     assert.equal(result.view, "inline");
+    // SDK 握手后自动报告内容高度（会话里的卡片按它调高度）
+    await page.waitForFunction(() => ((window as any).sizes ?? []).some((h: number) => h > 0));
     assert.match(await resultOf(frameOf(page, evil.origin)), /rejected: .*Kumi/, "冒充者拿不到握手应答，也拿不到任何应答");
     const before = (await page.evaluate(() => (window as any).calls.length)) as number;
     await appFrame.evaluate((evilOrigin: string) => (location.href = evilOrigin + "/raw"), evil.origin);

@@ -83,5 +83,5 @@ export type Kumi = {
 };
 export type Transport = { start(onMessage: (m: any, origin?: string) => void): void; send(m: any): void; lock?(origin: string): void; stop?(): void };
 export declare function postMessageTransport(o?: { self?: Window; target?: Window }): Transport;
-export declare function createKumi(o?: { transport?: Transport; self?: Window; target?: Window; timeoutMs?: number; appInfo?: { name: string; version: string } }): Kumi;
+export declare function createKumi(o?: { transport?: Transport; self?: Window; target?: Window; timeoutMs?: number; appInfo?: { name: string; version: string }; /** 自动把内容高度告诉宿主（默认 true） */ autoResize?: boolean }): Kumi;
 export declare const kumi: Kumi | undefined;

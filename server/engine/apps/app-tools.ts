@@ -48,6 +48,20 @@ export async function callAppTool(ctx: Context, app: LoadedApp, install: AppInst
   }
 }
 
+/**
+ * 工具调用发往的地址：应用的发布地址。APP_TOOL_URL_TEMPLATE（只给本地开发 / 走查：发布地址是子域名、本机解析不了时）
+ * 把它换成这个模板，{name} = 发布地址的应用名（子域名的第一段）。生产环境不要设。
+ */
+function toolBaseUrl(appUrl: string): string {
+  const tpl = process.env.APP_TOOL_URL_TEMPLATE;
+  if (!tpl) return appUrl;
+  try {
+    return tpl.replace("{name}", new URL(appUrl).hostname.split(".")[0]);
+  } catch {
+    return appUrl;
+  }
+}
+
 async function sendToolCall(app: LoadedApp, tool: string, args: unknown, pub: string | undefined, token: string | undefined, signal?: AbortSignal): Promise<unknown> {
   const secret = process.env.CF_DISPATCH_SECRET!;
   const body = JSON.stringify({ args: args ?? {}, kumi: pub && token ? { url: pub, token, ref: app.ref } : null });
@@ -56,7 +70,7 @@ async function sendToolCall(app: LoadedApp, tool: string, args: unknown, pub: st
   let r: Response;
   try {
     // 不跟随重定向：tools.js 能改写包装器的响应，跟随就成了从 Kumi 服务端发起、带着令牌的内网请求（审查 I2）
-    r = await fetch(new URL(`__kumi/tools/${tool}`, app.url), { method: "POST", headers, body, redirect: "manual", signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+    r = await fetch(new URL(`__kumi/tools/${tool}`, toolBaseUrl(app.url)), { method: "POST", headers, body, redirect: "manual", signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
   } catch (e) {
     if (timeout.aborted) fail(504, "应用工具超过 {seconds} 秒没有返回", { seconds: Math.round(APP_TOOL_TIMEOUT_MS / 1000) });
     fail(502, "调用应用工具失败：{error}", { error: (e as Error).message });

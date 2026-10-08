@@ -1,0 +1,323 @@
+// 应用界面走查（交互卡片 P1.2，docs/superpowers/specs/2026-10-08-interactive-ui-design.md §5.5、§5.6、§13.3）：
+// 生产构建 + 假 Cloudflare（发布）+ 本地「边缘」（真实分发 Worker 跑 Kumi 包装器与应用的 tools.js）+ 假模型。
+// 应用发布在 https://<名字>.apps.example.com（子域名形式），浏览器里由 Playwright 把这个域名转到本地边缘；服务端的工具调用经
+// APP_TOOL_URL_TEMPLATE 转到同一个边缘。
+//   1. Agent 调用带界面的应用工具 → 会话里在步骤位置出现应用界面（握手、参数、结果、按内容调高度）；中英日 × 1280×800 / 1280×640 / 窄屏几何检查与截图；
+//   2. 界面里选一行 → update-model-context → 下一次运行模型看到界面状态；点「用这个方案」→ ui/message 以用户身份发到会话，标「来自「预算」」；
+//   3. 界面调写工具 → Kumi 弹确认（带预览：现在 / 新的日预算）→ 允许后执行，界面拿到结果；拒绝时界面收到 rejected；只给界面的工具能调；
+//   4. 展开到右侧分栏 → 卡片里显示「已在右侧打开」，分栏里新建实例重推结果；收回；
+//   5. 同一工具再调一次：之前的结果只显示一行摘要和「在这里打开」，新的自动加载。
+// 用法：npm run build && node scripts/app-ui-walkthrough.mjs
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { createServer as createHttp } from "node:http";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { chromium } from "playwright-core";
+import { walkthroughEnv } from "./walkthrough-env.mjs";
+import { geometry } from "./walkthrough-geometry.mjs";
+import { startFakeCloudflare } from "../tests/helpers/fake-cloudflare.ts";
+import { startFakeEdge } from "../tests/helpers/fake-edge.ts";
+
+const CHROME = process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+if (!existsSync("dist/server.js")) throw new Error("先运行 npm run build");
+const out = process.env.CARDS_WALK_OUT || join("/tmp/kumi-app-ui-walkthrough", new Date().toISOString().replace(/[:.]/g, "-"));
+mkdirSync(out, { recursive: true });
+
+// ---- 假模型：按用户消息里的标记决定调什么 ----
+const bodies = [];
+const textOf = (m) => (typeof m?.content === "string" ? m.content : (m?.content ?? []).map((c) => c.text ?? "").join(""));
+function decide(j) {
+  const msgs = j.messages ?? [];
+  const lastUser = [...msgs].reverse().find((m) => m.role === "user" && !/^<ui_context>/.test(textOf(m).trim()));
+  const user = textOf(lastUser);
+  const i = msgs.lastIndexOf(lastUser);
+  const results = msgs.slice(i + 1).filter((m) => m.role === "tool").length;
+  const tools = (j.tools ?? []).map((t) => t.function.name);
+  const plan = tools.find((t) => t.startsWith("app_") && t.endsWith("__plan"));
+  if (user.includes("[界面]")) return results === 0 ? { calls: [{ id: `call_plan_${bodies.length}`, name: plan, args: { total: 100000 } }] } : { text: "预算已经按渠道分好了，在上面的界面里挑一个方案。" };
+  if (user.includes("用 ") && user.includes("的方案")) return { text: "好，按这个方案执行。" };
+  return { text: "好的。" };
+}
+const model = createHttp((req, res) => {
+  let raw = "";
+  req.on("data", (d) => (raw += d));
+  req.on("end", () => {
+    const j = JSON.parse(raw || "{}");
+    bodies.push(j);
+    const step = decide(j);
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    const chunk = (delta, finish = null) => res.write(`data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", created: 1, model: j.model, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);
+    chunk({ role: "assistant" });
+    if (step.calls) {
+      step.calls.forEach((c, index) => chunk({ tool_calls: [{ index, id: c.id, type: "function", function: { name: c.name, arguments: JSON.stringify(c.args) } }] }));
+      chunk({}, "tool_calls");
+    } else {
+      chunk({ content: step.text });
+      chunk({}, "stop");
+    }
+    res.write(`data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", created: 1, model: j.model, choices: [], usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 } })}\n\n`);
+    res.end("data: [DONE]\n\n");
+  });
+});
+await new Promise((r) => model.listen(0, "127.0.0.1", r));
+const modelBase = `http://127.0.0.1:${model.address().port}/v1`;
+
+// ---- 假 Cloudflare + 本地边缘 ----
+const SECRET = "appui-walk-secret";
+const CF = { token: "cf-walk-token", accountId: "0123456789abcdef0123456789abcdef", namespace: "ns-walk" };
+const fake = await startFakeCloudflare(CF);
+const edge = await startFakeEdge(fake, SECRET);
+const probe = createServer();
+await new Promise((r) => probe.listen(0, "127.0.0.1", r));
+const port = probe.address().port;
+await new Promise((r) => probe.close(r));
+const base = `http://127.0.0.1:${port}`;
+const dataDir = mkdtempSync(join(tmpdir(), "kumi-appuiwalk-"));
+const EMAIL = "owner@example.com";
+const PASSWORD = "appui-walk-pass-1";
+const env = walkthroughEnv({
+  HOST: "127.0.0.1",
+  PORT: String(port),
+  DATA_DIR: dataDir,
+  COOKIE_SECURE: "false",
+  KUMI_PUBLIC_TUNNEL: "0",
+  ALLOW_PRIVATE_INTEGRATIONS: "true",
+  PRIVATE_INTEGRATION_HOSTS: "127.0.0.1",
+  CF_API_BASE: fake.base,
+  CF_ACCOUNT_ID: CF.accountId,
+  CF_API_TOKEN: CF.token,
+  CF_PUBLISH_NAMESPACE: CF.namespace,
+  CF_PUBLISH_URL_TEMPLATE: "https://{name}.apps.example.com/",
+  CF_DISPATCH_SECRET: SECRET,
+  APP_TOOL_URL_TEMPLATE: edge.template,
+});
+
+// 准备（同一个数据目录，服务启动前）：所有者、模型连接、Agent、发布并安装应用
+// 异步起子进程：假 Cloudflare 在本进程里，同步等待会把它卡住
+const prep = await new Promise((resolve) => {
+  const c = spawn(process.execPath, ["--import", "tsx", "scripts/app-ui-walk-setup.ts"], { env: { ...env, WALK_EMAIL: EMAIL, WALK_PASSWORD: PASSWORD, WALK_MODEL_BASE: modelBase } });
+  let stdout = "";
+  let stderr = "";
+  c.stdout.on("data", (d) => (stdout += d));
+  c.stderr.on("data", (d) => (stderr += d));
+  c.on("close", (status) => resolve({ status, stdout, stderr }));
+});
+const last = (prep.stdout || "").trim().split("\n").at(-1) ?? "";
+if (prep.status !== 0 || !last.startsWith("{")) throw new Error("准备失败：" + (prep.stderr || prep.stdout).slice(-2000));
+const setup = JSON.parse(last);
+
+const server = spawn(process.execPath, ["dist/server.js", "--production"], { env, stdio: ["ignore", "pipe", "pipe"] });
+let logs = "";
+server.stdout.on("data", (d) => (logs += d));
+server.stderr.on("data", (d) => (logs += d));
+for (let i = 0; i < 150 && !logs.includes(base); i++) await new Promise((r) => setTimeout(r, 100));
+
+const VIEWPORTS = [
+  { name: "1280x800", width: 1280, height: 800 },
+  { name: "1280x640", width: 1280, height: 640 },
+  { name: "narrow", width: 390, height: 844 },
+].filter((v) => !process.env.CARDS_WALK_VIEWPORTS || process.env.CARDS_WALK_VIEWPORTS.split(",").includes(v.name));
+const LOCALES = (process.env.CARDS_WALK_LOCALES || "zh,en,ja").split(",");
+const errors = [];
+let shots = 0;
+let checks = 0;
+let browser;
+try {
+  browser = await chromium.launch({ executablePath: CHROME, headless: true });
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "zh-CN" });
+  // 应用的子域名转到本地边缘（https://<名字>.apps.example.com/路径 → 边缘的 /<名字>/路径）
+  await ctx.route(/^https:\/\/[a-z0-9-]+\.apps\.example\.com\//, async (route) => {
+    const u = new URL(route.request().url());
+    const name = u.hostname.split(".")[0];
+    const r = await fetch(`${edge.base}/${name}${u.pathname}${u.search}`, { method: route.request().method() });
+    const type = u.pathname.endsWith(".js") ? "text/javascript" : u.pathname.endsWith(".html") || u.pathname.endsWith("/") ? "text/html; charset=utf-8" : (r.headers.get("content-type") ?? "application/octet-stream");
+    await route.fulfill({ status: r.status, headers: { "content-type": type, "access-control-allow-origin": "*" }, body: Buffer.from(await r.arrayBuffer()) });
+  });
+  const page = await ctx.newPage();
+  page.on("pageerror", (e) => errors.push(`[页面错误] ${e}`));
+  page.on("console", (m) => m.type() === "error" && !/status of (400|401|403|404|409)|ERR_/.test(m.text()) && errors.push(`[console] ${m.text()}`));
+  const api = (method, path, body) =>
+    page.evaluate(
+      async ({ method, path, body }) => {
+        const r = await fetch("/api" + path, { method, credentials: "same-origin", headers: { "content-type": "application/json", "x-workspace-id": localStorage.getItem("kumi-workspace") || "" }, body: body === undefined ? undefined : JSON.stringify(body) });
+        return { status: r.status, body: await r.json().catch(() => null) };
+      },
+      { method, path, body },
+    );
+  const shot = async (name) => page.screenshot({ path: join(out, `${String(++shots).padStart(3, "0")}-${name}.png`) });
+  const step = async (name, fn) => {
+    try {
+      await fn();
+    } catch (e) {
+      errors.push(`[${name}] ${e.message.split("\n")[0]}`);
+      await shot(name + "-失败").catch(() => {});
+    }
+  };
+  const waitRun = async (runId) => {
+    for (let i = 0; i < 300; i++) {
+      const r = await api("GET", `/runs/${runId}`);
+      if (r.status === 200 && !["running", "awaiting_approval"].includes(r.body.status)) return r.body;
+      await page.waitForTimeout(100);
+    }
+    throw new Error("运行没有结束");
+  };
+  const setLocale = async (l) => {
+    await api("PATCH", "/auth/locale", { locale: l });
+    await page.evaluate((l) => localStorage.setItem("kumi-locale", l), l);
+  };
+  /** 会话里应用界面的 iframe（按步骤） */
+  const appFrame = (sel) => page.frameLocator(`${sel} iframe`);
+
+  // ---- 登录
+  await page.goto(base);
+  await page.locator('input[type="email"]').fill(EMAIL);
+  await page.locator('input[type="password"]').fill(PASSWORD);
+  await page.locator('button[type="submit"]').click();
+  await page.waitForURL(/#\//, { timeout: 15000 }).catch(() => {});
+  await page.waitForTimeout(800);
+  const sid = (await api("POST", "/sessions", { agentId: setup.agentId })).body.id;
+
+  // ---- 1. 应用界面出现在会话里
+  let firstStep = "";
+  await step("Agent 调用带界面的工具，界面在步骤位置出现", async () => {
+    const r = await api("POST", `/sessions/${sid}/runs`, { input: "[界面] 帮我把 10 万预算分到各渠道" });
+    await waitRun(r.body.runId);
+    await page.goto(base + `/#/c/${sid}`);
+    await page.reload();
+    const view = page.locator("[data-app-view]").first();
+    await view.waitFor({ timeout: 15000 });
+    firstStep = (await view.getAttribute("data-app-view")) ?? "";
+    const frame = appFrame(`[data-app-view="${firstStep}"]`);
+    await frame.getByText("总预算 100000").waitFor({ timeout: 20000 });
+    await frame.getByRole("cell", { name: "Google", exact: true }).waitFor();
+    const h = (await view.locator("iframe").boundingBox()).height;
+    if (h < 120 || h > 560) throw new Error(`内联高度 ${h} 不在 [120, 560]`);
+    const input = await page.frames().find((f) => f.url().includes("/ui/plan.html")).evaluate(() => window.__view.input);
+    if (input?.total !== 100000) throw new Error("界面没拿到这次调用的参数：" + JSON.stringify(input));
+    // 模型只看到一句摘要，_meta 不给模型
+    const toolMsg = bodies.at(-1).messages.find((m) => m.role === "tool");
+    if (!/预算已分配到 3 个渠道/.test(textOf(toolMsg)) || /layout/.test(textOf(toolMsg))) throw new Error("模型拿到的工具结果不对：" + textOf(toolMsg).slice(0, 200));
+  });
+
+  for (const l of LOCALES) {
+    await setLocale(l);
+    for (const vp of VIEWPORTS) {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await step(`几何-${l}-${vp.name}`, async () => {
+        await page.goto(base + `/#/c/${sid}`);
+        await page.reload();
+        const view = page.locator("[data-app-view]").first();
+        await view.waitFor({ timeout: 15000 });
+        await view.scrollIntoViewIfNeeded();
+        await appFrame(`[data-app-view="${firstStep}"]`).getByRole("cell", { name: "Meta", exact: true }).waitFor({ timeout: 20000 });
+        await page.waitForTimeout(400);
+        const bad = await page.evaluate(geometry);
+        checks++;
+        for (const b of bad) errors.push(`[几何-${l}-${vp.name}] ${b}`);
+        await shot(`应用界面-${l}-${vp.name}`);
+      });
+    }
+  }
+  await setLocale("zh");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(base + `/#/c/${sid}`);
+  await page.reload();
+  await page.locator("[data-app-view]").first().waitFor({ timeout: 15000 });
+
+  // ---- 2. 界面状态与界面发消息
+  await step("选一行 → 告诉 Agent；点「用这个方案」→ 以用户身份发到会话，标来源", async () => {
+    const frame = appFrame(`[data-app-view="${firstStep}"]`);
+    // 界面实例在整个过程中不能被重建（重建会丢掉界面里还没存的状态）
+    await page.frames().find((f) => f.url().includes("/ui/plan.html")).evaluate(() => (window.__mark = 1));
+    await frame.getByRole("radio", { name: "选 Google" }).check({ timeout: 15000 });
+    await frame.getByText("已告诉 Agent：选了 Google").waitFor({ timeout: 10000 });
+    const before = bodies.length;
+    await frame.getByRole("button", { name: "用这个方案" }).click();
+    await page.getByText("来自「预算」").first().waitFor({ timeout: 15000 });
+    await page.getByText("用 Google 的方案").first().waitFor();
+    for (let i = 0; i < 100 && bodies.length === before; i++) await page.waitForTimeout(100);
+    const req = bodies.slice(before).find((b) => (b.messages ?? []).some((m) => textOf(m).includes("用 Google 的方案")));
+    if (!req) throw new Error("模型没收到界面发来的消息");
+    const all = req.messages.map(textOf).join("\n");
+    if (!/<ui_context>[\s\S]*「预算」界面的当前状态[\s\S]*"selected":"Google"/.test(all)) throw new Error("模型没看到界面状态");
+    if (/<app_message>/.test(await page.locator("[data-transcript]").innerText())) throw new Error("来源块没有剥掉");
+    await page.getByText("好，按这个方案执行。").first().waitFor({ timeout: 15000 });
+    await page.waitForTimeout(1500);
+    const marks = await Promise.all(page.frames().filter((f) => f.url().includes("/ui/plan.html")).map((f) => f.evaluate(() => window.__mark ?? null).catch(() => "gone")));
+    if (!marks.includes(1)) throw new Error("运行结束后应用界面被重建了：" + JSON.stringify(marks));
+    await shot("界面发消息");
+  });
+
+  // ---- 3. 界面调写工具：Kumi 确认（带预览）
+  await step("界面调写工具 → 确认对话框（预览）→ 允许后执行；拒绝时界面收到 rejected；只给界面的工具能调", async () => {
+    const frame = appFrame(`[data-app-view="${firstStep}"]`);
+    await frame.getByRole("button", { name: "重新计算" }).click();
+    await frame.getByText("预估已重新计算").waitFor({ timeout: 15000 });
+    await frame.getByRole("button", { name: "把 Meta 日预算改成 80000" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByText("现在的日预算").waitFor({ timeout: 15000 });
+    await dialog.getByText("50,000").first().waitFor();
+    await page.waitForTimeout(400); // 等入场动画播完
+    await shot("界面写工具-确认");
+    await dialog.getByRole("button", { name: "拒绝" }).click();
+    await frame.getByText("没执行：", { exact: false }).waitFor({ timeout: 10000 });
+    if (!(await frame.getByText("rejected", { exact: false }).count())) throw new Error("拒绝时界面没拿到 rejected");
+    await frame.getByRole("button", { name: "把 Meta 日预算改成 80000" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "允许执行" }).click();
+    await frame.getByText("已把 Meta 的日预算改成 80000").waitFor({ timeout: 15000 });
+  });
+
+  // ---- 4. 展开到侧边、收回
+  await step("展开到右侧分栏 → 卡片显示「已在右侧打开」，分栏里新建实例；收回", async () => {
+    const view = page.locator(`[data-app-view="${firstStep}"]`);
+    await view.getByRole("button", { name: "展开到侧边" }).click();
+    const side = page.locator(`[data-app-side="${firstStep}"]`);
+    await side.waitFor({ timeout: 10000 });
+    await view.getByText("已在右侧打开").waitFor();
+    await page.frameLocator(`[data-app-side="${firstStep}"] iframe`).getByText("总预算 100000").waitFor({ timeout: 20000 });
+    const bad = await page.evaluate(geometry);
+    checks++;
+    for (const b of bad) errors.push(`[分栏] ${b}`);
+    await page.waitForTimeout(400); // 等入场动画播完
+    await shot("应用界面-分栏");
+    await side.getByRole("button", { name: "收回到会话" }).click();
+    await side.waitFor({ state: "detached", timeout: 10000 });
+    await appFrame(`[data-app-view="${firstStep}"]`).getByText("总预算 100000").waitFor({ timeout: 20000 });
+  });
+
+  // ---- 5. 同一工具再调一次：之前的只显示摘要
+  await step("同一工具的新结果自动加载，之前的显示一行摘要与「在这里打开」", async () => {
+    const r = await api("POST", `/sessions/${sid}/runs`, { input: "[界面] 再分一次" });
+    await waitRun(r.body.runId);
+    await page.goto(base + `/#/c/${sid}`);
+    await page.reload();
+    const views = page.locator("[data-app-view]");
+    for (let i = 0; i < 50 && (await views.count()) < 2; i++) await page.waitForTimeout(200);
+    if ((await views.count()) !== 2) throw new Error(`应该有 2 个应用界面，实际 ${await views.count()}`);
+    const old = views.nth(0);
+    await old.getByRole("button", { name: "在这里打开" }).waitFor({ timeout: 10000 });
+    await old.getByText("预算已分配到 3 个渠道。").waitFor();
+    await views.nth(1).locator("iframe").waitFor({ timeout: 15000 });
+    await old.getByRole("button", { name: "在这里打开" }).click();
+    await old.locator("iframe").waitFor({ timeout: 15000 });
+    await shot("应用界面-之前的结果");
+  });
+} catch (e) {
+  errors.push(`[走查中断] ${e.stack || e}`);
+} finally {
+  await browser?.close();
+  server.kill();
+  model.close();
+  await edge.close();
+  await fake.close?.();
+  rmSync(dataDir, { recursive: true, force: true });
+}
+console.log(`截图：${out}（${shots} 张；几何检查 ${checks} 次；模型请求 ${bodies.length} 次）`);
+if (errors.length) {
+  console.log("问题：\n" + errors.map((e) => " - " + e).join("\n"));
+  if (logs) console.log("服务日志（最后 3000 字）：\n" + logs.slice(-3000));
+  process.exit(1);
+}
+console.log("应用界面走查通过");

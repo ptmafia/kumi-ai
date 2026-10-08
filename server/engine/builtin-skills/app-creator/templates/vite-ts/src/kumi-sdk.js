@@ -74,7 +74,7 @@ export function postMessageTransport({ self = globalThis.window, target = global
   };
 }
 
-export function createKumi({ transport, self, target, timeoutMs = 10000, appInfo = { name: "kumi-app", version: "1.0.0" } } = {}) {
+export function createKumi({ transport, self, target, timeoutMs = 10000, appInfo = { name: "kumi-app", version: "1.0.0" }, autoResize = true } = {}) {
   const t = transport ?? postMessageTransport({ ...(self ? { self } : {}), ...(target ? { target } : {}) });
   const pending = new Map();
   let seq = 0;
@@ -169,6 +169,7 @@ export function createKumi({ transport, self, target, timeoutMs = 10000, appInfo
           host.view = ext?.view ?? (host.displayMode === "inline" ? "inline" : "side");
           welcome = { protocol: r.protocolVersion, appRef: ext?.appRef, version: ext?.appVersion };
           t.send({ jsonrpc: "2.0", method: "ui/notifications/initialized", params: {} });
+          if (autoResize) watchSize();
           resolve(welcome);
         },
         (e) => {
@@ -179,6 +180,27 @@ export function createKumi({ transport, self, target, timeoutMs = 10000, appInfo
       );
     });
     return readyPromise;
+  }
+
+  /** 内容高度变了就告诉宿主（会话里的卡片按它调高度，夹在 120–560）：只在有 ResizeObserver 的浏览器里 */
+  let watching = false;
+  function watchSize() {
+    if (watching || typeof ResizeObserver === "undefined" || typeof document === "undefined") return;
+    watching = true;
+    let last = 0;
+    let frame = 0;
+    const report = () => {
+      frame = 0;
+      const h = Math.ceil(document.documentElement.scrollHeight);
+      if (h && h !== last) {
+        last = h;
+        t.send({ jsonrpc: "2.0", method: "ui/notifications/size-changed", params: { height: h } });
+      }
+    };
+    new ResizeObserver(() => {
+      if (!frame) frame = requestAnimationFrame(report);
+    }).observe(document.body ?? document.documentElement);
+    report();
   }
 
   async function call(method, params, o) {

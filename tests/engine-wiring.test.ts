@@ -114,7 +114,7 @@ async function makeAgent(providerId: string, overrides: Partial<AgentConfig> = {
     mcpIds: [], integrationIds: [],
     memoryEnabled: false,
     memoryWrite: false,
-    artifactEnabled: true, sandboxTools: false,
+    artifactEnabled: true, sandboxTools: false, interactiveUi: false,
     maxTurns: 12,
     maxTokens: 4096,
     timeoutSeconds: 180,

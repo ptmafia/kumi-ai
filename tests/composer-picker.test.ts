@@ -116,7 +116,7 @@ test("运行状态条：数运行中、失败、待确认；没有运行时不�
   const html = renderToStaticMarkup(h(RunStatusLine, { running: true, counts: { running: 2, failed: 1, awaiting: 1 }, scrollRoot: null }));
   assert.match(html, /2 个步骤运行中/);
   assert.match(html, /1 个失败/);
-  assert.match(html, /1 项待确认/);
+  assert.match(html, /1 项等你处理/, "确认与提问一起算（交互卡片 §15）");
   assert.equal((html.match(/<button/g) ?? []).length, 3);
   const idle = renderToStaticMarkup(h(RunStatusLine, { running: true, counts: { running: 0, failed: 0, awaiting: 0 }, scrollRoot: null }));
   assert.match(idle, /Agent 运行中…/);

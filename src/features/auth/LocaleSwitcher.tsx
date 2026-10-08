@@ -20,7 +20,7 @@ export function LocaleSwitcher({ className }: { className?: string }) {
           aria-pressed={l === current}
           onClick={() => l !== current && applyLocale(l, { explicit: true })}
           className={cn(
-            "rounded-sm px-1.5 py-0.5 outline-none transition-colors duration-fast ease-standard hover:bg-hover hover:text-ink focus-visible:shadow-focus",
+            "rounded-md px-1.5 py-0.5 outline-none transition-colors duration-fast ease-standard hover:bg-hover hover:text-ink focus-visible:shadow-focus",
             l === current && "font-medium text-ink",
           )}
         >

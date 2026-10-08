@@ -90,7 +90,7 @@ const created = async (kind: string, name: string, data: unknown, secret?: strin
 };
 const provider = await created("provider", "Scripted", { protocol: "openai", baseUrl: model.base, model: "pv-model", contextWindow: 16000, maxRetries: 0 }, "k");
 const mail = await created("integration", "邮件平台", integration());
-const agentOf = (over: any = {}) => created("agent", "发信 " + Math.random().toString(36).slice(2, 6), { prompt: "p", providerId: provider.id, model: "pv-model", integrationIds: [mail.id], memoryEnabled: false, status: "ready", ...over });
+const agentOf = (over: any = {}) => created("agent", "发信 " + Math.random().toString(36).slice(2, 6), { prompt: "p", providerId: provider.id, model: "pv-model", integrationIds: [mail.id], memoryEnabled: false, status: "draft", ...over });
 const sendTool = (tools: string[]) => tools.find((t) => t.endsWith("_send_campaign"));
 const baseArgs = { list_id: "main", subject: "十月上新", preheader: "满 300 减 80", content: { html: "<p>hi</p>" }, from: { name: "Kumi", email: "news@example.com" }, send_at: "2026-10-10T09:00:00+08:00" };
 let script: (i: ScriptInput) => any = () => ({ text: "好" });

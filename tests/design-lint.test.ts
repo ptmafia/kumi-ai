@@ -263,10 +263,11 @@ const RULE6: [RegExp, string][] = [
   [/^(?:shadow|inset-shadow|drop-shadow)-\[/, "任意值阴影，只有 shadow-composer 与 shadow-pop 两处"],
   [/^inset-shadow(?:-(?:2xs|xs|sm))?$|^drop-shadow(?:-(?:xs|sm|md|lg|xl|2xl))?$/, "Tailwind 阴影，只有 shadow-composer 与 shadow-pop 两处"],
 ];
-// 圆角是白名单：rounded-xs/sm/md/lg/xl/full（以及 none）和它们的方向变体（rounded-l-none、rounded-t-md）；
+// 圆角是白名单：rounded-xs/md/lg/xl/full（以及 none）和它们的方向变体（rounded-l-none、rounded-t-md）；
 // 裸 rounded、rounded-2xl 以上和 rounded-[…] 任意值都不行
 const RADIUS = /^rounded(?:-(?:[trblse]|tl|tr|br|bl|ss|se|es|ee)(?=-|$))?(?:-(.+))?$/;
-const RADIUS_OK = new Set(["xs", "sm", "md", "lg", "xl", "full", "none"]);
+// sm（8px）与 md（9px）只差 1px，合并成 md = 8px（用户决定 2026-10-09）：不再有 rounded-sm
+const RADIUS_OK = new Set(["xs", "md", "lg", "xl", "full", "none"]);
 /** 去掉变体前缀（hover:、data-[state=open]:、[&_svg:not(...)]: …）和 ! 修饰，得到工具类本身。 */
 function utilityOf(token: string): string {
   let depth = 0;
@@ -283,7 +284,7 @@ function rule6Violation(token: string): string | null {
   const u = utilityOf(token);
   for (const [re, why] of RULE6) if (re.test(u)) return why;
   const r = RADIUS.exec(u);
-  if (r && !RADIUS_OK.has(r[1] ?? "")) return "圆角不在刻度内，只用 rounded-xs/sm/md/lg/xl/full";
+  if (r && !RADIUS_OK.has(r[1] ?? "")) return "圆角不在刻度内，只用 rounded-xs/md/lg/xl/full";
   return null;
 }
 /** 文件里所有字符串字面量（含 JSX 属性值与模板字符串的各段）：className、cva、cn 和 controlClass 这类常量都在其中。 */
@@ -305,12 +306,12 @@ test("规则 6 的匹配器：拦住 Tailwind 自带的调色板、字号、阴�
   const bad = ["bg-blue-500", "text-gray-700/50", "hover:border-red-200", "border-t-slate-100", "ring-white", "bg-black/40", "ring-offset-white"]
     .concat(["text-sm", "md:text-2xl", "text-base/7", "shadow", "shadow-md", "hover:shadow-lg", "shadow-inner", "shadow-[0_1px_2px_black]", "drop-shadow-md", "inset-shadow-sm"])
     .concat(["text-[13px]", "md:text-[1.1rem]", "text-[length:12px]"])
-    .concat(["rounded-2xl", "rounded-[6px]", "rounded-t-[4px]", "rounded", "rounded-t", "rounded-3xl", "!rounded-4xl"])
+    .concat(["rounded-2xl", "rounded-[6px]", "rounded-t-[4px]", "rounded", "rounded-t", "rounded-3xl", "!rounded-4xl", "rounded-sm", "hover:rounded-l-sm"])
     .concat(["bg-accent", "text-accent", "border-border", "text-muted-foreground", "bg-primary", "text-destructive", "bg-sidebar-accent", "focus-visible:ring-ring"]);
   for (const t of bad) assert.ok(flagged(t), `应该拦住 ${t}`);
   const ok = ["bg-neutral-bg", "text-neutral-fg", "bg-surface", "text-ink-3", "text-ui", "text-title-sm", "text-accent-ink", "bg-accent-soft"]
     .concat(["shadow-focus", "shadow-focus-err", "shadow-pop", "shadow-composer", "shadow-none", "focus-visible:shadow-focus", "drop-shadow-none"])
-    .concat(["rounded-xs", "rounded-sm", "rounded-md", "rounded-lg", "rounded-xl", "rounded-full", "rounded-l-none", "rounded-t-md"])
+    .concat(["rounded-xs", "rounded-md", "rounded-lg", "rounded-xl", "rounded-full", "rounded-l-none", "rounded-t-md"])
     .concat(["before:rounded-r-full", "rounded-tl-lg", "[&>*:not(:first-child)]:rounded-l-none"])
     .concat(["transition-[border-color,box-shadow]", "[&_svg:not([class*='size-'])]:size-4", "border-border-strong", "border-border-soft", "bg-selected"]);
   for (const t of ok) assert.ok(!flagged(t), `不应拦住 ${t}`);
@@ -457,4 +458,40 @@ test("规则 12：写了 transition 的类名同时写 duration-fast / base / pa
   for (const f of code)
     for (const { text, line } of stringLiterals(f.p, f.s)) if (TRANSITION.test(text) && !TOKEN_DURATION.test(text)) bad.push(`${f.p}:${line}: ${text.slice(0, 80)}`);
   assert.deepEqual(bad, []);
+});
+
+/**
+ * 规则 13：主按钮、主要操作一律墨色（用户决定 2026-10-09）。墨靛（accent-ink）只做焦点环与小点缀：
+ * 按钮没有 accent 这一档；实心的墨靛底只允许出现在下面这几处小面积点缀里。
+ */
+const ACCENT_FILL_ALLOWED: Record<string, string> = {
+  "src/app/Brand.tsx": "品牌 K 标记",
+  "src/app/Sidebar.tsx": "当前导航细条、侧栏计数徽标",
+  "src/features/apps/AppSidebarSection.tsx": "当前导航细条",
+  "src/app/NotificationsPopover.tsx": "未读圆点",
+  "src/features/connections/integrations/IntegrationOAuthSetup.tsx": "当前步骤的序号圆点",
+  "src/features/conversation/Composer.tsx": "上传进度条",
+};
+test("规则 13：按钮没有 accent（墨靛）一档，主按钮都是墨色", () => {
+  const button = readFileSync(join(SRC, "components/ui/button.tsx"), "utf8");
+  assert.doesNotMatch(button, /\baccent\s*:/, "buttonVariants 里不要有 accent");
+  const bad = code.filter((f) => /variant=\{?["']accent["']/.test(f.s)).map((f) => f.p);
+  assert.deepEqual(bad, []);
+});
+test("规则 13：实心墨靛底（bg-accent-ink）只出现在品牌标记、导航细条、计数徽标、未读点、步骤点、进度条", () => {
+  const bad: string[] = [];
+  for (const f of code) {
+    if (f.p in ACCENT_FILL_ALLOWED || f.p.startsWith("src/components/ui/")) continue;
+    for (const { text, line } of stringLiterals(f.p, f.s)) if (text.split(/\s+/).some((tok) => utilityOf(tok) === "bg-accent-ink")) bad.push(`${f.p}:${line}`);
+  }
+  assert.deepEqual(bad, []);
+  for (const p of Object.keys(ACCENT_FILL_ALLOWED)) assert.ok(existsSync(join(ROOT, p)), p);
+});
+
+test("圆角刻度：sm 与 md 合并成 md = 8px，tokens 与应用模板主题里都没有 --radius-sm（用户决定 2026-10-09）", () => {
+  const tokens = readFileSync(join(SRC, "styles/tokens.css"), "utf8");
+  assert.doesNotMatch(tokens, /--radius-sm/);
+  assert.match(tokens, /--radius-md:\s*8px/);
+  for (const p of ["scripts/app-theme/components.css", "server/engine/builtin-skills/app-creator/templates/vite-ts/src/kumi-theme.css", "server/engine/builtin-skills/app-creator/SKILL.md"])
+    assert.doesNotMatch(readFileSync(join(ROOT, p), "utf8"), /radius-sm/, p);
 });

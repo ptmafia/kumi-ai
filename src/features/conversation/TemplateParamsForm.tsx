@@ -86,7 +86,7 @@ export function TemplateParamsForm({
         <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
           {t("取消")}
         </Button>
-        <Button type="submit" variant="accent" size="sm">
+        <Button type="submit" variant="primary" size="sm">
           {t("填好了")}
         </Button>
       </div>

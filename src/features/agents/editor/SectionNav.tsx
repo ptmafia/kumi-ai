@@ -38,7 +38,7 @@ export function SectionNav({
             aria-current={active === s.id ? "true" : undefined}
             onClick={() => onJump(s.id)}
             className={cn(
-              "inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-sm px-2.5 text-caption text-ink-3 outline-none transition-colors duration-fast hover:bg-hover hover:text-ink focus-visible:shadow-focus",
+              "inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2.5 text-caption text-ink-3 outline-none transition-colors duration-fast hover:bg-hover hover:text-ink focus-visible:shadow-focus",
               active === s.id && "bg-selected font-medium text-ink hover:bg-selected",
             )}
           >

@@ -400,7 +400,6 @@ const dict: Record<string, string> = {
   "常用服务商直接从列表里选；接自建或其他兼容服务时再换。": "Pick a common provider from the list. Switch only for a self-hosted or other compatible service.",
   "测试通过并保存后，可以让现有的 Agent 改用它。": "Once the test passes and it is saved, you can switch existing agents to it.",
   "测试并保存": "Test and save",
-  "测试没通过，这次没有保存。改好后再试一次。": "The test failed, so nothing was saved. Fix it and try again.",
   "工作空间的 Agent、会话、资产、上传的文件与设置都保存在 Kumi 的服务端，只有有权限的成员能看到。": "Your workspace's agents, conversations, assets, uploaded files and settings are stored on Kumi's servers, and only members with access can see them.",
   "模型连接、执行服务、MCP、工具与系统集成的密钥加密后保存；登录密码与 API Key 不保存原文，任何人都无法查看。": "Keys for model connections, the execution service, MCP servers, tools and integrations are stored encrypted. Sign-in passwords and API keys are never stored in readable form, so no one can view them.",
   "数据存在 {db} 数据库与服务端数据目录；密钥用 AES-256-GCM 加密，登录密码与 API Key 只存哈希。": "Data lives in the {db} database and the server data directory. Keys are encrypted with AES-256-GCM; sign-in passwords and API keys are stored only as hashes.",
@@ -464,5 +463,6 @@ const dict: Record<string, string> = {
   "成员 {n} · 待接受邀请 {m}": "{n} members · {m} pending invites",
   "成员 {n}": "{n} members",
   "工作空间设置": "Workspace settings",
+  "测试没通过，这次没有保存，填的内容都还在。改好后再试一次；如果是故意先不连通，可以点「仍然保存」。": "The test failed, so nothing was saved. What you entered is still here. Fix it and try again, or click \"Save anyway\" if you don't expect it to connect yet.",
 };
 export default dict;

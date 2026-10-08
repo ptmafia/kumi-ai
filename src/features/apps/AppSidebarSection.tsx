@@ -103,7 +103,7 @@ export function AppSidebarSection({
         ))}
       {dragging && (
         // 拖到这里 = 放到最后
-        <div aria-hidden className="h-2 rounded-sm bg-selected/60" onDragOver={(e) => e.preventDefault()} onDrop={() => drop(null)} />
+        <div aria-hidden className="h-2 rounded-md bg-selected/60" onDragOver={(e) => e.preventDefault()} onDrop={() => drop(null)} />
       )}
       <button type="button" onClick={() => go({ name: "apps", tab: "discover" })} aria-current={route.name === "apps" ? "page" : undefined} className={cn(row, route.name === "apps" && activeRow)}>
         <Compass />

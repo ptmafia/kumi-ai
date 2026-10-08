@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useDiscardGuard } from "@/components/useDiscardGuard";
+import { Drawer } from "@/components/Drawer";
 import { ArrowLeft, CircleAlert, Download, Pencil, Plus, Share2, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { api, del, patch, post } from "@/api";
@@ -257,7 +259,7 @@ export function EvalSetPage({ setId, data }: { setId: string; data: Bootstrap })
         )}
       </div>
       {editing && (
-        <CaseDialog
+        <CaseDrawer
           initial={editing === "new" ? null : editing}
           onClose={() => setEditing(null)}
           onSave={async (c) => {
@@ -281,7 +283,8 @@ export function EvalSetPage({ setId, data }: { setId: string; data: Bootstrap })
   );
 }
 
-function CaseDialog({ initial, onClose, onSave }: { initial: EvalSetCase | null; onClose: () => void; onSave: (c: EvalSetCase) => Promise<void> }) {
+/** 新建 / 编辑用例：四个大文本框，用抽屉（用户决定 2026-10-09，docs/ui-patterns.md「用对话框、抽屉还是页面」）；改了没保存时关闭先确认 */
+function CaseDrawer({ initial, onClose, onSave }: { initial: EvalSetCase | null; onClose: () => void; onSave: (c: EvalSetCase) => Promise<void> }) {
   const [input, setInput] = useState(initial?.input ?? "");
   const [expected, setExpected] = useState(initial?.expectedOutput ?? "");
   const [tools, setTools] = useState((initial?.expectedTools ?? []).join(", "));
@@ -292,59 +295,66 @@ function CaseDialog({ initial, onClose, onSave }: { initial: EvalSetCase | null;
     expected !== (initial?.expectedOutput ?? "") ||
     tools !== (initial?.expectedTools ?? []).join(", ") ||
     context !== (initial?.context ?? []).join("\n\n");
-  const guard = useDialogGuard({ busy, dirty, onClose });
+  const guard = useDiscardGuard({ active: dirty && !busy, onDiscard: onClose });
   const submit = async () => {
+    if (busy || !input.trim()) return;
     setBusy(true);
     const list = (s: string, sep: RegExp) => s.split(sep).map((x) => x.trim()).filter(Boolean);
-    await onSave({
-      id: initial?.id ?? "",
-      input: input.trim(),
-      ...(expected.trim() ? { expectedOutput: expected.trim() } : {}),
-      ...(list(tools, /[,，、]/).length ? { expectedTools: list(tools, /[,，、]/) } : {}),
-      ...(list(context, /\n\s*\n/).length ? { context: list(context, /\n\s*\n/) } : {}),
-      ...(initial?.sourceRunId ? { sourceRunId: initial.sourceRunId } : {}),
-      ...(initial?.baseline ? { baseline: initial.baseline } : {}),
-    });
-    setBusy(false);
+    try {
+      await onSave({
+        id: initial?.id ?? "",
+        input: input.trim(),
+        ...(expected.trim() ? { expectedOutput: expected.trim() } : {}),
+        ...(list(tools, /[,，、]/).length ? { expectedTools: list(tools, /[,，、]/) } : {}),
+        ...(list(context, /\n\s*\n/).length ? { context: list(context, /\n\s*\n/) } : {}),
+        ...(initial?.sourceRunId ? { sourceRunId: initial.sourceRunId } : {}),
+        ...(initial?.baseline ? { baseline: initial.baseline } : {}),
+      });
+    } finally {
+      setBusy(false);
+    }
   };
   return (
-    <Dialog open onOpenChange={guard.onOpenChange}>
+    <>
+      <Drawer
+        open
+        onClose={guard.requestClose}
+        busy={busy}
+        width={560}
+        title={initial ? t("编辑用例") : t("添加用例")}
+        description={t("只有输入是必填的；期望输出、期望工具、参考资料填了才会启用对应的指标。")}
+        footer={
+          <>
+            <Button variant="secondary" onClick={guard.requestClose} disabled={busy}>
+              {t("取消")}
+            </Button>
+            <Button disabled={busy || !input.trim()} onClick={() => void submit()}>
+              {busy ? t("保存中…") : t("保存")}
+            </Button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-4">
+          <label className="flex flex-col gap-1.5">
+            <span className="text-caption font-medium text-ink-2">{t("输入（用户会怎么问）")}</span>
+            <Textarea autoFocus rows={4} maxLength={8000} value={input} onChange={(e) => setInput(e.target.value)} />
+          </label>
+          <label className="flex flex-col gap-1.5">
+            <span className="text-caption font-medium text-ink-2">{t("期望输出（正确答案的要点）")}</span>
+            <Textarea rows={5} maxLength={20_000} value={expected} onChange={(e) => setExpected(e.target.value)} />
+          </label>
+          <label className="flex flex-col gap-1.5">
+            <span className="text-caption font-medium text-ink-2">{t("期望调用的工具（用逗号分隔）")}</span>
+            <Input value={tools} onChange={(e) => setTools(e.target.value)} placeholder="search_orders, refund" />
+          </label>
+          <label className="flex flex-col gap-1.5">
+            <span className="text-caption font-medium text-ink-2">{t("参考资料（多条之间空一行）")}</span>
+            <Textarea rows={5} maxLength={40_000} value={context} onChange={(e) => setContext(e.target.value)} />
+          </label>
+        </div>
+      </Drawer>
       {guard.dialog}
-      <DialogContent size="lg">
-        <DialogHeader>
-          <DialogTitle>{initial ? t("编辑用例") : t("添加用例")}</DialogTitle>
-          <DialogDescription>{t("只有输入是必填的；期望输出、期望工具、参考资料填了才会启用对应的指标。")}</DialogDescription>
-        </DialogHeader>
-        <DialogBody>
-          <div className="flex flex-col gap-3">
-            <label className="flex flex-col gap-1.5">
-              <span className="text-caption font-medium text-ink-2">{t("输入（用户会怎么问）")}</span>
-              <Textarea autoFocus rows={3} maxLength={8000} value={input} onChange={(e) => setInput(e.target.value)} />
-            </label>
-            <label className="flex flex-col gap-1.5">
-              <span className="text-caption font-medium text-ink-2">{t("期望输出（正确答案的要点）")}</span>
-              <Textarea rows={3} maxLength={20_000} value={expected} onChange={(e) => setExpected(e.target.value)} />
-            </label>
-            <label className="flex flex-col gap-1.5">
-              <span className="text-caption font-medium text-ink-2">{t("期望调用的工具（用逗号分隔）")}</span>
-              <Input value={tools} onChange={(e) => setTools(e.target.value)} placeholder="search_orders, refund" />
-            </label>
-            <label className="flex flex-col gap-1.5">
-              <span className="text-caption font-medium text-ink-2">{t("参考资料（多条之间空一行）")}</span>
-              <Textarea rows={3} maxLength={40_000} value={context} onChange={(e) => setContext(e.target.value)} />
-            </label>
-          </div>
-        </DialogBody>
-        <DialogFooter>
-          <Button variant="secondary" onClick={guard.requestClose} disabled={busy}>
-            {t("取消")}
-          </Button>
-          <Button disabled={busy || !input.trim()} onClick={() => void submit()}>
-            {busy ? t("保存中…") : t("保存")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    </>
   );
 }
 

@@ -59,3 +59,11 @@ test("ProviderFields：服务商、模型还没选时下拉显示占位文字，
   const picked = renderToStaticMarkup(h(ProviderFields, { draft: { ...newProviderDraft(), builtinProvider: "openai" }, errors: {}, onChange() {}, isNew: true, hasSecret: false, readOnly: false, catalogue: [], builtinCatalog: catalog }));
   assert.match(picked, /选择模型…/);
 });
+
+test("添加 / 改模型连接的底栏：主按钮是「测试并保存」（先测，通过才存），左下是次要的「仍然保存」；没有改动时主按钮是「测试」（用户决定 2026-10-09）", async () => {
+  const { providerFooter } = await import("../src/features/settings/providers/providerForm.ts");
+  assert.deepEqual(providerFooter({ readOnly: false, testSaves: true, done: false }), { primary: "测试并保存", secondary: "取消", start: "仍然保存" });
+  assert.deepEqual(providerFooter({ readOnly: false, testSaves: false, done: false }), { primary: "测试", secondary: "关闭", start: null });
+  assert.deepEqual(providerFooter({ readOnly: false, testSaves: false, done: true }), { primary: "让 Agent 用它", secondary: "完成", start: null });
+  assert.deepEqual(providerFooter({ readOnly: true, testSaves: false, done: false }), { primary: null, secondary: "关闭", start: null });
+});

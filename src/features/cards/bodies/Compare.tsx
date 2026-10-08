@@ -62,7 +62,7 @@ function CompareItem({
         )}
         <h4 className="m-0 min-w-0 flex-1 break-words text-ui font-semibold text-ink">{item.title}</h4>
       </div>
-      {item.image && <CardImage image={item.image} alt={item.title} className="aspect-video w-full rounded-sm" />}
+      {item.image && <CardImage image={item.image} alt={item.title} className="aspect-video w-full rounded-md" />}
       <div className={cn("min-w-0 break-words text-ui", long && !expanded && "line-clamp-[8]")}>
         <MarkdownBody markdown={item.body} />
       </div>

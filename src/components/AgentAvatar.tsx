@@ -10,7 +10,7 @@ const SIZE = {
   /** 侧栏「最近」会话行前的小标识 */
   "2xs": "size-4 rounded-full [&>svg]:size-2.5",
   xs: "size-5 rounded-full [&>svg]:size-3",
-  sm: "size-7 rounded-sm [&>svg]:size-4",
+  sm: "size-7 rounded-md [&>svg]:size-4",
   md: "size-9 rounded-md [&>svg]:size-5",
   lg: "size-11 rounded-lg [&>svg]:size-6",
 } as const;

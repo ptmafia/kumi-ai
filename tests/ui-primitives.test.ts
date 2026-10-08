@@ -23,9 +23,10 @@ test("Button 的 danger 与 danger-soft 用错误色", () => {
   for (const v of ["danger", "danger-soft"] as const) assert.match(buttonVariants({ variant: v }), /err-fg/, v);
 });
 
-test("Button ghost 没有底色；accent 是墨靛（只给发送按钮）", () => {
+test("Button ghost 没有底色；主按钮（含发送）是墨色，没有墨靛一档（用户决定 2026-10-09）", () => {
   assert.doesNotMatch(buttonVariants({ variant: "ghost" }), /\bbg-(ink|surface)\b/);
-  assert.match(buttonVariants({ variant: "accent" }), /\bbg-accent-ink\b/);
+  assert.match(buttonVariants({ variant: "primary" }), /\bbg-ink\b/);
+  assert.doesNotMatch(buttonVariants({ variant: "primary" }), /accent/);
 });
 
 test("Button 的 link variant 配任何尺寸都是纯文字链接：高度随文字、左右不留内边距（M3 验收：尺寸类曾盖掉 h-auto px-0）", () => {

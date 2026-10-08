@@ -32,8 +32,15 @@ const call = async (user: string, path: string, method = "GET", body?: unknown) 
 const provider = await addResource(owner, "provider", "主力模型", { protocol: "openai", baseUrl: "https://api.openai.com/v1", model: "gpt-x", contextWindow: 128000, inputCost: 0, outputCost: 0, cacheRetention: "short", supportsReasoning: false, supportsImages: false, maxRetries: 2 }, "sk");
 const agentData = (o: any = {}) => ({ description: "", prompt: "你是周报助手。", providerId: provider.id, ...o });
 
+test("新建时传 status: \"ready\" 直接 400（code use_publish），提示改用 POST /agents/:id/publish（用户决定 2026-10-09）", async () => {
+  const r = await call("u_ap_owner", "/resources", "POST", { kind: "agent", name: "想直接发布", data: agentData({ status: "ready" }) });
+  assert.equal(r.status, 400);
+  assert.equal(r.body.code, "use_publish");
+  assert.match(r.body.error, /\/agents\/:id\/publish/);
+});
+
 test("新建的 Agent 一律是草稿；保存不改状态", async () => {
-  const created = await call("u_ap_owner", "/resources", "POST", { kind: "agent", name: "周报助手", data: agentData({ status: "ready" }) });
+  const created = await call("u_ap_owner", "/resources", "POST", { kind: "agent", name: "周报助手", data: agentData({ status: "draft" }) });
   assert.equal(created.status, 201, JSON.stringify(created.body));
   assert.equal(created.body.data.status, "draft");
   const saved = await call("u_ap_owner", `/resources/${created.body.id}`, "PUT", { kind: "agent", name: "周报助手", data: agentData({ status: "ready" }) });

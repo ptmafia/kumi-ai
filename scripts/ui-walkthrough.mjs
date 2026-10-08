@@ -394,8 +394,12 @@ try {
     const dlg = page.getByRole("dialog").filter({ hasText: "分享设置" });
     await dlg.getByText("走查资产").first().waitFor();
     await dlg.getByRole("combobox", { name: "工作空间成员的权限" }).waitFor();
-    // 没有改动时左边按钮是「关闭」，「保存成员设置」不可点（K-34）
-    if (!(await dlg.getByRole("button", { name: "保存成员设置" }).isDisabled())) throw new Error("没有改动时「保存成员设置」应不可点");
+    // 「成员」「链接」两个页签（2026-10-09）：成员页签没改时「保存」不可点、左边是「关闭」；链接页签立即生效，没有「保存」
+    if (!(await dlg.getByRole("button", { name: "保存", exact: true }).isDisabled())) throw new Error("没有改动时「保存」应不可点");
+    await dlg.getByRole("tab", { name: "链接" }).click();
+    await dlg.getByText("这里的改动立即生效", { exact: false }).waitFor();
+    if (await dlg.getByRole("button", { name: "保存", exact: true }).count()) throw new Error("链接页签不应有「保存」");
+    await dlg.getByRole("button", { name: "创建工作空间链接" }).waitFor();
     await dlg.getByRole("button", { name: "关闭", exact: true }).last().click();
     await dlg.waitFor({ state: "detached" });
   });

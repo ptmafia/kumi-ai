@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
 
 const actionButton =
-  "inline-flex h-6 items-center gap-1 rounded-sm px-1.5 whitespace-nowrap text-ink-3 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus";
+  "inline-flex h-6 items-center gap-1 rounded-md px-1.5 whitespace-nowrap text-ink-3 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus";
 
 const hoverMeta =
   "flex items-center gap-1 text-caption text-ink-3 opacity-0 transition-opacity duration-fast group-hover:opacity-100 focus-within:opacity-100";
@@ -180,7 +180,7 @@ export function UserMessage({ text, skill, createdAt, siblings, label, onSwitch,
             <button
               type="button"
               onClick={() => onDownloadFile(zoomed.id, zoomed.name)}
-              className="absolute top-3.5 right-12 inline-flex h-7 items-center gap-1 rounded-sm px-2 text-caption text-ink-3 hover:bg-hover hover:text-ink"
+              className="absolute top-3.5 right-12 inline-flex h-7 items-center gap-1 rounded-md px-2 text-caption text-ink-3 hover:bg-hover hover:text-ink"
             >
               <Download className="size-3.5" />
               {t("下载")}

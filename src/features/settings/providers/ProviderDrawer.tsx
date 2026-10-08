@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { ApplyModelDialog } from "./ApplyModelDialog";
 import { ProviderFields } from "./ProviderFields";
-import { PROVIDER_FIELD_DOM, canSubmitProvider, newProviderDraft, providerDraftFrom, testThenSave, testFailureText, testSuccessText, toProviderPayload, validateProvider } from "./providerForm";
+import { PROVIDER_FIELD_DOM, canSubmitProvider, providerFooter, newProviderDraft, providerDraftFrom, testThenSave, testFailureText, testSuccessText, toProviderPayload, validateProvider } from "./providerForm";
 
 /** reply：测试时模型的回复原文（成功时放进可展开的「查看测试回复」，走查 K-04） */
 type TestResult = { ok: true; text: string; reply: string } | { ok: false; text: string; unsaved?: boolean };
@@ -211,6 +211,8 @@ export function ProviderDrawer({
     }
   };
 
+  const done = !!(result?.ok && existing && !dirty && !deletedElsewhere);
+  const labels = providerFooter({ readOnly, testSaves: testSaves && !done, done });
   return (
     <>
       <Drawer
@@ -221,37 +223,39 @@ export function ProviderDrawer({
         title={shown?.name ?? t("添加模型连接")}
         description={readOnly ? t("只有工作空间所有者可以修改模型连接。") : t("测试通过并保存后，可以让现有的 Agent 改用它。")}
         footerStart={
-          readOnly ? undefined : (
-            <Button variant="ghost" disabled={!canRunTest} onClick={() => void saveAndTest()}>
-              {busy === "test" && <Spinner aria-hidden className="size-3.5" />}
-              {busy === "test" ? t("测试中…") : testSaves && !(result?.ok && existing && !dirty && !deletedElsewhere) ? t("测试并保存") : t("测试")}
+          labels.start ? (
+            // 故意先不连通（服务还没部署好）时用：不测试，直接保存
+            <Button type="submit" form="provider-form" variant="ghost" disabled={!canSubmit || !!busy}>
+              {busy === "save" && <Spinner aria-hidden className="size-3.5" />}
+              {busy === "save" ? t("保存中…") : labels.start}
             </Button>
-          )
+          ) : undefined
         }
         footer={
           readOnly ? (
             <Button variant="secondary" onClick={onClose}>
-              {t("关闭")}
+              {labels.secondary}
             </Button>
-          ) : result?.ok && existing && !dirty && !deletedElsewhere ? (
+          ) : done ? (
             // 测试通过、没有未保存的改动：给下一步，而不是停在原地（走查 K-04）
             <>
               <Button variant="secondary" disabled={!!busy} onClick={onClose}>
-                {t("完成")}
+                {labels.secondary}
               </Button>
               <Button disabled={!!busy} onClick={() => setApplying(true)}>
-                {t("让 Agent 用它")}
+                {labels.primary}
               </Button>
             </>
           ) : (
             <>
               {saveReason && <span className="text-caption text-ink-3">{saveReason}</span>}
               <Button variant="secondary" disabled={!!busy} onClick={guard.requestClose}>
-                {t("取消")}
+                {labels.secondary}
               </Button>
-              <Button type="submit" form="provider-form" disabled={!canSubmit}>
-                {busy === "save" && <Spinner aria-hidden className="size-3.5" />}
-                {busy === "save" ? t("保存中…") : t("保存")}
+              {/* 主按钮：先测试，通过了才保存（用户决定 2026-10-09）；没有改动时只测已保存的配置 */}
+              <Button disabled={!canRunTest} onClick={() => void saveAndTest()}>
+                {busy === "test" && <Spinner aria-hidden className="size-3.5" />}
+                {busy === "test" ? t("测试中…") : labels.primary}
               </Button>
             </>
           )
@@ -275,7 +279,7 @@ export function ProviderDrawer({
             ) : (
               <div className="rounded-md bg-err-surface px-3 py-2 text-ui text-err-fg">
                 <p className="m-0">{result.text}</p>
-                {result.unsaved && <p className="mt-1 mb-0 text-caption">{t("测试没通过，这次没有保存。改好后再试一次。")}</p>}
+                {result.unsaved && <p className="mt-1 mb-0 text-caption">{t("测试没通过，这次没有保存，填的内容都还在。改好后再试一次；如果是故意先不连通，可以点「仍然保存」。")}</p>}
               </div>
             )}
           </div>
@@ -287,7 +291,10 @@ export function ProviderDrawer({
             e.preventDefault();
             // 只读、没有改动、忙碌中、正在关闭时不该发起请求（按 Enter 会走到这里）
             if (!canSubmit) return;
-            void save().then((saved) => saved && onClose());
+            // 按 Enter 与点主按钮一致：先测试再保存；点「仍然保存」（submitter 是左下那个按钮）才直接保存
+            const via = (e.nativeEvent as SubmitEvent).submitter;
+            if (via && via.getAttribute("form") === "provider-form") void save().then((saved) => saved && onClose());
+            else void saveAndTest();
           }}
         >
           <ProviderFields builtinCatalog={builtinCatalog} draft={draft} errors={errors} onChange={setDraft} isNew={!shown} hasSecret={!!shown?.hasSecret} readOnly={readOnly} catalogue={catalogue} />

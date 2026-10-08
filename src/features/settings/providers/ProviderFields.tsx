@@ -135,7 +135,7 @@ export function ProviderFields({
         </FormRow>
       )}
       <details open={advancedError || undefined} className="group rounded-lg border border-border-soft bg-surface px-3 py-2 [&[open]]:pb-3">
-        <summary className="cursor-pointer rounded-sm py-1 text-ui font-medium text-ink outline-none select-none focus-visible:shadow-focus">{t("高级设置")}</summary>
+        <summary className="cursor-pointer rounded-md py-1 text-ui font-medium text-ink outline-none select-none focus-visible:shadow-focus">{t("高级设置")}</summary>
         <div className="mt-3 flex flex-col gap-4">
       {d.protocol === "builtin" && <p className="m-0 text-caption text-ink-3">{t("选好模型后，这些值会按服务商的公开信息自动填好，一般不用改。")}</p>}
       <div className="grid grid-cols-2 gap-3">

@@ -234,7 +234,7 @@ export function AuditPage({ data }: { data: Bootstrap }) {
                     <TableCell>
                       <Tooltip>
                         <TooltipTrigger asChild>
-                          <span tabIndex={0} className="rounded-sm outline-none focus-visible:shadow-focus">
+                          <span tabIndex={0} className="rounded-md outline-none focus-visible:shadow-focus">
                             {auditActionLabel(e.action, e.detail)}
                           </span>
                         </TooltipTrigger>
@@ -245,7 +245,7 @@ export function AuditPage({ data }: { data: Bootstrap }) {
                     </TableCell>
                     <TableCell className={cn("min-w-48", target.mono ? "break-all font-mono text-caption" : "break-words")}>
                       {open ? (
-                        <button type="button" className="rounded-sm text-left text-accent-ink underline-offset-2 outline-none hover:underline focus-visible:shadow-focus" onClick={() => go(open)}>
+                        <button type="button" className="rounded-md text-left text-accent-ink underline-offset-2 outline-none hover:underline focus-visible:shadow-focus" onClick={() => go(open)}>
                           {target.text}
                         </button>
                       ) : (

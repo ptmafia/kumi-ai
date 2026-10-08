@@ -36,7 +36,7 @@ export function ResponderControl({ main, current, options, locked, onOpen, onCle
   // 没有可以点名的其他 Agent：只读显示
   if (!pickable && !current)
     return (
-      <span data-agent-badge title={t("这条消息由「{name}」回答", { name: who.name })} className="inline-flex h-7 min-w-0 items-center gap-1.5 rounded-sm px-1.5 text-caption text-ink-2">
+      <span data-agent-badge title={t("这条消息由「{name}」回答", { name: who.name })} className="inline-flex h-7 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-caption text-ink-2">
         <AgentAvatar color={who.data?.color} size="2xs" />
         <span className="hidden max-w-36 min-w-0 truncate @min-[400px]:inline">{who.name}</span>
       </span>
@@ -45,7 +45,7 @@ export function ResponderControl({ main, current, options, locked, onOpen, onCle
     <span
       data-agent-badge
       data-responder={current ? "mentioned" : "main"}
-      className={cn("inline-flex h-7 min-w-0 shrink items-center rounded-sm", current && "bg-accent-soft text-accent-ink")}
+      className={cn("inline-flex h-7 min-w-0 shrink items-center rounded-md", current && "bg-accent-soft text-accent-ink")}
     >
       <button
         type="button"
@@ -55,7 +55,7 @@ export function ResponderControl({ main, current, options, locked, onOpen, onCle
         aria-label={current ? t("谁来回答：{name}（点名回答这一条，点击换一个）", { name: who.name }) : t("谁来回答：{name}（点击请其他 Agent 回答）", { name: who.name })}
         aria-haspopup="listbox"
         className={cn(
-          "inline-flex h-7 min-w-0 items-center gap-1.5 rounded-sm px-1.5 text-caption outline-none focus-visible:shadow-focus disabled:cursor-not-allowed disabled:opacity-60",
+          "inline-flex h-7 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-caption outline-none focus-visible:shadow-focus disabled:cursor-not-allowed disabled:opacity-60",
           current ? "text-accent-ink hover:bg-accent-soft" : "text-ink-2 hover:bg-hover hover:text-ink",
         )}
       >

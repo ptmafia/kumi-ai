@@ -89,7 +89,7 @@ export function ReferenceScopeButton({
                     aria-label={t("从引用范围移除 {name}", { name: r.name })}
                     title={t("从引用范围移除")}
                     onClick={() => onRemove(r.id)}
-                    className="flex size-7 shrink-0 items-center justify-center rounded-sm text-ink-3 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus"
+                    className="flex size-7 shrink-0 items-center justify-center rounded-md text-ink-3 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus"
                   >
                     <X className="size-3.5" />
                   </button>

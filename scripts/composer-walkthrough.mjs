@@ -191,7 +191,7 @@ try {
         prompt: "你是营销助手。",
         providerId: prov.body.id,
         model: "",
-        status: "ready",
+        status: "draft",
         sandboxTools: false,
         reasoningLevel: "off",
         skillIds: [bound?.id].filter(Boolean),

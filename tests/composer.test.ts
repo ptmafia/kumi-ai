@@ -33,7 +33,7 @@ const render = (props: any) =>
 test("Composer：空闲且没有输入时发送按钮禁用；发送按钮用强调色", () => {
   const html = render({ mode: "idle" });
   assert.match(html, /aria-label="发送"[^>]*disabled|disabled[^>]*aria-label="发送"/);
-  assert.match(html, /bg-accent-ink/);
+  assert.match(html, /\bbg-ink\b/); // 发送是主要操作：墨色（用户决定 2026-10-09）
 });
 
 test("Composer：运行中没有输入时显示停止按钮", () => {
@@ -82,7 +82,7 @@ test("Composer（M10）：发送模式超过 30000 字时禁用发送，并提�
 test("Composer：sendLabel 覆盖主按钮文案（M2 的「保存并发送」）；不传时仍是图标按钮", () => {
   const custom = render({ mode: "idle", value: "hi", sendLabel: "保存并发送" });
   assert.match(custom, /<button[^>]*>(?:(?!<\/?button)[\s\S])*保存并发送<\/button>/);
-  assert.match(custom, /bg-accent-ink/);
+  assert.match(custom, /\bbg-ink\b/);
   assert.doesNotMatch(custom, /aria-label="发送"/);
   assert.match(render({ mode: "sending", value: "hi", sendLabel: "保存并发送" }), /保存并发送/);
   assert.match(render({ mode: "idle", value: "hi" }), /aria-label="发送"/);

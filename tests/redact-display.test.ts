@@ -255,7 +255,7 @@ test("顶层运行：工具回显的密钥不进 events/SSE/actions/会话接口
     model: "fixture-model",
     toolIds: [tool.id],
     maxTurns: 4,
-    status: "ready",
+    status: "draft",
   });
   const s = (await request("/sessions", "POST", { agentId: agent.id })).result;
   chatBodies.length = 0;
@@ -365,7 +365,7 @@ test("call_agent 子运行：子运行事件与转发到顶层的那份都脱敏
     model: "fixture-model",
     toolIds: [tool.id],
     maxTurns: 4,
-    status: "ready",
+    status: "draft",
   });
   childName = child.name;
   const parent = await resource("agent", "委派 Agent", {
@@ -374,7 +374,7 @@ test("call_agent 子运行：子运行事件与转发到顶层的那份都脱敏
     model: "fixture-model",
     subAgentIds: [child.id],
     maxTurns: 4,
-    status: "ready",
+    status: "draft",
   });
   const s = (await request("/sessions", "POST", { agentId: parent.id })).result;
   chatBodies.length = 0;
@@ -553,7 +553,7 @@ test("流式输出到密钥中间时插话（queue_update）：缓冲不被冲�
     model: "fixture-model",
     toolIds: [tool.id],
     maxTurns: 4,
-    status: "ready",
+    status: "draft",
   });
   const s = (await request("/sessions", "POST", { agentId: agent.id })).result;
   slowStream = true;

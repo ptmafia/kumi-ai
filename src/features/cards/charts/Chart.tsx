@@ -87,7 +87,7 @@ function Tooltip({ x, width, title, rows }: { x: number; width: number; title: s
   const w = 180;
   const left = Math.max(0, Math.min(width - w, x + 12 > width - w ? x - w - 12 : x + 12));
   return (
-    <div role="tooltip" className="pointer-events-none absolute top-1 z-10 flex flex-col gap-0.5 rounded-sm border border-border-soft bg-surface px-2.5 py-1.5 shadow-pop" style={{ left, width: w }}>
+    <div role="tooltip" className="pointer-events-none absolute top-1 z-10 flex flex-col gap-0.5 rounded-md border border-border-soft bg-surface px-2.5 py-1.5 shadow-pop" style={{ left, width: w }}>
       <span className="truncate text-caption font-medium text-ink" title={title}>{title}</span>
       {rows.map((r) => (
         <span key={r.label} className="flex items-center gap-1.5 text-caption text-ink-2">

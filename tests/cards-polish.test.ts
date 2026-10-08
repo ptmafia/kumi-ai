@@ -40,7 +40,7 @@ let script: (i: ScriptInput) => any = () => ({ text: "好" });
 // 自动起会话名的请求不带工具：直接给个名字，不走各个测试的脚本
 model.setScript("polish-model", (i) => (i.tools.length ? script(i) : { text: "会话" }));
 const provider = await created("provider", "Scripted", { protocol: "openai", baseUrl: model.base, model: "polish-model", contextWindow: 16000, maxRetries: 0 }, "k");
-const agent = await created("agent", "卡片打磨", { prompt: "p", providerId: provider.id, model: "polish-model", memoryEnabled: false, status: "ready" });
+const agent = await created("agent", "卡片打磨", { prompt: "p", providerId: provider.id, model: "polish-model", memoryEnabled: false, status: "draft" });
 
 /** 发一条消息、等运行结束，返回会话详情与这次运行里模型收到的请求 */
 async function run(input: string, extra: Record<string, unknown> = {}) {

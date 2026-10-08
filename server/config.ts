@@ -1,5 +1,7 @@
 // 启动配置校验（生产部署见 docs/DEPLOY.md）：在连接数据库之前跑，配错就带着清楚的中文原因退出，
 // 而不是悄悄用默认值跑起来、等到运行中才暴露（比如数字写成 "15s" 原来会被 Number() 变成 NaN 后回落默认）。
+import { mailConfigErrors } from "./mail";
+
 type Env = Record<string, string | undefined>;
 
 /** 只接受正整数 / 非负整数的配置（毫秒、字节、个数） */
@@ -52,6 +54,7 @@ export function validateConfig(env: Env = process.env): ConfigReport {
     if (production) errors.push(msg);
     else warnings.push(msg);
   }
+  errors.push(...mailConfigErrors(env));
   if (env.COOKIE_SECURE === "false" && production && https) warnings.push("生产环境关闭了 COOKIE_SECURE，会话 Cookie 会经明文 http 发送");
 
   return {

@@ -73,6 +73,16 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 | `MIGRATE_ON_START` | true | 多实例设 `false`，迁移由发布流程单独执行（见第 5 节） |
 | `KUMI_SKIP_DOTENV` | — | 设为 `1` 时服务与迁移都不读工作目录下的 `.env`。走查脚本（`scripts/*-walkthrough.mjs`）都这样启动，并且只传白名单里的系统变量（`scripts/walkthrough-env.mjs`），开发者的真实凭据不会进走查服务 |
 
+### 邀请邮件
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `KUMI_MAIL_PROVIDER` | none | `none`：不发信，邀请时界面给出链接、由所有者自己转发；`ses`：预留的 Amazon SES 发信（**目前是占位**：读配置、记日志、不真正发出，邀请链接照常生成）。实现位置在 `server/mail.ts` 的 `sesSender`，调用方不用改 |
+| `KUMI_MAIL_SES_REGION` | — | `ses` 时必填：SES 所在区域（例如 `ap-northeast-1`） |
+| `KUMI_MAIL_FROM` | — | `ses` 时必填：已在 SES 验证过的发件人地址 |
+
+配错（不认识的 provider、`ses` 缺区域或发件人）会在启动时报配置错误。SES 的访问凭据按 AWS 的标准方式注入（实例角色或 `AWS_ACCESS_KEY_ID` 等），不经 Kumi 的配置。发信失败只记日志，不影响邀请。
+
 ### 可观测性
 
 | 变量 | 说明 |

@@ -116,6 +116,7 @@ import { parseCredentialEnvelope } from "./integrations/schema";
 import { handleEvalsApi } from "./evals/routes";
 import { registerGauge } from "./metrics";
 import { changeMemberRole, transferOwnership } from "./members";
+import { sendInviteMail } from "./mail";
 import { acceptInvite, createInvite, inviteInfo, listInvites, reissueInvite, revokeInvite } from "./invites";
 import { type SessionTree, sessionTree, navigateSession, resendFrom, labelEntry, otherBranchUserMessages } from "./engine/branches";
 import { builtinCatalog } from "./engine/catalog";
@@ -597,7 +598,10 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       if (method === "POST" && parts.length === 1) {
         // 添加成员 = 生成一次性邀请链接（不再用所有者设的密码建号、不再静默复用已有账号，安全审查 C1）
         const { token, invite } = await createInvite(ctx, (await json(req, 10000)) as { email: string; role: string });
-        return send(res, { invite, inviteUrl: inviteUrlOf(req, token) });
+        const inviteUrl = inviteUrlOf(req, token);
+        // 发信是可替换的占位（server/mail.ts）：默认不发，界面照旧给链接；emailed 表示这次是否已发出
+        const emailed = await sendInviteMail({ to: invite.email, workspaceName: (await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, name: true } }))?.name ?? "", inviterName: (await repo(Users).findOne({ where: { id: ctx.userId }, select: { id: true, name: true } }))?.name ?? "", inviteUrl, role: invite.role, expiresAt: invite.expiresAt, locale: requestLocale(req) });
+        return send(res, { invite, inviteUrl, emailed });
       }
       // 移出前的交接情况：名下资产（按类型）、API Key、正在运行的会话
       if (method === "GET" && parts[1] && parts[2] === "handover" && parts.length === 3) return send(res, await handoverSummary(ctx, parts[1]));

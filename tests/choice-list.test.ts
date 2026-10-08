@@ -29,6 +29,16 @@ test("visibleChoices：已选的排最前（其余保持原顺序）；按名称
   assert.deepEqual(visibleChoices(items, "SEO", new Set()).map((x) => x.id), ["i3"]);
 });
 
+test("visibleChoices：用共用匹配函数——拼音（名称的全拼与首字母）、平假名找片假名、名称命中排在描述命中之前", async () => {
+  const { loadPinyin } = await import("../shared/match.ts");
+  await loadPinyin();
+  const items = [item(1, { label: "写手", searchText: "客服话术" }), item(2, { label: "客服助手" }), item(3, { label: "営業アシスタント" })];
+  assert.deepEqual(visibleChoices(items, "kfzs", new Set()).map((x) => x.id), ["i2"]);
+  assert.deepEqual(visibleChoices(items, "kefu", new Set()).map((x) => x.id), ["i2"]);
+  assert.deepEqual(visibleChoices(items, "あしすたんと", new Set()).map((x) => x.id), ["i3"]);
+  assert.deepEqual(visibleChoices(items, "客服", new Set()).map((x) => x.id), ["i2", "i1"]);
+});
+
 test("ChoiceList：搜索没有结果时给说明；不可选的保留原因", () => {
   const html = render({ items: list(9, (i) => (i === 0 ? { disabled: true, reason: "已绑定", checked: true } : {})), defaultQuery: "不存在" });
   assert.match(html, /没有匹配「不存在」的项/);

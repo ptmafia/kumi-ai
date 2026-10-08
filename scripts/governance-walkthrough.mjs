@@ -128,7 +128,7 @@ try {
     await owner.getByRole("button", { name: `${agent.name} 的操作` }).click();
     await owner.getByRole("menuitem", { name: "移动到…" }).click();
     const dlg = owner.getByRole("dialog");
-    await dlg.getByRole("list", { name: "目标目录" }).getByRole("button", { name: "销售组" }).click();
+    await dlg.getByRole("listbox", { name: "目标目录" }).getByRole("option", { name: /^销售组/ }).click();
     await dlg.getByRole("alert").filter({ hasText: "会收窄访问" }).waitFor();
     await shot(owner, "目录-移动对话框");
     await dlg.getByRole("button", { name: "移动（收窄访问）" }).click();

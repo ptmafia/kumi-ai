@@ -10,6 +10,7 @@
  */
 import { detailPath } from "./history";
 import type { AttachmentRef } from "../../../shared/attachments";
+import { runBody, type ReferenceRef } from "./references";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, del, patch, post, workspaceId } from "@/api";
@@ -167,11 +168,11 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
    * 409（会话正在运行）或网络错误时，运行可能其实已经在服务端建好了。
    */
   const send = useCallback(
-    async (input: string, attachments?: AttachmentRef[]): Promise<SendResult> => {
-      // 附件（已预先上传好的）随这条消息乐观显示，请求里只带 upload id
-      dispatch({ type: "sending", input, ...(attachments?.length ? { attachments } : {}) });
+    async (input: string, attachments?: AttachmentRef[], references?: ReferenceRef[]): Promise<SendResult> => {
+      // 附件（已预先上传好的）与引用随这条消息乐观显示，请求里只带 upload id 与资产 id
+      dispatch({ type: "sending", input, ...(attachments?.length ? { attachments } : {}), ...(references?.length ? { references } : {}) });
       try {
-        const r = await post<{ runId: string }>(`/sessions/${sessionId}/runs`, attachments?.length ? { input, attachments: attachments.map((a) => a.id) } : { input });
+        const r = await post<{ runId: string }>(`/sessions/${sessionId}/runs`, runBody(input, { attachments, references }));
         dispatch({ type: "sent", runId: r.runId, input });
         return { ok: true };
       } catch (e) {

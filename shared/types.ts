@@ -277,6 +277,8 @@ export type Bootstrap = {
   activeSessions: Session[];
   /** 近 7 天每个 Agent 的顶层运行次数（只数自己看得到的会话）：Agent 列表的「近 7 天 n 次运行」 */
   agentRuns7d: Record<string, number>;
+  /** 每个 Agent 最近一次真实会话的活动时间（只数自己看得到的）：Agent 列表「最近使用」排序 */
+  agentLastUsed: Record<string, number>;
   settings: {
     /** 执行服务模式：external = 自建执行服务（URL + Token）；e2b = 内置 E2B（API Key + 模板）；cloudflare = 平台内置的 Cloudflare 沙箱 */
     sandboxMode: "external" | "e2b" | "cloudflare";
@@ -304,6 +306,10 @@ export type Bootstrap = {
   unreadNotifications?: number;
   /** 团队推荐的 Agent（最近 30 天用的人最多的，server/recommend.ts）：首页没有「上次用的」时默认选它 */
   recommendedAgentId?: string | null;
+  /** 首页 Agent 选择器「团队常用」：最近 30 天用的人最多的已发布 Agent（≤5） */
+  popularAgentIds?: string[];
+  /** 首页 Agent 选择器「最近用过」：本人最近 30 天发起会话的 Agent，新的在前（≤5） */
+  recentAgentIds?: string[];
 };
 export const defaultAgent: AgentConfig = {
   description: "",

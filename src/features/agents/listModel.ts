@@ -2,24 +2,43 @@
 import type { AgentConfig, Resource, Session } from "../../../shared/types";
 import { agentCapabilities, agentModelLabel } from "@/app/agentInfo";
 import { locale, t } from "@/lib/i18n";
+import { compareNames, searchItems } from "../../../shared/match.ts";
 import { LIMITS, normalizeAgent, stripDangling } from "./model";
 
 export type AgentResource = Resource<AgentConfig>;
-export type StatusFilter = "all" | "ready" | "draft";
+/** 列表筛选：全部 / 我的（我是所有者）/ 共享给我（别人的）/ 草稿 / 已发布 */
+export type AgentFilter = "all" | "mine" | "shared" | "draft" | "ready";
+/** 排序：最近更新（默认）/ 名称 / 最近使用 */
+export type AgentSort = "updated" | "name" | "used";
 
 const statusOf = (a: AgentResource): "ready" | "draft" => (a.data?.status === "ready" ? "ready" : "draft");
+const inFilter = (a: AgentResource, f: AgentFilter, me: string) =>
+  f === "all" || (f === "mine" ? a.ownerId === me : f === "shared" ? a.ownerId !== me : statusOf(a) === f);
 
-export function filterAgents(agents: AgentResource[], opts: { query: string; status: StatusFilter }): AgentResource[] {
-  const q = opts.query.trim().toLowerCase();
-  return agents
-    .filter((a) => opts.status === "all" || statusOf(a) === opts.status)
-    .filter((a) => !q || `${a.name} ${a.data?.description ?? ""}`.toLowerCase().includes(q));
+/**
+ * 筛选、排序、搜索（共用匹配函数：名称 > 拼音 > 描述）。搜索时按匹配度排，同分时按选定的排序。
+ * lastUsed：Agent id → 最近一次会话活动的时间（没用过的排在「最近使用」的最后，再按更新时间）。
+ */
+export function filterAgents(agents: AgentResource[], o: { query: string; filter: AgentFilter; sort: AgentSort; me: string; lastUsed: Map<string, number> }): AgentResource[] {
+  const lang = locale();
+  const byUpdated = (a: AgentResource, b: AgentResource) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0);
+  const cmp =
+    o.sort === "name"
+      ? (a: AgentResource, b: AgentResource) => compareNames(a.name, b.name, lang)
+      : o.sort === "used"
+        ? (a: AgentResource, b: AgentResource) => (o.lastUsed.get(b.id) ?? -1) - (o.lastUsed.get(a.id) ?? -1) || byUpdated(a, b)
+        : byUpdated;
+  const sorted = agents.filter((a) => inFilter(a, o.filter, o.me)).sort(cmp);
+  return searchItems(sorted, o.query, (a) => ({ name: a.name, description: a.data?.description }));
 }
 
-export function statusCounts(agents: AgentResource[]): Record<StatusFilter, number> {
-  const ready = agents.filter((a) => statusOf(a) === "ready").length;
-  return { all: agents.length, ready, draft: agents.length - ready };
+export function agentFilterCounts(agents: AgentResource[], me: string): Record<AgentFilter, number> {
+  const count = (f: AgentFilter) => agents.filter((a) => inFilter(a, f, me)).length;
+  return { all: agents.length, mine: count("mine"), shared: count("shared"), draft: count("draft"), ready: count("ready") };
 }
+
+/** 每个 Agent 最近一次真实会话的活动时间（「最近使用」排序用）：服务端按 kind = conversation、自己看得到的会话聚合好（bootstrap.agentLastUsed） */
+export const agentLastUsed = (lastUsed: Record<string, number> | undefined): Map<string, number> => new Map(Object.entries(lastUsed ?? {}));
 
 /** 把这个 Agent 当作子 Agent 的其他 Agent（服务端删除时不检查这类引用，spec §21）。 */
 export function subAgentParents(agentId: string, agents: AgentResource[]): AgentResource[] {

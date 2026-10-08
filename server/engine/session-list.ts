@@ -177,3 +177,15 @@ export function sessionFilterFrom(url: URL): { filter: SessionListFilter; cursor
     limit,
   };
 }
+
+/** 每个 Agent 最近一次真实会话（kind = conversation）的活动时间，只数自己看得到的：Agent 列表「最近使用」排序 */
+export async function agentLastUsedAt(ctx: Context): Promise<Record<string, number>> {
+  const rows = await base(ctx, { kinds: ["conversation"], archived: null })
+    .select("s.agentId", "agentId")
+    .addSelect("MAX(s.updatedAt)", "at")
+    .groupBy("s.agentId")
+    .getRawMany<{ agentId: string; at: string | number }>();
+  const out: Record<string, number> = {};
+  for (const r of rows) out[r.agentId] = Number(r.at);
+  return out;
+}

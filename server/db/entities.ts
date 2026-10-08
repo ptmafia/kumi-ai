@@ -206,6 +206,8 @@ export type StoreListingRow = {
 };
 export type AppTokenRow = { tokenHash: string; workspaceId: string; userId: string; appRef: string; scopes: string; readOnly: boolean; expiresAt: number; createdAt: number };
 export type SessionSandboxRow = { sessionId: string; workspaceId: string; provider: string; sandboxId: string; template: string; updatedAt: number };
+/** 会话的引用范围（用户在会话里 @ 的资产，server/engine/references.ts）：name / kind 是加入时的快照（资产被删或无权后仍能显示） */
+export type SessionReferenceRow = { sessionId: string; assetId: string; workspaceId: string; kind: string; name: string; addedBy: string; createdAt: number };
 export type PublishLockRow = { lockKey: string; holder: string; expiresAt: number };
 export type InterruptedEffectRow = { id: string; workspaceId: string; sessionId: string; staleRunId: string; toolCallId: string; tool: string; label: string | null; argsHash: string; args: string; createdAt: number; announcedRunId: string | null; acknowledgedAt: number | null };
 
@@ -258,6 +260,7 @@ export let AppInstalls: EntitySchema<AppInstallRow>;
 export let StoreListings: EntitySchema<StoreListingRow>;
 export let AppTokens: EntitySchema<AppTokenRow>;
 export let SessionSandboxes: EntitySchema<SessionSandboxRow>;
+export let SessionReferences: EntitySchema<SessionReferenceRow>;
 export let PublishLocks: EntitySchema<PublishLockRow>;
 export let Invites: EntitySchema<InviteRow>;
 export let SystemMeta: EntitySchema<SystemMetaRow>;
@@ -953,6 +956,21 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     indices: [{ name: "idx_session_sandboxes_ws", columns: ["workspaceId"] }],
   });
 
+  // 会话的引用范围（迁移 1758000028000）
+  SessionReferences = new EntitySchema<SessionReferenceRow>({
+    name: "session_references",
+    columns: {
+      sessionId: key({ primary: true, length: 64 }),
+      assetId: key({ primary: true, length: 64 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      kind: key({ nullable: false, length: 32 }),
+      name: text({ nullable: false }),
+      addedBy: key({ nullable: false, length: 64 }),
+      createdAt: ms({ nullable: false }),
+    },
+    indices: [{ name: "idx_session_references_ws", columns: ["workspaceId"] }],
+  });
+
   // 应用发布的跨实例互斥锁（迁移 1758000015100）：lockKey 是 sha256(空间 + 作者 + 规范化应用名)
   PublishLocks = new EntitySchema<PublishLockRow>({
     name: "publish_locks",
@@ -992,7 +1010,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
 
   return [Users, AuthSessions, Workspaces, Memberships, Sessions, Runs,
     Messages, Events, Actions, ApiKeys, OAuthStates, Audit, Idempotency,
-    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, AppInstalls, StoreListings, AppTokens, SessionSandboxes, PublishLocks, Invites, SystemMeta,
+    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, AppInstalls, StoreListings, AppTokens, SessionSandboxes, SessionReferences, PublishLocks, Invites, SystemMeta,
     Assets, AssetGrants, AssetPaths, AssetLinks, Notifications, AssetVersions, AssetAgents, AssetSkills, AssetTools, AssetMcps, AssetProviders, AssetMemories,
     AssetPages, AssetFiles, AssetApps, AssetMessages, AssetTables, TableRows, AssetTemplates, AppBuilds, AssetEvalsets, EvalRuns, EvalResults, EvalPolicies, AssetIntegrations, IntegrationCredentials];
 }

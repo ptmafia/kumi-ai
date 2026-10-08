@@ -26,20 +26,23 @@ host/port/user 变量：
 本地开发默认零依赖：不配置 `DATABASE_URL` 时用 sqlite（`better-sqlite3`），不需要额外启动
 任何数据库服务。
 
-连接池与 TLS 没有单独的配置项：连接池用驱动默认值（pg 与 mysql2 都是最多 10 个连接）；
+连接池（pg / mysql）：`DB_POOL_MAX`（默认 10）、`DB_CONNECT_TIMEOUT_MS`（默认 10 秒）、
+`DB_STATEMENT_TIMEOUT_MS`（pg 的语句超时，默认 60 秒；pg 另有 2 分钟的事务空闲超时）。
 postgres 的 TLS 只能写在 URL 的查询参数里（如 `?sslmode=require`，由 `pg` 解析连接串）；
 mysql 的 URL 被 TypeORM 拆成主机/端口/用户/密码/库名，查询参数被丢弃，目前无法开启 TLS。
 
 ### `DATA_DIR` 在所有方言下都必须是持久存储
 
-`DATABASE_URL` 只把**表数据**换到外部数据库，`DATA_DIR`（默认 `./data`）里仍有三样东西
-不在数据库里，丢了就无法恢复：
+`DATABASE_URL` 只把**表数据**换到外部数据库，`DATA_DIR`（默认 `./data`）里还有这些不在数据库里，
+丢了就无法恢复：
 
 | 路径 | 内容 | 代码位置 |
 | --- | --- | --- |
-| `${DATA_DIR}/.encryption-key` | 32 字节主密钥，首次启动自动生成。`resources.secret`（模型 / 连接凭证、OAuth 令牌）与 `workspaces.secret` 都用它做 AES-256-GCM 加密——数据库备份里只有密文，没有这把密钥就解不开 | `server/store.ts` 的 `keyPath` |
-| `${DATA_DIR}/sessions/<workspaceId>/<sessionId>.jsonl` | 会话正文（对话条目、分支）。数据库的 `sessions` 行只记元数据和 `storagePath` | `server/engine/sessions.ts` 的 `sessionsFileSystem` |
-| `${DATA_DIR}/skills/<workspaceId>/<skillId>/…` | 上传的技能包文件。数据库里只有技能资源的元数据 | `server/skills.ts` |
+| `${DATA_DIR}/.encryption-key` | 32 字节主密钥，首次启动自动生成；设了 `KUMI_ENCRYPTION_KEY` 时用环境变量、不读这个文件。配置类资产明细表的 `secret` 列（模型连接、工具、MCP、系统集成的凭据与 OAuth 令牌）、`integration_credentials`（每个人的集成凭据）、`workspaces.secret`（执行服务密钥）都用它做 AES-256-GCM 加密——数据库备份里只有密文，没有这把密钥就解不开。库里记着密钥指纹（`system_meta`），启动时核对 | `server/store.ts`、`server/key-check.ts` |
+| `${DATA_DIR}/sessions/<workspaceId>/<sessionId>.jsonl` | 默认（`SESSION_STORE=jsonl`）的会话正文。数据库的 `sessions` 行只记元数据和 `storagePath`；`SESSION_STORE=db` 时新会话的正文写进 `session_meta` / `session_commits` | `server/engine/sessions.ts` |
+| `${DATA_DIR}/skills/<workspaceId>/<skillId>/…` | 上传的技能包文件。数据库里只有技能的元数据 | `server/skills.ts` |
+| `${DATA_DIR}/artifacts/<workspaceId>/<sha256>` | 文件资产正文（按内容寻址，历史版本不覆盖）；`artifacts/__store__/` 是应用商店的快照 | `server/engine/assets.ts` |
+| `${DATA_DIR}/uploads/<workspaceId>/<sessionId>/` | 会话附件与 `index.json` 元数据 | `server/engine/uploads.ts` |
 
 此外还有进程锁文件 `${DATA_DIR}/.server-lock`（见 §3「多实例的前提」）。因此：
 
@@ -49,8 +52,10 @@ mysql 的 URL 被 TypeORM 拆成主机/端口/用户/密码/库名，查询参�
 
 ## 2. 迁移
 
-启动时（`initDb()`，`server/db/data-source.ts`）自动执行 `source.runMigrations()`，不需要
-手动跑迁移命令，三种方言共用同一份迁移类列表（显式 `import` 而非 glob，因为生产构建用
+启动时（`initDb()`，`server/db/data-source.ts`）自动执行 `source.runMigrations()`。
+多实例部署设 `MIGRATE_ON_START=false`，由发布流程单独执行 `npm run migrate`（生产镜像：
+`node dist/migrate.js`，持有跨实例锁、可重复执行）；这时实例发现有待执行的迁移会拒绝启动，见
+[DEPLOY.md](DEPLOY.md) 第 5 节。三种方言共用同一份迁移类列表（显式 `import` 而非 glob，因为生产构建用
 esbuild 打包，glob 字符串在打包后找不到迁移文件所在目录）。`synchronize` 在所有环境下都是
 `false`，不依赖它做表结构同步或重建。
 
@@ -68,20 +73,35 @@ esbuild 打包，glob 字符串在打包后找不到迁移文件所在目录）�
 - `1758000006000-RunCommands`：`run_commands` 表（跨实例命令）。
 - `1758000007000-SessionStore`：`session_meta` / `session_commits`（`SESSION_STORE=db` 的会话正文）。
 - `1758000008000-RunInstance`：`runs.instanceId / heartbeatAt`（实例标识与心跳）。
+- `1758000009000-Apps`：`app_installs`（谁在哪个工作空间装了哪个应用：固定、已授权的权限、Agent 插槽）、`app_data`（后来并入资产模型）、`sessions.appRef / appUserId`（应用发起的会话）。
+- `1758000010000-StoreListings`：`store_listings`（平台级的应用商店上架快照）。
+- `1758000011000-AppTokens`：`app_tokens`（应用工具回调 Kumi 的短期令牌，只存 sha256）。
+- `1758000012000-AppToolGuards`：`app_installs.toolsDigest`（工具与出网主机变了就暂停、等重新确认）、`app_tokens.readOnly`。
+- `1758000013000-AppsHardening`：`store_listings.sourceAppId` 唯一，补齐早期版本漏掉的列。
+- `1758000014000-HotIndexes`：运行回收、启动收尾、会话详情、过期清理等热路径索引（pg 上 `CONCURRENTLY`）。
 - `1758000015000-SessionSandboxes`：`session_sandboxes` 表（会话的内置 E2B 沙箱 id，跨实例 / 跨重启重连同一个沙箱）。
 - `1758000015100-PublishLocks`：`publish_locks` 表（应用发布的跨实例互斥锁，带过期时间）。
-- `1758000027000-KumiRename`：产品改名 Kumi 后主密钥指纹的标签变了，删掉按旧标签记下的指纹；下次启动先用当前密钥试解一条已存的加密数据，通过后按新标签重新记下（解不开照样拒绝启动）。
+- `1758000016000-Invites`：`invites`（一次性邀请链接，只存令牌摘要，绑定邮箱与角色，7 天过期）。
+- `1758000017000-SystemMeta`：`system_meta`（系统级键值，目前存主密钥指纹）。
+- `1758000018000-IdempotencyScope`：重建 `idempotency`，主键改为 `(workspaceId, key)`。
+- `1758000019000-AssetModel`：资产模型——`assets` 主表、各类型明细表（`asset_agents` / `asset_skills` / `asset_tools` / `asset_mcps` / `asset_providers` / `asset_memories` / `asset_pages` / `asset_files` / `asset_apps` / `asset_messages` / `asset_tables`）、`asset_grants`、`asset_versions`、`table_rows`；把旧的 `resources` / `resource_versions` / `app_data` 搬进来后删掉旧表（上线前的一次性破坏性迁移）。
+- `1758000020000-UserLocale`：`users.locale`（界面语言）。
+- `1758000021000-AssetPaths`：`asset_paths`（目录闭包表）与资产库翻页索引。
+- `1758000022000-LinksAndNotifications`：`asset_links`（分享链接）、`notifications`（站内通知）。
+- `1758000023000-AgentMemoryPerUser`：已有的 Agent 级记忆归创建者、设为私有（按用户隔离）。
+- `1758000024000-AppCreation`：`asset_templates`（团队模板）、`app_builds`（应用制作中的记录）。
+- `1758000025000-AgentEval`：`asset_evalsets`（评估集）、`eval_runs`（评估任务）、`eval_results`（逐条结果，兼作队列）、`eval_policies`（Agent 的自动评估设置）。
+- `1758000026000-Integrations`：`asset_integrations`（系统集成定义与工作空间凭据）、`integration_credentials`（每个人的凭据，一人一份）、`oauth_states.data`（PKCE verifier 与发起类型）。mysql 上这两张表的凭据列是 `MEDIUMTEXT`。
 - `1758000028500-SessionKind`：`sessions.kind`（`conversation` / `debug` / `eval` / `app` / `api`，默认 `conversation`）与发起人
   `sessions.createdBy`。存量会话按旧规则回填（带 `appRef` → `app`；名称以三种语言的「调试 · 」开头 → `debug`；以「[评估]」开头 → `eval`），
   发起人取会话资产的所有者（应用会话是使用者）；只动 `createdBy` 为空的旧行，重复执行不会把新会话按名字改类型。
   索引 `idx_sessions_kind (workspaceId, kind, archived, updatedAt)`（会话列表、侧边栏「最近」）与
-  `idx_sessions_creator (workspaceId, createdBy, kind, updatedAt)`（按发起人查）。之后类型只在建会话时写入，不再看名称。
-- `1758000028600-EvalRunsList`：索引 `idx_eval_runs_ws_created (workspaceId, createdAt)`，评估任务列表不限定 Agent 时按时间倒序翻页。
+  `idx_sessions_creator (workspaceId, createdBy, kind, updatedAt)`（按发起人查），pg 上 `CONCURRENTLY`。之后类型只在建会话时写入，不再看名称。
+- `1758000028600-EvalRunsList`：索引 `idx_eval_runs_ws_created (workspaceId, createdAt)`（pg 上 `CONCURRENTLY`），评估任务列表不限定 Agent 时按时间倒序翻页。
 
 会话列表（`GET /sessions`，`server/engine/session-list.ts`）是 `sessions` 连上会话资产（`assets`），可见性与资产库同一套 SQL 规则
 （自己的、授权给我的、所在目录授权给我的、对全员可见的），按 `(updatedAt, id)` 倒序做游标分页；搜索是 `LOWER(name)` / `LOWER(lastPreview)`
 的 `LIKE`（转义 `% _ !`）。`lastPreview` 在每次运行开始时写入（最后一次提问的前 200 字）。
-
 ### 存量 sqlite 升级注意事项
 
 只有当 `showMigrations()` 判断确实有待执行的迁移时，`initDb()` 才会在跑迁移之前对 sqlite

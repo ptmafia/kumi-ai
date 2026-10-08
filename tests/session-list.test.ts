@@ -185,3 +185,13 @@ test("运行开始时记下最后一次提问（搜索用）", async () => {
   // 等运行收尾再关库
   for (let i = 0; i < 100 && (await O(`/sessions?ids=${sid}`)).body.items[0]?.activeRun; i++) await new Promise((r) => setTimeout(r, 20));
 });
+
+test("bootstrap.agentLastUsed：每个 Agent 最近一次真实会话的活动时间（Agent 列表「最近使用」排序），只数自己看得到的", async () => {
+  const b = (await O("/bootstrap")).body;
+  const all = (await O("/sessions?archived=all&limit=100")).body.items;
+  const latest = (agentId: string) => Math.max(...all.filter((s: any) => s.agentId === agentId).map((s: any) => s.updatedAt));
+  assert.equal(b.agentLastUsed[agentA], latest(agentA));
+  assert.equal(b.agentLastUsed[agentB], latest(agentB));
+  // 调试会话（oDebug）、评估会话不算
+  assert.ok(b.agentLastUsed[agentA] < Date.now() + 1);
+});

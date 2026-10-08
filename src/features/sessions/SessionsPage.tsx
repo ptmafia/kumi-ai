@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { MoreHorizontal } from "lucide-react";
 import type { Bootstrap, Session } from "../../../shared/types";
 import { EmptyState } from "@/components/EmptyState";
-import { Pick } from "@/components/Field";
+import { AgentCombobox } from "@/components/AgentCombobox";
 import { PageHeader } from "@/components/PageHeader";
 import { SearchInput } from "@/components/SearchInput";
 import { Button } from "@/components/ui/button";
@@ -50,7 +50,7 @@ export function SessionsPage({ data, refresh, q: initialQ = "", kind: initialKin
     // 改名 / 归档：就地改这一行（归档后不再属于当前的进行中 / 已归档筛选，拿掉）
     onChanged: (id, p) => list.update(id, (s) => (p.archived !== undefined && !!p.archived !== archived ? null : { ...s, ...p })),
   });
-  const agents = data.resources.filter((r) => r.kind === "agent").sort((a, b) => a.name.localeCompare(b.name, "zh"));
+  const agents = data.resources.filter((r) => r.kind === "agent");
   const agentName = (id: string) => data.resources.find((r) => r.id === id)?.name ?? t("已删除的 Agent");
   // 运行状态以运行中的会话（轮询更新）为准
   const live = new Map(data.activeSessions.map((s) => [s.id, s]));
@@ -74,9 +74,7 @@ export function SessionsPage({ data, refresh, q: initialQ = "", kind: initialKin
             { value: "archived", label: t("sessions::已归档") },
           ]}
         />
-        <div className="w-56">
-          <Pick label={t("按 Agent 筛选")} value={agentId} onChange={(v) => setAgentId(v === "__none" ? "" : v)} options={[{ value: "", label: t("全部 Agent") }, ...agents.map((a) => ({ value: a.id, label: a.name }))]} />
-        </div>
+        <AgentCombobox className="block w-56" label={t("按 Agent 筛选")} value={agentId} onChange={setAgentId} agents={agents} leading={[{ value: "", label: t("全部 Agent") }]} />
       </div>
       <div className="mx-4 md:mx-8 mb-4 shrink-0 overflow-hidden rounded-lg border border-border-soft bg-surface">
         {st.status === "loading" ? (

@@ -34,7 +34,7 @@ const unpack = (r: StoreListingRow): StoreListing => ({
 });
 
 /**
- * 平台管理员按用户 ID 指定（PLATFORM_ADMIN_USER_IDS，逗号分隔；用户 ID 在左下角个人菜单里能看到）。
+ * 平台管理员按用户 ID 指定（PLATFORM_ADMIN_USER_IDS，逗号分隔；用户 ID 在「个人菜单 → 账号设置」里能看到）。
  * 不按邮箱：Kumi 不验证邮箱，空间所有者能用任意邮箱建成员、开放注册时任何人能注册任意邮箱（审查 I1）。
  */
 const adminIds = () =>

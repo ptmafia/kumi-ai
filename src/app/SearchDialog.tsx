@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { SearchInput } from "@/components/SearchInput";
 import { isImeComposing } from "@/lib/ime";
+import { usePinyin } from "@/lib/search";
 import { cn } from "@/lib/utils";
 import { moveActive, searchEverything, searchItems, sessionSearchPath, type SearchItem } from "./search";
 import { go } from "./useRoute";
@@ -27,7 +28,10 @@ export function SearchDialog({ open, onClose, data }: { open: boolean; onClose: 
   const [failed, setFailed] = useState(false);
   const role = data.workspace.role;
   const query = q.trim();
-  const local = useMemo(() => searchEverything(data, q, { role }), [data, q, role]);
+  // 拼音库在第一次输入字母时才加载，加载完重算一次
+  const pinyin = usePinyin(q);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- pinyin 只用来触发重算
+  const local = useMemo(() => searchEverything(data, q, { role }), [data, q, role, pinyin]);
   useEffect(() => {
     setSessions(null);
     setFailed(false);

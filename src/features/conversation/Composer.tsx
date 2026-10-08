@@ -1,6 +1,6 @@
 import { formatBytes, isPreviewImage } from "../../../shared/attachments";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowUp, BookOpen, ChevronUp, CircleAlert, CornerDownLeft, FileText, Paperclip, RotateCw, Square, X } from "lucide-react";
+import { ArrowUp, AtSign, BookOpen, ChevronUp, CircleAlert, CornerDownLeft, FileText, Paperclip, RotateCw, Square, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import {
@@ -12,12 +12,15 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
-import { COMPOSER_HINT, SEND_KEY_STORAGE, composerLimitHint, parseSendKey, pasteIntent, sendHint, shouldSubmitOnKey, type ComposerMode, type SendKey } from "./composerMode";
+import { COMPOSER_HINT, SEND_KEY_STORAGE, composerLimitHint, parseSendKey, pasteIntent, pickerPlacement, sendHint, shouldSubmitOnKey, type ComposerMode, type SendKey } from "./composerMode";
 import { isImeComposing } from "@/lib/ime";
 import { readStorage, writeStorage } from "@/lib/storage";
 import { matchCommands, selectedCommand, type SlashCommand } from "./slash";
 import { SlashMenu } from "./SlashMenu";
 import { AttachmentIcon } from "./AttachmentIcon";
+import { ReferenceIcon } from "./ReferenceIcon";
+import { ReferencePicker, type PickerHandle } from "./ReferencePicker";
+import { mentionAt, removeMention, type ReferenceRef } from "./references";
 import { t } from "@/lib/i18n";
 
 type Props = {
@@ -49,6 +52,15 @@ type Props = {
   onAttach?: (files: File[]) => void;
   onRemoveAttachment?: (id: string) => void;
   onRetryAttachment?: (id: string) => void;
+  /**
+   * 引用（会话里 @ 资产）：输入 @ 或点「引用资产」打开资产选择，选中的显示成输入框上方的标签，发送时随消息带上资产 id。
+   * 没有 onAddReference 时不提供引用
+   */
+  references?: ReferenceRef[];
+  onAddReference?: (r: ReferenceRef) => void;
+  onRemoveReference?: (id: string) => void;
+  /** 发送失败后查到已经看不到的引用（删除 / 取消分享）：标签标红 */
+  unavailableReferences?: ReadonlySet<string>;
 };
 /** 输入框里的一个附件。previewUrl：图片的本地预览（blob:）；uploadId：上传成功后服务端给的 id */
 export type ComposerAttachment = {
@@ -77,6 +89,38 @@ export function Composer(p: Props) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const pickerHandle = useRef<PickerHandle>(null);
+  /** 资产选择：inline = 输入 @ 唤起（查询词是 @ 后面的字）；否则是点按钮打开（自带搜索框） */
+  const [picker, setPicker] = useState<{ inline: true; mention: { start: number; query: string } } | { inline: false } | null>(null);
+  // @ 选择器往上还是往下弹：首页输入框靠近窗口顶部时上方放不下（pickerPlacement）
+  const [placement, setPlacement] = useState<{ side: "above" | "below"; maxHeight: number }>({ side: "above", maxHeight: 420 });
+  const pickerOpen = !!picker;
+  useLayoutEffect(() => {
+    if (!pickerOpen) return;
+    const measure = () => {
+      const r = root.current?.getBoundingClientRect();
+      if (r) setPlacement(pickerPlacement({ top: r.top, bottom: r.bottom, viewportHeight: window.innerHeight }));
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    window.addEventListener("scroll", measure, true);
+    return () => {
+      window.removeEventListener("resize", measure);
+      window.removeEventListener("scroll", measure, true);
+    };
+  }, [pickerOpen]);
+  // 点在输入框外面：关掉资产选择
+  useEffect(() => {
+    if (!picker) return;
+    const onDown = (e: MouseEvent) => {
+      // 点的元素已经被重新渲染掉（不在文档里了）不算点在外面
+      const target = e.target as Node;
+      if (target.isConnected && !root.current?.contains(target)) setPicker(null);
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [picker]);
   const [sendKey, setSendKey] = useState<SendKey>(() => parseSendKey(readStorage(SEND_KEY_STORAGE)));
   const toggleSendKey = () => {
     const next: SendKey = sendKey === "enter" ? "mod-enter" : "enter";
@@ -121,6 +165,20 @@ export function Composer(p: Props) {
 
   const readonly = p.mode === "readonly";
   const attachments = p.attachments ?? [];
+  const references = p.references ?? [];
+  const canReference = !!p.onAddReference && (p.mode === "idle" || p.mode === "sending");
+  const pickReference = (r: ReferenceRef) => {
+    if (picker?.inline) {
+      const next = removeMention(text, picker.mention);
+      setText(next.value);
+      requestAnimationFrame(() => {
+        ref.current?.focus();
+        ref.current?.setSelectionRange(next.caret, next.caret);
+      });
+    } else requestAnimationFrame(() => ref.current?.focus());
+    setPicker(null);
+    p.onAddReference?.(r);
+  };
   const canAttach = !!p.onAttach && (p.mode === "idle" || p.mode === "sending");
   // M10：不设 maxLength（浏览器会静默截断粘贴的内容），超限时禁用发送 / 插话并提示
   const limitHint = composerLimitHint(p.mode, p.value);
@@ -131,8 +189,9 @@ export function Composer(p: Props) {
   const hint = limitHint ?? blocker ?? (p.hint === undefined ? (p.mode === "idle" ? sendHint(sendKey) : COMPOSER_HINT[p.mode]) : p.hint);
   return (
     <div
+      ref={root}
       className={cn(
-        "rounded-xl border border-border-strong bg-surface px-4 pt-3 pb-2.5 shadow-composer transition-[border-color] duration-120 focus-within:border-accent-ink",
+        "relative rounded-xl border border-border-strong bg-surface px-4 pt-3 pb-2.5 shadow-composer transition-[border-color] duration-120 focus-within:border-accent-ink",
         readonly && "bg-surface-2 shadow-none",
         dragging && "border-accent-ink bg-accent-soft/40",
       )}
@@ -161,6 +220,34 @@ export function Composer(p: Props) {
           <Button variant="ghost" size="sm" onClick={p.editing.onCancel}>
             {t("取消")}
           </Button>
+        </div>
+      )}
+      {picker && canReference && (
+        <div className={cn("absolute inset-x-0 z-30", placement.side === "above" ? "bottom-full mb-2" : "top-full mt-2")}>
+          <ReferencePicker
+            maxHeight={placement.maxHeight}
+            inline={picker.inline}
+            query={picker.inline ? picker.mention.query : undefined}
+            selectedIds={new Set(references.map((r) => r.id))}
+            onPick={pickReference}
+            onClose={() => {
+              setPicker(null);
+              ref.current?.focus();
+            }}
+            handle={pickerHandle}
+          />
+        </div>
+      )}
+      {references.length > 0 && (
+        <div className="mb-2">
+          <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0" aria-label={t("引用的资产")} aria-describedby="composer-reference-note">
+            {references.map((r) => (
+              <ReferenceChip key={r.id} r={r} unavailable={!!p.unavailableReferences?.has(r.id)} onRemove={p.onRemoveReference} />
+            ))}
+          </ul>
+          <p id="composer-reference-note" className="m-0 mt-1 text-micro text-ink-3">
+            {t("引用的内容会写进这次会话，能看到会话的人也能看到")}
+          </p>
         </div>
       )}
       {matches.length > 0 && <SlashMenu commands={matches} activeIndex={activeIndex} onPick={pick} />}
@@ -192,7 +279,14 @@ export function Composer(p: Props) {
         autoFocus={p.autoFocus}
         aria-label={t("发送给 Agent 的消息")}
         placeholder={readonly ? p.readonlyText : chosen ? CHIP_PLACEHOLDER[chosen.command.kind] : p.placeholder}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          setText(e.target.value);
+          if (!canReference) return;
+          // 输入 @：打开资产选择，@ 后面的字是查询词；光标离开提及就关掉
+          const m = mentionAt(e.target.value, e.target.selectionStart ?? e.target.value.length);
+          if (m) setPicker({ inline: true, mention: m });
+          else if (picker?.inline) setPicker(null);
+        }}
         onPaste={(e) => {
           if (!canAttach) return;
           const files = Array.from(e.clipboardData?.files ?? []);
@@ -203,6 +297,11 @@ export function Composer(p: Props) {
           }
         }}
         onKeyDown={(e) => {
+          // 资产选择打开着：↑↓ / Enter / Tab / Esc（以及目录的进出）交给它
+          if (picker?.inline && !isImeComposing(e) && pickerHandle.current?.key(e.key)) {
+            e.preventDefault();
+            return;
+          }
           // 标签后面没有文字时按退格：去掉选定的命令
           if (chosen && e.key === "Backspace" && !text && !isImeComposing(e)) {
             e.preventDefault();
@@ -254,6 +353,19 @@ export function Composer(p: Props) {
               }}
             />
           </>
+        )}
+        {p.onAddReference && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={t("引用资产")}
+            aria-expanded={!!picker && !picker.inline}
+            title={t("引用资产：页面、文件、消息或目录，也可以在输入框里输入 @")}
+            disabled={!canReference}
+            onClick={() => setPicker((cur) => (cur && !cur.inline ? null : { inline: false }))}
+          >
+            <AtSign />
+          </Button>
         )}
         {hint &&
           (sendKeyHint ? (
@@ -343,6 +455,34 @@ function PrimaryAction(p: Props & { tooLong: boolean }) {
     default:
       return null;
   }
+}
+
+/** 输入框上方的一个引用标签：类型图标 + 名字，可移除；看不到了（删除 / 取消分享）时标红 */
+function ReferenceChip({ r, unavailable, onRemove }: { r: ReferenceRef; unavailable: boolean; onRemove?: (id: string) => void }) {
+  return (
+    <li
+      data-reference-unavailable={unavailable ? "true" : undefined}
+      title={unavailable ? t("已删除或你没有查看权限") : r.name}
+      className={cn(
+        "inline-flex h-7 max-w-64 items-center gap-1.5 rounded-md border pr-1 pl-2 text-caption",
+        unavailable ? "border-err-fg/50 bg-err-bg text-err-fg" : "border-border-soft bg-surface-2 text-ink-2",
+      )}
+    >
+      <ReferenceIcon kind={r.kind} className="size-3.5 shrink-0 text-ink-3" />
+      <span className={cn("min-w-0 truncate", unavailable && "line-through")}>{r.name}</span>
+      {onRemove && (
+        <button
+          type="button"
+          aria-label={t("移除引用 {name}", { name: r.name })}
+          title={t("移除")}
+          className="flex size-5 shrink-0 items-center justify-center rounded-xs text-ink-3 hover:bg-hover hover:text-ink"
+          onClick={() => onRemove(r.id)}
+        >
+          <X className="size-3" />
+        </button>
+      )}
+    </li>
+  );
 }
 
 /** 输入框里的一个附件：缩略图（图片）或类型图标、名字，下面一行是大小 / 上传进度 / 失败原因 */

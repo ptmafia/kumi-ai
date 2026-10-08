@@ -12,27 +12,51 @@ import { go } from "@/app/useRoute";
 import { t } from "@/lib/i18n";
 import { useAgentActions } from "../agentActions";
 import {
+  agentFilterCounts,
+  agentLastUsed,
   agentMetaLine,
   deleteBlockedReason,
   filterAgents,
   recentRunCount,
   recentRunsText,
-  statusCounts,
+  type AgentFilter,
   type AgentResource,
-  type StatusFilter,
+  type AgentSort,
 } from "../listModel";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { usePinyin } from "@/lib/search";
 import { STATUS_LABEL } from "../model";
 import { AgentCard } from "./AgentCard";
 
-/** Agent 列表（spec §8）：搜索、已发布 / 草稿筛选、三列卡片。去掉了统计卡、快速开始卡、最近会话、虚线创建卡。 */
+const AGENT_SORTS: { value: AgentSort; label: string }[] = [
+  { value: "updated", label: t("最近更新") },
+  { value: "name", label: t("名称") },
+  { value: "used", label: t("最近使用") },
+];
+/** 筛选后没有结果（没有搜索词）时的标题 */
+const EMPTY_TITLE: Record<AgentFilter, string> = {
+  all: t("还没有 Agent"),
+  mine: t("你还没有自己的 Agent"),
+  shared: t("还没有别人共享给你的 Agent"),
+  ready: t("没有已发布的 Agent"),
+  draft: t("没有草稿状态的 Agent"),
+};
+
+/** Agent 列表（spec §8）：搜索（名称、拼音、描述）、筛选（全部 / 我的 / 共享给我 / 已发布 / 草稿）、排序（最近更新 / 名称 / 最近使用）、三列卡片。 */
 export function AgentListPage({ data, refresh, q = "" }: { data: Bootstrap; refresh: () => Promise<void>; q?: string }) {
   // 权限判断统一走 permissions（M1 终审 M8 之后 src 里不再直接比较 role）
   const canEdit = canEditRole(data.workspace.role);
   const [query, setQuery] = useState(q);
-  const [status, setStatus] = useState<StatusFilter>("all");
+  const [filter, setFilter] = useState<AgentFilter>("all");
+  const [sort, setSort] = useState<AgentSort>("updated");
   const agents = useMemo(() => data.resources.filter((r) => r.kind === "agent") as AgentResource[], [data.resources]);
-  const counts = statusCounts(agents);
-  const list = filterAgents(agents, { query, status });
+  const me = data.user.id;
+  const counts = agentFilterCounts(agents, me);
+  const lastUsed = useMemo(() => agentLastUsed(data.agentLastUsed), [data.agentLastUsed]);
+  // 拼音库加载完（第一次输入字母时才拉）重算一次
+  const pinyin = usePinyin(query);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- pinyin 只用来触发重算
+  const list = useMemo(() => filterAgents(agents, { query, filter, sort, me, lastUsed }), [agents, query, filter, sort, me, lastUsed, pinyin]);
   const actions = useAgentActions({ data, refresh });
   const create = canEdit ? (
     <Button onClick={() => go({ name: "agent", agentId: "new" })}>
@@ -66,17 +90,32 @@ export function AgentListPage({ data, refresh, q = "" }: { data: Bootstrap; refr
         {agents.length > 0 && (
           // PageHeader 的 children 是 flex-col 的直接子项，默认会被拉伸铺满整行；
           // 包一层 self-start 让筛选条按内容取宽，和 #/sessions 的筛选条一致（补充说明 A）。
-          <div className="self-start">
+          <div className="flex flex-wrap items-center gap-3">
             <Segmented
-              aria-label={t("按状态筛选")}
-              value={status}
-              onChange={setStatus}
+              aria-label={t("筛选 Agent")}
+              value={filter}
+              onChange={setFilter}
               options={[
                 { value: "all", label: t("全部 {n}", { n: counts.all }) },
+                { value: "mine", label: t("我的 {n}", { n: counts.mine }) },
+                { value: "shared", label: t("共享给我 {n}", { n: counts.shared }) },
                 { value: "ready", label: `${STATUS_LABEL.ready} ${counts.ready}` },
                 { value: "draft", label: `${STATUS_LABEL.draft} ${counts.draft}` },
               ]}
             />
+            <Select value={sort} onValueChange={(v) => setSort(v as AgentSort)}>
+              <SelectTrigger size="sm" className="w-44" aria-label={t("排序")}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {AGENT_SORTS.map((o) => (
+                  <SelectItem key={o.value} value={o.value}>
+                    {t("排序：{by}", { by: o.label })}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {(query.trim() || filter !== "all") && <span className="text-caption tabular-nums text-ink-3">{t("{n} 个结果", { n: list.length })}</span>}
           </div>
         )}
       </PageHeader>
@@ -100,7 +139,7 @@ export function AgentListPage({ data, refresh, q = "" }: { data: Bootstrap; refr
             }
           />
         ) : (
-          <EmptyState compact title={status === "ready" ? t("没有已发布的 Agent") : t("没有草稿状态的 Agent")} />
+          <EmptyState compact title={EMPTY_TITLE[filter]} />
         )
       ) : (
         <div className="grid grid-cols-1 gap-3.5 px-4 pb-8 sm:grid-cols-2 md:px-8 xl:grid-cols-3">

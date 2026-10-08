@@ -6,6 +6,7 @@ import { CONNECTION_TABS, type Route, type SettingsTab } from "./routes";
 import { canRun, type Role } from "./permissions";
 import { canStartWith } from "@/features/agents/publish";
 import { sessionDisplayName } from "./sessions";
+import { searchItems as matchItems } from "../../shared/match.ts";
 
 /** 页面、设置项、系统集成（走查 K-06）：label 是界面上的真实名字（设置项写成「设置 → 模型连接」），keywords 是同义词 */
 export type PageHit = { key: string; label: string; route: Route; kind: "page" | "setting" | "integration" };
@@ -66,20 +67,23 @@ function pageEntries(role: Role): (PageHit & { keywords: string })[] {
  * 走服务端搜索（sessionSearchPath）。匹配函数先用现有的「小写 + 包含」，统一的匹配函数（拼音、假名）合并后替换。
  */
 export function searchEverything(data: Pick<Bootstrap, "resources">, query: string, opts: { role: Role } = { role: "member" }): SearchResult {
-  const q = query.trim().toLowerCase();
+  const q = query.trim();
   // 「Agent · 开始新会话」只列我能用的：查看者不能发起会话（K-24）；草稿要能编辑它（成员对 Agent 最多查看，只列已发布的）
   const agents = canRun(opts.role) ? data.resources.filter((r) => r.kind === "agent" && canStartWith(r as Resource<AgentConfig>)) : [];
   if (!q) return { agents: agents.slice(0, SEARCH_LIMITS.agents), agentsTotal: agents.length, pages: [], integrationsTotal: 0 };
-  const matchedAgents = agents.filter((a) => `${a.name} ${(a.data as any)?.description ?? ""}`.toLowerCase().includes(q));
-  // 名字命中排在只命中同义词的前面
-  const entries = pageEntries(opts.role);
-  const byName = entries.filter((p) => p.label.toLowerCase().includes(q));
-  const byKeyword = entries.filter((p) => !byName.includes(p) && p.keywords.toLowerCase().includes(q));
-  const matchedIntegrations = data.resources.filter((r) => r.kind === "integration" && `${r.name} ${(r.data as any)?.description ?? ""}`.toLowerCase().includes(q));
+  // 共用匹配函数（shared/match.ts）：名称（含拼音首字母 / 全拼、假名互通）> 描述 > 同义词，按得分排序
+  const matchedAgents = matchItems(agents, q, (a) => ({ name: a.name, description: (a.data as any)?.description }));
+  const pages = matchItems(pageEntries(opts.role), q, (p) => ({ name: p.label, keywords: [p.keywords] }))
+    .slice(0, SEARCH_LIMITS.pages)
+    .map(({ keywords: _k, ...p }) => p);
+  const matchedIntegrations = matchItems(
+    data.resources.filter((r) => r.kind === "integration"),
+    q,
+    (r) => ({ name: r.name, description: (r.data as any)?.description }),
+  );
   const integrations: PageHit[] = matchedIntegrations
     .slice(0, SEARCH_LIMITS.integrations)
     .map((r) => ({ key: `integration:${r.id}`, label: r.name, route: { name: "connections", tab: "integrations", id: r.id }, kind: "integration" }));
-  const pages = [...byName, ...byKeyword].slice(0, SEARCH_LIMITS.pages).map(({ keywords: _k, ...p }) => p);
   return { agents: matchedAgents.slice(0, SEARCH_LIMITS.agents), agentsTotal: matchedAgents.length, pages: [...pages, ...integrations], integrationsTotal: matchedIntegrations.length };
 }
 

@@ -154,6 +154,42 @@ export async function appendEvalSetCases(ctx: Context, id: string, add: unknown[
   });
 }
 
+/** 用例的局部修改（按条保存）：不带的字段保持原样；id 不能改 */
+export const evalCasePatchSchema = evalCaseSchema.omit({ id: true, baseline: true, sourceRunId: true }).partial();
+const CASE_GONE = msg("找不到这条用例，可能已被删除");
+
+/**
+ * 改一条用例（规模化审查 S-53：不再整份覆盖）。读改写在事务里、锁住工作空间行：
+ * 两个人同时改不同的用例、同时增删，都不会互相覆盖；同一条用例后写的为准。
+ */
+export async function updateEvalSetCase(ctx: Context, id: string, caseId: string, patch: z.infer<typeof evalCasePatchSchema>): Promise<EvalSetCase> {
+  requireEdit(ctx);
+  return transaction(async () => {
+    await lockTree(ctx.workspaceId);
+    const set = await getEvalSet(ctx, id);
+    const cases: EvalSetCase[] = set.data.cases ?? [];
+    const i = cases.findIndex((c) => c.id === caseId);
+    if (i < 0) fail(404, CASE_GONE);
+    const next = [...cases];
+    next[i] = { ...cases[i], ...patch, id: caseId };
+    const saved = (await saveEvalSetCases(ctx, id, next)).data.cases as EvalSetCase[];
+    return saved.find((c) => c.id === caseId)!;
+  });
+}
+
+/** 删一条用例：同上，在锁里读改写 */
+export async function deleteEvalSetCase(ctx: Context, id: string, caseId: string): Promise<{ count: number }> {
+  requireEdit(ctx);
+  return transaction(async () => {
+    await lockTree(ctx.workspaceId);
+    const set = await getEvalSet(ctx, id);
+    const cases: EvalSetCase[] = set.data.cases ?? [];
+    if (!cases.some((c) => c.id === caseId)) fail(404, CASE_GONE);
+    const saved = (await saveEvalSetCases(ctx, id, cases.filter((c) => c.id !== caseId))).data.cases as EvalSetCase[];
+    return { count: saved.length };
+  });
+}
+
 // ---------------- 评估任务 ----------------
 
 const DEFAULT_RECORD_METRICS: MetricSpec[] = [

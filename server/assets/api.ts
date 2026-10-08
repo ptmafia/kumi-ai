@@ -11,6 +11,7 @@ import { ASSET_KINDS, stripInlineMarkdown, type AssetKind } from "./codecs";
 import { transferAsset } from "./ownership";
 import { createLink, exposureOf, listLinks, revokeLink, type Exposure } from "./links";
 import { permissionsOf } from "./acl";
+import { LIST_SORTS, type ListSort } from "./query";
 import { listNotifications, markRead, notify, unreadCount } from "./notifications";
 import { createAsset, getAsset, listAssets, pageAssets, patchAsset, purgeAsset, restoreAsset, shareAsset, sharingOf, trashAsset, TRASH_DAYS, type AssetMeta, previewMove } from "./repo";
 
@@ -202,8 +203,14 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
     const parentParam = url.searchParams.get("parentId");
     // 搜索、「我的 / 共享给我 / 回收站」、flat=1 时不按目录过滤（看全部）；否则 parentId 缺省 = 根目录。kind 两种情况下都可以叠加
     const q = (url.searchParams.get("q") || "").slice(0, 200);
-    const flat = !!q.trim() || scope !== "all" || url.searchParams.get("flat") === "1";
+    // ids=a,b,c：只看这几项里当前用户看得到的（会话里的引用标签据此显示「已删除或无权查看」），最多 200 个
+    const ids = (url.searchParams.get("ids") || "").split(",").filter((x) => /^[A-Za-z0-9_-]{1,64}$/.test(x)).slice(0, 200);
+    const flat = !!q.trim() || scope !== "all" || url.searchParams.get("flat") === "1" || ids.length > 0;
+    const sortParam = url.searchParams.get("sort") || "updated";
+    if (!(LIST_SORTS as readonly string[]).includes(sortParam)) fail(400, "排序方式无效");
     const page = await pageAssets(ctx, {
+      ...(ids.length ? { ids } : {}),
+      sort: sortParam as ListSort,
       ...(kinds.length ? { kinds } : {}),
       ...(flat ? {} : { parentId: parentParam || null }),
       scope,
@@ -217,6 +224,13 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
     // 面包屑只在第一页给（翻页时不变）
     const first = !url.searchParams.get("cursor");
     h.send(res, { items: await present(ctx, page.items), ancestors: flat || !first ? [] : await ancestors(ctx, parentParam || null), nextCursor: page.nextCursor, ...(page.total !== undefined ? { total: page.total } : {}) });
+    return true;
+  }
+
+  // GET /assets/folder-options?q=：能编辑的目录，带路径（移动对话框选目标）
+  if (method === "GET" && parts[1] === "folder-options" && parts.length === 2) {
+    const { folderOptions } = await import("./folder-options");
+    h.send(res, await folderOptions(ctx, (url.searchParams.get("q") || "").slice(0, 200)));
     return true;
   }
 

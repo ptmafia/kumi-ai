@@ -63,3 +63,22 @@ test("方向键：上下移动、首尾循环；没有结果时是 -1", () => {
   assert.equal(moveActive(-1, 1, 3), 0);
   assert.equal(moveActive(0, 1, 0), -1);
 });
+
+test("本地匹配用共用匹配函数：拼音首字母、假名互通、名字命中排在只命中描述的前面", async () => {
+  const { __setPinyinForTest } = await import("../shared/match.ts");
+  __setPinyinForTest((s: string) => (s === "客服助手" ? { full: "kefuzhushou", initials: "kfzs", starts: new Set([0, 2, 4, 7]) } : { full: "", initials: "", starts: new Set() }) as any);
+  try {
+    const d = {
+      resources: [
+        { id: "a1", kind: "agent", name: "周报生成器", data: { status: "ready", description: "给客服团队用" } },
+        { id: "a2", kind: "agent", name: "客服助手", data: { status: "ready" } },
+        { id: "a3", kind: "agent", name: "アシスタント", data: { status: "ready" } },
+      ],
+    } as any;
+    assert.deepEqual(searchEverything(d, "kfzs", { role: "owner" }).agents.map((a) => a.id), ["a2"]);
+    assert.deepEqual(searchEverything(d, "客服", { role: "owner" }).agents.map((a) => a.id), ["a2", "a1"]);
+    assert.deepEqual(searchEverything(d, "あしすたんと", { role: "owner" }).agents.map((a) => a.id), ["a3"]);
+  } finally {
+    __setPinyinForTest(null);
+  }
+});

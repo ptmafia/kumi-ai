@@ -1,6 +1,7 @@
 import { Children, cloneElement, isValidElement, useId, type ComponentPropsWithoutRef, type ReactElement, type ReactNode } from "react";
 import { Field as UiField, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Combobox, COMBO_SEARCH_THRESHOLD, type ComboOption } from "@/components/Combobox";
 
 /**
  * 表单行（从旧 common.tsx 原样迁来，spec §17 第 16 条）：只有一个子控件时，自动把 label 的 for 关联到它——
@@ -31,6 +32,7 @@ export function Field({ label, help, htmlFor, children }: { label: string; help?
 /**
  * 下拉选择（从旧 common.tsx 原样迁来）：空值映射成 "__none"；label 同时是 aria-label 和占位文字；
  * 多余的 props（id、aria-*、readOnlyGuard 的捕获处理函数）落在 role="combobox" 的触发器上。
+ * 选项超过 8 个时自动换成可搜索的 Combobox（docs/ui-lists.md）：选项可以带第二行描述与搜索关键词。
  */
 export function Pick({
   value,
@@ -40,11 +42,14 @@ export function Pick({
   disabled = false,
   onOpenChange,
   placeholder,
+  groups,
   ...triggerProps
 }: {
   value: string;
   onChange: (v: string) => void;
-  options: { value: string; label: string }[];
+  options: { value: string; label: string; description?: string; keywords?: string[]; group?: string }[];
+  /** 选项多时（Combobox）的分组 */
+  groups?: { key: string; title: string }[];
   label: string;
   disabled?: boolean;
   /** 下拉展开、收起。重新选中当前值时 Radix 不调用 onChange，要知道"用户又选了一次"只能看收起（SkillDrawer 的重试用它） */
@@ -54,6 +59,22 @@ export function Pick({
 } & Omit<ComponentPropsWithoutRef<typeof SelectTrigger>, "value" | "children" | "className" | "disabled" | "onChange">) {
   // 选项里没有空值时，空值就是「还没选」：交给 Radix 显示占位文字（之前映射成不存在的 "__none"，显示成空白）
   const hasEmptyOption = options.some((o) => !o.value);
+  if (options.length > COMBO_SEARCH_THRESHOLD) {
+    const items: ComboOption[] = options.map((o) => ({ ...o, value: o.value || "__none" }));
+    return (
+      <Combobox
+        {...(triggerProps as Record<string, unknown>)}
+        options={items}
+        groups={groups}
+        label={label}
+        placeholder={placeholder ?? label}
+        value={value || (hasEmptyOption ? "__none" : "")}
+        onChange={onChange}
+        onOpenChange={onOpenChange}
+        disabled={disabled}
+      />
+    );
+  }
   return (
     <Select value={value || (hasEmptyOption ? "__none" : "")} onValueChange={onChange} onOpenChange={onOpenChange} disabled={disabled}>
       <SelectTrigger className="w-full" aria-label={label} {...triggerProps}>

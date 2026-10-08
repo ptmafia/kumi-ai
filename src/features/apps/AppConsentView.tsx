@@ -2,7 +2,7 @@ import { ShieldCheck } from "lucide-react";
 import type { AppDetail } from "../../../shared/types";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { AgentCombobox } from "@/components/AgentCombobox";
 import { Spinner } from "@/components/ui/spinner";
 import { AppIcon } from "./AppIcon";
 import { t } from "@/lib/i18n";
@@ -94,18 +94,7 @@ export function AppConsentView({
           {slots.map(([slot, s]) => (
             <label key={slot} className="flex flex-col gap-1.5 text-caption text-ink-3">
               {s.description || slot}
-              <Select value={bound(slot) ?? ""} onValueChange={(v) => onBind(slot, v)}>
-                <SelectTrigger aria-label={t("插槽 {slot}", { slot })}>
-                  <SelectValue placeholder={t("选择一个 Agent")} />
-                </SelectTrigger>
-                <SelectContent>
-                  {detail.agents.map((a) => (
-                    <SelectItem key={a.id} value={a.id}>
-                      {a.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <AgentCombobox label={t("插槽 {slot}", { slot })} placeholder={t("选择一个 Agent")} value={bound(slot) ?? ""} onChange={(v) => onBind(slot, v)} agents={detail.agents} />
             </label>
           ))}
         </section>

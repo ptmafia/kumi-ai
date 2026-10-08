@@ -72,3 +72,21 @@ export function pasteIntent(c: { files: { name: string }[]; text: string; html: 
   const names = new Set(c.files.map((f) => f.name));
   return text.split(/\r?\n/).every((line) => names.has(line.trim())) ? "files" : "text";
 }
+
+/**
+ * 输入框旁边弹出的选择器（@ 引用资产）放在上面还是下面、最高多少：首页输入框靠近窗口顶部时上方放不下，
+ * 原来固定往上弹会被窗口顶部截掉搜索框与筛选。上方够放（或比下方宽裕）就往上，否则往下；高度不超过那一侧的可用空间。
+ */
+export function pickerPlacement(
+  r: { top: number; bottom: number; viewportHeight: number },
+  o: { ideal?: number; min?: number; gap?: number; margin?: number } = {},
+): { side: "above" | "below"; maxHeight: number } {
+  const ideal = o.ideal ?? 420;
+  const min = o.min ?? 160;
+  const gap = o.gap ?? 8;
+  const margin = o.margin ?? 12;
+  const above = r.top - gap - margin;
+  const below = r.viewportHeight - r.bottom - gap - margin;
+  const side = above >= Math.min(ideal, 280) || above >= below ? "above" : "below";
+  return { side, maxHeight: Math.max(min, Math.min(ideal, side === "above" ? above : below)) };
+}

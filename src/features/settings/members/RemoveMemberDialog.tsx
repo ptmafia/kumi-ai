@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api, del } from "@/api";
-import { ROLE_LABEL } from "@/app/permissions";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Pick } from "@/components/Field";
+import { MemberPicker } from "@/components/MemberPicker";
 import { t } from "@/lib/i18n";
 import { canConfirmRemoval, handoverAssetLines, removeSuccessText, successorOptions, type Handover, type Member } from "./members";
 
@@ -110,13 +110,7 @@ export function HandoverDetails({
           <span className="block">{t("{name} 名下有 {n} 个资产（含回收站），会全部转给接收人，对方不再保留访问权限：", { name, n: h.transferable })}</span>
           <span className="block text-caption text-ink-3">{lines.join(" · ")}</span>
           {candidates.length > 0 ? (
-            <Pick
-              label={t("选择接收人")}
-              value={transferTo}
-              onChange={(v) => onPick(v === "__none" ? "" : v)}
-              // 空值（"__none"）作为「还没选」的一项显示在框里
-              options={[{ value: "", label: t("选择接收人…") }, ...candidates.map((m) => ({ value: m.id, label: `${m.name} · ${ROLE_LABEL[m.role]}` }))]}
-            />
+            <MemberPicker label={t("选择接收人")} placeholder={t("选择接收人…")} value={transferTo} onChange={onPick} people={candidates} />
           ) : (
             <span className="block rounded-md bg-warn-bg px-3 py-2 text-warn-fg">{t("没有可以接收资产的成员（查看者不能接收）。请先邀请一位编辑者。")}</span>
           )}

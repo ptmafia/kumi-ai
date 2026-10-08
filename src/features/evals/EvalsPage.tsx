@@ -18,6 +18,7 @@ import { formatFullTime, formatListTime } from "@/lib/format";
 import type { Bootstrap } from "../../../shared/types";
 import { evalRunsPath, metricLabel, pct, score2 } from "./model";
 import { Pick } from "@/components/Field";
+import { AgentCombobox } from "@/components/AgentCombobox";
 import { Spinner } from "@/components/ui/spinner";
 import { pageFooter } from "@/lib/pagedList";
 import { usePagedList } from "@/lib/usePagedList";
@@ -42,7 +43,7 @@ export function EvalsPage({ tab, agentId, data }: { tab: EvalTab; agentId?: stri
   const [sets, setSets] = useState<SetItem[] | null>(null);
   const [setsError, setSetsError] = useState("");
   const editable = canEdit(data.workspace.role);
-  const agents = data.resources.filter((r) => r.kind === "agent").map((a) => ({ id: a.id, name: a.name }));
+  const agents = data.resources.filter((r) => r.kind === "agent").map((a) => ({ id: a.id, name: a.name, data: a.data }));
   const loadSets = useCallback(() => {
     setSetsError("");
     api<{ items: SetItem[] }>("/assets?kind=evalset&flat=1&limit=200")
@@ -335,14 +336,12 @@ function RunsList({ data }: { data: Bootstrap }) {
   const [kind, setKind] = useState("");
   const [status, setStatus] = useState("");
   const list = usePagedList<EvalRun>((cursor) => evalRunsPath({ agentId, kind, status, cursor }), [agentId, kind, status]);
-  const agents = data.resources.filter((r) => r.kind === "agent").sort((a, b) => a.name.localeCompare(b.name, "zh"));
+  const agents = data.resources.filter((r) => r.kind === "agent");
   const st = list.state;
   const filtered = !!(agentId || kind || status);
   const filters = (
     <div className="flex flex-wrap items-center gap-3">
-      <div className="w-56">
-        <Pick label={t("按 Agent 筛选")} value={agentId} onChange={(v) => setAgentId(v === "__none" ? "" : v)} options={[{ value: "", label: t("全部 Agent") }, ...agents.map((a) => ({ value: a.id, label: a.name }))]} />
-      </div>
+      <AgentCombobox className="block w-56" label={t("按 Agent 筛选")} value={agentId} onChange={setAgentId} agents={agents} leading={[{ value: "", label: t("全部 Agent") }]} />
       <div className="w-40">
         <Pick label={t("按类型筛选")} value={kind} onChange={(v) => setKind(v === "__none" ? "" : v)} options={[{ value: "", label: t("全部类型") }, ...(["records", "dataset", "auto"] as const).map((k) => ({ value: k, label: KIND_LABEL[k] }))]} />
       </div>

@@ -129,6 +129,7 @@ const TABLE_ENTITY = {
   store_listings: "StoreListings",
   app_tokens: "AppTokens",
   session_sandboxes: "SessionSandboxes",
+  session_references: "SessionReferences",
   publish_locks: "PublishLocks",
   invites: "Invites",
   system_meta: "SystemMeta",

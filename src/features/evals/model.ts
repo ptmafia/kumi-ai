@@ -2,6 +2,7 @@
 import type { EvalMetricKey, EvalMetricSpec } from "../../../shared/types";
 import type { EvalRunSummary, EvalSetCase, MetricResult } from "./types";
 import { t } from "@/lib/i18n";
+import { searchItems } from "../../../shared/match.ts";
 
 export const METRIC_INFO: Record<EvalMetricKey, { label: string; help: string; needs: string }> = {
   answer_relevancy: { label: t("回答相关性"), help: t("回答是否切题、没有答非所问"), needs: "" },
@@ -156,4 +157,18 @@ export function mergeResults<T extends { id: string }>(prev: T[], changed: T[]):
   const out = prev.map((r) => byId.get(r.id) ?? r);
   const have = new Set(prev.map((r) => r.id));
   return [...out, ...changed.filter((r) => !have.has(r.id))];
+}
+
+/** 用例页一次显示多少条（用例多时分批「再显示」） */
+export const CASE_PAGE = 50;
+
+/** 用例搜索：输入（按名称打分）、期望输出、期望工具、标签；保留原来的序号 */
+export function filterCases(cases: EvalSetCase[], query: string): { c: EvalSetCase; index: number }[] {
+  const all = cases.map((c, index) => ({ c, index }));
+  return searchItems(all, query, ({ c }) => ({ name: c.input, description: c.expectedOutput, keywords: [...(c.expectedTools ?? []), ...(c.tags ?? [])] }));
+}
+
+/** 编辑一条用例时发给 PATCH 的内容：全部可改字段（清空的发空值，服务端去掉）；不带 id、来源与基线 */
+export function casePatch(c: EvalSetCase): { input: string; expectedOutput: string; expectedTools: string[]; context: string[] } {
+  return { input: c.input.trim(), expectedOutput: c.expectedOutput ?? "", expectedTools: c.expectedTools ?? [], context: c.context ?? [] };
 }

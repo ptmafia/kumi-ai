@@ -17,5 +17,9 @@ const dict: Record<string, string> = {
   // server/http-static.ts：按请求语言写进 index.html
   "Kumi · 组建你的 Agent 团队": "Kumi · Build your agent team",
   "构建 Agent，连接工具和系统集成，管理资产，做评估，发布应用。": "Build agents, connect tools and integrations, manage assets, run evaluations, and publish apps.",
+  "排序": "Sort",
+  "排序：{by}": "Sort: {by}",
+  "最近更新": "Recently updated",
+  "大小": "Size",
 };
 export default dict;

@@ -28,7 +28,7 @@ const dict: Record<string, string> = {
   "最近 7 天": "Last 7 days",
   "最近 30 天": "Last 30 days",
   "没能发起评估：{error}": "Couldn't start the evaluation: {error}",
-  "直接用真实的运行记录（用户输入、回答、调用的工具与返回）打分，不重新运行 Agent。只评估你看得到的会话。": "Scores real run records directly — user input, answer, tools called and what they returned — without re-running the agent. Only conversations you can see are evaluated.",
+  "直接用真实的运行记录（用户输入、回答、调用的工具与返回）打分，不重新运行 Agent。有这个 Agent 的管理权限时评估它的全部运行（看不到的会话只显示分数），否则只评估你看得到的会话。": "Scores real run records directly — user input, answer, tools called and what they returned — without re-running the agent. With manage access to the agent, all of its runs are evaluated (conversations you can't see show scores only); otherwise only conversations you can see.",
   "让 Agent 逐条回答评估集里的用例，再打分；可以和上一次比较，确认改动没有让效果变差。": "The agent answers each case in the eval set, then each answer is scored. Compare with the previous run to make sure a change didn't make things worse.",
   "评估什么": "What to evaluate",
   "选择 Agent…": "Choose an agent…",
@@ -252,5 +252,6 @@ const dict: Record<string, string> = {
   "改善 {n}": "Improved {n}",
   "退步 {n}": "Regressed {n}",
   "持平 {n}": "No change {n}",
+  "没有可以评估的运行记录（只评估已完成的会话）": "No run records to evaluate (only completed runs are evaluated)",
 };
 export default dict;

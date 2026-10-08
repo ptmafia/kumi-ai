@@ -433,3 +433,34 @@ test("存为评估报告：页面资产（默认私有），按生成者能看�
   assert.match(theirHtml, /看不到的会话只列出分数（2 条）/);
   assert.equal((await call(VIEWER, `/evals/runs/${r.body.id}/report`, "POST", {})).status, 403);
 });
+
+test("K-01：对 Agent 有管理权限的人能评估它的全部运行；看不到的会话只给分数，不能加入评估集；没有管理权限的只评自己看得到的", async () => {
+  const theirs = await chat(OTHER, "K01 别人的私密问题");
+  const mine = await chat(EDITOR, "K01 编辑者自己的问题");
+  // 编辑者对所有者建的 Agent 没有管理权限：只评自己看得到的
+  const ed = await call(EDITOR, "/evals/runs", "POST", { kind: "records", agentId: agent.id, runIds: [theirs.runId, mine.runId] });
+  assert.equal(ed.status, 201, JSON.stringify(ed.body));
+  assert.equal(ed.body.total, 1, "编辑者看不到别人的会话");
+  // 所有者（对配置类有管理权）：两条都评；看不到的会话只显示分数
+  const own = await call(OWNER, "/evals/runs", "POST", { kind: "records", agentId: agent.id, runIds: [theirs.runId, mine.runId] });
+  assert.equal(own.status, 201, JSON.stringify(own.body));
+  assert.equal(own.body.total, 2);
+  await evals._drainEvals();
+  const done = await call(OWNER, `/evals/runs/${own.body.id}`);
+  assert.equal(done.body.done, 2);
+  for (const r of done.body.results) {
+    assert.equal(r.status, "done", r.error);
+    assert.equal(r.hidden, true, "所有者看不到成员的私有会话");
+    assert.equal(r.input, "");
+    assert.equal(r.actualOutput, "");
+    assert.ok(r.scores.length > 0 && r.scores.every((m: any) => typeof m.score === "number" && m.reason === undefined), "只有分数");
+  }
+  assert.ok(!JSON.stringify(done.body).includes("K01 别人的私密问题"));
+  const set = await call(OWNER, "/evals/sets", "POST", { name: "K01 集" });
+  assert.equal((await call(OWNER, `/evals/results/${done.body.results[0].id}/to-set`, "POST", { setId: set.body.id })).status, 403, "看不到的不能加入评估集");
+  // 默认范围（不指定 runIds）同一规则：所有者选得到别人的记录
+  const all = await call(OWNER, "/evals/runs", "POST", { kind: "records", agentId: agent.id, limit: 200 });
+  const allEd = await call(EDITOR, "/evals/runs", "POST", { kind: "records", agentId: agent.id, limit: 200 });
+  assert.ok(all.body.total > allEd.body.total, `所有者 ${all.body.total} 条，编辑者 ${allEd.body.total} 条`);
+  await evals._drainEvals();
+});

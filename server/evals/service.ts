@@ -8,7 +8,7 @@ import { Assets, EvalPolicies, EvalResults, EvalRuns, Runs, Sessions, Workspaces
 import { authorize, evalMetricsSchema, fail, now, parse, requireEdit, resource, resources, transaction, type Context } from "../store";
 import { createAsset, onPurge, purgeAsset, updateAsset } from "../assets/repo";
 import { lockTree } from "../assets/paths";
-import { atLeast, permissionsOf } from "../assets/acl";
+import { atLeast, permissionsOf, type Level } from "../assets/acl";
 import { msg } from "../../shared/i18n/index.ts";
 import type { AgentConfig, Resource } from "../../shared/types";
 import { INSTANCE_ID, RUNNING_STATUSES } from "../engine/instance";
@@ -200,13 +200,14 @@ async function visibleSessionIds(ctx: Context, ids: string[]): Promise<Set<strin
 
 /**
  * 选运行记录：指定的 runIds，或时间范围内这个 Agent 已完成的顶层运行（新的在前，最多 limit 条）。
- * 只选已完成、自己看得到、不是评估会话的；按页往前找直到够数（评估集重跑产生的大量评估会话不会把真实记录挤掉）。
+ * 只选已完成、不是评估会话的；没有这个 Agent 的管理权限时还要自己看得到。按页往前找直到够数（评估集重跑产生的大量评估会话不会把真实记录挤掉）。
  */
-async function pickRecords(ctx: Context, agentId: string, b: { runIds?: string[]; since?: number; until?: number; limit?: number }): Promise<{ runId: string; sessionId: string }[]> {
+async function pickRecords(ctx: Context, agentId: string, b: { runIds?: string[]; since?: number; until?: number; limit?: number }, all = false): Promise<{ runId: string; sessionId: string }[]> {
   const keep = async (rows: { id: string; sessionId: string }[]) => {
-    const visible = await visibleSessionIds(ctx, rows.map((r) => r.sessionId));
+    // 对 Agent 有管理权限（all）：它的全部运行都评，看不到的会话结果里只给分数（resultViews 脱敏）；否则只评自己看得到的（K-01）
+    const visible = all ? null : await visibleSessionIds(ctx, rows.map((r) => r.sessionId));
     const evalSessions = await evalSessionIds(ctx.workspaceId, rows.map((r) => r.sessionId));
-    return rows.filter((r) => visible.has(r.sessionId) && !evalSessions.has(r.sessionId)).map((r) => ({ runId: r.id, sessionId: r.sessionId }));
+    return rows.filter((r) => (!visible || visible.has(r.sessionId)) && !evalSessions.has(r.sessionId)).map((r) => ({ runId: r.id, sessionId: r.sessionId }));
   };
   if (b.runIds?.length) {
     const rows = await repo(Runs).find({
@@ -314,7 +315,9 @@ export async function createEvalRun(
     );
   } else {
     metrics = b.metrics ? (parse(evalMetricsSchema, b.metrics) as MetricSpec[]) : DEFAULT_RECORD_METRICS;
-    const picked = await pickRecords(ctx, agent.id, b);
+    const manages = atLeast((agent.permission ?? "none") as Level, "manage");
+    const picked = await pickRecords(ctx, agent.id, b, manages);
+    if (!picked.length && manages) fail(400, "没有可以评估的运行记录（只评估已完成的会话）");
     if (!picked.length) fail(400, "没有可以评估的运行记录（只评估已完成、你看得到的会话）");
     config.filter = { since: b.since, until: b.until, limit: b.limit };
     rows = picked.map((p, i) =>

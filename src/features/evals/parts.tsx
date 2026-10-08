@@ -181,7 +181,7 @@ export function StartEvalDialog({
           <DialogTitle>{single ? t("评估这次回答") : t("开始评估")}</DialogTitle>
           <DialogDescription>
             {kind === "records"
-              ? t("直接用真实的运行记录（用户输入、回答、调用的工具与返回）打分，不重新运行 Agent。只评估你看得到的会话。")
+              ? t("直接用真实的运行记录（用户输入、回答、调用的工具与返回）打分，不重新运行 Agent。有这个 Agent 的管理权限时评估它的全部运行（看不到的会话只显示分数），否则只评估你看得到的会话。")
               : t("让 Agent 逐条回答评估集里的用例，再打分；可以和上一次比较，确认改动没有让效果变差。")}
           </DialogDescription>
         </DialogHeader>

@@ -158,7 +158,7 @@ test("streamOptionsFor 给 OpenRouter 附上归属请求头", () => {
   const o = streamOptionsFor(providerResource({ protocol: "openrouter" }), {
     reasoningLevel: "off",
   } as any);
-  assert.equal(o.headers?.["X-Title"], "Pi Agent Studio");
+  assert.equal(o.headers?.["X-Title"], "Kumi");
 });
 
 test("streamOptionsFor 对缺省配置给出安全默认值", () => {

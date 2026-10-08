@@ -36,7 +36,7 @@ const detail = (o: any = {}) => ({
   ...o,
 });
 
-test("AppFrame：只渲染 https 地址，固定的 sandbox，不带 Studio 地址作 Referer", async () => {
+test("AppFrame：只渲染 https 地址，固定的 sandbox，不带 Kumi 地址作 Referer", async () => {
   const html = renderToStaticMarkup(h(AppFrame, { url: "https://a-1-weekly.apps.example.com/", title: "周报助手" }));
   assert.match(html, new RegExp(`sandbox="${APP_FRAME_SANDBOX}"`));
   assert.match(html, /referrerPolicy="no-referrer"|referrerpolicy="no-referrer"/);
@@ -44,7 +44,7 @@ test("AppFrame：只渲染 https 地址，固定的 sandbox，不带 Studio 地�
   assert.doesNotMatch(renderToStaticMarkup(h(AppFrame, { url: "javascript:alert(1)", title: "x" })), /<iframe/);
   assert.doesNotMatch(renderToStaticMarkup(h(AppFrame, { url: "http://insecure.example/", title: "x" })), /<iframe/);
   const { isAppFrameUrl } = await import("../src/components/AppFrame.tsx");
-  assert.equal(isAppFrameUrl("https://studio.example.com/x", "https://studio.example.com"), false, "与 Studio 同源的地址不嵌");
+  assert.equal(isAppFrameUrl("https://kumi.example.com/x", "https://kumi.example.com"), false, "与 Kumi 同源的地址不嵌");
 });
 
 test("AppIcon：有图标用 data URL，没有用名字首字", () => {
@@ -191,6 +191,21 @@ test("审查 I6：权限管理列出每项权限，已授权的可撤销，撤�
   assert.match(html, /以你的身份调用 Agent（写周报）[\s\S]*?恢复/);
 });
 
+test("权限管理的按钮用 grant:: 语境键：日文按钮成组（取り消す / 元に戻す / 許可），不借资产库的「復元」、连接的「認証」", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { translate } = await import("../shared/i18n/index.ts");
+  const src = readFileSync(new URL("../src/features/apps/AppPermissionsView.tsx", import.meta.url), "utf8");
+  for (const key of ["撤销", "grant::恢复", "grant::授权"]) assert.ok(src.includes(`t("${key}")`), `应用权限页应使用 ${key}`);
+  assert.doesNotMatch(src, /t\("恢复"\)|t\("授权"\)/);
+  assert.deepEqual(["撤销", "grant::恢复", "grant::授权"].map((k) => translate("ja", k)), ["取り消す", "元に戻す", "許可"]);
+  assert.deepEqual(["撤销", "grant::恢复", "grant::授权"].map((k) => translate("en", k)), ["Revoke", "Grant again", "Grant"]);
+  // 中文显示不变
+  assert.deepEqual(["grant::恢复", "grant::授权"].map((k) => translate("zh", k)), ["恢复", "授权"]);
+  // 资产库与连接里的同一中文保持原来的意思
+  assert.equal(translate("ja", "恢复"), "復元");
+  assert.equal(translate("ja", "授权"), "認証");
+});
+
 test("授权页标题：已安装只是插槽失效时写「为应用选择 Agent」，不说新权限（审查 minor）", () => {
   const html = renderToStaticMarkup(
     h(AppConsentView, {
@@ -262,7 +277,7 @@ test("资产详情的编辑权限：应用只有作者能改；其他资产按�
 
 test("应用发布设置：路径形式下提示所有应用共用一个来源的风险与切换方法", async () => {
   const { PublishToggle } = await import("../src/features/settings/PublishFields.tsx");
-  const path = renderToStaticMarkup(h(PublishToggle, { available: true, enabled: true, busy: false, onChange() {}, urlTemplate: "https://pi-studio-dispatch.x.workers.dev/{name}/" } as any));
+  const path = renderToStaticMarkup(h(PublishToggle, { available: true, enabled: true, busy: false, onChange() {}, urlTemplate: "https://kumi-dispatch.x.workers.dev/{name}/" } as any));
   assert.match(path, /没有完全隔离/);
   const sub = renderToStaticMarkup(h(PublishToggle, { available: true, enabled: true, busy: false, onChange() {}, urlTemplate: "https://{name}.apps.example.com/" } as any));
   assert.doesNotMatch(sub, /没有完全隔离/);
@@ -283,4 +298,12 @@ test("创建应用：阶段（仅自己可见 → 已分享 → 已上架）；�
   const card = renderToStaticMarkup(h(AppCard, { app: detail({ mine: true, listed: true }), onOpen() {}, onIterate() {} } as any));
   assert.match(card, /已上架商店/);
   assert.match(card, />接着改</);
+});
+
+test("#/store 对非平台管理员：说明 + 回到「探索应用」的入口，不是一句话的死路", async () => {
+  const { StorePage } = await import("../src/features/apps/StorePage.tsx");
+  const html = renderToStaticMarkup(h(StorePage, { isPlatformAdmin: false }));
+  assert.match(html, /只有平台管理员可以管理应用商店/);
+  assert.match(html, /商店里的应用可以在「探索应用」里查看和安装。/);
+  assert.match(html, /<button[^>]*>去探索应用<\/button>/);
 });

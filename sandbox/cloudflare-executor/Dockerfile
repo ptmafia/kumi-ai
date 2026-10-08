@@ -1,4 +1,4 @@
-# Pi Studio 沙箱镜像：Python 3.12（含 pip / venv）+ Node 22，加上 @cloudflare/sandbox 的 Files 需要的 sandbox-shim（版本与 package.json 对齐）。
+# Kumi 沙箱镜像：Python 3.12（含 pip / venv）+ Node 22，加上 @cloudflare/sandbox 的 Files 需要的 sandbox-shim（版本与 package.json 对齐）。
 # 不用 apt：Node 直接从官方 node 镜像复制，构建只需要拉 Docker Hub 镜像（git / curl 在 python:bookworm 里已有）。
 FROM docker.io/cloudflare/sandbox:1.0.0 AS tools
 FROM docker.io/library/node:22-bookworm AS node

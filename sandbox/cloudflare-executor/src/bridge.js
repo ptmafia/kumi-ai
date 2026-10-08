@@ -1,10 +1,10 @@
 /**
- * Cloudflare Sandbox → Pi Studio /env 协议的桥接逻辑（与 Workers 运行时无关，可在 Node 里测试）。
+ * Cloudflare Sandbox → Kumi /env 协议的桥接逻辑（与 Workers 运行时无关，可在 Node 里测试）。
  *
  * deps.getSandbox(id) 返回一个适配对象（index.js 用 Durable Object + Container API 实现）：
  *   exec(cmd, {cwd, env, timeout}) → {exitCode, stdout, stderr}；readFile(path, {encoding:"base64"}) → {content}；
  *   writeFile(path, base64, {encoding:"base64"})；destroy()。
- * deps.token 是 Studio 调用时带的 Bearer；deps.previewUrl(id, port) 给出预览地址（index.js 按有无自定义域名决定形式）。
+ * deps.token 是 Kumi 调用时带的 Bearer；deps.previewUrl(id, port) 给出预览地址（index.js 按有无自定义域名决定形式）。
  *
  * 协议与 sandbox/local-executor、sandbox/e2b-executor 相同（docs/SANDBOX.md）：
  *   POST /env/open {key} → {envId, cwd}      envId 就是规范化后的 key（Durable Object 自己保持状态）
@@ -21,7 +21,7 @@ const sq = (s) => `'${String(s).replaceAll("'", `'\\''`)}'`;
 const okv = (value) => ({ ok: true, value: value === undefined ? null : value });
 const ferr = (code, message, path) => ({ ok: false, error: { code, message, ...(path ? { path } : {}) } });
 
-/** Studio 的 key（workspaceId/sessionId）→ Sandbox id：小写字母数字连字符、≤ 63（会出现在预览域名里） */
+/** Kumi 的 key（workspaceId/sessionId）→ Sandbox id：小写字母数字连字符、≤ 63（会出现在预览域名里） */
 export function sandboxIdOf(key) {
   const id = String(key || "")
     .toLowerCase()

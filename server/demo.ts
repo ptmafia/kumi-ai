@@ -37,7 +37,7 @@ export function demoStream(skillName?: string, metricsTool?: string): StreamFn {
         role: "assistant",
         content: [],
         api: model.api,
-        provider: "studio-demo",
+        provider: "kumi-demo",
         model: model.id,
         usage: {
           input: 0,

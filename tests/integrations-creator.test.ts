@@ -16,13 +16,13 @@ const { addMember } = await import("./helpers/apps.ts");
 const { handleApi } = await import("../server/api.ts");
 const { sha, now, resource, resourceVersions, ApiError } = await import("../server/store");
 const { setCredential } = await import("../server/integrations/credentials.ts");
-const { compileTools, toolNeedsApproval, toolIsIdempotent, INTEGRATION_SAMPLE_CHARS } = await import("../server/studio/tools");
-const { BUILTIN_SKILLS, INTEGRATION_CREATOR_NAME, builtinNamesFor, builtinSkillsFor, builtinSkillAllowed } = await import("../server/studio/builtin-skills");
+const { compileTools, toolNeedsApproval, toolIsIdempotent, INTEGRATION_SAMPLE_CHARS } = await import("../server/engine/tools");
+const { BUILTIN_SKILLS, INTEGRATION_CREATOR_NAME, builtinNamesFor, builtinSkillsFor, builtinSkillAllowed } = await import("../server/engine/builtin-skills");
 const { parseSkill, saveSkillFiles } = await import("../server/skills");
 const { defaultAgent } = await import("../shared/types");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
-import type { StudioToolContext } from "../server/studio/tools";
+import type { ToolContext } from "../server/engine/tools";
 import type { AgentHarnessToolInvocation } from "@earendil-works/pi-agent-core";
 
 // ---- 假平台 ----------------------------------------------------------------
@@ -56,7 +56,7 @@ const bob = await addMember(ws, "u_ic_bob", "editor");
 await addMember(ws, "u_ic_viewer", "viewer");
 const cookieOf = async (userId: string) => {
   await insertRow("auth_sessions", { token: sha("tok_" + userId), userId, expiresAt: Date.now() + 3600_000 });
-  return `pi_session=tok_${userId}`;
+  return `kumi_session=tok_${userId}`;
 };
 const OWNER = await cookieOf("u_ic_owner");
 const ALICE = await cookieOf("u_ic_alice");
@@ -107,7 +107,7 @@ const makeAgent = async (cookie: string, extra: any = {}) => {
   return r.body as { id: string; name: string; data: any };
 };
 let sessionN = 0;
-const runTc = async (who: Context, agentId: string): Promise<StudioToolContext> => {
+const runTc = async (who: Context, agentId: string): Promise<ToolContext> => {
   const sessionId = `sess_ic_${++sessionN}`;
   await insertRow("sessions", { id: sessionId, workspaceId: ws, agentId, name: "s", createdAt: now(), updatedAt: now() });
   return {
@@ -126,9 +126,9 @@ const runTc = async (who: Context, agentId: string): Promise<StudioToolContext> 
   };
 };
 const invocation: AgentHarnessToolInvocation = { invocationId: "inv", operationId: "op", turnId: "turn", getMemo: async () => undefined, setMemo: async () => {} };
-const run = (tool: any, tc: StudioToolContext, params: unknown) => tool.execute("tc-1", params, () => {}, tc, invocation, BACKGROUND_CONTEXT);
+const run = (tool: any, tc: ToolContext, params: unknown) => tool.execute("tc-1", params, () => {}, tc, invocation, BACKGROUND_CONTEXT);
 const json = (r: any) => JSON.parse(r.content[0].text as string);
-const toolsOf = async (tc: StudioToolContext) => Object.fromEntries((await compileTools(tc)).map((t) => [t.name, t] as const));
+const toolsOf = async (tc: ToolContext) => Object.fromEntries((await compileTools(tc)).map((t) => [t.name, t] as const));
 const CREATOR_TOOLS = ["save_integration", "get_integration", "test_integration"];
 
 test("内置 integration-creator：SKILL.md 符合规范，带五个平台的参考文件；名字是保留名", async () => {

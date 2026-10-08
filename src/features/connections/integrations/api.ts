@@ -12,7 +12,7 @@ import { t } from "@/lib/i18n";
 import { mergeConnections, type Connection, type ConnectionMap, type CredentialScope } from "./model";
 
 /** OAuth 回调落地页与本站页面之间的通知频道（同源才收得到；落地页见 server/api.ts 的 oauthPage） */
-export const OAUTH_CHANNEL = "pi-integration-oauth";
+export const OAUTH_CHANNEL = "kumi-integration-oauth";
 
 /**
  * 当前用户对本空间看得到的集成的连接状态（GET /integrations/connections，一次取齐）。

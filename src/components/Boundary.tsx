@@ -6,7 +6,7 @@ import { t } from "@/lib/i18n";
 
 /** 兜底界面的文案（集中放） */
 export const BOUNDARY_TEXT = {
-  root: { title: t("Studio 出错了"), description: t("页面遇到了意外错误，刷新后通常就能恢复。"), reload: t("刷新") },
+  root: { title: t("Kumi 出错了"), description: t("页面遇到了意外错误，刷新后通常就能恢复。"), reload: t("刷新") },
   sidebar: { title: t("侧栏加载失败"), retry: t("重试") },
   message: t("这条消息无法显示"),
 } as const;

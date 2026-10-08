@@ -12,7 +12,7 @@ import { chromium } from "playwright-core";
 
 const CHROME = process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 if (!existsSync("dist/server.js")) throw new Error("先运行 npm run build");
-const out = process.env.EVAL_WALK_OUT || join("/tmp/pi-evals-walkthrough", new Date().toISOString().replace(/[:.]/g, "-"));
+const out = process.env.EVAL_WALK_OUT || join("/tmp/kumi-evals-walkthrough", new Date().toISOString().replace(/[:.]/g, "-"));
 mkdirSync(out, { recursive: true });
 
 // ---- 假评判模型（OpenAI chat completions，流式）
@@ -63,9 +63,9 @@ await new Promise((r) => probe.listen(0, "127.0.0.1", r));
 const port = probe.address().port;
 await new Promise((r) => probe.close(r));
 const base = `http://127.0.0.1:${port}`;
-const dataDir = mkdtempSync(join(tmpdir(), "pi-evalwalk-"));
+const dataDir = mkdtempSync(join(tmpdir(), "kumi-evalwalk-"));
 const server = spawn(process.execPath, ["dist/server.js", "--production"], {
-  env: { ...process.env, HOST: "127.0.0.1", PORT: String(port), DATA_DIR: dataDir, COOKIE_SECURE: "false", STUDIO_PUBLIC_TUNNEL: "0", ALLOW_PRIVATE_INTEGRATIONS: "true" },
+  env: { ...process.env, HOST: "127.0.0.1", PORT: String(port), DATA_DIR: dataDir, COOKIE_SECURE: "false", KUMI_PUBLIC_TUNNEL: "0", ALLOW_PRIVATE_INTEGRATIONS: "true" },
   stdio: ["ignore", "pipe", "pipe"],
 });
 let logs = "";
@@ -82,7 +82,7 @@ try {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale, ...(storageState ? { storageState } : {}) });
     const page = await ctx.newPage();
     page.on("pageerror", (e) => errors.push(`[${label}] ${e}`));
-    page.on("console", (m) => m.type() === "error" && !/status of (400|401|403|404|409)/.test(m.text()) && errors.push(`[${label}] ${m.text()}`));
+    page.on("console", (m) => m.type() === "error" && !/status of (400|401|403|404|409|503)/.test(m.text()) && errors.push(`[${label}] ${m.text()}`));
     return page;
   };
   const page = await mk("owner");
@@ -102,7 +102,7 @@ try {
   const api = (p, method, path, body) =>
     p.evaluate(
       async ({ method, path, body }) => {
-        const r = await fetch("/api" + path, { method, credentials: "same-origin", headers: { "content-type": "application/json", "x-workspace-id": localStorage.getItem("pi-workspace") || "" }, body: body === undefined ? undefined : JSON.stringify(body) });
+        const r = await fetch("/api" + path, { method, credentials: "same-origin", headers: { "content-type": "application/json", "x-workspace-id": localStorage.getItem("kumi-workspace") || "" }, body: body === undefined ? undefined : JSON.stringify(body) });
         return { status: r.status, body: await r.json().catch(() => null) };
       },
       { method, path, body },
@@ -205,6 +205,36 @@ try {
     await page.getByRole("button", { name: "保存评估设置" }).click();
     await page.getByText("评估设置已保存").first().waitFor({ timeout: 10000 });
     await page.getByRole("switch", { name: "自动评估" }).scrollIntoViewIfNeeded();
+  });
+  // 加载失败（503 只由下面拦截的请求产生；GET 遇到 503 会自动重试一次，所以拦截一直生效到 restore）：
+  // 显示原因与「重试」，不一直「正在加载…」、不显示误导的「还没有评估集」；恢复后点「重试」能加载出来
+  const failUntilRestored = async (pattern) => {
+    await page.route(pattern, (route) => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "服务暂时不可用" }) }));
+    return () => page.unroute(pattern);
+  };
+  await step(page, "加载失败-Agent 评估设置", async () => {
+    await page.goto(base + "/#/");
+    const restore = await failUntilRestored("**/api/evals/status");
+    await page.goto(base + `/#/agents/${agent.id}`);
+    const alert = page.getByRole("alert").filter({ hasText: "服务暂时不可用" });
+    await alert.waitFor({ timeout: 15000 });
+    await alert.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: join(out, `${String(++n).padStart(2, "0")}-加载失败-Agent 评估设置-错误.png`) });
+    await restore();
+    await alert.getByRole("button", { name: "重试" }).click();
+    await page.getByRole("switch", { name: "自动评估" }).waitFor({ timeout: 10000 });
+  });
+  await step(page, "加载失败-评估集列表", async () => {
+    await page.goto(base + "/#/");
+    const restore = await failUntilRestored("**/api/assets?kind=evalset*");
+    await page.goto(base + "/#/evals/sets");
+    const alert = page.getByRole("alert").filter({ hasText: "服务暂时不可用" });
+    await alert.waitFor({ timeout: 15000 });
+    if (await page.getByText("还没有评估集").count()) throw new Error("加载失败时不应显示「还没有评估集」");
+    await page.screenshot({ path: join(out, `${String(++n).padStart(2, "0")}-加载失败-评估集列表-错误.png`) });
+    await restore();
+    await alert.getByRole("button", { name: "重试" }).click();
+    await page.getByRole("list", { name: "评估集" }).getByRole("listitem").first().waitFor({ timeout: 10000 });
   });
   await step(page, "会话-评估这次回答", async () => {
     await page.goto(base + `/#/c/${sid2}`);

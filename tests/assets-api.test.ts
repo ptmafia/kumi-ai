@@ -24,7 +24,7 @@ let cookieSeq = 0;
 const cookieOf = async (userId: string) => {
   const token = `tok_${userId}_${++cookieSeq}`;
   await insertRow("auth_sessions", { token: sha(token), userId, expiresAt: Date.now() + 3600_000 });
-  return `pi_session=${token}`;
+  return `kumi_session=${token}`;
 };
 const ALICE = await cookieOf("u_aa_alice");
 const BOB = await cookieOf("u_aa_bob");
@@ -83,10 +83,10 @@ test("回收站：页面删除进回收站、可恢复、彻底删除；被 Agen
 });
 
 test("会话消息存成资产；数据表的行可以查看", async () => {
-  const { createSession, openSessionStore } = await import("../server/studio/sessions");
+  const { createSession, openSessionStore } = await import("../server/engine/sessions");
   const agent = await addResource(alice, "agent", "写手", { description: "", prompt: "p", providerId: "demo", skillIds: [], toolIds: [], mcpIds: [], subAgentIds: [] } as any);
   const s = await createSession(alice, agent.id, "存消息");
-  const { runWithHarness, whenRunSettles } = await import("../server/studio/wiring");
+  const { runWithHarness, whenRunSettles } = await import("../server/engine/wiring");
   const r = await runWithHarness(alice, agent.id, s.id, "帮我看看最近转化率");
   await whenRunSettles(r.runId);
   void openSessionStore;
@@ -106,7 +106,7 @@ test("会话消息存成资产；数据表的行可以查看", async () => {
   assert.equal((await call(ALICE, `/assets/${saved.body.id}`)).body.data.content, reply.content);
   assert.equal((await call(BOB, "/assets/messages", "POST", { sessionId: s.id, entryId: reply.id })).status, 404, "看不到的会话不能存");
 
-  const { dataSet } = await import("../server/studio/apps/app-data");
+  const { dataSet } = await import("../server/engine/apps/app-data");
   await dataSet({ appRef: "res:app_x", workspaceId: ws, userId: "u_aa_alice", ctx: alice, appName: "周报" }, "week-1", { done: 3 });
   const tables = await call(ALICE, "/assets?kind=table");
   const t = tables.body.items.find((x: any) => x.name.startsWith("周报"));

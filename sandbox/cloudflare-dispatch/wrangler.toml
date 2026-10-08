@@ -1,12 +1,12 @@
 # 用 wrangler 部署时的配置（也可以用 scripts/cloudflare-publish-setup.mjs 直接走 API 部署）
-name = "pi-studio-dispatch"
+name = "kumi-dispatch"
 main = "worker.js"
 compatibility_date = "2025-09-01"
 workers_dev = true
 
 [[dispatch_namespaces]]
 binding = "DISPATCHER"
-namespace = "pi-studio-apps"
+namespace = "kumi-apps"
 
 # 子域名模式：取消注释并在 Cloudflare 里给 *.apps.example.com 配 DNS（通配记录）与路由
 # [vars]

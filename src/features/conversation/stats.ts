@@ -1,16 +1,34 @@
 import type { Run, Session } from "../../../shared/types";
+import type { Turn } from "./types";
+import { formatTokens } from "@/lib/format";
 import { t } from "@/lib/i18n";
 
-/** 页头统计是整场会话的累计值（spec §7.1）；只有存在真实模型运行时才显示 token，不显示成本。 */
-export function sessionStats(runs: Run[]) {
+/**
+ * 页头统计是整场会话的累计值（spec §7.1）；只有存在真实模型运行时才显示 token，不显示成本。
+ * 同一行的数字口径一致，都按整个会话（含没在显示的其他分支）：工具调用、tokens、费用是全部顶层运行的合计
+ * （运行不记录属于哪条分支，按分支拆只能按时间猜，不可靠）；「轮」= 用户提问的次数（一问一答算一轮）=
+ * 当前显示的用户消息数 + 其他分支上的提问数（otherBranches，来自会话详情）。
+ * 不能用 run.turns：那是 agent 循环里模型被调用的次数（每次工具结果回来都会再调一次），一条提问用了两次工具就会显示「3 轮」。
+ */
+export function sessionStats(runs: Run[], turns: Pick<Turn, "user">[], otherBranches = 0) {
   const live = runs.some((r) => r.mode === "live");
   return {
-    turns: runs.reduce((a, r) => a + (r.turns || 0), 0),
+    turns: turns.filter((x) => x.user).length + otherBranches,
     toolCalls: runs.reduce((a, r) => a + (r.toolCalls || 0), 0),
     tokens: live ? runs.reduce((a, r) => a + (r.inputTokens || 0) + (r.outputTokens || 0), 0) : null,
     /** 模型费用（美元）：按连接单价累计；只有演示运行时为 null */
     cost: live ? runs.reduce((a, r) => a + (r.cost || 0), 0) : null,
   };
+}
+
+/** 页头那一行统计的文字（宽屏在页头，窄屏在 ⋯ 菜单里） */
+export function sessionStatsText(runs: Run[], turns: Pick<Turn, "user">[], otherBranches = 0): string {
+  const stats = sessionStats(runs, turns, otherBranches);
+  return (
+    t("{turns} 轮 · {tools} 次工具调用", { turns: stats.turns, tools: stats.toolCalls }) +
+    (stats.tokens !== null ? ` · ${formatTokens(stats.tokens)} tokens` : "") +
+    (stats.cost !== null && stats.cost > 0 ? ` · $${stats.cost < 0.01 ? stats.cost.toFixed(5) : stats.cost.toFixed(3)}` : "")
+  );
 }
 
 /**

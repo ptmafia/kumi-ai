@@ -21,7 +21,7 @@ after(async () => {
 const { sha, addResource, contextForApiKey } = await import("../server/store") as any;
 /** 直接插一把属于某个成员的 Key（createApiKey 只能由所有者为自己建） */
 const keyFor = async (userId: string, role = "editor") => {
-  const token = "pi_test_" + userId + "_" + Math.random().toString(36).slice(2);
+  const token = "kumi_test_" + userId + "_" + Math.random().toString(36).slice(2);
   await insertRow("api_keys", { id: "key_" + Math.random().toString(36).slice(2), workspaceId: ws, userId, name: "k", hash: sha(token), role, agentIds: "[]", createdAt: Date.now(), lastUsedAt: null, expiresAt: null, revokedAt: null });
   return token;
 };
@@ -36,7 +36,7 @@ const bob = await addMember(ws, "u_own_bob", "editor");
 const vic = await addMember(ws, "u_own_vic", "viewer");
 const cookieOf = async (userId: string) => {
   await insertRow("auth_sessions", { token: sha("tok_" + userId), userId, expiresAt: Date.now() + 3600_000 });
-  return `pi_session=tok_${userId}`;
+  return `kumi_session=tok_${userId}`;
 };
 const BOB = await cookieOf("u_own_bob");
 const OWNER = await cookieOf("u_own_owner");
@@ -151,7 +151,7 @@ test("通知：分页、只能标自己的为已读、全部已读", async () =>
 
 test("删除 Agent 中途失败时 Agent 原样恢复（清理期间先标为删除中，不能再基于它新建会话）", async () => {
   const agent = await addResource(owner, "agent", "清理中", { ...defaultAgent, providerId: "demo" });
-  const { createSession } = await import("../server/studio/sessions");
+  const { createSession } = await import("../server/engine/sessions");
   await createSession(owner, agent.id, "会话");
   let fired = false;
   let blocked: boolean | null = null;

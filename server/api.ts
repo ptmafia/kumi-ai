@@ -2,18 +2,18 @@ import { msg, NEW_SESSION_NAME, NEW_SESSION_NAMES, translate } from "../shared/i
 import { CONFIG_LIST_KINDS, agentRefIds, sessionArtifacts, withHiddenRefs } from "./store";
 import { requestLocale } from "./locale.ts";
 import { timingSafeEqual } from "node:crypto";
-import { deleteSessionUploads, readUpload } from "./studio/uploads";
-import { destroySessionSandbox } from "./studio/sandbox";
-import { readAssetFile } from "./studio/assets";
-import { assetPreviewStatus, startAssetPreview } from "./studio/preview";
-import { publishAsset, unpublishApp } from "./studio/cloudflare-publish";
-import { followRunEvents, sseHeartbeatMs } from "./studio/run-follow";
-import { handleAppsApi } from "./studio/apps/routes";
-import { pinnedApps, refOf, removeAppEverywhere } from "./studio/apps/installs";
-import { isPlatformAdmin } from "./studio/apps/store";
-import { resolveAppToken } from "./studio/apps/tokens";
-import { createSession } from "./studio/sessions";
-import { platformCloudflareSandbox, platformPublishConfig, platformTrustedHosts } from "./studio/cloudflare-platform";
+import { deleteSessionUploads, readUpload } from "./engine/uploads";
+import { destroySessionSandbox } from "./engine/sandbox";
+import { readAssetFile } from "./engine/assets";
+import { assetPreviewStatus, startAssetPreview } from "./engine/preview";
+import { publishAsset, unpublishApp } from "./engine/cloudflare-publish";
+import { followRunEvents, sseHeartbeatMs } from "./engine/run-follow";
+import { handleAppsApi } from "./engine/apps/routes";
+import { pinnedApps, refOf, removeAppEverywhere } from "./engine/apps/installs";
+import { isPlatformAdmin } from "./engine/apps/store";
+import { resolveAppToken } from "./engine/apps/tokens";
+import { createSession } from "./engine/sessions";
+import { platformCloudflareSandbox, platformPublishConfig, platformTrustedHosts } from "./engine/cloudflare-platform";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { In, IsNull, LessThan, Not, MoreThan } from "typeorm";
@@ -93,17 +93,17 @@ import {
 } from "./runtime";
 import {
   runWithHarness,
-  decideStudioAction,
-  cancelStudioRun,
-  steerStudioRun,
-  cancelQueuedStudioRun,
+  decideKumiAction,
+  cancelKumiRun,
+  steerKumiRun,
+  cancelQueuedKumiRun,
   runRequestSummary,
   type RunRequest,
-} from "./studio/wiring";
-import { openSessionStore, deleteSessionStorage } from "./studio/sessions";
-import { readSessionDetail, readEntryImage, RUN_SUMMARY_COLUMNS } from "./studio/session-read";
-import { builtinSkillCommands } from "./studio/builtin-skills";
-import { registerBuild } from "./studio/apps/builds";
+} from "./engine/wiring";
+import { openSessionStore, deleteSessionStorage } from "./engine/sessions";
+import { readSessionDetail, readEntryImage, RUN_SUMMARY_COLUMNS } from "./engine/session-read";
+import { builtinSkillCommands } from "./engine/builtin-skills";
+import { registerBuild } from "./engine/apps/builds";
 import { log } from "./log";
 import { getAsset, patchAsset, purgeAsset, trashAsset, visibleConversations } from "./assets/repo";
 import "./assets/hooks";
@@ -115,18 +115,21 @@ import { parseCredentialEnvelope } from "./integrations/schema";
 import { handleEvalsApi } from "./evals/routes";
 import { registerGauge } from "./metrics";
 import { acceptInvite, createInvite, inviteInfo, listInvites, reissueInvite, revokeInvite } from "./invites";
-import { sessionTree, navigateSession, resendFrom, labelEntry } from "./studio/branches";
-import { builtinCatalog } from "./studio/catalog";
-import { readSpans } from "./studio/telemetry";
-import { closeSessionHarness } from "./studio/registry";
-import { maybeGenerateTitle, provisionalTitle } from "./studio/session-title";
+import { type SessionTree, sessionTree, navigateSession, resendFrom, labelEntry, otherBranchUserMessages } from "./engine/branches";
+import { builtinCatalog } from "./engine/catalog";
+import { readSpans } from "./engine/telemetry";
+import { closeSessionHarness } from "./engine/registry";
+import { maybeGenerateTitle, provisionalTitle } from "./engine/session-title";
 import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core";
 import { connectMcp } from "./mcp";
 import { auth as mcpAuth } from "@modelcontextprotocol/sdk/client/auth.js";
-import { hasOauthStateCookie, oauthProviderFor, oauthStateCookie, studioBaseUrl, takePendingAuth } from "./oauth";
+import { hasOauthStateCookie, oauthProviderFor, oauthStateCookie, publicBaseUrl, takePendingAuth } from "./oauth";
 import { validateUrl, safeHeaders, safeFetch } from "./network";
 import { invalidateWorkspaceSecrets, workspaceRedactor } from "./redact";
 import type { AgentConfig, IntegrationConfig, Kind, Resource } from "../shared/types";
+
+/** API Key 不传有效期时的默认天数（界面上推荐的也是 90 天） */
+export const API_KEY_DEFAULT_DAYS = 90;
 
 /** 应用资产（format:"app"）只有作者能改、删、下线；分享到空间只是让别人能用 */
 function requireAppAuthor(ctx: Context, r: { kind: string; data: any }) {
@@ -171,7 +174,7 @@ function ensureOrigin(req: IncomingMessage) {
  * 系统集成授权成功的落地页：经同源的 BroadcastChannel 告诉本站页面刷新连接状态；发起授权的那个页面回 ack 时自己关掉
  * （只有本站页面用 window.open 打开的窗口才关得掉；频道天然只在同源之间，授权页与平台收不到）。频道名同 src/features/connections/integrations/api.ts。
  */
-const OAUTH_DONE_SCRIPT = `<script>(function(){try{var c=new BroadcastChannel("pi-integration-oauth");c.onmessage=function(e){if(e.data&&e.data.type==="ack"){c.close();window.close()}};c.postMessage({type:"done"});setTimeout(function(){c.close()},5000)}catch(e){}})()</script>`;
+const OAUTH_DONE_SCRIPT = `<script>(function(){try{var c=new BroadcastChannel("kumi-integration-oauth");c.onmessage=function(e){if(e.data&&e.data.type==="ack"){c.close();window.close()}};c.postMessage({type:"done"});setTimeout(function(){c.close()},5000)}catch(e){}})()</script>`;
 function oauthPage(res: ServerResponse, status: number, title: string, body: string, o: { notify?: boolean } = {}) {
   const esc = (v: string) => v.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
   res.writeHead(status, { "Content-Type": "text/html; charset=utf-8" });
@@ -242,8 +245,8 @@ function wireSession<T extends Partial<SessionRow>>(s: T) {
  *
  * 这里 await 不会拖慢 HTTP 响应：`runWithHarness` 内部只 await 了"必须在 HTTP
  * 响应前确定"的同步校验与占位（鉴权、归档检查、API key 预检、并发上限、会话
- * 互斥事务），真正的模型对话在后台 `driveStudioRun()` 里跑（见
- * server/studio/wiring.ts 文件头的接口语义注释）。
+ * 互斥事务），真正的模型对话在后台 `driveKumiRun()` 里跑（见
+ * server/engine/wiring.ts 文件头的接口语义注释）。
  */
 /** runs 列表接口返回的列（不含 snapshot），与改造前 SELECT 的列清单一致。 */
 async function dispatchRun(
@@ -255,7 +258,7 @@ async function dispatchRun(
   const { runId } = await runWithHarness(ctx, agentId, sessionId, input);
   return runId;
 }
-/** 与 server/studio/events.ts / server/studio/tools.ts 里同名的私有函数逐行一致
+/** 与 server/engine/events.ts / server/engine/tools.ts 里同名的私有函数逐行一致
  * （那两处的注释已经解释过这份小工具函数为什么在每个文件里各自维护一份，而不是
  * from "../runtime" 导入：runtime.ts 第 3 期就要整体删除，不值得为了复用去改它的
  * 导出面）。 */
@@ -294,7 +297,7 @@ async function workspaceData(ctx: Context) {
     cloudflare: { sandbox: !!platformCloudflareSandbox(), hosts: platformTrustedHosts() },
     hasSandboxKey: !!w.secret,
     allowPrivateIntegrations: process.env.ALLOW_PRIVATE_INTEGRATIONS === "true",
-    // 设置 · 数据与存储页的数据处理说明：用哪种数据库、运行明细保留多少天（server/studio/retention.ts）
+    // 设置 · 数据与存储页的数据处理说明：用哪种数据库、运行明细保留多少天（server/engine/retention.ts）
     storage: { database: databaseKind(), retentionDays: Number(process.env.RETENTION_DAYS) || 90 },
   };
 }
@@ -305,7 +308,7 @@ function databaseKind(): "sqlite" | "postgres" | "mysql" {
 export { requestLocale };
 
 const inviteUrlOf = (req: IncomingMessage, token: string) =>
-  `${(process.env.STUDIO_PUBLIC_URL || String(req.headers.origin || `http://${req.headers.host}`)).replace(/\/+$/, "")}/#/invite/${token}`;
+  `${(process.env.KUMI_PUBLIC_URL || String(req.headers.origin || `http://${req.headers.host}`)).replace(/\/+$/, "")}/#/invite/${token}`;
 
 /** 未撤销、未过期的公开链接条数（分享设置页的确认框用） */
 async function activePublicLinkCount(workspaceId: string): Promise<number> {
@@ -318,8 +321,8 @@ async function activePublicLinkCount(workspaceId: string): Promise<number> {
     .getCount();
 }
 
-/** 系统集成的 OAuth 回调地址：发起授权与界面显示都用它（STUDIO_PUBLIC_URL 优先，否则按请求的 Host） */
-const integrationRedirectUri = (req: IncomingMessage) => `${studioBaseUrl(req)}/api/integrations/oauth/callback`;
+/** 系统集成的 OAuth 回调地址：发起授权与界面显示都用它（KUMI_PUBLIC_URL 优先，否则按请求的 Host） */
+const integrationRedirectUri = (req: IncomingMessage) => `${publicBaseUrl(req)}/api/integrations/oauth/callback`;
 
 export async function handleApi(req: IncomingMessage, res: ServerResponse) {
   try {
@@ -461,7 +464,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       // 回调必须来自发起授权的那个浏览器：否则攻击者可以把自己发起的授权链接发给别人点，把别人的账号授权写进自己的连接
       if (!hasOauthStateCookie(req.headers.cookie, state)) {
         const lang = requestLocale(req);
-        return oauthPage(res, 403, translate(lang, "授权未完成"), translate(lang, "请在发起授权的同一个浏览器里完成授权，或回到 Pi Studio 重新发起。"));
+        return oauthPage(res, 403, translate(lang, "授权未完成"), translate(lang, "请在发起授权的同一个浏览器里完成授权，或回到 Kumi 重新发起。"));
       }
       const entry = await takePendingAuth(state);
       if (!entry) fail(400, "授权状态无效或已过期，请重新发起授权");
@@ -471,7 +474,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       const provider = (await oauthProviderFor(
         authCtx,
         entry.resourceId,
-        studioBaseUrl(req),
+        publicBaseUrl(req),
       ));
       await mcpAuth(provider, {
         serverUrl: r.data.url,
@@ -480,23 +483,23 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       });
       await audit(authCtx, "mcp.authorize.complete", entry.resourceId);
       const lang = requestLocale(req);
-      return oauthPage(res, 200, translate(lang, "授权完成"), translate(lang, "可以关闭这个窗口，回到 Pi Studio 继续操作。"));
+      return oauthPage(res, 200, translate(lang, "授权完成"), translate(lang, "可以关闭这个窗口，回到 Kumi 继续操作。"));
     }
     // 系统集成的 OAuth 回调（server/integrations/oauth.ts）：公开路由，同样核对发起时下发的 state Cookie；结果一律是落地页
     if (parts[0] === "integrations" && parts[1] === "oauth" && parts[2] === "callback" && parts.length === 3 && method === "GET") {
       const lang = requestLocale(req);
       const state = url.searchParams.get("state") || "";
       if (!hasOauthStateCookie(req.headers.cookie, state))
-        return oauthPage(res, 403, translate(lang, "授权未完成"), translate(lang, "请在发起授权的同一个浏览器里完成授权，或回到 Pi Studio 重新发起。"));
+        return oauthPage(res, 403, translate(lang, "授权未完成"), translate(lang, "请在发起授权的同一个浏览器里完成授权，或回到 Kumi 重新发起。"));
       const entry = await takePendingAuth(state, "integration");
       if (!entry) return oauthPage(res, 400, translate(lang, "授权未完成"), translate(lang, "授权状态无效或已过期，请重新发起授权"));
       // 用户在平台上拒绝了授权（error=access_denied 之类）：state 已经用掉，提示重新发起；平台给的说明不回显
-      if (url.searchParams.get("error")) return oauthPage(res, 400, translate(lang, "授权未完成"), translate(lang, "授权被拒绝或已取消，可以回到 Pi Studio 重新发起。"));
+      if (url.searchParams.get("error")) return oauthPage(res, 400, translate(lang, "授权未完成"), translate(lang, "授权被拒绝或已取消，可以回到 Kumi 重新发起。"));
       try {
         const { completeIntegrationAuth } = await import("./integrations/oauth");
         const done = await completeIntegrationAuth(entry, url.searchParams.get("code") || "");
         await audit(done.ctx, "integration.authorize.complete", done.integration.id, { scope: done.scope });
-        return oauthPage(res, 200, translate(lang, "授权完成"), translate(lang, "可以关闭这个窗口，回到 Pi Studio 继续操作。"), { notify: true });
+        return oauthPage(res, 200, translate(lang, "授权完成"), translate(lang, "可以关闭这个窗口，回到 Kumi 继续操作。"), { notify: true });
       } catch (e) {
         if (!(e instanceof ApiError)) throw e;
         return oauthPage(res, e.status, translate(lang, "授权未完成"), redactSecrets(e.localized(lang)));
@@ -633,7 +636,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         }),
         await json(req, 10000),
       );
-      if (body.sandboxMode === "cloudflare" && !platformCloudflareSandbox()) fail(400, "这个 Studio 还没有开通 Cloudflare 沙箱，请联系平台管理员");
+      if (body.sandboxMode === "cloudflare" && !platformCloudflareSandbox()) fail(400, "还没有开通 Cloudflare 沙箱，请联系平台管理员");
       if (body.sandboxMode === "external" && body.sandboxUrl) await validateUrl(body.sandboxUrl);
       const prevSettings = JSON.parse(((await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, settings: true } })) as { settings: string }).settings || "{}");
       await repo(Workspaces).update(
@@ -642,7 +645,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           settings: JSON.stringify({
             ...(prevSettings.publish ? { publish: prevSettings.publish } : {}),
             ...(prevSettings.sharing ? { sharing: prevSettings.sharing } : {}),
-            // 应用构建助手的记录（server/studio/apps/creation.ts）：丢了下次会再建一个
+            // 应用构建助手的记录（server/engine/apps/creation.ts）：丢了下次会再建一个
             ...(prevSettings.appBuilder ? { appBuilder: prevSettings.appBuilder } : {}),
             // 集成构建助手的记录（server/integrations/assistant.ts）
             ...(prevSettings.integrationBuilder ? { integrationBuilder: prevSettings.integrationBuilder } : {}),
@@ -670,7 +673,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       // 应用发布（平台内置的 Cloudflare Workers for Platforms）：工作空间只有开关，凭据在服务端 env
       requireOwner(ctx);
       const body = parse(z.object({ enabled: z.boolean() }), await json(req, 10000));
-      if (body.enabled && !platformPublishConfig()) fail(400, "这个 Studio 还没有开通应用发布，请联系平台管理员");
+      if (body.enabled && !platformPublishConfig()) fail(400, "还没有开通应用发布，请联系平台管理员");
       const w = (await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, settings: true } })) as { settings: string };
       const settings = JSON.parse(w.settings || "{}");
       settings.publish = { enabled: body.enabled };
@@ -1055,7 +1058,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         return;
       }
       if (method === "GET") {
-        // 数据层在 server/studio/session-read.ts：主分支消息 + 顶层运行 + 子 Agent 运行（subRuns）。
+        // 数据层在 server/engine/session-read.ts：主分支消息 + 顶层运行 + 子 Agent 运行（subRuns）。
         const detail = await readSessionDetail(ctx, s);
         // 限制 F：展示层脱敏。JSONL（与 messages 表）里保留原文——那是模型下一轮要
         // 重读的记录；只有返回给浏览器的这一份遮掉密钥。只改 content/data，id 等字段不动。
@@ -1064,7 +1067,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         // 分支信息（spec Phase 5）：主分支上每条用户消息的兄弟数与切换目标、条目标签。
         // 只在 messages 表里的老会话（storagePath 为空）没有树可读；读树会顺手建出 JSONL 并写 storagePath，
         // 一次 GET 不该有写副作用（评审 M7）
-        const tree = s.storagePath ? await sessionTree(ctx, s.id) : { tipId: null, nodes: [], siblings: {} };
+        const tree: SessionTree = s.storagePath ? await sessionTree(ctx, s.id) : { tipId: null, nodes: [], siblings: {} };
         const labels = new Map(tree.nodes.filter((n) => n.label).map((n) => [n.id, n.label!] as const));
         const annotate = (ms: any[]) =>
           ms.map((m: any) => ({
@@ -1077,6 +1080,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           messages: annotate(redactMessages(detail.messages)),
           runs: detail.runs,
           subRuns: detail.subRuns.map((sr) => ({ ...sr, messages: redactMessages(sr.messages) })),
+          // 页头统计：当前分支之外的提问数（轮数与工具调用、tokens、费用一样按整个会话算）
+          otherBranchUserMessages: otherBranchUserMessages(tree),
           // 输入框斜杠菜单：这个 Agent 现在能用的内置技能（不在 skillIds 里，前端拿不到）
           builtinSkills: await builtinSkillCommands(ctx, ((await resource(ctx, s.agentId, "agent").catch(() => null))?.data ?? {}) as AgentConfig),
         };
@@ -1151,7 +1156,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
               args: z.array(z.string().max(2000)).max(20).optional(),
               // 图片（spec Phase 8）：base64 + MIME，只能配合 input；数量/类型/大小在 runWithHarness 里校验
               images: z.array(z.object({ data: z.string().min(1), mimeType: z.string().max(100) })).max(8).optional(),
-              // 任意文件附件（server/studio/uploads.ts）：base64，数量 / 大小在 runWithHarness 里校验
+              // 任意文件附件（server/engine/uploads.ts）：base64，数量 / 大小在 runWithHarness 里校验
               files: z.array(z.object({ name: z.string().max(400), mimeType: z.string().max(200), data: z.string() })).max(8).optional(),
             })
             .refine((v) => [v.input, v.skill, v.template].filter((x) => x !== undefined).length >= 1, {
@@ -1200,7 +1205,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       // 读（详情、事件、追踪）要能查看会话；插话、停止、取消排队要能编辑会话
       const r = await ownRun(ctx, parts[1], method === "GET" ? "view" : "edit");
       if (method === "POST" && parts[2] === "cancel")
-        return send(res, (await cancelStudioRun(ctx, r.id)));
+        return send(res, (await cancelKumiRun(ctx, r.id)));
       if (method === "POST" && parts[2] === "steer") {
         const b = parse(
           z.object({
@@ -1211,12 +1216,12 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         );
         return send(
           res,
-          await steerStudioRun(ctx, r.id, b.input, b.mode ?? "steer"),
+          await steerKumiRun(ctx, r.id, b.input, b.mode ?? "steer"),
         );
       }
       if (method === "GET" && parts[2] === "spans") return send(res, { spans: await readSpans(ctx, r.id) });
       if (method === "DELETE" && parts[2] === "queue" && parts[3])
-        return send(res, await cancelQueuedStudioRun(ctx, r.id, parts[3]));
+        return send(res, await cancelQueuedKumiRun(ctx, r.id, parts[3]));
       if (method === "GET" && parts[2] === "events")
         return streamRunEvents(
           ctx,
@@ -1298,7 +1303,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     if (parts[0] === "mcp" && parts[2] === "authorize" && method === "POST") {
       requireOwner(ctx);
       const r = await resource(ctx, parts[1], "mcp");
-      const provider = await oauthProviderFor(ctx, r.id, studioBaseUrl(req));
+      const provider = await oauthProviderFor(ctx, r.id, publicBaseUrl(req));
       const outcome = await mcpAuth(provider, {
         serverUrl: r.data.url,
         fetchFn: safeFetch as any,
@@ -1323,16 +1328,18 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             name: z.string().trim().min(1).max(80),
             role: z.enum(["editor", "viewer"]).optional(),
             agentIds: z.array(z.string()).max(50).default([]),
-            expiresInDays: z.number().int().min(1).max(3650).optional(),
+            // 不传 = 默认 90 天（与界面推荐的一致，忘了设的 Key 不会永久有效）；显式 null = 长期有效
+            expiresInDays: z.number().int().min(1).max(3650).nullable().optional(),
           }),
           await json(req, 5000),
         );
+        const days = b.expiresInDays === undefined ? API_KEY_DEFAULT_DAYS : b.expiresInDays;
         const issued = (await createApiKey(
           ctx,
           b.name,
           b.role ?? "editor",
           b.agentIds ?? [],
-          b.expiresInDays ? Date.now() + b.expiresInDays * 86400000 : null,
+          days === null ? null : Date.now() + days * 86400000,
         ));
         await audit(ctx, "apikey.create", issued.record.id, {
           name: b.name,
@@ -1464,7 +1471,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         }),
         await json(req, 5000),
       );
-      const decided = await decideStudioAction(ctx, parts[1], b.approved, b.reason);
+      const decided = await decideKumiAction(ctx, parts[1], b.approved, b.reason);
       return send(res, decided.message ? { ...decided, message: translate(requestLocale(req), decided.message) } : decided);
     }
     fail(404, "接口不存在");

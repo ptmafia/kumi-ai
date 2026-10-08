@@ -60,7 +60,7 @@ export function PublicLinkPage({ token }: { token: string }) {
   }, [token, attempt]);
 
   useEffect(() => {
-    if (state.status === "ready") document.title = `${state.link.name} · Pi Studio`;
+    if (state.status === "ready") document.title = `${state.link.name} · Kumi`;
   }, [state]);
   // 公开内容不让搜索引擎收录（服务端接口另有 X-Robots-Tag）；离开这个页面时撤掉
   useEffect(() => {
@@ -75,7 +75,7 @@ export function PublicLinkPage({ token }: { token: string }) {
     <div className="flex h-dvh flex-col bg-canvas text-ink">
       <header className="flex shrink-0 items-center gap-2 border-b border-divider px-5 py-2.5">
         <BrandMark />
-        <span className="font-brand text-heading font-semibold text-ink">Pi Studio</span>
+        <span className="font-brand text-heading font-semibold text-ink">Kumi</span>
         <LocaleSwitcher className="ml-auto" />
       </header>
       {state.status === "loading" && (

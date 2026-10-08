@@ -43,16 +43,16 @@ export function testDbUrl(): string | undefined {
   if (process.env.DB_SMOKE !== "1")
     throw new Error(`TEST_DB=${kind} 会对目标库执行 dropSchema，请显式传 DB_SMOKE=1`);
   if (kind === "pg")
-    // 5433 是本项目自己的 pi-studio-pg 容器（Task 4B Step 5）；5432 属于别的项目，禁止连接
-    return process.env.TEST_PG_URL || "postgres://postgres:postgres@127.0.0.1:5433/studio";
-  return process.env.TEST_MYSQL_URL || "mysql://root:studio@127.0.0.1:3307/studio";
+    // 5433 是本项目自己的 kumi-pg 容器（Task 4B Step 5）；5432 属于别的项目，禁止连接
+    return process.env.TEST_PG_URL || "postgres://postgres:postgres@127.0.0.1:5433/kumi";
+  return process.env.TEST_MYSQL_URL || "mysql://root:kumi@127.0.0.1:3307/kumi";
 }
 
 let createdDataDir: string | null = null;
 
 export async function setupTestDb(label: string): Promise<void> {
   // DATA_DIR 一律 mkdtemp：pg/mysql 下 JSONL 会话文件等仍写 DATA_DIR，不能落进真实 ./data
-  process.env.DATA_DIR = createdDataDir = mkdtempSync(join(tmpdir(), `pi-studio-${label}-`));
+  process.env.DATA_DIR = createdDataDir = mkdtempSync(join(tmpdir(), `kumi-${label}-`));
   const url = testDbUrl();
   if (url) process.env.DATABASE_URL = url;
   // sqlite：testDbUrl 已保证 DATABASE_URL 未设置或是 file:，删掉它让 sqlite 落进临时 DATA_DIR

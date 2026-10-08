@@ -14,8 +14,8 @@ after(async () => {
   await teardownTestDb();
 });
 const { encrypt, now } = await import("../server/store");
-const { E2bSandboxPool } = await import("../server/studio/e2b-env");
-const sandboxMod = await import("../server/studio/sandbox");
+const { E2bSandboxPool } = await import("../server/engine/e2b-env");
+const sandboxMod = await import("../server/engine/sandbox");
 const { _setE2bBackendForTests, _resetE2bPoolsForTests, openSandboxFor, openPreviewSandbox, closeAllE2bSandboxes, destroySessionSandbox } = sandboxMod;
 const { fakeE2bBackend } = await import("./helpers/fake-e2b");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");

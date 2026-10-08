@@ -1,7 +1,7 @@
 # Task 17 删除清单：runtime.ts 哪些能删、哪些必须留
 
 切换默认运行时之后要删掉 `server/runtime.ts` 里被 Harness 取代的代码。
-**这个文件不能整体删除**——新的 `server/studio/` 路径有 7 个文件在 import 它。
+**这个文件不能整体删除**——新的 `server/engine/` 路径有 7 个文件在 import 它。
 
 下面的清单基于对 import 语句的精确提取（不是文本 grep：`wiring.ts` 里大量注释提到
 `createRun` 之类的名字，按文本匹配会得出完全错误的结论）。
@@ -15,7 +15,7 @@
 | `createRun` | 433 | ~46 | 旧运行时入口，被 `runWithHarness` 取代 |
 | `steerRun` | 479 | ~16 | 被 wiring.ts 的新实现取代 |
 | `cancelRun` | 495 | ~13 | 同上 |
-| `decideAction` | 508 | ~41 | 被 `server/studio/approval.ts` 取代 |
+| `decideAction` | 508 | ~41 | 被 `server/engine/approval.ts` 取代 |
 | `executeRun` | 549 | **862** | 旧运行时的执行循环，**删除量的大头** |
 | `stableStringify` | 1412 | ~21 | 仅被 `runtime.ts:680`（待删区间内）使用；`approval.ts:87` 有自己的一份 |
 | `liveRuns` / `LiveRun` | 55 | — | 旧运行时的内存态，详见下方「调用点」 |
@@ -32,7 +32,7 @@
 
 如果你拿"此刻谁在引用这个符号"去核对本文，会在四个符号上得到相反的结论
 （`createRun` / `steerRun` / `cancelRun` / `decideAction`）——它们此刻确实正被
-`server/studio/` 引用，按现状看"必须保留"，按终态看"应当删除"。**两种读法都对，
+`server/engine/` 引用，按现状看"必须保留"，按终态看"应当删除"。**两种读法都对，
 差别只在坐标系。**
 
 这不是分类错误，是缺了坐标系声明会撞的墙：任何人拿现状去核对一份按终态写的清单，
@@ -44,7 +44,7 @@
 
 反向统计"谁在引用这个符号"会得出一个**误导性的结论**，因为
 `createRun` / `steerRun` / `cancelRun` / `decideAction` 这四个确实**正在被
-`server/studio/` 引用**——于是看起来"必须保留"。
+`server/engine/` 引用**——于是看起来"必须保留"。
 
 但引用它们的代码**本身就在删除范围内**：那些引用全部位于新旧共存期的分派逻辑里
 （`liveRuns.has(...) ? 旧 : 新`）。删掉分派，引用随之消失。
@@ -67,14 +67,14 @@
 各文件真实的 import：
 
 ```
-server/studio/wiring.ts   ← liveRuns, decideAction, cancelRun, steerRun, emit, redactSecrets
-server/studio/harness.ts  ← modelFor, streamOptionsFor, compactionSettingsFor,
+server/engine/wiring.ts   ← liveRuns, decideAction, cancelRun, steerRun, emit, redactSecrets
+server/engine/harness.ts  ← modelFor, streamOptionsFor, compactionSettingsFor,
                              buildSystemPrompt, agentMemories
-server/studio/tools.ts    ← emit, searchMemories, checkLineage, executeBuiltin, redactSecrets
-server/studio/events.ts   ← emit
-server/studio/approval.ts ← emit
-server/studio/concurrency.ts ← liveRuns
-server/studio/models.ts   ← modelFor
+server/engine/tools.ts    ← emit, searchMemories, checkLineage, executeBuiltin, redactSecrets
+server/engine/events.ts   ← emit
+server/engine/approval.ts ← emit
+server/engine/concurrency.ts ← liveRuns
+server/engine/models.ts   ← modelFor
 server/api.ts             ← createRun, testProvider, openrouterModels, safeError, liveRuns
 ```
 
@@ -96,11 +96,11 @@ server/api.ts             ← createRun, testProvider, openrouterModels, safeErr
 
 | 位置 | 现状 | 改成 |
 |---|---|---|
-| `server/api.ts:189` | `if (process.env.STUDIO_RUNTIME === "harness") {...} return createRun(...)` | 直接调 `runWithHarness` |
-| `server/studio/wiring.ts:126` | `liveRuns.has(a.runId) ? decideAction(...) : decideApproval(...)` | **见下方警告**，改成直接 `return decideApproval(...)` |
-| `server/studio/wiring.ts:280` | `if (liveRuns.has(run.id)) return cancelRun(...)` | 删掉这一行 |
-| `server/studio/wiring.ts:314` | `if (liveRuns.has(run.id)) return steerRun(...)` | 删掉这一行 |
-| `server/studio/concurrency.ts:29` | `return liveRuns.size + harnessRuns.size` | `return harnessRuns.size` |
+| `server/api.ts:189` | `if (process.env.KUMI_RUNTIME === "harness") {...} return createRun(...)` | 直接调 `runWithHarness` |
+| `server/engine/wiring.ts:126` | `liveRuns.has(a.runId) ? decideAction(...) : decideApproval(...)` | **见下方警告**，改成直接 `return decideApproval(...)` |
+| `server/engine/wiring.ts:280` | `if (liveRuns.has(run.id)) return cancelRun(...)` | 删掉这一行 |
+| `server/engine/wiring.ts:314` | `if (liveRuns.has(run.id)) return steerRun(...)` | 删掉这一行 |
+| `server/engine/concurrency.ts:29` | `return liveRuns.size + harnessRuns.size` | `return harnessRuns.size` |
 | `server/index.ts:16` | `const { liveRuns } = await import("./runtime")` | 删掉这行 import |
 | `server/index.ts:117` | `stop()` 里 `for (const r of liveRuns.values())` | **改成遍历 `harnessRuns`**，见下方警告 |
 
@@ -126,7 +126,7 @@ server/api.ts             ← createRun, testProvider, openrouterModels, safeErr
 > ### ⚠️ `index.ts:117` 不是单纯的删除，是一处漏接的线
 >
 > 那个循环是**优雅停机**：把在途运行逐个 abort、拒掉待审批。它只遍历 `liveRuns`，
-> 而 `index.ts` 对 `server/studio/` 下的东西一个引用都没有——也就是说
+> 而 `index.ts` 对 `server/engine/` 下的东西一个引用都没有——也就是说
 > **切换之后，服务停止时 harness 的在途运行完全不被通知，直接被 `setTimeout` 强杀**。
 >
 > 后果接上本仓库另一份文档里的限制 A：工具执行到一半被硬杀 → lane 状态留在 JSONL
@@ -183,7 +183,7 @@ grep -rn "db\.prepare\|db\.exec" --include="*.ts" server | wc -l
    grep -rn 'await import(.*runtime\|require(.*runtime' --include="*.ts" server tests scripts
    ```
    我盘点依赖时正是在这里差点翻车：写的正则只匹配静态 `import {...} from`，
-   `server/studio/` 下恰好全是静态的所以结论没错，`server/index.ts` 那处却被整个跳过。
+   `server/engine/` 下恰好全是静态的所以结论没错，`server/index.ts` 那处却被整个跳过。
 
    **指向 `runtime` 的动态 import 共 10 处**（静态 import 另有 10 处），
    删除时每一处都要单独决定是保留、搬迁，还是连同调用点一起删：
@@ -196,10 +196,10 @@ grep -rn "db\.prepare\|db\.exec" --include="*.ts" server | wc -l
    | `tests/unit.test.ts:105` | `checkLineage`, `MAX_AGENT_DEPTH` |
    | `tests/unit.test.ts:126` | `streamOptionsFor` |
    | `tests/unit.test.ts:213` | `searchMemories` |
-   | `tests/studio-wiring.test.ts:25` | `liveRuns` |
-   | `tests/studio-harness.test.ts:18` | `buildSystemPrompt` |
+   | `tests/engine-wiring.test.ts:25` | `liveRuns` |
+   | `tests/engine-harness.test.ts:18` | `buildSystemPrompt` |
    | `tests/integration.test.ts:18` | `liveRuns`, `repairTranscript` |
-   | `tests/studio-tools.test.ts:37` | `liveRuns` |
+   | `tests/engine-tools.test.ts:37` | `liveRuns` |
 
    `liveRuns` 出现 4 次最值得注意。
 2. `npm test` —— 基线 268 passed / 0 failed / 2 skipped（2 skipped 需要 playwright）

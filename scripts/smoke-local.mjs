@@ -12,7 +12,7 @@ await new Promise((resolve) => portProbe.listen(0, "127.0.0.1", resolve));
 const port = portProbe.address().port;
 await new Promise((resolve) => portProbe.close(resolve));
 const base = `http://127.0.0.1:${port}`;
-const dataDir = mkdtempSync(join(tmpdir(), "pi-studio-production-test-"));
+const dataDir = mkdtempSync(join(tmpdir(), "kumi-production-test-"));
 let child,
   logs = "",
   cookie = "",

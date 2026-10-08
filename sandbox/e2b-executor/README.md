@@ -1,9 +1,9 @@
 # Skill 脚本执行服务 · E2B 实现
 
-把 Pi Studio 的 Agent Skill 脚本放进 [E2B](https://e2b.dev) 云沙箱执行，实现
+把 Kumi 的 Agent Skill 脚本放进 [E2B](https://e2b.dev) 云沙箱执行，实现
 [`docs/SANDBOX.md`](../../docs/SANDBOX.md) 约定的接口。
 
-这是一个**独立进程、独立依赖**的服务，不属于 Pi Studio 主程序，也不进主项目的
+这是一个**独立进程、独立依赖**的服务，不属于 Kumi 主程序，也不进主项目的
 依赖树。主程序只通过「模型与设置 → 技能脚本执行」里的 URL + Bearer Token 调用它。
 
 ## 为什么是独立服务
@@ -23,9 +23,9 @@ node --env-file=.env server.mjs
 
 启动后 `GET /health` 可以探活。
 
-## 让 Pi Studio 连上它
+## 让 Kumi 连上它
 
-1. 服务默认监听 `127.0.0.1:4318`，属于内网地址，Pi Studio 默认会拦截。先在
+1. 服务默认监听 `127.0.0.1:4318`，属于内网地址，Kumi 默认会拦截。先在
    主项目的 `.env` 里放行：
 
    ```dotenv
@@ -33,7 +33,7 @@ node --env-file=.env server.mjs
    PRIVATE_INTEGRATION_HOSTS=127.0.0.1
    ```
 
-   改完**重启 Pi Studio**。
+   改完**重启 Kumi**。
 
 2. 在「模型与设置 → 技能脚本执行」填：
    - 执行服务 URL：`http://127.0.0.1:4318/`
@@ -44,7 +44,7 @@ node --env-file=.env server.mjs
 
 ## 有状态沙箱（`/env/*`）
 
-除了一次性执行技能脚本，服务还实现了 `docs/SANDBOX.md` 的有状态协议：Studio 里开启了「沙箱工具」的
+除了一次性执行技能脚本，服务还实现了 `docs/SANDBOX.md` 的有状态协议：Kumi 里开启了「沙箱工具」的
 Agent，每次运行会 `POST /env/open {key}` 拿到一个 E2B 沙箱（同一会话复用，空闲 `ENV_IDLE_MS`
 ——默认与 `SANDBOX_TIMEOUT_MS` 相同——后 kill），随后 `bash / read / write / edit` 工具的每一步都是一次
 `/env/exec` 或 `/env/fs` 请求，运行结束 `/env/close`。文件操作直接走 E2B 的 `files` API，

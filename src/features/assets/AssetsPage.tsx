@@ -566,6 +566,7 @@ function NameDialog({
           <Input
             autoFocus
             aria-label={t("名称")}
+            placeholder={t("名称")}
             value={name}
             maxLength={200}
             onChange={(e) => setName(e.target.value)}

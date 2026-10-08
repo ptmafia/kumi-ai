@@ -1,6 +1,6 @@
-# Pi Studio 执行服务 · Cloudflare Sandbox 实现
+# Kumi 执行服务 · Cloudflare Sandbox 实现
 
-在你自己的 Cloudflare 账号里运行 Pi Studio 的沙箱：每个会话一个 Durable Object + Container（Linux，Node 22 + Python 3.12），
+在你自己的 Cloudflare 账号里运行 Kumi 的沙箱：每个会话一个 Durable Object + Container（Linux，Node 22 + Python 3.12），
 实现 [`docs/SANDBOX.md`](../../docs/SANDBOX.md) 的 `/env/*` 协议，并支持端口预览。基于 `@cloudflare/sandbox` **1.x**
 （1.x 由你自己的 Durable Object 启动容器、用 `container.exec` 执行命令，SDK 只提供 `Files` 文件读写）。
 
@@ -18,10 +18,10 @@ npx wrangler deploy
 openssl rand -hex 32 | tee /dev/stderr | npx wrangler secret put EXECUTOR_TOKEN   # 随机串，下面 .env 里填同一个
 ```
 
-然后把地址与 Token 写进 Studio 服务端的 `.env`（平台内置，工作空间只需在「设置 → 执行服务（沙箱）」里选 **Cloudflare（内置）**）：
+然后把地址与 Token 写进 Kumi 服务端的 `.env`（平台内置，工作空间只需在「设置 → 执行服务（沙箱）」里选 **Cloudflare（内置）**）：
 
 ```
-CF_SANDBOX_URL=https://pi-studio-sandbox.<子域>.workers.dev
+CF_SANDBOX_URL=https://kumi-sandbox.<子域>.workers.dev
 CF_SANDBOX_TOKEN=<同一个 EXECUTOR_TOKEN>
 # CF_SANDBOX_PREVIEW_DOMAIN=preview.example.com   # 配了 PREVIEW_HOSTNAME 时
 ```
@@ -38,12 +38,12 @@ CF_SANDBOX_TOKEN=<同一个 EXECUTOR_TOKEN>
   配通配 DNS（代理）与路由 `*.preview.example.com/*`，预览地址变成 `https://<端口>-<沙箱>.preview.example.com/`。
   服务端 `.env` 里把同一个域名填到 `CF_SANDBOX_PREVIEW_DOMAIN`，预览窗口才会放行嵌入。
 
-预览请求不经过 Studio 的令牌（要嵌在页面里）；沙箱 id 由工作空间与会话的随机 id 派生，不可枚举。需要更严格时在 Worker 里加签名校验。
+预览请求不经过 Kumi 的令牌（要嵌在页面里）；沙箱 id 由工作空间与会话的随机 id 派生，不可枚举。需要更严格时在 Worker 里加签名校验。
 
 ## 代码结构
 
 - `src/bridge.js`：`/env` 协议处理（与 Workers 运行时无关）。仓库的 `tests/cloudflare-executor-bridge.test.ts` 用 Docker 里的
-  Linux 容器模拟沙箱、让 Studio 的 `SandboxExecutionEnv` 连上去跑完整套操作。
+  Linux 容器模拟沙箱、让 Kumi 的 `SandboxExecutionEnv` 连上去跑完整套操作。
 - `src/index.js`：Durable Object（启动容器、执行命令、`Files` 读写、`getTcpPort` 转发预览）与 Worker 路由。命令超时用容器里的
   coreutils `timeout` 执行（实测只把 AbortSignal 交给 `container.exec` 不会按时杀进程）。
 - `Dockerfile`：Python 3.12（含 pip / venv）+ 从官方 node 镜像复制的 Node 22，加上 `Files` 需要的 `sandbox-shim`（从 `cloudflare/sandbox:1.0.0`

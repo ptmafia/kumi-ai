@@ -82,8 +82,8 @@ export function SkillsTab({ data, refresh }: { data: Bootstrap; refresh: () => P
 
   return (
     <>
-      <div className="flex items-center gap-2 px-4 md:px-8 pt-4 pb-3">
-        <SearchInput value={query} onChange={setQuery} placeholder={t("搜索技能")} className="w-60" />
+      <div className="flex flex-wrap items-center gap-2 px-4 md:px-8 pt-4 pb-3">
+        <SearchInput value={query} onChange={setQuery} placeholder={t("搜索技能")} className="w-full sm:w-60" />
         <span className="ml-auto" />
         <Button variant="secondary" onClick={() => download("/skills/example", "SKILL.md").catch((e) => toast.error(t("下载失败：{error}", { error: (e as Error).message })))}>
           <Download />

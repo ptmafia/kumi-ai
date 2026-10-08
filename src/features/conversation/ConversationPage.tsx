@@ -3,7 +3,7 @@ import { Activity, ArrowDown, CircleAlert, MessageSquareOff, MoreHorizontal, Sha
 import type { Bootstrap } from "../../../shared/types";
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SessionActionItems, useSessionActions } from "@/app/sessionActions";
 import { go } from "@/app/useRoute";
@@ -13,6 +13,7 @@ import { Composer } from "./Composer";
 import { QueuePanel } from "./QueuePanel";
 import { RunTraceDialog } from "./RunTrace";
 import { ConversationHeader } from "./ConversationHeader";
+import { sessionStatsText } from "./stats";
 import { SaveArtifactDialog } from "./SaveArtifactDialog";
 import { ShareDialog } from "../assets/ShareDialog";
 import { useComposerPrefill } from "@/lib/composerBus";
@@ -79,6 +80,8 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
           agent={c.agent}
           data={data}
           runs={c.detail.runs}
+          turns={c.transcript.turns}
+          otherBranchTurns={c.detail.otherBranchUserMessages ?? 0}
           canEdit={canEdit}
           onRename={c.rename}
           onShare={canEdit ? () => setSharing(true) : undefined}
@@ -91,6 +94,11 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
               </DropdownMenuTrigger>
               {/* 顺序（日文评审 #17）：分享 / 运行追踪 / 导出 / 归档 / 分隔线 / 删除——破坏性操作在最后 */}
               <DropdownMenuContent align="end" className="min-w-[200px] whitespace-nowrap">
+                {/* 窄屏页头放不下统计：放在菜单顶上 */}
+                <DropdownMenuLabel className="font-sans text-caption font-normal tabular-nums text-ink-3 sm:hidden">
+                  {sessionStatsText(c.detail.runs, c.transcript.turns, c.detail.otherBranchUserMessages ?? 0)}
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator className="sm:hidden" />
                 {canEdit && (
                   <DropdownMenuItem onSelect={() => setSharing(true)}>
                     <Share2 />

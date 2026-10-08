@@ -12,8 +12,8 @@ host/port/user 变量：
 
 | 配置 | 方言 | 说明 |
 | --- | --- | --- |
-| 不设置 `DATABASE_URL` | sqlite | 默认行为，库文件在 `${DATA_DIR}/studio.sqlite` |
-| `DATABASE_URL=file:./data/studio.sqlite` | sqlite | 显式指定路径 |
+| 不设置 `DATABASE_URL` | sqlite | 默认行为，库文件在 `${DATA_DIR}/kumi.sqlite` |
+| `DATABASE_URL=file:./data/kumi.sqlite` | sqlite | 显式指定路径 |
 | `DATABASE_URL=postgres://user:password@host:5432/db`（或 `postgresql://`） | PostgreSQL | |
 | `DATABASE_URL=mysql://user:password@host:3306/db` | MySQL | |
 
@@ -38,7 +38,7 @@ mysql 的 URL 被 TypeORM 拆成主机/端口/用户/密码/库名，查询参�
 | 路径 | 内容 | 代码位置 |
 | --- | --- | --- |
 | `${DATA_DIR}/.encryption-key` | 32 字节主密钥，首次启动自动生成。`resources.secret`（模型 / 连接凭证、OAuth 令牌）与 `workspaces.secret` 都用它做 AES-256-GCM 加密——数据库备份里只有密文，没有这把密钥就解不开 | `server/store.ts` 的 `keyPath` |
-| `${DATA_DIR}/sessions/<workspaceId>/<sessionId>.jsonl` | 会话正文（对话条目、分支）。数据库的 `sessions` 行只记元数据和 `storagePath` | `server/studio/sessions.ts` 的 `sessionsFileSystem` |
+| `${DATA_DIR}/sessions/<workspaceId>/<sessionId>.jsonl` | 会话正文（对话条目、分支）。数据库的 `sessions` 行只记元数据和 `storagePath` | `server/engine/sessions.ts` 的 `sessionsFileSystem` |
 | `${DATA_DIR}/skills/<workspaceId>/<skillId>/…` | 上传的技能包文件。数据库里只有技能资源的元数据 | `server/skills.ts` |
 
 此外还有进程锁文件 `${DATA_DIR}/.server-lock`（见 §3「多实例的前提」）。因此：
@@ -70,6 +70,7 @@ esbuild 打包，glob 字符串在打包后找不到迁移文件所在目录）�
 - `1758000008000-RunInstance`：`runs.instanceId / heartbeatAt`（实例标识与心跳）。
 - `1758000015000-SessionSandboxes`：`session_sandboxes` 表（会话的内置 E2B 沙箱 id，跨实例 / 跨重启重连同一个沙箱）。
 - `1758000015100-PublishLocks`：`publish_locks` 表（应用发布的跨实例互斥锁，带过期时间）。
+- `1758000027000-KumiRename`：产品改名 Kumi 后主密钥指纹的标签变了，删掉按旧标签记下的指纹；下次启动先用当前密钥试解一条已存的加密数据，通过后按新标签重新记下（解不开照样拒绝启动）。
 
 ### 存量 sqlite 升级注意事项
 
@@ -83,7 +84,7 @@ esbuild 打包，glob 字符串在打包后找不到迁移文件所在目录）�
 
 - 待跑迁移里有 `1758000001000-MessageAuditSeq`：`${database}.pre-seq.bak`（沿用原路径）；
 - 否则取第一个待跑迁移：`${database}.pre-<时间戳>-<迁移名>.bak`，例如
-  `studio.sqlite.pre-1758000002000-InterruptedEffects.bak`。
+  `kumi.sqlite.pre-1758000002000-InterruptedEffects.bak`。
 
 同一个迁移重试（上次备份成功、迁移本身失败）时目标文件相同，按下面的方式原子替换。
 备份用 `VACUUM INTO`（不是简单复制文件）做快照，过程：先 `VACUUM INTO` 到同目录下的
@@ -94,9 +95,9 @@ esbuild 打包，glob 字符串在打包后找不到迁移文件所在目录）�
 没有备份的前提下改库。
 
 升级一个较老版本的存量 sqlite 库时，预期看到：启动日志里迁移执行、库同目录下出现
-`studio.sqlite.pre-seq.bak`、`messages` / `audit` 表多出 `seq` 列。已经跑过 seq 迁移的库
+`kumi.sqlite.pre-seq.bak`、`messages` / `audit` 表多出 `seq` 列。已经跑过 seq 迁移的库
 升级到带 `interrupted_effects` 的版本时，`pre-seq.bak` 保持原样，另外出现
-`studio.sqlite.pre-1758000002000-InterruptedEffects.bak`。之后重启（迁移已跑过）不会再生成
+`kumi.sqlite.pre-1758000002000-InterruptedEffects.bak`。之后重启（迁移已跑过）不会再生成
 新的备份文件。备份文件不会自动清理，确认升级无误后可以自行删除旧的。
 
 ## 3. 并发与锁语义
@@ -125,7 +126,7 @@ sqlite 仍然只能一个进程（单连接）。pg / mysql 下可以多个应�
 [ARCHITECTURE.md](ARCHITECTURE.md)「多实例部署」：`SESSION_STORE=db`、每个实例设 `INSTANCE_ID`、
 共享 `DATA_DIR` 卷。数据库层面涉及的几点：
 
-- **启动收尾按实例范围**（`server/studio/recovery.ts`）：只处理 `runs.instanceId` 是本实例的、
+- **启动收尾按实例范围**（`server/engine/recovery.ts`）：只处理 `runs.instanceId` 是本实例的、
   为空的（升级前遗留）、或 `heartbeatAt` 超过 `INSTANCE_STALE_MS` 的运行；别的实例心跳新鲜的
   运行、它们占的会话锁与待批审批一律不动。滚动发布可行。
 - **跨实例协调靠表**：审批决策写 `actions` 行由驱动实例轮询；插话 / 停止写 `run_commands`；
@@ -146,8 +147,8 @@ npm run test:mysql # mysql，全量（同上）
 npm run test:all  # 依次跑完上面三条
 ```
 
-`test:pg` / `test:mysql` 连接的是本项目专用的测试容器：`pi-studio-pg`（映射到本机 5433）、
-`pi-studio-mysql`（映射到本机 3307），不是系统默认端口，**不会**碰 5432。sqlite-only 的用
+`test:pg` / `test:mysql` 连接的是本项目专用的测试容器：`kumi-pg`（映射到本机 5433）、
+`kumi-mysql`（映射到本机 3307），不是系统默认端口，**不会**碰 5432。sqlite-only 的用
 例（比如验证 `VACUUM INTO` 备份、进程内锁看门狗）在 pg/mysql 套件下会被跳过而不是失败。
 
 旧的手工调用形式 `DB_SMOKE=1 DATABASE_URL=… npx tsx --test …` 已被测试夹具主动拒绝，

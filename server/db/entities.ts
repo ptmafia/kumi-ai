@@ -158,11 +158,11 @@ export type SystemMetaRow = { key: string; value: string; updatedAt: number };
 export type IdempotencyRow = { key: string; workspaceId: string; runId: string | null; sessionId: string | null; createdAt: number };
 /** 崩溃中断、外部结果未知的工具调用（限制 A 的 A-2）。announcedRunId：已在哪次新运行
  * 上向前端补发过提示；acknowledgedAt：人已就"要不要再执行一次"做过决定。 */
-/** harness / AI 遥测 span（server/studio/telemetry.ts）。attributes 是脱敏后的 JSON。 */
+/** harness / AI 遥测 span（server/engine/telemetry.ts）。attributes 是脱敏后的 JSON。 */
 export type SpanRow = { id: string; workspaceId: string; runId: string; parentId: string | null; name: string; attributes: string; startedAt: number; endedAt: number; status: string; error: string | null };
-/** 跨实例的运行命令（server/studio/commands.ts）。payload 是 JSON；handledAt 为空表示还没被驱动实例处理。 */
+/** 跨实例的运行命令（server/engine/commands.ts）。payload 是 JSON；handledAt 为空表示还没被驱动实例处理。 */
 export type RunCommandRow = { id: string; workspaceId: string; runId: string; kind: string; payload: string; createdAt: number; handledAt: number | null; result: string | null };
-/** 会话正文入库（server/studio/db-session）：元数据行与提交日志行。 */
+/** 会话正文入库（server/engine/db-session）：元数据行与提交日志行。 */
 export type SessionMetaRow = { sessionId: string; workspaceId: string; createdAt: number; storageVersion: number; updatedAt: number };
 export type SessionCommitRow = { sessionId: string; seq: number; workspaceId: string; writes: string; timestamp: number };
 /** 应用即扩展（spec 2026-10-06 §2.2 / §2.3）：安装记录与应用数据。JSON 列存文本。 */

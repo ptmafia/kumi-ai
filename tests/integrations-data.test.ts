@@ -35,7 +35,7 @@ await addMember(ws, "u_int_ed2", "editor");
 await addMember(ws, "u_int_viewer", "viewer");
 const cookieOf = async (userId: string) => {
   await insertRow("auth_sessions", { token: sha("tok_" + userId), userId, expiresAt: Date.now() + 3600_000 });
-  return `pi_session=tok_${userId}`;
+  return `kumi_session=tok_${userId}`;
 };
 const OWNER = await cookieOf("u_int_owner");
 const ED = await cookieOf("u_int_ed");
@@ -132,7 +132,7 @@ test("定义里不能有密钥：Authorization / Cookie / *token* / *key* 一类
     assert.equal(r.status, 400, `${d.slug}: ${JSON.stringify(r.body)}`);
   }
   // api_key 的参数名本身可以叫 X-Api-Key（值在连接时填）；普通固定头照常
-  const ok = await create(ED, def({ slug: "keyed", auth: { type: "api_key", in: "header", name: "X-Api-Key" }, headers: { Accept: "application/json", "X-Client": "studio" } }), "Keyed");
+  const ok = await create(ED, def({ slug: "keyed", auth: { type: "api_key", in: "header", name: "X-Api-Key" }, headers: { Accept: "application/json", "X-Client": "kumi" } }), "Keyed");
   assert.equal(ok.status, 201, JSON.stringify(ok.body));
 });
 

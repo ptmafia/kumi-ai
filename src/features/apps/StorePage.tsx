@@ -5,7 +5,9 @@ import { api, post } from "@/api";
 import type { StoreListing } from "../../../shared/types";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { go } from "@/app/useRoute";
 import { StoreListingRow } from "./StoreListingRow";
 import { useConfirm } from "@/components/useConfirm";
 import { t } from "@/lib/i18n";
@@ -26,7 +28,10 @@ export function StorePage({ isPlatformAdmin }: { isPlatformAdmin: boolean }) {
       setList([]);
     }
   }, []);
-  useEffect(() => void load(), [load]);
+  // 不是平台管理员就不请求：接口会拒绝，只会多弹一条「商店列表加载失败」
+  useEffect(() => {
+    if (isPlatformAdmin) void load();
+  }, [isPlatformAdmin, load]);
   const act = async (l: StoreListing, op: "update" | "delist" | "relist", done: string) => {
     setBusy(l.id);
     try {
@@ -39,7 +44,16 @@ export function StorePage({ isPlatformAdmin }: { isPlatformAdmin: boolean }) {
       setBusy(null);
     }
   };
-  if (!isPlatformAdmin) return <EmptyState icon={Store} title={t("只有平台管理员可以管理应用商店")} />;
+  // 普通成员从旧链接、书签进来：说明这里是什么，并给回到「探索应用」的入口（商店里的应用在那里安装）
+  if (!isPlatformAdmin)
+    return (
+      <EmptyState
+        icon={Store}
+        title={t("只有平台管理员可以管理应用商店")}
+        description={t("商店里的应用可以在「探索应用」里查看和安装。")}
+        action={<Button onClick={() => go({ name: "apps", tab: "discover" })}>{t("去探索应用")}</Button>}
+      />
+    );
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       <PageHeader title={t("商店管理")} description={t("上架的是快照：作者之后再发布不影响商店里的版本，直到你在这里「更新上架版本」。在应用页的 ⋯ 菜单里把应用上架到商店。")} />

@@ -1,6 +1,6 @@
 // 端到端走查：在临时数据目录上启动生产构建，用本机 Chrome 走一遍主要页面并逐屏截图。
 // 用法：npm run build && npm run walkthrough
-// 环境变量：CHROME_PATH（默认 macOS Chrome）、WALKTHROUGH_OUT（默认 /tmp/pi-ui-walkthrough/<时间戳>）
+// 环境变量：CHROME_PATH（默认 macOS Chrome）、WALKTHROUGH_OUT（默认 /tmp/kumi-ui-walkthrough/<时间戳>）
 // M3 起兼做原 ui-audit-legacy 的几条回归检查：抽屉关闭按钮的名称、抽屉里的下拉在最上层、资产预览的高度、失败提示的底色。
 import { spawn } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync, existsSync } from "node:fs";
@@ -18,8 +18,8 @@ await new Promise((r) => probe.listen(0, "127.0.0.1", r));
 const port = probe.address().port;
 await new Promise((r) => probe.close(r));
 const base = `http://127.0.0.1:${port}`;
-const dataDir = mkdtempSync(join(tmpdir(), "pi-walkthrough-"));
-const out = process.env.WALKTHROUGH_OUT || join("/tmp/pi-ui-walkthrough", new Date().toISOString().replace(/[:.]/g, "-"));
+const dataDir = mkdtempSync(join(tmpdir(), "kumi-walkthrough-"));
+const out = process.env.WALKTHROUGH_OUT || join("/tmp/kumi-ui-walkthrough", new Date().toISOString().replace(/[:.]/g, "-"));
 mkdirSync(out, { recursive: true });
 
 const server = spawn(process.execPath, ["dist/server.js", "--production"], {
@@ -69,7 +69,7 @@ try {
         const r = await fetch("/api" + path, {
           method,
           credentials: "same-origin",
-          headers: { "content-type": "application/json", "x-workspace-id": localStorage.getItem("pi-workspace") || "" },
+          headers: { "content-type": "application/json", "x-workspace-id": localStorage.getItem("kumi-workspace") || "" },
           body: body !== undefined ? JSON.stringify(body) : undefined,
         });
         return r.json();
@@ -439,7 +439,7 @@ try {
     const reveal = page.getByRole("dialog").filter({ hasText: "保存好这个 API Key" });
     await reveal.waitFor();
     const secret = await reveal.getByLabel("新的 API Key").inputValue();
-    if (!secret.startsWith("pi_")) throw new Error("明文弹窗里没有 Key：" + secret);
+    if (!secret.startsWith("kumi_")) throw new Error("明文弹窗里没有 Key：" + secret);
     await page.keyboard.press("Escape");
     const warn = page.getByRole("alertdialog").filter({ hasText: "关闭后无法再次查看这个 Key" });
     await warn.waitFor();
@@ -477,6 +477,21 @@ try {
     await page.getByPlaceholder("搜索会话和 Agent…").fill("落地页");
   });
   await page.keyboard.press("Escape");
+  await step("⌘K 打开搜索", async () => {
+    const search = page.getByPlaceholder("搜索会话和 Agent…");
+    const keys = await page.getByRole("button", { name: "搜索", exact: true }).getAttribute("aria-keyshortcuts");
+    if (!/^(Meta|Control)\+K$/.test(keys ?? "")) throw new Error(`侧栏「搜索」应写明快捷键（aria-keyshortcuts），实测 ${keys}`);
+    // 焦点在输入框里时不抢（输入框里的 ⌘K 可能是别的用途）
+    await page.goto(base + "/#/");
+    await composer().click();
+    await page.keyboard.press(`${keys.split("+")[0]}+k`);
+    await page.waitForTimeout(300);
+    if (await search.count()) throw new Error("焦点在输入框里时，⌘K 不应打开搜索");
+    await page.locator("main").click({ position: { x: 5, y: 5 } });
+    await page.keyboard.press(`${keys.split("+")[0]}+k`);
+    await search.waitFor({ timeout: 3000 });
+  });
+  await page.keyboard.press("Escape");
   await step("工作空间菜单", async () => {
     await page.getByText("走查员的工作空间").first().click();
   });
@@ -499,7 +514,15 @@ try {
     await page.locator('input[type="password"]').fill("viewer-pass-123");
     await page.locator('button[type="submit"]').click();
     await page.getByText("新会话").first().waitFor({ timeout: 15000 });
+    // 查看者不能发起会话：侧栏「新会话」保留可见，但标成不可用、说明原因，点了不跳走
+    const newBtn = page.getByRole("button", { name: "新会话", exact: true }).first();
+    if ((await newBtn.getAttribute("aria-disabled")) !== "true") throw new Error("查看者的「新会话」应不可用（aria-disabled）");
+    const why = await newBtn.evaluate((el) => document.getElementById(el.getAttribute("aria-describedby") ?? "")?.textContent);
+    if (why !== "你是查看者，无法发起会话") throw new Error(`查看者的「新会话」应说明原因，实测 ${why}`);
     await page.goto(base + "/#/agents");
+    await newBtn.click({ force: true });
+    await page.waitForTimeout(300);
+    if (!page.url().includes("#/agents")) throw new Error("查看者点「新会话」不应跳走");
     await page.getByText(/^你是查看者：可以查看 Agent 的配置/).waitFor();
     if (await page.getByRole("button", { name: "新建 Agent" }).count()) throw new Error("查看者不应看到「新建 Agent」");
     // 权限说明各页同一种写法（PermissionNote：纸色底 + 图标），不是一行灰字（M3 验收）

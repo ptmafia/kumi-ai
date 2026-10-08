@@ -35,11 +35,11 @@ const lifecycle = await import("./lifecycle");
 const { acquireProcessLock } = await import("./process-lock");
 const { dataDir } = await import("./store");
 const { initDb, closeDb } = await import("./db/data-source.ts");
-const { finishHarnessRuns, drainHarnessRuns, SERVER_RESTART_REASON } = await import("./studio/concurrency");
-const { closeAllHarnesses } = await import("./studio/registry");
-const { closeAllE2bSandboxes } = await import("./studio/sandbox");
+const { finishHarnessRuns, drainHarnessRuns, SERVER_RESTART_REASON } = await import("./engine/concurrency");
+const { closeAllHarnesses } = await import("./engine/registry");
+const { closeAllE2bSandboxes } = await import("./engine/sandbox");
 const { allEventsFlushed } = await import("./runtime");
-const { startPublicTunnel } = await import("./studio/public-tunnel");
+const { startPublicTunnel } = await import("./engine/public-tunnel");
 
 // ---------- 进程锁：默认一个 DATA_DIR 一个进程；多实例按 INSTANCE_ID 分文件（server/process-lock.ts） ----------
 const lockName = process.env.INSTANCE_ID ? `.server-lock-${process.env.INSTANCE_ID.replace(/[^A-Za-z0-9_-]/g, "_")}` : ".server-lock";
@@ -59,14 +59,14 @@ process.on("SIGTERM", () => onSignal("SIGTERM"));
 
 // ---------- HTTP 服务：先开端口（启动探针能看到 starting），就绪前除健康检查外一律 503 ----------
 // 生产的前端产物相对服务端 bundle（dist/server.js → dist/client）定位，不依赖工作目录。
-const clientDir = production ? process.env.STUDIO_CLIENT_DIR || fileURLToPath(new URL("./client/", import.meta.url)) : undefined;
+const clientDir = production ? process.env.KUMI_CLIENT_DIR || fileURLToPath(new URL("./client/", import.meta.url)) : undefined;
 configureHealth({ clientDir });
 const vite = production ? null : await (await import("vite")).createServer({ server: { middlewareMode: true }, appType: "spa" });
 const server = createServer((req, res) => {
   void (async () => {
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "same-origin");
-    // 安全头（安全审查 C5）：不允许别的站点嵌入 Studio（防点击劫持审批按钮）；https 部署加 HSTS
+    // 安全头（安全审查 C5）：不允许别的站点嵌入 Kumi（防点击劫持审批按钮）；https 部署加 HSTS
     res.setHeader("X-Frame-Options", "SAMEORIGIN");
     if (config.cookieSecure) res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
     if (handleHealth(req, res) || handleMetrics(req, res)) return;
@@ -117,7 +117,7 @@ server.headersTimeout = server.keepAliveTimeout + 1_000;
 
 const port = num("PORT", 3008);
 const host = config.host;
-// 本地开发：STUDIO_PUBLIC_TUNNEL=cloudflared 且没配 STUDIO_PUBLIC_URL 时，开 cloudflared 临时隧道给应用工具回调用
+// 本地开发：KUMI_PUBLIC_TUNNEL=cloudflared 且没配 KUMI_PUBLIC_URL 时，开 cloudflared 临时隧道给应用工具回调用
 let tunnel: { url: string; stop: () => void } | undefined;
 server.on("error", (e) => {
   log.error("HTTP 服务启动失败", { err: e });
@@ -151,11 +151,11 @@ try {
   process.exit(1);
 }
 // 启动收尾（限制 A）：上次退出时还在跑的本实例运行 → interrupted、清 activeRun；动作 expired / unknown；
-// 在时间预算内把会话里的陈旧操作落定（不重跑工具、不联系模型）。见 server/studio/recovery.ts。
-const { settleInterruptedRunsAtStartup } = await import("./studio/recovery");
+// 在时间预算内把会话里的陈旧操作落定（不重跑工具、不联系模型）。见 server/engine/recovery.ts。
+const { settleInterruptedRunsAtStartup } = await import("./engine/recovery");
 const settled = await settleInterruptedRunsAtStartup();
 // 实例心跳：本实例在途运行的心跳（多实例部署下别的实例据此判断谁死了）
-const { startInstanceHeartbeat } = await import("./studio/instance");
+const { startInstanceHeartbeat } = await import("./engine/instance");
 startInstanceHeartbeat();
 if (settled.settled + settled.failed + settled.pending > 0)
   log.info(
@@ -164,20 +164,20 @@ if (settled.settled + settled.failed + settled.pending > 0)
       (settled.pending ? `，${settled.pending} 个超出预算` : "") +
       (settled.failed || settled.pending ? "（将在下次发消息时再处理）" : ""),
   );
-// 数据保留期清理（server/studio/retention.ts）：过期运行的事件 / 追踪等明细、过期令牌
-(await import("./studio/retention")).startRetention();
+// 数据保留期清理（server/engine/retention.ts）：过期运行的事件 / 追踪等明细、过期令牌
+(await import("./engine/retention")).startRetention();
 // Agent 评估的队列运行器（排空时停下：不再认领新的评估，进行中的照常收尾）
 const stopEvalRunner = (await import("./evals/service")).startEvalRunner();
 lifecycle.markReady();
-log.info("Pi Studio 已就绪", { url: `http://${host}:${port}`, dataDir, version: appVersion(), production });
-if (!production) console.log(`\n  π Pi Studio\n  http://${host}:${port}\n  数据保存在 ${dataDir}\n  按 Ctrl+C 停止服务\n`);
-if (process.env.STUDIO_PUBLIC_TUNNEL === "cloudflared" && !process.env.STUDIO_PUBLIC_URL) {
+log.info("Kumi 已就绪", { url: `http://${host}:${port}`, dataDir, version: appVersion(), production });
+if (!production) console.log(`\n  Kumi\n  http://${host}:${port}\n  数据保存在 ${dataDir}\n  按 Ctrl+C 停止服务\n`);
+if (process.env.KUMI_PUBLIC_TUNNEL === "cloudflared" && !process.env.KUMI_PUBLIC_URL) {
   // 临时隧道偶尔会被 Cloudflare 限流（429）：退避重试，恢复后自动连上，不用重启服务
   const openTunnel = (attempt: number) =>
     void startPublicTunnel(port).then(
       (t) => {
         tunnel = t;
-        process.env.STUDIO_PUBLIC_URL = t.url;
+        process.env.KUMI_PUBLIC_URL = t.url;
         console.log(`  公网地址（cloudflared 临时隧道，应用工具回调用）：${t.url}\n`);
       },
       (e) => {

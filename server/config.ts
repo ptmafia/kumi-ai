@@ -33,17 +33,17 @@ export function validateConfig(env: Env = process.env): ConfigReport {
     if (has(k) && !allowed.includes(String(env[k]).trim())) errors.push(`${k} 只能是 ${allowed.join(" / ")}（现在是 "${env[k]}"）`);
 
   const production = env.NODE_ENV === "production";
-  const publicUrl = String(env.STUDIO_PUBLIC_URL ?? "").trim();
+  const publicUrl = String(env.KUMI_PUBLIC_URL ?? "").trim();
   const https = /^https:\/\/[^\s/]+/i.test(publicUrl);
   const multiInstance = has("DATABASE_URL") && env.SESSION_STORE === "db";
 
   if (production) {
-    if (!publicUrl) errors.push("生产环境必须设置 STUDIO_PUBLIC_URL（用户访问 Studio 的 https 地址，OAuth 回调、应用工具回调、Cookie 都依赖它）");
-    else if (!https) errors.push(`STUDIO_PUBLIC_URL 在生产环境必须是 https 地址（现在是 "${publicUrl}"）`);
-    if (!has("STUDIO_ENCRYPTION_KEY"))
-      warnings.push("生产环境建议用 STUDIO_ENCRYPTION_KEY 注入主密钥（放在密钥管理服务里）：现在用的是 DATA_DIR 里的密钥文件，卷丢了所有已存密钥都解不开");
+    if (!publicUrl) errors.push("生产环境必须设置 KUMI_PUBLIC_URL（用户访问 Kumi 的 https 地址，OAuth 回调、应用工具回调、Cookie 都依赖它）");
+    else if (!https) errors.push(`KUMI_PUBLIC_URL 在生产环境必须是 https 地址（现在是 "${publicUrl}"）`);
+    if (!has("KUMI_ENCRYPTION_KEY"))
+      warnings.push("生产环境建议用 KUMI_ENCRYPTION_KEY 注入主密钥（放在密钥管理服务里）：现在用的是 DATA_DIR 里的密钥文件，卷丢了所有已存密钥都解不开");
     if (!has("SETUP_TOKEN")) warnings.push("没有设置 SETUP_TOKEN：空库无法完成首次初始化（已经初始化过的可以忽略）");
-    if (has("STUDIO_PUBLIC_TUNNEL")) errors.push("STUDIO_PUBLIC_TUNNEL 是本地开发用的临时隧道，生产环境不能设置");
+    if (has("KUMI_PUBLIC_TUNNEL")) errors.push("KUMI_PUBLIC_TUNNEL 是本地开发用的临时隧道，生产环境不能设置");
     if (!multiInstance)
       warnings.push("当前不是多实例形态（需要 DATABASE_URL + SESSION_STORE=db + INSTANCE_ID）：只能单实例运行，发布更新时服务会中断，无法零停机");
   }

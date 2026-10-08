@@ -2,7 +2,7 @@
 
 「模型与设置 → 执行服务（沙箱）」有三种模式：
 
-- **E2B（内置，推荐）**：填一把 [E2B](https://e2b.dev) API Key（存工作空间密钥，加密）与可选模板名，Studio 主进程直接用 e2b SDK 为每个会话创建云沙箱（`server/studio/e2b-env.ts`）。同一会话复用同一个沙箱：沙箱 id 记在 `session_sandboxes` 表里，任意实例都能重连（部署 / 重启后沙箱里的文件与开发服务器都还在）；空闲 `E2B_IDLE_MS`（默认 10 分钟）没人用由 E2B 的超时回收，池里的沙箱已被回收时自动换新的；进程停机只释放句柄、不销毁会话沙箱（预览沙箱照旧销毁）；删除会话时销毁它的沙箱。不需要再部署任何服务。e2b SDK 走自己的 HTTPS 客户端到 E2B 官方 API（不经 `safeFetch`，目标域名固定、凭据是租户自己的 key）。
+- **E2B（内置，推荐）**：填一把 [E2B](https://e2b.dev) API Key（存工作空间密钥，加密）与可选模板名，Kumi 主进程直接用 e2b SDK 为每个会话创建云沙箱（`server/engine/e2b-env.ts`）。同一会话复用同一个沙箱：沙箱 id 记在 `session_sandboxes` 表里，任意实例都能重连（部署 / 重启后沙箱里的文件与开发服务器都还在）；空闲 `E2B_IDLE_MS`（默认 10 分钟）没人用由 E2B 的超时回收，池里的沙箱已被回收时自动换新的；进程停机只释放句柄、不销毁会话沙箱（预览沙箱照旧销毁）；删除会话时销毁它的沙箱。不需要再部署任何服务。e2b SDK 走自己的 HTTPS 客户端到 E2B 官方 API（不经 `safeFetch`，目标域名固定、凭据是租户自己的 key）。
 - **Cloudflare（平台内置）**：平台运营方部署一次仓库附带的桥接 Worker（[`sandbox/cloudflare-executor`](../sandbox/cloudflare-executor/README.md)，基于 Sandbox SDK 1.x 与 Containers，实现下文的 `/env` 协议与端口预览），把地址与 Token 写进服务端 `.env`（`CF_SANDBOX_URL` / `CF_SANDBOX_TOKEN`，可选 `CF_SANDBOX_PREVIEW_DOMAIN`）。工作空间不填任何东西，选中即用；服务端没配时这一项不出现。
 - **自建执行服务**：自己部署实现下文协议的服务，填 URL 与 Token。主程序没有内置宿主机脚本执行器，也没有附带 Docker 沙箱实现。
 
@@ -23,7 +23,7 @@
 
 ## 设置
 
-在「模型与设置」的执行服务设置中填写完整 POST 地址和可选 Bearer Token。若服务在本机运行，先在 `.env` 开启确切主机的内网白名单，再重启 Pi Studio。
+在「模型与设置」的执行服务设置中填写完整 POST 地址和可选 Bearer Token。若服务在本机运行，先在 `.env` 开启确切主机的内网白名单，再重启 Kumi。
 
 例如服务地址 `http://127.0.0.1:4318/execute`，配合：
 
@@ -36,7 +36,7 @@ PRIVATE_INTEGRATION_HOSTS=127.0.0.1
 
 ## 协议
 
-Agent 必须先 load_skill，随后才可请求 run_skill_script，且 path 必须位于该 Skill 的 scripts/ 目录。用户在会话中批准后，Pi Studio 向配置地址发送：
+Agent 必须先 load_skill，随后才可请求 run_skill_script，且 path 必须位于该 Skill 的 scripts/ 目录。用户在会话中批准后，Kumi 向配置地址发送：
 
 ```json
 {
@@ -68,17 +68,17 @@ Header 为 Content-Type: application/json；有密钥时附带 Authorization: Be
 
 ## 有状态沙箱协议 `/env/*`
 
-Studio 在开启沙箱工具的 Agent 每次运行开始时打开一个环境，运行结束后关闭；所有请求带与上面相同的 `Authorization: Bearer`。地址以配置的执行服务 URL 为基准按根路径解析（配置 `http://host:4318/execute` 时请求的是 `http://host:4318/env/open`）。
+Kumi 在开启沙箱工具的 Agent 每次运行开始时打开一个环境，运行结束后关闭；所有请求带与上面相同的 `Authorization: Bearer`。地址以配置的执行服务 URL 为基准按根路径解析（配置 `http://host:4318/execute` 时请求的是 `http://host:4318/env/open`）。
 
 | 请求 | 说明 |
 |---|---|
-| `POST /env/open {key}` → `{envId, cwd}` | `key` 由 Studio 生成为 `workspaceId/sessionId`；同一个 key 复用同一个沙箱，空闲超过 `SANDBOX_TIMEOUT_MS`（E2B 实现为 `ENV_IDLE_MS`）后回收。`cwd` 是沙箱里的工作目录。 |
+| `POST /env/open {key}` → `{envId, cwd}` | `key` 由 Kumi 生成为 `workspaceId/sessionId`；同一个 key 复用同一个沙箱，空闲超过 `SANDBOX_TIMEOUT_MS`（E2B 实现为 `ENV_IDLE_MS`）后回收。`cwd` 是沙箱里的工作目录。 |
 | `POST /env/exec {envId, command, cwd?, env?, timeout?, maxOutputBytes?}` | `timeout` 单位秒。成功返回 `{ok:true, value:{exitCode, stdout, stderr, truncated}}`；超时 / 无法启动返回 `{ok:false, error:{code:"timeout"|"spawn_error"|"unknown", message}}`。stdout / stderr 各自只保留尾部 `maxOutputBytes`（默认 120 KB）。 |
 | `POST /env/fs {envId, op, path, …}` | `op` ∈ `read` / `readLines {maxLines}` / `readBinary`（value 为 base64）/ `write {content|base64}` / `append {content|base64}` / `rename {to}` / `info` / `list` / `exists` / `mkdir {recursive}` / `remove {recursive, force}` / `tempDir {prefix}` / `tempFile {prefix, suffix}` / `canonical` / `absolute` / `join {parts}`。成功 `{ok:true, value}`；失败 `{ok:false, error:{code, message, path?}}`，`code` 取 pi-agent-core `FileErrorCode`（`not_found` / `permission_denied` / `not_directory` / `is_directory` / `invalid` / `not_supported` / `unknown`）。`info` / `list` 返回 `{name, path, kind:"file"|"directory"|"symlink", size, mtimeMs}`。 |
 | `POST /env/expose {envId, port}` → `{url}` | 可选：沙箱里监听 `port`（绑定 0.0.0.0）的服务的预览地址。实现了它，项目预览（`preview_app` 与资产库「运行预览」）才可用；没实现返回 404 / 501。 |
 | `POST /env/close {envId, destroy?}` | 释放本次运行的句柄；沙箱本身按 key 保留给同一会话的下一次运行，空闲超时后才回收。`destroy: true` 立即销毁。 |
 
-服务层面的失败（鉴权 401、`envId` 不存在 404、参数非法 400、沙箱创建失败 5xx）走非 2xx，Studio 侧把它们映射为工具结果里的错误而不是让运行崩掉。
+服务层面的失败（鉴权 401、`envId` 不存在 404、参数非法 400、沙箱创建失败 5xx）走非 2xx，Kumi 侧把它们映射为工具结果里的错误而不是让运行崩掉。
 
 ### 本地开发实现
 

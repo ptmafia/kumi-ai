@@ -28,7 +28,7 @@ await seedWorkspace({ workspaceId: ws, userId: "u_c_owner", name: "市场部" })
 const alice = await addMember(ws, "u_c_alice", "editor");
 const cookieOf = async (userId: string) => {
   await insertRow("auth_sessions", { token: sha("tok_" + userId), userId, expiresAt: Date.now() + 3600_000 });
-  return `pi_session=tok_${userId}`;
+  return `kumi_session=tok_${userId}`;
 };
 const OWNER = await cookieOf("u_c_owner");
 const ALICE = await cookieOf("u_c_alice");
@@ -187,4 +187,13 @@ test("审计：按操作、操作人、时间筛选；补上操作人与对象�
   assert.ok(lines.length > 1);
   for (const l of lines.slice(1)) assert.match(l, /^\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}:\d{2},u_c_alice,u_c_alice,/);
   assert.ok(lines.some((l) => l.includes(",アセットを変更,asset.update,ページ「") || l.includes(",asset.update,")));
+});
+
+test("审计：评估集的对象按资产补名字与类型（不显示 evalset ID），能点开", async () => {
+  const set = await call(OWNER, "/evals/sets", "POST", { name: "客服回归" });
+  assert.equal(set.status, 201);
+  const e = (await call(OWNER, "/audit?action=eval.set.create")).body.entries.find((x: any) => x.target === set.body.id);
+  assert.equal(e.targetName, "客服回归");
+  assert.equal(e.targetKind, "evalset");
+  assert.equal(e.targetAvailable, true);
 });

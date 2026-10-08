@@ -20,13 +20,23 @@ test("agentCapabilities 与 isDemoAgent（老数据缺字段按 0 处理）", ()
   assert.equal(isDemoAgent(agent({ providerId: "demo" })), true);
 });
 
-test("sessionStats：累计轮数与工具调用；只有存在真实模型运行时才统计 token", () => {
+const userTurn = (id: string) => ({ id, user: { id, text: "问", createdAt: 0 }, items: [], running: false }) as any;
+
+test("sessionStats：轮数 = 用户提问次数（一问一答算一轮），累计工具调用；只有存在真实模型运行时才统计 token", () => {
   const runs = [
     { turns: 3, toolCalls: 2, inputTokens: 0, outputTokens: 0, mode: "demo" },
     { turns: 1, toolCalls: 0, inputTokens: 100, outputTokens: 20, mode: "live" },
   ] as any;
-  assert.deepEqual(sessionStats(runs), { turns: 4, toolCalls: 2, tokens: 120, cost: 0 });
-  assert.deepEqual(sessionStats([runs[0]]), { turns: 3, toolCalls: 2, tokens: null, cost: null });
+  const turns = [userTurn("u1"), userTurn("u2")];
+  assert.deepEqual(sessionStats(runs, turns), { turns: 2, toolCalls: 2, tokens: 120, cost: 0 });
+  assert.deepEqual(sessionStats([runs[0]], [turns[0]]), { turns: 1, toolCalls: 2, tokens: null, cost: null });
+});
+
+test("sessionStats（回归）：只有一条用户消息、模型调了 3 次（run.turns=3）的会话显示 1 轮，不是 3 轮", () => {
+  const runs = [{ turns: 3, toolCalls: 2, inputTokens: 50, outputTokens: 10, mode: "live", cost: 0 }] as any;
+  // 不以用户消息开头的一段（历史数据以回复开头）不算一轮
+  const turns = [{ id: "t0", user: null, items: [], running: false }, userTurn("u1")] as any;
+  assert.equal(sessionStats(runs, turns).turns, 1);
 });
 
 test("sessionTitle：以 bootstrap 里的会话为准（侧栏改名、自动命名后会话页跟着变）", () => {
@@ -76,6 +86,16 @@ test("sessionStats：成本按顶层运行累加；只有演示运行时为 null
     { turns: 1, toolCalls: 0, inputTokens: 10, outputTokens: 2, mode: "live", cost: 0.0012 },
     { turns: 1, toolCalls: 0, inputTokens: 10, outputTokens: 2, mode: "live", cost: 0.0008 },
   ] as any;
-  assert.ok(Math.abs(sessionStats(runs).cost! - 0.002) < 1e-12);
-  assert.equal(sessionStats([{ turns: 1, toolCalls: 0, inputTokens: 0, outputTokens: 0, mode: "demo", cost: 0 }] as any).cost, null);
+  assert.ok(Math.abs(sessionStats(runs, []).cost! - 0.002) < 1e-12);
+  assert.equal(sessionStats([{ turns: 1, toolCalls: 0, inputTokens: 0, outputTokens: 0, mode: "demo", cost: 0 }] as any, []).cost, null);
+});
+
+test("sessionStats：同一行统计口径一致——工具调用、tokens、费用是整个会话的合计，轮数也加上其他分支的提问", () => {
+  const runs = [
+    { turns: 1, toolCalls: 1, inputTokens: 10, outputTokens: 5, mode: "live" },
+    { turns: 1, toolCalls: 2, inputTokens: 10, outputTokens: 5, mode: "live" },
+  ] as any;
+  const shown = [{ user: { id: "u1" } }] as any;
+  assert.equal(sessionStats(runs, shown).turns, 1, "没有其他分支时只数当前显示的");
+  assert.deepEqual(sessionStats(runs, shown, 1), { turns: 2, toolCalls: 3, tokens: 30, cost: 0 });
 });

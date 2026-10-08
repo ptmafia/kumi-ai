@@ -1,0 +1,5 @@
+/* 应用自己的样式：只用 kumi-theme.css 里的变量（var(--ink)、var(--surface)、var(--radius-lg)…）和类，不要另起配色、字体与圆角。 */
+#output:empty::before {
+  content: "Agent 的回复会显示在这里";
+  color: var(--ink-4);
+}

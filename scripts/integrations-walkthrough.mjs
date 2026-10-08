@@ -4,7 +4,7 @@
 // API Key 集成：所有者填凭据、看动作、试调读操作 → OAuth 每个人集成：假 OAuth 服务授权后连接状态变已连接（落地页自动关闭）→
 // 「让集成构建助手接着完善」→ Agent 编辑页勾选集成（未连接标出来）→ 资产库点开集成 → 日文界面。逐步截图。
 // 用法：npm run build && node scripts/integrations-walkthrough.mjs
-// 环境变量：CHROME_PATH（默认 macOS Chrome）、INT_WALK_OUT（默认 /tmp/pi-integrations-walkthrough/<时间戳>）
+// 环境变量：CHROME_PATH（默认 macOS Chrome）、INT_WALK_OUT（默认 /tmp/kumi-integrations-walkthrough/<时间戳>）
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer as createHttp } from "node:http";
@@ -15,7 +15,7 @@ import { chromium } from "playwright-core";
 
 const CHROME = process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 if (!existsSync("dist/server.js")) throw new Error("先运行 npm run build");
-const out = process.env.INT_WALK_OUT || join("/tmp/pi-integrations-walkthrough", new Date().toISOString().replace(/[:.]/g, "-"));
+const out = process.env.INT_WALK_OUT || join("/tmp/kumi-integrations-walkthrough", new Date().toISOString().replace(/[:.]/g, "-"));
 mkdirSync(out, { recursive: true });
 
 // ---- 假平台：/crm 要 X-Api-Key；/oauth/authorize 直接同意并带 code 跳回；/oauth/token 发令牌；/cal 要 Bearer
@@ -62,9 +62,9 @@ await new Promise((r) => probe.listen(0, "127.0.0.1", r));
 const port = probe.address().port;
 await new Promise((r) => probe.close(r));
 const base = `http://127.0.0.1:${port}`;
-const dataDir = mkdtempSync(join(tmpdir(), "pi-intwalk-"));
+const dataDir = mkdtempSync(join(tmpdir(), "kumi-intwalk-"));
 const server = spawn(process.execPath, ["dist/server.js", "--production"], {
-  env: { ...process.env, HOST: "127.0.0.1", PORT: String(port), DATA_DIR: dataDir, COOKIE_SECURE: "false", STUDIO_PUBLIC_TUNNEL: "0", ALLOW_PRIVATE_INTEGRATIONS: "true" },
+  env: { ...process.env, HOST: "127.0.0.1", PORT: String(port), DATA_DIR: dataDir, COOKIE_SECURE: "false", KUMI_PUBLIC_TUNNEL: "0", ALLOW_PRIVATE_INTEGRATIONS: "true" },
   stdio: ["ignore", "pipe", "pipe"],
 });
 let logs = "";
@@ -101,7 +101,7 @@ try {
   const api = (p, method, path, body) =>
     p.evaluate(
       async ({ method, path, body }) => {
-        const r = await fetch("/api" + path, { method, credentials: "same-origin", headers: { "content-type": "application/json", "x-workspace-id": localStorage.getItem("pi-workspace") || "" }, body: body === undefined ? undefined : JSON.stringify(body) });
+        const r = await fetch("/api" + path, { method, credentials: "same-origin", headers: { "content-type": "application/json", "x-workspace-id": localStorage.getItem("kumi-workspace") || "" }, body: body === undefined ? undefined : JSON.stringify(body) });
         return { status: r.status, body: await r.json().catch(() => null) };
       },
       { method, path, body },

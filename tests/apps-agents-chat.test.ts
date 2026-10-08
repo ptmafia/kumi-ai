@@ -10,8 +10,8 @@ after(async () => {
   await platform.close();
   await teardownTestDb();
 });
-const apps = await import("../server/studio/apps/installs");
-const { invokeCapability, isStreamingCapability } = await import("../server/studio/apps/capabilities");
+const apps = await import("../server/engine/apps/installs");
+const { invokeCapability, isStreamingCapability } = await import("../server/engine/apps/capabilities");
 
 const workspaceId = "ws_apps_chat";
 const { ctx: a } = await seedWorkspace({ workspaceId, userId: "u_chat_a", name: "Chat" });

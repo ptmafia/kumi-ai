@@ -152,12 +152,17 @@ test("修复 F1：withMoreError 只在 ready 态生效，保留原有 entries/ha
   assert.deepEqual(withMoreCleared(errorState), errorState);
 });
 
-test("DataPage：运行时版本来自构建注入；node 里没有注入时显示「未知」，不再写死 0.85.1", () => {
+test("DataPage：运行时版本只给平台管理员看，标签不出现内部组件名；版本来自构建注入，node 里没有注入时显示「未知」", () => {
   assert.equal(PI_CORE_VERSION, "未知");
   const html = renderToStaticMarkup(
     h(DataPage, { data: { workspace: { id: "w", name: "Martech 工作空间", role: "viewer" }, settings: { sandboxUrl: "", hasSandboxKey: false, allowPrivateIntegrations: false, storage: { database: "postgres", retentionDays: 30 } }, isPlatformAdmin: false } as any }),
   );
-  assert.match(html, /Pi Core 未知/);
+  // 普通成员（含工作空间所有者）不显示运行时版本这一行
+  assert.doesNotMatch(html, /Pi Core|运行时/);
+  const owner = renderToStaticMarkup(
+    h(DataPage, { data: { workspace: { id: "w", name: "W", role: "owner" }, settings: {}, isPlatformAdmin: false } as any }),
+  );
+  assert.doesNotMatch(owner, /Pi Core|运行时/);
   assert.match(html, />查看者</);
   assert.match(html, />PostgreSQL</);
   // 普通成员看到数据处理说明（保留天数来自服务端），看不到自建部署的说明（.env、data 目录）
@@ -167,7 +172,20 @@ test("DataPage：运行时版本来自构建注入；node 里没有注入时显�
   const admin = renderToStaticMarkup(
     h(DataPage, { data: { workspace: { id: "w", name: "W", role: "owner" }, settings: { allowPrivateIntegrations: false }, isPlatformAdmin: true } as any }),
   );
+  assert.match(admin, />运行时版本<\/dt><dd[^>]*>未知</);
+  assert.doesNotMatch(admin, /Pi Core/);
   assert.match(admin, />未开启</);
   assert.match(admin, /ALLOW_PRIVATE_INTEGRATIONS/);
   assert.match(admin, />SQLite</, "旧服务端没有 storage 时按 SQLite 说");
+});
+
+test("auditTarget：评估任务不露出 evrun_ ID；评判模型设置写成「评判模型」；评估集用服务端补的名字", () => {
+  assert.deepEqual(auditTarget(entry("eval.run.start", "evrun_abc", { kind: "records", agentId: "a1", total: 2 }), lookups), { text: "评估任务", mono: false });
+  assert.deepEqual(auditTarget(entry("eval.run.delete", "evrun_abc"), lookups), { text: "评估任务", mono: false });
+  assert.deepEqual(auditTarget(entry("eval.settings", "ws_1", { providerId: "p1" }), lookups), { text: "评判模型", mono: false });
+  assert.deepEqual(auditTarget({ ...entry("eval.set.create", "es_1", { cases: 0 }), targetName: "客服回归", targetKind: "evalset" }, lookups), { text: "评估集「客服回归」", mono: false });
+});
+
+test("auditTarget：资源操作优先用服务端从资产表补的类型（页面），与资产操作的叫法一致", () => {
+  assert.deepEqual(auditTarget({ ...entry("resource.create", "art_1", { kind: "artifact", name: "季度报告" }), targetName: "季度报告", targetKind: "page" }, lookups), { text: "页面「季度报告」", mono: false });
 });

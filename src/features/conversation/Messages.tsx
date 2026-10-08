@@ -142,7 +142,7 @@ export function AgentByline({ name, color }: { name: string; color?: string }) {
  * - 图片只直接显示 data: / blob:。外链图片会被浏览器立刻请求，模型被提示词注入后可以把对话内容
  *   拼进图片地址带出去（零点击外发），所以改成"外部图片 · {alt 或域名}"的链接，点了才在新标签页打开。
  *   index.html 的 CSP（img-src 'self' data: blob:）是第二道防线。
- * - http(s) 链接在新标签页打开，不让 Pi Studio 所在的标签页跳走、丢掉输入框里的草稿；
+ * - http(s) 链接在新标签页打开，不让 Kumi 所在的标签页跳走、丢掉输入框里的草稿；
  *   站内 #/ 链接保持原样。
  * urlTransform：默认规则会把 data: / blob: 清成空地址，这里只对图片的 src 放行这两种；
  * 其余一律交给默认规则（javascript: 之类仍然被清掉）。
@@ -235,8 +235,8 @@ export const AssistantText = memo(function AssistantText({
       </div>
       {!streaming && (
         // 操作行常驻（60% 不透明度，悬停或聚焦时完全显示）：存到资产库是常用操作，不该藏起来（日文评审 #13）
-        <div className="mt-1 flex items-center gap-1 text-caption text-ink-3 opacity-60 transition-opacity duration-120 group-hover:opacity-100 focus-within:opacity-100">
-          <span className="tabular-nums" title={formatFullTime(createdAt)}>{formatTime(createdAt)}</span>
+        <div className="mt-1 flex flex-wrap items-center gap-1 text-caption text-ink-3 opacity-60 transition-opacity duration-120 group-hover:opacity-100 focus-within:opacity-100">
+          <span className="whitespace-nowrap tabular-nums" title={formatFullTime(createdAt)}>{formatTime(createdAt)}</span>
           {showTokens && tokens ? <span className="tabular-nums">· {formatTokens(tokens)} tokens</span> : null}
           <CopyButton text={markdown} />
           {onSave &&

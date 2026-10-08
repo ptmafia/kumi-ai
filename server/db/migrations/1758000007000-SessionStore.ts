@@ -4,7 +4,7 @@ import type { MigrationInterface, QueryRunner } from "typeorm";
  * 会话正文入库（spec §4 Phase 10，SESSION_STORE=db）：
  *   session_meta    —— 每个会话一行（createdAt / storageVersion）
  *   session_commits —— 提交日志：每次 Storage.commit 一行，writes 是 CommittedWrite[] 的 JSON，seq 是这批的首个序号。
- * 打开会话时按 seq 顺序回放到内存态（server/studio/db-session/storage.ts）。
+ * 打开会话时按 seq 顺序回放到内存态（server/engine/db-session/storage.ts）。
  * 三方言写法与 1758000005000-Spans.ts 一致，幂等。
  */
 export class SessionStore1758000007000 implements MigrationInterface {

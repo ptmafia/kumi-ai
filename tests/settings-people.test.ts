@@ -53,11 +53,11 @@ test("keyDescription：过期时间（放最前，截断时也看得到）、访
   );
 });
 
-test("validateApiKey / toApiKeyPayload：有效天数 0 表示长期有效，这时不发送 expiresInDays（spec §17 第 12 条）", () => {
+test("validateApiKey / toApiKeyPayload：有效天数 0 表示长期有效，这时显式发送 expiresInDays: null（服务端不传时默认 90 天）", () => {
   assert.equal(validateApiKey(EMPTY_KEY).name, "请写清用途，方便日后吊销");
   assert.equal(validateApiKey({ ...EMPTY_KEY, name: "CI", days: "3651" }).days, "请输入 0 到 3650 之间的整数，0 表示长期有效");
   assert.equal(validateApiKey({ ...EMPTY_KEY, name: "CI", days: "1.5" }).days, "请输入 0 到 3650 之间的整数，0 表示长期有效");
-  assert.deepEqual(toApiKeyPayload({ name: " CI ", role: "viewer", agentIds: ["a1"], days: "0" }), { name: "CI", role: "viewer", agentIds: ["a1"] });
+  assert.deepEqual(toApiKeyPayload({ name: " CI ", role: "viewer", agentIds: ["a1"], days: "0" }), { name: "CI", role: "viewer", agentIds: ["a1"], expiresInDays: null });
   assert.deepEqual(toApiKeyPayload({ name: "CI", role: "editor", agentIds: [], days: "30" }), { name: "CI", role: "editor", agentIds: [], expiresInDays: 30 });
   // 有效期是选择项，默认 90 天（日文评审第 21 条）；每个选项都能通过校验
   assert.equal(EMPTY_KEY.days, "90");

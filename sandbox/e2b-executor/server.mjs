@@ -1,8 +1,8 @@
 /**
- * Pi Studio Skill 脚本执行服务 —— E2B 实现
+ * Kumi Skill 脚本执行服务 —— E2B 实现
  *
  * 实现 docs/SANDBOX.md 约定的协议，把技能脚本放进 E2B 云沙箱执行。
- * 这是一个**独立进程、独立依赖**的服务，不属于 Pi Studio 主程序：
+ * 这是一个**独立进程、独立依赖**的服务，不属于 Kumi 主程序：
  * 主程序只通过「模型与设置 → 技能脚本执行」里的 URL + Bearer Token 调用它。
  *
  * 协议（docs/SANDBOX.md）：
@@ -34,9 +34,9 @@ const TEMPLATE = process.env.E2B_TEMPLATE || "base";
 const SANDBOX_TIMEOUT_MS = Number(process.env.SANDBOX_TIMEOUT_MS || 120_000);
 /** 单条命令的执行上限，必须小于沙箱存活上限 */
 const COMMAND_TIMEOUT_MS = Number(process.env.COMMAND_TIMEOUT_MS || 60_000);
-/** Pi Studio 侧请求正文上限是 2MB，这里独立再挡一次 */
+/** Kumi 侧请求正文上限是 2MB，这里独立再挡一次 */
 const MAX_BODY_BYTES = Number(process.env.MAX_BODY_BYTES || 2 * 1024 * 1024);
-/** Pi Studio 侧结果上限是 120KB，超出部分在这里就截断，不浪费传输 */
+/** Kumi 侧结果上限是 120KB，超出部分在这里就截断，不浪费传输 */
 const MAX_OUTPUT_BYTES = Number(process.env.MAX_OUTPUT_BYTES || 120 * 1024);
 /** 同时运行的沙箱数上限 */
 const MAX_CONCURRENCY = Number(process.env.MAX_CONCURRENCY || 4);
@@ -44,7 +44,7 @@ const MAX_CONCURRENCY = Number(process.env.MAX_CONCURRENCY || 4);
 const DEDUPE_TTL_MS = Number(process.env.DEDUPE_TTL_MS || 10 * 60_000);
 
 const WORK_DIR = "/home/user/skill";
-/** 有状态沙箱的工作目录（Studio 把技能包同步到 /home/user/skills/<name>/） */
+/** 有状态沙箱的工作目录（Kumi 把技能包同步到 /home/user/skills/<name>/） */
 const ENV_HOME = "/home/user";
 /** 有状态沙箱空闲多久后回收（同时也是 E2B 侧的存活上限，每次使用会续期） */
 const ENV_IDLE_MS = Number(process.env.ENV_IDLE_MS || SANDBOX_TIMEOUT_MS);
@@ -333,7 +333,7 @@ async function envOpen(key) {
 }
 
 /**
- * /env/close：Studio 每次运行结束都会调——这里只是"释放句柄"，沙箱本身按 key 保留给同一会话的下一次运行
+ * /env/close：Kumi 每次运行结束都会调——这里只是"释放句柄"，沙箱本身按 key 保留给同一会话的下一次运行
  * （spec：同 key 复用、空闲 ENV_IDLE_MS 后回收）；否则上一轮写的文件下一轮全丢。带 destroy:true 才 kill。
  */
 async function envClose(id, destroy = false) {

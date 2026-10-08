@@ -37,7 +37,7 @@ test("readLastAgent / writeLastAgent：没有 localStorage 时不抛异常，读
   assert.doesNotThrow(() => writeLastAgent("w1", "a"));
 });
 
-test("readLastAgent / writeLastAgent：按工作空间区分，key 是 pi-last-agent:<workspaceId>", (t) => {
+test("readLastAgent / writeLastAgent：按工作空间区分，key 是 kumi-last-agent:<workspaceId>", (t) => {
   const original = (globalThis as any).localStorage;
   const store = new Map<string, string>();
   (globalThis as any).localStorage = {
@@ -50,5 +50,14 @@ test("readLastAgent / writeLastAgent：按工作空间区分，key 是 pi-last-a
   writeLastAgent("w1", "a1");
   assert.equal(readLastAgent("w1"), "a1");
   assert.equal(readLastAgent("w2"), null);
-  assert.equal(store.get("pi-last-agent:w1"), "a1");
+  assert.equal(store.get("kumi-last-agent:w1"), "a1");
+});
+
+test("demoNotice：没有模型连接时只有所有者有「去添加模型」；已有连接时能编辑的人去 Agent 里选模型，查看者不给链接", async () => {
+  const { demoNotice } = await import("../src/features/home/demoNotice.ts");
+  assert.deepEqual(demoNotice({ role: "owner", hasProvider: false, agentId: "a1" }), { text: "演示模式 · 未连接真实模型。", link: { label: "去添加模型", href: "#/settings/models" } });
+  for (const role of ["editor", "viewer"] as const) assert.equal(demoNotice({ role, hasProvider: false, agentId: "a1" }).link, undefined);
+  assert.match(demoNotice({ role: "editor", hasProvider: false, agentId: "a1" }).text, /联系工作空间所有者/);
+  for (const role of ["owner", "editor"] as const) assert.deepEqual(demoNotice({ role, hasProvider: true, agentId: "a 1" }).link, { label: "去选择模型", href: "#/agents/a%201" });
+  assert.deepEqual(demoNotice({ role: "viewer", hasProvider: true, agentId: "a1" }), { text: "演示模式 · 这个 Agent 还没选模型。" });
 });

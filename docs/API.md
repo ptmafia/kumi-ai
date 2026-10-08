@@ -3,7 +3,7 @@
 前缀 `/api`，JSON 请求与响应。认证有两种：
 
 - **登录 cookie**（管理界面）：工作空间请求带 `x-workspace-id`。该头只是工作空间选择，服务端必须同时验证登录用户的成员关系。
-- **API Key**（外部系统）：`Authorization: Bearer pi_...`。Key 自带工作空间、角色与 Agent 作用域，不需要 `x-workspace-id`。限定了 Agent 的 Key 只能访问这些 Agent 的会话、运行、审批，只能修改这些 Agent 本身，不能建或改其他资源；任何 Key 都不能建工作空间。Bearer 请求跳过 Origin 校验（CSRF 只对浏览器 Cookie 有意义），但受每分钟 60 次的限流。
+- **API Key**（外部系统）：`Authorization: Bearer kumi_...`。Key 自带工作空间、角色与 Agent 作用域，不需要 `x-workspace-id`。限定了 Agent 的 Key 只能访问这些 Agent 的会话、运行、审批，只能修改这些 Agent 本身，不能建或改其他资源；任何 Key 都不能建工作空间。Bearer 请求跳过 Origin 校验（CSRF 只对浏览器 Cookie 有意义），但受每分钟 60 次的限流。
 
 | 方法                 | 路径                         | 用途                                     |
 | -------------------- | ---------------------------- | ---------------------------------------- |
@@ -54,7 +54,7 @@
 | GET / PATCH / DELETE | /sessions/:id                | 读取、重命名或归档、删除                 |
 | GET                  | /sessions/:id/export         | JSON 导出                                |
 | POST                 | /sessions/:id/runs           | input 字符串开始运行，返回 runId         |
-| GET                  | /runs/:id/spans              | 这次运行的遥测 span：`studio.run` 根 span（子 Agent 为 `studio.subagent`）与挂在其下的 harness 钩子 span；属性已脱敏 |
+| GET                  | /runs/:id/spans              | 这次运行的遥测 span：`kumi.run` 根 span（子 Agent 为 `kumi.subagent`）与挂在其下的 harness 钩子 span；属性已脱敏 |
 | GET                  | /sessions/:id/tree           | 会话树：节点（lane 归属、预览、标签）、主分支 tip、每条用户消息的兄弟信息 |
 | POST                 | /sessions/:id/navigate       | `{ targetId }` 把主分支 tip 切到某个条目（null 回到起点）；运行中 409 |
 | POST                 | /sessions/:id/resend         | `{ entryId, input? }` 从主分支上的用户消息重发（input 缺省 = 原文，即重新生成），形成兄弟分支，返回 runId |
@@ -65,7 +65,7 @@
 | POST                 | /actions/:id/decision        | approved 布尔值确认或拒绝，可带 reason   |
 | POST                 | /agents/:id/runs             | 一步式发起运行，`?stream=1` 直接回 SSE   |
 | POST                 | /agents/:id/auto-approve     | 把工具加入或移出免审批白名单             |
-| GET / POST           | /api-keys                    | 列出、创建 API Key（明文只回一次）       |
+| GET / POST           | /api-keys                    | 列出、创建 API Key（明文只回一次）：`{ name, role?, agentIds?, expiresInDays? }`；`expiresInDays` 不传默认 90 天，传 `null` 长期有效 |
 | DELETE               | /api-keys/:id                | 吊销 API Key                             |
 | GET                  | /resources/:id/versions      | 列出资源修改历史                         |
 | POST                 | /resources/:id/rollback      | 回滚到指定 version                       |
@@ -100,7 +100,7 @@
 
 ```bash
 curl -N -X POST "http://127.0.0.1:3008/api/agents/<agentId>/runs?stream=1" \
-  -H "Authorization: Bearer pi_xxx" \
+  -H "Authorization: Bearer kumi_xxx" \
   -H "Content-Type: application/json" \
   -H "Idempotency-Key: your-unique-key" \
   -d '{"input":"帮我分析这周的投放数据"}'

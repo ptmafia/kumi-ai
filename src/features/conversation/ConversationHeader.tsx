@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { Archive, ChevronDown, FlaskConical, Pencil, Share2 } from "lucide-react";
 import type { AgentConfig, Bootstrap, Resource, Run, Session } from "../../../shared/types";
+import type { Turn } from "./types";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { StatusPill } from "@/components/StatusPill";
 import { Button } from "@/components/ui/button";
@@ -8,9 +9,8 @@ import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { agentCapabilities, agentModelLabel, isDemoAgent } from "@/app/agentInfo";
 import { go } from "@/app/useRoute";
-import { formatTokens } from "@/lib/format";
 import { isImeComposing } from "@/lib/ime";
-import { sessionStats } from "./stats";
+import { sessionStatsText } from "./stats";
 import { t } from "@/lib/i18n";
 
 /** 会话页头（spec §7.1）：标题点击就地改名、Agent 胶囊（小卡片）、演示与归档标签、累计统计、⋯ 菜单。 */
@@ -20,6 +20,8 @@ export function ConversationHeader({
   agent,
   data,
   runs,
+  turns,
+  otherBranchTurns = 0,
   canEdit,
   onRename,
   onShare,
@@ -30,6 +32,10 @@ export function ConversationHeader({
   agent?: Resource<AgentConfig>;
   data: Bootstrap;
   runs: Run[];
+  /** 当前显示的轮次（一问一答算一轮） */
+  turns: Turn[];
+  /** 其他分支上的提问数：「N 轮」与同一行的工具调用、tokens、费用一样按整个会话算 */
+  otherBranchTurns?: number;
   canEdit: boolean;
   onRename: (name: string) => Promise<void>;
   /** 能分享时给：页头上可见的「分享」按钮（日文评审 #17） */
@@ -40,11 +46,7 @@ export function ConversationHeader({
   const [value, setValue] = useState(title);
   // Enter / Esc 之后输入框被卸载，浏览器可能还会补发一次 blur：同一次编辑只结束一次，Esc 不能被 blur 当成提交
   const settled = useRef(false);
-  const stats = sessionStats(runs);
-  const statsText =
-    t("{turns} 轮 · {tools} 次工具调用", { turns: stats.turns, tools: stats.toolCalls }) +
-    (stats.tokens !== null ? ` · ${formatTokens(stats.tokens)} tokens` : "") +
-    (stats.cost !== null && stats.cost > 0 ? ` · $${stats.cost < 0.01 ? stats.cost.toFixed(5) : stats.cost.toFixed(3)}` : "");
+  const statsText = sessionStatsText(runs, turns, otherBranchTurns);
   const finish = async (save: boolean) => {
     if (settled.current) return;
     settled.current = true;
@@ -53,7 +55,7 @@ export function ConversationHeader({
     if (save && v && v !== title) await onRename(v);
   };
   return (
-    <header className="flex h-12 shrink-0 items-center gap-2.5 border-b border-divider px-5">
+    <header className="flex h-12 shrink-0 items-center gap-2.5 border-b border-divider px-3 sm:px-5">
       {editing ? (
         <Input
           autoFocus
@@ -102,15 +104,16 @@ export function ConversationHeader({
           {t("已归档")}
         </StatusPill>
       )}
-      {/* 英文 / 日文更长：统计可以截断（悬停看全文），不把会话名挤没 */}
+      {/* 英文 / 日文更长：统计可以截断（悬停看全文），不把会话名挤没；窄屏收进 ⋯ 菜单（ConversationPage） */}
       {/* 含日文的文字不用等宽字体，数字用等宽数字（日文评审 #11） */}
-      <span className="ml-auto min-w-0 truncate font-sans text-caption tabular-nums text-ink-3" title={statsText}>
+      <span className="ml-auto hidden min-w-0 truncate font-sans text-caption tabular-nums text-ink-3 sm:inline" title={statsText}>
         {statsText}
       </span>
+      <span className="ml-auto sm:hidden" />
       {onShare && (
-        <Button variant="ghost" size="sm" className="shrink-0 whitespace-nowrap" onClick={onShare}>
+        <Button variant="ghost" size="sm" className="shrink-0 whitespace-nowrap" onClick={onShare} aria-label={t("分享")}>
           <Share2 />
-          {t("分享")}
+          <span className="hidden sm:inline">{t("分享")}</span>
         </Button>
       )}
       {menu}
@@ -125,10 +128,12 @@ function AgentChip({ agent, data, canEdit }: { agent: Resource<AgentConfig>; dat
       <PopoverTrigger asChild>
         <button
           type="button"
+          aria-label={agent.name}
           className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border-strong bg-surface py-0.5 pr-2 pl-0.5 text-caption text-ink-2 outline-none transition-colors duration-120 hover:bg-hover focus-visible:shadow-focus"
         >
           <AgentAvatar color={agent.data.color} size="xs" />
-          {agent.name}
+          {/* 窄屏只留头像：会话名更要紧，Agent 名点开小卡片能看到 */}
+          <span className="hidden max-w-48 truncate sm:inline">{agent.name}</span>
           <ChevronDown className="size-3" />
         </button>
       </PopoverTrigger>

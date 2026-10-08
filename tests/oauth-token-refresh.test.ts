@@ -3,7 +3,7 @@
  *
  * updatedAt 在本项目里表示"这份资源的配置被人改过"，工具层拿它做运行中的权限
  * 复核：注册工具时快照一次，每次调用前比对，不一致就中断本次运行
- * （server/studio/tools.ts 第三层检查，server/runtime.ts 同处）。
+ * （server/engine/tools.ts 第三层检查，server/runtime.ts 同处）。
  *
  * 曾经的问题：server/oauth.ts 的 writeAuth 把 secret 和 updatedAt 一起写，而
  * saveTokens 会在 access token 到期时被 MCP SDK 自动调用。结果每次静默续期都被
@@ -11,7 +11,7 @@
  * 「MCP 权限或配置已变更，请重新发起任务」，新开会话重新快照才恢复，然后到期
  * 再犯。用户侧的现象就是"MCP 用一段时间就坏，重开会话就好"。
  *
- * 注意与 studio-tools.test.ts 里那条「执行前权限复核：MCP 资源在注册之后被编辑过
+ * 注意与 engine-tools.test.ts 里那条「执行前权限复核：MCP 资源在注册之后被编辑过
  * （updatedAt 漂移）时拒绝」的分工：那条测的是**真的改了配置**要中断，行为正确、
  * 保持不变；这里测的是**凭证轮换**不算配置变更。两者必须同时成立。
  */
@@ -24,7 +24,7 @@ await setupTestDb("oauth-refresh");
 after(async () => { await teardownTestDb(); });
 
 const { id, now, encrypt } = await import("../server/store");
-const { StudioOAuthProvider } = await import("../server/oauth");
+const { KumiOAuthProvider } = await import("../server/oauth");
 
 /** 直接落一条 mcp 资源，避开上层的鉴权与校验——这里只关心 updatedAt 的行为 */
 async function seedMcpResource() {
@@ -49,7 +49,7 @@ const readRow = async (rid: string) => {
 };
 
 const providerFor = (wsId: string, rid: string) =>
-  new StudioOAuthProvider(
+  new KumiOAuthProvider(
     { workspaceId: wsId, userId: "usr_fixture", role: "owner" } as never,
     rid,
     "http://127.0.0.1:3008",
@@ -155,7 +155,7 @@ test("真正改配置仍然会推动 updatedAt（对照组，确保没把复核�
  * 导致运行中的复核误判"，将来任何人在别的地方（连接状态回写、工具列表刷新、
  * 健康检查……）再写一次 updatedAt，上面的测试都不会红，线上现象却会复发。
  *
- * 复核判据分布在四个消费点（server/runtime.ts 两处、server/studio/tools.ts
+ * 复核判据分布在四个消费点（server/runtime.ts 两处、server/engine/tools.ts
  * 两处），在消费点逐个打补丁要改四处还会让逻辑变复杂；守住写入源头只要一条
  * 规则。所以这里直接扫源码：谁想推动 updatedAt，必须先来改这条白名单，并在
  * 改的时候想清楚"这算不算用户改了配置"。

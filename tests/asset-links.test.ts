@@ -25,7 +25,7 @@ await addMember(ws, "u_lk_bob", "editor");
 await seedWorkspace({ workspaceId: "ws_links_other", userId: "u_lk_outsider", name: "Other" });
 const cookieOf = async (userId: string) => {
   await insertRow("auth_sessions", { token: sha("tok_" + userId), userId, expiresAt: Date.now() + 3600_000 });
-  return `pi_session=tok_${userId}`;
+  return `kumi_session=tok_${userId}`;
 };
 const OWNER = await cookieOf("u_lk_owner");
 const ALICE = await cookieOf("u_lk_alice");
@@ -94,7 +94,7 @@ test("公开链接：默认关闭；开启后页面可匿名只读打开；不�
 });
 
 test("公开文件：一律下载（attachment、沙箱 CSP、nosniff），不在本站源下内联", async () => {
-  const { storeAssetBytes } = await import("../server/studio/assets");
+  const { storeAssetBytes } = await import("../server/engine/assets");
   const bytes = new TextEncoder().encode("<script>alert(1)</script>");
   const shaHex = await storeAssetBytes(alice, bytes);
   const f = await repo.createAsset(alice, "file", "x.html", { fileName: "x.html", mimeType: "text/html", size: bytes.length, sha: shaHex });

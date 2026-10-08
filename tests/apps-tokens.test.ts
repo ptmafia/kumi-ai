@@ -1,4 +1,4 @@
-/** 应用令牌（spec 2026-10-06 §4.3 / §8.3）：工具后端回调 Studio 用的短期令牌。 */
+/** 应用令牌（spec 2026-10-06 §4.3 / §8.3）：工具后端回调 Kumi 用的短期令牌。 */
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -16,8 +16,8 @@ after(async () => {
   await platform.close();
   await teardownTestDb();
 });
-const apps = await import("../server/studio/apps/installs");
-const { issueAppToken, resolveAppToken } = await import("../server/studio/apps/tokens");
+const apps = await import("../server/engine/apps/installs");
+const { issueAppToken, resolveAppToken } = await import("../server/engine/apps/tokens");
 const { workspaceRedactor } = await import("../server/redact");
 
 const { ctx } = await seedWorkspace({ workspaceId: "ws_tok", userId: "u_tok", name: "Tok" });
@@ -87,7 +87,7 @@ test("API Key 不能调应用与商店接口（应用是给登录用户用的界
   const { createApiKey } = await import("../server/store");
   const issued: any = await createApiKey(ctx, "脚本", "editor", [], null);
   const key = issued.secret ?? issued.key ?? issued.token;
-  assert.match(String(key), /^pi_/);
+  assert.match(String(key), /^kumi_/);
   for (const [path, method, body] of [["/api/apps", "GET", undefined], [`/api/apps/${encodeURIComponent(ref)}/invoke`, "POST", { capability: "data.get", args: { scope: "user", key: "k" } }], ["/api/store/listings", "GET", undefined]] as const) {
     const r = await fetch(base + path, { method, headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
     assert.equal(r.status, 403, path);

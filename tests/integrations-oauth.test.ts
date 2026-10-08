@@ -113,7 +113,7 @@ const bob = await addMember(ws, "u_io_bob", "editor");
 await addMember(ws, "u_io_viewer", "viewer");
 const cookieOf = async (userId: string) => {
   await insertRow("auth_sessions", { token: sha("tok_" + userId), userId, expiresAt: Date.now() + 3600_000 });
-  return `pi_session=tok_${userId}`;
+  return `kumi_session=tok_${userId}`;
 };
 const OWNER = await cookieOf("u_io_owner");
 const ALICE = await cookieOf("u_io_alice");
@@ -196,7 +196,7 @@ test("发起：授权地址带齐协议参数、PKCE S256 与 authParams；state
   assert.equal(data.kind, "integration");
   assert.equal(data.scope, "workspace");
   assert.equal(createHash("sha256").update(data.verifier).digest("base64url"), q.get("code_challenge"));
-  assert.match(s.setCookie, new RegExp(`^pi_oauth_${s.state}=1;`));
+  assert.match(s.setCookie, new RegExp(`^kumi_oauth_${s.state}=1;`));
   assert.match(s.setCookie, /Path=\/api\/integrations\/oauth;/);
   assert.match(s.setCookie, /HttpOnly/);
   assert.match(s.setCookie, /SameSite=Lax/);
@@ -226,13 +226,13 @@ test("回调：没有 state Cookie 拒绝（不换 token、state 仍可用）；
   assert.equal(stranger.status, 403);
   assert.match(stranger.type, /text\/html/);
   assert.equal(fake.calls.length, before, "别的浏览器回调不能换 token");
-  const wrong = await callback(`code=${s.code}&state=${s.state}`, "pi_oauth_other-state=1");
+  const wrong = await callback(`code=${s.code}&state=${s.state}`, "kumi_oauth_other-state=1");
   assert.equal(wrong.status, 403);
 
   const ok = await callback(`code=${s.code}&state=${s.state}`, s.cookie);
   assert.equal(ok.status, 200, ok.text);
   // 成功页经同源频道通知本站页面刷新（发起授权的页面回 ack 后自己关掉）；失败页不带脚本
-  assert.match(ok.text, /new BroadcastChannel\("pi-integration-oauth"\)/);
+  assert.match(ok.text, /new BroadcastChannel\("kumi-integration-oauth"\)/);
   assert.ok(!stranger.text.includes("<script>"));
   assert.equal(fake.calls.length, before + 1);
   const tc = fake.calls.at(-1)!;
@@ -382,7 +382,7 @@ test("MCP 的回调不兑现系统集成的 state（反之亦然），state 留�
   // MCP 发起的 state（data 为空）：集成回调不认
   const { rememberPendingAuth } = await import("../server/oauth.ts");
   await rememberPendingAuth("mcp-state-for-test-1234567890", { workspaceId: ws, resourceId: "mcp_x", userId: "u_io_owner" });
-  assert.equal((await callback(`code=x&state=mcp-state-for-test-1234567890`, "pi_oauth_mcp-state-for-test-1234567890=1")).status, 400);
+  assert.equal((await callback(`code=x&state=mcp-state-for-test-1234567890`, "kumi_oauth_mcp-state-for-test-1234567890=1")).status, 400);
   assert.ok(await findRow("oauth_states", { state: "mcp-state-for-test-1234567890" }));
 });
 

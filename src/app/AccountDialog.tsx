@@ -11,7 +11,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { t } from "@/lib/i18n";
 
 /** 让外壳重新拉一次 bootstrap（改了名字之后侧栏、成员列表要跟着变）。useBootstrap 监听这个事件 */
-export const REFRESH_EVENT = "pi:refresh-bootstrap";
+export const REFRESH_EVENT = "kumi:refresh-bootstrap";
 
 export const MIN_PASSWORD = 10;
 export type PasswordDraft = { current: string; next: string; confirm: string };

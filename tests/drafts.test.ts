@@ -20,8 +20,8 @@ function withStorage(fn: (m: Map<string, string>) => void) {
 }
 
 test("draftKey：按工作空间 + 会话区分；首页单独一个", () => {
-  assert.equal(draftKey("w1", "s1"), "pi-draft:w1:s1");
-  assert.equal(draftKey("w1", "home"), "pi-draft:w1:home");
+  assert.equal(draftKey("w1", "s1"), "kumi-draft:w1:s1");
+  assert.equal(draftKey("w1", "home"), "kumi-draft:w1:home");
   assert.notEqual(draftKey("w1", "s1"), draftKey("w2", "s1"));
 });
 

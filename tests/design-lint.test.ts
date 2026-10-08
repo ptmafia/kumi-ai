@@ -129,7 +129,7 @@ test("规则 4：带 danger 按钮的文件必须 import ConfirmDialog", () => {
 const IFRAME_ALLOWED = new Set(["src/components/AssetFrame.tsx"]);
 /**
  * 应用的运行窗口（spec 2026-10-06 §3）：应用在 Cloudflare 的另一个域名上，必须保留它自己的源——宿主桥按 event.origin
- * 认应用；不同源下 allow-same-origin 碰不到 Studio。只允许这一个文件、只允许这一串 sandbox。
+ * 认应用；不同源下 allow-same-origin 碰不到 Kumi。只允许这一个文件、只允许这一串 sandbox。
  */
 const APP_FRAME = "src/components/AppFrame.tsx";
 const APP_FRAME_SANDBOX = 'sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-downloads"';
@@ -328,5 +328,26 @@ test("规则 7：旧页面与兼容层已经删除，没有残留引用（spec �
 test("规则 5 补充：<object> 只能出现在 PreviewFrame（E2B 预览）与 FileAsset（PDF 的 blob 预览）里", () => {
   const OBJECT_ALLOWED = new Set(["src/components/PreviewFrame.tsx", "src/features/assets/FileAsset.tsx"]);
   const bad = files.filter((f) => /<object\b/.test(f.s) && !OBJECT_ALLOWED.has(f.p)).map((f) => f.p);
+  assert.deepEqual(bad, []);
+});
+
+test("规则 8：按语言调整断行的元素选择器规则放在 @layer base 里，不盖过 truncate / whitespace-nowrap 等工具类", () => {
+  // 不分层的规则优先级高于所有分层规则：曾经 `:lang(zh) p { text-wrap: pretty }` 不分层，把 truncate 的不换行冲掉，窄屏列表名称一字一行
+  const css = readFileSync(join(SRC, "styles/base.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const bad: string[] = [];
+  const stack: string[] = [];
+  let head = "";
+  for (const ch of css) {
+    if (ch === "{") {
+      const sel = head.trim();
+      if (!stack.some((s) => s.startsWith("@layer")) && /:lang\(/.test(sel) && /text-wrap|word-break|overflow-wrap|white-space/.test(css.slice(css.indexOf(sel)).split("}")[0])) bad.push(sel);
+      stack.push(sel);
+      head = "";
+    } else if (ch === "}") {
+      stack.pop();
+      head = "";
+    } else if (ch === ";") head = "";
+    else head += ch;
+  }
   assert.deepEqual(bad, []);
 });

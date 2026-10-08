@@ -1,7 +1,7 @@
 /**
  * Cloudflare 执行服务的 /env 协议逻辑（sandbox/cloudflare-executor/src/bridge.js）。
  * 适配对象用 Docker 里的 Linux 容器模拟 Durable Object + Container（GNU 工具链，与 Cloudflare 沙箱同类环境）；
- * bridge 挂进本地 HTTP 服务后，用 Studio 自己的 SandboxExecutionEnv 连上去跑一整套操作——验证的是端到端协议兼容。
+ * bridge 挂进本地 HTTP 服务后，用 Kumi 自己的 SandboxExecutionEnv 连上去跑一整套操作——验证的是端到端协议兼容。
  * 没有 Docker 时跳过。
  */
 import test, { after } from "node:test";
@@ -12,7 +12,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-cf-bridge-"));
+process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "kumi-cf-bridge-"));
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 
@@ -20,14 +20,14 @@ const dockerOk = spawnSync("docker", ["image", "inspect", "python:3.12-slim"], {
 const skip = dockerOk ? false : "需要 Docker 与 python:3.12-slim 镜像";
 
 const { handleEnvRequest, sandboxIdOf, HOME, previewTargetOf } = await import("../sandbox/cloudflare-executor/src/bridge.js");
-const { openSandboxEnv } = await import("../server/studio/sandbox-env");
+const { openSandboxEnv } = await import("../server/engine/sandbox-env");
 const { BACKGROUND_CONTEXT: cc, loadSkills, applyShellOutputUpdate } = await import("@earendil-works/pi-agent-core");
 
 const containers = new Map<string, string>();
 function containerFor(id: string): string {
   let name = containers.get(id);
   if (!name) {
-    name = `pi-cf-bridge-${id}-${process.pid}`;
+    name = `kumi-cf-bridge-${id}-${process.pid}`;
     execFileSync("docker", ["run", "-d", "--rm", "--name", name, "python:3.12-slim", "sleep", "600"], { stdio: "ignore" });
     containers.set(id, name);
   }
@@ -55,13 +55,13 @@ const adapter = (id: string) => ({
   async destroy() {},
 });
 
-test("sandboxIdOf：Studio 的 key 规范化成合法的沙箱 id（DNS 标签）", () => {
+test("sandboxIdOf：Kumi 的 key 规范化成合法的沙箱 id（DNS 标签）", () => {
   assert.equal(sandboxIdOf("ws_ABC/session_1"), "ws-abc-session-1");
   assert.equal(sandboxIdOf("///"), null);
   assert.ok(sandboxIdOf("x".repeat(100))!.length <= 63);
 });
 
-test("bridge 端到端：Studio 的 SandboxExecutionEnv 连上 Cloudflare 桥接逻辑，文件 / 命令 / 预览 / loadSkills 全部可用", { skip, timeout: 180_000 }, async () => {
+test("bridge 端到端：Kumi 的 SandboxExecutionEnv 连上 Cloudflare 桥接逻辑，文件 / 命令 / 预览 / loadSkills 全部可用", { skip, timeout: 180_000 }, async () => {
   const server = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c as Buffer);
@@ -135,7 +135,7 @@ test("沙箱镜像的主进程常驻（实测：python / node 官方镜像的默
 });
 
 test("预览路由（路径形式）：/previews/<沙箱>/<端口>/x 去前缀；以 / 开头的绝对路径（Vite 的 /@vite/client、/src/main.ts）按同源 Referer 回到所属沙箱；/env 协议与外站 Referer 不受影响", () => {
-  const base = "https://pi-studio-sandbox.acme.workers.dev";
+  const base = "https://kumi-sandbox.acme.workers.dev";
   const t = (path: string, referer?: string) => previewTargetOf(new URL(base + path), referer ?? null);
   assert.deepEqual(t("/previews/ws1-s1/5173/src/main.ts?t=1"), { id: "ws1-s1", port: 5173, path: "/src/main.ts" });
   assert.deepEqual(t("/previews/ws1-s1/5173"), { id: "ws1-s1", port: 5173, path: null });

@@ -7,7 +7,7 @@ import { setupTestDb, teardownTestDb, seedWorkspace, insertRow } from "./helpers
 await setupTestDb("run-follow");
 after(teardownTestDb);
 const { now } = await import("../server/store");
-const { followRunEvents } = await import("../server/studio/run-follow");
+const { followRunEvents } = await import("../server/engine/run-follow");
 const { ctx } = await seedWorkspace({ workspaceId: "ws_follow", userId: "u_follow", name: "F" });
 
 test("运行一直在途：轮询很多轮后 signal 上的 abort 监听器不超过 1 个；中止后立即结束", async () => {
@@ -46,7 +46,7 @@ test("跨实例写事件：小 id 比大 id 晚提交（另一个实例写的审
 test("空闲时轮询退避：没有新事件时查询频率降下来（不再每 180ms 打一次库）", async () => {
   await insertRow("sessions", { id: "s_idle", workspaceId: "ws_follow", agentId: "a", name: "s", createdAt: now(), updatedAt: now() });
   await insertRow("runs", { id: "run_idle", workspaceId: "ws_follow", sessionId: "s_idle", status: "awaiting_approval", mode: "live", snapshot: "{}", createdAt: now() });
-  const { _followStatsForTests } = await import("../server/studio/run-follow");
+  const { _followStatsForTests } = await import("../server/engine/run-follow");
   const before = _followStatsForTests().polls;
   const ac = new AbortController();
   const done = followRunEvents(ctx, "run_idle", () => {}, { signal: ac.signal, intervalMs: 10, maxIntervalMs: 200 });

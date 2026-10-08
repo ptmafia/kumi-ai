@@ -16,14 +16,14 @@ process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 
 const { id, now, addResource } = await import("../server/store");
 const { connectMcp } = await import("../server/mcp");
-const { compileAllTools } = await import("../server/studio/tools");
+const { compileAllTools } = await import("../server/engine/tools");
 const { eventsFlushed } = await import("../server/runtime");
 import type { AgentConfig } from "../shared/types";
-import type { StudioToolContext } from "../server/studio/tools";
+import type { ToolContext } from "../server/engine/tools";
 
 const { ctx, workspaceId } = await seedWorkspace({ workspaceId: "ws_mcp_res" });
 
-// 极简 JSON-RPC over HTTP 的 MCP 服务器（与 tests/studio-tools.test.ts 的 fixture 同一写法）。
+// 极简 JSON-RPC over HTTP 的 MCP 服务器（与 tests/engine-tools.test.ts 的 fixture 同一写法）。
 // dropNextCall：下一次 tools/call 直接掐断连接（请求已到达服务端、但客户端拿不到响应）。
 let dropNextCall = 0;
 let inits = 0;
@@ -147,7 +147,7 @@ test("断开后并行的多个调用只重连一次（单飞），而且都成�
   }
 });
 
-async function makeTc(mcpServers: any[]): Promise<StudioToolContext> {
+async function makeTc(mcpServers: any[]): Promise<ToolContext> {
   const cfg: Partial<AgentConfig> = {
     prompt: "",
     providerId: "demo",

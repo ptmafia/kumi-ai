@@ -15,7 +15,7 @@ export type DbConfig =
 export function resolveDbConfig(env: NodeJS.ProcessEnv = process.env): DbConfig {
   const dataDir = resolve(env.DATA_DIR || "./data");
   const url = (env.DATABASE_URL || "").trim();
-  if (!url) return { type: "better-sqlite3", database: join(dataDir, "studio.sqlite") };
+  if (!url) return { type: "better-sqlite3", database: join(dataDir, "kumi.sqlite") };
   if (url.startsWith("file:"))
     return { type: "better-sqlite3", database: resolve(url.slice("file:".length)) };
   if (url.startsWith("postgres://") || url.startsWith("postgresql://"))
@@ -23,7 +23,7 @@ export function resolveDbConfig(env: NodeJS.ProcessEnv = process.env): DbConfig 
   if (url.startsWith("mysql://")) return { type: "mysql", url };
   throw new Error(
     `DATABASE_URL 的协议无法识别：${url.split("://")[0]}://…\n` +
-      `支持的形式：file:./data/studio.sqlite、postgres://…、postgresql://…、mysql://…\n` +
+      `支持的形式：file:./data/kumi.sqlite、postgres://…、postgresql://…、mysql://…\n` +
       `不配置 DATABASE_URL 则默认使用 sqlite。`,
   );
 }

@@ -1,7 +1,7 @@
 // 英文：components 模块的译文（键 = 简体中文源文案；同一句在不同位置意思不同时用「语境::原文」区分）。
 const dict: Record<string, string> = {
   "应用地址不可用。": "The app URL isn't available.",
-  "Studio 出错了": "Studio ran into a problem",
+  "Kumi 出错了": "Kumi ran into a problem",
   "页面遇到了意外错误，刷新后通常就能恢复。": "The page hit an unexpected error. Refreshing usually fixes it.",
   "刷新": "Refresh",
   "侧栏加载失败": "Couldn't load the sidebar",

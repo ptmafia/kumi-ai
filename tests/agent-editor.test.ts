@@ -176,3 +176,13 @@ test("BasicSection（可编辑）：可以删除开场问题；满 4 条后「�
   assert.match(html, /<button[^>]*disabled=""[^>]*>.*?添加开场问题/);
   assert.match(html, /最多 4 条/);
 });
+
+test("SectionNav：分区页签单行、放不下时横向滚动（不折成两行）；行尾可放固定内容（窄屏的「调试」按钮）", async () => {
+  const { SectionNav } = await import("../src/features/agents/editor/SectionNav.tsx");
+  const items = [{ id: "basic", label: "Overview" }, { id: "prompt", label: "Instructions" }] as any;
+  const html = renderToStaticMarkup(h(SectionNav, { items, active: "basic", onJump: () => {}, trailing: h("button", null, "调试") }));
+  const nav = html.match(/<nav[^>]*>/)![0];
+  assert.doesNotMatch(nav, /flex-wrap/);
+  assert.match(nav, /overflow-x-auto/);
+  assert.match(html, /<\/nav><div[^>]*><button>调试<\/button><\/div>/);
+});

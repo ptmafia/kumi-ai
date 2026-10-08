@@ -32,7 +32,7 @@ await addMember(ws, "u_fp_bob", "editor");
 await addMember(ws, "u_fp_carol", "editor");
 const cookieOf = async (userId: string) => {
   await insertRow("auth_sessions", { token: sha("tok_" + userId), userId, expiresAt: Date.now() + 3600_000 });
-  return `pi_session=tok_${userId}`;
+  return `kumi_session=tok_${userId}`;
 };
 const OWNER = await cookieOf("u_fp_owner");
 const ALICE = await cookieOf("u_fp_alice");
@@ -148,7 +148,7 @@ test("Agent 运行时加载它绑定的工具不受目录权限影响（工具�
   const a = await addResource(alice, "agent", "用私有工具的 Agent", agentData({ toolIds: [tool.id] }));
   const bob = { workspaceId: ws, userId: "u_fp_bob", role: "editor" as const, trusted: true }; // 与运行时（wiring.ts）相同
   await insertRow("sessions", { id: "s_fp_run", workspaceId: ws, agentId: a.id, name: "s", createdAt: now(), updatedAt: now() });
-  const { compileTools } = await import("../server/studio/tools");
+  const { compileTools } = await import("../server/engine/tools");
   const tc: any = { ctx: bob, agentId: a.id, runId: "r", sessionId: "s_fp_run", skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [a.id], mcpServers: [], mcpConnections: [] };
   const names = (await compileTools(tc)).map((t) => t.name);
   assert.ok(names.includes("tool_" + tool.id.slice(-12)), "绑定的工具照常可用");

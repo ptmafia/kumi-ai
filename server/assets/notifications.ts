@@ -1,5 +1,5 @@
 // 站内通知（docs/superpowers/specs/2026-10-07-asset-governance-design.md §9.5）：有人分享给你、把资产转给你、离职交接给你。
-// 发通知永远不打断主操作（失败只记日志）。按工作空间隔离，游标分页，保留期清理见 server/studio/retention.ts。
+// 发通知永远不打断主操作（失败只记日志）。按工作空间隔离，游标分页，保留期清理见 server/engine/retention.ts。
 import { randomUUID } from "node:crypto";
 import { In, IsNull, LessThan } from "typeorm";
 import { repo } from "../db/data-source.ts";

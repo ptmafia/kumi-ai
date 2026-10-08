@@ -80,7 +80,7 @@ export function ApiKeysPage({ data }: { data: Bootstrap }) {
 
   return (
     <>
-      <SettingsHeader title="API Key" description={t("供外部系统调用 Agent。Key 只在创建时显示一次。")} action={create} />
+      <SettingsHeader title={t("API Key")} description={t("供外部系统调用 Agent。Key 只在创建时显示一次。")} action={create} />
       {load.status === "loading" && (
         <div className="mx-4 md:mx-8 flex flex-col gap-2" aria-label={t("正在加载 API Key")}>
           <Skeleton className="h-16" />
@@ -92,7 +92,7 @@ export function ApiKeysPage({ data }: { data: Bootstrap }) {
         <EmptyState className="flex-none" icon={KeyRound} title={t("还没有 API Key")} description={t("创建后，外部系统可以用它调用 Agent。")} action={create} />
       )}
       {load.status === "ready" && load.keys.length > 0 && (
-        <ul aria-label="API Key" className="mx-4 md:mx-8 mt-0 mb-6 list-none overflow-hidden rounded-lg border border-border-soft bg-surface p-0">
+        <ul aria-label={t("API Key")} className="mx-4 md:mx-8 mt-0 mb-6 list-none overflow-hidden rounded-lg border border-border-soft bg-surface p-0">
           {load.keys.map((k) => (
             <ResourceRow
               key={k.id}
@@ -200,7 +200,7 @@ function ApiKeyDrawer({
         open={open}
         onClose={guard.requestClose}
         busy={saving}
-        eyebrow="API Key"
+        eyebrow={t("API Key")}
         title={t("创建 API Key")}
         footer={
           <div className="flex w-full justify-end gap-2">

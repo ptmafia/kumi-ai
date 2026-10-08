@@ -19,5 +19,8 @@ const dict: Record<string, string> = {
   "可用 {skills} 个技能、{tools} 个工具": "Skills: {skills} · Tools: {tools}",
   "演示模式 · 未连接真实模型。": "Demo mode · not connected to a real model. ",
   "去添加模型": "Add a model",
+  "演示模式 · 未连接真实模型，请联系工作空间所有者添加。": "Demo mode · not connected to a real model. Ask the workspace owner to add one.",
+  "演示模式 · 这个 Agent 还没选模型。": "Demo mode · this agent has no model selected. ",
+  "去选择模型": "Choose a model",
 };
 export default dict;

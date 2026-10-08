@@ -18,16 +18,16 @@ const server: Server = createServer((req, res) => void handleApi(req, res));
 await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
 const base = "http://127.0.0.1:" + (server.address() as any).port;
 const { addResource, resource, now, encrypt, sha } = await import("../server/store");
-const { compileTools } = await import("../server/studio/tools");
-const { _setE2bBackendForTests, _resetE2bPoolsForTests, prepareSandbox } = await import("../server/studio/sandbox");
+const { compileTools } = await import("../server/engine/tools");
+const { _setE2bBackendForTests, _resetE2bPoolsForTests, prepareSandbox } = await import("../server/engine/sandbox");
 const { fakeE2bBackend } = await import("./helpers/fake-e2b");
-const { readStoredBytes } = await import("../server/studio/assets");
-const { publishFilesAsApp, rollbackApp, readAppBundle, HISTORY_MAX } = await import("../server/studio/cloudflare-publish");
-const { projectRootOf } = await import("../server/studio/apps/project");
+const { readStoredBytes } = await import("../server/engine/assets");
+const { publishFilesAsApp, rollbackApp, readAppBundle, HISTORY_MAX } = await import("../server/engine/cloudflare-publish");
+const { projectRootOf } = await import("../server/engine/apps/project");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
-import type { StudioToolContext } from "../server/studio/tools";
+import type { ToolContext } from "../server/engine/tools";
 import type { AgentHarnessToolInvocation } from "@earendil-works/pi-agent-core";
 
 const backend = fakeE2bBackend();
@@ -75,7 +75,7 @@ async function session(ctx: Context, existing?: string) {
   const sid = existing ?? `s_ac_${++n}`;
   if (!existing) await insertRow("sessions", { id: sid, workspaceId: ws, agentId: agent.id, name: "s", createdAt: now(), updatedAt: now() });
   await insertRow("runs", { id: `run_${sid}`, workspaceId: ws, sessionId: sid, status: "running", mode: "live", snapshot: "{}", createdAt: now() });
-  const tc: StudioToolContext = { ctx, agentId: agent.id, runId: `run_${sid}`, sessionId: sid, skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agent.id], mcpServers: [], mcpConnections: [] };
+  const tc: ToolContext = { ctx, agentId: agent.id, runId: `run_${sid}`, sessionId: sid, skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agent.id], mcpServers: [], mcpConnections: [] };
   const setup = await prepareSandbox(ctx, sid, []);
   assert.ok("env" in setup);
   tc.env = setup.env;
@@ -92,7 +92,7 @@ async function session(ctx: Context, existing?: string) {
 
 const manifest = { manifestVersion: 1, name: "周报助手", description: "写周报", agents: {}, permissions: ["data.user"] };
 async function writeProject(env: any, dir: string, title: string) {
-  await env.writeFile(`${dir}/studio-app.json`, JSON.stringify(manifest), cc);
+  await env.writeFile(`${dir}/kumi-app.json`, JSON.stringify(manifest), cc);
   await env.writeFile(`${dir}/package.json`, JSON.stringify({ name: "weekly", scripts: { build: "vite build" } }), cc);
   await env.writeFile(`${dir}/src/main.ts`, `document.body.textContent = ${JSON.stringify(title)};`, cc);
   await env.writeFile(`${dir}/node_modules/vite/index.js`, "// 依赖，不进源码快照", cc);
@@ -120,7 +120,7 @@ test("publish_app 同时保存源码快照（跳过 node_modules、.git 与构�
   appId = out.id;
   const app = await resource(owner, appId, "artifact");
   assert.ok(app.data.sourceSha);
-  assert.deepEqual(await zipNames(owner, app.data.sourceSha), ["APP_NOTES.md", "package.json", "src/main.ts", "studio-app.json"]);
+  assert.deepEqual(await zipNames(owner, app.data.sourceSha), ["APP_NOTES.md", "kumi-app.json", "package.json", "src/main.ts"]);
   assert.equal(app.data.history[0].changes, "首个版本：填写要点生成周报");
   assert.equal(app.data.history.length, 1);
   assert.equal(app.data.history[0].version, 1);
@@ -132,11 +132,11 @@ test("publish_app 同时保存源码快照（跳过 node_modules、.git 与构�
 test("发布目录就是项目根（纯静态）：源码 = 发布目录本身（含 manifest），公开文件里仍不含 manifest；项目放在家目录根时不存源码并说明原因", async () => {
   const s = await session(owner);
   await s.env.writeFile("/home/user/projects/plain/index.html", "<h1>plain</h1>", cc);
-  await s.env.writeFile("/home/user/projects/plain/studio-app.json", JSON.stringify({ ...manifest, name: "plain" }), cc);
+  await s.env.writeFile("/home/user/projects/plain/kumi-app.json", JSON.stringify({ ...manifest, name: "plain" }), cc);
   const out = await s.call("publish_app", { path: "/home/user/projects/plain", name: "plain" });
   const app = await resource(owner, out.id, "artifact");
-  assert.deepEqual(await zipNames(owner, app.data.sourceSha), ["index.html", "studio-app.json"]);
-  assert.equal((await readAppBundle(owner, out.id))["/studio-app.json"], undefined);
+  assert.deepEqual(await zipNames(owner, app.data.sourceSha), ["index.html", "kumi-app.json"]);
+  assert.equal((await readAppBundle(owner, out.id))["/kumi-app.json"], undefined);
   await s.env.writeFile("/home/user/dist/index.html", "<h1>loose</h1>", cc);
   const loose = await s.call("publish_app", { path: "/home/user/dist", name: "loose" });
   assert.equal(loose.published, true);
@@ -219,7 +219,7 @@ test("发布历史最多保留 HISTORY_MAX 条（更早的丢掉）", async () =
 });
 
 test("没有源码快照的应用：open_app_project 恢复构建产物 + manifest + tools.js 作为起点，并说明", async () => {
-  const bare = await publishFilesAsApp(owner, cfg, "bare", { "/index.html": Buffer.from("<h1>bare</h1>"), "/.studio/tools.js": Buffer.from("export default {}") }, { manifest: { ...manifest, name: "bare" } as any });
+  const bare = await publishFilesAsApp(owner, cfg, "bare", { "/index.html": Buffer.from("<h1>bare</h1>"), "/.kumi/tools.js": Buffer.from("export default {}") }, { manifest: { ...manifest, name: "bare" } as any });
   assert.equal(bare.data.sourceSha, undefined);
   const s = await session(owner);
   const opened = await s.call("open_app_project", { app: bare.id });
@@ -227,12 +227,12 @@ test("没有源码快照的应用：open_app_project 恢复构建产物 + manife
   assert.match(opened.note, /没有保存源码/);
   assert.equal(opened.context.notesMissing, true);
   assert.match(opened.contextHint, /还没有 APP_NOTES\.md/);
-  for (const f of ["index.html", "studio-app.json", "tools.js"]) assert.equal((await s.env.fileInfo(`${opened.path}/${f}`, cc)).ok, true, f);
-  assert.equal((await s.env.fileInfo(`${opened.path}/.studio`, cc)).ok, false);
+  for (const f of ["index.html", "kumi-app.json", "tools.js"]) assert.equal((await s.env.fileInfo(`${opened.path}/${f}`, cc)).ok, true, f);
+  assert.equal((await s.env.fileInfo(`${opened.path}/.kumi`, cc)).ok, false);
 });
 
 test("资产库「发布为应用」也保存源码：HTML 是它自己；项目包是除构建目录外的文件", async () => {
-  const { publishAsset } = await import("../server/studio/cloudflare-publish");
+  const { publishAsset } = await import("../server/engine/cloudflare-publish");
   const html = await addResource(owner, "artifact", "看板", { format: "html", content: "<h1>看板</h1>", description: "", agentId: "", sessionId: "" });
   const app = await publishAsset(owner, html.id, { name: "board" });
   assert.deepEqual(await zipNames(owner, app.data.sourceSha!), ["index.html"]);
@@ -241,7 +241,7 @@ test("资产库「发布为应用」也保存源码：HTML 是它自己；项目
 // ---- HTTP：前置条件、创建入口、制作中、版本、模板 ----
 const cookieOf = async (userId: string) => {
   await insertRow("auth_sessions", { token: sha("tok_" + userId), userId, expiresAt: Date.now() + 3600_000 });
-  return `pi_session=tok_${userId}`;
+  return `kumi_session=tok_${userId}`;
 };
 const OWNER = await cookieOf(owner.userId);
 const EDITOR = await cookieOf(editor.userId);
@@ -316,7 +316,7 @@ test("创建入口：描述起步 → 自动建应用构建助手（只建一个
   let builds = await call(EDITOR, "/apps/builds");
   assert.deepEqual(builds.body.map((x: any) => x.title).sort(), ["做一个报销申请表单", "客户名录"].sort());
   assert.equal((await call(OTHER, "/apps/builds")).body.length, 0, "只列自己的");
-  const { markBuildPublished } = await import("../server/studio/apps/builds");
+  const { markBuildPublished } = await import("../server/engine/apps/builds");
   await markBuildPublished(editor, a.body.sessionId, appId);
   builds = await call(EDITOR, "/apps/builds");
   assert.deepEqual(builds.body.map((x: any) => x.sessionId), [b.body.sessionId]);
@@ -378,7 +378,7 @@ test("团队模板：有编辑权限且有源码才能存；默认全员可查�
   assert.equal(opened.from, "template");
   assert.equal(opened.path, "/home/user/projects/my-weekly");
   assert.match(opened.next, /不传 appId/);
-  await s.env.writeFile(`${opened.path}/studio-app.json`, JSON.stringify({ ...manifest, name: "我的周报" }), cc);
+  await s.env.writeFile(`${opened.path}/kumi-app.json`, JSON.stringify({ ...manifest, name: "我的周报" }), cc);
   await s.env.writeFile(`${opened.path}/dist/index.html`, "<h1>mine</h1>", cc);
   const out = await s.call("publish_app", { path: `${opened.path}/dist`, name: "my-weekly" });
   assert.notEqual(out.id, appId, "新应用");
@@ -444,7 +444,7 @@ test("上下文延续：迭代默认回到最近一次发布所在的会话（�
 
 // ---- 终审回归 ----
 test("终审 I6：应用令牌调不了创建、制作中、版本、回滚、存模板接口", async () => {
-  const { issueAppToken } = await import("../server/studio/apps/tokens");
+  const { issueAppToken } = await import("../server/engine/apps/tokens");
   const token = await issueAppToken(owner, `res:${appId}`, ["data.user"], 60_000);
   const hit = (path: string, method = "GET", body?: unknown) =>
     fetch(base + "/api" + path, { method, headers: { "content-type": "application/json", authorization: `Bearer ${token}`, "x-workspace-id": ws }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) }).then((r) => r.status);
@@ -474,7 +474,7 @@ test("终审 I1：同一个应用按名字（作者）与按 appId（编辑者�
 });
 
 test("终审 I2：作者下线后，编辑者不能按 appId 把它发回线上；作者可以", async () => {
-  const { unpublishApp } = await import("../server/studio/cloudflare-publish");
+  const { unpublishApp } = await import("../server/engine/cloudflare-publish");
   const a = await publishFilesAsApp(owner, cfg, "offline-app", { "/index.html": Buffer.from("x") }, {});
   const { shareAsset } = await import("../server/assets/repo");
   await shareAsset(owner, a.id, { grants: [{ userId: editor.userId, permission: "edit" }] });
@@ -510,7 +510,7 @@ test("终审 I4：manifest 没变的版本不重复存；回滚到哪一版用�
   const back = await rollbackApp(owner, a.id, 2);
   assert.deepEqual(back.data.manifest.permissions, ["data.user"], "v2 生效的是 v1 的 manifest");
   assert.equal(back.data.description, "简介");
-  const { appendHistory } = await import("../server/studio/cloudflare-publish");
+  const { appendHistory } = await import("../server/engine/cloudflare-publish");
   let hist: any[] = [];
   for (let v = 1; v <= HISTORY_MAX + 5; v++) hist = appendHistory(hist, { version: v, bundleSha: "x", manifest: m1 as any, publishedAt: v, publishedBy: "u", sessionId: "" });
   assert.equal(hist.length, HISTORY_MAX);
@@ -521,10 +521,10 @@ test("终审 I4：manifest 没变的版本不重复存；回滚到哪一版用�
 test("终审：查看者调创建接口是 403；发起失败不留空会话", async () => {
   assert.equal((await call(VIEWER, "/apps/create", "POST", { mode: "describe", description: "x" })).status, 403);
   const before = await countRows("sessions");
-  const { _setRunQuotaForTests } = (await import("../server/studio/wiring")) as any;
+  const { _setRunQuotaForTests } = (await import("../server/engine/wiring")) as any;
   void _setRunQuotaForTests;
   // API Key 限定了别的 Agent：建会话前就会被拒（runWithHarness 的 Agent 范围检查）
-  const { startAppBuild } = await import("../server/studio/apps/creation");
+  const { startAppBuild } = await import("../server/engine/apps/creation");
   await assert.rejects(startAppBuild({ ...editor, agentScope: ["agent_other"] }, { mode: "describe", description: "做个表单", agentId: agent.id }, "zh"));
   assert.equal(await countRows("sessions"), before, "失败后会话被清掉");
 });

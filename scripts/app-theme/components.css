@@ -1,4 +1,4 @@
-/* ---------- 基础：与 Studio 主界面同一套排版（src/styles/base.css） ---------- */
+/* ---------- 基础：与 Kumi 主界面同一套排版（src/styles/base.css） ---------- */
 *,
 ::before,
 ::after {
@@ -49,7 +49,7 @@ svg {
   display: none !important;
 }
 
-/* ---------- 页面骨架：与 Studio 的页面头（PageHeader）同样的留白与标题 ---------- */
+/* ---------- 页面骨架：与 Kumi 的页面头（PageHeader）同样的留白与标题 ---------- */
 .page {
   max-width: 960px;
   margin: 0 auto;
@@ -157,7 +157,7 @@ svg {
   border-top: 1px solid var(--divider);
 }
 
-/* ---------- 按钮：与 Studio 的 Button 同尺寸、同配色（默认墨色主按钮） ---------- */
+/* ---------- 按钮：与 Kumi 的 Button 同尺寸、同配色（默认墨色主按钮） ---------- */
 button,
 .btn {
   display: inline-flex;
@@ -237,7 +237,7 @@ button:disabled,
   padding: 0;
 }
 
-/* ---------- 表单控件：与 Studio 的 Input / Textarea / Select 一致 ---------- */
+/* ---------- 表单控件：与 Kumi 的 Input / Textarea / Select 一致 ---------- */
 input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"]),
 textarea,
 select {
@@ -372,9 +372,9 @@ label,
   border: 2px solid var(--border-strong);
   border-top-color: var(--ink-2);
   border-radius: 50%;
-  animation: studio-spin 0.8s linear infinite;
+  animation: kumi-spin 0.8s linear infinite;
 }
-@keyframes studio-spin {
+@keyframes kumi-spin {
   to {
     transform: rotate(360deg);
   }
@@ -382,9 +382,9 @@ label,
 .skeleton {
   border-radius: var(--radius-sm);
   background: var(--surface-2);
-  animation: studio-pulse 1.4s ease-in-out infinite;
+  animation: kumi-pulse 1.4s ease-in-out infinite;
 }
-@keyframes studio-pulse {
+@keyframes kumi-pulse {
   50% {
     opacity: 0.55;
   }

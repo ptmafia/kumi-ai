@@ -10,7 +10,7 @@ name: landing-page-diagnosis
 description: 分析落地页转化下降、广告流量质量与漏斗问题。当用户询问转化率、页面效果或营销优化时使用。
 license: MIT
 metadata:
-  author: Pi Studio
+  author: Kumi
   version: "1.0"
 ---
 # 落地页诊断
@@ -34,7 +34,7 @@ name: landing-page-diagnosis
 description: Analyze landing page conversion drops, ad traffic quality and funnel issues. Use when the user asks about conversion rates, page performance or marketing optimization.
 license: MIT
 metadata:
-  author: Pi Studio
+  author: Kumi
   version: "1.0"
 ---
 # Landing page diagnosis
@@ -57,7 +57,7 @@ name: landing-page-diagnosis
 description: ランディングページのコンバージョン低下、広告流入の質、ファネルの問題を分析する。コンバージョン率、ページの成果、マーケティング改善について聞かれたときに使う。
 license: MIT
 metadata:
-  author: Pi Studio
+  author: Kumi
   version: "1.0"
 ---
 # ランディングページ診断

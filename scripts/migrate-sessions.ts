@@ -3,10 +3,10 @@
 //
 // ---- 设计约束：不自己拼 JSONL 行 ----
 //
-// 与 server/studio/sessions.ts 的做法一致（见该文件头注释）：分支/条目/提交格式
+// 与 server/engine/sessions.ts 的做法一致（见该文件头注释）：分支/条目/提交格式
 // 全部交给 Core 处理，这里只调用 Core 公开的写入 API（Session.branch()/
 // createBranch()、Branch.appendMessage()）。唯一手写的是"打开/新建这个会话文件"
-// 这一步，且这一步本身也是照抄 server/studio/sessions.ts 的 openSessionStore()——
+// 这一步，且这一步本身也是照抄 server/engine/sessions.ts 的 openSessionStore()——
 // 直接复用它，而不是自己再实现一遍"写 header 行"的逻辑，避免同一件事在两个地方
 // 各自维护、后续 Core 升级格式版本时其中一处忘了跟着改。
 //
@@ -49,7 +49,7 @@
 // ---- 运行前置条件 ----
 //
 // 本脚本假定：迁移目标会话此前从未被 harness 运行时打开过（sessions.storagePath
-// 为空）。如果在把 STUDIO_RUNTIME 切到 "harness" 之后、且某个旧会话已经被用户
+// 为空）。如果在把 KUMI_RUNTIME 切到 "harness" 之后、且某个旧会话已经被用户
 // 在新运行时下继续对话过，再对它跑这个脚本，"已有条目数"里混的是新运行时自己
 // 产生的消息，不是这个脚本迁移进去的——上面提到的 role 逐条校验会在这种情况下
 // 大概率报错拦下来，但更稳妥的做法是只在切换运行时之前、对着确定还没被 harness
@@ -75,8 +75,8 @@ import {
 } from "@earendil-works/pi-agent-core";
 import { dataDir, now, initDb, type Context } from "../server/store";
 import { resolveDbConfig } from "../server/db/config.ts";
-import { openSessionStore, sessionIndexPath } from "../server/studio/sessions";
-import { createLocalFileSystem } from "../server/studio/filesystem";
+import { openSessionStore, sessionIndexPath } from "../server/engine/sessions";
+import { createLocalFileSystem } from "../server/engine/filesystem";
 
 /**
  * 本脚本是 sqlite 专属的一次性迁移工具，只面向存量 sqlite 库（ORM 迁移 Task 8 /
@@ -92,7 +92,7 @@ function db(): DatabaseSync {
   const cfg = resolveDbConfig();
   if (cfg.type !== "better-sqlite3")
     throw new Error("migrate-sessions 只支持 sqlite 存量库（DATABASE_URL 指向了 pg/mysql）");
-  // 默认配置下 cfg.database 就是 join(dataDir, "studio.sqlite")；DATABASE_URL=file:…
+  // 默认配置下 cfg.database 就是 join(dataDir, "kumi.sqlite")；DATABASE_URL=file:…
   // 时跟随它，保证与 ORM 连接打开的是同一个文件。
   sqlite = new DatabaseSync(cfg.database);
   sqlite.exec("PRAGMA busy_timeout=5000;");
@@ -103,7 +103,7 @@ const MAIN_BRANCH = "main";
 
 /** 只用来做 dry-run 阶段"这个会话是否已经有 JSONL 文件"的只读探测——不打开
  * Session（openSessionStore 会有 DB/文件副作用，dry-run 不能碰），只检查文件
- * 是否存在。复用 FileSystem 抽象而不是 node:fs，跟 server/studio/sessions.ts
+ * 是否存在。复用 FileSystem 抽象而不是 node:fs，跟 server/engine/sessions.ts
  * 用的是同一个 root（data/sessions/），行为与真实运行时一致。 */
 const planFileSystem = createLocalFileSystem(join(dataDir, "sessions"));
 
@@ -195,14 +195,14 @@ function printPlan(plan: SessionPlanItem[]): void {
 }
 
 /** 执行前备份：WAL 模式下直接 cp 可能漏掉还没合并进主文件的数据，所以先
- * checkpoint 再复制。studio.sqlite 本身不是会话正文——用 node:fs 直接复制是
+ * checkpoint 再复制。kumi.sqlite 本身不是会话正文——用 node:fs 直接复制是
  * 任务约束里明确允许的例外，不违反"业务层不得直接用 node:fs"的规则。 */
 function backupDatabase(): string {
   db().exec("PRAGMA wal_checkpoint(FULL);");
   const cfg = resolveDbConfig();
-  const dbPath = cfg.type === "better-sqlite3" ? cfg.database : join(dataDir, "studio.sqlite");
+  const dbPath = cfg.type === "better-sqlite3" ? cfg.database : join(dataDir, "kumi.sqlite");
   const stamp = new Date(now()).toISOString().replace(/[:.]/g, "-");
-  const backupPath = join(dataDir, `studio.sqlite.bak-${stamp}`);
+  const backupPath = join(dataDir, `kumi.sqlite.bak-${stamp}`);
   copyFileSync(dbPath, backupPath);
   return backupPath;
 }

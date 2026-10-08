@@ -9,12 +9,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer, type Server } from "node:http";
 
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-exec-timeout-data-"));
+process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "kumi-exec-timeout-data-"));
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 
-const { SandboxExecutionEnv } = await import("../server/studio/sandbox-env");
-const { E2bSandboxPool, E2B_EXEC_DEFAULT_TIMEOUT_MS, EXEC_MAX_TIMEOUT_MS, execTimeoutMs } = await import("../server/studio/e2b-env");
+const { SandboxExecutionEnv } = await import("../server/engine/sandbox-env");
+const { E2bSandboxPool, E2B_EXEC_DEFAULT_TIMEOUT_MS, EXEC_MAX_TIMEOUT_MS, execTimeoutMs } = await import("../server/engine/e2b-env");
 const { fakeE2bBackend } = await import("./helpers/fake-e2b");
 const { BACKGROUND_CONTEXT, ExecutionError } = await import("@earendil-works/pi-agent-core");
 const ctx = BACKGROUND_CONTEXT;

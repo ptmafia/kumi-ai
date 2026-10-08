@@ -44,7 +44,7 @@ const summarize = (attrs: Record<string, unknown>) =>
     .map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`)
     .join(" · ");
 
-/** 运行追踪列表（spec Phase 7）：studio.run 根 span 与挂在其下的 harness 钩子 span。 */
+/** 运行追踪列表（spec Phase 7）：kumi.run 根 span 与挂在其下的 harness 钩子 span。 */
 export function RunTraceList({ spans }: { spans: TraceSpan[] }) {
   const rows = flattenSpans(spans);
   if (!rows.length) return <p className="m-0 text-caption text-ink-3">{t("没有追踪记录。")}</p>;

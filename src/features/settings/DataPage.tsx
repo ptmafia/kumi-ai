@@ -15,7 +15,7 @@ const DATABASE_LABEL: Record<Storage["database"], string> = { sqlite: "SQLite", 
 /**
  * 数据处理说明（日文评审第 34 条）：给所有成员看的、与代码一致的事实——
  * 存在哪（服务端数据库 + 数据目录）、哪些加密（模型 / 执行服务 / MCP / 工具的凭证用 AES-256-GCM，密码与 API Key 只存哈希）、
- * 保留多久（server/studio/retention.ts：运行明细 N 天、回收站 30 天、审计日志不删）、模型服务商收到什么。
+ * 保留多久（server/engine/retention.ts：运行明细 N 天、回收站 30 天、审计日志不删）、模型服务商收到什么。
  */
 export function dataHandlingStatements(storage: Storage): string[] {
   return [
@@ -33,7 +33,8 @@ export function DataPage({ data }: { data: Bootstrap }) {
   const rows: [string, string][] = [
     [t("当前工作空间"), data.workspace.name],
     [t("你的角色"), ROLE_LABEL[data.workspace.role]],
-    [t("Agent 运行时"), `Pi Core ${PI_CORE_VERSION}`],
+    // 运行时版本是部署信息，对业务用户没有意义：只给平台管理员看，标签也不写内部组件名
+    ...(admin ? ([[t("运行时版本"), PI_CORE_VERSION]] as [string, string][]) : []),
     [t("数据库"), DATABASE_LABEL[storage.database]],
     ...(admin ? ([[t("内网访问"), data.settings.allowPrivateIntegrations ? t("已开启（只允许清单里的地址）") : t("未开启")]] as [string, string][]) : []),
   ];
@@ -63,7 +64,7 @@ export function DataPage({ data }: { data: Bootstrap }) {
           <h2 id="data-ops" className="m-0 text-ui font-semibold text-ink-2">
             {t("部署运维（仅平台管理员可见）")}
           </h2>
-          <p className="m-0">{t("备份时先对数据库做快照，再对数据目录做快照；主密钥（STUDIO_ENCRYPTION_KEY）丢失后无法解密已保存的凭据。详见 docs/DEPLOY.md。")}</p>
+          <p className="m-0">{t("备份时先对数据库做快照，再对数据目录做快照；主密钥（KUMI_ENCRYPTION_KEY）丢失后无法解密已保存的凭据。详见 docs/DEPLOY.md。")}</p>
           <p className="m-0">{t("连接本地 MCP 或 Ollama 等服务时，在 .env 中设置 ALLOW_PRIVATE_INTEGRATIONS 与 PRIVATE_INTEGRATION_HOSTS 后重启。")}</p>
         </section>
       )}

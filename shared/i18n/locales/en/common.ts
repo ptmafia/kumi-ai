@@ -6,7 +6,7 @@ const dict: Record<string, string> = {
   "请求太频繁，请稍后重试": "Too many requests. Try again in a moment.",
   "服务返回了无法识别的内容，请稍后重试": "The service returned an unexpected response. Try again later.",
   "请求失败（HTTP {status}）": "Request failed (HTTP {status})",
-  "Studio 已更新，刷新后使用新版本": "Studio has been updated. Refresh to use the new version.",
+  "Kumi 已更新，刷新后使用新版本": "Kumi has been updated. Refresh to use the new version.",
   "刷新": "Refresh",
   "未命名页面": "Untitled page",
   "未知": "Unknown",
@@ -15,7 +15,7 @@ const dict: Record<string, string> = {
   "{n} 秒": "{n}s",
   "{m} 分 {s} 秒": "{m}m {s}s",
   // server/http-static.ts：按请求语言写进 index.html
-  "Pi Studio · 构建和运行 Agent": "Pi Studio · Build and run agents",
+  "Kumi · 组建你的 Agent 团队": "Kumi · Build your agent team",
   "构建 Agent，连接工具和系统集成，管理资产，做评估，发布应用。": "Build agents, connect tools and integrations, manage assets, run evaluations, and publish apps.",
 };
 export default dict;

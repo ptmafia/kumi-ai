@@ -56,6 +56,12 @@ export function interpolate(s: string, params?: Params): string {
 const CONTEXT = /^[a-z][a-z-]*::/;
 export const stripContext = (source: string) => source.replace(CONTEXT, "");
 
+/**
+ * 日文界面里数字与后面的单位、助词之间的半角空格（docs/copy-style.md 日文第 9 条：「20 件」「1 ファイル」）换成不换行空格：
+ * 空格本身是断行点，word-break: auto-phrase 管不到，窄一点的说明就会断成「最新の 20 / 件」。只在界面渲染时用，字典里仍写普通空格。
+ */
+export const keepNumberWithUnit = (s: string): string => s.replace(/(\d) (?=[\u3041-\u30fa\u30fc-\u30ff\u4e00-\u9fff])/g, "$1\u00a0");
+
 /** 翻译一条源文案到指定语言 */
 export function translate(locale: Locale, source: string, params?: Params): string {
   const hit = locale === "zh" ? undefined : DICTS[locale][source];

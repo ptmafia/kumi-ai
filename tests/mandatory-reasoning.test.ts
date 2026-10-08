@@ -29,12 +29,12 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-studio-reasoning-"));
+process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "kumi-reasoning-"));
 const { AssistantMessageEventStream } = await import(
   "@earendil-works/pi-ai/utils/event-stream"
 );
 const { isMandatoryReasoningError, withMandatoryReasoningRetry } =
-  await import("../server/studio/model-retry");
+  await import("../server/engine/model-retry");
 const { streamFor, modelFor, streamOptionsFor } = await import(
   "../server/runtime"
 );

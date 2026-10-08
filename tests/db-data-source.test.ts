@@ -6,7 +6,7 @@ import { setupTestDb, teardownTestDb } from "./helpers/db.ts";
 // 连本项目自己的容器，并且必须显式 DB_SMOKE=1——共享库会被 dropSchema，缺了就拒绝
 // 执行（失败模式是"拒绝"，不是"悄悄清空一个不确定是谁的库"）。sqlite 下夹具会删掉
 // 开发者 shell 里可能导出的 DATABASE_URL，不会误连外部库。
-// pg/mysql 的 studio 库是持久的，本文件会插入固定 id（ws_a/ws_ok/u1...），夹具在
+// pg/mysql 的 kumi 库是持久的，本文件会插入固定 id（ws_a/ws_ok/u1...），夹具在
 // 非 sqlite 方言下先 dropSchema 再建表，第二次跑不会撞主键。
 await setupTestDb("ds");
 after(async () => { await teardownTestDb(); });

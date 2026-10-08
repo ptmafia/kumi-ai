@@ -10,7 +10,7 @@ export type SandboxMode = "e2b" | "cloudflare" | "external";
 export type SandboxForm = { mode: SandboxMode; key: string; url: string; template: string };
 
 export const SANDBOX_MODE_OPTIONS: { value: SandboxMode; label: string; description: string }[] = [
-  { value: "e2b", label: t("E2B（内置）"), description: t("填入 E2B API Key，Studio 会为每个会话创建云端沙箱。") },
+  { value: "e2b", label: t("E2B（内置）"), description: t("填入 E2B API Key，Kumi 会为每个会话创建云端沙箱。") },
   { value: "cloudflare", label: t("Cloudflare（内置）"), description: t("平台已内置 Cloudflare 沙箱，无需配置任何密钥，保存后即可使用。") },
   { value: "external", label: t("自建执行服务"), description: t("自己部署实现 docs/SANDBOX.md 协议的服务，填 URL 与 Token。") },
 ];

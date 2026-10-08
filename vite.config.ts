@@ -28,7 +28,7 @@ export function computeAppVersion(env: Record<string, string | undefined>, pkgVe
 /** 构建时往客户端产物根目录写 version.json */
 export function versionJsonPlugin(version: string): Plugin {
   return {
-    name: "pi-app-version-json",
+    name: "kumi-app-version-json",
     apply: "build",
     generateBundle() {
       this.emitFile({ type: "asset", fileName: "version.json", source: JSON.stringify({ version }) });

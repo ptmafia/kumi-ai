@@ -8,7 +8,7 @@ import { readStorage, removeStorage, writeStorage } from "@/lib/storage";
 
 export const DRAFT_SAVE_DELAY_MS = 400;
 
-export const draftKey = (workspaceId: string, sessionId: string) => `pi-draft:${workspaceId}:${sessionId}`;
+export const draftKey = (workspaceId: string, sessionId: string) => `kumi-draft:${workspaceId}:${sessionId}`;
 
 export const loadDraft = (key: string): string => readStorage(key) ?? "";
 

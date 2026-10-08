@@ -18,13 +18,13 @@ const { handleApi } = await import("../server/api.ts");
 const { sha, now, resource, ApiError } = await import("../server/store");
 const { setCredential } = await import("../server/integrations/credentials.ts");
 const { compileTools, compileAllTools, compileSubToolsetFor, childToolContextFor, toolNeedsApproval, toolIsIdempotent, uniqueIntegrationToolName } = await import(
-  "../server/studio/tools"
+  "../server/engine/tools"
 );
-const { mergeTools } = await import("../server/studio/toolsets");
+const { mergeTools } = await import("../server/engine/toolsets");
 const { defaultAgent } = await import("../shared/types");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
-import type { StudioToolContext } from "../server/studio/tools";
+import type { ToolContext } from "../server/engine/tools";
 import type { AgentHarnessToolInvocation } from "@earendil-works/pi-agent-core";
 
 // ---- 假平台 ----------------------------------------------------------------
@@ -79,7 +79,7 @@ const alice = await addMember(ws, "u_ia_alice", "editor");
 const bob = await addMember(ws, "u_ia_bob", "editor");
 const cookieOf = async (userId: string) => {
   await insertRow("auth_sessions", { token: sha("tok_" + userId), userId, expiresAt: Date.now() + 3600_000 });
-  return `pi_session=tok_${userId}`;
+  return `kumi_session=tok_${userId}`;
 };
 const OWNER = await cookieOf("u_ia_owner");
 const ALICE = await cookieOf("u_ia_alice");
@@ -147,8 +147,8 @@ const makeAgent = async (cookie: string, integrationIds: string[], extra: any = 
 };
 
 let sessionN = 0;
-/** 运行里的工具上下文：ctx 是运行用户（trusted，与 server/studio/wiring.ts 一致） */
-const runTc = async (who: Context, agentId: string): Promise<StudioToolContext> => {
+/** 运行里的工具上下文：ctx 是运行用户（trusted，与 server/engine/wiring.ts 一致） */
+const runTc = async (who: Context, agentId: string): Promise<ToolContext> => {
   const sessionId = `sess_ia_${++sessionN}`;
   await insertRow("sessions", { id: sessionId, workspaceId: ws, agentId, name: "s", createdAt: now(), updatedAt: now() });
   return {
@@ -175,7 +175,7 @@ const invocation: AgentHarnessToolInvocation = {
   },
   async setMemo() {},
 };
-const run = (tool: any, tc: StudioToolContext, params: unknown) => tool.execute("tc-1", params, () => {}, tc, invocation, BACKGROUND_CONTEXT);
+const run = (tool: any, tc: ToolContext, params: unknown) => tool.execute("tc-1", params, () => {}, tc, invocation, BACKGROUND_CONTEXT);
 const textOf = (r: any) => r.content[0].text as string;
 const nameOf = (integrationId: string, action: string) => `int_${integrationId.slice(-8)}_${action}`;
 

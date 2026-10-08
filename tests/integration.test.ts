@@ -16,7 +16,7 @@ const { unpackSkill } = await import("../server/skills");
 const { exampleSkill } = await import("../server/seed");
 const { repairTranscript } = await import("../server/runtime");
 const { harnessRuns, abortRunCascade } = await import(
-  "../server/studio/concurrency"
+  "../server/engine/concurrency"
 );
 let app: Server,
   fixture: Server,
@@ -814,7 +814,7 @@ test("cancellation ends run, expiry prevents approval, and transcript repair nev
   );
   // 这里曾因限制 H 放宽成"cancelled 或 completed"。H 的真正根因是竞态而不是
   // "流上没有检查点"：begin 之后立刻 cancel，请求落在 lane 登记/accept 之前，
-  // cancelStudioRun 查不到 lane 就静默返回 ok，取消被整个丢掉。修复后早到的取消
+  // cancelKumiRun 查不到 lane 就静默返回 ok，取消被整个丢掉。修复后早到的取消
   // 会被记下、在 accept 前后补发，所以这里重新断言 cancelled。
   assert.equal((await waitRun(rid)).status, "cancelled");
   const fixed = repairTranscript([
@@ -1138,7 +1138,7 @@ test("API Key 可从外部驱动 Agent：作用域、幂等、吊销与跨站放
   );
   assert.equal(created.status, 201, JSON.stringify(created.result));
   const secret = created.result.key as string;
-  assert.ok(secret.startsWith("pi_"), "明文 key 应带 pi_ 前缀");
+  assert.ok(secret.startsWith("kumi_"), "明文 key 应带 kumi_ 前缀");
   assert.equal(created.result.record.key, undefined, "记录中不应回显明文");
   assert.ok(
     !String(
@@ -1210,7 +1210,7 @@ test("API Key 可从外部驱动 Agent：作用域、幂等、吊销与跨站放
         "/agents/" + allowed.id + "/runs",
         "POST",
         { input: "x" },
-        "pi_not_a_real_key",
+        "kumi_not_a_real_key",
       )
     ).status,
     401,
@@ -1529,7 +1529,7 @@ test("MCP OAuth：发起授权、回调换取 token，凭证加密落库", async
 
   // 回调绑定发起授权的浏览器（安全审查 C3）：没有发起时下发的 Cookie（例如攻击者把授权链接发给别人点）一律拒绝，不换 token
   const bound = String(start.headers.get("set-cookie") || "");
-  assert.match(bound, /pi_oauth_[A-Za-z0-9_-]+=1/);
+  assert.match(bound, /kumi_oauth_[A-Za-z0-9_-]+=1/);
   assert.match(bound, /SameSite=Lax/);
   const before = oauthTokenCalls;
   const stranger = await fetch(base + "/api/mcp/oauth/callback?code=fixture-code&state=" + state, { redirect: "manual" });
@@ -1559,7 +1559,7 @@ test("MCP OAuth：发起授权、回调换取 token，凭证加密落库", async
 
   const unknownState = await fetch(
     base + "/api/mcp/oauth/callback?code=x&state=not-a-real-state",
-    { redirect: "manual", headers: { cookie: "pi_oauth_not-a-real-state=1" } },
+    { redirect: "manual", headers: { cookie: "kumi_oauth_not-a-real-state=1" } },
   );
   assert.equal(unknownState.status, 400, "未知 state 必须被拒");
 });
@@ -1810,7 +1810,7 @@ test("OAuth 凭证不会被资源更新覆盖，切换认证方式才清空", as
  * 缺陷的形态正是"函数存在但端点没调用它"，单测那个函数永远抓不到。
  */
 test("删除会话时 jsonl 正文一并删除", async () => {
-  const { openSessionStore } = await import("../server/studio/sessions");
+  const { openSessionStore } = await import("../server/engine/sessions");
   const { dataDir } = await import("../server/store");
   const { existsSync } = await import("node:fs");
 
@@ -1851,7 +1851,7 @@ test("删除会话时 jsonl 正文一并删除", async () => {
 });
 
 test("删除会话与归档会话都会关闭它的会话级 harness（注册表里不再有该会话）", async () => {
-  const { peekHarness } = await import("../server/studio/registry");
+  const { peekHarness } = await import("../server/engine/registry");
   const mk = async (name: string) =>
     (await request("/sessions", "POST", { agentId: demoAgent.id, name }, accountA, workspaceA)).result;
 
@@ -1984,7 +1984,7 @@ test("附件 API：POST runs 带 files（任意类型）→ 201；GET /sessions/
   const run = await request(`/sessions/${s.id}/runs`, "POST", { input: "读一下附件", files: [{ name: "说明.pdf", mimeType: "application/pdf", data: pdf }, { name: "a.txt", mimeType: "text/plain", data: Buffer.from("文本").toString("base64") }] }, accountA, workspaceA);
   assert.equal(run.status, 201, JSON.stringify(run.result));
   await waitRun(run.result.runId);
-  const { listUploads } = await import("../server/studio/uploads");
+  const { listUploads } = await import("../server/engine/uploads");
   const uploads = await listUploads({ workspaceId: workspaceA, userId: accountA.id, role: "owner" }, s.id);
   assert.deepEqual(uploads.map((u: any) => u.name), ["说明.pdf", "a.txt"]);
   const r = await fetch(`${base}/api/sessions/${s.id}/uploads/${uploads[0].id}`, { headers: { cookie: accountA.cookie, "x-workspace-id": workspaceA } });
@@ -2000,7 +2000,7 @@ test("附件 API：POST runs 带 files（任意类型）→ 201；GET /sessions/
 });
 
 test("资产文件 API：GET /assets/:id/file 下载 file 资产（attachment + nosniff）；?sha 取历史版本；跨工作空间 404；html 资产 404", async () => {
-  const { storeAssetBytes } = await import("../server/studio/assets");
+  const { storeAssetBytes } = await import("../server/engine/assets");
   const { addResource, updateResource } = await import("../server/store");
   const c = { workspaceId: workspaceA, userId: accountA.id, role: "owner" as const };
   const sha1 = await storeAssetBytes(c, Buffer.from("%PDF-1.4 v1"));
@@ -2030,12 +2030,12 @@ test("执行服务设置：Cloudflare 是平台内置模式——平台没配时
     assert.equal(off.status, 400);
     assert.match(off.result.error, /Cloudflare/);
     assert.equal((await request("/bootstrap", "GET", undefined, accountA, workspaceA)).result.settings.cloudflare.sandbox, false);
-    Object.assign(process.env, { CF_SANDBOX_URL: "https://pi-studio-sandbox.acme.workers.dev", CF_SANDBOX_TOKEN: "cf-platform-secret", CF_SANDBOX_PREVIEW_DOMAIN: "preview.acme.com" });
+    Object.assign(process.env, { CF_SANDBOX_URL: "https://kumi-sandbox.acme.workers.dev", CF_SANDBOX_TOKEN: "cf-platform-secret", CF_SANDBOX_PREVIEW_DOMAIN: "preview.acme.com" });
     const ok = await request("/settings", "PATCH", { sandboxMode: "cloudflare" }, accountA, workspaceA);
     assert.equal(ok.status, 200, JSON.stringify(ok.result));
     assert.equal(ok.result.sandboxMode, "cloudflare");
     assert.equal(ok.result.cloudflare.sandbox, true);
-    assert.deepEqual(ok.result.cloudflare.hosts.sort(), ["pi-studio-sandbox.acme.workers.dev", "preview.acme.com"]);
+    assert.deepEqual(ok.result.cloudflare.hosts.sort(), ["kumi-sandbox.acme.workers.dev", "preview.acme.com"]);
     assert.ok(!JSON.stringify(ok.result).includes("cf-platform-secret"));
     const boot = await request("/bootstrap", "GET", undefined, accountA, workspaceA);
     assert.ok(!JSON.stringify(boot.result).includes("cf-platform-secret"));

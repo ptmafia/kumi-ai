@@ -7,7 +7,7 @@ import { monitorEventLoopDelay } from "node:perf_hooks";
 import { phase } from "./lifecycle";
 import { requestLocale } from "./locale";
 import { translate } from "../shared/i18n/index.ts";
-import { MAX_CONCURRENT_RUNS, totalRunCount } from "./studio/concurrency";
+import { MAX_CONCURRENT_RUNS, totalRunCount } from "./engine/concurrency";
 
 type Labels = Record<string, string>;
 const counters = new Map<string, Map<string, number>>();
@@ -23,9 +23,9 @@ const labelText = (l: Labels) => {
   return keys.length ? `{${keys.map((k) => `${k}="${String(l[k]).replace(/["\\\n]/g, "_")}"`).join(",")}}` : "";
 };
 
-/** 计数器 +1（name 不带 studio_ 前缀时自动加上） */
+/** 计数器 +1（name 不带 kumi_ 前缀时自动加上） */
 export function inc(name: string, labels: Labels = {}, by = 1): void {
-  const full = name.startsWith("studio_") ? name : `studio_${name}`;
+  const full = name.startsWith("kumi_") ? name : `kumi_${name}`;
   const series = counters.get(full) ?? new Map<string, number>();
   counters.set(full, series);
   const key = labelText(labels);
@@ -34,7 +34,7 @@ export function inc(name: string, labels: Labels = {}, by = 1): void {
 
 /** 仪表：取值时现算（例如打开着的事件流数）。 */
 export function registerGauge(name: string, read: () => number): void {
-  gauges.set(name.startsWith("studio_") ? name : `studio_${name}`, read);
+  gauges.set(name.startsWith("kumi_") ? name : `kumi_${name}`, read);
 }
 registerGauge("sse_streams_open", () => 0);
 
@@ -56,10 +56,10 @@ function render(): string {
     `process_resident_memory_bytes ${mem.rss}`,
     `nodejs_heap_used_bytes ${mem.heapUsed}`,
     `nodejs_eventloop_lag_p99_seconds ${(loop.percentile(99) / 1e9).toFixed(4)}`,
-    `studio_runs_in_flight ${totalRunCount()}`,
-    `studio_runs_max ${MAX_CONCURRENT_RUNS}`,
-    `studio_ready ${phase() === "ready" ? 1 : 0}`,
-    `studio_draining ${phase() === "draining" ? 1 : 0}`,
+    `kumi_runs_in_flight ${totalRunCount()}`,
+    `kumi_runs_max ${MAX_CONCURRENT_RUNS}`,
+    `kumi_ready ${phase() === "ready" ? 1 : 0}`,
+    `kumi_draining ${phase() === "draining" ? 1 : 0}`,
   ];
   for (const [name, read] of gauges) {
     let v = 0;
@@ -71,10 +71,10 @@ function render(): string {
     lines.push(`${name} ${v}`);
   }
   for (const [name, series] of counters) for (const [l, v] of series) lines.push(`${name}${l} ${v}`);
-  BUCKETS.forEach((b, i) => lines.push(`studio_http_request_duration_seconds_bucket{le="${b}"} ${histogram.buckets[i]}`));
-  lines.push(`studio_http_request_duration_seconds_bucket{le="+Inf"} ${histogram.count}`);
-  lines.push(`studio_http_request_duration_seconds_sum ${histogram.sum.toFixed(3)}`);
-  lines.push(`studio_http_request_duration_seconds_count ${histogram.count}`);
+  BUCKETS.forEach((b, i) => lines.push(`kumi_http_request_duration_seconds_bucket{le="${b}"} ${histogram.buckets[i]}`));
+  lines.push(`kumi_http_request_duration_seconds_bucket{le="+Inf"} ${histogram.count}`);
+  lines.push(`kumi_http_request_duration_seconds_sum ${histogram.sum.toFixed(3)}`);
+  lines.push(`kumi_http_request_duration_seconds_count ${histogram.count}`);
   return lines.join("\n") + "\n";
 }
 

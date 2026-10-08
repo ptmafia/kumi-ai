@@ -82,7 +82,7 @@ test("splitApprovalName 拆出子 Agent 来源", () => {
 const approval = { actionId: "a1", name: "投放执行员 · ads / update_bid", tool: "mcp_x", agentId: "ag", args: { campaign_id: "cmp_1", bid_change: "-10%" } };
 const forwarded = { source: "投放执行员", label: "ads / update_bid" };
 
-// I1：来源用数据判断（approval_required.agentId 就是实际执行工具的 Agent，server/studio/approval.ts），不从名字里猜
+// I1：来源用数据判断（approval_required.agentId 就是实际执行工具的 Agent，server/engine/approval.ts），不从名字里猜
 const agentNames: Record<string, string> = { main: "落地页诊断助手", sub: "投放 · 执行员" };
 const nameOf = (id: string) => agentNames[id];
 
@@ -340,12 +340,12 @@ test("Transcript：最后一轮在空闲且可编辑时显示「重新生成」�
 test("RunTraceList：按父子关系缩进列出 span，显示名字、耗时与状态；空列表给提示", async () => {
   const { RunTraceList } = await import("../src/features/conversation/RunTraceList.tsx");
   const spans = [
-    { id: "s1", parentId: null, name: "studio.run", attributes: { status: "completed" }, startedAt: 1000, endedAt: 3500, status: "ok", error: null },
+    { id: "s1", parentId: null, name: "kumi.run", attributes: { status: "completed" }, startedAt: 1000, endedAt: 3500, status: "ok", error: null },
     { id: "s2", parentId: "s1", name: "pi.harness.hook", attributes: { hook: "before_tool" }, startedAt: 1200, endedAt: 1300, status: "ok", error: null },
     { id: "s3", parentId: "s1", name: "pi.harness.hook", attributes: { hook: "before_payload" }, startedAt: 1400, endedAt: 2400, status: "error", error: "boom" },
   ];
   const html = renderToStaticMarkup(h(RunTraceList, { spans }));
-  assert.match(html, /studio\.run/);
+  assert.match(html, /kumi\.run/);
   assert.equal((html.match(/pi\.harness\.hook/g) || []).length, 2);
   assert.match(html, /aria-level="1"/);
   assert.match(html, /aria-level="2"/);

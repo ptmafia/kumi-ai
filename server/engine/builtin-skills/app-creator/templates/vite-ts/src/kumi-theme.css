@@ -1,0 +1,563 @@
+/* 由 Kumi 生成，不要手改：与 Kumi 主界面同一套设计变量与组件样式。应用只用这里的变量和类，不要另起配色。 */
+:root {
+  --canvas: #faf8f4;
+  --surface: #ffffff;
+  --surface-2: #f3efe7;
+  --selected: #e8e2d6;
+  --hover: #f1ece3;
+  --border-strong: #e2dccf;
+  --border-soft: #ebe5da;
+  --divider: #f1ece3;
+  --ink: #2b2926;
+  --ink-2: #5f5a52;
+  --ink-3: #736b60;
+  --ink-4: #857c70;
+  --ink-inverse: #ffffff;
+  --accent-ink: #3d4f8c;
+  --accent-soft: #e8ebf4;
+  --accent-ring: rgb(61 79 140 / 0.16);
+  --user-bubble: #ece7de;
+  --overlay: rgb(43 41 38 / 0.18);
+  --ok-bg: #e9f1ea;
+  --ok-fg: #2f6b3f;
+  --warn-bg: #fbf1e1;
+  --warn-fg: #94621a;
+  --warn-border: #ecd9b8;
+  --warn-surface: #fffaf1;
+  --err-bg: #fbece8;
+  --err-fg: #a33a2a;
+  --err-border: #f0d3cc;
+  --err-surface: #fdf5f3;
+  --neutral-bg: #eeeae2;
+  --neutral-fg: #6d665c;
+  --info-bg: #e8ebf4;
+  --info-fg: #3d4f8c;
+  --agent-blue-bg: #e3e7f3;
+  --agent-blue-fg: #3d4f8c;
+  --agent-violet-bg: #ece5f3;
+  --agent-violet-fg: #6a4c93;
+  --agent-teal-bg: #e1efec;
+  --agent-teal-fg: #2d6b62;
+  --app-font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --app-font-serif: "Songti SC", "Noto Serif SC", "Source Han Serif SC", Georgia, serif;
+  --app-font-brand: "Songti SC", "Noto Serif SC", "Source Han Serif SC", Georgia, serif;
+  --app-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, system-ui, "PingFang SC", "Hiragino Sans", "Microsoft YaHei", sans-serif;
+  --app-font-serif: Georgia, "Times New Roman", "Songti SC", "Noto Serif SC", serif;
+  --app-font-sans: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "BIZ UDPGothic", "Yu Gothic UI", "Yu Gothic", Meiryo, system-ui, sans-serif;
+  --app-font-serif: var(--app-font-sans);
+  --text-caption--line-height: 20px;
+  --text-ui--line-height: 22px;
+  --text-body--line-height: 26px;
+  --font-sans: var(--app-font-sans);
+  --font-serif: var(--app-font-serif);
+  --font-brand: var(--app-font-brand);
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 9px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+  --shadow-focus: 0 0 0 3px var(--accent-ring);
+  --shadow-focus-err: 0 0 0 3px var(--err-bg);
+  --shadow-composer: 0 2px 10px rgb(80 60 30 / 0.07);
+  --shadow-pop: 0 12px 32px rgb(40 30 15 / 0.16);
+  --text-micro: 11px;
+  --text-micro--line-height: 16px;
+  --text-caption: 12px;
+  --text-caption--line-height: 18px;
+  --text-ui: 13px;
+  --text-ui--line-height: 20px;
+  --text-body: 14px;
+  --text-body--line-height: 24px;
+  --text-heading: 15px;
+  --text-heading--line-height: 22px;
+  --text-title-sm: 18px;
+  --text-title-sm--line-height: 28px;
+  --text-title: 24px;
+  --text-title--line-height: 32px;
+  --text-display: 28px;
+  --text-display--line-height: 36px;
+}
+
+/* ---------- 基础：与 Kumi 主界面同一套排版（src/styles/base.css） ---------- */
+*,
+::before,
+::after {
+  box-sizing: border-box;
+  border-color: var(--border-soft);
+}
+html {
+  color-scheme: light;
+}
+body {
+  margin: 0;
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: var(--text-ui);
+  line-height: var(--text-ui--line-height);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+::selection {
+  background: var(--accent-soft);
+}
+h1,
+h2,
+h3,
+h4,
+p {
+  margin: 0;
+}
+a {
+  color: var(--accent-ink);
+  text-underline-offset: 3px;
+}
+:where(a, button, [role="button"], [tabindex]):focus-visible {
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 2px;
+}
+code,
+pre,
+kbd {
+  font-family: var(--font-mono);
+}
+svg {
+  flex-shrink: 0;
+}
+/* 布局类（.stack / .row …）会设 display，hidden 属性要始终生效 */
+[hidden] {
+  display: none !important;
+}
+
+/* ---------- 页面骨架：与 Kumi 的页面头（PageHeader）同样的留白与标题 ---------- */
+.page {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 28px 32px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.page-narrow {
+  max-width: 720px;
+}
+.page-header {
+  display: flex;
+  align-items: flex-end;
+  gap: 16px;
+}
+.page-header > :first-child {
+  min-width: 0;
+  flex: 1;
+}
+@media (max-width: 640px) {
+  .page {
+    padding: 20px 16px 32px;
+  }
+  .page-header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+.title {
+  font-family: var(--font-serif);
+  font-size: var(--text-title);
+  line-height: var(--text-title--line-height);
+  font-weight: 600;
+  color: var(--ink);
+}
+.title-sm {
+  font-family: var(--font-serif);
+  font-size: var(--text-title-sm);
+  line-height: var(--text-title-sm--line-height);
+  font-weight: 600;
+}
+.heading {
+  font-size: var(--text-heading);
+  line-height: var(--text-heading--line-height);
+  font-weight: 600;
+}
+.body {
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+}
+.muted {
+  color: var(--ink-3);
+}
+.caption {
+  font-size: var(--text-caption);
+  line-height: var(--text-caption--line-height);
+  color: var(--ink-3);
+}
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.spacer {
+  flex: 1;
+}
+.divider {
+  border: 0;
+  border-top: 1px solid var(--divider);
+  margin: 0;
+}
+
+/* ---------- 卡片 / 列表 ---------- */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-lg);
+  padding: 16px;
+}
+.card-hover:hover {
+  border-color: var(--border-strong);
+}
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+.list > li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+}
+.list > li + li {
+  border-top: 1px solid var(--divider);
+}
+
+/* ---------- 按钮：与 Kumi 的 Button 同尺寸、同配色（默认墨色主按钮） ---------- */
+button,
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: var(--ink);
+  color: var(--ink-inverse);
+  font: inherit;
+  font-size: var(--text-ui);
+  font-weight: 500;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color 120ms,
+    border-color 120ms,
+    color 120ms;
+}
+button:hover,
+.btn:hover {
+  background: color-mix(in srgb, var(--ink) 90%, transparent);
+}
+button:focus-visible,
+.btn:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+button:disabled,
+.btn[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+.btn-secondary {
+  background: var(--surface);
+  border-color: var(--border-strong);
+  color: var(--ink);
+}
+.btn-secondary:hover {
+  background: var(--hover);
+}
+.btn-ghost {
+  background: transparent;
+  color: var(--ink-2);
+}
+.btn-ghost:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.btn-accent {
+  background: var(--accent-ink);
+  color: var(--ink-inverse);
+}
+.btn-accent:hover {
+  background: color-mix(in srgb, var(--accent-ink) 90%, transparent);
+}
+.btn-danger {
+  background: var(--err-fg);
+  color: var(--ink-inverse);
+}
+.btn-danger:hover {
+  background: color-mix(in srgb, var(--err-fg) 90%, transparent);
+}
+.btn-sm {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-caption);
+}
+.btn-icon {
+  width: 32px;
+  padding: 0;
+}
+
+/* ---------- 表单控件：与 Kumi 的 Input / Textarea / Select 一致 ---------- */
+input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"]),
+textarea,
+select {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-ui);
+  outline: none;
+  transition:
+    border-color 120ms,
+    box-shadow 120ms;
+}
+input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"]),
+select {
+  height: 32px;
+  padding: 0 10px;
+}
+textarea {
+  min-height: 64px;
+  padding: 8px 10px;
+  resize: vertical;
+  line-height: var(--text-ui--line-height);
+}
+::placeholder {
+  color: var(--ink-4);
+}
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  border-color: var(--accent-ink);
+  box-shadow: var(--shadow-focus);
+}
+input:disabled,
+textarea:disabled,
+select:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+[aria-invalid="true"] {
+  border-color: var(--err-fg) !important;
+}
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--accent-ink);
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+label,
+.label {
+  font-size: var(--text-ui);
+  font-weight: 500;
+  color: var(--ink);
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.field .hint {
+  font-size: var(--text-caption);
+  color: var(--ink-3);
+}
+
+/* ---------- 徽章 / 提示 ---------- */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--neutral-bg);
+  color: var(--neutral-fg);
+  font-size: var(--text-caption);
+  line-height: var(--text-caption--line-height);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.badge-ok {
+  background: var(--ok-bg);
+  color: var(--ok-fg);
+}
+.badge-warn {
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+}
+.badge-err {
+  background: var(--err-bg);
+  color: var(--err-fg);
+}
+.badge-info {
+  background: var(--info-bg);
+  color: var(--info-fg);
+}
+.alert {
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-soft);
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+.alert-warn {
+  border-color: var(--warn-border);
+  background: var(--warn-surface);
+  color: var(--warn-fg);
+}
+.alert-err {
+  border-color: var(--err-border);
+  background: var(--err-surface);
+  color: var(--err-fg);
+}
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 40px 16px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+  color: var(--ink-3);
+  text-align: center;
+}
+.spinner {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--ink-2);
+  border-radius: 50%;
+  animation: kumi-spin 0.8s linear infinite;
+}
+@keyframes kumi-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.skeleton {
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  animation: kumi-pulse 1.4s ease-in-out infinite;
+}
+@keyframes kumi-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+/* ---------- 表格 ---------- */
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-ui);
+}
+th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--ink-3);
+  font-size: var(--text-caption);
+}
+th,
+td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--divider);
+}
+
+/* ---------- Agent 输出的 Markdown（渲染成 HTML 后放进 .prose；与会话正文 .prose-chat 一致） ---------- */
+.prose {
+  font-size: var(--text-body);
+  line-height: 1.75;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+/* 流式输出的纯文本（还没渲染成 Markdown 时）保留换行 */
+.prose-plain {
+  white-space: pre-wrap;
+}
+.prose > :first-child {
+  margin-top: 0;
+}
+.prose > :last-child {
+  margin-bottom: 0;
+}
+.prose p {
+  margin: 0 0 10px;
+}
+.prose h1,
+.prose h2,
+.prose h3,
+.prose h4 {
+  font-weight: 600;
+  line-height: 1.4;
+  margin: 18px 0 8px;
+}
+.prose h1 {
+  font-size: 18px;
+}
+.prose h2 {
+  font-size: 16px;
+}
+.prose h3 {
+  font-size: 15px;
+}
+.prose h4 {
+  font-size: 14px;
+}
+.prose ul,
+.prose ol {
+  margin: 0 0 10px;
+  padding-left: 22px;
+}
+.prose li {
+  margin: 2px 0;
+}
+.prose li::marker {
+  color: var(--ink-3);
+}
+.prose a {
+  text-decoration: underline;
+}
+.prose blockquote {
+  margin: 0 0 10px;
+  padding-left: 12px;
+  border-left: 3px solid var(--border-strong);
+  color: var(--ink-2);
+}
+.prose code {
+  font-size: 12.5px;
+  background: var(--surface-2);
+  border-radius: 5px;
+  padding: 1px 5px;
+}
+.prose pre {
+  background: var(--surface-2);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  overflow-x: auto;
+}

@@ -112,7 +112,7 @@ function parseAuth(secret: string | null): StoredAuth {
  *
  * updatedAt 在本项目里表示"这份资源的配置被人改过"，工具层拿它做运行中的
  * 权限复核：注册工具时快照一次，每次调用前比对，不一致就中断本次运行
- * （server/studio/tools.ts 的第三层检查、server/runtime.ts 同处）。
+ * （server/engine/tools.ts 的第三层检查、server/runtime.ts 同处）。
  *
  * 而这个函数是 OAuth 凭证的写入口，saveTokens / saveClientInformation /
  * saveCodeVerifier 都走它——其中 saveTokens 会在 access token 到期时被 SDK
@@ -157,7 +157,7 @@ async function patchAuth(rid: string, patch: Partial<StoredAuth>) {
   invalidateWorkspaceSecrets();
 }
 
-export class StudioOAuthProvider implements OAuthClientProvider {
+export class KumiOAuthProvider implements OAuthClientProvider {
   private captured: URL | null = null;
   private stateValue = "";
 
@@ -173,7 +173,7 @@ export class StudioOAuthProvider implements OAuthClientProvider {
 
   get clientMetadata(): OAuthClientMetadata {
     return {
-      client_name: "Pi Agent Studio",
+      client_name: "Kumi",
       redirect_uris: [this.redirectUrl],
       grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],
@@ -223,11 +223,11 @@ export class StudioOAuthProvider implements OAuthClientProvider {
 }
 
 /**
- * OAuth 回调等对外地址的基准：生产用配置的 STUDIO_PUBLIC_URL（https，与在授权服务器上登记的一致）；
+ * OAuth 回调等对外地址的基准：生产用配置的 KUMI_PUBLIC_URL（https，与在授权服务器上登记的一致）；
  * 没配时（本地开发）退回请求的 Host，再退回本机监听地址。
  */
-export function studioBaseUrl(req?: { headers: { host?: string } }): string {
-  const pub = String(process.env.STUDIO_PUBLIC_URL || "").trim().replace(/\/+$/, "");
+export function publicBaseUrl(req?: { headers: { host?: string } }): string {
+  const pub = String(process.env.KUMI_PUBLIC_URL || "").trim().replace(/\/+$/, "");
   if (pub) return pub;
   if (req?.headers.host) return `http://${req.headers.host}`;
   return `http://${process.env.HOST || "127.0.0.1"}:${process.env.PORT || 3008}`;
@@ -236,7 +236,7 @@ export function studioBaseUrl(req?: { headers: { host?: string } }): string {
 /** 绑定发起授权的浏览器（安全审查 C3）：发起时下发、回调时核对的 Cookie。SameSite=Lax——从授权服务器跳回是跨站顶层跳转，Strict 的会话 Cookie 不会带上。
  * 每次授权一个 Cookie（名字里带 state）：同时给两个 MCP 连接授权不会互相覆盖（终审 M21）。
  * path：Cookie 只发给对应的回调（MCP：/api/mcp/oauth；系统集成：/api/integrations/oauth）。 */
-const stateCookieName = (state: string) => `pi_oauth_${state.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64)}`;
+const stateCookieName = (state: string) => `kumi_oauth_${state.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64)}`;
 export function oauthStateCookie(state: string, path = "/api/mcp/oauth"): string {
   return `${stateCookieName(state)}=1; Path=${path}; HttpOnly; SameSite=Lax; Max-Age=900${process.env.COOKIE_SECURE === "true" ? "; Secure" : ""}`;
 }
@@ -255,5 +255,5 @@ export async function oauthProviderFor(
 ) {
   const r = await resource(ctx, resourceId, "mcp");
   if (r.data.auth !== "oauth") fail(400, "这个 MCP 连接没有启用 OAuth");
-  return new StudioOAuthProvider(ctx, resourceId, baseUrl);
+  return new KumiOAuthProvider(ctx, resourceId, baseUrl);
 }

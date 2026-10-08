@@ -1,7 +1,7 @@
 # 切到 Harness 运行时之后的已知限制
 
 本文列出把默认运行时从自建的 `server/runtime.ts` 切换到 Pi Core `AgentHarness`
-（`server/studio/`）之后**仍然存在**的行为差异与缺陷。每条都标注了机制、影响面和
+（`server/engine/`）之后**仍然存在**的行为差异与缺陷。每条都标注了机制、影响面和
 当前是否有缓解手段。
 
 已经在切换前修掉的问题不在此列（强制推理端点失败 → 26c8dfb / a8b376b；
@@ -38,7 +38,7 @@ MCP 认证失败时密钥进服务器日志 → 824a861）。
 
 ### 修复（A-1）
 
-- **收尾改用 `lane.abort()`**（`server/studio/recovery.ts` 的 `settleStaleOperation`）。
+- **收尾改用 `lane.abort()`**（`server/engine/recovery.ts` 的 `settleStaleOperation`）。
   abort 把操作标成 `cancel_requested` 再驱动（`lane.js:1050-1085`），驱动器对它一律走
   `reconcileOperation`（`drive.js:35-36`、`drive/reconcile.js:102-139`）：`effect_pending`
   的调用落为中断结果、`planned` 的调用落为 "cancelled before completion"
@@ -53,13 +53,13 @@ MCP 认证失败时密钥进服务器日志 → 824a861）。
   标 `sessions.needsResume`，运行 → interrupted；已批准/执行中的动作 → unknown
   （可能已生效），等审批的动作 → `expired`（一定未执行，原因写明）；然后在时间预算内（`STARTUP_SETTLE_BUDGET_MS`，默认 10 秒）逐会话落定，逐会话
   try/catch，坏 JSONL 不挡启动。没处理完的会话保留 `needsResume`，下次发消息时由
-  `driveStudioRun` 懒收尾。driveStudioRun 在建 harness **之前**先等这个会话仍在进行的
+  `driveKumiRun` 懒收尾。driveKumiRun 在建 harness **之前**先等这个会话仍在进行的
   收尾（lane 状态是每个 harness 的内存快照，收尾结束前建好的 harness 会一直以为陈旧
   操作还在），最多等 `SETTLE_WAIT_MS`
 - abort 时仍排在陈旧运行队列里的插话会丢失：`runs.error` 写明条数并提示重发
 - 懒收尾发生在订阅事件**之前**，旧运行的工具事件不会出现在新运行的事件流里
 
-测试：`tests/studio-wiring.test.ts` 的"限制 A(a)/(a')/(b)/(c)/(d)"。
+测试：`tests/engine-wiring.test.ts` 的"限制 A(a)/(a')/(b)/(c)/(d)"。
 
 ### 修复（A-2）：模型自行重试时强制人工确认
 
@@ -72,13 +72,13 @@ A-1 之后剩下的是上面第 4 条的最后一种：用户发下一条消息�
   `settleStaleOperation` 在 **`lane.abort` 之前**用单独的 `tx()` 为每个执行中被打断的调用写一行
   （工具名、参数的稳定哈希 `argsHashOf`、陈旧 runId、toolCallId）。明确幂等的内置
   工具不记；`tool_*` / `mcp_*` 收尾时不知道配置与 annotations，一律记下，由调用时判断
-- **工具幂等性分类**（`server/studio/tools.ts`，与 `approvalPolicy` 同处登记到
+- **工具幂等性分类**（`server/engine/tools.ts`，与 `approvalPolicy` 同处登记到
   `tc.idempotent`，`toolIsIdempotent` 读取）：load_skill / read_skill_file /
   search_memory / 三个记忆写入工具 / builtin 自定义工具 / HTTP GET 幂等；
   create_artifact、HTTP POST/PUT/PATCH/DELETE、run_skill_script、call_agent 非幂等；
   MCP 工具看 `annotations.readOnlyHint || idempotentHint`，都没有按非幂等。
   **未登记的工具一律按非幂等**
-- **before_tool 守卫**（`server/studio/approval.ts` 的 `createApprovalHook`，排在"不需
+- **before_tool 守卫**（`server/engine/approval.ts` 的 `createApprovalHook`，排在"不需
   审批直接放行"之前）：非幂等工具、本会话存在同工具同参数哈希且未确认的中断记录 →
   **强制走审批**，工具本来不需要审批、或在 autoApprove 白名单里都一样。
   `approval_required` 带 `reason: "retry_after_interrupt"` 与 `interruptedAt`。人批准或
@@ -90,14 +90,14 @@ A-1 之后剩下的是上面第 4 条的最后一种：用户发下一条消息�
   （`harness/messages.js:57-73`）把它作为 user 消息送给模型；会话详情接口与事件映射
   不展示 `display:false` 的消息。写入失败只记日志，守卫才是真正的防线
 - **前端**：陈旧 runId 上的 `interrupted_effects` 前端看不见（它只跟当前运行，启动
-  收尾时甚至还没有新运行），所以新运行开始时（`driveStudioRun`，accept 成功后）由
+  收尾时甚至还没有新运行），所以新运行开始时（`driveKumiRun`，accept 成功后）由
   `announceInterruptedEffects` 把还没提示过的记录认领到新 runId（`announcedRunId`）并
   补发一条——每条记录只在崩溃后的第一次运行上提示一次。审批卡片在
   `retry_after_interrupt` 时标题改为"上次执行结果未知，确认再执行一次？"并给出醒目说明，
   不再提供"以后自动允许"
 
-测试：`tests/studio-wiring.test.ts` 的"限制 A-2(a)/(a')/(b)/(c)/(d)"与分类用例，
-`tests/studio-tools.test.ts` 的 HTTP/builtin 分类，`tests/session-migration-read.test.ts`
+测试：`tests/engine-wiring.test.ts` 的"限制 A-2(a)/(a')/(b)/(c)/(d)"与分类用例，
+`tests/engine-tools.test.ts` 的 HTTP/builtin 分类，`tests/session-migration-read.test.ts`
 的 `display:false` 过滤。
 
 ### 剩余边界
@@ -157,7 +157,7 @@ A-1 之后剩下的是上面第 4 条的最后一种：用户发下一条消息�
 > A 仍然存在，只是不再是日常路径。
 >
 > **第二种情况比预想的更罕见**：端到端验证时用一个故意挂起 15 秒的 HTTP 工具
-> 去构造它，没能触发——Studio 侧的 `safeFetch` 接了 abort signal，中止信号一发
+> 去构造它，没能触发——Kumi 侧的 `safeFetch` 接了 abort signal，中止信号一发
 > 那次 fetch 立刻断开、运行随即落定。要真正走到超时分支，需要一个**在 Node 层面
 > 阻塞、不响应 `AbortSignal`** 的调用（例如同步阻塞的原生扩展），一般的 HTTP 工具
 > 和 MCP 工具都不是这种。
@@ -178,7 +178,7 @@ A-1 之后剩下的是上面第 4 条的最后一种：用户发下一条消息�
 
 ## B. call_agent 子运行拿不到 MCP 工具（已修）
 
-`server/studio/tools.ts` 把子运行的 `mcpServers` 硬编码成 `[]`，而且用的是同步的
+`server/engine/tools.ts` 把子运行的 `mcpServers` 硬编码成 `[]`，而且用的是同步的
 `compileTools`，根本不建立 MCP 连接。主 Agent 能用 MCP 工具，它委派出去的子 Agent
 用不了，并且**没有任何报错**，那些工具在子 Agent 眼里直接不存在。
 
@@ -186,7 +186,7 @@ A-1 之后剩下的是上面第 4 条的最后一种：用户发下一条消息�
 `call_agent` 的 finally 里关闭。测试让子 Agent 的模型真的去调用 fixture MCP 工具，
 断言远端收到调用、子运行 `toolCalls = 1`。
 
-> ⚠️ 连接关闭这一步没有专门的断言，只是照 `driveStudioRun` 的同一写法接上。
+> ⚠️ 连接关闭这一步没有专门的断言，只是照 `driveKumiRun` 的同一写法接上。
 
 ---
 
@@ -203,7 +203,7 @@ A-1 之后剩下的是上面第 4 条的最后一种：用户发下一条消息�
 
 已修：
 
-- 新增 `server/studio/run-tree.ts`，存放 `cascadeParent`（从 concurrency.ts 挪过来）和
+- 新增 `server/engine/run-tree.ts`，存放 `cascadeParent`（从 concurrency.ts 挪过来）和
   `rootRunOf`。单独成文件是因为 concurrency.ts 已经 import 了 approval.ts，approval.ts
   反过来 import 就会成环
 - `approval_required` / `approval_decided` 除了发给子 runId，也发给顶层 runId
@@ -233,7 +233,7 @@ A-1 之后剩下的是上面第 4 条的最后一种：用户发下一条消息�
 
 ---
 
-> **关于 B / C / D 同源**：原计划的收敛方式是把 `call_agent` 和 `driveStudioRun`
+> **关于 B / C / D 同源**：原计划的收敛方式是把 `call_agent` 和 `driveKumiRun`
 > 抽成一个共享驱动函数。这次**没有做这项重构**，三条都是定点修复。原因是修复本身
 > 只需要十几行，而重构要把两条已经各自打过多轮补丁的路径合并，回归面大得多。
 > 两份驱动逻辑重复的问题仍然存在：以后改其中一条路径，要记得对照另一条。
@@ -247,7 +247,7 @@ A-1 之后剩下的是上面第 4 条的最后一种：用户发下一条消息�
 的失败消息、接口错误响应），这些地方的行为没有变。
 
 工具输出、消息正文等展示路径改由 `server/redact.ts` 处理（见 F）：那边认识应用自己
-知道的全部密钥明文，外加 Basic、JWT、GitHub/Slack/AWS 令牌、`pi_` API Key、查询串
+知道的全部密钥明文，外加 Basic、JWT、GitHub/Slack/AWS 令牌、`kumi_` API Key、查询串
 token 等常见格式，且不截断。两者都不是万能防护：不在应用密钥清单里、又不符合任何
 常见格式的凭据仍会原样显示。
 
@@ -267,7 +267,7 @@ token 等常见格式，且不截断。两者都不是万能防护：不在应�
 - 已知密钥（≥ 8 字符，长的先换）：原值、URL 编码形式、base64 / base64url 形式。
 - 模式：`sk-…`、`Bearer …`（值须像令牌：≥ 20 个令牌字符且含数字）/ `Basic …`（值须
   能解码成 `user:pass`），两者大小写不敏感、保留前缀只遮值；JWT、`gh[pousr]_` /
-  `github_pat_`、`xox[abpr]-`、`AKIA…`、`pi_` + 43 位（本应用 API Key 的生成长度，库里
+  `github_pat_`、`xox[abpr]-`、`AKIA…`、`kumi_` + 43 位（本应用 API Key 的生成长度，库里
   只存哈希）；查询串里 `token/key/secret/password/api_key` 之类参数的值（`page_token`、
   `sort_key` 等分页 / 排序游标除外）。
 - `collectWorkspaceSecrets(workspaceId)`：解密后的全部资源密钥（provider API Key、
@@ -283,7 +283,7 @@ token 等常见格式，且不截断。两者都不是万能防护：不在应�
   同步的，拿到的是"活"函数，每次调用都读缓存里的最新条目。
 
 接入点（只动展示数据）：
-- `server/studio/events.ts` 的 `subscribeLaneEvents`：`tool_started.args`、
+- `server/engine/events.ts` 的 `subscribeLaneEvents`：`tool_started.args`、
   `tool_finished.result`、`message_saved.content/data`、`text_delta`、写
   `actions.result`。`text_delta` 不能逐段脱敏——真实 provider 一次只吐几个字符，每段
   单独落一行 events，拼起来就是原文。改用保留缓冲（`createStreamRedactor`）：只发出到
@@ -296,7 +296,7 @@ token 等常见格式，且不截断。两者都不是万能防护：不在应�
   `usage` 等来自独立异步命令、可能夹在流式输出中间的事件，以及未知的新事件类型，都
   **不**冲缓冲——否则正在输出的密钥会被劈成两段发出。顶层运行（`wiring.ts`）与 `call_agent` 子运行（`tools.ts`）两个
   调用点都经过它，转发到顶层运行的那份用的是同一个已脱敏对象。
-- `server/studio/approval.ts`：`approval_required.args`（含转发到顶层的那份）。
+- `server/engine/approval.ts`：`approval_required.args`（含转发到顶层的那份）。
   `actions.args` 列保留原文（重试守卫按原参数比对）。
 - `server/api.ts`：SSE `GET /runs/:id/events` 读出时再过一遍（幂等，兼顾历史事件）；`GET /sessions/:id`（含 `/export`）返回的每条消息的 `content/data`
   （JSONL 与旧 messages 表两个来源都覆盖）；`GET /runs/:id` 的 `actions[].args/result`。
@@ -334,7 +334,7 @@ Agent 的文本。`tests/redact-display.test.ts` 用回显 Authorization 头的 
 ## G. 优雅停机不中止 harness 的在途运行（已修）
 
 `server/index.ts:113` 的 `stop()` 只遍历 `liveRuns`（旧运行时的表），把它们逐个
-abort 并拒掉待审批。`index.ts` 对 `server/studio/` 下的任何东西**没有一个引用**。
+abort 并拒掉待审批。`index.ts` 对 `server/engine/` 下的任何东西**没有一个引用**。
 
 所以切换之后，服务停止时：
 
@@ -354,14 +354,14 @@ abort 并拒掉待审批。`index.ts` 对 `server/studio/` 下的任何东西**�
 
 需要的东西都已经存在，缺的只是在 `index.ts` 里接上，大约十行：
 
-- `server/studio/concurrency.ts` 导出 `harnessRuns`、`abortRunCascade(runId)`
-- `server/studio/approval.ts` 导出 `forceRejectPendingApprovals`
+- `server/engine/concurrency.ts` 导出 `harnessRuns`、`abortRunCascade(runId)`
+- `server/engine/approval.ts` 导出 `forceRejectPendingApprovals`
 
 遍历 `harnessRuns` 的 key，逐个 `abortRunCascade`，再拒掉待审批即可。
 
 ### 状态：已修
 
-`server/studio/concurrency.ts` 新增 `drainHarnessRuns(graceMs)`——发中止信号，
+`server/engine/concurrency.ts` 新增 `drainHarnessRuns(graceMs)`——发中止信号，
 然后 `await Promise.allSettled([...harnessRuns.values()])` 真正等待落定，超时则放弃
 并打印警告（不静默）。`server/index.ts` 的 `stop()` 改为 async 并调用它，宽限期默认
 5 秒，`SHUTDOWN_GRACE_MS` 可覆盖。
@@ -411,7 +411,7 @@ demo provider 的逐 chunk `throwIfAborted()` 都接着这条信号。新增的�
 
 | 窗口 | 当时的状态 | 旧行为 |
 |---|---|---|
-| ① lane 登记之前（`compileAllTools` / `createHarness` / `setModel` 期间） | `harnessRunLanes` 里查不到 | `cancelStudioRun` 什么都不做，返回 `{ok:true}` |
+| ① lane 登记之前（`compileAllTools` / `createHarness` / `setModel` 期间） | `harnessRunLanes` 里查不到 | `cancelKumiRun` 什么都不做，返回 `{ok:true}` |
 | ② lane 已登记、`accept` 未落定 | lane 上还没有这个 operation | `requestAbort` 返回 mismatch，被 `.catch` 吞掉 |
 
 两种情况接口都返回 200，运行却一路跑到 `completed`。**超时计时器有同样的问题**：
@@ -420,8 +420,8 @@ demo provider 的逐 chunk `throwIfAborted()` 都接着这条信号。新增的�
 ### 修法
 
 - `harnessTopLevelRuns`：从 `runWithHarness` 登记到驱动 Promise 落定，比 lane 早。
-  `cancelStudioRun` 据此认出在途运行，**先记原因**，有 lane 才立即级联中止
-- `driveStudioRun` 在 accept 之前检查 `harnessCancelReasons`（原先只检查超时专用的
+  `cancelKumiRun` 据此认出在途运行，**先记原因**，有 lane 才立即级联中止
+- `driveKumiRun` 在 accept 之前检查 `harnessCancelReasons`（原先只检查超时专用的
   `timedOut` 标记，现合并），有原因就跳过 accept/drive，直接落 `cancelled`
 - accept 成功之后、drive 之前再检查一次，有原因就 **await** 补发 `requestAbort`——
   drive 循环每一步开始前都检查 `cancel_requested` 标记，于是直接落定为 aborted
@@ -431,7 +431,7 @@ demo provider 的逐 chunk `throwIfAborted()` 都接着这条信号。新增的�
 - 集成测试的取消用例重新断言 `cancelled`（原先因 H 放宽成 `cancelled` 或 `completed`）；
   "取消接口返回 200"那一层保持不变
 - 新增"流中途取消"用例，守住"信号能打断在飞的生成"
-- 靶向篡改：`cancelStudioRun` 退回只看 lane → 用例红；accept 前检查与 accept 后补发
+- 靶向篡改：`cancelKumiRun` 退回只看 lane → 用例红；accept 前检查与 accept 后补发
   **同时**去掉 → 用例红
 
 > ⚠️ **两处检查单独去掉任意一处都不会变红**。它们互为兜底：对窗口 ① 的取消，

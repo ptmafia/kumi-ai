@@ -14,26 +14,26 @@ const fakeRes = () => {
   return { h, setHeader: (k: string, v: string) => (h[k.toLowerCase()] = v) } as any;
 };
 
-test("COOKIE_SECURE：写 __Host-pi_session（Secure、Path=/、无 Domain）；只认这个名字，子域塞进来的普通 pi_session 不算", async () => {
+test("COOKIE_SECURE：写 __Host-kumi_session（Secure、Path=/、无 Domain）；只认这个名字，子域塞进来的普通 kumi_session 不算", async () => {
   process.env.COOKIE_SECURE = "true";
   const res = fakeRes();
   await auth.setLogin(res, "u_cookie");
   const c = res.h["set-cookie"];
-  assert.match(c, /^__Host-pi_session=/);
+  assert.match(c, /^__Host-kumi_session=/);
   assert.match(c, /; Secure/);
   assert.match(c, /Path=\//);
   assert.doesNotMatch(c, /Domain=/i);
   const token = c.split(";")[0].split("=")[1];
-  assert.equal((await auth.getUser({ headers: { cookie: `__Host-pi_session=${token}` } } as any))?.id, "u_cookie");
-  assert.equal(await auth.getUser({ headers: { cookie: `pi_session=${token}` } } as any), undefined, "生产模式不认无前缀的 Cookie");
+  assert.equal((await auth.getUser({ headers: { cookie: `__Host-kumi_session=${token}` } } as any))?.id, "u_cookie");
+  assert.equal(await auth.getUser({ headers: { cookie: `kumi_session=${token}` } } as any), undefined, "生产模式不认无前缀的 Cookie");
   delete process.env.COOKIE_SECURE;
 });
 
-test("开发（http）：仍是 pi_session（__Host- 前缀要求 Secure，http 下浏览器会拒收）", async () => {
+test("开发（http）：仍是 kumi_session（__Host- 前缀要求 Secure，http 下浏览器会拒收）", async () => {
   delete process.env.COOKIE_SECURE;
   const res = fakeRes();
   await auth.setLogin(res, "u_cookie");
-  assert.match(res.h["set-cookie"], /^pi_session=/);
+  assert.match(res.h["set-cookie"], /^kumi_session=/);
   const token = res.h["set-cookie"].split(";")[0].split("=")[1];
-  assert.equal((await auth.getUser({ headers: { cookie: `other=1; pi_session=${token}` } } as any))?.id, "u_cookie");
+  assert.equal((await auth.getUser({ headers: { cookie: `other=1; kumi_session=${token}` } } as any))?.id, "u_cookie");
 });

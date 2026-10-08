@@ -41,7 +41,7 @@ await addMember(ws, "u_ev_other", "editor");
 await addMember(ws, "u_ev_viewer", "viewer");
 const cookieOf = async (userId: string) => {
   await insertRow("auth_sessions", { token: sha("tok_" + userId), userId, expiresAt: Date.now() + 3600_000 });
-  return `pi_session=tok_${userId}`;
+  return `kumi_session=tok_${userId}`;
 };
 const OWNER = await cookieOf("u_ev_owner");
 const EDITOR = await cookieOf("u_ev_editor");
@@ -49,7 +49,7 @@ const OTHER = await cookieOf("u_ev_other");
 const VIEWER = await cookieOf("u_ev_viewer");
 const call = async (auth: string, path: string, method = "GET", body?: unknown) => {
   const headers: Record<string, string> = { "content-type": "application/json", origin: base, "x-workspace-id": ws };
-  if (!auth.startsWith("pi_session=")) headers.authorization = `Bearer ${auth}`;
+  if (!auth.startsWith("kumi_session=")) headers.authorization = `Bearer ${auth}`;
   else headers.cookie = auth;
   const r = await fetch(base + "/api" + path, { method, headers, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
   const text = await r.text();

@@ -10,7 +10,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { extname, join, resolve } from "node:path";
 import { LOCALE_TAG, msg, parseAcceptLanguage, pickLocale, translate, type Locale } from "../shared/i18n/index.ts";
 
-const TITLE = msg("Pi Studio · 构建和运行 Agent");
+const TITLE = msg("Kumi · 组建你的 Agent 团队");
 const DESCRIPTION = msg("构建 Agent，连接工具和系统集成，管理资产，做评估，发布应用。");
 const escapeAttr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 

@@ -3,14 +3,14 @@
  * 一键准备 Cloudflare Workers for Platforms 应用发布：建 dispatch namespace（已存在就复用）、
  * 部署 outbound Worker（sandbox/cloudflare-dispatch/outbound.js，应用工具的出网白名单）与 dispatch Worker
  * （sandbox/cloudflare-dispatch/worker.js，带 outbound 配置与工具调用验签密钥），开启 workers.dev，打印要写进服务端 .env 的几行。
- * 验签密钥取环境变量 CF_DISPATCH_SECRET，没有就生成一个（重新部署时传同一个，否则 Studio 侧要同步改）。
+ * 验签密钥取环境变量 CF_DISPATCH_SECRET，没有就生成一个（重新部署时传同一个，否则 Kumi 侧要同步改）。
  *
- *   CF_ACCOUNT_ID=... CF_API_TOKEN=... node scripts/cloudflare-publish-setup.mjs [--namespace pi-studio-apps] [--dispatcher pi-studio-dispatch]
+ *   CF_ACCOUNT_ID=... CF_API_TOKEN=... node scripts/cloudflare-publish-setup.mjs [--namespace kumi-apps] [--dispatcher kumi-dispatch]
  *     [--apps-domain apps.example.com --zone example.com]   # 子域名形式：每个应用一个来源（生产推荐）
  * 给了 --zone 时自动建 *.<apps-domain> 的代理 DNS 记录（AAAA 100::）与路由 *.<apps-domain>/* → dispatch Worker，已存在就跳过。
  * 注意证书：Universal SSL 只覆盖 *.<zone> 一级；apps-domain 比 zone 深一级以上（如 *.apps.example.com）需要 Advanced Certificate Manager，
  * 或者直接用 zone 本身做 apps-domain（如单独为应用准备的域名 example-apps.com）。
- *   ... node scripts/cloudflare-publish-setup.mjs --teardown   # 删除 dispatch Worker、namespace 里 Studio 发布的脚本与 namespace 本身
+ *   ... node scripts/cloudflare-publish-setup.mjs --teardown   # 删除 dispatch Worker、namespace 里 Kumi 发布的脚本与 namespace 本身
  *
  * 只操作参数指定的 namespace / Worker，不碰账号里其他资源。
  * 令牌权限：Workers Scripts:Edit（含 Workers for Platforms）；用 --zone 时还要 Zone:Read、DNS:Edit、Workers Routes:Edit。
@@ -28,8 +28,8 @@ if (!account || !token) {
   console.error("需要环境变量 CF_ACCOUNT_ID 与 CF_API_TOKEN");
   process.exit(2);
 }
-const ns = arg("namespace", "pi-studio-apps");
-const dispatcher = arg("dispatcher", "pi-studio-dispatch");
+const ns = arg("namespace", "kumi-apps");
+const dispatcher = arg("dispatcher", "kumi-dispatch");
 const outbound = `${dispatcher}-outbound`;
 const appsDomain = arg("apps-domain", "");
 const zoneName = arg("zone", "");
@@ -84,7 +84,7 @@ if (process.argv.includes("--teardown")) {
   await api("DELETE", `/workers/scripts/${outbound}?force=true`).catch((e) => console.warn("删除 outbound Worker：", e.message));
   const scripts = await api("GET", `/workers/dispatch/namespaces/${ns}/scripts`).catch(() => []);
   for (const s of scripts ?? []) {
-    if (!/^(a|s)-/.test(String(s.id))) continue; // 只删 Studio 发布的（a-<工作空间>-<应用>、商店快照 s-<id>）
+    if (!/^(a|s)-/.test(String(s.id))) continue; // 只删 Kumi 发布的（a-<工作空间>-<应用>、商店快照 s-<id>）
     await api("DELETE", `/workers/dispatch/namespaces/${ns}/scripts/${s.id}?force=true`).catch((e) => console.warn(e.message));
   }
   await api("DELETE", `/workers/dispatch/namespaces/${ns}`).catch((e) => console.warn("删除 namespace：", e.message));
@@ -113,7 +113,7 @@ const dispatchSecret = process.env.CF_DISPATCH_SECRET || randomBytes(32).toStrin
 await deploy(dispatcher, "worker.js", {
   bindings: [
     { type: "dispatch_namespace", name: "DISPATCHER", namespace: ns, outbound: { worker: { service: outbound }, params: [{ name: "allow" }] } },
-    { type: "secret_text", name: "STUDIO_DISPATCH_SECRET", text: dispatchSecret },
+    { type: "secret_text", name: "KUMI_DISPATCH_SECRET", text: dispatchSecret },
     ...(appsDomain ? [{ type: "plain_text", name: "APPS_DOMAIN", text: appsDomain }] : []),
   ],
 });
@@ -132,7 +132,7 @@ if (appsDomain && zoneName) {
   const record = `*.${appsDomain}`;
   const existing = (await api("GET", `ROOT:/zones/${zone.id}/dns_records?name=${encodeURIComponent(record)}`)) ?? [];
   if (!existing.length) {
-    await api("POST", `ROOT:/zones/${zone.id}/dns_records`, JSON.stringify({ type: "AAAA", name: record, content: "100::", proxied: true, comment: "Pi Studio 应用（Workers 路由接管，地址不会被访问）" }), { "Content-Type": "application/json" });
+    await api("POST", `ROOT:/zones/${zone.id}/dns_records`, JSON.stringify({ type: "AAAA", name: record, content: "100::", proxied: true, comment: "Kumi 应用（Workers 路由接管，地址不会被访问）" }), { "Content-Type": "application/json" });
     console.log(`已创建 DNS：${record}（代理）`);
   } else if (existing.some((r) => !r.proxied)) console.warn(`警告：DNS ${record} 已存在但没有开启代理（橙色云），Workers 路由不会生效；请在控制台开启代理`);
   else console.log(`DNS 已存在：${record}`);
@@ -140,12 +140,12 @@ if (appsDomain && zoneName) {
 const sub = (await api("GET", "/workers/subdomain")).subdomain;
 const template = appsDomain ? `https://{name}.${appsDomain}/` : `https://${dispatcher}.${sub}.workers.dev/{name}/`;
 console.log(`已部署 dispatch Worker：${dispatcher}`);
-console.log("\n把下面几行写进 Studio 服务端的 .env（平台内置，工作空间只需在「设置 → 应用发布」里打开开关）：");
+console.log("\n把下面几行写进 Kumi 服务端的 .env（平台内置，工作空间只需在「设置 → 应用发布」里打开开关）：");
 console.log(`CF_ACCOUNT_ID=${account}`);
 console.log("CF_API_TOKEN=<与本次使用的 CF_API_TOKEN 相同；需要 Workers Scripts 编辑权限>");
 console.log(`CF_PUBLISH_NAMESPACE=${ns}`);
 console.log(`CF_PUBLISH_URL_TEMPLATE=${template}`);
 console.log(generated ? `CF_DISPATCH_SECRET=${dispatchSecret}` : "CF_DISPATCH_SECRET=<与本次使用的 CF_DISPATCH_SECRET 相同>");
-console.log("# 可选：应用工具要回调 Studio 时，Studio 的公网地址");
-console.log("# STUDIO_PUBLIC_URL=https://studio.example.com");
+console.log("# 可选：应用工具要回调 Kumi 时，Kumi 的公网地址");
+console.log("# KUMI_PUBLIC_URL=https://kumi.example.com");
 if (appsDomain && !zoneName) console.log(`\n子域名模式还需要：*.${appsDomain} 的通配 DNS 记录，以及把路由 *.${appsDomain}/* 指到 ${dispatcher}（加 --zone <域名> 可自动配置）`);

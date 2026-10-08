@@ -1,6 +1,6 @@
 /**
  * 本地「边缘」：用真实的分发 Worker（sandbox/cloudflare-dispatch/worker.js）+ fake-cloudflare 里上传的脚本模块
- * （Studio 的包装器 worker.js + 应用的 tools.js）在 Node 里执行，模拟 Workers for Platforms 的请求链路。
+ * （Kumi 的包装器 worker.js + 应用的 tools.js）在 Node 里执行，模拟 Workers for Platforms 的请求链路。
  * 出网白名单（outbound Worker）在这里不生效——那一层在真实账号上验证。
  */
 import http from "node:http";
@@ -38,7 +38,7 @@ export async function startFakeEdge(fake: FakeCf, secret: string) {
   }
 
   const env = {
-    STUDIO_DISPATCH_SECRET: secret,
+    KUMI_DISPATCH_SECRET: secret,
     DISPATCHER: {
       get: (name: string, _args: unknown, opts?: { outbound?: { allow?: string } }) => ({ fetch: (r: Request) => runScript(name, r, opts?.outbound?.allow ?? "") }),
     },

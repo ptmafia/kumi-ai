@@ -4,11 +4,11 @@ import { mkdtempSync, symlinkSync, mkdirSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname, resolve, sep } from "node:path";
 
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-fs-"));
-const { createLocalFileSystem } = await import("../server/studio/filesystem");
+process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "kumi-fs-"));
+const { createLocalFileSystem } = await import("../server/engine/filesystem");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 
-const root = mkdtempSync(join(tmpdir(), "pi-fs-root-"));
+const root = mkdtempSync(join(tmpdir(), "kumi-fs-root-"));
 const fs = createLocalFileSystem(root);
 
 test("写入后能读回同样的文本", async () => {
@@ -99,7 +99,7 @@ test("readTextLines 不传 maxLines 时返回全部行", async () => {
 });
 
 test("符号链接穿越根目录被拒绝（即便文本路径本身不含 ..）", async () => {
-  const outside = mkdtempSync(join(tmpdir(), "pi-fs-outside-"));
+  const outside = mkdtempSync(join(tmpdir(), "kumi-fs-outside-"));
   const outsideRoot = mkdtempSync(join(outside, "target-"));
   mkdirSync(join(root, "linkholder"), { recursive: true });
   symlinkSync(outsideRoot, join(root, "linkholder", "escape"));
@@ -115,7 +115,7 @@ test("符号链接穿越根目录被拒绝（即便文本路径本身不含 ..�
 test("createTempDir 的 prefix 含 '..' 时不能越界（且不能在 root 之外真的建出目录）", async () => {
   // 用一个独立的 root，这样才能精确地对"root 之外"的目录做前后快照对比，
   // 不受共享 root 上其它用例的干扰。
-  const tempRoot = mkdtempSync(join(tmpdir(), "pi-fs-tempdir-esc-"));
+  const tempRoot = mkdtempSync(join(tmpdir(), "kumi-fs-tempdir-esc-"));
   const testFs = createLocalFileSystem(tempRoot);
   const absTempRoot = resolve(tempRoot);
 
@@ -153,7 +153,7 @@ test("root 之外的绝对路径仍然被拒绝（不能因为放开绝对路径
 });
 
 test("前缀混淆的绝对路径（root 的兄弟目录，共享字符串前缀）被拒绝", async () => {
-  // 例如 root=/tmp/pi-fs-root-XYZ 时，/tmp/pi-fs-root-XYZ-evil/x.txt 是裸
+  // 例如 root=/tmp/kumi-fs-root-XYZ 时，/tmp/kumi-fs-root-XYZ-evil/x.txt 是裸
   // startsWith(absRoot) 会误判为"在 root 内"的经典前缀混淆陷阱。
   const confusingPath = `${resolve(root)}-evil/x.txt`;
   const r = await fs.writeFile(confusingPath, "x", BACKGROUND_CONTEXT);

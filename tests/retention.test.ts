@@ -7,7 +7,7 @@ await setupTestDb("retention");
 after(async () => {
   await teardownTestDb();
 });
-const { runRetention } = await import("../server/studio/retention");
+const { runRetention } = await import("../server/engine/retention");
 const { now } = await import("../server/store");
 const { ctx } = await seedWorkspace({ workspaceId: "ws_ret", userId: "u_ret", name: "R" });
 const DAY = 86_400_000;

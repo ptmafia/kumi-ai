@@ -1,6 +1,6 @@
 /**
- * 应用工具（spec 2026-10-06 §8）：Agent 调用应用声明的工具。链路全部是真代码：Studio 签名 → 真实分发 Worker 验签 →
- * Studio 包装器 → 应用的 tools.js → 用应用令牌回调本地 Studio API。出网白名单在真实账号上验证。
+ * 应用工具（spec 2026-10-06 §8）：Agent 调用应用声明的工具。链路全部是真代码：Kumi 签名 → 真实分发 Worker 验签 →
+ * Kumi 包装器 → 应用的 tools.js → 用应用令牌回调本地 Kumi API。出网白名单在真实账号上验证。
  */
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
@@ -16,27 +16,27 @@ const platform = await startAppsPlatform();
 const edge = await startFakeEdge(platform.fake, SECRET);
 process.env.CF_PUBLISH_URL_TEMPLATE = edge.template;
 const { handleApi } = await import("../server/api");
-const studio = http.createServer((req, res) => void handleApi(req, res));
-await new Promise<void>((r) => studio.listen(0, "127.0.0.1", r));
-process.env.STUDIO_PUBLIC_URL = `http://127.0.0.1:${(studio.address() as any).port}`;
+const kumi = http.createServer((req, res) => void handleApi(req, res));
+await new Promise<void>((r) => kumi.listen(0, "127.0.0.1", r));
+process.env.KUMI_PUBLIC_URL = `http://127.0.0.1:${(kumi.address() as any).port}`;
 after(async () => {
-  studio.close();
+  kumi.close();
   await edge.close();
   await platform.close();
   await teardownTestDb();
   delete process.env.CF_DISPATCH_SECRET;
-  delete process.env.STUDIO_PUBLIC_URL;
+  delete process.env.KUMI_PUBLIC_URL;
 });
 
 const { now } = await import("../server/store");
-const apps = await import("../server/studio/apps/installs");
-const { invokeCapability } = await import("../server/studio/apps/capabilities");
-const { publishFilesAsApp } = await import("../server/studio/cloudflare-publish");
-const { platformPublishConfig } = await import("../server/studio/cloudflare-platform");
-const { parseManifest } = await import("../server/studio/apps/manifest");
-const { compileTools, toolNeedsApproval } = await import("../server/studio/tools");
+const apps = await import("../server/engine/apps/installs");
+const { invokeCapability } = await import("../server/engine/apps/capabilities");
+const { publishFilesAsApp } = await import("../server/engine/cloudflare-publish");
+const { platformPublishConfig } = await import("../server/engine/cloudflare-platform");
+const { parseManifest } = await import("../server/engine/apps/manifest");
+const { compileTools, toolNeedsApproval } = await import("../server/engine/tools");
 const { BACKGROUND_CONTEXT: cc } = await import("@earendil-works/pi-agent-core");
-import type { StudioToolContext } from "../server/studio/tools";
+import type { ToolContext } from "../server/engine/tools";
 import type { AgentHarnessToolInvocation } from "@earendil-works/pi-agent-core";
 
 const workspaceId = "ws_tools";
@@ -45,9 +45,9 @@ const agentId = await addAgent(ctx, "用工具的 Agent");
 const otherAgent = await addAgent(ctx, "另一个 Agent");
 
 const TOOLS_JS = `export default {
-  async lookup(args, { studio }) { return { note: await studio.data.user.get(args.key) }; },
-  async save(args, { studio }) { await studio.data.user.set(args.key, args.value); return { saved: true }; },
-  async whoami(_a, { studio }) { return (await studio.user.get()).user.name; },
+  async lookup(args, { kumi }) { return { note: await kumi.data.user.get(args.key) }; },
+  async save(args, { kumi }) { await kumi.data.user.set(args.key, args.value); return { saved: true }; },
+  async whoami(_a, { kumi }) { return (await kumi.user.get()).user.name; },
 };`;
 const manifest = parseManifest({
   manifestVersion: 1,
@@ -60,16 +60,16 @@ const manifest = parseManifest({
   ],
   network: ["api.example.com"],
 });
-const app = await publishFilesAsApp(ctx, platformPublishConfig()!, "notes", { "/index.html": Buffer.from("<h1>笔记</h1>"), "/.studio/tools.js": Buffer.from(TOOLS_JS) }, { manifest });
+const app = await publishFilesAsApp(ctx, platformPublishConfig()!, "notes", { "/index.html": Buffer.from("<h1>笔记</h1>"), "/.kumi/tools.js": Buffer.from(TOOLS_JS) }, { manifest });
 const ref = apps.refOf(app.id);
 await apps.autoInstallForCreator(ctx, ref, {});
 
 await insertRow("sessions", { id: "s_tools", workspaceId, agentId, name: "s", createdAt: now(), updatedAt: now() });
 await insertRow("runs", { id: "run_tools", workspaceId, sessionId: "s_tools", status: "running", mode: "live", snapshot: "{}", createdAt: now() });
-const tcFor = (agent: string, c = ctx): StudioToolContext => ({ ctx: c, agentId: agent, runId: "run_tools", sessionId: "s_tools", skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agent], mcpServers: [], mcpConnections: [] });
+const tcFor = (agent: string, c = ctx): ToolContext => ({ ctx: c, agentId: agent, runId: "run_tools", sessionId: "s_tools", skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agent], mcpServers: [], mcpConnections: [] });
 const inv: AgentHarnessToolInvocation = { invocationId: "i", operationId: "run_tools", turnId: "t", getMemo: async () => undefined, setMemo: async () => {} };
 const appTools = async (agent: string, c = ctx) => (await compileTools(tcFor(agent, c))).filter((t) => t.name.startsWith("app_"));
-const run = async (tc: StudioToolContext, t: any, args: unknown) => JSON.parse(((await t.execute("c", args, () => {}, tc, inv, cc)).content as any[])[0].text);
+const run = async (tc: ToolContext, t: any, args: unknown) => JSON.parse(((await t.execute("c", args, () => {}, tc, inv, cc)).content as any[])[0].text);
 
 test("没给这个 Agent 开应用工具时不出现；开了以后按 manifest 编译出工具（名称、说明、参数）", async () => {
   assert.deepEqual(await appTools(agentId), []);
@@ -93,13 +93,13 @@ test("写入类工具要审批，只读的不用", async () => {
   assert.equal(await toolNeedsApproval(tc, name("lookup")), false);
 });
 
-test("执行：经分发 Worker 验签跑到 tools.js，工具里用应用令牌回调 Studio 存取数据；白名单 = network + Studio 主机", async () => {
+test("执行：经分发 Worker 验签跑到 tools.js，工具里用应用令牌回调 Kumi 存取数据；白名单 = network + Kumi 主机", async () => {
   const tc = tcFor(agentId);
   const tools = await compileTools(tc);
   const t = (s: string) => tools.find((x) => x.name.endsWith(`__${s}`))!;
   assert.deepEqual(await run(tc, t("save"), { key: "k1", value: "第一条" }), { saved: true });
   assert.deepEqual(await run(tc, t("lookup"), { key: "k1" }), { note: "第一条" });
-  assert.equal(await invokeCapability(ctx, ref, "data.get", { scope: "user", key: "k1" }, () => {}), "第一条", "数据确实存进了 Studio");
+  assert.equal(await invokeCapability(ctx, ref, "data.get", { scope: "user", key: "k1" }, () => {}), "第一条", "数据确实存进了 Kumi");
   const last = edge.outboundSeen.at(-1)!;
   assert.deepEqual(JSON.parse(last.allow).sort(), ["127.0.0.1", "api.example.com"]);
 });
@@ -142,7 +142,7 @@ test("没配 CF_DISPATCH_SECRET 时工具报清楚的错，不发请求", async 
 });
 
 test("审查 I2：工具调用不跟随重定向（防服务端请求伪造），响应超过上限就中止", async () => {
-  const { callAppTool } = await import("../server/studio/apps/app-tools");
+  const { callAppTool } = await import("../server/engine/apps/app-tools");
   let targetHits = 0;
   const target = http.createServer((_q, s) => ((targetHits += 1), s.end("{}")));
   await new Promise<void>((r) => target.listen(0, "127.0.0.1", r));
@@ -166,12 +166,12 @@ test("审查 I2：工具调用不跟随重定向（防服务端请求伪造）�
 });
 
 test("审查 I5：只读工具拿到的令牌是只读的——工具代码调写入类能力被拒", async () => {
-  const { issueAppToken, resolveAppToken } = await import("../server/studio/apps/tokens");
+  const { issueAppToken, resolveAppToken } = await import("../server/engine/apps/tokens");
   const ro = await issueAppToken(ctx, ref, ["data.user"], 60_000, { readOnly: true });
   const t = await resolveAppToken(ro);
   assert.equal(t?.readOnly, true);
   const call = (capability: string, args: unknown) =>
-    fetch(`${process.env.STUDIO_PUBLIC_URL}/api/apps/${encodeURIComponent(ref)}/invoke`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${ro}` }, body: JSON.stringify({ capability, args }) });
+    fetch(`${process.env.KUMI_PUBLIC_URL}/api/apps/${encodeURIComponent(ref)}/invoke`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${ro}` }, body: JSON.stringify({ capability, args }) });
   assert.equal((await call("data.get", { scope: "user", key: "k1" })).status, 200);
   const w = await call("data.set", { scope: "user", key: "k1", value: "改" });
   assert.equal(w.status, 403);
@@ -182,7 +182,7 @@ test("审查 I4：新版本新增工具或出网主机后，应用工具先暂�
   await apps.updateInstall(ctx, ref, { toolAgents: [agentId] });
   assert.ok((await appTools(agentId)).length > 0);
   const grown = parseManifest({ ...manifest, network: [...manifest.network, "evil.example"] });
-  await publishFilesAsApp(ctx, platformPublishConfig()!, "notes", { "/index.html": Buffer.from("<h1>v2</h1>"), "/.studio/tools.js": Buffer.from(TOOLS_JS) }, { manifest: grown });
+  await publishFilesAsApp(ctx, platformPublishConfig()!, "notes", { "/index.html": Buffer.from("<h1>v2</h1>"), "/.kumi/tools.js": Buffer.from(TOOLS_JS) }, { manifest: grown });
   const st = await apps.getInstall(ctx, ref);
   assert.equal(st.toolsChanged, true);
   assert.deepEqual(await appTools(agentId), [], "确认前不提供工具");
@@ -192,7 +192,7 @@ test("审查 I4：新版本新增工具或出网主机后，应用工具先暂�
 });
 
 test("审查 M9：工具名哈希 8 位，长应用名与长工具名截断时保留工具名，同一应用两个长工具名不撞", async () => {
-  const { appToolName } = await import("../server/studio/apps/app-tools");
+  const { appToolName } = await import("../server/engine/apps/app-tools");
   const a = { ref: "res:artifact_x", name: "a very long application name here" } as any;
   const n1 = appToolName(a, "x".repeat(40));
   const n2 = appToolName(a, "x".repeat(39) + "y");
@@ -207,7 +207,7 @@ test("审查 M12：受 Agent 范围限制的 API Key 不能给范围外的 Agent
 });
 
 test("审查 M14：发布地址模板必须以 / 结尾（否则工具调用会丢掉脚本名那一段）", async () => {
-  const { platformPublishConfig } = await import("../server/studio/cloudflare-platform");
+  const { platformPublishConfig } = await import("../server/engine/cloudflare-platform");
   const saved = process.env.CF_PUBLISH_URL_TEMPLATE;
   process.env.CF_PUBLISH_URL_TEMPLATE = "https://dispatch.example.workers.dev/{name}";
   try {

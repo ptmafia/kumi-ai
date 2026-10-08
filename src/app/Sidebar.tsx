@@ -1,10 +1,11 @@
-import { useState, type ComponentProps, type ReactNode } from "react";
-import { Bell, Bot, FileCode, Gauge, PanelLeftClose, Plug, Search, SquarePen } from "lucide-react";
+import { type ComponentProps, type ReactNode } from "react";
+import { Bell, Bot, FileCode, Gauge, PanelLeftClose, Plug, Search } from "lucide-react";
 import type { Bootstrap } from "../../shared/types";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { BrandMark } from "./Brand";
-import { SearchDialog } from "./SearchDialog";
+import { NewConversationButton } from "./NewConversationButton";
+import { searchShortcut } from "./search";
 import { SessionList } from "./SessionList";
 import { UserMenu } from "./UserMenu";
 import { WorkspaceMenu } from "./WorkspaceMenu";
@@ -23,8 +24,9 @@ function NavItem({
   children,
   count,
   badge,
+  hint,
   ...rest
-}: { active: boolean; icon: ReactNode; children: ReactNode; count?: number; badge?: string } & Omit<ComponentProps<"button">, "children">) {
+}: { active: boolean; icon: ReactNode; children: ReactNode; count?: number; badge?: string; hint?: string } & Omit<ComponentProps<"button">, "children">) {
   return (
     <button
       type="button"
@@ -39,6 +41,12 @@ function NavItem({
       {icon}
       <span className="min-w-0 flex-1 truncate">{children}</span>
       {count !== undefined && <span className="text-micro text-ink-3">{count}</span>}
+      {/* 快捷键提示只给看的人；读屏从 aria-keyshortcuts 读，不把「⌘K」拼进按钮名字 */}
+      {hint && (
+        <kbd aria-hidden className="font-sans text-micro text-ink-3">
+          {hint}
+        </kbd>
+      )}
       {badge && <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-accent-ink px-1 text-micro font-medium text-ink-inverse">{badge}</span>}
     </button>
   );
@@ -50,6 +58,7 @@ export function Sidebar({
   refresh,
   onCollapse,
   onSignedOut,
+  onSearch,
   collapseLabel = t("收起侧栏"),
 }: {
   data: Bootstrap;
@@ -57,25 +66,24 @@ export function Sidebar({
   refresh: () => Promise<void>;
   onCollapse: () => void;
   onSignedOut: () => void;
+  /** 打开搜索（对话框在 Shell 里：⌘K / Ctrl+K 在侧栏收起、窄屏时也要能用） */
+  onSearch: () => void;
   /** 窄屏抽屉里这个按钮是「关闭菜单」 */
   collapseLabel?: string;
 }) {
-  const [searching, setSearching] = useState(false);
+  const shortcut = searchShortcut();
   const agentCount = data.resources.filter((r) => r.kind === "agent").length;
   return (
     <aside className="flex h-full w-[252px] shrink-0 flex-col gap-px bg-surface-2 px-2.5 pt-2.5 pb-2">
       <div className="flex items-center gap-2 px-1.5 pt-1 pb-2.5">
         <BrandMark />
-        <span className="font-brand text-heading font-semibold text-ink">Pi Studio</span>
+        <span className="font-brand text-heading font-semibold text-ink">Kumi</span>
         <Button variant="ghost" size="icon-sm" aria-label={collapseLabel} className="ml-auto" onClick={onCollapse}>
           <PanelLeftClose />
         </Button>
       </div>
-      <Button variant="secondary" className="mb-0.5 w-full justify-start gap-2 px-2.5" onClick={() => go({ name: "home" })}>
-        <SquarePen />
-        {t("新会话")}
-      </Button>
-      <NavItem active={false} onClick={() => setSearching(true)} icon={<Search />}>
+      <NewConversationButton role={data.workspace.role} variant="sidebar" />
+      <NavItem active={false} onClick={onSearch} icon={<Search />} aria-keyshortcuts={shortcut.aria} hint={shortcut.hint}>
         {t("搜索")}
       </NavItem>
       <NotificationsPopover unread={data.unreadNotifications ?? 0} refresh={refresh}>
@@ -124,7 +132,6 @@ export function Sidebar({
         <WorkspaceMenu data={data} refresh={refresh} />
         <UserMenu user={data.user} onSignedOut={onSignedOut} />
       </div>
-      <SearchDialog open={searching} onClose={() => setSearching(false)} data={data} />
     </aside>
   );
 }

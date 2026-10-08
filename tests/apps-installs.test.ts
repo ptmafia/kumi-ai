@@ -11,7 +11,7 @@ after(async () => {
   await teardownTestDb();
 });
 const { updateResource } = await import("../server/store");
-const apps = await import("../server/studio/apps/installs");
+const apps = await import("../server/engine/apps/installs");
 
 const workspaceId = "ws_apps_inst";
 const { ctx: a } = await seedWorkspace({ workspaceId, userId: "u_inst_a", name: "Inst" });
@@ -139,7 +139,7 @@ test("removeAppEverywhere 清掉安装与数据", async () => {
   const app = await publishTestApp(a, "to-delete", { permissions: ["data.user"] });
   const ref = apps.refOf(app.id);
   await apps.autoInstallForCreator(a, ref, {});
-  const { dataSet } = await import("../server/studio/apps/app-data");
+  const { dataSet } = await import("../server/engine/apps/app-data");
   await dataSet({ appRef: ref, workspaceId, userId: a.userId, ctx: a, appName: "to-delete" }, "k", 1);
   assert.equal(await countRows("asset_tables", { appRef: ref }), 1, "应用数据是一张数据表资产");
   await apps.removeAppEverywhere(workspaceId, ref);
@@ -149,9 +149,9 @@ test("removeAppEverywhere 清掉安装与数据", async () => {
 });
 
 test("图标：发布时把 manifest.icon 内联成 data URL（主应用 CSP 只允许 data: 图片）；太大或格式不对就不带", async () => {
-  const { publishFilesAsApp } = await import("../server/studio/cloudflare-publish");
-  const { platformPublishConfig } = await import("../server/studio/cloudflare-platform");
-  const { parseManifest } = await import("../server/studio/apps/manifest");
+  const { publishFilesAsApp } = await import("../server/engine/cloudflare-publish");
+  const { platformPublishConfig } = await import("../server/engine/cloudflare-platform");
+  const { parseManifest } = await import("../server/engine/apps/manifest");
   const svg = '<svg xmlns="http://www.w3.org/2000/svg"/>';
   const app = await publishFilesAsApp(a, platformPublishConfig()!, "with-icon", { "/index.html": Buffer.from("<h1/>"), "/icon.svg": Buffer.from(svg) }, {
     manifest: parseManifest({ manifestVersion: 1, name: "带图标", icon: "icon.svg" }),

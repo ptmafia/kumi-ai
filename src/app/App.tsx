@@ -19,10 +19,10 @@ export default function App() {
   const route = useRoute();
   // 公开分享链接：任何人无需登录。必须在登录态与 bootstrap 之前分流——不发 /bootstrap、不弹登录页，也不会触发 401 重新登录
   if (route.name === "publicLink") return <PublicLinkPage key={route.token} token={route.token} />;
-  return <Studio route={route} />;
+  return <Kumi route={route} />;
 }
 
-function Studio({ route }: { route: Route }) {
+function Kumi({ route }: { route: Route }) {
   const { state, init, refresh } = useBootstrap(route.name === "chat" ? route.sessionId : null);
   // 登录过期（任何接口 401）：叠一个重新登录对话框，不卸载当前页面（F2）
   const [reauth, setReauth] = useState(false);

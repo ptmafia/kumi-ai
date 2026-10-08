@@ -106,7 +106,7 @@ test("版本：修改内容留版本，可以读回历史快照", async () => {
 
 test("删除 Agent 时连同成员的私有会话一起清理（清理钩子以系统身份执行，不受会话私有性影响）；返回的 permission 是调用者的真实权限", async () => {
   const { addResource, updateResource } = await import("../server/store");
-  const { createSession } = await import("../server/studio/sessions");
+  const { createSession } = await import("../server/engine/sessions");
   const { defaultAgent } = await import("../shared/types");
   const agent = await addResource(owner, "agent", "助手", { ...defaultAgent, providerId: "demo" });
   const s = await createSession(alice, agent.id, "alice 的私聊");

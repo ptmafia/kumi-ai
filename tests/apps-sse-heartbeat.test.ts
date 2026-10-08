@@ -19,8 +19,8 @@ after(async () => {
   await teardownTestDb();
 });
 const { now } = await import("../server/store");
-const apps = await import("../server/studio/apps/installs");
-const { registerCapability } = await import("../server/studio/apps/capabilities");
+const apps = await import("../server/engine/apps/installs");
+const { registerCapability } = await import("../server/engine/apps/capabilities");
 const { z } = await import("zod");
 
 const { ctx } = await seedWorkspace({ workspaceId: "ws_sse", userId: "u_sse", name: "SSE" });

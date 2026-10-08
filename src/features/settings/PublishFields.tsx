@@ -24,7 +24,7 @@ export function PublishToggle({
   if (!available)
     return (
       <p className="m-0 rounded-md bg-surface-2 px-3 py-2 text-ui text-ink-2">
-        {t("这个 Studio 还没有开通应用发布，请联系平台管理员。")}
+        {t("还没有开通应用发布，请联系平台管理员。")}
       </p>
     );
   return (

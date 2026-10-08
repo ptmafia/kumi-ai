@@ -3,7 +3,7 @@ import type { MigrationInterface, QueryRunner } from "typeorm";
 /**
  * 限制 A 的 A-2：崩溃中断、外部结果未知的工具调用记录表。
  *
- * 由 server/studio/recovery.ts 在落定陈旧操作时写入；server/studio/approval.ts 的
+ * 由 server/engine/recovery.ts 在落定陈旧操作时写入；server/engine/approval.ts 的
  * before_tool 钩子据此对"同一会话、同一工具、同样参数"的重调强制人工审批。
  *
  * 方言写法与基线（1758000000000-Baseline.ts）一致：标识符一律加引号（postgres 不加

@@ -18,7 +18,7 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import { z } from "zod";
-import { isBuiltinProvider } from "./studio/catalog";
+import { isBuiltinProvider } from "./engine/catalog";
 import type { Resource, Kind, Workspace } from "../shared/types";
 import { repo, tx, initDb, getDataSource } from "./db/data-source.ts";
 import { invalidateWorkspaceSecrets } from "./redact.ts";
@@ -39,20 +39,20 @@ export { initDb };
 
 export const dataDir = resolve(process.env.DATA_DIR || "./data");
 mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-/** STUDIO_ENCRYPTION_KEY：32 字节密钥的 base64（生产建议放在密钥管理服务里注入，而不是依赖数据卷上的文件）。 */
+/** KUMI_ENCRYPTION_KEY：32 字节密钥的 base64（生产建议放在密钥管理服务里注入，而不是依赖数据卷上的文件）。 */
 export function parseKeyFromEnv(v: string | undefined): Buffer | undefined {
   const raw = String(v ?? "").trim();
   if (!raw) return undefined;
   const key = Buffer.from(raw, "base64");
-  if (key.length !== 32) throw new Error("STUDIO_ENCRYPTION_KEY 必须是 32 字节密钥的 base64（例如 openssl rand -base64 32 的输出）");
+  if (key.length !== 32) throw new Error("KUMI_ENCRYPTION_KEY 必须是 32 字节密钥的 base64（例如 openssl rand -base64 32 的输出）");
   return key;
 }
 /**
- * 主密钥：优先 STUDIO_ENCRYPTION_KEY；否则 DATA_DIR/.encryption-key（没有就生成）。
+ * 主密钥：优先 KUMI_ENCRYPTION_KEY；否则 DATA_DIR/.encryption-key（没有就生成）。
  * 多个实例同时首次启动、共享卷时可能读到正在写的文件：短暂重试；换了密钥由 server/key-check.ts 在启动时用库里的指纹拦下。
  */
 function loadMasterKey(): Buffer {
-  const fromEnv = parseKeyFromEnv(process.env.STUDIO_ENCRYPTION_KEY);
+  const fromEnv = parseKeyFromEnv(process.env.KUMI_ENCRYPTION_KEY);
   if (fromEnv) return fromEnv;
   const keyPath = join(dataDir, ".encryption-key");
   for (let i = 0; ; i++) {
@@ -69,7 +69,7 @@ function loadMasterKey(): Buffer {
 }
 const masterKey = loadMasterKey();
 /** 主密钥指纹（不可逆，用来核对密钥没有换） */
-export const encryptionKeyFingerprint = () => createHmac("sha256", masterKey).update("pi-studio-encryption-key-check").digest("hex");
+export const encryptionKeyFingerprint = () => createHmac("sha256", masterKey).update("kumi-encryption-key-check").digest("hex");
 export const id = (prefix: string) =>
   `${prefix}_${randomUUID().replaceAll("-", "")}`;
 export const now = () => Date.now();
@@ -436,7 +436,7 @@ export const agentSchema = z.object({
   sandboxTools: z.boolean().default(false),
   /** 允许 Agent 自己创建技能：带上内置 skill-creator 技能与 create_skill 工具。默认关。 */
   skillCreator: z.boolean().default(false),
-  /** 允许 Agent 创建系统集成：带上内置 integration-creator 技能与 save / get / test_integration 工具（server/studio/tools.ts）。默认关。 */
+  /** 允许 Agent 创建系统集成：带上内置 integration-creator 技能与 save / get / test_integration 工具（server/engine/tools.ts）。默认关。 */
   integrationCreator: z.boolean().default(false),
   /** Solo 模式：Agent 独立跑完整个任务——需要审批的工具自动放行（留痕），结果未知的重调直接拒绝，系统提示词要求不中途提问。 */
   soloMode: z.boolean().default(false),
@@ -508,7 +508,7 @@ const artifactBase = {
  * 资产两种格式：
  *   html —— 页面正文直接存在 data.content，资产库用沙箱 iframe 预览（create_artifact / 沙箱里的 .html）；
  *   file —— 任意文件（pdf / 图片 / 代码 / 项目 zip……），正文按 sha256 存在 DATA_DIR/artifacts/<ws>/<sha>，
- *           data 只记元数据（server/studio/assets.ts，save_asset 工具产出）。
+ *           data 只记元数据（server/engine/assets.ts，save_asset 工具产出）。
  */
 export const artifactSchema = z.discriminatedUnion("format", [
   z.object({ format: z.literal("html"), content: z.string().min(1).max(1_000_000), ...artifactBase }),
@@ -523,7 +523,7 @@ export const artifactSchema = z.discriminatedUnion("format", [
     entries: z.array(z.object({ path: z.string().max(500), size: z.number().int().min(0) })).max(2000).optional(),
     ...artifactBase,
   }),
-  /** 已发布的应用（Cloudflare Workers for Platforms，server/studio/cloudflare-publish.ts） */
+  /** 已发布的应用（Cloudflare Workers for Platforms，server/engine/cloudflare-publish.ts） */
   z.object({
     format: z.literal("app"),
     content: z.literal("").default(""),
@@ -535,7 +535,7 @@ export const artifactSchema = z.discriminatedUnion("format", [
     publishedAt: z.number().int(),
     sourceAssetId: z.string().max(100).optional(),
     unpublishedAt: z.number().int().optional(),
-    /** 应用即扩展（spec 2026-10-06 §2.1）：manifest 由 server/studio/apps/manifest.ts 在发布时校验 */
+    /** 应用即扩展（spec 2026-10-06 §2.1）：manifest 由 server/engine/apps/manifest.ts 在发布时校验 */
     manifest: z.record(z.string(), z.unknown()),
     ownerId: z.string().min(1).max(100),
     visibility: z.enum(["private", "workspace"]),
@@ -641,7 +641,7 @@ export async function createApiKey(
   requireOwner(ctx);
   if (role === "owner") fail(400, "API Key 不能授予所有者权限");
   for (const aid of agentIds) await resource(ctx, aid, "agent");
-  const secret = "pi_" + randomBytes(32).toString("base64url");
+  const secret = "kumi_" + randomBytes(32).toString("base64url");
   const rid = id("key");
   await repo(ApiKeys).insert({
     id: rid,

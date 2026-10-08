@@ -22,7 +22,7 @@ const dict: Record<string, string> = {
   "登录": "Sign in",
   "正在读取邀请": "Loading invitation…",
   "邀请链接不可用": "This invitation link isn't available",
-  "前往 Pi Studio": "Go to Pi Studio",
+  "前往 Kumi": "Go to Kumi",
   "加入「{name}」": "Join \"{name}\"",
   "{inviter} 邀请 {email} 以{role}身份加入。": "{inviter} invited {email} to join as {role}.",
   "邀请 {email} 以{role}身份加入。": "{email} is invited to join as {role}.",

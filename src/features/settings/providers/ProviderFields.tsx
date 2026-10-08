@@ -119,7 +119,7 @@ export function ProviderFields({
       ) : (
         <FormRow
           id="provider-secret"
-          label="API Key"
+          label={t("API Key")}
           help={hasSecret ? t("密钥已保存，留空则不变。") : d.protocol === "openrouter" ? t("在 openrouter.ai/keys 创建 Key 后填入。") : t("无密钥的本地兼容服务可以填写 local。")}
           error={errors.secret}
         >

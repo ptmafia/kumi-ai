@@ -81,7 +81,7 @@ export type IntegrationConfig = {
 /**
  * 集成动作在 Agent 里的工具名：int_<集成 id 后 8 位>_<动作名>。资产 id 是 <前缀>_<32 位 hex>、动作名 ^[a-z][a-z0-9_]{0,39}$，
  * 所以最长 53 个字符、只有 [a-z0-9_]，满足各家模型的工具名约束（^[a-zA-Z0-9_-]{1,64}$）。
- * 服务端（server/studio/tools.ts）编译工具、前端（会话步骤的显示名）都按它算；同一个 Agent 里撞名时服务端改用更长的 id 后缀。
+ * 服务端（server/engine/tools.ts）编译工具、前端（会话步骤的显示名）都按它算；同一个 Agent 里撞名时服务端改用更长的 id 后缀。
  */
 export const integrationToolName = (integrationId: string, action: string, idChars = 8): string => `int_${integrationId.slice(-idChars)}_${action}`;
 /** 凭据信封（加密存储；全空间在资产的密钥列，每个人在 integration_credentials） */
@@ -330,7 +330,7 @@ export type CatalogModel = {
 };
 export type CatalogProvider = { id: string; name: string; models: CatalogModel[] };
 
-/** 应用 manifest（studio-app.json），与 server/studio/apps/manifest.ts 的 AppManifest 同形 */
+/** 应用 manifest（kumi-app.json），与 server/engine/apps/manifest.ts 的 AppManifest 同形 */
 export type AppManifest = {
   manifestVersion: 1;
   name: string;

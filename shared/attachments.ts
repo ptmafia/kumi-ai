@@ -1,5 +1,5 @@
 /**
- * 用户消息里的附件清单块（server/studio/uploads.ts 的 attachmentsBlock 生成）：前后端共用的解析与格式化。
+ * 用户消息里的附件清单块（server/engine/uploads.ts 的 attachmentsBlock 生成）：前后端共用的解析与格式化。
  * 纯函数，不依赖 node / 浏览器 API。
  */
 export type AttachmentRef = { id: string; name: string; mimeType: string; size: number };

@@ -92,8 +92,8 @@ test("移动对话框的目录候选：按名称搜索、平铺、最多 200", (
 });
 
 test("链接分享：地址按受众区分；公开链接只给页面 / 文件 / 消息，并且要空间开启", () => {
-  assert.equal(linkUrl("workspace", "tok", "https://studio.example"), "https://studio.example/#/l/tok");
-  assert.equal(linkUrl("public", "tok", "https://studio.example"), "https://studio.example/#/s/tok");
+  assert.equal(linkUrl("workspace", "tok", "https://kumi.example"), "https://kumi.example/#/l/tok");
+  assert.equal(linkUrl("public", "tok", "https://kumi.example"), "https://kumi.example/#/s/tok");
   for (const k of ["page", "file", "message"] as const) {
     assert.equal(canOfferPublic(k, true), true, k);
     assert.equal(canOfferPublic(k, false), false, `${k}：空间没开启`);

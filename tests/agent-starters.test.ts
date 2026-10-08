@@ -4,7 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-starters-"));
+process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "kumi-starters-"));
 const { agentSchema } = await import("../server/store");
 const { defaultAgent } = await import("../shared/types");
 

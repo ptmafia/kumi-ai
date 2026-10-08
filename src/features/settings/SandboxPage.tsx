@@ -86,7 +86,7 @@ export function SandboxPage({ data, refresh }: { data: Bootstrap; refresh: () =>
       >
         <SandboxFields form={form} hasKey={data.settings.hasSandboxKey} cloudflareAvailable={!!data.settings.cloudflare?.sandbox} error={error} onChange={set} />
         <p className="m-0 rounded-md bg-surface-2 px-3 py-2 text-ui text-ink-2">
-          {t("bash、写文件、编辑文件和运行脚本每次都需要在会话中确认；读文件不需要确认。Studio 本身不会运行上传的 Shell、Python 或 JavaScript。")}
+          {t("bash、写文件、编辑文件和运行脚本每次都需要在会话中确认；读文件不需要确认。Kumi 本身不会运行上传的 Shell、Python 或 JavaScript。")}
         </p>
         <div className="flex items-center gap-3">
           <Button type="submit" disabled={!canSubmit}>

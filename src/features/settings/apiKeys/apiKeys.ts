@@ -69,8 +69,8 @@ export function validateApiKey(d: ApiKeyDraft): Partial<Record<"name" | "days", 
   return e;
 }
 
-/** 有效天数为 0 时不发送这个字段（服务端要求 ≥1，基线 §6、spec §17 第 12 条）。 */
+/** 有效天数为 0（长期有效）时显式发送 null：服务端不传这个字段时默认 90 天。 */
 export function toApiKeyPayload(d: ApiKeyDraft) {
   const days = Number(d.days);
-  return { name: d.name.trim(), role: d.role, agentIds: d.agentIds, ...(days > 0 ? { expiresInDays: days } : {}) };
+  return { name: d.name.trim(), role: d.role, agentIds: d.agentIds, expiresInDays: days > 0 ? days : null };
 }

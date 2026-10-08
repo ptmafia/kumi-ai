@@ -71,7 +71,7 @@ test("应用资产的不变量在 store 层统一守住：非作者不能改；�
 
 test("回滚对应用资产禁用；下线只认本空间的脚本名（审查 I2 / C2）", async () => {
   const { rollbackResource } = await import("../server/store");
-  const { unpublishApp } = await import("../server/studio/cloudflare-publish");
+  const { unpublishApp } = await import("../server/engine/cloudflare-publish");
   const app = await publishTestApp(a, "no-rollback");
   await publishTestApp(a, "no-rollback", undefined, "<h1>v2</h1>");
   await assert.rejects(rollbackResource(a, app.id, 1), (e: any) => e.status === 400 && /应用/.test(e.message));

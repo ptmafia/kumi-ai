@@ -1,5 +1,5 @@
 /**
- * Pi Studio 执行服务 —— Cloudflare Sandbox 实现（Worker + Durable Object + Container），基于 @cloudflare/sandbox 1.x。
+ * Kumi 执行服务 —— Cloudflare Sandbox 实现（Worker + Durable Object + Container），基于 @cloudflare/sandbox 1.x。
  *
  * 1.x 的模型：每个沙箱是一个 Durable Object，它用 this.ctx.container 启动容器、container.exec 跑命令；
  * @cloudflare/sandbox 只提供文件读写（Files）。/env 协议的处理在 bridge.js（可在 Node 里测试），这里只做：
@@ -10,7 +10,7 @@
  *   - 配了 PREVIEW_HOSTNAME（推荐）：https://<port>-<沙箱id>.<PREVIEW_HOSTNAME>/ ，需要 *.PREVIEW_HOSTNAME 的通配 DNS 与路由；
  *   - 没配：https://<本 Worker 主机>/previews/<沙箱id>/<port>/ ，开箱即用；页面里以 / 开头的资源按同源 Referer 回到所属沙箱
  *     （previewTargetOf），但地址栏直接打开 /about 这类绝对链接（没有 Referer）仍会落空，前端路由最好用相对 base。
- * 预览请求不带 Studio 的令牌（嵌在页面里）；沙箱 id 由工作空间与会话的随机 id 派生，不可枚举。
+ * 预览请求不带 Kumi 的令牌（嵌在页面里）；沙箱 id 由工作空间与会话的随机 id 派生，不可枚举。
  */
 import { DurableObject } from "cloudflare:workers";
 import { Files } from "@cloudflare/sandbox";
@@ -114,6 +114,6 @@ export default {
         };
       },
     });
-    return res ?? new Response("Pi Studio Cloudflare executor", { status: 200 });
+    return res ?? new Response("Kumi Cloudflare executor", { status: 200 });
   },
 };

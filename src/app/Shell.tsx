@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Bell, Compass, Menu, PanelLeftOpen, SquarePen } from "lucide-react";
+import { Bell, Compass, Menu, PanelLeftOpen, Search } from "lucide-react";
 import { AppIcon } from "@/features/apps/AppIcon";
 import type { Bootstrap } from "../../shared/types";
 import { Button } from "@/components/ui/button";
@@ -10,23 +10,29 @@ import { BrandMark } from "./Brand";
 import { Boundary, SidebarFallback } from "@/components/Boundary";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { Sidebar } from "./Sidebar";
+import { NewConversationButton } from "./NewConversationButton";
+import { SearchDialog } from "./SearchDialog";
+import { isSearchShortcut, searchShortcut } from "./search";
 import { go } from "./useRoute";
 import { NotificationsPopover } from "./NotificationsPopover";
 import { toHash, type Route } from "./routes";
 import { readStorage, writeStorage } from "@/lib/storage";
 import { t } from "@/lib/i18n";
 
-const KEY = "pi-sidebar-collapsed";
+const KEY = "kumi-sidebar-collapsed";
 
-function RailButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+function RailButton({ label, onClick, children, keyshortcuts, hint }: { label: string; onClick: () => void; children: ReactNode; keyshortcuts?: string; hint?: string }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <Button variant="ghost" size="icon-sm" aria-label={label} onClick={onClick}>
+        <Button variant="ghost" size="icon-sm" aria-label={label} aria-keyshortcuts={keyshortcuts} onClick={onClick}>
           {children}
         </Button>
       </TooltipTrigger>
-      <TooltipContent side="right">{label}</TooltipContent>
+      <TooltipContent side="right">
+        {label}
+        {hint && <kbd className="ml-2 font-sans opacity-70">{hint}</kbd>}
+      </TooltipContent>
     </Tooltip>
   );
 }
@@ -49,6 +55,20 @@ export function Shell({
   const viewport = useViewport();
   const [peek, setPeek] = useState(false);
   const [drawer, setDrawer] = useState(false);
+  const [searching, setSearching] = useState(false);
+  const shortcut = searchShortcut();
+  // ⌘K / Ctrl+K 打开搜索（侧栏收起、窄屏抽屉关着时也能用）；焦点在输入框里时不抢
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!isSearchShortcut(e, e.target instanceof HTMLElement ? e.target : null)) return;
+      e.preventDefault();
+      setDrawer(false);
+      setSearching(true);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  const search = <SearchDialog open={searching} onClose={() => setSearching(false)} data={data} />;
   const hash = toHash(route);
   useEffect(() => {
     setPeek(false);
@@ -81,6 +101,10 @@ export function Shell({
         onCollapse={() => (inDrawer ? setDrawer(false) : set(true))}
         collapseLabel={inDrawer ? t("关闭菜单") : undefined}
         onSignedOut={onSignedOut}
+        onSearch={() => {
+          setDrawer(false);
+          setSearching(true);
+        }}
       />
     </Boundary>
   );
@@ -93,12 +117,10 @@ export function Shell({
           </Button>
           <span className="flex min-w-0 flex-1 items-center gap-2 px-1">
             <BrandMark />
-            <span className="truncate font-brand text-heading font-semibold text-ink">Pi Studio</span>
+            <span className="truncate font-brand text-heading font-semibold text-ink">Kumi</span>
           </span>
           {bell}
-          <Button variant="ghost" size="icon-sm" aria-label={t("新会话")} onClick={() => go({ name: "home" })}>
-            <SquarePen />
-          </Button>
+          <NewConversationButton role={data.workspace.role} variant="icon" side="bottom" />
         </header>
         <Sheet open={drawer} onOpenChange={setDrawer}>
           <SheetContent side="left" showCloseButton={false} className="w-auto max-w-[85vw] border-r-0">
@@ -110,6 +132,7 @@ export function Shell({
         <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
           <ErrorBoundary resetKey={hash}>{children}</ErrorBoundary>
         </main>
+        {search}
       </div>
     );
   return (
@@ -120,8 +143,9 @@ export function Shell({
           <RailButton label={t("展开侧栏")} onClick={() => set(false)}>
             <PanelLeftOpen />
           </RailButton>
-          <RailButton label={t("新会话")} onClick={() => go({ name: "home" })}>
-            <SquarePen />
+          <NewConversationButton role={data.workspace.role} variant="icon" />
+          <RailButton label={t("搜索")} hint={shortcut.hint} keyshortcuts={shortcut.aria} onClick={() => setSearching(true)}>
+            <Search />
           </RailButton>
           {bell}
           {/* 固定的应用：收起时只显示图标（spec 2026-10-06 §6） */}
@@ -143,6 +167,7 @@ export function Shell({
       <main className="relative flex min-w-0 flex-1 flex-col overflow-y-auto">
         <ErrorBoundary resetKey={hash}>{children}</ErrorBoundary>
       </main>
+      {search}
     </div>
   );
 }

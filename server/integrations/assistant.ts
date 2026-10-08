@@ -1,6 +1,6 @@
 // 集成构建助手（docs/superpowers/specs/2026-10-07-integrations-design.md §5「用 AI 新建集成」）：
 // 开了「允许创建系统集成」（integrationCreator）的 Agent，每个工作空间一个，第一次用时自动建，id 记在工作空间设置 integrationBuilder.agentId。
-// 做法与应用构建助手一致（server/studio/apps/creation.ts ensureBuilderAgent）：锁工作空间行，并发只建一个；
+// 做法与应用构建助手一致（server/engine/apps/creation.ts ensureBuilderAgent）：锁工作空间行，并发只建一个；
 // 模型用工作空间第一个模型连接，没有就是演示模型（之后有了模型连接时自动换上）。
 import { repo } from "../db/data-source.ts";
 import { Workspaces } from "../db/entities.ts";
@@ -13,7 +13,7 @@ import type { AgentConfig, Resource } from "../../shared/types.ts";
 export const ASSISTANT_NAME = msg("集成构建助手");
 const ASSISTANT_DESCRIPTION = msg("把外部平台接进来做成系统集成，并接着完善已有集成");
 const ASSISTANT_PROMPT = msg(
-  "你是「集成构建助手」：帮团队把外部平台（Google、Meta、Slack、GitHub、Notion 等）接进 Studio，做成系统集成，之后也负责加动作、改参数。\n- 按内置技能 integration-creator 做。\n- 不在对话里要密钥：凭据由用户在集成页面里填。用户贴了密钥，不要复述，请用户到平台上作废、重新生成，再到集成页面里填。\n- 改已有集成时，先用 get_integration 读出当前定义，在它的基础上改。\n- 用用户的语言回复。",
+  "你是「集成构建助手」：帮团队把外部平台（Google、Meta、Slack、GitHub、Notion 等）接进 Kumi，做成系统集成，之后也负责加动作、改参数。\n- 按内置技能 integration-creator 做。\n- 不在对话里要密钥：凭据由用户在集成页面里填。用户贴了密钥，不要复述，请用户到平台上作废、重新生成，再到集成页面里填。\n- 改已有集成时，先用 get_integration 读出当前定义，在它的基础上改。\n- 用用户的语言回复。",
 );
 const ASSISTANT_STARTERS = [
   msg("接入 Google Sheets，读写表格"),

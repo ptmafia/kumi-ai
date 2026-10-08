@@ -99,7 +99,7 @@ const bob = await addMember(ws, "u_ie_bob", "editor");
 await addMember(ws, "u_ie_viewer", "viewer");
 const cookieOf = async (userId: string) => {
   await insertRow("auth_sessions", { token: sha("tok_" + userId), userId, expiresAt: Date.now() + 3600_000 });
-  return `pi_session=tok_${userId}`;
+  return `kumi_session=tok_${userId}`;
 };
 const OWNER = await cookieOf("u_ie_owner");
 const ALICE = await cookieOf("u_ie_alice");
@@ -133,7 +133,7 @@ const def = (extra: any = {}) => ({
   baseUrl: PLATFORM + "/v1",
   auth: { type: "bearer" },
   credentialScope: "workspace",
-  headers: { Accept: "application/json", "X-Client": "studio" },
+  headers: { Accept: "application/json", "X-Client": "kumi" },
   actions,
   status: "ready",
   ...extra,
@@ -163,7 +163,7 @@ test("路径参数替换与编码、从剩余输入里去掉；GET / DELETE 的�
   // 原始请求路径里是编码后的样子（/ 编成 %2F：不会多出一级路径）
   assert.deepEqual(s.query, { q: ["x y&z"], n: ["2"], tags: ["t1", "t2"], obj: ['{"k":1}'] });
   assert.equal((s.query as Record<string, unknown>).id, undefined, "路径参数不进查询串");
-  assert.equal(s.headers["x-client"], "studio");
+  assert.equal(s.headers["x-client"], "kumi");
   assert.equal(s.headers.accept, "application/json");
   assert.equal(s.headers.authorization, "Bearer ws-bearer-token-123");
   assert.equal(s.body, "");
@@ -543,7 +543,7 @@ test("批量连接状态 GET /integrations/connections：只含调用者看得�
 test("API Key：设置 / 清除凭据、发起 OAuth、集成构建助手只接受登录使用（403）；限定 Agent 的 Key 不能试调用；连接状态照常可读", async () => {
   const id = await make({}, { token: "ws-key-token-123" });
   const keyOf = async (agentIds: string[]) => {
-    const token = "pi_test_" + Math.random().toString(36).slice(2);
+    const token = "kumi_test_" + Math.random().toString(36).slice(2);
     await insertRow("api_keys", { id: "key_" + Math.random().toString(36).slice(2), workspaceId: ws, userId: "u_ie_owner", name: "k", hash: sha(token), role: "owner", agentIds: JSON.stringify(agentIds), createdAt: Date.now(), lastUsedAt: null, expiresAt: null, revokedAt: null });
     return token;
   };

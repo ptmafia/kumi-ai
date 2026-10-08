@@ -42,7 +42,7 @@ export function AuthPage({ setup, onDone }: { setup: boolean; onDone: () => void
       <div className="flex w-[360px] flex-col">
         <div className="mb-5 flex items-center justify-center gap-2">
           <BrandMark className="size-7 text-ui" />
-          <span className="font-brand text-heading font-semibold text-ink">Pi Studio</span>
+          <span className="font-brand text-heading font-semibold text-ink">Kumi</span>
         </div>
         <h1 className="m-0 text-center font-serif text-title font-semibold text-ink">{setup ? t("创建你的账号") : t("欢迎回来")}</h1>
         <p className="mt-1 mb-5 text-center text-ui text-ink-3">{setup ? t("这个账号将成为第一个工作空间的所有者。") : t("登录后继续构建和运行你的 Agent。")}</p>

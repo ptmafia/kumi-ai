@@ -9,7 +9,7 @@ const { handleApi } = await import("../server/api.ts");
 const app: Server = createServer((req, res) => void handleApi(req, res));
 await new Promise<void>((r) => app.listen(0, "127.0.0.1", r));
 const base = "http://127.0.0.1:" + (app.address() as any).port;
-const { whenRunSettles } = await import("../server/studio/wiring");
+const { whenRunSettles } = await import("../server/engine/wiring");
 after(async () => {
   app.closeAllConnections();
   app.close();

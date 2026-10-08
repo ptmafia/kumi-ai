@@ -32,7 +32,7 @@ process.env.ALLOW_SIGNUP = "true";
 
 const { handleApi } = await import("../server/api");
 const { now, id } = await import("../server/store");
-const { openSessionStore } = await import("../server/studio/sessions");
+const { openSessionStore } = await import("../server/engine/sessions");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
 
@@ -463,7 +463,7 @@ test("只给模型看的说明消息（role:custom, display:false）不出现在
   await branch!.appendMessage(
     {
       role: "custom",
-      customType: "studio.interrupted_notice",
+      customType: "kumi.interrupted_notice",
       content: "[系统说明] 上一次运行在执行工具时服务中断，结果未知",
       display: false,
       timestamp: now(),

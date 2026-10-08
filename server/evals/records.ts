@@ -3,7 +3,7 @@
 import { repo } from "../db/data-source.ts";
 import { Runs } from "../db/entities.ts";
 import { fail, type Context } from "../store";
-import { readSessionDetail } from "../studio/session-read";
+import { readSessionDetail } from "../engine/session-read";
 import type { ChatMessage } from "../../shared/types";
 import type { EvalCase } from "./metrics";
 

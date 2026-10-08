@@ -7,8 +7,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { getDataSource } from "./db/data-source.ts";
 import { phase } from "./lifecycle";
-import { INSTANCE_ID } from "./studio/instance";
-import { MAX_CONCURRENT_RUNS, totalRunCount } from "./studio/concurrency";
+import { INSTANCE_ID } from "./engine/instance";
+import { MAX_CONCURRENT_RUNS, totalRunCount } from "./engine/concurrency";
 
 let clientDir: string | undefined;
 let version: string | undefined;

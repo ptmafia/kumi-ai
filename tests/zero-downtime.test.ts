@@ -86,7 +86,7 @@ test("滚动发布：被停的实例让在途运行跑完、不接新运行，�
         DATA_DIR: shared,
         PORT: String(port),
         HOST: "127.0.0.1",
-        STUDIO_CLIENT_DIR: client,
+        KUMI_CLIENT_DIR: client,
         ALLOW_PRIVATE_INTEGRATIONS: "true",
         PRIVATE_INTEGRATION_HOSTS: "127.0.0.1",
         PRESTOP_DELAY_MS: "500",

@@ -17,9 +17,9 @@ const cf = await startAppsPlatform();
 const { handleApi } = await import("../server/api.ts");
 const { sha } = await import("../server/store");
 const { setCredential } = await import("../server/integrations/credentials.ts");
-const apps = await import("../server/studio/apps/installs");
-const { invokeCapability, capabilityNames } = await import("../server/studio/apps/capabilities");
-const { parseManifest, scopeLabel, integrationSlugOf } = await import("../server/studio/apps/manifest");
+const apps = await import("../server/engine/apps/installs");
+const { invokeCapability, capabilityNames } = await import("../server/engine/apps/capabilities");
+const { parseManifest, scopeLabel, integrationSlugOf } = await import("../server/engine/apps/manifest");
 import type { Context } from "../server/store";
 
 // ---- 假平台 ----------------------------------------------------------------
@@ -62,7 +62,7 @@ const alice = await addMember(ws, "u_iapp_alice", "editor");
 const bob = await addMember(ws, "u_iapp_bob", "editor");
 const cookieOf = async (userId: string) => {
   await insertRow("auth_sessions", { token: sha("tok_" + userId), userId, expiresAt: Date.now() + 3600_000 });
-  return `pi_session=tok_${userId}`;
+  return `kumi_session=tok_${userId}`;
 };
 const OWNER = await cookieOf("u_iapp_owner");
 const ALICE = await cookieOf("u_iapp_alice");

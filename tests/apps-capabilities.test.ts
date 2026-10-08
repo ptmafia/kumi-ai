@@ -13,8 +13,8 @@ after(async () => {
   await teardownTestDb();
 });
 const { addResource } = await import("../server/store");
-const apps = await import("../server/studio/apps/installs");
-const { invokeCapability, capabilityNames, _resetInvokeRateForTests } = await import("../server/studio/apps/capabilities");
+const apps = await import("../server/engine/apps/installs");
+const { invokeCapability, capabilityNames, _resetInvokeRateForTests } = await import("../server/engine/apps/capabilities");
 
 const workspaceId = "ws_apps_cap";
 const { ctx: a } = await seedWorkspace({ workspaceId, userId: "u_cap_a", name: "Cap" });

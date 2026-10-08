@@ -7,20 +7,20 @@ import { setupTestDb, teardownTestDb, testDialect, seedWorkspace, insertRow, fin
 
 await setupTestDb("migrate");
 // sqlite 专属：scripts/migrate-sessions.ts 只面向存量 sqlite 库（直连 node:sqlite、
-// 复制 studio.sqlite 做备份），pg/mysql 下直接拒绝执行。夹具仍按当前方言建库，
+// 复制 kumi.sqlite 做备份），pg/mysql 下直接拒绝执行。夹具仍按当前方言建库，
 // 但用例在非 sqlite 方言下一律跳过。
 const sqliteOnly = { skip: testDialect() !== "sqlite" && "sqlite 专属" };
 after(async () => { await teardownTestDb(); });
 
 const { now, id, dataDir } = await import("../server/store");
-const { openSessionStore } = await import("../server/studio/sessions");
+const { openSessionStore } = await import("../server/engine/sessions");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 const migrateModule = await import("../scripts/migrate-sessions");
 const { migrate } = migrateModule;
 import type { Context } from "../server/store";
 import type { Entry } from "@earendil-works/pi-agent-core";
 
-// 与其它 tests/studio-*.test.ts 一致：一个共享工作空间，满足 sessions.workspaceId
+// 与其它 tests/engine-*.test.ts 一致：一个共享工作空间，满足 sessions.workspaceId
 // 的外键约束。
 const workspaceId = "ws_migrate_fixture";
 await seedWorkspace({ workspaceId: workspaceId, name: "Migrate Sessions Fixture", member: false });
@@ -138,9 +138,9 @@ async function snapshotDataDir() {
       if (entry.isDirectory()) {
         await walk(full);
       } else if (entry.isFile()) {
-        // studio.sqlite* 本身在下面单独用 SQL 快照覆盖（WAL 模式下的原始字节会
+        // kumi.sqlite* 本身在下面单独用 SQL 快照覆盖（WAL 模式下的原始字节会
         // 因为 checkpoint 等无害操作而变化，不适合直接哈希文件内容）。
-        if (relative(dataDir, full).startsWith("studio.sqlite")) continue;
+        if (relative(dataDir, full).startsWith("kumi.sqlite")) continue;
         const content = await fsp.readFile(full);
         files[relative(dataDir, full)] = createHash("sha256")
           .update(content)

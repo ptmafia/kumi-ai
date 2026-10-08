@@ -13,7 +13,7 @@ export const keyFingerprint = encryptionKeyFingerprint;
 
 const MISMATCH =
   "主密钥与数据库里记录的不一致：数据库里的密钥（模型 API Key、执行服务密钥等）用当前密钥解不开。" +
-  "常见原因：DATA_DIR 数据卷没有挂上或换成了新卷（.encryption-key 被重新生成）、只恢复了数据库没恢复密钥、STUDIO_ENCRYPTION_KEY 配错。" +
+  "常见原因：DATA_DIR 数据卷没有挂上或换成了新卷（.encryption-key 被重新生成）、只恢复了数据库没恢复密钥、KUMI_ENCRYPTION_KEY 配错。" +
   "请恢复原来的密钥后再启动（不要删掉数据库里的指纹来绕过）。";
 
 export async function verifyEncryptionKey(): Promise<void> {

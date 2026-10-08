@@ -64,7 +64,7 @@
      @theme inline 里的 --font-* 引用这几个变量，font-sans / font-serif 类因此跟着 <html lang> 走。 */
   --app-font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
   --app-font-serif: "Songti SC", "Noto Serif SC", "Source Han Serif SC", Georgia, serif;
-  /* 品牌字标「Pi Studio」与 π 标记：各语言一致（就是中文界面一直用的样子），只含拉丁字母，不受中文字形问题影响 */
+  /* 品牌字标「Kumi」与 K 标记：各语言一致（就是中文界面一直用的样子），只含拉丁字母，不受中文字形问题影响 */
   --app-font-brand: "Songti SC", "Noto Serif SC", "Source Han Serif SC", Georgia, serif;
 }
 :root:lang(en) {

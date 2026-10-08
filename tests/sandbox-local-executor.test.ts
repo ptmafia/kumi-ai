@@ -13,7 +13,7 @@ const { createLocalExecutor } = (await import("../sandbox/local-executor/server.
   createLocalExecutor: (o: { rootDir: string; authToken?: string; idleMs?: number }) => Server;
 };
 
-const rootDir = mkdtempSync(join(tmpdir(), "pi-local-exec-"));
+const rootDir = mkdtempSync(join(tmpdir(), "kumi-local-exec-"));
 const server = createLocalExecutor({ rootDir, authToken: "t0k" });
 await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
 const port = (server.address() as { port: number }).port;
@@ -88,10 +88,10 @@ test("/env/fs：读不存在的文件返回 ok:false + not_found；越出根目�
   const escape = await call("/env/fs", { envId, op: "read", path: "../../etc/passwd" });
   assert.equal(escape.body.ok, false);
   assert.equal(escape.body.error.code, "permission_denied");
-  const abs = await call("/env/fs", { envId, op: "write", path: "/etc/pi-should-not-exist", content: "x" });
+  const abs = await call("/env/fs", { envId, op: "write", path: "/etc/kumi-should-not-exist", content: "x" });
   assert.equal(abs.body.ok, false);
   assert.equal(abs.body.error.code, "permission_denied");
-  assert.equal(existsSync("/etc/pi-should-not-exist"), false);
+  assert.equal(existsSync("/etc/kumi-should-not-exist"), false);
 });
 
 test("/env/exec：超时返回 ok:false + timeout；输出超限时 truncated=true", async () => {

@@ -11,7 +11,7 @@ const { BootScreen } = await import("../src/app/StatusScreens.tsx");
 test("登录页：居中单卡片，衬线品牌与标题，没有深色营销区（spec §13）", () => {
   const html = renderToStaticMarkup(h(AuthPage, { setup: false, onDone() {} }));
   assert.match(html, /<main class="[^"]*bg-canvas/);
-  assert.match(html, /font-brand[^"]*">Pi Studio</);
+  assert.match(html, /font-brand[^"]*">Kumi</);
   assert.match(html, /<h1[^>]*font-serif[^>]*>欢迎回来<\/h1>/);
   assert.match(html, /type="email"/);
   assert.match(html, /type="password"[^>]*minLength="1"/);
@@ -61,8 +61,8 @@ test("authRequest：初始化时姓名去掉首尾空格，只有空格就在表
   assert.deepEqual(authRequest(false, { name: "", email: " a@b.co", password: "p" }), { body: { email: "a@b.co", password: "p" } });
 });
 
-test("启动页：品牌标记 +「正在打开 Pi Studio…」，读屏只念一遍（M0 遗留：Spinner 的 label 与可见文字重复）", () => {
+test("启动页：品牌标记 +「正在打开 Kumi…」，读屏只念一遍（M0 遗留：Spinner 的 label 与可见文字重复）", () => {
   const html = renderToStaticMarkup(h(BootScreen));
-  assert.match(html, /role="status"[^>]*>.*正在打开 Pi Studio…/);
+  assert.match(html, /role="status"[^>]*>.*正在打开 Kumi…/);
   assert.doesNotMatch(html, /aria-label="正在打开"/);
 });

@@ -1,7 +1,7 @@
-/** 应用 manifest（studio-app.json，spec 2026-10-06 §2.4）的校验。 */
+/** 应用 manifest（kumi-app.json，spec 2026-10-06 §2.4）的校验。 */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseManifest, defaultManifest, agentSlotOf, scopeLabel, KNOWN_SCOPES } from "../server/studio/apps/manifest";
+import { parseManifest, defaultManifest, agentSlotOf, scopeLabel, KNOWN_SCOPES } from "../server/engine/apps/manifest";
 
 const ok = {
   manifestVersion: 1,

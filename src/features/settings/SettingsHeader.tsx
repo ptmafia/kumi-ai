@@ -5,8 +5,9 @@ import { t } from "@/lib/i18n";
 /** 设置子页的页头：衬线标题（18px 档，mockup 06 的"模型连接"）、一句说明、右侧一个主操作。 */
 export function SettingsHeader({ title, description, action }: { title: string; description: ReactNode; action?: ReactNode }) {
   return (
-    <div className="flex items-end gap-3 px-8 pt-6 pb-4">
-      <div className="min-w-0 flex-1">
+    <div className="flex flex-wrap items-end gap-3 px-4 pt-6 pb-4 md:px-8">
+      {/* 窄屏：说明占满一行，右侧的主操作换到下面，不把说明挤成一列窄条 */}
+      <div className="min-w-60 flex-1">
         <h1 className="m-0 font-serif text-title-sm font-semibold text-ink">{title}</h1>
         <p className="mt-1 mb-0 text-ui text-ink-3">{description}</p>
       </div>

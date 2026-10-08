@@ -49,12 +49,12 @@ test("路径越界与坏的 URL 编码", async () => {
 });
 
 test("index.html 按 Accept-Language 写好 lang、标题与描述（日文设计评审 #1）", async () => {
-  const src = '<!doctype html>\n<html lang="en">\n<head><meta\n  name="description"\n  content="x"\n/><title>Pi Studio</title></head></html>';
+  const src = '<!doctype html>\n<html lang="en">\n<head><meta\n  name="description"\n  content="x"\n/><title>Kumi</title></head></html>';
   const ja = localizeIndexHtml(src, "ja");
   assert.match(ja, /<html lang="ja-JP">/);
-  assert.match(ja, /<title>Pi Studio · エージェントの構築と実行<\/title>/);
+  assert.match(ja, /<title>Kumi · エージェントのチームを、組もう<\/title>/);
   assert.match(ja, /content="エージェントの構築/);
-  assert.match(localizeIndexHtml(src, "zh"), /<html lang="zh-CN">[\s\S]*<title>Pi Studio · 构建和运行 Agent<\/title>/);
+  assert.match(localizeIndexHtml(src, "zh"), /<html lang="zh-CN">[\s\S]*<title>Kumi · 组建你的 Agent 团队<\/title>/);
   writeFileSync(join(root, "index.html"), src);
   try {
     const r = await fetch(`${base}/agents`, { headers: { "Accept-Language": "ja,en-US;q=0.8" } });
@@ -62,7 +62,7 @@ test("index.html 按 Accept-Language 写好 lang、标题与描述（日文设�
     assert.equal(r.headers.get("vary"), "Accept-Language");
     assert.equal(r.headers.get("cache-control"), "no-cache");
     const en = await fetch(`${base}/`, { headers: { "Accept-Language": "fr-FR" } });
-    assert.match(await en.text(), /<html lang="en-US">[\s\S]*<title>Pi Studio · Build and run agents<\/title>/);
+    assert.match(await en.text(), /<html lang="en-US">[\s\S]*<title>Kumi · Build your agent team<\/title>/);
   } finally {
     writeFileSync(join(root, "index.html"), "<h1>app</h1>");
   }

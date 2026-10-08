@@ -5,6 +5,8 @@
 //   2. 带预览与可编辑字段的确认卡（邮件、Meta、Google）：改了主题再执行，平台收到的是改后的值；
 //   3. 卡片动作（选两个版本、打星、批注后点按钮 → 模型收到 <card_action>）、存为资产；
 //   3b. 提问卡（7 个字段的表单）：填写后提交 → 模型拿到值，收起成「你的回答」；跳过；1280×640 下「提交」吸底可点；
+//   3c. 第二轮走查的修正：没有沙箱时 read_attachment 读 CSV 附件、降级卡片被同标题的卡片取代后收起成一行（可展开）、
+//       侧栏「等你处理 N」与运行状态条同一个词和数；
 //   4. 在 1280×800、1280×640 与窄屏（390×844）、中英日三种语言下做几何检查并截图：
 //      页面与正文列不横向滚动；卡片在正文列内；卡片里的文字不被裁掉（只有带 title 的 truncate 单行可以省略）；
 //      图表宽度等于容器、图例不溢出；1280×640 下确认卡的主按钮在卡片比视口高时仍可点（吸底）。
@@ -157,6 +159,21 @@ function decide(j) {
   if (user.includes("[确认 Google]")) return results === 0 ? call("call_rsa", pick(tools, "_create_rsa"), baseRsa) : { text: "搜索广告已创建。" };
   if (user.includes("[确认 预算]")) return results === 0 ? call("call_budget", pick(tools, "_update_budget"), { campaign_id: "c1", daily_budget: 80000 }) : { text: "预算已调整。" };
   if (user.includes("[提问]")) return results === 0 ? call("call_ask", "ask_user", QUESTION) : { text: "收到：" + textOf(msgs.at(-1)).slice(0, 200) };
+  if (user.includes("[附件]")) {
+    // 第二轮走查的修正：read_attachment 读 CSV 附件（不需要沙箱）→ 一张数字写错（降级）→ 同标题用 $ref 重出（通过，前一张收起）
+    const up = /<file id="(up_[a-f0-9]{20})" name="channels\.csv"/.exec(user)?.[1];
+    const A = (p) => ({ $ref: `call_att#${p}` });
+    if (results === 0) return call("call_att", "read_attachment", { id: up });
+    if (results === 1) return call("call_att_bad", "show_card", { type: "kpi", title: "附件里的投放总览", sources: [{ stepId: "call_att" }, { stepId: "call_att_bad" }], data: { items: [{ label: "总花费", value: 999999, unit: "currency:JPY" }, { label: "Meta 花费", value: A("/rows/0/spend"), unit: "currency:JPY" }] } });
+    if (results === 2)
+      return call("call_att_ok", "show_card", {
+        type: "kpi",
+        title: "附件里的投放总览",
+        sources: [{ stepId: "call_att" }, { stepId: "call_att_ok" }],
+        data: { items: [{ label: "总花费", value: { $calc: { op: "sum", args: [A("/rows/0/spend"), A("/rows/1/spend"), A("/rows/2/spend")] } }, unit: "currency:JPY" }, { label: "Meta 花费", value: A("/rows/0/spend"), unit: "currency:JPY" }] },
+      });
+    return { text: "总花费见上方卡片。" };
+  }
   if (user.includes("<card_action>")) return { text: "收到你的选择，我按选中的版本改。" };
   return { text: "好的。" };
 }
@@ -303,8 +320,8 @@ const ALL_VIEWPORTS = [
 ];
 const VIEWPORTS = ALL_VIEWPORTS.filter((v) => !process.env.CARDS_WALK_VIEWPORTS || process.env.CARDS_WALK_VIEWPORTS.split(",").includes(v.name));
 const LOCALES = (process.env.CARDS_WALK_LOCALES || "zh,en,ja").split(",");
-/** 只跑部分（调试用）：CARDS_WALK_SECTIONS=cards,action,confirm,question */
-const SECTIONS = new Set((process.env.CARDS_WALK_SECTIONS || "cards,action,confirm,question").split(","));
+/** 只跑部分（调试用）：CARDS_WALK_SECTIONS=cards,action,confirm,question,polish */
+const SECTIONS = new Set((process.env.CARDS_WALK_SECTIONS || "cards,action,confirm,question,polish").split(","));
 const errors = [];
 let shots = 0;
 let checks = 0;
@@ -674,6 +691,87 @@ try {
     await waitRun(r.body.runId);
     await page.getByText("已跳过，Agent 按自己的判断继续").first().waitFor({ timeout: 10000 });
     await shot("提问-跳过后");
+  });
+  // ---- 5. 第二轮走查的修正：read_attachment 的步骤、被取代的降级卡片收起成一行、侧栏「等你处理」
+  if (SECTIONS.has("polish")) await step("附件读成行、被取代的卡片收起", async () => {
+    const s = await newSession();
+    const csv = "channel,spend,conversions\nMeta,52000,96\nGoogle Search with a very long campaign name that should wrap,61000,131\nLINE,18000,22\n";
+    const r = await api("POST", `/sessions/${s}/runs`, { input: "[附件] 用附件做个总览", files: [{ name: "channels.csv", mimeType: "text/csv", data: Buffer.from(csv).toString("base64") }] });
+    if (r.status !== 201) throw new Error("发起运行失败：" + JSON.stringify(r.body));
+    const done = await waitRun(r.body.runId);
+    if (done.status !== "completed") throw new Error("运行没完成：" + done.status + " " + (done.error ?? ""));
+    const d = (await api("GET", `/sessions/${s}`)).body;
+    const res = (id) => d.messages.find((m) => m.role === "toolResult" && m.data.toolCallId === id)?.data;
+    if (res("call_att")?.isError) throw new Error("read_attachment 失败：" + textOf(res("call_att")));
+    const st = ["call_att_bad", "call_att_ok"].map((id) => res(id)?.details?.verification?.status).join(",");
+    if (st !== "degraded,verified") throw new Error("核对结果不对：" + st);
+    if ((res("call_att_ok")?.details?.verification?.invalidSources ?? []).length) throw new Error("卡片自己的 id 不应算无效出处");
+    for (const l of LOCALES) {
+      await setLocale(l);
+      for (const vp of VIEWPORTS) {
+        await page.setViewportSize({ width: vp.width, height: vp.height });
+        const label = `附件-${l}-${vp.name}`;
+        await page.goto(base + `/#/c/${s}`);
+        await page.reload();
+        await page.locator("[data-transcript]").waitFor({ timeout: 15000 });
+        const row = page.locator("[data-superseded]").first();
+        await row.waitFor({ timeout: 15000 });
+        if ((await page.locator("[data-superseded] [data-card]").count()) !== 0) throw new Error(`[${label}] 被取代的卡片应默认收起`);
+        const step = page.getByText(/读取附件「channels\.csv」|Read attachment "channels\.csv"|添付ファイル「channels\.csv」を読み込み/).first();
+        await step.waitFor({ timeout: 10000 });
+        await step.evaluate((el) => el.scrollIntoView({ block: "start" }));
+        await page.waitForTimeout(150);
+        const check = async (tag) => {
+          const bad = await page.evaluate(geometry);
+          checks++;
+          // 收起的一行与步骤行：在正文列里、文字没被裁（只有带 title 的 truncate 可以省略）
+          bad.push(
+            ...(await page.evaluate(() => {
+              const out = [];
+              const col = document.querySelector("[data-transcript]").getBoundingClientRect();
+              const els = [...document.querySelectorAll("[data-superseded] button, [data-step-status]")];
+              for (const el of els) {
+                const r = el.getBoundingClientRect();
+                if (r.left < col.left - 1 || r.right > col.right + 1) out.push(`「${el.textContent.trim().slice(0, 24)}」超出正文列`);
+                for (const t of [el, ...el.querySelectorAll("*")]) {
+                  const cs = getComputedStyle(t);
+                  if (cs.display === "inline" || !t.clientWidth) continue;
+                  const ok = t.classList.contains("truncate") && t.getAttribute("title");
+                  if (!ok && t.scrollWidth > t.clientWidth + 1 && [...t.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) out.push(`「${t.textContent.trim().slice(0, 24)}」被裁掉 ${t.scrollWidth}>${t.clientWidth}`);
+                }
+              }
+              return out;
+            })),
+          );
+          for (const b of bad) if (!errors.includes(`[${label}-${tag}] ${b}`)) errors.push(`[${label}-${tag}] ${b}`);
+        };
+        await check("收起");
+        await shot(`${label}-收起`);
+        await row.getByRole("button").first().click();
+        await page.locator("[data-superseded] [data-card]").first().waitFor({ timeout: 5000 });
+        await row.evaluate((el) => el.scrollIntoView({ block: "start" }));
+        await page.waitForTimeout(150);
+        await check("展开");
+        await shot(`${label}-展开`);
+      }
+    }
+    await setLocale("zh");
+    await page.setViewportSize({ width: 1280, height: 800 });
+  });
+  if (SECTIONS.has("polish")) await step("侧栏「等你处理」：与运行状态条同一个词、同一个数", async () => {
+    const s = await newSession();
+    const r = await api("POST", `/sessions/${s}/runs`, { input: "[提问] 帮我策划双十一活动" });
+    await waitRun(r.body.runId, (x) => x.status === "awaiting_approval");
+    await page.goto(base + `/#/c/${s}`);
+    await page.reload();
+    await page.locator("[data-question]").first().waitFor({ timeout: 15000 });
+    await page.getByRole("button", { name: "1 项等你处理" }).first().waitFor({ timeout: 10000 });
+    await page.locator("[data-run-status]").getByText("1 项等你处理").first().waitFor({ timeout: 10000 });
+    if (await page.getByText("待确认", { exact: true }).count()) throw new Error("侧栏还在写「待确认」");
+    if (!(await page.title()).startsWith("（1 项等你处理）")) throw new Error("标签页标题不对：" + (await page.title()));
+    await shot("等你处理-侧栏与状态条");
+    await page.locator("[data-question]").getByRole("button", { name: "跳过，让 Agent 自己判断" }).click();
+    await waitRun(r.body.runId);
   });
 } catch (e) {
   errors.push("走查中断：" + e.message);

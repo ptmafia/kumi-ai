@@ -78,7 +78,7 @@ export function SessionsPage({ data, refresh, q: initialQ = "", kind: initialKin
           <Pick label={t("按 Agent 筛选")} value={agentId} onChange={(v) => setAgentId(v === "__none" ? "" : v)} options={[{ value: "", label: t("全部 Agent") }, ...agents.map((a) => ({ value: a.id, label: a.name }))]} />
         </div>
       </div>
-      <div className="mx-4 md:mx-8 mb-4 overflow-hidden rounded-lg border border-border-soft bg-surface">
+      <div className="mx-4 md:mx-8 mb-4 shrink-0 overflow-hidden rounded-lg border border-border-soft bg-surface">
         {st.status === "loading" ? (
           <p className="m-0 flex items-center justify-center gap-2 px-4 py-6 text-caption text-ink-3">
             <Spinner label={t("正在加载…")} className="size-3.5" />

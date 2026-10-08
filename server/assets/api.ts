@@ -6,7 +6,7 @@ import { In } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { AssetMessages, Assets, Memberships, Sessions, Users } from "../db/entities.ts";
 import { detectTextLocale, NEW_SESSION_NAMES } from "../../shared/i18n/index.ts";
-import { audit, fail, parse, requireEdit, type Context } from "../store";
+import { audit, fail, parse, requireEdit, requireRun, type Context } from "../store";
 import { ASSET_KINDS, stripInlineMarkdown, type AssetKind } from "./codecs";
 import { transferAsset } from "./ownership";
 import { createLink, exposureOf, listLinks, revokeLink, type Exposure } from "./links";
@@ -206,7 +206,7 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
 
   // POST /assets/folders {name, parentId?}
   if (method === "POST" && parts[1] === "folders" && parts.length === 2) {
-    requireEdit(ctx);
+    requireRun(ctx);
     const b = parse(z.object({ name: z.string().trim().min(1).max(200), parentId: z.string().nullable().optional() }), await h.json(req, 5000));
     const f = await createAsset(ctx, "folder", b.name, {}, { parentId: b.parentId ?? null });
     await audit(ctx, "asset.folder.create", f.id, { name: b.name });
@@ -216,7 +216,7 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
 
   // POST /assets/messages {sessionId, entryId}：把会话里的一条消息存成资产
   if (method === "POST" && parts[1] === "messages" && parts.length === 2) {
-    requireEdit(ctx);
+    requireRun(ctx);
     const b = parse(z.object({ sessionId: z.string().min(1), entryId: z.string().min(1), name: z.string().trim().max(200).optional(), parentId: z.string().nullable().optional() }), await h.json(req, 5000));
     const { ownSession } = await import("../store");
     const s = await ownSession(ctx, b.sessionId);

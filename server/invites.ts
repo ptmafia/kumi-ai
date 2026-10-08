@@ -15,7 +15,7 @@ import { audit, fail, hashPassword, id, now, requireOwner, sha, transaction, typ
 
 export const INVITE_TTL_MS = 7 * 24 * 3600 * 1000;
 const emailSchema = z.string().trim().email().max(200).transform((s) => s.toLowerCase());
-const roleSchema = z.enum(["editor", "viewer"]);
+const roleSchema = z.enum(["editor", "member", "viewer"]);
 
 export type PendingInvite = Pick<InviteRow, "id" | "email" | "role" | "createdAt" | "expiresAt" | "invitedBy">;
 const pub = (r: InviteRow): PendingInvite => ({ id: r.id, email: r.email, role: r.role, createdAt: r.createdAt, expiresAt: r.expiresAt, invitedBy: r.invitedBy });

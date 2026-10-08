@@ -56,6 +56,7 @@ export function ApprovalCard({
   label: name,
   timeoutSeconds,
   canEdit,
+  canAutoApprove = true,
   onDecide,
 }: {
   approval: PendingApproval;
@@ -65,6 +66,8 @@ export function ApprovalCard({
   label: string;
   timeoutSeconds: number;
   canEdit: boolean;
+  /** 「以后自动允许」会改 Agent 的配置：成员不能改配置，不显示（K-23） */
+  canAutoApprove?: boolean;
   onDecide: (d: { approved: boolean; reason: string; alwaysAllow: boolean }) => Promise<void>;
 }) {
   const retry = approval.reason === "retry_after_interrupt";
@@ -155,7 +158,7 @@ export function ApprovalCard({
             </Button>
           )}
           <div className="flex flex-wrap items-center gap-2">
-            {approval.tool && !retry && (
+            {approval.tool && !retry && canAutoApprove && (
               <label className="flex items-center gap-2 text-caption text-ink-2">
                 <Checkbox checked={always} onCheckedChange={(v) => setAlways(!!v)} />
                 {t("以后自动允许「{name}」", { name })}

@@ -7,7 +7,7 @@
 import { z } from "zod";
 import { repo } from "../../db/data-source.ts";
 import { Runs } from "../../db/entities.ts";
-import { fail, ownSession, requireAgentScope, requireEdit } from "../../store";
+import { fail, ownSession, requireAgentScope, requireRun } from "../../store";
 import { followRunEvents } from "../run-follow";
 import { createSession } from "../sessions";
 import { cancelKumiRun, runWithHarness } from "../wiring";
@@ -28,7 +28,7 @@ export const agentsChatCapability: Capability<ChatArgs> = {
     })
     .strict(),
   async handler({ ctx, app, install, signal }, a, emit) {
-    requireEdit(ctx);
+    requireRun(ctx);
     const agentId = install.agentBindings[a.slot];
     if (!agentId) fail(409, "插槽「{slot}」还没有绑定 Agent，请在应用的授权页里选择", { slot: a.slot });
     requireAgentScope(ctx, agentId);

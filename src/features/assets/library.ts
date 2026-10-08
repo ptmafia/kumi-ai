@@ -173,9 +173,9 @@ export const canTransfer = (item: Pick<LibraryItem, "ownerId">, me: { userId: st
 /** 没有可以接收的成员时，转移菜单项禁用并写明原因（日文评审 #18） */
 export const noTransferCandidatesReason = () => t("没有可以接收的成员（所有者或编辑者）");
 
-/** 接收人候选：本空间成员中不是当前所有者、角色不是查看者的人 */
+/** 接收人候选：本空间成员中不是当前所有者、角色是所有者或编辑者的人（成员、查看者不能管理配置类资产） */
 export function transferCandidates<P extends { id: string; role: string }>(people: P[], ownerId: string): P[] {
-  return people.filter((p) => p.id !== ownerId && p.role !== "viewer");
+  return people.filter((p) => p.id !== ownerId && (p.role === "owner" || p.role === "editor"));
 }
 
 /** 是在浏览目录（显示面包屑、能在当前目录新建目录）还是在看一个跨目录的结果 */

@@ -441,11 +441,13 @@ const dict: Record<string, string> = {
   "系统集成「{name}」还没有标记为可用，暂时不能调用": "The integration \"{name}\" isn't marked as available yet, so it can't be called",
   "kumi-app.json 不合法：权限 {permission} 里的集成标识只能用小写字母、数字和 -，以字母开头，2–40 个字符": "Invalid kumi-app.json: the integration ID in permission {permission} may only contain lowercase letters, digits and -, must start with a letter, and be 2–40 characters",
   "以你的身份调用系统集成（{slug}）": "Call an integration as you ({slug})",
-  "角色只能是所有者、编辑者或查看者": "Role must be owner, editor, or viewer",
   "不能修改自己的角色；要交出所有者身份，请用「转让所有者身份」": "You can't change your own role. To hand over ownership, use \"Transfer ownership\".",
   "工作空间至少要有一位所有者": "A workspace needs at least one owner",
   "不能把所有者身份转让给自己": "You can't transfer ownership to yourself",
   "对方已经是所有者": "They're already an owner",
   "输入的工作空间名称不一致": "The workspace name doesn't match",
+  "不能转给成员：成员不能修改配置类资产": "Can't transfer to a member: members can't change settings-type assets",
+  "你是成员，可以使用 Agent，但不能修改配置；需要编辑权限请联系所有者。": "As a member, you can use agents but not change settings. Ask the owner if you need edit access.",
+  "角色只能是所有者、编辑者、成员或查看者": "Role must be owner, editor, member, or viewer",
 };
 export default dict;

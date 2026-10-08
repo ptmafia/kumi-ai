@@ -69,3 +69,32 @@ test("审计：改角色写「名字（之前 → 之后）」，转让写「名
   assert.deepEqual(auditTarget({ ...base, action: "member.role", target: "u2", detail: { role: "editor", previous: "viewer" } }, l), { text: "佐藤（查看者 → 编辑者）", mono: false });
   assert.deepEqual(auditTarget({ ...base, action: "member.owner.transfer", target: "u2", detail: { role: "owner", previous: "editor", self: "editor" } }, l), { text: "佐藤（编辑者 → 所有者）", mono: false });
 });
+
+test("K-23：成员角色——确认说明、标签、能运行但不能改配置、不能接收资产", async () => {
+  const { canEdit, canRun, ROLE_LABEL } = await import("../src/app/permissions.ts");
+  const { successorOptions } = await import("../src/features/settings/members/members.ts");
+  assert.equal(ROLE_LABEL.member, "成员");
+  assert.equal(canRun("member"), true);
+  assert.equal(canEdit("member"), false);
+  assert.equal(canRun("viewer"), false);
+  const down = roleChangeCopy(m({ role: "editor" }), "member");
+  assert.equal(down.tone, "danger");
+  assert.match(down.description, /不能新建或修改/);
+  assert.match(down.description, /API Key/);
+  const up = roleChangeCopy(m({ role: "viewer" }), "member");
+  assert.equal(up.tone, "primary");
+  assert.doesNotMatch(up.description, /API Key/);
+  assert.deepEqual(successorOptions([m({ id: "a", role: "member" }), m({ id: "b", role: "editor" })], "x").map((x) => x.id), ["b"]);
+  const other = renderToStaticMarkup(h(MemberRoleControl, { member: m({ role: "member" }), selfId: "u1", onPick: () => undefined }));
+  assert.match(other, /成员/);
+});
+
+test("K-23：成员能处理确认，但不显示「以后自动允许」（会改 Agent 配置）", async () => {
+  const { ApprovalCard } = await import("../src/features/conversation/ApprovalCard.tsx");
+  const approval = { actionId: "a1", name: "update_bid", tool: "mcp_x", agentId: "ag", args: {} };
+  const base = { approval, source: null, label: "update_bid", timeoutSeconds: 300, canEdit: true, onDecide: async () => {} };
+  assert.match(renderToStaticMarkup(h(ApprovalCard, base as any)), /以后自动允许/);
+  const html = renderToStaticMarkup(h(ApprovalCard, { ...base, canAutoApprove: false } as any));
+  assert.doesNotMatch(html, /以后自动允许/);
+  assert.match(html, /允许执行|允许/);
+});

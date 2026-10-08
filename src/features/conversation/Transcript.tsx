@@ -45,6 +45,8 @@ export type TranscriptData = {
   turns: Turn[];
   agent?: Resource<AgentConfig>;
   canEdit: boolean;
+  /** 能改 Agent 配置（审批卡的「以后自动允许」）；成员能运行但不能改配置（K-23） */
+  canConfigure?: boolean;
   running: boolean;
   /** 已经有看得见的进展（流式文本、审批、进行中的步骤）：不再显示"正在思考…" */
   busy: boolean;
@@ -139,6 +141,7 @@ type TurnViewProps = {
   isLast: boolean;
   agent?: Resource<AgentConfig>;
   canEdit: boolean;
+  canConfigure: boolean;
   branchOps: boolean;
   running: boolean;
   artifacts: ConversationArtifacts;
@@ -272,6 +275,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
                   label={view.label}
                   timeoutSeconds={view.timeoutSeconds}
                   canEdit={canEdit}
+                  canAutoApprove={v.canConfigure}
                   onDecide={(d) => cb.decide(a, d)}
                 />
               );
@@ -364,6 +368,7 @@ export function Transcript(p: TranscriptProps) {
           isLast={t === last}
           agent={agent}
           canEdit={canEdit}
+          canConfigure={p.canConfigure ?? canEdit}
           branchOps={branchOps}
           running={p.running}
           artifacts={artifacts}

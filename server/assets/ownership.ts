@@ -16,6 +16,7 @@ async function assertSuccessor(workspaceId: string, userId: string): Promise<voi
   const m = await repo(Memberships).findOneBy({ workspaceId, userId });
   if (!m) fail(400, "接收人不是当前工作空间的成员");
   if (m!.role === "viewer") fail(400, "不能转给查看者：查看者无法管理资产");
+  if (m!.role === "member") fail(400, "不能转给成员：成员不能修改配置类资产");
 }
 
 /** 应用按「作者 + 规范化的名字」认同一个应用（发布时据此更新已有应用）：接收人已有同名应用就冲突 */

@@ -229,5 +229,6 @@ const dict: Record<string, string> = {
   "更新": "Update",
   "从商店下架？": "Delist from the store?",
   "「{name}」会从所有工作空间的「探索应用」里消失，已安装的人无法再打开它；他们的数据保留，重新上架后恢复。": "\"{name}\" will disappear from \"Explore apps\" in every workspace, and people who installed it can no longer open it. Their data is kept and comes back if it's listed again.",
+  "你是成员，可以使用应用，但不能做应用。需要编辑权限时请联系工作空间所有者。": "As a member, you can use apps but not build them. Ask the workspace owner if you need edit access.",
 };
 export default dict;

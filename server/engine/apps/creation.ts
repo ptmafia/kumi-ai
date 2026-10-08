@@ -16,7 +16,7 @@ import { createSession } from "../sessions";
 import { runWithHarness } from "../wiring";
 import { registerBuild, type BuildMode } from "./builds";
 
-export type CreateMissing = "viewer" | "publish_unavailable" | "publish_disabled" | "sandbox_missing";
+export type CreateMissing = "viewer" | "member" | "publish_unavailable" | "publish_disabled" | "sandbox_missing";
 export type CreateReadiness = {
   canCreate: boolean;
   missing: CreateMissing[];
@@ -47,6 +47,7 @@ async function workspaceSettings(workspaceId: string): Promise<string> {
 export async function createReadiness(ctx: Context): Promise<CreateReadiness> {
   const missing: CreateMissing[] = [];
   if (ctx.role === "viewer") missing.push("viewer");
+  if (ctx.role === "member") missing.push("member");
   if (!platformPublishConfig()) missing.push("publish_unavailable");
   else if (!(await publishSettingsFor(ctx))) missing.push("publish_disabled");
   if (!(await sandboxSettingsFor(ctx))) missing.push("sandbox_missing");
@@ -120,6 +121,7 @@ export async function ensureBuilderAgent(ctx: Context, locale: Locale): Promise<
 
 const READINESS_MESSAGE: Record<CreateMissing, string> = {
   viewer: msg("你是查看者，不能这样做；需要编辑权限请联系所有者。"),
+  member: msg("你是成员，可以使用 Agent，但不能修改配置；需要编辑权限请联系所有者。"),
   publish_unavailable: msg("还没有开通应用发布，请联系平台管理员"),
   publish_disabled: msg("应用发布还没开启：在「设置 → 应用发布」里打开"),
   sandbox_missing: msg("还没有配置执行服务：在「设置 → 执行服务」里配置后，Agent 才能在沙箱里开发应用"),
@@ -135,7 +137,7 @@ export async function startAppBuild(
   locale: Locale,
 ): Promise<{ sessionId: string; runId: string; agentId: string; continued: boolean }> {
   const ready = await createReadiness(ctx);
-  if (ready.missing.length) fail(ready.missing[0] === "viewer" ? 403 : 400, READINESS_MESSAGE[ready.missing[0]]);
+  if (ready.missing.length) fail(ready.missing[0] === "viewer" || ready.missing[0] === "member" ? 403 : 400, READINESS_MESSAGE[ready.missing[0]]);
   // 选了 Agent 先校验；没选时等确定要开新会话再建 / 取构建助手（回到原会话接着改用的是原会话的 Agent）
   if (b.agentId) {
     const a = await resource(ctx, b.agentId, "agent");

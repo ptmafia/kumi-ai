@@ -249,7 +249,7 @@ export type Run = {
 export type Workspace = {
   id: string;
   name: string;
-  role: "owner" | "editor" | "viewer";
+  role: "owner" | "editor" | "member" | "viewer";
 };
 export type Bootstrap = {
   /** locale：账号上存的界面语言（zh / en / ja），空 = 跟随浏览器 */
@@ -376,7 +376,7 @@ export type AppSummary = {
 /** 做应用的前置条件（GET /apps/create/readiness） */
 export type AppCreateReadiness = {
   canCreate: boolean;
-  missing: ("viewer" | "publish_unavailable" | "publish_disabled" | "sandbox_missing")[];
+  missing: ("viewer" | "member" | "publish_unavailable" | "publish_disabled" | "sandbox_missing")[];
   isOwner: boolean;
   agents: { id: string; name: string }[];
   builderAgentId: string | null;

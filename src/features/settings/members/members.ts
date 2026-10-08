@@ -5,9 +5,9 @@ import { ASSET_KIND_LABEL } from "@/app/assetRoute";
 import { ROLE_LABEL } from "@/app/permissions";
 import { t } from "@/lib/i18n";
 
-export type Member = { id: string; name: string; email: string; role: "owner" | "editor" | "viewer" };
-export type PendingInvite = { id: string; email: string; role: "editor" | "viewer"; createdAt: number; expiresAt: number };
-export type MemberDraft = { email: string; role: "editor" | "viewer" };
+export type Member = { id: string; name: string; email: string; role: "owner" | "editor" | "member" | "viewer" };
+export type PendingInvite = { id: string; email: string; role: "editor" | "member" | "viewer"; createdAt: number; expiresAt: number };
+export type MemberDraft = { email: string; role: "editor" | "member" | "viewer" };
 export type MemberErrors = Partial<Record<keyof MemberDraft, string>>;
 export const EMPTY_MEMBER: MemberDraft = { email: "", role: "editor" };
 
@@ -32,6 +32,16 @@ export function roleChangeCopy(m: Member, to: Member["role"]): { title: string; 
   if (to === "owner") return { title, confirmLabel, tone: "primary", description: t("对方可以管理成员、模型连接、API Key 和工作空间设置，也能查看操作审计。") };
   if (to === "viewer")
     return { title, confirmLabel, tone: "danger", description: t("对方只能查看分享给对方的内容，不能运行或修改；名下的资产保留。对方创建的 API Key 同步降为只读。") };
+  if (to === "member")
+    return {
+      title,
+      confirmLabel,
+      tone: m.role === "viewer" ? "primary" : "danger",
+      description:
+        m.role === "viewer"
+          ? t("对方可以使用团队的 Agent 和应用、保存自己的产出，但不能新建或修改 Agent、技能、连接等配置。")
+          : t("对方可以使用团队的 Agent 和应用、保存自己的产出，但不能新建或修改 Agent、技能、连接等配置。对方创建的 API Key 同步降为可使用。"),
+    };
   if (m.role === "owner") return { title, confirmLabel, tone: "danger", description: t("对方不能再管理成员、模型连接、API Key 和工作空间设置；构建与运行不受影响。") };
   return { title, confirmLabel, tone: "primary", description: t("对方可以构建 Agent、运行会话，创建和分享资产。") };
 }
@@ -50,8 +60,8 @@ export function handoverAssetLines(h: Handover): string[] {
     .map(([kind, n]) => t("{kind}：{n}", { kind: ASSET_KIND_LABEL[kind as AssetKind] ?? kind, n }));
 }
 
-/** 能接收资产的人：本空间成员中，除了被移出的人，且不是查看者（服务端 assertSuccessor 同一规则） */
-export const successorOptions = (members: Member[], removingId: string) => members.filter((m) => m.id !== removingId && m.role !== "viewer");
+/** 能接收资产的人：本空间成员中，除了被移出的人，且是所有者或编辑者（服务端 assertSuccessor 同一规则） */
+export const successorOptions = (members: Member[], removingId: string) => members.filter((m) => m.id !== removingId && (m.role === "owner" || m.role === "editor"));
 
 /** 名下有资产时必须选接收人；统计没拿到时不能确认 */
 /** 只有要交接的资产（个人 Agent 记忆之外的）才需要接收人 */

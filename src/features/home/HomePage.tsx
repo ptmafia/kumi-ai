@@ -6,7 +6,7 @@ import type { AgentConfig, Bootstrap, Resource, Session } from "../../../shared/
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { agentCapabilities, agentModelLabel, isDemoAgent } from "@/app/agentInfo";
-import { canEdit as canEditRole } from "@/app/permissions";
+import { canRun as canEditRole } from "@/app/permissions";
 import { go } from "@/app/useRoute";
 import { t } from "@/lib/i18n";
 import { Composer } from "@/features/conversation/Composer";

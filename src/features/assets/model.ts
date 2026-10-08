@@ -127,7 +127,7 @@ export function assetExtLabel(a: Pick<Asset, "name" | "data">): string {
 export const TEXT_PREVIEW_MAX_BYTES = 2 * 1024 * 1024;
 
 /** 资产详情能不能改（描述、删除、下线……）：应用只有作者能改；其他资产编辑者以上可改 */
-export function assetEditable(asset: Pick<Asset, "data">, role: "owner" | "editor" | "viewer", userId: string): boolean {
+export function assetEditable(asset: Pick<Asset, "data">, role: "owner" | "editor" | "member" | "viewer", userId: string): boolean {
   if (role === "viewer") return false;
   const d = asset.data as { format?: string; ownerId?: string };
   return d.format !== "app" || d.ownerId === userId;

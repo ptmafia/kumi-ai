@@ -11,7 +11,7 @@ import { toast } from "sonner";
 import { api, apiFetch, patch, post } from "@/api";
 import { onAppEvent } from "@/lib/appEvents";
 import type { AgentConfig, Bootstrap, Resource, Session } from "../../../shared/types";
-import { canEdit as canEditRole } from "@/app/permissions";
+import { canEdit as canConfigureRole, canRun } from "@/app/permissions";
 import { go } from "@/app/useRoute";
 import { detectArtifact, type DetectedArtifact } from "@/lib/artifact";
 import { approvalOrigin } from "./ApprovalCard";
@@ -51,7 +51,9 @@ const TITLE_REFRESH_DELAY_MS = 4000;
 export type ConversationStatus = "loading" | "ready" | "notFound" | "error";
 
 export function useConversation({ sessionId, data, refresh }: { sessionId: string; data: Bootstrap; refresh: () => Promise<void> }) {
-  const canEdit = canEditRole(data.workspace.role);
+  // 能在会话里发消息、处理确认、存产出：成员以上（K-23）；「以后自动允许」改的是 Agent 配置，要编辑者以上
+  const canEdit = canRun(data.workspace.role);
+  const canConfigure = canConfigureRole(data.workspace.role);
   const [detail, setDetail] = useState<SessionDetail | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -339,6 +341,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     turns,
     agent,
     canEdit,
+    canConfigure,
     archived: !!session?.archived,
     running: live.running,
     busy,

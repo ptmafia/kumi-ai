@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { api, del, post, put } from "@/api";
 import { LONG_TIMEOUT_MS } from "@/lib/apiClient";
 import type { Bootstrap, ResourceVersion } from "../../../shared/types";
-import { canEdit as canEditRole } from "@/app/permissions";
+import { canRun as canEditRole } from "@/app/permissions";
 import { go } from "@/app/useRoute";
 import { AssetFrame, downloadAsset, openAssetWindow } from "@/components/AssetFrame";
 import { ConfirmDialog } from "@/components/ConfirmDialog";

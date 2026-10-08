@@ -7,7 +7,7 @@
 import { z } from "zod";
 import { repo } from "../../db/data-source.ts";
 import { Users, Workspaces } from "../../db/entities.ts";
-import { addResource, audit, fail, requireEdit, resource, resources, validateResource, type Context } from "../../store";
+import { addResource, audit, fail, requireRun, resource, resources, validateResource, type Context } from "../../store";
 import { readAssetFile, storeAssetBytes } from "../assets";
 import { dataDelete, dataGet, dataList, dataSet, APP_DATA_KEY_MAX } from "./app-data";
 import { effectiveScopes, getInstall, loadApp, type AppInstallState, type AppRef, type LoadedApp } from "./installs";
@@ -141,8 +141,8 @@ registerCapability({
   scope: dataPerm,
   schema: z.object({ scope: dataScope, key: dataKey, value: z.unknown() }).strict(),
   async handler(c, a) {
-    // 共享数据影响空间里所有人，查看者只能写自己的那份
-    if (a.scope === "shared") requireEdit(c.ctx);
+    // 共享数据影响空间里所有人，查看者只能写自己的那份（成员作为使用者可以写）
+    if (a.scope === "shared") requireRun(c.ctx);
     await dataSet(whereOf(c, a.scope), a.key, a.value);
     return null;
   },
@@ -159,7 +159,7 @@ registerCapability({
   scope: dataPerm,
   schema: z.object({ scope: dataScope, key: dataKey }).strict(),
   async handler(c, a) {
-    if (a.scope === "shared") requireEdit(c.ctx);
+    if (a.scope === "shared") requireRun(c.ctx);
     await dataDelete(whereOf(c, a.scope), a.key);
     return null;
   },
@@ -217,7 +217,7 @@ registerCapability({
     .strict()
     .refine((v) => !!v.html !== !!v.file, { message: "html 与 file 二选一" }),
   async handler({ ctx, app }, a) {
-    requireEdit(ctx);
+    requireRun(ctx);
     const description = a.description ?? `由应用「${app.manifest.name}」保存`;
     if (a.html) {
       const data = await validateResource(ctx, "artifact", { format: "html", content: a.html, description, agentId: "", sessionId: "" });
@@ -275,8 +275,8 @@ registerCapability({
     const write = isWriteAction(integration, a.action);
     // 管线检查之后定义可能刚被改成写操作：以这次读到的为准再拦一次
     if (c.readOnly && write) fail(403, "只读工具不能调用有副作用的能力（在 kumi-app.json 里把这个工具的 effect 改成 write）");
-    // 写操作要求使用者有编辑权限（与其他写类能力一致）：查看者不能借应用改外部数据
-    if (write) requireEdit(c.ctx);
+    // 写操作要求使用者不是查看者（与其他写类能力一致）：查看者不能借应用改外部数据；成员可以使用应用
+    if (write) requireRun(c.ctx);
     const out = await callIntegration(c.ctx, integration, a.action, a.input ?? {}, { signal: c.signal });
     // 写操作记一条 integration.call（只有动作、状态与应用，不含输入输出正文）；读操作不记，免得淹没审计表
     if (write) await audit(c.ctx, "integration.call", integration.id, { action: a.action, status: out.status, app: c.app.ref });

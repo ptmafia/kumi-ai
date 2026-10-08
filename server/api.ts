@@ -44,6 +44,7 @@ import {
   fail,
   ApiError,
   requireEdit,
+  requireRun,
   requireOwner,
   authorize,
   ownSession,
@@ -602,7 +603,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       if (method === "GET" && parts[1] && parts[2] === "handover" && parts.length === 3) return send(res, await handoverSummary(ctx, parts[1]));
       // 改成员角色（K-15）：所有者 / 编辑者 / 查看者；不能改自己，至少保留一位所有者（server/members.ts）
       if (method === "PATCH" && parts[1] && parts.length === 2) {
-        const b = parse(z.object({ role: z.enum(["owner", "editor", "viewer"]) }), await json(req, 1000));
+        const b = parse(z.object({ role: z.enum(["owner", "editor", "member", "viewer"]) }), await json(req, 1000));
         const r = await changeMemberRole(ctx, parts[1], b.role);
         if (r.changed) await audit(ctx, "member.role", parts[1], { role: r.role, previous: r.previous });
         return send(res, { ok: true, role: r.role, previous: r.previous });
@@ -1024,7 +1025,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     }
     if (parts[0] === "sessions") {
       if (method === "POST" && parts.length === 1) {
-        requireEdit(ctx);
+        requireRun(ctx);
         const b = parse(
           z.object({
             agentId: z.string(),
@@ -1108,7 +1109,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         }
         return send(res, result);
       }
-      requireEdit(ctx);
+      requireRun(ctx);
       if (method === "POST" && parts[2] === "navigate") {
         const b = parse(z.object({ targetId: z.string().nullable() }), await json(req, 5000));
         return send(res, await navigateSession(ctx, s.id, b.targetId));
@@ -1341,7 +1342,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const b = parse(
           z.object({
             name: z.string().trim().min(1).max(80),
-            role: z.enum(["editor", "viewer"]).optional(),
+            role: z.enum(["editor", "member", "viewer"]).optional(),
             agentIds: z.array(z.string()).max(50).default([]),
             // 不传 = 默认 90 天（与界面推荐的一致，忘了设的 Key 不会永久有效）；显式 null = 长期有效
             expiresInDays: z.number().int().min(1).max(3650).nullable().optional(),
@@ -1370,7 +1371,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       fail(404, "接口不存在");
     }
     if (parts[0] === "agents" && parts[2] === "runs" && method === "POST") {
-      requireEdit(ctx);
+      requireRun(ctx);
       requireAgentScope(ctx, parts[1]);
       const agent = await resource(ctx, parts[1], "agent");
       const b = parse(

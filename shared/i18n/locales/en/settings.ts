@@ -413,5 +413,11 @@ const dict: Record<string, string> = {
   "已移除成员：{n} 个会话已归档": "Member removed. {n} conversations archived",
   "对方的 1 个会话会归档，不转给接收人；归档后任何人都看不到。": "Their 1 conversation will be archived instead of transferred. Once archived, no one can see it.",
   "对方的 {n} 个会话会归档，不转给接收人；归档后任何人都看不到。": "Their {n} conversations will be archived instead of transferred. Once archived, no one can see them.",
+  "role::成员": "Member",
+  "使用团队的 Agent 和应用、保存与分享自己的产出，不能新建或修改 Agent、技能、连接等配置。": "Use the team's agents and apps, and save and share their own work. Can't create or change agents, skills, connections, or other settings.",
+  "可使用（可发起运行，不能改配置）": "Use (can start runs, can't change settings)",
+  "可使用": "Use",
+  "对方可以使用团队的 Agent 和应用、保存自己的产出，但不能新建或修改 Agent、技能、连接等配置。": "They'll be able to use the team's agents and apps and save their own work, but not create or change agents, skills, connections, or other settings.",
+  "对方可以使用团队的 Agent 和应用、保存自己的产出，但不能新建或修改 Agent、技能、连接等配置。对方创建的 API Key 同步降为可使用。": "They'll be able to use the team's agents and apps and save their own work, but not create or change agents, skills, connections, or other settings. API keys they created are limited the same way.",
 };
 export default dict;

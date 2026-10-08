@@ -150,7 +150,7 @@ const make = async (o: any = {}, extra: any = {}, envelope?: object) => {
   assert.equal(r.status, 201, JSON.stringify(r.body));
   return r.body.id as string;
 };
-const load = (ctx: { workspaceId: string; userId: string; role: "owner" | "editor" | "viewer" }, id: string) => resource(ctx, id, "integration");
+const load = (ctx: { workspaceId: string; userId: string; role: "owner" | "editor" | "member" | "viewer" }, id: string) => resource(ctx, id, "integration");
 const wsEnvelope = async (id: string) => {
   const row = await findRow("asset_integrations", { id: (await findRow("assets", { id }))!.locatorId });
   return row?.secret ? JSON.parse(decrypt(row.secret)) : null;

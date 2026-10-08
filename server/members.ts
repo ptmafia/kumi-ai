@@ -9,7 +9,7 @@ import { lockTree } from "./assets/paths";
 import { notify } from "./assets/notifications";
 
 export type Role = Context["role"];
-export const ROLES: Role[] = ["owner", "editor", "viewer"];
+export const ROLES: Role[] = ["owner", "editor", "member", "viewer"];
 
 async function memberRole(workspaceId: string, userId: string): Promise<Role> {
   const m = await repo(Memberships).findOneBy({ workspaceId, userId });
@@ -20,7 +20,7 @@ async function memberRole(workspaceId: string, userId: string): Promise<Role> {
 /** 改成员角色。返回前后角色；没有变化时不写库、不发通知（changed=false，调用方据此决定是否记审计）。 */
 export async function changeMemberRole(ctx: Context, userId: string, role: Role): Promise<{ role: Role; previous: Role; changed: boolean }> {
   requireOwner(ctx);
-  if (!ROLES.includes(role)) fail(400, "角色只能是所有者、编辑者或查看者");
+  if (!ROLES.includes(role)) fail(400, "角色只能是所有者、编辑者、成员或查看者");
   if (userId === ctx.userId) fail(400, "不能修改自己的角色；要交出所有者身份，请用「转让所有者身份」");
   const r = await transaction(async () => {
     await lockTree(ctx.workspaceId);

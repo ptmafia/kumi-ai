@@ -105,8 +105,8 @@ export function SaveArtifactDialog({
               {t("取消")}
             </Button>
             <Button type="submit" disabled={busy}>
-              {busy && <Spinner label={t("保存中")} />}
-              {t("保存")}
+              {busy && <Spinner aria-hidden />}
+              {busy ? t("保存中…") : t("保存")}
             </Button>
           </DialogFooter>
         </form>

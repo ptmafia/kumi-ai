@@ -27,7 +27,7 @@ export function FilterChips<T extends string>({
             aria-checked={on}
             onClick={() => onChange(o.value)}
             className={cn(
-              "inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-caption outline-none transition-colors duration-120 focus-visible:shadow-focus",
+              "inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-caption outline-none transition-colors duration-fast focus-visible:shadow-focus",
               on ? "border-selected bg-selected font-medium text-ink" : "border-border-strong bg-surface text-ink-2 hover:bg-hover",
             )}
           >

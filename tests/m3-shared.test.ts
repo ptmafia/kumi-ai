@@ -103,7 +103,7 @@ test("ConfirmDialog：blockedReason 并入 AlertDialogDescription（F1）——�
         description: "删除后不可恢复。",
         blockedReason: "「甲」「乙」还在使用它。先在这些 Agent 的配置里解除绑定，再回来删除。",
         cancelLabel: "留下",
-        confirmLabel: "确认删除",
+        confirmLabel: "删除",
         tone: "danger",
         busy: false,
         onConfirmClick() {},
@@ -119,7 +119,7 @@ test("ConfirmDialog：blockedReason 并入 AlertDialogDescription（F1）——�
   // cancelLabel 继续生效（M2 终审加的 prop）
   assert.match(html, />留下<\/button>/);
   // 有 blockedReason 时确认按钮禁用
-  assert.match(html, /disabled=""[^>]*>确认删除</);
+  assert.match(html, /disabled=""[^>]*>删除</);
 });
 
 test("ConfirmDialog：没有 blockedReason 时，描述容器只有描述本身，确认按钮不禁用", () => {
@@ -131,7 +131,7 @@ test("ConfirmDialog：没有 blockedReason 时，描述容器只有描述本身�
         title: "删除工具",
         description: "删除后不可恢复。",
         cancelLabel: "取消",
-        confirmLabel: "确认删除",
+        confirmLabel: "删除",
         tone: "danger",
         busy: false,
         onConfirmClick() {},
@@ -142,7 +142,7 @@ test("ConfirmDialog：没有 blockedReason 时，描述容器只有描述本身�
   assert.ok(desc);
   assert.match(desc[1], /删除后不可恢复。/);
   assert.doesNotMatch(desc[1], /还在使用它/);
-  assert.doesNotMatch(html, /\sdisabled=""[^>]*>确认删除</);
+  assert.doesNotMatch(html, /\sdisabled=""[^>]*>删除</);
 });
 
 // 修复第 1 轮 F2：requestCloseAction / resolveConfirm 是从 useDiscardGuard 抽出来的纯函数，

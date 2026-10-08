@@ -24,7 +24,7 @@ import { KeyRevealDialog } from "./KeyRevealDialog";
 
 type Load = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; keys: ApiKeyRecord[] };
 
-/** Sheet 的退场动画时长（src/components/ui/sheet.tsx 的 duration-180），与 ProvidersPage.tsx 一致（F5）。 */
+/** Sheet 的退场动画时长（src/components/ui/sheet.tsx 的 duration-base（180ms）），与 ProvidersPage.tsx 一致（F5）。 */
 const DRAWER_EXIT_MS = 180;
 
 /**
@@ -137,7 +137,7 @@ export function ApiKeysPage({ data }: { data: Bootstrap }) {
         onClose={() => setRevoking(null)}
         title={t("吊销 API Key「{name}」？", { name: target?.name ?? "" })}
         description={t("吊销后立即生效，无法恢复。用这个 Key 的外部系统会马上调用失败，需要换成新 Key。")}
-        confirmLabel={t("确认吊销")}
+        confirmLabel={t("吊销")}
         errorPrefix={t("吊销 API Key 失败：")}
         successMessage={t("API Key 已吊销")}
         onConfirm={async () => {
@@ -236,7 +236,7 @@ function ApiKeyDrawer({
         eyebrow={t("API Key")}
         title={t("创建 API Key")}
         footer={
-          <div className="flex w-full justify-end gap-2">
+          <>
             <Button variant="secondary" disabled={saving} onClick={guard.requestClose}>
               {t("取消")}
             </Button>
@@ -244,7 +244,7 @@ function ApiKeyDrawer({
               {saving && <Spinner label={t("创建中…")} className="size-3.5" />}
               {t("创建")}
             </Button>
-          </div>
+          </>
         }
       >
         <form

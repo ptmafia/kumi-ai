@@ -170,7 +170,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
         </div>
       </section>
       {open && (
-        <div className="w-[56%] max-w-[960px] shrink-0">
+        <div className="w-[56%] max-w-[960px] shrink-0 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-right-6 motion-safe:duration-panel motion-safe:ease-standard">
           <ArtifactSplit artifact={open} onClose={closeArtifact} onSave={canEdit && !open.url ? () => setSaving(true) : undefined} />
         </div>
       )}

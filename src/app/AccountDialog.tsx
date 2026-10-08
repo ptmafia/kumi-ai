@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { patch, post } from "@/api";
 import type { Bootstrap } from "../../shared/types";
 import { CopyButton } from "@/components/CopyButton";
+import { FormActions } from "@/components/FormActions";
 import { FormRow } from "@/components/FormRow";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -46,7 +47,8 @@ export function AccountDialog({ user, open, onClose }: { user: Bootstrap["user"]
   );
 }
 
-function AccountBody({ user }: { user: Bootstrap["user"] }) {
+/** 对话框正文（导出给渲染测试） */
+export function AccountBody({ user }: { user: Bootstrap["user"] }) {
   const [name, setName] = useState(user.name);
   const [savingName, setSavingName] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
@@ -107,26 +109,6 @@ function AccountBody({ user }: { user: Bootstrap["user"] }) {
   return (
     <div className="flex flex-col gap-5">
       <section className="flex flex-col gap-3">
-        <form
-          noValidate
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (changed && !savingName) void saveName();
-          }}
-        >
-          {/* 「保存」放在输入框同一行：始终与输入框对齐，说明与错误在下方横跨整行 */}
-          <FormRow id="account-name" label={t("显示名")} help={t("工作空间成员看到的名字。")} error={nameError ?? undefined}>
-            {(a) => (
-              <div className="flex items-center gap-2">
-                <Input {...a} className="min-w-0 flex-1" value={name} maxLength={60} autoComplete="name" onChange={(e) => setName(e.target.value)} />
-                <Button type="submit" variant="secondary" className="shrink-0" disabled={!changed || savingName}>
-                  {savingName && <Spinner label={t("保存中…")} className="size-3.5" />}
-                  {t("保存")}
-                </Button>
-              </div>
-            )}
-          </FormRow>
-        </form>
         <dl className="m-0 grid grid-cols-[100px_1fr] items-center gap-x-3 gap-y-2 text-ui">
           <dt className="text-ink-3">{t("邮箱")}</dt>
           <dd className="m-0 min-w-0 truncate text-ink">{user.email}</dd>
@@ -136,6 +118,25 @@ function AccountBody({ user }: { user: Bootstrap["user"] }) {
             <CopyButton text={user.id} />
           </dd>
         </dl>
+        <form
+          noValidate
+          className="flex flex-col gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (changed && name.trim() && !savingName) void saveName();
+          }}
+        >
+          <FormRow id="account-name" label={t("显示名")} help={t("工作空间成员看到的名字。")} error={nameError ?? undefined}>
+            {(a) => <Input {...a} value={name} maxLength={60} autoComplete="name" onChange={(e) => setName(e.target.value)} />}
+          </FormRow>
+          {/* 分块表单：这一块的按钮右对齐放在块末尾（docs/ui-patterns.md「按钮位置」第 4 条）；两块都用次要样式，对话框里没有唯一的主操作 */}
+          <FormActions>
+            <Button type="submit" variant="secondary" disabled={!changed || !name.trim() || savingName}>
+              {savingName && <Spinner aria-hidden className="size-3.5" />}
+              {savingName ? t("保存中…") : t("保存")}
+            </Button>
+          </FormActions>
+        </form>
       </section>
       <section className="flex flex-col gap-3 border-t border-divider pt-4">
         <h3 className="m-0 text-ui font-semibold text-ink">{t("修改密码")}</h3>
@@ -163,10 +164,12 @@ function AccountBody({ user }: { user: Bootstrap["user"] }) {
               {pwError}
             </p>
           )}
-          <Button type="submit" className="self-start" disabled={savingPw}>
-            {savingPw && <Spinner label={t("保存中…")} className="size-3.5" />}
-            {t("修改密码")}
-          </Button>
+          <FormActions>
+            <Button type="submit" variant="secondary" disabled={savingPw || !pw.current || !pw.next || !pw.confirm}>
+              {savingPw && <Spinner aria-hidden className="size-3.5" />}
+              {savingPw ? t("保存中…") : t("修改密码")}
+            </Button>
+          </FormActions>
         </form>
       </section>
     </div>

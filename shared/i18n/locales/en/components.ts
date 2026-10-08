@@ -8,7 +8,7 @@ const dict: Record<string, string> = {
   "重试": "Retry",
   "这条消息无法显示": "This message can't be displayed",
   "处理中…": "Working…",
-  "确认删除": "Delete",
+  "删除": "Delete",
   "取消": "Cancel",
   "复制": "Copy",
   "复制失败：浏览器没有开放剪贴板权限，请手动选中文本后复制": "Couldn't copy: the browser didn't allow clipboard access. Select the text and copy it manually",

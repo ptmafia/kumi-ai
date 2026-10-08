@@ -422,7 +422,7 @@ function ArtifactDetail({ assetId, data, refresh, listed }: { assetId: string; d
             {isApp ? t("已发布的应用会先下线，删除后无法恢复。") : t("30 天内可以在资产库的回收站恢复，之后自动彻底删除。")}
           </>
         }
-        confirmLabel={isApp ? t("确认删除") : t("移到回收站")}
+        confirmLabel={isApp ? t("删除") : t("移到回收站")}
         errorPrefix={t("删除资产失败：")}
         successMessage={isApp ? t("应用已删除") : undefined}
         onConfirm={removeAsset}

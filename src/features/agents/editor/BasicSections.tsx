@@ -66,7 +66,7 @@ export function BasicSection({ form, readOnly }: SectionProps) {
                 onClick={() => form.set("color", c.value)}
                 {...guard}
                 className={cn(
-                  "rounded-md p-0.5 outline-none transition-shadow duration-120 focus-visible:shadow-focus",
+                  "rounded-md p-0.5 outline-none transition-shadow duration-fast focus-visible:shadow-focus",
                   on ? "ring-2 ring-ink" : "ring-1 ring-border-strong",
                 )}
               >

@@ -63,7 +63,7 @@ export function SkillDrawer({ skill, usedBy, open, onClose }: { skill: Resource<
       title={skillDisplayName(skill)}
       description={skillDescription(skill)}
       footer={
-        <Button variant="secondary" className="ml-auto" onClick={onClose}>
+        <Button variant="secondary" onClick={onClose}>
           {t("关闭")}
         </Button>
       }

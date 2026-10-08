@@ -44,7 +44,7 @@ export function StepRow({ step, defaultOpen = false, defaultRaw = false }: { ste
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="-ml-2 flex w-full min-w-0 items-center gap-2 rounded-sm px-2 py-1 text-left text-ui text-ink-2 outline-none transition-colors duration-120 hover:bg-hover focus-visible:shadow-focus"
+        className="-ml-2 flex w-full min-w-0 items-center gap-2 rounded-sm px-2 py-1 text-left text-ui text-ink-2 outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus"
       >
         <StatusDot status={step.status} />
         <span className="shrink-0 text-caption text-ink-3">{step.kindLabel}</span>
@@ -54,7 +54,7 @@ export function StepRow({ step, defaultOpen = false, defaultRaw = false }: { ste
         {step.argsSummary && <span className="min-w-0 truncate text-caption text-ink-3">{step.argsSummary}</span>}
         {step.status === "awaiting" && <span className="shrink-0 text-caption text-warn-fg">{t("等待你确认")}</span>}
         <span className="ml-auto shrink-0 font-sans text-micro tabular-nums text-ink-3">{step.durationMs !== undefined ? formatDuration(step.durationMs) : ""}</span>
-        <ChevronRight className={cn("size-3.5 shrink-0 text-ink-4 transition-transform duration-120", open && "rotate-90")} />
+        <ChevronRight className={cn("size-3.5 shrink-0 text-ink-4 transition-transform duration-fast", open && "rotate-90")} />
       </button>
       {open && (
         <div className="my-1 ml-6 flex flex-col gap-1.5">
@@ -66,7 +66,7 @@ export function StepRow({ step, defaultOpen = false, defaultRaw = false }: { ste
             onClick={() => setRaw(!raw)}
             className="-ml-1 inline-flex items-center gap-1 self-start rounded-sm px-1 py-0.5 text-caption text-ink-3 outline-none hover:text-ink-2 focus-visible:shadow-focus"
           >
-            <ChevronRight className={cn("size-3 transition-transform duration-120", raw && "rotate-90")} />
+            <ChevronRight className={cn("size-3 transition-transform duration-fast", raw && "rotate-90")} />
             {t("查看原始数据")}
           </button>
           {raw && (
@@ -117,7 +117,7 @@ export const StepGroup = memo(function StepGroup({ steps, live }: { steps: Step[
           aria-expanded={false}
           onClick={() => setExpanded(true)}
           className={cn(
-            "-ml-1.5 inline-flex max-w-full items-center gap-2 self-start rounded-sm px-1.5 py-1 text-ui outline-none transition-colors duration-120 hover:bg-hover focus-visible:shadow-focus",
+            "-ml-1.5 inline-flex max-w-full items-center gap-2 self-start rounded-sm px-1.5 py-1 text-ui outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus",
             sum.failed ? "text-err-fg" : "text-ink-3 hover:text-ink-2",
           )}
         >

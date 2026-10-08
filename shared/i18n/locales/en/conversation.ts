@@ -185,7 +185,6 @@ const dict: Record<string, string> = {
   "描述": "Description",
   "一句话说明它是什么，方便以后找到它。": "Describe it in a sentence so it's easy to find later.",
   "可留空": "Optional",
-  "保存中": "Saving…",
   "保存": "Save",
   "加载技能": "Load skill",
   "技能文件": "Skill file",

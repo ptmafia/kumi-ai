@@ -19,7 +19,7 @@ const actionButton =
   "inline-flex h-6 items-center gap-1 rounded-sm px-1.5 whitespace-nowrap text-ink-3 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus";
 
 const hoverMeta =
-  "flex items-center gap-1 text-caption text-ink-3 opacity-0 transition-opacity duration-120 group-hover:opacity-100 focus-within:opacity-100";
+  "flex items-center gap-1 text-caption text-ink-3 opacity-0 transition-opacity duration-fast group-hover:opacity-100 focus-within:opacity-100";
 
 export type UserMessageProps = {
   text: string;
@@ -326,7 +326,7 @@ export const AssistantText = memo(function AssistantText({
       </div>
       {!streaming && (
         // 操作行常驻（60% 不透明度，悬停或聚焦时完全显示）：存到资产库是常用操作，不该藏起来（日文评审 #13）
-        <div className="mt-1 flex flex-wrap items-center gap-1 text-caption text-ink-3 opacity-60 transition-opacity duration-120 group-hover:opacity-100 focus-within:opacity-100">
+        <div className="mt-1 flex flex-wrap items-center gap-1 text-caption text-ink-3 opacity-60 transition-opacity duration-fast group-hover:opacity-100 focus-within:opacity-100">
           <span className="whitespace-nowrap tabular-nums" title={formatFullTime(createdAt)}>{formatTime(createdAt)}</span>
           {showTokens && tokens ? <span className="tabular-nums">· {formatTokens(tokens)} tokens</span> : null}
           <CopyButton text={markdown} />

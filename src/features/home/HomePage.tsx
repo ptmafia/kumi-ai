@@ -151,7 +151,7 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
                 key={s}
                 type="button"
                 onClick={() => setDraft(s)}
-                className="rounded-lg border border-border-soft bg-surface px-3 py-2.5 text-left outline-none transition-colors duration-120 hover:bg-hover focus-visible:shadow-focus"
+                className="rounded-lg border border-border-soft bg-surface px-3 py-2.5 text-left outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus"
               >
                 {/* 不再重复 Agent 名（日文评审 #30）：上面的胶囊已经写明是谁 */}
                 <span className="line-clamp-2 text-ui text-ink-2">{s}</span>

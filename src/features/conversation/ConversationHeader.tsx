@@ -133,7 +133,7 @@ function AgentChip({ agent, data, canEdit }: { agent: Resource<AgentConfig>; dat
         <button
           type="button"
           aria-label={agent.name}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border-strong bg-surface py-0.5 pr-2 pl-0.5 text-caption text-ink-2 outline-none transition-colors duration-120 hover:bg-hover focus-visible:shadow-focus"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border-strong bg-surface py-0.5 pr-2 pl-0.5 text-caption text-ink-2 outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus"
         >
           <AgentAvatar color={agent.data.color} size="xs" />
           {/* 窄屏只留头像：会话名更要紧，Agent 名点开小卡片能看到 */}

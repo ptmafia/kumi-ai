@@ -263,7 +263,7 @@ export function Composer(p: Props) {
       ref={root}
       data-composer-root
       className={cn(
-        "@container relative rounded-xl border border-border-strong bg-surface px-4 pt-3 pb-2.5 shadow-composer transition-[border-color] duration-120 focus-within:border-accent-ink",
+        "@container relative rounded-xl border border-border-strong bg-surface px-4 pt-3 pb-2.5 shadow-composer transition-[border-color] duration-fast focus-within:border-accent-ink",
         readonly && "bg-surface-2 shadow-none",
         dragging && "border-accent-ink bg-accent-soft/40",
       )}
@@ -752,7 +752,7 @@ function AttachmentChip({ a, onRemove, onRetry }: { a: ComposerAttachment; onRem
           {...(pct !== undefined ? { "aria-valuenow": pct } : {})}
           className="absolute inset-x-0 bottom-0 h-0.5 bg-border-soft"
         >
-          <div className={cn("h-full bg-accent-ink transition-[width] duration-200", pct === undefined && "w-1/3 animate-pulse")} style={pct !== undefined ? { width: `${Math.max(4, pct)}%` } : undefined} />
+          <div className={cn("h-full bg-accent-ink transition-[width] duration-panel", pct === undefined && "w-1/3 animate-pulse")} style={pct !== undefined ? { width: `${Math.max(4, pct)}%` } : undefined} />
         </div>
       )}
     </li>

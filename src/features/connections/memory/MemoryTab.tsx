@@ -16,7 +16,7 @@ import { MemoryDrawer } from "./MemoryDrawer";
 import { filterMemories, memoryFilterOptions, splitMemoryFilters, memoryScopeLabel, memoryScopeOptionsKey, memorySourceLabel, memoryTogglePayload, type MemoryScopeFilter } from "./memory";
 import { t } from "@/lib/i18n";
 
-/** Sheet 的退场动画时长（src/components/ui/sheet.tsx 的 duration-180）。修复第 1 轮 F3：抽屉关闭后先播完动画再卸载，对齐 ConnectionsTab.tsx 的做法。 */
+/** Sheet 的退场动画时长（src/components/ui/sheet.tsx 的 duration-base（180ms））。修复第 1 轮 F3：抽屉关闭后先播完动画再卸载，对齐 ConnectionsTab.tsx 的做法。 */
 const DRAWER_EXIT_MS = 180;
 
 /** 「记忆」Tab（spec §10.6、基线 §4）：卡片网格 + 范围筛选；编辑者及以上可以增删改和启停。 */

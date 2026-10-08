@@ -20,7 +20,7 @@ import { t } from "@/lib/i18n";
 
 const downloadZip = (s: Resource) => download(`/skills/${s.id}/download`, `${s.name}.zip`).catch((e) => toast.error(t("下载失败：{error}", { error: (e as Error).message })));
 
-/** Sheet 的退场动画时长（src/components/ui/sheet.tsx 的 duration-180）。修复第 1 轮 F3：抽屉关闭后先播完动画再卸载，对齐 ConnectionsTab.tsx 的做法。 */
+/** Sheet 的退场动画时长（src/components/ui/sheet.tsx 的 duration-base（180ms））。修复第 1 轮 F3：抽屉关闭后先播完动画再卸载，对齐 ConnectionsTab.tsx 的做法。 */
 const DRAWER_EXIT_MS = 180;
 
 /** 「Skills」Tab（spec §10.1、基线 §4）：编辑者及以上可以上传、删除；所有角色都能查看、下载、拿示例。 */

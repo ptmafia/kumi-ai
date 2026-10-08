@@ -6,7 +6,7 @@ import { guardImeEscape } from "@/lib/ime";
 
 // 兜底限高（审查 S-02）：菜单再长也不超过可用高度与 480px，超出在内部滚动。DropdownMenu 只放「操作」，数据列表用 Combobox
 export const MENU_CONTENT_CLASS =
-  "z-50 max-h-[min(480px,var(--radix-dropdown-menu-content-available-height))] min-w-40 overflow-x-hidden overflow-y-auto rounded-lg border border-border-soft bg-surface p-1 text-ink shadow-pop data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95";
+  "z-50 max-h-[min(480px,var(--radix-dropdown-menu-content-available-height))] min-w-40 overflow-x-hidden overflow-y-auto rounded-lg border border-border-soft bg-surface p-1 text-ink shadow-pop duration-base ease-standard data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95";
 
 export function DropdownMenu(props: React.ComponentProps<typeof DropdownMenuPrimitive.Root>) {
   return <DropdownMenuPrimitive.Root data-slot="dropdown-menu" {...props} />;

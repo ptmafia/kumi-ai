@@ -76,7 +76,7 @@ export function SkillUploadDialog({ open, onClose, onUploaded }: { open: boolean
             onDragLeave={() => setOver(false)}
             onDrop={onDrop}
             className={cn(
-              "flex cursor-pointer flex-col items-center gap-1.5 rounded-lg border border-dashed px-4 py-6 text-center transition-colors duration-120",
+              "flex cursor-pointer flex-col items-center gap-1.5 rounded-lg border border-dashed px-4 py-6 text-center transition-colors duration-fast",
               over ? "border-ink bg-selected" : "border-border-strong bg-surface-2 hover:bg-hover",
             )}
           >

@@ -5,6 +5,7 @@ import type { Resource } from "../../../../shared/types";
 import { CopyButton } from "@/components/CopyButton";
 import { FormRow } from "@/components/FormRow";
 import { StatusPill } from "@/components/StatusPill";
+import { FormActions } from "@/components/FormActions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
@@ -66,12 +67,12 @@ function CredentialForm({
           )}
         </FormRow>
       ))}
-      <div>
+      <FormActions>
         <Button type="submit" size="sm" disabled={!ok}>
-          {busy && <Spinner label={t("保存中")} className="size-3.5" />}
-          {submitLabel}
+          {busy && <Spinner aria-hidden className="size-3.5" />}
+          {busy ? t("保存中…") : submitLabel}
         </Button>
-      </div>
+      </FormActions>
     </form>
   );
 }

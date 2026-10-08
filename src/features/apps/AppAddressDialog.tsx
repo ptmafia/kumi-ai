@@ -136,8 +136,8 @@ export function AppRenameDialog({ detail, onClose, onRenamed }: { detail: AppDet
               {t("取消")}
             </Button>
             <Button type="submit" disabled={!trimmed || trimmed === detail.name || busy}>
-              {busy && <Spinner label={t("保存中")} className="size-3.5" />}
-              {t("保存")}
+              {busy && <Spinner aria-hidden className="size-3.5" />}
+              {busy ? t("保存中…") : t("保存")}
             </Button>
           </DialogFooter>
         </form>

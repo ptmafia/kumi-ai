@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { patch } from "@/api";
 import type { Bootstrap } from "../../../shared/types";
 import { useDiscardGuard } from "@/components/useDiscardGuard";
+import { FormActions } from "@/components/FormActions";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { t } from "@/lib/i18n";
@@ -88,13 +89,12 @@ export function SandboxPage({ data, refresh }: { data: Bootstrap; refresh: () =>
         <p className="m-0 rounded-md bg-surface-2 px-3 py-2 text-ui text-ink-2">
           {t("沙箱里执行命令、读写文件默认不用逐次确认（可以在 Agent 的「沙箱工具」里改），运行技能脚本每次都要确认。Kumi 本身不会运行上传的 Shell、Python 或 JavaScript。")}
         </p>
-        <div className="flex items-center gap-3">
+        <FormActions hint={!dirty ? t("没有需要保存的更改") : undefined}>
           <Button type="submit" disabled={!canSubmit}>
-            {saving && <Spinner label={t("保存中")} className="size-3.5" />}
-            {t("保存执行服务设置")}
+            {saving && <Spinner aria-hidden className="size-3.5" />}
+            {saving ? t("保存中…") : t("保存执行服务设置")}
           </Button>
-          {!dirty && <span className="text-caption text-ink-3">{t("没有需要保存的更改")}</span>}
-        </div>
+        </FormActions>
       </form>
       {guard.dialog}
     </>

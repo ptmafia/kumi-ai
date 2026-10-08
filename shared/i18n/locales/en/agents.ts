@@ -153,7 +153,6 @@ const dict: Record<string, string> = {
   "尚未保存": "Not saved yet",
   "历史版本": "Version history",
   "分享": "Share",
-  "保存中": "Saving…",
   "Agent 操作": "Agent actions",
   "例如：增长分析助手": "e.g. Growth analyst",
   "用一句话说明它能完成什么任务。显示在 Agent 列表和首页。": "Describe in one sentence what it can do. Shown in the agent list and on the home page.",

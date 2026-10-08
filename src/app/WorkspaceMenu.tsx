@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, ChevronsUpDown, Plus, Settings } from "lucide-react";
+import { Check, ChevronsUpDown, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { post, setWorkspace, workspaceId } from "@/api";
 import type { Bootstrap } from "../../shared/types";
@@ -16,10 +16,9 @@ import {
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { requestLeave } from "./leaveGuard";
-import { isOwner, ROLE_LABEL } from "./permissions";
-import { go, replaceRoute } from "./useRoute";
+import { ROLE_LABEL } from "./permissions";
+import { replaceRoute } from "./useRoute";
 import { t } from "@/lib/i18n";
-import { SETTINGS_ENTRY } from "@/features/settings/nav";
 
 function WorkspaceTile({ name, current }: { name: string; current?: boolean }) {
   return (
@@ -112,14 +111,7 @@ export function WorkspaceMenu({ data, refresh }: { data: Bootstrap; refresh: () 
             <Plus />
             {t("新建工作空间")}
           </DropdownMenuItem>
-          <DropdownMenuItem className="items-start" onSelect={() => go({ name: "settings", tab: "models" })}>
-            <Settings className="mt-0.5" />
-            <span className="flex flex-col">
-              {SETTINGS_ENTRY}
-              {/* mockup 04 的说明行（M0 报告遗留第 10 条）；非所有者只看得到两个子页 */}
-              <span className="text-micro text-ink-3">{isOwner(data.workspace.role) ? t("模型 · 成员 · API Key · 执行服务") : t("模型连接 · 数据与存储")}</span>
-            </span>
-          </DropdownMenuItem>
+          {/* 工作空间菜单只管切换与新建；工作空间设置的入口是侧边栏的「设置」，个人的是个人菜单的「账号设置」——同一个功能只留一个入口 */}
         </DropdownMenuContent>
       </DropdownMenu>
 

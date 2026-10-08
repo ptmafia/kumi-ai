@@ -264,11 +264,15 @@ export function CreateAppDialog({
                         checked={!continueSession}
                         onSelect={() => setContinueSession(false)}
                         title={t("开一个新会话")}
-                        hint={t("Agent 从源码、项目说明（APP_NOTES.md）和每一版的改动记录了解来龙去脉。")}
+                        hint={selectedApp.hasSource ? t("Agent 从源码、项目说明（APP_NOTES.md）和每一版的改动记录了解来龙去脉。") : t("这个应用没有保存源码，Agent 从已发布的页面起步重建项目。")}
                       />
                     </div>
                   ) : (
-                    <p className="m-0 text-caption text-ink-3">{t("会在新会话里接着改：Agent 从源码、项目说明（APP_NOTES.md）和每一版的改动记录了解来龙去脉。")}</p>
+                    <p className="m-0 text-caption text-ink-3">
+                      {selectedApp.hasSource
+                        ? t("会在新会话里接着改：Agent 从源码、项目说明（APP_NOTES.md）和每一版的改动记录了解来龙去脉。")
+                        : t("会在新会话里接着改：这个应用没有保存源码，Agent 从已发布的页面起步重建项目，再按你的要求改。")}
+                    </p>
                   ))}
                 <label className="flex flex-col gap-1.5">
                   <span className="text-caption font-medium text-ink-2">{t("要改什么？")}</span>

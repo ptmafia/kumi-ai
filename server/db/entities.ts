@@ -29,6 +29,9 @@ export const BIG_TEXT_COLUMNS: ReadonlyArray<readonly [string, string]> = [
   ["asset_templates", "prompt"],
   ["asset_templates", "iconData"],
   ["asset_evalsets", "cases"],
+  ["asset_reviews", "snapshot"],
+  ["asset_reviews", "items"],
+  ["asset_reviews", "summary"],
   ["eval_runs", "config"],
   ["eval_runs", "summary"],
   ["eval_results", "input"],
@@ -95,6 +98,29 @@ export type MessageDetailRow = { id: string; content: string; sessionId: string;
 export type TemplateDetailRow = { id: string; prompt: string; sourceSha: string; sourceAppId: string; sourceVersion: number; iconData: string };
 /** 评估集（docs/superpowers/specs/2026-10-07-agent-eval-design.md §3）：用例 JSON */
 export type EvalsetDetailRow = { id: string; cases: string };
+/** 评审单明细（迁移 1758000030000-Reviews，交互卡片 §6.1）：id 就是资产 id，由 server/engine/reviews.ts 读写 */
+export type ReviewDetailRow = {
+  id: string;
+  workspaceId: string;
+  sessionId: string;
+  stepId: string;
+  agentId: string;
+  snapshot: string;
+  items: string;
+  instructions: string;
+  status: string;
+  dueAt: number;
+  continueOnClose: boolean;
+  closedAt: number | null;
+  closedBy: string | null;
+  summary: string | null;
+  deliveredAt: number | null;
+  createdBy: string;
+  createdAt: number;
+  updatedAt: number;
+};
+export type ReviewReviewerRow = { reviewId: string; userId: string; required: boolean; respondedAt: number | null; reviewerKind: string };
+export type ReviewResponseRow = { reviewId: string; userId: string; itemId: string; verdict: string; score: number | null; comment: string; updatedAt: number };
 /** 一次评估任务：records（评估已有运行记录）/ dataset（评估集重跑）/ auto（自动评估，每个 Agent 每天一条） */
 export type EvalRunRow = {
   id: string;
@@ -241,6 +267,9 @@ export let AssetMessages: EntitySchema<MessageDetailRow>;
 export let AssetTemplates: EntitySchema<TemplateDetailRow>;
 export let AppBuilds: EntitySchema<AppBuildRow>;
 export let AssetEvalsets: EntitySchema<EvalsetDetailRow>;
+export let AssetReviews: EntitySchema<ReviewDetailRow>;
+export let ReviewReviewers: EntitySchema<ReviewReviewerRow>;
+export let ReviewResponses: EntitySchema<ReviewResponseRow>;
 export let EvalRuns: EntitySchema<EvalRunRow>;
 export let EvalResults: EntitySchema<EvalResultRow>;
 export let EvalPolicies: EntitySchema<EvalPolicyRow>;
@@ -507,6 +536,57 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
   AssetEvalsets = new EntitySchema<EvalsetDetailRow>({
     name: "asset_evalsets",
     columns: { id: key({ primary: true, length: 64 }), cases: big({ nullable: false }) },
+  });
+  // 评审单（迁移 1758000030000）
+  AssetReviews = new EntitySchema<ReviewDetailRow>({
+    name: "asset_reviews",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      sessionId: key({ nullable: false, length: 64 }),
+      stepId: key({ nullable: false, length: 128 }),
+      agentId: key({ nullable: false, length: 64 }),
+      snapshot: big({ nullable: false }),
+      items: big({ nullable: false }),
+      instructions: text({ nullable: false }),
+      status: key({ nullable: false, length: 16, default: "open" }),
+      dueAt: ms({ nullable: false }),
+      continueOnClose: bool({ nullable: false, default: false }),
+      closedAt: ms({ nullable: true }),
+      closedBy: key({ nullable: true, length: 64 }),
+      summary: big({ nullable: true }),
+      deliveredAt: ms({ nullable: true }),
+      createdBy: key({ nullable: false, length: 64 }),
+      createdAt: ms({ nullable: false }),
+      updatedAt: ms({ nullable: false }),
+    },
+    indices: [
+      { name: "idx_asset_reviews_session", columns: ["sessionId"] },
+      { name: "idx_asset_reviews_due", columns: ["status", "dueAt"] },
+    ],
+  });
+  ReviewReviewers = new EntitySchema<ReviewReviewerRow>({
+    name: "review_reviewers",
+    columns: {
+      reviewId: key({ primary: true, length: 64 }),
+      userId: key({ primary: true, length: 64 }),
+      required: bool({ nullable: false, default: false }),
+      respondedAt: ms({ nullable: true }),
+      reviewerKind: key({ nullable: false, length: 16, default: "member" }),
+    },
+    indices: [{ name: "idx_review_reviewers_user", columns: ["userId", "reviewId"] }],
+  });
+  ReviewResponses = new EntitySchema<ReviewResponseRow>({
+    name: "review_responses",
+    columns: {
+      reviewId: key({ primary: true, length: 64 }),
+      userId: key({ primary: true, length: 64 }),
+      itemId: key({ primary: true, length: 64 }),
+      verdict: key({ nullable: false, length: 16 }),
+      score: int({ nullable: true }),
+      comment: text({ nullable: false }),
+      updatedAt: ms({ nullable: false }),
+    },
   });
   EvalRuns = new EntitySchema<EvalRunRow>({
     name: "eval_runs",
@@ -1023,5 +1103,5 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     Messages, Events, Actions, ApiKeys, OAuthStates, Audit, Idempotency,
     InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, AppInstalls, StoreListings, AppTokens, SessionSandboxes, SessionReferences, PublishLocks, Invites, SystemMeta,
     Assets, AssetGrants, AssetPaths, AssetLinks, Notifications, AssetVersions, AssetAgents, AssetSkills, AssetTools, AssetMcps, AssetProviders, AssetMemories,
-    AssetPages, AssetFiles, AssetApps, AssetMessages, AssetTables, TableRows, AssetTemplates, AppBuilds, AssetEvalsets, EvalRuns, EvalResults, EvalPolicies, AssetIntegrations, IntegrationCredentials];
+    AssetPages, AssetFiles, AssetApps, AssetMessages, AssetTables, TableRows, AssetTemplates, AppBuilds, AssetEvalsets, EvalRuns, EvalResults, EvalPolicies, AssetIntegrations, IntegrationCredentials, AssetReviews, ReviewReviewers, ReviewResponses];
 }

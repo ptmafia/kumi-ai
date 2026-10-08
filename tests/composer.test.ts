@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { composerLimitHint, composerMode, shouldSubmitOnKey } from "../src/features/conversation/composerMode.ts";
+import { composerLimitHint, composerMode, pasteIntent, shouldSubmitOnKey } from "../src/features/conversation/composerMode.ts";
 import { Composer } from "../src/features/conversation/Composer.tsx";
 
 const base = { draft: "", running: false, sending: false, archived: false, canEdit: true };
@@ -160,4 +160,19 @@ test("Composer 附件：上传失败显示原因与「重试」「移除」，�
     onRemoveAttachment: noop,
   });
   assert.equal(sendDisabled(onlyFile), true);
+});
+
+test("粘贴：带文字的内容（Excel、Word、飞书、网页复制时剪贴板里同时有文字和截图）粘成文字，不变成附件", () => {
+  const f = (name: string) => ({ name });
+  // 只有文件：截图、从访达复制的文件 → 附件
+  assert.equal(pasteIntent({ files: [f("image.png")], text: "", html: "" }), "files");
+  // 从访达复制文件时 text/plain 是文件名 → 仍是附件
+  assert.equal(pasteIntent({ files: [f("报表.xlsx")], text: "报表.xlsx", html: "" }), "files");
+  assert.equal(pasteIntent({ files: [f("a.png"), f("b.png")], text: "a.png\nb.png", html: "" }), "files");
+  // 表格 / 文档 / 网页：有富文本，或文字不是文件名 → 文字
+  assert.equal(pasteIntent({ files: [f("image.png")], text: "表格里的文字", html: "<table><tr><td>表格里的文字</td></tr></table>" }), "text");
+  assert.equal(pasteIntent({ files: [f("image.png")], text: "表格里的文字", html: "" }), "text");
+  assert.equal(pasteIntent({ files: [f("image.png")], text: "", html: "<img src=x>" }), "files", "只有一张图的富文本（网页里复制图片）当附件");
+  // 没有文件 → 文字
+  assert.equal(pasteIntent({ files: [], text: "hello", html: "" }), "text");
 });

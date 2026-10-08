@@ -58,3 +58,17 @@ export function shouldSubmitOnKey(
   if (sendKey === "mod-enter") return !!(e.metaKey || e.ctrlKey);
   return !e.shiftKey;
 }
+
+/**
+ * 粘贴时按文字还是附件处理。Excel、Word、飞书、网页等复制时剪贴板里同时有文字和一张截图——
+ * 这时用户要的是文字；只有文件（截图、从访达复制的文件，text/plain 只是文件名）或只有一张图的富文本才当附件。
+ */
+export function pasteIntent(c: { files: { name: string }[]; text: string; html: string }): "text" | "files" {
+  if (!c.files.length) return "text";
+  const htmlText = c.html.replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").trim();
+  if (htmlText) return "text";
+  const text = c.text.trim();
+  if (!text) return "files";
+  const names = new Set(c.files.map((f) => f.name));
+  return text.split(/\r?\n/).every((line) => names.has(line.trim())) ? "files" : "text";
+}

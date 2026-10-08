@@ -3,7 +3,7 @@ import { ArrowUpRight, Link2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { api, put } from "@/api";
 import type { Resource } from "../../../../shared/types";
-import type { Role } from "@/app/permissions";
+import { canEdit as canEditRole, type Role } from "@/app/permissions";
 import { Drawer } from "@/components/Drawer";
 import { FormRow } from "@/components/FormRow";
 import { useDiscardGuard } from "@/components/useDiscardGuard";
@@ -130,7 +130,8 @@ export function IntegrationDrawer({
           {t("让集成构建助手接着完善")}
         </Button>
       )}
-      {role !== "viewer" && (
+      {/* 绑定改的是 Agent 配置：成员（K-23）对 Agent 只有查看，不给入口 */}
+      {canEditRole(role) && (
         <Button variant="ghost" onClick={() => setBinding(true)}>
           <Link2 />
           {t("绑定到 Agent…")}
@@ -232,7 +233,7 @@ export function IntegrationDrawer({
       </Drawer>
       {guard.dialog}
       <IntegrationPublishDialog integration={resource} mode={publishMode} onClose={() => setPublishMode(null)} onDone={() => refresh().catch(() => {})} />
-      {role !== "viewer" && (
+      {canEditRole(role) && (
         <BindAgentsDialog integration={resource} open={binding} onClose={() => setBinding(false)} onBound={() => refresh().catch(() => {})} />
       )}
     </>

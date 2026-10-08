@@ -59,5 +59,5 @@ test("demoNotice：没有模型连接时只有所有者有「去添加模型」�
   for (const role of ["editor", "viewer"] as const) assert.equal(demoNotice({ role, hasProvider: false, agentId: "a1" }).link, undefined);
   assert.match(demoNotice({ role: "editor", hasProvider: false, agentId: "a1" }).text, /联系工作空间所有者/);
   for (const role of ["owner", "editor"] as const) assert.deepEqual(demoNotice({ role, hasProvider: true, agentId: "a 1" }).link, { label: "去选择模型", href: "#/agents/a%201?section=runtime" });
-  assert.deepEqual(demoNotice({ role: "viewer", hasProvider: true, agentId: "a1" }), { text: "演示模式 · 这个 Agent 还没选模型。" });
+  for (const role of ["member", "viewer"] as const) assert.deepEqual(demoNotice({ role, hasProvider: true, agentId: "a1" }), { text: "演示模式 · 这个 Agent 还没选模型。" }, `${role} 不能改 Agent 配置，不给「去选择模型」`);
 });

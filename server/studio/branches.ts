@@ -38,6 +38,13 @@ export type SessionTree = { tipId: string | null; nodes: TreeNode[]; siblings: R
 
 const PREVIEW_CHARS = 80;
 
+/**
+ * 当前分支之外（备选分支，不含子 Agent 的 lane）的用户提问数。会话页头的「N 轮」与工具调用、tokens、费用写在同一行，
+ * 后几项是整个会话所有运行的合计（运行不记录属于哪条分支，只能按时间猜）；轮数按「当前显示的提问 + 这里的数」算，口径一致。
+ */
+export const otherBranchUserMessages = (tree: SessionTree): number =>
+  tree.nodes.filter((n) => n.lane === "alt" && n.type === "message" && n.role === "user").length;
+
 function messageText(m: any): string {
   return typeof m?.content === "string"
     ? m.content

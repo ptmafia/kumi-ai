@@ -89,3 +89,13 @@ test("sessionStats：成本按顶层运行累加；只有演示运行时为 null
   assert.ok(Math.abs(sessionStats(runs, []).cost! - 0.002) < 1e-12);
   assert.equal(sessionStats([{ turns: 1, toolCalls: 0, inputTokens: 0, outputTokens: 0, mode: "demo", cost: 0 }] as any, []).cost, null);
 });
+
+test("sessionStats：同一行统计口径一致——工具调用、tokens、费用是整个会话的合计，轮数也加上其他分支的提问", () => {
+  const runs = [
+    { turns: 1, toolCalls: 1, inputTokens: 10, outputTokens: 5, mode: "live" },
+    { turns: 1, toolCalls: 2, inputTokens: 10, outputTokens: 5, mode: "live" },
+  ] as any;
+  const shown = [{ user: { id: "u1" } }] as any;
+  assert.equal(sessionStats(runs, shown).turns, 1, "没有其他分支时只数当前显示的");
+  assert.deepEqual(sessionStats(runs, shown, 1), { turns: 2, toolCalls: 3, tokens: 30, cost: 0 });
+});

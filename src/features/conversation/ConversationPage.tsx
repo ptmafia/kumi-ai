@@ -80,6 +80,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
           data={data}
           runs={c.detail.runs}
           turns={c.transcript.turns}
+          otherBranchTurns={c.detail.otherBranchUserMessages ?? 0}
           canEdit={canEdit}
           onRename={c.rename}
           onShare={canEdit ? () => setSharing(true) : undefined}

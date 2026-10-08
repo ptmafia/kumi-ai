@@ -115,7 +115,7 @@ import { parseCredentialEnvelope } from "./integrations/schema";
 import { handleEvalsApi } from "./evals/routes";
 import { registerGauge } from "./metrics";
 import { acceptInvite, createInvite, inviteInfo, listInvites, reissueInvite, revokeInvite } from "./invites";
-import { sessionTree, navigateSession, resendFrom, labelEntry } from "./studio/branches";
+import { type SessionTree, sessionTree, navigateSession, resendFrom, labelEntry, otherBranchUserMessages } from "./studio/branches";
 import { builtinCatalog } from "./studio/catalog";
 import { readSpans } from "./studio/telemetry";
 import { closeSessionHarness } from "./studio/registry";
@@ -1067,7 +1067,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         // 分支信息（spec Phase 5）：主分支上每条用户消息的兄弟数与切换目标、条目标签。
         // 只在 messages 表里的老会话（storagePath 为空）没有树可读；读树会顺手建出 JSONL 并写 storagePath，
         // 一次 GET 不该有写副作用（评审 M7）
-        const tree = s.storagePath ? await sessionTree(ctx, s.id) : { tipId: null, nodes: [], siblings: {} };
+        const tree: SessionTree = s.storagePath ? await sessionTree(ctx, s.id) : { tipId: null, nodes: [], siblings: {} };
         const labels = new Map(tree.nodes.filter((n) => n.label).map((n) => [n.id, n.label!] as const));
         const annotate = (ms: any[]) =>
           ms.map((m: any) => ({
@@ -1080,6 +1080,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           messages: annotate(redactMessages(detail.messages)),
           runs: detail.runs,
           subRuns: detail.subRuns.map((sr) => ({ ...sr, messages: redactMessages(sr.messages) })),
+          // 页头统计：当前分支之外的提问数（轮数与工具调用、tokens、费用一样按整个会话算）
+          otherBranchUserMessages: otherBranchUserMessages(tree),
           // 输入框斜杠菜单：这个 Agent 现在能用的内置技能（不在 skillIds 里，前端拿不到）
           builtinSkills: await builtinSkillCommands(ctx, ((await resource(ctx, s.agentId, "agent").catch(() => null))?.data ?? {}) as AgentConfig),
         };

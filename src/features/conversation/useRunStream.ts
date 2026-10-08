@@ -26,6 +26,8 @@ export type SessionDetail = {
   subRuns?: SubRun[];
   /** 这个 Agent 现在能用的内置技能（app-creator 等），斜杠菜单用 */
   builtinSkills?: { name: string; description: string }[];
+  /** 当前分支之外的用户提问数（页头「N 轮」按整个会话算） */
+  otherBranchUserMessages?: number;
 };
 export type SendResult = { ok: true } | { ok: false; status?: number; message: string };
 const NETWORK_SEND_FAILED = t("网络连接失败，消息没有发出");

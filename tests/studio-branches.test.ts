@@ -12,7 +12,7 @@ process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 
 const { id, now, addResource } = await import("../server/store");
 const { runWithHarness, whenRunSettles, cancelStudioRun } = await import("../server/studio/wiring");
-const { sessionTree, navigateSession, resendFrom, labelEntry } = await import("../server/studio/branches");
+const { sessionTree, navigateSession, resendFrom, labelEntry, otherBranchUserMessages } = await import("../server/studio/branches");
 const { readSessionDetail } = await import("../server/studio/session-read");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
@@ -88,6 +88,7 @@ test("两轮对话后：树有 4 个主分支节点，兄弟数都是 1；编辑
     const oldNode = tree.nodes.find((n) => n.id === u2.id)!;
     assert.equal(oldNode.lane, "alt", "旧的第二问现在是备选分支");
     assert.equal(tree.nodes.filter((n) => n.role === "user" && n.preview === "第一问").length, 1, "第一问没有兄弟");
+    assert.equal(otherBranchUserMessages(tree), 1, "页头统计按整个会话：当前分支之外还有 1 条提问（旧的第二问）");
 
     // 切回旧分支：target 是旧分支的叶子（回复2）
     const target = tree.siblings[u2b.id].targets[0];
@@ -105,6 +106,7 @@ test("两轮对话后：树有 4 个主分支节点，兄弟数都是 1；编辑
     tree = await sessionTree(ctx, sessionId);
     const current = tree.nodes.find((n) => n.role === "user" && n.preview === "第二问" && n.lane === "main")!;
     assert.equal(tree.siblings[current.id].total, 3);
+    assert.equal(otherBranchUserMessages(tree), 2, "另外两个分支各有一条提问");
   } finally {
     await chat.close();
   }

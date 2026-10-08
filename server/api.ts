@@ -128,6 +128,9 @@ import { validateUrl, safeHeaders, safeFetch } from "./network";
 import { invalidateWorkspaceSecrets, workspaceRedactor } from "./redact";
 import type { AgentConfig, IntegrationConfig, Kind, Resource } from "../shared/types";
 
+/** API Key 不传有效期时的默认天数（界面上推荐的也是 90 天） */
+export const API_KEY_DEFAULT_DAYS = 90;
+
 /** 应用资产（format:"app"）只有作者能改、删、下线；分享到空间只是让别人能用 */
 function requireAppAuthor(ctx: Context, r: { kind: string; data: any }) {
   if (r.kind === "artifact" && r.data?.format === "app" && r.data.ownerId !== ctx.userId) fail(403, "只有应用作者可以修改、下线或删除这个应用");
@@ -1323,16 +1326,18 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             name: z.string().trim().min(1).max(80),
             role: z.enum(["editor", "viewer"]).optional(),
             agentIds: z.array(z.string()).max(50).default([]),
-            expiresInDays: z.number().int().min(1).max(3650).optional(),
+            // 不传 = 默认 90 天（与界面推荐的一致，忘了设的 Key 不会永久有效）；显式 null = 长期有效
+            expiresInDays: z.number().int().min(1).max(3650).nullable().optional(),
           }),
           await json(req, 5000),
         );
+        const days = b.expiresInDays === undefined ? API_KEY_DEFAULT_DAYS : b.expiresInDays;
         const issued = (await createApiKey(
           ctx,
           b.name,
           b.role ?? "editor",
           b.agentIds ?? [],
-          b.expiresInDays ? Date.now() + b.expiresInDays * 86400000 : null,
+          days === null ? null : Date.now() + days * 86400000,
         ));
         await audit(ctx, "apikey.create", issued.record.id, {
           name: b.name,

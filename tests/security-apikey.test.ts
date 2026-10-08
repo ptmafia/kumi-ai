@@ -66,3 +66,23 @@ test("限定 Agent 的 Key：别的 Agent 的会话 / 运行看不到也动不�
 test("无效的 Bearer pi_… 不能走到建工作空间（401，不是 500）", async () => {
   assert.equal((await call("pi_not-a-real-key", "/workspaces", "POST", { name: "x" })).status, 401);
 });
+
+test("新建 API Key 的有效期：不传默认 90 天（与界面推荐一致）；显式 null 才长期有效；传天数按天数", async () => {
+  const { insertRow } = await import("./helpers/db.ts");
+  const { sha } = await import("../server/store");
+  await insertRow("auth_sessions", { token: sha("tok_u_key"), userId: "u_key", expiresAt: Date.now() + 3600_000 });
+  const create = async (body: Record<string, unknown>) => {
+    const r = await fetch(base + "/api/api-keys", {
+      method: "POST",
+      headers: { cookie: "pi_session=tok_u_key", origin: base, "x-workspace-id": "ws_key", "content-type": "application/json" },
+      body: JSON.stringify({ name: "CI", ...body }),
+    });
+    assert.equal(r.status, 201);
+    return (await r.json()).record as { expiresAt: number | null };
+  };
+  const DAY = 86400000;
+  const near = (v: number | null, days: number) => assert.ok(v !== null && Math.abs(v - (Date.now() + days * DAY)) < 60_000, `expiresAt=${v}`);
+  near((await create({})).expiresAt, 90);
+  assert.equal((await create({ expiresInDays: null })).expiresAt, null);
+  near((await create({ expiresInDays: 30 })).expiresAt, 30);
+});

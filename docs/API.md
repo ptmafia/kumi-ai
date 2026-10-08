@@ -65,7 +65,7 @@
 | POST                 | /actions/:id/decision        | approved 布尔值确认或拒绝，可带 reason   |
 | POST                 | /agents/:id/runs             | 一步式发起运行，`?stream=1` 直接回 SSE   |
 | POST                 | /agents/:id/auto-approve     | 把工具加入或移出免审批白名单             |
-| GET / POST           | /api-keys                    | 列出、创建 API Key（明文只回一次）       |
+| GET / POST           | /api-keys                    | 列出、创建 API Key（明文只回一次）：`{ name, role?, agentIds?, expiresInDays? }`；`expiresInDays` 不传默认 90 天，传 `null` 长期有效 |
 | DELETE               | /api-keys/:id                | 吊销 API Key                             |
 | GET                  | /resources/:id/versions      | 列出资源修改历史                         |
 | POST                 | /resources/:id/rollback      | 回滚到指定 version                       |

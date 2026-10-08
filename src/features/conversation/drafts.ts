@@ -40,6 +40,13 @@ export function createDraftSaver(key: string, delay = DRAFT_SAVE_DELAY_MS) {
       timer = undefined;
       pending = null;
     },
+    /** 清空：立即删除存储并丢掉没写的那次（发送后清空草稿时用，见 usePersistentDraft） */
+    clear() {
+      clearTimeout(timer);
+      timer = undefined;
+      pending = null;
+      removeStorage(key);
+    },
   };
 }
 
@@ -70,9 +77,11 @@ export function usePersistentDraft(key: string): [string, Dispatch<SetStateActio
     }
     saver.current?.schedule(current.text);
   }, [current.text]);
-  const setText = useCallback<Dispatch<SetStateAction<string>>>(
-    (v) => setState((s) => ({ key: s.key, text: typeof v === "function" ? v(s.text) : v })),
-    [],
-  );
+  const setText = useCallback<Dispatch<SetStateAction<string>>>((v) => {
+    // 清空（发送成功）时立即删掉存储：首页发送后马上跳到会话页、组件卸载，清空后的那次渲染可能根本不会发生，
+    // 卸载时的 flush 会把上一句写回去——回首页时输入框里还留着它
+    if (typeof v === "string" && !v.trim()) saver.current?.clear();
+    setState((s) => ({ key: s.key, text: typeof v === "function" ? v(s.text) : v }));
+  }, []);
   return [current.text, setText];
 }

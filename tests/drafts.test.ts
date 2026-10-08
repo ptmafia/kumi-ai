@@ -73,3 +73,15 @@ test("createDraftSaver：连续输入只在停顿后写一次；flush 立即写�
     assert.equal(m.has("k"), false);
   });
 });
+
+test("clear：发送后清空草稿立即删除存储，并丢掉还没写的那次——之后组件卸载时的 flush 不会把上一句写回来（首页发送后再回首页还留着上一句）", () => {
+  withStorage((m) => {
+    const s = createDraftSaver("k");
+    s.schedule("这周移动端转化率为什么下降了？");
+    s.flush();
+    s.schedule("这周移动端转化率为什么下降了？给我结论");
+    s.clear();
+    s.flush();
+    assert.equal(m.has("k"), false);
+  });
+});

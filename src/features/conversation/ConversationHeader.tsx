@@ -91,7 +91,7 @@ export function ConversationHeader({
             setValue(title);
             setEditing(true);
           }}
-          className="min-w-0 truncate rounded-sm px-1 text-ui font-semibold text-ink outline-none enabled:hover:bg-hover focus-visible:shadow-focus"
+          className="min-w-0 truncate rounded-md px-1 text-ui font-semibold text-ink outline-none enabled:hover:bg-hover focus-visible:shadow-focus"
         >
           {title}
         </button>

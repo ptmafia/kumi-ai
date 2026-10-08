@@ -21,7 +21,7 @@ export function ArtifactCard({
 }) {
   return (
     <div className={cn("flex max-w-md items-center gap-3 rounded-lg border bg-surface px-3 py-2.5", active ? "border-ink" : "border-border-soft")}>
-      <span aria-hidden className="flex h-10 w-13 shrink-0 flex-col overflow-hidden rounded-sm border border-border-strong bg-surface-2">
+      <span aria-hidden className="flex h-10 w-13 shrink-0 flex-col overflow-hidden rounded-md border border-border-strong bg-surface-2">
         <span className="h-2.5 bg-selected" />
       </span>
       <div className="min-w-0 flex-1">
@@ -53,7 +53,7 @@ export function FileArtifactCard({
 }) {
   return (
     <div className="flex max-w-md items-center gap-3 rounded-lg border border-border-soft bg-surface px-3 py-2.5">
-      <span aria-hidden className="flex h-10 w-13 shrink-0 items-center justify-center rounded-sm border border-border-strong bg-surface-2">
+      <span aria-hidden className="flex h-10 w-13 shrink-0 items-center justify-center rounded-md border border-border-strong bg-surface-2">
         <FileArchive className="size-4 text-ink-3" />
       </span>
       <div className="min-w-0 flex-1">
@@ -76,7 +76,7 @@ export function FileArtifactCard({
 export function PreviewCard({ title, url, active, onOpen, openLabel = t("打开预览") }: { title: string; url: string; active: boolean; onOpen: () => void; openLabel?: string }) {
   return (
     <div className={cn("flex max-w-md items-center gap-3 rounded-lg border bg-surface px-3 py-2.5", active ? "border-ink" : "border-border-soft")}>
-      <span aria-hidden className="flex h-10 w-13 shrink-0 items-center justify-center rounded-sm border border-border-strong bg-surface-2">
+      <span aria-hidden className="flex h-10 w-13 shrink-0 items-center justify-center rounded-md border border-border-strong bg-surface-2">
         <AppWindow className="size-4 text-ink-3" />
       </span>
       <div className="min-w-0 flex-1">

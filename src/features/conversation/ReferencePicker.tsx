@@ -76,7 +76,7 @@ export function ReferencePickerView(p: ViewProps) {
               e.preventDefault();
               p.onEnter({ id: r.id, name: r.name });
             }}
-            className="flex size-7 shrink-0 items-center justify-center rounded-sm text-ink-3 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus"
+            className="flex size-7 shrink-0 items-center justify-center rounded-md text-ink-3 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus"
           >
             <ChevronRight className="size-4" />
           </button>
@@ -116,7 +116,7 @@ export function ReferencePickerView(p: ViewProps) {
               e.preventDefault();
               p.onBack();
             }}
-            className="flex size-6 shrink-0 items-center justify-center rounded-sm outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus"
+            className="flex size-6 shrink-0 items-center justify-center rounded-md outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus"
           >
             <ChevronLeft className="size-4" />
           </button>

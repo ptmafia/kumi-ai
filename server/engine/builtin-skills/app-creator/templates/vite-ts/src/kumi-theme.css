@@ -61,8 +61,7 @@
   --font-brand: var(--app-font-brand);
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --radius-xs: 4px;
-  --radius-sm: 8px;
-  --radius-md: 9px;
+  --radius-md: 8px;
   --radius-lg: 14px;
   --radius-xl: 18px;
   --shadow-focus: 0 0 0 3px var(--accent-ring);
@@ -322,7 +321,7 @@ button:disabled,
 .btn-sm {
   height: 28px;
   padding: 0 10px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   font-size: var(--text-caption);
 }
 .btn-icon {
@@ -473,7 +472,7 @@ label,
   }
 }
 .skeleton {
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   background: var(--surface-2);
   animation: kumi-pulse 1.4s ease-in-out infinite;
 }

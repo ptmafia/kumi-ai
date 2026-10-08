@@ -502,7 +502,7 @@ export function Composer(p: Props) {
 }
 
 /** 底栏按钮的外观：小号、文字在窄处隐藏只留图标 */
-const BAR_BUTTON = "h-7 min-w-0 shrink-0 gap-1 rounded-sm px-1.5 text-caption font-normal text-ink-2 hover:text-ink";
+const BAR_BUTTON = "h-7 min-w-0 shrink-0 gap-1 rounded-md px-1.5 text-caption font-normal text-ink-2 hover:text-ink";
 
 function ReasoningControl({ value, agentLevel, onChange, disabled }: NonNullable<Props["reasoning"]> & { disabled?: boolean }) {
   const level = value ?? agentLevel;

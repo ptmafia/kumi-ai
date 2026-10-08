@@ -116,13 +116,12 @@ Agent 标识色 `agent-{blue,violet,teal}-{bg,fg}` 只给 AgentAvatar 用。
 | 圆角 | 值 | 用在 |
 |---|---|---|
 | `rounded-xs` | 4 | 复选框、分段控件里的项、小标签 |
-| `rounded-sm` | 8 | 小按钮（`size="sm"`、`icon-sm`）、菜单项、缩略图 |
-| `rounded-md` | 9 | 默认按钮、输入框、选择器、提示气泡、卡片里的小块 |
+| `rounded-md` | 8 | 按钮（各尺寸）、输入框、选择器、菜单项、提示气泡、缩略图、卡片里的小块 |
 | `rounded-lg` | 14 | 卡片、列表容器、对话框、弹层、下拉菜单、空状态 |
 | `rounded-xl` | 18 | 输入框外壳（Composer）、用户消息气泡 |
 | `rounded-full` | — | 徽标、头像、圆点、Agent 选择胶囊 |
 
-只用这几档（规则 6）。`sm`（8）与 `md`（9）只差 1px，实际上是「小控件」与「标准控件」两个语义名，取值保持不动。
+只用这几档（规则 6）。以前还有 `sm`（8）与 `md`（9）两档、只差 1px，2026-10-09 用户决定合并成 `md` = 8px：tokens、全部组件、应用模板主题（`scripts/app-theme/components.css` → `npm run gen:skills` 生成的 `kumi-theme.css`）都改了，design-lint 拦 `rounded-sm`。
 
 阴影只有四个：`shadow-pop`（弹层、对话框、抽屉、未保存浮条）、`shadow-composer`（输入框）、`shadow-focus` / `shadow-focus-err`（焦点环）。卡片不用阴影，用 `border-border-soft`（规则 6）。
 

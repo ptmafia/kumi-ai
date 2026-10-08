@@ -44,7 +44,7 @@ export function StepRow({ step, defaultOpen = false, defaultRaw = false }: { ste
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="-ml-2 flex w-full min-w-0 items-center gap-2 rounded-sm px-2 py-1 text-left text-ui text-ink-2 outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus"
+        className="-ml-2 flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left text-ui text-ink-2 outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus"
       >
         <StatusDot status={step.status} />
         <span className="shrink-0 text-caption text-ink-3">{step.kindLabel}</span>
@@ -64,7 +64,7 @@ export function StepRow({ step, defaultOpen = false, defaultRaw = false }: { ste
             type="button"
             aria-expanded={raw}
             onClick={() => setRaw(!raw)}
-            className="-ml-1 inline-flex items-center gap-1 self-start rounded-sm px-1 py-0.5 text-caption text-ink-3 outline-none hover:text-ink-2 focus-visible:shadow-focus"
+            className="-ml-1 inline-flex items-center gap-1 self-start rounded-md px-1 py-0.5 text-caption text-ink-3 outline-none hover:text-ink-2 focus-visible:shadow-focus"
           >
             <ChevronRight className={cn("size-3 transition-transform duration-fast", raw && "rotate-90")} />
             {t("查看原始数据")}
@@ -117,7 +117,7 @@ export const StepGroup = memo(function StepGroup({ steps, live }: { steps: Step[
           aria-expanded={false}
           onClick={() => setExpanded(true)}
           className={cn(
-            "-ml-1.5 inline-flex max-w-full items-center gap-2 self-start rounded-sm px-1.5 py-1 text-ui outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus",
+            "-ml-1.5 inline-flex max-w-full items-center gap-2 self-start rounded-md px-1.5 py-1 text-ui outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus",
             sum.failed ? "text-err-fg" : "text-ink-3 hover:text-ink-2",
           )}
         >

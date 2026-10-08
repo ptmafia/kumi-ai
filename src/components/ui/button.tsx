@@ -23,10 +23,10 @@ export const buttonVariants = cva(
       },
       size: {
         default: "h-8 px-3.5 text-ui",
-        sm: "h-7 rounded-sm px-2.5 text-caption",
+        sm: "h-7 rounded-md px-2.5 text-caption",
         lg: "h-9 px-4 text-ui",
         icon: "size-8",
-        "icon-sm": "size-7 rounded-sm",
+        "icon-sm": "size-7 rounded-md",
         "icon-lg": "size-9",
       },
     },

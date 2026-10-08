@@ -145,8 +145,8 @@
 
   /* xs 只给 checkbox 这类小控件 */
   --radius-xs: 4px;
-  --radius-sm: 8px;
-  --radius-md: 9px;
+  /* sm（8）与 md（9）只差 1px，合并成 md = 8px（用户决定 2026-10-09） */
+  --radius-md: 8px;
   --radius-lg: 14px;
   --radius-xl: 18px;
 

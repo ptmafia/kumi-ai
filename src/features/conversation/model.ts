@@ -15,6 +15,7 @@ import { stripAttachmentsBlock } from "../../../shared/attachments";
 import type { ChatMessage, SubRun } from "../../../shared/types";
 import type { Labeler } from "./labels";
 import { splitForwardedName } from "./labels";
+import { failureReason, firstSentence } from "./stepSummary";
 import { interruptedText } from "./runState";
 import type { ErrorKind, IntegrationRef, LiveNotice, LiveTool, PendingApproval, Step, Turn, TurnItem } from "./types";
 import { joinList, t } from "@/lib/i18n";
@@ -523,12 +524,8 @@ export function stabilizeTurns(prev: Turn[] | undefined, next: Turn[]): Turn[] {
 }
 
 /** 失败原因的第一句（K-37）：到第一个句号 / 换行为止，最多 120 个字 */
-export function firstSentence(text: string | undefined): string {
-  const t = (text ?? "").trim().split("\n")[0];
-  const m = /^.*?[。！？.!?](?=\s|$|[^\d])/.exec(t);
-  const one = (m ? m[0] : t).trim();
-  return one.length > 120 ? one.slice(0, 119) + "…" : one;
-}
+/** 第一句：定义在 stepSummary.ts（步骤摘要也用），这里转出给原来的调用方 */
+export { firstSentence };
 
 export function summarizeSteps(steps: Step[]) {
   const durations = steps.map((s) => s.durationMs).filter((d): d is number => typeof d === "number");
@@ -538,7 +535,8 @@ export function summarizeSteps(steps: Step[]) {
     names: joinList(steps.slice(0, 2).map((s) => `${s.kindLabel} ${s.name}`)),
     durationMs: durations.length ? durations.reduce((a, b) => a + b, 0) : null,
     failed: steps.filter((s) => s.status === "error").length,
-    firstError: firstFailed ? { name: firstFailed.name, reason: firstSentence(firstFailed.result) } : null,
+    // HTTP 错误写人话（「找不到这个对象（404）」），不把平台返回的原始 JSON 摆在摘要里
+    firstError: firstFailed ? { name: firstFailed.name, reason: failureReason(firstFailed.result) } : null,
   };
 }
 

@@ -1393,7 +1393,7 @@ test("K-31：等人确认的时间不算进运行时间上限——上限 1 秒�
   const mcp = await makeMcpResource(true);
   const provider = await makeProvider(chatFixtureBase + "/v1");
   const agent = await makeAgent(provider.id, { mcpIds: [mcp.id], timeoutSeconds: 1, approvalTimeoutSeconds: 300 });
-  const sessionId = await makeSession(agent.id, "k31-approval-not-counted");
+  const sessionId = await makeSession(agent.id, "k31-approval-wait");
   const r = await runWithHarness(ctx, agent.id, sessionId, "请执行需审批的工具");
   const pendingAction = await waitForAwaitingApproval(r.runId);
   await new Promise((res) => setTimeout(res, 2500));

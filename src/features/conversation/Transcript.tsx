@@ -312,8 +312,8 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
         const d = i.step?.details as { kind?: string; status?: QuestionResult["status"]; values?: Record<string, unknown> } | undefined;
         const args = (i.step?.args ?? {}) as Partial<Question>;
         const q: Question = i.pending
-          ? { actionId: i.pending.actionId, title: i.pending.title, description: i.pending.description, form: i.pending.form, submitLabel: i.pending.submitLabel, allowSkip: i.pending.allowSkip, source: i.pending.source }
-          : { title: String((d as any)?.title ?? args.title ?? ""), description: (d as any)?.description ?? args.description, form: ((d as any)?.form ?? args.form ?? { type: "object", properties: {} }) as Question["form"], allowSkip: true };
+          ? { actionId: i.pending.actionId, title: i.pending.title, description: i.pending.description, form: i.pending.form, submitLabel: i.pending.submitLabel, allowSkip: i.pending.allowSkip, source: i.pending.source, ...(i.pending.from ? { from: i.pending.from } : {}) }
+          : { title: String((d as any)?.title ?? args.title ?? ""), description: (d as any)?.description ?? args.description, form: ((d as any)?.form ?? args.form ?? { type: "object", properties: {} }) as Question["form"], allowSkip: true, ...((d as any)?.from ? { from: (d as any).from } : {}) };
         const result: QuestionResult | undefined = !i.pending && d?.kind === "question" && d.status && d.status !== ("awaiting_input" as never) ? { status: d.status, values: d.values as never } : undefined;
         // 运行已结束、又没有结果（被中断）：按普通步骤显示
         if (!i.pending && !result && i.step && i.step.status !== "running") return <StepGroup key={i.id} steps={[i.step]} live={t.running} />;

@@ -6,17 +6,16 @@ import { go } from "@/app/useRoute";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { AppView, appUnavailableText, type AppViewHandle } from "./AppView";
-import { appInfo } from "./appInfo";
+import { loadViewSource, type ViewSource } from "./viewSource";
 import { useAppViewEnv } from "./AppViewEnv";
-import { clampInlineHeight, inlineSupported, MAX_LIVE_VIEWS, OFFSCREEN_UNLOAD_MS, pickEvictions, type AppUiDetails } from "./inline";
-import type { AppDetail } from "../../../shared/types";
+import { clampInlineHeight, MAX_LIVE_VIEWS, OFFSCREEN_UNLOAD_MS, pickEvictions, type UiViewDetails } from "./inline";
 
 /** 活的内联视图（整个页面共享）：超过上限时卸载最久没进过视口的 */
 const live = new Map<string, { lastSeen: number; visible: boolean; unload: () => void }>();
 /** 卸载后保留的高度：回来时占位不跳 */
 const lastHeight = new Map<string, number>();
 
-const summaryOf = (d: AppUiDetails) => {
+const summaryOf = (d: UiViewDetails) => {
   const text = (d.result.content ?? []).find((c) => c.type === "text" && typeof c.text === "string")?.text as string | undefined;
   return (text ?? "").split(/(?<=[。！？.!?])\s*|\n/)[0]?.slice(0, 120) ?? "";
 };
@@ -29,29 +28,29 @@ const summaryOf = (d: AppUiDetails) => {
  *   - 路径形式发布（所有应用共用一个源）不内联：显示文字结果和「在应用页打开」；
  *   - 在右侧分栏打开时，这里显示「已在右侧打开」。
  */
-export function InlineAppView({ stepId, details, args, autoLoad }: { stepId: string; details: AppUiDetails; args: Record<string, unknown>; autoLoad: boolean }) {
+export function InlineAppView({ stepId, details, args, autoLoad }: { stepId: string; details: UiViewDetails; args: Record<string, unknown>; autoLoad: boolean }) {
   const env = useAppViewEnv();
   const wrap = useRef<HTMLElement>(null);
   const view = useRef<AppViewHandle>(null);
-  const [app, setApp] = useState<AppDetail | null>(null);
+  const [source, setSource] = useState<ViewSource | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [activated, setActivated] = useState(autoLoad);
   const [visible, setVisible] = useState(false);
   const [mounted, setMounted] = useState(false);
-  const [height, setHeight] = useState(() => lastHeight.get(stepId) ?? details.height ?? 240);
+  const [height, setHeight] = useState(() => lastHeight.get(stepId) ?? (details.kind === "app_ui" ? details.height : undefined) ?? 240);
   const inSide = env.sideStepId === stepId;
-  const title = app?.name ?? t("应用");
+  const title = source?.title ?? t("应用");
 
   useEffect(() => {
     let alive = true;
-    appInfo(details.appRef).then(
-      (a) => alive && setApp(a),
+    loadViewSource(details, env.sessionId).then(
+      (v) => alive && setSource(v),
       (e) => alive && setError(appUnavailableText(e)),
     );
     return () => {
       alive = false;
     };
-  }, [details.appRef]);
+  }, [details, env.sessionId]);
 
   // 进出视口：上下各留一屏
   useEffect(() => {
@@ -62,7 +61,7 @@ export function InlineAppView({ stepId, details, args, autoLoad }: { stepId: str
     return () => io.disconnect();
   }, []);
 
-  const supported = !!app && inlineSupported(app.url, location.origin) && app.available;
+  const supported = !!source?.supported;
   const unload = useCallback(async () => {
     await view.current?.teardown().catch(() => {});
     setMounted(false);
@@ -107,26 +106,28 @@ export function InlineAppView({ stepId, details, args, autoLoad }: { stepId: str
   return (
     <section ref={wrap} aria-label={t("应用界面：{name}", { name: title })} data-app-view={stepId} className="flex w-full min-w-0 flex-col overflow-hidden rounded-lg border border-border-soft bg-surface">
       <header className="flex items-center gap-2 border-b border-divider px-3 py-2">
-        {app?.iconUrl ? <img src={app.iconUrl} alt="" className="size-5 shrink-0 rounded-xs" /> : <AppWindow aria-hidden className="size-4 shrink-0 text-ink-3" />}
+        {source?.iconUrl ? <img src={source.iconUrl} alt="" className="size-5 shrink-0 rounded-xs" /> : <AppWindow aria-hidden className="size-4 shrink-0 text-ink-3" />}
         <span className="min-w-0 flex-1 truncate text-ui font-semibold text-ink" title={title}>
           {title}
-          <span className="ml-1.5 font-normal text-ink-3">· {details.tool}</span>
+          {source && <span className="ml-1.5 font-normal text-ink-3">· {source.subtitle}</span>}
         </span>
         {openSide && !inSide && (
           <Button variant="ghost" size="icon-sm" aria-label={t("展开到侧边")} title={t("展开到侧边")} onClick={openSide}>
             <Maximize2 />
           </Button>
         )}
-        <Button variant="ghost" size="icon-sm" aria-label={t("在应用页打开")} title={t("在应用页打开")} onClick={() => go({ name: "app", ref: details.appRef as `res:${string}` })}>
-          <ExternalLink />
-        </Button>
+        {details.kind === "app_ui" && (
+          <Button variant="ghost" size="icon-sm" aria-label={t("在应用页打开")} title={t("在应用页打开")} onClick={() => go({ name: "app", ref: details.appRef as `res:${string}` })}>
+            <ExternalLink />
+          </Button>
+        )}
       </header>
       {error ? (
         <Fallback summary={summary} note={error} />
-      ) : !app ? (
+      ) : !source ? (
         <Placeholder height={height} label={t("正在加载…")} />
       ) : !supported ? (
-        <Fallback summary={summary} note={app.available ? t("会话里显示应用界面需要子域名形式发布，可以在应用页里打开。") : (app.unavailableReason ?? t("应用已不可用"))} />
+        <Fallback summary={summary} note={source.note ?? ""} />
       ) : inSide ? (
         <div className="flex items-center gap-2 px-3 py-3 text-caption text-ink-3">
           <PanelRightOpen aria-hidden className="size-4" />
@@ -148,9 +149,9 @@ export function InlineAppView({ stepId, details, args, autoLoad }: { stepId: str
           </Button>
         </div>
       ) : (
-        <div className={cn("relative w-full", details.prefersBorder === false && "border-t-0")} style={{ height }}>
+        <div className={cn("relative w-full", source.prefersBorder === false && "border-t-0")} style={{ height }}>
           {mounted ? (
-            <AppView ref={view} app={app} details={details} args={args} stepId={stepId} view="inline" title={title} onHeight={onHeight} onRequestMode={(m) => m === "side" && openSide?.()} />
+            <AppView ref={view} source={source} details={details} args={args} stepId={stepId} view="inline" onHeight={onHeight} onRequestMode={(m) => m === "side" && openSide?.()} />
           ) : (
             <Placeholder height={height} label={t("正在加载「{name}」…", { name: title })} />
           )}

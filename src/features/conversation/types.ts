@@ -72,6 +72,8 @@ export type PendingQuestion = {
   allowSkip: boolean;
   /** 子 Agent 的名字（转发来的提问） */
   source?: string;
+  /** 问题来自外部 MCP 服务（elicitation） */
+  from?: { kind: "mcp"; name: string };
 };
 
 export type LiveTool = {

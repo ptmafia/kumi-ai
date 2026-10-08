@@ -284,5 +284,6 @@ const dict: Record<string, string> = {
   "收回到会话": "Back to conversation",
   "已卸载": "Uninstalled",
   "卸载失败：": "Couldn't uninstall: ",
+  "「{name}」把一段话放进了输入框，看过后再发送": "\"{name}\" put some text in the message box. Review it before sending",
 };
 export default dict;

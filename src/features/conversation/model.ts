@@ -12,7 +12,7 @@
  * （孙 Agent 转发）时丢弃。
  */
 import { splitUserContent, type ReferenceRef } from "../../../shared/references";
-import { appUiOf } from "../ui-host/inline";
+import { appUiOf, viewKeyOf } from "../ui-host/inline";
 import type { ChatMessage, SubRun } from "../../../shared/types";
 import type { Labeler } from "./labels";
 import { splitForwardedName } from "./labels";
@@ -510,8 +510,7 @@ function splitCardSteps(turns: Turn[]) {
   for (const t of turns)
     for (const i of t.items)
       if (i.type === "app") {
-        const d = appUiOf(i.step)!;
-        latest.set(`${d.appRef}\0${d.tool}`, i);
+        latest.set(viewKeyOf(appUiOf(i.step)!), i);
       }
   for (const i of latest.values()) i.autoLoad = true;
 }

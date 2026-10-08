@@ -30,7 +30,7 @@ test("app_ui 步骤变成独立的 app 项；同一应用同一工具只有最�
   assert.equal(first.autoLoad, false, "同一工具后来又有结果：之前的不自动加载");
   assert.equal(first.step.args.total, 100);
   assert.deepEqual(turns[1].items.map((i) => [i.type, (i as any).autoLoad]), [["app", true], ["app", true]]);
-  assert.equal(appUiOf(first.step)!.tool, "plan");
+  assert.equal((appUiOf(first.step) as any).tool, "plan");
   // 失败的步骤、没有 app_ui 的步骤照常是步骤
   assert.equal(appUiOf({ status: "error", details: appUi() }), null);
 });

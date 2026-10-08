@@ -22,8 +22,8 @@ import type { ToolContext } from "../tools";
 
 export const ASK_USER = "ask_user";
 
-/** from：问题不是 Agent 自己问的时写明来源（外部 MCP 服务的 elicitation：「MCP 服务「X」」），提问卡上显示 */
-export type QuestionArgs = { title: string; description?: string; form: FormSchema; submitLabel?: string; allowSkip: boolean; from?: string };
+/** from：问题不是 Agent 自己问的时写明来源（外部 MCP 服务的 elicitation），提问卡上显示「来自 MCP 服务「X」」 */
+export type QuestionArgs = { title: string; description?: string; form: FormSchema; submitLabel?: string; allowSkip: boolean; from?: { kind: "mcp"; name: string } };
 export type QuestionStatus = "awaiting_input" | "answered" | "skipped" | "expired";
 /** ask_user 工具结果的 details（界面靠它在刷新后显示已回答的内容） */
 export type QuestionDetails = QuestionArgs & {

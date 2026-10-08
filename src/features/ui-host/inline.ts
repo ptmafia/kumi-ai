@@ -14,10 +14,27 @@ export type AppUiDetails = {
   result: CallToolResult;
 };
 
-export function appUiOf(s: { status: string; details?: unknown }): AppUiDetails | null {
-  const d = s.details as AppUiDetails | undefined;
-  return s.status === "done" && d && d.kind === "app_ui" && typeof d.appRef === "string" && typeof d.entry === "string" ? d : null;
+/** 外部 MCP 工具结果里给界面的部分（server/engine/ui/mcp.ts）：界面 HTML 按 sha 存在 Kumi，经沙箱代理显示 */
+export type McpUiDetails = {
+  kind: "mcp_ui";
+  v: 1;
+  mcpId: string;
+  resourceUri: string;
+  resourceSha: string;
+  result: CallToolResult;
+};
+export type UiViewDetails = AppUiDetails | McpUiDetails;
+
+export function appUiOf(s: { status: string; details?: unknown }): UiViewDetails | null {
+  const d = s.details as UiViewDetails | undefined;
+  if (s.status !== "done" || !d) return null;
+  if (d.kind === "app_ui" && typeof d.appRef === "string" && typeof d.entry === "string") return d;
+  if (d.kind === "mcp_ui" && typeof d.mcpId === "string" && /^[a-f0-9]{64}$/.test(String(d.resourceSha))) return d;
+  return null;
 }
+
+/** 同一会话里「同一个界面」的键：应用 × 工具，或 MCP 服务 × 界面资源（只有最新的结果自动加载） */
+export const viewKeyOf = (d: UiViewDetails) => (d.kind === "app_ui" ? `app\0${d.appRef}\0${d.tool}` : `mcp\0${d.mcpId}\0${d.resourceUri}`);
 
 /**
  * 会话里能不能内联渲染这个应用：只接受 https、与 Kumi 不同源，而且必须是子域名形式发布——

@@ -336,6 +336,8 @@ async function workspaceData(ctx: Context) {
     // 平台内置的 Cloudflare：只告诉前端能不能用与可信主机，凭据只在服务端 env
     publish: { available: !!platformPublish, enabled: storedPublish?.enabled === true, urlTemplate: platformPublish?.urlTemplate ?? "" },
     cloudflare: { sandbox: !!platformCloudflareSandbox(), hosts: platformTrustedHosts() },
+    // 外部 MCP 界面（交互卡片 §5.7）：平台配了沙箱代理域名才能开
+    mcpApps: { available: !!process.env.MCP_APPS_SANDBOX_DOMAIN?.trim() },
     hasSandboxKey: !!w.secret,
     allowPrivateIntegrations: process.env.ALLOW_PRIVATE_INTEGRATIONS === "true",
     // 设置 · 数据与存储页的数据处理说明：用哪种数据库、运行明细保留多少天（server/engine/retention.ts）

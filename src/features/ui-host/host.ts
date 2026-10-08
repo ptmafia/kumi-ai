@@ -44,6 +44,8 @@ export type UiHostOptions = {
   /** Kumi 应用：声明 ai.kumi/app 扩展、允许 kumi/invoke；外部 MCP 界面不传 */
   app?: { appRef: string; appVersion: number; scopes: string[] };
   handlers: UiHostHandlers;
+  /** 外部 MCP 界面（双层 iframe）：沙箱代理就绪后把界面 HTML 与 CSP 交给它，代理再建内层 iframe */
+  sandbox?: { html: string; csp: string };
   hostVersion?: string;
   ratePerMinute?: number;
   now?: () => number;
@@ -180,7 +182,14 @@ export function createUiHost(o: UiHostOptions): UiHost {
     if (requestId !== undefined) inflight.delete(String(requestId));
   };
 
+  let resourceSent = false;
   const onNotification = (method: string, raw: unknown) => {
+    if (method === "ui/notifications/sandbox-proxy-ready") {
+      if (!o.sandbox || resourceSent) return;
+      resourceSent = true;
+      post({ jsonrpc: "2.0", method: "ui/notifications/sandbox-resource-ready", params: { html: o.sandbox.html, csp: o.sandbox.csp } });
+      return;
+    }
     if (method === "ui/notifications/initialized") {
       if (!handshaken || initialized) return;
       initialized = true;

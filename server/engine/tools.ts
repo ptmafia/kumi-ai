@@ -2618,7 +2618,7 @@ async function mcpElicit(tc: ToolContext, r: { id: string; name: string }, callI
   if (!norm.ok) return { action: "decline" as const };
   const message = String(params.message ?? "").trim();
   const title = (message.length > 80 ? message.slice(0, 79) + "…" : message) || "需要补充信息";
-  const q = { title, ...(message.length > 80 ? { description: message.slice(0, 500) } : {}), form: norm.schema, allowSkip: true, from: `MCP 服务「${r.name}」` };
+  const q = { title, ...(message.length > 80 ? { description: message.slice(0, 500) } : {}), form: norm.schema, allowSkip: true, from: { kind: "mcp" as const, name: r.name } };
   const aid = computeActionId(tc.runId, callId, `elicit:${r.id}`, params);
   const o = await askHuman(tc, aid, callId, q);
   if (o.kind === "answered") return { action: "accept" as const, content: o.values as Record<string, unknown> };

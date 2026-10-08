@@ -223,3 +223,11 @@ test("卸载前 teardown：发 ui/resource-teardown 等应答，最多 500 ms；
   s.host.dispose();
   assert.equal(s.listeners.length, 0);
 });
+
+test("外部 MCP 界面：沙箱代理就绪（sandbox-proxy-ready，握手前也认）后宿主发 sandbox-resource-ready（HTML 与 CSP），只发一次；没有 Kumi 扩展", async () => {
+  const s = setup({ app: undefined, sandbox: { html: "<p>hi</p>", csp: "default-src 'none'" } });
+  s.fromApp({ jsonrpc: "2.0", method: "ui/notifications/sandbox-proxy-ready", params: {} });
+  s.fromApp({ jsonrpc: "2.0", method: "ui/notifications/sandbox-proxy-ready", params: {} });
+  await s.flush();
+  assert.deepEqual(s.notes("ui/notifications/sandbox-resource-ready").map((n) => n.params), [{ html: "<p>hi</p>", csp: "default-src 'none'" }]);
+});

@@ -52,11 +52,12 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
       sessionId,
       canEdit: c.canEdit && !c.session?.archived,
       sendMessage: c.sendAppMessage,
+      fillComposer: (text: string) => c.setDraft(text),
       openSide: (v) => setOpen({ title: v.title, content: "", app: v }),
       closeSide: () => setOpen((o) => (o?.app ? null : o)),
       sideStepId: open?.app?.stepId ?? null,
     }),
-    [sessionId, c.canEdit, c.session?.archived, c.sendAppMessage, open?.app?.stepId],
+    [sessionId, c.canEdit, c.session?.archived, c.sendAppMessage, c.setDraft, open?.app?.stepId],
   );
   const { atBottom, scrollToBottom } = useStickToBottom(scrollEl);
 

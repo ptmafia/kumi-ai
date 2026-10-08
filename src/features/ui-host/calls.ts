@@ -13,12 +13,12 @@ type Outcome =
  * 后带 confirmed 再发一次；拒绝时抛 {status: 403, code: "rejected"}，界面收到 KumiError。
  */
 export async function uiToolCall(
-  o: { appRef: string; sessionId?: string; stepId?: string },
+  o: ({ appRef: string } | { mcpId: string }) & { sessionId?: string; stepId?: string },
   name: string,
   args: Record<string, unknown>,
   confirm: (req: ToolConfirmRequest) => Promise<Record<string, unknown> | null>,
 ): Promise<CallToolResult> {
-  const body = { appRef: o.appRef, ...(o.sessionId ? { sessionId: o.sessionId } : {}), ...(o.stepId ? { stepId: o.stepId } : {}), method: "tools/call" as const };
+  const body = { ...("appRef" in o ? { appRef: o.appRef } : { mcpId: o.mcpId }), ...(o.sessionId ? { sessionId: o.sessionId } : {}), ...(o.stepId ? { stepId: o.stepId } : {}), method: "tools/call" as const };
   const first = await post<Outcome>("/ui/calls", { ...body, params: { name, arguments: args } });
   if (first.status === "done") return first.result;
   const approved = await confirm({ label: first.tool.label, args: first.args, preview: first.preview });

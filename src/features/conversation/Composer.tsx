@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
-import { COMPOSER_HINT, SEND_KEY_STORAGE, composerLimitHint, parseSendKey, sendHint, shouldSubmitOnKey, type ComposerMode, type SendKey } from "./composerMode";
+import { COMPOSER_HINT, SEND_KEY_STORAGE, composerLimitHint, parseSendKey, pasteIntent, sendHint, shouldSubmitOnKey, type ComposerMode, type SendKey } from "./composerMode";
 import { isImeComposing } from "@/lib/ime";
 import { readStorage, writeStorage } from "@/lib/storage";
 import { matchCommands, selectedCommand, type SlashCommand } from "./slash";
@@ -196,7 +196,8 @@ export function Composer(p: Props) {
         onPaste={(e) => {
           if (!canAttach) return;
           const files = Array.from(e.clipboardData?.files ?? []);
-          if (files.length) {
+          // 剪贴板里有文字时粘文字（表格、文档、网页复制会顺带一张截图），只有文件时才当附件
+          if (files.length && pasteIntent({ files, text: e.clipboardData.getData("text/plain"), html: e.clipboardData.getData("text/html") }) === "files") {
             e.preventDefault();
             p.onAttach!(files);
           }

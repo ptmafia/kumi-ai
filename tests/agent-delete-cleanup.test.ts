@@ -17,7 +17,7 @@ after(async () => {
   await teardownTestDb();
 });
 const { createApiKey, dataDir } = await import("../server/store");
-const { createSession, openSessionStore, closeSessionStore } = await import("../server/studio/sessions");
+const { createSession, openSessionStore, closeSessionStore } = await import("../server/engine/sessions");
 const { addAgent } = await import("./helpers/apps.ts");
 const { ctx } = await seedWorkspace({ workspaceId: "ws_del", userId: "u_del", name: "D" });
 

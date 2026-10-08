@@ -16,7 +16,7 @@ const { unpackSkill } = await import("../server/skills");
 const { exampleSkill } = await import("../server/seed");
 const { repairTranscript } = await import("../server/runtime");
 const { harnessRuns, abortRunCascade } = await import(
-  "../server/studio/concurrency"
+  "../server/engine/concurrency"
 );
 let app: Server,
   fixture: Server,
@@ -1810,7 +1810,7 @@ test("OAuth 凭证不会被资源更新覆盖，切换认证方式才清空", as
  * 缺陷的形态正是"函数存在但端点没调用它"，单测那个函数永远抓不到。
  */
 test("删除会话时 jsonl 正文一并删除", async () => {
-  const { openSessionStore } = await import("../server/studio/sessions");
+  const { openSessionStore } = await import("../server/engine/sessions");
   const { dataDir } = await import("../server/store");
   const { existsSync } = await import("node:fs");
 
@@ -1851,7 +1851,7 @@ test("删除会话时 jsonl 正文一并删除", async () => {
 });
 
 test("删除会话与归档会话都会关闭它的会话级 harness（注册表里不再有该会话）", async () => {
-  const { peekHarness } = await import("../server/studio/registry");
+  const { peekHarness } = await import("../server/engine/registry");
   const mk = async (name: string) =>
     (await request("/sessions", "POST", { agentId: demoAgent.id, name }, accountA, workspaceA)).result;
 
@@ -1984,7 +1984,7 @@ test("附件 API：POST runs 带 files（任意类型）→ 201；GET /sessions/
   const run = await request(`/sessions/${s.id}/runs`, "POST", { input: "读一下附件", files: [{ name: "说明.pdf", mimeType: "application/pdf", data: pdf }, { name: "a.txt", mimeType: "text/plain", data: Buffer.from("文本").toString("base64") }] }, accountA, workspaceA);
   assert.equal(run.status, 201, JSON.stringify(run.result));
   await waitRun(run.result.runId);
-  const { listUploads } = await import("../server/studio/uploads");
+  const { listUploads } = await import("../server/engine/uploads");
   const uploads = await listUploads({ workspaceId: workspaceA, userId: accountA.id, role: "owner" }, s.id);
   assert.deepEqual(uploads.map((u: any) => u.name), ["说明.pdf", "a.txt"]);
   const r = await fetch(`${base}/api/sessions/${s.id}/uploads/${uploads[0].id}`, { headers: { cookie: accountA.cookie, "x-workspace-id": workspaceA } });
@@ -2000,7 +2000,7 @@ test("附件 API：POST runs 带 files（任意类型）→ 201；GET /sessions/
 });
 
 test("资产文件 API：GET /assets/:id/file 下载 file 资产（attachment + nosniff）；?sha 取历史版本；跨工作空间 404；html 资产 404", async () => {
-  const { storeAssetBytes } = await import("../server/studio/assets");
+  const { storeAssetBytes } = await import("../server/engine/assets");
   const { addResource, updateResource } = await import("../server/store");
   const c = { workspaceId: workspaceA, userId: accountA.id, role: "owner" as const };
   const sha1 = await storeAssetBytes(c, Buffer.from("%PDF-1.4 v1"));

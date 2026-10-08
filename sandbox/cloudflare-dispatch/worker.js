@@ -13,7 +13,7 @@
  * 绑定：DISPATCHER（dispatch_namespaces，outbound → pi-studio-outbound，参数 allow）；STUDIO_DISPATCH_SECRET（secret，应用工具调用验签）；
  * 可选变量 APPS_DOMAIN。普通访问的出网白名单为空，工具调用的白名单来自 Studio 签名的 x-studio-allow。
  */
-/** Studio 发布的脚本名：a-<工作空间短哈希>-<应用名>（publishScriptName），以及应用商店快照 s-<12 位 hex>（server/studio/apps/store.ts） */
+/** Studio 发布的脚本名：a-<工作空间短哈希>-<应用名>（publishScriptName），以及应用商店快照 s-<12 位 hex>（server/engine/apps/store.ts） */
 const APP_NAME = /^(?:a-[0-9a-f]{8}(?:-[a-z0-9-]{0,52})?|s-[0-9a-f]{12})$/;
 
 /**
@@ -41,7 +41,7 @@ const SIG_WINDOW_MS = 5 * 60_000;
 
 /**
  * 应用工具调用的签名（spec 2026-10-06 §8.3）：x-studio-sig: t=<毫秒>,v=<HMAC-SHA256(STUDIO_DISPATCH_SECRET, t.脚本名.路径.白名单.sha256(body))>，
- * x-studio-allow: 出网白名单 JSON。与 server/studio/apps/tool-sign.ts 一致。返回白名单；不通过返回 null。
+ * x-studio-allow: 出网白名单 JSON。与 server/engine/apps/tool-sign.ts 一致。返回白名单；不通过返回 null。
  */
 async function verifyToolCall(request, env, name, path, body) {
   const secret = env.STUDIO_DISPATCH_SECRET;

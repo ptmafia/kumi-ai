@@ -1,7 +1,7 @@
 import type { MigrationInterface, QueryRunner } from "typeorm";
 
 /**
- * spans：harness 与 AI 的 telemetry span（spec §4 Phase 7）。由 server/studio/telemetry.ts 的
+ * spans：harness 与 AI 的 telemetry span（spec §4 Phase 7）。由 server/engine/telemetry.ts 的
  * TelemetryContext 实现在 span 结束时写入；按 runId 查询（GET /runs/:id/spans）。
  * 属性 JSON 已脱敏。三方言写法与 1758000002000-InterruptedEffects.ts 一致，幂等。
  */

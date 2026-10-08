@@ -5,12 +5,12 @@ import { repo } from "../db/data-source.ts";
 import { Assets, IntegrationCredentials, Sessions, TableRows } from "../db/entities.ts";
 import { fail, now, type Context } from "../store";
 import { removeSkillFiles } from "../skills";
-import { unpublishApp } from "../studio/cloudflare-publish";
-import { refOf, removeAppEverywhere } from "../studio/apps/installs";
-import { closeSessionHarness } from "../studio/registry";
-import { deleteSessionStorage } from "../studio/sessions";
-import { deleteSessionUploads } from "../studio/uploads";
-import { destroySessionSandbox } from "../studio/sandbox";
+import { unpublishApp } from "../engine/cloudflare-publish";
+import { refOf, removeAppEverywhere } from "../engine/apps/installs";
+import { closeSessionHarness } from "../engine/registry";
+import { deleteSessionStorage } from "../engine/sessions";
+import { deleteSessionUploads } from "../engine/uploads";
+import { destroySessionSandbox } from "../engine/sandbox";
 import { onPurge, onTrash, purgeAsset } from "./repo";
 
 const sys = (ctx: Context): Context => ({ ...ctx, role: "owner", system: true });

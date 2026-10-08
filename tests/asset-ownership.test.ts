@@ -151,7 +151,7 @@ test("通知：分页、只能标自己的为已读、全部已读", async () =>
 
 test("删除 Agent 中途失败时 Agent 原样恢复（清理期间先标为删除中，不能再基于它新建会话）", async () => {
   const agent = await addResource(owner, "agent", "清理中", { ...defaultAgent, providerId: "demo" });
-  const { createSession } = await import("../server/studio/sessions");
+  const { createSession } = await import("../server/engine/sessions");
   await createSession(owner, agent.id, "会话");
   let fired = false;
   let blocked: boolean | null = null;

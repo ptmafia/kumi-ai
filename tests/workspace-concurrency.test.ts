@@ -8,9 +8,9 @@ await setupTestDb("ws-concurrency");
 after(async () => {
   await teardownTestDb();
 });
-const { runWithHarness, whenRunSettles } = await import("../server/studio/wiring");
-const { runWorkspaces, harnessRuns, MAX_RUNS_PER_WORKSPACE } = await import("../server/studio/concurrency");
-const { createSession } = await import("../server/studio/sessions");
+const { runWithHarness, whenRunSettles } = await import("../server/engine/wiring");
+const { runWorkspaces, harnessRuns, MAX_RUNS_PER_WORKSPACE } = await import("../server/engine/concurrency");
+const { createSession } = await import("../server/engine/sessions");
 const { addAgent } = await import("./helpers/apps.ts");
 const a = await seedWorkspace({ workspaceId: "ws_cc_a", userId: "u_cc_a", name: "A" });
 const b = await seedWorkspace({ workspaceId: "ws_cc_b", userId: "u_cc_b", name: "B" });

@@ -20,7 +20,7 @@ try {
 }
 const skip = chromium && existsSync(CHROME) ? false : "需要 playwright-core 与系统 Chrome";
 
-const SDK = readFileSync(new URL("../server/studio/builtin-skills/app-creator/templates/vite-ts/src/studio-sdk.js", import.meta.url), "utf8");
+const SDK = readFileSync(new URL("../server/engine/builtin-skills/app-creator/templates/vite-ts/src/studio-sdk.js", import.meta.url), "utf8");
 
 async function serve(routes: Record<string, { type: string; body: string }>) {
   const server = http.createServer((req, res) => {

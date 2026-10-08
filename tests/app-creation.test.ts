@@ -18,16 +18,16 @@ const server: Server = createServer((req, res) => void handleApi(req, res));
 await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
 const base = "http://127.0.0.1:" + (server.address() as any).port;
 const { addResource, resource, now, encrypt, sha } = await import("../server/store");
-const { compileTools } = await import("../server/studio/tools");
-const { _setE2bBackendForTests, _resetE2bPoolsForTests, prepareSandbox } = await import("../server/studio/sandbox");
+const { compileTools } = await import("../server/engine/tools");
+const { _setE2bBackendForTests, _resetE2bPoolsForTests, prepareSandbox } = await import("../server/engine/sandbox");
 const { fakeE2bBackend } = await import("./helpers/fake-e2b");
-const { readStoredBytes } = await import("../server/studio/assets");
-const { publishFilesAsApp, rollbackApp, readAppBundle, HISTORY_MAX } = await import("../server/studio/cloudflare-publish");
-const { projectRootOf } = await import("../server/studio/apps/project");
+const { readStoredBytes } = await import("../server/engine/assets");
+const { publishFilesAsApp, rollbackApp, readAppBundle, HISTORY_MAX } = await import("../server/engine/cloudflare-publish");
+const { projectRootOf } = await import("../server/engine/apps/project");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
-import type { StudioToolContext } from "../server/studio/tools";
+import type { StudioToolContext } from "../server/engine/tools";
 import type { AgentHarnessToolInvocation } from "@earendil-works/pi-agent-core";
 
 const backend = fakeE2bBackend();
@@ -232,7 +232,7 @@ test("没有源码快照的应用：open_app_project 恢复构建产物 + manife
 });
 
 test("资产库「发布为应用」也保存源码：HTML 是它自己；项目包是除构建目录外的文件", async () => {
-  const { publishAsset } = await import("../server/studio/cloudflare-publish");
+  const { publishAsset } = await import("../server/engine/cloudflare-publish");
   const html = await addResource(owner, "artifact", "看板", { format: "html", content: "<h1>看板</h1>", description: "", agentId: "", sessionId: "" });
   const app = await publishAsset(owner, html.id, { name: "board" });
   assert.deepEqual(await zipNames(owner, app.data.sourceSha!), ["index.html"]);
@@ -316,7 +316,7 @@ test("创建入口：描述起步 → 自动建应用构建助手（只建一个
   let builds = await call(EDITOR, "/apps/builds");
   assert.deepEqual(builds.body.map((x: any) => x.title).sort(), ["做一个报销申请表单", "客户名录"].sort());
   assert.equal((await call(OTHER, "/apps/builds")).body.length, 0, "只列自己的");
-  const { markBuildPublished } = await import("../server/studio/apps/builds");
+  const { markBuildPublished } = await import("../server/engine/apps/builds");
   await markBuildPublished(editor, a.body.sessionId, appId);
   builds = await call(EDITOR, "/apps/builds");
   assert.deepEqual(builds.body.map((x: any) => x.sessionId), [b.body.sessionId]);
@@ -444,7 +444,7 @@ test("上下文延续：迭代默认回到最近一次发布所在的会话（�
 
 // ---- 终审回归 ----
 test("终审 I6：应用令牌调不了创建、制作中、版本、回滚、存模板接口", async () => {
-  const { issueAppToken } = await import("../server/studio/apps/tokens");
+  const { issueAppToken } = await import("../server/engine/apps/tokens");
   const token = await issueAppToken(owner, `res:${appId}`, ["data.user"], 60_000);
   const hit = (path: string, method = "GET", body?: unknown) =>
     fetch(base + "/api" + path, { method, headers: { "content-type": "application/json", authorization: `Bearer ${token}`, "x-workspace-id": ws }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) }).then((r) => r.status);
@@ -474,7 +474,7 @@ test("终审 I1：同一个应用按名字（作者）与按 appId（编辑者�
 });
 
 test("终审 I2：作者下线后，编辑者不能按 appId 把它发回线上；作者可以", async () => {
-  const { unpublishApp } = await import("../server/studio/cloudflare-publish");
+  const { unpublishApp } = await import("../server/engine/cloudflare-publish");
   const a = await publishFilesAsApp(owner, cfg, "offline-app", { "/index.html": Buffer.from("x") }, {});
   const { shareAsset } = await import("../server/assets/repo");
   await shareAsset(owner, a.id, { grants: [{ userId: editor.userId, permission: "edit" }] });
@@ -510,7 +510,7 @@ test("终审 I4：manifest 没变的版本不重复存；回滚到哪一版用�
   const back = await rollbackApp(owner, a.id, 2);
   assert.deepEqual(back.data.manifest.permissions, ["data.user"], "v2 生效的是 v1 的 manifest");
   assert.equal(back.data.description, "简介");
-  const { appendHistory } = await import("../server/studio/cloudflare-publish");
+  const { appendHistory } = await import("../server/engine/cloudflare-publish");
   let hist: any[] = [];
   for (let v = 1; v <= HISTORY_MAX + 5; v++) hist = appendHistory(hist, { version: v, bundleSha: "x", manifest: m1 as any, publishedAt: v, publishedBy: "u", sessionId: "" });
   assert.equal(hist.length, HISTORY_MAX);
@@ -521,10 +521,10 @@ test("终审 I4：manifest 没变的版本不重复存；回滚到哪一版用�
 test("终审：查看者调创建接口是 403；发起失败不留空会话", async () => {
   assert.equal((await call(VIEWER, "/apps/create", "POST", { mode: "describe", description: "x" })).status, 403);
   const before = await countRows("sessions");
-  const { _setRunQuotaForTests } = (await import("../server/studio/wiring")) as any;
+  const { _setRunQuotaForTests } = (await import("../server/engine/wiring")) as any;
   void _setRunQuotaForTests;
   // API Key 限定了别的 Agent：建会话前就会被拒（runWithHarness 的 Agent 范围检查）
-  const { startAppBuild } = await import("../server/studio/apps/creation");
+  const { startAppBuild } = await import("../server/engine/apps/creation");
   await assert.rejects(startAppBuild({ ...editor, agentScope: ["agent_other"] }, { mode: "describe", description: "做个表单", agentId: agent.id }, "zh"));
   assert.equal(await countRows("sessions"), before, "失败后会话被清掉");
 });

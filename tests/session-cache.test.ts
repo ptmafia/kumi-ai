@@ -8,7 +8,7 @@ after(async () => {
   await teardownTestDb();
 });
 const { ctx } = await seedWorkspace({ workspaceId: "ws_sc", userId: "u_sc", name: "SC" });
-const sessions = await import("../server/studio/sessions");
+const sessions = await import("../server/engine/sessions");
 const { createSession } = sessions;
 const { addAgent } = await import("./helpers/apps.ts");
 

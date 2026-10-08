@@ -13,9 +13,9 @@ after(async () => {
 });
 const { repo } = await import("../server/db/data-source.ts");
 const { Users } = await import("../server/db/entities.ts");
-const store = await import("../server/studio/apps/store");
-const apps = await import("../server/studio/apps/installs");
-const { invokeCapability } = await import("../server/studio/apps/capabilities");
+const store = await import("../server/engine/apps/store");
+const apps = await import("../server/engine/apps/installs");
+const { invokeCapability } = await import("../server/engine/apps/capabilities");
 
 // 空间 A：作者 + 平台管理员（成员）；空间 B：另一个团队
 const { ctx: author } = await seedWorkspace({ workspaceId: "ws_store_a", userId: "u_store_author", name: "A" });
@@ -110,9 +110,9 @@ test("下架后安装者调用被拒「已下架」，安装与数据保留；�
 });
 
 test("带工具的应用上架：商店快照同样带上 tools.js 与包装器（阶段 3 Review Focus 5）", async () => {
-  const { publishFilesAsApp } = await import("../server/studio/cloudflare-publish");
-  const { platformPublishConfig } = await import("../server/studio/cloudflare-platform");
-  const { parseManifest } = await import("../server/studio/apps/manifest");
+  const { publishFilesAsApp } = await import("../server/engine/cloudflare-publish");
+  const { platformPublishConfig } = await import("../server/engine/cloudflare-platform");
+  const { parseManifest } = await import("../server/engine/apps/manifest");
   const tools = "export default { async hi() { return 'hi'; } };";
   const m = parseManifest({ manifestVersion: 1, name: "带工具上架", tools: [{ name: "hi", description: "打招呼", parameters: { type: "object" }, effect: "read" }] });
   const app = await publishFilesAsApp(author, platformPublishConfig()!, "store-tools", { "/index.html": Buffer.from("<h1/>"), "/.studio/tools.js": Buffer.from(tools) }, { manifest: m });

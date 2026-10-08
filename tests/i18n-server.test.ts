@@ -21,7 +21,7 @@ const agent = await addAgent(ws.ctx, "A");
 const key = (await createApiKey(ws.ctx, "k", "editor", [], null)).key;
 const auth = { authorization: `Bearer ${key}`, "content-type": "application/json" };
 // 先起一次普通运行拿到会话（会话上的 runs 接口接受 skill / template 形态）
-const { whenRunSettles } = await import("../server/studio/wiring");
+const { whenRunSettles } = await import("../server/engine/wiring");
 const first = (await (await fetch(`${base}/api/agents/${agent}/runs`, { method: "POST", headers: auth, body: JSON.stringify({ input: "你好" }) })).json()) as { runId: string; sessionId: string };
 await whenRunSettles(first.runId);
 const sessionRuns = `/api/sessions/${first.sessionId}/runs`;

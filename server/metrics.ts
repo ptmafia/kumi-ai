@@ -7,7 +7,7 @@ import { monitorEventLoopDelay } from "node:perf_hooks";
 import { phase } from "./lifecycle";
 import { requestLocale } from "./locale";
 import { translate } from "../shared/i18n/index.ts";
-import { MAX_CONCURRENT_RUNS, totalRunCount } from "./studio/concurrency";
+import { MAX_CONCURRENT_RUNS, totalRunCount } from "./engine/concurrency";
 
 type Labels = Record<string, string>;
 const counters = new Map<string, Map<string, number>>();

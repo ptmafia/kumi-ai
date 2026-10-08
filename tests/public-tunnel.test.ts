@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { startPublicTunnel } from "../server/studio/public-tunnel.ts";
+import { startPublicTunnel } from "../server/engine/public-tunnel.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "fake-cloudflared-"));
 const fake = (name: string, body: string) => {

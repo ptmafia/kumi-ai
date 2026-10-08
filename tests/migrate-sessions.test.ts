@@ -13,14 +13,14 @@ const sqliteOnly = { skip: testDialect() !== "sqlite" && "sqlite 专属" };
 after(async () => { await teardownTestDb(); });
 
 const { now, id, dataDir } = await import("../server/store");
-const { openSessionStore } = await import("../server/studio/sessions");
+const { openSessionStore } = await import("../server/engine/sessions");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 const migrateModule = await import("../scripts/migrate-sessions");
 const { migrate } = migrateModule;
 import type { Context } from "../server/store";
 import type { Entry } from "@earendil-works/pi-agent-core";
 
-// 与其它 tests/studio-*.test.ts 一致：一个共享工作空间，满足 sessions.workspaceId
+// 与其它 tests/engine-*.test.ts 一致：一个共享工作空间，满足 sessions.workspaceId
 // 的外键约束。
 const workspaceId = "ws_migrate_fixture";
 await seedWorkspace({ workspaceId: workspaceId, name: "Migrate Sessions Fixture", member: false });

@@ -220,7 +220,7 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
     const b = parse(z.object({ sessionId: z.string().min(1), entryId: z.string().min(1), name: z.string().trim().max(200).optional(), parentId: z.string().nullable().optional() }), await h.json(req, 5000));
     const { ownSession } = await import("../store");
     const s = await ownSession(ctx, b.sessionId);
-    const { readSessionDetail } = await import("../studio/session-read");
+    const { readSessionDetail } = await import("../engine/session-read");
     const detail = await readSessionDetail(ctx, s);
     const m = detail.messages.find((x) => x.id === b.entryId);
     if (!m) fail(404, "找不到这条消息");
@@ -268,7 +268,7 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
   // GET /assets/:id/rows：数据表的行
   if (method === "GET" && parts[2] === "rows" && parts.length === 3) {
     const a = await getAsset(ctx, id, { kinds: ["table"], withData: false });
-    const { tableRows } = await import("../studio/apps/app-data");
+    const { tableRows } = await import("../engine/apps/app-data");
     h.send(res, await tableRows(a.locatorId!, { offset: Number(url.searchParams.get("offset")) || 0, limit: Number(url.searchParams.get("limit")) || 100 }));
     return true;
   }

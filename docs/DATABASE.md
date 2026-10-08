@@ -38,7 +38,7 @@ mysql 的 URL 被 TypeORM 拆成主机/端口/用户/密码/库名，查询参�
 | 路径 | 内容 | 代码位置 |
 | --- | --- | --- |
 | `${DATA_DIR}/.encryption-key` | 32 字节主密钥，首次启动自动生成。`resources.secret`（模型 / 连接凭证、OAuth 令牌）与 `workspaces.secret` 都用它做 AES-256-GCM 加密——数据库备份里只有密文，没有这把密钥就解不开 | `server/store.ts` 的 `keyPath` |
-| `${DATA_DIR}/sessions/<workspaceId>/<sessionId>.jsonl` | 会话正文（对话条目、分支）。数据库的 `sessions` 行只记元数据和 `storagePath` | `server/studio/sessions.ts` 的 `sessionsFileSystem` |
+| `${DATA_DIR}/sessions/<workspaceId>/<sessionId>.jsonl` | 会话正文（对话条目、分支）。数据库的 `sessions` 行只记元数据和 `storagePath` | `server/engine/sessions.ts` 的 `sessionsFileSystem` |
 | `${DATA_DIR}/skills/<workspaceId>/<skillId>/…` | 上传的技能包文件。数据库里只有技能资源的元数据 | `server/skills.ts` |
 
 此外还有进程锁文件 `${DATA_DIR}/.server-lock`（见 §3「多实例的前提」）。因此：
@@ -125,7 +125,7 @@ sqlite 仍然只能一个进程（单连接）。pg / mysql 下可以多个应�
 [ARCHITECTURE.md](ARCHITECTURE.md)「多实例部署」：`SESSION_STORE=db`、每个实例设 `INSTANCE_ID`、
 共享 `DATA_DIR` 卷。数据库层面涉及的几点：
 
-- **启动收尾按实例范围**（`server/studio/recovery.ts`）：只处理 `runs.instanceId` 是本实例的、
+- **启动收尾按实例范围**（`server/engine/recovery.ts`）：只处理 `runs.instanceId` 是本实例的、
   为空的（升级前遗留）、或 `heartbeatAt` 超过 `INSTANCE_STALE_MS` 的运行；别的实例心跳新鲜的
   运行、它们占的会话锁与待批审批一律不动。滚动发布可行。
 - **跨实例协调靠表**：审批决策写 `actions` 行由驱动实例轮询；插话 / 停止写 `run_commands`；

@@ -17,7 +17,7 @@ after(async () => {
   await teardownTestDb();
 });
 const { sha } = await import("../server/store");
-const { publishStaticSite, publishFilesAsApp, publishScriptName, publishLockKey } = await import("../server/studio/cloudflare-publish");
+const { publishStaticSite, publishFilesAsApp, publishScriptName, publishLockKey } = await import("../server/engine/cloudflare-publish");
 import type { Context } from "../server/store";
 
 const workspaceId = "ws_cf_res";

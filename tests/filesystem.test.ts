@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, dirname, resolve, sep } from "node:path";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-fs-"));
-const { createLocalFileSystem } = await import("../server/studio/filesystem");
+const { createLocalFileSystem } = await import("../server/engine/filesystem");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 
 const root = mkdtempSync(join(tmpdir(), "pi-fs-root-"));

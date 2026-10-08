@@ -4,7 +4,7 @@
 // 检查到登记之间没有 await。store/transaction 异步化后，runWithHarness 的检查与
 // harnessRuns.set 之间隔着 await transaction(...)，并发请求会同时通过检查、静默
 // 超限。这里验证：检查通过后同一 tick 内写入 deferred Promise 占位，失败路径释放。
-// call_agent 子运行一侧的同类用例在 tests/studio-tools.test.ts（依赖那里的
+// call_agent 子运行一侧的同类用例在 tests/engine-tools.test.ts（依赖那里的
 // fixture 模型服务器）。
 import test, { after, afterEach } from "node:test";
 import assert from "node:assert/strict";
@@ -15,8 +15,8 @@ process.env.MAX_RUNS_PER_WORKSPACE = "1000";
 
 await setupTestDb("concurrency");
 const { harnessRuns, totalRunCount, MAX_CONCURRENT_RUNS, drainHarnessRuns } =
-  await import("../server/studio/concurrency.ts");
-const { runWithHarness, whenRunSettles } = await import("../server/studio/wiring.ts");
+  await import("../server/engine/concurrency.ts");
+const { runWithHarness, whenRunSettles } = await import("../server/engine/wiring.ts");
 const { addResource, id, now } = await import("../server/store.ts");
 const { repo } = await import("../server/db/data-source.ts");
 const { Sessions, Runs } = await import("../server/db/entities.ts");

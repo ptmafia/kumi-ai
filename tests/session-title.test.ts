@@ -5,7 +5,7 @@ import { setupTestDb, teardownTestDb, seedWorkspace, insertRow, findRow } from "
 await setupTestDb("session-title");
 after(teardownTestDb);
 const { now, addResource } = await import("../server/store.ts");
-const { sanitizeTitle, applyTitle, maybeGenerateTitle } = await import("../server/studio/session-title.ts");
+const { sanitizeTitle, applyTitle, maybeGenerateTitle } = await import("../server/engine/session-title.ts");
 const { defaultAgent } = await import("../shared/types.ts");
 
 const { ctx, workspaceId } = await seedWorkspace({ workspaceId: "ws_session_title", member: false });
@@ -80,7 +80,7 @@ test("maybeGenerateTitle：演示模式不调用模型", async () => {
 });
 
 test("标题按输入的语言：英文截到 40 个字符、不在单词中间断开；提示词跟着语言", async () => {
-  const { titlePromptFor } = await import("../server/studio/session-title.ts");
+  const { titlePromptFor } = await import("../server/engine/session-title.ts");
   assert.equal(sanitizeTitle("Title: Diagnose the landing page conversion funnel drop this week.", "en"), "Diagnose the landing page conversion…");
   assert.equal(sanitizeTitle("ランディングページの転換率診断", "ja"), "ランディングページの転換率診断");
   assert.match(titlePromptFor("en"), /title/i);

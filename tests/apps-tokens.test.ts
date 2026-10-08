@@ -16,8 +16,8 @@ after(async () => {
   await platform.close();
   await teardownTestDb();
 });
-const apps = await import("../server/studio/apps/installs");
-const { issueAppToken, resolveAppToken } = await import("../server/studio/apps/tokens");
+const apps = await import("../server/engine/apps/installs");
+const { issueAppToken, resolveAppToken } = await import("../server/engine/apps/tokens");
 const { workspaceRedactor } = await import("../server/redact");
 
 const { ctx } = await seedWorkspace({ workspaceId: "ws_tok", userId: "u_tok", name: "Tok" });

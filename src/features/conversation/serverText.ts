@@ -1,7 +1,7 @@
 /**
  * 服务端写进事件 / runs.error 的固定提示（运行错误、run_notice、中断说明）：落库的是简体中文原文，
  * 显示时按当前语言翻译。只认得下面列出的固定句子与句式；其余文本（模型 / 工具的原始报错）原样显示。
- * 句子与 server/studio（wiring.ts、recovery.ts、tools.ts、concurrency.ts、instance.ts、generation.ts、approval.ts）里的文案一一对应。
+ * 句子与 server/engine（wiring.ts、recovery.ts、tools.ts、concurrency.ts、instance.ts、generation.ts、approval.ts）里的文案一一对应。
  */
 import { locale, t } from "@/lib/i18n";
 import { msg } from "../../../shared/i18n/index.ts";

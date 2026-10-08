@@ -20,7 +20,7 @@ const dockerOk = spawnSync("docker", ["image", "inspect", "python:3.12-slim"], {
 const skip = dockerOk ? false : "需要 Docker 与 python:3.12-slim 镜像";
 
 const { handleEnvRequest, sandboxIdOf, HOME, previewTargetOf } = await import("../sandbox/cloudflare-executor/src/bridge.js");
-const { openSandboxEnv } = await import("../server/studio/sandbox-env");
+const { openSandboxEnv } = await import("../server/engine/sandbox-env");
 const { BACKGROUND_CONTEXT: cc, loadSkills, applyShellOutputUpdate } = await import("@earendil-works/pi-agent-core");
 
 const containers = new Map<string, string>();

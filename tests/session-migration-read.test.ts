@@ -32,7 +32,7 @@ process.env.ALLOW_SIGNUP = "true";
 
 const { handleApi } = await import("../server/api");
 const { now, id } = await import("../server/store");
-const { openSessionStore } = await import("../server/studio/sessions");
+const { openSessionStore } = await import("../server/engine/sessions");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
 

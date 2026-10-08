@@ -3,7 +3,7 @@
  * 调用前先 setupTestDb（本文件只在函数里惰性导入服务端模块）。
  */
 import type { Context } from "../../server/store";
-import type { AppManifest } from "../../server/studio/apps/manifest";
+import type { AppManifest } from "../../server/engine/apps/manifest";
 
 export const CF = { token: "cf-apps-token", accountId: "0123456789abcdef0123456789abcdef", namespace: "ns-apps" };
 
@@ -44,9 +44,9 @@ export async function addAgent(ctx: Context, name = "写作助手"): Promise<str
 
 /** 以 ctx 的身份发布一个静态应用（经 publishFilesAsApp，会走假 Cloudflare）。 */
 export async function publishTestApp(ctx: Context, name: string, manifest?: Partial<AppManifest>, html = `<h1>${name}</h1>`) {
-  const { publishFilesAsApp } = await import("../../server/studio/cloudflare-publish");
-  const { platformPublishConfig } = await import("../../server/studio/cloudflare-platform");
-  const { parseManifest } = await import("../../server/studio/apps/manifest");
+  const { publishFilesAsApp } = await import("../../server/engine/cloudflare-publish");
+  const { platformPublishConfig } = await import("../../server/engine/cloudflare-platform");
+  const { parseManifest } = await import("../../server/engine/apps/manifest");
   return publishFilesAsApp(ctx, platformPublishConfig()!, name, { "/index.html": Buffer.from(html) }, {
     ...(manifest ? { manifest: parseManifest({ manifestVersion: 1, name, ...manifest }) } : {}),
   });

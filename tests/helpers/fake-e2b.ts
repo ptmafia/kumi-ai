@@ -1,13 +1,13 @@
 /**
  * 假的 E2B 沙箱：用临时目录 + 本机 bash 模拟 e2b SDK 2.x 的 Sandbox 接口子集（files / commands /
  * setTimeout / kill），路径规则与 E2B 一致（/home/user 为家目录，绝对路径落到 root 下）。
- * 供 tests/studio-e2b-env.test.ts 在没有 E2B 账号时验证 E2bExecutionEnv 的映射逻辑。
+ * 供 tests/engine-e2b-env.test.ts 在没有 E2B 账号时验证 E2bExecutionEnv 的映射逻辑。
  */
 import { spawn } from "node:child_process";
 import { mkdtempSync, promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname, basename, resolve } from "node:path";
-import type { E2bBackend, E2bSandboxLike, E2bEntryInfo } from "../../server/studio/e2b-env";
+import type { E2bBackend, E2bSandboxLike, E2bEntryInfo } from "../../server/engine/e2b-env";
 
 export class FakeNotFoundError extends Error {
   name = "NotFoundError";

@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// 把 server/studio/builtin-skills/<name>/ 下的文件内嵌成 TS 模块（服务端由 esbuild 打包，运行时不读仓库路径）。
+// 把 server/engine/builtin-skills/<name>/ 下的文件内嵌成 TS 模块（服务端由 esbuild 打包，运行时不读仓库路径）。
 // 同时从 Studio 的设计 tokens 生成 app-creator 模板的 studio-theme.css。
-// 改了内置技能的任何文件（或 src/styles/tokens.css、scripts/app-theme/）后运行：npm run gen:skills（tests/studio-skill-creator.test.ts 会检查是否同步）。
+// 改了内置技能的任何文件（或 src/styles/tokens.css、scripts/app-theme/）后运行：npm run gen:skills（tests/engine-skill-creator.test.ts 会检查是否同步）。
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
-const root = new URL("../server/studio/builtin-skills/", import.meta.url).pathname;
-const out = new URL("../server/studio/builtin-skills.generated.ts", import.meta.url).pathname;
+const root = new URL("../server/engine/builtin-skills/", import.meta.url).pathname;
+const out = new URL("../server/engine/builtin-skills.generated.ts", import.meta.url).pathname;
 const tokensCss = new URL("../src/styles/tokens.css", import.meta.url).pathname;
 const componentsCss = new URL("./app-theme/components.css", import.meta.url).pathname;
 const themeOut = join(root, "app-creator/templates/vite-ts/src/studio-theme.css");
@@ -48,7 +48,7 @@ for (const name of readdirSync(root).sort()) {
 }
 
 export function render(s) {
-  return `// 由 scripts/gen-builtin-skills.mjs 生成，不要手改。源文件在 server/studio/builtin-skills/。\nexport const BUILTIN_SKILL_FILES: Record<string, Record<string, string>> = ${JSON.stringify(s, null, 2)};\n`;
+  return `// 由 scripts/gen-builtin-skills.mjs 生成，不要手改。源文件在 server/engine/builtin-skills/。\nexport const BUILTIN_SKILL_FILES: Record<string, Record<string, string>> = ${JSON.stringify(s, null, 2)};\n`;
 }
 
 if (process.argv.includes("--check")) {

@@ -11,9 +11,9 @@ import { lockTree } from "../assets/paths";
 import { atLeast, permissionsOf } from "../assets/acl";
 import { msg } from "../../shared/i18n/index.ts";
 import type { AgentConfig, Resource } from "../../shared/types";
-import { INSTANCE_ID, RUNNING_STATUSES } from "../studio/instance";
+import { INSTANCE_ID, RUNNING_STATUSES } from "../engine/instance";
 import { isDraining } from "../lifecycle";
-import { onRunFinished } from "../studio/run-hooks";
+import { onRunFinished } from "../engine/run-hooks";
 import { makeJudge, providerCompleter, type Completer } from "./deepeval";
 import { casePassed, scoreCase, type EvalCase, type MetricResult, type MetricSpec } from "./metrics";
 import { recordOfRun } from "./records";
@@ -396,7 +396,7 @@ export async function cancelEvalRun(ctx: Context, id: string): Promise<void> {
   });
   // 正在重跑的 Agent 运行一并停止（处理中的行收尾时看到任务已取消，记为取消）
   const running = await repo(EvalResults).find({ where: { evalRunId: run.id, status: "running" }, select: { id: true, sourceRunId: true, caseId: true } });
-  const { cancelStudioRun } = await import("../studio/wiring");
+  const { cancelStudioRun } = await import("../engine/wiring");
   for (const r of running) if (r.caseId && r.sourceRunId) await cancelStudioRun({ ...ctx, system: true }, r.sourceRunId).catch(() => undefined);
   await refreshRun(run.id);
 }
@@ -949,8 +949,8 @@ async function ensureCaseRun(ctx: Context, run: EvalRunRow, row: EvalResultRow, 
 async function executeCase(ctx: Context, run: EvalRunRow, row: EvalResultRow, d: { index?: number }): Promise<string> {
   const config = JSON.parse(run.config || "{}") as RunConfig;
   const agent = (await resource(ctx, run.agentId, "agent")) as Resource<AgentConfig>;
-  const { createSession } = await import("../studio/sessions");
-  const { runWithHarness } = await import("../studio/wiring");
+  const { createSession } = await import("../engine/sessions");
+  const { runWithHarness } = await import("../engine/wiring");
   if (row.sessionId) await archiveSession(ctx, row.sessionId);
   const s = await createSession(ctx, agent.id, `[评估] ${(config.setName ?? "").slice(0, 60)} · ${d.index ?? ""}`.trim());
   // 先记下会话：自动评估据此跳过评估会话
@@ -974,7 +974,7 @@ async function archiveSession(ctx: Context, sessionId: string): Promise<void> {
 
 /** 等这条用例的 Agent 运行结束；需要人工确认的工具调用无法自动继续；不管结果如何，评估会话都归档 */
 async function waitCaseRun(ctx: Context, run: EvalRunRow, sessionId: string, runId: string): Promise<string> {
-  const { cancelStudioRun } = await import("../studio/wiring");
+  const { cancelStudioRun } = await import("../engine/wiring");
   const agent = (await resource({ ...ctx, trusted: true }, run.agentId, "agent").catch(() => null)) as Resource<AgentConfig> | null;
   const deadline = Date.now() + ((agent?.data.timeoutSeconds || 180) + 30) * 1000;
   try {

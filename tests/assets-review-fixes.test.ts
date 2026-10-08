@@ -35,7 +35,7 @@ const call = async (cookie: string, path: string, method = "GET", body?: unknown
   return { status: r.status, body: await r.json().catch(() => null) };
 };
 const agent = await addResource(owner, "agent", "助手", { ...defaultAgent, providerId: "demo" });
-const { createSession } = await import("../server/studio/sessions");
+const { createSession } = await import("../server/engine/sessions");
 
 test("I1：只读分享的会话，别人不能插话、停止、取消排队、审批其中的动作", async () => {
   const s = await createSession(bob, agent.id, "bob 的会话");
@@ -82,7 +82,7 @@ test("I6（已被 §9.4 取代）：Agent 级记忆按用户隔离——归写�
 });
 
 test("I3：存同样内容的正文时刷新修改时间（保留期回收不会删掉刚被再次引用的正文）", async () => {
-  const { storeAssetBytes } = await import("../server/studio/assets");
+  const { storeAssetBytes } = await import("../server/engine/assets");
   const { dataDir } = await import("../server/store");
   const { stat, utimes } = await import("node:fs/promises");
   const { join } = await import("node:path");

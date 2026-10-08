@@ -19,7 +19,7 @@ process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 const { handleApi } = await import("../server/api");
 const { repo } = await import("../server/db/data-source.ts");
 const { Events, Actions } = await import("../server/db/entities.ts");
-const { harnessRuns, abortRunCascade } = await import("../server/studio/concurrency");
+const { harnessRuns, abortRunCascade } = await import("../server/engine/concurrency");
 const { eventsFlushed } = await import("../server/runtime");
 
 const TOOL_SECRET = "tool-bearer-SECRET-0123456789abcdef";
@@ -593,7 +593,7 @@ test("流式输出到密钥中间时插话（queue_update）：缓冲不被冲�
 });
 
 test("假 lane：半截密钥之后来一个无关事件（queue_update/config_update/value_update），不冲缓冲", async () => {
-  const { subscribeLaneEvents } = await import("../server/studio/events.ts");
+  const { subscribeLaneEvents } = await import("../server/engine/events.ts");
   const { makeRedactor } = await import("../server/redact.ts");
   assert.ok(lastRunId, "需要前面用例留下的运行（events.runId 外键）");
   let listener: (e: any) => void = () => {};
@@ -626,7 +626,7 @@ test("假 lane：半截密钥之后来一个无关事件（queue_update/config_u
   const deltas = rows.filter((e) => e.type === "text_delta").map((e) => JSON.parse(e.data).delta);
   for (const d of deltas) assertNoSecret("text_delta 行", d);
   assert.equal(deltas.join(""), "Authorization: Bearer " + REDACTED + " 完。");
-  const { endsTextBlock } = await import("../server/studio/events.ts");
+  const { endsTextBlock } = await import("../server/engine/events.ts");
   assert.equal(endsTextBlock({ type: "some_future_event" }), false, "未知事件类型不冲缓冲");
   assert.equal(endsTextBlock({ type: "entry_added", entry: { type: "custom" } }), false);
   assert.equal(endsTextBlock({ type: "tool_start" }), true);

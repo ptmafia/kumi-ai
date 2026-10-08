@@ -29,14 +29,14 @@ after(async () => {
 });
 
 const { now } = await import("../server/store");
-const apps = await import("../server/studio/apps/installs");
-const { invokeCapability } = await import("../server/studio/apps/capabilities");
-const { publishFilesAsApp } = await import("../server/studio/cloudflare-publish");
-const { platformPublishConfig } = await import("../server/studio/cloudflare-platform");
-const { parseManifest } = await import("../server/studio/apps/manifest");
-const { compileTools, toolNeedsApproval } = await import("../server/studio/tools");
+const apps = await import("../server/engine/apps/installs");
+const { invokeCapability } = await import("../server/engine/apps/capabilities");
+const { publishFilesAsApp } = await import("../server/engine/cloudflare-publish");
+const { platformPublishConfig } = await import("../server/engine/cloudflare-platform");
+const { parseManifest } = await import("../server/engine/apps/manifest");
+const { compileTools, toolNeedsApproval } = await import("../server/engine/tools");
 const { BACKGROUND_CONTEXT: cc } = await import("@earendil-works/pi-agent-core");
-import type { StudioToolContext } from "../server/studio/tools";
+import type { StudioToolContext } from "../server/engine/tools";
 import type { AgentHarnessToolInvocation } from "@earendil-works/pi-agent-core";
 
 const workspaceId = "ws_tools";
@@ -142,7 +142,7 @@ test("没配 CF_DISPATCH_SECRET 时工具报清楚的错，不发请求", async 
 });
 
 test("审查 I2：工具调用不跟随重定向（防服务端请求伪造），响应超过上限就中止", async () => {
-  const { callAppTool } = await import("../server/studio/apps/app-tools");
+  const { callAppTool } = await import("../server/engine/apps/app-tools");
   let targetHits = 0;
   const target = http.createServer((_q, s) => ((targetHits += 1), s.end("{}")));
   await new Promise<void>((r) => target.listen(0, "127.0.0.1", r));
@@ -166,7 +166,7 @@ test("审查 I2：工具调用不跟随重定向（防服务端请求伪造）�
 });
 
 test("审查 I5：只读工具拿到的令牌是只读的——工具代码调写入类能力被拒", async () => {
-  const { issueAppToken, resolveAppToken } = await import("../server/studio/apps/tokens");
+  const { issueAppToken, resolveAppToken } = await import("../server/engine/apps/tokens");
   const ro = await issueAppToken(ctx, ref, ["data.user"], 60_000, { readOnly: true });
   const t = await resolveAppToken(ro);
   assert.equal(t?.readOnly, true);
@@ -192,7 +192,7 @@ test("审查 I4：新版本新增工具或出网主机后，应用工具先暂�
 });
 
 test("审查 M9：工具名哈希 8 位，长应用名与长工具名截断时保留工具名，同一应用两个长工具名不撞", async () => {
-  const { appToolName } = await import("../server/studio/apps/app-tools");
+  const { appToolName } = await import("../server/engine/apps/app-tools");
   const a = { ref: "res:artifact_x", name: "a very long application name here" } as any;
   const n1 = appToolName(a, "x".repeat(40));
   const n2 = appToolName(a, "x".repeat(39) + "y");
@@ -207,7 +207,7 @@ test("审查 M12：受 Agent 范围限制的 API Key 不能给范围外的 Agent
 });
 
 test("审查 M14：发布地址模板必须以 / 结尾（否则工具调用会丢掉脚本名那一段）", async () => {
-  const { platformPublishConfig } = await import("../server/studio/cloudflare-platform");
+  const { platformPublishConfig } = await import("../server/engine/cloudflare-platform");
   const saved = process.env.CF_PUBLISH_URL_TEMPLATE;
   process.env.CF_PUBLISH_URL_TEMPLATE = "https://dispatch.example.workers.dev/{name}";
   try {

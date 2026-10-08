@@ -6,7 +6,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { TOOL_WRAPPER_SOURCE } from "../server/studio/apps/tool-wrapper.ts";
+import { TOOL_WRAPPER_SOURCE } from "../server/engine/apps/tool-wrapper.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "tool-wrapper-"));
 writeFileSync(join(dir, "worker.js"), TOOL_WRAPPER_SOURCE);

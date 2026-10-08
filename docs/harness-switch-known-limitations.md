@@ -1,7 +1,7 @@
 # 切到 Harness 运行时之后的已知限制
 
 本文列出把默认运行时从自建的 `server/runtime.ts` 切换到 Pi Core `AgentHarness`
-（`server/studio/`）之后**仍然存在**的行为差异与缺陷。每条都标注了机制、影响面和
+（`server/engine/`）之后**仍然存在**的行为差异与缺陷。每条都标注了机制、影响面和
 当前是否有缓解手段。
 
 已经在切换前修掉的问题不在此列（强制推理端点失败 → 26c8dfb / a8b376b；
@@ -38,7 +38,7 @@ MCP 认证失败时密钥进服务器日志 → 824a861）。
 
 ### 修复（A-1）
 
-- **收尾改用 `lane.abort()`**（`server/studio/recovery.ts` 的 `settleStaleOperation`）。
+- **收尾改用 `lane.abort()`**（`server/engine/recovery.ts` 的 `settleStaleOperation`）。
   abort 把操作标成 `cancel_requested` 再驱动（`lane.js:1050-1085`），驱动器对它一律走
   `reconcileOperation`（`drive.js:35-36`、`drive/reconcile.js:102-139`）：`effect_pending`
   的调用落为中断结果、`planned` 的调用落为 "cancelled before completion"
@@ -59,7 +59,7 @@ MCP 认证失败时密钥进服务器日志 → 824a861）。
 - abort 时仍排在陈旧运行队列里的插话会丢失：`runs.error` 写明条数并提示重发
 - 懒收尾发生在订阅事件**之前**，旧运行的工具事件不会出现在新运行的事件流里
 
-测试：`tests/studio-wiring.test.ts` 的"限制 A(a)/(a')/(b)/(c)/(d)"。
+测试：`tests/engine-wiring.test.ts` 的"限制 A(a)/(a')/(b)/(c)/(d)"。
 
 ### 修复（A-2）：模型自行重试时强制人工确认
 
@@ -72,13 +72,13 @@ A-1 之后剩下的是上面第 4 条的最后一种：用户发下一条消息�
   `settleStaleOperation` 在 **`lane.abort` 之前**用单独的 `tx()` 为每个执行中被打断的调用写一行
   （工具名、参数的稳定哈希 `argsHashOf`、陈旧 runId、toolCallId）。明确幂等的内置
   工具不记；`tool_*` / `mcp_*` 收尾时不知道配置与 annotations，一律记下，由调用时判断
-- **工具幂等性分类**（`server/studio/tools.ts`，与 `approvalPolicy` 同处登记到
+- **工具幂等性分类**（`server/engine/tools.ts`，与 `approvalPolicy` 同处登记到
   `tc.idempotent`，`toolIsIdempotent` 读取）：load_skill / read_skill_file /
   search_memory / 三个记忆写入工具 / builtin 自定义工具 / HTTP GET 幂等；
   create_artifact、HTTP POST/PUT/PATCH/DELETE、run_skill_script、call_agent 非幂等；
   MCP 工具看 `annotations.readOnlyHint || idempotentHint`，都没有按非幂等。
   **未登记的工具一律按非幂等**
-- **before_tool 守卫**（`server/studio/approval.ts` 的 `createApprovalHook`，排在"不需
+- **before_tool 守卫**（`server/engine/approval.ts` 的 `createApprovalHook`，排在"不需
   审批直接放行"之前）：非幂等工具、本会话存在同工具同参数哈希且未确认的中断记录 →
   **强制走审批**，工具本来不需要审批、或在 autoApprove 白名单里都一样。
   `approval_required` 带 `reason: "retry_after_interrupt"` 与 `interruptedAt`。人批准或
@@ -96,8 +96,8 @@ A-1 之后剩下的是上面第 4 条的最后一种：用户发下一条消息�
   `retry_after_interrupt` 时标题改为"上次执行结果未知，确认再执行一次？"并给出醒目说明，
   不再提供"以后自动允许"
 
-测试：`tests/studio-wiring.test.ts` 的"限制 A-2(a)/(a')/(b)/(c)/(d)"与分类用例，
-`tests/studio-tools.test.ts` 的 HTTP/builtin 分类，`tests/session-migration-read.test.ts`
+测试：`tests/engine-wiring.test.ts` 的"限制 A-2(a)/(a')/(b)/(c)/(d)"与分类用例，
+`tests/engine-tools.test.ts` 的 HTTP/builtin 分类，`tests/session-migration-read.test.ts`
 的 `display:false` 过滤。
 
 ### 剩余边界
@@ -178,7 +178,7 @@ A-1 之后剩下的是上面第 4 条的最后一种：用户发下一条消息�
 
 ## B. call_agent 子运行拿不到 MCP 工具（已修）
 
-`server/studio/tools.ts` 把子运行的 `mcpServers` 硬编码成 `[]`，而且用的是同步的
+`server/engine/tools.ts` 把子运行的 `mcpServers` 硬编码成 `[]`，而且用的是同步的
 `compileTools`，根本不建立 MCP 连接。主 Agent 能用 MCP 工具，它委派出去的子 Agent
 用不了，并且**没有任何报错**，那些工具在子 Agent 眼里直接不存在。
 
@@ -203,7 +203,7 @@ A-1 之后剩下的是上面第 4 条的最后一种：用户发下一条消息�
 
 已修：
 
-- 新增 `server/studio/run-tree.ts`，存放 `cascadeParent`（从 concurrency.ts 挪过来）和
+- 新增 `server/engine/run-tree.ts`，存放 `cascadeParent`（从 concurrency.ts 挪过来）和
   `rootRunOf`。单独成文件是因为 concurrency.ts 已经 import 了 approval.ts，approval.ts
   反过来 import 就会成环
 - `approval_required` / `approval_decided` 除了发给子 runId，也发给顶层 runId
@@ -283,7 +283,7 @@ token 等常见格式，且不截断。两者都不是万能防护：不在应�
   同步的，拿到的是"活"函数，每次调用都读缓存里的最新条目。
 
 接入点（只动展示数据）：
-- `server/studio/events.ts` 的 `subscribeLaneEvents`：`tool_started.args`、
+- `server/engine/events.ts` 的 `subscribeLaneEvents`：`tool_started.args`、
   `tool_finished.result`、`message_saved.content/data`、`text_delta`、写
   `actions.result`。`text_delta` 不能逐段脱敏——真实 provider 一次只吐几个字符，每段
   单独落一行 events，拼起来就是原文。改用保留缓冲（`createStreamRedactor`）：只发出到
@@ -296,7 +296,7 @@ token 等常见格式，且不截断。两者都不是万能防护：不在应�
   `usage` 等来自独立异步命令、可能夹在流式输出中间的事件，以及未知的新事件类型，都
   **不**冲缓冲——否则正在输出的密钥会被劈成两段发出。顶层运行（`wiring.ts`）与 `call_agent` 子运行（`tools.ts`）两个
   调用点都经过它，转发到顶层运行的那份用的是同一个已脱敏对象。
-- `server/studio/approval.ts`：`approval_required.args`（含转发到顶层的那份）。
+- `server/engine/approval.ts`：`approval_required.args`（含转发到顶层的那份）。
   `actions.args` 列保留原文（重试守卫按原参数比对）。
 - `server/api.ts`：SSE `GET /runs/:id/events` 读出时再过一遍（幂等，兼顾历史事件）；`GET /sessions/:id`（含 `/export`）返回的每条消息的 `content/data`
   （JSONL 与旧 messages 表两个来源都覆盖）；`GET /runs/:id` 的 `actions[].args/result`。
@@ -334,7 +334,7 @@ Agent 的文本。`tests/redact-display.test.ts` 用回显 Authorization 头的 
 ## G. 优雅停机不中止 harness 的在途运行（已修）
 
 `server/index.ts:113` 的 `stop()` 只遍历 `liveRuns`（旧运行时的表），把它们逐个
-abort 并拒掉待审批。`index.ts` 对 `server/studio/` 下的任何东西**没有一个引用**。
+abort 并拒掉待审批。`index.ts` 对 `server/engine/` 下的任何东西**没有一个引用**。
 
 所以切换之后，服务停止时：
 
@@ -354,14 +354,14 @@ abort 并拒掉待审批。`index.ts` 对 `server/studio/` 下的任何东西**�
 
 需要的东西都已经存在，缺的只是在 `index.ts` 里接上，大约十行：
 
-- `server/studio/concurrency.ts` 导出 `harnessRuns`、`abortRunCascade(runId)`
-- `server/studio/approval.ts` 导出 `forceRejectPendingApprovals`
+- `server/engine/concurrency.ts` 导出 `harnessRuns`、`abortRunCascade(runId)`
+- `server/engine/approval.ts` 导出 `forceRejectPendingApprovals`
 
 遍历 `harnessRuns` 的 key，逐个 `abortRunCascade`，再拒掉待审批即可。
 
 ### 状态：已修
 
-`server/studio/concurrency.ts` 新增 `drainHarnessRuns(graceMs)`——发中止信号，
+`server/engine/concurrency.ts` 新增 `drainHarnessRuns(graceMs)`——发中止信号，
 然后 `await Promise.allSettled([...harnessRuns.values()])` 真正等待落定，超时则放弃
 并打印警告（不静默）。`server/index.ts` 的 `stop()` 改为 async 并调用它，宽限期默认
 5 秒，`SHUTDOWN_GRACE_MS` 可覆盖。

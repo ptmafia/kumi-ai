@@ -15,7 +15,7 @@ const DATABASE_LABEL: Record<Storage["database"], string> = { sqlite: "SQLite", 
 /**
  * 数据处理说明（日文评审第 34 条）：给所有成员看的、与代码一致的事实——
  * 存在哪（服务端数据库 + 数据目录）、哪些加密（模型 / 执行服务 / MCP / 工具的凭证用 AES-256-GCM，密码与 API Key 只存哈希）、
- * 保留多久（server/studio/retention.ts：运行明细 N 天、回收站 30 天、审计日志不删）、模型服务商收到什么。
+ * 保留多久（server/engine/retention.ts：运行明细 N 天、回收站 30 天、审计日志不删）、模型服务商收到什么。
  */
 export function dataHandlingStatements(storage: Storage): string[] {
   return [

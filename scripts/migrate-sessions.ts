@@ -3,10 +3,10 @@
 //
 // ---- 设计约束：不自己拼 JSONL 行 ----
 //
-// 与 server/studio/sessions.ts 的做法一致（见该文件头注释）：分支/条目/提交格式
+// 与 server/engine/sessions.ts 的做法一致（见该文件头注释）：分支/条目/提交格式
 // 全部交给 Core 处理，这里只调用 Core 公开的写入 API（Session.branch()/
 // createBranch()、Branch.appendMessage()）。唯一手写的是"打开/新建这个会话文件"
-// 这一步，且这一步本身也是照抄 server/studio/sessions.ts 的 openSessionStore()——
+// 这一步，且这一步本身也是照抄 server/engine/sessions.ts 的 openSessionStore()——
 // 直接复用它，而不是自己再实现一遍"写 header 行"的逻辑，避免同一件事在两个地方
 // 各自维护、后续 Core 升级格式版本时其中一处忘了跟着改。
 //
@@ -75,8 +75,8 @@ import {
 } from "@earendil-works/pi-agent-core";
 import { dataDir, now, initDb, type Context } from "../server/store";
 import { resolveDbConfig } from "../server/db/config.ts";
-import { openSessionStore, sessionIndexPath } from "../server/studio/sessions";
-import { createLocalFileSystem } from "../server/studio/filesystem";
+import { openSessionStore, sessionIndexPath } from "../server/engine/sessions";
+import { createLocalFileSystem } from "../server/engine/filesystem";
 
 /**
  * 本脚本是 sqlite 专属的一次性迁移工具，只面向存量 sqlite 库（ORM 迁移 Task 8 /
@@ -103,7 +103,7 @@ const MAIN_BRANCH = "main";
 
 /** 只用来做 dry-run 阶段"这个会话是否已经有 JSONL 文件"的只读探测——不打开
  * Session（openSessionStore 会有 DB/文件副作用，dry-run 不能碰），只检查文件
- * 是否存在。复用 FileSystem 抽象而不是 node:fs，跟 server/studio/sessions.ts
+ * 是否存在。复用 FileSystem 抽象而不是 node:fs，跟 server/engine/sessions.ts
  * 用的是同一个 root（data/sessions/），行为与真实运行时一致。 */
 const planFileSystem = createLocalFileSystem(join(dataDir, "sessions"));
 

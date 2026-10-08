@@ -112,7 +112,7 @@ function parseAuth(secret: string | null): StoredAuth {
  *
  * updatedAt 在本项目里表示"这份资源的配置被人改过"，工具层拿它做运行中的
  * 权限复核：注册工具时快照一次，每次调用前比对，不一致就中断本次运行
- * （server/studio/tools.ts 的第三层检查、server/runtime.ts 同处）。
+ * （server/engine/tools.ts 的第三层检查、server/runtime.ts 同处）。
  *
  * 而这个函数是 OAuth 凭证的写入口，saveTokens / saveClientInformation /
  * saveCodeVerifier 都走它——其中 saveTokens 会在 access token 到期时被 SDK

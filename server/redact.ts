@@ -24,7 +24,7 @@ export const REDACTED = "[已隐藏]";
 export const MIN_SECRET_LENGTH = 8;
 
 /**
- * 脱敏函数。spans / maxKnownLength 供流式增量的保留缓冲（server/studio/events.ts 的
+ * 脱敏函数。spans / maxKnownLength 供流式增量的保留缓冲（server/engine/events.ts 的
  * text_delta）判断"切在哪里不会把一个密钥劈成两半"；调用方自己注入的简单函数可以没有。
  */
 export interface Redactor {
@@ -69,7 +69,7 @@ const RULES: Rule[] = [
   { re: /\bgithub_pat_[A-Za-z0-9_]{20,}/g, replace: () => REDACTED },
   { re: /\bxox[abpr]-[A-Za-z0-9-]{10,}/g, replace: () => REDACTED },
   { re: /\bAKIA[0-9A-Z]{16}\b/g, replace: () => REDACTED },
-  // 应用令牌：server/studio/apps/tokens.ts，"app_" + 32 字节 base64url
+  // 应用令牌：server/engine/apps/tokens.ts，"app_" + 32 字节 base64url
   {
     re: /(?<![A-Za-z0-9_-])app_[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/g,
     replace: () => REDACTED,
@@ -305,7 +305,7 @@ export async function collectWorkspaceSecrets(workspaceId: string): Promise<stri
     const raw = decrypted(enc);
     if (raw) pushEnvelopeStrings(raw, out);
   }
-  // 平台内置 Cloudflare 的凭据（server/studio/cloudflare-platform.ts）：所有工作空间共用，同样只该出现在服务端
+  // 平台内置 Cloudflare 的凭据（server/engine/cloudflare-platform.ts）：所有工作空间共用，同样只该出现在服务端
   for (const k of ["CF_API_TOKEN", "CF_SANDBOX_TOKEN"]) {
     const v = String(process.env[k] ?? "").trim();
     if (v) out.push(v);

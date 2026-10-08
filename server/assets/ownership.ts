@@ -167,7 +167,7 @@ export async function removeMember(ctx: Context, userId: string, transferTo: str
   });
   for (const mid of personal) await purgeAsset({ ...ctx, system: true }, mid).catch((e) => log.warn("移出成员后删除个人记忆失败", { asset: mid, err: e }));
   if (running.length) {
-    const { cancelStudioRun } = await import("../studio/wiring");
+    const { cancelStudioRun } = await import("../engine/wiring");
     for (const runId of running) await cancelStudioRun({ ...ctx, system: true }, runId).catch((e: unknown) => log.warn("移出成员后停止运行失败", { runId, err: e }));
   }
   if (transferred && transferTo) {

@@ -16,13 +16,13 @@ const { addMember } = await import("./helpers/apps.ts");
 const { handleApi } = await import("../server/api.ts");
 const { sha, now, resource, resourceVersions, ApiError } = await import("../server/store");
 const { setCredential } = await import("../server/integrations/credentials.ts");
-const { compileTools, toolNeedsApproval, toolIsIdempotent, INTEGRATION_SAMPLE_CHARS } = await import("../server/studio/tools");
-const { BUILTIN_SKILLS, INTEGRATION_CREATOR_NAME, builtinNamesFor, builtinSkillsFor, builtinSkillAllowed } = await import("../server/studio/builtin-skills");
+const { compileTools, toolNeedsApproval, toolIsIdempotent, INTEGRATION_SAMPLE_CHARS } = await import("../server/engine/tools");
+const { BUILTIN_SKILLS, INTEGRATION_CREATOR_NAME, builtinNamesFor, builtinSkillsFor, builtinSkillAllowed } = await import("../server/engine/builtin-skills");
 const { parseSkill, saveSkillFiles } = await import("../server/skills");
 const { defaultAgent } = await import("../shared/types");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
-import type { StudioToolContext } from "../server/studio/tools";
+import type { StudioToolContext } from "../server/engine/tools";
 import type { AgentHarnessToolInvocation } from "@earendil-works/pi-agent-core";
 
 // ---- 假平台 ----------------------------------------------------------------

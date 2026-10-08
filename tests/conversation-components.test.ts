@@ -82,7 +82,7 @@ test("splitApprovalName 拆出子 Agent 来源", () => {
 const approval = { actionId: "a1", name: "投放执行员 · ads / update_bid", tool: "mcp_x", agentId: "ag", args: { campaign_id: "cmp_1", bid_change: "-10%" } };
 const forwarded = { source: "投放执行员", label: "ads / update_bid" };
 
-// I1：来源用数据判断（approval_required.agentId 就是实际执行工具的 Agent，server/studio/approval.ts），不从名字里猜
+// I1：来源用数据判断（approval_required.agentId 就是实际执行工具的 Agent，server/engine/approval.ts），不从名字里猜
 const agentNames: Record<string, string> = { main: "落地页诊断助手", sub: "投放 · 执行员" };
 const nameOf = (id: string) => agentNames[id];
 

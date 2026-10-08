@@ -31,7 +31,7 @@ import { useToolLabeler } from "./useToolLabeler";
 import { t } from "@/lib/i18n";
 
 const contentOf = (r: Resource) => (r.data as { content: string }).content;
-/** 附件上限（与 server/studio/uploads.ts 的 FILE_MAX_COUNT / FILE_MAX_BYTES 同值，这里只是先一步提示） */
+/** 附件上限（与 server/engine/uploads.ts 的 FILE_MAX_COUNT / FILE_MAX_BYTES 同值，这里只是先一步提示） */
 const FILE_MAX_COUNT = 8;
 const FILE_MAX_BYTES = 20 * 1024 * 1024;
 

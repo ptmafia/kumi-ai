@@ -2,18 +2,18 @@ import { msg, NEW_SESSION_NAME, NEW_SESSION_NAMES, translate } from "../shared/i
 import { CONFIG_LIST_KINDS, agentRefIds, sessionArtifacts, withHiddenRefs } from "./store";
 import { requestLocale } from "./locale.ts";
 import { timingSafeEqual } from "node:crypto";
-import { deleteSessionUploads, readUpload } from "./studio/uploads";
-import { destroySessionSandbox } from "./studio/sandbox";
-import { readAssetFile } from "./studio/assets";
-import { assetPreviewStatus, startAssetPreview } from "./studio/preview";
-import { publishAsset, unpublishApp } from "./studio/cloudflare-publish";
-import { followRunEvents, sseHeartbeatMs } from "./studio/run-follow";
-import { handleAppsApi } from "./studio/apps/routes";
-import { pinnedApps, refOf, removeAppEverywhere } from "./studio/apps/installs";
-import { isPlatformAdmin } from "./studio/apps/store";
-import { resolveAppToken } from "./studio/apps/tokens";
-import { createSession } from "./studio/sessions";
-import { platformCloudflareSandbox, platformPublishConfig, platformTrustedHosts } from "./studio/cloudflare-platform";
+import { deleteSessionUploads, readUpload } from "./engine/uploads";
+import { destroySessionSandbox } from "./engine/sandbox";
+import { readAssetFile } from "./engine/assets";
+import { assetPreviewStatus, startAssetPreview } from "./engine/preview";
+import { publishAsset, unpublishApp } from "./engine/cloudflare-publish";
+import { followRunEvents, sseHeartbeatMs } from "./engine/run-follow";
+import { handleAppsApi } from "./engine/apps/routes";
+import { pinnedApps, refOf, removeAppEverywhere } from "./engine/apps/installs";
+import { isPlatformAdmin } from "./engine/apps/store";
+import { resolveAppToken } from "./engine/apps/tokens";
+import { createSession } from "./engine/sessions";
+import { platformCloudflareSandbox, platformPublishConfig, platformTrustedHosts } from "./engine/cloudflare-platform";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { In, IsNull, LessThan, Not, MoreThan } from "typeorm";
@@ -99,11 +99,11 @@ import {
   cancelQueuedStudioRun,
   runRequestSummary,
   type RunRequest,
-} from "./studio/wiring";
-import { openSessionStore, deleteSessionStorage } from "./studio/sessions";
-import { readSessionDetail, readEntryImage, RUN_SUMMARY_COLUMNS } from "./studio/session-read";
-import { builtinSkillCommands } from "./studio/builtin-skills";
-import { registerBuild } from "./studio/apps/builds";
+} from "./engine/wiring";
+import { openSessionStore, deleteSessionStorage } from "./engine/sessions";
+import { readSessionDetail, readEntryImage, RUN_SUMMARY_COLUMNS } from "./engine/session-read";
+import { builtinSkillCommands } from "./engine/builtin-skills";
+import { registerBuild } from "./engine/apps/builds";
 import { log } from "./log";
 import { getAsset, patchAsset, purgeAsset, trashAsset, visibleConversations } from "./assets/repo";
 import "./assets/hooks";
@@ -115,11 +115,11 @@ import { parseCredentialEnvelope } from "./integrations/schema";
 import { handleEvalsApi } from "./evals/routes";
 import { registerGauge } from "./metrics";
 import { acceptInvite, createInvite, inviteInfo, listInvites, reissueInvite, revokeInvite } from "./invites";
-import { type SessionTree, sessionTree, navigateSession, resendFrom, labelEntry, otherBranchUserMessages } from "./studio/branches";
-import { builtinCatalog } from "./studio/catalog";
-import { readSpans } from "./studio/telemetry";
-import { closeSessionHarness } from "./studio/registry";
-import { maybeGenerateTitle, provisionalTitle } from "./studio/session-title";
+import { type SessionTree, sessionTree, navigateSession, resendFrom, labelEntry, otherBranchUserMessages } from "./engine/branches";
+import { builtinCatalog } from "./engine/catalog";
+import { readSpans } from "./engine/telemetry";
+import { closeSessionHarness } from "./engine/registry";
+import { maybeGenerateTitle, provisionalTitle } from "./engine/session-title";
 import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core";
 import { connectMcp } from "./mcp";
 import { auth as mcpAuth } from "@modelcontextprotocol/sdk/client/auth.js";
@@ -246,7 +246,7 @@ function wireSession<T extends Partial<SessionRow>>(s: T) {
  * 这里 await 不会拖慢 HTTP 响应：`runWithHarness` 内部只 await 了"必须在 HTTP
  * 响应前确定"的同步校验与占位（鉴权、归档检查、API key 预检、并发上限、会话
  * 互斥事务），真正的模型对话在后台 `driveStudioRun()` 里跑（见
- * server/studio/wiring.ts 文件头的接口语义注释）。
+ * server/engine/wiring.ts 文件头的接口语义注释）。
  */
 /** runs 列表接口返回的列（不含 snapshot），与改造前 SELECT 的列清单一致。 */
 async function dispatchRun(
@@ -258,7 +258,7 @@ async function dispatchRun(
   const { runId } = await runWithHarness(ctx, agentId, sessionId, input);
   return runId;
 }
-/** 与 server/studio/events.ts / server/studio/tools.ts 里同名的私有函数逐行一致
+/** 与 server/engine/events.ts / server/engine/tools.ts 里同名的私有函数逐行一致
  * （那两处的注释已经解释过这份小工具函数为什么在每个文件里各自维护一份，而不是
  * from "../runtime" 导入：runtime.ts 第 3 期就要整体删除，不值得为了复用去改它的
  * 导出面）。 */
@@ -297,7 +297,7 @@ async function workspaceData(ctx: Context) {
     cloudflare: { sandbox: !!platformCloudflareSandbox(), hosts: platformTrustedHosts() },
     hasSandboxKey: !!w.secret,
     allowPrivateIntegrations: process.env.ALLOW_PRIVATE_INTEGRATIONS === "true",
-    // 设置 · 数据与存储页的数据处理说明：用哪种数据库、运行明细保留多少天（server/studio/retention.ts）
+    // 设置 · 数据与存储页的数据处理说明：用哪种数据库、运行明细保留多少天（server/engine/retention.ts）
     storage: { database: databaseKind(), retentionDays: Number(process.env.RETENTION_DAYS) || 90 },
   };
 }
@@ -645,7 +645,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           settings: JSON.stringify({
             ...(prevSettings.publish ? { publish: prevSettings.publish } : {}),
             ...(prevSettings.sharing ? { sharing: prevSettings.sharing } : {}),
-            // 应用构建助手的记录（server/studio/apps/creation.ts）：丢了下次会再建一个
+            // 应用构建助手的记录（server/engine/apps/creation.ts）：丢了下次会再建一个
             ...(prevSettings.appBuilder ? { appBuilder: prevSettings.appBuilder } : {}),
             // 集成构建助手的记录（server/integrations/assistant.ts）
             ...(prevSettings.integrationBuilder ? { integrationBuilder: prevSettings.integrationBuilder } : {}),
@@ -1058,7 +1058,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         return;
       }
       if (method === "GET") {
-        // 数据层在 server/studio/session-read.ts：主分支消息 + 顶层运行 + 子 Agent 运行（subRuns）。
+        // 数据层在 server/engine/session-read.ts：主分支消息 + 顶层运行 + 子 Agent 运行（subRuns）。
         const detail = await readSessionDetail(ctx, s);
         // 限制 F：展示层脱敏。JSONL（与 messages 表）里保留原文——那是模型下一轮要
         // 重读的记录；只有返回给浏览器的这一份遮掉密钥。只改 content/data，id 等字段不动。
@@ -1156,7 +1156,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
               args: z.array(z.string().max(2000)).max(20).optional(),
               // 图片（spec Phase 8）：base64 + MIME，只能配合 input；数量/类型/大小在 runWithHarness 里校验
               images: z.array(z.object({ data: z.string().min(1), mimeType: z.string().max(100) })).max(8).optional(),
-              // 任意文件附件（server/studio/uploads.ts）：base64，数量 / 大小在 runWithHarness 里校验
+              // 任意文件附件（server/engine/uploads.ts）：base64，数量 / 大小在 runWithHarness 里校验
               files: z.array(z.object({ name: z.string().max(400), mimeType: z.string().max(200), data: z.string() })).max(8).optional(),
             })
             .refine((v) => [v.input, v.skill, v.template].filter((x) => x !== undefined).length >= 1, {

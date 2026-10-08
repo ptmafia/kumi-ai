@@ -34,7 +34,7 @@ const { AssistantMessageEventStream } = await import(
   "@earendil-works/pi-ai/utils/event-stream"
 );
 const { isMandatoryReasoningError, withMandatoryReasoningRetry } =
-  await import("../server/studio/model-retry");
+  await import("../server/engine/model-retry");
 const { streamFor, modelFor, streamOptionsFor } = await import(
   "../server/runtime"
 );

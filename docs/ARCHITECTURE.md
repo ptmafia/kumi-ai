@@ -34,10 +34,10 @@ flowchart TD
 
 1. 检查用户编辑权限与资源归属，原子地设置 session.activeRun，阻止同会话并发运行。
 2. 持久化 Agent 配置快照与运行记录，读取本工作空间的模型连接和允许的工具。
-3. 建立 MCP 客户端，转换选中工具的 JSON Schema；加入 Skill 加载、记忆等工具。开启了「沙箱工具」的 Agent 在这一步打开这个会话的沙箱（`server/studio/sandbox.ts`：执行服务的 `/env/open`，key 为 `workspaceId/sessionId`），把绑定的技能包同步进去、用 harness 的 `loadSkills` 从沙箱目录加载技能，并编译 harness 内置的 `bash / read / write / edit`（沙箱打不开时工具仍在，调用返回 isError，并向会话发一条 `run_notice`）。
-4. 多实例部署下先看这个会话上一次运行是否由别的实例驱动（`runs.instanceId`），是则淘汰本实例缓存的 harness 与会话内存态。然后从会话级注册表（`server/studio/registry.ts`）取得这个会话的 Pi Core `AgentHarness`：同一会话的多次运行复用同一个实例，hooks 只在构造时注册一次；每次运行 `setTools` 并把 lane 的活动工具集对齐到本次工具名；模型目录变化时重建实例。运行本身登记进运行注册表（`server/studio/run-context.ts`），harness 的 `toolContext` / `systemPrompt` 以及审批、生成参数、轮数守卫等钩子都按 Context 里的 runId 反查这次运行的配置。
+3. 建立 MCP 客户端，转换选中工具的 JSON Schema；加入 Skill 加载、记忆等工具。开启了「沙箱工具」的 Agent 在这一步打开这个会话的沙箱（`server/engine/sandbox.ts`：执行服务的 `/env/open`，key 为 `workspaceId/sessionId`），把绑定的技能包同步进去、用 harness 的 `loadSkills` 从沙箱目录加载技能，并编译 harness 内置的 `bash / read / write / edit`（沙箱打不开时工具仍在，调用返回 isError，并向会话发一条 `run_notice`）。
+4. 多实例部署下先看这个会话上一次运行是否由别的实例驱动（`runs.instanceId`），是则淘汰本实例缓存的 harness 与会话内存态。然后从会话级注册表（`server/engine/registry.ts`）取得这个会话的 Pi Core `AgentHarness`：同一会话的多次运行复用同一个实例，hooks 只在构造时注册一次；每次运行 `setTools` 并把 lane 的活动工具集对齐到本次工具名；模型目录变化时重建实例。运行本身登记进运行注册表（`server/engine/run-context.ts`），harness 的 `toolContext` / `systemPrompt` 以及审批、生成参数、轮数守卫等钩子都按 Context 里的 runId 反查这次运行的配置。
 5. `before_payload` 钩子把 Agent 的 temperature / max_tokens 写进 provider 请求体；`turn_end` 计数达到 maxTurns 即中止运行。
-6. 持久化消息与工具事件，经 SSE 向页面推送。浏览器可按事件序号重连，后台任务不依赖页面存活。运行中的插话走 harness 的 steer / followUp / nextRun 队列，可取消排队项；收到插话 / 停止请求的实例若不是驱动实例，请求先写 `run_commands` 表，驱动实例每 `COMMAND_POLL_MS` 认领执行（`server/studio/commands.ts`）。每次运行的 Context 带 telemetry：`studio.run` 根 span 与 harness 钩子 span 落进 `spans` 表（`server/studio/telemetry.ts`），会话菜单「查看运行追踪」按父子层级展示。
+6. 持久化消息与工具事件，经 SSE 向页面推送。浏览器可按事件序号重连，后台任务不依赖页面存活。运行中的插话走 harness 的 steer / followUp / nextRun 队列，可取消排队项；收到插话 / 停止请求的实例若不是驱动实例，请求先写 `run_commands` 表，驱动实例每 `COMMAND_POLL_MS` 认领执行（`server/engine/commands.ts`）。每次运行的 Context 带 telemetry：`studio.run` 根 span 与 harness 钩子 span 落进 `spans` 表（`server/engine/telemetry.ts`），会话菜单「查看运行追踪」按父子层级展示。
 7. 需要确认的工具先写操作记录，再暂停等待：先登记进程内 resolver，同时每 `APPROVAL_POLL_MS` 读一次自己的 `actions` 行——决策可以由任一实例写库（`decideApproval` 没有本地等待者时只写库、发 `approval_decided`），驱动实例在轮询里落定。确认后重新校验用户、Agent 绑定和连接配置，才发出实际请求。Agent 开了 Solo 模式（或委派链顶层运行的 Agent 开了）时，需要审批的调用直接记为 `approved / decidedBy=solo` 并放行；中断后结果未知的重调记为 `rejected / decidedBy=solo` 并把原因告诉模型，不挂起等人。
 8. 完成、失败、达到限制或取消后写最终状态（含按 pi-ai 目录价格累计的 `cost`）、清除会话锁、关闭本次运行的沙箱与 MCP 客户端；harness 释放引用，空闲 10 分钟（`HARNESS_IDLE_MS`）后关闭，会话删除、归档或进程停机时立即关闭。
 
@@ -47,17 +47,17 @@ flowchart TD
 
 Skill 元数据先进入提示词，正文通过 load_skill 按需加载，引用文件通过 read_skill_file 读取。已激活 Skill 在当前运行中持续注入。路径规范化与 ZIP 解压大小检查在保存前执行。Skill ID 和文件列表都由服务端解析，不能读取技能包之外的宿主机文件。
 
-Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确保工作空间里装着内置技能 `skill-creator`（源文件在 `server/studio/builtin-skills/`，`npm run gen:skills` 内嵌进 `builtin-skills.generated.ts`，`frontmatter.metadata.builtin = "true"`，不进 Agent 的 `skillIds`、按开关授权），并编译需确认的 `create_skill` 工具：从沙箱目录（`source_dir`）或直接给出的文件表打包，走与上传 ZIP 相同的校验（`saveSkillFiles`），同名可 `replace_existing` 覆盖（留版本），保存后绑定到当前 Agent，并更新本次运行的技能表、系统提示词与沙箱 `skills/` 目录，当场可用。
+Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确保工作空间里装着内置技能 `skill-creator`（源文件在 `server/engine/builtin-skills/`，`npm run gen:skills` 内嵌进 `builtin-skills.generated.ts`，`frontmatter.metadata.builtin = "true"`，不进 Agent 的 `skillIds`、按开关授权），并编译需确认的 `create_skill` 工具：从沙箱目录（`source_dir`）或直接给出的文件表打包，走与上传 ZIP 相同的校验（`saveSkillFiles`），同名可 `replace_existing` 覆盖（留版本），保存后绑定到当前 Agent，并更新本次运行的技能表、系统提示词与沙箱 `skills/` 目录，当场可用。
 
 `allowed-tools` 是保留的元数据，不会触发自动授予权限。脚本只有在配置隔离服务后才能通过专用工具请求执行；始终需要人工确认。
 
-沙箱有两种来源（`server/studio/sandbox.ts` 按工作空间设置选择）：内置 E2B（`E2bExecutionEnv`，主进程直接用 e2b SDK，按会话复用、空闲回收）或自建执行服务（`SandboxExecutionEnv`，HTTP `/env/*` 协议）。开启「沙箱工具」的 Agent 走另一条路：技能包被同步到沙箱的 `skills/<name>/`，系统提示词里的技能位置是沙箱里的真实路径，模型用内置 `read` 直接读 SKILL.md 与引用文件（`load_skill / read_skill_file` 仍可用）。`bash / write / edit` 每次都经审批，`read` 免审批。Studio 主进程永远只向执行服务发 HTTP 请求（`SandboxExecutionEnv`，`server/studio/sandbox-env.ts`），不在宿主机上执行模型给出的命令；协议见 [SANDBOX.md](SANDBOX.md)。
+沙箱有两种来源（`server/engine/sandbox.ts` 按工作空间设置选择）：内置 E2B（`E2bExecutionEnv`，主进程直接用 e2b SDK，按会话复用、空闲回收）或自建执行服务（`SandboxExecutionEnv`，HTTP `/env/*` 协议）。开启「沙箱工具」的 Agent 走另一条路：技能包被同步到沙箱的 `skills/<name>/`，系统提示词里的技能位置是沙箱里的真实路径，模型用内置 `read` 直接读 SKILL.md 与引用文件（`load_skill / read_skill_file` 仍可用）。`bash / write / edit` 每次都经审批，`read` 免审批。Studio 主进程永远只向执行服务发 HTTP 请求（`SandboxExecutionEnv`，`server/engine/sandbox-env.ts`），不在宿主机上执行模型给出的命令；协议见 [SANDBOX.md](SANDBOX.md)。
 
 ## 子 Agent 与会话分支
 
-子 Agent（`call_agent`）不再另开会话：它跑在父会话同一个 `AgentHarness` 的 `sub:<runId>` lane 上。父运行开始时预编译所有可达子 Agent 的工具集并合并进 harness（`server/studio/toolsets.ts`），主 lane 只激活父自己的工具，子 lane 用 `setActiveTools` 挑自己的子集；子 Agent 的模型一并注册进同一份模型目录。子 lane 从根建，不继承父会话的历史（否则会带着悬空的工具调用）。`runs` 表用 `lane` / `parentRunId` / `parentToolCallId` 标识子运行；会话详情（`server/studio/session-read.ts`）主转录只读 `main` 分支，子运行以 `subRuns` 返回，前端据 `parentToolCallId` 把子步骤挂回 `call_agent` 步骤下，刷新后仍可见。
+子 Agent（`call_agent`）不再另开会话：它跑在父会话同一个 `AgentHarness` 的 `sub:<runId>` lane 上。父运行开始时预编译所有可达子 Agent 的工具集并合并进 harness（`server/engine/toolsets.ts`），主 lane 只激活父自己的工具，子 lane 用 `setActiveTools` 挑自己的子集；子 Agent 的模型一并注册进同一份模型目录。子 lane 从根建，不继承父会话的历史（否则会带着悬空的工具调用）。`runs` 表用 `lane` / `parentRunId` / `parentToolCallId` 标识子运行；会话详情（`server/engine/session-read.ts`）主转录只读 `main` 分支，子运行以 `subRuns` 返回，前端据 `parentToolCallId` 把子步骤挂回 `call_agent` 步骤下，刷新后仍可见。
 
-会话是一棵树（`server/studio/branches.ts`）：`navigateTree` 把主 lane 的 tip 移到任一条目，之后的对话从那里长出新分支；"编辑重发 / 重新生成"就是退到那条用户消息的父条目再发起一次运行。树读取按 lane 归属区分主分支、子 Agent 分支与备选分支，主分支上每条用户消息给出兄弟信息（切换目标是那条分支的叶子）。条目标签用 `Session.setLabel`。所有分支操作在会话运行中一律 409。
+会话是一棵树（`server/engine/branches.ts`）：`navigateTree` 把主 lane 的 tip 移到任一条目，之后的对话从那里长出新分支；"编辑重发 / 重新生成"就是退到那条用户消息的父条目再发起一次运行。树读取按 lane 归属区分主分支、子 Agent 分支与备选分支，主分支上每条用户消息给出兄弟信息（切换目标是那条分支的叶子）。条目标签用 `Session.setLabel`。所有分支操作在会话运行中一律 409。
 
 技能目录用 harness 原生的 `formatSkillsForSystemPrompt` 格式注入系统提示词，技能与提示词模板作为 harness `resources` 随每次运行刷新；`POST /sessions/:id/runs` 可以直接调用技能（`skill`）或模板（`template`），输入框里用 `/名字 参数` 触发。
 
@@ -94,7 +94,7 @@ gettext 式：中文源文案就是键——前端 `t("删除「{name}」？", {
 | spans                    | 每次运行的 telemetry span（脱敏属性）      |
 | run_commands             | 跨实例的插话 / 停止 / 取消排队命令与处理结果 |
 | session_meta / session_commits | `SESSION_STORE=db` 时的会话正文（提交日志，按 seq 回放） |
-| workspaces.settings.publish | 应用发布配置（Cloudflare Account ID / dispatch namespace / 地址模板 / 加密的 API 令牌）；发布的应用记为 `format: "app"` 的资产（地址、脚本名、文件数、下线时间），脚本名 `a-<工作空间哈希>-<应用名>` 按租户隔离（`server/studio/cloudflare-publish.ts`） |
+| workspaces.settings.publish | 应用发布配置（Cloudflare Account ID / dispatch namespace / 地址模板 / 加密的 API 令牌）；发布的应用记为 `format: "app"` 的资产（地址、脚本名、文件数、下线时间），脚本名 `a-<工作空间哈希>-<应用名>` 按租户隔离（`server/engine/cloudflare-publish.ts`） |
 | data/artifacts           | 文件资产正文（按工作空间、按 sha256 内容寻址；`asset_files` 只记文件名 / MIME / 大小 / sha / zip 清单，历史版本按 sha 读取；没有任何资产引用且超过 7 天的正文由保留期任务回收） |
 | data/uploads             | 消息附件（按工作空间 / 会话分目录，index.json 记元数据） |
 | data/sessions            | 默认（`SESSION_STORE=jsonl`）的会话正文 JSONL |
@@ -107,7 +107,7 @@ gettext 式：中文源文案就是键——前端 `t("删除「{name}」？", {
 单实例仍是默认形态（sqlite、JSONL 会话文件、一个 `DATA_DIR` 一个进程）。要横向扩展成多个应用实例共用一个数据库，需要同时满足：
 
 1. `DATABASE_URL` 指向 PostgreSQL / MySQL；
-2. `SESSION_STORE=db`：会话正文写 `session_meta` / `session_commits`（`server/studio/db-session/`），不再落在某台机器的文件里；
+2. `SESSION_STORE=db`：会话正文写 `session_meta` / `session_commits`（`server/engine/db-session/`），不再落在某台机器的文件里；
 3. 每个实例显式设置 `INSTANCE_ID`（容器编排里用 StatefulSet 序号这类**重启后不变**的名字；不设时缺省值持久化在 `DATA_DIR/.instance-id`，同一个数据目录重启后仍是同一个实例）；`DATA_DIR` 挂同一个共享卷（技能包文件与加密主密钥在那里），进程锁按实例分文件（`.server-lock-<INSTANCE_ID>`）；
 4. 执行服务（若启用沙箱工具）对所有实例可达。
 
@@ -115,11 +115,11 @@ gettext 式：中文源文案就是键——前端 `t("删除「{name}」？", {
 
 | 关切 | 机制 |
 |---|---|
-| 谁在驱动哪次运行 | `runs.instanceId`，每 `HEARTBEAT_MS`（默认 15s）刷新 `runs.heartbeatAt`（`server/studio/instance.ts`） |
-| 启动收尾 | 只把本实例的、没有 `instanceId` 的（升级前遗留）、以及心跳超过 `INSTANCE_STALE_MS`（默认 60s）的运行标成 `interrupted`；只释放这些运行占着的会话锁；活着的实例正在驱动的运行、它们的会话锁与待批审批一律不动（`server/studio/recovery.ts`） |
+| 谁在驱动哪次运行 | `runs.instanceId`，每 `HEARTBEAT_MS`（默认 15s）刷新 `runs.heartbeatAt`（`server/engine/instance.ts`） |
+| 启动收尾 | 只把本实例的、没有 `instanceId` 的（升级前遗留）、以及心跳超过 `INSTANCE_STALE_MS`（默认 60s）的运行标成 `interrupted`；只释放这些运行占着的会话锁；活着的实例正在驱动的运行、它们的会话锁与待批审批一律不动（`server/engine/recovery.ts`） |
 | 失联实例的运行 | 活着的实例在每次心跳后回收心跳过期的运行（`reclaimStaleRuns`）：落 `interrupted`、释放会话锁、审批过期、会话标 `needsResume`（lane 上的陈旧操作在下一次发消息时懒收尾）。一个实例死掉后，它的运行最长 `INSTANCE_STALE_MS + HEARTBEAT_MS` 内被接管 |
-| 审批 | 决策写 `actions` 行；驱动实例的 `before_tool` 钩子每 `APPROVAL_POLL_MS`（默认 1s）轮询落定，不再有"运行不在当前进程"的 expired 分支（`server/studio/approval.ts`） |
-| 插话 / 停止 / 取消排队 | 非驱动实例写 `run_commands`，驱动实例每 `COMMAND_POLL_MS`（默认 500ms）认领执行；API 最多等 `COMMAND_WAIT_MS`（默认 2s）拿结果，否则返回 `queued:true`（`server/studio/commands.ts`） |
+| 审批 | 决策写 `actions` 行；驱动实例的 `before_tool` 钩子每 `APPROVAL_POLL_MS`（默认 1s）轮询落定，不再有"运行不在当前进程"的 expired 分支（`server/engine/approval.ts`） |
+| 插话 / 停止 / 取消排队 | 非驱动实例写 `run_commands`，驱动实例每 `COMMAND_POLL_MS`（默认 500ms）认领执行；API 最多等 `COMMAND_WAIT_MS`（默认 2s）拿结果，否则返回 `queued:true`（`server/engine/commands.ts`） |
 | 会话内存态 | 会话锁（`sessions.activeRun`）保证同一会话同时只有一个实例在跑；`SESSION_STORE=db` 下每次取缓存的会话都比对 `session_commits` 的 max(seq)，别的实例写过（运行、导航、标签）就关掉重开；实例发现上一次运行由别的实例驱动时，还会先淘汰自己缓存的 harness（`driveStudioRun`）。JSONL 存储没有这个校验，**不支持多实例** |
 | SSE 事件流 | 事件是 `events` 表的行，任一实例都能按序号回放给页面 |
 

@@ -35,11 +35,11 @@ const lifecycle = await import("./lifecycle");
 const { acquireProcessLock } = await import("./process-lock");
 const { dataDir } = await import("./store");
 const { initDb, closeDb } = await import("./db/data-source.ts");
-const { finishHarnessRuns, drainHarnessRuns, SERVER_RESTART_REASON } = await import("./studio/concurrency");
-const { closeAllHarnesses } = await import("./studio/registry");
-const { closeAllE2bSandboxes } = await import("./studio/sandbox");
+const { finishHarnessRuns, drainHarnessRuns, SERVER_RESTART_REASON } = await import("./engine/concurrency");
+const { closeAllHarnesses } = await import("./engine/registry");
+const { closeAllE2bSandboxes } = await import("./engine/sandbox");
 const { allEventsFlushed } = await import("./runtime");
-const { startPublicTunnel } = await import("./studio/public-tunnel");
+const { startPublicTunnel } = await import("./engine/public-tunnel");
 
 // ---------- 进程锁：默认一个 DATA_DIR 一个进程；多实例按 INSTANCE_ID 分文件（server/process-lock.ts） ----------
 const lockName = process.env.INSTANCE_ID ? `.server-lock-${process.env.INSTANCE_ID.replace(/[^A-Za-z0-9_-]/g, "_")}` : ".server-lock";
@@ -151,11 +151,11 @@ try {
   process.exit(1);
 }
 // 启动收尾（限制 A）：上次退出时还在跑的本实例运行 → interrupted、清 activeRun；动作 expired / unknown；
-// 在时间预算内把会话里的陈旧操作落定（不重跑工具、不联系模型）。见 server/studio/recovery.ts。
-const { settleInterruptedRunsAtStartup } = await import("./studio/recovery");
+// 在时间预算内把会话里的陈旧操作落定（不重跑工具、不联系模型）。见 server/engine/recovery.ts。
+const { settleInterruptedRunsAtStartup } = await import("./engine/recovery");
 const settled = await settleInterruptedRunsAtStartup();
 // 实例心跳：本实例在途运行的心跳（多实例部署下别的实例据此判断谁死了）
-const { startInstanceHeartbeat } = await import("./studio/instance");
+const { startInstanceHeartbeat } = await import("./engine/instance");
 startInstanceHeartbeat();
 if (settled.settled + settled.failed + settled.pending > 0)
   log.info(
@@ -164,8 +164,8 @@ if (settled.settled + settled.failed + settled.pending > 0)
       (settled.pending ? `，${settled.pending} 个超出预算` : "") +
       (settled.failed || settled.pending ? "（将在下次发消息时再处理）" : ""),
   );
-// 数据保留期清理（server/studio/retention.ts）：过期运行的事件 / 追踪等明细、过期令牌
-(await import("./studio/retention")).startRetention();
+// 数据保留期清理（server/engine/retention.ts）：过期运行的事件 / 追踪等明细、过期令牌
+(await import("./engine/retention")).startRetention();
 // Agent 评估的队列运行器（排空时停下：不再认领新的评估，进行中的照常收尾）
 const stopEvalRunner = (await import("./evals/service")).startEvalRunner();
 lifecycle.markReady();

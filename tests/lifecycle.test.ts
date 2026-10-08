@@ -8,8 +8,8 @@ after(async () => {
   await teardownTestDb();
 });
 const lifecycle = await import("../server/lifecycle");
-const { runWithHarness, whenRunSettles } = await import("../server/studio/wiring");
-const { createSession } = await import("../server/studio/sessions");
+const { runWithHarness, whenRunSettles } = await import("../server/engine/wiring");
+const { createSession } = await import("../server/engine/sessions");
 const { ctx } = await seedWorkspace({ workspaceId: "ws_lifecycle", userId: "u_lc", name: "LC" });
 const { addAgent } = await import("./helpers/apps.ts");
 

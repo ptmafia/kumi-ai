@@ -1,6 +1,6 @@
 // 集成构建助手（docs/superpowers/specs/2026-10-07-integrations-design.md §5「用 AI 新建集成」）：
 // 开了「允许创建系统集成」（integrationCreator）的 Agent，每个工作空间一个，第一次用时自动建，id 记在工作空间设置 integrationBuilder.agentId。
-// 做法与应用构建助手一致（server/studio/apps/creation.ts ensureBuilderAgent）：锁工作空间行，并发只建一个；
+// 做法与应用构建助手一致（server/engine/apps/creation.ts ensureBuilderAgent）：锁工作空间行，并发只建一个；
 // 模型用工作空间第一个模型连接，没有就是演示模型（之后有了模型连接时自动换上）。
 import { repo } from "../db/data-source.ts";
 import { Workspaces } from "../db/entities.ts";

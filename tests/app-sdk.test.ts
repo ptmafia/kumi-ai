@@ -5,7 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 // @ts-ignore 零依赖 ESM，随模板打包进应用；类型见同目录 studio-sdk.d.ts
-import { createStudio, PROTOCOL, StudioError } from "../server/studio/builtin-skills/app-creator/templates/vite-ts/src/studio-sdk.js";
+import { createStudio, PROTOCOL, StudioError } from "../server/engine/builtin-skills/app-creator/templates/vite-ts/src/studio-sdk.js";
 
 type Listener = (e: { data: any; origin: string; source: any }) => void;
 /** 一对假 window：app.postMessage 送到 host 的监听器，反之亦然；origin 由发送方决定。 */

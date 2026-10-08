@@ -10,10 +10,10 @@ import {
   serializeConversation,
   formatSkillsForSystemPrompt,
 } from "@earendil-works/pi-agent-core";
-import { skillMetadata, SKILL_LOAD_HINT } from "./studio/skills-resources";
-import { mergeSkillLists, SANDBOX_SKILL_HINT } from "./studio/sandbox";
+import { skillMetadata, SKILL_LOAD_HINT } from "./engine/skills-resources";
+import { mergeSkillLists, SANDBOX_SKILL_HINT } from "./engine/sandbox";
 import type { Skill } from "@earendil-works/pi-agent-core";
-import { builtinModel, builtinStreamSimple } from "./studio/catalog";
+import { builtinModel, builtinStreamSimple } from "./engine/catalog";
 import { streamSimple as openaiStream } from "@earendil-works/pi-ai/api/openai-completions";
 import { streamSimple as anthropicStream } from "@earendil-works/pi-ai/api/anthropic-messages";
 import type {
@@ -48,7 +48,7 @@ import { skillFile } from "./skills";
 import { safeFetch, safeHeaders, readLimited } from "./network";
 import { connectMcp } from "./mcp";
 import { demoStream } from "./demo";
-import { withMandatoryReasoningRetry } from "./studio/model-retry";
+import { withMandatoryReasoningRetry } from "./engine/model-retry";
 import type { AgentConfig, OpenRouterModel, Resource, SkillConfig } from "../shared/types";
 
 export type ApprovalVerdict = { approved: boolean; reason: string };
@@ -244,7 +244,7 @@ export function packMemories(
 const MEMORY_BUDGET = 12000;
 /**
  * Task 17a（P0 修复）：这个函数原先未导出，只在本文件内部的 executeRun() 里被
- * 一次性使用。现在改成导出，供 server/studio/harness.ts 的 createHarness() 一并
+ * 一次性使用。现在改成导出，供 server/engine/harness.ts 的 createHarness() 一并
  * 复用，与 buildSystemPrompt() 一起构成"系统提示词组装"这一份对新旧两条运行时都
  * 生效的单一实现——不导出的话，新运行时只能照抄一份文案，未来任何一边改了措辞都
  * 会悄悄产生分歧（这正是 D2 缺口本身的成因：spec 要求的"组装函数，含技能与记忆"
@@ -265,8 +265,8 @@ export function memorySection(memories: { name: string; content: string }[]) {
 }
 /**
  * 与 executeRun() 里原来那个内联的 memoryList() 闭包逐行一致：只看启用中的、且
- * 属于工作空间共享或绑定在当前 agent 上的记忆。导出后 server/studio/harness.ts
- * 可以直接复用同一份过滤条件，不用另起一份可能漂移的拷贝（server/studio/tools.ts
+ * 属于工作空间共享或绑定在当前 agent 上的记忆。导出后 server/engine/harness.ts
+ * 可以直接复用同一份过滤条件，不用另起一份可能漂移的拷贝（server/engine/tools.ts
  * 里已经有一份供 search_memory/remember 等工具使用的等价实现，两者过滤条件必须
  * 保持一致，但服务于不同层——工具那份读的是 StudioToolContext，这份读裸
  * ctx+agentId，供构造 harness 时的系统提示词组装使用）。
@@ -279,7 +279,7 @@ export async function agentMemories(ctx: Context, agentId: string): Promise<Reso
 }
 /**
  * 系统提示词四段拼接：Agent 自身指令 + 运行约束防注入文案 + 技能目录 + 记忆注入。
- * 与旧运行时（本文件的 executeRun()）和新运行时（server/studio/harness.ts 的
+ * 与旧运行时（本文件的 executeRun()）和新运行时（server/engine/harness.ts 的
  * createHarness()）共用同一份实现，避免出现"旧运行时按这个公式拼、新运行时另起
  * 一份、两边悄悄漂移"的问题——这正是 Task 17 只读分析里 P0 发现的缺口：新运行时
  * 曾经只传了 cfg.prompt，技能目录、记忆注入、运行约束文案全部缺失。文案改一处即
@@ -340,8 +340,8 @@ const openrouterHeaders = {
 };
 /**
  * withMandatoryReasoningRetry 及其依赖的 isMandatoryReasoningError /
- * MANDATORY_REASONING 已搬到 server/studio/model-retry.ts（Task 17 D 阶段）——
- * 唯一的生产消费方是 server/studio/models.ts，依赖方向与本文件相反，搬走后旧运行
+ * MANDATORY_REASONING 已搬到 server/engine/model-retry.ts（Task 17 D 阶段）——
+ * 唯一的生产消费方是 server/engine/models.ts，依赖方向与本文件相反，搬走后旧运行
  * 时的下一步清理才不会连带删掉它们。这里只保留 streamFor（旧运行时自己的用法），
  * 从新位置 import 复用同一份自愈实现。
  */
@@ -544,7 +544,7 @@ async function awaitRun(
 /**
  * Task 17a（P1 修复）：脱敏正则本身从 safeError() 里拆出来单独导出——safeError()
  * 只覆盖"从一个 unknown 值取 message"这一种输入形状，但 harness 路径
- * （server/studio/wiring.ts 的 driveStudioRun、server/studio/tools.ts 的
+ * （server/engine/wiring.ts 的 driveStudioRun、server/engine/tools.ts 的
  * call_agent）在落库/emit 之前，finalError 已经是拼好的字符串（可能来自
  * `driven.value.outcome.error?.message`，不是一个可以传给 safeError() 的
  * Error/unknown 值），需要直接对字符串做同一套脱敏。已用真实场景验证过这个缺口

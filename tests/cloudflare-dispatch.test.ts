@@ -69,7 +69,7 @@ test("商店快照的脚本名 s-<12 位 hex> 同样按路径分发（含 Refere
 });
 
 // ---- 应用工具调用（spec 2026-10-06 §8.3）：分发 Worker 验 Studio 的签名，把出网白名单作为 outbound 参数传下去 ----
-const { signToolRequest } = await import("../server/studio/apps/tool-sign.ts");
+const { signToolRequest } = await import("../server/engine/apps/tool-sign.ts");
 const SECRET = "dispatch-secret-for-tests";
 function capturingEnv() {
   const calls: { name: string; allow: string; verified: string | null; path: string; body: string }[] = [];

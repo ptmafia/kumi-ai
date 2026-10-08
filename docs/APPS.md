@@ -12,7 +12,7 @@
 
 ## 创建
 
-内置技能 `app-creator`（`server/studio/builtin-skills/app-creator/`）：Agent 有沙箱工具、平台与空间都开了应用发布时自动提供。
+内置技能 `app-creator`（`server/engine/builtin-skills/app-creator/`）：Agent 有沙箱工具、平台与空间都开了应用发布时自动提供。
 模板 `templates/vite-ts/` 带 `studio-sdk.js`、`studio-app.json`、相对路径构建。`publish_app` 读取项目里的 `studio-app.json`（发布目录或上两级），
 发布后为作者自动安装并固定，作者的插槽默认绑定当前 Agent。资产库里的 HTML 资产「发布为应用」成为没有权限的纯展示应用。
 
@@ -20,7 +20,7 @@
 
 - 应用页 `#/apps/res:<id>`：授权页（权限说明、插槽绑定）→ 应用栏 + `AppFrame`（`src/components/AppFrame.tsx`，固定 sandbox，只接受 https）。
 - SDK ↔ 宿主桥（`src/features/apps/bridge.ts`）：只处理来自当前 AppFrame 且 origin 等于应用发布地址的消息；握手后转发到 `POST /api/apps/:ref/invoke`。
-- 能力清单（`server/studio/apps/capabilities.ts`）：
+- 能力清单（`server/engine/apps/capabilities.ts`）：
 
 | 能力 | 权限 |
 |---|---|
@@ -44,7 +44,7 @@
 
 - manifest 声明 `tools`（名称、说明、JSON Schema 参数、`effect: read | write`、可选 `approval`）与 `network`（工具代码的出网白名单，精确主机名）；
   实现写在 `studio-app.json` 旁的 `tools.js`（单文件 ESM）。发布时进构建产物（`/.studio/tools.js`，不对外暴露），与 Studio 的包装器
-  （`server/studio/apps/tool-wrapper.ts`）作为同一个 Workers for Platforms 脚本的两个模块上传；商店快照同样带上。
+  （`server/engine/apps/tool-wrapper.ts`）作为同一个 Workers for Platforms 脚本的两个模块上传；商店快照同样带上。
 - 用户在应用页「权限 → 给 Agent 用的工具」里勾选 Agent（`app_installs.toolAgents`，按人）。Agent 运行时按「本次运行的用户」的安装编译成 harness 工具
   `app_<应用名>_<哈希>__<工具名>`；写入类一律审批；API Key 触发的运行不带应用工具。
 - 调用链：Studio 签名（`CF_DISPATCH_SECRET`，HMAC 覆盖时间戳、脚本名、白名单、正文哈希，5 分钟时间窗）→ 分发 Worker 验签、按次把白名单交给 outbound Worker

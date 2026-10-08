@@ -284,7 +284,7 @@ test("F9 buildTurns：pendingUser 时追加一轮 pending 用户消息，上一�
   assert.equal(turns[1].running, true);
 });
 
-// I5：历史运行的失败与超时原因。detail.runs[].status / .error 的实际取值见 server/studio/wiring.ts：
+// I5：历史运行的失败与超时原因。detail.runs[].status / .error 的实际取值见 server/engine/wiring.ts：
 // failed 带 harness 层的错误；cancelled 的 error 是"用户停止了运行"或"已达到运行时间上限"。
 const errorsOf = (turns: any[]) => turns.at(-1).items.filter((i: any) => i.type === "error");
 const noticesOf = (turns: any[]) => turns.at(-1).items.filter((i: any) => i.type === "notice");

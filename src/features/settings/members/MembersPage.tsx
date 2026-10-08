@@ -137,7 +137,7 @@ export function MembersPage({ data }: { data: Bootstrap }) {
       {load.status === "error" && <LoadError what={t("成员列表")} message={load.message} onRetry={() => void reload()} />}
       {load.status === "ready" && (
         <>
-          <div className="mx-4 md:mx-8 mb-3 flex flex-wrap items-center gap-3">
+          <div className="mx-4 md:mx-8 mb-3 flex shrink-0 flex-wrap items-center gap-3">
             <SearchInput value={query} onChange={setQuery} placeholder={t("搜索姓名或邮箱")} className="w-60" />
             <FilterChips aria-label={t("按角色筛选")} value={role} onChange={setRole} options={memberRoleOptions(allMembers)} />
             <span className="ml-auto text-caption tabular-nums text-ink-3">{membersCountText(allMembers.length, allInvites.length)}</span>
@@ -159,7 +159,7 @@ export function MembersPage({ data }: { data: Bootstrap }) {
             </div>
           )}
           {shownMembers.length > 0 && (
-          <ul aria-label={t("成员")} className="mx-4 md:mx-8 mt-0 mb-4 list-none overflow-hidden rounded-lg border border-border-soft bg-surface p-0">
+          <ul aria-label={t("成员")} className="mx-4 md:mx-8 mt-0 mb-4 list-none shrink-0 overflow-hidden rounded-lg border border-border-soft bg-surface p-0">
             {shownMembers.slice(0, limit).map((m) => (
               <li key={m.id} className="flex items-center gap-3 border-b border-divider px-4 py-3 last:border-0">
                 <span aria-hidden className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-selected text-ui font-medium text-ink-2">
@@ -217,9 +217,9 @@ export function MembersPage({ data }: { data: Bootstrap }) {
             </div>
           )}
           {shownInvites.length > 0 && (
-            <section className="mx-4 md:mx-8 mb-4">
+            <section className="mx-4 md:mx-8 mb-4 shrink-0">
               <h2 className="m-0 mb-2 text-ui font-semibold text-ink-2">{t("待接受的邀请")}</h2>
-              <ul aria-label={t("待接受的邀请")} className="m-0 list-none overflow-hidden rounded-lg border border-border-soft bg-surface p-0">
+              <ul aria-label={t("待接受的邀请")} className="m-0 list-none shrink-0 overflow-hidden rounded-lg border border-border-soft bg-surface p-0">
                 {shownInvites.map((i) => (
                   <li key={i.id} className="flex items-center gap-3 border-b border-divider px-4 py-3 last:border-0">
                     <div className="min-w-0 flex-1">

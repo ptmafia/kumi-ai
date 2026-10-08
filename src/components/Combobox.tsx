@@ -131,6 +131,19 @@ export function ComboboxPanel({
   const selectedIndex = items.findIndex((o) => o.value === value);
   const [active, setActive] = useState(() => (selectedIndex >= 0 ? selectedIndex : moveActive(-1, "ArrowDown", items) ?? -1));
   const listRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  // Esc 有关键词时先清空：在 window 的捕获阶段处理，赶在弹层 / 对话框（document 捕获阶段）关闭之前
+  useEffect(() => {
+    if (!query) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape" || isImeComposing(e) || document.activeElement !== inputRef.current) return;
+      e.preventDefault();
+      e.stopPropagation();
+      onQuery("");
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [query, onQuery]);
 
   // 关键词变了：高亮回到第一项（不搜索时回到当前选中的项）
   const lastQuery = useRef(query);
@@ -169,6 +182,7 @@ export function ComboboxPanel({
         <div className="relative border-b border-divider p-2">
           <Search aria-hidden className="pointer-events-none absolute top-1/2 left-4.5 size-4 -translate-y-1/2 text-ink-4" />
           <input
+            ref={inputRef}
             type="text"
             role="combobox"
             aria-expanded
@@ -330,13 +344,6 @@ export function Combobox({
         side={side}
         align={align}
         className={cn("flex max-h-[min(480px,var(--radix-popover-content-available-height))] w-(--radix-popover-trigger-width) min-w-72 flex-col overflow-hidden p-0", contentClassName)}
-        onEscapeKeyDown={(e) => {
-          // 有关键词时 Esc 先清空，再按一次才关
-          if (query) {
-            e.preventDefault();
-            setQuery("");
-          }
-        }}
         onCloseAutoFocus={onCloseAutoFocus}
       >
         <ComboboxPanel

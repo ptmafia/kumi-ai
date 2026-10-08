@@ -8,7 +8,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { EmptyState } from "@/components/EmptyState";
 import { PermissionNote } from "@/components/PermissionNote";
 import { Button } from "@/components/ui/button";
-import { canEdit as canEditRole } from "@/app/permissions";
+import { canEdit as canEditRole, canRun } from "@/app/permissions";
 import { toHash } from "@/app/routes";
 import { go, replaceRoute } from "@/app/useRoute";
 import { t } from "@/lib/i18n";
@@ -18,7 +18,7 @@ import { useAgentActions } from "../agentActions";
 import { EMPTY_DEBUG, SAVE_AND_RETRY, handoffDraft, peekEditorHandoff, setEditorHandoff, takeEditorHandoff, unsavedBarState, type DebugStatus } from "../debug";
 import { deleteBlockedReason } from "../listModel";
 import { FIELD_LABEL, joinList, type DraftKey } from "../model";
-import { publishBlockers, unpublishImpact } from "../publish";
+import { canStartWith, publishBlockers, unpublishImpact } from "../publish";
 import { post } from "@/api";
 import { activeSection, fieldBaseKey, fieldDomId, sectionDomId, sectionLabel, type SectionId } from "../sections";
 import { BasicSection, PromptSection } from "./BasicSections";
@@ -296,7 +296,8 @@ export function AgentEditorPage({ data, agentId, section, refresh }: { data: Boo
         saving={form.saving}
         saveDisabledReason={removed ? t("这个 Agent 已被删除，无法保存") : form.canSave ? null : t("没有需要保存的更改")}
         onBack={() => go({ name: "agents" })}
-        onStart={original && canEdit && !removed ? () => go({ name: "home", agentId: original.id }) : undefined}
+        // 成员也能用（K-23），但草稿只有对它有编辑权限的人能用（与首页、列表、服务端一致）
+        onStart={original && !removed && canRun(data.workspace.role) && canStartWith(original) ? () => go({ name: "home", agentId: original.id }) : undefined}
         onPublish={original && !removed ? () => setPublishing("publish") : undefined}
         onUnpublish={original && !removed ? () => setPublishing("unpublish") : undefined}
         dirty={form.dirty}
@@ -309,7 +310,11 @@ export function AgentEditorPage({ data, agentId, section, refresh }: { data: Boo
         deleteBlockedReason={original ? deleteBlockedReason(original.id, data.sessions) : null}
       />
       {!canEdit && (
-        <PermissionNote className="mx-5 mt-3">{data.workspace.role === "member" ? t("你是成员：可以使用这个 Agent、查看全部配置，但不能修改。需要编辑请联系工作空间的所有者或编辑者。") : t("你是查看者：可以查看全部配置，但不能修改。需要编辑请联系工作空间的所有者或编辑者。")}</PermissionNote>
+        <PermissionNote className="mx-5 mt-3">{data.workspace.role === "member"
+            ? original && !canStartWith(original)
+              ? t("你是成员：这个 Agent 还是草稿，发布后才能用它开始会话；可以查看全部配置，但不能修改。")
+              : t("你是成员：可以使用这个 Agent、查看全部配置，但不能修改。需要编辑请联系工作空间的所有者或编辑者。")
+            : t("你是查看者：可以查看全部配置，但不能修改。需要编辑请联系工作空间的所有者或编辑者。")}</PermissionNote>
       )}
       {removed && (
         <p role="alert" className="mx-5 mt-3 mb-0 flex items-center gap-2 rounded-md border border-warn-border bg-warn-surface px-3 py-2 text-ui text-warn-fg">

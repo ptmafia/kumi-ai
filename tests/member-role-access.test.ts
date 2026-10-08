@@ -45,6 +45,12 @@ const call = async (cookie: string, path: string, method = "GET", body?: unknown
   return { status: r.status, body: json };
 };
 const agentId = await addAgent(owner, "周报助手");
+// 成员只能用已发布的 Agent（草稿要编辑权限，review-a 的发布规范）：这里的场景用已发布的
+{
+  const { updateResource } = await import("../server/store");
+  const { defaultAgent } = await import("../shared/types");
+  await updateResource({ ...owner, role: "owner" }, agentId, "周报助手", { ...defaultAgent, providerId: "demo", status: "ready" });
+}
 // 编辑权限对全员开放的 Agent：成员也只能查看（配置类按角色封顶）
 await call(OWNER, `/assets/${agentId}/sharing`, "PUT", { visibility: "edit" });
 

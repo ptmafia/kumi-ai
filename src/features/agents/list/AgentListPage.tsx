@@ -61,7 +61,7 @@ export function AgentListPage({ data, refresh }: { data: Bootstrap; refresh: () 
         {!canEdit && agents.length > 0 && (
           <PermissionNote>
             {data.workspace.role === "member"
-              ? t("你是成员：可以用 Agent 开始会话、查看配置；新建、编辑、复制和删除需要所有者或编辑者权限。")
+              ? t("你是成员：可以用已发布的 Agent 开始会话、查看配置；新建、编辑、复制和删除需要所有者或编辑者权限。")
               : t("你是查看者：可以查看 Agent 的配置；新建、编辑、复制、删除和开始会话需要所有者或编辑者权限。")}
           </PermissionNote>
         )}

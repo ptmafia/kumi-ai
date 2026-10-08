@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
-import { COMPOSER_HINT, SEND_KEY_STORAGE, composerLimitHint, parseSendKey, pasteIntent, sendHint, shouldSubmitOnKey, type ComposerMode, type SendKey } from "./composerMode";
+import { COMPOSER_HINT, SEND_KEY_STORAGE, composerLimitHint, parseSendKey, pasteIntent, pickerPlacement, sendHint, shouldSubmitOnKey, type ComposerMode, type SendKey } from "./composerMode";
 import { isImeComposing } from "@/lib/ime";
 import { readStorage, writeStorage } from "@/lib/storage";
 import { matchCommands, selectedCommand, type SlashCommand } from "./slash";
@@ -93,6 +93,23 @@ export function Composer(p: Props) {
   const pickerHandle = useRef<PickerHandle>(null);
   /** 资产选择：inline = 输入 @ 唤起（查询词是 @ 后面的字）；否则是点按钮打开（自带搜索框） */
   const [picker, setPicker] = useState<{ inline: true; mention: { start: number; query: string } } | { inline: false } | null>(null);
+  // @ 选择器往上还是往下弹：首页输入框靠近窗口顶部时上方放不下（pickerPlacement）
+  const [placement, setPlacement] = useState<{ side: "above" | "below"; maxHeight: number }>({ side: "above", maxHeight: 420 });
+  const pickerOpen = !!picker;
+  useLayoutEffect(() => {
+    if (!pickerOpen) return;
+    const measure = () => {
+      const r = root.current?.getBoundingClientRect();
+      if (r) setPlacement(pickerPlacement({ top: r.top, bottom: r.bottom, viewportHeight: window.innerHeight }));
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    window.addEventListener("scroll", measure, true);
+    return () => {
+      window.removeEventListener("resize", measure);
+      window.removeEventListener("scroll", measure, true);
+    };
+  }, [pickerOpen]);
   // 点在输入框外面：关掉资产选择
   useEffect(() => {
     if (!picker) return;
@@ -206,8 +223,9 @@ export function Composer(p: Props) {
         </div>
       )}
       {picker && canReference && (
-        <div className="absolute inset-x-0 bottom-full z-30 mb-2">
+        <div className={cn("absolute inset-x-0 z-30", placement.side === "above" ? "bottom-full mb-2" : "top-full mt-2")}>
           <ReferencePicker
+            maxHeight={placement.maxHeight}
             inline={picker.inline}
             query={picker.inline ? picker.mention.query : undefined}
             selectedIds={new Set(references.map((r) => r.id))}

@@ -79,9 +79,9 @@ test("9. 被取代的卡片默认收起成一行「已被下面的卡片取代�
 
 test("4. read_attachment 的步骤名用文件名（不显示 up_ 开头的附件 id），摘要写读了几行", () => {
   assert.equal(referenceStepName("read_attachment", { id: "up_0123456789abcdef0123" }, undefined), "读取附件");
-  assert.equal(referenceStepName("read_attachment", { id: "channels.csv" }, undefined), "读取附件「channels.csv」");
+  assert.equal(referenceStepName("read_attachment", { id: "channels.csv" }, undefined), "读取「channels.csv」");
   const result = JSON.stringify({ id: "up_0123456789abcdef0123", name: "channels.csv", type: "table", columns: ["渠道"], rows: [{ 渠道: "Meta" }, { 渠道: "Google" }], totalRows: 2, offset: 0, truncated: false });
-  assert.equal(referenceStepName("read_attachment", { id: "up_0123456789abcdef0123" }, result), "读取附件「channels.csv」");
+  assert.equal(referenceStepName("read_attachment", { id: "up_0123456789abcdef0123" }, result), "读取「channels.csv」");
   assert.equal(referenceStepSummary("read_attachment", result), "读取「channels.csv」：2 行");
   const page = JSON.stringify({ name: "big.csv", rows: new Array(200).fill({}), totalRows: 600, offset: 200 });
   assert.equal(referenceStepSummary("read_reference", page), "读取「big.csv」：第 201–400 行（共 600 行）");

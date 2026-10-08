@@ -813,7 +813,7 @@ try {
         const row = page.locator("[data-superseded]").first();
         await row.waitFor({ timeout: 15000 });
         if ((await page.locator("[data-superseded] [data-card]").count()) !== 0) throw new Error(`[${label}] 被取代的卡片应默认收起`);
-        const step = page.getByText(/读取附件「channels\.csv」|Read attachment "channels\.csv"|添付ファイル「channels\.csv」を読み込み/).first();
+        const step = page.getByText(/「channels\.csv」を読み込み|读取「channels\.csv」|Read "channels\.csv"/).first();
         await step.waitFor({ timeout: 10000 });
         await step.evaluate((el) => el.scrollIntoView({ block: "start" }));
         await page.waitForTimeout(150);

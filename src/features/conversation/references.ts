@@ -128,7 +128,8 @@ export function referenceStepName(toolName: string, args: Record<string, unknown
     // 附件 id（up_…）对人没有意义：有结果用结果里的文件名，模型传的是文件名时用它
     const arg = String(args?.id ?? "");
     const name = (typeof parsed?.name === "string" && parsed.name) || (arg && !/^up_[a-f0-9]{20}$/.test(arg) ? arg : "");
-    return name ? t("读取附件「{name}」", { name }) : t("读取附件");
+    // 步骤行前面已经有类型「附件」，名字不再重复
+    return name ? t("读取「{name}」", { name }) : t("读取附件");
   }
   if (toolName === "search_references") {
     const q = typeof args?.query === "string" ? args.query.trim() : "";

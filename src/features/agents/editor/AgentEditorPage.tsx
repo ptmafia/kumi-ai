@@ -40,6 +40,9 @@ type Created = { saved: Resource<AgentConfig>; send: string | null };
 const announceCreated = (saved: Resource<AgentConfig>) =>
   toast.success(t("Agent 已保存"), { action: { label: t("打开"), onClick: () => go({ name: "agent", agentId: saved.id }) } });
 
+/** 定位到的控件短暂高亮（ring 不占布局） */
+const SECTION_HIGHLIGHT = ["ring-2", "ring-accent-ink", "ring-offset-2"];
+
 const motion = (): ScrollBehavior => (window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
 
 /**
@@ -58,7 +61,7 @@ function focusField(field: string) {
 }
 
 /** Agent 编辑器（spec §9）：左边约 52% 是配置，右栏是调试对话（DebugPanel，查看者没有）。 */
-export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; agentId: string; refresh: () => Promise<void> }) {
+export function AgentEditorPage({ data, agentId, section, refresh }: { data: Bootstrap; agentId: string; section?: SectionId; refresh: () => Promise<void> }) {
   const isNew = agentId === "new";
   const canEdit = canEditRole(data.workspace.role);
   // 新建保存后交接过来的内容（裁定 M2-12，终审 Minor 1、2）：渲染时先读一份给表单和调试框做初始值，下面的 effect 再取走
@@ -90,6 +93,7 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
     askOverwrite: overwrite.ask,
     onInvalid: focusField,
     initialDraft: (base) => handoffDraft(base, handoff),
+    defaultProviderId: data.settings.defaultProviderId,
   });
   const blocking = canEdit && form.dirty && !removed;
   // 离开确认框开着时新建保存成功了：等用户选完再决定换到新地址还是只提示（终审 I1）
@@ -232,6 +236,22 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
     if (el && "onscrollend" in window) el.addEventListener("scrollend", unlock, { once: true });
     else timer = setTimeout(unlock, 800);
   };
+
+  // 带 ?section= 打开（首页「去选择模型」，走查 K-05）：滚到那一区；模型与运行区再聚焦「模型连接」下拉并高亮 2 秒
+  useEffect(() => {
+    if (!section || (!isNew && !original)) return;
+    const frame = requestAnimationFrame(() => {
+      jump(section);
+      if (section !== "runtime") return;
+      const el = document.getElementById(fieldDomId("providerId"));
+      if (!el) return;
+      el.focus({ preventScroll: true });
+      el.classList.add(...SECTION_HIGHLIGHT);
+      setTimeout(() => el.classList.remove(...SECTION_HIGHLIGHT), 2000);
+    });
+    return () => cancelAnimationFrame(frame);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 只在打开时定位一次
+  }, []);
 
   if (isNew && !canEdit)
     return (

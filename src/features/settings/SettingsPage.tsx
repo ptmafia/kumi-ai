@@ -20,7 +20,7 @@ import { SETTINGS_LABEL, resolveSettingsTab, visibleSettingsTabs } from "./nav";
  * 工作空间设置 #/settings/:tab（spec §12.1）：左侧二级导航，顶部是工作空间名称。
  * 非所有者只看得到"模型连接"和"数据与存储"，页顶有一条说明；直接访问其他子页时就地换成"模型连接"（不留历史）。
  */
-export function SettingsPage({ tab, data, refresh }: { tab: SettingsTab; data: Bootstrap; refresh: () => Promise<void> }) {
+export function SettingsPage({ tab, add, data, refresh }: { tab: SettingsTab; add?: true; data: Bootstrap; refresh: () => Promise<void> }) {
   const role = data.workspace.role;
   const tabs = visibleSettingsTabs(role);
   const shown = resolveSettingsTab(tab, role);
@@ -57,7 +57,7 @@ export function SettingsPage({ tab, data, refresh }: { tab: SettingsTab; data: B
           </PermissionNote>
         )}
         {shown === "models" ? (
-          <ProvidersPage data={data} refresh={refresh} />
+          <ProvidersPage data={data} refresh={refresh} openAdd={add} />
         ) : shown === "members" ? (
           <MembersPage data={data} />
         ) : shown === "api-keys" ? (

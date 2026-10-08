@@ -182,6 +182,9 @@ export function providerPills(r: Resource): Pill[] {
   ];
 }
 
-/** 测试成功："连接成功：" + 回复的前 70 个字（基线 §6）。 */
-export const testSuccessText = (message: string) => t("连接成功：{message}", { message: message.slice(0, 70) });
+/**
+ * 测试成功：一句结论（走查 K-04：之前是「连接成功：」+ 模型回复原文，原文会是 Markdown、在抽屉里横向溢出）。
+ * 回复原文放进抽屉里可展开的「查看测试回复」。
+ */
+export const testSuccessText = (_message: string) => t("连接成功，模型可以正常回答");
 export const testFailureText = (message: string) => t("连接测试失败：{message}，请检查 Base URL、API Key 与网络连通性", { message });

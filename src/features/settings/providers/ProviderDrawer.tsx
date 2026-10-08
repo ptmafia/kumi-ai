@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { api, post, put } from "@/api";
 import { LONG_TIMEOUT_MS } from "@/lib/apiClient";
 import { t } from "@/lib/i18n";
-import type { CatalogProvider, OpenRouterModel, Resource } from "../../../../shared/types";
+import type { Bootstrap, CatalogProvider, OpenRouterModel, Resource } from "../../../../shared/types";
 import { Drawer } from "@/components/Drawer";
 import { drawerSubject, remoteSaveReason, saveRequest } from "@/components/remoteChangeState";
 import { StatusPill } from "@/components/StatusPill";
@@ -11,14 +11,17 @@ import { useDiscardGuard } from "@/components/useDiscardGuard";
 import { useRemoteChange } from "@/components/useRemoteChange";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { ApplyModelDialog } from "./ApplyModelDialog";
 import { ProviderFields } from "./ProviderFields";
 import { PROVIDER_FIELD_DOM, canSubmitProvider, providerDraftFrom, testFailureText, testSuccessText, toProviderPayload, validateProvider } from "./providerForm";
 
-type TestResult = { ok: true; text: string } | { ok: false; text: string };
+/** reply：测试时模型的回复原文（成功时放进可展开的「查看测试回复」，走查 K-04） */
+type TestResult = { ok: true; text: string; reply: string } | { ok: false; text: string };
 
 /**
  * 模型连接抽屉（spec §12.2）。「保存并测试」：后端只能测已保存的配置，所以先保存再测；结果留在抽屉里，同时 toast（裁定 M3-18）。
  * 新建后第一次保存成功，抽屉就地换成这个连接（onSaved 回传 id），不关也不重新挂载，测试结果不丢。
+ * 测试成功后给下一步（走查 K-04）：页脚换成「完成」与主按钮「让 Agent 用它」（ApplyModelDialog）。
  *
  * 会发请求的入口（按 Enter、「保存」、「保存并测试」）都先过 canSubmitProvider，并用 ref 挡住重入
  * （与 connections/ConnectionDrawer.tsx 同一套写法）：只读、没有改动、忙碌中、正在关闭（open 已经是 false，
@@ -32,6 +35,7 @@ type TestResult = { ok: true; text: string } | { ok: false; text: string };
  */
 export function ProviderDrawer({
   provider,
+  data,
   open,
   readOnly,
   refresh,
@@ -39,6 +43,7 @@ export function ProviderDrawer({
   onSaved,
 }: {
   provider: Resource | null;
+  data: Bootstrap;
   /** 是否处于打开状态：抽屉关闭后调用方会继续渲染这个组件播完退场动画，这时 open 已经是 false。 */
   open: boolean;
   readOnly: boolean;
@@ -52,6 +57,7 @@ export function ProviderDrawer({
   const [busy, setBusy] = useState<"save" | "test" | null>(null);
   const [result, setResult] = useState<TestResult | null>(null);
   const [catalogue, setCatalogue] = useState<OpenRouterModel[]>([]);
+  const [applying, setApplying] = useState(false);
   // open 参与判断：关闭后（哪怕还在播退场动画）不再算"脏"，关闭确认、canSubmit 都该立刻失效
   const dirty = !readOnly && open && JSON.stringify(draft) !== JSON.stringify(base);
   const latestDraft = useRef(draft);
@@ -166,7 +172,7 @@ export function ProviderDrawer({
       setResult(null);
       try {
         const r = await post<{ message: string }>(`/providers/${target.id}/test`, {}, { timeoutMs: LONG_TIMEOUT_MS });
-        setResult({ ok: true, text: testSuccessText(r.message) });
+        setResult({ ok: true, text: testSuccessText(r.message), reply: r.message });
         toast.success(testSuccessText(r.message));
       } catch (e) {
         const text = testFailureText((e as Error).message);
@@ -188,12 +194,27 @@ export function ProviderDrawer({
         busy={!!busy}
         eyebrow={t("模型连接")}
         title={shown?.name ?? t("添加模型连接")}
-        description={readOnly ? t("只有工作空间所有者可以修改模型连接。") : t("保存后，在 Agent 的「模型与运行」里选择它；不会自动切换已有 Agent。")}
+        description={readOnly ? t("只有工作空间所有者可以修改模型连接。") : t("保存并测试通过后，可以让现有的 Agent 改用它。")}
         footer={
           readOnly ? (
             <Button variant="secondary" className="ml-auto" onClick={onClose}>
               {t("关闭")}
             </Button>
+          ) : result?.ok && existing && !dirty && !deletedElsewhere ? (
+            // 测试通过、没有未保存的改动：给下一步，而不是停在原地（走查 K-04）
+            <div className="flex w-full items-center gap-2">
+              <Button variant="ghost" disabled={!canRunTest} onClick={() => void saveAndTest()}>
+                {busy === "test" && <Spinner label={t("测试中…")} className="size-3.5" />}
+                {t("测试")}
+              </Button>
+              <span className="ml-auto" />
+              <Button variant="secondary" disabled={!!busy} onClick={onClose}>
+                {t("完成")}
+              </Button>
+              <Button disabled={!!busy} onClick={() => setApplying(true)}>
+                {t("让 Agent 用它")}
+              </Button>
+            </div>
           ) : (
             <div className="flex w-full items-center gap-2">
               <Button variant="ghost" disabled={!canRunTest} onClick={() => void saveAndTest()}>
@@ -217,7 +238,17 @@ export function ProviderDrawer({
         {result && (
           <div role="status" className="mb-4">
             {result.ok ? (
-              <StatusPill tone="ok">{result.text}</StatusPill>
+              <div className="flex flex-col gap-2">
+                <StatusPill tone="ok" className="self-start">
+                  {result.text}
+                </StatusPill>
+                {result.reply && (
+                  <details className="text-caption text-ink-3">
+                    <summary className="cursor-pointer select-none">{t("查看测试回复")}</summary>
+                    <p className="mt-1.5 mb-0 max-h-40 overflow-y-auto rounded-md bg-surface-2 px-3 py-2 whitespace-pre-wrap break-words text-ink-2">{result.reply}</p>
+                  </details>
+                )}
+              </div>
             ) : (
               <p className="m-0 rounded-md bg-err-surface px-3 py-2 text-ui text-err-fg">{result.text}</p>
             )}
@@ -238,6 +269,10 @@ export function ProviderDrawer({
       </Drawer>
       {guard.dialog}
       {remote.dialog}
+      {applying && existing && <ApplyModelDialog provider={existing} data={data} refresh={refresh} onClose={() => setApplying(false)} onDone={() => {
+        setApplying(false);
+        onClose();
+      }} />}
     </>
   );
 }

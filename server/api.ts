@@ -622,6 +622,16 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       await audit(ctx, "settings.sharing", ctx.workspaceId, { publicLinks: b.publicLinks, activePublicLinks: await activePublicLinkCount(ctx.workspaceId) });
       return send(res, { publicLinks: b.publicLinks });
     }
+    // 工作空间默认模型（走查 K-03）：新建 Agent、构建助手默认用它；providerId 为 null 时清空（回到第一个有密钥的连接）
+    if (parts[0] === "settings" && parts[1] === "default-model" && parts.length === 2 && method === "PATCH") {
+      requireOwner(ctx);
+      const b = parse(z.object({ providerId: z.string().min(1).max(100).nullable() }), await json(req, 1000));
+      if (b.providerId) await resource(ctx, b.providerId, "provider");
+      const { setDefaultProviderId } = await import("./default-model");
+      await setDefaultProviderId(ctx.workspaceId, b.providerId);
+      await audit(ctx, "settings.defaultModel", b.providerId ?? ctx.workspaceId, { providerId: b.providerId });
+      return send(res, { defaultProviderId: b.providerId });
+    }
     if (parts[0] === "settings" && !parts[1] && method === "PATCH") {
       requireOwner(ctx);
       // 执行服务三种模式：external = 自建执行服务（URL + Token）；e2b = 内置 E2B（只需 API Key + 可选模板）；

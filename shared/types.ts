@@ -272,6 +272,11 @@ export type Bootstrap = {
     allowPrivateIntegrations: boolean;
     /** 分享设置（工作空间所有者在「设置 · 分享」里改）：是否允许公开链接 */
     sharing?: { publicLinks?: boolean };
+    /** 工作空间默认模型（所有者在「设置 → 模型连接」里设；为空时按 shared/default-model.ts 取第一个有密钥的连接） */
+    defaultProviderId?: string | null;
+    /** 应用构建助手、集成构建助手的 Agent id（第一次用时建；首页默认选 Agent、技能勾选等据此排除它们） */
+    appBuilder?: { agentId?: string };
+    integrationBuilder?: { agentId?: string };
   };
   /** 应用即扩展：侧边栏固定的应用（按顺序） */
   apps: { pinned: PinnedApp[] };

@@ -1055,7 +1055,7 @@ test("http 类型工具：POST 请求带 JSON body、Authorization（来自解�
     "string",
     "应带上幂等键，与 before_tool 审批钩子算出的 actionId 同一公式",
   );
-  const expectedId = computeActionId(invocationStub.operationId, name, { q: "hello" });
+  const expectedId = computeActionId(invocationStub.operationId, "tc-http-post", name, { q: "hello" });
   assert.equal(lastToolHttpRequest!.headers["x-idempotency-key"], expectedId);
 });
 
@@ -2296,6 +2296,7 @@ test("run_skill_script 正常执行：打包全部技能文件、携带解密后
   // operationId 算出来的值完全一致——见 tools.ts 里 run_skill_script 的注释。
   const expectedId = computeActionId(
     invocationStub.operationId,
+    "tc-rss-ok",
     "run_skill_script",
     params,
   );

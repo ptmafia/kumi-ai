@@ -458,3 +458,31 @@ test("规则 12：写了 transition 的类名同时写 duration-fast / base / pa
     for (const { text, line } of stringLiterals(f.p, f.s)) if (TRANSITION.test(text) && !TOKEN_DURATION.test(text)) bad.push(`${f.p}:${line}: ${text.slice(0, 80)}`);
   assert.deepEqual(bad, []);
 });
+
+/**
+ * 规则 13：主按钮、主要操作一律墨色（用户决定 2026-10-09）。墨靛（accent-ink）只做焦点环与小点缀：
+ * 按钮没有 accent 这一档；实心的墨靛底只允许出现在下面这几处小面积点缀里。
+ */
+const ACCENT_FILL_ALLOWED: Record<string, string> = {
+  "src/app/Brand.tsx": "品牌 K 标记",
+  "src/app/Sidebar.tsx": "当前导航细条、侧栏计数徽标",
+  "src/features/apps/AppSidebarSection.tsx": "当前导航细条",
+  "src/app/NotificationsPopover.tsx": "未读圆点",
+  "src/features/connections/integrations/IntegrationOAuthSetup.tsx": "当前步骤的序号圆点",
+  "src/features/conversation/Composer.tsx": "上传进度条",
+};
+test("规则 13：按钮没有 accent（墨靛）一档，主按钮都是墨色", () => {
+  const button = readFileSync(join(SRC, "components/ui/button.tsx"), "utf8");
+  assert.doesNotMatch(button, /\baccent\s*:/, "buttonVariants 里不要有 accent");
+  const bad = code.filter((f) => /variant=\{?["']accent["']/.test(f.s)).map((f) => f.p);
+  assert.deepEqual(bad, []);
+});
+test("规则 13：实心墨靛底（bg-accent-ink）只出现在品牌标记、导航细条、计数徽标、未读点、步骤点、进度条", () => {
+  const bad: string[] = [];
+  for (const f of code) {
+    if (f.p in ACCENT_FILL_ALLOWED || f.p.startsWith("src/components/ui/")) continue;
+    for (const { text, line } of stringLiterals(f.p, f.s)) if (text.split(/\s+/).some((tok) => utilityOf(tok) === "bg-accent-ink")) bad.push(`${f.p}:${line}`);
+  }
+  assert.deepEqual(bad, []);
+  for (const p of Object.keys(ACCENT_FILL_ALLOWED)) assert.ok(existsSync(join(ROOT, p)), p);
+});

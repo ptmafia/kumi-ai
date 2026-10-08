@@ -19,7 +19,6 @@ export const buttonVariants = cva(
         ghost: "text-ink-2 hover:bg-hover hover:text-ink",
         danger: DANGER,
         "danger-soft": "bg-err-bg text-err-fg hover:bg-err-bg/80",
-        accent: `bg-accent-ink text-ink-inverse hover:bg-accent-ink/90 ${FILLED_DISABLED}`,
         link: "h-auto border-0 px-0 text-accent-ink underline underline-offset-4 hover:text-accent-ink/80",
       },
       size: {

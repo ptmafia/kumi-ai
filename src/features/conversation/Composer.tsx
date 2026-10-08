@@ -583,23 +583,23 @@ function PrimaryAction(p: Props & { tooLong: boolean }) {
   switch (p.mode) {
     case "idle":
       return p.sendLabel ? (
-        <Button variant="accent" disabled={!p.value.trim() || p.tooLong} onClick={p.onSend}>
+        <Button variant="primary" disabled={!p.value.trim() || p.tooLong} onClick={p.onSend}>
           <ArrowUp />
           {p.sendLabel}
         </Button>
       ) : (
-        <Button variant="accent" size="icon" aria-label={t("发送")} disabled={!p.value.trim() || p.tooLong} onClick={p.onSend}>
+        <Button variant="primary" size="icon" aria-label={t("发送")} disabled={!p.value.trim() || p.tooLong} onClick={p.onSend}>
           <ArrowUp />
         </Button>
       );
     case "sending":
       return p.sendLabel ? (
-        <Button variant="accent" disabled>
+        <Button variant="primary" disabled>
           <Spinner label={t("发送中…")} />
           {p.sendLabel}
         </Button>
       ) : (
-        <Button variant="accent" size="icon" aria-label={t("发送中…")} disabled>
+        <Button variant="primary" size="icon" aria-label={t("发送中…")} disabled>
           <Spinner label={t("发送中…")} />
         </Button>
       );
@@ -612,13 +612,13 @@ function PrimaryAction(p: Props & { tooLong: boolean }) {
     case "steer":
       return (
         <ButtonGroup>
-          <Button variant="accent" disabled={p.tooLong} onClick={() => p.onSteer("steer")}>
+          <Button variant="primary" disabled={p.tooLong} onClick={() => p.onSteer("steer")}>
             <CornerDownLeft />
             {t("插话")}
           </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="accent" size="icon" aria-label={t("其他发送方式")}>
+              <Button variant="primary" size="icon" aria-label={t("其他发送方式")}>
                 <ChevronUp />
               </Button>
             </DropdownMenuTrigger>

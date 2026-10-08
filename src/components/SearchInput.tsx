@@ -1,3 +1,4 @@
+import type * as React from "react";
 import { Search, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -10,6 +11,7 @@ export function SearchInput({
   className,
   autoFocus,
   "aria-label": ariaLabel,
+  ...inputProps
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -17,7 +19,7 @@ export function SearchInput({
   className?: string;
   autoFocus?: boolean;
   "aria-label"?: string;
-}) {
+} & Pick<React.ComponentProps<"input">, "onKeyDown" | "role" | "aria-expanded" | "aria-controls" | "aria-activedescendant" | "aria-autocomplete">) {
   return (
     <div className={cn("relative", className)}>
       <Search aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-ink-4" />
@@ -27,6 +29,7 @@ export function SearchInput({
         autoFocus={autoFocus}
         aria-label={ariaLabel ?? placeholder}
         placeholder={placeholder}
+        {...inputProps}
         onChange={(e) => onChange(e.target.value)}
         className="pr-8 pl-8 [&::-webkit-search-cancel-button]:hidden"
       />

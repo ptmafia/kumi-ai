@@ -26,11 +26,11 @@ const DRAWER_EXIT_MS = 180;
  * 列表（名称、slug、状态、我的连接状态、认证方式、动作数）、「用 AI 新建集成」、详情抽屉。
  * 抽屉由路由的 id 决定（#/connections/integrations?id=…）：资产库、会话卡片、通知都能直接打开某一个；关掉时换回不带 id 的地址。
  */
-export function IntegrationsTab({ data, refresh, routeId }: { data: Bootstrap; refresh: () => Promise<void>; routeId?: string }) {
+export function IntegrationsTab({ data, refresh, routeId, initialQuery = "" }: { data: Bootstrap; refresh: () => Promise<void>; routeId?: string; initialQuery?: string }) {
   const role = data.workspace.role;
   const owner = isOwner(role);
   const editor = canEditRole(role);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [creating, setCreating] = useState(false);
   const all = data.resources.filter((r) => r.kind === "integration");
   const list = filterIntegrations(all, query);

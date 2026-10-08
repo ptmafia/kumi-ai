@@ -5,10 +5,14 @@ import { TAB_LABEL } from "@/features/connections/model";
 import { CONNECTION_TABS, type Route, type SettingsTab } from "./routes";
 import { canRun, type Role } from "./permissions";
 import { canStartWith } from "@/features/agents/publish";
+import { sessionDisplayName } from "./sessions";
 
 /** 页面、设置项、系统集成（走查 K-06）：label 是界面上的真实名字（设置项写成「设置 → 模型连接」），keywords 是同义词 */
 export type PageHit = { key: string; label: string; route: Route; kind: "page" | "setting" | "integration" };
-export type SearchResult = { sessions: Session[]; agents: Resource[]; pages: PageHit[] };
+/** 本地匹配的结果（会话走服务端，见 sessionSearchPath）：agentsTotal / integrationsTotal 是截断前的数量（「查看全部」用） */
+export type SearchResult = { agents: Resource[]; agentsTotal: number; pages: PageHit[]; integrationsTotal: number };
+/** 每类最多列几个；被截断时末尾给「查看全部」 */
+export const SEARCH_LIMITS = { sessions: 8, agents: 6, pages: 8, integrations: 5, recent: 5 } as const;
 
 /** 设置项的同义词：用户会按「要做的事」搜（邀请同事、改密钥），不一定知道页面叫什么 */
 const SETTING_KEYWORDS: Record<SettingsTab, () => string> = {
@@ -57,39 +61,66 @@ function pageEntries(role: Role): (PageHit & { keywords: string })[] {
   return [...pages, ...settings];
 }
 
-/** 全局搜索（spec §5.2）：纯前端，数据来自 bootstrap。有查询时也搜页面、设置项与系统集成（走查 K-06）。 */
-export function searchEverything(
-  data: Pick<Bootstrap, "sessions" | "resources">,
-  query: string,
-  opts: { role: Role } = { role: "member" },
-): SearchResult {
+/**
+ * 全局搜索（spec §5.2）的本地部分：Agent、页面、设置项与系统集成（走查 K-06）。会话不在 bootstrap 里（规模化审查 S-03），
+ * 走服务端搜索（sessionSearchPath）。匹配函数先用现有的「小写 + 包含」，统一的匹配函数（拼音、假名）合并后替换。
+ */
+export function searchEverything(data: Pick<Bootstrap, "resources">, query: string, opts: { role: Role } = { role: "member" }): SearchResult {
   const q = query.trim().toLowerCase();
   // 「Agent · 开始新会话」只列我能用的：查看者不能发起会话（K-24）；草稿要能编辑它（成员对 Agent 最多查看，只列已发布的）
   const agents = canRun(opts.role) ? data.resources.filter((r) => r.kind === "agent" && canStartWith(r as Resource<AgentConfig>)) : [];
-  if (!q)
-    return {
-      sessions: data.sessions.filter((s) => !s.archived).slice(0, 5),
-      agents: agents.slice(0, 6),
-      pages: [],
-    };
-  const sessions = data.sessions
-    .filter((s) => s.name.toLowerCase().includes(q))
-    .sort((a, b) => a.archived - b.archived || b.updatedAt - a.updatedAt)
-    .slice(0, 8);
-  const matchedAgents = agents
-    .filter((a) => `${a.name} ${(a.data as any)?.description ?? ""}`.toLowerCase().includes(q))
-    .slice(0, 6);
+  if (!q) return { agents: agents.slice(0, SEARCH_LIMITS.agents), agentsTotal: agents.length, pages: [], integrationsTotal: 0 };
+  const matchedAgents = agents.filter((a) => `${a.name} ${(a.data as any)?.description ?? ""}`.toLowerCase().includes(q));
   // 名字命中排在只命中同义词的前面
   const entries = pageEntries(opts.role);
   const byName = entries.filter((p) => p.label.toLowerCase().includes(q));
   const byKeyword = entries.filter((p) => !byName.includes(p) && p.keywords.toLowerCase().includes(q));
-  const integrations: PageHit[] = data.resources
-    .filter((r) => r.kind === "integration" && `${r.name} ${(r.data as any)?.description ?? ""}`.toLowerCase().includes(q))
-    .slice(0, 5)
+  const matchedIntegrations = data.resources.filter((r) => r.kind === "integration" && `${r.name} ${(r.data as any)?.description ?? ""}`.toLowerCase().includes(q));
+  const integrations: PageHit[] = matchedIntegrations
+    .slice(0, SEARCH_LIMITS.integrations)
     .map((r) => ({ key: `integration:${r.id}`, label: r.name, route: { name: "connections", tab: "integrations", id: r.id }, kind: "integration" }));
-  const pages = [...byName, ...byKeyword].slice(0, 8).map(({ keywords: _k, ...p }) => p);
-  return { sessions, agents: matchedAgents, pages: [...pages, ...integrations] };
+  const pages = [...byName, ...byKeyword].slice(0, SEARCH_LIMITS.pages).map(({ keywords: _k, ...p }) => p);
+  return { agents: matchedAgents.slice(0, SEARCH_LIMITS.agents), agentsTotal: matchedAgents.length, pages: [...pages, ...integrations], integrationsTotal: matchedIntegrations.length };
 }
+
+/** ⌘K 的会话搜索：只搜真实会话（含已归档；名称与最后一次提问），最多 SEARCH_LIMITS.sessions 个 */
+export const sessionSearchPath = (q: string) =>
+  `/sessions?${new URLSearchParams({ kind: "conversation", archived: "all", limit: String(SEARCH_LIMITS.sessions), q: q.trim() })}`;
+
+/** 结果列表里的一行：方向键在这些行之间移动（跳过组标题），回车打开 route */
+export type SearchItem = {
+  id: string;
+  group: "pages" | "sessions" | "agents";
+  kind: PageHit["kind"] | "session" | "agent" | "more";
+  label: string;
+  route: Route;
+  archived?: boolean;
+  /** Agent 的头像颜色 */
+  color?: string;
+};
+
+/**
+ * 扁平的结果列表：页面与设置（含系统集成）→ 会话 → Agent；被截断的类末尾加「查看全部」，带上搜索词跳到对应列表页。
+ * sessions = 服务端搜索的结果（还没回来时 null：先不列会话，不显示上一次的旧结果）；空查询时会话取 bootstrap 的「最近」。
+ */
+export function searchItems(query: string, local: SearchResult, sessions: { items: Session[]; total?: number } | null, recent: Session[]): SearchItem[] {
+  const q = query.trim();
+  const out: SearchItem[] = [];
+  for (const p of local.pages) out.push({ id: p.key, group: "pages", kind: p.kind, label: p.label, route: p.route });
+  if (q && local.integrationsTotal > SEARCH_LIMITS.integrations)
+    out.push({ id: "more:integrations", group: "pages", kind: "more", label: t("查看全部 {n} 个系统集成", { n: local.integrationsTotal }), route: { name: "connections", tab: "integrations", q } });
+  const list = q ? (sessions?.items ?? []) : recent.filter((s) => !s.archived).slice(0, SEARCH_LIMITS.recent);
+  for (const s of list) out.push({ id: `session:${s.id}`, group: "sessions", kind: "session", label: sessionDisplayName(s), route: { name: "chat", sessionId: s.id }, archived: !!s.archived });
+  if (q && sessions && (sessions.total ?? 0) > sessions.items.length)
+    out.push({ id: "more:sessions", group: "sessions", kind: "more", label: t("查看全部 {n} 个会话", { n: sessions.total ?? 0 }), route: { name: "sessions", q } });
+  for (const a of local.agents) out.push({ id: `agent:${a.id}`, group: "agents", kind: "agent", label: a.name, route: { name: "home", agentId: a.id }, color: (a.data as any)?.color });
+  if (q && local.agentsTotal > local.agents.length)
+    out.push({ id: "more:agents", group: "agents", kind: "more", label: t("查看全部 {n} 个 Agent", { n: local.agentsTotal }), route: { name: "agents", q } });
+  return out;
+}
+
+/** 方向键移动高亮：首尾循环；没有结果时是 -1 */
+export const moveActive = (i: number, delta: number, n: number): number => (n ? (((i < 0 ? (delta > 0 ? -1 : 0) : i) + delta) % n + n) % n : -1);
 
 /** ⌘K / Ctrl+K 打开搜索：两种都认（Mac 上习惯 ⌘，其他系统 Ctrl）；带 Shift / Alt 的组合留给浏览器与输入法 */
 export type ShortcutEvent = { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; isComposing?: boolean };

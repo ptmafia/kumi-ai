@@ -61,6 +61,7 @@ import { hostBlockedHint, waitForHttp } from "./preview";
 import { uiAvailability } from "./interactive";
 import { showCardTool } from "./cards/show-card";
 import { askUserTool } from "./cards/ask-user";
+import { startReviewPreview, startReviewTool } from "./cards/start-review";
 import { integrationPreview } from "./cards/preview";
 import { builtinSkillAllowed, builtinSkillsFor } from "./builtin-skills";
 import { safeFetch, safeHeaders, readLimited } from "../network";
@@ -428,7 +429,7 @@ const IDEMPOTENT_BUILTINS = new Set([
   "show_card",
   "ask_user",
 ]);
-const NON_IDEMPOTENT_BUILTINS = new Set(["create_artifact", "run_skill_script", "call_agent"]);
+const NON_IDEMPOTENT_BUILTINS = new Set(["create_artifact", "run_skill_script", "call_agent", "start_review"]);
 
 /**
  * 集成动作的工具名：先用 int_<id 后 8 位>_<动作>；同一个工具集里已经有了（两个集成的 id 后 8 位碰巧相同）就用更长的
@@ -1262,6 +1263,15 @@ export async function compileTools(
     tc.approvalPolicy.set("ask_user", () => false);
     markIdempotent(tc, "ask_user", true);
     tools.push(askUserTool() as unknown as AgentHarnessTool<ToolContext>);
+  }
+  // start_review（§6.2）：会通知别人，需要确认；确认卡上评审人 / 截止时间 / 说明可改（预览的 editable）。
+  // 只在有卡片、而且这次运行有人能回答时提供（评估运行、Solo、API Key、应用发起的都没有）
+  if (ui.showCard && ui.askUser === "on") {
+    tc.labels.set("start_review", "发起评审");
+    tc.approvalPolicy.set("start_review", () => true);
+    markIdempotent(tc, "start_review", false);
+    (tc.previews ??= new Map()).set("start_review", (args: unknown) => startReviewPreview(tc, args));
+    tools.push(startReviewTool() as unknown as AgentHarnessTool<ToolContext>);
   }
 
   for (const tid of memoryCfg.toolIds || []) {

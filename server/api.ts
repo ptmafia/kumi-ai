@@ -1147,6 +1147,38 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       await audit(ctx, publish ? "agent.publish" : "agent.unpublish", a.id, { name: a.name });
       return send(res, saved);
     }
+    // 评审单（交互卡片 §6、server/engine/reviews.ts）：只对登录用户开放
+    if (parts[0] === "reviews") {
+      const reviews = await import("./engine/reviews");
+      const responseSchema = z.object({
+        itemId: z.string().max(64),
+        verdict: z.enum(["approve", "reject", "abstain"]),
+        score: z.number().int().nullable().optional(),
+        comment: z.string().max(4000).optional(),
+      });
+      if (method === "POST" && parts.length === 1) {
+        const b = parse(
+          z.object({
+            sessionId: z.string().min(1).max(64),
+            stepId: z.string().min(1).max(128),
+            reviewers: z.array(z.object({ userId: z.string().min(1).max(64), required: z.boolean().optional() })).min(1).max(50),
+            dueAt: z.number().int().positive().optional(),
+            instructions: z.string().max(4000).optional(),
+            continueOnClose: z.boolean().optional(),
+          }),
+          await json(req, 20000),
+        );
+        return send(res, await reviews.startReview(ctx, b, "user"), 201);
+      }
+      if (parts[1] && parts.length === 2 && method === "GET") return send(res, await reviews.getReview(ctx, parts[1]));
+      if (parts[1] && parts[2] === "responses" && parts.length === 3 && method === "PUT") {
+        const b = parse(z.object({ responses: z.array(responseSchema).min(1).max(60) }), await json(req, 200000));
+        return send(res, await reviews.submitReviewResponses(ctx, parts[1], b.responses));
+      }
+      if (parts[1] && parts[2] === "close" && parts.length === 3 && method === "POST") return send(res, await reviews.closeReview(ctx, parts[1], "manual"));
+      if (parts[1] && parts[2] === "cancel" && parts.length === 3 && method === "POST") return send(res, await reviews.cancelReview(ctx, parts[1]));
+      fail(404, "接口不存在");
+    }
     if (parts[0] === "sessions") {
       // 会话列表（服务端分页 / 筛选 / 搜索，见 server/engine/session-list.ts）与运行中轮询的轻量接口
       if (method === "GET" && parts.length === 1) {
@@ -1184,6 +1216,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       // 移除待发送的附件（DELETE /sessions/:id/uploads/:uploadId）是编辑操作，不是删除会话
       const s = await ownSession(ctx, parts[1], method === "GET" ? "view" : method === "DELETE" && parts.length === 2 ? "manage" : "edit");
       if (method === "GET" && parts[2] === "tree") return send(res, await sessionTree(ctx, s.id));
+      // 来源会话里各张卡片的评审状态（卡片下方「评审中 · n/total」）
+      if (method === "GET" && parts[2] === "reviews" && parts.length === 3) return send(res, { reviews: await (await import("./engine/reviews")).sessionReviews(ctx, s.id) });
       // 这个会话产出的页面、文件、应用（会话里的资产卡片；不再随 bootstrap 全量下发）
       if (method === "GET" && parts[2] === "artifacts" && parts.length === 3) return send(res, await sessionArtifacts(ctx, s.id));
       // 本会话引用（页头）：用户在会话里 @ 过的资产；看不到的标为不可用
@@ -1305,6 +1339,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           otherBranchUserMessages: otherBranchUserMessages(tree),
           // 输入框斜杠菜单：这个 Agent 现在能用的内置技能（不在 skillIds 里，前端拿不到）
           builtinSkills: await builtinSkillCommands(ctx, (agentRes?.data ?? {}) as AgentConfig),
+          // 交互卡片的评审状态（卡片下方「评审中 · n/total」，server/engine/reviews.ts）
+          reviews: await (await import("./engine/reviews")).sessionReviews(ctx, s.id),
           ...(history ? { history } : {}),
         };
         if (parts[2] === "export") {

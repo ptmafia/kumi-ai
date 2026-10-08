@@ -77,7 +77,7 @@ export function EvalsPage({ tab, agentId, data }: { tab: EvalTab; agentId?: stri
         {status && !status.available && <EvalUnavailable status={status} />}
         {status?.available && <JudgeLine status={status} onSaved={setStatus} />}
         {tab === "overview" && (agentId ? <AgentQualityView agentId={agentId} canRun={canRun} onEvaluate={(id) => setStarting({ kind: "records", agentId: id })} /> : <Overview />)}
-        {tab === "runs" && <RunsList data={data} />}
+        {tab === "runs" && <RunsList data={data} onStart={canRun ? () => setStarting({ kind: "records" }) : undefined} />}
         {tab === "sets" && <SetsList sets={sets} error={setsError} onRetry={loadSets} editable={editable} onCreated={loadSets} />}
       </div>
       {starting && (
@@ -337,7 +337,7 @@ function Stat({ label, value, hint }: { label: string; value: React.ReactNode; h
  * 评估任务（规模化审查 S-50）：服务端分页（滚到底自动加载，也可点「加载更多」）+ 按 Agent、类型、状态筛选 +「已显示 n / 共 m 项」。
  * 以前固定取前 100 个，更早的任务静默消失。
  */
-function RunsList({ data }: { data: Bootstrap }) {
+function RunsList({ data, onStart }: { data: Bootstrap; onStart?: () => void }) {
   const [agentId, setAgentId] = useState("");
   const [kind, setKind] = useState("");
   const [status, setStatus] = useState("");
@@ -394,7 +394,13 @@ function RunsList({ data }: { data: Bootstrap }) {
             }
           />
         ) : (
-          <EmptyState className="flex-none" icon={ListChecks} title={t("还没有评估任务")} description={t("点右上角「开始评估」，或在 Agent 的设置里开启自动评估。")} />
+          <EmptyState
+            className="flex-none"
+            icon={ListChecks}
+            title={t("还没有评估任务")}
+            description={t("点右上角「开始评估」，或在 Agent 的设置里开启自动评估。")}
+            action={onStart ? <Button onClick={onStart}>{t("开始评估")}</Button> : undefined}
+          />
         )
       ) : (
         <ul aria-label={t("评估任务")} className="m-0 flex list-none flex-col rounded-lg border border-border-soft bg-surface p-0">

@@ -137,6 +137,8 @@ export type EvalResultRow = {
   attempts: number;
   heartbeatAt: number | null;
   instanceId: string | null;
+  /** 这次运行实际出的界面（UiObserved 的 JSON：卡片类型、提问、预览、卡片数字核对计数）；见迁移 1758000031000-EvalUiStats */
+  uiStats: string | null;
   createdAt: number;
   finishedAt: number | null;
 };
@@ -560,6 +562,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       attempts: int({ nullable: false, default: 0 }),
       heartbeatAt: ms({ nullable: true }),
       instanceId: key({ nullable: true, length: 128 }),
+      uiStats: text({ nullable: true }),
       createdAt: ms({ nullable: false }),
       finishedAt: ms({ nullable: true }),
     },

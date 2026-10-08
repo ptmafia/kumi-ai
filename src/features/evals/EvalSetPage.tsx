@@ -15,7 +15,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import type { Bootstrap } from "../../../shared/types";
 import { ShareDialog } from "../assets/ShareDialog";
-import { CASE_PAGE, casePatch, filterCases, metricLabel, parseCases } from "./model";
+import { CASE_PAGE, casePatch, filterCases, metricLabel, parseCases, toggleUi, UI_OPTIONS, uiNames } from "./model";
+import { ChoiceList } from "@/components/ChoiceList";
 
 /** 用例超过 8 条时出现搜索框 */
 const CASE_SEARCH_THRESHOLD = 8;
@@ -162,7 +163,7 @@ export function EvalSetPage({ setId, data }: { setId: string; data: Bootstrap })
           <EmptyState
             className="flex-none"
             title={t("还没有用例")}
-            description={t("每条用例是一个输入，以及可选的期望输出、期望调用的工具、参考资料。也可以从评估结果或会话里「加入评估集」。")}
+            description={t("每条用例是一个输入，以及可选的期望输出、期望调用的工具、参考资料、期望界面。也可以从评估结果或会话里「加入评估集」。")}
             action={
               canEdit ? (
                 <div className="flex gap-2">
@@ -201,6 +202,7 @@ export function EvalSetPage({ setId, data }: { setId: string; data: Bootstrap })
                     {[
                       c.expectedOutput ? t("期望：{text}", { text: c.expectedOutput }) : t("没有期望输出"),
                       c.expectedTools?.length ? t("工具：{names}", { names: c.expectedTools.join("、") }) : "",
+                      c.expectedUi?.length ? t("界面：{names}", { names: uiNames(c.expectedUi) }) : "",
                       c.context?.length ? t("参考资料 {n} 条", { n: c.context.length }) : "",
                       c.baseline ? t("加入时：{scores}", { scores: c.baseline.scores.map((m) => `${metricLabel(m)} ${m.score.toFixed(2)}`).join("、") }) : "",
                     ]
@@ -277,6 +279,7 @@ function CaseDialog({ initial, onClose, onSave }: { initial: EvalSetCase | null;
   const [expected, setExpected] = useState(initial?.expectedOutput ?? "");
   const [tools, setTools] = useState((initial?.expectedTools ?? []).join(", "));
   const [context, setContext] = useState((initial?.context ?? []).join("\n\n"));
+  const [ui, setUi] = useState<string[]>(initial?.expectedUi ?? []);
   const [busy, setBusy] = useState(false);
   const submit = async () => {
     setBusy(true);
@@ -287,6 +290,7 @@ function CaseDialog({ initial, onClose, onSave }: { initial: EvalSetCase | null;
       ...(expected.trim() ? { expectedOutput: expected.trim() } : {}),
       ...(list(tools, /[,，、]/).length ? { expectedTools: list(tools, /[,，、]/) } : {}),
       ...(list(context, /\n\s*\n/).length ? { context: list(context, /\n\s*\n/) } : {}),
+      ...(ui.length ? { expectedUi: ui } : {}),
       ...(initial?.sourceRunId ? { sourceRunId: initial.sourceRunId } : {}),
       ...(initial?.baseline ? { baseline: initial.baseline } : {}),
     });
@@ -297,7 +301,7 @@ function CaseDialog({ initial, onClose, onSave }: { initial: EvalSetCase | null;
       <DialogContent className="max-w-xl">
         <DialogHeader>
           <DialogTitle>{initial ? t("编辑用例") : t("添加用例")}</DialogTitle>
-          <DialogDescription>{t("只有输入是必填的；期望输出、期望工具、参考资料填了才会启用对应的指标。")}</DialogDescription>
+          <DialogDescription>{t("只有输入是必填的；期望输出、期望工具、参考资料、期望界面填了才会启用对应的指标。")}</DialogDescription>
         </DialogHeader>
         <DialogBody>
           <div className="flex flex-col gap-3">
@@ -317,6 +321,17 @@ function CaseDialog({ initial, onClose, onSave }: { initial: EvalSetCase | null;
               <span className="text-caption font-medium text-ink-2">{t("参考资料（多条之间空一行）")}</span>
               <Textarea rows={3} maxLength={40_000} value={context} onChange={(e) => setContext(e.target.value)} />
             </label>
+            <ChoiceList
+              label={t("期望界面")}
+              title={<span className="text-caption font-medium text-ink-2">{t("期望界面")}</span>}
+              aside={<span className="text-micro text-ink-3">{t("选了才会用「界面选择」打分")}</span>}
+              groups={[
+                { key: "flow", title: t("提问与确认") },
+                { key: "card", title: t("卡片") },
+              ]}
+              items={UI_OPTIONS.map((o) => ({ id: o.value, label: o.label, checked: ui.includes(o.value), searchText: o.value, group: o.value === "none" ? undefined : o.value.startsWith("card:") ? "card" : "flow" }))}
+              onToggle={(id, on) => setUi((cur) => toggleUi(cur, id, on))}
+            />
           </div>
         </DialogBody>
         <DialogFooter>
@@ -345,7 +360,7 @@ function ImportDialog({ onClose, onImport }: { onClose: () => void; onImport: (c
       <DialogContent className="max-w-xl">
         <DialogHeader>
           <DialogTitle>{t("导入用例")}</DialogTitle>
-          <DialogDescription>{t("粘贴或选择 JSON（用例数组）或 CSV（第一行是表头：input, expectedOutput, expectedTools, context；多个工具、多条资料用 | 分隔）。")}</DialogDescription>
+          <DialogDescription>{t("粘贴或选择 JSON（用例数组）或 CSV（第一行是表头：input, expectedOutput, expectedTools, context, expectedUi；多个工具、多条资料、多个界面用 | 分隔）。")}</DialogDescription>
         </DialogHeader>
         <DialogBody>
           <div className="flex flex-col gap-2">

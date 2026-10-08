@@ -2,7 +2,8 @@
 // 调用的工具（名字与参数）、工具返回的内容（作为检索上下文）直接组成 deepeval 的测试用例。
 import { repo } from "../db/data-source.ts";
 import { resultText } from "../../shared/step-marker.ts";
-import { Runs } from "../db/entities.ts";
+import { Actions, Runs } from "../db/entities.ts";
+import { observeUi } from "../../shared/eval-ui.ts";
 import { fail, type Context } from "../store";
 import { readSessionDetail } from "../engine/session-read";
 import type { ChatMessage } from "../../shared/types";
@@ -27,7 +28,7 @@ const textOf = (m: ChatMessage) =>
 export type RunRecord = EvalCase & { runId: string; sessionId: string; agentId: string; status: string; createdAt: number };
 
 /** 从一组消息（同一次运行的）整理出评估输入。纯函数，便于测试。 */
-export function caseFromMessages(messages: ChatMessage[]): EvalCase {
+export function caseFromMessages(messages: ChatMessage[], opts: { preview?: boolean } = {}): EvalCase {
   const user = messages.find((m) => m.role === "user");
   const assistants = messages.filter((m) => m.role === "assistant");
   // 最终回答：最后一条有文字的助手消息（中间穿插工具调用时，前面那些多是「我先查一下」）
@@ -48,6 +49,8 @@ export function caseFromMessages(messages: ChatMessage[]): EvalCase {
     actualOutput: (final ? textOf(final) : "").slice(0, OUTPUT_MAX),
     toolsCalled,
     ...(retrievalContext.length ? { retrievalContext } : {}),
+    // 实际出的界面（卡片、提问）；预览要查 actions 表，由 recordOfRun 补上
+    ui: observeUi(messages, { preview: opts.preview ?? false }),
   };
 }
 
@@ -71,5 +74,12 @@ export async function recordOfRun(ctx: Context, runId: string): Promise<RunRecor
   }
   const detail = await readSessionDetail(ctx, run!.sessionId);
   const own = detail.messages.filter((m) => m.runId === runId);
-  return { ...caseFromMessages(own), runId, sessionId: run!.sessionId, agentId, status: run!.status, createdAt: run!.createdAt };
+  // 带预览的确认（等人确认、Solo 直接执行、评估里被拒绝的都算：预览已经生成给人看了）
+  const preview = await repo(Actions)
+    .createQueryBuilder("a")
+    .where("a.runId = :runId", { runId })
+    .andWhere("a.workspaceId = :ws", { ws: ctx.workspaceId })
+    .andWhere("a.preview IS NOT NULL")
+    .getCount();
+  return { ...caseFromMessages(own, { preview: preview > 0 }), runId, sessionId: run!.sessionId, agentId, status: run!.status, createdAt: run!.createdAt };
 }

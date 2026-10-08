@@ -99,6 +99,7 @@ esbuild 打包，glob 字符串在打包后找不到迁移文件所在目录）�
   `idx_sessions_creator (workspaceId, createdBy, kind, updatedAt)`（按发起人查），pg 上 `CONCURRENTLY`。之后类型只在建会话时写入，不再看名称。
 - `1758000028600-EvalRunsList`：索引 `idx_eval_runs_ws_created (workspaceId, createdAt)`（pg 上 `CONCURRENTLY`），评估任务列表不限定 Agent 时按时间倒序翻页。
 - `1758000028700-SessionApprovalMode`：`sessions.approvalMode`（`ask` / `sandbox` / `solo`，可空；空 = 跟随 Agent 的 Solo 与沙箱确认设置），会话的确认方式。只加列，存量会话为空、行为不变；列已存在时跳过。
+- `1758000031000-EvalUiStats`：交互界面的评估。`eval_results.uiStats`（可空小文本）：这次运行实际出的界面 `{ signals, cards, verified, degraded }`（卡片类型、提问、预览，带数字的卡片核对通过 / 降级的张数）。结果里展示「实际界面」，质量页按天算「卡片数字有出处的比例」时只读这一列、不读 `data`。旧行为空，不参与统计。只加列，加之前查存在，可重复执行。用例的 `expectedUi` 在 `asset_evalsets` 的用例 JSON 里，不改结构。
 - `1758000029000-InteractiveUi`：交互卡片 P0。`actions.kind`（`approval` 工具确认 / `question` 提问，默认 `approval`，旧行由默认值回填）、`actions.preview`（写操作的预览快照，含参数 schema，脱敏后存）、`actions.editedArgs`（修改后执行的参数；原参数仍在 `args`）、`actions.answer`（提问的回答）、`asset_messages.card`（存成资产的卡片：卡片与核对结果的 JSON），都是可空的大文本（mysql `LONGTEXT`）。新状态值 `awaiting_input` / `answered` / `skipped` 不改结构。只加列，加之前查存在，可重复执行。
 - `1758000032000-UiHost`：MCP Apps 宿主（交互卡片 §5.6、§5.7）。`session_ui_context`（主键 `sessionId + viewId`：界面经 `ui/update-model-context` 告诉 Agent 的最新状态，`viewKind` app / mcp、`source`（appRef 或 MCP 资源 id）、`label`、`content` ≤ 4 KB、`updatedAt`；一个会话最多 4 行）、`mcp_ui_resources`（主键 `workspaceId + sha`：外部 MCP 界面的 HTML（mysql `LONGTEXT`）与资源元数据 `meta`（csp / domain / prefersBorder），索引 `workspaceId + mcpId + uri`）。建表前查存在，可重复执行。
 

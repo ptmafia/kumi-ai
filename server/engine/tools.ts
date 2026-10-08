@@ -56,7 +56,7 @@ import { publishFilesAsApp, publishSettingsFor, readSandboxManifest, TOOLS_PATH 
 import { appsWithToolsFor, autoInstallForCreator, refOf } from "./apps/installs";
 import { captureSource, NOTES_FILE, openProject } from "./apps/project";
 import { markBuildPublished } from "./apps/builds";
-import { appToolName, callAppTool } from "./apps/app-tools";
+import { appToolName, callAppTool, toCallToolResult } from "./apps/app-tools";
 import { hostBlockedHint, waitForHttp } from "./preview";
 import { uiAvailability } from "./interactive";
 import { showCardTool } from "./cards/show-card";
@@ -447,6 +447,26 @@ export function uniqueIntegrationToolName(taken: Set<string>, integrationId: str
 
 function markIdempotent(tc: ToolContext, toolName: string, value: boolean) {
   (tc.idempotent ??= new Map()).set(toolName, value);
+}
+
+/**
+ * 应用工具的结果（交互卡片 §5.3、§5.5）：tools.js 返回 MCP CallToolResult 形状时，模型拿 content 里的文字 / 图片（没有文字时拿
+ * structuredContent 的 JSON），_meta 只给界面；不是这个形状时照旧整个转成文本。工具带 ui 且这次运行有交互卡片时，
+ * details 记 app_ui，会话里在原位置渲染应用的工具界面。
+ */
+function appToolResult(raw: unknown, app: { ref: string; version: number }, spec: { name: string; ui?: { entry: string; prefersBorder?: boolean; height?: number } }, interactive: boolean): AgentToolResult<any> {
+  const result = toCallToolResult(raw);
+  const shaped = !!raw && typeof raw === "object" && !Array.isArray(raw) && (Array.isArray((raw as { content?: unknown }).content) || !!(raw as { structuredContent?: unknown }).structuredContent);
+  let out: AgentToolResult<any>;
+  if (!shaped) out = textResult(raw);
+  else {
+    const blocks = result.content.filter((c) => (c.type === "text" && typeof c.text === "string") || (c.type === "image" && typeof c.data === "string"));
+    const content = blocks.some((c) => c.type === "text") ? blocks : [{ type: "text", text: JSON.stringify(result.structuredContent ?? null, null, 2) }, ...blocks];
+    out = { content: content as unknown as AgentToolResult<any>["content"], details: {}, ...(result.isError ? { isError: true } : {}) } as AgentToolResult<any>;
+  }
+  if (spec.ui && interactive)
+    out.details = { kind: "app_ui", v: 1, appRef: app.ref, appVersion: app.version, tool: spec.name, entry: spec.ui.entry, ...(spec.ui.prefersBorder !== undefined ? { prefersBorder: spec.ui.prefersBorder } : {}), ...(spec.ui.height ? { height: spec.ui.height } : {}), result };
+  return out;
 }
 
 /** 与 runtime.ts:65 完全相同的包装，独立维护一份，见文件头注释。 */
@@ -2401,7 +2421,8 @@ export async function compileTools(
             const current = (await appsWithToolsFor(toolContext.ctx, toolContext.agentId)).find((x) => x.app.ref === app.ref);
             if (!current || !current.app.manifest.tools.some((t) => t.name === spec.name)) fail(403, "应用工具已不可用或已被关闭");
             try {
-              return textResult(await callAppTool(toolContext.ctx, current!.app, current!.install, spec.name, params, context.abortSignal));
+              const raw = await callAppTool(toolContext.ctx, current!.app, current!.install, spec.name, params, context.abortSignal);
+              return appToolResult(raw, current!.app, spec, toolContext.showCard !== false);
             } catch (e) {
               return { content: [{ type: "text", text: (e as Error).message }], details: {}, isError: true } as AgentToolResult<Record<string, never>>;
             }

@@ -56,6 +56,7 @@ import { runOf, runIdOf } from "./run-context";
 import { sessionApprovalMode } from "./approval-mode";
 import { toolNeedsApproval } from "./tools";
 import { createPayloadHook, createTurnGuard } from "./generation";
+import { createUiContextBeforeRun, createUiContextTransform } from "./ui/context";
 import { createAfterToolHook } from "./tool-hooks";
 import { NO_ONE_TO_ANSWER_PROMPT } from "./interactive";
 import { builtinSkillsFor, INTERACTIVE_SKILL_NAMES } from "./builtin-skills";
@@ -553,6 +554,9 @@ export async function createHarness(
   // 每个成功的工具结果前加 [step:id]（卡片引用出处）；修改后执行的说明（server/engine/tool-hooks.ts）
   harness.hooks.on("after_tool", createAfterToolHook());
   harness.hooks.on("before_payload", createPayloadHook());
+  // 界面告诉 Agent 的状态（交互卡片 §5.6）：运行开始时附在用户消息后、运行中附在每次模型请求末尾（server/engine/ui/context.ts）
+  harness.hooks.on("before_run", createUiContextBeforeRun());
+  harness.hooks.on("transform_context", createUiContextTransform());
   harness.events.on("turn_end", createTurnGuard());
   return harness;
 }

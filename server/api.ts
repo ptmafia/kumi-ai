@@ -106,6 +106,7 @@ import {
 import { openSessionStore, deleteSessionStorage } from "./engine/sessions";
 import { readSessionDetail, readEntryImage, historyWindow, subRunsFor } from "./engine/session-read";
 import { cardActionInput } from "./engine/cards/actions";
+import { appMessageInput, appMessageSourceSchema } from "./engine/ui/messages";
 import { builtinSkillCommands } from "./engine/builtin-skills";
 import { registerBuild } from "./engine/apps/builds";
 import { log } from "./log";
@@ -592,6 +593,12 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         if (!res.writableFinished) ac.abort();
       });
       return send(res, await uiToolCall(ctx, await json(req, 2 * 1024 * 1024), ac.signal));
+    }
+    // 界面告诉 Agent 的状态（交互卡片 §5.6，ui/update-model-context）
+    if (parts[0] === "ui" && parts[1] === "context" && parts.length === 2 && method === "PUT") {
+      if (ctx.apiKeyId) fail(403, "界面调用需要登录使用，不接受 API Key");
+      const { putUiContext } = await import("./engine/ui/context");
+      return send(res, await putUiContext(ctx, await json(req, 64 * 1024)));
     }
     // Agent 评估（API Key 可以用：接进 CI；受 Agent 范围限制）
     if (parts[0] === "evals" && (await handleEvalsApi(req, res, ctx, parts, method!, url, { send, json }))) return;
@@ -1405,6 +1412,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
               reasoningLevel: z.enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"]).optional(),
               // 卡片动作（交互卡片 §3.6）：用户在卡片上的选择连同按钮发给 Agent；input 可以补一句话
               cardAction: cardActionSchema.optional(),
+              // 应用工具界面发来的消息（交互卡片 §5.6，kumi.sendMessage）：带 input，消息上标来源
+              source: appMessageSourceSchema.optional(),
             })
             .refine((v) => [v.input, v.skill, v.template, v.cardAction].filter((x) => x !== undefined).length >= 1, {
               message: msg("需要 input、skill 或 template 之一"),
@@ -1421,6 +1430,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             })
             .refine((v) => !v.cardAction || (!v.skill && !v.template && !v.images?.length && !v.files?.length && !v.attachments?.length && !v.references?.length), {
               message: msg("卡片动作只能单独发送，或带一句补充说明"),
+            })
+            .refine((v) => !v.source || (v.input !== undefined && !v.cardAction && !v.skill && !v.template && !v.images?.length && !v.files?.length && !v.attachments?.length && !v.references?.length), {
+              message: msg("应用界面发来的消息只能是一段文字"),
             }),
           // 附件合计上限 40 MB，base64 膨胀后约 54 MB
           await json(req, 60 * 1024 * 1024),
@@ -1430,7 +1442,11 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           ...(b.references?.length ? { referenceIds: b.references } : {}),
           ...(b.reasoningLevel ? { reasoningLevel: b.reasoningLevel } : {}),
         };
-        const cardText = b.cardAction ? await cardActionInput(ctx, s.id, b.cardAction, b.input, requestLocale(req)) : null;
+        const cardText = b.cardAction
+          ? await cardActionInput(ctx, s.id, b.cardAction, b.input, requestLocale(req))
+          : b.source
+            ? await appMessageInput(ctx, s.id, b.source, b.input)
+            : null;
         const request: RunRequest = cardText !== null
           ? { kind: "prompt", text: cardText, ...extras }
           : b.template
@@ -1479,10 +1495,13 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
               mode: z.enum(["steer", "followUp", "nextRun"]).optional(),
               // 运行中点了卡片按钮：排进 nextRun（本次运行结束后作为新一轮开始）
               cardAction: cardActionSchema.optional(),
+              // 应用工具界面发来的消息：运行中排进 nextRun
+              source: appMessageSourceSchema.optional(),
             })
             .refine((v) => v.input !== undefined || v.cardAction !== undefined, { message: msg("需要 input 或 cardAction") }),
           await json(req, 20000),
         );
+        if (b.source) return send(res, await steerKumiRun(ctx, r.id, await appMessageInput(ctx, r.sessionId, b.source, b.input), "nextRun"));
         if (b.cardAction) {
           const text = await cardActionInput(ctx, r.sessionId, b.cardAction, b.input, requestLocale(req));
           return send(res, await steerKumiRun(ctx, r.id, text, "nextRun"));

@@ -213,6 +213,8 @@ export type AppTokenRow = { tokenHash: string; workspaceId: string; userId: stri
 export type SessionSandboxRow = { sessionId: string; workspaceId: string; provider: string; sandboxId: string; template: string; updatedAt: number };
 /** 会话的引用范围（用户在会话里 @ 的资产，server/engine/references.ts）：name / kind 是加入时的快照（资产被删或无权后仍能显示） */
 export type SessionReferenceRow = { sessionId: string; assetId: string; workspaceId: string; kind: string; name: string; addedBy: string; createdAt: number };
+export type SessionUiContextRow = { sessionId: string; viewId: string; workspaceId: string; userId: string; viewKind: string; source: string; label: string; content: string; updatedAt: number };
+export type McpUiResourceRow = { workspaceId: string; sha: string; mcpId: string; uri: string; html: string; meta: string; createdAt: number };
 export type PublishLockRow = { lockKey: string; holder: string; expiresAt: number };
 export type InterruptedEffectRow = { id: string; workspaceId: string; sessionId: string; staleRunId: string; toolCallId: string; tool: string; label: string | null; argsHash: string; args: string; createdAt: number; announcedRunId: string | null; acknowledgedAt: number | null };
 
@@ -266,6 +268,8 @@ export let StoreListings: EntitySchema<StoreListingRow>;
 export let AppTokens: EntitySchema<AppTokenRow>;
 export let SessionSandboxes: EntitySchema<SessionSandboxRow>;
 export let SessionReferences: EntitySchema<SessionReferenceRow>;
+export let SessionUiContext: EntitySchema<SessionUiContextRow>;
+export let McpUiResources: EntitySchema<McpUiResourceRow>;
 export let PublishLocks: EntitySchema<PublishLockRow>;
 export let Invites: EntitySchema<InviteRow>;
 export let SystemMeta: EntitySchema<SystemMetaRow>;
@@ -982,6 +986,38 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     indices: [{ name: "idx_session_references_ws", columns: ["workspaceId"] }],
   });
 
+  // 界面告诉 Agent 的最新状态（迁移 1758000032000，交互卡片 §5.6）
+  SessionUiContext = new EntitySchema<SessionUiContextRow>({
+    name: "session_ui_context",
+    columns: {
+      sessionId: key({ primary: true, length: 64 }),
+      viewId: key({ primary: true, length: 200 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      userId: key({ nullable: false, length: 64 }),
+      viewKind: key({ nullable: false, length: 16 }),
+      source: key({ nullable: false, length: 200 }),
+      label: text({ nullable: false }),
+      content: text({ nullable: false }),
+      updatedAt: ms({ nullable: false }),
+    },
+    indices: [{ name: "idx_session_ui_context_ws", columns: ["workspaceId"] }],
+  });
+
+  // 外部 MCP 界面的 HTML（迁移 1758000032000，交互卡片 §5.7）
+  McpUiResources = new EntitySchema<McpUiResourceRow>({
+    name: "mcp_ui_resources",
+    columns: {
+      workspaceId: key({ primary: true, length: 64 }),
+      sha: key({ primary: true, length: 64 }),
+      mcpId: key({ nullable: false, length: 64 }),
+      uri: key({ nullable: false, length: 500 }),
+      html: big({ nullable: false }),
+      meta: text({ nullable: false }),
+      createdAt: ms({ nullable: false }),
+    },
+    indices: [{ name: "idx_mcp_ui_resources_uri", columns: ["workspaceId", "mcpId", "uri"] }],
+  });
+
   // 应用发布的跨实例互斥锁（迁移 1758000015100）：lockKey 是 sha256(空间 + 作者 + 规范化应用名)
   PublishLocks = new EntitySchema<PublishLockRow>({
     name: "publish_locks",
@@ -1021,7 +1057,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
 
   return [Users, AuthSessions, Workspaces, Memberships, Sessions, Runs,
     Messages, Events, Actions, ApiKeys, OAuthStates, Audit, Idempotency,
-    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, AppInstalls, StoreListings, AppTokens, SessionSandboxes, SessionReferences, PublishLocks, Invites, SystemMeta,
+    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, AppInstalls, StoreListings, AppTokens, SessionSandboxes, SessionReferences, SessionUiContext, McpUiResources, PublishLocks, Invites, SystemMeta,
     Assets, AssetGrants, AssetPaths, AssetLinks, Notifications, AssetVersions, AssetAgents, AssetSkills, AssetTools, AssetMcps, AssetProviders, AssetMemories,
     AssetPages, AssetFiles, AssetApps, AssetMessages, AssetTables, TableRows, AssetTemplates, AppBuilds, AssetEvalsets, EvalRuns, EvalResults, EvalPolicies, AssetIntegrations, IntegrationCredentials];
 }

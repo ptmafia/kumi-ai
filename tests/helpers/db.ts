@@ -130,6 +130,8 @@ const TABLE_ENTITY = {
   app_tokens: "AppTokens",
   session_sandboxes: "SessionSandboxes",
   session_references: "SessionReferences",
+  session_ui_context: "SessionUiContext",
+  mcp_ui_resources: "McpUiResources",
   publish_locks: "PublishLocks",
   invites: "Invites",
   system_meta: "SystemMeta",

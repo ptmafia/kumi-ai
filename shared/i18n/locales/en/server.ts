@@ -504,5 +504,9 @@ const dict: Record<string, string> = {
   "kumi-app.json 不合法：工具「{name}」的预览字段「{field}」写成了「{value}」：引用参数要写 JSON Pointer，例如 /{value}": "Invalid kumi-app.json: preview field \"{field}\" of tool \"{name}\" is set to \"{value}\". To use a parameter, write a JSON Pointer such as /{value}",
   "kumi-app.json 不合法：工具「{name}」的影响面「{label}」只能取参数或查数结果": "Invalid kumi-app.json: impact item \"{label}\" of tool \"{name}\" can only use a parameter or a lookup result",
   "kumi-app.json 不合法：工具「{name}」的可修改字段「{path}」不在参数里": "Invalid kumi-app.json: editable field \"{path}\" of tool \"{name}\" isn't one of its parameters",
+  "应用界面发来的消息只能是一段文字": "A message from an app view can only be plain text",
+  "界面状态太长（最多 {n} KB），只保留 Agent 需要知道的部分": "The view state is too long (up to {n} KB). Keep only what the agent needs to know",
+  "界面发来的消息是空的": "The message from the app view is empty",
+  "应用界面发消息太频繁（每分钟最多 {n} 条），请稍后再试": "The app view is sending messages too often (up to {n} per minute). Try again later",
 };
 export default dict;

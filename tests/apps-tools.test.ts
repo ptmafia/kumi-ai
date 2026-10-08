@@ -300,3 +300,58 @@ test("界面 tools/call：写工具先返回确认（带预览，不执行）；
   assert.ok(details.some((d) => d.tool === "set_budget" && d.confirmed === true && d.ok === true && d.viewKind === "app" && d.method === "tools/call"));
   assert.ok(!details.some((d) => d.tool === "set_budget" && !d.confirmed && d.ok === true), "没确认的写工具没有执行");
 });
+
+// ---- P1.2 应用界面进会话（交互卡片 §5.3、§5.5）：工具结果给模型的 content 与给界面的 details
+test("带 ui 的工具（交互卡片开着）：模型拿 content 的文字，details 记 app_ui（appRef、版本、工具、页面、完整结果）；关着时没有 app_ui", async () => {
+  const on = { ...tcFor(agentId), showCard: true } as ToolContext;
+  const tools = await compileTools(on);
+  const plan = tools.find((t) => t.name.endsWith("__plan"))!;
+  const r: any = await plan.execute("call_plan", { total: 100 }, () => {}, on, inv, cc);
+  assert.deepEqual(r.content, [{ type: "text", text: "预算已分配到 2 个渠道" }]);
+  assert.equal(r.details.kind, "app_ui");
+  assert.equal(r.details.v, 1);
+  assert.equal(r.details.appRef, budgetRef);
+  assert.equal(r.details.appVersion, (await apps.loadApp(ctx, budgetRef)).version);
+  assert.equal(r.details.tool, "plan");
+  assert.equal(r.details.entry, "/ui/plan.html");
+  assert.deepEqual(r.details.result.structuredContent.rows.length, 2);
+  assert.deepEqual(r.details.result._meta, { view: "table" }, "_meta 只给界面");
+  assert.ok(!JSON.stringify(r.content).includes("view"), "_meta 不给模型");
+
+  const off = tcFor(agentId);
+  const plan2 = (await compileTools(off)).find((t) => t.name.endsWith("__plan"))!;
+  off.showCard = false; // Agent 关了「交互卡片」、或这次运行没有卡片（API Key 等）时编译出来就是 false
+  const r2: any = await plan2.execute("call_plan2", { total: 100 }, () => {}, off, inv, cc);
+  assert.deepEqual(r2.content, [{ type: "text", text: "预算已分配到 2 个渠道" }]);
+  assert.notEqual(r2.details?.kind, "app_ui");
+
+  // 没有 ui 的工具：返回值不是 CallToolResult 形状时照旧是 JSON 文本
+  const get = tools.find((t) => t.name.endsWith("__get_budget"))!;
+  const r3: any = await get.execute("call_get", { channel: "Meta" }, () => {}, on, inv, cc);
+  assert.deepEqual(r3.content, [{ type: "text", text: JSON.stringify({ channel: "Meta", amount: 50000 }, null, 2) }]);
+  assert.deepEqual(r3.details, {});
+});
+
+test("界面的 ui/message：发到会话的消息带来源块（应用名、步骤），显示时剥掉；会话的 Agent 不再开着应用工具时拒绝；每视图每分钟最多 10 条；审计 ui.message", async () => {
+  const { appMessageInput } = await import("../server/engine/ui/messages");
+  const { splitUserContent } = await import("../shared/references");
+  const text = await appMessageInput(ctx, "s_tools", { kind: "app_ui", appRef: budgetRef, stepId: "call_plan" }, "用方案 B");
+  const parts = splitUserContent(text);
+  assert.equal(parts.text.trim(), "用方案 B");
+  assert.deepEqual(parts.appMessage, { appRef: budgetRef, name: (await apps.loadApp(ctx, budgetRef)).name, stepId: "call_plan" });
+  for (let i = 1; i < 10; i++) await appMessageInput(ctx, "s_tools", { kind: "app_ui", appRef: budgetRef, stepId: "call_plan" }, `第 ${i} 条`);
+  await assert.rejects(appMessageInput(ctx, "s_tools", { kind: "app_ui", appRef: budgetRef, stepId: "call_plan" }, "第 11 条"), (e: any) => e.status === 429);
+  await apps.updateInstall(ctx, budgetRef, { toolAgents: [otherAgent] });
+  await assert.rejects(appMessageInput(ctx, "s_tools", { kind: "app_ui", appRef: budgetRef, stepId: "call_other" }, "x"), (e: any) => e.status === 403);
+  await apps.updateInstall(ctx, budgetRef, { toolAgents: [agentId] });
+});
+
+test("界面的 update-model-context（PUT /api/ui/context 的服务端）：存进会话的界面状态；Agent 不再开着应用工具时拒绝", async () => {
+  const { putUiContext, uiContextFor } = await import("../server/engine/ui/context");
+  await putUiContext(ctx, { sessionId: "s_tools", stepId: "call_plan", appRef: budgetRef, structuredContent: { selected: "B" } });
+  const got = await uiContextFor(ctx, "s_tools");
+  assert.match(got!.text, /界面的当前状态（步骤 call_plan）：\n\{"selected":"B"\}/);
+  await apps.updateInstall(ctx, budgetRef, { toolAgents: [otherAgent] });
+  await assert.rejects(putUiContext(ctx, { sessionId: "s_tools", stepId: "call_plan", appRef: budgetRef, content: [{ type: "text", text: "x" }] }), (e: any) => e.status === 403);
+  await apps.updateInstall(ctx, budgetRef, { toolAgents: [agentId] });
+});

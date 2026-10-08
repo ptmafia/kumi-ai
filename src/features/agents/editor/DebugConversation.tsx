@@ -4,12 +4,11 @@ import type { AgentConfig, Bootstrap, Resource } from "../../../../shared/types"
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ApprovalBanner } from "@/features/conversation/ApprovalBanner";
+import { RunStatusLine, lastTurnSteps, runStatusCounts } from "@/features/conversation/RunStatusLine";
 import { ArtifactSplit, type OpenArtifact } from "@/features/conversation/ArtifactSplit";
 import { Composer } from "@/features/conversation/Composer";
 import { SaveArtifactDialog } from "@/features/conversation/SaveArtifactDialog";
 import { Transcript } from "@/features/conversation/Transcript";
-import { useApprovalInView } from "@/features/conversation/useApprovalInView";
 import { useConversation } from "@/features/conversation/useConversation";
 import { useStickToBottom } from "@/features/conversation/useStickToBottom";
 import { t } from "@/lib/i18n";
@@ -57,7 +56,6 @@ export function DebugConversation({
   // 稳定引用：资产浮层的 Esc 监听不随每个流式 token 重新注册（与 ConversationPage 的 M9 相同）
   const closeArtifact = useCallback(() => setOpen(null), []);
   const { atBottom, scrollToBottom } = useStickToBottom(scrollEl);
-  const approvalInView = useApprovalInView(scrollEl, c.live.approvals.map((a) => a.actionId).join());
 
   const { hasHistory, running, lastInput } = debugStatusOf(c.live);
   useEffect(() => onStatus({ hasHistory, running, lastInput }), [hasHistory, running, lastInput, onStatus]);
@@ -127,9 +125,12 @@ export function DebugConversation({
             {t("回到最新")}
           </Button>
         )}
-        {canEdit && live.approvals.length > 0 && !approvalInView && <ApprovalBanner count={live.approvals.length} scrollRoot={scrollEl} />}
+        {/* 运行状态条：运行中显示几个步骤在跑、几个失败、几项待确认，点了跳过去（查看者处理不了确认，不显示） */}
+        {canEdit && <RunStatusLine running={live.running} counts={runStatusCounts(lastTurnSteps(c.transcript.turns), live.approvals.length)} scrollRoot={scrollEl} />}
         <Composer
           {...c.composer}
+          // 调试栏的页头已经写明是哪个 Agent，底栏不再重复
+          agent={undefined}
           mode={removed ? "readonly" : savingConfig || (saving && c.composer.mode === "idle") ? "sending" : c.composer.mode}
           placeholder={live.running ? c.composer.placeholder : t("发送测试消息…")}
           readonlyText={removed ? REMOVED_DEBUG_TEXT : c.composer.readonlyText}

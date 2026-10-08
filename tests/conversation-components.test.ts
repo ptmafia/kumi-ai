@@ -8,7 +8,6 @@ import { ApprovalCard, approvalOrigin, splitApprovalName } from "../src/features
 import { Transcript } from "../src/features/conversation/Transcript.tsx";
 import { RunErrorItem } from "../src/features/conversation/Notices.tsx";
 import { ArtifactCard } from "../src/features/conversation/ArtifactCard.tsx";
-import { ApprovalBanner } from "../src/features/conversation/ApprovalBanner.tsx";
 
 const step = (over: any = {}) => ({ id: "s", kind: "tool", kindLabel: "工具", name: "示例营销指标", toolName: "tool_x", args: {}, argsSummary: "range: 7d", status: "done", durationMs: 600, children: [], ...over });
 const noop = async () => {};
@@ -246,12 +245,6 @@ test("AssistantText：协议相对的 //host 链接也按外链处理，在新�
   assert.match(html, /<a href="\/\/evil\.example\/x" target="_blank" rel="noopener noreferrer">外站<\/a>/);
 });
 
-test("ApprovalBanner：一个按钮，写明有几个操作等你确认（会话页与调试栏共用，裁定 M2-X1）", () => {
-  const html = renderToStaticMarkup(h(ApprovalBanner, { count: 2, scrollRoot: null }));
-  assert.match(html, /^<button type="button"/);
-  assert.match(html, /有 2 个操作等你确认/);
-});
-
 test("QueuePanel：按类别标注排队项并给每项一个取消按钮；空列表不渲染", async () => {
   const { QueuePanel } = await import("../src/features/conversation/QueuePanel.tsx");
   const items = [
@@ -268,22 +261,20 @@ test("QueuePanel：按类别标注排队项并给每项一个取消按钮；空�
   assert.equal(renderToStaticMarkup(h(QueuePanel, { items: [], onCancel: noop })), "");
 });
 
-test("SlashMenu：列出匹配的命令（名字、类别、描述），高亮当前项", async () => {
-  const { SlashMenu } = await import("../src/features/conversation/SlashMenu.tsx");
-  const html = renderToStaticMarkup(
-    h(SlashMenu, {
-      commands: [
-        { kind: "template", name: "weekly", description: "周报" },
-        { kind: "skill", name: "campaign-analysis", description: "分析营销活动表现" },
-      ],
-      activeIndex: 1,
-      onPick: noop,
-    }),
+test("/ 选择列表：列出命令（名字、说明），按模板与技能分组，高亮当前项", async () => {
+  const { SlashPickerView, slashRows } = await import("../src/features/conversation/SlashPicker.tsx");
+  const { items, groups } = slashRows(
+    [
+      { kind: "template", group: "template", name: "weekly", description: "周报" },
+      { kind: "skill", group: "bound", name: "campaign-analysis", description: "分析营销活动表现" },
+    ],
+    "",
   );
+  const html = renderToStaticMarkup(h(SlashPickerView, { inline: true, query: "", items, groups, activeIndex: 1, none: false, title: "使用技能或模板", onPick: noop, onHover: noop }));
   assert.match(html, /\/weekly/);
   assert.match(html, /周报/);
-  assert.match(html, /模板/);
-  assert.match(html, /技能/);
+  assert.match(html, />模板</);
+  assert.match(html, /已绑定的技能/);
   assert.match(html, /campaign-analysis/);
   assert.match(html, /aria-selected="true"/);
 });
@@ -363,7 +354,7 @@ test("UserMessage：带图片时渲染图片占位（alt 含序号），并通�
   assert.match(html, /alt="图片 1"/);
 });
 
-test("Composer：有附件时显示缩略图与移除按钮；附件按钮存在", async () => {
+test("Composer：有附件时显示缩略图与移除按钮；「+」菜单存在（里面有上传附件）", async () => {
   const { Composer } = await import("../src/features/conversation/Composer.tsx");
   const html = renderToStaticMarkup(
     h(Composer, {
@@ -380,7 +371,7 @@ test("Composer：有附件时显示缩略图与移除按钮；附件按钮存在
     }),
   );
   assert.match(html, /aria-label="移除附件 shot\.png"/);
-  assert.match(html, /aria-label="添加附件"/);
+  assert.match(html, /aria-label="添加附件、引用资产、使用技能或模板"/);
   assert.match(html, /<img[^>]*src="blob:shot"/);
 });
 
@@ -403,7 +394,7 @@ test("Composer：非图片附件显示为文件卡（名称与大小），不渲
   assert.match(html, /报表\.xlsx/);
   assert.match(html, /3\.0 KB/);
   assert.doesNotMatch(html, /<img[^>]*报表/);
-  assert.match(html, /aria-label="添加附件"/);
+  assert.match(html, /aria-label="添加附件、引用资产、使用技能或模板"/);
   assert.doesNotMatch(html, /accept="image/);
 });
 
@@ -456,18 +447,18 @@ test("ArtifactSplit：预览类（url）用 PreviewFrame 嵌入，不出现「�
   assert.doesNotMatch(html, /保存到资产库/);
 });
 
-test("Composer：选定的斜杠命令显示成标签（技能 / 模板 + 名字 + 移除），输入框里只剩补充文本，菜单收起", async () => {
+test("Composer：选定的斜杠命令显示成标签（技能 / 模板 + 名字 + 移除），输入框里只剩补充文本，选择列表收起", async () => {
   const { Composer } = await import("../src/features/conversation/Composer.tsx");
   const base = { onChange: () => {}, mode: "idle" as const, placeholder: "回复…", onSend: () => {}, onSteer: () => {}, onStop: () => {} };
-  const commands = [{ kind: "skill" as const, name: "app-creator", description: "创建应用" }];
+  const commands = [{ kind: "skill" as const, group: "bound" as const, name: "app-creator", description: "创建应用" }];
   const html = renderToStaticMarkup(h(Composer, { ...base, value: "/app-creator 做个待办", commands }));
   assert.match(html, /data-slash-chip="skill"/);
   assert.match(html, /\/app-creator/);
   assert.match(html, /aria-label="移除技能 app-creator"/);
   assert.match(html, /<textarea[^>]*>做个待办<\/textarea>/, "输入框里不再出现 /app-creator");
   assert.doesNotMatch(html, /role="listbox"/, "选定后菜单收起");
+  // 还在输入名字时不是标签（选择列表由输入事件唤起，见 scripts/composer-walkthrough.mjs）
   const typing = renderToStaticMarkup(h(Composer, { ...base, value: "/app", commands }));
-  assert.match(typing, /role="listbox"/);
   assert.doesNotMatch(typing, /data-slash-chip/);
 });
 

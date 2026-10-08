@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Bot } from "lucide-react";
 import { toast } from "sonner";
 import { post } from "@/api";
@@ -13,6 +13,9 @@ import { t } from "@/lib/i18n";
 import { Composer } from "@/features/conversation/Composer";
 import { setOutbox } from "@/features/conversation/outbox";
 import { addReference, type ReferenceRef } from "@/features/conversation/references";
+import { commandRequest, commandsFor, looksLikeCommand } from "@/features/conversation/slash";
+import { COMPOSER_PLACEHOLDER } from "@/features/conversation/composerMode";
+import { effectiveApprovalMode, type ApprovalMode } from "../../../shared/approval-mode";
 import { draftKey, usePersistentDraft } from "@/features/conversation/drafts";
 import { AgentPicker } from "./AgentPicker";
 import { demoNotice } from "./demoNotice";
@@ -52,15 +55,26 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
   const choose = (id: string) => {
     setChosen(id);
     writeLastAgent(ws, id);
+    setApproval(null);
   };
+  /** 这一条的推理深度（null = 跟随 Agent）与新会话的确认方式（null = 跟随 Agent） */
+  const [reasoning, setReasoning] = useState<AgentConfig["reasoningLevel"] | null>(null);
+  const [approval, setApproval] = useState<ApprovalMode | null>(null);
+  // 首页的 / 列出模板、已绑定与我看得到的技能；按开关提供的内置技能要等会话建好才知道（会话页里有）
+  const commands = useMemo(() => commandsFor(agent, data.resources), [agent, data.resources]);
+  const reasoningSupported = !!agent && agent.data.providerId !== "demo" && !!(data.resources.find((r) => r.kind === "provider" && r.id === agent.data.providerId)?.data as { supportsReasoning?: boolean } | undefined)?.supportsReasoning;
+  const canChangeApproval = canConfigure(data.workspace.role) && !!agent && (agent.permission === undefined || agent.permission === "edit" || agent.permission === "manage");
   const send = async () => {
     const input = draft.trim();
     if (!input || !agent || busy) return;
+    const command = commandRequest(input, commands);
+    if (!command && looksLikeCommand(input) && commands.length) return void toast.error(t("没有这个模板或技能：{name}", { name: input.split(/\s/)[0] }));
     setBusy(true);
     try {
-      const s = await post<Session>("/sessions", { agentId: agent.id });
+      const s = await post<Session>("/sessions", { agentId: agent.id, ...(approval ? { approvalMode: approval } : {}) });
       writeLastAgent(ws, agent.id);
-      setOutbox(s.id, input, references);
+      setOutbox(s.id, input, references, { ...(command ? { command } : {}), reasoningLevel: reasoning });
+      setReasoning(null);
       setDraft("");
       setReferences([]);
       go({ name: "chat", sessionId: s.id });
@@ -99,7 +113,8 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
           value={draft}
           onChange={setDraft}
           mode={!canEdit ? "readonly" : busy ? "sending" : "idle"}
-          placeholder={t("今天想让 Agent 帮你做什么？")}
+          placeholder={COMPOSER_PLACEHOLDER}
+          commands={commands}
           readonlyText={t("你是查看者，无法发起会话")}
           onSend={() => void send()}
           onSteer={() => {}}
@@ -109,26 +124,26 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
           references={references}
           onAddReference={canEdit ? addRef : undefined}
           onRemoveReference={(id) => setReferences((cur) => cur.filter((x) => x.id !== id))}
-          leading={
-            <>
-              <AgentPicker
-                agents={agents}
-                value={agent}
-                resources={data.resources}
-                onChange={choose}
-                recentIds={data.recentAgentIds?.length ? data.recentAgentIds : [readLastAgent(ws)].filter((x): x is string => !!x)}
-                popularIds={data.popularAgentIds ?? []}
-                builderIds={defaults.builderIds}
-                canCreate={canConfigure(data.workspace.role)}
-              />
-              {agent && caps && (
-                <span className="min-w-0 truncate text-caption text-ink-3">
-                  {agentModelLabel(agent, data.resources)} · {t("可用 {skills} 个技能、{tools} 个工具", { skills: caps.skills, tools: caps.tools + caps.mcps + caps.integrations })}
-                </span>
-              )}
-            </>
+          agent={
+            <AgentPicker
+              agents={agents}
+              value={agent}
+              resources={data.resources}
+              onChange={choose}
+              recentIds={data.recentAgentIds?.length ? data.recentAgentIds : [readLastAgent(ws)].filter((x): x is string => !!x)}
+              popularIds={data.popularAgentIds ?? []}
+              builderIds={defaults.builderIds}
+              canCreate={canConfigure(data.workspace.role)}
+            />
           }
+          reasoning={reasoningSupported && agent ? { value: reasoning, agentLevel: agent.data.reasoningLevel ?? "off", onChange: setReasoning } : undefined}
+          approval={agent ? { value: approval ?? effectiveApprovalMode(null, agent.data), canChange: canChangeApproval, onChange: setApproval } : undefined}
         />
+        {agent && caps && (
+          <p className="m-0 -mt-2 truncate px-1 text-caption text-ink-3">
+            {agentModelLabel(agent, data.resources)} · {t("可用 {skills} 个技能、{tools} 个工具", { skills: caps.skills, tools: caps.tools + caps.mcps + caps.integrations })}
+          </p>
+        )}
         {canEdit && starters.length > 0 && agent && (
           <div className="grid grid-cols-2 gap-2">
             {starters.map((s) => (

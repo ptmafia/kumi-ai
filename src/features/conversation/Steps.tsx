@@ -39,7 +39,7 @@ export function StepRow({ step, defaultOpen = false, defaultRaw = false }: { ste
   const [raw, setRaw] = useState(defaultRaw);
   const http = step.status === "error" ? parseHttpFailure(step.result) : null;
   return (
-    <li className="flex flex-col">
+    <li className="flex flex-col" data-step-status={step.status}>
       <button
         type="button"
         aria-expanded={open}
@@ -111,7 +111,7 @@ export const StepGroup = memo(function StepGroup({ steps, live }: { steps: Step[
       stopped ? t("{n} 个未完成", { n: stopped }) : "",
     ].filter(Boolean);
     return (
-      <div className="flex flex-col gap-0.5 self-start">
+      <div className="flex flex-col gap-0.5 self-start" data-step-status={sum.failed ? "error" : undefined}>
         <button
           type="button"
           aria-expanded={false}

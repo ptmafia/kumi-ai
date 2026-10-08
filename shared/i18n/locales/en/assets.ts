@@ -257,7 +257,6 @@ const dict: Record<string, string> = {
   "恢复 {name}": "Restore {name}",
   "彻底删除 {name}": "Delete {name} permanently",
   "移动到": "Move to",
-  "点「保存」后生效": "Applies when you click Save",
   "链接创建后立即生效": "Links take effect immediately",
   "知道这个链接的任何人无需登录都能查看。": "Anyone with this link can view it without signing in.",
   "打开设置": "Open settings",
@@ -332,5 +331,13 @@ const dict: Record<string, string> = {
   "分享给 {n} 位成员": "Shared with {n} members",
   "column::分享": "Sharing",
   "来自 {agent}": "From {agent}",
+  "所有者和被授予「可管理」的人可以修改分享设置。": "The owner and people with \"Can manage\" can change sharing settings.",
+  "可以使用": "Can use",
+  "可以修改": "Can modify",
+  "工作空间成员都可以使用": "Everyone in the workspace can use",
+  "工作空间成员都可以修改": "Everyone in the workspace can modify",
+  "可以编辑": "Can edit",
+  "点「保存成员设置」后生效": "Takes effect after \"Save member settings\"",
+  "保存成员设置": "Save member settings",
 };
 export default dict;

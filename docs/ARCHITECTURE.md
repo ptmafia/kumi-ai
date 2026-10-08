@@ -46,7 +46,7 @@ Agent 与系统集成有「草稿 / 已发布」两种状态（数据里是 `dra
 4. 多实例部署下先看这个会话上一次运行是否由别的实例驱动（`runs.instanceId`），是则淘汰本实例缓存的 harness 与会话内存态。然后从会话级注册表（`server/engine/registry.ts`）取得这个会话的 Pi Core `AgentHarness`：同一会话的多次运行复用同一个实例，hooks 只在构造时注册一次；每次运行 `setTools` 并把 lane 的活动工具集对齐到本次工具名；模型目录变化时重建实例。运行本身登记进运行注册表（`server/engine/run-context.ts`），harness 的 `toolContext` / `systemPrompt` 以及审批、生成参数、轮数守卫等钩子都按 Context 里的 runId 反查这次运行的配置。
 5. `before_payload` 钩子把 Agent 的 temperature / max_tokens 写进 provider 请求体；`turn_end` 计数达到 maxTurns 即中止运行。
 6. 持久化消息与工具事件，经 SSE 向页面推送。浏览器可按事件序号重连，后台任务不依赖页面存活。运行中的插话走 harness 的 steer / followUp / nextRun 队列，可取消排队项；收到插话 / 停止请求的实例若不是驱动实例，请求先写 `run_commands` 表，驱动实例每 `COMMAND_POLL_MS` 认领执行（`server/engine/commands.ts`）。每次运行的 Context 带 telemetry：`kumi.run` 根 span 与 harness 钩子 span 落进 `spans` 表（`server/engine/telemetry.ts`），会话菜单「查看运行追踪」按父子层级展示。
-7. 需要确认的工具先写操作记录，再暂停等待（默认等 30 分钟，Agent 的 `approvalTimeoutSeconds`；等待时间不算进运行时限，等了 1 分钟没人处理给发起人发站内通知）：先登记进程内 resolver，同时每 `APPROVAL_POLL_MS` 读一次自己的 `actions` 行——决策可以由任一实例写库（`decideApproval` 没有本地等待者时只写库、发 `approval_decided`），驱动实例在轮询里落定。确认后重新校验用户、Agent 绑定和连接配置，才发出实际请求。Agent 开了 Solo 模式（或委派链顶层运行的 Agent 开了）时，需要审批的调用直接记为 `approved / decidedBy=solo` 并放行；中断后结果未知的重调记为 `rejected / decidedBy=solo` 并把原因告诉模型，不挂起等人。
+7. 需要确认的工具先写操作记录，再暂停等待（默认等 30 分钟，Agent 的 `approvalTimeoutSeconds`；等待时间不算进运行时限，等了 1 分钟没人处理给发起人发站内通知）：先登记进程内 resolver，同时每 `APPROVAL_POLL_MS` 读一次自己的 `actions` 行——决策可以由任一实例写库（`decideApproval` 没有本地等待者时只写库、发 `approval_decided`），驱动实例在轮询里落定。确认后重新校验用户、Agent 绑定和连接配置，才发出实际请求。会话设置了确认方式（`sessions.approvalMode`，`server/engine/approval-mode.ts`）时以它为准（`solo` 自动放行，`ask` / `sandbox` 照常确认，整条委派链一致）；没设置时，Agent 开了 Solo 模式（或委派链顶层运行的 Agent 开了）时，需要审批的调用直接记为 `approved / decidedBy=solo` 并放行；中断后结果未知的重调记为 `rejected / decidedBy=solo` 并把原因告诉模型，不挂起等人。
 8. 完成、失败、达到限制或取消后写最终状态（含按 pi-ai 目录价格累计的 `cost`）、清除会话锁、关闭本次运行的沙箱与 MCP 客户端；harness 释放引用，空闲 10 分钟（`HARNESS_IDLE_MS`）后关闭，会话删除、归档或进程停机时立即关闭。
 
 上下文超过阈值时由 harness 的 compaction 把早前对话压成摘要条目，原始会话仍在会话文件里。当前提示词与已加载 Skill 大小需要合理控制。
@@ -59,7 +59,7 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 
 `allowed-tools` 是保留的元数据，不会触发自动授予权限。脚本只有在配置隔离服务后才能通过专用工具请求执行；始终需要人工确认。
 
-沙箱有三种来源（`server/engine/sandbox.ts` 按工作空间设置选择）：平台托管（服务端配了 `CF_SANDBOX_URL` 时，没设置过执行服务的工作空间默认用它；Cloudflare 桥接 Worker，走 HTTP `/env/*` 协议）、E2B（`E2bExecutionEnv`，主进程直接用 e2b SDK，按会话复用、空闲回收）、自建执行服务（`SandboxExecutionEnv`，HTTP `/env/*` 协议）。开启「沙箱工具」的 Agent 走另一条路：技能包被同步到沙箱的 `skills/<name>/`，系统提示词里的技能位置是沙箱里的真实路径，模型用内置 `read` 直接读 SKILL.md 与引用文件（`load_skill / read_skill_file` 仍可用）。沙箱只作用于隔离环境，`bash / write / edit` 默认免确认，Agent 打开「沙箱里的操作也要确认」（`sandboxConfirm`）后才逐次确认；`read` 始终免确认。Kumi 主进程只向执行服务（或 E2B）发请求，不在宿主机上执行模型给出的命令；协议见 [SANDBOX.md](SANDBOX.md)。
+沙箱有三种来源（`server/engine/sandbox.ts` 按工作空间设置选择）：平台托管（服务端配了 `CF_SANDBOX_URL` 时，没设置过执行服务的工作空间默认用它；Cloudflare 桥接 Worker，走 HTTP `/env/*` 协议）、E2B（`E2bExecutionEnv`，主进程直接用 e2b SDK，按会话复用、空闲回收）、自建执行服务（`SandboxExecutionEnv`，HTTP `/env/*` 协议）。开启「沙箱工具」的 Agent 走另一条路：技能包被同步到沙箱的 `skills/<name>/`，系统提示词里的技能位置是沙箱里的真实路径，模型用内置 `read` 直接读 SKILL.md 与引用文件（`load_skill / read_skill_file` 仍可用）。沙箱只作用于隔离环境，`bash / write / edit` 默认免确认，Agent 打开「沙箱里的操作也要确认」（`sandboxConfirm`）后才逐次确认（会话的确认方式设为 `ask` 时也逐次确认，设为 `sandbox` / `solo` 时免确认）；`read` 始终免确认。Kumi 主进程只向执行服务（或 E2B）发请求，不在宿主机上执行模型给出的命令；协议见 [SANDBOX.md](SANDBOX.md)。
 
 ## 系统集成
 

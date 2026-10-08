@@ -91,6 +91,8 @@
 | 提问 | 提问；待处理状态写「需要你回答」 | question；Needs your answer | 質問；回答が必要です |
 | 预览 | 预览（写操作「发出去的样子」） | preview | プレビュー |
 | 修改后执行 | 修改后执行（按钮）；「修改」打开可编辑字段 | Edit and run；Edit | 修正して実行；修正 |
+| 期望界面 / 实际界面 | 评估用例里该出的卡片、提问、预览（「界面」不写成 UI）；指标「界面选择」「卡片数字有出处」，预置标准「写明假设」；评判出处用「核对通过」 | Expected UI / Actual UI；UI choice、Card numbers sourced、States assumptions | 期待する UI / 実際の UI；UI の選択、カードの数値に出典あり、仮定を明記 |
+| 范例 | 范例评估集；「从范例导入」（不用「模板」「样例」） | example；Import from an example | サンプル；サンプルからインポート |
 | 评审单 | 评审单（资产类型）；动作「发起评审」；结论「通过 / 退回 / 弃权」。「确认」只用于工具执行前，「评审」是对内容的意见，不触发执行 | review；Request review；Approve / Reject / Abstain | レビュー；レビューを依頼；承認 / 差し戻し / 棄権 |
 | 状态：草稿 / 已发布 | 草稿 / 已发布（Agent、系统集成共用；数据里仍是 draft / ready）；操作按钮「发布」「改回草稿」 | Draft / Published；Publish / Change to draft | 下書き / 公開済み；公開 / 下書きに戻す |
 

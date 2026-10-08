@@ -90,6 +90,7 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 
 - 三种评估任务（`eval_runs`）：运行记录（`records`，挑已完成的运行）、评估集（`dataset`，对每条用例新开一个评估会话运行 Agent）、自动评估（`auto`，Agent 打开后按抽样比例评估完成的运行，每个 Agent 每天一个任务）。
 - 逐条结果 `eval_results` 兼作队列：各实例按条件更新认领，心跳过期的重新排队，最多试 3 次（`EVAL_CONCURRENCY` / `EVAL_STALE_MS` / `EVAL_RETRY_BACKOFF_MS`）。
+- 交互界面（[CARDS.md 第 7 节](CARDS.md#7-评估)）：用例的 `expectedUi` 与实际出的卡片 / 提问 / 预览比（`ui_choice`）、卡片数字核对通过的比例（`card_grounding`）、custom 预置标准「写明假设」；评估运行里 `ask_user` 是记录模式，带预览的写操作被拒绝不执行；范例评估集在 `server/evals/golden/`。
 - 评估集用例记下加入时的基线分数；评估集任务与基线、上一次同评估集的任务逐项对比。结果可以存成报告（页面资产）、低分结果可以加进评估集。
 - 权限：看得到 Agent 才能看它的评估；发起评估、改评估集要编辑者以上；对 Agent 有管理权限的人评估它的全部运行，看不到的会话只显示分数。
 

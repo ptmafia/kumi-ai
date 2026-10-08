@@ -459,5 +459,8 @@ const dict: Record<string, string> = {
   "断开工作空间的连接？": "Disconnect for the whole workspace?",
   "断开后，所有成员经这个集成的调用都会失败，直到所有者重新填写凭据或授权。": "After you disconnect, calls through this integration fail for everyone until the owner enters credentials or authorizes again.",
   "断开失败：": "Couldn't disconnect: ",
+  "清除请求头「{name}」？": "Clear the \"{name}\" header?",
+  "清除后，经这个集成的调用都不会再带上它，必填的请求头清除后所有成员的调用都会失败，直到重新填写。": "Calls through this integration will no longer send it. If the header is required, calls fail for everyone until it's set again.",
+  "清除失败：": "Couldn't clear: ",
 };
 export default dict;

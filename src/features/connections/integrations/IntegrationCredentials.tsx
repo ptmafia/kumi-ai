@@ -127,7 +127,7 @@ function SecretHeadersSection({
       setBusy(null);
     }
   };
-  const clear = async (name: string, scope: CredentialScope) => {
+  const clearNow = async (name: string, scope: CredentialScope) => {
     setBusy(`clear-${name}`);
     try {
       await put_(scope, { [name]: "" });
@@ -138,6 +138,18 @@ function SecretHeadersSection({
     } finally {
       setBusy(null);
     }
+  };
+  // 工作空间的请求头影响所有人，清除前先确认（与「断开工作空间的连接」同一规则）；自己的直接清除
+  const [confirmEl, ask] = useConfirm();
+  const clear = (name: string, scope: CredentialScope) => {
+    if (scope === "user") return void clearNow(name, scope);
+    ask({
+      title: t("清除请求头「{name}」？", { name }),
+      description: t("清除后，经这个集成的调用都不会再带上它，必填的请求头清除后所有成员的调用都会失败，直到重新填写。"),
+      confirmLabel: t("清除"),
+      errorPrefix: t("清除失败："),
+      onConfirm: () => clearNow(name, scope),
+    });
   };
   return (
     <section className={box} aria-labelledby={`int-headers-${resource.id}`}>
@@ -212,6 +224,7 @@ function SecretHeadersSection({
           </FormActions>
         )}
       </form>
+      {confirmEl}
     </section>
   );
 }

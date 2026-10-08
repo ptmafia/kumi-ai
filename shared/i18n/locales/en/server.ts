@@ -441,5 +441,6 @@ const dict: Record<string, string> = {
   "系统集成「{name}」还没有标记为可用，暂时不能调用": "The integration \"{name}\" isn't marked as available yet, so it can't be called",
   "kumi-app.json 不合法：权限 {permission} 里的集成标识只能用小写字母、数字和 -，以字母开头，2–40 个字符": "Invalid kumi-app.json: the integration ID in permission {permission} may only contain lowercase letters, digits and -, must start with a letter, and be 2–40 characters",
   "以你的身份调用系统集成（{slug}）": "Call an integration as you ({slug})",
+  "你没有权限查看这个会话，可以请 {owner} 分享给你": "You don't have access to this conversation. Ask {owner} to share it with you",
 };
 export default dict;

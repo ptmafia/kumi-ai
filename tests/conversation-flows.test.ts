@@ -38,6 +38,7 @@ function openHarness(load: () => Promise<any>, outbox: string | null = "第一�
       send: async (input) => void log.push(`send:${input}`),
       onLoaded: () => log.push("loaded"),
       onNotFound: () => log.push("notFound"),
+      onForbidden: (m) => log.push(`forbidden:${m}`),
       onError: (m) => log.push(`error:${m}`),
       isStale: () => stale,
     });

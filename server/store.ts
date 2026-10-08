@@ -30,6 +30,7 @@ import {
   Audit,
   Assets,
   IntegrationCredentials,
+  Users,
 } from "./db/entities.ts";
 import { assetSecret, assetVersion, assetVersions, createAsset, getAsset, listAssets, updateAsset, type AssetMeta, type LoadedAsset } from "./assets/repo";
 import { assetKindFor, type AssetKind, type WireKind } from "./assets/codecs";
@@ -356,7 +357,8 @@ async function updateIntegration(ctx: Context, old: Resource, name: string, data
 export const inAgentScope = (ctx: Context, agentId: string) => !ctx.agentScope?.length || ctx.agentScope.includes(agentId);
 /**
  * 会话（conversation 资产）：读需要 view，发消息 / 改名 / 导航需要 edit，删除需要 manage（资产权限）。
- * 看不到的一律 404。
+ * 不存在、已删除（在回收站）、API Key 范围外的一律 404；存在但登录成员看不到的回 403（走查 K-27：之前也是 404，
+ * 界面说「会话不存在，可能已被删除」，其实是没权限），说明可以请谁分享。会话 id 是随机的，只告诉工作空间成员它在、归谁。
  */
 export async function ownSession(ctx: Context, sid: string, need: "view" | "edit" | "manage" = "view") {
   const s = await repo(Sessions).findOneBy({ id: sid, workspaceId: ctx.workspaceId });
@@ -364,7 +366,14 @@ export async function ownSession(ctx: Context, sid: string, need: "view" | "edit
   try {
     await getAsset(ctx, sid, { kinds: ["conversation"], need, withData: false });
   } catch (e) {
-    if ((e as ApiError).status === 404) fail(404, "会话不存在");
+    if ((e as ApiError).status === 404) {
+      const a = ctx.apiKeyId ? null : await repo(Assets).findOne({ where: { id: sid, workspaceId: ctx.workspaceId }, select: { id: true, ownerId: true, deletedAt: true } });
+      if (a && a.deletedAt == null) {
+        const owner = await repo(Users).findOne({ where: { id: a.ownerId }, select: { id: true, name: true } });
+        fail(403, "你没有权限查看这个会话，可以请 {owner} 分享给你", { owner: owner?.name ?? "" }, { code: "session_forbidden" });
+      }
+      fail(404, "会话不存在");
+    }
     throw e;
   }
   return s!;

@@ -107,7 +107,8 @@ test("I7（资产多时加载慢）：bootstrap 与 GET /resources 只带配置�
   assert.equal(list.status, 200);
   assert.deepEqual(list.body.map((x: any) => x.id), [mine.id], "只有这个会话的产出");
   assert.equal(list.body[0].data.content, "", "不带正文（卡片按需取）");
-  assert.equal((await call(BOB_COOKIE, `/sessions/${s.id}/artifacts`)).status, 404, "看不到会话就看不到它的产出");
+  // 看不到的会话回 403（走查 K-27：说明没有权限，不再当成不存在）
+  assert.equal((await call(BOB_COOKIE, `/sessions/${s.id}/artifacts`)).status, 403, "看不到会话就看不到它的产出");
   assert.equal((await call(ALICE, `/resources/${mine.id}`)).body.data.content, "<p>正文</p>", "详情按需取完整的一份");
 });
 

@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { Activity, ArrowDown, CircleAlert, MessageSquareOff, MoreHorizontal, Share2 } from "lucide-react";
+import { Activity, ArrowDown, CircleAlert, Lock, MessageSquareOff, MoreHorizontal, Share2 } from "lucide-react";
 import type { Bootstrap } from "../../../shared/types";
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
@@ -52,6 +52,22 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
           title={t("会话不存在")}
           description={t("它可能已被删除。")}
           action={<Button onClick={() => go({ name: "home" })}>{t("返回首页")}</Button>}
+        />
+      </div>
+    );
+  // 没有权限（走查 K-27）：不是「不存在」；说明可以请谁分享，给回到会话列表的出路
+  if (c.status === "forbidden")
+    return (
+      <div className="flex min-h-0 flex-1 items-center justify-center">
+        <EmptyState
+          icon={Lock}
+          title={t("没有权限查看这个会话")}
+          description={c.forbidden || t("可以请会话的所有者分享给你。")}
+          action={
+            <Button variant="secondary" onClick={() => go({ name: "sessions" })}>
+              {t("回到会话列表")}
+            </Button>
+          }
         />
       </div>
     );

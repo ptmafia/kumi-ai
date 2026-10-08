@@ -168,3 +168,10 @@ test("浏览器的字典分块带上了点名的译文（src/lib/locale-*.ts 与
     assert.deepEqual(missing.slice(0, 5), [], `${lang} 前端分块缺 ${missing.length} 条`);
   }
 });
+
+test("被点名 Agent 运行里的确认卡：来源写它（不是会话的主 Agent）", async () => {
+  const { approvalOrigin } = await import("../src/features/conversation/ApprovalCard.tsx");
+  const names = (id: string) => [X, Y].find((a) => a.id === id)?.name;
+  assert.deepEqual(approvalOrigin({ agentId: Y.id, name: "发布到渠道" }, X.id, names), { source: "品牌审核", label: "发布到渠道" });
+  assert.deepEqual(approvalOrigin({ agentId: X.id, name: "发布到渠道" }, X.id, names), { source: null, label: "发布到渠道" });
+});

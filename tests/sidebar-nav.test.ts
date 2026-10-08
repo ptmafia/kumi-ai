@@ -122,3 +122,35 @@ test("收起的侧栏（图标栏）与展开时同一套分组：团队的四�
   assert.doesNotMatch(member, /连接与能力/);
   assert.doesNotMatch(member, /aria-label="设置"/);
 });
+
+// —— 4. 计数只在需要处理时出现 ——
+test("侧栏不显示 Agent 总数；没有待确认时不出现「待确认」", async () => {
+  const { Sidebar } = await import("../src/app/Sidebar.tsx");
+  const html = renderToStaticMarkup(tip(h(Sidebar, { data: fullBoot("owner"), route: { name: "home" }, refresh: noop, onCollapse: () => {}, onSignedOut: () => {}, onSearch: () => {} })));
+  assert.doesNotMatch(html, /Agent<\/span><span class="text-micro text-ink-3">5</);
+  assert.doesNotMatch(html, />5</);
+  assert.doesNotMatch(html, /待确认/);
+});
+
+test("有等你确认的会话时：侧栏顶部「待确认」带数量（与标签页标题「（N 项待确认）」同一个数，含调试会话），图标栏也有", async () => {
+  const { Sidebar } = await import("../src/app/Sidebar.tsx");
+  const { SidebarRail } = await import("../src/app/SidebarRail.tsx");
+  const { pendingApprovalCount } = await import("../src/app/sessions.ts");
+  const data = fullBoot("member", {
+    sessions: [session("s1", { name: "真实会话", activeRun: "r1" }), session("s2", { name: "调试 · x", activeRun: "r2" }), session("s3", { name: "跑着", activeRun: "r3" })],
+    runs: [{ id: "r1", status: "awaiting_approval" }, { id: "r2", status: "awaiting_approval" }, { id: "r3", status: "running" }],
+  });
+  assert.equal(pendingApprovalCount(data.sessions, data.runs), 2);
+  const html = renderToStaticMarkup(tip(h(Sidebar, { data, route: { name: "home" }, refresh: noop, onCollapse: () => {}, onSignedOut: () => {}, onSearch: () => {} })));
+  order(html, ["通知", 'aria-label="2 项待确认"', ">团队<"]);
+  const rail = renderToStaticMarkup(tip(h(SidebarRail, { data, route: { name: "home" }, refresh: noop, onExpand: () => {}, onSearch: () => {} })));
+  order(rail, ['aria-label="通知"', 'aria-label="2 项待确认"', 'aria-label="Agent"']);
+});
+
+test("「待确认」点了去最近一个在等确认的会话", async () => {
+  const { nextPendingSession } = await import("../src/app/sessions.ts");
+  const sessions = [session("old", { activeRun: "r1", updatedAt: 1 }), session("new", { activeRun: "r2", updatedAt: 5 }), session("run", { activeRun: "r3", updatedAt: 9 })];
+  const runs = [{ id: "r1", status: "awaiting_approval" }, { id: "r2", status: "awaiting_approval" }, { id: "r3", status: "running" }] as any;
+  assert.equal(nextPendingSession(sessions, runs)?.id, "new");
+  assert.equal(nextPendingSession([], runs), null);
+});

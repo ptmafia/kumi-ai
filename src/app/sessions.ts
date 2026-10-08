@@ -47,6 +47,11 @@ export function sessionBadges(s: Session, runs: Run[]): SessionBadges {
 /** 正在等人确认的会话数（K-31：浏览器标签标题上提醒，离开页面也看得到） */
 export const pendingApprovalCount = (sessions: Pick<Session, "activeRun">[], runs: Pick<Run, "id" | "status">[]) =>
   sessions.filter((s) => s.activeRun && runs.find((r) => r.id === s.activeRun)?.status === "awaiting_approval").length;
+/** 「待确认」点了去哪：最近一个在等人确认的会话（调试会话也算——它不在「最近」里，更需要这个入口） */
+export function nextPendingSession(sessions: Session[], runs: Pick<Run, "id" | "status">[]): Session | null {
+  const waiting = sessions.filter((s) => s.activeRun && runs.find((r) => r.id === s.activeRun)?.status === "awaiting_approval");
+  return waiting.sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? null;
+}
 export const titleWithPending = (base: string, n: number) => (n > 0 ? t("（{n} 项待确认）", { n }) + base : base);
 
 /** 当前正在看的会话走 SSE；只有别的会话有运行时，才需要靠轮询 bootstrap 更新侧栏状态（spec §5.4）。 */

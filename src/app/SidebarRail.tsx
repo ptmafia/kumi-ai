@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Bell, Compass, PanelLeftOpen, Search, Settings } from "lucide-react";
+import { Bell, Clock, Compass, PanelLeftOpen, Search, Settings } from "lucide-react";
 import { AppIcon } from "@/features/apps/AppIcon";
 import type { Bootstrap } from "../../shared/types";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,7 @@ import { NewConversationButton } from "./NewConversationButton";
 import { NotificationsPopover } from "./NotificationsPopover";
 import { searchShortcut } from "./search";
 import { teamNav } from "./sidebarNav";
+import { nextPendingSession, pendingApprovalCount } from "./sessions";
 import { go } from "./useRoute";
 import type { Route } from "./routes";
 
@@ -72,6 +73,7 @@ export function SidebarRail({
   onSearch: () => void;
 }) {
   const shortcut = searchShortcut();
+  const pending = pendingApprovalCount(data.sessions, data.runs);
   const pinned = [...(data.apps?.pinned ?? [])].sort((a, b) => a.position - b.position);
   return (
     <aside className="flex h-full w-12 shrink-0 flex-col items-center gap-1 overflow-y-auto bg-surface-2 py-2.5">
@@ -90,6 +92,19 @@ export function SidebarRail({
           </Button>
         )}
       </NotificationsPopover>
+      {pending > 0 && (
+        <RailButton
+          label={t("{n} 项待确认", { n: pending })}
+          onClick={() => {
+            const s = nextPendingSession(data.sessions, data.runs);
+            if (s) go({ name: "chat", sessionId: s.id });
+          }}
+        >
+          <Clock />
+          {/* 数量在名字和悬停提示里（「N 项待确认」），图标上只放一个点，与通知的未读点一致 */}
+          <span aria-hidden className="absolute top-1 right-1 size-2 rounded-full bg-warn-fg" />
+        </RailButton>
+      )}
       <Divider />
       {teamNav(data.workspace.role).map((item) => (
         <RailButton key={item.key} label={item.label} active={item.active(route)} onClick={() => go(item.route)}>

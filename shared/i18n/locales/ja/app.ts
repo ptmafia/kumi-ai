@@ -196,5 +196,7 @@ const dict: Record<string, string> = {
   "{actor} 把「{name}」分享到了工作空间": "{actor}さんが「{name}」をワークスペースに共有しました",
   "「{name}」已分享到工作空间": "「{name}」がワークスペースに共有されました",
   "nav::团队": "チーム",
+  "nav::待确认": "承認待ち",
+  "{n} 项待确认": "承認待ち {n} 件",
 };
 export default dict;

@@ -38,15 +38,19 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 
 ### 生产必填
 
-| 变量 | 说明 |
-|---|---|
-| `NODE_ENV=production` | 生产模式：监听 `0.0.0.0`、JSON 日志、Cookie Secure、强制下面几项 |
-| `KUMI_PUBLIC_URL` | 用户访问的 https 地址。OAuth 回调、应用工具回调、邀请链接、Cookie 安全属性都依赖它 |
-| `SETUP_TOKEN` | 首次初始化口令：新部署的空库只有带上它才能创建第一个所有者（防止谁先访问谁成为所有者） |
-| `DATABASE_URL` | `postgres://…`（推荐）或 `mysql://…` |
-| `SESSION_STORE=db` | 会话正文存数据库（多实例必需） |
-| `INSTANCE_ID` | 每个实例稳定且唯一的名字（StatefulSet 的 pod 名）；多实例形态缺了直接拒绝启动 |
-| `KUMI_ENCRYPTION_KEY` | 主密钥：`openssl rand -base64 32`。放在密钥管理服务里注入；**丢了它，库里所有模型 / 执行服务密钥都解不开** |
+`NODE_ENV=production` 时，下表「缺了」一列写着「拒绝启动」的必须设置；写着「警告」的启动时只在日志里提醒，但正式多实例部署同样要设。
+
+| 变量 | 缺了 | 说明 |
+|---|---|---|
+| `NODE_ENV=production` | — | 生产模式：默认监听 `0.0.0.0`、JSON 日志、Cookie Secure、检查下面几项 |
+| `KUMI_PUBLIC_URL` | 拒绝启动（也必须是 https） | 用户访问的 https 地址。OAuth 回调（MCP 与系统集成）、应用工具回调、邀请链接、Cookie 安全属性都依赖它 |
+| `INSTANCE_ID` | 多实例形态下拒绝启动 | 每个实例稳定且唯一的名字（StatefulSet 的 pod 名） |
+| `SETUP_TOKEN` | 警告 | 首次初始化口令：新部署的空库只有带上它才能创建第一个所有者（防止谁先访问谁成为所有者） |
+| `DATABASE_URL` | 警告（不是多实例形态） | `postgres://…`（推荐）或 `mysql://…` |
+| `SESSION_STORE=db` | 警告（不是多实例形态） | 会话正文存数据库（多实例必需） |
+| `KUMI_ENCRYPTION_KEY` | 警告 | 主密钥：`openssl rand -base64 32`。放在密钥管理服务里注入；**丢了它，库里所有模型连接、系统集成、执行服务的密钥都解不开** |
+
+另外 `KUMI_MAIL_PROVIDER` 配错、`KUMI_PUBLIC_TUNNEL` 出现在生产环境也会拒绝启动。
 
 ### 排空与超时
 
@@ -92,9 +96,38 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 
 ### 不能在生产设置
 
-`KUMI_PUBLIC_TUNNEL`、`KUMI_TUNNEL_BIN`（本地开发用的临时隧道）、`DB_LOGGING`（会把 SQL 参数打进日志）。
+`KUMI_PUBLIC_TUNNEL`、`KUMI_TUNNEL_BIN`（本地开发用的临时隧道）、`DB_LOGGING`（会把 SQL 参数打进日志）、`KUMI_TELEMETRY_STDOUT`（把运行追踪打到标准输出）。
 
-平台内置能力（Cloudflare 应用发布 / 沙箱、E2B 等）的变量见 `.env.example`、[APPS.md](APPS.md)、[SANDBOX.md](SANDBOX.md)。
+### 平台能力（可选）
+
+| 变量 | 说明 |
+|---|---|
+| `CF_SANDBOX_URL` / `CF_SANDBOX_TOKEN` / `CF_SANDBOX_PREVIEW_DOMAIN` | 平台托管的执行环境（部署 `sandbox/cloudflare-executor` 后填）。配了以后，没设置过执行服务的工作空间默认就用它，见 [SANDBOX.md](SANDBOX.md) |
+| `CF_ACCOUNT_ID` / `CF_API_TOKEN` / `CF_PUBLISH_NAMESPACE` / `CF_PUBLISH_URL_TEMPLATE` / `CF_DISPATCH_SECRET` | 应用发布（Workers for Platforms）与应用工具验签，见 [APPS.md](APPS.md) |
+| `PLATFORM_ADMIN_USER_IDS` | 平台管理员的用户 ID（逗号分隔），能进「设置 → 平台管理 → 商店管理」 |
+| `APP_INVOKE_PER_MINUTE` / `APP_DATA_MAX_BYTES` / `APP_TOOL_TIMEOUT_MS` | 应用调用 Kumi 的速率、每个应用的数据总量、应用工具超时 |
+
+### 其他调优项
+
+一般不用改，默认值见 `.env.example`。
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `HEARTBEAT_MS` / `INSTANCE_STALE_MS` | 15000 / 60000 | 在途运行心跳间隔 / 多久没心跳视为实例失联 |
+| `APPROVAL_POLL_MS` / `COMMAND_POLL_MS` / `COMMAND_WAIT_MS` | 1000 / 500 / 2000 | 跨实例的审批、插话 / 停止命令的轮询与等待 |
+| `SSE_HEARTBEAT_MS` | 15000 | 事件流心跳 |
+| `HARNESS_IDLE_MS` / `SESSION_CACHE_IDLE_MS` | 600000 / 600000 | 会话运行实例、只读会话缓存空闲多久释放 |
+| `SETTLE_WAIT_MS` / `STARTUP_SETTLE_BUDGET_MS` | 30000 / 10000 | 一次运行收尾的等待上限 / 启动收尾的时间预算 |
+| `SANDBOX_PREP_WAIT_MS` | 1500 | 运行开始时等沙箱的时间；没就绪就先开始这一轮，沙箱在后台继续打开 |
+| `SANDBOX_RESPONSE_MAX_BYTES` | 4194304 | 执行服务单次响应体上限 |
+| `E2B_IDLE_MS` / `PREVIEW_IDLE_MS` | 600000 / 1800000 | 内置 E2B 会话沙箱 / 资产库预览沙箱的空闲回收时间 |
+| `ASSET_FILE_MAX_BYTES` | 104857600 | 单个文件资产上限 |
+| `INTEGRATION_TIMEOUT_MS` | 30000 | 系统集成单次调用的时限 |
+| `DNS_LOOKUP_TIMEOUT_MS` | 10000 | 出站请求的 DNS 解析上限 |
+| `PUBLISH_LOCK_WAIT_MS` | 120000 | 同一应用正在别处发布时最多等多久 |
+| `EVAL_CONCURRENCY` / `EVAL_STALE_MS` / `EVAL_RETRY_BACKOFF_MS` | 3 / 180000 / 30000 | 评估：每个实例同时执行的条目数 / 卡住多久重新排队 / 运行并发满或排空时延后多久 |
+| `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | OpenRouter 模型列表地址 |
+| `KUMI_CLIENT_DIR` | `dist/client` | 前端构建产物目录 |
 
 ## 4. 探针与负载均衡
 
@@ -139,7 +172,7 @@ Kubernetes 示例见 [`deploy/k8s/kumi.yaml`](../deploy/k8s/kumi.yaml)（Statefu
 
 ## 7. 密钥与备份
 
-- 主密钥：生产用 `KUMI_ENCRYPTION_KEY`。库里记着主密钥指纹，启动时核对；对不上（卷没挂、换了卷、只恢复了数据库）直接拒绝启动并说明原因。**不要**删掉 `system_meta` 里的指纹来绕过——那只会让密钥再也解不开。
+- 主密钥：生产用 `KUMI_ENCRYPTION_KEY`。它加密模型连接、工具、MCP、系统集成（工作空间凭据与每个人的凭据）和执行服务的密钥。库里记着主密钥指纹，启动时核对；对不上（卷没挂、换了卷、只恢复了数据库）直接拒绝启动并说明原因。**不要**删掉 `system_meta` 里的指纹来绕过——那只会让密钥再也解不开。
 - 备份：数据库用 PITR；`DATA_DIR`（技能包文件、资产与上传、未使用环境变量时的 `.encryption-key`）在数据库快照之后打快照。资产按内容寻址、不会被覆盖，所以这个顺序是安全的。
 - 恢复演练：在独立环境用同一个 `KUMI_ENCRYPTION_KEY` 恢复数据库与卷，`/api/readyz` 为 200 且能读出模型连接的密钥即为成功。
 
@@ -147,10 +180,10 @@ Kubernetes 示例见 [`deploy/k8s/kumi.yaml`](../deploy/k8s/kumi.yaml)（Statefu
 
 - 会话 Cookie：生产为 `__Host-kumi_session`（Secure、HttpOnly、SameSite=Strict），同站子域无法写入或覆盖。
 - 页面带 `frame-ancestors 'self'` 与 `X-Frame-Options`（防点击劫持）、HSTS；资产预览在 AssetFrame 的沙箱与内层 CSP 里运行。
-- 成员只能用一次性邀请链接加入（7 天有效）；首次初始化需要 `SETUP_TOKEN`。
+- 成员只能用一次性邀请链接加入（7 天有效，可重新生成，旧链接随即失效）；邀请时选角色（编辑者 / 成员 / 查看者），所有者身份只能转让。首次初始化需要 `SETUP_TOKEN`。
 - 登录按真实客户端 IP 与邮箱双重限流（需要正确设置 `TRUST_PROXY`）。
-- 公开分享链接默认关闭，由工作空间所有者在「设置 · 分享」开启；访问按真实客户端 IP 限流（同样依赖 `TRUST_PROXY`），文件一律以附件下载。分享链接与邀请的令牌在访问日志里打码。
-- API Key：限定了 Agent 的 Key 只能访问这些 Agent；不限定的编辑者 Key 等同编辑者——可以审批工具调用、改自动批准（这是 [API.md](API.md) 承诺给外部系统的集成能力），请按最小权限发放、只给需要的 Agent。
+- 公开分享链接默认关闭，由工作空间所有者在「设置 → 分享」开启；访问按真实客户端 IP 限流（同样依赖 `TRUST_PROXY`），文件一律以附件下载。分享链接与邀请的令牌在访问日志里打码。
+- API Key：只有所有者能创建，角色可选编辑者 / 成员 / 查看者（默认编辑者），并按创建者当前的角色封顶。限定了 Agent 的 Key 只能访问这些 Agent；不限定的编辑者 Key 等同编辑者——可以确认工具调用、改免确认名单（这是 [API.md](API.md) 承诺给外部系统的集成能力），请按最小权限发放、只给需要的 Agent。
 - 应用发布目前是路径模式（所有应用在同一个域名下），应用之间不是隔离的源；对外开放应用商店前建议改为子域名模式（`CF_PUBLISH_URL_TEMPLATE` 用 `https://{name}.apps.example.com/`，域名与 Kumi 不同站）。
 
 ## 9. 指标

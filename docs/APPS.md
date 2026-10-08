@@ -4,22 +4,27 @@
 
 ## 模型
 
-- 应用是资产：`artifact` / `format: "app"`，带 `manifest`（kumi-app.json）、`ownerId`、`visibility`（`private` 默认 / `workspace` 分享到空间）、`version`、`iconData`（发布时内联的图标）。
-- 应用标识 `appRef`：`res:<资产 id>`。
-- 每个人在每个空间里各自安装（`app_installs`）：固定到菜单与顺序、已授权的权限、Agent 插槽绑定。
-- 应用数据是资产：每个应用在每个空间按需建数据表（`asset_tables`，个人表归使用者所有、默认私有；共享表默认成员可编辑），行存在 `table_rows`。数据表出现在资产库里，可以查看行、分享、删除。单值 ≤ 256 KB，一个应用在一个空间的总量 `APP_DATA_MAX_BYTES`（默认 20 MB）。
+- 应用是资产：`artifact` / `format: "app"`，带 `manifest`（kumi-app.json）、`ownerId`、`visibility`（`private` 默认 / `workspace` 分享到工作空间）、`version`、`iconData`（发布时内联的图标）。
+- 应用标识 `appRef`：`res:<资产 id>`（商店应用是 `store:<上架 id>`）。
+- 显示名与地址分开：显示名就是资产名（发布时起的标题，之后可以改名），界面上处处显示它；`manifest.name` 只是项目里的技术名。访问地址里的标识（`address`，`^[a-z0-9][a-z0-9-]{1,39}$`）只有能编辑的人看得到，用 `POST /api/apps/:ref/address` 改：重新发布到新脚本，旧地址失效，名称、版本、分享、安装都不变。
+- 每个人在每个工作空间里各自安装（`app_installs`）：固定到侧边栏与顺序（固定的超过 5 个时其余收进「更多」）、已授权的权限、Agent 插槽绑定。分享应用给工作空间时可以通知成员。
+- 应用数据是资产：每个应用在每个工作空间按需建数据表（`asset_tables`，个人表归使用者所有、默认私有；共享表默认成员可编辑），行存在 `table_rows`。数据表出现在资产库里，可以查看行、分享、删除。单值 ≤ 256 KB，一个应用在一个工作空间的总量 `APP_DATA_MAX_BYTES`（默认 20 MB）。
 - 只有作者能修改、下线、删除、改分享；删除时清掉所有人的安装与数据。
 
 ## 创建
 
-内置技能 `app-creator`（`server/engine/builtin-skills/app-creator/`）：Agent 有沙箱工具、平台与空间都开了应用发布时自动提供。
-模板 `templates/vite-ts/` 带 `kumi-sdk.js`、`kumi-app.json`、相对路径构建。`publish_app` 读取项目里的 `kumi-app.json`（发布目录或上两级），
+入口是「探索应用」里的「创建应用」：描述想要什么、从团队模板开始，或接着改已有的应用（`POST /api/apps/create`），都会打开应用构建助手的会话。前置条件（`GET /api/apps/create/readiness`）：编辑者以上、平台配置了应用发布且工作空间已开启、有执行服务（平台托管的执行环境配了就满足）；不满足时编辑者可以「通知所有者」。
+
+内置技能 `app-creator`（`server/engine/builtin-skills/app-creator/`）：Agent 有沙箱工具、平台与工作空间都开了应用发布时自动提供。
+模板 `templates/vite-ts/` 带 `kumi-sdk.js`（及类型 `kumi-sdk.d.ts`）、`kumi-app.json`、相对路径构建。`publish_app` 读取项目里的 `kumi-app.json`（发布目录或上两级），
 发布后为作者自动安装并固定，作者的插槽默认绑定当前 Agent。资产库里的 HTML 资产「发布为应用」成为没有权限的纯展示应用。
 
 ## 运行与能力
 
 - 应用页 `#/apps/res:<id>`：授权页（权限说明、插槽绑定）→ 应用栏 + `AppFrame`（`src/components/AppFrame.tsx`，固定 sandbox，只接受 https）。
-- SDK ↔ 宿主桥（`src/features/apps/bridge.ts`）：只处理来自当前 AppFrame 且 origin 等于应用发布地址的消息；握手后转发到 `POST /api/apps/:ref/invoke`。
+- 应用打不开时显示 Kumi 自己的状态页，可以重试或在新窗口打开。
+- SDK：ESM 模块 `kumi-sdk.js`，`import { kumi, KumiError } from "./kumi-sdk.js"`。`kumi` 只在 iframe 里（被 Kumi 嵌入时）存在，否则是 `undefined`。方法：`ready()`、`user.get()`、`data.user.*` / `data.shared.*`（get / set / list / delete）、`assets.list / read / save`、`agents.chat(slot, input, { sessionId?, onDelta?, onEvent?, signal? })`、`integrations.call(integration, action, input)`、底层的 `invoke(capability, args)`；失败抛 `KumiError { status, message, code? }`。
+- SDK ↔ 宿主桥（`src/features/apps/bridge.ts`）：postMessage 握手 `kumi:hello` / `kumi:welcome` 后锁定来源，之后用 `kumi:request` / `kumi:chunk` / `kumi:response` / `kumi:cancel`。只处理来自当前 AppFrame 且 origin 等于应用发布地址的消息，转发到 `POST /api/apps/:ref/invoke`。
 - 能力清单（`server/engine/apps/capabilities.ts`）：
 
 | 能力 | 权限 |
@@ -28,16 +33,19 @@
 | `data.get/set/list/delete`（scope user / shared） | `data.user` / `data.shared`（共享数据写入需编辑权限） |
 | `assets.list/read/save` | `assets.read` / `assets.write` |
 | `agents.chat`（流式，SSE） | `agents.chat:<插槽>` |
+| `integrations.call` | `integrations.call:<集成标识>` |
 
 每次调用：应用可用 → 已安装 → 权限已授权（授权 ∩ 当前 manifest）→ 速率（`APP_INVOKE_PER_MINUTE`，默认 120/分钟/应用/用户）→ 以当前用户身份执行 → 审计 `app.invoke`。
-新版本多申请的权限在用户确认前不生效。Agent 运行中需要审批的操作由用户在应用栏里批准，应用只收到 `approval_pending`。
+新版本多申请的权限在用户确认前不生效。Agent 运行中需要确认的操作由用户在应用栏里确认，应用只收到 `approval_pending`。
+
+`integrations.call`（`{ integration, action, input? }`）按集成标识（slug）在用户看得到的系统集成里找，必须是已发布的（草稿返回 409），以当前用户的凭据调用，返回 `{ ok, status, data, truncated }`；用户还没连接时 `KumiError.code` 为 `integration_not_connected`。写操作要成员以上、只读工具令牌不能调，记审计 `integration.call`。授权按标识记录：删掉集成后用同一个标识新建的集成会继承应用已有的授权。
 
 ## 应用商店
 
-- 平台管理员：`.env` 的 `PLATFORM_ADMIN_USER_IDS`（逗号分隔的用户 ID，个人菜单里能看到自己的 ID；不按邮箱——Kumi 不验证邮箱）。「设置」里多一个「平台管理」分区：「商店管理」（`#/store`；不管是不是工作空间的编辑者，侧边栏都有「设置」入口）；应用页 ⋯ 菜单里「上架到应用商店」。
+- 平台管理员：环境变量 `PLATFORM_ADMIN_USER_IDS`（逗号分隔的用户 ID，在「个人菜单 → 账号设置」里能看到并复制自己的 ID；不按邮箱——Kumi 不验证邮箱；API Key 永远不是平台管理员）。入口是「设置 → 平台管理 → 商店管理」（`#/store`）：不管在工作空间里是什么角色，平台管理员的侧边栏都有「设置」；应用页 ⋯ 菜单里「上架到应用商店」。
 - 上架 = 快照：每次发布都把构建产物存成 zip（`bundleSha`）；上架时从源应用当前版本重新发布成独立脚本 `s-<12 位 hex>`，快照 zip 另存在
   `DATA_DIR/artifacts/__store__/`。作者之后的更新不影响商店，直到管理员「更新上架版本」。下架 = 商店脚本换墓碑；重新上架从快照恢复。源应用删除后商店版本照常。
-- 商店应用的 `appRef` 是 `store:<上架 id>`。任何空间的成员都能在「探索应用 → 推荐 → 应用商店」安装到当前空间；数据（数据表按安装空间）、资产、Agent 能力都只作用于安装方空间。
+- 商店应用的 `appRef` 是 `store:<上架 id>`。任何工作空间的成员都能在「探索应用」里安装到当前工作空间（安装前可以预览，安装时可以选择不固定到侧边栏）；数据（数据表按安装工作空间）、资产、Agent 能力都只作用于安装方工作空间。
 - 接口：`GET /api/store/listings`（普通用户只看上架中的）、`POST /api/store/listings {ref}`、`POST /api/store/listings/:id/update|delist|relist`。
 
 ## 应用工具（给 Agent 用）
@@ -75,6 +83,6 @@
 - 速率限制按实例计数（与 API Key 的限流一致）；多实例部署时总上限约为「实例数 × APP_INVOKE_PER_MINUTE」。
 - 审计：有副作用的能力调用与被拒的调用写 `app.invoke`；上架 / 下架写 `store.*`；分享写 `app.share`。
 - 应用与商店接口只接受登录用户（不接受 API Key）；应用工具的令牌只能调 invoke，不能调 `agents.chat`，只读工具的令牌只读，调用结束即作废。
-- 会话在空间内可见：私有应用的公开地址会出现在发布它的那次会话里（地址本身是公开的 Cloudflare 地址，不含凭据）。需要更强隔离时用子域名形式并配合 Cloudflare Access。
+- 私有应用的公开地址会出现在发布它的那次会话里，会话分享给别人时对方也看得到（地址本身是公开的 Cloudflare 地址，不含凭据）。需要更强隔离时用子域名形式并配合 Cloudflare Access。
 - 应用由「作者 + 规范化的应用名」识别：同名重新发布更新原应用、沿用原脚本名；同一作者并发发布同名应用会排队。
 - outbound Worker 启用后，用户 Worker 不能用 `connect()` 开 TCP（Cloudflare 文档），出网只能经白名单。

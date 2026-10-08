@@ -11,6 +11,7 @@ import { EmptyState } from "@/components/EmptyState";
 import type { DetectedArtifact } from "@/lib/artifact";
 import { cn } from "@/lib/utils";
 import { ApprovalCard } from "./ApprovalCard";
+import type { ApprovalSummary } from "./approvalSummary";
 import { ArtifactCard, FileArtifactCard, PreviewCard } from "./ArtifactCard";
 import { AppPublishedCard } from "../apps/AppPublishedCard";
 import { IntegrationCard } from "./IntegrationCard";
@@ -38,7 +39,7 @@ export type ConversationArtifacts = {
   loading?: boolean;
 };
 
-export type ApprovalView = { source: string | null; label: string; timeoutSeconds: number };
+export type ApprovalView = { source: string | null; label: string; timeoutSeconds: number; summary?: ApprovalSummary | null };
 
 /** useConversation 给出的内容区数据 */
 export type TranscriptData = {
@@ -270,6 +271,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
                   approval={a}
                   source={view.source}
                   label={view.label}
+                  summary={view.summary}
                   timeoutSeconds={view.timeoutSeconds}
                   canEdit={canEdit}
                   onDecide={(d) => cb.decide(a, d)}

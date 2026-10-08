@@ -24,6 +24,7 @@ import {
   type AgentLane,
   type Context as ChordContext,
   type OperationRequest,
+  type Skill,
   withTelemetryContext,
 } from "@earendil-works/pi-agent-core";
 import { In, IsNull, Not } from "typeorm";
@@ -61,7 +62,7 @@ import { acquireHarness, closeSessionHarness } from "./registry";
 import { skillResourcesFor, promptTemplatesFor } from "./skills-resources";
 import { mergeSkillLists, prepareSandbox, sandboxSettingsFor } from "./sandbox";
 import { builtinNamesFor, builtinSkillsFor } from "./builtin-skills";
-import { attachmentsBlock, saveUploads, syncUploadsToEnv, validateRunFiles, SANDBOX_UPLOADS_DIR, type RunFile, type UploadMeta } from "./uploads";
+import { attachmentsBlock, claimUploads, peekPendingUploads, readUpload, saveUploads, syncUploadsToEnv, validateRunFiles, SANDBOX_UPLOADS_DIR, type RunFile, type UploadMeta } from "./uploads";
 import { applyRunCommand, enqueueRunCommand, pollRunCommands, recordHandledCommand, waitForCommandResult } from "./commands";
 import { INSTANCE_ID, RUNNING_STATUSES } from "./instance";
 import { compileSubToolsets, mergeTools } from "./toolsets";
@@ -205,11 +206,18 @@ export type RunRequest =
       images?: RunImage[];
       /** 随消息上传的任意文件（base64）；runWithHarness 存盘后换成 uploads */
       files?: RunFile[];
+      /** 会话页预先上传的待发送附件（POST /sessions/:id/uploads 返回的 id）；driveKumiRun 开始时认领 */
+      uploadIds?: string[];
       /** 已存盘的附件（server/engine/uploads.ts），driveKumiRun 拼进附件清单块 */
       uploads?: UploadMeta[];
+      /** 附件里已作为图片内容直接发给模型的那些（附件说明里写明"已直接看到"） */
+      imageUploadIds?: string[];
     }
   | { kind: "skill"; name: string; additionalInstructions?: string }
   | { kind: "template"; name: string; args?: string[] };
+
+/** 运行开始前最多等沙箱多久（热沙箱来得及；冷启动不等，后台继续打开） */
+const sandboxPrepWaitMs = () => Math.max(0, Number(process.env.SANDBOX_PREP_WAIT_MS ?? 1500) || 0);
 
 /** 随 prompt 一起发给模型的图片（spec §4 Phase 8）：base64 正文 + MIME。存在会话正文里，不另建对象存储。 */
 export type RunImage = { data: string; mimeType: string };
@@ -470,17 +478,31 @@ export async function runWithHarness(
   }
   if (request.kind === "template" && !promptTemplatesFor(cfg).some((t) => t.name === request.name))
     fail(404, "没有这个模板「{name}」", { name: request.name });
-  if (request.kind === "prompt" && (request.images?.length || request.files?.length)) {
+  /** 附件里能作为图片内容发给模型的个数（连接支持图片时；保存 / 认领后据此标出是哪几个） */
+  let attachedImageSlots = 0;
+  if (request.kind === "prompt" && (request.images?.length || request.files?.length || request.uploadIds?.length)) {
     const supports =
       cfg.providerId === "demo" || !!(await resource(ctx, cfg.providerId, "provider")).data.supportsImages;
     validateRunImages(request.images, supports);
     validateRunFiles(request.files);
-    // 附件里的图片：连接支持图片时另作为图片块发给模型（数量 / 大小在图片上限内的才算）；不支持时只当普通文件
-    if (supports && request.files?.length) {
-      const extra = request.files
-        .filter((f) => IMAGE_MIME_TYPES.has(f.mimeType) && base64Bytes(f.data) <= IMAGE_MAX_BYTES)
-        .map((f) => ({ data: f.data, mimeType: f.mimeType }));
-      const images = [...(request.images ?? []), ...extra].slice(0, IMAGE_MAX_COUNT);
+    if (request.files?.length && request.uploadIds?.length) fail(400, "files 与 attachments 只能选一种");
+    const pending = request.uploadIds?.length ? await peekPendingUploads(ctx, sessionId, request.uploadIds) : [];
+    // 附件里的图片：连接支持图片时另作为图片块直接发给模型（数量 / 大小在图片上限内的才算），不必等沙箱；
+    // 不支持时只当普通文件
+    if (supports) {
+      const room = Math.max(0, IMAGE_MAX_COUNT - (request.images?.length ?? 0));
+      const extra: RunImage[] = [];
+      for (const f of request.files ?? [])
+        if (extra.length < room && IMAGE_MIME_TYPES.has(f.mimeType) && base64Bytes(f.data) <= IMAGE_MAX_BYTES) extra.push({ data: f.data, mimeType: f.mimeType });
+      const seen: string[] = [];
+      for (const u of pending)
+        if (seen.length < room && IMAGE_MIME_TYPES.has(u.mimeType) && u.size <= IMAGE_MAX_BYTES) {
+          extra.push({ data: (await readUpload(ctx, sessionId, u.id)).bytes.toString("base64"), mimeType: u.mimeType });
+          seen.push(u.id);
+        }
+      attachedImageSlots = extra.length;
+      if (seen.length) request.imageUploadIds = seen;
+      const images = [...(request.images ?? []), ...extra];
       if (images.length) request.images = images;
     }
   }
@@ -506,8 +528,11 @@ export async function runWithHarness(
   // 并发判断——下面的占位在同一个同步区间里重新检查上限。
   if (request.kind === "prompt" && request.files?.length) {
     const { files, ...rest } = request;
-    Object.assign(request, rest, { uploads: await saveUploads(ctx, sessionId, files) });
+    const uploads = await saveUploads(ctx, sessionId, files);
+    Object.assign(request, rest, { uploads });
     delete (request as { files?: RunFile[] }).files;
+    if (attachedImageSlots)
+      request.imageUploadIds = uploads.filter((u) => IMAGE_MIME_TYPES.has(u.mimeType) && u.size <= IMAGE_MAX_BYTES).slice(0, attachedImageSlots).map((u) => u.id);
     if (totalRunCount() >= MAX_CONCURRENT_RUNS) throw new ApiError(429, msg("当前运行数量已达上限，请稍后重试"), { retryAfter: 5 });
     if (workspaceRunCount(ctx.workspaceId) >= MAX_RUNS_PER_WORKSPACE)
       throw new ApiError(429, msg("这个工作空间同时运行的任务已达上限（{n} 个），请等当前任务结束后再试"), { retryAfter: 5, params: { n: MAX_RUNS_PER_WORKSPACE } });
@@ -647,6 +672,8 @@ async function driveKumiRun(
   let runCost = 0;
   let rootSpan: ReturnType<typeof openRootSpan> | undefined;
   let stopCommandPoll: (() => Promise<void>) | undefined;
+  /** 运行收尾了：后台还没打开完的沙箱打开后自己关掉 */
+  let runEnded = false;
 
   // 问题 2 修复（切换前最后一批修复）：cfg.timeoutSeconds 在 harness 路径下此前
   // 完全没有实现——旧运行时 server/runtime.ts:506-512 有一个 setTimeout 在
@@ -727,29 +754,57 @@ async function driveKumiRun(
       for (const builtin of await builtinSkillsFor(ctx, cfg)) if (!tc.skills.some((s) => s.id === builtin.id)) tc.skills.push(builtin);
       for (const mid of cfg.mcpIds || [])
         tc.mcpServers.push((await resource(ctx, mid, "mcp")) as Resource<McpConfig>);
-      // Phase 9：开启沙箱工具的 Agent 在编译工具前打开这个会话的沙箱、同步技能包并 loadSkills。
-      // 打不开不让运行失败：工具照样编译，调用时返回 isError；用户在会话里看到一条提示。
+      // 预先上传的附件：认领（去掉待发送标记），之后才会被同步进沙箱
+      if (request.kind === "prompt" && request.uploadIds?.length) {
+        const { uploadIds, ...rest } = request;
+        request = { ...rest, uploads: await claimUploads(ctx, sessionId, uploadIds) };
+      }
+      // Phase 9：开启沙箱工具的 Agent 打开这个会话的沙箱、同步技能包并 loadSkills，再把会话附件同步进 /home/user/uploads
+      // （沙箱可能已被回收重建）。这一串放在后台做，不阻塞这一轮开始（冷启动的 E2B 要十几秒）：
+      //   - 只等一小会儿（SANDBOX_PREP_WAIT_MS）：热沙箱来得及，系统提示词照旧用沙箱里技能的真实路径；
+      //     来不及就先开始，技能按 load_skill 方式读，附件说明写明首次用沙箱工具时放好；
+      //   - 沙箱工具（及 preview_app 等）执行前等它完成（tc.sandboxReady）；
+      //   - 打不开不让运行失败：工具照样编译，调用时返回 isError；用户在会话里看到一条提示。
+      let sandboxPlanned = false;
+      let lazySandbox = false;
       if (cfg.sandboxTools === true && (await sandboxSettingsFor(ctx))) {
-        const setup = await prepareSandbox(ctx, sessionId, tc.skills);
-        if ("env" in setup) {
+        sandboxPlanned = true;
+        let loadedSkills: Skill[] | undefined;
+        const ready = (async () => {
+          const setup = await prepareSandbox(ctx, sessionId, tc.skills, runAbort.signal);
+          if (!("env" in setup)) {
+            console.warn(`[wiring] 运行 ${runId} 沙箱不可用：${setup.error}`);
+            if (!runEnded) emit(ctx, runId, "run_notice", { text: `沙箱暂时不可用，这次运行用不了文件和命令工具：${setup.error}` });
+            return;
+          }
+          // 运行已经结束（模型没用到沙箱）：直接关掉，服务端同 key 复用，下次运行再打开
+          if (runEnded) return void (await setup.env.close().catch(() => undefined));
           tc.env = setup.env;
-          tc.sandboxSkills = setup.skills;
-        } else {
-          console.warn(`[wiring] 运行 ${runId} 沙箱不可用：${setup.error}`);
-          emit(ctx, runId, "run_notice", { text: `沙箱暂时不可用，这次运行用不了文件和命令工具：${setup.error}` });
-        }
+          loadedSkills = setup.skills;
+          try {
+            await syncUploadsToEnv(setup.env, ctx, sessionId);
+          } catch (e) {
+            console.warn(`[wiring] 运行 ${runId} 同步附件到沙箱失败：` + (e instanceof Error ? e.message : String(e)));
+          }
+        })().catch((e) => console.warn(`[wiring] 运行 ${runId} 准备沙箱失败：` + (e instanceof Error ? e.message : String(e))));
+        tc.sandboxReady = ready;
+        emit(ctx, runId, "run_phase", { phase: "sandbox" });
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const inTime = await Promise.race([
+          ready.then(() => true),
+          new Promise<false>((r) => (timer = setTimeout(() => r(false), sandboxPrepWaitMs()))),
+        ]);
+        clearTimeout(timer);
+        emit(ctx, runId, "run_phase", { phase: null });
+        if (inTime) tc.sandboxSkills = loadedSkills;
+        else lazySandbox = true;
       }
-      // 会话附件：沙箱开着就把全部附件（含之前消息的）同步进 /home/user/uploads（沙箱可能已被回收重建）；
-      // 本条消息的附件清单拼到用户正文后面（文本类内联、二进制给沙箱路径或写明无法读取）。
-      if (tc.env) {
-        try {
-          await syncUploadsToEnv(tc.env, ctx, sessionId);
-        } catch (e) {
-          console.warn(`[wiring] 运行 ${runId} 同步附件到沙箱失败：` + (e instanceof Error ? e.message : String(e)));
-        }
-      }
+      // 本条消息的附件清单拼到用户正文后面（图片写明模型已直接看到；文本类内联；其余给沙箱路径或写明无法读取）。
       if (request.kind === "prompt" && request.uploads?.length) {
-        const block = await attachmentsBlock(ctx, sessionId, request.uploads, tc.env ? { sandboxDir: SANDBOX_UPLOADS_DIR } : {});
+        const block = await attachmentsBlock(ctx, sessionId, request.uploads, {
+          ...(sandboxPlanned ? { sandboxDir: SANDBOX_UPLOADS_DIR, lazySandbox } : {}),
+          seenImages: new Set(request.imageUploadIds ?? []),
+        });
         request = { ...request, text: `${request.text}\n\n${block}` };
       }
       const tools = await compileAllTools(tc);
@@ -1045,6 +1100,7 @@ async function driveKumiRun(
       // tc.mcpConnections 是唯一的清理线索，且这里无论 try 块因为什么原因结束
       // 都会执行，异常路径同样会关闭。
       // Phase 9：关闭这次运行的沙箱（服务端同 key 复用，下次运行再 open；失败静默，有空闲回收兜底）
+      runEnded = true;
       if (tc.env) {
         await tc.env.close();
         tc.env = undefined;

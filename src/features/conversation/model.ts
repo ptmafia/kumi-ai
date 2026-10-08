@@ -33,6 +33,8 @@ export type BuildInput = {
   label: Labeler;
   /** 发送下一条消息后、后端确认（新一轮消息真正落到 messages 里）之前，先临时显示这一轮（fix F9）。 */
   pendingUser?: string | null;
+  /** 随 pendingUser 一起发出的附件：乐观显示在那条用户消息里 */
+  pendingAttachments?: { id: string; name: string; mimeType: string; size: number }[] | null;
   /**
    * 最后一次已结束的运行（I5，由 lastSettledRun 选出）：它的失败或停止原因只在 runs 表里，
    * 重新打开会话后没有任何事件会再带来它。failed + error → 补一个 kind:run 的错误项；
@@ -177,7 +179,7 @@ function stepInterval(
 }
 
 export function buildTurns(input: BuildInput): Turn[] {
-  const { messages, running, partial, tools, approvals, notices, error, errorKind, label, pendingUser, lastRun } = input;
+  const { messages, running, partial, tools, approvals, notices, error, errorKind, label, pendingUser, pendingAttachments, lastRun } = input;
   const turns: Turn[] = [];
   const stepById = new Map<string, StepMeta>();
   /** 同一条 assistant 消息里，各 toolCall 的 id 按出现顺序排列（fix F3 算耗时用）。 */
@@ -287,7 +289,12 @@ export function buildTurns(input: BuildInput): Turn[] {
   // fix F9：已经发出下一条消息、后端还没确认时，先追加一轮 pending 用户消息；后面所有"最后一轮"相关的
   // 逻辑（运行中标记、awaiting、流式文本、提示、错误）都落在这一轮上，上一轮不再被当成运行中。
   if (pendingUser) {
-    turns.push({ id: "pending-user", user: { id: "pending-user", text: pendingUser, createdAt: Date.now() }, items: [], running: false });
+    turns.push({
+      id: "pending-user",
+      user: { id: "pending-user", text: pendingUser, createdAt: Date.now(), ...(pendingAttachments?.length ? { files: pendingAttachments } : {}) },
+      items: [],
+      running: false,
+    });
   }
 
   // 实时状态合并（只影响最后一轮）

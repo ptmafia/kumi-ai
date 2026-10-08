@@ -50,7 +50,6 @@ const dict: Record<string, string> = {
   "需要 input、skill 或 template 之一": "input、skill、template のいずれかが必要です",
   "input / skill / template 只能选一种（skill 可以带 input 作为补充要求）": "input / skill / template はいずれか 1 つだけ指定してください（skill には補足の指示として input を付けられます）",
   "args 只能配合 template 使用": "args は template と一緒にのみ使用できます",
-  "images / files 只能配合 input 使用": "images / files は input と一緒にのみ使用できます",
   "授权服务器未返回跳转地址": "認可サーバーがリダイレクト先 URL を返しませんでした",
   "Idempotency-Key 长度不能超过 255 个字符": "Idempotency-Key は 255 文字以内にしてください",
   "相同 Idempotency-Key 的请求正在处理，请稍后重试": "同じ Idempotency-Key のリクエストを処理中です。しばらくしてからもう一度お試しください",
@@ -451,5 +450,11 @@ const dict: Record<string, string> = {
   "不能转给成员：成员不能修改配置类资产": "一般メンバーには譲渡できません：一般メンバーは設定系のアセットを変更できません",
   "你是成员，可以使用 Agent，但不能修改配置；需要编辑权限请联系所有者。": "一般メンバーはエージェントを利用できますが、設定は変更できません。編集権限が必要な場合は、オーナーに依頼してください。",
   "角色只能是所有者、编辑者、成员或查看者": "ロールはオーナー、編集者、一般メンバー、閲覧者のいずれかです",
+  "images / files / attachments 只能配合 input 使用": "images / files / attachments は input と一緒にのみ使用できます",
+  "待发送的附件太多了，请先发送或移除一些": "送信待ちの添付ファイルが多すぎます。先に送信するか、いくつか外してください",
+  "附件重复了": "同じ添付ファイルが重複しています",
+  "附件不存在或已经发送过，请重新添加": "添付ファイルが見つからないか、すでに送信済みです。もう一度添付してください",
+  "附件已经随消息发出，不能移除": "この添付ファイルはメッセージと一緒に送信済みのため、外せません",
+  "files 与 attachments 只能选一种": "files と attachments はどちらか一方だけ指定してください",
 };
 export default dict;

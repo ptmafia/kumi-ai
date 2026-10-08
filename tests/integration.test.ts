@@ -1999,6 +1999,40 @@ test("附件 API：POST runs 带 files（任意类型）→ 201；GET /sessions/
   assert.deepEqual(await listUploads({ workspaceId: workspaceA, userId: accountA.id, role: "owner" }, s.id), []);
 });
 
+test("附件预上传 API：POST /sessions/:id/uploads 上传原始字节 → 待发送附件；GET …/preview 只内联位图（CSP 沙箱）；DELETE 移除待发送的；POST runs 带 attachments 认领；跨工作空间 404", async () => {
+  const agents = (await request("/bootstrap", "GET", undefined, accountA, workspaceA)).result.resources.filter((r: any) => r.kind === "agent");
+  const s = (await request("/sessions", "POST", { agentId: agents[0].id }, accountA, workspaceA)).result;
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
+  const up = (bytes: Buffer, name: string, type: string, acc = accountA, ws = workspaceA) =>
+    fetch(`${base}/api/sessions/${s.id}/uploads?name=${encodeURIComponent(name)}`, { method: "POST", headers: { cookie: acc.cookie, "x-workspace-id": ws, "Content-Type": type }, body: new Uint8Array(bytes) });
+  const r1 = await up(png, "截图.png", "image/png");
+  assert.equal(r1.status, 201);
+  const img = await r1.json();
+  assert.match(img.id, /^up_[a-f0-9]{20}$/);
+  assert.deepEqual({ name: img.name, mimeType: img.mimeType, size: img.size }, { name: "截图.png", mimeType: "image/png", size: png.length });
+  const svg = await (await up(Buffer.from("<svg/>"), "x.svg", "image/svg+xml")).json();
+  const prev = await fetch(`${base}/api/sessions/${s.id}/uploads/${img.id}/preview`, { headers: { cookie: accountA.cookie, "x-workspace-id": workspaceA } });
+  assert.equal(prev.status, 200);
+  assert.equal(prev.headers.get("content-type"), "image/png");
+  assert.match(String(prev.headers.get("content-security-policy")), /sandbox/);
+  assert.equal(Buffer.from(await prev.arrayBuffer()).length, png.length);
+  const svgPrev = await fetch(`${base}/api/sessions/${s.id}/uploads/${svg.id}/preview`, { headers: { cookie: accountA.cookie, "x-workspace-id": workspaceA } });
+  assert.equal(svgPrev.status, 404, "svg 等可执行内容不提供内联预览");
+  const cross = await fetch(`${base}/api/sessions/${s.id}/uploads/${img.id}/preview`, { headers: { cookie: accountB.cookie, "x-workspace-id": workspaceB } });
+  assert.equal(cross.status, 404);
+  assert.equal((await up(png, "a.png", "image/png", accountB, workspaceB)).status, 404, "别的工作空间不能往这个会话传附件");
+  assert.equal((await request(`/sessions/${s.id}/uploads/${svg.id}`, "DELETE", undefined, accountA, workspaceA)).status, 200);
+  const run = await request(`/sessions/${s.id}/runs`, "POST", { input: "看看图", attachments: [img.id] }, accountA, workspaceA);
+  assert.equal(run.status, 201, JSON.stringify(run.result));
+  await waitRun(run.result.runId);
+  const { listUploads } = await import("../server/engine/uploads");
+  const listed = await listUploads({ workspaceId: workspaceA, userId: accountA.id, role: "owner" }, s.id);
+  assert.deepEqual(listed.map((u: any) => [u.name, !!u.pending]), [["截图.png", false]]);
+  assert.equal((await request(`/sessions/${s.id}/uploads/${img.id}`, "DELETE", undefined, accountA, workspaceA)).status, 400, "发出去的附件不能删");
+  const again = await request(`/sessions/${s.id}/runs`, "POST", { input: "再看", attachments: [img.id] }, accountA, workspaceA);
+  assert.equal(again.status, 400, "同一个附件不能认领两次");
+});
+
 test("资产文件 API：GET /assets/:id/file 下载 file 资产（attachment + nosniff）；?sha 取历史版本；跨工作空间 404；html 资产 404", async () => {
   const { storeAssetBytes } = await import("../server/engine/assets");
   const { addResource, updateResource } = await import("../server/store");

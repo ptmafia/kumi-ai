@@ -50,7 +50,6 @@ const dict: Record<string, string> = {
   "需要 input、skill 或 template 之一": "One of input, skill or template is required",
   "input / skill / template 只能选一种（skill 可以带 input 作为补充要求）": "Choose only one of input / skill / template (skill may include input as additional instructions)",
   "args 只能配合 template 使用": "args can only be used with template",
-  "images / files 只能配合 input 使用": "images / files can only be used with input",
   "授权服务器未返回跳转地址": "The authorization server did not return a redirect URL",
   "Idempotency-Key 长度不能超过 255 个字符": "Idempotency-Key can't be longer than 255 characters",
   "相同 Idempotency-Key 的请求正在处理，请稍后重试": "A request with the same Idempotency-Key is being processed. Try again later",
@@ -451,5 +450,11 @@ const dict: Record<string, string> = {
   "不能转给成员：成员不能修改配置类资产": "Can't transfer to a member: members can't change settings-type assets",
   "你是成员，可以使用 Agent，但不能修改配置；需要编辑权限请联系所有者。": "As a member, you can use agents but not change settings. Ask the owner if you need edit access.",
   "角色只能是所有者、编辑者、成员或查看者": "Role must be owner, editor, member, or viewer",
+  "images / files / attachments 只能配合 input 使用": "images / files / attachments can only be used with input",
+  "待发送的附件太多了，请先发送或移除一些": "Too many attachments waiting to be sent. Send or remove some first",
+  "附件重复了": "The same attachment was included twice",
+  "附件不存在或已经发送过，请重新添加": "The attachment doesn't exist or was already sent. Add it again",
+  "附件已经随消息发出，不能移除": "This attachment was already sent with a message and can't be removed",
+  "files 与 attachments 只能选一种": "Use either files or attachments, not both",
 };
 export default dict;

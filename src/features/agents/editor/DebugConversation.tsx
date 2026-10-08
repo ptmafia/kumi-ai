@@ -79,7 +79,8 @@ export function DebugConversation({
     } finally {
       setSavingConfig(false);
     }
-    if (saved) await c.send(input);
+    // 走输入框的发送逻辑：带上已上传好的附件、斜杠命令照常识别
+    if (saved) c.composer.onSend();
   };
 
   if (c.status === "notFound")

@@ -1,4 +1,4 @@
-// 接线测试：createStudioModels() 编译出的 Models 是否真的把
+// 接线测试：createKumiModels() 编译出的 Models 是否真的把
 // withMandatoryReasoningRetry 接在了四个 provider 的 stream/streamSimple 外层
 // （server/engine/models.ts），而不只是 withMandatoryReasoningRetry 这个函数本身
 // 逻辑正确（那部分由 tests/mandatory-reasoning.test.ts 白盒覆盖）。
@@ -22,11 +22,11 @@ process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 
 const { addResource } = await import("../server/store");
-const { createStudioModels } = await import("../server/engine/models");
+const { createKumiModels } = await import("../server/engine/models");
 import type { Context } from "../server/store";
 
 const workspaceId = "ws_engine_models_retry_fixture";
-await seedWorkspace({ workspaceId, name: "Studio Models Retry Fixture", member: false });
+await seedWorkspace({ workspaceId, name: "Kumi Models Retry Fixture", member: false });
 const ctx: Context = { workspaceId, userId: "u_fixture", role: "owner" };
 
 // ---- fixture HTTP 服务器 ----
@@ -85,7 +85,7 @@ after(async () => {
   await new Promise<void>((r) => fixture.close(() => r()));
 });
 
-test("createStudioModels 编译出的 Models 在强制推理端点上会自动重试一次，且重试请求不带 reasoning 字段", async () => {
+test("createKumiModels 编译出的 Models 在强制推理端点上会自动重试一次，且重试请求不带 reasoning 字段", async () => {
   requestBodies = [];
   const provider = await addResource(
     ctx,
@@ -102,7 +102,7 @@ test("createStudioModels 编译出的 Models 在强制推理端点上会自动�
     "fixture-only-key",
   );
 
-  const models = await createStudioModels(ctx);
+  const models = await createKumiModels(ctx);
   const model = models.getModel(provider.id, "reasoning-fixture-model");
   assert.ok(model, "模型应已注册");
 

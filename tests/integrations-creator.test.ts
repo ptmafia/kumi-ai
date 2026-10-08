@@ -22,7 +22,7 @@ const { parseSkill, saveSkillFiles } = await import("../server/skills");
 const { defaultAgent } = await import("../shared/types");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
-import type { StudioToolContext } from "../server/engine/tools";
+import type { ToolContext } from "../server/engine/tools";
 import type { AgentHarnessToolInvocation } from "@earendil-works/pi-agent-core";
 
 // ---- 假平台 ----------------------------------------------------------------
@@ -107,7 +107,7 @@ const makeAgent = async (cookie: string, extra: any = {}) => {
   return r.body as { id: string; name: string; data: any };
 };
 let sessionN = 0;
-const runTc = async (who: Context, agentId: string): Promise<StudioToolContext> => {
+const runTc = async (who: Context, agentId: string): Promise<ToolContext> => {
   const sessionId = `sess_ic_${++sessionN}`;
   await insertRow("sessions", { id: sessionId, workspaceId: ws, agentId, name: "s", createdAt: now(), updatedAt: now() });
   return {
@@ -126,9 +126,9 @@ const runTc = async (who: Context, agentId: string): Promise<StudioToolContext> 
   };
 };
 const invocation: AgentHarnessToolInvocation = { invocationId: "inv", operationId: "op", turnId: "turn", getMemo: async () => undefined, setMemo: async () => {} };
-const run = (tool: any, tc: StudioToolContext, params: unknown) => tool.execute("tc-1", params, () => {}, tc, invocation, BACKGROUND_CONTEXT);
+const run = (tool: any, tc: ToolContext, params: unknown) => tool.execute("tc-1", params, () => {}, tc, invocation, BACKGROUND_CONTEXT);
 const json = (r: any) => JSON.parse(r.content[0].text as string);
-const toolsOf = async (tc: StudioToolContext) => Object.fromEntries((await compileTools(tc)).map((t) => [t.name, t] as const));
+const toolsOf = async (tc: ToolContext) => Object.fromEntries((await compileTools(tc)).map((t) => [t.name, t] as const));
 const CREATOR_TOOLS = ["save_integration", "get_integration", "test_integration"];
 
 test("内置 integration-creator：SKILL.md 符合规范，带五个平台的参考文件；名字是保留名", async () => {

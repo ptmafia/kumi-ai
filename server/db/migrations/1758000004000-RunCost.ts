@@ -3,7 +3,7 @@ import type { MigrationInterface, QueryRunner } from "typeorm";
 /**
  * runs.cost：这次运行的模型费用（美元），由 harness 的 usage 事件按连接单价累计
  * （spec §4 Phase 6）。pi-ai 已经按 model.cost（每百万 token）算好每条 usage 行的
- * cost.total，Studio 只做累加。子运行的成本记在子 run 行，不重复计入父运行。
+ * cost.total，Kumi 只做累加。子运行的成本记在子 run 行，不重复计入父运行。
  *
  * 三方言：sqlite REAL / postgres DOUBLE PRECISION / mysql DOUBLE，默认 0。幂等。
  */

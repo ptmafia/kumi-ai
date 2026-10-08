@@ -182,7 +182,7 @@ export async function publishStaticSite(
   files: Record<string, Uint8Array>,
   o: { spa?: boolean; signal?: AbortSignal },
 ): Promise<{ url: string; scriptName: string; fileCount: number }> {
-  // /.kumi/ 下是给 Studio 用的文件（应用的 tools.js），不作为静态资源对外暴露
+  // /.kumi/ 下是给 Kumi 用的文件（应用的 tools.js），不作为静态资源对外暴露
   const toolsSource = files[TOOLS_PATH] ? Buffer.from(files[TOOLS_PATH]).toString("utf8") : undefined;
   const paths = Object.keys(files).filter((p) => !p.startsWith("/.kumi/"));
   if (!paths.includes("/index.html")) fail(400, "要发布的目录根部需要有 index.html（静态站点或构建产物）");
@@ -232,7 +232,7 @@ export async function publishStaticSite(
     },
     tags: ["kumi"],
   };
-  // 带工具的应用：Studio 的包装器做 worker.js，应用的 tools.js 作为第二个模块（spec 2026-10-06 §8.2）
+  // 带工具的应用：Kumi 的包装器做 worker.js，应用的 tools.js 作为第二个模块（spec 2026-10-06 §8.2）
   const worker = toolsSource ? TOOL_WRAPPER_SOURCE : "export default { async fetch(request, env) { return env.ASSETS.fetch(request); } };\n";
   const { body, contentType } = multipart([
     { name: "metadata", type: "application/json", data: JSON.stringify(metadata) },
@@ -626,7 +626,7 @@ export async function requirePublishSettings(ctx: Context): Promise<PublishConfi
   const cfg = await publishSettingsFor(ctx);
   if (!cfg) {
     if (platformPublishConfig()) fail(400, "应用发布还没开启：在「设置 → 应用发布」里打开");
-    fail(400, "这个 Studio 还没有开通应用发布，请联系平台管理员");
+    fail(400, "还没有开通应用发布，请联系平台管理员");
   }
   return cfg!;
 }

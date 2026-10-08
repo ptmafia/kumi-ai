@@ -21,7 +21,7 @@ import type { AgentHarnessTool } from "@earendil-works/pi-agent-core";
 import { Type } from "typebox";
 
 const workspaceId = "ws_engine_events_fixture";
-await seedWorkspace({ workspaceId, userId: "u_fixture", name: "Studio Events Fixture" });
+await seedWorkspace({ workspaceId, userId: "u_fixture", name: "Kumi Events Fixture" });
 // 审批钩子（before_tool，见 server/engine/approval.ts:134）对 cookie 会话上下文会
 // 重新查 memberships 表鉴权，需要一条真实的 users/memberships 行，否则任何工具调用
 // 都会被拒（"你无权访问这个工作空间"），与 tests/engine-tools.test.ts 的

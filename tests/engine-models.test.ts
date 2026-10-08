@@ -6,14 +6,14 @@ await setupTestDb("models");
 after(async () => { await teardownTestDb(); });
 
 const { addResource } = await import("../server/store");
-const { createStudioModels } = await import("../server/engine/models");
+const { createKumiModels } = await import("../server/engine/models");
 import type { Context } from "../server/store";
 import type { Kind } from "../shared/types";
 
 // 单一共享工作空间：跟 tests/integration.test.ts 的写法一致，各测试的资源在同一
 // 工作空间里累积，断言用 find()/includes() 而不是精确计数。
 const workspaceId = "ws_engine_models_fixture";
-await seedWorkspace({ workspaceId, name: "Studio Models Fixture", member: false });
+await seedWorkspace({ workspaceId, name: "Kumi Models Fixture", member: false });
 const ctx: Context = { workspaceId, userId: "u_fixture", role: "owner" };
 
 // 从不实际发出网络请求：下面的测试要么只读 Models 的静态目录（不 stream），
@@ -24,7 +24,7 @@ async function resource(kind: Kind, name: string, data: any, secret?: string) {
   return await addResource(ctx, kind, name, data, secret);
 }
 
-test("StudioModels 把 provider 资源解析成可用的 Model", async () => {
+test("KumiModels 把 provider 资源解析成可用的 Model", async () => {
   await resource(
     "provider",
     "Fixture provider",
@@ -37,15 +37,15 @@ test("StudioModels 把 provider 资源解析成可用的 Model", async () => {
     },
     "fixture-only-key",
   );
-  const models = await createStudioModels(ctx);
+  const models = await createKumiModels(ctx);
   const m = models.getModels().find((x) => x.id === "fixture-model");
   assert.ok(m, "已配置的 provider 应出现在模型列表里");
   assert.equal(m.baseUrl, remote + "/v1");
   assert.equal(m.cost.input, 3, "单价应来自 provider 配置");
 });
 
-test("StudioModels 不把 apiKey 暴露在模型对象上", async () => {
-  const models = await createStudioModels(ctx);
+test("KumiModels 不把 apiKey 暴露在模型对象上", async () => {
+  const models = await createKumiModels(ctx);
   const dumped = JSON.stringify(models.getModels());
   assert.ok(
     !dumped.includes("fixture-only-key"),
@@ -54,7 +54,7 @@ test("StudioModels 不把 apiKey 暴露在模型对象上", async () => {
 });
 
 test("demo provider 不进入模型列表", async () => {
-  const models = await createStudioModels(ctx);
+  const models = await createKumiModels(ctx);
   assert.equal(
     models.getModels().some((x) => x.provider === "kumi-demo"),
     false,
@@ -86,7 +86,7 @@ test("两个同协议的 provider 不会互相覆盖（spike 实测的真实故�
     },
     "key-b",
   );
-  const models = await createStudioModels(ctx);
+  const models = await createKumiModels(ctx);
   const ids = models.getModels().map((m) => m.provider);
   assert.ok(ids.includes(a.id), "端点甲应以资源 id 注册");
   assert.ok(ids.includes(b.id), "端点乙应以资源 id 注册");
@@ -134,7 +134,7 @@ for (const protocol of ["openai", "anthropic"] as const) {
           },
           "some-key",
         );
-        const models = await createStudioModels(ctx);
+        const models = await createKumiModels(ctx);
         const model = models.getModel(p.id, modelName);
         assert.ok(model, "模型应已注册");
         const reply = await models.completeSimple(

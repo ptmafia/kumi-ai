@@ -77,7 +77,7 @@ export function ExplorePage({ tab, refresh, role }: { tab: AppTab; refresh: () =
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       <PageHeader
         title={t("探索应用")}
-        description={t("应用是 Studio 的扩展：由 Agent 做出来，装上后固定在侧边栏，以你的身份使用 Agent、数据与资产。")}
+        description={t("应用是 Kumi 的扩展：由 Agent 做出来，装上后固定在侧边栏，以你的身份使用 Agent、数据与资产。")}
         actions={
           editable ? (
             <Button onClick={() => setCreating({})}>

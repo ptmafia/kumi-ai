@@ -1,6 +1,6 @@
 // 沙箱即 ExecutionEnv（spec §4 Phase 9）：用执行服务的 /env/* 协议（docs/SANDBOX.md）实现 pi-agent-core
 // 的 ExecutionEnv。harness 内置的 bash / read / write / edit 工具与 loadSkills 只认这个接口——实现了它，
-// 模型的每一次文件读写与命令都落在租户自己的沙箱里，Studio 主进程永远不执行模型给出的命令。
+// 模型的每一次文件读写与命令都落在租户自己的沙箱里，Kumi 主进程永远不执行模型给出的命令。
 //
 // 约定：
 //   - 每个方法一次 HTTP 往返，全部经 safeFetch（受控网络出口，私网地址需显式放行）。

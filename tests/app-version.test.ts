@@ -1,6 +1,6 @@
 /**
  * F4 版本检查：构建时生成版本号（vite define __APP_VERSION__ + dist/client/version.json），
- * 服务端在每个 /api 响应上带 x-app-version；与本页面构建不同时提示一次"Studio 已更新"。
+ * 服务端在每个 /api 响应上带 x-app-version；与本页面构建不同时提示一次"Kumi 已更新"。
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -37,6 +37,6 @@ test("createVersionWatcher：响应头与本页面版本不同 → 只提示一�
   const watchDev = createVersionWatcher("dev", (v) => dev.push(v));
   watchDev("v2");
   assert.deepEqual(dev, []);
-  assert.match(UPDATE_TEXT.message, /Studio 已更新/);
+  assert.match(UPDATE_TEXT.message, /Kumi 已更新/);
   assert.equal(UPDATE_TEXT.action, "刷新");
 });

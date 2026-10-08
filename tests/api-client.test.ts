@@ -203,7 +203,7 @@ test("appEvents：订阅、派发、取消订阅；某个监听抛错不影响�
   }
 });
 
-test("api：非幂等请求遇到 Studio 自己的 503 + Retry-After（实例排空 / 启动中，请求没有被执行）自动重试一次；代理的 503 不重试", async () => {
+test("api：非幂等请求遇到 Kumi 自己的 503 + Retry-After（实例排空 / 启动中，请求没有被执行）自动重试一次；代理的 503 不重试", async () => {
   const h = client([async () => json({ error: "服务正在升级，请稍后重试" }, 503, { "retry-after": "2" }), async () => json({ runId: "r1" }, 201)]);
   assert.deepEqual(await h.c.request("/sessions/s/runs", { method: "POST", body: "{}" }), { runId: "r1" });
   assert.equal(h.calls.length, 2);

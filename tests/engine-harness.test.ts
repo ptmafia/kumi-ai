@@ -21,7 +21,7 @@ import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
 
 const workspaceId = "ws_engine_harness_fixture";
-await seedWorkspace({ workspaceId, name: "Studio Harness Fixture", member: false });
+await seedWorkspace({ workspaceId, name: "Kumi Harness Fixture", member: false });
 const ctx: Context = { workspaceId, userId: "u_fixture", role: "owner" };
 
 // ---- fixture HTTP 服务器：仿 tests/integration.test.ts 的 /v1/chat/completions 分支 ----
@@ -232,11 +232,9 @@ test("OpenRouter 归属 header 真的出现在了出站请求上", async () => {
 
   // 与 server/runtime.ts 里 openrouterHeaders 常量的字面量一致（该常量未导出，这里
   // 按其真实值复核，而不是只检查 header 名存在）。
-  assert.equal(
-    lastHeaders["http-referer"],
-    "https://github.com/earendil-works/kumi",
-  );
-  assert.equal(lastHeaders["x-title"], "Pi Agent Studio");
+  // 没有公开的项目地址，不带 HTTP-Referer（OpenRouter 只用 X-Title 显示应用名）
+  assert.equal(lastHeaders["http-referer"], undefined);
+  assert.equal(lastHeaders["x-title"], "Kumi");
 });
 
 // ---- Task 15b 修复 P0-2：demo provider 在 Harness 下不再被 fail(400) 拒绝 ----

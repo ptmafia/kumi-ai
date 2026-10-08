@@ -28,7 +28,7 @@ const { fakeE2bBackend } = await import("./helpers/fake-e2b");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
-import type { StudioToolContext } from "../server/engine/tools";
+import type { ToolContext } from "../server/engine/tools";
 import type { AgentHarnessToolInvocation } from "@earendil-works/pi-agent-core";
 
 const workspaceId = "ws_cf_publish";
@@ -147,7 +147,7 @@ test("publish_app 工具：需审批；把沙箱里构建好的目录发布出�
     } as AgentConfig);
     await insertRow("sessions", { id: "s_cf", workspaceId, agentId: agent.id, name: "s", createdAt: now(), updatedAt: now() });
     await insertRow("runs", { id: "run_cf", workspaceId, sessionId: "s_cf", status: "running", mode: "live", snapshot: "{}", createdAt: now() });
-    const tc: StudioToolContext = { ctx, agentId: agent.id, runId: "run_cf", sessionId: "s_cf", skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agent.id], mcpServers: [], mcpConnections: [] };
+    const tc: ToolContext = { ctx, agentId: agent.id, runId: "run_cf", sessionId: "s_cf", skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agent.id], mcpServers: [], mcpConnections: [] };
     const setup = await prepareSandbox(ctx, "s_cf", []);
     assert.ok("env" in setup);
     tc.env = setup.env;
@@ -226,7 +226,7 @@ test("publish_app 读项目里的 kumi-app.json：manifest 存进应用、作者
     } as AgentConfig);
     await insertRow("sessions", { id: "s_mf", workspaceId, agentId: agent.id, name: "s", createdAt: now(), updatedAt: now() });
     await insertRow("runs", { id: "run_mf", workspaceId, sessionId: "s_mf", status: "running", mode: "live", snapshot: "{}", createdAt: now() });
-    const tc: StudioToolContext = { ctx, agentId: agent.id, runId: "run_mf", sessionId: "s_mf", skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agent.id], mcpServers: [], mcpConnections: [] };
+    const tc: ToolContext = { ctx, agentId: agent.id, runId: "run_mf", sessionId: "s_mf", skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agent.id], mcpServers: [], mcpConnections: [] };
     const setup = await prepareSandbox(ctx, "s_mf", []);
     assert.ok("env" in setup);
     tc.env = setup.env;
@@ -309,7 +309,7 @@ test("publish_app：manifest 声明了工具就要有 tools.js（kumi-app.json �
     } as AgentConfig);
     await insertRow("sessions", { id: "s_tl", workspaceId, agentId: agent.id, name: "s", createdAt: now(), updatedAt: now() });
     await insertRow("runs", { id: "run_tl", workspaceId, sessionId: "s_tl", status: "running", mode: "live", snapshot: "{}", createdAt: now() });
-    const tc: StudioToolContext = { ctx, agentId: agent.id, runId: "run_tl", sessionId: "s_tl", skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agent.id], mcpServers: [], mcpConnections: [] };
+    const tc: ToolContext = { ctx, agentId: agent.id, runId: "run_tl", sessionId: "s_tl", skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agent.id], mcpServers: [], mcpConnections: [] };
     const setup = await prepareSandbox(ctx, "s_tl", []);
     assert.ok("env" in setup);
     tc.env = setup.env;
@@ -353,7 +353,7 @@ test("审查 I6：发布目录就是项目根目录时，tools.js 与 kumi-app.j
     } as AgentConfig);
     await insertRow("sessions", { id: "s_root", workspaceId, agentId: agent.id, name: "s", createdAt: now(), updatedAt: now() });
     await insertRow("runs", { id: "run_root", workspaceId, sessionId: "s_root", status: "running", mode: "live", snapshot: "{}", createdAt: now() });
-    const tc: StudioToolContext = { ctx, agentId: agent.id, runId: "run_root", sessionId: "s_root", skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agent.id], mcpServers: [], mcpConnections: [] };
+    const tc: ToolContext = { ctx, agentId: agent.id, runId: "run_root", sessionId: "s_root", skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agent.id], mcpServers: [], mcpConnections: [] };
     const setup = await prepareSandbox(ctx, "s_root", []);
     assert.ok("env" in setup);
     tc.env = setup.env;

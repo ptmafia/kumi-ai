@@ -1,4 +1,4 @@
-// 数据库会话仓库（spec §4 Phase 10）：create / open / delete。fork 不实现——Studio 的分支功能建立在
+// 数据库会话仓库（spec §4 Phase 10）：create / open / delete。fork 不实现——Kumi 的分支功能建立在
 // 同一会话内的条目树上（navigateTree / 兄弟分支），不依赖 Core 的 fork。
 import { StorageBackedSession, type Context, type JsonlSessionMetadata, type Session } from "@earendil-works/pi-agent-core";
 import { repo } from "../../db/data-source.ts";

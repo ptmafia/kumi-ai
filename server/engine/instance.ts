@@ -1,4 +1,4 @@
-// 实例标识（spec §4 Phase 10）：多实例部署下，每个 Studio 进程有一个 INSTANCE_ID，写进它驱动的 runs 行，
+// 实例标识（spec §4 Phase 10）：多实例部署下，每个 Kumi 进程有一个 INSTANCE_ID，写进它驱动的 runs 行，
 // 并定期刷新 heartbeatAt。启动收尾（server/engine/recovery.ts）据此只处理"自己上次没跑完的"与
 // "别的实例已经死掉的"运行——活着的实例正在驱动的运行不能被误判为 interrupted。
 //

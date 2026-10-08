@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Pi Studio Skill 脚本执行服务的 E2B 实现（独立进程，独立依赖）",
+  "description": "Kumi Skill 脚本执行服务的 E2B 实现（独立进程，独立依赖）",
   "engines": {
     "node": ">=22.19.0"
   },

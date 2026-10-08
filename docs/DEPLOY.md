@@ -1,6 +1,6 @@
 # 生产部署
 
-这份文档说明怎样把 Pi Studio 作为多租户 SaaS 跑在生产环境，并做到**发布更新时服务不中断**。
+这份文档说明怎样把 Kumi 作为多租户 SaaS 跑在生产环境，并做到**发布更新时服务不中断**。
 本地开发不需要读这一篇（`npm run dev` 即可）。
 
 ## 1. 部署形态
@@ -22,13 +22,13 @@ docker build -t registry.example.com/kumi:$(git rev-parse --short HEAD) \
 - 运行镜像基于 `node:24-bookworm-slim`，以 `node` 用户（uid 1000）运行；服务自己处理 `SIGTERM`（两阶段排空），直接作为 PID 1 运行。
 - 只写 `/data`（`DATA_DIR`）和 `/tmp`；根文件系统可以只读。
 - 不要把 `.env` 打进镜像：配置全部用环境变量注入（`.dockerignore` 已排除）。
-- `APP_VERSION` 会写进前端的 `version.json` 与 API 响应头 `x-app-version`：发布后，已打开的页面会提示「Studio 已更新，刷新后使用新版本」。
+- `APP_VERSION` 会写进前端的 `version.json` 与 API 响应头 `x-app-version`：发布后，已打开的页面会提示「Kumi 已更新，刷新后使用新版本」。
 
 单机快速试用：
 
 ```bash
 docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
-  -e KUMI_PUBLIC_URL=https://studio.example.com -e SETUP_TOKEN=$(openssl rand -hex 16) \
+  -e KUMI_PUBLIC_URL=https://kumi.example.com -e SETUP_TOKEN=$(openssl rand -hex 16) \
   registry.example.com/kumi:VERSION
 ```
 
@@ -98,7 +98,7 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 
 ## 5. 发布（零停机）
 
-Kubernetes 示例见 [`deploy/k8s/studio.yaml`](../deploy/k8s/studio.yaml)（StatefulSet + 迁移 Job + PDB）。
+Kubernetes 示例见 [`deploy/k8s/kumi.yaml`](../deploy/k8s/kumi.yaml)（StatefulSet + 迁移 Job + PDB）。
 
 1. **检查迁移**：本次的数据库迁移只能「加」（新表、新列、新索引），旧版本代码在新 schema 上要能继续工作。删除 / 改名放到下一次发布（expand / contract）。
    例外：`1758000018000-IdempotencyScope` 重建了 `idempotency` 表（上线前的一次性调整，幂等记录本身是短期数据）；从这一版往后都遵守只加不删。
@@ -140,7 +140,7 @@ Kubernetes 示例见 [`deploy/k8s/studio.yaml`](../deploy/k8s/studio.yaml)（Sta
 - 登录按真实客户端 IP 与邮箱双重限流（需要正确设置 `TRUST_PROXY`）。
 - 公开分享链接默认关闭，由工作空间所有者在「设置 · 分享」开启；访问按真实客户端 IP 限流（同样依赖 `TRUST_PROXY`），文件一律以附件下载。分享链接与邀请的令牌在访问日志里打码。
 - API Key：限定了 Agent 的 Key 只能访问这些 Agent；不限定的编辑者 Key 等同编辑者——可以审批工具调用、改自动批准（这是 [API.md](API.md) 承诺给外部系统的集成能力），请按最小权限发放、只给需要的 Agent。
-- 应用发布目前是路径模式（所有应用在同一个域名下），应用之间不是隔离的源；对外开放应用商店前建议改为子域名模式（`CF_PUBLISH_URL_TEMPLATE` 用 `https://{name}.apps.example.com/`，域名与 Studio 不同站）。
+- 应用发布目前是路径模式（所有应用在同一个域名下），应用之间不是隔离的源；对外开放应用商店前建议改为子域名模式（`CF_PUBLISH_URL_TEMPLATE` 用 `https://{name}.apps.example.com/`，域名与 Kumi 不同站）。
 
 ## 9. 指标
 

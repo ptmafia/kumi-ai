@@ -13,7 +13,7 @@ const { createHarness } = await import("../server/engine/harness");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
 import type { AgentConfig, Resource } from "../shared/types";
-import type { StudioToolContext } from "../server/engine/tools";
+import type { ToolContext } from "../server/engine/tools";
 
 const workspaceId = "ws_toolsets";
 await seedWorkspace({ workspaceId, userId: "u_ts", name: "Toolsets" });
@@ -33,7 +33,7 @@ async function makeAgent(name: string, overrides: Partial<AgentConfig> = {}) {
   };
   return (await addResource(ctx, "agent", name, cfg)) as Resource<AgentConfig>;
 }
-function tcFor(agent: Resource<AgentConfig>, sessionId = "s_toolsets"): StudioToolContext {
+function tcFor(agent: Resource<AgentConfig>, sessionId = "s_toolsets"): ToolContext {
   return { ctx, agentId: agent.id, runId: id("run"), sessionId, skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agent.id], mcpServers: [], mcpConnections: [] };
 }
 

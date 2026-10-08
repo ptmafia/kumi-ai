@@ -56,7 +56,7 @@ export function InvitePage({ token, onDone }: { token: string; onDone: (workspac
       <div className="flex w-[380px] flex-col">
         <div className="mb-5 flex items-center justify-center gap-2">
           <BrandMark className="size-7 text-ui" />
-          <span className="font-brand text-heading font-semibold text-ink">Pi Studio</span>
+          <span className="font-brand text-heading font-semibold text-ink">Kumi</span>
         </div>
         {load.status === "loading" && (
           <div className="flex justify-center py-10">
@@ -68,7 +68,7 @@ export function InvitePage({ token, onDone }: { token: string; onDone: (workspac
             <h1 className="m-0 font-serif text-title-sm font-semibold text-ink">{t("邀请链接不可用")}</h1>
             <p className="m-0 text-ui text-ink-3">{load.message}</p>
             <Button variant="secondary" onClick={() => (window.location.hash = "#/")}>
-              {t("前往 Pi Studio")}
+              {t("前往 Kumi")}
             </Button>
           </div>
         )}

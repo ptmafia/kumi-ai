@@ -17,13 +17,13 @@ import type { Context } from "../server/store";
 // 跟 tests/engine-models.test.ts 一致的写法：单一共享工作空间，注册进 workspaces 表
 // 只是为了满足 sessions.workspaceId 的外键约束。
 const workspaceId = "ws_engine_sessions_fixture";
-await seedWorkspace({ workspaceId: workspaceId, name: "Studio Sessions Fixture", member: false });
+await seedWorkspace({ workspaceId: workspaceId, name: "Kumi Sessions Fixture", member: false });
 const ctx: Context = { workspaceId, userId: "u_fixture", role: "owner" };
 
 // Fix 1（路径注入）用到的第二个真实工作空间：用来验证恶意 sessionId/workspaceId
 // 无法把文件写进这个目录。
 const workspaceIdA = "ws_engine_sessions_a";
-await seedWorkspace({ workspaceId: workspaceIdA, name: "Studio Sessions Fixture A", member: false });
+await seedWorkspace({ workspaceId: workspaceIdA, name: "Kumi Sessions Fixture A", member: false });
 
 test("sessionIndexPath 按 workspaceId/sessionId.jsonl 拼路径", () => {
   assert.equal(

@@ -29,7 +29,7 @@ const { createLocalExecutor } = await import("../sandbox/local-executor/server.m
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
-import type { StudioToolContext } from "../server/engine/tools";
+import type { ToolContext } from "../server/engine/tools";
 import type { AgentHarnessToolInvocation } from "@earendil-works/pi-agent-core";
 
 const workspaceId = "ws_sandbox_tools";
@@ -90,7 +90,7 @@ async function setWorkspaceSandbox(url: string, key?: string) {
   await updateRows("workspaces", { id: workspaceId }, { settings: JSON.stringify({ sandboxUrl: url }) });
   await updateRows("workspaces", { id: workspaceId }, { secret: key ? encrypt(key) : null });
 }
-const tcFor = (agentId: string): StudioToolContext => ({
+const tcFor = (agentId: string): ToolContext => ({
   ctx,
   agentId,
   runId: "run_sbx",

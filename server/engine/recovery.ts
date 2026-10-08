@@ -103,7 +103,7 @@ export async function withTimeout<T>(p: Promise<T>, timeoutMs: number): Promise<
 /**
  * 把某个会话 lane 上的陈旧操作用 abort 落定，并把结果写回数据库。
  *
- * `lane` 可选：driveStudioRun 已经建好了带真实工具的 lane，直接复用（abort 路径
+ * `lane` 可选：driveKumiRun 已经建好了带真实工具的 lane，直接复用（abort 路径
  * 用不到工具，复用只是省一次 createHarness）；启动收尾没有 lane，这里用空工具
  * 列表自建。
  *
@@ -368,7 +368,7 @@ async function appendRetryNotice(
 export const RETRY_NOTICE_TYPE = "kumi.interrupted_notice";
 
 /**
- * 新运行开始时调用（driveStudioRun，陈旧操作落定之后）：把这个会话里还没向任何
+ * 新运行开始时调用（driveKumiRun，陈旧操作落定之后）：把这个会话里还没向任何
  * 运行补发过的中断记录认领到 runId 名下，并在 runId 上发一条 interrupted_effects。
  *
  * 为什么要补发：收尾时的 interrupted_effects 挂在陈旧 runId 上，而前端只跟随当前
@@ -431,7 +431,7 @@ function describeInterruption(
   return parts.join("");
 }
 
-/** driveStudioRun 等一次收尾的上限（与运行自身的 timeoutSeconds 取小者）。超过
+/** driveKumiRun 等一次收尾的上限（与运行自身的 timeoutSeconds 取小者）。超过
  * 就让这次运行失败、保留 needsResume，下一条消息再试。 */
 export const SETTLE_WAIT_MS = Number(process.env.SETTLE_WAIT_MS) || 30_000;
 
@@ -445,7 +445,7 @@ export const STARTUP_SETTLE_BUDGET_MS = Number(process.env.STARTUP_SETTLE_BUDGET
  *      原因写明），已批准/执行中的动作 → unknown（可能已经生效）；
  *   3. 在时间预算内逐个 settleStaleOperation，逐会话 try/catch——一个坏 JSONL
  *      不能挡住启动。预算内没处理完或失败的会话保留 needsResume，下次发消息时
- *      由 driveStudioRun 懒收尾。
+ *      由 driveKumiRun 懒收尾。
  */
 /**
  * 把一批在途运行落为 interrupted：会话标 needsResume、运行写终态、等审批的动作 expired、已批准 / 执行中的

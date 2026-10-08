@@ -75,7 +75,7 @@ export function missingInfo(m: AppCreateReadiness["missing"][number]): { label: 
     case "viewer":
       return { label: t("你是查看者，不能做应用。需要编辑权限时请联系工作空间所有者。") };
     case "publish_unavailable":
-      return { label: t("这个 Studio 还没有开通应用发布，请联系平台管理员。") };
+      return { label: t("还没有开通应用发布，请联系平台管理员。") };
     case "publish_disabled":
       return { label: t("工作空间还没有开启应用发布。"), settings: "publish" };
     case "sandbox_missing":

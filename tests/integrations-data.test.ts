@@ -132,7 +132,7 @@ test("定义里不能有密钥：Authorization / Cookie / *token* / *key* 一类
     assert.equal(r.status, 400, `${d.slug}: ${JSON.stringify(r.body)}`);
   }
   // api_key 的参数名本身可以叫 X-Api-Key（值在连接时填）；普通固定头照常
-  const ok = await create(ED, def({ slug: "keyed", auth: { type: "api_key", in: "header", name: "X-Api-Key" }, headers: { Accept: "application/json", "X-Client": "studio" } }), "Keyed");
+  const ok = await create(ED, def({ slug: "keyed", auth: { type: "api_key", in: "header", name: "X-Api-Key" }, headers: { Accept: "application/json", "X-Client": "kumi" } }), "Keyed");
   assert.equal(ok.status, 201, JSON.stringify(ok.body));
 });
 

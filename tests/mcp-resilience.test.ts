@@ -19,7 +19,7 @@ const { connectMcp } = await import("../server/mcp");
 const { compileAllTools } = await import("../server/engine/tools");
 const { eventsFlushed } = await import("../server/runtime");
 import type { AgentConfig } from "../shared/types";
-import type { StudioToolContext } from "../server/engine/tools";
+import type { ToolContext } from "../server/engine/tools";
 
 const { ctx, workspaceId } = await seedWorkspace({ workspaceId: "ws_mcp_res" });
 
@@ -147,7 +147,7 @@ test("断开后并行的多个调用只重连一次（单飞），而且都成�
   }
 });
 
-async function makeTc(mcpServers: any[]): Promise<StudioToolContext> {
+async function makeTc(mcpServers: any[]): Promise<ToolContext> {
   const cfg: Partial<AgentConfig> = {
     prompt: "",
     providerId: "demo",

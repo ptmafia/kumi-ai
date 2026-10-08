@@ -1,6 +1,6 @@
-// StudioToolContext + compileTools：把 server/runtime.ts 里"闭包捕获 ctx/agentId/
+// ToolContext + compileTools：把 server/runtime.ts 里"闭包捕获 ctx/agentId/
 // skills/..."的旧式工具编译方式，改造成 AgentHarness 认识的显式 toolContext 形状。
-// 本文件是骨架任务：只落地 StudioToolContext 类型本身，以及两个技能工具
+// 本文件是骨架任务：只落地 ToolContext 类型本身，以及两个技能工具
 // （load_skill / read_skill_file）。Task 8-11 会在这个文件里继续加记忆工具、
 // call_agent、run_skill_script、MCP 工具——它们应当照抄这里定的三条模式：
 //
@@ -47,7 +47,7 @@ import {
   decrypt,
   resourceSecret,
   transaction,
-  type Context as StudioContext,
+  type Context as KumiContext,
 } from "../store";
 import { saveSkillFiles, skillFile } from "../skills";
 import { readSandboxDirFiles, readSandboxPath, storeAssetBytes } from "./assets";
@@ -99,7 +99,7 @@ import { getAsset } from "../assets/repo";
  * MCP 服务器资源的数据形状。目前 shared/types.ts 还没有为 "mcp" 这个 Kind 定义具体
  * 类型（server/mcp.ts 里全程用 Resource<any> 隐式读取 r.data.url/headers/auth/
  * transport）。这里按它的真实读取字段给一个最小占位类型，只为了让 Task 7 就要落地的
- * `StudioToolContext.mcpServers` 字段有类型可用。
+ * `ToolContext.mcpServers` 字段有类型可用。
  *
  * Task 11 在此基础上补了 `enabledTools`/`approval` 两个字段（照抄
  * server/store.ts 的 mcpSchema，见 mcpSchema 的字段列表），并把 transport 的取值
@@ -170,8 +170,8 @@ export type MemoryConfig = {
  *   - chain：调用链上的 agentId 列表，根在前、当前 agent 在最后。
  *   - mcpServers：这个 Agent 绑定的 MCP 服务器资源列表；Task 7-10 阶段恒为空数组。
  */
-export type StudioToolContext = {
-  ctx: StudioContext;
+export type ToolContext = {
+  ctx: KumiContext;
   agentId: string;
   runId: string;
   /** 这次运行背后的会话 id。check() 用它复核会话（进而是这次运行）在调用期间
@@ -275,8 +275,8 @@ export type StudioToolContext = {
 /** 一个子 Agent 的工具集：模板 tc（runId / chain / depth / lane 在调用时填）+ 编译好的工具。 */
 export type SubToolset = {
   agent: Resource<AgentConfig>;
-  tc: StudioToolContext;
-  tools: AgentHarnessTool<StudioToolContext>[];
+  tc: ToolContext;
+  tools: AgentHarnessTool<ToolContext>[];
 };
 
 /**
@@ -285,10 +285,10 @@ export type SubToolset = {
  * 沙箱 env 继承父运行（同一会话的沙箱，终审 I4）——否则子 Agent 的 bash/read/write/edit 永远 isError。
  */
 export function childToolContextFor(
-  parent: StudioToolContext,
-  subTc: StudioToolContext,
+  parent: ToolContext,
+  subTc: ToolContext,
   o: { childRunId: string; targetId: string },
-): StudioToolContext {
+): ToolContext {
   return {
     ...subTc,
     runId: o.childRunId,
@@ -303,10 +303,10 @@ export function childToolContextFor(
 
 /** 为一个子 Agent 编译工具集；MCP 连接并入 rootTc.mcpConnections，随父运行开关。 */
 export async function compileSubToolsetFor(
-  rootTc: StudioToolContext,
+  rootTc: ToolContext,
   agent: Resource<AgentConfig>,
 ): Promise<SubToolset> {
-  const tc: StudioToolContext = {
+  const tc: ToolContext = {
     ctx: rootTc.ctx,
     agentId: agent.id,
     runId: "",
@@ -356,7 +356,7 @@ export async function compileSubToolsetFor(
  * 范围（本文件不假设自己会被谁调用）。
  */
 export async function toolNeedsApproval(
-  tc: StudioToolContext,
+  tc: ToolContext,
   toolName: string,
   args?: unknown,
 ): Promise<boolean> {
@@ -368,7 +368,7 @@ export async function toolNeedsApproval(
  * 这个工具是否幂等（限制 A 的 A-2）。未登记的一律 false——宁可多问一次人，也不要
  * 把一次结果未知的外部动作静默再执行一遍。
  */
-export function toolIsIdempotent(tc: Pick<StudioToolContext, "idempotent">, toolName: string): boolean {
+export function toolIsIdempotent(tc: Pick<ToolContext, "idempotent">, toolName: string): boolean {
   return tc.idempotent?.get(toolName) ?? false;
 }
 
@@ -410,7 +410,7 @@ export function uniqueIntegrationToolName(taken: Set<string>, integrationId: str
   }
 }
 
-function markIdempotent(tc: StudioToolContext, toolName: string, value: boolean) {
+function markIdempotent(tc: ToolContext, toolName: string, value: boolean) {
   (tc.idempotent ??= new Map()).set(toolName, value);
 }
 
@@ -446,7 +446,7 @@ function textResult(value: unknown): AgentToolResult<Record<string, never>> {
  * 一句原始的 FOREIGN KEY constraint failed（load_skill），要么完全没有防护、静默
  * 继续执行（read_skill_file）。
  */
-async function check(tc: StudioToolContext, context: ChordContext) {
+async function check(tc: ToolContext, context: ChordContext) {
   context.abortSignal?.throwIfAborted();
   if (tc.ctx.apiKeyId) requireEdit(tc.ctx);
   else requireEdit(await authorize(tc.ctx.userId, tc.ctx.workspaceId));
@@ -457,7 +457,7 @@ async function check(tc: StudioToolContext, context: ChordContext) {
 /** 与 runtime.ts:561 附近的 checkSkill 逐行一致：权限复核 + 技能仍绑定在这个 agent
  * 上（防止运行期间被撤销）+ 技能资源本身仍存在。 */
 async function checkSkill(
-  tc: StudioToolContext,
+  tc: ToolContext,
   context: ChordContext,
   skillId: string,
 ) {
@@ -474,7 +474,7 @@ async function checkSkill(
  * 是同一次读取，见文件头注释）。
  */
 async function checkMemoryRead(
-  tc: StudioToolContext,
+  tc: ToolContext,
   context: ChordContext,
 ): Promise<AgentConfig> {
   await check(tc, context);
@@ -487,7 +487,7 @@ async function checkMemoryRead(
  * memoryEnabled 和 memoryWrite 任一被撤销都报同一句"记忆写入权限已撤销"（不拆成
  * 两句话，保持与原实现完全一致的错误文案）。 */
 async function checkMemoryWrite(
-  tc: StudioToolContext,
+  tc: ToolContext,
   context: ChordContext,
 ): Promise<AgentConfig> {
   await check(tc, context);
@@ -498,7 +498,7 @@ async function checkMemoryWrite(
 
 /** 与 runtime.ts 里 memoryList() 逐行一致：只看启用中的、且属于工作空间共享或绑定在
  * 当前 agent 上的记忆。 */
-async function memoryList(tc: StudioToolContext): Promise<Resource<MemoryConfig>[]> {
+async function memoryList(tc: ToolContext): Promise<Resource<MemoryConfig>[]> {
   return ((await resources(tc.ctx, "memory")) as Resource<MemoryConfig>[]).filter(
     (m) =>
       m.data.enabled &&
@@ -509,7 +509,7 @@ async function memoryList(tc: StudioToolContext): Promise<Resource<MemoryConfig>
 /** 与 runtime.ts 里 writableMemory() 逐行一致：写权限复核 + 这条记忆确实存在 +
  * 这条记忆要么是工作空间共享的，要么就属于当前 agent（不能改别的 agent 私有的记忆）。 */
 async function writableMemory(
-  tc: StudioToolContext,
+  tc: ToolContext,
   context: ChordContext,
   id: string,
 ): Promise<Resource<MemoryConfig>> {
@@ -726,7 +726,7 @@ const runSkillScriptParams = Type.Object({
  * compileTools 编译期的快照——这与 checkMemoryRead/checkMemoryWrite 同一个理由：
  * execute() 里的判定要能感知到运行期间对 subAgentIds 的修改。
  */
-async function subAgentList(tc: StudioToolContext): Promise<Resource<AgentConfig>[]> {
+async function subAgentList(tc: ToolContext): Promise<Resource<AgentConfig>[]> {
   const cfg = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
   // 逐个 await，保持原先同步 map 的顺序与"查不到就静默丢弃"的语义
   const out: Resource<AgentConfig>[] = [];
@@ -755,20 +755,20 @@ function messageText(m: any): string {
 /**
  * 同步编译内置工具。之所以保持同步：内置工具的编译只是构造对象，不需要任何 I/O。
  * Task 11 的 MCP 工具需要先连接远端拿工具列表（异步），会另外提供
- * `compileAllTools(tc): Promise<AgentHarnessTool<StudioToolContext>[]>`
+ * `compileAllTools(tc): Promise<AgentHarnessTool<ToolContext>[]>`
  * （内部调 compileTools 再并入 MCP 工具），而不是把这个函数改成异步——调用方按需
  * 选择用同步骨架还是带 MCP 的完整版本。
  *
- * 两个工具各自显式标注了 `AgentHarnessTool<StudioToolContext, typeof xxxParams, ...>`
- * 类型（而不是直接 push 进 `AgentHarnessTool<StudioToolContext>[]` 由数组元素类型
+ * 两个工具各自显式标注了 `AgentHarnessTool<ToolContext, typeof xxxParams, ...>`
+ * 类型（而不是直接 push 进 `AgentHarnessTool<ToolContext>[]` 由数组元素类型
  * 反推）：TParameters 一旦落到数组标注里默认的抽象 TSchema，TS 会对工具字面量做
  * 逆变的上下文类型推断，execute() 里的 params 就会被推成 `unknown`，而不是
  * `Static<typeof loadSkillParams>`——哪怕 `parameters` 字段就写在同一个字面量里。
  */
 export async function compileTools(
-  tc: StudioToolContext,
-): Promise<AgentHarnessTool<StudioToolContext>[]> {
-  const tools: AgentHarnessTool<StudioToolContext>[] = [];
+  tc: ToolContext,
+): Promise<AgentHarnessTool<ToolContext>[]> {
+  const tools: AgentHarnessTool<ToolContext>[] = [];
 
   if (tc.skills.length) {
     tc.labels.set("load_skill", "加载技能");
@@ -776,7 +776,7 @@ export async function compileTools(
     tc.approvalPolicy.set("load_skill", () => false);
     markIdempotent(tc, "load_skill", staticToolIdempotency("load_skill")!);
     const loadSkill: AgentHarnessTool<
-      StudioToolContext,
+      ToolContext,
       typeof loadSkillParams,
       Record<string, never>
     > = {
@@ -822,7 +822,7 @@ export async function compileTools(
     tc.approvalPolicy.set("read_skill_file", () => false);
     markIdempotent(tc, "read_skill_file", staticToolIdempotency("read_skill_file")!);
     const readSkillFile: AgentHarnessTool<
-      StudioToolContext,
+      ToolContext,
       typeof readSkillFileParams,
       Record<string, never>
     > = {
@@ -874,7 +874,7 @@ export async function compileTools(
     tc.approvalPolicy.set("search_memory", () => false);
     markIdempotent(tc, "search_memory", staticToolIdempotency("search_memory")!);
     const searchMemory: AgentHarnessTool<
-      StudioToolContext,
+      ToolContext,
       typeof searchMemoryParams,
       Record<string, never>
     > = {
@@ -921,7 +921,7 @@ export async function compileTools(
     // 都是按 id 的定向 UPDATE——三者都是"以同样的参数重放，落地状态不变"的操作，
     // 不需要额外一层"是否已经执行过"的备忘录来防重复。
     const remember: AgentHarnessTool<
-      StudioToolContext,
+      ToolContext,
       typeof rememberParams,
       Record<string, never>
     > = {
@@ -972,7 +972,7 @@ export async function compileTools(
     tools.push(remember);
 
     const updateMemory: AgentHarnessTool<
-      StudioToolContext,
+      ToolContext,
       typeof updateMemoryParams,
       Record<string, never>
     > = {
@@ -1007,7 +1007,7 @@ export async function compileTools(
     tools.push(updateMemory);
 
     const forgetMemory: AgentHarnessTool<
-      StudioToolContext,
+      ToolContext,
       typeof forgetMemoryParams,
       Record<string, never>
     > = {
@@ -1072,7 +1072,7 @@ export async function compileTools(
     markIdempotent(tc, "create_artifact", staticToolIdempotency("create_artifact")!);
 
     const createArtifact: AgentHarnessTool<
-      StudioToolContext,
+      ToolContext,
       typeof createArtifactParams,
       Record<string, never>
     > = {
@@ -1222,7 +1222,7 @@ export async function compileTools(
         _toolCallId,
         params,
         _onUpdate,
-        toolContext: StudioToolContext,
+        toolContext: ToolContext,
         invocation,
         context,
       ) {
@@ -1336,7 +1336,7 @@ export async function compileTools(
         description: [action.description || action.title || action.name, `【系统集成「${r.name}」】${r.data.description || ""}`.trim()].join("\n\n"),
         parameters: Type.Unsafe(action.input),
         executionMode: "sequential",
-        async execute(_toolCallId, params, _onUpdate, toolContext: StudioToolContext, _invocation, context) {
+        async execute(_toolCallId, params, _onUpdate, toolContext: ToolContext, _invocation, context) {
           await check(toolContext, context);
           const latest = (await resource(toolContext.ctx, iid, "integration")) as Resource<IntegrationConfig>;
           const agentCfg = (await resource(toolContext.ctx, toolContext.agentId, "agent")).data as AgentConfig;
@@ -1384,7 +1384,7 @@ export async function compileTools(
     tc.approvalPolicy.set("call_agent", () => false);
     markIdempotent(tc, "call_agent", staticToolIdempotency("call_agent")!);
     const callAgent: AgentHarnessTool<
-      StudioToolContext,
+      ToolContext,
       typeof callAgentParams,
       Record<string, never>
     > = {
@@ -1730,7 +1730,7 @@ export async function compileTools(
     tc.approvalPolicy.set("run_skill_script", () => true);
     markIdempotent(tc, "run_skill_script", staticToolIdempotency("run_skill_script")!);
     const runSkillScript: AgentHarnessTool<
-      StudioToolContext,
+      ToolContext,
       typeof runSkillScriptParams,
       Record<string, never>
     > = {
@@ -1821,7 +1821,7 @@ export async function compileTools(
     tc.labels.set("create_skill", "创建技能");
     tc.approvalPolicy.set("create_skill", () => true);
     markIdempotent(tc, "create_skill", false);
-    const createSkill: AgentHarnessTool<StudioToolContext, typeof createSkillParams, Record<string, never>> = {
+    const createSkill: AgentHarnessTool<ToolContext, typeof createSkillParams, Record<string, never>> = {
       name: "create_skill",
       label: "创建技能",
       description:
@@ -1910,13 +1910,13 @@ export async function compileTools(
   // 一律以运行用户本人的权限操作（去掉运行内部的 trusted：看不到的集成读不到，改集成要对它有 edit），凭据按运行用户取。
   // 返回值不带任何凭据；集成卡片（会话里「去连接」「打开集成」）由前端按返回值里的 id / name / status 渲染。
   if ((memoryCfg as AgentConfig).integrationCreator === true) {
-    const asUser = (t: StudioToolContext): StudioContext => ({ ...t.ctx, trusted: false });
-    const creatorOn = async (t: StudioToolContext) => {
+    const asUser = (t: ToolContext): KumiContext => ({ ...t.ctx, trusted: false });
+    const creatorOn = async (t: ToolContext) => {
       const cfgNow = (await resource(t.ctx, t.agentId, "agent")).data as AgentConfig;
       if (cfgNow.integrationCreator !== true) fail(403, "当前 Agent 已关闭「允许创建系统集成」");
     };
     /** id 或 slug → 调用者看得到的集成（slug 在工作空间内唯一） */
-    const findIntegration = async (ctx: StudioContext, ref: string): Promise<Resource<IntegrationConfig>> => {
+    const findIntegration = async (ctx: KumiContext, ref: string): Promise<Resource<IntegrationConfig>> => {
       const key = String(ref ?? "").trim();
       try {
         return (await resource(ctx, key, "integration")) as Resource<IntegrationConfig>;
@@ -1932,7 +1932,7 @@ export async function compileTools(
     tc.labels.set("save_integration", "保存系统集成");
     tc.approvalPolicy.set("save_integration", () => true);
     markIdempotent(tc, "save_integration", false);
-    const saveIntegration: AgentHarnessTool<StudioToolContext, typeof saveIntegrationParams, Record<string, never>> = {
+    const saveIntegration: AgentHarnessTool<ToolContext, typeof saveIntegrationParams, Record<string, never>> = {
       name: "save_integration",
       label: "保存系统集成",
       description:
@@ -1968,7 +1968,7 @@ export async function compileTools(
           credentialScope: saved.data.credentialScope,
           connected: conn.connected,
           connectUrl: integrationConnectUrl(saved.id),
-          ...(saved.data.auth.type === "oauth2" ? { redirectUri: `${publicUrl || "<Studio 访问地址>"}/api/integrations/oauth/callback` } : {}),
+          ...(saved.data.auth.type === "oauth2" ? { redirectUri: `${publicUrl || "<Kumi 访问地址>"}/api/integrations/oauth/callback` } : {}),
           note: conn.connected
             ? "已保存。接下来用 test_integration 逐个试调动作。"
             : saved.data.credentialScope === "user"
@@ -1982,7 +1982,7 @@ export async function compileTools(
     tc.labels.set("get_integration", "读取系统集成");
     tc.approvalPolicy.set("get_integration", () => false);
     markIdempotent(tc, "get_integration", true);
-    const getIntegration: AgentHarnessTool<StudioToolContext, typeof getIntegrationParams, Record<string, never>> = {
+    const getIntegration: AgentHarnessTool<ToolContext, typeof getIntegrationParams, Record<string, never>> = {
       name: "get_integration",
       label: "读取系统集成",
       description: "按 id 或 slug 读出一个系统集成的完整定义与当前用户的连接状态（不含任何凭据）。改已有集成前先读它。",
@@ -2019,7 +2019,7 @@ export async function compileTools(
       }
     });
     markIdempotent(tc, "test_integration", false);
-    const testIntegration: AgentHarnessTool<StudioToolContext, typeof testIntegrationParams, Record<string, never>> = {
+    const testIntegration: AgentHarnessTool<ToolContext, typeof testIntegrationParams, Record<string, never>> = {
       name: "test_integration",
       label: "试调用系统集成",
       description:
@@ -2084,7 +2084,7 @@ export async function compileTools(
     tc.labels.set("preview_app", "预览应用");
     tc.approvalPolicy.set("preview_app", () => false);
     markIdempotent(tc, "preview_app", true);
-    const previewApp: AgentHarnessTool<StudioToolContext, typeof previewAppParams, Record<string, never>> = {
+    const previewApp: AgentHarnessTool<ToolContext, typeof previewAppParams, Record<string, never>> = {
       name: "preview_app",
       label: "预览应用",
       description:
@@ -2120,12 +2120,12 @@ export async function compileTools(
     tc.labels.set("publish_app", "发布应用");
     tc.approvalPolicy.set("publish_app", () => true);
     markIdempotent(tc, "publish_app", false);
-    const publishApp: AgentHarnessTool<StudioToolContext, typeof publishAppParams, Record<string, never>> = {
+    const publishApp: AgentHarnessTool<ToolContext, typeof publishAppParams, Record<string, never>> = {
       name: "publish_app",
       label: "发布应用",
       description:
-        "把沙箱里构建好的静态站点（根部有 index.html，例如 Vite / React 项目的 dist 目录）发布成 Studio 应用：上线到 Cloudflare、记录到资产库、" +
-        "为用户安装并固定到侧边栏的「应用」里（appUrl 是 Studio 里打开它的地址）。项目根目录的 kumi-app.json 是应用的 manifest（名称、Agent 插槽、权限，见 app-creator 技能）。" +
+        "把沙箱里构建好的静态站点（根部有 index.html，例如 Vite / React 项目的 dist 目录）发布成 Kumi 应用：上线到 Cloudflare、记录到资产库、" +
+        "为用户安装并固定到侧边栏的「应用」里（appUrl 是 Kumi 里打开它的地址）。项目根目录的 kumi-app.json 是应用的 manifest（名称、Agent 插槽、权限，见 app-creator 技能）。" +
         "需要构建的项目先在沙箱里 npm run build。同名再次发布即更新版本；改已有应用（open_app_project 恢复的）时传 appId 发布新版本。" +
         "发布时会同时保存项目源码（项目根目录 = kumi-app.json 所在目录，或 dist / build / out 的上一级，跳过 node_modules），之后可以在任何会话里用 open_app_project 恢复接着改。发布需要用户确认。",
       parameters: publishAppParams,
@@ -2204,7 +2204,7 @@ export async function compileTools(
     tc.labels.set("open_app_project", "打开应用源码");
     tc.approvalPolicy.set("open_app_project", () => false);
     markIdempotent(tc, "open_app_project", false);
-    const openAppProject: AgentHarnessTool<StudioToolContext, typeof openAppProjectParams, Record<string, never>> = {
+    const openAppProject: AgentHarnessTool<ToolContext, typeof openAppProjectParams, Record<string, never>> = {
       name: "open_app_project",
       label: "打开应用源码",
       description:
@@ -2245,7 +2245,7 @@ export async function compileTools(
     tc.labels.set("save_asset", "保存到资产库");
     tc.approvalPolicy.set("save_asset", () => false);
     markIdempotent(tc, "save_asset", false);
-    const saveAsset: AgentHarnessTool<StudioToolContext, typeof saveAssetParams, Record<string, never>> = {
+    const saveAsset: AgentHarnessTool<ToolContext, typeof saveAssetParams, Record<string, never>> = {
       name: "save_asset",
       label: "保存到资产库",
       description:
@@ -2310,7 +2310,7 @@ export async function compileTools(
           description: `${spec.description}\n\n【应用「${app.name}」】`,
           parameters: Type.Unsafe(spec.parameters),
           executionMode: "sequential",
-          async execute(_toolCallId, params, _onUpdate, toolContext: StudioToolContext, _invocation, context) {
+          async execute(_toolCallId, params, _onUpdate, toolContext: ToolContext, _invocation, context) {
             await check(toolContext, context);
             // 执行时重新读：期间应用被下线 / 取消分享、或用户关掉了这个 Agent 的工具，都不再执行
             const current = (await appsWithToolsFor(toolContext.ctx, toolContext.agentId)).find((x) => x.app.ref === app.ref);
@@ -2366,12 +2366,12 @@ export async function compileTools(
  *   "compileAllTools 编译出的工具列表被沿用了很久（同一个会话的后续多轮对话）、
  *   期间这个 MCP 资源被编辑过"这种场景，不是单次 execute() 内部的竞态。）
  *
- * MCP 连接的生命周期与清理：见 StudioToolContext.mcpConnections 字段注释——本函数
+ * MCP 连接的生命周期与清理：见 ToolContext.mcpConnections 字段注释——本函数
  * 只负责把连接建立起来、注册进 tc.mcpConnections，不负责关闭；关闭的责任在调用方
  * （真正驱动这次运行的代码）。
  */
 /** connectMcp + 截止信号：信号先到就当失败返回；之后才连上的连接立即关掉，不泄漏。 */
-function connectWithin(ctx: StudioContext, rid: string, signal: AbortSignal) {
+function connectWithin(ctx: KumiContext, rid: string, signal: AbortSignal) {
   const pending = connectMcp(ctx, rid, signal);
   return new Promise<Awaited<typeof pending>>((resolve, reject) => {
     const onAbort = () => {
@@ -2393,8 +2393,8 @@ function connectWithin(ctx: StudioContext, rid: string, signal: AbortSignal) {
   });
 }
 export async function compileAllTools(
-  tc: StudioToolContext,
-): Promise<AgentHarnessTool<StudioToolContext>[]> {
+  tc: ToolContext,
+): Promise<AgentHarnessTool<ToolContext>[]> {
   const tools = await compileTools(tc);
   const taken = new Set(tools.map((t) => t.name));
 
@@ -2421,7 +2421,7 @@ export async function compileAllTools(
       // @modelcontextprotocol/sdk 的 StreamableHTTPClientTransport 在没有
       // authProvider 的非 2xx 响应上，会把响应体原文拼进抛出的异常 message），
       // 未脱敏的原文会直接进 console.warn -> 服务器日志。落库/emit 前已经统一
-      // 经过 redactSecrets（见上面 driveStudioRun/call_agent 两处），这里同一套
+      // 经过 redactSecrets（见上面 driveKumiRun/call_agent 两处），这里同一套
       // 脱敏也要盖住，日志不该出现明文密钥。
       const reason = redactSecrets(e instanceof Error ? e.message : String(e));
       console.warn(`[mcp] 连接 MCP 服务器「${r.name}」失败，本次运行跳过它的全部工具：` + reason);
@@ -2474,7 +2474,7 @@ export async function compileAllTools(
           _toolCallId,
           params,
           _onUpdate,
-          toolContext: StudioToolContext,
+          toolContext: ToolContext,
           _invocation,
           context,
         ) {

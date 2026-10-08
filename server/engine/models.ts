@@ -1,4 +1,4 @@
-// StudioModels：把工作空间下保存的 provider 资源适配成 pi-ai 的 Models 集合，供 AgentHarness 使用。
+// KumiModels：把工作空间下保存的 provider 资源适配成 pi-ai 的 Models 集合，供 AgentHarness 使用。
 //
 // 三条来自 spike 实测（见 .superpowers/sdd/2026-09-22-harness-migration-phase1-3/spike-findings.md）
 // 的硬约束，任何一条被破坏都会在运行时报错（且未必被单测抓到）：
@@ -111,7 +111,7 @@ function buildProvider(ctx: Context, providerResource: Resource): Provider {
 }
 
 /** 把当前工作空间下的全部 provider 资源注册成一份 pi-ai Models 集合。 */
-export async function createStudioModels(ctx: Context): Promise<Models> {
+export async function createKumiModels(ctx: Context): Promise<Models> {
   const models = createModels();
   for (const providerResource of await resources(ctx, "provider"))
     models.setProvider(buildProvider(ctx, providerResource));

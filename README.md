@@ -1,6 +1,6 @@
-# Pi Studio · 本地多工作空间 Agent 工作台
+# Kumi · 组建你的 Agent 团队
 
-基于 **Pi Core Agent SDK** 的可运行项目。包含中文管理界面、Node.js API 服务和持久层（默认本地 SQLite 数据库，通过 `DATABASE_URL` 可切换到 PostgreSQL 或 MySQL，见 [docs/DATABASE.md](docs/DATABASE.md)）。适合用来验证 Martech Agent 产品，以及继续开发自己的多租户系统。
+Kumi 取自中日文的「组 / 組」：组建团队。这是一个多工作空间的 Agent 平台，基于 **Pi Core Agent SDK** 构建。包含中文管理界面、Node.js API 服务和持久层（默认本地 SQLite 数据库，通过 `DATABASE_URL` 可切换到 PostgreSQL 或 MySQL，见 [docs/DATABASE.md](docs/DATABASE.md)）。适合用来验证 Martech Agent 产品，以及继续开发自己的多租户系统。
 
 ## 1. 本地启动
 

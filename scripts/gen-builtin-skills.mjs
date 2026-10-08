@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 把 server/engine/builtin-skills/<name>/ 下的文件内嵌成 TS 模块（服务端由 esbuild 打包，运行时不读仓库路径）。
-// 同时从 Studio 的设计 tokens 生成 app-creator 模板的 kumi-theme.css。
+// 同时从 Kumi 的设计 tokens 生成 app-creator 模板的 kumi-theme.css。
 // 改了内置技能的任何文件（或 src/styles/tokens.css、scripts/app-theme/）后运行：npm run gen:skills（tests/engine-skill-creator.test.ts 会检查是否同步）。
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -12,14 +12,14 @@ const componentsCss = new URL("./app-theme/components.css", import.meta.url).pat
 const themeOut = join(root, "app-creator/templates/vite-ts/src/kumi-theme.css");
 
 /**
- * app-creator 模板的 kumi-theme.css：应用嵌在 Studio 里，外观要和主界面一模一样。
- * 变量直接取自 Studio 的 src/styles/tokens.css（:root 与 @theme 里的颜色、字体、圆角、阴影、字阶，跳过 Tailwind 的 --color-* 别名），
- * 再接上 scripts/app-theme/components.css（与 Studio 组件同尺寸同配色的按钮、输入框、卡片……）。Studio 改了 tokens 后重新生成即可同步。
+ * app-creator 模板的 kumi-theme.css：应用嵌在 Kumi 里，外观要和主界面一模一样。
+ * 变量直接取自 Kumi 的 src/styles/tokens.css（:root 与 @theme 里的颜色、字体、圆角、阴影、字阶，跳过 Tailwind 的 --color-* 别名），
+ * 再接上 scripts/app-theme/components.css（与 Kumi 组件同尺寸同配色的按钮、输入框、卡片……）。Kumi 改了 tokens 后重新生成即可同步。
  */
 export function renderTheme(tokens, components) {
   const decls = [...tokens.matchAll(/^\s*(--(?!color-)[\w-]+):\s*([^;]+);/gm)].map(([, n, v]) => `  ${n}: ${v.trim()};`);
   return (
-    "/* 由 Pi Studio 生成，不要手改：与 Studio 主界面同一套设计变量与组件样式。应用只用这里的变量和类，不要另起配色。 */\n" +
+    "/* 由 Kumi 生成，不要手改：与 Kumi 主界面同一套设计变量与组件样式。应用只用这里的变量和类，不要另起配色。 */\n" +
     `:root {\n${decls.join("\n")}\n}\n\n` +
     components
   );

@@ -41,7 +41,7 @@ export function SandboxFields({
             {t("每个会话一个 Cloudflare 容器（Node 22 + Python 3.12），空闲后自动回收。")}
           </p>
         ) : (
-          <p className="m-0 text-ui text-warn-fg">{t("这个 Studio 已不再提供 Cloudflare 沙箱，请换成其他执行服务。")}</p>
+          <p className="m-0 text-ui text-warn-fg">{t("已不再提供 Cloudflare 沙箱，请换成其他执行服务。")}</p>
         )
       ) : (
         <>

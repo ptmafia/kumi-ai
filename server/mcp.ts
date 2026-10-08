@@ -4,7 +4,7 @@ import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { safeFetch, safeHeaders, validateUrl } from "./network";
 import { resourceSecret, resource, type Context, fail } from "./store";
-import { oauthProviderFor, studioBaseUrl } from "./oauth";
+import { oauthProviderFor, publicBaseUrl } from "./oauth";
 
 // MCP 传输的出站 fetch：流式模式（只限连接与空闲、没有总时限）。SSE / streamable-HTTP 的 GET 长连接
 // 与带进度的 POST 响应流都是长寿命的，套 safeFetch 默认的 60s 总时限会被定时掐断。
@@ -26,7 +26,7 @@ async function openClient(ctx: Context, rid: string, signal?: AbortSignal) {
       ? await oauthProviderFor(
           ctx,
           rid,
-          studioBaseUrl(),
+          publicBaseUrl(),
         )
       : undefined;
   if (mode === "bearer") {

@@ -35,7 +35,7 @@ const unpack = (r: StoreListingRow): StoreListing => ({
 
 /**
  * 平台管理员按用户 ID 指定（PLATFORM_ADMIN_USER_IDS，逗号分隔；用户 ID 在左下角个人菜单里能看到）。
- * 不按邮箱：Studio 不验证邮箱，空间所有者能用任意邮箱建成员、开放注册时任何人能注册任意邮箱（审查 I1）。
+ * 不按邮箱：Kumi 不验证邮箱，空间所有者能用任意邮箱建成员、开放注册时任何人能注册任意邮箱（审查 I1）。
  */
 const adminIds = () =>
   new Set(
@@ -55,7 +55,7 @@ export async function requirePlatformAdmin(ctx: Context): Promise<void> {
 
 function publishCfg() {
   const cfg = platformPublishConfig();
-  if (!cfg) fail(400, "这个 Studio 还没有开通应用发布，商店暂不可用，请联系平台管理员");
+  if (!cfg) fail(400, "还没有开通应用发布，商店暂不可用，请联系平台管理员");
   return cfg!;
 }
 

@@ -24,7 +24,7 @@ const { mergeTools } = await import("../server/engine/toolsets");
 const { defaultAgent } = await import("../shared/types");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
-import type { StudioToolContext } from "../server/engine/tools";
+import type { ToolContext } from "../server/engine/tools";
 import type { AgentHarnessToolInvocation } from "@earendil-works/pi-agent-core";
 
 // ---- 假平台 ----------------------------------------------------------------
@@ -148,7 +148,7 @@ const makeAgent = async (cookie: string, integrationIds: string[], extra: any = 
 
 let sessionN = 0;
 /** 运行里的工具上下文：ctx 是运行用户（trusted，与 server/engine/wiring.ts 一致） */
-const runTc = async (who: Context, agentId: string): Promise<StudioToolContext> => {
+const runTc = async (who: Context, agentId: string): Promise<ToolContext> => {
   const sessionId = `sess_ia_${++sessionN}`;
   await insertRow("sessions", { id: sessionId, workspaceId: ws, agentId, name: "s", createdAt: now(), updatedAt: now() });
   return {
@@ -175,7 +175,7 @@ const invocation: AgentHarnessToolInvocation = {
   },
   async setMemo() {},
 };
-const run = (tool: any, tc: StudioToolContext, params: unknown) => tool.execute("tc-1", params, () => {}, tc, invocation, BACKGROUND_CONTEXT);
+const run = (tool: any, tc: ToolContext, params: unknown) => tool.execute("tc-1", params, () => {}, tc, invocation, BACKGROUND_CONTEXT);
 const textOf = (r: any) => r.content[0].text as string;
 const nameOf = (integrationId: string, action: string) => `int_${integrationId.slice(-8)}_${action}`;
 

@@ -30,14 +30,14 @@ const { createHarness } = await import("../server/engine/harness");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
-import type { StudioToolContext } from "../server/engine/tools";
+import type { ToolContext } from "../server/engine/tools";
 import type { AgentHarnessTool } from "@earendil-works/pi-agent-core";
 import { Type } from "typebox";
 
 // 跟 tests/engine-harness.test.ts 一致的写法：单一共享工作空间，只是为了满足外键
 // 约束（actions.runId -> runs.id -> runs.sessionId -> sessions.id -> workspaceId）。
 const workspaceId = "ws_engine_approval_fixture";
-await seedWorkspace({ workspaceId, userId: "u_fixture", name: "Studio Approval Fixture" });
+await seedWorkspace({ workspaceId, userId: "u_fixture", name: "Kumi Approval Fixture" });
 // before_tool 钩子现在会对没有 apiKeyId 的（cookie 会话）上下文重新查 memberships
 // 表（与 server/engine/tools.ts 的 check() 用同一个模式），所以这里需要一条真实的
 // membership 行（以及它外键指向的 users 行）。
@@ -498,7 +498,7 @@ test("集成：compileTools 产出的 approvalPolicy 接入 createApprovalHook �
   const agent = await makeAgent({ memoryEnabled: true, memoryWrite: false });
   const sessionId = "session_for_" + runId;
 
-  const tc: StudioToolContext = {
+  const tc: ToolContext = {
     ctx,
     agentId: agent.id,
     runId,

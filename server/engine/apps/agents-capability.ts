@@ -1,7 +1,7 @@
 // agents.chat（spec 2026-10-06 §4.2 / §4.4）：应用按插槽调用安装者绑定的 Agent，流式返回回复。
 //
 // 会话：新建的会话记下 appRef（会话列表里能看出来自哪个应用）；续聊只能续本应用建的会话。
-// 审批：需审批的工具调用照常走 Studio 的审批（approval_required），应用只收到 approval_pending——
+// 审批：需审批的工具调用照常走 Kumi 的审批（approval_required），应用只收到 approval_pending——
 // 批准由宿主在应用栏里让用户亲自点（POST /actions/:id/decision），应用没有批准接口。
 // 中止：调用方断开（应用关闭 / 取消）时取消这次运行。
 import { z } from "zod";
@@ -10,7 +10,7 @@ import { Runs } from "../../db/entities.ts";
 import { fail, ownSession, requireAgentScope, requireEdit } from "../../store";
 import { followRunEvents } from "../run-follow";
 import { createSession } from "../sessions";
-import { cancelStudioRun, runWithHarness } from "../wiring";
+import { cancelKumiRun, runWithHarness } from "../wiring";
 import type { Capability } from "./capabilities";
 
 type ChatArgs = { slot: string; input: string; sessionId?: string };
@@ -46,7 +46,7 @@ export const agentsChatCapability: Capability<ChatArgs> = {
     const follow = new AbortController();
     let giveUp: ReturnType<typeof setTimeout> | undefined;
     const onAbort = () => {
-      void cancelStudioRun(ctx, runId).catch(() => {});
+      void cancelKumiRun(ctx, runId).catch(() => {});
       giveUp = setTimeout(() => follow.abort(), 60_000);
     };
     signal?.addEventListener("abort", onAbort, { once: true });

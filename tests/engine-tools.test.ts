@@ -32,13 +32,13 @@ const { harnessRuns, totalRunCount, MAX_CONCURRENT_RUNS } = await import(
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
-import type { StudioToolContext } from "../server/engine/tools";
+import type { ToolContext } from "../server/engine/tools";
 import type { AgentHarnessToolInvocation } from "@earendil-works/pi-agent-core";
 
 // 与 tests/engine-approval.test.ts / tests/engine-harness.test.ts 一致：单一共享
 // 工作空间，只为满足外键/资源归属约束。
 const workspaceId = "ws_engine_tools_fixture";
-await seedWorkspace({ workspaceId, name: "Studio Tools Fixture", member: false });
+await seedWorkspace({ workspaceId, name: "Kumi Tools Fixture", member: false });
 // check() 现在会对没有 apiKeyId 的（cookie 会话）上下文重新查 memberships 表
 // （见 server/engine/tools.ts 的 check()），所以这里必须有一条真实的 membership
 // 行（以及它外键指向的 users 行），测试用的 ctx.role 才不只是个摆设。
@@ -137,7 +137,7 @@ const invocationStub: AgentHarnessToolInvocation = {
   async setMemo() {},
 };
 
-const baseToolContext: StudioToolContext = {
+const baseToolContext: ToolContext = {
   ctx,
   agentId: agentFixture.id,
   runId,
@@ -164,7 +164,7 @@ test("compileTools 在无技能绑定时不产出技能工具", async () => {
 });
 
 test("load_skill 读出技能正文并写入 activated", async () => {
-  const tc: StudioToolContext = {
+  const tc: ToolContext = {
     ...baseToolContext,
     skills: [skillFixture],
     activated: new Map(),
@@ -184,7 +184,7 @@ test("load_skill 读出技能正文并写入 activated", async () => {
 });
 
 test("read_skill_file 在技能未加载时拒绝", async () => {
-  const tc: StudioToolContext = {
+  const tc: ToolContext = {
     ...baseToolContext,
     skills: [skillFixture],
     activated: new Map(),
@@ -215,7 +215,7 @@ test("撤权后（memberships 行被删除）工具调用应被拒绝，而不�
     userId: revokedUserId,
     role: "owner",
   };
-  const tc: StudioToolContext = {
+  const tc: ToolContext = {
     ...baseToolContext,
     ctx: revokedCtx,
     skills: [skillFixture],
@@ -273,7 +273,7 @@ test("会话被删除后 load_skill 返回干净的中文 404，而不是外键�
     createdAt: now(),
   });
 
-  const tc: StudioToolContext = {
+  const tc: ToolContext = {
     ...baseToolContext,
     runId: orphanRunId,
     sessionId: deletedSessionId,
@@ -326,7 +326,7 @@ test("会话被删除后 read_skill_file 不应静默返回文件内容", async 
     createdAt: now(),
   });
 
-  const tc: StudioToolContext = {
+  const tc: ToolContext = {
     ...baseToolContext,
     runId: orphanRunId,
     sessionId: deletedSessionId,
@@ -371,7 +371,7 @@ async function unbindSkillFromAgent(context: Context, agentId: string, skillId: 
 // 已经标记为 activated（已加载）之后再解绑，验证 read_skill_file 仍然会被拒绝。
 test("运行期间技能与 Agent 解绑后，工具调用被拒", async () => {
   const agent = (await makeAgent()); // 默认 skillIds: [skillFixture.id]
-  const tc: StudioToolContext = {
+  const tc: ToolContext = {
     ...baseToolContext,
     agentId: agent.id,
     skills: [skillFixture],
@@ -396,7 +396,7 @@ test("运行期间技能与 Agent 解绑后，工具调用被拒", async () => {
 test("工具执行遵守 context.abortSignal", async () => {
   const ac = new AbortController();
   ac.abort();
-  const tc: StudioToolContext = {
+  const tc: ToolContext = {
     ...baseToolContext,
     skills: [skillFixture],
     activated: new Map(),
@@ -539,7 +539,7 @@ test("API Key 上下文（无 membership 行）应能正常调用记忆工具，
     null,
     "前提：这个 userId 确实没有 membership 行",
   );
-  const tc: StudioToolContext = { ...baseToolContext, ctx: apiKeyCtx };
+  const tc: ToolContext = { ...baseToolContext, ctx: apiKeyCtx };
   const tool = (await compileTools(tc)).find((t) => t.name === "search_memory")!;
   const r = await tool.execute(
     "tc-mem-apikey",
@@ -561,7 +561,7 @@ test("API Key 上下文（无 membership 行）应能正常调用记忆工具，
 // "工具名 -> 是否需要审批"的信息（tc.approvalPolicy），交给 createApprovalHook 使用。
 
 test("compileTools 编译出的技能工具与记忆工具都标记为不需要审批", async () => {
-  const tc: StudioToolContext = {
+  const tc: ToolContext = {
     ...baseToolContext,
     skills: [skillFixture],
     activated: new Map(),
@@ -593,7 +593,7 @@ test("compileTools 编译出的技能工具与记忆工具都标记为不需要�
 });
 
 test("未登记在 approvalPolicy 里的工具名默认需要审批（安全默认值，覆盖未来的 MCP/脚本/自定义工具）", async () => {
-  const tc: StudioToolContext = { ...baseToolContext, approvalPolicy: new Map() };
+  const tc: ToolContext = { ...baseToolContext, approvalPolicy: new Map() };
   assert.equal(
     (await toolNeedsApproval(tc, "mcp_abc12345_deadbeef")),
     true,
@@ -775,7 +775,7 @@ async function makeRealAgent(
 /** 构造一个"根"toolContext：真实的 sessions/runs 行（满足 events/actions 的外键），
  * 指定的 chain/depth，其余字段用 Task 7/8 已有的默认值。
  *
- * 注意：这里故意不设 `lane` 字段（StudioToolContext.lane 目前是可选的——
+ * 注意：这里故意不设 `lane` 字段（ToolContext.lane 目前是可选的——
  * server/engine/tools.ts 里 `if (toolContext.lane) recordUsage(...)` 会在缺省时
  * 静默跳过用量上卷，不抛错）。以下至少 3 条依赖 makeChainToolContext 的测试
  * （depth/chain 累加、审批豁免那几组）因此隐式依赖"没有 lane 也能正常跑完
@@ -787,8 +787,8 @@ async function makeChainToolContext(
   agent: { id: string },
   chain: string[],
   depth: number,
-  extra: Partial<StudioToolContext> = {},
-): Promise<StudioToolContext> {
+  extra: Partial<ToolContext> = {},
+): Promise<ToolContext> {
   const sessionId = "session_chain_" + id("run");
   const runId = "run_chain_" + id("run");
   await insertRow("sessions", {
@@ -1136,7 +1136,7 @@ test("compileTools 在无子 Agent 绑定时不产出 call_agent", async () => {
 test("绑定子 Agent 后产出 call_agent，描述指向系统提示词的子 Agent 名单，且标记为不需要审批", async () => {
   const child = await makeAgent();
   const parent = await makeAgent({ subAgentIds: [child.id] });
-  const tc: StudioToolContext = {
+  const tc: ToolContext = {
     ...baseToolContext,
     agentId: parent.id,
     chain: [parent.id],
@@ -1158,7 +1158,7 @@ test("绑定子 Agent 后产出 call_agent，描述指向系统提示词的子 A
 test("call_agent 对未绑定的子 Agent 名称返回 403", async () => {
   const child = await makeAgent();
   const parent = await makeAgent({ subAgentIds: [child.id] });
-  const tc: StudioToolContext = {
+  const tc: ToolContext = {
     ...baseToolContext,
     agentId: parent.id,
     chain: [parent.id],
@@ -1244,7 +1244,7 @@ test("call_agent 正常调用子 Agent：真实往返拿回回复，子会话/�
     "前提：父运行自己的 lane 还没有跑过任何一次生成，usage 应当是 0",
   );
 
-  const tc: StudioToolContext = { ...parentTc, lane: parentLane };
+  const tc: ToolContext = { ...parentTc, lane: parentLane };
   const tool = (await compileTools(tc)).find((t) => t.name === "call_agent")!;
   const result = await tool.execute(
     "tc-cg-roundtrip",
@@ -1295,13 +1295,13 @@ test("call_agent 正常调用子 Agent：真实往返拿回回复，子会话/�
 
 // ============================================================
 // 切换前最后一批修复·问题 1：call_agent 自己构造子 harness 时，与
-// server/engine/wiring.ts 的 driveStudioRun 同一处坑——AgentHarness.lane(
+// server/engine/wiring.ts 的 driveKumiRun 同一处坑——AgentHarness.lane(
 // "main", ctx) 只在 lane 第一次建立时把当前 model/provider 写进持久化配置。
 //
 // 这里的子会话（childSessionId = id("session")，见 server/engine/tools.ts 的
 // call_agent execute()）每次调用都是全新生成的 id，天然不会撞上"同一个 lane
 // 被跨次运行复用、进而读到过期持久化配置"这个可观察前置条件——不像
-// driveStudioRun 面对的是同一个会话反复对话。所以下面这条测试证明不了"这里曾经
+// driveKumiRun 面对的是同一个会话反复对话。所以下面这条测试证明不了"这里曾经
 // 复现过打错地址的 bug"，只能证明：(a) 按要求接上的同一份防御代码没有破坏正常
 // 调用链路，(b) 每次独立委派确实各自打中了当时正确的 provider，子 harness 的
 // lane 配置与目标子 Agent 当时的真实配置一致。这个结论与差异已经写进任务报告。
@@ -1384,7 +1384,7 @@ test("问题 1 防御代码验证：把子 Agent 的 provider 从 A 改成 B 后
     const parentTc = await makeChainToolContext(parent, [parent.id], 0);
     const parentHarness = await createHarness(ctx, parent, parentTc.sessionId);
     const parentLane = await parentHarness.lane("main", chordContext);
-    const tc: StudioToolContext = { ...parentTc, lane: parentLane };
+    const tc: ToolContext = { ...parentTc, lane: parentLane };
     const tool = (await compileTools(tc)).find((t) => t.name === "call_agent")!;
 
     const result1 = await tool.execute(
@@ -2033,7 +2033,7 @@ async function makeScriptAgent(overrides: Partial<AgentConfig> = {}) {
 
 test("compileTools 在未配置 sandboxUrl 时不产出 run_skill_script", async () => {
   await setWorkspaceSandbox("");
-  const tc: StudioToolContext = {
+  const tc: ToolContext = {
     ...baseToolContext,
     skills: [scriptSkillFixture],
   };
@@ -2045,7 +2045,7 @@ test("compileTools 在未配置 sandboxUrl 时不产出 run_skill_script", async
 
 test("compileTools 配置了 sandboxUrl 但没有技能绑定时不产出 run_skill_script", async () => {
   await setWorkspaceSandbox(sandboxBase, "k");
-  const tc: StudioToolContext = { ...baseToolContext, skills: [] };
+  const tc: ToolContext = { ...baseToolContext, skills: [] };
   assert.equal(
     (await compileTools(tc)).find((t) => t.name === "run_skill_script"),
     undefined,
@@ -2054,7 +2054,7 @@ test("compileTools 配置了 sandboxUrl 但没有技能绑定时不产出 run_sk
 
 test("配置齐全后产出 run_skill_script，且标记为总是需要审批", async () => {
   await setWorkspaceSandbox(sandboxBase, "k");
-  const tc: StudioToolContext = {
+  const tc: ToolContext = {
     ...baseToolContext,
     skills: [scriptSkillFixture],
     approvalPolicy: new Map(),
@@ -2071,7 +2071,7 @@ test("配置齐全后产出 run_skill_script，且标记为总是需要审批", 
 test("run_skill_script 在技能未加载时拒绝", async () => {
   await setWorkspaceSandbox(sandboxBase, "k");
   const agent = await makeScriptAgent();
-  const tc: StudioToolContext = {
+  const tc: ToolContext = {
     ...baseToolContext,
     agentId: agent.id,
     skills: [scriptSkillFixture],
@@ -2095,7 +2095,7 @@ test("run_skill_script 在技能未加载时拒绝", async () => {
 test("run_skill_script 拒绝执行 scripts/ 之外的路径", async () => {
   await setWorkspaceSandbox(sandboxBase, "k");
   const agent = await makeScriptAgent();
-  const tc: StudioToolContext = {
+  const tc: ToolContext = {
     ...baseToolContext,
     agentId: agent.id,
     skills: [scriptSkillFixture],
@@ -2125,7 +2125,7 @@ test("run_skill_script 拒绝执行 scripts/ 之外的路径", async () => {
 test("run_skill_script 对不存在的脚本路径报错，且不向隔离执行服务发请求", async () => {
   await setWorkspaceSandbox(sandboxBase, "k");
   const agent = await makeScriptAgent();
-  const tc: StudioToolContext = {
+  const tc: ToolContext = {
     ...baseToolContext,
     agentId: agent.id,
     skills: [scriptSkillFixture],
@@ -2160,7 +2160,7 @@ test("隔离执行服务返回非 2xx 时报错，报错文案带上真实 HTTP 
   await setWorkspaceSandbox(sandboxBase, "k");
   sandboxMode = "fail";
   const agent = await makeScriptAgent();
-  const tc: StudioToolContext = {
+  const tc: ToolContext = {
     ...baseToolContext,
     agentId: agent.id,
     skills: [scriptSkillFixture],
@@ -2188,7 +2188,7 @@ test("隔离执行服务返回非 2xx 时报错，报错文案带上真实 HTTP 
 test("workspace 配置在运行期间发生漂移（settings 或 secret 改变）时拒绝执行", async () => {
   await setWorkspaceSandbox(sandboxBase, "k");
   const agent = await makeScriptAgent();
-  const tc: StudioToolContext = {
+  const tc: ToolContext = {
     ...baseToolContext,
     agentId: agent.id,
     skills: [scriptSkillFixture],
@@ -2224,7 +2224,7 @@ test("run_skill_script 发往隔离执行服务的请求经过 safeFetch：未�
   // 10.42.42.42 大概率是连接失败或挂起，而不是这句中文错误），从而失败或超时。
   await setWorkspaceSandbox("http://10.42.42.42/exec", "k");
   const agent = await makeScriptAgent();
-  const tc: StudioToolContext = {
+  const tc: ToolContext = {
     ...baseToolContext,
     agentId: agent.id,
     skills: [scriptSkillFixture],
@@ -2253,7 +2253,7 @@ test("run_skill_script 正常执行：打包全部技能文件、携带解密后
   await setWorkspaceSandbox(sandboxBase, "sandbox-secret-key");
   sandboxMode = "ok";
   const agent = await makeScriptAgent();
-  const tc: StudioToolContext = {
+  const tc: ToolContext = {
     ...baseToolContext,
     agentId: agent.id,
     skills: [scriptSkillFixture],
@@ -2432,7 +2432,7 @@ test("run_skill_script 在真实 harness 驱动（accept/drive）下被模型调
     createdAt: now(),
   });
 
-  const tc: StudioToolContext = {
+  const tc: ToolContext = {
     ctx,
     agentId: agent.id,
     runId,
@@ -3026,9 +3026,9 @@ test("approvalPolicy 里 MCP 工具的审批判定实时读取资源最新的 ap
 //
 // 顺带验证本任务给出的 MCP 连接清理方案：`tc.mcpConnections` 在 compileAllTools
 // 内部被追加，真正驱动这次运行的调用方（这里就是本测试自己）在 lane.drive() 落定
-// 之后、finally 块里逐个调用 close()——这是 compileAllTools/StudioToolContext 目前
+// 之后、finally 块里逐个调用 close()——这是 compileAllTools/ToolContext 目前
 // 唯一能提供的清理钩子，AgentHarness 本身没有"这次运行彻底结束"的生命周期钩子（见
-// server/engine/tools.ts 里 StudioToolContext.mcpConnections 字段的注释）。
+// server/engine/tools.ts 里 ToolContext.mcpConnections 字段的注释）。
 
 let mcpChatFixture: Server;
 let mcpChatFixtureBase = "";
@@ -3149,7 +3149,7 @@ test("MCP 工具在真实 harness 驱动（accept/drive）下被模型调用一�
     createdAt: now(),
   });
 
-  const tc: StudioToolContext = {
+  const tc: ToolContext = {
     ctx,
     agentId: agent.id,
     runId,
@@ -3226,7 +3226,7 @@ test("MCP 工具在真实 harness 驱动（accept/drive）下被模型调用一�
     // MCP 连接清理方案：AgentHarness 没有"这次运行彻底结束"的生命周期钩子
     // （before_run_end 在运行结束之前触发，且允许通过 followUp 继续；
     // AgentHarness/AgentLane 都没有 close/dispose 方法——已用 dist 类型定义核实，
-    // 见 tools.ts 里 StudioToolContext.mcpConnections 的注释），所以清理责任只能
+    // 见 tools.ts 里 ToolContext.mcpConnections 的注释），所以清理责任只能
     // 落在真正驱动这次运行的调用方身上：在 try/finally 里、drive() 落定之后，
     // 遍历 tc.mcpConnections 逐个关闭。这里用这次测试自己扮演"调用方"的角色，
     // 证明这条清理路径确实可行、不会抛错。
@@ -3247,7 +3247,7 @@ async function artifactAgentCtx(overrides: Partial<AgentConfig> = {}) {
   const a = await makeAgent({ memoryEnabled: false, memoryWrite: false, ...overrides });
   return {
     agent: a,
-    tc: { ...baseToolContext, agentId: a.id } as StudioToolContext,
+    tc: { ...baseToolContext, agentId: a.id } as ToolContext,
   };
 }
 
@@ -3503,7 +3503,7 @@ test("三层委派 A→B→C 时孙运行的用量一路上卷到顶层（限制
     "main",
     chordContext,
   );
-  const tc: StudioToolContext = { ...aTc, lane: aLane };
+  const tc: ToolContext = { ...aTc, lane: aLane };
   const tool = (await compileTools(tc)).find((t) => t.name === "call_agent")!;
   await tool.execute(
     "tc-cg-nested",

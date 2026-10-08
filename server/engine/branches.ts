@@ -219,7 +219,7 @@ export async function resendFrom(
   if (!node || node.lane !== "main") fail(400, "只能从当前分支上的用户消息重发");
   const input = (text ?? messageText((entry as any).message)).trim();
   if (!input) fail(400, "重发的内容不能为空");
-  // 导航放进运行请求里，由 driveStudioRun 在会话锁内、accept 之前执行：归档 / API Key /
+  // 导航放进运行请求里，由 driveKumiRun 在会话锁内、accept 之前执行：归档 / API Key /
   // 并发等预检失败时树纹丝不动（第二部分评审 I1 / I2）。
   const { runId } = await runWithHarness(ctx, s.agentId, sessionId, {
     kind: "prompt",

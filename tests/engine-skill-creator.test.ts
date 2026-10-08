@@ -20,7 +20,7 @@ const { fakeE2bBackend } = await import("./helpers/fake-e2b");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
-import type { StudioToolContext } from "../server/engine/tools";
+import type { ToolContext } from "../server/engine/tools";
 import type { AgentHarnessToolInvocation } from "@earendil-works/pi-agent-core";
 
 const workspaceId = "ws_skill_creator";
@@ -41,15 +41,15 @@ await insertRow("sessions", { id: sessionId, workspaceId, agentId: "a", name: "s
 await insertRow("runs", { id: "run_sc", workspaceId, sessionId, status: "running", mode: "live", snapshot: "{}", createdAt: now() });
 const invocation: AgentHarnessToolInvocation = { invocationId: "inv", operationId: "run_sc", turnId: "t", getMemo: async () => undefined, setMemo: async () => {} };
 
-async function tcFor(agentId: string): Promise<StudioToolContext> {
+async function tcFor(agentId: string): Promise<ToolContext> {
   const agent = await resource(ctx, agentId, "agent");
   const skills: any[] = [];
   for (const sid of agent.data.skillIds) skills.push(await resource(ctx, sid, "skill"));
   if (agent.data.skillCreator) skills.push(await ensureBuiltinSkill(ctx, SKILL_CREATOR_NAME));
   return { ctx, agentId, runId: "run_sc", sessionId, skills, activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agentId], mcpServers: [], mcpConnections: [] };
 }
-const tool = async (tc: StudioToolContext, name: string) => (await compileTools(tc)).find((t) => t.name === name)!;
-const run = (t: any, tc: StudioToolContext, params: any) => t.execute("call", params, () => {}, tc, invocation, cc);
+const tool = async (tc: ToolContext, name: string) => (await compileTools(tc)).find((t) => t.name === name)!;
+const run = (t: any, tc: ToolContext, params: any) => t.execute("call", params, () => {}, tc, invocation, cc);
 const textOf = (r: any) => (r.content as any[]).map((c) => c.text ?? "").join("");
 
 const SKILL_MD = (name: string, extra = "") => `---\nname: ${name}\ndescription: 把 CSV 汇总成按城市的销量表。用户给出销售 CSV 并要求汇总、透视或按城市统计时使用。\n---\n\n# ${name}\n\n运行 scripts/summarize.py <csv>。${extra}\n`;

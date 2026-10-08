@@ -157,7 +157,7 @@ async function patchAuth(rid: string, patch: Partial<StoredAuth>) {
   invalidateWorkspaceSecrets();
 }
 
-export class StudioOAuthProvider implements OAuthClientProvider {
+export class KumiOAuthProvider implements OAuthClientProvider {
   private captured: URL | null = null;
   private stateValue = "";
 
@@ -173,7 +173,7 @@ export class StudioOAuthProvider implements OAuthClientProvider {
 
   get clientMetadata(): OAuthClientMetadata {
     return {
-      client_name: "Pi Agent Studio",
+      client_name: "Kumi",
       redirect_uris: [this.redirectUrl],
       grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],
@@ -226,7 +226,7 @@ export class StudioOAuthProvider implements OAuthClientProvider {
  * OAuth 回调等对外地址的基准：生产用配置的 KUMI_PUBLIC_URL（https，与在授权服务器上登记的一致）；
  * 没配时（本地开发）退回请求的 Host，再退回本机监听地址。
  */
-export function studioBaseUrl(req?: { headers: { host?: string } }): string {
+export function publicBaseUrl(req?: { headers: { host?: string } }): string {
   const pub = String(process.env.KUMI_PUBLIC_URL || "").trim().replace(/\/+$/, "");
   if (pub) return pub;
   if (req?.headers.host) return `http://${req.headers.host}`;
@@ -255,5 +255,5 @@ export async function oauthProviderFor(
 ) {
   const r = await resource(ctx, resourceId, "mcp");
   if (r.data.auth !== "oauth") fail(400, "这个 MCP 连接没有启用 OAuth");
-  return new StudioOAuthProvider(ctx, resourceId, baseUrl);
+  return new KumiOAuthProvider(ctx, resourceId, baseUrl);
 }

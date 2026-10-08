@@ -53,7 +53,7 @@ MCP 认证失败时密钥进服务器日志 → 824a861）。
   标 `sessions.needsResume`，运行 → interrupted；已批准/执行中的动作 → unknown
   （可能已生效），等审批的动作 → `expired`（一定未执行，原因写明）；然后在时间预算内（`STARTUP_SETTLE_BUDGET_MS`，默认 10 秒）逐会话落定，逐会话
   try/catch，坏 JSONL 不挡启动。没处理完的会话保留 `needsResume`，下次发消息时由
-  `driveStudioRun` 懒收尾。driveStudioRun 在建 harness **之前**先等这个会话仍在进行的
+  `driveKumiRun` 懒收尾。driveKumiRun 在建 harness **之前**先等这个会话仍在进行的
   收尾（lane 状态是每个 harness 的内存快照，收尾结束前建好的 harness 会一直以为陈旧
   操作还在），最多等 `SETTLE_WAIT_MS`
 - abort 时仍排在陈旧运行队列里的插话会丢失：`runs.error` 写明条数并提示重发
@@ -90,7 +90,7 @@ A-1 之后剩下的是上面第 4 条的最后一种：用户发下一条消息�
   （`harness/messages.js:57-73`）把它作为 user 消息送给模型；会话详情接口与事件映射
   不展示 `display:false` 的消息。写入失败只记日志，守卫才是真正的防线
 - **前端**：陈旧 runId 上的 `interrupted_effects` 前端看不见（它只跟当前运行，启动
-  收尾时甚至还没有新运行），所以新运行开始时（`driveStudioRun`，accept 成功后）由
+  收尾时甚至还没有新运行），所以新运行开始时（`driveKumiRun`，accept 成功后）由
   `announceInterruptedEffects` 把还没提示过的记录认领到新 runId（`announcedRunId`）并
   补发一条——每条记录只在崩溃后的第一次运行上提示一次。审批卡片在
   `retry_after_interrupt` 时标题改为"上次执行结果未知，确认再执行一次？"并给出醒目说明，
@@ -157,7 +157,7 @@ A-1 之后剩下的是上面第 4 条的最后一种：用户发下一条消息�
 > A 仍然存在，只是不再是日常路径。
 >
 > **第二种情况比预想的更罕见**：端到端验证时用一个故意挂起 15 秒的 HTTP 工具
-> 去构造它，没能触发——Studio 侧的 `safeFetch` 接了 abort signal，中止信号一发
+> 去构造它，没能触发——Kumi 侧的 `safeFetch` 接了 abort signal，中止信号一发
 > 那次 fetch 立刻断开、运行随即落定。要真正走到超时分支，需要一个**在 Node 层面
 > 阻塞、不响应 `AbortSignal`** 的调用（例如同步阻塞的原生扩展），一般的 HTTP 工具
 > 和 MCP 工具都不是这种。
@@ -186,7 +186,7 @@ A-1 之后剩下的是上面第 4 条的最后一种：用户发下一条消息�
 `call_agent` 的 finally 里关闭。测试让子 Agent 的模型真的去调用 fixture MCP 工具，
 断言远端收到调用、子运行 `toolCalls = 1`。
 
-> ⚠️ 连接关闭这一步没有专门的断言，只是照 `driveStudioRun` 的同一写法接上。
+> ⚠️ 连接关闭这一步没有专门的断言，只是照 `driveKumiRun` 的同一写法接上。
 
 ---
 
@@ -233,7 +233,7 @@ A-1 之后剩下的是上面第 4 条的最后一种：用户发下一条消息�
 
 ---
 
-> **关于 B / C / D 同源**：原计划的收敛方式是把 `call_agent` 和 `driveStudioRun`
+> **关于 B / C / D 同源**：原计划的收敛方式是把 `call_agent` 和 `driveKumiRun`
 > 抽成一个共享驱动函数。这次**没有做这项重构**，三条都是定点修复。原因是修复本身
 > 只需要十几行，而重构要把两条已经各自打过多轮补丁的路径合并，回归面大得多。
 > 两份驱动逻辑重复的问题仍然存在：以后改其中一条路径，要记得对照另一条。
@@ -411,7 +411,7 @@ demo provider 的逐 chunk `throwIfAborted()` 都接着这条信号。新增的�
 
 | 窗口 | 当时的状态 | 旧行为 |
 |---|---|---|
-| ① lane 登记之前（`compileAllTools` / `createHarness` / `setModel` 期间） | `harnessRunLanes` 里查不到 | `cancelStudioRun` 什么都不做，返回 `{ok:true}` |
+| ① lane 登记之前（`compileAllTools` / `createHarness` / `setModel` 期间） | `harnessRunLanes` 里查不到 | `cancelKumiRun` 什么都不做，返回 `{ok:true}` |
 | ② lane 已登记、`accept` 未落定 | lane 上还没有这个 operation | `requestAbort` 返回 mismatch，被 `.catch` 吞掉 |
 
 两种情况接口都返回 200，运行却一路跑到 `completed`。**超时计时器有同样的问题**：
@@ -420,8 +420,8 @@ demo provider 的逐 chunk `throwIfAborted()` 都接着这条信号。新增的�
 ### 修法
 
 - `harnessTopLevelRuns`：从 `runWithHarness` 登记到驱动 Promise 落定，比 lane 早。
-  `cancelStudioRun` 据此认出在途运行，**先记原因**，有 lane 才立即级联中止
-- `driveStudioRun` 在 accept 之前检查 `harnessCancelReasons`（原先只检查超时专用的
+  `cancelKumiRun` 据此认出在途运行，**先记原因**，有 lane 才立即级联中止
+- `driveKumiRun` 在 accept 之前检查 `harnessCancelReasons`（原先只检查超时专用的
   `timedOut` 标记，现合并），有原因就跳过 accept/drive，直接落 `cancelled`
 - accept 成功之后、drive 之前再检查一次，有原因就 **await** 补发 `requestAbort`——
   drive 循环每一步开始前都检查 `cancel_requested` 标记，于是直接落定为 aborted
@@ -431,7 +431,7 @@ demo provider 的逐 chunk `throwIfAborted()` 都接着这条信号。新增的�
 - 集成测试的取消用例重新断言 `cancelled`（原先因 H 放宽成 `cancelled` 或 `completed`）；
   "取消接口返回 200"那一层保持不变
 - 新增"流中途取消"用例，守住"信号能打断在飞的生成"
-- 靶向篡改：`cancelStudioRun` 退回只看 lane → 用例红；accept 前检查与 accept 后补发
+- 靶向篡改：`cancelKumiRun` 退回只看 lane → 用例红；accept 前检查与 accept 后补发
   **同时**去掉 → 用例红
 
 > ⚠️ **两处检查单独去掉任意一处都不会变红**。它们互为兜底：对窗口 ① 的取消，

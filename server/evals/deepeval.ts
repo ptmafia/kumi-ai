@@ -108,7 +108,7 @@ export const fakeCompleter: Completer = async (_prompt, jsonSchema) => (jsonSche
  */
 export async function makeJudge(complete: Completer, name: string) {
   const { base } = await deepeval();
-  class StudioJudge extends base.DeepEvalBaseLLM {
+  class KumiJudge extends base.DeepEvalBaseLLM {
     calls = 0;
     constructor() {
       super(name);
@@ -134,5 +134,5 @@ export async function makeJudge(complete: Completer, name: string) {
       }
     }
   }
-  return new StudioJudge();
+  return new KumiJudge();
 }

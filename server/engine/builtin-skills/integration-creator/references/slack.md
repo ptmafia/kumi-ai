@@ -15,7 +15,7 @@
   - 令牌地址：`https://slack.com/api/oauth.v2.access`
   - `tokenAuth`：`body`
   - Slack 区分机器人 scope（`scope` 参数）和用户 scope（`user_scope` 参数）。这里的 `scopes` 会作为 `scope` 发送；要用户令牌时，把用户 scope 写进 `authParams: { "user_scope": "chat:write,channels:read" }`。
-  - 令牌接口返回的用户令牌在 `authed_user.access_token` 里，而 Studio 只取顶层的 `access_token`（机器人令牌）。
+  - 令牌接口返回的用户令牌在 `authed_user.access_token` 里，而 Kumi 只取顶层的 `access_token`（机器人令牌）。
   - 所以要用户令牌时，先和用户确认能否改用机器人令牌；确实需要时以官方文档为准。
   - 应用的「Redirect URLs」填 `save_integration` 结果里的 `redirectUri`。
 

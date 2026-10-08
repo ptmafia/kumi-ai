@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { validateConfig } from "../server/config.ts";
 
-const prod = { NODE_ENV: "production", KUMI_PUBLIC_URL: "https://studio.example.com", DATABASE_URL: "postgres://u:p@db/x", SESSION_STORE: "db", INSTANCE_ID: "studio-0" };
+const prod = { NODE_ENV: "production", KUMI_PUBLIC_URL: "https://kumi.example.com", DATABASE_URL: "postgres://u:p@db/x", SESSION_STORE: "db", INSTANCE_ID: "kumi-0" };
 
 test("完整的生产多实例配置：没有错误；推导出 Cookie Secure、监听 0.0.0.0", () => {
   const r = validateConfig(prod);
@@ -27,7 +27,7 @@ test("枚举：SESSION_STORE 只能是 jsonl / db，LOG_FORMAT 只能是 json / 
 
 test("生产必须有 https 的 KUMI_PUBLIC_URL；不能开本地开发用的隧道", () => {
   assert.match(validateConfig({ ...prod, KUMI_PUBLIC_URL: "" }).errors.join(), /KUMI_PUBLIC_URL/);
-  assert.match(validateConfig({ ...prod, KUMI_PUBLIC_URL: "http://studio.example.com" }).errors.join(), /https/);
+  assert.match(validateConfig({ ...prod, KUMI_PUBLIC_URL: "http://kumi.example.com" }).errors.join(), /https/);
   assert.match(validateConfig({ ...prod, KUMI_PUBLIC_TUNNEL: "cloudflared" }).errors.join(), /KUMI_PUBLIC_TUNNEL/);
 });
 

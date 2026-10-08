@@ -12,7 +12,7 @@
 import type { AgentHarnessTool } from "@earendil-works/pi-agent-core";
 import { resource, type Context } from "../store";
 import { MAX_AGENT_DEPTH } from "../runtime";
-import { compileSubToolsetFor, type StudioToolContext, type SubToolset } from "./tools";
+import { compileSubToolsetFor, type ToolContext, type SubToolset } from "./tools";
 import type { AgentConfig, Resource } from "../../shared/types";
 
 export type { SubToolset } from "./tools";
@@ -52,7 +52,7 @@ export async function reachableSubAgents(
 
 /** 为每个可达子 Agent 编译一份工具集；MCP 连接并入 rootTc.mcpConnections，随父运行开关。 */
 export async function compileSubToolsets(
-  rootTc: StudioToolContext,
+  rootTc: ToolContext,
 ): Promise<Map<string, SubToolset>> {
   const root = (await resource(rootTc.ctx, rootTc.agentId, "agent")) as Resource<AgentConfig>;
   const out = new Map<string, SubToolset>();
@@ -63,9 +63,9 @@ export async function compileSubToolsets(
 
 /** 合并工具：按名字去重，父 Agent 的定义优先，子 Agent 独有的追加在后。 */
 export function mergeTools(
-  parent: AgentHarnessTool<StudioToolContext>[],
+  parent: AgentHarnessTool<ToolContext>[],
   subs: Map<string, SubToolset>,
-): AgentHarnessTool<StudioToolContext>[] {
+): AgentHarnessTool<ToolContext>[] {
   const out = [...parent];
   const taken = new Set(parent.map((t) => t.name));
   for (const sub of subs.values())

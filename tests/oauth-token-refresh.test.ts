@@ -24,7 +24,7 @@ await setupTestDb("oauth-refresh");
 after(async () => { await teardownTestDb(); });
 
 const { id, now, encrypt } = await import("../server/store");
-const { StudioOAuthProvider } = await import("../server/oauth");
+const { KumiOAuthProvider } = await import("../server/oauth");
 
 /** 直接落一条 mcp 资源，避开上层的鉴权与校验——这里只关心 updatedAt 的行为 */
 async function seedMcpResource() {
@@ -49,7 +49,7 @@ const readRow = async (rid: string) => {
 };
 
 const providerFor = (wsId: string, rid: string) =>
-  new StudioOAuthProvider(
+  new KumiOAuthProvider(
     { workspaceId: wsId, userId: "usr_fixture", role: "owner" } as never,
     rid,
     "http://127.0.0.1:3008",

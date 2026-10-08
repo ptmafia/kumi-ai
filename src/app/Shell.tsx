@@ -117,7 +117,7 @@ export function Shell({
           </Button>
           <span className="flex min-w-0 flex-1 items-center gap-2 px-1">
             <BrandMark />
-            <span className="truncate font-brand text-heading font-semibold text-ink">Pi Studio</span>
+            <span className="truncate font-brand text-heading font-semibold text-ink">Kumi</span>
           </span>
           {bell}
           <NewConversationButton role={data.workspace.role} variant="icon" side="bottom" />

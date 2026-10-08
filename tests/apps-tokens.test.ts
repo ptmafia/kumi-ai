@@ -1,4 +1,4 @@
-/** 应用令牌（spec 2026-10-06 §4.3 / §8.3）：工具后端回调 Studio 用的短期令牌。 */
+/** 应用令牌（spec 2026-10-06 §4.3 / §8.3）：工具后端回调 Kumi 用的短期令牌。 */
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";

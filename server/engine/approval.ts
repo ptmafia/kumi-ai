@@ -291,7 +291,7 @@ export type ApprovalPolicy = (toolName: string, args?: unknown) => boolean | Pro
  * 旧运行时（server/runtime.ts 的 perform()）把 label（人类可读标签，如
  * "<mcp 资源名> / <远程工具名>"）写进 actions.name 列与 approval_required 事件的
  * name 字段，`tool` 字段才是原始工具名（两者从不相同）。Harness 下这两处此前都
- * 直接用了 event.toolName（原始工具名）：`StudioToolContext.labels`（Task 8b 起
+ * 直接用了 event.toolName（原始工具名）：`ToolContext.labels`（Task 8b 起
  * 就已经边编译边 populate）从未被这里读过。用户在审批弹窗里看到的因此是
  * "mcp_74ca3248_519bd67e" 这样的哈希，而不是"Ptengine / 查询指标"——直接可见的
  * 体验退化，对比测试（tests/runtime-parity.test.ts）已实测确认。

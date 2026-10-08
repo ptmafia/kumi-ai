@@ -81,5 +81,5 @@ test("日文界面：数字与后面的单位之间用不换行空格（窄处�
   assert.equal(keepNumberWithUnit("最新の 20 件まで保持されます。"), "最新の 20\u00a0件まで保持されます。");
   assert.equal(keepNumberWithUnit("4 つのツール"), "4\u00a0つのツール");
   assert.equal(keepNumberWithUnit("API キー · v3 の内容"), "API キー · v3\u00a0の内容");
-  assert.equal(keepNumberWithUnit("Studio が 2 MB"), "Studio が 2 MB");
+  assert.equal(keepNumberWithUnit("Kumi が 2 MB"), "Kumi が 2 MB");
 });

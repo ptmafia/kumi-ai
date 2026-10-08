@@ -77,7 +77,7 @@ export function Sidebar({
     <aside className="flex h-full w-[252px] shrink-0 flex-col gap-px bg-surface-2 px-2.5 pt-2.5 pb-2">
       <div className="flex items-center gap-2 px-1.5 pt-1 pb-2.5">
         <BrandMark />
-        <span className="font-brand text-heading font-semibold text-ink">Pi Studio</span>
+        <span className="font-brand text-heading font-semibold text-ink">Kumi</span>
         <Button variant="ghost" size="icon-sm" aria-label={collapseLabel} className="ml-auto" onClick={onCollapse}>
           <PanelLeftClose />
         </Button>

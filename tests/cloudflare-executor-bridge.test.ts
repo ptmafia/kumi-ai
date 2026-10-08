@@ -1,7 +1,7 @@
 /**
  * Cloudflare 执行服务的 /env 协议逻辑（sandbox/cloudflare-executor/src/bridge.js）。
  * 适配对象用 Docker 里的 Linux 容器模拟 Durable Object + Container（GNU 工具链，与 Cloudflare 沙箱同类环境）；
- * bridge 挂进本地 HTTP 服务后，用 Studio 自己的 SandboxExecutionEnv 连上去跑一整套操作——验证的是端到端协议兼容。
+ * bridge 挂进本地 HTTP 服务后，用 Kumi 自己的 SandboxExecutionEnv 连上去跑一整套操作——验证的是端到端协议兼容。
  * 没有 Docker 时跳过。
  */
 import test, { after } from "node:test";
@@ -55,13 +55,13 @@ const adapter = (id: string) => ({
   async destroy() {},
 });
 
-test("sandboxIdOf：Studio 的 key 规范化成合法的沙箱 id（DNS 标签）", () => {
+test("sandboxIdOf：Kumi 的 key 规范化成合法的沙箱 id（DNS 标签）", () => {
   assert.equal(sandboxIdOf("ws_ABC/session_1"), "ws-abc-session-1");
   assert.equal(sandboxIdOf("///"), null);
   assert.ok(sandboxIdOf("x".repeat(100))!.length <= 63);
 });
 
-test("bridge 端到端：Studio 的 SandboxExecutionEnv 连上 Cloudflare 桥接逻辑，文件 / 命令 / 预览 / loadSkills 全部可用", { skip, timeout: 180_000 }, async () => {
+test("bridge 端到端：Kumi 的 SandboxExecutionEnv 连上 Cloudflare 桥接逻辑，文件 / 命令 / 预览 / loadSkills 全部可用", { skip, timeout: 180_000 }, async () => {
   const server = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c as Buffer);

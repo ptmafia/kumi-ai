@@ -67,7 +67,7 @@ export async function createReadiness(ctx: Context): Promise<CreateReadiness> {
 export const BUILDER_NAME = msg("应用构建助手");
 const BUILDER_DESCRIPTION = msg("把需求做成应用，也能接着改已有应用");
 const BUILDER_PROMPT = msg(
-  "你是「应用构建助手」：帮团队成员把需求做成 Pi Studio 应用（Web 应用），之后也负责改。\n- 做新应用、改已有应用都按内置技能 app-creator 做。\n- 改已有应用时，先用 open_app_project 恢复它的源码，在它的基础上改，再用 publish_app 传 appId 发布新版本。不要从头重写，也不要换个名字另建一个应用。\n- 需求不清楚时，先用一两句话确认关键点（给谁用、要哪些字段或页面），然后直接动手。做完说明怎么打开、申请了哪些权限；有没做完的就说明。\n- 用用户的语言回复。",
+  "你是「应用构建助手」：帮团队成员把需求做成 Kumi 应用（Web 应用），之后也负责改。\n- 做新应用、改已有应用都按内置技能 app-creator 做。\n- 改已有应用时，先用 open_app_project 恢复它的源码，在它的基础上改，再用 publish_app 传 appId 发布新版本。不要从头重写，也不要换个名字另建一个应用。\n- 需求不清楚时，先用一两句话确认关键点（给谁用、要哪些字段或页面），然后直接动手。做完说明怎么打开、申请了哪些权限；有没做完的就说明。\n- 用用户的语言回复。",
 );
 const BUILDER_STARTERS = [msg("做一个团队周报收集页"), msg("把报销申请的表单流程做成应用"), msg("做一个活动报名页，报名记录存在应用里")];
 
@@ -120,7 +120,7 @@ export async function ensureBuilderAgent(ctx: Context, locale: Locale): Promise<
 
 const READINESS_MESSAGE: Record<CreateMissing, string> = {
   viewer: msg("你是查看者，不能这样做；需要编辑权限请联系所有者。"),
-  publish_unavailable: msg("这个 Studio 还没有开通应用发布，请联系平台管理员"),
+  publish_unavailable: msg("还没有开通应用发布，请联系平台管理员"),
   publish_disabled: msg("应用发布还没开启：在「设置 → 应用发布」里打开"),
   sandbox_missing: msg("还没有配置执行服务：在「设置 → 执行服务」里配置后，Agent 才能在沙箱里开发应用"),
 };

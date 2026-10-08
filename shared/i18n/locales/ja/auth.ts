@@ -22,7 +22,7 @@ const dict: Record<string, string> = {
   "登录": "ログイン",
   "正在读取邀请": "招待を読み込み中…",
   "邀请链接不可用": "この招待リンクは利用できません",
-  "前往 Pi Studio": "Pi Studio へ移動",
+  "前往 Kumi": "Kumi へ移動",
   "加入「{name}」": "「{name}」に参加",
   "{inviter} 邀请 {email} 以{role}身份加入。": "{inviter}さんが {email} を{role}として招待しました。",
   "邀请 {email} 以{role}身份加入。": "{email} は{role}として招待されています。",

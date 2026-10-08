@@ -1,8 +1,8 @@
 // 沙箱工具接线（spec §4 Phase 9）：读取工作空间的执行服务配置、按会话打开沙箱、把绑定的技能包同步进去、
 // 用 harness 的 loadSkills 从沙箱目录加载技能（filePath 是沙箱里的真实路径），并把 harness 内置的
-// bash / read / write / edit 包装成 Studio 工具（审批策略：bash / write / edit 需审批，read 免）。
+// bash / read / write / edit 包装成 Kumi 工具（审批策略：bash / write / edit 需审批，read 免）。
 //
-// 安全边界：Studio 主进程只发 HTTP 请求给执行服务（safeFetch），模型给出的命令从不在宿主机上执行；
+// 安全边界：Kumi 主进程只发 HTTP 请求给执行服务（safeFetch），模型给出的命令从不在宿主机上执行；
 // 沙箱 key 是 `workspaceId/sessionId`，租户之间、会话之间互不可见。
 import {
   createBashTool,
@@ -24,7 +24,7 @@ import { openSandboxEnv } from "./sandbox-env";
 import { platformCloudflareSandbox } from "./cloudflare-platform";
 import { E2B_DEFAULT_TEMPLATE, E2B_IDLE_MS, E2bSandboxPool, realE2bBackend, type E2bBackend, type E2bSandboxStore } from "./e2b-env";
 import type { Resource, SkillConfig } from "../../shared/types";
-import type { StudioToolContext } from "./tools";
+import type { ToolContext } from "./tools";
 
 /** 沙箱里技能包所在的目录（相对沙箱 cwd）。 */
 export const SANDBOX_SKILLS_DIR = "skills";
@@ -35,7 +35,7 @@ export const SANDBOX_SKILL_HINT =
 /**
  * 执行服务配置（工作空间设置）：
  *   - external：自建执行服务 URL（+ 可选 Bearer token，存 workspaces.secret），协议见 docs/SANDBOX.md；
- *   - e2b：内置 E2B 模式，只需 E2B API Key（同一个 secret 列）与可选模板名，Studio 直接用 e2b SDK。
+ *   - e2b：内置 E2B 模式，只需 E2B API Key（同一个 secret 列）与可选模板名，Kumi 直接用 e2b SDK。
  * 未配置（external 没 URL / e2b 没 key）返回 undefined。
  */
 export type SandboxSettings =
@@ -263,16 +263,16 @@ export function mergeSkillLists(sandbox: Skill[] | undefined, fallback: Skill[])
   return [...sandbox, ...fallback.filter((s) => !seen.has(s.name))];
 }
 
-type SandboxTool = AgentHarnessTool<StudioToolContext>;
+type SandboxTool = AgentHarnessTool<ToolContext>;
 
 const SANDBOX_TOOL_LABELS: Record<string, string> = { bash: "执行命令", read: "读取文件", write: "写入文件", edit: "编辑文件" };
 const NEEDS_APPROVAL = new Set(["bash", "write", "edit"]);
 
 /**
- * harness 内置四件套 → Studio 工具：toolContext.env 缺失（沙箱没开起来）时返回 isError 结果而不是抛错；
+ * harness 内置四件套 → Kumi 工具：toolContext.env 缺失（沙箱没开起来）时返回 isError 结果而不是抛错；
  * 内置实现自己抛出的错误（文件不存在等）也转成 isError 结果，让模型能读到原因并改正。
  */
-export function createSandboxTools(tc: StudioToolContext): SandboxTool[] {
+export function createSandboxTools(tc: ToolContext): SandboxTool[] {
   const builtins = [createBashTool(), createReadTool(), createWriteTool(), createEditTool()] as unknown as SandboxTool[];
   return builtins.map((t) => {
     tc.labels.set(t.name, SANDBOX_TOOL_LABELS[t.name] ?? t.name);

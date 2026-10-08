@@ -31,7 +31,7 @@ async function sharedApp(name: string, html = `<h1>${name} v1</h1>`) {
   return app;
 }
 
-test("平台管理员按用户 ID 识别（审查 I1：Studio 不验证邮箱，按邮箱识别可被抢注冒充）；非管理员不能上架", async () => {
+test("平台管理员按用户 ID 识别（审查 I1：Kumi 不验证邮箱，按邮箱识别可被抢注冒充）；非管理员不能上架", async () => {
   assert.equal(await store.isPlatformAdmin("u_store_admin"), true);
   assert.equal(await store.isPlatformAdmin("u_store_author"), false);
   process.env.PLATFORM_ADMIN_EMAILS = "u_store_author@example.com";

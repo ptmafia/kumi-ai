@@ -814,7 +814,7 @@ test("cancellation ends run, expiry prevents approval, and transcript repair nev
   );
   // 这里曾因限制 H 放宽成"cancelled 或 completed"。H 的真正根因是竞态而不是
   // "流上没有检查点"：begin 之后立刻 cancel，请求落在 lane 登记/accept 之前，
-  // cancelStudioRun 查不到 lane 就静默返回 ok，取消被整个丢掉。修复后早到的取消
+  // cancelKumiRun 查不到 lane 就静默返回 ok，取消被整个丢掉。修复后早到的取消
   // 会被记下、在 accept 前后补发，所以这里重新断言 cancelled。
   assert.equal((await waitRun(rid)).status, "cancelled");
   const fixed = repairTranscript([

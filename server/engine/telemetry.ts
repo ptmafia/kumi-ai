@@ -2,11 +2,11 @@
 //
 // pi-agent-core 在 drive 的每一步（pi.harness.run / turn / checkpoint、pi.ai.* 模型请求…）都会
 // `getTelemetryContext(context).startSpan(...)`——只要传给 accept/drive 的 Context 带了一个
-// TelemetryContext（`withTelemetryContext`），span 就会自动产生，Studio 不需要在业务代码里
+// TelemetryContext（`withTelemetryContext`），span 就会自动产生，Kumi 不需要在业务代码里
 // 埋点。这里实现的是 TelemetryContext 接口本身：span 结束时写 spans 表，属性脱敏。
 //
 // 嵌套：TelemetrySpan 自身也是 TelemetryContext，harness 在回调里用 span.startSpan 开子 span，
-// 所以每个 StudioSpan 记住自己的 id 作为子 span 的 parentId。
+// 所以每个 KumiSpan 记住自己的 id 作为子 span 的 parentId。
 import type { SpanAttributes, SpanOptions, SpanStatus, TelemetryContext, TelemetrySpan } from "@earendil-works/pi-agent-core";
 import { repo } from "../db/data-source.ts";
 import { Spans } from "../db/entities.ts";
@@ -25,7 +25,7 @@ function safeAttributes(attrs: SpanAttributes | undefined): string {
   }
 }
 
-class StudioSpan implements TelemetrySpan {
+class KumiSpan implements TelemetrySpan {
   readonly id = newId("span");
   private attributes: SpanAttributes;
   private events: { name: string; attributes?: SpanAttributes; at: number }[] = [];
@@ -86,7 +86,7 @@ async function runSpan<T>(
   options: SpanOptions,
   callback: (span: TelemetrySpan) => T | Promise<T>,
 ): Promise<T> {
-  const span = new StudioSpan(meta, parentId, options.name, options.attributes, Date.now());
+  const span = new KumiSpan(meta, parentId, options.name, options.attributes, Date.now());
   try {
     const out = await callback(span);
     span.finish();
@@ -98,7 +98,7 @@ async function runSpan<T>(
 }
 
 /** 这次运行的 TelemetryContext：传给 withTelemetryContext()，harness 的 span 就会落到 spans 表。 */
-export function studioTelemetry(meta: SpanMeta): TelemetryContext {
+export function runTelemetry(meta: SpanMeta): TelemetryContext {
   return {
     startSpan: (options, callback) => runSpan(meta, null, options, callback),
   };
@@ -108,15 +108,15 @@ export function studioTelemetry(meta: SpanMeta): TelemetryContext {
  * 手动开一个根 span（不走回调）：运行的生命周期跨越多个 await 与 try/finally，用回调形式包不住，
  * 由调用方在收尾时 end()。可选 parent：子 Agent 运行的根 span 挂在父运行的 span 下。
  * 0.85.1 的 harness 运行时只在钩子调用处发 pi.harness.hook span（run/turn/ai 的 schema 定义了但
- * 没有调用方），所以 Studio 自己补一个 kumi.run / kumi.subagent 根 span，钩子 span 挂在它下面。
+ * 没有调用方），所以 Kumi 自己补一个 kumi.run / kumi.subagent 根 span，钩子 span 挂在它下面。
  */
 export function openRootSpan(
   meta: SpanMeta,
   options: SpanOptions,
   parent?: TelemetryContext,
 ): { span: TelemetrySpan; end: (error?: unknown) => void } {
-  const parentId = parent instanceof StudioSpan ? parent.id : null;
-  const span = new StudioSpan(meta, parentId, options.name, options.attributes, Date.now());
+  const parentId = parent instanceof KumiSpan ? parent.id : null;
+  const span = new KumiSpan(meta, parentId, options.name, options.attributes, Date.now());
   let ended = false;
   return {
     span,

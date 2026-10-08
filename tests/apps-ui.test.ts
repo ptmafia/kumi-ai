@@ -36,7 +36,7 @@ const detail = (o: any = {}) => ({
   ...o,
 });
 
-test("AppFrame：只渲染 https 地址，固定的 sandbox，不带 Studio 地址作 Referer", async () => {
+test("AppFrame：只渲染 https 地址，固定的 sandbox，不带 Kumi 地址作 Referer", async () => {
   const html = renderToStaticMarkup(h(AppFrame, { url: "https://a-1-weekly.apps.example.com/", title: "周报助手" }));
   assert.match(html, new RegExp(`sandbox="${APP_FRAME_SANDBOX}"`));
   assert.match(html, /referrerPolicy="no-referrer"|referrerpolicy="no-referrer"/);
@@ -44,7 +44,7 @@ test("AppFrame：只渲染 https 地址，固定的 sandbox，不带 Studio 地�
   assert.doesNotMatch(renderToStaticMarkup(h(AppFrame, { url: "javascript:alert(1)", title: "x" })), /<iframe/);
   assert.doesNotMatch(renderToStaticMarkup(h(AppFrame, { url: "http://insecure.example/", title: "x" })), /<iframe/);
   const { isAppFrameUrl } = await import("../src/components/AppFrame.tsx");
-  assert.equal(isAppFrameUrl("https://studio.example.com/x", "https://studio.example.com"), false, "与 Studio 同源的地址不嵌");
+  assert.equal(isAppFrameUrl("https://kumi.example.com/x", "https://kumi.example.com"), false, "与 Kumi 同源的地址不嵌");
 });
 
 test("AppIcon：有图标用 data URL，没有用名字首字", () => {

@@ -502,8 +502,8 @@ test("密钥来源齐全，资源更新 / 沙箱密钥写入后脱敏缓存重�
   assert.ok(ok, "资源 header 更新后脱敏缓存应重载");
 
   // OAuth token 刷新（saveTokens → patchAuth）同样触发重载
-  const { StudioOAuthProvider } = await import("../server/oauth.ts");
-  const provider = new StudioOAuthProvider(
+  const { KumiOAuthProvider } = await import("../server/oauth.ts");
+  const provider = new KumiOAuthProvider(
     { workspaceId: workspace, userId: "", role: "owner" } as any,
     mcp.id,
     base,

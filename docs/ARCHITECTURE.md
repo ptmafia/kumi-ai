@@ -51,7 +51,7 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 
 `allowed-tools` 是保留的元数据，不会触发自动授予权限。脚本只有在配置隔离服务后才能通过专用工具请求执行；始终需要人工确认。
 
-沙箱有两种来源（`server/engine/sandbox.ts` 按工作空间设置选择）：内置 E2B（`E2bExecutionEnv`，主进程直接用 e2b SDK，按会话复用、空闲回收）或自建执行服务（`SandboxExecutionEnv`，HTTP `/env/*` 协议）。开启「沙箱工具」的 Agent 走另一条路：技能包被同步到沙箱的 `skills/<name>/`，系统提示词里的技能位置是沙箱里的真实路径，模型用内置 `read` 直接读 SKILL.md 与引用文件（`load_skill / read_skill_file` 仍可用）。`bash / write / edit` 每次都经审批，`read` 免审批。Studio 主进程永远只向执行服务发 HTTP 请求（`SandboxExecutionEnv`，`server/engine/sandbox-env.ts`），不在宿主机上执行模型给出的命令；协议见 [SANDBOX.md](SANDBOX.md)。
+沙箱有两种来源（`server/engine/sandbox.ts` 按工作空间设置选择）：内置 E2B（`E2bExecutionEnv`，主进程直接用 e2b SDK，按会话复用、空闲回收）或自建执行服务（`SandboxExecutionEnv`，HTTP `/env/*` 协议）。开启「沙箱工具」的 Agent 走另一条路：技能包被同步到沙箱的 `skills/<name>/`，系统提示词里的技能位置是沙箱里的真实路径，模型用内置 `read` 直接读 SKILL.md 与引用文件（`load_skill / read_skill_file` 仍可用）。`bash / write / edit` 每次都经审批，`read` 免审批。Kumi 主进程永远只向执行服务发 HTTP 请求（`SandboxExecutionEnv`，`server/engine/sandbox-env.ts`），不在宿主机上执行模型给出的命令；协议见 [SANDBOX.md](SANDBOX.md)。
 
 ## 子 Agent 与会话分支
 
@@ -120,7 +120,7 @@ gettext 式：中文源文案就是键——前端 `t("删除「{name}」？", {
 | 失联实例的运行 | 活着的实例在每次心跳后回收心跳过期的运行（`reclaimStaleRuns`）：落 `interrupted`、释放会话锁、审批过期、会话标 `needsResume`（lane 上的陈旧操作在下一次发消息时懒收尾）。一个实例死掉后，它的运行最长 `INSTANCE_STALE_MS + HEARTBEAT_MS` 内被接管 |
 | 审批 | 决策写 `actions` 行；驱动实例的 `before_tool` 钩子每 `APPROVAL_POLL_MS`（默认 1s）轮询落定，不再有"运行不在当前进程"的 expired 分支（`server/engine/approval.ts`） |
 | 插话 / 停止 / 取消排队 | 非驱动实例写 `run_commands`，驱动实例每 `COMMAND_POLL_MS`（默认 500ms）认领执行；API 最多等 `COMMAND_WAIT_MS`（默认 2s）拿结果，否则返回 `queued:true`（`server/engine/commands.ts`） |
-| 会话内存态 | 会话锁（`sessions.activeRun`）保证同一会话同时只有一个实例在跑；`SESSION_STORE=db` 下每次取缓存的会话都比对 `session_commits` 的 max(seq)，别的实例写过（运行、导航、标签）就关掉重开；实例发现上一次运行由别的实例驱动时，还会先淘汰自己缓存的 harness（`driveStudioRun`）。JSONL 存储没有这个校验，**不支持多实例** |
+| 会话内存态 | 会话锁（`sessions.activeRun`）保证同一会话同时只有一个实例在跑；`SESSION_STORE=db` 下每次取缓存的会话都比对 `session_commits` 的 max(seq)，别的实例写过（运行、导航、标签）就关掉重开；实例发现上一次运行由别的实例驱动时，还会先淘汰自己缓存的 harness（`driveKumiRun`）。JSONL 存储没有这个校验，**不支持多实例** |
 | SSE 事件流 | 事件是 `events` 表的行，任一实例都能按序号回放给页面 |
 
 仍按实例计、不跨实例汇总的：并发上限 `MAX_CONCURRENT_RUNS`、按 API Key 限流与登录失败计数、harness 空闲淘汰。这些是容量与防护参数，多实例时按实例数折算即可。

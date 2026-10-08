@@ -87,7 +87,7 @@ export async function applyRunCommand(ctx: Context, runId: string, lane: AgentLa
   try {
     switch (cmd.kind) {
       case "cancel":
-        // 与 cancelStudioRun 同一套：先记原因，再级联中止（lane 已在则立即生效）
+        // 与 cancelKumiRun 同一套：先记原因，再级联中止（lane 已在则立即生效）
         if (!harnessCancelReasons.has(runId)) harnessCancelReasons.set(runId, "用户停止了运行");
         abortRunCascade(runId);
         return { ok: true };

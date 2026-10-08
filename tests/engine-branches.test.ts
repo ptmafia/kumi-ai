@@ -11,7 +11,7 @@ process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 
 const { id, now, addResource } = await import("../server/store");
-const { runWithHarness, whenRunSettles, cancelStudioRun } = await import("../server/engine/wiring");
+const { runWithHarness, whenRunSettles, cancelKumiRun } = await import("../server/engine/wiring");
 const { sessionTree, navigateSession, resendFrom, labelEntry, otherBranchUserMessages } = await import("../server/engine/branches");
 const { readSessionDetail } = await import("../server/engine/session-read");
 import type { Context } from "../server/store";
@@ -144,7 +144,7 @@ test("运行中：导航、重发、打标签一律 409，不改树", async () =
     await assert.rejects(() => navigateSession(ctx, sessionId, null), (e: any) => e.status === 409);
     await assert.rejects(() => resendFrom(ctx, sessionId, u.id, "x"), (e: any) => e.status === 409);
     await assert.rejects(() => labelEntry(ctx, sessionId, u.id, "x"), (e: any) => e.status === 409);
-    await cancelStudioRun(ctx, runId);
+    await cancelKumiRun(ctx, runId);
     await whenRunSettles(runId);
     assert.equal(await countRows("runs", { sessionId }), 1);
   } finally {

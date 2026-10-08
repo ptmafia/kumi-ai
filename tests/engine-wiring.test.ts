@@ -19,9 +19,9 @@ const {
   runWithHarness,
   whenRunSettles,
   onMcpConnectionLifecycle,
-  decideStudioAction,
-  cancelStudioRun,
-  steerStudioRun,
+  decideKumiAction,
+  cancelKumiRun,
+  steerKumiRun,
 } = await import("../server/engine/wiring");
 const { _setCommandPollMsForTests } = await import("../server/engine/commands");
 const { MAX_CONCURRENT_RUNS, harnessRuns, totalRunCount } = await import(
@@ -42,7 +42,7 @@ import type { AgentConfig } from "../shared/types";
 
 // ---- 公共 fixture：单一工作空间 + 用户，满足外键约束 ----
 const workspaceId = "ws_engine_wiring_fixture";
-await seedWorkspace({ workspaceId, userId: "u_fixture", name: "Studio Wiring Fixture" });
+await seedWorkspace({ workspaceId, userId: "u_fixture", name: "Kumi Wiring Fixture" });
 const ctx: Context = { workspaceId, userId: "u_fixture", role: "owner" };
 
 async function makeSession(agentId: string, label: string): Promise<string> {
@@ -670,7 +670,7 @@ test("前置项 4：运行结束后 MCP 连接被关闭，异常路径也不泄�
 });
 
 // ============================================================
-// 前置项 5：HTTP 决策入口（server/api.ts 未来会换成 decideStudioAction）能唤醒
+// 前置项 5：HTTP 决策入口（server/api.ts 未来会换成 decideKumiAction）能唤醒
 // 新运行时的审批等待，而不是只唤醒旧的 decideAction。
 // ============================================================
 test("前置项 5：决策入口能唤醒新运行时的审批等待", async () => {
@@ -682,7 +682,7 @@ test("前置项 5：决策入口能唤醒新运行时的审批等待", async () 
   const r = await runWithHarness(ctx, agent.id, sessionId, "请执行需审批的工具");
   const pendingAction = await waitForAwaitingApproval(r.runId);
 
-  const result = await decideStudioAction(ctx, pendingAction.id, true, "");
+  const result = await decideKumiAction(ctx, pendingAction.id, true, "");
   assert.equal(
     result.resumed,
     true,
@@ -918,7 +918,7 @@ test("修复 1-7 异常失败后释放会话互斥锁：失败路径不释放会
 });
 
 // ============================================================
-// Task 15 修复 3(a)：driveStudioRun 收尾阶段（落库/发 run_finished）本身抛出时，
+// Task 15 修复 3(a)：driveKumiRun 收尾阶段（落库/发 run_finished）本身抛出时，
 // activeRun 仍必须被释放，不能只是"不崩进程"。用注入的 db.prepare 失败模拟"本地
 // SQLite 写入失败"这类极端情况——正常测试路径永远走不到这里，必须主动构造。
 // ============================================================
@@ -930,7 +930,7 @@ test("Task 15 修复 3(a)：收尾阶段落库失败时，activeRun 仍必须被
   const r = await runWithHarness(ctx, agent.id, sessionId, "你好");
 
   // 注入失败：让收尾阶段那条 "UPDATE runs SET status=..." 语句对这次运行抛出，
-  // 模拟"本地同步 SQLite 写入失败"。这条 SQL 是 driveStudioRun 尾部所有运行共用
+  // 模拟"本地同步 SQLite 写入失败"。这条 SQL 是 driveKumiRun 尾部所有运行共用
   // 的同一段代码，因此测试期间不能有其它运行并发跑在这条语句上——本文件里的测试
   // 都是顺序 await 执行的，不存在这个风险。
   //
@@ -954,7 +954,7 @@ test("Task 15 修复 3(a)：收尾阶段落库失败时，activeRun 仍必须被
     return originalQuery.call(this, sql, ...rest);
   };
   try {
-    // driveStudioRun 的 Promise 硬约束是"永不 reject"（见该函数注释），哪怕尾部
+    // driveKumiRun 的 Promise 硬约束是"永不 reject"（见该函数注释），哪怕尾部
     // 落库失败，也应该正常 resolve（不是抛出/挂起），这里用 whenRunSettles 直接
     // 等它落定，而不是 waitForRunSettled（后者轮询 runs 表状态——这次注入失败
     // 恰好会让 runs 表的 status 停在 "running"，永远等不到变化，会误报超时）。
@@ -975,7 +975,7 @@ test("Task 15 修复 3(a)：收尾阶段落库失败时，activeRun 仍必须被
 
   // 副作用说明：注入的失败发生在 runs 表 UPDATE 之前，所以这次运行的 runs.status
   // 会停留在旧值 "running"（统计数字没能落库），这是"活下去"与"这次统计完全
-  // 准确"之间可以接受的取舍——见 driveStudioRun 尾部注释：统计数字算错是小事，
+  // 准确"之间可以接受的取舍——见 driveKumiRun 尾部注释：统计数字算错是小事，
   // 会话被永久锁死用户完全没法用才是不可接受的。
   const staleRun = (await findRow("runs", { id: r.runId })) as any;
   assert.equal(
@@ -1192,11 +1192,11 @@ test("问题 2：harness 路径下整体运行超时到期后，运行被强制�
 // liveRuns 表里，函数直接返回 {ok:true} 但什么也不做。
 // ============================================================
 
-test("问题 3：cancelStudioRun 能真正中止一次挂起的 harness 运行，不再是静默空操作", async () => {
+test("问题 3：cancelKumiRun 能真正中止一次挂起的 harness 运行，不再是静默空操作", async () => {
   const hang = await startHangingChatServer();
   try {
     const provider = await makeProvider(hang.base + "/v1");
-    // 超时设得足够长，确保下面观察到的终止一定是 cancelStudioRun 触发的，不是
+    // 超时设得足够长，确保下面观察到的终止一定是 cancelKumiRun 触发的，不是
     // 问题 2 的超时计时器抢先触发的。
     const agent = await makeAgent(provider.id, { timeoutSeconds: 900 });
     const sessionId = await makeSession(agent.id, "p3cancel");
@@ -1212,7 +1212,7 @@ test("问题 3：cancelStudioRun 能真正中止一次挂起的 harness 运行�
       await new Promise((res) => setTimeout(res, 5));
     }
 
-    const cancelResult = await cancelStudioRun(ctx, r.runId);
+    const cancelResult = await cancelKumiRun(ctx, r.runId);
     assert.equal(cancelResult.ok, true, JSON.stringify(cancelResult));
 
     const row = await waitForRunSettled(r.runId, 5000);
@@ -1276,18 +1276,18 @@ test("所有权 fencing：运行已被别的实例回收（interrupted）后，�
   }
 });
 
-test("问题 3：cancelStudioRun 对已经结束/从未在本进程飞行过的 harness runId 是安全的空操作（幂等，不报错）", async () => {
+test("问题 3：cancelKumiRun 对已经结束/从未在本进程飞行过的 harness runId 是安全的空操作（幂等，不报错）", async () => {
   const provider = await makeProvider(chatFixtureBase + "/v1");
   const agent = await makeAgent(provider.id);
   const sessionId = await makeSession(agent.id, "p3cancel-noop");
   const r = await runWithHarness(ctx, agent.id, sessionId, "正常跑完");
   await waitForRunSettled(r.runId);
 
-  const result = await cancelStudioRun(ctx, r.runId);
+  const result = await cancelKumiRun(ctx, r.runId);
   assert.deepEqual(result, { ok: true });
 });
 
-test("问题 3：steerStudioRun 能对飞行中的 harness 运行成功插话（steer 模式），不再是静默空操作", async () => {
+test("问题 3：steerKumiRun 能对飞行中的 harness 运行成功插话（steer 模式），不再是静默空操作", async () => {
   let released: (() => void) | undefined;
   const gate = new Promise<void>((resolve) => {
     released = resolve;
@@ -1298,7 +1298,7 @@ test("问题 3：steerStudioRun 能对飞行中的 harness 运行成功插话（
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c);
     const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
-    // 第一次请求：故意晾着，直到测试代码调用 steerStudioRun 之后再放行——给出一个
+    // 第一次请求：故意晾着，直到测试代码调用 steerKumiRun 之后再放行——给出一个
     // 真实的、可控的并发窗口，而不是靠 setTimeout 赌时序。
     if (requestCount === 1) await gate;
     res.writeHead(200, { "Content-Type": "text/event-stream" });
@@ -1335,7 +1335,7 @@ test("问题 3：steerStudioRun 能对飞行中的 harness 运行成功插话（
       await new Promise((res) => setTimeout(res, 5));
     }
 
-    const steerResult = await steerStudioRun(ctx, r.runId, "插一句话", "steer");
+    const steerResult = await steerKumiRun(ctx, r.runId, "插一句话", "steer");
     assert.equal(steerResult.ok, true);
     assert.equal(steerResult.mode, "steer");
     assert.ok(steerResult.entryId, "Task 7 起返回排队项 entryId，供取消排队用");
@@ -1359,7 +1359,7 @@ test("问题 3：steerStudioRun 能对飞行中的 harness 运行成功插话（
   }
 });
 
-test("问题 3：steerStudioRun 对已经结束的 harness 运行返回 409（镜像旧 steerRun 语义）", async () => {
+test("问题 3：steerKumiRun 对已经结束的 harness 运行返回 409（镜像旧 steerRun 语义）", async () => {
   const provider = await makeProvider(chatFixtureBase + "/v1");
   const agent = await makeAgent(provider.id);
   const sessionId = await makeSession(agent.id, "p3steer-finished");
@@ -1367,7 +1367,7 @@ test("问题 3：steerStudioRun 对已经结束的 harness 运行返回 409（�
   await waitForRunSettled(r.runId);
 
   await assert.rejects(
-    () => steerStudioRun(ctx, r.runId, "太晚了", "steer"),
+    () => steerKumiRun(ctx, r.runId, "太晚了", "steer"),
     (e: any) => {
       assert.equal(e.status, 409, JSON.stringify(e));
       assert.match(String(e.message || ""), /已经结束/);
@@ -1429,12 +1429,12 @@ test("问题1(第四轮)：审批等待期间整体运行超时依然生效，�
   );
 });
 
-test("问题1(第四轮)：卡在审批等待时调用 cancelStudioRun 能真正终止运行，不再是静默空操作", async () => {
+test("问题1(第四轮)：卡在审批等待时调用 cancelKumiRun 能真正终止运行，不再是静默空操作", async () => {
   const mcp = await makeMcpResource(true);
   const provider = await makeProvider(chatFixtureBase + "/v1");
   const agent = (await makeAgent(provider.id, {
     mcpIds: [mcp.id],
-    // 超时设得足够长，确保下面观察到的终止一定是 cancelStudioRun 触发的，不是
+    // 超时设得足够长，确保下面观察到的终止一定是 cancelKumiRun 触发的，不是
     // 问题 2 的超时计时器、也不是审批自己的超时抢先触发的。
     timeoutSeconds: 900,
     approvalTimeoutSeconds: 300,
@@ -1444,7 +1444,7 @@ test("问题1(第四轮)：卡在审批等待时调用 cancelStudioRun 能真正
   const r = await runWithHarness(ctx, agent.id, sessionId, "请执行需审批的工具");
   const pendingAction = await waitForAwaitingApproval(r.runId);
 
-  const cancelResult = await cancelStudioRun(ctx, r.runId);
+  const cancelResult = await cancelKumiRun(ctx, r.runId);
   assert.equal(cancelResult.ok, true, JSON.stringify(cancelResult));
 
   const row = await waitForRunSettled(r.runId, 5000);
@@ -1513,7 +1513,7 @@ test("问题2(第四轮)：父运行被 cancel 时，卡住的子运行被连带
       "前提：子运行此时应当仍占用并发槽位",
     );
 
-    const cancelResult = await cancelStudioRun(ctx, r.runId);
+    const cancelResult = await cancelKumiRun(ctx, r.runId);
     assert.equal(cancelResult.ok, true, JSON.stringify(cancelResult));
 
     const row = await waitForRunSettled(r.runId, 8000);
@@ -1584,10 +1584,10 @@ test("问题2(第四轮)：父运行整体超时时，卡住的子运行同样�
   }
 });
 
-// ---- Task 17a P1 修复：driveStudioRun 落库/emit 前的密钥脱敏 ----
+// ---- Task 17a P1 修复：driveKumiRun 落库/emit 前的密钥脱敏 ----
 //
 // 只读分析（task-17-analysis.md D3 一节）指出：safeError() 的脱敏正则只覆盖
-// server/api.ts 的 HTTP 层同步异常，driveStudioRun 把 finalError 落进
+// server/api.ts 的 HTTP 层同步异常，driveKumiRun 把 finalError 落进
 // runs.error / run_finished 事件之前从未脱敏。这里用一台会在错误响应体里回显
 // Authorization 头的 fixture provider（真实场景：provider 或中间代理把收到的
 // 无效凭证原样写进错误诊断信息——已用 openai 协议的真实错误体格式核实过这不是
@@ -1666,7 +1666,7 @@ test("Task 17a P1：provider 错误体回显的 API Key 不会未脱敏地进 ru
 // 手搓工具——第一版曾经用一个不挂在任何资源上的手搓工具模拟"陈旧操作"，结果在
 // 修复接上后暴露了一个更真实的问题（见下方 startHangOnceMcpServer 的注释）：
 // resume() 要求这次进程里重新编译出的工具集里得有同名工具可用，手搓工具在
-// driveStudioRun 真正走 compileAllTools(cfg.mcpIds) 时根本不存在，会直接报
+// driveKumiRun 真正走 compileAllTools(cfg.mcpIds) 时根本不存在，会直接报
 // "One or more configured tools are unavailable in this process"——这本身就是
 // Task 17a P2 分析时没有覆盖到的一个真实边界，倒逼这里改用真实的 MCP 资源
 // （cfg.mcpIds 是持久化配置，"进程重启后重新编译"天然能找到同名工具），才是与
@@ -1885,7 +1885,7 @@ async function crashMidToolExecution(
   mcpResource: any,
   toolCallStarted: () => boolean | Promise<boolean>,
   // 限制 A 修复（A-1）新增：生产环境里陈旧 operationId 就是 runs.id，并且
-  // driveStudioRun 在 accept 之前已经订阅了事件（tool_started 带人类可读标签）。
+  // driveKumiRun 在 accept 之前已经订阅了事件（tool_started 带人类可读标签）。
   // 需要验证 runs.error / 审批 / 事件归属的用例打开它，搭出与生产一致的现场；
   // 不打开时保持原先"没有 runs 行、没有事件订阅"的最小现场。
   opts: { productionLike?: boolean; steerBeforeCrash?: string } = {},
@@ -2385,7 +2385,7 @@ test("限制 A(d)：启动收尾——崩溃会话在启动时落定，lane 空�
 });
 
 test("限制 A(e)：后台收尾仍在进行时发来新消息——必须等它落定后再建 harness，不能拿旧快照的 lane 去 accept/abort", async () => {
-  // 复现审查发现的问题：超出启动预算的收尾（harness H1）还在跑，driveStudioRun 自己
+  // 复现审查发现的问题：超出启动预算的收尾（harness H1）还在跑，driveKumiRun 自己
   // 建的 harness H2 的 lane 快照仍以为陈旧操作在跑 → LaneBusy → 对 H2 的 lane
   // abort 撞 SessionInvariantError（"missing persisted arguments"）→ 运行失败。
   const { settleStaleOperation } = await import("../server/engine/recovery");
@@ -2615,7 +2615,7 @@ test("限制 A-2(a)：不需审批的非幂等工具中断后被同参数重调 
   try {
     assert.equal(s.mcp.callCount(), 1);
 
-    // 没有启动收尾：新消息进来时 driveStudioRun 懒收尾，收尾时写下中断记录
+    // 没有启动收尾：新消息进来时 driveKumiRun 懒收尾，收尾时写下中断记录
     const r = await runWithHarness(ctx, s.agent.id, s.sessionId, "请调用一次工具（再试一次）");
     const pendingAction = await waitForAwaitingApproval(r.runId, 8000);
     const [effect] = await findRows("interrupted_effects", { sessionId: s.sessionId });
@@ -2638,7 +2638,7 @@ test("限制 A-2(a)：不需审批的非幂等工具中断后被同参数重调 
     assert.equal(notes.length, 1, "新运行应收到一条 interrupted_effects 提示");
     assert.equal(JSON.parse(notes[0].data).interrupted[0].toolName, s.compiledName);
 
-    await decideStudioAction(ctx, pendingAction.id, false, "先别重试");
+    await decideKumiAction(ctx, pendingAction.id, false, "先别重试");
     const row = await waitForRunSettled(r.runId, 15000);
     assert.equal(row.status, "completed", JSON.stringify(row));
     assert.equal(s.mcp.callCount(), 1, "拒绝后不得执行：" + s.mcp.callCount());
@@ -2657,7 +2657,7 @@ test("限制 A-2(a')：批准后才执行（次数 1 → 2），记录已确认�
     const pendingAction = await waitForAwaitingApproval(r.runId, 8000);
     assert.equal((await retryApprovalOf(r.runId))?.reason, "retry_after_interrupt");
     assert.equal(s.mcp.callCount(), 1);
-    await decideStudioAction(ctx, pendingAction.id, true, "");
+    await decideKumiAction(ctx, pendingAction.id, true, "");
     const row = await waitForRunSettled(r.runId, 15000);
     assert.equal(row.status, "completed", JSON.stringify(row));
     assert.equal(s.mcp.callCount(), 2);
@@ -2719,7 +2719,7 @@ test("限制 A-2(d)：autoApprove 白名单里的工具中断后重调，也会�
     const pendingAction = await waitForAwaitingApproval(r.runId, 8000);
     assert.equal((await retryApprovalOf(r.runId))?.reason, "retry_after_interrupt");
     assert.equal(s.mcp.callCount(), 1);
-    await decideStudioAction(ctx, pendingAction.id, false, "");
+    await decideKumiAction(ctx, pendingAction.id, false, "");
     const row = await waitForRunSettled(r.runId, 15000);
     assert.equal(row.status, "completed", JSON.stringify(row));
     assert.equal(s.mcp.callCount(), 1);
@@ -2774,7 +2774,7 @@ test("限制 A-2(e)：abort 已提交、写库前进程死掉——中断记录�
     const pendingAction = await waitForAwaitingApproval(r.runId, 8000);
     assert.equal((await retryApprovalOf(r.runId))?.reason, "retry_after_interrupt");
     assert.equal(s.mcp.callCount(), 1);
-    await decideStudioAction(ctx, pendingAction.id, false, "");
+    await decideKumiAction(ctx, pendingAction.id, false, "");
     const row = await waitForRunSettled(r.runId, 15000);
     assert.equal(row.status, "completed", JSON.stringify(row));
     assert.equal(s.mcp.callCount(), 1);
@@ -2800,7 +2800,7 @@ test("限制 A-2(f)：审批超时不算确认——记录保留，下一次同�
     const r2 = await runWithHarness(ctx, s.agent.id, s.sessionId, "请调用一次工具（再来）");
     const pendingAction = await waitForAwaitingApproval(r2.runId, 8000);
     assert.equal((await retryApprovalOf(r2.runId))?.reason, "retry_after_interrupt");
-    await decideStudioAction(ctx, pendingAction.id, false, "");
+    await decideKumiAction(ctx, pendingAction.id, false, "");
     await waitForRunSettled(r2.runId, 15000);
     assert.equal(s.mcp.callCount(), 1);
   } finally {
@@ -3026,7 +3026,7 @@ test("运行之间 Agent 改绑工具，第二次运行（同一 harness）拿�
 // ============================================================
 // 队列能力：nextRun / cancelQueued / queue_updated（第一部分计划 Task 7，spec §4 Phase 2）
 // ============================================================
-const { cancelQueuedStudioRun } = await import("../server/engine/wiring");
+const { cancelQueuedKumiRun } = await import("../server/engine/wiring");
 
 async function waitUntil(cond: () => boolean | Promise<boolean>, timeoutMs = 5000, label = "条件") {
   const start = Date.now();
@@ -3045,10 +3045,10 @@ test("队列：nextRun 与 followUp 入队会发 queue_updated；取消排队项
     const { runId } = await runWithHarness(ctx, agent.id, sessionId, "开始一个会挂住的任务");
     await waitUntil(() => hang.requests() >= 1, 5000, "模型请求到达");
 
-    const q1 = await steerStudioRun(ctx, runId, "下一轮再问这个", "nextRun");
+    const q1 = await steerKumiRun(ctx, runId, "下一轮再问这个", "nextRun");
     assert.equal(q1.mode, "nextRun");
     assert.ok(q1.entryId, "入队应返回 entryId");
-    const q2 = await steerStudioRun(ctx, runId, "收尾后追问", "followUp");
+    const q2 = await steerKumiRun(ctx, runId, "收尾后追问", "followUp");
     assert.ok(q2.entryId);
 
     await waitUntil(async () => (await eventsOfRun(runId, "queue_updated")).length >= 2, 5000, "两条 queue_updated");
@@ -3057,7 +3057,7 @@ test("队列：nextRun 与 followUp 入队会发 queue_updated；取消排队项
     assert.deepEqual(items.map((i) => i.kind).sort(), ["followUp", "nextRun"]);
     assert.ok(items.some((i) => i.entryId === q1.entryId && i.text === "下一轮再问这个"));
 
-    const c = await cancelQueuedStudioRun(ctx, runId, q1.entryId!);
+    const c = await cancelQueuedKumiRun(ctx, runId, q1.entryId!);
     assert.equal(c.kind, "cancelled");
     await waitUntil(async () => (await eventsOfRun(runId, "queue_updated")).length >= 3, 5000, "取消后的 queue_updated");
     updates = await eventsOfRun(runId, "queue_updated");
@@ -3065,10 +3065,10 @@ test("队列：nextRun 与 followUp 入队会发 queue_updated；取消排队项
     assert.equal(after.length, 1);
     assert.equal(after[0].entryId, q2.entryId);
 
-    const again = await cancelQueuedStudioRun(ctx, runId, q1.entryId!);
+    const again = await cancelQueuedKumiRun(ctx, runId, q1.entryId!);
     assert.equal(again.kind, "not_found");
 
-    await cancelStudioRun(ctx, runId);
+    await cancelKumiRun(ctx, runId);
     await whenRunSettles(runId);
   } finally {
     await hang.close();
@@ -3337,7 +3337,7 @@ test("I2：运行中排的 nextRun 在本次运行结束后自动作为新一轮
     const sessionId = await makeSession(agent.id, "i2-nextrun");
     const r1 = await runWithHarness(ctx, agent.id, sessionId, "第一问");
     await waitUntil(() => n >= 1, 5000, "第一次请求到达");
-    await steerStudioRun(ctx, r1.runId, "第二问（排到下一轮）", "nextRun");
+    await steerKumiRun(ctx, r1.runId, "第二问（排到下一轮）", "nextRun");
     release!();
     await whenRunSettles(r1.runId);
     assert.equal((await findRow("runs", { id: r1.runId })).status, "completed");
@@ -3364,8 +3364,8 @@ test("I2：用户停止运行时，排着的 nextRun 被丢弃，不会自动开
     const sessionId = await makeSession(agent.id, "i2-nextrun-cancel");
     const r1 = await runWithHarness(ctx, agent.id, sessionId, "会挂住");
     await waitUntil(() => hang.requests() >= 1, 5000, "请求到达");
-    await steerStudioRun(ctx, r1.runId, "本不该出现的下一轮", "nextRun");
-    await cancelStudioRun(ctx, r1.runId);
+    await steerKumiRun(ctx, r1.runId, "本不该出现的下一轮", "nextRun");
+    await cancelKumiRun(ctx, r1.runId);
     await whenRunSettles(r1.runId);
     await new Promise((r) => setTimeout(r, 200));
     assert.equal(await countRows("runs", { sessionId }), 1, "不应自动发起新一轮");
@@ -3422,7 +3422,7 @@ test("I4：注册表构造的 harness 不带构造期回退——未登记的 op
     // 第一次会卡在审批：直接批准
     await waitUntil(async () => (await findRows("actions", { runId: r1.runId, status: "awaiting_approval" })).length > 0, 5000, "首次审批");
     const pending = (await findRows("actions", { runId: r1.runId, status: "awaiting_approval" }))[0];
-    await decideStudioAction(ctx, pending.id, true);
+    await decideKumiAction(ctx, pending.id, true);
     await whenRunSettles(r1.runId);
     const harness = peekHarness(workspaceId, sessionId)!.harness;
     const lane = await harness.lane("main", BACKGROUND_CONTEXT);
@@ -3530,7 +3530,7 @@ test("子 Agent 走 lane：父运行被停止时，子运行行落终态、并�
     await waitUntil(() => hang.requests() >= 1, 8000, "子 Agent 的模型请求到达");
     const before = totalRunCount();
     assert.ok(before >= 2, "父 + 子都应计入并发");
-    await cancelStudioRun(ctx, runId);
+    await cancelKumiRun(ctx, runId);
     await whenRunSettles(runId);
     assert.equal((await findRow("runs", { id: runId })).status, "cancelled");
     await waitUntil(async () => (await findRows("runs", { parentRunId: runId })).every((r) => r.status !== "running"), 5000, "子运行行落终态");
@@ -3747,7 +3747,7 @@ test("取消运行后，挂在 provider 上的连接在 1 秒内被关闭（abor
     const sessionId = await makeSession(agent.id, "abort-signal");
     const { runId } = await runWithHarness(ctx, agent.id, sessionId, "会挂住");
     await waitUntil(() => hang.requests() >= 1 && hang.openSockets() >= 1, 5000, "连接建立");
-    await cancelStudioRun(ctx, runId);
+    await cancelKumiRun(ctx, runId);
     await waitUntil(() => hang.openSockets() === 0, 1500, "provider 连接被关闭");
     await whenRunSettles(runId);
     assert.equal((await findRow("runs", { id: runId })).status, "cancelled");
@@ -3911,19 +3911,19 @@ test("跨实例命令：运行不在本实例但在库里仍是 running 时，st
   const sessionId = await makeSession(agent.id, "cmd-remote");
   const remoteRunId = id("run");
   await insertRow("runs", { id: remoteRunId, workspaceId, sessionId, status: "running", mode: "live", snapshot: "{}", createdAt: now() });
-  const steer = await steerStudioRun(ctx, remoteRunId, "远程插话", "steer");
+  const steer = await steerKumiRun(ctx, remoteRunId, "远程插话", "steer");
   assert.equal(steer.ok, true);
   assert.equal((steer as any).queued, true, JSON.stringify(steer));
-  const cancel = await cancelStudioRun(ctx, remoteRunId);
+  const cancel = await cancelKumiRun(ctx, remoteRunId);
   assert.equal(cancel.ok, true);
-  const cq = await cancelQueuedStudioRun(ctx, remoteRunId, "entry_x");
+  const cq = await cancelQueuedKumiRun(ctx, remoteRunId, "entry_x");
   assert.equal(cq.ok, true);
   const rows = (await findRows("run_commands", { runId: remoteRunId }, { createdAt: "ASC" })) as any[];
   assert.deepEqual(rows.map((x) => x.kind), ["steer", "cancel", "cancelQueued"]);
   assert.equal(JSON.parse(rows[0].payload).input, "远程插话");
   // 运行已结束的仍然 409（不是把命令写给一个不会再有人读的运行）
   await updateRows("runs", { id: remoteRunId }, { status: "completed" });
-  await assert.rejects(steerStudioRun(ctx, remoteRunId, "太晚了", "steer"), /409|已经结束/);
+  await assert.rejects(steerKumiRun(ctx, remoteRunId, "太晚了", "steer"), /409|已经结束/);
 });
 
 // ============================================================
@@ -4091,7 +4091,7 @@ test("服务升级中断的运行：排队的 nextRun 消息不接力新运行�
     const sessionId = await makeSession(agent.id, "drain-queue");
     const { runId } = await runWithHarness(ctx, agent.id, sessionId, "开始一个会挂住的任务");
     await waitUntil(() => hang.requests() >= 1, 5000, "模型请求到达");
-    await steerStudioRun(ctx, runId, "升级时排着的追问", "nextRun");
+    await steerKumiRun(ctx, runId, "升级时排着的追问", "nextRun");
     await waitUntil(async () => (await eventsOfRun(runId, "queue_updated")).length >= 1, 5000, "入队");
     requestRunCancel(runId, SERVER_RESTART_REASON);
     await whenRunSettles(runId);

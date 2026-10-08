@@ -38,7 +38,7 @@ export function validateConfig(env: Env = process.env): ConfigReport {
   const multiInstance = has("DATABASE_URL") && env.SESSION_STORE === "db";
 
   if (production) {
-    if (!publicUrl) errors.push("生产环境必须设置 KUMI_PUBLIC_URL（用户访问 Studio 的 https 地址，OAuth 回调、应用工具回调、Cookie 都依赖它）");
+    if (!publicUrl) errors.push("生产环境必须设置 KUMI_PUBLIC_URL（用户访问 Kumi 的 https 地址，OAuth 回调、应用工具回调、Cookie 都依赖它）");
     else if (!https) errors.push(`KUMI_PUBLIC_URL 在生产环境必须是 https 地址（现在是 "${publicUrl}"）`);
     if (!has("KUMI_ENCRYPTION_KEY"))
       warnings.push("生产环境建议用 KUMI_ENCRYPTION_KEY 注入主密钥（放在密钥管理服务里）：现在用的是 DATA_DIR 里的密钥文件，卷丢了所有已存密钥都解不开");

@@ -1,4 +1,4 @@
-// createHarness：把 workspace 级的 StudioModels（Task 3）、会话仓库（Task 4）与一个
+// createHarness：把 workspace 级的 KumiModels（Task 3）、会话仓库（Task 4）与一个
 // 具体 Agent 的配置拼成一份可用的 AgentHarness。第 1 期收尾任务，不注册任何业务工具
 // （那是第 2 期 server/engine/tools.ts 的事），只保证 AgentHarness.create() 能成功
 // 构造、且能跑通一次 lane.prompt() 单轮对话并把消息落进会话文件。
@@ -19,11 +19,11 @@
 //   对的。本文件的做法：createHarness 拿到具体 agent 后，用 modelFor(provider,
 //   cfg.model, cfg.maxTokens) 重新算一个模型对象，覆盖进这次调用私有的 Models 实例
 //   （见 resolveAgentModel）。这同时顺带修了 Task 3 遗留的另一个问题：
-//   createStudioModels() 的目录只按 provider.data.model 注册了一个 Model，agent 自
+//   createKumiModels() 的目录只按 provider.data.model 注册了一个 Model，agent 自
 //   己的 cfg.model（如果和 provider.data.model 不同）在目录里原本查不到。
 //
 //   [T5-B] streamOptionsFor(provider, cfg) 的结果（OpenRouter 归属 header /
-//   cacheRetention / maxRetries）目前没有任何调用方真正接上：createStudioModels(ctx)
+//   cacheRetention / maxRetries）目前没有任何调用方真正接上：createKumiModels(ctx)
 //   是 workspace 级构造、拿不到 cfg，harness.ts 在本任务之前也不存在。这里必须把它
 //   真正传进 AgentHarnessOptions.streamOptions，且拆出 reasoning 字段单独映射到
 //   AgentHarnessOptions.thinkingLevel（AgentHarnessStreamOptions 里没有 reasoning
@@ -50,7 +50,7 @@ import {
   type RetryPolicy,
 } from "@earendil-works/pi-ai";
 import { openSessionStore } from "./sessions";
-import { createStudioModels } from "./models";
+import { createKumiModels } from "./models";
 import { createApprovalHook, type ApprovalPolicy, type ApprovalRunInfo } from "./approval";
 import { runOf, runIdOf } from "./run-context";
 import { toolNeedsApproval } from "./tools";
@@ -88,7 +88,7 @@ const DEMO_PROVIDER_ID = "kumi-demo";
  * provider 失败切换重试，都会因此继续打旧地址，且这个坏状态是持久化进 JSONL 的，
  * 不是内存态，重启进程依然复现。
  *
- * 修法：调用方（wiring.ts driveStudioRun / tools.ts call_agent）在拿到 lane 之后，
+ * 修法：调用方（wiring.ts driveKumiRun / tools.ts call_agent）在拿到 lane 之后，
  * 用这个函数独立算出"这次调用真正应该用哪个 model/provider"，与 lane 当前配置
  * （`lane.inspectExecution(ctx).configuredModel`）比对，不同就调用
  * `lane.setModel()` 覆盖。
@@ -219,7 +219,7 @@ function resolveAgentModel(
 
 /**
  * 构造一份可用的 AgentHarness：session 来自 Task 4 的 openSessionStore，models 来自
- * Task 3 的 createStudioModels 并按本 agent 的配置覆盖 maxTokens/model id，
+ * Task 3 的 createKumiModels 并按本 agent 的配置覆盖 maxTokens/model id，
  * streamOptions 来自现有 streamOptionsFor()。不注册任何工具（第 2 期做）。
  */
 /** 审批钩子的运行上下文来源：运行注册表（server/engine/run-context.ts）。每次调用都
@@ -270,7 +270,7 @@ export async function createHarness(
   agent: Resource<AgentConfig>,
   sessionId: string,
   // 业务工具编译（server/engine/tools.ts）尚未接进本函数——那是另一批任务的范围
-  // （见 progress.md 对 harness.ts 尚缺 StudioToolContext.sessionId 真实调用点的
+  // （见 progress.md 对 harness.ts 尚缺 ToolContext.sessionId 真实调用点的
   // 记录）。这里先加一个可选参数，只为让 Task 12 的事件映射测试能构造出真实的
   // tool_start/tool_end 场景，不改变现有 3 参调用点的行为（默认空数组）。
   tools: AgentHarnessTool<any>[] = [],
@@ -366,7 +366,7 @@ export async function createHarness(
       : undefined;
 
     // 模型目录一律从工作空间 provider 起步（子 Agent 可能用真实模型），再挂上 demo provider。
-    models = (await createStudioModels(ctx)) as MutableModels;
+    models = (await createKumiModels(ctx)) as MutableModels;
     model = registerDemoProvider(models, cfg, skills[0]?.name, metricsTool);
     streamOptions = {};
     thinkingLevel = undefined;
@@ -376,10 +376,10 @@ export async function createHarness(
     retry = { enabled: true, maxRetries: 0, baseDelayMs: 1000 };
   } else {
     const providerResource = await resource(ctx, cfg.providerId, "provider");
-    // createStudioModels(ctx) 每次调用都构造全新的 Models/Provider/Model 对象
+    // createKumiModels(ctx) 每次调用都构造全新的 Models/Provider/Model 对象
     // （不是缓存共享实例），所以下面对这份实例的 setProvider 覆盖只影响这次
     // createHarness 调用，不会串扰到其它并发会话/agent。
-    models = (await createStudioModels(ctx)) as MutableModels;
+    models = (await createKumiModels(ctx)) as MutableModels;
     model = resolveAgentModel(models, providerResource, cfg);
 
     const rawStreamOptions = streamOptionsFor(providerResource, cfg);
@@ -483,7 +483,7 @@ export async function createHarness(
       compaction: compactionSettingsFor(model.contextWindow, cfg.maxTokens),
       toolExecution: "sequential",
       tools,
-      // 同上：toolContext 按 runId 解析（每条 lane / 每次运行各自的 StudioToolContext），
+      // 同上：toolContext 按 runId 解析（每条 lane / 每次运行各自的 ToolContext），
       // 查不到退回本次调用传入的 toolContext（lane.prompt() 直接驱动的调用方）。
       toolContext: (context: ChordContext) =>
         runOf(runIdOf(context) ?? "")?.tc ?? (options.strict ? undefined : toolContext),
@@ -494,9 +494,9 @@ export async function createHarness(
 
   // P1-1 修复：`actions.name` / `approval_required` 事件的 name 字段应当是人类
   // 可读标签（镜像 server/runtime.ts 的 perform()），不是内部原始工具名。
-  // `StudioToolContext.labels` 已经在 compileTools 编译期边编译边 populate
+  // `ToolContext.labels` 已经在 compileTools 编译期边编译边 populate
   // （server/engine/tools.ts），但此前从未有人读过它。这里用一个 duck-typing
-  // 的方式从 toolContext 里取 labels——不直接 import StudioToolContext 类型，
+  // 的方式从 toolContext 里取 labels——不直接 import ToolContext 类型，
   // 保持本文件与 server/engine/tools.ts 的解耦（call_agent 递归构造子 harness
   // 时传的是 childToolContext，同样具备 .labels 字段，同一套读取逻辑天然适用）。
 

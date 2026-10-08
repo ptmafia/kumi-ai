@@ -133,7 +133,7 @@ const def = (extra: any = {}) => ({
   baseUrl: PLATFORM + "/v1",
   auth: { type: "bearer" },
   credentialScope: "workspace",
-  headers: { Accept: "application/json", "X-Client": "studio" },
+  headers: { Accept: "application/json", "X-Client": "kumi" },
   actions,
   status: "ready",
   ...extra,
@@ -163,7 +163,7 @@ test("路径参数替换与编码、从剩余输入里去掉；GET / DELETE 的�
   // 原始请求路径里是编码后的样子（/ 编成 %2F：不会多出一级路径）
   assert.deepEqual(s.query, { q: ["x y&z"], n: ["2"], tags: ["t1", "t2"], obj: ['{"k":1}'] });
   assert.equal((s.query as Record<string, unknown>).id, undefined, "路径参数不进查询串");
-  assert.equal(s.headers["x-client"], "studio");
+  assert.equal(s.headers["x-client"], "kumi");
   assert.equal(s.headers.accept, "application/json");
   assert.equal(s.headers.authorization, "Bearer ws-bearer-token-123");
   assert.equal(s.body, "");

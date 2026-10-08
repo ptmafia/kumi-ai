@@ -44,7 +44,7 @@ function assertCanAuthorize(ctx: Context, integration: Resource<IntegrationConfi
 
 /**
  * 发起授权：返回授权地址（带 response_type=code、client_id、redirect_uri、scope、state、code_challenge、S256 与 authParams）与 state。
- * redirectUri 由路由按 studioBaseUrl(req) 给出，存进 state 数据，回调换 token 时原样使用。
+ * redirectUri 由路由按 publicBaseUrl(req) 给出，存进 state 数据，回调换 token 时原样使用。
  */
 export async function startIntegrationAuth(
   ctx: Context,

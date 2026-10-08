@@ -24,7 +24,7 @@ const { fakeE2bBackend } = await import("./helpers/fake-e2b");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
-import type { StudioToolContext } from "../server/engine/tools";
+import type { ToolContext } from "../server/engine/tools";
 import type { AgentHarnessToolInvocation } from "@earendil-works/pi-agent-core";
 
 const workspaceId = "ws_preview";
@@ -70,7 +70,7 @@ test("preview_app：服务已在会话沙箱里跑起来时，返回预览地址
   _setE2bBackendForTests(() => backend);
   const port = await freePort();
   try {
-    const tc: StudioToolContext = { ctx, agentId: agent.id, runId: "run_pv", sessionId, skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agent.id], mcpServers: [], mcpConnections: [] };
+    const tc: ToolContext = { ctx, agentId: agent.id, runId: "run_pv", sessionId, skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agent.id], mcpServers: [], mcpConnections: [] };
     const setup = await prepareSandbox(ctx, sessionId, []);
     assert.ok("env" in setup);
     tc.env = setup.env;
@@ -103,7 +103,7 @@ test("preview_app：开发服务器按主机名拦截公网访问（Vite 6 的 a
   _setE2bBackendForTests(() => backend);
   const port = await freePort();
   try {
-    const tc: StudioToolContext = { ctx, agentId: agent.id, runId: "run_pv", sessionId, skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agent.id], mcpServers: [], mcpConnections: [] };
+    const tc: ToolContext = { ctx, agentId: agent.id, runId: "run_pv", sessionId, skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agent.id], mcpServers: [], mcpConnections: [] };
     const setup = await prepareSandbox(ctx, sessionId, []);
     assert.ok("env" in setup);
     tc.env = setup.env;
@@ -203,7 +203,7 @@ test("preview_app：自建 / Cloudflare 执行服务通过 /env/expose 拿预览
     process.env.CF_SANDBOX_URL = `http://127.0.0.1:${(exec.address() as any).port}/`;
     process.env.CF_SANDBOX_TOKEN = "tok";
     await updateRows("workspaces", { id: workspaceId }, { settings: JSON.stringify({ sandboxMode: "cloudflare" }), secret: null });
-    const tc: StudioToolContext = { ctx, agentId: agent.id, runId: "run_pv", sessionId, skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agent.id], mcpServers: [], mcpConnections: [] };
+    const tc: ToolContext = { ctx, agentId: agent.id, runId: "run_pv", sessionId, skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agent.id], mcpServers: [], mcpConnections: [] };
     const setup = await prepareSandbox(ctx, sessionId, []);
     assert.ok("env" in setup, JSON.stringify(setup));
     tc.env = setup.env;

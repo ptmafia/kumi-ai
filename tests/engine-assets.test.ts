@@ -19,7 +19,7 @@ const { fakeE2bBackend } = await import("./helpers/fake-e2b");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
-import type { StudioToolContext } from "../server/engine/tools";
+import type { ToolContext } from "../server/engine/tools";
 import type { AgentHarnessToolInvocation } from "@earendil-works/pi-agent-core";
 
 const workspaceId = "ws_assets";
@@ -37,10 +37,10 @@ await insertRow("sessions", { id: sessionId, workspaceId, agentId: agent.id, nam
 await insertRow("runs", { id: "run_as", workspaceId, sessionId, status: "running", mode: "live", snapshot: "{}", createdAt: now() });
 await updateRows("workspaces", { id: workspaceId }, { settings: JSON.stringify({ sandboxMode: "e2b" }), secret: encrypt("k") });
 const invocation: AgentHarnessToolInvocation = { invocationId: "inv", operationId: "run_as", turnId: "t", getMemo: async () => undefined, setMemo: async () => {} };
-const tcBase = (): StudioToolContext => ({ ctx, agentId: agent.id, runId: "run_as", sessionId, skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agent.id], mcpServers: [], mcpConnections: [] });
+const tcBase = (): ToolContext => ({ ctx, agentId: agent.id, runId: "run_as", sessionId, skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agent.id], mcpServers: [], mcpConnections: [] });
 const textOf = (r: any) => (r.content as any[]).map((c) => c.text ?? "").join("");
 
-async function withSandbox(fn: (tc: StudioToolContext, env: any) => Promise<void>) {
+async function withSandbox(fn: (tc: ToolContext, env: any) => Promise<void>) {
   const backend = fakeE2bBackend();
   _setE2bBackendForTests(() => backend);
   try {
@@ -54,7 +54,7 @@ async function withSandbox(fn: (tc: StudioToolContext, env: any) => Promise<void
     await _resetE2bPoolsForTests();
   }
 }
-const saveAsset = async (tc: StudioToolContext, params: any) => {
+const saveAsset = async (tc: ToolContext, params: any) => {
   const t = (await compileTools(tc)).find((x) => x.name === "save_asset");
   assert.ok(t, "开了沙箱工具与资产时应编译出 save_asset");
   return JSON.parse(textOf(await t!.execute("c", params, () => {}, tc, invocation, cc)));

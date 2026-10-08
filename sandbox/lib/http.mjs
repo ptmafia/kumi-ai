@@ -55,7 +55,7 @@ export const resultJson = (r) =>
 /** FileInfo 里的 Uint8Array 等不可 JSON 化的东西：readBinary 走 base64。 */
 export const binaryJson = (r) => (r.ok ? { ok: true, value: Buffer.from(r.value).toString("base64") } : resultJson(r));
 
-/** 校验 /env/open 的 key：Studio 生成的 `workspaceId/sessionId`，只允许安全字符与单层斜杠分隔。 */
+/** 校验 /env/open 的 key：Kumi 生成的 `workspaceId/sessionId`，只允许安全字符与单层斜杠分隔。 */
 export const safeKey = (key) => {
   if (typeof key !== "string" || !key || key.length > 200) return null;
   const parts = key.split("/");

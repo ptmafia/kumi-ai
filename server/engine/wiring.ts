@@ -1,5 +1,5 @@
-// 接线层：把 studio 各层（Task 3-12 建好、至今没有任何生产调用方驱动过的
-// createStudioModels / openSessionStore / compileAllTools / createHarness /
+// 接线层：把 engine 各层（Task 3-12 建好、至今没有任何生产调用方驱动过的
+// createKumiModels / openSessionStore / compileAllTools / createHarness /
 // createApprovalHook / subscribeLaneEvents）接成一个 server/api.ts 可以直接调用
 // 的单一入口 runWithHarness。
 //
@@ -13,7 +13,7 @@
 //   resolve"——这与 createRun 的对外语义不等价：一次含审批等待（默认超时 300 秒）
 //   的运行会把发起它的 HTTP 请求活活拖住到审批处理完或超时，是一次实质性的行为
 //   回归，不是"更简单的实现"。修正后的版本只 await 那几件必须在返回前确定的同步
-//   校验/占位，然后把真正的 lane.accept/drive 丢给 driveStudioRun() 在后台跑，
+//   校验/占位，然后把真正的 lane.accept/drive 丢给 driveKumiRun() 在后台跑，
 //   不 await 它，立即返回 { runId, status: "running" }。
 //
 // 本文件必须逐条处理设计文档「接线必须处理的五个前置项」，每一条在代码里都有对应
@@ -50,7 +50,7 @@ import { createHarness, resolveModelIdentity } from "./harness";
 import {
   compileAllTools,
   toolNeedsApproval,
-  type StudioToolContext,
+  type ToolContext,
   type McpConfig,
 } from "./tools";
 import { decideApproval } from "./approval";
@@ -130,7 +130,7 @@ function notifyMcp(kind: "opened" | "closed", runId: string) {
  * 保留上面这段说明是因为：如果将来再次引入第二套审批状态机，"不能都试一遍"
  * 这个约束会重新生效，而它不是从代码本身能看出来的。
  */
-export async function decideStudioAction(
+export async function decideKumiAction(
   ctx: Context,
   actionId: string,
   approved: boolean,
@@ -151,8 +151,8 @@ export async function decideStudioAction(
  * 用户点"停止"界面显示成功、运行照跑。
  *
  * 这张表登记"顶层 harness 运行 runId -> 它正在使用的 AgentLane"，供 cancel/steer
- * 的 HTTP 端点（发生在另一次调用里，与 driveStudioRun 不是同一个调用栈）找到目标
- * lane，以及 driveStudioRun 顶部的整体超时计时器（问题 2）复用同一个入口触发
+ * 的 HTTP 端点（发生在另一次调用里，与 driveKumiRun 不是同一个调用栈）找到目标
+ * lane，以及 driveKumiRun 顶部的整体超时计时器（问题 2）复用同一个入口触发
  * 取消。只登记顶层运行——call_agent（server/engine/tools.ts）派生的子运行不在
  * 这张表里，也就不能被单独 cancel/steer；这是本次改动明确不覆盖的已知缺口（旧
  * 运行时的子运行走真正的 createRun，天然可被单独 cancel/steer，两者在这一点上
@@ -163,7 +163,7 @@ const harnessRunLanes = new Map<string, AgentLane>();
 /** 本进程里还在飞行的顶层运行 runId，从 runWithHarness 登记到驱动 Promise 落定。
  * 比 harnessRunLanes 登记得早：lane 要等 compileAllTools/createHarness/setModel
  * 都跑完才有，这段窗口里到达的取消只能靠这张表认出"是个在途的顶层运行"，先把
- * 原因记进 harnessCancelReasons，由 driveStudioRun 在 accept 前后补发。 */
+ * 原因记进 harnessCancelReasons，由 driveKumiRun 在 accept 前后补发。 */
 const harnessTopLevelRuns = new Set<string>();
 
 /**
@@ -180,7 +180,7 @@ const harnessTopLevelRuns = new Set<string>();
  * （详见 recovery.ts 文件头的源码核实）。abort 在毫秒级落定，因此原先给 resume
  * 准备的 20 秒等待预算与"放弃等待后 resume 仍在后台跑"的问题一并消失。
  *
- * 正常情况下 driveStudioRun 在订阅事件**之前**就已经按 inspectExecution /
+ * 正常情况下 driveKumiRun 在订阅事件**之前**就已经按 inspectExecution /
  * needsResume 预先收尾过（见那里），这个函数里的 LaneBusy 分支只是兜底；兜底时
  * 事件订阅已经挂上，调用方传入的 settle 负责先摘掉订阅、落定后再挂回，保证旧运行
  * 的事件不进新运行的事件流。
@@ -204,7 +204,7 @@ export type RunRequest =
       images?: RunImage[];
       /** 随消息上传的任意文件（base64）；runWithHarness 存盘后换成 uploads */
       files?: RunFile[];
-      /** 已存盘的附件（server/engine/uploads.ts），driveStudioRun 拼进附件清单块 */
+      /** 已存盘的附件（server/engine/uploads.ts），driveKumiRun 拼进附件清单块 */
       uploads?: UploadMeta[];
     }
   | { kind: "skill"; name: string; additionalInstructions?: string }
@@ -296,16 +296,16 @@ async function acceptPromptWithLaneBusyRecovery(
 }
 
 /**
- * cancel 对新旧运行时的分发，模式与上面的 decideStudioAction 完全一致：
+ * cancel 对新旧运行时的分发，模式与上面的 decideKumiAction 完全一致：
  * `liveRuns.has(runId)` 足以分辨这个 runId 属于哪一套运行时（两者的 runId 互斥，
- * 理由见 decideStudioAction 的注释）。
+ * 理由见 decideKumiAction 的注释）。
  *
  * harness 分支：调用 `AgentLane.requestAbort(runId, ctx)`——库内部经
  * `drive.gate.signal` 一路传导到具体的 provider fetch 的 AbortSignal（已用
  * pi-agent-core dist/harness/runtime/drive/generation.js:133-137 的源码核实），
  * 与旧运行时 `AbortController.abort()` 中断网络请求的效果等价，是同一层级的取消
  * 原语。不 await 它落定（镜像旧 cancelRun 的"发信号就返回"语义）——真正让
- * driveStudioRun 里那次 `lane.drive()` 落定的是它自己内部的 await，不是这里。
+ * driveKumiRun 里那次 `lane.drive()` 落定的是它自己内部的 await，不是这里。
  *
  * 切换前最后一批修复·第四轮·问题 1/2：这里不能只调 `lane.requestAbort()`，
  * 必须换成 `abortRunCascade()`（./concurrency）——原因两条：(a) 如果这次运行
@@ -322,13 +322,13 @@ async function acceptPromptWithLaneBusyRecovery(
  * 运行"是幂等语义，不是存在性校验（存在性由 ownRun 负责，找不到运行本身会在那里
  * fail(404)）。
  */
-export async function cancelStudioRun(ctx: Context, runId: string) {
+export async function cancelKumiRun(ctx: Context, runId: string) {
   const run = await ownRun(ctx, runId);
   requireEdit(ctx);
   // 不能只看 harnessRunLanes：lane 登记之前到达的取消曾经在这里被静默丢弃——
   // 接口照样返回 ok，运行却一路跑到 completed（这就是限制 H 的真正根因，不是
   // "流上没有检查点"）。现在只要运行还在途就记下原因，lane 已在就立即级联中止，
-  // 还没有 lane 的由 driveStudioRun 读到原因后处理。
+  // 还没有 lane 的由 driveKumiRun 读到原因后处理。
   if (harnessTopLevelRuns.has(run.id)) {
     harnessCancelReasons.set(run.id, "用户停止了运行");
     if (harnessRunLanes.has(run.id)) abortRunCascade(run.id);
@@ -357,12 +357,12 @@ export async function cancelStudioRun(ctx: Context, runId: string) {
  * 运行已结束（harnessRunLanes 里查不到）时 fail(409)——镜像旧 steerRun 的
  * `if (!live?.agent) fail(409, "这个运行已经结束，无法继续插话")`：旧实现要求
  * `live.agent` 存在（这个 runId 还在本进程飞行中），harnessRunLanes 里存在一条
- * 记录同样意味着"这个 runId 的 driveStudioRun 还没跑到 finally 清理这一步"，是
+ * 记录同样意味着"这个 runId 的 driveKumiRun 还没跑到 finally 清理这一步"，是
  * 对等的存在性判定。
  */
 export type SteerMode = "steer" | "followUp" | "nextRun";
 
-export async function steerStudioRun(
+export async function steerKumiRun(
   ctx: Context,
   runId: string,
   input: string,
@@ -391,7 +391,7 @@ export async function steerStudioRun(
 
 /** 取消一条还没被消费的排队项（steer / followUp / nextRun 都行）。已消费返回
  * already_consumed、找不到返回 not_found——两者都不是错误，前端据 kind 提示即可。 */
-export async function cancelQueuedStudioRun(
+export async function cancelQueuedKumiRun(
   ctx: Context,
   runId: string,
   entryId: string,
@@ -416,7 +416,7 @@ export async function cancelQueuedStudioRun(
 
 /**
  * 发起一次运行：完成全部"必须在 HTTP 响应前就确定"的同步校验与占位后立即返回
- * `{ runId, status: "running" }`，真正的模型对话在 driveStudioRun() 里后台跑
+ * `{ runId, status: "running" }`，真正的模型对话在 driveKumiRun() 里后台跑
  * （见文件头关于接口语义的注释）。与 createRun（server/runtime.ts:374）逐条对齐
  * 的五件事：
  *   1. requireEdit(ctx) 鉴权。
@@ -429,7 +429,7 @@ export async function cancelQueuedStudioRun(
  *      子运行而不是顶层运行，就让这个上限形同虚设。
  *   5. 会话级互斥：与建 run 行在同一个事务里原子占用 `sessions.activeRun`
  *      （`WHERE activeRun IS NULL` 保证并发安全），运行结束时释放（见
- *      driveStudioRun 结尾）。
+ *      driveKumiRun 结尾）。
  *
  * runId 在这个事务里就已经写入 runs 表，随后原样作为 operationId 传给
  * `lane.accept`/`lane.drive`（前置项 1）——次序不能反，否则 actions 表的外键仍会
@@ -532,7 +532,7 @@ export async function runWithHarness(
     runAbortControllers.delete(runId);
     runWorkspaces.delete(runId);
     harnessTopLevelRuns.delete(runId);
-    // driveStudioRun 的 finally 已经删过一次；这里兜住在那之后、收尾落库期间
+    // driveKumiRun 的 finally 已经删过一次；这里兜住在那之后、收尾落库期间
     // 到达的取消重新写入的那一条，否则会永久留在表里。
     harnessCancelReasons.delete(runId);
     resolveReserved();
@@ -575,7 +575,7 @@ export async function runWithHarness(
     throw e;
   }
 
-  const driving = driveStudioRun(ctx, runId, sessionId, agent, request).finally(
+  const driving = driveKumiRun(ctx, runId, sessionId, agent, request).finally(
     release,
   );
   // 用真正的驱动 Promise 替换占位；此前已拿到占位的等待方由 release 一并放行。
@@ -598,7 +598,7 @@ export async function runWithHarness(
  * emit() 内部异常），因此单独包了一层 try/catch，出错时只 console.error，不让
  * 异常带着这个函数的 Promise 一起 reject（见该段落自己的注释）。
  */
-async function driveStudioRun(
+async function driveKumiRun(
   ctx: Context,
   runId: string,
   sessionId: string,
@@ -612,7 +612,7 @@ async function driveStudioRun(
     agentName: agent.name,
   });
 
-  const tc: StudioToolContext = {
+  const tc: ToolContext = {
     ctx,
     agentId: agent.id,
     runId,
@@ -668,7 +668,7 @@ async function driveStudioRun(
   //     用户这一轮的输入不会被写进会话历史——可接受的取舍：能救回会话可用性，比
   //     "这一条消息有没有被记录"更要紧，与本文件另一处"统计数字算错是小事，会话
   //     被锁死用户完全没法用才是不可接受的"取舍一致。
-  // 切换前最后一批修复·第四轮·问题 1/2：与上面 cancelStudioRun 同一处修正——
+  // 切换前最后一批修复·第四轮·问题 1/2：与上面 cancelKumiRun 同一处修正——
   // 单独 requestAbort 在"卡在审批等待"或"卡在 call_agent 子运行"这两种状态下
   // 都不够，必须换成 abortRunCascade（见该函数与 approval.ts
   // forceRejectPendingApprovals 的注释）。
@@ -850,7 +850,7 @@ async function driveStudioRun(
       );
       const lane = await harness.lane("main", BACKGROUND_CONTEXT);
       mainLane = lane;
-      // 前置项 3：StudioToolContext.lane 必须接到真实顶层 lane，否则 call_agent
+      // 前置项 3：ToolContext.lane 必须接到真实顶层 lane，否则 call_agent
       // 的用量上卷会静默变成空操作——父运行的 token 统计悄悄少算，不报错。
       tc.lane = lane;
 
@@ -904,7 +904,7 @@ async function driveStudioRun(
       }
 
       // 问题 2/3 支撑：登记这次运行的 lane，供上面的超时计时器、以及另一次调用里
-      // 的 cancelStudioRun/steerStudioRun（本文件上方）找到它。
+      // 的 cancelKumiRun/steerKumiRun（本文件上方）找到它。
       harnessRunLanes.set(runId, lane);
       // Phase 10：开始轮询别的实例写进 run_commands 的命令（本实例的快路径不经过这里）
       stopCommandPoll = pollRunCommands(ctx, runId, lane);
@@ -926,7 +926,7 @@ async function driveStudioRun(
 
       if (harnessCancelReasons.has(runId)) {
         // 超时或用户停止发生在拿到 lane 之前——见上面计时器回调与
-        // cancelStudioRun 的注释，此时还没有 active operation 可以
+        // cancelKumiRun 的注释，此时还没有 active operation 可以
         // requestAbort，直接跳过 accept/drive。
         finalStatus = cancelledStatus(runId);
         finalError = harnessCancelReasons.get(runId)!;
@@ -1061,8 +1061,8 @@ async function driveStudioRun(
       }
 
       // ★ 这四张内存表必须在本 finally 的【最后】清理，尤其要排在上面那圈
-      // `await conn.close()` 之后——它们的存在与否就是 cancelStudioRun /
-      // steerStudioRun 判断"这次运行还在飞行中"的依据。
+      // `await conn.close()` 之后——它们的存在与否就是 cancelKumiRun /
+      // steerKumiRun 判断"这次运行还在飞行中"的依据。
       //
       // 顺序写反会开出一个真实的竞态窗口：lane 一旦从表里删掉，而 runs 表的终态
       // 还要等下面的收尾段落才落库，这中间用户点"停止"会走进
@@ -1094,7 +1094,7 @@ async function driveStudioRun(
 
   // 收尾：查 toolCalls 计数 + 落库 runs/sessions + 发 run_finished。这段本身也可能
   // 抛出（本地同步 SQLite 写入失败、或 emit() 内部异常），且它就是本函数的最后一段
-  // 代码——不包一层 try/catch 的话，异常会让 driveStudioRun() 返回的 Promise 真的
+  // 代码——不包一层 try/catch 的话，异常会让 driveKumiRun() 返回的 Promise 真的
   // reject。runWithHarness 从不 await 这个函数（只是把它的 Promise 挂进
   // harnessRuns），生产环境 server/api.ts 也不会 await，于是这会是一次无人捕获的
   // unhandledRejection——Node 现代版本默认会让整个进程崩溃。触发条件很窄，且旧
@@ -1157,7 +1157,7 @@ async function driveStudioRun(
       const toolCalls = await repo(Events).count({
         where: { runId, type: "tool_started" },
       });
-      // P1-2 修复：driveStudioRun 尾部此前从未写 runs.turns，harness 路径下这一列
+      // P1-2 修复：driveKumiRun 尾部此前从未写 runs.turns，harness 路径下这一列
       // 永远是 0（server/api.ts 的 runs 查询带着这一列，前端 Conversations.tsx
       // 用它显示"最近运行 N 轮"）。口径与旧运行时（server/runtime.ts:1263-1264，
       // 每次 "turn_start" 事件 `turns++`）完全一致：本运行产生的 turn_started SSE

@@ -8,7 +8,7 @@ after(async () => {
 });
 const { addResource } = await import("../server/store");
 const { builtinCatalog, builtinModel, buildBuiltinProvider, builtinStreamSimple, isBuiltinProvider, _setOutboundFetchForTests, ALLOWED_BUILTIN_APIS } = await import("../server/engine/catalog");
-const { createStudioModels } = await import("../server/engine/models");
+const { createKumiModels } = await import("../server/engine/models");
 const { modelFor } = await import("../server/runtime");
 import type { Context } from "../server/store";
 
@@ -43,7 +43,7 @@ test("protocol=builtin 的连接：模型目录能按资源 id 查到目录模�
   const prevEnv = process.env.ANTHROPIC_API_KEY;
   process.env.ANTHROPIC_API_KEY = "env-key-must-not-leak";
   try {
-    const models = await createStudioModels(ctx);
+    const models = await createKumiModels(ctx);
     const found = models.getModel(withKey.id, m.id);
     assert.ok(found, "按资源 id + 目录模型 id 能查到");
     assert.equal(found!.provider, withKey.id);

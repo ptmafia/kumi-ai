@@ -75,7 +75,7 @@ export function AppConsentView({
             {detail.manifest.network.length > 0 && t(" 工具可以访问：{hosts}。", { hosts: detail.manifest.network.join(t("、")) })}
           </p>
         )}
-        <p className="m-0 text-caption text-ink-3">{t("应用拿不到你的任何密钥；Agent 需要你确认的操作仍会在 Studio 里请你确认。")}</p>
+        <p className="m-0 text-caption text-ink-3">{t("应用拿不到你的任何密钥；Agent 需要你确认的操作仍会在 Kumi 里请你确认。")}</p>
       </section>
       {slots.length > 0 && (
         <section className="flex flex-col gap-3">

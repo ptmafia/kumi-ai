@@ -29,7 +29,7 @@ export function workspaceRunCount(workspaceId: string): number {
   return n;
 }
 
-/** 停机排空第二阶段中止运行时记的原因：driveStudioRun 据此把运行落成 interrupted（而不是用户停止的 cancelled），
+/** 停机排空第二阶段中止运行时记的原因：driveKumiRun 据此把运行落成 interrupted（而不是用户停止的 cancelled），
  * 前端显示「服务升级中断了这次运行」并提供「继续」。 */
 export const SERVER_RESTART_REASON = "服务升级，运行被中断；可以点「继续」接着完成";
 
@@ -49,7 +49,7 @@ export function totalRunCount(): number {
 // 切换前最后一批修复（第四轮）·问题 2：父运行终止时，call_agent 派生的子运行必须
 // 被连带中止，不能变成孤儿。
 //
-// 根因：wiring.ts 的 cancelStudioRun/超时计时器只对它自己登记的顶层 lane 调用
+// 根因：wiring.ts 的 cancelKumiRun/超时计时器只对它自己登记的顶层 lane 调用
 // requestAbort——server/engine/tools.ts 的 call_agent 自建了另一个独立的
 // AgentLane 驱动子运行，父运行的中止完全不触达它。子运行早已登记进上面的
 // harnessRuns（并发计数表），释放动作在 tools.ts 的 finally 里——只有子运行自己的
@@ -58,7 +58,7 @@ export function totalRunCount(): number {
 // 位，让全新的合法运行也开始收到 429。
 //
 // 这两张表独立于上面 wiring.ts 私有的 harnessRunLanes（那张表只登记顶层运行，
-// 专供 cancelStudioRun/steerStudioRun 按 runId 做"是否允许单独 cancel/steer"的
+// 专供 cancelKumiRun/steerKumiRun 按 runId 做"是否允许单独 cancel/steer"的
 // 存在性判定，范围不变——子运行依然不能被单独 cancel/steer，这是本次改动明确
 // 不覆盖的已知缺口，见 wiring.ts 与 tools.ts 对应位置的注释）。这里是一份纯粹
 // 为级联中止服务的影子登记表，同时登记顶层运行与子运行，让 abortRunCascade 能
@@ -66,7 +66,7 @@ export function totalRunCount(): number {
 // ============================================================
 
 /** runId -> 该次运行正在使用的 AgentLane，顶层运行与 call_agent 子运行都要登记
- * （分别由 wiring.ts 的 driveStudioRun 与 tools.ts 的 call_agent 负责 set/delete，
+ * （分别由 wiring.ts 的 driveKumiRun 与 tools.ts 的 call_agent 负责 set/delete，
  * 生命周期与各自的 lane 完全对应）。 */
 export const cascadeLanes = new Map<string, AgentLane>();
 
@@ -87,18 +87,18 @@ export { cascadeParent };
  * 错误，直接跳到审批强制拒绝与子运行递归——两者都是幂等操作，对一个不存在/已经
  * 结束的 runId 调用不会有副作用。
  */
-/** 记录一次 requestAbort 的触发原因（超时/用户停止/轮数上限），供 driveStudioRun
+/** 记录一次 requestAbort 的触发原因（超时/用户停止/轮数上限），供 driveKumiRun
  * 收尾时决定 runs.error 的文案。原先是 wiring.ts 的私有表，挪到这里是因为
  * server/engine/generation.ts 的轮数守卫（挂在 harness 事件上，不在 wiring 里）也要
  * 写它。 */
 export const harnessCancelReasons = new Map<string, string>();
 
 /** runId -> 这次运行的 AbortController：取消 / 超时 / 排空中止时一并 abort，跟随它的操作（MCP 连接等）立即停下。
- * 由 wiring.ts 的 driveStudioRun 登记，运行落定后删除。 */
+ * 由 wiring.ts 的 driveKumiRun 登记，运行落定后删除。 */
 export const runAbortControllers = new Map<string, AbortController>();
 
 /** 带原因地取消一次运行：先记原因，再级联中止。lane 尚未建好（cascadeLanes 里
- * 没有）也没关系——原因已记下，driveStudioRun 在拿到 lane 后会读到并跳过/中止。 */
+ * 没有）也没关系——原因已记下，driveKumiRun 在拿到 lane 后会读到并跳过/中止。 */
 export function requestRunCancel(runId: string, reason: string): void {
   if (!harnessCancelReasons.has(runId)) harnessCancelReasons.set(runId, reason);
   abortRunCascade(runId);

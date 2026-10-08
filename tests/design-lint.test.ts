@@ -129,7 +129,7 @@ test("规则 4：带 danger 按钮的文件必须 import ConfirmDialog", () => {
 const IFRAME_ALLOWED = new Set(["src/components/AssetFrame.tsx"]);
 /**
  * 应用的运行窗口（spec 2026-10-06 §3）：应用在 Cloudflare 的另一个域名上，必须保留它自己的源——宿主桥按 event.origin
- * 认应用；不同源下 allow-same-origin 碰不到 Studio。只允许这一个文件、只允许这一串 sandbox。
+ * 认应用；不同源下 allow-same-origin 碰不到 Kumi。只允许这一个文件、只允许这一串 sandbox。
  */
 const APP_FRAME = "src/components/AppFrame.tsx";
 const APP_FRAME_SANDBOX = 'sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-downloads"';

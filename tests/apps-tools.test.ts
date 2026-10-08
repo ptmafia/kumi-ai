@@ -36,7 +36,7 @@ const { platformPublishConfig } = await import("../server/engine/cloudflare-plat
 const { parseManifest } = await import("../server/engine/apps/manifest");
 const { compileTools, toolNeedsApproval } = await import("../server/engine/tools");
 const { BACKGROUND_CONTEXT: cc } = await import("@earendil-works/pi-agent-core");
-import type { StudioToolContext } from "../server/engine/tools";
+import type { ToolContext } from "../server/engine/tools";
 import type { AgentHarnessToolInvocation } from "@earendil-works/pi-agent-core";
 
 const workspaceId = "ws_tools";
@@ -66,10 +66,10 @@ await apps.autoInstallForCreator(ctx, ref, {});
 
 await insertRow("sessions", { id: "s_tools", workspaceId, agentId, name: "s", createdAt: now(), updatedAt: now() });
 await insertRow("runs", { id: "run_tools", workspaceId, sessionId: "s_tools", status: "running", mode: "live", snapshot: "{}", createdAt: now() });
-const tcFor = (agent: string, c = ctx): StudioToolContext => ({ ctx: c, agentId: agent, runId: "run_tools", sessionId: "s_tools", skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agent], mcpServers: [], mcpConnections: [] });
+const tcFor = (agent: string, c = ctx): ToolContext => ({ ctx: c, agentId: agent, runId: "run_tools", sessionId: "s_tools", skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agent], mcpServers: [], mcpConnections: [] });
 const inv: AgentHarnessToolInvocation = { invocationId: "i", operationId: "run_tools", turnId: "t", getMemo: async () => undefined, setMemo: async () => {} };
 const appTools = async (agent: string, c = ctx) => (await compileTools(tcFor(agent, c))).filter((t) => t.name.startsWith("app_"));
-const run = async (tc: StudioToolContext, t: any, args: unknown) => JSON.parse(((await t.execute("c", args, () => {}, tc, inv, cc)).content as any[])[0].text);
+const run = async (tc: ToolContext, t: any, args: unknown) => JSON.parse(((await t.execute("c", args, () => {}, tc, inv, cc)).content as any[])[0].text);
 
 test("没给这个 Agent 开应用工具时不出现；开了以后按 manifest 编译出工具（名称、说明、参数）", async () => {
   assert.deepEqual(await appTools(agentId), []);

@@ -1,4 +1,4 @@
-// 内置 E2B 模式（用户反馈：独立执行服务进程太麻烦）：Studio 主进程直接用 e2b SDK 的 Sandbox 实现
+// 内置 E2B 模式（用户反馈：独立执行服务进程太麻烦）：Kumi 主进程直接用 e2b SDK 的 Sandbox 实现
 // pi-agent-core 的 ExecutionEnv，工作空间只需填一把 E2B API Key。
 //
 // 结构：

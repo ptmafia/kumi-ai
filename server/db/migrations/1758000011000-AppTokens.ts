@@ -1,7 +1,7 @@
 import type { MigrationInterface, QueryRunner } from "typeorm";
 
 /**
- * 应用令牌（docs/superpowers/specs/2026-10-06-apps-as-extensions-design.md §4.3 / §8.3）：工具后端回调 Studio 的短期令牌。
+ * 应用令牌（docs/superpowers/specs/2026-10-06-apps-as-extensions-design.md §4.3 / §8.3）：工具后端回调 Kumi 的短期令牌。
  * 只存 sha256；绑定空间、用户、应用与签发时的权限。幂等。
  */
 export class AppTokens1758000011000 implements MigrationInterface {

@@ -18,7 +18,7 @@ import {
 } from "@earendil-works/pi-agent-core";
 import type { Context } from "../store";
 import type { AgentConfig, Resource } from "../../shared/types";
-import type { StudioToolContext } from "./tools";
+import type { ToolContext } from "./tools";
 
 export const RUN_KEY = createContextKey<string>("kumi.runId");
 
@@ -26,7 +26,7 @@ export type RunRecord = {
   runId: string;
   ctx: Context;
   agent: Resource<AgentConfig>;
-  tc: StudioToolContext;
+  tc: ToolContext;
   lane?: AgentLane;
   sessionId: string;
   parentRunId?: string;

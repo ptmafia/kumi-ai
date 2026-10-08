@@ -1,4 +1,4 @@
-# Pi Studio 在 Kubernetes 上的多实例、零停机部署示例（docs/DEPLOY.md）。按需替换镜像、域名、存储类与密钥。
+# Kumi 在 Kubernetes 上的多实例、零停机部署示例（docs/DEPLOY.md）。按需替换镜像、域名、存储类与密钥。
 # 前提：PostgreSQL（DATABASE_URL）、可多节点读写的共享卷（ReadWriteMany，挂 DATA_DIR）。
 ---
 apiVersion: v1
@@ -19,7 +19,7 @@ metadata:
   name: kumi
 data:
   NODE_ENV: "production"
-  KUMI_PUBLIC_URL: "https://studio.example.com"
+  KUMI_PUBLIC_URL: "https://kumi.example.com"
   SESSION_STORE: "db"
   MIGRATE_ON_START: "false"
   TRUST_PROXY: "1"
@@ -86,7 +86,7 @@ spec:
       terminationGracePeriodSeconds: 660
       securityContext: { runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000 }
       containers:
-        - name: studio
+        - name: kumi
           image: registry.example.com/kumi:VERSION
           ports:
             - { name: http, containerPort: 3008 }

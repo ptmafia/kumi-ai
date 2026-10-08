@@ -27,7 +27,7 @@ const { projectRootOf } = await import("../server/engine/apps/project");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
-import type { StudioToolContext } from "../server/engine/tools";
+import type { ToolContext } from "../server/engine/tools";
 import type { AgentHarnessToolInvocation } from "@earendil-works/pi-agent-core";
 
 const backend = fakeE2bBackend();
@@ -75,7 +75,7 @@ async function session(ctx: Context, existing?: string) {
   const sid = existing ?? `s_ac_${++n}`;
   if (!existing) await insertRow("sessions", { id: sid, workspaceId: ws, agentId: agent.id, name: "s", createdAt: now(), updatedAt: now() });
   await insertRow("runs", { id: `run_${sid}`, workspaceId: ws, sessionId: sid, status: "running", mode: "live", snapshot: "{}", createdAt: now() });
-  const tc: StudioToolContext = { ctx, agentId: agent.id, runId: `run_${sid}`, sessionId: sid, skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agent.id], mcpServers: [], mcpConnections: [] };
+  const tc: ToolContext = { ctx, agentId: agent.id, runId: `run_${sid}`, sessionId: sid, skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agent.id], mcpServers: [], mcpConnections: [] };
   const setup = await prepareSandbox(ctx, sid, []);
   assert.ok("env" in setup);
   tc.env = setup.env;

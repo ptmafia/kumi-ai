@@ -132,7 +132,7 @@ export function createApiClient(deps: ApiClientDeps) {
   }
 
   /** 幂等 GET 遇到网关错误或网络错误，重试一次。
-   * 任何方法遇到 Studio 自己回的 503 + Retry-After（实例在排空 / 启动中，请求被拒在执行之前）也重试一次：
+   * 任何方法遇到 Kumi 自己回的 503 + Retry-After（实例在排空 / 启动中，请求被拒在执行之前）也重试一次：
    * 负载均衡会把重试送到别的实例（滚动发布时用户点发送不会失败）。 */
   async function withRetry(path: string, options: ApiOptions, json: boolean): Promise<Response> {
     const idempotent = (options.method ?? "GET").toUpperCase() === "GET";

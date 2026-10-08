@@ -117,7 +117,7 @@ export function builtinStreamSimple(providerId: string): StreamImpl {
   return withMandatoryReasoningRetry(withSafeFetch((m, c, o) => base.streamSimple.call(base, m, c, o)));
 }
 
-/** 把 protocol=builtin 的 provider 资源包装成 pi-ai Provider，供 createStudioModels 注册。 */
+/** 把 protocol=builtin 的 provider 资源包装成 pi-ai Provider，供 createKumiModels 注册。 */
 export function buildBuiltinProvider(ctx: Context, providerResource: Resource): Provider {
   const base = baseProvider(providerResource.data.builtinProvider);
   const resourceId = providerResource.id;

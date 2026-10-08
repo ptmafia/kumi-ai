@@ -85,10 +85,10 @@ test("imageRetryDelay：4xx 不重试；网络错误与 5xx 退避重试，最�
   assert.equal(imageRetryDelay(502, IMAGE_MAX_RETRIES), null);
 });
 
-test("连接失败页（SaaS）：「无法连接 Studio 服务」「请检查网络，正在自动重试…」，附原因与「立即重试」", () => {
+test("连接失败页（SaaS）：「无法连接 Kumi」「请检查网络，正在自动重试…」，附原因与「立即重试」", () => {
   const html = renderToStaticMarkup(h(OfflineScreen, { error: "服务暂时不可用，请稍后重试", onRetry: async () => {} }));
   assert.match(html, new RegExp(OFFLINE_TEXT.title));
-  assert.equal(OFFLINE_TEXT.title, "无法连接 Studio 服务");
+  assert.equal(OFFLINE_TEXT.title, "无法连接 Kumi");
   assert.match(html, /请检查网络，正在自动重试…/);
   assert.match(html, /服务暂时不可用/);
   assert.match(html, />立即重试<\/button>/);

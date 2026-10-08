@@ -446,6 +446,102 @@ try {
       await shot(`分栏-${l}`);
     });
   }
+  // 设计走查 C-02：离开底部时「回到最新」在输入框底栏里，不浮在滚动区上——
+  // 把每张卡片的底边贴到滚动区底边，滚动区里看得见的卡片按钮都不被任何东西盖住，「回到最新」与滚动区不相交
+  for (const vp of VIEWPORTS) {
+    await page.setViewportSize({ width: vp.width, height: vp.height });
+    await step(`回到最新不盖卡片-${vp.name}`, async () => {
+      await page.goto(base + `/#/c/${sid}`);
+      await page.reload();
+      await page.locator("[data-transcript]").waitFor({ timeout: 15000 });
+      await page.locator("[data-card]").first().waitFor({ timeout: 15000 });
+      const cards = page.locator("[data-card]");
+      const n = await cards.count();
+      let seen = 0;
+      for (let i = 0; i < n; i++) {
+        await cards.nth(i).evaluate((el) => el.scrollIntoView({ block: "end" }));
+        await page.waitForTimeout(150);
+        const r = await page.evaluate((i) => {
+          const card = document.querySelectorAll("[data-card]")[i];
+          const jump = document.querySelector("[data-slot=jump-to-latest]");
+          const scroller = card.closest("[class*=overflow-y-auto]");
+          const out = { jump: !!jump, overlap: 0, covered: [] };
+          if (jump && scroller) out.overlap = Math.max(0, scroller.getBoundingClientRect().bottom - jump.getBoundingClientRect().top);
+          const sr = scroller ? scroller.getBoundingClientRect() : { top: 0, bottom: innerHeight };
+          for (const b of card.querySelectorAll("button")) {
+            const br = b.getBoundingClientRect();
+            // 只看在滚动区里完整露出的按钮（滚到页头下面、滚动区外面的本来就看不见）
+            if (br.width < 2 || br.top < sr.top || br.bottom > sr.bottom) continue;
+            const hit = document.elementFromPoint(br.left + br.width / 2, br.top + br.height / 2);
+            if (hit && !b.contains(hit) && !card.contains(hit)) out.covered.push(`${(b.textContent || b.getAttribute("aria-label") || "").trim().slice(0, 16)} ← ${(hit.textContent || hit.tagName).trim().slice(0, 16)}`);
+          }
+          return out;
+        }, i);
+        checks++;
+        if (r.jump) seen++;
+        if (r.overlap > 0) errors.push(`[回到最新-${vp.name}] 第 ${i + 1} 张卡片：「回到最新」与滚动区重叠 ${Math.round(r.overlap)}px`);
+        for (const c of r.covered) errors.push(`[回到最新-${vp.name}] 第 ${i + 1} 张卡片的按钮被盖住：${c}`);
+      }
+      if (!seen) throw new Error("卡片底边贴到滚动区底边时，「回到最新」一次都没出现（应在离开底部时出现）");
+      await shot(`回到最新-${vp.name}`);
+    });
+  }
+  // 设计走查 C-06：日文界面的词组断行只管界面文案；对比卡片里的中文正文在中文、日文界面下折行一样（行数相同）
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await step("日文界面不改变卡片里中文正文的折行", async () => {
+    const heights = {};
+    for (const l of ["zh", "ja"]) {
+      await setLocale(l);
+      await page.goto(base + `/#/c/${sid}`);
+      await page.reload();
+      const card = page.locator("[data-card=compare]").first();
+      await card.waitFor({ timeout: 15000 });
+      await card.evaluate((el) => el.scrollIntoView({ block: "start" }));
+      await page.waitForTimeout(300);
+      // 第 2 版是长正文：量正文的行数（高度 / 行高），没展开时被 line-clamp 截在 8 行
+      heights[l] = await card.evaluate((el) => {
+        const p = [...el.querySelectorAll("p")].find((x) => /满 300 减 80 的力度/.test(x.textContent || ""));
+        if (!p) return null;
+        // 每一行开头是第几个字（按字符的位置量折行点），比较行数也比较折在哪
+        const lines = () => {
+          const starts = [];
+          let lastTop = -1;
+          let i = 0;
+          const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+          for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+            for (let k = 0; k < n.data.length; k++, i++) {
+              const r = document.createRange();
+              r.setStart(n, k);
+              r.setEnd(n, k + 1);
+              const top = Math.round(r.getBoundingClientRect().top);
+              if (top > lastTop + 2) {
+                starts.push(i);
+                lastTop = top;
+              }
+            }
+          }
+          return starts.join(",");
+        };
+        const now = lines();
+        // 对照：模拟修复前（日文界面的词组断行与严格禁则也套在内容上）
+        p.style.wordBreak = "auto-phrase";
+        p.style.lineBreak = "strict";
+        const before = lines();
+        p.style.wordBreak = "";
+        p.style.lineBreak = "";
+        return { now, before };
+      });
+      await shot(`对比卡片-中文正文-${l}`, card);
+    }
+    checks++;
+    if (!heights.zh || !heights.ja) throw new Error("没找到对比卡片的长正文");
+    // 日文界面用日文字体（字宽与标点宽度不同），折行点不会和中文界面完全一样；要求的是不再按日文词组提前折行：
+    // 行数比「套用词组断行」少，并且和中文界面最多差一行
+    const count = (x) => x.split(",").length;
+    if (!(count(heights.ja.now) < count(heights.ja.before)) || Math.abs(count(heights.ja.now) - count(heights.zh.now)) > 1)
+      errors.push(`[日文断行] 中文正文：中文界面 ${count(heights.zh.now)} 行，日文界面 ${count(heights.ja.now)} 行，套用词组断行 ${count(heights.ja.before)} 行`);
+    console.log(`  对比卡片长正文的折行点（每行第一个字的序号）：中文界面 ${heights.zh.now}；日文界面 ${heights.ja.now}；日文界面若套用词组断行 ${heights.ja.before}`);
+  });
   await setLocale("zh");
   await page.setViewportSize({ width: 1280, height: 800 });
 

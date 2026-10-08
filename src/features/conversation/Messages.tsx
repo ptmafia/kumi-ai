@@ -189,7 +189,7 @@ export function UserMessage({ text, skill, createdAt, siblings, label, onSwitch,
         </DialogContent>
       </Dialog>
       {text && (
-        <div className="max-w-[80%] rounded-xl rounded-br-xs bg-user-bubble px-3.5 py-2 text-body whitespace-pre-wrap break-words text-ink">
+        <div data-content className="max-w-[80%] rounded-xl rounded-br-xs bg-user-bubble px-3.5 py-2 text-body whitespace-pre-wrap break-words text-ink">
           {skill && text.startsWith(`/${skill}`) ? (
             <>
               <span data-skill-chip={skill} className="mr-1.5 inline-flex items-center gap-1 rounded-md bg-accent-soft px-1.5 align-[1px] text-caption text-accent-ink">

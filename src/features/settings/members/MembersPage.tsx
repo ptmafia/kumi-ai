@@ -416,8 +416,8 @@ function MemberDrawer({ open, onClose, onAdded }: { open: boolean; onClose: () =
                   {t("取消")}
                 </Button>
                 <Button type="submit" form="member-form" disabled={!canSubmit}>
-                  {saving && <Spinner label={t("生成中…")} className="size-3.5" />}
-                  {t("生成邀请链接")}
+                  {saving && <Spinner aria-hidden className="size-3.5" />}
+                  {saving ? t("生成中…") : t("生成邀请链接")}
                 </Button>
               </>
             )}
@@ -472,7 +472,7 @@ export function RoleCards({ value, onChange }: { value: "editor" | "member" | "v
               aria-checked={on}
               onClick={() => onChange(r.value)}
               className={cn(
-                "flex items-start gap-2.5 rounded-lg border px-3 py-2.5 text-left outline-none transition-colors focus-visible:shadow-focus",
+                "flex items-start gap-2.5 rounded-lg border px-3 py-2.5 text-left outline-none transition-colors duration-fast ease-standard focus-visible:shadow-focus",
                 on ? "border-ink bg-selected" : "border-border-soft bg-surface hover:bg-hover",
               )}
             >
@@ -555,8 +555,8 @@ function ReissueDialog({ invite, onClose, onDone }: { invite: PendingInvite; onC
                 {t("取消")}
               </Button>
               <Button disabled={busy} onClick={() => void reissue()}>
-                {busy && <Spinner label={t("生成中…")} className="size-3.5" />}
-                {t("重新生成链接")}
+                {busy && <Spinner aria-hidden className="size-3.5" />}
+                {busy ? t("生成中…") : t("重新生成链接")}
               </Button>
             </>
           )}

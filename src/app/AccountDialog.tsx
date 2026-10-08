@@ -34,7 +34,7 @@ export function validatePassword(d: PasswordDraft): Partial<Record<keyof Passwor
 export function AccountDialog({ user, open, onClose }: { user: Bootstrap["user"]; open: boolean; onClose: () => void }) {
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-lg">
+      <DialogContent>
         <DialogHeader>
           <DialogTitle>{t("账号设置")}</DialogTitle>
           <DialogDescription>{t("修改显示名与登录密码。")}</DialogDescription>
@@ -127,7 +127,7 @@ export function AccountBody({ user }: { user: Bootstrap["user"] }) {
           }}
         >
           <FormRow id="account-name" label={t("显示名")} help={t("工作空间成员看到的名字。")} error={nameError ?? undefined}>
-            {(a) => <Input {...a} value={name} maxLength={60} autoComplete="name" onChange={(e) => setName(e.target.value)} />}
+            {(a) => <Input {...a} autoFocus value={name} maxLength={60} autoComplete="name" onChange={(e) => setName(e.target.value)} />}
           </FormRow>
           {/* 分块表单：这一块的按钮右对齐放在块末尾（docs/ui-patterns.md「按钮位置」第 4 条）；两块都用次要样式，对话框里没有唯一的主操作 */}
           <FormActions>

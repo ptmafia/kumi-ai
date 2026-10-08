@@ -443,5 +443,8 @@ const dict: Record<string, string> = {
   "Agent 专属：选择 Agent": "Agent-specific: choose an agent",
   "MCP 工具": "MCP tools",
   "只有勾选的工具能被绑定这个服务的 Agent 使用": "Only checked tools can be used by agents attached to this server",
+  "断开工作空间的连接？": "Disconnect for the whole workspace?",
+  "断开后，所有成员经这个集成的调用都会失败，直到所有者重新填写凭据或授权。": "After you disconnect, calls through this integration fail for everyone until the owner enters credentials or authorizes again.",
+  "断开失败：": "Couldn't disconnect: ",
 };
 export default dict;

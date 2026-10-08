@@ -183,7 +183,26 @@ export function AuditPage({ data }: { data: Bootstrap }) {
       {load.status === "error" && <LoadError what={t("审计日志")} message={load.message} onRetry={first} />}
       {load.status === "ready" && load.entries.length === 0 &&
         (filtered ? (
-          <EmptyState className="flex-none" icon={ScrollText} title={t("没有符合条件的记录")} description={t("换个时间范围，或清除筛选。")} />
+          <EmptyState
+            className="flex-none"
+            icon={ScrollText}
+            title={t("没有符合条件的记录")}
+            description={t("换个时间范围，或清除筛选。")}
+            action={
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setFromDay("");
+                  setToDay("");
+                  setActor(ALL);
+                  setAction(ALL);
+                }}
+              >
+                {t("清空筛选")}
+              </Button>
+            }
+          />
         ) : (
           <EmptyState className="flex-none" icon={ScrollText} title={t("暂无审计记录")} description={t("成员改动资产、成员、分享、API Key 或工作空间设置后，这里会出现记录。")} />
         ))}
@@ -245,14 +264,14 @@ export function AuditPage({ data }: { data: Bootstrap }) {
               <>
                 <span className="text-caption text-err-fg">{t("加载更多失败：{message}", { message: load.moreError })}</span>
                 <Button size="sm" variant="secondary" disabled={more} onClick={() => void loadMore(load.entries)}>
-                  {more && <Spinner label={t("正在加载…")} className="size-3.5" />}
-                  {t("重试")}
+                  {more && <Spinner aria-hidden className="size-3.5" />}
+                  {more ? t("正在加载…") : t("重试")}
                 </Button>
               </>
             ) : load.hasMore ? (
               <Button size="sm" variant="secondary" disabled={more} onClick={() => void loadMore(load.entries)}>
-                {more && <Spinner label={t("正在加载…")} className="size-3.5" />}
-                {t("加载更多")}
+                {more && <Spinner aria-hidden className="size-3.5" />}
+                {more ? t("正在加载…") : t("加载更多")}
               </Button>
             ) : (
               <span className="text-caption text-ink-3">{t("已经是全部记录")}</span>

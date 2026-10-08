@@ -150,7 +150,7 @@ export function FilterRow({ className, children, ...props }: React.ComponentProp
   return (
     <div
       className={cn(
-        "flex items-center gap-3 md:flex-wrap max-md:-mx-4 max-md:overflow-x-auto max-md:px-4 max-md:[scrollbar-width:none] max-md:*:shrink-0",
+        "flex items-center gap-3 md:flex-wrap max-md:-mx-4 max-md:overflow-x-auto max-md:scroll-fade-x max-md:px-4 max-md:[scrollbar-width:none] max-md:*:shrink-0",
         className,
       )}
       {...props}

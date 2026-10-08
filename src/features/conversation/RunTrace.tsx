@@ -22,7 +22,7 @@ export function RunTraceDialog({ runId, open, onClose }: { runId: string | null;
   }, [open, runId]);
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-2xl">
+      <DialogContent size="xl">
         <DialogHeader>
           <DialogTitle>{t("运行追踪")}</DialogTitle>
           <DialogDescription>{t("这次运行每一步的耗时和状态（敏感信息已隐藏）。")}</DialogDescription>

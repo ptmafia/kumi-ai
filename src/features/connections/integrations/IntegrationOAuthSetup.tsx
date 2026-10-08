@@ -132,8 +132,8 @@ export function OAuthSetupSteps({
           <div className="flex flex-wrap items-center gap-2">
             <p className="m-0 flex-1 text-caption text-ink-2">{t("请工作空间所有者完成设置：这一步要填平台给的 Client ID 与 Client Secret。")}</p>
             <Button size="sm" variant="secondary" disabled={busy !== null} onClick={onRequestSetup}>
-              {busy === "request" && <Spinner label={t("处理中…")} className="size-3.5" />}
-              {t("通知所有者")}
+              {busy === "request" && <Spinner aria-hidden className="size-3.5" />}
+              {busy === "request" ? t("处理中…") : t("通知所有者")}
             </Button>
           </div>
         )}

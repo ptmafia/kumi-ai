@@ -1,5 +1,6 @@
 /** 评估接口的返回（与 server/evals/service.ts 对应） */
 import type { EvalMetricKey, EvalMetricSpec } from "../../../shared/types";
+import type { CaseBaseline, ScoreCompare, ToneTally } from "../../../shared/eval-compare";
 
 export type JudgeConfig = { providerId: string; model: string };
 export type EvalStatus = { available: boolean; judge: (JudgeConfig & { name: string }) | null; providers: { id: string; name: string; model: string }[]; isOwner: boolean };
@@ -23,6 +24,7 @@ export type EvalRun = {
   createdAt: number;
   finishedAt: number | null;
   previous?: { id: string; createdAt: number; summary: EvalRunSummary } | null;
+  comparison?: { baseline: ToneTally | null; previous: ToneTally | null } | null;
 };
 export type EvalResult = {
   id: string;
@@ -42,6 +44,8 @@ export type EvalResult = {
   finishedAt: number | null;
   hidden: boolean;
   inputHidden: boolean;
+  vsBaseline?: (ScoreCompare & { at: number }) | null;
+  vsPrevious?: ScoreCompare | null;
 };
 export type EvalRunDetail = EvalRun & { results: EvalResult[] };
 export type AgentQuality = {
@@ -55,5 +59,5 @@ export type AgentQuality = {
   policy: { enabled: boolean; samplePercent: number };
 };
 export type EvalPolicy = { agentId: string; enabled: boolean; samplePercent: number; metrics: EvalMetricSpec[]; judge: Partial<JudgeConfig> };
-export type EvalSetCase = { id: string; input: string; expectedOutput?: string; context?: string[]; expectedTools?: string[]; tags?: string[]; sourceRunId?: string };
+export type EvalSetCase = { id: string; input: string; expectedOutput?: string; context?: string[]; expectedTools?: string[]; tags?: string[]; sourceRunId?: string; baseline?: CaseBaseline };
 export type EvalSet = { id: string; name: string; permission: string; data: { cases: EvalSetCase[]; description?: string } };

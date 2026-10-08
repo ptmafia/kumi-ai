@@ -17,6 +17,7 @@ import { onRunFinished } from "../engine/run-hooks";
 import { makeJudge, providerCompleter, type Completer } from "./deepeval";
 import { casePassed, scoreCase, type EvalCase, type MetricResult, type MetricSpec } from "./metrics";
 import { recordOfRun } from "./records";
+import { baselineOf, compareScores, tallyTones, type CaseBaseline, type ScoreCompare, type ToneTally } from "../../shared/eval-compare.ts";
 
 // ---------------- 评判模型 ----------------
 
@@ -90,6 +91,15 @@ export const evalCaseSchema = z.object({
   expectedTools: z.array(z.string().trim().min(1).max(200)).max(30).optional(),
   tags: z.array(z.string().trim().min(1).max(40)).max(10).optional(),
   sourceRunId: z.string().max(64).optional(),
+  /** 加入评估集时那次评估的分数（K-18：回归与它逐条对比） */
+  baseline: z
+    .object({
+      at: z.number(),
+      passed: z.boolean().nullable(),
+      evalRunId: z.string().max(64).optional(),
+      scores: z.array(z.object({ id: z.string().max(64), key: z.string().max(40), name: z.string().max(200), score: z.number().min(0).max(1) })).min(1).max(20),
+    })
+    .optional(),
 });
 export type EvalSetCase = z.infer<typeof evalCaseSchema> & { id: string };
 export const CASES_MAX = 500;
@@ -293,7 +303,7 @@ export async function createEvalRun(
         caseId: c.id,
         input: c.input,
         expectedOutput: c.expectedOutput ?? "",
-        data: JSON.stringify({ index: i + 1, context: c.context, expectedTools: c.expectedTools, actor: ctx.userId }),
+        data: JSON.stringify({ index: i + 1, context: c.context, expectedTools: c.expectedTools, actor: ctx.userId, ...(c.baseline ? { baseline: c.baseline } : {}) }),
         createdAt: run.createdAt + i,
       }),
     );
@@ -423,7 +433,14 @@ async function evalRunFor(ctx: Context, id: string): Promise<EvalRunRow> {
   return run!;
 }
 
-export type EvalRunView = Omit<EvalRunRow, "config" | "summary"> & { config: RunConfig; summary: EvalRunSummary; agentName: string; previous?: { id: string; createdAt: number; summary: EvalRunSummary } | null };
+export type EvalRunView = Omit<EvalRunRow, "config" | "summary"> & {
+  config: RunConfig;
+  summary: EvalRunSummary;
+  agentName: string;
+  previous?: { id: string; createdAt: number; summary: EvalRunSummary } | null;
+  /** 评估集回归：逐条与加入时的分数、与上一次相比的改善 / 退步 / 持平条数（K-18）；其他类型为 null */
+  comparison?: { baseline: ToneTally | null; previous: ToneTally | null } | null;
+};
 export type EvalResultView = {
   id: string;
   status: string;
@@ -444,6 +461,10 @@ export type EvalResultView = {
   hidden: boolean;
   /** 输入与期望输出也看不到（真实记录看不到会话；评估集重跑看不到评估集） */
   inputHidden: boolean;
+  /** 评估集回归：与这条用例加入评估集时的分数相比（at 是那次评估的时间） */
+  vsBaseline?: (ScoreCompare & { at: number }) | null;
+  /** 评估集回归：与上一次重跑同一用例相比 */
+  vsPrevious?: ScoreCompare | null;
 };
 
 const runView = (r: EvalRunRow, agentName: string): EvalRunView => ({ ...r, config: JSON.parse(r.config || "{}"), summary: JSON.parse(r.summary || "{}"), agentName });
@@ -504,14 +525,44 @@ export async function getEvalRun(ctx: Context, id: string): Promise<EvalRunView 
     where: { workspaceId: ctx.workspaceId, agentId: run.agentId, kind: run.kind, status: "completed", createdAt: LessThan(run.createdAt), ...(run.setId ? { setId: run.setId } : {}) },
     order: { createdAt: "DESC" },
   });
+  const views = await resultViews(ctx, run, rows);
+  let comparison: EvalRunView["comparison"] = null;
+  if (run.kind === "dataset") {
+    const before = new Map<string, MetricResult[]>();
+    if (prev)
+      for (const p of await repo(EvalResults).find({ where: { evalRunId: prev.id, status: "done" }, select: { id: true, caseId: true, scores: true } }))
+        if (p.caseId) before.set(p.caseId, JSON.parse(p.scores || "[]"));
+    let anyBaseline = false;
+    views.forEach((v, i) => {
+      const base = (JSON.parse(rows[i].data || "{}").baseline ?? null) as CaseBaseline | null;
+      if (base) anyBaseline = true;
+      const now = v.status === "done" ? (JSON.parse(rows[i].scores || "[]") as MetricResult[]) : [];
+      const vb = base ? compareScores(base.scores, now) : null;
+      v.vsBaseline = vb && base ? { ...vb, at: base.at } : null;
+      const p = v.caseId ? before.get(v.caseId) : undefined;
+      v.vsPrevious = p ? compareScores(p, now) : null;
+    });
+    comparison = {
+      baseline: anyBaseline ? tallyTones(views.map((v) => v.vsBaseline?.tone)) : null,
+      previous: prev ? tallyTones(views.map((v) => v.vsPrevious?.tone)) : null,
+    };
+  }
   return {
     ...runView(run, agent.name),
     previous: prev && run.kind !== "auto" ? { id: prev.id, createdAt: prev.createdAt, summary: JSON.parse(prev.summary || "{}") } : null,
-    results: await resultViews(ctx, run, rows),
+    comparison,
+    results: views,
   };
 }
 
-/** 闭环：一条评估结果变成评估集用例（期望输出默认用这次的回答，可改） */
+/** 一条评估结果的分数作为用例基线（打完分的才有） */
+const baselineOfRow = (row: EvalResultRow): CaseBaseline | undefined =>
+  row.status === "done" ? baselineOf({ scores: JSON.parse(row.scores || "[]"), passed: row.passed, at: row.finishedAt ?? row.createdAt, evalRunId: row.evalRunId }) : undefined;
+
+/**
+ * 闭环：一条评估结果变成评估集用例。没给期望输出时，只有这次评估通过才用这次回答当期望输出——
+ * 低分回答当标准会让「正确性」奖励错误（K-16）。用例记下这次的分数，回归时逐条对比（K-18）。
+ */
 export async function resultToSet(ctx: Context, resultId: string, b: { setId: string; expectedOutput?: string }): Promise<Resource> {
   requireEdit(ctx);
   const row = await repo(EvalResults).findOne({ where: { id: resultId, workspaceId: ctx.workspaceId } });
@@ -524,25 +575,32 @@ export async function resultToSet(ctx: Context, resultId: string, b: { setId: st
   return appendEvalSetCases(ctx, b.setId, [
     {
       input: view.input.slice(0, 8000),
-      ...(b.expectedOutput !== undefined ? (b.expectedOutput.trim() ? { expectedOutput: b.expectedOutput } : {}) : view.actualOutput ? { expectedOutput: view.actualOutput.slice(0, 20_000) } : {}),
+      ...(b.expectedOutput !== undefined ? (b.expectedOutput.trim() ? { expectedOutput: b.expectedOutput } : {}) : row!.passed === true && view.actualOutput ? { expectedOutput: view.actualOutput.slice(0, 20_000) } : {}),
       ...(tools.length ? { expectedTools: tools.slice(0, 30) } : {}),
       ...(row!.sourceRunId ? { sourceRunId: row!.sourceRunId } : {}),
+      ...(baselineOfRow(row!) ? { baseline: baselineOfRow(row!) } : {}),
     },
   ]);
 }
 
-/** 闭环：直接把一次运行记录加入评估集 */
+/**
+ * 闭环：直接把一次运行记录加入评估集。不知道这次回答好不好，所以不默认当期望输出（K-16）；
+ * 这次运行评过分的话，用最近一次的分数作基线（K-18）。
+ */
 export async function runToSet(ctx: Context, runId: string, b: { setId: string; expectedOutput?: string }): Promise<Resource> {
   requireEdit(ctx);
   const rec = await recordOfRun(ctx, runId);
   if (!rec.input) fail(400, "这次运行没有用户输入");
   const tools = [...new Set((rec.toolsCalled ?? []).map((t) => t.name))];
+  const scored = await repo(EvalResults).findOne({ where: { workspaceId: ctx.workspaceId, sourceRunId: runId, caseId: IsNull(), status: "done" }, order: { finishedAt: "DESC" } });
+  const baseline = scored ? baselineOfRow(scored) : undefined;
   return appendEvalSetCases(ctx, b.setId, [
     {
       input: rec.input.slice(0, 8000),
-      ...(b.expectedOutput !== undefined ? (b.expectedOutput.trim() ? { expectedOutput: b.expectedOutput } : {}) : rec.actualOutput ? { expectedOutput: rec.actualOutput.slice(0, 20_000) } : {}),
+      ...(b.expectedOutput?.trim() ? { expectedOutput: b.expectedOutput } : {}),
       ...(tools.length ? { expectedTools: tools.slice(0, 30) } : {}),
       sourceRunId: runId,
+      ...(baseline ? { baseline } : {}),
     },
   ]);
 }

@@ -203,7 +203,7 @@ const labelOfMetricName = (name: string) => metricLabel({ key: name, name });
 export function AgentQualityView({ agentId, canRun, onEvaluate, compact = false }: { agentId: string; canRun: boolean; onEvaluate?: (agentId: string) => void; compact?: boolean }) {
   const [q, setQ] = useState<AgentQuality | null>(null);
   const [error, setError] = useState("");
-  const [adding, setAdding] = useState<{ resultId: string; expected: string } | null>(null);
+  const [adding, setAdding] = useState<{ resultId: string; answer: string; passed: boolean | null } | null>(null);
   useEffect(() => {
     api<AgentQuality>(`/evals/agents/${encodeURIComponent(agentId)}/quality?days=30`)
       .then(setQ)
@@ -291,7 +291,7 @@ export function AgentQualityView({ agentId, canRun, onEvaluate, compact = false 
                     </Button>
                   )}
                   {!r.hidden && canRun && (
-                    <Button variant="ghost" size="sm" onClick={() => setAdding({ resultId: r.id, expected: r.actualOutput })}>
+                    <Button variant="ghost" size="sm" onClick={() => setAdding({ resultId: r.id, answer: r.actualOutput, passed: r.passed })}>
                       {t("加入评估集")}
                     </Button>
                   )}
@@ -301,7 +301,7 @@ export function AgentQualityView({ agentId, canRun, onEvaluate, compact = false 
           </ul>
         )}
       </section>
-      {adding && <AddToSetDialog source={{ resultId: adding.resultId }} defaultExpected={adding.expected} onClose={() => setAdding(null)} />}
+      {adding && <AddToSetDialog source={{ resultId: adding.resultId }} answer={adding.answer} passed={adding.passed} onClose={() => setAdding(null)} />}
     </div>
   );
 }

@@ -12,7 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import type { Bootstrap } from "../../../shared/types";
 import { ShareDialog } from "../assets/ShareDialog";
-import { parseCases } from "./model";
+import { metricLabel, parseCases } from "./model";
 import { StartEvalDialog } from "./parts";
 import type { EvalSet, EvalSetCase } from "./types";
 import { t } from "@/lib/i18n";
@@ -158,6 +158,7 @@ export function EvalSetPage({ setId, data }: { setId: string; data: Bootstrap })
                       c.expectedOutput ? t("期望：{text}", { text: c.expectedOutput }) : t("没有期望输出"),
                       c.expectedTools?.length ? t("工具：{names}", { names: c.expectedTools.join("、") }) : "",
                       c.context?.length ? t("参考资料 {n} 条", { n: c.context.length }) : "",
+                      c.baseline ? t("加入时：{scores}", { scores: c.baseline.scores.map((m) => `${metricLabel(m)} ${m.score.toFixed(2)}`).join("、") }) : "",
                     ]
                       .filter(Boolean)
                       .join(" · ")}
@@ -233,6 +234,7 @@ function CaseDialog({ initial, onClose, onSave }: { initial: EvalSetCase | null;
       ...(list(tools, /[,，、]/).length ? { expectedTools: list(tools, /[,，、]/) } : {}),
       ...(list(context, /\n\s*\n/).length ? { context: list(context, /\n\s*\n/) } : {}),
       ...(initial?.sourceRunId ? { sourceRunId: initial.sourceRunId } : {}),
+      ...(initial?.baseline ? { baseline: initial.baseline } : {}),
     });
     setBusy(false);
   };

@@ -54,7 +54,7 @@
 | GET / PATCH / DELETE | /sessions/:id                | 读取、重命名或归档、删除                 |
 | GET                  | /sessions/:id/export         | JSON 导出                                |
 | POST                 | /sessions/:id/runs           | input 字符串开始运行，返回 runId         |
-| GET                  | /runs/:id/spans              | 这次运行的遥测 span：`studio.run` 根 span（子 Agent 为 `studio.subagent`）与挂在其下的 harness 钩子 span；属性已脱敏 |
+| GET                  | /runs/:id/spans              | 这次运行的遥测 span：`kumi.run` 根 span（子 Agent 为 `kumi.subagent`）与挂在其下的 harness 钩子 span；属性已脱敏 |
 | GET                  | /sessions/:id/tree           | 会话树：节点（lane 归属、预览、标签）、主分支 tip、每条用户消息的兄弟信息 |
 | POST                 | /sessions/:id/navigate       | `{ targetId }` 把主分支 tip 切到某个条目（null 回到起点）；运行中 409 |
 | POST                 | /sessions/:id/resend         | `{ entryId, input? }` 从主分支上的用户消息重发（input 缺省 = 原文，即重新生成），形成兄弟分支，返回 runId |
@@ -100,7 +100,7 @@
 
 ```bash
 curl -N -X POST "http://127.0.0.1:3008/api/agents/<agentId>/runs?stream=1" \
-  -H "Authorization: Bearer pi_xxx" \
+  -H "Authorization: Bearer kumi_xxx" \
   -H "Content-Type: application/json" \
   -H "Idempotency-Key: your-unique-key" \
   -d '{"input":"帮我分析这周的投放数据"}'

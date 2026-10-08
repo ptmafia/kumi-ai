@@ -56,7 +56,7 @@ test("StudioModels 不把 apiKey 暴露在模型对象上", async () => {
 test("demo provider 不进入模型列表", async () => {
   const models = await createStudioModels(ctx);
   assert.equal(
-    models.getModels().some((x) => x.provider === "studio-demo"),
+    models.getModels().some((x) => x.provider === "kumi-demo"),
     false,
   );
 });

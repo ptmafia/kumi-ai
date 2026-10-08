@@ -1,6 +1,6 @@
 ---
 name: app-creator
-description: 创建或改进 Pi Kumi 应用（Web 应用）。当用户要求"做一个应用 / 做个小工具 / 做一个能调用 Agent 的页面 / 把这个流程做成应用 / 改进某个应用"时使用。应用在沙箱里用模板开发、构建，用 publish_app 发布后自动安装并固定到侧边栏的「应用」里，可以分享给工作空间的成员，并能以使用者身份调用 Agent、调用系统集成（Google、Slack 等外部平台）、保存数据、读写资产库。
+description: 创建或改进 Kumi 应用（Web 应用）。当用户要求"做一个应用 / 做个小工具 / 做一个能调用 Agent 的页面 / 把这个流程做成应用 / 改进某个应用"时使用。应用在沙箱里用模板开发、构建，用 publish_app 发布后自动安装并固定到侧边栏的「应用」里，可以分享给工作空间的成员，并能以使用者身份调用 Agent、调用系统集成（Google、Slack 等外部平台）、保存数据、读写资产库。
 metadata:
   builtin: "true"
   version: "1.3"
@@ -39,7 +39,7 @@ metadata:
    ```
    每次发布前更新它（尤其是「关键决定」和「待办」），它会随源码一起保存。
 4. **写应用**：界面要完整可用，有加载中、空状态、出错状态；适配窄屏；文案用用户的语言；外观按下文「界面风格」，和 Kumi 主界面一致。
-5. **构建并自查**：`npm run build`；需要看效果时 `npx vite preview --host 0.0.0.0 --port 4173` 后用 `preview_app` 预览。预览里连不上 Kumi（`kumi.ready()` 报错，模板会显示「请在 Pi Kumi 的应用页里打开」），只有发布后在 Kumi 里打开才能调用。
+5. **构建并自查**：`npm run build`；需要看效果时 `npx vite preview --host 0.0.0.0 --port 4173` 后用 `preview_app` 预览。预览里连不上 Kumi（`kumi.ready()` 报错，模板会显示「请在 Kumi 的应用页里打开」），只有发布后在 Kumi 里打开才能调用。
 6. **发布**：`publish_app`，`path` 填构建产物目录（例如 `/home/user/projects/<应用名>/dist`），`name` 填应用名，`changes` 写这一版做了什么（第一版写「首个版本：……」）。
    `publish_app` 会自己去项目根目录（dist 的上一级）读 `kumi-app.json` 和 `tools.js`。不要把它们复制进 dist：dist 里的文件都会公开。发布后应用自动安装并固定到侧边栏的「应用」里，告诉用户在那里打开，并说明它申请了哪些权限。
 7. **改进**：改代码、更新 `APP_NOTES.md` 后再次 `publish_app` 就是新版本（同一个会话里用同一个 name，或任何时候传 `appId`），`changes` 里用一两句话写这一版改了什么（会进版本历史）；使用者的安装和数据都保留。新版本多申请的权限要使用者下次打开时确认。

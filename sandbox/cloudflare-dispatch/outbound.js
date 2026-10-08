@@ -1,5 +1,5 @@
 /**
- * Pi Kumi 应用的 outbound Worker（Workers for Platforms，spec 2026-10-06 §8.4）：拦截用户 Worker（应用的工具代码）
+ * Kumi 应用的 outbound Worker（Workers for Platforms，spec 2026-10-06 §8.4）：拦截用户 Worker（应用的工具代码）
  * 的所有 fetch。只放行分发 Worker 按次传入的 allow（主机名精确匹配，来自 Kumi 签名的 manifest.network + Kumi 公网主机），
  * 其余 403。普通访问（浏览器打开应用）allow 为空，应用代码不能出网。
  */

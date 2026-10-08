@@ -68,7 +68,7 @@ test("messages 与 audit 以自增 seq 为主键，id 降为唯一列", () => {
 // 而不是信任行类型声明。用真实的 sqlite DataSource（synchronize: true）建库读写，
 // 因为这里还没有 Task 4 的 DataSource 工厂可用。
 test("bigint 列（如 createdAt）读回是 number 而非 string", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "pi-db-entities-bigint-"));
+  const dir = mkdtempSync(join(tmpdir(), "kumi-db-entities-bigint-"));
   const ds = new DataSource({
     type: "better-sqlite3",
     database: join(dir, "test.sqlite"),

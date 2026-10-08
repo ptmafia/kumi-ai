@@ -32,7 +32,7 @@ await addMember(ws, "u_fp_bob", "editor");
 await addMember(ws, "u_fp_carol", "editor");
 const cookieOf = async (userId: string) => {
   await insertRow("auth_sessions", { token: sha("tok_" + userId), userId, expiresAt: Date.now() + 3600_000 });
-  return `pi_session=tok_${userId}`;
+  return `kumi_session=tok_${userId}`;
 };
 const OWNER = await cookieOf("u_fp_owner");
 const ALICE = await cookieOf("u_fp_alice");

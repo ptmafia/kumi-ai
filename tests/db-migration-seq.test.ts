@@ -10,7 +10,7 @@ import { testDialect } from "./helpers/db.ts";
 // pg/mysql 没有对应的存量形态，非 sqlite 方言下整文件跳过（test:pg / test:mysql）。
 const sqliteOnly = { skip: testDialect() !== "sqlite" && "sqlite 专属" };
 
-const dir = mkdtempSync(join(tmpdir(), "pi-studio-seq-"));
+const dir = mkdtempSync(join(tmpdir(), "kumi-seq-"));
 process.env.DATA_DIR = dir;
 delete process.env.DATABASE_URL;
 
@@ -26,7 +26,7 @@ delete process.env.DATABASE_URL;
 // 底层库不是同一份编译产物，WAL/共享内存索引的实现细节没有保证完全一致；
 // 统一用 better-sqlite3，测试里的读写路径与生产代码路径共用同一份库，排除
 // 这个变量。
-const legacy = new Database(join(dir, "studio.sqlite"));
+const legacy = new Database(join(dir, "kumi.sqlite"));
 legacy.exec(`
   PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
   CREATE TABLE workspaces(id TEXT PRIMARY KEY,name TEXT NOT NULL,createdAt INTEGER NOT NULL,settings TEXT NOT NULL DEFAULT '{}',secret TEXT);
@@ -44,7 +44,7 @@ for (const [i, id] of ["m_first", "m_second", "m_third"].entries())
   ins.run(id, "ws1", "s1", "r1", "user", `第${i + 1}条`, "{}", 1700000000000);
 // 故意不 checkpoint 就关闭之外再留一笔在 WAL 里：用第二个连接写入且不关闭，
 // 模拟真实库旁边挂着活 -wal 的情形——VACUUM INTO 出来的备份必须包含这一行
-const walWriter = new Database(join(dir, "studio.sqlite"));
+const walWriter = new Database(join(dir, "kumi.sqlite"));
 walWriter.exec("PRAGMA wal_autocheckpoint=0");
 walWriter.prepare(
   "INSERT INTO messages(id,workspaceId,sessionId,runId,role,content,data,createdAt) VALUES(?,?,?,?,?,?,?,?)",
@@ -72,7 +72,7 @@ test("正文一字未改", sqliteOnly, async () => {
 });
 
 test("迁移前自动留了备份（VACUUM INTO），且包含 WAL 里已提交的行", sqliteOnly, () => {
-  const bak = join(dir, "studio.sqlite.pre-seq.bak");
+  const bak = join(dir, "kumi.sqlite.pre-seq.bak");
   assert.ok(existsSync(bak), "必须有迁移前备份");
   // （2026-09-24 Ruling X）initDb() 用 VACUUM INTO 代替 wal_checkpoint+cp；
   // VACUUM INTO 本身就是内部一致的完整快照，含 WAL 里已提交但未 checkpoint
@@ -84,9 +84,9 @@ test("迁移前自动留了备份（VACUUM INTO），且包含 WAL 里已提交�
 });
 
 test("迁移前备份与库文件同为 0600（含加密后的 secret，不能留成 0644）", sqliteOnly, () => {
-  const bak = join(dir, "studio.sqlite.pre-seq.bak");
+  const bak = join(dir, "kumi.sqlite.pre-seq.bak");
   assert.equal(statSync(bak).mode & 0o777, 0o600);
-  assert.equal(statSync(join(dir, "studio.sqlite")).mode & 0o777, 0o600);
+  assert.equal(statSync(join(dir, "kumi.sqlite")).mode & 0o777, 0o600);
 });
 
 test("重建后的 messages 保留两个级联外键（F4）", sqliteOnly, async () => {

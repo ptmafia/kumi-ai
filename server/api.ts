@@ -174,7 +174,7 @@ function ensureOrigin(req: IncomingMessage) {
  * 系统集成授权成功的落地页：经同源的 BroadcastChannel 告诉本站页面刷新连接状态；发起授权的那个页面回 ack 时自己关掉
  * （只有本站页面用 window.open 打开的窗口才关得掉；频道天然只在同源之间，授权页与平台收不到）。频道名同 src/features/connections/integrations/api.ts。
  */
-const OAUTH_DONE_SCRIPT = `<script>(function(){try{var c=new BroadcastChannel("pi-integration-oauth");c.onmessage=function(e){if(e.data&&e.data.type==="ack"){c.close();window.close()}};c.postMessage({type:"done"});setTimeout(function(){c.close()},5000)}catch(e){}})()</script>`;
+const OAUTH_DONE_SCRIPT = `<script>(function(){try{var c=new BroadcastChannel("kumi-integration-oauth");c.onmessage=function(e){if(e.data&&e.data.type==="ack"){c.close();window.close()}};c.postMessage({type:"done"});setTimeout(function(){c.close()},5000)}catch(e){}})()</script>`;
 function oauthPage(res: ServerResponse, status: number, title: string, body: string, o: { notify?: boolean } = {}) {
   const esc = (v: string) => v.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
   res.writeHead(status, { "Content-Type": "text/html; charset=utf-8" });
@@ -308,7 +308,7 @@ function databaseKind(): "sqlite" | "postgres" | "mysql" {
 export { requestLocale };
 
 const inviteUrlOf = (req: IncomingMessage, token: string) =>
-  `${(process.env.STUDIO_PUBLIC_URL || String(req.headers.origin || `http://${req.headers.host}`)).replace(/\/+$/, "")}/#/invite/${token}`;
+  `${(process.env.KUMI_PUBLIC_URL || String(req.headers.origin || `http://${req.headers.host}`)).replace(/\/+$/, "")}/#/invite/${token}`;
 
 /** 未撤销、未过期的公开链接条数（分享设置页的确认框用） */
 async function activePublicLinkCount(workspaceId: string): Promise<number> {
@@ -321,7 +321,7 @@ async function activePublicLinkCount(workspaceId: string): Promise<number> {
     .getCount();
 }
 
-/** 系统集成的 OAuth 回调地址：发起授权与界面显示都用它（STUDIO_PUBLIC_URL 优先，否则按请求的 Host） */
+/** 系统集成的 OAuth 回调地址：发起授权与界面显示都用它（KUMI_PUBLIC_URL 优先，否则按请求的 Host） */
 const integrationRedirectUri = (req: IncomingMessage) => `${studioBaseUrl(req)}/api/integrations/oauth/callback`;
 
 export async function handleApi(req: IncomingMessage, res: ServerResponse) {

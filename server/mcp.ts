@@ -34,7 +34,7 @@ async function openClient(ctx: Context, rid: string, signal?: AbortSignal) {
     if (key) headers.Authorization = `Bearer ${key}`;
   }
   const client = new Client(
-    { name: "pi-studio-local", version: "1.0.0" },
+    { name: "kumi-local", version: "1.0.0" },
     { capabilities: {} },
   );
   const transport =

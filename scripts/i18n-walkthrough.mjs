@@ -1,6 +1,6 @@
 // 三种语言的界面走查：每种语言用新的数据目录启动生产构建，用对应语言的浏览器注册、走一遍主要页面并截图；
 // 英文界面里不应残留中文（汉字）。用法：npm run build && node scripts/i18n-walkthrough.mjs
-// 环境变量：CHROME_PATH（默认 macOS Chrome）、I18N_WALK_OUT（默认 /tmp/pi-i18n-walkthrough/<时间戳>）
+// 环境变量：CHROME_PATH（默认 macOS Chrome）、I18N_WALK_OUT（默认 /tmp/kumi-i18n-walkthrough/<时间戳>）
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
@@ -10,7 +10,7 @@ import { chromium } from "playwright-core";
 
 const CHROME = process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 if (!existsSync("dist/server.js")) throw new Error("先运行 npm run build");
-const out = process.env.I18N_WALK_OUT || join("/tmp/pi-i18n-walkthrough", new Date().toISOString().replace(/[:.]/g, "-"));
+const out = process.env.I18N_WALK_OUT || join("/tmp/kumi-i18n-walkthrough", new Date().toISOString().replace(/[:.]/g, "-"));
 mkdirSync(out, { recursive: true });
 
 const PAGES = [
@@ -45,9 +45,9 @@ try {
   for (const [lang, tag] of [["en", "en-US"], ["ja", "ja-JP"], ["zh", "zh-CN"]]) {
     const port = await freePort();
     const base = `http://127.0.0.1:${port}`;
-    const dataDir = mkdtempSync(join(tmpdir(), `pi-i18n-${lang}-`));
+    const dataDir = mkdtempSync(join(tmpdir(), `kumi-i18n-${lang}-`));
     const server = spawn(process.execPath, ["dist/server.js", "--production"], {
-      env: { ...process.env, HOST: "127.0.0.1", PORT: String(port), DATA_DIR: dataDir, COOKIE_SECURE: "false", STUDIO_PUBLIC_TUNNEL: "0" },
+      env: { ...process.env, HOST: "127.0.0.1", PORT: String(port), DATA_DIR: dataDir, COOKIE_SECURE: "false", KUMI_PUBLIC_TUNNEL: "0" },
       stdio: ["ignore", "pipe", "pipe"],
     });
     let logs = "";
@@ -118,7 +118,7 @@ try {
       await page.screenshot({ path: join(out, `${lang}-chat.png`) });
       // 错误信息按语言：访问不存在的会话
       const err = await page.evaluate(async () => {
-        const r = await fetch("/api/sessions/none", { headers: { "x-workspace-id": localStorage.getItem("pi-workspace") || "", "x-locale": document.documentElement.lang.slice(0, 2) } });
+        const r = await fetch("/api/sessions/none", { headers: { "x-workspace-id": localStorage.getItem("kumi-workspace") || "", "x-locale": document.documentElement.lang.slice(0, 2) } });
         return (await r.json()).error;
       });
       if (lang === "en" && HAN.test(err)) problems.push(`[en] 接口错误仍是中文：${err}`);

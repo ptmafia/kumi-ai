@@ -26,7 +26,7 @@ const bob = await addMember(ws, "u_rv_bob", "editor");
 const cookieOf = async (userId: string) => {
   const token = "tok_" + userId;
   await insertRow("auth_sessions", { token: sha(token), userId, expiresAt: Date.now() + 3600_000 });
-  return `pi_session=${token}`;
+  return `kumi_session=${token}`;
 };
 const ALICE = await cookieOf("u_rv_alice");
 const BOB_COOKIE = await cookieOf("u_rv_bob");

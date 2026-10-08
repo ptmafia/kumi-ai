@@ -3,7 +3,7 @@ import { emitAppEvent } from "@/lib/appEvents";
 import { APP_VERSION, createVersionWatcher } from "@/lib/appVersion";
 import { readStorage, writeStorage } from "@/lib/storage";
 
-const WORKSPACE_KEY = "pi-workspace";
+const WORKSPACE_KEY = "kumi-workspace";
 export let workspaceId = readStorage(WORKSPACE_KEY) || "";
 export function setWorkspace(id: string) {
   workspaceId = id;

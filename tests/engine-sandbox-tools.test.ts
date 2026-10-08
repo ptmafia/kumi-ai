@@ -80,7 +80,7 @@ const sessionId = "session_sbx";
 await insertRow("sessions", { id: sessionId, workspaceId, agentId: sandboxAgent.id, name: "s", createdAt: now(), updatedAt: now() });
 await insertRow("runs", { id: "run_sbx", workspaceId, sessionId, status: "running", mode: "live", snapshot: "{}", createdAt: now() });
 
-const rootDir = mkdtempSync(join(tmpdir(), "pi-sbx-tools-"));
+const rootDir = mkdtempSync(join(tmpdir(), "kumi-sbx-tools-"));
 const executor: Server = createLocalExecutor({ rootDir, authToken: "tok" });
 await new Promise<void>((r) => executor.listen(0, "127.0.0.1", r));
 const executorUrl = `http://127.0.0.1:${(executor.address() as { port: number }).port}/`;

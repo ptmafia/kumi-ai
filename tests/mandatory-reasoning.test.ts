@@ -29,7 +29,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-studio-reasoning-"));
+process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "kumi-reasoning-"));
 const { AssistantMessageEventStream } = await import(
   "@earendil-works/pi-ai/utils/event-stream"
 );

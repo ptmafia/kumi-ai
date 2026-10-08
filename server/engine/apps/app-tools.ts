@@ -22,7 +22,7 @@ export function appToolName(app: Pick<LoadedApp, "ref" | "name">, tool: string):
 /** 出网白名单：manifest.network + Kumi 公网主机（工具要回调 Kumi） */
 function allowListOf(app: LoadedApp): string[] {
   const hosts = new Set(app.manifest.network);
-  const pub = process.env.STUDIO_PUBLIC_URL;
+  const pub = process.env.KUMI_PUBLIC_URL;
   if (pub) {
     try {
       hosts.add(new URL(pub).hostname.toLowerCase());
@@ -38,7 +38,7 @@ export async function callAppTool(ctx: Context, app: LoadedApp, install: AppInst
   if (!spec) fail(404, "应用没有声明工具 {tool}", { tool });
   const secret = process.env.CF_DISPATCH_SECRET;
   if (!secret) fail(400, "应用工具暂不可用（平台未配置），请联系平台管理员");
-  const pub = process.env.STUDIO_PUBLIC_URL;
+  const pub = process.env.KUMI_PUBLIC_URL;
   // 只读工具（effect:"read"）的令牌是只读的：作者声明 read 免审批，就不能借令牌写东西（审查 I5）
   const token = pub ? await issueAppToken(ctx, app.ref, effectiveScopes(app, install), APP_TOOL_TIMEOUT_MS + 30_000, { readOnly: spec!.effect === "read" }) : undefined;
   try {

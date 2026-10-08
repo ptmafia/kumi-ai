@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer, type Server } from "node:http";
 
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-exec-timeout-data-"));
+process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "kumi-exec-timeout-data-"));
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 

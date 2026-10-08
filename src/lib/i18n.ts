@@ -5,7 +5,7 @@ import { keepNumberWithUnit, LOCALE_TAG, normalizeLocale, pickLocale, translate,
 import { readStorage, removeStorage, writeStorage } from "./storage";
 
 export type { Locale };
-export const LOCALE_KEY = "pi-locale";
+export const LOCALE_KEY = "kumi-locale";
 
 function detect(): Locale {
   if (typeof window === "undefined" || typeof navigator === "undefined") return "zh";
@@ -26,7 +26,7 @@ export const t = (source: string, params?: Params): string =>
   current === "ja" ? keepNumberWithUnit(translate(current, source, params)) : translate(current, source, params);
 
 /** 登录前在登录页选过语言：登录后写回账号，而不是被账号上的旧选择盖掉 */
-const EXPLICIT_KEY = "pi-locale-explicit";
+const EXPLICIT_KEY = "kumi-locale-explicit";
 let adopted = false;
 
 /**

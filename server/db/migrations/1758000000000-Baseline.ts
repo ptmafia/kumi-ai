@@ -1,7 +1,7 @@
 import type { MigrationInterface, QueryRunner } from "typeorm";
 
 /**
- * 基线迁移。对全新库建出 15 张表；对存量 sqlite（data/studio.sqlite 已有 2.2MB
+ * 基线迁移。对全新库建出 15 张表；对存量 sqlite（data/kumi.sqlite 已有 2.2MB
  * 真实数据）逐表判断是否存在，存在则跳过，一行数据不动（spec §7）。
  *
  * 建表 SQL 按方言分支手写，而不是交给 synchronize —— synchronize 会对存量库做

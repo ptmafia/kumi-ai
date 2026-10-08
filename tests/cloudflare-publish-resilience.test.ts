@@ -8,7 +8,7 @@ import { setupTestDb, teardownTestDb, seedWorkspace, insertRow, findRows, delete
 
 await setupTestDb("cf-publish-res");
 const { startFakeCloudflare } = await import("./helpers/fake-cloudflare");
-const CF = { token: "cf-test-token", accountId: "acct123", namespace: "pi-studio-test" };
+const CF = { token: "cf-test-token", accountId: "acct123", namespace: "kumi-test" };
 const fake = await startFakeCloudflare(CF);
 process.env.CF_API_BASE = fake.base;
 process.env.PUBLISH_LOCK_WAIT_MS = "1500";

@@ -1,7 +1,7 @@
 import type { Resource } from "../../../shared/types";
 import { readStorage, writeStorage } from "@/lib/storage";
 
-const key = (ws: string) => `pi-last-agent:${ws}`;
+const key = (ws: string) => `kumi-last-agent:${ws}`;
 export const readLastAgent = (ws: string): string | null => readStorage(key(ws));
 export const writeLastAgent = (ws: string, id: string) => writeStorage(key(ws), id);
 

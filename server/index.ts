@@ -59,7 +59,7 @@ process.on("SIGTERM", () => onSignal("SIGTERM"));
 
 // ---------- HTTP 服务：先开端口（启动探针能看到 starting），就绪前除健康检查外一律 503 ----------
 // 生产的前端产物相对服务端 bundle（dist/server.js → dist/client）定位，不依赖工作目录。
-const clientDir = production ? process.env.STUDIO_CLIENT_DIR || fileURLToPath(new URL("./client/", import.meta.url)) : undefined;
+const clientDir = production ? process.env.KUMI_CLIENT_DIR || fileURLToPath(new URL("./client/", import.meta.url)) : undefined;
 configureHealth({ clientDir });
 const vite = production ? null : await (await import("vite")).createServer({ server: { middlewareMode: true }, appType: "spa" });
 const server = createServer((req, res) => {
@@ -117,7 +117,7 @@ server.headersTimeout = server.keepAliveTimeout + 1_000;
 
 const port = num("PORT", 3008);
 const host = config.host;
-// 本地开发：STUDIO_PUBLIC_TUNNEL=cloudflared 且没配 STUDIO_PUBLIC_URL 时，开 cloudflared 临时隧道给应用工具回调用
+// 本地开发：KUMI_PUBLIC_TUNNEL=cloudflared 且没配 KUMI_PUBLIC_URL 时，开 cloudflared 临时隧道给应用工具回调用
 let tunnel: { url: string; stop: () => void } | undefined;
 server.on("error", (e) => {
   log.error("HTTP 服务启动失败", { err: e });
@@ -171,13 +171,13 @@ const stopEvalRunner = (await import("./evals/service")).startEvalRunner();
 lifecycle.markReady();
 log.info("Pi Studio 已就绪", { url: `http://${host}:${port}`, dataDir, version: appVersion(), production });
 if (!production) console.log(`\n  π Pi Studio\n  http://${host}:${port}\n  数据保存在 ${dataDir}\n  按 Ctrl+C 停止服务\n`);
-if (process.env.STUDIO_PUBLIC_TUNNEL === "cloudflared" && !process.env.STUDIO_PUBLIC_URL) {
+if (process.env.KUMI_PUBLIC_TUNNEL === "cloudflared" && !process.env.KUMI_PUBLIC_URL) {
   // 临时隧道偶尔会被 Cloudflare 限流（429）：退避重试，恢复后自动连上，不用重启服务
   const openTunnel = (attempt: number) =>
     void startPublicTunnel(port).then(
       (t) => {
         tunnel = t;
-        process.env.STUDIO_PUBLIC_URL = t.url;
+        process.env.KUMI_PUBLIC_URL = t.url;
         console.log(`  公网地址（cloudflared 临时隧道，应用工具回调用）：${t.url}\n`);
       },
       (e) => {

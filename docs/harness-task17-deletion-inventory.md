@@ -96,7 +96,7 @@ server/api.ts             ← createRun, testProvider, openrouterModels, safeErr
 
 | 位置 | 现状 | 改成 |
 |---|---|---|
-| `server/api.ts:189` | `if (process.env.STUDIO_RUNTIME === "harness") {...} return createRun(...)` | 直接调 `runWithHarness` |
+| `server/api.ts:189` | `if (process.env.KUMI_RUNTIME === "harness") {...} return createRun(...)` | 直接调 `runWithHarness` |
 | `server/engine/wiring.ts:126` | `liveRuns.has(a.runId) ? decideAction(...) : decideApproval(...)` | **见下方警告**，改成直接 `return decideApproval(...)` |
 | `server/engine/wiring.ts:280` | `if (liveRuns.has(run.id)) return cancelRun(...)` | 删掉这一行 |
 | `server/engine/wiring.ts:314` | `if (liveRuns.has(run.id)) return steerRun(...)` | 删掉这一行 |

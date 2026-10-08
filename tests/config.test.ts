@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { validateConfig } from "../server/config.ts";
 
-const prod = { NODE_ENV: "production", STUDIO_PUBLIC_URL: "https://studio.example.com", DATABASE_URL: "postgres://u:p@db/x", SESSION_STORE: "db", INSTANCE_ID: "studio-0" };
+const prod = { NODE_ENV: "production", KUMI_PUBLIC_URL: "https://studio.example.com", DATABASE_URL: "postgres://u:p@db/x", SESSION_STORE: "db", INSTANCE_ID: "studio-0" };
 
 test("完整的生产多实例配置：没有错误；推导出 Cookie Secure、监听 0.0.0.0", () => {
   const r = validateConfig(prod);
@@ -25,10 +25,10 @@ test("枚举：SESSION_STORE 只能是 jsonl / db，LOG_FORMAT 只能是 json / 
   assert.match(validateConfig({ LOG_FORMAT: "xml" }).errors.join(), /LOG_FORMAT/);
 });
 
-test("生产必须有 https 的 STUDIO_PUBLIC_URL；不能开本地开发用的隧道", () => {
-  assert.match(validateConfig({ ...prod, STUDIO_PUBLIC_URL: "" }).errors.join(), /STUDIO_PUBLIC_URL/);
-  assert.match(validateConfig({ ...prod, STUDIO_PUBLIC_URL: "http://studio.example.com" }).errors.join(), /https/);
-  assert.match(validateConfig({ ...prod, STUDIO_PUBLIC_TUNNEL: "cloudflared" }).errors.join(), /STUDIO_PUBLIC_TUNNEL/);
+test("生产必须有 https 的 KUMI_PUBLIC_URL；不能开本地开发用的隧道", () => {
+  assert.match(validateConfig({ ...prod, KUMI_PUBLIC_URL: "" }).errors.join(), /KUMI_PUBLIC_URL/);
+  assert.match(validateConfig({ ...prod, KUMI_PUBLIC_URL: "http://studio.example.com" }).errors.join(), /https/);
+  assert.match(validateConfig({ ...prod, KUMI_PUBLIC_TUNNEL: "cloudflared" }).errors.join(), /KUMI_PUBLIC_TUNNEL/);
 });
 
 test("多实例（数据库会话存储）必须显式 INSTANCE_ID：缺省值落在共享卷里，所有实例会共用一个 id、互相误收尾", () => {
@@ -39,7 +39,7 @@ test("多实例（数据库会话存储）必须显式 INSTANCE_ID：缺省值�
 });
 
 test("生产用 sqlite 或 JSONL 会话：警告不能零停机发布", () => {
-  const r = validateConfig({ NODE_ENV: "production", STUDIO_PUBLIC_URL: "https://s.example.com" });
+  const r = validateConfig({ NODE_ENV: "production", KUMI_PUBLIC_URL: "https://s.example.com" });
   assert.deepEqual(r.errors, []);
   assert.match(r.warnings.join(), /零停机/);
 });

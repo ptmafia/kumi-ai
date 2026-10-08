@@ -1,6 +1,6 @@
 {
   // Pi Studio 执行服务（Cloudflare Sandbox）。部署：npm install && npx wrangler secret put EXECUTOR_TOKEN && npx wrangler deploy
-  "name": "pi-studio-sandbox",
+  "name": "kumi-sandbox",
   "main": "src/index.js",
   "compatibility_date": "2025-09-01",
   "compatibility_flags": ["nodejs_compat"],

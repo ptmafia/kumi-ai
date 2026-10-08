@@ -28,7 +28,7 @@ test("默认系统提示词有英文、日文版本", () => {
 });
 
 test("新会话按请求语言命名；三种语言的「新会话」都认", async () => {
-  const r = await fetch(base + "/api/sessions", { method: "POST", headers: { cookie: "pi_session=tok_i18n", "x-workspace-id": ws, "content-type": "application/json", origin: base, "x-locale": "en" }, body: JSON.stringify({ agentId: agent.id }) });
+  const r = await fetch(base + "/api/sessions", { method: "POST", headers: { cookie: "kumi_session=tok_i18n", "x-workspace-id": ws, "content-type": "application/json", origin: base, "x-locale": "en" }, body: JSON.stringify({ agentId: agent.id }) });
   const s = await r.json();
   assert.equal(s.name, "New conversation");
   assert.ok(NEW_SESSION_NAMES.includes(s.name));

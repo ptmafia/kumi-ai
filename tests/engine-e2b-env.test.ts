@@ -8,7 +8,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-e2b-data-"));
+process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "kumi-e2b-data-"));
 const { E2bExecutionEnv, E2bSandboxPool } = await import("../server/engine/e2b-env");
 const { fakeE2bBackend } = await import("./helpers/fake-e2b");
 const { BACKGROUND_CONTEXT, FileError, ExecutionError, loadSkills, applyShellOutputUpdate } = await import("@earendil-works/pi-agent-core");

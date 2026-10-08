@@ -18,14 +18,14 @@ process.env.CF_PUBLISH_URL_TEMPLATE = edge.template;
 const { handleApi } = await import("../server/api");
 const kumi = http.createServer((req, res) => void handleApi(req, res));
 await new Promise<void>((r) => kumi.listen(0, "127.0.0.1", r));
-process.env.STUDIO_PUBLIC_URL = `http://127.0.0.1:${(kumi.address() as any).port}`;
+process.env.KUMI_PUBLIC_URL = `http://127.0.0.1:${(kumi.address() as any).port}`;
 after(async () => {
   kumi.close();
   await edge.close();
   await platform.close();
   await teardownTestDb();
   delete process.env.CF_DISPATCH_SECRET;
-  delete process.env.STUDIO_PUBLIC_URL;
+  delete process.env.KUMI_PUBLIC_URL;
 });
 
 const { now } = await import("../server/store");
@@ -171,7 +171,7 @@ test("审查 I5：只读工具拿到的令牌是只读的——工具代码调�
   const t = await resolveAppToken(ro);
   assert.equal(t?.readOnly, true);
   const call = (capability: string, args: unknown) =>
-    fetch(`${process.env.STUDIO_PUBLIC_URL}/api/apps/${encodeURIComponent(ref)}/invoke`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${ro}` }, body: JSON.stringify({ capability, args }) });
+    fetch(`${process.env.KUMI_PUBLIC_URL}/api/apps/${encodeURIComponent(ref)}/invoke`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${ro}` }, body: JSON.stringify({ capability, args }) });
   assert.equal((await call("data.get", { scope: "user", key: "k1" })).status, 200);
   const w = await call("data.set", { scope: "user", key: "k1", value: "改" });
   assert.equal(w.status, 403);

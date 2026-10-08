@@ -38,26 +38,26 @@ function withEnv(vars: Record<string, string | undefined>, fn: () => void) {
 }
 
 test("旧冒烟写法（只设 DATABASE_URL、不设 TEST_DB）被拒绝，不静默回退 sqlite", () => {
-  for (const url of ["postgres://postgres:postgres@127.0.0.1:5433/studio", "mysql://root:studio@127.0.0.1:3307/studio"])
+  for (const url of ["postgres://postgres:postgres@127.0.0.1:5433/kumi", "mysql://root:kumi@127.0.0.1:3307/kumi"])
     withEnv({ TEST_DB: undefined, DB_SMOKE: "1", DATABASE_URL: url }, () => {
       assert.throws(() => testDbUrl(), /拒绝执行[\s\S]*TEST_DB=pg DB_SMOKE=1/);
     });
 });
 
 test("TEST_DB 与 DATABASE_URL 的 scheme 不一致时拒绝执行", () => {
-  withEnv({ TEST_DB: "pg", DB_SMOKE: "1", DATABASE_URL: "mysql://root:studio@127.0.0.1:3307/studio" }, () => {
+  withEnv({ TEST_DB: "pg", DB_SMOKE: "1", DATABASE_URL: "mysql://root:kumi@127.0.0.1:3307/kumi" }, () => {
     assert.throws(() => testDbUrl(), /拒绝执行/);
   });
-  withEnv({ TEST_DB: "mysql", DB_SMOKE: "1", DATABASE_URL: "postgres://postgres:postgres@127.0.0.1:5433/studio" }, () => {
+  withEnv({ TEST_DB: "mysql", DB_SMOKE: "1", DATABASE_URL: "postgres://postgres:postgres@127.0.0.1:5433/kumi" }, () => {
     assert.throws(() => testDbUrl(), /拒绝执行/);
   });
 });
 
 test("TEST_DB=pg|mysql 且未设 DATABASE_URL 时照常放行（新写法）", () => {
   withEnv({ TEST_DB: "pg", DB_SMOKE: "1", DATABASE_URL: undefined, TEST_PG_URL: undefined }, () =>
-    assert.equal(testDbUrl(), "postgres://postgres:postgres@127.0.0.1:5433/studio"));
+    assert.equal(testDbUrl(), "postgres://postgres:postgres@127.0.0.1:5433/kumi"));
   withEnv({ TEST_DB: "mysql", DB_SMOKE: "1", DATABASE_URL: undefined, TEST_MYSQL_URL: undefined }, () =>
-    assert.equal(testDbUrl(), "mysql://root:studio@127.0.0.1:3307/studio"));
+    assert.equal(testDbUrl(), "mysql://root:kumi@127.0.0.1:3307/kumi"));
 });
 
 test("sqlite：DATABASE_URL 未设置或是 file: 时照常放行", () => {

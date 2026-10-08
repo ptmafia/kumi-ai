@@ -335,7 +335,7 @@ export function buildSystemPrompt(
 export const OPENROUTER_BASE_URL = () =>
   process.env.OPENROUTER_BASE_URL || "https://openrouter.ai/api/v1";
 const openrouterHeaders = {
-  "HTTP-Referer": "https://github.com/earendil-works/pi-agent-studio-local",
+  "HTTP-Referer": "https://github.com/earendil-works/kumi",
   "X-Title": "Pi Agent Studio",
 };
 /**

@@ -28,11 +28,11 @@ test("配了令牌：不带或带错 401；带对返回计数器、仪表与直�
   assert.equal(r.status, 200);
   assert.match(r.headers.get("content-type")!, /text\/plain/);
   const text = await r.text();
-  for (const name of ["process_uptime_seconds", "process_resident_memory_bytes", "nodejs_eventloop_lag_p99_seconds", "studio_runs_in_flight", "studio_runs_max", "studio_sse_streams_open", "studio_ready"])
+  for (const name of ["process_uptime_seconds", "process_resident_memory_bytes", "nodejs_eventloop_lag_p99_seconds", "kumi_runs_in_flight", "kumi_runs_max", "kumi_sse_streams_open", "kumi_ready"])
     assert.match(text, new RegExp(`^${name} `, "m"), name);
-  assert.match(text, /^studio_http_requests_total\{method="POST",status="5xx"\} 1$/m);
-  assert.match(text, /^studio_http_request_duration_seconds_bucket\{le="0\.05"\} \d+$/m);
-  assert.match(text, /^studio_runs_finished_total\{status="completed"\} 1$/m);
-  assert.match(text, /^studio_runs_rejected_total\{reason="workspace_limit"\} 1$/m);
+  assert.match(text, /^kumi_http_requests_total\{method="POST",status="5xx"\} 1$/m);
+  assert.match(text, /^kumi_http_request_duration_seconds_bucket\{le="0\.05"\} \d+$/m);
+  assert.match(text, /^kumi_runs_finished_total\{status="completed"\} 1$/m);
+  assert.match(text, /^kumi_runs_rejected_total\{reason="workspace_limit"\} 1$/m);
   delete process.env.METRICS_TOKEN;
 });

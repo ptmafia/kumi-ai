@@ -1,5 +1,5 @@
 {
-  "name": "pi-studio-cloudflare-executor",
+  "name": "kumi-cloudflare-executor",
   "private": true,
   "type": "module",
   "description": "Pi Studio 执行服务的 Cloudflare Sandbox 实现（独立 Worker，独立依赖）",

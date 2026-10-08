@@ -365,7 +365,7 @@ async function appendRetryNotice(
 
 /** 中断说明消息的 customType（便于在 JSONL 里辨认）。是否展示只看 display:false，
  * 见 server/api.ts 的 jsonlMessages 与 server/engine/events.ts 的 entry_added。 */
-export const RETRY_NOTICE_TYPE = "studio.interrupted_notice";
+export const RETRY_NOTICE_TYPE = "kumi.interrupted_notice";
 
 /**
  * 新运行开始时调用（driveStudioRun，陈旧操作落定之后）：把这个会话里还没向任何

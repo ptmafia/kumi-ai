@@ -279,7 +279,7 @@ const dict: Record<string, string> = {
   "你的数据存放在哪里、如何保护、保留多久。": "Where your data is stored, how it's protected and how long it's kept.",
   "数据处理说明": "How we handle your data",
   "部署运维（仅平台管理员可见）": "Operations (visible to platform admins only)",
-  "备份时先对数据库做快照，再对数据目录做快照；主密钥（STUDIO_ENCRYPTION_KEY）丢失后无法解密已保存的凭据。详见 docs/DEPLOY.md。": "To back up, snapshot the database first, then the data directory. If the master key (STUDIO_ENCRYPTION_KEY) is lost, saved credentials can't be decrypted. See docs/DEPLOY.md.",
+  "备份时先对数据库做快照，再对数据目录做快照；主密钥（KUMI_ENCRYPTION_KEY）丢失后无法解密已保存的凭据。详见 docs/DEPLOY.md。": "To back up, snapshot the database first, then the data directory. If the master key (KUMI_ENCRYPTION_KEY) is lost, saved credentials can't be decrypted. See docs/DEPLOY.md.",
   "允许公开链接？": "Allow public links?",
   "开启后，成员可以为页面、文件和消息创建公开链接。知道链接的任何人无需登录即可查看，请只分享可以公开的内容。": "Members will be able to create public links for pages, files and messages. Anyone with the link can view it without signing in, so share only content that can be public.",
   "关闭公开链接？": "Turn off public links?",

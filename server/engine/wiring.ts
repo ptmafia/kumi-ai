@@ -943,7 +943,7 @@ async function driveStudioRun(
         // 用 getTelemetryContext(context) 开 span，落进 spans 表。
         rootSpan = openRootSpan(
           { workspaceId: ctx.workspaceId, runId },
-          { name: "studio.run", attributes: { runId, sessionId, agentId: agent.id, agentName: agent.name, kind: request.kind } },
+          { name: "kumi.run", attributes: { runId, sessionId, agentId: agent.id, agentName: agent.name, kind: request.kind } },
         );
         const driveContext = runContext(runId, withTelemetryContext(rootSpan.span, BACKGROUND_CONTEXT));
         // 编辑重发 / 重新生成：在会话锁内、accept 之前把 tip 移到目标条目（评审 I1 / I2）。

@@ -9,7 +9,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-agent-contract-"));
+process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "kumi-agent-contract-"));
 const { agentSchema } = await import("../server/store");
 const { LIMITS, NUMBER_FIELDS, normalizeAgent } = await import("../src/features/agents/model.ts");
 

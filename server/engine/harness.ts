@@ -68,7 +68,7 @@ import { demoStream } from "../demo";
 import { resource, fail, type Context } from "../store";
 import type { AgentConfig, Resource, SkillConfig } from "../../shared/types";
 
-/** studio-demo provider/model 的固定 id，与 server/runtime.ts:1104-1120 里旧运行时
+/** kumi-demo provider/model 的固定 id，与 server/runtime.ts:1104-1120 里旧运行时
  * 兜底 demo 模型的字段完全一致（id/name/api/provider/baseUrl/reasoning/input/cost/
  * contextWindow 逐项照抄，只是 maxTokens 换成 cfg.maxTokens）。
  * 唯一有意义的差异：api 字段旧代码写的是 "openai-completions"（对旧架构的 Agent
@@ -76,7 +76,7 @@ import type { AgentConfig, Resource, SkillConfig } from "../../shared/types";
  * 一个专属的协议名，因为 Harness 下的 Models/Provider 会按 model.api 去 provider
  * 的 api 映射表里查真正调用哪个 stream 函数（pi-ai 的 Api 类型是
  * `KnownApi | (string & {})`，允许任意字符串，不要求是内置协议名）。 */
-const DEMO_PROVIDER_ID = "studio-demo";
+const DEMO_PROVIDER_ID = "kumi-demo";
 
 /**
  * 切换前最后一批修复·问题 1：AgentHarness.lane("main", ctx) 只在会话第一次建
@@ -339,7 +339,7 @@ export async function createHarness(
     // AssistantMessageEventStream。旧架构里这靠"Agent 类接受一个字面量 streamFn，
     // 完全绕过 provider/model 的 api 查找表"做到；Harness 没有对应的"绕过 Models
     // 查找表，直接给一个 streamFn"的入口（AgentHarnessOptions 只接受 model+models，
-    // 没有 streamFn 字段），所以这里改用注册一个专属的"studio-demo"协议 Provider/
+    // 没有 streamFn 字段），所以这里改用注册一个专属的"kumi-demo"协议 Provider/
     // Model（buildDemoModels()），把 demoStream() 接进 provider.api 映射表——
     // 已确认 demoStream() 的签名与 pi-ai 的 ProviderStreams.stream/streamSimple
     // 完全一致（见 buildDemoModels 的注释），不需要任何适配层。

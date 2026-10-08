@@ -21,7 +21,7 @@ openssl rand -hex 32 | tee /dev/stderr | npx wrangler secret put EXECUTOR_TOKEN 
 然后把地址与 Token 写进 Studio 服务端的 `.env`（平台内置，工作空间只需在「设置 → 执行服务（沙箱）」里选 **Cloudflare（内置）**）：
 
 ```
-CF_SANDBOX_URL=https://pi-studio-sandbox.<子域>.workers.dev
+CF_SANDBOX_URL=https://kumi-sandbox.<子域>.workers.dev
 CF_SANDBOX_TOKEN=<同一个 EXECUTOR_TOKEN>
 # CF_SANDBOX_PREVIEW_DOMAIN=preview.example.com   # 配了 PREVIEW_HOSTNAME 时
 ```

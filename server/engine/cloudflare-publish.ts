@@ -86,7 +86,7 @@ export const publishedUrl = (cfg: Pick<PublishConfig, "urlTemplate">, scriptName
 
 type Part = { name: string; filename?: string; type: string; data: Buffer | string };
 function multipart(parts: Part[]): { body: Buffer; contentType: string } {
-  const boundary = "----pistudio" + createHash("sha1").update(String(Math.random())).digest("hex").slice(0, 24);
+  const boundary = "----kumi" + createHash("sha1").update(String(Math.random())).digest("hex").slice(0, 24);
   const chunks: Buffer[] = [];
   for (const p of parts) {
     chunks.push(
@@ -230,7 +230,7 @@ export async function publishStaticSite(
       jwt: completion,
       config: { html_handling: "auto-trailing-slash", not_found_handling: o.spa ? "single-page-application" : "404-page" },
     },
-    tags: ["pi-agent-studio"],
+    tags: ["kumi"],
   };
   // 带工具的应用：Studio 的包装器做 worker.js，应用的 tools.js 作为第二个模块（spec 2026-10-06 §8.2）
   const worker = toolsSource ? TOOL_WRAPPER_SOURCE : "export default { async fetch(request, env) { return env.ASSETS.fetch(request); } };\n";
@@ -250,7 +250,7 @@ export async function publishStaticSite(
 export async function unpublishScript(cfg: PublishConfig, scriptName: string): Promise<void> {
   const worker =
     "export default { async fetch() { return new Response('应用已下线', { status: 410, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } }); } };\n";
-  const metadata = { main_module: "worker.js", compatibility_date: COMPATIBILITY_DATE, tags: ["pi-agent-studio", "unpublished"] };
+  const metadata = { main_module: "worker.js", compatibility_date: COMPATIBILITY_DATE, tags: ["kumi", "unpublished"] };
   const { body, contentType } = multipart([
     { name: "metadata", type: "application/json", data: JSON.stringify(metadata) },
     { name: "worker.js", filename: "worker.js", type: "application/javascript+module", data: worker },

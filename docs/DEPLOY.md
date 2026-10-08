@@ -15,7 +15,7 @@
 ## 2. 镜像
 
 ```bash
-docker build -t registry.example.com/pi-studio:$(git rev-parse --short HEAD) \
+docker build -t registry.example.com/kumi:$(git rev-parse --short HEAD) \
   --build-arg APP_VERSION=$(git rev-parse --short HEAD) .
 ```
 
@@ -27,9 +27,9 @@ docker build -t registry.example.com/pi-studio:$(git rev-parse --short HEAD) \
 单机快速试用：
 
 ```bash
-docker run -d --name pi-studio -p 3008:3008 -v pi-studio-data:/data \
-  -e STUDIO_PUBLIC_URL=https://studio.example.com -e SETUP_TOKEN=$(openssl rand -hex 16) \
-  registry.example.com/pi-studio:VERSION
+docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
+  -e KUMI_PUBLIC_URL=https://studio.example.com -e SETUP_TOKEN=$(openssl rand -hex 16) \
+  registry.example.com/kumi:VERSION
 ```
 
 ## 3. 环境变量
@@ -41,12 +41,12 @@ docker run -d --name pi-studio -p 3008:3008 -v pi-studio-data:/data \
 | 变量 | 说明 |
 |---|---|
 | `NODE_ENV=production` | 生产模式：监听 `0.0.0.0`、JSON 日志、Cookie Secure、强制下面几项 |
-| `STUDIO_PUBLIC_URL` | 用户访问的 https 地址。OAuth 回调、应用工具回调、邀请链接、Cookie 安全属性都依赖它 |
+| `KUMI_PUBLIC_URL` | 用户访问的 https 地址。OAuth 回调、应用工具回调、邀请链接、Cookie 安全属性都依赖它 |
 | `SETUP_TOKEN` | 首次初始化口令：新部署的空库只有带上它才能创建第一个所有者（防止谁先访问谁成为所有者） |
 | `DATABASE_URL` | `postgres://…`（推荐）或 `mysql://…` |
 | `SESSION_STORE=db` | 会话正文存数据库（多实例必需） |
 | `INSTANCE_ID` | 每个实例稳定且唯一的名字（StatefulSet 的 pod 名）；多实例形态缺了直接拒绝启动 |
-| `STUDIO_ENCRYPTION_KEY` | 主密钥：`openssl rand -base64 32`。放在密钥管理服务里注入；**丢了它，库里所有模型 / 执行服务密钥都解不开** |
+| `KUMI_ENCRYPTION_KEY` | 主密钥：`openssl rand -base64 32`。放在密钥管理服务里注入；**丢了它，库里所有模型 / 执行服务密钥都解不开** |
 
 ### 排空与超时
 
@@ -81,7 +81,7 @@ docker run -d --name pi-studio -p 3008:3008 -v pi-studio-data:/data \
 
 ### 不能在生产设置
 
-`STUDIO_PUBLIC_TUNNEL`、`STUDIO_TUNNEL_BIN`（本地开发用的临时隧道）、`DB_LOGGING`（会把 SQL 参数打进日志）。
+`KUMI_PUBLIC_TUNNEL`、`KUMI_TUNNEL_BIN`（本地开发用的临时隧道）、`DB_LOGGING`（会把 SQL 参数打进日志）。
 
 平台内置能力（Cloudflare 应用发布 / 沙箱、E2B 等）的变量见 `.env.example`、[APPS.md](APPS.md)、[SANDBOX.md](SANDBOX.md)。
 
@@ -114,7 +114,7 @@ Kubernetes 示例见 [`deploy/k8s/studio.yaml`](../deploy/k8s/studio.yaml)（Sta
    - StatefulSet 一次换一个实例，被换的实例排空期间不在服务内：建议至少 3 个副本（排空期间只少三分之一的容量）。
    - 同一个 `INSTANCE_ID` 绝不能同时有两个进程（蓝绿发布、手动并行起新旧两套都要注意）：新进程的启动收尾会把旧进程的在途运行当成自己的遗留来中断。
    - 迁移 Job 的模板不可修改：每次发布用新的 Job 名（例如带版本号），或先删除上一次的 Job。
-5. **验证**：`studio_ready`、`studio_http_requests_total{status="5xx"}`、`studio_runs_finished_total{status="interrupted"}`（应接近 0）、`studio_runs_reclaimed_total`（应为 0）。
+5. **验证**：`kumi_ready`、`kumi_http_requests_total{status="5xx"}`、`kumi_runs_finished_total{status="interrupted"}`（应接近 0）、`kumi_runs_reclaimed_total`（应为 0）。
 6. **回滚**：重新部署上一个镜像即可（expand-only 的迁移保证旧代码能跑在新 schema 上）。
 
 已打开的页面不需要刷新也能继续用：前端对 API 有超时与重试，事件流断开会自动退避重连并从游标续传；检测到新版本时提示刷新。
@@ -128,13 +128,13 @@ Kubernetes 示例见 [`deploy/k8s/studio.yaml`](../deploy/k8s/studio.yaml)（Sta
 
 ## 7. 密钥与备份
 
-- 主密钥：生产用 `STUDIO_ENCRYPTION_KEY`。库里记着主密钥指纹，启动时核对；对不上（卷没挂、换了卷、只恢复了数据库）直接拒绝启动并说明原因。**不要**删掉 `system_meta` 里的指纹来绕过——那只会让密钥再也解不开。
+- 主密钥：生产用 `KUMI_ENCRYPTION_KEY`。库里记着主密钥指纹，启动时核对；对不上（卷没挂、换了卷、只恢复了数据库）直接拒绝启动并说明原因。**不要**删掉 `system_meta` 里的指纹来绕过——那只会让密钥再也解不开。
 - 备份：数据库用 PITR；`DATA_DIR`（技能包文件、资产与上传、未使用环境变量时的 `.encryption-key`）在数据库快照之后打快照。资产按内容寻址、不会被覆盖，所以这个顺序是安全的。
-- 恢复演练：在独立环境用同一个 `STUDIO_ENCRYPTION_KEY` 恢复数据库与卷，`/api/readyz` 为 200 且能读出模型连接的密钥即为成功。
+- 恢复演练：在独立环境用同一个 `KUMI_ENCRYPTION_KEY` 恢复数据库与卷，`/api/readyz` 为 200 且能读出模型连接的密钥即为成功。
 
 ## 8. 安全要点
 
-- 会话 Cookie：生产为 `__Host-pi_session`（Secure、HttpOnly、SameSite=Strict），同站子域无法写入或覆盖。
+- 会话 Cookie：生产为 `__Host-kumi_session`（Secure、HttpOnly、SameSite=Strict），同站子域无法写入或覆盖。
 - 页面带 `frame-ancestors 'self'` 与 `X-Frame-Options`（防点击劫持）、HSTS；资产预览在 AssetFrame 的沙箱与内层 CSP 里运行。
 - 成员只能用一次性邀请链接加入（7 天有效）；首次初始化需要 `SETUP_TOKEN`。
 - 登录按真实客户端 IP 与邮箱双重限流（需要正确设置 `TRUST_PROXY`）。
@@ -148,11 +148,11 @@ Kubernetes 示例见 [`deploy/k8s/studio.yaml`](../deploy/k8s/studio.yaml)（Sta
 
 | 指标 | 说明 |
 |---|---|
-| `studio_ready` / `studio_draining` | 实例状态 |
-| `studio_runs_in_flight` / `studio_runs_max` | 在途运行与上限（接近上限就该扩容） |
-| `studio_runs_finished_total{status}` | 运行结束计数（关注 `failed`、`interrupted`） |
-| `studio_runs_rejected_total{reason}` | 因实例 / 工作空间上限被拒（429） |
-| `studio_runs_reclaimed_total` / `studio_heartbeat_failures_total` | 实例失联与数据库可用性 |
-| `studio_http_requests_total{method,status}` / `studio_http_request_duration_seconds` | 请求量、错误率、耗时 |
-| `studio_sse_streams_open` | 打开着的事件流 |
+| `kumi_ready` / `kumi_draining` | 实例状态 |
+| `kumi_runs_in_flight` / `kumi_runs_max` | 在途运行与上限（接近上限就该扩容） |
+| `kumi_runs_finished_total{status}` | 运行结束计数（关注 `failed`、`interrupted`） |
+| `kumi_runs_rejected_total{reason}` | 因实例 / 工作空间上限被拒（429） |
+| `kumi_runs_reclaimed_total` / `kumi_heartbeat_failures_total` | 实例失联与数据库可用性 |
+| `kumi_http_requests_total{method,status}` / `kumi_http_request_duration_seconds` | 请求量、错误率、耗时 |
+| `kumi_sse_streams_open` | 打开着的事件流 |
 | `process_resident_memory_bytes` / `nodejs_eventloop_lag_p99_seconds` | 内存与事件循环延迟 |

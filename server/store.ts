@@ -39,20 +39,20 @@ export { initDb };
 
 export const dataDir = resolve(process.env.DATA_DIR || "./data");
 mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-/** STUDIO_ENCRYPTION_KEY：32 字节密钥的 base64（生产建议放在密钥管理服务里注入，而不是依赖数据卷上的文件）。 */
+/** KUMI_ENCRYPTION_KEY：32 字节密钥的 base64（生产建议放在密钥管理服务里注入，而不是依赖数据卷上的文件）。 */
 export function parseKeyFromEnv(v: string | undefined): Buffer | undefined {
   const raw = String(v ?? "").trim();
   if (!raw) return undefined;
   const key = Buffer.from(raw, "base64");
-  if (key.length !== 32) throw new Error("STUDIO_ENCRYPTION_KEY 必须是 32 字节密钥的 base64（例如 openssl rand -base64 32 的输出）");
+  if (key.length !== 32) throw new Error("KUMI_ENCRYPTION_KEY 必须是 32 字节密钥的 base64（例如 openssl rand -base64 32 的输出）");
   return key;
 }
 /**
- * 主密钥：优先 STUDIO_ENCRYPTION_KEY；否则 DATA_DIR/.encryption-key（没有就生成）。
+ * 主密钥：优先 KUMI_ENCRYPTION_KEY；否则 DATA_DIR/.encryption-key（没有就生成）。
  * 多个实例同时首次启动、共享卷时可能读到正在写的文件：短暂重试；换了密钥由 server/key-check.ts 在启动时用库里的指纹拦下。
  */
 function loadMasterKey(): Buffer {
-  const fromEnv = parseKeyFromEnv(process.env.STUDIO_ENCRYPTION_KEY);
+  const fromEnv = parseKeyFromEnv(process.env.KUMI_ENCRYPTION_KEY);
   if (fromEnv) return fromEnv;
   const keyPath = join(dataDir, ".encryption-key");
   for (let i = 0; ; i++) {
@@ -69,7 +69,7 @@ function loadMasterKey(): Buffer {
 }
 const masterKey = loadMasterKey();
 /** 主密钥指纹（不可逆，用来核对密钥没有换） */
-export const encryptionKeyFingerprint = () => createHmac("sha256", masterKey).update("pi-studio-encryption-key-check").digest("hex");
+export const encryptionKeyFingerprint = () => createHmac("sha256", masterKey).update("kumi-encryption-key-check").digest("hex");
 export const id = (prefix: string) =>
   `${prefix}_${randomUUID().replaceAll("-", "")}`;
 export const now = () => Date.now();
@@ -641,7 +641,7 @@ export async function createApiKey(
   requireOwner(ctx);
   if (role === "owner") fail(400, "API Key 不能授予所有者权限");
   for (const aid of agentIds) await resource(ctx, aid, "agent");
-  const secret = "pi_" + randomBytes(32).toString("base64url");
+  const secret = "kumi_" + randomBytes(32).toString("base64url");
   const rid = id("key");
   await repo(ApiKeys).insert({
     id: rid,

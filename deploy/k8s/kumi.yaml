@@ -4,11 +4,11 @@
 apiVersion: v1
 kind: Secret
 metadata:
-  name: pi-studio
+  name: kumi
 type: Opaque
 stringData:
-  DATABASE_URL: "postgres://studio:CHANGE_ME@postgres:5432/studio"
-  STUDIO_ENCRYPTION_KEY: "CHANGE_ME_openssl_rand_base64_32"
+  DATABASE_URL: "postgres://kumi:CHANGE_ME@postgres:5432/kumi"
+  KUMI_ENCRYPTION_KEY: "CHANGE_ME_openssl_rand_base64_32"
   SETUP_TOKEN: "CHANGE_ME_random"
   METRICS_TOKEN: "CHANGE_ME_random"
   # 平台内置能力（可选）：CF_ACCOUNT_ID / CF_API_TOKEN / CF_PUBLISH_NAMESPACE / CF_PUBLISH_URL_TEMPLATE / CF_DISPATCH_SECRET / CF_SANDBOX_URL / CF_SANDBOX_TOKEN
@@ -16,10 +16,10 @@ stringData:
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: pi-studio
+  name: kumi
 data:
   NODE_ENV: "production"
-  STUDIO_PUBLIC_URL: "https://studio.example.com"
+  KUMI_PUBLIC_URL: "https://studio.example.com"
   SESSION_STORE: "db"
   MIGRATE_ON_START: "false"
   TRUST_PROXY: "1"
@@ -31,7 +31,7 @@ data:
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: pi-studio-data
+  name: kumi-data
 spec:
   accessModes: ["ReadWriteMany"]
   resources:
@@ -43,7 +43,7 @@ spec:
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: pi-studio-migrate-VERSION
+  name: kumi-migrate-VERSION
 spec:
   backoffLimit: 3
   template:
@@ -52,42 +52,42 @@ spec:
       securityContext: { runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000 }
       containers:
         - name: migrate
-          image: registry.example.com/pi-studio:VERSION
+          image: registry.example.com/kumi:VERSION
           command: ["node", "dist/migrate.js"]
           envFrom:
-            - configMapRef: { name: pi-studio }
-            - secretRef: { name: pi-studio }
+            - configMapRef: { name: kumi }
+            - secretRef: { name: kumi }
           volumeMounts:
             - { name: data, mountPath: /data }
       volumes:
         - name: data
-          persistentVolumeClaim: { claimName: pi-studio-data }
+          persistentVolumeClaim: { claimName: kumi-data }
 ---
-# StatefulSet：每个实例有稳定的名字（pi-studio-0、-1…）作为 INSTANCE_ID，重启后不变。
+# StatefulSet：每个实例有稳定的名字（kumi-0、-1…）作为 INSTANCE_ID，重启后不变。
 # 同一个 INSTANCE_ID 绝不能同时有两个进程在跑（蓝绿 / 并行起新旧两套时，新进程的启动收尾会把旧进程的在途运行当成自己的遗留来中断）。
 # 滚动更新一次换一个实例，被换的实例要排空（最长 DRAIN_TIMEOUT_MS）才退出、新实例才启动：建议至少 3 个副本，排空期间容量只少三分之一。
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
-  name: pi-studio
+  name: kumi
 spec:
-  serviceName: pi-studio
+  serviceName: kumi
   replicas: 3
   podManagementPolicy: Parallel
   updateStrategy:
     type: RollingUpdate
   selector:
-    matchLabels: { app: pi-studio }
+    matchLabels: { app: kumi }
   template:
     metadata:
-      labels: { app: pi-studio }
+      labels: { app: kumi }
     spec:
       # 必须 ≥ PRESTOP_DELAY_MS + DRAIN_TIMEOUT_MS + SHUTDOWN_GRACE_MS + 30s：在途运行有时间跑完
       terminationGracePeriodSeconds: 660
       securityContext: { runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000 }
       containers:
         - name: studio
-          image: registry.example.com/pi-studio:VERSION
+          image: registry.example.com/kumi:VERSION
           ports:
             - { name: http, containerPort: 3008 }
           env:
@@ -95,8 +95,8 @@ spec:
               valueFrom:
                 fieldRef: { fieldPath: metadata.name }
           envFrom:
-            - configMapRef: { name: pi-studio }
-            - secretRef: { name: pi-studio }
+            - configMapRef: { name: kumi }
+            - secretRef: { name: kumi }
           resources:
             requests: { cpu: "500m", memory: "768Mi" }
             limits: { memory: "2Gi" }
@@ -119,22 +119,22 @@ spec:
             - { name: data, mountPath: /data }
       volumes:
         - name: data
-          persistentVolumeClaim: { claimName: pi-studio-data }
+          persistentVolumeClaim: { claimName: kumi-data }
 ---
 apiVersion: v1
 kind: Service
 metadata:
-  name: pi-studio
+  name: kumi
 spec:
-  selector: { app: pi-studio }
+  selector: { app: kumi }
   ports:
     - { name: http, port: 80, targetPort: http }
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
-  name: pi-studio
+  name: kumi
 spec:
   minAvailable: 1
   selector:
-    matchLabels: { app: pi-studio }
+    matchLabels: { app: kumi }

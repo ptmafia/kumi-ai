@@ -1,6 +1,6 @@
 // 端到端走查：在临时数据目录上启动生产构建，用本机 Chrome 走一遍主要页面并逐屏截图。
 // 用法：npm run build && npm run walkthrough
-// 环境变量：CHROME_PATH（默认 macOS Chrome）、WALKTHROUGH_OUT（默认 /tmp/pi-ui-walkthrough/<时间戳>）
+// 环境变量：CHROME_PATH（默认 macOS Chrome）、WALKTHROUGH_OUT（默认 /tmp/kumi-ui-walkthrough/<时间戳>）
 // M3 起兼做原 ui-audit-legacy 的几条回归检查：抽屉关闭按钮的名称、抽屉里的下拉在最上层、资产预览的高度、失败提示的底色。
 import { spawn } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync, existsSync } from "node:fs";
@@ -18,8 +18,8 @@ await new Promise((r) => probe.listen(0, "127.0.0.1", r));
 const port = probe.address().port;
 await new Promise((r) => probe.close(r));
 const base = `http://127.0.0.1:${port}`;
-const dataDir = mkdtempSync(join(tmpdir(), "pi-walkthrough-"));
-const out = process.env.WALKTHROUGH_OUT || join("/tmp/pi-ui-walkthrough", new Date().toISOString().replace(/[:.]/g, "-"));
+const dataDir = mkdtempSync(join(tmpdir(), "kumi-walkthrough-"));
+const out = process.env.WALKTHROUGH_OUT || join("/tmp/kumi-ui-walkthrough", new Date().toISOString().replace(/[:.]/g, "-"));
 mkdirSync(out, { recursive: true });
 
 const server = spawn(process.execPath, ["dist/server.js", "--production"], {
@@ -69,7 +69,7 @@ try {
         const r = await fetch("/api" + path, {
           method,
           credentials: "same-origin",
-          headers: { "content-type": "application/json", "x-workspace-id": localStorage.getItem("pi-workspace") || "" },
+          headers: { "content-type": "application/json", "x-workspace-id": localStorage.getItem("kumi-workspace") || "" },
           body: body !== undefined ? JSON.stringify(body) : undefined,
         });
         return r.json();
@@ -439,7 +439,7 @@ try {
     const reveal = page.getByRole("dialog").filter({ hasText: "保存好这个 API Key" });
     await reveal.waitFor();
     const secret = await reveal.getByLabel("新的 API Key").inputValue();
-    if (!secret.startsWith("pi_")) throw new Error("明文弹窗里没有 Key：" + secret);
+    if (!secret.startsWith("kumi_")) throw new Error("明文弹窗里没有 Key：" + secret);
     await page.keyboard.press("Escape");
     const warn = page.getByRole("alertdialog").filter({ hasText: "关闭后无法再次查看这个 Key" });
     await warn.waitFor();

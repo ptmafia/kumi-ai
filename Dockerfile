@@ -13,12 +13,12 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 # 安装时要用到：pnpm 的依赖补丁（patchedDependencies）与本地包（@sentry/node 的空实现，file: 依赖）
 COPY patches ./patches
 COPY vendor ./vendor
-RUN --mount=type=cache,id=pi-studio-pnpm,target=/pnpm-store pnpm install --frozen-lockfile
+RUN --mount=type=cache,id=kumi-pnpm,target=/pnpm-store pnpm install --frozen-lockfile
 COPY . .
 ARG APP_VERSION=""
 ENV APP_VERSION=${APP_VERSION}
 RUN pnpm run build
-RUN --mount=type=cache,id=pi-studio-pnpm,target=/pnpm-store pnpm prune --prod --config.ignore-scripts=true
+RUN --mount=type=cache,id=kumi-pnpm,target=/pnpm-store pnpm prune --prod --config.ignore-scripts=true
 
 FROM node:24-bookworm-slim AS runtime
 RUN mkdir -p /data && chown node:node /data
@@ -32,7 +32,7 @@ COPY --from=build --chown=node:node /app/package.json ./package.json
 COPY --from=build --chown=node:node /app/node_modules ./node_modules
 COPY --from=build --chown=node:node /app/dist ./dist
 USER node
-# 持久化：主密钥（未用 STUDIO_ENCRYPTION_KEY 时）、技能包文件、资产与上传、sqlite / JSONL（单实例形态）
+# 持久化：主密钥（未用 KUMI_ENCRYPTION_KEY 时）、技能包文件、资产与上传、sqlite / JSONL（单实例形态）
 VOLUME ["/data"]
 EXPOSE 3008
 STOPSIGNAL SIGTERM

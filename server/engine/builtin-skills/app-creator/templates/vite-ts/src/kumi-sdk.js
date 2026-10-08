@@ -1,4 +1,4 @@
-// Pi Kumi 应用 SDK（零依赖 ESM，协议版本 1）。应用在 Kumi 的应用页里运行时，用它以当前用户的身份调用 Kumi 的能力。
+// Kumi 应用 SDK（零依赖 ESM，协议版本 1）。应用在 Kumi 的应用页里运行时，用它以当前用户的身份调用 Kumi 的能力。
 //
 //   import { kumi } from "./kumi-sdk.js";
 //   await kumi.ready();                                   // 握手；不在 Kumi 里打开时会报错
@@ -83,7 +83,7 @@ export function createKumi({ transport, self, target, timeoutMs = 10000 } = {}) 
     readyPromise = new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         readyPromise = null;
-        reject(new KumiError(0, "没有连上 Kumi：请在 Pi Kumi 的应用页里打开这个应用"));
+        reject(new KumiError(0, "没有连上 Kumi：请在 Kumi 的应用页里打开这个应用"));
       }, timeoutMs);
       onWelcome = (m) => {
         clearTimeout(timer);

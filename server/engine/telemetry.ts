@@ -15,7 +15,7 @@ import { enqueueRunWrite, redactSecrets } from "../runtime";
 
 export type SpanMeta = { workspaceId: string; runId: string };
 
-const STDOUT = process.env.PI_TELEMETRY_STDOUT === "1";
+const STDOUT = process.env.KUMI_TELEMETRY_STDOUT === "1";
 
 function safeAttributes(attrs: SpanAttributes | undefined): string {
   try {
@@ -108,7 +108,7 @@ export function studioTelemetry(meta: SpanMeta): TelemetryContext {
  * 手动开一个根 span（不走回调）：运行的生命周期跨越多个 await 与 try/finally，用回调形式包不住，
  * 由调用方在收尾时 end()。可选 parent：子 Agent 运行的根 span 挂在父运行的 span 下。
  * 0.85.1 的 harness 运行时只在钩子调用处发 pi.harness.hook span（run/turn/ai 的 schema 定义了但
- * 没有调用方），所以 Studio 自己补一个 studio.run / studio.subagent 根 span，钩子 span 挂在它下面。
+ * 没有调用方），所以 Studio 自己补一个 kumi.run / kumi.subagent 根 span，钩子 span 挂在它下面。
  */
 export function openRootSpan(
   meta: SpanMeta,

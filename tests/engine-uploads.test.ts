@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setupTestDb, teardownTestDb, seedWorkspace } from "./helpers/db.ts";
 
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-uploads-"));
+process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "kumi-uploads-"));
 await setupTestDb("uploads");
 after(async () => {
   await teardownTestDb();

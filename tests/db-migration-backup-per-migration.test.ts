@@ -13,10 +13,10 @@ const sqliteOnly = { skip: testDialect() !== "sqlite" && "sqlite 专属" };
 // 迁移前备份按"待跑迁移"命名，后来的迁移不能覆盖前一次迁移留下的快照：
 // 已经跑过 MessageAuditSeq 的库，升级时只剩 InterruptedEffects 待跑——
 // pre-seq.bak 必须原封不动，另起一份 pre-1758000002000-InterruptedEffects.bak。
-const dir = mkdtempSync(join(tmpdir(), "pi-studio-bak-per-migration-"));
+const dir = mkdtempSync(join(tmpdir(), "kumi-bak-per-migration-"));
 process.env.DATA_DIR = dir;
 delete process.env.DATABASE_URL;
-const dbPath = join(dir, "studio.sqlite");
+const dbPath = join(dir, "kumi.sqlite");
 // 库文件预先存在（全新安装不备份），第一次启动会跑全部迁移并留下 pre-seq.bak。
 writeFileSync(dbPath, "");
 
@@ -28,7 +28,7 @@ after(async () => {
 test("只剩后续迁移待跑时，pre-seq.bak 字节不变，新迁移另起一份备份", sqliteOnly, async () => {
   await initDb();
   await closeDb();
-  const seqBak = join(dir, "studio.sqlite.pre-seq.bak");
+  const seqBak = join(dir, "kumi.sqlite.pre-seq.bak");
   assert.ok(existsSync(seqBak), "搭场景：第一次启动应留下 pre-seq.bak");
   // 比哈希而不是比 Buffer：失败时 deepEqual 给整份库文件算 diff 要一分多钟。
   const digest = (p: string) => createHash("sha256").update(readFileSync(p)).digest("hex");
@@ -46,7 +46,7 @@ test("只剩后续迁移待跑时，pre-seq.bak 字节不变，新迁移另起�
 
   assert.equal(digest(seqBak), seqDigest, "pre-seq.bak 不得被后来的迁移覆盖（字节必须不变）");
   assert.equal(statSync(seqBak).mtimeMs, seqMtime);
-  const newBak = join(dir, "studio.sqlite.pre-1758000002000-InterruptedEffects.bak");
+  const newBak = join(dir, "kumi.sqlite.pre-1758000002000-InterruptedEffects.bak");
   assert.ok(existsSync(newBak), "待跑 InterruptedEffects 时应另起一份备份");
   assert.equal(statSync(newBak).mode & 0o777, 0o600, "备份权限应为 0600");
   // 新备份是迁移前的快照：里面还没有 interrupted_effects 表

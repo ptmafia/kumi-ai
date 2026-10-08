@@ -25,7 +25,7 @@ await addMember(ws, "u_lk_bob", "editor");
 await seedWorkspace({ workspaceId: "ws_links_other", userId: "u_lk_outsider", name: "Other" });
 const cookieOf = async (userId: string) => {
   await insertRow("auth_sessions", { token: sha("tok_" + userId), userId, expiresAt: Date.now() + 3600_000 });
-  return `pi_session=tok_${userId}`;
+  return `kumi_session=tok_${userId}`;
 };
 const OWNER = await cookieOf("u_lk_owner");
 const ALICE = await cookieOf("u_lk_alice");

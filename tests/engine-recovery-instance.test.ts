@@ -70,7 +70,7 @@ test("heartbeatOnce 只刷新本实例在途运行的 heartbeatAt", async () => 
 });
 
 test("终审 C2：缺省 INSTANCE_ID 持久化在 DATA_DIR/.instance-id，重启后不变", () => {
-  const dir = mkdtempSync(join(tmpdir(), "pi-inst-"));
+  const dir = mkdtempSync(join(tmpdir(), "kumi-inst-"));
   const a = resolveInstanceId(dir);
   const b = resolveInstanceId(dir);
   assert.equal(a, b);

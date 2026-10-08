@@ -16,7 +16,7 @@ async function mockCf(state: { routes: any[]; records: any[] }) {
     const path = (req.url ?? "").replace(/^\/client\/v4/, "");
     seen.push(`${req.method} ${path.split("?")[0]}`);
     const ok = (result: unknown) => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ success: true, errors: [], result }));
-    if (path.startsWith("/accounts/acc/workers/dispatch/namespaces") && req.method === "GET") return ok([{ namespace_name: "pi-studio-apps" }]);
+    if (path.startsWith("/accounts/acc/workers/dispatch/namespaces") && req.method === "GET") return ok([{ namespace_name: "kumi-apps" }]);
     if (path.startsWith("/accounts/acc/workers/scripts/") && req.method === "PUT") return ok({});
     if (path.endsWith("/subdomain") && req.method === "POST") return ok({});
     if (path === "/accounts/acc/workers/subdomain") return ok({ subdomain: "acme" });
@@ -30,7 +30,7 @@ async function mockCf(state: { routes: any[]; records: any[] }) {
     if (path === "/zones/zone1/dns_records" && req.method === "POST") return state.records.push({ id: `rec${state.records.length}`, ...JSON.parse(body) }), ok({});
     if (path.startsWith("/zones/zone1/dns_records/") && req.method === "DELETE") return (state.records = state.records.filter((r) => r.id !== path.split("/").pop())), ok({});
     if (path.startsWith("/zones/zone1/workers/routes/") && req.method === "DELETE") return (state.routes = state.routes.filter((r) => r.id !== path.split("/").pop())), ok({});
-    if (path.startsWith("/accounts/acc/workers/dispatch/namespaces/pi-studio-apps/scripts") && req.method === "GET") return ok([]);
+    if (path.startsWith("/accounts/acc/workers/dispatch/namespaces/kumi-apps/scripts") && req.method === "GET") return ok([]);
     if (req.method === "DELETE") return ok({});
     res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ success: false, errors: [{ message: "unmocked " + path }] }));
   });
@@ -46,7 +46,7 @@ test("--apps-domain + --zone：建通配 DNS（代理）与 *.apps 路由指向�
     const args = ["scripts/cloudflare-publish-setup.mjs", "--apps-domain", "apps.example.com", "--zone", "example.com"];
     const first = await run(process.execPath, args, { env });
     assert.match(first.stdout, /CF_PUBLISH_URL_TEMPLATE=https:\/\/\{name\}\.apps\.example\.com\//);
-    assert.deepEqual(state.routes.map(({ pattern, script }) => ({ pattern, script })), [{ pattern: "*.apps.example.com/*", script: "pi-studio-dispatch" }]);
+    assert.deepEqual(state.routes.map(({ pattern, script }) => ({ pattern, script })), [{ pattern: "*.apps.example.com/*", script: "kumi-dispatch" }]);
     assert.equal(state.records.length, 1);
     assert.equal(state.records[0].name, "*.apps.example.com");
     assert.equal(state.records[0].proxied, true);
@@ -67,7 +67,7 @@ test("--apps-domain 不在 --zone 下时直接报错；已有记录不是代理 
     const out = await run(process.execPath, ["scripts/cloudflare-publish-setup.mjs", "--apps-domain", "apps.example.com", "--zone", "example.com"], { env });
     assert.match(out.stdout + out.stderr, /指向 someone-else/);
     assert.match(out.stdout + out.stderr, /没有开启代理/);
-    const ours = { routes: [{ id: "r1", pattern: "*.apps.example.com/*", script: "pi-studio-dispatch" }] as any[], records: [{ id: "rec1", name: "*.apps.example.com", type: "AAAA", proxied: true }] as any[] };
+    const ours = { routes: [{ id: "r1", pattern: "*.apps.example.com/*", script: "kumi-dispatch" }] as any[], records: [{ id: "rec1", name: "*.apps.example.com", type: "AAAA", proxied: true }] as any[] };
     cf.close();
     const cf2 = await mockCf(ours);
     try {

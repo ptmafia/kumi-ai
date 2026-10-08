@@ -48,13 +48,13 @@
 - 用户在应用页「权限 → 给 Agent 用的工具」里勾选 Agent（`app_installs.toolAgents`，按人）。Agent 运行时按「本次运行的用户」的安装编译成 harness 工具
   `app_<应用名>_<哈希>__<工具名>`；写入类一律审批；API Key 触发的运行不带应用工具。
 - 调用链：Studio 签名（`CF_DISPATCH_SECRET`，HMAC 覆盖时间戳、脚本名、白名单、正文哈希，5 分钟时间窗）→ 分发 Worker 验签、按次把白名单交给 outbound Worker
-  （`pi-studio-dispatch-outbound`）→ 包装器只认验签后的调用 → `tools.js`。工具拿到的 `studio` 用应用令牌（`app_…`，只能调本应用的 invoke，
-  权限 = 应用已生效的权限，TTL = 超时 + 30 秒）回调 `STUDIO_PUBLIC_URL`；没配公网地址时 `studio` 为 null。
+  （`kumi-dispatch-outbound`）→ 包装器只认验签后的调用 → `tools.js`。工具拿到的 `studio` 用应用令牌（`app_…`，只能调本应用的 invoke，
+  权限 = 应用已生效的权限，TTL = 超时 + 30 秒）回调 `KUMI_PUBLIC_URL`；没配公网地址时 `studio` 为 null。
 - 已在真实账号验证：工具回调本地 Studio（cloudflared 隧道）存取数据成功；白名单内主机 200、白名单外 403；伪造的直接调用 403。
 
 ## 已知限制
 
-- 应用工具回调 Studio 需要 Studio 有公网地址（`STUDIO_PUBLIC_URL`）；本地开发设 `STUDIO_PUBLIC_TUNNEL=cloudflared`，启动时自动开 cloudflared 临时隧道（地址每次启动不同，需要安装 cloudflared）。
+- 应用工具回调 Studio 需要 Studio 有公网地址（`KUMI_PUBLIC_URL`）；本地开发设 `KUMI_PUBLIC_TUNNEL=cloudflared`，启动时自动开 cloudflared 临时隧道（地址每次启动不同，需要安装 cloudflared）。
 - 发布用路径形式（`https://<分发 Worker>/<应用>/`）时，所有应用共用同一个来源：宿主桥按源区分不了同一部署里的不同应用，应用之间也能读到彼此的
   localStorage（「设置 → 应用发布」里会提示）。生产环境切到子域名形式，每个应用一个来源：
 
@@ -70,7 +70,7 @@
 
 ## 运维要点
 
-- 环境变量：`CF_DISPATCH_SECRET`（必填，工具验签）、`STUDIO_PUBLIC_URL`（工具回调）、`PLATFORM_ADMIN_USER_IDS`、`APP_INVOKE_PER_MINUTE`、
+- 环境变量：`CF_DISPATCH_SECRET`（必填，工具验签）、`KUMI_PUBLIC_URL`（工具回调）、`PLATFORM_ADMIN_USER_IDS`、`APP_INVOKE_PER_MINUTE`、
   `APP_DATA_MAX_BYTES`、`APP_TOOL_TIMEOUT_MS`、`SSE_HEARTBEAT_MS`（默认 15 秒）。改分发 Worker 的验签密钥时 Studio 与分发 Worker 要同时换。
 - 速率限制按实例计数（与 API Key 的限流一致）；多实例部署时总上限约为「实例数 × APP_INVOKE_PER_MINUTE」。
 - 审计：有副作用的能力调用与被拒的调用写 `app.invoke`；上架 / 下架写 `store.*`；分享写 `app.share`。

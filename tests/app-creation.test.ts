@@ -241,7 +241,7 @@ test("资产库「发布为应用」也保存源码：HTML 是它自己；项目
 // ---- HTTP：前置条件、创建入口、制作中、版本、模板 ----
 const cookieOf = async (userId: string) => {
   await insertRow("auth_sessions", { token: sha("tok_" + userId), userId, expiresAt: Date.now() + 3600_000 });
-  return `pi_session=tok_${userId}`;
+  return `kumi_session=tok_${userId}`;
 };
 const OWNER = await cookieOf(owner.userId);
 const EDITOR = await cookieOf(editor.userId);

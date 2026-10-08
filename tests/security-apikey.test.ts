@@ -64,7 +64,7 @@ test("限定 Agent 的 Key：别的 Agent 的会话 / 运行看不到也动不�
 });
 
 test("无效的 Bearer pi_… 不能走到建工作空间（401，不是 500）", async () => {
-  assert.equal((await call("pi_not-a-real-key", "/workspaces", "POST", { name: "x" })).status, 401);
+  assert.equal((await call("kumi_not-a-real-key", "/workspaces", "POST", { name: "x" })).status, 401);
 });
 
 test("新建 API Key 的有效期：不传默认 90 天（与界面推荐一致）；显式 null 才长期有效；传天数按天数", async () => {
@@ -74,7 +74,7 @@ test("新建 API Key 的有效期：不传默认 90 天（与界面推荐一致�
   const create = async (body: Record<string, unknown>) => {
     const r = await fetch(base + "/api/api-keys", {
       method: "POST",
-      headers: { cookie: "pi_session=tok_u_key", origin: base, "x-workspace-id": "ws_key", "content-type": "application/json" },
+      headers: { cookie: "kumi_session=tok_u_key", origin: base, "x-workspace-id": "ws_key", "content-type": "application/json" },
       body: JSON.stringify({ name: "CI", ...body }),
     });
     assert.equal(r.status, 201);

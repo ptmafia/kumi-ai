@@ -83,13 +83,13 @@ test("PreviewFrame：只嵌 E2B 的 https 预览地址（object，不用 iframe�
 
 test("预览放行名单：用服务端下发的平台可信主机（Cloudflare 预览域名、桥接 Worker 主机、发布域名）；子域与本域都放行，其他不放行", async () => {
   const { isPreviewUrl, setPreviewHosts, previewHostsFrom } = await import("../src/components/PreviewFrame.tsx");
-  const hosts = previewHostsFrom({ cloudflare: { sandbox: true, hosts: ["Preview.acme.com", "pi-studio-sandbox.acme.workers.dev", "apps.acme.com"] } } as any);
-  assert.deepEqual(hosts.sort(), ["apps.acme.com", "pi-studio-sandbox.acme.workers.dev", "preview.acme.com"]);
+  const hosts = previewHostsFrom({ cloudflare: { sandbox: true, hosts: ["Preview.acme.com", "kumi-sandbox.acme.workers.dev", "apps.acme.com"] } } as any);
+  assert.deepEqual(hosts.sort(), ["apps.acme.com", "kumi-sandbox.acme.workers.dev", "preview.acme.com"]);
   assert.deepEqual(previewHostsFrom({} as any), []);
   setPreviewHosts(hosts);
   assert.equal(isPreviewUrl("https://8000-ws1-s1.preview.acme.com/"), true);
   assert.equal(isPreviewUrl("https://a-12345678-shop.apps.acme.com/"), true);
-  assert.equal(isPreviewUrl("https://pi-studio-sandbox.acme.workers.dev/previews/x/8000/"), true);
+  assert.equal(isPreviewUrl("https://kumi-sandbox.acme.workers.dev/previews/x/8000/"), true);
   assert.equal(isPreviewUrl("https://acme.workers.dev/"), false);
   assert.equal(isPreviewUrl("https://evilpreview.acme.com/"), false);
   assert.equal(isPreviewUrl("http://8000-x.preview.acme.com/"), false);

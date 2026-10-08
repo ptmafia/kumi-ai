@@ -34,6 +34,7 @@ import { AgentMemoryPerUser1758000023000 } from "./migrations/1758000023000-Agen
 import { AppCreation1758000024000 } from "./migrations/1758000024000-AppCreation.ts";
 import { AgentEval1758000025000 } from "./migrations/1758000025000-AgentEval.ts";
 import { Integrations1758000026000 } from "./migrations/1758000026000-Integrations.ts";
+import { KumiRename1758000027000 } from "./migrations/1758000027000-KumiRename.ts";
 
 let ds: DataSource | null = null;
 let initializing: Promise<DataSource> | null = null;
@@ -182,7 +183,7 @@ export async function initDb(opts: { dropSchema?: boolean } = {}): Promise<DataS
     // --packages=external）看不到 glob 指向哪些文件，迁移类不会被打进
     // dist/server.js；生产环境 node dist/server.js 时该路径相对 cwd 也不存在，
     // 结果是开发环境迁移正常、生产环境一张表都不建，且不报错。
-    migrations: [Baseline1758000000000, MessageAuditSeq1758000001000, InterruptedEffects1758000002000, RunLanes1758000003000, RunCost1758000004000, Spans1758000005000, RunCommands1758000006000, SessionStore1758000007000, RunInstance1758000008000, Apps1758000009000, StoreListings1758000010000, AppTokens1758000011000, AppToolGuards1758000012000, AppsHardening1758000013000, HotIndexes1758000014000, SessionSandboxes1758000015000, PublishLocks1758000015100, Invites1758000016000, SystemMeta1758000017000, IdempotencyScope1758000018000, AssetModel1758000019000, UserLocale1758000020000, AssetPaths1758000021000, LinksAndNotifications1758000022000, AgentMemoryPerUser1758000023000, AppCreation1758000024000, AgentEval1758000025000, Integrations1758000026000],
+    migrations: [Baseline1758000000000, MessageAuditSeq1758000001000, InterruptedEffects1758000002000, RunLanes1758000003000, RunCost1758000004000, Spans1758000005000, RunCommands1758000006000, SessionStore1758000007000, RunInstance1758000008000, Apps1758000009000, StoreListings1758000010000, AppTokens1758000011000, AppToolGuards1758000012000, AppsHardening1758000013000, HotIndexes1758000014000, SessionSandboxes1758000015000, PublishLocks1758000015100, Invites1758000016000, SystemMeta1758000017000, IdempotencyScope1758000018000, AssetModel1758000019000, UserLocale1758000020000, AssetPaths1758000021000, LinksAndNotifications1758000022000, AgentMemoryPerUser1758000023000, AppCreation1758000024000, AgentEval1758000025000, Integrations1758000026000, KumiRename1758000027000],
     // 每个迁移各自一个事务：个别迁移（如 pg 的 CREATE INDEX CONCURRENTLY）必须在事务外执行
     migrationsTransactionMode: "each",
     logging: process.env.DB_LOGGING === "true",
@@ -306,7 +307,7 @@ export async function runMigrationsLocked(source: DataSource): Promise<void> {
         await new Promise((res) => setTimeout(res, 500));
       }
     } else {
-      const [r] = await qr.query("SELECT GET_LOCK('pi_studio_migrations', 600) AS ok");
+      const [r] = await qr.query("SELECT GET_LOCK('kumi_migrations', 600) AS ok");
       if (Number(r?.ok) !== 1) throw new Error("等待迁移锁超时（另一个实例正在迁移）");
     }
     const executor = new MigrationExecutor(source, qr);
@@ -318,7 +319,7 @@ export async function runMigrationsLocked(source: DataSource): Promise<void> {
         await qr.query("SELECT pg_advisory_unlock(77310001)");
         await qr.query("RESET statement_timeout");
         await qr.query("RESET lock_timeout");
-      } else await qr.query("SELECT RELEASE_LOCK('pi_studio_migrations')");
+      } else await qr.query("SELECT RELEASE_LOCK('kumi_migrations')");
     } catch {
       /* 连接坏了：锁随会话结束自动释放 */
     }

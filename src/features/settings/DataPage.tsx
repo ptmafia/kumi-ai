@@ -64,7 +64,7 @@ export function DataPage({ data }: { data: Bootstrap }) {
           <h2 id="data-ops" className="m-0 text-ui font-semibold text-ink-2">
             {t("部署运维（仅平台管理员可见）")}
           </h2>
-          <p className="m-0">{t("备份时先对数据库做快照，再对数据目录做快照；主密钥（STUDIO_ENCRYPTION_KEY）丢失后无法解密已保存的凭据。详见 docs/DEPLOY.md。")}</p>
+          <p className="m-0">{t("备份时先对数据库做快照，再对数据目录做快照；主密钥（KUMI_ENCRYPTION_KEY）丢失后无法解密已保存的凭据。详见 docs/DEPLOY.md。")}</p>
           <p className="m-0">{t("连接本地 MCP 或 Ollama 等服务时，在 .env 中设置 ALLOW_PRIVATE_INTEGRATIONS 与 PRIVATE_INTEGRATION_HOSTS 后重启。")}</p>
         </section>
       )}

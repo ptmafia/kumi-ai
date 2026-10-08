@@ -7,6 +7,6 @@ index 6c18c413d30c4622199c364a39fc76447276b553..1f73d070b8c1b014b3f362dd10847f5d
  }
  // moveTelemetryFilesIfNeeded();
 +
-+// pi-studio patch（deepeval@0.9.21 发包缺陷）：dist/telemetry.js 与目录 dist/telemetry/ 同名，Node 解析
++// kumi patch（deepeval@0.9.21 发包缺陷）：dist/telemetry.js 与目录 dist/telemetry/ 同名，Node 解析
 +// require("../telemetry") 先命中这个文件，指标需要的 inComponentScope 等在目录里，measure() 会报错。补上目录里的导出（不覆盖本文件的）。
 +for (const [k, v] of Object.entries(require("./telemetry/index.js"))) if (!(k in exports)) exports[k] = v;

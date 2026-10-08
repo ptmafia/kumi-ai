@@ -17,7 +17,7 @@ const sqliteOnly = { skip: testDialect() !== "sqlite" && "sqlite 专属" };
 // 临时文件 `<备份路径>.tmp`，只有整个 VACUUM INTO 成功了才 renameSync 原地替换
 // 旧备份（同一文件系统内的 rename 是原子操作）；失败时旧备份必须原封不动，
 // 临时文件也要被清理掉。
-const dir = mkdtempSync(join(tmpdir(), "pi-studio-seq-atomic-"));
+const dir = mkdtempSync(join(tmpdir(), "kumi-seq-atomic-"));
 process.env.DATA_DIR = dir;
 delete process.env.DATABASE_URL;
 
@@ -26,7 +26,7 @@ delete process.env.DATABASE_URL;
 // 的快照本来就不会有 messages 表——那不是这个测试要验证的东西（这个测试要验证
 // 的是"备份轮换本身是不是原子的"，不是"备份里有没有 messages"）。用一个已有
 // messages 表的库，才能在成功路径上断言"备份快照里确实有 messages 表"。
-const seed = new Database(join(dir, "studio.sqlite"));
+const seed = new Database(join(dir, "kumi.sqlite"));
 seed.exec(`
   CREATE TABLE workspaces(id TEXT PRIMARY KEY,name TEXT NOT NULL,createdAt INTEGER NOT NULL,settings TEXT NOT NULL DEFAULT '{}',secret TEXT);
   CREATE TABLE sessions(id TEXT PRIMARY KEY,workspaceId TEXT NOT NULL,agentId TEXT NOT NULL,name TEXT NOT NULL,archived INTEGER NOT NULL DEFAULT 0,activeRun TEXT,createdAt INTEGER NOT NULL,updatedAt INTEGER NOT NULL);
@@ -37,7 +37,7 @@ seed.exec(`
 `);
 seed.close();
 
-const bakPath = join(dir, "studio.sqlite.pre-seq.bak");
+const bakPath = join(dir, "kumi.sqlite.pre-seq.bak");
 // 与 data-source.ts 里 `const tmp = \`${bak}.tmp\`;` 的生成规则保持一致——
 // 临时路径是确定性的（不带 pid/时间戳），这样测试才能在调用 initDb() 之前
 // 精确占住这个路径，制造出确定性的失败，不用碰运气或者依赖注入点。

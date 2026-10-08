@@ -19,7 +19,7 @@ import { toHash, type Route } from "./routes";
 import { readStorage, writeStorage } from "@/lib/storage";
 import { t } from "@/lib/i18n";
 
-const KEY = "pi-sidebar-collapsed";
+const KEY = "kumi-sidebar-collapsed";
 
 function RailButton({ label, onClick, children, keyshortcuts, hint }: { label: string; onClick: () => void; children: ReactNode; keyshortcuts?: string; hint?: string }) {
   return (

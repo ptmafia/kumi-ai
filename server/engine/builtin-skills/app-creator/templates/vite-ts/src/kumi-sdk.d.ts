@@ -1,4 +1,4 @@
-// Pi Kumi 应用 SDK 的类型（实现见 kumi-sdk.js）
+// Kumi 应用 SDK 的类型（实现见 kumi-sdk.js）
 export declare const PROTOCOL: 1;
 export declare class KumiError extends Error {
   status: number;

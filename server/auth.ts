@@ -32,7 +32,7 @@ export const accountSchema = z.object({
  * 会话 Cookie 名：生产（COOKIE_SECURE，https）用 __Host- 前缀——浏览器只接受 Secure、Path=/、不带 Domain 的写入，
  * 同站的子域（例如发布出去的应用）既不能写入也不能覆盖它（安全审查 C5 的 cookie tossing）。开发（http）用普通名字。
  */
-export const sessionCookieName = () => (process.env.COOKIE_SECURE === "true" ? "__Host-pi_session" : "pi_session");
+export const sessionCookieName = () => (process.env.COOKIE_SECURE === "true" ? "__Host-kumi_session" : "kumi_session");
 function sessionToken(req: Pick<IncomingMessage, "headers">): string | undefined {
   const name = sessionCookieName() + "=";
   return req.headers.cookie
@@ -81,7 +81,7 @@ export function bearerToken(req: IncomingMessage) {
   const raw = req.headers.authorization;
   if (!raw || !raw.startsWith("Bearer ")) return "";
   const token = raw.slice(7).trim();
-  return token.startsWith("pi_") ? token : "";
+  return token.startsWith("kumi_") ? token : "";
 }
 export async function requestContext(req: IncomingMessage): Promise<Context> {
   const token = bearerToken(req);
@@ -178,7 +178,7 @@ function noteEmailFailure(email: string) {
   else f.count++;
 }
 /** 账号不存在时用来比对的固定哈希：让「邮箱没注册」和「密码不对」耗时一样，不能靠响应时间探测邮箱 */
-const DUMMY_HASH = hashPassword("pi-studio-dummy-password");
+const DUMMY_HASH = hashPassword("kumi-dummy-password");
 export async function signUp(input: any, isSetup = false) {
   const data = parse(accountSchema, input);
   // scrypt 是同步 CPU 计算，放在事务外先算好，事务体内只剩数据库调用

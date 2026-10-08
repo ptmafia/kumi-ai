@@ -1,4 +1,4 @@
-/** 本地开发：STUDIO_PUBLIC_TUNNEL=cloudflared 时启动临时隧道，拿到公网地址给应用工具回调 Studio。用假的 cloudflared 测。 */
+/** 本地开发：KUMI_PUBLIC_TUNNEL=cloudflared 时启动临时隧道，拿到公网地址给应用工具回调 Studio。用假的 cloudflared 测。 */
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, chmodSync } from "node:fs";

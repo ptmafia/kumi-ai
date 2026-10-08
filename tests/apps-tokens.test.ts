@@ -87,7 +87,7 @@ test("API Key 不能调应用与商店接口（应用是给登录用户用的界
   const { createApiKey } = await import("../server/store");
   const issued: any = await createApiKey(ctx, "脚本", "editor", [], null);
   const key = issued.secret ?? issued.key ?? issued.token;
-  assert.match(String(key), /^pi_/);
+  assert.match(String(key), /^kumi_/);
   for (const [path, method, body] of [["/api/apps", "GET", undefined], [`/api/apps/${encodeURIComponent(ref)}/invoke`, "POST", { capability: "data.get", args: { scope: "user", key: "k" } }], ["/api/store/listings", "GET", undefined]] as const) {
     const r = await fetch(base + path, { method, headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
     assert.equal(r.status, 403, path);

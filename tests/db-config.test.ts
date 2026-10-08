@@ -3,15 +3,15 @@ import assert from "node:assert/strict";
 import { resolveDbConfig } from "../server/db/config.ts";
 
 test("不配置 DATABASE_URL 时默认 sqlite，落在 DATA_DIR 下", () => {
-  const c = resolveDbConfig({ DATA_DIR: "/tmp/pi-x" } as any);
+  const c = resolveDbConfig({ DATA_DIR: "/tmp/kumi-x" } as any);
   assert.equal(c.type, "better-sqlite3");
-  assert.equal((c as any).database, "/tmp/pi-x/studio.sqlite");
+  assert.equal((c as any).database, "/tmp/kumi-x/kumi.sqlite");
 });
 
 test("DATA_DIR 也不配置时回落到 ./data", () => {
   const c = resolveDbConfig({} as any);
   assert.equal(c.type, "better-sqlite3");
-  assert.ok((c as any).database.endsWith("/data/studio.sqlite"));
+  assert.ok((c as any).database.endsWith("/data/kumi.sqlite"));
 });
 
 test("file: scheme 显式指定 sqlite 路径", () => {
@@ -22,8 +22,8 @@ test("file: scheme 显式指定 sqlite 路径", () => {
 
 test("postgres 与 postgresql 两种 scheme 都识别", () => {
   for (const u of [
-    "postgres://u:p@localhost:5432/studio",
-    "postgresql://u:p@localhost:5432/studio",
+    "postgres://u:p@localhost:5432/kumi",
+    "postgresql://u:p@localhost:5432/kumi",
   ]) {
     const c = resolveDbConfig({ DATABASE_URL: u } as any);
     assert.equal(c.type, "postgres");
@@ -32,7 +32,7 @@ test("postgres 与 postgresql 两种 scheme 都识别", () => {
 });
 
 test("mysql scheme 识别", () => {
-  const u = "mysql://root:studio@127.0.0.1:3307/studio";
+  const u = "mysql://root:kumi@127.0.0.1:3307/kumi";
   const c = resolveDbConfig({ DATABASE_URL: u } as any);
   assert.equal(c.type, "mysql");
   assert.equal((c as any).url, u);
@@ -40,7 +40,7 @@ test("mysql scheme 识别", () => {
 
 test("不认识的 scheme 抛错，且绝不回退 sqlite", () => {
   assert.throws(
-    () => resolveDbConfig({ DATABASE_URL: "mongodb://localhost/studio" } as any),
+    () => resolveDbConfig({ DATABASE_URL: "mongodb://localhost/kumi" } as any),
     /DATABASE_URL/,
   );
 });

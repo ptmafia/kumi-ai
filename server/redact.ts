@@ -74,9 +74,9 @@ const RULES: Rule[] = [
     re: /(?<![A-Za-z0-9_-])app_[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/g,
     replace: () => REDACTED,
   },
-  // 本应用的 API Key：store.ts createApiKey 生成 "pi_" + 32 字节 base64url，恰好 43 字符
+  // 本应用的 API Key：store.ts createApiKey 生成 "kumi_" + 32 字节 base64url，恰好 43 字符
   {
-    re: /(?<![A-Za-z0-9_-])pi_[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/g,
+    re: /(?<![A-Za-z0-9_-])kumi_[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/g,
     replace: () => REDACTED,
   },
   // 查询串参数：参数名是 token/key/secret/password/apikey，或以 _token/-key 之类结尾；

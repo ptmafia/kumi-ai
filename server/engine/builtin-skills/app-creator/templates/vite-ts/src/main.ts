@@ -11,7 +11,7 @@ const button = form.querySelector("button")!;
 
 async function main() {
   if (!kumi) {
-    hello.textContent = "请在 Pi Kumi 的应用页里打开这个应用。";
+    hello.textContent = "请在 Kumi 的应用页里打开这个应用。";
     return;
   }
   try {

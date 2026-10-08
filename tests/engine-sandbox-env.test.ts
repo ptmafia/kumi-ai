@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Server } from "node:http";
 
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-sbx-env-data-"));
+process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "kumi-sbx-env-data-"));
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 
@@ -20,7 +20,7 @@ const { BACKGROUND_CONTEXT, FileError, ExecutionError, loadSkills, applyShellOut
 );
 type ShellOutputView = import("@earendil-works/pi-agent-core").ShellOutputView;
 
-const rootDir = mkdtempSync(join(tmpdir(), "pi-sbx-env-root-"));
+const rootDir = mkdtempSync(join(tmpdir(), "kumi-sbx-env-root-"));
 const server: Server = createLocalExecutor({ rootDir, authToken: "secret" });
 await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
 const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;

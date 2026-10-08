@@ -24,7 +24,7 @@ let cookieSeq = 0;
 const cookieOf = async (userId: string) => {
   const token = `tok_${userId}_${++cookieSeq}`;
   await insertRow("auth_sessions", { token: sha(token), userId, expiresAt: Date.now() + 3600_000 });
-  return `pi_session=${token}`;
+  return `kumi_session=${token}`;
 };
 const ALICE = await cookieOf("u_aa_alice");
 const BOB = await cookieOf("u_aa_bob");

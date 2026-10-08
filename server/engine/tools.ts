@@ -1583,7 +1583,7 @@ export async function compileTools(
             // 子运行的根 span 挂在父运行的 span 下（context 里带着父的 TelemetryContext）
             childSpan = openRootSpan(
               { workspaceId: toolContext.ctx.workspaceId, runId: childRunId },
-              { name: "studio.subagent", attributes: { runId: childRunId, parentRunId, agentId: target.id, agentName: target.name } },
+              { name: "kumi.subagent", attributes: { runId: childRunId, parentRunId, agentId: target.id, agentName: target.name } },
               getTelemetryContext(context),
             );
             const childContext = runContext(childRunId, withTelemetryContext(childSpan.span, context));
@@ -1957,7 +1957,7 @@ export async function compileTools(
         const saved = (old ? await updateResource(ctx, old.id, name, data) : await addResource(ctx, "integration", name, data)) as Resource<IntegrationConfig>;
         const version = Number((await getAsset({ ...ctx, system: true }, saved.id, { withData: false })).version ?? 0) + 1;
         const conn = await connectionOf(ctx, saved);
-        const publicUrl = String(process.env.STUDIO_PUBLIC_URL || "").trim().replace(/\/+$/, "");
+        const publicUrl = String(process.env.KUMI_PUBLIC_URL || "").trim().replace(/\/+$/, "");
         return textResult({
           saved: true,
           created: !old,

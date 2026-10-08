@@ -18,7 +18,7 @@ after(async () => { await teardownTestDb(); });
 
 test("创建的 Key 明文只返回一次，落库的是 sha 哈希", async () => {
   const { key, record } = await store.createApiKey(ctx, "k1", "editor", [], null);
-  assert.ok(key.startsWith("pi_"));
+  assert.ok(key.startsWith("kumi_"));
   assert.equal(record.name, "k1");
   const ctx2 = await store.contextForApiKey(key);
   assert.equal(ctx2?.workspaceId, "ws1");

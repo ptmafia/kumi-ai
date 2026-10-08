@@ -10,13 +10,13 @@ import { testDialect } from "./helpers/db.ts";
 // pg/mysql 没有对应的存量形态，非 sqlite 方言下整文件跳过（test:pg / test:mysql）。
 const sqliteOnly = { skip: testDialect() !== "sqlite" && "sqlite 专属" };
 
-const dir = mkdtempSync(join(tmpdir(), "pi-studio-baseline-"));
+const dir = mkdtempSync(join(tmpdir(), "kumi-baseline-"));
 process.env.DATA_DIR = dir;
 delete process.env.DATABASE_URL;
 
 // 预先造一个"存量库"：用旧的建表语句建出 users 表并塞一行，
 // 验证基线迁移不会重建它、数据还在。
-const legacy = new DatabaseSync(join(dir, "studio.sqlite"));
+const legacy = new DatabaseSync(join(dir, "kumi.sqlite"));
 legacy.exec(
   "CREATE TABLE users(id TEXT PRIMARY KEY,email TEXT NOT NULL UNIQUE,name TEXT NOT NULL,password TEXT NOT NULL,createdAt INTEGER NOT NULL)",
 );

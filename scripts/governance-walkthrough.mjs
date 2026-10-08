@@ -1,7 +1,7 @@
 // 资产治理端到端走查（docs/superpowers/specs/2026-10-07-asset-governance-design.md）：在临时数据目录上启动生产构建，
 // 两个成员 + 匿名访客走一遍：资产库翻页、空间内链接、按目录管理权限、公开链接、通知、转移所有权、移出成员交接。逐步截图。
 // 用法：npm run build && node scripts/governance-walkthrough.mjs
-// 环境变量：CHROME_PATH（默认 macOS Chrome）、GOV_WALK_OUT（默认 /tmp/pi-governance-walkthrough/<时间戳>）
+// 环境变量：CHROME_PATH（默认 macOS Chrome）、GOV_WALK_OUT（默认 /tmp/kumi-governance-walkthrough/<时间戳>）
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
@@ -11,7 +11,7 @@ import { chromium } from "playwright-core";
 
 const CHROME = process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 if (!existsSync("dist/server.js")) throw new Error("先运行 npm run build");
-const out = process.env.GOV_WALK_OUT || join("/tmp/pi-governance-walkthrough", new Date().toISOString().replace(/[:.]/g, "-"));
+const out = process.env.GOV_WALK_OUT || join("/tmp/kumi-governance-walkthrough", new Date().toISOString().replace(/[:.]/g, "-"));
 mkdirSync(out, { recursive: true });
 
 const probe = createServer();
@@ -19,9 +19,9 @@ await new Promise((r) => probe.listen(0, "127.0.0.1", r));
 const port = probe.address().port;
 await new Promise((r) => probe.close(r));
 const base = `http://127.0.0.1:${port}`;
-const dataDir = mkdtempSync(join(tmpdir(), "pi-gov-"));
+const dataDir = mkdtempSync(join(tmpdir(), "kumi-gov-"));
 const server = spawn(process.execPath, ["dist/server.js", "--production"], {
-  env: { ...process.env, HOST: "127.0.0.1", PORT: String(port), DATA_DIR: dataDir, COOKIE_SECURE: "false", STUDIO_PUBLIC_TUNNEL: "0" },
+  env: { ...process.env, HOST: "127.0.0.1", PORT: String(port), DATA_DIR: dataDir, COOKIE_SECURE: "false", KUMI_PUBLIC_TUNNEL: "0" },
   stdio: ["ignore", "pipe", "pipe"],
 });
 let logs = "";
@@ -58,7 +58,7 @@ try {
   const api = (page, method, path, body) =>
     page.evaluate(
       async ({ method, path, body }) => {
-        const r = await fetch("/api" + path, { method, credentials: "same-origin", headers: { "content-type": "application/json", "x-workspace-id": localStorage.getItem("pi-workspace") || "" }, body: body === undefined ? undefined : JSON.stringify(body) });
+        const r = await fetch("/api" + path, { method, credentials: "same-origin", headers: { "content-type": "application/json", "x-workspace-id": localStorage.getItem("kumi-workspace") || "" }, body: body === undefined ? undefined : JSON.stringify(body) });
         return { status: r.status, body: await r.json().catch(() => null) };
       },
       { method, path, body },

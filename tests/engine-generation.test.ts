@@ -40,7 +40,7 @@ test("anthropic-messages：开了 thinking 或模型声明不支持 temperature 
 
 test("未知协议（demo）：原样返回同一个对象，不报错", () => {
   const p = { anything: 1 };
-  assert.equal(patchPayload(p, { api: "studio-demo" } as any, { temperature: 0.3, maxTokens: 1 }), p);
+  assert.equal(patchPayload(p, { api: "kumi-demo" } as any, { temperature: 0.3, maxTokens: 1 }), p);
 });
 
 test("payload 不是对象时原样返回", () => {

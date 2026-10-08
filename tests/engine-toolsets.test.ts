@@ -103,7 +103,7 @@ test("createHarness(extraAgents)：为可达子 Agent 注册模型——demo 父
   const realParent = await makeAgent("真实父", { providerId: provider.id, subAgentIds: [demoChild.id] });
   const h2 = await createHarness(ctx, realParent, "s_extra_2", [], undefined, undefined, [demoChild]);
   const lane2 = await h2.lane("sub:test", { createAt: null }, BACKGROUND_CONTEXT);
-  await lane2.setModel({ provider: "studio-demo", modelId: "studio-demo" }, BACKGROUND_CONTEXT);
-  assert.equal((await lane2.getModel(BACKGROUND_CONTEXT))?.provider, "studio-demo");
+  await lane2.setModel({ provider: "kumi-demo", modelId: "kumi-demo" }, BACKGROUND_CONTEXT);
+  assert.equal((await lane2.getModel(BACKGROUND_CONTEXT))?.provider, "kumi-demo");
   await h2.close(BACKGROUND_CONTEXT);
 });

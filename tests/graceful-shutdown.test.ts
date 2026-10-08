@@ -4,7 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-studio-shutdown-"));
+process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "kumi-shutdown-"));
 
 const { harnessRuns, cascadeLanes, cascadeParent, drainHarnessRuns } =
   await import("../server/engine/concurrency");

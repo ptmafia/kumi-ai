@@ -340,12 +340,12 @@ test("Transcript：最后一轮在空闲且可编辑时显示「重新生成」�
 test("RunTraceList：按父子关系缩进列出 span，显示名字、耗时与状态；空列表给提示", async () => {
   const { RunTraceList } = await import("../src/features/conversation/RunTraceList.tsx");
   const spans = [
-    { id: "s1", parentId: null, name: "studio.run", attributes: { status: "completed" }, startedAt: 1000, endedAt: 3500, status: "ok", error: null },
+    { id: "s1", parentId: null, name: "kumi.run", attributes: { status: "completed" }, startedAt: 1000, endedAt: 3500, status: "ok", error: null },
     { id: "s2", parentId: "s1", name: "pi.harness.hook", attributes: { hook: "before_tool" }, startedAt: 1200, endedAt: 1300, status: "ok", error: null },
     { id: "s3", parentId: "s1", name: "pi.harness.hook", attributes: { hook: "before_payload" }, startedAt: 1400, endedAt: 2400, status: "error", error: "boom" },
   ];
   const html = renderToStaticMarkup(h(RunTraceList, { spans }));
-  assert.match(html, /studio\.run/);
+  assert.match(html, /kumi\.run/);
   assert.equal((html.match(/pi\.harness\.hook/g) || []).length, 2);
   assert.match(html, /aria-level="1"/);
   assert.match(html, /aria-level="2"/);

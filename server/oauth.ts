@@ -223,11 +223,11 @@ export class StudioOAuthProvider implements OAuthClientProvider {
 }
 
 /**
- * OAuth 回调等对外地址的基准：生产用配置的 STUDIO_PUBLIC_URL（https，与在授权服务器上登记的一致）；
+ * OAuth 回调等对外地址的基准：生产用配置的 KUMI_PUBLIC_URL（https，与在授权服务器上登记的一致）；
  * 没配时（本地开发）退回请求的 Host，再退回本机监听地址。
  */
 export function studioBaseUrl(req?: { headers: { host?: string } }): string {
-  const pub = String(process.env.STUDIO_PUBLIC_URL || "").trim().replace(/\/+$/, "");
+  const pub = String(process.env.KUMI_PUBLIC_URL || "").trim().replace(/\/+$/, "");
   if (pub) return pub;
   if (req?.headers.host) return `http://${req.headers.host}`;
   return `http://${process.env.HOST || "127.0.0.1"}:${process.env.PORT || 3008}`;
@@ -236,7 +236,7 @@ export function studioBaseUrl(req?: { headers: { host?: string } }): string {
 /** 绑定发起授权的浏览器（安全审查 C3）：发起时下发、回调时核对的 Cookie。SameSite=Lax——从授权服务器跳回是跨站顶层跳转，Strict 的会话 Cookie 不会带上。
  * 每次授权一个 Cookie（名字里带 state）：同时给两个 MCP 连接授权不会互相覆盖（终审 M21）。
  * path：Cookie 只发给对应的回调（MCP：/api/mcp/oauth；系统集成：/api/integrations/oauth）。 */
-const stateCookieName = (state: string) => `pi_oauth_${state.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64)}`;
+const stateCookieName = (state: string) => `kumi_oauth_${state.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64)}`;
 export function oauthStateCookie(state: string, path = "/api/mcp/oauth"): string {
   return `${stateCookieName(state)}=1; Path=${path}; HttpOnly; SameSite=Lax; Max-Age=900${process.env.COOKIE_SECURE === "true" ? "; Secure" : ""}`;
 }

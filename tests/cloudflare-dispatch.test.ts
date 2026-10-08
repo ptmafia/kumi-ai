@@ -29,7 +29,7 @@ function envWith(apps: Record<string, (req: Request) => Response>, extra: Record
   };
 }
 const ok = () => new Response("ok");
-const BASE = "https://pi-kumi-dispatch.acme.workers.dev";
+const BASE = "https://kumi-dispatch.acme.workers.dev";
 
 test("路径形式：/<应用>/x 去掉前缀转给应用（每个应用独立的内部主机名）；/<应用> 补斜杠重定向", async () => {
   const { env, seen } = envWith({ [APP]: ok });
@@ -76,7 +76,7 @@ function capturingEnv() {
   return {
     calls,
     env: {
-      STUDIO_DISPATCH_SECRET: SECRET,
+      KUMI_DISPATCH_SECRET: SECRET,
       DISPATCHER: {
         get(name: string, _args: unknown, opts: any) {
           return {
@@ -117,7 +117,7 @@ test("工具调用：没签名、签名错、篡改正文或白名单、过期�
   for (const [label, req] of cases) assert.equal((await worker.fetch(req, env)).status, 403, label);
   assert.equal(calls.length, 0);
   const noSecret = capturingEnv();
-  delete (noSecret.env as any).STUDIO_DISPATCH_SECRET;
+  delete (noSecret.env as any).KUMI_DISPATCH_SECRET;
   assert.equal((await worker.fetch(toolReq(good, body), noSecret.env)).status, 403, "分发 Worker 没配密钥时一律拒绝");
 });
 

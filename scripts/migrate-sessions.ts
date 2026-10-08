@@ -49,7 +49,7 @@
 // ---- 运行前置条件 ----
 //
 // 本脚本假定：迁移目标会话此前从未被 harness 运行时打开过（sessions.storagePath
-// 为空）。如果在把 STUDIO_RUNTIME 切到 "harness" 之后、且某个旧会话已经被用户
+// 为空）。如果在把 KUMI_RUNTIME 切到 "harness" 之后、且某个旧会话已经被用户
 // 在新运行时下继续对话过，再对它跑这个脚本，"已有条目数"里混的是新运行时自己
 // 产生的消息，不是这个脚本迁移进去的——上面提到的 role 逐条校验会在这种情况下
 // 大概率报错拦下来，但更稳妥的做法是只在切换运行时之前、对着确定还没被 harness
@@ -92,7 +92,7 @@ function db(): DatabaseSync {
   const cfg = resolveDbConfig();
   if (cfg.type !== "better-sqlite3")
     throw new Error("migrate-sessions 只支持 sqlite 存量库（DATABASE_URL 指向了 pg/mysql）");
-  // 默认配置下 cfg.database 就是 join(dataDir, "studio.sqlite")；DATABASE_URL=file:…
+  // 默认配置下 cfg.database 就是 join(dataDir, "kumi.sqlite")；DATABASE_URL=file:…
   // 时跟随它，保证与 ORM 连接打开的是同一个文件。
   sqlite = new DatabaseSync(cfg.database);
   sqlite.exec("PRAGMA busy_timeout=5000;");
@@ -195,14 +195,14 @@ function printPlan(plan: SessionPlanItem[]): void {
 }
 
 /** 执行前备份：WAL 模式下直接 cp 可能漏掉还没合并进主文件的数据，所以先
- * checkpoint 再复制。studio.sqlite 本身不是会话正文——用 node:fs 直接复制是
+ * checkpoint 再复制。kumi.sqlite 本身不是会话正文——用 node:fs 直接复制是
  * 任务约束里明确允许的例外，不违反"业务层不得直接用 node:fs"的规则。 */
 function backupDatabase(): string {
   db().exec("PRAGMA wal_checkpoint(FULL);");
   const cfg = resolveDbConfig();
-  const dbPath = cfg.type === "better-sqlite3" ? cfg.database : join(dataDir, "studio.sqlite");
+  const dbPath = cfg.type === "better-sqlite3" ? cfg.database : join(dataDir, "kumi.sqlite");
   const stamp = new Date(now()).toISOString().replace(/[:.]/g, "-");
-  const backupPath = join(dataDir, `studio.sqlite.bak-${stamp}`);
+  const backupPath = join(dataDir, `kumi.sqlite.bak-${stamp}`);
   copyFileSync(dbPath, backupPath);
   return backupPath;
 }

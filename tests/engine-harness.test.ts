@@ -234,7 +234,7 @@ test("OpenRouter 归属 header 真的出现在了出站请求上", async () => {
   // 按其真实值复核，而不是只检查 header 名存在）。
   assert.equal(
     lastHeaders["http-referer"],
-    "https://github.com/earendil-works/pi-agent-studio-local",
+    "https://github.com/earendil-works/kumi",
   );
   assert.equal(lastHeaders["x-title"], "Pi Agent Studio");
 });

@@ -1,5 +1,5 @@
 // Studio → 分发 Worker 的工具调用签名（spec 2026-10-06 §8.3）。分发 Worker（sandbox/cloudflare-dispatch/worker.js）用
-// 同一个 STUDIO_DISPATCH_SECRET 以 WebCrypto 校验：HMAC-SHA256(secret, `${t}.${脚本名}.${路径}.${白名单 JSON}.${sha256(body)}`)。
+// 同一个 KUMI_DISPATCH_SECRET 以 WebCrypto 校验：HMAC-SHA256(secret, `${t}.${脚本名}.${路径}.${白名单 JSON}.${sha256(body)}`)。
 // 路径（/__kumi/tools/<name>）也签进去：不能把调 A 工具的签名拿去调 B 工具。
 import { createHash, createHmac } from "node:crypto";
 

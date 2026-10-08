@@ -12,7 +12,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "pi-cf-bridge-"));
+process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "kumi-cf-bridge-"));
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 
@@ -27,7 +27,7 @@ const containers = new Map<string, string>();
 function containerFor(id: string): string {
   let name = containers.get(id);
   if (!name) {
-    name = `pi-cf-bridge-${id}-${process.pid}`;
+    name = `kumi-cf-bridge-${id}-${process.pid}`;
     execFileSync("docker", ["run", "-d", "--rm", "--name", name, "python:3.12-slim", "sleep", "600"], { stdio: "ignore" });
     containers.set(id, name);
   }
@@ -135,7 +135,7 @@ test("沙箱镜像的主进程常驻（实测：python / node 官方镜像的默
 });
 
 test("预览路由（路径形式）：/previews/<沙箱>/<端口>/x 去前缀；以 / 开头的绝对路径（Vite 的 /@vite/client、/src/main.ts）按同源 Referer 回到所属沙箱；/env 协议与外站 Referer 不受影响", () => {
-  const base = "https://pi-studio-sandbox.acme.workers.dev";
+  const base = "https://kumi-sandbox.acme.workers.dev";
   const t = (path: string, referer?: string) => previewTargetOf(new URL(base + path), referer ?? null);
   assert.deepEqual(t("/previews/ws1-s1/5173/src/main.ts?t=1"), { id: "ws1-s1", port: 5173, path: "/src/main.ts" });
   assert.deepEqual(t("/previews/ws1-s1/5173"), { id: "ws1-s1", port: 5173, path: null });

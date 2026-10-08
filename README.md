@@ -8,7 +8,7 @@
 
 **生产部署**（多实例、滚动发布零停机、Docker 镜像、Kubernetes 示例、环境变量与运维手册）见 [docs/DEPLOY.md](docs/DEPLOY.md)。
 
-解压后，在 `pi-agent-studio-local` 文件夹中打开终端：
+解压后，在 `kumi` 文件夹中打开终端：
 
 ```bash
 npx --yes pnpm@11.25.0 install --frozen-lockfile
@@ -125,7 +125,7 @@ MCP 支持远程 HTTP / SSE 工具服务。先保存连接、测试并发现工�
 ```bash
 # 发起一次运行，直接以 SSE 流式返回全过程
 curl -N -X POST "http://127.0.0.1:3008/api/agents/<agentId>/runs?stream=1" \
-  -H "Authorization: Bearer pi_xxx" \
+  -H "Authorization: Bearer kumi_xxx" \
   -H "Content-Type: application/json" \
   -H "Idempotency-Key: your-unique-key" \
   -d '{"input":"帮我分析这周的投放数据"}'
@@ -153,14 +153,14 @@ PRIVATE_INTEGRATION_HOSTS=localhost,127.0.0.1
 
 运行数据保存在 `data/`（可通过 `DATA_DIR` 修改）：
 
-- `studio.sqlite` 及其 WAL 文件：账户、工作空间、Agent、会话元数据、记忆、运行与操作记录（默认持久层；配置 `DATABASE_URL` 后这些表数据改存 PostgreSQL 或 MySQL，本机不再生成 `studio.sqlite`，配置说明见 [docs/DATABASE.md](docs/DATABASE.md)）。
+- `kumi.sqlite` 及其 WAL 文件：账户、工作空间、Agent、会话元数据、记忆、运行与操作记录（默认持久层；配置 `DATABASE_URL` 后这些表数据改存 PostgreSQL 或 MySQL，本机不再生成 `kumi.sqlite`，配置说明见 [docs/DATABASE.md](docs/DATABASE.md)）。
 - `.encryption-key`：本机生成的主密钥，用于 AES-256-GCM 加密模型和连接凭证（数据库里存的是密文）。
 - `sessions/`：按工作空间和会话 ID 保存的会话正文（`.jsonl`）。
 - `skills/`：按工作空间和技能 ID 保存的技能包文件。
 
 后三项在任何数据库配置下都存在本机 `DATA_DIR`：即使用了 PostgreSQL / MySQL，`DATA_DIR` 也必须放在持久存储上，备份要同时覆盖数据库与整个 `DATA_DIR`（含主密钥），详见 [docs/DATABASE.md](docs/DATABASE.md) §1。
 
-**先停止服务，再备份整个数据目录，包括主密钥。** 恢复时也恢复整个目录。主密钥丢失后，已保存的 API Key 无法解密。磁盘整体保护仍由你的操作系统负责；消息、提示词、工具输入输出并未全盘加密。启动时会自动执行数据库迁移；sqlite 下如果检测到待执行的迁移，会先用 `VACUUM INTO` 生成一份迁移前的完整备份（`studio.sqlite.pre-seq.bak`），详见 [docs/DATABASE.md](docs/DATABASE.md)。
+**先停止服务，再备份整个数据目录，包括主密钥。** 恢复时也恢复整个目录。主密钥丢失后，已保存的 API Key 无法解密。磁盘整体保护仍由你的操作系统负责；消息、提示词、工具输入输出并未全盘加密。启动时会自动执行数据库迁移；sqlite 下如果检测到待执行的迁移，会先用 `VACUUM INTO` 生成一份迁移前的完整备份（`kumi.sqlite.pre-seq.bak`），详见 [docs/DATABASE.md](docs/DATABASE.md)。
 
 默认关闭开放注册。所有者可以在设置中创建或添加成员；已有用户加入工作空间时不会修改其原有密码。所有工作空间成员可读取本空间资源与历史，编辑者可构建和运行 Agent，只有所有者可管理模型凭证、连接和成员。
 

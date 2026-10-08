@@ -38,7 +38,7 @@ export async function startFakeEdge(fake: FakeCf, secret: string) {
   }
 
   const env = {
-    STUDIO_DISPATCH_SECRET: secret,
+    KUMI_DISPATCH_SECRET: secret,
     DISPATCHER: {
       get: (name: string, _args: unknown, opts?: { outbound?: { allow?: string } }) => ({ fetch: (r: Request) => runScript(name, r, opts?.outbound?.allow ?? "") }),
     },

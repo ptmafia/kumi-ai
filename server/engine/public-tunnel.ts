@@ -1,10 +1,10 @@
 // 本地开发用的公网地址（docs/APPS.md「应用工具」）：应用工具跑在 Cloudflare 上，要回调 Studio 的 /api/apps/:ref/invoke，
-// 需要 Studio 有公网地址（STUDIO_PUBLIC_URL）。本地没有时，设 STUDIO_PUBLIC_TUNNEL=cloudflared，启动时开一个 cloudflared
-// 临时隧道（trycloudflare.com，地址每次启动都不同），把地址写进 STUDIO_PUBLIC_URL。生产环境请直接配固定的 STUDIO_PUBLIC_URL。
+// 需要 Studio 有公网地址（KUMI_PUBLIC_URL）。本地没有时，设 KUMI_PUBLIC_TUNNEL=cloudflared，启动时开一个 cloudflared
+// 临时隧道（trycloudflare.com，地址每次启动都不同），把地址写进 KUMI_PUBLIC_URL。生产环境请直接配固定的 KUMI_PUBLIC_URL。
 import { spawn } from "node:child_process";
 
 export async function startPublicTunnel(port: number, o: { bin?: string; timeoutMs?: number } = {}): Promise<{ url: string; stop: () => void }> {
-  const bin = o.bin ?? process.env.STUDIO_TUNNEL_BIN ?? "cloudflared";
+  const bin = o.bin ?? process.env.KUMI_TUNNEL_BIN ?? "cloudflared";
   const child = spawn(bin, ["tunnel", "--no-autoupdate", "--url", `http://127.0.0.1:${port}`], { stdio: ["ignore", "pipe", "pipe"] });
   const stop = () => {
     if (child.exitCode === null) child.kill();

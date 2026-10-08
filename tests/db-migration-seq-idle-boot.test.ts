@@ -14,14 +14,14 @@ const sqliteOnly = { skip: testDialect() !== "sqlite" && "sqlite 专属" };
 // 且会被别的连接持有的只读事务卡住/拒绝启动（reviewer 实测复现）。Ruling X 把它
 // 换成"只有存在待跑迁移时才 VACUUM INTO"；这个测试证明第二次启动（迁移都已经跑
 // 完、没有待跑迁移）不会再碰备份文件，也不会被另一个连接的只读事务卡住。
-const dir = mkdtempSync(join(tmpdir(), "pi-studio-seq-idle-"));
+const dir = mkdtempSync(join(tmpdir(), "kumi-seq-idle-"));
 process.env.DATA_DIR = dir;
 delete process.env.DATABASE_URL;
 
 // 预先放一个空库文件（0 字节即合法的空 sqlite 库）：全新安装（库文件原本不存在）
 // 不做迁移前备份（final review batch 2, Minor 4），本文件要验证的是"已有库、有待跑
 // 迁移"时的备份行为，所以让库文件在 initDb() 之前就存在。
-writeFileSync(join(dir, "studio.sqlite"), "");
+writeFileSync(join(dir, "kumi.sqlite"), "");
 
 const { initDb, closeDb } = await import("../server/db/data-source.ts");
 
@@ -30,14 +30,14 @@ test("第二次启动时若无待跑迁移，不做备份，也不会被其他�
   await initDb();
   await closeDb();
 
-  const bakPath = join(dir, "studio.sqlite.pre-seq.bak");
+  const bakPath = join(dir, "kumi.sqlite.pre-seq.bak");
   const before = statSync(bakPath);
   const beforeBytes = readFileSync(bakPath);
 
   // 模拟另一个连接持有只读事务未提交——旧的 wal_checkpoint(TRUNCATE) 方案会被
   // 这种情形卡住（因为 TRUNCATE 需要没有其他连接持有旧快照）。换成"没有待跑
   // 迁移就完全跳过"之后，这里不应该再受影响。
-  const reader = new Database(join(dir, "studio.sqlite"));
+  const reader = new Database(join(dir, "kumi.sqlite"));
   reader.pragma("journal_mode = WAL");
   reader.exec("BEGIN");
   reader.prepare("SELECT COUNT(*) AS c FROM sqlite_master").get();

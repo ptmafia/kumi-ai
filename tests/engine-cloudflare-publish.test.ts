@@ -9,7 +9,7 @@ import { setupTestDb, teardownTestDb, seedWorkspace, insertRow, updateRows, even
 
 await setupTestDb("cf-publish");
 const { startFakeCloudflare } = await import("./helpers/fake-cloudflare");
-const CF = { token: "cf-test-token", accountId: "acct123", namespace: "pi-studio-test" };
+const CF = { token: "cf-test-token", accountId: "acct123", namespace: "kumi-test" };
 const fake = await startFakeCloudflare(CF);
 process.env.CF_API_BASE = fake.base;
 // 平台内置：Cloudflare 凭据只在服务端 env，工作空间只有「启用应用发布」开关

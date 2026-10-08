@@ -21,18 +21,18 @@ const sqliteOnly = { skip: testDialect() !== "sqlite" && "sqlite 专属" };
 // （2026-09-24 review round 2, finding 1 之后：VACUUM INTO 先写临时文件
 // `<备份路径>.tmp`、成功了才 rename 到最终备份路径，所以要占住的是临时路径，
 // 不是最终备份路径本身——占住最终路径现在已经不会再影响 VACUUM INTO 了。）
-const dir = mkdtempSync(join(tmpdir(), "pi-studio-seq-retry-"));
+const dir = mkdtempSync(join(tmpdir(), "kumi-seq-retry-"));
 process.env.DATA_DIR = dir;
 delete process.env.DATABASE_URL;
 
-const bakPath = join(dir, "studio.sqlite.pre-seq.bak");
+const bakPath = join(dir, "kumi.sqlite.pre-seq.bak");
 const tmpPath = `${bakPath}.tmp`;
 mkdirSync(tmpPath, { recursive: true });
 
 // 预先放一个空库文件（0 字节即合法的空 sqlite 库）：全新安装（库文件原本不存在）
 // 不做迁移前备份（final review batch 2, Minor 4），本文件要验证的是"已有库、有待跑
 // 迁移"时的备份行为，所以让库文件在 initDb() 之前就存在。
-writeFileSync(join(dir, "studio.sqlite"), "");
+writeFileSync(join(dir, "kumi.sqlite"), "");
 
 const { initDb, closeDb, getDataSource } = await import("../server/db/data-source.ts");
 

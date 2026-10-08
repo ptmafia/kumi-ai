@@ -201,7 +201,7 @@ function FieldRow({
     return (
       <fieldset className="m-0 flex min-w-0 flex-col gap-1.5 border-0 p-0" data-field={name}>
         <legend className="mb-1.5 p-0">{labelEl}</legend>
-        <RadioOptions id={id} label={label} options={opts} value={current} buttons={buttons} readOnly={readOnly} a11y={a11y} onChange={onChange} />
+        <RadioOptions id={id} label={label} options={opts} value={current} buttons={buttons} clearable={!required} readOnly={readOnly} a11y={a11y} onChange={onChange} />
         {help}
       </fieldset>
     );
@@ -295,13 +295,14 @@ function OptionLabel({ o }: { o: FormOption }) {
   );
 }
 
-/** 单选：按钮组或一列单选项；方向键在选项间移动并选中（与原生单选一致） */
+/** 单选：按钮组或一列单选项；方向键在选项间移动并选中（与原生单选一致）；可选字段再点一次已选的项就取消 */
 function RadioOptions({
   id,
   label,
   options,
   value,
   buttons,
+  clearable,
   readOnly,
   a11y,
   onChange,
@@ -311,6 +312,7 @@ function RadioOptions({
   options: FormOption[];
   value: string;
   buttons: boolean;
+  clearable?: boolean;
   readOnly?: boolean;
   a11y: Record<string, unknown>;
   onChange: (v: string) => void;
@@ -338,8 +340,9 @@ function RadioOptions({
             aria-checked={checked}
             aria-disabled={readOnly || undefined}
             tabIndex={i === at ? 0 : -1}
-            onClick={() => !readOnly && onChange(o.const)}
+            onClick={() => !readOnly && onChange(checked && clearable ? "" : o.const)}
             onKeyDown={(e) => move(e, i)}
+            title={checked && clearable ? t("再点一次取消选择") : undefined}
             className={cn(
               "min-w-0 outline-none transition-colors duration-fast focus-visible:shadow-focus",
               buttons

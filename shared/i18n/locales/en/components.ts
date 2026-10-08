@@ -85,5 +85,6 @@ const dict: Record<string, string> = {
   "请选择日期": "Select a date",
   "请选择日期和时间": "Select a date and time",
   "格式不对": "Invalid format",
+  "再点一次取消选择": "Click again to clear",
 };
 export default dict;

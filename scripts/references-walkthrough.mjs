@@ -1,5 +1,5 @@
 // 会话里 @ 资产端到端走查：在临时数据目录上启动生产构建，模型是脚本里起的假 OpenAI 兼容服务（流式 /chat/completions）。
-// 首页 @ 一个页面并提问 → 模型请求里有页面内容 → 会话页引用标签与「本会话引用」→ 点「引用资产」选一个目录再问 →
+// 首页 @ 一个页面并提问 → 模型请求里有页面内容 → 会话页引用标签与「本会话引用」→ 从「+」菜单点「引用资产」选一个目录再问 →
 // 模型用 search_references / read_reference 读到目录里的页面 → 刷新后标签还在 → 没有权限的成员看不到、也读不到 → 日文界面。
 // 用法：npm run build && node scripts/references-walkthrough.mjs
 import { spawn } from "node:child_process";
@@ -143,7 +143,9 @@ try {
   const prov = await api(owner, "POST", "/resources", { kind: "provider", name: "假模型", data: { protocol: "openai", baseUrl: modelBase, model: "fake-1" }, secret: "sk-walk" });
   if (prov.status !== 201 && prov.status !== 200) throw new Error("建模型连接失败：" + JSON.stringify(prov.body));
   const boot = await api(owner, "GET", "/bootstrap");
-  const demo = boot.body.resources.find((r) => r.kind === "agent");
+  // bootstrap 里只有 Agent 的摘要（规模化 S1），完整配置单独读
+  const demoId = boot.body.resources.find((r) => r.kind === "agent").id;
+  const demo = (await api(owner, "GET", `/resources/${demoId}`)).body;
   const agent = await api(owner, "POST", "/resources", { kind: "agent", name: "资料助手", data: { ...demo.data, providerId: prov.body.id, model: "", status: "ready", sandboxTools: false } });
   if (agent.status !== 201) throw new Error("建 Agent 失败：" + JSON.stringify(agent.body));
   const mkPage = async (name, html, description = "") => {
@@ -198,9 +200,10 @@ try {
     await owner.getByRole("button", { name: "本会话引用（1）" }).waitFor();
   });
 
-  // ---- 「引用资产」按钮 → 只看目录 → 选「市场资料」再问
+  // ---- 「+」菜单的「引用资产」 → 只看目录 → 选「市场资料」再问
   await step(owner, "会话-引用资产按钮-按目录筛选", async () => {
-    await owner.getByRole("button", { name: "引用资产" }).click();
+    await owner.getByRole("button", { name: "添加附件、引用资产、使用技能或模板" }).click();
+    await owner.getByRole("menuitem", { name: /引用资产/ }).click();
     await owner.getByRole("group", { name: "按类型筛选" }).getByRole("button", { name: "目录" }).click();
     await owner.getByRole("listbox", { name: "可以引用的资产" }).getByText("市场资料").waitFor({ timeout: 10000 });
   });
@@ -291,7 +294,8 @@ try {
     await api(owner, "PATCH", "/auth/locale", { locale: "ja" });
     await owner.goto(base + `/#/c/${sid}`);
     await owner.reload();
-    await owner.getByRole("button", { name: "アセットを参照" }).click({ timeout: 15000 });
+    await owner.getByRole("button", { name: "添付・アセットの参照・スキルやテンプレートの利用" }).click({ timeout: 15000 });
+    await owner.getByRole("menuitem", { name: /アセットを参照/ }).click();
     await owner.getByRole("listbox", { name: "参照できるアセット" }).getByText("Q3 投放复盘").first().waitFor({ timeout: 10000 });
   });
   await step(owner, "日文-本会话引用", async () => {

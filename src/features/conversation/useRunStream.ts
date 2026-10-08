@@ -168,11 +168,11 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
    * 409（会话正在运行）或网络错误时，运行可能其实已经在服务端建好了。
    */
   const send = useCallback(
-    async (input: string, attachments?: AttachmentRef[], references?: ReferenceRef[]): Promise<SendResult> => {
+    async (input: string, attachments?: AttachmentRef[], references?: ReferenceRef[], reasoningLevel?: string | null): Promise<SendResult> => {
       // 附件（已预先上传好的）与引用随这条消息乐观显示，请求里只带 upload id 与资产 id
       dispatch({ type: "sending", input, ...(attachments?.length ? { attachments } : {}), ...(references?.length ? { references } : {}) });
       try {
-        const r = await post<{ runId: string }>(`/sessions/${sessionId}/runs`, runBody(input, { attachments, references }));
+        const r = await post<{ runId: string }>(`/sessions/${sessionId}/runs`, runBody(input, { attachments, references, reasoningLevel }));
         dispatch({ type: "sent", runId: r.runId, input });
         return { ok: true };
       } catch (e) {
@@ -186,12 +186,16 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
     [sessionId],
   );
 
-  /** 斜杠命令：显式调用技能 / 提示词模板（POST /sessions/:id/runs 的 skill / template 形态）。 */
+  /** 斜杠命令：显式调用技能 / 提示词模板（POST /sessions/:id/runs 的 skill / template 形态），可以同时带引用、附件、推理深度。 */
   const sendCommand = useCallback(
-    async (body: { template: string; args: string[] } | { skill: string; input?: string }, display: string): Promise<SendResult> => {
-      dispatch({ type: "sending", input: display });
+    async (
+      body: { template: string; args: string[] } | { skill: string; input?: string },
+      display: string,
+      o: { attachments?: AttachmentRef[]; references?: ReferenceRef[]; reasoningLevel?: string | null } = {},
+    ): Promise<SendResult> => {
+      dispatch({ type: "sending", input: display, ...(o.attachments?.length ? { attachments: o.attachments } : {}), ...(o.references?.length ? { references: o.references } : {}) });
       try {
-        const r = await post<{ runId: string }>(`/sessions/${sessionId}/runs`, body);
+        const r = await post<{ runId: string }>(`/sessions/${sessionId}/runs`, runBody(body, o));
         dispatch({ type: "sent", runId: r.runId, input: display });
         return { ok: true };
       } catch (e) {

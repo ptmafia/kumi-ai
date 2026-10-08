@@ -21,6 +21,7 @@ import { SessionSandboxes, Workspaces } from "../db/entities.ts";
 import { decrypt, resource, sha, type Context } from "../store";
 import { skillFile } from "../skills";
 import { openSandboxEnv } from "./sandbox-env";
+import { sessionApprovalMode } from "./approval-mode";
 import { platformCloudflareSandbox } from "./cloudflare-platform";
 import { E2B_DEFAULT_TEMPLATE, E2B_IDLE_MS, E2bSandboxPool, realE2bBackend, type E2bBackend, type E2bSandboxStore } from "./e2b-env";
 import type { AgentConfig, Resource, SkillConfig } from "../../shared/types";
@@ -280,11 +281,15 @@ const CONFIRMABLE = new Set(["bash", "write", "edit"]);
 
 /**
  * 沙箱工具要不要确认（K-08）：它们只作用于隔离的沙箱，默认免确认；Agent 打开 sandboxConfirm 才逐次确认。
+ * 会话的确认方式（server/engine/approval-mode.ts）优先于 Agent 的设置。
  * 每次调用都读 Agent 最新配置（运行中改了设置，下一次调用就生效）；读不到 Agent 时按要确认处理。
  * 中断重试守卫排在这个判定之前（server/engine/approval.ts）：结果未知的同参数重调仍然先问人，Solo 下直接拒绝。
  */
-async function sandboxNeedsApproval(tc: ToolContext, name: string): Promise<boolean> {
+export async function sandboxNeedsApproval(tc: Pick<ToolContext, "ctx" | "agentId" | "sessionId">, name: string): Promise<boolean> {
   if (!CONFIRMABLE.has(name)) return false;
+  // 会话设置了确认方式就以它为准：逐次确认（ask）要问；沙箱内自动、全自动 Solo 不问
+  const mode = await sessionApprovalMode(tc.ctx.workspaceId, tc.sessionId);
+  if (mode) return mode === "ask";
   try {
     return ((await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig).sandboxConfirm === true;
   } catch {

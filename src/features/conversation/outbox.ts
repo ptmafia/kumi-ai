@@ -9,11 +9,22 @@ import type { SessionDetail } from "./useRunStream";
 const box = new Map<string, string>();
 /** 首页 @ 的资产：随第一条输入一起交给会话页发送 */
 const refs = new Map<string, ReferenceRef[]>();
-export const setOutbox = (sessionId: string, input: string, references?: ReferenceRef[]) => {
+/** 首页选的 / 技能或模板（已经解析成请求体）与这一条的推理深度 */
+export type OutboxExtras = { command?: { template: string; args: string[] } | { skill: string; input?: string }; reasoningLevel?: string | null };
+const extras = new Map<string, OutboxExtras>();
+export const setOutbox = (sessionId: string, input: string, references?: ReferenceRef[], more?: OutboxExtras) => {
   box.set(sessionId, input);
   if (references?.length) refs.set(sessionId, references);
   else refs.delete(sessionId);
+  if (more?.command || more?.reasoningLevel) extras.set(sessionId, more);
+  else extras.delete(sessionId);
 };
+/** 取出 outbox 里这条输入的命令与推理深度（取一次就没了） */
+export function takeOutboxExtras(sessionId: string): OutboxExtras | null {
+  const v = extras.get(sessionId) ?? null;
+  extras.delete(sessionId);
+  return v;
+}
 export function takeOutbox(sessionId: string): string | null {
   const v = box.get(sessionId) ?? null;
   box.delete(sessionId);

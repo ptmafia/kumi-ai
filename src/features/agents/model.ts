@@ -10,6 +10,7 @@
 import { defaultAgent, type AgentConfig, type Resource } from "../../../shared/types";
 import { locale, t } from "@/lib/i18n";
 import { pickDefaultProvider } from "../../../shared/default-model.ts";
+import { templateSlots } from "@/features/conversation/templateParams";
 
 export const NUMBER_FIELDS = {
   maxTurns: { min: 1, max: 200, step: 1, integer: true },
@@ -146,12 +147,31 @@ const templates = (v: unknown): AgentConfig["promptTemplates"] =>
           name: text((t as { name?: unknown }).name),
           ...(text((t as { description?: unknown }).description) ? { description: text((t as { description?: unknown }).description) } : {}),
           content: typeof (t as { content?: unknown }).content === "string" ? ((t as { content: string }).content) : "",
+          ...(Array.isArray((t as { params?: unknown }).params) ? { params: templateParams((t as { params: unknown[] }).params) } : {}),
         }))
     : [];
-/** 规范形式与保存形式：去掉名字或正文为空的行，名字去首尾空白。 */
+/** 模板参数说明：丢掉形状不对的项 */
+const templateParams = (v: unknown[]): NonNullable<AgentConfig["promptTemplates"][number]["params"]> =>
+  v
+    .filter((p) => p && typeof p === "object")
+    .map((p) => {
+      const o = p as { name?: unknown; description?: unknown; required?: unknown; options?: unknown };
+      return {
+        name: text(o.name),
+        ...(text(o.description) ? { description: text(o.description) } : {}),
+        ...(o.required === false ? { required: false } : {}),
+        ...(strings(o.options).length ? { options: strings(o.options) } : {}),
+      };
+    });
+/** 规范形式与保存形式：去掉名字或正文为空的行，名字去首尾空白；参数说明只留正文里用得到的位置，全空的不存 */
 export const cleanTemplates = (list: AgentConfig["promptTemplates"]): AgentConfig["promptTemplates"] =>
   (list ?? [])
-    .map((t) => ({ ...t, name: t.name.trim() }))
+    .map(({ params, ...t }) => {
+      const used = templateSlots(t.content).positions;
+      const kept = (params ?? []).slice(0, used).map((p) => ({ ...p, name: p.name.trim(), ...(p.description?.trim() ? { description: p.description.trim() } : { description: undefined }) }));
+      const meaningful = kept.some((p) => p.name || p.description || p.required === false || p.options?.length);
+      return { ...t, name: t.name.trim(), ...(meaningful ? { params: kept.map(({ description, ...p }) => (description ? { ...p, description } : p)) } : {}) };
+    })
     .filter((t) => t.name && t.content.trim());
 
 export function normalizeAgent(data?: Partial<AgentConfig> | null): AgentConfig {

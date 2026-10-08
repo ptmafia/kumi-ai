@@ -78,6 +78,7 @@ import {
 } from "../store";
 import { emit } from "../runtime";
 import { rootRunOf } from "./run-tree";
+import { runApprovalMode } from "./approval-mode";
 import { runOf } from "./run-context";
 import { liveRedactor } from "../redact.ts";
 import { msg } from "../../shared/i18n/index.ts";
@@ -357,6 +358,9 @@ export type ApprovalInfoResolver = (
  * 一个没人处理的审批上）。每次都重读顶层 Agent 的最新配置：运行中关掉 Solo，下一次工具调用就恢复确认。
  */
 async function soloModeFor(ctx: Context, cfg: AgentConfig, runId: string): Promise<boolean> {
+  // 会话设置了确认方式（输入框底栏「确认方式」）就以它为准，整条委派链一致；没设置才看 Agent 的 Solo 开关
+  const mode = await runApprovalMode(ctx.workspaceId, runId);
+  if (mode) return mode === "solo";
   if (cfg.soloMode === true) return true;
   const root = rootRunOf(runId);
   if (root === runId) return false;

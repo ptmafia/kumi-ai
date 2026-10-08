@@ -497,6 +497,18 @@ export const agentSchema = z.object({
         name: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,39}$/, "模板名只能用小写字母、数字、- 和 _，不超过 40 个字符"),
         description: z.string().max(200).optional(),
         content: z.string().max(4000).refine((v) => v.trim().length > 0, "模板正文不能为空"),
+        /** 参数说明（按位置对应 $1、$2…）：输入框据此弹出参数表单 */
+        params: z
+          .array(
+            z.object({
+              name: z.string().trim().max(40),
+              description: z.string().max(200).optional(),
+              required: z.boolean().optional(),
+              options: z.array(z.string().trim().min(1).max(100)).max(20).optional(),
+            }),
+          )
+          .max(20)
+          .optional(),
       }),
     )
     .max(20)

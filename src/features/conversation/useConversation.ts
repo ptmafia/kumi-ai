@@ -20,7 +20,7 @@ import { approvalOrigin } from "./ApprovalCard";
 import { composerMode } from "./composerMode";
 import { decideApproval, needsTitleRefresh, openConversation, retryInputFor, retryReferencesFor, sendWithResync, type ApprovalDecision } from "./flows";
 import { INTERRUPTED_TEXT, buildTurns, lastSettledRun, stabilizeTurns, stepArtifactIds } from "./model";
-import { takeOutbox, takeOutboxReferences } from "./outbox";
+import { takeOutbox, takeOutboxExtras, takeOutboxReferences, type OutboxExtras } from "./outbox";
 import { addReference, rememberRefs, visibleRefsPath, type ReferenceRef } from "./references";
 import type { ScopeItem } from "./ReferenceScope";
 import { assetRoute } from "@/app/assetRoute";
@@ -38,6 +38,10 @@ import { useToolLabeler } from "./useToolLabeler";
 import { forgetFolder, lastFolder } from "@/features/assets/library";
 import { summarizeApproval } from "./approvalSummary";
 import { t } from "@/lib/i18n";
+import { effectiveApprovalMode, type ApprovalMode } from "../../../shared/approval-mode";
+import { COMPOSER_PLACEHOLDER } from "./composerMode";
+import { AgentBadge } from "./AgentBadge";
+import { APPROVAL_MODE_LABEL } from "./Composer";
 
 const contentOf = (r: Resource) => (r.data as { content: string }).content;
 /** 附件上限（与 server/engine/uploads.ts 的 FILE_MAX_COUNT / FILE_MAX_BYTES 同值，这里只是先一步提示） */
@@ -73,8 +77,11 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   /** 输入框里引用的资产（@）：随下一条消息发出；unavailableRefs 是发送失败后查到已经看不到的 */
   const [references, setReferences] = useState<ReferenceRef[]>([]);
   const [unavailableRefs, setUnavailableRefs] = useState<ReadonlySet<string>>(new Set());
-  /** 首页带过来的引用（outbox）：随第一条输入一起发 */
+  /** 首页带过来的引用、命令与推理深度（outbox）：随第一条输入一起发 */
   const outboxRefs = useRef<ReferenceRef[] | null>(null);
+  const outboxExtras = useRef<OutboxExtras | null>(null);
+  /** 这一条消息的推理深度（null = 跟随 Agent）；发出去后恢复 */
+  const [reasoning, setReasoning] = useState<AgentConfig["reasoningLevel"] | null>(null);
   /** 页头「本会话引用」 */
   const [scope, setScope] = useState<ScopeItem[]>([]);
   const loadScope = useCallback(() => {
@@ -167,15 +174,19 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   });
   const { live, send, sendCommand, sendCardAction, resend, navigate, setLabel, load, steer, cancelQueued, stop, dismissApproval } = stream;
 
+  /** 发一条输入：opts.command 是解析好的 / 技能或模板（与引用、附件可以同用），reasoningLevel 是这一条的推理深度 */
   const doSend = useCallback(
-    (input: string, sent?: ComposerAttachment[], sentRefs?: ReferenceRef[]) =>
+    (input: string, sent?: ComposerAttachment[], sentRefs?: ReferenceRef[], opts: OutboxExtras = {}) =>
       sendWithResync(
         {
           send: async (text) => {
             const refs: AttachmentRef[] | undefined = sent?.length
               ? sent.map((a) => ({ id: a.uploadId!, name: a.name, mimeType: a.mimeType, size: a.size }))
               : undefined;
-            const r = await send(text, refs, sentRefs);
+            const r = opts.command
+              ? await sendCommand(opts.command, text, { attachments: refs, references: sentRefs, reasoningLevel: opts.reasoningLevel })
+              : await send(text, refs, sentRefs, opts.reasoningLevel);
+            if (r.ok && opts.reasoningLevel !== undefined) setReasoning(null);
             if (sentRefs?.length) {
               if (r.ok) {
                 // 发出去了：引用进了会话的引用范围，输入框里的标签清掉，记进「最近使用」
@@ -216,7 +227,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
         },
         input,
       ),
-    [send, load, quietRefresh, loadScope],
+    [send, sendCommand, load, quietRefresh, loadScope],
   );
   const addRef = useCallback((r: ReferenceRef) => {
     setReferences((cur) => {
@@ -356,9 +367,10 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
       load,
       takeOutbox: () => {
         outboxRefs.current = takeOutboxReferences(sessionId);
+        outboxExtras.current = takeOutboxExtras(sessionId);
         return takeOutbox(sessionId);
       },
-      send: (input) => doSend(input, undefined, outboxRefs.current ?? undefined),
+      send: (input) => doSend(input, undefined, outboxRefs.current ?? undefined, outboxExtras.current ?? {}),
       onLoaded: setDetail,
       onNotFound: () => setNotFound(true),
       onForbidden: setForbidden,
@@ -568,11 +580,29 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     },
   };
   const commands = useMemo(() => commandsFor(agent, data.resources, detail?.builtinSkills), [agent, data.resources, detail?.builtinSkills]);
+  // 推理深度：只在模型支持推理时显示（演示模型、看不到的连接不显示）
+  const reasoningSupported = !!agent && agent.data.providerId !== "demo" && !!(data.resources.find((r) => r.kind === "provider" && r.id === agent.data.providerId)?.data as { supportsReasoning?: boolean } | undefined)?.supportsReasoning;
+  // 确认方式：作用于这个会话；能改的是对这个 Agent 有编辑权限的人（工作空间编辑者以上 + Agent 的编辑权限）
+  const approvalMode = detail?.session.effectiveApprovalMode ?? effectiveApprovalMode(detail?.session.approvalMode, agent?.data ?? {});
+  const canChangeApproval = canConfigure && !!agent && (agent.permission === undefined || agent.permission === "edit" || agent.permission === "manage");
+  const changeApproval = (mode: ApprovalMode) => {
+    const prev = detail?.session;
+    setDetail((d) => (d ? { ...d, session: { ...d.session, approvalMode: mode, effectiveApprovalMode: mode } } : d));
+    void patch<Session>(`/sessions/${sessionId}`, { approvalMode: mode })
+      .then((s) => {
+        setDetail((d) => (d ? { ...d, session: { ...d.session, approvalMode: s.approvalMode, effectiveApprovalMode: s.effectiveApprovalMode } } : d));
+        toast.success(t("确认方式已改为「{mode}」，下一个操作起生效", { mode: APPROVAL_MODE_LABEL[mode] }));
+      })
+      .catch((e) => {
+        if (prev) setDetail((d) => (d ? { ...d, session: { ...d.session, approvalMode: prev.approvalMode, effectiveApprovalMode: prev.effectiveApprovalMode } } : d));
+        toast.error(t("没能修改确认方式：{message}", { message: (e as Error).message }));
+      });
+  };
   const composer = {
     value: draft,
     onChange: setDraft,
     mode: composerMode({ draft, running: live.running, sending, archived: !!session?.archived, canEdit }),
-    placeholder: live.running ? t("Agent 运行中，可以补充要求…") : t("输入消息（输入 / 调用模板或技能）"),
+    placeholder: live.running ? t("Agent 运行中，可以补充要求…") : COMPOSER_PLACEHOLDER,
     readonlyText: t("你是查看者，无法发送消息"),
     commands,
     editing: editing ? { text: editing.text, onCancel: () => { setEditing(null); setDraft(""); } } : null,
@@ -584,6 +614,9 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     onAddReference: canEdit ? addRef : undefined,
     onRemoveReference: removeRef,
     unavailableReferences: unavailableRefs,
+    agent: agent ? createElement(AgentBadge, { agent }) : undefined,
+    reasoning: reasoningSupported && agent ? { value: reasoning, agentLevel: agent.data.reasoningLevel ?? "off", onChange: setReasoning } : undefined,
+    approval: detail && agent ? { value: approvalMode, canChange: canChangeApproval && canEdit, onChange: changeApproval } : undefined,
     onSend: () => {
       const text = draft.trim();
       if (editing) {
@@ -599,33 +632,19 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
         return;
       }
       const cmd = commandRequest(text, commands);
-      if (!cmd) {
-        // 以 / 开头却不是任何命令：按普通消息发出去会让模型看到一串莫名其妙的斜杠文本，先提醒
-        if (looksLikeCommand(text) && commands.length) {
-          toast.error(t("没有这个模板或技能：{name}", { name: text.split(/\s/)[0] }));
-          return;
-        }
-        // 附件还没全部传好时发送按钮不可用；键盘等路径再兜一次
-        const blocker = attachmentsBlocker(attachments);
-        if (blocker) return void toast.error(blocker);
-        void doSend(text, attachments.length ? attachments : undefined, references.length ? references : undefined);
+      // 以 / 开头却不是任何命令：按普通消息发出去会让模型看到一串莫名其妙的斜杠文本，先提醒
+      if (!cmd && looksLikeCommand(text) && commands.length) {
+        toast.error(t("没有这个模板或技能：{name}", { name: text.split(/\s/)[0] }));
         return;
       }
-      if (attachments.length) {
-        toast.error(t("附件只能随普通消息发送，不能配合模板或技能命令"));
-        return;
-      }
-      if (references.length) {
-        toast.error(t("引用只能随普通消息发送，不能配合模板或技能命令"));
-        return;
-      }
-      setSending(true);
-      void sendCommand(cmd, text)
-        .then((r) => {
-          if (r.ok) setDraft("");
-          else toast.error(r.message);
-        })
-        .finally(() => setSending(false));
+      // 附件还没全部传好时发送按钮不可用；键盘等路径再兜一次
+      const blocker = attachmentsBlocker(attachments);
+      if (blocker) return void toast.error(blocker);
+      // / 技能或模板可以和 @ 引用、附件同用（docs/superpowers/specs/2026-10-08-composer-design.md §2）
+      void doSend(text, attachments.length ? attachments : undefined, references.length ? references : undefined, {
+        ...(cmd ? { command: cmd } : {}),
+        reasoningLevel: reasoning,
+      });
     },
     onSteer: async (m: "steer" | "followUp" | "nextRun") => {
       if (await steer(draft.trim(), m)) setDraft("");

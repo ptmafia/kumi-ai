@@ -23,6 +23,9 @@ export function composerLimitHint(mode: ComposerMode, value: string): string | n
   return null;
 }
 
+/** 输入框的提示语：教会第一次用的人 @ 与 / 能做什么 */
+export const COMPOSER_PLACEHOLDER = t("给 Agent 发消息，@ 引用资产，/ 使用技能或模板");
+
 export const COMPOSER_HINT: Partial<Record<ComposerMode, string>> = {
   idle: t("Enter 发送 · Shift+Enter 换行"),
   stop: t("输入内容后可以插话或排队"),

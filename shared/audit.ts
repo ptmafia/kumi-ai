@@ -66,6 +66,8 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "store.update": msg("audit::更新商店中的应用"),
   "store.delist": msg("audit::从应用商店下架"),
   "store.relist": msg("audit::重新上架到应用商店"),
+  "skill.adhoc": msg("audit::临时使用技能"),
+  "session.approvalMode": msg("audit::修改会话的确认方式"),
   "action.edit": msg("audit::修改后执行"),
 };
 

@@ -98,7 +98,9 @@ export type CredentialEnvelope = {
   /** OAuth 刷新失败、需要重新授权（服务端写入） */
   needsReauth?: boolean;
 };
-export type PromptTemplateConfig = { name: string; description?: string; content: string };
+/** 模板参数的说明（按位置对应正文里的 $1、$2…）：输入框选中模板时据此弹出参数表单。required 不填视为必填 */
+export type PromptTemplateParam = { name: string; description?: string; required?: boolean; options?: string[] };
+export type PromptTemplateConfig = { name: string; description?: string; content: string; params?: PromptTemplateParam[] };
 export type EvalMetricKey = "answer_relevancy" | "task_completion" | "correctness" | "faithfulness" | "hallucination" | "tool_correctness" | "custom";
 export type EvalMetricSpec = { id: string; key: EvalMetricKey; threshold: number; name?: string; criteria?: string };
 export type AgentConfig = {
@@ -220,6 +222,9 @@ export type Session = {
   lastPreview?: string | null;
   /** 运行中的会话：当前运行的状态（awaiting_approval = 等人确认）；列表接口与 bootstrap 给出 */
   activeRunStatus?: string | null;
+  /** 确认方式（shared/approval-mode.ts）：会话自己的设置（null = 跟随 Agent）与实际生效的；只在会话详情、新建与修改的响应里有 */
+  approvalMode?: "ask" | "sandbox" | "solo" | null;
+  effectiveApprovalMode?: "ask" | "sandbox" | "solo";
 };
 /** GET /sessions 的一页 */
 export type SessionPage = { items: Session[]; nextCursor: string | null; total?: number };

@@ -25,6 +25,8 @@ import {
   type Context as ChordContext,
   type OperationRequest,
   type Skill,
+  formatPromptTemplateInvocation,
+  formatSkillInvocation,
   withTelemetryContext,
 } from "@earendil-works/pi-agent-core";
 import { In, IsNull, Not } from "typeorm";
@@ -45,6 +47,7 @@ import {
   id,
   now,
   ApiError,
+  audit,
   type Context,
 } from "../store";
 import { emit, eventsFlushed, redactSecrets } from "../runtime";
@@ -61,7 +64,8 @@ import { registerRun, runContext, runOf } from "./run-context";
 import { acquireHarness, closeSessionHarness } from "./registry";
 import { skillResourcesFor, promptTemplatesFor } from "./skills-resources";
 import { mergeSkillLists, prepareSandbox, sandboxSettingsFor } from "./sandbox";
-import { builtinNamesFor, builtinSkillsFor } from "./builtin-skills";
+import { builtinNamesFor, builtinSkillsFor, isBuiltinSkill } from "./builtin-skills";
+import { listAssets } from "../assets/repo";
 import { attachmentsBlock, claimUploads, peekPendingUploads, readUpload, saveUploads, syncUploadsToEnv, validateRunFiles, SANDBOX_UPLOADS_DIR, type RunFile, type UploadMeta } from "./uploads";
 import { addToScope, isImageReference, referenceImage, referenceSize, referencesBlock, resolveReferences } from "./references";
 import type { LoadedAsset } from "../assets/repo";
@@ -198,34 +202,65 @@ const harnessTopLevelRuns = new Set<string>();
  *   template → { kind:"prompt_template", name, args }（harness 用 substituteArgs 做 $1/$ARGUMENTS 替换）
  * 字符串入参等价于 prompt，兼容既有调用方。
  */
-export type RunRequest =
+/** 消息里随附的附件与 @ 引用：普通消息、技能命令都能带（模板带了就在服务端展开成普通消息，见 runWithHarness）。 */
+export type RunAttachments = {
+  /** 会话页预先上传的待发送附件（POST /sessions/:id/uploads 返回的 id）；driveKumiRun 开始时认领 */
+  uploadIds?: string[];
+  /** 已存盘的附件（server/engine/uploads.ts），driveKumiRun 拼进附件清单块 */
+  uploads?: UploadMeta[];
+  /** 附件里已作为图片内容直接发给模型的那些（附件说明里写明"已直接看到"） */
+  imageUploadIds?: string[];
+  /** 这条消息 @ 的资产 id（server/engine/references.ts）；runWithHarness 用发送人的权限校验后换成 references */
+  referenceIds?: string[];
+  /** 校验过的引用：driveKumiRun 写进会话的引用范围、拼进引用块 */
+  references?: LoadedAsset[];
+  /** 引用里已作为图片内容直接发给模型的图片文件 */
+  imageReferenceIds?: string[];
+  /** 模型连接是否支持图片（引用块里图片的说明用） */
+  supportsImages?: boolean;
+  /** 随消息直接发给模型的图片（base64）；技能命令带图片时 driveKumiRun 改按普通消息发出 */
+  images?: RunImage[];
+};
+
+/** 推理深度：只覆盖这一条消息（输入框底栏）；模型连接不支持推理时忽略。 */
+export type ReasoningLevel = AgentConfig["reasoningLevel"];
+
+export type RunRequest = (
   /** navigateTo（可选）：发起前先把主 lane 的 tip 移到这个条目（null = 起点）——编辑重发 /
    *  重新生成用。放在运行请求里而不是单独的接口，是为了让导航发生在会话锁之内、accept 之前：
    *  预检（归档 / API Key / 并发）失败时树不会被动过（第二部分评审 I1 / I2）。 */
-  | {
+  | ({
       kind: "prompt";
       text: string;
       navigateTo?: string | null;
-      images?: RunImage[];
       /** 随消息上传的任意文件（base64）；runWithHarness 存盘后换成 uploads */
       files?: RunFile[];
-      /** 会话页预先上传的待发送附件（POST /sessions/:id/uploads 返回的 id）；driveKumiRun 开始时认领 */
-      uploadIds?: string[];
-      /** 已存盘的附件（server/engine/uploads.ts），driveKumiRun 拼进附件清单块 */
-      uploads?: UploadMeta[];
-      /** 附件里已作为图片内容直接发给模型的那些（附件说明里写明"已直接看到"） */
-      imageUploadIds?: string[];
-      /** 这条消息 @ 的资产 id（server/engine/references.ts）；runWithHarness 用发送人的权限校验后换成 references */
-      referenceIds?: string[];
-      /** 校验过的引用：driveKumiRun 写进会话的引用范围、拼进引用块 */
-      references?: LoadedAsset[];
-      /** 引用里已作为图片内容直接发给模型的图片文件 */
-      imageReferenceIds?: string[];
-      /** 模型连接是否支持图片（引用块里图片的说明用） */
-      supportsImages?: boolean;
-    }
-  | { kind: "skill"; name: string; additionalInstructions?: string }
-  | { kind: "template"; name: string; args?: string[] };
+    } & RunAttachments)
+  | ({
+      kind: "skill";
+      name: string;
+      additionalInstructions?: string;
+      /** 临时使用的技能（没绑定在 Agent 上、发送人看得到）：只对这次运行生效，runWithHarness 校验后填写 */
+      adHoc?: { id: string; name: string };
+    } & RunAttachments)
+  | ({ kind: "template"; name: string; args?: string[] } & RunAttachments)
+) & {
+  /** 这一条消息的推理深度（覆盖 Agent 的设置）；runWithHarness 换算成实际生效值写回这里 */
+  reasoningLevel?: ReasoningLevel;
+};
+
+/**
+ * 这次运行实际生效的推理深度：只有模型连接声明支持推理（demo 不算）时才有意义，否则恒为 off；
+ * 消息里指定了就用它，没指定用 Agent 的设置（与 streamOptionsFor 的规则一致）。
+ */
+export function effectiveReasoningLevel(
+  provider: { data: { supportsReasoning?: boolean } } | null | undefined,
+  cfg: { providerId: string; reasoningLevel?: ReasoningLevel },
+  override?: ReasoningLevel,
+): ReasoningLevel {
+  if (cfg.providerId === "demo" || !provider?.data.supportsReasoning) return "off";
+  return override ?? cfg.reasoningLevel ?? "off";
+}
 
 /** 运行开始前最多等沙箱多久（热沙箱来得及；冷启动不等，后台继续打开） */
 const sandboxPrepWaitMs = () => Math.max(0, Number(process.env.SANDBOX_PREP_WAIT_MS ?? 1500) || 0);
@@ -435,6 +470,15 @@ export async function cancelQueuedKumiRun(
 }
 
 /**
+ * 临时使用的技能（输入框 `/` 里「其他技能」）：按名字在发送人**本人**有查看权限的技能里找（不用运行内部的 trusted，
+ * 那会跳过权限检查）。内置技能不算——它们只按 Agent 的开关提供（builtin-skills.ts）。
+ */
+async function findAdHocSkill(sender: Context, name: string): Promise<{ id: string; name: string } | undefined> {
+  const rows = await listAssets({ ...sender, trusted: false, system: false }, { kinds: ["skill"], q: name, withData: true });
+  return rows.find((r) => r.name === name && !isBuiltinSkill({ name: r.name, data: r.data }));
+}
+
+/**
  * 发起一次运行：完成全部"必须在 HTTP 响应前就确定"的同步校验与占位后立即返回
  * `{ runId, status: "running" }`，真正的模型对话在 driveKumiRun() 里后台跑
  * （见文件头关于接口语义的注释）。与 createRun（server/runtime.ts:374）逐条对齐
@@ -464,12 +508,14 @@ export async function runWithHarness(
   requireRun(ctx);
   requireAgentScope(ctx, agentId);
   assertAcceptingRuns();
-  const request = normalizeRunRequest(input);
+  let request = normalizeRunRequest(input);
   const session = await ownSession(ctx, sessionId, "edit");
   if (session.archived) fail(409, "请先取消归档再继续会话");
   // 运行者要能看到这个 Agent（资产权限）；之后按 Agent 的配置加载它引用的技能、工具、模型连接、子 Agent、记忆，
   // 不再逐个校验运行者的权限——分享出去的 Agent 才能正常运行（内容类资产照常检查，server/assets/repo.ts）
   const agent = (await resource(ctx, agentId, "agent")) as Resource<AgentConfig>;
+  /** 发送人本人的权限（临时技能是否看得到、审计记谁） */
+  const senderCtx = ctx;
   ctx = { ...ctx, trusted: true };
   const cfg = agent.data;
   // skill / template 在建 run 行之前预检：harness 的 accept 也会以 UnknownSkill /
@@ -485,27 +531,42 @@ export async function runWithHarness(
       }
     }
     // 内置技能（app-creator / skill-creator）不进 skillIds：提供条件满足就能直接用斜杠命令运行
-    if (!bound && !(await builtinNamesFor(ctx, cfg)).includes(request.name)) fail(404, "这个 Agent 没有绑定技能「{name}」", { name: request.name });
+    if (!bound && !(await builtinNamesFor(ctx, cfg)).includes(request.name)) {
+      // 临时使用：发送人看得到的其他技能（内置技能不算，仍按上面的开关规则），只对这次运行生效
+      const adHoc = await findAdHocSkill(senderCtx, request.name);
+      if (!adHoc) fail(404, "没有这个技能，或你没有查看权限：{name}", { name: request.name });
+      request.adHoc = { id: adHoc!.id, name: adHoc!.name };
+    }
   }
-  if (request.kind === "template" && !promptTemplatesFor(cfg).some((t) => t.name === request.name))
-    fail(404, "没有这个模板「{name}」", { name: request.name });
+  if (request.kind === "template") {
+    const tplName = request.name;
+    const tpl = promptTemplatesFor(cfg).find((t) => t.name === tplName);
+    if (!tpl) fail(404, "没有这个模板「{name}」", { name: tplName });
+    // 模板带了附件或 @ 引用：在这里展开成普通消息（与 harness 的 $1 / $ARGUMENTS 替换同一份实现），
+    // 附件与引用按普通消息的流程处理；不带时仍走 harness 的模板操作
+    if (request.uploadIds?.length || request.referenceIds?.length) {
+      const { name: _n, args, kind: _k, ...rest } = request;
+      request = { ...rest, kind: "prompt", text: formatPromptTemplateInvocation(tpl!, args ?? []) };
+    }
+  }
   // 会话里 @ 的资产：用发送人的权限逐个校验（看不到的拒绝，不建运行）
-  const referenced = request.kind === "prompt" && request.referenceIds?.length ? await resolveReferences(ctx, request.referenceIds) : [];
+  const referenced = request.kind !== "template" && request.referenceIds?.length ? await resolveReferences(ctx, request.referenceIds) : [];
   /** 附件里能作为图片内容发给模型的个数（连接支持图片时；保存 / 认领后据此标出是哪几个） */
   let attachedImageSlots = 0;
-  if (request.kind === "prompt" && (request.images?.length || request.files?.length || request.uploadIds?.length)) {
+  const runFiles = request.kind === "prompt" ? request.files : undefined;
+  if (request.kind !== "template" && (request.images?.length || runFiles?.length || request.uploadIds?.length)) {
     const supports =
       cfg.providerId === "demo" || !!(await resource(ctx, cfg.providerId, "provider")).data.supportsImages;
     validateRunImages(request.images, supports);
-    validateRunFiles(request.files);
-    if (request.files?.length && request.uploadIds?.length) fail(400, "files 与 attachments 只能选一种");
+    validateRunFiles(runFiles);
+    if (runFiles?.length && request.uploadIds?.length) fail(400, "files 与 attachments 只能选一种");
     const pending = request.uploadIds?.length ? await peekPendingUploads(ctx, sessionId, request.uploadIds) : [];
     // 附件里的图片：连接支持图片时另作为图片块直接发给模型（数量 / 大小在图片上限内的才算），不必等沙箱；
     // 不支持时只当普通文件
     if (supports) {
       const room = Math.max(0, IMAGE_MAX_COUNT - (request.images?.length ?? 0));
       const extra: RunImage[] = [];
-      for (const f of request.files ?? [])
+      for (const f of runFiles ?? [])
         if (extra.length < room && IMAGE_MIME_TYPES.has(f.mimeType) && base64Bytes(f.data) <= IMAGE_MAX_BYTES) extra.push({ data: f.data, mimeType: f.mimeType });
       const seen: string[] = [];
       for (const u of pending)
@@ -519,7 +580,7 @@ export async function runWithHarness(
       if (images.length) request.images = images;
     }
   }
-  if (request.kind === "prompt" && referenced.length) {
+  if (request.kind !== "template" && referenced.length) {
     const supports = cfg.providerId === "demo" || !!(await resource(ctx, cfg.providerId, "provider")).data.supportsImages;
     request.references = referenced;
     request.supportsImages = supports;
@@ -538,11 +599,11 @@ export async function runWithHarness(
       }
     }
   }
-  if (cfg.providerId !== "demo") {
-    const p = await resource(ctx, cfg.providerId, "provider");
-    // 必须 await：resourceSecret 是 async，漏掉的话 Promise 恒为 truthy，这道预检永不触发
-    if (!(await resourceSecret(ctx, p.id))) fail(400, "这个模型连接还没有设置 API Key");
-  }
+  const provider = cfg.providerId !== "demo" ? await resource(ctx, cfg.providerId, "provider") : null;
+  // 必须 await：resourceSecret 是 async，漏掉的话 Promise 恒为 truthy，这道预检永不触发
+  if (provider && !(await resourceSecret(ctx, provider.id))) fail(400, "这个模型连接还没有设置 API Key");
+  // 这次运行实际生效的推理深度（消息里指定的只覆盖这一次；driveKumiRun 据此对齐 lane 的设置）
+  request.reasoningLevel = effectiveReasoningLevel(provider, cfg, request.reasoningLevel);
   // ↓ 从并发检查到预留槽位必须在同一个同步区间内完成（spec §6.3 第三类）：上限是
   // 纯内存聚合判断（harnessRuns.size），数据库约束表达不了。下面的建行事务是让出
   // 点，若等它提交后才登记，并发请求会同时读到旧的 totalRunCount 双双通过、静默
@@ -634,6 +695,10 @@ export async function runWithHarness(
     throw e;
   }
 
+  // 临时使用技能留痕（操作审计；运行事件见 driveKumiRun 的 run_started）
+  if (request.kind === "skill" && request.adHoc)
+    await audit(senderCtx, "skill.adhoc", request.adHoc.id, { sessionId, runId, agentId: agent.id, name: request.adHoc.name });
+
   const driving = driveKumiRun(ctx, runId, sessionId, agent, request).finally(
     release,
   );
@@ -669,6 +734,9 @@ async function driveKumiRun(
     runId,
     mode: cfg.providerId === "demo" ? "demo" : "live",
     agentName: agent.name,
+    // 实际生效的推理深度（runWithHarness 已换算；内部调用方没经过时按 Agent 默认）
+    reasoningLevel: request.reasoningLevel ?? "off",
+    ...(request.kind === "skill" && request.adHoc ? { adHocSkill: request.adHoc } : {}),
   });
 
   const tc: ToolContext = {
@@ -800,10 +868,16 @@ async function driveKumiRun(
       }
       // 内置技能（skill-creator / app-creator）随运行带上：不进 skillIds，checkSkill 按 builtinSkillAllowed 放行
       for (const builtin of await builtinSkillsFor(ctx, cfg)) if (!tc.skills.some((s) => s.id === builtin.id)) tc.skills.push(builtin);
+      // 临时使用的技能：只加进这次运行的可用技能（harness resources、沙箱同步、load_skill 授权都从 tc.skills 来），不改 Agent 配置
+      const adHoc = request.kind === "skill" ? request.adHoc : undefined;
+      if (adHoc && !tc.skills.some((s) => s.id === adHoc.id)) {
+        tc.skills.push((await resource(ctx, adHoc.id, "skill")) as Resource<SkillConfig>);
+        tc.adHocSkillIds = new Set([adHoc.id]);
+      }
       for (const mid of cfg.mcpIds || [])
         tc.mcpServers.push((await resource(ctx, mid, "mcp")) as Resource<McpConfig>);
       // 预先上传的附件：认领（去掉待发送标记），之后才会被同步进沙箱
-      if (request.kind === "prompt" && request.uploadIds?.length) {
+      if (request.kind !== "template" && request.uploadIds?.length) {
         const { uploadIds, ...rest } = request;
         request = { ...rest, uploads: await claimUploads(ctx, sessionId, uploadIds) };
       }
@@ -849,22 +923,29 @@ async function driveKumiRun(
       }
       // 本条消息 @ 的资产：写进会话的引用范围（在编译工具之前，这一轮就有 read_reference / search_references），
       // 内容拼到用户正文后面（在附件块之前：附件块仍在最后，前端先剥附件块再剥引用块）
-      if (request.kind === "prompt" && request.references?.length) {
+      // 技能命令带的引用 / 附件块接在补充要求后面（harness 把补充要求放在 </skill> 之后，前端照样能剥掉这些块）
+      const appendBlock = (r: RunRequest, block: string): RunRequest =>
+        r.kind === "prompt"
+          ? { ...r, text: `${r.text}\n\n${block}` }
+          : r.kind === "skill"
+            ? { ...r, additionalInstructions: r.additionalInstructions ? `${r.additionalInstructions}\n\n${block}` : block }
+            : r;
+      if (request.kind !== "template" && request.references?.length) {
         await addToScope(ctx, sessionId, request.references);
         const block = await referencesBlock(ctx, request.references, {
           imageIds: new Set(request.imageReferenceIds ?? []),
           supportsImages: request.supportsImages,
           sandbox: sandboxPlanned,
         });
-        request = { ...request, text: `${request.text}\n\n${block}` };
+        request = appendBlock(request, block);
       }
       // 本条消息的附件清单拼到用户正文后面（图片写明模型已直接看到；文本类内联；其余给沙箱路径或写明无法读取）。
-      if (request.kind === "prompt" && request.uploads?.length) {
+      if (request.kind !== "template" && request.uploads?.length) {
         const block = await attachmentsBlock(ctx, sessionId, request.uploads, {
           ...(sandboxPlanned ? { sandboxDir: SANDBOX_UPLOADS_DIR, lazySandbox } : {}),
           seenImages: new Set(request.imageUploadIds ?? []),
         });
-        request = { ...request, text: `${request.text}\n\n${block}` };
+        request = appendBlock(request, block);
       }
       const tools = await compileAllTools(tc);
       // Phase 4：可达子 Agent 的工具集也在父运行开始时编译好，合并进 harness（工具表是
@@ -959,10 +1040,14 @@ async function driveKumiRun(
         }
       }
       // 与 setTools 同一节奏刷新 resources：技能绑定与提示词模板都可能在两次运行之间变化。
-      await harness.setResources(
-        { skills: mergeSkillLists(tc.sandboxSkills, await skillResourcesFor(ctx, tc.skills)), promptTemplates: promptTemplatesFor(cfg) },
-        BACKGROUND_CONTEXT,
-      );
+      const runSkills = mergeSkillLists(tc.sandboxSkills, await skillResourcesFor(ctx, tc.skills));
+      await harness.setResources({ skills: runSkills, promptTemplates: promptTemplatesFor(cfg) }, BACKGROUND_CONTEXT);
+      // 技能命令带了图片（附件 / 引用里的）：harness 的技能操作只收文字，改成同样文字的普通消息连图片一起发
+      if (request.kind === "skill" && request.images?.length) {
+        const { name, additionalInstructions, images, reasoningLevel } = request;
+        const sk = runSkills.find((x) => x.name === name);
+        if (sk) request = { kind: "prompt", text: formatSkillInvocation(sk, additionalInstructions), images, reasoningLevel };
+      }
       const lane = await harness.lane("main", BACKGROUND_CONTEXT);
       mainLane = lane;
       // 前置项 3：ToolContext.lane 必须接到真实顶层 lane，否则 call_agent
@@ -1005,6 +1090,10 @@ async function driveKumiRun(
       ) {
         await lane.setModel(wantModel, BACKGROUND_CONTEXT);
       }
+      // 推理深度同理：lane 持久化配置里的 thinkingLevel 才是生成时用的（createHarness 的 thinkingLevel 只在首次建
+      // lane 时写入），Agent 改了推理深度、或这条消息指定了别的深度，都要在这里对齐；相同就不写。
+      const wantLevel = request.reasoningLevel ?? "off";
+      if (((await lane.getThinkingLevel(BACKGROUND_CONTEXT)) ?? "off") !== wantLevel) await lane.setThinkingLevel(wantLevel, BACKGROUND_CONTEXT);
       // 同一个坑的另一面：lane 的 activeToolNames 也是首次建 lane 时按当时的工具列表
       // 写进持久化配置的（harness.js createAgentHarness 的 seed.activeToolNames）。
       // 之后 setTools 换了工具，lane 仍只激活旧名单——新绑定的工具模型看不见，被删掉

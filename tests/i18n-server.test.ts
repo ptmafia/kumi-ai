@@ -45,9 +45,9 @@ test("带参数的文案：译文里插入参数", async () => {
       headers: auth,
       body: JSON.stringify({ skill: "no-such-skill" }),
     });
-  assert.deepEqual(await run({}), { status: 404, body: { error: "这个 Agent 没有绑定技能「no-such-skill」" } });
-  assert.equal((await run({ "x-locale": "en" })).body.error, 'This agent doesn\'t have the skill "no-such-skill" attached');
-  assert.equal((await run({ "accept-language": "ja" })).body.error, "このエージェントにはスキル「no-such-skill」が紐付けられていません");
+  assert.deepEqual(await run({}), { status: 404, body: { error: "没有这个技能，或你没有查看权限：no-such-skill" } });
+  assert.equal((await run({ "x-locale": "en" })).body.error, "No skill named no-such-skill, or you don't have view access to it");
+  assert.equal((await run({ "accept-language": "ja" })).body.error, "スキル「no-such-skill」が存在しないか、閲覧権限がありません");
 });
 
 test("参数校验失败：通用前缀按语言翻译，zod 的字段说明原样带上", async () => {

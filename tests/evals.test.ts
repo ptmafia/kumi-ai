@@ -6,7 +6,7 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
-import { setupTestDb, teardownTestDb, seedWorkspace, insertRow, updateRows, countRows, findRow } from "./helpers/db.ts";
+import { setupTestDb, teardownTestDb, seedWorkspace, insertRow, updateRows, countRows, findRow, findRows } from "./helpers/db.ts";
 
 await setupTestDb("evals");
 await import("../server/assets/hooks");
@@ -277,8 +277,10 @@ test("自动评估：Agent 开启后运行结束按抽样入队（每个 Agent �
   assert.equal(autos[0].done, 2);
   const q = await call(EDITOR, `/evals/agents/${agent.id}/quality?days=7`);
   assert.equal(q.status, 200);
-  assert.ok(q.body.evaluated >= 2);
-  assert.ok(q.body.metrics.tone, "自定义指标进了质量统计");
+  // 两次自动评估评的是同一条记录：质量里只算最近一次（K-44）；自定义指标在第一次的评分里
+  assert.ok(q.body.evaluated >= 1);
+  const autoRun = await call(EDITOR, `/evals/runs/${autos[0].id}`);
+  assert.ok(autoRun.body.results.some((r: any) => r.scores.some((m: any) => m.id === "tone")), "自定义指标打了分");
   assert.equal(q.body.policy.enabled, true);
   const ov = await call(VIEWER, "/evals/overview");
   assert.equal(ov.status, 200);
@@ -463,4 +465,34 @@ test("K-01：对 Agent 有管理权限的人能评估它的全部运行；看不
   const allEd = await call(EDITOR, "/evals/runs", "POST", { kind: "records", agentId: agent.id, limit: 200 });
   assert.ok(all.body.total > allEd.body.total, `所有者 ${all.body.total} 条，编辑者 ${allEd.body.total} 条`);
   await evals._drainEvals();
+});
+
+test("K-44：质量统计里同一条运行记录只算最近一次评分；评估集回归单独统计；内置构建助手不出现在概览", async () => {
+  const qa = await addResource(owner, "agent", "K44 助手", agentData);
+  const c = await chat(EDITOR, "K44 问题", qa.id);
+  for (let i = 0; i < 3; i++) {
+    await call(EDITOR, "/evals/runs", "POST", { kind: "records", agentId: qa.id, runIds: [c.runId] });
+    await evals._drainEvals();
+  }
+  // 旧的两次评分记成不通过，最近一次通过：只算最近一次
+  const rows = (await findRows("eval_results", { agentId: qa.id }, { createdAt: "ASC" })) as any[];
+  assert.equal(rows.length, 3);
+  for (const r of rows.slice(0, 2)) await updateRows("eval_results", { id: r.id }, { passed: false });
+  await updateRows("eval_results", { id: rows[2].id }, { passed: true });
+  // 一次评估集回归（单独统计）
+  const set = await call(EDITOR, "/evals/sets", "POST", { name: "K44 集", cases: [{ input: "K44 回归问题" }] });
+  await call(EDITOR, "/evals/runs", "POST", { kind: "dataset", agentId: qa.id, setId: set.body.id });
+  await evals._drainEvals();
+  const q = await call(EDITOR, `/evals/agents/${qa.id}/quality?days=30`);
+  assert.equal(q.body.evaluated, 1, "三次评同一条记录只算一条");
+  assert.equal(q.body.passRate, 1, "按最近一次（通过）");
+  assert.equal(q.body.low.length, 0, "旧的不通过评分不再算作「最近未通过」");
+  assert.equal(q.body.regression.evaluated, 1, "评估集回归单独统计");
+  assert.equal(q.body.daily.reduce((n: number, d: any) => n + d.n, 0), 1, "每天的趋势只算真实运行");
+  // 内置构建助手：工作空间设置里记着的那两个 Agent 不出现在概览
+  const builder = await addResource(owner, "agent", "应用构建助手", agentData);
+  await updateRows("workspaces", { id: ws }, { settings: JSON.stringify({ appBuilder: { agentId: builder.id } }) });
+  const ov = await call(EDITOR, "/evals/overview");
+  assert.ok(ov.body.agents.some((a: any) => a.agentId === qa.id));
+  assert.ok(!ov.body.agents.some((a: any) => a.agentId === builder.id), "构建助手不在质量概览里");
 });

@@ -230,8 +230,8 @@ export function AgentQualityView({ agentId, canRun, onEvaluate, compact = false 
           )}
         </div>
       )}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <Stat label={t("最近 30 天通过率")} value={<PassRate value={q.passRate} />} hint={t("共评估 {n} 条", { n: q.evaluated })} />
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Stat label={t("最近 30 天通过率")} value={<PassRate value={q.passRate} />} hint={t("真实运行 {n} 条（同一条记录只算最近一次评分）", { n: q.evaluated })} />
         <Stat
           label={t("各指标平均分")}
           value={
@@ -248,6 +248,11 @@ export function AgentQualityView({ agentId, canRun, onEvaluate, compact = false 
               <span className="text-ui text-ink-3">—</span>
             )
           }
+        />
+        <Stat
+          label={t("评估集回归")}
+          value={<PassRate value={q.regression?.evaluated ? q.regression.passRate : null} />}
+          hint={q.regression?.evaluated ? t("回归 {n} 条，单独统计", { n: q.regression.evaluated }) : t("还没有跑过评估集")}
         />
         <Stat label={t("自动评估")} value={<span className="text-ui text-ink">{q.policy.enabled ? t("开启 · 抽样 {n}%", { n: q.policy.samplePercent }) : t("未开启")}</span>} />
       </div>

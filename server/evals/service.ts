@@ -723,6 +723,8 @@ export type AgentQuality = {
   passRate: number | null;
   metrics: Record<string, { name: string; avg: number | null; n: number }>;
   daily: { day: string; n: number; passRate: number | null }[];
+  /** 评估集回归（单独统计，不算进真实运行的质量） */
+  regression: { evaluated: number; passRate: number | null };
   low: EvalResultView[];
   policy: { enabled: boolean; samplePercent: number };
 };
@@ -731,16 +733,27 @@ export async function agentQuality(ctx: Context, agentId: string, days = 30, o: 
   const agent = await resource(ctx, agentId, "agent");
   const since = now() - Math.max(1, Math.min(180, days)) * 86_400_000;
   // 只取打分需要的列（不读输入、回答这些大字段）
-  const rows = await repo(EvalResults)
+  const all = await repo(EvalResults)
     .createQueryBuilder("r")
-    .select(["r.id", "r.scores", "r.passed", "r.createdAt"])
+    .select(["r.id", "r.scores", "r.passed", "r.createdAt", "r.sourceRunId", "r.caseId"])
     .where("r.workspaceId = :ws", { ws: ctx.workspaceId })
     .andWhere("r.agentId = :agent", { agent: agent.id })
     .andWhere("r.status = :st", { st: "done" })
     .andWhere("r.createdAt >= :since", { since })
     .orderBy("r.createdAt", "DESC")
+    .addOrderBy("r.id", "DESC")
     .limit(5000)
     .getMany();
+  // K-44：真实运行（含自动评估）同一条运行记录只算最近一次评分；评估集回归单独统计，不混进真实质量
+  const seen = new Set<string>();
+  const rows = all.filter((r) => {
+    if (r.caseId) return false;
+    if (!r.sourceRunId) return true;
+    if (seen.has(r.sourceRunId)) return false;
+    seen.add(r.sourceRunId);
+    return true;
+  });
+  const regressionRows = all.filter((r) => r.caseId);
   const metrics: AgentQuality["metrics"] = {};
   const byDay = new Map<string, { n: number; passed: number }>();
   for (const r of rows) {
@@ -757,11 +770,11 @@ export async function agentQuality(ctx: Context, agentId: string, days = 30, o: 
   }
   let low: EvalResultView[] = [];
   if (o.withDetail) {
-    const lowRows = await repo(EvalResults).find({
-      where: { workspaceId: ctx.workspaceId, agentId: agent.id, status: "done", passed: false },
-      order: { createdAt: "DESC" },
-      take: 20,
-    });
+    // 最近未通过：只取「这条记录最近一次评分」里没通过的
+    const latestLow = new Set(rows.filter((r) => r.passed === false).map((r) => r.id));
+    const lowRows = latestLow.size
+      ? await repo(EvalResults).find({ where: { id: In([...latestLow].slice(0, 200)) }, order: { createdAt: "DESC" }, take: 20 })
+      : [];
     const runs = new Map((await repo(EvalRuns).find({ where: { id: In([...new Set(lowRows.map((r) => r.evalRunId))].concat("_")) }, select: { id: true, kind: true, setId: true } })).map((r) => [r.id, r]));
     // 按所属任务分组批量判断可见范围
     for (const [runId, group] of groupBy(lowRows, (r) => r.evalRunId)) low.push(...(await resultViews(ctx, runs.get(runId) ?? { kind: "records", setId: null }, group)));
@@ -775,6 +788,7 @@ export async function agentQuality(ctx: Context, agentId: string, days = 30, o: 
     passRate: rows.length ? rows.filter((r) => r.passed).length / rows.length : null,
     metrics,
     daily: [...byDay.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([day, v]) => ({ day, n: v.n, passRate: v.n ? v.passed / v.n : null })),
+    regression: { evaluated: regressionRows.length, passRate: regressionRows.length ? regressionRows.filter((r) => r.passed).length / regressionRows.length : null },
     low,
     policy: { enabled: !!policy?.enabled, samplePercent: policy?.samplePercent ?? 20 },
   };
@@ -787,7 +801,10 @@ function groupBy<T>(list: T[], key: (t: T) => string): Map<string, T[]> {
 }
 
 export async function overview(ctx: Context, days = 7): Promise<{ status: EvalStatus; agents: Omit<AgentQuality, "low" | "daily">[] }> {
-  const agents = await resources(ctx, "agent");
+  // 内置构建助手（应用构建、集成构建）不出现在质量概览里（K-44）：它们有自己的入口，不是团队用来干活的 Agent
+  const settings = JSON.parse((await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, settings: true } }))?.settings || "{}");
+  const builders = new Set([settings.appBuilder?.agentId, settings.integrationBuilder?.agentId].filter(Boolean));
+  const agents = (await resources(ctx, "agent")).filter((a) => !builders.has(a.id));
   const out: Omit<AgentQuality, "low" | "daily">[] = [];
   for (const a of agents) {
     const { low: _l, daily: _d, ...q } = await agentQuality(ctx, a.id, days, { withDetail: false });

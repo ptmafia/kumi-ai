@@ -55,6 +55,8 @@ export type AgentQuality = {
   passRate: number | null;
   metrics: Record<string, { name: string; avg: number | null; n: number }>;
   daily?: { day: string; n: number; passRate: number | null }[];
+  /** 评估集回归：单独统计，不算进真实运行的质量（K-44） */
+  regression?: { evaluated: number; passRate: number | null };
   low?: EvalResult[];
   policy: { enabled: boolean; samplePercent: number };
 };

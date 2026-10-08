@@ -86,7 +86,6 @@ const dict: Record<string, string> = {
   "自动评估设置": "Auto eval settings",
   "评估最近的记录": "Evaluate recent records",
   "最近 30 天通过率": "Pass rate (30 days)",
-  "共评估 {n} 条": "{n} evaluated",
   "各指标平均分": "Average score by metric",
   "开启 · 抽样 {n}%": "On · {n}% sampled",
   "未开启": "Off",
@@ -253,5 +252,9 @@ const dict: Record<string, string> = {
   "持平 {n}": "No change {n}",
   "没有可以评估的运行记录（只评估已完成的会话）": "No run records to evaluate (only completed runs are evaluated)",
   "{score}（通过线 {th}）· 评判模型没有给出理由": "{score} (pass threshold {th}) · The judge model gave no reason",
+  "真实运行 {n} 条（同一条记录只算最近一次评分）": "{n} real runs (only the latest score counts per run)",
+  "评估集回归": "Eval set regressions",
+  "回归 {n} 条，单独统计": "{n} regression cases, counted separately",
+  "还没有跑过评估集": "No eval set runs yet",
 };
 export default dict;

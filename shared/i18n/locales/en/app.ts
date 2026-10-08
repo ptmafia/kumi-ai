@@ -171,5 +171,7 @@ const dict: Record<string, string> = {
   "（{n} 项待确认）": "({n} awaiting approval) ",
   "{actor} 想做应用，请你开启需要的设置": "{actor} wants to build an app. Turn on the settings it needs.",
   "有成员想做应用，请你开启需要的设置": "A member wants to build an app. Turn on the settings it needs.",
+  "{actor} 把「{name}」分享到了工作空间": "{actor} shared \"{name}\" with the workspace",
+  "「{name}」已分享到工作空间": "\"{name}\" was shared with the workspace",
 };
 export default dict;

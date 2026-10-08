@@ -51,6 +51,7 @@ export function AppPage({
   const [templating, setTemplating] = useState(false);
   const [iterating, setIterating] = useState(false);
   const [renaming, setRenaming] = useState(false);
+  const [pin, setPin] = useState(true);
   const [addressing, setAddressing] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
   const [confirmEl, ask] = useConfirm();
@@ -106,7 +107,7 @@ export function AppPage({
     if (!detail) return;
     setBusy(true);
     try {
-      await post<AppInstallState>(`/apps/${encodeURIComponent(appRef)}/install`, { agentBindings: bindings }, { timeoutMs: LONG_TIMEOUT_MS });
+      await post<AppInstallState>(`/apps/${encodeURIComponent(appRef)}/install`, { agentBindings: bindings, ...(detail.install.installed ? {} : { pinned: pin }) }, { timeoutMs: LONG_TIMEOUT_MS });
       await Promise.all([load(), refresh().catch(() => {})]);
     } catch (e) {
       toast.error(t("安装失败：{error}", { error: (e as Error).message }));
@@ -215,6 +216,8 @@ export function AppPage({
           onBind={(slot, agentId) => setBindings((b) => ({ ...b, [slot]: agentId }))}
           busy={busy}
           onConfirm={() => void confirm()}
+          pin={pin}
+          onPin={setPin}
           onCancel={() => go({ name: "apps", tab: "discover" })}
         />
       </div>

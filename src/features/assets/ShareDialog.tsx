@@ -6,6 +6,7 @@ import { go } from "@/app/useRoute";
 import { joinList } from "../connections/model";
 import { copyText } from "@/components/CopyButton";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -89,6 +90,9 @@ export function ShareDialog({
   const [adding, setAdding] = useState("");
   const [loaded, setLoaded] = useState<Sharing | null>(null);
   const words = shareWords(kind);
+  // K-39：应用从「不对全员开放」改成对全员开放时，可以顺便通知工作空间成员（默认勾上）
+  const [notifyMembers, setNotifyMembers] = useState(true);
+  const offerNotify = kind === "app" && loaded?.visibility === "private" && !!sharing && sharing.visibility !== "private";
 
   useEffect(() => {
     Promise.all([api<Sharing>(`/assets/${assetId}/sharing`), api<Person[]>("/workspace/people")])
@@ -109,7 +113,7 @@ export function ShareDialog({
     if (!sharing) return;
     setSaving(true);
     try {
-      const out = await put<Sharing>(`/assets/${assetId}/sharing`, { visibility: sharing.visibility, grants: sharing.grants });
+      const out = await put<Sharing>(`/assets/${assetId}/sharing`, { visibility: sharing.visibility, grants: sharing.grants, ...(offerNotify && notifyMembers ? { notifyMembers: true } : {}) });
       toast.success(t("分享设置已保存"));
       onSaved?.(out);
       onClose();
@@ -192,6 +196,12 @@ export function ShareDialog({
                 </SelectContent>
               </Select>
             </label>
+            {offerNotify && (
+              <label className="flex items-center gap-2 text-caption text-ink-2">
+                <Checkbox checked={notifyMembers} onCheckedChange={(v) => setNotifyMembers(!!v)} />
+                {t("通知工作空间成员（站内通知）")}
+              </label>
+            )}
             <div className="flex flex-col gap-1.5">
               <span className="text-caption font-medium text-ink-2">{t("指定成员")}</span>
               <ul aria-label={t("已授权的成员")} className="m-0 flex list-none flex-col gap-1.5 p-0">

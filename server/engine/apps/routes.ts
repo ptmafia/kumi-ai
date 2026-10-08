@@ -175,8 +175,9 @@ export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, c
   // 应用的分享走统一的资产分享（PUT /assets/:id/sharing，docs/superpowers/specs/2026-10-07-asset-governance-design.md §9.3）
   if (parts[2] === "install") {
     if (method === "POST") {
-      const b = parse(z.object({ agentBindings: z.record(z.string(), z.string().max(100)).optional() }).strict(), await h.json(req, 10000));
-      const st = await install(ctx, ref, { agentBindings: b.agentBindings });
+      // K-39：第一次安装时可以选不固定到侧边栏（不传时固定）
+      const b = parse(z.object({ agentBindings: z.record(z.string(), z.string().max(100)).optional(), pinned: z.boolean().optional() }).strict(), await h.json(req, 10000));
+      const st = await install(ctx, ref, { agentBindings: b.agentBindings, ...(b.pinned !== undefined ? { pinned: b.pinned } : {}) });
       await audit(ctx, "app.install", ref, { scopes: st.grantedScopes });
       h.send(res, st);
       return true;

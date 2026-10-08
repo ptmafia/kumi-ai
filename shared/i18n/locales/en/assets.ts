@@ -339,5 +339,6 @@ const dict: Record<string, string> = {
   "可以编辑": "Can edit",
   "点「保存成员设置」后生效": "Takes effect after \"Save member settings\"",
   "保存成员设置": "Save member settings",
+  "通知工作空间成员（站内通知）": "Notify workspace members (in-app notification)",
 };
 export default dict;

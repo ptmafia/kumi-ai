@@ -9,7 +9,7 @@ export type NotificationItem = {
   actorName: string;
   assetId: string | null;
   assetAvailable: boolean;
-  data: { name?: string; assetKind?: string; permission?: string; count?: number; viaLink?: boolean; topic?: string; settings?: string };
+  data: { name?: string; assetKind?: string; permission?: string; count?: number; viaLink?: boolean; topic?: string; settings?: string; workspace?: boolean };
   createdAt: number;
   read: boolean;
 };
@@ -27,6 +27,8 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
   const count = Number(n.data.count) || 0;
   switch (n.kind) {
     case "share": {
+      // K-39：分享到了整个工作空间（应用等）
+      if (n.data.workspace) return actor ? t("{actor} 把「{name}」分享到了工作空间", { actor, name }) : t("「{name}」已分享到工作空间", { name });
       const permission = PERMISSION_LABEL[n.data.permission ?? ""];
       if (!actor) return permission ? t("「{name}」已分享给你（{permission}）", { name, permission }) : t("「{name}」已分享给你", { name });
       return permission ? t("{actor} 与你分享了「{name}」（{permission}）", { actor, name, permission }) : t("{actor} 与你分享了「{name}」", { actor, name });

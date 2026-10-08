@@ -14,6 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { formatFullTime, formatListTime } from "@/lib/format";
 import { ShareDialog } from "../assets/ShareDialog";
 import { AppCard } from "./AppCard";
+import { AppPreviewDialog } from "./AppPreviewDialog";
 import { CreateAppDialog } from "./CreateAppDialog";
 import { BUILTIN_TEMPLATES, type CreateMode } from "./creation";
 import { APP_TAB_LABEL, appsForTab, discoverSections } from "./model";
@@ -55,6 +56,7 @@ export function ExplorePage({ tab, refresh, role }: { tab: AppTab; refresh: () =
 
   // 分享：应用的可见性 / 授权即资产的（spec 2026-10-07-asset-governance-design.md §9.3）；只有空间应用（res:）能分享
   const [sharing, setSharing] = useState<AppSummary | null>(null);
+  const [previewing, setPreviewing] = useState<AppSummary | null>(null);
   const uninstall = async (a: AppSummary) => {
     try {
       await del(`/apps/${encodeURIComponent(a.ref)}/install`);
@@ -163,6 +165,7 @@ export function ExplorePage({ tab, refresh, role }: { tab: AppTab; refresh: () =
                     onOpen={() => go({ name: "app", ref: a.ref })}
                     onShare={a.mine && a.ref.startsWith("res:") ? () => setSharing(a) : undefined}
                     onUninstall={() => void uninstall(a)}
+                    onPreview={() => setPreviewing(a)}
                     onIterate={editable && a.canEdit && a.source === "workspace" && a.available ? () => setCreating({ mode: "iterate", appId: a.ref.slice(4) }) : undefined}
                   />
                 </li>
@@ -171,6 +174,7 @@ export function ExplorePage({ tab, refresh, role }: { tab: AppTab; refresh: () =
           </section>
         ))
       )}
+      {previewing && <AppPreviewDialog app={previewing} onClose={() => setPreviewing(null)} onOpen={() => go({ name: "app", ref: previewing.ref })} />}
       {sharing && (
         <ShareDialog
           assetId={sharing.ref.slice(4)}

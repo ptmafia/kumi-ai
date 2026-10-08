@@ -250,5 +250,9 @@ const dict: Record<string, string> = {
   "访问地址…": "Address…",
   "已通知": "Notified",
   "这些需要工作空间所有者来设置。": "The workspace owner needs to set these up.",
+  "这个应用只是一个页面，不会代你做任何操作": "This app is just a page. It won't do anything on your behalf.",
+  "需要的权限": "Permissions it needs",
+  "还给 Agent 提供 1 个工具。": "It also gives agents 1 tool.",
+  "还给 Agent 提供 {n} 个工具。": "It also gives agents {n} tools.",
 };
 export default dict;

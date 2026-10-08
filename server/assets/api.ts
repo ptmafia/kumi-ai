@@ -11,7 +11,7 @@ import { ASSET_KINDS, stripInlineMarkdown, type AssetKind } from "./codecs";
 import { transferAsset } from "./ownership";
 import { createLink, exposureOf, listLinks, revokeLink, type Exposure } from "./links";
 import { permissionsOf } from "./acl";
-import { listNotifications, markRead, unreadCount } from "./notifications";
+import { listNotifications, markRead, notify, unreadCount } from "./notifications";
 import { createAsset, getAsset, listAssets, pageAssets, patchAsset, purgeAsset, restoreAsset, shareAsset, sharingOf, trashAsset, TRASH_DAYS, type AssetMeta, previewMove } from "./repo";
 
 /** Agent 上不能被删掉的引用列表（子 Agent 不在其中） */
@@ -298,10 +298,20 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
         z.object({
           visibility: visibilitySchema.optional(),
           grants: z.array(z.object({ userId: z.string().min(1), permission: z.enum(["view", "edit", "manage"]) })).max(200).optional(),
+          /** K-39：分享到工作空间时通知全体成员（应用分享对话框里的勾选） */
+          notifyMembers: z.boolean().optional(),
         }),
         await h.json(req, 20000),
       );
-      const out = await shareAsset(ctx, id, b);
+      const { notifyMembers, ...change } = b;
+      const before = notifyMembers ? await getAsset(ctx, id, { need: "manage", withData: false }) : null;
+      const out = await shareAsset(ctx, id, change);
+      // 从「不对全员开放」变成对全员开放，且勾了通知：给除自己以外的每位成员发一条
+      if (notifyMembers && before && before.visibility === "private" && b.visibility && b.visibility !== "private") {
+        const members = await repo(Memberships).find({ where: { workspaceId: ctx.workspaceId }, select: { userId: true } });
+        for (const m of members)
+          await notify({ workspaceId: ctx.workspaceId, userId: m.userId, actorId: ctx.userId, kind: "share", assetId: id, data: { name: before.name, assetKind: before.kind, permission: b.visibility, workspace: true } });
+      }
       await audit(ctx, "asset.share", id, { visibility: b.visibility, grants: b.grants?.length ?? undefined });
       h.send(res, out);
       return true;

@@ -99,3 +99,11 @@ export const STAGE_LABEL: Record<AppStage, string> = { private: t("仅自己可�
 export function titleOf(description: string): string {
   return Array.from(description.split("\n")[0].trim()).slice(0, 40).join("");
 }
+
+/** 「选素材」的一页（规模化审查 S-48）：服务端只给我能编辑的 HTML 页面与 zip 项目包，分页、按名称搜索 */
+export function materialsPath(q: string, cursor: string | null): string {
+  const p = new URLSearchParams({ kind: "page,file", flat: "1", need: "edit", publishable: "1", limit: "50" });
+  if (q.trim()) p.set("q", q.trim());
+  if (cursor) p.set("cursor", cursor);
+  return `/assets?${p}`;
+}

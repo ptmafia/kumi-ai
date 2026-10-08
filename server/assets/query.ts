@@ -8,7 +8,11 @@ import { fail, type Context } from "../store";
 import { CONFIG_LIKE, OWNER_MANAGED, roleCap } from "./acl";
 
 export type ListScope = "all" | "mine" | "shared" | "trash";
-export type ListFilter = { kinds?: string[]; parentId?: string | null; scope?: ListScope; q?: string; ids?: string[] };
+/**
+ * need = "edit"：只列我能编辑的（新建应用「选素材」等，规模化审查 S-48）；
+ * publishable：只列能发布成应用的素材——HTML 页面与项目包（mimeType 为 application/zip 的文件）。
+ */
+export type ListFilter = { kinds?: string[]; parentId?: string | null; scope?: ListScope; q?: string; ids?: string[]; need?: "edit"; publishable?: boolean };
 
 const VISIBLE = ["view", "edit"];
 
@@ -29,6 +33,7 @@ function scopedBase(ctx: Context, f: ListFilter): SelectQueryBuilder<AssetRow> {
   if (scope === "shared") qb.andWhere("a.ownerId <> :me", { me: ctx.userId });
   const q = f.q?.trim();
   if (q) qb.andWhere("(LOWER(a.name) LIKE :q ESCAPE '!' OR LOWER(a.description) LIKE :q ESCAPE '!')", { q: likePattern(q) });
+  if (f.publishable) qb.andWhere(`(a.kind = 'page' OR (a.kind = 'file' AND a.summary LIKE :zip))`, { zip: '%"mimeType":"application/zip"%' });
   if (skipsAll(ctx, f.kinds)) return qb;
 
   // 只读配置类免检（运行内部）：配置类直接放行，其余照常过滤
@@ -46,6 +51,20 @@ function scopedBase(ctx: Context, f: ListFilter): SelectQueryBuilder<AssetRow> {
       .leftJoin("asset_grants", "g", "g.assetId = p.ancestorId AND g.userId = :me")
       .where("p.assetId = a.id")
       .andWhere("(f.ownerId = :me OR g.permission = 'manage')")
+      .getQuery();
+    qb.andWhere(`(${ownerRole} OR EXISTS ${sub})`, { me, ownerKinds: OWNER_MANAGED });
+  } else if (f.need === "edit") {
+    // 能编辑：资产本身或上级目录归我、给我的授权是编辑 / 管理、对全员可编辑；所有者角色的管理规则同上。角色封顶只到查看（查看者）时为空。
+    // 成员角色对配置类只能查看（acl.ts roleCap）：这里只用于内容类
+    if (roleCap(ctx) === "view") qb.andWhere("1 = 0");
+    const sub = qb
+      .subQuery()
+      .select("1")
+      .from("asset_paths", "p")
+      .innerJoin("assets", "f", "f.id = p.ancestorId")
+      .leftJoin("asset_grants", "g", "g.assetId = p.ancestorId AND g.userId = :me")
+      .where("p.assetId = a.id")
+      .andWhere("(f.ownerId = :me OR g.permission IN ('edit', 'manage') OR f.visibility = 'edit')")
       .getQuery();
     qb.andWhere(`(${ownerRole} OR EXISTS ${sub})`, { me, ownerKinds: OWNER_MANAGED });
   } else {

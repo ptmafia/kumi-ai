@@ -478,15 +478,47 @@ export type EvalResultView = {
 
 const runView = (r: EvalRunRow, agentName: string): EvalRunView => ({ ...r, config: JSON.parse(r.config || "{}"), summary: JSON.parse(r.summary || "{}"), agentName });
 
-export async function listEvalRuns(ctx: Context, q: { agentId?: string; limit?: number }): Promise<EvalRunView[]> {
+export const EVAL_RUN_KINDS = ["records", "dataset", "auto"] as const;
+export const EVAL_RUN_STATUSES = ["running", "completed", "cancelled"] as const;
+type RunsCursor = { c: number; id: string };
+
+/**
+ * 评估任务列表（规模化审查 S-50）：新的在前，游标分页（第一页带总数）；按 Agent、类型、状态筛选。
+ * 只列看得到的 Agent 的任务（与以前一样，在 SQL 里按看得到的 Agent 缩小范围，分页才准）。
+ */
+export async function listEvalRuns(
+  ctx: Context,
+  q: { agentId?: string; kind?: string; status?: string; limit?: number; cursor?: string | null },
+): Promise<{ items: EvalRunView[]; nextCursor: string | null; total?: number }> {
   const agents = new Map((await resources(ctx, "agent")).map((a) => [a.id, a.name]));
   if (q.agentId && !agents.has(q.agentId)) fail(404, "Agent 不存在");
-  const rows = await repo(EvalRuns).find({
-    where: { workspaceId: ctx.workspaceId, ...(q.agentId ? { agentId: q.agentId } : {}) },
-    order: { createdAt: "DESC" },
-    take: Math.min(200, q.limit ?? 50),
-  });
-  return rows.filter((r) => agents.has(r.agentId)).map((r) => runView(r, agents.get(r.agentId)!));
+  if (q.kind && !(EVAL_RUN_KINDS as readonly string[]).includes(q.kind)) fail(400, "评估类型不正确");
+  if (q.status && !(EVAL_RUN_STATUSES as readonly string[]).includes(q.status)) fail(400, "评估状态不正确");
+  let cursor: RunsCursor | null = null;
+  if (q.cursor) {
+    try {
+      cursor = JSON.parse(Buffer.from(q.cursor, "base64url").toString("utf8"));
+    } catch {
+      cursor = null;
+    }
+    if (!cursor || !Number.isFinite(cursor.c) || typeof cursor.id !== "string") fail(400, "翻页参数无效，请刷新后重试");
+  }
+  const limit = Math.min(100, Math.max(1, q.limit ?? 50));
+  const base = () => {
+    const qb = repo(EvalRuns).createQueryBuilder("r").where("r.workspaceId = :ws", { ws: ctx.workspaceId });
+    const ids = q.agentId ? [q.agentId] : [...agents.keys()];
+    qb.andWhere("r.agentId IN (:...ids)", { ids: ids.length ? ids : ["-"] });
+    if (q.kind) qb.andWhere("r.kind = :kind", { kind: q.kind });
+    if (q.status) qb.andWhere("r.status = :status", { status: q.status });
+    return qb;
+  };
+  const qb = base();
+  if (cursor) qb.andWhere("(r.createdAt < :c OR (r.createdAt = :c AND r.id < :cid))", { c: cursor.c, cid: cursor.id });
+  const rows = await qb.orderBy("r.createdAt", "DESC").addOrderBy("r.id", "DESC").take(limit + 1).getMany();
+  const page = rows.slice(0, limit);
+  const last = page[page.length - 1];
+  const nextCursor = rows.length > limit && last ? Buffer.from(JSON.stringify({ c: Number(last.createdAt), id: last.id })).toString("base64url") : null;
+  return { items: page.map((r) => runView(r, agents.get(r.agentId)!)), nextCursor, ...(cursor ? {} : { total: await base().getCount() }) };
 }
 
 /**
@@ -525,9 +557,28 @@ async function resultViews(ctx: Context, run: { kind: string; setId: string | nu
   });
 }
 
-export async function getEvalRun(ctx: Context, id: string): Promise<EvalRunView & { results: EvalResultView[] }> {
+/**
+ * 一个评估任务与它的结果。changedSince（运行中轮询，规模化审查 S-52）：只给这之后结束的与正在处理的结果
+ * （partial: true，不算对比），前端按 id 合并；asOf 是这次查询的时间，下一次轮询带上它。
+ */
+export async function getEvalRun(
+  ctx: Context,
+  id: string,
+  o: { changedSince?: number } = {},
+): Promise<EvalRunView & { results: EvalResultView[]; asOf: number; partial?: true }> {
+  const asOf = now();
   const run = await evalRunFor(ctx, id);
   const agent = await resource(ctx, run.agentId, "agent");
+  if (o.changedSince !== undefined) {
+    const changed = await repo(EvalResults)
+      .createQueryBuilder("x")
+      .where("x.evalRunId = :id", { id: run.id })
+      .andWhere("(x.finishedAt >= :since OR x.status = 'running')", { since: o.changedSince })
+      .orderBy("x.createdAt", "ASC")
+      .take(1000)
+      .getMany();
+    return { ...runView(run, agent.name), results: await resultViews(ctx, run, changed), asOf, partial: true };
+  }
   const rows = await repo(EvalResults).find({ where: { evalRunId: run.id }, order: { createdAt: "ASC" }, take: run.kind === "auto" ? 500 : 1000 });
   // 上一次：同一 Agent、同一类（评估集重跑还要同一评估集）、已完成的
   const prev = await repo(EvalRuns).findOne({
@@ -561,6 +612,7 @@ export async function getEvalRun(ctx: Context, id: string): Promise<EvalRunView 
     previous: prev && run.kind !== "auto" ? { id: prev.id, createdAt: prev.createdAt, summary: JSON.parse(prev.summary || "{}") } : null,
     comparison,
     results: views,
+    asOf,
   };
 }
 

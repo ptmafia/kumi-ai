@@ -257,5 +257,8 @@ const dict: Record<string, string> = {
   "还给 Agent 提供 {n} 个工具。": "It also gives agents {n} tools.",
   "更多（{n}）": "More ({n})",
   "更多应用（{n}）": "More apps ({n})",
+  "搜索页面或项目包": "Search pages or project packages",
+  "没有匹配「{q}」的页面或项目包": "No pages or project packages match \"{q}\"",
+  "已选：{name}": "Selected: {name}",
 };
 export default dict;

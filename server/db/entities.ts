@@ -523,6 +523,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     },
     indices: [
       { name: "idx_eval_runs_agent", columns: ["workspaceId", "agentId", "createdAt"] },
+      { name: "idx_eval_runs_ws_created", columns: ["workspaceId", "createdAt"] },
       { name: "uq_eval_runs_auto_day", columns: ["agentId", "day"], unique: true },
     ],
   });

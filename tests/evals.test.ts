@@ -273,7 +273,7 @@ test("自动评估：Agent 开启后运行结束按抽样入队（每个 Agent �
   assert.equal(await evals.maybeAutoEval(e), true);
   await evals._drainEvals();
   const runs = await call(EDITOR, `/evals/runs?agentId=${agent.id}`);
-  const autos = runs.body.filter((r: any) => r.kind === "auto");
+  const autos = runs.body.items.filter((r: any) => r.kind === "auto");
   assert.equal(autos.length, 1, "同一天只有一个自动评估任务");
   assert.equal(autos[0].done, 2);
   const q = await call(EDITOR, `/evals/agents/${agent.id}/quality?days=7`);

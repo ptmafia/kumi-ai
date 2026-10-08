@@ -208,6 +208,9 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
       ...(flat ? {} : { parentId: parentParam || null }),
       scope,
       q: q || undefined,
+      // 新建应用「选素材」：只要我能编辑的、能发布成应用的（HTML 页面、zip 项目包），规模化审查 S-48
+      ...(url.searchParams.get("need") === "edit" ? { need: "edit" as const } : {}),
+      ...(url.searchParams.get("publishable") === "1" ? { publishable: true } : {}),
       cursor: url.searchParams.get("cursor"),
       limit: Number(url.searchParams.get("limit")) || 50,
     });

@@ -307,3 +307,9 @@ test("#/store 对非平台管理员：说明 + 回到「探索应用」的入口
   assert.match(html, /商店里的应用可以在「探索应用」里查看和安装。/);
   assert.match(html, /<button[^>]*>去探索应用<\/button>/);
 });
+
+test("新建应用「选素材」：服务端只给我能编辑的 HTML 页面与 zip，分页、搜索（规模化审查 S-48）", async () => {
+  const { materialsPath } = await import("../src/features/apps/creation.ts");
+  assert.equal(materialsPath("", null), "/assets?kind=page%2Cfile&flat=1&need=edit&publishable=1&limit=50");
+  assert.equal(materialsPath(" 官网 ", "c1"), "/assets?kind=page%2Cfile&flat=1&need=edit&publishable=1&limit=50&q=%E5%AE%98%E7%BD%91&cursor=c1");
+});

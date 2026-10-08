@@ -479,5 +479,7 @@ const dict: Record<string, string> = {
   "会话类型不正确": "Invalid conversation type",
   "archived 只能是 0、1 或 all": "archived must be 0, 1, or all",
   "这份内容不完整，请刷新后再保存": "This content is incomplete. Refresh and save again.",
+  "评估类型不正确": "Invalid eval type",
+  "评估状态不正确": "Invalid eval status",
 };
 export default dict;

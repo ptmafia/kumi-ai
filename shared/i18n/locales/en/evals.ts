@@ -257,5 +257,10 @@ const dict: Record<string, string> = {
   "评估集回归": "Eval set regressions",
   "回归 {n} 条，单独统计": "{n} regression cases, counted separately",
   "还没有跑过评估集": "No eval set runs yet",
+  "按类型筛选": "Filter by type",
+  "全部类型": "All types",
+  "按状态筛选": "Filter by status",
+  "全部状态": "All statuses",
+  "没有符合筛选条件的评估任务": "No eval runs match these filters",
 };
 export default dict;

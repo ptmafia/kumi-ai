@@ -22,7 +22,6 @@ const dict: Record<string, string> = {
   "新会话": "New conversation",
   "探索应用": "Explore apps",
   "收起侧栏": "Collapse sidebar",
-  "构建": "Build",
   "连接与能力": "Connections",
   "资产库": "Library",
   "正在打开 Kumi…": "Opening Kumi…",
@@ -196,5 +195,6 @@ const dict: Record<string, string> = {
   "有成员想做应用，请你开启需要的设置": "A member wants to build an app. Turn on the settings it needs.",
   "{actor} 把「{name}」分享到了工作空间": "{actor} shared \"{name}\" with the workspace",
   "「{name}」已分享到工作空间": "\"{name}\" was shared with the workspace",
+  "nav::团队": "Team",
 };
 export default dict;

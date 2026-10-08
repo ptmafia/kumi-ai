@@ -1,5 +1,5 @@
 import { type ComponentProps, type ReactNode } from "react";
-import { Bell, Bot, FileCode, Gauge, PanelLeftClose, Plug, Search, Settings } from "lucide-react";
+import { Bell, PanelLeftClose, Search, Settings } from "lucide-react";
 import type { Bootstrap } from "../../shared/types";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -18,6 +18,7 @@ import { NotificationsPopover } from "./NotificationsPopover";
 import type { Route } from "./routes";
 import { t } from "@/lib/i18n";
 import { SETTINGS_ENTRY, settingsEntryVisible } from "@/features/settings/nav";
+import { TEAM_SECTION, teamNav } from "./sidebarNav";
 
 function NavItem({
   active,
@@ -95,19 +96,12 @@ export function Sidebar({
         )}
       </NotificationsPopover>
 
-      <p className="m-0 px-2.5 pt-3 pb-1 text-micro text-ink-3">{t("构建")}</p>
-      <NavItem active={route.name === "agents" || route.name === "agent"} onClick={() => go({ name: "agents" })} icon={<Bot />} count={agentCount}>
-        {t("nav::Agent")}
-      </NavItem>
-      <NavItem active={route.name === "connections"} onClick={() => go({ name: "connections", tab: "tools" })} icon={<Plug />}>
-        {t("连接与能力")}
-      </NavItem>
-      <NavItem active={route.name === "assets" || route.name === "asset"} onClick={() => go({ name: "assets" })} icon={<FileCode />}>
-        {t("资产库")}
-      </NavItem>
-      <NavItem active={route.name === "evals" || route.name === "evalRun" || route.name === "evalSet"} onClick={() => go({ name: "evals", tab: "overview" })} icon={<Gauge />}>
-        {t("nav::评估")}
-      </NavItem>
+      <p className="m-0 px-2.5 pt-3 pb-1 text-micro text-ink-3">{TEAM_SECTION}</p>
+      {teamNav(data.workspace.role).map((item) => (
+        <NavItem key={item.key} active={item.active(route)} onClick={() => go(item.route)} icon={<item.icon />} count={item.key === "agents" ? agentCount : undefined}>
+          {item.label}
+        </NavItem>
+      ))}
 
       <AppSidebarSection
         pinned={data.apps?.pinned ?? []}

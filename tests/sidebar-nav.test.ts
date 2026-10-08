@@ -8,6 +8,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 const { SessionList } = await import("../src/app/SessionList.tsx");
 const { sessionKind } = await import("../shared/session-kind.ts");
 const { filterSessions } = await import("../src/features/sessions/filter.ts");
+const { TooltipProvider } = await import("../src/components/ui/tooltip.tsx");
+const tip = (el: any) => h(TooltipProvider, null, el);
 
 const session = (id: string, extra: any = {}) =>
   ({ id, agentId: "a", name: "会话 " + id, archived: 0, createdAt: 1, updatedAt: Date.now(), activeRun: null, ...extra }) as any;
@@ -68,4 +70,55 @@ test("设置页的「商店管理」：平台管理员在设置的左侧导航�
   );
   assert.match(html, /平台管理/);
   assert.match(html, /aria-current="page"[^>]*>商店管理</);
+});
+
+// —— 3. 按「我要做什么」分组 ——
+const fullBoot = (role: string, extra: any = {}) =>
+  ({
+    user: { id: "u", name: "走查员", email: "w@example.com" },
+    workspaces: [{ id: "w", name: "工作空间", role }],
+    workspace: { id: "w", name: "工作空间", role },
+    resources: [1, 2, 3, 4, 5].map((i) => ({ id: "a" + i, kind: "agent", name: "Agent " + i, data: {} })),
+    sessions: [session("s1", { name: "真实会话", agentId: "a1" })],
+    runs: [],
+    apps: { pinned: [] },
+    isPlatformAdmin: false,
+    unreadNotifications: 0,
+    ...extra,
+  }) as any;
+const order = (html: string, labels: string[]) => {
+  const at = labels.map((l) => html.indexOf(l));
+  assert.ok(at.every((i) => i >= 0), `都要出现：${labels.filter((_, i) => at[i] < 0).join("、")}`);
+  assert.deepEqual([...at].sort((a, b) => a - b), at, `顺序应为 ${labels.join(" → ")}`);
+};
+
+test("侧栏分组：顶部（新会话、搜索、通知）→「团队」→「应用」→「最近」→ 底部设置；不再有「构建」", async () => {
+  const { Sidebar } = await import("../src/app/Sidebar.tsx");
+  const html = renderToStaticMarkup(h(Sidebar, { data: fullBoot("owner"), route: { name: "home" }, refresh: noop, onCollapse: () => {}, onSignedOut: () => {}, onSearch: () => {} }));
+  order(html, ["新会话", "搜索", "通知", ">团队<", "Agent", "连接与能力", "资产库", "评估", ">应用<", "探索应用", ">最近<", "全部会话 ›", "真实会话", ">设置<"]);
+  assert.doesNotMatch(html, />构建</);
+});
+
+test("侧栏按角色裁剪：成员、查看者看不到「连接与能力」；查看者的「新会话」保留并说明为什么不能用", async () => {
+  const { Sidebar } = await import("../src/app/Sidebar.tsx");
+  const render = (role: string) =>
+    renderToStaticMarkup(tip(h(Sidebar, { data: fullBoot(role), route: { name: "home" }, refresh: noop, onCollapse: () => {}, onSignedOut: () => {}, onSearch: () => {} })));
+  assert.match(render("editor"), /连接与能力/);
+  for (const role of ["member", "viewer"]) {
+    const html = render(role);
+    assert.doesNotMatch(html, /连接与能力/, role);
+    order(html, [">团队<", "Agent", "资产库", "评估"]);
+  }
+  assert.match(render("viewer"), /你是查看者，无法发起会话/);
+});
+
+test("收起的侧栏（图标栏）与展开时同一套分组：团队的四个入口（按角色裁剪）、应用、设置", async () => {
+  const { SidebarRail } = await import("../src/app/SidebarRail.tsx");
+  const rail = (role: string) => renderToStaticMarkup(tip(h(SidebarRail, { data: fullBoot(role), route: { name: "agents" }, refresh: noop, onExpand: () => {}, onSearch: () => {} })));
+  const owner = rail("owner");
+  order(owner, ['aria-label="展开侧栏"', 'aria-label="新会话"', 'aria-label="搜索"', 'aria-label="通知"', 'aria-label="Agent"', 'aria-label="连接与能力"', 'aria-label="资产库"', 'aria-label="评估"', 'aria-label="探索应用"', 'aria-label="设置"']);
+  assert.match(owner, /aria-current="page"[^>]*aria-label="Agent"|aria-label="Agent"[^>]*aria-current="page"/);
+  const member = rail("member");
+  assert.doesNotMatch(member, /连接与能力/);
+  assert.doesNotMatch(member, /aria-label="设置"/);
 });

@@ -70,7 +70,7 @@ function ToolConfirmDialog({ req, onDone }: { req: ToolConfirmRequest; onDone: (
   const canModify = !!req.preview && req.preview.editable.length > 0;
   return (
     <Dialog open onOpenChange={(o) => !o && finish(null)}>
-      <DialogContent className="max-w-lg" data-approval="ui">
+      <DialogContent size="md" data-approval="ui">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <span className="inline-flex size-5 items-center justify-center rounded-full bg-warn-bg text-warn-fg">

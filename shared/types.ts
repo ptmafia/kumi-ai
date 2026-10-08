@@ -223,6 +223,8 @@ export type Session = {
   lastPreview?: string | null;
   /** 运行中的会话：当前运行的状态（awaiting_approval = 等人确认）；列表接口与 bootstrap 给出 */
   activeRunStatus?: string | null;
+  /** 运行中的会话：等你处理的确认与提问数（含子 Agent 的），侧栏「等你处理 N」按它加总 */
+  pendingCount?: number;
   /** 确认方式（shared/approval-mode.ts）：会话自己的设置（null = 跟随 Agent）与实际生效的；只在会话详情、新建与修改的响应里有 */
   approvalMode?: "ask" | "sandbox" | "solo" | null;
   effectiveApprovalMode?: "ask" | "sandbox" | "solo";

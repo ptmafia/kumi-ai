@@ -62,7 +62,7 @@ export function SkillUploadDialog({ open, onClose, onUploaded }: { open: boolean
         onClose();
       }}
     >
-      <DialogContent className="w-[min(560px,calc(100vw-32px))]">
+      <DialogContent size="lg">
         <DialogHeader>
           <DialogTitle>{t("上传技能")}</DialogTitle>
           <DialogDescription>{t("每次上传一个技能，支持 .md 或 .zip 文件。")}</DialogDescription>
@@ -109,8 +109,8 @@ export function SkillUploadDialog({ open, onClose, onUploaded }: { open: boolean
             {t("取消")}
           </Button>
           <Button disabled={busy || !file || !!problem} onClick={() => void submit()}>
-            {busy && <Spinner label={t("上传中…")} className="size-3.5" />}
-            {t("上传技能")}
+            {busy && <Spinner aria-hidden className="size-3.5" />}
+            {busy ? t("上传中…") : t("上传技能")}
           </Button>
         </DialogFooter>
       </DialogContent>

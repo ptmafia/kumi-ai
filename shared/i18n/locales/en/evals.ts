@@ -162,7 +162,6 @@ const dict: Record<string, string> = {
   "编辑第 {n} 条": "Edit case {n}",
   "删除第 {n} 条": "Delete case {n}",
   "删除这条用例？": "Delete this case?",
-  "保存失败": "Couldn't save",
   "已添加": "Added",
   "已导入 {n} 条": "Imported {n} cases",
   "编辑用例": "Edit case",
@@ -311,5 +310,6 @@ const dict: Record<string, string> = {
   "帖子卡片": "Post card",
   "没有卡片、提问或预览": "No cards, questions or previews",
   "期望：{expected}；实际：{actual}；精确率 {p}，召回率 {r}": "Expected: {expected}; actual: {actual}; precision {p}, recall {r}",
+  "导入中…": "Importing…",
 };
 export default dict;

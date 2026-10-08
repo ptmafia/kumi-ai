@@ -15,7 +15,7 @@ export const REAUTH_TEXT = {
 export function ReauthDialog({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: () => void }) {
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="w-[min(400px,calc(100vw-32px))]">
+      <DialogContent size="sm">
         <DialogHeader>
           <DialogTitle>{REAUTH_TEXT.title}</DialogTitle>
           <DialogDescription>{REAUTH_TEXT.description}</DialogDescription>

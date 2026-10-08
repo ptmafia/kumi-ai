@@ -19,7 +19,7 @@ export function TableFooter({ className, ...props }: React.ComponentProps<"tfoot
   return <tfoot data-slot="table-footer" className={cn("border-t border-border-soft font-medium", className)} {...props} />;
 }
 export function TableRow({ className, ...props }: React.ComponentProps<"tr">) {
-  return <tr data-slot="table-row" className={cn("border-b border-divider transition-colors hover:bg-hover/60", className)} {...props} />;
+  return <tr data-slot="table-row" className={cn("border-b border-divider transition-colors duration-fast ease-standard hover:bg-hover/60", className)} {...props} />;
 }
 export function TableHead({ className, ...props }: React.ComponentProps<"th">) {
   return <th data-slot="table-head" className={cn("h-9 px-3 text-left align-middle text-caption font-medium whitespace-nowrap text-ink-3", className)} {...props} />;

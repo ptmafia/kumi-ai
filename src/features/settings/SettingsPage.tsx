@@ -35,7 +35,7 @@ export function SettingsPage({ tab, add, data, refresh }: { tab: SettingsPane; a
     <div className="flex min-h-0 flex-1 flex-col md:flex-row">
       <nav
         aria-label={t("设置分区")}
-        className="flex w-full shrink-0 flex-row gap-px overflow-x-auto border-b border-divider px-3 py-2 md:w-48 md:flex-col md:border-r md:border-b-0 md:py-6"
+        className="flex w-full shrink-0 flex-row gap-px overflow-x-auto max-md:scroll-fade-x border-b border-divider px-3 py-2 md:w-48 md:flex-col md:border-r md:border-b-0 md:py-6"
       >
         {sections.map((sec, i) => (
           <div key={sec.title ?? "workspace"} className={cn("contents md:flex md:flex-col md:gap-px", i > 0 && "md:mt-4")}>
@@ -47,7 +47,7 @@ export function SettingsPage({ tab, add, data, refresh }: { tab: SettingsPane; a
                 aria-current={item === shown ? "page" : undefined}
                 onClick={() => open(item)}
                 className={cn(
-                  "flex min-h-8 w-auto shrink-0 md:w-full items-center rounded-md px-2.5 whitespace-nowrap py-1.5 text-left text-ui text-ink-2 outline-none transition-colors hover:bg-hover hover:text-ink focus-visible:shadow-focus",
+                  "flex min-h-8 w-auto shrink-0 md:w-full items-center rounded-md px-2.5 whitespace-nowrap py-1.5 text-left text-ui text-ink-2 outline-none transition-colors duration-fast ease-standard hover:bg-hover hover:text-ink focus-visible:shadow-focus",
                   item === shown && "bg-selected font-medium text-ink hover:bg-selected",
                 )}
               >

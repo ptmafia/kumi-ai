@@ -86,7 +86,7 @@ function short(v: unknown, max = 40): string {
 
 export function argsSummary(toolName: string, args: Record<string, unknown>): string {
   // 引用工具的步骤名已经写明读的是什么、搜的是什么（referenceStepName），参数里只有内部 id
-  if (toolName === "read_reference" || toolName === "search_references") return "";
+  if (toolName === "read_reference" || toolName === "search_references" || toolName === "read_attachment") return "";
   if (toolName === "call_agent" && typeof args?.input === "string") return `“${short(args.input)}”`;
   return Object.entries(args ?? {})
     .filter(([k]) => !SKIP_ARG_KEYS.has(k))
@@ -454,6 +454,7 @@ export function buildTurns(input: BuildInput): Turn[] {
   }
   if (running) current().running = true;
   splitCardSteps(turns);
+  markSupersededCards(turns);
   attachQuestions(turns, input.questions ?? [], running);
   for (const turn of turns)
     for (const item of turn.items) {
@@ -513,6 +514,31 @@ function splitCardSteps(turns: Turn[]) {
         latest.set(`${d.appRef}\0${d.tool}`, i);
       }
   for (const i of latest.values()) i.autoLoad = true;
+}
+
+type CardLike = { status: string; details?: unknown };
+const cardOf = (s: CardLike) => {
+  const d = s.details as { kind?: string; card?: { title?: string; type?: string }; verification?: { status?: string } } | undefined;
+  return s.status === "done" && d?.kind === "card" && d.card ? d : null;
+};
+
+/**
+ * 同一轮里，数字没核对上（降级成文字）的卡片，后面又有一张同标题或同类型、核对通过的卡片时，前一张就是被它取代的：
+ * 收起成一行「已被下面的卡片取代」（可以展开，不删除——审计要看得到）。
+ */
+function markSupersededCards(turns: Turn[]) {
+  for (const t of turns) {
+    const cards = t.items.filter((i): i is Extract<TurnItem, { type: "card" }> => i.type === "card");
+    cards.forEach((item, k) => {
+      const d = cardOf(item.step);
+      if (d?.verification?.status !== "degraded") return;
+      const later = cards.slice(k + 1).some((x) => {
+        const o = cardOf(x.step);
+        return o?.verification?.status === "verified" && (o.card!.title === d.card!.title || o.card!.type === d.card!.type);
+      });
+      if (later) item.superseded = true;
+    });
+  }
 }
 
 /**

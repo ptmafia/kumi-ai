@@ -248,7 +248,7 @@ function NewWorkspaceDialog({ open, onClose, refresh }: { open: boolean; onClose
   };
   return (
     <Dialog open={open} onOpenChange={(v) => !v && !busy && close()}>
-      <DialogContent className="w-[min(420px,calc(100vw-32px))]">
+      <DialogContent size="sm">
         <DialogHeader>
           <DialogTitle>{t("新建工作空间")}</DialogTitle>
           <DialogDescription>{t("每个工作空间独立保存 Agent、凭据、记忆与会话。")}</DialogDescription>

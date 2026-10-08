@@ -187,7 +187,7 @@ waitForHuman({ ctx, runId, actionId, timeoutMs, readRow, remindKind }): Promise<
 - 条件更新 `status = 'awaiting_input' → 'answered' | 'skipped'`，`answer` 列写值，`decidedBy` 写回答人；受影响行数为 0 返回 409「这个问题已经回答过或已过期」。本进程有等待者就唤醒，否则驱动实例在轮询里拿到——多实例安全的方式与审批完全一致。
 - 发 `input_answered` 事件；写审计 `question.answer`（值经 `liveRedactor` 脱敏）。
 
-**前端**：问题渲染在会话流里对应位置的「需要你回答」卡片（标题、说明、SchemaForm、「提交」「跳过，让 Agent 自己判断」）。卡片在视口外时，composer 设计的运行状态条显示「N 项待确认」里把问题也算进去（文案「N 项等你处理」），点击滚到卡片。查看者只读。回答后卡片收起成「你的回答：……」。
+**前端**：问题渲染在会话流里对应位置的「需要你回答」卡片（标题、说明、SchemaForm、「提交」「跳过，让 Agent 自己判断」）。卡片在视口外时，composer 设计的运行状态条把问题也算进去（文案「N 项等你处理」，侧栏同一个词「等你处理 N」，§16.1 第 15 条），点击滚到卡片。查看者只读。回答后卡片收起成「你的回答：……」。
 
 ### 3.4 `show_card`：声明式卡片
 
@@ -760,7 +760,7 @@ P1.2 与 P1.3 共用 P1.1 的宿主；P1.4、P1.5 不依赖 P1.1，可以和它�
 5. 评估运行里 `ask_user` 用记录模式（存在但不等人），用来评「该不该问」（§3.1、§7）。
 6. 卡片里只要有一个要核对的数字没对上，整张降级为文字，不做逐个数字标记（§3.5）。
 
-### 16.1 实施中的决定与修正（2026-10-08）
+### 16.1 实施中的决定与修正（2026-10-08、2026-10-09）
 
 真实模型走查（`/tmp/kumi-real-model-walk/`）后补的决定：
 
@@ -772,13 +772,27 @@ P1.2 与 P1.3 共用 P1.1 的宿主；P1.4、P1.5 不依赖 P1.1，可以和它�
 6. 有动作的卡片，动作栏与确认卡一样吸在滚动区底部（长的对比卡片也看得到按钮），「回到最新」在它可见时不显示。
 7. 存卡片进资产库时先起名（默认卡片标题，可改）；资产详情页（存下来的消息、页面 / 文件 / 应用）的 ⋯ 里可以重命名，与资产库列表共用同一个起名对话框。
 
+第二轮真实模型走查（2026-10-09，`/tmp/kumi-real-model-walk/r2-*`）后补的决定：
+
+8. **内置只读工具 `read_attachment`（用户决定）**：不需要沙箱，把本会话里的 CSV / TSV / XLSX / JSON 附件解析成结构化的行 `{ columns, rows: [{ 列名: 值 }], totalRows, truncated }`（一次默认 200 行、最多 500 行、64 KB，截断时 `note` 写明用 `offset` 续读）。结果有 `[step:id]`，卡片用 `$ref` 精确引用（`<id>#/rows/3/revenue`）。会话有已发送的附件时才提供，免确认。`read_reference` 读表格类文件资产时同样返回结构化的行。第 1 条里「读文件的工具」由此有了不依赖沙箱的版本。
+9. **纯文本出处**（页面、正文）：`$ref` 指不进文本，模型把原文里的数字直接写进 `$calc` 的参数（`sum(52000, 61000, …)`），`sources` 写那次读取的 id；核对规则不变（每个数字在出处原文里出现过即通过）。`show_card` 说明与 kumi-cards 技能写明这种写法。
+10. **参数容错推广到所有工具**：任何工具里只接受对象 / 数组的参数（含整份参数）被写成字符串时按 schema 解析，不合法报「<参数> 是字符串且不是合法 JSON（第 N 个字符附近），请直接传对象」（`shared/tool-args.ts`）。
+11. `unit` 不知道就不设，不在 `unit` 里写说明文字。
+12. **回复语言提醒**：第 5 条的一句对 deepseek 不够，`transform_context` 在每次请求的上下文最后追加一句按用户语言写的短提醒（只改请求，不进记录）。
+13. `run_skill_script` 的脚本不存在或在 `scripts/` 之外：确认之前报错并列出真有的脚本，不触发确认。
+14. 内置技能与卡片规则对齐：kpi 只放数字（目标、周期写副标题或清单）；预算用 `$ref` 引用提问的回答；预算等关键数字不预填。
+15. **「等你处理」**：侧栏「待确认 N」改为「等你处理 N」，数量是确认与提问的总数（会话 `pendingCount` 之和），与运行状态条「N 项等你处理」、标签页标题同一个词与口径。
+16. 页头用量为 0（运行刚开始）时不显示「0 tokens」。
+17. 同一轮里降级的卡片被后面同标题或同类型、核对通过的卡片取代时，收起成一行「已被下面的卡片取代」，可以展开，不删除。
+18. `sources` 里写了 `show_card` 的 id（自己或别的卡片）：静默忽略，不算无效出处，不导致降级。
+
 P1.1（协议切换）实施时按 `@modelcontextprotocol/ext-apps` 1.3.2 的类型核实后的决定：
 
-8. **显示模式用协议里的值**：协议的 `displayMode` 只有 `inline | fullscreen | pip`（官方 App 严格校验）。会话里的卡片是 `inline`，右侧分栏与应用页都是 `fullscreen`；Kumi 自己的位置（`inline | side | page`）写在扩展 `ai.kumi/app` 的 `view` 里，SDK 的 `kumi.host.view` 读它，`requestDisplayMode("side")` 发 `fullscreen`。
-9. **扩展放在 `hostCapabilities.extensions["ai.kumi/app"]`**：官方类型里没有 `extensions` 字段，但官方 App 解析时只是丢掉不认识的键，不报错（一致性测试覆盖）。
-10. **界面的写工具确认**：应用页没有运行与会话，不插确认记录；`POST /api/ui/calls` 第一次只返回确认请求（带预览），Kumi 页面弹同一套预览的确认对话框，允许后带 `confirmed` 再发一次才执行。界面在另一个源的 iframe 里，没有 Kumi 的 Cookie，绕不过这一步。
-11. **diff 组件的预览**只能用 `impact` 或整行数组参数：`fields` 是平铺的组件字段，拼不出 `rows` 数组（集成动作同样如此），应用写工具的「改前 / 改后」用两条影响面表达。
-12. **SDK 只有握手过的实例应答宿主的请求**（`ui/resource-teardown`、`ping`）：模板导入 SDK 时会建一个默认实例 `kumi`，应用自己再 `createKumi()` 时，没用到的默认实例不能抢先应答 teardown（官方 AppBridge 的一致性测试发现）。
+19. **显示模式用协议里的值**：协议的 `displayMode` 只有 `inline | fullscreen | pip`（官方 App 严格校验）。会话里的卡片是 `inline`，右侧分栏与应用页都是 `fullscreen`；Kumi 自己的位置（`inline | side | page`）写在扩展 `ai.kumi/app` 的 `view` 里，SDK 的 `kumi.host.view` 读它，`requestDisplayMode("side")` 发 `fullscreen`。
+20. **扩展放在 `hostCapabilities.extensions["ai.kumi/app"]`**：官方类型里没有 `extensions` 字段，但官方 App 解析时只是丢掉不认识的键，不报错（一致性测试覆盖）。
+21. **界面的写工具确认**：应用页没有运行与会话，不插确认记录；`POST /api/ui/calls` 第一次只返回确认请求（带预览），Kumi 页面弹同一套预览的确认对话框，允许后带 `confirmed` 再发一次才执行。界面在另一个源的 iframe 里，没有 Kumi 的 Cookie，绕不过这一步。
+22. **diff 组件的预览**只能用 `impact` 或整行数组参数：`fields` 是平铺的组件字段，拼不出 `rows` 数组（集成动作同样如此），应用写工具的「改前 / 改后」用两条影响面表达。
+23. **SDK 只有握手过的实例应答宿主的请求**（`ui/resource-teardown`、`ping`）：模板导入 SDK 时会建一个默认实例 `kumi`，应用自己再 `createKumi()` 时，没用到的默认实例不能抢先应答 teardown（官方 AppBridge 的一致性测试发现）。
 
 ---
 

@@ -30,7 +30,7 @@ export function SectionNav({
   }, [active]);
   return (
     <div className="flex shrink-0 items-center border-b border-divider">
-      <nav ref={navRef} aria-label={t("配置分区")} className="relative flex min-w-0 flex-1 gap-0.5 overflow-x-auto px-5 py-2 [scrollbar-width:none]">
+      <nav ref={navRef} aria-label={t("配置分区")} className="relative flex min-w-0 flex-1 gap-0.5 overflow-x-auto scroll-fade-x px-5 py-2 [scrollbar-width:none]">
         {items.map((s) => (
           <button
             key={s.id}

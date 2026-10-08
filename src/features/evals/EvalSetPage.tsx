@@ -6,6 +6,7 @@ import { SearchInput } from "@/components/SearchInput";
 import { usePinyin } from "@/lib/search";
 import { go } from "@/app/useRoute";
 import { useConfirm } from "@/components/useConfirm";
+import { useDialogGuard } from "@/components/useDialogGuard";
 import { EmptyState } from "@/components/EmptyState";
 import { StickyPageBar } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -63,11 +64,16 @@ export function EvalSetPage({ setId, data }: { setId: string; data: Bootstrap })
       const r = await patch<{ case: EvalSetCase }>(`${base}/cases/${encodeURIComponent(c.id)}`, casePatch(c));
       setSet((s) => (s ? { ...s, data: { ...s.data, cases: (s.data.cases ?? []).map((x) => (x.id === r.case.id ? r.case : x)) } } : s));
     }, t("已保存"));
-  const removeCase = (c: EvalSetCase) =>
-    attempt(async () => {
+  // 删除走确认框：失败时确认框保持打开并提示「删除失败：…」，成功由确认框提示（不再经 attempt，免得提示两次、还写成「保存失败」）
+  const removeCase = async (c: EvalSetCase) => {
+    try {
       await del(`${base}/cases/${encodeURIComponent(c.id)}`);
-      setSet((s) => (s ? { ...s, data: { ...s.data, cases: (s.data.cases ?? []).filter((x) => x.id !== c.id) } } : s));
-    }, t("已删除"));
+    } catch (e) {
+      if ((e as { status?: number }).status === 404) void load();
+      throw e;
+    }
+    setSet((s) => (s ? { ...s, data: { ...s.data, cases: (s.data.cases ?? []).filter((x) => x.id !== c.id) } } : s));
+  };
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState(CASE_PAGE);
   useEffect(() => setLimit(CASE_PAGE), [query]);
@@ -104,15 +110,18 @@ export function EvalSetPage({ setId, data }: { setId: string; data: Bootstrap })
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       {/* 详情页的页头本来就是紧凑的一行（StickyPageBar）：吸顶，用例很多时返回、开始评估、添加用例仍可用 */}
-      <StickyPageBar className="flex flex-wrap items-center gap-2 px-6 py-3">
+      <StickyPageBar className="flex flex-wrap items-center gap-2 px-4 py-3 md:px-8">
         <Button variant="ghost" size="icon-sm" aria-label={t("返回评估集")} onClick={() => go({ name: "evals", tab: "sets" })}>
           <ArrowLeft />
         </Button>
-        <div className="min-w-0 flex-1">
-          <h1 className="m-0 truncate font-serif text-title-sm font-semibold text-ink">{set.name}</h1>
+        {/* 名称至少留 12rem：放不下时按钮换到下一行，而不是把名称挤成「客服…」（设计走查 C-05） */}
+        <div className="min-w-48 flex-1">
+          <h1 className="m-0 truncate font-serif text-title-sm font-semibold text-ink" title={set.name}>
+            {set.name}
+          </h1>
           <p className="m-0 text-caption text-ink-3">{t("{n} 条用例", { n: cases.length })}</p>
         </div>
-        {canEdit && cases.length > 0 && agents.length > 0 && <Button onClick={() => setRunning(true)}>{t("开始评估")}</Button>}
+        {canEdit && cases.length > 0 && agents.length > 0 && <Button size="sm" onClick={() => setRunning(true)}>{t("开始评估")}</Button>}
         {canEdit && (
           <Button variant="secondary" size="sm" onClick={() => setEditing("new")}>
             <Plus />
@@ -158,7 +167,7 @@ export function EvalSetPage({ setId, data }: { setId: string; data: Bootstrap })
           </>
         )}
       </StickyPageBar>
-      <div className="px-6 py-5">
+      <div className="px-4 py-5 md:px-8">
         {!cases.length ? (
           <EmptyState
             className="flex-none"
@@ -224,9 +233,9 @@ export function EvalSetPage({ setId, data }: { setId: string; data: Bootstrap })
                           title: t("删除这条用例？"),
                           description: c.input.slice(0, 200),
                           confirmLabel: t("删除"),
-                          onConfirm: async () => {
-                            if (!(await removeCase(c))) throw new Error(t("保存失败"));
-                          },
+                          errorPrefix: t("删除失败："),
+                          successMessage: t("已删除"),
+                          onConfirm: () => removeCase(c),
                         })
                       }
                     >
@@ -281,6 +290,12 @@ function CaseDialog({ initial, onClose, onSave }: { initial: EvalSetCase | null;
   const [context, setContext] = useState((initial?.context ?? []).join("\n\n"));
   const [ui, setUi] = useState<string[]>(initial?.expectedUi ?? []);
   const [busy, setBusy] = useState(false);
+  const dirty =
+    input !== (initial?.input ?? "") ||
+    expected !== (initial?.expectedOutput ?? "") ||
+    tools !== (initial?.expectedTools ?? []).join(", ") ||
+    context !== (initial?.context ?? []).join("\n\n");
+  const guard = useDialogGuard({ busy, dirty, onClose });
   const submit = async () => {
     setBusy(true);
     const list = (s: string, sep: RegExp) => s.split(sep).map((x) => x.trim()).filter(Boolean);
@@ -297,8 +312,9 @@ function CaseDialog({ initial, onClose, onSave }: { initial: EvalSetCase | null;
     setBusy(false);
   };
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-xl">
+    <Dialog open onOpenChange={guard.onOpenChange}>
+      {guard.dialog}
+      <DialogContent size="lg">
         <DialogHeader>
           <DialogTitle>{initial ? t("编辑用例") : t("添加用例")}</DialogTitle>
           <DialogDescription>{t("只有输入是必填的；期望输出、期望工具、参考资料、期望界面填了才会启用对应的指标。")}</DialogDescription>
@@ -335,7 +351,7 @@ function CaseDialog({ initial, onClose, onSave }: { initial: EvalSetCase | null;
           </div>
         </DialogBody>
         <DialogFooter>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" onClick={guard.requestClose} disabled={busy}>
             {t("取消")}
           </Button>
           <Button disabled={busy || !input.trim()} onClick={() => void submit()}>
@@ -349,15 +365,26 @@ function CaseDialog({ initial, onClose, onSave }: { initial: EvalSetCase | null;
 
 function ImportDialog({ onClose, onImport }: { onClose: () => void; onImport: (cases: Omit<EvalSetCase, "id">[]) => Promise<void> }) {
   const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
   const parsed = parseCases(text);
+  const guard = useDialogGuard({ busy, dirty: !!text.trim(), onClose });
+  const submit = async () => {
+    setBusy(true);
+    try {
+      await onImport(parsed.cases);
+    } finally {
+      setBusy(false);
+    }
+  };
   const readFile = async (f: File | undefined) => {
     if (!f) return;
     if (f.size > 5 * 1024 * 1024) return void toast.error(t("文件太大（最多 5 MB）"));
     setText(await f.text());
   };
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-xl">
+    <Dialog open onOpenChange={guard.onOpenChange}>
+      {guard.dialog}
+      <DialogContent size="lg">
         <DialogHeader>
           <DialogTitle>{t("导入用例")}</DialogTitle>
           <DialogDescription>{t("粘贴或选择 JSON（用例数组）或 CSV（第一行是表头：input, expectedOutput, expectedTools, context, expectedUi；多个工具、多条资料、多个界面用 | 分隔）。")}</DialogDescription>
@@ -375,11 +402,11 @@ function ImportDialog({ onClose, onImport }: { onClose: () => void; onImport: (c
           </div>
         </DialogBody>
         <DialogFooter>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" onClick={guard.requestClose} disabled={busy}>
             {t("取消")}
           </Button>
-          <Button disabled={!parsed.cases.length} onClick={() => void onImport(parsed.cases)}>
-            {t("导入 {n} 条", { n: parsed.cases.length })}
+          <Button disabled={busy || !parsed.cases.length} onClick={() => void submit()}>
+            {busy ? t("导入中…") : t("导入 {n} 条", { n: parsed.cases.length })}
           </Button>
         </DialogFooter>
       </DialogContent>

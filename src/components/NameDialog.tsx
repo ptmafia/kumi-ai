@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useDialogGuard } from "@/components/useDialogGuard";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -44,9 +45,11 @@ export function NameDialog({
       setBusy(false);
     }
   };
+  const guard = useDialogGuard({ busy, dirty: false, onClose });
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-md">
+    <Dialog open onOpenChange={guard.onOpenChange}>
+      {guard.dialog}
+      <DialogContent size="sm">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription className="sr-only">{t("输入名称")}</DialogDescription>
@@ -71,7 +74,7 @@ export function NameDialog({
         </DialogBody>
         </form>
         <DialogFooter>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" onClick={guard.requestClose} disabled={busy}>
             {t("取消")}
           </Button>
           <Button disabled={!name.trim() || busy || unchanged} onClick={() => void submit()}>

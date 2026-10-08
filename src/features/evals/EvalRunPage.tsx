@@ -94,12 +94,12 @@ export function EvalRunPage({ runId, canEdit, me }: { runId: string; canEdit: bo
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       {/* 详情页的页头本来就是紧凑的一行（StickyPageBar）：吸顶，结果很多时返回与操作仍可用 */}
-      <StickyPageBar className="flex items-center gap-2 px-6 py-3">
+      <StickyPageBar className="flex flex-wrap items-center gap-2 px-4 py-3 md:px-8">
         <Button variant="ghost" size="icon-sm" aria-label={t("返回评估任务")} onClick={() => go({ name: "evals", tab: "runs" })}>
           <ArrowLeft />
         </Button>
-        <div className="min-w-0 flex-1">
-          <h1 className="m-0 truncate font-serif text-title-sm font-semibold text-ink">
+        <div className="min-w-48 flex-1">
+          <h1 className="m-0 truncate font-serif text-title-sm font-semibold text-ink" title={run.agentName}>
             {run.agentName} · {KIND_LABEL[run.kind]}
             {run.kind === "dataset" && run.config.setName ? ` · ${run.config.setName}` : run.kind === "auto" && run.day ? ` · ${run.day}` : ""}
           </h1>
@@ -154,7 +154,7 @@ export function EvalRunPage({ runId, canEdit, me }: { runId: string; canEdit: bo
           </Button>
         )}
       </StickyPageBar>
-      <div className="flex flex-col gap-4 px-6 py-5">
+      <div className="flex flex-col gap-4 px-4 py-5 md:px-8">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
           <div className="flex flex-col gap-1 rounded-lg border border-border-soft bg-surface px-4 py-3">
             <span className="text-caption text-ink-3">{t("通过率")}</span>

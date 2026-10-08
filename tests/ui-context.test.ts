@@ -9,7 +9,7 @@ process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { setupTestDb, teardownTestDb } from "./helpers/db.ts";
-import { startApp, startScriptedModel, type ScriptInput } from "./helpers/scripted-model.ts";
+import { startApp, startScriptedModel, stripReminder, type ScriptInput } from "./helpers/scripted-model.ts";
 
 await setupTestDb("ui-context");
 const model = await startScriptedModel();
@@ -37,7 +37,8 @@ const metrics = await created("tool", "示例营销指标", { description: "示�
 const agent = await created("agent", "界面状态", { prompt: "p", providerId: provider.id, model: "ctx-model", toolIds: [metrics.id], memoryEnabled: false, status: "ready" });
 const me = (await app.request("/bootstrap")).body.user.id as string;
 const ctx = { workspaceId: app.workspace, userId: me, role: "owner" as const };
-const textOf = (m: any) => (typeof m.content === "string" ? m.content : (m.content ?? []).map((c: any) => c.text ?? "").join(""));
+// 每次请求末尾的回复语言提醒（只在请求里）去掉再比
+const textOf = (m: any) => stripReminder(typeof m.content === "string" ? m.content : (m.content ?? []).map((c: any) => c.text ?? "").join("")).trim();
 
 test("运行开始前存的状态：作为隐藏消息写在用户消息后面交给模型（会话里不显示，之后的运行仍看得到），然后清空", async () => {
   const s = await app.request("/sessions", "POST", { agentId: agent.id });

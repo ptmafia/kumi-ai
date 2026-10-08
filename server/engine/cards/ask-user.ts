@@ -15,6 +15,7 @@ import { openWait, takeWaiter, waitForHuman } from "../human-wait";
 import { rootRunOf } from "../run-tree";
 import { uiAvailability } from "../interactive";
 import { coerceFormValues, normalizeFormSchema, validateFormValues, type FormError, type FormSchema, type FormValues } from "../../../shared/schema-form.ts";
+import { parseJsonString, prepareJsonArgs } from "../../../shared/tool-args.ts";
 import { translate } from "../../../shared/i18n/index.ts";
 import type { AgentConfig } from "../../../shared/types";
 import type { ToolContext } from "../tools";
@@ -49,12 +50,12 @@ const params = Type.Object({
 // i18n-ignore：给模型看的工具说明
 const DESCRIPTION = [
   "用一张表单向用户提问，等用户填完再继续。只在缺的信息会明显改变结果、而且你没法合理假设时才问；能从对话、引用的资产、工具结果里推出来的不要问。",
-  "把要问的放进一张表单，不要连续问；预填你最有把握的值（default）；字段 ≤ 7 个，选项 ≤ 6 个时用 choice。",
+  "把要问的放进一张表单，不要连续问；预填你最有把握的值（default），但预算、目标值这类关键数字不预填、留空让用户填；字段 ≤ 7 个，选项 ≤ 6 个时用 choice。",
   "form 是扁平的 JSON Schema：{ \"type\": \"object\", \"properties\": { 字段: … }, \"required\": [...] }，最多 12 个字段、8 KB。字段类型：",
   "string（title / description / default / minLength / maxLength / pattern / format: date|date-time|email|uri；x-kumi-widget: textarea 多行）；",
   "string + enum 或 oneOf: [{ const, title }]（单选；x-kumi-widget: choice 按钮组）；number / integer（minimum / maximum / multipleOf；x-kumi-unit: currency:CNY|percent|文字；x-kumi-widget: slider 要有 min / max）；",
   "boolean（开关）；array + items.enum / items.oneOf（多选，minItems / maxItems）。不支持嵌套 object、$ref、anyOf。",
-  "返回 { answered: true, values } 或 { answered: false, reason: skipped|timeout|eval|unavailable }。没人回答不是错误：按最合理的假设继续，并在最终回复里列出你做的假设。",
+  "返回 { answered: true, values } 或 { answered: false, reason: skipped|timeout|eval|unavailable }。没人回答不是错误：按最合理的假设继续，并在最终回复里列出你做的假设。用户填的数字可以在 show_card 里用 { \"$ref\": \"<这次的 id>#/values/<字段>\" } 引用。",
 ].join("\n");
 
 const tryJson = (v: unknown) => {
@@ -98,10 +99,15 @@ export function askUserTool(): AgentHarnessTool<ToolContext, typeof params, Ques
     parameters: params,
     executionMode: "sequential",
     replay: "safe",
+    // 与 show_card 同一套：整份参数或 form 写成字符串时解析，不合法时说清在第几个字符附近；多包了一层的拆掉
     prepareArguments: (raw: unknown) => {
-      let v = tryJson(raw) as any;
-      if (v && typeof v === "object" && !("form" in v) && Object.keys(v).length === 1) v = tryJson(Object.values(v)[0]);
-      return v && typeof v === "object" ? { ...v, ...("form" in v ? { form: tryJson(v.form) } : {}) } : v;
+      let v = typeof raw === "string" ? parseJsonString("参数", raw) : (raw as any);
+      if (v && typeof v === "object" && !Array.isArray(v) && !("form" in v) && Object.keys(v).length === 1) {
+        const inner = Object.values(v)[0];
+        const parsed = typeof inner === "string" ? tryJson(inner) : inner;
+        if (parsed && typeof parsed === "object" && "form" in (parsed as object)) v = parsed;
+      }
+      return prepareJsonArgs(params, v) as any;
     },
     async execute(toolCallId, p, _onUpdate, tc, _invocation, context) {
       context.abortSignal?.throwIfAborted();

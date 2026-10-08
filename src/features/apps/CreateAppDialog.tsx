@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useDialogGuard } from "@/components/useDialogGuard";
 import {
   BadgeCheck,
   BookOpenText,
@@ -143,9 +144,11 @@ export function CreateAppDialog({
     { value: "iterate", label: t("修改已有应用") },
   ];
 
+  const guard = useDialogGuard({ busy, dirty: !!description.trim() && description.trim() !== (initial?.description ?? "").trim(), onClose });
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-2xl">
+    <Dialog open onOpenChange={guard.onOpenChange}>
+      {guard.dialog}
+      <DialogContent size="xl">
         <DialogHeader>
           <DialogTitle>{t("创建应用")}</DialogTitle>
           <DialogDescription>{t("说清楚要做什么，Agent 会在会话里开发、构建并发布；之后随时可以接着改。")}</DialogDescription>
@@ -309,7 +312,7 @@ export function CreateAppDialog({
           )}
         </DialogBody>
         <DialogFooter>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" onClick={guard.requestClose} disabled={busy}>
             {t("取消")}
           </Button>
           {ready?.canCreate && (

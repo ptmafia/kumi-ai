@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useActionCardInView } from "../../conversation/useActionCardInView";
-import { ArrowDown, CircleAlert, MessageSquareOff } from "lucide-react";
+import { JumpToLatest } from "@/features/conversation/JumpToLatest";
+import { CircleAlert, MessageSquareOff } from "lucide-react";
 import type { AgentConfig, Bootstrap, Resource } from "../../../../shared/types";
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
@@ -57,8 +57,6 @@ export function DebugConversation({
   // 稳定引用：资产浮层的 Esc 监听不随每个流式 token 重新注册（与 ConversationPage 的 M9 相同）
   const closeArtifact = useCallback(() => setOpen(null), []);
   const { atBottom, scrollToBottom } = useStickToBottom(scrollEl);
-  // 确认卡 / 提问卡的按钮栏吸在底部时，不让「回到最新」盖住它
-  const actionCardInView = useActionCardInView(scrollEl);
 
   const { hasHistory, running, lastInput } = debugStatusOf(c.live);
   useEffect(() => onStatus({ hasHistory, running, lastInput }), [hasHistory, running, lastInput, onStatus]);
@@ -124,16 +122,11 @@ export function DebugConversation({
             onRequestReview={undefined} activeArtifact={open?.url ?? open?.content} onOpenArtifact={setOpen} />
       </div>
       <div className="relative shrink-0 px-4 pb-3">
-        {!atBottom && !actionCardInView && (
-          <Button variant="secondary" size="sm" className="absolute -top-10 left-1/2 -translate-x-1/2" onClick={scrollToBottom}>
-            <ArrowDown />
-            {t("回到最新")}
-          </Button>
-        )}
-        {/* 运行状态条：运行中显示几个步骤在跑、几个失败、几项待确认，点了跳过去（查看者处理不了确认，不显示） */}
+        {/* 运行状态条：运行中显示几个步骤在跑、几个失败、几项等你处理（确认与提问），点了跳过去（查看者处理不了确认，不显示） */}
         {canEdit && <RunStatusLine running={live.running} counts={runStatusCounts(lastTurnSteps(c.transcript.turns), live.approvals.length + live.questions.length)} scrollRoot={scrollEl} />}
         <Composer
           {...c.composer}
+          trailing={<JumpToLatest show={!atBottom} onClick={scrollToBottom} />}
           // 调试栏的页头已经写明是哪个 Agent，底栏不再重复
           agent={undefined}
           mode={removed ? "readonly" : savingConfig || (saving && c.composer.mode === "idle") ? "sending" : c.composer.mode}

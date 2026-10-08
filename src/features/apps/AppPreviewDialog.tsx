@@ -21,7 +21,7 @@ export function AppPreviewDialog({ app, onClose, onOpen }: { app: AppSummary; on
   }, [app.ref]);
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-lg">
+      <DialogContent>
         <DialogHeader>
           <div className="flex items-center gap-3">
             <AppIcon name={app.name} iconUrl={app.iconUrl} className="size-10 rounded-lg text-body" />

@@ -63,7 +63,7 @@ export function ApplyModelDialog({ provider, data, refresh, onClose, onDone }: {
 
   return (
     <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
-      <DialogContent className="max-w-md">
+      <DialogContent size="sm">
         <DialogHeader>
           <DialogTitle>{t("让 Agent 用「{name}」", { name: provider.name })}</DialogTitle>
           <DialogDescription>{t("勾选的 Agent 会改用这个模型连接，下一次运行起生效。")}</DialogDescription>

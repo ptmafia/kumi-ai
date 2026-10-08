@@ -78,7 +78,7 @@ export function EvalsPage({ tab, agentId, data }: { tab: EvalTab; agentId?: stri
         {status && !status.available && <EvalUnavailable status={status} />}
         {status?.available && <JudgeLine status={status} onSaved={setStatus} />}
         {tab === "overview" && (agentId ? <AgentQualityView agentId={agentId} canRun={canRun} onEvaluate={(id) => setStarting({ kind: "records", agentId: id })} /> : <Overview />)}
-        {tab === "runs" && <RunsList data={data} />}
+        {tab === "runs" && <RunsList data={data} onStart={canRun ? () => setStarting({ kind: "records" }) : undefined} />}
         {tab === "sets" && <SetsList sets={sets} error={setsError} onRetry={loadSets} editable={editable} onCreated={loadSets} />}
       </div>
       {starting && (
@@ -98,13 +98,17 @@ function JudgeLine({ status, onSaved }: { status: EvalStatus; onSaved: (s: EvalS
   const [open, setOpen] = useState(false);
   const [providerId, setProviderId] = useState(status.judge?.providerId ?? "");
   const [model, setModel] = useState(status.judge?.model ?? "");
+  const [saving, setSaving] = useState(false);
   const save = async () => {
+    setSaving(true);
     try {
       onSaved(await put<EvalStatus>("/evals/settings", { providerId, model }));
       toast.success(t("评判模型已保存"));
       setOpen(false);
     } catch (e) {
       toast.error(t("保存失败：{error}", { error: (e as Error).message }));
+    } finally {
+      setSaving(false);
     }
   };
   return (
@@ -116,8 +120,8 @@ function JudgeLine({ status, onSaved }: { status: EvalStatus; onSaved: (s: EvalS
         </Button>
       )}
       {open && (
-        <Dialog open onOpenChange={(o) => !o && setOpen(false)}>
-          <DialogContent className="max-w-md">
+        <Dialog open onOpenChange={(o) => !o && !saving && setOpen(false)}>
+          <DialogContent size="sm">
             <DialogHeader>
               <DialogTitle>{t("评判模型")}</DialogTitle>
               <DialogDescription>{t("评估时由这个模型阅读对话并打分。建议用比被评估的 Agent 更强、更稳定的模型。")}</DialogDescription>
@@ -146,11 +150,11 @@ function JudgeLine({ status, onSaved }: { status: EvalStatus; onSaved: (s: EvalS
               </div>
             </DialogBody>
             <DialogFooter>
-              <Button variant="secondary" onClick={() => setOpen(false)}>
+              <Button variant="secondary" onClick={() => setOpen(false)} disabled={saving}>
                 {t("取消")}
               </Button>
-              <Button disabled={!providerId} onClick={() => void save()}>
-                {t("保存")}
+              <Button disabled={saving || !providerId} onClick={() => void save()}>
+                {saving ? t("保存中…") : t("保存")}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -356,7 +360,7 @@ function Stat({ label, value, hint }: { label: string; value: React.ReactNode; h
  * 评估任务（规模化审查 S-50）：服务端分页（滚到底自动加载，也可点「加载更多」）+ 按 Agent、类型、状态筛选 +「已显示 n / 共 m 项」。
  * 以前固定取前 100 个，更早的任务静默消失。
  */
-function RunsList({ data }: { data: Bootstrap }) {
+function RunsList({ data, onStart }: { data: Bootstrap; onStart?: () => void }) {
   const [agentId, setAgentId] = useState("");
   const [kind, setKind] = useState("");
   const [status, setStatus] = useState("");
@@ -395,9 +399,31 @@ function RunsList({ data }: { data: Bootstrap }) {
       {filters}
       {!st.items.length ? (
         filtered ? (
-          <EmptyState className="flex-none" icon={ListChecks} title={t("没有符合筛选条件的评估任务")} />
+          <EmptyState
+            className="flex-none"
+            icon={ListChecks}
+            title={t("没有符合筛选条件的评估任务")}
+            action={
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setAgentId("");
+                  setKind("");
+                  setStatus("");
+                }}
+              >
+                {t("清空筛选")}
+              </Button>
+            }
+          />
         ) : (
-          <EmptyState className="flex-none" icon={ListChecks} title={t("还没有评估任务")} description={t("点右上角「开始评估」，或在 Agent 的设置里开启自动评估。")} />
+          <EmptyState
+            className="flex-none"
+            icon={ListChecks}
+            title={t("还没有评估任务")}
+            description={t("点右上角「开始评估」，或在 Agent 的设置里开启自动评估。")}
+            action={onStart ? <Button onClick={onStart}>{t("开始评估")}</Button> : undefined}
+          />
         )
       ) : (
         <ul aria-label={t("评估任务")} className="m-0 flex list-none flex-col rounded-lg border border-border-soft bg-surface p-0">
@@ -460,7 +486,10 @@ function SetsList({ sets, error, onRetry, editable, onCreated }: { sets: SetItem
     if (creating) api<{ items: GoldenSet[] }>("/evals/golden").then((r) => setGoldens(r.items)).catch(() => setGoldens([]));
   }, [creating]);
   const golden = goldens.find((g) => g.id === source);
+  const [busy, setBusy] = useState(false);
   const create = async () => {
+    if (busy || (!name.trim() && !golden)) return;
+    setBusy(true);
     try {
       const s = await post<{ id: string }>("/evals/sets", { name: name.trim() || (golden ? t(golden.name) : ""), ...(golden ? { golden: golden.id } : {}) });
       onCreated();
@@ -468,6 +497,8 @@ function SetsList({ sets, error, onRetry, editable, onCreated }: { sets: SetItem
       go({ name: "evalSet", setId: s.id });
     } catch (e) {
       toast.error(t("新建失败：{error}", { error: (e as Error).message }));
+    } finally {
+      setBusy(false);
     }
   };
   return (
@@ -485,7 +516,13 @@ function SetsList({ sets, error, onRetry, editable, onCreated }: { sets: SetItem
       ) : !sets ? (
         <Skeleton className="h-32" />
       ) : !sets.length ? (
-        <EmptyState className="flex-none" icon={ListChecks} title={t("还没有评估集")} description={t("评估集是一组固定的用例（输入 + 期望输出），改 Agent 前后各跑一次，确认没有退化。可以新建后导入，也可以从运行记录里「加入评估集」。")} />
+        <EmptyState
+          className="flex-none"
+          icon={ListChecks}
+          title={t("还没有评估集")}
+          description={t("评估集是一组固定的用例（输入 + 期望输出），改 Agent 前后各跑一次，确认没有退化。可以新建后导入，也可以从运行记录里「加入评估集」。")}
+          action={editable ? <Button onClick={() => setCreating(true)}>{t("新建评估集")}</Button> : undefined}
+        />
       ) : (
         <ul aria-label={t("tab::评估集")} className="m-0 flex list-none flex-col rounded-lg border border-border-soft bg-surface p-0">
           {sets.map((s) => (
@@ -504,8 +541,8 @@ function SetsList({ sets, error, onRetry, editable, onCreated }: { sets: SetItem
         </ul>
       )}
       {creating && (
-        <Dialog open onOpenChange={(o) => !o && setCreating(false)}>
-          <DialogContent className="max-w-md">
+        <Dialog open onOpenChange={(o) => !o && !busy && setCreating(false)}>
+          <DialogContent size="sm">
             <DialogHeader>
               <DialogTitle>{t("新建评估集")}</DialogTitle>
               <DialogDescription>{t("建好后可以逐条添加用例，或导入 JSON / CSV；也可以从范例导入一组现成的用例。")}</DialogDescription>
@@ -533,15 +570,17 @@ function SetsList({ sets, error, onRetry, editable, onCreated }: { sets: SetItem
                     <p className="m-0 text-caption text-ink-3">{t("被评估的 Agent 要能查到投放数据、接了能发信或改预算的集成，卡片与预览类用例才有意义。")}</p>
                   </div>
                 )}
-                <Input autoFocus aria-label={t("评估集名称")} placeholder={golden ? t(golden.name) : t("例如：客服常见问题回归")} value={name} maxLength={120} onChange={(e) => setName(e.target.value)} />
+                <Input autoFocus aria-label={t("评估集名称")} placeholder={golden ? t(golden.name) : t("例如：客服常见问题回归")} value={name} maxLength={120} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing) void create();
+                }} />
               </div>
             </DialogBody>
             <DialogFooter>
-              <Button variant="secondary" onClick={() => setCreating(false)}>
+              <Button variant="secondary" onClick={() => setCreating(false)} disabled={busy}>
                 {t("取消")}
               </Button>
-              <Button disabled={!name.trim() && !golden} onClick={() => void create()}>
-                {t("新建")}
+              <Button disabled={busy || (!name.trim() && !golden)} onClick={() => void create()}>
+                {busy ? t("创建中…") : t("新建")}
               </Button>
             </DialogFooter>
           </DialogContent>

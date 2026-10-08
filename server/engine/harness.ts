@@ -32,6 +32,7 @@
 //   [T5-C] RetryPolicy 的真实字段是 {enabled, maxRetries, baseDelayMs}，不是 spec
 //   最初写的 {maxAttempts}——spike 实测过传错字段名会导致 AgentHarness.create() 直接
 //   抛 RangeError（RetryPolicy 校验读到 undefined）。
+import { createLanguageReminderHook } from "./language-reminder";
 import {
   AgentHarness,
   BACKGROUND_CONTEXT,
@@ -553,6 +554,8 @@ export async function createHarness(
   // 所以同一个 harness 被多次运行复用也不会串。
   // 每个成功的工具结果前加 [step:id]（卡片引用出处）；修改后执行的说明（server/engine/tool-hooks.ts）
   harness.hooks.on("after_tool", createAfterToolHook());
+  // 每次请求模型前在上下文最后加一句回复语言的提醒（server/engine/language-reminder.ts；只改这次请求，不进会话记录）
+  harness.hooks.on("transform_context", createLanguageReminderHook());
   harness.hooks.on("before_payload", createPayloadHook());
   // 界面告诉 Agent 的状态（交互卡片 §5.6）：运行开始时附在用户消息后、运行中附在每次模型请求末尾（server/engine/ui/context.ts）
   harness.hooks.on("before_run", createUiContextBeforeRun());

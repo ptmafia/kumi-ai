@@ -50,7 +50,7 @@
     "type": "object",
     "properties": {
       "goal": { "type": "string", "title": "目标", "oneOf": [{ "const": "acquire", "title": "拉新" }, { "const": "convert", "title": "转化" }, { "const": "brand", "title": "品牌" }], "x-kumi-widget": "choice", "default": "convert" },
-      "budget": { "type": "number", "title": "总预算", "minimum": 0, "x-kumi-unit": "currency:CNY", "default": 50000 },
+      "budget": { "type": "number", "title": "总预算", "minimum": 0, "x-kumi-unit": "currency:CNY" },
       "start": { "type": "string", "title": "开始日期", "format": "date" },
       "channels": { "type": "array", "title": "渠道", "items": { "oneOf": [{ "const": "meta", "title": "Meta" }, { "const": "google", "title": "Google" }, { "const": "email", "title": "邮件" }] }, "minItems": 1 }
     },

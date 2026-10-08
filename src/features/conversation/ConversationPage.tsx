@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { StartReviewDialog } from "../reviews/StartReviewDialog";
-import { useActionCardInView } from "./useActionCardInView";
-import { Activity, ArrowDown, CircleAlert, Lock, MessageSquareOff, MoreHorizontal, Share2 } from "lucide-react";
+import { JumpToLatest } from "./JumpToLatest";
+import { Activity, CircleAlert, Lock, MessageSquareOff, MoreHorizontal, Share2 } from "lucide-react";
 import type { Bootstrap } from "../../../shared/types";
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
@@ -59,8 +59,6 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
     [sessionId, c.canEdit, c.session?.archived, c.sendAppMessage, open?.app?.stepId],
   );
   const { atBottom, scrollToBottom } = useStickToBottom(scrollEl);
-  // 确认卡 / 提问卡的按钮栏吸在底部时，不让「回到最新」盖住它
-  const actionCardInView = useActionCardInView(scrollEl);
 
   if (c.status === "notFound")
     return (
@@ -173,18 +171,12 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
           </AppViewEnvContext.Provider>
         </div>
         <div className="relative shrink-0 px-6 pb-4">
-          {!atBottom && !actionCardInView && (
-            <Button variant="secondary" size="sm" className="absolute -top-10 left-1/2 -translate-x-1/2" onClick={scrollToBottom}>
-              <ArrowDown />
-              {t("回到最新")}
-            </Button>
-          )}
           <div className="mx-auto w-full max-w-[720px]">
             {/* 查看者处理不了审批，不提示"等你确认" */}
-            {/* 运行状态条：运行中显示几个步骤在跑、几个失败、几项待确认，点了跳过去（查看者处理不了确认，不显示） */}
+            {/* 运行状态条：运行中显示几个步骤在跑、几个失败、几项等你处理（确认与提问），点了跳过去（查看者处理不了确认，不显示） */}
             {canEdit && <RunStatusLine running={live.running} counts={runStatusCounts(lastTurnSteps(c.transcript.turns), live.approvals.length + live.questions.length)} scrollRoot={scrollEl} />}
             {canEdit && <QueuePanel items={live.queue} onCancel={c.cancelQueued} />}
-            <Composer {...c.composer} onUnarchive={canEdit ? () => actions.run("unarchive", session) : undefined} />
+            <Composer {...c.composer} trailing={<JumpToLatest show={!atBottom} onClick={scrollToBottom} />} onUnarchive={canEdit ? () => actions.run("unarchive", session) : undefined} />
           </div>
         </div>
       </section>

@@ -51,6 +51,10 @@ export function EditorHeader(p: {
 }) {
   const publishable = p.canEdit && !p.isNew && p.status === "draft" && !!p.onPublish;
   const unpublishable = p.canEdit && !p.isNew && p.status === "ready" && !!p.onUnpublish;
+  // 窄屏（< 640px）放不下一排按钮：能编辑时「开始会话 / 历史版本 / 分享」收进 ⋯ 菜单，保存与发布留在页头（设计走查 C-01：
+  // 以前 420px 宽时「发布」和 ⋯ 被挤出屏幕，点不到）
+  const menu = p.canEdit && (p.onCopy || p.onDelete || unpublishable || p.onStart || p.onHistory || p.onShare);
+  const wide = menu ? "hidden sm:inline-flex" : undefined;
   return (
     <header aria-label={t("编辑器页头")} className="flex h-14 shrink-0 items-center gap-1.5 border-b border-divider px-3 sm:gap-2.5 sm:px-5">
       <Button variant="ghost" size="icon-sm" aria-label={t("返回 Agent 列表")} onClick={p.onBack}>
@@ -74,19 +78,19 @@ export function EditorHeader(p: {
       )}
       <span className="ml-auto" />
       {p.onStart && (
-        <Button variant="ghost" size="sm" onClick={p.onStart} aria-label={t("开始会话")} title={p.dirty ? t("用已保存的配置开始会话") : undefined}>
+        <Button variant="ghost" size="sm" className={wide} onClick={p.onStart} aria-label={t("开始会话")} title={p.dirty ? t("用已保存的配置开始会话") : undefined}>
           <MessageSquarePlus />
           <span className="hidden sm:inline">{t("开始会话")}</span>
         </Button>
       )}
       {p.onHistory && (
-        <Button variant="ghost" size="sm" onClick={p.onHistory} aria-label={t("历史版本")}>
+        <Button variant="ghost" size="sm" className={wide} onClick={p.onHistory} aria-label={t("历史版本")}>
           <History />
           <span className="hidden sm:inline">{t("历史版本")}</span>
         </Button>
       )}
       {p.onShare && (
-        <Button variant="ghost" size="sm" onClick={p.onShare} aria-label={t("分享")}>
+        <Button variant="ghost" size="sm" className={wide} onClick={p.onShare} aria-label={t("分享")}>
           <Share2 />
           <span className="hidden sm:inline">{t("分享")}</span>
         </Button>
@@ -105,14 +109,33 @@ export function EditorHeader(p: {
           {t("发布")}
         </Button>
       )}
-      {p.canEdit && (p.onCopy || p.onDelete || unpublishable) && (
+      {menu && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon-sm" aria-label={t("Agent 操作")}>
+            <Button variant="ghost" size="icon-sm" aria-label={t("Agent 操作")} className={p.onCopy || p.onDelete || unpublishable ? undefined : "sm:hidden"}>
               <MoreHorizontal />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-56">
+            {p.onStart && (
+              <DropdownMenuItem className="sm:hidden" onSelect={p.onStart}>
+                <MessageSquarePlus />
+                {t("开始会话")}
+              </DropdownMenuItem>
+            )}
+            {p.onHistory && (
+              <DropdownMenuItem className="sm:hidden" onSelect={p.onHistory}>
+                <History />
+                {t("历史版本")}
+              </DropdownMenuItem>
+            )}
+            {p.onShare && (
+              <DropdownMenuItem className="sm:hidden" onSelect={p.onShare}>
+                <Share2 />
+                {t("分享")}
+              </DropdownMenuItem>
+            )}
+            {(p.onStart || p.onHistory || p.onShare) && (unpublishable || p.onCopy || p.onDelete) && <DropdownMenuSeparator className="sm:hidden" />}
             {unpublishable && (
               <DropdownMenuItem onSelect={p.onUnpublish}>
                 <Undo2 />

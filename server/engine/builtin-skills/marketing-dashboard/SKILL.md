@@ -27,7 +27,7 @@ metadata:
 |---|---|---|
 | CTR | 点击 / 展示 | `ratio(clicks, impressions)`，`unit: "percent"` |
 | CPC | 花费 / 点击 | `ratio(spend, clicks)` |
-| CPM | 花费 / 展示 × 1000 | 先 `ratio(spend, impressions)`，在文字里说明 ×1000；或让工具直接返回 cpm |
+| CPM | 花费 / 展示 × 1000 | `$calc` 没有乘法：工具结果里有 cpm 时用 `$ref` 引用；没有就不放进卡片，在文字里写 |
 | 转化率 | 转化 / 点击 | `ratio(conversions, clicks)`，`percent` |
 | CPA | 花费 / 转化 | `ratio(spend, conversions)`，`goodWhen: "down"` |
 | ROAS | 收入 / 花费 | `ratio(revenue, spend)` |
@@ -50,7 +50,7 @@ metadata:
 ## 5. 数据太大
 
 - 先用集成的分页、字段、日期参数缩小范围（Meta 的 `fields`、`level`、`time_range`；GA4 的 `limit`）。
-- 表格超过 200 行放不下：按花费取前 50，或者先按渠道汇总。
+- 表格超过 200 行放不下：用工具的排序、条数参数取花费前 50，或者让工具先按渠道汇总（卡片里不能排序截取，`$ref` 整行引用的是工具返回的全部行）。
 - 表格直接整行引用 `$ref` + `map`，不要把几百行数字逐个抄进卡片。
 
 ## 6. 用户选中行之后

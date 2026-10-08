@@ -282,5 +282,7 @@ const dict: Record<string, string> = {
   "在这里打开": "Open here",
   "正在加载「{name}」…": "Loading \"{name}\"…",
   "收回到会话": "Back to conversation",
+  "已卸载": "Uninstalled",
+  "卸载失败：": "Couldn't uninstall: ",
 };
 export default dict;

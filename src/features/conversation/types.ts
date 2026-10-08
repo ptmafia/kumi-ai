@@ -101,7 +101,7 @@ export type TurnItem =
   /** 运行被服务升级 / 重启中断（F8）：提示 + 「继续」 */
   | { type: "interrupted"; id: string; text: string }
   /** 交互卡片（show_card）：作为独立块出现在这一轮回复里它所在的位置，不收进步骤列表 */
-  | { type: "card"; id: string; step: Step }
+  | { type: "card"; id: string; step: Step; superseded?: boolean }
   /** 应用工具的界面（交互卡片 §5.5）：autoLoad = 同一应用同一工具最新的那次结果（之前的点了才加载） */
   | { type: "app"; id: string; step: Step; autoLoad: boolean }
   /** 提问（ask_user）：等你回答的表单，或回答后收起的「你的回答」。转发来的子 Agent 提问没有 step */

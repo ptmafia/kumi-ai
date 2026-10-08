@@ -46,7 +46,7 @@ export function StartReviewDialog({ sessionId, stepId, title, me, onClose, onSta
   };
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-lg">
+      <DialogContent size="md">
         <DialogHeader>
           <DialogTitle>{t("发起评审")}</DialogTitle>
           <DialogDescription>{t("请同事评审「{title}」。评审结束后，结论会写回这个会话。", { title })}</DialogDescription>

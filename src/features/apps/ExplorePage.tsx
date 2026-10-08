@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useConfirm } from "@/components/useConfirm";
 import { Compass, Hammer, Loader2, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, del } from "@/api";
@@ -57,14 +58,20 @@ export function ExplorePage({ tab, refresh, role }: { tab: AppTab; refresh: () =
   // 分享：应用的可见性 / 授权即资产的（spec 2026-10-07-asset-governance-design.md §9.3）；只有空间应用（res:）能分享
   const [sharing, setSharing] = useState<AppSummary | null>(null);
   const [previewing, setPreviewing] = useState<AppSummary | null>(null);
-  const uninstall = async (a: AppSummary) => {
-    try {
-      await del(`/apps/${encodeURIComponent(a.ref)}/install`);
-      await Promise.all([load(), refresh().catch(() => {})]);
-    } catch (e) {
-      toast.error((e as Error).message);
-    }
-  };
+  // 卸载先确认（与应用页 ⋯ 菜单一致，设计走查 D-07）
+  const [confirmEl, ask] = useConfirm();
+  const uninstall = (a: AppSummary) =>
+    ask({
+      title: t("卸载「{name}」？", { name: a.name }),
+      description: t("会从侧边栏移除，并清除你给它的授权、Agent 绑定和工具设置；你在应用里的数据会保留，重新安装时需要再次授权。"),
+      confirmLabel: t("卸载"),
+      errorPrefix: t("卸载失败："),
+      successMessage: t("已卸载"),
+      onConfirm: async () => {
+        await del(`/apps/${encodeURIComponent(a.ref)}/install`);
+        await Promise.all([load(), refresh().catch(() => {})]);
+      },
+    });
   const dismiss = async (b: AppBuild) => {
     try {
       await del(`/apps/builds/${encodeURIComponent(b.sessionId)}`);
@@ -164,7 +171,7 @@ export function ExplorePage({ tab, refresh, role }: { tab: AppTab; refresh: () =
                     app={a}
                     onOpen={() => go({ name: "app", ref: a.ref })}
                     onShare={a.mine && a.ref.startsWith("res:") ? () => setSharing(a) : undefined}
-                    onUninstall={() => void uninstall(a)}
+                    onUninstall={() => uninstall(a)}
                     onPreview={() => setPreviewing(a)}
                     onIterate={editable && a.canEdit && a.source === "workspace" && a.available ? () => setCreating({ mode: "iterate", appId: a.ref.slice(4) }) : undefined}
                   />
@@ -191,6 +198,7 @@ export function ExplorePage({ tab, refresh, role }: { tab: AppTab; refresh: () =
           onPublished={() => void Promise.all([load(), refresh().catch(() => {})])}
         />
       )}
+      {confirmEl}
     </div>
   );
 }

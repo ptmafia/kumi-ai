@@ -42,6 +42,7 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   search_memory: () => ({ kind: "memory", kindLabel: t("记忆"), name: t("检索记忆") }),
   // 会话里 @ 的资产：结果回来后 model.ts 再按结果换成「读取「名字」」「…：n 个结果」
   read_reference: (a) => ({ kind: "reference", kindLabel: t("引用"), name: referenceStepName("read_reference", a, undefined)! }),
+  read_attachment: (a) => ({ kind: "reference", kindLabel: t("附件"), name: referenceStepName("read_attachment", a, undefined)! }),
   search_references: (a) => ({ kind: "reference", kindLabel: t("引用"), name: referenceStepName("search_references", a, undefined)! }),
   remember: (a) => ({ kind: "memory", kindLabel: t("记忆"), name: str(a.name) ? t("保存「{name}」", { name: str(a.name) }) : t("保存记忆") }),
   update_memory: (a) => ({ kind: "memory", kindLabel: t("记忆"), name: str(a.name) ? t("更新「{name}」", { name: str(a.name) }) : t("更新记忆") }),

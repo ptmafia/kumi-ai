@@ -19,6 +19,7 @@ import { stepCards, type StepCardEnv } from "../cards/registry";
 import { InlineAppView } from "../ui-host/InlineAppView";
 import { appUiOf } from "../ui-host/inline";
 import { CardView } from "../cards/CardView";
+import { SupersededCard } from "../cards/SupersededCard";
 import { QuestionCard, type AnswerOutcome, type Question, type QuestionResult } from "../cards/QuestionCard";
 import { CardEnvContext, type CardEnv } from "../cards/CardImage";
 import { ReviewResultCard } from "../reviews/ReviewResultCard";
@@ -289,16 +290,19 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
         // 卡片还没出结果、出错或被停止：按普通步骤显示（失败原因在步骤里）
         if (!details) return <StepGroup key={i.id} steps={[s]} live={t.running} />;
         const review = v.reviews?.get(s.id);
+        const view = (
+          <CardView
+            details={details}
+            onAction={canEdit && cb.cardAction ? (actionId, state) => cb.cardAction!(s.id, actionId, state) : undefined}
+            onSave={cb.saveMessage && s.resultEntryId ? (name) => cb.saveMessage!(s.resultEntryId!, name) : undefined}
+            saved={!!(s.resultEntryId && v.savedMessages?.has(s.resultEntryId))}
+            // 同一张卡片同时只有一张进行中的评审单
+            onRequestReview={canEdit && cb.requestReview && review?.status !== "open" ? () => cb.requestReview!(s.id, details.card.title) : undefined}
+          />
+        );
         return (
           <div key={i.id} data-step-id={s.id}>
-            <CardView
-              details={details}
-              onAction={canEdit && cb.cardAction ? (actionId, state) => cb.cardAction!(s.id, actionId, state) : undefined}
-              onSave={cb.saveMessage && s.resultEntryId ? (name) => cb.saveMessage!(s.resultEntryId!, name) : undefined}
-              saved={!!(s.resultEntryId && v.savedMessages?.has(s.resultEntryId))}
-              // 同一张卡片同时只有一张进行中的评审单
-              onRequestReview={canEdit && cb.requestReview && review?.status !== "open" ? () => cb.requestReview!(s.id, details.card.title) : undefined}
-            />
+            {i.superseded ? <SupersededCard title={details.card.title}>{view}</SupersededCard> : view}
             {review && <ReviewStatusLine review={review} />}
           </div>
         );

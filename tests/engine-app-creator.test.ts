@@ -26,9 +26,9 @@ test("SKILL.md 合规；模板齐全：SDK、类型、manifest（能通过发布
   assert.ok(files, "app-creator 已内嵌");
   const skill = parseSkill(files["SKILL.md"]);
   assert.equal(skill.frontmatter.name, "app-creator");
-  for (const f of ["package.json", "index.html", "vite.config.ts", "tsconfig.json", "studio-app.json", "public/icon.svg", "src/main.ts", "src/studio-sdk.js", "src/studio-sdk.d.ts"])
+  for (const f of ["package.json", "index.html", "vite.config.ts", "tsconfig.json", "kumi-app.json", "public/icon.svg", "src/main.ts", "src/kumi-sdk.js", "src/kumi-sdk.d.ts"])
     assert.ok(files[`templates/vite-ts/${f}`] !== undefined, f);
-  assert.doesNotThrow(() => parseManifest(JSON.parse(files["templates/vite-ts/studio-app.json"])));
+  assert.doesNotThrow(() => parseManifest(JSON.parse(files["templates/vite-ts/kumi-app.json"])));
   assert.match(files["templates/vite-ts/vite.config.ts"], /base: "\.\/"/);
   assert.match(files["templates/vite-ts/vite.config.ts"], /server: \{ allowedHosts: true \}/, "沙箱预览走公网域名，dev 不能拦主机名");
   assert.match(files["templates/vite-ts/vite.config.ts"], /preview: \{ allowedHosts: true \}/, "vite preview 同样不能拦主机名");
@@ -83,19 +83,19 @@ test("斜杠命令运行内置技能：没绑定在 skillIds 里的 app-creator 
   await assert.rejects(runWithHarness(ctx, agentId, s.id, { kind: "skill", name: SKILL_CREATOR_NAME }), (e: any) => e.status === 404);
 });
 
-test("应用主题与 Studio 完全一致：模板带 studio-theme.css，变量逐个等于 Studio 的 tokens.css；模板入口引入它、不另起配色", async () => {
+test("应用主题与 Kumi 完全一致：模板带 kumi-theme.css，变量逐个等于 Kumi 的 tokens.css；模板入口引入它、不另起配色", async () => {
   const { readFileSync } = await import("node:fs");
   const files = BUILTIN_SKILLS[APP_CREATOR_NAME];
-  const theme = files["templates/vite-ts/src/studio-theme.css"];
-  assert.ok(theme, "模板里有 studio-theme.css");
+  const theme = files["templates/vite-ts/src/kumi-theme.css"];
+  assert.ok(theme, "模板里有 kumi-theme.css");
   const tokens = readFileSync(new URL("../src/styles/tokens.css", import.meta.url), "utf8");
   const decls = [...tokens.matchAll(/^\s*(--(?!color-)[\w-]+):\s*([^;]+);/gm)];
   assert.ok(decls.length > 40, "tokens.css 解析出了变量");
-  for (const [, name, value] of decls) assert.ok(theme.includes(`${name}: ${value.trim()};`), `${name} 与 Studio 一致`);
+  for (const [, name, value] of decls) assert.ok(theme.includes(`${name}: ${value.trim()};`), `${name} 与 Kumi 一致`);
   assert.match(theme, /\.btn-secondary/);
   assert.match(theme, /\.card\b/);
-  assert.match(files["templates/vite-ts/src/main.ts"], /import "\.\/studio-theme\.css";/);
+  assert.match(files["templates/vite-ts/src/main.ts"], /import "\.\/kumi-theme\.css";/);
   const style = files["templates/vite-ts/src/style.css"] ?? "";
   assert.doesNotMatch(style, /#[0-9a-f]{3,8}\b|rgb\(|Canvas/i, "模板自己的样式不另起配色");
-  assert.match(files["SKILL.md"], /studio-theme\.css/);
+  assert.match(files["SKILL.md"], /kumi-theme\.css/);
 });

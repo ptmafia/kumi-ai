@@ -1,6 +1,6 @@
 /**
- * 真实 Chrome：应用 SDK（studio-sdk.js）↔ 宿主桥（src/features/apps/bridge.ts）的跨源通信（spec 2026-10-06 §4.1 / §9）。
- * 三个本地源：Studio 页面、应用、冒充者。宿主页里同时挂着应用 iframe 与冒充者 iframe（都用 AppFrame 的 sandbox）。
+ * 真实 Chrome：应用 SDK（kumi-sdk.js）↔ 宿主桥（src/features/apps/bridge.ts）的跨源通信（spec 2026-10-06 §4.1 / §9）。
+ * 三个本地源：Kumi 页面、应用、冒充者。宿主页里同时挂着应用 iframe 与冒充者 iframe（都用 AppFrame 的 sandbox）。
  * 需要 playwright-core 与系统 Chrome，缺失时跳过（同 tests/artifact-sandbox.test.ts）。
  */
 import test from "node:test";
@@ -20,7 +20,7 @@ try {
 }
 const skip = chromium && existsSync(CHROME) ? false : "需要 playwright-core 与系统 Chrome";
 
-const SDK = readFileSync(new URL("../server/engine/builtin-skills/app-creator/templates/vite-ts/src/studio-sdk.js", import.meta.url), "utf8");
+const SDK = readFileSync(new URL("../server/engine/builtin-skills/app-creator/templates/vite-ts/src/kumi-sdk.js", import.meta.url), "utf8");
 
 async function serve(routes: Record<string, { type: string; body: string }>) {
   const server = http.createServer((req, res) => {
@@ -40,17 +40,17 @@ test("SDK 与宿主桥在真实浏览器里跨源握手、调用、流式；冒�
 
   // 应用：握手后调用一次普通能力、一次流式能力，结果挂在 window 上
   const app = await serve({
-    "/studio-sdk.js": { type: "text/javascript", body: SDK },
+    "/kumi-sdk.js": { type: "text/javascript", body: SDK },
     "/": {
       type: "text/html",
       body: `<!doctype html><script type="module">
-        import { createStudio } from "./studio-sdk.js";
-        const studio = createStudio();
+        import { createKumi } from "./kumi-sdk.js";
+        const kumi = createKumi();
         window.result = (async () => {
-          const info = await studio.ready();
-          const got = await studio.data.user.get("k");
+          const info = await kumi.ready();
+          const got = await kumi.data.user.get("k");
           let streamed = "";
-          const chat = await studio.agents.chat("writer", "hi", { onDelta: (t) => (streamed += t) });
+          const chat = await kumi.agents.chat("writer", "hi", { onDelta: (t) => (streamed += t) });
           return { info, got, streamed, chat };
         })().catch((e) => ({ error: e.message }));
       </script>`,
@@ -60,19 +60,19 @@ test("SDK 与宿主桥在真实浏览器里跨源握手、调用、流式；冒�
   });
   // 冒充者：同样的 SDK，但不是宿主挂的那个应用的源
   const evil = await serve({
-    "/studio-sdk.js": { type: "text/javascript", body: SDK },
+    "/kumi-sdk.js": { type: "text/javascript", body: SDK },
     "/": {
       type: "text/html",
       body: `<!doctype html><script type="module">
-        import { createStudio } from "./studio-sdk.js";
-        window.result = createStudio({ timeoutMs: 1500 }).invoke("data.get", { scope: "user", key: "stolen" }).then(() => "answered", (e) => "rejected: " + e.message);
+        import { createKumi } from "./kumi-sdk.js";
+        window.result = createKumi({ timeoutMs: 1500 }).invoke("data.get", { scope: "user", key: "stolen" }).then(() => "answered", (e) => "rejected: " + e.message);
       </script>`,
     },
     // 占了应用 iframe 之后不握手，直接发请求（宿主桥已经被真应用握过手）
     "/raw": {
       type: "text/html",
       body: `<!doctype html><script>
-        for (let i = 0; i < 5; i++) setTimeout(() => parent.postMessage({ type: "studio:request", id: "x" + i, capability: "data.get", args: { scope: "user", key: "stolen" } }, "*"), i * 200);
+        for (let i = 0; i < 5; i++) setTimeout(() => parent.postMessage({ type: "kumi:request", id: "x" + i, capability: "data.get", args: { scope: "user", key: "stolen" } }, "*"), i * 200);
       </script>`,
     },
   });
@@ -115,7 +115,7 @@ test("SDK 与宿主桥在真实浏览器里跨源握手、调用、流式；冒�
     assert.equal(result.chat.text, "你好");
 
     await evilFrame.waitForFunction(() => (window as any).result !== undefined);
-    assert.match(await evilFrame.evaluate(() => (window as any).result), /rejected: .*Studio/, "冒充者拿不到 welcome，也拿不到任何应答");
+    assert.match(await evilFrame.evaluate(() => (window as any).result), /rejected: .*Kumi/, "冒充者拿不到 welcome，也拿不到任何应答");
 
     // 应用 iframe 跳到别的源后再发请求：宿主按 origin 拒收
     const before = (await page.evaluate(() => (window as any).calls.length)) as number;

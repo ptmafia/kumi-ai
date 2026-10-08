@@ -49,17 +49,17 @@ function setup(o: { invoke?: (cap: string, args: any, onChunk: (c: any) => void,
 
 test("握手：hello → welcome（协议、appRef、版本），只发给应用的源", async () => {
   const b = setup();
-  b.fromApp({ type: "studio:hello", protocol: 1 });
+  b.fromApp({ type: "kumi:hello", protocol: 1 });
   await b.flush();
-  assert.deepEqual(b.toApp, [{ msg: { type: "studio:welcome", protocol: 1, appRef: "res:artifact_1", version: 2 }, origin: "https://a-1-weekly.apps.example.com" }]);
+  assert.deepEqual(b.toApp, [{ msg: { type: "kumi:welcome", protocol: 1, appRef: "res:artifact_1", version: 2 }, origin: "https://a-1-weekly.apps.example.com" }]);
 });
 
 test("伪造来源一律忽略：别的窗口、别的源", async () => {
   const b = setup();
-  b.fromApp({ type: "studio:hello", protocol: 1 }, "https://evil.example");
-  b.fromApp({ type: "studio:hello", protocol: 1 }, "https://a-1-weekly.apps.example.com", { postMessage() {} });
-  b.fromApp({ type: "studio:hello", protocol: 1 });
-  b.fromApp({ type: "studio:request", id: "r1", capability: "user.get", args: {} }, "https://evil.example");
+  b.fromApp({ type: "kumi:hello", protocol: 1 }, "https://evil.example");
+  b.fromApp({ type: "kumi:hello", protocol: 1 }, "https://a-1-weekly.apps.example.com", { postMessage() {} });
+  b.fromApp({ type: "kumi:hello", protocol: 1 });
+  b.fromApp({ type: "kumi:request", id: "r1", capability: "user.get", args: {} }, "https://evil.example");
   await b.flush();
   assert.equal(b.toApp.length, 1, "只有真应用的 hello 得到回应");
   assert.equal(b.calls.length, 0);
@@ -67,15 +67,15 @@ test("伪造来源一律忽略：别的窗口、别的源", async () => {
 
 test("握手前的请求被拒；握手后请求转发给 invoke，响应按 id 回", async () => {
   const b = setup();
-  b.fromApp({ type: "studio:request", id: "r0", capability: "user.get", args: {} });
+  b.fromApp({ type: "kumi:request", id: "r0", capability: "user.get", args: {} });
   await b.flush();
   assert.equal(b.toApp[0].msg.ok, false);
-  b.fromApp({ type: "studio:hello", protocol: 1 });
-  b.fromApp({ type: "studio:request", id: "r1", capability: "data.get", args: { scope: "user", key: "k" } });
+  b.fromApp({ type: "kumi:hello", protocol: 1 });
+  b.fromApp({ type: "kumi:request", id: "r1", capability: "data.get", args: { scope: "user", key: "k" } });
   await b.flush();
   await b.flush();
   assert.deepEqual(b.calls, [["data.get", { scope: "user", key: "k" }]]);
-  assert.deepEqual(b.toApp.at(-1)!.msg, { type: "studio:response", id: "r1", ok: true, value: { ok: "data.get" } });
+  assert.deepEqual(b.toApp.at(-1)!.msg, { type: "kumi:response", id: "r1", ok: true, value: { ok: "data.get" } });
 });
 
 test("流式片段转发；approval_pending 交给宿主弹确认且仍转发给应用；错误带 status（有错误代码时带上 code）", async () => {
@@ -88,25 +88,25 @@ test("流式片段转发；approval_pending 交给宿主弹确认且仍转发给
       return { status: "completed" };
     },
   });
-  b.fromApp({ type: "studio:hello", protocol: 1 });
-  b.fromApp({ type: "studio:request", id: "r1", capability: "agents.chat", args: {} });
-  b.fromApp({ type: "studio:request", id: "r2", capability: "boom", args: {} });
-  b.fromApp({ type: "studio:request", id: "r3", capability: "integrations.call", args: {} });
+  b.fromApp({ type: "kumi:hello", protocol: 1 });
+  b.fromApp({ type: "kumi:request", id: "r1", capability: "agents.chat", args: {} });
+  b.fromApp({ type: "kumi:request", id: "r2", capability: "boom", args: {} });
+  b.fromApp({ type: "kumi:request", id: "r3", capability: "integrations.call", args: {} });
   await new Promise((r) => setTimeout(r, 5));
   const msgs = b.toApp.map((x) => x.msg);
-  assert.ok(msgs.some((m) => m.type === "studio:chunk" && m.id === "r1" && m.chunk.kind === "delta"));
-  assert.ok(msgs.some((m) => m.type === "studio:chunk" && m.chunk?.kind === "approval_pending"));
+  assert.ok(msgs.some((m) => m.type === "kumi:chunk" && m.id === "r1" && m.chunk.kind === "delta"));
+  assert.ok(msgs.some((m) => m.type === "kumi:chunk" && m.chunk?.kind === "approval_pending"));
   assert.deepEqual(b.approvals, [{ kind: "approval_pending", actionId: "act1", name: "发送邮件" }]);
-  assert.deepEqual(msgs.find((m) => m.id === "r2"), { type: "studio:response", id: "r2", ok: false, error: { status: 403, message: "应用没有获得权限" } });
-  assert.deepEqual(msgs.find((m) => m.id === "r3"), { type: "studio:response", id: "r3", ok: false, error: { status: 409, message: "需要先连接「Sheets」", code: "integration_not_connected" } });
+  assert.deepEqual(msgs.find((m) => m.id === "r2"), { type: "kumi:response", id: "r2", ok: false, error: { status: 403, message: "应用没有获得权限" } });
+  assert.deepEqual(msgs.find((m) => m.id === "r3"), { type: "kumi:response", id: "r3", ok: false, error: { status: 409, message: "需要先连接「Sheets」", code: "integration_not_connected" } });
 });
 
 test("cancel 中止对应请求；dispose 后不再处理消息", async () => {
   let aborted = false;
   const b = setup({ invoke: (_c, _a, _o, signal) => new Promise((_r, reject) => signal.addEventListener("abort", () => ((aborted = true), reject(new Error("aborted"))))) });
-  b.fromApp({ type: "studio:hello", protocol: 1 });
-  b.fromApp({ type: "studio:request", id: "r1", capability: "agents.chat", args: {} });
-  b.fromApp({ type: "studio:cancel", id: "r1" });
+  b.fromApp({ type: "kumi:hello", protocol: 1 });
+  b.fromApp({ type: "kumi:request", id: "r1", capability: "agents.chat", args: {} });
+  b.fromApp({ type: "kumi:cancel", id: "r1" });
   await b.flush();
   assert.equal(aborted, true);
   b.dispose();

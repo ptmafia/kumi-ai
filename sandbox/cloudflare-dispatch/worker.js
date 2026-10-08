@@ -1,7 +1,7 @@
 /**
- * Pi Studio 应用发布的 dispatch Worker（Cloudflare Workers for Platforms）。
+ * Pi Kumi 应用发布的 dispatch Worker（Cloudflare Workers for Platforms）。
  *
- * Studio 把每个应用发布成 dispatch namespace 里的一个用户 Worker（只含静态资源）。这个 Worker 部署在你自己的
+ * Kumi 把每个应用发布成 dispatch namespace 里的一个用户 Worker（只含静态资源）。这个 Worker 部署在你自己的
  * 账号里、绑定同一个 namespace，负责把访问分发给对应的应用。两种路由方式：
  *   - 子域名（生产推荐，嵌入你的应用时用）：APPS_DOMAIN=apps.example.com，配一条路由 *.apps.example.com/*，
  *     https://<脚本名>.apps.example.com/... → 应用 <脚本名>。地址模板填 https://{name}.apps.example.com/
@@ -10,10 +10,10 @@
  *     （appTargetOf）；前端路由的深链接直接打开时没有 Referer，仍建议 vite build --base ./ 或改用子域名模式。地址模板填
  *     https://<本 Worker>.<子域>.workers.dev/{name}/
  *
- * 绑定：DISPATCHER（dispatch_namespaces，outbound → pi-studio-outbound，参数 allow）；STUDIO_DISPATCH_SECRET（secret，应用工具调用验签）；
- * 可选变量 APPS_DOMAIN。普通访问的出网白名单为空，工具调用的白名单来自 Studio 签名的 x-studio-allow。
+ * 绑定：DISPATCHER（dispatch_namespaces，outbound → kumi-outbound，参数 allow）；STUDIO_DISPATCH_SECRET（secret，应用工具调用验签）；
+ * 可选变量 APPS_DOMAIN。普通访问的出网白名单为空，工具调用的白名单来自 Kumi 签名的 x-kumi-allow。
  */
-/** Studio 发布的脚本名：a-<工作空间短哈希>-<应用名>（publishScriptName），以及应用商店快照 s-<12 位 hex>（server/engine/apps/store.ts） */
+/** Kumi 发布的脚本名：a-<工作空间短哈希>-<应用名>（publishScriptName），以及应用商店快照 s-<12 位 hex>（server/engine/apps/store.ts） */
 const APP_NAME = /^(?:a-[0-9a-f]{8}(?:-[a-z0-9-]{0,52})?|s-[0-9a-f]{12})$/;
 
 /**
@@ -40,13 +40,13 @@ const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart
 const SIG_WINDOW_MS = 5 * 60_000;
 
 /**
- * 应用工具调用的签名（spec 2026-10-06 §8.3）：x-studio-sig: t=<毫秒>,v=<HMAC-SHA256(STUDIO_DISPATCH_SECRET, t.脚本名.路径.白名单.sha256(body))>，
- * x-studio-allow: 出网白名单 JSON。与 server/engine/apps/tool-sign.ts 一致。返回白名单；不通过返回 null。
+ * 应用工具调用的签名（spec 2026-10-06 §8.3）：x-kumi-sig: t=<毫秒>,v=<HMAC-SHA256(STUDIO_DISPATCH_SECRET, t.脚本名.路径.白名单.sha256(body))>，
+ * x-kumi-allow: 出网白名单 JSON。与 server/engine/apps/tool-sign.ts 一致。返回白名单；不通过返回 null。
  */
 async function verifyToolCall(request, env, name, path, body) {
   const secret = env.STUDIO_DISPATCH_SECRET;
-  const m = /^t=(\d+),v=([0-9a-f]{64})$/.exec(request.headers.get("x-studio-sig") || "");
-  const allow = request.headers.get("x-studio-allow") || "";
+  const m = /^t=(\d+),v=([0-9a-f]{64})$/.exec(request.headers.get("x-kumi-sig") || "");
+  const allow = request.headers.get("x-kumi-allow") || "";
   if (!secret || !m || request.method !== "POST") return null;
   // 只接受过去 5 分钟内的签名（容忍 30 秒时钟偏差）
   const age = Date.now() - Number(m[1]);
@@ -72,7 +72,7 @@ export default {
       name = url.hostname.slice(0, -(domain.length + 1)).toLowerCase();
     } else {
       const t = appTargetOf(url, request.headers.get("referer"));
-      if (!t) return new Response("Pi Studio apps", { status: 404 });
+      if (!t) return new Response("Pi Kumi apps", { status: 404 });
       name = t.name;
       if (t.path === null) return Response.redirect(`${url.origin}/${name}/${url.search}`, 302);
       url.pathname = t.path;
@@ -82,16 +82,16 @@ export default {
     // 不同应用的 "/" 会共用缓存（实测串内容、更新与下线迟迟不生效）。子域名模式本来就各自独立，也统一换掉。
     const inner = new URL(url.pathname + url.search, `https://${name}.apps.internal`);
     const headers = new Headers(request.headers);
-    headers.delete("x-studio-verified");
+    headers.delete("x-kumi-verified");
     let allow = "[]";
     let body;
-    if (url.pathname.startsWith("/__studio/")) {
-      // 工具调用：只认 Studio 签过名的；白名单作为 outbound 参数，工具代码只能访问这些主机
+    if (url.pathname.startsWith("/__kumi/")) {
+      // 工具调用：只认 Kumi 签过名的；白名单作为 outbound 参数，工具代码只能访问这些主机
       body = await request.text();
       const verified = await verifyToolCall(request, env, name, url.pathname, body);
       if (verified === null) return new Response("forbidden", { status: 403 });
       allow = verified;
-      headers.set("x-studio-verified", "1");
+      headers.set("x-kumi-verified", "1");
     }
     const forward = new Request(inner.toString(), {
       method: request.method,

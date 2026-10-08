@@ -650,7 +650,7 @@ const publishAppParams = Type.Object({
   spa: Type.Optional(Type.Boolean({ description: "单页应用（前端路由）：找不到的路径回退到 index.html，默认 true" })),
   agents: Type.Optional(
     Type.Record(Type.String(), Type.String(), {
-      description: "studio-app.json 里 Agent 插槽 → 工作空间里的 Agent id（作者自己那份的绑定）；不填时每个插槽都绑定当前 Agent",
+      description: "kumi-app.json 里 Agent 插槽 → 工作空间里的 Agent id（作者自己那份的绑定）；不填时每个插槽都绑定当前 Agent",
     }),
   ),
 });
@@ -2125,9 +2125,9 @@ export async function compileTools(
       label: "发布应用",
       description:
         "把沙箱里构建好的静态站点（根部有 index.html，例如 Vite / React 项目的 dist 目录）发布成 Studio 应用：上线到 Cloudflare、记录到资产库、" +
-        "为用户安装并固定到侧边栏的「应用」里（appUrl 是 Studio 里打开它的地址）。项目根目录的 studio-app.json 是应用的 manifest（名称、Agent 插槽、权限，见 app-creator 技能）。" +
+        "为用户安装并固定到侧边栏的「应用」里（appUrl 是 Studio 里打开它的地址）。项目根目录的 kumi-app.json 是应用的 manifest（名称、Agent 插槽、权限，见 app-creator 技能）。" +
         "需要构建的项目先在沙箱里 npm run build。同名再次发布即更新版本；改已有应用（open_app_project 恢复的）时传 appId 发布新版本。" +
-        "发布时会同时保存项目源码（项目根目录 = studio-app.json 所在目录，或 dist / build / out 的上一级，跳过 node_modules），之后可以在任何会话里用 open_app_project 恢复接着改。发布需要用户确认。",
+        "发布时会同时保存项目源码（项目根目录 = kumi-app.json 所在目录，或 dist / build / out 的上一级，跳过 node_modules），之后可以在任何会话里用 open_app_project 恢复接着改。发布需要用户确认。",
       parameters: publishAppParams,
       executionMode: "sequential",
       async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
@@ -2147,7 +2147,7 @@ export async function compileTools(
         const absR = await toolContext.env.absolutePath(params.path, context);
         if (!absR.ok) fail(400, "沙箱路径无效：{error}", { error: absR.error.message });
         const publishDir = absR.value.replace(/\/+$/, "") || "/";
-        // 应用即扩展：项目里的 studio-app.json（发布目录或其上两级）是应用的 manifest；没有就是纯展示应用
+        // 应用即扩展：项目里的 kumi-app.json（发布目录或其上两级）是应用的 manifest；没有就是纯展示应用
         const found = await readSandboxManifest(toolContext.env, publishDir, context);
         const manifest = found?.manifest;
         // 插槽绑定在发布前校验：Agent id 不存在时不能先把线上应用改了再报错
@@ -2158,7 +2158,7 @@ export async function compileTools(
         if (found?.tools !== undefined) files[TOOLS_PATH] = Buffer.from(found.tools, "utf8");
         // 发布目录就是项目根目录时，manifest 与工具源码不能作为公开静态文件（审查 I6）
         if (found && found.dir.replace(/\/+$/, "") === publishDir) {
-          delete files["/studio-app.json"];
+          delete files["/kumi-app.json"];
           delete files["/tools.js"];
         }
         const app = await publishFilesAsApp(toolContext.ctx, cfg!, params.name?.trim() ?? "", files, {
@@ -2210,7 +2210,7 @@ export async function compileTools(
       description:
         "把已发布应用（或团队模板）的项目源码恢复到沙箱 /home/user/projects/<目录>/，用来接着改已有应用、或从模板起步做新应用。" +
         "改已有应用：恢复 → 修改 → npm install && npm run build → publish_app 传 appId 发布新版本（不要换名字另建应用）。" +
-        "从模板起步：恢复 → 改 studio-app.json 里的 name 等 → 构建 → publish_app 用新名字发布（不传 appId）。",
+        "从模板起步：恢复 → 改 kumi-app.json 里的 name 等 → 构建 → publish_app 用新名字发布（不传 appId）。",
       parameters: openAppProjectParams,
       executionMode: "sequential",
       async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
@@ -2224,7 +2224,7 @@ export async function compileTools(
           ? opened.app.canPublish
             ? `修改代码 → ${build} → publish_app { path: "${publishPath}", appId: "${opened.app.id}" } 发布 v${opened.app.version + 1}`
             : `你对这个应用只有查看权限：可以参考源码，但不能给它发布新版本；要发布就用新名字发布成自己的应用（不传 appId）`
-          : `改 studio-app.json 里的 name 等成新应用 → ${build} → publish_app { path: "${publishPath}", name: "<新应用名>" }（不传 appId）`;
+          : `改 kumi-app.json 里的 name 等成新应用 → ${build} → publish_app { path: "${publishPath}", name: "<新应用名>" }（不传 appId）`;
         return textResult({
           opened: true,
           ...opened,

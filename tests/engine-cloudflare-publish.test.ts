@@ -213,7 +213,7 @@ test("网络层断开会重试（实测本机到 api.cloudflare.com 偶发 fetch
   assert.equal(fake.calls.length - before, 1, "HTTP 错误只调用一次");
 });
 
-test("publish_app 读项目里的 studio-app.json：manifest 存进应用、作者自动安装并固定、插槽默认绑定当前 Agent；manifest 不合法时不发布", async () => {
+test("publish_app 读项目里的 kumi-app.json：manifest 存进应用、作者自动安装并固定、插槽默认绑定当前 Agent；manifest 不合法时不发布", async () => {
   await configurePublish();
   const backend = fakeE2bBackend();
   _setE2bBackendForTests(() => backend);
@@ -231,7 +231,7 @@ test("publish_app 读项目里的 studio-app.json：manifest 存进应用、作�
     assert.ok("env" in setup);
     tc.env = setup.env;
     const manifest = { manifestVersion: 1, name: "周报助手", description: "写周报", agents: { writer: { description: "写周报的 Agent" } }, permissions: ["agents.chat:writer", "data.user"] };
-    await setup.env.writeFile("/home/user/projects/weekly/studio-app.json", JSON.stringify(manifest), cc);
+    await setup.env.writeFile("/home/user/projects/weekly/kumi-app.json", JSON.stringify(manifest), cc);
     await setup.env.writeFile("/home/user/projects/weekly/dist/index.html", "<h1>周报</h1>", cc);
     const tool = (await compileTools(tc)).find((t) => t.name === "publish_app")!;
     const inv: AgentHarnessToolInvocation = { invocationId: "i", operationId: "run_mf", turnId: "t", getMemo: async () => undefined, setMemo: async () => {} };
@@ -250,7 +250,7 @@ test("publish_app 读项目里的 studio-app.json：manifest 存进应用、作�
 
     // manifest 不合法：工具返回错误，不发布
     const before = fake.scripts.size;
-    await setup.env.writeFile("/home/user/projects/bad/studio-app.json", JSON.stringify({ ...manifest, backend: { main: "w.js" } }), cc);
+    await setup.env.writeFile("/home/user/projects/bad/kumi-app.json", JSON.stringify({ ...manifest, backend: { main: "w.js" } }), cc);
     await setup.env.writeFile("/home/user/projects/bad/dist/index.html", "<h1>bad</h1>", cc);
     await assert.rejects(tool.execute("c2", { path: "/home/user/projects/bad/dist", name: "bad-app" }, () => {}, tc, inv, cc), /暂不支持应用后端/);
     assert.equal(fake.scripts.size, before);
@@ -281,22 +281,22 @@ test("发布时把构建产物打成 zip 存进资产文件库（bundleSha），
   assert.equal(Buffer.from(back["/index.html"]).toString(), "<h1>包</h1>");
 });
 
-test("带工具的应用：/.studio/tools.js 作为模块与包装器一起上传，不当静态资源；构建产物里保留它（商店快照要用）", async () => {
+test("带工具的应用：/.kumi/tools.js 作为模块与包装器一起上传，不当静态资源；构建产物里保留它（商店快照要用）", async () => {
   await configurePublish();
   const { publishFilesAsApp, readAppBundle } = await import("../server/engine/cloudflare-publish");
   const tools = "export default { async hello() { return 1; } };";
-  const app = await publishFilesAsApp(ctx, cfg, "tools-app", { "/index.html": Buffer.from("<h1/>"), "/.studio/tools.js": Buffer.from(tools) }, {});
+  const app = await publishFilesAsApp(ctx, cfg, "tools-app", { "/index.html": Buffer.from("<h1/>"), "/.kumi/tools.js": Buffer.from(tools) }, {});
   const s = fake.scripts.get(app.data.scriptName)!;
   assert.equal(s.modules["tools.js"], tools);
   assert.match(s.modules["worker.js"], /import tools from "\.\/tools\.js"/);
   assert.deepEqual(Object.keys(s.assets).sort(), ["/index.html"], "工具源码不对外暴露成静态文件");
   assert.equal(app.data.fileCount, 1);
-  assert.equal(Buffer.from((await readAppBundle(ctx, app.id))["/.studio/tools.js"]).toString(), tools);
+  assert.equal(Buffer.from((await readAppBundle(ctx, app.id))["/.kumi/tools.js"]).toString(), tools);
   const plain = await publishFilesAsApp(ctx, cfg, "plain-app", { "/index.html": Buffer.from("<h1/>") }, {});
   assert.equal(fake.scripts.get(plain.data.scriptName)!.modules["tools.js"], undefined);
 });
 
-test("publish_app：manifest 声明了工具就要有 tools.js（studio-app.json 旁），否则不发布", async () => {
+test("publish_app：manifest 声明了工具就要有 tools.js（kumi-app.json 旁），否则不发布", async () => {
   await configurePublish();
   const backend = fakeE2bBackend();
   _setE2bBackendForTests(() => backend);
@@ -314,7 +314,7 @@ test("publish_app：manifest 声明了工具就要有 tools.js（studio-app.json
     assert.ok("env" in setup);
     tc.env = setup.env;
     const manifest = { manifestVersion: 1, name: "带工具", tools: [{ name: "hello", description: "打招呼", parameters: { type: "object", properties: {} }, effect: "read" }] };
-    await setup.env.writeFile("/home/user/projects/t1/studio-app.json", JSON.stringify(manifest), cc);
+    await setup.env.writeFile("/home/user/projects/t1/kumi-app.json", JSON.stringify(manifest), cc);
     await setup.env.writeFile("/home/user/projects/t1/dist/index.html", "<h1/>", cc);
     const tool = (await compileTools(tc)).find((t) => t.name === "publish_app")!;
     const inv: AgentHarnessToolInvocation = { invocationId: "i", operationId: "run_tl", turnId: "t", getMemo: async () => undefined, setMemo: async () => {} };
@@ -334,13 +334,13 @@ test("审查 I3：沿用旧 manifest 重新发布时，从旧构建产物带上 
   const { parseManifest } = await import("../server/engine/apps/manifest");
   const tools = "export default { async hi() { return 'hi'; } };";
   const m = parseManifest({ manifestVersion: 1, name: "保工具", tools: [{ name: "hi", description: "打招呼", parameters: { type: "object" }, effect: "read" }] });
-  await publishFilesAsApp(ctx, cfg, "keep-tools", { "/index.html": Buffer.from("<h1>v1</h1>"), "/.studio/tools.js": Buffer.from(tools) }, { manifest: m });
+  await publishFilesAsApp(ctx, cfg, "keep-tools", { "/index.html": Buffer.from("<h1>v1</h1>"), "/.kumi/tools.js": Buffer.from(tools) }, { manifest: m });
   const again = await publishFilesAsApp(ctx, cfg, "keep-tools", { "/index.html": Buffer.from("<h1>v2</h1>") }, {});
   assert.equal(again.data.manifest.tools.length, 1);
   assert.equal(fake.scripts.get(again.data.scriptName)!.modules["tools.js"], tools);
 });
 
-test("审查 I6：发布目录就是项目根目录时，tools.js 与 studio-app.json 不作为公开静态文件上传", async () => {
+test("审查 I6：发布目录就是项目根目录时，tools.js 与 kumi-app.json 不作为公开静态文件上传", async () => {
   await configurePublish();
   const backend = fakeE2bBackend();
   _setE2bBackendForTests(() => backend);
@@ -358,7 +358,7 @@ test("审查 I6：发布目录就是项目根目录时，tools.js 与 studio-app
     assert.ok("env" in setup);
     tc.env = setup.env;
     const manifest = { manifestVersion: 1, name: "根目录", tools: [{ name: "hi", description: "打招呼", parameters: { type: "object" }, effect: "read" }] };
-    await setup.env.writeFile("/home/user/projects/flat/studio-app.json", JSON.stringify(manifest), cc);
+    await setup.env.writeFile("/home/user/projects/flat/kumi-app.json", JSON.stringify(manifest), cc);
     await setup.env.writeFile("/home/user/projects/flat/tools.js", "export default { async hi() { return 'SECRET-IN-TOOLS'; } };", cc);
     await setup.env.writeFile("/home/user/projects/flat/index.html", "<h1>flat</h1>", cc);
     const tool = (await compileTools(tc)).find((t) => t.name === "publish_app")!;

@@ -3,7 +3,7 @@
 // 每项能力 = 名字 + 需要的权限（可依参数而定，例如 agents.chat:<插槽>、data.user / data.shared）+ 参数校验 + 处理函数。
 // 调用管线：未知能力 400 → 应用可用（未下线 / 未取消分享）→ 已安装 → 权限已授权（授权 ∩ 当前 manifest）→ 速率 →
 // 以当前用户的 Context 执行（应用权限 ⊆ 用户本人权限）→ 审计 app.invoke。
-// 以后开放新能力只需 registerCapability；前端 SDK 的 studio.invoke(name, args) 与工具后端（阶段 3）共用这条管线。
+// 以后开放新能力只需 registerCapability；前端 SDK 的 kumi.invoke(name, args) 与工具后端（阶段 3）共用这条管线。
 import { z } from "zod";
 import { repo } from "../../db/data-source.ts";
 import { Users, Workspaces } from "../../db/entities.ts";
@@ -97,8 +97,8 @@ export async function invokeCapability(
   let write: boolean | undefined;
   const isWrite = async () => (write ??= typeof cap!.write === "function" ? !!(await cap!.write({ ctx, app }, parsed.data)) : !!cap!.write);
   // 工具后端（应用令牌）不能调 Agent：否则「Agent → 应用工具 → agents.chat → 同一个 Agent → 工具……」会无限递归
-  if (token && cap!.name === "agents.chat") await deny(403, msg("应用的工具里不能调用 Agent（会造成 Agent 与工具互相递归）；在应用页面里可以用 studio.agents.chat"));
-  if (token?.readOnly && (await isWrite())) await deny(403, msg("只读工具不能调用有副作用的能力（在 studio-app.json 里把这个工具的 effect 改成 write）"));
+  if (token && cap!.name === "agents.chat") await deny(403, msg("应用的工具里不能调用 Agent（会造成 Agent 与工具互相递归）；在应用页面里可以用 kumi.agents.chat"));
+  if (token?.readOnly && (await isWrite())) await deny(403, msg("只读工具不能调用有副作用的能力（在 kumi-app.json 里把这个工具的 effect 改成 write）"));
   if (!effectiveScopes(app, install).includes(scope) || (token && !token.scopes.includes(scope))) await deny(403, msg("应用没有获得「{scope}」权限"), { scope: scopeLabel(scope, app.manifest) });
   try {
     const value = await cap!.handler({ ctx, app, install, signal, readOnly: !!token?.readOnly }, parsed.data, emit);
@@ -274,7 +274,7 @@ registerCapability({
     if (integration.data.status !== "ready") fail(409, "系统集成「{name}」还没有标记为可用，暂时不能调用", { name: integration.name });
     const write = isWriteAction(integration, a.action);
     // 管线检查之后定义可能刚被改成写操作：以这次读到的为准再拦一次
-    if (c.readOnly && write) fail(403, "只读工具不能调用有副作用的能力（在 studio-app.json 里把这个工具的 effect 改成 write）");
+    if (c.readOnly && write) fail(403, "只读工具不能调用有副作用的能力（在 kumi-app.json 里把这个工具的 effect 改成 write）");
     // 写操作要求使用者有编辑权限（与其他写类能力一致）：查看者不能借应用改外部数据
     if (write) requireEdit(c.ctx);
     const out = await callIntegration(c.ctx, integration, a.action, a.input ?? {}, { signal: c.signal });

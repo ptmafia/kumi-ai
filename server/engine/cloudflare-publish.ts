@@ -173,18 +173,18 @@ async function cfCall<T>(path: string, init: { method: string; token: string; bo
 }
 
 /** 应用工具的实现（项目里的 tools.js）在构建产物里的位置 */
-export const TOOLS_PATH = "/.studio/tools.js";
+export const TOOLS_PATH = "/.kumi/tools.js";
 
-/** 把一组静态文件（路径以 / 开头）发布成 dispatch namespace 里的一个 Worker；带 /.studio/tools.js 时一并上传工具后端。 */
+/** 把一组静态文件（路径以 / 开头）发布成 dispatch namespace 里的一个 Worker；带 /.kumi/tools.js 时一并上传工具后端。 */
 export async function publishStaticSite(
   cfg: PublishConfig,
   scriptName: string,
   files: Record<string, Uint8Array>,
   o: { spa?: boolean; signal?: AbortSignal },
 ): Promise<{ url: string; scriptName: string; fileCount: number }> {
-  // /.studio/ 下是给 Studio 用的文件（应用的 tools.js），不作为静态资源对外暴露
+  // /.kumi/ 下是给 Studio 用的文件（应用的 tools.js），不作为静态资源对外暴露
   const toolsSource = files[TOOLS_PATH] ? Buffer.from(files[TOOLS_PATH]).toString("utf8") : undefined;
-  const paths = Object.keys(files).filter((p) => !p.startsWith("/.studio/"));
+  const paths = Object.keys(files).filter((p) => !p.startsWith("/.kumi/"));
   if (!paths.includes("/index.html")) fail(400, "要发布的目录根部需要有 index.html（静态站点或构建产物）");
   if (paths.length > PUBLISH_MAX_FILES) fail(400, "文件超过 {n} 个", { n: PUBLISH_MAX_FILES });
   const total = paths.reduce((n, p) => n + files[p].byteLength, 0);
@@ -667,7 +667,7 @@ export async function publishAsset(ctx: Context, assetId: string, o: { name?: st
 }
 
 /**
- * 沙箱里项目的 studio-app.json：先找发布目录，再找上一级、上两级（Vite 的 dist 在项目根目录下）。没有返回 undefined；不合法抛 400。
+ * 沙箱里项目的 kumi-app.json：先找发布目录，再找上一级、上两级（Vite 的 dist 在项目根目录下）。没有返回 undefined；不合法抛 400。
  * 声明了工具时，同目录必须有 tools.js（应用工具后端，spec 2026-10-06 §8.2）。
  */
 export async function readSandboxManifest(
@@ -677,18 +677,18 @@ export async function readSandboxManifest(
 ): Promise<{ manifest: AppManifest; tools?: string; dir: string } | undefined> {
   let d = dir.replace(/\/+$/, "") || "/";
   for (let i = 0; i < 3; i++) {
-    const r = await env.readTextFile(posix.join(d, "studio-app.json"), context);
+    const r = await env.readTextFile(posix.join(d, "kumi-app.json"), context);
     if (r.ok) {
       let raw: unknown;
       try {
         raw = JSON.parse(r.value);
       } catch {
-        fail(400, "studio-app.json 不是合法的 JSON（{path}）", { path: posix.join(d, "studio-app.json") });
+        fail(400, "kumi-app.json 不是合法的 JSON（{path}）", { path: posix.join(d, "kumi-app.json") });
       }
       const manifest = parseManifest(raw);
       if (!manifest.tools.length) return { manifest, dir: d };
       const t = await env.readTextFile(posix.join(d, "tools.js"), context);
-      if (!t.ok) fail(400, "studio-app.json 声明了工具，但 {path} 不存在：工具实现要写在 studio-app.json 旁的 tools.js 里", { path: posix.join(d, "tools.js") });
+      if (!t.ok) fail(400, "kumi-app.json 声明了工具，但 {path} 不存在：工具实现要写在 kumi-app.json 旁的 tools.js 里", { path: posix.join(d, "tools.js") });
       return { manifest, tools: t.value, dir: d };
     }
     const up = posix.dirname(d);

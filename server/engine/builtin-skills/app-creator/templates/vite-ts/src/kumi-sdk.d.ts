@@ -1,6 +1,6 @@
-// Pi Studio 应用 SDK 的类型（实现见 studio-sdk.js）
+// Pi Kumi 应用 SDK 的类型（实现见 kumi-sdk.js）
 export declare const PROTOCOL: 1;
-export declare class StudioError extends Error {
+export declare class KumiError extends Error {
   status: number;
   /** 给程序判断的错误代码；"integration_not_connected"：使用者还没连接这个系统集成（或授权已失效），提示对方去「连接与能力 → 系统集成」连接 */
   code?: string;
@@ -25,7 +25,7 @@ type DataApi = {
   list(prefix?: string): Promise<{ key: string; size: number }[]>;
   delete(key: string): Promise<null>;
 };
-export type Studio = {
+export type Kumi = {
   ready(): Promise<{ protocol: number; appRef: string; version: number }>;
   invoke<T = unknown>(capability: string, args?: unknown, o?: { onChunk?: (chunk: unknown) => void; signal?: AbortSignal }): Promise<T>;
   user: { get(): Promise<{ user: { id: string; name: string }; workspace: { id: string; name: string }; role: "owner" | "editor" | "viewer" }> };
@@ -45,5 +45,5 @@ export type Studio = {
 };
 export type Transport = { start(onMessage: (m: any) => void): void; send(m: any): void; stop?(): void };
 export declare function postMessageTransport(o?: { self?: Window; target?: Window }): Transport;
-export declare function createStudio(o?: { transport?: Transport; self?: Window; target?: Window; timeoutMs?: number }): Studio;
-export declare const studio: Studio | undefined;
+export declare function createKumi(o?: { transport?: Transport; self?: Window; target?: Window; timeoutMs?: number }): Kumi;
+export declare const kumi: Kumi | undefined;

@@ -100,7 +100,7 @@ const dict: Record<string, string> = {
   "已重新上架": "Relisted",
   "调用失败": "Couldn't complete the call",
   "应用调用中断": "The app request was interrupted",
-  "需要先调用 studio.ready() 完成握手": "Call studio.ready() first to complete the handshake",
+  "需要先调用 kumi.ready() 完成握手": "Call kumi.ready() first to complete the handshake",
   "推荐": "Featured",
   "apps::我的": "Mine",
   "已安装": "Installed",

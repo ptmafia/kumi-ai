@@ -45,7 +45,7 @@ metadata:
    - OAuth：`auth.oauth` 填授权地址、令牌地址、`scopes`、`clientId`；需要额外授权参数（例如 Google 的 `access_type: offline`）放在 `authParams`；令牌接口要求 HTTP Basic 传 client 凭据时 `tokenAuth: "basic"`，否则 `body`。client secret 不写在定义里，由所有者在界面里填。
 5. **保存并请用户连接**：调用 `save_integration`。把结果里的 `connectUrl` 给用户，告诉用户去那里做什么：
    - 令牌类：填哪个值、到平台哪里生成、需要勾哪些权限。
-   - OAuth：先在平台上注册 OAuth 应用，回调地址填结果里的 `redirectUri`（没有就是「Studio 访问地址 + `/api/integrations/oauth/callback`」）；工作空间所有者在界面里填 client secret，然后点「授权」或「连接我的账号」。
+   - OAuth：先在平台上注册 OAuth 应用，回调地址填结果里的 `redirectUri`（没有就是「Kumi 访问地址 + `/api/integrations/oauth/callback`」）；工作空间所有者在界面里填 client secret，然后点「授权」或「连接我的账号」。
    连接完成前不要反复试调，等用户说好了再继续。
 6. **逐个试调读操作**：`test_integration`，每个读操作至少调一次，用真实的参数（向用户要表格 id、频道名这类非敏感的值）。看返回：
    - 401 / 403：凭据或权限不对，按平台的错误信息告诉用户该补什么权限、重新连接。
@@ -56,7 +56,7 @@ metadata:
 8. **标记可用**：所有动作都试过、结果对了，用 `save_integration` 把 `status` 改成 `ready`（只有 `ready` 的集成会给 Agent 提供工具）。
 9. **告诉用户怎么用**：
    - 给 Agent 用：在 Agent 编辑页「能力 → 系统集成」里勾选它，每个动作会成为这个 Agent 的一个工具；`credentialScope: "user"` 时，每个人用的是自己连接的账号，没连接的人会被提示去连接。
-   - 在应用里用：应用的 `studio-app.json` 声明权限 `integrations.call:<slug>`，代码里调用 `studio.integrations.call("<slug>", "<动作名>", { ...参数 })`，以使用者的身份和凭据执行。错误处理与权限限制见 app-creator 技能的「调用系统集成」一节。
+   - 在应用里用：应用的 `kumi-app.json` 声明权限 `integrations.call:<slug>`，代码里调用 `kumi.integrations.call("<slug>", "<动作名>", { ...参数 })`，以使用者的身份和凭据执行。错误处理与权限限制见 app-creator 技能的「调用系统集成」一节。
    - 把 slug 和动作名告诉做应用的人（或做应用的 Agent）。
    - 以后要加动作、改参数：在任何会话里让开了「允许创建系统集成」的 Agent 接着改，先 `get_integration` 读出当前定义。
 

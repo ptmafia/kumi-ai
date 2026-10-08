@@ -1,4 +1,4 @@
-// 应用工具（spec 2026-10-06 §8.3）：Studio 侧的调用。签发应用令牌（工具回调 Studio 用）、签名请求、经分发 Worker 调到
+// 应用工具（spec 2026-10-06 §8.3）：Kumi 侧的调用。签发应用令牌（工具回调 Kumi 用）、签名请求、经分发 Worker 调到
 // 用户 Worker 里的 tools.js；结果交给 Agent。工具编译在 server/engine/tools.ts 的 compileTools 末尾。
 import { fail, sha, type Context } from "../../store";
 import { readLimited } from "../../network";
@@ -19,7 +19,7 @@ export function appToolName(app: Pick<LoadedApp, "ref" | "name">, tool: string):
   return `app_${slug ? `${slug}_` : ""}${tail}`;
 }
 
-/** 出网白名单：manifest.network + Studio 公网主机（工具要回调 Studio） */
+/** 出网白名单：manifest.network + Kumi 公网主机（工具要回调 Kumi） */
 function allowListOf(app: LoadedApp): string[] {
   const hosts = new Set(app.manifest.network);
   const pub = process.env.STUDIO_PUBLIC_URL;
@@ -50,13 +50,13 @@ export async function callAppTool(ctx: Context, app: LoadedApp, install: AppInst
 
 async function sendToolCall(app: LoadedApp, tool: string, args: unknown, pub: string | undefined, token: string | undefined, signal?: AbortSignal): Promise<unknown> {
   const secret = process.env.CF_DISPATCH_SECRET!;
-  const body = JSON.stringify({ args: args ?? {}, studio: pub && token ? { url: pub, token, ref: app.ref } : null });
-  const headers = { "content-type": "application/json", ...signToolRequest(secret, app.scriptName, allowListOf(app), body, Date.now(), `/__studio/tools/${tool}`) };
+  const body = JSON.stringify({ args: args ?? {}, kumi: pub && token ? { url: pub, token, ref: app.ref } : null });
+  const headers = { "content-type": "application/json", ...signToolRequest(secret, app.scriptName, allowListOf(app), body, Date.now(), `/__kumi/tools/${tool}`) };
   const timeout = AbortSignal.timeout(APP_TOOL_TIMEOUT_MS);
   let r: Response;
   try {
-    // 不跟随重定向：tools.js 能改写包装器的响应，跟随就成了从 Studio 服务端发起、带着令牌的内网请求（审查 I2）
-    r = await fetch(new URL(`__studio/tools/${tool}`, app.url), { method: "POST", headers, body, redirect: "manual", signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+    // 不跟随重定向：tools.js 能改写包装器的响应，跟随就成了从 Kumi 服务端发起、带着令牌的内网请求（审查 I2）
+    r = await fetch(new URL(`__kumi/tools/${tool}`, app.url), { method: "POST", headers, body, redirect: "manual", signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
   } catch (e) {
     if (timeout.aborted) fail(504, "应用工具超过 {seconds} 秒没有返回", { seconds: Math.round(APP_TOOL_TIMEOUT_MS / 1000) });
     fail(502, "调用应用工具失败：{error}", { error: (e as Error).message });

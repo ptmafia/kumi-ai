@@ -372,9 +372,9 @@ label,
   border: 2px solid var(--border-strong);
   border-top-color: var(--ink-2);
   border-radius: 50%;
-  animation: studio-spin 0.8s linear infinite;
+  animation: kumi-spin 0.8s linear infinite;
 }
-@keyframes studio-spin {
+@keyframes kumi-spin {
   to {
     transform: rotate(360deg);
   }
@@ -382,9 +382,9 @@ label,
 .skeleton {
   border-radius: var(--radius-sm);
   background: var(--surface-2);
-  animation: studio-pulse 1.4s ease-in-out infinite;
+  animation: kumi-pulse 1.4s ease-in-out infinite;
 }
-@keyframes studio-pulse {
+@keyframes kumi-pulse {
   50% {
     opacity: 0.55;
   }

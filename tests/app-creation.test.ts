@@ -92,7 +92,7 @@ async function session(ctx: Context, existing?: string) {
 
 const manifest = { manifestVersion: 1, name: "周报助手", description: "写周报", agents: {}, permissions: ["data.user"] };
 async function writeProject(env: any, dir: string, title: string) {
-  await env.writeFile(`${dir}/studio-app.json`, JSON.stringify(manifest), cc);
+  await env.writeFile(`${dir}/kumi-app.json`, JSON.stringify(manifest), cc);
   await env.writeFile(`${dir}/package.json`, JSON.stringify({ name: "weekly", scripts: { build: "vite build" } }), cc);
   await env.writeFile(`${dir}/src/main.ts`, `document.body.textContent = ${JSON.stringify(title)};`, cc);
   await env.writeFile(`${dir}/node_modules/vite/index.js`, "// 依赖，不进源码快照", cc);
@@ -120,7 +120,7 @@ test("publish_app 同时保存源码快照（跳过 node_modules、.git 与构�
   appId = out.id;
   const app = await resource(owner, appId, "artifact");
   assert.ok(app.data.sourceSha);
-  assert.deepEqual(await zipNames(owner, app.data.sourceSha), ["APP_NOTES.md", "package.json", "src/main.ts", "studio-app.json"]);
+  assert.deepEqual(await zipNames(owner, app.data.sourceSha), ["APP_NOTES.md", "kumi-app.json", "package.json", "src/main.ts"]);
   assert.equal(app.data.history[0].changes, "首个版本：填写要点生成周报");
   assert.equal(app.data.history.length, 1);
   assert.equal(app.data.history[0].version, 1);
@@ -132,11 +132,11 @@ test("publish_app 同时保存源码快照（跳过 node_modules、.git 与构�
 test("发布目录就是项目根（纯静态）：源码 = 发布目录本身（含 manifest），公开文件里仍不含 manifest；项目放在家目录根时不存源码并说明原因", async () => {
   const s = await session(owner);
   await s.env.writeFile("/home/user/projects/plain/index.html", "<h1>plain</h1>", cc);
-  await s.env.writeFile("/home/user/projects/plain/studio-app.json", JSON.stringify({ ...manifest, name: "plain" }), cc);
+  await s.env.writeFile("/home/user/projects/plain/kumi-app.json", JSON.stringify({ ...manifest, name: "plain" }), cc);
   const out = await s.call("publish_app", { path: "/home/user/projects/plain", name: "plain" });
   const app = await resource(owner, out.id, "artifact");
-  assert.deepEqual(await zipNames(owner, app.data.sourceSha), ["index.html", "studio-app.json"]);
-  assert.equal((await readAppBundle(owner, out.id))["/studio-app.json"], undefined);
+  assert.deepEqual(await zipNames(owner, app.data.sourceSha), ["index.html", "kumi-app.json"]);
+  assert.equal((await readAppBundle(owner, out.id))["/kumi-app.json"], undefined);
   await s.env.writeFile("/home/user/dist/index.html", "<h1>loose</h1>", cc);
   const loose = await s.call("publish_app", { path: "/home/user/dist", name: "loose" });
   assert.equal(loose.published, true);
@@ -219,7 +219,7 @@ test("发布历史最多保留 HISTORY_MAX 条（更早的丢掉）", async () =
 });
 
 test("没有源码快照的应用：open_app_project 恢复构建产物 + manifest + tools.js 作为起点，并说明", async () => {
-  const bare = await publishFilesAsApp(owner, cfg, "bare", { "/index.html": Buffer.from("<h1>bare</h1>"), "/.studio/tools.js": Buffer.from("export default {}") }, { manifest: { ...manifest, name: "bare" } as any });
+  const bare = await publishFilesAsApp(owner, cfg, "bare", { "/index.html": Buffer.from("<h1>bare</h1>"), "/.kumi/tools.js": Buffer.from("export default {}") }, { manifest: { ...manifest, name: "bare" } as any });
   assert.equal(bare.data.sourceSha, undefined);
   const s = await session(owner);
   const opened = await s.call("open_app_project", { app: bare.id });
@@ -227,8 +227,8 @@ test("没有源码快照的应用：open_app_project 恢复构建产物 + manife
   assert.match(opened.note, /没有保存源码/);
   assert.equal(opened.context.notesMissing, true);
   assert.match(opened.contextHint, /还没有 APP_NOTES\.md/);
-  for (const f of ["index.html", "studio-app.json", "tools.js"]) assert.equal((await s.env.fileInfo(`${opened.path}/${f}`, cc)).ok, true, f);
-  assert.equal((await s.env.fileInfo(`${opened.path}/.studio`, cc)).ok, false);
+  for (const f of ["index.html", "kumi-app.json", "tools.js"]) assert.equal((await s.env.fileInfo(`${opened.path}/${f}`, cc)).ok, true, f);
+  assert.equal((await s.env.fileInfo(`${opened.path}/.kumi`, cc)).ok, false);
 });
 
 test("资产库「发布为应用」也保存源码：HTML 是它自己；项目包是除构建目录外的文件", async () => {
@@ -378,7 +378,7 @@ test("团队模板：有编辑权限且有源码才能存；默认全员可查�
   assert.equal(opened.from, "template");
   assert.equal(opened.path, "/home/user/projects/my-weekly");
   assert.match(opened.next, /不传 appId/);
-  await s.env.writeFile(`${opened.path}/studio-app.json`, JSON.stringify({ ...manifest, name: "我的周报" }), cc);
+  await s.env.writeFile(`${opened.path}/kumi-app.json`, JSON.stringify({ ...manifest, name: "我的周报" }), cc);
   await s.env.writeFile(`${opened.path}/dist/index.html`, "<h1>mine</h1>", cc);
   const out = await s.call("publish_app", { path: `${opened.path}/dist`, name: "my-weekly" });
   assert.notEqual(out.id, appId, "新应用");

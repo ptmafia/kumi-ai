@@ -19,7 +19,7 @@ export const PROJECTS_ROOT = "/home/user/projects";
 const BUILD_DIRS = new Set(["dist", "build", "out"]);
 
 /**
- * 项目根目录：studio-app.json 所在目录；没有 manifest 时，发布目录名是 dist / build / out 就取它的上级，否则就是发布目录本身。
+ * 项目根目录：kumi-app.json 所在目录；没有 manifest 时，发布目录名是 dist / build / out 就取它的上级，否则就是发布目录本身。
  * 两个参数都是绝对路径。
  */
 export function projectRootOf(publishDir: string, manifestDir?: string): string {
@@ -173,7 +173,7 @@ export async function openProject(
       const bundle = await readAppBundle(ctx, a.id);
       files = {};
       for (const [p, b] of Object.entries(bundle)) files[p === TOOLS_PATH ? "tools.js" : p.replace(/^\//, "")] = b;
-      files["studio-app.json"] = Buffer.from(JSON.stringify(a.data.manifest, null, 2) + "\n", "utf8");
+      files["kumi-app.json"] = Buffer.from(JSON.stringify(a.data.manifest, null, 2) + "\n", "utf8");
       from = "bundle";
     }
   }

@@ -27,8 +27,8 @@ CF_ACCOUNT_ID=... CF_API_TOKEN=... node scripts/cloudflare-publish-setup.mjs \
 初始化脚本同时部署 `<dispatch Worker 名>-outbound`（`outbound.js`）。dispatch Worker 的 namespace 绑定配置了它（参数 `allow`）：
 
 - 浏览器访问应用：`allow` 为空，应用代码不能出网。
-- Studio 调用应用工具（`POST /<应用>/__studio/tools/<name>`）：带 `x-studio-sig`（HMAC-SHA256，密钥 `STUDIO_DISPATCH_SECRET` = Studio 的 `CF_DISPATCH_SECRET`）
-  与 `x-studio-allow`（manifest.network + Studio 公网主机）；验签通过才转给应用（带 `x-studio-verified`），白名单作为 `allow` 传给 outbound Worker。
+- Studio 调用应用工具（`POST /<应用>/__kumi/tools/<name>`）：带 `x-kumi-sig`（HMAC-SHA256，密钥 `STUDIO_DISPATCH_SECRET` = Studio 的 `CF_DISPATCH_SECRET`）
+  与 `x-kumi-allow`（manifest.network + Studio 公网主机）；验签通过才转给应用（带 `x-kumi-verified`），白名单作为 `allow` 传给 outbound Worker。
   签名不对、过期（> 5 分钟）、篡改正文或白名单一律 403。
 
 已在真实账号验证：白名单内主机 200，白名单外 403；多模块脚本（包装器 + tools.js）与 secret_text 绑定可用。

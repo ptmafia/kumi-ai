@@ -1,4 +1,4 @@
-// 应用 manifest（项目根目录的 studio-app.json，spec 2026-10-06 §2.4）：应用的名称、Agent 插槽与申请的权限。
+// 应用 manifest（项目根目录的 kumi-app.json，spec 2026-10-06 §2.4）：应用的名称、Agent 插槽与申请的权限。
 // 发布时校验并存进应用资产；授权页、能力调用的权限检查都以它为准。
 import { z } from "zod";
 import { fail } from "../../store";
@@ -82,35 +82,35 @@ const schema = z
 /** 校验 manifest；不合法抛 400，消息写明原因。 */
 export function parseManifest(raw: unknown): AppManifest {
   if (raw && typeof raw === "object" && !Array.isArray(raw) && "backend" in raw && (raw as { backend: unknown }).backend != null)
-    fail(400, "studio-app.json 不合法：暂不支持应用后端，backend 先填 null");
+    fail(400, "kumi-app.json 不合法：暂不支持应用后端，backend 先填 null");
   const r = schema.safeParse(raw);
   if (!r.success) {
     const i = r.error.issues[0];
     const where = i.path.length ? `${i.path.join(".")}：` : "";
-    if (i.code === "unrecognized_keys") fail(400, "studio-app.json 不合法：{where}不认识的字段 {keys}", { where, keys: (i as { keys: string[] }).keys.join("、") });
-    fail(400, "studio-app.json 不合法：{where}{detail}", { where, detail: i.message });
+    if (i.code === "unrecognized_keys") fail(400, "kumi-app.json 不合法：{where}不认识的字段 {keys}", { where, keys: (i as { keys: string[] }).keys.join("、") });
+    fail(400, "kumi-app.json 不合法：{where}{detail}", { where, detail: i.message });
   }
   const m = r.data as AppManifest;
-  for (const slot of Object.keys(m.agents)) if (!SLOT.test(slot)) fail(400, "studio-app.json 不合法：插槽名「{slot}」只能用小写字母开头的字母、数字、- 和 _", { slot });
+  for (const slot of Object.keys(m.agents)) if (!SLOT.test(slot)) fail(400, "kumi-app.json 不合法：插槽名「{slot}」只能用小写字母开头的字母、数字、- 和 _", { slot });
   const seen = new Set<string>();
   for (const t of m.tools) {
-    if (seen.has(t.name)) fail(400, "studio-app.json 不合法：工具名「{name}」重复", { name: t.name });
+    if (seen.has(t.name)) fail(400, "kumi-app.json 不合法：工具名「{name}」重复", { name: t.name });
     seen.add(t.name);
   }
   const permissions = [...new Set(m.permissions)];
   for (const p of permissions) {
     const slot = agentSlotOf(p);
     if (slot !== undefined) {
-      if (!m.agents[slot]) fail(400, "studio-app.json 不合法：权限 {permission} 用到的插槽「{slot}」没有在 agents 里声明", { permission: p, slot });
+      if (!m.agents[slot]) fail(400, "kumi-app.json 不合法：权限 {permission} 用到的插槽「{slot}」没有在 agents 里声明", { permission: p, slot });
     } else if (p.startsWith(INTEGRATION_PREFIX)) {
       if (integrationSlugOf(p) === undefined)
-        fail(400, "studio-app.json 不合法：权限 {permission} 里的集成标识只能用小写字母、数字和 -，以字母开头，2–40 个字符", { permission: p });
-    } else if (!(KNOWN_SCOPES as readonly string[]).includes(p)) fail(400, "studio-app.json 不合法：未知权限 {permission}", { permission: p });
+        fail(400, "kumi-app.json 不合法：权限 {permission} 里的集成标识只能用小写字母、数字和 -，以字母开头，2–40 个字符", { permission: p });
+    } else if (!(KNOWN_SCOPES as readonly string[]).includes(p)) fail(400, "kumi-app.json 不合法：未知权限 {permission}", { permission: p });
   }
   return { ...m, permissions, network: [...new Set(m.network.map((h) => h.toLowerCase()))] };
 }
 
-/** 没有 studio-app.json 的站点：纯展示应用，不申请任何权限。 */
+/** 没有 kumi-app.json 的站点：纯展示应用，不申请任何权限。 */
 export function defaultManifest(name: string, description = ""): AppManifest {
   return parseManifest({ manifestVersion: 1, name: name.slice(0, 60) || "应用", description: description.slice(0, 300) });
 }

@@ -20,7 +20,7 @@ import type { Context } from "../store";
 import type { AgentConfig, Resource } from "../../shared/types";
 import type { StudioToolContext } from "./tools";
 
-export const RUN_KEY = createContextKey<string>("studio.runId");
+export const RUN_KEY = createContextKey<string>("kumi.runId");
 
 export type RunRecord = {
   runId: string;

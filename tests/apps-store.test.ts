@@ -115,7 +115,7 @@ test("带工具的应用上架：商店快照同样带上 tools.js 与包装器�
   const { parseManifest } = await import("../server/engine/apps/manifest");
   const tools = "export default { async hi() { return 'hi'; } };";
   const m = parseManifest({ manifestVersion: 1, name: "带工具上架", tools: [{ name: "hi", description: "打招呼", parameters: { type: "object" }, effect: "read" }] });
-  const app = await publishFilesAsApp(author, platformPublishConfig()!, "store-tools", { "/index.html": Buffer.from("<h1/>"), "/.studio/tools.js": Buffer.from(tools) }, { manifest: m });
+  const app = await publishFilesAsApp(author, platformPublishConfig()!, "store-tools", { "/index.html": Buffer.from("<h1/>"), "/.kumi/tools.js": Buffer.from(tools) }, { manifest: m });
   await apps.setVisibility(author, apps.refOf(app.id), "workspace");
   const listing = await store.createListing(admin, apps.refOf(app.id));
   const s = platform.fake.scripts.get(listing.scriptName)!;

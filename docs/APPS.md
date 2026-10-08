@@ -4,7 +4,7 @@
 
 ## 模型
 
-- 应用是资产：`artifact` / `format: "app"`，带 `manifest`（studio-app.json）、`ownerId`、`visibility`（`private` 默认 / `workspace` 分享到空间）、`version`、`iconData`（发布时内联的图标）。
+- 应用是资产：`artifact` / `format: "app"`，带 `manifest`（kumi-app.json）、`ownerId`、`visibility`（`private` 默认 / `workspace` 分享到空间）、`version`、`iconData`（发布时内联的图标）。
 - 应用标识 `appRef`：`res:<资产 id>`。
 - 每个人在每个空间里各自安装（`app_installs`）：固定到菜单与顺序、已授权的权限、Agent 插槽绑定。
 - 应用数据是资产：每个应用在每个空间按需建数据表（`asset_tables`，个人表归使用者所有、默认私有；共享表默认成员可编辑），行存在 `table_rows`。数据表出现在资产库里，可以查看行、分享、删除。单值 ≤ 256 KB，一个应用在一个空间的总量 `APP_DATA_MAX_BYTES`（默认 20 MB）。
@@ -13,7 +13,7 @@
 ## 创建
 
 内置技能 `app-creator`（`server/engine/builtin-skills/app-creator/`）：Agent 有沙箱工具、平台与空间都开了应用发布时自动提供。
-模板 `templates/vite-ts/` 带 `studio-sdk.js`、`studio-app.json`、相对路径构建。`publish_app` 读取项目里的 `studio-app.json`（发布目录或上两级），
+模板 `templates/vite-ts/` 带 `kumi-sdk.js`、`kumi-app.json`、相对路径构建。`publish_app` 读取项目里的 `kumi-app.json`（发布目录或上两级），
 发布后为作者自动安装并固定，作者的插槽默认绑定当前 Agent。资产库里的 HTML 资产「发布为应用」成为没有权限的纯展示应用。
 
 ## 运行与能力
@@ -43,7 +43,7 @@
 ## 应用工具（给 Agent 用）
 
 - manifest 声明 `tools`（名称、说明、JSON Schema 参数、`effect: read | write`、可选 `approval`）与 `network`（工具代码的出网白名单，精确主机名）；
-  实现写在 `studio-app.json` 旁的 `tools.js`（单文件 ESM）。发布时进构建产物（`/.studio/tools.js`，不对外暴露），与 Studio 的包装器
+  实现写在 `kumi-app.json` 旁的 `tools.js`（单文件 ESM）。发布时进构建产物（`/.kumi/tools.js`，不对外暴露），与 Studio 的包装器
   （`server/engine/apps/tool-wrapper.ts`）作为同一个 Workers for Platforms 脚本的两个模块上传；商店快照同样带上。
 - 用户在应用页「权限 → 给 Agent 用的工具」里勾选 Agent（`app_installs.toolAgents`，按人）。Agent 运行时按「本次运行的用户」的安装编译成 harness 工具
   `app_<应用名>_<哈希>__<工具名>`；写入类一律审批；API Key 触发的运行不带应用工具。

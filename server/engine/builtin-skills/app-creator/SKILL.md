@@ -1,6 +1,6 @@
 ---
 name: app-creator
-description: 创建或改进 Pi Studio 应用（Web 应用）。当用户要求"做一个应用 / 做个小工具 / 做一个能调用 Agent 的页面 / 把这个流程做成应用 / 改进某个应用"时使用。应用在沙箱里用模板开发、构建，用 publish_app 发布后自动安装并固定到侧边栏的「应用」里，可以分享给工作空间的成员，并能以使用者身份调用 Agent、调用系统集成（Google、Slack 等外部平台）、保存数据、读写资产库。
+description: 创建或改进 Pi Kumi 应用（Web 应用）。当用户要求"做一个应用 / 做个小工具 / 做一个能调用 Agent 的页面 / 把这个流程做成应用 / 改进某个应用"时使用。应用在沙箱里用模板开发、构建，用 publish_app 发布后自动安装并固定到侧边栏的「应用」里，可以分享给工作空间的成员，并能以使用者身份调用 Agent、调用系统集成（Google、Slack 等外部平台）、保存数据、读写资产库。
 metadata:
   builtin: "true"
   version: "1.3"
@@ -8,8 +8,8 @@ metadata:
 
 # 应用构建
 
-应用是一套静态前端（HTML / JS / CSS），发布到 Cloudflare 后在 Studio 的应用页里运行，
-通过 `studio-sdk.js` 以当前使用者的身份调用 Studio 的能力。应用拿不到任何密钥：所有调用都经 Studio 转发、按权限检查并审计。
+应用是一套静态前端（HTML / JS / CSS），发布到 Cloudflare 后在 Kumi 的应用页里运行，
+通过 `kumi-sdk.js` 以当前使用者的身份调用 Kumi 的能力。应用拿不到任何密钥：所有调用都经 Kumi 转发、按权限检查并审计。
 
 下文的「用户」指和你对话的人，「使用者」指打开应用的人。
 
@@ -17,7 +17,7 @@ metadata:
 
 0. **改已有应用、或从团队模板起步时，先恢复源码**（不要从头重写）：
    - 改已有应用：`open_app_project { app: "<应用 id 或名字>" }`，源码恢复到 `/home/user/projects/<目录>/`；改完构建后 `publish_app` **传 `appId`** 发布新版本（名字、作者、使用者的安装和数据都不变；别人做的应用只要你有编辑权限也能这样更新）。
-   - 从团队模板起步：`open_app_project { template: "<模板 id>" }`，把 `studio-app.json` 里的 `name` 改成新应用名，发布时**不传 `appId`**——这是一个新应用。
+   - 从团队模板起步：`open_app_project { template: "<模板 id>" }`，把 `kumi-app.json` 里的 `name` 改成新应用名，发布时**不传 `appId`**——这是一个新应用。
    - **先读上下文再动手**：结果里的 `context.notes` 是项目说明 `APP_NOTES.md`，`context.recentChanges` 是最近几版谁改了什么。按里面记下的约定和决定改，不要推翻之前定好的东西（除非用户要求）。
    - 如果就在之前做这个应用的会话里接着改，对话上下文都还在；沙箱里项目目录还在就直接改，不在了（沙箱已回收）再 `open_app_project` 恢复。
    - 工具结果里的 `next` 就是下一步要做的事。之后跳过第 2 步，其余照常。
@@ -27,8 +27,8 @@ metadata:
    mkdir -p /home/user/projects && cp -r /home/user/skills/app-creator/templates/vite-ts /home/user/projects/<应用名>
    cd /home/user/projects/<应用名> && npm install
    ```
-   模板已经接好 SDK、manifest、Studio 主题（`src/studio-theme.css`）和相对路径构建（`base: "./"`）。也可以换成 React / Vue 等框架，但要保留 `src/studio-sdk.js`、`src/studio-theme.css`、`studio-app.json`，并保持相对路径构建；Vite 项目还要保留 `vite.config.ts` 里的 `allowedHosts: true`（否则预览打不开）。
-3. **写 `studio-app.json`**（见下文），只申请真正用到的权限。同时填好项目根目录的 `APP_NOTES.md`（模板里有骨架）——这是给之后接着改的人（包括换了会话的你、团队里的其他人）看的项目说明：
+   模板已经接好 SDK、manifest、Kumi 主题（`src/kumi-theme.css`）和相对路径构建（`base: "./"`）。也可以换成 React / Vue 等框架，但要保留 `src/kumi-sdk.js`、`src/kumi-theme.css`、`kumi-app.json`，并保持相对路径构建；Vite 项目还要保留 `vite.config.ts` 里的 `allowedHosts: true`（否则预览打不开）。
+3. **写 `kumi-app.json`**（见下文），只申请真正用到的权限。同时填好项目根目录的 `APP_NOTES.md`（模板里有骨架）——这是给之后接着改的人（包括换了会话的你、团队里的其他人）看的项目说明：
    ```markdown
    # <应用名>
    ## 用途与使用者
@@ -38,14 +38,14 @@ metadata:
    ## 待办 / 已知问题
    ```
    每次发布前更新它（尤其是「关键决定」和「待办」），它会随源码一起保存。
-4. **写应用**：界面要完整可用，有加载中、空状态、出错状态；适配窄屏；文案用用户的语言；外观按下文「界面风格」，和 Studio 主界面一致。
-5. **构建并自查**：`npm run build`；需要看效果时 `npx vite preview --host 0.0.0.0 --port 4173` 后用 `preview_app` 预览。预览里连不上 Studio（`studio.ready()` 报错，模板会显示「请在 Pi Studio 的应用页里打开」），只有发布后在 Studio 里打开才能调用。
+4. **写应用**：界面要完整可用，有加载中、空状态、出错状态；适配窄屏；文案用用户的语言；外观按下文「界面风格」，和 Kumi 主界面一致。
+5. **构建并自查**：`npm run build`；需要看效果时 `npx vite preview --host 0.0.0.0 --port 4173` 后用 `preview_app` 预览。预览里连不上 Kumi（`kumi.ready()` 报错，模板会显示「请在 Pi Kumi 的应用页里打开」），只有发布后在 Kumi 里打开才能调用。
 6. **发布**：`publish_app`，`path` 填构建产物目录（例如 `/home/user/projects/<应用名>/dist`），`name` 填应用名，`changes` 写这一版做了什么（第一版写「首个版本：……」）。
-   `publish_app` 会自己去项目根目录（dist 的上一级）读 `studio-app.json` 和 `tools.js`。不要把它们复制进 dist：dist 里的文件都会公开。发布后应用自动安装并固定到侧边栏的「应用」里，告诉用户在那里打开，并说明它申请了哪些权限。
+   `publish_app` 会自己去项目根目录（dist 的上一级）读 `kumi-app.json` 和 `tools.js`。不要把它们复制进 dist：dist 里的文件都会公开。发布后应用自动安装并固定到侧边栏的「应用」里，告诉用户在那里打开，并说明它申请了哪些权限。
 7. **改进**：改代码、更新 `APP_NOTES.md` 后再次 `publish_app` 就是新版本（同一个会话里用同一个 name，或任何时候传 `appId`），`changes` 里用一两句话写这一版改了什么（会进版本历史）；使用者的安装和数据都保留。新版本多申请的权限要使用者下次打开时确认。
    发布会同时保存项目源码（项目根目录里除 `node_modules`、隐藏目录和构建目录以外的文件），所以之后在任何会话里都能用 `open_app_project` 接着改；结果里 `sourceSaved: false` 时说明原因（`sourceNote`），并提醒用户。
 
-## studio-app.json
+## kumi-app.json
 
 ```json
 {
@@ -69,13 +69,13 @@ metadata:
 
 | 权限 | SDK | 用途 |
 |---|---|---|
-| `user.read` | `studio.user.get()` | 使用者名字、所在工作空间、角色 |
-| `data.user` | `studio.data.user.get/set/list/delete` | 只属于当前使用者的数据（草稿、偏好、个人记录） |
-| `data.shared` | `studio.data.shared.*` | 工作空间里所有使用者共享的数据（看板、名单、公共记录）；查看者只能读 |
-| `assets.read` | `studio.assets.list()` / `read(id)` | 读取工作空间里的资产（HTML 页面、文件、应用） |
-| `assets.write` | `studio.assets.save({...})` | 把结果存成新资产 |
-| `agents.chat:<插槽>` | `studio.agents.chat(插槽, 输入, {onDelta})` | 以使用者身份让绑定的 Agent 干活，流式返回 |
-| `integrations.call:<集成标识>` | `studio.integrations.call(集成标识, 动作, 参数)` | 以使用者身份调用工作空间里的一个系统集成（见下文「调用系统集成」） |
+| `user.read` | `kumi.user.get()` | 使用者名字、所在工作空间、角色 |
+| `data.user` | `kumi.data.user.get/set/list/delete` | 只属于当前使用者的数据（草稿、偏好、个人记录） |
+| `data.shared` | `kumi.data.shared.*` | 工作空间里所有使用者共享的数据（看板、名单、公共记录）；查看者只能读 |
+| `assets.read` | `kumi.assets.list()` / `read(id)` | 读取工作空间里的资产（HTML 页面、文件、应用） |
+| `assets.write` | `kumi.assets.save({...})` | 把结果存成新资产 |
+| `agents.chat:<插槽>` | `kumi.agents.chat(插槽, 输入, {onDelta})` | 以使用者身份让绑定的 Agent 干活，流式返回 |
+| `integrations.call:<集成标识>` | `kumi.integrations.call(集成标识, 动作, 参数)` | 以使用者身份调用工作空间里的一个系统集成（见下文「调用系统集成」） |
 
 - `tools` / `network`：应用提供给 Agent 调用的工具与工具代码的出网白名单，见下一节；不需要就留空。`backend` 暂时为 null。
 
@@ -84,21 +84,21 @@ metadata:
 要读写外部平台，不要在应用里放密钥，用工作空间里的系统集成：集成定义了平台地址、认证方式和一组动作，凭据由使用者在「连接与能力 → 系统集成」里填写或授权，应用只说「调哪个集成的哪个动作」。
 
 1. 先确认集成存在且是「可用」状态，记下它的**标识**（slug，例如 `google-sheets`）和要用的**动作名**（例如 `append_row`）。可以在「连接与能力 → 系统集成」里看，开了「允许创建系统集成」的 Agent 也能用 `get_integration` 读出来。没有合适的集成，先让用户用集成构建助手建一个。
-2. `studio-app.json` 每个用到的集成声明一条权限：`"permissions": ["integrations.call:google-sheets"]`。授权按集成标识记录（规则见 integration-creator 技能第 4 步）。
+2. `kumi-app.json` 每个用到的集成声明一条权限：`"permissions": ["integrations.call:google-sheets"]`。授权按集成标识记录（规则见 integration-creator 技能第 4 步）。
 3. 调用：
 
 ```ts
-import { studio, StudioError } from "./studio-sdk.js";
+import { kumi, KumiError } from "./kumi-sdk.js";
 
 try {
-  const r = await studio!.integrations.call("google-sheets", "append_row", {
+  const r = await kumi!.integrations.call("google-sheets", "append_row", {
     spreadsheetId, range: "Sheet1!A1", valueInputOption: "USER_ENTERED", values: [[name, amount]],
   });
   // r = { ok, status, data, truncated }：status 是平台返回的 HTTP 状态，data 是响应（JSON 已解析）
   if (!r.ok) showError(`平台返回 ${r.status}`);
 } catch (e) {
-  if (e instanceof StudioError && e.code === "integration_not_connected") {
-    showHint("请先到 Studio 的「连接与能力 → 系统集成」里连接 Google Sheets，再回来重试");
+  if (e instanceof KumiError && e.code === "integration_not_connected") {
+    showHint("请先到 Kumi 的「连接与能力 → 系统集成」里连接 Google Sheets，再回来重试");
   } else showError((e as Error).message);
 }
 ```
@@ -109,14 +109,14 @@ try {
 - 其他错误：404 集成不存在或使用者看不到（被删、改了标识、放进了别人的私有目录）；409 且没有 code 是集成还在草稿状态；403 缺权限。
 - 响应超过 256 KB 会被截断（`truncated: true`，`data` 是截断后的文本），读接口尽量带上平台的筛选、分页参数。
 - 写操作（动作是 `write`）要求使用者对工作空间有编辑权限：查看者调写操作会收到 403，读操作照常。
-- `tools.js` 里同样可以用 `studio.integrations.call`；声明为 `read` 的工具只能调集成的读操作，调写操作会被拒绝（403）。
+- `tools.js` 里同样可以用 `kumi.integrations.call`；声明为 `read` 的工具只能调集成的读操作，调写操作会被拒绝（403）。
 
 ## 应用工具（让 Agent 也能用你的应用）
 
 应用可以声明工具：用户装好应用后，在「权限 → 给 Agent 用的工具」里勾选 Agent，那个 Agent 在任何对话里都能调用它们。
-工具代码跑在 Cloudflare 上（不在用户浏览器里），只接受 Studio 的签名调用。
+工具代码跑在 Cloudflare 上（不在用户浏览器里），只接受 Kumi 的签名调用。
 
-1. 在 `studio-app.json` 里声明：
+1. 在 `kumi-app.json` 里声明：
 
 ```json
 "tools": [
@@ -130,56 +130,56 @@ try {
 - `effect`：有副作用的写 `write`（每次调用都要用户确认），只读的写 `read`。
 - `network`：工具代码要访问的外部主机（精确主机名）。不在名单里的请求会被拦下（403）。
 
-2. 在 `studio-app.json` 旁边写 `tools.js`（单文件 ESM，不能 import 其他文件；需要依赖时先用 esbuild 打成单文件）：
+2. 在 `kumi-app.json` 旁边写 `tools.js`（单文件 ESM，不能 import 其他文件；需要依赖时先用 esbuild 打成单文件）：
 
 ```js
 export default {
-  async save_report({ week, text }, { studio }) {
-    await studio.data.user.set(`report:${week}`, { text, savedAt: Date.now() });
+  async save_report({ week, text }, { kumi }) {
+    await kumi.data.user.set(`report:${week}`, { text, savedAt: Date.now() });
     return { saved: true };
   },
-  async list_reports(_args, { studio }) {
-    return studio.data.user.list("report:");
+  async list_reports(_args, { kumi }) {
+    return kumi.data.user.list("report:");
   },
 };
 ```
 
-- 每个函数收到 `(args, { studio })`，返回值（可 JSON 序列化，≤ 256 KB）交给 Agent；抛出的错误信息也会交给 Agent。
-- `studio` 与前端 SDK 同一套能力、同一套权限（`studio.data`、`studio.assets`、`studio.user`、`studio.integrations`），以调用工具的那个用户的身份执行。
-  工具里不能调用 `studio.agents.chat`（会造成 Agent 与工具互相递归）；声明为 `read` 的工具只能读，不能写。
-  平台没有配置 Studio 公网地址时 `studio` 为 null，工具里要判断。
-- 单次调用 30 秒超时。没有文件系统；需要持久化就用 `studio.data`。
+- 每个函数收到 `(args, { kumi })`，返回值（可 JSON 序列化，≤ 256 KB）交给 Agent；抛出的错误信息也会交给 Agent。
+- `kumi` 与前端 SDK 同一套能力、同一套权限（`kumi.data`、`kumi.assets`、`kumi.user`、`kumi.integrations`），以调用工具的那个用户的身份执行。
+  工具里不能调用 `kumi.agents.chat`（会造成 Agent 与工具互相递归）；声明为 `read` 的工具只能读，不能写。
+  平台没有配置 Kumi 公网地址时 `kumi` 为 null，工具里要判断。
+- 单次调用 30 秒超时。没有文件系统；需要持久化就用 `kumi.data`。
 - 不要把密钥（第三方 API key 等）写进 tools.js：应用上架到商店后，快照里的代码会随应用分发。需要调用要鉴权的外部服务时，用系统集成（见上文「调用系统集成」）。
 
-## 界面风格：与 Studio 一致
+## 界面风格：与 Kumi 一致
 
-应用嵌在 Studio 的页面里运行，外观和主界面不一致会显得很突兀。模板的 `src/studio-theme.css` 是 Studio 自己的设计变量与组件样式，由平台生成，改了会和 Studio 脱节，所以不要修改。`main.ts` 第一行已经引入它：
+应用嵌在 Kumi 的页面里运行，外观和主界面不一致会显得很突兀。模板的 `src/kumi-theme.css` 是 Kumi 自己的设计变量与组件样式，由平台生成，改了会和 Kumi 脱节，所以不要修改。`main.ts` 第一行已经引入它：
 
 - 只用它提供的变量和类，不要自己定义颜色、字体、圆角、阴影，不要引入 Tailwind 主题色、Bootstrap、Material 等其他 UI 库的默认样式。需要额外样式时写在 `src/style.css`，取值只用 `var(--…)`。
 - 变量：表面 `--canvas`（页面底色）`--surface`（卡片）`--surface-2` `--hover` `--selected`；边框 `--border-strong`（控件）`--border-soft`（卡片）`--divider`；文字 `--ink` `--ink-2` `--ink-3` `--ink-4`；强调色 `--accent-ink` `--accent-soft`（只用于链接、焦点、少量强调）；状态 `--ok-bg/--ok-fg` `--warn-*` `--err-*` `--info-*`；字体 `--font-sans` `--font-serif`（只用于页面标题）`--font-mono`；圆角 `--radius-sm/md/lg/xl`；字号 `--text-caption/ui/body/heading/title-sm/title`。
 - 布局：`.page`（页面容器，窄内容加 `.page-narrow`）、`.page-header`、`.stack`（纵向间距）、`.row`（横向排列）、`.spacer`、`.divider`。
 - 文字：`.title`（衬线页面标题）、`.title-sm`、`.heading`、`.body`、`.muted`、`.caption`。
-- 组件：`<button>` 默认就是 Studio 的墨色主按钮，次要操作加 `.btn-secondary`，弱操作 `.btn-ghost`，危险 `.btn-danger`，小号 `.btn-sm`；`<input>` `<textarea>` `<select>` 直接就是 Studio 的输入框；`.field` + `<label>` + `.hint` 组成表单项；`.card`、`.list`（行列表）、`.badge` / `.badge-ok|warn|err|info`、`.alert` / `.alert-warn|err`、`.empty`（空状态）、`.spinner`、`.skeleton`、`<table>`。
+- 组件：`<button>` 默认就是 Kumi 的墨色主按钮，次要操作加 `.btn-secondary`，弱操作 `.btn-ghost`，危险 `.btn-danger`，小号 `.btn-sm`；`<input>` `<textarea>` `<select>` 直接就是 Kumi 的输入框；`.field` + `<label>` + `.hint` 组成表单项；`.card`、`.list`（行列表）、`.badge` / `.badge-ok|warn|err|info`、`.alert` / `.alert-warn|err`、`.empty`（空状态）、`.spinner`、`.skeleton`、`<table>`。
 - Agent 的回复：渲染成 HTML 后放进 `.prose`（与会话正文同一排版）；流式阶段的纯文本用 `.prose.prose-plain`。
 - 风格基调：暖白纸色底、细边框、克制的强调色、留白充足；正文 13–14px；不要渐变、大面积色块、浓重阴影和 emoji 装饰。
-- 换成 React / Vue 等框架时，同样在入口引入 `studio-theme.css`，组件用上面的类名。
+- 换成 React / Vue 等框架时，同样在入口引入 `kumi-theme.css`，组件用上面的类名。
 
-## SDK 要点（`src/studio-sdk.d.ts` 有完整类型）
+## SDK 要点（`src/kumi-sdk.d.ts` 有完整类型）
 
 ```ts
-import { studio } from "./studio-sdk.js";
-await studio!.ready();                                    // 先握手
-const r = await studio!.agents.chat("writer", prompt, {
+import { kumi } from "./kumi-sdk.js";
+await kumi!.ready();                                    // 先握手
+const r = await kumi!.agents.chat("writer", prompt, {
   onDelta: (t) => (out.textContent += t),                 // 流式文本
-  onEvent: (e) => { if (e.kind === "approval_pending") showHint(`等你在 Studio 顶部确认：${e.name}`); },
+  onEvent: (e) => { if (e.kind === "approval_pending") showHint(`等你在 Kumi 顶部确认：${e.name}`); },
 });
 // r = { sessionId, runId, status, text }；继续同一段对话传 { sessionId: r.sessionId }
 ```
 
-- 每次调用都可能失败（`StudioError`，带 `status`、按使用者语言写好的 `message`，有些还带 `code`）：403 多半是缺权限或用户撤销了授权，429 是调用太频繁，`code === "integration_not_connected"` 是使用者还没连接系统集成。界面上要把 message 展示出来。
-- Agent 需要确认的操作（发邮件、写外部系统……）由使用者在 Studio 页面顶部确认，应用只会收到 `approval_pending` 事件，不能替使用者确认。
+- 每次调用都可能失败（`KumiError`，带 `status`、按使用者语言写好的 `message`，有些还带 `code`）：403 多半是缺权限或用户撤销了授权，429 是调用太频繁，`code === "integration_not_connected"` 是使用者还没连接系统集成。界面上要把 message 展示出来。
+- Agent 需要确认的操作（发邮件、写外部系统……）由使用者在 Kumi 页面顶部确认，应用只会收到 `approval_pending` 事件，不能替使用者确认。
 - 数据值是 JSON，单个值 ≤ 256 KB；大内容存成资产（`assets.save`）。key 用有意义的名字，列表类数据用前缀（如 `report:2026-10-06`）配合 `list(prefix)`。
-- 应用运行在独立域名的 iframe 里：可以用 localStorage，但用户数据请用 `studio.data`，这样换设备也在。
+- 应用运行在独立域名的 iframe 里：可以用 localStorage，但用户数据请用 `kumi.data`，这样换设备也在。
 
 ## 质量标准
 

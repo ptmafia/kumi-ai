@@ -330,7 +330,7 @@ export type CatalogModel = {
 };
 export type CatalogProvider = { id: string; name: string; models: CatalogModel[] };
 
-/** 应用 manifest（studio-app.json），与 server/engine/apps/manifest.ts 的 AppManifest 同形 */
+/** 应用 manifest（kumi-app.json），与 server/engine/apps/manifest.ts 的 AppManifest 同形 */
 export type AppManifest = {
   manifestVersion: 1;
   name: string;

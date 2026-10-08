@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
-import { Bell, Clock, Compass, PanelLeftOpen, Search, Settings } from "lucide-react";
+import { Bell, Clock, Compass, MoreHorizontal, PanelLeftOpen, Search, Settings } from "lucide-react";
 import { AppIcon } from "@/features/apps/AppIcon";
+import { PINNED_VISIBLE } from "@/features/apps/AppSidebarSection";
 import type { Bootstrap } from "../../shared/types";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -112,11 +113,16 @@ export function SidebarRail({
         </RailButton>
       ))}
       <Divider />
-      {pinned.map((p) => (
+      {pinned.slice(0, PINNED_VISIBLE).map((p) => (
         <RailButton key={p.ref} label={p.name} active={route.name === "app" && route.ref === p.ref} onClick={() => go({ name: "app", ref: p.ref })}>
           <AppIcon name={p.name} iconUrl={p.iconUrl} className="size-4" />
         </RailButton>
       ))}
+      {pinned.length > PINNED_VISIBLE && (
+        <RailButton label={t("更多应用（{n}）", { n: pinned.length - PINNED_VISIBLE })} onClick={() => go({ name: "apps", tab: "installed" })}>
+          <MoreHorizontal />
+        </RailButton>
+      )}
       <RailButton label={t("探索应用")} active={route.name === "apps"} onClick={() => go({ name: "apps", tab: "discover" })}>
         <Compass />
       </RailButton>

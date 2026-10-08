@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Compass, MoreHorizontal } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ChevronDown, ChevronUp, Compass, MoreHorizontal } from "lucide-react";
 import type { PinnedApp } from "../../../shared/types";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -9,6 +9,9 @@ import { cn } from "@/lib/utils";
 import { AppIcon } from "./AppIcon";
 import { reorderRefs } from "./model";
 import { t } from "@/lib/i18n";
+
+/** 固定的应用最多直接显示几个（其余收进「更多」；收起的图标栏同样） */
+export const PINNED_VISIBLE = 5;
 
 const row =
   "relative flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-ui text-ink-2 outline-none transition-colors hover:bg-selected/60 hover:text-ink focus-visible:shadow-focus [&>svg]:size-4 [&>svg]:shrink-0";
@@ -31,6 +34,14 @@ export function AppSidebarSection({
   onReorder: (refs: PinnedApp["ref"][]) => void;
 }) {
   const sorted = [...pinned].sort((a, b) => a.position - b.position);
+  // 固定得多时只放前 PINNED_VISIBLE 个，其余收进「更多（n）」；当前打开的应用在收起的那部分里时直接展开
+  const hiddenActive = route.name === "app" && sorted.findIndex((p) => p.ref === route.ref) >= PINNED_VISIBLE;
+  const [expanded, setExpanded] = useState(hiddenActive);
+  const overflow = sorted.length - PINNED_VISIBLE;
+  useEffect(() => {
+    if (hiddenActive) setExpanded(true);
+  }, [hiddenActive]);
+  const visible = overflow > 0 && !expanded ? sorted.slice(0, PINNED_VISIBLE) : sorted;
   const [dragging, setDragging] = useState<string | null>(null);
   const drop = (target: PinnedApp["ref"] | null) => {
     if (!dragging) return;
@@ -42,7 +53,7 @@ export function AppSidebarSection({
     <>
       <p className="m-0 px-2.5 pt-3 pb-1 text-micro text-ink-3">{t("nav::应用")}</p>
       <ul aria-label={t("固定的应用")} className="m-0 flex list-none flex-col gap-px p-0">
-        {sorted.map((p) => {
+        {visible.map((p) => {
           const active = route.name === "app" && route.ref === p.ref;
           return (
             <li
@@ -78,6 +89,18 @@ export function AppSidebarSection({
           );
         })}
       </ul>
+      {overflow > 0 &&
+        (visible.length < sorted.length ? (
+          <button type="button" aria-expanded={false} onClick={() => setExpanded(true)} className={cn(row, "text-ink-3")}>
+            <ChevronDown />
+            <span className="min-w-0 flex-1 truncate">{t("更多（{n}）", { n: overflow })}</span>
+          </button>
+        ) : (
+          <button type="button" aria-expanded onClick={() => setExpanded(false)} className={cn(row, "text-ink-3")}>
+            <ChevronUp />
+            <span className="min-w-0 flex-1 truncate">{t("收起")}</span>
+          </button>
+        ))}
       {dragging && (
         // 拖到这里 = 放到最后
         <div aria-hidden className="h-2 rounded-sm bg-selected/60" onDragOver={(e) => e.preventDefault()} onDrop={() => drop(null)} />

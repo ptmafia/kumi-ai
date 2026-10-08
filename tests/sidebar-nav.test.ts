@@ -169,3 +169,32 @@ test("「最近」每条会话前有所属 Agent 的小标识（AgentAvatar 的�
   assert.match(html, /待审批/);
   assert.match(html, /truncate/);
 });
+
+// —— 固定的应用很多时 ——
+const pins = (n: number) => Array.from({ length: n }, (_, i) => ({ ref: `res:app${i}`, name: `应用${i}`, position: i, available: true, iconUrl: null }));
+
+test("侧栏「应用」：固定的应用最多显示 5 个（按固定顺序），其余收进「更多（n）」；不多于 5 个时没有「更多」", async () => {
+  const { AppSidebarSection } = await import("../src/features/apps/AppSidebarSection.tsx");
+  const html = renderToStaticMarkup(h(AppSidebarSection, { pinned: pins(12).reverse(), route: { name: "home" }, onUnpin: () => {}, onReorder: () => {} } as any));
+  order(html, ["应用0", "应用4", "更多（7）", "探索应用"]);
+  assert.doesNotMatch(html, /应用5</);
+  assert.equal(html.match(/draggable="true"/g)?.length, 5);
+  const few = renderToStaticMarkup(h(AppSidebarSection, { pinned: pins(5), route: { name: "home" }, onUnpin: () => {}, onReorder: () => {} } as any));
+  assert.doesNotMatch(few, /更多/);
+});
+
+test("侧栏「应用」：当前打开的是收起的那部分里的应用时直接展开全部（都能拖动排序），并给「收起」", async () => {
+  const { AppSidebarSection } = await import("../src/features/apps/AppSidebarSection.tsx");
+  const html = renderToStaticMarkup(h(AppSidebarSection, { pinned: pins(12), route: { name: "app", ref: "res:app9" }, onUnpin: () => {}, onReorder: () => {} } as any));
+  assert.match(html, /应用11</);
+  assert.equal(html.match(/draggable="true"/g)?.length, 12);
+  assert.match(html, />收起</);
+});
+
+test("收起的图标栏：固定的应用也最多 5 个，其余给「更多应用」去「探索应用 → 已安装」", async () => {
+  const { SidebarRail } = await import("../src/app/SidebarRail.tsx");
+  const html = renderToStaticMarkup(tip(h(SidebarRail, { data: fullBoot("owner", { apps: { pinned: pins(12) } }), route: { name: "home" }, refresh: noop, onExpand: () => {}, onSearch: () => {} })));
+  assert.match(html, /aria-label="应用4"/);
+  assert.doesNotMatch(html, /aria-label="应用5"/);
+  assert.match(html, /aria-label="更多应用（7）"/);
+});

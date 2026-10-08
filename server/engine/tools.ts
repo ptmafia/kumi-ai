@@ -224,6 +224,8 @@ export type ToolContext = {
   previews?: Map<string, (args: unknown, context?: ChordContext) => Promise<import("../../shared/cards/types.ts").PreviewView | undefined>>;
   /** 这次运行没有人能回答问题（Solo、API Key、应用 / 外部发起，server/engine/interactive.ts）：系统提示词据此加一段 */
   noOneToAnswer?: boolean;
+  /** 这次运行有没有 show_card（没有时系统提示词不列交互卡片的内置技能） */
+  showCard?: boolean;
   /** Phase 9：这次运行打开的沙箱（自建执行服务或内置 E2B）；没开起来就是 undefined，内置工具会返回 isError。 */
   env?: import("./sandbox").SandboxEnv;
   /**
@@ -1247,6 +1249,7 @@ export async function compileTools(
   const ui = await uiAvailability(tc, memoryCfg);
   // 没有人能回答问题的运行（Solo、API Key、应用 / 外部发起）：系统提示词加一段「按合理假设继续并写明假设」
   tc.noOneToAnswer = ui.noOneToAnswer;
+  tc.showCard = ui.showCard;
   if (ui.showCard) {
     tc.labels.set("show_card", "展示卡片");
     tc.approvalPolicy.set("show_card", () => false);

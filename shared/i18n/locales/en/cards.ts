@@ -141,5 +141,14 @@ const dict: Record<string, string> = {
   "查看者无法回答问题。": "Viewers can't answer questions.",
   "{n} 项等你处理": "{n} waiting for you",
   "提交失败，请稍后重试": "Couldn't submit. Try again later",
+  "什么时候用哪种卡片、卡片里的数字怎么引用、什么时候用表单向你提问。": "When to use which card, how numbers in cards cite their source, and when to ask you with a form.",
+  "营销看板": "Marketing dashboard",
+  "投放复盘、渠道分析、周报日报怎么组织：指标、趋势、明细与异常。": "How to lay out ad reviews, channel analysis and reports: metrics, trends, details and anomalies.",
+  "渠道预览": "Channel preview",
+  "在 Meta、Google Ads、邮件上发布前怎么预览、怎么让你确认，各渠道的字数与审核规则。": "How to preview and get your confirmation before publishing on Meta, Google Ads or email, plus each channel's length and review rules.",
+  "创意评审": "Creative review",
+  "多版文案怎么让你挑、什么时候请同事评审、评审意见回来后怎么改。": "How to let you choose between versions, when to ask colleagues for a review, and how to revise after feedback.",
+  "活动 brief": "Campaign brief",
+  "信息不全时用一张表单问齐目标、预算、时间、人群和渠道，再写 brief。": "When details are missing, ask for the goal, budget, dates, audience and channels in one form, then write the brief.",
 };
 export default dict;

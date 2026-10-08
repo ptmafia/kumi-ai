@@ -58,7 +58,7 @@ import { toolNeedsApproval } from "./tools";
 import { createPayloadHook, createTurnGuard } from "./generation";
 import { createAfterToolHook } from "./tool-hooks";
 import { NO_ONE_TO_ANSWER_PROMPT } from "./interactive";
-import { builtinSkillsFor } from "./builtin-skills";
+import { builtinSkillsFor, INTERACTIVE_SKILL_NAMES } from "./builtin-skills";
 import { skillResourcesFor, promptTemplatesFor } from "./skills-resources";
 import {
   modelFor,
@@ -448,7 +448,10 @@ export async function createHarness(
           }
         }
         try {
-          for (const builtin of await builtinSkillsFor(c, a.data)) if (!sk.some((s) => s.name === builtin.name)) sk.push(builtin);
+          // 没有卡片的运行（API Key、应用 / 外部发起）不列交互卡片的技能：它们教的工具这次用不了
+          const noCards = rec?.tc.showCard === false;
+          for (const builtin of await builtinSkillsFor(c, a.data))
+            if (!sk.some((s) => s.name === builtin.name) && !(noCards && (INTERACTIVE_SKILL_NAMES as readonly string[]).includes(builtin.name))) sk.push(builtin);
         } catch {
           /* 读不到就不列，不让系统提示词拼接失败 */
         }

@@ -24,6 +24,12 @@ export const BUILTIN_SKILL_TEXT: Record<string, { name: string; description: str
     name: msg("集成构建"),
     description: msg("查平台文档，起草接入外部平台的系统集成。Agent 打开「允许创建系统集成」后自动带上。"),
   },
+  // 交互卡片的五个内置技能：Agent 的「交互卡片」开着（默认）时自动带上
+  "kumi-cards": { name: msg("交互卡片"), description: msg("什么时候用哪种卡片、卡片里的数字怎么引用、什么时候用表单向你提问。") },
+  "marketing-dashboard": { name: msg("营销看板"), description: msg("投放复盘、渠道分析、周报日报怎么组织：指标、趋势、明细与异常。") },
+  "channel-preview": { name: msg("渠道预览"), description: msg("在 Meta、Google Ads、邮件上发布前怎么预览、怎么让你确认，各渠道的字数与审核规则。") },
+  "creative-review": { name: msg("创意评审"), description: msg("多版文案怎么让你挑、什么时候请同事评审、评审意见回来后怎么改。") },
+  "campaign-brief": { name: msg("活动 brief"), description: msg("信息不全时用一张表单问齐目标、预算、时间、人群和渠道，再写 brief。") },
 };
 
 type SkillLike = Pick<Resource, "name" | "data">;

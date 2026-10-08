@@ -9,7 +9,8 @@ import { agentCapabilities, agentModelLabel, isDemoAgent } from "@/app/agentInfo
 import { canEdit as canConfigure, canRun as canEditRole } from "@/app/permissions";
 import { SharedHome } from "./SharedHome";
 import { go } from "@/app/useRoute";
-import { t } from "@/lib/i18n";
+import { locale, t } from "@/lib/i18n";
+import { agentGroup } from "@/features/conversation/mentionAgents";
 import { Composer } from "@/features/conversation/Composer";
 import { setOutbox } from "@/features/conversation/outbox";
 import { addReference, type ReferenceRef } from "@/features/conversation/references";
@@ -124,6 +125,20 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
           references={references}
           onAddReference={canEdit ? addRef : undefined}
           onRemoveReference={(id) => setReferences((cur) => cur.filter((x) => x.id !== id))}
+          // 首页还没有会话：@ 选 Agent 等于在底栏换「用哪个 Agent 开始」，不产生点名（at-agent 设计 §2.1）
+          agentGroup={
+            canEdit && agents.length > 1
+              ? {
+                  forQuery: (q) =>
+                    agentGroup(
+                      agents.filter((a) => a.id !== agent?.id && !defaults.builderIds.includes(a.id)),
+                      { query: q, recentIds: data.recentAgentIds ?? [], popularIds: data.popularAgentIds ?? [], locale: locale() },
+                    ),
+                  onPick: (a) => choose(a.id),
+                  currentId: agent?.id,
+                }
+              : undefined
+          }
           agent={
             <AgentPicker
               agents={agents}

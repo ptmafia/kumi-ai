@@ -1,6 +1,6 @@
 import { formatBytes, isPreviewImage } from "../../../shared/attachments";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowUp, AtSign, BookOpen, Brain, ChevronDown, ChevronUp, CircleAlert, CornerDownLeft, FileText, Paperclip, Pencil, Plus, RotateCw, ShieldCheck, Square, X } from "lucide-react";
+import { ArrowUp, AtSign, BookOpen, Bot, Brain, ChevronDown, ChevronUp, CircleAlert, CornerDownLeft, FileText, Paperclip, Pencil, Plus, RotateCw, ShieldCheck, Square, X } from "lucide-react";
 import type { AgentConfig } from "../../../shared/types";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
@@ -25,7 +25,8 @@ import { selectedCommand, slashAt, splitArgs, type SlashCommand } from "./slash"
 import { SlashPicker } from "./SlashPicker";
 import { AttachmentIcon } from "./AttachmentIcon";
 import { ReferenceIcon } from "./ReferenceIcon";
-import { ReferencePicker } from "./ReferencePicker";
+import { ReferencePicker, type AgentGroupSource } from "./ReferencePicker";
+import { ResponderControl, ResponderPicker, type ResponderProps } from "./Responder";
 import type { PickerHandle } from "./ComposerPicker";
 import { mentionAt, removeMention, type ReferenceRef } from "./references";
 import { argsFromForm, formFromArgs, quoteArgs, templateSchema } from "./templateParams";
@@ -79,8 +80,14 @@ type Props = {
   unavailableReferences?: ReadonlySet<string>;
   /** 推理深度（只在模型支持推理时传）：value 为 null 表示跟随 Agent 设置；改了只对下一条消息生效 */
   reasoning?: { value: ReasoningLevel | null; agentLevel: ReasoningLevel; onChange: (v: ReasoningLevel | null) => void };
-  /** 确认方式（作用于这个会话）：只有能编辑 Agent 的人能改，其余只读显示 */
-  approval?: { value: ApprovalMode; canChange: boolean; onChange?: (v: ApprovalMode) => void };
+  /** 确认方式（作用于这个会话）：只有能编辑 Agent 的人能改，其余只读显示；note：悬停补充说明（点名的 Agent 用自己的设置时） */
+  approval?: { value: ApprovalMode; canChange: boolean; onChange?: (v: ApprovalMode) => void; note?: string };
+  /**
+   * 会话里 @ 点名 Agent（docs/superpowers/specs/2026-10-08-at-agent-design.md §2）：底栏的「谁来回答」。给了就替代 agent。
+   */
+  responder?: ResponderProps;
+  /** `@` 选择器最上面的「Agent」组（会话里是点名，首页是换开始用的 Agent）；不给就只列资产 */
+  agentGroup?: AgentGroupSource;
 };
 /** 输入框里的一个附件。previewUrl：图片的本地预览（blob:）；uploadId：上传成功后服务端给的 id */
 export type ComposerAttachment = {
@@ -118,6 +125,7 @@ export const APPROVAL_MODE_LABEL = Object.fromEntries(APPROVAL_MODES.map((m) => 
 
 /** 输入框上方弹出的东西：@ 资产选择、/ 技能与模板选择、模板参数表单（同一时间只有一个） */
 type Popup =
+  | { type: "agent" }
   | { type: "ref"; inline: true; at: { start: number; query: string } }
   | { type: "ref"; inline: false }
   | { type: "slash"; inline: true; at: { start: number; query: string } }
@@ -215,6 +223,19 @@ export function Composer(p: Props) {
     setPopup(null);
     focusText();
   };
+  /** @ 选择器里选了一个 Agent：去掉输入框里的「@查询词」（与选资产一致），交给调用方（会话里是点名，首页是换 Agent） */
+  const pickAgent = (a: Parameters<AgentGroupSource["onPick"]>[0]) => {
+    if (popup?.type === "ref" && popup.inline) {
+      const next = removeMention(text, popup.at);
+      setText(next.value);
+      focusText(next.caret);
+    } else focusText();
+    setPopup(null);
+    p.agentGroup?.onPick(a);
+  };
+  const agentSource: AgentGroupSource | undefined = p.agentGroup ? { ...p.agentGroup, onPick: pickAgent } : undefined;
+  const responder = p.responder;
+  const canAskOther = !!responder && responder.options.length > 0 && !responder.locked && !readonly && (p.mode === "idle" || p.mode === "sending");
   const pickReference = (r: ReferenceRef) => {
     if (popup?.type === "ref" && popup.inline) {
       const next = removeMention(text, popup.at);
@@ -256,9 +277,10 @@ export function Composer(p: Props) {
   const hint = limitHint ?? blocker ?? (p.hint === undefined ? (p.mode === "idle" ? sendHint(sendKey) : COMPOSER_HINT[p.mode]) : p.hint);
   const hasSkills = commands.some((c) => c.kind === "skill");
   const hasTemplates = commands.some((c) => c.kind === "template");
-  const plusMenu = !!p.onAttach || !!p.onAddReference || commands.length > 0;
+  const plusMenu = !!p.onAttach || !!p.onAddReference || commands.length > 0 || canAskOther;
   const chips = !!chosen || references.length > 0 || attachments.length > 0;
   const inlinePicker = popup && (popup.type === "ref" || popup.type === "slash") && popup.inline;
+  // 当前回答者的选择器（从底栏或「+」菜单打开）：自带搜索框，键盘在它自己的搜索框里
 
   return (
     <div
@@ -298,8 +320,22 @@ export function Composer(p: Props) {
       )}
       {popup && (
         <div className={cn("absolute inset-x-0 z-30", placement.side === "above" ? "bottom-full mb-2" : "top-full mt-2")}>
+          {popup.type === "agent" && responder && (
+            <ResponderPicker
+              {...responder}
+              maxHeight={placement.maxHeight}
+              onChange={(id) => {
+                setPopup(null);
+                focusText();
+                responder.onChange(id);
+              }}
+              onClose={closePopup}
+              handle={pickerHandle}
+            />
+          )}
           {popup.type === "ref" && canReference && (
             <ReferencePicker
+              agents={agentSource}
               maxHeight={placement.maxHeight}
               inline={popup.inline}
               query={popup.inline ? popup.at.query : undefined}
@@ -438,6 +474,13 @@ export function Composer(p: Props) {
                   <span className="text-micro text-ink-3">{t("也可以粘贴或拖进来")}</span>
                 </DropdownMenuItem>
               )}
+              {responder && responder.options.length > 0 && (
+                <DropdownMenuItem disabled={!canAskOther} title={responder.locked ?? undefined} onSelect={() => setPopup({ type: "agent" })}>
+                  <Bot />
+                  <span className="flex-1">{t("请其他 Agent 回答")}</span>
+                  <kbd className="font-sans text-micro text-ink-3">@</kbd>
+                </DropdownMenuItem>
+              )}
               {p.onAddReference && (
                 <DropdownMenuItem disabled={!canReference} onSelect={() => setPopup({ type: "ref", inline: false })}>
                   <AtSign />
@@ -475,7 +518,21 @@ export function Composer(p: Props) {
             }}
           />
         )}
-        {p.agent && <div className="flex min-w-0 shrink items-center">{p.agent}</div>}
+        {responder ? (
+          <div className="flex min-w-0 shrink items-center">
+            <ResponderControl
+              {...responder}
+              disabled={readonly}
+              onOpen={() => setPopup(popup?.type === "agent" ? null : { type: "agent" })}
+              onClear={() => {
+                responder.onChange(null);
+                focusText();
+              }}
+            />
+          </div>
+        ) : (
+          p.agent && <div className="flex min-w-0 shrink items-center">{p.agent}</div>
+        )}
         {p.reasoning && <ReasoningControl {...p.reasoning} disabled={readonly} />}
         {p.approval && <ApprovalControl {...p.approval} disabled={readonly} />}
         <span className="min-w-2 flex-1" />
@@ -541,7 +598,7 @@ function ReasoningControl({ value, agentLevel, onChange, disabled }: NonNullable
   );
 }
 
-function ApprovalControl({ value, canChange, onChange, disabled }: NonNullable<Props["approval"]> & { disabled?: boolean }) {
+function ApprovalControl({ value, canChange, onChange, disabled, note }: NonNullable<Props["approval"]> & { disabled?: boolean }) {
   const current = APPROVAL_MODES.find((m) => m.value === value) ?? APPROVAL_MODES[1];
   const readOnlyNote = t("只有能编辑这个 Agent 的人能改");
   const heading = t("确认方式 · 作用于这个会话");
@@ -554,7 +611,7 @@ function ApprovalControl({ value, canChange, onChange, disabled }: NonNullable<P
           disabled={disabled}
           data-approval-mode={value}
           aria-label={canChange ? t("确认方式：{mode}", { mode: current.label }) : t("确认方式：{mode}（只有能编辑这个 Agent 的人能改）", { mode: current.label })}
-          title={canChange ? heading : readOnlyNote}
+          title={note ?? (canChange ? heading : readOnlyNote)}
           className={cn(BAR_BUTTON, value === "solo" && "text-warn-fg hover:text-warn-fg")}
         >
           <ShieldCheck className="size-3.5" />

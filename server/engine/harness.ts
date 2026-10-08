@@ -270,6 +270,35 @@ export function harnessRetryPolicy(
     baseDelayMs: 1000 + Math.floor(random() * 1000),
   };
 }
+/**
+ * 一个 Agent 的请求选项（harness 级的 streamOptions / retry 与 lane 级的 thinkingLevel）：createHarness 构造时用主 Agent 的，
+ * 之后每次运行 wiring 按「这次运行的 Agent」用 harness.setStreamOptions / setRetryPolicy 对齐——@ 点名的 Agent 可能是另一个
+ * 服务商（OpenRouter 归属 header、缓存保留、重试次数都跟连接走）。
+ *
+ * streamOptionsFor() 的返回类型是 pi-ai 的 SimpleStreamOptions（给旧运行时的 streamFn 用），字段集合比
+ * AgentHarnessStreamOptions 更宽——尤其 headers 的类型是 ProviderHeaders（值允许 string|null，用 null 表示删除某个
+ * header），而 AgentHarnessStreamOptions.headers 要求纯 Record<string,string>。这里逐字段显式挑出 Harness 认识的那几个，
+ * 而不是整体展开/断言，避免类型不匹配掩盖真实的字段差异。reasoning 属于 AgentHarnessOptions 顶层的 thinkingLevel，
+ * 不是 AgentHarnessStreamOptions 的字段——两者是不同的选项面，必须拆开传。
+ */
+export function harnessStreamConfig(
+  providerResource: Resource | null,
+  cfg: AgentConfig,
+): { streamOptions: AgentHarnessStreamOptions; thinkingLevel: ReturnType<typeof streamOptionsFor>["reasoning"]; retry: RetryPolicy } {
+  // demo 从不发起真实网络请求，重试没有意义
+  if (!providerResource || cfg.providerId === "demo") return { streamOptions: {}, thinkingLevel: undefined, retry: { enabled: true, maxRetries: 0, baseDelayMs: 1000 } };
+  const raw = streamOptionsFor(providerResource, cfg);
+  return {
+    streamOptions: {
+      ...(raw.cacheRetention !== undefined ? { cacheRetention: raw.cacheRetention } : {}),
+      ...(raw.maxRetries !== undefined ? { maxRetries: raw.maxRetries } : {}),
+      ...(raw.headers ? { headers: raw.headers as Record<string, string> } : {}),
+    },
+    thinkingLevel: raw.reasoning,
+    retry: harnessRetryPolicy(providerResource.data.maxRetries),
+  };
+}
+
 export async function createHarness(
   ctx: Context,
   agent: Resource<AgentConfig>,
@@ -387,29 +416,7 @@ export async function createHarness(
     models = (await createKumiModels(ctx)) as MutableModels;
     model = resolveAgentModel(models, providerResource, cfg);
 
-    const rawStreamOptions = streamOptionsFor(providerResource, cfg);
-    // streamOptionsFor() 的返回类型是 pi-ai 的 SimpleStreamOptions（给旧运行时的
-    // streamFn 用），字段集合比 AgentHarnessStreamOptions 更宽——尤其 headers 的
-    // 类型是 ProviderHeaders（值允许 string|null，用 null 表示删除某个
-    // header），而 AgentHarnessStreamOptions.headers 要求纯
-    // Record<string,string>。这里逐字段显式挑出 Harness 认识的那几个，而不是
-    // 整体展开/断言，避免类型不匹配掩盖真实的字段差异。reasoning 属于
-    // AgentHarnessOptions 顶层的 thinkingLevel，不是 AgentHarnessStreamOptions
-    // 的字段——两者是不同的选项面，必须拆开传。
-    streamOptions = {
-      ...(rawStreamOptions.cacheRetention !== undefined
-        ? { cacheRetention: rawStreamOptions.cacheRetention }
-        : {}),
-      ...(rawStreamOptions.maxRetries !== undefined
-        ? { maxRetries: rawStreamOptions.maxRetries }
-        : {}),
-      ...(rawStreamOptions.headers
-        ? { headers: rawStreamOptions.headers as Record<string, string> }
-        : {}),
-    };
-    thinkingLevel = rawStreamOptions.reasoning;
-
-    retry = harnessRetryPolicy(providerResource.data.maxRetries);
+    ({ streamOptions, thinkingLevel, retry } = harnessStreamConfig(providerResource, cfg));
   }
 
   for (const extra of extraAgents) {
@@ -417,8 +424,10 @@ export async function createHarness(
       if (!models.getProvider(DEMO_PROVIDER_ID)) registerDemoProvider(models, extra.data, undefined, undefined);
       continue;
     }
-    const extraProvider = await resource(ctx, extra.data.providerId, "provider");
-    resolveAgentModel(models, extraProvider, extra.data);
+    // 模型连接已删除 / 不可用的参与者或子 Agent：不注册它的模型（真用到它时 setModel 报 model_unavailable），
+    // 不让一个旧参与者拖垮整个会话（会话里 @ 点名：参与者是会话里回答过的所有 Agent）
+    const extraProvider = await resource(ctx, extra.data.providerId, "provider").catch(() => null);
+    if (extraProvider) resolveAgentModel(models, extraProvider, extra.data);
   }
 
   const { harness } = await AgentHarness.create(
@@ -479,7 +488,7 @@ export async function createHarness(
           }
         }
         try {
-          const prompt = buildSystemPrompt(promptCfg, sk, mem, subs, rec?.tc.sandboxSkills);
+          const prompt = buildSystemPrompt(promptCfg, sk, mem, subs, rec?.tc.sandboxSkills, rec?.mention);
           // 没有人能回答问题（API Key、应用 / 外部发起；Solo 已有自己的一节）：按合理假设继续并写明假设（交互卡片 §3.1）
           return rec?.tc.noOneToAnswer && promptCfg.soloMode !== true ? prompt + NO_ONE_TO_ANSWER_PROMPT : prompt;
         } catch (e) {

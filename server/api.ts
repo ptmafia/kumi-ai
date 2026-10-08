@@ -1322,10 +1322,11 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       }
       if (method === "POST" && parts[2] === "resend") {
         const b = parse(
-          z.object({ entryId: z.string().min(1), input: z.string().trim().min(1).max(30000).optional() }),
+          // agentId（会话里 @ 点名，at-agent 设计 §4.6）：不传 = 沿用原消息的回答者，null = 改回主 Agent，字符串 = 改由它回答
+          z.object({ entryId: z.string().min(1), input: z.string().trim().min(1).max(30000).optional(), agentId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).nullable().optional() }),
           await json(req, 100000),
         );
-        return send(res, await resendFrom(ctx, s.id, b.entryId, b.input), 201);
+        return send(res, await resendFrom(ctx, s.id, b.entryId, b.input, b.agentId), 201);
       }
       if (method === "PATCH" && parts[2] === "entries" && parts[3]) {
         const b = parse(z.object({ label: z.string().max(60).nullable() }), await json(req, 5000));
@@ -1395,6 +1396,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
               reasoningLevel: z.enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"]).optional(),
               // 卡片动作（交互卡片 §3.6）：用户在卡片上的选择连同按钮发给 Agent；input 可以补一句话
               cardAction: cardActionSchema.optional(),
+              // 这一条由哪个 Agent 回答（会话里 @ 点名，docs/superpowers/specs/2026-10-08-at-agent-design.md）：
+              // 不传或等于主 Agent 时由主 Agent 回答；校验见 server/engine/mention.ts
+              agentId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
             })
             .refine((v) => [v.input, v.skill, v.template, v.cardAction].filter((x) => x !== undefined).length >= 1, {
               message: msg("需要 input、skill 或 template 之一"),
@@ -1435,7 +1439,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
                 ...extras,
               };
         const summary = runRequestSummary(request);
-        const runId = await dispatchRun(ctx, s.agentId, s.id, request);
+        const runId = await dispatchRun(ctx, b.agentId ?? s.agentId, s.id, request);
         // 在会话里显式调用 app-creator：登记「制作中」（docs/superpowers/specs/2026-10-07-app-creation-design.md §4）；登记失败不影响运行
         if (b.skill === "app-creator")
           await registerBuild(ctx, { sessionId: s.id, title: NEW_SESSION_NAMES.includes(s.name) ? Array.from(b.input ?? "").slice(0, 40).join("") || s.name : s.name, mode: "describe", reopen: true }).catch((e) =>

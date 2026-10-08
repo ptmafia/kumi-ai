@@ -7,6 +7,7 @@
  */
 import { stripAttachmentsBlock, type AttachmentRef } from "./attachments";
 import { stripCardActionBlock, type CardActionBlock } from "./card-action";
+import { stripMentionBlock, type MentionRef } from "./mention";
 
 /** 能被引用的资产类型：内容类（页面、文件、消息）与目录（一组内容的范围） */
 export const REFERENCE_KINDS = ["page", "file", "message", "folder"] as const;
@@ -38,10 +39,11 @@ export function stripReferencesBlock(text: string): { text: string; refs: Refere
   return { text: text.slice(0, i), refs };
 }
 
-/** 用户消息正文 → 用户原文 + 附件 + 引用 + 卡片动作（点卡片按钮发出的消息，shared/card-action.ts） */
-export function splitUserContent(content: string): { text: string; files: AttachmentRef[]; refs: ReferenceRef[]; cardAction?: CardActionBlock } {
+/** 用户消息正文 → 用户原文 + 附件 + 引用 + 卡片动作（点卡片按钮发出的消息，shared/card-action.ts）+ 点名的 Agent（shared/mention.ts） */
+export function splitUserContent(content: string): { text: string; files: AttachmentRef[]; refs: ReferenceRef[]; cardAction?: CardActionBlock; mention?: MentionRef } {
   const a = stripAttachmentsBlock(content);
   const r = stripReferencesBlock(a.text);
   const c = stripCardActionBlock(r.text);
-  return { text: c.text, files: a.files, refs: r.refs, ...(c.action ? { cardAction: c.action } : {}) };
+  const m = stripMentionBlock(c.text);
+  return { text: m.text, files: a.files, refs: r.refs, ...(c.action ? { cardAction: c.action } : {}), ...(m.mention ? { mention: m.mention } : {}) };
 }

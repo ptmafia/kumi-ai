@@ -141,7 +141,7 @@ test("限定了 Agent 的 API Key：只看得到范围内 Agent 的会话", asyn
 
 test("bootstrap：不带会话全量；「最近」只有真实会话（未归档，最多 30 个）；运行中的会话带运行状态", async () => {
   await updateRows("sessions", { id: oDebug }, { activeRun: "run_waiting" });
-  await insertRow("runs", { id: "run_waiting", workspaceId: ws, sessionId: oDebug, status: "awaiting_approval", mode: "live", snapshot: "{}", createdAt: Date.now() });
+  await insertRow("runs", { id: "run_waiting", workspaceId: ws, agentId: agentA, sessionId: oDebug, status: "awaiting_approval", mode: "live", snapshot: "{}", createdAt: Date.now() });
   const b = (await O("/bootstrap")).body;
   assert.equal(b.sessions, undefined, "不再带会话全量");
   assert.equal(b.runs, undefined, "不再带最近 100 条运行");
@@ -153,7 +153,7 @@ test("bootstrap：不带会话全量；「最近」只有真实会话（未归�
   assert.equal(typeof light.body.unreadNotifications, "number");
   // 别人私有会话在跑：不出现在我的运行中列表里
   await updateRows("sessions", { id: sPrivate }, { activeRun: "run_other" });
-  await insertRow("runs", { id: "run_other", workspaceId: ws, sessionId: sPrivate, status: "running", mode: "live", snapshot: "{}", createdAt: Date.now() });
+  await insertRow("runs", { id: "run_other", workspaceId: ws, agentId: agentA, sessionId: sPrivate, status: "running", mode: "live", snapshot: "{}", createdAt: Date.now() });
   assert.deepEqual((await O("/sessions/active")).body.active.map((s: any) => s.id), [oDebug]);
   assert.deepEqual((await SATO("/sessions/active")).body.active.map((s: any) => s.id), [sPrivate]);
   await updateRows("sessions", { id: sPrivate }, { activeRun: null });
@@ -162,12 +162,12 @@ test("bootstrap：不带会话全量；「最近」只有真实会话（未归�
 
 test("bootstrap.agentRuns7d：近 7 天每个 Agent 的运行次数，只数自己看得到的会话", async () => {
   const t = Date.now();
-  await insertRow("runs", { id: "run_a1", workspaceId: ws, sessionId: o1, status: "completed", mode: "live", snapshot: "{}", createdAt: t - 1000 });
-  await insertRow("runs", { id: "run_a2", workspaceId: ws, sessionId: o2, status: "completed", mode: "live", snapshot: "{}", createdAt: t - 2000 });
-  await insertRow("runs", { id: "run_old", workspaceId: ws, sessionId: o2, status: "completed", mode: "live", snapshot: "{}", createdAt: t - 8 * 86400_000 });
-  await insertRow("runs", { id: "run_priv", workspaceId: ws, sessionId: sPrivate, status: "completed", mode: "live", snapshot: "{}", createdAt: t - 1000 });
+  await insertRow("runs", { id: "run_a1", workspaceId: ws, agentId: agentA, sessionId: o1, status: "completed", mode: "live", snapshot: "{}", createdAt: t - 1000 });
+  await insertRow("runs", { id: "run_a2", workspaceId: ws, agentId: agentA, sessionId: o2, status: "completed", mode: "live", snapshot: "{}", createdAt: t - 2000 });
+  await insertRow("runs", { id: "run_old", workspaceId: ws, agentId: agentA, sessionId: o2, status: "completed", mode: "live", snapshot: "{}", createdAt: t - 8 * 86400_000 });
+  await insertRow("runs", { id: "run_priv", workspaceId: ws, agentId: agentA, sessionId: sPrivate, status: "completed", mode: "live", snapshot: "{}", createdAt: t - 1000 });
   const b = (await O("/bootstrap")).body;
-  // run_waiting（调试会话）也算 A 的运行
+  // run_waiting（调试会话）也算 A 的运行；按 runs.agentId 计（会话里 @ 点名的回答记在被点名的 Agent 名下）
   assert.equal(b.agentRuns7d[agentA], 3);
   assert.equal(b.agentRuns7d[agentB] ?? 0, 0);
 });

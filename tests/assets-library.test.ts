@@ -29,7 +29,7 @@ const item = (o: any) => ({ id: "a1", kind: "page", name: "方案", description:
 
 test("listPath：浏览目录按 parentId；搜索与「我的 / 共享 / 回收站」不分目录；类型可以叠加；没选类型时限定资产库类型", () => {
   const all = new URLSearchParams(listPath({ scope: "all", kind: "all", q: "" }).split("?")[1]);
-  assert.equal(all.get("kind"), LIBRARY_KINDS.join(","));
+  assert.equal(all.get("kind"), LIBRARY_KINDS.filter((k) => k !== "conversation").join(","), "根目录默认不列会话（K-10）");
   assert.equal(all.get("parentId"), null);
   assert.ok(!LIBRARY_KINDS.includes("provider"), "模型连接不进资产库");
   for (const k of ["tool", "mcp", "memory"] as const) assert.ok(LIBRARY_KINDS.includes(k), `${k} 进资产库（spec 治理 §9.2）`);
@@ -168,4 +168,31 @@ test("公开范围、回收站倒计时、删除确认的固定短标题（日�
   const long = "很长的名字".repeat(20);
   for (const c of [copy({ kind: "page", name: long, deletedAt: null }), copy({ kind: "page", name: long, deletedAt: 1 }), copy({ kind: "agent", name: long, deletedAt: null })])
     assert.ok(!c.title.includes(long), "标题里不放名字：" + c.title);
+});
+
+test("K-10：资产库默认不列会话（含调试会话）——根目录、「我的」、搜索都不带 conversation；目录里、共享给我、回收站、按类型选会话时照常", async () => {
+  const kinds = (o: any) => new URLSearchParams(listPath(o).split("?")[1]).get("kind")!.split(",");
+  const without = LIBRARY_KINDS.filter((k) => k !== "conversation");
+  assert.deepEqual(kinds({ scope: "all", kind: "all", q: "" }), without);
+  assert.deepEqual(kinds({ scope: "mine", kind: "all", q: "" }), without);
+  assert.deepEqual(kinds({ folderId: "f1", scope: "all", kind: "all", q: "周报" }), without, "搜索也不带会话");
+  assert.deepEqual(kinds({ folderId: "f1", scope: "all", kind: "all", q: "" }), LIBRARY_KINDS, "放进目录的会话是有意整理的，照常列出");
+  assert.deepEqual(kinds({ scope: "shared", kind: "all", q: "" }), LIBRARY_KINDS);
+  assert.deepEqual(kinds({ scope: "trash", kind: "all", q: "" }), LIBRARY_KINDS);
+  assert.deepEqual(kinds({ scope: "all", kind: "conversation", q: "" }), ["conversation"]);
+  const { kindOptions } = await import("../src/features/assets/library.ts");
+  assert.equal(kindOptions({ scope: "all", q: "" })[0].label, "所有类型（不含会话）");
+  assert.equal(kindOptions({ scope: "all", q: "", folderId: "f1" })[0].label, "所有类型");
+  assert.ok(kindOptions({ scope: "all", q: "" }).some((o) => o.value === "conversation"), "类型筛选里仍可选会话");
+});
+
+test("K-09：「分享」列——单独分享给成员时写人数，不再只写「私有」；「我的权限」可查看 / 可编辑 / 可管理", async () => {
+  const { exposureOf, PERMISSION_LABEL } = await import("../src/features/assets/library.ts");
+  assert.equal(exposureOf({ visibility: "private", exposure: "private", grants: 2 }).label, "分享给 2 位成员");
+  assert.equal(exposureOf({ visibility: "private", exposure: "private", grants: 1 }).label, "分享给 1 位成员");
+  assert.equal(exposureOf({ visibility: "private", exposure: "private", grants: 0 }).label, "私有");
+  assert.equal(exposureOf({ visibility: "private", exposure: "folder", grants: 2 }).label, "跟随目录，另分享给 2 位成员");
+  assert.equal(exposureOf({ visibility: "private", exposure: "folder" }).label, "跟随目录");
+  assert.equal(exposureOf({ visibility: "view", exposure: "members", grants: 3 }).label, "成员可查看", "全体成员已经能看，不再写人数");
+  assert.deepEqual([PERMISSION_LABEL.view, PERMISSION_LABEL.edit, PERMISSION_LABEL.manage], ["可查看", "可编辑", "可管理"]);
 });

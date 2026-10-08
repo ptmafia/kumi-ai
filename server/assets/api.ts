@@ -4,7 +4,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { In } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { AssetMessages, Assets, Memberships, Sessions, Users } from "../db/entities.ts";
+import { AssetGrants, AssetMessages, Assets, Memberships, Sessions, Users } from "../db/entities.ts";
 import { detectTextLocale, NEW_SESSION_NAMES } from "../../shared/i18n/index.ts";
 import { audit, fail, parse, requireEdit, type Context } from "../store";
 import { ASSET_KINDS, stripInlineMarkdown, type AssetKind } from "./codecs";
@@ -106,7 +106,19 @@ async function ownerNames(ids: string[]): Promise<Map<string, string>> {
 
 const DAY = 86_400_000;
 
-function item(a: AssetMeta & { permission: string }, names: Map<string, string>, exposure: Map<string, Exposure>) {
+/** 每个资产单独分享给了几位成员（K-09：列表「分享」列写「分享给 2 位成员」而不是「私有」）；不含资产所有者自己 */
+async function grantCounts(list: { id: string; ownerId: string }[]): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  const owner = new Map(list.map((a) => [a.id, a.ownerId]));
+  const ids = [...owner.keys()];
+  for (let i = 0; i < ids.length; i += 500) {
+    const rows = await repo(AssetGrants).find({ where: { assetId: In(ids.slice(i, i + 500)) }, select: { assetId: true, userId: true } });
+    for (const g of rows) if (g.userId !== owner.get(g.assetId)) out.set(g.assetId, (out.get(g.assetId) ?? 0) + 1);
+  }
+  return out;
+}
+
+function item(a: AssetMeta & { permission: string }, names: Map<string, string>, exposure: Map<string, Exposure>, grants: Map<string, number>) {
   return {
     id: a.id,
     kind: a.kind,
@@ -126,13 +138,14 @@ function item(a: AssetMeta & { permission: string }, names: Map<string, string>,
     // 回收站里的条目：哪天被保留期清理彻底删除
     purgeAt: a.deletedAt ? Number(a.deletedAt) + TRASH_DAYS * DAY : null,
     exposure: exposure.get(a.id) ?? (a.visibility === "private" ? "private" : "members"),
+    grants: grants.get(a.id) ?? 0,
   };
 }
 
 /** 一批资产 → 对外形状：所有者名字与链接暴露程度各一次批量查询 */
 async function present(ctx: Context, list: (AssetMeta & { permission: string })[]) {
-  const [names, exposure] = await Promise.all([ownerNames(list.map((a) => a.ownerId)), exposureOf(ctx.workspaceId, list)]);
-  return list.map((a) => item(a, names, exposure));
+  const [names, exposure, grants] = await Promise.all([ownerNames(list.map((a) => a.ownerId)), exposureOf(ctx.workspaceId, list), grantCounts(list)]);
+  return list.map((a) => item(a, names, exposure, grants));
 }
 const presentOne = async (ctx: Context, a: AssetMeta & { permission: string }) => (await present(ctx, [a]))[0];
 

@@ -27,7 +27,8 @@ import { joinList } from "../connections/model";
 import { TransferDialog } from "./TransferDialog";
 import {
   FOLDER_PICKER_LIMIT,
-  KIND_OPTIONS,
+  kindOptions,
+  PERMISSION_LABEL,
   SCOPE_OPTIONS,
   SCOPE_TITLE,
   TRASHABLE,
@@ -220,7 +221,7 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {KIND_OPTIONS.map((o) => (
+              {kindOptions({ folderId, scope, q }).map((o) => (
                 <SelectItem key={o.value} value={o.value}>
                   {o.label}
                 </SelectItem>
@@ -273,7 +274,8 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
             <span className="w-4 shrink-0" />
             <span className="min-w-0 flex-1">{t("名称")}</span>
             <span className="hidden w-28 shrink-0 min-[1100px]:block">{t("所有者")}</span>
-            <span className="hidden w-44 shrink-0 min-[1100px]:block">{t("公开范围")}</span>
+            <span className="hidden w-44 shrink-0 min-[1100px]:block">{t("column::分享")}</span>
+            <span className="hidden w-20 shrink-0 min-[1100px]:block">{t("我的权限")}</span>
             <span className="w-36 shrink-0 text-right">{trash ? t("彻底删除倒计时") : t("更新时间")}</span>
             <span className={trash ? "w-40 shrink-0" : "w-8 shrink-0"} />
           </div>
@@ -304,6 +306,9 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
                 </span>
                 <span className="hidden w-28 shrink-0 truncate text-caption text-ink-3 min-[1100px]:block">{item.ownerName || "—"}</span>
                 <ExposureLabel item={item} className="hidden w-44 shrink-0 text-caption text-ink-3 min-[1100px]:inline-flex" />
+                <span className="hidden w-20 shrink-0 truncate text-caption text-ink-3 min-[1100px]:block" title={t("我的权限：{permission}", { permission: PERMISSION_LABEL[item.permission] })}>
+                  {PERMISSION_LABEL[item.permission]}
+                </span>
                 {trashed && days != null ? (
                   <span className="w-36 shrink-0 text-right text-caption whitespace-nowrap text-ink-3" title={t("移到回收站：{time}", { time: formatFullTime(time) })}>
                     {purgeCountdown(days)}

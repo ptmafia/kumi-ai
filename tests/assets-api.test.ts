@@ -139,6 +139,21 @@ test("plainExcerpt / messageAssetName：去 Markdown 的摘要不超过上限、
   assert.equal(messageAssetName("新会话", "## 标题\n正文", t), "标题");
 });
 
+test("K-09：列表与详情带单独分享的人数 grants（不含所有者），分享给两人后不再只显示「私有」", async () => {
+  const page = await addResource(alice, "artifact", "单独分享", { format: "html", content: "<p/>", description: "", agentId: "", sessionId: "" });
+  const grants = async (cookie: string) => {
+    const list = (await call(cookie, "/assets?flat=1&kind=page")).body.items.find((x: any) => x.id === page.id);
+    const detail = (await call(cookie, `/assets/${page.id}`)).body.asset;
+    assert.equal(list.grants, detail.grants);
+    return { grants: list.grants, exposure: list.exposure, permission: list.permission };
+  };
+  assert.deepEqual(await grants(ALICE), { grants: 0, exposure: "private", permission: "manage" });
+  const OWNER_ID = "u_aa_owner";
+  await call(ALICE, `/assets/${page.id}/sharing`, "PUT", { grants: [{ userId: "u_aa_bob", permission: "view" }, { userId: OWNER_ID, permission: "edit" }] });
+  assert.deepEqual(await grants(ALICE), { grants: 2, exposure: "private", permission: "manage" });
+  assert.deepEqual(await grants(BOB), { grants: 2, exposure: "private", permission: "view" });
+});
+
 test("链接暴露程度：列表与详情的 exposure = public > members > link > private", async () => {
   const OWNER = await cookieOf("u_aa_owner");
   const page = await addResource(alice, "artifact", "暴露测试", { format: "html", content: "<p/>", description: "", agentId: "", sessionId: "" });

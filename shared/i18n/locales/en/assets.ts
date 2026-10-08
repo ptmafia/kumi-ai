@@ -246,7 +246,6 @@ const dict: Record<string, string> = {
   "移到回收站？": "Move to Trash?",
   "已恢复": "Restored",
   "回收站里的内容在移入 {n} 天后自动彻底删除。": "Items in Trash are permanently deleted {n} days after they're moved here.",
-  "公开范围": "Access",
   "彻底删除倒计时": "Deleted in",
   "更新时间": "Updated",
   "移到回收站：{time}": "Moved to Trash: {time}",
@@ -325,5 +324,12 @@ const dict: Record<string, string> = {
   "跟随所在目录（你无权查看这个目录）：{who}": "Follows its folder (you can't view that folder): {who}",
   "你无权查看的上级目录上授权的人没有列出。": "People granted access on parent folders you can't view are not listed.",
   "kind::系统集成": "Integration",
+  "我的权限": "My access",
+  "我的权限：{permission}": "My access: {permission}",
+  "所有类型（不含会话）": "All types (excluding conversations)",
+  "无权限": "No access",
+  "跟随目录，另分享给 {n} 位成员": "Follows folder, also shared with {n} members",
+  "分享给 {n} 位成员": "Shared with {n} members",
+  "column::分享": "Sharing",
 };
 export default dict;

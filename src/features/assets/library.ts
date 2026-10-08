@@ -24,6 +24,8 @@ export type LibraryItem = {
   purgeAt?: number | null;
   /** 最高暴露程度（server/assets/links.ts exposureOf）：公开链接 > 全体成员 > 空间内链接 > 私有 */
   exposure?: Exposure;
+  /** 单独分享给了几位成员（不含所有者；K-09） */
+  grants?: number;
 };
 
 export type Exposure = "public" | "members" | "link" | "folder" | "private";
@@ -68,17 +70,36 @@ export const KIND_OPTIONS: { value: LibraryKindFilter; label: string }[] = [
   ...(["page", "file", "app", "template", "evalset", "message", "table", "conversation", "agent", "skill", "tool", "mcp", "integration", "memory"] as const).map((k) => ({ value: k, label: KIND_LABEL[k] })),
 ];
 
+/**
+ * 「所有类型」要不要排除会话（K-10）：每个会话（含调试会话）都是资产，混在产出里会把资产库淹没。
+ * 根目录、「我的」、搜索默认不列会话（会话在「全部会话」页里）；放进目录的、共享给我的、回收站里的照常列出；
+ * 类型筛选里选「会话」时只看会话。
+ */
+export const hidesConversations = (o: { folderId?: string; scope: LibraryScope; q: string }) => o.scope === "mine" || (o.scope === "all" && (!o.folderId || !!o.q.trim()));
+
+/** 类型下拉：排除会话时「所有类型」写明 */
+export function kindOptions(o: { folderId?: string; scope: LibraryScope; q: string }): { value: LibraryKindFilter; label: string }[] {
+  if (!hidesConversations(o)) return KIND_OPTIONS;
+  return KIND_OPTIONS.map((x) => (x.value === "all" ? { ...x, label: t("所有类型（不含会话）") } : x));
+}
+
+/** 「我的权限」（K-09）：公开范围说的是别人，这里说当前用户自己能做什么 */
+export const PERMISSION_LABEL: Record<AssetPermission, string> = { none: t("无权限"), view: t("可查看"), edit: t("可编辑"), manage: t("可管理") };
+
 export const VISIBILITY_SHORT: Record<AssetVisibility, string> = { private: t("私有"), view: t("成员可查看"), edit: t("成员可编辑") };
 
 /**
  * 「公开范围」的显示（日文评审 #4）：按最高暴露程度——有公开链接时不能再写「私有」。
  * tone = warn 时用地球图标 + 警示色（任何人无需登录都能看）。
  */
-export function exposureOf(item: Pick<LibraryItem, "visibility" | "exposure">): { label: string; tone: "warn" | "normal"; exposure: Exposure } {
+export function exposureOf(item: Pick<LibraryItem, "visibility" | "exposure" | "grants">): { label: string; tone: "warn" | "normal"; exposure: Exposure } {
   const e: Exposure = item.exposure ?? (item.visibility === "private" ? "private" : "members");
+  const n = item.grants ?? 0;
   if (e === "public") return { label: t("有公开链接（任何人可查看）"), tone: "warn", exposure: e };
   if (e === "link") return { label: t("知道链接的成员"), tone: "normal", exposure: e };
-  if (e === "folder") return { label: t("跟随目录"), tone: "normal", exposure: e };
+  // 单独分享给了成员（K-09）：不能再写「私有」
+  if (e === "folder") return { label: n ? t("跟随目录，另分享给 {n} 位成员", { n }) : t("跟随目录"), tone: "normal", exposure: e };
+  if (e === "private" && n) return { label: t("分享给 {n} 位成员", { n }), tone: "normal", exposure: e };
   return { label: VISIBILITY_SHORT[e === "members" && item.visibility === "private" ? "view" : item.visibility], tone: "normal", exposure: e };
 }
 
@@ -114,7 +135,7 @@ export const TRASHABLE: AssetKind[] = ["folder", "page", "file", "message", "con
  */
 export function listPath(o: { folderId?: string; scope: LibraryScope; kind: LibraryKindFilter; q: string; cursor?: string | null }): string {
   const p = new URLSearchParams();
-  p.set("kind", o.kind === "all" ? LIBRARY_KINDS.join(",") : o.kind);
+  p.set("kind", o.kind === "all" ? (hidesConversations(o) ? LIBRARY_KINDS.filter((k) => k !== "conversation") : LIBRARY_KINDS).join(",") : o.kind);
   if (o.scope !== "all") p.set("scope", o.scope);
   if (o.q.trim()) p.set("q", o.q.trim());
   else if (o.scope === "all" && o.folderId) p.set("parentId", o.folderId);

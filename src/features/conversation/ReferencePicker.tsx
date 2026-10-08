@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
-import { ChevronLeft, ChevronRight, Search } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { api, workspaceId } from "@/api";
-import { Spinner } from "@/components/ui/spinner";
 import { formatDay } from "@/lib/format";
 import { readStorage, writeStorage } from "@/lib/storage";
 import { cn } from "@/lib/utils";
@@ -10,6 +9,9 @@ import { formatBytes } from "../../../shared/attachments";
 import { pickerPath, readRecentRefs, REFERENCE_FILTERS, visibleRefsPath, type ReferenceFilter, type ReferenceKind, type ReferenceRef } from "./references";
 
 import { ReferenceIcon, REFERENCE_KIND_LABEL } from "./ReferenceIcon";
+import { PickerBadge, PickerFrame, PickerGroup, PickerLoading, PickerNote, PickerOption, pickerKeyAction, stepActive, type PickerAction, type PickerHandle } from "./ComposerPicker";
+
+export { pickerKeyAction, type PickerAction, type PickerHandle };
 
 /** 选择列表里的一项（GET /assets 的列表项里用到的字段） */
 export type PickerItem = { id: string; kind: ReferenceKind; name: string; description: string; updatedAt: number; size: number };
@@ -20,21 +22,6 @@ export function withoutRecent<T extends { id: string }>(items: T[], recent: Refe
   const seen = new Set(recent.map((r) => r.id));
   return items.filter((i) => !seen.has(i.id));
 }
-
-export type PickerAction = "up" | "down" | "pick" | "enter" | "back" | "close";
-/** 键盘 → 动作：↑↓ 换项、Enter / Tab 选中、→ 进目录（当前项是目录时）、← 回上一级（在目录里时）、Esc 关闭 */
-export function pickerKeyAction(key: string, o: { activeIsFolder?: boolean; inFolder?: boolean } = {}): PickerAction | null {
-  if (key === "ArrowDown") return "down";
-  if (key === "ArrowUp") return "up";
-  if (key === "Enter" || key === "Tab") return "pick";
-  if (key === "ArrowRight") return o.activeIsFolder ? "enter" : null;
-  if (key === "ArrowLeft") return o.inFolder ? "back" : null;
-  if (key === "Escape") return "close";
-  return null;
-}
-
-/** 输入框把键盘事件交给打开着的选择列表：处理了返回 true（调用方 preventDefault） */
-export type PickerHandle = { key: (key: string) => boolean };
 
 type ViewProps = {
   maxHeight?: number;
@@ -62,38 +49,25 @@ type ViewProps = {
   searchRef?: Ref<HTMLInputElement>;
 };
 
-const ROW = "flex w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left outline-none";
-
-/** 资产选择的界面（无状态）：搜索框 / 类型筛选 / 面包屑 / 最近使用 / 列表 / 加载更多 */
+/** 资产选择的界面（无状态）：搜索框 / 类型筛选 / 面包屑 / 最近使用 / 列表 / 加载更多（外观与键盘与 / 选择共用 ComposerPicker） */
 export function ReferencePickerView(p: ViewProps) {
   const showRecent = !p.query.trim() && !p.trail.length && p.filter === "all" && p.recent.length > 0;
   const recent = showRecent ? p.recent : [];
   const listId = "reference-picker-list";
   // key 按区块 + id（不用序号）：进出目录时「最近使用」出现 / 消失，序号会整体移动，按钮被重建，正在点的那个会脱离文档
-  const row = (r: { id: string; kind: ReferenceKind; name: string }, i: number, meta: string, section: "recent" | "list") => {
-    const active = i === p.activeIndex;
-    const chosen = p.selectedIds.has(r.id);
-    return (
-      <li key={`${section}:${r.id}`} className="flex items-center gap-1">
-        <div
-          role="option"
-          id={`${listId}-${i}`}
-          aria-selected={active}
-          onMouseDown={(e) => {
-            e.preventDefault();
-            p.onPick({ id: r.id, kind: r.kind, name: r.name });
-          }}
-          onMouseEnter={() => p.onHover(i)}
-          className={cn(ROW, active ? "bg-surface-2 text-ink" : "text-ink-2 hover:bg-surface-2")}
-        >
-          <ReferenceIcon kind={r.kind} className="size-4 shrink-0 text-ink-3" />
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-ui">{r.name}</span>
-            {meta && <span className="block truncate text-micro text-ink-3">{meta}</span>}
-          </span>
-          {chosen && <span className="shrink-0 rounded-xs bg-accent-soft px-1.5 py-0.5 text-micro text-accent-ink">{t("已引用")}</span>}
-        </div>
-        {r.kind === "folder" && (
+  const row = (r: { id: string; kind: ReferenceKind; name: string }, i: number, meta: string, section: "recent" | "list") => (
+    <PickerOption
+      key={`${section}:${r.id}`}
+      id={`${listId}-${i}`}
+      active={i === p.activeIndex}
+      icon={<ReferenceIcon kind={r.kind} className="size-4 shrink-0 text-ink-3" />}
+      label={r.name}
+      meta={meta}
+      badge={p.selectedIds.has(r.id) ? <PickerBadge>{t("已引用")}</PickerBadge> : undefined}
+      onPick={() => p.onPick({ id: r.id, kind: r.kind, name: r.name })}
+      onHover={() => p.onHover(i)}
+      trailing={
+        r.kind === "folder" ? (
           <button
             type="button"
             aria-label={t("进入目录 {name}", { name: r.name })}
@@ -106,38 +80,14 @@ export function ReferencePickerView(p: ViewProps) {
           >
             <ChevronRight className="size-4" />
           </button>
-        )}
-      </li>
-    );
-  };
+        ) : undefined
+      }
+    />
+  );
   const itemMeta = (it: PickerItem) =>
     [REFERENCE_KIND_LABEL[it.kind], it.kind === "folder" ? "" : formatBytes(it.size), formatDay(it.updatedAt), it.description].filter(Boolean).join(" · ");
-  return (
-    <div className="flex max-h-[min(420px,60vh)] flex-col overflow-hidden rounded-xl border border-border-strong bg-surface shadow-pop" style={p.maxHeight ? { maxHeight: p.maxHeight } : undefined} data-reference-picker>
-      {p.inline ? (
-        <div className="flex items-center gap-2 border-b border-divider px-3 py-2 text-caption text-ink-3">
-          <span className="font-medium text-ink-2">{t("引用资产")}</span>
-          <span className="min-w-0 truncate">{p.query ? t("搜索「{q}」", { q: p.query }) : t("继续输入名字搜索")}</span>
-        </div>
-      ) : (
-        <div className="flex items-center gap-2 border-b border-divider px-3 py-2">
-          <Search className="size-4 shrink-0 text-ink-3" aria-hidden />
-          <input
-            ref={p.searchRef}
-            autoFocus
-            role="combobox"
-            aria-expanded
-            aria-controls={listId}
-            aria-activedescendant={`${listId}-${p.activeIndex}`}
-            aria-label={t("搜索资产")}
-            placeholder={t("搜索资产：页面、文件、消息、目录")}
-            value={p.query}
-            onChange={(e) => p.onQuery(e.target.value)}
-            onKeyDown={p.onKey}
-            className="min-w-0 flex-1 bg-transparent text-ui text-ink outline-none placeholder:text-ink-4"
-          />
-        </div>
-      )}
+  const toolbar = (
+    <>
       <div className="flex flex-wrap items-center gap-1 px-2 pt-2" role="group" aria-label={t("按类型筛选")}>
         {REFERENCE_FILTERS.map((f) => (
           <button
@@ -173,38 +123,51 @@ export function ReferencePickerView(p: ViewProps) {
           <span className="min-w-0 truncate">{[t("资产库"), ...p.trail.map((f) => f.name)].join(" / ")}</span>
         </div>
       )}
-      <ul id={listId} role="listbox" aria-label={t("可以引用的资产")} className="m-0 min-h-0 flex-1 list-none overflow-y-auto p-1.5">
-        {showRecent && <li className="px-2.5 pt-1 pb-0.5 text-micro font-medium text-ink-3">{t("最近使用")}</li>}
-        {recent.map((r, i) => row(r, i, REFERENCE_KIND_LABEL[r.kind], "recent"))}
-        {showRecent && <li className="px-2.5 pt-2 pb-0.5 text-micro font-medium text-ink-3">{t("资产库")}</li>}
-        {p.items.map((it, i) => row(it, recent.length + i, itemMeta(it), "list"))}
-        {p.status === "loading" && (
-          <li className="flex items-center justify-center py-4">
-            <Spinner />
-          </li>
-        )}
-        {p.status === "error" && <li className="px-2.5 py-3 text-caption text-err-fg">{p.error || t("加载失败，请稍后重试")}</li>}
-        {p.status === "ready" && !p.items.length && !recent.length && (
-          <li className="px-2.5 py-4 text-center text-caption text-ink-3">{p.query.trim() ? t("没有找到能引用的内容，换个关键词试试") : t("没有找到能引用的内容")}</li>
-        )}
-        {p.hasMore && p.status === "ready" && (
-          <li>
-            <button
-              type="button"
-              disabled={p.loadingMore}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                p.onMore();
-              }}
-              className="w-full rounded-md px-2.5 py-1.5 text-caption text-accent-ink outline-none hover:bg-surface-2 disabled:text-ink-4"
-            >
-              {p.loadingMore ? t("加载中…") : t("加载更多")}
-            </button>
-          </li>
-        )}
-      </ul>
-      <p className="m-0 border-t border-divider px-3 py-1.5 text-micro text-ink-3">{t("↑↓ 选择 · Enter 引用 · → 进入目录 · Esc 关闭")}</p>
-    </div>
+    </>
+  );
+  return (
+    <PickerFrame
+      data-reference-picker
+      title={t("引用资产")}
+      label={t("可以引用的资产")}
+      inline={p.inline}
+      query={p.query}
+      searchLabel={t("搜索资产")}
+      searchPlaceholder={t("搜索资产：页面、文件、消息、目录")}
+      onQuery={p.onQuery}
+      onKey={p.onKey}
+      searchRef={p.searchRef}
+      listId={listId}
+      activeId={`${listId}-${p.activeIndex}`}
+      maxHeight={p.maxHeight}
+      toolbar={toolbar}
+      footer={t("↑↓ 选择 · Enter 引用 · → 进入目录 · Esc 关闭")}
+    >
+      {showRecent && <PickerGroup first title={t("最近使用")} />}
+      {recent.map((r, i) => row(r, i, REFERENCE_KIND_LABEL[r.kind], "recent"))}
+      {showRecent && <PickerGroup title={t("资产库")} />}
+      {p.items.map((it, i) => row(it, recent.length + i, itemMeta(it), "list"))}
+      {p.status === "loading" && <PickerLoading />}
+      {p.status === "error" && <PickerNote tone="error">{p.error || t("加载失败，请稍后重试")}</PickerNote>}
+      {p.status === "ready" && !p.items.length && !recent.length && (
+        <PickerNote>{p.query.trim() ? t("没有找到能引用的内容，换个关键词试试") : t("没有找到能引用的内容")}</PickerNote>
+      )}
+      {p.hasMore && p.status === "ready" && (
+        <li>
+          <button
+            type="button"
+            disabled={p.loadingMore}
+            onMouseDown={(e) => {
+              e.preventDefault();
+              p.onMore();
+            }}
+            className="w-full rounded-md px-2.5 py-1.5 text-caption text-accent-ink outline-none hover:bg-surface-2 disabled:text-ink-4"
+          >
+            {p.loadingMore ? t("加载中…") : t("加载更多")}
+          </button>
+        </li>
+      )}
+    </PickerFrame>
   );
 }
 
@@ -317,11 +280,11 @@ export function ReferencePicker(p: {
     switch (a) {
       case "down":
         if (!options.length) return false;
-        setActive((i) => (i + 1) % options.length);
+        setActive((i) => stepActive(i, 1, options.length));
         return true;
       case "up":
         if (!options.length) return false;
-        setActive((i) => (i - 1 + options.length) % options.length);
+        setActive((i) => stepActive(i, -1, options.length));
         return true;
       case "pick":
         if (!current) return false;

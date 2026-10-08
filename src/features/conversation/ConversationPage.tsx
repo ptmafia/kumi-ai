@@ -7,7 +7,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { Skeleton } from "@/components/ui/skeleton";
 import { SessionActionItems, useSessionActions } from "@/app/sessionActions";
 import { go } from "@/app/useRoute";
-import { ApprovalBanner } from "./ApprovalBanner";
+import { RunStatusLine, lastTurnSteps, runStatusCounts } from "@/features/conversation/RunStatusLine";
 import { ArtifactSplit, type OpenArtifact } from "./ArtifactSplit";
 import { Composer } from "./Composer";
 import { ReferenceScopeButton } from "./ReferenceScope";
@@ -21,7 +21,6 @@ import { useComposerPrefill } from "@/lib/composerBus";
 import { AddToSetDialog, StartEvalDialog } from "../evals/parts";
 import { Transcript } from "./Transcript";
 import { emptySessionStarters } from "./starters";
-import { useApprovalInView } from "./useApprovalInView";
 import { useConversation } from "./useConversation";
 import { useStickToBottom } from "./useStickToBottom";
 import { t } from "@/lib/i18n";
@@ -45,7 +44,6 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
   // M9：稳定引用，资产分栏的 Esc 监听不随每个流式 token 重新注册
   const closeArtifact = useCallback(() => setOpen(null), []);
   const { atBottom, scrollToBottom } = useStickToBottom(scrollEl);
-  const approvalInView = useApprovalInView(scrollEl, c.live.approvals.map((a) => a.actionId).join());
 
   if (c.status === "notFound")
     return (
@@ -164,7 +162,8 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
           )}
           <div className="mx-auto w-full max-w-[720px]">
             {/* 查看者处理不了审批，不提示"等你确认" */}
-            {canEdit && live.approvals.length > 0 && !approvalInView && <ApprovalBanner count={live.approvals.length} scrollRoot={scrollEl} />}
+            {/* 运行状态条：运行中显示几个步骤在跑、几个失败、几项待确认，点了跳过去（查看者处理不了确认，不显示） */}
+            {canEdit && <RunStatusLine running={live.running} counts={runStatusCounts(lastTurnSteps(c.transcript.turns), live.approvals.length)} scrollRoot={scrollEl} />}
             {canEdit && <QueuePanel items={live.queue} onCancel={c.cancelQueued} />}
             <Composer {...c.composer} onUnarchive={canEdit ? () => actions.run("unarchive", session) : undefined} />
           </div>

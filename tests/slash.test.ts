@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseSlash, matchCommands, commandsFor, type SlashCommand } from "../src/features/conversation/slash.ts";
+import { parseSlash, filterCommands, slashAt, commandsFor, type SlashCommand } from "../src/features/conversation/slash.ts";
 
 const commands: SlashCommand[] = [
-  { kind: "template", name: "weekly", description: "周报" },
-  { kind: "template", name: "welcome", description: "" },
-  { kind: "skill", name: "campaign-analysis", description: "分析营销活动表现" },
+  { kind: "template", group: "template", name: "weekly", description: "周报" },
+  { kind: "template", group: "template", name: "welcome", description: "" },
+  { kind: "skill", group: "bound", name: "campaign-analysis", description: "分析营销活动表现" },
 ];
 
 test("parseSlash：/name 参数… 拆成名字、余下文本与 shell 风格参数；不是斜杠命令返回 null", () => {
@@ -16,22 +16,29 @@ test("parseSlash：/name 参数… 拆成名字、余下文本与 shell 风格�
   assert.equal(parseSlash(" /x"), null, "只认开头的斜杠");
 });
 
-test("matchCommands：按名字前缀匹配（大小写不敏感），完整输入时只剩精确项；不是斜杠命令返回空", () => {
-  assert.deepEqual(matchCommands("/we", commands).map((c) => c.name), ["weekly", "welcome"]);
-  assert.deepEqual(matchCommands("/WEEK", commands).map((c) => c.name), ["weekly"]);
-  assert.deepEqual(matchCommands("/weekly 市场部", commands), [], "选定命令（名字后有空格）后菜单收起");
-  assert.deepEqual(matchCommands("/weekly ", commands), [], "从菜单选中后草稿是「/名字 」，菜单要收起");
-  assert.deepEqual(matchCommands("/nope", commands), []);
-  assert.deepEqual(matchCommands("普通消息", commands), []);
-  assert.equal(matchCommands("/", commands).length, 3, "只有斜杠时列出全部");
+test("filterCommands：用共用匹配函数（名称 > 描述，完全相同 > 前缀 > 包含）；没有关键词时原样返回", () => {
+  assert.deepEqual(filterCommands("we", commands).map((c) => c.name), ["weekly", "welcome"]);
+  assert.deepEqual(filterCommands("WEEK", commands).map((c) => c.name), ["weekly"]);
+  assert.deepEqual(filterCommands("营销", commands).map((c) => c.name), ["campaign-analysis"], "描述也能搜到");
+  assert.deepEqual(filterCommands("nope", commands), []);
+  assert.equal(filterCommands("", commands).length, 3);
+});
+
+test("slashAt：/ 在开头或空白后、到光标为止没有空白时唤起选择；路径（a/b）、已经打完空格的不算", () => {
+  assert.deepEqual(slashAt("/", 1), { start: 0, query: "" });
+  assert.deepEqual(slashAt("帮我 /we", 6), { start: 3, query: "we" });
+  assert.equal(slashAt("A/B 测试", 2), null);
+  assert.equal(slashAt("/weekly 市场部", 11), null);
+  assert.equal(slashAt("/usr/bin", 8), null, "第二个斜杠之后不再算");
+  assert.deepEqual(slashAt("第一行\n/re", 7), { start: 4, query: "re" });
 });
 
 test("commandsFor：模板来自 Agent 配置，技能来自已绑定的技能资源", () => {
   const agent = { id: "a", data: { skillIds: ["s1", "s_gone"], promptTemplates: [{ name: "weekly", description: "周报", content: "x" }] } } as any;
   const resources = [{ id: "s1", kind: "skill", name: "campaign-analysis", data: { description: "分析营销活动表现" } }] as any;
   assert.deepEqual(commandsFor(agent, resources), [
-    { kind: "template", name: "weekly", description: "周报" },
-    { kind: "skill", name: "campaign-analysis", description: "分析营销活动表现" },
+    { kind: "template", group: "template", name: "weekly", description: "周报", template: { name: "weekly", description: "周报", content: "x" } },
+    { kind: "skill", group: "bound", name: "campaign-analysis", description: "分析营销活动表现" },
   ]);
   assert.deepEqual(commandsFor(undefined, resources), []);
 });
@@ -46,12 +53,25 @@ test("I7：looksLikeCommand 只认「/名字」形态——路径、带斜杠的
   assert.equal(looksLikeCommand("普通消息"), false);
 });
 
-test("M1：matchCommands 精确匹配的命令排在最前面（/foo 不会选中 foobar）", () => {
+test("M1：精确匹配的命令排在最前面（/foo 不会选中 foobar）", () => {
   const cmds: SlashCommand[] = [
-    { kind: "template", name: "foobar", description: "" },
-    { kind: "skill", name: "foo", description: "" },
+    { kind: "template", group: "template", name: "foobar", description: "" },
+    { kind: "skill", group: "bound", name: "foo", description: "" },
   ];
-  assert.deepEqual(matchCommands("/foo", cmds).map((c) => c.name), ["foo", "foobar"]);
+  assert.deepEqual(filterCommands("foo", cmds).map((c) => c.name), ["foo", "foobar"]);
+});
+
+test("commandsFor：没绑定、但我看得到的技能也列出来（排在已绑定之后、按名称），标为临时使用；内置技能的资源不在其中", () => {
+  const agent = { id: "a", data: { skillIds: ["s1"], promptTemplates: [] } } as any;
+  const resources = [
+    { id: "s1", kind: "skill", name: "campaign-analysis", data: { description: "分析" } },
+    { id: "s3", kind: "skill", name: "weekly-report", data: { description: "周报" } },
+    { id: "s2", kind: "skill", name: "ad-copy", data: { description: "写文案" } },
+    { id: "s4", kind: "skill", name: "skill-creator", data: { description: "内置", frontmatter: { metadata: { builtin: "true" } } } },
+    { id: "a2", kind: "agent", name: "别的 Agent", data: {} },
+  ] as any;
+  const list = commandsFor(agent, resources);
+  assert.deepEqual(list.map((c) => [c.group, c.name]), [["bound", "campaign-analysis"], ["other", "ad-copy"], ["other", "weekly-report"]]);
 });
 
 test("commandsFor：可用的内置技能（app-creator 等）也列出来，与已绑定的同名技能去重；内置技能的说明用界面文案（走查 K-21）", async () => {
@@ -63,8 +83,8 @@ test("commandsFor：可用的内置技能（app-creator 等）也列出来，与
     { name: "skill-creator", description: "创建技能" },
   ];
   assert.deepEqual(commandsFor(agent, resources, builtin), [
-    { kind: "skill", name: "app-creator", description: "工作空间里的副本" },
-    { kind: "skill", name: "skill-creator", description: BUILTIN_SKILL_TEXT["skill-creator"].description },
+    { kind: "skill", group: "bound", name: "app-creator", description: "工作空间里的副本" },
+    { kind: "skill", group: "bound", name: "skill-creator", description: BUILTIN_SKILL_TEXT["skill-creator"].description },
   ]);
 });
 

@@ -477,7 +477,6 @@ const dict: Record<string, string> = {
   "还没有成功的试调用，建议先在「试调用」里试一次": "No successful test call yet. Try one in \"Try it\" first.",
   "audit::发布系统集成": "Published integration",
   "audit::把系统集成改回草稿": "Reverted integration to draft",
-  "引用只能随普通消息发送，不能配合模板或技能命令": "References can only be sent with a regular message, not with a template or skill command",
   "一条消息最多引用 {n} 项": "A message can reference at most {n} items",
   "引用的内容不存在，或你没有查看权限，请移除后再发送": "A referenced item no longer exists or you don't have view access. Remove it and send again",
   "只能引用页面、文件、消息和目录": "You can only reference pages, files, messages, and folders",

@@ -2,8 +2,8 @@
  * 会话内容区（从 ConversationPage 抽出，spec §7.2–§7.5）：消息轮次、Agent 署名、步骤组、文本、审批卡、
  * 提示与错误、资产卡片、"正在思考"、空状态。页面（variant="page"）和 M2 编辑器的调试窄栏（"panel"）共用。
  * 两者只在两处不同：容器宽度与留白（variant），以及资产的打开方式（onOpenArtifact 由调用方决定）。
- * 滚动容器不在这里：调用方包一层可滚动的容器，贴底跟随（useStickToBottom）与审批提示条
- * （useApprovalInView）都挂在那一层上。数据由 useConversation 的 transcript 字段给出，原样展开即可。
+ * 滚动容器不在这里：调用方包一层可滚动的容器，贴底跟随（useStickToBottom）与运行状态条
+ * 都挂在那一层上。数据由 useConversation 的 transcript 字段给出，原样展开即可。
  */
 import { Fragment, memo, useMemo, useRef } from "react";
 import type { AgentConfig, Resource, ArtifactConfig } from "../../../shared/types";

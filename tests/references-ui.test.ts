@@ -58,6 +58,9 @@ test("发送载荷：消息带上引用的资产 id（与附件的 upload id 并
   assert.deepEqual(runBody("总结一下", { references: [{ id: "artifact_a" }, { id: "folder_b" }] }), { input: "总结一下", references: ["artifact_a", "folder_b"] });
   assert.deepEqual(runBody("hi", { attachments: [{ id: "up_1" }], references: [] }), { input: "hi", attachments: ["up_1"] });
   assert.deepEqual(runBody("hi"), { input: "hi" });
+  // / 与 @ 同用：技能或模板命令也能带引用、附件；推理深度只在改过时带上
+  assert.deepEqual(runBody({ skill: "ad-copy", input: "写三条" }, { references: [{ id: "artifact_a" }], reasoningLevel: "high" }), { skill: "ad-copy", input: "写三条", references: ["artifact_a"], reasoningLevel: "high" });
+  assert.deepEqual(runBody({ template: "weekly", args: ["销售部"] }, { attachments: [{ id: "up_1" }], reasoningLevel: null }), { template: "weekly", args: ["销售部"], attachments: ["up_1"] });
 });
 
 test("键盘：↑↓ 换项、Enter / Tab 选中、→ 进目录、← 回上一级、Esc 关闭", () => {
@@ -127,7 +130,7 @@ test("资产选择：@ 唤起时不显示搜索框（查询词就是 @ 后面的
 
 const render = (props: any) => renderToStaticMarkup(h(Composer, { value: "", onChange: noop, placeholder: "回复…", onSend: noop, onSteer: noop, onStop: noop, mode: "idle", ...props }));
 
-test("Composer：有「引用资产」按钮；引用标签（类型图标 + 名字、可移除）显示在输入框上方，并提示引用的内容会写进会话", () => {
+test("Composer：「+」菜单里有「引用资产」（也可以输入 @）；引用标签（类型图标 + 名字、可移除）显示在输入框上方，并提示引用的内容会写进会话", () => {
   const html = render({
     value: "总结一下",
     onAddReference: noop,
@@ -137,7 +140,7 @@ test("Composer：有「引用资产」按钮；引用标签（类型图标 + 名
       { id: "folder_1", kind: "folder", name: "市场资料" },
     ],
   });
-  assert.match(html, /aria-label="引用资产"/);
+  assert.match(html, /aria-label="添加附件、引用资产、使用技能或模板"/);
   assert.match(html, /aria-label="引用的资产"/);
   assert.match(html, /Q3 投放复盘/);
   assert.match(html, /aria-label="移除引用 市场资料"/);

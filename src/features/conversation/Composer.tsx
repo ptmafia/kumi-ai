@@ -1,27 +1,41 @@
 import { formatBytes, isPreviewImage } from "../../../shared/attachments";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowUp, AtSign, BookOpen, ChevronUp, CircleAlert, CornerDownLeft, FileText, Paperclip, RotateCw, Square, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ArrowUp, AtSign, BookOpen, Brain, ChevronDown, ChevronUp, CircleAlert, CornerDownLeft, FileText, Paperclip, Pencil, Plus, RotateCw, ShieldCheck, Square, X } from "lucide-react";
+import type { AgentConfig } from "../../../shared/types";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
+import { defaultsOf, validateFormValues, type FormError, type FormValues } from "../../../shared/schema-form.ts";
+import { TemplateParamsForm } from "./TemplateParamsForm";
 import { cn } from "@/lib/utils";
 import { COMPOSER_HINT, SEND_KEY_STORAGE, composerLimitHint, parseSendKey, pasteIntent, pickerPlacement, sendHint, shouldSubmitOnKey, type ComposerMode, type SendKey } from "./composerMode";
 import { isImeComposing } from "@/lib/ime";
 import { readStorage, writeStorage } from "@/lib/storage";
-import { matchCommands, selectedCommand, type SlashCommand } from "./slash";
-import { SlashMenu } from "./SlashMenu";
+import { selectedCommand, slashAt, splitArgs, type SlashCommand } from "./slash";
+import { SlashPicker } from "./SlashPicker";
 import { AttachmentIcon } from "./AttachmentIcon";
 import { ReferenceIcon } from "./ReferenceIcon";
-import { ReferencePicker, type PickerHandle } from "./ReferencePicker";
+import { ReferencePicker } from "./ReferencePicker";
+import type { PickerHandle } from "./ComposerPicker";
 import { mentionAt, removeMention, type ReferenceRef } from "./references";
+import { argsFromForm, formFromArgs, quoteArgs, templateSchema } from "./templateParams";
+import { REASONING_OPTIONS } from "@/features/agents/runtime";
 import { t } from "@/lib/i18n";
+
+import type { ApprovalMode } from "../../../shared/approval-mode";
+
+export type ReasoningLevel = AgentConfig["reasoningLevel"];
+export type { ApprovalMode };
 
 type Props = {
   value: string;
@@ -33,14 +47,14 @@ type Props = {
   onStop: () => void;
   onUnarchive?: () => void;
   readonlyText?: string;
-  /** 左下角的附加内容（首页放 Agent 选择器） */
-  leading?: ReactNode;
+  /** 底栏的「当前 Agent」：首页传可切换的选择器，会话里传只读的名字 */
+  agent?: ReactNode;
   /** undefined：按模式显示默认提示；null：不显示 */
   hint?: string | null;
   autoFocus?: boolean;
   /** 空闲 / 发送中时主按钮改成带文字的按钮（M2 编辑器里的「保存并发送」）；不传时是默认的箭头图标按钮 */
   sendLabel?: string;
-  /** 斜杠命令（模板与技能）。草稿以 / 开头时显示菜单；有则 Enter 优先按命令处理（onSend 里判断） */
+  /** 斜杠命令（模板与技能）。输入 / 或从「+」菜单选；选中的显示成输入框上方的标签，草稿仍是「/名字 补充」 */
   commands?: SlashCommand[];
   /** 正在编辑重发某条历史消息（spec Phase 5）：输入框上方显示提示与取消 */
   editing?: { text: string; onCancel: () => void } | null;
@@ -53,7 +67,7 @@ type Props = {
   onRemoveAttachment?: (id: string) => void;
   onRetryAttachment?: (id: string) => void;
   /**
-   * 引用（会话里 @ 资产）：输入 @ 或点「引用资产」打开资产选择，选中的显示成输入框上方的标签，发送时随消息带上资产 id。
+   * 引用（会话里 @ 资产）：输入 @ 或从「+」菜单打开资产选择，选中的显示成输入框上方的标签，发送时随消息带上资产 id。
    * 没有 onAddReference 时不提供引用
    */
   references?: ReferenceRef[];
@@ -61,6 +75,10 @@ type Props = {
   onRemoveReference?: (id: string) => void;
   /** 发送失败后查到已经看不到的引用（删除 / 取消分享）：标签标红 */
   unavailableReferences?: ReadonlySet<string>;
+  /** 推理深度（只在模型支持推理时传）：value 为 null 表示跟随 Agent 设置；改了只对下一条消息生效 */
+  reasoning?: { value: ReasoningLevel | null; agentLevel: ReasoningLevel; onChange: (v: ReasoningLevel | null) => void };
+  /** 确认方式（作用于这个会话）：只有能编辑 Agent 的人能改，其余只读显示 */
+  approval?: { value: ApprovalMode; canChange: boolean; onChange?: (v: ApprovalMode) => void };
 };
 /** 输入框里的一个附件。previewUrl：图片的本地预览（blob:）；uploadId：上传成功后服务端给的 id */
 export type ComposerAttachment = {
@@ -83,7 +101,26 @@ export function attachmentsBlocker(attachments: ComposerAttachment[] | undefined
   return null;
 }
 
-const CHIP_PLACEHOLDER = { skill: t("补充要求（可选），回车运行技能"), template: t("填写模板参数（可选），回车发送") } as const;
+/** 模板标签后面输入框的提示：有参数的提示可以打开表单 */
+const chipPlaceholder = (c: SlashCommand, hasForm: boolean) =>
+  c.kind === "skill" ? t("补充要求（可选），回车运行技能") : hasForm ? t("按顺序填写参数，或点标签上的「填写参数」") : t("回车发送模板");
+
+const REASONING_LABEL = Object.fromEntries(REASONING_OPTIONS.map((o) => [o.value, o.label])) as Record<ReasoningLevel, string>;
+
+export const APPROVAL_MODES: { value: ApprovalMode; label: string; description: string }[] = [
+  { value: "ask", label: t("逐次确认"), description: t("每个需要确认的操作都先问你，沙箱里执行命令、改文件也问") },
+  { value: "sandbox", label: t("沙箱内自动"), description: t("沙箱里的命令和文件操作直接执行，其余需要确认的操作仍然问你") },
+  { value: "solo", label: t("全自动 Solo"), description: t("不停下来问你，所有操作直接执行并留下记录；适合你不在场时跑完整个任务") },
+];
+export const APPROVAL_MODE_LABEL = Object.fromEntries(APPROVAL_MODES.map((m) => [m.value, m.label])) as Record<ApprovalMode, string>;
+
+/** 输入框上方弹出的东西：@ 资产选择、/ 技能与模板选择、模板参数表单（同一时间只有一个） */
+type Popup =
+  | { type: "ref"; inline: true; at: { start: number; query: string } }
+  | { type: "ref"; inline: false }
+  | { type: "slash"; inline: true; at: { start: number; query: string } }
+  | { type: "slash"; inline: false; kind?: SlashCommand["kind"] }
+  | { type: "form"; errors?: Record<string, FormError> };
 
 export function Composer(p: Props) {
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -91,13 +128,12 @@ export function Composer(p: Props) {
   const [dragging, setDragging] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const pickerHandle = useRef<PickerHandle>(null);
-  /** 资产选择：inline = 输入 @ 唤起（查询词是 @ 后面的字）；否则是点按钮打开（自带搜索框） */
-  const [picker, setPicker] = useState<{ inline: true; mention: { start: number; query: string } } | { inline: false } | null>(null);
-  // @ 选择器往上还是往下弹：首页输入框靠近窗口顶部时上方放不下（pickerPlacement）
+  const [popup, setPopup] = useState<Popup | null>(null);
+  // 弹出的东西往上还是往下、最高多少：首页输入框靠近窗口顶部时上方放不下（pickerPlacement）
   const [placement, setPlacement] = useState<{ side: "above" | "below"; maxHeight: number }>({ side: "above", maxHeight: 420 });
-  const pickerOpen = !!picker;
+  const popupOpen = !!popup;
   useLayoutEffect(() => {
-    if (!pickerOpen) return;
+    if (!popupOpen) return;
     const measure = () => {
       const r = root.current?.getBoundingClientRect();
       if (r) setPlacement(pickerPlacement({ top: r.top, bottom: r.bottom, viewportHeight: window.innerHeight }));
@@ -109,18 +145,20 @@ export function Composer(p: Props) {
       window.removeEventListener("resize", measure);
       window.removeEventListener("scroll", measure, true);
     };
-  }, [pickerOpen]);
-  // 点在输入框外面：关掉资产选择
+  }, [popupOpen]);
+  // 点在输入框外面：关掉弹出的东西（表单里下拉选项的弹层在 portal 里，不算外面）
   useEffect(() => {
-    if (!picker) return;
+    if (!popup) return;
     const onDown = (e: MouseEvent) => {
       // 点的元素已经被重新渲染掉（不在文档里了）不算点在外面
-      const target = e.target as Node;
-      if (target.isConnected && !root.current?.contains(target)) setPicker(null);
+      const target = e.target as Element;
+      if (!target.isConnected || root.current?.contains(target)) return;
+      if (target.closest?.("[data-radix-popper-content-wrapper]")) return;
+      setPopup(null);
     };
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
-  }, [picker]);
+  }, [popup]);
   const [sendKey, setSendKey] = useState<SendKey>(() => parseSendKey(readStorage(SEND_KEY_STORAGE)));
   const toggleSendKey = () => {
     const next: SendKey = sendKey === "enter" ? "mod-enter" : "enter";
@@ -129,21 +167,22 @@ export function Composer(p: Props) {
     ref.current?.focus();
   };
   const commands = p.commands ?? [];
-  const matches = p.mode === "idle" ? matchCommands(p.value, commands) : [];
-  const [activeIndex, setActiveIndex] = useState(0);
-  useEffect(() => setActiveIndex(0), [p.value]);
-  const pick = (c: SlashCommand) => {
-    p.onChange(`/${c.name} `);
-    ref.current?.focus();
-  };
-  // 选定的命令显示成输入框前的标签，输入框里只编辑补充文本；草稿本身仍是「/名字 补充」（发送逻辑不变）
+  // 选定的命令显示成输入框上方的标签，输入框里只编辑补充文本；草稿本身仍是「/名字 补充」（发送逻辑不变）
   const chosen = p.mode === "readonly" ? null : selectedCommand(p.value, commands);
   const text = chosen ? chosen.rest : p.value;
   const setText = (v: string) => p.onChange(chosen ? `/${chosen.command.name} ${v}` : v);
+  const focusText = (caret?: number) =>
+    requestAnimationFrame(() => {
+      ref.current?.focus();
+      if (caret !== undefined) ref.current?.setSelectionRange(caret, caret);
+    });
   const clearChosen = () => {
     p.onChange(chosen?.rest ?? "");
-    ref.current?.focus();
+    if (popup?.type === "form") setPopup(null);
+    focusText();
   };
+  const template = chosen?.command.template;
+  const formSchema = useMemo(() => (template ? templateSchema(template) : null), [template]);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -167,19 +206,45 @@ export function Composer(p: Props) {
   const attachments = p.attachments ?? [];
   const references = p.references ?? [];
   const canReference = !!p.onAddReference && (p.mode === "idle" || p.mode === "sending");
+  // 技能与模板只能在空闲时发（运行中的输入是插话）
+  const canCommand = commands.length > 0 && p.mode === "idle";
+  const canAttach = !!p.onAttach && (p.mode === "idle" || p.mode === "sending");
+  const closePopup = () => {
+    setPopup(null);
+    focusText();
+  };
   const pickReference = (r: ReferenceRef) => {
-    if (picker?.inline) {
-      const next = removeMention(text, picker.mention);
+    if (popup?.type === "ref" && popup.inline) {
+      const next = removeMention(text, popup.at);
       setText(next.value);
-      requestAnimationFrame(() => {
-        ref.current?.focus();
-        ref.current?.setSelectionRange(next.caret, next.caret);
-      });
-    } else requestAnimationFrame(() => ref.current?.focus());
-    setPicker(null);
+      focusText(next.caret);
+    } else focusText();
+    setPopup(null);
     p.onAddReference?.(r);
   };
-  const canAttach = !!p.onAttach && (p.mode === "idle" || p.mode === "sending");
+  const pickCommand = (c: SlashCommand) => {
+    // 去掉输入框里的「/查询词」，命令变成标签（/ 最多一个：新选的替换旧的）
+    const rest = popup?.type === "slash" && popup.inline ? removeMention(text, popup.at).value : text;
+    p.onChange(`/${c.name} ${rest.replace(/^\s+/, "")}`);
+    if (c.template && templateSchema(c.template)) setPopup({ type: "form" });
+    else closePopup();
+  };
+  const submitForm = (values: FormValues) => {
+    if (!chosen || !template) return;
+    const v = quoteArgs(argsFromForm(template, values));
+    p.onChange(`/${chosen.command.name} ${v}`);
+    setPopup(null);
+    focusText(v.length);
+  };
+  /** 发送前：带参数的模板缺必填参数时打开表单标出来，不发出去 */
+  const send = () => {
+    if (template && formSchema) {
+      const errors = validateFormValues(formSchema, { ...defaultsOf(formSchema), ...formFromArgs(template, splitArgs(text)) });
+      if (Object.keys(errors).length) return setPopup({ type: "form", errors });
+    }
+    setPopup(null);
+    p.onSend();
+  };
   // M10：不设 maxLength（浏览器会静默截断粘贴的内容），超限时禁用发送 / 插话并提示
   const limitHint = composerLimitHint(p.mode, p.value);
   const blocker = p.mode === "idle" ? attachmentsBlocker(attachments) : null;
@@ -187,15 +252,22 @@ export function Composer(p: Props) {
   // 空闲时的默认提示写明当前发送键，点它切换（日文评审 #41）
   const sendKeyHint = !limitHint && !blocker && p.hint === undefined && p.mode === "idle";
   const hint = limitHint ?? blocker ?? (p.hint === undefined ? (p.mode === "idle" ? sendHint(sendKey) : COMPOSER_HINT[p.mode]) : p.hint);
+  const hasSkills = commands.some((c) => c.kind === "skill");
+  const hasTemplates = commands.some((c) => c.kind === "template");
+  const plusMenu = !!p.onAttach || !!p.onAddReference || commands.length > 0;
+  const chips = !!chosen || references.length > 0 || attachments.length > 0;
+  const inlinePicker = popup && (popup.type === "ref" || popup.type === "slash") && popup.inline;
+
   return (
     <div
       ref={root}
+      data-composer-root
       className={cn(
-        "relative rounded-xl border border-border-strong bg-surface px-4 pt-3 pb-2.5 shadow-composer transition-[border-color] duration-120 focus-within:border-accent-ink",
+        "@container relative rounded-xl border border-border-strong bg-surface px-4 pt-3 pb-2.5 shadow-composer transition-[border-color] duration-120 focus-within:border-accent-ink",
         readonly && "bg-surface-2 shadow-none",
         dragging && "border-accent-ink bg-accent-soft/40",
       )}
-      // 拖入文件：与粘贴、点「添加附件」一样加入附件
+      // 拖入文件：与粘贴、点「上传附件」一样加入附件
       onDragOver={(e) => {
         if (!canAttach || !Array.from(e.dataTransfer?.types ?? []).includes("Files")) return;
         e.preventDefault();
@@ -222,54 +294,75 @@ export function Composer(p: Props) {
           </Button>
         </div>
       )}
-      {picker && canReference && (
+      {popup && (
         <div className={cn("absolute inset-x-0 z-30", placement.side === "above" ? "bottom-full mb-2" : "top-full mt-2")}>
-          <ReferencePicker
-            maxHeight={placement.maxHeight}
-            inline={picker.inline}
-            query={picker.inline ? picker.mention.query : undefined}
-            selectedIds={new Set(references.map((r) => r.id))}
-            onPick={pickReference}
-            onClose={() => {
-              setPicker(null);
-              ref.current?.focus();
-            }}
-            handle={pickerHandle}
-          />
+          {popup.type === "ref" && canReference && (
+            <ReferencePicker
+              maxHeight={placement.maxHeight}
+              inline={popup.inline}
+              query={popup.inline ? popup.at.query : undefined}
+              selectedIds={new Set(references.map((r) => r.id))}
+              onPick={pickReference}
+              onClose={closePopup}
+              handle={pickerHandle}
+            />
+          )}
+          {popup.type === "slash" && (
+            <SlashPicker
+              commands={commands}
+              maxHeight={placement.maxHeight}
+              inline={popup.inline}
+              query={popup.inline ? popup.at.query : undefined}
+              kind={popup.inline ? undefined : popup.kind}
+              onPick={pickCommand}
+              onClose={closePopup}
+              handle={pickerHandle}
+            />
+          )}
+          {popup.type === "form" && chosen && template && formSchema && (
+            <TemplateParamsForm
+              name={chosen.command.name}
+              description={chosen.command.description}
+              schema={formSchema}
+              initial={formFromArgs(template, splitArgs(text))}
+              initialErrors={popup.errors}
+              maxHeight={placement.maxHeight}
+              onSubmit={submitForm}
+              onCancel={closePopup}
+            />
+          )}
         </div>
       )}
-      {references.length > 0 && (
-        <div className="mb-2">
-          <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0" aria-label={t("引用的资产")} aria-describedby="composer-reference-note">
-            {references.map((r) => (
-              <ReferenceChip key={r.id} r={r} unavailable={!!p.unavailableReferences?.has(r.id)} onRemove={p.onRemoveReference} />
-            ))}
-          </ul>
-          <p id="composer-reference-note" className="m-0 mt-1 text-micro text-ink-3">
-            {t("引用的内容会写进这次会话，能看到会话的人也能看到")}
-          </p>
+      {chips && (
+        <div className="mb-2 flex flex-wrap items-center gap-1.5" data-composer-chips>
+          {chosen && (
+            <CommandChip
+              command={chosen.command}
+              onEdit={chosen.command.kind === "template" && formSchema ? () => setPopup({ type: "form" }) : undefined}
+              onRemove={readonly ? undefined : clearChosen}
+            />
+          )}
+          {references.length > 0 && (
+            <ul className="contents" aria-label={t("引用的资产")} aria-describedby="composer-reference-note">
+              {references.map((r) => (
+                <ReferenceChip key={r.id} r={r} unavailable={!!p.unavailableReferences?.has(r.id)} onRemove={p.onRemoveReference} />
+              ))}
+            </ul>
+          )}
+          {attachments.length > 0 && (
+            <ul className="contents" aria-label={t("待发送的附件")}>
+              {attachments.map((a) => (
+                <AttachmentChip key={a.id} a={a} onRemove={p.onRemoveAttachment} onRetry={p.onRetryAttachment} />
+              ))}
+            </ul>
+          )}
+          {references.length > 0 && (
+            <p id="composer-reference-note" className="m-0 w-full text-micro text-ink-3">
+              {t("引用的内容会写进这次会话，能看到会话的人也能看到")}
+            </p>
+          )}
         </div>
       )}
-      {matches.length > 0 && <SlashMenu commands={matches} activeIndex={activeIndex} onPick={pick} />}
-      <div className={cn(chosen && "flex items-start gap-2")}>
-        {chosen && (
-          <span
-            data-slash-chip={chosen.command.kind}
-            title={chosen.command.description || undefined}
-            className="mt-px inline-flex h-6 shrink-0 items-center gap-1 rounded-md bg-accent-soft pl-2 pr-1 text-caption text-accent-ink"
-          >
-            {chosen.command.kind === "skill" ? <BookOpen className="size-3.5" /> : <FileText className="size-3.5" />}
-            <span className="font-mono">/{chosen.command.name}</span>
-            <button
-              type="button"
-              aria-label={chosen.command.kind === "skill" ? t("移除技能 {name}", { name: chosen.command.name }) : t("移除模板 {name}", { name: chosen.command.name })}
-              className="flex size-4 items-center justify-center rounded-xs hover:bg-hover"
-              onClick={clearChosen}
-            >
-              <X className="size-3" />
-            </button>
-          </span>
-        )}
       <textarea
         ref={ref}
         data-composer
@@ -278,14 +371,17 @@ export function Composer(p: Props) {
         disabled={readonly}
         autoFocus={p.autoFocus}
         aria-label={t("发送给 Agent 的消息")}
-        placeholder={readonly ? p.readonlyText : chosen ? CHIP_PLACEHOLDER[chosen.command.kind] : p.placeholder}
+        aria-expanded={inlinePicker ? true : undefined}
+        placeholder={readonly ? p.readonlyText : chosen ? chipPlaceholder(chosen.command, !!formSchema) : p.placeholder}
         onChange={(e) => {
           setText(e.target.value);
-          if (!canReference) return;
-          // 输入 @：打开资产选择，@ 后面的字是查询词；光标离开提及就关掉
-          const m = mentionAt(e.target.value, e.target.selectionStart ?? e.target.value.length);
-          if (m) setPicker({ inline: true, mention: m });
-          else if (picker?.inline) setPicker(null);
+          const caret = e.target.selectionStart ?? e.target.value.length;
+          // 输入 @：打开资产选择；输入 /（还没选命令时）：打开技能与模板选择；符号后面的字是查询词，光标离开就关掉
+          const m = canReference ? mentionAt(e.target.value, caret) : null;
+          if (m) return setPopup({ type: "ref", inline: true, at: m });
+          const s = canCommand && !chosen ? slashAt(e.target.value, caret) : null;
+          if (s) return setPopup({ type: "slash", inline: true, at: s });
+          if (inlinePicker) setPopup(null);
         }}
         onPaste={(e) => {
           if (!canAttach) return;
@@ -297,8 +393,8 @@ export function Composer(p: Props) {
           }
         }}
         onKeyDown={(e) => {
-          // 资产选择打开着：↑↓ / Enter / Tab / Esc（以及目录的进出）交给它
-          if (picker?.inline && !isImeComposing(e) && pickerHandle.current?.key(e.key)) {
+          // 选择列表打开着：↑↓ / Enter / Tab / Esc（以及目录的进出）交给它
+          if (inlinePicker && !isImeComposing(e) && pickerHandle.current?.key(e.key)) {
             e.preventDefault();
             return;
           }
@@ -308,82 +404,167 @@ export function Composer(p: Props) {
             clearChosen();
             return;
           }
-          // 斜杠菜单打开且还在选命令（没输入参数）时，↑↓ 换项、Tab / Enter 填入名字
-          if (matches.length && !/\s/.test(p.value)) {
-            if (e.key === "ArrowDown") { e.preventDefault(); setActiveIndex((i) => (i + 1) % matches.length); return; }
-            if (e.key === "ArrowUp") { e.preventDefault(); setActiveIndex((i) => (i - 1 + matches.length) % matches.length); return; }
-            if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey && !isImeComposing(e))) {
-              e.preventDefault();
-              pick(matches[activeIndex] ?? matches[0]);
-              return;
-            }
-          }
           if (!shouldSubmitOnKey({ key: e.key, shiftKey: e.shiftKey, metaKey: e.metaKey, ctrlKey: e.ctrlKey, isComposing: isImeComposing(e), keyCode: e.keyCode }, sendKey)) return;
           e.preventDefault();
           if (tooLong) return;
-          if (p.mode === "idle" && p.value.trim()) p.onSend();
+          if (p.mode === "idle" && p.value.trim()) send();
           else if (p.mode === "steer") p.onSteer("steer");
         }}
-        className="block max-h-[40vh] min-h-6 w-full min-w-0 flex-1 resize-none bg-transparent text-body text-ink outline-none placeholder:text-ink-4 disabled:cursor-not-allowed"
+        className="block max-h-[40vh] min-h-6 w-full min-w-0 resize-none bg-transparent text-body text-ink outline-none placeholder:text-ink-4 disabled:cursor-not-allowed"
       />
-      </div>
-      {attachments.length > 0 && (
-        <ul className="mt-2 flex flex-wrap gap-2" aria-label={t("待发送的附件")}>
-          {attachments.map((a) => (
-            <AttachmentChip key={a.id} a={a} onRemove={p.onRemoveAttachment} onRetry={p.onRetryAttachment} />
-          ))}
-        </ul>
-      )}
-      <div className="mt-2 flex items-center gap-2">
-        {p.leading}
+      <div className="mt-2 flex min-w-0 items-center gap-1">
+        {plusMenu && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon-sm" aria-label={t("添加附件、引用资产、使用技能或模板")} title={t("添加附件、引用资产、使用技能或模板")} disabled={readonly || p.mode === "stop" || p.mode === "steer"}>
+                <Plus />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent side="top" align="start" className="min-w-56" onCloseAutoFocus={(e) => e.preventDefault()}>
+              {p.onAttach && (
+                <DropdownMenuItem disabled={!canAttach} onSelect={() => fileInput.current?.click()}>
+                  <Paperclip />
+                  <span className="flex-1">{t("上传附件")}</span>
+                  <span className="text-micro text-ink-3">{t("也可以粘贴或拖进来")}</span>
+                </DropdownMenuItem>
+              )}
+              {p.onAddReference && (
+                <DropdownMenuItem disabled={!canReference} onSelect={() => setPopup({ type: "ref", inline: false })}>
+                  <AtSign />
+                  <span className="flex-1">{t("引用资产")}</span>
+                  <kbd className="font-sans text-micro text-ink-3">@</kbd>
+                </DropdownMenuItem>
+              )}
+              {hasSkills && (
+                <DropdownMenuItem disabled={!canCommand} onSelect={() => setPopup({ type: "slash", inline: false, kind: "skill" })}>
+                  <BookOpen />
+                  <span className="flex-1">{t("使用技能")}</span>
+                  <kbd className="font-sans text-micro text-ink-3">/</kbd>
+                </DropdownMenuItem>
+              )}
+              {hasTemplates && (
+                <DropdownMenuItem disabled={!canCommand} onSelect={() => setPopup({ type: "slash", inline: false, kind: "template" })}>
+                  <FileText />
+                  <span className="flex-1">{t("插入模板")}</span>
+                  <kbd className="font-sans text-micro text-ink-3">/</kbd>
+                </DropdownMenuItem>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
         {p.onAttach && (
-          <>
-            <Button variant="ghost" size="icon-sm" aria-label={t("添加附件")} title={t("添加附件：任意文件，也可以粘贴或拖进来")} disabled={!canAttach} onClick={() => fileInput.current?.click()}>
-              <Paperclip />
-            </Button>
-            <input
-              ref={fileInput}
-              type="file"
-              multiple
-              className="hidden"
-              onChange={(e) => {
-                const files = Array.from(e.target.files ?? []);
-                if (files.length) p.onAttach!(files);
-                e.target.value = "";
-              }}
-            />
-          </>
+          <input
+            ref={fileInput}
+            type="file"
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              const files = Array.from(e.target.files ?? []);
+              if (files.length) p.onAttach!(files);
+              e.target.value = "";
+            }}
+          />
         )}
-        {p.onAddReference && (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={t("引用资产")}
-            aria-expanded={!!picker && !picker.inline}
-            title={t("引用资产：页面、文件、消息或目录，也可以在输入框里输入 @")}
-            disabled={!canReference}
-            onClick={() => setPicker((cur) => (cur && !cur.inline ? null : { inline: false }))}
-          >
-            <AtSign />
-          </Button>
-        )}
+        {p.agent && <div className="flex min-w-0 shrink items-center">{p.agent}</div>}
+        {p.reasoning && <ReasoningControl {...p.reasoning} disabled={readonly} />}
+        {p.approval && <ApprovalControl {...p.approval} disabled={readonly} />}
+        <span className="min-w-2 flex-1" />
         {hint &&
           (sendKeyHint ? (
             <button
               type="button"
               onClick={toggleSendKey}
               title={t("点击切换发送键")}
-              className="min-w-0 truncate rounded-xs px-1 text-left text-caption text-ink-3 outline-none hover:bg-hover hover:text-ink-2 focus-visible:shadow-focus"
+              className="hidden min-w-0 shrink truncate rounded-xs px-1 text-left text-caption text-ink-3 outline-none hover:bg-hover hover:text-ink-2 focus-visible:shadow-focus @min-[560px]:block"
             >
               {hint}
             </button>
           ) : (
-            <span className={cn("min-w-0 truncate text-caption", limitHint || attachments.some((x) => x.status === "error") ? "text-err-fg" : "text-ink-3")}>{hint}</span>
+            <span className={cn("min-w-0 shrink truncate text-caption", limitHint || attachments.some((x) => x.status === "error") ? "text-err-fg" : "text-ink-3")} title={hint}>
+              {hint}
+            </span>
           ))}
-        <span className="ml-auto" />
-        <PrimaryAction {...p} tooLong={tooLong} />
+        <PrimaryAction {...p} tooLong={tooLong} onSend={send} />
       </div>
     </div>
+  );
+}
+
+/** 底栏按钮的外观：小号、文字在窄处隐藏只留图标 */
+const BAR_BUTTON = "h-7 min-w-0 shrink-0 gap-1 rounded-sm px-1.5 text-caption font-normal text-ink-2 hover:text-ink";
+
+function ReasoningControl({ value, agentLevel, onChange, disabled }: NonNullable<Props["reasoning"]> & { disabled?: boolean }) {
+  const level = value ?? agentLevel;
+  const overridden = value !== null && value !== agentLevel;
+  const label = t("推理：{level}", { level: REASONING_LABEL[level] });
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={disabled}
+          data-reasoning={overridden ? "override" : "agent"}
+          aria-label={overridden ? t("推理：{level}（只对这一条消息生效）", { level: REASONING_LABEL[level] }) : label}
+          title={overridden ? t("只对这一条消息生效，发送后恢复 Agent 的设置") : t("推理深度：只对这一条消息生效")}
+          className={cn(BAR_BUTTON, overridden && "bg-accent-soft text-accent-ink hover:text-accent-ink")}
+        >
+          <Brain className="size-3.5" />
+          <span className="hidden truncate @min-[440px]:inline">{label}</span>
+          <ChevronDown className="size-3 text-ink-3" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent side="top" align="start" className="w-64">
+        <DropdownMenuLabel>{t("推理深度 · 只对这一条消息生效")}</DropdownMenuLabel>
+        <DropdownMenuRadioGroup value={value ?? "__agent"} onValueChange={(v) => onChange(v === "__agent" ? null : (v as ReasoningLevel))}>
+          <DropdownMenuRadioItem value="__agent">{t("跟随 Agent 设置（{level}）", { level: REASONING_LABEL[agentLevel] })}</DropdownMenuRadioItem>
+          <DropdownMenuSeparator />
+          {REASONING_OPTIONS.map((o) => (
+            <DropdownMenuRadioItem key={o.value} value={o.value}>
+              {o.label}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function ApprovalControl({ value, canChange, onChange, disabled }: NonNullable<Props["approval"]> & { disabled?: boolean }) {
+  const current = APPROVAL_MODES.find((m) => m.value === value) ?? APPROVAL_MODES[1];
+  const readOnlyNote = t("只有能编辑这个 Agent 的人能改");
+  const heading = t("确认方式 · 作用于这个会话");
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={disabled}
+          data-approval-mode={value}
+          aria-label={canChange ? t("确认方式：{mode}", { mode: current.label }) : t("确认方式：{mode}（只有能编辑这个 Agent 的人能改）", { mode: current.label })}
+          title={canChange ? heading : readOnlyNote}
+          className={cn(BAR_BUTTON, value === "solo" && "text-warn-fg hover:text-warn-fg")}
+        >
+          <ShieldCheck className="size-3.5" />
+          <span className="hidden truncate @min-[520px]:inline">{current.label}</span>
+          <ChevronDown className="size-3 text-ink-3" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent side="top" align="start" className="w-80">
+        <DropdownMenuLabel>{canChange ? heading : t("确认方式 · 作用于这个会话（只有能编辑这个 Agent 的人能改）")}</DropdownMenuLabel>
+        <DropdownMenuRadioGroup value={value} onValueChange={(v) => onChange?.(v as ApprovalMode)}>
+          {APPROVAL_MODES.map((m) => (
+            <DropdownMenuRadioItem key={m.value} value={m.value} disabled={!canChange}>
+              <span className="flex flex-col">
+                <span className="font-medium">{m.label}</span>
+                <span className="text-caption text-ink-3">{m.description}</span>
+              </span>
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -457,27 +638,56 @@ function PrimaryAction(p: Props & { tooLong: boolean }) {
   }
 }
 
+/** 标签的外观（命令、引用、附件共用）：同样的高度、圆角、边框、字号；可移除 */
+const CHIP = "inline-flex h-7 max-w-64 min-w-0 items-center gap-1.5 rounded-md border pr-1 pl-2 text-caption";
+const CHIP_X = "flex size-5 shrink-0 items-center justify-center rounded-xs text-ink-3 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus";
+
+/** 选定的 / 技能或模板：图标 + /名字；没绑定的技能标「本次临时使用」；带参数的模板可以打开表单 */
+function CommandChip({ command, onEdit, onRemove }: { command: SlashCommand; onEdit?: () => void; onRemove?: () => void }) {
+  const adHoc = command.group === "other";
+  return (
+    <span
+      data-composer-chip="command"
+      data-slash-chip={command.kind}
+      title={adHoc ? t("本次临时使用：只用于这一条消息，不会绑定到 Agent") : command.description || undefined}
+      className={cn(CHIP, "border-accent-ink/30 bg-accent-soft text-accent-ink")}
+    >
+      {command.kind === "skill" ? <BookOpen className="size-3.5 shrink-0" /> : <FileText className="size-3.5 shrink-0" />}
+      <span className="min-w-0 truncate font-mono">/{command.name}</span>
+      {adHoc && <span className="shrink-0 rounded-xs bg-surface px-1 text-micro text-ink-3">{t("本次临时使用")}</span>}
+      {onEdit && (
+        <button type="button" aria-label={t("填写参数")} title={t("填写参数")} className={CHIP_X} onClick={onEdit}>
+          <Pencil className="size-3" />
+        </button>
+      )}
+      {onRemove && (
+        <button
+          type="button"
+          aria-label={command.kind === "skill" ? t("移除技能 {name}", { name: command.name }) : t("移除模板 {name}", { name: command.name })}
+          title={t("移除")}
+          className={CHIP_X}
+          onClick={onRemove}
+        >
+          <X className="size-3" />
+        </button>
+      )}
+    </span>
+  );
+}
+
 /** 输入框上方的一个引用标签：类型图标 + 名字，可移除；看不到了（删除 / 取消分享）时标红 */
 function ReferenceChip({ r, unavailable, onRemove }: { r: ReferenceRef; unavailable: boolean; onRemove?: (id: string) => void }) {
   return (
     <li
+      data-composer-chip="reference"
       data-reference-unavailable={unavailable ? "true" : undefined}
       title={unavailable ? t("已删除或你没有查看权限") : r.name}
-      className={cn(
-        "inline-flex h-7 max-w-64 items-center gap-1.5 rounded-md border pr-1 pl-2 text-caption",
-        unavailable ? "border-err-fg/50 bg-err-bg text-err-fg" : "border-border-soft bg-surface-2 text-ink-2",
-      )}
+      className={cn(CHIP, unavailable ? "border-err-fg/50 bg-err-bg text-err-fg" : "border-border-soft bg-surface-2 text-ink-2")}
     >
       <ReferenceIcon kind={r.kind} className="size-3.5 shrink-0 text-ink-3" />
       <span className={cn("min-w-0 truncate", unavailable && "line-through")}>{r.name}</span>
       {onRemove && (
-        <button
-          type="button"
-          aria-label={t("移除引用 {name}", { name: r.name })}
-          title={t("移除")}
-          className="flex size-5 shrink-0 items-center justify-center rounded-xs text-ink-3 hover:bg-hover hover:text-ink"
-          onClick={() => onRemove(r.id)}
-        >
+        <button type="button" aria-label={t("移除引用 {name}", { name: r.name })} title={t("移除")} className={CHIP_X} onClick={() => onRemove(r.id)}>
           <X className="size-3" />
         </button>
       )}
@@ -485,69 +695,52 @@ function ReferenceChip({ r, unavailable, onRemove }: { r: ReferenceRef; unavaila
   );
 }
 
-/** 输入框里的一个附件：缩略图（图片）或类型图标、名字，下面一行是大小 / 上传进度 / 失败原因 */
+/** 输入框上方的一个附件标签：缩略图（图片）或类型图标、名字、大小 / 上传进度 / 失败原因；底边是上传进度条 */
 function AttachmentChip({ a, onRemove, onRetry }: { a: ComposerAttachment; onRemove?: (id: string) => void; onRetry?: (id: string) => void }) {
   // 字节发完、等服务端存好的那一下停在 99%，不显示「上传中 100%」
   const pct = a.progress === undefined ? undefined : Math.min(99, Math.round(a.progress * 100));
   const failed = a.status === "error";
+  const status = failed
+    ? a.error || t("上传失败")
+    : a.status === "uploading"
+      ? pct === undefined
+        ? t("上传中…")
+        : t("上传中 {pct}%", { pct })
+      : formatBytes(a.size);
   return (
     <li
+      data-composer-chip="attachment"
       data-attachment-status={a.status}
-      className={cn(
-        "relative flex h-14 w-56 items-center gap-2.5 overflow-hidden rounded-lg border bg-surface-2 py-1.5 pl-1.5 pr-2",
-        failed ? "border-err-fg/50" : "border-border-soft",
-      )}
+      className={cn(CHIP, "relative overflow-hidden", failed ? "border-err-fg/50 bg-err-bg text-err-fg" : "border-border-soft bg-surface-2 text-ink-2")}
       title={failed && a.error ? a.error : a.name}
     >
-      <div className="relative flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-md bg-surface">
+      <span className="relative flex size-5 shrink-0 items-center justify-center overflow-hidden rounded-xs">
         {a.previewUrl && isPreviewImage(a.mimeType) ? (
           <img src={a.previewUrl} alt={a.name} className={cn("size-full object-cover", a.status === "uploading" && "opacity-60")} />
         ) : (
-          <AttachmentIcon name={a.name} mimeType={a.mimeType} className="size-5 text-ink-3" />
+          <AttachmentIcon name={a.name} mimeType={a.mimeType} className="size-3.5 text-ink-3" />
         )}
         {a.status === "uploading" && (
-          <span className="absolute inset-0 flex items-center justify-center bg-surface/30">
-            <Spinner label={t("上传中")} className="size-4" />
+          <span className="absolute inset-0 flex items-center justify-center bg-surface/40">
+            <Spinner label={t("上传中")} className="size-3" />
           </span>
         )}
         {failed && (
           <span className="absolute inset-0 flex items-center justify-center bg-surface/70">
-            <CircleAlert className="size-4 text-err-fg" />
+            <CircleAlert className="size-3 text-err-fg" />
           </span>
         )}
-      </div>
-      <div className="min-w-0 flex-1">
-        <div className="truncate text-caption text-ink">{a.name}</div>
-        <div className={cn("truncate text-micro", failed ? "text-err-fg" : "text-ink-3")}>
-          {failed
-            ? a.error || t("上传失败")
-            : a.status === "uploading"
-              ? pct === undefined
-                ? t("上传中…")
-                : t("上传中 {pct}%", { pct })
-              : formatBytes(a.size)}
-        </div>
-      </div>
+      </span>
+      <span className="min-w-0 truncate">{a.name}</span>
+      <span className={cn("max-w-28 shrink-0 truncate text-micro", failed ? "text-err-fg" : "text-ink-3")}>{status}</span>
       {failed && onRetry && (
-        <button
-          type="button"
-          aria-label={t("重试上传 {name}", { name: a.name })}
-          title={t("重试")}
-          className="flex size-6 shrink-0 items-center justify-center rounded-sm text-ink-3 hover:bg-hover hover:text-ink"
-          onClick={() => onRetry(a.id)}
-        >
-          <RotateCw className="size-3.5" />
+        <button type="button" aria-label={t("重试上传 {name}", { name: a.name })} title={t("重试")} className={CHIP_X} onClick={() => onRetry(a.id)}>
+          <RotateCw className="size-3" />
         </button>
       )}
       {onRemove && (
-        <button
-          type="button"
-          aria-label={t("移除附件 {name}", { name: a.name })}
-          title={t("移除")}
-          className="flex size-6 shrink-0 items-center justify-center rounded-sm text-ink-3 hover:bg-hover hover:text-ink"
-          onClick={() => onRemove(a.id)}
-        >
-          <X className="size-3.5" />
+        <button type="button" aria-label={t("移除附件 {name}", { name: a.name })} title={t("移除")} className={CHIP_X} onClick={() => onRemove(a.id)}>
+          <X className="size-3" />
         </button>
       )}
       {a.status === "uploading" && (

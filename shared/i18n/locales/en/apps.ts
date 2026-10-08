@@ -91,6 +91,7 @@ const dict: Record<string, string> = {
   "重新上架": "Relist",
   "商店列表加载失败：{error}": "Couldn't load store listings: {error}",
   "只有平台管理员可以管理应用商店": "Only platform admins can manage the app store",
+  "商店里的应用可以在「探索应用」里查看和安装。": "You can browse and install store apps in Explore apps.",
   "上架的是快照：作者之后再发布不影响商店里的版本，直到你在这里「更新上架版本」。在应用页的 ⋯ 菜单里把应用上架到商店。": "Listings are snapshots: later publishes by the author don't change the store version until you click Update listed version here. To list an app, use the ⋯ menu on its app page.",
   "商店里还没有应用": "No apps in the store yet",
   "打开一个应用，在顶部 ⋯ 菜单里选「上架到应用商店」。": "Open an app and choose List in app store from the ⋯ menu at the top.",

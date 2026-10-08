@@ -299,3 +299,11 @@ test("创建应用：阶段（仅自己可见 → 已分享 → 已上架）；�
   assert.match(card, /已上架商店/);
   assert.match(card, />接着改</);
 });
+
+test("#/store 对非平台管理员：说明 + 回到「探索应用」的入口，不是一句话的死路", async () => {
+  const { StorePage } = await import("../src/features/apps/StorePage.tsx");
+  const html = renderToStaticMarkup(h(StorePage, { isPlatformAdmin: false }));
+  assert.match(html, /只有平台管理员可以管理应用商店/);
+  assert.match(html, /商店里的应用可以在「探索应用」里查看和安装。/);
+  assert.match(html, /<button[^>]*>去探索应用<\/button>/);
+});

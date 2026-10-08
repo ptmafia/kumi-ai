@@ -418,6 +418,14 @@ export async function publishFilesAsApp(
   files: Record<string, Uint8Array>,
   meta: PublishMeta,
 ): Promise<Resource<AppAssetData>> {
+  // 工具界面（manifest v2，交互卡片 §5.8）：ui.entry 必须是构建产物里的页面
+  for (const tool of meta.manifest?.tools ?? []) {
+    if (!tool.ui) continue;
+    const path = tool.ui.entry.split(/[?#]/)[0];
+    const key = path.endsWith("/") ? `${path}index.html` : path;
+    if (!files[key] && !files[`${key}/index.html`])
+      fail(400, "工具「{tool}」的界面 {entry} 不在构建产物里：先构建，确认多页面构建配置把它打进了产物目录", { tool: tool.name, entry: tool.ui.entry });
+  }
   // 同一个应用的并发发布（双击、Agent 重试、按名字与按 appId 同时发、回滚、下线）排队执行：锁键只由「应用」决定——
   // 作者 + 规范化名字（按 appId 发布时先查出目标应用的作者与名字），两种发布方式落到同一把锁上（终审 I1）。
   let lockKey = publishLockKey(ctx.workspaceId, ctx.userId, name);

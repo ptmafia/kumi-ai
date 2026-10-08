@@ -249,7 +249,7 @@ const budgetManifest = parseManifest({
     { name: "plan", description: "按渠道分配预算", parameters: { type: "object", properties: { total: { type: "number" } }, required: ["total"] }, effect: "read", ui: { entry: "/ui/plan.html" } },
   ],
 });
-const budgetApp = await publishFilesAsApp(ctx, platformPublishConfig()!, "budget", { "/index.html": Buffer.from("<h1>预算</h1>"), "/.kumi/tools.js": Buffer.from(BUDGET_JS) }, { manifest: budgetManifest });
+const budgetApp = await publishFilesAsApp(ctx, platformPublishConfig()!, "budget", { "/index.html": Buffer.from("<h1>预算</h1>"), "/ui/plan.html": Buffer.from("<p>plan</p>"), "/.kumi/tools.js": Buffer.from(BUDGET_JS) }, { manifest: budgetManifest });
 const budgetRef = apps.refOf(budgetApp.id);
 await apps.autoInstallForCreator(ctx, budgetRef, {});
 
@@ -354,4 +354,11 @@ test("界面的 update-model-context（PUT /api/ui/context 的服务端）：存
   await apps.updateInstall(ctx, budgetRef, { toolAgents: [otherAgent] });
   await assert.rejects(putUiContext(ctx, { sessionId: "s_tools", stepId: "call_plan", appRef: budgetRef, content: [{ type: "text", text: "x" }] }), (e: any) => e.status === 403);
   await apps.updateInstall(ctx, budgetRef, { toolAgents: [agentId] });
+});
+
+test("发布时校验工具界面：ui.entry 必须在构建产物里", async () => {
+  await assert.rejects(
+    publishFilesAsApp(ctx, platformPublishConfig()!, "budget-noui", { "/index.html": Buffer.from("<h1>x</h1>"), "/.kumi/tools.js": Buffer.from(BUDGET_JS) }, { manifest: budgetManifest }),
+    (e: any) => e.status === 400 && /工具「plan」的界面 \/ui\/plan\.html 不在构建产物里/.test(e.message),
+  );
 });

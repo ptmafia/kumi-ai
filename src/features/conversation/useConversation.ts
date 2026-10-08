@@ -172,7 +172,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     },
     onArtifactCreated: quietRefresh,
   });
-  const { live, send, sendCommand, sendCardAction, resend, navigate, setLabel, load, steer, cancelQueued, stop, dismissApproval, dismissQuestion } = stream;
+  const { live, send, sendCommand, sendCardAction, sendAppMessage, resend, navigate, setLabel, load, steer, cancelQueued, stop, dismissApproval, dismissQuestion } = stream;
 
   /** 发一条输入：opts.command 是解析好的 / 技能或模板（与引用、附件可以同用），reasoningLevel 是这一条的推理深度 */
   const doSend = useCallback(
@@ -696,6 +696,14 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     composer,
     /** 直接发送一段输入（带失败后的重新同步），例如 M2 的「保存并发送」 */
     send: doSend,
+    /** 应用工具界面发来的消息（kumi.sendMessage，交互卡片 §5.6）；没有编辑权限或已归档时没有 */
+    sendAppMessage:
+      canEdit && !session?.archived
+        ? async (source: { appRef: string; stepId: string }, text: string) => {
+            const r = await sendAppMessage(source, text);
+            if (!r.ok) throw Object.assign(new Error(r.message ?? t("发送失败")), { status: r.status ?? 500 });
+          }
+        : undefined,
     /** 取消一条排队中的插话（QueuePanel） */
     cancelQueued,
     /** 页头「本会话引用」 */

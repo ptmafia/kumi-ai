@@ -12,6 +12,7 @@
  * （孙 Agent 转发）时丢弃。
  */
 import { splitUserContent, type ReferenceRef } from "../../../shared/references";
+import { appUiOf } from "../ui-host/inline";
 import type { ChatMessage, SubRun } from "../../../shared/types";
 import type { Labeler } from "./labels";
 import { splitForwardedName } from "./labels";
@@ -222,6 +223,7 @@ export function buildTurns(input: BuildInput): Turn[] {
           createdAt: m.createdAt,
           ...(m.siblings ? { siblings: m.siblings } : {}),
           ...(m.label ? { label: m.label } : {}),
+          ...(parts.appMessage ? { fromApp: parts.appMessage.name } : {}),
           ...(userImages(m).length ? { images: userImages(m) } : {}),
         },
         items: [],
@@ -466,11 +468,13 @@ const STANDALONE = new Set([SHOW_CARD, ASK_USER]);
  * 前后的步骤各自成组。步骤对象不变（结果、状态照常由上面的逻辑填好）。
  */
 function splitCardSteps(turns: Turn[]) {
+  // 应用工具的界面（交互卡片 §5.5）同样从步骤列表里拿出来
+  const standalone = (s: Step) => STANDALONE.has(s.toolName) || !!appUiOf(s);
   for (const t of turns) {
-    if (!t.items.some((i) => i.type === "steps" && i.steps.some((s) => STANDALONE.has(s.toolName)))) continue;
+    if (!t.items.some((i) => i.type === "steps" && i.steps.some(standalone))) continue;
     const out: TurnItem[] = [];
     for (const item of t.items) {
-      if (item.type !== "steps" || !item.steps.some((s) => STANDALONE.has(s.toolName))) {
+      if (item.type !== "steps" || !item.steps.some(standalone)) {
         out.push(item);
         continue;
       }
@@ -481,16 +485,26 @@ function splitCardSteps(turns: Turn[]) {
         group = [];
       };
       for (const s of item.steps) {
-        if (!STANDALONE.has(s.toolName)) group.push(s);
+        if (!standalone(s)) group.push(s);
         else {
           flush();
-          out.push(s.toolName === SHOW_CARD ? { type: "card", id: `card-${s.id}`, step: s } : { type: "question", id: `question-${s.id}`, step: s });
+          if (appUiOf(s)) out.push({ type: "app", id: `app-${s.id}`, step: s, autoLoad: false });
+          else out.push(s.toolName === SHOW_CARD ? { type: "card", id: `card-${s.id}`, step: s } : { type: "question", id: `question-${s.id}`, step: s });
         }
       }
       flush();
     }
     t.items = out;
   }
+  // 同一会话里同一应用、同一工具的多次结果：只有最新的一个自动加载
+  const latest = new Map<string, Extract<TurnItem, { type: "app" }>>();
+  for (const t of turns)
+    for (const i of t.items)
+      if (i.type === "app") {
+        const d = appUiOf(i.step)!;
+        latest.set(`${d.appRef}\0${d.tool}`, i);
+      }
+  for (const i of latest.values()) i.autoLoad = true;
 }
 
 /**

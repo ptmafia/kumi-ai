@@ -38,7 +38,7 @@ export function PublishToggle({
     {pathMode && (
       <p className="m-0 rounded-md bg-warn-bg px-3 py-2 text-caption text-warn-fg">
         {/* {name} 是 URL 模板里的字面占位符：不传参数，原样保留 */}
-        {t("当前用路径形式发布，应用之间没有完全隔离（能读到彼此的浏览器存储）。正式使用前，请让平台管理员改成子域名形式。")}
+        {t("当前用路径形式发布，应用之间没有完全隔离（能读到彼此的浏览器存储），会话里也不能显示应用的工具界面。正式使用前，请让平台管理员改成子域名形式。")}
       </p>
     )}
     </>

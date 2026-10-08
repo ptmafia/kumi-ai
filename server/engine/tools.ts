@@ -2290,6 +2290,10 @@ export async function compileTools(
           files: app.data.fileCount,
           permissions: app.data.manifest.permissions,
           embed: `<iframe src="${app.data.url}" style="width:100%;height:640px;border:0" loading="lazy"></iframe>`,
+          // 带界面的工具（交互卡片 §5.8）：提示在会话里调一次看看界面
+          ...(app.data.manifest.tools.some((x) => x.ui)
+            ? { next: `在应用页「权限 → 给 Agent 用的工具」里勾选一个 Agent，在会话里调用 ${app.data.manifest.tools.filter((x) => x.ui).map((x) => x.name).join(" / ")} 试一下界面（会话里显示界面需要子域名形式发布）` }
+            : {}),
         });
       },
     };

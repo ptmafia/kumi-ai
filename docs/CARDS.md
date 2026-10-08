@@ -186,3 +186,8 @@ Agent 的「交互卡片」开着（默认）时自动带上五个内置技能�
 | `server/engine/human-wait.ts` | 等人处理：确认与提问共用的暂停、跨实例轮询、超时、提醒、取消解除 |
 | `server/engine/tool-hooks.ts` | `after_tool`：步骤标记、修改后执行的说明 |
 | `src/features/cards/` | 卡片外壳、11 种正文、SVG 图表、注册表（type → 组件、工具名 → 卡片）、确认卡预览、提问卡（`SchemaForm`） |
+
+## 8. 应用工具的界面（P1）
+
+应用工具在 `kumi-app.json` 里声明 `ui` 后，会话里该步骤的位置显示应用自己的界面（MCP Apps），可以展开到右侧分栏；界面能调本应用的工具（写工具在 Kumi 里确认，带预览）、以用户身份发消息、告诉 Agent 当前状态。协议、SDK、性能规则见 [APPS.md](APPS.md)「应用界面进会话」。
+

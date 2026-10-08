@@ -102,6 +102,8 @@ export type TurnItem =
   | { type: "interrupted"; id: string; text: string }
   /** 交互卡片（show_card）：作为独立块出现在这一轮回复里它所在的位置，不收进步骤列表 */
   | { type: "card"; id: string; step: Step }
+  /** 应用工具的界面（交互卡片 §5.5）：autoLoad = 同一应用同一工具最新的那次结果（之前的点了才加载） */
+  | { type: "app"; id: string; step: Step; autoLoad: boolean }
   /** 提问（ask_user）：等你回答的表单，或回答后收起的「你的回答」。转发来的子 Agent 提问没有 step */
   | { type: "question"; id: string; step?: Step; pending?: PendingQuestion };
 
@@ -120,6 +122,8 @@ export type Turn = {
     siblings?: { index: number; total: number; targets: string[] };
     /** 条目标签 */
     label?: string;
+    /** 应用工具界面发来的消息（交互卡片 §5.6）：气泡上标「来自「应用名」」 */
+    fromApp?: string;
     /** 随消息发送的图片（详情里 image 块脱去 base64 后的形状），原图按 index 另取 */
     images?: { index: number; mimeType: string }[];
     /** 随消息上传的文件（附件清单块解析而来），按 id 下载 */

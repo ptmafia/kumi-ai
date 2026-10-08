@@ -239,6 +239,37 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
     [sessionId, runId, running],
   );
 
+  /**
+   * 应用工具界面发来的消息（交互卡片 §5.6，kumi.sendMessage）：以当前用户身份发到会话，消息上标来源；
+   * 会话空闲时发起新运行，运行中排进 nextRun。
+   */
+  const sendAppMessage = useCallback(
+    async (source: { appRef: string; stepId: string }, text: string): Promise<SendResult> => {
+      const body = { input: text, source: { kind: "app_ui" as const, ...source } };
+      if (runId && running) {
+        try {
+          await post(`/runs/${runId}/steer`, body);
+          toast.success(t("已排队，本次运行结束后作为新一轮开始"));
+          return { ok: true };
+        } catch (e) {
+          return { ok: false, status: (e as { status?: number }).status, message: (e as Error).message };
+        }
+      }
+      dispatch({ type: "sending", input: text });
+      try {
+        const r = await post<{ runId: string }>(`/sessions/${sessionId}/runs`, body);
+        dispatch({ type: "sent", runId: r.runId, input: text });
+        return { ok: true };
+      } catch (e) {
+        const status = (e as { status?: number }).status;
+        const message = status === undefined ? NETWORK_SEND_FAILED : (e as Error).message;
+        dispatch({ type: "sendFailed", input: text, message });
+        return { ok: false, status, message };
+      }
+    },
+    [sessionId, runId, running],
+  );
+
   /** 从主分支上的一条用户消息重发（input 缺省 = 原文，即重新生成）：形成新的兄弟分支。 */
   const resend = useCallback(
     async (entryId: string, input: string | undefined, display: string): Promise<SendResult> => {
@@ -324,5 +355,5 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
   const dismissApproval = useCallback((actionId: string) => dispatch({ type: "dismissApproval", actionId }), []);
   const dismissQuestion = useCallback((actionId: string) => dispatch({ type: "dismissQuestion", actionId }), []);
 
-  return { live, load, reload, loadOlder, history, send, sendCommand, sendCardAction, resend, navigate, setLabel, steer, cancelQueued, stop, dismissApproval, dismissQuestion };
+  return { live, load, reload, loadOlder, history, send, sendCommand, sendCardAction, sendAppMessage, resend, navigate, setLabel, steer, cancelQueued, stop, dismissApproval, dismissQuestion };
 }

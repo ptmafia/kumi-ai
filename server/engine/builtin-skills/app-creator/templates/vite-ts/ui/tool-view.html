@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>工具界面</title>
+  </head>
+  <!-- 工具界面示例：在 kumi-app.json 的工具里写 "ui": { "entry": "/ui/tool-view.html" } 后，Agent 调用这个工具时会话里就显示它 -->
+  <body class="tool-view">
+    <main class="page stack">
+      <p id="status" class="muted row"><span class="spinner"></span>正在连接 Kumi…</p>
+      <section id="view" class="stack" hidden>
+        <div id="rows" class="list"></div>
+        <div class="toolbar">
+          <span id="note" class="caption muted"></span>
+          <span class="spacer"></span>
+          <button id="use" type="button" disabled>用选中的这一项</button>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="../src/ui/tool-view.ts"></script>
+  </body>
+</html>

@@ -16,6 +16,8 @@ import { connectionNeeds, failureNotice, integrationCards } from "./model";
 import type { ApprovalSummary } from "./approvalSummary";
 import { ArtifactCard } from "./ArtifactCard";
 import { stepCards, type StepCardEnv } from "../cards/registry";
+import { InlineAppView } from "../ui-host/InlineAppView";
+import { appUiOf } from "../ui-host/inline";
 import { CardView } from "../cards/CardView";
 import { QuestionCard, type AnswerOutcome, type Question, type QuestionResult } from "../cards/QuestionCard";
 import { CardEnvContext, type CardEnv } from "../cards/CardImage";
@@ -141,6 +143,8 @@ export function rawTextOf(i: TurnItem): string {
     }
     case "question":
       return i.pending?.title ?? i.step?.name ?? "";
+    case "app":
+      return i.step.result ?? i.step.name;
   }
 }
 
@@ -258,6 +262,16 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
             {stepCards(i.steps, stepEnv)}
           </Fragment>
         );
+      case "app": {
+        // 应用工具的界面（交互卡片 §5.5）
+        const d = appUiOf(i.step);
+        if (!d) return <StepGroup key={i.id} steps={[i.step]} live={t.running} />;
+        return (
+          <div key={i.id} data-step-id={i.step.id}>
+            <InlineAppView stepId={i.step.id} details={d} args={i.step.args} autoLoad={i.autoLoad} />
+          </div>
+        );
+      }
       case "card": {
         const s = i.step;
         const details = cardDetailsOf(s);
@@ -357,6 +371,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
             createdAt={t.user.createdAt}
             siblings={t.user.siblings}
             label={t.user.label}
+            fromApp={t.user.fromApp}
             onSwitch={branchOps && v.canSwitch ? cb.switchBranch : undefined}
             onEdit={branchOps && v.canEditResend ? () => cb.editResend(t) : undefined}
             onLabel={branchOps && v.canLabel ? () => cb.label(t) : undefined}

@@ -50,6 +50,16 @@
 
 `integrations.call`（`{ integration, action, input? }`）按集成标识（slug）在用户看得到的系统集成里找，必须是已发布的（草稿返回 409），以当前用户的凭据调用，返回 `{ ok, status, data, truncated }`；用户还没连接时 `KumiError.code` 为 `integration_not_connected`。写操作要成员以上、只读工具令牌不能调，记审计 `integration.call`。授权按标识记录：删掉集成后用同一个标识新建的集成会继承应用已有的授权。
 
+## 应用界面进会话（交互卡片 P1.2）
+
+- 工具带 `ui` 且这次运行有交互卡片（Agent 没关「交互卡片」，会话 / 调试运行）时，工具结果的 `details = { kind: "app_ui", v: 1, appRef, appVersion, tool, entry, prefersBorder?, height?, result: CallToolResult }`；模型只拿 `content` 的文字 / 图片（没有文字时拿 `structuredContent` 的 JSON），`_meta` 只给界面。
+- 会话里在该步骤的位置渲染 `InlineAppView`（`src/features/ui-host/InlineAppView.tsx`）：头部应用图标、名称、工具、「展开到侧边」「在应用页打开」；`AppFrame` 同一个固定 sandbox，src = 应用源 + `ui.entry`，握手后宿主推参数（`tool-input`）与结果（`tool-result`）。高度跟随界面的 `size-changed`，夹在 [120, min(560, 70vh)]。
+- 性能：进入视口（上下各留一屏）才建 iframe，之前显示占位（上次的高度）；离开视口 10 秒先 `ui/resource-teardown` 再卸载，回来重建并重推；一个页面同时最多 4 个活的视图，超出卸载最久没进过视口的；同一会话同一应用同一工具只有最新的结果自动加载，之前的显示一行摘要和「在这里打开」。
+- 展开到侧边：卡片先 teardown 再卸载，右侧分栏（`SideAppPanel`）新建实例（`view: side`、协议 `displayMode: fullscreen`）重推参数与结果；收起时反过来。业务状态应该存在 `kumi.data`，宿主不搬运界面内部状态。
+- 路径形式发布（所有应用共用一个源）不内联：显示文字结果与「在应用页打开」，「设置 → 应用发布」的提示里写明。
+- 界面发起：`tools/call` → `POST /api/ui/calls`（带 `sessionId`、`stepId`，另查会话的 Agent 仍开着这个应用的工具、对会话有编辑权限）；`ui/message` → 以当前用户身份发到会话（`POST /sessions/:id/runs` / 运行中 `steer` 带 `source`，消息标「来自「应用名」」，每视图每分钟 ≤ 10 条，审计 `ui.message`）；`ui/update-model-context` → `PUT /api/ui/context`（`session_ui_context`，≤ 4 KB、每会话 4 个视图；运行中经 `transform_context` 附在下一次模型请求末尾，不落会话；下一次运行开始时 `before_run` 写成一条隐藏消息 `role: "custom", display: false` 后清空；审计 `ui.model_context` 按视图每分钟合并）。
+- 模板：`vite.config.ts` 多页面构建（`index.html` + `ui/*.html`），`ui/tool-view.html` + `src/ui/tool-view.ts` 是工具界面示例；`<body class="tool-view">` 用 `kumi-theme.css` 里的紧凑样式。`publish_app` 校验每个 `ui.entry` 在构建产物里，发布结果的 `next` 提示在会话里调一次试试界面。
+
 ## 应用商店
 
 - 平台管理员：环境变量 `PLATFORM_ADMIN_USER_IDS`（逗号分隔的用户 ID，在「账号菜单 → 账号设置」里能看到并复制自己的 ID；不按邮箱——Kumi 不验证邮箱；API Key 永远不是平台管理员）。入口是「账号菜单 → 平台管理」（`#/store`）：不管在工作空间里是什么角色，平台管理员的账号菜单里都有「平台管理」；应用页 ⋯ 菜单里「上架到应用商店」。

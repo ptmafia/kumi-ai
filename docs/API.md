@@ -155,7 +155,7 @@
 | GET | /runs/:id/events?after=… | SSE 事件流，可按事件序号或 `Last-Event-ID` 续传 |
 | GET | /runs/:id/spans | 运行追踪：`kumi.run` 根 span（子 Agent 为 `kumi.subagent`）与 harness 钩子 span；属性已脱敏 |
 | POST | /runs/:id/cancel | 停止运行 |
-| POST | /runs/:id/steer | `{ input, mode? }` 运行中插话；`{ cardAction, input? }` 运行中点了卡片按钮（固定排进 `nextRun`） |
+| POST | /runs/:id/steer | `{ input, mode? }` 运行中插话；`{ cardAction, input? }` 运行中点了卡片按钮（固定排进 `nextRun`）；`{ input, source }` 应用工具界面发来的消息（固定排进 `nextRun`） |
 | DELETE | /runs/:id/queue/:entryId | 取消排队的插话 |
 | POST | /actions/:id/answer | `{ values }` 或 `{ skipped: true }` 回答 Agent 的提问（ask_user）。要能编辑这次运行所在的会话、只接受登录（API Key 不行）；按存下的表单校验，有错返回 400 `{ error, fields: { 字段: 说明 } }`；已经回答过或已过期 409；本进程有等待方就唤醒（`resumed: true`），否则驱动实例在轮询里拿到；审计 `question.answer`（值已脱敏） |
 | POST | /actions/:id/decision | `{ approved, reason?, args? }` 确认或拒绝一次工具调用；`args` 是修改后执行的参数（只在 `approved` 时有效，见下文「先预览后确认」）。要能编辑这次运行所在的会话 |
@@ -168,6 +168,8 @@
 三种形态都能带 `references`（引用）与 `attachments`（预上传附件）；base64 的 `images` / `files` 只能配合 `input`。技能命令的引用块、附件块接在补充要求后面，存下的用户消息形如 `<skill name="…" location="…">…</skill>\n\n补充要求\n\n<references>…</references>\n\n<attachments>…</attachments>`（没有补充要求时 `</skill>` 后直接是块）；附件或引用里有图片、且模型支持图片时，这条消息按同样文字的普通消息连图片一起发。模板带了引用或附件时在服务端展开（与 harness 相同的 `$1` / `${@:N}` / `$ARGUMENTS` 替换），按普通消息发出：`展开后的正文\n\n<references>…`；不带时仍走模板。
 
 卡片动作（[CARDS.md](CARDS.md) 第 4 节）：`{ "cardAction": { "stepId": "call_…", "actionId": "use", "state": { "selected": ["B"], "scores": { "B": 5 }, "comments": { "B": "…" }, "decisions": { "1": "accept" } } }, "input": "补一句（可选）" }`。`stepId` 必须是本会话的 `show_card` 结果、`actionId` 是卡片上的 `reply` 按钮、`state` 里的 id 都在卡片里（表格行用 `id` 列，没有时用序号）、单选卡片最多选一项、要求选择的按钮必须有选择、打星 1–5、批注每条 ≤ 500 字，否则 400。存下的用户消息 = 一行给人看的话（按请求的语言）+ `\n\n<card_action>\n{…}\n</card_action>`；不能与技能、模板、附件、引用同时发。
+
+应用工具界面发来的消息（交互卡片 §5.6，`kumi.sendMessage`）：`{ "input": "用方案 B", "source": { "kind": "app_ui", "appRef": "res:…", "stepId": "call_…" } }`。应用要可用、会话的 Agent 仍开着这个应用的工具、对会话有编辑权限；每个视图（应用 × 步骤）每分钟最多 10 条（429）；审计 `ui.message`。存下的用户消息 = 原文 + `\n\n<app_message>\n{"appRef","name","stepId"}\n</app_message>`，会话里显示成「来自「应用名」」；只能是一段文字。
 
 推理深度：可选 `reasoningLevel`（`off` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max`）只覆盖这一条消息；模型连接没勾选「支持推理」（或 demo）时忽略。`run_started` 带 `reasoningLevel`（这次实际生效的值，不支持推理时为 `off`）。每次运行都会把会话的推理深度对齐到这个值，Agent 改了推理深度，已有会话的下一条消息就生效。
 
@@ -283,6 +285,7 @@
 | POST | /apps/:ref/template | 存为团队模板 |
 | POST / PATCH / DELETE | /apps/:ref/install | 安装（授权、插槽绑定、`pinned?`）/ 改固定、顺序、权限、给 Agent 用的工具 / 卸载 |
 | POST | /apps/:ref/invoke | `{ capability, args }` 调用 Kumi 能力（也接受应用令牌） |
+| PUT | /ui/context | 界面告诉 Agent 的状态（`ui/update-model-context`）：`{ sessionId, stepId, appRef, content?, structuredContent? }`，文本 ≤ 4 KB（413），一个会话保留 4 个视图；运行中附在下一次模型请求末尾（不落会话），下一次运行开始时写成隐藏消息后清空；审计 `ui.model_context`（按视图每分钟一条） |
 | POST | /ui/calls | 界面发起的 `tools/call`（交互卡片 §5.6）：`{ appRef, sessionId?, stepId?, method: "tools/call", params: { name, arguments }, confirmed? }`；只能调本应用的工具（含 `visibility: ["app"]`）；写工具没确认时返回 `{ status: "confirm", tool, args, preview? }` 不执行，确认后带 `confirmed: true` 再发；完成返回 `{ status: "done", result: CallToolResult }`；审计 `ui.tool_call`。只接受登录 |
 | GET | /store/listings | 商店上架列表（普通用户只看上架中的） |
 | POST | /store/listings | `{ ref }` 上架（平台管理员） |

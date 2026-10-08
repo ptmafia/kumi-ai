@@ -508,5 +508,6 @@ const dict: Record<string, string> = {
   "界面状态太长（最多 {n} KB），只保留 Agent 需要知道的部分": "The view state is too long (up to {n} KB). Keep only what the agent needs to know",
   "界面发来的消息是空的": "The message from the app view is empty",
   "应用界面发消息太频繁（每分钟最多 {n} 条），请稍后再试": "The app view is sending messages too often (up to {n} per minute). Try again later",
+  "工具「{tool}」的界面 {entry} 不在构建产物里：先构建，确认多页面构建配置把它打进了产物目录": "The view {entry} of tool \"{tool}\" isn't in the build output. Build first, and check that the multi-page build config puts it in the output folder",
 };
 export default dict;

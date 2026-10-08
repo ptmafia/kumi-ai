@@ -222,7 +222,8 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
             {cards
               .filter((c) => i.steps.some((s) => s.id === c.stepId))
               .map((c) => (
-                <IntegrationCard key={`${i.id}-${c.stepId}-integration`} integration={c.integration} canBind={canEdit} />
+                // 「发布…」「绑定到 Agent…」改的是配置：成员（K-23）能运行会话但不能改配置，不显示
+                <IntegrationCard key={`${i.id}-${c.stepId}-integration`} integration={c.integration} canBind={canEdit && v.canConfigure} />
               ))}
             {publishFails
               .filter((f) => i.steps.some((s) => s.id === f.id))

@@ -19,6 +19,7 @@ import { ShareDialog } from "../assets/ShareDialog";
 import { useComposerPrefill } from "@/lib/composerBus";
 import { AddToSetDialog, StartEvalDialog } from "../evals/parts";
 import { Transcript } from "./Transcript";
+import { emptySessionStarters } from "./starters";
 import { useApprovalInView } from "./useApprovalInView";
 import { useConversation } from "./useConversation";
 import { useStickToBottom } from "./useStickToBottom";
@@ -128,6 +129,8 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
             activeArtifact={open?.url ?? open?.content}
             onOpenArtifact={setOpen}
             onEvalRun={canEdit && session ? (runId, answer, mode) => setEvalTarget({ runId, answer, mode }) : undefined}
+            starters={emptySessionStarters(c.agent, { canEdit, archived: !!session.archived })}
+            onStarter={c.setDraft}
           />
         </div>
         <div className="relative shrink-0 px-6 pb-4">

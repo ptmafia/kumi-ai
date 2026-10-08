@@ -3,6 +3,8 @@ import type { Route } from "@/app/routes";
 import { assetRoute } from "@/app/assetRoute";
 import type { AssetKind, AssetPermission, AssetVisibility } from "../../../shared/types";
 import { t } from "@/lib/i18n";
+import { formatBytes } from "../../../shared/attachments";
+import { readStorage, removeStorage, writeStorage } from "@/lib/storage";
 
 /** GET /assets 的列表项（server/assets/api.ts item()） */
 export type LibraryItem = {
@@ -213,6 +215,38 @@ export function itemMeta(item: LibraryItem): string {
     item.kind === "file" ? s.fileName || "" : item.kind === "table" ? (Number(s.rows) === 1 ? t("1 行") : t("{n} 行", { n: Number(s.rows) || 0 })) : item.kind === "app" && s.unpublishedAt ? t("已下线") : "";
   return [KIND_LABEL[item.kind] ?? item.kind, extra].filter(Boolean).join(" · ");
 }
+
+/**
+ * 列表第二行（K-33）：类型 · 补充信息 · 大小。消息不写字节数（「300 B」对用户没意义），写来源 Agent。
+ * agentName：Agent id → 名字（看不到的 Agent 不写来源）。
+ */
+export function itemMetaLine(item: LibraryItem, agentName: (id: string) => string | undefined): string {
+  if (item.kind === "message") {
+    const agent = item.summary?.agentId ? agentName(String(item.summary.agentId)) : undefined;
+    const from = agent ? t("来自 {agent}", { agent }) : "";
+    return [itemMeta(item), from].filter(Boolean).join(" · ");
+  }
+  return item.size > 0 ? `${itemMeta(item)} · ${formatBytes(item.size)}` : itemMeta(item);
+}
+
+/** 存到资产库的默认目录（K-33）：上次把东西移进的目录，记在本机、按工作空间分开；移回根目录就清掉 */
+type FolderRef = { id: string; name: string };
+type StorageIO = { read: (k: string) => string | null; write: (k: string, v: string) => void; remove: (k: string) => void };
+const defaultIO: StorageIO = { read: readStorage, write: writeStorage, remove: removeStorage };
+const folderKey = (ws: string) => `kumi.library.lastFolder.${ws}`;
+export function rememberFolder(ws: string, folder: FolderRef | null, io: StorageIO = defaultIO): void {
+  if (folder) io.write(folderKey(ws), JSON.stringify(folder));
+  else io.remove(folderKey(ws));
+}
+export function lastFolder(ws: string, io: StorageIO = defaultIO): FolderRef | null {
+  try {
+    const v = JSON.parse(io.read(folderKey(ws)) ?? "null");
+    return v && typeof v.id === "string" && typeof v.name === "string" ? { id: v.id, name: v.name } : null;
+  } catch {
+    return null;
+  }
+}
+export const forgetFolder = (ws: string, io: StorageIO = defaultIO) => io.remove(folderKey(ws));
 
 export const canManage = (item: Pick<LibraryItem, "permission">) => item.permission === "manage";
 export const canEditItem = (item: Pick<LibraryItem, "permission">) => item.permission === "edit" || item.permission === "manage";

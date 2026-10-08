@@ -8,7 +8,7 @@
 import { downloadFileAsset } from "../assets/FileAssetPreview";
 import { createElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { api, apiFetch, patch, post } from "@/api";
+import { api, apiFetch, patch, post, workspaceId } from "@/api";
 import { onAppEvent } from "@/lib/appEvents";
 import type { AgentConfig, Bootstrap, Resource, Session } from "../../../shared/types";
 import { canEdit as canEditRole } from "@/app/permissions";
@@ -28,6 +28,7 @@ import type { ApprovalView, ConversationArtifacts, TranscriptData } from "./Tran
 import type { PendingApproval, Turn } from "./types";
 import { useRunStream, type SessionDetail } from "./useRunStream";
 import { useToolLabeler } from "./useToolLabeler";
+import { forgetFolder, lastFolder } from "@/features/assets/library";
 import { summarizeApproval } from "./approvalSummary";
 import { t } from "@/lib/i18n";
 
@@ -89,11 +90,20 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
       if (existing) return go({ name: "asset", assetId: existing });
       if (savingMessages.current.has(entryId)) return;
       savingMessages.current.add(entryId);
-      void post<{ id: string; name: string }>("/assets/messages", { sessionId, entryId })
-        .then((a) => {
+      // K-33：默认存进上次移入的目录（目录没了 / 没有权限时退回根目录，并忘掉它）
+      const folder = lastFolder(workspaceId);
+      const save = (parentId: string | null) => post<{ id: string; name: string }>("/assets/messages", { sessionId, entryId, ...(parentId ? { parentId } : {}) });
+      void save(folder?.id ?? null)
+        .catch((e) => {
+          if (!folder) throw e;
+          forgetFolder(workspaceId);
+          return save(null).then((a) => ({ ...a, fallback: true }));
+        })
+        .then((a: { id: string; name: string; fallback?: boolean }) => {
           setSavedMessages((m) => new Map(m).set(entryId, a.id));
+          const where = folder && !a.fallback ? folder.name : "";
           // 标题固定、名字放第二行（一行截断）：长名字不把提示撑高（日文评审 #12）
-          toast.success(t("已存到资产库"), {
+          toast.success(where ? t("已存到资产库的「{folder}」", { folder: where }) : t("已存到资产库"), {
             description: createElement("span", { className: "line-clamp-1 break-all" }, a.name),
             action: { label: t("查看"), onClick: () => go({ name: "asset", assetId: a.id }) },
           });

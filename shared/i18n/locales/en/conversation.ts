@@ -303,5 +303,6 @@ const dict: Record<string, string> = {
   "这次运行有 1 个步骤失败，回答里说的结果以上面的步骤为准。": "1 step in this run failed. Trust the steps above over what the reply says.",
   "这次运行有 {n} 个步骤失败，回答里说的结果以上面的步骤为准。": "{n} steps in this run failed. Trust the steps above over what the reply says.",
   "刚才发布应用没有成功，请检查原因、修正后重新发布。": "Publishing the app just failed. Check why, fix it, and publish again.",
+  "已存到资产库的「{folder}」": "Saved to \"{folder}\" in Library",
 };
 export default dict;

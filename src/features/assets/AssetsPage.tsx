@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AppWindow, Bot, Brain, ChevronRight, FileText, FileCode, Folder, FolderPlus, MessageSquareText, MessagesSquare, MoreHorizontal, Plug, Sparkles, Table2, Trash2, Wrench, LayoutTemplate, ListChecks } from "lucide-react";
 import { toast } from "sonner";
 import type { Bootstrap, AssetKind, AssetVisibility } from "../../../shared/types";
-import { api, del, patch, post } from "@/api";
+import { api, del, patch, post, workspaceId } from "@/api";
 import { toHash } from "@/app/routes";
 import { go } from "@/app/useRoute";
 import { canEdit as canEditRole } from "@/app/permissions";
@@ -20,7 +20,6 @@ import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { formatFullTime, formatListTime } from "@/lib/format";
 import { isImeComposing } from "@/lib/ime";
-import { formatBytes } from "../../../shared/attachments";
 import { ExposureLabel, NameChip, toastTrashed } from "./assetUi";
 import { ShareDialog } from "./ShareDialog";
 import { joinList } from "../connections/model";
@@ -41,7 +40,8 @@ import {
   daysUntilPurge,
   deleteCopy,
   folderPickerPath,
-  itemMeta,
+  itemMetaLine,
+  rememberFolder,
   listPath,
   noTransferCandidatesReason,
   openRoute,
@@ -97,6 +97,8 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
   const [listing, setListing] = useState<Listing>({ status: "loading" });
   const [pending, setPending] = useState<Pending>(null);
   const canWrite = canEditRole(data.workspace.role);
+  const agentNames = new Map(data.resources.filter((r) => r.kind === "agent").map((r) => [r.id, r.name]));
+  const agentName = (id: string) => agentNames.get(id);
   // 成员列表（判断「转移所有权」有没有可以接收的人，日文评审 #18）：只取一次，失败时不禁用（对话框里会再说明）
   const [people, setPeople] = useState<Person[] | null>(null);
   useEffect(() => {
@@ -300,8 +302,7 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
                     </a>
                   )}
                   <span className="truncate text-caption text-ink-3">
-                    {itemMeta(item)}
-                    {item.size > 0 ? ` · ${formatBytes(item.size)}` : ""}
+                    {itemMetaLine(item, agentName)}
                   </span>
                 </span>
                 <span className="hidden w-28 shrink-0 truncate text-caption text-ink-3 min-[1100px]:block">{item.ownerName || "—"}</span>
@@ -660,6 +661,8 @@ function MoveDialog({ item, onClose, onMoved }: { item: LibraryItem; onClose: ()
     setBusy(true);
     try {
       await patch(`/assets/${item.id}`, { parentId: target, sharing });
+      // K-33：记住这次移入的目录，之后在会话里「存到资产库」默认放进去
+      rememberFolder(workspaceId, target ? { id: target, name: folders?.find((f) => f.id === target)?.name ?? "" } : null);
       toast.success(t("已移动"));
       await onMoved();
       onClose();

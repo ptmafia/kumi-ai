@@ -196,3 +196,26 @@ test("K-09：「分享」列——单独分享给成员时写人数，不再只�
   assert.equal(exposureOf({ visibility: "view", exposure: "members", grants: 3 }).label, "成员可查看", "全体成员已经能看，不再写人数");
   assert.deepEqual([PERMISSION_LABEL.view, PERMISSION_LABEL.edit, PERMISSION_LABEL.manage], ["可查看", "可编辑", "可管理"]);
 });
+
+test("K-33：消息资产不显示字节数，显示来源 Agent；其余类型照常带大小", async () => {
+  const { itemMetaLine } = await import("../src/features/assets/library.ts");
+  const names = (id: string) => (id === "agent_1" ? "周报助手" : undefined);
+  assert.equal(itemMetaLine(item({ kind: "message", size: 300, summary: { agentId: "agent_1" } }), names), "消息 · 来自 周报助手");
+  assert.equal(itemMetaLine(item({ kind: "message", size: 300, summary: { agentId: "gone" } }), names), "消息");
+  assert.equal(itemMetaLine(item({ kind: "file", size: 2048, summary: { fileName: "a.pdf" } }), names), "文件 · a.pdf · 2.0 KB");
+});
+
+test("K-33：存到资产库默认放进上次移入的目录（记在本机）；目录失效时退回根目录", async () => {
+  const { rememberFolder, lastFolder, forgetFolder } = await import("../src/features/assets/library.ts");
+  const store = new Map<string, string>();
+  const io = { read: (k: string) => store.get(k) ?? null, write: (k: string, v: string) => void store.set(k, v), remove: (k: string) => void store.delete(k) };
+  assert.equal(lastFolder("ws1", io), null);
+  rememberFolder("ws1", { id: "f1", name: "营销周报" }, io);
+  assert.deepEqual(lastFolder("ws1", io), { id: "f1", name: "营销周报" });
+  assert.equal(lastFolder("ws2", io), null, "按工作空间分开");
+  rememberFolder("ws1", null, io);
+  assert.equal(lastFolder("ws1", io), null, "移回根目录就不再默认放进目录");
+  rememberFolder("ws1", { id: "f2", name: "x" }, io);
+  forgetFolder("ws1", io);
+  assert.equal(lastFolder("ws1", io), null);
+});

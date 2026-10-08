@@ -331,5 +331,6 @@ const dict: Record<string, string> = {
   "跟随目录，另分享给 {n} 位成员": "Follows folder, also shared with {n} members",
   "分享给 {n} 位成员": "Shared with {n} members",
   "column::分享": "Sharing",
+  "来自 {agent}": "From {agent}",
 };
 export default dict;

@@ -62,6 +62,7 @@ npm run dev
 | 上下文管理   | 用 Pi Core 的 token 估算判断阈值；超限时把早前对话压成滚动摘要保留在系统提示词，而不是直接丢弃                                                                    |
 | 模型能力     | 可从 pi-ai 内置目录（40 个 provider）选模型，contextWindow / 价格自动带出，也可手填 OpenAI / Anthropic 协议连接；提示词缓存（短期/长期）；失败重试；统一推理档位（off→max）；模型能力声明（推理、图片） |
 | 工作空间     | 登录后创建与切换；所有者、编辑者、查看者；服务端成员校验；资源和文件按工作空间隔离                                                                                |
+| 搜索与选择   | Agent、成员、目录等可能很多的单选都是带搜索的下拉（分组、键盘、限高滚动），多选是带搜索的勾选列表；搜索支持名称的拼音全拼与首字母、平假名片假名互通；首页 Agent 选择器分「最近用过 / 团队常用 / 全部 / 内置助手 / 我的草稿」 |
 | 本地持久化   | 默认 SQLite，可通过 `DATABASE_URL` 切换 PostgreSQL / MySQL；Skill 文件；模型与连接密钥加密；运行事件和工具操作记录；资源版本历史与回滚；操作审计                    |
 
 「就绪 / 草稿」是 Agent 的管理标签；草稿也可以试运行。模型 token 计数来自上游 usage；费用按连接的每百万 token 单价（内置目录连接自动带出目录价格）由 pi-ai 逐次计算并累计到每次运行。
@@ -202,13 +203,15 @@ Pi Core 负责模型与工具循环；本项目补上了工作空间、身份、
 
 多实例横向扩展需要同时满足：`DATABASE_URL` 指向 PostgreSQL / MySQL、`SESSION_STORE=db`（JSONL 会话文件不支持多实例）、每个实例设稳定的 `INSTANCE_ID` 并共享 `DATA_DIR` 卷。满足后审批 / 插话 / 停止从任一实例发出都能生效，运行按 `instanceId` 与心跳归属，失联实例的运行由活着的实例回收（细节见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)「多实例部署」与 [docs/DATABASE.md](docs/DATABASE.md) §3）。相关环境变量：`SESSION_STORE`（jsonl | db）、`INSTANCE_ID`、`HEARTBEAT_MS`、`INSTANCE_STALE_MS`、`APPROVAL_POLL_MS`、`COMMAND_POLL_MS`、`COMMAND_WAIT_MS`、`SANDBOX_RESPONSE_MAX_BYTES`。内置模型目录只列出实现支持受控出站、且只需 API Key 的 provider（Google / Vertex / Bedrock / Azure / Copilot / Codex / Cloudflare 不在其中，这些请用手填的 OpenAI / Anthropic 协议连接或等待上游支持）。
 
-正式 SaaS 仍需要按业务补齐：你的 SSO / 租户身份映射、密钥托管、队列与独立 Worker、每租户 token 配额与熔断（并发上限与限流目前按实例计）、审计保留与导出策略、数据保留策略及监控。工作空间当前属于应用层隔离，不是进程或容器隔离。记忆使用文本和关键词检索；尚未实现向量库或 RAG 知识库。评测（数据集、回归对比）尚未实现。跨会话搜索尚未接入。大量历史记录需要分页和上下文预算改进。
+正式 SaaS 仍需要按业务补齐：你的 SSO / 租户身份映射、密钥托管、队列与独立 Worker、每租户 token 配额与熔断（并发上限与限流目前按实例计）、审计保留与导出策略、数据保留策略及监控。工作空间当前属于应用层隔离，不是进程或容器隔离。记忆使用文本和关键词检索；尚未实现向量库或 RAG 知识库。跨会话搜索尚未接入。大量历史记录需要分页和上下文预算改进。
 
 架构说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。API 概览见 [docs/API.md](docs/API.md)。数据库配置与三方言细节见 [docs/DATABASE.md](docs/DATABASE.md)。
 
 ## 10. 版本与参考
 
 Pi Agent Core 与 Pi AI 固定为 `0.85.1`，使用该版本的真实 `Agent`、`StreamFn`、工具执行与事件 API，不依赖 Pi CLI。依赖由锁文件固定。升级 SDK 前请运行协议和工具回归测试。
+
+搜索的拼音匹配用 `pinyin-pro`（MIT，固定 `3.29.4`）：只在第一次输入英文字母时按需加载，打成单独的分包，不进首屏。匹配规则见 [docs/API.md](docs/API.md)「搜索与匹配」，列表与选择器的规范见 [docs/ui-lists.md](docs/ui-lists.md)。
 
 - [Pi SDK 文档](https://pi.dev/docs/latest/sdk)
 - [Pi 官方仓库](https://github.com/earendil-works/pi)

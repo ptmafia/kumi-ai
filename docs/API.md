@@ -13,7 +13,7 @@
 | POST                 | /auth/logout                 | 退出                                     |
 | POST                 | /auth/signup                 | 仅 ALLOW_SIGNUP=true 时开放              |
 | PATCH                | /auth/locale                 | `{ locale: "zh"|"en"|"ja" }` 保存当前用户的界面语言 |
-| GET                  | /bootstrap                   | 当前用户、工作空间、资源与最近会话、运行 |
+| GET                  | /bootstrap                   | 当前用户、工作空间、资源与最近会话、运行；首页 Agent 选择器用的 `recommendedAgentId`、`popularAgentIds`（团队常用：最近 30 天发起会话的人数最多的已发布 Agent，≤5）、`recentAgentIds`（本人最近 30 天发起会话的 Agent，新的在前，≤5）。只数正常会话，不含构建助手 |
 | POST                 | /workspaces                  | 创建工作空间：name                       |
 | GET / POST           | /members                     | 所有者读取成员 / 邀请成员：email、role，返回一次性 inviteUrl（7 天有效） |
 | GET                  | /members/invites             | 所有者查看待接受的邀请                   |
@@ -26,8 +26,9 @@
 | PATCH                | /settings                    | 所有者配置脚本隔离服务                   |
 | GET / POST           | /resources                   | 读取 / 创建资源                          |
 | GET / PUT / DELETE   | /resources/:id               | 读取 / 更新 / 删除资源                   |
-| GET                  | /assets?parentId=&kind=&q=&scope=&flat=&cursor=&limit= | 资产库的一页：`{ items, ancestors, nextCursor }`。目录在前、其余按更新时间倒序；`nextCursor` 为 null 表示没有更多（每页默认 50、最多 200）。默认列根目录一层，`parentId` 进目录；`q`、`scope=mine|shared|trash`、`flat=1` 时不分目录；`kind` 逗号分隔，可与目录叠加。权限过滤在数据库里完成。每项带 `permission`（view / edit / manage）、`ownerName`、`visibility`、`summary` |
+| GET                  | /assets?parentId=&kind=&q=&scope=&flat=&sort=&cursor=&limit= | 资产库的一页：`{ items, ancestors, nextCursor }`。目录在前；`sort=updated`（默认，更新时间倒序）/ `name`（名称 A→Z，不分大小写，按数据库排序规则）/ `size`（大的在前），翻页游标带着排序方式，换排序要从第一页重新取，其他值 400；`nextCursor` 为 null 表示没有更多（每页默认 50、最多 200）。默认列根目录一层，`parentId` 进目录；`q`、`scope=mine|shared|trash`、`flat=1` 时不分目录；`kind` 逗号分隔，可与目录叠加。权限过滤在数据库里完成。每项带 `permission`（view / edit / manage）、`ownerName`、`visibility`、`summary` |
 | POST                 | /assets/folders              | `{ name, parentId? }` 新建目录 |
+| GET                  | /assets/folder-options?q=    | 移动对话框的目录候选：当前用户能编辑的全部目录 `{ items: [{ id, name, parentId, path }], total, truncated }`。`path` 是从根到上级目录的名称，看不到的上级写成 `"…"`；最多 2000 个（超过时 `truncated: true`，带 `q` 按名称与路径先筛） |
 | POST                 | /assets/messages             | `{ sessionId, entryId, name?, parentId? }` 把会话里的一条回复存成资产（默认名字取第一行文字） |
 | GET / PATCH / DELETE | /assets/:id                  | 详情 `{ asset, data, ancestors, sharing? }`；改名 / 描述 / 移动（`parentId`，防成环）；删除：页面、文件、消息、会话、目录进回收站，`?purge=1` 或其他类型彻底删除 |
 | POST                 | /assets/:id/restore          | 从回收站恢复（上级目录已不在时放回根目录） |
@@ -75,6 +76,22 @@
 | GET                  | /mcp/oauth/callback          | OAuth 回调，用 state + code 换取 token   |
 | GET                  | /audit?limit=&before=        | 操作审计日志，仅所有者                   |
 | GET                  | /providers/openrouter/models | OpenRouter 模型目录，仅所有者            |
+| POST                 | /evals/sets                  | `{ name, description?, cases? }` 新建评估集（用例最多 500 条） |
+| GET / PUT            | /evals/sets/:id              | 读取评估集；PUT `{ cases }` 整体替换用例（导入脚本用；界面不再用它） |
+| POST                 | /evals/sets/:id/cases        | `{ cases }` 追加用例，或 `{ fromRunId, expectedOutput? }` 把一次运行加入评估集；返回整个评估集 |
+| PATCH                | /evals/sets/:id/cases/:caseId | 改一条用例：`{ input?, expectedOutput?, expectedTools?, context?, tags? }`，不带的字段不变，空值清除；返回 `{ case }`。用例不存在 404 |
+| DELETE               | /evals/sets/:id/cases/:caseId | 删一条用例，返回 `{ count }`（剩余条数）。用例不存在 404 |
+
+评估集用例的增、删、改都在事务里锁住工作空间后读改写：两个人同时改不同的用例、同时增删，都不会互相覆盖；同一条用例后写的为准。需要编辑权限，只读的人 403。
+
+### 搜索与匹配
+
+界面里的客户端搜索（首页 Agent 选择器、各处单选下拉与多选列表、Agent 列表、成员页、移动对话框、评估集用例）共用 `shared/match.ts`，规则一致：
+
+- 归一化：NFKC（全角半角、兼容字符）、小写、平假名转片假名（「えいぎょう」找得到「エイギョウ」）、去掉空白与常见标点。
+- 拼音：只匹配**名称**的全拼与首字母（「客服助手」→ `kefuzhushou` / `kfzs`），描述与其他字段不走拼音。拼音库（`pinyin-pro`）按需加载：第一次输入英文字母时才下载（单独的分包，约 140KB gzip），加载完成前退回普通匹配。
+- 打分：名称 > 拼音 > 描述 > 其他关键词（邮箱、路径、标签）；同一字段里 完全相同 > 前缀 > 词首 > 包含。多个关键词用空格分开，全部命中才算（AND）。搜索时按得分排序，同分保持原来的顺序。
+- 服务端的资产库搜索（`GET /assets?q=`）仍是名称与描述的 `LIKE`，不认拼音；`GET /assets/folder-options?q=` 用同一套匹配函数。
 
 `/resources` 是资产的兼容视图（Agent、技能、工具、MCP、模型连接、记忆、页面 / 文件 / 应用统称 `artifact`），返回值多了 `assetKind`、`ownerId`、`visibility`、`parentId`、`permission`。`/bootstrap` 里的页面不带正文（`data.content` 为空），正文用 `GET /resources/:id` 取。看不到的资产一律 404，有查看权限但没有编辑 / 管理权限时 403。
 

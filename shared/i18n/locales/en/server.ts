@@ -478,5 +478,6 @@ const dict: Record<string, string> = {
   "audit::把系统集成改回草稿": "Reverted integration to draft",
   "会话类型不正确": "Invalid conversation type",
   "archived 只能是 0、1 或 all": "archived must be 0, 1, or all",
+  "这份内容不完整，请刷新后再保存": "This content is incomplete. Refresh and save again.",
 };
 export default dict;

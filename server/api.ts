@@ -15,6 +15,7 @@ import { resolveAppToken } from "./engine/apps/tokens";
 import { createSession } from "./engine/sessions";
 import { platformCloudflareSandbox, platformPublishConfig, platformTrustedHosts } from "./engine/cloudflare-platform";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { COMPRESS_MIN_BYTES, compress, requestEncoding } from "./compress";
 import { z } from "zod";
 import { IsNull, LessThan, Not, MoreThan } from "typeorm";
 import { repo, isUniqueViolation, getDataSource } from "./db/data-source.ts";
@@ -137,12 +138,30 @@ export const API_KEY_DEFAULT_DAYS = 90;
 function requireAppAuthor(ctx: Context, r: { kind: string; data: any }) {
   if (r.kind === "artifact" && r.data?.format === "app" && r.data.ownerId !== ctx.userId) fail(403, "只有应用作者可以修改、下线或删除这个应用");
 }
+/**
+ * JSON 响应。≥ 1KB 且浏览器支持时按 br / gzip 压缩（server/compress.ts，规模化审查 S-80）：bootstrap 这类几百 KB 的响应
+ * 传输量降到十分之一左右。压缩在线程池里做，失败时退回不压缩。
+ */
 const send = (res: ServerResponse, data: any, status = 200) => {
-  res.writeHead(status, {
-    "Content-Type": "application/json; charset=utf-8",
-    "Cache-Control": "no-store",
-  });
-  res.end(JSON.stringify(data));
+  const body = Buffer.from(JSON.stringify(data) ?? "null");
+  const headers: Record<string, string> = { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", Vary: "Accept-Encoding" };
+  const enc = body.length >= COMPRESS_MIN_BYTES ? requestEncoding(res.req) : null;
+  if (!enc) {
+    res.writeHead(status, headers);
+    return void res.end(body);
+  }
+  compress(body, enc).then(
+    (out) => {
+      if (res.headersSent || res.destroyed) return;
+      res.writeHead(status, { ...headers, "Content-Encoding": enc, "Content-Length": String(out.length) });
+      res.end(out);
+    },
+    () => {
+      if (res.headersSent || res.destroyed) return;
+      res.writeHead(status, headers);
+      res.end(body);
+    },
+  );
 };
 async function json(req: IncomingMessage, max = 6 * 1024 * 1024) {
   let size = 0;
@@ -278,7 +297,8 @@ function messageText(m: any): string {
 async function listConfigResources(ctx: Context) {
   const { listAssets } = await import("./assets/repo");
   const { toResource } = await import("./store");
-  return withHiddenRefs(ctx, (await listAssets(ctx, { kinds: CONFIG_LIST_KINDS, withData: true, pageContent: false })).map(toResource));
+  const { summarizeResource } = await import("./resource-summary");
+  return (await withHiddenRefs(ctx, (await listAssets(ctx, { kinds: CONFIG_LIST_KINDS, withData: true, pageContent: false })).map(toResource))).map(summarizeResource);
 }
 
 async function workspaceData(ctx: Context) {
@@ -788,6 +808,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           requireOwner(ctx);
           if (b.secret) parseCredentialEnvelope(b.secret);
         }
+        // 列表给的是摘要（server/resource-summary.ts）：拿它保存会把提示词、动作参数静默抹掉，一律拒绝
+        if (b.data && typeof b.data === "object" && (b.data as { _summary?: unknown })._summary) fail(409, "这份内容不完整，请刷新后再保存", undefined, { code: "summary_write" });
         const old =
           method === "PUT" ? (await resource(ctx, parts[1], b.kind as Kind)) : null;
         if (old) requireAppAuthor(ctx, old);

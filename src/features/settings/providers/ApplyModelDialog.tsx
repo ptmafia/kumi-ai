@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { toast } from "sonner";
+import { fetchFullResource } from "@/lib/useFullResource";
 import { patch, put } from "@/api";
 import type { AgentConfig, Bootstrap, Resource } from "../../../../shared/types";
 import { agentModelLabel } from "@/app/agentInfo";
@@ -35,7 +36,9 @@ export function ApplyModelDialog({ provider, data, refresh, onClose, onDone }: {
     let error = "";
     for (const a of chosen) {
       try {
-        await put(`/resources/${a.id}`, { kind: "agent", name: a.name, data: withProvider(a.data, provider.id) });
+        // 列表里是摘要（不带提示词）：按最新全文改模型再保存
+        const latest = await fetchFullResource(a);
+        await put(`/resources/${a.id}`, { kind: "agent", name: latest.name, data: withProvider(latest.data, provider.id) });
       } catch (e) {
         failed.push(a.name);
         error = (e as Error).message;

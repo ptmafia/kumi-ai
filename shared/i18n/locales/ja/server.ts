@@ -478,5 +478,6 @@ const dict: Record<string, string> = {
   "audit::把系统集成改回草稿": "システム連携を下書きに戻す",
   "会话类型不正确": "会話の種類が正しくありません",
   "archived 只能是 0、1 或 all": "archived には 0、1、all のいずれかを指定してください",
+  "这份内容不完整，请刷新后再保存": "内容が不完全です。再読み込みしてから保存してください",
 };
 export default dict;

@@ -16,6 +16,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { t } from "@/lib/i18n";
 import { openIntegrationAssistant, useIntegrationConnections } from "./api";
 import { IntegrationDrawer } from "./IntegrationDrawer";
+import { useFullResource } from "@/lib/useFullResource";
 import { configOf, filterIntegrations, integrationAbilities, integrationPills, primaryIntegrationAction } from "./model";
 
 /** Sheet 的退场动画时长（同 ConnectionsTab） */
@@ -88,7 +89,8 @@ export function IntegrationsTab({ data, refresh, routeId, initialQuery = "" }: {
     </Button>
   ) : null;
 
-  const drawerResource = current ?? last.current;
+  // 列表里是摘要（动作不带参数定义）：抽屉要全文，按需取回（规模化审查 S-81）
+  const drawerResource = useFullResource(current ?? last.current ?? undefined).resource;
   return (
     <>
       <div className="flex items-center gap-2 px-4 md:px-8 pt-4 pb-3">

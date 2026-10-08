@@ -1,19 +1,8 @@
-import React from "react";
-import { createRoot } from "react-dom/client";
-import App from "./app/App";
-import { RootErrorBoundary } from "./components/Boundary";
-import { installGlobalErrorHandlers } from "./lib/errorReporting";
-import { t } from "./lib/i18n";
-import "./styles/index.css";
+// 入口（规模化审查 S-84）：先按当前语言装好译文字典（中文不用），再加载应用本体（src/boot.tsx）。
+// 应用本体与各页面是单独的分块（src/app/RouteView.tsx 按路由拆分），首屏只下载首页要用的。
+import { locale } from "./lib/i18n";
+import { loadDicts } from "./lib/i18nDicts";
 
-installGlobalErrorHandlers(window);
-// index.html 里是中文的静态标题与描述；启动时按当前语言换掉（<html lang> 由 lib/i18n.ts 设置）
-document.title = t("Kumi · 组建你的 Agent 团队");
-document.querySelector('meta[name="description"]')?.setAttribute("content", t("构建 Agent，连接工具和系统集成，管理资产，做评估，发布应用。"));
-createRoot(document.getElementById("root")!).render(
-  <React.StrictMode>
-    <RootErrorBoundary>
-      <App />
-    </RootErrorBoundary>
-  </React.StrictMode>,
-);
+void loadDicts(locale())
+  .catch(() => undefined) // 字典下载失败：照样启动，界面显示中文源文案
+  .then(() => import("./boot"));

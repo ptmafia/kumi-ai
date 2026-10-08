@@ -8,6 +8,7 @@
 import { createReadStream, readFileSync, statSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { extname, join, resolve } from "node:path";
+import { COMPRESS_MIN_BYTES, compress, requestEncoding, type Encoding } from "./compress";
 import { LOCALE_TAG, msg, parseAcceptLanguage, pickLocale, translate, type Locale } from "../shared/i18n/index.ts";
 
 const TITLE = msg("Kumi · 组建你的 Agent 团队");
@@ -67,16 +68,53 @@ export function serveStatic(req: IncomingMessage, res: ServerResponse, rootDir: 
     if (!isFile(file)) return plain(res, 503, "Service temporarily unavailable");
   }
   if (file.endsWith("index.html")) return serveIndex(req, res, file);
+  const type = TYPES[extname(file)] || "application/octet-stream";
+  const enc = COMPRESSIBLE.has(extname(file)) ? requestEncoding(req) : null;
+  if (enc) return void serveCompressed(res, file, type, asset, enc);
   const stream = createReadStream(file);
   stream.on("error", () => plain(res, file.endsWith("index.html") ? 503 : 404));
   stream.once("open", () => {
     res.writeHead(200, {
-      "Content-Type": TYPES[extname(file)] || "application/octet-stream",
+      "Content-Type": type,
       "Cache-Control": asset ? "public, max-age=31536000, immutable" : "no-cache",
+      Vary: "Accept-Encoding",
     });
     stream.pipe(res);
   });
   res.on("close", () => stream.destroy());
+}
+
+/** 文本类静态资源按 Accept-Encoding 压缩（server/compress.ts，规模化审查 S-80） */
+const COMPRESSIBLE = new Set([".js", ".css", ".svg", ".json", ".webmanifest", ".html"]);
+/**
+ * 压好的内容按「路径 + 修改时间 + 大小 + 编码」缓存：/assets 下是带哈希的构建产物，每个文件只压一次（用最高档）；
+ * 其余文件很少、很小。部署替换文件后修改时间变了，自然换新。
+ */
+const compressed = new Map<string, Promise<Buffer>>();
+async function serveCompressed(res: ServerResponse, file: string, type: string, asset: boolean, enc: Encoding): Promise<void> {
+  try {
+    const st = statSync(file);
+    const cacheControl = asset ? "public, max-age=31536000, immutable" : "no-cache";
+    if (st.size < COMPRESS_MIN_BYTES) {
+      const body = readFileSync(file);
+      if (res.headersSent) return void res.destroy();
+      res.writeHead(200, { "Content-Type": type, "Cache-Control": cacheControl, Vary: "Accept-Encoding" });
+      return void res.end(body);
+    }
+    const key = `${file}:${st.mtimeMs}:${st.size}:${enc}`;
+    let p = compressed.get(key);
+    if (!p) {
+      p = compress(readFileSync(file), enc, asset ? "max" : "fast");
+      compressed.set(key, p);
+      p.catch(() => compressed.delete(key));
+    }
+    const body = await p;
+    if (res.headersSent || res.destroyed) return;
+    res.writeHead(200, { "Content-Type": type, "Cache-Control": cacheControl, Vary: "Accept-Encoding", "Content-Encoding": enc, "Content-Length": String(body.length) });
+    res.end(body);
+  } catch {
+    plain(res, asset ? 404 : 503, asset ? "Not found" : "Service temporarily unavailable");
+  }
 }
 
 function serveIndex(req: IncomingMessage, res: ServerResponse, file: string): void {

@@ -382,6 +382,7 @@ export const inAgentScope = (ctx: Context, agentId: string) => !ctx.agentScope?.
  * 会话（conversation 资产）：读需要 view，发消息 / 改名 / 导航需要 edit，删除需要 manage（资产权限）。
  * 不存在、已删除（在回收站）、API Key 范围外的一律 404；存在但登录成员看不到的回 403（走查 K-27：之前也是 404，
  * 界面说「会话不存在，可能已被删除」，其实是没权限），说明可以请谁分享。会话 id 是随机的，只告诉工作空间成员它在、归谁。
+ * 所有者已被移出工作空间的会话（移出时归档，K-26）仍是 404：没有人能分享它。
  */
 export async function ownSession(ctx: Context, sid: string, need: "view" | "edit" | "manage" = "view") {
   const s = await repo(Sessions).findOneBy({ id: sid, workspaceId: ctx.workspaceId });
@@ -391,7 +392,9 @@ export async function ownSession(ctx: Context, sid: string, need: "view" | "edit
   } catch (e) {
     if ((e as ApiError).status === 404) {
       const a = ctx.apiKeyId ? null : await repo(Assets).findOne({ where: { id: sid, workspaceId: ctx.workspaceId }, select: { id: true, ownerId: true, deletedAt: true } });
-      if (a && a.deletedAt == null) {
+      // 所有者已被移出工作空间：会话随移出归档、谁都看不到（K-26），也没人能分享——当作不存在，不叫人去找已不在的人
+      const ownerStillMember = a && a.deletedAt == null && (await repo(Memberships).existsBy({ workspaceId: ctx.workspaceId, userId: a.ownerId }));
+      if (a && ownerStillMember) {
         const owner = await repo(Users).findOne({ where: { id: a.ownerId }, select: { id: true, name: true } });
         fail(403, "你没有权限查看这个会话，可以请 {owner} 分享给你", { owner: owner?.name ?? "" }, { code: "session_forbidden" });
       }

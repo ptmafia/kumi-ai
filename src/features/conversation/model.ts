@@ -515,15 +515,41 @@ export function stabilizeTurns(prev: Turn[] | undefined, next: Turn[]): Turn[] {
   return allSame ? prev : out;
 }
 
+/** 失败原因的第一句（K-37）：到第一个句号 / 换行为止，最多 120 个字 */
+export function firstSentence(text: string | undefined): string {
+  const t = (text ?? "").trim().split("\n")[0];
+  const m = /^.*?[。！？.!?](?=\s|$|[^\d])/.exec(t);
+  const one = (m ? m[0] : t).trim();
+  return one.length > 120 ? one.slice(0, 119) + "…" : one;
+}
+
 export function summarizeSteps(steps: Step[]) {
   const durations = steps.map((s) => s.durationMs).filter((d): d is number => typeof d === "number");
+  const firstFailed = steps.find((s) => s.status === "error");
   return {
     count: steps.length,
     names: joinList(steps.slice(0, 2).map((s) => `${s.kindLabel} ${s.name}`)),
     durationMs: durations.length ? durations.reduce((a, b) => a + b, 0) : null,
     failed: steps.filter((s) => s.status === "error").length,
+    firstError: firstFailed ? { name: firstFailed.name, reason: firstSentence(firstFailed.result) } : null,
   };
 }
+
+const turnSteps = (turn: Turn) => turn.items.flatMap((i) => (i.type === "steps" ? i.steps : []));
+
+/**
+ * 这一轮跑完后有失败的步骤（K-37）：在回答下面提示「以上面的步骤为准」——模型可能照样说「已经发布好了」。
+ * 「需要连接」的失败有自己的卡片，不重复算；运行中不提示。
+ */
+export function failureNotice(turn: Turn): string | null {
+  if (turn.running) return null;
+  const n = turnSteps(turn).filter((s) => s.status === "error" && !s.needsConnection).length;
+  if (!n) return null;
+  return n === 1 ? t("这次运行有 1 个步骤失败，回答里说的结果以上面的步骤为准。") : t("这次运行有 {n} 个步骤失败，回答里说的结果以上面的步骤为准。", { n });
+}
+
+/** 发布应用失败的步骤（K-37）：会话里给失败卡片（原因 + 重试），不显示发布卡片 */
+export const failedPublishes = (turn: Turn): Step[] => turnSteps(turn).filter((s) => s.toolName === "publish_app" && s.status === "error");
 
 export function stepArtifactIds(turns: Turn[]): Set<string> {
   const ids = new Set<string>();

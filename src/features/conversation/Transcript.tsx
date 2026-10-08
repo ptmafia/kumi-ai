@@ -10,8 +10,9 @@ import type { AgentConfig, Resource, ArtifactConfig } from "../../../shared/type
 import { EmptyState } from "@/components/EmptyState";
 import type { DetectedArtifact } from "@/lib/artifact";
 import { cn } from "@/lib/utils";
+import { CircleAlert } from "lucide-react";
 import { ApprovalCard } from "./ApprovalCard";
-import { connectionNeeds, integrationCards } from "./model";
+import { connectionNeeds, failedPublishes, failureNotice, firstSentence, integrationCards } from "./model";
 import type { ApprovalSummary } from "./approvalSummary";
 import { ArtifactCard, FileArtifactCard, PreviewCard } from "./ArtifactCard";
 import { AppPublishedCard } from "../apps/AppPublishedCard";
@@ -21,7 +22,7 @@ import { ASSET_KIND_LABEL, assetKind, type Asset } from "../assets/model";
 import type { OpenArtifact } from "./ArtifactSplit";
 import type { ApprovalDecision } from "./flows";
 import { AgentByline, AssistantText, Thinking, UserMessage } from "./Messages";
-import { InterruptedItem, NoticeLine, ReconnectingLine, RunErrorItem } from "./Notices";
+import { InterruptedItem, NoticeLine, PublishFailedCard, ReconnectingLine, RunErrorItem } from "./Notices";
 import { StepGroup } from "./Steps";
 import type { PendingApproval, Turn, TurnItem } from "./types";
 import { MessageBoundary } from "@/components/Boundary";
@@ -64,6 +65,8 @@ export type TranscriptData = {
   onContinue?: () => void;
   /** 「需要连接」卡片连上后的「重试这一步」：让 Agent 重新执行刚才因为没连接而失败的那一步（K-13） */
   onRetryConnected?: (integrationName: string) => void;
+  /** 发布应用失败卡片的「重试」（K-37）：让 Agent 检查原因、修正后重新发布 */
+  onRetryPublish?: () => void;
   /** 事件连接正在自动重连（F1）：显示一行安静的"重新连接中…" */
   reconnecting?: boolean;
   /** 已归档的会话不能发起运行，也就不显示分支操作（评审 I1） */
@@ -135,6 +138,7 @@ type TurnCallbacks = {
   downloadAsset: (assetId: string, name: string) => void;
   continueRun: () => void;
   retryConnected: (integrationName: string) => void;
+  retryPublish: () => void;
   saveMessage?: (entryId: string) => void;
   evalRun?: (runId: string, answer: string, mode: "evaluate" | "addToSet") => void;
 };
@@ -173,6 +177,8 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
   const canRegen = v.isLast && !!t.user && branchOps && v.canRegenerate && t.items.some((i) => i.type === "text" || i.type === "steps");
   const needs = connectionNeeds(t);
   const cards = integrationCards(t);
+  const failNote = failureNotice(t);
+  const publishFails = failedPublishes(t);
   const lastTextId = [...t.items].reverse().find((i) => i.type === "text" && !i.streaming)?.id;
   const isSaved = (content: string) => !!artifacts.loading || artifacts.sessionArtifacts.some((r) => contentOf(r) === content);
   const card = (title: string, content: string, key: string) => (
@@ -206,6 +212,15 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
               .filter((c) => i.steps.some((s) => s.id === c.stepId))
               .map((c) => (
                 <IntegrationCard key={`${i.id}-${c.stepId}-integration`} integration={c.integration} canBind={canEdit} />
+              ))}
+            {publishFails
+              .filter((f) => i.steps.some((s) => s.id === f.id))
+              .map((f) => (
+                <PublishFailedCard
+                  key={`${i.id}-${f.id}-publish-failed`}
+                  reason={firstSentence(f.result)}
+                  onRetry={v.isLast && v.canRetryConnected && !t.running ? () => cb.retryPublish() : undefined}
+                />
               ))}
             {needs
               .filter((n) => i.steps.some((s) => s.id === n.stepId))
@@ -336,6 +351,12 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
           {renderItem(i)}
         </MessageBoundary>
       ))}
+      {failNote && (
+        <p role="note" className="m-0 flex items-center gap-1.5 text-caption text-err-fg">
+          <CircleAlert aria-hidden className="size-3.5 shrink-0" />
+          {failNote}
+        </p>
+      )}
       {canRegen && !lastTextId && (
         <div className="flex justify-start">
           <button type="button" className="rounded-xs px-1 text-caption text-ink-3 hover:bg-surface-2 hover:text-ink-2" onClick={() => cb.regenerate(t)}>
@@ -367,6 +388,7 @@ export function Transcript(p: TranscriptProps) {
       downloadAsset: (id, name) => latest.current.onDownloadAsset?.(id, name),
       continueRun: () => latest.current.onContinue?.(),
       retryConnected: (name) => latest.current.onRetryConnected?.(name),
+      retryPublish: () => latest.current.onRetryPublish?.(),
       saveMessage: p.onSaveMessage ? (id) => latest.current.onSaveMessage?.(id) : undefined,
       evalRun: p.onEvalRun ? (runId, answer, mode) => latest.current.onEvalRun?.(runId, answer, mode) : undefined,
     }),

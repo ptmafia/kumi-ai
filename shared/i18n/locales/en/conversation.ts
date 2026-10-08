@@ -298,5 +298,10 @@ const dict: Record<string, string> = {
   "预览应用": "Preview app",
   "打开应用源码": "Open app source",
   "保存「{name}」到资产库": "Save \"{name}\" to Library",
+  "应用没有发布成功": "The app wasn't published",
+  "{name}失败：{reason}": "{name} failed: {reason}",
+  "这次运行有 1 个步骤失败，回答里说的结果以上面的步骤为准。": "1 step in this run failed. Trust the steps above over what the reply says.",
+  "这次运行有 {n} 个步骤失败，回答里说的结果以上面的步骤为准。": "{n} steps in this run failed. Trust the steps above over what the reply says.",
+  "刚才发布应用没有成功，请检查原因、修正后重新发布。": "Publishing the app just failed. Check why, fix it, and publish again.",
 };
 export default dict;

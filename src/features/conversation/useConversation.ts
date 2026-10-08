@@ -358,6 +358,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     reconnecting: live.reconnecting,
     onContinue: continueRun,
     onRetryConnected: retryConnected,
+    onRetryPublish: retryConnected ? () => void doSend(t("刚才发布应用没有成功，请检查原因、修正后重新发布。")) : undefined,
     imageSrc,
     onDownloadFile: downloadFile,
     onDownloadAsset: (assetId: string, name: string) => downloadFileAsset(assetId, name),

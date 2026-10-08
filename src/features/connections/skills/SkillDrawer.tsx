@@ -12,6 +12,7 @@ import { formatTime } from "@/lib/format";
 import { joinList } from "../model";
 import { baseName, fileKind, sortedFiles } from "./skills";
 import { t } from "@/lib/i18n";
+import { skillDescription, skillDisplayName } from "./builtin";
 
 type Content = { status: "loading" } | { status: "ready"; text: string } | { status: "error"; message: string };
 
@@ -59,8 +60,8 @@ export function SkillDrawer({ skill, usedBy, open, onClose }: { skill: Resource<
       open={open}
       onClose={onClose}
       eyebrow={t("kind::技能")}
-      title={skill.name}
-      description={skill.data.description}
+      title={skillDisplayName(skill)}
+      description={skillDescription(skill)}
       footer={
         <Button variant="secondary" className="ml-auto" onClick={onClose}>
           {t("关闭")}
@@ -110,6 +111,9 @@ export function SkillDrawer({ skill, usedBy, open, onClose }: { skill: Resource<
         </TabsContent>
         <TabsContent value="info">
           <dl className="m-0 grid grid-cols-[120px_1fr] gap-x-3 gap-y-2 text-ui">
+            {/* 标识（SKILL.md 的 name）只在详情里出现（走查 K-21）：在会话里用「/标识」调用 */}
+            <dt className="text-ink-3">{t("标识")}</dt>
+            <dd className="m-0 font-mono">{skill.name}</dd>
             <dt className="text-ink-3">{t("版本")}</dt>
             <dd className="m-0 font-mono">v{skill.data.version}</dd>
             <dt className="text-ink-3">{t("兼容性")}</dt>

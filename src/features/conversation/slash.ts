@@ -4,6 +4,7 @@
  * 参数按 shell 风格切分（支持双引号 / 单引号包住含空格的参数），与 harness 的 parseCommandArgs 同一约定。
  */
 import type { AgentConfig, Resource } from "../../../shared/types";
+import { builtinCommandDescription, skillDescription } from "@/features/connections/skills/builtin";
 
 export type SlashCommand = { kind: "template" | "skill"; name: string; description: string };
 export type ParsedSlash = { name: string; rest: string; args: string[] };
@@ -84,8 +85,9 @@ export function commandsFor(agent: Resource<AgentConfig> | undefined, resources:
   const skills = (agent.data.skillIds ?? [])
     .map((id) => resources.find((r) => r.kind === "skill" && r.id === id))
     .filter((r): r is Resource => !!r)
-    .map((r) => ({ kind: "skill" as const, name: r.name, description: String((r.data as { description?: string })?.description ?? "") }));
-  const extra = builtin.filter((b) => !skills.some((s) => s.name === b.name)).map((b) => ({ kind: "skill" as const, name: b.name, description: b.description }));
+    .map((r) => ({ kind: "skill" as const, name: r.name, description: skillDescription(r) }));
+  // 内置技能的说明按界面语言（走查 K-21）；命令名仍是标识，输入时要用它
+  const extra = builtin.filter((b) => !skills.some((s) => s.name === b.name)).map((b) => ({ kind: "skill" as const, name: b.name, description: builtinCommandDescription(b.name, b.description) }));
   return [...templates, ...skills, ...extra];
 }
 

@@ -68,13 +68,13 @@ export function MemorySection({ form, readOnly }: SectionProps) {
         </SwitchRow>
         <SwitchRow
           title={FIELD_LABEL.skillCreator}
-          description={t("带上内置的 skill-creator 技能：Agent 可以把一套做法整理成技能包（说明、脚本、参考资料），保存到工作空间并绑定给自己，马上就能用。每次保存都需要你确认。")}
+          description={t("带上内置的「技能构建」技能：Agent 可以把一套做法整理成技能包（说明、脚本、参考资料），保存到工作空间并绑定给自己，马上就能用。每次保存都需要你确认。")}
         >
           <Switch checked={d.skillCreator === true} onCheckedChange={(v) => form.set("skillCreator", v)} aria-label={FIELD_LABEL.skillCreator} {...guard} />
         </SwitchRow>
         <SwitchRow
           title={FIELD_LABEL.integrationCreator}
-          description={t("带上内置的 integration-creator 技能：Agent 可以查文档、起草接入外部平台的系统集成，请你在界面里填凭据或授权，再逐个试调用动作。保存集成和试调用写操作都需要你确认；密钥不会经过对话。")}
+          description={t("带上内置的「集成构建」技能：Agent 可以查文档、起草接入外部平台的系统集成，请你在界面里填凭据或授权，再逐个试调用动作。保存集成和试调用写操作都需要你确认；密钥不会经过对话。")}
         >
           <Switch checked={d.integrationCreator === true} onCheckedChange={(v) => form.set("integrationCreator", v)} aria-label={FIELD_LABEL.integrationCreator} {...guard} />
         </SwitchRow>

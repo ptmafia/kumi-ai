@@ -274,7 +274,7 @@ const dict: Record<string, string> = {
   "先开启「{field}」": "Turn on \"{field}\" first",
   "允许 Agent 把它生成的 HTML 页面（图表、报表、看板等）直接存进资产库，你可以在那里预览、下载和长期保管。": "Lets the agent save the HTML pages it generates (charts, reports, dashboards, and more) directly to the Library, where you can preview, download, and keep them.",
   "给 Agent 加上 bash、读文件、写文件、编辑文件四个工具，在「设置 → 执行服务」配置的沙箱里运行；除读文件外每次都要你确认。没配置执行服务时不生效。": "Adds four tools—bash, read file, write file, and edit file—that run in the sandbox set up under \"Settings → Execution service\". Every call except read file needs your approval. Has no effect if no execution service is set up.",
-  "带上内置的 skill-creator 技能：Agent 可以把一套做法整理成技能包（说明、脚本、参考资料），保存到工作空间并绑定给自己，马上就能用。每次保存都需要你确认。": "Adds the built-in skill-creator skill: the agent can package a way of working into a skill (instructions, scripts, references), save it to the workspace, and attach it to itself right away. Each save needs your approval.",
+  "带上内置的「技能构建」技能：Agent 可以把一套做法整理成技能包（说明、脚本、参考资料），保存到工作空间并绑定给自己，马上就能用。每次保存都需要你确认。": "Adds the built-in \"Skill builder\" skill: the agent can package a way of working into a skill (instructions, scripts, references), save it to the workspace, and attach it to itself right away. Each save needs your approval.",
   "Agent 自己跑完整个任务：工具调用不再等你确认（都记在审计里），子 Agent 也一样；中断过、结果不明的调用不会自动重试。长任务记得调高「最大轮数」和「运行时限」。": "The agent finishes the whole task on its own: tool calls no longer wait for your approval (all are recorded in the audit log), and the same goes for its sub-agents. Interrupted calls with unknown results aren't retried automatically. For long tasks, raise \"Max turns\" and \"Run time limit\".",
   "已开启：工具调用不会再弹出确认": "On: tool calls will no longer ask for approval",
   "关闭长期记忆不会删除已有记忆。需要移除内容时，请前往记忆管理。": "Turning off long-term memory doesn't delete existing memories. To remove them, go to memory management.",
@@ -309,6 +309,6 @@ const dict: Record<string, string> = {
   "配置里还有 {n} 个已删除的系统集成，保存时会自动移除。": "The configuration still references {n} deleted integrations. They will be removed automatically when you save.",
   "1 个系统集成": "1 integration",
   "{n} 个系统集成": "{n} integrations",
-  "带上内置的 integration-creator 技能：Agent 可以查文档、起草接入外部平台的系统集成，请你在界面里填凭据或授权，再逐个试调用动作。保存集成和试调用写操作都需要你确认；密钥不会经过对话。": "Adds the built-in integration-creator skill: the agent can read docs and draft an integration with an external platform, ask you to enter credentials or authorize in the UI, then make a test call for each action. Saving an integration and test calls of write actions both need your approval; secrets never pass through the conversation.",
+  "带上内置的「集成构建」技能：Agent 可以查文档、起草接入外部平台的系统集成，请你在界面里填凭据或授权，再逐个试调用动作。保存集成和试调用写操作都需要你确认；密钥不会经过对话。": "Adds the built-in \"Integration builder\" skill: the agent can read docs and draft an integration with an external platform, ask you to enter credentials or authorize in the UI, then make a test call for each action. Saving an integration and test calls of write actions both need your approval; secrets never pass through the conversation.",
 };
 export default dict;

@@ -14,6 +14,7 @@ import { ResourceRow } from "@/components/ResourceRow";
 import { SkillDrawer } from "./SkillDrawer";
 import { SkillUploadDialog } from "./SkillUploadDialog";
 import { filterSkills, skillPills } from "./skills";
+import { isBuiltinSkill, skillDescription, skillDisplayName } from "./builtin";
 import { t } from "@/lib/i18n";
 
 const downloadZip = (s: Resource) => download(`/skills/${s.id}/download`, `${s.name}.zip`).catch((e) => toast.error(t("下载失败：{error}", { error: (e as Error).message })));
@@ -117,9 +118,9 @@ export function SkillsTab({ data, refresh }: { data: Bootstrap; refresh: () => P
             <ResourceRow
               key={s.id}
               icon={<BookOpen />}
-              name={s.name}
-              description={{ text: s.data.description, tone: "muted", mono: false }}
-              pills={skillPills(s)}
+              name={skillDisplayName(s)}
+              description={{ text: skillDescription(s), tone: "muted", mono: false }}
+              pills={isBuiltinSkill(s) ? [{ tone: "neutral", icon: null, label: t("内置") }, ...skillPills(s)] : skillPills(s)}
               usage={usageText(agentsUsing(s, data.resources).length)}
               primary={{ label: t("查看"), onClick: () => openViewer(s.id) }}
               menu={[
@@ -138,7 +139,7 @@ export function SkillsTab({ data, refresh }: { data: Bootstrap; refresh: () => P
                     ]
                   : []),
               ]}
-              menuLabel={t("更多操作 · {name}", { name: s.name })}
+              menuLabel={t("更多操作 · {name}", { name: skillDisplayName(s) })}
             />
           ))}
         </ul>

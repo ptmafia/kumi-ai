@@ -361,5 +361,12 @@ const dict: Record<string, string> = {
   "参数不是有效的 JSON：{error}": "Parameters aren't valid JSON: {error}",
   "参数要是一个 JSON 对象": "Parameters must be a JSON object",
   "接着完善集成「{name}」（{id}）：": "Keep refining integration \"{name}\" ({id}): ",
+  "内置": "Built-in",
+  "技能构建": "Skill builder",
+  "把一套做法整理成技能包（说明、脚本、参考资料），保存到工作空间。Agent 打开「允许创建技能」后自动带上。": "Turns a way of working into a skill package (instructions, scripts, references) and saves it to the workspace. Included automatically when an agent has \"Allow creating skills\" turned on.",
+  "应用构建": "App builder",
+  "在沙箱里开发并发布 Kumi 应用。Agent 打开「沙箱工具」、且工作空间配好执行服务与应用发布后自动带上。": "Builds and publishes Kumi apps in a sandbox. Included automatically when an agent has \"Sandbox tools\" turned on and the workspace has an execution service and app publishing set up.",
+  "集成构建": "Integration builder",
+  "查平台文档，起草接入外部平台的系统集成。Agent 打开「允许创建系统集成」后自动带上。": "Reads a platform's docs and drafts an integration for it. Included automatically when an agent has \"Allow creating integrations\" turned on.",
 };
 export default dict;

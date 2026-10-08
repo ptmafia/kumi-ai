@@ -54,7 +54,8 @@ test("M1：matchCommands 精确匹配的命令排在最前面（/foo 不会选�
   assert.deepEqual(matchCommands("/foo", cmds).map((c) => c.name), ["foo", "foobar"]);
 });
 
-test("commandsFor：可用的内置技能（app-creator 等）也列出来，与已绑定的同名技能去重", () => {
+test("commandsFor：可用的内置技能（app-creator 等）也列出来，与已绑定的同名技能去重；内置技能的说明用界面文案（走查 K-21）", async () => {
+  const { BUILTIN_SKILL_TEXT } = await import("../src/features/connections/skills/builtin.ts");
   const agent = { id: "a", data: { skillIds: ["s1"], promptTemplates: [] } } as any;
   const resources = [{ id: "s1", kind: "skill", name: "app-creator", data: { description: "工作空间里的副本" } }] as any;
   const builtin = [
@@ -63,7 +64,7 @@ test("commandsFor：可用的内置技能（app-creator 等）也列出来，与
   ];
   assert.deepEqual(commandsFor(agent, resources, builtin), [
     { kind: "skill", name: "app-creator", description: "工作空间里的副本" },
-    { kind: "skill", name: "skill-creator", description: "创建技能" },
+    { kind: "skill", name: "skill-creator", description: BUILTIN_SKILL_TEXT["skill-creator"].description },
   ]);
 });
 

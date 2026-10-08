@@ -9,7 +9,7 @@
 ## 0. 方向
 
 - **暖纸色基调**：画布是带暖调的纸色（canvas），卡片与输入是白（surface），悬停、选中、次级底色都是米灰，不用冷灰。
-- **墨色为主、墨靛为点**：主按钮是近黑的墨色（`bg-ink`），不是品牌色；墨靛（accent-ink）只做品牌标记、发送按钮、焦点环、链接和「当前」指示。
+- **墨色为主、墨靛为点**：主按钮是近黑的墨色（`bg-ink`），不是品牌色；墨靛（accent-ink）只做品牌标记、焦点环、链接和「当前」指示等小点缀。
 - **标题衬线、正文无衬线**：中文与英文的标题用衬线（宋体 / Georgia），日文全部用无衬线（明朝体在界面里生硬）。
 - **紧凑的工具型界面**：界面主字号 13px，正文 14px 只用在对话内容里。
 - **圆角偏柔、阴影极少**：只有弹层与输入框两种投影；层次靠边框与底色，不靠阴影。
@@ -44,7 +44,9 @@
 
 ### 强调
 
-`accent-ink`（墨靛）与 `accent-soft`。允许的用途：品牌 K 标记、发送按钮、焦点环（`shadow-focus`）、链接、导航「当前」细条、**选中态的标签 / 芯片**（Composer 里选中的技能与引用、SchemaForm 的选中项）、未读圆点与侧栏计数、进度条。最后三类是走查时发现已成惯例的用法，正式收进规范；除此之外不要用墨靛做装饰。
+**主按钮与主要操作一律墨色**（用户决定 2026-10-09）：`Button` 的 `primary`（默认）是 `bg-ink`，输入框的发送、插话、模板参数表单的提交也用它；按钮没有墨靛一档（design-lint 规则 13 检查 `buttonVariants` 里没有 `accent`、代码里没有 `variant="accent"`）。
+
+`accent-ink`（墨靛）与 `accent-soft`。允许的用途：品牌 K 标记、焦点环（`shadow-focus`）、链接、导航「当前」细条、**选中态的标签 / 芯片**（Composer 里选中的技能与引用、SchemaForm 的选中项）、未读圆点与侧栏计数、进度条。最后三类是走查时发现已成惯例的用法，正式收进规范；除此之外不要用墨靛做装饰。
 
 ### 状态
 
@@ -114,13 +116,12 @@ Agent 标识色 `agent-{blue,violet,teal}-{bg,fg}` 只给 AgentAvatar 用。
 | 圆角 | 值 | 用在 |
 |---|---|---|
 | `rounded-xs` | 4 | 复选框、分段控件里的项、小标签 |
-| `rounded-sm` | 8 | 小按钮（`size="sm"`、`icon-sm`）、菜单项、缩略图 |
-| `rounded-md` | 9 | 默认按钮、输入框、选择器、提示气泡、卡片里的小块 |
+| `rounded-md` | 8 | 按钮（各尺寸）、输入框、选择器、菜单项、提示气泡、缩略图、卡片里的小块 |
 | `rounded-lg` | 14 | 卡片、列表容器、对话框、弹层、下拉菜单、空状态 |
 | `rounded-xl` | 18 | 输入框外壳（Composer）、用户消息气泡 |
 | `rounded-full` | — | 徽标、头像、圆点、Agent 选择胶囊 |
 
-只用这几档（规则 6）。`sm`（8）与 `md`（9）只差 1px，实际上是「小控件」与「标准控件」两个语义名，取值保持不动。
+只用这几档（规则 6）。以前还有 `sm`（8）与 `md`（9）两档、只差 1px，2026-10-09 用户决定合并成 `md` = 8px：tokens、全部组件、应用模板主题（`scripts/app-theme/components.css` → `npm run gen:skills` 生成的 `kumi-theme.css`）都改了，design-lint 拦 `rounded-sm`。
 
 阴影只有四个：`shadow-pop`（弹层、对话框、抽屉、未保存浮条）、`shadow-composer`（输入框）、`shadow-focus` / `shadow-focus-err`（焦点环）。卡片不用阴影，用 `border-border-soft`（规则 6）。
 
@@ -177,7 +178,7 @@ Agent 标识色 `agent-{blue,violet,teal}-{bg,fg}` 只给 AgentAvatar 用。
 
 **现状**：没有。没有任何 `dark:` 类与 `prefers-color-scheme`；2026-10-08 起 `html { color-scheme: light }`，系统暗色时表单控件与滚动条也保持浅色，不会出现浅色页面里夹着深色控件。
 
-**建议（本轮不做）**：
+**建议**（2026-10-09 用户决定：上线前不做，记在 [LAUNCH-CHECKLIST.md](LAUNCH-CHECKLIST.md)「上线后」）：
 
 1. 颜色已经全部走 CSS 变量，做暗色的主要工作是在 tokens.css 加一组 `:root[data-theme="dark"]` 取值，业务代码基本不用动。
 2. 先清掉三类阻碍：页面里的透明度修饰（`/60`、`/90`）、以 `bg-ink` 做的反色块（主按钮、提示气泡、未保存浮条——暗色下要换成浅底深字）、阴影里写死的暖棕 rgb。
@@ -194,3 +195,4 @@ Agent 标识色 `agent-{blue,violet,teal}-{bg,fg}` 只给 AgentAvatar 用。
 | 10 | 动效时长只用 tokens |
 | 11 | 对话框宽度只用 `DialogContent size`，不在 className 里写 `max-w` / `w`（以前 `max-w-xl`、`max-w-2xl` 共 17 处根本不起作用） |
 | 12 | 写了 `transition*` 的类名同时写 `duration-fast|base|panel` |
+| 13 | 主按钮都是墨色：按钮没有 `accent` 一档；实心墨靛底 `bg-accent-ink` 只允许在品牌标记、导航细条、计数徽标、未读点、步骤点、进度条这几个文件里 |

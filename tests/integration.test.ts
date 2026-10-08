@@ -113,10 +113,12 @@ async function resource(
   data: any,
   secret?: string,
 ) {
+  // 新建 Agent 不能直接给「已发布」（POST 返回 400 use_publish）：这里的用例只需要所有者能用，按草稿建
+  const body = kind === "agent" && data?.status === "ready" ? { ...data, status: "draft" } : data;
   const r = await request(
     "/resources",
     "POST",
-    { kind, name, data, ...(secret ? { secret } : {}) },
+    { kind, name, data: body, ...(secret ? { secret } : {}) },
     accountA,
     workspaceA,
   );
@@ -498,6 +500,7 @@ test("authentication, workspace boundaries, encrypted secrets and viewer permiss
       name: "bad",
       data: {
         ...demoAgent.data,
+        status: "draft",
         skillIds: [
           (
             await request("/bootstrap", "GET", undefined, accountB)
@@ -926,7 +929,7 @@ test("记忆可以被更新、软删除，同名 remember 转为更新而非新�
     memoryEnabled: true,
     memoryWrite: true,
     maxTurns: 4,
-    status: "ready",
+    status: "draft",
   });
   const s = await sessionFor(agent.id);
   const memories = async () =>
@@ -1012,7 +1015,7 @@ test("审批可带拒绝理由，autoApprove 白名单跳过审批，审批超�
     model: "fixture-model",
     toolIds: [http.id],
     maxTurns: 4,
-    status: "ready",
+    status: "draft",
   });
   const s = await sessionFor(agent.id);
 
@@ -1120,7 +1123,7 @@ test("API Key 可从外部驱动 Agent：作用域、幂等、吊销与跨站放
     providerId: p.id,
     model: "fixture-model",
     maxTurns: 3,
-    status: "ready",
+    status: "draft",
   });
   const blocked = await resource("agent", "内部 Agent", {
     prompt: "你只服务内部。",

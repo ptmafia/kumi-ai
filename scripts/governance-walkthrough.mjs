@@ -107,6 +107,8 @@ try {
     await owner.goto(base + `/#/assets/${target.id}`);
     await owner.getByRole("button", { name: "分享" }).first().click();
     const dlg = owner.getByRole("dialog");
+    // 链接在「链接」页签（2026-10-09 起分享设置分成「成员」「链接」两个页签）
+    await dlg.getByRole("tab", { name: "链接" }).click();
     await dlg.getByRole("button", { name: "创建工作空间链接" }).click();
     await dlg.getByRole("list", { name: "有效的链接" }).getByRole("listitem").first().waitFor();
     workspaceUrl = await dlg.getByRole("list", { name: "有效的链接" }).locator("input").first().inputValue();

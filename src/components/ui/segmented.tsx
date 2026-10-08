@@ -14,7 +14,7 @@ export function Segmented<T extends string>({
   "aria-label"?: string;
 }) {
   return (
-    <div role="radiogroup" aria-label={ariaLabel} className="inline-flex shrink-0 rounded-sm bg-surface-2 p-0.5">
+    <div role="radiogroup" aria-label={ariaLabel} className="inline-flex shrink-0 rounded-md bg-surface-2 p-0.5">
       {options.map((o) => (
         <button
           key={o.value}

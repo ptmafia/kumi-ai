@@ -31,7 +31,7 @@ const created = async (kind: string, name: string, data: unknown, secret?: strin
 const provider = await created("provider", "Scripted", { protocol: "openai", baseUrl: model.base, model: "cards-model", contextWindow: 16000, maxRetries: 0 }, "k");
 const metrics = await created("tool", "示例营销指标", { description: "示例指标", type: "builtin", builtin: "metrics_demo", url: "", method: "POST", schema: { type: "object", properties: { period: { type: "string" } } }, headers: {}, approval: false, enabled: true });
 const agentOf = async (name: string, over: Record<string, unknown> = {}) =>
-  created("agent", name, { prompt: "你是投放分析助手", providerId: provider.id, model: "cards-model", toolIds: [metrics.id], memoryEnabled: false, status: "ready", ...over });
+  created("agent", name, { prompt: "你是投放分析助手", providerId: provider.id, model: "cards-model", toolIds: [metrics.id], memoryEnabled: false, status: "draft", ...over });
 const agent = await agentOf("投放分析");
 
 const metricsTool = (tools: string[]) => tools.find((t) => t.startsWith("tool_"));

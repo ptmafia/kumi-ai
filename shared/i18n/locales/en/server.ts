@@ -492,5 +492,6 @@ const dict: Record<string, string> = {
   "这份内容不完整，请刷新后再保存": "This content is incomplete. Refresh and save again.",
   "评估类型不正确": "Invalid eval type",
   "评估状态不正确": "Invalid eval status",
+  "新建的 Agent 是草稿，不能直接设为已发布：先创建，再调用 POST /agents/:id/publish 发布（会做发布前检查）": "New agents start as drafts and can't be created as published. Create it first, then call POST /agents/:id/publish (runs the publish checks).",
 };
 export default dict;

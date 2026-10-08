@@ -37,7 +37,7 @@ export function AppPublishedCard({ assetId, name, url, version, canEdit }: { ass
   return (
     <div className="flex max-w-xl flex-col gap-2 rounded-lg border border-border-soft bg-surface px-3 py-2.5">
       <div className="flex items-center gap-3">
-        <span aria-hidden className="flex h-10 w-13 shrink-0 items-center justify-center rounded-sm border border-border-strong bg-surface-2">
+        <span aria-hidden className="flex h-10 w-13 shrink-0 items-center justify-center rounded-md border border-border-strong bg-surface-2">
           <AppWindow className="size-4 text-ink-3" />
         </span>
         <div className="min-w-0 flex-1">

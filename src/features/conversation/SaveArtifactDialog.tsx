@@ -4,7 +4,7 @@ import { post, put } from "@/api";
 import type { Resource } from "../../../shared/types";
 import { Field, Pick } from "@/components/Field";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import type { OpenArtifact } from "./ArtifactSplit";
@@ -81,23 +81,25 @@ export function SaveArtifactDialog({
           <DialogTitle>{t("保存到资产库")}</DialogTitle>
           <DialogDescription>{t("留存这份产出，之后可以在「资产库」里找到它。")}</DialogDescription>
         </DialogHeader>
-        <form onSubmit={submit} className="flex flex-col gap-4">
-          {sessionArtifacts.length > 0 && (
-            <Field label={t("保存方式")}>
-              <Pick
-                label={t("保存方式")}
-                value={target}
-                onChange={setTarget}
-                options={[{ value: "new", label: t("新建资产") }, ...sessionArtifacts.map((r) => ({ value: r.id, label: t("更新到「{name}」", { name: r.name }) }))]}
-              />
+        <form onSubmit={submit} className="contents">
+        <DialogBody>
+            {sessionArtifacts.length > 0 && (
+              <Field label={t("保存方式")}>
+                <Pick
+                  label={t("保存方式")}
+                  value={target}
+                  onChange={setTarget}
+                  options={[{ value: "new", label: t("新建资产") }, ...sessionArtifacts.map((r) => ({ value: r.id, label: t("更新到「{name}」", { name: r.name }) }))]}
+                />
+              </Field>
+            )}
+            <Field label={t("名称")}>
+              <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={t("给这份资产起个名字")} maxLength={80} />
             </Field>
-          )}
-          <Field label={t("名称")}>
-            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={t("给这份资产起个名字")} maxLength={80} />
-          </Field>
-          <Field label={t("描述")} help={t("一句话说明它是什么，方便以后找到它。")}>
-            <Input value={desc} onChange={(e) => setDesc(e.target.value)} placeholder={t("可留空")} maxLength={500} />
-          </Field>
+            <Field label={t("描述")} help={t("一句话说明它是什么，方便以后找到它。")}>
+              <Input value={desc} onChange={(e) => setDesc(e.target.value)} placeholder={t("可留空")} maxLength={500} />
+            </Field>
+        </DialogBody>
           <DialogFooter>
             <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>
               {t("取消")}

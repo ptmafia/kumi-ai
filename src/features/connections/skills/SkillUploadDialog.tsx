@@ -3,7 +3,7 @@ import { Upload } from "lucide-react";
 import { toast } from "sonner";
 import { post } from "@/api";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { formatKB } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -67,34 +67,36 @@ export function SkillUploadDialog({ open, onClose, onUploaded }: { open: boolean
           <DialogTitle>{t("上传技能")}</DialogTitle>
           <DialogDescription>{t("每次上传一个技能，支持 .md 或 .zip 文件。")}</DialogDescription>
         </DialogHeader>
-        <label
-          onDragOver={(e) => {
-            e.preventDefault();
-            setOver(true);
-          }}
-          onDragLeave={() => setOver(false)}
-          onDrop={onDrop}
-          className={cn(
-            "flex cursor-pointer flex-col items-center gap-1.5 rounded-lg border border-dashed px-4 py-6 text-center transition-colors duration-120",
-            over ? "border-ink bg-selected" : "border-border-strong bg-surface-2 hover:bg-hover",
+        <DialogBody>
+          <label
+            onDragOver={(e) => {
+              e.preventDefault();
+              setOver(true);
+            }}
+            onDragLeave={() => setOver(false)}
+            onDrop={onDrop}
+            className={cn(
+              "flex cursor-pointer flex-col items-center gap-1.5 rounded-lg border border-dashed px-4 py-6 text-center transition-colors duration-120",
+              over ? "border-ink bg-selected" : "border-border-strong bg-surface-2 hover:bg-hover",
+            )}
+          >
+            <Upload className="size-6 text-ink-3" aria-hidden />
+            <span className="text-ui font-medium text-ink">{file ? file.name : t("把文件拖到这里，或点击选择")}</span>
+            <span className="text-caption text-ink-3">{file ? formatKB(file.size) : t("SKILL.md 或 ZIP · 最大 4 MB")}</span>
+            <input type="file" accept=".md,.zip" aria-label={t("上传技能文件")} className="sr-only" onChange={(e) => pick(e.target.files?.[0])} />
+          </label>
+          {problem && (
+            <p role="alert" className="m-0 text-ui text-err-fg">
+              {problem}
+            </p>
           )}
-        >
-          <Upload className="size-6 text-ink-3" aria-hidden />
-          <span className="text-ui font-medium text-ink">{file ? file.name : t("把文件拖到这里，或点击选择")}</span>
-          <span className="text-caption text-ink-3">{file ? formatKB(file.size) : t("SKILL.md 或 ZIP · 最大 4 MB")}</span>
-          <input type="file" accept=".md,.zip" aria-label={t("上传技能文件")} className="sr-only" onChange={(e) => pick(e.target.files?.[0])} />
-        </label>
-        {problem && (
-          <p role="alert" className="m-0 text-ui text-err-fg">
-            {problem}
-          </p>
-        )}
-        <ul className="m-0 flex list-disc flex-col gap-1 pl-5 text-caption text-ink-3">
-          {UPLOAD_LIMITS.map((l) => (
-            <li key={l}>{l}</li>
-          ))}
-        </ul>
-        <p className="m-0 text-caption text-ink-3">{t("技能不能自己开通工具权限；脚本只在隔离的沙箱里运行。")}</p>
+          <ul className="m-0 flex list-disc flex-col gap-1 pl-5 text-caption text-ink-3">
+            {UPLOAD_LIMITS.map((l) => (
+              <li key={l}>{l}</li>
+            ))}
+          </ul>
+          <p className="m-0 text-caption text-ink-3">{t("技能不能自己开通工具权限；脚本只在隔离的沙箱里运行。")}</p>
+        </DialogBody>
         <DialogFooter>
           <Button
             variant="secondary"

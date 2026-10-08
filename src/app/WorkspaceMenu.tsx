@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { post, setWorkspace, workspaceId } from "@/api";
 import type { Bootstrap } from "../../shared/types";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -130,13 +130,15 @@ export function WorkspaceMenu({ data, refresh }: { data: Bootstrap; refresh: () 
             <DialogDescription>{t("每个工作空间独立保存 Agent、凭据、记忆与会话。")}</DialogDescription>
           </DialogHeader>
           <form
-            className="flex flex-col gap-4"
+            className="contents"
             onSubmit={(e) => {
               e.preventDefault();
               requestLeave(() => createWorkspace());
             }}
           >
-            <Input value={name} onChange={(e) => setName(e.target.value)} required maxLength={60} placeholder={t("工作空间名称")} aria-label={t("工作空间名称")} autoFocus />
+          <DialogBody>
+              <Input value={name} onChange={(e) => setName(e.target.value)} required maxLength={60} placeholder={t("工作空间名称")} aria-label={t("工作空间名称")} autoFocus />
+          </DialogBody>
             <DialogFooter>
               <Button
                 type="button"

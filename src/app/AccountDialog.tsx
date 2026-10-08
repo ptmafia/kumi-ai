@@ -5,7 +5,7 @@ import type { Bootstrap } from "../../shared/types";
 import { CopyButton } from "@/components/CopyButton";
 import { FormRow } from "@/components/FormRow";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { t } from "@/lib/i18n";
@@ -38,7 +38,9 @@ export function AccountDialog({ user, open, onClose }: { user: Bootstrap["user"]
           <DialogTitle>{t("账号设置")}</DialogTitle>
           <DialogDescription>{t("修改显示名与登录密码。")}</DialogDescription>
         </DialogHeader>
-        {open && <AccountBody user={user} />}
+        <DialogBody>
+          {open && <AccountBody user={user} />}
+        </DialogBody>
       </DialogContent>
     </Dialog>
   );

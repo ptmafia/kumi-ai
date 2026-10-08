@@ -8,7 +8,7 @@ import { go } from "@/app/useRoute";
 import { useConfirm } from "@/components/useConfirm";
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
@@ -297,24 +297,26 @@ function CaseDialog({ initial, onClose, onSave }: { initial: EvalSetCase | null;
           <DialogTitle>{initial ? t("编辑用例") : t("添加用例")}</DialogTitle>
           <DialogDescription>{t("只有输入是必填的；期望输出、期望工具、参考资料填了才会启用对应的指标。")}</DialogDescription>
         </DialogHeader>
-        <div className="flex flex-col gap-3">
-          <label className="flex flex-col gap-1.5">
-            <span className="text-caption font-medium text-ink-2">{t("输入（用户会怎么问）")}</span>
-            <Textarea autoFocus rows={3} maxLength={8000} value={input} onChange={(e) => setInput(e.target.value)} />
-          </label>
-          <label className="flex flex-col gap-1.5">
-            <span className="text-caption font-medium text-ink-2">{t("期望输出（正确答案的要点）")}</span>
-            <Textarea rows={3} maxLength={20_000} value={expected} onChange={(e) => setExpected(e.target.value)} />
-          </label>
-          <label className="flex flex-col gap-1.5">
-            <span className="text-caption font-medium text-ink-2">{t("期望调用的工具（用逗号分隔）")}</span>
-            <Input value={tools} onChange={(e) => setTools(e.target.value)} placeholder="search_orders, refund" />
-          </label>
-          <label className="flex flex-col gap-1.5">
-            <span className="text-caption font-medium text-ink-2">{t("参考资料（多条之间空一行）")}</span>
-            <Textarea rows={3} maxLength={40_000} value={context} onChange={(e) => setContext(e.target.value)} />
-          </label>
-        </div>
+        <DialogBody>
+          <div className="flex flex-col gap-3">
+            <label className="flex flex-col gap-1.5">
+              <span className="text-caption font-medium text-ink-2">{t("输入（用户会怎么问）")}</span>
+              <Textarea autoFocus rows={3} maxLength={8000} value={input} onChange={(e) => setInput(e.target.value)} />
+            </label>
+            <label className="flex flex-col gap-1.5">
+              <span className="text-caption font-medium text-ink-2">{t("期望输出（正确答案的要点）")}</span>
+              <Textarea rows={3} maxLength={20_000} value={expected} onChange={(e) => setExpected(e.target.value)} />
+            </label>
+            <label className="flex flex-col gap-1.5">
+              <span className="text-caption font-medium text-ink-2">{t("期望调用的工具（用逗号分隔）")}</span>
+              <Input value={tools} onChange={(e) => setTools(e.target.value)} placeholder="search_orders, refund" />
+            </label>
+            <label className="flex flex-col gap-1.5">
+              <span className="text-caption font-medium text-ink-2">{t("参考资料（多条之间空一行）")}</span>
+              <Textarea rows={3} maxLength={40_000} value={context} onChange={(e) => setContext(e.target.value)} />
+            </label>
+          </div>
+        </DialogBody>
         <DialogFooter>
           <Button variant="secondary" onClick={onClose}>
             {t("取消")}
@@ -343,16 +345,18 @@ function ImportDialog({ onClose, onImport }: { onClose: () => void; onImport: (c
           <DialogTitle>{t("导入用例")}</DialogTitle>
           <DialogDescription>{t("粘贴或选择 JSON（用例数组）或 CSV（第一行是表头：input, expectedOutput, expectedTools, context；多个工具、多条资料用 | 分隔）。")}</DialogDescription>
         </DialogHeader>
-        <div className="flex flex-col gap-2">
-          <Input type="file" accept=".json,.csv,application/json,text/csv" aria-label={t("选择文件")} onChange={(e) => void readFile(e.target.files?.[0])} />
-          <Textarea rows={8} aria-label={t("用例内容")} value={text} onChange={(e) => setText(e.target.value)} placeholder={'[{ "input": "…", "expectedOutput": "…" }]'} className="font-mono text-caption" />
-          {text.trim() && (
-            <p className="m-0 text-caption text-ink-3">
-              {t("识别到 {n} 条", { n: parsed.cases.length })}
-              {parsed.errors.length > 0 && <span className="text-warn-fg">{` · ${parsed.errors.slice(0, 3).join(" / ")}`}</span>}
-            </p>
-          )}
-        </div>
+        <DialogBody>
+          <div className="flex flex-col gap-2">
+            <Input type="file" accept=".json,.csv,application/json,text/csv" aria-label={t("选择文件")} onChange={(e) => void readFile(e.target.files?.[0])} />
+            <Textarea rows={8} aria-label={t("用例内容")} value={text} onChange={(e) => setText(e.target.value)} placeholder={'[{ "input": "…", "expectedOutput": "…" }]'} className="font-mono text-caption" />
+            {text.trim() && (
+              <p className="m-0 text-caption text-ink-3">
+                {t("识别到 {n} 条", { n: parsed.cases.length })}
+                {parsed.errors.length > 0 && <span className="text-warn-fg">{` · ${parsed.errors.slice(0, 3).join(" / ")}`}</span>}
+              </p>
+            )}
+          </div>
+        </DialogBody>
         <DialogFooter>
           <Button variant="secondary" onClick={onClose}>
             {t("取消")}

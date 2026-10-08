@@ -1,5 +1,5 @@
 import { AuthForm } from "@/features/auth/AuthPage";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { t } from "@/lib/i18n";
 
 export const REAUTH_TEXT = {
@@ -20,7 +20,9 @@ export function ReauthDialog({ open, onClose, onDone }: { open: boolean; onClose
           <DialogTitle>{REAUTH_TEXT.title}</DialogTitle>
           <DialogDescription>{REAUTH_TEXT.description}</DialogDescription>
         </DialogHeader>
-        <AuthForm setup={false} onDone={onDone} />
+        <DialogBody>
+          <AuthForm setup={false} onDone={onDone} />
+        </DialogBody>
       </DialogContent>
     </Dialog>
   );

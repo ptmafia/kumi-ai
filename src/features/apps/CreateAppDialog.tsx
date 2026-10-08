@@ -17,7 +17,7 @@ import { api, post } from "@/api";
 import { LONG_TIMEOUT_MS } from "@/lib/apiClient";
 import { go } from "@/app/useRoute";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
 import { AgentCombobox } from "@/components/AgentCombobox";
@@ -149,168 +149,170 @@ export function CreateAppDialog({
           <DialogTitle>{t("创建应用")}</DialogTitle>
           <DialogDescription>{t("说清楚要做什么，Agent 会在会话里开发、构建并发布；之后随时可以接着改。")}</DialogDescription>
         </DialogHeader>
-        {loadError ? (
-          <p role="alert" className="m-0 text-ui text-err-fg">
-            {t("加载失败：{error}", { error: loadError })}
-          </p>
-        ) : !ready ? (
-          <div className="flex flex-col gap-2">
-            <Skeleton className="h-8 w-64" />
-            <Skeleton className="h-28 w-full" />
-          </div>
-        ) : !ready.canCreate ? (
-          <Readiness ready={ready} onClose={onClose} />
-        ) : (
-          <div className="flex min-w-0 flex-col gap-4">
-            <Segmented aria-label={t("怎么开始")} value={mode} onChange={setMode} options={modes} />
-            {mode === "describe" && (
-              <div className="flex flex-col gap-3">
-                <label className="flex flex-col gap-1.5">
-                  <span className="text-caption font-medium text-ink-2">{t("要做一个什么样的应用？")}</span>
-                  <Textarea
-                    autoFocus
-                    rows={5}
-                    maxLength={8000}
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    onKeyDown={onKeyDown}
-                    placeholder={t("例如：做一个报销申请表单，填写金额、事由和日期，提交后汇总到共享表格，负责人可以批准或驳回。")}
-                  />
-                </label>
-                <div className="flex flex-col gap-1.5">
-                  <span className="text-caption text-ink-3">{t("或者从一个例子开始（会填进上面，可以再改）：")}</span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {BUILTIN_TEMPLATES.map((tpl) => {
-                      const Icon = ICONS[tpl.icon] ?? LayoutTemplate;
-                      return (
-                        <Button key={tpl.id} type="button" size="sm" variant="secondary" title={tpl.summary} onClick={() => setDescription(tpl.prompt)}>
-                          <Icon />
-                          {tpl.title}
-                        </Button>
-                      );
-                    })}
+        <DialogBody>
+          {loadError ? (
+            <p role="alert" className="m-0 text-ui text-err-fg">
+              {t("加载失败：{error}", { error: loadError })}
+            </p>
+          ) : !ready ? (
+            <div className="flex flex-col gap-2">
+              <Skeleton className="h-8 w-64" />
+              <Skeleton className="h-28 w-full" />
+            </div>
+          ) : !ready.canCreate ? (
+            <Readiness ready={ready} onClose={onClose} />
+          ) : (
+            <div className="flex min-w-0 flex-col gap-4">
+              <Segmented aria-label={t("怎么开始")} value={mode} onChange={setMode} options={modes} />
+              {mode === "describe" && (
+                <div className="flex flex-col gap-3">
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-caption font-medium text-ink-2">{t("要做一个什么样的应用？")}</span>
+                    <Textarea
+                      autoFocus
+                      rows={5}
+                      maxLength={8000}
+                      value={description}
+                      onChange={(e) => setDescription(e.target.value)}
+                      onKeyDown={onKeyDown}
+                      placeholder={t("例如：做一个报销申请表单，填写金额、事由和日期，提交后汇总到共享表格，负责人可以批准或驳回。")}
+                    />
+                  </label>
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-caption text-ink-3">{t("或者从一个例子开始（会填进上面，可以再改）：")}</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {BUILTIN_TEMPLATES.map((tpl) => {
+                        const Icon = ICONS[tpl.icon] ?? LayoutTemplate;
+                        return (
+                          <Button key={tpl.id} type="button" size="sm" variant="secondary" title={tpl.summary} onClick={() => setDescription(tpl.prompt)}>
+                            <Icon />
+                            {tpl.title}
+                          </Button>
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
-              </div>
-            )}
-            {mode === "template" && (
-              <TemplatePicker
-                teamTemplates={teamTemplates}
-                selected={templateId}
-                onTeam={(id) => setTemplateId(id)}
-                onBuiltin={(prompt) => {
-                  setDescription(prompt);
-                  setMode("describe");
-                }}
-                description={description}
-                setDescription={setDescription}
-                onKeyDown={onKeyDown}
-              />
-            )}
-            {mode === "asset" && (
-              <div className="flex flex-col gap-3">
-                <p className="m-0 text-caption text-ink-3">{t("已经有做好的 HTML 页面或项目包（zip）时，直接发布成应用；之后也能在会话里接着改。")}</p>
-                {!assets ? (
-                  <Skeleton className="h-20 w-full" />
-                ) : assets.length === 0 ? (
-                  <p className="m-0 text-ui text-ink-3">{t("资产库里没有你能编辑的 HTML 页面或项目包。")}</p>
-                ) : (
-                  <ChoiceList
-                    label={t("选择资产")}
-                    items={assets.map((a) => ({ id: a.id, title: a.name, meta: a.kind === "page" ? t("HTML 页面") : t("项目包（zip）") }))}
-                    selected={assetId}
-                    onSelect={(id) => {
-                      setAssetId(id);
-                      if (!appName) setAppName(assets.find((a) => a.id === id)?.name.replace(/\.(zip|html?)$/i, "") ?? "");
-                    }}
-                  />
-                )}
-                <label className="flex flex-col gap-1.5">
-                  <span className="text-caption font-medium text-ink-2">{t("应用名")}</span>
-                  <Input value={appName} maxLength={80} onChange={(e) => setAppName(e.target.value)} placeholder={t("英文小写最好，会出现在访问地址里")} />
-                </label>
-              </div>
-            )}
-            {mode === "iterate" && (
-              <div className="flex flex-col gap-3">
-                {!apps ? (
-                  <Skeleton className="h-20 w-full" />
-                ) : apps.length === 0 ? (
-                  <p className="m-0 text-ui text-ink-3">{t("还没有你能编辑的应用。自己做的应用，以及别人设为「可编辑」分享给你的应用会出现在这里。")}</p>
-                ) : (
-                  <ChoiceList
-                    label={t("选择应用")}
-                    items={apps.map((a) => ({
-                      id: a.ref.slice(4),
-                      title: a.name,
-                      meta: [`v${a.version}`, a.ownerName || t("未知作者"), a.hasSource ? "" : t("没有源码，从构建产物起步")].filter(Boolean).join(" · "),
-                      iconUrl: a.iconUrl,
-                    }))}
-                    selected={appId}
-                    onSelect={setAppId}
-                  />
-                )}
-                {selectedApp &&
-                  (selectedApp.buildSessionId ? (
-                    // 两种都能选时才给选项；只有新会话一种时只说明 Agent 怎么了解来龙去脉，不做成单选
-                    <div role="radiogroup" aria-label={t("在哪里接着改")} className="flex flex-col gap-1.5">
-                      <ContextOption
-                        checked={continueSession}
-                        onSelect={() => setContinueSession(true)}
-                        title={t("回到上次制作的会话（推荐）")}
-                        hint={t("之前的需求、讨论和做过的决定都在，Agent 直接接着改。")}
-                      />
-                      <ContextOption
-                        checked={!continueSession}
-                        onSelect={() => setContinueSession(false)}
-                        title={t("开一个新会话")}
-                        hint={selectedApp.hasSource ? t("Agent 从源码、项目说明（APP_NOTES.md）和每一版的改动记录了解来龙去脉。") : t("这个应用没有保存源码，Agent 从已发布的页面起步重建项目。")}
-                      />
-                    </div>
-                  ) : (
-                    <p className="m-0 text-caption text-ink-3">
-                      {selectedApp.hasSource
-                        ? t("会在新会话里接着改：Agent 从源码、项目说明（APP_NOTES.md）和每一版的改动记录了解来龙去脉。")
-                        : t("会在新会话里接着改：这个应用没有保存源码，Agent 从已发布的页面起步重建项目，再按你的要求改。")}
-                    </p>
-                  ))}
-                <label className="flex flex-col gap-1.5">
-                  <span className="text-caption font-medium text-ink-2">{t("要改什么？")}</span>
-                  <Textarea
-                    rows={4}
-                    maxLength={8000}
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    onKeyDown={onKeyDown}
-                    placeholder={t("例如：列表加一个按月份筛选；导出时带上审批意见。")}
-                  />
-                </label>
-              </div>
-            )}
-            {mode !== "asset" && !continuing && (
-              <div className="flex flex-col gap-1.5">
-                <span className="text-caption font-medium text-ink-2">{t("由谁来做")}</span>
-                <AgentCombobox
-                  label={t("由谁来做")}
-                  value={agentId}
-                  onChange={setAgentId}
-                  className="block w-full sm:w-80"
-                  leading={[{ value: BUILDER, label: t("应用构建助手（推荐）") }]}
-                  agents={ready.agents.filter((a) => a.id !== ready.builderAgentId)}
+              )}
+              {mode === "template" && (
+                <TemplatePicker
+                  teamTemplates={teamTemplates}
+                  selected={templateId}
+                  onTeam={(id) => setTemplateId(id)}
+                  onBuiltin={(prompt) => {
+                    setDescription(prompt);
+                    setMode("describe");
+                  }}
+                  description={description}
+                  setDescription={setDescription}
+                  onKeyDown={onKeyDown}
                 />
-                {ready.noProvider && agentId === BUILDER && (
-                  <p className="m-0 flex items-start gap-1.5 text-caption text-warn-fg">
-                    <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
-                    {ready.isOwner ? t("还没有模型连接：构建助手会先用演示模型，做不出真正的应用。请先在「设置 → 模型连接」里添加。") : t("还没有模型连接：构建助手会先用演示模型，做不出真正的应用。请联系工作空间所有者添加模型。")}
-                  </p>
-                )}
-              </div>
-            )}
-            {mode === "describe" && description.trim() && (
-              <p className="m-0 truncate text-caption text-ink-3">{t("会话标题：{title}", { title: titleOf(description) })}</p>
-            )}
-          </div>
-        )}
+              )}
+              {mode === "asset" && (
+                <div className="flex flex-col gap-3">
+                  <p className="m-0 text-caption text-ink-3">{t("已经有做好的 HTML 页面或项目包（zip）时，直接发布成应用；之后也能在会话里接着改。")}</p>
+                  {!assets ? (
+                    <Skeleton className="h-20 w-full" />
+                  ) : assets.length === 0 ? (
+                    <p className="m-0 text-ui text-ink-3">{t("资产库里没有你能编辑的 HTML 页面或项目包。")}</p>
+                  ) : (
+                    <ChoiceList
+                      label={t("选择资产")}
+                      items={assets.map((a) => ({ id: a.id, title: a.name, meta: a.kind === "page" ? t("HTML 页面") : t("项目包（zip）") }))}
+                      selected={assetId}
+                      onSelect={(id) => {
+                        setAssetId(id);
+                        if (!appName) setAppName(assets.find((a) => a.id === id)?.name.replace(/\.(zip|html?)$/i, "") ?? "");
+                      }}
+                    />
+                  )}
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-caption font-medium text-ink-2">{t("应用名")}</span>
+                    <Input value={appName} maxLength={80} onChange={(e) => setAppName(e.target.value)} placeholder={t("英文小写最好，会出现在访问地址里")} />
+                  </label>
+                </div>
+              )}
+              {mode === "iterate" && (
+                <div className="flex flex-col gap-3">
+                  {!apps ? (
+                    <Skeleton className="h-20 w-full" />
+                  ) : apps.length === 0 ? (
+                    <p className="m-0 text-ui text-ink-3">{t("还没有你能编辑的应用。自己做的应用，以及别人设为「可编辑」分享给你的应用会出现在这里。")}</p>
+                  ) : (
+                    <ChoiceList
+                      label={t("选择应用")}
+                      items={apps.map((a) => ({
+                        id: a.ref.slice(4),
+                        title: a.name,
+                        meta: [`v${a.version}`, a.ownerName || t("未知作者"), a.hasSource ? "" : t("没有源码，从构建产物起步")].filter(Boolean).join(" · "),
+                        iconUrl: a.iconUrl,
+                      }))}
+                      selected={appId}
+                      onSelect={setAppId}
+                    />
+                  )}
+                  {selectedApp &&
+                    (selectedApp.buildSessionId ? (
+                      // 两种都能选时才给选项；只有新会话一种时只说明 Agent 怎么了解来龙去脉，不做成单选
+                      <div role="radiogroup" aria-label={t("在哪里接着改")} className="flex flex-col gap-1.5">
+                        <ContextOption
+                          checked={continueSession}
+                          onSelect={() => setContinueSession(true)}
+                          title={t("回到上次制作的会话（推荐）")}
+                          hint={t("之前的需求、讨论和做过的决定都在，Agent 直接接着改。")}
+                        />
+                        <ContextOption
+                          checked={!continueSession}
+                          onSelect={() => setContinueSession(false)}
+                          title={t("开一个新会话")}
+                          hint={selectedApp.hasSource ? t("Agent 从源码、项目说明（APP_NOTES.md）和每一版的改动记录了解来龙去脉。") : t("这个应用没有保存源码，Agent 从已发布的页面起步重建项目。")}
+                        />
+                      </div>
+                    ) : (
+                      <p className="m-0 text-caption text-ink-3">
+                        {selectedApp.hasSource
+                          ? t("会在新会话里接着改：Agent 从源码、项目说明（APP_NOTES.md）和每一版的改动记录了解来龙去脉。")
+                          : t("会在新会话里接着改：这个应用没有保存源码，Agent 从已发布的页面起步重建项目，再按你的要求改。")}
+                      </p>
+                    ))}
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-caption font-medium text-ink-2">{t("要改什么？")}</span>
+                    <Textarea
+                      rows={4}
+                      maxLength={8000}
+                      value={description}
+                      onChange={(e) => setDescription(e.target.value)}
+                      onKeyDown={onKeyDown}
+                      placeholder={t("例如：列表加一个按月份筛选；导出时带上审批意见。")}
+                    />
+                  </label>
+                </div>
+              )}
+              {mode !== "asset" && !continuing && (
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-caption font-medium text-ink-2">{t("由谁来做")}</span>
+                  <AgentCombobox
+                    label={t("由谁来做")}
+                    value={agentId}
+                    onChange={setAgentId}
+                    className="block w-full sm:w-80"
+                    leading={[{ value: BUILDER, label: t("应用构建助手（推荐）") }]}
+                    agents={ready.agents.filter((a) => a.id !== ready.builderAgentId)}
+                  />
+                  {ready.noProvider && agentId === BUILDER && (
+                    <p className="m-0 flex items-start gap-1.5 text-caption text-warn-fg">
+                      <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
+                      {ready.isOwner ? t("还没有模型连接：构建助手会先用演示模型，做不出真正的应用。请先在「设置 → 模型连接」里添加。") : t("还没有模型连接：构建助手会先用演示模型，做不出真正的应用。请联系工作空间所有者添加模型。")}
+                    </p>
+                  )}
+                </div>
+              )}
+              {mode === "describe" && description.trim() && (
+                <p className="m-0 truncate text-caption text-ink-3">{t("会话标题：{title}", { title: titleOf(description) })}</p>
+              )}
+            </div>
+          )}
+        </DialogBody>
         <DialogFooter>
           <Button variant="secondary" onClick={onClose}>
             {t("取消")}

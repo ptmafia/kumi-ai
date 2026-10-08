@@ -7,7 +7,7 @@ import { joinList } from "../connections/model";
 import { copyText } from "@/components/CopyButton";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { MemberPicker } from "@/components/MemberPicker";
@@ -133,136 +133,138 @@ export function ShareDialog({
           <DialogTitle>{t("分享设置")}</DialogTitle>
           <DialogDescription>{words.description}</DialogDescription>
         </DialogHeader>
-        <NameChip name={name} className="mb-0" />
-        {error ? (
-          <p role="alert" className="m-0 text-ui text-err-fg">
-            {error}
-          </p>
-        ) : !sharing ? (
-          <p className="m-0 text-ui text-ink-3">{t("正在加载…")}</p>
-        ) : (
-          // 链接多了会变高：中间这一块自己滚动，标题和底部按钮始终可见
-          <div className="-mx-1 flex min-h-0 flex-col gap-4 overflow-y-auto px-1">
-            {/* 两段生效方式不同（日文评审 #16）：成员的设置点「保存」后生效；链接创建、撤销立即生效 */}
-            <section aria-labelledby={`members-${assetId}`} className="flex flex-col gap-3">
-            <header className="flex items-baseline justify-between gap-2">
-              <h3 id={`members-${assetId}`} className="m-0 text-ui font-semibold text-ink">
-                {t("成员")}
-              </h3>
-              <span className="text-caption text-ink-3">{t("点「保存成员设置」后生效")}</span>
-            </header>
-            {sharing.inherited && (
-              // 跟随目录（docs/superpowers/specs/2026-10-07-folder-permissions-design.md §4）：目录给的权限对它同样生效，这里只能在其上「多给」
-              <div className="flex flex-col gap-1.5 rounded-md border border-border-soft bg-surface-2 px-3 py-2.5">
-                <p className="m-0 flex flex-wrap items-center gap-x-2 text-ui text-ink">
-                  {sharing.inherited.folder
-                    ? t("跟随目录「{folder}」：{who}", { folder: sharing.inherited.folder.name, who: INHERITED_AUDIENCE[sharing.inherited.visibility] })
-                    : t("跟随所在目录（你无权查看这个目录）：{who}", { who: INHERITED_AUDIENCE[sharing.inherited.visibility] })}
-                  {sharing.inherited.folder && (
-                    <Button
-                      variant="link"
-                      size="sm"
-                      className="h-auto p-0"
-                      onClick={() => {
-                        onClose();
-                        go({ name: "assets", folderId: sharing.inherited!.folder!.id });
-                      }}
-                    >
-                      {t("去目录设置")}
-                    </Button>
-                  )}
-                </p>
-                {sharing.inherited.grants.length > 0 && (
-                  <p className="m-0 text-caption text-ink-3">
-                    {joinList(sharing.inherited.grants.slice(0, 8).map((g) => `${nameOf(g.userId)} ${PERMISSION_SHORT[g.permission] ?? g.permission}`))}
-                    {sharing.inherited.grants.length > 8 ? t(" 等 {n} 人", { n: sharing.inherited.grants.length }) : ""}
-                  </p>
-                )}
-                {sharing.inherited.hidden && <p className="m-0 text-caption text-ink-3">{t("你无权查看的上级目录上授权的人没有列出。")}</p>}
-                <p className="m-0 text-caption text-ink-3">{t("下面的设置只能在目录之上再多开放，不能比目录更窄。")}</p>
-              </div>
-            )}
-            <label className="flex flex-col gap-1.5">
-              <span className="text-caption font-medium text-ink-2">{t("工作空间成员")}</span>
-              <Select value={sharing.visibility} onValueChange={(v) => setSharing({ ...sharing, visibility: v as AssetVisibility })}>
-                <SelectTrigger aria-label={t("工作空间成员的权限")}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {(Object.keys(VISIBILITY_LABEL) as AssetVisibility[]).map((v) => (
-                    <SelectItem key={v} value={v}>
-                      {v === "private" && sharing.inherited ? t("跟随目录（不额外开放）") : words.visibility[v]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </label>
-            {offerNotify && (
-              <label className="flex items-center gap-2 text-caption text-ink-2">
-                <Checkbox checked={notifyMembers} onCheckedChange={(v) => setNotifyMembers(!!v)} />
-                {t("通知工作空间成员（站内通知）")}
-              </label>
-            )}
-            <div className="flex flex-col gap-1.5">
-              <span className="text-caption font-medium text-ink-2">{t("指定成员")}</span>
-              <ul aria-label={t("已授权的成员")} className="m-0 flex list-none flex-col gap-1.5 p-0">
-                <li className="flex items-center justify-between gap-2 text-ui">
-                  <span className="truncate">{nameOf(sharing.ownerId)}</span>
-                  <span className="text-caption text-ink-3">{t("所有者")}</span>
-                </li>
-                {sharing.grants.map((g) => (
-                  <li key={g.userId} className="flex items-center justify-between gap-2 text-ui">
-                    <span className="truncate">{nameOf(g.userId)}</span>
-                    <span className="flex items-center gap-1">
-                      <Select value={g.permission} onValueChange={(v) => setGrants(sharing.grants.map((x) => (x.userId === g.userId ? { ...x, permission: v as Grant["permission"] } : x)))}>
-                        <SelectTrigger size="sm" className="w-32" aria-label={t("{name} 的权限", { name: nameOf(g.userId) })}>
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {(Object.keys(words.permission) as Grant["permission"][]).map((p) => (
-                            <SelectItem key={p} value={p}>
-                              {words.permission[p]}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <Button variant="ghost" size="icon" aria-label={t("移除 {name}", { name: nameOf(g.userId) })} onClick={() => setGrants(sharing.grants.filter((x) => x.userId !== g.userId))}>
-                        <X />
+        <DialogBody>
+          <NameChip name={name} className="mb-0" />
+          {error ? (
+            <p role="alert" className="m-0 text-ui text-err-fg">
+              {error}
+            </p>
+          ) : !sharing ? (
+            <p className="m-0 text-ui text-ink-3">{t("正在加载…")}</p>
+          ) : (
+            // 链接多了会变高：中间这一块自己滚动，标题和底部按钮始终可见
+            <div className="-mx-1 flex min-h-0 flex-col gap-4 overflow-y-auto px-1">
+              {/* 两段生效方式不同（日文评审 #16）：成员的设置点「保存」后生效；链接创建、撤销立即生效 */}
+              <section aria-labelledby={`members-${assetId}`} className="flex flex-col gap-3">
+              <header className="flex items-baseline justify-between gap-2">
+                <h3 id={`members-${assetId}`} className="m-0 text-ui font-semibold text-ink">
+                  {t("成员")}
+                </h3>
+                <span className="text-caption text-ink-3">{t("点「保存成员设置」后生效")}</span>
+              </header>
+              {sharing.inherited && (
+                // 跟随目录（docs/superpowers/specs/2026-10-07-folder-permissions-design.md §4）：目录给的权限对它同样生效，这里只能在其上「多给」
+                <div className="flex flex-col gap-1.5 rounded-md border border-border-soft bg-surface-2 px-3 py-2.5">
+                  <p className="m-0 flex flex-wrap items-center gap-x-2 text-ui text-ink">
+                    {sharing.inherited.folder
+                      ? t("跟随目录「{folder}」：{who}", { folder: sharing.inherited.folder.name, who: INHERITED_AUDIENCE[sharing.inherited.visibility] })
+                      : t("跟随所在目录（你无权查看这个目录）：{who}", { who: INHERITED_AUDIENCE[sharing.inherited.visibility] })}
+                    {sharing.inherited.folder && (
+                      <Button
+                        variant="link"
+                        size="sm"
+                        className="h-auto p-0"
+                        onClick={() => {
+                          onClose();
+                          go({ name: "assets", folderId: sharing.inherited!.folder!.id });
+                        }}
+                      >
+                        {t("去目录设置")}
                       </Button>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              {candidates.length === 0 && sharing.grants.length === 0 && <p className="m-0 text-caption text-ink-3">{t("工作空间里还没有其他成员；在「设置 → 成员」里邀请后就可以分享给对方。")}</p>}
-              {candidates.length > 0 && (
-                <MemberPicker
-                  label={t("添加成员")}
-                  placeholder={t("添加成员…")}
-                  value={adding}
-                  people={candidates}
-                  onChange={(v) => {
-                    setGrants([...sharing.grants, { userId: v, permission: "view" }]);
-                    setAdding("");
-                  }}
-                />
+                    )}
+                  </p>
+                  {sharing.inherited.grants.length > 0 && (
+                    <p className="m-0 text-caption text-ink-3">
+                      {joinList(sharing.inherited.grants.slice(0, 8).map((g) => `${nameOf(g.userId)} ${PERMISSION_SHORT[g.permission] ?? g.permission}`))}
+                      {sharing.inherited.grants.length > 8 ? t(" 等 {n} 人", { n: sharing.inherited.grants.length }) : ""}
+                    </p>
+                  )}
+                  {sharing.inherited.hidden && <p className="m-0 text-caption text-ink-3">{t("你无权查看的上级目录上授权的人没有列出。")}</p>}
+                  <p className="m-0 text-caption text-ink-3">{t("下面的设置只能在目录之上再多开放，不能比目录更窄。")}</p>
+                </div>
               )}
+              <label className="flex flex-col gap-1.5">
+                <span className="text-caption font-medium text-ink-2">{t("工作空间成员")}</span>
+                <Select value={sharing.visibility} onValueChange={(v) => setSharing({ ...sharing, visibility: v as AssetVisibility })}>
+                  <SelectTrigger aria-label={t("工作空间成员的权限")}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {(Object.keys(VISIBILITY_LABEL) as AssetVisibility[]).map((v) => (
+                      <SelectItem key={v} value={v}>
+                        {v === "private" && sharing.inherited ? t("跟随目录（不额外开放）") : words.visibility[v]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </label>
+              {offerNotify && (
+                <label className="flex items-center gap-2 text-caption text-ink-2">
+                  <Checkbox checked={notifyMembers} onCheckedChange={(v) => setNotifyMembers(!!v)} />
+                  {t("通知工作空间成员（站内通知）")}
+                </label>
+              )}
+              <div className="flex flex-col gap-1.5">
+                <span className="text-caption font-medium text-ink-2">{t("指定成员")}</span>
+                <ul aria-label={t("已授权的成员")} className="m-0 flex list-none flex-col gap-1.5 p-0">
+                  <li className="flex items-center justify-between gap-2 text-ui">
+                    <span className="truncate">{nameOf(sharing.ownerId)}</span>
+                    <span className="text-caption text-ink-3">{t("所有者")}</span>
+                  </li>
+                  {sharing.grants.map((g) => (
+                    <li key={g.userId} className="flex items-center justify-between gap-2 text-ui">
+                      <span className="truncate">{nameOf(g.userId)}</span>
+                      <span className="flex items-center gap-1">
+                        <Select value={g.permission} onValueChange={(v) => setGrants(sharing.grants.map((x) => (x.userId === g.userId ? { ...x, permission: v as Grant["permission"] } : x)))}>
+                          <SelectTrigger size="sm" className="w-32" aria-label={t("{name} 的权限", { name: nameOf(g.userId) })}>
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {(Object.keys(words.permission) as Grant["permission"][]).map((p) => (
+                              <SelectItem key={p} value={p}>
+                                {words.permission[p]}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <Button variant="ghost" size="icon" aria-label={t("移除 {name}", { name: nameOf(g.userId) })} onClick={() => setGrants(sharing.grants.filter((x) => x.userId !== g.userId))}>
+                          <X />
+                        </Button>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                {candidates.length === 0 && sharing.grants.length === 0 && <p className="m-0 text-caption text-ink-3">{t("工作空间里还没有其他成员；在「设置 → 成员」里邀请后就可以分享给对方。")}</p>}
+                {candidates.length > 0 && (
+                  <MemberPicker
+                    label={t("添加成员")}
+                    placeholder={t("添加成员…")}
+                    value={adding}
+                    people={candidates}
+                    onChange={(v) => {
+                      setGrants([...sharing.grants, { userId: v, permission: "view" }]);
+                      setAdding("");
+                    }}
+                  />
+                )}
+              </div>
+              </section>
+              <LinksSection
+                assetId={assetId}
+                kind={kind}
+                publicLinksEnabled={publicLinksEnabled}
+                onOpenSettings={
+                  isWorkspaceOwner
+                    ? () => {
+                        onClose();
+                        go({ name: "settings", tab: "sharing" });
+                      }
+                    : undefined
+                }
+              />
             </div>
-            </section>
-            <LinksSection
-              assetId={assetId}
-              kind={kind}
-              publicLinksEnabled={publicLinksEnabled}
-              onOpenSettings={
-                isWorkspaceOwner
-                  ? () => {
-                      onClose();
-                      go({ name: "settings", tab: "sharing" });
-                    }
-                  : undefined
-              }
-            />
-          </div>
-        )}
+          )}
+        </DialogBody>
         <DialogFooter>
           {/* K-34：底部按钮只管成员这一段（链接即时生效）；没有改动时「保存成员设置」不可点，按钮写「关闭」 */}
           <Button variant="secondary" onClick={onClose}>

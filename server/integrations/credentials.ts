@@ -13,8 +13,11 @@ import { credentialEnvelopeSchema, type CredentialEnvelope, type IntegrationConf
 
 export type CredentialScope = "workspace" | "user";
 export type OAuthTokens = NonNullable<CredentialEnvelope["oauth"]>;
-/** setupRequired：OAuth 集成还没登记 Client ID（K-02），所有者完成设置之前谁都连不上 */
-export type Connection = { connected: boolean; scope: CredentialScope; expiresAt?: number; needsReauth?: boolean; setupRequired?: boolean };
+/**
+ * setupRequired：OAuth 集成还没登记 Client ID（K-02），所有者完成设置之前谁都连不上。
+ * headers：定义里声明的每个额外密钥请求头填了没有（只有是否，没有值；所有角色看到的都一样）。
+ */
+export type Connection = { connected: boolean; scope: CredentialScope; expiresAt?: number; needsReauth?: boolean; setupRequired?: boolean; headers?: Record<string, boolean> };
 
 /** 库里的信封解析不了（被改坏、旧格式）时当作没有，不抛出带内容的错误 */
 function parseStored(raw: string | null | undefined): CredentialEnvelope | null {
@@ -43,7 +46,8 @@ function parseInput(value: unknown): CredentialEnvelope {
   return env;
 }
 
-const isEmpty = (env: CredentialEnvelope) => Object.values(env).every((v) => v === undefined || v === "");
+const isEmpty = (env: CredentialEnvelope) =>
+  Object.values(env).every((v) => v === undefined || v === "" || (typeof v === "object" && v !== null && !Object.keys(v).length));
 
 async function detailLocator(workspaceId: string, integrationId: string): Promise<string | null> {
   const a = await repo(Assets).findOne({ where: { id: integrationId, workspaceId, kind: "integration" }, select: { id: true, locatorId: true } });
@@ -152,13 +156,48 @@ export async function getCredential(ctx: Context, integration: Resource<Integrat
   return readScope(ctx, integration, scopeOf(integration));
 }
 
+/** 这个集成的额外密钥请求头 h 的值存在哪个范围：每个人凭据的集成里标了 shared 的头属于集成本身，在全空间信封（与 OAuth 的 clientSecret 同理） */
+export function headerScope(cfg: IntegrationConfig, h: { shared?: boolean }): CredentialScope {
+  return cfg.credentialScope === "user" && !h.shared ? "user" : "workspace";
+}
+/** 有没有要从全空间信封里取的共享请求头（每个人凭据的集成才需要另读全空间信封） */
+const needsSharedHeaders = (cfg: IntegrationConfig) => cfg.credentialScope === "user" && (cfg.secretHeaders ?? []).some((h) => h.shared);
+/** 调用要不要读凭据：认证方式要，或者声明了额外密钥请求头 */
+export const needsCredential = (cfg: IntegrationConfig) => (cfg.auth?.type ?? "none") !== "none" || (cfg.secretHeaders?.length ?? 0) > 0;
+
+/**
+ * 每个额外密钥请求头的值（按声明的名字；没填的不在里面）。env 是调用者范围的信封；共享头要的全空间信封没给时这里去读。
+ */
+export async function secretHeaderValues(ctx: Context, integration: Resource<IntegrationConfig>, env: CredentialEnvelope | null, wsEnv?: CredentialEnvelope | null): Promise<Record<string, string>> {
+  const cfg = integration.data;
+  const out: Record<string, string> = {};
+  if (!cfg.secretHeaders?.length) return out;
+  const ws = needsSharedHeaders(cfg) ? (wsEnv !== undefined ? wsEnv : await readWorkspace(ctx.workspaceId, integration.id)) : null;
+  for (const h of cfg.secretHeaders) {
+    const src = headerScope(cfg, h) === scopeOf(integration) ? env : ws;
+    const v = src?.headers?.[h.name.toLowerCase()];
+    if (v) out[h.name] = v;
+  }
+  return out;
+}
+
 /** OAuth 刷新要的 clientSecret：属于集成本身，永远在全空间信封里 */
 export async function clientSecretOf(ctx: Context, integration: Resource<IntegrationConfig>): Promise<string | undefined> {
   return (await readWorkspace(ctx.workspaceId, integration.id))?.clientSecret || undefined;
 }
 
-/** 这份凭据够不够按集成的认证方式发请求 */
-export function usable(cfg: IntegrationConfig, env: CredentialEnvelope | null): boolean {
+/**
+ * 这份凭据够不够发请求：认证方式要的字段齐了，必填的额外请求头也都有值。
+ * headers 是 secretHeaderValues 的结果；不给时按 env 里的算（全空间凭据的集成、或者没有共享头时足够）。
+ */
+export function usable(cfg: IntegrationConfig, env: CredentialEnvelope | null, headers?: Record<string, string>): boolean {
+  if (!authUsable(cfg, env)) return false;
+  for (const h of cfg.secretHeaders ?? [])
+    if (h.required !== false && !(headers ? headers[h.name] : env?.headers?.[h.name.toLowerCase()])) return false;
+  return true;
+}
+
+function authUsable(cfg: IntegrationConfig, env: CredentialEnvelope | null): boolean {
   switch (cfg.auth?.type) {
     case "none":
       return true;
@@ -170,17 +209,33 @@ export function usable(cfg: IntegrationConfig, env: CredentialEnvelope | null): 
       return !!env?.username;
     case "oauth2":
       return !!env?.oauth?.accessToken && !env.needsReauth;
+    case "aws_sigv4":
+      return !!env?.aws?.accessKeyId && !!env.aws.secretAccessKey;
     default:
       return false;
   }
 }
 
-/** 按凭据算连接状态（不含任何凭据内容） */
-function connectionFrom(integration: Resource<IntegrationConfig>, env: CredentialEnvelope | null): Connection {
+/** 每个声明的额外请求头填了没有（键是声明里的名字） */
+function headerStatus(integration: Resource<IntegrationConfig>, env: CredentialEnvelope | null, wsEnv: CredentialEnvelope | null): Record<string, string> {
+  const cfg = integration.data;
+  const out: Record<string, string> = {};
+  for (const h of cfg.secretHeaders ?? []) {
+    const src = headerScope(cfg, h) === scopeOf(integration) ? env : wsEnv;
+    const v = src?.headers?.[h.name.toLowerCase()];
+    if (v) out[h.name] = v;
+  }
+  return out;
+}
+
+/** 按凭据算连接状态（不含任何凭据内容）；wsEnv 是每个人凭据的集成里共享请求头所在的全空间信封 */
+function connectionFrom(integration: Resource<IntegrationConfig>, env: CredentialEnvelope | null, wsEnv: CredentialEnvelope | null = null): Connection {
   const cfg = integration.data;
   const scope = scopeOf(integration);
-  if (cfg.auth?.type === "none") return { connected: true, scope };
-  const out: Connection = { connected: usable(cfg, env), scope };
+  const values = headerStatus(integration, env, wsEnv);
+  const headers = cfg.secretHeaders?.length ? Object.fromEntries(cfg.secretHeaders.map((h) => [h.name, !!values[h.name]])) : undefined;
+  if (!needsCredential(cfg)) return { connected: true, scope };
+  const out: Connection = { connected: usable(cfg, env, values), scope, ...(headers ? { headers } : {}) };
   if (cfg.auth?.type === "oauth2" && !cfg.auth.oauth?.clientId) {
     out.setupRequired = true;
     out.connected = false;
@@ -192,8 +247,9 @@ function connectionFrom(integration: Resource<IntegrationConfig>, env: Credentia
 
 /** 调用者看到的连接状态（不含任何凭据内容） */
 export async function connectionOf(ctx: Context, integration: Resource<IntegrationConfig>): Promise<Connection> {
-  if (integration.data.auth?.type === "none") return connectionFrom(integration, null);
-  return connectionFrom(integration, await getCredential(ctx, integration));
+  if (!needsCredential(integration.data)) return connectionFrom(integration, null);
+  const ws = needsSharedHeaders(integration.data) ? await readWorkspace(ctx.workspaceId, integration.id) : null;
+  return connectionFrom(integration, await getCredential(ctx, integration), ws);
 }
 
 
@@ -202,23 +258,26 @@ export async function connectionOf(ctx: Context, integration: Resource<Integrati
  * 全空间看集成的信封。调用方负责只传调用者看得到的集成。全空间与每个人各查一次库（分批 In）。
  */
 export async function connectionsOf(ctx: Context, list: Resource<IntegrationConfig>[]): Promise<Record<string, Connection>> {
-  const needs = list.filter((i) => i.data.auth?.type !== "none");
-  const wsIds = needs.filter((i) => scopeOf(i) === "workspace").map((i) => i.id);
+  const needs = list.filter((i) => needsCredential(i.data));
+  // 全空间信封：全空间凭据的集成，以及有共享请求头的每个人凭据集成
+  const wsIds = needs.filter((i) => scopeOf(i) === "workspace" || needsSharedHeaders(i.data)).map((i) => i.id);
   const userIds = needs.filter((i) => scopeOf(i) === "user").map((i) => i.id);
+  const wsEnvs = new Map<string, CredentialEnvelope | null>();
   const envs = new Map<string, CredentialEnvelope | null>();
   for (let n = 0; n < wsIds.length; n += 500) {
     const assets = await repo(Assets).find({ where: { workspaceId: ctx.workspaceId, kind: "integration", id: In(wsIds.slice(n, n + 500)) }, select: { id: true, locatorId: true } });
     const locs = assets.map((a) => a.locatorId).filter((l): l is string => !!l);
     const rows = locs.length ? await repo(AssetIntegrations).find({ where: { id: In(locs) }, select: { id: true, secret: true } }) : [];
     const secretOf = new Map(rows.map((r) => [r.id, r.secret]));
-    for (const a of assets) envs.set(a.id, decryptStored(a.locatorId ? secretOf.get(a.locatorId) : null));
+    for (const a of assets) wsEnvs.set(a.id, decryptStored(a.locatorId ? secretOf.get(a.locatorId) : null));
   }
   if (ctx.userId)
     for (let n = 0; n < userIds.length; n += 500) {
       const rows = await repo(IntegrationCredentials).find({ where: { workspaceId: ctx.workspaceId, userId: ctx.userId, integrationId: In(userIds.slice(n, n + 500)) } });
       for (const r of rows) envs.set(r.integrationId, decryptStored(r.secret));
     }
-  return Object.fromEntries(list.map((i) => [i.id, connectionFrom(i, envs.get(i.id) ?? null)]));
+  const envOf = (i: Resource<IntegrationConfig>) => (scopeOf(i) === "user" ? envs.get(i.id) : wsEnvs.get(i.id)) ?? null;
+  return Object.fromEntries(list.map((i) => [i.id, connectionFrom(i, envOf(i), wsEnvs.get(i.id) ?? null)]));
 }
 
 /**
@@ -236,9 +295,47 @@ export async function setCredential(ctx: Context, id: string, scope: CredentialS
     const next: CredentialEnvelope = { ...env };
     if (!env.oauth && old?.oauth) next.oauth = old.oauth;
     if (!env.oauth && old?.needsReauth) next.needsReauth = true;
+    // 额外请求头单独设置（setCredentialHeaders）：重填主凭据时没给 headers 就保留已有的
+    if (env.headers === undefined && old?.headers) next.headers = old.headers;
     await writeScope(ctx, integration.id, scope, next, locked);
   });
   // 事务提交之后再让脱敏清单重载（提交前重载可能读到旧值）
+  invalidateWorkspaceSecrets(ctx.workspaceId);
+  return connectionOf(ctx, integration);
+}
+
+/**
+ * 设置额外密钥请求头（逐个合并，空串表示清除这个头）：只接受定义里声明过的头。
+ * 范围：头所在的范围（headerScope）必须是 scope——全空间（所有者）填全空间凭据集成的头、以及每个人凭据集成里的共享头；
+ * 每个人填自己的非共享头。主凭据、OAuth token、clientSecret 原样保留。
+ */
+export async function setCredentialHeaders(ctx: Context, id: string, scope: CredentialScope, values: Record<string, string>): Promise<Connection> {
+  const integration = (await resource(ctx, id, "integration")) as Resource<IntegrationConfig>;
+  const cfg = integration.data;
+  if (scope === "workspace") requireOwner(ctx);
+  const declared = new Map((cfg.secretHeaders ?? []).map((h) => [h.name.toLowerCase(), h]));
+  const patch: Record<string, string> = {};
+  for (const [name, raw] of Object.entries(values ?? {})) {
+    const h = declared.get(name.toLowerCase());
+    if (!h) fail(400, "这个集成没有声明请求头「{name}」", { name });
+    if (headerScope(cfg, h!) !== scope)
+      fail(400, scope === "user" ? "请求头「{name}」由工作空间所有者统一填写" : "请求头「{name}」由每个人填写自己的", { name: h!.name });
+    const v = typeof raw === "string" ? raw.trim() : "";
+    if (v.length > 4000 || /[\r\n\0]/.test(v)) fail(400, "请求头「{name}」的值不能有换行，最长 4000 个字符", { name: h!.name });
+    patch[h!.name.toLowerCase()] = v;
+  }
+  await transaction(async () => {
+    const locked = await readScopeLocked(ctx, integration.id, scope);
+    const old = locked.env ?? {};
+    const headers = { ...(old.headers ?? {}) };
+    for (const [k, v] of Object.entries(patch)) {
+      if (v) headers[k] = v;
+      else delete headers[k];
+    }
+    const next: CredentialEnvelope = { ...old, headers };
+    if (!Object.keys(headers).length) delete next.headers;
+    await writeScope(ctx, integration.id, scope, next, locked);
+  });
   invalidateWorkspaceSecrets(ctx.workspaceId);
   return connectionOf(ctx, integration);
 }

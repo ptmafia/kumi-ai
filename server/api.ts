@@ -993,6 +993,15 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       const { ensureIntegrationAssistant } = await import("./integrations/assistant");
       return send(res, { agentId: await ensureIntegrationAssistant(ctx, requestLocale(req)) });
     }
+    // 额外密钥请求头（逐个合并，空串清除）：只能由登录用户在界面里设；审计只记头名，不记值
+    if (parts[0] === "integrations" && parts[1] && parts[2] === "credentials" && parts[3] === "headers" && parts.length === 4 && method === "PUT") {
+      requireInteractive(ctx);
+      const { setCredentialHeaders } = await import("./integrations/credentials");
+      const b = parse(z.object({ scope: z.enum(["workspace", "user"]), headers: z.record(z.string().max(4000)) }).strict(), await json(req, 100_000));
+      const out = await setCredentialHeaders(ctx, parts[1], b.scope, b.headers);
+      await audit(ctx, "integration.credentials.headers", parts[1], { scope: b.scope, headers: Object.keys(b.headers) });
+      return send(res, out);
+    }
     // 系统集成的连接与试调用（server/integrations）：读集成要能看到它；凭据内容不进响应、审计与日志
     if (parts[0] === "integrations" && parts[1] && parts.length === 3) {
       const { connectionOf, setCredential, clearCredential } = await import("./integrations/credentials");

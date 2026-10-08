@@ -6,7 +6,7 @@ import { Audit, IntegrationCredentials } from "../db/entities.ts";
 import { msg } from "../../shared/i18n/index.ts";
 import { resources, type Context } from "../store";
 import type { AgentConfig, Resource } from "../../shared/types";
-import { getCredential, usable } from "./credentials";
+import { getCredential, headerScope, needsCredential, secretHeaderValues, usable } from "./credentials";
 import type { IntegrationConfig } from "./schema";
 
 export type PublishCheck = { problems: string[]; warnings: string[]; usage: { agents: number; apps: number } };
@@ -19,11 +19,18 @@ export async function publishProblems(ctx: Context, r: Resource<IntegrationConfi
   if (!cfg.actions?.length) problems.push(msg("至少要有一个动作"));
   const auth = cfg.auth?.type ?? "none";
   if (auth === "oauth2" && !cfg.auth.oauth?.clientId) problems.push(msg("还没有登记 OAuth 应用（Client ID）"));
-  else if (auth !== "none") {
+  else if (needsCredential(cfg)) {
     if (cfg.credentialScope === "user") {
       const n = await repo(IntegrationCredentials).count({ where: { workspaceId: ctx.workspaceId, integrationId: r.id } });
       if (!n) problems.push(msg("还没有成员连接过自己的账号"));
-    } else if (!usable(cfg, await getCredential(ctx, r))) problems.push(auth === "oauth2" ? msg("工作空间还没有授权") : msg("还没有填写工作空间凭据"));
+      // 共享的额外请求头（属于集成本身）由所有者填：没填的话谁连了都调不通
+      const shared = await secretHeaderValues(ctx, r, null);
+      if ((cfg.secretHeaders ?? []).some((h) => headerScope(cfg, h) === "workspace" && h.required !== false && !shared[h.name])) problems.push(msg("还有必填的额外请求头没有填写"));
+    } else {
+      const env = await getCredential(ctx, r);
+      if (!usable({ ...cfg, secretHeaders: [] }, env)) problems.push(auth === "oauth2" ? msg("工作空间还没有授权") : msg("还没有填写工作空间凭据"));
+      if ((cfg.secretHeaders ?? []).some((h) => h.required !== false && !env?.headers?.[h.name.toLowerCase()])) problems.push(msg("还有必填的额外请求头没有填写"));
+    }
   }
   // 试调用成功过没有：看审计（integration.call 的 status 是 2xx）
   const calls = await repo(Audit).find({ where: { workspaceId: ctx.workspaceId, target: r.id, action: In(["integration.call"]) }, select: { detail: true }, take: 200, order: { createdAt: "DESC" } });

@@ -84,7 +84,7 @@ test("多实例：A 驱动的运行在等回答，经 B 回答后 A 继续跑完
       fetch(base + "/api" + path, { method, headers: { ...H, origin: base, cookie, "x-workspace-id": ws }, ...(body ? { body: JSON.stringify(body) } : {}) }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }));
     const provider = await callWs(A.base, "/resources", "POST", { kind: "provider", name: "脚本模型", data: { protocol: "openai", baseUrl: model.base, model: "m", contextWindow: 16000, maxRetries: 0 }, secret: "k" });
     assert.equal(provider.status, 201, JSON.stringify(provider.body));
-    const agent = await callWs(A.base, "/resources", "POST", { kind: "agent", name: "问问", data: { ...defaultAgent, providerId: provider.body.id, model: "m", status: "ready", memoryEnabled: false } });
+    const agent = await callWs(A.base, "/resources", "POST", { kind: "agent", name: "问问", data: { ...defaultAgent, providerId: provider.body.id, model: "m", status: "draft", memoryEnabled: false } });
     assert.equal(agent.status, 201, JSON.stringify(agent.body));
     const session = await callWs(A.base, "/sessions", "POST", { agentId: agent.body.id });
     const run = await callWs(A.base, `/sessions/${session.body.id}/runs`, "POST", { input: "做预算" });

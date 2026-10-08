@@ -93,9 +93,8 @@ test("引用自己看不到的资产：发送被拒绝（404，可读的错误�
   assert.equal(await countRows("runs", { sessionId: sid }), 0);
 });
 
-test("references 只能配合普通消息（input）；格式与数量在接口层校验", async () => {
+test("references 的格式与数量在接口层校验（技能 / 模板也能带引用，见 composer-runs.test.ts）", async () => {
   const sid = await newSession(ALICE);
-  assert.equal((await call(ALICE, `/sessions/${sid}/runs`, "POST", { skill: "x", references: ["artifact_x"] })).status, 400);
   assert.equal((await call(ALICE, `/sessions/${sid}/runs`, "POST", { input: "a", references: Array.from({ length: 11 }, (_, i) => "artifact_" + i) })).status, 400);
   assert.equal((await call(ALICE, `/sessions/${sid}/runs`, "POST", { input: "a", references: ["../etc"] })).status, 400);
 });

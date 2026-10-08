@@ -137,8 +137,8 @@
 |---|---|---|
 | GET | /sessions?kind=&archived=&agentId=&q=&ids=&cursor=&limit= | 会话列表（服务端分页）：`{ items, nextCursor, total? }`，按最近活动倒序；`kind` 逗号分隔或 `all`，默认 `conversation`；`archived` 为 `0`（默认）/ `1` / `all`；`q` 匹配名称与最后一次提问（`lastPreview`）；`ids` 按 id 取（逗号分隔，最多 100）；`limit` 默认 30、最多 100；`total` 只在第一页给。可见范围 = 自己的 + 分享给我的（工作空间所有者也看不到别人的私有会话）；限定了 Agent 的 API Key 只看范围内的 |
 | GET | /sessions/active | 运行中轮询的轻量接口：`{ active, unreadNotifications }`，`active` 是自己看得到的、正在运行的会话（带 `activeRunStatus`）。别的会话在运行时前端每 5 秒拉一次，有变化才再取「最近」，不再整份重拉 bootstrap |
-| POST | /sessions | `{ agentId, name?, kind? }` 创建会话（成员以上）；`kind` 只能是 `conversation`（默认）或 `debug`（调试面板）——评估、应用、外部调用的会话由各自的流程建 |
-| GET / PATCH / DELETE | /sessions/:id | 读取（支持分段，见下文「长会话」）；`{ name?, archived? }` 重命名或归档；删除进回收站，`?purge=1` 彻底删除；运行中 409 |
+| POST | /sessions | `{ agentId, name?, kind?, approvalMode? }` 创建会话（成员以上）；`kind` 只能是 `conversation`（默认）或 `debug`（调试面板）——评估、应用、外部调用的会话由各自的流程建；`approvalMode` 见下文「确认方式」 |
+| GET / PATCH / DELETE | /sessions/:id | 读取（支持分段，见下文「长会话」）；`{ name?, archived?, approvalMode? }` 重命名、归档或改确认方式；删除进回收站，`?purge=1` 彻底删除；运行中 409 |
 | GET | /sessions/:id/export | JSON 导出 |
 | GET | /sessions/:id/artifacts | 这个会话里产出的页面、文件、应用 |
 | POST | /sessions/:id/uploads?name= | 预上传附件：请求体是原始字节，`Content-Type` 为文件类型，单个不超过 20 MB；返回 `{ id, name, mimeType, size }`（`id` 形如 `up_…`），存为待发送 |
@@ -159,11 +159,19 @@
 | POST | /actions/:id/decision | `{ approved, reason? }` 确认或拒绝一次工具调用 |
 | POST | /agents/:id/runs | 一步式发起运行（外部调用），`?stream=1` 直接回 SSE |
 
-`POST /sessions/:id/runs` 的请求体三选一：`{ "input": "…" }` 普通对话；`{ "skill": "技能名", "input": "补充要求（可选）" }` 显式调用 Agent 已绑定的技能；`{ "template": "模板名", "args": ["…"] }` 调用 Agent 的提示词模板（`$1`、`$ARGUMENTS` 等按参数替换）。未绑定的技能或不存在的模板返回 404，不留运行记录。
+`POST /sessions/:id/runs` 的请求体三选一：`{ "input": "…" }` 普通对话；`{ "skill": "技能名", "input": "补充要求（可选）" }` 显式调用技能；`{ "template": "模板名", "args": ["…"] }` 调用 Agent 的提示词模板（`$1`、`$ARGUMENTS` 等按参数替换）。不存在的模板返回 404，不留运行记录。
 
-会话里 @ 资产（引用）：`POST /sessions/:id/runs` 可以带 `references: ["资产 id", …]`（只能配合 `input`，最多 10 项，类型限页面、文件、消息、目录）。服务端用发送人的权限逐个校验，看不到的返回 404 与 `code: "reference_unavailable"`，不建运行；内容写进这条用户消息末尾的 `<references>` 块（页面转成 Markdown、文本文件与消息原文，单项 32K 字、合计 96K 字以内，超出截断并写明用 `read_reference` 续读；图片在模型支持时作为图片内容；其他二进制不内联；目录内联清单，最多 3 层、100 项），并写进会话的引用范围。`GET /sessions/:id/references` 返回范围 `[{ id, kind, name, available, addedAt }]`（看不到的 `available: false`，名字用加入时的）；`DELETE /sessions/:id/references/:assetId` 从范围移除，之后的轮次不再能读，已写进历史的不变。`GET /assets?ids=a,b` 只返回其中当前用户看得到的（最多 200 个）。
+技能：Agent 已绑定的技能、按开关提供的内置技能直接用；都不是时按名字在**发送人看得到**的技能里找，作为「临时使用」只对这一条消息生效（加进这次运行的可用技能，`load_skill` / `read_skill_file` / 沙箱同步都能用），不改 Agent 配置；`run_started` 带 `adHocSkill: { id, name }`，操作审计记一条 `skill.adhoc`（target 是技能 id，detail `{ sessionId, runId, agentId, name }`）。内置技能不能临时使用。找不到或看不到返回 404「没有这个技能，或你没有查看权限：{name}」，不留运行记录。
 
-附件：会话页先用 `POST /sessions/:id/uploads` 逐个上传，发送时在 `input` 旁带 `attachments: ["up_…"]`（最多 8 个，只能配合普通 `input`）认领。外部调用也可以直接带 `files: [{ name, mimeType, data: base64 }]`（最多 8 个）。文本类小文件内容直接交给模型；开了沙箱工具的 Agent 在 `/home/user/uploads/` 里处理其余文件。
+三种形态都能带 `references`（引用）与 `attachments`（预上传附件）；base64 的 `images` / `files` 只能配合 `input`。技能命令的引用块、附件块接在补充要求后面，存下的用户消息形如 `<skill name="…" location="…">…</skill>\n\n补充要求\n\n<references>…</references>\n\n<attachments>…</attachments>`（没有补充要求时 `</skill>` 后直接是块）；附件或引用里有图片、且模型支持图片时，这条消息按同样文字的普通消息连图片一起发。模板带了引用或附件时在服务端展开（与 harness 相同的 `$1` / `${@:N}` / `$ARGUMENTS` 替换），按普通消息发出：`展开后的正文\n\n<references>…`；不带时仍走模板。
+
+推理深度：可选 `reasoningLevel`（`off` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max`）只覆盖这一条消息；模型连接没勾选「支持推理」（或 demo）时忽略。`run_started` 带 `reasoningLevel`（这次实际生效的值，不支持推理时为 `off`）。每次运行都会把会话的推理深度对齐到这个值，Agent 改了推理深度，已有会话的下一条消息就生效。
+
+确认方式：会话的 `approvalMode` 为 `ask`（逐次确认：需要确认的工具都问，沙箱里的 bash / write / edit 也问）、`sandbox`（沙箱内自动：沙箱工具自动执行，其余照常问）、`solo`（全自动 Solo：与 Agent 打开 Solo 模式相同，自动放行并留痕、系统提示词带 Solo 一节），`null` 跟随 Agent。会话详情 `session` 与 POST / PATCH 的返回带 `approvalMode`（会话自己的设置）和 `effectiveApprovalMode`（实际生效的：没设置时 Agent 开了 Solo 为 `solo`，开了「沙箱里的操作也要确认」为 `ask`，否则 `sandbox`）；会话列表不带。设置或修改要能编辑这个会话的 Agent（编辑者以上，且对这个 Agent 有编辑权限），否则 403「只有能编辑这个 Agent 的人能改确认方式」；改动记操作审计 `session.approvalMode`（detail `{ from, to, agentId }`）。运行中修改，下一次工具调用就按新方式；子 Agent 的运行跟随所在会话。免确认名单（autoApprove）在 `ask` / `sandbox` 下照常生效。
+
+会话里 @ 资产（引用）：`POST /sessions/:id/runs` 可以带 `references: ["资产 id", …]`（最多 10 项，类型限页面、文件、消息、目录）。服务端用发送人的权限逐个校验，看不到的返回 404 与 `code: "reference_unavailable"`，不建运行；内容写进这条用户消息末尾的 `<references>` 块（页面转成 Markdown、文本文件与消息原文，单项 32K 字、合计 96K 字以内，超出截断并写明用 `read_reference` 续读；图片在模型支持时作为图片内容；其他二进制不内联；目录内联清单，最多 3 层、100 项），并写进会话的引用范围。`GET /sessions/:id/references` 返回范围 `[{ id, kind, name, available, addedAt }]`（看不到的 `available: false`，名字用加入时的）；`DELETE /sessions/:id/references/:assetId` 从范围移除，之后的轮次不再能读，已写进历史的不变。`GET /assets?ids=a,b` 只返回其中当前用户看得到的（最多 200 个）。
+
+附件：会话页先用 `POST /sessions/:id/uploads` 逐个上传，发送时带 `attachments: ["up_…"]`（最多 8 个，`input`、`skill`、`template` 都能带）认领。外部调用也可以直接带 `files: [{ name, mimeType, data: base64 }]`（最多 8 个）。文本类小文件内容直接交给模型；开了沙箱工具的 Agent 在 `/home/user/uploads/` 里处理其余文件。
 
 图片：`images: [{ data: base64, mimeType }]` 最多 4 张、单张 ≤ 5 MB、合计 ≤ 12 MB，类型限 png / jpeg / webp / gif；模型连接要勾选「支持图片输入」，否则 400。附件里的图片在连接支持图片时会同时作为图片内容发给模型，不支持时按普通文件处理。会话详情里的 image 内容块只回 `{ type, mimeType, size, index }`。
 

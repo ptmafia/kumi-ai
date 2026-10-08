@@ -132,6 +132,7 @@ import { hasOauthStateCookie, oauthProviderFor, oauthStateCookie, publicBaseUrl,
 import { validateUrl, safeHeaders, safeFetch } from "./network";
 import { invalidateWorkspaceSecrets, workspaceRedactor } from "./redact";
 import type { AgentConfig, IntegrationConfig, Kind, Resource } from "../shared/types";
+import { APPROVAL_MODES, effectiveApprovalMode } from "../shared/approval-mode.ts";
 
 /** API Key 不传有效期时的默认天数（界面上推荐的也是 90 天） */
 export const API_KEY_DEFAULT_DAYS = 90;
@@ -262,6 +263,19 @@ function wireSession<T extends Partial<SessionRow>>(s: T) {
     ...(s.archived !== undefined ? { archived: s.archived ? 1 : 0 } : {}),
     ...(s.needsResume !== undefined ? { needsResume: s.needsResume ? 1 : 0 } : {}),
   };
+}
+/** 会话对外形状 + 确认方式：approvalMode（会话自己的设置，null = 跟随 Agent）与 effectiveApprovalMode（实际生效的） */
+async function wireSessionWithMode<T extends Partial<SessionRow> & { agentId: string }>(ctx: Context, s: T, agentCfg?: Partial<AgentConfig>) {
+  // 只读 Solo / 沙箱确认两个开关：用运行内部的只读免检读取（看得到会话但看不到 Agent 的人也要知道实际怎么确认）
+  const cfg = agentCfg ?? (((await resource({ ...ctx, trusted: true }, s.agentId, "agent").catch(() => null))?.data ?? {}) as Partial<AgentConfig>);
+  return { ...wireSession(s), approvalMode: s.approvalMode ?? null, effectiveApprovalMode: effectiveApprovalMode(s.approvalMode, cfg) };
+}
+/** 改会话的确认方式要能编辑这个会话的 Agent（工作空间角色编辑者以上，且对这个 Agent 有编辑权限） */
+async function requireAgentEditable(ctx: Context, agentId: string): Promise<void> {
+  const deny = () => fail(403, "只有能编辑这个 Agent 的人能改确认方式");
+  if (ctx.role === "viewer" || ctx.role === "member") deny();
+  const a = await resource(ctx, agentId, "agent").catch(() => null);
+  if (!a || (a.permission !== "edit" && a.permission !== "manage")) deny();
 }
 /**
  * 发起一次运行。
@@ -1134,6 +1148,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             name: z.string().max(120).optional(),
             // 会话类型：只有真实会话与调试会话能从这里建（评估、应用、外部调用由各自的流程建）
             kind: z.enum(["conversation", "debug"]).optional(),
+            // 确认方式（shared/approval-mode.ts）：不传 / null = 跟随 Agent；设置要能编辑这个 Agent
+            approvalMode: z.enum(APPROVAL_MODES).nullable().optional(),
           }),
           await json(req, 5000),
         );
@@ -1141,11 +1157,10 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         // 草稿只有对它有编辑权限的人（含管理）能用它开始会话（含调试）；发布后看得到它的成员都能用
         const agent = await resource(ctx, b.agentId, "agent");
         if (agent.data?.status !== "ready" && agent.permission !== "edit" && agent.permission !== "manage") fail(403, "这个 Agent 还是草稿，发布后才能用它开始会话");
-        return send(
-          res,
-          wireSession(await createSession(ctx, b.agentId, b.name || translate(requestLocale(req), NEW_SESSION_NAME), { kind: b.kind ?? "conversation" })),
-          201,
-        );
+        if (b.approvalMode) await requireAgentEditable(ctx, b.agentId);
+        const created = await createSession(ctx, b.agentId, b.name || translate(requestLocale(req), NEW_SESSION_NAME), { kind: b.kind ?? "conversation", approvalMode: b.approvalMode ?? null });
+        if (b.approvalMode) await audit(ctx, "session.approvalMode", created.id, { from: null, to: b.approvalMode, agentId: b.agentId });
+        return send(res, await wireSessionWithMode(ctx, created, agent.data as AgentConfig), 201);
       }
       // 会话权限（conversation 资产）：读 view、删除 manage、其余操作 edit
       // 移除待发送的附件（DELETE /sessions/:id/uploads/:uploadId）是编辑操作，不是删除会话
@@ -1249,15 +1264,16 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             ...(tree.siblings[m.id] ? { siblings: tree.siblings[m.id] } : {}),
             ...(labels.has(m.id) ? { label: labels.get(m.id) } : {}),
           }));
+        const agentRes = (await resource(ctx, s.agentId, "agent").catch(() => null)) as Resource<AgentConfig> | null;
         const result = {
-          session: wireSession(s),
+          session: await wireSessionWithMode(ctx, s),
           messages: annotate(redactMessages(detail.messages)),
           runs: detail.runs,
           subRuns: detail.subRuns.map((sr) => ({ ...sr, messages: redactMessages(sr.messages) })),
           // 页头统计：当前分支之外的提问数（轮数与工具调用、tokens、费用一样按整个会话算）
           otherBranchUserMessages: otherBranchUserMessages(tree),
           // 输入框斜杠菜单：这个 Agent 现在能用的内置技能（不在 skillIds 里，前端拿不到）
-          builtinSkills: await builtinSkillCommands(ctx, ((await resource(ctx, s.agentId, "agent").catch(() => null))?.data ?? {}) as AgentConfig),
+          builtinSkills: await builtinSkillCommands(ctx, (agentRes?.data ?? {}) as AgentConfig),
           ...(history ? { history } : {}),
         };
         if (parts[2] === "export") {
@@ -1290,10 +1306,17 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           z.object({
             name: z.string().trim().min(1).max(120).optional(),
             archived: z.boolean().optional(),
+            // 确认方式：ask / sandbox / solo，null = 跟随 Agent。运行中改了，下一次工具调用就生效
+            approvalMode: z.enum(APPROVAL_MODES).nullable().optional(),
           }),
           await json(req, 5000),
         );
         if (b.archived && s.activeRun) fail(409, "请先停止运行再归档");
+        if (b.approvalMode !== undefined && b.approvalMode !== (s.approvalMode ?? null)) {
+          await requireAgentEditable(ctx, s.agentId);
+          await repo(Sessions).update({ id: s.id, workspaceId: ctx.workspaceId }, { approvalMode: b.approvalMode });
+          await audit(ctx, "session.approvalMode", s.id, { from: s.approvalMode ?? null, to: b.approvalMode, agentId: s.agentId });
+        }
         // archived 在实体里是 boolean：原样写回 s.archived（不是 0/1），
         // 与请求里的 boolean 同一类型
         await repo(Sessions).update(
@@ -1308,7 +1331,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         if (b.name) await patchAsset(ctx, s.id, { name: b.name });
         // 归档的会话不会再运行，立刻释放它的 harness（空闲淘汰要等 10 分钟）。
         if (b.archived === true) await closeSessionHarness(ctx.workspaceId, s.id);
-        return send(res, wireSession(await ownSession(ctx, s.id)));
+        return send(res, await wireSessionWithMode(ctx, await ownSession(ctx, s.id)));
       }
       if (method === "DELETE") {
         if (s.activeRun) fail(409, "请先停止当前运行");
@@ -1337,6 +1360,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
               attachments: z.array(z.string().regex(/^up_[a-f0-9]{20}$/)).max(8).optional(),
               // 会话里 @ 的资产（server/engine/references.ts）：用发送人的权限校验，内容写进这条消息、引用写进会话的引用范围
               references: z.array(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)).max(REFERENCE_MAX_COUNT).optional(),
+              // 这一条消息的推理深度（覆盖 Agent 的设置；模型连接不支持推理时忽略）
+              reasoningLevel: z.enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"]).optional(),
             })
             .refine((v) => [v.input, v.skill, v.template].filter((x) => x !== undefined).length >= 1, {
               message: msg("需要 input、skill 或 template 之一"),
@@ -1347,26 +1372,28 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             .refine((v) => v.args === undefined || v.template !== undefined, {
               message: msg("args 只能配合 template 使用"),
             })
-            .refine((v) => (!v.images?.length && !v.files?.length && !v.attachments?.length) || (v.input !== undefined && !v.skill && !v.template), {
-              message: msg("images / files / attachments 只能配合 input 使用"),
-            })
-            .refine((v) => !v.references?.length || (v.input !== undefined && !v.skill && !v.template), {
-              message: msg("引用只能随普通消息发送，不能配合模板或技能命令"),
+            // 预上传的附件（attachments）与引用（references）三种形态都能带；base64 的 images / files 只能配合普通消息
+            .refine((v) => (!v.images?.length && !v.files?.length) || (v.input !== undefined && !v.skill && !v.template), {
+              message: msg("images / files 只能配合 input 使用"),
             }),
           // 附件合计上限 40 MB，base64 膨胀后约 54 MB
           await json(req, 60 * 1024 * 1024),
         );
+        const extras = {
+          ...(b.attachments?.length ? { uploadIds: b.attachments } : {}),
+          ...(b.references?.length ? { referenceIds: b.references } : {}),
+          ...(b.reasoningLevel ? { reasoningLevel: b.reasoningLevel } : {}),
+        };
         const request: RunRequest = b.template
-          ? { kind: "template", name: b.template, ...(b.args ? { args: b.args } : {}) }
+          ? { kind: "template", name: b.template, ...(b.args ? { args: b.args } : {}), ...extras }
           : b.skill
-            ? { kind: "skill", name: b.skill, ...(b.input ? { additionalInstructions: b.input } : {}) }
+            ? { kind: "skill", name: b.skill, ...(b.input ? { additionalInstructions: b.input } : {}), ...extras }
             : {
                 kind: "prompt",
                 text: b.input!,
                 ...(b.images?.length ? { images: b.images } : {}),
                 ...(b.files?.length ? { files: b.files } : {}),
-                ...(b.attachments?.length ? { uploadIds: b.attachments } : {}),
-                ...(b.references?.length ? { referenceIds: b.references } : {}),
+                ...extras,
               };
         const summary = runRequestSummary(request);
         const runId = await dispatchRun(ctx, s.agentId, s.id, request);

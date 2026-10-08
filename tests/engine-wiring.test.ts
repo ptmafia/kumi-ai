@@ -3187,6 +3187,31 @@ test("运行请求 template：完成 $1 / $ARGUMENTS 替换", async () => {
   }
 });
 
+test("推理深度：每次运行把 lane 的 thinkingLevel 对齐到这次实际生效的值（消息指定的只覆盖这一次；Agent 改了已有会话也跟上）", async () => {
+  const chat = await startRecordingChatServer("text");
+  try {
+    const provider = await makeProvider(chat.base + "/v1");
+    await updateResource(ctx, provider.id, provider.name, { ...provider.data, supportsReasoning: true });
+    const agent = await makeAgent(provider.id, { reasoningLevel: "low" });
+    const sessionId = await makeSession(agent.id, "reasoning-level");
+    const levelAfter = async (req: string | { kind: "prompt"; text: string; reasoningLevel?: AgentConfig["reasoningLevel"] }) => {
+      const { runId } = await runWithHarness(ctx, agent.id, sessionId, req);
+      await whenRunSettles(runId);
+      assert.equal((await findRow("runs", { id: runId })).status, "completed");
+      const started = JSON.parse((await eventsOfRun(runId, "run_started"))[0].data);
+      const lane = await peekHarness(workspaceId, sessionId)!.harness.lane("main", BACKGROUND_CONTEXT);
+      return [started.reasoningLevel, await lane.getThinkingLevel(BACKGROUND_CONTEXT)];
+    };
+    assert.deepEqual(await levelAfter("第一次"), ["low", "low"]);
+    assert.deepEqual(await levelAfter({ kind: "prompt", text: "想深一点", reasoningLevel: "high" }), ["high", "high"]);
+    assert.deepEqual(await levelAfter("回到默认"), ["low", "low"]);
+    await updateResource(ctx, agent.id, agent.name, { ...(agent.data as AgentConfig), reasoningLevel: "medium" });
+    assert.deepEqual(await levelAfter("Agent 改了"), ["medium", "medium"]);
+  } finally {
+    await chat.close();
+  }
+});
+
 test("运行请求：未绑定的技能 / 不存在的模板在发起前就被拒绝（404），不留下运行行", async () => {
   const provider = await makeProvider(chatFixtureBase + "/v1");
   const agent = await makeAgent(provider.id);

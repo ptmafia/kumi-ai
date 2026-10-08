@@ -180,6 +180,8 @@ export type ToolContext = {
    * 没有被删除——见 check() 内注释。 */
   sessionId: string;
   skills: Resource<SkillConfig>[];
+  /** 这次运行临时使用的技能（输入框 `/` 选的、没绑定在 Agent 上的；发起时已按发送人权限校验）：checkSkill 放行 */
+  adHocSkillIds?: Set<string>;
   /** skillId -> 已加载的 SKILL.md 正文。加载即写入，供 read_skill_file 校验"是否已加载"。 */
   activated: Map<string, string>;
   /** 工具名 -> 中文展示名，供 UI 渲染工具调用时使用（镜像旧 runtime.ts 的 labels）。 */
@@ -483,7 +485,7 @@ async function checkSkill(
   const cfg = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
   const skill = await resource(tc.ctx, skillId, "skill");
   // 内置技能不进 skillIds：提供条件满足就算授权（builtin-skills.ts 的 builtinSkillAllowed）
-  if (!cfg.skillIds.includes(skillId) && !(await builtinSkillAllowed(tc.ctx, cfg, skill))) fail(403, "技能权限已撤销");
+  if (!cfg.skillIds.includes(skillId) && !tc.adHocSkillIds?.has(skillId) && !(await builtinSkillAllowed(tc.ctx, cfg, skill))) fail(403, "技能权限已撤销");
 }
 
 /**

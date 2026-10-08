@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button";
 import { FieldDescription, FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { Checkbox } from "@/components/ui/checkbox";
+import { templateSlots } from "@/features/conversation/templateParams";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { COLOR_OPTIONS, FIELD_LABEL, LIMITS } from "../model";
@@ -161,6 +163,58 @@ export function PromptSection({ form, readOnly }: SectionProps) {
   );
 }
 
+type TemplateParamList = NonNullable<SectionProps["form"]["draft"]["promptTemplates"][number]["params"]>;
+
+/**
+ * 模板参数说明：正文里用到 $1、$2… 时，每个位置一行（名字、说明、必填）。会话里选中这个模板时，按这些说明弹出参数表单；
+ * 不填名字时表单里写「参数 1」。
+ */
+function TemplateParamsEditor({ index, content, params, readOnly, onChange }: { index: number; content: string; params: TemplateParamList; readOnly: boolean; onChange: (p: TemplateParamList) => void }) {
+  const n = templateSlots(content).positions;
+  if (!n) return null;
+  const at = (j: number) => params[j] ?? { name: "" };
+  const set = (j: number, patch: Partial<TemplateParamList[number]>) => {
+    const next = Array.from({ length: Math.max(n, params.length) }, (_, k) => (k === j ? { ...at(k), ...patch } : at(k)));
+    onChange(next);
+  };
+  return (
+    <fieldset className="m-0 flex min-w-0 flex-col gap-1.5 border-0 p-0">
+      <legend className="mb-1 p-0 text-caption text-ink-3">{t("参数（会话里选中这个模板时，按这里的说明弹出表单）")}</legend>
+      {Array.from({ length: n }, (_, j) => {
+        const p = at(j);
+        const required = p.required !== false;
+        return (
+          <div key={j} className="flex min-w-0 items-center gap-2">
+            <span className="w-7 shrink-0 font-mono text-caption text-ink-3">${j + 1}</span>
+            <Input
+              value={p.name}
+              maxLength={40}
+              readOnly={readOnly}
+              aria-label={t("模板 {n} 参数 {k} 名字", { n: index + 1, k: j + 1 })}
+              placeholder={t("名字，例如 部门")}
+              className="h-7 w-1/3 min-w-0"
+              onChange={(e) => set(j, { name: e.target.value })}
+            />
+            <Input
+              value={p.description ?? ""}
+              maxLength={200}
+              readOnly={readOnly}
+              aria-label={t("模板 {n} 参数 {k} 说明", { n: index + 1, k: j + 1 })}
+              placeholder={t("说明（可选）")}
+              className="h-7 min-w-0 flex-1"
+              onChange={(e) => set(j, { description: e.target.value })}
+            />
+            <label className="flex shrink-0 items-center gap-1.5 text-caption text-ink-2">
+              <Checkbox checked={required} disabled={readOnly} onCheckedChange={(v) => set(j, { required: v === true ? undefined : false })} aria-label={t("模板 {n} 参数 {k} 必填", { n: index + 1, k: j + 1 })} />
+              {t("必填")}
+            </label>
+          </div>
+        );
+      })}
+    </fieldset>
+  );
+}
+
 /** 提示词模板（spec Phase 3）：会话里用 `/名字 参数` 调用；正文支持 $1…$9、$ARGUMENTS。最多 20 条。 */
 function PromptTemplatesEditor({ form, readOnly }: Pick<SectionProps, "form" | "readOnly">) {
   const list = form.draft.promptTemplates;
@@ -221,6 +275,7 @@ function PromptTemplatesEditor({ form, readOnly }: Pick<SectionProps, "form" | "
               onBlur={() => form.touch(contentField)}
             />
             {contentErr && <FieldError id={`${fieldDomId(contentField)}-error`}>{contentErr}</FieldError>}
+            <TemplateParamsEditor index={i} content={tpl.content} params={tpl.params ?? []} readOnly={readOnly} onChange={(params) => update(i, { params })} />
           </div>
         );
       })}
@@ -235,7 +290,7 @@ function PromptTemplatesEditor({ form, readOnly }: Pick<SectionProps, "form" | "
           {full && <span className="text-caption text-ink-3">{t("最多 {n} 条", { n: LIMITS.promptTemplates })}</span>}
         </div>
       )}
-      <FieldDescription>{t("会话输入框里输入 / 可以看到模板与已绑定技能的列表，`/名字 参数` 一次调用。")}</FieldDescription>
+      <FieldDescription>{t("会话输入框里输入 / 选择模板；有参数时会弹出表单，也可以直接写 `/名字 参数`。")}</FieldDescription>
     </div>
   );
 }

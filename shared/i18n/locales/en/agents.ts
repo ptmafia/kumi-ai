@@ -177,7 +177,6 @@ const dict: Record<string, string> = {
   "没有配置提示词模板。": "No prompt templates configured.",
   "还没有提示词模板。": "No prompt templates yet.",
   "添加模板": "Add template",
-  "会话输入框里输入 / 可以看到模板与已绑定技能的列表，`/名字 参数` 一次调用。": "Type / in the message box to see templates and attached skills; use `/name arguments` to invoke one.",
   "未保存的更改": "Unsaved changes",
   "有未保存的更改 · {note}": "Unsaved changes · {note}",
   "有未保存的更改": "Unsaved changes",
@@ -337,5 +336,12 @@ const dict: Record<string, string> = {
   "共享给我 {n}": "Shared with me {n}",
   "{n} 个结果": "{n} results",
   "没能打开这个 Agent": "Couldn't open this agent",
+  "参数（会话里选中这个模板时，按这里的说明弹出表单）": "Arguments (a form based on these appears when this template is chosen in a conversation)",
+  "模板 {n} 参数 {k} 名字": "Template {n} argument {k} name",
+  "名字，例如 部门": "Name, e.g. Department",
+  "模板 {n} 参数 {k} 说明": "Template {n} argument {k} description",
+  "说明（可选）": "Description (optional)",
+  "模板 {n} 参数 {k} 必填": "Template {n} argument {k} required",
+  "会话输入框里输入 / 选择模板；有参数时会弹出表单，也可以直接写 `/名字 参数`。": "Type / in the message box to pick a template. If it has arguments a form appears, or write `/name arguments` directly.",
 };
 export default dict;

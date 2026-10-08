@@ -169,7 +169,6 @@ const dict: Record<string, string> = {
   "开始制作": "Start building",
   "做应用之前还差这些：": "Before you can build apps:",
   "去设置": "Open settings",
-  "这些需要工作空间所有者来设置，请联系所有者。": "The workspace owner needs to set these up. Contact the owner.",
   "团队模板": "Team templates",
   "还没有团队模板。在应用页的「⋯ → 存为团队模板」里，可以把做好的应用存成模板给大家用。": "No team templates yet. Save a finished app as a template from \"⋯ → Save as team template\" on its page.",
   "在模板基础上要改什么？（可选）": "What should change from the template? (optional)",
@@ -249,5 +248,7 @@ const dict: Record<string, string> = {
   "显示名出现在侧边栏、卡片和应用商店里，访问地址不变。": "The display name appears in the sidebar, on cards, and in the app store. The address doesn't change.",
   "重命名…": "Rename…",
   "访问地址…": "Address…",
+  "已通知": "Notified",
+  "这些需要工作空间所有者来设置。": "The workspace owner needs to set these up.",
 };
 export default dict;

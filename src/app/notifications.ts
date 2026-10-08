@@ -9,7 +9,7 @@ export type NotificationItem = {
   actorName: string;
   assetId: string | null;
   assetAvailable: boolean;
-  data: { name?: string; assetKind?: string; permission?: string; count?: number; viaLink?: boolean };
+  data: { name?: string; assetKind?: string; permission?: string; count?: number; viaLink?: boolean; topic?: string; settings?: string };
   createdAt: number;
   read: boolean;
 };
@@ -43,6 +43,8 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
       // 有操作等你确认了一段时间（K-31）：点开回到那个会话
       return t("有一个操作在等你确认：{name}", { name });
     case "setup_request":
+      // 成员想做应用、前置条件没满足（K-38）
+      if (n.data.topic === "apps") return actor ? t("{actor} 想做应用，请你开启需要的设置", { actor }) : t("有成员想做应用，请你开启需要的设置");
       // 成员请所有者完成系统集成的设置（K-02）
       return actor ? t("{actor} 请你完成系统集成「{name}」的设置", { actor, name }) : t("有成员请你完成系统集成「{name}」的设置", { name });
     default:
@@ -52,6 +54,7 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
 
 /** 点开去哪：有资产且还在的去资产；离职交接没有单个资产，去资产库「我的」 */
 export function notificationTarget(n: Pick<NotificationItem, "kind" | "assetId" | "assetAvailable" | "data">): Route | null {
+  if (n.kind === "setup_request" && n.data.topic === "apps") return { name: "settings", tab: n.data.settings === "sandbox" ? "sandbox" : "publish" };
   if (n.kind === "handover") return { name: "assets" };
   if (!n.assetId || !n.assetAvailable) return null;
   return assetRoute(n.data.assetKind, n.assetId);

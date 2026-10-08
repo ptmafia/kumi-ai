@@ -80,17 +80,22 @@ const safeJson = (s: string) => {
 };
 
 /**
- * 成员请工作空间所有者完成系统集成的设置（K-02：OAuth 应用还没登记等）：每位所有者一条通知；
- * 同一个人对同一个集成还有未读的提醒时不再发。返回这次发了几条。
+ * 成员请工作空间所有者完成设置（K-02 系统集成没登记 OAuth 应用；K-38 做应用的前置条件没满足）：每位所有者一条 setup_request 通知；
+ * 同一个人对同一件事（同一个集成 / 同一个 topic）还有未读的提醒时不再发。返回这次发了几条。
  */
-export async function requestIntegrationSetup(ctx: Context, integrationId: string, name: string): Promise<number> {
+export async function requestOwnerSetup(ctx: Context, o: { assetId: string | null; data: Record<string, unknown> }): Promise<number> {
   const owners = await repo(Memberships).find({ where: { workspaceId: ctx.workspaceId, role: "owner" }, select: { userId: true } });
   let sent = 0;
-  for (const o of owners) {
-    const pending = await repo(Notifications).findOne({ where: { workspaceId: ctx.workspaceId, userId: o.userId, actorId: ctx.userId, kind: "setup_request", assetId: integrationId, readAt: IsNull() }, select: { id: true } });
-    if (pending) continue;
-    await notify({ workspaceId: ctx.workspaceId, userId: o.userId, actorId: ctx.userId, kind: "setup_request", assetId: integrationId, data: { name, assetKind: "integration" } });
+  for (const ow of owners) {
+    const pending = await repo(Notifications).find({
+      where: { workspaceId: ctx.workspaceId, userId: ow.userId, actorId: ctx.userId, kind: "setup_request", assetId: o.assetId ?? IsNull(), readAt: IsNull() },
+      select: { id: true, data: true },
+    });
+    if (pending.some((p) => (safeJson(p.data) as { topic?: unknown }).topic === o.data.topic)) continue;
+    await notify({ workspaceId: ctx.workspaceId, userId: ow.userId, actorId: ctx.userId, kind: "setup_request", assetId: o.assetId, data: o.data });
     sent++;
   }
   return sent;
 }
+
+export const requestIntegrationSetup = (ctx: Context, integrationId: string, name: string) => requestOwnerSetup(ctx, { assetId: integrationId, data: { name, assetKind: "integration" } });

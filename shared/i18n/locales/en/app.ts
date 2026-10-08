@@ -169,5 +169,7 @@ const dict: Record<string, string> = {
   "有成员请你完成系统集成「{name}」的设置": "A member asked you to finish setting up the integration \"{name}\"",
   "有一个操作在等你确认：{name}": "An action is waiting for your approval: {name}",
   "（{n} 项待确认）": "({n} awaiting approval) ",
+  "{actor} 想做应用，请你开启需要的设置": "{actor} wants to build an app. Turn on the settings it needs.",
+  "有成员想做应用，请你开启需要的设置": "A member wants to build an app. Turn on the settings it needs.",
 };
 export default dict;

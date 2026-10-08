@@ -115,3 +115,15 @@ test("成员请所有者完成设置：所有者收到站内通知（点开去�
   assert.equal((await call(OWNER, `/integrations/${sid}/setup-request`, "POST", {})).status, 400);
   assert.equal((await call(VIEWER, `/integrations/${sid}/setup-request`, "POST", {})).status, 200, "查看者也可以提醒所有者");
 });
+
+test("K-38：编辑者做应用遇到前置条件不满足，可以通知所有者（同一机制：setup_request，点开去设置）；未读时不重复", async () => {
+  const r = await call(ALICE, "/apps/create/setup-request", "POST", {});
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal((await call(ALICE, "/apps/create/setup-request", "POST", {})).status, 200);
+  const list = (await call(OWNER, "/notifications")).body.items.filter((n: any) => n.kind === "setup_request" && n.data.topic === "apps");
+  assert.equal(list.length, 1);
+  assert.equal(list[0].assetId, null);
+  assert.ok(Array.isArray(list[0].data.missing));
+  assert.equal((await call(OWNER, "/apps/create/setup-request", "POST", {})).status, 400);
+  assert.equal((await call(VIEWER, "/apps/create/setup-request", "POST", {})).status, 403, "查看者本来就不能做应用");
+});

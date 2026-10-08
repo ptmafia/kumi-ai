@@ -76,6 +76,17 @@ export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, c
       h.send(res, await createReadiness(ctx));
       return true;
     }
+    // K-38：编辑者做应用遇到前置条件没满足，请所有者开启（与 K-02 同一机制：setup_request 通知，点开去设置）
+    if (parts[1] === "create" && parts[2] === "setup-request" && parts.length === 3 && method === "POST") {
+      requireEdit(ctx);
+      if (ctx.role === "owner") fail(400, "你就是工作空间所有者，可以直接完成设置");
+      const r = await createReadiness(ctx);
+      const missing = r.missing.filter((m) => m === "publish_disabled" || m === "sandbox_missing");
+      const { requestOwnerSetup } = await import("../../assets/notifications");
+      const sent = await requestOwnerSetup(ctx, { assetId: null, data: { topic: "apps", missing, settings: missing[0] === "sandbox_missing" ? "sandbox" : "publish" } });
+      h.send(res, { sent });
+      return true;
+    }
     if (parts[1] === "create" && parts.length === 2 && method === "POST") {
       const b = parse(
         z

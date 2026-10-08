@@ -329,7 +329,33 @@ export function CreateAppDialog({
   );
 }
 
-/** 前置条件没满足：逐条说明；所有者给「去设置」，成员请联系所有者 */
+/** 成员请所有者开启做应用需要的设置（K-38，与系统集成的「通知所有者」同一机制） */
+function NotifyOwnerButton() {
+  const [state, setState] = useState<"idle" | "busy" | "done">("idle");
+  return (
+    <Button
+      size="sm"
+      variant="secondary"
+      disabled={state !== "idle"}
+      onClick={() => {
+        setState("busy");
+        post("/apps/create/setup-request", {})
+          .then(() => {
+            setState("done");
+            toast.success(t("已通知工作空间所有者"));
+          })
+          .catch((e) => {
+            setState("idle");
+            toast.error((e as Error).message);
+          });
+      }}
+    >
+      {state === "done" ? t("已通知") : t("通知所有者")}
+    </Button>
+  );
+}
+
+/** 前置条件没满足：逐条说明；所有者给「去设置」，成员可以一键通知所有者 */
 function Readiness({ ready, onClose }: { ready: AppCreateReadiness; onClose: () => void }) {
   return (
     <div className="flex flex-col gap-3">
@@ -358,7 +384,12 @@ function Readiness({ ready, onClose }: { ready: AppCreateReadiness; onClose: () 
           );
         })}
       </ul>
-      {!ready.isOwner && !ready.missing.includes("viewer") && <p className="m-0 text-caption text-ink-3">{t("这些需要工作空间所有者来设置，请联系所有者。")}</p>}
+      {!ready.isOwner && !ready.missing.includes("viewer") && (
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="m-0 flex-1 text-caption text-ink-3">{t("这些需要工作空间所有者来设置。")}</p>
+          {ready.missing.some((m) => m === "publish_disabled" || m === "sandbox_missing") && <NotifyOwnerButton />}
+        </div>
+      )}
     </div>
   );
 }

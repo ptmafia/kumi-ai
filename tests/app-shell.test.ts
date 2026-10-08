@@ -124,3 +124,10 @@ test("K-31：「等你确认」通知的文案与去处（回到会话）", asyn
   assert.equal(notificationText(n), "有一个操作在等你确认：写入文件");
   assert.deepEqual(notificationTarget(n), { name: "chat", sessionId: "session_1" });
 });
+
+test("K-38：「请你开启做应用需要的设置」通知去设置页", async () => {
+  const { notificationText, notificationTarget } = await import("../src/app/notifications.ts");
+  const n = { kind: "setup_request" as any, actorName: "佐藤 健", data: { topic: "apps", settings: "sandbox" }, assetId: null, assetAvailable: false };
+  assert.equal(notificationText(n as any), "佐藤 健 想做应用，请你开启需要的设置");
+  assert.deepEqual(notificationTarget(n as any), { name: "settings", tab: "sandbox" });
+});

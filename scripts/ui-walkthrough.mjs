@@ -391,7 +391,9 @@ try {
     const dlg = page.getByRole("dialog").filter({ hasText: "分享设置" });
     await dlg.getByText("走查资产").first().waitFor();
     await dlg.getByRole("combobox", { name: "工作空间成员的权限" }).waitFor();
-    await dlg.getByRole("button", { name: "取消", exact: true }).click();
+    // 没有改动时左边按钮是「关闭」，「保存成员设置」不可点（K-34）
+    if (!(await dlg.getByRole("button", { name: "保存成员设置" }).isDisabled())) throw new Error("没有改动时「保存成员设置」应不可点");
+    await dlg.getByRole("button", { name: "关闭", exact: true }).last().click();
     await dlg.waitFor({ state: "detached" });
   });
   await step("资产库-回收站与恢复", async () => {

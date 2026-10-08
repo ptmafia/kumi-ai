@@ -143,9 +143,8 @@ try {
   const prov = await api(owner, "POST", "/resources", { kind: "provider", name: "假模型", data: { protocol: "openai", baseUrl: modelBase, model: "fake-1" }, secret: "sk-walk" });
   if (prov.status !== 201 && prov.status !== 200) throw new Error("建模型连接失败：" + JSON.stringify(prov.body));
   const boot = await api(owner, "GET", "/bootstrap");
-  // bootstrap 里只有 Agent 的摘要（规模化 S1），完整配置单独读
-  const demoId = boot.body.resources.find((r) => r.kind === "agent").id;
-  const demo = (await api(owner, "GET", `/resources/${demoId}`)).body;
+  // bootstrap 里是配置摘要（_summary，不能拿去写），按 id 取完整配置再复制
+  const demo = (await api(owner, "GET", `/resources/${boot.body.resources.find((r) => r.kind === "agent").id}`)).body;
   const agent = await api(owner, "POST", "/resources", { kind: "agent", name: "资料助手", data: { ...demo.data, providerId: prov.body.id, model: "", status: "ready", sandboxTools: false } });
   if (agent.status !== 201) throw new Error("建 Agent 失败：" + JSON.stringify(agent.body));
   const mkPage = async (name, html, description = "") => {

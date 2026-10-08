@@ -11,7 +11,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { EmptyState } from "@/components/EmptyState";
 import { FilterChips } from "@/components/FilterChips";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { PageHeader } from "@/components/PageHeader";
+import { PageHeader, FilterRow } from "@/components/PageHeader";
 import { SearchInput } from "@/components/SearchInput";
 import { ComboboxPanel } from "@/components/Combobox";
 import { Button } from "@/components/ui/button";
@@ -202,6 +202,13 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
     <div ref={scroller} className="flex min-h-0 flex-1 flex-col overflow-y-auto [overflow-anchor:none]">
       <PageHeader
         title={SCOPE_TITLE[scope]}
+        notice={
+          trash ? (
+            <p role="note" className="m-0 rounded-md bg-surface-2 px-3 py-2 text-ui text-ink-2">
+              {t("回收站里的内容在移入 {n} 天后自动彻底删除。", { n: TRASH_DAYS })}
+            </p>
+          ) : undefined
+        }
         description={scope === "all" ? t("团队的资产都在这里，可以用目录整理、分享给成员。") : undefined}
         actions={
           <>
@@ -228,7 +235,7 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
           </>
         }
       >
-        <div className="flex flex-wrap items-center gap-3">
+        <FilterRow>
           <FilterChips aria-label={t("范围")} value={scope} onChange={setScope} options={SCOPE_OPTIONS} />
           <span aria-hidden className="h-4 w-px bg-divider" />
           <Select value={kind} onValueChange={(v) => setKind(v as LibraryKindFilter)}>
@@ -255,12 +262,7 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
               ))}
             </SelectContent>
           </Select>
-        </div>
-        {trash && (
-          <p role="note" className="m-0 rounded-md bg-surface-2 px-3 py-2 text-ui text-ink-2">
-            {t("回收站里的内容在移入 {n} 天后自动彻底删除。", { n: TRASH_DAYS })}
-          </p>
-        )}
+        </FilterRow>
         {inFolder && listing.status === "ready" && (
           <nav aria-label={t("当前位置")} className="flex flex-wrap items-center gap-1 text-ui text-ink-3">
             <a href={toHash({ name: "assets" })} className="text-ink-2 no-underline hover:text-ink">
@@ -297,7 +299,7 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
       ) : (
         <div className="mx-4 md:mx-8 mt-1 mb-8 rounded-lg border border-border-soft bg-surface">
           {/* 表头（日文评审 #24）：滚动时贴在顶部；顺序由服务端决定（目录在前、其余按更新时间倒序） */}
-          <div aria-hidden className="sticky top-0 z-10 flex items-center gap-3 rounded-t-lg border-b border-divider bg-surface px-4 py-2 text-caption font-medium text-ink-3">
+          <div aria-hidden className="sticky top-(--page-header-h) z-10 flex items-center gap-3 rounded-t-lg border-b border-divider bg-surface px-4 py-2 text-caption font-medium text-ink-3">
             <span className="w-4 shrink-0" />
             <span className="min-w-0 flex-1">{t("名称")}</span>
             <span className="hidden w-28 shrink-0 min-[1100px]:block">{t("所有者")}</span>
@@ -320,7 +322,7 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
             const time = trashed ? item.deletedAt! : item.updatedAt;
             const noCandidates = !!people && transferCandidates(people, item.ownerId).length === 0;
             return (
-              <li key={item.id} data-row {...virtual.focusProps(index)} className="flex items-center gap-3 border-b border-divider px-4 py-2.5 last:border-b-0">
+              <li key={item.id} data-row {...virtual.focusProps(index)} className="flex scroll-mt-9 items-center gap-3 border-b border-divider px-4 py-2.5 last:border-b-0">
                 <Icon aria-hidden className="size-4 shrink-0 text-ink-3" />
                 <span className="flex min-w-0 flex-1 flex-col">
                   {trashed ? (

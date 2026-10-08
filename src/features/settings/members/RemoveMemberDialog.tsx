@@ -58,10 +58,10 @@ export function RemoveMemberDialog({
       confirmDisabled={!canConfirmRemoval(handover, transferTo)}
       onConfirm={async () => {
         const q = handover && handover.transferable > 0 && transferTo ? `?transferTo=${encodeURIComponent(transferTo)}` : "";
-        const r = (await del(`/members/${encodeURIComponent(member!.id)}${q}`)) as { transferred?: number; revokedKeys?: number };
+        const r = (await del(`/members/${encodeURIComponent(member!.id)}${q}`)) as { transferred?: number; revokedKeys?: number; archivedConversations?: number };
         const recipient = members.find((m) => m.id === transferTo)?.name ?? "";
         await onRemoved();
-        toast.success(removeSuccessText({ transferred: Number(r?.transferred) || 0, revokedKeys: Number(r?.revokedKeys) || 0 }, recipient));
+        toast.success(removeSuccessText({ transferred: Number(r?.transferred) || 0, revokedKeys: Number(r?.revokedKeys) || 0, archivedConversations: Number(r?.archivedConversations) || 0 }, recipient));
       }}
     />
   );
@@ -120,6 +120,11 @@ export function HandoverDetails({
           ) : (
             <span className="block rounded-md bg-warn-bg px-3 py-2 text-warn-fg">{t("没有可以接收资产的成员（查看者不能接收）。请先邀请一位编辑者。")}</span>
           )}
+        </span>
+      )}
+      {(h.conversations ?? 0) > 0 && (
+        <span className="block">
+          {h.conversations === 1 ? t("对方的 1 个会话会归档，不转给接收人；归档后任何人都看不到。") : t("对方的 {n} 个会话会归档，不转给接收人；归档后任何人都看不到。", { n: h.conversations ?? 0 })}
         </span>
       )}
       {h.personalMemories > 0 && <span className="block text-caption text-ink-3">{t("对方在各 Agent 上的个人记忆会被删除，不会转交。")}</span>}

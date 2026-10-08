@@ -40,7 +40,7 @@ export function roleChangeCopy(m: Member, to: Member["role"]): { title: string; 
 export const canRemoveMember = (m: Member, selfId: string) => m.role !== "owner" && m.id !== selfId;
 
 /** 移出成员前的交接情况（GET /members/:id/handover）：名下资产按类型计数（含回收站）、他创建的有效 API Key、他的资产里正在运行的会话 */
-export type Handover = { assets: Record<string, number>; total: number; personalMemories: number; transferable: number; apiKeys: number; running: number };
+export type Handover = { assets: Record<string, number>; total: number; personalMemories: number; conversations?: number; transferable: number; apiKeys: number; running: number };
 
 /** 资产按类型列出，多的在前：「页面：3」 */
 export function handoverAssetLines(h: Handover): string[] {
@@ -58,7 +58,13 @@ export const successorOptions = (members: Member[], removingId: string) => membe
 export const canConfirmRemoval = (h: Handover | null, transferTo: string) => !!h && (h.transferable === 0 || !!transferTo);
 
 /** 移出成功的提示：转了多少、吊销了多少 Key */
-export function removeSuccessText(r: { transferred: number; revokedKeys: number }, recipient: string): string {
+export function removeSuccessText(r: { transferred: number; revokedKeys: number; archivedConversations?: number }, recipient: string): string {
+  const core = removeCoreText(r, recipient);
+  const n = r.archivedConversations ?? 0;
+  if (!n) return core;
+  return r.transferred > 0 || r.revokedKeys > 0 ? core + t("，{n} 个会话已归档", { n }) : t("已移除成员：{n} 个会话已归档", { n });
+}
+function removeCoreText(r: { transferred: number; revokedKeys: number }, recipient: string): string {
   if (r.transferred > 0 && r.revokedKeys > 0)
     return t("已移除成员：{n} 个资产已转给 {name}，{k} 个 API Key 已吊销", { n: r.transferred, name: recipient, k: r.revokedKeys });
   if (r.transferred > 0) return t("已移除成员：{n} 个资产已转给 {name}", { n: r.transferred, name: recipient });

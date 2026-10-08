@@ -6,7 +6,7 @@ import { log } from "../log";
 import { fail, now, transaction, type Context } from "../store";
 import { permissionOf } from "./acl";
 import { dropMemberGrants, purgeAsset, rowOf } from "./repo";
-import { subtree } from "./paths";
+import { moveSubtree, subtree } from "./paths";
 import { notify } from "./notifications";
 
 const CHUNK = 500;
@@ -116,8 +116,11 @@ export async function handoverSummary(ctx: Context, userId: string) {
   const assets: Record<string, number> = Object.fromEntries(byKind.map((r) => [r.kind, Number(r.n)]));
   if (assets.memory) assets.memory -= personalMemories;
   if (!assets.memory) delete assets.memory;
+  // 会话不交接：归档、只留给离开的人（K-26），单独给出数量
+  const conversations = assets.conversation ?? 0;
+  delete assets.conversation;
   const transferable = Object.values(assets).reduce((a, b) => a + b, 0);
-  return { assets, total: transferable + personalMemories, personalMemories, transferable, apiKeys, running };
+  return { assets, total: transferable + personalMemories + conversations, personalMemories, conversations, transferable, apiKeys, running };
 }
 
 /**
@@ -125,7 +128,7 @@ export async function handoverSummary(ctx: Context, userId: string) {
  * 再在事务内重新读他名下的资产并全部转给接收人（不给离开的人保留访问）、撤销授权、吊销 API Key、撤销他建的分享链接。
  * 应用重名冲突、缺接收人时整体回滚，什么都不改。提交之后：删除他的个人 Agent 记忆、停止他名下正在运行的会话。
  */
-export async function removeMember(ctx: Context, userId: string, transferTo: string | null): Promise<{ transferred: number; revokedKeys: number }> {
+export async function removeMember(ctx: Context, userId: string, transferTo: string | null): Promise<{ transferred: number; revokedKeys: number; archivedConversations: number }> {
   if (userId === ctx.userId) fail(400, "不能移除自己");
   const m = await repo(Memberships).findOneBy({ workspaceId: ctx.workspaceId, userId });
   if (!m) fail(404, "这个用户不是当前工作空间的成员");
@@ -147,13 +150,29 @@ export async function removeMember(ctx: Context, userId: string, transferTo: str
     .filter((id) => id && !id.startsWith("deleting:"));
   let transferred = 0;
   let revokedKeys = 0;
+  let archivedConversations = 0;
   let personal: string[] = [];
   await transaction(async () => {
     await repo(Memberships).delete({ workspaceId: ctx.workspaceId, userId, role: Not("owner") });
     // 他在各 Agent 上的个人记忆不交接（按用户隔离的私人内容），提交后删除
     personal = await personalMemoryIds(ctx.workspaceId, userId);
     const personalIds = new Set(personal);
-    const owned = (await repo(Assets).find({ where: { workspaceId: ctx.workspaceId, ownerId: userId } })).filter((a) => !personalIds.has(a.id));
+    const mine = (await repo(Assets).find({ where: { workspaceId: ctx.workspaceId, ownerId: userId } })).filter((a) => !personalIds.has(a.id));
+    // 会话是私人对话，不交给接收人（K-26 方案 A）：归档、改为私有、移出目录、撤销授权与链接——只留在离开的人名下，谁都看不到
+    const conversations = mine.filter((a) => a.kind === "conversation");
+    const owned = mine.filter((a) => a.kind !== "conversation");
+    if (conversations.length) {
+      const ids = conversations.map((a) => a.id);
+      for (const a of conversations) if (a.parentId) await moveSubtree(ctx.workspaceId, a.id, null);
+      for (let i = 0; i < ids.length; i += CHUNK) {
+        const c = ids.slice(i, i + CHUNK);
+        await repo(Assets).update({ id: In(c), workspaceId: ctx.workspaceId }, { visibility: "private", parentId: null });
+        await repo(AssetGrants).delete({ assetId: In(c) });
+        await repo(AssetLinks).update({ assetId: In(c), revokedAt: IsNull() }, { revokedAt: now() });
+        await repo(Sessions).update({ id: In(c), workspaceId: ctx.workspaceId }, { archived: true });
+      }
+      archivedConversations = conversations.length;
+    }
     if (owned.length && !transferTo) fail(409, "这个成员名下还有 {n} 个资产，请先指定接收人", { n: owned.length });
     if (owned.length && transferTo) {
       const conflicts = await appConflicts(ctx.workspaceId, owned.filter((a) => a.kind === "app"), transferTo);
@@ -174,5 +193,5 @@ export async function removeMember(ctx: Context, userId: string, transferTo: str
     const name = (await repo(Users).findOne({ where: { id: userId }, select: { name: true } }))?.name ?? "";
     await notify({ workspaceId: ctx.workspaceId, userId: transferTo, actorId: ctx.userId, kind: "handover", assetId: null, data: { name, count: transferred } });
   }
-  return { transferred, revokedKeys };
+  return { transferred, revokedKeys, archivedConversations };
 }

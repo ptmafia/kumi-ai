@@ -409,5 +409,9 @@ const dict: Record<string, string> = {
   "audit::转让所有者身份": "Transferred ownership",
   "{kind}「{name}」（非公开）": "{kind} \"{name}\" (private)",
   "「{name}」（非公开）": "\"{name}\" (private)",
+  "，{n} 个会话已归档": ", {n} conversations archived",
+  "已移除成员：{n} 个会话已归档": "Member removed. {n} conversations archived",
+  "对方的 1 个会话会归档，不转给接收人；归档后任何人都看不到。": "Their 1 conversation will be archived instead of transferred. Once archived, no one can see it.",
+  "对方的 {n} 个会话会归档，不转给接收人；归档后任何人都看不到。": "Their {n} conversations will be archived instead of transferred. Once archived, no one can see them.",
 };
 export default dict;

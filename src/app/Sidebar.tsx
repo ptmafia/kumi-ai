@@ -85,7 +85,7 @@ export function Sidebar({
   bell?: boolean;
 }) {
   const shortcut = searchShortcut();
-  // 计数只在需要你处理时出现（feat/sidebar）：不放 Agent 总数；通知的未读数、等你确认的会话数
+  // 计数只在需要你处理时出现（feat/sidebar）：不放 Agent 总数；通知的未读数、等你处理的确认与提问数
   const pending = pendingApprovalCount(data.activeSessions);
   return (
     <aside className="flex h-full w-[252px] shrink-0 flex-col gap-px bg-surface-2 px-2.5 pt-2.5 pb-2">
@@ -103,20 +103,20 @@ export function Sidebar({
       <NavItem active={false} onClick={onSearch} icon={<Search />} aria-keyshortcuts={shortcut.aria} hint={shortcut.hint}>
         {t("搜索")}
       </NavItem>
-      {/* 与标签页标题的「（N 项待确认）」同一个数；点了去最近一个在等确认的会话（调试会话不在「最近」里，也从这里进） */}
+      {/* 等你处理的确认与提问总数：与标签页标题、会话里运行状态条的「N 项等你处理」同一个口径；点了去最近一个在等人的会话（调试会话不在「最近」里，也从这里进） */}
       {pending > 0 && (
         <NavItem
           active={false}
           icon={<Clock />}
           badge={badgeText(pending)}
           badgeTone="warn"
-          aria-label={t("{n} 项待确认", { n: pending })}
+          aria-label={t("{n} 项等你处理", { n: pending })}
           onClick={() => {
             const s = nextPendingSession(data.activeSessions);
             if (s) go({ name: "chat", sessionId: s.id });
           }}
         >
-          {t("nav::待确认")}
+          {t("nav::等你处理")}
         </NavItem>
       )}
 

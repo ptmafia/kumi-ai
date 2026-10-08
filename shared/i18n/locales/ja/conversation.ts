@@ -408,5 +408,10 @@ const dict: Record<string, string> = {
   "补充内容": "補足内容",
   "确认方式已改为「{mode}」，下一个操作起生效": "確認方法を「{mode}」に変更しました。次の操作から適用されます",
   "没能修改确认方式：{message}": "確認方法を変更できませんでした：{message}",
+  "读取附件「{name}」": "添付ファイル「{name}」を読み込み",
+  "读取附件": "添付ファイルを読み込み",
+  "附件": "添付ファイル",
+  "读取「{name}」：第 {from}–{to} 行（共 {total} 行）": "「{name}」を読み込み：{from}〜{to} 行目（全 {total} 行）",
+  "读取「{name}」：{total} 行": "「{name}」を読み込み：{total} 行",
 };
 export default dict;

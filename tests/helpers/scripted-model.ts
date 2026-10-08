@@ -1,6 +1,7 @@
 // 脚本化的假模型（OpenAI 兼容的流式 /v1/chat/completions）：按模型名挂一段脚本，脚本看到这一轮的请求
 // （最后一条用户消息、之后的工具结果、可用的工具名）决定回文字还是调工具。交互卡片、预览、提问的集成测试共用。
 import { createServer, type Server } from "node:http";
+import { LANGUAGE_REMINDERS } from "../../server/engine/language-reminder.ts";
 
 export type ScriptedCall = { id: string; name: string | ((tools: string[]) => string | undefined); args: unknown };
 export type ScriptedReply = { text: string } | { calls: ScriptedCall[] };
@@ -18,8 +19,13 @@ export type ScriptInput = {
 };
 export type Script = (input: ScriptInput) => ScriptedReply;
 
+/** 每次请求末尾的回复语言提醒（server/engine/language-reminder.ts，只在请求里）：脚本看到的文本里去掉，免得每个测试都要处理它 */
+export const stripReminder = (text: string): string => {
+  for (const r of Object.values(LANGUAGE_REMINDERS)) text = text.split("\n" + r).join("").split(r).join("");
+  return text;
+};
 const textOf = (c: unknown): string =>
-  typeof c === "string" ? c : Array.isArray(c) ? c.map((b: any) => (typeof b === "string" ? b : b?.text ?? "")).join("") : "";
+  stripReminder(typeof c === "string" ? c : Array.isArray(c) ? c.map((b: any) => (typeof b === "string" ? b : b?.text ?? "")).join("") : "");
 
 export async function startScriptedModel() {
   const scripts = new Map<string, Script>();

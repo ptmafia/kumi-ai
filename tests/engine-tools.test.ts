@@ -2315,6 +2315,8 @@ test("run_skill_script 正常执行：打包全部技能文件、携带解密后
 
 let rssChatFixture: Server;
 let rssChatFixtureBase = "";
+/** 模型要执行的脚本路径（交互卡片走查 r2 第 5 条：不存在的脚本在确认之前就报错） */
+let rssScriptPath = "scripts/run.sh";
 
 before(async () => {
   rssChatFixture = createServer(async (req, res) => {
@@ -2348,7 +2350,7 @@ before(async () => {
               name: "run_skill_script",
               arguments: JSON.stringify({
                 name: "script-skill",
-                path: "scripts/run.sh",
+                path: rssScriptPath,
                 arguments: [],
               }),
             },
@@ -2535,6 +2537,69 @@ test("run_skill_script 在真实 harness 驱动（accept/drive）下被模型调
     actionRow.id,
     "隔离执行服务收到的 executionId 必须与审批钩子落库的 actionId 完全一致",
   );
+});
+
+test("run_skill_script 的脚本不存在、或在技能 scripts/ 之外：确认之前（prepareArguments）就报错，列出真有的脚本", async () => {
+  await setWorkspaceSandbox(sandboxBase, "k");
+  const tc: ToolContext = { ...baseToolContext, skills: [scriptSkillFixture], approvalPolicy: new Map() };
+  const tool = (await compileTools(tc)).find((t) => t.name === "run_skill_script")!;
+  const prep = tool.prepareArguments!;
+  assert.throws(() => prep({ name: "script-skill", path: "scripts/nope.py", arguments: [] }), /技能「script-skill」里没有脚本 scripts\/nope\.py。这个技能里的脚本：scripts\/run\.sh/);
+  assert.throws(() => prep({ name: "script-skill", path: "references/note.md", arguments: [] }), /references\/note\.md 不在技能「script-skill」的 scripts\/ 目录里，只能执行这个目录下的脚本。这个技能里的脚本：scripts\/run\.sh/);
+  assert.throws(() => prep({ name: "script-skill", path: "scripts/../SKILL.md", arguments: [] }), /不在技能「script-skill」的 scripts\/ 目录里/);
+  assert.throws(() => prep({ name: "other", path: "scripts/run.sh", arguments: [] }), /没有名为「other」的技能。可用的技能：script-skill/);
+  assert.deepEqual(prep({ name: "script-skill", path: "scripts/run.sh", arguments: [] }), { name: "script-skill", path: "scripts/run.sh", arguments: [] });
+});
+
+test("run_skill_script 在真实 harness 里调用不存在的脚本：直接是错误结果，不落确认记录、不等人、不发请求", async () => {
+  await setWorkspaceSandbox(sandboxBase, "k");
+  realProviderCounter++;
+  const provider = await addResource(
+    ctx,
+    "provider",
+    `RSS missing fixture provider ${realProviderCounter}`,
+    { protocol: "openai", baseUrl: rssChatFixtureBase + "/v1", model: `rss-missing-${realProviderCounter}`, contextWindow: 16000, inputCost: 0, outputCost: 0, cacheRetention: "short", supportsReasoning: false, supportsImages: false, maxRetries: 0 },
+    "fixture-only-key",
+  );
+  // 需要确认（没有 autoApprove）；万一走到了确认，2 秒超时让测试失败而不是挂住
+  const agent = await makeRealAgent(provider.id, "脚本缺失_" + id("run"), { skillIds: [scriptSkillFixture.id], approvalTimeoutSeconds: 2 } as Partial<AgentConfig>);
+  const runId = "run_rss_missing_" + id("run");
+  const sessionId = "session_rss_missing_" + id("run");
+  await insertRow("sessions", { id: sessionId, workspaceId, agentId: agent.id, name: "rss missing", createdAt: now(), updatedAt: now() });
+  await insertRow("runs", { id: runId, workspaceId, sessionId, status: "running", mode: "live", snapshot: "{}", createdAt: now() });
+  const tc: ToolContext = {
+    ctx,
+    agentId: agent.id,
+    runId,
+    sessionId,
+    skills: [scriptSkillFixture],
+    activated: new Map([[scriptSkillFixture.id, "已加载占位正文"]]),
+    labels: new Map(),
+    approvalPolicy: new Map(),
+    depth: 0,
+    chain: [agent.id],
+    mcpServers: [],
+  };
+  const tools = await compileTools(tc);
+  const harness = await createHarness(ctx, agent, sessionId, tools, async (name) => await toolNeedsApproval(tc, name), tc);
+  const lane = await harness.lane("main", chordContext);
+  const stop = await subscribeLaneEvents(lane, ctx, runId);
+  const hitsBefore = sandboxHitCount;
+  rssScriptPath = "scripts/nope.py";
+  try {
+    assert.ok((await lane.accept({ kind: "prompt", operationId: runId, prompt: "执行脚本" }, chordContext)).ok);
+    const driven = await lane.drive({ operationId: runId, waitForRetry: true }, chordContext);
+    assert.ok(driven.ok && driven.value.kind === "settled" && (driven.value as any).outcome.status === "completed", JSON.stringify(driven));
+  } finally {
+    rssScriptPath = "scripts/run.sh";
+    await stop();
+  }
+  const finished = (await eventsOfRun(runId)).map((e) => ({ type: e.type, data: JSON.parse(e.data) })).find((e) => e.type === "tool_finished" && e.data.name === "run_skill_script");
+  assert.equal(finished?.data.isError, true);
+  assert.match(JSON.stringify(finished?.data.result), /技能「script-skill」里没有脚本 scripts\/nope\.py。这个技能里的脚本：scripts\/run\.sh/);
+  assert.deepEqual(await actionsOfRun(runId), [], "不应落确认记录（确认之前就拦下了）");
+  assert.equal((await eventsOfRun(runId)).filter((e) => e.type === "approval_required").length, 0);
+  assert.equal(sandboxHitCount, hitsBefore);
 });
 
 // ---- Task 11：compileAllTools / MCP 动态工具编译 ----

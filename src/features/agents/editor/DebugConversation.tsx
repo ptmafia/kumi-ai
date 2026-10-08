@@ -128,7 +128,7 @@ export function DebugConversation({
             {t("回到最新")}
           </Button>
         )}
-        {/* 运行状态条：运行中显示几个步骤在跑、几个失败、几项待确认，点了跳过去（查看者处理不了确认，不显示） */}
+        {/* 运行状态条：运行中显示几个步骤在跑、几个失败、几项等你处理（确认与提问），点了跳过去（查看者处理不了确认，不显示） */}
         {canEdit && <RunStatusLine running={live.running} counts={runStatusCounts(lastTurnSteps(c.transcript.turns), live.approvals.length + live.questions.length)} scrollRoot={scrollEl} />}
         <Composer
           {...c.composer}

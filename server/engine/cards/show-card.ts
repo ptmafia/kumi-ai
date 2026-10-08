@@ -46,10 +46,11 @@ const params = Type.Object({
 const DESCRIPTION = [
   "在会话里用卡片展示结构化信息：要人查看、比较、选择、确认的数据、多个版本、问题清单。简单结论直接写文字，不要为一两个数字做卡片；关键结论仍写在回复里。",
   "每个工具结果开头有一行 [step:<id>]。卡片里的数字必须来自工具结果：用 { \"$ref\": \"<id>#/JSON Pointer\" } 引用，派生指标（CTR、ROAS、CPA、环比）用 { \"$calc\": { \"op\": \"ratio\", \"args\": [值, 值] } }（op：sum / avg / min / max / ratio / diff / pct_change / share），不要自己算好再写；直接写的数字要在 sources 引用的结果里找得到。找不到出处的数字会让整张卡片改用文字显示。",
-  "sources 的 stepId 只能取工具结果开头 [step:…] 里的 id，不能用 show_card 自己的 id 或附件 id。用户上传的数据文件（CSV / XLSX 等）本身不算出处：先用工具读出来（read_reference 或读文件的工具），再引用那次结果的 [step:…]。",
+  "sources 的 stepId 只能取工具结果开头 [step:…] 里的 id，不能用 show_card 自己的 id 或附件 id（写了卡片的 id 会被忽略）。用户上传的数据文件（CSV / TSV / XLSX / JSON）本身不算出处：附件先用 read_attachment 读成行（引用的资产用 read_reference），再用 $ref 引用那次结果里的值，例如 { \"$ref\": \"<id>#/rows/3/revenue\" }。",
+  "页面、正文这类纯文本结果没法用 $ref 指进去：把原文里的数字直接写进 $calc 的参数，例如 { \"$calc\": { \"op\": \"sum\", \"args\": [52000, 61000] } }，并在 sources 里写上那次结果的 id；每个数字都要在原文里出现过。",
   "data 直接传对象，不要先转成 JSON 字符串。",
   "type 与 data：",
-  "kpi：{ items[1..6]: { label, value, unit?, compare?: { value, label }, goodWhen?: up|down } }。unit 写 currency:<币种代码>、percent，或计量单位文字，例如「次」「人」；数据里没有写明币种时不要猜币种，用 currency 之外的写法。compare.value 是对比期的原值（不是变化率，界面会自己算变化）",
+  "kpi：{ items[1..6]: { label, value, unit?, compare?: { value, label }, goodWhen?: up|down } }。unit 写 currency:<币种代码>、percent，或计量单位文字，例如「次」「人」；不要猜币种：不知道单位（例如数据里没写币种）就不设 unit，unit 里也不要写说明文字（如「（币种未标注）」），要说明就写在 subtitle 或 note。compare.value 是对比期的原值（不是变化率，界面会自己算变化）",
   "table：{ columns[1..12]: { key, label, type: text|number|currency|percent|date|link, priority?: 1..3 }, rows: 行数组（≤200）或 { $ref: \"<id>#/rows\", map: { 列 key: \"/行内字段\" } }, select?: none|single|multi }",
   "chart：{ kind: line|bar|stacked_bar|donut, x: { key, label, type: category|time }, series[1..8]: { key, label }, rows（≤366，可整行 $ref + map）, unit? }",
   "compare：{ items[2..12]: { id, title, body（Markdown ≤2000）, image?, meta?: [{ label, value }], tags? }, select?: single|multi, score?: none|stars }——多版本文案 / 素材选稿。让用户挑版本用 select: single（可多选时用 multi），要打分用 score: stars",
@@ -86,7 +87,9 @@ export function showCardTool(): AgentHarnessTool<ToolContext, typeof params, Car
         { name: "kumi.card.verify", attributes: { toolCallId, type: spec.type } },
         async (span) => {
           const { lookup, knownUrls } = await stepSourcesFor(toolContext, context);
-          const out = resolveCard(spec, lookup, { knownUrls });
+          // sources 里写了卡片自己（或别的 show_card）的 id：静默忽略，不算无效出处（卡片不是数据，模型常顺手写上自己的 id）
+          const isCard = (id: string) => id === toolCallId || !!lookup(id)?.card;
+          const out = resolveCard(spec.sources?.some((x) => isCard(x.stepId)) ? { ...spec, sources: spec.sources.filter((x) => !isCard(x.stepId)) } : spec, lookup, { knownUrls });
           span.setAttributes({ status: out.verification.status, checked: out.verification.checked, unverified: out.verification.unverified.length, invalidSources: out.verification.invalidSources.length });
           return out;
         },

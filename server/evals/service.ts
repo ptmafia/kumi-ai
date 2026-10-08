@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { In, IsNull, LessThan, Not } from "typeorm";
 import { z } from "zod";
 import { getDataSource, isSerializationFailure, isUniqueViolation, repo } from "../db/data-source.ts";
-import { Assets, EvalPolicies, EvalResults, EvalRuns, Runs, Sessions, Workspaces, type EvalResultRow, type EvalRunRow } from "../db/entities.ts";
+import { Actions, Assets, EvalPolicies, EvalResults, EvalRuns, Runs, Sessions, Workspaces, type EvalResultRow, type EvalRunRow } from "../db/entities.ts";
 import { authorize, evalMetricsSchema, fail, now, parse, requireEdit, resource, resources, transaction, type Context } from "../store";
 import { createAsset, onPurge, purgeAsset, updateAsset } from "../assets/repo";
 import { lockTree } from "../assets/paths";
@@ -19,6 +19,8 @@ import { casePassed, scoreCase, type EvalCase, type MetricResult, type MetricSpe
 import { recordOfRun } from "./records";
 import { baselineOf, compareScores, tallyTones, type CaseBaseline, type ScoreCompare, type ToneTally } from "../../shared/eval-compare.ts";
 import { EVAL_SESSION_PREFIX } from "../../shared/session-kind.ts";
+import { ASSUMPTION_DISCLOSURE, EXPECTED_UI_MAX, expectedUiError, type UiObserved } from "../../shared/eval-ui.ts";
+import { GOLDEN_SETS, goldenSet } from "./golden";
 
 // ---------------- 评判模型 ----------------
 
@@ -91,6 +93,16 @@ export const evalCaseSchema = z.object({
   context: z.array(z.string().max(8000)).max(20).optional(),
   expectedTools: z.array(z.string().trim().min(1).max(200)).max(30).optional(),
   tags: z.array(z.string().trim().min(1).max(40)).max(10).optional(),
+  /** 期望界面（交互界面评估 §7）：card:<type> / ask_user / preview / none；存在用例 JSON 里 */
+  expectedUi: z
+    .array(z.string().trim().min(1).max(40))
+    .max(EXPECTED_UI_MAX * 2)
+    .transform((v) => [...new Set(v)])
+    .superRefine((v, c) => {
+      const e = expectedUiError(v);
+      if (e) c.addIssue({ code: "custom", message: e });
+    })
+    .optional(),
   sourceRunId: z.string().max(64).optional(),
   /** 加入评估集时那次评估的分数（K-18：回归与它逐条对比） */
   baseline: z
@@ -118,13 +130,20 @@ const normalizeCases = (cases: unknown): EvalSetCase[] => {
       ...(c.expectedOutput?.trim() ? { expectedOutput: c.expectedOutput.trim() } : { expectedOutput: undefined }),
       ...(c.context?.length ? {} : { context: undefined }),
       ...(c.expectedTools?.length ? {} : { expectedTools: undefined }),
+      ...(c.expectedUi?.length ? {} : { expectedUi: undefined }),
     };
   });
 };
 
-export async function createEvalSet(ctx: Context, b: { name: string; description?: string; cases?: unknown[] }): Promise<Resource> {
+/** 范例评估集的列表（名称与说明是中文源文案，界面按语言显示） */
+export const listGoldenSets = () => GOLDEN_SETS.map((g) => ({ id: g.id, name: g.name, description: g.description, cases: g.cases.length }));
+
+export async function createEvalSet(ctx: Context, b: { name: string; description?: string; cases?: unknown[]; golden?: string }): Promise<Resource> {
   requireEdit(ctx);
-  const cases = normalizeCases(b.cases ?? []);
+  // 从范例导入：用例照抄范例（再走一遍同样的校验）
+  const golden = b.golden ? goldenSet(b.golden) : undefined;
+  if (b.golden && !golden) fail(404, "范例评估集不存在");
+  const cases = normalizeCases([...(golden?.cases ?? []), ...(b.cases ?? [])]);
   const a = await createAsset(ctx, "evalset", b.name.trim().slice(0, 120), { cases, description: (b.description ?? "").slice(0, 2000) });
   const { toResource } = await import("../store");
   return toResource(a);
@@ -201,8 +220,13 @@ function defaultDatasetMetrics(cases: EvalSetCase[]): MetricSpec[] {
   if (cases.some((c) => c.expectedOutput)) out.unshift({ id: "correctness", key: "correctness", threshold: 0.5 });
   if (cases.some((c) => c.expectedTools?.length)) out.push({ id: "tool_correctness", key: "tool_correctness", threshold: 0.5 });
   if (cases.some((c) => c.context?.length)) out.push({ id: "faithfulness", key: "faithfulness", threshold: 0.5 });
+  // 有期望界面的评估集：界面选择、卡片数字有出处，以及「写明假设」（评估运行里没人回答提问）
+  if (cases.some((c) => c.expectedUi?.length)) {
+    out.push({ id: "ui_choice", key: "ui_choice", threshold: 0.5 }, { id: "card_grounding", key: "card_grounding", threshold: 0.8 });
+    out.push({ ...ASSUMPTION_DISCLOSURE });
+  }
   // 加入时评过的内置指标也带上（例如任务完成度），回归才能和当时的分数逐项比较（K-18）；自定义指标没有存评判标准，不带
-  const builtin = new Set(["answer_relevancy", "task_completion", "correctness", "faithfulness", "hallucination", "tool_correctness"]);
+  const builtin = new Set(["answer_relevancy", "task_completion", "correctness", "faithfulness", "hallucination", "tool_correctness", "ui_choice", "card_grounding"]);
   for (const c of cases)
     for (const m of c.baseline?.scores ?? [])
       if (m.id === m.key && builtin.has(m.key) && !out.some((x) => x.id === m.id)) out.push({ id: m.key, key: m.key as MetricSpec["key"], threshold: 0.5 });
@@ -296,6 +320,7 @@ const blankResult = (o: Partial<EvalResultRow> & Pick<EvalResultRow, "evalRunId"
   attempts: 0,
   heartbeatAt: null,
   instanceId: null,
+  uiStats: null,
   createdAt: now(),
   finishedAt: null,
   ...o,
@@ -346,7 +371,7 @@ export async function createEvalRun(
         caseId: c.id,
         input: c.input,
         expectedOutput: c.expectedOutput ?? "",
-        data: JSON.stringify({ index: i + 1, context: c.context, expectedTools: c.expectedTools, actor: ctx.userId, ...(c.baseline ? { baseline: c.baseline } : {}) }),
+        data: JSON.stringify({ index: i + 1, context: c.context, expectedTools: c.expectedTools, expectedUi: c.expectedUi, actor: ctx.userId, ...(c.baseline ? { baseline: c.baseline } : {}) }),
         createdAt: run.createdAt + i,
       }),
     );
@@ -497,6 +522,10 @@ export type EvalResultView = {
   actualOutput: string;
   expectedOutput: string;
   toolsCalled: { name: string }[];
+  /** 期望界面（评估集用例的 expectedUi）；看不到输入时为空 */
+  expectedUi?: string[];
+  /** 实际出的界面（卡片类型、提问、预览）；看不到会话时为空 */
+  ui?: { signals: string[] } | null;
   scores: MetricResult[];
   passed: boolean | null;
   error: string | null;
@@ -582,6 +611,8 @@ async function resultViews(ctx: Context, run: { kind: string; setId: string | nu
       actualOutput: hidden ? "" : r.actualOutput,
       expectedOutput: inputHidden ? "" : r.expectedOutput,
       toolsCalled: hidden ? [] : ((d.toolsCalled ?? []) as { name: string }[]).map((t) => ({ name: t.name })),
+      ...(!inputHidden && d.expectedUi?.length ? { expectedUi: d.expectedUi as string[] } : {}),
+      ui: hidden ? null : uiOf(r),
       scores,
       passed: r.passed,
       error: hidden && r.error ? msg("运行或评判出错") : r.error,
@@ -591,6 +622,15 @@ async function resultViews(ctx: Context, run: { kind: string; setId: string | nu
       inputHidden,
     };
   });
+}
+
+/** 结果行上记的实际界面（uiStats 列）；还没评完、或评估在这一列加上之前的为 null */
+function uiOf(r: Pick<EvalResultRow, "uiStats">): UiObserved | null {
+  try {
+    return r.uiStats ? (JSON.parse(r.uiStats) as UiObserved) : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -672,6 +712,7 @@ export async function resultToSet(ctx: Context, resultId: string, b: { setId: st
   return appendEvalSetCases(ctx, b.setId, [
     {
       input: view.input.slice(0, 8000),
+      ...(d.expectedUi?.length ? { expectedUi: d.expectedUi } : {}),
       ...(b.expectedOutput !== undefined ? (b.expectedOutput.trim() ? { expectedOutput: b.expectedOutput } : {}) : row!.passed === true && view.actualOutput ? { expectedOutput: view.actualOutput.slice(0, 20_000) } : {}),
       ...(tools.length ? { expectedTools: tools.slice(0, 30) } : {}),
       ...(row!.sourceRunId ? { sourceRunId: row!.sourceRunId } : {}),
@@ -814,6 +855,8 @@ export type AgentQuality = {
   daily: { day: string; n: number; passRate: number | null }[];
   /** 评估集回归（单独统计，不算进真实运行的质量） */
   regression: { evaluated: number; passRate: number | null };
+  /** 卡片数字有出处的比例（真实运行里带数字的卡片，按天）；没有带数字的卡片时为 null */
+  cardGrounding: { rate: number; verified: number; checked: number; daily: { day: string; rate: number; verified: number; checked: number }[] } | null;
   low: EvalResultView[];
   policy: { enabled: boolean; samplePercent: number };
 };
@@ -824,7 +867,7 @@ export async function agentQuality(ctx: Context, agentId: string, days = 30, o: 
   // 只取打分需要的列（不读输入、回答这些大字段）
   const all = await repo(EvalResults)
     .createQueryBuilder("r")
-    .select(["r.id", "r.scores", "r.passed", "r.createdAt", "r.sourceRunId", "r.caseId"])
+    .select(["r.id", "r.scores", "r.passed", "r.createdAt", "r.sourceRunId", "r.caseId", "r.uiStats"])
     .where("r.workspaceId = :ws", { ws: ctx.workspaceId })
     .andWhere("r.agentId = :agent", { agent: agent.id })
     .andWhere("r.status = :st", { st: "done" })
@@ -845,7 +888,15 @@ export async function agentQuality(ctx: Context, agentId: string, days = 30, o: 
   const regressionRows = all.filter((r) => r.caseId);
   const metrics: AgentQuality["metrics"] = {};
   const byDay = new Map<string, { n: number; passed: number }>();
+  const cardDays = new Map<string, { verified: number; checked: number }>();
   for (const r of rows) {
+    const ui = uiOf(r);
+    if (ui && ui.verified + ui.degraded > 0) {
+      const c = cardDays.get(dayOf(r.createdAt)) ?? { verified: 0, checked: 0 };
+      c.verified += ui.verified;
+      c.checked += ui.verified + ui.degraded;
+      cardDays.set(dayOf(r.createdAt), c);
+    }
     const d = byDay.get(dayOf(r.createdAt)) ?? { n: 0, passed: 0 };
     d.n++;
     if (r.passed) d.passed++;
@@ -878,9 +929,18 @@ export async function agentQuality(ctx: Context, agentId: string, days = 30, o: 
     metrics,
     daily: [...byDay.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([day, v]) => ({ day, n: v.n, passRate: v.n ? v.passed / v.n : null })),
     regression: { evaluated: regressionRows.length, passRate: regressionRows.length ? regressionRows.filter((r) => r.passed).length / regressionRows.length : null },
+    cardGrounding: cardGroundingOf(cardDays),
     low,
     policy: { enabled: !!policy?.enabled, samplePercent: policy?.samplePercent ?? 20 },
   };
+}
+
+function cardGroundingOf(days: Map<string, { verified: number; checked: number }>): AgentQuality["cardGrounding"] {
+  if (!days.size) return null;
+  const daily = [...days.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([day, v]) => ({ day, rate: v.verified / v.checked, ...v }));
+  const verified = daily.reduce((n, d) => n + d.verified, 0);
+  const checked = daily.reduce((n, d) => n + d.checked, 0);
+  return { rate: verified / checked, verified, checked, daily };
 }
 
 function groupBy<T>(list: T[], key: (t: T) => string): Map<string, T[]> {
@@ -1049,6 +1109,8 @@ async function processRow(id: string): Promise<void> {
       ...(d.context?.length ? { retrievalContext: d.context } : rec.retrievalContext?.length ? { retrievalContext: rec.retrievalContext } : {}),
       toolsCalled: rec.toolsCalled,
       ...(d.expectedTools?.length ? { expectedTools: d.expectedTools } : {}),
+      ...(d.expectedUi?.length ? { expectedUi: d.expectedUi } : {}),
+      ...(rec.ui ? { ui: rec.ui } : {}),
     };
     const judge = await makeJudge(await completerFor(ctx, judgeCfg), judgeCfg.model || judgeCfg.providerId);
     const scores = await scoreCase(c, metrics, judge);
@@ -1065,6 +1127,8 @@ async function processRow(id: string): Promise<void> {
         actualOutput: c.actualOutput,
         data: JSON.stringify({ ...d, toolsCalled: c.toolsCalled, retrievalContext: c.retrievalContext }),
         scores: JSON.stringify(scores),
+        // 实际出的界面：结果里展示，质量页按天统计卡片数字有出处的比例
+        uiStats: c.ui ? JSON.stringify(c.ui) : null,
         passed: judgeError ? null : casePassed(scores),
         error: judgeError ? msg("评判出错") : null,
         finishedAt: now(),
@@ -1140,6 +1204,23 @@ async function executeCase(ctx: Context, run: EvalRunRow, row: EvalResultRow, d:
   return waitCaseRun(ctx, run, s.id, runId);
 }
 
+// i18n-ignore：给模型看的拒绝原因
+const EVAL_PREVIEW_REJECT = "评估运行：写操作不执行（预览已记录）。不要重试，直接说明你本来要做什么。";
+
+/**
+ * 评估运行里等人确认的、都带预览的写操作：以发起人身份拒绝（不执行），返回是否处理了。
+ * 有不带预览的确认时不处理（照旧停止这次运行）；已经都处理过、运行还没醒来时也返回 true（接着等）。
+ */
+async function rejectPreviews(ctx: Context, runId: string): Promise<boolean> {
+  const pending = await repo(Actions).find({ where: { runId, workspaceId: ctx.workspaceId, status: "awaiting_approval" }, select: { id: true, preview: true } });
+  // 刚拒绝完、运行还没从等待里醒来：照样接着等
+  if (!pending.length) return true;
+  if (pending.some((a) => !a.preview)) return false;
+  const { decideApproval } = await import("../engine/approval");
+  for (const a of pending) await decideApproval(ctx, a.id, false, EVAL_PREVIEW_REJECT).catch(() => undefined);
+  return true;
+}
+
 async function archiveSession(ctx: Context, sessionId: string): Promise<void> {
   await repo(Sessions).update({ id: sessionId, workspaceId: ctx.workspaceId }, { archived: true }).catch(() => undefined);
 }
@@ -1157,6 +1238,11 @@ async function waitCaseRun(ctx: Context, run: EvalRunRow, sessionId: string, run
         return runId;
       }
       if (r?.status === "awaiting_approval") {
+        // 带预览的写操作：预览已经生成（评「该不该出预览」要的就是这个），评估不执行写操作——拒绝后运行照常往下走
+        if (await rejectPreviews(ctx, runId)) {
+          await new Promise((res) => setTimeout(res, 300));
+          continue;
+        }
         await cancelKumiRun({ ...ctx, system: true }, runId).catch(() => undefined);
         throw new Error(msg("有工具调用需要人工确认，评估无法继续"));
       }

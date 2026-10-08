@@ -23,7 +23,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { pageFooter } from "@/lib/pagedList";
 import { usePagedList } from "@/lib/usePagedList";
 import { AddToSetDialog, EvalUnavailable, LoadFailed, PassRate, ScoreChip, StartEvalDialog } from "./parts";
-import type { AgentQuality, EvalRun, EvalStatus } from "./types";
+import type { AgentQuality, EvalRun, EvalStatus, GoldenSet } from "./types";
+import { Segmented } from "@/components/ui/segmented";
 import { t } from "@/lib/i18n";
 import { EVAL_TAB_SOURCE } from "./tabs";
 
@@ -264,6 +265,7 @@ export function AgentQualityView({ agentId, canRun, onEvaluate, compact = false 
         />
         <Stat label={t("自动评估")} value={<span className="text-ui text-ink">{q.policy.enabled ? t("开启 · 抽样 {n}%", { n: q.policy.samplePercent }) : t("未开启")}</span>} />
       </div>
+      {q.cardGrounding && <CardGroundingTrend g={q.cardGrounding} />}
       {days.length > 0 && (
         <section aria-label={t("每天的通过率")} className="rounded-lg border border-border-soft bg-surface p-4">
           <h3 className="m-0 mb-3 text-caption font-semibold text-ink-2">{t("每天的通过率")}</h3>
@@ -316,6 +318,27 @@ export function AgentQualityView({ agentId, canRun, onEvaluate, compact = false 
       </section>
       {adding && <AddToSetDialog source={{ resultId: adding.resultId }} answer={adding.answer} passed={adding.passed} onClose={() => setAdding(null)} />}
     </div>
+  );
+}
+
+/** 卡片数字有出处的比例（真实运行里带数字的卡片，按天）：总比例 + 每天的柱子 */
+function CardGroundingTrend({ g }: { g: NonNullable<AgentQuality["cardGrounding"]> }) {
+  return (
+    <section aria-label={t("卡片数字有出处的比例")} className="rounded-lg border border-border-soft bg-surface p-4">
+      <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h3 className="m-0 text-caption font-semibold text-ink-2">{t("卡片数字有出处的比例")}</h3>
+        <span className="text-ui font-semibold tabular-nums text-ink">{pct(g.rate)}</span>
+        <span className="text-caption text-ink-3">{t("{verified} / {checked} 张带数字的卡片核对通过", { verified: g.verified, checked: g.checked })}</span>
+      </div>
+      <div className="flex h-28 items-end gap-1.5" role="list">
+        {g.daily.map((d) => (
+          <div key={d.day} role="listitem" className="flex w-full min-w-0 max-w-10 flex-1 flex-col items-center gap-1" title={t("{day}：{rate}（{verified} / {checked} 张）", { day: d.day, rate: pct(d.rate), verified: d.verified, checked: d.checked })}>
+            <div className="w-full rounded-t-xs bg-accent-soft" style={{ height: `${Math.max(4, d.rate * 96)}px` }} />
+            <span className="text-micro tabular-nums text-ink-3">{d.day.slice(5)}</span>
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -430,9 +453,16 @@ function RunsList({ data }: { data: Bootstrap }) {
 function SetsList({ sets, error, onRetry, editable, onCreated }: { sets: SetItem[] | null; error: string; onRetry: () => void; editable: boolean; onCreated: () => void }) {
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
+  // 从范例导入：范例列表打开对话框时取；选了范例时名字默认用范例的名字
+  const [source, setSource] = useState<string>("blank");
+  const [goldens, setGoldens] = useState<GoldenSet[]>([]);
+  useEffect(() => {
+    if (creating) api<{ items: GoldenSet[] }>("/evals/golden").then((r) => setGoldens(r.items)).catch(() => setGoldens([]));
+  }, [creating]);
+  const golden = goldens.find((g) => g.id === source);
   const create = async () => {
     try {
-      const s = await post<{ id: string }>("/evals/sets", { name: name.trim() });
+      const s = await post<{ id: string }>("/evals/sets", { name: name.trim() || (golden ? t(golden.name) : ""), ...(golden ? { golden: golden.id } : {}) });
       onCreated();
       setCreating(false);
       go({ name: "evalSet", setId: s.id });
@@ -478,16 +508,39 @@ function SetsList({ sets, error, onRetry, editable, onCreated }: { sets: SetItem
           <DialogContent className="max-w-md">
             <DialogHeader>
               <DialogTitle>{t("新建评估集")}</DialogTitle>
-              <DialogDescription>{t("建好后可以逐条添加用例，或导入 JSON / CSV。")}</DialogDescription>
+              <DialogDescription>{t("建好后可以逐条添加用例，或导入 JSON / CSV；也可以从范例导入一组现成的用例。")}</DialogDescription>
             </DialogHeader>
             <DialogBody>
-              <Input autoFocus aria-label={t("评估集名称")} placeholder={t("例如：客服常见问题回归")} value={name} maxLength={120} onChange={(e) => setName(e.target.value)} />
+              <div className="flex flex-col gap-3">
+                {goldens.length > 0 && (
+                  <Segmented
+                    aria-label={t("新建方式")}
+                    value={source === "blank" ? "blank" : "golden"}
+                    onChange={(v) => setSource(v === "blank" ? "blank" : goldens[0].id)}
+                    options={[
+                      { value: "blank", label: t("空白评估集") },
+                      { value: "golden", label: t("从范例导入") },
+                    ]}
+                  />
+                )}
+                {golden && (
+                  <div className="flex flex-col gap-1.5">
+                    {goldens.length > 1 && (
+                      <Pick label={t("范例")} value={golden.id} onChange={setSource} options={goldens.map((g) => ({ value: g.id, label: t(g.name) }))} />
+                    )}
+                    <p className="m-0 text-ui font-medium text-ink">{t("{name}（{n} 条用例）", { name: t(golden.name), n: golden.cases })}</p>
+                    <p className="m-0 text-caption text-ink-3">{t(golden.description)}</p>
+                    <p className="m-0 text-caption text-ink-3">{t("被评估的 Agent 要能查到投放数据、接了能发信或改预算的集成，卡片与预览类用例才有意义。")}</p>
+                  </div>
+                )}
+                <Input autoFocus aria-label={t("评估集名称")} placeholder={golden ? t(golden.name) : t("例如：客服常见问题回归")} value={name} maxLength={120} onChange={(e) => setName(e.target.value)} />
+              </div>
             </DialogBody>
             <DialogFooter>
               <Button variant="secondary" onClick={() => setCreating(false)}>
                 {t("取消")}
               </Button>
-              <Button disabled={!name.trim()} onClick={() => void create()}>
+              <Button disabled={!name.trim() && !golden} onClick={() => void create()}>
                 {t("新建")}
               </Button>
             </DialogFooter>

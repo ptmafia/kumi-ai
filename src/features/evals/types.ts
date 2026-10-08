@@ -4,7 +4,8 @@ import type { CaseBaseline, ScoreCompare, ToneTally } from "../../../shared/eval
 
 export type JudgeConfig = { providerId: string; model: string };
 export type EvalStatus = { available: boolean; judge: (JudgeConfig & { name: string }) | null; providers: { id: string; name: string; model: string }[]; isOwner: boolean };
-export type MetricResult = { id: string; key: EvalMetricKey; name: string; threshold: number; score?: number; success?: boolean; reason?: string; skipped?: string[]; error?: string };
+export type MetricFacts = { expected?: string[]; actual?: string[]; precision?: number; recall?: number; verified?: number; checked?: number };
+export type MetricResult = { id: string; key: EvalMetricKey; name: string; threshold: number; score?: number; success?: boolean; reason?: string; skipped?: string[]; error?: string; facts?: MetricFacts };
 export type EvalRunSummary = { passRate: number | null; metrics: Record<string, { name: string; key: string; avg: number | null; passRate: number | null; n: number }>; errors?: number };
 export type EvalRun = {
   id: string;
@@ -37,6 +38,10 @@ export type EvalResult = {
   actualOutput: string;
   expectedOutput: string;
   toolsCalled: { name: string }[];
+  /** 期望界面（评估集用例） */
+  expectedUi?: string[];
+  /** 实际出的界面 */
+  ui?: { signals: string[] } | null;
   scores: MetricResult[];
   passed: boolean | null;
   error: string | null;
@@ -57,9 +62,12 @@ export type AgentQuality = {
   daily?: { day: string; n: number; passRate: number | null }[];
   /** 评估集回归：单独统计，不算进真实运行的质量（K-44） */
   regression?: { evaluated: number; passRate: number | null };
+  /** 卡片数字有出处的比例（真实运行，按天）；没有带数字的卡片时为 null */
+  cardGrounding?: { rate: number; verified: number; checked: number; daily: { day: string; rate: number; verified: number; checked: number }[] } | null;
   low?: EvalResult[];
   policy: { enabled: boolean; samplePercent: number };
 };
 export type EvalPolicy = { agentId: string; enabled: boolean; samplePercent: number; metrics: EvalMetricSpec[]; judge: Partial<JudgeConfig> };
-export type EvalSetCase = { id: string; input: string; expectedOutput?: string; context?: string[]; expectedTools?: string[]; tags?: string[]; sourceRunId?: string; baseline?: CaseBaseline };
+export type EvalSetCase = { id: string; input: string; expectedOutput?: string; context?: string[]; expectedTools?: string[]; expectedUi?: string[]; tags?: string[]; sourceRunId?: string; baseline?: CaseBaseline };
+export type GoldenSet = { id: string; name: string; description: string; cases: number };
 export type EvalSet = { id: string; name: string; permission: string; data: { cases: EvalSetCase[]; description?: string } };

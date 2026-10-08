@@ -1,7 +1,10 @@
 // 评估指标（docs/superpowers/specs/2026-10-07-agent-eval-design.md §4）：哪些指标、需要什么字段、怎么构造 deepeval 指标、结果怎么整理。
 import { deepeval } from "./deepeval";
+import { cardGrounding, uiChoice, type UiObserved } from "../../shared/eval-ui.ts";
 
-export const METRIC_KEYS = ["answer_relevancy", "task_completion", "correctness", "faithfulness", "hallucination", "tool_correctness", "custom"] as const;
+export const METRIC_KEYS = ["answer_relevancy", "task_completion", "correctness", "faithfulness", "hallucination", "tool_correctness", "ui_choice", "card_grounding", "custom"] as const;
+/** 确定性指标：直接按运行记录算，不调评判模型（交互界面评估 §7） */
+const DETERMINISTIC = new Set<MetricKey>(["ui_choice", "card_grounding"]);
 export type MetricKey = (typeof METRIC_KEYS)[number];
 export type MetricSpec = { id: string; key: MetricKey; threshold: number; name?: string; criteria?: string };
 export type MetricResult = {
@@ -15,6 +18,8 @@ export type MetricResult = {
   /** 不适用：缺这些字段 */
   skipped?: string[];
   error?: string;
+  /** 确定性指标的依据（界面按语言拼成理由）：ui_choice 的期望 / 实际 / 精确率 / 召回率，card_grounding 的核对通过数 / 带数字的卡片数 */
+  facts?: { expected?: string[]; actual?: string[]; precision?: number; recall?: number; verified?: number; checked?: number };
 };
 
 /** 一次被评估的回答（来自运行记录或评估集重跑） */
@@ -26,6 +31,10 @@ export type EvalCase = {
   retrievalContext?: string[];
   toolsCalled?: { name: string; input?: Record<string, unknown> }[];
   expectedTools?: string[];
+  /** 期望界面（评估集用例的 expectedUi） */
+  expectedUi?: string[];
+  /** 这次运行实际出的界面（运行记录里认出的卡片、提问、预览） */
+  ui?: UiObserved;
 };
 
 const REQUIRES: Record<MetricKey, (keyof EvalCase)[]> = {
@@ -35,6 +44,8 @@ const REQUIRES: Record<MetricKey, (keyof EvalCase)[]> = {
   faithfulness: ["actualOutput", "retrievalContext"],
   hallucination: ["actualOutput", "context"],
   tool_correctness: ["expectedTools"],
+  ui_choice: ["expectedUi"],
+  card_grounding: [],
   custom: ["input", "actualOutput"],
 };
 
@@ -67,6 +78,9 @@ async function buildMetric(spec: MetricSpec, judge: unknown) {
       return new M.HallucinationMetric(common);
     case "tool_correctness":
       return new M.ToolCorrectnessMetric(common);
+    case "ui_choice":
+    case "card_grounding":
+      throw new Error("确定性指标不经过 deepeval");
     case "custom":
       return new M.GEval({ ...common, name: (spec.name || "Custom").slice(0, 80), criteria: (spec.criteria || "").slice(0, 4000), evaluationParams: [P.INPUT, P.ACTUAL_OUTPUT] });
   }
@@ -86,9 +100,23 @@ async function testCaseOf(c: EvalCase) {
   } as any);
 }
 
+/** 确定性指标：按运行记录直接算（不适用时 skipped 写缺的是什么） */
+function deterministic(spec: MetricSpec, c: EvalCase, base: MetricResult): MetricResult {
+  const done = (score: number, facts: MetricResult["facts"]) => ({ ...base, score, success: score >= spec.threshold, facts });
+  if (spec.key === "ui_choice") {
+    const actual = c.ui?.signals ?? [];
+    const r = uiChoice(c.expectedUi!, actual);
+    return done(r.score, { expected: c.expectedUi, actual, precision: r.precision, recall: r.recall });
+  }
+  const g = cardGrounding(c.ui);
+  if (!g) return { ...base, skipped: ["numericCards"] };
+  return done(g.score, { verified: g.verified, checked: g.checked });
+}
+
 /** 逐个指标打分：缺字段的记不适用；单个指标出错（评判模型不可用、回复不合格式）不影响其他指标 */
 export async function scoreCase(c: EvalCase, specs: MetricSpec[], judge: unknown): Promise<MetricResult[]> {
-  const tc = await testCaseOf(c);
+  // 只有确定性指标时不加载 deepeval
+  const tc = specs.some((s) => !DETERMINISTIC.has(s.key)) ? await testCaseOf(c) : null;
   const out: MetricResult[] = [];
   for (const spec of specs) {
     const base: MetricResult = { id: spec.id, key: spec.key, name: spec.key === "custom" ? spec.name || "Custom" : spec.key, threshold: spec.threshold };
@@ -97,9 +125,13 @@ export async function scoreCase(c: EvalCase, specs: MetricSpec[], judge: unknown
       out.push({ ...base, skipped: missing });
       continue;
     }
+    if (DETERMINISTIC.has(spec.key)) {
+      out.push(deterministic(spec, c, base));
+      continue;
+    }
     try {
       const metric: any = await buildMetric(spec, judge);
-      await metric.measure(tc);
+      await metric.measure(tc!);
       const score = Math.max(0, Math.min(1, Number(metric.score ?? 0)));
       out.push({ ...base, score, success: score >= spec.threshold, reason: String(metric.reason ?? "").slice(0, 4000) });
     } catch (e) {

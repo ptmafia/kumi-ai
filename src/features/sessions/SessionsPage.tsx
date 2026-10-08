@@ -3,7 +3,7 @@ import { MoreHorizontal } from "lucide-react";
 import type { Bootstrap, Session } from "../../../shared/types";
 import { EmptyState } from "@/components/EmptyState";
 import { AgentCombobox } from "@/components/AgentCombobox";
-import { PageHeader } from "@/components/PageHeader";
+import { PageHeader, FilterRow } from "@/components/PageHeader";
 import { SearchInput } from "@/components/SearchInput";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -61,21 +61,23 @@ export function SessionsPage({ data, refresh, q: initialQ = "", kind: initialKin
 
   return (
     <div ref={scroller} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <PageHeader title={t("全部会话")} description={t("搜索会话，或查看已归档的会话。")} />
-      <div className="flex flex-wrap items-center gap-3 px-4 md:px-8 pb-3">
-        <SearchInput value={query} onChange={setQuery} placeholder={t("搜索会话名称或提问")} className="w-72" />
-        <Segmented aria-label={t("会话类型")} value={kind} onChange={setKind} options={SESSION_KIND_FILTERS.map((k) => ({ value: k, label: sessionKindLabel(k) }))} />
-        <Segmented
-          aria-label={t("会话范围")}
-          value={archived ? "archived" : "active"}
-          onChange={(v) => setArchived(v === "archived")}
-          options={[
-            { value: "active", label: t("sessions::进行中") },
-            { value: "archived", label: t("sessions::已归档") },
-          ]}
-        />
-        <AgentCombobox className="block w-56" label={t("按 Agent 筛选")} value={agentId} onChange={setAgentId} agents={agents} leading={[{ value: "", label: t("全部 Agent") }]} />
-      </div>
+      {/* 搜索与筛选在吸顶页头里，长列表滚下去仍可用（docs/ui-patterns.md「页头与表头吸顶」） */}
+      <PageHeader title={t("全部会话")} description={t("搜索会话，或查看已归档的会话。")}>
+        <FilterRow>
+          <SearchInput value={query} onChange={setQuery} placeholder={t("搜索会话名称或提问")} className="w-72" />
+          <Segmented aria-label={t("会话类型")} value={kind} onChange={setKind} options={SESSION_KIND_FILTERS.map((k) => ({ value: k, label: sessionKindLabel(k) }))} />
+          <Segmented
+            aria-label={t("会话范围")}
+            value={archived ? "archived" : "active"}
+            onChange={(v) => setArchived(v === "archived")}
+            options={[
+              { value: "active", label: t("sessions::进行中") },
+              { value: "archived", label: t("sessions::已归档") },
+            ]}
+          />
+          <AgentCombobox className="block w-56" label={t("按 Agent 筛选")} value={agentId} onChange={setAgentId} agents={agents} leading={[{ value: "", label: t("全部 Agent") }]} />
+        </FilterRow>
+      </PageHeader>
       <div className="mx-4 md:mx-8 mb-4 shrink-0 overflow-hidden rounded-lg border border-border-soft bg-surface">
         {st.status === "loading" ? (
           <p className="m-0 flex items-center justify-center gap-2 px-4 py-6 text-caption text-ink-3">

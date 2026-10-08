@@ -7,6 +7,7 @@ import { usePinyin } from "@/lib/search";
 import { go } from "@/app/useRoute";
 import { useConfirm } from "@/components/useConfirm";
 import { EmptyState } from "@/components/EmptyState";
+import { StickyPageBar } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -101,7 +102,8 @@ export function EvalSetPage({ setId, data }: { setId: string; data: Bootstrap })
   };
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <header className="flex flex-wrap items-center gap-2 border-b border-divider px-6 py-3">
+      {/* 详情页的页头本来就是紧凑的一行（StickyPageBar）：吸顶，用例很多时返回、开始评估、添加用例仍可用 */}
+      <StickyPageBar className="flex flex-wrap items-center gap-2 px-6 py-3">
         <Button variant="ghost" size="icon-sm" aria-label={t("返回评估集")} onClick={() => go({ name: "evals", tab: "sets" })}>
           <ArrowLeft />
         </Button>
@@ -154,7 +156,7 @@ export function EvalSetPage({ setId, data }: { setId: string; data: Bootstrap })
             </Button>
           </>
         )}
-      </header>
+      </StickyPageBar>
       <div className="px-6 py-5">
         {!cases.length ? (
           <EmptyState

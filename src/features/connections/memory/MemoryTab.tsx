@@ -9,6 +9,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { FilterChips } from "@/components/FilterChips";
 import { Combobox } from "@/components/Combobox";
 import { PermissionNote } from "@/components/PermissionNote";
+import { StickyBar } from "@/components/PageHeader";
 import { SearchInput } from "@/components/SearchInput";
 import { Button } from "@/components/ui/button";
 import { MemoryCard } from "./MemoryCard";
@@ -93,11 +94,12 @@ export function MemoryTab({ data, refresh }: { data: Bootstrap; refresh: () => P
 
   return (
     <>
-      <div className="flex items-center gap-2 px-4 md:px-8 pt-4 pb-3">
+      {/* 搜索与「添加」贴在页头下面（docs/ui-patterns.md「页头与表头吸顶」） */}
+      <StickyBar className="flex items-center gap-2 px-4 md:px-8 pt-4 pb-3">
         <SearchInput value={query} onChange={setQuery} placeholder={t("搜索记忆")} className="w-60" />
         <span className="ml-auto" />
         {add}
-      </div>
+      </StickyBar>
       {!canEdit && <PermissionNote className="mx-4 md:mx-8 mb-3">{data.workspace.role === "member" ? t("你是成员：可以查看记忆；添加、修改、启停和删除需要所有者或编辑者权限。") : t("你是查看者：可以查看记忆；添加、修改、启停和删除需要所有者或编辑者权限。")}</PermissionNote>}
       <p className="mx-4 md:mx-8 mt-0 mb-3 text-caption text-ink-3">{t("工作空间共享的记忆，这个工作空间的所有 Agent 都能用；Agent 专属的记忆只对选中的 Agent 生效。")}</p>
       {memories.length > 0 && (

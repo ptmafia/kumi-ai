@@ -14,7 +14,8 @@ import { abortRunCascade, harnessCancelReasons } from "./concurrency";
 
 export type SteerMode = "steer" | "followUp" | "nextRun";
 export type RunCommand =
-  | { kind: "steer"; input: string; mode: SteerMode }
+  /** by：发这条命令的人（跨实例时从命令行带过来）；nextRun 接力的新一轮以他的身份运行 */
+  | { kind: "steer"; input: string; mode: SteerMode; by?: string }
   | { kind: "cancel" }
   | { kind: "cancelQueued"; entryId: string };
 export type CommandResult =
@@ -83,6 +84,12 @@ export async function waitForCommandResult(commandId: string, timeoutMs = COMMAN
 }
 
 /** 在 lane 上执行一条命令（快路径与轮询共用）。不抛错：失败落在返回值里。 */
+/**
+ * nextRun 排队项 → 排它的人（用户 id）。本次运行结束后接力新一轮时以这个人的身份运行（他的权限、审计记他），
+ * 而不是原运行的发起人（server/engine/wiring.ts 的接力）。只在驱动实例的进程里：接力也在驱动实例做。
+ */
+export const nextRunQueuers = new Map<string, string>();
+
 export async function applyRunCommand(ctx: Context, runId: string, lane: AgentLane, cmd: RunCommand): Promise<CommandResult> {
   try {
     switch (cmd.kind) {
@@ -99,6 +106,7 @@ export async function applyRunCommand(ctx: Context, runId: string, lane: AgentLa
               ? await lane.nextRun(cmd.input, undefined, BACKGROUND_CONTEXT)
               : await lane.steer(cmd.input, undefined, BACKGROUND_CONTEXT);
         if (!result.ok) return failed(msg("插话失败：{error}"), { error: result.error._tag });
+        if (cmd.mode === "nextRun") nextRunQueuers.set(result.value.entryId, cmd.by ?? ctx.userId);
         emit(ctx, runId, "steered", { mode: cmd.mode, input: cmd.input, entryId: result.value.entryId });
         return { ok: true, entryId: result.value.entryId };
       }
@@ -123,7 +131,7 @@ function parseCommand(row: RunCommandRow): RunCommand | undefined {
   }
   if (row.kind === "cancel") return { kind: "cancel" };
   if (row.kind === "steer" && typeof p?.input === "string")
-    return { kind: "steer", input: p.input, mode: p.mode === "followUp" || p.mode === "nextRun" ? p.mode : "steer" };
+    return { kind: "steer", input: p.input, mode: p.mode === "followUp" || p.mode === "nextRun" ? p.mode : "steer", ...(typeof p.userId === "string" ? { by: p.userId } : {}) };
   if (row.kind === "cancelQueued" && typeof p?.entryId === "string") return { kind: "cancelQueued", entryId: p.entryId };
   return undefined;
 }

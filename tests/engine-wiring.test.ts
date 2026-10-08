@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { createServer, type Server } from "node:http";
 import {
-  setupTestDb, teardownTestDb, seedWorkspace, insertRow, findRow, findRows, updateRows, deleteRows,
+  setupTestDb, teardownTestDb, seedWorkspace, seedUser, insertRow, findRow, findRows, updateRows, deleteRows,
   countRows, eventsOfRun, actionsOfRun, actionById, lastEventOfType,
 } from "./helpers/db.ts";
 
@@ -4104,5 +4104,56 @@ test("服务升级中断的运行：排队的 nextRun 消息不接力新运行�
     assert.equal(await countRows("runs", { sessionId }), 1, "没有接力新运行");
   } finally {
     await hang.close();
+  }
+});
+
+test("nextRun 接力的身份：A 的运行中 B 排了一条，接力的新一轮以 B 的身份运行（B 的权限、审计记 B）", async () => {
+  const { runOf } = await import("../server/engine/run-context");
+  await seedUser("u_relay_b");
+  await insertRow("memberships", { workspaceId, userId: "u_relay_b", role: "editor" });
+  const ctxB: Context = { workspaceId, userId: "u_relay_b", role: "editor" };
+  let release: (() => void) | undefined;
+  const gate = new Promise<void>((r) => (release = r));
+  let hold2: (() => void) | undefined;
+  const gate2 = new Promise<void>((r) => (hold2 = r));
+  let n = 0;
+  const server = createServer(async (req, res) => {
+    n++;
+    const k = n;
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c);
+    const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+    if (k === 1) await gate;
+    if (k === 2) await gate2;
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    const chunk = (delta: any, finish: any = null) => res.write("data: " + JSON.stringify({ id: "c", object: "chat.completion.chunk", created: 1, model: body.model, choices: [{ index: 0, delta, finish_reason: finish }] }) + "\n\n");
+    chunk({ role: "assistant" }); chunk({ content: "回复" + k }); chunk({}, "stop");
+    res.end("data: [DONE]\n\n");
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const base = "http://127.0.0.1:" + (server.address() as any).port;
+  try {
+    const provider = await makeProvider(base + "/v1");
+    const agent = await makeAgent(provider.id, { timeoutSeconds: 60 });
+    const sessionId = await makeSession(agent.id, "relay-identity");
+    const r1 = await runWithHarness(ctx, agent.id, sessionId, "A 的问题");
+    await waitUntil(() => n >= 1, 5000, "第一次请求到达");
+    await steerKumiRun(ctxB, r1.runId, "B 排到下一轮的问题", "nextRun");
+    release!();
+    await whenRunSettles(r1.runId);
+    await waitUntil(async () => (await countRows("runs", { sessionId })) >= 2, 5000, "接力发起第二次运行");
+    const runs = await findRows("runs", { sessionId }, { createdAt: "ASC" });
+    await waitUntil(() => n >= 2, 5000, "接力运行的请求到达");
+    const relayed = runOf(runs[1].id);
+    assert.ok(relayed, "接力运行在注册表里");
+    assert.equal(relayed!.ctx.userId, "u_relay_b", "以排这条的人的身份运行");
+    assert.equal(relayed!.ctx.role, "editor", "用 B 当前的角色（权限），不是 A 的所有者权限");
+    hold2!();
+    await whenRunSettles(runs[1].id);
+    assert.equal(await firstUserMessage(runs[1].id), "B 排到下一轮的问题");
+  } finally {
+    release?.();
+    hold2?.();
+    await new Promise<void>((r) => server.close(() => r()));
   }
 });

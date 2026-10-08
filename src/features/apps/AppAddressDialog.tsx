@@ -55,7 +55,7 @@ export function AppAddressDialog({ detail, onClose, onChanged }: { detail: AppDe
   return (
     <>
       <Dialog open={!confirming} onOpenChange={(o) => !o && onClose()}>
-        <DialogContent className="max-w-lg">
+        <DialogContent>
           <DialogHeader>
             <DialogTitle>{t("「{name}」的访问地址", { name: detail.name })}</DialogTitle>
             <DialogDescription>{t("地址标识出现在应用的访问地址里，和显示名无关。")}</DialogDescription>
@@ -115,7 +115,7 @@ export function AppRenameDialog({ detail, onClose, onRenamed }: { detail: AppDet
   };
   return (
     <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
-      <DialogContent className="max-w-md">
+      <DialogContent size="sm">
         <DialogHeader>
           <DialogTitle>{t("重命名应用")}</DialogTitle>
           <DialogDescription>{t("显示名出现在侧边栏、卡片和应用商店里，访问地址不变。")}</DialogDescription>

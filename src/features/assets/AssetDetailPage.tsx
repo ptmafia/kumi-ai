@@ -437,7 +437,7 @@ function PublishAppDialog({ initialName, busy, onClose, onPublish }: { initialNa
   const [name, setName] = useState(initialName);
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-md">
+      <DialogContent size="sm">
         <DialogHeader>
           <DialogTitle>{t("发布为应用")}</DialogTitle>
           <DialogDescription>{t("会部署到一个公开地址：知道地址的人可以打开页面本身；调用 Agent、读写数据仍需要登录和授权。发布后先只出现在你侧边栏的「应用」里，之后可以分享给同事。")}</DialogDescription>

@@ -34,7 +34,7 @@ export function validatePassword(d: PasswordDraft): Partial<Record<keyof Passwor
 export function AccountDialog({ user, open, onClose }: { user: Bootstrap["user"]; open: boolean; onClose: () => void }) {
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-lg">
+      <DialogContent>
         <DialogHeader>
           <DialogTitle>{t("账号设置")}</DialogTitle>
           <DialogDescription>{t("修改显示名与登录密码。")}</DialogDescription>

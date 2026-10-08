@@ -398,3 +398,36 @@ test("规则 10：动效时长只用 duration-fast / base / panel（docs/ui-patt
     for (const { text, line } of stringLiterals(f.p, f.s)) for (const token of text.split(/\s+/).filter(Boolean)) if (RAW_DURATION.test(utilityOf(token))) bad.push(`${f.p}:${line}: ${token}`);
   assert.deepEqual(bad, []);
 });
+
+/**
+ * 规则 11：对话框宽度只用 DialogContent 的 size（sm 420 / md 520 / lg 640 / xl 760，设计走查 D-02）。
+ * 以前 DialogContent 自带 w-[min(520px,…)]，调用方写的 max-w-xl / max-w-2xl 根本不起作用（宽度被钉死在 520），
+ * 另外还有 400、420、448、512、560 这些零散宽度。
+ */
+const DIALOG_WIDTH_EXEMPT: Record<string, string> = {
+  "src/app/SearchDialog.tsx": "⌘K 搜索框贴在上方 18vh、外边距更小，是单独的版式",
+  "src/features/conversation/Messages.tsx": "图片预览随图片大小（w-auto）",
+};
+function dialogWidthViolations(path: string, source: string): string[] {
+  const bad: string[] = [];
+  const sf = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const visit = (node: ts.Node) => {
+    if ((ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && node.tagName.getText(sf) === "DialogContent") {
+      for (const a of node.attributes.properties)
+        if (ts.isJsxAttribute(a) && a.name.getText(sf) === "className" && a.initializer && /(^|[\s"'`])(max-w-|min-w-|w-)\S*/.test(a.initializer.getText(sf)))
+          bad.push(`${path}:${sf.getLineAndCharacterOfPosition(a.getStart(sf)).line + 1}`);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return bad;
+}
+test("规则 11 的匹配器：className 里改宽度的拦住，size 放过", () => {
+  assert.equal(dialogWidthViolations("x.tsx", '<DialogContent className="max-w-xl">x</DialogContent>').length, 1);
+  assert.equal(dialogWidthViolations("x.tsx", '<DialogContent className="w-[min(560px,calc(100vw-32px))]">x</DialogContent>').length, 1);
+  assert.equal(dialogWidthViolations("x.tsx", '<DialogContent size="lg" className="gap-2">x</DialogContent>').length, 0);
+});
+test("规则 11：对话框宽度只用 DialogContent 的 size，不在 className 里写 max-w / w", () => {
+  const bad = code.filter((f) => f.p.endsWith(".tsx") && !f.p.startsWith("src/components/ui/") && !(f.p in DIALOG_WIDTH_EXEMPT)).flatMap((f) => dialogWidthViolations(f.p, f.s));
+  assert.deepEqual(bad, [], "改用 <DialogContent size=\"sm|md|lg|xl\">");
+});

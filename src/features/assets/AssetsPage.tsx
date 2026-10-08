@@ -26,6 +26,7 @@ import { ExposureLabel, NameChip, toastTrashed } from "./assetUi";
 import { ShareDialog } from "./ShareDialog";
 import { joinList } from "../connections/model";
 import { TransferDialog } from "./TransferDialog";
+import { useDialogGuard } from "@/components/useDialogGuard";
 import {
   kindOptions,
   PERMISSION_LABEL,
@@ -593,9 +594,11 @@ function NameDialog({
       setBusy(false);
     }
   };
+  const guard = useDialogGuard({ busy, dirty: false, onClose });
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-md">
+    <Dialog open onOpenChange={guard.onOpenChange}>
+      {guard.dialog}
+      <DialogContent size="sm">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription className="sr-only">{t("输入名称")}</DialogDescription>
@@ -620,7 +623,7 @@ function NameDialog({
         </DialogBody>
         </form>
         <DialogFooter>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" onClick={guard.requestClose} disabled={busy}>
             {t("取消")}
           </Button>
           <Button disabled={!name.trim() || busy || name.trim() === initial} onClick={() => void submit()}>
@@ -717,9 +720,11 @@ function MoveDialog({ item, onClose, onMoved }: { item: LibraryItem; onClose: ()
       setBusy(false);
     }
   };
+  const guard = useDialogGuard({ busy, dirty: false, onClose });
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-md">
+    <Dialog open onOpenChange={guard.onOpenChange}>
+      {guard.dialog}
+      <DialogContent size="sm">
         <DialogHeader>
           <DialogTitle>{t("移动到")}</DialogTitle>
           <DialogDescription>{t("移到目录后，目录的分享设置对它同样生效。")}</DialogDescription>
@@ -797,7 +802,7 @@ function MoveDialog({ item, onClose, onMoved }: { item: LibraryItem; onClose: ()
           )}
         </DialogBody>
         <DialogFooter>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" onClick={guard.requestClose} disabled={busy}>
             {t("取消")}
           </Button>
           <Button variant={impact?.narrows ? "danger" : "primary"} disabled={busy || target === item.parentId || !impact} onClick={() => void submit()}>

@@ -4,6 +4,7 @@ import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
 import { guardImeEscape } from "@/lib/ime";
+import { returnFocusHandlers } from "./returnFocus";
 
 export function Sheet(props: React.ComponentProps<typeof SheetPrimitive.Root>) {
   return <SheetPrimitive.Root data-slot="sheet" {...props} />;
@@ -33,8 +34,11 @@ export function SheetContent({
   closeLabel = t("关闭"),
   showCloseButton = true,
   onEscapeKeyDown,
+  onOpenAutoFocus,
+  onCloseAutoFocus,
   ...props
 }: React.ComponentProps<typeof SheetPrimitive.Content> & { side?: "right" | "left"; closeLabel?: string; showCloseButton?: boolean }) {
+  const [focus] = React.useState(() => returnFocusHandlers());
   return (
     <SheetPortal>
       <SheetOverlay />
@@ -49,6 +53,8 @@ export function SheetContent({
         )}
         {...props}
         onEscapeKeyDown={guardImeEscape(onEscapeKeyDown)}
+        onOpenAutoFocus={focus.onOpenAutoFocus(onOpenAutoFocus)}
+        onCloseAutoFocus={focus.onCloseAutoFocus(onCloseAutoFocus)}
       >
         {children}
         {showCloseButton && (

@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
 import { guardImeEscape } from "@/lib/ime";
 import { useScrollEdges } from "@/lib/useScrollEdges";
+import { returnFocusHandlers } from "./returnFocus";
 
 export function Dialog(props: React.ComponentProps<typeof DialogPrimitive.Root>) {
   return <DialogPrimitive.Root data-slot="dialog" {...props} />;
@@ -27,25 +28,39 @@ export function DialogOverlay({ className, ...props }: React.ComponentProps<type
     />
   );
 }
+/** 对话框宽度（设计走查 D-02，docs/design-system.md「对话框宽度」）：只用这四档，不在 className 里写 max-w / w */
+export const DIALOG_SIZES = {
+  sm: "w-[min(420px,calc(100vw-32px))]",
+  md: "w-[min(520px,calc(100vw-32px))]",
+  lg: "w-[min(640px,calc(100vw-32px))]",
+  xl: "w-[min(760px,calc(100vw-32px))]",
+} as const;
 export function DialogContent({
   className,
+  size = "md",
   children,
   closeLabel = t("关闭"),
   showCloseButton = true,
   onEscapeKeyDown,
+  onOpenAutoFocus,
+  onCloseAutoFocus,
   ...props
-}: React.ComponentProps<typeof DialogPrimitive.Content> & { closeLabel?: string; showCloseButton?: boolean }) {
+}: React.ComponentProps<typeof DialogPrimitive.Content> & { closeLabel?: string; showCloseButton?: boolean; size?: keyof typeof DIALOG_SIZES }) {
+  const [focus] = React.useState(() => returnFocusHandlers());
   return (
     <DialogPortal>
       <DialogOverlay />
       <DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(
-          "fixed top-1/2 left-1/2 z-50 flex max-h-[85vh] w-[min(520px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-y-auto overscroll-contain rounded-lg border border-border-soft bg-surface p-5 text-ink shadow-pop outline-none duration-base ease-standard data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95",
+          "fixed top-1/2 left-1/2 z-50 flex max-h-[85vh] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-y-auto overscroll-contain rounded-lg border border-border-soft bg-surface p-5 text-ink shadow-pop outline-none duration-base ease-standard data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95",
+          DIALOG_SIZES[size],
           className,
         )}
         {...props}
         onEscapeKeyDown={guardImeEscape(onEscapeKeyDown)}
+        onOpenAutoFocus={focus.onOpenAutoFocus(onOpenAutoFocus)}
+        onCloseAutoFocus={focus.onCloseAutoFocus(onCloseAutoFocus)}
       >
         {children}
         {showCloseButton && (

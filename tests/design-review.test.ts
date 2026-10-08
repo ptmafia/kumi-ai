@@ -1,0 +1,59 @@
+/**
+ * 设计走查（docs/product-review/2026-10-08-design-review.md）修复的单元测试。
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+
+const { returnFocusHandlers } = await import("../src/components/ui/returnFocus.ts");
+
+type El = { isConnected: boolean; focused: number; focus: () => void };
+const el = (connected = true): El => {
+  const e: El = { isConnected: connected, focused: 0, focus: () => void e.focused++ };
+  return e;
+};
+const ev = () => {
+  const e = { defaultPrevented: false, preventDefault: () => void (e.defaultPrevented = true) };
+  return e;
+};
+
+test("对话框关闭后焦点回到打开前的元素（没有 DialogTrigger 时 Radix 不会还焦点，D-01）", () => {
+  const trigger = el();
+  const body = el();
+  let active: unknown = trigger;
+  const h = returnFocusHandlers(() => ({ activeElement: active, body }));
+  h.onOpenAutoFocus()(ev() as unknown as Event);
+  active = body;
+  const close = ev();
+  h.onCloseAutoFocus()(close as unknown as Event);
+  assert.equal(trigger.focused, 1);
+  assert.equal(close.defaultPrevented, true, "自己还了焦点，就不让 Radix 再把焦点放到（不存在的）trigger 上");
+});
+
+test("打开前焦点在 body 或元素已经卸载：不处理，交给 Radix 的默认行为", () => {
+  const body = el();
+  const gone = el(false);
+  for (const before of [body, gone]) {
+    const h = returnFocusHandlers(() => ({ activeElement: before, body }));
+    h.onOpenAutoFocus()(ev() as unknown as Event);
+    const close = ev();
+    h.onCloseAutoFocus()(close as unknown as Event);
+    assert.equal(close.defaultPrevented, false);
+    assert.equal(before.focused, 0);
+  }
+});
+
+test("调用方自己处理了关闭焦点（preventDefault）时不再抢焦点", () => {
+  const trigger = el();
+  const h = returnFocusHandlers(() => ({ activeElement: trigger, body: el() }));
+  h.onOpenAutoFocus()(ev() as unknown as Event);
+  h.onCloseAutoFocus((e) => e.preventDefault())(ev() as unknown as Event);
+  assert.equal(trigger.focused, 0);
+});
+
+const { dialogCloseAction } = await import("../src/components/dialogGuardState.ts");
+test("对话框关闭（Esc / 遮罩 / ✕ / 取消）：提交中忽略；有未保存的输入先确认；否则直接关（D-03）", () => {
+  assert.equal(dialogCloseAction({ busy: true, dirty: true }), "ignore");
+  assert.equal(dialogCloseAction({ busy: true, dirty: false }), "ignore");
+  assert.equal(dialogCloseAction({ busy: false, dirty: true }), "ask");
+  assert.equal(dialogCloseAction({ busy: false, dirty: false }), "close");
+});

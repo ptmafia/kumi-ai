@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { patch, post } from "@/api";
 import type { AppDetail } from "../../../shared/types";
@@ -51,6 +51,8 @@ export function AppAddressBody({ detail, value, onChange, error }: { detail: App
 export function AppAddressDialog({ detail, onClose, onChanged }: { detail: AppDetail; onClose: () => void; onChanged: () => void | Promise<void> }) {
   const [value, setValue] = useState(detail.address ?? "");
   const [confirming, setConfirming] = useState(false);
+  // 确认框里点「取消」回到地址对话框（输入还在），改成功才整个关掉（设计走查 D-12）
+  const done = useRef(false);
   const error = addressError(value, detail.address);
   return (
     <>
@@ -77,7 +79,7 @@ export function AppAddressDialog({ detail, onClose, onChanged }: { detail: AppDe
         open={confirming}
         onClose={() => {
           setConfirming(false);
-          onClose();
+          if (done.current) onClose();
         }}
         tone="primary"
         title={t("把地址改成「{address}」？", { address: value.trim() })}
@@ -87,6 +89,7 @@ export function AppAddressDialog({ detail, onClose, onChanged }: { detail: AppDe
         successMessage={t("地址已修改")}
         onConfirm={async () => {
           await post(`/apps/${encodeURIComponent(detail.ref)}/address`, { address: value.trim() }, { timeoutMs: LONG_TIMEOUT_MS });
+          done.current = true;
           await onChanged();
         }}
       />

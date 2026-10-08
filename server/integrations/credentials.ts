@@ -1,7 +1,7 @@
 // 系统集成的凭据（docs/superpowers/specs/2026-10-07-integrations-design.md §2、§6）：
 // - 全空间：资产明细行（asset_integrations）的加密密钥列，JSON 信封；只有工作空间所有者能设。
 // - 每个人：integration_credentials（workspaceId, integrationId, userId），成员自己连、只给自己用。
-// credentialScope=user 的集成只读调用者自己的那一份，绝不回落到全空间信封（全空间信封里只该有 OAuth 的 clientSecret）。
+// credentialScope=user 的集成只读调用者自己的那一份，绝不回落到全空间信封（全空间信封里只该有属于集成本身的东西：OAuth 的 clientSecret、标了 shared 的额外请求头）。
 // 这里的任何返回值、错误信息都不带凭据内容；写入后让工作空间的脱敏清单重载。
 import { In } from "typeorm";
 import { getDataSource, repo } from "../db/data-source.ts";

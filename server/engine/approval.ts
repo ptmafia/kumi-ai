@@ -57,7 +57,7 @@
 // `createApprovalHook(ctx, agent)` 调用点不用跟着改，行为保持原样。
 //
 // 必须原样保留的四项人在回路能力（B 端合规要求）：拒绝理由、autoApprove 白名单、
-// 单动作审批超时（approvalTimeoutSeconds，默认 300s）、决策落库（actions 表的
+// 单动作审批超时（approvalTimeoutSeconds，默认 1800s）、决策落库（actions 表的
 // decidedBy / reason 两列）。
 //
 // 历史坑：INSERT INTO actions(...) 必须写显式列名（曾经用 VALUES(?,?,...) 省略列
@@ -216,7 +216,7 @@ const deciding = new Set<string>();
  *
  * 根因：createApprovalHook 里的审批等待是一个裸 Promise（见下面 `await new
  * Promise<ApprovalVerdict>(...)`），只被 decideApproval()（人工决策）或它自己的
- * approvalTimeoutSeconds 计时器（默认 300s）resolve——从不读取
+ * approvalTimeoutSeconds 计时器（默认 1800s）resolve——从不读取
  * context.abortSignal。lane.requestAbort() 经 drive.gate.signal 传导，但已用
  * pi-agent-core dist/harness/execution/effect-gate.js 的 createGate() 源码确认：
  * `gate.admit(invoke) { check(); return invoke(); }` 只在调用发起那一刻做一次同步

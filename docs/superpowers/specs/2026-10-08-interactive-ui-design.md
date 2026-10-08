@@ -794,6 +794,13 @@ P1.1（协议切换）实施时按 `@modelcontextprotocol/ext-apps` 1.3.2 的类
 22. **diff 组件的预览**只能用 `impact` 或整行数组参数：`fields` 是平铺的组件字段，拼不出 `rows` 数组（集成动作同样如此），应用写工具的「改前 / 改后」用两条影响面表达。
 23. **SDK 只有握手过的实例应答宿主的请求**（`ui/resource-teardown`、`ping`）：模板导入 SDK 时会建一个默认实例 `kumi`，应用自己再 `createKumi()` 时，没用到的默认实例不能抢先应答 teardown（官方 AppBridge 的一致性测试发现）。
 
+P1.3（外部 MCP 界面）实施时的决定：
+
+24. **SDK 服务端会丢掉 `extensions`**：`@modelcontextprotocol/sdk` 1.27 的服务端按 schema 解析客户端能力，还没进规范的 `extensions`（SEP-1724）被丢掉；Kumi 照规范在 `initialize` 请求里原样发送（测试看原始请求）。用这类 SDK 写的服务要从原始请求里读，或等 SDK 升级。
+25. **本机开发的沙箱代理**：`MCP_APPS_SANDBOX_DOMAIN=sandbox.localhost` 时代理源是 `http://<h>.sandbox.localhost:<端口>`（浏览器把 `*.localhost` 解析到本机、算安全上下文）；Kumi 页面的 `frame-src` 为此放行 `http://*.localhost:*`，生产仍只用 https。
+26. **elicitation 等人时的调用时限**：开了界面的 MCP 服务调用时限放宽到 30 分钟（默认 45 秒会在人还没回答时掐断）。
+27. **提问卡的来源**：问题多一个 `from: { kind: "mcp", name }`，卡片按界面语言显示「来自 MCP 服务「X」」，不在服务端拼中文。
+
 ---
 
 ## 17. 不做

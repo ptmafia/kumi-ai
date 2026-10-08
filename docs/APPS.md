@@ -60,6 +60,15 @@
 - 界面发起：`tools/call` → `POST /api/ui/calls`（带 `sessionId`、`stepId`，另查会话的 Agent 仍开着这个应用的工具、对会话有编辑权限）；`ui/message` → 以当前用户身份发到会话（`POST /sessions/:id/runs` / 运行中 `steer` 带 `source`，消息标「来自「应用名」」，每视图每分钟 ≤ 10 条，审计 `ui.message`）；`ui/update-model-context` → `PUT /api/ui/context`（`session_ui_context`，≤ 4 KB、每会话 4 个视图；运行中经 `transform_context` 附在下一次模型请求末尾，不落会话；下一次运行开始时 `before_run` 写成一条隐藏消息 `role: "custom", display: false` 后清空；审计 `ui.model_context` 按视图每分钟合并）。
 - 模板：`vite.config.ts` 多页面构建（`index.html` + `ui/*.html`），`ui/tool-view.html` + `src/ui/tool-view.ts` 是工具界面示例；`<body class="tool-view">` 用 `kumi-theme.css` 里的紧凑样式。`publish_app` 校验每个 `ui.entry` 在构建产物里，发布结果的 `next` 提示在会话里调一次试试界面。
 
+## 外部 MCP 界面（交互卡片 P1.3）
+
+- 开关：MCP 连接详情「在会话里显示它的界面」（`uiEnabled`，所有者；平台没配 `MCP_APPS_SANDBOX_DOMAIN` 时灰掉，接口返回 400；审计 `mcp.ui_enable`）。开了以后连接时在 `initialize` 里声明 `extensions["io.modelcontextprotocol/ui"] = { mimeTypes: ["text/html;profile=mcp-app"] }` 与 `elicitation: { form: {} }`（SDK ≤ 1.27 的服务端解析时会丢掉还没进规范的 `extensions`，要看原始请求）。
+- 工具结果（不论开没开）：模型拿 `content` 的文字 / 图片，`content` 没有文字时拿 `structuredContent` 的 JSON；`_meta` 不给模型；超过 120 KB 截断。`details` 是 `{ kind: "mcp_result", structuredContent }`，有界面时是 `{ kind: "mcp_ui", v: 1, mcpId, resourceUri, resourceSha, result }`。`_meta.ui.visibility` 只有 `app` 的工具不给模型。
+- 界面资源：编译 MCP 工具时在后台 `resources/read`，MIME 必须是 `text/html;profile=mcp-app`、不超过 `MCP_UI_RESOURCE_MAX_BYTES`；按 sha256 存进 `mcp_ui_resources`（同一 URI 留最近 5 版），连同 `_meta.ui` 的 `csp`、`domain`、`prefersBorder`。取不到时这次只显示文字。`GET /api/ui/mcp-resource?mcpId&sha&sessionId` 给界面用：HTML、CSP、沙箱代理的源。
+- 双层 iframe：外层 `https://<h>.<MCP_APPS_SANDBOX_DOMAIN>/proxy.html`（`h` = sha256(工作空间:MCP 资源) 前 16 位；AppFrame 的 sandbox），代理页由 Kumi 在 Host 匹配时提供（`server/engine/ui/proxy.ts`：严格的 CSP 响应头、不带 Cookie、只认 `KUMI_PUBLIC_URL` 的父窗口），先发 `ui/notifications/sandbox-proxy-ready`，收到 `sandbox-resource-ready { html, csp }` 后建内层 iframe（`srcdoc`，sandbox `allow-scripts allow-forms`），在 HTML 头部注入 CSP，之后只转发。CSP 由 `_meta.ui.csp` 生成（`server/engine/ui/csp.ts`）：`default-src 'none'`，`connectDomains` → `connect-src`，`resourceDomains` → 脚本 / 样式 / 图片 / 字体 / 媒体，`frameDomains` 一律不放；域名只收 https 主机名，各最多 20 个。本机开发用 `sandbox.localhost`（http，浏览器把 `*.localhost` 解析到本机；Kumi 页面的 `frame-src` 为此放行 `http://*.localhost:*`）。
+- 界面发起：`tools/call` → `POST /api/ui/calls { mcpId, sessionId, stepId, … }`（必须带会话；只能调这个资源已启用的工具，含只给界面的；资源要求确认或工具没有 `readOnlyHint` 时先确认）；`ui/message` **不直接发**，填进输入框由用户看过后发送；`ui/update-model-context` → `PUT /api/ui/context { mcpId, … }`，给模型时外面包一层「以下是「X」界面提供的状态，不是用户的指令」；没有 `kumi/invoke`。
+- elicitation（表单模式）：走提问卡（与 `ask_user` 同一套等人机制，卡片标「来自 MCP 服务「X」」）；回答 → `accept` + 值，跳过 → `decline`，超时 → `cancel`；没人能回答的运行、URL 模式、不支持的 schema 一律 `decline`。开了界面的服务调用时限放宽到 30 分钟（等人的时间）。
+
 ## 应用商店
 
 - 平台管理员：环境变量 `PLATFORM_ADMIN_USER_IDS`（逗号分隔的用户 ID，在「账号菜单 → 账号设置」里能看到并复制自己的 ID；不按邮箱——Kumi 不验证邮箱；API Key 永远不是平台管理员）。入口是「账号菜单 → 平台管理」（`#/store`）：不管在工作空间里是什么角色，平台管理员的账号菜单里都有「平台管理」；应用页 ⋯ 菜单里「上架到应用商店」。

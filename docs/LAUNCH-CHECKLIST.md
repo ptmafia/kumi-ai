@@ -55,3 +55,14 @@
   3. 在评估集页「开始评估」，选这个 Agent，用默认指标（会自动带上三个新指标）。跑完后「存为报告」——这份页面资产就是基线。
   4. 看三类的分数：直接点名的 `ui_choice` 应接近 1；反例里出卡片、提问的逐条看；`card_grounding` 低于 0.8 的看卡片说明与 kumi-cards 技能。把明显不合理的用例期望改掉（范例按需调整）。
   5. 之后每次改 `show_card` / `ask_user` 的说明、内置技能或系统提示词，重跑这个评估集，和基线比（结果页「与上一次相比」）。
+
+## 7. 外部 MCP 界面的沙箱代理域名
+
+- 现状：外部 MCP 界面（MCP Apps，连接详情里「在会话里显示它的界面」）已经做好，本机用 `MCP_APPS_SANDBOX_DOMAIN=sandbox.localhost` 与官方 SDK 写的示例服务走查通过（`scripts/app-ui-walkthrough.mjs`）。生产还没有配沙箱代理域名，所以这个开关现在是灰的。
+- 上线前：
+  1. 买一个与 Kumi、应用发布域名都**不同的注册域名**（不同站，界面才碰不到 Kumi 与应用的 Cookie、存储），例如 `kumi-mcp-sandbox.net`。
+  2. DNS：泛域名 `*.kumi-mcp-sandbox.net` 指向 Kumi 的入口（与 Kumi 同一个负载均衡即可）；配好泛域名 https 证书。
+  3. 环境变量 `MCP_APPS_SANDBOX_DOMAIN=kumi-mcp-sandbox.net`；`KUMI_PUBLIC_URL` 必须是 Kumi 的正式地址（代理页只认它作为父窗口）。
+  4. 验证：在一个工作空间里接一个带界面的 MCP 服务（例如 ext-apps 仓库的示例服务），打开开关，在会话里调用它的工具，界面应出现在步骤位置；浏览器开发者工具里看内层 iframe 的 CSP 生效、请求只去声明过的域名。
+- 真实的营销类 MCP 服务（带界面）需要外部账号，本环境没有；接入时只要按上面打开开关即可，不需要改代码。
+

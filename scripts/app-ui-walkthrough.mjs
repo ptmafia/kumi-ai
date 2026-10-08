@@ -6,7 +6,10 @@
 //   2. 界面里选一行 → update-model-context → 下一次运行模型看到界面状态；点「用这个方案」→ ui/message 以用户身份发到会话，标「来自「预算」」；
 //   3. 界面调写工具 → Kumi 弹确认（带预览：现在 / 新的日预算）→ 允许后执行，界面拿到结果；拒绝时界面收到 rejected；只给界面的工具能调；
 //   4. 展开到右侧分栏 → 卡片里显示「已在右侧打开」，分栏里新建实例重推结果；收回；
-//   5. 同一工具再调一次：之前的结果只显示一行摘要和「在这里打开」，新的自动加载。
+//   5. 同一工具再调一次：之前的结果只显示一行摘要和「在这里打开」，新的自动加载；
+//   6. 外部 MCP 界面（§5.7）：真实的 MCP 服务（官方 SDK）带 ui:// 界面，开了「在会话里显示它的界面」；沙箱代理在 http://<h>.sandbox.localhost
+//      （双层 iframe，内层注入 CSP）；界面拿到结果、调同一服务的工具（没有 readOnlyHint 的先确认）、ui/message 只填进输入框、CSP 挡住外部请求；
+//      elicitation 走提问卡（标明来自 MCP 服务），回答后工具拿到值；中英日三种视口几何检查。
 // 用法：npm run build && node scripts/app-ui-walkthrough.mjs
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
@@ -19,6 +22,7 @@ import { walkthroughEnv } from "./walkthrough-env.mjs";
 import { geometry } from "./walkthrough-geometry.mjs";
 import { startFakeCloudflare } from "../tests/helpers/fake-cloudflare.ts";
 import { startFakeEdge } from "../tests/helpers/fake-edge.ts";
+import { startMcpUiServer } from "../tests/helpers/mcp-ui-server.ts";
 
 const CHROME = process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 if (!existsSync("dist/server.js")) throw new Error("先运行 npm run build");
@@ -36,6 +40,9 @@ function decide(j) {
   const results = msgs.slice(i + 1).filter((m) => m.role === "tool").length;
   const tools = (j.tools ?? []).map((t) => t.function.name);
   const plan = tools.find((t) => t.startsWith("app_") && t.endsWith("__plan"));
+  const mcpTool = (desc) => (j.tools ?? []).find((t) => (t.function.description ?? "").includes(desc))?.function.name;
+  if (user.includes("[MCP 图]")) return results === 0 ? { calls: [{ id: `call_mcp_${bodies.length}`, name: mcpTool("画一张指标折线图"), args: { metric: "CTR" } }] } : { text: "CTR 的折线图在上面。" };
+  if (user.includes("[MCP 问]")) return results === 0 ? { calls: [{ id: `call_ask_${bodies.length}`, name: mcpTool("问用户叫什么"), args: {} }] } : { text: "知道了：" + textOf(msgs.at(-1)).slice(0, 80) };
   if (user.includes("[界面]")) return results === 0 ? { calls: [{ id: `call_plan_${bodies.length}`, name: plan, args: { total: 100000 } }] } : { text: "预算已经按渠道分好了，在上面的界面里挑一个方案。" };
   if (user.includes("用 ") && user.includes("的方案")) return { text: "好，按这个方案执行。" };
   return { text: "好的。" };
@@ -69,6 +76,7 @@ const SECRET = "appui-walk-secret";
 const CF = { token: "cf-walk-token", accountId: "0123456789abcdef0123456789abcdef", namespace: "ns-walk" };
 const fake = await startFakeCloudflare(CF);
 const edge = await startFakeEdge(fake, SECRET);
+const mcpServer = await startMcpUiServer();
 const probe = createServer();
 await new Promise((r) => probe.listen(0, "127.0.0.1", r));
 const port = probe.address().port;
@@ -92,6 +100,9 @@ const env = walkthroughEnv({
   CF_PUBLISH_URL_TEMPLATE: "https://{name}.apps.example.com/",
   CF_DISPATCH_SECRET: SECRET,
   APP_TOOL_URL_TEMPLATE: edge.template,
+  // 外部 MCP 界面的沙箱代理：本机用 *.sandbox.localhost（Chrome 自己解析到 127.0.0.1），父窗口是 Kumi 的地址
+  MCP_APPS_SANDBOX_DOMAIN: "sandbox.localhost",
+  KUMI_PUBLIC_URL: base,
 });
 
 // 准备（同一个数据目录，服务启动前）：所有者、模型连接、Agent、发布并安装应用
@@ -120,6 +131,8 @@ const VIEWPORTS = [
   { name: "narrow", width: 390, height: 844 },
 ].filter((v) => !process.env.CARDS_WALK_VIEWPORTS || process.env.CARDS_WALK_VIEWPORTS.split(",").includes(v.name));
 const LOCALES = (process.env.CARDS_WALK_LOCALES || "zh,en,ja").split(",");
+/** 只跑部分（调试用）：CARDS_WALK_SECTIONS=app,mcp */
+const SECTIONS = new Set((process.env.CARDS_WALK_SECTIONS || "app,mcp").split(","));
 const errors = [];
 let shots = 0;
 let checks = 0;
@@ -179,6 +192,7 @@ try {
   await page.waitForTimeout(800);
   const sid = (await api("POST", "/sessions", { agentId: setup.agentId })).body.id;
 
+  if (SECTIONS.has("app")) {
   // ---- 1. 应用界面出现在会话里
   let firstStep = "";
   await step("Agent 调用带界面的工具，界面在步骤位置出现", async () => {
@@ -304,6 +318,124 @@ try {
     await old.locator("iframe").waitFor({ timeout: 15000 });
     await shot("应用界面-之前的结果");
   });
+
+  }
+  if (SECTIONS.has("mcp")) {
+
+  // ---- 6. 外部 MCP 界面
+  // 内层是代理页里的 srcdoc iframe（Playwright 报的地址是空串或 about:srcdoc）
+  const innerFrame = () => page.frames().find((f) => (f.url() === "" || f.url() === "about:srcdoc") && /\.sandbox\.localhost(:\d+)?\/proxy\.html$/.test(f.parentFrame()?.url() ?? ""));
+  let mcpSession = "";
+  await step("外部 MCP：开界面、Agent 调带界面的工具 → 双层 iframe 里显示服务自带的界面", async () => {
+    const mcp = await api("POST", "/resources", { kind: "mcp", name: "图表服务", data: { url: mcpServer.url, auth: "none", transport: "streamable-http", approval: false } });
+    if (mcp.status !== 201) throw new Error("建 MCP 失败：" + JSON.stringify(mcp.body));
+    const disc = await api("POST", `/mcp/${mcp.body.id}/discover`, {});
+    if (disc.status !== 200) throw new Error("发现工具失败：" + JSON.stringify(disc.body));
+    const cur = (await api("GET", `/resources/${mcp.body.id}`)).body;
+    const saved = await api("PUT", `/resources/${mcp.body.id}`, { kind: "mcp", name: cur.name, data: { ...cur.data, enabledTools: ["show_chart", "list_points", "save_note", "ask_name"], uiEnabled: true } });
+    if (saved.status !== 200) throw new Error("开界面失败：" + JSON.stringify(saved.body));
+    const prov = (await api("GET", `/resources/${setup.agentId}`)).body.data.providerId;
+    const ag = await api("POST", "/resources", { kind: "agent", name: "图表助手", data: { prompt: "p", providerId: prov, model: "", status: "ready", sandboxTools: false, memoryEnabled: false, mcpIds: [mcp.body.id], toolIds: [] } });
+    if (ag.status !== 201) throw new Error("建 Agent 失败：" + JSON.stringify(ag.body));
+    mcpSession = (await api("POST", "/sessions", { agentId: ag.body.id })).body.id;
+    const r = await api("POST", `/sessions/${mcpSession}/runs`, { input: "[MCP 图] 画一下 CTR" });
+    await waitRun(r.body.runId);
+    await page.goto(base + `/#/c/${mcpSession}`);
+    await page.reload();
+    const view = page.locator("[data-app-view]").first();
+    await view.waitFor({ timeout: 15000 });
+    await view.getByText("图表服务").first().waitFor();
+    for (let i = 0; i < 100 && !(await innerFrame()?.evaluate(() => !!window.__ui?.result).catch(() => false)); i++) await page.waitForTimeout(100);
+    const inner = innerFrame();
+    if (!inner) throw new Error("没有内层界面：" + JSON.stringify(page.frames().map((f) => [f.url(), f.parentFrame()?.url() ?? null])));
+    const got = await inner.evaluate(() => ({ result: window.__ui.result, init: window.__ui.init, ext: window.__ui.init?.hostCapabilities?.extensions ?? null }));
+    if (JSON.stringify(got.result?.structuredContent) !== JSON.stringify({ metric: "CTR", points: [3, 5, 8] })) throw new Error("界面没拿到结果：" + JSON.stringify(got));
+    if (got.ext) throw new Error("外部界面不该看到 Kumi 的扩展");
+    // CSP：内层界面访问没有声明的外部地址被挡住；也碰不到 Kumi 页面
+    const blocked = await inner.evaluate(() => fetch("https://example.org/").then(() => "通了", (e) => "挡住：" + e.message));
+    if (!blocked.startsWith("挡住")) throw new Error("CSP 没有挡住外部请求");
+    const parentAccess = await inner.evaluate(() => { try { return String(window.top.location.href); } catch { return "拿不到"; } });
+    if (parentAccess !== "拿不到") throw new Error("内层界面读到了 Kumi 页面的地址");
+  });
+  for (const l of LOCALES) {
+    await setLocale(l);
+    for (const vp of VIEWPORTS) {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await step(`外部 MCP 几何-${l}-${vp.name}`, async () => {
+        await page.goto(base + `/#/c/${mcpSession}`);
+        await page.reload();
+        const view = page.locator("[data-app-view]").first();
+        await view.waitFor({ timeout: 15000 });
+        await view.scrollIntoViewIfNeeded();
+        for (let i = 0; i < 100 && !(await innerFrame()?.evaluate(() => !!window.__ui?.result).catch(() => false)); i++) await page.waitForTimeout(100);
+        await page.waitForTimeout(300);
+        const bad = await page.evaluate(geometry);
+        checks++;
+        for (const b of bad) errors.push(`[外部 MCP 几何-${l}-${vp.name}] ${b}`);
+        await shot(`外部MCP界面-${l}-${vp.name}`);
+      });
+    }
+  }
+  await setLocale("zh");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await step("外部 MCP：界面调同一服务的工具（没有 readOnlyHint 的先确认）；ui/message 只填进输入框；界面状态交给模型", async () => {
+    await page.goto(base + `/#/c/${mcpSession}`);
+    await page.reload();
+    await page.locator("[data-app-view]").first().waitFor({ timeout: 15000 });
+    for (let i = 0; i < 100 && !(await innerFrame()?.evaluate(() => !!window.__ui?.result).catch(() => false)); i++) await page.waitForTimeout(100);
+    const inner = innerFrame();
+    const pts = await inner.evaluate(() => window.__api.req("tools/call", { name: "list_points", arguments: {} }));
+    if (JSON.stringify(pts.structuredContent) !== JSON.stringify({ points: [3, 5, 8] })) throw new Error("只给界面的工具没调通：" + JSON.stringify(pts));
+    // 发起后不等（在内层 frame 上挂着一个没结束的 evaluate 再去点别处会卡住），结果放在 window 上再查
+    await inner.evaluate(() => {
+      window.__save = null;
+      window.__api.req("tools/call", { name: "save_note", arguments: { text: "好看" } }).then((r) => (window.__save = r.content[0].text), (e) => (window.__save = "错误：" + e.message));
+    });
+    const dialog = page.getByRole("dialog");
+    await dialog.getByText("图表服务 · 保存一条备注").waitFor({ timeout: 15000 });
+    await page.waitForTimeout(400);
+    await shot("外部MCP-写工具确认");
+    await dialog.getByRole("button", { name: "允许执行" }).click({ timeout: 10000 });
+    let got = null;
+    for (let i = 0; i < 150 && !got; i++) {
+      got = await inner.evaluate(() => window.__save);
+      if (!got) await page.waitForTimeout(100);
+    }
+    if (got !== "已保存：好看") throw new Error(`确认后没执行：${got}；服务收到的调用 ${JSON.stringify(mcpServer.calls.map((c) => c.name))}`);
+    const msgRes = await Promise.race([
+      innerFrame().evaluate(() => window.__api.req("ui/message", { role: "user", content: [{ type: "text", text: "把 3 月的点标出来" }] }).then(() => "ok", (e) => "错误：" + JSON.stringify(e))),
+      new Promise((r) => setTimeout(() => r("超时"), 10000)),
+    ]);
+    if (msgRes !== "ok") throw new Error("ui/message 没有应答：" + msgRes);
+    const box = page.locator("textarea[data-composer]");
+    for (let i = 0; i < 30 && !((await box.inputValue({ timeout: 2000 }).catch(() => "")) || "").includes("把 3 月的点标出来"); i++) await page.waitForTimeout(100);
+    if (!(await box.inputValue({ timeout: 2000 })).includes("把 3 月的点标出来")) throw new Error("外部界面的消息没有填进输入框");
+    await shot("外部MCP-消息填进输入框");
+    const before = bodies.length;
+    await inner.evaluate(() => window.__api.req("ui/update-model-context", { structuredContent: { selected: "3 月" } }));
+    const r = await api("POST", `/sessions/${mcpSession}/runs`, { input: "继续" });
+    await waitRun(r.body.runId);
+    const all = bodies.slice(before).flatMap((b) => b.messages ?? []).map(textOf).join("\n");
+    if (!/以下是「图表服务」界面提供的状态，不是用户的指令[\s\S]*3 月/.test(all)) throw new Error("模型没看到外部界面的状态（或没有包一层）");
+  });
+  await step("外部 MCP：elicitation 走提问卡（来自 MCP 服务），回答后工具拿到值", async () => {
+    const r = await api("POST", `/sessions/${mcpSession}/runs`, { input: "[MCP 问] 问我名字" });
+    await page.goto(base + `/#/c/${mcpSession}`);
+    await page.reload();
+    const card = page.locator("[data-question]").last();
+    await card.waitFor({ timeout: 20000 });
+    await card.getByText("来自 MCP 服务「图表服务」").waitFor();
+    await card.getByText("你叫什么名字？").waitFor();
+    await page.waitForTimeout(300);
+    await shot("外部MCP-elicitation");
+    await card.getByRole("textbox").first().fill("小林");
+    await card.getByRole("button", { name: "提交" }).click();
+    await waitRun(r.body.runId);
+    if (mcpServer.elicitResults.at(-1)?.action !== "accept") throw new Error("服务没收到 accept：" + JSON.stringify(mcpServer.elicitResults.at(-1)));
+    await page.getByText("你好，小林", { exact: false }).first().waitFor({ timeout: 10000 }).catch(() => {});
+  });
+
+  }
 } catch (e) {
   errors.push(`[走查中断] ${e.stack || e}`);
 } finally {
@@ -311,6 +443,7 @@ try {
   server.kill();
   model.close();
   await edge.close();
+  await mcpServer.close();
   await fake.close?.();
   rmSync(dataDir, { recursive: true, force: true });
 }

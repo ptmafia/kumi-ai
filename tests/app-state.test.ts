@@ -79,7 +79,7 @@ test("activityChanged：运行中的会话增减、运行换了、状态变了�
   assert.equal(activityChanged([], []), false);
 });
 
-test("待确认：数量与「点了去哪」都看运行中会话的运行状态", () => {
+test("等你处理：数量与「点了去哪」都看运行中会话的运行状态", () => {
   const active = [
     s("old", 1, { activeRun: "r1", activeRunStatus: "awaiting_approval" }),
     s("new", 5, { activeRun: "r2", activeRunStatus: "awaiting_approval" }),

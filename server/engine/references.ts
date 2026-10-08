@@ -16,6 +16,7 @@ import { getAsset, listAssets, type LoadedAsset } from "../assets/repo";
 import { atLeast, permissionsOf } from "../assets/acl";
 import { readAssetFile } from "./assets";
 import { isTextLike, sanitizeFileName } from "./uploads";
+import { readTable, tableFormatOf, TABLE_MAX_FILE_BYTES } from "./tabular";
 import type { SandboxEnv } from "./sandbox";
 import { formatBytes } from "../../shared/attachments";
 import { REFERENCE_KINDS, REFERENCE_MAX_COUNT, isReferenceKind, type ReferenceKind } from "../../shared/references";
@@ -342,10 +343,23 @@ export async function readReference(
   sessionId: string,
   id: string,
   offset: number | undefined,
-  o: { env?: () => Promise<SandboxEnv | undefined>; context?: ChordContext } = {},
+  o: { env?: () => Promise<SandboxEnv | undefined>; context?: ChordContext; sheet?: string } = {},
 ): Promise<Record<string, unknown>> {
   const a = await scopedAsset(ctx, sessionId, id);
   const base = { id: a.id, kind: a.kind, name: a.name, updated: ymd(a.updatedAt) };
+  // 表格类文件（CSV / TSV / XLSX / JSON）：返回结构化的行（server/engine/tabular.ts），offset 按行；卡片用 $ref 精确引用某一格。
+  // 解析失败时按原来的方式读（文本分段 / 放进沙箱）。
+  if (a.kind === "file") {
+    const f = fileMeta(a);
+    if (tableFormatOf({ name: f.fileName, mimeType: f.mimeType }) && f.size <= TABLE_MAX_FILE_BYTES) {
+      try {
+        const { bytes } = await readAssetFile(asUser(ctx), a.id);
+        return { ...base, mimeType: f.mimeType, size: f.size, ...readTable({ name: f.fileName, mimeType: f.mimeType, bytes }, { offset, sheet: o.sheet }) };
+      } catch {
+        /* 解析不了：落到下面 */
+      }
+    }
+  }
   const c = await referenceContent(ctx, a);
   if (c.type === "folder") {
     const l = await folderListing(ctx, a);

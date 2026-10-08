@@ -1,13 +1,13 @@
 // 会话列表（规模化审查 S-04 / S-05 / S-10，docs/product-review/2026-10-08-scale-review.md）：
 //   GET /sessions          游标分页；按类型（默认只列真实会话）、归档、Agent 筛选；按名称与最后一次提问搜索；第一页带总数
-//   GET /sessions/active   运行中轮询的轻量接口：只返回正在运行的会话与运行状态（待确认数据此算出）
+//   GET /sessions/active   运行中轮询的轻量接口：只返回正在运行的会话、运行状态与等你处理的数（侧栏「等你处理 N」据此算出）
 //   bootstrap              只带「最近」（真实会话、未归档、最近 30 个）与运行中的会话
 // 可见性 = 会话资产的权限（自己的 + 分享给我的 + 所在目录分享给我的；工作空间所有者也看不到别人的私有会话），
 // 与 server/assets/query.ts 是同一套规则的 SQL；当前页再用 visibleConversations 精确核对一遍（两道保险）。
 import type { SelectQueryBuilder } from "typeorm";
 import { In } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { Runs, Sessions, type SessionRow } from "../db/entities.ts";
+import { Actions, Runs, Sessions, type SessionRow } from "../db/entities.ts";
 import { fail, now, type Context } from "../store";
 import { visibleConversations } from "../assets/repo";
 import { workspaceRedactor } from "../redact";
@@ -22,7 +22,7 @@ export type SessionListFilter = {
   ids?: string[];
 };
 
-/** 对外的会话行（shared/types.ts 的 Session）：archived 是 0/1；运行中的带运行状态（侧边栏「待确认」用） */
+/** 对外的会话行（shared/types.ts 的 Session）：archived 是 0/1；运行中的带运行状态与等你处理的数（侧边栏「等你处理」用） */
 export type ListedSession = {
   id: string;
   agentId: string;
@@ -30,6 +30,8 @@ export type ListedSession = {
   archived: number;
   activeRun: string | null;
   activeRunStatus?: string | null;
+  /** 等你处理的确认与提问数（这个会话里运行中的运行，含子 Agent 的） */
+  pendingCount?: number;
   createdAt: number;
   updatedAt: number;
   appRef: string | null;
@@ -94,6 +96,22 @@ async function wire(ctx: Context, rows: SessionRow[]): Promise<ListedSession[]> 
   const status = new Map<string, string>();
   if (runIds.length)
     for (const r of await repo(Runs).find({ where: { workspaceId: ctx.workspaceId, id: In(runIds) }, select: { id: true, status: true } })) status.set(r.id, r.status);
+  // 在等人的会话：数一下等你处理的确认与提问（这个会话里还在跑的运行上的，含子 Agent 的）——侧栏「等你处理 N」与会话里的运行状态条同一个数
+  const waitingIds = rows.filter((r) => r.activeRun && status.get(r.activeRun) === "awaiting_approval").map((r) => r.id);
+  const pending = new Map<string, number>();
+  if (waitingIds.length)
+    for (const r of await repo(Actions)
+      .createQueryBuilder("x")
+      .innerJoin("runs", "r", "r.id = x.runId")
+      .select("r.sessionId", "sessionId")
+      .addSelect("COUNT(*)", "n")
+      .where("x.workspaceId = :ws", { ws: ctx.workspaceId })
+      .andWhere("x.status IN (:...st)", { st: ["awaiting_approval", "awaiting_input"] })
+      .andWhere("r.status IN (:...rs)", { rs: ["running", "awaiting_approval"] })
+      .andWhere("r.sessionId IN (:...ids)", { ids: waitingIds })
+      .groupBy("r.sessionId")
+      .getRawMany<{ sessionId: string; n: string | number }>())
+      pending.set(r.sessionId, Number(r.n));
   return rows.map((r) => ({
     id: r.id,
     agentId: r.agentId,
@@ -101,6 +119,7 @@ async function wire(ctx: Context, rows: SessionRow[]): Promise<ListedSession[]> 
     archived: r.archived ? 1 : 0,
     activeRun: r.activeRun,
     ...(r.activeRun ? { activeRunStatus: status.get(r.activeRun) ?? null } : {}),
+    ...(pending.has(r.id) ? { pendingCount: pending.get(r.id) } : {}),
     createdAt: Number(r.createdAt),
     updatedAt: Number(r.updatedAt),
     appRef: r.appRef,
@@ -129,7 +148,7 @@ export async function listSessions(
   return { items, nextCursor, ...(total !== undefined ? { total } : {}) };
 }
 
-/** 正在运行的会话（任何类型，自己看得到的）：侧边栏「待确认」、轮询是否继续、Agent 能否删除 */
+/** 正在运行的会话（任何类型，自己看得到的）：侧边栏「等你处理」、轮询是否继续、Agent 能否删除 */
 export async function activeSessions(ctx: Context): Promise<ListedSession[]> {
   const rows = await base(ctx, { kinds: SESSION_KINDS, archived: null })
     .select(COLUMNS.map((c) => `s.${c}`))

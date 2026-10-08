@@ -16,6 +16,7 @@ import type { Context as ChordContext } from "@earendil-works/pi-agent-core";
 import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core";
 import { dataDir, fail, type Context } from "../store";
 import type { SandboxEnv } from "./sandbox";
+import { tableFormatOf } from "./tabular";
 
 export type RunFile = { name: string; mimeType: string; data: string };
 /** pending：已上传、还没随消息发出（输入框里的附件）；发出时 claimUploads 去掉这个标记 */
@@ -258,11 +259,15 @@ export async function attachmentsBlock(
       inlined += u.size;
     } else if (o.sandboxDir) {
       body = `（${fmtSize(u.size)}，文件在 path 所示的沙箱路径${lazy}，可用 bash / read 等工具按路径处理）`;
+    } else if (tableFormatOf(u)) {
+      body = `（${fmtSize(u.size)}，表格文件，没有内联；用 read_attachment 读成结构化的行）`;
     } else {
       body = `（${fmtSize(u.size)}，二进制或较大的文件；当前 Agent 未开启沙箱工具，无法读取该文件内容。可以告诉用户在 Agent 设置里开启「沙箱工具」）`;
     }
     lines.push(`${head}\n${body}\n</file>`);
   }
+  // 表格类附件：read_attachment 不需要沙箱，读出来的结果才能当卡片数字的出处（附件本身不算）
+  if (uploads.some((u) => tableFormatOf(u))) lines.push("（表格类附件（CSV / TSV / XLSX / JSON）用 read_attachment 读成结构化的行；卡片里的数字要用 $ref 引用那次结果，附件本身不算出处）");
   lines.push("</attachments>");
   return lines.join("\n");
 }

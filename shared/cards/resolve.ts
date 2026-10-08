@@ -22,7 +22,8 @@ import { MAX_CHART_POINTS, MAX_TABLE_ROWS } from "./schema.ts";
 import { calc, collectNumbers, getPointer, isCalc, isObject, isRef, matchesAny, parseNumberLike, splitRef } from "./values.ts";
 
 /** 一个可以当出处的步骤：value 是结果文本按 JSON 解析后的值（解析不了为 undefined），text 是原文 */
-export type StepSource = { stepId: string; label: string; ok: boolean; value: unknown; text: string };
+/** card：这一步是 show_card（卡片本身不是数据；写进 sources 时由调用方忽略） */
+export type StepSource = { stepId: string; label: string; ok: boolean; value: unknown; text: string; card?: boolean };
 export type SourceLookup = (stepId: string) => StepSource | undefined;
 
 type Resolved = { value: number | null; ok: boolean };

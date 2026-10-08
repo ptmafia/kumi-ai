@@ -34,7 +34,7 @@ function jump(root: HTMLElement | null, selector: string, last = false) {
 }
 
 /**
- * 输入框上方的运行状态条（docs/superpowers/specs/2026-10-08-composer-design.md §2）：运行中显示「N 个步骤运行中 · N 个失败 · N 项待确认」，
+ * 输入框上方的运行状态条（docs/superpowers/specs/2026-10-08-composer-design.md §2）：运行中显示「N 个步骤运行中 · N 个失败 · N 项等你处理」，
  * 每一段点了滚到对应位置（步骤行的 data-step-status、确认卡片的 data-approval）。没有运行时不显示。
  */
 export function RunStatusLine({ running, counts, scrollRoot }: { running: boolean; counts: RunCounts; scrollRoot: HTMLElement | null }) {

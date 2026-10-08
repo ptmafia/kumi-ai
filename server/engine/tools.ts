@@ -21,6 +21,7 @@
 // emit() 则不同——它已经是 server/engine/approval.ts（Task 6）在用的同一个从
 // ../runtime 导入的函数，事件层还没统一收编（计划里的 Task 12 才做），这里跟 Task 6
 // 保持一致的临时状态，而不是另起一份。
+import { prepareJsonArgs } from "../../shared/tool-args.ts";
 import { Type } from "typebox";
 import type {
   AgentHarnessTool,
@@ -100,6 +101,8 @@ import { callIntegration } from "../integrations/engine";
 import { connectionOf } from "../integrations/credentials";
 import { getAsset } from "../assets/repo";
 import { readReference, scopeRows, scopeSummary, searchScope } from "./references";
+import { readAttachment } from "./attachments-read";
+import { listUploads } from "./uploads";
 
 /**
  * MCP 服务器资源的数据形状。目前 shared/types.ts 还没有为 "mcp" 这个 Kind 定义具体
@@ -418,6 +421,7 @@ export function staticToolIdempotency(toolName: string): boolean | undefined {
 // 重复建资产，run_skill_script / call_agent 的副作用不可知。
 const IDEMPOTENT_BUILTINS = new Set([
   "read_reference",
+  "read_attachment",
   "search_references",
   "load_skill",
   "read_skill_file",
@@ -752,9 +756,32 @@ export const integrationConnectUrl = (id: string) => `#/connections/integrations
 
 const readReferenceParams = Type.Object({
   id: Type.String({ description: "资产 id（引用块、目录清单或搜索结果里的 id）" }),
-  offset: Type.Optional(Type.Number({ description: "从第几个字符开始读，默认 0" })),
+  offset: Type.Optional(Type.Number({ description: "从第几个字符开始读（表格文件是第几行），默认 0" })),
+  sheet: Type.Optional(Type.String({ description: "XLSX 的工作表名，默认第一个" })),
+});
+const readAttachmentParams = Type.Object({
+  id: Type.String({ description: "附件 id（附件清单里的 id，up_ 开头）或文件名" }),
+  sheet: Type.Optional(Type.String({ description: "XLSX 的工作表名，默认第一个" })),
+  offset: Type.Optional(Type.Integer({ minimum: 0, description: "从第几行开始（不含表头，从 0 开始），默认 0" })),
+  limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 500, description: "最多返回几行，默认 200" })),
 });
 const searchReferencesParams = Type.Object({ query: Type.String({ description: "关键词，多个用空格分隔；留空列出范围里的内容" }) });
+
+/** run_skill_script 能执行的脚本：技能 scripts/ 目录下这几种扩展名（server/engine/sandbox.ts 按扩展名选解释器） */
+const SKILL_SCRIPT = /^scripts\/[^]*\.(py|js|mjs|ts|sh)$/;
+
+/** 脚本在不在这个技能里；不在就抛错并列出真有的脚本（确认之前调用） */
+export function checkSkillScript(skills: readonly { name: string; data: { files: { path: string }[] } }[], name: string, path: string): void {
+  const s = skills.find((x) => x.name === name);
+  if (!s) throw new Error(`没有名为「${name}」的技能。可用的技能：${skills.map((x) => x.name).join("、") || "（没有）"}`);
+  const scripts = s.data.files.map((f) => f.path).filter((p) => SKILL_SCRIPT.test(p) && !p.split("/").includes(".."));
+  if (scripts.includes(path)) return;
+  const outside = !path.startsWith("scripts/") || path.split("/").includes("..");
+  throw new Error(
+    `${outside ? `${path} 不在技能「${name}」的 scripts/ 目录里，只能执行这个目录下的脚本` : `技能「${name}」里没有脚本 ${path}`}。` +
+      (scripts.length ? `这个技能里的脚本：${scripts.join("、")}` : "这个技能没有可执行的脚本"),
+  );
+}
 
 const runSkillScriptParams = Type.Object({
   name: Type.String(),
@@ -1808,6 +1835,13 @@ export async function compileTools(
       description: "在隔离沙箱里执行已加载技能的脚本（scripts/ 下的 .py .js .mjs .ts .sh），需要用户确认。返回退出码与输出。",
       parameters: runSkillScriptParams,
       executionMode: "sequential",
+      // 在确认之前就拦下不存在的脚本与技能目录外的路径（harness 先 prepareArguments、再走 before_tool 的确认）：
+      // 不让用户去确认一个注定失败的调用，错误里列出这个技能真有的脚本，模型改了再调。
+      prepareArguments: (raw: unknown) => {
+        const v = prepareJsonArgs(runSkillScriptParams, raw) as { name?: unknown; path?: unknown };
+        if (v && typeof v === "object" && typeof v.name === "string" && typeof v.path === "string") checkSkillScript(tc.skills, v.name, v.path);
+        return v as any;
+      },
       async execute(
         _toolCallId,
         params,
@@ -2404,6 +2438,34 @@ export async function compileTools(
     }
   }
 
+  // 会话里的附件读成行（server/engine/attachments-read.ts）：会话有已发送的附件时提供。不需要沙箱、只读、免确认；
+  // 结果有 [step:…]，卡片可以用 $ref 精确引用某一格（spec §16.1 第 8 条）。
+  const sentUploads = tc.sessionId ? (await listUploads(tc.ctx, tc.sessionId).catch(() => [])).filter((u) => !u.pending) : [];
+  if (sentUploads.length) {
+    tc.approvalPolicy.set("read_attachment", () => false);
+    markIdempotent(tc, "read_attachment", true);
+    tc.labels.set("read_attachment", "读取附件");
+    const readAttachmentTool: AgentHarnessTool<ToolContext, typeof readAttachmentParams, Record<string, never>> = {
+      name: "read_attachment",
+      label: "读取附件",
+      description:
+        "把本会话里用户上传的 CSV / TSV / XLSX / JSON 附件解析成结构化的行：{ columns, rows: [{ 列名: 值 }], totalRows, truncated }，不需要沙箱。" +
+        "一次默认 200 行、最多 500 行（结果不超过 64 KB），truncated 为 true 时按 note 用 offset 继续读；XLSX 默认读第一个工作表，用 sheet 选别的。" +
+        "要在 show_card 里用附件的数字，先调用它，再用 $ref 引用这次结果里的值，例如 { \"$ref\": \"<这次的 id>#/rows/3/revenue\" }（rows 的下标从 0 开始，相对这次返回的第一行；列名里的 / 写成 ~1）。\n本会话的附件：\n" +
+        sentUploads
+          .slice(-30)
+          .map((u) => `- ${u.name}（id: ${u.id}）`)
+          .join("\n"),
+      parameters: readAttachmentParams,
+      executionMode: "sequential",
+      async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
+        await check(toolContext, context);
+        return textResult(await readAttachment(toolContext.ctx, toolContext.sessionId, params));
+      },
+    };
+    tools.push(readAttachmentTool);
+  }
+
   // 会话里 @ 的资产（server/engine/references.ts）：会话有引用范围时才提供两个只读工具。范围由用户在会话里圈定，
   // 按会话编译——子 Agent 的工具集也按同一个会话编译，委派时继承同一个范围（同一会话、同一用户的权限）。
   // 只读、只在用户自己圈定的范围内，免确认；每次调用都用当前运行用户的权限复查。
@@ -2421,7 +2483,9 @@ export async function compileTools(
       label: "读取引用的内容",
       description:
         "读取用户在本会话里引用的资产（页面、文件、消息、目录）及被引用目录里的内容。文本按 offset（字符）分段返回，结果里有 nextOffset 时用它继续读；" +
-        "目录返回清单；二进制文件在开启沙箱工具时放进沙箱并返回路径。只能读引用范围内的内容，子 Agent 在同一会话里也能用。\n本会话的引用范围：\n" +
+        "目录返回清单；二进制文件在开启沙箱工具时放进沙箱并返回路径。只能读引用范围内的内容，子 Agent 在同一会话里也能用。" +
+        "表格文件（CSV / TSV / XLSX / JSON）返回结构化的行 { columns, rows, totalRows, truncated }，offset 按行；卡片里用 $ref 引用某一格，例如 <这次的 id>#/rows/3/revenue。" +
+        "页面、正文是纯文本，$ref 指不进去：把原文里的数字直接写进 $calc 的参数，并在 sources 里写这次的 id。\n本会话的引用范围：\n" +
         listed,
       parameters: readReferenceParams,
       executionMode: "sequential",
@@ -2431,6 +2495,7 @@ export async function compileTools(
           await readReference(toolContext.ctx, toolContext.sessionId, params.id, params.offset, {
             env: () => sandboxEnvOf(toolContext),
             context,
+            sheet: params.sheet,
           }),
         );
       },
@@ -2652,5 +2717,14 @@ export async function compileAllTools(
       });
     }
   }
+  return withJsonArgs(tools);
+}
+
+/**
+ * 所有工具共用的参数容错（shared/tool-args.ts）：没有自己 prepareArguments 的工具（内置、自定义、集成、应用、MCP）
+ * 都套上——整份参数或对象 / 数组参数被写成 JSON 字符串时解析回来，不合法时报「<参数> 是字符串且不是合法 JSON（第 N 个字符附近），请直接传对象」。
+ */
+export function withJsonArgs<T extends AgentHarnessTool<ToolContext>>(tools: T[]): T[] {
+  for (const t of tools) if (!t.prepareArguments) t.prepareArguments = (raw: unknown) => prepareJsonArgs(t.parameters, raw) as any;
   return tools;
 }

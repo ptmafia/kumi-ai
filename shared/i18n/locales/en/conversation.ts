@@ -407,5 +407,9 @@ const dict: Record<string, string> = {
   "补充内容": "Additional content",
   "确认方式已改为「{mode}」，下一个操作起生效": "Approval mode changed to \"{mode}\"; it applies from the next action",
   "没能修改确认方式：{message}": "Couldn't change the approval mode: {message}",
+  "读取附件": "Read attachment",
+  "附件": "Attachment",
+  "读取「{name}」：第 {from}–{to} 行（共 {total} 行）": "Read \"{name}\": rows {from}–{to} of {total}",
+  "读取「{name}」：{total} 行": "Read \"{name}\": {total} rows",
 };
 export default dict;

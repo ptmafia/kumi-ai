@@ -126,6 +126,13 @@ export function referenceStepName(toolName: string, args: Record<string, unknown
     const offset = Number(args?.offset) || 0;
     return offset > 0 ? t("读取「{name}」（续）", { name }) : t("读取「{name}」", { name });
   }
+  if (toolName === "read_attachment") {
+    // 附件 id（up_…）对人没有意义：有结果用结果里的文件名，模型传的是文件名时用它
+    const arg = String(args?.id ?? "");
+    const name = (typeof parsed?.name === "string" && parsed.name) || (arg && !/^up_[a-f0-9]{20}$/.test(arg) ? arg : "");
+    // 步骤行前面已经有类型「附件」，名字不再重复
+    return name ? t("读取「{name}」", { name }) : t("读取附件");
+  }
   if (toolName === "search_references") {
     const q = typeof args?.query === "string" ? args.query.trim() : "";
     const total = typeof parsed?.total === "number" ? parsed.total : null;
@@ -140,7 +147,7 @@ export function referenceStepName(toolName: string, args: Record<string, unknown
  * 认不出结果时返回 null，走通用的「名字：成功」。
  */
 export function referenceStepSummary(toolName: string, result: string | undefined): string | null {
-  if (toolName !== "read_reference" && toolName !== "search_references") return null;
+  if (toolName !== "read_reference" && toolName !== "search_references" && toolName !== "read_attachment") return null;
   let r: Record<string, any>;
   try {
     r = JSON.parse(result ?? "");
@@ -156,6 +163,14 @@ export function referenceStepSummary(toolName: string, result: string | undefine
   }
   const name = String(r.name ?? "");
   if (!name) return null;
+  // 表格类文件读成了行（read_attachment，或 read_reference 读 CSV / XLSX）
+  if (Array.isArray(r.rows) && typeof r.totalRows === "number") {
+    const from = (Number(r.offset) || 0) + 1;
+    const to = from + r.rows.length - 1;
+    return r.rows.length < r.totalRows
+      ? t("读取「{name}」：第 {from}–{to} 行（共 {total} 行）", { name, from, to, total: r.totalRows })
+      : t("读取「{name}」：{total} 行", { name, total: r.totalRows });
+  }
   if (typeof r.listing === "string") return t("读取「{name}」：目录清单", { name });
   if (typeof r.path === "string") return t("「{name}」已放进沙箱：{path}", { name, path: r.path });
   if (typeof r.content === "string" && typeof r.length === "number") {

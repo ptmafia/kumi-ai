@@ -95,14 +95,14 @@ export function SidebarRail({
       </RailButton>
       {pending > 0 && (
         <RailButton
-          label={t("{n} 项待确认", { n: pending })}
+          label={t("{n} 项等你处理", { n: pending })}
           onClick={() => {
             const s = nextPendingSession(data.activeSessions);
             if (s) go({ name: "chat", sessionId: s.id });
           }}
         >
           <Clock />
-          {/* 数量在名字和悬停提示里（「N 项待确认」），图标上只放一个点，与通知的未读点一致 */}
+          {/* 数量在名字和悬停提示里（「N 项等你处理」），图标上只放一个点，与通知的未读点一致 */}
           <span aria-hidden className="absolute top-1 right-1 size-2 rounded-full bg-warn-fg" />
         </RailButton>
       )}

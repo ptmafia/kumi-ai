@@ -55,6 +55,8 @@ export async function startIntegrationAuth(
   const integration = (await resource(ctx, id, "integration")) as Resource<IntegrationConfig>;
   assertCanAuthorize(ctx, integration, scope);
   const o = integration.data.auth.oauth!;
+  if (!o?.clientId)
+    fail(409, "还没有登记「{name}」的 OAuth 应用：需要工作空间所有者在集成详情里填好 Client ID", { name: integration.name }, { code: "integration_setup_required" });
   const url = secureUrl(o.authorizeUrl);
   if (!url || !secureUrl(o.tokenUrl)) fail(400, "OAuth 的授权地址与令牌地址必须是 https 地址");
   const state = b64url(randomBytes(24));

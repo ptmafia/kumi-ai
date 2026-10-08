@@ -654,7 +654,12 @@ const previewAppParams = Type.Object({
 
 const publishAppParams = Type.Object({
   path: Type.String({ description: "沙箱里要发布的目录：根部有 index.html 的静态站点或构建产物（如 /home/user/projects/app/dist）" }),
-  name: Type.Optional(Type.String({ description: "应用名（英文小写最好，会出现在访问地址里）；同名再次发布会更新同一个应用。传了 appId 时不用填（沿用原名）" })),
+  name: Type.Optional(
+    Type.String({ description: "地址标识：英文小写字母、数字和 -，会出现在访问地址里；同一个标识再次发布会更新同一个应用。传了 appId 时不用填" }),
+  ),
+  title: Type.Optional(
+    Type.String({ description: "显示名：给人看的应用名，用用户的语言（例如「活动报名登记」），出现在侧边栏、卡片和商店。新应用要填；之后不填就沿用原来的显示名" }),
+  ),
   appId: Type.Optional(
     Type.String({ description: "给已有应用发布新版本时传它的 id（open_app_project 返回的 app.id）：别人做的应用也能更新（需要编辑权限），名字与作者不变" }),
   ),
@@ -702,12 +707,11 @@ const saveIntegrationParams = Type.Object({
     type: "object",
     description:
       '认证方式：{ "type": "none" | "api_key" | "bearer" | "basic" | "oauth2" }；api_key 另给 in（"header" | "query"）与 name（参数名）；' +
-      'oauth2 另给 oauth: { authorizeUrl, tokenUrl, scopes: [], clientId, authParams?: {}, tokenAuth: "body" | "basic" }。这里绝不放密钥，凭据由用户在界面里填。',
+      'oauth2 另给 oauth: { authorizeUrl, tokenUrl, scopes: [], clientId, authParams?: {}, tokenAuth: "body" | "basic" }；新建时 clientId 留空 ""，由工作空间所有者在界面里登记，改已有集成时原样带上。这里绝不放密钥，凭据由用户在界面里填。',
   }),
   credentialScope: Type.Optional(Type.Union([Type.Literal("workspace"), Type.Literal("user")], { description: "workspace：整个工作空间共用一份凭据（所有者填）；user：每个人连自己的账号。默认 workspace" })),
   headers: Type.Optional(Type.Record(Type.String(), Type.String(), { description: "固定的非敏感请求头（例如 API 版本）；不能放 Authorization、Cookie 或任何密钥" })),
   actions: Type.Array(integrationActionParam, { maxItems: 50, description: "动作列表，每个动作是一个 HTTP 接口" }),
-  status: Type.Optional(Type.Union([Type.Literal("draft"), Type.Literal("ready")], { description: "draft：还在调试，不给 Agent 提供；ready：试调通过、可以使用。默认 draft" })),
 });
 const getIntegrationParams = Type.Object({
   id: Type.String({ description: "集成 id 或 slug" }),
@@ -1956,7 +1960,7 @@ export async function compileTools(
       description:
         "新建或更新一个系统集成（按 integration-creator 技能的流程起草）。参数就是集成定义；传 id 是更新已有集成（带上完整定义，不是只传改动），每次保存留版本历史。" +
         "定义里不能有任何密钥（Authorization / Cookie / token / secret / key / password 一类的请求头或参数默认值会被拒绝），凭据由用户在界面里填。" +
-        "返回 connectUrl：把它给用户，请用户去那里填凭据或授权。需要用户确认。",
+        "返回 connectUrl：把它给用户，请用户去那里填凭据或授权。新建的集成是草稿，更新保持原来的状态；发布由用户在集成详情里点「发布」。需要用户确认。",
       parameters: saveIntegrationParams,
       executionMode: "sequential",
       async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
@@ -1964,8 +1968,10 @@ export async function compileTools(
         await creatorOn(toolContext);
         const ctx = asUser(toolContext);
         requireEdit(ctx);
-        const { id: targetId, name: rawName, ...definition } = params as typeof params & Record<string, unknown>;
+        const { id: targetId, name: rawName, status: _status, ...rest } = params as typeof params & Record<string, unknown>;
         const old = targetId ? await findIntegration(ctx, targetId) : null;
+        // 发布由人在界面里点（用户反馈：草稿 → 已发布要是明确的操作）：新建一律是草稿，更新沿用原来的状态
+        const definition = { ...rest, status: old?.data.status === "ready" ? "ready" : "draft" };
         if (old && old.permission !== "edit" && old.permission !== "manage") fail(403, "你对系统集成「{name}」只有查看权限，不能修改", { name: old.name });
         const name = String(rawName ?? "").trim() || old?.name || "";
         if (!name) fail(400, "新建系统集成要给一个名称（name）");
@@ -2183,6 +2189,7 @@ export async function compileTools(
         }
         const app = await publishFilesAsApp(toolContext.ctx, cfg!, params.name?.trim() ?? "", files, {
           ...(params.appId ? { appId: params.appId } : {}),
+          ...(params.title?.trim() ? { title: params.title.trim() } : {}),
           ...(source.files ? { source: source.files } : {}),
           ...(params.changes ? { changes: params.changes } : {}),
           description: params.description,

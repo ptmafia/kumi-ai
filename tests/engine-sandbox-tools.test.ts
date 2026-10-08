@@ -113,18 +113,27 @@ const invocation: AgentHarnessToolInvocation = {
   setMemo: async () => {},
 };
 
-test("compileTools：开启 sandboxTools 且配置了执行服务时产出 bash/read/write/edit；bash/write/edit 需审批、read 免", async () => {
+test("compileTools：开启 sandboxTools 且配置了执行服务时产出 bash/read/write/edit；默认都免确认（只作用于隔离的沙箱，K-08）", async () => {
   await setWorkspaceSandbox(executorUrl, "tok");
   const tc = tcFor(sandboxAgent.id);
   const names = (await compileTools(tc)).map((t) => t.name);
   for (const n of ["bash", "read", "write", "edit"]) assert.ok(names.includes(n), `缺少 ${n}`);
-  assert.equal(await toolNeedsApproval(tc, "bash"), true);
-  assert.equal(await toolNeedsApproval(tc, "write"), true);
-  assert.equal(await toolNeedsApproval(tc, "edit"), true);
-  assert.equal(await toolNeedsApproval(tc, "read"), false);
+  for (const n of ["bash", "write", "edit", "read"]) assert.equal(await toolNeedsApproval(tc, n), false, n);
   assert.equal(tc.labels.get("bash"), "执行命令");
   assert.equal(tc.idempotent?.get("read"), true);
   assert.equal(tc.idempotent?.get("bash"), false);
+});
+
+test("K-08：Agent 打开「沙箱里的操作也要确认」（sandboxConfirm）时 bash/write/edit 要确认、read 仍免；运行中改设置下一次调用就生效", async () => {
+  await setWorkspaceSandbox(executorUrl, "tok");
+  const strict = await makeAgent({ sandboxConfirm: true } as Partial<AgentConfig>);
+  const tc = tcFor(strict.id);
+  await compileTools(tc);
+  for (const n of ["bash", "write", "edit"]) assert.equal(await toolNeedsApproval(tc, n), true, n);
+  assert.equal(await toolNeedsApproval(tc, "read"), false);
+  const { updateResource } = await import("../server/store");
+  await updateResource(ctx, strict.id, strict.name, { ...strict.data, sandboxConfirm: false });
+  assert.equal(await toolNeedsApproval(tc, "bash"), false, "按 Agent 最新配置判定");
 });
 
 test("compileTools：未开启 sandboxTools，或没配执行服务，都不产出内置工具", async () => {
@@ -285,6 +294,24 @@ test("Cloudflare 模式（平台内置）：桥接 Worker 地址 / Token / 预�
     });
     delete process.env.CF_SANDBOX_TOKEN;
     assert.equal(parseSandboxSettings(JSON.stringify({ sandboxMode: "cloudflare", sandboxUrl: "https://old.example.com/" }), "old-secret"), undefined);
+  } finally {
+    for (const k of ["CF_SANDBOX_URL", "CF_SANDBOX_TOKEN", "CF_SANDBOX_PREVIEW_DOMAIN"]) if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k];
+  }
+});
+
+test("K-22：平台配置了 Cloudflare 执行服务时，没设置过执行服务的工作空间默认用它（开箱即用）；自带 E2B / 自建照常优先", async () => {
+  const { parseSandboxSettings } = await import("../server/engine/sandbox");
+  const saved = { ...process.env };
+  try {
+    Object.assign(process.env, { CF_SANDBOX_URL: "https://sbx.example.workers.dev/", CF_SANDBOX_TOKEN: "cf-token" });
+    const hosted = { mode: "external", provider: "cloudflare", url: "https://sbx.example.workers.dev/", token: "cf-token" };
+    assert.deepEqual(parseSandboxSettings("{}", undefined), hosted, "新工作空间");
+    assert.deepEqual(parseSandboxSettings(null, undefined), hosted);
+    assert.deepEqual(parseSandboxSettings(JSON.stringify({ sandboxMode: "external", sandboxUrl: "" }), undefined), hosted, "选过自建但没填地址：同样回落到平台托管");
+    assert.deepEqual(parseSandboxSettings(JSON.stringify({ sandboxMode: "external", sandboxUrl: "https://mine.example.com/" }), "tok"), { mode: "external", url: "https://mine.example.com/", token: "tok" });
+    assert.equal((parseSandboxSettings(JSON.stringify({ sandboxMode: "e2b" }), "e2b-key") as any).mode, "e2b");
+    for (const k of ["CF_SANDBOX_URL", "CF_SANDBOX_TOKEN"]) delete process.env[k];
+    assert.equal(parseSandboxSettings("{}", undefined), undefined, "平台没配置时仍是未配置");
   } finally {
     for (const k of ["CF_SANDBOX_URL", "CF_SANDBOX_TOKEN", "CF_SANDBOX_PREVIEW_DOMAIN"]) if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k];
   }

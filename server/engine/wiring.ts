@@ -55,7 +55,7 @@ import {
   type ToolContext,
   type McpConfig,
 } from "./tools";
-import { decideApproval } from "./approval";
+import { approvalWaitMs, clearApprovalWait, decideApproval, runTimeLeftMs } from "./approval";
 import { subscribeLaneEvents } from "./events";
 import { registerRun, runContext, runOf } from "./run-context";
 import { acquireHarness, closeSessionHarness } from "./registry";
@@ -702,16 +702,31 @@ async function driveKumiRun(
   // forceRejectPendingApprovals 的注释）。
   // 配置里没有或不合法的时间上限（老数据、内部建的 Agent）回落到默认值：NaN 会让计时器立刻触发、运行一开始就被中止
   const runTimeoutMs = (Number(cfg.timeoutSeconds) > 0 ? Number(cfg.timeoutSeconds) : defaultAgent.timeoutSeconds) * 1000;
-  const timeoutTimer = setTimeout(() => {
-    harnessCancelReasons.set(runId, "已达到运行时间上限");
-    if (harnessRunLanes.has(runId)) abortRunCascade(runId);
-  }, runTimeoutMs);
+  // K-31：运行时间上限不算等人确认的时间（approvalWaitMs）——到点时先看扣掉等待后还剩多少，有剩余就顺延
+  const runStartedAt = Date.now();
+  const timeLeft = (extra = 0) => runTimeLeftMs({ startedAt: runStartedAt, limitMs: runTimeoutMs + extra, waitedMs: approvalWaitMs(runId), now: Date.now() });
+  let timeoutTimer!: ReturnType<typeof setTimeout>;
+  const armTimeout = (ms: number) => {
+    timeoutTimer = setTimeout(() => {
+      const left = timeLeft();
+      if (left > 0) return armTimeout(left);
+      harnessCancelReasons.set(runId, "已达到运行时间上限");
+      if (harnessRunLanes.has(runId)) abortRunCascade(runId);
+    }, ms);
+  };
+  armTimeout(runTimeoutMs);
   // 硬看门狗：中止只是信号——工具不理会中止（外部命令、没接信号的请求）时 drive 会一直等。
   // 超过上限再宽限 RUN_WATCHDOG_GRACE_MS 还没落定，就强制落定，释放会话锁与并发槽位。
-  const watchdogTimer = setTimeout(() => {
-    if (harnessRuns.has(runId)) void forceFinishStuckRun(ctx, runId, sessionId);
-  }, runTimeoutMs + RUN_WATCHDOG_GRACE_MS);
-  watchdogTimer.unref();
+  let watchdogTimer!: ReturnType<typeof setTimeout>;
+  const armWatchdog = (ms: number) => {
+    watchdogTimer = setTimeout(() => {
+      const left = timeLeft(RUN_WATCHDOG_GRACE_MS);
+      if (left > 0) return armWatchdog(left);
+      if (harnessRuns.has(runId)) void forceFinishStuckRun(ctx, runId, sessionId);
+    }, ms);
+    watchdogTimer.unref();
+  };
+  armWatchdog(runTimeoutMs + RUN_WATCHDOG_GRACE_MS);
 
   // 限制 A：等收尾的上限。收尾卡住时让这次运行失败并保留 needsResume，而不是
   // 让这个会话之后的每条消息都无限期卡在收尾上。
@@ -1092,6 +1107,7 @@ async function driveKumiRun(
     } finally {
       clearTimeout(timeoutTimer);
       clearTimeout(watchdogTimer);
+      clearApprovalWait(runId);
       if (stopCommandPoll) await stopCommandPoll().catch(() => undefined);
       if (unsubscribe) unsubscribe();
       // 前置项 4：MCP 连接必须由调用方在 try/finally 里关闭——AgentHarness 没有

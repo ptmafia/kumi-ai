@@ -459,16 +459,17 @@ test("授权期间编辑者把基础地址改到别的主机、或改了 Client 
   const cur2 = await load(owner, id);
   assert.equal((await call(ALICE, `/resources/${id}`, "PUT", { kind: "integration", name: cur2.name, data: { ...cur2.data, baseUrl: otherHost + "/v2" } })).status, 200);
   assert.equal((await callback(`code=${s2.code}&state=${s2.state}`, s2.cookie)).status, 200);
-  // Client ID 被改：拒绝
+  // Client ID 被改：拒绝；换 Client ID 时旧应用签发的 token 一并清空（K-02），授权回调也不会写回
   const s3 = await start(OWNER, id, "workspace");
   const cur3 = await load(owner, id);
   const changed = { ...cur3.data, auth: { ...cur3.data.auth, oauth: { ...cur3.data.auth.oauth, clientId: "cid-other" } } };
+  assert.ok((await wsEnvelope(id))?.oauth?.accessToken, "改之前有 token");
   assert.equal((await call(ALICE, `/resources/${id}`, "PUT", { kind: "integration", name: cur3.name, data: changed })).status, 200);
-  const before = (await wsEnvelope(id)).oauth.accessToken;
+  assert.equal((await wsEnvelope(id))?.oauth, undefined, "换 Client ID 后旧 token 清空");
   const m = fake.calls.length;
   assert.equal((await callback(`code=${s3.code}&state=${s3.state}`, s3.cookie)).status, 409);
   assert.equal(fake.calls.length, m);
-  assert.equal((await wsEnvelope(id)).oauth.accessToken, before, "已有 token 不被覆盖");
+  assert.equal((await wsEnvelope(id))?.oauth, undefined, "回调被拒，不写回 token");
 });
 
 // pg / mysql：刷新锁住凭据所在的行时，另一边在「保存集成说明」（updateAsset：先锁 assets 行再改明细行）。

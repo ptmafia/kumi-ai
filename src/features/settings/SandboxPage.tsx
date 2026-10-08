@@ -12,9 +12,9 @@ import { sandboxPayload, validateSandboxForm, type SandboxForm } from "./sandbox
 
 /**
  * 设置 · 执行服务（沙箱）：三种模式选一（sandboxForm.ts）。
- *   - E2B（内置）：只填 E2B API Key 与可选模板，Agent 的沙箱工具与技能脚本直接在 E2B 云沙箱里执行；
- *   - Cloudflare（内置）：平台在服务端配好了桥接 Worker，工作空间选中即用，不填任何东西；
- *   - 自建执行服务：URL + Token（docs/SANDBOX.md 协议）。
+ *   - 平台托管（Cloudflare）：平台在服务端配好了桥接 Worker，开通时是默认（K-22），不填任何东西；
+ *   - E2B（自带 API Key，高级）：只填 E2B API Key 与可选模板；
+ *   - 自建执行服务（高级）：URL + Token（docs/SANDBOX.md 协议）。
  * 密钥只写不读，留空表示保持不变。提交门槛、重入保护、离开确认与之前一致。只有所有者进得来。
  */
 export function SandboxPage({ data, refresh }: { data: Bootstrap; refresh: () => Promise<void> }) {
@@ -73,7 +73,7 @@ export function SandboxPage({ data, refresh }: { data: Bootstrap; refresh: () =>
     <>
       <SettingsHeader
         title={t("执行服务")}
-        description={t("Agent 的沙箱工具（bash / 读写文件）与技能脚本都在这里配置的沙箱里执行。留空时仍可使用技能正文和引用文件。")}
+        description={t("Agent 执行命令、读写文件和运行技能脚本都在这里的隔离环境里进行。")}
       />
       <form
         noValidate
@@ -86,7 +86,7 @@ export function SandboxPage({ data, refresh }: { data: Bootstrap; refresh: () =>
       >
         <SandboxFields form={form} hasKey={data.settings.hasSandboxKey} cloudflareAvailable={!!data.settings.cloudflare?.sandbox} error={error} onChange={set} />
         <p className="m-0 rounded-md bg-surface-2 px-3 py-2 text-ui text-ink-2">
-          {t("bash、写文件、编辑文件和运行脚本每次都需要在会话中确认；读文件不需要确认。Kumi 本身不会运行上传的 Shell、Python 或 JavaScript。")}
+          {t("沙箱里执行命令、读写文件默认不用逐次确认（可以在 Agent 的「沙箱工具」里改），运行技能脚本每次都要确认。Kumi 本身不会运行上传的 Shell、Python 或 JavaScript。")}
         </p>
         <div className="flex items-center gap-3">
           <Button type="submit" disabled={!canSubmit}>

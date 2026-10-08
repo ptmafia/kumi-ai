@@ -93,7 +93,7 @@ test("ApprovalSection：白名单显示可读名称和原始名，说明只能�
   assert.doesNotMatch(viewer, /恢复询问/);
 });
 
-test("integrationTags：草稿 / 可用、动作数、认证方式（协议名不翻译）", () => {
+test("integrationTags：草稿 / 已发布、动作数、认证方式（协议名不翻译）", () => {
   assert.deepEqual(integrationTags({ data: { status: "draft", actions: [{ name: "a" }], auth: { type: "oauth2" } } } as any), {
     draft: true,
     statusLabel: "草稿",
@@ -102,7 +102,7 @@ test("integrationTags：草稿 / 可用、动作数、认证方式（协议名�
   });
   assert.deepEqual(integrationTags({ data: { status: "ready", actions: [{ name: "a" }, { name: "b" }], auth: { type: "none" } } } as any), {
     draft: false,
-    statusLabel: "可用",
+    statusLabel: "已发布",
     actionsText: "2 个动作",
     authLabel: "无需认证",
   });
@@ -127,7 +127,7 @@ test("CapabilitySection：系统集成一组——名称、状态、动作数、
   assert.match(html, /2 个动作/);
   assert.match(html, /OAuth 2\.0/);
   assert.match(html, /Bearer Token/);
-  assert.match(html, /可用/);
+  assert.match(html, /已发布/);
   assert.equal(html.match(/草稿，运行时不提供/g)?.length, 1);
   assert.ok(html.match(/<button[^>]*aria-label="Notion 草稿"[^>]*>/), "草稿也能勾选");
   const empty = renderToStaticMarkup(h(CapabilitySection, { form: form(), readOnly: false, data, agentId: "a" }));

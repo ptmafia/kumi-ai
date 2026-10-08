@@ -68,3 +68,22 @@ export function RunErrorItem({ message, onRetry, retryLabel = t("重试") }: { m
     </div>
   );
 }
+
+/** 发布应用没有成功（K-37）：原因 + 重试（让 Agent 修正后重新发布），代替发布卡片 */
+export function PublishFailedCard({ reason, onRetry }: { reason: string; onRetry?: () => void }) {
+  return (
+    <div role="alert" className="flex max-w-xl items-center gap-3 rounded-lg border border-err-border bg-err-surface px-3 py-2.5 text-err-fg">
+      <CircleAlert className="size-4 shrink-0" />
+      <div className="min-w-0 flex-1">
+        <p className="m-0 text-ui font-medium">{t("应用没有发布成功")}</p>
+        {reason && <p className="m-0 text-caption break-words">{serverText(reason)}</p>}
+      </div>
+      {onRetry && (
+        <Button variant="secondary" size="sm" onClick={onRetry}>
+          <RotateCcw />
+          {t("重试")}
+        </Button>
+      )}
+    </div>
+  );
+}

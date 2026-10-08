@@ -18,12 +18,12 @@ import {
 } from "@earendil-works/pi-agent-core";
 import { repo, tx } from "../db/data-source.ts";
 import { SessionSandboxes, Workspaces } from "../db/entities.ts";
-import { decrypt, sha, type Context } from "../store";
+import { decrypt, resource, sha, type Context } from "../store";
 import { skillFile } from "../skills";
 import { openSandboxEnv } from "./sandbox-env";
 import { platformCloudflareSandbox } from "./cloudflare-platform";
 import { E2B_DEFAULT_TEMPLATE, E2B_IDLE_MS, E2bSandboxPool, realE2bBackend, type E2bBackend, type E2bSandboxStore } from "./e2b-env";
-import type { Resource, SkillConfig } from "../../shared/types";
+import type { AgentConfig, Resource, SkillConfig } from "../../shared/types";
 import type { ToolContext } from "./tools";
 
 /** 沙箱里技能包所在的目录（相对沙箱 cwd）。 */
@@ -60,14 +60,23 @@ export function parseSandboxSettings(settingsJson: string | null | undefined, se
     if (!secret) return undefined;
     return { mode: "e2b", apiKey: secret, template: String(raw.e2bTemplate || "").trim() || E2B_DEFAULT_TEMPLATE };
   }
-  if (raw.sandboxMode === "cloudflare") {
-    // 平台内置：桥接 Worker 的地址与 token 在服务端 env，工作空间只选模式（存的旧地址 / 密钥不再使用）
-    const cf = platformCloudflareSandbox();
-    return cf ? { mode: "external", provider: "cloudflare", url: cf.url, token: cf.token, ...(cf.previewDomain ? { previewDomain: cf.previewDomain } : {}) } : undefined;
-  }
+  if (raw.sandboxMode === "cloudflare") return platformHosted();
   const url = String(raw.sandboxUrl ?? "");
-  if (!url) return undefined;
+  // 没设置过（或选了自建却没填地址）：平台配置了托管执行服务就用它（K-22，开箱即用），否则视为未配置
+  if (!url) return platformHosted();
   return { mode: "external", url, ...(secret ? { token: secret } : {}) };
+}
+
+/** 平台托管的执行服务（Cloudflare 桥接 Worker）：地址与 token 在服务端 env，工作空间只选模式（存的旧地址 / 密钥不再使用） */
+function platformHosted(): SandboxSettings | undefined {
+  const cf = platformCloudflareSandbox();
+  return cf ? { mode: "external", provider: "cloudflare", url: cf.url, token: cf.token, ...(cf.previewDomain ? { previewDomain: cf.previewDomain } : {}) } : undefined;
+}
+
+/** 设置页显示的模式（K-22）：存了 e2b / cloudflare 就是它；自建填了地址是 external；都没有时平台托管可用就是 cloudflare */
+export function effectiveSandboxMode(raw: StoredSandboxSettings): "e2b" | "cloudflare" | "external" {
+  if (raw.sandboxMode === "e2b" || raw.sandboxMode === "cloudflare") return raw.sandboxMode;
+  return !raw.sandboxUrl && platformCloudflareSandbox() ? "cloudflare" : "external";
 }
 
 /** 工作空间的执行服务配置；未配置返回 undefined。 */
@@ -266,7 +275,22 @@ export function mergeSkillLists(sandbox: Skill[] | undefined, fallback: Skill[])
 type SandboxTool = AgentHarnessTool<ToolContext>;
 
 const SANDBOX_TOOL_LABELS: Record<string, string> = { bash: "执行命令", read: "读取文件", write: "写入文件", edit: "编辑文件" };
-const NEEDS_APPROVAL = new Set(["bash", "write", "edit"]);
+/** 打开 Agent 的「沙箱里的操作也要确认」（sandboxConfirm）时才要确认的工具；read 始终免确认 */
+const CONFIRMABLE = new Set(["bash", "write", "edit"]);
+
+/**
+ * 沙箱工具要不要确认（K-08）：它们只作用于隔离的沙箱，默认免确认；Agent 打开 sandboxConfirm 才逐次确认。
+ * 每次调用都读 Agent 最新配置（运行中改了设置，下一次调用就生效）；读不到 Agent 时按要确认处理。
+ * 中断重试守卫排在这个判定之前（server/engine/approval.ts）：结果未知的同参数重调仍然先问人，Solo 下直接拒绝。
+ */
+async function sandboxNeedsApproval(tc: ToolContext, name: string): Promise<boolean> {
+  if (!CONFIRMABLE.has(name)) return false;
+  try {
+    return ((await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig).sandboxConfirm === true;
+  } catch {
+    return true;
+  }
+}
 
 /**
  * harness 内置四件套 → Kumi 工具：toolContext.env 缺失（沙箱没开起来）时返回 isError 结果而不是抛错；
@@ -276,7 +300,7 @@ export function createSandboxTools(tc: ToolContext): SandboxTool[] {
   const builtins = [createBashTool(), createReadTool(), createWriteTool(), createEditTool()] as unknown as SandboxTool[];
   return builtins.map((t) => {
     tc.labels.set(t.name, SANDBOX_TOOL_LABELS[t.name] ?? t.name);
-    tc.approvalPolicy.set(t.name, () => NEEDS_APPROVAL.has(t.name));
+    tc.approvalPolicy.set(t.name, () => sandboxNeedsApproval(tc, t.name));
     (tc.idempotent ??= new Map()).set(t.name, t.name === "read");
     const wrapped: SandboxTool = {
       ...t,

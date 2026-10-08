@@ -62,10 +62,15 @@ export function MemorySection({ form, readOnly }: SectionProps) {
         </SwitchRow>
         <SwitchRow
           title={FIELD_LABEL.sandboxTools}
-          description={t("给 Agent 加上 bash、读文件、写文件、编辑文件四个工具，在「设置 → 执行服务」配置的沙箱里运行；除读文件外每次都要你确认。没配置执行服务时不生效。")}
+          description={t("给 Agent 加上执行命令、读文件、写文件、编辑文件四个工具，在「设置 → 执行服务」的隔离沙箱里运行，默认不用你逐次确认（每一步都能在会话里查看）；发布应用、写外部系统仍然要确认。没配置执行服务时不生效。")}
         >
           <Switch checked={d.sandboxTools} onCheckedChange={(v) => form.set("sandboxTools", v)} aria-label={FIELD_LABEL.sandboxTools} {...guard} />
         </SwitchRow>
+        {d.sandboxTools && (
+          <SwitchRow title={FIELD_LABEL.sandboxConfirm} description={t("打开后，沙箱里每次执行命令、写入或编辑文件前都要你确认。")}>
+            <Switch checked={d.sandboxConfirm === true} onCheckedChange={(v) => form.set("sandboxConfirm", v)} aria-label={FIELD_LABEL.sandboxConfirm} {...guard} />
+          </SwitchRow>
+        )}
         <SwitchRow
           title={FIELD_LABEL.skillCreator}
           description={t("带上内置的「技能构建」技能：Agent 可以把一套做法整理成技能包（说明、脚本、参考资料），保存到工作空间并绑定给自己，马上就能用。每次保存都需要你确认。")}

@@ -357,8 +357,10 @@ export type AppAssetData = {
   version: number;
   /** manifest.icon 内联成的 data URL（主应用 CSP 的 img-src 只允许 'self' 与 data:） */
   iconData?: string;
-  /** 同名判断用的规范化应用名（作者 + nameKey 决定「是不是同一个应用」） */
+  /** 同名判断用的规范化应用名（作者 + nameKey 决定「是不是同一个应用」）；也是访问地址里的「地址标识」（K-14） */
   nameKey?: string;
+  /** 改地址之前用过的标识（K-14）：按旧标识再次发布仍更新这个应用（同一会话里的 Agent 还记着旧名字） */
+  formerNameKeys?: string[];
   /** 这一版的构建产物（zip，存在资产文件库）：商店上架快照从它重新发布（spec 2026-10-06 §7） */
   bundleSha: string;
   /** 这一版的项目源码（zip）：在新会话里恢复到沙箱接着改（docs/superpowers/specs/2026-10-07-app-creation-design.md §2）。
@@ -393,6 +395,8 @@ function iconDataOf(m: AppManifest, files: Record<string, Uint8Array>): string |
  * sourceSha：直接沿用已存的源码快照（回滚）。note：写进发布历史（例如回滚到哪一版）。
  */
 export type PublishMeta = {
+  /** 显示名（K-14，可以是中文 / 日文）：资产名、侧边栏、卡片、商店都用它；不给时新应用用地址标识，已有应用沿用原显示名 */
+  title?: string;
   description?: string;
   agentId?: string;
   sessionId?: string;
@@ -505,7 +509,7 @@ async function publishFilesAsAppLocked(
   if (!existing) {
     // 按「作者 + 规范化的应用名」找已有应用（不依赖脚本名格式：命名规则变了也会更新原应用、沿用原脚本名）
     const apps = await workspaceAppAssets(ctx);
-    existing = apps.find((a) => a.data.ownerId === ctx.userId && (a.data.nameKey === key || a.data.scriptName === fresh));
+    existing = apps.find((a) => a.data.ownerId === ctx.userId && (a.data.nameKey === key || a.data.formerNameKeys?.includes(key) || a.data.scriptName === fresh));
     // 脚本名撞上别人的应用（作者哈希碰撞等）：上传之前就拒绝，不覆盖别人的线上内容
     if (apps.some((a) => a.data.scriptName === (existing?.data.scriptName ?? fresh) && a.data.ownerId !== ctx.userId)) fail(409, "应用「{name}」与这个工作空间里其他成员的应用冲突，请换个名字", { name });
   }
@@ -515,7 +519,8 @@ async function publishFilesAsAppLocked(
     const old = await readAppBundle(ctx, existing.id).catch(() => ({}) as Record<string, Uint8Array>);
     if (old[TOOLS_PATH]) files = { ...files, [TOOLS_PATH]: old[TOOLS_PATH] };
   }
-  const title = meta.appId && existing ? existing.name : name.trim().slice(0, 120) || scriptName;
+  // 显示名与地址标识分开（K-14）：给了 title 用 title；没给时已有应用保留原显示名（用户可能改过），新应用用标识
+  const title = (meta.title?.trim() || (existing ? existing.name : name.trim())).slice(0, 120) || scriptName;
   // 没给 manifest（资产库「发布为应用」）时沿用已有的，不把 publish_app 发布的权限与插槽清空
   const manifest = meta.manifest ?? existing?.data.manifest ?? defaultManifest(title, meta.description);
   const iconData = iconDataOf(manifest, files);
@@ -542,6 +547,7 @@ async function publishFilesAsAppLocked(
     ...(meta.sourceAssetId ? { sourceAssetId: meta.sourceAssetId } : {}),
     manifest,
     nameKey: key,
+    ...(existing?.data.formerNameKeys?.length ? { formerNameKeys: existing.data.formerNameKeys } : {}),
     ...(iconData ? { iconData } : {}),
     bundleSha,
     ...(sourceSha ? { sourceSha } : {}),
@@ -582,6 +588,60 @@ async function publishFilesAsAppLocked(
       );
     throw e;
   }
+}
+
+/** 地址标识：小写英文字母、数字和 -，以字母或数字开头，2–40 个字符（会出现在访问地址里） */
+export const APP_ADDRESS_RE = /^[a-z0-9][a-z0-9-]{1,39}$/;
+
+/**
+ * 修改应用的地址标识（K-14）：当前版本的构建产物发布到新地址，记录改成新的脚本名、地址与标识，再删掉旧地址上的脚本
+ * （旧地址失效）。显示名、版本、分享、安装都不变；旧标识记进 formerNameKeys，之后按旧标识发布仍更新这个应用。
+ * 要对应用有编辑权限；与发布同一把锁（不和正在进行的发布交错）。
+ */
+export async function changeAppAddress(ctx: Context, assetId: string, address: string): Promise<Resource<AppAssetData>> {
+  const cfg = await requirePublishSettings(ctx);
+  const a = (await resource(ctx, assetId, "artifact")) as Resource<AppAssetData>;
+  if (a.data.format !== "app") fail(400, "这不是应用");
+  if (a.permission !== "edit" && a.permission !== "manage") fail(403, "你对这个应用只有查看权限，不能修改地址");
+  const slug = address.trim().toLowerCase();
+  if (!APP_ADDRESS_RE.test(slug)) fail(400, "地址标识只能用小写英文字母、数字和 -，2–40 个字符");
+  return withPublishLock(appLockKey(ctx.workspaceId, a), undefined, async () => {
+    const cur = (await resource(ctx, assetId, "artifact")) as Resource<AppAssetData>;
+    if (cur.data.unpublishedAt) fail(400, "应用已下线，不能修改地址");
+    const oldKey = cur.data.nameKey ?? nameKeyOf(cur.name);
+    if (oldKey === slug) fail(400, "新地址和现在的一样");
+    const scriptName = publishScriptName(ctx.workspaceId, cur.data.ownerId, slug);
+    const apps = await workspaceAppAssets(ctx);
+    const taken = apps.some(
+      (x) => x.id !== cur.id && (x.data.scriptName === scriptName || (x.data.ownerId === cur.data.ownerId && (x.data.nameKey === slug || x.data.formerNameKeys?.includes(slug)))),
+    );
+    if (taken) fail(409, "地址「{address}」已经被另一个应用用了，请换一个", { address: slug });
+    const files = await readAppBundle(ctx, cur.id);
+    const latest = cur.data.history?.at(-1);
+    const r = await publishStaticSite(cfg, scriptName, files, { spa: latest?.spa ?? true });
+    const data: AppAssetData = {
+      ...cur.data,
+      scriptName,
+      url: r.url,
+      nameKey: slug,
+      formerNameKeys: [...new Set([...(cur.data.formerNameKeys ?? []), oldKey])].filter((k) => k !== slug).slice(-20),
+    };
+    let updated: Resource<AppAssetData>;
+    try {
+      // 不走 updateResource：它的应用不变量禁止改脚本名（防止借下线覆盖别的空间的线上应用）；这里的新脚本名由本空间前缀
+      // + 作者 + 新标识生成，权限上面已经查过
+      updated = toResource(await updateAsset(ctx, cur.id, { name: cur.name, data, kind: "app" })) as Resource<AppAssetData>;
+    } catch (e) {
+      // 记录没改成：新地址上的脚本撤掉，旧地址照常可用
+      await deletePublishedScript(cfg, scriptName).catch(() => undefined);
+      throw e;
+    }
+    await deletePublishedScript(cfg, cur.data.scriptName).catch((err) =>
+      console.warn(`[publish] 改地址后删除旧脚本 ${cur.data.scriptName} 失败：` + (err instanceof Error ? err.message : String(err))),
+    );
+    await audit(ctx, "app.address", cur.id, { from: oldKey, to: slug });
+    return updated;
+  });
 }
 
 /** 应用某一版的构建产物（发布时存的 zip）还原成 { "/路径": 内容 }；sha 缺省为当前版本。 */

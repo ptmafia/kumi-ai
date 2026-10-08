@@ -344,22 +344,37 @@ export async function updateResource(
   return toResource(updated);
 }
 /**
- * 改系统集成（通用 PUT、回滚、AI 的 save_integration 都经过这里）：slug 查重；baseUrl 或 OAuth 令牌地址换了来源（协议 / 主机 / 端口）时，
+ * 改系统集成（通用 PUT、回滚、AI 的 save_integration 都经过这里）：slug 查重；baseUrl 或 OAuth 令牌地址换了来源（协议 / 主机 / 端口）、或换了 OAuth Client ID 时，
  * 全空间密钥清空（同一次请求里给了新密钥就用新的）、每个人的凭据全部删除——已有的凭据不能被带去新主机（与 MCP 改地址后回到未验证同一思路）。
  */
 async function updateIntegration(ctx: Context, old: Resource, name: string, data: any, secret?: string) {
   const { originOf } = await import("./integrations/schema.ts");
-  return transaction(async () => {
+  // 草稿 → 已发布：所有更新路径都过同一套发布前检查（server/integrations/publish.ts），不满足就拒绝；状态切换写审计
+  const publishing = old.data?.status !== "ready" && data?.status === "ready";
+  const unpublishing = old.data?.status === "ready" && data?.status === "draft";
+  if (publishing) {
+    const { publishProblems } = await import("./integrations/publish.ts");
+    const { problems } = await publishProblems(ctx, { ...old, data } as Resource<any>);
+    if (problems.length) fail(409, problems[0]);
+  }
+  const out = await transaction(async () => {
     await lockTree(ctx.workspaceId);
     await assertSlugFree(ctx, data?.slug, old.id);
     // 锁内重读：比较的是此刻库里的地址，并发的另一次修改已经提交的话以它为准
     const current = await resource(ctx, old.id);
-    // OAuth 令牌地址同理：刷新时 refresh token 与 clientSecret 会发到那里
-    const moved = originOf(current.data?.baseUrl) !== originOf(data?.baseUrl) || originOf(current.data?.auth?.oauth?.tokenUrl) !== originOf(data?.auth?.oauth?.tokenUrl);
+    // OAuth 令牌地址同理：刷新时 refresh token 与 clientSecret 会发到那里。
+    // 换了 Client ID（K-02）：旧应用签发的 token、旧的 Client Secret 对新应用都没用，一并清空
+    const moved =
+      originOf(current.data?.baseUrl) !== originOf(data?.baseUrl) ||
+      originOf(current.data?.auth?.oauth?.tokenUrl) !== originOf(data?.auth?.oauth?.tokenUrl) ||
+      (current.data?.auth?.oauth?.clientId ?? "") !== (data?.auth?.oauth?.clientId ?? "");
     const updated = await updateAsset(ctx, old.id, { name, data, secret: moved && secret === undefined ? "" : secret, kind: "integration" });
     if (moved) await repo(IntegrationCredentials).delete({ integrationId: old.id, workspaceId: ctx.workspaceId });
     return updated;
   });
+  if (publishing) await audit(ctx, "integration.publish", old.id, {});
+  if (unpublishing) await audit(ctx, "integration.unpublish", old.id, {});
+  return out;
 }
 /** 限定了 Agent 的 API Key 是否能碰这个 Agent 的东西（不在范围内的会话 / 运行一律当作不存在） */
 export const inAgentScope = (ctx: Context, agentId: string) => !ctx.agentScope?.length || ctx.agentScope.includes(agentId);
@@ -451,6 +466,8 @@ export const agentSchema = z.object({
   artifactEnabled: z.boolean().default(true),
   /** Phase 9：给 Agent 装上 harness 内置 bash / read / write / edit（在工作空间配置的执行服务沙箱里跑）。默认关。 */
   sandboxTools: z.boolean().default(false),
+  /** 沙箱里的执行命令、写入 / 编辑文件也逐次确认（K-08）。默认关：沙箱是隔离的，发布应用、写外部系统等仍各自确认。 */
+  sandboxConfirm: z.boolean().default(false),
   /** 允许 Agent 自己创建技能：带上内置 skill-creator 技能与 create_skill 工具。默认关。 */
   skillCreator: z.boolean().default(false),
   /** 允许 Agent 创建系统集成：带上内置 integration-creator 技能与 save / get / test_integration 工具（server/engine/tools.ts）。默认关。 */
@@ -460,7 +477,8 @@ export const agentSchema = z.object({
   maxTurns: z.number().int().min(1).max(200).default(12),
   maxTokens: z.number().int().min(256).max(32000).default(4096),
   timeoutSeconds: z.number().int().min(15).max(7200).default(180),
-  approvalTimeoutSeconds: z.number().int().min(30).max(3600).default(300),
+  /** 单次审批等不到人就自动拒绝的时限（K-31：默认 30 分钟，业务用户会离开座位；运行时间上限不算等人的时间） */
+  approvalTimeoutSeconds: z.number().int().min(30).max(3600).default(1800),
   autoApprove: z.array(z.string().max(80)).max(40).default([]),
   subAgentIds: z.array(z.string()).max(5).default([]),
   reasoningLevel: z
@@ -560,6 +578,8 @@ export const artifactSchema = z.discriminatedUnion("format", [
     iconData: z.string().max(100_000).regex(/^data:image\/(svg\+xml|png|jpeg|webp);base64,/).optional(),
     bundleSha: z.string().regex(/^[a-f0-9]{64}$/),
     nameKey: z.string().max(200).optional(),
+    /** 改过地址之前用过的标识（K-14）：按旧标识发布仍更新这个应用 */
+    formerNameKeys: z.array(z.string().max(200)).max(20).optional(),
     ...artifactBase,
   }),
 ]);

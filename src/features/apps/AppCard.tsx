@@ -15,12 +15,15 @@ export function AppCard({
   onShare,
   onUninstall,
   onIterate,
+  onPreview,
 }: {
   app: AppSummary;
   onOpen: () => void;
   onShare?: () => void;
   onUninstall?: () => void;
   onIterate?: () => void;
+  /** K-39：安装前先看看（说明、作者、版本、需要的权限） */
+  onPreview?: () => void;
 }) {
   const stage = stageOf(app);
   return (
@@ -52,6 +55,11 @@ export function AppCard({
         {!app.available && app.installed && onUninstall && (
           <Button size="sm" variant="secondary" onClick={onUninstall}>
             {t("卸载")}
+          </Button>
+        )}
+        {onPreview && (
+          <Button size="sm" variant="ghost" onClick={onPreview}>
+            {t("详情")}
           </Button>
         )}
         {onIterate && (

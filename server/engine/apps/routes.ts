@@ -5,14 +5,14 @@ import { z } from "zod";
 import { audit, fail, parse, requireEdit, resources, type Context } from "../../store";
 import { appHistory, createReadiness, saveAsTemplate, startAppBuild } from "./creation";
 import { dismissBuild, listBuilds } from "./builds";
-import { rollbackApp } from "../cloudflare-publish";
+import { APP_ADDRESS_RE, changeAppAddress, rollbackApp } from "../cloudflare-publish";
 import { createListing, delistListing, isPlatformAdmin, listStore, relistListing, updateListing } from "./store";
 import { invokeCapability, isStreamingCapability } from "./capabilities";
 import { catalog, getInstall, install, loadApp, parseAppRef, reorderPinned, summaryOf, uninstall, updateInstall } from "./installs";
 import { scopeLabel } from "./manifest";
 import { sseHeartbeatMs } from "../run-follow";
 import { requestLocale } from "../../locale";
-import type { Locale } from "../../../shared/i18n/index.ts";
+import { msg, type Locale } from "../../../shared/i18n/index.ts";
 
 type Helpers = {
   send: (res: ServerResponse, data: unknown, status?: number) => void;
@@ -76,6 +76,17 @@ export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, c
       h.send(res, await createReadiness(ctx));
       return true;
     }
+    // K-38：编辑者做应用遇到前置条件没满足，请所有者开启（与 K-02 同一机制：setup_request 通知，点开去设置）
+    if (parts[1] === "create" && parts[2] === "setup-request" && parts.length === 3 && method === "POST") {
+      requireEdit(ctx);
+      if (ctx.role === "owner") fail(400, "你就是工作空间所有者，可以直接完成设置");
+      const r = await createReadiness(ctx);
+      const missing = r.missing.filter((m) => m === "publish_disabled" || m === "sandbox_missing");
+      const { requestOwnerSetup } = await import("../../assets/notifications");
+      const sent = await requestOwnerSetup(ctx, { assetId: null, data: { topic: "apps", missing, settings: missing[0] === "sandbox_missing" ? "sandbox" : "publish" } });
+      h.send(res, { sent });
+      return true;
+    }
     if (parts[1] === "create" && parts.length === 2 && method === "POST") {
       const b = parse(
         z
@@ -126,6 +137,16 @@ export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, c
     return true;
   }
   // 版本历史、回滚、存为团队模板（spec 2026-10-07-app-creation-design.md §2.4、§5）：只对空间应用，应用令牌不能调用
+  // 修改地址标识（K-14）：旧地址失效，显示名不变
+  if (parts[2] === "address" && parts.length === 3 && method === "POST") {
+    if (limit) fail(403, "应用令牌不能调用这个接口");
+    if (!ref.startsWith("res:")) fail(400, "商店应用不能修改地址");
+    requireEdit(ctx);
+    const b = parse(z.object({ address: z.string().trim().toLowerCase().regex(APP_ADDRESS_RE, msg("地址标识只能用小写英文字母、数字和 -，2–40 个字符")) }).strict(), await h.json(req, 1000));
+    await changeAppAddress(ctx, ref.slice(4), b.address);
+    h.send(res, await appDetail(ctx, ref, requestLocale(req)));
+    return true;
+  }
   if ((parts[2] === "versions" || parts[2] === "rollback" || parts[2] === "template") && parts.length === 3) {
     if (limit) fail(403, "应用令牌不能调用这个接口");
     if (!ref.startsWith("res:")) fail(400, "商店应用没有版本历史");
@@ -154,8 +175,9 @@ export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, c
   // 应用的分享走统一的资产分享（PUT /assets/:id/sharing，docs/superpowers/specs/2026-10-07-asset-governance-design.md §9.3）
   if (parts[2] === "install") {
     if (method === "POST") {
-      const b = parse(z.object({ agentBindings: z.record(z.string(), z.string().max(100)).optional() }).strict(), await h.json(req, 10000));
-      const st = await install(ctx, ref, { agentBindings: b.agentBindings });
+      // K-39：第一次安装时可以选不固定到侧边栏（不传时固定）
+      const b = parse(z.object({ agentBindings: z.record(z.string(), z.string().max(100)).optional(), pinned: z.boolean().optional() }).strict(), await h.json(req, 10000));
+      const st = await install(ctx, ref, { agentBindings: b.agentBindings, ...(b.pinned !== undefined ? { pinned: b.pinned } : {}) });
       await audit(ctx, "app.install", ref, { scopes: st.grantedScopes });
       h.send(res, st);
       return true;

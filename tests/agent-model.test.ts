@@ -44,13 +44,14 @@ test("normalizeAgent：缺省字段补成与服务端 agentSchema 相同的默�
     memoryWrite: false,
     artifactEnabled: true,
     sandboxTools: false,
+    sandboxConfirm: false,
     skillCreator: false,
     integrationCreator: false,
     soloMode: false,
     maxTurns: 12,
     maxTokens: 4096,
     timeoutSeconds: 180,
-    approvalTimeoutSeconds: 300,
+    approvalTimeoutSeconds: 1800,
     autoApprove: [],
     subAgentIds: [],
     reasoningLevel: "off",
@@ -91,7 +92,7 @@ test("draftFromResource：数字字段转成文本；字段集合与 DRAFT_KEYS 
 test("isDirty：老数据缺 artifactEnabled / starters / autoApprove / subAgentIds 等键，与写明默认值的同一份配置比较不算改动", () => {
   const missing = draftFromResource(res({ prompt: "p", color: "violet" }));
   const explicit = draftFromResource(
-    res({ prompt: "p", color: "violet", artifactEnabled: true, starters: [], autoApprove: [], subAgentIds: [], reasoningLevel: "off", approvalTimeoutSeconds: 300 }),
+    res({ prompt: "p", color: "violet", artifactEnabled: true, starters: [], autoApprove: [], subAgentIds: [], reasoningLevel: "off", approvalTimeoutSeconds: 1800 }),
   );
   assert.equal(isDirty(missing, explicit), false);
   assert.equal(isDirty(missing, { ...missing, description: "新描述" }), true);

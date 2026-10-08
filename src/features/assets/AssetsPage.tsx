@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AppWindow, Bot, Brain, ChevronRight, FileText, FileCode, Folder, FolderPlus, MessageSquareText, MessagesSquare, MoreHorizontal, Plug, Sparkles, Table2, Trash2, Wrench, LayoutTemplate, ListChecks } from "lucide-react";
 import { toast } from "sonner";
 import type { Bootstrap, AssetKind, AssetVisibility } from "../../../shared/types";
-import { api, del, patch, post } from "@/api";
+import { api, del, patch, post, workspaceId } from "@/api";
 import { toHash } from "@/app/routes";
 import { go } from "@/app/useRoute";
 import { canRun as canEditRole } from "@/app/permissions";
@@ -20,14 +20,14 @@ import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { formatFullTime, formatListTime } from "@/lib/format";
 import { isImeComposing } from "@/lib/ime";
-import { formatBytes } from "../../../shared/attachments";
 import { ExposureLabel, NameChip, toastTrashed } from "./assetUi";
 import { ShareDialog } from "./ShareDialog";
 import { joinList } from "../connections/model";
 import { TransferDialog } from "./TransferDialog";
 import {
   FOLDER_PICKER_LIMIT,
-  KIND_OPTIONS,
+  kindOptions,
+  PERMISSION_LABEL,
   SCOPE_OPTIONS,
   SCOPE_TITLE,
   TRASHABLE,
@@ -40,7 +40,8 @@ import {
   daysUntilPurge,
   deleteCopy,
   folderPickerPath,
-  itemMeta,
+  itemMetaLine,
+  rememberFolder,
   listPath,
   noTransferCandidatesReason,
   openRoute,
@@ -97,6 +98,8 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
   const [listing, setListing] = useState<Listing>({ status: "loading" });
   const [pending, setPending] = useState<Pending>(null);
   const canWrite = canEditRole(data.workspace.role);
+  const agentNames = new Map(data.resources.filter((r) => r.kind === "agent").map((r) => [r.id, r.name]));
+  const agentName = (id: string) => agentNames.get(id);
   // 成员列表（判断「转移所有权」有没有可以接收的人，日文评审 #18）：只取一次，失败时不禁用（对话框里会再说明）
   const [people, setPeople] = useState<Person[] | null>(null);
   useEffect(() => {
@@ -217,11 +220,11 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
           <FilterChips aria-label={t("范围")} value={scope} onChange={setScope} options={SCOPE_OPTIONS} />
           <span aria-hidden className="h-4 w-px bg-divider" />
           <Select value={kind} onValueChange={(v) => setKind(v as LibraryKindFilter)}>
-            <SelectTrigger size="sm" className="w-40" aria-label={t("类型")}>
+            <SelectTrigger size="sm" className="w-56" aria-label={t("类型")}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {KIND_OPTIONS.map((o) => (
+              {kindOptions({ folderId, scope, q }).map((o) => (
                 <SelectItem key={o.value} value={o.value}>
                   {o.label}
                 </SelectItem>
@@ -274,7 +277,8 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
             <span className="w-4 shrink-0" />
             <span className="min-w-0 flex-1">{t("名称")}</span>
             <span className="hidden w-28 shrink-0 min-[1100px]:block">{t("所有者")}</span>
-            <span className="hidden w-44 shrink-0 min-[1100px]:block">{t("公开范围")}</span>
+            <span className="hidden w-44 shrink-0 min-[1100px]:block">{t("column::分享")}</span>
+            <span className="hidden w-20 shrink-0 min-[1100px]:block">{t("我的权限")}</span>
             <span className="w-36 shrink-0 text-right">{trash ? t("彻底删除倒计时") : t("更新时间")}</span>
             <span className={trash ? "w-40 shrink-0" : "w-8 shrink-0"} />
           </div>
@@ -299,12 +303,14 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
                     </a>
                   )}
                   <span className="truncate text-caption text-ink-3">
-                    {itemMeta(item)}
-                    {item.size > 0 ? ` · ${formatBytes(item.size)}` : ""}
+                    {itemMetaLine(item, agentName)}
                   </span>
                 </span>
                 <span className="hidden w-28 shrink-0 truncate text-caption text-ink-3 min-[1100px]:block">{item.ownerName || "—"}</span>
                 <ExposureLabel item={item} className="hidden w-44 shrink-0 text-caption text-ink-3 min-[1100px]:inline-flex" />
+                <span className="hidden w-20 shrink-0 truncate text-caption text-ink-3 min-[1100px]:block" title={t("我的权限：{permission}", { permission: PERMISSION_LABEL[item.permission] })}>
+                  {PERMISSION_LABEL[item.permission]}
+                </span>
                 {trashed && days != null ? (
                   <span className="w-36 shrink-0 text-right text-caption whitespace-nowrap text-ink-3" title={t("移到回收站：{time}", { time: formatFullTime(time) })}>
                     {purgeCountdown(days)}
@@ -656,6 +662,8 @@ function MoveDialog({ item, onClose, onMoved }: { item: LibraryItem; onClose: ()
     setBusy(true);
     try {
       await patch(`/assets/${item.id}`, { parentId: target, sharing });
+      // K-33：记住这次移入的目录，之后在会话里「存到资产库」默认放进去
+      rememberFolder(workspaceId, target ? { id: target, name: folders?.find((f) => f.id === target)?.name ?? "" } : null);
       toast.success(t("已移动"));
       await onMoved();
       onClose();

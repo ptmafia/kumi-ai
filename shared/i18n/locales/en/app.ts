@@ -188,5 +188,13 @@ const dict: Record<string, string> = {
   "工作空间所有者身份已转让给你": "Workspace ownership was transferred to you",
   "{actor} 把你的角色改为「{role}」": "{actor} changed your role to \"{role}\"",
   "你的角色已改为「{role}」": "Your role was changed to \"{role}\"",
+  "{actor} 请你完成系统集成「{name}」的设置": "{actor} asked you to finish setting up the integration \"{name}\"",
+  "有成员请你完成系统集成「{name}」的设置": "A member asked you to finish setting up the integration \"{name}\"",
+  "有一个操作在等你确认：{name}": "An action is waiting for your approval: {name}",
+  "（{n} 项待确认）": "({n} awaiting approval) ",
+  "{actor} 想做应用，请你开启需要的设置": "{actor} wants to build an app. Turn on the settings it needs.",
+  "有成员想做应用，请你开启需要的设置": "A member wants to build an app. Turn on the settings it needs.",
+  "{actor} 把「{name}」分享到了工作空间": "{actor} shared \"{name}\" with the workspace",
+  "「{name}」已分享到工作空间": "\"{name}\" was shared with the workspace",
 };
 export default dict;

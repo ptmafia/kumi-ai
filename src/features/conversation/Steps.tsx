@@ -88,16 +88,25 @@ export const StepGroup = memo(function StepGroup({ steps, live }: { steps: Step[
       stopped ? t("{n} 个未完成", { n: stopped }) : "",
     ].filter(Boolean);
     return (
-      <button
-        type="button"
-        aria-expanded={false}
-        onClick={() => setExpanded(true)}
-        className="-ml-1.5 inline-flex max-w-full items-center gap-2 self-start rounded-sm px-1.5 py-1 text-ui text-ink-3 outline-none transition-colors duration-120 hover:bg-hover hover:text-ink-2 focus-visible:shadow-focus"
-      >
-        <StatusDot status={sum.failed ? "error" : stopped ? "stopped" : "done"} />
-        <span className="truncate">{[head, ...tail].join(" · ")}</span>
-        <ChevronRight className="size-3.5 shrink-0" />
-      </button>
+      <div className="flex flex-col gap-0.5 self-start">
+        <button
+          type="button"
+          aria-expanded={false}
+          onClick={() => setExpanded(true)}
+          className={cn(
+            "-ml-1.5 inline-flex max-w-full items-center gap-2 self-start rounded-sm px-1.5 py-1 text-ui outline-none transition-colors duration-120 hover:bg-hover focus-visible:shadow-focus",
+            sum.failed ? "text-err-fg" : "text-ink-3 hover:text-ink-2",
+          )}
+        >
+          <StatusDot status={sum.failed ? "error" : stopped ? "stopped" : "done"} />
+          <span className="truncate">{[head, ...tail].join(" · ")}</span>
+          <ChevronRight className="size-3.5 shrink-0" />
+        </button>
+        {/* K-37：失败原因直接写出来，不用展开才看到 */}
+        {sum.firstError && sum.firstError.reason && (
+          <p className="m-0 pl-6 text-caption break-words text-err-fg">{t("{name}失败：{reason}", { name: sum.firstError.name, reason: sum.firstError.reason })}</p>
+        )}
+      </div>
     );
   }
   return (

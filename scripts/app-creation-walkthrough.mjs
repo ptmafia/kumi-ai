@@ -55,7 +55,8 @@ try {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale, ...(storageState ? { storageState } : {}) });
     const page = await ctx.newPage();
     page.on("pageerror", (e) => errors.push(`[${label}] ${e}`));
-    page.on("console", (m) => m.type() === "error" && !/status of (400|401|403|404|409)/.test(m.text()) && errors.push(`[${label}] ${m.text()}`));
+    // 走查里应用发布在假域名上：应用页探测地址（K-40）会得到 ERR_NAME_NOT_RESOLVED，属于环境原因
+    page.on("console", (m) => m.type() === "error" && !/status of (400|401|403|404|409)|ERR_NAME_NOT_RESOLVED/.test(m.text()) && errors.push(`[${label}] ${m.text()}`));
     return page;
   };
   const owner = await mk("owner");

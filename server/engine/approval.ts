@@ -170,6 +170,31 @@ const pending = new Map<string, (verdict: ApprovalVerdict) => void>();
  * 里两处对称的 set/delete）。 */
 const pendingRunIds = new Map<string, string>();
 
+// K-31：等人确认的时间按运行累计（这次运行与它的顶层运行都算），运行时间上限不把它算进去——
+// 否则「单次审批等待上限」再长，也会被 3 分钟的运行时限先截断。
+const waitStarts = new Map<string, { runs: string[]; t: number }>();
+const waitTotals = new Map<string, number>();
+/** 这次运行到现在为止等人确认的总时长（含正在等的） */
+export function approvalWaitMs(runId: string, at = Date.now()): number {
+  let n = waitTotals.get(runId) ?? 0;
+  for (const w of waitStarts.values()) if (w.runs.includes(runId)) n += at - w.t;
+  return n;
+}
+/** 等了这么久还没人确认，就给发起人发一条站内通知（K-31：业务用户会离开页面） */
+let approvalRemindMs = 60_000;
+export function _setApprovalRemindMsForTests(ms: number | undefined) {
+  approvalRemindMs = ms ?? 60_000;
+}
+
+/** 运行结束时清掉累计 */
+export function clearApprovalWait(runId: string): void {
+  waitTotals.delete(runId);
+}
+/** 运行还剩多少时间：已用时间扣掉等人确认的时间 */
+export function runTimeLeftMs(o: { startedAt: number; limitMs: number; waitedMs: number; now: number }): number {
+  return Math.max(0, o.limitMs - (o.now - o.startedAt - o.waitedMs));
+}
+
 /**
  * 审批跨实例（spec Phase 10）：决策可能由另一个实例的 decideApproval 写进 actions 行，本进程的
  * pending 里没有人会被唤醒。钩子在等待期间每 approvalPollMs 读一次自己的 actions 行，
@@ -389,7 +414,7 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
     // decideApproval 都经它 resolve，重复调用无害。计时器只在 resolver 仍登记在
     // pending 里时才生效——decideApproval 取走 resolver（正在落库决策）期间计时器
     // 到点不抢跑，决策方保证之后一定会调用 settle。
-    const windowMs = (cfg.approvalTimeoutSeconds || 300) * 1000;
+    const windowMs = (cfg.approvalTimeoutSeconds || 1800) * 1000;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let resolveVerdict!: (verdict: ApprovalVerdict) => void;
     const verdictPromise = new Promise<ApprovalVerdict>((r) => {
@@ -399,16 +424,23 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
     const settle = (verdict: ApprovalVerdict) => {
       if (settled) return;
       settled = true;
+      const w = waitStarts.get(aid);
+      if (w) {
+        waitStarts.delete(aid);
+        for (const r of w.runs) waitTotals.set(r, (waitTotals.get(r) ?? 0) + (Date.now() - w.t));
+      }
       resolveVerdict(verdict);
     };
     const register = () => {
       pending.set(aid, settle);
       pendingRunIds.set(aid, rid);
+      waitStarts.set(aid, { runs: [...new Set([rid, rootRunOf(rid)])], t: Date.now() });
     };
     const unregister = () => {
       if (pending.get(aid) === settle) {
         pending.delete(aid);
         pendingRunIds.delete(aid);
+        waitStarts.delete(aid);
       }
     };
 
@@ -515,6 +547,18 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
           : {}),
       };
       emit(ctx, rid, "approval_required", required);
+      // K-31：一段时间还没人处理，进发起人的通知中心（点开回到会话）；处理了就不发
+      const remind = setTimeout(() => {
+        if (settled) return;
+        void (async () => {
+          const run = await repo(Runs).findOne({ where: { id: rootRunOf(rid) }, select: { id: true, sessionId: true } });
+          if (!run || settled) return;
+          const { notify } = await import("../assets/notifications");
+          await notify({ workspaceId: ctx.workspaceId, userId: ctx.userId, actorId: "", kind: "approval_pending", assetId: run.sessionId, data: { name: labelFor(name), assetKind: "conversation" } });
+        })().catch(() => undefined);
+      }, approvalRemindMs);
+      remind.unref?.();
+      void verdictPromise.finally(() => clearTimeout(remind));
       const root = rootRunOf(rid);
       // 转发到顶层时标签加子 Agent 名前缀，与 events.ts 转发工具事件的口径一致——
       // 否则审批卡片看不出是哪个子 Agent 要执行这个工具。

@@ -8,7 +8,7 @@
 import { downloadFileAsset } from "../assets/FileAssetPreview";
 import { createElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { api, apiFetch, del, patch, post } from "@/api";
+import { api, apiFetch, del, patch, post, workspaceId } from "@/api";
 import { isPreviewImage, type AttachmentRef } from "../../../shared/attachments";
 import { onAppEvent } from "@/lib/appEvents";
 import type { AgentConfig, Bootstrap, Resource, Session } from "../../../shared/types";
@@ -30,6 +30,8 @@ import type { ApprovalView, ConversationArtifacts, TranscriptData } from "./Tran
 import type { PendingApproval, Turn } from "./types";
 import { useRunStream, type SessionDetail } from "./useRunStream";
 import { useToolLabeler } from "./useToolLabeler";
+import { forgetFolder, lastFolder } from "@/features/assets/library";
+import { summarizeApproval } from "./approvalSummary";
 import { t } from "@/lib/i18n";
 
 const contentOf = (r: Resource) => (r.data as { content: string }).content;
@@ -91,11 +93,20 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
       if (existing) return go({ name: "asset", assetId: existing });
       if (savingMessages.current.has(entryId)) return;
       savingMessages.current.add(entryId);
-      void post<{ id: string; name: string }>("/assets/messages", { sessionId, entryId })
-        .then((a) => {
+      // K-33：默认存进上次移入的目录（目录没了 / 没有权限时退回根目录，并忘掉它）
+      const folder = lastFolder(workspaceId);
+      const save = (parentId: string | null) => post<{ id: string; name: string }>("/assets/messages", { sessionId, entryId, ...(parentId ? { parentId } : {}) });
+      void save(folder?.id ?? null)
+        .catch((e) => {
+          if (!folder) throw e;
+          forgetFolder(workspaceId);
+          return save(null).then((a) => ({ ...a, fallback: true }));
+        })
+        .then((a: { id: string; name: string; fallback?: boolean }) => {
           setSavedMessages((m) => new Map(m).set(entryId, a.id));
+          const where = folder && !a.fallback ? folder.name : "";
           // 标题固定、名字放第二行（一行截断）：长名字不把提示撑高（日文评审 #12）
-          toast.success(t("已存到资产库"), {
+          toast.success(where ? t("已存到资产库的「{folder}」", { folder: where }) : t("已存到资产库"), {
             description: createElement("span", { className: "line-clamp-1 break-all" }, a.name),
             action: { label: t("查看"), onClick: () => go({ name: "asset", assetId: a.id }) },
           });
@@ -365,12 +376,18 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   const retry = canEdit && retryInput && !live.running && !sending ? () => void doSend(retryInput) : undefined;
   // F8：被服务升级中断的运行，「继续」= 发一句固定的话，走普通发送
   const continueRun = canEdit && !live.running && !sending && !session?.archived ? () => void doSend(INTERRUPTED_TEXT.prompt) : undefined;
+  // K-13：连上之后「重试这一步」= 告诉 Agent 已经连接、请重新执行刚才失败的那一步（走普通发送，会话里看得到这句话）
+  const retryConnected =
+    canEdit && !live.running && !sending && !session?.archived
+      ? (name: string) => void doSend(t("我已经连接「{name}」，请重新执行刚才没能完成的那一步。", { name }))
+      : undefined;
 
   const decide = (a: PendingApproval, d: ApprovalDecision) =>
     decideApproval({ post, dismiss: dismissApproval, refreshQuietly: quietRefresh, toastError: (m) => toast.error(m) }, a, d);
   const approvalView = (a: PendingApproval): ApprovalView => ({
     ...approvalOrigin(a, detail?.session.agentId ?? "", (id) => agentOf(id)?.name),
-    timeoutSeconds: agentOf(a.agentId)?.data.approvalTimeoutSeconds ?? 300,
+    timeoutSeconds: agentOf(a.agentId)?.data.approvalTimeoutSeconds ?? 1800,
+    summary: summarizeApproval(a.tool, a.args, data.resources),
   });
   // 重新连接：以接口为准重置（有在途运行就重新订阅）；侧栏的运行状态也可能过期了（例如服务端重启过），一起刷新
   const reconnect = () =>
@@ -416,6 +433,8 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     onReconnect: reconnect,
     reconnecting: live.reconnecting,
     onContinue: continueRun,
+    onRetryConnected: retryConnected,
+    onRetryPublish: retryConnected ? () => void doSend(t("刚才发布应用没有成功，请检查原因、修正后重新发布。")) : undefined,
     imageSrc,
     fileSrc,
     phase: live.phase,

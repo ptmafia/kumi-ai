@@ -171,7 +171,7 @@ export async function updateListing(ctx: Context, listingId: string): Promise<St
     { id: l.id },
     {
       sourceVersion: app.data.version,
-      name: app.data.manifest.name || app.name,
+      name: app.name || app.data.manifest.name,
       description: app.data.manifest.description || app.data.description,
       manifest: JSON.stringify(app.data.manifest),
       iconData: app.data.iconData ?? null,

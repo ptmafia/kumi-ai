@@ -270,7 +270,6 @@ const dict: Record<string, string> = {
   "允许 Agent 把用户明确要求记住的事实写入专属记忆，你可以随时查看和删除。": "Lets the agent save facts the user explicitly asks it to remember into its own memory. You can review and delete them at any time.",
   "先开启「{field}」": "Turn on \"{field}\" first",
   "允许 Agent 把它生成的 HTML 页面（图表、报表、看板等）直接存进资产库，你可以在那里预览、下载和长期保管。": "Lets the agent save the HTML pages it generates (charts, reports, dashboards, and more) directly to the Library, where you can preview, download, and keep them.",
-  "给 Agent 加上 bash、读文件、写文件、编辑文件四个工具，在「设置 → 执行服务」配置的沙箱里运行；除读文件外每次都要你确认。没配置执行服务时不生效。": "Adds four tools—bash, read file, write file, and edit file—that run in the sandbox set up under \"Settings → Execution service\". Every call except read file needs your approval. Has no effect if no execution service is set up.",
   "带上内置的「技能构建」技能：Agent 可以把一套做法整理成技能包（说明、脚本、参考资料），保存到工作空间并绑定给自己，马上就能用。每次保存都需要你确认。": "Adds the built-in \"Skill builder\" skill: the agent can package a way of working into a skill (instructions, scripts, references), save it to the workspace, and attach it to itself right away. Each save needs your approval.",
   "Agent 自己跑完整个任务：工具调用不再等你确认（都记在审计里），子 Agent 也一样；中断过、结果不明的调用不会自动重试。长任务记得调高「最大轮数」和「运行时限」。": "The agent finishes the whole task on its own: tool calls no longer wait for your approval (all are recorded in the audit log), and the same goes for its sub-agents. Interrupted calls with unknown results aren't retried automatically. For long tasks, raise \"Max turns\" and \"Run time limit\".",
   "已开启：工具调用不会再弹出确认": "On: tool calls will no longer ask for approval",
@@ -292,7 +291,6 @@ const dict: Record<string, string> = {
   "开启": "Turn on",
   "另有 {n} 项绑定在你无权查看的目录里，保存时会保留。": "{n} more attached items are in folders you can't view. They're kept when you save.",
   "无需认证": "No authentication",
-  "可用": "Available",
   "1 个动作": "1 action",
   "{n} 个动作": "{n} actions",
   "草稿，运行时不提供": "Draft — not available when the agent runs",
@@ -330,5 +328,8 @@ const dict: Record<string, string> = {
   "你是成员：可以用已发布的 Agent 开始会话、查看配置；新建、编辑、复制和删除需要所有者或编辑者权限。": "You're a member: you can start conversations with published agents and view their settings. Creating, editing, copying, and deleting need owner or editor access.",
   "你是成员：这个 Agent 还是草稿，发布后才能用它开始会话；可以查看全部配置，但不能修改。": "You're a member: this agent is still a draft. You can start conversations with it once it's published. You can view all its settings but not change them.",
   "你是成员：可以使用这个 Agent、查看全部配置，但不能修改。需要编辑请联系工作空间的所有者或编辑者。": "You're a member: you can use this agent and view all its settings, but not change them. To edit, ask a workspace owner or editor.",
+  "给 Agent 加上执行命令、读文件、写文件、编辑文件四个工具，在「设置 → 执行服务」的隔离沙箱里运行，默认不用你逐次确认（每一步都能在会话里查看）；发布应用、写外部系统仍然要确认。没配置执行服务时不生效。": "Gives the agent four tools — run commands, read, write, and edit files — that run in the isolated sandbox from \"Settings → Execution service\". By default they don't ask for your approval each time (every step shows in the conversation); publishing apps and writing to external systems still need approval. Has no effect until an execution service is set up.",
+  "打开后，沙箱里每次执行命令、写入或编辑文件前都要你确认。": "When on, every command, file write, or file edit in the sandbox needs your approval first.",
+  "沙箱里的操作也要确认": "Require approval in the sandbox too",
 };
 export default dict;

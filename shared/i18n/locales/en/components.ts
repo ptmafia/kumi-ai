@@ -42,5 +42,7 @@ const dict: Record<string, string> = {
   "通知（{n} 条未读）": "Notifications ({n} unread)",
   "收起侧栏": "Collapse sidebar",
   "正在加载…": "Loading…",
+  "应用暂时打不开": "The app can't be opened right now",
+  "可能是网络问题，或应用刚发布还没生效。可以重试，或在新窗口里打开看看。": "There may be a network problem, or the app was just published and isn't live yet. Try again, or open it in a new window.",
 };
 export default dict;

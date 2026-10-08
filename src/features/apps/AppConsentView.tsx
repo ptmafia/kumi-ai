@@ -1,6 +1,7 @@
 import { ShieldCheck } from "lucide-react";
 import type { AppDetail } from "../../../shared/types";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { AppIcon } from "./AppIcon";
@@ -17,6 +18,8 @@ export function AppConsentView({
   busy,
   onConfirm,
   onCancel,
+  pin,
+  onPin,
 }: {
   detail: AppDetail;
   bindings: Record<string, string>;
@@ -24,10 +27,15 @@ export function AppConsentView({
   busy: boolean;
   onConfirm: () => void;
   onCancel: () => void;
+  /** K-39：第一次安装时是否固定到侧边栏（让用户选） */
+  pin?: boolean;
+  onPin?: (v: boolean) => void;
 }) {
   const update = detail.install.installed;
   const slots = Object.entries(detail.manifest.agents);
   const bound = (slot: string) => bindings[slot] ?? detail.install.agentBindings[slot];
+  // K-39：什么权限都不申请、也不给 Agent 提供工具的应用，标题直接说它只是一个页面（不再写「会以你的身份」）
+  const plainPage = !update && detail.permissions.length === 0 && detail.manifest.tools.length === 0;
   const ready = slots.every(([slot]) => !!bound(slot)) && (slots.length === 0 || detail.agents.length > 0);
   return (
     <div className="mx-auto flex w-full max-w-lg flex-col gap-5 px-6 py-12">
@@ -44,7 +52,9 @@ export function AppConsentView({
       <section className="flex flex-col gap-2 rounded-lg border border-border-soft bg-surface-2 p-4">
         <p className="m-0 flex items-center gap-1.5 text-ui font-medium text-ink">
           <ShieldCheck className="size-4" />
-          {!update
+          {plainPage
+            ? t("这个应用只是一个页面，不会代你做任何操作")
+            : !update
             ? t("这个应用会以你的身份")
             : detail.install.pendingScopes.length > 0
               ? t("新版本申请了新的权限")
@@ -53,7 +63,7 @@ export function AppConsentView({
                 : t("请为应用重新选择 Agent（之前选的已不可用）")}
         </p>
         {detail.permissions.length === 0 ? (
-          <p className="m-0 text-caption text-ink-3">{t("不需要任何权限，只是一个页面。")}</p>
+          !plainPage && <p className="m-0 text-caption text-ink-3">{t("不需要任何权限，只是一个页面。")}</p>
         ) : (
           <ul className="m-0 flex list-disc flex-col gap-1 pl-5 text-ui text-ink-2">
             {detail.permissions.map((p) => (
@@ -99,6 +109,12 @@ export function AppConsentView({
             </label>
           ))}
         </section>
+      )}
+      {!update && onPin && (
+        <label className="flex items-center gap-2 text-ui text-ink-2">
+          <Checkbox checked={pin !== false} onCheckedChange={(v) => onPin(!!v)} />
+          {t("固定到侧边栏")}
+        </label>
       )}
       <div className="flex items-center gap-2">
         <Button onClick={onConfirm} disabled={!ready || busy}>

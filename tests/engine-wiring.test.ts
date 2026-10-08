@@ -1387,46 +1387,21 @@ test("问题 3：steerKumiRun 对已经结束的 harness 运行返回 409（镜�
 // 超时抢跑。
 // ============================================================
 
-test("问题1(第四轮)：审批等待期间整体运行超时依然生效，不会被 approvalTimeoutSeconds 掩盖", async () => {
-  const mcp = (await makeMcpResource(true)); // 需要审批，且不在 autoApprove 里，会真的等人
+test("K-31：等人确认的时间不算进运行时间上限——上限 1 秒的运行在审批卡上等 2.5 秒仍在等；之后停止照常结算", async () => {
+  // 原「审批等待期间整体运行超时依然生效」改为：运行时间上限扣掉等人确认的时间（业务用户会离开座位，审批默认等 30 分钟）。
+  // 审批等待中的中止链路由下一条（cancelKumiRun）覆盖。
+  const mcp = await makeMcpResource(true);
   const provider = await makeProvider(chatFixtureBase + "/v1");
-  const agent = (await makeAgent(provider.id, {
-    mcpIds: [mcp.id],
-    timeoutSeconds: 1,
-    approvalTimeoutSeconds: 300,
-  }));
-  const sessionId = await makeSession(agent.id, "p1-approval-timeout");
-
+  const agent = await makeAgent(provider.id, { mcpIds: [mcp.id], timeoutSeconds: 1, approvalTimeoutSeconds: 300 });
+  const sessionId = await makeSession(agent.id, "k31-approval-not-counted");
   const r = await runWithHarness(ctx, agent.id, sessionId, "请执行需审批的工具");
   const pendingAction = await waitForAwaitingApproval(r.runId);
-
-  const row = await waitForRunSettled(r.runId, 8000);
+  await new Promise((res) => setTimeout(res, 2500));
+  assert.equal(((await actionById(pendingAction.id)) as any).status, "awaiting_approval", "等人确认期间不应被运行时间上限中止");
+  assert.equal(((await findRow("runs", { id: r.runId })) as any).status, "awaiting_approval");
+  assert.equal((await cancelKumiRun(ctx, r.runId)).ok, true);
+  const row = await waitForRunSettled(r.runId, 5000);
   assert.equal(row.status, "cancelled", JSON.stringify(row));
-  assert.match(
-    String(row.error || ""),
-    /运行时间上限/,
-    "错误文案应当说明是超时触发的：" + JSON.stringify(row),
-  );
-
-  const session = (await findRow("sessions", { id: sessionId })) as any;
-  assert.equal(
-    session.activeRun,
-    null,
-    "超时之后 activeRun 必须被释放，否则会话被永久锁死",
-  );
-
-  const actionRow = (await actionById(pendingAction.id)) as any;
-  assert.equal(
-    actionRow.status,
-    "rejected",
-    "待决审批必须被强制结算，不能一直停在 awaiting_approval：" +
-      JSON.stringify(actionRow),
-  );
-  assert.match(
-    String(actionRow.reason || ""),
-    /运行已终止/,
-    "强制拒绝的审批理由应当与旧运行时逐字对齐：" + JSON.stringify(actionRow),
-  );
 });
 
 test("问题1(第四轮)：卡在审批等待时调用 cancelKumiRun 能真正终止运行，不再是静默空操作", async () => {

@@ -3,7 +3,7 @@ import { CONFIG_LIST_KINDS, agentRefIds, sessionArtifacts, withHiddenRefs } from
 import { requestLocale } from "./locale.ts";
 import { timingSafeEqual } from "node:crypto";
 import { deletePendingUpload, readUpload, saveUpload, FILE_MAX_BYTES } from "./engine/uploads";
-import { destroySessionSandbox } from "./engine/sandbox";
+import { destroySessionSandbox, effectiveSandboxMode } from "./engine/sandbox";
 import { readAssetFile } from "./engine/assets";
 import { assetPreviewStatus, startAssetPreview } from "./engine/preview";
 import { publishAsset, unpublishApp } from "./engine/cloudflare-publish";
@@ -291,10 +291,11 @@ async function workspaceData(ctx: Context) {
   const { publish: storedPublish, previewDomain: _legacyPreviewDomain, ...stored } = JSON.parse(w.settings || "{}");
   const platformPublish = platformPublishConfig();
   return {
-    sandboxMode: stored.sandboxMode === "e2b" || stored.sandboxMode === "cloudflare" ? stored.sandboxMode : "external",
     sandboxUrl: "",
     e2bTemplate: "",
     ...stored,
+    // 没设置过执行服务、平台有托管的：显示为平台托管（K-22，与 parseSandboxSettings 的回落一致）
+    sandboxMode: effectiveSandboxMode(stored),
     // 平台内置的 Cloudflare：只告诉前端能不能用与可信主机，凭据只在服务端 env
     publish: { available: !!platformPublish, enabled: storedPublish?.enabled === true, urlTemplate: platformPublish?.urlTemplate ?? "" },
     cloudflare: { sandbox: !!platformCloudflareSandbox(), hosts: platformTrustedHosts() },
@@ -963,6 +964,46 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const r = (await resource(ctx, parts[1], "integration")) as Resource<IntegrationConfig>;
         // OAuth：带上要在平台登记的回调地址（与发起授权时实际用的同一个，界面不自己按浏览器地址拼）
         return send(res, { ...(await connectionOf(ctx, r)), ...(r.data?.auth?.type === "oauth2" ? { redirectUri: integrationRedirectUri(req) } : {}) });
+      }
+      // OAuth 应用登记（K-02 分步设置的第 2 步）：所有者填 Client ID（写进定义，不是密钥）与 Client Secret（工作空间凭据）。
+      // 换 Client ID 走集成定义更新，按 updateIntegration 的规则清空已有凭据；同一次给了 Client Secret 就存新的
+      if (parts[2] === "oauth-app" && method === "PUT") {
+        requireInteractive(ctx);
+        requireOwner(ctx);
+        const b = parse(z.object({ clientId: z.string().trim().min(1, msg("请填写 Client ID")).max(500), clientSecret: z.string().trim().max(4000).optional() }).strict(), await json(req, 10_000));
+        const cur = (await resource(ctx, parts[1], "integration")) as Resource<IntegrationConfig>;
+        if (cur.data.auth?.type !== "oauth2" || !cur.data.auth.oauth) fail(400, "这个集成不使用 OAuth 授权");
+        if (cur.data.auth.oauth!.clientId !== b.clientId)
+          await updateResource(ctx, cur.id, cur.name, { ...cur.data, auth: { ...cur.data.auth, oauth: { ...cur.data.auth.oauth, clientId: b.clientId } } });
+        if (b.clientSecret) await setCredential(ctx, cur.id, "workspace", { clientSecret: b.clientSecret });
+        await audit(ctx, "integration.oauth_app", cur.id, { clientSecret: !!b.clientSecret });
+        const latest = (await resource(ctx, cur.id, "integration")) as Resource<IntegrationConfig>;
+        return send(res, { ...(await connectionOf(ctx, latest)), redirectUri: integrationRedirectUri(req) });
+      }
+      // 发布（草稿 → 已发布）与改回草稿：要能编辑这个集成；发布前检查与通用更新同一套（server/integrations/publish.ts）
+      if (parts[2] === "publish-check" && method === "GET") {
+        const r = (await resource(ctx, parts[1], "integration")) as Resource<IntegrationConfig>;
+        const { publishCheck } = await import("./integrations/publish");
+        const c = await publishCheck(ctx, r);
+        const loc = requestLocale(req);
+        return send(res, { ...c, problems: c.problems.map((x) => translate(loc, x)), warnings: c.warnings.map((x) => translate(loc, x)) });
+      }
+      if ((parts[2] === "publish" || parts[2] === "unpublish") && method === "POST") {
+        requireEdit(ctx);
+        const r = (await resource(ctx, parts[1], "integration")) as Resource<IntegrationConfig>;
+        if (r.permission !== "edit" && r.permission !== "manage") fail(403, "你对系统集成「{name}」只有查看权限，不能修改", { name: r.name });
+        const status = parts[2] === "publish" ? "ready" : "draft";
+        if (r.data.status === status) return send(res, r);
+        return send(res, await updateResource(ctx, r.id, r.name, { ...r.data, status }));
+      }
+      // 成员请所有者完成设置（K-02）：给每位所有者发一条站内通知，点开就是这个集成；同一个人对同一个集成的未读提醒不重复发
+      if (parts[2] === "setup-request" && method === "POST") {
+        requireInteractive(ctx);
+        if (ctx.role === "owner") fail(400, "你就是工作空间所有者，可以直接完成设置");
+        const r = await resource(ctx, parts[1], "integration");
+        const { requestIntegrationSetup } = await import("./assets/notifications");
+        const sent = await requestIntegrationSetup(ctx, r.id, r.name);
+        return send(res, { sent });
       }
       // 凭据只能由登录用户在界面里设置 / 清除：API Key 是给自动化调用 Agent 的，不能用来改连接
       if (parts[2] === "credentials") requireInteractive(ctx);

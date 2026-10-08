@@ -88,6 +88,12 @@ export function auditTarget(e: AuditEntry, l: AuditLookups): { text: string; mon
   }
   if (e.action.startsWith("member.")) {
     const m = l.members.find((x) => x.id === e.target);
+    // 改角色、转让：写出之前 → 之后
+    if ((e.action === "member.role" || e.action === "member.owner.transfer") && d.role && d.previous) {
+      const name = m?.name ?? e.targetName ?? e.target;
+      const change = `${ROLE_LABEL[d.previous as Role] ?? d.previous} → ${ROLE_LABEL[d.role as Role] ?? d.role}`;
+      return { text: t("{name}（{role}）", { name, role: change }), mono: !(m?.name ?? e.targetName) };
+    }
     const role = d.role ? (ROLE_LABEL[d.role as Role] ?? d.role) : "";
     const who = (name: string) => (role ? t("{name}（{role}）", { name, role }) : name);
     const name = m?.name ?? e.targetName ?? (typeof d.email === "string" ? d.email : null);

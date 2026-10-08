@@ -165,5 +165,9 @@ const dict: Record<string, string> = {
   "{name} 名下的 {n} 个资产已交接给你": "{n} assets owned by {name} were handed over to you",
   "有一条新通知": "You have a new notification",
   "public::只读": "Read-only",
+  "{actor} 把工作空间所有者身份转让给了你": "{actor} transferred workspace ownership to you",
+  "工作空间所有者身份已转让给你": "Workspace ownership was transferred to you",
+  "{actor} 把你的角色改为「{role}」": "{actor} changed your role to \"{role}\"",
+  "你的角色已改为「{role}」": "Your role was changed to \"{role}\"",
 };
 export default dict;

@@ -27,6 +27,9 @@ const assetIdOf = (e: Entry): string | null => {
  * 资产名按查看者的权限：工作空间所有者也看不到成员私有内容（隐私优先，server/assets/acl.ts）——
  * 看不到的资产不给名字，条目里记下的 detail 也不返回（targetHidden）；已彻底删除的资产只有操作者本人能看到当时记下的名字。
  */
+/** 对象是成员（用户 id）的动作 */
+const MEMBER_TARGET = new Set(["member.remove", "member.join", "member.role", "member.owner.transfer"]);
+
 export async function describeAuditEntries(ctx: Context, entries: Entry[]): Promise<DescribedEntry[]> {
   const workspaceId = ctx.workspaceId;
   const userIds = new Set<string>();
@@ -39,7 +42,7 @@ export async function describeAuditEntries(ctx: Context, entries: Entry[]): Prom
     else if (e.userId) userIds.add(e.userId);
     const a = assetIdOf(e);
     if (a) assetIds.add(a);
-    else if (e.action === "member.remove" || e.action === "member.join") userIds.add(e.target);
+    else if (MEMBER_TARGET.has(e.action)) userIds.add(e.target);
     else if (e.action.startsWith("member.invite")) inviteIds.add(e.target);
     else if (e.action.startsWith("apikey.")) keyIds.add(e.target);
     else if (e.action.startsWith("store.")) listingIds.add(e.target);
@@ -73,7 +76,7 @@ export async function describeAuditEntries(ctx: Context, entries: Entry[]): Prom
       targetAvailable = !!row && row.deletedAt == null;
       targetName = row?.name ?? (typeof d.name === "string" ? d.name : null);
       targetKind = row?.kind ?? (typeof d.kind === "string" ? d.kind : null);
-    } else if (e.action === "member.remove" || e.action === "member.join") targetName = userName.get(e.target) ?? null;
+    } else if (MEMBER_TARGET.has(e.action)) targetName = userName.get(e.target) ?? null;
     else if (e.action.startsWith("member.invite")) targetName = inviteEmail.get(e.target) ?? (typeof d.email === "string" ? d.email : null);
     else if (e.action.startsWith("apikey.")) targetName = keyName.get(e.target) ?? (typeof d.name === "string" ? d.name : null);
     else if (e.action.startsWith("store.")) targetName = listingName.get(e.target) ?? null;

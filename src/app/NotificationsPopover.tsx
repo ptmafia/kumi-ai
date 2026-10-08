@@ -190,7 +190,9 @@ export function NotificationsPopover({
 export function NotificationRow({ item, onOpen }: { item: NotificationItem; onOpen: () => void }) {
   const target = notificationTarget(item);
   const kind = ASSET_KIND_LABEL[item.data.assetKind as AssetKind];
-  const meta = [kind, formatTime(item.createdAt), target ? "" : t("state::已删除")].filter(Boolean).join(" · ");
+  // 「已删除」只说资产：角色变化这类本来就没有去处的通知不算
+  const gone = !target && !!item.assetId;
+  const meta = [kind, formatTime(item.createdAt), gone ? t("state::已删除") : ""].filter(Boolean).join(" · ");
   return (
     <button
       type="button"
@@ -200,7 +202,7 @@ export function NotificationRow({ item, onOpen }: { item: NotificationItem; onOp
     >
       <span aria-hidden className={cn("mt-1.5 size-2 shrink-0 rounded-full", item.read ? "bg-transparent" : "bg-accent-ink")} />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className={cn("text-ui", item.read ? "text-ink-2" : "font-medium text-ink", !target && "text-ink-3")}>
+        <span className={cn("text-ui", item.read ? "text-ink-2" : "font-medium text-ink", gone && "text-ink-3")}>
           {!item.read && <span className="sr-only">{t("未读：")}</span>}
           {notificationText(item)}
         </span>

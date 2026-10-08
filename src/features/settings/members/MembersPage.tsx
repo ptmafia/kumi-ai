@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Copy, Plus, RefreshCw, Trash2, Users } from "lucide-react";
+import { Copy, MoreHorizontal, Plus, RefreshCw, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
-import { api, del, post } from "@/api";
+import { api, del, patch, post } from "@/api";
+import { REFRESH_EVENT } from "@/app/AccountDialog";
+import { go } from "@/app/useRoute";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { Bootstrap } from "../../../../shared/types";
 import { ROLE_LABEL } from "@/app/permissions";
 import { Drawer } from "@/components/Drawer";
@@ -17,7 +22,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { LoadError, SettingsHeader } from "../SettingsHeader";
 import { RemoveMemberDialog } from "./RemoveMemberDialog";
-import { EMPTY_MEMBER, canRemoveMember, validateMember, type Member, type PendingInvite } from "./members";
+import { EMPTY_MEMBER, canChangeRole, canRemoveMember, canTransferTo, roleChangeCopy, transferConfirmed, validateMember, type Member, type PendingInvite } from "./members";
 import { formatDay } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -68,6 +73,8 @@ export function MembersPage({ data }: { data: Bootstrap }) {
   };
 
   const [removing, setRemoving] = useState<Member | null>(null);
+  const [changing, setChanging] = useState<{ member: Member; role: Member["role"] } | null>(null);
+  const [transferring, setTransferring] = useState<Member | null>(null);
   const [reissuing, setReissuing] = useState<PendingInvite | null>(null);
   // 移除确认框关闭动画期间 removing 已经是 null，标题要继续显示刚才那一项
   const shown = useRef<Member | null>(null);
@@ -109,9 +116,21 @@ export function MembersPage({ data }: { data: Bootstrap }) {
                   </p>
                   <p className="m-0 truncate text-caption text-ink-3">{m.email}</p>
                 </div>
-                <StatusPill tone="neutral" icon={null}>
-                  {ROLE_LABEL[m.role]}
-                </StatusPill>
+                <MemberRoleControl member={m} selfId={data.user.id} onPick={(role) => setChanging({ member: m, role })} />
+                {canTransferTo(m, data.user.id) ? (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="icon-sm" aria-label={t("{name} 的更多操作", { name: m.name })}>
+                        <MoreHorizontal />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="min-w-[200px]">
+                      <DropdownMenuItem onSelect={() => setTransferring(m)}>{t("转让所有者身份…")}</DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                ) : (
+                  <span className="size-7" />
+                )}
                 {canRemoveMember(m, data.user.id) ? (
                   <Button
                     variant="ghost"
@@ -182,8 +201,85 @@ export function MembersPage({ data }: { data: Bootstrap }) {
       )}
       {mounted && <MemberDrawer open={adding} onClose={closeAdd} onAdded={reload} />}
       {reissuing && <ReissueDialog invite={reissuing} onClose={() => setReissuing(null)} onDone={reload} />}
+      {changing && <RoleChangeDialog member={changing.member} role={changing.role} onClose={() => setChanging(null)} onDone={reload} />}
+      {transferring && <TransferOwnerDialog member={transferring} workspaceName={data.workspace.name} onClose={() => setTransferring(null)} />}
       <RemoveMemberDialog open={!!removing} member={target} members={load.status === "ready" ? load.members : []} onClose={() => setRemoving(null)} onRemoved={reload} />
     </>
+  );
+}
+
+/** 成员行的角色：自己是静态标签（自己的所有者身份用「转让」交出）；别人是下拉，选了新角色先确认 */
+export function MemberRoleControl({ member, selfId, onPick }: { member: Member; selfId: string; onPick: (role: Member["role"]) => void }) {
+  if (!canChangeRole(member, selfId))
+    return (
+      <StatusPill tone="neutral" icon={null}>
+        {ROLE_LABEL[member.role]}
+      </StatusPill>
+    );
+  return (
+    <Select value={member.role} onValueChange={(v) => v !== member.role && onPick(v as Member["role"])}>
+      <SelectTrigger size="sm" className="w-auto min-w-24" aria-label={t("{name} 的角色", { name: member.name })}>
+        <SelectValue>{ROLE_LABEL[member.role]}</SelectValue>
+      </SelectTrigger>
+      <SelectContent align="end">
+        {(["owner", "editor", "viewer"] as const).map((r) => (
+          <SelectItem key={r} value={r}>
+            {ROLE_LABEL[r]}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
+/** 改角色前确认：说清对方会多 / 少什么权限（降级时 API Key 同步降级） */
+function RoleChangeDialog({ member, role, onClose, onDone }: { member: Member; role: Member["role"]; onClose: () => void; onDone: () => Promise<void> }) {
+  const copy = roleChangeCopy(member, role);
+  return (
+    <ConfirmDialog
+      open
+      onClose={onClose}
+      title={copy.title}
+      description={copy.description}
+      confirmLabel={copy.confirmLabel}
+      tone={copy.tone}
+      errorPrefix={t("修改角色失败：")}
+      successMessage={t("已把 {name} 改为{role}", { name: member.name, role: ROLE_LABEL[role] })}
+      onConfirm={async () => {
+        await patch(`/members/${encodeURIComponent(member.id)}`, { role });
+        await onDone();
+      }}
+    />
+  );
+}
+
+/** 转让所有者身份：说明影响，输入工作空间名称确认；成功后自己变成编辑者，刷新权限并离开成员页 */
+function TransferOwnerDialog({ member, workspaceName, onClose }: { member: Member; workspaceName: string; onClose: () => void }) {
+  const [typed, setTyped] = useState("");
+  return (
+    <ConfirmDialog
+      open
+      onClose={onClose}
+      title={t("把所有者身份转让给「{name}」？", { name: member.name })}
+      description={
+        <span className="flex flex-col gap-2">
+          <span>{t("对方会成为所有者；你会改为编辑者，不能再管理成员、模型连接、API Key 和工作空间设置。你名下的资产和 API Key 不变。")}</span>
+          <label className="flex flex-col gap-1.5">
+            <span className="text-caption font-medium text-ink-2">{t("输入工作空间名称「{name}」确认", { name: workspaceName })}</span>
+            <Input value={typed} autoFocus aria-label={t("工作空间名称")} onChange={(e) => setTyped(e.target.value)} />
+          </label>
+        </span>
+      }
+      confirmLabel={t("转让")}
+      confirmDisabled={!transferConfirmed(typed, workspaceName)}
+      errorPrefix={t("转让失败：")}
+      successMessage={t("已把所有者身份转让给 {name}", { name: member.name })}
+      onConfirm={async () => {
+        await post(`/members/${encodeURIComponent(member.id)}/transfer-owner`, { confirmName: typed });
+        window.dispatchEvent(new Event(REFRESH_EVENT));
+        go({ name: "settings", tab: "models" });
+      }}
+    />
   );
 }
 

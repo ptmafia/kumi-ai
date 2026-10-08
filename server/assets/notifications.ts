@@ -1,4 +1,4 @@
-// 站内通知（docs/superpowers/specs/2026-10-07-asset-governance-design.md §9.5）：有人分享给你、把资产转给你、离职交接给你。
+// 站内通知（docs/superpowers/specs/2026-10-07-asset-governance-design.md §9.5）：有人分享给你、把资产转给你、离职交接给你、改了你的角色（K-15）。
 // 发通知永远不打断主操作（失败只记日志）。按工作空间隔离，游标分页，保留期清理见 server/engine/retention.ts。
 import { randomUUID } from "node:crypto";
 import { In, IsNull, LessThan } from "typeorm";
@@ -7,7 +7,7 @@ import { Assets, Notifications, Users } from "../db/entities.ts";
 import { fail, now, type Context } from "../store";
 import { log } from "../log";
 
-export type NotificationKind = "share" | "transfer" | "handover";
+export type NotificationKind = "share" | "transfer" | "handover" | "role";
 
 export async function notify(n: { workspaceId: string; userId: string; actorId: string; kind: NotificationKind; assetId: string | null; data: Record<string, unknown> }): Promise<void> {
   if (!n.userId || n.userId === n.actorId) return;

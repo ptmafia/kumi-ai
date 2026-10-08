@@ -13,6 +13,8 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "member.invite.revoke": msg("audit::撤销邀请"),
   "member.join": msg("audit::成员加入"),
   "member.remove": msg("audit::移除成员"),
+  "member.role": msg("audit::修改成员角色"),
+  "member.owner.transfer": msg("audit::转让所有者身份"),
   "settings.update": msg("audit::修改执行服务设置"),
   "settings.sharing": msg("audit::修改分享设置"),
   "settings.publish": msg("audit::修改应用发布设置"),

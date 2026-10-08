@@ -2,14 +2,15 @@
 import { t } from "@/lib/i18n";
 import { assetRoute } from "./assetRoute";
 import type { Route } from "./routes";
+import { ROLE_LABEL, type Role } from "./permissions";
 
 export type NotificationItem = {
   id: string;
-  kind: "share" | "transfer" | "handover";
+  kind: "share" | "transfer" | "handover" | "role";
   actorName: string;
   assetId: string | null;
   assetAvailable: boolean;
-  data: { name?: string; assetKind?: string; permission?: string; count?: number; viaLink?: boolean };
+  data: { name?: string; assetKind?: string; permission?: string; count?: number; viaLink?: boolean; role?: string; previous?: string; transfer?: boolean };
   createdAt: number;
   read: boolean;
 };
@@ -39,14 +40,20 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
     case "handover":
       if (!actor) return count === 1 ? t("{name} 名下的 1 个资产已交接给你", { name }) : t("{name} 名下的 {n} 个资产已交接给你", { name, n: count });
       return count === 1 ? t("{actor} 把 {name} 名下的 1 个资产交接给了你", { actor, name }) : t("{actor} 把 {name} 名下的 {n} 个资产交接给了你", { actor, name, n: count });
+    case "role": {
+      if (n.data.transfer) return actor ? t("{actor} 把工作空间所有者身份转让给了你", { actor }) : t("工作空间所有者身份已转让给你");
+      const role = ROLE_LABEL[n.data.role as Role] ?? n.data.role ?? "";
+      return actor ? t("{actor} 把你的角色改为「{role}」", { actor, role }) : t("你的角色已改为「{role}」", { role });
+    }
     default:
       return actor ? t("{actor} 有一条新动态", { actor }) : t("有一条新通知");
   }
 }
 
-/** 点开去哪：有资产且还在的去资产；离职交接没有单个资产，去资产库「我的」 */
+/** 点开去哪：有资产且还在的去资产；离职交接没有单个资产，去资产库「我的」；成为所有者去成员页，其余角色变化没有去处 */
 export function notificationTarget(n: Pick<NotificationItem, "kind" | "assetId" | "assetAvailable" | "data">): Route | null {
   if (n.kind === "handover") return { name: "assets" };
+  if (n.kind === "role") return n.data.role === "owner" ? { name: "settings", tab: "members" } : null;
   if (!n.assetId || !n.assetAvailable) return null;
   return assetRoute(n.data.assetKind, n.assetId);
 }

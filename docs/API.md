@@ -18,6 +18,8 @@
 | GET / POST           | /members                     | 所有者读取成员 / 邀请成员：email、role，返回一次性 inviteUrl（7 天有效） |
 | GET                  | /members/invites             | 所有者查看待接受的邀请                   |
 | DELETE               | /members/invites/:id         | 所有者撤销邀请                           |
+| PATCH                | /members/:userId             | 所有者改成员角色：`{ role: "owner" \| "editor" \| "viewer" }`。不能改自己；工作空间至少保留一位所有者；降级后对方的 API Key 按新角色生效；记审计、通知对方 |
+| POST                 | /members/:userId/transfer-owner | 所有者把所有者身份转让给另一位成员：`{ confirmName }` 要与工作空间名称一致；对方成为所有者，自己改为编辑者 |
 | DELETE               | /members/:userId?transferTo= | 所有者移除成员：名下有资产时必须指定接收人（同一事务转移资产、撤销授权、吊销其 API Key）；他的个人 Agent 记忆删除 |
 | GET                  | /invites/:token              | 邀请信息（无需登录）                     |
 | POST                 | /invites/:token/accept       | 接受邀请：已登录（邮箱须一致）直接加入；新邮箱带 name、password 建号 |

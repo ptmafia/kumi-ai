@@ -114,6 +114,7 @@ import { assertUnreferenced, handleAssetsApi } from "./assets/api";
 import { parseCredentialEnvelope } from "./integrations/schema";
 import { handleEvalsApi } from "./evals/routes";
 import { registerGauge } from "./metrics";
+import { changeMemberRole, transferOwnership } from "./members";
 import { acceptInvite, createInvite, inviteInfo, listInvites, reissueInvite, revokeInvite } from "./invites";
 import { type SessionTree, sessionTree, navigateSession, resendFrom, labelEntry, otherBranchUserMessages } from "./engine/branches";
 import { builtinCatalog } from "./engine/catalog";
@@ -599,6 +600,20 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       }
       // 移出前的交接情况：名下资产（按类型）、API Key、正在运行的会话
       if (method === "GET" && parts[1] && parts[2] === "handover" && parts.length === 3) return send(res, await handoverSummary(ctx, parts[1]));
+      // 改成员角色（K-15）：所有者 / 编辑者 / 查看者；不能改自己，至少保留一位所有者（server/members.ts）
+      if (method === "PATCH" && parts[1] && parts.length === 2) {
+        const b = parse(z.object({ role: z.enum(["owner", "editor", "viewer"]) }), await json(req, 1000));
+        const r = await changeMemberRole(ctx, parts[1], b.role);
+        if (r.changed) await audit(ctx, "member.role", parts[1], { role: r.role, previous: r.previous });
+        return send(res, { ok: true, role: r.role, previous: r.previous });
+      }
+      // 转让所有者身份：对方成为所有者，自己改为编辑者；要输入工作空间名称确认
+      if (method === "POST" && parts[1] && parts[2] === "transfer-owner" && parts.length === 3) {
+        const b = parse(z.object({ confirmName: z.string().max(200) }), await json(req, 1000));
+        const r = await transferOwnership(ctx, parts[1], b.confirmName);
+        await audit(ctx, "member.owner.transfer", parts[1], { role: "owner", previous: r.previous, self: "editor" });
+        return send(res, { ok: true });
+      }
       // 移出成员：名下有资产时 ?transferTo= 指定接收人（docs/superpowers/specs/2026-10-07-asset-governance-design.md §5）
       if (method === "DELETE" && parts[1] && parts.length === 2) {
         const transferTo = url.searchParams.get("transferTo") || null;

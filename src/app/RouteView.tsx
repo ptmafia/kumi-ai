@@ -10,7 +10,6 @@ import { SessionsPage } from "@/features/sessions/SessionsPage";
 import { SettingsPage } from "@/features/settings/SettingsPage";
 import { AppPage } from "@/features/apps/AppPage";
 import { ExplorePage } from "@/features/apps/ExplorePage";
-import { StorePage } from "@/features/apps/StorePage";
 import { EvalsPage } from "@/features/evals/EvalsPage";
 import { EvalRunPage } from "@/features/evals/EvalRunPage";
 import { EvalSetPage } from "@/features/evals/EvalSetPage";
@@ -55,7 +54,8 @@ export function RouteView({
     case "app":
       return <AppPage key={`${ws}/${route.ref}`} appRef={route.ref} refresh={refresh} isPlatformAdmin={!!data.isPlatformAdmin} canEditWorkspace={canEdit(data.workspace.role)} />;
     case "store":
-      return <StorePage isPlatformAdmin={!!data.isPlatformAdmin} />;
+      // 商店管理在设置的「平台管理」分区里（feat/sidebar）：路由 #/store 不变，页面带着设置的左侧导航
+      return <SettingsPage key={ws} tab="store" data={data} refresh={refresh} />;
     case "evals":
       return <EvalsPage key={`${ws}/${route.tab}/${route.agentId ?? ""}`} tab={route.tab} agentId={route.agentId} data={data} />;
     case "evalRun":

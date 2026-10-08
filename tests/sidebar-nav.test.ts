@@ -1,0 +1,200 @@
+// 侧边栏（feat/sidebar）：「最近」只列真实会话、商店管理移进设置、按「我要做什么」分组、计数只在需要处理时出现、会话前的 Agent 标识。
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+
+(globalThis as any).localStorage ??= { getItem: () => null, setItem: () => {} };
+const { SessionList } = await import("../src/app/SessionList.tsx");
+const { sessionKind } = await import("../shared/session-kind.ts");
+const { filterSessions } = await import("../src/features/sessions/filter.ts");
+const { TooltipProvider } = await import("../src/components/ui/tooltip.tsx");
+const tip = (el: any) => h(TooltipProvider, null, el);
+
+const session = (id: string, extra: any = {}) =>
+  ({ id, agentId: "a", name: "会话 " + id, archived: 0, createdAt: 1, updatedAt: Date.now(), activeRun: null, ...extra }) as any;
+const boot = (sessions: any[], role = "owner") => ({ sessions, runs: [], resources: [], workspace: { id: "w", name: "工作空间", role } }) as any;
+const noop = async () => {};
+
+test("sessionKind：调试（三种语言的前缀）、评估、应用发起的会话各自认得出来，其余是真实会话", () => {
+  assert.equal(sessionKind({ name: "周报" }), "chat");
+  assert.equal(sessionKind({ name: "调试 · 助手" }), "debug");
+  assert.equal(sessionKind({ name: "Debug · Helper" }), "debug");
+  assert.equal(sessionKind({ name: "[评估] 回归集 · 3" }), "eval");
+  assert.equal(sessionKind({ name: "周报", appRef: "res:x" }), "app");
+});
+
+test("侧栏「最近」只列真实会话：调试、评估、应用发起的会话都不列", () => {
+  const html = renderToStaticMarkup(
+    h(SessionList, {
+      data: boot([session("real", { name: "真实会话" }), session("d", { name: "调试 · lovable" }), session("e", { name: "[评估] 集 · 1" }), session("app", { name: "应用里的会话", appRef: "res:1" })]),
+      route: { name: "home" },
+      refresh: noop,
+    }),
+  );
+  assert.match(html, /真实会话/);
+  assert.doesNotMatch(html, /lovable/);
+  assert.doesNotMatch(html, /\[评估\]/);
+  assert.doesNotMatch(html, /应用里的会话/);
+});
+
+test("全部会话：默认不显示调试与评估会话；「调试」「评估」筛选各自列出", () => {
+  const list = [session("real", { name: "真实" }), session("app", { name: "应用", appRef: "res:1" }), session("d", { name: "调试 · x" }), session("e", { name: "[评估] y" })];
+  assert.deepEqual(filterSessions(list, { archived: false, query: "" }).map((s) => s.id).sort(), ["app", "real"]);
+  assert.deepEqual(filterSessions(list, { archived: false, query: "", kind: "debug" }).map((s) => s.id), ["d"]);
+  assert.deepEqual(filterSessions(list, { archived: false, query: "", kind: "eval" }).map((s) => s.id), ["e"]);
+});
+
+test("「商店管理」不在侧边栏的「应用」里（平台管理员也不在）", async () => {
+  const { AppSidebarSection } = await import("../src/features/apps/AppSidebarSection.tsx");
+  const html = renderToStaticMarkup(h(AppSidebarSection, { pinned: [], route: { name: "home" }, isPlatformAdmin: true, onUnpin: () => {}, onReorder: () => {} } as any));
+  assert.match(html, /探索应用/);
+  assert.doesNotMatch(html, /商店管理/);
+});
+
+test("「商店管理」在设置里平台管理员才看得到的「平台管理」分区；平台管理员即使不是编辑者也有「设置」入口", async () => {
+  const { settingsSections, settingsEntryVisible } = await import("../src/features/settings/nav.ts");
+  const owner = settingsSections("owner", false);
+  assert.ok(owner.every((s) => !s.items.includes("store")));
+  const admin = settingsSections("member", true);
+  assert.deepEqual(admin.at(-1), { title: "平台管理", items: ["store"] });
+  assert.deepEqual(admin[0].items, ["models", "data"]);
+  assert.equal(settingsEntryVisible("member", true), true);
+  assert.equal(settingsEntryVisible("member", false), false);
+});
+
+test("设置页的「商店管理」：平台管理员在设置的左侧导航里看到它并处于选中状态", async () => {
+  const { SettingsPage } = await import("../src/features/settings/SettingsPage.tsx");
+  const html = renderToStaticMarkup(
+    h(SettingsPage, { tab: "store", data: { ...boot([]), isPlatformAdmin: true, user: { id: "u" } }, refresh: noop } as any),
+  );
+  assert.match(html, /平台管理/);
+  assert.match(html, /aria-current="page"[^>]*>商店管理</);
+});
+
+// —— 3. 按「我要做什么」分组 ——
+const fullBoot = (role: string, extra: any = {}) =>
+  ({
+    user: { id: "u", name: "走查员", email: "w@example.com" },
+    workspaces: [{ id: "w", name: "工作空间", role }],
+    workspace: { id: "w", name: "工作空间", role },
+    resources: [1, 2, 3, 4, 5].map((i) => ({ id: "a" + i, kind: "agent", name: "Agent " + i, data: {} })),
+    sessions: [session("s1", { name: "真实会话", agentId: "a1" })],
+    runs: [],
+    apps: { pinned: [] },
+    isPlatformAdmin: false,
+    unreadNotifications: 0,
+    ...extra,
+  }) as any;
+const order = (html: string, labels: string[]) => {
+  const at = labels.map((l) => html.indexOf(l));
+  assert.ok(at.every((i) => i >= 0), `都要出现：${labels.filter((_, i) => at[i] < 0).join("、")}`);
+  assert.deepEqual([...at].sort((a, b) => a - b), at, `顺序应为 ${labels.join(" → ")}`);
+};
+
+test("侧栏分组：顶部（新会话、搜索、通知）→「团队」→「应用」→「最近」→ 底部设置；不再有「构建」", async () => {
+  const { Sidebar } = await import("../src/app/Sidebar.tsx");
+  const html = renderToStaticMarkup(h(Sidebar, { data: fullBoot("owner"), route: { name: "home" }, refresh: noop, onCollapse: () => {}, onSignedOut: () => {}, onSearch: () => {} }));
+  order(html, ["新会话", "搜索", "通知", ">团队<", "Agent", "连接与能力", "资产库", "评估", ">应用<", "探索应用", ">最近<", "全部会话 ›", "真实会话", ">设置<"]);
+  assert.doesNotMatch(html, />构建</);
+});
+
+test("侧栏按角色裁剪：成员、查看者看不到「连接与能力」；查看者的「新会话」保留并说明为什么不能用", async () => {
+  const { Sidebar } = await import("../src/app/Sidebar.tsx");
+  const render = (role: string) =>
+    renderToStaticMarkup(tip(h(Sidebar, { data: fullBoot(role), route: { name: "home" }, refresh: noop, onCollapse: () => {}, onSignedOut: () => {}, onSearch: () => {} })));
+  assert.match(render("editor"), /连接与能力/);
+  for (const role of ["member", "viewer"]) {
+    const html = render(role);
+    assert.doesNotMatch(html, /连接与能力/, role);
+    order(html, [">团队<", "Agent", "资产库", "评估"]);
+  }
+  assert.match(render("viewer"), /你是查看者，无法发起会话/);
+});
+
+test("收起的侧栏（图标栏）与展开时同一套分组：团队的四个入口（按角色裁剪）、应用、设置", async () => {
+  const { SidebarRail } = await import("../src/app/SidebarRail.tsx");
+  const rail = (role: string) => renderToStaticMarkup(tip(h(SidebarRail, { data: fullBoot(role), route: { name: "agents" }, refresh: noop, onExpand: () => {}, onSearch: () => {} })));
+  const owner = rail("owner");
+  order(owner, ['aria-label="展开侧栏"', 'aria-label="新会话"', 'aria-label="搜索"', 'aria-label="通知"', 'aria-label="Agent"', 'aria-label="连接与能力"', 'aria-label="资产库"', 'aria-label="评估"', 'aria-label="探索应用"', 'aria-label="设置"']);
+  assert.match(owner, /aria-current="page"[^>]*aria-label="Agent"|aria-label="Agent"[^>]*aria-current="page"/);
+  const member = rail("member");
+  assert.doesNotMatch(member, /连接与能力/);
+  assert.doesNotMatch(member, /aria-label="设置"/);
+});
+
+// —— 4. 计数只在需要处理时出现 ——
+test("侧栏不显示 Agent 总数；没有待确认时不出现「待确认」", async () => {
+  const { Sidebar } = await import("../src/app/Sidebar.tsx");
+  const html = renderToStaticMarkup(tip(h(Sidebar, { data: fullBoot("owner"), route: { name: "home" }, refresh: noop, onCollapse: () => {}, onSignedOut: () => {}, onSearch: () => {} })));
+  assert.doesNotMatch(html, /Agent<\/span><span class="text-micro text-ink-3">5</);
+  assert.doesNotMatch(html, />5</);
+  assert.doesNotMatch(html, /待确认/);
+});
+
+test("有等你确认的会话时：侧栏顶部「待确认」带数量（与标签页标题「（N 项待确认）」同一个数，含调试会话），图标栏也有", async () => {
+  const { Sidebar } = await import("../src/app/Sidebar.tsx");
+  const { SidebarRail } = await import("../src/app/SidebarRail.tsx");
+  const { pendingApprovalCount } = await import("../src/app/sessions.ts");
+  const data = fullBoot("member", {
+    sessions: [session("s1", { name: "真实会话", activeRun: "r1" }), session("s2", { name: "调试 · x", activeRun: "r2" }), session("s3", { name: "跑着", activeRun: "r3" })],
+    runs: [{ id: "r1", status: "awaiting_approval" }, { id: "r2", status: "awaiting_approval" }, { id: "r3", status: "running" }],
+  });
+  assert.equal(pendingApprovalCount(data.sessions, data.runs), 2);
+  const html = renderToStaticMarkup(tip(h(Sidebar, { data, route: { name: "home" }, refresh: noop, onCollapse: () => {}, onSignedOut: () => {}, onSearch: () => {} })));
+  order(html, ["通知", 'aria-label="2 项待确认"', ">团队<"]);
+  const rail = renderToStaticMarkup(tip(h(SidebarRail, { data, route: { name: "home" }, refresh: noop, onExpand: () => {}, onSearch: () => {} })));
+  order(rail, ['aria-label="通知"', 'aria-label="2 项待确认"', 'aria-label="Agent"']);
+});
+
+test("「待确认」点了去最近一个在等确认的会话", async () => {
+  const { nextPendingSession } = await import("../src/app/sessions.ts");
+  const sessions = [session("old", { activeRun: "r1", updatedAt: 1 }), session("new", { activeRun: "r2", updatedAt: 5 }), session("run", { activeRun: "r3", updatedAt: 9 })];
+  const runs = [{ id: "r1", status: "awaiting_approval" }, { id: "r2", status: "awaiting_approval" }, { id: "r3", status: "running" }] as any;
+  assert.equal(nextPendingSession(sessions, runs)?.id, "new");
+  assert.equal(nextPendingSession([], runs), null);
+});
+
+// —— 5. 最近会话更好区分 ——
+test("「最近」每条会话前有所属 Agent 的小标识（AgentAvatar 的颜色），悬停看得到 Agent 名与完整标题；状态图标保留", () => {
+  const data = {
+    ...boot([session("s1", { name: "很长很长的会话标题", agentId: "w", activeRun: "r1" }), session("s2", { name: "另一个", agentId: "gone" })]),
+    resources: [{ id: "w", kind: "agent", name: "写手", data: { color: "violet" } }],
+    runs: [{ id: "r1", status: "awaiting_approval" }],
+  };
+  const html = renderToStaticMarkup(h(SessionList, { data, route: { name: "home" }, refresh: noop }));
+  assert.match(html, /title="写手 · 很长很长的会话标题"[\s\S]*?bg-agent-violet-bg[\s\S]*?很长很长的会话标题/);
+  assert.match(html, /title="已删除的 Agent · 另一个"/);
+  assert.match(html, /aria-label="运行中"/);
+  assert.match(html, /待审批/);
+  assert.match(html, /truncate/);
+});
+
+// —— 固定的应用很多时 ——
+const pins = (n: number) => Array.from({ length: n }, (_, i) => ({ ref: `res:app${i}`, name: `应用${i}`, position: i, available: true, iconUrl: null }));
+
+test("侧栏「应用」：固定的应用最多显示 5 个（按固定顺序），其余收进「更多（n）」；不多于 5 个时没有「更多」", async () => {
+  const { AppSidebarSection } = await import("../src/features/apps/AppSidebarSection.tsx");
+  const html = renderToStaticMarkup(h(AppSidebarSection, { pinned: pins(12).reverse(), route: { name: "home" }, onUnpin: () => {}, onReorder: () => {} } as any));
+  order(html, ["应用0", "应用4", "更多（7）", "探索应用"]);
+  assert.doesNotMatch(html, /应用5</);
+  assert.equal(html.match(/draggable="true"/g)?.length, 5);
+  const few = renderToStaticMarkup(h(AppSidebarSection, { pinned: pins(5), route: { name: "home" }, onUnpin: () => {}, onReorder: () => {} } as any));
+  assert.doesNotMatch(few, /更多/);
+});
+
+test("侧栏「应用」：当前打开的是收起的那部分里的应用时直接展开全部（都能拖动排序），并给「收起」", async () => {
+  const { AppSidebarSection } = await import("../src/features/apps/AppSidebarSection.tsx");
+  const html = renderToStaticMarkup(h(AppSidebarSection, { pinned: pins(12), route: { name: "app", ref: "res:app9" }, onUnpin: () => {}, onReorder: () => {} } as any));
+  assert.match(html, /应用11</);
+  assert.equal(html.match(/draggable="true"/g)?.length, 12);
+  assert.match(html, />收起</);
+});
+
+test("收起的图标栏：固定的应用也最多 5 个，其余给「更多应用」去「探索应用 → 已安装」", async () => {
+  const { SidebarRail } = await import("../src/app/SidebarRail.tsx");
+  const html = renderToStaticMarkup(tip(h(SidebarRail, { data: fullBoot("owner", { apps: { pinned: pins(12) } }), route: { name: "home" }, refresh: noop, onExpand: () => {}, onSearch: () => {} })));
+  assert.match(html, /aria-label="应用4"/);
+  assert.doesNotMatch(html, /aria-label="应用5"/);
+  assert.match(html, /aria-label="更多应用（7）"/);
+});

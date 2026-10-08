@@ -121,7 +121,7 @@ test("CapabilitySection：系统集成一组——名称、状态、动作数、
   };
   const html = renderToStaticMarkup(h(CapabilitySection, { form: form({ integrationIds: ["integration_2"] }), readOnly: false, data: withInt, agentId: "a" }));
   assert.match(html, /系统集成/);
-  assert.match(html, /1\/10/);
+  assert.match(html, /系统集成<\/h3><span[^>]*>已选 1 \/ 共 2<\/span><span[^>]*>最多 10 个</);
   assert.match(html, /Google Sheets/);
   assert.match(html, /读写表格/);
   assert.match(html, /2 个动作/);

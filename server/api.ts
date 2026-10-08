@@ -1045,6 +1045,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const c = await connectMcp(ctx, r.id);
         const tools = c.tools.map((t) => ({
           name: t.name,
+          // 会话里的步骤标题用它（「服务名 · 工具标题」）；没有就由前端按工具名排成可读的样子
+          ...(t.title ? { title: t.title } : {}),
           description: t.description || "",
           inputSchema: t.inputSchema,
           annotations: t.annotations,

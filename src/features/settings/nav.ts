@@ -7,8 +7,24 @@ import { t } from "@/lib/i18n";
  * tests/nav-paths.test.ts 检查所有路径的每一段都是界面上的真实名字。
  */
 export const SETTINGS_ENTRY = t("nav::设置");
-/** 侧边栏的「设置」给所有者、编辑者看；查看者能看的两页（模型连接、数据与存储）仍可从工作空间菜单进 */
-export const settingsEntryVisible = (role: Role): boolean => canEdit(role);
+/**
+ * 侧边栏的「设置」给所有者、编辑者看；成员、查看者能看的两页（模型连接、数据与存储）仍可从工作空间菜单进。
+ * 平台管理员不论角色都给：「商店管理」在设置的「平台管理」分区里（feat/sidebar：不占主导航）。
+ */
+export const settingsEntryVisible = (role: Role, isPlatformAdmin = false): boolean => canEdit(role) || isPlatformAdmin;
+
+/** 设置里的一个分区：工作空间设置（标题是工作空间名，由页面填）、平台管理（只给平台管理员） */
+export type SettingsPane = SettingsTab | "store";
+export type SettingsSection = { title: string | null; items: SettingsPane[] };
+export const PLATFORM_SECTION = t("平台管理");
+export const PLATFORM_LABEL: Record<"store", string> = { store: t("商店管理") };
+export const paneLabel = (p: SettingsPane): string => (p === "store" ? PLATFORM_LABEL.store : SETTINGS_LABEL[p]);
+
+export function settingsSections(role: Role, isPlatformAdmin: boolean): SettingsSection[] {
+  const sections: SettingsSection[] = [{ title: null, items: visibleSettingsTabs(role) }];
+  if (isPlatformAdmin) sections.push({ title: PLATFORM_SECTION, items: ["store"] });
+  return sections;
+}
 
 /** 工作空间设置的子页（spec §12.1）。 */
 export const SETTINGS_LABEL: Record<SettingsTab, string> = {

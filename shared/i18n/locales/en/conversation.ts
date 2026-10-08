@@ -315,5 +315,16 @@ const dict: Record<string, string> = {
   "这次运行有 {n} 个步骤失败，回答里说的结果以上面的步骤为准。": "{n} steps in this run failed. Trust the steps above over what the reply says.",
   "刚才发布应用没有成功，请检查原因、修正后重新发布。": "Publishing the app just failed. Check why, fix it, and publish again.",
   "已存到资产库的「{folder}」": "Saved to \"{folder}\" in Library",
+  "平台说明：{message}": "From the platform: {message}",
+  "查看原始数据": "Show raw data",
+  "请求的参数不对": "The request parameters are invalid",
+  "凭据无效或已过期": "Credentials are invalid or expired",
+  "没有权限": "Permission denied",
+  "找不到这个对象": "Not found",
+  "平台出错，请稍后重试": "The platform returned an error. Try again in a moment.",
+  "请求失败": "Request failed",
+  "{reason}（{status}）": "{reason} ({status})",
+  "{name}：{state}": "{name}: {state}",
+  "进行中…": "Running…",
 };
 export default dict;

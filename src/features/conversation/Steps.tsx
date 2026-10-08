@@ -5,6 +5,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { formatDuration } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { summarizeSteps } from "./model";
+import { parseHttpFailure, stepSummary } from "./stepSummary";
 import type { Step, StepStatus } from "./types";
 import { t } from "@/lib/i18n";
 
@@ -26,10 +27,17 @@ function StatusDot({ status }: { status: StepStatus }) {
   );
 }
 
-const MONO = new Set(["mcp", "script"]);
+/** 技能脚本的「技能 / 路径」用等宽字；MCP 工具已经写成「服务名 · 工具名」的人话，不用等宽 */
+const MONO = new Set(["script"]);
 
-function StepRow({ step }: { step: Step }) {
-  const [open, setOpen] = useState(false);
+/**
+ * 一个步骤：标题行点开后先一句人话摘要（stepSummary），HTTP 错误下面再写平台自己的说明；
+ * 原始参数与返回折叠在「查看原始数据」里（等宽、可滚动、可复制，JsonView）。defaultOpen / defaultRaw 给测试与截图用。
+ */
+export function StepRow({ step, defaultOpen = false, defaultRaw = false }: { step: Step; defaultOpen?: boolean; defaultRaw?: boolean }) {
+  const [open, setOpen] = useState(defaultOpen);
+  const [raw, setRaw] = useState(defaultRaw);
+  const http = step.status === "error" ? parseHttpFailure(step.result) : null;
   return (
     <li className="flex flex-col">
       <button
@@ -49,9 +57,24 @@ function StepRow({ step }: { step: Step }) {
         <ChevronRight className={cn("size-3.5 shrink-0 text-ink-4 transition-transform duration-120", open && "rotate-90")} />
       </button>
       {open && (
-        <div className="my-1 ml-6 flex flex-col gap-2">
-          <JsonView label={t("参数")} value={step.args} />
-          {step.result !== undefined && <JsonView label={step.status === "error" ? t("错误") : t("结果")} value={step.result} />}
+        <div className="my-1 ml-6 flex flex-col gap-1.5">
+          <p className={cn("m-0 text-ui break-words", step.status === "error" ? "text-err-fg" : "text-ink-2")}>{stepSummary(step)}</p>
+          {http?.platformMessage && <p className="m-0 text-caption break-words text-ink-3">{t("平台说明：{message}", { message: http.platformMessage })}</p>}
+          <button
+            type="button"
+            aria-expanded={raw}
+            onClick={() => setRaw(!raw)}
+            className="-ml-1 inline-flex items-center gap-1 self-start rounded-sm px-1 py-0.5 text-caption text-ink-3 outline-none hover:text-ink-2 focus-visible:shadow-focus"
+          >
+            <ChevronRight className={cn("size-3 transition-transform duration-120", raw && "rotate-90")} />
+            {t("查看原始数据")}
+          </button>
+          {raw && (
+            <div className="flex flex-col gap-2">
+              <JsonView label={t("参数")} value={step.args} />
+              {step.result !== undefined && <JsonView label={step.status === "error" ? t("错误") : t("结果")} value={step.result} />}
+            </div>
+          )}
         </div>
       )}
       {step.children.length > 0 && (

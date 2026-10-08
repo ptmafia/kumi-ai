@@ -11,7 +11,7 @@ const { ErrorBoundary } = await import("../src/app/ErrorBoundary.tsx");
 const { SessionBadges } = await import("../src/app/SessionBadges.tsx");
 
 const boot = (sessions: any[]) =>
-  ({ sessions, runs: [], workspace: { id: "w", name: "工作空间", role: "owner" } }) as any;
+  ({ sessions, runs: [], resources: [], workspace: { id: "w", name: "工作空间", role: "owner" } }) as any;
 const session = (id: string, extra: any = {}) =>
   ({ id, agentId: "a", name: "会话 " + id, archived: 0, createdAt: 1, updatedAt: Date.now(), activeRun: null, ...extra }) as any;
 const noop = async () => {};
@@ -39,13 +39,12 @@ test("SessionBadges（M8）：运行中转圈在名字前，待审批、调试�
   assert.equal(none, "<div><b>名字</b></div>");
 });
 
-test("侧栏会话行用 SessionBadges 显示状态", () => {
+test("侧栏会话行用 SessionBadges 显示状态（调试会话不进「最近」，调试标签只在全部会话页出现）", () => {
   const html = renderToStaticMarkup(
-    h(SessionList, { data: { ...boot([session("s1", { activeRun: "r1", name: "调试 · 助手" })]), runs: [{ id: "r1", status: "awaiting_approval" }] }, route: { name: "home" }, refresh: noop }),
+    h(SessionList, { data: { ...boot([session("s1", { activeRun: "r1", name: "周报" })]), runs: [{ id: "r1", status: "awaiting_approval" }] }, route: { name: "home" }, refresh: noop }),
   );
   assert.match(html, /aria-label="运行中"/);
   assert.match(html, /待审批/);
-  assert.match(html, /调试/);
 });
 
 test("个人菜单按钮的可访问名称包含可见的用户名", () => {

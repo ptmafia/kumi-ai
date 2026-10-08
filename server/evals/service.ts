@@ -18,6 +18,7 @@ import { makeJudge, providerCompleter, type Completer } from "./deepeval";
 import { casePassed, scoreCase, type EvalCase, type MetricResult, type MetricSpec } from "./metrics";
 import { recordOfRun } from "./records";
 import { baselineOf, compareScores, tallyTones, type CaseBaseline, type ScoreCompare, type ToneTally } from "../../shared/eval-compare.ts";
+import { EVAL_SESSION_PREFIX } from "../../shared/session-kind.ts";
 
 // ---------------- 评判模型 ----------------
 
@@ -1035,7 +1036,7 @@ async function executeCase(ctx: Context, run: EvalRunRow, row: EvalResultRow, d:
   const { createSession } = await import("../engine/sessions");
   const { runWithHarness } = await import("../engine/wiring");
   if (row.sessionId) await archiveSession(ctx, row.sessionId);
-  const s = await createSession(ctx, agent.id, `[评估] ${(config.setName ?? "").slice(0, 60)} · ${d.index ?? ""}`.trim());
+  const s = await createSession(ctx, agent.id, `${EVAL_SESSION_PREFIX}${(config.setName ?? "").slice(0, 60)} · ${d.index ?? ""}`.trim());
   // 先记下会话：自动评估据此跳过评估会话
   await repo(EvalResults).update({ id: row.id }, { sessionId: s.id, sourceRunId: null });
   let runId: string;

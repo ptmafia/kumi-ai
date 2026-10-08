@@ -1,20 +1,20 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { Bell, Compass, Menu, PanelLeftOpen, Search } from "lucide-react";
-import { AppIcon } from "@/features/apps/AppIcon";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Bell, Menu } from "lucide-react";
 import type { Bootstrap } from "../../shared/types";
 import { Button } from "@/components/ui/button";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { useViewport } from "@/lib/useViewport";
 import { BrandMark } from "./Brand";
 import { Boundary, SidebarFallback } from "@/components/Boundary";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { Sidebar } from "./Sidebar";
+import { SidebarRail } from "./SidebarRail";
+import { BuilderAgentsProvider } from "./builderAgents";
+import { builderAgentIds } from "@/features/home/lastAgent";
 import { NewConversationButton } from "./NewConversationButton";
 import { SearchDialog } from "./SearchDialog";
-import { isSearchShortcut, searchShortcut } from "./search";
+import { isSearchShortcut } from "./search";
 import { pendingApprovalCount, titleWithPending } from "./sessions";
-import { go } from "./useRoute";
 import { NotificationsPopover } from "./NotificationsPopover";
 import { toHash, type Route } from "./routes";
 import { readStorage, writeStorage } from "@/lib/storage";
@@ -22,23 +22,18 @@ import { t } from "@/lib/i18n";
 
 const KEY = "kumi-sidebar-collapsed";
 
-function RailButton({ label, onClick, children, keyshortcuts, hint }: { label: string; onClick: () => void; children: ReactNode; keyshortcuts?: string; hint?: string }) {
+/** 外壳：内置构建助手的 id 放进上下文（「绑定到 Agent」等深层组件用），再渲染侧栏与主区 */
+export function Shell(props: { data: Bootstrap; route: Route; refresh: () => Promise<void>; onSignedOut: () => void; children: ReactNode }) {
+  const settings = props.data.settings;
+  const builders = useMemo(() => builderAgentIds(settings ?? {}), [settings]);
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button variant="ghost" size="icon-sm" aria-label={label} aria-keyshortcuts={keyshortcuts} onClick={onClick}>
-          {children}
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent side="right">
-        {label}
-        {hint && <kbd className="ml-2 font-sans opacity-70">{hint}</kbd>}
-      </TooltipContent>
-    </Tooltip>
+    <BuilderAgentsProvider value={builders}>
+      <ShellLayout {...props} />
+    </BuilderAgentsProvider>
   );
 }
 
-export function Shell({
+function ShellLayout({
   data,
   route,
   refresh,
@@ -57,7 +52,6 @@ export function Shell({
   const [peek, setPeek] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const [searching, setSearching] = useState(false);
-  const shortcut = searchShortcut();
   // ⌘K / Ctrl+K 打开搜索（侧栏收起、窄屏抽屉关着时也能用）；焦点在输入框里时不抢
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -144,29 +138,7 @@ export function Shell({
   return (
     <div className="flex h-dvh overflow-hidden bg-canvas text-ink">
       {collapsed ? (
-        /* 收起后留一条 48px 的窄栏，而不是浮在主区上的按钮——浮层按钮会盖住页面自己的控件 */
-        <aside className="flex h-full w-12 shrink-0 flex-col items-center gap-1 bg-surface-2 py-2.5">
-          <RailButton label={t("展开侧栏")} onClick={() => set(false)}>
-            <PanelLeftOpen />
-          </RailButton>
-          <NewConversationButton role={data.workspace.role} variant="icon" />
-          <RailButton label={t("搜索")} hint={shortcut.hint} keyshortcuts={shortcut.aria} onClick={() => setSearching(true)}>
-            <Search />
-          </RailButton>
-          {bell}
-          {/* 固定的应用：收起时只显示图标（spec 2026-10-06 §6） */}
-          {(data.apps?.pinned ?? []).length > 0 && <span aria-hidden className="my-1 h-px w-6 bg-border-strong" />}
-          {[...(data.apps?.pinned ?? [])]
-            .sort((a, b) => a.position - b.position)
-            .map((p) => (
-              <RailButton key={p.ref} label={p.name} onClick={() => go({ name: "app", ref: p.ref })}>
-                <AppIcon name={p.name} iconUrl={p.iconUrl} className="size-4" />
-              </RailButton>
-            ))}
-          <RailButton label={t("探索应用")} onClick={() => go({ name: "apps", tab: "discover" })}>
-            <Compass />
-          </RailButton>
-        </aside>
+        <SidebarRail data={data} route={route} refresh={refresh} onExpand={() => set(false)} onSearch={() => setSearching(true)} />
       ) : (
         sidebar(false)
       )}

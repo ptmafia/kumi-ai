@@ -15,7 +15,8 @@ import { BACKGROUND_CONTEXT, type Entry } from "@earendil-works/pi-agent-core";
 import { IsNull, Not } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { Runs, Sessions } from "../db/entities.ts";
-import { ownSession, resource, requireRun, fail, type Context } from "../store";
+import { ApiError, ownSession, resource, requireRun, fail, type Context } from "../store";
+import { stripMentionBlock } from "../../shared/mention";
 import { openSessionStore } from "./sessions";
 import { acquireHarness } from "./registry";
 import { createHarness } from "./harness";
@@ -207,6 +208,8 @@ export async function resendFrom(
   sessionId: string,
   userEntryId: string,
   text?: string,
+  /** 由谁回答（会话里 @ 点名）：undefined = 沿用原消息的点名块（没有就是主 Agent），null = 主 Agent，字符串 = 改由它回答 */
+  agentId?: string | null,
 ): Promise<{ runId: string }> {
   requireRun(ctx);
   const s = await idleSession(ctx, sessionId);
@@ -217,16 +220,26 @@ export async function resendFrom(
   const tree = await sessionTree(ctx, sessionId);
   const node = tree.nodes.find((n) => n.id === userEntryId);
   if (!node || node.lane !== "main") fail(400, "只能从当前分支上的用户消息重发");
-  const input = (text ?? messageText((entry as any).message)).trim();
+  // 原文开头的点名块（shared/mention.ts）不当正文重发：回答者由 agentId / 点名块决定，runWithHarness 重新写
+  const original = stripMentionBlock(messageText((entry as any).message));
+  const input = (text ?? original.text).trim();
   if (!input) fail(400, "重发的内容不能为空");
+  const responder = agentId === undefined ? (original.mention?.id ?? s.agentId) : (agentId ?? s.agentId);
   // 导航放进运行请求里，由 driveKumiRun 在会话锁内、accept 之前执行：归档 / API Key /
   // 并发等预检失败时树纹丝不动（第二部分评审 I1 / I2）。
-  const { runId } = await runWithHarness(ctx, s.agentId, sessionId, {
-    kind: "prompt",
-    text: input,
-    navigateTo: entry!.parentId,
-  });
-  return { runId };
+  try {
+    const { runId } = await runWithHarness(ctx, responder, sessionId, {
+      kind: "prompt",
+      text: input,
+      navigateTo: entry!.parentId,
+    });
+    return { runId };
+  } catch (e) {
+    // 沿用的回答者已经不能用了（删除、取消分享、改回草稿）：409，界面给「改由主 Agent 回答」（带 agentId: null 重发）
+    if (agentId === undefined && responder !== s.agentId && e instanceof ApiError && (e.code === "agent_unavailable" || e.code === "agent_draft"))
+      throw new ApiError(409, e.source, { ...(e.params ? { params: e.params } : {}), code: "agent_unavailable" });
+    throw e;
+  }
 }
 
 /** 用 sessions.activeRun 做一次短暂的会话锁（与运行互斥）：拿不到就是正在运行 → 409。 */

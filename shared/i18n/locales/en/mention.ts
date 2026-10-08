@@ -1,0 +1,27 @@
+// 英文：会话里 @ 点名 Agent（docs/superpowers/specs/2026-10-08-at-agent-design.md §7）。
+const dict: Record<string, string> = {
+  "audit::请其他 Agent 回答": "Asked another agent",
+  "你没有使用这个 Agent 的权限，或它已被删除": "You don't have access to this agent, or it was deleted",
+  "「{name}」还是草稿，发布后才能请它回答": "{name} is a draft. Publish it to ask it here",
+  "这个会话里不能请其他 Agent 回答": "You can't ask another agent in this conversation",
+  "当前运行结束后再请其他 Agent 回答": "Wait for the current run to finish to ask another agent",
+  "「{name}」不能在会话里点名回答": "{name} can't be asked in a conversation",
+  "picker-group::Agent": "Agents",
+  "请其他 Agent 回答": "Ask another agent",
+  "「{name}」已删除或你看不到": "{name} was deleted, or you can't see it",
+  "这条消息由「{name}」回答": "{name} will answer this message",
+  "由你点名回答": "Asked by you",
+  "回答中": "Answering",
+  "谁来回答：{name}（点名回答这一条，点击换一个）": "Who answers: {name} (asked for this message; click to change)",
+  "谁来回答：{name}（点击请其他 Agent 回答）": "Who answers: {name} (click to ask another agent)",
+  "改回由「{name}」回答": "Switch back to {name}",
+  "谁来回答": "Who answers",
+  "↑↓ 选择 · Enter 确定 · Esc 关闭": "↑↓ to move · Enter to choose · Esc to close",
+  "这个会话的 Agent": "This conversation's agent",
+  "你没有使用「{name}」的权限，或它已被删除": "You don't have access to {name}, or it was deleted",
+  "改由「{name}」回答": "Ask {name} instead",
+  "这条按「{name}」的设置：{mode}": "This message uses {name}'s setting: {mode}",
+  "给 {name} 发消息，@ 引用资产，/ 使用技能或模板": "Message {name}, @ to reference assets, / for skills or templates",
+  "选择 Agent 或资产": "Choose an agent or asset",
+};
+export default dict;

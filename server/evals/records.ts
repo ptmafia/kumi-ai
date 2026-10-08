@@ -2,6 +2,7 @@
 // 调用的工具（名字与参数）、工具返回的内容（作为检索上下文）直接组成 deepeval 的测试用例。
 import { repo } from "../db/data-source.ts";
 import { resultText } from "../../shared/step-marker.ts";
+import { stripMentionBlock } from "../../shared/mention.ts";
 import { Runs } from "../db/entities.ts";
 import { fail, type Context } from "../store";
 import { readSessionDetail } from "../engine/session-read";
@@ -44,7 +45,8 @@ export function caseFromMessages(messages: ChatMessage[]): EvalCase {
     .filter(Boolean)
     .slice(0, TOOL_RESULTS_MAX);
   return {
-    input: (user ? textOf(user) : "").slice(0, INPUT_MAX),
+    // 点名块（会话里 @ 点名，shared/mention.ts）是给模型的约定，不算用户输入
+    input: (user ? stripMentionBlock(textOf(user)).text.trim() : "").slice(0, INPUT_MAX),
     actualOutput: (final ? textOf(final) : "").slice(0, OUTPUT_MAX),
     toolsCalled,
     ...(retrievalContext.length ? { retrievalContext } : {}),

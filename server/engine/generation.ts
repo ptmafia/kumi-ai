@@ -35,13 +35,35 @@ export function patchPayload(payload: unknown, model: Model<Api>, cfg: Generatio
       return out;
     }
     case "anthropic-messages": {
-      if (p.thinking !== undefined) return payload;
-      if (compat.supportsTemperature === false) return payload;
-      return { ...p, temperature: cfg.temperature };
+      const out = withToolHistoryGuard(p);
+      if (p.thinking !== undefined) return out;
+      if (compat.supportsTemperature === false) return out;
+      return { ...out, temperature: cfg.temperature };
     }
     default:
       return payload;
   }
+}
+
+/** 历史里有工具块、请求却没有声明工具时补的占位工具（Anthropic 协议） */
+export const NO_TOOLS_PLACEHOLDER = "no_tools_available";
+
+/**
+ * Anthropic 协议拒绝「历史里有 tool_use / tool_result、请求里却没有 tools」的请求（400：Requests which include `tool_use` or
+ * `tool_result` blocks must define tools）。会话里 @ 点名一个没有任何工具的 Agent、或 Agent 解绑了全部工具后，历史里仍留着
+ * 之前的工具调用——OpenAI 兼容协议 pi-ai 自己补 `tools: []`，Anthropic 协议不补（A0 验证，at-agent 设计「实现记录」）。
+ * 这里补一个不可调用的占位工具并用 tool_choice none 禁止调用：历史原样保留（推理签名、工具块都不改写）。
+ */
+export function withToolHistoryGuard(p: Record<string, unknown>): Record<string, unknown> {
+  if (Array.isArray(p.tools) && p.tools.length) return p;
+  const messages = Array.isArray(p.messages) ? (p.messages as { content?: unknown }[]) : [];
+  const hasToolBlocks = messages.some((m) => Array.isArray(m.content) && (m.content as { type?: string }[]).some((b) => b?.type === "tool_use" || b?.type === "tool_result"));
+  if (!hasToolBlocks) return p;
+  return {
+    ...p,
+    tools: [{ name: NO_TOOLS_PLACEHOLDER, description: "Placeholder. No tools are available in this turn; do not call it.", input_schema: { type: "object", properties: {} } }],
+    tool_choice: { type: "none" },
+  };
 }
 
 /** before_payload 钩子：从运行注册表拿这次运行的 Agent 配置，改写请求体。 */

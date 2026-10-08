@@ -1,3 +1,4 @@
+import type { MentionRef } from "../../../shared/mention";
 /**
  * 首页 → 会话页之间传递"待发送的第一条输入"。首页先建会话、放进 outbox、再跳转；
  * 会话页加载后取出并发送——第一次运行失败时，错误与重试都在会话页原地显示（spec §6）。
@@ -10,13 +11,14 @@ const box = new Map<string, string>();
 /** 首页 @ 的资产：随第一条输入一起交给会话页发送 */
 const refs = new Map<string, ReferenceRef[]>();
 /** 首页选的 / 技能或模板（已经解析成请求体）与这一条的推理深度 */
-export type OutboxExtras = { command?: { template: string; args: string[] } | { skill: string; input?: string }; reasoningLevel?: string | null };
+/** mention：这一条由哪个 Agent 回答（会话里 @ 点名；不给 = 会话的主 Agent） */
+export type OutboxExtras = { command?: { template: string; args: string[] } | { skill: string; input?: string }; reasoningLevel?: string | null; mention?: MentionRef | null };
 const extras = new Map<string, OutboxExtras>();
 export const setOutbox = (sessionId: string, input: string, references?: ReferenceRef[], more?: OutboxExtras) => {
   box.set(sessionId, input);
   if (references?.length) refs.set(sessionId, references);
   else refs.delete(sessionId);
-  if (more?.command || more?.reasoningLevel) extras.set(sessionId, more);
+  if (more?.command || more?.reasoningLevel || more?.mention) extras.set(sessionId, more);
   else extras.delete(sessionId);
 };
 /** 取出 outbox 里这条输入的命令与推理深度（取一次就没了） */

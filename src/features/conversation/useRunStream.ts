@@ -10,6 +10,7 @@
  */
 import { detailPath } from "./history";
 import type { AttachmentRef } from "../../../shared/attachments";
+import type { MentionRef } from "../../../shared/mention";
 import { runBody, type ReferenceRef } from "./references";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -34,7 +35,7 @@ export type SessionDetail = {
   /** 分段读取时：更早的还有没有、窗口第一条消息的 id（history.ts） */
   history?: { hasMore: boolean; first: string | null; earlier: number };
 };
-export type SendResult = { ok: true } | { ok: false; status?: number; message: string };
+export type SendResult = { ok: true } | { ok: false; status?: number; message: string; /** 服务端的错误代码（agent_unavailable 等） */ code?: string };
 const NETWORK_SEND_FAILED = t("网络连接失败，消息没有发出");
 /** 事件连接的终态（不再自动重试）给用户的提示；ended 不提示，直接重新加载会话 */
 export const LOST_MESSAGE: Record<Exclude<RunEventsLostReason, "ended">, string> = {
@@ -163,24 +164,29 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
     // eslint-disable-next-line react-hooks/exhaustive-deps -- replay 随 epoch 一起变
   }, [runId, running, epoch, reload, load]);
 
+  /** 发送失败：网络层失败（没有 status）给固定文案，其余用服务端的原因；带回 status 与错误代码 */
+  const failed = (e: unknown, input: string): SendResult => {
+    const status = (e as { status?: number }).status;
+    const code = (e as { code?: string }).code;
+    const message = status === undefined ? NETWORK_SEND_FAILED : (e as Error).message;
+    dispatch({ type: "sendFailed", input, message });
+    return { ok: false, status, message, ...(code ? { code } : {}) };
+  };
+
   /**
    * 失败时带回 HTTP status（网络错误没有 status）和错误文案：会话页据此决定要不要重新同步——
    * 409（会话正在运行）或网络错误时，运行可能其实已经在服务端建好了。
    */
   const send = useCallback(
-    async (input: string, attachments?: AttachmentRef[], references?: ReferenceRef[], reasoningLevel?: string | null): Promise<SendResult> => {
-      // 附件（已预先上传好的）与引用随这条消息乐观显示，请求里只带 upload id 与资产 id
-      dispatch({ type: "sending", input, ...(attachments?.length ? { attachments } : {}), ...(references?.length ? { references } : {}) });
+    async (input: string, attachments?: AttachmentRef[], references?: ReferenceRef[], reasoningLevel?: string | null, mention?: MentionRef | null): Promise<SendResult> => {
+      // 附件（已预先上传好的）、引用、点名随这条消息乐观显示，请求里只带 upload id、资产 id 与 Agent id
+      dispatch({ type: "sending", input, ...(attachments?.length ? { attachments } : {}), ...(references?.length ? { references } : {}), mention: mention ?? null });
       try {
-        const r = await post<{ runId: string }>(`/sessions/${sessionId}/runs`, runBody(input, { attachments, references, reasoningLevel }));
+        const r = await post<{ runId: string }>(`/sessions/${sessionId}/runs`, runBody(input, { attachments, references, reasoningLevel, agentId: mention?.id }));
         dispatch({ type: "sent", runId: r.runId, input });
         return { ok: true };
       } catch (e) {
-        const status = (e as { status?: number }).status;
-        // 没有 status 就是网络层失败（fetch 本身报错，浏览器给的是英文 "Failed to fetch"）
-        const message = status === undefined ? NETWORK_SEND_FAILED : (e as Error).message;
-        dispatch({ type: "sendFailed", input, message });
-        return { ok: false, status, message };
+        return failed(e, input);
       }
     },
     [sessionId],
@@ -191,18 +197,15 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
     async (
       body: { template: string; args: string[] } | { skill: string; input?: string },
       display: string,
-      o: { attachments?: AttachmentRef[]; references?: ReferenceRef[]; reasoningLevel?: string | null } = {},
+      o: { attachments?: AttachmentRef[]; references?: ReferenceRef[]; reasoningLevel?: string | null; mention?: MentionRef | null } = {},
     ): Promise<SendResult> => {
-      dispatch({ type: "sending", input: display, ...(o.attachments?.length ? { attachments: o.attachments } : {}), ...(o.references?.length ? { references: o.references } : {}) });
+      dispatch({ type: "sending", input: display, ...(o.attachments?.length ? { attachments: o.attachments } : {}), ...(o.references?.length ? { references: o.references } : {}), mention: o.mention ?? null });
       try {
-        const r = await post<{ runId: string }>(`/sessions/${sessionId}/runs`, runBody(body, o));
+        const r = await post<{ runId: string }>(`/sessions/${sessionId}/runs`, runBody(body, { ...o, agentId: o.mention?.id }));
         dispatch({ type: "sent", runId: r.runId, input: display });
         return { ok: true };
       } catch (e) {
-        const status = (e as { status?: number }).status;
-        const message = status === undefined ? NETWORK_SEND_FAILED : (e as Error).message;
-        dispatch({ type: "sendFailed", input: display, message });
-        return { ok: false, status, message };
+        return failed(e, display);
       }
     },
     [sessionId],
@@ -239,19 +242,19 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
     [sessionId, runId, running],
   );
 
-  /** 从主分支上的一条用户消息重发（input 缺省 = 原文，即重新生成）：形成新的兄弟分支。 */
+  /**
+   * 从主分支上的一条用户消息重发（input 缺省 = 原文，即重新生成）：形成新的兄弟分支。
+   * o.agentId（会话里 @ 点名）：不传 = 沿用原消息的回答者，null = 主 Agent，字符串 = 改由它回答；o.mention 只用于乐观显示。
+   */
   const resend = useCallback(
-    async (entryId: string, input: string | undefined, display: string): Promise<SendResult> => {
-      dispatch({ type: "sending", input: display });
+    async (entryId: string, input: string | undefined, display: string, o: { agentId?: string | null; mention?: MentionRef | null } = {}): Promise<SendResult> => {
+      dispatch({ type: "sending", input: display, mention: o.mention ?? null });
       try {
-        const r = await post<{ runId: string }>(`/sessions/${sessionId}/resend`, input === undefined ? { entryId } : { entryId, input });
+        const r = await post<{ runId: string }>(`/sessions/${sessionId}/resend`, { entryId, ...(input === undefined ? {} : { input }), ...(o.agentId !== undefined ? { agentId: o.agentId } : {}) });
         dispatch({ type: "sent", runId: r.runId, input: display });
         return { ok: true };
       } catch (e) {
-        const status = (e as { status?: number }).status;
-        const message = status === undefined ? NETWORK_SEND_FAILED : (e as Error).message;
-        dispatch({ type: "sendFailed", input: display, message });
-        return { ok: false, status, message };
+        return failed(e, display);
       }
     },
     [sessionId],

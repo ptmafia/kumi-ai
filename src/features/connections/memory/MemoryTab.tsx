@@ -96,7 +96,7 @@ export function MemoryTab({ data, refresh }: { data: Bootstrap; refresh: () => P
         <span className="ml-auto" />
         {add}
       </div>
-      {!canEdit && <PermissionNote className="mx-4 md:mx-8 mb-3">{t("你是查看者：可以查看记忆；添加、修改、启停和删除需要所有者或编辑者权限。")}</PermissionNote>}
+      {!canEdit && <PermissionNote className="mx-4 md:mx-8 mb-3">{data.workspace.role === "member" ? t("你是成员：可以查看记忆；添加、修改、启停和删除需要所有者或编辑者权限。") : t("你是查看者：可以查看记忆；添加、修改、启停和删除需要所有者或编辑者权限。")}</PermissionNote>}
       <p className="mx-4 md:mx-8 mt-0 mb-3 text-caption text-ink-3">{t("工作空间共享的记忆，这个工作空间的所有 Agent 都能用；Agent 专属的记忆只对选中的 Agent 生效。")}</p>
       {memories.length > 0 && (
         <div className="mx-4 md:mx-8 mb-3">

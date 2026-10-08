@@ -310,5 +310,7 @@ const dict: Record<string, string> = {
   "1 个系统集成": "1 integration",
   "{n} 个系统集成": "{n} integrations",
   "带上内置的 integration-creator 技能：Agent 可以查文档、起草接入外部平台的系统集成，请你在界面里填凭据或授权，再逐个试调用动作。保存集成和试调用写操作都需要你确认；密钥不会经过对话。": "Adds the built-in integration-creator skill: the agent can read docs and draft an integration with an external platform, ask you to enter credentials or authorize in the UI, then make a test call for each action. Saving an integration and test calls of write actions both need your approval; secrets never pass through the conversation.",
+  "你是成员：可以用 Agent 开始会话、查看配置；新建、编辑、复制和删除需要所有者或编辑者权限。": "You're a member: you can start conversations with agents and view their settings. Creating, editing, copying, and deleting need owner or editor access.",
+  "你是成员：可以使用这个 Agent、查看全部配置，但不能修改。需要编辑请联系工作空间的所有者或编辑者。": "You're a member: you can use this agent and view all its settings, but not change them. To edit, ask a workspace owner or editor.",
 };
 export default dict;

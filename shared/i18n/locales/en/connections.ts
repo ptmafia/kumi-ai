@@ -361,5 +361,8 @@ const dict: Record<string, string> = {
   "参数不是有效的 JSON：{error}": "Parameters aren't valid JSON: {error}",
   "参数要是一个 JSON 对象": "Parameters must be a JSON object",
   "接着完善集成「{name}」（{id}）：": "Keep refining integration \"{name}\" ({id}): ",
+  "你是成员：可以查看记忆；添加、修改、启停和删除需要所有者或编辑者权限。": "You're a member: you can view memory. Adding, editing, turning on or off, and deleting need owner or editor access.",
+  "你是成员：可以查看和下载技能；上传和删除需要所有者或编辑者权限。": "You're a member: you can view and download skills. Uploading and deleting need owner or editor access.",
+  "你是成员：可以查看集成、连接自己的账号、试调用读操作；新建和修改需要所有者或编辑者权限。": "You're a member: you can view integrations, connect your own account, and try read actions. Creating and changing them need owner or editor access.",
 };
 export default dict;

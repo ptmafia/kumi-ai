@@ -7,7 +7,7 @@ import { PermissionNote } from "@/components/PermissionNote";
 import { SearchInput } from "@/components/SearchInput";
 import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
-import { canEdit as canEditRole } from "@/app/permissions";
+import { canEdit as canEditRole, canRun } from "@/app/permissions";
 import { go } from "@/app/useRoute";
 import { t } from "@/lib/i18n";
 import { useAgentActions } from "../agentActions";
@@ -59,7 +59,11 @@ export function AgentListPage({ data, refresh }: { data: Bootstrap; refresh: () 
       >
         {/* spec §14.1 规则 1：隐藏了写入口，就在页顶写清谁可以做（没有 Agent 时空状态里另有说明） */}
         {!canEdit && agents.length > 0 && (
-          <PermissionNote>{t("你是查看者：可以查看 Agent 的配置；新建、编辑、复制、删除和开始会话需要所有者或编辑者权限。")}</PermissionNote>
+          <PermissionNote>
+            {data.workspace.role === "member"
+              ? t("你是成员：可以用 Agent 开始会话、查看配置；新建、编辑、复制和删除需要所有者或编辑者权限。")
+              : t("你是查看者：可以查看 Agent 的配置；新建、编辑、复制、删除和开始会话需要所有者或编辑者权限。")}
+          </PermissionNote>
         )}
         {agents.length > 0 && (
           // PageHeader 的 children 是 flex-col 的直接子项，默认会被拉伸铺满整行；
@@ -110,6 +114,7 @@ export function AgentListPage({ data, refresh }: { data: Bootstrap; refresh: () 
               runsText={recentRunsText(recentRunCount(a.id, data.sessions, data.runs, now))}
               runsTitle={runsTitle}
               canEdit={canEdit}
+              canStart={canRun(data.workspace.role)}
               deleteBlockedReason={deleteBlockedReason(a.id, data.sessions)}
               onStart={() => go({ name: "home", agentId: a.id })}
               onOpen={() => go({ name: "agent", agentId: a.id })}

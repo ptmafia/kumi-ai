@@ -282,7 +282,7 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
         deleteBlockedReason={original ? deleteBlockedReason(original.id, data.sessions) : null}
       />
       {!canEdit && (
-        <PermissionNote className="mx-5 mt-3">{t("你是查看者：可以查看全部配置，但不能修改。需要编辑请联系工作空间的所有者或编辑者。")}</PermissionNote>
+        <PermissionNote className="mx-5 mt-3">{data.workspace.role === "member" ? t("你是成员：可以使用这个 Agent、查看全部配置，但不能修改。需要编辑请联系工作空间的所有者或编辑者。") : t("你是查看者：可以查看全部配置，但不能修改。需要编辑请联系工作空间的所有者或编辑者。")}</PermissionNote>
       )}
       {removed && (
         <p role="alert" className="mx-5 mt-3 mb-0 flex items-center gap-2 rounded-md border border-warn-border bg-warn-surface px-3 py-2 text-ui text-warn-fg">

@@ -49,8 +49,11 @@ export type SaveFlowDeps = {
   notify: (kind: "info" | "error", message: string) => void;
 };
 
-/** 合并取了别处的新值、且不只是免审批白名单（调试栏里勾"以后自动允许"会频繁触发，不打扰）时才提示 */
-export const worthAnnouncing = (adopted: DraftKey[]) => adopted.some((k) => k !== "autoApprove");
+/**
+ * 合并取了别处的新值时才提示。不算的：免审批白名单（调试栏里勾"以后自动允许"会频繁触发，不打扰）、
+ * 状态（页头「发布 / 改回草稿」就是这个页面自己做的，确认框后已有提示）。
+ */
+export const worthAnnouncing = (adopted: DraftKey[]) => adopted.some((k) => k !== "autoApprove" && k !== "status");
 
 export async function saveAgentFlow(deps: SaveFlowDeps, s: SaveFlowState): Promise<SaveOutcome> {
   const { original } = s;

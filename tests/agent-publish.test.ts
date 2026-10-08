@@ -58,3 +58,9 @@ test("BasicSection：没有状态单选（状态切换不再是表单字段）",
   const html = renderToStaticMarkup(h(BasicSection, { form, readOnly: false, data: {} as any, agentId: "a" }));
   assert.doesNotMatch(html, /agent-status-label/);
 });
+
+test("worthAnnouncing：发布 / 改回草稿只改了状态，不弹「已载入别处保存的新版本」", async () => {
+  const { worthAnnouncing } = await import("../src/features/agents/editor/saveFlow.ts");
+  assert.equal(worthAnnouncing(["status"]), false);
+  assert.equal(worthAnnouncing(["status", "prompt"]), true);
+});

@@ -87,7 +87,8 @@ export function AgentPicker(props: Props) {
       value={value?.id}
       open={open}
       onOpenChange={setOpen}
-      side="top"
+      // 向下展开：输入框在页面上部，下方空间够；向上展开时结果变少会在上下之间跳
+      side="bottom"
       contentClassName="w-[360px]"
       onChange={(id) => {
         picked.current = true;

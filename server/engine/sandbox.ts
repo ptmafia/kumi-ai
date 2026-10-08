@@ -281,6 +281,8 @@ export function createSandboxTools(tc: ToolContext): SandboxTool[] {
     const wrapped: SandboxTool = {
       ...t,
       async execute(toolCallId, params, onUpdate, toolContext, invocation, context) {
+        // 沙箱在后台打开：第一次用到时等它就绪（含附件同步）
+        if (toolContext.sandboxReady) await toolContext.sandboxReady;
         if (!toolContext.env) return errorResult("沙箱不可用：执行服务没有打开成功，本次运行无法使用 " + t.name + " 工具。");
         try {
           return await t.execute(toolCallId, params, onUpdate, toolContext, invocation, context);

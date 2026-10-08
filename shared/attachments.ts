@@ -26,3 +26,7 @@ export function stripAttachmentsBlock(text: string): { text: string; files: Atta
 export function formatBytes(n: number): string {
   return n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`;
 }
+
+/** 浏览器里能直接显示缩略图的位图类型（与服务端只内联这几种的规则一致；svg 等可执行内容不算） */
+export const PREVIEW_IMAGE_TYPES: ReadonlySet<string> = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+export const isPreviewImage = (mimeType: string) => PREVIEW_IMAGE_TYPES.has(mimeType.toLowerCase());

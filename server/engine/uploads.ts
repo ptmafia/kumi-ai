@@ -1,8 +1,10 @@
 // 任意文件附件：用户随消息上传的文件（pdf / docx / xlsx / csv / 代码 / 压缩包 / 图片……）。
 //
 //   - 按会话存盘：DATA_DIR/uploads/<workspaceId>/<sessionId>/<uploadId>，元数据在同目录 index.json；
-//   - 开了沙箱工具的 Agent：运行开始时把会话的全部附件同步到沙箱 /home/user/uploads/，模型用 bash / python
-//     自己处理（解析 pdf、读表格、解压……）；
+//   - 会话页先单独上传（POST /sessions/:id/uploads，saveUpload）：存成「待发送」（pending），输入框里显示进度，
+//     发消息时按 upload id 认领（claimUploads）；待发送的不进沙箱、可以删除。API 仍可随运行请求带 base64（saveUploads）。
+//   - 开了沙箱工具的 Agent：沙箱在后台打开，打开后把会话已发送的附件同步到 /home/user/uploads/（不阻塞这一轮开始；
+//     沙箱工具第一次执行前等它完成），模型用 bash / python 自己处理（解析 pdf、读表格、解压……）；
 //   - 文本类文件（≤ 64 KB）内容直接内联进提示；
 //   - 提示里附一段 <attachments> 清单（名称 / 类型 / 大小 / 沙箱路径），前端据此显示附件、并从展示文本里剥掉。
 //   - 图片：模型连接支持图片时照旧另作为图片块发给模型（wiring.ts）；不支持时只当普通文件，不再 400。
@@ -16,7 +18,8 @@ import { dataDir, fail, type Context } from "../store";
 import type { SandboxEnv } from "./sandbox";
 
 export type RunFile = { name: string; mimeType: string; data: string };
-export type UploadMeta = { id: string; name: string; sandboxName: string; mimeType: string; size: number; createdAt: number };
+/** pending：已上传、还没随消息发出（输入框里的附件）；发出时 claimUploads 去掉这个标记 */
+export type UploadMeta = { id: string; name: string; sandboxName: string; mimeType: string; size: number; createdAt: number; pending?: boolean };
 export type { AttachmentRef } from "../../shared/attachments";
 
 export const FILE_MAX_COUNT = 8;
@@ -25,6 +28,7 @@ export const FILE_MAX_TOTAL_BYTES = 40 * 1024 * 1024;
 export const SANDBOX_UPLOADS_DIR = "/home/user/uploads";
 const INLINE_MAX_BYTES = 64 * 1024;
 const INLINE_TOTAL_MAX_BYTES = 160 * 1024;
+const PENDING_MAX_COUNT = 32;
 
 const base64Bytes = (b64: string) => Math.floor((b64.replace(/=+$/, "").length * 3) / 4);
 
@@ -99,8 +103,7 @@ function uniqueSandboxName(name: string, taken: Set<string>): string {
 }
 
 /** 存盘并返回元数据（按传入顺序）。 */
-export async function saveUploads(ctx: Context, sessionId: string, files: RunFile[]): Promise<UploadMeta[]> {
-  validateRunFiles(files);
+async function storeFiles(ctx: Context, sessionId: string, files: { name: string; mimeType: string; bytes: Buffer }[], pending: boolean): Promise<UploadMeta[]> {
   const dir = dirOf(ctx, sessionId);
   return withLock(dir, async () => {
     await mkdir(dir, { recursive: true, mode: 0o700 });
@@ -108,23 +111,78 @@ export async function saveUploads(ctx: Context, sessionId: string, files: RunFil
     const taken = new Set(index.map((u) => u.sandboxName));
     const out: UploadMeta[] = [];
     for (const f of files) {
-      const bytes = Buffer.from(f.data, "base64");
       const name = sanitizeFileName(f.name);
       const meta: UploadMeta = {
         id: "up_" + randomBytes(10).toString("hex"),
         name,
         sandboxName: uniqueSandboxName(name, taken),
         mimeType: String(f.mimeType || "application/octet-stream").slice(0, 200),
-        size: bytes.length,
+        size: f.bytes.length,
         createdAt: Date.now(),
+        ...(pending ? { pending: true } : {}),
       };
       taken.add(meta.sandboxName);
-      await writeFile(join(dir, meta.id), bytes, { mode: 0o600 });
+      await writeFile(join(dir, meta.id), f.bytes, { mode: 0o600 });
       out.push(meta);
       index.push(meta);
     }
     await writeFile(join(dir, "index.json"), JSON.stringify(index), { mode: 0o600 });
     return out;
+  });
+}
+
+/** 随运行请求带来的 base64 附件（API 调用方）：校验后直接存成已发送。 */
+export async function saveUploads(ctx: Context, sessionId: string, files: RunFile[]): Promise<UploadMeta[]> {
+  validateRunFiles(files);
+  return storeFiles(ctx, sessionId, files.map((f) => ({ name: f.name, mimeType: f.mimeType, bytes: Buffer.from(f.data, "base64") })), false);
+}
+
+/** 会话页单独上传的一个附件：存成待发送（pending），发消息时再认领。 */
+export async function saveUpload(ctx: Context, sessionId: string, file: { name: string; mimeType: string; bytes: Buffer }): Promise<UploadMeta> {
+  if (!file.bytes.length) fail(400, "附件「{name}」内容为空", { name: file.name });
+  if (file.bytes.length > FILE_MAX_BYTES) fail(400, "单个文件不能超过 {mb} MB（{name}）", { mb: FILE_MAX_BYTES / 1024 / 1024, name: file.name });
+  const index = await readIndex(dirOf(ctx, sessionId));
+  // 待发送的附件有上限：防止反复上传不发、把磁盘塞满（发出去的随会话保留）
+  if (index.filter((u) => u.pending).length >= PENDING_MAX_COUNT) fail(400, "待发送的附件太多了，请先发送或移除一些");
+  return (await storeFiles(ctx, sessionId, [file], true))[0];
+}
+
+/** 校验这些待发送附件（存在、还没发出、数量与合计大小在上限内），不改状态。 */
+export async function peekPendingUploads(ctx: Context, sessionId: string, ids: string[]): Promise<UploadMeta[]> {
+  if (ids.length > FILE_MAX_COUNT) fail(400, "一条消息最多 {n} 个附件", { n: FILE_MAX_COUNT });
+  if (new Set(ids).size !== ids.length) fail(400, "附件重复了");
+  const index = await readIndex(dirOf(ctx, sessionId));
+  const out = ids.map((id) => {
+    const u = index.find((x) => x.id === id);
+    if (!u || !u.pending) fail(400, "附件不存在或已经发送过，请重新添加");
+    return u!;
+  });
+  if (out.reduce((n, u) => n + u.size, 0) > FILE_MAX_TOTAL_BYTES) fail(400, "附件合计不能超过 {mb} MB", { mb: FILE_MAX_TOTAL_BYTES / 1024 / 1024 });
+  return out;
+}
+
+/** 发消息时认领待发送附件：去掉 pending 标记，按传入顺序返回元数据。 */
+export async function claimUploads(ctx: Context, sessionId: string, ids: string[]): Promise<UploadMeta[]> {
+  const dir = dirOf(ctx, sessionId);
+  return withLock(dir, async () => {
+    await peekPendingUploads(ctx, sessionId, ids);
+    const index = await readIndex(dir);
+    for (const u of index) if (ids.includes(u.id)) delete u.pending;
+    await writeFile(join(dir, "index.json"), JSON.stringify(index), { mode: 0o600 });
+    return ids.map((id) => index.find((u) => u.id === id)!);
+  });
+}
+
+/** 移除一个待发送附件（输入框里点移除）；已经发出去的不能删。 */
+export async function deletePendingUpload(ctx: Context, sessionId: string, uploadId: string): Promise<void> {
+  const dir = dirOf(ctx, sessionId);
+  await withLock(dir, async () => {
+    const index = await readIndex(dir);
+    const u = index.find((x) => x.id === uploadId);
+    if (!u) fail(404, "附件不存在");
+    if (!u!.pending) fail(400, "附件已经随消息发出，不能移除");
+    await rm(join(dir, uploadId), { force: true });
+    await writeFile(join(dir, "index.json"), JSON.stringify(index.filter((x) => x.id !== uploadId)), { mode: 0o600 });
   });
 }
 
@@ -144,7 +202,7 @@ export async function deleteSessionUploads(ctx: Context, sessionId: string): Pro
   await rm(dirOf(ctx, sessionId), { recursive: true, force: true });
 }
 
-/** 把会话的全部附件写进沙箱 uploads 目录；已存在且大小一致的跳过。 */
+/** 把会话已发送的附件写进沙箱 uploads 目录（待发送的不写）；已存在且大小一致的跳过。 */
 export async function syncUploadsToEnv(
   env: SandboxEnv,
   ctx: Context,
@@ -154,6 +212,7 @@ export async function syncUploadsToEnv(
   const uploads = await listUploads(ctx, sessionId);
   let written = 0;
   for (const u of uploads) {
+    if (u.pending) continue;
     const target = `${SANDBOX_UPLOADS_DIR}/${u.sandboxName}`;
     const info = await env.fileInfo(target, context);
     if (info.ok && info.value.kind === "file" && info.value.size === u.size) continue;
@@ -176,19 +235,29 @@ const attr = (s: string | number) =>
 const fmtSize = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 
 /**
- * 附件清单块（追加在用户消息正文之后）。sandboxDir 有值 = 这次运行的 Agent 能在沙箱里访问附件。
+ * 附件清单块（追加在用户消息正文之后）。
+ *   sandboxDir 有值 = 这次运行的 Agent 能在沙箱里访问附件；lazySandbox = 沙箱还在后台打开，首次调用沙箱工具时附件才放好；
+ *   seenImages = 已作为图片内容直接发给模型的附件 id。
  */
-export async function attachmentsBlock(ctx: Context, sessionId: string, uploads: UploadMeta[], o: { sandboxDir?: string }): Promise<string> {
+export async function attachmentsBlock(
+  ctx: Context,
+  sessionId: string,
+  uploads: UploadMeta[],
+  o: { sandboxDir?: string; lazySandbox?: boolean; seenImages?: ReadonlySet<string> },
+): Promise<string> {
   const lines: string[] = ["<attachments>"];
   let inlined = 0;
+  const lazy = o.lazySandbox ? "，首次调用沙箱工具时会先放好" : "";
   for (const u of uploads) {
     const head = `<file id="${attr(u.id)}" name="${attr(u.name)}" type="${attr(u.mimeType)}" size="${u.size}"${o.sandboxDir ? ` path="${attr(`${o.sandboxDir}/${u.sandboxName}`)}"` : ""}>`;
     let body = "";
-    if (isTextLike(u) && u.size <= INLINE_MAX_BYTES && inlined + u.size <= INLINE_TOTAL_MAX_BYTES) {
+    if (o.seenImages?.has(u.id)) {
+      body = `（${fmtSize(u.size)}，已作为图片内容直接发给你${o.sandboxDir ? `；需要用工具处理（裁剪、转换、识别文字等）时，文件在 path 所示的沙箱路径${lazy}` : ""}）`;
+    } else if (isTextLike(u) && u.size <= INLINE_MAX_BYTES && inlined + u.size <= INLINE_TOTAL_MAX_BYTES) {
       body = (await readUpload(ctx, sessionId, u.id)).bytes.toString("utf8");
       inlined += u.size;
     } else if (o.sandboxDir) {
-      body = `（${fmtSize(u.size)}，已放进沙箱，可用 bash / read 等工具按路径处理）`;
+      body = `（${fmtSize(u.size)}，文件在 path 所示的沙箱路径${lazy}，可用 bash / read 等工具按路径处理）`;
     } else {
       body = `（${fmtSize(u.size)}，二进制或较大的文件；当前 Agent 未开启沙箱工具，无法读取该文件内容。可以告诉用户在 Agent 设置里开启「沙箱工具」）`;
     }

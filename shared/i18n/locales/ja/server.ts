@@ -50,7 +50,6 @@ const dict: Record<string, string> = {
   "需要 input、skill 或 template 之一": "input、skill、template のいずれかが必要です",
   "input / skill / template 只能选一种（skill 可以带 input 作为补充要求）": "input / skill / template はいずれか 1 つだけ指定してください（skill には補足の指示として input を付けられます）",
   "args 只能配合 template 使用": "args は template と一緒にのみ使用できます",
-  "images / files 只能配合 input 使用": "images / files は input と一緒にのみ使用できます",
   "授权服务器未返回跳转地址": "認可サーバーがリダイレクト先 URL を返しませんでした",
   "Idempotency-Key 长度不能超过 255 个字符": "Idempotency-Key は 255 文字以内にしてください",
   "相同 Idempotency-Key 的请求正在处理，请稍后重试": "同じ Idempotency-Key のリクエストを処理中です。しばらくしてからもう一度お試しください",
@@ -441,5 +440,11 @@ const dict: Record<string, string> = {
   "系统集成「{name}」还没有标记为可用，暂时不能调用": "システム連携「{name}」はまだ利用可能になっていないため、呼び出せません",
   "kumi-app.json 不合法：权限 {permission} 里的集成标识只能用小写字母、数字和 -，以字母开头，2–40 个字符": "kumi-app.json が不正です：権限 {permission} の連携の識別子には英小文字・数字・- のみ使え、英字で始まる 2〜40 文字にしてください",
   "以你的身份调用系统集成（{slug}）": "システム連携（{slug}）の呼び出し",
+  "images / files / attachments 只能配合 input 使用": "images / files / attachments は input と一緒にのみ使用できます",
+  "待发送的附件太多了，请先发送或移除一些": "送信待ちの添付ファイルが多すぎます。先に送信するか、いくつか外してください",
+  "附件重复了": "同じ添付ファイルが重複しています",
+  "附件不存在或已经发送过，请重新添加": "添付ファイルが見つからないか、すでに送信済みです。もう一度添付してください",
+  "附件已经随消息发出，不能移除": "この添付ファイルはメッセージと一緒に送信済みのため、外せません",
+  "files 与 attachments 只能选一种": "files と attachments はどちらか一方だけ指定してください",
 };
 export default dict;

@@ -2,7 +2,7 @@ import { msg, NEW_SESSION_NAME, NEW_SESSION_NAMES, translate } from "../shared/i
 import { CONFIG_LIST_KINDS, agentRefIds, sessionArtifacts, withHiddenRefs } from "./store";
 import { requestLocale } from "./locale.ts";
 import { timingSafeEqual } from "node:crypto";
-import { deleteSessionUploads, readUpload } from "./engine/uploads";
+import { deletePendingUpload, readUpload, saveUpload, FILE_MAX_BYTES } from "./engine/uploads";
 import { destroySessionSandbox } from "./engine/sandbox";
 import { readAssetFile } from "./engine/assets";
 import { assetPreviewStatus, startAssetPreview } from "./engine/preview";
@@ -1025,11 +1025,44 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         );
       }
       // 会话权限（conversation 资产）：读 view、删除 manage、其余操作 edit
-      const s = await ownSession(ctx, parts[1], method === "GET" ? "view" : method === "DELETE" ? "manage" : "edit");
+      // 移除待发送的附件（DELETE /sessions/:id/uploads/:uploadId）是编辑操作，不是删除会话
+      const s = await ownSession(ctx, parts[1], method === "GET" ? "view" : method === "DELETE" && parts.length === 2 ? "manage" : "edit");
       if (method === "GET" && parts[2] === "tree") return send(res, await sessionTree(ctx, s.id));
       // 这个会话产出的页面、文件、应用（会话里的资产卡片；不再随 bootstrap 全量下发）
       if (method === "GET" && parts[2] === "artifacts" && parts.length === 3) return send(res, await sessionArtifacts(ctx, s.id));
-      if (method === "GET" && parts[2] === "uploads" && parts[3]) {
+      if (method === "POST" && parts[2] === "uploads" && parts.length === 3) {
+        // 附件预上传（输入框里选好文件就开始传，显示进度）：请求体是文件原始字节，文件名在 ?name=，类型在 Content-Type。
+        // 存成待发送，发消息时 POST runs 的 attachments 按 id 认领
+        if (s.archived) fail(409, "请先取消归档再继续会话");
+        const chunks: Buffer[] = [];
+        let size = 0;
+        for await (const chunk of req) {
+          size += chunk.length;
+          if (size > FILE_MAX_BYTES) fail(413, "单个文件不能超过 {mb} MB（{name}）", { mb: FILE_MAX_BYTES / 1024 / 1024, name: url.searchParams.get("name") ?? "" });
+          chunks.push(chunk);
+        }
+        const mimeType = String(req.headers["content-type"] || "application/octet-stream").split(";")[0].trim().toLowerCase();
+        const meta = await saveUpload(ctx, s.id, { name: url.searchParams.get("name") ?? "", mimeType, bytes: Buffer.concat(chunks) });
+        return send(res, { id: meta.id, name: meta.name, mimeType: meta.mimeType, size: meta.size }, 201);
+      }
+      if (method === "DELETE" && parts[2] === "uploads" && parts[3] && parts.length === 4) {
+        await deletePendingUpload(ctx, s.id, parts[3]);
+        return send(res, { ok: true });
+      }
+      if (method === "GET" && parts[2] === "uploads" && parts[3] && parts[4] === "preview") {
+        // 附件缩略图 / 大图：只把位图内联给浏览器（svg、html 等可执行内容一律 404，走下载），并加 CSP 沙箱
+        const { meta, bytes } = await readUpload(ctx, s.id, parts[3]);
+        if (!INLINE_IMAGE_TYPES.has(meta.mimeType)) fail(404, "附件不存在");
+        res.writeHead(200, {
+          "Content-Type": meta.mimeType,
+          "Content-Length": bytes.byteLength,
+          "Cache-Control": "private, max-age=3600",
+          "Content-Security-Policy": "sandbox; default-src 'none'",
+        });
+        res.end(bytes);
+        return;
+      }
+      if (method === "GET" && parts[2] === "uploads" && parts[3] && parts.length === 4) {
         // 附件下载：一律 attachment（不在站内内联渲染用户上传的任意内容），nosniff 由全局头保证
         const { meta, bytes } = await readUpload(ctx, s.id, parts[3]);
         res.writeHead(200, {
@@ -1158,6 +1191,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
               images: z.array(z.object({ data: z.string().min(1), mimeType: z.string().max(100) })).max(8).optional(),
               // 任意文件附件（server/engine/uploads.ts）：base64，数量 / 大小在 runWithHarness 里校验
               files: z.array(z.object({ name: z.string().max(400), mimeType: z.string().max(200), data: z.string() })).max(8).optional(),
+              // 预先上传的附件（POST /sessions/:id/uploads 返回的 id）：会话页用它，发送不再带文件内容
+              attachments: z.array(z.string().regex(/^up_[a-f0-9]{20}$/)).max(8).optional(),
             })
             .refine((v) => [v.input, v.skill, v.template].filter((x) => x !== undefined).length >= 1, {
               message: msg("需要 input、skill 或 template 之一"),
@@ -1168,8 +1203,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             .refine((v) => v.args === undefined || v.template !== undefined, {
               message: msg("args 只能配合 template 使用"),
             })
-            .refine((v) => (!v.images?.length && !v.files?.length) || (v.input !== undefined && !v.skill && !v.template), {
-              message: msg("images / files 只能配合 input 使用"),
+            .refine((v) => (!v.images?.length && !v.files?.length && !v.attachments?.length) || (v.input !== undefined && !v.skill && !v.template), {
+              message: msg("images / files / attachments 只能配合 input 使用"),
             }),
           // 附件合计上限 40 MB，base64 膨胀后约 54 MB
           await json(req, 60 * 1024 * 1024),
@@ -1178,7 +1213,13 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           ? { kind: "template", name: b.template, ...(b.args ? { args: b.args } : {}) }
           : b.skill
             ? { kind: "skill", name: b.skill, ...(b.input ? { additionalInstructions: b.input } : {}) }
-            : { kind: "prompt", text: b.input!, ...(b.images?.length ? { images: b.images } : {}), ...(b.files?.length ? { files: b.files } : {}) };
+            : {
+                kind: "prompt",
+                text: b.input!,
+                ...(b.images?.length ? { images: b.images } : {}),
+                ...(b.files?.length ? { files: b.files } : {}),
+                ...(b.attachments?.length ? { uploadIds: b.attachments } : {}),
+              };
         const summary = runRequestSummary(request);
         const runId = await dispatchRun(ctx, s.agentId, s.id, request);
         // 在会话里显式调用 app-creator：登记「制作中」（docs/superpowers/specs/2026-10-07-app-creation-design.md §4）；登记失败不影响运行

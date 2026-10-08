@@ -44,6 +44,7 @@ test("normalizeAgent：缺省字段补成与服务端 agentSchema 相同的默�
     memoryWrite: false,
     artifactEnabled: true,
     sandboxTools: false,
+    sandboxConfirm: false,
     skillCreator: false,
     integrationCreator: false,
     soloMode: false,

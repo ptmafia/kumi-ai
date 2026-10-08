@@ -66,6 +66,7 @@ export const DRAFT_KEYS = [
   "memoryWrite",
   "artifactEnabled",
   "sandboxTools",
+  "sandboxConfirm",
   "skillCreator",
   "integrationCreator",
   "soloMode",
@@ -104,6 +105,7 @@ export const FIELD_LABEL: Record<DraftKey, string> = {
   memoryWrite: t("允许保存记忆"),
   artifactEnabled: t("允许产出资产"),
   sandboxTools: t("沙箱工具"),
+  sandboxConfirm: t("沙箱里的操作也要确认"),
   skillCreator: t("允许创建技能"),
   integrationCreator: t("允许创建系统集成"),
   soloMode: t("Solo 模式"),
@@ -167,6 +169,8 @@ export function normalizeAgent(data?: Partial<AgentConfig> | null): AgentConfig 
     artifactEnabled: d.artifactEnabled !== false,
     // Phase 9：默认关，老数据没有这个键
     sandboxTools: d.sandboxTools === true,
+    // K-08：默认免确认，老数据没有这个键
+    sandboxConfirm: d.sandboxConfirm === true,
     skillCreator: d.skillCreator === true,
     integrationCreator: d.integrationCreator === true,
     soloMode: d.soloMode === true,

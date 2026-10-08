@@ -18,12 +18,12 @@ import {
 } from "@earendil-works/pi-agent-core";
 import { repo, tx } from "../db/data-source.ts";
 import { SessionSandboxes, Workspaces } from "../db/entities.ts";
-import { decrypt, sha, type Context } from "../store";
+import { decrypt, resource, sha, type Context } from "../store";
 import { skillFile } from "../skills";
 import { openSandboxEnv } from "./sandbox-env";
 import { platformCloudflareSandbox } from "./cloudflare-platform";
 import { E2B_DEFAULT_TEMPLATE, E2B_IDLE_MS, E2bSandboxPool, realE2bBackend, type E2bBackend, type E2bSandboxStore } from "./e2b-env";
-import type { Resource, SkillConfig } from "../../shared/types";
+import type { AgentConfig, Resource, SkillConfig } from "../../shared/types";
 import type { ToolContext } from "./tools";
 
 /** 沙箱里技能包所在的目录（相对沙箱 cwd）。 */
@@ -266,7 +266,22 @@ export function mergeSkillLists(sandbox: Skill[] | undefined, fallback: Skill[])
 type SandboxTool = AgentHarnessTool<ToolContext>;
 
 const SANDBOX_TOOL_LABELS: Record<string, string> = { bash: "执行命令", read: "读取文件", write: "写入文件", edit: "编辑文件" };
-const NEEDS_APPROVAL = new Set(["bash", "write", "edit"]);
+/** 打开 Agent 的「沙箱里的操作也要确认」（sandboxConfirm）时才要确认的工具；read 始终免确认 */
+const CONFIRMABLE = new Set(["bash", "write", "edit"]);
+
+/**
+ * 沙箱工具要不要确认（K-08）：它们只作用于隔离的沙箱，默认免确认；Agent 打开 sandboxConfirm 才逐次确认。
+ * 每次调用都读 Agent 最新配置（运行中改了设置，下一次调用就生效）；读不到 Agent 时按要确认处理。
+ * 中断重试守卫排在这个判定之前（server/engine/approval.ts）：结果未知的同参数重调仍然先问人，Solo 下直接拒绝。
+ */
+async function sandboxNeedsApproval(tc: ToolContext, name: string): Promise<boolean> {
+  if (!CONFIRMABLE.has(name)) return false;
+  try {
+    return ((await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig).sandboxConfirm === true;
+  } catch {
+    return true;
+  }
+}
 
 /**
  * harness 内置四件套 → Kumi 工具：toolContext.env 缺失（沙箱没开起来）时返回 isError 结果而不是抛错；
@@ -276,7 +291,7 @@ export function createSandboxTools(tc: ToolContext): SandboxTool[] {
   const builtins = [createBashTool(), createReadTool(), createWriteTool(), createEditTool()] as unknown as SandboxTool[];
   return builtins.map((t) => {
     tc.labels.set(t.name, SANDBOX_TOOL_LABELS[t.name] ?? t.name);
-    tc.approvalPolicy.set(t.name, () => NEEDS_APPROVAL.has(t.name));
+    tc.approvalPolicy.set(t.name, () => sandboxNeedsApproval(tc, t.name));
     (tc.idempotent ??= new Map()).set(t.name, t.name === "read");
     const wrapped: SandboxTool = {
       ...t,

@@ -434,6 +434,8 @@ export const agentSchema = z.object({
   artifactEnabled: z.boolean().default(true),
   /** Phase 9：给 Agent 装上 harness 内置 bash / read / write / edit（在工作空间配置的执行服务沙箱里跑）。默认关。 */
   sandboxTools: z.boolean().default(false),
+  /** 沙箱里的执行命令、写入 / 编辑文件也逐次确认（K-08）。默认关：沙箱是隔离的，发布应用、写外部系统等仍各自确认。 */
+  sandboxConfirm: z.boolean().default(false),
   /** 允许 Agent 自己创建技能：带上内置 skill-creator 技能与 create_skill 工具。默认关。 */
   skillCreator: z.boolean().default(false),
   /** 允许 Agent 创建系统集成：带上内置 integration-creator 技能与 save / get / test_integration 工具（server/engine/tools.ts）。默认关。 */

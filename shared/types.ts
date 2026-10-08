@@ -119,6 +119,8 @@ export type AgentConfig = {
   /** Phase 9：是否装上 harness 内置的 bash / read / write / edit 工具（在工作空间配置的执行服务沙箱里执行）。
    * 默认关；老数据没有这个键，读取时按 `=== true` 判定。 */
   sandboxTools: boolean;
+  /** 沙箱里的执行命令、写入 / 编辑文件也逐次确认（K-08）。默认关（沙箱是隔离的）；老数据按 `=== true` 判定。 */
+  sandboxConfirm?: boolean;
   /** 允许 Agent 自己创建技能：带上内置 skill-creator 技能与 create_skill 工具（需确认）。
    * 默认关；老数据没有这个键，读取时按 `=== true` 判定。 */
   skillCreator?: boolean;
@@ -297,6 +299,7 @@ export const defaultAgent: AgentConfig = {
   memoryWrite: false,
   artifactEnabled: true,
   sandboxTools: false,
+  sandboxConfirm: false,
   skillCreator: false,
   integrationCreator: false,
   soloMode: false,

@@ -31,7 +31,7 @@ const created = async (kind: string, name: string, data: unknown, secret?: strin
   return r.body;
 };
 const provider = await created("provider", "Scripted", { protocol: "openai", baseUrl: model.base, model: "ask-model", contextWindow: 16000, maxRetries: 0 }, "k");
-const agentOf = (name: string, over: Record<string, unknown> = {}) => created("agent", name, { prompt: "你帮用户做活动策划", providerId: provider.id, model: "ask-model", memoryEnabled: false, status: "ready", ...over });
+const agentOf = (name: string, over: Record<string, unknown> = {}) => created("agent", name, { prompt: "你帮用户做活动策划", providerId: provider.id, model: "ask-model", memoryEnabled: false, status: "draft", ...over });
 const agent = await agentOf("策划");
 
 const form = {

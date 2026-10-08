@@ -262,5 +262,7 @@ const dict: Record<string, string> = {
   "搜索页面或项目包": "Search pages or project packages",
   "没有匹配「{q}」的页面或项目包": "No pages or project packages match \"{q}\"",
   "已选：{name}": "Selected: {name}",
+  "已卸载": "Uninstalled",
+  "卸载失败：": "Couldn't uninstall: ",
 };
 export default dict;

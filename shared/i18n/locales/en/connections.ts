@@ -456,5 +456,8 @@ const dict: Record<string, string> = {
   "用 AWS 签名调用：区域 {region} · 服务 {service}": "Calls are signed with AWS: region {region} · service {service}",
   "Session Token（可选）": "Session token (optional)",
   "另需填写请求头：{list}": "Also needs headers: {list}",
+  "断开工作空间的连接？": "Disconnect for the whole workspace?",
+  "断开后，所有成员经这个集成的调用都会失败，直到所有者重新填写凭据或授权。": "After you disconnect, calls through this integration fail for everyone until the owner enters credentials or authorizes again.",
+  "断开失败：": "Couldn't disconnect: ",
 };
 export default dict;

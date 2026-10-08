@@ -31,7 +31,7 @@ import { AgentCard } from "./AgentCard";
 const AGENT_SORTS: { value: AgentSort; label: string }[] = [
   { value: "updated", label: t("最近更新") },
   { value: "name", label: t("名称") },
-  { value: "used", label: t("最近使用") },
+  { value: "used", label: t("sort::最近使用") },
 ];
 /** 筛选后没有结果（没有搜索词）时的标题 */
 const EMPTY_TITLE: Record<AgentFilter, string> = {

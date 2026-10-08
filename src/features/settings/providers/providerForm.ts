@@ -6,7 +6,7 @@ import { t } from "@/lib/i18n";
 export type Protocol = "openai" | "anthropic" | "openrouter" | "builtin";
 export const PROTOCOL_LABEL: Record<Protocol, string> = { openai: t("OpenAI 兼容"), anthropic: "Anthropic", openrouter: "OpenRouter", builtin: t("内置服务商") };
 export const PROTOCOL_OPTIONS: { value: Protocol; label: string }[] = [
-  { value: "builtin", label: t("内置服务商列表（39 家）") },
+  { value: "builtin", label: t("常用服务商（从列表选）") },
   { value: "openai", label: t("OpenAI / OpenAI 兼容接口") },
   { value: "anthropic", label: "Anthropic Messages" },
   { value: "openrouter", label: "OpenRouter" },
@@ -80,6 +80,12 @@ export function providerDraftFrom(r: Resource | null): ProviderDraft {
   };
 }
 
+/**
+ * 新建连接的初始表单（走查 K-29）：默认用常用服务商（内置列表）——选服务商和模型、填 API Key 就行，
+ * Base URL、上下文窗口、价格、能力都由列表带出。要接自建或别的兼容服务时再切「接口协议」。
+ */
+export const newProviderDraft = (): ProviderDraft => withProtocol(providerDraftFrom(null), "builtin", true);
+
 /** 只有新建时，切换协议会覆盖 Base URL（基线 §6）；切到内置目录时 Base URL 一律清空。 */
 export function withProtocol(d: ProviderDraft, protocol: Protocol, isNew: boolean): ProviderDraft {
   if (protocol === "builtin") return { ...d, protocol, baseUrl: "" };
@@ -92,8 +98,12 @@ export function withBuiltinModel(d: ProviderDraft, providerId: string, modelId: 
   const model = provider?.models.find((m) => m.id === modelId);
   const base = { ...d, protocol: "builtin" as const, builtinProvider: providerId, baseUrl: "", model: providerId === d.builtinProvider ? modelId : modelId || "" };
   if (!model) return { ...base, model: providerId === d.builtinProvider ? modelId : "" };
+  // 连接名称留空（或还是上一次自动填的模型名）时用模型名，少填一项（走查 K-29）；自己写过的名字不动
+  const previous = catalog.find((p) => p.id === d.builtinProvider)?.models.find((m) => m.id === d.model)?.name;
+  const autoName = !d.name.trim() || d.name === previous;
   return {
     ...base,
+    name: autoName ? model.name : d.name,
     model: model.id,
     contextWindow: String(model.contextWindow),
     inputCost: String(model.cost.input),

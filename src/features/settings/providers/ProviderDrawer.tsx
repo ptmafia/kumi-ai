@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { ApplyModelDialog } from "./ApplyModelDialog";
 import { ProviderFields } from "./ProviderFields";
-import { PROVIDER_FIELD_DOM, canSubmitProvider, providerDraftFrom, testFailureText, testSuccessText, toProviderPayload, validateProvider } from "./providerForm";
+import { PROVIDER_FIELD_DOM, canSubmitProvider, newProviderDraft, providerDraftFrom, testFailureText, testSuccessText, toProviderPayload, validateProvider } from "./providerForm";
 
 /** reply：测试时模型的回复原文（成功时放进可展开的「查看测试回复」，走查 K-04） */
 type TestResult = { ok: true; text: string; reply: string } | { ok: false; text: string };
@@ -51,7 +51,8 @@ export function ProviderDrawer({
   onClose: () => void;
   onSaved: (id: string) => void;
 }) {
-  const [base, setBase] = useState(() => providerDraftFrom(provider));
+  // 新建默认用常用服务商（内置列表），只要选服务商、模型、填 API Key（走查 K-29）
+  const [base, setBase] = useState(() => (provider ? providerDraftFrom(provider) : newProviderDraft()));
   const [draft, setDraft] = useState(base);
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState<"save" | "test" | null>(null);

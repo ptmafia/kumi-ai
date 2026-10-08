@@ -9,7 +9,11 @@ import { locale, t } from "@/lib/i18n";
 import { LOCALE_TAG } from "../../../../shared/i18n/index.ts";
 import { PROTOCOL_OPTIONS, withBuiltinModel, withModel, withProtocol, type Protocol, type ProviderDraft, type ProviderErrors } from "./providerForm";
 
-/** 模型连接表单的字段（字段、帮助文字、联动与基线 §6 一致）。只负责显示和改 draft。 */
+/**
+ * 模型连接表单的字段（字段、帮助文字、联动与基线 §6 一致）。只负责显示和改 draft。
+ * 第一屏只放接上模型必须填的（走查 K-29）：名称、接口协议、服务商与模型（或 Base URL 与模型 ID）、API Key；
+ * 单价、上下文窗口、缓存、重试、模型能力收进「高级设置」，常用服务商会自动带出这些值。
+ */
 export function ProviderFields({
   draft: d,
   errors,
@@ -36,18 +40,18 @@ export function ProviderFields({
     <NumberInput {...a} step={step} value={d[k]} readOnly={readOnly} onChange={(v) => set(k, v)} />
   );
   // 「高级设置」里的字段出错时自动展开（保存时 ProviderDrawer 会聚焦第一个出错的字段）
-  const advancedError = !!(errors.contextWindow || errors.maxRetries);
+  const advancedError = !!(errors.contextWindow || errors.maxRetries || errors.inputCost || errors.outputCost);
   return (
     <div className="flex flex-col gap-4">
       <FormRow id="provider-name" label={t("连接名称")} error={errors.name}>
         {(a) => <Input {...a} value={d.name} readOnly={readOnly} onChange={(e) => set("name", e.target.value)} placeholder={t("例如：团队默认模型")} />}
       </FormRow>
-      <FormRow id="provider-protocol" label={t("接口协议")} help={isNew ? t("切换协议时，Base URL 会换成这个协议的默认地址。") : undefined}>
+      <FormRow id="provider-protocol" label={t("接口协议")} help={d.protocol === "builtin" ? t("常用服务商直接从列表里选；接自建或其他兼容服务时再换。") : isNew ? t("切换协议时，Base URL 会换成这个协议的默认地址。") : undefined}>
         {(a) => <Pick {...a} {...guard} label={t("接口协议")} value={d.protocol} onChange={(v) => onChange(withProtocol(d, v as Protocol, isNew))} options={PROTOCOL_OPTIONS} />}
       </FormRow>
       {d.protocol === "builtin" ? (
         <>
-          <FormRow id="provider-builtin-provider" label={t("模型服务商")} help={t("选择后，Base URL、上下文窗口、价格和能力会自动填好。")} error={errors.builtinProvider}>
+          <FormRow id="provider-builtin-provider" label={t("模型服务商")} help={t("选好服务商，接口地址和价格会自动填好。")} error={errors.builtinProvider}>
             {(a) => (
               <Pick
                 {...a}
@@ -59,7 +63,7 @@ export function ProviderFields({
               />
             )}
           </FormRow>
-          <FormRow id="provider-builtin-model" label={t("模型")} help={t("选中后自动填上下文窗口、价格与能力；下方数值仍可手改。")} error={errors.model}>
+          <FormRow id="provider-builtin-model" label={t("模型")} help={t("选中后，单价、上下文窗口和能力会自动填好，需要时在「高级设置」里改。")} error={errors.model}>
             {(a) => (
               <Pick
                 {...a}
@@ -128,6 +132,10 @@ export function ProviderFields({
           )}
         </FormRow>
       )}
+      <details open={advancedError || undefined} className="group rounded-lg border border-border-soft bg-surface px-3 py-2 [&[open]]:pb-3">
+        <summary className="cursor-pointer rounded-sm py-1 text-ui font-medium text-ink outline-none select-none focus-visible:shadow-focus">{t("高级设置")}</summary>
+        <div className="mt-3 flex flex-col gap-4">
+      {d.protocol === "builtin" && <p className="m-0 text-caption text-ink-3">{t("选好模型后，这些值会按服务商的公开信息自动填好，一般不用改。")}</p>}
       <div className="grid grid-cols-2 gap-3">
         <FormRow id="provider-input-cost" label={t("输入单价（USD / 百万 tokens）")} help={t("用于成本统计。不清楚可留 0。")} error={errors.inputCost}>
           {(a) => numberInput("inputCost", a, "0.01")}
@@ -136,9 +144,6 @@ export function ProviderFields({
           {(a) => numberInput("outputCost", a, "0.01")}
         </FormRow>
       </div>
-      <details open={advancedError || undefined} className="group rounded-lg border border-border-soft bg-surface px-3 py-2 [&[open]]:pb-3">
-        <summary className="cursor-pointer rounded-sm py-1 text-ui font-medium text-ink outline-none select-none focus-visible:shadow-focus">{t("高级设置")}</summary>
-        <div className="mt-3 flex flex-col gap-4">
       <FormRow id="provider-context" label={t("上下文窗口（tokens）")} help={t("用于限制传给模型的历史上下文，请按实际模型填写。4096–2000000。")} error={errors.contextWindow}>
         {(a) => numberInput("contextWindow", a)}
       </FormRow>
@@ -161,8 +166,6 @@ export function ProviderFields({
       <FormRow id="provider-max-retries" label={t("失败重试次数")} help={t("遇到限流或服务端错误时自动重试，0 表示立即失败。0–5。")} error={errors.maxRetries}>
         {(a) => numberInput("maxRetries", a)}
       </FormRow>
-        </div>
-      </details>
       <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
         <legend className="mb-1.5 p-0 text-ui font-medium text-ink">{t("模型能力")}</legend>
         <label className="flex items-center gap-2 text-ui text-ink-2">
@@ -174,6 +177,8 @@ export function ProviderFields({
           {t("支持图片输入")}
         </label>
       </fieldset>
+        </div>
+      </details>
     </div>
   );
 }

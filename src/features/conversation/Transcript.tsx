@@ -97,7 +97,7 @@ export type TranscriptData = {
   /** 下载保存到资产库的文件资产 */
   onDownloadAsset?: (assetId: string, name: string) => void;
   /** 把一条 Agent 回复存成资产（entryId = 会话条目 id）；undefined 时不显示 */
-  onSaveMessage?: (entryId: string) => void;
+  onSaveMessage?: (entryId: string, name?: string) => void;
   /** 评估这次回答 / 加入评估集（有编辑权限、会话页才给） */
   onEvalRun?: (runId: string, answer: string, mode: "evaluate" | "addToSet") => void;
   /** 已经存进资产库的消息：entryId → assetId（存过的显示「已保存」，点了打开它） */
@@ -175,7 +175,7 @@ type TurnCallbacks = {
   continueRun: () => void;
   retryConnected: (integrationName: string) => void;
   retryPublish: () => void;
-  saveMessage?: (entryId: string) => void;
+  saveMessage?: (entryId: string, name?: string) => void;
   evalRun?: (runId: string, answer: string, mode: "evaluate" | "addToSet") => void;
   cardAction?: (stepId: string, actionId: string, state: CardActionState) => Promise<boolean>;
   answer?: (actionId: string, body: { values: Record<string, unknown> } | { skipped: true }) => Promise<AnswerOutcome>;
@@ -268,7 +268,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
             <CardView
               details={details}
               onAction={canEdit && cb.cardAction ? (actionId, state) => cb.cardAction!(s.id, actionId, state) : undefined}
-              onSave={cb.saveMessage && s.resultEntryId ? () => cb.saveMessage!(s.resultEntryId!) : undefined}
+              onSave={cb.saveMessage && s.resultEntryId ? (name) => cb.saveMessage!(s.resultEntryId!, name) : undefined}
               saved={!!(s.resultEntryId && v.savedMessages?.has(s.resultEntryId))}
             />
           </div>
@@ -416,7 +416,7 @@ export function Transcript(p: TranscriptProps) {
       continueRun: () => latest.current.onContinue?.(),
       retryConnected: (name) => latest.current.onRetryConnected?.(name),
       retryPublish: () => latest.current.onRetryPublish?.(),
-      saveMessage: p.onSaveMessage ? (id) => latest.current.onSaveMessage?.(id) : undefined,
+      saveMessage: p.onSaveMessage ? (id, name) => latest.current.onSaveMessage?.(id, name) : undefined,
       evalRun: p.onEvalRun ? (runId, answer, mode) => latest.current.onEvalRun?.(runId, answer, mode) : undefined,
       answer: p.onAnswer ? (actionId, body) => latest.current.onAnswer?.(actionId, body) ?? Promise.resolve({ ok: false } as AnswerOutcome) : undefined,
       cardAction: p.onCardAction ? (stepId, actionId, state) => latest.current.onCardAction?.(stepId, actionId, state) ?? Promise.resolve(false) : undefined,

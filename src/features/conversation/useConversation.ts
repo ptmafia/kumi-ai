@@ -114,14 +114,14 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     };
   }, [sessionId]);
   const saveMessage = useCallback(
-    (entryId: string) => {
+    (entryId: string, name?: string) => {
       const existing = savedMessages.get(entryId);
       if (existing) return go({ name: "asset", assetId: existing });
       if (savingMessages.current.has(entryId)) return;
       savingMessages.current.add(entryId);
       // K-33：默认存进上次移入的目录（目录没了 / 没有权限时退回根目录，并忘掉它）
       const folder = lastFolder(workspaceId);
-      const save = (parentId: string | null) => post<{ id: string; name: string }>("/assets/messages", { sessionId, entryId, ...(parentId ? { parentId } : {}) });
+      const save = (parentId: string | null) => post<{ id: string; name: string }>("/assets/messages", { sessionId, entryId, ...(name ? { name } : {}), ...(parentId ? { parentId } : {}) });
       void save(folder?.id ?? null)
         .catch((e) => {
           if (!folder) throw e;

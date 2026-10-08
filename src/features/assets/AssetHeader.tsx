@@ -40,6 +40,7 @@ export function AssetHeader({
   onDelete,
   onShare,
   onTransfer,
+  onRename,
   deleteLabel = t("删除"),
 }: {
   name: string;
@@ -72,6 +73,8 @@ export function AssetHeader({
   onShare?: () => void;
   /** 资产的所有者或工作空间所有者：转移所有权 */
   onTransfer?: () => void;
+  /** 能编辑、看的是当前版本时给：重命名 */
+  onRename?: () => void;
   deleteLabel?: string;
 }) {
   const editBlockedReason = blockedFor(description);
@@ -129,10 +132,10 @@ export function AssetHeader({
         <Button variant="ghost" size="icon-sm" className="hidden sm:inline-flex" aria-label={t("新窗口")} title={t("新窗口")} onClick={onOpenWindow}>
           <ExternalLink />
         </Button>
-        {/* 宽屏只在能转移或删除时有 ⋯；窄屏的 ⋯ 还装着下载、新窗口、来自会话 */}
+        {/* 宽屏只在能重命名、转移或删除时有 ⋯；窄屏的 ⋯ 还装着下载、新窗口、来自会话 */}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon-sm" className={cn(!(canEdit || onTransfer) && "sm:hidden")} aria-label={t("资产操作")}>
+            <Button variant="ghost" size="icon-sm" className={cn(!(canEdit || onTransfer || onRename) && "sm:hidden")} aria-label={t("资产操作")}>
               <MoreHorizontal />
             </Button>
           </DropdownMenuTrigger>
@@ -150,7 +153,8 @@ export function AssetHeader({
                 {session === "deleted" ? t("会话已删除") : t("来自会话 ↗")}
               </DropdownMenuItem>
             )}
-            {(canEdit || onTransfer) && <DropdownMenuSeparator className="sm:hidden" />}
+            {(canEdit || onTransfer || onRename) && <DropdownMenuSeparator className="sm:hidden" />}
+            {onRename && <DropdownMenuItem onSelect={onRename}>{t("重命名")}</DropdownMenuItem>}
             {onTransfer && <DropdownMenuItem onSelect={onTransfer}>{t("转移所有权…")}</DropdownMenuItem>}
             {canEdit && (
               <DropdownMenuItem variant="destructive" onSelect={onDelete}>

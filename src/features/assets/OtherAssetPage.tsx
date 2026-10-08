@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, FileCode, MoreHorizontal, Share2 } from "lucide-react";
 import { toast } from "sonner";
-import { api, del } from "@/api";
+import { api, del, patch } from "@/api";
 import { go } from "@/app/useRoute";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { NameDialog } from "@/components/NameDialog";
 import { EmptyState } from "@/components/EmptyState";
 import { JsonView } from "@/components/JsonView";
 import { Button } from "@/components/ui/button";
@@ -14,7 +15,7 @@ import { formatFullTime, formatListTime, formatTime } from "@/lib/format";
 import { MarkdownBody } from "../conversation/Messages";
 import { CardView } from "../cards/CardView";
 import { CardEnvContext } from "../cards/CardImage";
-import { KIND_LABEL, TRASHABLE, canTransfer, deleteCopy, openRoute, publicLinksEnabled, trashWithoutConfirm, type LibraryItem } from "./library";
+import { KIND_LABEL, TRASHABLE, canEditItem, canTransfer, deleteCopy, openRoute, publicLinksEnabled, trashWithoutConfirm, type LibraryItem } from "./library";
 import { ExposureLabel, NameChip, toastTrashed } from "./assetUi";
 import { ShareDialog } from "./ShareDialog";
 import { TransferDialog } from "./TransferDialog";
@@ -37,6 +38,7 @@ export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: stri
   const refreshed = useRef(false);
   const [sharing, setSharing] = useState(false);
   const [transferring, setTransferring] = useState(false);
+  const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [usingTemplate, setUsingTemplate] = useState(false);
   const load = useCallback(() => {
@@ -74,6 +76,7 @@ export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: stri
     );
   const { asset, data, ancestors } = state.detail;
   const transferable = canEditRole(boot.workspace.role) && canTransfer(asset, { userId: boot.user.id, role: boot.workspace.role });
+  const renamable = canEditItem(asset);
   const removeAsset = async () => {
     await del(`/assets/${asset.id}`);
     // 移到回收站：提示带「撤销」，撤销后回到这一页
@@ -120,7 +123,7 @@ export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: stri
             </Button>
           </>
         )}
-        {transferable && (
+        {(renamable || transferable) && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="icon-sm" aria-label={t("资产操作")}>
@@ -128,7 +131,8 @@ export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: stri
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-44">
-              <DropdownMenuItem onSelect={() => setTransferring(true)}>{t("转移所有权…")}</DropdownMenuItem>
+              {renamable && <DropdownMenuItem onSelect={() => setRenaming(true)}>{t("重命名")}</DropdownMenuItem>}
+              {transferable && <DropdownMenuItem onSelect={() => setTransferring(true)}>{t("转移所有权…")}</DropdownMenuItem>}
             </DropdownMenuContent>
           </DropdownMenu>
         )}
@@ -155,6 +159,19 @@ export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: stri
       </div>
       {sharing && (
         <ShareDialog assetId={asset.id} name={asset.name} kind={asset.kind} publicLinksEnabled={publicLinksEnabled(boot.settings)} isWorkspaceOwner={boot.workspace.role === "owner"} onClose={() => setSharing(false)} onSaved={load} />
+      )}
+      {renaming && (
+        <NameDialog
+          title={t("重命名")}
+          initial={asset.name}
+          confirm={t("保存")}
+          failure={(error) => t("重命名失败：{error}", { error })}
+          onClose={() => setRenaming(false)}
+          onSubmit={async (name) => {
+            await patch(`/assets/${asset.id}`, { name });
+            load();
+          }}
+        />
       )}
       {usingTemplate && <CreateAppDialog initial={{ mode: "template", templateId: asset.id }} onClose={() => setUsingTemplate(false)} />}
       {transferring && (

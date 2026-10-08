@@ -1,4 +1,4 @@
-import { ArrowLeft, Copy, History, MoreHorizontal, Share2, Trash2 } from "lucide-react";
+import { ArrowLeft, Copy, History, MessageSquarePlus, MoreHorizontal, Share2, Trash2 } from "lucide-react";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -12,10 +12,10 @@ import { Spinner } from "@/components/ui/spinner";
 import { formatTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { AgentStatusPill } from "../list/AgentCard";
-import { STATUS_LABEL } from "../model";
 
 /**
- * 编辑器页头（spec §9.1）：返回、头像、衬线名称、可点击切换的状态、上次保存、历史版本、保存（墨色）、⋯（复制、删除）。
+ * 编辑器页头（spec §9.1）：返回、头像、衬线名称、状态、上次保存、开始会话、历史版本、保存（墨色）、⋯（复制、删除）。
+ * 状态只显示，切换在「基本信息」里的「状态」单选（写明草稿 / 就绪的含义，走查 K-28）；「开始会话」用已保存的配置开新会话。
  * 查看者：没有保存和 ⋯，状态只读（spec §9.7）。不用 Tooltip：要在 node 里做渲染测试。
  * 「保存」禁用时，原因在「上次保存」旁边写成看得见的小字（M3 全局约束：禁用原因不只放在 title 里）；
  * 外层 span 的 title 只作兜底：按钮带 disabled:pointer-events-none，悬停不到它自己的 title（spec §14.1 规则 2）。
@@ -30,8 +30,11 @@ export function EditorHeader(p: {
   saving: boolean;
   saveDisabledReason: string | null;
   onBack: () => void;
-  onToggleStatus: () => void;
   onSave: () => void;
+  /** 已保存的 Agent 才有：用已保存的配置开新会话（查看者不给） */
+  onStart?: () => void;
+  /** 有未保存的更改：「开始会话」写明用的是已保存的配置 */
+  dirty?: boolean;
   onHistory?: () => void;
   onCopy?: () => void;
   /** 有未保存的更改时是"复制已保存的配置"（裁定 M2-23） */
@@ -41,8 +44,6 @@ export function EditorHeader(p: {
   /** 有管理权限时给：分享（可见性与指定成员） */
   onShare?: () => void;
 }) {
-  const current = STATUS_LABEL[p.status];
-  const next = STATUS_LABEL[p.status === "ready" ? "draft" : "ready"];
   return (
     <header aria-label={t("编辑器页头")} className="flex h-14 shrink-0 items-center gap-1.5 border-b border-divider px-3 sm:gap-2.5 sm:px-5">
       <Button variant="ghost" size="icon-sm" aria-label={t("返回 Agent 列表")} onClick={p.onBack}>
@@ -55,19 +56,7 @@ export function EditorHeader(p: {
       <h1 className="m-0 min-w-20 truncate font-serif text-title-sm font-semibold text-ink" title={p.name}>
         {p.name}
       </h1>
-      {p.canEdit ? (
-        <button
-          type="button"
-          onClick={p.onToggleStatus}
-          aria-label={t("状态：{current}，点击切换为{next}", { current, next })}
-          title={t("点击切换为{next}，保存后生效", { next })}
-          className="shrink-0 rounded-full outline-none focus-visible:shadow-focus"
-        >
-          <AgentStatusPill status={p.status} />
-        </button>
-      ) : (
-        <AgentStatusPill status={p.status} />
-      )}
+      <AgentStatusPill status={p.status} />
       {/* 窄屏只留名称、状态与操作：「上次保存」与禁用原因让位给名称（保存按钮的悬停提示里仍有原因） */}
       <span className="hidden shrink-0 whitespace-nowrap text-caption text-ink-3 sm:inline">{p.savedAt ? t("上次保存 {time}", { time: formatTime(p.savedAt) }) : t("尚未保存")}</span>
       {/* 英文 / 日文的原因更长：可以截断（悬停看全文），收缩得比名称快，不把名称挤没 */}
@@ -77,6 +66,12 @@ export function EditorHeader(p: {
         </span>
       )}
       <span className="ml-auto" />
+      {p.onStart && (
+        <Button variant="ghost" size="sm" onClick={p.onStart} aria-label={t("开始会话")} title={p.dirty ? t("用已保存的配置开始会话") : undefined}>
+          <MessageSquarePlus />
+          <span className="hidden sm:inline">{t("开始会话")}</span>
+        </Button>
+      )}
       {p.onHistory && (
         <Button variant="ghost" size="sm" onClick={p.onHistory} aria-label={t("历史版本")}>
           <History />

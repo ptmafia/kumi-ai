@@ -292,7 +292,8 @@ export function AgentEditorPage({ data, agentId, section, refresh }: { data: Boo
         saving={form.saving}
         saveDisabledReason={removed ? t("这个 Agent 已被删除，无法保存") : form.canSave ? null : t("没有需要保存的更改")}
         onBack={() => go({ name: "agents" })}
-        onToggleStatus={() => form.set("status", d.status === "ready" ? "draft" : "ready")}
+        onStart={original && canEdit && !removed ? () => go({ name: "home", agentId: original.id }) : undefined}
+        dirty={form.dirty}
         onSave={() => void saveAgent()}
         onHistory={original ? () => setHistoryOpen(true) : undefined}
         onCopy={original ? () => void actions.copy(original) : undefined}

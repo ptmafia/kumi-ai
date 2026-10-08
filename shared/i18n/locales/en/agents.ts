@@ -152,8 +152,6 @@ const dict: Record<string, string> = {
   "模型与运行": "Model & run",
   "编辑器页头": "Editor header",
   "返回 Agent 列表": "Back to agents",
-  "状态：{current}，点击切换为{next}": "Status: {current}. Click to switch to {next}",
-  "点击切换为{next}，保存后生效": "Click to switch to {next}; takes effect after saving",
   "上次保存 {time}": "Last saved {time}",
   "尚未保存": "Not saved yet",
   "历史版本": "Version history",
@@ -310,5 +308,9 @@ const dict: Record<string, string> = {
   "1 个系统集成": "1 integration",
   "{n} 个系统集成": "{n} integrations",
   "带上内置的「集成构建」技能：Agent 可以查文档、起草接入外部平台的系统集成，请你在界面里填凭据或授权，再逐个试调用动作。保存集成和试调用写操作都需要你确认；密钥不会经过对话。": "Adds the built-in \"Integration builder\" skill: the agent can read docs and draft an integration with an external platform, ask you to enter credentials or authorize in the UI, then make a test call for each action. Saving an integration and test calls of write actions both need your approval; secrets never pass through the conversation.",
+  "还在调试：同事也能用，但首页不会默认选它。": "Still being tuned: teammates can use it, but Home won't pick it by default.",
+  "调好了，可以给团队用：首页默认优先选就绪的 Agent。": "Ready for the team: Home picks ready agents first by default.",
+  "保存后生效。": "Takes effect when you save.",
+  "用已保存的配置开始会话": "Start a conversation with the saved settings",
 };
 export default dict;

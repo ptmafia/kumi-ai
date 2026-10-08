@@ -288,6 +288,10 @@ export type Bootstrap = {
   unreadNotifications?: number;
   /** 团队推荐的 Agent（最近 30 天用的人最多的，server/recommend.ts）：首页没有「上次用的」时默认选它 */
   recommendedAgentId?: string | null;
+  /** 首页 Agent 选择器「团队常用」：最近 30 天用的人最多的已发布 Agent（≤5） */
+  popularAgentIds?: string[];
+  /** 首页 Agent 选择器「最近用过」：本人最近 30 天发起会话的 Agent，新的在前（≤5） */
+  recentAgentIds?: string[];
 };
 export const defaultAgent: AgentConfig = {
   description: "",

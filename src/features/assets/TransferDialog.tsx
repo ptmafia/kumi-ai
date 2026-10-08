@@ -5,7 +5,7 @@ import { go } from "@/app/useRoute";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { MemberPicker } from "@/components/MemberPicker";
 import type { AssetKind } from "../../../shared/types";
 import { NameChip } from "./assetUi";
 import { transferCandidates } from "./library";
@@ -99,18 +99,7 @@ export function TransferDialog({
             <div className="flex flex-col gap-3">
               <label className="flex flex-col gap-1.5">
                 <span className="text-caption font-medium text-ink-2">{t("新所有者")}</span>
-                <Select value={to} onValueChange={setTo}>
-                  <SelectTrigger aria-label={t("新所有者")}>
-                    <SelectValue placeholder={t("选择成员…")} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {candidates.map((p) => (
-                      <SelectItem key={p.id} value={p.id}>
-                        {p.name} · {p.email}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <MemberPicker label={t("新所有者")} placeholder={t("选择成员…")} value={to} onChange={setTo} people={candidates} />
               </label>
               {actorIsOwner && (
                 <label className="flex items-center gap-2 text-ui text-ink-2">

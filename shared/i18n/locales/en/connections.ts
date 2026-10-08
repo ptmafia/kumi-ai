@@ -266,7 +266,6 @@ const dict: Record<string, string> = {
   "还没有发现工具": "No tools discovered yet",
   "所有者做过连接测试后，这里会列出服务提供的工具。": "The server's tools will be listed here once the owner tests the connection.",
   "保存后点「连接测试」，发现服务提供的工具。": "Save, then click \"Test connection\" to discover the server's tools.",
-  "已选 · 只有勾选的工具能被绑定这个服务的 Agent 使用": "selected · only checked tools can be used by agents attached to this server",
   "已选满 {n} 个，先取消几个再选": "Limit of {n} reached. Uncheck some before selecting more",
   "连接与能力": "Connections",
   "Agent 能用的工具、技能、记忆和系统集成，绑定到 Agent 后生效。": "Tools, skills, memory, and integrations that agents can use. They take effect once attached to an agent.",
@@ -441,5 +440,9 @@ const dict: Record<string, string> = {
   "没能发布：": "Couldn't publish: ",
   "已改回草稿": "Changed to draft",
   "已发布「{name}」": "Published \"{name}\"",
+  "按 Agent 筛选": "Filter by agent",
+  "Agent 专属：选择 Agent": "Agent-specific: choose an agent",
+  "MCP 工具": "MCP tools",
+  "只有勾选的工具能被绑定这个服务的 Agent 使用": "Only checked tools can be used by agents attached to this server",
 };
 export default dict;

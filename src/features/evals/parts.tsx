@@ -9,12 +9,14 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
+import { AgentCombobox } from "@/components/AgentCombobox";
+import { Combobox } from "@/components/Combobox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { formatFullTime } from "@/lib/format";
 import type { CompareTone, ScoreCompare, ToneTally } from "../../../shared/eval-compare";
-import type { EvalMetricKey, EvalMetricSpec } from "../../../shared/types";
+import type { AgentConfig, EvalMetricKey, EvalMetricSpec } from "../../../shared/types";
 import { DEFAULT_RECORD_METRICS, METRIC_INFO, metricLabel, pct, scoreState, skippedReason } from "./model";
 import type { EvalRunDetail, EvalSet, EvalStatus, MetricResult } from "./types";
 import { t } from "@/lib/i18n";
@@ -141,7 +143,7 @@ export function StartEvalDialog({
   initial,
   onClose,
 }: {
-  agents: { id: string; name: string }[];
+  agents: { id: string; name: string; data?: Partial<AgentConfig> }[];
   sets: { id: string; name: string; cases: number }[];
   initial: { kind: "records" | "dataset"; agentId?: string; setId?: string; runIds?: string[] };
   onClose: () => void;
@@ -201,18 +203,7 @@ export function StartEvalDialog({
             {!single && (
               <label className="flex flex-col gap-1.5">
                 <span className="text-caption font-medium text-ink-2">{t("Agent")}</span>
-                <Select value={agentId} onValueChange={setAgentId}>
-                  <SelectTrigger aria-label={t("Agent")} className="w-full sm:w-80">
-                    <SelectValue placeholder={t("选择 Agent…")} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {agents.map((a) => (
-                      <SelectItem key={a.id} value={a.id}>
-                        {a.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <AgentCombobox agents={agents} value={agentId} onChange={setAgentId} label={t("Agent")} placeholder={t("选择 Agent…")} className="block w-full sm:w-80" />
               </label>
             )}
             {kind === "records" && !single && (
@@ -242,18 +233,9 @@ export function StartEvalDialog({
               (sets.length ? (
                 <label className="flex flex-col gap-1.5">
                   <span className="text-caption font-medium text-ink-2">{t("评估集")}</span>
-                  <Select value={setId} onValueChange={setSetId}>
-                    <SelectTrigger aria-label={t("评估集")} className="w-full sm:w-80">
-                      <SelectValue placeholder={t("选择评估集…")} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {sets.map((s) => (
-                        <SelectItem key={s.id} value={s.id}>
-                          {s.name} · {t("{n} 条用例", { n: s.cases })}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <span className="block w-full sm:w-80">
+                    <Combobox label={t("评估集")} placeholder={t("选择评估集…")} value={setId} onChange={setSetId} options={sets.map((s) => ({ value: s.id, label: s.name, description: t("{n} 条用例", { n: s.cases }) }))} />
+                  </span>
                 </label>
               ) : (
                 <p className="m-0 text-ui text-ink-3">{t("还没有评估集：在「评估集」页新建，或从运行记录里「加入评估集」。")}</p>
@@ -342,19 +324,14 @@ export function AddToSetDialog({ source, answer, passed, expected: existing, onC
           <div className="flex flex-col gap-3">
             <label className="flex flex-col gap-1.5">
               <span className="text-caption font-medium text-ink-2">{t("评估集")}</span>
-              <Select value={setId} onValueChange={setSetId} disabled={!sets}>
-                <SelectTrigger aria-label={t("评估集")}>
-                  <SelectValue placeholder={t("正在加载…")} />
-                </SelectTrigger>
-                <SelectContent>
-                  {(sets ?? []).map((s) => (
-                    <SelectItem key={s.id} value={s.id}>
-                      {s.name}
-                    </SelectItem>
-                  ))}
-                  <SelectItem value="__new__">{t("新建评估集…")}</SelectItem>
-                </SelectContent>
-              </Select>
+              <Combobox
+                label={t("评估集")}
+                placeholder={sets ? t("选择评估集…") : t("正在加载…")}
+                value={setId}
+                onChange={setSetId}
+                disabled={!sets}
+                options={[{ value: "__new__", label: t("新建评估集…") }, ...(sets ?? []).map((s) => ({ value: s.id, label: s.name }))]}
+              />
             </label>
             {setId === "__new__" && (
               <>

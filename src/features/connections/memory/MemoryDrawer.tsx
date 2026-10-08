@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { post, put } from "@/api";
 import type { Resource } from "../../../../shared/types";
 import { Drawer } from "@/components/Drawer";
+import { AgentCombobox } from "@/components/AgentCombobox";
 import { Pick } from "@/components/Field";
 import { FormRow } from "@/components/FormRow";
 import { useDiscardGuard } from "@/components/useDiscardGuard";
@@ -177,7 +178,7 @@ export function MemoryDrawer({
           </FormRow>
           {draft.scope === "agent" && (
             <FormRow id="memory-agentId" label={t("选择 Agent")} error={errors.agentId}>
-              {(a) => <Pick {...a} label={t("选择 Agent")} value={draft.agentId} onChange={(v) => set("agentId", v)} options={agents.map((g) => ({ value: g.id, label: g.name }))} />}
+              {(a) => <AgentCombobox {...a} label={t("选择 Agent")} placeholder={t("选择 Agent…")} value={draft.agentId} onChange={(v) => set("agentId", v)} agents={agents} />}
             </FormRow>
           )}
         </form>

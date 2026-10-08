@@ -10,6 +10,9 @@ import {
   createEvalSet,
   deleteEvalRun,
   evalCaseSchema,
+  evalCasePatchSchema,
+  updateEvalSetCase,
+  deleteEvalSetCase,
   evalStatus,
   getEvalRun,
   getEvalSet,
@@ -74,6 +77,18 @@ export async function handleEvalsApi(req: IncomingMessage, res: ServerResponse, 
       const set = await saveEvalSetCases(ctx, id, b.cases);
       await audit(ctx, "eval.set.update", id, { cases: b.cases.length });
       return h.send(res, set), true;
+    }
+    // 按条改、删（不再整份覆盖）：PATCH / DELETE /evals/sets/:id/cases/:caseId
+    if (parts[3] === "cases" && parts[4] && parts.length === 5 && method === "PATCH") {
+      const b = parse(evalCasePatchSchema.strict(), await h.json(req, 200_000));
+      const c = await updateEvalSetCase(ctx, id, parts[4], b);
+      await audit(ctx, "eval.set.update", id, { updated: parts[4] });
+      return h.send(res, { case: c }), true;
+    }
+    if (parts[3] === "cases" && parts[4] && parts.length === 5 && method === "DELETE") {
+      const r = await deleteEvalSetCase(ctx, id, parts[4]);
+      await audit(ctx, "eval.set.update", id, { deleted: parts[4] });
+      return h.send(res, r), true;
     }
     if (parts[3] === "cases" && parts.length === 4 && method === "POST") {
       const b = parse(

@@ -1,7 +1,6 @@
 // 英文：home 模块的译文（键 = 简体中文源文案；同一句在不同位置意思不同时用「语境::原文」区分）。
 const dict: Record<string, string> = {
   "选择 Agent": "Choose an agent",
-  "选择负责这次任务的 Agent": "Choose the agent for this task",
   "当前": "Current",
   "上午好": "Good morning",
   "下午好": "Good afternoon",
@@ -29,5 +28,18 @@ const dict: Record<string, string> = {
   "共享给我的": "Shared with me",
   "{name}，你是查看者：可以查看同事共享给你的资产和会话。": "{name}, you're a viewer: you can view assets and conversations your teammates share with you.",
   "打开资产库": "Open Library",
+  "{skills} 个技能 · {tools} 个工具": "{skills} skills · {tools} tools",
+  "模型：{model}": "Model: {model}",
+  "模型不可用": "Model unavailable",
+  "新": "New",
+  "最近用过": "Recently used",
+  "团队常用": "Popular in your team",
+  "全部 Agent（{n}）": "All agents ({n})",
+  "我的草稿": "My drafts",
+  "搜索 Agent（名称、描述、拼音）": "Search agents (name, description, pinyin)",
+  "没有匹配「{q}」的 Agent": "No agents match \"{q}\"",
+  "去 Agent 页新建 ↗": "Create one on the Agents page ↗",
+  "共 {n} 个 Agent": "{n} agents",
+  "管理 Agent ↗": "Manage agents ↗",
 };
 export default dict;

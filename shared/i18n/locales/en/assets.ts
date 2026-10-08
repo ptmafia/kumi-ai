@@ -196,9 +196,6 @@ const dict: Record<string, string> = {
   "正在加载更多…": "Loading more…",
   "加载更多失败：{error}": "Couldn't load more: {error}",
   "加载更多": "Load more",
-  "搜索目录": "Search folders",
-  "没有匹配的目录": "No matching folders",
-  "只显示前 {n} 个目录，输入名称缩小范围。": "Showing the first {n} folders. Type a name to narrow it down.",
   "工作空间链接": "Workspace link",
   "工作空间链接地址": "Workspace link URL",
   "复制工作空间链接": "Copy workspace link",
@@ -340,5 +337,11 @@ const dict: Record<string, string> = {
   "点「保存成员设置」后生效": "Takes effect after \"Save member settings\"",
   "保存成员设置": "Save member settings",
   "通知工作空间成员（站内通知）": "Notify workspace members (in-app notification)",
+  "搜索目录（名称、路径、拼音）": "Search folders (name, path, pinyin)",
+  "没有匹配「{q}」的目录": "No folders match \"{q}\"",
+  "目录很多，只列出前 {n} 个；输入名称缩小范围。": "There are many folders; showing the first {n}. Type a name to narrow it down.",
+  "根目录": "Top level",
+  "最近移动到": "Recently moved to",
+  "全部目录（{n}）": "All folders ({n})",
 };
 export default dict;

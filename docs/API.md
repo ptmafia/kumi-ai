@@ -33,7 +33,7 @@
 | PATCH | /auth/locale | `{ locale: "zh" \| "en" \| "ja" }` 保存界面语言 |
 | PATCH | /auth/profile | 改显示名 |
 | POST | /auth/password | 改密码；其他设备上的登录失效，当前这个保留 |
-| GET | /bootstrap | 当前用户、工作空间、配置类资产、推荐 Agent、最近会话（最多 300）与运行、工作空间设置、固定的应用、是否平台管理员、未读通知数 |
+| GET | /bootstrap | 当前用户、工作空间、配置类资产、推荐 Agent、最近会话（最多 300）与运行、工作空间设置、固定的应用、是否平台管理员、未读通知数；首页 Agent 选择器用的 `recommendedAgentId`、`popularAgentIds`（团队常用：最近 30 天发起会话的人数最多的已发布 Agent，≤5）、`recentAgentIds`（本人最近 30 天发起会话的 Agent，新的在前，≤5）。只数正常会话，不含构建助手 |
 | POST | /workspaces | `{ name }` 创建工作空间（仅登录） |
 
 ## 成员与邀请（所有者）
@@ -176,8 +176,9 @@
 
 | 方法 | 路径 | 用途 |
 |---|---|---|
-| GET | /assets?parentId=&kind=&q=&scope=&flat=&cursor=&limit= | 资产库的一页：`{ items, ancestors, nextCursor }`。目录在前，其余按更新时间倒序；每页默认 50、最多 200。默认列根目录一层，`parentId` 进目录；`q`、`scope=mine\|shared\|trash`、`flat=1` 时不分目录；`kind` 逗号分隔。每项带 `permission`（view / edit / manage）、`ownerName`、`visibility`、`grants`、`summary` |
+| GET | /assets?parentId=&kind=&q=&scope=&flat=&sort=&cursor=&limit= | 资产库的一页：`{ items, ancestors, nextCursor }`。目录在前；`sort=updated`（默认，更新时间倒序）/ `name`（名称 A→Z，不分大小写，按数据库排序规则）/ `size`（大的在前），翻页游标带着排序方式，换排序要从第一页重新取，其他值 400；每页默认 50、最多 200。默认列根目录一层，`parentId` 进目录；`q`、`scope=mine\|shared\|trash`、`flat=1` 时不分目录；`kind` 逗号分隔。每项带 `permission`（view / edit / manage）、`ownerName`、`visibility`、`grants`、`summary` |
 | POST | /assets/folders | `{ name, parentId? }` 新建目录 |
+| GET | /assets/folder-options?q= | 移动对话框的目录候选：当前用户能编辑的全部目录 `{ items: [{ id, name, parentId, path }], total, truncated }`。`path` 是从根到上级目录的名称，看不到的上级写成 `"…"`；最多 2000 个（超过时 `truncated: true`，带 `q` 按名称与路径先筛） |
 | POST | /assets/messages | `{ sessionId, entryId, name?, parentId? }` 把会话里的一条回复存成资产 |
 | GET | /assets/messages?sessionId= | 这个会话里哪些回复已经存过 |
 | GET / PATCH / DELETE | /assets/:id | 详情 `{ asset, data, ancestors, sharing? }`；改名 / 描述 / 移动（`parentId`，防成环，`dryRun` 预览移动后的分享变化）；删除：目录、页面、文件、消息、会话进回收站，`?purge=1` 或其他类型彻底删除 |
@@ -210,8 +211,10 @@
 | GET | /evals/agents/:agentId/quality?days= | 一个 Agent 的质量：通过率、各指标平均分、按天趋势、评估集回归、低分记录 |
 | GET / PUT | /evals/agents/:agentId/policy | 自动评估设置 `{ enabled, samplePercent, metrics?, judge? }`（改需要对 Agent 有编辑权限） |
 | POST | /evals/sets | `{ name, description?, cases? }` 新建评估集（编辑者以上） |
-| GET / PUT | /evals/sets/:id | 读取 / 整体替换用例（最多 500 条） |
-| POST | /evals/sets/:id/cases | 追加用例 `{ cases }`，或把一条运行记录加进来 `{ fromRunId, expectedOutput? }` |
+| GET / PUT | /evals/sets/:id | 读取；PUT `{ cases }` 整体替换用例（最多 500 条，导入脚本用；界面不再用它） |
+| POST | /evals/sets/:id/cases | 追加用例 `{ cases }`，或把一条运行记录加进来 `{ fromRunId, expectedOutput? }`；返回整个评估集 |
+| PATCH | /evals/sets/:id/cases/:caseId | 改一条用例：`{ input?, expectedOutput?, expectedTools?, context?, tags? }`，不带的字段不变，空值清除；返回 `{ case }`。用例不存在 404 |
+| DELETE | /evals/sets/:id/cases/:caseId | 删一条用例，返回 `{ count }`（剩余条数）。用例不存在 404 |
 | GET / POST | /evals/runs | 列出 / 发起评估任务：`{ kind: "records" \| "dataset", agentId, setId?, runIds?, since?, until?, limit?, metrics?, judge? }`（编辑者以上） |
 | GET / DELETE | /evals/runs/:id | 详情（逐条结果、与上一次和加入时基线的对比）/ 删除（发起人或所有者） |
 | POST | /evals/runs/:id/cancel | 取消（发起人或所有者；自动评估不能取消，要在 Agent 的评估设置里关闭） |
@@ -223,6 +226,16 @@
 - `dataset` 对评估集里的每条用例新开一个会话运行 Agent 再评判；遇到需要确认的工具调用会取消这一条。结果与上一次同评估集的任务、以及用例加入时的基线逐项对比（变好 / 变差 / 持平）。
 - 自动评估：Agent 打开后，按抽样比例（默认 20%）评估完成的运行，每个 Agent 每天（UTC）一个自动任务；演示模型、评估会话、非成员（应用、公开链接）发起的运行不评。
 - 质量统计里同一条运行记录只算最近一次评分，评估集回归单独统计。
+- 评估集用例的增、删、改都在事务里锁住工作空间后读改写：两个人同时改不同的用例、同时增删，都不会互相覆盖；同一条用例后写的为准。需要编辑权限，只读的人 403。
+
+## 搜索与匹配
+
+界面里的客户端搜索（首页 Agent 选择器、各处单选下拉与多选列表、Agent 列表、成员页、移动对话框、评估集用例）共用 `shared/match.ts`，规则一致：
+
+- 归一化：NFKC（全角半角、兼容字符）、小写、平假名转片假名（「えいぎょう」找得到「エイギョウ」）、去掉空白与常见标点。
+- 拼音：只匹配**名称**的全拼与首字母（「客服助手」→ `kefuzhushou` / `kfzs`），描述与其他字段不走拼音。拼音库（`pinyin-pro`）按需加载：第一次输入英文字母时才下载（单独的分包，约 140KB gzip），加载完成前退回普通匹配。
+- 打分：名称 > 拼音 > 描述 > 其他关键词（邮箱、路径、标签）；同一字段里 完全相同 > 前缀 > 词首 > 包含。多个关键词用空格分开，全部命中才算（AND）。搜索时按得分排序，同分保持原来的顺序。
+- 服务端的资产库搜索（`GET /assets?q=`）仍是名称与描述的 `LIKE`，不认拼音；`GET /assets/folder-options?q=` 用同一套匹配函数。
 
 ## 应用与商店（仅登录）
 

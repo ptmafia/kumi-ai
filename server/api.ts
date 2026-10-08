@@ -562,13 +562,14 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       const settings = await workspaceData(ctx);
       // 首页默认 Agent 的团队推荐（走查 K-20）：构建助手不推荐
       const builders = new Set([settings.appBuilder?.agentId, settings.integrationBuilder?.agentId].filter((x): x is string => typeof x === "string"));
-      const { recommendedAgentId } = await import("./recommend");
+      const { agentPicks } = await import("./recommend");
       return send(res, {
         user,
         workspaces: list,
         workspace: list.find((w) => w.id === ctx.workspaceId),
         resources,
-        recommendedAgentId: await recommendedAgentId(ctx.workspaceId, new Set(resources.filter((r) => r.kind === "agent").map((r) => r.id)), builders),
+        // 默认推荐、首页选择器的「团队常用」「最近用过」
+        ...(await agentPicks(ctx.workspaceId, user.id, new Map(resources.filter((r) => r.kind === "agent").map((r) => [r.id, { ready: (r.data as { status?: string })?.status === "ready" }])), builders)),
         sessions,
         runs: await repo(Runs).find({
           where: { workspaceId: ctx.workspaceId, sessionId: In(sessionRows.length ? sessionRows.map((x) => x.id) : ["-"]) },

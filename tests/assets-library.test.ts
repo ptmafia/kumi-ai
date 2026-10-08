@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
-  FOLDER_PICKER_LIMIT,
   KIND_LABEL,
   KIND_OPTIONS,
   LIBRARY_KINDS,
@@ -15,7 +14,11 @@ import {
   canOfferPublic,
   canTransfer,
   deleteCopy,
-  folderPickerPath,
+  folderOptionsPath,
+  moveTargetOptions,
+  ROOT_TARGET,
+  pushRecentFolder,
+  recentFolderIds,
   itemMeta,
   linkUrl,
   listPath,
@@ -81,14 +84,32 @@ test("分页：游标带在请求里；接下一页保持服务端顺序（不�
   assert.deepEqual(appendPage(first as any, next as any).map((i) => i.id), ["f", "a", "b"], "第二页更新的 b 不会被挪到前面");
 });
 
-test("移动对话框的目录候选：按名称搜索、平铺、最多 200", () => {
-  const p = new URLSearchParams(folderPickerPath(" 报告 ").split("?")[1]);
-  assert.equal(p.get("kind"), "folder");
-  assert.equal(p.get("flat"), "1");
-  assert.equal(p.get("limit"), String(FOLDER_PICKER_LIMIT));
-  assert.equal(FOLDER_PICKER_LIMIT, 200);
-  assert.equal(p.get("q"), "报告");
-  assert.equal(new URLSearchParams(folderPickerPath("  ").split("?")[1]).get("q"), null);
+test("移动对话框的目录候选：带路径（父目录 › 子目录）区分同名；最近移动过的排前面；搜索按名称与路径；排除自己", async () => {
+  const { loadPinyin } = await import("../shared/match.ts");
+  const { comboRows } = await import("../src/components/Combobox.tsx");
+  await loadPinyin();
+  assert.equal(folderOptionsPath(""), "/assets/folder-options");
+  assert.equal(folderOptionsPath(" 草稿 "), "/assets/folder-options?q=%E8%8D%89%E7%A8%BF");
+  const folders = [
+    { id: "f1", name: "草稿", parentId: "m", path: ["市场部", "2026 Q1"] },
+    { id: "f2", name: "草稿", parentId: "s", path: ["销售部"] },
+    { id: "m", name: "市场部", parentId: null, path: [] },
+    { id: "self", name: "我自己", parentId: null, path: [] },
+  ];
+  const { options, groups } = moveTargetOptions(folders, { recentIds: ["f2", "gone"], selfId: "self" });
+  assert.deepEqual(groups.map((g) => g.key), ["recent", "all"]);
+  assert.equal(options[0].value, ROOT_TARGET, "根目录在最前");
+  assert.deepEqual(options.filter((o) => o.group === "recent").map((o) => o.value), ["f2"]);
+  assert.ok(!options.some((o) => o.value === "self"));
+  assert.equal(options.find((o) => o.value === "f1")!.description, "市场部 › 2026 Q1");
+  assert.equal(options.filter((o) => o.value === "f2").length, 1, "最近的不在「全部」里重复");
+  assert.deepEqual(comboRows(options, "市场部 草稿", groups).items.map((o) => o.value), ["f1"], "按路径搜");
+  assert.deepEqual(comboRows(options, "xiaoshou").items.map((o) => o.value), [], "拼音只匹配名称，不匹配路径");
+  assert.deepEqual(comboRows(options, "caogao").items.map((o) => o.value).sort(), ["f1", "f2"]);
+  const mem = new Map<string, string>();
+  const io = { read: (k: string) => mem.get(k) ?? null, write: (k: string, v: string) => void mem.set(k, v), remove: (k: string) => void mem.delete(k) };
+  for (const id of ["a", "b", "a", "c", "d", "e", "f"]) pushRecentFolder("ws", id, io);
+  assert.deepEqual(recentFolderIds("ws", io), ["f", "e", "d", "c", "a"]);
 });
 
 test("链接分享：地址按受众区分；公开链接只给页面 / 文件 / 消息，并且要空间开启", () => {
@@ -218,4 +239,14 @@ test("K-33：存到资产库默认放进上次移入的目录（记在本机）�
   rememberFolder("ws1", { id: "f2", name: "x" }, io);
   forgetFolder("ws1", io);
   assert.equal(lastFolder("ws1", io), null);
+});
+
+test("资产库排序：最近更新（默认，不带参数）/ 名称 / 大小交给服务端；翻页带着同一个排序", async () => {
+  const { LIBRARY_SORTS } = await import("../src/features/assets/library.ts");
+  assert.deepEqual(LIBRARY_SORTS.map((s: any) => s.value), ["updated", "name", "size"]);
+  const p = (sort: any, cursor?: string) => new URLSearchParams(listPath({ scope: "all", kind: "all", q: "", sort, cursor }).split("?")[1]);
+  assert.equal(p("updated").get("sort"), null);
+  assert.equal(p("name").get("sort"), "name");
+  assert.equal(p("size", "c1").get("sort"), "size");
+  assert.equal(p("size", "c1").get("cursor"), "c1");
 });

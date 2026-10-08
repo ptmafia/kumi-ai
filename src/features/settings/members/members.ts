@@ -3,7 +3,8 @@
 import type { AssetKind } from "../../../../shared/types";
 import { ASSET_KIND_LABEL } from "@/app/assetRoute";
 import { ROLE_LABEL } from "@/app/permissions";
-import { t } from "@/lib/i18n";
+import { locale, t } from "@/lib/i18n";
+import { compareNames, searchItems } from "../../../../shared/match.ts";
 
 export type Member = { id: string; name: string; email: string; role: "owner" | "editor" | "member" | "viewer" };
 export type PendingInvite = { id: string; email: string; role: "editor" | "member" | "viewer"; createdAt: number; expiresAt: number };
@@ -81,3 +82,33 @@ function removeCoreText(r: { transferred: number; revokedKeys: number }, recipie
   if (r.revokedKeys > 0) return t("已移除成员：{k} 个 API Key 已吊销", { k: r.revokedKeys });
   return t("已移除成员");
 }
+
+/** 成员页一次显示多少人：200 人以内全部显示，再多时分批「再显示」（docs/ui-lists.md） */
+export const MEMBER_PAGE = 200;
+export type RoleFilter = "all" | Member["role"];
+const ROLE_ORDER: Member["role"][] = ["owner", "editor", "member", "viewer"];
+
+/** 角色筛选：全部 + 有人的角色（带数量） */
+export function memberRoleOptions(members: Pick<Member, "role">[]): { value: RoleFilter; label: string; count: number }[] {
+  return [
+    { value: "all" as RoleFilter, label: t("全部"), count: members.length },
+    ...ROLE_ORDER.map((r) => ({ value: r as RoleFilter, label: ROLE_LABEL[r], count: members.filter((m) => m.role === r).length })).filter((o) => o.count > 0),
+  ];
+}
+
+/** 成员列表：所有者在最前、其余按名字；按名字（含拼音）与邮箱搜；角色筛选 */
+export function filterMembers<M extends Member>(members: M[], query: string, role: RoleFilter): M[] {
+  const lang = locale();
+  const sorted = members.filter((m) => role === "all" || m.role === role).sort((a, b) => Number(b.role === "owner") - Number(a.role === "owner") || compareNames(a.name || a.email, b.name || b.email, lang));
+  return searchItems(sorted, query, (m) => ({ name: m.name, keywords: [m.email] }));
+}
+
+/** 待接受的邀请：和成员共用搜索与角色筛选；快过期（含已过期）的在前 */
+export function filterInvites<I extends PendingInvite>(invites: I[], query: string, role: RoleFilter): I[] {
+  const sorted = invites.filter((i) => role === "all" || i.role === role).sort((a, b) => a.expiresAt - b.expiresAt);
+  return searchItems(sorted, query, (i) => ({ name: i.email }));
+}
+
+/** 页头的数量：「成员 81 · 待接受邀请 50」 */
+export const membersCountText = (members: number, invites: number): string =>
+  invites ? t("成员 {n} · 待接受邀请 {m}", { n: members, m: invites }) : t("成员 {n}", { n: members });

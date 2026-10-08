@@ -455,5 +455,13 @@ const dict: Record<string, string> = {
   "用你们自己部署的执行服务：填 URL 与 Token。": "Use an execution service you run yourselves: enter its URL and token.",
   "平台管理": "Platform admin",
   "内置助手": "Built-in assistants",
+  "搜索姓名或邮箱": "Search by name or email",
+  "按角色筛选": "Filter by role",
+  "没有匹配「{q}」的成员": "No members match \"{q}\"",
+  "没有这个角色的成员": "No members have this role",
+  "清空筛选": "Clear filters",
+  "再显示 {n} 个": "Show {n} more",
+  "成员 {n} · 待接受邀请 {m}": "{n} members · {m} pending invites",
+  "成员 {n}": "{n} members",
 };
 export default dict;

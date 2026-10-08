@@ -38,6 +38,21 @@ import {
 
 const ALL = "all";
 
+/** 操作人筛选的选项：「全部成员」在最前，成员（第二行邮箱）与 API Key 分组 */
+export function auditActorOptions(l: AuditLookups): { options: { value: string; label: string; description?: string; keywords?: string[]; group?: string }[]; groups: { key: string; title: string }[] } {
+  return {
+    options: [
+      { value: ALL, label: t("全部成员") },
+      ...l.members.map((m) => ({ value: m.id, label: m.name, description: m.email, keywords: m.email ? [m.email] : [], group: "members" })),
+      ...l.keys.map((k) => ({ value: `api-key:${k.id}`, label: t("API Key · {name}", { name: k.name }), group: "keys" })),
+    ],
+    groups: [
+      { key: "members", title: t("成员") },
+      { key: "keys", title: "API Key" },
+    ],
+  };
+}
+
 /**
  * 设置 · 操作审计（spec §12.4，日文评审第 5 条）：操作人与对象显示名字（服务端按批补上，资产可点开），
  * 操作显示可读标签（原始代码放在提示里），时间精确到秒；按期间、操作人、操作筛选；导出 CSV（同样的筛选）。只有所有者进得来。
@@ -129,16 +144,7 @@ export function AuditPage({ data }: { data: Bootstrap }) {
         </label>
         <div className="flex w-48 flex-col gap-1 text-caption text-ink-3">
           {t("操作人")}
-          <Pick
-            label={t("操作人")}
-            value={actor}
-            onChange={setActor}
-            options={[
-              { value: ALL, label: t("全部成员") },
-              ...lookups.members.map((m) => ({ value: m.id, label: m.name })),
-              ...lookups.keys.map((k) => ({ value: `api-key:${k.id}`, label: t("API Key · {name}", { name: k.name }) })),
-            ]}
-          />
+          <Pick label={t("操作人")} value={actor} onChange={setActor} {...auditActorOptions(lookups)} />
         </div>
         <div className="flex w-56 flex-col gap-1 text-caption text-ink-3">
           {t("操作")}

@@ -111,7 +111,16 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
           onRemoveReference={(id) => setReferences((cur) => cur.filter((x) => x.id !== id))}
           leading={
             <>
-              <AgentPicker agents={agents} value={agent} resources={data.resources} onChange={choose} />
+              <AgentPicker
+                agents={agents}
+                value={agent}
+                resources={data.resources}
+                onChange={choose}
+                recentIds={data.recentAgentIds?.length ? data.recentAgentIds : [readLastAgent(ws)].filter((x): x is string => !!x)}
+                popularIds={data.popularAgentIds ?? []}
+                builderIds={defaults.builderIds}
+                canCreate={canConfigure(data.workspace.role)}
+              />
               {agent && caps && (
                 <span className="min-w-0 truncate text-caption text-ink-3">
                   {agentModelLabel(agent, data.resources)} · {t("可用 {skills} 个技能、{tools} 个工具", { skills: caps.skills, tools: caps.tools + caps.mcps + caps.integrations })}

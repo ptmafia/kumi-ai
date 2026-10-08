@@ -73,14 +73,24 @@ export async function findVisible(ctx: Context, f: ListFilter): Promise<AssetRow
   return scopedBase(ctx, f).orderBy("a.updatedAt", "DESC").addOrderBy("a.id", "DESC").getMany();
 }
 
-/** 游标：目录在前（phase f），其余在后（phase o）；同一段内按 (updatedAt, id) 倒序 */
-type Cursor = { phase: "f" | "o"; u: number; id: string };
+/** 资产库的排序：更新时间（新的在前，默认）/ 名称（A→Z，不分大小写）/ 大小（大的在前）。目录总在最前 */
+export const LIST_SORTS = ["updated", "name", "size"] as const;
+export type ListSort = (typeof LIST_SORTS)[number];
+const SORT_SQL: Record<ListSort, { expr: string; dir: "ASC" | "DESC" }> = {
+  updated: { expr: "a.updatedAt", dir: "DESC" },
+  name: { expr: "LOWER(a.name)", dir: "ASC" },
+  size: { expr: "a.size", dir: "DESC" },
+};
+
+/** 游标：目录在前（phase f），其余在后（phase o）；同一段内按 (排序键, id) 翻页；k 缺省表示从这一段开头开始 */
+type Cursor = { phase: "f" | "o"; s: ListSort; k?: number | string; id?: string };
 export const encodeCursor = (c: Cursor) => Buffer.from(JSON.stringify(c)).toString("base64url");
-function decodeCursor(s: string | undefined | null): Cursor | null {
+function decodeCursor(s: string | undefined | null, sort: ListSort): Cursor | null {
   if (!s) return null;
   try {
     const c = JSON.parse(Buffer.from(s, "base64url").toString("utf8"));
-    if ((c.phase === "f" || c.phase === "o") && Number.isFinite(c.u) && typeof c.id === "string") return c;
+    const keyOk = c.k === undefined || (sort === "name" ? typeof c.k === "string" : Number.isFinite(c.k));
+    if ((c.phase === "f" || c.phase === "o") && c.s === sort && keyOk && (c.k === undefined || typeof c.id === "string")) return c;
   } catch {
     /* 落到下面报错 */
   }
@@ -93,8 +103,10 @@ export async function countVisible(ctx: Context, f: ListFilter): Promise<number>
   return scopedBase(ctx, f).getCount();
 }
 
-export async function pageVisible(ctx: Context, f: ListFilter, o: { cursor?: string | null; limit: number }): Promise<{ rows: AssetRow[]; nextCursor: string | null }> {
-  const cursor = decodeCursor(o.cursor);
+export async function pageVisible(ctx: Context, f: ListFilter, o: { cursor?: string | null; limit: number; sort?: ListSort }): Promise<{ rows: AssetRow[]; nextCursor: string | null }> {
+  const sort = o.sort ?? "updated";
+  const { expr, dir } = SORT_SQL[sort];
+  const cursor = decodeCursor(o.cursor, sort);
   const wantFolders = !f.kinds?.length || f.kinds.includes("folder");
   const out: AssetRow[] = [];
   let next: Cursor | null = null;
@@ -104,18 +116,21 @@ export async function pageVisible(ctx: Context, f: ListFilter, o: { cursor?: str
     if (remaining <= 0) break;
     const qb = scopedBase(ctx, f);
     qb.andWhere(phase === "f" ? "a.kind = 'folder'" : "a.kind <> 'folder'");
-    if (cursor && cursor.phase === phase) qb.andWhere("(a.updatedAt < :cu OR (a.updatedAt = :cu AND a.id < :cid))", { cu: cursor.u, cid: cursor.id });
+    const cmp = dir === "DESC" ? "<" : ">";
+    if (cursor && cursor.phase === phase && cursor.k !== undefined) qb.andWhere(`(${expr} ${cmp} :ck OR (${expr} = :ck AND a.id ${cmp} :cid))`, { ck: cursor.k, cid: cursor.id });
     // 多取一条判断是否还有下一页
-    const rows = await qb.orderBy("a.updatedAt", "DESC").addOrderBy("a.id", "DESC").take(remaining + 1).getMany();
+    const rows = await qb.orderBy(expr, dir).addOrderBy("a.id", dir).take(remaining + 1).getMany();
     if (rows.length > remaining) {
       out.push(...rows.slice(0, remaining));
       const last = out[out.length - 1];
-      next = { phase, u: Number(last.updatedAt), id: last.id };
+      // 排序键由数据库算（LOWER 在各库的行为不同，不在 JS 里重算），保证和 ORDER BY 一致
+      const raw = await repo(Assets).createQueryBuilder("a").select(expr, "k").where("a.id = :id", { id: last.id }).getRawOne<{ k: unknown }>();
+      next = { phase, s: sort, k: sort === "name" ? String(raw?.k ?? "") : Number(raw?.k ?? 0), id: last.id };
       break;
     }
     out.push(...rows);
     // 这一段取完了：如果是目录段且还要继续，下一页从「其余」段开头开始
-    if (phase === "f" && out.length >= o.limit) next = { phase: "o", u: Number.MAX_SAFE_INTEGER, id: "￿" };
+    if (phase === "f" && out.length >= o.limit) next = { phase: "o", s: sort };
   }
   return { rows: out, nextCursor: next ? encodeCursor(next) : null };
 }

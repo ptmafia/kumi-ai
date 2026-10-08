@@ -7,7 +7,7 @@ import { ConnectionsTab } from "./ConnectionsTab";
 import { IntegrationsTab } from "./integrations/IntegrationsTab";
 import { MemoryTab } from "./memory/MemoryTab";
 import { SkillsTab } from "./skills/SkillsTab";
-import { TAB_LABEL, tabCounts } from "./model";
+import { TAB_DESCRIPTION, TAB_LABEL, tabCounts } from "./model";
 import { t } from "@/lib/i18n";
 
 /** 连接与能力 #/connections/:tab（spec §10.1）：衬线页头、带总数的 Tab；切换 Tab 就是切换路由。系统集成页签带可选的 id（打开某个集成的详情）。 */
@@ -26,6 +26,7 @@ export function ConnectionsPage({ tab, id, data, refresh }: { tab: ConnectionTab
           ))}
         </TabsList>
         <TabsContent value={tab}>
+          <p className="mx-4 mt-3 mb-0 text-caption text-ink-3 md:mx-8">{TAB_DESCRIPTION[tab]}</p>
           {tab === "tools" || tab === "mcp" ? (
             <ConnectionsTab key={tab} kind={tab === "tools" ? "tool" : "mcp"} data={data} refresh={refresh} />
           ) : tab === "skills" ? (

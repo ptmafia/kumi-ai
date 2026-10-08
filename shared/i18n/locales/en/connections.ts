@@ -368,5 +368,10 @@ const dict: Record<string, string> = {
   "在沙箱里开发并发布 Kumi 应用。Agent 打开「沙箱工具」、且工作空间配好执行服务与应用发布后自动带上。": "Builds and publishes Kumi apps in a sandbox. Included automatically when an agent has \"Sandbox tools\" turned on and the workspace has an execution service and app publishing set up.",
   "集成构建": "Integration builder",
   "查平台文档，起草接入外部平台的系统集成。Agent 打开「允许创建系统集成」后自动带上。": "Reads a platform's docs and drafts an integration for it. Included automatically when an agent has \"Allow creating integrations\" turned on.",
+  "工具：Agent 能做的单个动作，比如查一个接口、算一个指标。": "Tools: single actions an agent can take, like looking something up or calculating a metric.",
+  "MCP：别的服务提供的一整组现成工具，接上就能用。": "MCP: a ready-made set of tools provided by another service. Connect it and the tools are ready to use.",
+  "技能：整理好的做法和业务知识，Agent 做相关任务时按需读取。": "Skills: documented ways of working and business know-how that an agent reads when a task calls for it.",
+  "记忆：希望 Agent 长期记住的事实和偏好。": "Memory: facts and preferences you want agents to remember.",
+  "系统集成：连接 Google、Slack 等平台的账号，让 Agent 读写那里的数据。": "Integrations: connect accounts on platforms like Google and Slack so agents can read and write data there.",
 };
 export default dict;

@@ -17,7 +17,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { formatFullTime, formatListTime } from "@/lib/format";
 import type { Bootstrap } from "../../../shared/types";
 import { metricLabel, pct, score2 } from "./model";
-import { AddToSetDialog, EvalUnavailable, PassRate, ScoreChip, StartEvalDialog } from "./parts";
+import { AddToSetDialog, EvalUnavailable, LoadFailed, PassRate, ScoreChip, StartEvalDialog } from "./parts";
 import type { AgentQuality, EvalRun, EvalStatus } from "./types";
 import { t } from "@/lib/i18n";
 
@@ -35,12 +35,14 @@ export function EvalsPage({ tab, agentId, data }: { tab: EvalTab; agentId?: stri
   const [status, setStatus] = useState<EvalStatus | null>(null);
   const [starting, setStarting] = useState<{ kind: "records" | "dataset"; agentId?: string; setId?: string } | null>(null);
   const [sets, setSets] = useState<SetItem[] | null>(null);
+  const [setsError, setSetsError] = useState("");
   const editable = canEdit(data.workspace.role);
   const agents = data.resources.filter((r) => r.kind === "agent").map((a) => ({ id: a.id, name: a.name }));
   const loadSets = useCallback(() => {
+    setSetsError("");
     api<{ items: SetItem[] }>("/assets?kind=evalset&flat=1&limit=200")
       .then((p) => setSets(p.items))
-      .catch(() => setSets([]));
+      .catch((e) => setSetsError((e as Error).message));
   }, []);
   useEffect(() => {
     api<EvalStatus>("/evals/status")
@@ -70,7 +72,7 @@ export function EvalsPage({ tab, agentId, data }: { tab: EvalTab; agentId?: stri
         {status?.available && <JudgeLine status={status} onSaved={setStatus} />}
         {tab === "overview" && (agentId ? <AgentQualityView agentId={agentId} canRun={canRun} onEvaluate={(id) => setStarting({ kind: "records", agentId: id })} /> : <Overview />)}
         {tab === "runs" && <RunsList />}
-        {tab === "sets" && <SetsList sets={sets} editable={editable} onCreated={loadSets} />}
+        {tab === "sets" && <SetsList sets={sets} error={setsError} onRetry={loadSets} editable={editable} onCreated={loadSets} />}
       </div>
       {starting && (
         <StartEvalDialog
@@ -353,7 +355,7 @@ function RunsList() {
   );
 }
 
-function SetsList({ sets, editable, onCreated }: { sets: SetItem[] | null; editable: boolean; onCreated: () => void }) {
+function SetsList({ sets, error, onRetry, editable, onCreated }: { sets: SetItem[] | null; error: string; onRetry: () => void; editable: boolean; onCreated: () => void }) {
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const create = async () => {
@@ -376,7 +378,9 @@ function SetsList({ sets, editable, onCreated }: { sets: SetItem[] | null; edita
           </Button>
         </div>
       )}
-      {!sets ? (
+      {error ? (
+        <LoadFailed message={error} onRetry={onRetry} />
+      ) : !sets ? (
         <Skeleton className="h-32" />
       ) : !sets.length ? (
         <EmptyState className="flex-none" icon={ListChecks} title={t("还没有评估集")} description={t("评估集是一组固定的用例（输入 + 期望输出），改 Agent 前后各跑一次，确认没有退化。可以新建后导入，也可以从运行记录里「加入评估集」。")} />

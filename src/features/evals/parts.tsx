@@ -19,6 +19,18 @@ import { t } from "@/lib/i18n";
 
 const BUILTIN: Exclude<EvalMetricKey, "custom">[] = ["answer_relevancy", "task_completion", "correctness", "faithfulness", "hallucination", "tool_correctness"];
 
+/** 加载失败：原地写出原因 + 「重试」（spec §14.2）。不能停在「正在加载…」或显示空状态——那会让人以为真的没有数据 */
+export function LoadFailed({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <div role="alert" className="flex items-center gap-3 rounded-md bg-err-surface px-3 py-2 text-ui text-err-fg">
+      <span className="min-w-0 flex-1">{t("加载失败：{error}", { error: message })}</span>
+      <Button size="sm" variant="secondary" onClick={onRetry}>
+        {t("重试")}
+      </Button>
+    </div>
+  );
+}
+
 /** 评估不可用（没有模型连接）：说明原因；所有者直接去添加模型，成员请所有者添加 */
 export function EvalUnavailable({ status }: { status: EvalStatus }) {
   return (

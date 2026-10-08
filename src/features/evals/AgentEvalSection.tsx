@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import type { EvalMetricSpec } from "../../../shared/types";
 import { pct } from "./model";
-import { EvalUnavailable, MetricsPicker, metricsValid } from "./parts";
+import { EvalUnavailable, LoadFailed, MetricsPicker, metricsValid } from "./parts";
 import type { AgentQuality, EvalPolicy, EvalStatus } from "./types";
 import { t } from "@/lib/i18n";
 
@@ -23,19 +23,29 @@ export function AgentEvalSection({ agentId, readOnly }: { agentId: string; readO
   const [quality, setQuality] = useState<AgentQuality | null>(null);
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState("");
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (agentId === "new") return;
-    api<EvalStatus>("/evals/status").then(setStatus).catch(() => setStatus(null));
-    api<EvalPolicy>(`/evals/agents/${encodeURIComponent(agentId)}/policy`)
-      .then((p) => {
+    let live = true;
+    setLoadError("");
+    // 状态与策略缺一不可：任何一个失败都原地报错 + 重试（以前状态失败时一直停在「正在加载…」）；质量数据可有可无
+    Promise.all([api<EvalStatus>("/evals/status"), api<EvalPolicy>(`/evals/agents/${encodeURIComponent(agentId)}/policy`)])
+      .then(([s, p]) => {
+        if (!live) return;
+        setStatus(s);
         setPolicy(p);
         setSaved(JSON.stringify(p));
       })
-      .catch((e) => setLoadError((e as Error).message));
-    api<AgentQuality>(`/evals/agents/${encodeURIComponent(agentId)}/quality?days=30`).then(setQuality).catch(() => setQuality(null));
-  }, [agentId]);
+      .catch((e) => live && setLoadError((e as Error).message));
+    api<AgentQuality>(`/evals/agents/${encodeURIComponent(agentId)}/quality?days=30`)
+      .then((q) => live && setQuality(q))
+      .catch(() => live && setQuality(null));
+    return () => {
+      live = false;
+    };
+  }, [agentId, attempt]);
   if (agentId === "new") return <p className="m-0 text-ui text-ink-3">{t("保存 Agent 之后可以设置自动评估。")}</p>;
-  if (loadError) return <p role="alert" className="m-0 text-ui text-err-fg">{t("加载失败：{error}", { error: loadError })}</p>;
+  if (loadError) return <LoadFailed message={loadError} onRetry={() => setAttempt((n) => n + 1)} />;
   if (!policy || !status) return <p className="m-0 text-ui text-ink-3">{t("正在加载…")}</p>;
   const dirty = JSON.stringify(policy) !== saved;
   const set = (patch: Partial<EvalPolicy>) => setPolicy({ ...policy, ...patch });

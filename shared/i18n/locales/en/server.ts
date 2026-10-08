@@ -485,5 +485,7 @@ const dict: Record<string, string> = {
   "这项内容不在本会话的引用范围里：只能读取用户在会话里引用的资产（以及被引用目录里的内容）": "This item isn't referenced in this conversation. Only assets the user referenced here (and the contents of referenced folders) can be read",
   "这项内容已被删除、移到了回收站，或当前用户没有查看权限": "This item was deleted, moved to Trash, or the current user doesn't have view access",
   "把文件放进沙箱失败：{error}": "Couldn't put the file in the sandbox: {error}",
+  "排序方式无效": "Invalid sort order",
+  "找不到这条用例，可能已被删除": "Case not found. It may have been deleted.",
 };
 export default dict;

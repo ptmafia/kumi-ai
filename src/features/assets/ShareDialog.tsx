@@ -10,6 +10,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { MemberPicker } from "@/components/MemberPicker";
 import { formatFullTime, formatTime } from "@/lib/format";
 import { NameChip } from "./assetUi";
 import type { AssetKind, AssetVisibility } from "../../../shared/types";
@@ -234,24 +235,16 @@ export function ShareDialog({
               </ul>
               {candidates.length === 0 && sharing.grants.length === 0 && <p className="m-0 text-caption text-ink-3">{t("工作空间里还没有其他成员；在「设置 → 成员」里邀请后就可以分享给对方。")}</p>}
               {candidates.length > 0 && (
-                <Select
+                <MemberPicker
+                  label={t("添加成员")}
+                  placeholder={t("添加成员…")}
                   value={adding}
-                  onValueChange={(v) => {
+                  people={candidates}
+                  onChange={(v) => {
                     setGrants([...sharing.grants, { userId: v, permission: "view" }]);
                     setAdding("");
                   }}
-                >
-                  <SelectTrigger aria-label={t("添加成员")}>
-                    <SelectValue placeholder={t("添加成员…")} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {candidates.map((p) => (
-                      <SelectItem key={p.id} value={p.id}>
-                        {p.name} · {p.email}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                />
               )}
             </div>
             </section>

@@ -2,7 +2,8 @@
 import type { Route } from "@/app/routes";
 import { assetRoute } from "@/app/assetRoute";
 import type { AssetKind, AssetPermission, AssetVisibility } from "../../../shared/types";
-import { t } from "@/lib/i18n";
+import { locale, t } from "@/lib/i18n";
+import { compareNames } from "../../../shared/match.ts";
 import { formatBytes } from "../../../shared/attachments";
 import { readStorage, removeStorage, writeStorage } from "@/lib/storage";
 
@@ -135,12 +136,21 @@ export const TRASHABLE: AssetKind[] = ["folder", "page", "file", "message", "con
  * 列表请求：浏览目录时按 parentId 列一层；搜索、「我的 / 共享给我 / 回收站」看全部（不分目录）。
  * 类型筛选两种情况都能叠加；没选类型时限定为资产库里出现的类型。
  */
-export function listPath(o: { folderId?: string; scope: LibraryScope; kind: LibraryKindFilter; q: string; cursor?: string | null }): string {
+/** 资产库的排序（服务端排，配合游标翻页）：目录总在最前 */
+export type LibrarySort = "updated" | "name" | "size";
+export const LIBRARY_SORTS: { value: LibrarySort; label: string }[] = [
+  { value: "updated", label: t("最近更新") },
+  { value: "name", label: t("名称") },
+  { value: "size", label: t("大小") },
+];
+
+export function listPath(o: { folderId?: string; scope: LibraryScope; kind: LibraryKindFilter; q: string; cursor?: string | null; sort?: LibrarySort }): string {
   const p = new URLSearchParams();
   p.set("kind", o.kind === "all" ? (hidesConversations(o) ? LIBRARY_KINDS.filter((k) => k !== "conversation") : LIBRARY_KINDS).join(",") : o.kind);
   if (o.scope !== "all") p.set("scope", o.scope);
   if (o.q.trim()) p.set("q", o.q.trim());
   else if (o.scope === "all" && o.folderId) p.set("parentId", o.folderId);
+  if (o.sort && o.sort !== "updated") p.set("sort", o.sort);
   if (o.cursor) p.set("cursor", o.cursor);
   return `/assets?${p.toString()}`;
 }
@@ -158,11 +168,35 @@ export function appendPage(prev: LibraryItem[], next: LibraryItem[]): LibraryIte
 }
 
 /** 移动对话框的目录候选：按名称搜索、一次最多 200 个（再多就提示细化搜索） */
-export const FOLDER_PICKER_LIMIT = 200;
-export function folderPickerPath(q: string): string {
-  const p = new URLSearchParams({ kind: "folder", flat: "1", limit: String(FOLDER_PICKER_LIMIT) });
-  if (q.trim()) p.set("q", q.trim());
-  return `/assets?${p.toString()}`;
+/** 移动对话框的目录候选（server/assets/folder-options.ts）：能编辑的全部目录，带路径；超过上限时带关键词让服务端先筛 */
+export type FolderOption = { id: string; name: string; parentId: string | null; path: string[] };
+export function folderOptionsPath(q: string): string {
+  return q.trim() ? `/assets/folder-options?${new URLSearchParams({ q: q.trim() }).toString()}` : "/assets/folder-options";
+}
+/** 「移到根目录」这一项的值 */
+export const ROOT_TARGET = "__root";
+/** 路径写成「父目录 › 子目录」；在根目录下的写「根目录」 */
+export const folderPathText = (path: string[]) => (path.length ? path.join(" › ") : t("根目录"));
+
+/**
+ * 移动目标的选项与分组：根目录在最前；「最近移动到」（本机记的，≤5，不在「全部」里重复）；「全部目录」按名称、同名按路径排。
+ * 第二行是路径，同名的「草稿」靠它分清；搜索匹配名称（含拼音）与路径。不能移进自己。
+ */
+export function moveTargetOptions(folders: FolderOption[], o: { recentIds: string[]; selfId: string }): { options: { value: string; label: string; description: string; keywords: string[]; group?: string }[]; groups: { key: string; title: string }[] } {
+  const usable = folders.filter((f) => f.id !== o.selfId);
+  const byId = new Map(usable.map((f) => [f.id, f]));
+  const recent = o.recentIds.map((id) => byId.get(id)).filter((f): f is FolderOption => !!f);
+  const recentSet = new Set(recent.map((f) => f.id));
+  const lang = locale();
+  const rest = usable.filter((f) => !recentSet.has(f.id)).sort((a, b) => compareNames(a.name, b.name, lang) || compareNames(a.path.join("/"), b.path.join("/"), lang));
+  const opt = (f: FolderOption, group: string) => ({ value: f.id, label: f.name, description: folderPathText(f.path), keywords: [f.path.join(" ")], group });
+  return {
+    options: [{ value: ROOT_TARGET, label: t("全部资产（根目录）"), description: "", keywords: [] }, ...recent.map((f) => opt(f, "recent")), ...rest.map((f) => opt(f, "all"))],
+    groups: [
+      { key: "recent", title: t("最近移动到") },
+      { key: "all", title: t("全部目录（{n}）", { n: rest.length }) },
+    ],
+  };
 }
 
 /** 链接分享（spec §9.1）。工作空间链接：本空间成员打开后获得「可查看」；公开链接：任何人只读打开 */
@@ -247,6 +281,20 @@ export function lastFolder(ws: string, io: StorageIO = defaultIO): FolderRef | n
   }
 }
 export const forgetFolder = (ws: string, io: StorageIO = defaultIO) => io.remove(folderKey(ws));
+
+/** 最近移动到的目录（移动对话框排在最前）：本机、按工作空间，最多 5 个，新的在前 */
+const recentKey = (ws: string) => `kumi.library.recentFolders.${ws}`;
+export function recentFolderIds(ws: string, io: StorageIO = defaultIO): string[] {
+  try {
+    const v = JSON.parse(io.read(recentKey(ws)) ?? "[]");
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, 5) : [];
+  } catch {
+    return [];
+  }
+}
+export function pushRecentFolder(ws: string, id: string, io: StorageIO = defaultIO): void {
+  io.write(recentKey(ws), JSON.stringify([id, ...recentFolderIds(ws, io).filter((x) => x !== id)].slice(0, 5)));
+}
 
 export const canManage = (item: Pick<LibraryItem, "permission">) => item.permission === "manage";
 export const canEditItem = (item: Pick<LibraryItem, "permission">) => item.permission === "edit" || item.permission === "manage";

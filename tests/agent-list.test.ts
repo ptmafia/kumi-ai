@@ -11,7 +11,7 @@ import {
   filterAgents,
   recentRunCount,
   recentRunsText,
-  statusCounts,
+  agentFilterCounts,
   subAgentParents,
 } from "../src/features/agents/listModel.ts";
 import { AgentCard, AgentStatusPill } from "../src/features/agents/list/AgentCard.tsx";
@@ -27,14 +27,31 @@ const agents = [a1, a2, a3, parent];
 const DAY = 86400000;
 
 test("filterAgents：按状态筛选；按名称或描述搜索，不区分大小写、忽略首尾空白", () => {
-  assert.deepEqual(filterAgents(agents, { query: "", status: "ready" }).map((a) => a.id), ["agent_1", "agent_3"]);
-  assert.deepEqual(filterAgents(agents, { query: "", status: "draft" }).map((a) => a.id), ["agent_2", "agent_4"]);
-  assert.deepEqual(filterAgents(agents, { query: " landing ", status: "all" }).map((a) => a.id), ["agent_2"]);
-  assert.deepEqual(filterAgents(agents, { query: "转化", status: "all" }).map((a) => a.id), ["agent_1"]);
+  const o = { me: "u1", sort: "updated" as const, lastUsed: new Map<string, number>() };
+  assert.deepEqual(filterAgents(agents, { ...o, query: "", filter: "ready" }).map((a) => a.id).sort(), ["agent_1", "agent_3"]);
+  assert.deepEqual(filterAgents(agents, { ...o, query: "", filter: "draft" }).map((a) => a.id).sort(), ["agent_2", "agent_4"]);
+  assert.deepEqual(filterAgents(agents, { ...o, query: " landing ", filter: "all" }).map((a) => a.id), ["agent_2"]);
+  assert.deepEqual(filterAgents(agents, { ...o, query: "转化", filter: "all" }).map((a) => a.id), ["agent_1"]);
 });
 
-test("statusCounts：全部 / 已发布 / 草稿（没有 status 的老数据算草稿）", () => {
-  assert.deepEqual(statusCounts([...agents, agent("agent_5", "老数据", { status: undefined })]), { all: 5, ready: 2, draft: 3 });
+test("filterAgents：全部 / 我的 / 共享给我；排序 最近更新（默认）/ 名称 / 最近使用；搜索时按匹配度排（名称命中在描述命中之前、支持拼音）", async () => {
+  const { loadPinyin } = await import("../shared/match.ts");
+  await loadPinyin();
+  const mk = (id: string, name: string, o: any) => ({ ...agent(id, name, { status: o.status ?? "ready", description: o.description ?? "" }), ownerId: o.owner, updatedAt: o.updatedAt });
+  const list = [mk("x1", "周报助手", { owner: "u1", updatedAt: 3 }), mk("x2", "安全审查", { owner: "u2", updatedAt: 9, description: "也写周报" }), mk("x3", "客服", { owner: "u1", updatedAt: 5, status: "draft" })];
+  const base = { me: "u1", query: "", lastUsed: new Map([["x1", 100], ["x3", 50]]) };
+  assert.deepEqual(filterAgents(list, { ...base, filter: "all", sort: "updated" }).map((a) => a.id), ["x2", "x3", "x1"]);
+  assert.deepEqual(filterAgents(list, { ...base, filter: "all", sort: "name" }).map((a) => a.id), ["x2", "x3", "x1"].sort((a, b) => ({ x2: "安全审查", x3: "客服", x1: "周报助手" } as any)[a].localeCompare(({ x2: "安全审查", x3: "客服", x1: "周报助手" } as any)[b], "zh")));
+  assert.deepEqual(filterAgents(list, { ...base, filter: "all", sort: "used" }).map((a) => a.id), ["x1", "x3", "x2"], "没用过的排在后面（再按更新时间）");
+  assert.deepEqual(filterAgents(list, { ...base, filter: "mine", sort: "updated" }).map((a) => a.id), ["x3", "x1"]);
+  assert.deepEqual(filterAgents(list, { ...base, filter: "shared", sort: "updated" }).map((a) => a.id), ["x2"]);
+  assert.deepEqual(filterAgents(list, { ...base, query: "周报", filter: "all", sort: "updated" }).map((a) => a.id), ["x1", "x2"], "名称命中在前");
+  assert.deepEqual(filterAgents(list, { ...base, query: "kefu", filter: "all", sort: "updated" }).map((a) => a.id), ["x3"]);
+});
+
+test("agentFilterCounts：全部 / 我的 / 共享给我 / 草稿 / 已发布（没有 status 的老数据算草稿）", () => {
+  const list = [{ ...agents[0], ownerId: "u1" }, { ...agents[1], ownerId: "u2" }, { ...agents[2], ownerId: "u1" }, { ...agent("agent_5", "老数据", { status: undefined }), ownerId: "u2" }];
+  assert.deepEqual(agentFilterCounts(list as any, "u1"), { all: 4, mine: 2, shared: 2, draft: 2, ready: 2 });
 });
 
 test("agentMetaLine：模型取值与基线 §2 一致，只列非零计数，开启记忆时写「记忆」，被引用时追加子 Agent 说明", () => {

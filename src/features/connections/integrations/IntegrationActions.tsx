@@ -19,6 +19,11 @@ import { formFields, formFromInput, initialForm, inputFromForm, resultHeadline, 
 const LOCATION_LABEL: Record<ActionParam["location"], () => string> = { path: () => t("路径"), query: () => t("查询"), body: () => t("请求体") };
 
 /** 「动作」页：每个动作的标题、name、方法与路径、读 / 写、需要确认、参数 */
+/** 试调用选动作：名称一行，方法与路径放第二行（35 个动作时也不折行） */
+export function actionOptions(actions: { name: string; title?: string; method: string; path: string; description?: string }[]) {
+  return actions.map((a) => ({ value: a.name, label: a.title || a.name, description: `${a.method} ${a.path}`, keywords: [a.name, a.description].filter((x): x is string => !!x) }));
+}
+
 export function IntegrationActionList({ resource }: { resource: Resource }) {
   const actions = configOf(resource).actions ?? [];
   if (!actions.length) return <EmptyState compact title={t("还没有动作")} description={t("让集成构建助手接着完善这个集成，加上需要的动作。")} />;
@@ -177,7 +182,7 @@ export function IntegrationTestPanel({ resource, canWrite }: { resource: Resourc
               setSwitchError(null);
               setResult(null);
             }}
-            options={actions.map((a) => ({ value: a.name, label: `${a.title || a.name} · ${a.method} ${a.path}` }))}
+            options={actionOptions(actions)}
           />
         )}
       </FormRow>

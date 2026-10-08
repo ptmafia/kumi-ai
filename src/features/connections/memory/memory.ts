@@ -16,6 +16,14 @@ export function memoryFilterOptions(memories: Resource[], agents: Resource[]): {
   ];
 }
 
+/** 有记忆的 Agent 多于 4 个时，不再一个 Agent 一个标签（会变成标签墙）：标签只留「全部 / 工作空间共享」，Agent 放进可搜索的下拉 */
+export const MEMORY_AGENT_CHIPS = 4;
+export function splitMemoryFilters<O extends { value: MemoryScopeFilter }>(options: O[]): { chips: O[]; agents: O[] | null } {
+  const agents = options.filter((o) => o.value.startsWith("agent:"));
+  if (agents.length <= MEMORY_AGENT_CHIPS) return { chips: options, agents: null };
+  return { chips: options.filter((o) => !o.value.startsWith("agent:")), agents };
+}
+
 export function filterMemories(memories: Resource[], filter: MemoryScopeFilter, query: string): Resource[] {
   const q = query.trim().toLowerCase();
   return memories.filter((m) => {

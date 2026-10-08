@@ -257,5 +257,8 @@ const dict: Record<string, string> = {
   "评估集回归": "Eval set regressions",
   "回归 {n} 条，单独统计": "{n} regression cases, counted separately",
   "还没有跑过评估集": "No eval set runs yet",
+  "搜索用例（输入、期望输出、工具、标签）": "Search cases (input, expected output, tools, tags)",
+  "{n} 条匹配": "{n} matches",
+  "没有匹配「{q}」的用例": "No cases match \"{q}\"",
 };
 export default dict;

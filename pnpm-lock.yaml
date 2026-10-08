@@ -8,7 +8,7 @@ overrides:
   miniflare>sharp: 0.35.4
 
 patchedDependencies:
-  deepeval@0.9.21: e46c38bfae9cc3f6a9704bed7d9badcea2512ef77271b87121c7685d85d05aab
+  deepeval@0.9.21: 8a84b6b166aa2e8f3081d8cfb92b4b4a87cbe0a0004d4683968fe910284f8137
 
 importers:
 
@@ -37,7 +37,7 @@ importers:
         version: 2.1.1
       deepeval:
         specifier: 0.9.21
-        version: 0.9.21(patch_hash=e46c38bfae9cc3f6a9704bed7d9badcea2512ef77271b87121c7685d85d05aab)(@anthropic-ai/sdk@0.123.0(zod@3.25.76))(@aws-sdk/client-bedrock-runtime@3.1048.0)(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.27.1(zod@3.25.76)))(@types/react@19.2.14)(debug@4.4.3)(ws@8.21.3)
+        version: 0.9.21(patch_hash=8a84b6b166aa2e8f3081d8cfb92b4b4a87cbe0a0004d4683968fe910284f8137)(@anthropic-ai/sdk@0.123.0(zod@3.25.76))(@aws-sdk/client-bedrock-runtime@3.1048.0)(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.27.1(zod@3.25.76)))(@types/react@19.2.14)(debug@4.4.3)(ws@8.21.3)
       e2b:
         specifier: 2.49.1
         version: 2.49.1
@@ -53,6 +53,9 @@ importers:
       pg:
         specifier: ^8.23.0
         version: 8.23.0
+      pinyin-pro:
+        specifier: 3.29.4
+        version: 3.29.4
       radix-ui:
         specifier: 1.6.7
         version: 1.6.7(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
@@ -3206,6 +3209,9 @@ packages:
     resolution: {integrity: sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA==}
     engines: {node: '>=12'}
 
+  pinyin-pro@3.29.4:
+    resolution: {integrity: sha512-SPXpDT2cHEy+d26V1RXYMlVzXN42hotFAak1fzyWPi4o2dKXb61UqD4pzxDJHwk6gbv8vQ6EfErd+hYX0Qhzug==}
+
   pkce-challenge@5.0.1:
     resolution: {integrity: sha512-wQ0b/W4Fr01qtpHlqSqspcj3EhBvimsdh0KlHhH8HRZnMsEa0ea2fTULOXOS9ccQr3om+GcGRk4e+isrZWV8qQ==}
     engines: {node: '>=16.20.0'}
@@ -5877,7 +5883,7 @@ snapshots:
 
   dedent@1.7.2: {}
 
-  deepeval@0.9.21(patch_hash=e46c38bfae9cc3f6a9704bed7d9badcea2512ef77271b87121c7685d85d05aab)(@anthropic-ai/sdk@0.123.0(zod@3.25.76))(@aws-sdk/client-bedrock-runtime@3.1048.0)(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.27.1(zod@3.25.76)))(@types/react@19.2.14)(debug@4.4.3)(ws@8.21.3):
+  deepeval@0.9.21(patch_hash=8a84b6b166aa2e8f3081d8cfb92b4b4a87cbe0a0004d4683968fe910284f8137)(@anthropic-ai/sdk@0.123.0(zod@3.25.76))(@aws-sdk/client-bedrock-runtime@3.1048.0)(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.27.1(zod@3.25.76)))(@types/react@19.2.14)(debug@4.4.3)(ws@8.21.3):
     dependencies:
       '@opentelemetry/api': 1.9.1
       '@opentelemetry/exporter-trace-otlp-grpc': 0.207.0(@opentelemetry/api@1.9.1)
@@ -7165,6 +7171,8 @@ snapshots:
   picocolors@1.1.1: {}
 
   picomatch@4.0.7: {}
+
+  pinyin-pro@3.29.4: {}
 
   pkce-challenge@5.0.1: {}
 

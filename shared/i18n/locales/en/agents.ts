@@ -133,7 +133,6 @@ const dict: Record<string, string> = {
   "把业务经验、工具与知识组合成能执行任务的 Agent。": "Combine your expertise, tools, and knowledge into agents that get work done.",
   "搜索 Agent": "Search agents",
   "你是查看者：可以查看 Agent 的配置；新建、编辑、复制、删除和开始会话需要所有者或编辑者权限。": "You're a viewer: you can view agent configurations. Creating, editing, copying, deleting, and starting conversations require owner or editor access.",
-  "按状态筛选": "Filter by status",
   "全部 {n}": "All {n}",
   "还没有 Agent": "No agents yet",
   "把业务经验、工具与知识组合成能执行任务的 Agent。先新建一个。": "Combine your expertise, tools, and knowledge into agents that get work done. Create your first one.",
@@ -331,5 +330,12 @@ const dict: Record<string, string> = {
   "给 Agent 加上执行命令、读文件、写文件、编辑文件四个工具，在「设置 → 执行服务」的隔离沙箱里运行，默认不用你逐次确认（每一步都能在会话里查看）；发布应用、写外部系统仍然要确认。没配置执行服务时不生效。": "Gives the agent four tools — run commands, read, write, and edit files — that run in the isolated sandbox from \"Settings → Execution service\". By default they don't ask for your approval each time (every step shows in the conversation); publishing apps and writing to external systems still need approval. Has no effect until an execution service is set up.",
   "打开后，沙箱里每次执行命令、写入或编辑文件前都要你确认。": "When on, every command, file write, or file edit in the sandbox needs your approval first.",
   "沙箱里的操作也要确认": "Require approval in the sandbox too",
+  "最近使用": "Recently used",
+  "你还没有自己的 Agent": "You don't own any agents yet",
+  "还没有别人共享给你的 Agent": "No agents have been shared with you yet",
+  "筛选 Agent": "Filter agents",
+  "我的 {n}": "Mine {n}",
+  "共享给我 {n}": "Shared with me {n}",
+  "{n} 个结果": "{n} results",
 };
 export default dict;

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { KeyRound, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { api, del, post } from "@/api";
-import type { Bootstrap } from "../../../../shared/types";
+import type { AgentConfig, Bootstrap, Resource } from "../../../../shared/types";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Drawer } from "@/components/Drawer";
 import { EmptyState } from "@/components/EmptyState";
@@ -11,7 +11,9 @@ import { FormRow } from "@/components/FormRow";
 import { ResourceRow } from "@/components/ResourceRow";
 import { useDiscardGuard } from "@/components/useDiscardGuard";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { Badge } from "@/components/ui/badge";
+import { AgentAvatar } from "@/components/AgentAvatar";
+import { ChoiceList } from "@/components/ChoiceList";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
@@ -120,7 +122,7 @@ export function ApiKeysPage({ data }: { data: Bootstrap }) {
       {mounted && (
         <ApiKeyDrawer
           open={creating}
-          agents={data.resources.filter((r) => r.kind === "agent").map((a) => ({ id: a.id, name: a.name }))}
+          agents={data.resources.filter((r) => r.kind === "agent") as Resource<AgentConfig>[]}
           onClose={closeCreate}
           onCreated={async (key) => {
             closeCreate();
@@ -151,6 +153,38 @@ export function ApiKeysPage({ data }: { data: Bootstrap }) {
  * 创建 API Key 抽屉。`open` 由调用方传入（关闭后还会继续渲染 180ms 播完退场动画，这期间 open 已经是
  * false——dirty、canSubmit 都要跟着立刻失效，与 ProviderDrawer.tsx 同一套写法）。submit 用 ref 挡住重入。
  */
+/** 「可访问的 Agent」：共用的多选列表（搜索、已选在前、已选 n / 共 m、最多 50 个、限高滚动）；不勾选 = 全部 */
+export function ApiKeyAgentScope({ agents, value, onChange }: { agents: Resource<AgentConfig>[]; value: string[]; onChange: (ids: string[]) => void }) {
+  const full = value.length >= MAX_KEY_AGENTS;
+  const chosen = new Set(value);
+  return (
+    <fieldset className="m-0 flex flex-col gap-1.5 border-0 p-0">
+      <legend className="mb-1.5 p-0 text-ui font-medium text-ink">{t("可访问的 Agent")}</legend>
+      <p className="m-0 text-caption text-ink-3">{t("不勾选表示可访问全部 Agent。建议按最小权限勾选，最多 {n} 个。", { n: MAX_KEY_AGENTS })}</p>
+      {agents.length === 0 ? (
+        <p className="m-0 text-caption text-ink-3">{t("还没有 Agent。")}</p>
+      ) : (
+        <ChoiceList
+          label={t("可访问的 Agent")}
+          aside={<span className={full ? "text-caption text-warn-fg" : "text-caption text-ink-3"}>{full ? t("已选满 {n} 个。", { n: MAX_KEY_AGENTS }) : t("最多 {n} 个", { n: MAX_KEY_AGENTS })}</span>}
+          onToggle={(id, next) => onChange(next ? [...value, id] : value.filter((x) => x !== id))}
+          items={agents.map((a) => ({
+            id: a.id,
+            label: a.name,
+            checked: chosen.has(a.id),
+            disabled: full && !chosen.has(a.id),
+            tooltip: full && !chosen.has(a.id) ? t("已选满 {n} 个。", { n: MAX_KEY_AGENTS }) : undefined,
+            searchText: a.data?.description,
+            description: a.data?.description || undefined,
+            leading: <AgentAvatar color={a.data?.color} size="xs" />,
+            tags: a.data?.status !== "ready" ? <Badge variant="outline">{t("草稿")}</Badge> : undefined,
+          }))}
+        />
+      )}
+    </fieldset>
+  );
+}
+
 function ApiKeyDrawer({
   open,
   agents,
@@ -158,7 +192,7 @@ function ApiKeyDrawer({
   onCreated,
 }: {
   open: boolean;
-  agents: { id: string; name: string }[];
+  agents: Resource<AgentConfig>[];
   onClose: () => void;
   onCreated: (key: string) => Promise<void>;
 }) {
@@ -171,7 +205,6 @@ function ApiKeyDrawer({
   const errors = tried ? all : {};
   const canSubmit = open && !saving;
   const submitting = useRef(false);
-  const full = draft.agentIds.length >= MAX_KEY_AGENTS;
   const submit = async () => {
     if (submitting.current || !canSubmit) return;
     submitting.current = true;
@@ -242,27 +275,7 @@ function ApiKeyDrawer({
               />
             )}
           </FormRow>
-          <fieldset className="m-0 flex flex-col gap-1.5 border-0 p-0">
-            <legend className="mb-1.5 p-0 text-ui font-medium text-ink">{t("可访问的 Agent")}</legend>
-            <p className="m-0 text-caption text-ink-3">
-              {t("不勾选表示可访问全部 Agent。建议按最小权限勾选，最多 {n} 个。", { n: MAX_KEY_AGENTS })}
-              {full && <span className="text-warn-fg"> {t("已选满 {n} 个。", { n: MAX_KEY_AGENTS })}</span>}
-            </p>
-            {agents.length === 0 && <p className="m-0 text-caption text-ink-3">{t("还没有 Agent。")}</p>}
-            {agents.map((a) => {
-              const on = draft.agentIds.includes(a.id);
-              return (
-                <label key={a.id} className="flex items-center gap-2 text-ui text-ink-2">
-                  <Checkbox
-                    checked={on}
-                    disabled={full && !on}
-                    onCheckedChange={(v) => setDraft({ ...draft, agentIds: v ? [...draft.agentIds, a.id] : draft.agentIds.filter((x) => x !== a.id) })}
-                  />
-                  {a.name}
-                </label>
-              );
-            })}
-          </fieldset>
+          <ApiKeyAgentScope agents={agents} value={draft.agentIds} onChange={(agentIds) => setDraft({ ...draft, agentIds })} />
           <FormRow id="apikey-days" label={t("有效期")} help={t("到期后这个 Key 自动失效，需要时再新建。建议不要选择长期有效。")} error={errors.days}>
             {(a) => <Pick {...a} label={t("有效期")} value={draft.days} onChange={(v) => setDraft({ ...draft, days: v })} options={KEY_EXPIRY_OPTIONS} />}
           </FormRow>

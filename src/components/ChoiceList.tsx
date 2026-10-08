@@ -3,10 +3,12 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { SearchInput } from "@/components/SearchInput";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { usePinyin } from "@/lib/search";
+import { searchItems } from "../../shared/match.ts";
 
 /**
  * 共用的多选列表（「绑定到 Agent」「让 Agent 用它」、Agent 编辑页的能力与子 Agent 勾选）。条目多了也不乱：
- * - 超过 8 个显示搜索框（按名称与描述；不区分大小写、全角半角）；
+ * - 超过 8 个显示搜索框（共用匹配函数 shared/match.ts：名称、拼音、描述；不区分大小写、全角半角、平假名片假名）；
  * - 已选的排在最前（按打开时的勾选状态排一次，勾选时不跳行）；标题旁写「已选 n / 共 m」；
  * - 列表有最大高度、超出滚动；搜索没有结果时给说明；
  * - 键盘：上下键（Home / End）在勾选框之间移动，空格勾选；
@@ -36,12 +38,9 @@ export type ChoiceItem = {
 
 export const SEARCH_THRESHOLD = 8;
 
-const norm = (s: string) => s.normalize("NFKC").toLocaleLowerCase();
-
-/** 要显示的条目：按查询过滤（名称 + searchText），已选（pinned：打开时勾着的）排最前，其余保持原顺序 */
+/** 要显示的条目：按查询过滤并按得分排序（名称 > 拼音 > searchText），已选（pinned：打开时勾着的）排最前；不搜索时其余保持原顺序 */
 export function visibleChoices(items: ChoiceItem[], query: string, pinned: Set<string>): ChoiceItem[] {
-  const q = norm(query.trim());
-  const hit = q ? items.filter((it) => norm(`${it.label} ${it.searchText ?? ""}`).includes(q)) : items;
+  const hit = searchItems(items, query, (it) => ({ name: it.label, description: it.searchText }));
   return [...hit.filter((it) => pinned.has(it.id)), ...hit.filter((it) => !pinned.has(it.id))];
 }
 
@@ -84,7 +83,9 @@ export function ChoiceList({
   const [query, setQuery] = useState(defaultQuery);
   const [pinned] = useState(() => new Set(items.filter((it) => it.checked).map((it) => it.id)));
   const listRef = useRef<HTMLDivElement>(null);
-  const shown = useMemo(() => visibleChoices(items, query, pinned), [items, query, pinned]);
+  const pinyin = usePinyin(query);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const shown = useMemo(() => visibleChoices(items, query, pinned), [items, query, pinned, pinyin]);
   const searchable = items.length > SEARCH_THRESHOLD;
   const selected = items.filter((it) => it.checked).length;
   const sections = [{ key: "", title: "" }, ...groups].map((g) => ({ ...g, items: shown.filter((it) => (it.group ?? "") === g.key) })).filter((g) => g.items.length);
@@ -106,7 +107,7 @@ export function ChoiceList({
         <span className="text-micro tabular-nums text-ink-3">{t("已选 {n} / 共 {total}", { n: selected, total: items.length })}</span>
         {aside}
       </div>
-      {searchable && <SearchInput value={query} onChange={setQuery} placeholder={t("按名称或描述搜索")} aria-label={t("搜索 · {name}", { name: label })} />}
+      {searchable && <SearchInput value={query} onChange={setQuery} placeholder={t("按名称、拼音或描述搜索")} aria-label={t("搜索 · {name}", { name: label })} />}
       <div
         ref={listRef}
         role="group"
@@ -136,7 +137,11 @@ export function ChoiceList({
                       {it.label}
                       {it.tags}
                     </span>
-                    {it.description && <span className="mt-0.5 block text-caption text-ink-3">{it.description}</span>}
+                    {it.description && (
+                      <span className="mt-0.5 line-clamp-2 text-caption text-ink-3" title={typeof it.description === "string" ? it.description : it.searchText}>
+                        {it.description}
+                      </span>
+                    )}
                     {it.hint}
                   </span>
                   {it.reason && <span className="shrink-0 pt-0.5 text-caption text-ink-3">{it.reason}</span>}

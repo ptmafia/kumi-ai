@@ -420,7 +420,15 @@ export function Composer(p: Props) {
                 <Plus />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent side="top" align="start" className="min-w-56" onCloseAutoFocus={(e) => e.preventDefault()}>
+            <DropdownMenuContent side="top" align="start" className="min-w-56"
+              onCloseAutoFocus={(e) => {
+                // 选了「引用资产 / 使用技能」时由选择列表接管焦点；什么都没选（Esc、点外面）时回到输入框，不落到 <body>（设计走查 D-01）
+                e.preventDefault();
+                requestAnimationFrame(() => {
+                  if (!document.activeElement || document.activeElement === document.body) ref.current?.focus();
+                });
+              }}
+            >
               {p.onAttach && (
                 <DropdownMenuItem disabled={!canAttach} onSelect={() => fileInput.current?.click()}>
                   <Paperclip />

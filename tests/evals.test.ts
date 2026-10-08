@@ -203,7 +203,7 @@ test("评估集重跑：每条新会话里让 Agent 真实回答再打分（评�
   const first = await call(EDITOR, "/evals/runs", "POST", { kind: "dataset", agentId: agent.id, setId });
   assert.equal(first.status, 201, JSON.stringify(first.body));
   assert.equal(first.body.total, 3);
-  assert.deepEqual(first.body.config.metrics.map((m: any) => m.key), ["correctness", "answer_relevancy"], "有期望输出时默认带上正确性");
+  assert.deepEqual(first.body.config.metrics.map((m: any) => m.key), ["correctness", "answer_relevancy", "task_completion"], "有期望输出时默认带上正确性；加入时评过的任务完成度也带上，才能和当时比较（K-18）");
   await evals._drainEvals();
   const done = await call(EDITOR, `/evals/runs/${first.body.id}`);
   assert.equal(done.body.status, "completed", JSON.stringify(done.body.results.map((r: any) => r.error)));

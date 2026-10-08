@@ -164,6 +164,11 @@ function defaultDatasetMetrics(cases: EvalSetCase[]): MetricSpec[] {
   if (cases.some((c) => c.expectedOutput)) out.unshift({ id: "correctness", key: "correctness", threshold: 0.5 });
   if (cases.some((c) => c.expectedTools?.length)) out.push({ id: "tool_correctness", key: "tool_correctness", threshold: 0.5 });
   if (cases.some((c) => c.context?.length)) out.push({ id: "faithfulness", key: "faithfulness", threshold: 0.5 });
+  // 加入时评过的内置指标也带上（例如任务完成度），回归才能和当时的分数逐项比较（K-18）；自定义指标没有存评判标准，不带
+  const builtin = new Set(["answer_relevancy", "task_completion", "correctness", "faithfulness", "hallucination", "tool_correctness"]);
+  for (const c of cases)
+    for (const m of c.baseline?.scores ?? [])
+      if (m.id === m.key && builtin.has(m.key) && !out.some((x) => x.id === m.id)) out.push({ id: m.key, key: m.key as MetricSpec["key"], threshold: 0.5 });
   return out;
 }
 

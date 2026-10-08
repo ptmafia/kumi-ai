@@ -58,6 +58,8 @@ import { captureSource, NOTES_FILE, openProject } from "./apps/project";
 import { markBuildPublished } from "./apps/builds";
 import { appToolName, callAppTool } from "./apps/app-tools";
 import { hostBlockedHint, waitForHttp } from "./preview";
+import { uiAvailability } from "./interactive";
+import { showCardTool } from "./cards/show-card";
 import { builtinSkillAllowed, builtinSkillsFor } from "./builtin-skills";
 import { safeFetch, safeHeaders, readLimited } from "../network";
 import { createSandboxTools, openSandboxFor, parseSandboxSettings, runSkillScriptInEnv } from "./sandbox";
@@ -410,6 +412,7 @@ const IDEMPOTENT_BUILTINS = new Set([
   "remember",
   "update_memory",
   "forget_memory",
+  "show_card",
 ]);
 const NON_IDEMPOTENT_BUILTINS = new Set(["create_artifact", "run_skill_script", "call_agent"]);
 
@@ -1225,6 +1228,15 @@ export async function compileTools(
       },
     };
     tools.push(createArtifact);
+  }
+
+  // 交互卡片（docs/superpowers/specs/2026-10-08-interactive-ui-design.md §3.4）：show_card 纯展示，不需要确认、幂等。
+  // 按运行的可用性提供（API Key、应用发起的运行没有；Agent 关了「交互卡片」也没有，server/engine/interactive.ts）。
+  if ((await uiAvailability(tc, memoryCfg)).showCard) {
+    tc.labels.set("show_card", "展示卡片");
+    tc.approvalPolicy.set("show_card", () => false);
+    markIdempotent(tc, "show_card", true);
+    tools.push(showCardTool() as unknown as AgentHarnessTool<ToolContext>);
   }
 
   for (const tid of memoryCfg.toolIds || []) {

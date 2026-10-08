@@ -1,0 +1,183 @@
+// 交互卡片的共享类型（docs/superpowers/specs/2026-10-08-interactive-ui-design.md §3.4–§3.7）。
+// 服务端（show_card、来源核对、预览）与前端（卡片组件、确认卡）共用同一份。
+
+export const CARD_TYPES = ["kpi", "table", "chart", "compare", "checklist", "timeline", "diff", "meta_ad", "google_ad", "email", "channel_post"] as const;
+export type CardType = (typeof CARD_TYPES)[number];
+
+/** 能当「写操作预览」的组件（§3.7.1） */
+export const PREVIEW_COMPONENTS = ["meta_ad", "google_ad", "email", "channel_post", "diff", "table"] as const;
+export type PreviewComponent = (typeof PREVIEW_COMPONENTS)[number];
+
+export const CALC_OPS = ["sum", "avg", "min", "max", "ratio", "diff", "pct_change", "share"] as const;
+export type CalcOp = (typeof CALC_OPS)[number];
+
+/** 引用：`<toolCallId>#<JSON Pointer>` */
+export type RefValue = { $ref: string };
+export type CalcValue = { $calc: { op: CalcOp; args: Value[] } };
+/** 卡片里的「数据字段」：直接写的数字（或数字字符串）、引用、计算 */
+export type Value = number | string | RefValue | CalcValue;
+/** 表格 / 图表的行整体引用：按 map 从每一行取值 */
+export type RowsRef = { $ref: string; map?: Record<string, string> };
+
+/** 图片：资产库里的图片，或本会话工具结果 / 引用资产 / 附件里出现过的 https 地址 */
+export type ImageRef = { assetId: string } | { url: string };
+/** 核对后的图片：url 没在本会话出现过时 trusted=false，界面先不加载（点「显示图片」才加载） */
+export type ResolvedImage = { assetId: string } | { url: string; trusted: boolean };
+
+export const META_CTAS = [
+  "LEARN_MORE",
+  "SHOP_NOW",
+  "SIGN_UP",
+  "SUBSCRIBE",
+  "CONTACT_US",
+  "DOWNLOAD",
+  "BOOK_TRAVEL",
+  "GET_OFFER",
+  "GET_QUOTE",
+  "APPLY_NOW",
+  "ORDER_NOW",
+  "WATCH_MORE",
+  "SEND_MESSAGE",
+  "NO_BUTTON",
+] as const;
+export type MetaCta = (typeof META_CTAS)[number];
+
+export type CardActionKind = "reply" | "save" | "review" | "open";
+export type CardAction = {
+  id: string;
+  label: string;
+  kind: CardActionKind;
+  style?: "primary" | "default";
+  requires?: "selection";
+  target?: { assetId: string } | { url: string };
+};
+
+export type CardSource = { stepId: string; label?: string };
+
+/** show_card 的参数（模型写的） */
+export type CardSpec = {
+  type: CardType;
+  title: string;
+  subtitle?: string;
+  data: Record<string, unknown>;
+  sources?: CardSource[];
+  actions?: CardAction[];
+  note?: string;
+};
+
+/** 渠道规则的一条提示：level=warn 超出建议值（卡片照样显示，标出来） */
+export type ChannelWarning = {
+  /** 字段路径，例如 headlines/3、subject */
+  path: string;
+  rule: ChannelRule;
+  /** 上限（字符数或 Google 的计数宽度） */
+  max?: number;
+  /** 实际长度 */
+  actual?: number;
+};
+export type ChannelRule =
+  | "google_headline_length"
+  | "google_description_length"
+  | "google_path_length"
+  | "meta_primary_text_length"
+  | "meta_headline_length"
+  | "meta_description_length"
+  | "email_subject_length"
+  | "email_preheader_length"
+  | "email_unsubscribe_missing";
+
+// ---- 核对后的卡片（details.card） ----------------------------------------------------------
+
+export type KpiItem = { label: string; value: number | null; unit?: string; compare?: { value: number | null; label: string }; goodWhen?: "up" | "down" };
+export type TableColumnType = "text" | "number" | "currency" | "percent" | "date" | "link";
+export type TableColumn = { key: string; label: string; type: TableColumnType; priority?: 1 | 2 | 3; unit?: string };
+export type TableRow = Record<string, string | number | null>;
+export type ChartKind = "line" | "bar" | "stacked_bar" | "donut";
+export type CompareItem = { id: string; title: string; body: string; image?: ResolvedImage; meta?: { label: string; value: string }[]; tags?: string[] };
+export type ChecklistItem = { id: string; text: string; detail?: string; severity?: "high" | "medium" | "low" };
+export type TimelineItem = { id: string; start: string; end?: string; title: string; channel?: string; status?: string };
+export type DiffRow = { label: string; before: number | string | null; after: number | string | null; unit?: string };
+
+export type CardData = {
+  kpi: { items: KpiItem[] };
+  table: { columns: TableColumn[]; rows: TableRow[]; select?: "none" | "single" | "multi" };
+  chart: { kind: ChartKind; x: { key: string; label: string; type: "category" | "time" }; series: { key: string; label: string }[]; rows: TableRow[]; unit?: string };
+  compare: { items: CompareItem[]; select?: "single" | "multi"; score?: "none" | "stars" };
+  checklist: { items: ChecklistItem[] };
+  timeline: { items: TimelineItem[] };
+  diff: { rows: DiffRow[] };
+  meta_ad: {
+    pageName: string;
+    pageAvatar?: ResolvedImage;
+    placement: "feed" | "story";
+    primaryText: string;
+    headline?: string;
+    description?: string;
+    media: ResolvedImage[];
+    cta: MetaCta;
+    linkUrl: string;
+    displayUrl?: string;
+  };
+  google_ad: {
+    type: "responsive_search";
+    headlines: string[];
+    descriptions: string[];
+    finalUrl: string;
+    path1?: string;
+    path2?: string;
+    sitelinks?: { text: string; url: string; description1?: string; description2?: string }[];
+  };
+  email: { fromName: string; fromAddress: string; subject: string; preheader?: string; html?: string; text?: string; recipients?: number | null; sendAt?: string };
+  channel_post: { platform: string; account: string; avatar?: ResolvedImage; text: string; media?: ResolvedImage[]; link?: string; scheduledAt?: string };
+};
+
+export type ResolvedCard<T extends CardType = CardType> = {
+  type: T;
+  title: string;
+  subtitle?: string;
+  data: CardData[T];
+  /** 出处：模型写的 sources 加上 $ref 引用到的步骤，带上工具的显示名 */
+  sources: { stepId: string; label: string }[];
+  actions: CardAction[];
+  note?: string;
+  warnings: ChannelWarning[];
+};
+
+export type CardVerification = {
+  status: "verified" | "degraded" | "no_numbers";
+  /** 核对了几个数字 */
+  checked: number;
+  /** 没核对上的数字的路径（data.items/0/value 这种写法） */
+  unverified: string[];
+  /** 写了但找不到 / 不能当出处的 stepId */
+  invalidSources: string[];
+};
+
+/** show_card 工具结果的 details */
+export type CardDetails = { kind: "card"; v: 1; card: ResolvedCard; verification: CardVerification };
+
+// ---- 先预览后确认（§3.7） ------------------------------------------------------------------
+
+export type PreviewImpactFormat = "count" | "currency" | "percent" | "datetime" | "text";
+export type PreviewSpec = {
+  component: PreviewComponent;
+  /** 组件字段 ← 参数的 JSON Pointer（以 / 开头）、lookup:<id>#<pointer>，或常量（不以 / 开头的字符串、数字、布尔） */
+  fields: Record<string, unknown>;
+  lookups?: { id: string; action: string; input?: Record<string, unknown> }[];
+  impact?: { label: string; value: string; format?: PreviewImpactFormat }[];
+  editable?: string[];
+};
+
+/** 确认卡上的预览（存进 actions.preview，随 approval_required 发） */
+export type PreviewView = {
+  component: PreviewComponent;
+  data: Record<string, unknown>;
+  impact: { label: string; value: unknown; format?: PreviewImpactFormat; failed?: boolean }[];
+  editable: string[];
+  /** 动作参数的 JSON Schema（修改后执行时校验用） */
+  schema: Record<string, unknown>;
+  /** 组件字段 ← 参数路径（界面把可编辑的字段映射回参数） */
+  fields: Record<string, string>;
+  warnings: ChannelWarning[];
+  lookupErrors?: string[];
+};

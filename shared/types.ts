@@ -129,6 +129,9 @@ export type AgentConfig = {
   integrationCreator?: boolean;
   /** Solo 模式：独立跑完整个任务，工具调用不等人确认（每次都留审计记录）。默认关；老数据按 `=== true` 判定。 */
   soloMode?: boolean;
+  /** 交互卡片（docs/superpowers/specs/2026-10-08-interactive-ui-design.md §3.1）：Agent 能用卡片展示数据和选项、用表单提问，
+   * 并带上配套的内置技能。默认开；老数据没有这个键，读取时按 `!== false` 判定。写操作的预览不受它影响。 */
+  interactiveUi?: boolean;
   maxTurns: number;
   maxTokens: number;
   timeoutSeconds: number;
@@ -332,6 +335,7 @@ export const defaultAgent: AgentConfig = {
   skillCreator: false,
   integrationCreator: false,
   soloMode: false,
+  interactiveUi: true,
   maxTurns: 12,
   maxTokens: 4096,
   timeoutSeconds: 180,

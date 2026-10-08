@@ -443,5 +443,18 @@ const dict: Record<string, string> = {
   "Agent 专属：选择 Agent": "Agent-specific: choose an agent",
   "MCP 工具": "MCP tools",
   "只有勾选的工具能被绑定这个服务的 Agent 使用": "Only checked tools can be used by agents attached to this server",
+  "请求头已保存": "Headers saved",
+  "已清除请求头「{name}」": "Cleared the \"{name}\" header",
+  "每次调用都会带上。已保存的值不会显示，重新填写会替换。": "Sent with every call. Saved values aren't shown; entering a new value replaces it.",
+  "可选": "Optional",
+  "已配置": "Set",
+  "未配置": "Not set",
+  "所有人共用这一个值。": "Everyone shares this value.",
+  "清除": "Clear",
+  "填写后才能保存": "Enter a value to save",
+  "保存请求头": "Save headers",
+  "用 AWS 签名调用：区域 {region} · 服务 {service}": "Calls are signed with AWS: region {region} · service {service}",
+  "Session Token（可选）": "Session token (optional)",
+  "另需填写请求头：{list}": "Also needs headers: {list}",
 };
 export default dict;

@@ -19,6 +19,8 @@ export type Connection = {
   redirectUri?: string;
   /** OAuth 集成还没登记 Client ID（K-02）：所有者完成设置之前谁都连不上 */
   setupRequired?: boolean;
+  /** 定义里声明的每个额外请求头填了没有（只有是否，值永不返回） */
+  headers?: Record<string, boolean>;
 };
 export type ConnectionMap = Record<string, Connection>;
 
@@ -90,14 +92,21 @@ export function mergeConnections(prev: ConnectionMap, next: ConnectionMap): Conn
 
 // ---- 凭据表单 ----------------------------------------------------------------
 
-export type CredentialField = "apiKey" | "token" | "username" | "password" | "clientSecret";
+export type CredentialField = "apiKey" | "token" | "username" | "password" | "clientSecret" | "accessKeyId" | "secretAccessKey" | "sessionToken";
+/** AWS SigV4 的三个字段放进信封的 aws 对象里 */
+const AWS_FIELDS: CredentialField[] = ["accessKeyId", "secretAccessKey", "sessionToken"];
 export const CREDENTIAL_LABEL: Record<CredentialField, () => string> = {
   apiKey: () => "API Key",
   token: () => "Token",
   username: () => t("用户名"),
   password: () => t("密码"),
   clientSecret: () => "Client Secret",
+  accessKeyId: () => "Access Key ID",
+  secretAccessKey: () => "Secret Access Key",
+  sessionToken: () => t("Session Token（可选）"),
 };
+/** 不是密码框的字段（明文输入） */
+export const PLAIN_FIELDS: CredentialField[] = ["username", "accessKeyId"];
 
 /**
  * 一个范围的凭据表单该有哪些输入框：
@@ -116,13 +125,15 @@ export function credentialFields(auth: IntegrationConfig["auth"]["type"] | undef
       return ["username", "password"];
     case "oauth2":
       return formScope === "workspace" ? ["clientSecret"] : [];
+    case "aws_sigv4":
+      return AWS_FIELDS;
     default:
       return [];
   }
 }
 
-/** 必填的字段：Basic 的密码可以空（有的平台把 Key 当用户名、密码留空），OAuth 公开客户端可以没有 Client Secret */
-export const requiredFields = (fields: CredentialField[]): CredentialField[] => fields.filter((f) => f !== "password" && f !== "clientSecret");
+/** 必填的字段：Basic 的密码可以空（有的平台把 Key 当用户名、密码留空），OAuth 公开客户端可以没有 Client Secret，AWS 长期凭据没有 Session Token */
+export const requiredFields = (fields: CredentialField[]): CredentialField[] => fields.filter((f) => f !== "password" && f !== "clientSecret" && f !== "sessionToken");
 
 export function canSaveCredentials(fields: CredentialField[], values: Partial<Record<CredentialField, string>>): boolean {
   if (!fields.length) return false;
@@ -134,9 +145,40 @@ export function canSaveCredentials(fields: CredentialField[], values: Partial<Re
 /** 表单 → 凭据信封：只带这张表单的字段、去掉空的；密钥两头的空白去掉（粘贴时常带换行） */
 export function credentialEnvelope(fields: CredentialField[], values: Partial<Record<CredentialField, string>>): CredentialEnvelope {
   const out: CredentialEnvelope = {};
+  const aws: Record<string, string> = {};
   for (const f of fields) {
     const v = values[f]?.trim();
-    if (v) out[f] = v;
+    if (!v) continue;
+    if (AWS_FIELDS.includes(f)) aws[f] = v;
+    else (out as Record<string, string>)[f] = v;
+  }
+  if (Object.keys(aws).length) out.aws = aws as NonNullable<CredentialEnvelope["aws"]>;
+  return out;
+}
+
+// ---- 额外请求头 ----------------------------------------------------------------
+
+export type SecretHeaderRow = { name: string; description: string; required: boolean; scope: CredentialScope; configured: boolean | undefined; editable: boolean };
+
+/**
+ * 额外请求头的每一行：值在哪个范围（每个人凭据的集成里 shared 的头属于集成本身，在工作空间凭据里）、填了没有（连接状态给的）、
+ * 当前用户能不能填（工作空间范围要所有者；每个人范围自己填自己的，查看者也能连自己的账号，与主凭据一致）。
+ */
+export function secretHeaderRows(r: Pick<Resource, "data">, c: Connection | undefined, owner: boolean): SecretHeaderRow[] {
+  const d = configOf(r);
+  return (d.secretHeaders ?? []).map((h) => {
+    const scope: CredentialScope = d.credentialScope === "user" && !h.shared ? "user" : "workspace";
+    return { name: h.name, description: h.description ?? "", required: h.required !== false, scope, configured: c?.headers?.[h.name], editable: scope === "user" || owner };
+  });
+}
+
+/** 表单 → 按范围分组的请求头：只带填了的（去掉两头空白）；清除走单独的按钮 */
+export function secretHeaderPatches(rows: SecretHeaderRow[], values: Record<string, string>): Partial<Record<CredentialScope, Record<string, string>>> {
+  const out: Partial<Record<CredentialScope, Record<string, string>>> = {};
+  for (const row of rows) {
+    const v = values[row.name]?.trim();
+    if (!row.editable || !v) continue;
+    (out[row.scope] ??= {})[row.name] = v;
   }
   return out;
 }

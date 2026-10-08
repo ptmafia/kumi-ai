@@ -41,7 +41,7 @@ function decryptStored(raw: string | null | undefined): CredentialEnvelope | nul
 /** 接口传进来的信封：校验结构（错误信息不带值），丢掉只能由服务端写的 needsReauth */
 function parseInput(value: unknown): CredentialEnvelope {
   const r = credentialEnvelopeSchema.safeParse(value);
-  if (!r.success) fail(400, "凭据格式不正确：需要 JSON 对象（apiKey、token、username、password、clientSecret、oauth）");
+  if (!r.success) fail(400, "凭据格式不正确：需要 JSON 对象（apiKey、token、username、password、clientSecret、oauth、aws、headers）");
   const { needsReauth: _ignored, ...env } = r.data! as CredentialEnvelope;
   return env;
 }
@@ -318,8 +318,10 @@ export async function setCredentialHeaders(ctx: Context, id: string, scope: Cred
   for (const [name, raw] of Object.entries(values ?? {})) {
     const h = declared.get(name.toLowerCase());
     if (!h) fail(400, "这个集成没有声明请求头「{name}」", { name });
-    if (headerScope(cfg, h!) !== scope)
-      fail(400, scope === "user" ? "请求头「{name}」由工作空间所有者统一填写" : "请求头「{name}」由每个人填写自己的", { name: h!.name });
+    if (headerScope(cfg, h!) !== scope) {
+      if (scope === "user") fail(400, "请求头「{name}」由工作空间所有者统一填写", { name: h!.name });
+      fail(400, "请求头「{name}」由每个人填写自己的", { name: h!.name });
+    }
     const v = typeof raw === "string" ? raw.trim() : "";
     if (v.length > 4000 || /[\r\n\0]/.test(v)) fail(400, "请求头「{name}」的值不能有换行，最长 4000 个字符", { name: h!.name });
     patch[h!.name.toLowerCase()] = v;

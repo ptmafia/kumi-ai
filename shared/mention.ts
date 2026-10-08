@@ -19,7 +19,8 @@ export function mentionBlock(agent: MentionRef): string {
   return `<mention agent="${name}" id="${attr(agent.id)}">这一条由「${name}」回答。</mention>`;
 }
 
-const BLOCK_RE = /<mention agent="([^"]*)" id="([A-Za-z0-9_-]{1,64})">[^<]*<\/mention>\n\n/;
+// 块后面是空行，或者块就在末尾（技能命令没有补充要求时，补充要求只有点名块）
+const BLOCK_RE = /<mention agent="([^"]*)" id="([A-Za-z0-9_-]{1,64})">[^<]*<\/mention>(?:\n\n|$)/;
 
 /** 去掉文本里所有像点名块的东西（用户自己打的）：完整的块与零散的开闭标签 */
 export function scrubMentions(text: string): string {

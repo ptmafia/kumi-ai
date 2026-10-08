@@ -42,3 +42,10 @@ test("技能命令：点名块在补充要求开头（</skill> 之后）也能�
   assert.equal(s.text, `<skill name="写周报" location="x">正文</skill>\n\n这周的`);
   assert.deepEqual(s.mention, Y);
 });
+
+test("技能命令没有补充要求：点名块在末尾也能剥掉", () => {
+  const content = `<skill name="写周报" location="x">正文</skill>\n\n${withMention("", Y).trimEnd()}`;
+  const s = stripMentionBlock(content);
+  assert.equal(s.text, `<skill name="写周报" location="x">正文</skill>\n\n`);
+  assert.deepEqual(s.mention, Y);
+});

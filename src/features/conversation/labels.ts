@@ -4,7 +4,7 @@
  * 标签表只在运行期间存在于服务端内存，所以这里按后端相同的命名规则在前端重建：
  * - 固定内置工具：静态表；
  * - 业务工具 "tool_" + 资源 id 末 12 位；
- * - MCP 工具 "mcp_" + MCP 资源 id 末 8 位 + "_" + sha256(远端工具名) 前 8 位 hex；
+ * - MCP 工具 "mcp_" + MCP 资源 id 末 8 位 + "_" + sha256(远端工具名) 前 8 位 hex，显示「服务名 · 工具标题」；
  * - 系统集成动作 integrationToolName（"int_" + 集成 id 末 8 位 + "_" + 动作名），显示「集成名 · 动作标题」。
  *   浏览器端用 Web Crypto 异步计算；非安全上下文里没有 crypto.subtle，就退回显示内部名。
  */
@@ -67,6 +67,7 @@ export function createLabeler(resources: Resource[], mcpNames: Map<string, strin
         ),
       ),
   );
+  const mcpServers = new Map(resources.filter((r) => r.kind === "mcp").map((r) => [r.id.slice(-8), r.name] as const));
   return (toolName, args) => {
     const builtin = BUILTIN[toolName];
     if (builtin) return builtin(args ?? {});
@@ -74,9 +75,21 @@ export function createLabeler(resources: Resource[], mcpNames: Map<string, strin
       const hit = integrations.get(toolName);
       return hit ? { kind: "tool", kindLabel: t("系统集成"), name: hit.label, integration: hit.integration } : { kind: "tool", kindLabel: t("系统集成"), name: toolName };
     }
-    if (toolName.startsWith("mcp_")) return { kind: "mcp", kindLabel: "MCP", name: mcpNames.get(toolName) ?? toolName };
+    // MCP：「服务名 · 工具名」；工具名还没算出来（或已不在服务的工具列表里）时先显示服务名，不显示内部名
+    if (toolName.startsWith("mcp_")) return { kind: "mcp", kindLabel: "MCP", name: mcpNames.get(toolName) ?? mcpServers.get(toolName.slice(4, 12)) ?? toolName };
     return { kind: "tool", kindLabel: t("kind::工具"), name: tools.get(toolName) ?? toolName };
   };
+}
+
+type McpToolInfo = { name: string; title?: string; annotations?: { title?: string } };
+
+/**
+ * MCP 工具的显示名：服务给了标题（title，或 annotations.title）就用标题；
+ * 没有就把工具名里的连字符、下划线换成空格（Get-Current-Account → Get Current Account）。
+ */
+export function mcpToolTitle(tool: McpToolInfo): string {
+  const title = tool.title?.trim() || tool.annotations?.title?.trim();
+  return title || tool.name.replace(/[-_]+/g, " ").trim() || tool.name;
 }
 
 async function sha256Hex(s: string): Promise<string> {
@@ -92,8 +105,8 @@ export async function buildMcpNameMap(
   try {
     for (const r of resources) {
       if (r.kind !== "mcp") continue;
-      for (const t of ((r.data as { tools?: { name: string }[] })?.tools ?? [])) {
-        map.set("mcp_" + r.id.slice(-8) + "_" + (await digest(t.name)).slice(0, 8), `${r.name} / ${t.name}`);
+      for (const t of ((r.data as { tools?: McpToolInfo[] })?.tools ?? [])) {
+        map.set("mcp_" + r.id.slice(-8) + "_" + (await digest(t.name)).slice(0, 8), `${r.name} · ${mcpToolTitle(t)}`);
       }
     }
   } catch {

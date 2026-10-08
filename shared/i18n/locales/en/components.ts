@@ -44,5 +44,10 @@ const dict: Record<string, string> = {
   "正在加载…": "Loading…",
   "应用暂时打不开": "The app can't be opened right now",
   "可能是网络问题，或应用刚发布还没生效。可以重试，或在新窗口里打开看看。": "There may be a network problem, or the app was just published and isn't live yet. Try again, or open it in a new window.",
+  "已选 {n} / 共 {total}": "{n} of {total} selected",
+  "按名称或描述搜索": "Search by name or description",
+  "搜索 · {name}": "Search · {name}",
+  "没有匹配「{q}」的项": "Nothing matches \"{q}\"",
+  "最多 {n} 个": "Up to {n}",
 };
 export default dict;

@@ -1,17 +1,17 @@
 import type { Run, Session } from "../../shared/types";
 import type { Role } from "./permissions";
 import { t } from "@/lib/i18n";
-import { LOCALES, msg, translate } from "../../shared/i18n/index.ts";
 import { plainTitle } from "../../shared/session-title.ts";
+import { DEBUG_SESSION_SOURCE, isDebugSessionName, sessionKind } from "../../shared/session-kind.ts";
 
 /** 显示用的会话名：以前存下的带 Markdown 符号的名字（「## 结论」）也显示成纯文本（走查 K-41）；去完是空的就原样 */
 export const sessionDisplayName = (s: Pick<Session, "name">): string => plainTitle(s.name) || s.name;
 
-/** 调试会话的命名约定（spec §15.3）：名称以此开头即视为调试会话。 */
-const DEBUG_SOURCE = msg("调试 · ");
-export const DEBUG_PREFIX = t(DEBUG_SOURCE);
-/** 识别时认三种语言的前缀：换了界面语言，以前建的调试会话照样有标记 */
-const DEBUG_PREFIXES = LOCALES.map((l) => translate(l, DEBUG_SOURCE));
+/** 调试会话的命名约定（spec §15.3）：名称以此开头即视为调试会话（识别见 shared/session-kind.ts，认三种语言的前缀）。 */
+export const DEBUG_PREFIX = t(DEBUG_SESSION_SOURCE);
+
+/** 侧边栏「最近」只列真实会话：调试、评估、应用发起的会话不列（调试会话在 Agent 编辑页的调试面板和「全部会话 → 调试」里） */
+export const recentSessions = (sessions: Session[]): Session[] => sessions.filter((s) => sessionKind(s) === "chat");
 
 export type SessionGroup = { label: string; items: Session[] };
 
@@ -40,13 +40,18 @@ export function sessionBadges(s: Session, runs: Run[]): SessionBadges {
   return {
     running: !!s.activeRun,
     awaitingApproval: run?.status === "awaiting_approval",
-    debug: DEBUG_PREFIXES.some((p) => s.name.startsWith(p)),
+    debug: isDebugSessionName(s.name),
   };
 }
 
 /** 正在等人确认的会话数（K-31：浏览器标签标题上提醒，离开页面也看得到） */
 export const pendingApprovalCount = (sessions: Pick<Session, "activeRun">[], runs: Pick<Run, "id" | "status">[]) =>
   sessions.filter((s) => s.activeRun && runs.find((r) => r.id === s.activeRun)?.status === "awaiting_approval").length;
+/** 「待确认」点了去哪：最近一个在等人确认的会话（调试会话也算——它不在「最近」里，更需要这个入口） */
+export function nextPendingSession(sessions: Session[], runs: Pick<Run, "id" | "status">[]): Session | null {
+  const waiting = sessions.filter((s) => s.activeRun && runs.find((r) => r.id === s.activeRun)?.status === "awaiting_approval");
+  return waiting.sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? null;
+}
 export const titleWithPending = (base: string, n: number) => (n > 0 ? t("（{n} 项待确认）", { n }) + base : base);
 
 /** 当前正在看的会话走 SSE；只有别的会话有运行时，才需要靠轮询 bootstrap 更新侧栏状态（spec §5.4）。 */

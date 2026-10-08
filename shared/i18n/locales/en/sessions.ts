@@ -14,5 +14,8 @@ const dict: Record<string, string> = {
   "清空搜索": "Clear search",
   "会话操作 · {name}": "Conversation actions · {name}",
   "显示最近 300 个会话。": "Showing the 300 most recent conversations.",
+  "sessions::会话": "Conversations",
+  "sessions::评估": "Evals",
+  "会话类型": "Conversation type",
 };
 export default dict;

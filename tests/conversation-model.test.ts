@@ -54,7 +54,7 @@ test("labels：系统集成的动作按 int_<集成 id 后 8 位>_<动作名> �
 
 test("buildMcpNameMap 用 SHA-256 前 8 位按后端的规则还原 MCP 工具名", async () => {
   const map = await buildMcpNameMap(resources as any);
-  assert.equal(map.get(mcpKey), "ads / update_bid");
+  assert.equal(map.get(mcpKey), "ads · update bid");
 });
 
 test("splitForwardedName 拆出子 Agent 前缀", () => {

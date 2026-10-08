@@ -1,5 +1,5 @@
 import { type ComponentProps, type ReactNode } from "react";
-import { Bell, Bot, FileCode, Gauge, PanelLeftClose, Plug, Search, Settings } from "lucide-react";
+import { Bell, Clock, PanelLeftClose, Search, Settings } from "lucide-react";
 import type { Bootstrap } from "../../shared/types";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -14,20 +14,22 @@ import { toast } from "sonner";
 import { AppSidebarSection } from "@/features/apps/AppSidebarSection";
 import { go } from "./useRoute";
 import { badgeText } from "./notifications";
+import { nextPendingSession, pendingApprovalCount } from "./sessions";
 import { NotificationsPopover } from "./NotificationsPopover";
 import type { Route } from "./routes";
 import { t } from "@/lib/i18n";
 import { SETTINGS_ENTRY, settingsEntryVisible } from "@/features/settings/nav";
+import { TEAM_SECTION, teamNav } from "./sidebarNav";
 
 function NavItem({
   active,
   icon,
   children,
-  count,
   badge,
+  badgeTone = "accent",
   hint,
   ...rest
-}: { active: boolean; icon: ReactNode; children: ReactNode; count?: number; badge?: string; hint?: string } & Omit<ComponentProps<"button">, "children">) {
+}: { active: boolean; icon: ReactNode; children: ReactNode; badge?: string; badgeTone?: "accent" | "warn"; hint?: string } & Omit<ComponentProps<"button">, "children">) {
   return (
     <button
       type="button"
@@ -41,14 +43,22 @@ function NavItem({
     >
       {icon}
       <span className="min-w-0 flex-1 truncate">{children}</span>
-      {count !== undefined && <span className="text-micro text-ink-3">{count}</span>}
       {/* 快捷键提示只给看的人；读屏从 aria-keyshortcuts 读，不把「⌘K」拼进按钮名字 */}
       {hint && (
         <kbd aria-hidden className="font-sans text-micro text-ink-3">
           {hint}
         </kbd>
       )}
-      {badge && <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-accent-ink px-1 text-micro font-medium text-ink-inverse">{badge}</span>}
+      {badge && (
+        <span
+          className={cn(
+            "inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-micro font-medium",
+            badgeTone === "warn" ? "bg-warn-bg text-warn-fg" : "bg-accent-ink text-ink-inverse",
+          )}
+        >
+          {badge}
+        </span>
+      )}
     </button>
   );
 }
@@ -73,7 +83,8 @@ export function Sidebar({
   collapseLabel?: string;
 }) {
   const shortcut = searchShortcut();
-  const agentCount = data.resources.filter((r) => r.kind === "agent").length;
+  // 计数只在需要你处理时出现（feat/sidebar）：不放 Agent 总数；通知的未读数、等你确认的会话数
+  const pending = pendingApprovalCount(data.sessions, data.runs);
   return (
     <aside className="flex h-full w-[252px] shrink-0 flex-col gap-px bg-surface-2 px-2.5 pt-2.5 pb-2">
       <div className="flex items-center gap-2 px-1.5 pt-1 pb-2.5">
@@ -94,25 +105,33 @@ export function Sidebar({
           </NavItem>
         )}
       </NotificationsPopover>
+      {/* 与标签页标题的「（N 项待确认）」同一个数；点了去最近一个在等确认的会话（调试会话不在「最近」里，也从这里进） */}
+      {pending > 0 && (
+        <NavItem
+          active={false}
+          icon={<Clock />}
+          badge={badgeText(pending)}
+          badgeTone="warn"
+          aria-label={t("{n} 项待确认", { n: pending })}
+          onClick={() => {
+            const s = nextPendingSession(data.sessions, data.runs);
+            if (s) go({ name: "chat", sessionId: s.id });
+          }}
+        >
+          {t("nav::待确认")}
+        </NavItem>
+      )}
 
-      <p className="m-0 px-2.5 pt-3 pb-1 text-micro text-ink-3">{t("构建")}</p>
-      <NavItem active={route.name === "agents" || route.name === "agent"} onClick={() => go({ name: "agents" })} icon={<Bot />} count={agentCount}>
-        {t("nav::Agent")}
-      </NavItem>
-      <NavItem active={route.name === "connections"} onClick={() => go({ name: "connections", tab: "tools" })} icon={<Plug />}>
-        {t("连接与能力")}
-      </NavItem>
-      <NavItem active={route.name === "assets" || route.name === "asset"} onClick={() => go({ name: "assets" })} icon={<FileCode />}>
-        {t("资产库")}
-      </NavItem>
-      <NavItem active={route.name === "evals" || route.name === "evalRun" || route.name === "evalSet"} onClick={() => go({ name: "evals", tab: "overview" })} icon={<Gauge />}>
-        {t("nav::评估")}
-      </NavItem>
+      <p className="m-0 px-2.5 pt-3 pb-1 text-micro text-ink-3">{TEAM_SECTION}</p>
+      {teamNav(data.workspace.role).map((item) => (
+        <NavItem key={item.key} active={item.active(route)} onClick={() => go(item.route)} icon={<item.icon />} >
+          {item.label}
+        </NavItem>
+      ))}
 
       <AppSidebarSection
         pinned={data.apps?.pinned ?? []}
         route={route}
-        isPlatformAdmin={!!data.isPlatformAdmin}
         onUnpin={(ref) =>
           void patch(`/apps/${encodeURIComponent(ref)}/install`, { pinned: false })
             .then(refresh)
@@ -131,8 +150,8 @@ export function Sidebar({
 
       <div className="flex flex-col gap-px border-t border-border-strong pt-2">
         {/* 设置（走查 K-06）：之前只能从工作空间菜单进；全站文案里的路径都从这里写起：「设置 → 模型连接」 */}
-        {settingsEntryVisible(data.workspace.role) && (
-          <NavItem active={route.name === "settings"} onClick={() => go({ name: "settings", tab: "models" })} icon={<Settings />}>
+        {settingsEntryVisible(data.workspace.role, !!data.isPlatformAdmin) && (
+          <NavItem active={route.name === "settings" || route.name === "store"} onClick={() => go({ name: "settings", tab: "models" })} icon={<Settings />}>
             {SETTINGS_ENTRY}
           </NavItem>
         )}

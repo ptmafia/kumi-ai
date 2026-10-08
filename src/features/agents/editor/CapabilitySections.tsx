@@ -5,7 +5,7 @@ import { AgentAvatar } from "@/components/AgentAvatar";
 import { readOnlyGuard } from "@/components/readOnly";
 import { StatusPill } from "@/components/StatusPill";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { ChoiceList } from "@/components/ChoiceList";
 import { FieldError } from "@/components/ui/field";
 import type { Route } from "@/app/routes";
 import { go } from "@/app/useRoute";
@@ -13,17 +13,17 @@ import { useToolLabeler } from "@/features/conversation/useToolLabeler";
 import { useIntegrationConnections } from "@/features/connections/integrations/api";
 import { connectionState } from "@/features/connections/integrations/model";
 import { t } from "@/lib/i18n";
-import { cn } from "@/lib/utils";
 import { INTEGRATION_DRAFT_HINT, MCP_UNAVAILABLE_HINT, danglingText, integrationTags, limitReason, mcpState, mcpToolsText, toggleId, toolTags } from "../capabilities";
 import { FIELD_LABEL, LIMITS, danglingRefs, hiddenRefsOf, type IdListKey } from "../model";
 import { fieldDomId } from "../sections";
 import { Section } from "./FormField";
 import { bindableSkills, skillDescription, skillDisplayName } from "@/features/connections/skills/builtin";
 import type { AgentForm, SectionProps } from "./useAgentForm";
+import { builderAgentIds } from "@/features/home/lastAgent";
 
-type Item = { id: string; title: string; tags?: ReactNode; description?: ReactNode; hint?: (checked: boolean) => ReactNode };
+type Item = { id: string; title: string; searchText?: string; leading?: ReactNode; tags?: ReactNode; description?: ReactNode; hint?: (checked: boolean) => ReactNode };
 
-/** 一组勾选列表：标题、已选数 / 上限、达到上限的说明、「管理 ↗」、失效引用的提示、勾选行。 */
+/** 一组勾选列表（共用 ChoiceList）：标题、已选 n / 共 m、上限与达到上限的说明、「管理 ↗」、失效引用的提示、勾选行。 */
 function ChoiceGroup({
   field,
   title,
@@ -50,57 +50,64 @@ function ChoiceGroup({
   const max = LIMITS[field];
   const guard = readOnlyGuard(readOnly);
   const error = form.shown[field];
-  return (
-    <div id={fieldDomId(field)} tabIndex={-1} className="flex flex-col gap-1.5 outline-none">
-      <div className="flex items-center gap-2">
-        <h3 className="m-0 text-ui font-semibold text-ink">{title}</h3>
-        <span className="text-micro tabular-nums text-ink-3">{`${selected.length}/${max}`}</span>
-        {!readOnly && selected.length >= max && <span className="text-caption text-ink-3">{t("已达上限，取消勾选其他项后才能再选")}</span>}
-        {manage && (
-          <Button variant="link" size="sm" className="ml-auto" onClick={() => go(manage)}>
-            {t("管理")}
-            <ArrowUpRight />
-          </Button>
-        )}
-      </div>
+  const heading = <h3 className="m-0 text-ui font-semibold text-ink">{title}</h3>;
+  const manageLink = manage && (
+    <Button variant="link" size="sm" className="ml-auto" onClick={() => go(manage)}>
+      {t("管理")}
+      <ArrowUpRight />
+    </Button>
+  );
+  const notes = (
+    <>
       {error && <FieldError>{error}</FieldError>}
       {dangling > 0 && <p className="m-0 text-caption text-warn-fg">{danglingText(field, dangling)}</p>}
       {hidden > 0 && <p className="m-0 text-caption text-ink-3">{t("另有 {n} 项绑定在你无权查看的目录里，保存时会保留。", { n: hidden })}</p>}
+    </>
+  );
+  return (
+    <div id={fieldDomId(field)} tabIndex={-1} className="flex flex-col gap-1.5 outline-none">
       {items.length === 0 ? (
-        <p className="m-0 text-caption text-ink-3">{empty}</p>
+        <>
+          <div className="flex items-center gap-2">
+            {heading}
+            {manageLink}
+          </div>
+          {notes}
+          <p className="m-0 text-caption text-ink-3">{empty}</p>
+        </>
       ) : (
-        <div className="rounded-lg border border-border-soft bg-surface px-3">
-          {items.map((it) => {
+        <ChoiceList
+          label={title}
+          title={heading}
+          aside={
+            <>
+              <span className="text-micro text-ink-3">{t("最多 {n} 个", { n: max })}</span>
+              {!readOnly && selected.length >= max && <span className="text-caption text-ink-3">{t("已达上限，取消勾选其他项后才能再选")}</span>}
+              {manageLink}
+            </>
+          }
+          checkboxProps={guard}
+          onToggle={(id) => form.set(field, toggleId(selected, id))}
+          items={items.map((it) => {
             const checked = selected.includes(it.id);
             // 查看者不置灰（只读 ≠ 禁用），所以上限规则只对可编辑的用户生效
             const reason = readOnly ? null : limitReason(field, selected, it.id);
-            return (
-              <label
-                key={it.id}
-                title={reason ?? undefined}
-                className={cn("flex items-start gap-3 border-b border-divider py-2.5 last:border-0", reason ? "cursor-not-allowed" : "cursor-pointer")}
-              >
-                <Checkbox
-                  className="mt-0.5"
-                  checked={checked}
-                  disabled={!!reason}
-                  aria-label={it.title}
-                  onCheckedChange={() => form.set(field, toggleId(selected, it.id))}
-                  {...guard}
-                />
-                <span className="min-w-0 flex-1">
-                  <span className="flex flex-wrap items-center gap-1.5 text-ui font-medium text-ink">
-                    {it.title}
-                    {it.tags}
-                  </span>
-                  {it.description && <span className="mt-0.5 block text-caption text-ink-3">{it.description}</span>}
-                  {it.hint?.(checked)}
-                </span>
-              </label>
-            );
+            return {
+              id: it.id,
+              label: it.title,
+              searchText: it.searchText,
+              checked,
+              disabled: !!reason,
+              tooltip: reason ?? undefined,
+              leading: it.leading,
+              tags: it.tags,
+              description: it.description,
+              hint: it.hint?.(checked),
+            };
           })}
-        </div>
+        />
       )}
+      {items.length > 0 && notes}
     </div>
   );
 }
@@ -133,6 +140,7 @@ export function CapabilitySection({ form, readOnly, data }: SectionProps) {
         items={bindableSkills(of("skill"), form.draft.skillIds).map((s) => ({
           id: s.id,
           title: skillDisplayName(s),
+          searchText: `${s.name} ${skillDescription(s) ?? ""}`,
           tags: (
             <StatusPill tone="neutral" icon={null} className="font-mono">
               {`v${s.data?.version ?? "1.0"}`}
@@ -160,6 +168,7 @@ export function CapabilitySection({ form, readOnly, data }: SectionProps) {
           return {
             id: tool.id,
             title: tool.name,
+            searchText: tool.data?.description,
             tags: (
               <>
                 <StatusPill tone="neutral" icon={null}>
@@ -195,6 +204,7 @@ export function CapabilitySection({ form, readOnly, data }: SectionProps) {
           return {
             id: m.id,
             title: m.name,
+            searchText: `${m.data?.description ?? ""} ${m.data?.url ?? ""}`,
             tags: (
               <>
                 <StatusPill tone={st.tone}>{st.label}</StatusPill>
@@ -222,6 +232,7 @@ export function CapabilitySection({ form, readOnly, data }: SectionProps) {
           return {
             id: i.id,
             title: i.name,
+            searchText: i.data?.description,
             tags: (
               <>
                 <StatusPill tone={tag.draft ? "neutral" : "ok"}>{tag.statusLabel}</StatusPill>
@@ -250,9 +261,12 @@ export function CapabilitySection({ form, readOnly, data }: SectionProps) {
   );
 }
 
-/** 子 Agent（spec §9.2）：除自己以外的所有 Agent，最多 5 个。 */
+/** 子 Agent（spec §9.2）：除自己以外的 Agent，最多 5 个。内置构建助手不列（已经勾上的仍列出来，好取消）。 */
 export function SubAgentSection({ form, readOnly, data, agentId }: SectionProps) {
-  const others = data.resources.filter((r) => r.kind === "agent" && r.id !== agentId) as Resource<AgentConfig>[];
+  const builders = builderAgentIds(data.settings ?? {});
+  const others = data.resources.filter(
+    (r) => r.kind === "agent" && r.id !== agentId && (!builders.includes(r.id) || form.draft.subAgentIds.includes(r.id)),
+  ) as Resource<AgentConfig>[];
   return (
     <Section id="subagents" title={t("子 Agent")} description={t("这个 Agent 可以把任务交给子 Agent。最多套 3 层，子 Agent 用掉的 token 计入这次运行。")}>
       <ChoiceGroup
@@ -266,7 +280,8 @@ export function SubAgentSection({ form, readOnly, data, agentId }: SectionProps)
         items={others.map((a) => ({
           id: a.id,
           title: a.name,
-          tags: <AgentAvatar color={a.data?.color} size="xs" />,
+          searchText: a.data?.description,
+          leading: <AgentAvatar color={a.data?.color} size="xs" />,
           description: a.data?.description || t("没有填写描述"),
         }))}
       />

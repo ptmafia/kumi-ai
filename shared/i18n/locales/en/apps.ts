@@ -255,5 +255,7 @@ const dict: Record<string, string> = {
   "需要的权限": "Permissions it needs",
   "还给 Agent 提供 1 个工具。": "It also gives agents 1 tool.",
   "还给 Agent 提供 {n} 个工具。": "It also gives agents {n} tools.",
+  "更多（{n}）": "More ({n})",
+  "更多应用（{n}）": "More apps ({n})",
 };
 export default dict;

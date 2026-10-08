@@ -19,6 +19,7 @@ import { ShareDialog } from "../assets/ShareDialog";
 import { createHostBridge } from "./bridge";
 import { useConfirm } from "@/components/useConfirm";
 import { AppVersionsDialog, SaveTemplateDialog } from "./AppIterationDialogs";
+import { AppAddressDialog, AppRenameDialog } from "./AppAddressDialog";
 import { CreateAppDialog } from "./CreateAppDialog";
 import { needsConsent } from "./model";
 import { t } from "@/lib/i18n";
@@ -49,6 +50,8 @@ export function AppPage({
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [templating, setTemplating] = useState(false);
   const [iterating, setIterating] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [addressing, setAddressing] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
   const [confirmEl, ask] = useConfirm();
 
@@ -247,10 +250,14 @@ export function AppPage({
         onPermissions={() => setPermsOpen(true)}
         onVersions={() => setVersionsOpen(true)}
         onSaveTemplate={() => setTemplating(true)}
+        onRename={() => setRenaming(true)}
+        onAddress={() => setAddressing(true)}
         onIterate={detail.source === "workspace" && detail.canEdit && canEditWorkspace ? () => setIterating(true) : undefined}
       />
       {confirmEl}
       {versionsOpen && <AppVersionsDialog detail={detail} onClose={() => setVersionsOpen(false)} onRolledBack={() => void load()} />}
+      {renaming && <AppRenameDialog detail={detail} onClose={() => setRenaming(false)} onRenamed={() => Promise.all([load(), refresh().catch(() => {})]).then(() => {})} />}
+      {addressing && <AppAddressDialog detail={detail} onClose={() => setAddressing(false)} onChanged={() => Promise.all([load(), refresh().catch(() => {})]).then(() => {})} />}
       {templating && <SaveTemplateDialog detail={detail} onClose={() => setTemplating(false)} />}
       {iterating && <CreateAppDialog initial={{ mode: "iterate", appId: appRef.slice(4) }} onClose={() => setIterating(false)} />}
       {/* 分享：应用的可见性 / 授权即资产的（spec 2026-10-07-asset-governance-design.md §9.3）；商店应用（store:）不能分享 */}

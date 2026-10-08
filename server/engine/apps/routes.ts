@@ -5,14 +5,14 @@ import { z } from "zod";
 import { audit, fail, parse, requireEdit, resources, type Context } from "../../store";
 import { appHistory, createReadiness, saveAsTemplate, startAppBuild } from "./creation";
 import { dismissBuild, listBuilds } from "./builds";
-import { rollbackApp } from "../cloudflare-publish";
+import { APP_ADDRESS_RE, changeAppAddress, rollbackApp } from "../cloudflare-publish";
 import { createListing, delistListing, isPlatformAdmin, listStore, relistListing, updateListing } from "./store";
 import { invokeCapability, isStreamingCapability } from "./capabilities";
 import { catalog, getInstall, install, loadApp, parseAppRef, reorderPinned, summaryOf, uninstall, updateInstall } from "./installs";
 import { scopeLabel } from "./manifest";
 import { sseHeartbeatMs } from "../run-follow";
 import { requestLocale } from "../../locale";
-import type { Locale } from "../../../shared/i18n/index.ts";
+import { msg, type Locale } from "../../../shared/i18n/index.ts";
 
 type Helpers = {
   send: (res: ServerResponse, data: unknown, status?: number) => void;
@@ -126,6 +126,16 @@ export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, c
     return true;
   }
   // 版本历史、回滚、存为团队模板（spec 2026-10-07-app-creation-design.md §2.4、§5）：只对空间应用，应用令牌不能调用
+  // 修改地址标识（K-14）：旧地址失效，显示名不变
+  if (parts[2] === "address" && parts.length === 3 && method === "POST") {
+    if (limit) fail(403, "应用令牌不能调用这个接口");
+    if (!ref.startsWith("res:")) fail(400, "商店应用不能修改地址");
+    requireEdit(ctx);
+    const b = parse(z.object({ address: z.string().trim().toLowerCase().regex(APP_ADDRESS_RE, msg("地址标识只能用小写英文字母、数字和 -，2–40 个字符")) }).strict(), await h.json(req, 1000));
+    await changeAppAddress(ctx, ref.slice(4), b.address);
+    h.send(res, await appDetail(ctx, ref, requestLocale(req)));
+    return true;
+  }
   if ((parts[2] === "versions" || parts[2] === "rollback" || parts[2] === "template") && parts.length === 3) {
     if (limit) fail(403, "应用令牌不能调用这个接口");
     if (!ref.startsWith("res:")) fail(400, "商店应用没有版本历史");

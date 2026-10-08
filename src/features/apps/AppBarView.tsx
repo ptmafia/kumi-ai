@@ -7,7 +7,7 @@ import { AppIcon } from "./AppIcon";
 import { t } from "@/lib/i18n";
 
 export type PendingApproval = { actionId: string; name: string };
-export type AppMenuAction = "permissions" | "versions" | "template" | "share" | "list" | "manage" | "uninstall";
+export type AppMenuAction = "permissions" | "versions" | "rename" | "address" | "template" | "share" | "list" | "manage" | "uninstall";
 
 /**
  * 应用栏 ⋯ 菜单的条目（纯函数，便于测试）：作者多「分享…」（打开通用分享对话框，应用的可见性 / 授权即资产的）
@@ -19,6 +19,9 @@ export function appMenuActions(detail: AppDetail, canList: boolean): { action: A
     { action: "permissions" as const, label: t("权限") },
     // 版本历史：空间应用都能看，能编辑的人可以回滚；存为团队模板要能编辑且有源码（docs/superpowers/specs/2026-10-07-app-creation-design.md §2.4、§5）
     ...(ws ? [{ action: "versions" as const, label: t("版本历史") }] : []),
+    // 显示名与地址分开改（K-14）：能编辑的空间应用
+    ...(ws && detail.canEdit ? [{ action: "rename" as const, label: t("重命名…") }] : []),
+    ...(ws && detail.canEdit && detail.address ? [{ action: "address" as const, label: t("访问地址…") }] : []),
     ...(ws && detail.canEdit && detail.hasSource ? [{ action: "template" as const, label: t("存为团队模板…") }] : []),
     ...(detail.mine && detail.source === "workspace" ? [{ action: "share" as const, label: t("分享…") }] : []),
     ...(canList ? [{ action: "list" as const, label: t("上架到应用商店") }] : []),
@@ -45,6 +48,8 @@ export function AppBarView({
   onVersions,
   onSaveTemplate,
   onIterate,
+  onRename,
+  onAddress,
 }: {
   detail: AppDetail;
   approvals: PendingApproval[];
@@ -63,6 +68,8 @@ export function AppBarView({
   onSaveTemplate?: () => void;
   /** 能编辑的空间应用：继续迭代（应用栏上的主要动作） */
   onIterate?: () => void;
+  onRename?: () => void;
+  onAddress?: () => void;
 }) {
   const canList = isPlatformAdmin && detail.source === "workspace" && !!onListInStore;
   return (
@@ -97,7 +104,7 @@ export function AppBarView({
               <DropdownMenuItem
                 key={m.action}
                 onSelect={
-                  { permissions: onPermissions, versions: onVersions, template: onSaveTemplate, share: onShare, list: onListInStore, manage: onManage, uninstall: onUninstall }[m.action] ?? (() => {})
+                  { permissions: onPermissions, versions: onVersions, rename: onRename, address: onAddress, template: onSaveTemplate, share: onShare, list: onListInStore, manage: onManage, uninstall: onUninstall }[m.action] ?? (() => {})
                 }
               >
                 {m.label}

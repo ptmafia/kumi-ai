@@ -372,6 +372,8 @@ export type AppSummary = {
   listed: boolean;
   versions: number;
   buildSessionId?: string;
+  /** 地址标识（K-14）：访问地址里的英文标识；只给能编辑的人 */
+  address?: string;
 };
 /** 做应用的前置条件（GET /apps/create/readiness） */
 export type AppCreateReadiness = {

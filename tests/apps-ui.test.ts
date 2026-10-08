@@ -169,8 +169,8 @@ test("审查 I5：作者在应用栏有「管理（资产详情）」；所有�
   assert.deepEqual(labels(detail({ mine: false })), ["权限", "版本历史", "卸载"]);
   assert.deepEqual(labels(detail({ mine: false }), true), ["权限", "版本历史", "上架到应用商店", "卸载"]);
   // 存为团队模板：能编辑且有源码（docs/superpowers/specs/2026-10-07-app-creation-design.md §5）；商店应用没有版本历史
-  assert.deepEqual(labels(detail({ mine: false, canEdit: true, hasSource: true })), ["权限", "版本历史", "存为团队模板…", "卸载"]);
-  assert.deepEqual(labels(detail({ mine: false, canEdit: true, hasSource: false })), ["权限", "版本历史", "卸载"], "没有源码不能存模板");
+  assert.deepEqual(labels(detail({ mine: false, canEdit: true, hasSource: true })), ["权限", "版本历史", "重命名…", "存为团队模板…", "卸载"]);
+  assert.deepEqual(labels(detail({ mine: false, canEdit: true, hasSource: false })), ["权限", "版本历史", "重命名…", "卸载"], "没有源码不能存模板");
   assert.deepEqual(labels(detail({ mine: false, source: "store", ref: "store:x" })), ["权限", "卸载"]);
   const gone = renderToStaticMarkup(h(AppCard, { app: detail({ installed: true, available: false, unavailableReason: "应用已不再分享" }), onOpen() {}, onUninstall() {} } as any));
   assert.match(gone, /应用已不再分享/);

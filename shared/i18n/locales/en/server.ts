@@ -441,5 +441,12 @@ const dict: Record<string, string> = {
   "系统集成「{name}」还没有标记为可用，暂时不能调用": "The integration \"{name}\" isn't marked as available yet, so it can't be called",
   "kumi-app.json 不合法：权限 {permission} 里的集成标识只能用小写字母、数字和 -，以字母开头，2–40 个字符": "Invalid kumi-app.json: the integration ID in permission {permission} may only contain lowercase letters, digits and -, must start with a letter, and be 2–40 characters",
   "以你的身份调用系统集成（{slug}）": "Call an integration as you ({slug})",
+  "商店应用不能修改地址": "You can't change the address of an app store app",
+  "地址标识只能用小写英文字母、数字和 -，2–40 个字符": "The URL ID can only use 2–40 lowercase letters, numbers, and hyphens",
+  "你对这个应用只有查看权限，不能修改地址": "You can only view this app, so you can't change its address",
+  "应用已下线，不能修改地址": "The app is unpublished, so its address can't be changed",
+  "新地址和现在的一样": "The new address is the same as the current one",
+  "地址「{address}」已经被另一个应用用了，请换一个": "Another app already uses \"{address}\". Choose a different one.",
+  "audit::修改应用地址": "Changed app address",
 };
 export default dict;

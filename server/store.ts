@@ -543,6 +543,8 @@ export const artifactSchema = z.discriminatedUnion("format", [
     iconData: z.string().max(100_000).regex(/^data:image\/(svg\+xml|png|jpeg|webp);base64,/).optional(),
     bundleSha: z.string().regex(/^[a-f0-9]{64}$/),
     nameKey: z.string().max(200).optional(),
+    /** 改过地址之前用过的标识（K-14）：按旧标识发布仍更新这个应用 */
+    formerNameKeys: z.array(z.string().max(200)).max(20).optional(),
     ...artifactBase,
   }),
 ]);

@@ -639,7 +639,12 @@ const previewAppParams = Type.Object({
 
 const publishAppParams = Type.Object({
   path: Type.String({ description: "沙箱里要发布的目录：根部有 index.html 的静态站点或构建产物（如 /home/user/projects/app/dist）" }),
-  name: Type.Optional(Type.String({ description: "应用名（英文小写最好，会出现在访问地址里）；同名再次发布会更新同一个应用。传了 appId 时不用填（沿用原名）" })),
+  name: Type.Optional(
+    Type.String({ description: "地址标识：英文小写字母、数字和 -，会出现在访问地址里；同一个标识再次发布会更新同一个应用。传了 appId 时不用填" }),
+  ),
+  title: Type.Optional(
+    Type.String({ description: "显示名：给人看的应用名，用用户的语言（例如「活动报名登记」），出现在侧边栏、卡片和商店。新应用要填；之后不填就沿用原来的显示名" }),
+  ),
   appId: Type.Optional(
     Type.String({ description: "给已有应用发布新版本时传它的 id（open_app_project 返回的 app.id）：别人做的应用也能更新（需要编辑权限），名字与作者不变" }),
   ),
@@ -2165,6 +2170,7 @@ export async function compileTools(
         }
         const app = await publishFilesAsApp(toolContext.ctx, cfg!, params.name?.trim() ?? "", files, {
           ...(params.appId ? { appId: params.appId } : {}),
+          ...(params.title?.trim() ? { title: params.title.trim() } : {}),
           ...(source.files ? { source: source.files } : {}),
           ...(params.changes ? { changes: params.changes } : {}),
           description: params.description,

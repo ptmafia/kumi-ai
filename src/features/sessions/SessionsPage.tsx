@@ -9,7 +9,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/compon
 import { Segmented } from "@/components/ui/segmented";
 import { SessionActionItems, useSessionActions } from "@/app/sessionActions";
 import { SessionBadges } from "@/app/SessionBadges";
-import { sessionBadges } from "@/app/sessions";
+import { sessionBadges, sessionDisplayName } from "@/app/sessions";
 import { go } from "@/app/useRoute";
 import { formatFullTime, formatListTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
@@ -63,7 +63,7 @@ export function SessionsPage({ data, refresh }: { data: Bootstrap; refresh: () =
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-1.5">
                         <SessionBadges badges={b}>
-                          <span className="truncate text-ui font-medium text-ink">{s.name}</span>
+                          <span className="truncate text-ui font-medium text-ink">{sessionDisplayName(s)}</span>
                         </SessionBadges>
                       </span>
                       <span className="block truncate text-caption text-ink-3">{agentName(s.agentId)}</span>
@@ -72,7 +72,7 @@ export function SessionsPage({ data, refresh }: { data: Bootstrap; refresh: () =
                   </button>
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
-                      <Button variant="ghost" size="icon-sm" aria-label={t("会话操作 · {name}", { name: s.name })}>
+                      <Button variant="ghost" size="icon-sm" aria-label={t("会话操作 · {name}", { name: sessionDisplayName(s) })}>
                         <MoreHorizontal />
                       </Button>
                     </DropdownMenuTrigger>

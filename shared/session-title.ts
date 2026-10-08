@@ -27,5 +27,20 @@ export function clipTitle(text: string, max: number): string {
   return head + "…";
 }
 
-/** 「新会话」第一次运行时的临时名：第一条输入按词组边界截到 32 字 */
-export const provisionalTitle = (input: string) => clipTitle(input, PROVISIONAL_TITLE_MAX);
+/**
+ * 标题里的 Markdown 符号去掉（走查 K-41：模型把正文的「## 结论」当标题返回，侧栏就显示成「## 结论」）。
+ * 只去掉确定是格式的：行首的 #、>、列表符号，成对的 ** __ * _ `，链接 [文字](地址) 留文字。行中的 #、不成对的 * 不动。
+ */
+export function plainTitle(text: string): string {
+  return (text || "")
+    .replace(/^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)+/, "")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/(\*\*|__)(.+?)\1/g, "$2")
+    .replace(/(^|[^\w*])\*(?!\s)([^*]+?)\*(?!\w)/g, "$1$2")
+    .replace(/(^|[^\w_])_(?!\s)([^_]+?)_(?!\w)/g, "$1$2")
+    .replace(/`([^`]+)`/g, "$1")
+    .trim();
+}
+
+/** 「新会话」第一次运行时的临时名：第一条输入去掉 Markdown 符号、按词组边界截到 32 字 */
+export const provisionalTitle = (input: string) => clipTitle(plainTitle(input), PROVISIONAL_TITLE_MAX);

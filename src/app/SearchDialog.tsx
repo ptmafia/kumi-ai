@@ -8,6 +8,7 @@ import { searchEverything } from "./search";
 import { go } from "./useRoute";
 import type { Route } from "./routes";
 import { t } from "@/lib/i18n";
+import { sessionDisplayName } from "./sessions";
 
 export function SearchDialog({ open, onClose, data }: { open: boolean; onClose: () => void; data: Bootstrap }) {
   const [q, setQ] = useState("");
@@ -64,7 +65,7 @@ export function SearchDialog({ open, onClose, data }: { open: boolean; onClose: 
           {result.sessions.map((s) => (
             <button key={s.id} type="button" className={row} onClick={() => pick({ name: "chat", sessionId: s.id })}>
               <MessageSquare className="size-4 text-ink-3" aria-hidden />
-              <span className="min-w-0 flex-1 truncate">{s.name}</span>
+              <span className="min-w-0 flex-1 truncate">{sessionDisplayName(s)}</span>
               {!!s.archived && <span className="text-micro text-ink-3">{t("已归档")}</span>}
             </button>
           ))}

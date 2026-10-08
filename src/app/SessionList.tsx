@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 import type { Role } from "./permissions";
 import { SessionBadges } from "./SessionBadges";
 import { SessionActionItems, useSessionActions } from "./sessionActions";
-import { groupSessionsByDate, sessionBadges, type SessionAction } from "./sessions";
+import { groupSessionsByDate, sessionBadges, sessionDisplayName, type SessionAction } from "./sessions";
 import { go } from "./useRoute";
 import type { Route } from "./routes";
 import { t } from "@/lib/i18n";
@@ -84,7 +84,7 @@ function SessionRow({
       >
         <SessionBadges badges={badges} dense>
           {session.appRef && <AppWindow aria-label={t("来自应用")} className="size-3.5 shrink-0 text-ink-3" />}
-          <span className="min-w-0 flex-1 truncate">{session.name}</span>
+          <span className="min-w-0 flex-1 truncate">{sessionDisplayName(session)}</span>
         </SessionBadges>
       </button>
       <DropdownMenu>
@@ -92,7 +92,7 @@ function SessionRow({
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label={t("会话操作 · {name}", { name: session.name })}
+            aria-label={t("会话操作 · {name}", { name: sessionDisplayName(session) })}
             className="mr-0.5 size-6 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
           >
             <MoreHorizontal />

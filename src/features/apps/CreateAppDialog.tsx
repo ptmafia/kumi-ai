@@ -297,7 +297,7 @@ export function CreateAppDialog({
                   {ready.noProvider && agentId === BUILDER && (
                     <p className="m-0 flex items-start gap-1.5 text-caption text-warn-fg">
                       <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
-                      {ready.isOwner ? t("还没有模型连接：构建助手会先用演示模型，做不出真正的应用。请先在「设置 → 模型连接」里添加。") : t("还没有模型连接：构建助手会先用演示模型，做不出真正的应用。请联系工作空间所有者添加模型。")}
+                      {ready.isOwner ? t("还没有模型连接：构建助手会先用演示模型，做不出真正的应用。请先在「工作空间设置 → 模型连接」里添加。") : t("还没有模型连接：构建助手会先用演示模型，做不出真正的应用。请联系工作空间所有者添加模型。")}
                     </p>
                   )}
                 </div>

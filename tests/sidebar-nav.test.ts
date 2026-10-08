@@ -28,14 +28,12 @@ test("「商店管理」不在侧边栏的「应用」里（平台管理员也�
 });
 
 test("「商店管理」在设置里平台管理员才看得到的「平台管理」分区；平台管理员即使不是编辑者也有「设置」入口", async () => {
-  const { settingsSections, settingsEntryVisible } = await import("../src/features/settings/nav.ts");
+  const { settingsSections } = await import("../src/features/settings/nav.ts");
   const owner = settingsSections("owner", false);
   assert.ok(owner.every((s) => !s.items.includes("store")));
   const admin = settingsSections("member", true);
   assert.deepEqual(admin.at(-1), { title: "平台管理", items: ["store"] });
   assert.deepEqual(admin[0].items, ["models", "data"]);
-  assert.equal(settingsEntryVisible("member", true), true);
-  assert.equal(settingsEntryVisible("member", false), false);
 });
 
 test("设置页的「商店管理」：平台管理员在设置的左侧导航里看到它并处于选中状态", async () => {
@@ -71,7 +69,7 @@ const order = (html: string, labels: string[]) => {
 test("侧栏分组：标题栏（Kumi、通知铃铛、收起）→ 新会话、搜索 →「团队」→「应用」→「最近」→ 底部设置；不再有「构建」", async () => {
   const { Sidebar } = await import("../src/app/Sidebar.tsx");
   const html = renderToStaticMarkup(h(Sidebar, { data: fullBoot("owner"), route: { name: "home" }, refresh: noop, onCollapse: () => {}, onSignedOut: () => {}, onSearch: () => {} }));
-  order(html, [">Kumi<", 'aria-label="通知"', 'aria-label="收起侧栏"', "新会话", "搜索", ">团队<", "Agent", "连接与能力", "资产库", "评估", ">应用<", "探索应用", ">最近<", "全部会话 ›", "真实会话", ">设置<"]);
+  order(html, [">Kumi<", 'aria-label="通知"', 'aria-label="收起侧栏"', "新会话", "搜索", ">团队<", "Agent", "连接与能力", "资产库", "评估", ">应用<", "探索应用", ">最近<", "全部会话 ›", "真实会话", 'aria-label="个人菜单 · 走查员"']);
   assert.doesNotMatch(html, />构建</);
   // 「通知」不再是主菜单里的一行（只剩标题栏的铃铛）
   assert.doesNotMatch(html, /truncate">通知</);
@@ -111,11 +109,12 @@ test("侧栏按角色裁剪：成员、查看者看不到「连接与能力」�
   assert.match(render("viewer"), /你是查看者，无法发起会话/);
 });
 
-test("收起的侧栏（图标栏）与展开时同一套分组：团队的四个入口（按角色裁剪）、应用、设置", async () => {
+test("收起的侧栏（图标栏）与展开时同一套分组：团队的四个入口（按角色裁剪）、应用；底部是账号头像", async () => {
   const { SidebarRail } = await import("../src/app/SidebarRail.tsx");
   const rail = (role: string) => renderToStaticMarkup(tip(h(SidebarRail, { data: fullBoot(role), route: { name: "agents" }, refresh: noop, onExpand: () => {}, onSearch: () => {} })));
   const owner = rail("owner");
-  order(owner, ['aria-label="展开侧栏"', 'aria-label="通知"', 'aria-label="新会话"', 'aria-label="搜索"', 'aria-label="Agent"', 'aria-label="连接与能力"', 'aria-label="资产库"', 'aria-label="评估"', 'aria-label="探索应用"', 'aria-label="设置"']);
+  order(owner, ['aria-label="展开侧栏"', 'aria-label="通知"', 'aria-label="新会话"', 'aria-label="搜索"', 'aria-label="Agent"', 'aria-label="连接与能力"', 'aria-label="资产库"', 'aria-label="评估"', 'aria-label="探索应用"', 'aria-label="个人菜单 · 走查员"']);
+  assert.doesNotMatch(owner, /aria-label="设置"/);
   assert.match(owner, /aria-current="page"[^>]*aria-label="Agent"|aria-label="Agent"[^>]*aria-current="page"/);
   const member = rail("member");
   assert.doesNotMatch(member, /连接与能力/);
@@ -206,4 +205,23 @@ test("收起的图标栏：固定的应用也最多 5 个，其余给「更多�
   assert.match(html, /aria-label="应用4"/);
   assert.doesNotMatch(html, /aria-label="应用5"/);
   assert.match(html, /aria-label="更多应用（7）"/);
+});
+
+// —— 底部只有账号行（feat/account-menu）——
+test("侧栏底部只有一行账号：头像、显示名、第二行是当前工作空间；不再有单独的「设置」、工作空间菜单、个人菜单三行", async () => {
+  const { Sidebar } = await import("../src/app/Sidebar.tsx");
+  const html = renderToStaticMarkup(tip(h(Sidebar, { data: fullBoot("owner"), route: { name: "home" }, refresh: noop, onCollapse: () => {}, onSignedOut: () => {}, onSearch: () => {} })));
+  assert.match(html, /aria-label="个人菜单 · 走查员"[^>]*>[\s\S]*?>走查员<[\s\S]*?>工作空间</);
+  assert.doesNotMatch(html, />设置</);
+  assert.doesNotMatch(html, />所有者</, "工作空间菜单那一行（名称 + 角色）不在侧栏上了，角色在账号菜单里");
+  assert.equal(html.match(/data-slot="dropdown-menu-trigger"/g)?.length ?? 0, html.match(/aria-haspopup="menu"/g)?.length ?? 0);
+});
+
+test("「最近」：标题与「全部会话 ›」吸在滚动区顶部；滚动区标了 recent-scroll，上下边缘淡出只在可滚动时出现", async () => {
+  const { Sidebar } = await import("../src/app/Sidebar.tsx");
+  const html = renderToStaticMarkup(tip(h(Sidebar, { data: fullBoot("owner"), route: { name: "home" }, refresh: noop, onCollapse: () => {}, onSignedOut: () => {}, onSearch: () => {} })));
+  assert.match(html, /data-slot="recent-scroll"/);
+  assert.match(html, /data-slot="recent-head" class="[^"]*sticky top-0[^"]*bg-surface-2/);
+  assert.match(html, /data-slot="recent-fade-top"[^>]*class="[^"]*opacity-0/);
+  assert.match(html, /data-slot="recent-fade-bottom"[^>]*class="[^"]*opacity-0/);
 });

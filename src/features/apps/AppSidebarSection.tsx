@@ -19,7 +19,7 @@ const activeRow = "bg-selected font-medium text-ink hover:bg-selected before:abs
 
 /**
  * 侧边栏「应用」分组（spec 2026-10-06 §6）：每个人自己固定的应用（可拖动排序，⋯ 取消固定）+「探索应用」。
- * 「商店管理」只有平台管理员用，在「设置 → 商店管理」（feat/sidebar），不占主导航。
+ * 「商店管理」只有平台管理员用，在「工作空间设置 → 商店管理」（feat/sidebar），不占主导航。
  * onReorder 收到排好序的 ref 列表。
  */
 export function AppSidebarSection({

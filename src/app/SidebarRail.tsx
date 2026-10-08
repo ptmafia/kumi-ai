@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Clock, Compass, MoreHorizontal, PanelLeftOpen, Search, Settings } from "lucide-react";
+import { Clock, Compass, MoreHorizontal, PanelLeftOpen, Search } from "lucide-react";
 import { AppIcon } from "@/features/apps/AppIcon";
 import { PINNED_VISIBLE } from "@/features/apps/AppSidebarSection";
 import type { Bootstrap } from "../../shared/types";
@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
-import { SETTINGS_ENTRY, settingsEntryVisible } from "@/features/settings/nav";
+import { AccountMenu } from "./AccountMenu";
 import { NewConversationButton } from "./NewConversationButton";
 import { NotificationBell } from "./NotificationsPopover";
 import { searchShortcut } from "./search";
@@ -62,7 +62,7 @@ const Divider = () => <span aria-hidden className="my-1 h-px w-6 shrink-0 bg-bor
 
 /**
  * 收起后的 48px 图标栏（不是浮在主区上的按钮——浮层按钮会盖住页面自己的控件）。分组与展开的侧栏一致（feat/sidebar）：
- * 顶部（展开、通知铃铛、新会话、搜索）→ 团队（按角色裁剪）→ 应用（固定的应用、探索应用）→ 底部「设置」。「最近」的会话收起时不显示。
+ * 顶部（展开、通知铃铛、新会话、搜索）→ 团队（按角色裁剪）→ 应用（固定的应用、探索应用）→ 底部账号头像（账号菜单）。「最近」的会话收起时不显示。
  */
 export function SidebarRail({
   data,
@@ -70,12 +70,14 @@ export function SidebarRail({
   refresh,
   onExpand,
   onSearch,
+  onSignedOut = () => {},
 }: {
   data: Bootstrap;
   route: Route;
   refresh: () => Promise<void>;
   onExpand: () => void;
   onSearch: () => void;
+  onSignedOut?: () => void;
 }) {
   const shortcut = searchShortcut();
   const pending = pendingApprovalCount(data.activeSessions);
@@ -124,13 +126,10 @@ export function SidebarRail({
       <RailButton label={t("探索应用")} active={route.name === "apps"} onClick={() => go({ name: "apps", tab: "discover" })}>
         <Compass />
       </RailButton>
-      {settingsEntryVisible(data.workspace.role, !!data.isPlatformAdmin) && (
-        <div className="mt-auto pt-1">
-          <RailButton label={SETTINGS_ENTRY} active={route.name === "settings" || route.name === "store"} onClick={() => go({ name: "settings", tab: "models" })}>
-            <Settings />
-          </RailButton>
-        </div>
-      )}
+      {/* 底部是账号头像（悬停提示名字与工作空间），点开就是展开时的账号菜单，向右弹出 */}
+      <div className="mt-auto pt-1">
+        <AccountMenu data={data} refresh={refresh} onSignedOut={onSignedOut} compact />
+      </div>
     </aside>
   );
 }

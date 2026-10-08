@@ -685,7 +685,7 @@ export async function rollbackApp(ctx: Context, assetId: string, version: number
 export async function requirePublishSettings(ctx: Context): Promise<PublishConfig> {
   const cfg = await publishSettingsFor(ctx);
   if (!cfg) {
-    if (platformPublishConfig()) fail(400, "应用发布还没开启：在「设置 → 应用发布」里打开");
+    if (platformPublishConfig()) fail(400, "应用发布还没开启：在「工作空间设置 → 应用发布」里打开");
     fail(400, "还没有开通应用发布，请联系平台管理员");
   }
   return cfg!;

@@ -16,7 +16,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { formatFullTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import { FilterRow } from "@/components/PageHeader";
+import { FilterRow, useStickyBelow } from "@/components/PageHeader";
 import { LoadError, SettingsHeader } from "../SettingsHeader";
 import {
   AUDIT_ACTION_LABEL,
@@ -59,6 +59,8 @@ export function auditActorOptions(l: AuditLookups): { options: { value: string; 
  * 操作显示可读标签（原始代码放在提示里），时间精确到秒；按期间、操作人、操作筛选；导出 CSV（同样的筛选）。只有所有者进得来。
  */
 export function AuditPage({ data }: { data: Bootstrap }) {
+  // 表头高度算进滚动容器的 scroll-padding：Tab 到某一行的链接时，那一行停在表头下面
+  const stickyHead = useStickyBelow<HTMLTableSectionElement>();
   const [load, setLoad] = useState<AuditLoad>({ status: "loading" });
   const [more, setMore] = useState(false);
   const [lookups, setLookups] = useState<AuditLookups>({ members: [], keys: [], resources: data.resources });
@@ -191,7 +193,7 @@ export function AuditPage({ data }: { data: Bootstrap }) {
           {/* 表格有最小宽度：窄屏整体横向滚动，而不是把每列挤成一字一行 */}
           <Table aria-label={t("审计日志")} className="min-w-[720px]" containerClassName="md:overflow-visible">
             {/* 宽屏表头贴在页头下面；窄屏表格在横向滚动容器里，表头随表格走 */}
-            <TableHeader className="z-10 bg-surface md:sticky md:top-(--page-header-h)">
+            <TableHeader ref={stickyHead} className="z-10 bg-surface md:sticky md:top-(--page-header-h)">
               <TableRow>
                 <TableHead>{t("时间")}</TableHead>
                 <TableHead>{t("操作人")}</TableHead>

@@ -2,11 +2,8 @@ import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import type * as React from "react";
 import { cn } from "@/lib/utils";
 
-/** 内容比视口长出这么多以上才收紧：收紧会让内容变短，太短的页面会被夹回顶部、又展开，来回跳 */
-const COMPACT_ROOM = 160;
-/** 吸顶区最多占视口高度的比例；更高时退回普通页头 */
+/** 吸顶条最多占视口高度的比例；更高时（窄屏上筛选多）退回普通布局，随内容滚走 */
 const MAX_SHARE = 0.4;
-export const compactAllowed = (sc: { scrollHeight: number; clientHeight: number }) => sc.scrollHeight - sc.clientHeight > COMPACT_ROOM;
 
 function scrollParent(el: HTMLElement | null): HTMLElement | null {
   for (let p = el?.parentElement ?? null; p; p = p.parentElement) {
@@ -17,40 +14,24 @@ function scrollParent(el: HTMLElement | null): HTMLElement | null {
 }
 
 /**
- * 吸顶页头的行为（docs/ui-patterns.md「页头与表头吸顶」）：
- * - 页头前放一个 24px 高、不占位的哨兵；哨兵滚出可见区（IntersectionObserver，不监听每次滚动）就收紧，滚回顶部恢复；
- * - 页头的实际高度写到父元素的 --page-header-h 上，表头、页签下的工具条用 top-(--page-header-h) 贴在它下面；
- *   滚动容器的 scroll-padding-top 也设成这个高度（Tab 到的行不被页头盖住）。
+ * 吸顶工具条的尺寸约定（docs/ui-patterns.md「页头与表头吸顶」）：工具条从头到尾高度不变；
+ * 它的高度写到父元素的 --page-header-h（表头、StickyBar 用 top-(--page-header-h) 贴在它下面），
+ * 滚动容器的 scroll-padding-top = 工具条 + 贴在它下面的表头（--sticky-below），Tab 到的行不被盖住。
  */
-export function useStickyHeader() {
-  const header = useRef<HTMLElement>(null);
-  const sentinel = useRef<HTMLDivElement>(null);
-  const [compact, setCompact] = useState(false);
-  // 吸顶区太高（窄屏上筛选多、换了好几行）时不再吸顶：宁可随内容滚走，也不能挡住大半屏
-  const [tooTall, setTooTall] = useState(false);
+export function useStickyToolbar() {
+  const bar = useRef<HTMLElement>(null);
+  const [sticky, setSticky] = useState(true);
   useEffect(() => {
-    const s = sentinel.current;
-    if (!s || typeof IntersectionObserver === "undefined") return;
-    const io = new IntersectionObserver(([e]) => {
-      if (e.isIntersecting) return setCompact(false);
-      const sc = scrollParent(header.current);
-      setCompact(!sc || compactAllowed(sc));
-    });
-    io.observe(s);
-    return () => io.disconnect();
-  }, []);
-  useEffect(() => {
-    const el = header.current;
+    const el = bar.current;
     const host = el?.parentElement;
     if (!el || !host || typeof ResizeObserver === "undefined") return;
-    // 滚动容器同时设 scroll-padding-top：键盘 Tab 到某一行、scrollIntoView 时，那一行停在页头下面而不是被它盖住
     const sc = scrollParent(el);
     const ro = new ResizeObserver(() => {
       const tall = el.offsetHeight > window.innerHeight * MAX_SHARE;
-      setTooTall(tall);
+      setSticky(!tall);
       const h = tall ? 0 : el.offsetHeight;
       host.style.setProperty("--page-header-h", `${h}px`);
-      if (sc) sc.style.scrollPaddingTop = `${h}px`;
+      if (sc) sc.style.scrollPaddingTop = `calc(${h}px + var(--sticky-below, 0px))`;
     });
     ro.observe(el);
     return () => {
@@ -59,65 +40,102 @@ export function useStickyHeader() {
       if (sc) sc.style.scrollPaddingTop = "";
     };
   }, []);
-  return { header, sentinel, compact, sticky: !tooTall };
+  return { bar, sticky };
 }
 
-/** 哨兵：不占位（-mb-6），盖住页头最上面 24px；滚过这一段才算「滚下去了」 */
-export function HeaderSentinel({ ref }: { ref: Ref<HTMLDivElement> }) {
-  return <div ref={ref} aria-hidden data-slot="page-header-sentinel" className="pointer-events-none -mb-6 h-6 shrink-0" />;
+/**
+ * 大标题是否已经完全滚出滚动区（IntersectionObserver，root 是滚动容器，不监听每次滚动）。
+ * 工具条紧跟在大标题后面，正好在大标题完全滚出去的那一刻开始吸顶，所以不用再扣工具条的高度。
+ */
+function useTitleGone(title: React.RefObject<HTMLElement | null>) {
+  const [gone, setGone] = useState(false);
+  useEffect(() => {
+    const el = title.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(([e]) => setGone(!e.isIntersecting), { root: scrollParent(el) });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [title]);
+  return gone;
 }
 
 type Props = {
   title: ReactNode;
   description?: ReactNode;
+  /** 搜索与主操作：在吸顶工具条右侧 */
   actions?: ReactNode;
-  /** 页顶说明（权限说明、回收站规则）：只在完整形态显示，收紧后收起，吸顶区不被它撑高 */
+  /** 页顶说明（权限说明、回收站规则）：在大标题下面，随内容滚走 */
   notice?: ReactNode;
-  /** 筛选 / 排序行、页签、面包屑：都在吸顶区里 */
+  /** 筛选 / 排序行、页签、面包屑：在吸顶工具条里 */
   children?: ReactNode;
+  /** 工具条的额外类（例如页签贴底：pb-0） */
   className?: string;
+  /** 设置分区用小一号的大标题 */
+  size?: "page" | "section";
 };
 
-/** 页头的样子（compact 由 PageHeader 按滚动决定；单独导出给渲染测试） */
-export function PageHeaderView({ title, description, actions, notice, children, className, compact, sticky = true, ref }: Props & { compact: boolean; sticky?: boolean; ref?: Ref<HTMLElement> }) {
+/**
+ * 页头的样子（stuck 由 PageHeader 按滚动决定；单独导出给渲染测试）。两部分：
+ * - 大标题区（标题、说明、notice）：普通内容，随页面滚走，不缩放、不收起；
+ * - 吸顶工具条：左边一个小标题（一直占位），右边搜索与主操作，下面筛选 / 页签 / 面包屑。高度从头到尾不变；
+ *   大标题完全滚到工具条后面时，小标题与下方分隔线淡入（只改透明度），回到顶部淡出。小标题看不见时 aria-hidden，读屏不重复读标题。
+ */
+export function PageHeaderView({
+  title,
+  description,
+  actions,
+  notice,
+  children,
+  className,
+  size = "page",
+  stuck,
+  sticky = true,
+  titleRef,
+  barRef,
+}: Props & { stuck: boolean; sticky?: boolean; titleRef?: Ref<HTMLDivElement>; barRef?: Ref<HTMLElement> }) {
+  const fade = "transition-opacity duration-fast ease-standard motion-reduce:transition-none";
   return (
-    // 窄屏（< 768px）内边距收窄；标题区至少 15rem，放不下时操作按钮换到下一行，而不是把标题挤成竖排（日文设计评审 #26）
-    <header
-      ref={ref}
-      data-slot="page-header"
-      data-compact={compact}
-      className={cn(
-        "top-0 z-20 flex shrink-0 flex-col border-b bg-canvas px-4 md:px-8",
-        sticky ? "sticky" : "relative",
-        compact ? "gap-2 border-divider pt-2.5 pb-2.5" : "gap-3 border-transparent pt-5 pb-4 md:pt-7",
-        className,
-      )}
-    >
-      <div className={cn("flex flex-wrap gap-x-4", compact ? "items-center gap-y-2" : "items-end gap-y-3")}>
-        <div className="min-w-0 flex-[1_1_15rem]">
-          <h1 className={cn("m-0 font-serif font-semibold text-ink", compact ? "text-title-sm" : "text-title")}>{title}</h1>
-          {description && !compact && <p className="mt-1 mb-0 text-ui text-ink-3">{description}</p>}
+    <>
+      <div ref={titleRef} data-slot="page-title" className={cn("flex shrink-0 flex-col gap-3 px-4 md:px-8", size === "page" ? "pt-5 md:pt-7" : "pt-6")}>
+        <div className="min-w-0">
+          <h1 className={cn("m-0 font-serif font-semibold text-ink", size === "page" ? "text-title" : "text-title-sm")}>{title}</h1>
+          {description && <p className="mt-1 mb-0 text-ui text-ink-3">{description}</p>}
         </div>
-        {actions && <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">{actions}</div>}
+        {notice}
       </div>
-      {!compact && notice}
-      {children}
-    </header>
+      {/* 窄屏（< 768px）内边距收窄；操作放不下时换到下一行（换行只取决于宽度，滚动时不变） */}
+      <header
+        ref={barRef}
+        data-slot="page-toolbar"
+        data-stuck={stuck}
+        className={cn("top-0 z-20 flex shrink-0 flex-col gap-3 bg-canvas px-4 pt-3 pb-3 md:px-8", sticky ? "sticky" : "relative", className)}
+      >
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <span
+            data-slot="page-mini-title"
+            aria-hidden={!stuck || undefined}
+            className={cn("min-w-0 flex-[1_1_8rem] truncate text-ui font-medium text-ink", fade, stuck ? "opacity-100" : "opacity-0")}
+          >
+            {title}
+          </span>
+          {actions && <div className="flex max-w-full min-w-0 flex-wrap items-center justify-end gap-2">{actions}</div>}
+        </div>
+        {children}
+        <div aria-hidden data-slot="page-toolbar-divider" className={cn("pointer-events-none absolute inset-x-0 bottom-0 h-px bg-divider", fade, stuck ? "opacity-100" : "opacity-0")} />
+      </header>
+    </>
   );
 }
 
 /**
- * 列表页与长页面的页头：吸顶，滚动后收紧（说明收起、标题变小、下方出现分隔线），回到顶部恢复。
- * 标题、搜索、主操作（actions）与筛选 / 排序 / 页签 / 面包屑（children）始终可见。页面的滚动容器要是页头的祖先。
+ * 列表页与长页面的页头：大标题随内容滚走；搜索、主操作、筛选 / 排序 / 页签 / 面包屑在吸顶工具条里，始终可见、高度不变。
+ * 页面的滚动容器要是页头的祖先（页面根 div 自己 overflow-y-auto，页头是它最前面的子元素）。
  */
 export function PageHeader(props: Props) {
-  const { header, sentinel, compact, sticky } = useStickyHeader();
-  return (
-    <>
-      <HeaderSentinel ref={sentinel} />
-      <PageHeaderView {...props} compact={compact} sticky={sticky} ref={header} />
-    </>
-  );
+  const title = useRef<HTMLDivElement>(null);
+  const { bar, sticky } = useStickyToolbar();
+  const stuck = useTitleGone(title);
+  return <PageHeaderView {...props} stuck={stuck} sticky={sticky} titleRef={title} barRef={bar} />;
 }
 
 /** 页头下面的工具条（页签里的搜索与「添加」）：贴在页头下面，不随列表滚走 */
@@ -146,10 +164,33 @@ export function FilterRow({ className, children, ...props }: React.ComponentProp
  * 详情页那种本来就是一行的紧凑页头（评估集、评估任务）：吸顶，同样写 --page-header-h 与滚动容器的 scroll-padding；不收紧。
  */
 export function StickyPageBar({ className, children }: { className?: string; children: ReactNode }) {
-  const { header, sticky } = useStickyHeader();
+  const { bar, sticky } = useStickyToolbar();
   return (
-    <header ref={header} data-slot="page-header" className={cn("top-0 z-20 shrink-0 border-b border-divider bg-canvas", sticky ? "sticky" : "relative", className)}>
+    <header ref={bar} data-slot="page-toolbar" className={cn("top-0 z-20 shrink-0 border-b border-divider bg-canvas", sticky ? "sticky" : "relative", className)}>
       {children}
     </header>
   );
+}
+
+/**
+ * 贴在页头下面的表头：把自己的高度写进滚动容器的 --sticky-below，scroll-padding-top = 页头 + 表头。
+ * 键盘 Tab 到某一行（浏览器把焦点元素滚进视野）时，那一行停在表头下面，不被盖住。只在真的吸顶时计入（窄屏审计表头不吸顶）。
+ */
+export function useStickyBelow<T extends HTMLElement>(): (el: T | null) => void {
+  // 回调 ref：表头常常是数据加载完才出现，元素挂上时再开始量
+  const [el, setEl] = useState<T | null>(null);
+  useEffect(() => {
+    const sc = scrollParent(el);
+    if (!el || !sc || typeof ResizeObserver === "undefined") return;
+    const update = () => sc.style.setProperty("--sticky-below", getComputedStyle(el).position === "sticky" ? `${el.offsetHeight}px` : "0px");
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    window.addEventListener("resize", update);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", update);
+      sc.style.removeProperty("--sticky-below");
+    };
+  }, [el]);
+  return setEl;
 }

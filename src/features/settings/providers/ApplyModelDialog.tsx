@@ -7,6 +7,7 @@ import { go } from "@/app/useRoute";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ChoiceList } from "@/components/ChoiceList";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { t } from "@/lib/i18n";
 import { applyModelCandidates, withProvider } from "./applyModel";
@@ -66,20 +67,18 @@ export function ApplyModelDialog({ provider, data, refresh, onClose, onDone }: {
         {candidates.length === 0 ? (
           <p className="m-0 text-ui text-ink-3">{t("你能编辑的 Agent 都已经在用它了。")}</p>
         ) : (
-          <ul aria-label={t("要切换的 Agent")} className="m-0 max-h-[40vh] list-none overflow-y-auto rounded-lg border border-border-soft bg-surface p-0 px-3">
-            {candidates.map(({ agent }) => (
-              <li key={agent.id} className="border-b border-divider last:border-0">
-                <label className="flex cursor-pointer items-center gap-3 py-2.5">
-                  <Checkbox checked={checked.has(agent.id)} onCheckedChange={() => toggle(agent.id)} aria-label={agent.name} />
-                  <AgentAvatar color={agent.data?.color} size="xs" />
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="truncate text-ui font-medium text-ink">{agent.name}</span>
-                    <span className="truncate text-caption text-ink-3">{t("现在：{model}", { model: agentModelLabel(agent, data.resources) })}</span>
-                  </span>
-                </label>
-              </li>
-            ))}
-          </ul>
+          <ChoiceList
+            label={t("要切换的 Agent")}
+            items={candidates.map(({ agent }) => ({
+              id: agent.id,
+              label: agent.name,
+              searchText: agent.data?.description,
+              checked: checked.has(agent.id),
+              leading: <AgentAvatar color={agent.data?.color} size="xs" />,
+              description: t("现在：{model}", { model: agentModelLabel(agent, data.resources) }),
+            }))}
+            onToggle={(id) => toggle(id)}
+          />
         )}
         {!isDefault && (
           <label className="flex items-start gap-2 text-ui text-ink-2">

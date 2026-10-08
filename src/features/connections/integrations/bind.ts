@@ -6,7 +6,7 @@ import type { AgentConfig, Resource } from "../../../../shared/types";
 import { LIMITS } from "@/features/agents/model";
 import { joinList, t } from "@/lib/i18n";
 
-export type BindOption = { id: string; name: string; bound: boolean; selectable: boolean; reason?: string };
+export type BindOption = { id: string; name: string; description?: string; bound: boolean; selectable: boolean; reason?: string };
 
 export function bindOptions(resources: Resource[], integrationId: string): BindOption[] {
   return resources
@@ -22,7 +22,7 @@ export function bindOptions(resources: Resource[], integrationId: string): BindO
           : ids.length >= LIMITS.integrationIds
             ? t("已绑定 {n} 个系统集成，达到上限", { n: LIMITS.integrationIds })
             : undefined;
-      return { id: r.id, name: r.name, bound, selectable: !reason, ...(reason ? { reason } : {}) };
+      return { id: r.id, name: r.name, ...((r.data as Partial<AgentConfig> | undefined)?.description ? { description: (r.data as AgentConfig).description } : {}), bound, selectable: !reason, ...(reason ? { reason } : {}) };
     });
 }
 

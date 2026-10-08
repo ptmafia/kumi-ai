@@ -18,7 +18,24 @@ export type Labeler = (toolName: string, args: Record<string, unknown>) => ToolI
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : "");
 
+const base = (p: string) => p.replace(/\/+$/, "").split("/").pop() ?? "";
+/** 沙箱里的工具（K-35）：类型写「沙箱」，名字是人话 + 文件名 */
+const sandbox = (name: string): ToolInfo => ({ kind: "script", kindLabel: t("沙箱"), name });
+
 const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
+  bash: () => sandbox(t("执行命令")),
+  read: (a) => sandbox(str(a.path) ? t("读取 {file}", { file: base(str(a.path)) }) : t("读取文件")),
+  write: (a) => sandbox(str(a.path) ? t("写入 {file}", { file: base(str(a.path)) }) : t("写入文件")),
+  edit: (a) => sandbox(str(a.path) ? t("编辑 {file}", { file: base(str(a.path)) }) : t("编辑文件")),
+  publish_app: (a) => ({
+    kind: "artifact",
+    kindLabel: t("kind::应用"),
+    name: str(a.title) || str(a.name) ? t("发布「{name}」", { name: str(a.title) || str(a.name) }) : t("发布新版本"),
+  }),
+  preview_app: () => ({ kind: "artifact", kindLabel: t("kind::应用"), name: t("预览应用") }),
+  open_app_project: () => ({ kind: "artifact", kindLabel: t("kind::应用"), name: t("打开应用源码") }),
+  save_asset: (a) => ({ kind: "artifact", kindLabel: t("kind::资产"), name: str(a.name) || str(a.path) ? t("保存「{name}」到资产库", { name: str(a.name) || base(str(a.path)) }) : t("保存到资产库") }),
+  create_skill: () => ({ kind: "skill", kindLabel: t("kind::技能"), name: t("创建技能") }),
   load_skill: (a) => ({ kind: "skill", kindLabel: t("kind::技能"), name: str(a.name) || t("加载技能") }),
   read_skill_file: (a) => ({ kind: "skill", kindLabel: t("技能文件"), name: [str(a.name), str(a.path)].filter(Boolean).join(" / ") || t("读取技能文件") }),
   search_memory: () => ({ kind: "memory", kindLabel: t("记忆"), name: t("检索记忆") }),

@@ -97,9 +97,34 @@ Value 有三种写法：
 
 有动作的卡片，动作栏吸在会话滚动区底部（与确认卡相同），长的对比卡片往下看时按钮一直在。
 - `open`：打开资产或外部链接。
-- `review`：发起评审，随评审单一起提供；在那之前写了也不显示。
+- `review`：发起评审（第 4c 节）。只在 `compare`、`checklist`、`meta_ad`、`google_ad`、`email`、`channel_post` 卡片上有效，别的卡片上写了不显示；对会话没有编辑权限、或这张卡片已经在评审中时也不显示。
 
 接口：`POST /sessions/:id/runs` 或 `POST /runs/:id/steer` 带 `cardAction: { stepId, actionId, state }`，`state` 里的 id 必须在卡片里，批注每条 ≤ 500 字；查看者不能点。
+
+## 4c. 评审单
+
+把一张卡片交给同事评审，结论带回会话（设计 §6）。评审单是资产（类型 `review`，资产库里叫「评审单」，名称是卡片标题，所有者是发起人，默认私有），存着发起时的卡片快照。
+
+- **能评审的卡片**：`compare`（每个版本是一项，`score: "stars"` 时评审人可以打星）、`checklist`（每条是一项）、`meta_ad` / `google_ad` / `email` / `channel_post`（整张是一个整体，只有整体意见）。
+- **用户发起**：卡片上的 `review` 按钮或 ⋯ 菜单「发起评审」→ 对话框：评审人（成员选择器，可以标「必须评审」，默认都是必须）、截止时间（默认 2 天后，最多 30 天）、说明、「评审结束后让 Agent 接着改」（默认开）。
+- **模型发起**：`start_review({ stepId, reviewerIds?, dueAt?, instructions? })`，只在 Agent 开着交互卡片、而且这次运行有人能回答时提供（Solo、API Key、应用 / 外部发起、评估运行都没有）。它需要确认：确认卡上是评审单的样子（卡片、评审人、截止时间、说明），这三项可以「修改」后再执行（评审人用成员选择器）；`reviewerIds` 可以写成员 id、邮箱或名字，不知道时留空让用户选。确认后返回 `{ started, reviewId, reviewers, dueAt }`，模型不用等结论。
+- **评审**：评审人（任何角色都可以，含查看者——评审只表达意见，不执行任何东西）收到「请你评审」通知，在评审页 `#/reviews/:id` 看只读的卡片快照，逐项「通过 / 退回 / 弃权」、打星、批注，再给整体意见（必填）后提交；关闭前可以反复改。发起人收到「评审了」通知（同一张评审单 10 分钟内合并成一条）。会话里卡片下方显示「评审中 · 已提交 / 总人数」。
+- **关闭**：必须评审的人都提交了（自动）、发起人提前「结束评审」、到了截止时间（保留期任务关闭，打开时也会检查）。发起人也可以「撤销」：不汇总、不写回。
+- **结论写回会话**：汇总每项的通过 / 退回 / 弃权数、平均星、批注和每人的整体意见，在会话里显示成「评审结论」卡，同时给模型一个 `<review_result>` 块：
+
+  ```jsonc
+  <review_result>
+  { "reviewId": "review_…", "stepId": "call_…", "card": "三版标题",
+    "summary": { "reason": "all_responded",            // manual（提前结束）/ expired（到期）
+                 "responded": 2, "total": 2,
+                 "items": [{ "id": "A", "title": "版本 A", "approve": 0, "reject": 2, "abstain": 0, "score": 1.5,
+                             "comments": [{ "reviewer": "王五", "verdict": "reject", "score": 2, "comment": "太平" }] }],
+                 "overall": [{ "reviewer": "王五", "verdict": "reject", "comment": "B 更好" }] } }
+  </review_result>
+  ```
+
+  「评审结束后让 Agent 接着改」开着、发起人仍能编辑这个会话时，以发起人的身份发一条「评审结束了，按评审结论修改。」（带这个块）让 Agent 接着运行；会话正在运行时排到这次运行结束之后。否则只在会话里追加一条「评审结论」，Agent 下一轮看得到。内置技能 `creative-review` 教模型什么时候发起、结论回来后怎么改。
+- 接口见 [API.md](API.md)「评审单」；审计 `review.create`、`review.close`。
 
 ## 4b. 向用户提问（ask_user）
 
@@ -183,6 +208,7 @@ Agent 的「交互卡片」开着（默认）时自动带上五个内置技能�
 | `shared/cards/types.ts`、`schema.ts`、`values.ts`、`resolve.ts`、`preview.ts`、`text.ts` | 类型、结构校验、Value 与 JSON Pointer、来源核对、预览映射、文字版 |
 | `shared/channel-rules.ts`、`shared/card-action.ts`、`shared/step-marker.ts` | 渠道规则、卡片动作消息、步骤标记 |
 | `server/engine/cards/` | `show_card` 与 `ask_user` 工具、出处收集、卡片动作校验、集成预览、外链图片代取 |
+| `shared/reviews.ts`、`server/engine/reviews.ts`、`server/engine/cards/start-review.ts`、`src/features/reviews/` | 评审单：评审项、提交校验、汇总、`<review_result>`；服务（发起、提交、关闭、写回会话、过期扫描）；`start_review` 与它的确认卡预览；评审页、发起对话框、评审结论卡、状态条 |
 | `server/engine/human-wait.ts` | 等人处理：确认与提问共用的暂停、跨实例轮询、超时、提醒、取消解除 |
 | `server/engine/tool-hooks.ts` | `after_tool`：步骤标记、修改后执行的说明 |
 | `src/features/cards/` | 卡片外壳、11 种正文、SVG 图表、注册表（type → 组件、工具名 → 卡片）、确认卡预览、提问卡（`SchemaForm`） |

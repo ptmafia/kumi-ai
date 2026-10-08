@@ -28,6 +28,7 @@
 
 - 现状：`server/mail.ts` 只有占位，`KUMI_MAIL_PROVIDER=none` 不发信，邀请靠复制链接。
 - 上线时：确定发信服务（计划用 Amazon SES），在 `server/mail.ts` 的 SES 分支接入真实发送，配置 `KUMI_MAIL_PROVIDER=ses`、`KUMI_MAIL_SES_REGION`、`KUMI_MAIL_FROM`，验证发件域名（SPF / DKIM），并测试邀请邮件与关键通知邮件。
+- 评审单的通知（`review_requested`、`review_responded`、`review_closed`）现在只进站内通知；发信接入后给评审人补发「请你评审」邮件（含评审页链接与截止时间），并验证 10 分钟合并规则同样用于邮件。
 
 ## 3. 品牌
 
@@ -42,3 +43,4 @@
 - 常见平台（Google、Meta 等）由 Kumi 托管 OAuth 应用（需要过平台审核）——当前由客户在向导里自带。
 - 用户组（目录权限按组授权，K-43）。
 - 「评估员」授权（当前由 Agent 管理者评估）。
+- 外部评审人（评审单经分享链接加入，`asset_links.audience = "review"`、`review_reviewers.reviewerKind = "link"`）：表结构已预留，界面与接口未做。

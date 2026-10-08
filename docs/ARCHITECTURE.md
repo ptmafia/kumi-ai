@@ -82,6 +82,7 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 - **内置技能**：`kumi-cards`、`marketing-dashboard`、`channel-preview`、`creative-review`、`campaign-brief`，Agent 的「交互卡片」开着时由 `builtinNamesFor` 提供（不进 `skillIds`），没有卡片的运行不列进系统提示词。
 - **卡片动作**：按钮只发消息——`POST /sessions/:id/runs`（运行中 `POST /runs/:id/steer`，排进 `nextRun`）带 `cardAction`，服务端按会话里的卡片校验状态，生成「人话一行 + `<card_action>` 块」的用户消息（`shared/card-action.ts`），之后照常走工具管道。
 - **先预览后确认**：集成动作的 `preview` 声明在编译工具时登记进 `ToolContext.previews`（与 `approvalPolicy` 同一模式，每次现读最新定义）；审批钩子插入确认记录前跑 lookups（同一集成的读操作、运行者凭据、5 秒、span `kumi.preview.lookup`）生成 `PreviewView`，脱敏后存 `actions.preview` 并随 `approval_required` 发出，Solo / 免确认名单同样存档。修改后执行：`decideApproval` 只采纳 `editable` 路径的改动并按参数 schema 校验，写 `editedArgs`、审计 `action.edit`；钩子返回 `{ args }`，harness 的 `applyBeforeToolDecision` 再校验一次后执行；`after_tool` 在结果前加修改说明；崩溃重放时钩子从 `actions.editedArgs` 取回改后参数。HTTP 工具的幂等键按实际执行的参数计算。
+- **评审单**（`server/engine/reviews.ts`，资产类型 `review`）：把一张能评审的卡片（对比、清单、渠道预览）连同快照交给同事评审。用户在卡片上发起（`POST /reviews`），或模型调 `start_review`——它走的就是工具确认：编译时登记 `approvalPolicy = true` 与 `ToolContext.previews` 里的「评审单预览」（`component: "review"`），评审人 / 截止时间 / 说明是 `editable`，改动经 `decideApproval` 校验、`editedArgs` 存档、harness 再校验后执行，审计 `action.edit`，没有另起一条确认路径。评审人（任何角色）得到查看授权；`review_requested` / `review_responded`（10 分钟内合并）/ `review_closed` 走站内通知。关闭（必须评审的都提交了、手动、到期——保留期任务扫描并在读时惰性检查）后汇总，写回来源会话也只用 harness 已有的入口：`continueOnClose` 且发起人仍能编辑会话时以发起人身份 `runWithHarness`（会话在运行时 `steerKumiRun(…, "nextRun")`），输入带 `<review_result>`；否则 `lane.appendMessage` 追加一条 `role: custom, display: true` 的「评审结论」（空闲会话走与导航同一把会话锁和主 lane；本实例正在运行时由 lane 在运行结束时提交；别的实例在跑时留到运行结束钩子 / 保留期任务补写，`deliveredAt` 防重复）。来源会话的状态条靠 `review_updated` 事件与 `GET /sessions/:id/reviews`。
 - **前端**（`src/features/cards/`）：注册表两半——`type → 正文组件`（11 种）与`工具名 → 卡片`（原来 Transcript 里按工具名硬编码的资产、预览、集成、需要连接、发布失败卡片）；`show_card` 的步骤从步骤列表里拿出来，作为独立块出现在原位置。图表自绘 SVG（数据色板在 `tokens.css`，已做色觉校验，图表随时可切表格）。外链图片经 `GET /sessions/:id/card-image` 代取（只取本会话出现过的地址）；邮件 HTML 用 `AssetFrame` 的无脚本模式（空 sandbox + CSP）。
 
 ## 评估
@@ -137,6 +138,7 @@ gettext 式：中文源文案就是键——前端 `t("删除「{name}」？", {
 | sessions / messages      | 会话及完整 Pi 消息结构                     |
 | runs / events            | 运行状态、配置快照和可重放事件             |
 | actions                  | 工具参数、确认状态、执行结果；预览快照、修改后执行的参数（交互卡片） |
+| asset_reviews / review_reviewers / review_responses | 评审单：来源会话与卡片快照、状态与截止时间、结论汇总、写回会话的时间；评审人；每人每项的意见 |
 | asset_integrations / integration_credentials | 系统集成定义与工作空间凭据、每个人的凭据（加密） |
 | asset_evalsets / eval_runs / eval_results / eval_policies | 评估集、评估任务、逐条结果（兼作队列）、自动评估设置 |
 | asset_paths / asset_links / notifications | 目录闭包表、分享链接、站内通知 |

@@ -160,6 +160,26 @@
 | POST | /actions/:id/answer | `{ values }` 或 `{ skipped: true }` 回答 Agent 的提问（ask_user）。要能编辑这次运行所在的会话、只接受登录（API Key 不行）；按存下的表单校验，有错返回 400 `{ error, fields: { 字段: 说明 } }`；已经回答过或已过期 409；本进程有等待方就唤醒（`resumed: true`），否则驱动实例在轮询里拿到；审计 `question.answer`（值已脱敏） |
 | POST | /actions/:id/decision | `{ approved, reason?, args? }` 确认或拒绝一次工具调用；`args` 是修改后执行的参数（只在 `approved` 时有效，见下文「先预览后确认」）。要能编辑这次运行所在的会话 |
 | POST | /agents/:id/runs | 一步式发起运行（外部调用），`?stream=1` 直接回 SSE |
+| GET | /sessions/:id/reviews | 这个会话里各张卡片的评审状态 `{ reviews: [{ id, stepId, status, responded, total, dueAt }] }`（卡片下方「评审中 · n/total」；会话详情也带 `reviews`）。看得到会话就能看计数 |
+
+## 评审单（仅登录）
+
+把会话里的一张卡片（`compare`、`checklist`、`meta_ad`、`google_ad`、`email`、`channel_post`）交给同事评审，结论写回会话（[CARDS.md](CARDS.md) 第 4c 节）。评审单是资产（类型 `review`，名称 = 卡片标题，所有者 = 发起人，默认私有），每个评审人有查看授权；API Key 一律 403「评审单需要登录 Kumi」。
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| POST | /reviews | `{ sessionId, stepId, reviewers: [{ userId, required? }], dueAt?, instructions?, continueOnClose? }` 发起评审，返回评审单（201）。发起人要能编辑会话、角色成员以上；`stepId` 必须是本会话能评审的 `show_card` 结果（否则 400「这类卡片不能发起评审」）；评审人 1–20 位、工作空间成员（任何角色都可以，含查看者）、不能是自己；`dueAt` 毫秒时间，默认 2 天后，必须晚于现在、不超过 30 天；`instructions` ≤ 2000 字；`continueOnClose` 默认 true；同一张卡片已有进行中的评审 409。通知评审人 `review_requested`，审计 `review.create`（detail `{ reviewId, sessionId, stepId, reviewers, dueAt, continueOnClose, via: "user" \| "tool" }`） |
+| GET | /reviews/:id | 评审单：`{ id, name, status, sessionId, stepId, card（卡片快照）, items, stars, instructions, dueAt, continueOnClose, createdBy, reviewers: [{ userId, name, required, respondedAt }], responses, summary, me: { isReviewer, canRespond, canClose } }`。发起人、有管理权限的人看到全部意见；评审人在关闭前只看到自己的。过了截止时间的先按到期关闭 |
+| PUT | /reviews/:id/responses | `{ responses: [{ itemId, verdict, score?, comment? }] }` 评审人提交（整体替换自己的意见，关闭前可以反复改）。`itemId` 为空串是整体意见（必须有）；`verdict` 为 `approve` / `reject` / `abstain`；`score` 1–5，只在来源卡片打星（`compare` 的 `score: "stars"`）的项上；`comment` ≤ 2000 字。不是评审人 403、已关闭 409。通知发起人 `review_responded`（同一评审单 10 分钟内未读的合并成一条，`data.count` 是人数）；必须评审的人都提交了（都没标「必须评审」时是全部评审人）自动关闭 |
+| POST | /reviews/:id/close | 发起人或有管理权限的人提前结束：汇总、写回会话；已结束 409 |
+| POST | /reviews/:id/cancel | 撤销：不汇总、不写回会话；通知评审人 |
+
+关闭（自动 / 手动 / 到期）时：算汇总 `summary = { reason: all_responded | manual | expired, responded, total, items: [{ id, title, approve, reject, abstain, score, comments }], overall: [{ reviewer, verdict, comment? }] }`，通知发起人与评审人 `review_closed`（`data.reason`），审计 `review.close`（撤销也记这条，`reason: "cancelled"`），然后写回来源会话：
+
+- `continueOnClose` 且发起人仍能编辑会话（还是成员、不是查看者、会话没归档）：以发起人身份发起一次运行（会话在运行时排进那次运行的 `nextRun`），输入是「评审结束了，按评审结论修改。」+ 一行人话 + `\n\n<review_result>\n{ reviewId, stepId, card, summary }\n</review_result>`；
+- 否则在会话主分支末尾追加一条可见消息（`role: "custom"`、`customType: "kumi.review_result"`、`display: true`，内容是人话一行 + `<review_result>` 块），模型下一轮看得到；会话正在别的实例上运行时先不写（`deliveredAt` 留空），那次运行结束、保留期任务或读评审单时补写。
+
+过了截止时间的评审单由保留期任务关闭，读的时候也会惰性关闭。
 
 `POST /sessions/:id/runs` 的请求体三选一：`{ "input": "…" }` 普通对话；`{ "skill": "技能名", "input": "补充要求（可选）" }` 显式调用技能；`{ "template": "模板名", "args": ["…"] }` 调用 Agent 的提示词模板（`$1`、`$ARGUMENTS` 等按参数替换）。不存在的模板返回 404，不留运行记录。
 
@@ -191,11 +211,14 @@
 
 工具结果：每个成功的工具结果开头多一个文本块 `[step:<toolCallId>]`（交互卡片引用出处用），会话界面不显示；`show_card` 的结果 `details` 是 `{ kind: "card", v: 1, card, verification }`（[CARDS.md](CARDS.md) 第 1 节）。
 
+发起评审：`start_review`（只在 Agent 开着交互卡片、而且这次运行有人能回答时提供）需要确认，确认记录的 `preview.component` 是 `review`（`data: { card, reviewers, unknownReviewers, reviewerIds, dueAt, instructions }`，`editable: ["/reviewerIds", "/dueAt", "/instructions"]`）；`/actions/:id/decision` 带 `args` 改评审人（成员 id）、截止时间（ISO 8601）、说明，规则与写操作的修改后执行相同。工具结果 `details` 是 `{ kind: "review_started", reviewId }`。
+
 提问：`ask_user` 的操作记录 `kind: "question"`，`args` 是问题（`{ title, description?, form, submitLabel?, allowSkip }`），状态 `awaiting_input` → `answered` / `skipped` / `expired`，`answer` 是回答的值；等待时运行状态是 `awaiting_approval`（含义扩成「等人处理」，前端按待处理项的 `kind` 显示「等你确认」或「等你回答」）。工具结果的 `details` 是 `{ kind: "question", v: 1, actionId, title, description, form, submitLabel, allowSkip, status, values?, answeredBy?, answeredAt? }`。
 
 主要 SSE 事件：run_started、run_phase、turn_started、assistant_started、text_delta、message_saved、tool_started、tool_finished、approval_required、approval_decided、skill_loaded、memory_saved、memory_forgotten、subagent_finished、steered、queue_updated、context_compacted、context_trimmed、run_notice、run_finished。事件 id 单调递增并存在数据库里，任何实例都能续传。
 
 - `approval_required` 带 `actionId`、`name`（展示名）、`tool`（内部工具名，用于加免确认名单）、`agentId` 和 `args`；写操作声明了预览时带 `preview`（`{ component, data, impact, editable, schema, fields, warnings, lookupErrors? }`，已脱敏）。`approval_decided` 带 `edited`（是否修改后执行）。`run_finished` 之前的运行状态 `awaiting_approval` 表示「等人处理」。单次确认默认等 30 分钟（Agent 的 `approvalTimeoutSeconds`，30 秒到 1 小时），等待时间不算进运行时限；等了 1 分钟还没处理，给发起人发站内通知。
+- `review_updated`（会话有运行在跑时推到那次运行）：`{ reviewId, stepId, responded, total, status }`，卡片下方的评审状态条据此重拉；会话空闲时前端每 30 秒拉一次 `GET /sessions/:id/reviews`。
 - `input_required` 带 `actionId`、`toolCallId`、`name`、`agentId`、`title`、`description`、`form`、`submitLabel`、`allowSkip`（子 Agent 转发到顶层时 `name` 加子 Agent 前缀并带 `source`）；`input_answered` 带 `actionId`、`skipped`（超时时还有 `expired: true`）。等了 1 分钟没人回答，给发起人发站内通知（`question_pending`）。
 - `context_compacted` 表示早前对话被压成摘要，带 `droppedMessages` 与 `summaryChars`；摘要生成不可用（演示模式或模型报错）时退回 `context_trimmed`，即真正丢弃。
 - `run_phase` 的 `phase` 为 `sandbox` 时表示正在等沙箱就绪，为 null 时结束等待；`run_notice` 是给用户看的一句提示（例如沙箱暂时不可用）。

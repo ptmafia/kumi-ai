@@ -100,6 +100,7 @@ esbuild 打包，glob 字符串在打包后找不到迁移文件所在目录）�
 - `1758000028600-EvalRunsList`：索引 `idx_eval_runs_ws_created (workspaceId, createdAt)`（pg 上 `CONCURRENTLY`），评估任务列表不限定 Agent 时按时间倒序翻页。
 - `1758000028700-SessionApprovalMode`：`sessions.approvalMode`（`ask` / `sandbox` / `solo`，可空；空 = 跟随 Agent 的 Solo 与沙箱确认设置），会话的确认方式。只加列，存量会话为空、行为不变；列已存在时跳过。
 - `1758000029000-InteractiveUi`：交互卡片 P0。`actions.kind`（`approval` 工具确认 / `question` 提问，默认 `approval`，旧行由默认值回填）、`actions.preview`（写操作的预览快照，含参数 schema，脱敏后存）、`actions.editedArgs`（修改后执行的参数；原参数仍在 `args`）、`actions.answer`（提问的回答）、`asset_messages.card`（存成资产的卡片：卡片与核对结果的 JSON），都是可空的大文本（mysql `LONGTEXT`）。新状态值 `awaiting_input` / `answered` / `skipped` 不改结构。只加列，加之前查存在，可重复执行。
+- `1758000030000-Reviews`：评审单（交互卡片 P1.4）。`asset_reviews`（id = 资产 id；`sessionId`、`stepId`、`agentId`、`snapshot` 卡片快照（大文本）、`items`、`instructions`、`status` 默认 `open`、`dueAt`、`continueOnClose`、`closedAt`、`closedBy`、`summary`（大文本）、`deliveredAt`（结论写回会话的时间，写不进去时留空待补写）、`createdBy`、`createdAt`、`updatedAt`；索引 `(sessionId)`、`(status, dueAt)`）、`review_reviewers`（主键 `(reviewId, userId)`，`required`、`respondedAt`、`reviewerKind` 默认 `member`，`link` 预留给以后的外部评审人；索引 `(userId, reviewId)`）、`review_responses`（主键 `(reviewId, userId, itemId)`，`itemId` 空串是整体意见；`verdict`、`score`、`comment`、`updatedAt`）。`assets.kind` 新值 `review` 不改结构。建表前查存在，索引重复忽略，可重复执行。
 
 会话列表（`GET /sessions`，`server/engine/session-list.ts`）是 `sessions` 连上会话资产（`assets`），可见性与资产库同一套 SQL 规则
 （自己的、授权给我的、所在目录授权给我的、对全员可见的），按 `(updatedAt, id)` 倒序做游标分页；搜索是 `LOWER(name)` / `LOWER(lastPreview)`

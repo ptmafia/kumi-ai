@@ -39,7 +39,8 @@ const model = createHttp((req, res) => {
     else if (last?.role === "tool") {
       let r = {};
       try {
-        r = JSON.parse(textOf(last));
+        // 工具结果开头的步骤标记 [step:<id>]（交互卡片引用出处用）不是工具正文
+        r = JSON.parse(textOf(last).replace(/\[step:[^\]\s]+\]\n?/g, ""));
       } catch {
         r = { error: textOf(last) };
       }

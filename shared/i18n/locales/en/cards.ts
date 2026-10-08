@@ -129,5 +129,17 @@ const dict: Record<string, string> = {
   "这个问题已经回答过或已过期": "This question has already been answered or has expired",
   "这个问题不能跳过": "This question can't be skipped",
   "回答里有几项要改一下": "Some answers need changes",
+  "你的回答：{answer}": "Your answer: {answer}",
+  "已跳过，Agent 按自己的判断继续": "Skipped. The agent continued with its own judgment",
+  "没人回答，Agent 按自己的判断继续": "No one answered. The agent continued with its own judgment",
+  "这次运行没有人能回答，Agent 按假设继续": "No one could answer in this run, so the agent continued on assumptions",
+  "等待中…": "Waiting…",
+  "需要你回答：{title}": "Needs your answer: {title}",
+  "需要你回答": "Needs your answer",
+  "跳过，让 Agent 自己判断": "Skip and let the agent decide",
+  "提交": "Submit",
+  "查看者无法回答问题。": "Viewers can't answer questions.",
+  "{n} 项等你处理": "{n} waiting for you",
+  "提交失败，请稍后重试": "Couldn't submit. Try again later",
 };
 export default dict;

@@ -17,6 +17,7 @@ import type { ApprovalSummary } from "./approvalSummary";
 import { ArtifactCard } from "./ArtifactCard";
 import { stepCards, type StepCardEnv } from "../cards/registry";
 import { CardView } from "../cards/CardView";
+import { QuestionCard, type AnswerOutcome, type Question, type QuestionResult } from "../cards/QuestionCard";
 import { CardEnvContext, type CardEnv } from "../cards/CardImage";
 import type { CardActionState } from "../../../shared/card-action";
 import type { CardDetails } from "../../../shared/cards/types";
@@ -103,6 +104,8 @@ export type TranscriptData = {
   savedMessages?: ReadonlyMap<string, string>;
   /** 卡片上的 reply 按钮（交互卡片 §3.6）：把卡片状态连同按钮发给 Agent；undefined 时卡片只读 */
   onCardAction?: (stepId: string, actionId: string, state: CardActionState) => Promise<boolean>;
+  /** 回答 Agent 的提问（ask_user）；undefined 时提问卡只读 */
+  onAnswer?: (actionId: string, body: { values: Record<string, unknown> } | { skipped: true }) => Promise<AnswerOutcome>;
   /** 卡片里外链图片经服务端代取要用会话 id */
   sessionId?: string;
 };
@@ -136,6 +139,8 @@ export function rawTextOf(i: TurnItem): string {
       const d = cardDetailsOf(i.step);
       return d ? cardToMarkdown(d.card) : i.step.name;
     }
+    case "question":
+      return i.pending?.title ?? i.step?.name ?? "";
   }
 }
 
@@ -173,6 +178,7 @@ type TurnCallbacks = {
   saveMessage?: (entryId: string) => void;
   evalRun?: (runId: string, answer: string, mode: "evaluate" | "addToSet") => void;
   cardAction?: (stepId: string, actionId: string, state: CardActionState) => Promise<boolean>;
+  answer?: (actionId: string, body: { values: Record<string, unknown> } | { skipped: true }) => Promise<AnswerOutcome>;
 };
 
 type TurnViewProps = {
@@ -265,6 +271,22 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
               onSave={cb.saveMessage && s.resultEntryId ? () => cb.saveMessage!(s.resultEntryId!) : undefined}
               saved={!!(s.resultEntryId && v.savedMessages?.has(s.resultEntryId))}
             />
+          </div>
+        );
+      }
+      case "question": {
+        // 提问：等回答时是表单（pending 来自 input_required），回答后从工具结果的 details 收起成「你的回答」
+        const d = i.step?.details as { kind?: string; status?: QuestionResult["status"]; values?: Record<string, unknown> } | undefined;
+        const args = (i.step?.args ?? {}) as Partial<Question>;
+        const q: Question = i.pending
+          ? { actionId: i.pending.actionId, title: i.pending.title, description: i.pending.description, form: i.pending.form, submitLabel: i.pending.submitLabel, allowSkip: i.pending.allowSkip, source: i.pending.source }
+          : { title: String((d as any)?.title ?? args.title ?? ""), description: (d as any)?.description ?? args.description, form: ((d as any)?.form ?? args.form ?? { type: "object", properties: {} }) as Question["form"], allowSkip: true };
+        const result: QuestionResult | undefined = !i.pending && d?.kind === "question" && d.status && d.status !== ("awaiting_input" as never) ? { status: d.status, values: d.values as never } : undefined;
+        // 运行已结束、又没有结果（被中断）：按普通步骤显示
+        if (!i.pending && !result && i.step && i.step.status !== "running") return <StepGroup key={i.id} steps={[i.step]} live={t.running} />;
+        return (
+          <div key={i.id} {...(i.step ? { "data-step-id": i.step.id } : {})}>
+            <QuestionCard question={q} result={result} canAnswer={canEdit && !!cb.answer} onAnswer={cb.answer && q.actionId ? (body) => cb.answer!(q.actionId!, body) : undefined} />
           </div>
         );
       }
@@ -396,6 +418,7 @@ export function Transcript(p: TranscriptProps) {
       retryPublish: () => latest.current.onRetryPublish?.(),
       saveMessage: p.onSaveMessage ? (id) => latest.current.onSaveMessage?.(id) : undefined,
       evalRun: p.onEvalRun ? (runId, answer, mode) => latest.current.onEvalRun?.(runId, answer, mode) : undefined,
+      answer: p.onAnswer ? (actionId, body) => latest.current.onAnswer?.(actionId, body) ?? Promise.resolve({ ok: false } as AnswerOutcome) : undefined,
       cardAction: p.onCardAction ? (stepId, actionId, state) => latest.current.onCardAction?.(stepId, actionId, state) ?? Promise.resolve(false) : undefined,
     }),
     [],

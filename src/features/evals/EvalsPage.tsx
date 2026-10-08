@@ -224,11 +224,11 @@ export function AgentQualityView({ agentId, canRun, onEvaluate, compact = false 
   return (
     <div className="flex flex-col gap-4">
       {!compact && (
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button variant="ghost" size="icon-sm" aria-label={t("返回质量概览")} onClick={() => go({ name: "evals", tab: "overview" })}>
             <ArrowLeft />
           </Button>
-          <h2 className="m-0 min-w-0 flex-1 truncate font-serif text-title-sm font-semibold text-ink">{q.agentName}</h2>
+          <h2 className="m-0 min-w-32 flex-1 truncate font-serif text-title-sm font-semibold text-ink" title={q.agentName}>{q.agentName}</h2>
           <Button variant="secondary" size="sm" onClick={() => go({ name: "agent", agentId })}>
             {t("自动评估设置")}
           </Button>

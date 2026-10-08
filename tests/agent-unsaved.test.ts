@@ -59,12 +59,13 @@ test("接入点（Review Focus 1）：go、hashchange、切换 / 新建工作空
   // 这里只静态确认 useRoute() 真的把 isLeaveBlocked/requestLeave 接给了它
   assert.match(route, /isBlocked:\s*isLeaveBlocked/, "hashchange 的守卫要接到 isLeaveBlocked");
   assert.match(route, /request:\s*requestLeave/, "hashchange 的守卫要接到 requestLeave");
-  const ws = read("src/app/WorkspaceMenu.tsx");
-  assert.equal((ws.match(/requestLeave\(/g) ?? []).length, 2, "切换和新建工作空间两处");
+  // 工作空间切换 / 新建、语言、退出都在账号菜单里（feat/account-menu）
+  const ws = read("src/app/AccountMenu.tsx");
+  assert.equal((ws.match(/requestLeave\(/g) ?? []).length, 4, "切换、新建工作空间、切换语言、退出登录四处");
   // 终审 Minor 4：离开动作把 Promise 交回去，失败时页面的一次性放行随之作废（不能写成 () => void doSwitch(id)）
   assert.match(ws, /requestLeave\(\(\) => doSwitch\(id\)\)/);
   assert.match(ws, /requestLeave\(\(\) => createWorkspace\(\)\)/);
-  assert.match(read("src/app/UserMenu.tsx"), /requestLeave\(\(\) => signOut\(\)\)/);
+  assert.match(ws, /requestLeave\(\(\) => signOut\(\)\)/);
 });
 
 test("createLeavePass（终审 Minor 4）：确认离开后只放行紧接着的那一次检查，不需要先丢草稿", () => {

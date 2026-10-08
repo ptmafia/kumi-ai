@@ -1,17 +1,13 @@
 import { SETTINGS_TABS, type SettingsTab } from "@/app/routes";
-import { canEdit, isOwner, type Role } from "@/app/permissions";
+import { isOwner, type Role } from "@/app/permissions";
 import { t } from "@/lib/i18n";
 
 /**
- * 侧边栏的「设置」入口（走查 K-06）。全站写导航路径时用它开头：「设置 → 模型连接」（docs/copy-style.md 第 1 节第 6 条），
- * tests/nav-paths.test.ts 检查所有路径的每一段都是界面上的真实名字。
+ * 设置的入口：侧栏底部账号菜单的「工作空间设置」（feat/account-menu；之前是侧边栏的「设置」一行），所有角色都有，
+ * 成员、查看者只看到能看的分区；平台管理员另有「平台管理」（商店管理）。全站写导航路径时用它开头：
+ * 「工作空间设置 → 模型连接」（docs/copy-style.md 第 1 节第 6 条），tests/nav-paths.test.ts 检查每一段都是界面上的真实名字。
  */
-export const SETTINGS_ENTRY = t("nav::设置");
-/**
- * 侧边栏的「设置」给所有者、编辑者看；成员、查看者能看的两页（模型连接、数据与存储）仍可从工作空间菜单进。
- * 平台管理员不论角色都给：「商店管理」在设置的「平台管理」分区里（feat/sidebar：不占主导航）。
- */
-export const settingsEntryVisible = (role: Role, isPlatformAdmin = false): boolean => canEdit(role) || isPlatformAdmin;
+export const SETTINGS_ENTRY = t("工作空间设置");
 
 /** 设置里的一个分区：工作空间设置（标题是工作空间名，由页面填）、平台管理（只给平台管理员） */
 export type SettingsPane = SettingsTab | "store";

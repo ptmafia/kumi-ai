@@ -461,5 +461,6 @@ const dict: Record<string, string> = {
   "再显示 {n} 个": "さらに {n} 件表示",
   "成员 {n} · 待接受邀请 {m}": "メンバー {n} 人 · 承諾待ちの招待 {m} 件",
   "成员 {n}": "メンバー {n} 人",
+  "工作空间设置": "ワークスペース設定",
 };
 export default dict;

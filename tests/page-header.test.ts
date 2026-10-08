@@ -50,9 +50,10 @@ test("内容不够长时不收紧（收紧会让内容变短、又滚回顶部�
   assert.equal(compactAllowed({ scrollHeight: 2000, clientHeight: 800 }), true);
 });
 
-test("表头贴在页头下面：资产库的表头、审计日志的表头用 top-(--page-header-h)", () => {
+test("表头贴在页头下面：资产库的表头、审计日志的表头用 top-(--page-header-h)，并把自己的高度算进 scroll-padding（useStickyBelow）", () => {
+  for (const p of ["src/features/assets/AssetsPage.tsx", "src/features/settings/audit/AuditPage.tsx"]) assert.match(read(p), /ref=\{stickyHead\}/, p);
   assert.match(read("src/features/assets/AssetsPage.tsx"), /sticky top-\(--page-header-h\)[^"]*"[^>]*>\s*<span className="w-4 shrink-0" \/>/);
-  assert.match(read("src/features/settings/audit/AuditPage.tsx"), /<TableHeader className="z-10 bg-surface md:sticky md:top-\(--page-header-h\)/);
+  assert.match(read("src/features/settings/audit/AuditPage.tsx"), /<TableHeader ref=\{stickyHead\} className="z-10 bg-surface md:sticky md:top-\(--page-header-h\)/);
 });
 
 test("列表页与长页面都用吸顶页头；搜索、筛选、页签在页头里（或页头下的 StickyBar），不会滚出视野", () => {

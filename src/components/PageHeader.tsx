@@ -50,7 +50,8 @@ export function useStickyHeader() {
       setTooTall(tall);
       const h = tall ? 0 : el.offsetHeight;
       host.style.setProperty("--page-header-h", `${h}px`);
-      if (sc) sc.style.scrollPaddingTop = `${h}px`;
+      // 表头这类贴在页头下面的元素把自己的高度写进 --sticky-below（useStickyBelow），一起算进 scroll-padding
+      if (sc) sc.style.scrollPaddingTop = `calc(${h}px + var(--sticky-below, 0px))`;
     });
     ro.observe(el);
     return () => {
@@ -152,4 +153,27 @@ export function StickyPageBar({ className, children }: { className?: string; chi
       {children}
     </header>
   );
+}
+
+/**
+ * 贴在页头下面的表头：把自己的高度写进滚动容器的 --sticky-below，scroll-padding-top = 页头 + 表头。
+ * 键盘 Tab 到某一行（浏览器把焦点元素滚进视野）时，那一行停在表头下面，不被盖住。只在真的吸顶时计入（窄屏审计表头不吸顶）。
+ */
+export function useStickyBelow<T extends HTMLElement>(): (el: T | null) => void {
+  // 回调 ref：表头常常是数据加载完才出现，元素挂上时再开始量
+  const [el, setEl] = useState<T | null>(null);
+  useEffect(() => {
+    const sc = scrollParent(el);
+    if (!el || !sc || typeof ResizeObserver === "undefined") return;
+    const update = () => sc.style.setProperty("--sticky-below", getComputedStyle(el).position === "sticky" ? `${el.offsetHeight}px` : "0px");
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    window.addEventListener("resize", update);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", update);
+      sc.style.removeProperty("--sticky-below");
+    };
+  }, [el]);
+  return setEl;
 }

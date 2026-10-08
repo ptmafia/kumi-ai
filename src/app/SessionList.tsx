@@ -34,7 +34,8 @@ export function SessionList({
   return (
     <div className="flex flex-col gap-px">
       {/* 「全部会话 ›」放在固定的一行：会话全部归档、分组为空时也不能消失 */}
-      <div className="flex items-center px-2.5 pt-3 pb-1 text-micro text-ink-3">
+      {/* 吸在「最近」滚动区的顶部（侧栏 RecentArea）：滚动时会话行从它下面经过，不会滑到「探索应用」下面被切掉 */}
+      <div data-slot="recent-head" className="sticky top-0 z-10 flex h-8 items-end bg-surface-2 px-2.5 pb-1 text-micro text-ink-3">
         {t("最近")}
         <button type="button" onClick={() => go({ name: "sessions" })} className="ml-auto text-ink-3 hover:text-ink">
           {t("全部会话 ›")}

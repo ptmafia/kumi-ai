@@ -182,7 +182,7 @@ export const PREVIEW_IDLE_MS = Math.max(60_000, Number(process.env.PREVIEW_IDLE_
 const previewPools = new Map<string, E2bSandboxPool>();
 export async function openPreviewSandbox(ctx: Context, key: string): Promise<SandboxEnv> {
   const s = await sandboxSettingsFor(ctx);
-  if (!s) throw Object.assign(new Error("项目预览需要先在「设置 → 执行服务」里配置 E2B 或 Cloudflare"), { status: 400 });
+  if (!s) throw Object.assign(new Error("项目预览需要先在「工作空间设置 → 执行服务」里配置 E2B 或 Cloudflare"), { status: 400 });
   // Cloudflare / 自建执行服务：同 key 复用同一个沙箱，空闲回收由执行服务负责
   if (s.mode === "external") return openSandboxEnv({ baseUrl: s.url, token: s.token, key: `${ctx.workspaceId}/${key.replaceAll("/", "-")}` });
   const poolKey = `${sha(s.apiKey)}\0${s.template}`;

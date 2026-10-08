@@ -1,5 +1,5 @@
 /**
- * 走查 K-06：「设置」进侧边栏，⌘K 搜得到页面与设置项，全站导航路径统一写「A → B」并和界面上的真实名字一致
+ * 走查 K-06：设置的入口是账号菜单的「工作空间设置」（feat/account-menu 之前是侧边栏的「设置」），⌘K 搜得到页面与设置项，全站导航路径统一写「A → B」并和界面上的真实名字一致
  * （docs/copy-style.md 第 1 节第 6 条）。路径一致性是静态检查：所有界面文案（t / msg / fail 的源文案）里以
  * 侧边栏入口开头的路径，每一段都必须是界面上真实的名字；英文、日文译文里的路径也要用同一套译名。
  */
@@ -8,18 +8,19 @@ import assert from "node:assert/strict";
 import { found } from "./helpers/i18n-scan.ts";
 import { DICTS } from "../shared/i18n/locales/index.ts";
 import { translate } from "../shared/i18n/index.ts";
-import { SETTINGS_ENTRY, SETTINGS_LABEL, settingsEntryVisible } from "../src/features/settings/nav.ts";
+import { SETTINGS_ENTRY, SETTINGS_LABEL } from "../src/features/settings/nav.ts";
+import { readFileSync } from "node:fs";
 import { TAB_LABEL } from "../src/features/connections/model.ts";
 import { searchEverything } from "../src/app/search.ts";
 
 // 源文案（中文）：侧边栏入口 → 它下面的二级导航
 const SOURCE_SETTINGS = { models: "nav::模型连接", members: "成员", "api-keys": "API Key", sandbox: "执行服务", publish: "应用发布", sharing: "nav::分享", audit: "操作审计", data: "数据与存储" };
 const SOURCE_CONNECTIONS = { tools: "工具", mcp: "MCP", skills: "技能", memory: "记忆", integrations: "系统集成" };
-const ROOTS: Record<string, string[]> = { "nav::设置": Object.values(SOURCE_SETTINGS), 连接与能力: Object.values(SOURCE_CONNECTIONS) };
+const ROOTS: Record<string, string[]> = { 工作空间设置: Object.values(SOURCE_SETTINGS), 连接与能力: Object.values(SOURCE_CONNECTIONS) };
 const plain = (k: string) => k.replace(/^[a-z]+::/, "");
 
-test("源文案表与界面一致：侧边栏「设置」、设置的二级导航、连接与能力的页签", () => {
-  assert.equal(SETTINGS_ENTRY, "设置");
+test("源文案表与界面一致：账号菜单的「工作空间设置」、设置的二级导航、连接与能力的页签", () => {
+  assert.equal(SETTINGS_ENTRY, "工作空间设置");
   assert.deepEqual(Object.values(SETTINGS_LABEL), Object.values(SOURCE_SETTINGS).map(plain));
   assert.deepEqual(Object.values(TAB_LABEL), Object.values(SOURCE_CONNECTIONS));
 });
@@ -27,11 +28,11 @@ test("源文案表与界面一致：侧边栏「设置」、设置的二级导�
 const PATH = /「([^」]*?→[^」]*?)」/g;
 const pathsIn = (s: string) => [...s.matchAll(PATH)].map((m) => m[1].split("→").map((x) => x.trim()));
 
-test("全站导航路径：从侧边栏入口开始的路径，每一段都是界面上的真实名字；不再写「工作空间设置 → …」", () => {
+test("全站导航路径：从入口开始的路径，每一段都是界面上的真实名字；不再写旧的「设置 → …」", () => {
   const bad: string[] = [];
   for (const key of found.keys.keys()) {
     for (const segs of pathsIn(key)) {
-      if (segs[0] === "工作空间设置") bad.push(`${key}（用「设置 → …」）`);
+      if (segs[0] === "设置") bad.push(`${key}（入口改名了，用「工作空间设置 → …」）`);
       const root = Object.keys(ROOTS).find((r) => plain(r) === segs[0]);
       if (root && !ROOTS[root].map(plain).includes(segs[1])) bad.push(`${key}（「${segs[1]}」不是「${segs[0]}」下的名字）`);
     }
@@ -60,10 +61,10 @@ test("英文、日文译文里的路径用同一套译名", () => {
   assert.deepEqual(bad, []);
 });
 
-test("侧边栏「设置」：所有者、编辑者看得到，查看者不显示", () => {
-  assert.equal(settingsEntryVisible("owner"), true);
-  assert.equal(settingsEntryVisible("editor"), true);
-  assert.equal(settingsEntryVisible("viewer"), false);
+test("账号菜单的「工作空间设置」：所有角色都有入口（成员、查看者只看到能看的分区），不按角色隐藏", () => {
+  const menu = readFileSync(new URL("../src/app/AccountMenu.tsx", import.meta.url), "utf8");
+  assert.match(menu, /onSelect=\{\(\) => go\(\{ name: "settings", tab: "models" \}\)\}>\s*<Settings \/>\s*\{SETTINGS_ENTRY\}/);
+  assert.doesNotMatch(menu, /settingsEntryVisible/);
 });
 
 const data = {

@@ -40,7 +40,6 @@ const dict: Record<string, string> = {
   "每个工作空间独立保存 Agent、凭据、记忆与会话。": "Each workspace keeps its own agents, credentials, memory and conversations.",
   "工作空间名称": "Workspace name",
   "取消": "Cancel",
-  "创建中": "Creating…",
   "创建": "Create",
   "演示模型": "Demo model",
   "模型未配置": "No model configured",
@@ -156,7 +155,6 @@ const dict: Record<string, string> = {
   "{name} 名下的 {n} 个资产已交接给你": "{n} assets owned by {name} were handed over to you",
   "有一条新通知": "You have a new notification",
   "public::只读": "Read-only",
-  "nav::设置": "Settings",
   "搜索会话、Agent、页面与设置": "Search conversations, agents, pages and settings",
   "搜索会话、Agent、页面与设置…": "Search conversations, agents, pages and settings…",
   "页面与设置": "Pages and settings",
@@ -200,5 +198,6 @@ const dict: Record<string, string> = {
   "查看全部 {n} 个系统集成": "View all {n} integrations",
   "查看全部 {n} 个会话": "View all {n} conversations",
   "查看全部 {n} 个 Agent": "View all {n} agents",
+  "语言": "Language",
 };
 export default dict;

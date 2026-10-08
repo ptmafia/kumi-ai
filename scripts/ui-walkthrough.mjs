@@ -496,10 +496,21 @@ try {
     await search.waitFor({ timeout: 3000 });
   });
   await page.keyboard.press("Escape");
-  await step("工作空间菜单", async () => {
-    await page.getByText("走查员的工作空间").first().click();
+  // 账号菜单（侧栏底部唯一一行）：工作空间子菜单（切换 / 新建）、工作空间设置、账号设置、语言、退出
+  await step("账号菜单-工作空间", async () => {
+    await page.getByRole("button", { name: /^个人菜单 · / }).click();
+    const ws = page.getByRole("menuitem", { name: /走查员的工作空间/ });
+    await ws.focus();
+    await page.keyboard.press("ArrowRight");
+    await page.getByRole("menuitem", { name: "新建工作空间" }).waitFor({ timeout: 3000 });
   });
   await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await step("账号菜单-工作空间设置", async () => {
+    await page.getByRole("button", { name: /^个人菜单 · / }).click();
+    await page.getByRole("menuitem", { name: "工作空间设置" }).click();
+    await page.waitForURL(/#\/settings\//, { timeout: 5000 });
+  });
 
   // 会话默认私有（资产模型）：先分享给空间成员查看，查看者那一步才看得到
   const shared = await apiCall("PUT", `/assets/${sessionId}/sharing`, { visibility: "view" });

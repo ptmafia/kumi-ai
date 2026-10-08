@@ -38,7 +38,7 @@ export const reviewHasStars = (card: Pick<ResolvedCard, "type" | "data">) => car
 
 export type ReviewResponseInput = { itemId: string; verdict: ReviewVerdict; score?: number | null; comment?: string };
 
-/** 提交的校验：返回错误文案（msg 源文案，调用方 fail 出去），没问题返回 null。itemId 为空串是整体意见，必须有 */
+/** 提交的校验：返回错误文案（msg 源文案，调用方 fail 出去），没问题返回 null。itemId 为空串是整体意见，可选——只逐项给意见也能提交，但至少要有一项 */
 export function reviewResponsesError(items: ReviewItem[], responses: ReviewResponseInput[], o: { stars: boolean }): { key: string; params?: Record<string, string | number> } | null {
   const ids = new Set(items.map((i) => i.id));
   const seen = new Set<string>();
@@ -53,7 +53,7 @@ export function reviewResponsesError(items: ReviewItem[], responses: ReviewRespo
     }
     if (r.comment !== undefined && (typeof r.comment !== "string" || [...r.comment].length > REVIEW_COMMENT_MAX)) return { key: msg("每条意见最多 {n} 字"), params: { n: REVIEW_COMMENT_MAX } };
   }
-  if (!seen.has("")) return { key: msg("请给出整体意见") };
+  if (!seen.size) return { key: msg("至少给出一项意见（逐项或整体）") };
   return null;
 }
 

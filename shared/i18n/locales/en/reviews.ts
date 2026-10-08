@@ -5,7 +5,7 @@ const dict: Record<string, string> = {
   "结论只能是通过、退回或弃权": "The verdict must be approve, reject, or abstain",
   "这张评审单不打星": "This review doesn't use star ratings",
   "每条意见最多 {n} 字": "Each comment can be up to {n} characters",
-  "请给出整体意见": "Give an overall verdict",
+  "至少给出一项意见（逐项或整体）": "Give at least one verdict (per item or overall)",
   "评审「{title}」已到截止时间：{n}/{total} 人提交": 'Review "{title}" reached its due time: {n}/{total} responded',
   "评审「{title}」已结束：{n}/{total} 人提交": 'Review "{title}" closed: {n}/{total} responded',
   "{actor} 请你评审「{name}」": "{actor} asked you to review \"{name}\"",

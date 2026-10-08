@@ -37,11 +37,12 @@ test("评审项：对比的版本、清单的条目；渠道预览只有整体�
   assert.deepEqual(reviewItemsOf(email), []);
 });
 
-test("提交校验：必须有整体意见；项要在卡片里；结论只能三种；星 1–5 且只在打星的卡片上；批注 ≤ 2000", () => {
+test("提交校验：整体意见可选（只逐项给意见也能提交），但至少要有一项意见；项要在卡片里；结论只能三种；星 1–5 且只在打星的卡片上；批注 ≤ 2000", () => {
   const items = reviewItemsOf(compare);
   const ok = [{ itemId: "", verdict: "approve" as const }, { itemId: "A", verdict: "reject" as const, score: 2, comment: "太平" }];
   assert.equal(reviewResponsesError(items, ok, { stars: true }), null);
-  assert.match(reviewResponsesError(items, [{ itemId: "A", verdict: "approve" }], { stars: true })!.key, /整体意见/);
+  assert.equal(reviewResponsesError(items, [{ itemId: "A", verdict: "approve" }], { stars: true }), null, "只逐项投票、不写整体意见也能提交");
+  assert.match(reviewResponsesError(items, [], { stars: true })!.key, /至少给出一项意见/);
   assert.match(reviewResponsesError(items, [{ itemId: "", verdict: "approve" }, { itemId: "Z", verdict: "approve" }], { stars: true })!.key, /评审项/);
   assert.match(reviewResponsesError(items, [{ itemId: "", verdict: "maybe" as any }], { stars: true })!.key, /通过、退回或弃权/);
   assert.match(reviewResponsesError(items, [{ itemId: "", verdict: "approve" }, { itemId: "A", verdict: "approve", score: 6 }], { stars: true })!.key, /1–5/);

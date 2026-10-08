@@ -170,7 +170,7 @@
 |---|---|---|
 | POST | /reviews | `{ sessionId, stepId, reviewers: [{ userId, required? }], dueAt?, instructions?, continueOnClose? }` 发起评审，返回评审单（201）。发起人要能编辑会话、角色成员以上；`stepId` 必须是本会话能评审的 `show_card` 结果（否则 400「这类卡片不能发起评审」）；评审人 1–20 位、工作空间成员（任何角色都可以，含查看者）、不能是自己；`dueAt` 毫秒时间，默认 2 天后，必须晚于现在、不超过 30 天；`instructions` ≤ 2000 字；`continueOnClose` 默认 true；同一张卡片已有进行中的评审 409。通知评审人 `review_requested`，审计 `review.create`（detail `{ reviewId, sessionId, stepId, reviewers, dueAt, continueOnClose, via: "user" \| "tool" }`） |
 | GET | /reviews/:id | 评审单：`{ id, name, status, sessionId, stepId, card（卡片快照）, items, stars, instructions, dueAt, continueOnClose, createdBy, reviewers: [{ userId, name, required, respondedAt }], responses, summary, me: { isReviewer, canRespond, canClose } }`。发起人、有管理权限的人看到全部意见；评审人在关闭前只看到自己的。过了截止时间的先按到期关闭 |
-| PUT | /reviews/:id/responses | `{ responses: [{ itemId, verdict, score?, comment? }] }` 评审人提交（整体替换自己的意见，关闭前可以反复改）。`itemId` 为空串是整体意见（必须有）；`verdict` 为 `approve` / `reject` / `abstain`；`score` 1–5，只在来源卡片打星（`compare` 的 `score: "stars"`）的项上；`comment` ≤ 2000 字。不是评审人 403、已关闭 409。通知发起人 `review_responded`（同一评审单 10 分钟内未读的合并成一条，`data.count` 是人数）；必须评审的人都提交了（都没标「必须评审」时是全部评审人）自动关闭 |
+| PUT | /reviews/:id/responses | `{ responses: [{ itemId, verdict, score?, comment? }] }` 评审人提交（整体替换自己的意见，关闭前可以反复改）。`itemId` 为空串是整体意见（可选：只逐项给意见也能提交，但至少要有一项，否则 400）；`verdict` 为 `approve` / `reject` / `abstain`；`score` 1–5，只在来源卡片打星（`compare` 的 `score: "stars"`）的项上；`comment` ≤ 2000 字。不是评审人 403、已关闭 409。通知发起人 `review_responded`（同一评审单 10 分钟内未读的合并成一条，`data.count` 是人数）；必须评审的人都提交了（都没标「必须评审」时是全部评审人）自动关闭 |
 | POST | /reviews/:id/close | 发起人或有管理权限的人提前结束：汇总、写回会话；已结束 409 |
 | POST | /reviews/:id/cancel | 撤销：不汇总、不写回会话；通知评审人 |
 

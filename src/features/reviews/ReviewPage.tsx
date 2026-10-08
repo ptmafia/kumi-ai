@@ -81,7 +81,8 @@ export function ReviewPage({ reviewId }: { reviewId: string }) {
   const set = (itemId: string, patch: Partial<Draft[string]>) => setDraft((d) => ({ ...d, [itemId]: { ...(d[itemId] ?? { comment: "" }), ...patch } }));
   // 评审人在关闭前只拿得到自己的意见：有就是提交过
   const submitted = r.me.isReviewer && r.responses.length > 0;
-  const missing = !draft[""]?.verdict ? t("请给出整体意见") : null;
+  // 整体意见可选：只逐项给意见也能提交，但至少要有一项
+  const missing = !Object.values(draft).some((v) => v.verdict) ? t("至少给出一项意见（逐项或整体）") : null;
   const submit = async () => {
     if (missing || busy) return;
     setBusy(true);
@@ -214,7 +215,6 @@ function ItemOpinion({ title, overall, stars, value, onChange }: { title: string
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <span className={cn("min-w-0 flex-1 text-ui break-words text-ink", overall && "font-semibold")}>
           {title}
-          {overall && <span className="text-err-fg"> *</span>}
         </span>
         <Segmented<ReviewVerdict | "">
           aria-label={t("「{name}」的结论", { name: title })}

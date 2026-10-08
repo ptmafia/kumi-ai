@@ -119,7 +119,7 @@ test("评审人能看（含查看者），别人看不到；评审人提交、�
   assert.equal((await app.request(`/reviews/${reviewId}`, "GET", undefined, viewer)).status, 200);
   assert.equal((await app.request(`/reviews/${reviewId}`, "GET", undefined, outsider)).status, 404);
   const put = (responses: unknown, as = viewer) => app.request(`/reviews/${reviewId}/responses`, "PUT", { responses }, as);
-  assert.equal((await put([{ itemId: "A", verdict: "approve" }])).status, 400, "没有整体意见");
+  assert.equal((await put([])).status, 400, "一项意见都没有");
   assert.equal((await put([{ itemId: "", verdict: "approve" }], outsider)).status, 404);
   const ok = await put([{ itemId: "", verdict: "approve", comment: "整体可以" }, { itemId: "A", verdict: "reject", score: 2, comment: "太平" }]);
   assert.equal(ok.status, 200, ok.text);

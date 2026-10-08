@@ -47,6 +47,8 @@ async function lookupWithTimeout(hostname: string) {
     ]).catch((e) => {
       if (e instanceof Error && e.message === "dns timeout")
         fail(504, "解析服务地址超时，请稍后重试");
+      // 域名不存在（多半是地址填错了）：说清是地址的问题，而不是 500「服务出错了」
+      if ((e as NodeJS.ErrnoException)?.code === "ENOTFOUND" || (e as NodeJS.ErrnoException)?.code === "ENODATA") fail(400, "无法解析服务地址");
       throw e;
     });
   } finally {

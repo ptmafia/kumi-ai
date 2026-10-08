@@ -7,12 +7,13 @@ import { canEdit as canEditRole } from "@/app/permissions";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { EmptyState } from "@/components/EmptyState";
 import { FilterChips } from "@/components/FilterChips";
+import { Combobox } from "@/components/Combobox";
 import { PermissionNote } from "@/components/PermissionNote";
 import { SearchInput } from "@/components/SearchInput";
 import { Button } from "@/components/ui/button";
 import { MemoryCard } from "./MemoryCard";
 import { MemoryDrawer } from "./MemoryDrawer";
-import { filterMemories, memoryFilterOptions, memoryScopeLabel, memoryScopeOptionsKey, memorySourceLabel, memoryTogglePayload, type MemoryScopeFilter } from "./memory";
+import { filterMemories, memoryFilterOptions, splitMemoryFilters, memoryScopeLabel, memoryScopeOptionsKey, memorySourceLabel, memoryTogglePayload, type MemoryScopeFilter } from "./memory";
 import { t } from "@/lib/i18n";
 
 /** Sheet 的退场动画时长（src/components/ui/sheet.tsx 的 duration-180）。修复第 1 轮 F3：抽屉关闭后先播完动画再卸载，对齐 ConnectionsTab.tsx 的做法。 */
@@ -57,6 +58,7 @@ export function MemoryTab({ data, refresh }: { data: Bootstrap; refresh: () => P
   const memories = data.resources.filter((r) => r.kind === "memory");
   const agents = data.resources.filter((r) => r.kind === "agent");
   const options = memoryFilterOptions(memories, agents);
+  const split = splitMemoryFilters(options);
   // 选中的 Agent 已经没有记忆了（刚删掉最后一条）：回到"全部"。
   // 依赖不能直接放 options：那是每次渲染都重新算出来的新数组，会让这个 effect 每次渲染都重跑（修复第 1 轮 F2）
   const optionsKey = memoryScopeOptionsKey(options);
@@ -100,7 +102,20 @@ export function MemoryTab({ data, refresh }: { data: Bootstrap; refresh: () => P
       <p className="mx-4 md:mx-8 mt-0 mb-3 text-caption text-ink-3">{t("工作空间共享的记忆，这个工作空间的所有 Agent 都能用；Agent 专属的记忆只对选中的 Agent 生效。")}</p>
       {memories.length > 0 && (
         <div className="mx-4 md:mx-8 mb-3">
-          <FilterChips aria-label={t("按适用范围筛选")} value={scope} onChange={setScope} options={options} />
+          <div className="flex flex-wrap items-center gap-2">
+            <FilterChips aria-label={t("按适用范围筛选")} value={scope} onChange={setScope} options={split.chips} />
+            {split.agents && (
+              <span className="w-64">
+                <Combobox
+                  label={t("按 Agent 筛选")}
+                  placeholder={t("Agent 专属：选择 Agent")}
+                  value={scope.startsWith("agent:") ? scope : ""}
+                  onChange={(v) => setScope(v as MemoryScopeFilter)}
+                  options={split.agents.map((o) => ({ value: o.value, label: o.label, aside: <span className="text-caption tabular-nums text-ink-3">{o.count}</span> }))}
+                />
+              </span>
+            )}
+          </div>
         </div>
       )}
       {memories.length === 0 ? (

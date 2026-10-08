@@ -38,7 +38,7 @@ export function EvalsPage({ tab, agentId, data }: { tab: EvalTab; agentId?: stri
   const [sets, setSets] = useState<SetItem[] | null>(null);
   const [setsError, setSetsError] = useState("");
   const editable = canEdit(data.workspace.role);
-  const agents = data.resources.filter((r) => r.kind === "agent").map((a) => ({ id: a.id, name: a.name }));
+  const agents = data.resources.filter((r) => r.kind === "agent").map((a) => ({ id: a.id, name: a.name, data: a.data }));
   const loadSets = useCallback(() => {
     setSetsError("");
     api<{ items: SetItem[] }>("/assets?kind=evalset&flat=1&limit=200")

@@ -64,7 +64,7 @@ export function EvalSetPage({ setId, data }: { setId: string; data: Bootstrap })
     );
   const cases = set.data.cases ?? [];
   const canEdit = set.permission === "edit" || set.permission === "manage";
-  const agents = data.resources.filter((r) => r.kind === "agent").map((a) => ({ id: a.id, name: a.name }));
+  const agents = data.resources.filter((r) => r.kind === "agent").map((a) => ({ id: a.id, name: a.name, data: a.data }));
   const exportJson = () => {
     const blob = new Blob([JSON.stringify({ name: set.name, cases: cases.map(({ id: _id, ...c }) => c) }, null, 2)], { type: "application/json" });
     const a = document.createElement("a");

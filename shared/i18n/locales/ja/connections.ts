@@ -441,5 +441,7 @@ const dict: Record<string, string> = {
   "没能发布：": "公開できませんでした：",
   "已改回草稿": "下書きに戻しました",
   "已发布「{name}」": "「{name}」を公開しました",
+  "按 Agent 筛选": "エージェントで絞り込む",
+  "Agent 专属：选择 Agent": "エージェント専用：エージェントを選択",
 };
 export default dict;

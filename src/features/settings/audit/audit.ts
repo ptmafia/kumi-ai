@@ -46,7 +46,7 @@ const KIND_LABEL: Record<string, string> = {
   artifact: t("kind::资产"),
 };
 
-export type AuditLookups = { members: { id: string; name: string }[]; keys: { id: string; name: string }[]; resources: Resource[] };
+export type AuditLookups = { members: { id: string; name: string; email?: string }[]; keys: { id: string; name: string }[]; resources: Resource[] };
 
 /**
  * 操作人：用成员列表把 userId 映射成名字（API Key 发起的操作记的是创建这个 Key 的成员，m3-facts §4.2）；

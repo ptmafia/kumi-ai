@@ -441,5 +441,7 @@ const dict: Record<string, string> = {
   "没能发布：": "Couldn't publish: ",
   "已改回草稿": "Changed to draft",
   "已发布「{name}」": "Published \"{name}\"",
+  "按 Agent 筛选": "Filter by agent",
+  "Agent 专属：选择 Agent": "Agent-specific: choose an agent",
 };
 export default dict;

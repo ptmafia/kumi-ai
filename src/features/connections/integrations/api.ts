@@ -4,12 +4,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, post, workspaceId } from "@/api";
-import type { Session } from "../../../../shared/types";
 import { go } from "@/app/useRoute";
-import { draftKey, saveDraft } from "@/features/conversation/drafts";
+import { saveDraft } from "@/features/conversation/drafts";
 import { safeExternalUrl } from "@/lib/url";
 import { t } from "@/lib/i18n";
 import { mergeConnections, type Connection, type ConnectionMap, type CredentialScope } from "./model";
+import { assistantLanding } from "./assistantEntry";
 
 /** OAuth 回调落地页与本站页面之间的通知频道（同源才收得到；落地页见 server/api.ts 的 oauthPage） */
 export const OAUTH_CHANNEL = "kumi-integration-oauth";
@@ -106,16 +106,16 @@ export async function startOAuth(id: string, scope: CredentialScope): Promise<st
 }
 
 /**
- * 打开集成构建助手的新会话（「用 AI 新建集成」「让 AI 接着完善」）：POST /integrations/assistant 拿（必要时新建）助手 Agent，
- * 新建会话，有 prefill 时放进这个会话的输入框草稿，再进会话。
+ * 打开集成构建助手（「用 AI 新建集成」「让 AI 接着完善」）：POST /integrations/assistant 拿（必要时新建）助手 Agent，
+ * 回首页选中它，有 prefill 时放进首页输入框；第一条消息发出时才建会话（走查 K-17，见 assistantEntry.ts）。
  */
 export async function openIntegrationAssistant(refresh: () => Promise<void>, prefill?: string): Promise<void> {
   try {
     const { agentId } = await post<{ agentId: string }>("/integrations/assistant", {});
-    const s = await post<Session>("/sessions", { agentId });
-    if (prefill) saveDraft(draftKey(workspaceId, s.id), prefill);
+    const landing = assistantLanding(workspaceId, agentId, prefill);
+    if (landing.draft) saveDraft(landing.draft.key, landing.draft.text);
     await refresh().catch(() => {});
-    go({ name: "chat", sessionId: s.id });
+    go(landing.route);
   } catch (e) {
     toast.error(t("没能打开集成构建助手：{error}", { error: (e as Error).message }));
   }

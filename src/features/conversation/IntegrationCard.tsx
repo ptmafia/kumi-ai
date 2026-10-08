@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, Cable, CheckCircle2 } from "lucide-react";
+import { toast } from "sonner";
 import { api } from "@/api";
 import { go } from "@/app/useRoute";
-import { useOAuthDone } from "@/features/connections/integrations/api";
+import { requestIntegrationSetup, useOAuthDone } from "@/features/connections/integrations/api";
 import { BindAgentsDialog } from "@/features/connections/integrations/BindAgentsDialog";
 import { connectionState, type Connection } from "@/features/connections/integrations/model";
 import { Button } from "@/components/ui/button";
@@ -81,21 +82,53 @@ export function IntegrationCard({ integration, canBind = false }: { integration:
  * 集成动作因为当前用户没连接 / 授权失效而失败时，会话里挂的卡片（K-13）：「去连接」打开集成详情（凭据只在那里填）；
  * 回到页面或授权完成后按实时状态变成「已连接」，可以「重试这一步」（onRetry：让 Agent 重新执行刚才失败的那一步）；
  * 不能重试（不是最后一轮、正在运行、查看者）时提示重新发送消息。
- * initialConnected 只给渲染测试用：实时状态取到之前的假定值。
+ * 集成还没设置好（OAuth 应用没登记，K-02）时：写「请工作空间所有者完成设置」，可以一键通知所有者，也能打开集成看看。
+ * initialConnected / initialSetupRequired 只给渲染测试用：实时状态取到之前的假定值。
  */
 export function NeedsConnectionCard({
   integration,
   kind,
   onRetry,
   initialConnected,
+  initialSetupRequired,
 }: {
   integration: { id: string; name: string };
   kind: "connect" | "reauth";
   onRetry?: () => void;
   initialConnected?: boolean;
+  initialSetupRequired?: boolean;
 }) {
   const live = useLiveConnection(integration.id);
+  const [requesting, setRequesting] = useState(false);
+  const setupRequired = live ? live.setupRequired === true : initialSetupRequired === true;
   const connected = live ? connectionState(live) === "connected" : initialConnected === true;
+  if (setupRequired)
+    return (
+      <section aria-label={t("「{name}」还没有设置好", { name: integration.name })} className="flex max-w-md flex-wrap items-center gap-3 rounded-lg border border-warn-border bg-warn-surface px-3 py-2.5">
+        <span aria-hidden className="text-warn-fg">
+          <AlertTriangle className="size-4" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="m-0 text-ui font-medium text-ink">{t("「{name}」还没有设置好", { name: integration.name })}</p>
+          <p className="m-0 text-caption text-ink-2">{t("请工作空间所有者完成设置（登记平台的 OAuth 应用），之后就能连接自己的账号。")}</p>
+        </div>
+        <Button
+          size="sm"
+          disabled={requesting}
+          onClick={() => {
+            setRequesting(true);
+            void requestIntegrationSetup(integration.id)
+              .catch((e) => toast.error((e as Error).message))
+              .finally(() => setRequesting(false));
+          }}
+        >
+          {t("通知所有者")}
+        </Button>
+        <Button size="sm" variant="ghost" onClick={() => openIntegration(integration.id)}>
+          {t("打开集成")}
+        </Button>
+      </section>
+    );
   const title = connected
     ? t("已连接「{name}」", { name: integration.name })
     : kind === "reauth"

@@ -927,6 +927,30 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         // OAuth：带上要在平台登记的回调地址（与发起授权时实际用的同一个，界面不自己按浏览器地址拼）
         return send(res, { ...(await connectionOf(ctx, r)), ...(r.data?.auth?.type === "oauth2" ? { redirectUri: integrationRedirectUri(req) } : {}) });
       }
+      // OAuth 应用登记（K-02 分步设置的第 2 步）：所有者填 Client ID（写进定义，不是密钥）与 Client Secret（工作空间凭据）。
+      // 换 Client ID 走集成定义更新，按 updateIntegration 的规则清空已有凭据；同一次给了 Client Secret 就存新的
+      if (parts[2] === "oauth-app" && method === "PUT") {
+        requireInteractive(ctx);
+        requireOwner(ctx);
+        const b = parse(z.object({ clientId: z.string().trim().min(1, msg("请填写 Client ID")).max(500), clientSecret: z.string().trim().max(4000).optional() }).strict(), await json(req, 10_000));
+        const cur = (await resource(ctx, parts[1], "integration")) as Resource<IntegrationConfig>;
+        if (cur.data.auth?.type !== "oauth2" || !cur.data.auth.oauth) fail(400, "这个集成不使用 OAuth 授权");
+        if (cur.data.auth.oauth!.clientId !== b.clientId)
+          await updateResource(ctx, cur.id, cur.name, { ...cur.data, auth: { ...cur.data.auth, oauth: { ...cur.data.auth.oauth, clientId: b.clientId } } });
+        if (b.clientSecret) await setCredential(ctx, cur.id, "workspace", { clientSecret: b.clientSecret });
+        await audit(ctx, "integration.oauth_app", cur.id, { clientSecret: !!b.clientSecret });
+        const latest = (await resource(ctx, cur.id, "integration")) as Resource<IntegrationConfig>;
+        return send(res, { ...(await connectionOf(ctx, latest)), redirectUri: integrationRedirectUri(req) });
+      }
+      // 成员请所有者完成设置（K-02）：给每位所有者发一条站内通知，点开就是这个集成；同一个人对同一个集成的未读提醒不重复发
+      if (parts[2] === "setup-request" && method === "POST") {
+        requireInteractive(ctx);
+        if (ctx.role === "owner") fail(400, "你就是工作空间所有者，可以直接完成设置");
+        const r = await resource(ctx, parts[1], "integration");
+        const { requestIntegrationSetup } = await import("./assets/notifications");
+        const sent = await requestIntegrationSetup(ctx, r.id, r.name);
+        return send(res, { sent });
+      }
       // 凭据只能由登录用户在界面里设置 / 清除：API Key 是给自动化调用 Agent 的，不能用来改连接
       if (parts[2] === "credentials") requireInteractive(ctx);
       if (parts[2] === "credentials" && method === "PUT") {

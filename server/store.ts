@@ -335,7 +335,7 @@ export async function updateResource(
   return toResource(updated);
 }
 /**
- * 改系统集成（通用 PUT、回滚、AI 的 save_integration 都经过这里）：slug 查重；baseUrl 或 OAuth 令牌地址换了来源（协议 / 主机 / 端口）时，
+ * 改系统集成（通用 PUT、回滚、AI 的 save_integration 都经过这里）：slug 查重；baseUrl 或 OAuth 令牌地址换了来源（协议 / 主机 / 端口）、或换了 OAuth Client ID 时，
  * 全空间密钥清空（同一次请求里给了新密钥就用新的）、每个人的凭据全部删除——已有的凭据不能被带去新主机（与 MCP 改地址后回到未验证同一思路）。
  */
 async function updateIntegration(ctx: Context, old: Resource, name: string, data: any, secret?: string) {
@@ -345,8 +345,12 @@ async function updateIntegration(ctx: Context, old: Resource, name: string, data
     await assertSlugFree(ctx, data?.slug, old.id);
     // 锁内重读：比较的是此刻库里的地址，并发的另一次修改已经提交的话以它为准
     const current = await resource(ctx, old.id);
-    // OAuth 令牌地址同理：刷新时 refresh token 与 clientSecret 会发到那里
-    const moved = originOf(current.data?.baseUrl) !== originOf(data?.baseUrl) || originOf(current.data?.auth?.oauth?.tokenUrl) !== originOf(data?.auth?.oauth?.tokenUrl);
+    // OAuth 令牌地址同理：刷新时 refresh token 与 clientSecret 会发到那里。
+    // 换了 Client ID（K-02）：旧应用签发的 token、旧的 Client Secret 对新应用都没用，一并清空
+    const moved =
+      originOf(current.data?.baseUrl) !== originOf(data?.baseUrl) ||
+      originOf(current.data?.auth?.oauth?.tokenUrl) !== originOf(data?.auth?.oauth?.tokenUrl) ||
+      (current.data?.auth?.oauth?.clientId ?? "") !== (data?.auth?.oauth?.clientId ?? "");
     const updated = await updateAsset(ctx, old.id, { name, data, secret: moved && secret === undefined ? "" : secret, kind: "integration" });
     if (moved) await repo(IntegrationCredentials).delete({ integrationId: old.id, workspaceId: ctx.workspaceId });
     return updated;

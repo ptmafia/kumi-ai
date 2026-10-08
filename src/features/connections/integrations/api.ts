@@ -120,3 +120,9 @@ export async function openIntegrationAssistant(refresh: () => Promise<void>, pre
     toast.error(t("没能打开集成构建助手：{error}", { error: (e as Error).message }));
   }
 }
+
+/** 请工作空间所有者完成集成的设置（K-02）：所有者收到站内通知；还有未读的同一提醒时不重复发 */
+export async function requestIntegrationSetup(id: string): Promise<void> {
+  await post(`/integrations/${id}/setup-request`, {});
+  toast.success(t("已通知工作空间所有者"));
+}

@@ -5,7 +5,7 @@ import type { Route } from "./routes";
 
 export type NotificationItem = {
   id: string;
-  kind: "share" | "transfer" | "handover";
+  kind: "share" | "transfer" | "handover" | "setup_request";
   actorName: string;
   assetId: string | null;
   assetAvailable: boolean;
@@ -39,6 +39,9 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
     case "handover":
       if (!actor) return count === 1 ? t("{name} 名下的 1 个资产已交接给你", { name }) : t("{name} 名下的 {n} 个资产已交接给你", { name, n: count });
       return count === 1 ? t("{actor} 把 {name} 名下的 1 个资产交接给了你", { actor, name }) : t("{actor} 把 {name} 名下的 {n} 个资产交接给了你", { actor, name, n: count });
+    case "setup_request":
+      // 成员请所有者完成系统集成的设置（K-02）
+      return actor ? t("{actor} 请你完成系统集成「{name}」的设置", { actor, name }) : t("有成员请你完成系统集成「{name}」的设置", { name });
     default:
       return actor ? t("{actor} 有一条新动态", { actor }) : t("有一条新通知");
   }

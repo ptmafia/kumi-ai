@@ -13,7 +13,8 @@ import { credentialEnvelopeSchema, type CredentialEnvelope, type IntegrationConf
 
 export type CredentialScope = "workspace" | "user";
 export type OAuthTokens = NonNullable<CredentialEnvelope["oauth"]>;
-export type Connection = { connected: boolean; scope: CredentialScope; expiresAt?: number; needsReauth?: boolean };
+/** setupRequired：OAuth 集成还没登记 Client ID（K-02），所有者完成设置之前谁都连不上 */
+export type Connection = { connected: boolean; scope: CredentialScope; expiresAt?: number; needsReauth?: boolean; setupRequired?: boolean };
 
 /** 库里的信封解析不了（被改坏、旧格式）时当作没有，不抛出带内容的错误 */
 function parseStored(raw: string | null | undefined): CredentialEnvelope | null {
@@ -180,6 +181,10 @@ function connectionFrom(integration: Resource<IntegrationConfig>, env: Credentia
   const scope = scopeOf(integration);
   if (cfg.auth?.type === "none") return { connected: true, scope };
   const out: Connection = { connected: usable(cfg, env), scope };
+  if (cfg.auth?.type === "oauth2" && !cfg.auth.oauth?.clientId) {
+    out.setupRequired = true;
+    out.connected = false;
+  }
   if (cfg.auth?.type === "oauth2" && env?.oauth?.expiresAt) out.expiresAt = env.oauth.expiresAt;
   if (env?.needsReauth) out.needsReauth = true;
   return out;

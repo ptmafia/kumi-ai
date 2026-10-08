@@ -42,10 +42,10 @@ metadata:
    - `input` 是 JSON Schema，根类型必须是 object；写上 `required`、`enum`、`description`，能减少模型填错。
    - `effect`：只读的 `read`，会改外部数据的 `write`（写操作在 Agent 里默认要用户确认）。读操作也想确认时设 `approval: true`。`DELETE` / `PUT` / `PATCH` 必须是 `write`（否则保存时报错）；`POST` 的查询类接口可以是 `read`。
    - `headers` 只放固定的非敏感头（API 版本之类）。
-   - OAuth：`auth.oauth` 填授权地址、令牌地址、`scopes`、`clientId`；需要额外授权参数（例如 Google 的 `access_type: offline`）放在 `authParams`；令牌接口要求 HTTP Basic 传 client 凭据时 `tokenAuth: "basic"`，否则 `body`。client secret 不写在定义里，由所有者在界面里填。
+   - OAuth：`auth.oauth` 填授权地址、令牌地址、`scopes`，`clientId` 留空（`""`）——你不知道客户的 OAuth 应用，Client ID 由所有者在界面里登记；需要额外授权参数（例如 Google 的 `access_type: offline`）放在 `authParams`；令牌接口要求 HTTP Basic 传 client 凭据时 `tokenAuth: "basic"`，否则 `body`。client secret 不写在定义里，由所有者在界面里填。
 5. **保存并请用户连接**：调用 `save_integration`。把结果里的 `connectUrl` 给用户，告诉用户去那里做什么：
    - 令牌类：填哪个值、到平台哪里生成、需要勾哪些权限。
-   - OAuth：先在平台上注册 OAuth 应用，回调地址填结果里的 `redirectUri`（没有就是「Kumi 访问地址 + `/api/integrations/oauth/callback`」）；工作空间所有者在界面里填 client secret，然后点「授权」或「连接我的账号」。
+   - OAuth：请工作空间所有者打开结果里的 `connectUrl`，按集成详情「认证与连接」里的三步走：① 在平台上创建 OAuth 应用（回调地址和需要的 scope 在那一步可以复制）→ ② 填 Client ID 与 Client Secret → ③ 点「授权」或让成员「连接我的账号」。所有者还没完成时，其他成员在那里可以一键通知所有者。在对话里简单说明在平台的哪个后台创建应用即可，不要让用户把 Client ID 或 secret 发给你。
    连接完成前不要反复试调，等用户说好了再继续。
 6. **逐个试调读操作**：`test_integration`，每个读操作至少调一次，用真实的参数（向用户要表格 id、频道名这类非敏感的值）。看返回：
    - 401 / 403：凭据或权限不对，按平台的错误信息告诉用户该补什么权限、重新连接。
@@ -62,7 +62,7 @@ metadata:
 
 ## 改已有集成
 
-先 `get_integration` 读出完整定义，在它的基础上改，`save_integration` 时带上 `id` 和**完整的**定义（不是只传改动的部分）。改了 `baseUrl` 或 OAuth 令牌地址的主机，已经保存的凭据会被清空，用户要重新连接——改之前告诉用户。
+先 `get_integration` 读出完整定义，在它的基础上改，`save_integration` 时带上 `id` 和**完整的**定义（不是只传改动的部分）。改了 `baseUrl`、OAuth 令牌地址的主机或 `clientId`，已经保存的凭据会被清空；改已有集成时 `clientId` 原样带上（所有者登记的值），用户要重新连接——改之前告诉用户。
 
 ## 例子：只读的 API Key 集成
 

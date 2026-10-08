@@ -448,5 +448,10 @@ const dict: Record<string, string> = {
   "新地址和现在的一样": "The new address is the same as the current one",
   "地址「{address}」已经被另一个应用用了，请换一个": "Another app already uses \"{address}\". Choose a different one.",
   "audit::修改应用地址": "Changed app address",
+  "请填写 Client ID": "Enter a client ID",
+  "这个集成不使用 OAuth 授权": "This integration doesn't use OAuth",
+  "你就是工作空间所有者，可以直接完成设置": "You're the workspace owner, so you can finish setup yourself",
+  "还没有登记「{name}」的 OAuth 应用：需要工作空间所有者在集成详情里填好 Client ID": "The OAuth app for \"{name}\" isn't registered yet: the workspace owner needs to enter the client ID in the integration details",
+  "audit::登记系统集成的 OAuth 应用": "Registered integration OAuth app",
 };
 export default dict;

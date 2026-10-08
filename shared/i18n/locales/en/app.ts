@@ -165,5 +165,7 @@ const dict: Record<string, string> = {
   "{name} 名下的 {n} 个资产已交接给你": "{n} assets owned by {name} were handed over to you",
   "有一条新通知": "You have a new notification",
   "public::只读": "Read-only",
+  "{actor} 请你完成系统集成「{name}」的设置": "{actor} asked you to finish setting up the integration \"{name}\"",
+  "有成员请你完成系统集成「{name}」的设置": "A member asked you to finish setting up the integration \"{name}\"",
 };
 export default dict;

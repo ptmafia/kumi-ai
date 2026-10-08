@@ -280,5 +280,8 @@ const dict: Record<string, string> = {
   "这一步没能执行：你还没有连接自己的账号。连接后可以重试。": "This step didn't run because your account isn't connected yet. Connect it, then retry.",
   "重试这一步": "Retry this step",
   "我已经连接「{name}」，请重新执行刚才没能完成的那一步。": "I've connected \"{name}\". Please retry the step that didn't finish.",
+  "通知所有者": "Notify owner",
+  "「{name}」还没有设置好": "\"{name}\" isn't set up yet",
+  "请工作空间所有者完成设置（登记平台的 OAuth 应用），之后就能连接自己的账号。": "The workspace owner needs to finish setup (register the platform's OAuth app). Then you can connect your own account.",
 };
 export default dict;

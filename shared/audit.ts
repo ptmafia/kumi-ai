@@ -22,6 +22,7 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "mcp.authorize.complete": msg("audit::完成 MCP 授权"),
   "integration.call": msg("audit::调用系统集成"),
   "integration.credentials.set": msg("audit::设置系统集成凭据"),
+  "integration.oauth_app": msg("audit::登记系统集成的 OAuth 应用"),
   "integration.credentials.clear": msg("audit::清除系统集成凭据"),
   "integration.authorize.start": msg("audit::发起系统集成授权"),
   "integration.authorize.complete": msg("audit::完成系统集成授权"),

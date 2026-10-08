@@ -3,11 +3,12 @@
 import { randomUUID } from "node:crypto";
 import { In, IsNull, LessThan } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { Assets, Notifications, Users } from "../db/entities.ts";
+import { Assets, Memberships, Notifications, Users } from "../db/entities.ts";
 import { fail, now, type Context } from "../store";
 import { log } from "../log";
 
-export type NotificationKind = "share" | "transfer" | "handover";
+/** setup_request：成员请所有者完成系统集成的设置（K-02） */
+export type NotificationKind = "share" | "transfer" | "handover" | "setup_request";
 
 export async function notify(n: { workspaceId: string; userId: string; actorId: string; kind: NotificationKind; assetId: string | null; data: Record<string, unknown> }): Promise<void> {
   if (!n.userId || n.userId === n.actorId) return;
@@ -76,3 +77,19 @@ const safeJson = (s: string) => {
     return {};
   }
 };
+
+/**
+ * 成员请工作空间所有者完成系统集成的设置（K-02：OAuth 应用还没登记等）：每位所有者一条通知；
+ * 同一个人对同一个集成还有未读的提醒时不再发。返回这次发了几条。
+ */
+export async function requestIntegrationSetup(ctx: Context, integrationId: string, name: string): Promise<number> {
+  const owners = await repo(Memberships).find({ where: { workspaceId: ctx.workspaceId, role: "owner" }, select: { userId: true } });
+  let sent = 0;
+  for (const o of owners) {
+    const pending = await repo(Notifications).findOne({ where: { workspaceId: ctx.workspaceId, userId: o.userId, actorId: ctx.userId, kind: "setup_request", assetId: integrationId, readAt: IsNull() }, select: { id: true } });
+    if (pending) continue;
+    await notify({ workspaceId: ctx.workspaceId, userId: o.userId, actorId: ctx.userId, kind: "setup_request", assetId: integrationId, data: { name, assetKind: "integration" } });
+    sent++;
+  }
+  return sent;
+}

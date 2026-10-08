@@ -71,3 +71,5 @@ export function notificationTarget(n: Pick<NotificationItem, "kind" | "assetId" 
 
 /** 未读角标：超过 99 显示 99+ */
 export const badgeText = (n: number) => (n > 99 ? "99+" : String(n));
+/** 通知铃铛上的红点：没有未读不显示；1–9 显示数字，更多显示 9+（红点只有 16px 宽） */
+export const bellBadge = (n: number): string | null => (n <= 0 ? null : n > 9 ? "9+" : String(n));

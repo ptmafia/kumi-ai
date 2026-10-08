@@ -1,5 +1,5 @@
 import { type ComponentProps, type ReactNode } from "react";
-import { Bell, Clock, PanelLeftClose, Search, Settings } from "lucide-react";
+import { Clock, PanelLeftClose, Search, Settings } from "lucide-react";
 import type { Bootstrap } from "../../shared/types";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -15,7 +15,7 @@ import { AppSidebarSection } from "@/features/apps/AppSidebarSection";
 import { go } from "./useRoute";
 import { badgeText } from "./notifications";
 import { nextPendingSession, pendingApprovalCount } from "./sessions";
-import { NotificationsPopover } from "./NotificationsPopover";
+import { NotificationBell } from "./NotificationsPopover";
 import type { Route } from "./routes";
 import { t } from "@/lib/i18n";
 import { SETTINGS_ENTRY, settingsEntryVisible } from "@/features/settings/nav";
@@ -71,6 +71,7 @@ export function Sidebar({
   onSignedOut,
   onSearch,
   collapseLabel = t("收起侧栏"),
+  bell = true,
 }: {
   data: Bootstrap;
   route: Route;
@@ -81,6 +82,8 @@ export function Sidebar({
   onSearch: () => void;
   /** 窄屏抽屉里这个按钮是「关闭菜单」 */
   collapseLabel?: string;
+  /** 标题栏的通知铃铛；窄屏抽屉里关掉（顶部栏已经有一个） */
+  bell?: boolean;
 }) {
   const shortcut = searchShortcut();
   // 计数只在需要你处理时出现（feat/sidebar）：不放 Agent 总数；通知的未读数、等你确认的会话数
@@ -90,7 +93,10 @@ export function Sidebar({
       <div className="flex items-center gap-2 px-1.5 pt-1 pb-2.5">
         <BrandMark />
         <span className="font-brand text-heading font-semibold text-ink">Kumi</span>
-        <Button variant="ghost" size="icon-sm" aria-label={collapseLabel} className="ml-auto" onClick={onCollapse}>
+        <span className="ml-auto" />
+        {/* 通知是铃铛，不占主菜单一行（有未读时红点带数量）；窄屏抽屉里不放——顶部栏已经有一个 */}
+        {bell && <NotificationBell unread={data.unreadNotifications ?? 0} refresh={refresh} />}
+        <Button variant="ghost" size="icon-sm" aria-label={collapseLabel} onClick={onCollapse}>
           <PanelLeftClose />
         </Button>
       </div>
@@ -98,13 +104,6 @@ export function Sidebar({
       <NavItem active={false} onClick={onSearch} icon={<Search />} aria-keyshortcuts={shortcut.aria} hint={shortcut.hint}>
         {t("搜索")}
       </NavItem>
-      <NotificationsPopover unread={data.unreadNotifications ?? 0} refresh={refresh}>
-        {(n) => (
-          <NavItem active={false} icon={<Bell />} badge={n > 0 ? badgeText(n) : undefined} aria-label={n > 0 ? t("通知（{n} 条未读）", { n }) : t("通知")}>
-            {t("通知")}
-          </NavItem>
-        )}
-      </NotificationsPopover>
       {/* 与标签页标题的「（N 项待确认）」同一个数；点了去最近一个在等确认的会话（调试会话不在「最近」里，也从这里进） */}
       {pending > 0 && (
         <NavItem

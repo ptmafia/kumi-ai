@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Bell, Menu } from "lucide-react";
+import { Menu } from "lucide-react";
 import type { Bootstrap } from "../../shared/types";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
@@ -15,7 +15,7 @@ import { NewConversationButton } from "./NewConversationButton";
 import { SearchDialog } from "./SearchDialog";
 import { isSearchShortcut } from "./search";
 import { pendingApprovalCount, titleWithPending } from "./sessions";
-import { NotificationsPopover } from "./NotificationsPopover";
+import { NotificationBell } from "./NotificationsPopover";
 import { toHash, type Route } from "./routes";
 import { readStorage, writeStorage } from "@/lib/storage";
 import { t } from "@/lib/i18n";
@@ -82,16 +82,8 @@ function ShellLayout({
   useEffect(() => {
     document.title = titleWithPending(t("Kumi · 组建你的 Agent 团队"), pendingApprovals);
   }, [pendingApprovals]);
-  const bell = (
-    <NotificationsPopover unread={unread} refresh={refresh}>
-      {(n) => (
-        <Button variant="ghost" size="icon-sm" className="relative" aria-label={n > 0 ? t("通知（{n} 条未读）", { n }) : t("通知")}>
-          <Bell />
-          {n > 0 && <span aria-hidden className="absolute top-1 right-1 size-2 rounded-full bg-accent-ink" />}
-        </Button>
-      )}
-    </NotificationsPopover>
-  );
+  // 窄屏顶部栏的通知铃铛（抽屉里的侧栏不再放一个）
+  const bell = <NotificationBell unread={unread} refresh={refresh} align="end" />;
   const sidebar = (inDrawer: boolean) => (
     <Boundary source="sidebar" fallback={(_e, reset) => <SidebarFallback onRetry={reset} />}>
       <Sidebar
@@ -100,6 +92,7 @@ function ShellLayout({
         refresh={refresh}
         onCollapse={() => (inDrawer ? setDrawer(false) : set(true))}
         collapseLabel={inDrawer ? t("关闭菜单") : undefined}
+        bell={!inDrawer}
         onSignedOut={onSignedOut}
         onSearch={() => {
           setDrawer(false);

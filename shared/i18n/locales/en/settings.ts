@@ -453,5 +453,6 @@ const dict: Record<string, string> = {
   "E2B（自带 API Key）": "E2B (your API key)",
   "用你们自己的 E2B 账号：填入 E2B API Key，Kumi 会为每个会话创建云端沙箱。适合要求数据留在自己账号里的团队。": "Use your own E2B account: enter an E2B API key and Kumi creates a cloud sandbox for each conversation. For teams that need data to stay in their own account.",
   "用你们自己部署的执行服务：填 URL 与 Token。": "Use an execution service you run yourselves: enter its URL and token.",
+  "平台管理": "Platform admin",
 };
 export default dict;

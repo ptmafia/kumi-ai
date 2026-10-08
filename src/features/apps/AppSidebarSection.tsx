@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Compass, MoreHorizontal, Store } from "lucide-react";
+import { Compass, MoreHorizontal } from "lucide-react";
 import type { PinnedApp } from "../../../shared/types";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -16,6 +16,7 @@ const activeRow = "bg-selected font-medium text-ink hover:bg-selected before:abs
 
 /**
  * 侧边栏「应用」分组（spec 2026-10-06 §6）：每个人自己固定的应用（可拖动排序，⋯ 取消固定）+「探索应用」。
+ * 「商店管理」只有平台管理员用，在「设置 → 商店管理」（feat/sidebar），不占主导航。
  * onReorder 收到排好序的 ref 列表。
  */
 export function AppSidebarSection({
@@ -23,11 +24,9 @@ export function AppSidebarSection({
   route,
   onUnpin,
   onReorder,
-  isPlatformAdmin = false,
 }: {
   pinned: PinnedApp[];
   route: Route;
-  isPlatformAdmin?: boolean;
   onUnpin: (ref: PinnedApp["ref"]) => void;
   onReorder: (refs: PinnedApp["ref"][]) => void;
 }) {
@@ -87,12 +86,6 @@ export function AppSidebarSection({
         <Compass />
         <span className="min-w-0 flex-1 truncate">{t("探索应用")}</span>
       </button>
-      {isPlatformAdmin && (
-        <button type="button" onClick={() => go({ name: "store" })} aria-current={route.name === "store" ? "page" : undefined} className={cn(row, route.name === "store" && activeRow)}>
-          <Store />
-          <span className="min-w-0 flex-1 truncate">{t("商店管理")}</span>
-        </button>
-      )}
     </>
   );
 }

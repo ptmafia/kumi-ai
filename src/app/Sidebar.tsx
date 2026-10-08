@@ -112,7 +112,6 @@ export function Sidebar({
       <AppSidebarSection
         pinned={data.apps?.pinned ?? []}
         route={route}
-        isPlatformAdmin={!!data.isPlatformAdmin}
         onUnpin={(ref) =>
           void patch(`/apps/${encodeURIComponent(ref)}/install`, { pinned: false })
             .then(refresh)
@@ -131,8 +130,8 @@ export function Sidebar({
 
       <div className="flex flex-col gap-px border-t border-border-strong pt-2">
         {/* 设置（走查 K-06）：之前只能从工作空间菜单进；全站文案里的路径都从这里写起：「设置 → 模型连接」 */}
-        {settingsEntryVisible(data.workspace.role) && (
-          <NavItem active={route.name === "settings"} onClick={() => go({ name: "settings", tab: "models" })} icon={<Settings />}>
+        {settingsEntryVisible(data.workspace.role, !!data.isPlatformAdmin) && (
+          <NavItem active={route.name === "settings" || route.name === "store"} onClick={() => go({ name: "settings", tab: "models" })} icon={<Settings />}>
             {SETTINGS_ENTRY}
           </NavItem>
         )}

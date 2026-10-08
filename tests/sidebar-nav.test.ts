@@ -42,3 +42,30 @@ test("全部会话：默认不显示调试与评估会话；「调试」「评�
   assert.deepEqual(filterSessions(list, { archived: false, query: "", kind: "debug" }).map((s) => s.id), ["d"]);
   assert.deepEqual(filterSessions(list, { archived: false, query: "", kind: "eval" }).map((s) => s.id), ["e"]);
 });
+
+test("「商店管理」不在侧边栏的「应用」里（平台管理员也不在）", async () => {
+  const { AppSidebarSection } = await import("../src/features/apps/AppSidebarSection.tsx");
+  const html = renderToStaticMarkup(h(AppSidebarSection, { pinned: [], route: { name: "home" }, isPlatformAdmin: true, onUnpin: () => {}, onReorder: () => {} } as any));
+  assert.match(html, /探索应用/);
+  assert.doesNotMatch(html, /商店管理/);
+});
+
+test("「商店管理」在设置里平台管理员才看得到的「平台管理」分区；平台管理员即使不是编辑者也有「设置」入口", async () => {
+  const { settingsSections, settingsEntryVisible } = await import("../src/features/settings/nav.ts");
+  const owner = settingsSections("owner", false);
+  assert.ok(owner.every((s) => !s.items.includes("store")));
+  const admin = settingsSections("member", true);
+  assert.deepEqual(admin.at(-1), { title: "平台管理", items: ["store"] });
+  assert.deepEqual(admin[0].items, ["models", "data"]);
+  assert.equal(settingsEntryVisible("member", true), true);
+  assert.equal(settingsEntryVisible("member", false), false);
+});
+
+test("设置页的「商店管理」：平台管理员在设置的左侧导航里看到它并处于选中状态", async () => {
+  const { SettingsPage } = await import("../src/features/settings/SettingsPage.tsx");
+  const html = renderToStaticMarkup(
+    h(SettingsPage, { tab: "store", data: { ...boot([]), isPlatformAdmin: true, user: { id: "u" } }, refresh: noop } as any),
+  );
+  assert.match(html, /平台管理/);
+  assert.match(html, /aria-current="page"[^>]*>商店管理</);
+});

@@ -10,7 +10,7 @@ const INK = `bg-ink text-ink-inverse hover:bg-ink/90 ${FILLED_DISABLED}`;
 const DANGER = `bg-err-fg text-ink-inverse hover:bg-err-fg/90 ${FILLED_DISABLED}`;
 
 export const buttonVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-transparent font-medium outline-none transition-colors duration-120 focus-visible:shadow-focus disabled:pointer-events-none disabled:opacity-60 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-transparent font-medium outline-none transition-colors duration-fast focus-visible:shadow-focus disabled:pointer-events-none disabled:opacity-60 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {

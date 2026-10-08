@@ -206,33 +206,29 @@ export function ConnectionDrawer({
   // 被删除后「历史」拿不到了（版本接口 404），停在那一页的切回「配置」
   const history = deletedElsewhere ? null : existing;
   const shownTab = !history && tab === "history" ? "config" : tab;
-  const footer = (
-    <div className="flex w-full items-center gap-2">
-      {canTest && (
-        <Button variant="ghost" disabled={!canRunTest} onClick={() => void onTest()}>
-          {testing && <Spinner label={t("连接中")} className="size-3.5" />}
-          {testSaves ? t("保存并测试") : t("连接测试")}
-        </Button>
-      )}
-      <span className="ml-auto" />
-      {readOnly ? (
-        <Button variant="secondary" onClick={onClose}>
-          {t("关闭")}
-        </Button>
-      ) : (
-        <>
-          {saveReason && <span className="text-caption text-ink-3">{saveReason}</span>}
-          <Button variant="secondary" disabled={busy} onClick={guard.requestClose}>
-            {t("取消")}
-          </Button>
-          {/* 不用 type="submit" form=…：「工具」「历史」页上配置表单已经卸载（Radix Tabs 只渲染当前页），按钮会失效 */}
-          <Button disabled={!canSubmit} onClick={() => void onSave()}>
-            {saving && <Spinner label={t("保存中")} className="size-3.5" />}
-            {t("保存")}
-          </Button>
-        </>
-      )}
-    </div>
+  // 底栏（docs/ui-patterns.md）：连接测试是辅助操作，靠左；取消 / 保存靠右
+  const footerStart = canTest ? (
+    <Button variant="ghost" disabled={!canRunTest} onClick={() => void onTest()}>
+      {testing && <Spinner label={t("连接中")} className="size-3.5" />}
+      {testSaves ? t("保存并测试") : t("连接测试")}
+    </Button>
+  ) : undefined;
+  const footer = readOnly ? (
+    <Button variant="secondary" onClick={onClose}>
+      {t("关闭")}
+    </Button>
+  ) : (
+    <>
+      {saveReason && <span className="text-caption text-ink-3">{saveReason}</span>}
+      <Button variant="secondary" disabled={busy} onClick={guard.requestClose}>
+        {t("取消")}
+      </Button>
+      {/* 不用 type="submit" form=…：「工具」「历史」页上配置表单已经卸载（Radix Tabs 只渲染当前页），按钮会失效 */}
+      <Button disabled={!canSubmit} onClick={() => void onSave()}>
+        {saving && <Spinner aria-hidden className="size-3.5" />}
+        {saving ? t("保存中…") : t("保存")}
+      </Button>
+    </>
   );
 
   return (
@@ -245,6 +241,7 @@ export function ConnectionDrawer({
         title={title}
         description={readOnly ? t("只有工作空间所有者可以修改连接。") : undefined}
         footer={footer}
+        footerStart={footerStart}
       >
         {remote.banner}
         {/* F5：放在页签上方，「工具」「历史」页上测试失败也看得到 */}

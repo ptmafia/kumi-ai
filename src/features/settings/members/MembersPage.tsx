@@ -48,7 +48,7 @@ import { cn } from "@/lib/utils";
 
 type Load = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; members: Member[]; invites: PendingInvite[] };
 
-/** Sheet 的退场动画时长（src/components/ui/sheet.tsx 的 duration-180），与 ProvidersPage.tsx 一致（F5）。 */
+/** Sheet 的退场动画时长（src/components/ui/sheet.tsx 的 duration-base（180ms）），与 ProvidersPage.tsx 一致（F5）。 */
 const DRAWER_EXIT_MS = 180;
 
 /**
@@ -402,7 +402,7 @@ function MemberDrawer({ open, onClose, onAdded }: { open: boolean; onClose: () =
         title={link ? t("把邀请链接发给对方") : t("邀请工作空间成员")}
         description={link ? t("对方打开链接后自己设置密码（已有账号的用 {email} 登录）即可加入。链接 7 天有效、只能使用一次。", { email: draft.email.trim() }) : t("生成一个只能使用一次的邀请链接。Kumi 不会发送邮件，请自己把链接发给对方。")}
         footer={
-          <div className="flex w-full justify-end gap-2">
+          <>
             {link ? (
               <Button onClick={onClose}>{t("完成")}</Button>
             ) : (
@@ -416,7 +416,7 @@ function MemberDrawer({ open, onClose, onAdded }: { open: boolean; onClose: () =
                 </Button>
               </>
             )}
-          </div>
+          </>
         }
       >
         {link ? (

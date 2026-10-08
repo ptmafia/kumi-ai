@@ -220,42 +220,40 @@ export function ProviderDrawer({
         eyebrow={t("模型连接")}
         title={shown?.name ?? t("添加模型连接")}
         description={readOnly ? t("只有工作空间所有者可以修改模型连接。") : t("测试通过并保存后，可以让现有的 Agent 改用它。")}
+        footerStart={
+          readOnly ? undefined : (
+            <Button variant="ghost" disabled={!canRunTest} onClick={() => void saveAndTest()}>
+              {busy === "test" && <Spinner aria-hidden className="size-3.5" />}
+              {busy === "test" ? t("测试中…") : testSaves && !(result?.ok && existing && !dirty && !deletedElsewhere) ? t("测试并保存") : t("测试")}
+            </Button>
+          )
+        }
         footer={
           readOnly ? (
-            <Button variant="secondary" className="ml-auto" onClick={onClose}>
+            <Button variant="secondary" onClick={onClose}>
               {t("关闭")}
             </Button>
           ) : result?.ok && existing && !dirty && !deletedElsewhere ? (
             // 测试通过、没有未保存的改动：给下一步，而不是停在原地（走查 K-04）
-            <div className="flex w-full items-center gap-2">
-              <Button variant="ghost" disabled={!canRunTest} onClick={() => void saveAndTest()}>
-                {busy === "test" && <Spinner label={t("测试中…")} className="size-3.5" />}
-                {t("测试")}
-              </Button>
-              <span className="ml-auto" />
+            <>
               <Button variant="secondary" disabled={!!busy} onClick={onClose}>
                 {t("完成")}
               </Button>
               <Button disabled={!!busy} onClick={() => setApplying(true)}>
                 {t("让 Agent 用它")}
               </Button>
-            </div>
+            </>
           ) : (
-            <div className="flex w-full items-center gap-2">
-              <Button variant="ghost" disabled={!canRunTest} onClick={() => void saveAndTest()}>
-                {busy === "test" && <Spinner label={t("测试中…")} className="size-3.5" />}
-                {testSaves ? t("测试并保存") : t("测试")}
-              </Button>
-              <span className="ml-auto" />
+            <>
               {saveReason && <span className="text-caption text-ink-3">{saveReason}</span>}
               <Button variant="secondary" disabled={!!busy} onClick={guard.requestClose}>
                 {t("取消")}
               </Button>
               <Button type="submit" form="provider-form" disabled={!canSubmit}>
-                {busy === "save" && <Spinner label={t("保存中")} className="size-3.5" />}
-                {t("保存")}
+                {busy === "save" && <Spinner aria-hidden className="size-3.5" />}
+                {busy === "save" ? t("保存中…") : t("保存")}
               </Button>
-            </div>
+            </>
           )
         }
       >

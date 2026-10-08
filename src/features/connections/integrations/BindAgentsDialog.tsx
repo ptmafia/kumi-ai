@@ -112,8 +112,8 @@ export function BindAgentsDialog({
             {t("取消")}
           </Button>
           <Button disabled={!picked.size || saving} onClick={() => void save()}>
-            {saving && <Spinner label={t("保存中")} className="size-3.5" />}
-            {picked.size > 1 ? t("绑定到 {n} 个 Agent", { n: picked.size }) : t("绑定")}
+            {saving && <Spinner aria-hidden className="size-3.5" />}
+            {saving ? t("保存中…") : picked.size > 1 ? t("绑定到 {n} 个 Agent", { n: picked.size }) : t("绑定")}
           </Button>
         </DialogFooter>
       </DialogContent>

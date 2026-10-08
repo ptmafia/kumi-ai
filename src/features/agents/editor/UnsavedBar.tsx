@@ -31,8 +31,8 @@ export function UnsavedBar({
         {t("放弃")}
       </Button>
       <Button size="sm" variant="secondary" disabled={saving} onClick={onSave}>
-        {saving && <Spinner label={t("保存中")} />}
-        {primaryLabel}
+        {saving && <Spinner aria-hidden />}
+        {saving ? t("保存中…") : primaryLabel}
       </Button>
     </div>
   );

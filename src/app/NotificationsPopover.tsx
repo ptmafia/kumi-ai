@@ -12,7 +12,7 @@ import { formatTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { ASSET_KIND_LABEL } from "./assetRoute";
-import { notificationTarget, notificationText, type NotificationItem, type NotificationPage } from "./notifications";
+import { bellBadge, notificationTarget, notificationText, type NotificationItem, type NotificationPage } from "./notifications";
 import { go } from "./useRoute";
 
 const PAGE = 30;
@@ -20,7 +20,7 @@ const PAGE = 30;
 type Load = { status: "idle" | "loading" } | { status: "error"; message: string } | { status: "ready"; items: NotificationItem[]; nextCursor: string | null; more: boolean };
 
 /**
- * 侧栏「通知」（spec §9.5）：未读数来自 bootstrap（随刷新与轮询更新），点开是一个浮层列表，不离开当前页面。
+ * 通知面板（spec §9.5；触发按钮是标题栏的铃铛 NotificationBell）：未读数来自 bootstrap（随刷新与轮询更新），点开是一个浮层列表，不离开当前页面。
  * 点一条：标为已读并跳到资产；资产已删除的不能点。未读数先在本地扣掉，再 refresh() 拿服务端的数。
  * children 是触发按钮（拿到当前要显示的未读数）。
  */
@@ -28,11 +28,13 @@ export function NotificationsPopover({
   unread,
   refresh,
   side = "right",
+  align,
   children,
 }: {
   unread: number;
   refresh: () => Promise<void>;
   side?: "right" | "top" | "bottom";
+  align?: "start" | "center" | "end";
   children: (count: number) => ReactElement;
 }) {
   const [open, setOpen] = useState(false);
@@ -133,7 +135,7 @@ export function NotificationsPopover({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{children(count)}</PopoverTrigger>
-      <PopoverContent side={side} align={side === "right" ? "start" : "center"} className="flex max-h-[min(560px,calc(100dvh-32px))] w-[360px] flex-col p-0">
+      <PopoverContent side={side} align={align ?? (side === "right" ? "start" : "center")} className="flex max-h-[min(560px,calc(100dvh-32px))] w-[360px] flex-col p-0">
         <div className="flex items-center gap-2 border-b border-divider px-3 py-2">
           <h2 className="m-0 flex-1 text-ui font-semibold text-ink">{t("通知")}</h2>
           {/* 列表为空时不显示（日文评审第 35 条）；有通知但都已读时保持禁用，位置不跳 */}
@@ -211,5 +213,33 @@ export function NotificationRow({ item, onOpen }: { item: NotificationItem; onOp
         </span>
       </span>
     </button>
+  );
+}
+
+/**
+ * 通知铃铛（侧栏标题栏、收起的图标栏、窄屏顶部栏共用）：有未读时右上角红点显示数量（超过 9 显示 9+），
+ * 读屏名字带未读数；点开就地弹出通知面板，Esc 关闭、焦点回到铃铛（Radix Popover）。
+ */
+export function NotificationBell({ unread, refresh, side = "bottom", align = "start" }: { unread: number; refresh: () => Promise<void>; side?: "right" | "bottom"; align?: "start" | "center" | "end" }) {
+  return (
+    <NotificationsPopover unread={unread} refresh={refresh} side={side} align={align}>
+      {(n) => {
+        const badge = bellBadge(n);
+        return (
+          <Button variant="ghost" size="icon-sm" className="relative" aria-label={n > 0 ? t("通知（{n} 条未读）", { n }) : t("通知")}>
+            <Bell />
+            {badge && (
+              <span
+                aria-hidden
+                data-slot="bell-badge"
+                className="absolute -top-0.5 -right-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-err-fg px-1 text-micro leading-none font-medium text-ink-inverse ring-2 ring-surface-2"
+              >
+                {badge}
+              </span>
+            )}
+          </Button>
+        );
+      }}
+    </NotificationsPopover>
   );
 }

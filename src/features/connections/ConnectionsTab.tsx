@@ -27,7 +27,7 @@ import { useConnectionActions } from "./useConnectionActions";
 import { t } from "@/lib/i18n";
 
 
-/** Sheet 的退场动画时长（src/components/ui/sheet.tsx 的 duration-180）。F5：抽屉关闭后先播完动画再卸载。 */
+/** Sheet 的退场动画时长（src/components/ui/sheet.tsx 的 duration-base（180ms））。F5：抽屉关闭后先播完动画再卸载。 */
 const DRAWER_EXIT_MS = 180;
 
 /**

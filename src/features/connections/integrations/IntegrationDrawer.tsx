@@ -7,6 +7,7 @@ import { canEdit as canEditRole, type Role } from "@/app/permissions";
 import { Drawer } from "@/components/Drawer";
 import { FormRow } from "@/components/FormRow";
 import { useDiscardGuard } from "@/components/useDiscardGuard";
+import { FormActions } from "@/components/FormActions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
@@ -122,8 +123,9 @@ export function IntegrationDrawer({
     }
   };
 
-  const footer = (
-    <div className="flex w-full items-center gap-2">
+  // 底栏（docs/ui-patterns.md）：让助手接着完善、绑定、删除都是辅助操作，靠左；「关闭」靠右
+  const footerStart = (
+    <>
       {can.edit && (
         <Button variant="ghost" disabled={opening} onClick={() => void refine()}>
           {opening ? <Spinner label={t("处理中…")} className="size-3.5" /> : <Sparkles />}
@@ -137,21 +139,22 @@ export function IntegrationDrawer({
           {t("绑定到 Agent…")}
         </Button>
       )}
-      <span className="ml-auto" />
       {can.remove && (
         <Button variant="ghost" className="text-err-fg" onClick={() => onDelete(resource)}>
           {t("删除")}
         </Button>
       )}
-      <Button variant="secondary" onClick={guard.requestClose}>
-        {t("关闭")}
-      </Button>
-    </div>
+    </>
+  );
+  const footer = (
+    <Button variant="secondary" onClick={guard.requestClose}>
+      {t("关闭")}
+    </Button>
   );
 
   return (
     <>
-      <Drawer open={open} onClose={guard.requestClose} busy={saving} eyebrow={t("系统集成")} title={resource.name} width={560} footer={footer}>
+      <Drawer open={open} onClose={guard.requestClose} busy={saving} eyebrow={t("系统集成")} title={resource.name} width={560} footer={footer} footerStart={footerStart}>
         <IntegrationStatusBar resource={resource} canEdit={can.edit} onPublish={() => setPublishMode("publish")} onUnpublish={() => setPublishMode("unpublish")} />
         <Tabs value={tab} onValueChange={(v) => setTab(v as IntegrationDrawerTab)} className="mt-3">
           <TabsList aria-label={t("详情分页")} className="-mx-5 mb-4 px-3">
@@ -194,12 +197,12 @@ export function IntegrationDrawer({
                     {(a11y) => <Textarea {...a11y} rows={3} value={draft.description} onChange={(e) => setDraft((x) => ({ ...x, description: e.target.value }))} />}
                   </FormRow>
                   <p className="m-0 text-caption text-ink-3">{t("地址、认证和动作请让集成构建助手修改。")}</p>
-                  <div>
+                  <FormActions>
                     <Button type="submit" size="sm" disabled={!dirty || !!error || saving}>
-                      {saving && <Spinner label={t("保存中")} className="size-3.5" />}
-                      {t("保存")}
+                      {saving && <Spinner aria-hidden className="size-3.5" />}
+                      {saving ? t("保存中…") : t("保存")}
                     </Button>
-                  </div>
+                  </FormActions>
                 </form>
               ) : (
                 d.description && <p className="m-0 text-ui whitespace-pre-wrap text-ink-2">{d.description}</p>

@@ -34,16 +34,16 @@ export function MemoryDrawerFooter({
   onCancel: () => void;
 }) {
   return (
-    <div className="flex w-full items-center justify-end gap-2">
+    <>
       {saveDisabledReason && <span className="text-caption text-ink-3">{saveDisabledReason}</span>}
       <Button variant="secondary" disabled={saving} onClick={onCancel}>
         {t("取消")}
       </Button>
       <Button type="submit" form="memory-form" disabled={!canSubmit} title={saveDisabledReason ?? undefined}>
-        {saving && <Spinner label={t("保存中")} className="size-3.5" />}
-        {t("保存")}
+        {saving && <Spinner aria-hidden className="size-3.5" />}
+        {saving ? t("保存中…") : t("保存")}
       </Button>
-    </div>
+    </>
   );
 }
 

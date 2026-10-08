@@ -94,8 +94,8 @@ export function EditorHeader(p: {
       {p.canEdit && (
         <span title={p.saveDisabledReason ?? undefined} className="inline-flex">
           <Button size="sm" variant={publishable ? "secondary" : "primary"} onClick={p.onSave} disabled={p.saving || !!p.saveDisabledReason}>
-            {p.saving && <Spinner label={t("保存中")} />}
-            {t("保存")}
+            {p.saving && <Spinner aria-hidden />}
+            {p.saving ? t("保存中…") : t("保存")}
           </Button>
         </span>
       )}

@@ -309,5 +309,5 @@ export function deleteCopy(item: Pick<LibraryItem, "kind" | "name" | "deletedAt"
       description: item.kind === "folder" ? t("目录里的内容一起移到回收站。30 天内可以在回收站恢复，之后自动彻底删除。") : t("30 天内可以在回收站恢复，之后自动彻底删除。"),
       confirmLabel: t("移到回收站"),
     };
-  return { title: t("删除？"), description: item.kind === "app" ? t("已发布的应用会先下线，删除后无法恢复。") : t("删除后无法恢复。"), confirmLabel: t("确认删除") };
+  return { title: t("删除？"), description: item.kind === "app" ? t("已发布的应用会先下线，删除后无法恢复。") : t("删除后无法恢复。"), confirmLabel: t("删除") };
 }

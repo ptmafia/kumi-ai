@@ -111,7 +111,7 @@ export function HistoryDrawer({
                       <span className="block text-caption text-ink-3">{t("存档于 {time}", { time: formatTime(v.createdAt) })}</span>
                       <span className="block text-ui text-ink-2">{versionSummary(changes)}</span>
                     </span>
-                    <ChevronDown aria-hidden className={cn("mt-0.5 size-4 text-ink-3 transition-transform duration-120", isOpen && "rotate-180")} />
+                    <ChevronDown aria-hidden className={cn("mt-0.5 size-4 text-ink-3 transition-transform duration-fast", isOpen && "rotate-180")} />
                   </button>
                   {isOpen && (
                     <div className="flex flex-col gap-3 border-t border-divider px-3 py-3">

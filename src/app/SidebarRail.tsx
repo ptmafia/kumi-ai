@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Bell, Clock, Compass, MoreHorizontal, PanelLeftOpen, Search, Settings } from "lucide-react";
+import { Clock, Compass, MoreHorizontal, PanelLeftOpen, Search, Settings } from "lucide-react";
 import { AppIcon } from "@/features/apps/AppIcon";
 import { PINNED_VISIBLE } from "@/features/apps/AppSidebarSection";
 import type { Bootstrap } from "../../shared/types";
@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
 import { SETTINGS_ENTRY, settingsEntryVisible } from "@/features/settings/nav";
 import { NewConversationButton } from "./NewConversationButton";
-import { NotificationsPopover } from "./NotificationsPopover";
+import { NotificationBell } from "./NotificationsPopover";
 import { searchShortcut } from "./search";
 import { teamNav } from "./sidebarNav";
 import { nextPendingSession, pendingApprovalCount } from "./sessions";
@@ -23,6 +23,7 @@ export function RailButton({
   keyshortcuts,
   hint,
   active = false,
+  toggle = false,
 }: {
   label: string;
   onClick: () => void;
@@ -30,6 +31,8 @@ export function RailButton({
   keyshortcuts?: string;
   hint?: string;
   active?: boolean;
+  /** 展开 / 收起切换按钮（SidebarFrame 切换后把焦点交给它） */
+  toggle?: boolean;
 }) {
   return (
     <Tooltip>
@@ -40,6 +43,7 @@ export function RailButton({
           aria-label={label}
           aria-current={active ? "page" : undefined}
           aria-keyshortcuts={keyshortcuts}
+          data-sidebar-toggle={toggle || undefined}
           onClick={onClick}
           className={cn("relative", active && "bg-selected text-ink hover:bg-selected")}
         >
@@ -58,7 +62,7 @@ const Divider = () => <span aria-hidden className="my-1 h-px w-6 shrink-0 bg-bor
 
 /**
  * 收起后的 48px 图标栏（不是浮在主区上的按钮——浮层按钮会盖住页面自己的控件）。分组与展开的侧栏一致（feat/sidebar）：
- * 顶部（展开、新会话、搜索、通知）→ 团队（按角色裁剪）→ 应用（固定的应用、探索应用）→ 底部「设置」。「最近」的会话收起时不显示。
+ * 顶部（展开、通知铃铛、新会话、搜索）→ 团队（按角色裁剪）→ 应用（固定的应用、探索应用）→ 底部「设置」。「最近」的会话收起时不显示。
  */
 export function SidebarRail({
   data,
@@ -78,21 +82,15 @@ export function SidebarRail({
   const pinned = [...(data.apps?.pinned ?? [])].sort((a, b) => a.position - b.position);
   return (
     <aside className="flex h-full w-12 shrink-0 flex-col items-center gap-1 overflow-y-auto bg-surface-2 py-2.5">
-      <RailButton label={t("展开侧栏")} onClick={onExpand}>
+      <RailButton label={t("展开侧栏")} onClick={onExpand} toggle>
         <PanelLeftOpen />
       </RailButton>
+      {/* 与展开时标题栏的铃铛一致：红点带数量，点开就地弹出通知面板 */}
+      <NotificationBell unread={data.unreadNotifications ?? 0} refresh={refresh} side="right" />
       <NewConversationButton role={data.workspace.role} variant="icon" />
       <RailButton label={t("搜索")} hint={shortcut.hint} keyshortcuts={shortcut.aria} onClick={onSearch}>
         <Search />
       </RailButton>
-      <NotificationsPopover unread={data.unreadNotifications ?? 0} refresh={refresh}>
-        {(n) => (
-          <Button variant="ghost" size="icon-sm" className="relative" aria-label={n > 0 ? t("通知（{n} 条未读）", { n }) : t("通知")}>
-            <Bell />
-            {n > 0 && <span aria-hidden className="absolute top-1 right-1 size-2 rounded-full bg-accent-ink" />}
-          </Button>
-        )}
-      </NotificationsPopover>
       {pending > 0 && (
         <RailButton
           label={t("{n} 项待确认", { n: pending })}

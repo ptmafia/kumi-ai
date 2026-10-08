@@ -105,13 +105,14 @@ export function AppConsentView({
           {t("固定到侧边栏")}
         </label>
       )}
-      <div className="flex items-center gap-2">
+      {/* 操作右对齐、取消在主按钮左边（docs/ui-patterns.md「按钮位置」） */}
+      <div className="flex items-center justify-end gap-2">
+        <Button variant="ghost" onClick={onCancel}>
+          {t("取消")}
+        </Button>
         <Button onClick={onConfirm} disabled={!ready || busy}>
           {busy && <Spinner label={t("处理中…")} className="size-3.5" />}
           {update ? t("确认并打开") : t("安装并打开")}
-        </Button>
-        <Button variant="ghost" onClick={onCancel}>
-          {t("取消")}
         </Button>
       </div>
     </div>

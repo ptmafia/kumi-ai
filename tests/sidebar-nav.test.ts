@@ -68,11 +68,34 @@ const order = (html: string, labels: string[]) => {
   assert.deepEqual([...at].sort((a, b) => a - b), at, `顺序应为 ${labels.join(" → ")}`);
 };
 
-test("侧栏分组：顶部（新会话、搜索、通知）→「团队」→「应用」→「最近」→ 底部设置；不再有「构建」", async () => {
+test("侧栏分组：标题栏（Kumi、通知铃铛、收起）→ 新会话、搜索 →「团队」→「应用」→「最近」→ 底部设置；不再有「构建」", async () => {
   const { Sidebar } = await import("../src/app/Sidebar.tsx");
   const html = renderToStaticMarkup(h(Sidebar, { data: fullBoot("owner"), route: { name: "home" }, refresh: noop, onCollapse: () => {}, onSignedOut: () => {}, onSearch: () => {} }));
-  order(html, ["新会话", "搜索", "通知", ">团队<", "Agent", "连接与能力", "资产库", "评估", ">应用<", "探索应用", ">最近<", "全部会话 ›", "真实会话", ">设置<"]);
+  order(html, [">Kumi<", 'aria-label="通知"', 'aria-label="收起侧栏"', "新会话", "搜索", ">团队<", "Agent", "连接与能力", "资产库", "评估", ">应用<", "探索应用", ">最近<", "全部会话 ›", "真实会话", ">设置<"]);
   assert.doesNotMatch(html, />构建</);
+  // 「通知」不再是主菜单里的一行（只剩标题栏的铃铛）
+  assert.doesNotMatch(html, /truncate">通知</);
+  assert.equal(html.match(/aria-label="通知/g)?.length, 1);
+});
+
+test("通知铃铛：没有未读时没有红点；有未读时红点显示数量（超过 9 显示 9+），读屏名字带未读数", async () => {
+  const { Sidebar } = await import("../src/app/Sidebar.tsx");
+  const { bellBadge } = await import("../src/app/notifications.ts");
+  assert.equal(bellBadge(0), null);
+  assert.equal(bellBadge(3), "3");
+  assert.equal(bellBadge(9), "9");
+  assert.equal(bellBadge(10), "9+");
+  const render = (n: number) =>
+    renderToStaticMarkup(h(Sidebar, { data: fullBoot("owner", { unreadNotifications: n }), route: { name: "home" }, refresh: noop, onCollapse: () => {}, onSignedOut: () => {}, onSearch: () => {} }));
+  assert.doesNotMatch(render(0), /data-slot="bell-badge"/);
+  assert.match(render(3), /aria-label="通知（3 条未读）"[\s\S]*?data-slot="bell-badge"[^>]*bg-err-fg[^>]*>3</);
+  assert.match(render(12), /aria-label="通知（12 条未读）"[\s\S]*?data-slot="bell-badge"[^>]*>9\+</);
+});
+
+test("窄屏抽屉里的侧栏不再放铃铛（顶部栏已经有一个）", async () => {
+  const { Sidebar } = await import("../src/app/Sidebar.tsx");
+  const html = renderToStaticMarkup(h(Sidebar, { data: fullBoot("owner"), route: { name: "home" }, refresh: noop, onCollapse: () => {}, onSignedOut: () => {}, onSearch: () => {}, bell: false }));
+  assert.doesNotMatch(html, /aria-label="通知/);
 });
 
 test("侧栏按角色裁剪：成员、查看者看不到「连接与能力」；查看者的「新会话」保留并说明为什么不能用", async () => {
@@ -92,7 +115,7 @@ test("收起的侧栏（图标栏）与展开时同一套分组：团队的四�
   const { SidebarRail } = await import("../src/app/SidebarRail.tsx");
   const rail = (role: string) => renderToStaticMarkup(tip(h(SidebarRail, { data: fullBoot(role), route: { name: "agents" }, refresh: noop, onExpand: () => {}, onSearch: () => {} })));
   const owner = rail("owner");
-  order(owner, ['aria-label="展开侧栏"', 'aria-label="新会话"', 'aria-label="搜索"', 'aria-label="通知"', 'aria-label="Agent"', 'aria-label="连接与能力"', 'aria-label="资产库"', 'aria-label="评估"', 'aria-label="探索应用"', 'aria-label="设置"']);
+  order(owner, ['aria-label="展开侧栏"', 'aria-label="通知"', 'aria-label="新会话"', 'aria-label="搜索"', 'aria-label="Agent"', 'aria-label="连接与能力"', 'aria-label="资产库"', 'aria-label="评估"', 'aria-label="探索应用"', 'aria-label="设置"']);
   assert.match(owner, /aria-current="page"[^>]*aria-label="Agent"|aria-label="Agent"[^>]*aria-current="page"/);
   const member = rail("member");
   assert.doesNotMatch(member, /连接与能力/);
@@ -121,9 +144,12 @@ test("有等你确认的会话时：侧栏顶部「待确认」带数量（与�
   });
   assert.equal(pendingApprovalCount(data.activeSessions), 2);
   const html = renderToStaticMarkup(tip(h(Sidebar, { data, route: { name: "home" }, refresh: noop, onCollapse: () => {}, onSignedOut: () => {}, onSearch: () => {} })));
-  order(html, ["通知", 'aria-label="2 项待确认"', ">团队<"]);
+  order(html, ['aria-label="通知"', "新会话", "搜索", 'aria-label="2 项待确认"', ">团队<"]);
   const rail = renderToStaticMarkup(tip(h(SidebarRail, { data, route: { name: "home" }, refresh: noop, onExpand: () => {}, onSearch: () => {} })));
-  order(rail, ['aria-label="通知"', 'aria-label="2 项待确认"', 'aria-label="Agent"']);
+  order(rail, ['aria-label="展开侧栏"', 'aria-label="通知"', 'aria-label="新会话"', 'aria-label="2 项待确认"', 'aria-label="Agent"']);
+  // 图标栏的铃铛与展开时一样有数量红点
+  const unread = renderToStaticMarkup(tip(h(SidebarRail, { data: { ...data, unreadNotifications: 4 }, route: { name: "home" }, refresh: noop, onExpand: () => {}, onSearch: () => {} })));
+  assert.match(unread, /aria-label="通知（4 条未读）"[\s\S]*?data-slot="bell-badge"[^>]*>4</);
 });
 
 test("「待确认」点了去最近一个在等确认的会话", async () => {

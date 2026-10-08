@@ -385,7 +385,7 @@ function AgentEditorView({ data, agentId, section, refresh, found }: EditorProps
             }}
             className={cn(
               "min-w-0 flex-col bg-surface-2",
-              narrow ? (debugOpen ? "fixed inset-0 z-40 flex" : "hidden") : "flex flex-1 border-l border-border-soft",
+              narrow ? (debugOpen ? "fixed inset-0 z-40 flex motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-4 motion-safe:duration-base motion-safe:ease-standard" : "hidden") : "flex flex-1 border-l border-border-soft",
             )}
           >
             <DebugPanel

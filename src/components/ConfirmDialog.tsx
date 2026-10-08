@@ -88,7 +88,7 @@ export function ConfirmDialog({
   onClose,
   title,
   description,
-  confirmLabel = t("确认删除"),
+  confirmLabel = t("删除"),
   cancelLabel = t("取消"),
   errorPrefix = "",
   successMessage,

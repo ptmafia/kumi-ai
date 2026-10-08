@@ -37,8 +37,6 @@ const dict: Record<string, string> = {
   "工作空间": "Workspaces",
   "当前": "Current",
   "新建工作空间": "New workspace",
-  "模型 · 成员 · API Key · 执行服务": "Models · Members · API keys · Execution service",
-  "模型连接 · 数据与存储": "Model connections · Data & storage",
   "每个工作空间独立保存 Agent、凭据、记忆与会话。": "Each workspace keeps its own agents, credentials, memory and conversations.",
   "工作空间名称": "Workspace name",
   "取消": "Cancel",

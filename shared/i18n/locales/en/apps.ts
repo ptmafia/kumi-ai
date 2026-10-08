@@ -257,5 +257,7 @@ const dict: Record<string, string> = {
   "还给 Agent 提供 {n} 个工具。": "It also gives agents {n} tools.",
   "更多（{n}）": "More ({n})",
   "更多应用（{n}）": "More apps ({n})",
+  "这个应用没有保存源码，Agent 从已发布的页面起步重建项目。": "This app has no saved source. The agent rebuilds the project from the published pages.",
+  "会在新会话里接着改：这个应用没有保存源码，Agent 从已发布的页面起步重建项目，再按你的要求改。": "Changes continue in a new conversation. This app has no saved source, so the agent rebuilds the project from the published pages, then makes your changes.",
 };
 export default dict;

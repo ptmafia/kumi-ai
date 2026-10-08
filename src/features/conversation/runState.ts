@@ -5,6 +5,7 @@
  * 与当前状态的 epoch 不一致（订阅已经过期——例如"重新连接"触发了新的 reset，旧订阅还在回放）
  * 时整条事件被原样丢弃，避免过期订阅的回放污染当前这一代状态。
  */
+import { stripAttachmentsBlock, type AttachmentRef } from "../../../shared/attachments";
 import type { ChatMessage } from "../../../shared/types";
 import type { ErrorKind, LiveNotice, LiveTool, PendingApproval, QueuedItem } from "./types";
 import { joinList, locale, t } from "@/lib/i18n";
@@ -42,6 +43,10 @@ export type LiveState = {
   epoch: number;
   /** 已发送但还没收到落库的 message_saved 确认的用户输入，用于乐观显示（Task 9 消费） */
   pendingUser: string | null;
+  /** 随待发送输入一起发出的附件（已上传好的）：乐观显示在用户气泡里，不等服务端保存 */
+  pendingAttachments: AttachmentRef[] | null;
+  /** 运行当前所处的阶段（run_phase 事件）："sandbox" = 正在准备沙箱；null = 没有特别的阶段（显示「正在思考…」） */
+  phase: string | null;
   /** 运行中排队的插话，queue_updated 每次整体覆盖；运行结束清空 */
   queue: QueuedItem[];
   /** 事件连接断了、正在自动重连（F1）：会话页显示一行安静的"重新连接中…"，不是错误 */
@@ -55,7 +60,7 @@ export type LiveState = {
 export type LiveAction =
   | { type: "reset"; messages: ChatMessage[]; runId: string | null }
   | { type: "messages"; messages: ChatMessage[] }
-  | { type: "sending"; input: string }
+  | { type: "sending"; input: string; attachments?: AttachmentRef[] }
   | { type: "sent"; runId: string; input: string }
   | { type: "sendFailed"; input: string; message: string }
   | { type: "streamLost"; message: string }
@@ -77,6 +82,8 @@ export const initialLive = (messages: ChatMessage[], runId: string | null): Live
   cursor: 0,
   epoch: 0,
   pendingUser: null,
+  pendingAttachments: null,
+  phase: null,
   queue: [],
   reconnecting: false,
   interrupted: null,
@@ -88,7 +95,8 @@ const COMPACTED = t("较早的对话已压缩为摘要");
 /** 最后一条用户消息的文本（trim 后）；没有用户消息时为 null。判断"某段输入是否已经落库"都用它。 */
 export function lastUserText(messages: ChatMessage[]): string | null {
   const m = messages.filter((x) => x.role === "user").at(-1);
-  return m ? (m.content ?? "").trim() : null;
+  // 带附件的消息正文后面拼着附件清单块：比较的是用户原文
+  return m ? stripAttachmentsBlock(m.content ?? "").text.trim() : null;
 }
 
 export function liveReducer(s: LiveState, a: LiveAction): LiveState {
@@ -98,11 +106,11 @@ export function liveReducer(s: LiveState, a: LiveAction): LiveState {
     case "messages": {
       // 重新拉取（运行结束 / 断线 / 发送失败后重新同步）时，待发送的那条已经落库：不再乐观显示
       const landed = s.pendingUser !== null && lastUserText(a.messages) === s.pendingUser.trim();
-      return { ...s, messages: a.messages, pendingUser: landed ? null : s.pendingUser };
+      return { ...s, messages: a.messages, pendingUser: landed ? null : s.pendingUser, pendingAttachments: landed ? null : s.pendingAttachments };
     }
     case "sending":
       // 上一次的错误与提示要清掉，否则发送期间它们会被 buildTurns 挪到 pending 轮里再显示一次
-      return { ...s, pendingUser: a.input, error: null, errorKind: null, notices: [], interrupted: null };
+      return { ...s, pendingUser: a.input, pendingAttachments: a.attachments?.length ? a.attachments : null, error: null, errorKind: null, notices: [], interrupted: null, phase: null };
     case "sent":
       return { ...s, runId: a.runId, running: true, partial: "", tools: {}, approvals: [], notices: [], queue: [], error: null, errorKind: null, lastInput: a.input, cursor: 0, epoch: s.epoch + 1, reconnecting: false, interrupted: null, replay: false };
     case "sendFailed":
@@ -138,6 +146,7 @@ function reduceEvent(s: LiveState, e: RunEvent): LiveState {
         messages: exists ? s.messages : [...s.messages, d as ChatMessage],
         partial: d.role === "assistant" ? "" : s.partial,
         pendingUser: d.role === "user" ? null : s.pendingUser,
+        pendingAttachments: d.role === "user" ? null : s.pendingAttachments,
       };
     }
     case "tool_started":
@@ -167,6 +176,8 @@ function reduceEvent(s: LiveState, e: RunEvent): LiveState {
       return s.approvals.some((x) => x.actionId === d.actionId) ? s : { ...s, approvals: [...s.approvals, d as PendingApproval] };
     case "approval_decided":
       return { ...s, approvals: s.approvals.filter((x) => x.actionId !== d.actionId) };
+    case "run_phase":
+      return { ...s, phase: typeof d.phase === "string" ? d.phase : null };
     case "queue_updated":
       return { ...s, queue: Array.isArray(d.items) ? (d.items as QueuedItem[]) : [] };
     case "context_compacted":
@@ -181,7 +192,7 @@ function reduceEvent(s: LiveState, e: RunEvent): LiveState {
       return addNotice(s, `notice-${e.id}`, "warn", text);
     }
     case "run_finished": {
-      const base = { ...s, running: false, partial: "", approvals: [] as PendingApproval[], pendingUser: null, queue: [] as QueuedItem[], reconnecting: false };
+      const base = { ...s, running: false, partial: "", approvals: [] as PendingApproval[], pendingUser: null, pendingAttachments: null, phase: null, queue: [] as QueuedItem[], reconnecting: false };
       if (d.status === "cancelled") return addNotice(base, `notice-${e.id}`, "info", d.error || t("已停止运行"));
       if (d.status === "interrupted") return { ...base, interrupted: interruptedText(d.error) };
       return { ...base, error: d.error || null, errorKind: d.error ? "run" : null };

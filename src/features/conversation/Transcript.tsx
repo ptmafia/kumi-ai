@@ -71,6 +71,10 @@ export type TranscriptData = {
   onLabel?: (turn: Turn) => void;
   /** 用户消息里图片的可显示地址（按条目 id + 内容块 index），没有则显示占位 */
   imageSrc?: (entryId: string, index: number) => string | undefined;
+  /** 用户消息里图片附件的可显示地址（按 upload id），没有则显示占位 */
+  fileSrc?: (uploadId: string) => string | undefined;
+  /** 运行当前的阶段（run_phase）：「正在思考…」换成具体在做什么 */
+  phase?: string | null;
   /** 下载用户消息里的附件 */
   onDownloadFile?: (uploadId: string, name: string) => void;
   /** 下载保存到资产库的文件资产 */
@@ -145,6 +149,7 @@ type TurnViewProps = {
   liveStepIds: ReadonlySet<string>;
   activeArtifact?: string | null;
   imageSrc?: TranscriptData["imageSrc"];
+  fileSrc?: TranscriptData["fileSrc"];
   /** 对应回调是否存在（存在与否决定控件显不显示；调用走 cb） */
   canSwitch: boolean;
   canEditResend: boolean;
@@ -307,6 +312,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
             images={t.user.images}
             imageSrc={v.imageSrc ? (i) => v.imageSrc!(t.user!.id, i) : undefined}
             files={t.user.files}
+            fileSrc={v.fileSrc}
             onDownloadFile={v.canDownloadFile ? cb.downloadFile : undefined}
           />
         </MessageBoundary>
@@ -370,6 +376,7 @@ export function Transcript(p: TranscriptProps) {
           liveStepIds={p.liveStepIds}
           activeArtifact={p.activeArtifact}
           imageSrc={p.imageSrc}
+          fileSrc={p.fileSrc}
           canSwitch={!!p.onSwitchBranch}
           canEditResend={!!p.onEditResend}
           canLabel={!!p.onLabel}
@@ -392,7 +399,7 @@ export function Transcript(p: TranscriptProps) {
         />
       ))}
       {p.running && p.reconnecting && <ReconnectingLine />}
-      {p.running && !p.busy && <Thinking />}
+      {p.running && !p.busy && <Thinking phase={p.phase} />}
       {!turns.length && !p.running && (
         <EmptyState compact title={agent ? tr("和{name}开始会话", { name: agent.name }) : tr("开始会话")} description={agent?.data.description || undefined} />
       )}

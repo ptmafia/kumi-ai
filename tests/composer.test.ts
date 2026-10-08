@@ -108,3 +108,56 @@ test("发送键（日文评审 #41）：mod-enter 时 ⌘/Ctrl+Enter 发送、En
   assert.equal(sendHint("mod-enter", true), "⌘+Enter 发送 · Enter 换行");
   assert.equal(sendHint("mod-enter", false), "Ctrl+Enter 发送 · Enter 换行");
 });
+
+/** 发送按钮那个标签上有没有 disabled 属性（class 里的 disabled: 变体不算） */
+const sendDisabled = (html: string) => {
+  const tag = html.match(/<button[^>]*aria-label="发送"[^>]*>/)?.[0];
+  assert.ok(tag, "应有发送按钮");
+  return / disabled=""/.test(tag!);
+};
+
+test("Composer 附件：上传中显示进度与「附件上传中」提示，发送按钮不可用；全部上传成功后才能发送", () => {
+  const uploading = render({
+    mode: "idle",
+    value: "看看这张图",
+    attachments: [{ id: "a1", name: "shot.png", mimeType: "image/png", size: 2048, previewUrl: "blob:local-1", status: "uploading", progress: 0.4 }],
+    onAttach: noop,
+    onRemoveAttachment: noop,
+  });
+  assert.match(uploading, /<img[^>]*src="blob:local-1"/, "图片立刻显示本地缩略图");
+  assert.match(uploading, /role="progressbar"[^>]*aria-valuenow="40"/);
+  assert.match(uploading, /附件上传中/);
+  assert.equal(sendDisabled(uploading), true);
+  const done = render({
+    mode: "idle",
+    value: "看看这张图",
+    attachments: [{ id: "a1", name: "shot.png", mimeType: "image/png", size: 2048, previewUrl: "blob:local-1", status: "done", uploadId: "up_0123456789abcdef0123" }],
+    onAttach: noop,
+    onRemoveAttachment: noop,
+  });
+  assert.doesNotMatch(done, /附件上传中/);
+  assert.equal(sendDisabled(done), false, "全部上传成功后发送按钮可用");
+});
+
+test("Composer 附件：上传失败显示原因与「重试」「移除」，发送按钮不可用；附件都传好但没有文字时仍不能发送（要说点什么）", () => {
+  const failed = render({
+    mode: "idle",
+    value: "看看",
+    attachments: [{ id: "a2", name: "报表.xlsx", mimeType: "application/vnd.ms-excel", size: 4096, status: "error", error: "网络连接失败，请检查网络后重试" }],
+    onAttach: noop,
+    onRemoveAttachment: noop,
+    onRetryAttachment: noop,
+  });
+  assert.match(failed, /网络连接失败，请检查网络后重试/);
+  assert.match(failed, /aria-label="重试上传 报表\.xlsx"/);
+  assert.match(failed, /aria-label="移除附件 报表\.xlsx"/);
+  assert.equal(sendDisabled(failed), true);
+  const onlyFile = render({
+    mode: "idle",
+    value: "",
+    attachments: [{ id: "a3", name: "a.pdf", mimeType: "application/pdf", size: 10, status: "done", uploadId: "up_0123456789abcdef0124" }],
+    onAttach: noop,
+    onRemoveAttachment: noop,
+  });
+  assert.equal(sendDisabled(onlyFile), true);
+});

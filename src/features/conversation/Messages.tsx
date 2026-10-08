@@ -1,6 +1,8 @@
-import { memo } from "react";
-import { formatBytes } from "../../../shared/attachments";
-import { BookOpen, BookmarkCheck, BookmarkPlus, FileText, Gauge, RotateCcw } from "lucide-react";
+import { memo, useState } from "react";
+import { formatBytes, isPreviewImage } from "../../../shared/attachments";
+import { BookOpen, BookmarkCheck, BookmarkPlus, Download, Gauge, RotateCcw } from "lucide-react";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { AttachmentIcon } from "./AttachmentIcon";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import ReactMarkdown, { defaultUrlTransform, type Components, type UrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -38,9 +40,17 @@ export type UserMessageProps = {
   /** 随消息上传的文件；onDownloadFile 按 id 下载 */
   files?: { id: string; name: string; mimeType: string; size: number }[];
   onDownloadFile?: (id: string, name: string) => void;
+  /** 图片附件的可显示地址（刚发送时是本地预览，之后是服务端预览取回的 blob:）；还没取到时显示占位 */
+  fileSrc?: (uploadId: string) => string | undefined;
 };
 
-export function UserMessage({ text, skill, createdAt, siblings, label, onSwitch, onEdit, onLabel, images, imageSrc, files, onDownloadFile }: UserMessageProps) {
+export function UserMessage({ text, skill, createdAt, siblings, label, onSwitch, onEdit, onLabel, images, imageSrc, files, onDownloadFile, fileSrc }: UserMessageProps) {
+  const [zoomed, setZoomed] = useState<{ id: string; name: string } | null>(null);
+  const imageFiles = (files ?? []).filter((f) => isPreviewImage(f.mimeType));
+  const otherFiles = (files ?? []).filter((f) => !isPreviewImage(f.mimeType));
+  // 图片附件已经显示成缩略图：模型连接支持图片时同一张图也作为图片块存在消息里，不再重复显示
+  const blockImages = imageFiles.length ? [] : (images ?? []);
+  const zoomSrc = zoomed ? fileSrc?.(zoomed.id) : undefined;
   // 没有 onSwitch（查看者、归档、运行中）时不显示切换器：点了没反应比不显示更糟（评审 M5）
   const many = !!siblings && siblings.total > 1 && !!onSwitch;
   const go = (delta: number) => {
@@ -51,9 +61,37 @@ export function UserMessage({ text, skill, createdAt, siblings, label, onSwitch,
   return (
     <div className="group flex flex-col items-end gap-1">
       {label && <span className="rounded-xs bg-surface-2 px-1.5 py-0.5 text-micro text-ink-3">{label}</span>}
-      {!!images?.length && (
+      {imageFiles.length > 0 && (
         <div className="flex max-w-[80%] flex-wrap justify-end gap-1.5">
-          {images.map((img) => {
+          {imageFiles.map((f) => {
+            const src = fileSrc?.(f.id);
+            return src ? (
+              <button
+                key={f.id}
+                type="button"
+                aria-label={t("查看大图 {name}", { name: f.name })}
+                title={f.name}
+                onClick={() => setZoomed({ id: f.id, name: f.name })}
+                className="overflow-hidden rounded-lg border border-border-soft outline-none focus-visible:shadow-focus"
+              >
+                <img src={src} alt={f.name} className="block max-h-48 max-w-full object-contain" style={{ maxWidth: "min(100%, 320px)" }} />
+              </button>
+            ) : (
+              <span
+                key={f.id}
+                data-attachment-loading
+                title={f.name}
+                className="flex size-24 animate-pulse items-center justify-center rounded-lg border border-border-soft bg-surface-2"
+              >
+                <AttachmentIcon name={f.name} mimeType={f.mimeType} className="size-5 text-ink-4" />
+              </span>
+            );
+          })}
+        </div>
+      )}
+      {blockImages.length > 0 && (
+        <div className="flex max-w-[80%] flex-wrap justify-end gap-1.5">
+          {blockImages.map((img) => {
             const src = imageSrc?.(img.index);
             return src ? (
               <img key={img.index} src={src} alt={t("图片 {n}", { n: img.index })} className="max-h-48 max-w-full rounded-lg border border-border-soft object-contain" />
@@ -63,9 +101,9 @@ export function UserMessage({ text, skill, createdAt, siblings, label, onSwitch,
           })}
         </div>
       )}
-      {!!files?.length && (
+      {otherFiles.length > 0 && (
         <div className="flex max-w-[80%] flex-wrap justify-end gap-1.5">
-          {files.map((f) => (
+          {otherFiles.map((f) => (
             <button
               key={f.id}
               type="button"
@@ -73,15 +111,36 @@ export function UserMessage({ text, skill, createdAt, siblings, label, onSwitch,
               title={t("下载 {name}", { name: f.name })}
               disabled={!onDownloadFile}
               onClick={() => onDownloadFile?.(f.id, f.name)}
-              className="flex max-w-60 items-center gap-1.5 rounded-lg border border-border-soft bg-surface px-2.5 py-1.5 text-caption text-ink-2 hover:bg-surface-2"
+              className="flex w-56 max-w-full items-center gap-2.5 rounded-lg border border-border-soft bg-surface py-1.5 pl-1.5 pr-2.5 text-left hover:bg-surface-2 disabled:hover:bg-surface"
             >
-              <FileText className="size-3.5 shrink-0 text-ink-3" />
-              <span className="truncate">{f.name}</span>
-              <span className="shrink-0 text-ink-3">{formatBytes(f.size)}</span>
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-surface-2">
+                <AttachmentIcon name={f.name} mimeType={f.mimeType} className="size-4.5 text-ink-3" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-caption text-ink">{f.name}</span>
+                <span className="block text-micro text-ink-3">{formatBytes(f.size)}</span>
+              </span>
             </button>
           ))}
         </div>
       )}
+      <Dialog open={!!zoomed} onOpenChange={(o) => !o && setZoomed(null)}>
+        <DialogContent className="w-auto max-w-[min(92vw,1200px)] items-center p-3 pt-11">
+          <DialogTitle className="absolute top-3.5 left-4 max-w-[70%] truncate text-ui font-medium">{zoomed?.name}</DialogTitle>
+          <DialogDescription className="sr-only">{t("附件图片预览")}</DialogDescription>
+          {zoomSrc && <img src={zoomSrc} alt={zoomed?.name ?? ""} className="max-h-[78vh] max-w-full rounded-md object-contain" />}
+          {zoomed && onDownloadFile && (
+            <button
+              type="button"
+              onClick={() => onDownloadFile(zoomed.id, zoomed.name)}
+              className="absolute top-3.5 right-12 inline-flex h-7 items-center gap-1 rounded-sm px-2 text-caption text-ink-3 hover:bg-hover hover:text-ink"
+            >
+              <Download className="size-3.5" />
+              {t("下载")}
+            </button>
+          )}
+        </DialogContent>
+      </Dialog>
       {text && (
         <div className="max-w-[80%] rounded-xl rounded-br-xs bg-user-bubble px-3.5 py-2 text-body whitespace-pre-wrap break-words text-ink">
           {skill && text.startsWith(`/${skill}`) ? (
@@ -277,11 +336,13 @@ export const AssistantText = memo(function AssistantText({
   );
 });
 
-export function Thinking() {
+/** 运行中、还没有输出时的提示：有明确的阶段（run_phase）时说清楚在做什么，否则是「正在思考…」 */
+export function Thinking({ phase }: { phase?: string | null }) {
+  const text = phase === "sandbox" ? t("正在准备沙箱…") : t("正在思考…");
   return (
-    <div className="flex items-center gap-2 text-ui text-ink-3">
-      <Spinner label={t("正在思考")} className="size-3.5" />
-      {t("正在思考…")}
+    <div className="flex items-center gap-2 text-ui text-ink-3" data-run-phase={phase ?? undefined}>
+      <Spinner label={text} className="size-3.5" />
+      {text}
     </div>
   );
 }

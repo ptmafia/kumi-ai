@@ -8,7 +8,8 @@
 import { downloadFileAsset } from "../assets/FileAssetPreview";
 import { createElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { api, apiFetch, patch, post } from "@/api";
+import { api, apiFetch, del, patch, post } from "@/api";
+import { isPreviewImage, type AttachmentRef } from "../../../shared/attachments";
 import { onAppEvent } from "@/lib/appEvents";
 import type { AgentConfig, Bootstrap, Resource, Session } from "../../../shared/types";
 import { canEdit as canEditRole } from "@/app/permissions";
@@ -21,9 +22,10 @@ import { INTERRUPTED_TEXT, buildTurns, lastSettledRun, stabilizeTurns, stepArtif
 import { takeOutbox } from "./outbox";
 import { sessionTitle } from "./stats";
 import { commandRequest, commandsFor, looksLikeCommand } from "./slash";
-import type { ComposerAttachment } from "./Composer";
+import { attachmentsBlocker, type ComposerAttachment } from "./Composer";
+import { uploadAttachment } from "./uploads";
 import { draftKey, usePersistentDraft } from "./drafts";
-import { useEntryImages } from "./useEntryImages";
+import { useEntryImages, useUploadPreviews } from "./useEntryImages";
 import type { ApprovalView, ConversationArtifacts, TranscriptData } from "./Transcript";
 import type { PendingApproval, Turn } from "./types";
 import { useRunStream, type SessionDetail } from "./useRunStream";
@@ -34,15 +36,6 @@ const contentOf = (r: Resource) => (r.data as { content: string }).content;
 /** 附件上限（与 server/engine/uploads.ts 的 FILE_MAX_COUNT / FILE_MAX_BYTES 同值，这里只是先一步提示） */
 const FILE_MAX_COUNT = 8;
 const FILE_MAX_BYTES = 20 * 1024 * 1024;
-
-function readAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => resolve(String(r.result));
-    r.onerror = () => reject(r.error ?? new Error(t("读取文件失败")));
-    r.readAsDataURL(file);
-  });
-}
 
 /** M2：自动命名与第一次运行并行，运行先结束时隔几秒再刷新一次 bootstrap 拿新标题 */
 const TITLE_REFRESH_DELAY_MS = 4000;
@@ -60,8 +53,15 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   const [sending, setSending] = useState(false);
   /** 正在编辑重发的历史用户消息（spec Phase 5）：发送时走 resend，而不是普通 send */
   const [editing, setEditing] = useState<{ entryId: string; text: string } | null>(null);
-  /** 待随下一条消息发送的图片附件（spec Phase 8） */
+  /** 输入框里的附件：选好就开始上传（显示进度），全部传好才能发送，随下一条消息发出 */
   const [attachments, setAttachments] = useState<ComposerAttachment[]>([]);
+  const attachmentsRef = useRef(attachments);
+  attachmentsRef.current = attachments;
+  /** 本地附件 id → 文件（重试上传用）与进行中上传的中止函数 */
+  const attachedFiles = useRef(new Map<string, File>());
+  const uploadAborts = useRef(new Map<string, () => void>());
+  /** 已发出的附件：upload id → 本地预览地址。气泡里先用它显示，不等服务端取回 */
+  const [localPreviews, setLocalPreviews] = useState<ReadonlyMap<string, string>>(new Map());
   /** M4：页头就地改名成功那一刻 bootstrap 里的旧名；bootstrap 刷新回来（名字变了）后清掉 */
   const [staleBootName, setStaleBootName] = useState<string | null>(null);
   const label = useToolLabeler(data.resources);
@@ -134,12 +134,25 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   const { live, send, sendCommand, resend, navigate, setLabel, load, steer, cancelQueued, stop, dismissApproval } = stream;
 
   const doSend = useCallback(
-    (input: string, files?: { name: string; data: string; mimeType: string }[]) =>
+    (input: string, sent?: ComposerAttachment[]) =>
       sendWithResync(
         {
           send: async (text) => {
-            const r = await send(text, files);
-            if (r.ok && files?.length) setAttachments([]);
+            const refs: AttachmentRef[] | undefined = sent?.length
+              ? sent.map((a) => ({ id: a.uploadId!, name: a.name, mimeType: a.mimeType, size: a.size }))
+              : undefined;
+            const r = await send(text, refs);
+            if (r.ok && sent?.length) {
+              // 发出去了：本地预览交给气泡继续用，输入框清空
+              setLocalPreviews((m) => {
+                const next = new Map(m);
+                for (const a of sent) if (a.previewUrl && a.uploadId) next.set(a.uploadId, a.previewUrl);
+                return next;
+              });
+              const ids = new Set(sent.map((a) => a.id));
+              for (const id of ids) attachedFiles.current.delete(id);
+              setAttachments((cur) => cur.filter((a) => !ids.has(a.id)));
+            }
             return r;
           },
           load,
@@ -153,42 +166,88 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
       ),
     [send, load, quietRefresh],
   );
+  const patchAttachment = (id: string, change: Partial<ComposerAttachment>) =>
+    setAttachments((cur) => cur.map((a) => (a.id === id ? { ...a, ...change } : a)));
+  const startUpload = useCallback(
+    (id: string, file: File) => {
+      patchAttachment(id, { status: "uploading", progress: 0, error: undefined });
+      const h = uploadAttachment(sessionId, file, (progress) => patchAttachment(id, { progress }));
+      uploadAborts.current.set(id, h.abort);
+      h.promise
+        .then(
+          (ref) => {
+            // 传完之前已经被移除：服务端那份待发送附件也删掉
+            if (!attachedFiles.current.has(id)) return void del(`/sessions/${sessionId}/uploads/${ref.id}`).catch(() => {});
+            patchAttachment(id, { status: "done", progress: 1, uploadId: ref.id });
+          },
+          (e: Error & { aborted?: boolean }) => {
+            if (!e.aborted) patchAttachment(id, { status: "error", error: e.message });
+          },
+        )
+        .finally(() => uploadAborts.current.delete(id));
+    },
+    [sessionId],
+  );
   const attach = useCallback(
     (files: File[]) => {
-      void (async () => {
-        const next: ComposerAttachment[] = [];
-        for (const f of files) {
-          if (f.size > FILE_MAX_BYTES) {
-            toast.error(t("文件「{name}」超过 20 MB", { name: f.name }));
-            continue;
-          }
-          try {
-            next.push({
-              id: Math.random().toString(36).slice(2),
-              name: f.name || "file",
-              mimeType: f.type || "application/octet-stream",
-              dataUrl: await readAsDataUrl(f),
-              size: f.size,
-            });
-          } catch (e) {
-            toast.error((e as Error).message);
-          }
+      const next: ComposerAttachment[] = [];
+      let count = attachmentsRef.current.length;
+      for (const f of files) {
+        if (f.size > FILE_MAX_BYTES) {
+          toast.error(t("文件「{name}」超过 20 MB", { name: f.name }));
+          continue;
         }
-        if (!next.length) return;
-        setAttachments((cur) => {
-          const merged = [...cur, ...next];
-          if (merged.length > FILE_MAX_COUNT) toast.error(t("一条消息最多带 {n} 个附件", { n: FILE_MAX_COUNT }));
-          return merged.slice(0, FILE_MAX_COUNT);
+        if (count >= FILE_MAX_COUNT) {
+          toast.error(t("一条消息最多带 {n} 个附件", { n: FILE_MAX_COUNT }));
+          break;
+        }
+        count++;
+        const mimeType = f.type || "application/octet-stream";
+        next.push({
+          id: Math.random().toString(36).slice(2),
+          name: f.name || "file",
+          mimeType,
+          size: f.size,
+          status: "uploading",
+          ...(isPreviewImage(mimeType) ? { previewUrl: URL.createObjectURL(f) } : {}),
         });
-      })();
+        attachedFiles.current.set(next.at(-1)!.id, f);
+      }
+      if (!next.length) return;
+      setAttachments((cur) => [...cur, ...next]);
+      for (const a of next) startUpload(a.id, attachedFiles.current.get(a.id)!);
+    },
+    [startUpload],
+  );
+  const removeAttachment = useCallback(
+    (id: string) => {
+      const a = attachmentsRef.current.find((x) => x.id === id);
+      attachedFiles.current.delete(id);
+      uploadAborts.current.get(id)?.();
+      if (a?.uploadId) void del(`/sessions/${sessionId}/uploads/${a.uploadId}`).catch(() => {});
+      if (a?.previewUrl) URL.revokeObjectURL(a.previewUrl);
+      setAttachments((cur) => cur.filter((x) => x.id !== id));
+    },
+    [sessionId],
+  );
+  const retryAttachment = useCallback(
+    (id: string) => {
+      const f = attachedFiles.current.get(id);
+      if (f) startUpload(id, f);
+    },
+    [startUpload],
+  );
+  // 离开会话：中止还在传的附件，释放本地预览
+  const localPreviewsRef = useRef(localPreviews);
+  localPreviewsRef.current = localPreviews;
+  useEffect(
+    () => () => {
+      for (const abort of uploadAborts.current.values()) abort();
+      for (const a of attachmentsRef.current) if (a.previewUrl) URL.revokeObjectURL(a.previewUrl);
+      for (const u of localPreviewsRef.current.values()) URL.revokeObjectURL(u);
     },
     [],
   );
-  /** dataUrl → 服务端要的 { name, data(base64), mimeType } */
-  const filesToSend = () =>
-    attachments.length
-      ? attachments.map((a) => ({ name: a.name, data: a.dataUrl.slice(a.dataUrl.indexOf(",") + 1), mimeType: a.mimeType }))
-      : undefined;
   /** 下载用户消息里的附件：要带工作空间头，<a href> 带不了，fetch 成 blob 再触发下载 */
   const downloadFile = useCallback(
     (uploadId: string, name: string) => {
@@ -243,6 +302,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
         error: live.error,
         errorKind: live.errorKind,
         pendingUser: live.pendingUser,
+        pendingAttachments: live.pendingAttachments,
         interrupted: live.interrupted,
         lastRun,
         label,
@@ -279,6 +339,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   }, [live.messages, sessionArtifacts, pendingPages, artifactsLoaded]);
   const liveStepIds = useMemo(() => new Set(Object.keys(live.tools)), [live.tools]);
   const imageSrc = useEntryImages(sessionId, turns);
+  const fileSrc = useUploadPreviews(sessionId, turns, localPreviews);
 
   const bootSession = data.sessions.find((s) => s.id === sessionId);
   const bootName = bootSession?.name;
@@ -351,6 +412,8 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     reconnecting: live.reconnecting,
     onContinue: continueRun,
     imageSrc,
+    fileSrc,
+    phase: live.phase,
     onDownloadFile: downloadFile,
     onDownloadAsset: (assetId: string, name: string) => downloadFileAsset(assetId, name),
     onSaveMessage: canEdit ? saveMessage : undefined,
@@ -396,7 +459,8 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     editing: editing ? { text: editing.text, onCancel: () => { setEditing(null); setDraft(""); } } : null,
     attachments,
     onAttach: canEdit ? attach : undefined,
-    onRemoveAttachment: (id: string) => setAttachments((cur) => cur.filter((a) => a.id !== id)),
+    onRemoveAttachment: removeAttachment,
+    onRetryAttachment: retryAttachment,
     onSend: () => {
       const text = draft.trim();
       if (editing) {
@@ -418,7 +482,10 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
           toast.error(t("没有这个模板或技能：{name}", { name: text.split(/\s/)[0] }));
           return;
         }
-        void doSend(text, filesToSend());
+        // 附件还没全部传好时发送按钮不可用；键盘等路径再兜一次
+        const blocker = attachmentsBlocker(attachments);
+        if (blocker) return void toast.error(blocker);
+        void doSend(text, attachments.length ? attachments : undefined);
         return;
       }
       if (attachments.length) {

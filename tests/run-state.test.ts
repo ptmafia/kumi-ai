@@ -222,3 +222,31 @@ test("Phase 9：run_notice 事件变成一条提示（默认 warn，可指定 in
   assert.deepEqual(s.notices.map((n) => n.tone), ["warn", "info"]);
   assert.match(s.notices[0].text, /沙箱不可用/);
 });
+
+test("附件：sending 带上附件时乐观显示在 pending 用户消息里；message_saved 后清空", async () => {
+  const { buildTurns } = await import("../src/features/conversation/model.ts");
+  const files = [{ id: "up_0123456789abcdef0123", name: "shot.png", mimeType: "image/png", size: 2048 }];
+  const s0 = liveReducer(initialLive([], null), { type: "sending", input: "看图", attachments: files });
+  assert.deepEqual(s0.pendingAttachments, files);
+  const turns = buildTurns({ messages: [], running: false, partial: "", tools: {}, approvals: [], notices: [], error: null, label: (n: string) => ({ kind: "tool", kindLabel: "", name: n }) as any, pendingUser: s0.pendingUser, pendingAttachments: s0.pendingAttachments });
+  assert.deepEqual(turns.at(-1)?.user?.files, files);
+  const msg = { id: "u1", role: "user", content: "看图", data: {}, runId: "r1", createdAt: 1 };
+  const s1 = liveReducer(s0, { type: "event", event: { id: 1, type: "message_saved", data: msg, createdAt: 0 }, epoch: 0 });
+  assert.equal(s1.pendingAttachments, null);
+});
+
+test("附件：run_phase 事件记下当前阶段（等沙箱时显示阶段提示），phase 为空时清掉；运行结束清掉", () => {
+  const s0 = liveReducer(initialLive([], "r1"), { type: "event", event: { id: 1, type: "run_phase", data: { phase: "sandbox" }, createdAt: 0 }, epoch: 0 });
+  assert.equal(s0.phase, "sandbox");
+  const s1 = liveReducer(s0, { type: "event", event: { id: 2, type: "run_phase", data: { phase: null }, createdAt: 0 }, epoch: 0 });
+  assert.equal(s1.phase, null);
+  const s2 = liveReducer(s0, { type: "event", event: { id: 3, type: "run_finished", data: { status: "completed" }, createdAt: 0 }, epoch: 0 });
+  assert.equal(s2.phase, null);
+});
+
+test("附件：用户消息带附件清单块时，重新拉取的消息也算这条输入已落库", () => {
+  const s0 = liveReducer(initialLive([], null), { type: "sending", input: "看图" });
+  const content = '看图\n\n<attachments>\n<file id="up_0123456789abcdef0123" name="a.png" type="image/png" size="3">\n（3 B）\n</file>\n</attachments>';
+  const s1 = liveReducer(s0, { type: "messages", messages: [{ id: "u1", role: "user", content, data: {}, createdAt: 1 } as any] });
+  assert.equal(s1.pendingUser, null);
+});

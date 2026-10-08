@@ -376,7 +376,8 @@ try {
   await step("资产库-移动", async () => {
     await rowMenu("走查资产").click();
     await page.getByRole("menuitem", { name: "移动到…" }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "走查目录" }).click();
+    // 目录候选是搜索下拉的选项（第二行是路径）
+    await page.getByRole("dialog").getByRole("option", { name: /^走查目录/ }).click();
     await page.getByRole("dialog").getByRole("button", { name: "移动", exact: true }).click();
     await page.getByRole("dialog").waitFor({ state: "detached" });
     if (await assetList().getByRole("link", { name: "走查资产" }).count()) throw new Error("移进目录后不应再出现在根目录");

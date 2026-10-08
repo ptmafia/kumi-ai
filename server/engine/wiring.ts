@@ -63,6 +63,8 @@ import { skillResourcesFor, promptTemplatesFor } from "./skills-resources";
 import { mergeSkillLists, prepareSandbox, sandboxSettingsFor } from "./sandbox";
 import { builtinNamesFor, builtinSkillsFor } from "./builtin-skills";
 import { attachmentsBlock, claimUploads, peekPendingUploads, readUpload, saveUploads, syncUploadsToEnv, validateRunFiles, SANDBOX_UPLOADS_DIR, type RunFile, type UploadMeta } from "./uploads";
+import { addToScope, isImageReference, referenceImage, referenceSize, referencesBlock, resolveReferences } from "./references";
+import type { LoadedAsset } from "../assets/repo";
 import { applyRunCommand, enqueueRunCommand, pollRunCommands, recordHandledCommand, waitForCommandResult } from "./commands";
 import { INSTANCE_ID, RUNNING_STATUSES } from "./instance";
 import { compileSubToolsets, mergeTools } from "./toolsets";
@@ -212,6 +214,14 @@ export type RunRequest =
       uploads?: UploadMeta[];
       /** 附件里已作为图片内容直接发给模型的那些（附件说明里写明"已直接看到"） */
       imageUploadIds?: string[];
+      /** 这条消息 @ 的资产 id（server/engine/references.ts）；runWithHarness 用发送人的权限校验后换成 references */
+      referenceIds?: string[];
+      /** 校验过的引用：driveKumiRun 写进会话的引用范围、拼进引用块 */
+      references?: LoadedAsset[];
+      /** 引用里已作为图片内容直接发给模型的图片文件 */
+      imageReferenceIds?: string[];
+      /** 模型连接是否支持图片（引用块里图片的说明用） */
+      supportsImages?: boolean;
     }
   | { kind: "skill"; name: string; additionalInstructions?: string }
   | { kind: "template"; name: string; args?: string[] };
@@ -478,6 +488,8 @@ export async function runWithHarness(
   }
   if (request.kind === "template" && !promptTemplatesFor(cfg).some((t) => t.name === request.name))
     fail(404, "没有这个模板「{name}」", { name: request.name });
+  // 会话里 @ 的资产：用发送人的权限逐个校验（看不到的拒绝，不建运行）
+  const referenced = request.kind === "prompt" && request.referenceIds?.length ? await resolveReferences(ctx, request.referenceIds) : [];
   /** 附件里能作为图片内容发给模型的个数（连接支持图片时；保存 / 认领后据此标出是哪几个） */
   let attachedImageSlots = 0;
   if (request.kind === "prompt" && (request.images?.length || request.files?.length || request.uploadIds?.length)) {
@@ -504,6 +516,25 @@ export async function runWithHarness(
       if (seen.length) request.imageUploadIds = seen;
       const images = [...(request.images ?? []), ...extra];
       if (images.length) request.images = images;
+    }
+  }
+  if (request.kind === "prompt" && referenced.length) {
+    const supports = cfg.providerId === "demo" || !!(await resource(ctx, cfg.providerId, "provider")).data.supportsImages;
+    request.references = referenced;
+    request.supportsImages = supports;
+    // 引用的图片文件：连接支持图片时作为图片内容发给模型（与附件里的图片共用张数上限）
+    if (supports) {
+      const images = [...(request.images ?? [])];
+      const seen: string[] = [];
+      for (const a of referenced)
+        if (images.length < IMAGE_MAX_COUNT && isImageReference(a) && referenceSize(a) <= IMAGE_MAX_BYTES) {
+          images.push(await referenceImage(ctx, a));
+          seen.push(a.id);
+        }
+      if (seen.length) {
+        request.images = images;
+        request.imageReferenceIds = seen;
+      }
     }
   }
   if (cfg.providerId !== "demo") {
@@ -813,6 +844,17 @@ async function driveKumiRun(
         emit(ctx, runId, "run_phase", { phase: null });
         if (inTime) tc.sandboxSkills = loadedSkills;
         else lazySandbox = true;
+      }
+      // 本条消息 @ 的资产：写进会话的引用范围（在编译工具之前，这一轮就有 read_reference / search_references），
+      // 内容拼到用户正文后面（在附件块之前：附件块仍在最后，前端先剥附件块再剥引用块）
+      if (request.kind === "prompt" && request.references?.length) {
+        await addToScope(ctx, sessionId, request.references);
+        const block = await referencesBlock(ctx, request.references, {
+          imageIds: new Set(request.imageReferenceIds ?? []),
+          supportsImages: request.supportsImages,
+          sandbox: sandboxPlanned,
+        });
+        request = { ...request, text: `${request.text}\n\n${block}` };
       }
       // 本条消息的附件清单拼到用户正文后面（图片写明模型已直接看到；文本类内联；其余给沙箱路径或写明无法读取）。
       if (request.kind === "prompt" && request.uploads?.length) {

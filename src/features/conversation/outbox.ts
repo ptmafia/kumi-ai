@@ -3,13 +3,26 @@
  * 会话页加载后取出并发送——第一次运行失败时，错误与重试都在会话页原地显示（spec §6）。
  * 只在内存里，刷新页面即丢失（此时会话已存在，用户在会话页重新输入即可）。
  */
+import type { ReferenceRef } from "../../../shared/references";
 import type { SessionDetail } from "./useRunStream";
 
 const box = new Map<string, string>();
-export const setOutbox = (sessionId: string, input: string) => void box.set(sessionId, input);
+/** 首页 @ 的资产：随第一条输入一起交给会话页发送 */
+const refs = new Map<string, ReferenceRef[]>();
+export const setOutbox = (sessionId: string, input: string, references?: ReferenceRef[]) => {
+  box.set(sessionId, input);
+  if (references?.length) refs.set(sessionId, references);
+  else refs.delete(sessionId);
+};
 export function takeOutbox(sessionId: string): string | null {
   const v = box.get(sessionId) ?? null;
   box.delete(sessionId);
+  return v;
+}
+/** 取出 outbox 里这条输入带的引用（取一次就没了） */
+export function takeOutboxReferences(sessionId: string): ReferenceRef[] | null {
+  const v = refs.get(sessionId) ?? null;
+  refs.delete(sessionId);
   return v;
 }
 

@@ -1,0 +1,45 @@
+/**
+ * 会话里 @ 资产（引用）：用户消息末尾的引用块（server/engine/references.ts 的 referencesBlock 生成）前后端共用的解析。
+ * 纯函数，不依赖 node / 浏览器 API。
+ *
+ * 用户消息正文 = 用户原文 + "\n\n<references>…</references>"（有引用时）+ "\n\n<attachments>…</attachments>"（有附件时）。
+ * 先剥附件块（shared/attachments.ts），再剥引用块。
+ */
+import { stripAttachmentsBlock, type AttachmentRef } from "./attachments";
+
+/** 能被引用的资产类型：内容类（页面、文件、消息）与目录（一组内容的范围） */
+export const REFERENCE_KINDS = ["page", "file", "message", "folder"] as const;
+export type ReferenceKind = (typeof REFERENCE_KINDS)[number];
+export const isReferenceKind = (k: unknown): k is ReferenceKind => (REFERENCE_KINDS as readonly unknown[]).includes(k);
+
+/** 一条消息最多引用几项 */
+export const REFERENCE_MAX_COUNT = 10;
+
+export type ReferenceRef = { id: string; kind: ReferenceKind; name: string };
+
+const BLOCK_START = "\n\n<references>\n";
+const BLOCK_END = "</references>";
+const unattr = (s: string) => s.replaceAll("&quot;", '"').replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
+
+/** 从（已剥掉附件块的）用户消息正文里剥掉引用块，返回用户原文与引用清单。 */
+export function stripReferencesBlock(text: string): { text: string; refs: ReferenceRef[] } {
+  const i = text.lastIndexOf(BLOCK_START);
+  if (i < 0 || !text.trimEnd().endsWith(BLOCK_END)) return { text, refs: [] };
+  const block = text.slice(i + 2);
+  const refs: ReferenceRef[] = [];
+  const seen = new Set<string>();
+  const re = /^<ref id="([A-Za-z0-9_-]{1,64})" kind="([a-z]+)" name="([^"]*)"/gm;
+  for (const m of block.matchAll(re)) {
+    if (seen.has(m[1]) || !isReferenceKind(m[2])) continue;
+    seen.add(m[1]);
+    refs.push({ id: m[1], kind: m[2], name: unattr(m[3]) });
+  }
+  return { text: text.slice(0, i), refs };
+}
+
+/** 用户消息正文 → 用户原文 + 附件 + 引用 */
+export function splitUserContent(content: string): { text: string; files: AttachmentRef[]; refs: ReferenceRef[] } {
+  const a = stripAttachmentsBlock(content);
+  const r = stripReferencesBlock(a.text);
+  return { text: r.text, files: a.files, refs: r.refs };
+}

@@ -17,9 +17,13 @@ import { go } from "@/app/useRoute";
 import { detectArtifact, type DetectedArtifact } from "@/lib/artifact";
 import { approvalOrigin } from "./ApprovalCard";
 import { composerMode } from "./composerMode";
-import { decideApproval, needsTitleRefresh, openConversation, retryInputFor, sendWithResync, type ApprovalDecision } from "./flows";
+import { decideApproval, needsTitleRefresh, openConversation, retryInputFor, retryReferencesFor, sendWithResync, type ApprovalDecision } from "./flows";
 import { INTERRUPTED_TEXT, buildTurns, lastSettledRun, stabilizeTurns, stepArtifactIds } from "./model";
-import { takeOutbox } from "./outbox";
+import { takeOutbox, takeOutboxReferences } from "./outbox";
+import { addReference, rememberRefs, visibleRefsPath, type ReferenceRef } from "./references";
+import type { ScopeItem } from "./ReferenceScope";
+import { assetRoute } from "@/app/assetRoute";
+import { readStorage, writeStorage } from "@/lib/storage";
 import { sessionTitle } from "./stats";
 import { commandRequest, commandsFor, looksLikeCommand } from "./slash";
 import { attachmentsBlocker, type ComposerAttachment } from "./Composer";
@@ -65,6 +69,20 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   /** 本地附件 id → 文件（重试上传用）与进行中上传的中止函数 */
   const attachedFiles = useRef(new Map<string, File>());
   const uploadAborts = useRef(new Map<string, () => void>());
+  /** 输入框里引用的资产（@）：随下一条消息发出；unavailableRefs 是发送失败后查到已经看不到的 */
+  const [references, setReferences] = useState<ReferenceRef[]>([]);
+  const [unavailableRefs, setUnavailableRefs] = useState<ReadonlySet<string>>(new Set());
+  /** 首页带过来的引用（outbox）：随第一条输入一起发 */
+  const outboxRefs = useRef<ReferenceRef[] | null>(null);
+  /** 页头「本会话引用」 */
+  const [scope, setScope] = useState<ScopeItem[]>([]);
+  const loadScope = useCallback(() => {
+    api<ScopeItem[]>(`/sessions/${encodeURIComponent(sessionId)}/references`).then(setScope, () => {});
+  }, [sessionId]);
+  useEffect(() => {
+    setScope([]);
+    loadScope();
+  }, [loadScope]);
   /** 已发出的附件：upload id → 本地预览地址。气泡里先用它显示，不等服务端取回 */
   const [localPreviews, setLocalPreviews] = useState<ReadonlyMap<string, string>>(new Map());
   /** M4：页头就地改名成功那一刻 bootstrap 里的旧名；bootstrap 刷新回来（名字变了）后清掉 */
@@ -130,6 +148,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   const stream = useRunStream({
     sessionId,
     onFinished: () => {
+      loadScope();
       void stream
         .reload()
         .then((d) => {
@@ -148,14 +167,32 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   const { live, send, sendCommand, resend, navigate, setLabel, load, steer, cancelQueued, stop, dismissApproval } = stream;
 
   const doSend = useCallback(
-    (input: string, sent?: ComposerAttachment[]) =>
+    (input: string, sent?: ComposerAttachment[], sentRefs?: ReferenceRef[]) =>
       sendWithResync(
         {
           send: async (text) => {
             const refs: AttachmentRef[] | undefined = sent?.length
               ? sent.map((a) => ({ id: a.uploadId!, name: a.name, mimeType: a.mimeType, size: a.size }))
               : undefined;
-            const r = await send(text, refs);
+            const r = await send(text, refs, sentRefs);
+            if (sentRefs?.length) {
+              if (r.ok) {
+                // 发出去了：引用进了会话的引用范围，输入框里的标签清掉，记进「最近使用」
+                rememberRefs(workspaceId, sentRefs, { read: readStorage, write: writeStorage });
+                const ids = new Set(sentRefs.map((x) => x.id));
+                setReferences((cur) => cur.filter((x) => !ids.has(x.id)));
+                setUnavailableRefs(new Set());
+                loadScope();
+              } else {
+                // 发送被拒绝：查一下哪些引用已经看不到了（删除 / 取消分享），标红
+                void api<{ items: { id: string }[] }>(visibleRefsPath(sentRefs.map((x) => x.id)))
+                  .then((v) => {
+                    const ok = new Set(v.items.map((i) => i.id));
+                    setUnavailableRefs(new Set(sentRefs.filter((x) => !ok.has(x.id)).map((x) => x.id)));
+                  })
+                  .catch(() => {});
+              }
+            }
             if (r.ok && sent?.length) {
               // 发出去了：本地预览交给气泡继续用，输入框清空
               setLocalPreviews((m) => {
@@ -178,8 +215,37 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
         },
         input,
       ),
-    [send, load, quietRefresh],
+    [send, load, quietRefresh, loadScope],
   );
+  const addRef = useCallback((r: ReferenceRef) => {
+    setReferences((cur) => {
+      const out = addReference(cur, r);
+      if (out.error) toast.error(out.error);
+      return out.list;
+    });
+  }, []);
+  const removeRef = useCallback((id: string) => {
+    setReferences((cur) => cur.filter((x) => x.id !== id));
+    setUnavailableRefs((cur) => {
+      if (!cur.has(id)) return cur;
+      const next = new Set(cur);
+      next.delete(id);
+      return next;
+    });
+  }, []);
+  /** 从本会话的引用范围里移除一项：之后的轮次不再能读 */
+  const removeFromScope = useCallback(
+    (assetId: string) => {
+      void del(`/sessions/${encodeURIComponent(sessionId)}/references/${encodeURIComponent(assetId)}`)
+        .then(() => {
+          setScope((cur) => cur.filter((x) => x.id !== assetId));
+          toast.success(t("已从本会话的引用范围移除"));
+        })
+        .catch((e) => toast.error((e as Error).message));
+    },
+    [sessionId],
+  );
+  const openReference = useCallback((r: ReferenceRef) => go(assetRoute(r.kind, r.id)), []);
   const patchAttachment = (id: string, change: Partial<ComposerAttachment>) =>
     setAttachments((cur) => cur.map((a) => (a.id === id ? { ...a, ...change } : a)));
   const startUpload = useCallback(
@@ -287,8 +353,11 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     setLoadError(null);
     void openConversation({
       load,
-      takeOutbox: () => takeOutbox(sessionId),
-      send: doSend,
+      takeOutbox: () => {
+        outboxRefs.current = takeOutboxReferences(sessionId);
+        return takeOutbox(sessionId);
+      },
+      send: (input) => doSend(input, undefined, outboxRefs.current ?? undefined),
       onLoaded: setDetail,
       onNotFound: () => setNotFound(true),
       onForbidden: setForbidden,
@@ -318,6 +387,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
         errorKind: live.errorKind,
         pendingUser: live.pendingUser,
         pendingAttachments: live.pendingAttachments,
+        pendingReferences: live.pendingReferences,
         interrupted: live.interrupted,
         lastRun,
         label,
@@ -354,6 +424,14 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   }, [live.messages, sessionArtifacts, pendingPages, artifactsLoaded]);
   const liveStepIds = useMemo(() => new Set(Object.keys(live.tools)), [live.tools]);
   const imageSrc = useEntryImages(sessionId, turns);
+  // 消息里引用的资产与本会话引用：哪些当前用户还看得到（看不到的显示成灰色、不可打开）
+  const referenceIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const t of turns) for (const r of t.user?.references ?? []) ids.add(r.id);
+    return [...ids].sort().join(",");
+  }, [turns]);
+  const visibleRefs = useVisibleRefs(referenceIds, scope);
+  const referenceAvailable = useCallback((id: string) => (visibleRefs ? visibleRefs.has(id) : undefined), [visibleRefs]);
   const fileSrc = useUploadPreviews(sessionId, turns, localPreviews);
 
   const bootSession = data.sessions.find((s) => s.id === sessionId);
@@ -373,7 +451,9 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     live.approvals.length > 0 ||
     !!last?.items.some((i) => i.type === "steps" && i.steps.some((s) => s.status === "running" || s.status === "awaiting"));
   const retryInput = retryInputFor(live.lastInput, lastRun, live.messages);
-  const retry = canEdit && retryInput && !live.running && !sending ? () => void doSend(retryInput) : undefined;
+  // 重试时带上原来的引用（不只发文字）
+  const retryRefs = retryReferencesFor(live.lastInput, live.lastReferences, lastRun, live.messages);
+  const retry = canEdit && retryInput && !live.running && !sending ? () => void doSend(retryInput, undefined, retryRefs) : undefined;
   // F8：被服务升级中断的运行，「继续」= 发一句固定的话，走普通发送
   const continueRun = canEdit && !live.running && !sending && !session?.archived ? () => void doSend(INTERRUPTED_TEXT.prompt) : undefined;
   // K-13：连上之后「重试这一步」= 告诉 Agent 已经连接、请重新执行刚才失败的那一步（走普通发送，会话里看得到这句话）
@@ -439,6 +519,8 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     fileSrc,
     phase: live.phase,
     onDownloadFile: downloadFile,
+    referenceAvailable,
+    onOpenReference: openReference,
     onDownloadAsset: (assetId: string, name: string) => downloadFileAsset(assetId, name),
     onSaveMessage: canEdit ? saveMessage : undefined,
     savedMessages,
@@ -485,6 +567,10 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     onAttach: canEdit ? attach : undefined,
     onRemoveAttachment: removeAttachment,
     onRetryAttachment: retryAttachment,
+    references,
+    onAddReference: canEdit ? addRef : undefined,
+    onRemoveReference: removeRef,
+    unavailableReferences: unavailableRefs,
     onSend: () => {
       const text = draft.trim();
       if (editing) {
@@ -509,11 +595,15 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
         // 附件还没全部传好时发送按钮不可用；键盘等路径再兜一次
         const blocker = attachmentsBlocker(attachments);
         if (blocker) return void toast.error(blocker);
-        void doSend(text, attachments.length ? attachments : undefined);
+        void doSend(text, attachments.length ? attachments : undefined, references.length ? references : undefined);
         return;
       }
       if (attachments.length) {
         toast.error(t("附件只能随普通消息发送，不能配合模板或技能命令"));
+        return;
+      }
+      if (references.length) {
+        toast.error(t("引用只能随普通消息发送，不能配合模板或技能命令"));
         return;
       }
       setSending(true);
@@ -553,6 +643,10 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     send: doSend,
     /** 取消一条排队中的插话（QueuePanel） */
     cancelQueued,
+    /** 页头「本会话引用」 */
+    scope,
+    removeFromScope: canEdit ? removeFromScope : undefined,
+    openReference,
     setDraft,
     rename,
     reconnect,
@@ -618,4 +712,31 @@ function useFullPages(list: Resource[]): { list: Resource[]; pending: Set<string
     return { list: list.map((r) => (r.assetKind === "page" && bodies[r.id] ? { ...r, data: { ...(r.data as object), content: bodies[r.id].content } } : r)), pending };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- pages 由 list 决定
   }, [list, bodies, failed]);
+}
+
+/**
+ * 消息里引用的资产（ids，逗号分隔）还看不看得到：GET /assets?ids= 只返回当前用户看得到的。
+ * 本会话引用的列表已经带着 available，直接并进来，少问一次。还没问到时返回 null（标签照常显示）。
+ */
+function useVisibleRefs(idsKey: string, scope: ScopeItem[]): ReadonlySet<string> | null {
+  const [visible, setVisible] = useState<ReadonlySet<string> | null>(null);
+  const scopeKey = scope.map((s) => `${s.id}:${s.available}`).join(",");
+  useEffect(() => {
+    const known = new Map(scope.map((s) => [s.id, s.available] as const));
+    const ask = idsKey ? idsKey.split(",").filter((id) => !known.has(id)) : [];
+    const merge = (ok: Iterable<string>) => setVisible(new Set([...ok, ...scope.filter((s) => s.available).map((s) => s.id)]));
+    if (!ask.length) {
+      merge([]);
+      return;
+    }
+    let alive = true;
+    api<{ items: { id: string }[] }>(visibleRefsPath(ask))
+      .then((r) => alive && merge(r.items.map((i) => i.id)))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- scope 由 scopeKey 代表
+  }, [idsKey, scopeKey]);
+  return visible;
 }

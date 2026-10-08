@@ -10,6 +10,7 @@ import { refOf, removeAppEverywhere } from "../engine/apps/installs";
 import { closeSessionHarness } from "../engine/registry";
 import { deleteSessionStorage } from "../engine/sessions";
 import { deleteSessionUploads } from "../engine/uploads";
+import { deleteSessionReferences } from "../engine/references";
 import { destroySessionSandbox } from "../engine/sandbox";
 import { onPurge, onTrash, purgeAsset } from "./repo";
 
@@ -40,6 +41,7 @@ onPurge("conversation", async (ctx, a) => {
     await closeSessionHarness(ctx.workspaceId, a.id);
     await deleteSessionStorage(ctx, a.id);
     await deleteSessionUploads(ctx, a.id);
+    await deleteSessionReferences(ctx, a.id);
     await destroySessionSandbox(ctx, a.id);
   } catch (e) {
     // 清理失败：放开删除锁，会话保持原样，可以稍后重试

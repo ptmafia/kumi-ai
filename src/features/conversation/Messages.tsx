@@ -3,6 +3,8 @@ import { formatBytes, isPreviewImage } from "../../../shared/attachments";
 import { BookOpen, BookmarkCheck, BookmarkPlus, Download, Gauge, RotateCcw } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { AttachmentIcon } from "./AttachmentIcon";
+import { ReferenceIcon } from "./ReferenceIcon";
+import type { ReferenceRef } from "./references";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import ReactMarkdown, { defaultUrlTransform, type Components, type UrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -42,9 +44,13 @@ export type UserMessageProps = {
   onDownloadFile?: (id: string, name: string) => void;
   /** 图片附件的可显示地址（刚发送时是本地预览，之后是服务端预览取回的 blob:）；还没取到时显示占位 */
   fileSrc?: (uploadId: string) => string | undefined;
+  /** 这条消息 @ 的资产：标签可以点开；referenceAvailable 返回 false（已删除 / 无权）时是灰色、不可打开的标签 */
+  references?: ReferenceRef[];
+  referenceAvailable?: (assetId: string) => boolean | undefined;
+  onOpenReference?: (r: ReferenceRef) => void;
 };
 
-export function UserMessage({ text, skill, createdAt, siblings, label, onSwitch, onEdit, onLabel, images, imageSrc, files, onDownloadFile, fileSrc }: UserMessageProps) {
+export function UserMessage({ text, skill, createdAt, siblings, label, onSwitch, onEdit, onLabel, images, imageSrc, files, onDownloadFile, fileSrc, references, referenceAvailable, onOpenReference }: UserMessageProps) {
   const [zoomed, setZoomed] = useState<{ id: string; name: string } | null>(null);
   const imageFiles = (files ?? []).filter((f) => isPreviewImage(f.mimeType));
   const otherFiles = (files ?? []).filter((f) => !isPreviewImage(f.mimeType));
@@ -123,6 +129,32 @@ export function UserMessage({ text, skill, createdAt, siblings, label, onSwitch,
             </button>
           ))}
         </div>
+      )}
+      {!!references?.length && (
+        <ul aria-label={t("引用的资产")} className="m-0 flex max-w-[80%] list-none flex-wrap justify-end gap-1.5 p-0">
+          {references.map((r) => {
+            const gone = referenceAvailable?.(r.id) === false;
+            return (
+              <li key={r.id} className="flex min-w-0">
+                <button
+                  type="button"
+                  disabled={gone || !onOpenReference}
+                  aria-label={gone ? undefined : t("打开 {name}", { name: r.name })}
+                  title={gone ? t("已删除或你没有查看权限") : r.name}
+                  onClick={() => onOpenReference?.(r)}
+                  data-reference-unavailable={gone ? "true" : undefined}
+                  className={cn(
+                    "inline-flex h-7 max-w-64 min-w-0 items-center gap-1.5 rounded-md border px-2 text-caption outline-none focus-visible:shadow-focus",
+                    gone ? "cursor-not-allowed border-border-soft bg-surface-2 text-ink-4" : "border-border-soft bg-surface text-ink-2 enabled:hover:bg-surface-2",
+                  )}
+                >
+                  <ReferenceIcon kind={r.kind} className={cn("size-3.5 shrink-0", gone ? "text-ink-4" : "text-ink-3")} />
+                  <span className={cn("min-w-0 truncate", gone && "line-through")}>{r.name}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
       )}
       <Dialog open={!!zoomed} onOpenChange={(o) => !o && setZoomed(null)}>
         <DialogContent className="w-auto max-w-[min(92vw,1200px)] items-center p-3 pt-11">

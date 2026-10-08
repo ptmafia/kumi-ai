@@ -95,6 +95,7 @@ import { msg } from "../../shared/i18n/index.ts";
 import { callIntegration } from "../integrations/engine";
 import { connectionOf } from "../integrations/credentials";
 import { getAsset } from "../assets/repo";
+import { readReference, scopeRows, scopeSummary, searchScope } from "./references";
 
 /**
  * MCP 服务器资源的数据形状。目前 shared/types.ts 还没有为 "mcp" 这个 Kind 定义具体
@@ -401,6 +402,8 @@ export function staticToolIdempotency(toolName: string): boolean | undefined {
 // 设计 A.2 的分类：读工具与按标题/按 id 覆盖写的记忆工具幂等；create_artifact 会
 // 重复建资产，run_skill_script / call_agent 的副作用不可知。
 const IDEMPOTENT_BUILTINS = new Set([
+  "read_reference",
+  "search_references",
   "load_skill",
   "read_skill_file",
   "search_memory",
@@ -729,6 +732,12 @@ export const INTEGRATION_RESULT_BYTES = 64 * 1024;
 const cutBytes = (text: string, max: number) => new TextDecoder().decode(Buffer.from(text).subarray(0, max), { stream: true });
 /** 集成在「连接与能力 → 系统集成」里的地址：去连接、打开集成都跳这里 */
 export const integrationConnectUrl = (id: string) => `#/connections/integrations?id=${encodeURIComponent(id)}`;
+
+const readReferenceParams = Type.Object({
+  id: Type.String({ description: "资产 id（引用块、目录清单或搜索结果里的 id）" }),
+  offset: Type.Optional(Type.Number({ description: "从第几个字符开始读，默认 0" })),
+});
+const searchReferencesParams = Type.Object({ query: Type.String({ description: "关键词，多个用空格分隔；留空列出范围里的内容" }) });
 
 const runSkillScriptParams = Type.Object({
   name: Type.String(),
@@ -2353,6 +2362,54 @@ export async function compileTools(
         });
       }
     }
+  }
+
+  // 会话里 @ 的资产（server/engine/references.ts）：会话有引用范围时才提供两个只读工具。范围由用户在会话里圈定，
+  // 按会话编译——子 Agent 的工具集也按同一个会话编译，委派时继承同一个范围（同一会话、同一用户的权限）。
+  // 只读、只在用户自己圈定的范围内，免确认；每次调用都用当前运行用户的权限复查。
+  const scope = await scopeRows(tc.ctx, tc.sessionId);
+  if (scope.length) {
+    const listed = scopeSummary(scope);
+    for (const name of ["read_reference", "search_references"]) {
+      tc.approvalPolicy.set(name, () => false);
+      markIdempotent(tc, name, true);
+    }
+    tc.labels.set("read_reference", "读取引用的内容");
+    tc.labels.set("search_references", "在引用范围里搜索");
+    const readReferenceTool: AgentHarnessTool<ToolContext, typeof readReferenceParams, Record<string, never>> = {
+      name: "read_reference",
+      label: "读取引用的内容",
+      description:
+        "读取用户在本会话里引用的资产（页面、文件、消息、目录）及被引用目录里的内容。文本按 offset（字符）分段返回，结果里有 nextOffset 时用它继续读；" +
+        "目录返回清单；二进制文件在开启沙箱工具时放进沙箱并返回路径。只能读引用范围内的内容，子 Agent 在同一会话里也能用。\n本会话的引用范围：\n" +
+        listed,
+      parameters: readReferenceParams,
+      executionMode: "sequential",
+      async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
+        await check(toolContext, context);
+        return textResult(
+          await readReference(toolContext.ctx, toolContext.sessionId, params.id, params.offset, {
+            env: () => sandboxEnvOf(toolContext),
+            context,
+          }),
+        );
+      },
+    };
+    tools.push(readReferenceTool);
+    const searchReferencesTool: AgentHarnessTool<ToolContext, typeof searchReferencesParams, Record<string, never>> = {
+      name: "search_references",
+      label: "在引用范围里搜索",
+      description:
+        "只在本会话的引用范围里搜索（被引用的资产，以及被引用目录下的全部页面、文件、消息），按名称、描述与正文匹配；多个关键词用空格分隔，命中越多越靠前。" +
+        "query 留空列出范围里的内容。找到后用 read_reference 读全文。",
+      parameters: searchReferencesParams,
+      executionMode: "sequential",
+      async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
+        await check(toolContext, context);
+        return textResult(await searchScope(toolContext.ctx, toolContext.sessionId, params.query ?? ""));
+      },
+    };
+    tools.push(searchReferencesTool);
   }
 
   return tools;

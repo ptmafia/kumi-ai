@@ -10,6 +10,7 @@ import { go } from "@/app/useRoute";
 import { ApprovalBanner } from "./ApprovalBanner";
 import { ArtifactSplit, type OpenArtifact } from "./ArtifactSplit";
 import { Composer } from "./Composer";
+import { ReferenceScopeButton } from "./ReferenceScope";
 import { QueuePanel } from "./QueuePanel";
 import { RunTraceDialog } from "./RunTrace";
 import { ConversationHeader } from "./ConversationHeader";
@@ -102,6 +103,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
           canEdit={canEdit}
           onRename={c.rename}
           onShare={canEdit ? () => setSharing(true) : undefined}
+          references={<ReferenceScopeButton items={c.scope} onOpen={c.openReference} onRemove={c.removeFromScope} />}
           menu={
             <DropdownMenu>
               <DropdownMenuTrigger asChild>

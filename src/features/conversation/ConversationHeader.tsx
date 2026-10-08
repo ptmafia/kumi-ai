@@ -25,6 +25,7 @@ export function ConversationHeader({
   canEdit,
   onRename,
   onShare,
+  references,
   menu,
 }: {
   title: string;
@@ -40,6 +41,8 @@ export function ConversationHeader({
   onRename: (name: string) => Promise<void>;
   /** 能分享时给：页头上可见的「分享」按钮（日文评审 #17） */
   onShare?: () => void;
+  /** 「本会话引用」按钮（没有引用时不显示） */
+  references?: ReactNode;
   menu: ReactNode;
 }) {
   const [editing, setEditing] = useState(false);
@@ -110,6 +113,7 @@ export function ConversationHeader({
         {statsText}
       </span>
       <span className="ml-auto sm:hidden" />
+      {references}
       {onShare && (
         <Button variant="ghost" size="sm" className="shrink-0 whitespace-nowrap" onClick={onShare} aria-label={t("分享")}>
           <Share2 />

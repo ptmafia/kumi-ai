@@ -11,10 +11,11 @@
  * 挂到最后一次调用下。找不到区间匹配的步骤时，退回"名称匹配的最后一个"；完全匹配不到顶层步骤
  * （孙 Agent 转发）时丢弃。
  */
-import { stripAttachmentsBlock } from "../../../shared/attachments";
+import { splitUserContent, type ReferenceRef } from "../../../shared/references";
 import type { ChatMessage, SubRun } from "../../../shared/types";
 import type { Labeler } from "./labels";
 import { splitForwardedName } from "./labels";
+import { referenceStepName } from "./references";
 import { failureReason, firstSentence } from "./stepSummary";
 import { interruptedText } from "./runState";
 import type { ErrorKind, IntegrationRef, LiveNotice, LiveTool, PendingApproval, Step, Turn, TurnItem } from "./types";
@@ -36,6 +37,8 @@ export type BuildInput = {
   pendingUser?: string | null;
   /** 随 pendingUser 一起发出的附件：乐观显示在那条用户消息里 */
   pendingAttachments?: { id: string; name: string; mimeType: string; size: number }[] | null;
+  /** 随 pendingUser 一起发出的引用 */
+  pendingReferences?: ReferenceRef[] | null;
   /**
    * 最后一次已结束的运行（I5，由 lastSettledRun 选出）：它的失败或停止原因只在 runs 表里，
    * 重新打开会话后没有任何事件会再带来它。failed + error → 补一个 kind:run 的错误项；
@@ -77,6 +80,8 @@ function short(v: unknown, max = 40): string {
 }
 
 export function argsSummary(toolName: string, args: Record<string, unknown>): string {
+  // 引用工具的步骤名已经写明读的是什么、搜的是什么（referenceStepName），参数里只有内部 id
+  if (toolName === "read_reference" || toolName === "search_references") return "";
   if (toolName === "call_agent" && typeof args?.input === "string") return `“${short(args.input)}”`;
   return Object.entries(args ?? {})
     .filter(([k]) => !SKIP_ARG_KEYS.has(k))
@@ -180,7 +185,7 @@ function stepInterval(
 }
 
 export function buildTurns(input: BuildInput): Turn[] {
-  const { messages, running, partial, tools, approvals, notices, error, errorKind, label, pendingUser, pendingAttachments, lastRun } = input;
+  const { messages, running, partial, tools, approvals, notices, error, errorKind, label, pendingUser, pendingAttachments, pendingReferences, lastRun } = input;
   const turns: Turn[] = [];
   const stepById = new Map<string, StepMeta>();
   /** 同一条 assistant 消息里，各 toolCall 的 id 按出现顺序排列（fix F3 算耗时用）。 */
@@ -201,13 +206,15 @@ export function buildTurns(input: BuildInput): Turn[] {
 
   for (const m of messages) {
     if (m.role === "user") {
+      const parts = splitUserContent(m.content || textOf(m));
       turns.push({
         id: m.id,
         user: {
           id: m.id,
-          text: displayUserText(stripAttachmentsBlock(m.content || textOf(m)).text),
+          text: displayUserText(parts.text),
           ...(SKILL_INVOCATION.exec(m.content || textOf(m)) ? { skill: SKILL_INVOCATION.exec(m.content || textOf(m))![1] } : {}),
-          ...(stripAttachmentsBlock(m.content || textOf(m)).files.length ? { files: stripAttachmentsBlock(m.content || textOf(m)).files } : {}),
+          ...(parts.files.length ? { files: parts.files } : {}),
+          ...(parts.refs.length ? { references: parts.refs } : {}),
           createdAt: m.createdAt,
           ...(m.siblings ? { siblings: m.siblings } : {}),
           ...(m.label ? { label: m.label } : {}),
@@ -283,6 +290,10 @@ export function buildTurns(input: BuildInput): Turn[] {
         if (a?.version !== undefined) meta.step.artifactVersion = a.version;
       }
       if (meta.step.toolName === "preview_app" && !isError) meta.step.preview = parsePreview(resultText);
+      if (!isError) {
+        const refName = referenceStepName(meta.step.toolName, meta.step.args, resultText);
+        if (refName) meta.step.name = refName;
+      }
       if ((meta.step.toolName === "save_integration" || meta.step.toolName === "test_integration") && !isError) meta.step.integration = parseIntegration(resultText);
     }
   }
@@ -292,7 +303,13 @@ export function buildTurns(input: BuildInput): Turn[] {
   if (pendingUser) {
     turns.push({
       id: "pending-user",
-      user: { id: "pending-user", text: pendingUser, createdAt: Date.now(), ...(pendingAttachments?.length ? { files: pendingAttachments } : {}) },
+      user: {
+        id: "pending-user",
+        text: pendingUser,
+        createdAt: Date.now(),
+        ...(pendingAttachments?.length ? { files: pendingAttachments } : {}),
+        ...(pendingReferences?.length ? { references: pendingReferences } : {}),
+      },
       items: [],
       running: false,
     });
@@ -309,6 +326,10 @@ export function buildTurns(input: BuildInput): Turn[] {
       if (meta.step.result === undefined && tool.status !== "running") {
         meta.step.status = tool.status;
         meta.step.result = liveResultText(tool.result);
+        if (tool.status === "done") {
+          const refName = referenceStepName(meta.step.toolName, meta.step.args, meta.step.result);
+          if (refName) meta.step.name = refName;
+        }
         if (tool.finishedAt) meta.step.durationMs = tool.finishedAt - meta.startedAt;
       }
       continue;

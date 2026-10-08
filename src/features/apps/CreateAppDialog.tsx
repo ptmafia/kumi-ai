@@ -516,7 +516,7 @@ function MaterialPicker({ selected, selectedName, onSelect }: { selected: string
                 role="radio"
                 aria-checked={selected === a.id}
                 onClick={() => onSelect(a)}
-                className={cn("flex w-full items-center gap-2.5 px-3 py-2 text-left outline-none transition-colors duration-120 hover:bg-hover focus-visible:shadow-focus", selected === a.id && "bg-selected")}
+                className={cn("flex w-full items-center gap-2.5 px-3 py-2 text-left outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus", selected === a.id && "bg-selected")}
               >
                 <AppIcon name={a.name} className="size-6 rounded-md text-caption" />
                 <span className="min-w-0 flex-1">

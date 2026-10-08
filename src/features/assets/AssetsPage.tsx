@@ -1,3 +1,4 @@
+import { useVirtualRows } from "@/lib/useVirtualRows";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppWindow, Bot, Brain, ChevronRight, FileText, FileCode, Folder, FolderPlus, MessageSquareText, MessagesSquare, MoreHorizontal, Plug, Sparkles, Table2, Trash2, Wrench, LayoutTemplate, ListChecks } from "lucide-react";
 import { toast } from "sonner";
@@ -185,9 +186,12 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
   }, [cursor, appendStatus, loadMore]);
 
   const items = listing.status === "ready" ? listing.items : [];
+  const listRef = useRef<HTMLUListElement>(null);
+  const virtual = useVirtualRows(scroller, listRef, items.length);
   const me = { userId: data.user.id, role: data.workspace.role };
   return (
-    <div ref={scroller} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+    // overflow-anchor: none —— 屏外行换成占位后，浏览器的滚动锚定会把视口挪向列表末尾、连锁触发加载下一页
+    <div ref={scroller} className="flex min-h-0 flex-1 flex-col overflow-y-auto [overflow-anchor:none]">
       <PageHeader
         title={SCOPE_TITLE[scope]}
         description={scope === "all" ? t("团队的资产都在这里，可以用目录整理、分享给成员。") : undefined}
@@ -282,15 +286,21 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
             <span className="w-36 shrink-0 text-right">{trash ? t("彻底删除倒计时") : t("更新时间")}</span>
             <span className={trash ? "w-40 shrink-0" : "w-8 shrink-0"} />
           </div>
-        <ul aria-label={t("资产")} className="m-0 flex list-none flex-col p-0">
-          {items.map((item) => {
+        <ul ref={listRef} aria-label={t("资产")} className="m-0 flex list-none flex-col p-0">
+          {/* 滚了很多页之后只渲染可视区附近的行，屏外的换成等高占位（规模化审查 S-40，src/lib/virtualRows.ts） */}
+          {virtual.segments.map((seg, si) =>
+            "gap" in seg ? (
+              <li key={`gap-${si}`} aria-hidden style={{ height: seg.gap * virtual.rowHeight }} />
+            ) : (
+              items.slice(seg.from, seg.to).map((item, k) => {
+            const index = seg.from + k;
             const Icon = ICON[item.kind] ?? FileText;
             const trashed = !!item.deletedAt;
             const days = trashed ? daysUntilPurge(item) : null;
             const time = trashed ? item.deletedAt! : item.updatedAt;
             const noCandidates = !!people && transferCandidates(people, item.ownerId).length === 0;
             return (
-              <li key={item.id} className="flex items-center gap-3 border-b border-divider px-4 py-2.5 last:border-b-0">
+              <li key={item.id} data-row {...virtual.focusProps(index)} className="flex items-center gap-3 border-b border-divider px-4 py-2.5 last:border-b-0">
                 <Icon aria-hidden className="size-4 shrink-0 text-ink-3" />
                 <span className="flex min-w-0 flex-1 flex-col">
                   {trashed ? (
@@ -332,7 +342,9 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
                 )}
               </li>
             );
-          })}
+              })
+            ),
+          )}
           {listing.status === "ready" && listing.nextCursor && (
             <li ref={sentinel} className="flex items-center justify-center gap-2 px-4 py-2.5 text-caption text-ink-3">
               {listing.append.status === "loading" ? (

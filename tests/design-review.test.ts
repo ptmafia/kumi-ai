@@ -61,7 +61,7 @@ test("对话框关闭（Esc / 遮罩 / ✕ / 取消）：提交中忽略；有�
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
-test("「回到最新」在输入框上方自己占一行，不浮在滚动区上盖住卡片底栏（设计走查 C-02）", async () => {
+test("「回到最新」放在输入框底栏（Composer 的 trailing），不浮在滚动区上盖住卡片底栏，也不改变滚动区高度（设计走查 C-02）", async () => {
   const { JumpToLatest } = await import("../src/features/conversation/JumpToLatest.tsx");
   assert.equal(renderToStaticMarkup(h(JumpToLatest, { show: false, onClick() {} })), "");
   const html = renderToStaticMarkup(h(JumpToLatest, { show: true, onClick() {} }));
@@ -70,7 +70,7 @@ test("「回到最新」在输入框上方自己占一行，不浮在滚动区�
   assert.doesNotMatch(html, /absolute|fixed|-top-/);
   for (const f of ["src/features/conversation/ConversationPage.tsx", "src/features/agents/editor/DebugConversation.tsx"]) {
     const s = readFileSync(new URL("../" + f, import.meta.url), "utf8");
-    assert.match(s, /<JumpToLatest\b/, f);
+    assert.match(s, /trailing=\{<JumpToLatest\b/, f);
     assert.doesNotMatch(s, /absolute -top-10/, f);
   }
 });

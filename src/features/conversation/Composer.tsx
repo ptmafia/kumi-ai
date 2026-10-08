@@ -52,6 +52,8 @@ type Props = {
   /** undefined：按模式显示默认提示；null：不显示 */
   hint?: string | null;
   autoFocus?: boolean;
+  /** 底栏发送键左边的附加按钮（会话页的「回到最新」，设计走查 C-02） */
+  trailing?: ReactNode;
   /** 空闲 / 发送中时主按钮改成带文字的按钮（M2 编辑器里的「保存并发送」）；不传时是默认的箭头图标按钮 */
   sendLabel?: string;
   /** 斜杠命令（模板与技能）。输入 / 或从「+」菜单选；选中的显示成输入框上方的标签，草稿仍是「/名字 补充」 */
@@ -492,6 +494,7 @@ export function Composer(p: Props) {
               {hint}
             </span>
           ))}
+        {p.trailing}
         <PrimaryAction {...p} tooLong={tooLong} onSend={send} />
       </div>
     </div>

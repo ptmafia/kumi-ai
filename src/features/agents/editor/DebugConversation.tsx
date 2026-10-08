@@ -120,11 +120,11 @@ export function DebugConversation({
         <Transcript variant="panel" {...c.transcript} activeArtifact={open?.url ?? open?.content} onOpenArtifact={setOpen} />
       </div>
       <div className="relative shrink-0 px-4 pb-3">
-        <JumpToLatest show={!atBottom} onClick={scrollToBottom} />
         {/* 运行状态条：运行中显示几个步骤在跑、几个失败、几项待确认，点了跳过去（查看者处理不了确认，不显示） */}
         {canEdit && <RunStatusLine running={live.running} counts={runStatusCounts(lastTurnSteps(c.transcript.turns), live.approvals.length)} scrollRoot={scrollEl} />}
         <Composer
           {...c.composer}
+          trailing={<JumpToLatest show={!atBottom} onClick={scrollToBottom} />}
           // 调试栏的页头已经写明是哪个 Agent，底栏不再重复
           agent={undefined}
           mode={removed ? "readonly" : savingConfig || (saving && c.composer.mode === "idle") ? "sending" : c.composer.mode}

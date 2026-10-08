@@ -235,5 +235,6 @@ const dict: Record<string, string> = {
   "评估报告 · {agent} · {day}": "評価レポート · {agent} · {day}",
   "通过率 {rate}": "合格率 {rate}",
   "生成于 {time}。报告只包含生成者当时能看到的内容。": "{time} に作成。レポートには作成者がその時点で閲覧できた内容だけが含まれます。",
+  "tab::评估集": "評価セット",
 };
 export default dict;

@@ -1266,7 +1266,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           }));
         const agentRes = (await resource(ctx, s.agentId, "agent").catch(() => null)) as Resource<AgentConfig> | null;
         const result = {
-          session: await wireSessionWithMode(ctx, s),
+          session: await wireSessionWithMode(ctx, s, agentRes?.data),
           messages: annotate(redactMessages(detail.messages)),
           runs: detail.runs,
           subRuns: detail.subRuns.map((sr) => ({ ...sr, messages: redactMessages(sr.messages) })),

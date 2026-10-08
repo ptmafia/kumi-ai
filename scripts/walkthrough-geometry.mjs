@@ -21,7 +21,7 @@ export function geometry() {
   while (scroller && getComputedStyle(scroller).overflowY === "visible") scroller = scroller.parentElement;
   if (scroller && scroller.scrollWidth > scroller.clientWidth + 1) bad.push(`会话滚动区横向溢出 ${scroller.scrollWidth}>${scroller.clientWidth}`);
   const colBox = col.getBoundingClientRect();
-  for (const card of col.querySelectorAll("[data-card],[data-approval],[data-question],[data-app-view]")) {
+  for (const card of col.querySelectorAll("[data-card],[data-approval],[data-question],[data-app-view],[data-review-result]")) {
     const name = card.getAttribute("aria-label") || card.getAttribute("data-card") || "卡片";
     const box = card.getBoundingClientRect();
     if (box.left < colBox.left - 1 || box.right > colBox.right + 1) bad.push(`「${name}」超出正文列（${Math.round(box.left)}–${Math.round(box.right)} vs ${Math.round(colBox.left)}–${Math.round(colBox.right)}）`);

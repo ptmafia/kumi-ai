@@ -22,6 +22,7 @@ import { interruptedText } from "./runState";
 import type { ErrorKind, IntegrationRef, LiveNotice, LiveTool, PendingApproval, PendingQuestion, Step, Turn, TurnItem } from "./types";
 import { joinList, t } from "@/lib/i18n";
 import { isEditNote, isStepMarker } from "../../../shared/step-marker";
+import { REVIEW_RESULT_TYPE, stripReviewResultBlock } from "../../../shared/reviews";
 
 export { INTERRUPTED_TEXT, interruptedText } from "./runState";
 
@@ -220,6 +221,7 @@ export function buildTurns(input: BuildInput): Turn[] {
           ...(SKILL_INVOCATION.exec(m.content || textOf(m)) ? { skill: SKILL_INVOCATION.exec(m.content || textOf(m))![1] } : {}),
           ...(parts.files.length ? { files: parts.files } : {}),
           ...(parts.refs.length ? { references: parts.refs } : {}),
+          ...(parts.reviewResult ? { reviewResult: parts.reviewResult } : {}),
           createdAt: m.createdAt,
           ...(m.siblings ? { siblings: m.siblings } : {}),
           ...(m.label ? { label: m.label } : {}),
@@ -229,6 +231,12 @@ export function buildTurns(input: BuildInput): Turn[] {
         items: [],
         running: false,
       });
+      continue;
+    }
+    // 写回会话的评审结论（role: custom, display: true，server/engine/reviews.ts）：挂在当前这一轮的末尾
+    if (m.role === "custom") {
+      const r = m.data?.customType === REVIEW_RESULT_TYPE ? stripReviewResultBlock(m.content || textOf(m)).result : undefined;
+      if (r) current().items.push({ type: "review_result", id: m.id, result: r });
       continue;
     }
     const t = current();

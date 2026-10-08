@@ -21,6 +21,9 @@ import { appUiOf } from "../ui-host/inline";
 import { CardView } from "../cards/CardView";
 import { QuestionCard, type AnswerOutcome, type Question, type QuestionResult } from "../cards/QuestionCard";
 import { CardEnvContext, type CardEnv } from "../cards/CardImage";
+import { ReviewResultCard } from "../reviews/ReviewResultCard";
+import { ReviewStatusLine } from "../reviews/ReviewStatusLine";
+import type { SessionReview } from "../reviews/types";
 import type { CardActionState } from "../../../shared/card-action";
 import type { CardDetails } from "../../../shared/cards/types";
 import { cardToMarkdown } from "../../../shared/cards/text";
@@ -110,6 +113,10 @@ export type TranscriptData = {
   onAnswer?: (actionId: string, body: { values: Record<string, unknown> } | { skipped: true }) => Promise<AnswerOutcome>;
   /** 卡片里外链图片经服务端代取要用会话 id */
   sessionId?: string;
+  /** 各张卡片的评审状态（卡片下方「评审中 · n/total」），按 stepId */
+  reviews?: ReadonlyMap<string, SessionReview>;
+  /** 卡片的「发起评审」（review 按钮与 ⋯ 菜单）；undefined 时不显示 */
+  onRequestReview?: (stepId: string, title: string) => void;
 };
 
 export type TranscriptProps = TranscriptData & {
@@ -145,6 +152,8 @@ export function rawTextOf(i: TurnItem): string {
       return i.pending?.title ?? i.step?.name ?? "";
     case "app":
       return i.step.result ?? i.step.name;
+    case "review_result":
+      return i.result.card;
   }
 }
 
@@ -183,6 +192,7 @@ type TurnCallbacks = {
   evalRun?: (runId: string, answer: string, mode: "evaluate" | "addToSet") => void;
   cardAction?: (stepId: string, actionId: string, state: CardActionState) => Promise<boolean>;
   answer?: (actionId: string, body: { values: Record<string, unknown> } | { skipped: true }) => Promise<AnswerOutcome>;
+  requestReview?: (stepId: string, title: string) => void;
 };
 
 type TurnViewProps = {
@@ -210,6 +220,7 @@ type TurnViewProps = {
   canContinue: boolean;
   canRetryConnected: boolean;
   savedMessages?: ReadonlyMap<string, string>;
+  reviews?: ReadonlyMap<string, SessionReview>;
   cb: TurnCallbacks;
 };
 
@@ -277,6 +288,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
         const details = cardDetailsOf(s);
         // 卡片还没出结果、出错或被停止：按普通步骤显示（失败原因在步骤里）
         if (!details) return <StepGroup key={i.id} steps={[s]} live={t.running} />;
+        const review = v.reviews?.get(s.id);
         return (
           <div key={i.id} data-step-id={s.id}>
             <CardView
@@ -284,7 +296,10 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
               onAction={canEdit && cb.cardAction ? (actionId, state) => cb.cardAction!(s.id, actionId, state) : undefined}
               onSave={cb.saveMessage && s.resultEntryId ? (name) => cb.saveMessage!(s.resultEntryId!, name) : undefined}
               saved={!!(s.resultEntryId && v.savedMessages?.has(s.resultEntryId))}
+              // 同一张卡片同时只有一张进行中的评审单
+              onRequestReview={canEdit && cb.requestReview && review?.status !== "open" ? () => cb.requestReview!(s.id, details.card.title) : undefined}
             />
+            {review && <ReviewStatusLine review={review} />}
           </div>
         );
       }
@@ -348,6 +363,8 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
             })}
           </Fragment>
         );
+      case "review_result":
+        return <ReviewResultCard key={i.id} result={i.result} />;
       case "notice":
         return <NoticeLine key={i.id} tone={i.tone} text={i.text} />;
       case "interrupted":
@@ -386,6 +403,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
           />
         </MessageBoundary>
       )}
+      {t.user?.reviewResult && <ReviewResultCard result={t.user.reviewResult} />}
       {t.items.length > 0 && agent && <AgentByline name={agent.name} color={agent.data.color} />}
       {t.items.map((i) => (
         <MessageBoundary key={i.id} raw={rawTextOf(i)}>
@@ -435,6 +453,7 @@ export function Transcript(p: TranscriptProps) {
       evalRun: p.onEvalRun ? (runId, answer, mode) => latest.current.onEvalRun?.(runId, answer, mode) : undefined,
       answer: p.onAnswer ? (actionId, body) => latest.current.onAnswer?.(actionId, body) ?? Promise.resolve({ ok: false } as AnswerOutcome) : undefined,
       cardAction: p.onCardAction ? (stepId, actionId, state) => latest.current.onCardAction?.(stepId, actionId, state) ?? Promise.resolve(false) : undefined,
+      requestReview: p.onRequestReview ? (stepId, title) => latest.current.onRequestReview?.(stepId, title) : undefined,
     }),
     [],
   );
@@ -471,6 +490,7 @@ export function Transcript(p: TranscriptProps) {
           canContinue={!!p.onContinue}
           canRetryConnected={!!p.onRetryConnected}
           savedMessages={p.savedMessages}
+          reviews={p.reviews}
           cb={cb}
         />
       ))}

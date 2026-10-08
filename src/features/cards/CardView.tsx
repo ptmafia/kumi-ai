@@ -1,5 +1,6 @@
 import { useMemo, useState, type ComponentType } from "react";
-import { AlertTriangle, Bookmark, BookmarkCheck, ExternalLink, MoreHorizontal } from "lucide-react";
+import { AlertTriangle, Bookmark, BookmarkCheck, ClipboardList, ExternalLink, MoreHorizontal } from "lucide-react";
+import { isReviewableCard } from "../../../shared/reviews";
 import type { CardActionState } from "../../../shared/card-action";
 import type { CardAction, CardDetails, CardType, ChannelWarning } from "../../../shared/cards/types";
 import type { BodyProps } from "./bodies/props";
@@ -51,13 +52,15 @@ export type CardViewProps = {
   /** 存进资产库（save 按钮与 ⋯ 菜单；name 是用户起的名字）；已经存过时不带名字，打开那份资产；undefined 时不显示 */
   onSave?: (name?: string) => void;
   saved?: boolean;
+  /** 发起评审（review 按钮与 ⋯ 菜单，交互卡片 §6.2）：能评审的卡片、对会话有编辑权限、这张卡片没有进行中的评审时才给 */
+  onRequestReview?: () => void;
 };
 
 /**
  * 一张交互卡片（spec §3.4、§3.8）：统一外壳——标题、副标题、降级说明、正文、渠道提示、说明、出处、动作栏。
  * 卡片宽度 = 会话正文列宽，不横向滚动；长文本一律换行，只有带 title 的单行标签可以省略号。
  */
-export function CardView({ details, onAction, onSave, saved }: CardViewProps) {
+export function CardView({ details, onAction, onSave, saved, onRequestReview }: CardViewProps) {
   const env = useCardEnv();
   const { card, verification } = details;
   const readOnly = !!env.readOnly || !onAction;
@@ -69,9 +72,11 @@ export function CardView({ details, onAction, onSave, saved }: CardViewProps) {
   const save = () => (saved ? onSave?.() : setNaming(true));
   const Body = CARD_BODIES[card.type] as ComponentType<BodyProps>;
   const warnAt = useMemo(() => warnLookup(card.warnings), [card.warnings]);
-  const actions = card.actions.filter((a) => a.kind !== "review" && (a.kind !== "reply" || !readOnly) && (a.kind !== "save" || !!onSave));
+  const canReview = !!onRequestReview && isReviewableCard(card.type);
+  const actions = card.actions.filter((a) => (a.kind !== "review" || canReview) && (a.kind !== "reply" || !readOnly) && (a.kind !== "save" || !!onSave));
   const run = async (a: CardAction) => {
     if (a.kind === "save") return save();
+    if (a.kind === "review") return onRequestReview?.();
     if (a.kind === "open" && a.target && "assetId" in a.target) return go({ name: "asset", assetId: a.target.assetId });
     if (a.kind !== "reply" || !onAction) return;
     setBusy(a.id);
@@ -94,7 +99,7 @@ export function CardView({ details, onAction, onSave, saved }: CardViewProps) {
           <h3 className="m-0 text-ui font-semibold break-words text-ink">{card.title}</h3>
           {card.subtitle && <p className="m-0 text-caption break-words text-ink-3">{card.subtitle}</p>}
         </div>
-        {onSave && (
+        {(onSave || canReview) && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="icon-sm" aria-label={t("卡片操作")}>
@@ -102,10 +107,18 @@ export function CardView({ details, onAction, onSave, saved }: CardViewProps) {
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={save}>
-                {saved ? <BookmarkCheck /> : <Bookmark />}
-                {saved ? t("查看存下来的卡片") : t("存到资产库")}
-              </DropdownMenuItem>
+              {onSave && (
+                <DropdownMenuItem onSelect={save}>
+                  {saved ? <BookmarkCheck /> : <Bookmark />}
+                  {saved ? t("查看存下来的卡片") : t("存到资产库")}
+                </DropdownMenuItem>
+              )}
+              {canReview && (
+                <DropdownMenuItem onSelect={() => onRequestReview?.()}>
+                  <ClipboardList />
+                  {t("发起评审")}
+                </DropdownMenuItem>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
         )}

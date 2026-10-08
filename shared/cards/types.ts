@@ -168,9 +168,9 @@ export type PreviewSpec = {
   editable?: string[];
 };
 
-/** 确认卡上的预览（存进 actions.preview，随 approval_required 发） */
+/** 确认卡上的预览（存进 actions.preview，随 approval_required 发）。review：发起评审（start_review）的确认卡，不是渠道组件 */
 export type PreviewView = {
-  component: PreviewComponent;
+  component: PreviewComponent | "review";
   data: Record<string, unknown>;
   impact: { label: string; value: unknown; format?: PreviewImpactFormat; failed?: boolean }[];
   editable: string[];

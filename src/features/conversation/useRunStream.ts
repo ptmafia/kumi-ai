@@ -29,6 +29,8 @@ export type SessionDetail = {
   subRuns?: SubRun[];
   /** 这个 Agent 现在能用的内置技能（app-creator 等），斜杠菜单用 */
   builtinSkills?: { name: string; description: string }[];
+  /** 各张卡片的评审状态（卡片下方「评审中 · n/total」） */
+  reviews?: import("../reviews/types").SessionReview[];
   /** 当前分支之外的用户提问数（页头「N 轮」按整个会话算） */
   otherBranchUserMessages?: number;
   /** 分段读取时：更早的还有没有、窗口第一条消息的 id（history.ts） */
@@ -43,7 +45,7 @@ export const LOST_MESSAGE: Record<Exclude<RunEventsLostReason, "ended">, string>
   notFound: t("找不到这次运行，可以重新连接查看最新状态。"),
 };
 
-export function useRunStream(opts: { sessionId: string; onFinished: () => void; onArtifactCreated: () => void }) {
+export function useRunStream(opts: { sessionId: string; onFinished: () => void; onArtifactCreated: () => void; onReviewUpdated?: () => void }) {
   const { sessionId } = opts;
   const [live, dispatch] = useReducer(liveReducer, initialLive([], null));
   const cbs = useRef(opts);
@@ -125,6 +127,7 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
           cbs.current.onArtifactCreated();
         }
         else if (fx?.type === "finished") cbs.current.onFinished();
+        else if (fx?.type === "reviewUpdated") cbs.current.onReviewUpdated?.();
       } catch (err) {
         console.error(err);
       }

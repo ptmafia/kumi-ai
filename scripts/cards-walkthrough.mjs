@@ -5,6 +5,9 @@
 //   2. 带预览与可编辑字段的确认卡（邮件、Meta、Google）：改了主题再执行，平台收到的是改后的值；
 //   3. 卡片动作（选两个版本、打星、批注后点按钮 → 模型收到 <card_action>）、存为资产；
 //   3b. 提问卡（7 个字段的表单）：填写后提交 → 模型拿到值，收起成「你的回答」；跳过；1280×640 下「提交」吸底可点；
+//   3c. 评审单（区段 review）：在卡片上发起评审（对话框选评审人，关掉「接着改」）→ 评审人（查看者）在评审页逐项提交 →
+//       自动关闭、会话里出现「评审结论」；模型调 start_review → 确认卡里改说明后执行 → 发起人在评审页提前结束 →
+//       以发起人身份接着运行（模型收到 <review_result>）；评审页、确认卡、评审结论都在三种语言、三种视口下做几何检查并截图；
 //   4. 在 1280×800、1280×640 与窄屏（390×844）、中英日三种语言下做几何检查并截图：
 //      页面与正文列不横向滚动；卡片在正文列内；卡片里的文字不被裁掉（只有带 title 的 truncate 单行可以省略）；
 //      图表宽度等于容器、图例不溢出；1280×640 下确认卡的主按钮在卡片比视口高时仍可点（吸底）。
@@ -128,6 +131,21 @@ const QUESTION = {
   },
 };
 
+const REVIEW_CARD = {
+  type: "compare",
+  title: "双十一主标题 · 三版",
+  data: {
+    items: [
+      { id: "v1", title: "版本 1 · 主打折扣", body: "全场满 300 减 80，新客首单再减 50。**只到 11 月 11 日**。" },
+      { id: "v2", title: "版本 2 · 主打品质", body: "官方旗舰店正品保障，七天无理由退换，" + "品质看得见。".repeat(6) },
+      { id: "v3", title: "版本 3 · 紧迫感", body: "最后 72 小时！错过再等一年。" },
+    ],
+    select: "single",
+    score: "stars",
+  },
+  actions: [{ id: "rv", label: "请同事评审", kind: "review" }, { id: "use", label: "用选中的版本", kind: "reply", style: "primary", requires: "selection" }],
+};
+
 // ---- 假模型 -------------------------------------------------------------------------------------
 const bodies = [];
 const textOf = (m) => (typeof m?.content === "string" ? m.content : (m?.content ?? []).map((c) => c.text ?? "").join(""));
@@ -159,6 +177,9 @@ function decide(j) {
   if (user.includes("[确认 预算]")) return results === 0 ? call("call_budget", pick(tools, "_update_budget"), { campaign_id: "c1", daily_budget: 80000 }) : { text: "预算已调整。" };
   if (user.includes("[提问]")) return results === 0 ? call("call_ask", "ask_user", QUESTION) : { text: "收到：" + textOf(msgs.at(-1)).slice(0, 200) };
   if (user.includes("<card_action>")) return { text: "收到你的选择，我按选中的版本改。" };
+  if (user.includes("<review_result>")) return { text: "收到评审结论：按退回的意见改了版本 2，版本 1 保持不变。" };
+  if (user.includes("[评审卡片]")) return results === 0 ? call("call_rv", "show_card", REVIEW_CARD) : { text: "三版标题如上，可以请同事评审。" };
+  if (user.includes("[发起评审]")) return results === 0 ? call("call_sr", "start_review", { stepId: "call_rv", reviewerIds: ["reviewer@example.com"], instructions: "重点看有没有绝对化用语" }) : { text: "评审已发出，截止时间是 2 天后。" };
   return { text: "好的。" };
 }
 const model = createHttp((req, res) => {
@@ -230,6 +251,30 @@ const integration = {
 };
 
 
+/** 评审页的几何检查：页面不横向滚动；内容区里的块不超出视口；文字不被裁掉（带 title 的 truncate 单行除外） */
+function pageGeometry() {
+  const bad = [];
+  const se = document.scrollingElement;
+  if (se.scrollWidth > se.clientWidth + 1) bad.push(`页面横向滚动 ${se.scrollWidth}>${se.clientWidth}`);
+  const vw = document.documentElement.clientWidth;
+  const main = document.querySelector("[data-review-page]");
+  if (!main) return ["找不到评审页"];
+  if (main.scrollWidth > main.clientWidth + 1) bad.push(`评审页横向溢出 ${main.scrollWidth}>${main.clientWidth}`);
+  for (const el of main.querySelectorAll("*")) {
+    if (el.closest("svg") || el.tagName === "IFRAME" || el.closest(".sr-only")) continue;
+    const cs = getComputedStyle(el);
+    if (cs.display === "none" || cs.visibility === "hidden") continue;
+    const r = el.getBoundingClientRect();
+    if (!r.width) continue;
+    if (r.right > vw + 1) bad.push(`超出视口：${el.tagName.toLowerCase()}「${(el.textContent || "").trim().slice(0, 24)}」→${Math.round(r.right)}`);
+    const hasText = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+    if (!hasText || cs.display === "inline") continue;
+    const allowed = el.classList.contains("truncate") && el.getAttribute("title");
+    if (!allowed && el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0) bad.push(`文字被裁掉：${el.tagName.toLowerCase()}「${el.textContent.trim().slice(0, 30)}」 ${el.scrollWidth}>${el.clientWidth}`);
+  }
+  return bad.slice(0, 8);
+}
+
 // ---- 启动 ---------------------------------------------------------------------------------------
 const probe = createServer();
 await new Promise((r) => probe.listen(0, "127.0.0.1", r));
@@ -253,8 +298,8 @@ const ALL_VIEWPORTS = [
 ];
 const VIEWPORTS = ALL_VIEWPORTS.filter((v) => !process.env.CARDS_WALK_VIEWPORTS || process.env.CARDS_WALK_VIEWPORTS.split(",").includes(v.name));
 const LOCALES = (process.env.CARDS_WALK_LOCALES || "zh,en,ja").split(",");
-/** 只跑部分（调试用）：CARDS_WALK_SECTIONS=cards,action,confirm,question */
-const SECTIONS = new Set((process.env.CARDS_WALK_SECTIONS || "cards,action,confirm,question").split(","));
+/** 只跑部分（调试用）：CARDS_WALK_SECTIONS=cards,action,confirm,question,review */
+const SECTIONS = new Set((process.env.CARDS_WALK_SECTIONS || "cards,action,confirm,question,review").split(","));
 const errors = [];
 let shots = 0;
 let checks = 0;
@@ -625,6 +670,188 @@ try {
     await page.getByText("已跳过，Agent 按自己的判断继续").first().waitFor({ timeout: 10000 });
     await shot("提问-跳过后");
   });
+  // ---- 5. 评审单
+  if (SECTIONS.has("review")) {
+    // 评审人：查看者（任何角色都能评审），用邀请链接建号，用另一个浏览器上下文
+    const rctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "zh-CN" });
+    const rpage = await rctx.newPage();
+    rpage.on("pageerror", (e) => errors.push(`[评审人页面错误] ${e}`));
+    const rapi = (method, path, body) =>
+      rpage.evaluate(
+        async ({ method, path, body }) => {
+          const r = await fetch("/api" + path, { method, credentials: "same-origin", headers: { "content-type": "application/json", "x-workspace-id": localStorage.getItem("kumi-workspace") || "" }, body: body === undefined ? undefined : JSON.stringify(body) });
+          return { status: r.status, body: await r.json().catch(() => null) };
+        },
+        { method, path, body },
+      );
+    const rshot = async (name) => rpage.screenshot({ path: join(out, `${String(++shots).padStart(3, "0")}-${name}.png`) });
+    let rvSession = "";
+    let rvId = "";
+    await step("评审：评审人接受邀请（查看者）", async () => {
+      const invite = await api("POST", "/members", { email: "reviewer@example.com", role: "viewer" });
+      if (!invite.body?.inviteUrl) throw new Error("邀请失败：" + JSON.stringify(invite.body));
+      await rpage.goto(base + "/" + new URL(invite.body.inviteUrl).hash);
+      await rpage.getByPlaceholder("你的名字").fill("王评审");
+      await rpage.locator('input[type="password"]').fill("cards-walk-pass-2");
+      await rpage.locator('button[type="submit"]').click();
+      await rpage.locator("body").waitFor();
+      for (let i = 0; i < 100 && !(await rpage.evaluate(() => localStorage.getItem("kumi-workspace"))); i++) await rpage.waitForTimeout(100);
+    });
+    await step("评审：在卡片上发起评审（对话框，关掉「接着改」）", async () => {
+      rvSession = await newSession();
+      const r = await runIn(rvSession, "[评审卡片] 双十一主标题给三版");
+      if (r.status !== "completed") throw new Error("运行没完成：" + r.status);
+      await page.goto(base + `/#/c/${rvSession}`);
+      await page.reload();
+      const card = page.locator('[data-card="compare"]').first();
+      await card.waitFor({ timeout: 15000 });
+      await card.evaluate((el) => el.scrollIntoView({ block: "start" }));
+      await card.getByRole("button", { name: "请同事评审" }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByRole("combobox", { name: "添加评审人" }).click();
+      await page.getByRole("option", { name: /王评审/ }).click();
+      await dialog.getByText("王评审").first().waitFor({ timeout: 5000 });
+      await dialog.getByRole("textbox").last().fill("看看语气和有没有绝对化用语");
+      await dialog.getByRole("checkbox", { name: "评审结束后让 Agent 接着改" }).click();
+      await page.waitForTimeout(300);
+      await shot("评审-发起对话框");
+      await dialog.getByRole("button", { name: "发起评审" }).click();
+      await page.getByText("评审中 · 0/1").first().waitFor({ timeout: 10000 });
+      await shot("评审-卡片下方状态条");
+      const list = (await api("GET", `/sessions/${rvSession}/reviews`)).body.reviews;
+      rvId = list[0]?.id;
+      if (!rvId) throw new Error("没有评审单");
+      // 资产库能按「评审单」筛选到它
+      const lib = await api("GET", "/assets?kind=review");
+      if (!lib.body.items.some((x) => x.id === rvId)) throw new Error("资产库按评审单筛选找不到");
+    });
+    // 评审页：三种语言 × 三种视口的几何检查与截图（评审人视角）
+    for (const l of LOCALES)
+      for (const vp of VIEWPORTS)
+        await step(`评审页-${l}-${vp.name}`, async () => {
+          await rapi("PATCH", "/auth/locale", { locale: l });
+          await rpage.evaluate((l) => localStorage.setItem("kumi-locale", l), l);
+          await rpage.setViewportSize({ width: vp.width, height: vp.height });
+          await rpage.goto(base + `/#/reviews/${rvId}`);
+          await rpage.reload();
+          await rpage.locator("[data-review-page]").waitFor({ timeout: 15000 });
+          await rpage.locator('[data-review-item="overall"]').waitFor({ timeout: 15000 });
+          await rpage.waitForTimeout(400);
+          const bad = await rpage.evaluate(pageGeometry);
+          checks++;
+          for (const b of bad) errors.push(`[评审页-${l}-${vp.name}] ${b}`);
+          await rshot(`评审页-${l}-${vp.name}`);
+          await rpage.locator('[data-review-item="overall"]').scrollIntoViewIfNeeded();
+          await rshot(`评审页-${l}-${vp.name}-底部`);
+        });
+    await step("评审：评审人逐项提交 → 自动关闭 → 会话里出现评审结论", async () => {
+      await rapi("PATCH", "/auth/locale", { locale: "zh" });
+      await rpage.evaluate(() => localStorage.setItem("kumi-locale", "zh"));
+      await rpage.setViewportSize({ width: 1280, height: 800 });
+      await rpage.goto(base + `/#/reviews/${rvId}`);
+      await rpage.reload();
+      const item = (n) => rpage.locator(`[data-review-item^="${n}"]`).first();
+      await item("版本 1").getByRole("radio", { name: "通过" }).click();
+      await item("版本 1").getByRole("radio", { name: "5 星" }).click();
+      await item("版本 2").getByRole("radio", { name: "退回" }).click();
+      await item("版本 2").getByRole("textbox").fill("「品质看得见」重复太多");
+      await item("版本 3").getByRole("radio", { name: "弃权" }).click();
+      const overall = rpage.locator('[data-review-item="overall"]');
+      await overall.getByRole("radio", { name: "通过" }).click();
+      await overall.getByRole("textbox").fill("整体可以，版本 2 再改改");
+      await rshot("评审页-填写中");
+      await rpage.getByRole("button", { name: "提交" }).click();
+      await rpage.locator('[data-review-page="closed"]').waitFor({ timeout: 10000 });
+      await rpage.getByText("评审结论 · ", { exact: false }).first().waitFor({ timeout: 10000 });
+      await rshot("评审页-结束后");
+      const d = (await api("GET", `/sessions/${rvSession}`)).body;
+      if (!d.messages.some((m) => m.role === "custom" && m.data?.customType === "kumi.review_result")) throw new Error("会话里没有评审结论消息");
+      if (d.runs.length !== 1) throw new Error("关掉「接着改」时不该发起运行");
+    });
+    // 会话里的评审结论与状态条：三种语言 × 三种视口
+    for (const l of LOCALES) {
+      await setLocale(l);
+      for (const vp of VIEWPORTS) {
+        await page.setViewportSize({ width: vp.width, height: vp.height });
+        await step(`评审结论-${l}-${vp.name}`, async () => {
+          await inspect(`评审结论-${l}-${vp.name}`, rvSession);
+          const res = page.locator("[data-review-result]").first();
+          await res.waitFor({ timeout: 10000 });
+          await res.evaluate((el) => el.scrollIntoView({ block: "start" }));
+          await page.waitForTimeout(150);
+          const bad = await page.evaluate(geometry);
+          checks++;
+          for (const b of bad) if (!errors.includes(`[评审结论-${l}-${vp.name}] ${b}`)) errors.push(`[评审结论-${l}-${vp.name}] ${b}`);
+          await shot(`评审结论-${l}-${vp.name}`);
+          if (!(await page.locator('[data-review-status="closed"]').count())) throw new Error("卡片下方没有「评审已结束」");
+        });
+      }
+    }
+    await setLocale("zh");
+    await page.setViewportSize({ width: 1280, height: 800 });
+    // 模型发起：start_review 需要确认，确认卡里改说明后执行；发起人提前结束 → 以发起人身份接着运行
+    let srSession = "";
+    let srRun = "";
+    await step("评审：start_review 的确认卡（三种语言 × 三种视口）", async () => {
+      srSession = await newSession();
+      const r0 = await runIn(srSession, "[评审卡片] 再来三版");
+      if (r0.status !== "completed") throw new Error("运行没完成");
+      const r = await api("POST", `/sessions/${srSession}/runs`, { input: "[发起评审] 请王评审看一下" });
+      srRun = r.body.runId;
+      const run = await waitRun(srRun, (x) => x.status === "awaiting_approval");
+      if (run.actions[0]?.preview?.component !== "review") throw new Error("确认记录没有评审单预览");
+      for (const l of LOCALES) {
+        await setLocale(l);
+        for (const vp of VIEWPORTS) {
+          await page.setViewportSize({ width: vp.width, height: vp.height });
+          await inspect(`确认-发起评审-${l}-${vp.name}`, srSession);
+          const card = page.locator("[data-approval]").first();
+          await card.evaluate((el) => el.scrollIntoView({ block: "start" }));
+          await page.waitForTimeout(150);
+          const allow = card.getByRole("button", { name: /^(允许执行|Allow|許可)$/ }).first();
+          const box = await allow.boundingBox({ timeout: 5000 });
+          if (!box || box.y < 0 || box.y + box.height > vp.height + 1) errors.push(`[确认-发起评审-${l}-${vp.name}] 主按钮不在视口内`);
+          await shot(`确认-发起评审-${l}-${vp.name}`);
+        }
+      }
+      await setLocale("zh");
+      await page.setViewportSize({ width: 1280, height: 800 });
+    });
+    await step("评审：确认卡里改说明后执行 → 评审单按改后的说明建好", async () => {
+      await page.goto(base + `/#/c/${srSession}`);
+      await page.reload();
+      const card = page.locator("[data-approval]").first();
+      await card.getByText("王评审").first().waitFor({ timeout: 10000 });
+      await card.getByRole("button", { name: "修改" }).click();
+      await card.getByLabel("说明（可选）").fill("重点看版本 3 的紧迫感是否过头");
+      await shot("确认-发起评审-修改中", card);
+      await card.getByRole("button", { name: "修改后执行" }).click();
+      const done = await waitRun(srRun);
+      if (done.status !== "completed") throw new Error("运行没完成：" + done.status);
+      const list = (await api("GET", `/sessions/${srSession}/reviews`)).body.reviews;
+      const rv = (await api("GET", `/reviews/${list[0].id}`)).body;
+      if (rv.instructions !== "重点看版本 3 的紧迫感是否过头") throw new Error("说明不是改后的：" + rv.instructions);
+      await page.getByText("评审中 · 0/1").first().waitFor({ timeout: 10000 });
+      // 发起人在评审页提前结束
+      await page.goto(base + `/#/reviews/${list[0].id}`);
+      await page.locator("[data-review-page]").waitFor({ timeout: 10000 });
+      await shot("评审页-发起人视角");
+      const before = bodies.length;
+      await page.getByRole("button", { name: "结束评审" }).click();
+      await page.getByRole("alertdialog").getByRole("button", { name: "结束评审" }).click();
+      await page.locator('[data-review-page="closed"]').waitFor({ timeout: 10000 });
+      for (let i = 0; i < 150 && !bodies.slice(before).some((b) => (b.messages ?? []).some((m) => m.role === "user" && textOf(m).includes("<review_result>"))); i++) await page.waitForTimeout(100);
+      if (!bodies.slice(before).some((b) => (b.messages ?? []).some((m) => m.role === "user" && textOf(m).includes("<review_result>")))) throw new Error("模型没收到 <review_result>");
+      await page.goto(base + `/#/c/${srSession}`);
+      await page.reload();
+      await page.getByText("收到评审结论", { exact: false }).first().waitFor({ timeout: 15000 });
+      await page.locator("[data-review-result]").first().waitFor({ timeout: 10000 });
+      if (await page.getByText("<review_result>").count()) throw new Error("气泡里不应显示 <review_result> 块");
+      await page.locator("[data-review-result]").first().evaluate((el) => el.scrollIntoView({ block: "center" }));
+      await shot("评审-接着运行后");
+    });
+    await rctx.close().catch(() => {});
+  }
 } catch (e) {
   errors.push("走查中断：" + e.message);
 } finally {

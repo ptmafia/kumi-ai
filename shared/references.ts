@@ -8,6 +8,7 @@
 import { stripAttachmentsBlock, type AttachmentRef } from "./attachments";
 import { stripCardActionBlock, type CardActionBlock } from "./card-action";
 import { stripAppMessageBlock, type AppMessageSource } from "./app-message";
+import { stripReviewResultBlock, type ReviewResultBlock } from "./reviews";
 
 /** 能被引用的资产类型：内容类（页面、文件、消息）与目录（一组内容的范围） */
 export const REFERENCE_KINDS = ["page", "file", "message", "folder"] as const;
@@ -39,11 +40,13 @@ export function stripReferencesBlock(text: string): { text: string; refs: Refere
   return { text: text.slice(0, i), refs };
 }
 
-/** 用户消息正文 → 用户原文 + 附件 + 引用 + 卡片动作（点卡片按钮发出的消息，shared/card-action.ts）+ 应用界面的来源（shared/app-message.ts） */
-export function splitUserContent(content: string): { text: string; files: AttachmentRef[]; refs: ReferenceRef[]; cardAction?: CardActionBlock; appMessage?: AppMessageSource } {
+/** 用户消息正文 → 用户原文 + 附件 + 引用 + 卡片动作（点卡片按钮发出的消息，shared/card-action.ts）+ 应用界面的来源（shared/app-message.ts）+ 评审结论（shared/reviews.ts） */
+export function splitUserContent(content: string): { text: string; files: AttachmentRef[]; refs: ReferenceRef[]; cardAction?: CardActionBlock; appMessage?: AppMessageSource; reviewResult?: ReviewResultBlock } {
   const a = stripAttachmentsBlock(content);
   const r = stripReferencesBlock(a.text);
-  const m = stripAppMessageBlock(r.text);
+  // 评审结论写回会话（shared/reviews.ts）、应用界面发来的消息（shared/app-message.ts）、卡片动作：都是消息末尾的 JSON 块，不会同时出现
+  const v = stripReviewResultBlock(r.text);
+  const m = stripAppMessageBlock(v.text);
   const c = stripCardActionBlock(m.text);
-  return { text: c.text, files: a.files, refs: r.refs, ...(c.action ? { cardAction: c.action } : {}), ...(m.source ? { appMessage: m.source } : {}) };
+  return { text: c.text, files: a.files, refs: r.refs, ...(c.action ? { cardAction: c.action } : {}), ...(m.source ? { appMessage: m.source } : {}), ...(v.result ? { reviewResult: v.result } : {}) };
 }

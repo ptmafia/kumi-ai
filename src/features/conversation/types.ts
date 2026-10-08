@@ -105,7 +105,9 @@ export type TurnItem =
   /** 应用工具的界面（交互卡片 §5.5）：autoLoad = 同一应用同一工具最新的那次结果（之前的点了才加载） */
   | { type: "app"; id: string; step: Step; autoLoad: boolean }
   /** 提问（ask_user）：等你回答的表单，或回答后收起的「你的回答」。转发来的子 Agent 提问没有 step */
-  | { type: "question"; id: string; step?: Step; pending?: PendingQuestion };
+  | { type: "question"; id: string; step?: Step; pending?: PendingQuestion }
+  /** 写回会话的评审结论（评审单 §6.4）：不接着运行时是一条可见的 custom 消息 */
+  | { type: "review_result"; id: string; result: import("../../../shared/reviews").ReviewResultBlock };
 
 export type ErrorKind = "send" | "run" | "stream";
 
@@ -130,6 +132,8 @@ export type Turn = {
     files?: { id: string; name: string; mimeType: string; size: number }[];
     /** 这条消息 @ 的资产（引用块解析而来，刷新后也在） */
     references?: ReferenceRef[];
+    /** 评审结束后以发起人身份接着运行时，这条消息带着评审结论（<review_result> 块解析而来） */
+    reviewResult?: import("../../../shared/reviews").ReviewResultBlock;
   } | null;
   items: TurnItem[];
   running: boolean;

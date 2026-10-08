@@ -89,12 +89,19 @@ export function rememberRefs(ws: string, refs: ReferenceRef[], io: StorageIO & {
 
 // ---------------------------------------------------------------- 发送载荷
 
-/** POST /sessions/:id/runs 的请求体：附件只带 upload id、引用只带资产 id */
-export function runBody(input: string, o: { attachments?: { id: string }[]; references?: { id: string }[] } = {}): Record<string, unknown> {
+/** 随消息一起发的东西：附件（upload id）、引用（资产 id）、这一条的推理深度 */
+export type RunExtras = { attachments?: { id: string }[]; references?: { id: string }[]; reasoningLevel?: string | null };
+
+/**
+ * POST /sessions/:id/runs 的请求体：附件只带 upload id、引用只带资产 id；command 是斜杠命令（模板或技能，commandRequest 给出），
+ * 与 @ 引用、附件、推理深度可以同用（docs/superpowers/specs/2026-10-08-composer-design.md §2）
+ */
+export function runBody(input: string | { template: string; args: string[] } | { skill: string; input?: string }, o: RunExtras = {}): Record<string, unknown> {
   return {
-    input,
+    ...(typeof input === "string" ? { input } : input),
     ...(o.attachments?.length ? { attachments: o.attachments.map((a) => a.id) } : {}),
     ...(o.references?.length ? { references: o.references.map((r) => r.id) } : {}),
+    ...(o.reasoningLevel ? { reasoningLevel: o.reasoningLevel } : {}),
   };
 }
 

@@ -53,6 +53,7 @@ import { openSessionStore } from "./sessions";
 import { createKumiModels } from "./models";
 import { createApprovalHook, type ApprovalPolicy, type ApprovalRunInfo } from "./approval";
 import { runOf, runIdOf } from "./run-context";
+import { sessionApprovalMode } from "./approval-mode";
 import { toolNeedsApproval } from "./tools";
 import { createPayloadHook, createTurnGuard } from "./generation";
 import { builtinSkillsFor } from "./builtin-skills";
@@ -448,6 +449,11 @@ export async function createHarness(
         } catch {
           /* 读不到就不列，不让系统提示词拼接失败 */
         }
+        // 这次运行临时使用的技能（输入框 `/` 选的、没绑定在 Agent 上的）也列进技能目录
+        for (const s of rec?.tc.skills ?? []) if (rec?.tc.adHocSkillIds?.has(s.id) && !sk.some((x) => x.name === s.name)) sk.push(s);
+        // 会话的确认方式（server/engine/approval-mode.ts）决定要不要 Solo 一节；没设置时跟随 Agent
+        const mode = rec ? await sessionApprovalMode(c.workspaceId, rec.sessionId) : null;
+        const promptCfg = mode ? { ...a.data, soloMode: mode === "solo" } : a.data;
         let mem: { name: string; content: string }[] = [];
         if (a.data.memoryEnabled) {
           try {
@@ -466,7 +472,7 @@ export async function createHarness(
           }
         }
         try {
-          return buildSystemPrompt(a.data, sk, mem, subs, rec?.tc.sandboxSkills);
+          return buildSystemPrompt(promptCfg, sk, mem, subs, rec?.tc.sandboxSkills);
         } catch (e) {
           console.warn("[harness] 系统提示词拼接失败，退回纯指令：" + (e instanceof Error ? e.message : String(e)));
           return a.data.prompt;

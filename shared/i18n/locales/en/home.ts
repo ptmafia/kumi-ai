@@ -13,7 +13,6 @@ const dict: Record<string, string> = {
   "请联系工作空间所有者创建。": "Ask the workspace owner to create one.",
   "{greeting}，{name}": "{greeting}, {name}",
   "选一个 Agent，告诉它你想完成什么。": "Pick an agent and tell it what you want to get done.",
-  "今天想让 Agent 帮你做什么？": "What can the agent help you with today?",
   "你是查看者，无法发起会话": "You're a viewer and can't start conversations",
   "可用 {skills} 个技能、{tools} 个工具": "Skills: {skills} · Tools: {tools}",
   "去添加模型": "Add a model",

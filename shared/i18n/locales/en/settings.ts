@@ -318,6 +318,8 @@ const dict: Record<string, string> = {
   "audit::修改应用发布设置": "Changed app publishing settings",
   "audit::把消息存到资产库": "Saved message to Library",
   "audit::修改资产的分享设置": "Changed asset sharing",
+  "audit::临时使用技能": "Used a skill for one message",
+  "audit::修改会话的确认方式": "Changed conversation confirmation mode",
   "audit::创建分享链接": "Created share link",
   "audit::创建公开链接": "Created public link",
   "audit::创建工作空间链接": "Created workspace link",

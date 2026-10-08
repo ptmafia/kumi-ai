@@ -438,7 +438,7 @@ export async function deleteSessionStorage(
  * 新建会话（会话页 POST /sessions、调试面板、评估、应用的 agents.chat、外部调用共用）；appRef = 由哪个应用发起。
  * kind = 会话类型（shared/session-kind.ts）：不传时带 appRef 的是 app，其余是 conversation。发起人 = 会话资产的所有者。
  */
-export async function createSession(ctx: Context, agentId: string, name: string, o: { appRef?: string; appUserId?: string; kind?: SessionKind } = {}) {
+export async function createSession(ctx: Context, agentId: string, name: string, o: { appRef?: string; appUserId?: string; kind?: SessionKind; approvalMode?: string | null } = {}) {
   const a = await resource(ctx, agentId, "agent"),
     sid = id("session");
   const kind: SessionKind = o.kind ?? (o.appRef ? "app" : "conversation");
@@ -461,6 +461,8 @@ export async function createSession(ctx: Context, agentId: string, name: string,
     appUserId: o.appUserId ?? null,
     kind,
     createdBy,
+    // 确认方式（shared/approval-mode.ts）：不传就跟随 Agent；能不能设由调用方（POST /sessions）检查
+    approvalMode: o.approvalMode ?? null,
   });
   // 会话也是资产（docs/superpowers/specs/2026-10-07-asset-model-design.md）：默认私有，归创建者（应用发起的归使用者）
   await createAsset(ctx, "conversation", name, { agentId: a.id, appRef: o.appRef ?? "" }, { id: sid, locatorId: sid, ...(o.appUserId ? { ownerId: o.appUserId } : {}) });

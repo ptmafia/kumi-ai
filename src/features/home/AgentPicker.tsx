@@ -107,7 +107,7 @@ export function AgentPicker(props: Props) {
           aria-haspopup="listbox"
           aria-expanded={open}
           title={value?.name}
-          className="inline-flex max-w-[280px] shrink-0 items-center gap-1.5 rounded-full border border-border-strong bg-surface py-0.5 pr-2.5 pl-0.5 text-caption text-ink-2 outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus"
+          className="inline-flex max-w-[240px] min-w-0 shrink items-center gap-1.5 rounded-full border border-border-strong bg-surface py-0.5 pr-2.5 pl-0.5 text-caption text-ink-2 outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus"
         >
           <AgentAvatar color={value?.data.color} size="xs" />
           <span className="truncate">{value?.name ?? t("选择 Agent")}</span>

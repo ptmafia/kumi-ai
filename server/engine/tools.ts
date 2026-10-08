@@ -1257,6 +1257,7 @@ export async function compileTools(
         // `headers["X-Idempotency-Key"] = aid`。
         headers["X-Idempotency-Key"] = computeActionId(
           invocation.operationId,
+          _toolCallId,
           name,
           params,
         );
@@ -1770,6 +1771,7 @@ export async function compileTools(
           rawFiles.push({ path: f.path, bytes: (await skillFile(toolContext.ctx, s.id, f.path)).bytes });
         const executionId = computeActionId(
           invocation.operationId,
+          _toolCallId,
           "run_skill_script",
           params,
         );

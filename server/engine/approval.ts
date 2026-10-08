@@ -106,12 +106,18 @@ export function stableStringify(x: unknown): string {
 
 /** 与 runtime.ts:621 完全相同的内容寻址公式，rid 改用 event.runId。导出供测试
  * 独立核对，不重复实现一份哈希逻辑。*/
+/**
+ * 一次工具调用的动作 id（审批记录的主键、HTTP 工具的 X-Idempotency-Key、执行服务的 executionId）。
+ * 带上 toolCallId：同一运行里模型先后两次发出参数完全相同的调用是两个独立的动作，各自审批、各自执行；
+ * 同一个调用在崩溃后重放时 toolCallId 不变，id 也不变，已有决策照常复用、远端照常去重。
+ */
 export function computeActionId(
   runId: string,
+  toolCallId: string,
   toolName: string,
   args: unknown,
 ): string {
-  return "act_" + sha(runId + toolName + stableStringify(args)).slice(0, 40);
+  return "act_" + sha(runId + "\0" + toolCallId + "\0" + toolName + "\0" + stableStringify(args)).slice(0, 40);
 }
 
 /** 工具参数的稳定哈希：收尾时记下的中断调用与之后的重调按它比对（限制 A 的 A-2）。
@@ -368,7 +374,7 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
     // runtime.ts 里 perform 内部 `resource(ctx, definition.id, "agent").data` 的
     // 做法一致：autoApprove 白名单可能在运行期间被编辑过。
     const cfg = (await resource(ctx, agent.id, "agent")).data as AgentConfig;
-    const aid = computeActionId(rid, name, args);
+    const aid = computeActionId(rid, event.toolCallId, name, args);
     const solo = await soloModeFor(ctx, cfg, rid);
 
     // ★ resolver 必须在 actions 行以 awaiting_approval 可见**之前**登记（Ruling P /
@@ -411,6 +417,12 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
       if (old.status === "rejected")
         return {
           block: { reason: old.reason || "用户拒绝了本次工具调用" },
+        };
+      // 已经开始执行过（运行中 / 完成 / 失败 / 中断）：没有可等的决策，挂起等人只会让运行卡死、
+      // 用户点批准也只会得到「已经处理或已过期」。直接拦下并告诉模型，不重复执行。
+      if (["running", "completed", "failed", "interrupted"].includes(old.status))
+        return {
+          block: { reason: "这次调用已经执行过，不会重复执行。需要再执行一次的话，请重新发起这个调用。" },
         };
       // 其它状态（崩溃发生在真正等人类决策的当口，决策从未落地）：不能重新
       // INSERT（id 是主键），落到下面统一的"向人发起审批"分支继续等待。行早已

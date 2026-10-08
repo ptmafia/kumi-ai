@@ -329,6 +329,53 @@ test("API Key 上下文（无 membership 行）审批钩子应正常放行，不
   assert.equal(row.status, "approved");
 });
 
+test("同一运行里两次不同的工具调用、参数完全相同：第二次是独立的审批，不会卡在第一次已执行的记录上", async () => {
+  const runId = id("run");
+  await makeRun(runId);
+  const agent = await makeAgent({ approvalTimeoutSeconds: 3 });
+  const args = { command: "cd /home/user/projects/todo-board && cat > dbg.mjs" };
+  const hook = hookWith(ctx, agent);
+
+  // 第一次调用：人工批准，之后工具执行完（actions 行变成 completed）
+  const p1 = hook.handler({ lane: "main", runId, toolCallId: "call-first", toolName: "risky_tool", args }, chordContext);
+  const first = await waitForAwaitingApproval(runId);
+  await decideApproval(ctx, first.id, true, "");
+  assert.equal((await p1)?.block, undefined);
+  await updateRows("actions", { id: first.id }, { status: "completed" });
+
+  // 模型在下一轮发了一条一模一样的命令（新的 toolCallId）
+  const p2 = hook.handler({ lane: "main", runId, toolCallId: "call-second", toolName: "risky_tool", args }, chordContext);
+  const second = await waitForAwaitingApproval(runId);
+  assert.notEqual(second.id, first.id, "第二次调用要有自己的审批记录");
+  await decideApproval(ctx, second.id, true, "");
+  const r2 = await Promise.race([p2, new Promise((r) => setTimeout(() => r("hung"), 2000))]);
+  assert.notEqual(r2, "hung", "批准后钩子应放行，不能一直挂着");
+  assert.equal((r2 as any)?.block, undefined);
+});
+
+test("已经执行过的调用（completed / failed）再次进入审批钩子：不挂起等人，直接拦下并说明", async () => {
+  const runId = id("run");
+  await makeRun(runId);
+  const agent = await makeAgent({ approvalTimeoutSeconds: 3 });
+  const event = { lane: "main", runId, toolCallId: "tc-done", toolName: "risky_tool", args: { d: 1 } };
+  await insertRow("actions", {
+    id: computeActionId(runId, event.toolCallId, event.toolName, event.args),
+    workspaceId,
+    runId,
+    toolCallId: event.toolCallId,
+    name: event.toolName,
+    args: JSON.stringify(event.args),
+    status: "completed",
+    result: null,
+    createdAt: now(),
+    updatedAt: now(),
+  });
+  const hook = hookWith(ctx, agent);
+  const r = await Promise.race([hook.handler(event, chordContext), new Promise((res) => setTimeout(() => res("hung"), 2000))]);
+  assert.notEqual(r, "hung", "不能挂起等一个永远无法决策的审批");
+  assert.match((r as any)?.block?.reason ?? "", /已经执行过/);
+});
+
 test("old.status 为非终态（崩溃恰好发生在等待人类决策的当口）时重新发起审批", async () => {
   const runId = id("run");
   await makeRun(runId);
@@ -340,7 +387,7 @@ test("old.status 为非终态（崩溃恰好发生在等待人类决策的当口
     toolName: "risky_tool",
     args: { w: 5 },
   };
-  const aid = computeActionId(runId, event.toolName, event.args);
+  const aid = computeActionId(runId, event.toolCallId, event.toolName, event.args);
 
   // 模拟"崩溃恰好发生在等待人类决策的当口"：actions 表里已经有一条记录，但状态
   // 停留在 awaiting_approval——决策从未真正落地（不同于"approved"/"rejected"两种
@@ -958,7 +1005,7 @@ test("跨实例：另一实例把行改成 rejected，本进程钩子在轮询�
 test("decideApproval：本进程没有 resolver 时只写库并发 approval_decided，状态保持 approved（不再改成 expired）", async () => {
   const runId = id("run");
   await makeRun(runId);
-  const aid = computeActionId(runId, "remote_tool", { z: 1 });
+  const aid = computeActionId(runId, "tc_remote", "remote_tool", { z: 1 });
   await insertRow("actions", {
     id: aid, workspaceId, runId, toolCallId: "tc_remote", name: "remote_tool", args: "{}",
     status: "awaiting_approval", result: null, createdAt: now(), updatedAt: now(),

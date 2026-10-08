@@ -20,6 +20,7 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, Dia
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
+import { FilterRow } from "@/components/PageHeader";
 import { LoadError, SettingsHeader } from "../SettingsHeader";
 import { RemoveMemberDialog } from "./RemoveMemberDialog";
 import {
@@ -127,7 +128,16 @@ export function MembersPage({ data }: { data: Bootstrap }) {
         title={t("成员")}
         description={t("用邀请链接添加成员，链接 7 天有效、只能使用一次。")}
         action={add}
-      />
+      >
+        {/* 搜索与角色筛选在吸顶页头里（docs/ui-patterns.md「页头与表头吸顶」） */}
+        {load.status === "ready" && (
+          <FilterRow>
+            <SearchInput value={query} onChange={setQuery} placeholder={t("搜索姓名或邮箱")} className="w-60" />
+            <FilterChips aria-label={t("按角色筛选")} value={role} onChange={setRole} options={memberRoleOptions(allMembers)} />
+            <span className="ml-auto text-caption tabular-nums text-ink-3">{membersCountText(allMembers.length, allInvites.length)}</span>
+          </FilterRow>
+        )}
+      </SettingsHeader>
       {load.status === "loading" && (
         <div className="mx-4 md:mx-8 flex flex-col gap-2" aria-label={t("正在加载成员")}>
           <Skeleton className="h-14" />
@@ -137,11 +147,6 @@ export function MembersPage({ data }: { data: Bootstrap }) {
       {load.status === "error" && <LoadError what={t("成员列表")} message={load.message} onRetry={() => void reload()} />}
       {load.status === "ready" && (
         <>
-          <div className="mx-4 md:mx-8 mb-3 flex shrink-0 flex-wrap items-center gap-3">
-            <SearchInput value={query} onChange={setQuery} placeholder={t("搜索姓名或邮箱")} className="w-60" />
-            <FilterChips aria-label={t("按角色筛选")} value={role} onChange={setRole} options={memberRoleOptions(allMembers)} />
-            <span className="ml-auto text-caption tabular-nums text-ink-3">{membersCountText(allMembers.length, allInvites.length)}</span>
-          </div>
           {filtering && !shownMembers.length && !shownInvites.length && (
             <div className="mx-4 md:mx-8 mb-4 rounded-lg border border-border-soft bg-surface px-4 py-6 text-center">
               <p className="m-0 text-ui text-ink-2">{query.trim() ? t("没有匹配「{q}」的成员", { q: query.trim() }) : t("没有这个角色的成员")}</p>

@@ -9,6 +9,7 @@ import { agentsUsing, inUseReason, usageText } from "@/app/usage";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { EmptyState } from "@/components/EmptyState";
 import { PermissionNote } from "@/components/PermissionNote";
+import { StickyBar } from "@/components/PageHeader";
 import { SearchInput } from "@/components/SearchInput";
 import { Button } from "@/components/ui/button";
 import { ResourceRow } from "@/components/ResourceRow";
@@ -85,7 +86,8 @@ export function SkillsTab({ data, refresh }: { data: Bootstrap; refresh: () => P
 
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2 px-4 md:px-8 pt-4 pb-3">
+      {/* 搜索与「添加」贴在页头下面（docs/ui-patterns.md「页头与表头吸顶」） */}
+      <StickyBar className="flex flex-wrap items-center gap-2 px-4 md:px-8 pt-4 pb-3">
         <SearchInput value={query} onChange={setQuery} placeholder={t("搜索技能")} className="w-full sm:w-60" />
         <span className="ml-auto" />
         <Button variant="secondary" onClick={() => download("/skills/example", "SKILL.md").catch((e) => toast.error(t("下载失败：{error}", { error: (e as Error).message })))}>
@@ -93,7 +95,7 @@ export function SkillsTab({ data, refresh }: { data: Bootstrap; refresh: () => P
           {t("示例 SKILL.md")}
         </Button>
         {upload}
-      </div>
+      </StickyBar>
       {!canEdit && <PermissionNote className="mx-4 md:mx-8 mb-3">{data.workspace.role === "member" ? t("你是成员：可以查看和下载技能；上传和删除需要所有者或编辑者权限。") : t("你是查看者：可以查看和下载技能；上传和删除需要所有者或编辑者权限。")}</PermissionNote>}
       <p className="mx-4 md:mx-8 mt-0 mb-3 text-caption text-ink-3">{t("支持标准 SKILL.md 和 ZIP 技能包，保留 references/、assets/ 与 scripts/。")}</p>
       {all.length === 0 ? (

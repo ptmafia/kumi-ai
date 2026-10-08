@@ -8,6 +8,7 @@ import { agentsUsing, inUseReason, usageText } from "@/app/usage";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { EmptyState } from "@/components/EmptyState";
 import { PermissionNote } from "@/components/PermissionNote";
+import { StickyBar } from "@/components/PageHeader";
 import { SearchInput } from "@/components/SearchInput";
 import { Button } from "@/components/ui/button";
 import { ConnectionDrawer, type DrawerTab } from "./ConnectionDrawer";
@@ -118,11 +119,12 @@ export function ConnectionsTab({ kind, data, refresh }: { kind: ConnKind; data: 
 
   return (
     <>
-      <div className="flex items-center gap-2 px-4 md:px-8 pt-4 pb-3">
+      {/* 搜索与「添加」贴在页头下面（docs/ui-patterns.md「页头与表头吸顶」） */}
+      <StickyBar className="flex items-center gap-2 px-4 md:px-8 pt-4 pb-3">
         <SearchInput value={query} onChange={setQuery} placeholder={kind === "mcp" ? t("搜索 MCP 服务") : t("搜索工具")} className="w-60" />
         <span className="ml-auto" />
         {add}
-      </div>
+      </StickyBar>
       {!owner && <PermissionNote className="mx-4 md:mx-8 mb-3">{t("只有工作空间所有者可以修改连接。你可以查看配置、可用工具和历史版本。")}</PermissionNote>}
       {kind === "mcp" && (
         <p className="mx-4 md:mx-8 mt-0 mb-3 text-caption text-ink-3">{t("支持远程 Streamable HTTP 和 SSE 服务。连上后先选允许使用的工具，再绑定到 Agent。本地 stdio 服务需要先接一个 HTTP 桥。")}</p>

@@ -6,6 +6,7 @@ import { go } from "@/app/useRoute";
 import { useConfirm } from "@/components/useConfirm";
 import { EmptyState } from "@/components/EmptyState";
 import { Badge } from "@/components/ui/badge";
+import { StickyPageBar } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatFullTime, formatListTime } from "@/lib/format";
@@ -92,7 +93,8 @@ export function EvalRunPage({ runId, canEdit, me }: { runId: string; canEdit: bo
   const toggle = (id: string) => setOpen((s) => (s.has(id) ? new Set([...s].filter((x) => x !== id)) : new Set([...s, id])));
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <header className="flex items-center gap-2 border-b border-divider px-6 py-3">
+      {/* 详情页的页头本来就是紧凑的一行（StickyPageBar）：吸顶，结果很多时返回与操作仍可用 */}
+      <StickyPageBar className="flex items-center gap-2 px-6 py-3">
         <Button variant="ghost" size="icon-sm" aria-label={t("返回评估任务")} onClick={() => go({ name: "evals", tab: "runs" })}>
           <ArrowLeft />
         </Button>
@@ -151,7 +153,7 @@ export function EvalRunPage({ runId, canEdit, me }: { runId: string; canEdit: bo
             {t("删除")}
           </Button>
         )}
-      </header>
+      </StickyPageBar>
       <div className="flex flex-col gap-4 px-6 py-5">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
           <div className="flex flex-col gap-1 rounded-lg border border-border-soft bg-surface px-4 py-3">

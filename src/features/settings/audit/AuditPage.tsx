@@ -16,6 +16,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { formatFullTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { FilterRow } from "@/components/PageHeader";
 import { LoadError, SettingsHeader } from "../SettingsHeader";
 import {
   AUDIT_ACTION_LABEL,
@@ -132,43 +133,44 @@ export function AuditPage({ data }: { data: Bootstrap }) {
             {t("导出 CSV")}
           </Button>
         }
-      />
-      <div role="group" aria-label={t("筛选")} className="mx-4 md:mx-8 mb-3 flex flex-wrap items-end gap-3">
-        <label className="flex flex-col gap-1 text-caption text-ink-3">
-          {t("开始日期")}
-          <Input type="date" className="w-40 tabular-nums" value={fromDay} max={toDay || undefined} onChange={(e) => setFromDay(e.target.value)} />
-        </label>
-        <label className="flex flex-col gap-1 text-caption text-ink-3">
-          {t("结束日期")}
-          <Input type="date" className="w-40 tabular-nums" value={toDay} min={fromDay || undefined} onChange={(e) => setToDay(e.target.value)} />
-        </label>
-        <div className="flex w-48 flex-col gap-1 text-caption text-ink-3">
-          {t("操作人")}
-          <Pick label={t("操作人")} value={actor} onChange={setActor} {...auditActorOptions(lookups)} />
-        </div>
-        <div className="flex w-56 flex-col gap-1 text-caption text-ink-3">
-          {t("操作")}
-          <Pick
-            label={t("操作")}
-            value={action}
-            onChange={setAction}
-            options={[{ value: ALL, label: t("全部操作") }, ...Object.entries(AUDIT_ACTION_LABEL).map(([value, label]) => ({ value, label }))]}
-          />
-        </div>
-        {filtered && (
-          <Button
-            variant="ghost"
-            onClick={() => {
-              setFromDay("");
-              setToDay("");
-              setActor(ALL);
-              setAction(ALL);
-            }}
-          >
-            {t("清除筛选")}
-          </Button>
-        )}
-      </div>
+      >
+        <FilterRow role="group" aria-label={t("筛选")} className="items-end">
+          <label className="flex flex-col gap-1 text-caption text-ink-3">
+            {t("开始日期")}
+            <Input type="date" className="w-40 tabular-nums" value={fromDay} max={toDay || undefined} onChange={(e) => setFromDay(e.target.value)} />
+          </label>
+          <label className="flex flex-col gap-1 text-caption text-ink-3">
+            {t("结束日期")}
+            <Input type="date" className="w-40 tabular-nums" value={toDay} min={fromDay || undefined} onChange={(e) => setToDay(e.target.value)} />
+          </label>
+          <div className="flex w-48 flex-col gap-1 text-caption text-ink-3">
+            {t("操作人")}
+            <Pick label={t("操作人")} value={actor} onChange={setActor} {...auditActorOptions(lookups)} />
+          </div>
+          <div className="flex w-56 flex-col gap-1 text-caption text-ink-3">
+            {t("操作")}
+            <Pick
+              label={t("操作")}
+              value={action}
+              onChange={setAction}
+              options={[{ value: ALL, label: t("全部操作") }, ...Object.entries(AUDIT_ACTION_LABEL).map(([value, label]) => ({ value, label }))]}
+            />
+          </div>
+          {filtered && (
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setFromDay("");
+                setToDay("");
+                setActor(ALL);
+                setAction(ALL);
+              }}
+            >
+              {t("清除筛选")}
+            </Button>
+          )}
+        </FilterRow>
+      </SettingsHeader>
       {load.status === "loading" && (
         <div className="mx-4 md:mx-8 flex flex-col gap-2" aria-label={t("正在加载审计日志")}>
           <Skeleton className="h-9" />
@@ -184,10 +186,12 @@ export function AuditPage({ data }: { data: Bootstrap }) {
           <EmptyState className="flex-none" icon={ScrollText} title={t("暂无审计记录")} description={t("成员改动资产、成员、分享、API Key 或工作空间设置后，这里会出现记录。")} />
         ))}
       {load.status === "ready" && load.entries.length > 0 && (
-        <div className="mx-4 md:mx-8 mb-6 overflow-hidden rounded-lg border border-border-soft bg-surface">
+        // 宽屏不裁切（overflow-visible），表头才能贴在页头下面；窄屏表格整体横向滚动，表头随表格滚走
+        <div className="mx-4 md:mx-8 mt-3 mb-6 shrink-0 overflow-hidden rounded-lg border border-border-soft bg-surface md:overflow-visible">
           {/* 表格有最小宽度：窄屏整体横向滚动，而不是把每列挤成一字一行 */}
-          <Table aria-label={t("审计日志")} className="min-w-[720px]">
-            <TableHeader>
+          <Table aria-label={t("审计日志")} className="min-w-[720px]" containerClassName="md:overflow-visible">
+            {/* 宽屏表头贴在页头下面；窄屏表格在横向滚动容器里，表头随表格走 */}
+            <TableHeader className="z-10 bg-surface md:sticky md:top-(--page-header-h)">
               <TableRow>
                 <TableHead>{t("时间")}</TableHead>
                 <TableHead>{t("操作人")}</TableHead>

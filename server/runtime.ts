@@ -291,6 +291,8 @@ export function buildSystemPrompt(
   memories: { name: string; content: string }[],
   subAgents: { name: string; description: string }[] = [],
   sandboxSkills?: Skill[],
+  /** 会话里 @ 点名（docs/superpowers/specs/2026-10-08-at-agent-design.md §3.1）：被点名的一节 / 主 Agent 的会话里点名过别人的一节 */
+  mention?: { role: "mentioned"; mainAgentName: string } | { role: "main" },
 ): string {
   // Phase 9：技能包已同步进沙箱时，目录用 loadSkills 给出的真实 filePath，并提示可用 read 工具直接读
   const skillList: Skill[] = sandboxSkills?.length
@@ -329,7 +331,12 @@ export function buildSystemPrompt(
       ? "\n## 可委派的子 Agent\n" +
         subAgents.map((a) => `- ${a.name}${a.description ? "：" + a.description : ""}`).join("\n") +
         "\n需要时用 call_agent(name, input) 把子任务交给其中一个，并拿回它的答复。\n"
-      : "")
+      : "") +
+    (mention?.role === "mentioned"
+      ? `\n## 被点名回答\n你是被用户点名来回答这一条的，这个会话的主 Agent 是「${mention.mainAgentName}」。历史里的回复多数是「${mention.mainAgentName}」写的；带点名块（<mention>）的用户消息之后的回复，是被点名的那个 Agent 写的。只回答点名你的这一条，用你自己的工具与技能。\n`
+      : mention?.role === "main"
+        ? "\n## 会话里的其他 Agent\n这个会话里用户点名过别的 Agent；带点名块（<mention>）的用户消息之后的回复不是你写的，可以引用，但不要当成你自己的承诺。\n"
+        : "")
   );
 }
 export const OPENROUTER_BASE_URL = () =>

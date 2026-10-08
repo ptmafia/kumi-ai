@@ -40,6 +40,7 @@ import { SessionKind1758000028500 } from "./migrations/1758000028500-SessionKind
 import { SessionApprovalMode1758000028700 } from "./migrations/1758000028700-SessionApprovalMode.ts";
 import { EvalRunsList1758000028600 } from "./migrations/1758000028600-EvalRunsList.ts";
 import { InteractiveUi1758000029000 } from "./migrations/1758000029000-InteractiveUi.ts";
+import { RunAgent1758000029100 } from "./migrations/1758000029100-RunAgent.ts";
 
 let ds: DataSource | null = null;
 let initializing: Promise<DataSource> | null = null;
@@ -188,7 +189,7 @@ export async function initDb(opts: { dropSchema?: boolean } = {}): Promise<DataS
     // --packages=external）看不到 glob 指向哪些文件，迁移类不会被打进
     // dist/server.js；生产环境 node dist/server.js 时该路径相对 cwd 也不存在，
     // 结果是开发环境迁移正常、生产环境一张表都不建，且不报错。
-    migrations: [Baseline1758000000000, MessageAuditSeq1758000001000, InterruptedEffects1758000002000, RunLanes1758000003000, RunCost1758000004000, Spans1758000005000, RunCommands1758000006000, SessionStore1758000007000, RunInstance1758000008000, Apps1758000009000, StoreListings1758000010000, AppTokens1758000011000, AppToolGuards1758000012000, AppsHardening1758000013000, HotIndexes1758000014000, SessionSandboxes1758000015000, PublishLocks1758000015100, Invites1758000016000, SystemMeta1758000017000, IdempotencyScope1758000018000, AssetModel1758000019000, UserLocale1758000020000, AssetPaths1758000021000, LinksAndNotifications1758000022000, AgentMemoryPerUser1758000023000, AppCreation1758000024000, AgentEval1758000025000, Integrations1758000026000, KumiRename1758000027000, SessionReferences1758000028000, SessionKind1758000028500, EvalRunsList1758000028600, SessionApprovalMode1758000028700, InteractiveUi1758000029000],
+    migrations: [Baseline1758000000000, MessageAuditSeq1758000001000, InterruptedEffects1758000002000, RunLanes1758000003000, RunCost1758000004000, Spans1758000005000, RunCommands1758000006000, SessionStore1758000007000, RunInstance1758000008000, Apps1758000009000, StoreListings1758000010000, AppTokens1758000011000, AppToolGuards1758000012000, AppsHardening1758000013000, HotIndexes1758000014000, SessionSandboxes1758000015000, PublishLocks1758000015100, Invites1758000016000, SystemMeta1758000017000, IdempotencyScope1758000018000, AssetModel1758000019000, UserLocale1758000020000, AssetPaths1758000021000, LinksAndNotifications1758000022000, AgentMemoryPerUser1758000023000, AppCreation1758000024000, AgentEval1758000025000, Integrations1758000026000, KumiRename1758000027000, SessionReferences1758000028000, SessionKind1758000028500, EvalRunsList1758000028600, SessionApprovalMode1758000028700, InteractiveUi1758000029000, RunAgent1758000029100],
     // 每个迁移各自一个事务：个别迁移（如 pg 的 CREATE INDEX CONCURRENTLY）必须在事务外执行
     migrationsTransactionMode: "each",
     logging: process.env.DB_LOGGING === "true",

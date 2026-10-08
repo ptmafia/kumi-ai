@@ -249,11 +249,10 @@ async function pickRecords(ctx: Context, agentId: string, b: { runIds?: string[]
   if (b.runIds?.length) {
     const rows = await repo(Runs).find({
       where: { id: In(b.runIds.slice(0, RECORDS_LIMIT_MAX)), workspaceId: ctx.workspaceId, lane: IsNull(), status: "completed" },
-      select: { id: true, sessionId: true },
+      select: { id: true, sessionId: true, agentId: true },
     });
-    const sessions = await repo(Sessions).find({ where: { id: In([...new Set(rows.map((r) => r.sessionId))].concat("_")), workspaceId: ctx.workspaceId }, select: { id: true, agentId: true } });
-    const ofAgent = new Set(sessions.filter((x) => x.agentId === agentId).map((x) => x.id));
-    return keep(rows.filter((r) => ofAgent.has(r.sessionId)));
+    // 按运行实际回答的 Agent（runs.agentId）：会话里 @ 点名的回答算被点名的 Agent 的（at-agent 设计 §4.5）
+    return keep(rows.filter((r) => r.agentId === agentId));
   }
   const limit = Math.min(RECORDS_LIMIT_MAX, Math.max(1, b.limit ?? 50));
   const PAGE = 200;
@@ -261,10 +260,9 @@ async function pickRecords(ctx: Context, agentId: string, b: { runIds?: string[]
   for (let page = 0; page < 20 && out.length < limit; page++) {
     const rows = await repo(Runs)
       .createQueryBuilder("r")
-      .innerJoin("sessions", "s", "s.id = r.sessionId")
       .select(["r.id", "r.sessionId", "r.createdAt"])
       .where("r.workspaceId = :ws", { ws: ctx.workspaceId })
-      .andWhere("s.agentId = :agent", { agent: agentId })
+      .andWhere("r.agentId = :agent", { agent: agentId })
       .andWhere("r.lane IS NULL")
       .andWhere("r.status = :st", { st: "completed" })
       .andWhere("r.createdAt >= :since", { since: b.since ?? 0 })

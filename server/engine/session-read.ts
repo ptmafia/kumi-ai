@@ -9,7 +9,7 @@
 // 四种会话状态（老会话只在 messages 表、新会话只在 JSONL、两边都有的切换期会话、已迁移
 // 会话）的合并规则原样保留，见下方注释。
 import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core";
-import { IsNull, Not } from "typeorm";
+import { In, IsNull, Not } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { Messages, Runs, Sessions } from "../db/entities.ts";
 import type { Context } from "../store";
@@ -19,7 +19,7 @@ import type { ChatMessage, SubRun } from "../../shared/types";
 export const RUN_SUMMARY_COLUMNS = {
   id: true, sessionId: true, status: true, mode: true, inputTokens: true,
   outputTokens: true, turns: true, toolCalls: true, error: true,
-  createdAt: true, finishedAt: true, cost: true,
+  createdAt: true, finishedAt: true, cost: true, agentId: true,
 } as const;
 
 function messageText(m: any): string {
@@ -120,6 +120,21 @@ export async function readSessionDetail(
     order: { createdAt: "ASC" },
   })) as any[];
   const runs = allRuns.filter((r) => !r.lane).map(({ lane: _l, parentRunId: _p, parentToolCallId: _t, ...rest }) => rest);
+  // 每次运行由谁回答（会话里 @ 点名时不是主 Agent）：名字取运行快照里的，Agent 删了也能显示。每个 Agent 只读一份快照
+  const firstRunOf = new Map<string, string>();
+  for (const r of runs) if (r.agentId && !firstRunOf.has(r.agentId)) firstRunOf.set(r.agentId, r.id);
+  if (firstRunOf.size) {
+    const snaps = await repo(Runs).find({ where: { id: In([...firstRunOf.values()]), workspaceId: ctx.workspaceId }, select: { id: true, agentId: true, snapshot: true } });
+    const names = new Map<string, string>();
+    for (const r of snaps) {
+      try {
+        names.set(r.agentId, String(JSON.parse(r.snapshot)?.name ?? ""));
+      } catch {
+        /* 快照坏了：不给名字 */
+      }
+    }
+    for (const r of runs) if (r.agentId) r.agentName = names.get(r.agentId) ?? "";
+  }
 
   // 查 messages 表这一步做成惰性函数：已迁移的会话不需要它。
   const legacyMessages = async (): Promise<ChatMessage[]> =>

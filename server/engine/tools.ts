@@ -1515,6 +1515,7 @@ export async function compileTools(
             lane: laneName,
             parentRunId,
             parentToolCallId: toolCallId,
+            agentId: target.id,
             instanceId: INSTANCE_ID,
             heartbeatAt: now(),
           });

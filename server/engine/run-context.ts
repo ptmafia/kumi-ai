@@ -19,6 +19,7 @@ import {
 import type { Context } from "../store";
 import type { AgentConfig, Resource } from "../../shared/types";
 import type { ToolContext } from "./tools";
+import type { MentionPrompt } from "./mention";
 
 export const RUN_KEY = createContextKey<string>("kumi.runId");
 
@@ -34,6 +35,8 @@ export type RunRecord = {
   turns: number;
   /** usage 事件累计的模型费用（美元），运行收尾写进 runs.cost（server/engine/events.ts）。 */
   cost?: number;
+  /** 会话里 @ 点名（server/engine/mention.ts）：系统提示词里加哪一节；没有点名过的会话为空。只有顶层运行有 */
+  mention?: MentionPrompt;
 };
 
 const runs = new Map<string, RunRecord>();

@@ -400,3 +400,26 @@ A1、A2 分别合并；A2 依赖 A1 的接口。
 | 11 | 评估与用量归属 | **记在被 @ 的 Agent 名下**（新增 `runs.agentId`，统计都按它） | 记在会话主 Agent 名下 |
 | 12 | 审计 | **每次 @ 写一条操作审计** | 只记运行事件 |
 | 13 | 外部调用接口 | **第一期不支持**，C2 规则不变 | 允许 API Key 在自己范围内的 Agent 之间 @ |
+
+---
+
+## 实现记录
+
+### A0 验证（2026-10-08，`tests/at-agent.test.ts`，脚本化假模型服务同时提供 OpenAI 兼容与 Anthropic 两种协议，记录每次请求体）
+
+| # | 验证项 | 结论 | 处理 |
+|---|---|---|---|
+| 1 | 跨服务商切换（X 用 OpenAI 兼容、带推理块与工具调用；Y 用 Anthropic） | **成立**。pi-ai 的 `transformMessages` 按「同一模型」判断：别的模型写的推理块转成普通文字、`thoughtSignature` 去掉；工具调用 id 规整成 `^[A-Za-z0-9_-]{1,64}$` 并同步改 tool_result 的 id（例：`call\|odd/id` → `call_odd_id`）；X 自己的推理块回到 X 时原样保留。假服务按 Anthropic 的规则校验（id 形状、tool_use / tool_result 成对、thinking 必须带签名），X → Y → X 全部通过 | 不加代码 |
+| 2 | 历史里有 Y 没有的工具调用 | **部分不成立**。工具名不在 Y 的工具表里各协议都接受；但 Y **一个工具都没有**时：OpenAI 兼容协议 pi-ai 自己补 `tools: []`，Anthropic 协议不补，真实服务会 400（`Requests which include tool_use or tool_result blocks must define tools`），假服务复现了这条 | `before_payload` 钩子（`server/engine/generation.ts` 的 `withToolHistoryGuard`）：Anthropic 请求没有工具、历史里有工具块时，补一个不可调用的占位工具 `no_tools_available` 并设 `tool_choice: {type:"none"}`。历史原样保留（不改写带签名的助手消息，与 §3.1 不用 transform_context 的理由一致）。对解绑了全部工具的普通 Agent 同样生效 |
+| 3 | compaction 在切换后按新阈值触发 | **不成立（原实现）**。harness 的阈值是 `上下文 > 当前 lane 模型的 contextWindow − compaction.reserveTokens`，窗口跟着 `lane.setModel` 走，但 `reserveTokens` / `keepRecentTokens` 是 **harness 级、构造期固化**的（主 Agent 的），且在接受操作时快照。大窗口 X 构造、小窗口 Y 接手时：预留按 X 算，可能大于 Y 的整个窗口（每次都压缩），保留的近期原文按 X 的 25% 算，压缩后仍可能撑爆 Y | 每次运行用 harness 原生的 `setCompactionSettings` 对齐（`server/engine/mention.ts` 的 `compactionForRun` / `contextFloor`）：取参与者里窗口最小的那个，阈值统一为「最小窗口 − 按它自己的窗口与输出上限算的预留」，当前模型窗口更大时把差额加进 `reserveTokens`；`keepRecentTokens` 也按最小窗口算。只有一个参与者时与原来的 `compactionSettingsFor` 完全相同。同一处顺带对齐了另两个 harness 级的构造期配置：`setStreamOptions`（请求头、缓存保留、重试次数跟连接走）与 `setRetryPolicy` |
+
+没有真实模型连接可用（环境里没有服务商密钥），以上结论来自脚本化服务；§10.4 的真实模型走查留给上线前（见 `docs/LAUNCH-CHECKLIST.md`）。
+
+### A1 服务端
+
+- 迁移 `1758000029100-RunAgent`：`runs.agentId`（`NOT NULL DEFAULT ''`，默认值只兜旧数据与测试夹具，所有插入点——顶层运行、`call_agent` 子运行——都写）、索引 `idx_runs_agent`；回填顶层取 `sessions.agentId`、子运行取 `snapshot.id`。
+- `runWithHarness(ctx, agentId, sessionId, …)` 本来就把 Agent 与会话分开传：`agentId ≠ sessions.agentId` 即点名，按发送人权限校验（`assertMentionable`），在消息开头写点名块（`shared/mention.ts`；用户自己打的同名标签先清掉），模板带点名时在服务端展开成普通消息，写审计 `agent.mention`。
+- 会话级 harness 一律以**主 Agent** 构造；模型目录注册参与者（主 Agent + `runs.agentId` 里回答过的 + 这次的）及它们的可达子 Agent，`configHash` 覆盖整个集合：第一次 @Y 重建一次，之后交替不重建（测试断言同一个实例）。
+- 系统提示词：`RunRecord.mention` → `buildSystemPrompt` 的两节，按 runId 解析（与其余配置同一条通道）。
+- `nextRun` 接力改为主 Agent；`agentRunCounts`、评估「运行记录」按 `runs.agentId`；评估输入剥点名块。
+- 重新生成沿用点名块里的 Agent，它不能用了 → 409 `agent_unavailable`；`resend` 的 `agentId: null` 改回主 Agent。

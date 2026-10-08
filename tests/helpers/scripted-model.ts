@@ -3,7 +3,8 @@
 import { createServer, type Server } from "node:http";
 
 export type ScriptedCall = { id: string; name: string | ((tools: string[]) => string | undefined); args: unknown };
-export type ScriptedReply = { text: string } | { calls: ScriptedCall[] };
+/** reasoning：OpenAI 兼容协议下先流一段 reasoning_content（推理块），用来验证跨服务商切换时的历史转换 */
+export type ScriptedReply = ({ text: string } | { calls: ScriptedCall[] }) & { reasoning?: string; /** 报给 harness 的输入 tokens（默认 5）：测 compaction 阈值用 */ usage?: number };
 export type ScriptInput = {
   /** 最后一条用户消息的文本 */
   lastUser: string;
@@ -21,12 +22,39 @@ export type Script = (input: ScriptInput) => ScriptedReply;
 const textOf = (c: unknown): string =>
   typeof c === "string" ? c : Array.isArray(c) ? c.map((b: any) => (typeof b === "string" ? b : b?.text ?? "")).join("") : "";
 
+/**
+ * Anthropic Messages 协议（/v1/messages）的请求体校验：照真实服务的规则拒绝几类历史问题（400），
+ * 用来验证切换服务商后 pi-ai 的历史转换（at-agent 设计 §4.1 的验证项）。返回错误文案，没问题返回 null。
+ */
+export function anthropicHistoryError(body: any): string | null {
+  const msgs: any[] = body.messages || [];
+  let hasToolBlocks = false;
+  for (let i = 0; i < msgs.length; i++) {
+    const blocks = Array.isArray(msgs[i].content) ? msgs[i].content : [];
+    for (const b of blocks) {
+      if (b.type === "tool_use" || b.type === "tool_result") hasToolBlocks = true;
+      if (b.type === "tool_use" && !/^[a-zA-Z0-9_-]{1,64}$/.test(b.id)) return `tool_use.id 不合法：${b.id}`;
+      if (b.type === "thinking" && !b.signature) return "thinking 块缺少 signature";
+      if (b.type === "tool_use") {
+        const next = msgs[i + 1];
+        const ok = next?.role === "user" && Array.isArray(next.content) && next.content.some((x: any) => x.type === "tool_result" && x.tool_use_id === b.id);
+        if (!ok) return `tool_use ${b.id} 后面没有对应的 tool_result`;
+      }
+    }
+  }
+  if (hasToolBlocks && !(body.tools?.length)) return "Requests which include `tool_use` or `tool_result` blocks must define tools.";
+  return null;
+}
+
 export async function startScriptedModel() {
   const scripts = new Map<string, Script>();
   const bodies: any[] = [];
+  /** Anthropic 协议的请求体（/v1/messages），与 OpenAI 兼容的分开记 */
+  const anthropicBodies: any[] = [];
   const server: Server = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c as Buffer);
+    if (req.url?.includes("/v1/messages")) return anthropic(JSON.parse(Buffer.concat(chunks).toString() || "{}"), res);
     if (!req.url?.endsWith("/chat/completions")) return void res.writeHead(404).end();
     const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
     bodies.push(body);
@@ -50,6 +78,7 @@ export async function startScriptedModel() {
     const chunk = (delta: unknown, finish: string | null = null) =>
       res.write(`data: ${JSON.stringify({ id: "chatcmpl-scripted", object: "chat.completion.chunk", created: 1, model: body.model, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);
     chunk({ role: "assistant" });
+    if (reply.reasoning) chunk({ reasoning_content: reply.reasoning });
     if ("calls" in reply) {
       reply.calls.forEach((c, index) => {
         const name = typeof c.name === "function" ? c.name(input.tools) : c.name;
@@ -60,14 +89,68 @@ export async function startScriptedModel() {
       chunk({ content: reply.text });
       chunk({}, "stop");
     }
-    res.write(`data: ${JSON.stringify({ id: "chatcmpl-scripted", object: "chat.completion.chunk", created: 1, model: body.model, choices: [], usage: { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 } })}\n\n`);
+    res.write(`data: ${JSON.stringify({ id: "chatcmpl-scripted", object: "chat.completion.chunk", created: 1, model: body.model, choices: [], usage: { prompt_tokens: reply.usage ?? 5, completion_tokens: 3, total_tokens: (reply.usage ?? 5) + 3 } })}\n\n`);
     res.end("data: [DONE]\n\n");
   });
+  /** Anthropic 协议：同一份脚本，输入按 Anthropic 的消息形状换算；请求体先按真实服务的规则校验 */
+  function anthropic(body: any, res: import("node:http").ServerResponse) {
+    anthropicBodies.push(body);
+    const err = anthropicHistoryError(body);
+    if (err) {
+      res.writeHead(400, { "Content-Type": "application/json" });
+      return void res.end(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: err } }));
+    }
+    const messages: any[] = body.messages || [];
+    const blocksOf = (m: any): any[] => (Array.isArray(m?.content) ? m.content : [{ type: "text", text: String(m?.content ?? "") }]);
+    const lastUserIdx = (() => {
+      for (let i = messages.length - 1; i >= 0; i--) if (messages[i].role === "user" && blocksOf(messages[i]).some((b) => b.type === "text")) return i;
+      return -1;
+    })();
+    const toolDefs = body.tools || [];
+    const input: ScriptInput = {
+      lastUser: blocksOf(messages[lastUserIdx]).filter((b) => b.type === "text").map((b) => b.text).join(""),
+      toolResults: messages
+        .slice(lastUserIdx + 1)
+        .flatMap((m) => blocksOf(m).filter((b) => b.type === "tool_result"))
+        .map((b) => ({ id: b.tool_use_id, content: textOf(b.content) })),
+      tools: toolDefs.map((t: any) => t.name),
+      toolDefs,
+      messages,
+      system: Array.isArray(body.system) ? body.system.map((b: any) => b.text).join("") : String(body.system ?? ""),
+    };
+    const script = scripts.get(body.model);
+    const reply: ScriptedReply = script ? script(input) : { text: "（没有脚本）" };
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    const ev = (type: string, data: unknown) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...(data as object) })}\n\n`);
+    ev("message_start", { message: { id: "msg_scripted", type: "message", role: "assistant", model: body.model, content: [], stop_reason: null, usage: { input_tokens: reply.usage ?? 5, output_tokens: 0 } } });
+    let index = 0;
+    if ("calls" in reply) {
+      for (const c of reply.calls) {
+        const name = typeof c.name === "function" ? c.name(input.tools) : c.name;
+        ev("content_block_start", { index, content_block: { type: "tool_use", id: c.id, name, input: {} } });
+        ev("content_block_delta", { index, delta: { type: "input_json_delta", partial_json: typeof c.args === "string" ? c.args : JSON.stringify(c.args) } });
+        ev("content_block_stop", { index });
+        index++;
+      }
+      ev("message_delta", { delta: { stop_reason: "tool_use" }, usage: { output_tokens: 3 } });
+    } else {
+      ev("content_block_start", { index, content_block: { type: "text", text: "" } });
+      ev("content_block_delta", { index, delta: { type: "text_delta", text: reply.text } });
+      ev("content_block_stop", { index });
+      ev("message_delta", { delta: { stop_reason: "end_turn" }, usage: { output_tokens: 3 } });
+    }
+    ev("message_stop", {});
+    res.end();
+  }
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
-  const base = `http://127.0.0.1:${(server.address() as any).port}/v1`;
+  const origin = `http://127.0.0.1:${(server.address() as any).port}`;
+  const base = `${origin}/v1`;
   return {
     base,
+    /** Anthropic 协议的连接地址（SDK 自己拼 /v1/messages） */
+    anthropicBase: origin,
     bodies,
+    anthropicBodies,
     setScript: (model: string, s: Script) => void scripts.set(model, s),
     close: () =>
       new Promise<void>((r) => {
@@ -118,10 +201,25 @@ export async function startApp() {
     }
     throw new Error("运行没有到达预期状态");
   };
+  /** 加一个成员（邀请链接流程）：返回能传给 request(…, as) 的登录态 */
+  const addMember = async (role: "member" | "editor" | "viewer" | "admin", label = role) => {
+    const email = `${label}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@example.test`;
+    const inv = await request("/members", "POST", { email, role });
+    if (inv.status !== 200) throw new Error("邀请失败：" + inv.text);
+    const token = String(inv.body.inviteUrl).split("/#/invite/")[1];
+    const r = await fetch(base + `/api/invites/${token}/accept`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ name: label, password: "test-only-password-928!" }),
+    });
+    if (r.status !== 200) throw new Error("接受邀请失败：" + (await r.text()));
+    return { cookie: r.headers.get("set-cookie")!.split(";")[0] };
+  };
   return {
     base,
     request,
     waitRun,
+    addMember,
     get cookie() {
       return cookie;
     },

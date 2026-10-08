@@ -18,7 +18,7 @@ const noop = () => {};
 const agent = (id: string, name: string, data: Record<string, unknown> = {}, permission = "view") =>
   ({ id, kind: "agent", name, data: { status: "ready", color: "blue", description: `${name}的说明`, ...data }, permission }) as any;
 const X = agent("ag_x", "投放助手");
-const Y = agent("ag_y", "品牌审核", { color: "green" });
+const Y = agent("ag_y", "品牌审核", { color: "teal" });
 const Z = agent("ag_z", "数据分析");
 const D = agent("ag_d", "草稿助手", { status: "draft" });
 const DE = agent("ag_de", "我的草稿", { status: "draft" }, "edit");
@@ -117,7 +117,7 @@ test("输入框：给了 responder 就替代底栏的 agent；「+」菜单有�
 });
 
 test("转录：用户气泡上方「@ Y」（看不到的灰色划线）；署名按运行的 Agent，被点名的悬停「由你点名回答」", () => {
-  const bubble = renderToStaticMarkup(h(UserMessage, { text: "看看", createdAt: 1, mention: { name: "品牌审核", color: "green" } }));
+  const bubble = renderToStaticMarkup(h(UserMessage, { text: "看看", createdAt: 1, mention: { name: "品牌审核", color: "teal" } }));
   assert.match(bubble, /data-user-mention[^>]*title="这条消息由「品牌审核」回答"[\s\S]*?@ 品牌审核/);
   const gone = renderToStaticMarkup(h(UserMessage, { text: "看看", createdAt: 1, mention: { name: "旧审核", gone: true } }));
   assert.match(gone, /title="「旧审核」已删除或你看不到"[\s\S]*?line-through/);
@@ -127,9 +127,9 @@ test("转录：用户气泡上方「@ Y」（看不到的灰色划线）；署�
 
 test("署名的来源：运行行里的 agentId（名字取快照，删了也能显示）→ 点名块 → 主 Agent", () => {
   const find = (id: string) => [X, Y].find((a) => a.id === id);
-  assert.deepEqual(responderOf({ runAgent: { agentId: Y.id }, main: X, find }), { id: Y.id, name: "品牌审核", color: "green", mentioned: true });
+  assert.deepEqual(responderOf({ runAgent: { agentId: Y.id }, main: X, find }), { id: Y.id, name: "品牌审核", color: "teal", mentioned: true });
   assert.deepEqual(responderOf({ runAgent: { agentId: "ag_gone", agentName: "旧审核" }, main: X, find }), { id: "ag_gone", name: "旧审核", mentioned: true });
-  assert.deepEqual(responderOf({ mention: { id: Y.id, name: "品牌审核" }, main: X, find }), { id: Y.id, name: "品牌审核", color: "green", mentioned: true });
+  assert.deepEqual(responderOf({ mention: { id: Y.id, name: "品牌审核" }, main: X, find }), { id: Y.id, name: "品牌审核", color: "teal", mentioned: true });
   assert.deepEqual(responderOf({ main: X, find }), { id: X.id, name: "投放助手", color: "blue", mentioned: false });
 });
 
@@ -158,4 +158,13 @@ test("实时状态：发送时乐观显示点名；run_started 带 agentId 记�
   assert.equal(turns[0].runId, "run_1");
   const pending = buildTurns({ messages: [], running: false, partial: "", tools: {}, approvals: [], notices: [], error: null, errorKind: null, label: (n: string) => n, pendingUser: "再看看", pendingMention: { id: Y.id, name: "品牌审核" } } as any);
   assert.deepEqual(pending.at(-1)?.user?.mention, { id: Y.id, name: "品牌审核" });
+});
+
+test("浏览器的字典分块带上了点名的译文（src/lib/locale-*.ts 与 shared/i18n/locales/index.ts 的模块一致）", async () => {
+  const { DICTS } = await import("../shared/i18n/locales/index.ts");
+  for (const lang of ["en", "ja"] as const) {
+    const client = (await import(`../src/lib/locale-${lang}.ts`)).default as Record<string, string>;
+    const missing = Object.keys(DICTS[lang]).filter((k) => !(k in client));
+    assert.deepEqual(missing.slice(0, 5), [], `${lang} 前端分块缺 ${missing.length} 条`);
+  }
 });

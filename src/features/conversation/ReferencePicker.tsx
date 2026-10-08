@@ -145,7 +145,7 @@ export function ReferencePickerView(p: ViewProps) {
   return (
     <PickerFrame
       data-reference-picker
-      title={t("引用资产")}
+      title={base > 0 ? t("选择 Agent 或资产") : t("引用资产")}
       label={t("可以引用的资产")}
       inline={p.inline}
       query={p.query}

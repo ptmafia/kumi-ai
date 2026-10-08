@@ -22,5 +22,6 @@ const dict: Record<string, string> = {
   "改由「{name}」回答": "{name} に回答させる",
   "这条按「{name}」的设置：{mode}": "このメッセージは {name} の設定に従います：{mode}",
   "给 {name} 发消息，@ 引用资产，/ 使用技能或模板": "{name} にメッセージ。@ でアセットを参照、/ でスキルやテンプレートを使用",
+  "选择 Agent 或资产": "エージェントまたはアセットを選択",
 };
 export default dict;

@@ -22,5 +22,6 @@ const dict: Record<string, string> = {
   "改由「{name}」回答": "Ask {name} instead",
   "这条按「{name}」的设置：{mode}": "This message uses {name}'s setting: {mode}",
   "给 {name} 发消息，@ 引用资产，/ 使用技能或模板": "Message {name}, @ to reference assets, / for skills or templates",
+  "选择 Agent 或资产": "Choose an agent or asset",
 };
 export default dict;

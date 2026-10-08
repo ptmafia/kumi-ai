@@ -87,6 +87,7 @@
 | 下线 / 下架 | 下线（应用发布）；下架（商店） | unpublish；delist | 公開停止；掲載停止 |
 | 有管理权限的人 | 有管理权限的成员（不用「管理者」） | members with manage access | 管理権限を持つメンバー |
 | 构建助手 | 应用构建助手、集成构建助手（技能标题也用「构建」，不用「创建器」） | app builder、integration builder | アプリ作成アシスタント、連携作成アシスタント |
+| 请其他 Agent 回答 | 请其他 Agent 回答（会话里 @ 点名一个 Agent 回答这一条；底栏位置叫「谁来回答」；不说「转交」「切换 Agent」） | Ask another agent；Who answers | ほかのエージェントに聞く；回答するエージェント |
 | 交互卡片 | 交互卡片（Agent 在会话里展示数据、选项的卡片；「智能 UI」只用于官网 / 销售材料，界面不用） | Interactive cards | インタラクティブカード |
 | 提问 | 提问；待处理状态写「需要你回答」 | question；Needs your answer | 質問；回答が必要です |
 | 预览 | 预览（写操作「发出去的样子」） | preview | プレビュー |

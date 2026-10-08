@@ -241,8 +241,8 @@ function ApiKeyDrawer({
               {t("取消")}
             </Button>
             <Button type="submit" form="apikey-form" disabled={!canSubmit}>
-              {saving && <Spinner label={t("创建中…")} className="size-3.5" />}
-              {t("创建")}
+              {saving && <Spinner aria-hidden className="size-3.5" />}
+              {saving ? t("创建中…") : t("创建")}
             </Button>
           </>
         }

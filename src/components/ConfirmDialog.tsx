@@ -1,4 +1,5 @@
 import { useState, type MouseEvent, type ReactNode } from "react";
+import { returnFocusHandlers } from "@/components/ui/returnFocus";
 import { AlertDialog as AlertDialogPrimitive } from "radix-ui";
 import { toast } from "sonner";
 import {
@@ -51,10 +52,14 @@ export function ConfirmDialogBody({
   confirmDisabled?: boolean;
   onConfirmClick: (e: MouseEvent<HTMLButtonElement>) => void;
 }) {
+  // 关闭后焦点回到打开前的元素（设计走查 D-01）
+  const [focus] = useState(() => returnFocusHandlers());
   return (
     <AlertDialogPrimitive.Content
       data-slot="alert-dialog-content"
       className={alertDialogContentClassName}
+      onOpenAutoFocus={focus.onOpenAutoFocus()}
+      onCloseAutoFocus={focus.onCloseAutoFocus()}
     >
       <AlertDialogHeader>
         <AlertDialogTitle>{title}</AlertDialogTitle>

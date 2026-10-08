@@ -106,7 +106,7 @@ export function AgentListPage({ data, refresh, q = "" }: { data: Bootstrap; refr
               ]}
             />
             <Select value={sort} onValueChange={(v) => setSort(v as AgentSort)}>
-              <SelectTrigger size="sm" className="w-44" aria-label={t("排序")}>
+              <SelectTrigger size="sm" className="w-auto max-w-80" aria-label={t("排序")}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -141,7 +141,15 @@ export function AgentListPage({ data, refresh, q = "" }: { data: Bootstrap; refr
             }
           />
         ) : (
-          <EmptyState compact title={EMPTY_TITLE[filter]} />
+          <EmptyState
+            compact
+            title={EMPTY_TITLE[filter]}
+            action={
+              <Button variant="secondary" size="sm" onClick={() => setFilter("all")}>
+                {t("查看全部")}
+              </Button>
+            }
+          />
         )
       ) : (
         <div className="grid grid-cols-1 gap-3.5 px-4 pb-8 sm:grid-cols-2 md:px-8 xl:grid-cols-3">

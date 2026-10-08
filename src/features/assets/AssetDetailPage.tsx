@@ -346,7 +346,7 @@ function ArtifactDetail({ assetId, data, refresh, listed }: { assetId: string; d
           {appOfOther ? t("这是别人的应用：可以打开使用；修改、下线和删除只有作者能做。") : t("你是查看者：可以查看和下载资产；修改描述和删除需要所有者或编辑者权限。")}
         </PermissionNote>
       )}
-      <div className="flex items-center gap-3 px-6 py-2">
+      <div className="flex items-center gap-3 px-3 py-2 sm:px-6">
         {canPublish && (
           <Button variant="secondary" size="sm" disabled={publishing} onClick={() => setNaming(asset.name.replace(/\.(zip|html?)$/i, ""))}>
             {publishing ? t("发布中…") : t("发布为应用")}
@@ -453,7 +453,7 @@ function PublishAppDialog({ initialName, busy, onClose, onPublish }: { initialNa
   const [name, setName] = useState(initialName);
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-md">
+      <DialogContent size="sm">
         <DialogHeader>
           <DialogTitle>{t("发布为应用")}</DialogTitle>
           <DialogDescription>{t("会部署到一个公开地址：知道地址的人可以打开页面本身；调用 Agent、读写数据仍需要登录和授权。发布后先只出现在你侧边栏的「应用」里，之后可以分享给同事。")}</DialogDescription>

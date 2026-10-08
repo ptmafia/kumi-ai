@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useDialogGuard } from "@/components/useDialogGuard";
 import { toast } from "sonner";
 import { api, post } from "@/api";
 import { LONG_TIMEOUT_MS } from "@/lib/apiClient";
@@ -35,7 +36,7 @@ export function AppVersionsDialog({ detail, onClose, onRolledBack }: { detail: A
   return (
     <>
       <Dialog open onOpenChange={(o) => !o && onClose()}>
-        <DialogContent className="max-w-lg">
+        <DialogContent>
           <DialogHeader>
             <DialogTitle>{t("「{name}」的版本历史", { name: detail.name })}</DialogTitle>
             <DialogDescription>{t("回滚会把那一版重新发布成新版本，之后的版本都还在，随时可以再切回来。")}</DialogDescription>
@@ -122,9 +123,11 @@ export function SaveTemplateDialog({ detail, onClose }: { detail: AppDetail; onC
       setBusy(false);
     }
   };
+  const guard = useDialogGuard({ busy, dirty: false, onClose });
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-md">
+    <Dialog open onOpenChange={guard.onOpenChange}>
+      {guard.dialog}
+      <DialogContent size="sm">
         <DialogHeader>
           <DialogTitle>{t("存为团队模板")}</DialogTitle>
           <DialogDescription>{t("把这个应用当前版本的源码存成模板，工作空间成员都能从它起步做自己的应用；原应用不受影响。")}</DialogDescription>
@@ -142,7 +145,7 @@ export function SaveTemplateDialog({ detail, onClose }: { detail: AppDetail; onC
           </div>
         </DialogBody>
         <DialogFooter>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" onClick={guard.requestClose} disabled={busy}>
             {t("取消")}
           </Button>
           <Button disabled={busy || !name.trim()} onClick={() => void submit()}>

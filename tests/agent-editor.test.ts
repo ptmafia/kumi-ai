@@ -185,3 +185,11 @@ test("SectionNav：分区页签单行、放不下时横向滚动（不折成两�
   assert.match(nav, /overflow-x-auto/);
   assert.match(html, /<\/nav><div[^>]*><button>调试<\/button><\/div>/);
 });
+
+test("EditorHeader 窄屏：能编辑时「开始会话 / 历史版本 / 分享」只在 sm 以上显示在页头，窄屏收进 ⋯（设计走查 C-01：420px 宽时「发布」被挤出屏幕）", () => {
+  const html = header({ status: "draft", onPublish() {}, onStart() {}, onShare() {} });
+  for (const name of ["开始会话", "历史版本", "分享"]) assert.match(html, new RegExp(`<button[^>]*class="[^"]*hidden sm:inline-flex[^"]*"[^>]*aria-label="${name}"`), name);
+  // 查看者没有 ⋯：这几个按钮照常显示
+  const viewer = header({ canEdit: false, onStart() {}, onShare() {} });
+  assert.doesNotMatch(viewer, /hidden sm:inline-flex/);
+});

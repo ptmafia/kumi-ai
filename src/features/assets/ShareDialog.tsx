@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useDialogGuard } from "@/components/useDialogGuard";
 import { Copy, Globe, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, del, post, put } from "@/api";
@@ -125,9 +126,12 @@ export function ShareDialog({
     }
   };
 
+  // 成员授权改了还没保存时，关闭前先确认（设计走查 D-03）；保存中不能关
+  const guard = useDialogGuard({ busy: saving, dirty, onClose });
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-lg">
+    <Dialog open onOpenChange={guard.onOpenChange}>
+      {guard.dialog}
+      <DialogContent>
         <DialogHeader>
           {/* 标题用固定短句，名字放在下面的芯片里（日文评审 #12） */}
           <DialogTitle>{t("分享设置")}</DialogTitle>
@@ -267,7 +271,7 @@ export function ShareDialog({
         </DialogBody>
         <DialogFooter>
           {/* K-34：底部按钮只管成员这一段（链接即时生效）；没有改动时「保存成员设置」不可点，按钮写「关闭」 */}
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" onClick={guard.requestClose} disabled={saving}>
             {dirty ? t("取消") : t("关闭")}
           </Button>
           <Button disabled={!sharing || saving || !dirty} onClick={() => void save()}>

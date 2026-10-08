@@ -144,17 +144,19 @@ test("分享设置：GET 返回开关与有效公开链接数（撤销、过期�
 });
 
 test("审计：按操作、操作人、时间筛选；补上操作人与对象名字（资产被删了也有名字）；CSV 导出带 BOM、同样的筛选、只有所有者", async () => {
-  // 共享给成员的页面：所有者看得到名字；成员私有的页面：所有者在审计里也看不到名字（隐私优先）
+  // 共享给成员的页面：所有者看得到名字；成员私有的页面：所有者在审计里看得到名称（元数据，合规追溯需要），看不到内容与记下的细节（K-19）
   const pg = await repo.createAsset(alice, "page", "周报", { content: "<p>x</p>" }, { visibility: "view" });
   await call(ALICE, `/assets/${pg.id}`, "PATCH", { name: "周报 v2" });
   const secret = await repo.createAsset(alice, "page", "裁员计划", { content: "<p>x</p>" });
   await call(ALICE, `/assets/${secret.id}`, "PATCH", { name: "裁员计划 v2" });
   const hidden = (await call(OWNER, "/audit")).body.entries.find((e: any) => e.action === "asset.update" && e.target === secret.id);
-  assert.equal(hidden.targetName, null);
-  assert.equal(hidden.targetHidden, true);
-  assert.deepEqual(hidden.detail, {}, "记下的名字也不返回");
+  assert.equal(hidden.targetName, "裁员计划 v2", "所有者看得到私有资产的名称");
+  assert.equal(hidden.targetHidden, undefined);
+  assert.equal(hidden.targetPrivate, true);
+  assert.equal(hidden.targetAvailable, false, "名称可见，但打不开（看不到内容）");
+  assert.deepEqual(hidden.detail, {}, "记下的细节不返回");
   const csvHidden = await fetch(base + "/api/audit/export.csv", { headers: { cookie: OWNER, "x-workspace-id": ws } }).then((r) => r.text());
-  assert.ok(!csvHidden.includes("裁员计划"), "CSV 里也没有");
+  assert.ok(csvHidden.includes("裁员计划 v2"), "CSV 里同样有名称");
   const all = await call(OWNER, "/audit");
   assert.equal(all.status, 200);
   const upd = all.body.entries.find((e: any) => e.action === "asset.update" && e.target === pg.id);
@@ -196,4 +198,19 @@ test("审计：评估集的对象按资产补名字与类型（不显示 evalset
   assert.equal(e.targetName, "客服回归");
   assert.equal(e.targetKind, "evalset");
   assert.equal(e.targetAvailable, true);
+});
+
+test("审计（K-19）：系统集成、开始做应用的对象是资产（集成、会话），按资产补名字，不露出 integration_ / session_ ID", async () => {
+  const { audit } = await import("../server/store");
+  const conv = await repo.createAsset(alice, "conversation", "活动报名页", {}, { visibility: "view" });
+  const integ = await repo.createAsset({ workspaceId: ws, userId: "u_c_owner", role: "owner" }, "integration", "Google Sheets", {}, { visibility: "view" });
+  await audit({ workspaceId: ws, userId: "u_c_alice", role: "editor" }, "app.build.start", conv.id, { mode: "describe" });
+  await audit({ workspaceId: ws, userId: "u_c_alice", role: "editor" }, "integration.call", integ.id, { action: "read" });
+  const entries = (await call(OWNER, "/audit")).body.entries;
+  const build = entries.find((e: any) => e.action === "app.build.start" && e.target === conv.id);
+  assert.equal(build.targetName, "活动报名页");
+  assert.equal(build.targetKind, "conversation");
+  const call_ = entries.find((e: any) => e.action === "integration.call" && e.target === integ.id);
+  assert.equal(call_.targetName, "Google Sheets");
+  assert.equal(call_.targetKind, "integration");
 });

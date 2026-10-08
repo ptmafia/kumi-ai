@@ -407,5 +407,7 @@ const dict: Record<string, string> = {
   "对方可以构建 Agent、运行会话，创建和分享资产。": "エージェントの作成、会話の実行、アセットの作成と共有ができるようになります。",
   "audit::修改成员角色": "メンバーのロールを変更",
   "audit::转让所有者身份": "オーナー権限を譲渡",
+  "{kind}「{name}」（非公开）": "{kind}「{name}」（非公開）",
+  "「{name}」（非公开）": "「{name}」（非公開）",
 };
 export default dict;

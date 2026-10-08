@@ -23,6 +23,8 @@ export type AuditEntry = {
   targetAvailable?: boolean;
   /** 查看者无权看到的资产（成员私有内容）：服务端不给名字 */
   targetHidden?: boolean;
+  /** 所有者看不到内容的私有资产：有名字、打不开（K-19） */
+  targetPrivate?: boolean;
 };
 
 /** action 代码 → 可读标签（shared/audit.ts 列出 server/ 里每一处 audit(...) 的代码，日文评审第 5 条）。 */
@@ -67,10 +69,14 @@ export function auditTarget(e: AuditEntry, l: AuditLookups): { text: string; mon
   if (e.action === "settings.sharing") return { text: t("分享设置"), mono: false };
   if (e.action === "settings.publish") return { text: t("应用发布设置"), mono: false };
   if (e.action === "asset.trash.empty") return { text: t("回收站"), mono: false };
-  // 成员私有的资产：工作空间所有者也看不到名字（隐私优先），只写类型
+  // 看不到名字的私有资产（非所有者）：只写类型
   if (e.targetHidden) {
     const kind = KIND_LABEL[e.targetKind ?? ""];
     return { text: kind ? t("{kind}（非公开）", { kind }) : t("非公开的资产"), mono: false };
+  }
+  if (e.targetPrivate && e.targetName) {
+    const kind = KIND_LABEL[e.targetKind ?? ""];
+    return { text: kind ? t("{kind}「{name}」（非公开）", { kind, name: e.targetName }) : t("「{name}」（非公开）", { name: e.targetName }), mono: false };
   }
   // 服务端补好的名字：资产带类型（「页面「周报」」），其余直接用名字
   if (e.targetName && !e.action.startsWith("resource.") && !e.action.startsWith("member.") && !e.action.startsWith("mcp.authorize.")) {

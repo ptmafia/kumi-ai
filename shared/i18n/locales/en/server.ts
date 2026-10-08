@@ -476,5 +476,6 @@ const dict: Record<string, string> = {
   "还没有成功的试调用，建议先在「试调用」里试一次": "No successful test call yet. Try one in \"Try it\" first.",
   "audit::发布系统集成": "Published integration",
   "audit::把系统集成改回草稿": "Reverted integration to draft",
+  "排序方式无效": "Invalid sort order",
 };
 export default dict;

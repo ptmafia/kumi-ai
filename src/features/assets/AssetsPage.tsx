@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppWindow, Bot, Brain, ChevronRight, FileText, FileCode, Folder, FolderPlus, MessageSquareText, MessagesSquare, MoreHorizontal, Plug, Sparkles, Table2, Trash2, Wrench, LayoutTemplate, ListChecks } from "lucide-react";
 import { toast } from "sonner";
 import type { Bootstrap, AssetKind, AssetVisibility } from "../../../shared/types";
@@ -12,6 +12,7 @@ import { FilterChips } from "@/components/FilterChips";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { PageHeader } from "@/components/PageHeader";
 import { SearchInput } from "@/components/SearchInput";
+import { ComboboxPanel } from "@/components/Combobox";
 import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -25,7 +26,6 @@ import { ShareDialog } from "./ShareDialog";
 import { joinList } from "../connections/model";
 import { TransferDialog } from "./TransferDialog";
 import {
-  FOLDER_PICKER_LIMIT,
   kindOptions,
   PERMISSION_LABEL,
   SCOPE_OPTIONS,
@@ -39,7 +39,14 @@ import {
   canManage,
   daysUntilPurge,
   deleteCopy,
-  folderPickerPath,
+  folderOptionsPath,
+  LIBRARY_SORTS,
+  type LibrarySort,
+  moveTargetOptions,
+  pushRecentFolder,
+  recentFolderIds,
+  ROOT_TARGET,
+  type FolderOption,
   itemMetaLine,
   rememberFolder,
   listPath,
@@ -93,6 +100,7 @@ type Person = { id: string; name: string; email: string; role: string };
 export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folderId?: string; refresh: () => Promise<void> }) {
   const [scope, setScope] = useState<LibraryScope>("all");
   const [kind, setKind] = useState<LibraryKindFilter>("all");
+  const [sort, setSort] = useState<LibrarySort>("updated");
   const [query, setQuery] = useState("");
   const [q, setQ] = useState("");
   const [listing, setListing] = useState<Listing>({ status: "loading" });
@@ -119,12 +127,12 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
   const load = useCallback(async () => {
     const mine = ++seq.current;
     try {
-      const r = await api<LibraryPage>(listPath({ folderId, scope, kind, q }));
+      const r = await api<LibraryPage>(listPath({ folderId, scope, kind, q, sort }));
       if (mine === seq.current) setListing({ status: "ready", items: r.items, ancestors: r.ancestors ?? [], nextCursor: r.nextCursor, append: { status: "idle" }, total: r.total ?? null });
     } catch (e) {
       if (mine === seq.current) setListing({ status: "error", message: (e as Error).message });
     }
-  }, [folderId, scope, kind, q]);
+  }, [folderId, scope, kind, q, sort]);
   const cursor = listing.status === "ready" ? listing.nextCursor : null;
   const appendStatus = listing.status === "ready" ? listing.append.status : "idle";
   const loadMore = useCallback(async () => {
@@ -133,13 +141,13 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
     const setAppend = (append: Append) => setListing((l) => (l.status === "ready" ? { ...l, append } : l));
     setAppend({ status: "loading" });
     try {
-      const r = await api<LibraryPage>(listPath({ folderId, scope, kind, q, cursor }));
+      const r = await api<LibraryPage>(listPath({ folderId, scope, kind, q, cursor, sort }));
       if (mine !== seq.current) return;
       setListing((l) => (l.status === "ready" && l.nextCursor === cursor ? { ...l, items: appendPage(l.items, r.items), nextCursor: r.nextCursor, append: { status: "idle" } } : l));
     } catch (e) {
       if (mine === seq.current) setAppend({ status: "error", message: (e as Error).message });
     }
-  }, [cursor, appendStatus, folderId, scope, kind, q]);
+  }, [cursor, appendStatus, folderId, scope, kind, q, sort]);
   /** 改动之后：列表重取，全局数据（侧栏会话、资源）也刷新 */
   const reload = useCallback(async () => {
     await load();
@@ -227,6 +235,18 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
               {kindOptions({ folderId, scope, q }).map((o) => (
                 <SelectItem key={o.value} value={o.value}>
                   {o.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select value={sort} onValueChange={(v) => setSort(v as LibrarySort)}>
+            <SelectTrigger size="sm" className="w-40" aria-label={t("排序")}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {LIBRARY_SORTS.map((o) => (
+                <SelectItem key={o.value} value={o.value}>
+                  {t("排序：{by}", { by: o.label })}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -595,8 +615,8 @@ function NameDialog({
 }
 
 /**
- * 移动：按名称搜索我能编辑的目录（不含自己——服务端同样拒绝移进自己的子目录）。
- * 一次最多取 200 个；还有更多时提示细化搜索。
+ * 移动：我能编辑的目录（不含自己——服务端同样拒绝移进自己的子目录），每个第二行写路径，同名的分得清；
+ * 最近移动到的排最前；搜索按名称（含拼音）与路径，在本机过滤。目录超过上限时带关键词让服务端先筛。
  */
 type MoveImpact = {
   from: AssetVisibility;
@@ -615,10 +635,11 @@ const LEVEL_SHORT: Record<string, string> = { none: t("不能访问"), view: t("
 const VIS_AUDIENCE: Record<AssetVisibility, string> = { private: t("不可见（只有所有者和被授权的人）"), view: t("可查看"), edit: t("可编辑") };
 
 function MoveDialog({ item, onClose, onMoved }: { item: LibraryItem; onClose: () => void; onMoved: () => Promise<void> }) {
-  const [folders, setFolders] = useState<LibraryItem[] | null>(null);
+  const [folders, setFolders] = useState<FolderOption[] | null>(null);
   const [more, setMore] = useState(false);
   const [query, setQuery] = useState("");
-  const [q, setQ] = useState("");
+  // 只有目录超过服务端上限时才把关键词交给服务端（250ms 防抖）；否则全部在本机过滤
+  const [serverQ, setServerQ] = useState("");
   const [target, setTarget] = useState<string | null>(item.parentId);
   const [busy, setBusy] = useState(false);
   // 移动后的分享：跟随目标目录（默认）/ 保持现有分享；每次选目录都让服务端算一次对权限的影响
@@ -626,6 +647,7 @@ function MoveDialog({ item, onClose, onMoved }: { item: LibraryItem; onClose: ()
   const [impact, setImpact] = useState<MoveImpact | null>(null);
   // 影响还没算出来（或算失败）时不能提交：不然会绕过收窄确认
   const [impactError, setImpactError] = useState<string | null>(null);
+  const [recent] = useState(() => recentFolderIds(workspaceId));
   useEffect(() => {
     setImpact(null);
     setImpactError(null);
@@ -639,31 +661,35 @@ function MoveDialog({ item, onClose, onMoved }: { item: LibraryItem; onClose: ()
     };
   }, [item.id, item.parentId, target, sharing]);
   useEffect(() => {
-    const timer = setTimeout(() => setQ(query), 250);
+    if (!more) return;
+    const timer = setTimeout(() => setServerQ(query), 250);
     return () => clearTimeout(timer);
-  }, [query]);
+  }, [query, more]);
   const seq = useRef(0);
   useEffect(() => {
     const mine = ++seq.current;
     setFolders(null);
-    api<LibraryPage>(folderPickerPath(q))
+    api<{ items: FolderOption[]; total: number; truncated: boolean }>(folderOptionsPath(serverQ))
       .then((r) => {
         if (mine !== seq.current) return;
-        setFolders(r.items.filter((f) => f.id !== item.id && canEditItem(f)));
-        setMore(!!r.nextCursor);
+        setFolders(r.items);
+        if (!serverQ.trim()) setMore(r.truncated);
       })
       .catch((e) => {
         if (mine !== seq.current) return;
         setFolders([]);
         toast.error(t("目录加载失败：{error}", { error: (e as Error).message }));
       });
-  }, [item.id, q]);
+  }, [serverQ]);
+  const picker = useMemo(() => moveTargetOptions(folders ?? [], { recentIds: recent, selfId: item.id }), [folders, recent, item.id]);
+  const options = useMemo(() => picker.options.map((o) => ({ ...o, leading: <Folder aria-hidden className="size-4 shrink-0 text-ink-3" /> })), [picker]);
   const submit = async () => {
     setBusy(true);
     try {
       await patch(`/assets/${item.id}`, { parentId: target, sharing });
       // K-33：记住这次移入的目录，之后在会话里「存到资产库」默认放进去
       rememberFolder(workspaceId, target ? { id: target, name: folders?.find((f) => f.id === target)?.name ?? "" } : null);
+      if (target) pushRecentFolder(workspaceId, target);
       toast.success(t("已移动"));
       await onMoved();
       onClose();
@@ -673,19 +699,6 @@ function MoveDialog({ item, onClose, onMoved }: { item: LibraryItem; onClose: ()
       setBusy(false);
     }
   };
-  const option = (id: string | null, label: string) => (
-    <li key={id ?? "root"}>
-      <button
-        type="button"
-        aria-pressed={target === id}
-        onClick={() => setTarget(id)}
-        className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-ui outline-none hover:bg-hover focus-visible:shadow-focus aria-pressed:bg-hover aria-pressed:font-medium"
-      >
-        <Folder aria-hidden className="size-4 text-ink-3" />
-        {label}
-      </button>
-    </li>
-  );
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-md">
@@ -694,14 +707,26 @@ function MoveDialog({ item, onClose, onMoved }: { item: LibraryItem; onClose: ()
           <DialogDescription>{t("移到目录后，目录的分享设置对它同样生效。")}</DialogDescription>
         </DialogHeader>
         <NameChip name={item.name} className="mb-0" />
-        <SearchInput value={query} onChange={setQuery} placeholder={t("搜索目录")} />
-        <ul aria-label={t("目标目录")} aria-busy={!folders} className="m-0 flex max-h-72 min-h-0 list-none flex-col overflow-y-auto p-0">
-          {!q.trim() && option(null, t("全部资产（根目录）"))}
-          {folders?.map((f) => option(f.id, f.name))}
-          {!folders && <li className="px-2 py-1.5 text-caption text-ink-3">{t("正在加载…")}</li>}
-          {folders?.length === 0 && q.trim() && <li className="px-2 py-1.5 text-caption text-ink-3">{t("没有匹配的目录")}</li>}
-        </ul>
-        {more && <p className="m-0 text-caption text-ink-3">{t("只显示前 {n} 个目录，输入名称缩小范围。", { n: FOLDER_PICKER_LIMIT })}</p>}
+        <div className="flex min-h-0 flex-col rounded-lg border border-border-soft">
+          {!folders ? (
+            <p className="m-0 px-3 py-2 text-caption text-ink-3">{t("正在加载…")}</p>
+          ) : (
+            <ComboboxPanel
+              label={t("目标目录")}
+              searchable
+              searchPlaceholder={t("搜索目录（名称、路径、拼音）")}
+              options={options}
+              groups={picker.groups}
+              value={target ?? ROOT_TARGET}
+              onSelect={(v) => setTarget(v === ROOT_TARGET ? null : v)}
+              query={query}
+              onQuery={setQuery}
+              emptyText={(q) => t("没有匹配「{q}」的目录", { q })}
+              listClassName="max-h-72"
+            />
+          )}
+        </div>
+        {more && <p className="m-0 text-caption text-ink-3">{t("目录很多，只列出前 {n} 个；输入名称缩小范围。", { n: folders?.length ?? 0 })}</p>}
         {target !== item.parentId && (
           <div className="flex flex-col gap-2 border-t border-divider pt-3">
             <Segmented

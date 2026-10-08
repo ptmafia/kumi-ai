@@ -123,7 +123,16 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
   );
 }
 
-function DemoNotice({ text, link }: ReturnType<typeof demoNotice>) {
+function DemoNotice({ text, link, primary }: ReturnType<typeof demoNotice>) {
+  if (primary && link)
+    return (
+      <div role="note" className="mt-6 flex w-full max-w-[640px] items-center gap-3 rounded-lg border border-border-soft bg-surface px-4 py-3">
+        <p className="m-0 min-w-0 flex-1 text-ui text-ink-2">{text}</p>
+        <Button asChild size="sm" className="shrink-0">
+          <a href={link.href}>{link.label}</a>
+        </Button>
+      </div>
+    );
   return (
     <p className="absolute bottom-4 m-0 text-caption text-ink-3">
       {text}

@@ -144,7 +144,7 @@ export function Sidebar({
         }
       />
 
-      <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
+      <div className="-mx-1 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-1">
         <SessionList data={data} route={route} refresh={refresh} />
       </div>
 

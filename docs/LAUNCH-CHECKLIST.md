@@ -46,7 +46,17 @@
 - 「评估员」授权（当前由 Agent 管理者评估）。
 - 外部评审人（评审单经分享链接加入，`asset_links.audience = "review"`、`review_reviewers.reviewerKind = "link"`）：表结构已预留，界面与接口未做。
 
-## 6. 交互界面评估的真实模型基线
+## 6. 会话里 @ 点名 Agent：真实模型走查
+
+- 现状（2026-10-08）：功能已上线到代码（[设计](superpowers/specs/2026-10-08-at-agent-design.md)），跨服务商切换、历史里的陌生工具块、compaction 阈值都用脚本化的假模型服务（OpenAI 兼容 + Anthropic 两种协议）验证过；开发环境没有服务商密钥，没做设计 §10.4 的真实模型走查。
+- 上线时：两个真实模型连接（不同服务商，一个 OpenAI 兼容、一个 Anthropic）各配一个 Agent。X 写一版投放文案 → @Y（审稿）挑问题 → 不 @ 让 X 按意见改；中间触发一次 Y 的审批。确认 Anthropic 侧接受补的占位工具（`tool_choice: none`）、两边的推理块与工具调用历史都不报 400；截图、运行追踪存档，记下两边的 token 与费用。
+
+## 7. 上线后
+
+- **暗色模式**（2026-10-09 用户决定：上线前不做）。现状与方案见 [design-system.md §10 暗色模式](design-system.md#10-暗色模式)：先清掉页面里的透明度修饰、`bg-ink` 反色块（主按钮、提示气泡、未保存浮条）与阴影里写死的暖棕，再在 `src/styles/tokens.css` 加一组 `:root[data-theme="dark"]` 取值（暖炭底 + 米白文字，墨靛提亮一档），入口放账号菜单「外观：跟随系统 / 浅色 / 深色」。在那之前 `html { color-scheme: light }` 保证系统暗色时控件与滚动条也是浅色。
+
+
+## 8. 交互界面评估的真实模型基线
 
 - 现状：范例评估集（`server/evals/golden/interactive-ui.json`）与「界面选择」「卡片数字有出处」「写明假设」三个指标已经做好，只用假模型验证过；开发环境没有模型密钥，真实模型的基线还没跑。
 - 上线前：
@@ -56,7 +66,7 @@
   4. 看三类的分数：直接点名的 `ui_choice` 应接近 1；反例里出卡片、提问的逐条看；`card_grounding` 低于 0.8 的看卡片说明与 kumi-cards 技能。把明显不合理的用例期望改掉（范例按需调整）。
   5. 之后每次改 `show_card` / `ask_user` 的说明、内置技能或系统提示词，重跑这个评估集，和基线比（结果页「与上一次相比」）。
 
-## 7. 外部 MCP 界面的沙箱代理域名
+## 9. 外部 MCP 界面的沙箱代理域名
 
 - 现状：外部 MCP 界面（MCP Apps，连接详情里「在会话里显示它的界面」）已经做好，本机用 `MCP_APPS_SANDBOX_DOMAIN=sandbox.localhost` 与官方 SDK 写的示例服务走查通过（`scripts/app-ui-walkthrough.mjs`）。生产还没有配沙箱代理域名，所以这个开关现在是灰的。
 - 上线前：

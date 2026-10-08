@@ -406,7 +406,7 @@ const TONE_MARK: Record<CompareTone, string> = { improved: "▲", regressed: "�
 export function CompareChip({ label, c, at }: { label: string; c: ScoreCompare; at?: number }) {
   const how = c.metrics.length ? t("按{metrics}的平均分比较", { metrics: c.metrics.map((id) => metricLabel({ key: id, name: id })).join("、") }) : t("两次的指标不同，按各自的平均分比较");
   return (
-    <span className={cn("inline-flex items-center gap-1 rounded-sm px-1 text-caption tabular-nums", TONE_CLASS[c.tone])} title={at ? `${formatFullTime(at)} · ${how}` : how}>
+    <span className={cn("inline-flex items-center gap-1 rounded-md px-1 text-caption tabular-nums", TONE_CLASS[c.tone])} title={at ? `${formatFullTime(at)} · ${how}` : how}>
       {`${label} ${c.before.toFixed(2)} → ${c.after.toFixed(2)}`}
       {TONE_MARK[c.tone] && <span aria-hidden>{TONE_MARK[c.tone]}</span>}
     </span>

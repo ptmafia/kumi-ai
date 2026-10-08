@@ -52,7 +52,9 @@ import {
   type Context,
 } from "../store";
 import { emit, eventsFlushed, redactSecrets } from "../runtime";
-import { createHarness, resolveModelIdentity } from "./harness";
+import { createHarness, harnessStreamConfig, resolveModelIdentity } from "./harness";
+import { agentContextWindow, answeredAgentIds, assertMentionable, compactionForRun, contextFloor, sessionParticipants, type MentionPrompt } from "./mention";
+import { scrubMentions, stripMentionBlock, withMention } from "../../shared/mention";
 import {
   compileAllTools,
   toolNeedsApproval,
@@ -72,7 +74,7 @@ import { addToScope, isImageReference, referenceImage, referenceSize, references
 import type { LoadedAsset } from "../assets/repo";
 import { applyRunCommand, enqueueRunCommand, nextRunQueuers, pollRunCommands, recordHandledCommand, waitForCommandResult } from "./commands";
 import { INSTANCE_ID, RUNNING_STATUSES } from "./instance";
-import { compileSubToolsets, mergeTools } from "./toolsets";
+import { compileSubToolsets, mergeTools, reachableSubAgents } from "./toolsets";
 import { openRootSpan } from "./telemetry";
 import { openSessionStore, closeSessionStore } from "./sessions";
 import {
@@ -298,8 +300,11 @@ export function normalizeRunRequest(input: string | RunRequest): RunRequest {
 
 /** 给会话标题、日志用的一句话概括。 */
 export function runRequestSummary(req: RunRequest): string {
-  if (req.kind === "prompt") return req.text;
-  if (req.kind === "skill") return `/${req.name}${req.additionalInstructions ? " " + req.additionalInstructions : ""}`;
+  if (req.kind === "prompt") return stripMentionBlock(req.text).text;
+  if (req.kind === "skill") {
+    const extra = req.additionalInstructions ? stripMentionBlock(req.additionalInstructions).text.trim() : "";
+    return `/${req.name}${extra ? " " + extra : ""}`;
+  }
   return `/${req.name}${req.args?.length ? " " + req.args.join(" ") : ""}`;
 }
 
@@ -509,12 +514,17 @@ export async function runWithHarness(
   requireRun(ctx);
   requireAgentScope(ctx, agentId);
   assertAcceptingRuns();
-  let request = normalizeRunRequest(input);
+  // 浅拷贝：下面会改写 request（点名块、附件、临时技能），不动调用方的对象
+  let request = { ...normalizeRunRequest(input) } as RunRequest;
   const session = await ownSession(ctx, sessionId, "edit");
   if (session.archived) fail(409, "请先取消归档再继续会话");
+  // 会话里 @ 点名（docs/superpowers/specs/2026-10-08-at-agent-design.md）：agentId 不是会话的主 Agent = 这一条由它回答。
+  // 会话归属不变；按发送人的权限校验能不能点名（server/engine/mention.ts）。
+  const mainAgentId = session.agentId;
+  const mentioned = agentId !== mainAgentId;
   // 运行者要能看到这个 Agent（资产权限）；之后按 Agent 的配置加载它引用的技能、工具、模型连接、子 Agent、记忆，
   // 不再逐个校验运行者的权限——分享出去的 Agent 才能正常运行（内容类资产照常检查，server/assets/repo.ts）
-  const agent = (await resource(ctx, agentId, "agent")) as Resource<AgentConfig>;
+  const agent = mentioned ? await assertMentionable(ctx, session, agentId) : ((await resource(ctx, agentId, "agent")) as Resource<AgentConfig>);
   /** 发送人本人的权限（临时技能是否看得到、审计记谁） */
   const senderCtx = ctx;
   ctx = { ...ctx, trusted: true };
@@ -543,13 +553,17 @@ export async function runWithHarness(
     const tplName = request.name;
     const tpl = promptTemplatesFor(cfg).find((t) => t.name === tplName);
     if (!tpl) fail(404, "没有这个模板「{name}」", { name: tplName });
-    // 模板带了附件或 @ 引用：在这里展开成普通消息（与 harness 的 $1 / $ARGUMENTS 替换同一份实现），
-    // 附件与引用按普通消息的流程处理；不带时仍走 harness 的模板操作
-    if (request.uploadIds?.length || request.referenceIds?.length) {
+    // 模板带了附件、@ 引用或点名：在这里展开成普通消息（与 harness 的 $1 / $ARGUMENTS 替换同一份实现），
+    // 附件、引用、点名块按普通消息的流程处理；不带时仍走 harness 的模板操作
+    if (request.uploadIds?.length || request.referenceIds?.length || mentioned) {
       const { name: _n, args, kind: _k, ...rest } = request;
       request = { ...rest, kind: "prompt", text: formatPromptTemplateInvocation(tpl!, args ?? []) };
     }
   }
+  // 点名块（shared/mention.ts）：被点名时写在这一条的开头，模型据此知道「这一条由谁回答」；用户自己打的同名标签一律先清掉
+  if (request.kind === "prompt") request = { ...request, text: mentioned ? withMention(request.text, agent) : scrubMentions(request.text) };
+  else if (request.kind === "skill" && (mentioned || request.additionalInstructions))
+    request = { ...request, additionalInstructions: mentioned ? withMention(request.additionalInstructions ?? "", agent).trimEnd() : scrubMentions(request.additionalInstructions!) };
   // 会话里 @ 的资产：用发送人的权限逐个校验（看不到的拒绝，不建运行）
   const referenced = request.kind !== "template" && request.referenceIds?.length ? await resolveReferences(ctx, request.referenceIds) : [];
   /** 附件里能作为图片内容发给模型的个数（连接支持图片时；保存 / 认领后据此标出是哪几个） */
@@ -689,6 +703,8 @@ export async function runWithHarness(
         // Phase 10：驱动实例与心跳（server/engine/instance.ts）
         instanceId: INSTANCE_ID,
         heartbeatAt: now(),
+        // 这次运行实际回答的 Agent（被点名时不是会话的主 Agent）；按 Agent 的统计、评估都按这一列算
+        agentId: agent.id,
       });
     });
   } catch (e) {
@@ -699,8 +715,10 @@ export async function runWithHarness(
   // 临时使用技能留痕（操作审计；运行事件见 driveKumiRun 的 run_started）
   if (request.kind === "skill" && request.adHoc)
     await audit(senderCtx, "skill.adhoc", request.adHoc.id, { sessionId, runId, agentId: agent.id, name: request.adHoc.name });
+  // 点名留痕（§3.7）：会话内容流向另一个 Agent（及其工具）的唯一入口
+  if (mentioned) await audit(senderCtx, "agent.mention", agent.id, { sessionId, runId, mainAgentId, name: agent.name });
 
-  const driving = driveKumiRun(ctx, runId, sessionId, agent, request).finally(
+  const driving = driveKumiRun(ctx, runId, sessionId, agent, request, mainAgentId).finally(
     release,
   );
   // 用真正的驱动 Promise 替换占位；此前已拿到占位的等待方由 release 一并放行。
@@ -729,12 +747,17 @@ async function driveKumiRun(
   sessionId: string,
   agent: Resource<AgentConfig>,
   request: RunRequest,
+  /** 会话的主 Agent（sessions.agentId）；与 agent 不同 = 这次是被 @ 点名的 */
+  mainAgentId: string = agent.id,
 ): Promise<void> {
   const cfg = agent.data;
+  const mentioned = agent.id !== mainAgentId;
   emit(ctx, runId, "run_started", {
     runId,
     mode: cfg.providerId === "demo" ? "demo" : "live",
+    agentId: agent.id,
     agentName: agent.name,
+    mentioned,
     // 实际生效的推理深度（runWithHarness 已换算；内部调用方没经过时按 Agent 默认）
     reasoningLevel: request.reasoningLevel ?? "off",
     ...(request.kind === "skill" && request.adHoc ? { adHocSkill: request.adHoc } : {}),
@@ -774,6 +797,8 @@ async function driveKumiRun(
   let runCost = 0;
   let rootSpan: ReturnType<typeof openRootSpan> | undefined;
   let stopCommandPoll: (() => Promise<void>) | undefined;
+  /** 会话的参与者（主 Agent + 回答过的 + 这次的，server/engine/mention.ts） */
+  let participants: Resource<AgentConfig>[] = [agent];
   /** 运行收尾了：后台还没打开完的沙箱打开后自己关掉 */
   let runEnded = false;
 
@@ -967,28 +992,43 @@ async function driveKumiRun(
       // configHash 覆盖 createHarness 构造期固化的全部输入（评审 C1）：模型目录（provider
       // 行）、这个 Agent 的模型身份与 maxTokens（resolveAgentModel / compaction）、推理档位
       // （thinkingLevel）、demo 模式下 demoStream 闭包捕获的技能/工具绑定。任何一项变了就重建。
+      // 会话里 @ 点名（server/engine/mention.ts）：会话级 harness 一律以会话的主 Agent 构造，模型目录注册「参与者」
+      // （主 Agent + 会话里回答过的 + 这次的）与它们的可达子 Agent。configHash 覆盖整个集合而不是「这次的 Agent」：
+      // 第一次 @ 某个 Agent 时重建一次，之后主 Agent 与它交替回答不再重建。这次运行实际用哪个模型、推理深度、工具、
+      // 请求选项、compaction 阈值，都在下面按「这次运行的 Agent」对齐（lane / harness 的原生 setter）。
+      participants = await sessionParticipants(ctx, sessionId, mainAgentId, agent);
+      // 主 Agent 读不到、或它的模型连接已经没了：以这次的 Agent 构造（构造期只用到主 Agent 的模型）
+      const mainUsable = async (a: Resource<AgentConfig>) => a.data.providerId === "demo" || !!(await resource(ctx, a.data.providerId, "provider").catch(() => null));
+      const mainAgent = participants[0]?.id === mainAgentId && (participants[0] === agent || (await mainUsable(participants[0]))) ? participants[0] : agent;
+      const catalog = new Map<string, Resource<AgentConfig>>();
+      for (const p of participants) {
+        if (p.id !== mainAgent.id) catalog.set(p.id, p);
+        for (const sub of p.id === agent.id ? subAgents : await reachableSubAgents(ctx, p)) if (sub.id !== mainAgent.id) catalog.set(sub.id, sub);
+      }
+      const extraAgents = [...catalog.values()];
       const providerRows = await resources(ctx, "provider");
+      const mcfg = mainAgent.data;
       const wantHash = sha(
         JSON.stringify({
           providers: providerRows.map((p) => [p.id, p.updatedAt]).sort(),
-          providerId: cfg.providerId,
-          model: cfg.model,
-          maxTokens: cfg.maxTokens,
-          reasoningLevel: cfg.reasoningLevel,
-          ...(cfg.providerId === "demo" ? { skillIds: cfg.skillIds, toolIds: cfg.toolIds } : {}),
-          // 子 Agent 的模型身份也注册进同一份 Models 目录，变了同样要重建
-          subAgents: subAgents.map((a) => [a.id, a.data.providerId, a.data.model, a.data.maxTokens]),
+          providerId: mcfg.providerId,
+          model: mcfg.model,
+          maxTokens: mcfg.maxTokens,
+          reasoningLevel: mcfg.reasoningLevel,
+          ...(mcfg.providerId === "demo" ? { skillIds: mcfg.skillIds, toolIds: mcfg.toolIds } : {}),
+          // 参与者与子 Agent 的模型身份也注册进同一份 Models 目录，变了同样要重建
+          subAgents: extraAgents.map((a) => [a.id, a.data.providerId, a.data.model, a.data.maxTokens]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
         }),
       );
       const build = async () => {
         const built = await createHarness(
           ctx,
-          agent,
+          mainAgent,
           sessionId,
           allTools,
           (name, args) => toolNeedsApproval(tc, name, args),
           tc,
-          subAgents,
+          extraAgents,
           // 注册表构造的实例不带构造期回退：解析不到 runId 的调用一律拒绝审批（评审 I4）。
           { strict: true },
         );
@@ -1049,6 +1089,19 @@ async function driveKumiRun(
         const sk = runSkills.find((x) => x.name === name);
         if (sk) request = { kind: "prompt", text: formatSkillInvocation(sk, additionalInstructions), images, reasoningLevel };
       }
+      // harness 级的请求选项与 compaction 设置按「这次运行的 Agent」对齐（构造时是主 Agent 的）：
+      // @ 点名的 Agent 可能是另一个服务商（请求头、缓存保留、重试次数跟连接走）；compaction 阈值取参与者里最小的上下文窗口
+      // （A0 结论：harness 用「当前 lane 模型的窗口 − reserveTokens」判断，compaction 设置在接受操作时快照）。相同就不写。
+      const runProvider = cfg.providerId === "demo" ? null : await resource(ctx, cfg.providerId, "provider");
+      const wantStream = harnessStreamConfig(runProvider, cfg);
+      if (JSON.stringify(await harness.getStreamOptions(BACKGROUND_CONTEXT)) !== JSON.stringify(wantStream.streamOptions))
+        await harness.setStreamOptions(wantStream.streamOptions, BACKGROUND_CONTEXT);
+      const retryNow = await harness.getRetryPolicy(BACKGROUND_CONTEXT);
+      if (retryNow.enabled !== wantStream.retry.enabled || retryNow.maxRetries !== wantStream.retry.maxRetries) await harness.setRetryPolicy(wantStream.retry, BACKGROUND_CONTEXT);
+      const wantCompaction = compactionForRun(await agentContextWindow(ctx, agent), await contextFloor(ctx, participants));
+      const compactionNow = await harness.getCompactionSettings(BACKGROUND_CONTEXT);
+      if (compactionNow.enabled !== wantCompaction.enabled || compactionNow.reserveTokens !== wantCompaction.reserveTokens || compactionNow.keepRecentTokens !== wantCompaction.keepRecentTokens)
+        await harness.setCompactionSettings(wantCompaction, BACKGROUND_CONTEXT);
       const lane = await harness.lane("main", BACKGROUND_CONTEXT);
       mainLane = lane;
       // 前置项 3：ToolContext.lane 必须接到真实顶层 lane，否则 call_agent
@@ -1115,7 +1168,11 @@ async function driveKumiRun(
       stopCommandPoll = pollRunCommands(ctx, runId, lane);
       // 运行注册表（server/engine/run-context.ts）：harness 的 before_payload 钩子与
       // turn_end 守卫按 event.runId 反查这次运行的 Agent 配置，必须在 accept 之前登记。
-      unregisterRun = registerRun({ runId, ctx, agent, tc, lane, sessionId, turns: 0 });
+      // 系统提示词里的点名一节（§3.1）：这次是被点名的；或主 Agent 回答、会话里点名过别人
+      let mention: MentionPrompt | undefined;
+      if (mentioned) mention = { role: "mentioned", mainAgentName: participants.find((p) => p.id === mainAgentId)?.name ?? "" };
+      else if ((await answeredAgentIds(ctx.workspaceId, sessionId)).some((id) => id !== mainAgentId)) mention = { role: "main" };
+      unregisterRun = registerRun({ runId, ctx, agent, tc, lane, sessionId, turns: 0, ...(mention ? { mention } : {}) });
       // 第四轮问题 2 支撑：同时登记进 concurrency.ts 的级联表——顶层运行也要能
       // 被 abortRunCascade 从自己开始摁停（它内部统一从 cascadeLanes 查 lane，
       // 不区分顶层/子运行），且需要作为 cascadeParent 的查找起点（某个 runId
@@ -1148,7 +1205,7 @@ async function driveKumiRun(
         // 用 getTelemetryContext(context) 开 span，落进 spans 表。
         rootSpan = openRootSpan(
           { workspaceId: ctx.workspaceId, runId },
-          { name: "kumi.run", attributes: { runId, sessionId, agentId: agent.id, agentName: agent.name, kind: request.kind } },
+          { name: "kumi.run", attributes: { runId, sessionId, agentId: agent.id, agentName: agent.name, kind: request.kind, mainAgentId, mentioned } },
         );
         const driveContext = runContext(runId, withTelemetryContext(rootSpan.span, BACKGROUND_CONTEXT));
         // 编辑重发 / 重新生成：在会话锁内、accept 之前把 tip 移到目标条目（评审 I1 / I2）。
@@ -1444,7 +1501,8 @@ async function driveKumiRun(
   // 接力的身份：新一轮以**排这条的人**的身份运行（他的权限、审计记他），不是原运行的发起人。连续同一个人排的合成一条；
   // 不同的人排的：第一个人的发起新一轮，其余的按顺序再排进这一轮的 nextRun（各自的身份），依次接力。
   if (queuedNext.length && finalStatus !== "cancelled" && finalStatus !== "interrupted" && !isDraining()) {
-    void relayNextRun(ctx.workspaceId, agent.id, sessionId, queuedNext).catch((e) =>
+    // 接力的新一轮由会话的主 Agent 回答（没 @ 的消息都由主 Agent 回答，§2.5），以排这条的人的身份运行
+    void relayNextRun(ctx.workspaceId, mainAgentId, sessionId, queuedNext).catch((e) =>
       console.warn("[wiring] nextRun 接力发起失败：" + (e instanceof Error ? e.message : String(e))),
     );
   }

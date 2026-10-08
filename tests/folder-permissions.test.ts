@@ -54,7 +54,7 @@ const agentData = (extra: any = {}) =>
     description: "", prompt: "p", color: "blue", providerId: "demo", model: "", skillIds: [], toolIds: [], mcpIds: [],
     memoryEnabled: false, memoryWrite: false, artifactEnabled: false, sandboxTools: false, maxTurns: 4, maxTokens: 512,
     timeoutSeconds: 60, approvalTimeoutSeconds: 60, autoApprove: [], subAgentIds: [], reasoningLevel: "off",
-    temperature: 0.3, starters: [], promptTemplates: [], status: "ready", ...extra,
+    temperature: 0.3, starters: [], promptTemplates: [], status: "draft", ...extra,
   }) as any;
 
 let folderId = "";

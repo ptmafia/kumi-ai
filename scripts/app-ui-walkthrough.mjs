@@ -336,7 +336,7 @@ try {
     const saved = await api("PUT", `/resources/${mcp.body.id}`, { kind: "mcp", name: cur.name, data: { ...cur.data, enabledTools: ["show_chart", "list_points", "save_note", "ask_name"], uiEnabled: true } });
     if (saved.status !== 200) throw new Error("开界面失败：" + JSON.stringify(saved.body));
     const prov = (await api("GET", `/resources/${setup.agentId}`)).body.data.providerId;
-    const ag = await api("POST", "/resources", { kind: "agent", name: "图表助手", data: { prompt: "p", providerId: prov, model: "", status: "ready", sandboxTools: false, memoryEnabled: false, mcpIds: [mcp.body.id], toolIds: [] } });
+    const ag = await api("POST", "/resources", { kind: "agent", name: "图表助手", data: { prompt: "p", providerId: prov, model: "", status: "draft", sandboxTools: false, memoryEnabled: false, mcpIds: [mcp.body.id], toolIds: [] } });
     if (ag.status !== 201) throw new Error("建 Agent 失败：" + JSON.stringify(ag.body));
     mcpSession = (await api("POST", "/sessions", { agentId: ag.body.id })).body.id;
     const r = await api("POST", `/sessions/${mcpSession}/runs`, { input: "[MCP 图] 画一下 CTR" });

@@ -34,7 +34,7 @@ let script: (i: ScriptInput) => any = () => ({ text: "好" });
 model.setScript("ctx-model", (i) => script(i));
 const provider = await created("provider", "Scripted", { protocol: "openai", baseUrl: model.base, model: "ctx-model", contextWindow: 16000, maxRetries: 0 }, "k");
 const metrics = await created("tool", "示例营销指标", { description: "示例指标", type: "builtin", builtin: "metrics_demo", url: "", method: "POST", schema: { type: "object", properties: { period: { type: "string" } } }, headers: {}, approval: false, enabled: true });
-const agent = await created("agent", "界面状态", { prompt: "p", providerId: provider.id, model: "ctx-model", toolIds: [metrics.id], memoryEnabled: false, status: "ready" });
+const agent = await created("agent", "界面状态", { prompt: "p", providerId: provider.id, model: "ctx-model", toolIds: [metrics.id], memoryEnabled: false, status: "draft" });
 const me = (await app.request("/bootstrap")).body.user.id as string;
 const ctx = { workspaceId: app.workspace, userId: me, role: "owner" as const };
 // 每次请求末尾的回复语言提醒（只在请求里）去掉再比

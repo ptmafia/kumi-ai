@@ -204,7 +204,7 @@ export function ComboboxPanel({
               type="button"
               aria-label={t("清空搜索")}
               onClick={() => onQuery("")}
-              className="absolute top-1/2 right-3.5 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded-sm text-ink-3 hover:bg-hover"
+              className="absolute top-1/2 right-3.5 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-ink-3 hover:bg-hover"
             >
               <X className="size-3.5" />
             </button>
@@ -250,7 +250,7 @@ export function ComboboxPanel({
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => !r.option.disabled && onSelect(r.option.value)}
                 className={cn(
-                  "flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-ui select-none data-[active]:bg-hover",
+                  "flex cursor-default items-center gap-2 rounded-md px-2 py-1.5 text-ui select-none data-[active]:bg-hover",
                   r.option.disabled && "opacity-50",
                 )}
               >

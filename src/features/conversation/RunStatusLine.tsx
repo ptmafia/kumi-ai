@@ -78,7 +78,7 @@ export function RunStatusLine({ running, counts, scrollRoot }: { running: boolea
               type="button"
               onClick={p.go}
               title={t("跳到对应位置")}
-              className={cn("inline-flex items-center gap-1 rounded-sm px-1 py-0.5 outline-none hover:bg-hover focus-visible:shadow-focus", p.cls)}
+              className={cn("inline-flex items-center gap-1 rounded-md px-1 py-0.5 outline-none hover:bg-hover focus-visible:shadow-focus", p.cls)}
             >
               {p.icon}
               {p.text}

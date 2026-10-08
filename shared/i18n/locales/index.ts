@@ -15,6 +15,7 @@ import en_server from "./en/server.ts";
 import en_evals from "./en/evals.ts";
 import en_cards from "./en/cards.ts";
 import en_reviews from "./en/reviews.ts";
+import en_mention from "./en/mention.ts";
 import ja_common from "./ja/common.ts";
 import ja_app from "./ja/app.ts";
 import ja_components from "./ja/components.ts";
@@ -31,15 +32,16 @@ import ja_server from "./ja/server.ts";
 import ja_evals from "./ja/evals.ts";
 import ja_cards from "./ja/cards.ts";
 import ja_reviews from "./ja/reviews.ts";
+import ja_mention from "./ja/mention.ts";
 
 const merge = (...ds: Record<string, string>[]) => Object.assign({}, ...ds) as Record<string, string>;
-export const MODULES = ["common", "app", "components", "auth", "home", "sessions", "conversation", "agents", "connections", "assets", "apps", "settings", "server", "evals", "cards", "reviews"] as const;
+export const MODULES = ["common", "app", "components", "auth", "home", "sessions", "conversation", "agents", "connections", "assets", "apps", "settings", "server", "evals", "cards", "reviews", "mention"] as const;
 export const DICTS: Record<"en" | "ja", Record<string, string>> = {
-  en: merge(en_common, en_app, en_components, en_auth, en_home, en_sessions, en_conversation, en_agents, en_connections, en_assets, en_apps, en_settings, en_server, en_evals, en_cards, en_reviews),
-  ja: merge(ja_common, ja_app, ja_components, ja_auth, ja_home, ja_sessions, ja_conversation, ja_agents, ja_connections, ja_assets, ja_apps, ja_settings, ja_server, ja_evals, ja_cards, ja_reviews),
+  en: merge(en_common, en_app, en_components, en_auth, en_home, en_sessions, en_conversation, en_agents, en_connections, en_assets, en_apps, en_settings, en_server, en_evals, en_cards, en_reviews, en_mention),
+  ja: merge(ja_common, ja_app, ja_components, ja_auth, ja_home, ja_sessions, ja_conversation, ja_agents, ja_connections, ja_assets, ja_apps, ja_settings, ja_server, ja_evals, ja_cards, ja_reviews, ja_mention),
 };
 /** 按模块（静态检查用：同一条源文案不能在一个语言的两个模块里给出不同译文） */
 export const BY_MODULE: Record<"en" | "ja", Record<string, Record<string, string>>> = {
-  en: { common: en_common, app: en_app, components: en_components, auth: en_auth, home: en_home, sessions: en_sessions, conversation: en_conversation, agents: en_agents, connections: en_connections, assets: en_assets, apps: en_apps, settings: en_settings, server: en_server, evals: en_evals, cards: en_cards, reviews: en_reviews },
-  ja: { common: ja_common, app: ja_app, components: ja_components, auth: ja_auth, home: ja_home, sessions: ja_sessions, conversation: ja_conversation, agents: ja_agents, connections: ja_connections, assets: ja_assets, apps: ja_apps, settings: ja_settings, server: ja_server, evals: ja_evals, cards: ja_cards, reviews: ja_reviews },
+  en: { common: en_common, app: en_app, components: en_components, auth: en_auth, home: en_home, sessions: en_sessions, conversation: en_conversation, agents: en_agents, connections: en_connections, assets: en_assets, apps: en_apps, settings: en_settings, server: en_server, evals: en_evals, cards: en_cards, reviews: en_reviews, mention: en_mention },
+  ja: { common: ja_common, app: ja_app, components: ja_components, auth: ja_auth, home: ja_home, sessions: ja_sessions, conversation: ja_conversation, agents: ja_agents, connections: ja_connections, assets: ja_assets, apps: ja_apps, settings: ja_settings, server: ja_server, evals: ja_evals, cards: ja_cards, reviews: ja_reviews, mention: ja_mention },
 };

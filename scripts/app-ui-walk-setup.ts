@@ -80,7 +80,7 @@ const boot = await request("/bootstrap");
 workspace = boot.workspace.id;
 const userId = boot.user.id as string;
 const provider = await request("/resources", "POST", { kind: "provider", name: "假模型", data: { protocol: "openai", baseUrl: env.WALK_MODEL_BASE, model: "fake-appui" }, secret: "sk-walk" });
-const agent = await request("/resources", "POST", { kind: "agent", name: "预算助手", data: { prompt: "你是预算助手", providerId: provider.id, model: "", status: "ready", sandboxTools: false, memoryEnabled: false, toolIds: [] } });
+const agent = await request("/resources", "POST", { kind: "agent", name: "预算助手", data: { prompt: "你是预算助手", providerId: provider.id, model: "", status: "draft", sandboxTools: false, memoryEnabled: false, toolIds: [] } });
 
 const ctx = { workspaceId: workspace, userId, role: "owner" as const };
 const { parseManifest } = await import("../server/engine/apps/manifest");

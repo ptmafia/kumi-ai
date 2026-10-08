@@ -162,3 +162,13 @@ test("窗口宽度跨过 768px 时页面不重新挂载：外壳只有一棵树�
   assert.equal(s.split("<main").length - 1, 1);
   assert.doesNotMatch(s, /if \(viewport === "narrow"\)\s*return/);
 });
+
+test("评估用例的新建 / 编辑用抽屉（多个大文本框，用户决定 2026-10-09）：Drawer + 放弃更改确认，不再是对话框", () => {
+  const s = readFileSync(new URL("../src/features/evals/EvalSetPage.tsx", import.meta.url), "utf8");
+  const body = s.slice(s.indexOf("function CaseDrawer"), s.indexOf("function ImportDialog"));
+  assert.ok(body.length > 0, "有 CaseDrawer");
+  assert.match(body, /<Drawer\b/);
+  assert.match(body, /useDiscardGuard\(/);
+  assert.doesNotMatch(body, /<DialogContent/);
+  assert.doesNotMatch(s, /CaseDialog/);
+});

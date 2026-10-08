@@ -41,7 +41,7 @@ const created = async (kind: string, name: string, data: unknown, secret?: strin
 };
 const provider = await created("provider", "Scripted", { protocol: "openai", baseUrl: model.base, model: "rev-model", contextWindow: 16000, maxRetries: 0 }, "k");
 const slowTool = await created("tool", "慢工具", { description: "要确认的工具", type: "builtin", builtin: "current_time", url: "", method: "POST", schema: { type: "object", properties: {} }, headers: {}, approval: true, enabled: true });
-const agent = await created("agent", "选稿", { prompt: "你帮用户选稿", providerId: provider.id, model: "rev-model", toolIds: [slowTool.id], memoryEnabled: false, status: "ready" });
+const agent = await created("agent", "选稿", { prompt: "你帮用户选稿", providerId: provider.id, model: "rev-model", toolIds: [slowTool.id], memoryEnabled: false, status: "draft" });
 assert.equal((await app.request(`/agents/${agent.id}/publish`, "POST", {})).status, 200);
 await app.request(`/assets/${agent.id}/sharing`, "PUT", { visibility: "edit" });
 
@@ -274,7 +274,7 @@ test("start_review：需要确认，确认卡是评审单预览；评审人 / �
 });
 
 test("没有人能回答的运行（Solo）里没有 start_review", async () => {
-  const solo = await created("agent", "Solo 选稿", { prompt: "x", providerId: provider.id, model: "rev-model", memoryEnabled: false, status: "ready", soloMode: true });
+  const solo = await created("agent", "Solo 选稿", { prompt: "x", providerId: provider.id, model: "rev-model", memoryEnabled: false, status: "draft", soloMode: true });
   const s = await app.request("/sessions", "POST", { agentId: solo.id });
   let tools: string[] = [];
   script = (i) => {

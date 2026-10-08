@@ -41,7 +41,7 @@ Agent 与系统集成有「草稿 / 已发布」两种状态（数据里是 `dra
 ## 一次运行
 
 1. 检查用户编辑权限与资源归属，原子地设置 session.activeRun，阻止同会话并发运行。
-2. 持久化 Agent 配置快照与运行记录，读取本工作空间的模型连接和允许的工具。
+2. 持久化 Agent 配置快照与运行记录（`runs.agentId` = 这次运行的 Agent，可以不是会话的主 Agent，见「会话里 @ 点名 Agent」），读取本工作空间的模型连接和允许的工具。
 3. 建立 MCP 客户端，转换选中工具的 JSON Schema；加入 Skill 加载、记忆等工具。开启了「沙箱工具」的 Agent 在后台打开这个会话的沙箱（`server/engine/sandbox.ts`：执行服务的 `/env/open`，key 为 `workspaceId/sessionId`），把绑定的技能包与已发送的附件同步进去，并编译 harness 内置的 `bash / read / write / edit`。运行最多等 `SANDBOX_PREP_WAIT_MS`（默认 1.5 秒，期间发 `run_phase`）就开始，沙箱工具第一次执行前再等它就绪；沙箱打不开时工具仍在，调用返回 isError，并向会话发一条 `run_notice`。绑定的已发布系统集成每个动作编译成一个工具（`int_<集成 id 后 8 位>_<动作名>`）。
 4. 多实例部署下先看这个会话上一次运行是否由别的实例驱动（`runs.instanceId`），是则淘汰本实例缓存的 harness 与会话内存态。然后从会话级注册表（`server/engine/registry.ts`）取得这个会话的 Pi Core `AgentHarness`：同一会话的多次运行复用同一个实例，hooks 只在构造时注册一次；每次运行 `setTools` 并把 lane 的活动工具集对齐到本次工具名；模型目录变化时重建实例。运行本身登记进运行注册表（`server/engine/run-context.ts`），harness 的 `toolContext` / `systemPrompt` 以及审批、生成参数、轮数守卫等钩子都按 Context 里的 runId 反查这次运行的配置。
 5. `before_payload` 钩子把 Agent 的 temperature / max_tokens 写进 provider 请求体；`turn_end` 计数达到 maxTurns 即中止运行。
@@ -97,11 +97,30 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 
 ## 子 Agent 与会话分支
 
-子 Agent（`call_agent`）不再另开会话：它跑在父会话同一个 `AgentHarness` 的 `sub:<runId>` lane 上。父运行开始时预编译所有可达子 Agent 的工具集并合并进 harness（`server/engine/toolsets.ts`），主 lane 只激活父自己的工具，子 lane 用 `setActiveTools` 挑自己的子集；子 Agent 的模型一并注册进同一份模型目录。子 lane 从根建，不继承父会话的历史（否则会带着悬空的工具调用）。`runs` 表用 `lane` / `parentRunId` / `parentToolCallId` 标识子运行；会话详情（`server/engine/session-read.ts`）主转录只读 `main` 分支，子运行以 `subRuns` 返回，前端据 `parentToolCallId` 把子步骤挂回 `call_agent` 步骤下，刷新后仍可见。
+子 Agent（`call_agent`）不再另开会话（与「会话里 @ 点名 Agent」的区别见那一节）：它跑在父会话同一个 `AgentHarness` 的 `sub:<runId>` lane 上。父运行开始时预编译所有可达子 Agent 的工具集并合并进 harness（`server/engine/toolsets.ts`），主 lane 只激活父自己的工具，子 lane 用 `setActiveTools` 挑自己的子集；子 Agent 的模型一并注册进同一份模型目录。子 lane 从根建，不继承父会话的历史（否则会带着悬空的工具调用）。`runs` 表用 `lane` / `parentRunId` / `parentToolCallId` 标识子运行；会话详情（`server/engine/session-read.ts`）主转录只读 `main` 分支，子运行以 `subRuns` 返回，前端据 `parentToolCallId` 把子步骤挂回 `call_agent` 步骤下，刷新后仍可见。
 
 会话是一棵树（`server/engine/branches.ts`）：`navigateTree` 把主 lane 的 tip 移到任一条目，之后的对话从那里长出新分支；"编辑重发 / 重新生成"就是退到那条用户消息的父条目再发起一次运行。树读取按 lane 归属区分主分支、子 Agent 分支与备选分支，主分支上每条用户消息给出兄弟信息（切换目标是那条分支的叶子）。条目标签用 `Session.setLabel`。所有分支操作在会话运行中一律 409。
 
 技能目录用 harness 原生的 `formatSkillsForSystemPrompt` 格式注入系统提示词，技能与提示词模板作为 harness `resources` 随每次运行刷新；`POST /sessions/:id/runs` 可以直接调用技能（`skill`）或模板（`template`），输入框里用 `/名字 参数` 触发。
+
+## 会话里 @ 点名 Agent
+
+[设计](superpowers/specs/2026-10-08-at-agent-design.md)。被 @ 的 Agent（下称 Y）回答这一条：它在会话的 **main lane** 上以自己的配置跑一次**顶层运行**，读得到整段会话（超过阈值时是 compaction 摘要 + 近期原文），回答直接进主转录；下一条没 @ 的消息仍由主 Agent（X，`sessions.agentId`）回答，看得到 Y 的回答。会话归属、页头、会话列表都不变。没有第二套机制，全是 harness 每次运行本来就做的「按 runId 解析 + lane 配置对齐」：
+
+- **入口**：`runWithHarness(ctx, agentId, sessionId, …)` 本来就把 Agent 与会话分开传；`agentId ≠ sessions.agentId` 即点名（`POST /sessions/:id/runs` 的 `agentId`）。按发送人的权限校验（`server/engine/mention.ts` 的 `assertMentionable`：看得到、已发布或能编辑它、不是构建助手、普通会话、不在运行中），写操作审计 `agent.mention`。
+- **点名块**：这一条用户消息开头写 `<mention agent="Y" id="…">这一条由「Y」回答。</mention>`（`shared/mention.ts`，与引用块、附件块同一种写法；用户自己打的同名标签先清掉）。模型据此分清历史里哪段是谁写的；它随会话持久化，分支、重新生成、导出都自然带着。重新生成沿用点名块里的 Agent；`runs.agentId` 记「谁实际回答了」。
+- **系统提示词**：`RunRecord.mention`（运行注册表）→ `buildSystemPrompt` 的一节：Y 被点名时写明主 Agent 是谁、只回答这一条；X 的会话里点名过别人时写明带点名块之后的回复不是它写的。与指令、技能、记忆一样按 runId 解析。
+- **harness 实例与模型目录**：会话级 harness 一律以**主 Agent** 构造；模型目录注册「参与者」（主 Agent + `runs.agentId` 里回答过的 + 这次的）及它们的可达子 Agent，`configHash` 覆盖整个集合——第一次 @Y 重建一次，之后 X、Y 交替不重建。模型连接已删除的参与者跳过（不拖垮会话）。
+- **每次运行的对齐**（原有逻辑 + 三个 harness 级配置）：`lane.setModel` / `setThinkingLevel` / `setActiveTools`、`setTools`、`setResources` 照旧按「这次运行的 Agent」；另外 `harness.setStreamOptions` / `setRetryPolicy`（请求头、缓存保留、重试次数跟连接走）与 `setCompactionSettings`。compaction 的阈值是「当前 lane 模型的窗口 − reserveTokens」而设置是 harness 级的，所以每次运行按参与者里**最小的上下文窗口**算（`compactionForRun`）：阈值统一为「最小窗口 − 按它算的预留」，保留的近期原文也按最小窗口——小窗口的 Y 接手时不会被大窗口 X 留下的长上下文撑爆。
+- **跨服务商的历史**：pi-ai 按「是不是同一个模型」转换历史（别的模型的推理块转成文字、工具调用 id 规整），不用另做；Anthropic 协议在 Y 没有任何工具、历史里有工具块时会拒绝请求，`before_payload` 钩子补一个不可调用的占位工具并设 `tool_choice: none`（`server/engine/generation.ts`）。
+- **权限、确认方式、记忆、子 Agent**：发送人的身份（与普通运行相同）；确认方式会话设了用会话的，没设用 Y 的（`soloModeFor` 对顶层运行的现有行为）；记忆是发送人在 Y 上的；Y 的子 Agent 照常在 `sub:` lane 上跑，委派链从 Y 算。
+- **运行中**：插话进正在运行的 Agent；「排到下一轮」接力的新运行由主 Agent 回答。
+- **统计口径**：用量、费用、近 7 天运行（`agentRuns7d`）、评估的「运行记录」都按 `runs.agentId`；评估输入剥掉点名块。`run_started` 带 `agentId` / `mentioned`，`kumi.run` span 带 `mainAgentId` / `mentioned`。
+- **费用**：长会话里点名一个 Agent 要按它的模型价格付一遍整段上下文，切换系统提示词与模型也会让两边的提示缓存失效（第一期不在界面上提示）。
+
+和子 Agent（`call_agent`）的区别：点名是「人决定这一条由谁答」，Y 看得到整段会话、回答进主转录；`call_agent` 是「Agent 自己决定把子任务交给谁」，子 lane 从根建、只看任务，结果挂在调用步骤下。外部调用（`POST /agents/:id/runs`）不支持点名，仍拒绝用别的 Agent 的会话（安全审查 C2）。
+
+前端（`src/features/conversation/`）：`@` 选择器上面一组是 Agent（`mentionAgents.ts`：能点名的、最近 @ 过的 + 团队常用、客户端拼音 / 假名匹配），下面是资产；底栏「谁来回答」（`Responder.tsx`）点开只列 Agent 的选择器，选中后强调底色 + ×，发送后保持选中，刷新回主 Agent；`/` 列表与推理深度跟着回答者走；转录里用户气泡上方「@ Y」、每一轮的署名按 `runs.agentId`（运行中按 `run_started`）。首页的 `@` 选 Agent = 换开始用的 Agent。
 
 ## 会话里 @ 资产（引用）
 

@@ -4,6 +4,7 @@ import { repo } from "../db/data-source.ts";
 import { resultText } from "../../shared/step-marker.ts";
 import { Actions, Runs } from "../db/entities.ts";
 import { observeUi } from "../../shared/eval-ui.ts";
+import { stripMentionBlock } from "../../shared/mention.ts";
 import { fail, type Context } from "../store";
 import { readSessionDetail } from "../engine/session-read";
 import type { ChatMessage } from "../../shared/types";
@@ -45,7 +46,8 @@ export function caseFromMessages(messages: ChatMessage[], opts: { preview?: bool
     .filter(Boolean)
     .slice(0, TOOL_RESULTS_MAX);
   return {
-    input: (user ? textOf(user) : "").slice(0, INPUT_MAX),
+    // 点名块（会话里 @ 点名，shared/mention.ts）是给模型的约定，不算用户输入
+    input: (user ? stripMentionBlock(textOf(user)).text.trim() : "").slice(0, INPUT_MAX),
     actualOutput: (final ? textOf(final) : "").slice(0, OUTPUT_MAX),
     toolsCalled,
     ...(retrievalContext.length ? { retrievalContext } : {}),

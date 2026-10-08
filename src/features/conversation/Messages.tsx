@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
 
 const actionButton =
-  "inline-flex h-6 items-center gap-1 rounded-sm px-1.5 whitespace-nowrap text-ink-3 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus";
+  "inline-flex h-6 items-center gap-1 rounded-md px-1.5 whitespace-nowrap text-ink-3 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus";
 
 const hoverMeta =
   "flex items-center gap-1 text-caption text-ink-3 opacity-0 transition-opacity duration-fast group-hover:opacity-100 focus-within:opacity-100";
@@ -50,9 +50,11 @@ export type UserMessageProps = {
   references?: ReferenceRef[];
   referenceAvailable?: (assetId: string) => boolean | undefined;
   onOpenReference?: (r: ReferenceRef) => void;
+  /** 这条消息点名由谁回答（会话里 @ 点名 Agent）：气泡上方的「@ 名字」；gone = Agent 已删除或看不到（灰色） */
+  mention?: { name: string; color?: string; gone?: boolean };
 };
 
-export function UserMessage({ text, skill, createdAt, siblings, label, fromApp, onSwitch, onEdit, onLabel, images, imageSrc, files, onDownloadFile, fileSrc, references, referenceAvailable, onOpenReference }: UserMessageProps) {
+export function UserMessage({ text, skill, createdAt, siblings, label, fromApp, onSwitch, onEdit, onLabel, images, imageSrc, files, onDownloadFile, fileSrc, references, referenceAvailable, onOpenReference, mention }: UserMessageProps) {
   const [zoomed, setZoomed] = useState<{ id: string; name: string } | null>(null);
   const imageFiles = (files ?? []).filter((f) => isPreviewImage(f.mimeType));
   const otherFiles = (files ?? []).filter((f) => !isPreviewImage(f.mimeType));
@@ -68,6 +70,19 @@ export function UserMessage({ text, skill, createdAt, siblings, label, fromApp, 
   };
   return (
     <div className="group flex flex-col items-end gap-1">
+      {mention && (
+        <span
+          data-user-mention
+          title={mention.gone ? t("「{name}」已删除或你看不到", { name: mention.name }) : t("这条消息由「{name}」回答", { name: mention.name })}
+          className={cn(
+            "inline-flex h-6 max-w-[min(80%,16rem)] min-w-0 items-center gap-1 rounded-md border border-border-soft bg-surface-2 px-1.5 text-caption",
+            mention.gone ? "text-ink-4" : "text-ink-2",
+          )}
+        >
+          <AgentAvatar color={mention.gone ? undefined : mention.color} size="2xs" />
+          <span className={cn("min-w-0 truncate", mention.gone && "line-through")}>@ {mention.name}</span>
+        </span>
+      )}
       {label && <span className="rounded-xs bg-surface-2 px-1.5 py-0.5 text-micro text-ink-3">{label}</span>}
       {fromApp && (
         <span className="inline-flex items-center gap-1 text-micro text-ink-3">
@@ -173,7 +188,7 @@ export function UserMessage({ text, skill, createdAt, siblings, label, fromApp, 
             <button
               type="button"
               onClick={() => onDownloadFile(zoomed.id, zoomed.name)}
-              className="absolute top-3.5 right-12 inline-flex h-7 items-center gap-1 rounded-sm px-2 text-caption text-ink-3 hover:bg-hover hover:text-ink"
+              className="absolute top-3.5 right-12 inline-flex h-7 items-center gap-1 rounded-md px-2 text-caption text-ink-3 hover:bg-hover hover:text-ink"
             >
               <Download className="size-3.5" />
               {t("下载")}
@@ -227,11 +242,12 @@ export function UserMessage({ text, skill, createdAt, siblings, label, fromApp, 
   );
 }
 
-export function AgentByline({ name, color }: { name: string; color?: string }) {
+/** 每一轮回答上方的署名：这次运行的 Agent（会话里 @ 点名时是被点名的那个，悬停「由你点名回答」） */
+export function AgentByline({ name, color, mentioned }: { name: string; color?: string; mentioned?: boolean }) {
   return (
-    <div className="flex items-center gap-2 text-caption text-ink-3">
+    <div data-agent-byline={mentioned ? "mentioned" : "main"} title={mentioned ? t("由你点名回答") : undefined} className="flex min-w-0 items-center gap-2 text-caption text-ink-3">
       <AgentAvatar color={color} size="xs" />
-      <span>{name}</span>
+      <span className="min-w-0 truncate">{name}</span>
     </div>
   );
 }

@@ -404,7 +404,7 @@ try {
   if (intg.status !== 201) throw new Error("建系统集成失败：" + JSON.stringify(intg.body));
   const boot = await api("GET", "/bootstrap");
   const demo = (await api("GET", `/resources/${boot.body.resources.find((r) => r.kind === "agent").id}`)).body;
-  const agent = await api("POST", "/resources", { kind: "agent", name: "投放分析", data: { ...demo.data, providerId: prov.body.id, model: "", status: "ready", sandboxTools: false, memoryEnabled: false, integrationIds: [intg.body.id], toolIds: [] } });
+  const agent = await api("POST", "/resources", { kind: "agent", name: "投放分析", data: { ...demo.data, providerId: prov.body.id, model: "", status: "draft", sandboxTools: false, memoryEnabled: false, integrationIds: [intg.body.id], toolIds: [] } });
   if (agent.status !== 201) throw new Error("建 Agent 失败：" + JSON.stringify(agent.body));
   const newSession = async () => (await api("POST", "/sessions", { agentId: agent.body.id })).body.id;
 

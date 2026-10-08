@@ -34,7 +34,7 @@ const created = async (kind: string, name: string, data: unknown, secret?: strin
 };
 const provider = await created("provider", "Scripted", { protocol: "openai", baseUrl: model.base, model: "act-model", contextWindow: 16000, maxRetries: 0 }, "k");
 const slowTool = await created("tool", "慢工具", { description: "要确认的工具", type: "builtin", builtin: "current_time", url: "", method: "POST", schema: { type: "object", properties: {} }, headers: {}, approval: true, enabled: true });
-const agent = await created("agent", "选稿", { prompt: "你帮用户选稿", providerId: provider.id, model: "act-model", toolIds: [slowTool.id], memoryEnabled: false, status: "ready" });
+const agent = await created("agent", "选稿", { prompt: "你帮用户选稿", providerId: provider.id, model: "act-model", toolIds: [slowTool.id], memoryEnabled: false, status: "draft" });
 
 const compareCard = {
   type: "compare",

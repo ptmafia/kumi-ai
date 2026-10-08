@@ -82,7 +82,7 @@ export function SearchDialog({ open, onClose, data }: { open: boolean; onClose: 
     }
   };
   const searchingSessions = !!query && sessions === null;
-  const row = "flex w-full cursor-pointer items-center gap-2.5 rounded-sm px-2 py-1.5 text-left text-ui text-ink outline-none";
+  const row = "flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-ui text-ink outline-none";
   return (
     <Dialog
       open={open}

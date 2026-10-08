@@ -147,7 +147,7 @@ try {
   const boot = await api(owner, "GET", "/bootstrap");
   // bootstrap 里是配置摘要（_summary，不能拿去写），按 id 取完整配置再复制
   const demo = (await api(owner, "GET", `/resources/${boot.body.resources.find((r) => r.kind === "agent").id}`)).body;
-  const agent = await api(owner, "POST", "/resources", { kind: "agent", name: "资料助手", data: { ...demo.data, providerId: prov.body.id, model: "", status: "ready", sandboxTools: false } });
+  const agent = await api(owner, "POST", "/resources", { kind: "agent", name: "资料助手", data: { ...demo.data, providerId: prov.body.id, model: "", status: "draft", sandboxTools: false } });
   if (agent.status !== 201) throw new Error("建 Agent 失败：" + JSON.stringify(agent.body));
   const mkPage = async (name, html, description = "") => {
     const r = await api(owner, "POST", "/resources", { kind: "artifact", name, data: { format: "html", content: html, description, agentId: "", sessionId: "" } });

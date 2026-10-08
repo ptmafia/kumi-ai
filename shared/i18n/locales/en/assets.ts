@@ -252,7 +252,6 @@ const dict: Record<string, string> = {
   "恢复 {name}": "Restore {name}",
   "彻底删除 {name}": "Delete {name} permanently",
   "移动到": "Move to",
-  "链接创建后立即生效": "Links take effect immediately",
   "知道这个链接的任何人无需登录都能查看。": "Anyone with this link can view it without signing in.",
   "打开设置": "Open settings",
   "已转移所有权": "Ownership transferred",
@@ -332,8 +331,6 @@ const dict: Record<string, string> = {
   "工作空间成员都可以使用": "Everyone in the workspace can use",
   "工作空间成员都可以修改": "Everyone in the workspace can modify",
   "可以编辑": "Can edit",
-  "点「保存成员设置」后生效": "Takes effect after \"Save member settings\"",
-  "保存成员设置": "Save member settings",
   "通知工作空间成员（站内通知）": "Notify workspace members (in-app notification)",
   "搜索目录（名称、路径、拼音）": "Search folders (name, path, pinyin)",
   "没有匹配「{q}」的目录": "No folders match \"{q}\"",
@@ -341,5 +338,11 @@ const dict: Record<string, string> = {
   "根目录": "Top level",
   "最近移动到": "Recently moved to",
   "全部目录（{n}）": "All folders ({n})",
+  "创建公开链接？": "Create a public link?",
+  "知道这个链接的任何人，无需登录、不需要是工作空间成员，都能只读查看「{name}」。不想再公开时，在「链接」页签点「撤销」，链接立即失效。": "Anyone with this link can view \"{name}\" (read-only) without signing in or being a member of the workspace. To stop sharing it, click \"Revoke\" on the \"Links\" tab; the link stops working right away.",
+  "分享方式": "Sharing method",
+  "改完点「保存」后生效。": "Changes take effect after you click \"Save\".",
+  "创建链接失败：": "Couldn't create link: ",
+  "这里的改动立即生效：创建的链接马上能打开，撤销后马上失效，不需要保存。": "Changes here take effect immediately: new links work right away and revoked links stop working right away. No need to save.",
 };
 export default dict;

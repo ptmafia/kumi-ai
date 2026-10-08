@@ -343,7 +343,7 @@ try {
   });
   if (mkInt.status !== 201) throw new Error("建系统集成失败：" + JSON.stringify(mkInt.body));
   const demoAgent = (await api(page, "GET", `/resources/${agent.id}`)).body;
-  const uiAgentR = await api(page, "POST", "/resources", { kind: "agent", name: "投放分析", data: { ...demoAgent.data, providerId: prov.body.id, model: "ui-agent", status: "ready", sandboxTools: false, memoryEnabled: false, integrationIds: [mkInt.body.id], toolIds: [], timeoutSeconds: 60 } });
+  const uiAgentR = await api(page, "POST", "/resources", { kind: "agent", name: "投放分析", data: { ...demoAgent.data, providerId: prov.body.id, model: "ui-agent", status: "draft", sandboxTools: false, memoryEnabled: false, integrationIds: [mkInt.body.id], toolIds: [], timeoutSeconds: 60 } });
   if (uiAgentR.status !== 201) throw new Error("建 Agent 失败：" + JSON.stringify(uiAgentR.body));
   const uiAgent = uiAgentR.body;
 

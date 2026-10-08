@@ -89,7 +89,7 @@ const created = async (kind: string, name: string, data: unknown, secret?: strin
 };
 const provider = await created("provider", "Scripted", { protocol: "openai", baseUrl: model.base, model: "ev-ui", contextWindow: 16000, maxRetries: 0 }, "k");
 const mk = await created("integration", "营销平台", integration);
-const agent = await created("agent", "投放分析", { prompt: "p", providerId: provider.id, model: "ev-ui", integrationIds: [mk.id], memoryEnabled: false, status: "ready", timeoutSeconds: 60 });
+const agent = await created("agent", "投放分析", { prompt: "p", providerId: provider.id, model: "ev-ui", integrationIds: [mk.id], memoryEnabled: false, status: "draft", timeoutSeconds: 60 });
 const tool = (suffix: string) => (tools: string[]) => tools.find((t) => t.endsWith(suffix));
 const R = (p: string) => ({ $ref: `call_report#${p}` });
 

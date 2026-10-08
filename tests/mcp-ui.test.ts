@@ -48,7 +48,7 @@ const saveMcp = async (patch: Record<string, unknown>) => {
   return app.request(`/resources/${mcp.id}`, "PUT", { kind: "mcp", name: cur.name, data: { ...cur.data, ...patch } });
 };
 assert.equal((await saveMcp({ enabledTools: ENABLED })).status, 200);
-const agent = await created("agent", "图表助手", { prompt: "p", providerId: provider.id, model: "mcp-model", mcpIds: [mcp.id], memoryEnabled: false, status: "ready" });
+const agent = await created("agent", "图表助手", { prompt: "p", providerId: provider.id, model: "mcp-model", mcpIds: [mcp.id], memoryEnabled: false, status: "draft" });
 const toolOf = (tools: string[], i: ScriptInput, name: string) => {
   const def = i.toolDefs.find((d: any) => (d.function?.description ?? "").includes(name));
   return def?.function?.name as string | undefined;

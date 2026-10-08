@@ -20,7 +20,7 @@ export const API_MESSAGES = {
   failed: (status: number) => t("请求失败（HTTP {status}）", { status }),
 } as const;
 
-export type ApiError = Error & { status?: number; timeout?: boolean };
+export type ApiError = Error & { status?: number; timeout?: boolean; /** 服务端给的错误代码（有的话） */ code?: string };
 export type ApiOptions = RequestInit & { timeoutMs?: number };
 
 export const DEFAULT_TIMEOUT_MS = 30_000;
@@ -55,18 +55,23 @@ const isJson = (r: Response) => (r.headers.get("content-type") ?? "").includes("
 
 /** 失败响应里给用户看的原因：JSON 且带 error 用它，否则按状态码。不会抛错。 */
 export async function readErrorMessage(r: Response): Promise<string> {
+  return (await readErrorBody(r)).message;
+}
+
+/** 失败响应的原因与错误代码（服务端 fail(…, { code }) 给程序判断用，例如 agent_unavailable）。不会抛错。 */
+export async function readErrorBody(r: Response): Promise<{ message: string; code?: string }> {
   if (isJson(r)) {
     try {
-      const body = (await r.json()) as { error?: unknown } | null;
-      if (body && typeof body.error === "string" && body.error) return body.error;
+      const body = (await r.json()) as { error?: unknown; code?: unknown } | null;
+      if (body && typeof body.error === "string" && body.error) return { message: body.error, ...(typeof body.code === "string" ? { code: body.code } : {}) };
     } catch {
       // 落到按状态码
     }
   }
-  return errorMessageFor(r.status);
+  return { message: errorMessageFor(r.status) };
 }
 
-const apiError = (message: string, extra: { status?: number; timeout?: boolean } = {}): ApiError => Object.assign(new Error(message), extra);
+const apiError = (message: string, extra: { status?: number; timeout?: boolean; code?: string } = {}): ApiError => Object.assign(new Error(message), extra);
 
 /** AbortSignal.any 的兜底（较老的 Safari 没有） */
 function anySignal(signals: AbortSignal[]): AbortSignal {
@@ -154,7 +159,10 @@ export function createApiClient(deps: ApiClientDeps) {
 
   async function request<T = any>(path: string, options: ApiOptions = {}): Promise<T> {
     const r = await withRetry(path, options, true);
-    if (!r.ok) throw apiError(await readErrorMessage(r), { status: r.status });
+    if (!r.ok) {
+      const body = await readErrorBody(r);
+      throw apiError(body.message, { status: r.status, ...(body.code ? { code: body.code } : {}) });
+    }
     const text = await r.text().catch(() => {
       throw apiError(API_MESSAGES.network);
     });

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useDialogGuard } from "@/components/useDialogGuard";
 import { Copy, Globe, X } from "lucide-react";
 import { toast } from "sonner";
@@ -55,6 +56,21 @@ export function membersDirty(a: Pick<Sharing, "visibility" | "grants">, b: Pick<
   if (a.visibility !== b.visibility || a.grants.length !== b.grants.length) return true;
   return a.grants.some((g, i) => g.userId !== b.grants[i].userId || g.permission !== b.grants[i].permission);
 }
+/** 底部按钮（用户决定 2026-10-09：分成「成员」「链接」两个页签）：成员页签有「保存」，没改时不可点、左边写「关闭」；链接页签的改动立即生效，只有「关闭」 */
+export function shareFooter(tab: "members" | "links", dirty: boolean): { secondary: string; save: boolean; saveEnabled: boolean } {
+  if (tab === "links") return { secondary: t("关闭"), save: false, saveEnabled: false };
+  return { secondary: dirty ? t("取消") : t("关闭"), save: true, saveEnabled: dirty };
+}
+
+/** 创建公开链接前的确认：写清谁能看到、怎么撤销 */
+export function publicLinkConfirm(name: string): { title: string; description: string; confirmLabel: string } {
+  return {
+    title: t("创建公开链接？"),
+    description: t("知道这个链接的任何人，无需登录、不需要是工作空间成员，都能只读查看「{name}」。不想再公开时，在「链接」页签点「撤销」，链接立即失效。", { name }),
+    confirmLabel: t("创建公开链接"),
+  };
+}
+
 /** 每种链接的显示文案（整句，不拼接：英文 / 日文的语序与大小写不同） */
 const AUDIENCE: Record<LinkAudience, { label: string; url: string; copy: string; revoke: string }> = {
   workspace: { label: t("工作空间链接"), url: t("工作空间链接地址"), copy: t("复制工作空间链接"), revoke: t("撤销工作空间链接") },
@@ -91,6 +107,7 @@ export function ShareDialog({
   const [saving, setSaving] = useState(false);
   const [adding, setAdding] = useState("");
   const [loaded, setLoaded] = useState<Sharing | null>(null);
+  const [tab, setTab] = useState<"members" | "links">("members");
   const words = shareWords(kind);
   // K-39：应用从「不对全员开放」改成对全员开放时，可以顺便通知工作空间成员（默认勾上）
   const [notifyMembers, setNotifyMembers] = useState(true);
@@ -128,6 +145,7 @@ export function ShareDialog({
 
   // 成员授权改了还没保存时，关闭前先确认（设计走查 D-03）；保存中不能关
   const guard = useDialogGuard({ busy: saving, dirty, onClose });
+  const footer = shareFooter(tab, dirty);
   return (
     <Dialog open onOpenChange={guard.onOpenChange}>
       {guard.dialog}
@@ -146,16 +164,17 @@ export function ShareDialog({
           ) : !sharing ? (
             <p className="m-0 text-ui text-ink-3">{t("正在加载…")}</p>
           ) : (
-            // 链接多了会变高：中间这一块自己滚动，标题和底部按钮始终可见
-            <div className="-mx-1 flex min-h-0 flex-col gap-4 overflow-y-auto px-1">
-              {/* 两段生效方式不同（日文评审 #16）：成员的设置点「保存」后生效；链接创建、撤销立即生效 */}
-              <section aria-labelledby={`members-${assetId}`} className="flex flex-col gap-3">
-              <header className="flex items-baseline justify-between gap-2">
-                <h3 id={`members-${assetId}`} className="m-0 text-ui font-semibold text-ink">
+            // 两个页签（用户决定 2026-10-09）：成员的设置点「保存」后生效；链接的创建、撤销立即生效。一个页签一种生效方式
+            <Tabs value={tab} onValueChange={(v) => setTab(v as "members" | "links")} className="gap-3">
+              <TabsList aria-label={t("分享方式")}>
+                <TabsTrigger value="members">
                   {t("成员")}
-                </h3>
-                <span className="text-caption text-ink-3">{t("点「保存成员设置」后生效")}</span>
-              </header>
+                  {dirty && <span aria-label={t("有未保存的更改")} className="size-1.5 rounded-full bg-warn-fg" />}
+                </TabsTrigger>
+                <TabsTrigger value="links">{t("链接")}</TabsTrigger>
+              </TabsList>
+              <TabsContent value="members" forceMount hidden={tab !== "members"} className="flex flex-col gap-3">
+              <p className="m-0 text-caption text-ink-3">{t("改完点「保存」后生效。")}</p>
               {sharing.inherited && (
                 // 跟随目录（docs/superpowers/specs/2026-10-07-folder-permissions-design.md §4）：目录给的权限对它同样生效，这里只能在其上「多给」
                 <div className="flex flex-col gap-1.5 rounded-md border border-border-soft bg-surface-2 px-3 py-2.5">
@@ -252,8 +271,10 @@ export function ShareDialog({
                   />
                 )}
               </div>
-              </section>
+              </TabsContent>
+              <TabsContent value="links" forceMount hidden={tab !== "links"}>
               <LinksSection
+                name={name}
                 assetId={assetId}
                 kind={kind}
                 publicLinksEnabled={publicLinksEnabled}
@@ -266,17 +287,20 @@ export function ShareDialog({
                     : undefined
                 }
               />
-            </div>
+              </TabsContent>
+            </Tabs>
           )}
         </DialogBody>
         <DialogFooter>
-          {/* K-34：底部按钮只管成员这一段（链接即时生效）；没有改动时「保存成员设置」不可点，按钮写「关闭」 */}
+          {/* 成员页签：「保存」只管成员（没改时不可点、左边写「关闭」）；链接页签的改动立即生效，只有「关闭」 */}
           <Button variant="secondary" onClick={guard.requestClose} disabled={saving}>
-            {dirty ? t("取消") : t("关闭")}
+            {footer.secondary}
           </Button>
-          <Button disabled={!sharing || saving || !dirty} onClick={() => void save()}>
-            {saving ? t("保存中…") : t("保存成员设置")}
-          </Button>
+          {footer.save && (
+            <Button disabled={!sharing || saving || !footer.saveEnabled} onClick={() => void save()}>
+              {saving ? t("保存中…") : t("保存")}
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -287,7 +311,7 @@ export function ShareDialog({
  * 链接分享（spec 2026-10-07-asset-governance-design.md §9.1）：创建、复制、撤销立即生效，不等对话框的「保存」。
  * 空间内链接所有类型都可以；公开链接只给页面、文件、存下来的消息，并且要工作空间开启。
  */
-function LinksSection({ assetId, kind, publicLinksEnabled, onOpenSettings }: { assetId: string; kind?: AssetKind; publicLinksEnabled: boolean; onOpenSettings?: () => void }) {
+function LinksSection({ name, assetId, kind, publicLinksEnabled, onOpenSettings }: { name: string; assetId: string; kind?: AssetKind; publicLinksEnabled: boolean; onOpenSettings?: () => void }) {
   const [links, setLinks] = useState<AssetLink[] | null>(null);
   const [error, setError] = useState("");
   const [expiry, setExpiry] = useState("never");
@@ -308,7 +332,7 @@ function LinksSection({ assetId, kind, publicLinksEnabled, onOpenSettings }: { a
     if (await copyText(url)) toast.success(t("链接已复制"));
     else toast.error(t("复制失败：浏览器没有开放剪贴板权限，请手动选中文本后复制"));
   };
-  const create = async (audience: LinkAudience) => {
+  const create = async (audience: LinkAudience, fromConfirm = false) => {
     setBusy(true);
     try {
       const days = LINK_EXPIRY_OPTIONS.find((o) => o.value === expiry)?.days ?? null;
@@ -317,6 +341,8 @@ function LinksSection({ assetId, kind, publicLinksEnabled, onOpenSettings }: { a
       if (await copyText(linkUrl(audience, link.token, origin))) toast.success(t("链接已创建并复制"));
       else toast.success(t("链接已创建"));
     } catch (e) {
+      // 从确认框来的：抛给确认框（框不关、提示原因）
+      if (fromConfirm) throw e;
       toast.error(t("创建链接失败：{error}", { error: (e as Error).message }));
     } finally {
       setBusy(false);
@@ -324,6 +350,8 @@ function LinksSection({ assetId, kind, publicLinksEnabled, onOpenSettings }: { a
   };
   // 撤销不可恢复：拿着链接的人立刻打不开，重新创建的是新地址——确认一次
   const [confirmEl, ask] = useConfirm();
+  // 公开链接对外公开：先确认（写清谁能看到、怎么撤销），工作空间链接直接创建
+  const askPublic = () => ask({ ...publicLinkConfirm(name), tone: "primary", errorPrefix: t("创建链接失败："), onConfirm: () => create("public", true) });
   const revoke = (link: AssetLink) =>
     ask({
       title: link.audience === "public" ? t("撤销公开链接？") : t("撤销工作空间链接？"),
@@ -338,14 +366,9 @@ function LinksSection({ assetId, kind, publicLinksEnabled, onOpenSettings }: { a
     });
 
   return (
-    <section aria-labelledby={`links-${assetId}`} className="flex flex-col gap-2 border-t border-divider pt-3">
+    <section aria-label={t("链接")} className="flex flex-col gap-2">
       {confirmEl}
-      <header className="flex items-baseline justify-between gap-2">
-        <h3 id={`links-${assetId}`} className="m-0 text-ui font-semibold text-ink">
-          {t("链接")}
-        </h3>
-        <span className="text-caption text-ink-3">{t("链接创建后立即生效")}</span>
-      </header>
+      <p className="m-0 text-caption text-ink-3">{t("这里的改动立即生效：创建的链接马上能打开，撤销后马上失效，不需要保存。")}</p>
       <p className="m-0 text-caption text-ink-3">
         {offerPublic ? t("工作空间链接：工作空间成员打开后获得「可查看」权限。公开链接：任何人无需登录即可只读查看。") : t("工作空间链接：工作空间成员打开后获得「可查看」权限。")}
       </p>
@@ -408,7 +431,7 @@ function LinksSection({ assetId, kind, publicLinksEnabled, onOpenSettings }: { a
           {t("创建工作空间链接")}
         </Button>
         {offerPublic && (
-          <Button variant="secondary" size="sm" disabled={busy} onClick={() => void create("public")}>
+          <Button variant="secondary" size="sm" disabled={busy} onClick={askPublic}>
             {t("创建公开链接")}
           </Button>
         )}

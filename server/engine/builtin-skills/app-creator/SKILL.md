@@ -186,7 +186,7 @@ export default {
 应用嵌在 Kumi 的页面里运行，外观和主界面不一致会显得很突兀。模板的 `src/kumi-theme.css` 是 Kumi 自己的设计变量与组件样式，由平台生成，改了会和 Kumi 脱节，所以不要修改。`main.ts` 第一行已经引入它：
 
 - 只用它提供的变量和类，不要自己定义颜色、字体、圆角、阴影，不要引入 Tailwind 主题色、Bootstrap、Material 等其他 UI 库的默认样式。需要额外样式时写在 `src/style.css`，取值只用 `var(--…)`。
-- 变量：表面 `--canvas`（页面底色）`--surface`（卡片）`--surface-2` `--hover` `--selected`；边框 `--border-strong`（控件）`--border-soft`（卡片）`--divider`；文字 `--ink` `--ink-2` `--ink-3` `--ink-4`；强调色 `--accent-ink` `--accent-soft`（只用于链接、焦点、少量强调）；状态 `--ok-bg/--ok-fg` `--warn-*` `--err-*` `--info-*`；字体 `--font-sans` `--font-serif`（只用于页面标题）`--font-mono`；圆角 `--radius-sm/md/lg/xl`；字号 `--text-caption/ui/body/heading/title-sm/title`。
+- 变量：表面 `--canvas`（页面底色）`--surface`（卡片）`--surface-2` `--hover` `--selected`；边框 `--border-strong`（控件）`--border-soft`（卡片）`--divider`；文字 `--ink` `--ink-2` `--ink-3` `--ink-4`；强调色 `--accent-ink` `--accent-soft`（只用于链接、焦点、少量强调）；状态 `--ok-bg/--ok-fg` `--warn-*` `--err-*` `--info-*`；字体 `--font-sans` `--font-serif`（只用于页面标题）`--font-mono`；圆角 `--radius-xs/md/lg/xl`；字号 `--text-caption/ui/body/heading/title-sm/title`。
 - 布局：`.page`（页面容器，窄内容加 `.page-narrow`）、`.page-header`、`.stack`（纵向间距）、`.row`（横向排列）、`.spacer`、`.divider`。
 - 文字：`.title`（衬线页面标题）、`.title-sm`、`.heading`、`.body`、`.muted`、`.caption`。
 - 组件：`<button>` 默认就是 Kumi 的墨色主按钮，次要操作加 `.btn-secondary`，弱操作 `.btn-ghost`，危险 `.btn-danger`，小号 `.btn-sm`；`<input>` `<textarea>` `<select>` 直接就是 Kumi 的输入框；`.field` + `<label>` + `.hint` 组成表单项；`.card`、`.list`（行列表）、`.badge` / `.badge-ok|warn|err|info`、`.alert` / `.alert-warn|err`、`.empty`（空状态）、`.spinner`、`.skeleton`、`<table>`。

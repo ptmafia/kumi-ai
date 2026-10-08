@@ -35,7 +35,7 @@ const created = async (kind: string, name: string, data: unknown, secret?: strin
 let script: (i: ScriptInput) => any = () => ({ text: "好" });
 model.setScript("fix-model", (i) => script(i));
 const provider = await created("provider", "Scripted", { protocol: "openai", baseUrl: model.base, model: "fix-model", contextWindow: 16000, maxRetries: 0 }, "k");
-const agent = await created("agent", "数据卡片", { prompt: "p", providerId: provider.id, model: "fix-model", memoryEnabled: false, status: "ready" });
+const agent = await created("agent", "数据卡片", { prompt: "p", providerId: provider.id, model: "fix-model", memoryEnabled: false, status: "draft" });
 
 test("1. data 是字符串且不是合法 JSON：报错写清位置，叫模型直接传对象", () => {
   assert.throws(() => prepareCardArgs({ type: "kpi", title: "x", data: '{"items": [1, 2,' }), /data 是字符串且不是合法 JSON（第 \d+ 个字符附近），请直接传对象/);

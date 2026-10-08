@@ -174,7 +174,7 @@ export type TableDetailRow = { id: string; workspaceId: string; appRef: string; 
 export type TableRowRow = { tableId: string; key: string; value: string; size: number; updatedAt: number };
 export type SessionRow = { id: string; workspaceId: string; agentId: string; name: string; archived: boolean; activeRun: string | null; createdAt: number; updatedAt: number; storagePath: string | null; activeBranch: string | null; lastPreview: string | null; needsResume: boolean; migratedAt: number | null; appRef: string | null; appUserId: string | null; kind: string; createdBy: string | null; approvalMode: string | null };
 /** lane / parentRunId / parentToolCallId：子 Agent 运行（跑在父会话 harness 的 `sub:<runId>` lane 上）才有值，顶层运行为 null。 */
-export type RunRow = { id: string; workspaceId: string; sessionId: string; status: string; mode: string; snapshot: string; inputTokens: number; outputTokens: number; turns: number; toolCalls: number; error: string | null; createdAt: number; finishedAt: number | null; lane: string | null; parentRunId: string | null; parentToolCallId: string | null; cost: number; instanceId: string | null; heartbeatAt: number | null };
+export type RunRow = { id: string; workspaceId: string; sessionId: string; status: string; mode: string; snapshot: string; inputTokens: number; outputTokens: number; turns: number; toolCalls: number; error: string | null; createdAt: number; finishedAt: number | null; lane: string | null; parentRunId: string | null; parentToolCallId: string | null; cost: number; instanceId: string | null; heartbeatAt: number | null; /** 这次运行实际回答的 Agent（@ 点名时 ≠ sessions.agentId），迁移 1758000029100-RunAgent */ agentId: string };
 export type MessageRow = { seq: number; id: string; workspaceId: string; sessionId: string; runId: string; role: string; content: string; data: string; createdAt: number };
 export type EventRow = { id: number; workspaceId: string; runId: string; type: string; data: string; createdAt: number };
 /** kind：approval（工具确认）/ question（ask_user）；preview / editedArgs / answer 见迁移 1758000029000-InteractiveUi */
@@ -763,9 +763,12 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       cost: money({ nullable: false }),
       instanceId: key({ nullable: true }),
       heartbeatAt: ms({ nullable: true }),
+      // 这次运行实际回答的 Agent（会话里 @ 点名时不是会话的主 Agent）；所有插入点都写，默认值只兜旧数据与测试夹具
+      agentId: key({ nullable: false, length: 64, default: "" }),
     },
     indices: [
       { name: "idx_runs_workspace", columns: ["workspaceId", "createdAt"] },
+      { name: "idx_runs_agent", columns: ["workspaceId", "agentId", "createdAt"] },
       { name: "idx_runs_parent", columns: ["parentRunId"] },
       { name: "idx_runs_status_heartbeat", columns: ["status", "heartbeatAt"] },
       { name: "idx_runs_instance_status", columns: ["instanceId", "status"] },

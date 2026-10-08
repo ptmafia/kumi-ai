@@ -516,5 +516,6 @@ const dict: Record<string, string> = {
   "MCP 服务「{name}」现在没有工具 {tool}": "MCP server \"{name}\" doesn't currently have tool {tool}",
   "平台没有配置 MCP 界面的沙箱域名，请联系平台管理员": "The platform hasn't configured a sandbox domain for MCP views. Contact your platform admin",
   "这个界面已经不在了": "This view is no longer available",
+  "新建的 Agent 是草稿，不能直接设为已发布：先创建，再调用 POST /agents/:id/publish 发布（会做发布前检查）": "New agents start as drafts and can't be created as published. Create it first, then call POST /agents/:id/publish (runs the publish checks).",
 };
 export default dict;

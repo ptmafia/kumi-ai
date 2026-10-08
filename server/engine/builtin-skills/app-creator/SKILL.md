@@ -176,6 +176,7 @@ const r = await kumi!.agents.chat("writer", prompt, {
 // r = { sessionId, runId, status, text }；继续同一段对话传 { sessionId: r.sessionId }
 ```
 
+- SDK 是 v2（协议 MCP Apps 2026-01-26）：模板里的 `src/kumi-sdk.js` / `kumi-sdk.d.ts` 不要改，也不要换成旧版本，否则连不上 Kumi。应用页里还能用 `kumi.callTool(工具名, 参数)` 直接调本应用 `tools.js` 里的工具（写工具由使用者在 Kumi 里确认，拒绝时抛 `KumiError`，`code === "rejected"`），`kumi.openLink(url)` 打开外部链接（Kumi 先确认）。
 - 每次调用都可能失败（`KumiError`，带 `status`、按使用者语言写好的 `message`，有些还带 `code`）：403 多半是缺权限或用户撤销了授权，429 是调用太频繁，`code === "integration_not_connected"` 是使用者还没连接系统集成。界面上要把 message 展示出来。
 - Agent 需要确认的操作（发邮件、写外部系统……）由使用者在 Kumi 页面顶部确认，应用只会收到 `approval_pending` 事件，不能替使用者确认。
 - 数据值是 JSON，单个值 ≤ 256 KB；大内容存成资产（`assets.save`）。key 用有意义的名字，列表类数据用前缀（如 `report:2026-10-06`）配合 `list(prefix)`。

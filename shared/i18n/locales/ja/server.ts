@@ -492,5 +492,17 @@ const dict: Record<string, string> = {
   "这份内容不完整，请刷新后再保存": "内容が不完全です。再読み込みしてから保存してください",
   "评估类型不正确": "評価の種類が正しくありません",
   "评估状态不正确": "評価の状態が正しくありません",
+  "界面调用需要登录使用，不接受 API Key": "画面からの呼び出しにはログインが必要です。API キーは使えません",
+  "这个会话的 Agent 已经不能用这个应用的工具": "この会話の Agent は、このアプリのツールをもう使えません",
+  "参数不符合工具「{tool}」的要求：{reason}": "パラメーターがツール「{tool}」の要件を満たしていません：{reason}",
+  "kumi-app.json 不合法：工具「{name}」是读工具，不需要预览：预览只用在写工具的确认上": "kumi-app.json が不正です：ツール「{name}」は読み取りのため、プレビューは不要です。プレビューは書き込みツールの承認にのみ使います",
+  "kumi-app.json 不合法：工具「{name}」的预览查数 id「{id}」重复了": "kumi-app.json が不正です：ツール「{name}」のプレビューの照会 ID「{id}」が重複しています",
+  "kumi-app.json 不合法：工具「{name}」的预览查数用了不存在的工具「{action}」": "kumi-app.json が不正です：ツール「{name}」のプレビューの照会に、存在しないツール「{action}」が指定されています",
+  "kumi-app.json 不合法：工具「{name}」的预览查数只能调用同一应用的读工具，「{action}」是写工具": "kumi-app.json が不正です：ツール「{name}」のプレビューの照会では同じアプリの読み取りツールのみ呼び出せます。「{action}」は書き込みツールです",
+  "kumi-app.json 不合法：工具「{name}」的预览里「{path}」不在参数里": "kumi-app.json が不正です：ツール「{name}」のプレビューにある「{path}」はパラメーターにありません",
+  "kumi-app.json 不合法：工具「{name}」的预览引用了没有声明的查数「{ref}」": "kumi-app.json が不正です：ツール「{name}」のプレビューが、宣言されていない照会「{ref}」を参照しています",
+  "kumi-app.json 不合法：工具「{name}」的预览字段「{field}」写成了「{value}」：引用参数要写 JSON Pointer，例如 /{value}": "kumi-app.json が不正です：ツール「{name}」のプレビュー項目「{field}」が「{value}」になっています。パラメーターを参照するには /{value} のように JSON Pointer で書いてください",
+  "kumi-app.json 不合法：工具「{name}」的影响面「{label}」只能取参数或查数结果": "kumi-app.json が不正です：ツール「{name}」の影響範囲「{label}」には、パラメーターか照会結果のみ使えます",
+  "kumi-app.json 不合法：工具「{name}」的可修改字段「{path}」不在参数里": "kumi-app.json が不正です：ツール「{name}」の修正可能な項目「{path}」はパラメーターにありません",
 };
 export default dict;

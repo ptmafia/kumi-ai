@@ -23,8 +23,18 @@
 
 - 应用页 `#/apps/res:<id>`：授权页（权限说明、插槽绑定）→ 应用栏 + `AppFrame`（`src/components/AppFrame.tsx`，固定 sandbox，只接受 https）。
 - 应用打不开时显示 Kumi 自己的状态页，可以重试或在新窗口打开。
-- SDK：ESM 模块 `kumi-sdk.js`，`import { kumi, KumiError } from "./kumi-sdk.js"`。`kumi` 只在 iframe 里（被 Kumi 嵌入时）存在，否则是 `undefined`。方法：`ready()`、`user.get()`、`data.user.*` / `data.shared.*`（get / set / list / delete）、`assets.list / read / save`、`agents.chat(slot, input, { sessionId?, onDelta?, onEvent?, signal? })`、`integrations.call(integration, action, input)`、底层的 `invoke(capability, args)`；失败抛 `KumiError { status, message, code? }`。
-- SDK ↔ 宿主桥（`src/features/apps/bridge.ts`）：postMessage 握手 `kumi:hello` / `kumi:welcome` 后锁定来源，之后用 `kumi:request` / `kumi:chunk` / `kumi:response` / `kumi:cancel`。只处理来自当前 AppFrame 且 origin 等于应用发布地址的消息，转发到 `POST /api/apps/:ref/invoke`。
+- SDK v2：ESM 模块 `kumi-sdk.js`（零依赖），`import { kumi, KumiError } from "./kumi-sdk.js"`。`kumi` 只在 iframe 里（被 Kumi 嵌入时）存在，否则是 `undefined`。
+  - 原有方法不变：`ready()`、`user.get()`、`data.user.*` / `data.shared.*`（get / set / list / delete）、`assets.list / read / save`、`agents.chat(slot, input, { sessionId?, onDelta?, onEvent?, signal? })`、`integrations.call(integration, action, input)`、底层的 `invoke(capability, args)`；失败抛 `KumiError { status, message, code? }`。
+  - v2 新增（工具界面与会话用）：`host`（`displayMode` 协议模式、`view`：`inline` 会话卡片 / `side` 右侧分栏 / `page` 应用页、`theme`、`locale`）与 `onHostContextChanged`；`toolInput()`、`onToolResult(cb)`、`onToolCancelled(cb)`；`callTool(name, args)`（本应用的工具，写工具由用户在 Kumi 里确认后才执行，拒绝时 `KumiError.code === "rejected"`）；`sendMessage(text)`（只在会话里）；`updateModelContext(文字或对象)`；`requestDisplayMode("inline" | "side")`；`openLink(url)`（Kumi 先确认）；`onTeardown(cb)`（被收起 / 卸载前最多等 0.5 秒，用来把草稿存进 `kumi.data.user`）。
+  - `PROTOCOL = "2026-01-26"`；连上协议不同的宿主时 `ready()` 抛「Kumi 的应用协议是 …，这个应用的 SDK 是 …，请更新 kumi-sdk.js」。
+- 协议：MCP Apps（规范 2026-01-26，JSON-RPC 2.0 over postMessage），宿主在 `src/features/ui-host/`（`createUiHost`，应用页、会话里的工具界面、外部 MCP 界面共用）。
+  - 握手 `ui/initialize`（回 `protocolVersion`、`hostInfo`、按场景的 `hostCapabilities`、`hostContext`）+ `ui/notifications/initialized`；之后宿主推 `ui/notifications/tool-input` / `tool-result` / `tool-cancelled` / `host-context-changed`，卸载前发 `ui/resource-teardown`。
+  - 界面发起：`tools/call`、`resources/read`、`ui/message`、`ui/update-model-context`、`ui/open-link`、`ui/request-display-mode`、`ui/notifications/size-changed`、`notifications/message`、`ping`、`notifications/cancelled`；Kumi 自己的能力走扩展 `kumi/invoke { capability, args }`（流式片段用 `kumi/notifications/chunk { requestId, chunk }`），只对 Kumi 应用开放（`hostCapabilities.extensions["ai.kumi/app"] = { version: 2, appRef, appVersion, scopes, view }`）。
+  - 显示模式用协议里的值：会话卡片 `inline`，右侧分栏与应用页 `fullscreen`；Kumi 自己的位置写在扩展的 `view` 里。
+  - 只处理来自当前 iframe、origin 等于应用发布地址的消息；zod 校验；未知方法与这个场景不支持的方法 `-32601`、参数不对 `-32602`、握手前 `-32002`、每视图每分钟超过 120 个请求 `-32003`；应用自己的失败 `-32000`，`data` 带 `status` / `code`。
+  - 一致性：`tests/ui-host-browser.test.ts` 在真实 Chrome 里用官方 `@modelcontextprotocol/ext-apps` 1.3.2 的 `App` 对 Kumi 宿主、`AppBridge` 对 Kumi SDK 跑通握手、工具输入 / 结果、`tools/call`、`ui/message`、`update-model-context`、显示模式、teardown。
+- 应用页（`displayMode: fullscreen`，`view: page`）的能力：`ai.kumi/app` 扩展（`kumi/invoke` → `POST /api/apps/:ref/invoke`）+ `tools/call` + `ui/open-link`；没有 `ui/message` / `ui/update-model-context`（应用页不在会话里）。
+- 界面的 `tools/call` → `POST /api/ui/calls { appRef, sessionId?, stepId?, method: "tools/call", params: { name, arguments }, confirmed? }`（`server/engine/ui/calls.ts`）：只能调本应用 manifest 里的工具（含 `visibility: ["app"]`）、按参数 schema 校验、与能力调用共用速率；写工具（`effect: write` 或 `approval: true`）第一次只返回 `{ status: "confirm", tool, args, preview? }`，Kumi 页面弹确认卡（与会话里同一套预览，可改可编辑字段），用户允许后带 `confirmed: true` 再发才执行；返回 `{ status: "done", result: CallToolResult }`；审计 `ui.tool_call`（`viewKind`、来源、会话、步骤、方法、工具、是否确认、成败）。界面在另一个源的 iframe 里，碰不到这个接口。
 - 能力清单（`server/engine/apps/capabilities.ts`）：
 
 | 能力 | 权限 |
@@ -50,7 +60,10 @@
 
 ## 应用工具（给 Agent 用）
 
-- manifest 声明 `tools`（名称、说明、JSON Schema 参数、`effect: read | write`、可选 `approval`）与 `network`（工具代码的出网白名单，精确主机名）；
+- manifest（`kumi-app.json`，`manifestVersion` 只接受 2）声明 `tools`（名称、说明、JSON Schema 参数、`effect: read | write`、可选 `approval`）与 `network`（工具代码的出网白名单，精确主机名）；
+  v2 的工具还可以有 `ui`（`{ entry: "/ui/xxx.html", prefersBorder?, height? }`，构建产物里的页面，会话里调用后显示）、`visibility`（`["model", "app"]` 的子集，缺省两者；只有 `app` 的工具 Agent 看不到，只给界面调）、`preview`（写工具的确认预览，格式与集成动作相同，`lookups` 只能调本应用的读工具；`server/engine/cards/preview.ts` 的 `appToolPreview`）。
+  工具指纹（`toolsDigest`）包含 `ui`、`visibility`、`preview`：变了照现有规则暂停，等安装者重新确认。
+  `tools.js` 返回 MCP `CallToolResult` 形状（有 `content` 数组或 `structuredContent` 对象）时原样使用，否则包成一段 JSON 文本（`toCallToolResult`）。
   实现写在 `kumi-app.json` 旁的 `tools.js`（单文件 ESM）。发布时进构建产物（`/.kumi/tools.js`，不对外暴露），与 Kumi 的包装器
   （`server/engine/apps/tool-wrapper.ts`）作为同一个 Workers for Platforms 脚本的两个模块上传；商店快照同样带上。
 - 用户在应用页「权限 → 给 Agent 用的工具」里勾选 Agent（`app_installs.toolAgents`，按人）。Agent 运行时按「本次运行的用户」的安装编译成 harness 工具

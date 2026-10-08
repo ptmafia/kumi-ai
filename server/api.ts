@@ -583,6 +583,16 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       if (ctx.apiKeyId) fail(403, "应用与商店接口需要登录使用，不接受 API Key");
       if (await handleAppsApi(req, res, ctx, parts, method!, { send, json })) return;
     }
+    // 界面发起的工具调用（交互卡片 §5.6）：应用页、会话里的工具界面经 Kumi 页面转来；只接受登录（界面替用户点按钮，不给 API Key）
+    if (parts[0] === "ui" && parts[1] === "calls" && parts.length === 2 && method === "POST") {
+      if (ctx.apiKeyId) fail(403, "界面调用需要登录使用，不接受 API Key");
+      const { uiToolCall } = await import("./engine/ui/calls");
+      const ac = new AbortController();
+      res.on("close", () => {
+        if (!res.writableFinished) ac.abort();
+      });
+      return send(res, await uiToolCall(ctx, await json(req, 2 * 1024 * 1024), ac.signal));
+    }
     // Agent 评估（API Key 可以用：接进 CI；受 Agent 范围限制）
     if (parts[0] === "evals" && (await handleEvalsApi(req, res, ctx, parts, method!, url, { send, json }))) return;
     if (parts[0] === "bootstrap" && method === "GET") {

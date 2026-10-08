@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppWindow, CircleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { api, del, patch, post } from "@/api";
@@ -16,16 +16,18 @@ import { AppPermissionsView } from "./AppPermissionsView";
 import { AppToolAgentsView } from "./AppToolAgentsView";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ShareDialog } from "../assets/ShareDialog";
-import { createHostBridge } from "./bridge";
+import { createUiHost } from "../ui-host/host";
+import { useUiPrompts } from "../ui-host/UiPrompts";
+import { uiToolCall } from "../ui-host/calls";
 import { useConfirm } from "@/components/useConfirm";
 import { AppVersionsDialog, SaveTemplateDialog } from "./AppIterationDialogs";
 import { AppAddressDialog, AppRenameDialog } from "./AppAddressDialog";
 import { CreateAppDialog } from "./CreateAppDialog";
 import { needsConsent } from "./model";
-import { t } from "@/lib/i18n";
+import { localeTag, t } from "@/lib/i18n";
 
 /**
- * 应用页 #/apps/:ref（spec 2026-10-06 §3）：授权页 → 应用栏 + AppFrame。宿主桥只认这个 iframe、这个应用的源，
+ * 应用页 #/apps/:ref（spec 2026-10-06 §3）：授权页 → 应用栏 + AppFrame。MCP Apps 宿主（src/features/ui-host）只认这个 iframe、这个应用的源，
  * 把应用的调用转给 /api/apps/:ref/invoke；应用触发的需确认操作在应用栏里由用户批准或拒绝。
  */
 export function AppPage({
@@ -55,6 +57,7 @@ export function AppPage({
   const [addressing, setAddressing] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
   const [confirmEl, ask] = useConfirm();
+  const { prompts, confirmTool, confirmLink } = useUiPrompts();
 
   const load = useCallback(async () => {
     try {
@@ -74,6 +77,8 @@ export function AppPage({
   const showFrame = !!detail && detail.available && !needsConsent(detail);
   const url = detail?.url ?? "";
   const version = detail?.version ?? 0;
+  const scopesKey = (detail?.install.grantedScopes ?? []).join(" ");
+  const scopes = useMemo(() => (scopesKey ? scopesKey.split(" ") : []), [scopesKey]);
   useEffect(() => {
     if (!showFrame) return;
     let origin: string;
@@ -82,26 +87,46 @@ export function AppPage({
     } catch {
       return;
     }
-    return createHostBridge({
-      win: window as unknown as Parameters<typeof createHostBridge>[0]["win"],
+    // 应用页的宿主（交互卡片 §5.4）：displayMode 是 page；能力 = ai.kumi/app 扩展 + tools/call（本应用的工具）+ ui/open-link；
+    // 应用页不在会话里，没有 ui/message / update-model-context
+    const host = createUiHost({
+      win: window as unknown as Parameters<typeof createUiHost>[0]["win"],
       frameWindow: () => frame.current?.contentWindow,
-      appOrigin: origin,
-      welcome: { appRef, version },
-      invoke: (capability, args, onChunk, signal) =>
-        invokeApp(
-          appRef,
-          capability,
-          args,
-          (chunk) => {
-            const c = chunk as { kind?: string; actionId?: string };
-            if (c?.kind === "approval_decided") setApprovals((list) => list.filter((a) => a.actionId !== c.actionId));
-            onChunk(chunk);
-          },
-          signal,
-        ),
-      onApproval: (c) => setApprovals((list) => (list.some((a) => a.actionId === c.actionId) ? list : [...list, { actionId: c.actionId, name: c.name }])),
+      origin,
+      view: "page",
+      context: () => ({ theme: "light", locale: localeTag(), containerDimensions: { width: frame.current?.clientWidth ?? 0, height: frame.current?.clientHeight ?? 0 } }),
+      app: { appRef, appVersion: version, scopes },
+      handlers: {
+        invoke: (capability, args, onChunk, signal) =>
+          invokeApp(
+            appRef,
+            capability,
+            args,
+            (chunk) => {
+              const c = chunk as { kind?: string; actionId?: string; name?: string };
+              // 应用触发的需确认操作在应用栏里由用户批准或拒绝；应用只收到这两个事件
+              if (c?.kind === "approval_pending" && c.actionId) setApprovals((list) => (list.some((a) => a.actionId === c.actionId) ? list : [...list, { actionId: c.actionId!, name: c.name ?? "" }]));
+              if (c?.kind === "approval_decided") setApprovals((list) => list.filter((a) => a.actionId !== c.actionId));
+              onChunk(chunk);
+            },
+            signal,
+          ),
+        callTool: (name, args) => uiToolCall({ appRef }, name, args, confirmTool),
+        openLink: async (link) => {
+          let u: URL;
+          try {
+            u = new URL(link);
+          } catch {
+            throw Object.assign(new Error(t("链接地址不对")), { status: 400 });
+          }
+          if (u.protocol !== "https:" && u.protocol !== "http:") throw Object.assign(new Error(t("只能打开 http / https 链接")), { status: 400 });
+          if (!(await confirmLink(u.toString()))) throw Object.assign(new Error(t("你没有打开这个链接")), { status: 403, code: "rejected" });
+          window.open(u.toString(), "_blank", "noopener,noreferrer");
+        },
+      },
     });
-  }, [showFrame, url, version, appRef]);
+    return () => host.dispose();
+  }, [showFrame, url, version, appRef, scopes, confirmTool, confirmLink]);
 
   const confirm = async () => {
     if (!detail) return;
@@ -258,6 +283,7 @@ export function AppPage({
         onIterate={detail.source === "workspace" && detail.canEdit && canEditWorkspace ? () => setIterating(true) : undefined}
       />
       {confirmEl}
+      {prompts}
       {versionsOpen && <AppVersionsDialog detail={detail} onClose={() => setVersionsOpen(false)} onRolledBack={() => void load()} />}
       {renaming && <AppRenameDialog detail={detail} onClose={() => setRenaming(false)} onRenamed={() => Promise.all([load(), refresh().catch(() => {})]).then(() => {})} />}
       {addressing && <AppAddressDialog detail={detail} onClose={() => setAddressing(false)} onChanged={() => Promise.all([load(), refresh().catch(() => {})]).then(() => {})} />}

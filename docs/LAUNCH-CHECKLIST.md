@@ -35,7 +35,8 @@
 
 ## 4. 已发布的应用
 
-- 改名为 Kumi 后，应用 SDK 与桥接协议都改了名（`kumi` 对象、`kumi:*` 消息），旧的应用发布在已删除的 `pi-studio-apps` 里，打不开了。上线前把需要保留的应用重新发布一次。
+- 改名为 Kumi 后，应用 SDK 与桥接协议都改了名（`kumi` 对象、`kumi:*` 消息），旧的应用发布在已删除的 `pi-studio-apps` 里，打不开了。
+- 交互卡片 P1 起宿主协议换成 MCP Apps（2026-01-26），SDK 是 v2、`kumi-app.json` 只接受 `manifestVersion: 2`，旧的 `kumi:*` 消息全部删除（不兼容）：用旧模板发布的应用连不上 Kumi（`ready()` 超时）。上线前用新模板（app-creator 技能里的 `kumi-sdk.js` v2、`kumi-app.json` v2）把需要保留的应用重新发布一次；商店里的上架版本也要「更新上架版本」。
 
 ## 5. 以后再做（产品走查里定为下一轮）
 

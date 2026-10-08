@@ -72,7 +72,7 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 
 ## 会话内交互界面（交互卡片）
 
-设计：[2026-10-08-interactive-ui-design.md](superpowers/specs/2026-10-08-interactive-ui-design.md)；组件与 JSON 写法：[CARDS.md](CARDS.md)。分三层：平台能力（`show_card`、提问、先预览后确认、组件目录、来源核对）、内置技能（教模型何时用哪种卡片）、应用界面（MCP Apps，后续阶段）。所有副作用仍只经 harness 的工具管道（确认、审计、幂等、崩溃恢复），界面不开第二条执行路径。
+设计：[2026-10-08-interactive-ui-design.md](superpowers/specs/2026-10-08-interactive-ui-design.md)；组件与 JSON 写法：[CARDS.md](CARDS.md)。分三层：平台能力（`show_card`、提问、先预览后确认、组件目录、来源核对）、内置技能（教模型何时用哪种卡片）、应用界面（MCP Apps：宿主 `src/features/ui-host/`，SDK v2，manifest v2，见 [APPS.md](APPS.md)）。所有副作用仍只经 harness 的工具管道（确认、审计、幂等、崩溃恢复），界面不开第二条执行路径。
 
 - **可用性**（`server/engine/interactive.ts` 的 `uiAvailability`，编译工具与内置技能共用）：会话与调试运行有 `show_card`；API Key、应用（`kind=app`）、外部调用（`kind=api`）的运行没有；Agent 关了「交互卡片」（`interactiveUi === false`）也没有。写操作的预览不受开关影响。
 - **show_card**（`server/engine/cards/show-card.ts`）：参数先经 `prepareArguments` 纠正常见格式偏差，再过 TypeBox 与 zod 结构校验（`shared/cards/schema.ts`）；`replay: "safe"`、免确认、每次运行最多 8 张。卡片规格与核对结果放在工具结果的 `details`（只给界面，随 toolResult 持久化），模型只拿到一句摘要。

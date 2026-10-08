@@ -492,5 +492,17 @@ const dict: Record<string, string> = {
   "这份内容不完整，请刷新后再保存": "This content is incomplete. Refresh and save again.",
   "评估类型不正确": "Invalid eval type",
   "评估状态不正确": "Invalid eval status",
+  "界面调用需要登录使用，不接受 API Key": "Calls from app views require signing in; API keys aren't accepted",
+  "这个会话的 Agent 已经不能用这个应用的工具": "The agent in this conversation can no longer use this app's tools",
+  "参数不符合工具「{tool}」的要求：{reason}": "The arguments don't match what tool \"{tool}\" expects: {reason}",
+  "kumi-app.json 不合法：工具「{name}」是读工具，不需要预览：预览只用在写工具的确认上": "Invalid kumi-app.json: tool \"{name}\" only reads data, so it doesn't need a preview. Previews are only for write tools",
+  "kumi-app.json 不合法：工具「{name}」的预览查数 id「{id}」重复了": "Invalid kumi-app.json: tool \"{name}\" has a duplicate preview lookup ID \"{id}\"",
+  "kumi-app.json 不合法：工具「{name}」的预览查数用了不存在的工具「{action}」": "Invalid kumi-app.json: the preview lookup in tool \"{name}\" uses a tool that doesn't exist: \"{action}\"",
+  "kumi-app.json 不合法：工具「{name}」的预览查数只能调用同一应用的读工具，「{action}」是写工具": "Invalid kumi-app.json: preview lookups in tool \"{name}\" can only call read tools of the same app; \"{action}\" is a write tool",
+  "kumi-app.json 不合法：工具「{name}」的预览里「{path}」不在参数里": "Invalid kumi-app.json: \"{path}\" in the preview of tool \"{name}\" isn't one of its parameters",
+  "kumi-app.json 不合法：工具「{name}」的预览引用了没有声明的查数「{ref}」": "Invalid kumi-app.json: the preview of tool \"{name}\" refers to an undeclared lookup \"{ref}\"",
+  "kumi-app.json 不合法：工具「{name}」的预览字段「{field}」写成了「{value}」：引用参数要写 JSON Pointer，例如 /{value}": "Invalid kumi-app.json: preview field \"{field}\" of tool \"{name}\" is set to \"{value}\". To use a parameter, write a JSON Pointer such as /{value}",
+  "kumi-app.json 不合法：工具「{name}」的影响面「{label}」只能取参数或查数结果": "Invalid kumi-app.json: impact item \"{label}\" of tool \"{name}\" can only use a parameter or a lookup result",
+  "kumi-app.json 不合法：工具「{name}」的可修改字段「{path}」不在参数里": "Invalid kumi-app.json: editable field \"{path}\" of tool \"{name}\" isn't one of its parameters",
 };
 export default dict;

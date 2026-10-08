@@ -1,4 +1,5 @@
-// Kumi 应用 SDK（零依赖 ESM，协议版本 1）。应用在 Kumi 的应用页里运行时，用它以当前用户的身份调用 Kumi 的能力。
+// Kumi 应用 SDK v2（零依赖 ESM）。应用在 Kumi 里运行时（应用页、会话里的工具界面），用它以当前用户的身份调用 Kumi 的能力。
+// 协议是 MCP Apps（规范 2026-01-26）：JSON-RPC 2.0 over postMessage；Kumi 自己的能力走扩展方法 kumi/invoke。
 //
 //   import { kumi } from "./kumi-sdk.js";
 //   await kumi.ready();                                   // 握手；不在 Kumi 里打开时会报错
@@ -9,10 +10,18 @@
 //   const list = await kumi.assets.list();                 // assets.read；保存用 kumi.assets.save（assets.write）
 //   const res = await kumi.integrations.call("google-sheets", "read_range", { spreadsheetId, range }); // integrations.call:google-sheets
 //
+// 工具界面（kumi-app.json 里工具的 ui）：
+//   const args = await kumi.toolInput();                   // 这次调用的参数
+//   kumi.onToolResult((r) => render(r.structuredContent)); // 工具结果（数据给界面，摘要给模型）
+//   await kumi.callTool("recalc", { total });              // 调本应用的工具（含只给界面用的 visibility: ["app"]）
+//   await kumi.updateModelContext({ selected: "B" });      // 告诉 Agent 用户在界面上选了什么
+//   await kumi.sendMessage("用方案 B");                     // 只在用户明确点了按钮时用
+//   kumi.onTeardown(async () => kumi.data.user.set("draft", state)); // 界面被收起 / 卸载前存草稿
+//
 // 权限在项目根目录的 kumi-app.json 里声明，用户安装时确认。所有调用都经 Kumi 页面转发并在服务端检查，应用拿不到任何密钥。
-// 传输层可替换（transport）：现在是 postMessage，以后在 Kumi 之外运行时换成令牌直连，应用代码不用改。
 
-export const PROTOCOL = 1;
+export const PROTOCOL = "2026-01-26";
+const EXTENSION = "ai.kumi/app";
 
 export class KumiError extends Error {
   constructor(status, message, code) {
@@ -30,9 +39,16 @@ const abortError = () => {
   return e;
 };
 
+/** JSON-RPC 错误 → KumiError：应用自己的失败带 data.status / data.code；协议错误按含义给 HTTP 状态 */
+const toKumiError = (err) => {
+  const data = err && typeof err.data === "object" && err.data ? err.data : {};
+  const byCode = { "-32601": 501, "-32602": 400, "-32002": 409, "-32003": 429 };
+  return new KumiError(typeof data.status === "number" ? data.status : (byCode[String(err?.code)] ?? 500), err?.message ?? "调用失败", data.code);
+};
+
 /**
- * postMessage 传输：只接受 target（Kumi 页面）发来的消息；握手前 hello 以 "*" 发出，
- * 握手后锁定 Kumi 的源，之后的请求只发给它。
+ * postMessage 传输：只接受 target（Kumi 页面）发来的消息；握手前以 "*" 发出，
+ * 收到握手应答后锁定 Kumi 的源，之后只发给它、也只收它的。
  */
 export function postMessageTransport({ self = globalThis.window, target = globalThis.window?.parent } = {}) {
   let origin = "*";
@@ -42,10 +58,12 @@ export function postMessageTransport({ self = globalThis.window, target = global
       listener = (e) => {
         if (e.source !== target) return;
         if (origin !== "*" && e.origin !== origin) return;
-        if (e.data?.type === "kumi:welcome" && origin === "*") origin = e.origin;
-        onMessage(e.data);
+        onMessage(e.data, e.origin);
       };
       self.addEventListener("message", listener);
+    },
+    lock(o) {
+      if (origin === "*") origin = o;
     },
     send(msg) {
       target.postMessage(msg, origin);
@@ -56,62 +74,118 @@ export function postMessageTransport({ self = globalThis.window, target = global
   };
 }
 
-export function createKumi({ transport, self, target, timeoutMs = 10000 } = {}) {
+export function createKumi({ transport, self, target, timeoutMs = 10000, appInfo = { name: "kumi-app", version: "1.0.0" } } = {}) {
   const t = transport ?? postMessageTransport({ ...(self ? { self } : {}), ...(target ? { target } : {}) });
   const pending = new Map();
   let seq = 0;
   let readyPromise = null;
   let welcome = null;
-  let onWelcome = null;
+  const host = { displayMode: "inline", view: "inline", availableDisplayModes: [], theme: undefined, locale: undefined, capabilities: {} };
+  let toolInput;
+  let resolveInput;
+  const inputPromise = new Promise((r) => (resolveInput = r));
+  const results = [];
+  const listeners = { result: new Set(), cancelled: new Set(), context: new Set(), teardown: new Set() };
 
-  t.start((m) => {
-    if (!m || typeof m !== "object") return;
-    if (m.type === "kumi:welcome") return onWelcome?.(m);
-    const p = pending.get(m.id);
-    if (!p) return;
-    if (m.type === "kumi:chunk") p.onChunk?.(m.chunk);
-    else if (m.type === "kumi:response") {
-      pending.delete(m.id);
-      p.cleanup?.();
-      if (m.ok) p.resolve(m.value);
-      else p.reject(new KumiError(m.error?.status ?? 500, m.error?.message ?? "调用失败", m.error?.code));
+  const applyContext = (c) => {
+    if (!c || typeof c !== "object") return;
+    for (const k of ["theme", "locale", "timeZone", "displayMode", "availableDisplayModes", "containerDimensions", "platform"]) if (c[k] !== undefined) host[k] = c[k];
+  };
+
+  t.start(async (m, origin) => {
+    if (!m || typeof m !== "object" || m.jsonrpc !== "2.0") return;
+    // 宿主 → 界面的请求：只有握手过的实例应答（同一页面里还有没用到的默认实例 kumi，不能抢先应答）
+    if (m.method && m.id !== undefined) {
+      if (!welcome) return;
+      if (m.method === "ui/resource-teardown") {
+        for (const cb of listeners.teardown) await Promise.resolve(cb()).catch(() => {});
+        return t.send({ jsonrpc: "2.0", id: m.id, result: {} });
+      }
+      if (m.method === "ping") return t.send({ jsonrpc: "2.0", id: m.id, result: {} });
+      return t.send({ jsonrpc: "2.0", id: m.id, error: { code: -32601, message: `Method not found: ${m.method}` } });
     }
+    // 宿主 → 界面的通知
+    if (m.method) {
+      const p = m.params ?? {};
+      if (m.method === "kumi/notifications/chunk") return pending.get(String(p.requestId))?.onChunk?.(p.chunk);
+      if (m.method === "ui/notifications/tool-input") {
+        toolInput = p.arguments ?? {};
+        return resolveInput(toolInput);
+      }
+      if (m.method === "ui/notifications/tool-result") {
+        results.push(p);
+        return listeners.result.forEach((cb) => cb(p));
+      }
+      if (m.method === "ui/notifications/tool-cancelled") return listeners.cancelled.forEach((cb) => cb(p.reason));
+      if (m.method === "ui/notifications/host-context-changed") {
+        applyContext(p);
+        if (p.displayMode) host.view = p.displayMode === "inline" ? "inline" : host.view === "page" ? "page" : "side";
+        return listeners.context.forEach((cb) => cb(p));
+      }
+      return;
+    }
+    // 响应
+    const req = pending.get(String(m.id));
+    if (!req) return;
+    pending.delete(String(m.id));
+    req.cleanup?.();
+    if (req.handshake && origin) t.lock?.(origin);
+    if (m.error) req.reject(toKumiError(m.error));
+    else req.resolve(m.result);
   });
+
+  function request(method, params, { onChunk, signal, handshake } = {}) {
+    if (signal?.aborted) return Promise.reject(abortError());
+    const id = `k${++seq}`;
+    return new Promise((resolve, reject) => {
+      const onAbort = () => {
+        pending.delete(id);
+        t.send({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: id, reason: "aborted" } });
+        reject(abortError());
+      };
+      signal?.addEventListener("abort", onAbort, { once: true });
+      pending.set(id, { resolve, reject, onChunk, handshake, cleanup: () => signal?.removeEventListener("abort", onAbort) });
+      t.send({ jsonrpc: "2.0", id, method, params });
+    });
+  }
 
   function ready() {
     if (readyPromise) return readyPromise;
     readyPromise = new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         readyPromise = null;
-        reject(new KumiError(0, "没有连上 Kumi：请在 Kumi 的应用页里打开这个应用"));
+        reject(new KumiError(0, "没有连上 Kumi：请在 Kumi 里打开这个应用"));
       }, timeoutMs);
-      onWelcome = (m) => {
-        clearTimeout(timer);
-        onWelcome = null;
-        if (m.protocol !== PROTOCOL) return reject(new KumiError(0, `Kumi 的应用协议版本是 ${m.protocol}，这个应用的 SDK 是 ${PROTOCOL}，请更新 kumi-sdk.js`));
-        welcome = { protocol: m.protocol, appRef: m.appRef, version: m.version };
-        resolve(welcome);
-      };
-      t.send({ type: "kumi:hello", protocol: PROTOCOL });
+      request("ui/initialize", { protocolVersion: PROTOCOL, appInfo, appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] } }, { handshake: true }).then(
+        (r) => {
+          clearTimeout(timer);
+          if (r?.protocolVersion !== PROTOCOL) {
+            readyPromise = null;
+            return reject(new KumiError(0, `Kumi 的应用协议是 ${r?.protocolVersion}，这个应用的 SDK 是 ${PROTOCOL}，请更新 kumi-sdk.js`));
+          }
+          const ext = r.hostCapabilities?.extensions?.[EXTENSION] ?? null;
+          host.capabilities = r.hostCapabilities ?? {};
+          applyContext(r.hostContext);
+          host.view = ext?.view ?? (host.displayMode === "inline" ? "inline" : "side");
+          welcome = { protocol: r.protocolVersion, appRef: ext?.appRef, version: ext?.appVersion };
+          t.send({ jsonrpc: "2.0", method: "ui/notifications/initialized", params: {} });
+          resolve(welcome);
+        },
+        (e) => {
+          clearTimeout(timer);
+          readyPromise = null;
+          reject(e);
+        },
+      );
     });
     return readyPromise;
   }
 
-  async function invoke(capability, args = {}, { onChunk, signal } = {}) {
+  async function call(method, params, o) {
     if (!welcome) await ready();
-    if (signal?.aborted) throw abortError();
-    const id = `r${++seq}`;
-    return new Promise((resolve, reject) => {
-      const onAbort = () => {
-        pending.delete(id);
-        t.send({ type: "kumi:cancel", id });
-        reject(abortError());
-      };
-      signal?.addEventListener("abort", onAbort, { once: true });
-      pending.set(id, { resolve, reject, onChunk, cleanup: () => signal?.removeEventListener("abort", onAbort) });
-      t.send({ type: "kumi:request", id, capability, args });
-    });
+    return request(method, params, o);
   }
+  const invoke = (capability, args = {}, { onChunk, signal } = {}) => call("kumi/invoke", { capability, args }, { onChunk, signal });
 
   const data = (scope) => ({
     get: (key) => invoke("data.get", { scope, key }),
@@ -119,10 +193,43 @@ export function createKumi({ transport, self, target, timeoutMs = 10000 } = {}) 
     list: (prefix) => invoke("data.list", prefix === undefined ? { scope } : { scope, prefix }),
     delete: (key) => invoke("data.delete", { scope, key }),
   });
+  const on = (set, cb) => {
+    set.add(cb);
+    return () => set.delete(cb);
+  };
 
   return {
     ready,
     invoke,
+    /** 宿主的状态：displayMode 是协议里的模式（inline / fullscreen），view 是在 Kumi 里的位置（inline 会话卡片 / side 右侧分栏 / page 应用页） */
+    host,
+    onHostContextChanged: (cb) => on(listeners.context, cb),
+    /** 这次工具调用的参数（工具界面里用；应用页里一直等不到） */
+    toolInput: () => (toolInput !== undefined ? Promise.resolve(toolInput) : inputPromise),
+    /** 工具结果（MCP CallToolResult）；订阅前到的结果也会立即回调 */
+    onToolResult(cb) {
+      results.forEach((r) => cb(r));
+      return on(listeners.result, cb);
+    },
+    onToolCancelled: (cb) => on(listeners.cancelled, cb),
+    /** 调本应用的工具（manifest 里的，含只给界面用的）；写工具由用户在 Kumi 里确认后才执行 */
+    callTool: (name, args = {}) => call("tools/call", { name, arguments: args }),
+    /** 以用户身份往会话里发一条消息（只在会话里可用；只用于用户明确点了的动作） */
+    sendMessage: (text) => call("ui/message", { role: "user", content: [{ type: "text", text: String(text) }] }).then(() => undefined),
+    /** 告诉 Agent 界面当前的状态（下一次模型请求时带上）：文字或对象 */
+    updateModelContext: (content) =>
+      call("ui/update-model-context", typeof content === "string" ? { content: [{ type: "text", text: content }] } : { structuredContent: content }).then(() => undefined),
+    /** inline ↔ side（fullscreen 按 side 处理）；返回生效的位置 */
+    requestDisplayMode: (mode) =>
+      call("ui/request-display-mode", { mode: mode === "inline" ? "inline" : "fullscreen" }).then((r) => {
+        const v = r?.mode === "inline" ? "inline" : host.view === "page" ? "page" : "side";
+        host.view = v;
+        return v;
+      }),
+    /** 新窗口打开外部链接（经 Kumi 确认） */
+    openLink: (url) => call("ui/open-link", { url: String(url) }).then(() => undefined),
+    /** 界面被收起或卸载前调用（最多等 0.5 秒）：把草稿存进 kumi.data.user */
+    onTeardown: (cb) => on(listeners.teardown, cb),
     user: { get: () => invoke("user.get", {}) },
     agents: {
       chat(slot, input, { sessionId, onDelta, onEvent, signal } = {}) {
@@ -147,5 +254,5 @@ export function createKumi({ transport, self, target, timeoutMs = 10000 } = {}) 
   };
 }
 
-/** 默认实例：在 Kumi 的应用页（iframe）里直接用。 */
+/** 默认实例：在 Kumi 里（iframe）直接用。 */
 export const kumi = typeof window !== "undefined" && window.parent && window.parent !== window ? createKumi() : undefined;

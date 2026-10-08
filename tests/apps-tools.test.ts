@@ -222,6 +222,7 @@ const BUDGET_JS = `export default {
   async get_budget(args) { return { channel: args.channel, amount: 50000 }; },
   async set_budget(args) { return { saved: true, amount: args.amount }; },
   async recalc() { return { ok: true }; },
+  async plan(args) { return { content: [{ type: "text", text: "预算已分配到 2 个渠道" }], structuredContent: { rows: [{ channel: "Meta", amount: args.total / 2 }, { channel: "Google", amount: args.total / 2 }] }, _meta: { view: "table" } }; },
 };`;
 const budgetManifest = parseManifest({
   manifestVersion: 2,
@@ -245,6 +246,7 @@ const budgetManifest = parseManifest({
       },
     },
     { name: "recalc", description: "重新计算预估（只给界面用）", parameters: { type: "object", properties: {} }, effect: "read", visibility: ["app"] },
+    { name: "plan", description: "按渠道分配预算", parameters: { type: "object", properties: { total: { type: "number" } }, required: ["total"] }, effect: "read", ui: { entry: "/ui/plan.html" } },
   ],
 });
 const budgetApp = await publishFilesAsApp(ctx, platformPublishConfig()!, "budget", { "/index.html": Buffer.from("<h1>预算</h1>"), "/.kumi/tools.js": Buffer.from(BUDGET_JS) }, { manifest: budgetManifest });
@@ -266,4 +268,35 @@ test("v2：visibility 只有 app 的工具不给 Agent；写工具带预览：�
   ]);
   assert.deepEqual(preview!.editable, ["/amount"]);
   assert.equal(preview!.lookupErrors, undefined);
+});
+
+// ---- 界面发起的 tools/call（交互卡片 §5.6）：POST /api/ui/calls 的服务端
+test("界面 tools/call：读工具直接执行；只给界面的工具也能调；CallToolResult 形状的返回原样；其他包成文本", async () => {
+  const { uiToolCall } = await import("../server/engine/ui/calls");
+  const call = (name: string, args: unknown, extra: Record<string, unknown> = {}) => uiToolCall(ctx, { appRef: budgetRef, method: "tools/call", params: { name, arguments: args }, ...extra } as any);
+  assert.deepEqual(await call("get_budget", { channel: "Meta" }), { status: "done", result: { content: [{ type: "text", text: JSON.stringify({ channel: "Meta", amount: 50000 }) }] } });
+  assert.deepEqual(await call("recalc", {}), { status: "done", result: { content: [{ type: "text", text: JSON.stringify({ ok: true }) }] } });
+  const planned: any = await call("plan", { total: 100 });
+  assert.deepEqual(planned.result.content, [{ type: "text", text: "预算已分配到 2 个渠道" }]);
+  assert.deepEqual(planned.result.structuredContent.rows[1], { channel: "Google", amount: 50 });
+  assert.deepEqual(planned.result._meta, { view: "table" });
+  await assert.rejects(call("nope", {}), (e: any) => e.status === 404);
+  await assert.rejects(call("plan", { total: "很多" }), (e: any) => e.status === 400 && /total/.test(e.message), "按工具的参数 schema 校验");
+});
+
+test("界面 tools/call：写工具先返回确认（带预览，不执行）；确认后才执行；都记审计 ui.tool_call", async () => {
+  const { uiToolCall } = await import("../server/engine/ui/calls");
+  const { repo } = await import("../server/db/data-source.ts");
+  const { Audit } = await import("../server/db/entities.ts");
+  const ask: any = await uiToolCall(ctx, { appRef: budgetRef, method: "tools/call", params: { name: "set_budget", arguments: { channel: "Meta", amount: 80000 } } } as any);
+  assert.equal(ask.status, "confirm");
+  assert.equal(ask.tool.name, "set_budget");
+  assert.match(ask.tool.label, /改一个渠道的日预算/);
+  assert.deepEqual(ask.preview.impact[0], { label: "现在的日预算", value: 50000, format: "currency" });
+  const done: any = await uiToolCall(ctx, { appRef: budgetRef, method: "tools/call", params: { name: "set_budget", arguments: { channel: "Meta", amount: 90000 } }, confirmed: true } as any);
+  assert.deepEqual(done, { status: "done", result: { content: [{ type: "text", text: JSON.stringify({ saved: true, amount: 90000 }) }] } });
+  const logs = await repo(Audit).find({ where: { workspaceId, action: "ui.tool_call" } });
+  const details = logs.map((l: any) => (typeof l.detail === "string" ? JSON.parse(l.detail || "{}") : l.detail));
+  assert.ok(details.some((d) => d.tool === "set_budget" && d.confirmed === true && d.ok === true && d.viewKind === "app" && d.method === "tools/call"));
+  assert.ok(!details.some((d) => d.tool === "set_budget" && !d.confirmed && d.ok === true), "没确认的写工具没有执行");
 });

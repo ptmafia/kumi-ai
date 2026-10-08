@@ -100,7 +100,6 @@ const dict: Record<string, string> = {
   "已重新上架": "Relisted",
   "调用失败": "Couldn't complete the call",
   "应用调用中断": "The app request was interrupted",
-  "需要先调用 kumi.ready() 完成握手": "Call kumi.ready() first to complete the handshake",
   "推荐": "Featured",
   "apps::我的": "Mine",
   "已安装": "Installed",
@@ -262,5 +261,12 @@ const dict: Record<string, string> = {
   "搜索页面或项目包": "Search pages or project packages",
   "没有匹配「{q}」的页面或项目包": "No pages or project packages match \"{q}\"",
   "已选：{name}": "Selected: {name}",
+  "链接地址不对": "That link isn't a valid address",
+  "只能打开 http / https 链接": "Only http / https links can be opened",
+  "你没有打开这个链接": "You didn't open this link",
+  "打开外部链接？": "Open external link?",
+  "应用想在新窗口打开这个地址：": "The app wants to open this address in a new window:",
+  "应用要执行一个有副作用的操作，确认后才会执行。": "The app wants to run an action that changes something. It only runs after you approve.",
+  "你拒绝了这次操作": "You denied this action",
 };
 export default dict;

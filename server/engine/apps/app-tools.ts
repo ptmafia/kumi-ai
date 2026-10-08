@@ -87,3 +87,25 @@ async function sendToolCall(app: LoadedApp, tool: string, args: unknown, pub: st
   if (Buffer.byteLength(serialized) > RESULT_MAX) return { truncated: true, note: "结果超过 256 KB，已截断", preview: serialized.slice(0, 64 * 1024) };
   return result;
 }
+
+/** MCP 的工具结果（交互卡片 §5.3）：content 给模型，structuredContent / _meta 给界面 */
+export type CallToolResult = { content: { type: string; [k: string]: unknown }[]; structuredContent?: Record<string, unknown>; isError?: boolean; _meta?: Record<string, unknown> };
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/**
+ * tools.js 的返回值 → CallToolResult：已经是这个形状（有 content 数组或 structuredContent 对象）时原样使用（只留认识的字段）；
+ * 否则照旧包成一段 JSON 文本。
+ */
+export function toCallToolResult(value: unknown): CallToolResult {
+  if (isObj(value) && (Array.isArray(value.content) || isObj(value.structuredContent))) {
+    const content = Array.isArray(value.content) ? value.content.filter((c): c is CallToolResult["content"][number] => isObj(c) && typeof c.type === "string") : [];
+    return {
+      content,
+      ...(isObj(value.structuredContent) ? { structuredContent: value.structuredContent } : {}),
+      ...(value.isError === true ? { isError: true } : {}),
+      ...(isObj(value._meta) ? { _meta: value._meta } : {}),
+    };
+  }
+  return { content: [{ type: "text", text: JSON.stringify(value ?? null) }] };
+}

@@ -772,6 +772,14 @@ P1.2 与 P1.3 共用 P1.1 的宿主；P1.4、P1.5 不依赖 P1.1，可以和它�
 6. 有动作的卡片，动作栏与确认卡一样吸在滚动区底部（长的对比卡片也看得到按钮），「回到最新」在它可见时不显示。
 7. 存卡片进资产库时先起名（默认卡片标题，可改）；资产详情页（存下来的消息、页面 / 文件 / 应用）的 ⋯ 里可以重命名，与资产库列表共用同一个起名对话框。
 
+P1.1（协议切换）实施时按 `@modelcontextprotocol/ext-apps` 1.3.2 的类型核实后的决定：
+
+8. **显示模式用协议里的值**：协议的 `displayMode` 只有 `inline | fullscreen | pip`（官方 App 严格校验）。会话里的卡片是 `inline`，右侧分栏与应用页都是 `fullscreen`；Kumi 自己的位置（`inline | side | page`）写在扩展 `ai.kumi/app` 的 `view` 里，SDK 的 `kumi.host.view` 读它，`requestDisplayMode("side")` 发 `fullscreen`。
+9. **扩展放在 `hostCapabilities.extensions["ai.kumi/app"]`**：官方类型里没有 `extensions` 字段，但官方 App 解析时只是丢掉不认识的键，不报错（一致性测试覆盖）。
+10. **界面的写工具确认**：应用页没有运行与会话，不插确认记录；`POST /api/ui/calls` 第一次只返回确认请求（带预览），Kumi 页面弹同一套预览的确认对话框，允许后带 `confirmed` 再发一次才执行。界面在另一个源的 iframe 里，没有 Kumi 的 Cookie，绕不过这一步。
+11. **diff 组件的预览**只能用 `impact` 或整行数组参数：`fields` 是平铺的组件字段，拼不出 `rows` 数组（集成动作同样如此），应用写工具的「改前 / 改后」用两条影响面表达。
+12. **SDK 只有握手过的实例应答宿主的请求**（`ui/resource-teardown`、`ping`）：模板导入 SDK 时会建一个默认实例 `kumi`，应用自己再 `createKumi()` 时，没用到的默认实例不能抢先应答 teardown（官方 AppBridge 的一致性测试发现）。
+
 ---
 
 ## 17. 不做

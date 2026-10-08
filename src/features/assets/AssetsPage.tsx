@@ -219,7 +219,7 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
           <FilterChips aria-label={t("范围")} value={scope} onChange={setScope} options={SCOPE_OPTIONS} />
           <span aria-hidden className="h-4 w-px bg-divider" />
           <Select value={kind} onValueChange={(v) => setKind(v as LibraryKindFilter)}>
-            <SelectTrigger size="sm" className="w-40" aria-label={t("类型")}>
+            <SelectTrigger size="sm" className="w-56" aria-label={t("类型")}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

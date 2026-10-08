@@ -853,6 +853,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         if (b.kind === "artifact" && (b.data as { format?: string })?.format === "app" && !old) fail(400, "应用只能通过发布创建");
         // 应用资产经通用接口只能改名称与描述；地址、脚本名、作者、manifest 等由发布 / 分享 / 下线接口维护
         const input = old?.kind === "artifact" && old.data?.format === "app" ? { ...old.data, description: String(b.data?.description ?? old.data.description) } : b.data;
+        // 新建时不能直接给「已发布」（用户决定 2026-10-09）：以前静默改成草稿，调用方以为发布了；发布要经过发布前检查
+        if (b.kind === "agent" && !old && (b.data as { status?: unknown })?.status === "ready")
+          fail(400, "新建的 Agent 是草稿，不能直接设为已发布：先创建，再调用 POST /agents/:id/publish 发布（会做发布前检查）", undefined, { code: "use_publish" });
         const data = await validateResource(ctx, b.kind as Kind, input, old?.kind === "agent" ? new Set(agentRefIds(old.data)) : undefined);
         // Agent 的草稿 / 已发布不经「保存」改（统一规范：发布、改回草稿是明确的操作，见 /agents/:id/publish）：新建一律草稿，保存保留原状态
         if (b.kind === "agent") data.status = old?.kind === "agent" ? (old.data?.status === "ready" ? "ready" : "draft") : "draft";

@@ -64,7 +64,7 @@ export function searchEverything(
   opts: { role: Role } = { role: "viewer" },
 ): SearchResult {
   const q = query.trim().toLowerCase();
-  // 「Agent · 开始新会话」只列我能用的（草稿要有管理权限）
+  // 「Agent · 开始新会话」只列我能用的（草稿要能编辑它）
   const agents = data.resources.filter((r) => r.kind === "agent" && canStartWith(r as Resource<AgentConfig>));
   if (!q)
     return {

@@ -415,7 +415,7 @@ export function AgentEditorPage({ data, agentId, section, refresh }: { data: Boo
           onClose={() => setPublishing(null)}
           tone="primary"
           title={t("发布「{name}」？", { name: original.name })}
-          description={t("发布后，工作空间里能看到它的成员都能在首页选它开始会话。草稿期间只有它的所有者和有管理权限的人能用。")}
+          description={t("发布后，工作空间里能看到它的成员都能在首页选它开始会话。草稿期间只有能编辑它的人可以用。")}
           blockedReason={(() => {
             const missing = publishBlockers(original, data.resources, { dirty: form.dirty });
             return missing.length ? t("还不能发布：{items}", { items: joinList(missing) }) : null;
@@ -436,7 +436,7 @@ export function AgentEditorPage({ data, agentId, section, refresh }: { data: Boo
           title={t("把「{name}」改回草稿？", { name: original.name })}
           description={(() => {
             const { parents } = unpublishImpact(original, data.resources);
-            const base = t("改回草稿后，除了它的所有者和有管理权限的人，其他成员不能再用它开始新会话，首页也不再显示它；已有的会话不受影响。");
+            const base = t("改回草稿后，只有能编辑它的人可以用它开始新会话，只能查看它的成员首页上不再显示它；已有的会话不受影响。");
             const extra = parents === 1 ? t("另有 1 个 Agent 把它作为子 Agent，这个委派不受影响。") : parents > 1 ? t("另有 {n} 个 Agent 把它作为子 Agent，这些委派不受影响。", { n: parents }) : "";
             return base + extra;
           })()}

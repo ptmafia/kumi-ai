@@ -25,7 +25,7 @@ import { canStartWith } from "@/features/agents/publish";
 export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?: string; refresh: () => Promise<void> }) {
   const ws = data.workspace.id;
   const canEdit = canEditRole(data.workspace.role);
-  // 草稿只有有管理权限的人能用它开始会话（发布规范）：首页只列我能用的
+  // 草稿只有能编辑它的人能用它开始会话（发布规范）：首页只列我能用的
   const agents = data.resources.filter((r) => r.kind === "agent" && canStartWith(r as Resource<AgentConfig>)) as Resource<AgentConfig>[];
   // 没有「上次用的」时选团队推荐，构建助手不当默认（走查 K-20）
   const defaults = { recommendedAgentId: data.recommendedAgentId, builderIds: builderAgentIds(data.settings) };

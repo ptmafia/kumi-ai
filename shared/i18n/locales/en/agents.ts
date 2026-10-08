@@ -310,11 +310,9 @@ const dict: Record<string, string> = {
   "用已保存的配置开始会话": "Start a conversation with the saved settings",
   "status::已发布": "Published",
   "发布「{name}」？": "Publish \"{name}\"?",
-  "发布后，工作空间里能看到它的成员都能在首页选它开始会话。草稿期间只有它的所有者和有管理权限的人能用。": "Once published, members who can see it can pick it on Home and start conversations. While it's a draft, only its owner and people with manage access can use it.",
   "发布失败：": "Couldn't publish: ",
   "已发布「{name}」": "Published \"{name}\"",
   "把「{name}」改回草稿？": "Change \"{name}\" back to a draft?",
-  "改回草稿后，除了它的所有者和有管理权限的人，其他成员不能再用它开始新会话，首页也不再显示它；已有的会话不受影响。": "As a draft, only its owner and people with manage access can start new conversations with it, and it no longer appears on other members' Home. Existing conversations aren't affected.",
   "另有 1 个 Agent 把它作为子 Agent，这个委派不受影响。": " 1 other agent uses it as a sub-agent; that delegation isn't affected.",
   "另有 {n} 个 Agent 把它作为子 Agent，这些委派不受影响。": " {n} other agents use it as a sub-agent; those delegations aren't affected.",
   "改回草稿": "Change to draft",
@@ -327,5 +325,7 @@ const dict: Record<string, string> = {
   "还没选模型：在「模型与运行」里选一个模型连接": "No model selected: choose a model connection in \"Model & run\"",
   "所选的模型连接已被删除：在「模型与运行」里重新选择": "The selected model connection was deleted: choose another in \"Model & run\"",
   "还不能发布：{items}": "Can't publish yet: {items}",
+  "发布后，工作空间里能看到它的成员都能在首页选它开始会话。草稿期间只有能编辑它的人可以用。": "Once published, members who can see it can pick it on Home and start conversations. While it's a draft, only people who can edit it can use it.",
+  "改回草稿后，只有能编辑它的人可以用它开始新会话，只能查看它的成员首页上不再显示它；已有的会话不受影响。": "As a draft, only people who can edit it can start new conversations with it, and it disappears from Home for members who can only view it. Existing conversations aren't affected.",
 };
 export default dict;

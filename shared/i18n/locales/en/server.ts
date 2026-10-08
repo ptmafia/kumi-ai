@@ -442,6 +442,6 @@ const dict: Record<string, string> = {
   "kumi-app.json 不合法：权限 {permission} 里的集成标识只能用小写字母、数字和 -，以字母开头，2–40 个字符": "Invalid kumi-app.json: the integration ID in permission {permission} may only contain lowercase letters, digits and -, must start with a letter, and be 2–40 characters",
   "以你的身份调用系统集成（{slug}）": "Call an integration as you ({slug})",
   "你没有权限查看这个会话，可以请 {owner} 分享给你": "You don't have access to this conversation. Ask {owner} to share it with you",
-  "这个 Agent 还是草稿，发布后其他成员才能用它开始会话": "This agent is still a draft. Other members can start conversations with it once it's published",
+  "这个 Agent 还是草稿，发布后才能用它开始会话": "This agent is still a draft. You can start conversations with it once it's published",
 };
 export default dict;

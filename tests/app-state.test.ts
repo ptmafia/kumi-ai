@@ -122,8 +122,8 @@ test("searchEverything：空查询返回最近 5 个未归档会话与全部 Age
   const r = searchEverything(data, "  ");
   assert.equal(r.sessions.length, 5);
   assert.equal(r.agents.length, 6);
-  // 草稿只列我有管理权限的（发布规范）
-  const drafts = { sessions: [], resources: [{ id: "d1", kind: "agent", name: "D1", permission: "edit", data: {} }, { id: "d2", kind: "agent", name: "D2", permission: "manage", data: {} }] } as any;
+  // 草稿只列我能编辑的（发布规范）：只能查看的看不到草稿
+  const drafts = { sessions: [], resources: [{ id: "d1", kind: "agent", name: "D1", permission: "view", data: {} }, { id: "d2", kind: "agent", name: "D2", permission: "edit", data: {} }] } as any;
   assert.deepEqual(searchEverything(drafts, "").agents.map((x) => x.id), ["d2"]);
 });
 

@@ -1,7 +1,8 @@
 /**
  * Agent 的「草稿 / 已发布」（走查 K-28 重做，统一规范）：发布是明确的操作——页头「发布」按钮 + 发布前检查 + 写清影响的确认；
  * 已发布后菜单里「改回草稿」+ 影响说明；「保存」只保存内容，「基本信息」里没有状态单选。
- * 实际行为：草稿只有它的所有者和有管理权限的人能用它开始会话（首页也只给他们显示）；发布后看得到它的成员都能用。
+ * 实际行为：草稿只有对它有编辑权限的人（含管理权限与工作空间所有者）能用它开始会话（首页也只给他们显示）；
+ * 发布后看得到它的成员都能用。
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -33,10 +34,11 @@ test("unpublishImpact：写出把它当子 Agent 的父 Agent 数", () => {
   assert.equal(unpublishImpact(agent({ status: "ready" }), []).parents, 0);
 });
 
-test("canStartWith：已发布的谁都能用；草稿只有有管理权限的人能用", () => {
-  assert.equal(canStartWith(agent({ status: "ready" })), true);
-  assert.equal(canStartWith({ ...agent(), permission: "edit" }), false);
+test("canStartWith：已发布的看得到就能用；草稿要对它有编辑权限（含管理）", () => {
+  assert.equal(canStartWith({ ...agent({ status: "ready" }), permission: "view" }), true);
+  assert.equal(canStartWith({ ...agent(), permission: "edit" }), true);
   assert.equal(canStartWith(agent()), true);
+  assert.equal(canStartWith({ ...agent(), permission: "view" }), false);
 });
 
 const header = (over: any = {}) =>

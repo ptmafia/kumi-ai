@@ -1,7 +1,7 @@
 /**
  * Agent 发布 / 改回草稿的服务端（统一规范）：POST /agents/:id/publish 做与前端一致的检查、写审计；
  * POST /agents/:id/unpublish 改回草稿；「保存」（PUT /resources）不改状态；新建的 Agent 一律是草稿；
- * 草稿只有有管理权限的人能用它开始会话。
+ * 草稿只有对它有编辑权限的人能用它开始会话（Agent 默认全员可编辑，编辑者之间能一起调试；只能查看的人只用已发布的）。
  */
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
@@ -23,7 +23,8 @@ const { addMember } = await import("./helpers/apps.ts");
 const ws = "ws_agent_publish";
 const { ctx: owner } = await seedWorkspace({ workspaceId: ws, userId: "u_ap_owner", name: "AP" });
 await addMember(ws, "u_ap_editor", "editor");
-for (const u of ["u_ap_owner", "u_ap_editor"]) await insertRow("auth_sessions", { token: sha(`tok_${u}`), userId: u, expiresAt: Date.now() + 3600_000 });
+await addMember(ws, "u_ap_reader", "editor");
+for (const u of ["u_ap_owner", "u_ap_editor", "u_ap_reader"]) await insertRow("auth_sessions", { token: sha(`tok_${u}`), userId: u, expiresAt: Date.now() + 3600_000 });
 const call = async (user: string, path: string, method = "GET", body?: unknown) => {
   const r = await fetch(base + "/api" + path, { method, headers: { cookie: `kumi_session=tok_${user}`, "x-workspace-id": ws, "content-type": "application/json", origin: base }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
   return { status: r.status, body: (await r.json().catch(() => null)) as any };
@@ -55,12 +56,15 @@ test("发布：没选模型时列出缺什么、不能发布；齐了才发布�
   assert.ok(actions.includes("agent.publish") && actions.includes("agent.unpublish"), JSON.stringify(actions.slice(0, 5)));
 });
 
-test("草稿只有有管理权限的人能用它开始会话；发布后编辑者也能用", async () => {
+test("草稿：能编辑它的人都能用它开始会话；只能查看的人要等发布", async () => {
   const a = (await call("u_ap_owner", "/resources", "POST", { kind: "agent", name: "客服助手", data: agentData() })).body;
   assert.equal((await call("u_ap_owner", "/sessions", "POST", { agentId: a.id })).status, 201, "所有者能用草稿");
-  const denied = await call("u_ap_editor", "/sessions", "POST", { agentId: a.id });
+  assert.equal((await call("u_ap_editor", "/sessions", "POST", { agentId: a.id })).status, 201, "Agent 默认全员可编辑：编辑者能一起调试草稿");
+  // 只给 reader 查看权限（模拟「只用不建」的人）
+  assert.equal((await call("u_ap_owner", `/assets/${a.id}/sharing`, "PUT", { visibility: "private", grants: [{ userId: "u_ap_reader", permission: "view" }] })).status, 200);
+  const denied = await call("u_ap_reader", "/sessions", "POST", { agentId: a.id });
   assert.equal(denied.status, 403);
   assert.match(denied.body.error, /草稿/);
   await call("u_ap_owner", `/agents/${a.id}/publish`, "POST", {});
-  assert.equal((await call("u_ap_editor", "/sessions", "POST", { agentId: a.id })).status, 201);
+  assert.equal((await call("u_ap_reader", "/sessions", "POST", { agentId: a.id })).status, 201, "发布后只能查看的人也能用");
 });

@@ -1058,9 +1058,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           await json(req, 5000),
         );
         requireAgentScope(ctx, b.agentId);
-        // 草稿只有有管理权限的人能用它开始会话（含调试）；发布后看得到它的成员都能用
+        // 草稿只有对它有编辑权限的人（含管理）能用它开始会话（含调试）；发布后看得到它的成员都能用
         const agent = await resource(ctx, b.agentId, "agent");
-        if (agent.data?.status !== "ready" && agent.permission !== "manage") fail(403, "这个 Agent 还是草稿，发布后其他成员才能用它开始会话");
+        if (agent.data?.status !== "ready" && agent.permission !== "edit" && agent.permission !== "manage") fail(403, "这个 Agent 还是草稿，发布后才能用它开始会话");
         return send(
           res,
           wireSession(await createSession(ctx, b.agentId, b.name || translate(requestLocale(req), NEW_SESSION_NAME))),

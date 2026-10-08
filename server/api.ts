@@ -105,6 +105,7 @@ import {
 } from "./engine/wiring";
 import { openSessionStore, deleteSessionStorage } from "./engine/sessions";
 import { readSessionDetail, readEntryImage, historyWindow, subRunsFor } from "./engine/session-read";
+import { cardActionInput } from "./engine/cards/actions";
 import { builtinSkillCommands } from "./engine/builtin-skills";
 import { registerBuild } from "./engine/apps/builds";
 import { log } from "./log";
@@ -348,6 +349,23 @@ async function activePublicLinkCount(workspaceId: string): Promise<number> {
 
 /** 系统集成的 OAuth 回调地址：发起授权与界面显示都用它（KUMI_PUBLIC_URL 优先，否则按请求的 Host） */
 const integrationRedirectUri = (req: IncomingMessage) => `${publicBaseUrl(req)}/api/integrations/oauth/callback`;
+
+/** 卡片动作的请求体（shared/card-action.ts）：状态里的 id 由服务端按卡片校验 */
+const cardActionSchema = z
+  .object({
+    stepId: z.string().min(1).max(200),
+    actionId: z.string().min(1).max(64),
+    state: z
+      .object({
+        selected: z.array(z.string().max(64)).max(200).optional(),
+        scores: z.record(z.number()).optional(),
+        comments: z.record(z.string().max(2000)).optional(),
+        decisions: z.record(z.enum(["accept", "ignore"])).optional(),
+      })
+      .strict()
+      .default({}),
+  })
+  .strict();
 
 export async function handleApi(req: IncomingMessage, res: ServerResponse) {
   try {
@@ -1337,8 +1355,10 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
               attachments: z.array(z.string().regex(/^up_[a-f0-9]{20}$/)).max(8).optional(),
               // 会话里 @ 的资产（server/engine/references.ts）：用发送人的权限校验，内容写进这条消息、引用写进会话的引用范围
               references: z.array(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)).max(REFERENCE_MAX_COUNT).optional(),
+              // 卡片动作（交互卡片 §3.6）：用户在卡片上的选择连同按钮发给 Agent；input 可以补一句话
+              cardAction: cardActionSchema.optional(),
             })
-            .refine((v) => [v.input, v.skill, v.template].filter((x) => x !== undefined).length >= 1, {
+            .refine((v) => [v.input, v.skill, v.template, v.cardAction].filter((x) => x !== undefined).length >= 1, {
               message: msg("需要 input、skill 或 template 之一"),
             })
             .refine((v) => !(v.skill && v.template) && !(v.input && v.template), {
@@ -1352,11 +1372,17 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             })
             .refine((v) => !v.references?.length || (v.input !== undefined && !v.skill && !v.template), {
               message: msg("引用只能随普通消息发送，不能配合模板或技能命令"),
+            })
+            .refine((v) => !v.cardAction || (!v.skill && !v.template && !v.images?.length && !v.files?.length && !v.attachments?.length && !v.references?.length), {
+              message: msg("卡片动作只能单独发送，或带一句补充说明"),
             }),
           // 附件合计上限 40 MB，base64 膨胀后约 54 MB
           await json(req, 60 * 1024 * 1024),
         );
-        const request: RunRequest = b.template
+        const cardText = b.cardAction ? await cardActionInput(ctx, s.id, b.cardAction, b.input, requestLocale(req)) : null;
+        const request: RunRequest = cardText !== null
+          ? { kind: "prompt", text: cardText }
+          : b.template
           ? { kind: "template", name: b.template, ...(b.args ? { args: b.args } : {}) }
           : b.skill
             ? { kind: "skill", name: b.skill, ...(b.input ? { additionalInstructions: b.input } : {}) }
@@ -1397,15 +1423,23 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         return send(res, (await cancelKumiRun(ctx, r.id)));
       if (method === "POST" && parts[2] === "steer") {
         const b = parse(
-          z.object({
-            input: z.string().trim().min(1).max(4000),
-            mode: z.enum(["steer", "followUp", "nextRun"]).optional(),
-          }),
+          z
+            .object({
+              input: z.string().trim().min(1).max(4000).optional(),
+              mode: z.enum(["steer", "followUp", "nextRun"]).optional(),
+              // 运行中点了卡片按钮：排进 nextRun（本次运行结束后作为新一轮开始）
+              cardAction: cardActionSchema.optional(),
+            })
+            .refine((v) => v.input !== undefined || v.cardAction !== undefined, { message: msg("需要 input 或 cardAction") }),
           await json(req, 20000),
         );
+        if (b.cardAction) {
+          const text = await cardActionInput(ctx, r.sessionId, b.cardAction, b.input, requestLocale(req));
+          return send(res, await steerKumiRun(ctx, r.id, text, "nextRun"));
+        }
         return send(
           res,
-          await steerKumiRun(ctx, r.id, b.input, b.mode ?? "steer"),
+          await steerKumiRun(ctx, r.id, b.input!, b.mode ?? "steer"),
         );
       }
       if (method === "GET" && parts[2] === "spans") return send(res, { spans: await readSpans(ctx, r.id) });

@@ -16,3 +16,13 @@ type Block = { type?: string; text?: unknown };
 export function stripMarkerBlocks<T extends Block>(content: T[]): T[] {
   return content.filter((b) => !(b && b.type === "text" && (isStepMarker(b.text) || isEditNote(b.text))));
 }
+
+/** 工具结果的正文：只取文本块，去掉步骤标记与修改说明 */
+export function resultText(content: unknown): string {
+  if (!Array.isArray(content)) return typeof content === "string" ? content : "";
+  return content
+    .filter((b: any) => b && b.type === "text" && !isStepMarker(b.text) && !isEditNote(b.text))
+    .map((b: any) => String(b.text ?? ""))
+    .join("\n")
+    .trim();
+}

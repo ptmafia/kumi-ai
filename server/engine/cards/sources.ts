@@ -8,7 +8,7 @@ import { openSessionStore } from "../sessions";
 import { rootRunOf } from "../run-tree";
 import type { ToolContext } from "../tools";
 import type { StepSource } from "../../../shared/cards/resolve.ts";
-import { isEditNote, isStepMarker } from "../../../shared/step-marker.ts";
+import { resultText } from "../../../shared/step-marker.ts";
 
 export const SHOW_CARD = "show_card";
 
@@ -16,15 +16,7 @@ type ToolResultEntry = { toolCallId: string; toolName: string; isError: boolean;
 
 const URL_RE = /https:\/\/[^\s"'<>)\]\\]+/g;
 
-/** 结果正文：只取文本块，去掉步骤标记与修改说明 */
-export function resultText(content: unknown): string {
-  if (!Array.isArray(content)) return typeof content === "string" ? content : "";
-  return content
-    .filter((b: any) => b && b.type === "text" && !isStepMarker(b.text) && !isEditNote(b.text))
-    .map((b: any) => String(b.text ?? ""))
-    .join("\n")
-    .trim();
-}
+export { resultText };
 
 function parse(text: string): unknown {
   const t = text.trim();

@@ -9,6 +9,9 @@ export const BIG_TEXT_COLUMNS: ReadonlyArray<readonly [string, string]> = [
   ["events", "data"],
   ["actions", "args"],
   ["actions", "result"],
+  ["actions", "preview"],
+  ["actions", "editedArgs"],
+  ["actions", "answer"],
   ["asset_versions", "snapshot"],
   ["assets", "summary"],
   ["asset_agents", "config"],
@@ -22,6 +25,7 @@ export const BIG_TEXT_COLUMNS: ReadonlyArray<readonly [string, string]> = [
   ["asset_files", "entries"],
   ["asset_apps", "data"],
   ["asset_messages", "content"],
+  ["asset_messages", "card"],
   ["asset_templates", "prompt"],
   ["asset_templates", "iconData"],
   ["asset_evalsets", "cases"],
@@ -86,7 +90,7 @@ export type ConfigDetailRow = { id: string; config: string; secret: string | nul
 export type PageDetailRow = { id: string; content: string; agentId: string; sessionId: string };
 export type FileDetailRow = { id: string; fileName: string; mimeType: string; size: number; sha: string; entries: string | null; agentId: string; sessionId: string };
 export type AppDetailRow = { id: string; nameKey: string; scriptName: string; data: string };
-export type MessageDetailRow = { id: string; content: string; sessionId: string; entryId: string; agentId: string };
+export type MessageDetailRow = { id: string; content: string; sessionId: string; entryId: string; agentId: string; card?: string | null };
 /** 团队应用模板（docs/superpowers/specs/2026-10-07-app-creation-design.md §5）：起步说明 + 源码快照 */
 export type TemplateDetailRow = { id: string; prompt: string; sourceSha: string; sourceAppId: string; sourceVersion: number; iconData: string };
 /** 评估集（docs/superpowers/specs/2026-10-07-agent-eval-design.md §3）：用例 JSON */
@@ -145,7 +149,8 @@ export type SessionRow = { id: string; workspaceId: string; agentId: string; nam
 export type RunRow = { id: string; workspaceId: string; sessionId: string; status: string; mode: string; snapshot: string; inputTokens: number; outputTokens: number; turns: number; toolCalls: number; error: string | null; createdAt: number; finishedAt: number | null; lane: string | null; parentRunId: string | null; parentToolCallId: string | null; cost: number; instanceId: string | null; heartbeatAt: number | null };
 export type MessageRow = { seq: number; id: string; workspaceId: string; sessionId: string; runId: string; role: string; content: string; data: string; createdAt: number };
 export type EventRow = { id: number; workspaceId: string; runId: string; type: string; data: string; createdAt: number };
-export type ActionRow = { id: string; workspaceId: string; runId: string; toolCallId: string; name: string; args: string; status: string; result: string | null; createdAt: number; updatedAt: number; decidedBy: string | null; reason: string | null };
+/** kind：approval（工具确认）/ question（ask_user）；preview / editedArgs / answer 见迁移 1758000029000-InteractiveUi */
+export type ActionRow = { id: string; workspaceId: string; runId: string; toolCallId: string; name: string; args: string; status: string; result: string | null; createdAt: number; updatedAt: number; decidedBy: string | null; reason: string | null; kind?: string; preview?: string | null; editedArgs?: string | null; answer?: string | null };
 export type ApiKeyRow = { id: string; workspaceId: string; userId: string; name: string; hash: string; role: string; agentIds: string; createdAt: number; lastUsedAt: number | null; expiresAt: number | null; revokedAt: number | null };
 /** data：发起方自己的附加数据（JSON 文本，可空），例如系统集成的 OAuth 存 PKCE verifier 与授权范围 */
 export type OAuthStateRow = { state: string; workspaceId: string; resourceId: string; userId: string; expiresAt: number; data?: string | null };
@@ -486,7 +491,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
   });
   AssetMessages = new EntitySchema<MessageDetailRow>({
     name: "asset_messages",
-    columns: { id: key({ primary: true, length: 64 }), content: big({ nullable: false }), sessionId: key({ nullable: false, length: 64 }), entryId: key({ nullable: false, length: 64 }), agentId: key({ nullable: false, length: 64 }) },
+    columns: { id: key({ primary: true, length: 64 }), content: big({ nullable: false }), sessionId: key({ nullable: false, length: 64 }), entryId: key({ nullable: false, length: 64 }), agentId: key({ nullable: false, length: 64 }), card: big({ nullable: true }) },
   });
   AssetTemplates = new EntitySchema<TemplateDetailRow>({
     name: "asset_templates",
@@ -726,6 +731,10 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       updatedAt: ms({ nullable: false }),
       decidedBy: text({ nullable: true }),
       reason: text({ nullable: true }),
+      kind: key({ nullable: false, length: 16, default: "approval" }),
+      preview: big({ nullable: true }),
+      editedArgs: big({ nullable: true }),
+      answer: big({ nullable: true }),
     },
     indices: [{ name: "idx_actions_run", columns: ["runId"] }],
   });

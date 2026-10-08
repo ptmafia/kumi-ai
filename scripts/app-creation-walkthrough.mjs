@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { startFakeCloudflare } from "../tests/helpers/fake-cloudflare.ts";
+import { walkthroughEnv } from "./walkthrough-env.mjs";
 
 const CHROME = process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 if (!existsSync("dist/server.js")) throw new Error("先运行 npm run build");
@@ -25,8 +26,7 @@ await new Promise((r) => probe.close(r));
 const base = `http://127.0.0.1:${port}`;
 const dataDir = mkdtempSync(join(tmpdir(), "kumi-appwalk-"));
 const server = spawn(process.execPath, ["dist/server.js", "--production"], {
-  env: {
-    ...process.env,
+  env: walkthroughEnv({
     HOST: "127.0.0.1",
     PORT: String(port),
     DATA_DIR: dataDir,
@@ -38,7 +38,7 @@ const server = spawn(process.execPath, ["dist/server.js", "--production"], {
     CF_API_TOKEN: CF.token,
     CF_PUBLISH_NAMESPACE: CF.namespace,
     CF_PUBLISH_URL_TEMPLATE: "https://{name}.apps.example.com/",
-  },
+  }),
   stdio: ["ignore", "pipe", "pipe"],
 });
 let logs = "";

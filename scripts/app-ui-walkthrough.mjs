@@ -150,7 +150,8 @@ try {
   });
   const page = await ctx.newPage();
   page.on("pageerror", (e) => errors.push(`[页面错误] ${e}`));
-  page.on("console", (m) => m.type() === "error" && !/status of (400|401|403|404|409)|ERR_/.test(m.text()) && errors.push(`[console] ${m.text()}`));
+  // 外部 MCP 一节故意让内层界面访问没声明的地址，CSP 拦下时浏览器报的错正是预期
+  page.on("console", (m) => m.type() === "error" && !/status of (400|401|403|404|409)|ERR_|https:\/\/example\.org\//.test(m.text()) && errors.push(`[console] ${m.text()}`));
   const api = (method, path, body) =>
     page.evaluate(
       async ({ method, path, body }) => {

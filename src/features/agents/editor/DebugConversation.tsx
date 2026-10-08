@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useActionCardInView } from "../../conversation/useActionCardInView";
 import { ArrowDown, CircleAlert, MessageSquareOff } from "lucide-react";
 import type { AgentConfig, Bootstrap, Resource } from "../../../../shared/types";
 import { EmptyState } from "@/components/EmptyState";
@@ -56,6 +57,8 @@ export function DebugConversation({
   // 稳定引用：资产浮层的 Esc 监听不随每个流式 token 重新注册（与 ConversationPage 的 M9 相同）
   const closeArtifact = useCallback(() => setOpen(null), []);
   const { atBottom, scrollToBottom } = useStickToBottom(scrollEl);
+  // 确认卡 / 提问卡的按钮栏吸在底部时，不让「回到最新」盖住它
+  const actionCardInView = useActionCardInView(scrollEl);
 
   const { hasHistory, running, lastInput } = debugStatusOf(c.live);
   useEffect(() => onStatus({ hasHistory, running, lastInput }), [hasHistory, running, lastInput, onStatus]);
@@ -119,7 +122,7 @@ export function DebugConversation({
         <Transcript variant="panel" {...c.transcript} activeArtifact={open?.url ?? open?.content} onOpenArtifact={setOpen} />
       </div>
       <div className="relative shrink-0 px-4 pb-3">
-        {!atBottom && (
+        {!atBottom && !actionCardInView && (
           <Button variant="secondary" size="sm" className="absolute -top-10 left-1/2 -translate-x-1/2" onClick={scrollToBottom}>
             <ArrowDown />
             {t("回到最新")}

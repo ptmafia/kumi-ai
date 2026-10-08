@@ -118,7 +118,7 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 界面、服务端错误与新工作空间的示例内容支持简体中文（源语言）、English、日本語（[设计](superpowers/specs/2026-10-07-i18n-design.md)）。
 gettext 式：中文源文案就是键——前端 `t("删除「{name}」？", { name })`（`src/lib/i18n.ts`），服务端 `fail(409, "请先在 {names} 中解除绑定", { names })`；
 译文按模块放在 `shared/i18n/locales/{en,ja}/<模块>.ts`，缺译回落中文。同一句中文在不同位置意思不同时用「语境::原文」区分（`t("kind::工具")`）。
-语言：账号上保存的（`users.locale`，个人菜单切换）→ 本机 → 浏览器语言（zh / ja，其余 en）；切换后整页刷新。前端每个请求带 `x-locale`，服务端按它（其次 Accept-Language，再次中文）渲染错误信息。
+语言：账号上保存的（`users.locale`，账号菜单的「语言」切换）→ 本机 → 浏览器语言（zh / ja，其余 en）；切换后整页刷新。前端每个请求带 `x-locale`，服务端按它（其次 Accept-Language，再次中文）渲染错误信息。
 服务端写进运行记录的固定句子（中断原因、排队提示）保持中文原文，前端显示时翻译（`src/features/conversation/serverText.ts`）。
 新增文案：照写中文并包进 `t()`，在两个语言的字典里补上译文；`tests/i18n.test.ts` 会检查缺译、多余的键、占位符与漏包的中文，`node --import tsx scripts/i18n-report.ts <路径>` 列出某个目录的缺口，`node scripts/i18n-walkthrough.mjs` 三种语言各走一遍界面。
 

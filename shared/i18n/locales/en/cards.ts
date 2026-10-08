@@ -150,5 +150,6 @@ const dict: Record<string, string> = {
   "多版文案怎么让你挑、什么时候请同事评审、评审意见回来后怎么改。": "How to let you choose between versions, when to ask colleagues for a review, and how to revise after feedback.",
   "活动 brief": "Campaign brief",
   "信息不全时用一张表单问齐目标、预算、时间、人群和渠道，再写 brief。": "When details are missing, ask for the goal, budget, dates, audience and channels in one form, then write the brief.",
+  "chart::其他": "Other",
 };
 export default dict;

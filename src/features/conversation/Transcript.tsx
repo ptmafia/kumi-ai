@@ -429,7 +429,7 @@ export function Transcript(p: TranscriptProps) {
   const cardEnv = useMemo<CardEnv>(() => ({ sessionId: p.sessionId, readOnly: !canEdit || !!p.archived, onOpenStep: openStep }), [p.sessionId, canEdit, p.archived]);
   return (
     <CardEnvContext.Provider value={cardEnv}>
-    <div data-transcript={p.variant} className={cn("flex flex-col", LAYOUT[p.variant])}>
+    <div className={cn("flex flex-col", LAYOUT[p.variant])} data-transcript={p.variant}>
       {turns.map((t) => (
         <TurnView
           key={t.id}

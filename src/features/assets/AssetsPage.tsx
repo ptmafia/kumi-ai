@@ -11,7 +11,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { EmptyState } from "@/components/EmptyState";
 import { FilterChips } from "@/components/FilterChips";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { PageHeader, FilterRow } from "@/components/PageHeader";
+import { PageHeader, FilterRow, useStickyBelow } from "@/components/PageHeader";
 import { SearchInput } from "@/components/SearchInput";
 import { ComboboxPanel } from "@/components/Combobox";
 import { Button } from "@/components/ui/button";
@@ -195,6 +195,8 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
 
   const items = listing.status === "ready" ? listing.items : [];
   const listRef = useRef<HTMLUListElement>(null);
+  // 表头高度算进滚动容器的 scroll-padding：Tab 到某一行时它停在表头下面
+  const stickyHead = useStickyBelow<HTMLDivElement>();
   const virtual = useVirtualRows(scroller, listRef, items.length);
   const me = { userId: data.user.id, role: data.workspace.role };
   return (
@@ -299,7 +301,7 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
       ) : (
         <div className="mx-4 md:mx-8 mt-1 mb-8 rounded-lg border border-border-soft bg-surface">
           {/* 表头（日文评审 #24）：滚动时贴在顶部；顺序由服务端决定（目录在前、其余按更新时间倒序） */}
-          <div aria-hidden className="sticky top-(--page-header-h) z-10 flex items-center gap-3 rounded-t-lg border-b border-divider bg-surface px-4 py-2 text-caption font-medium text-ink-3">
+          <div ref={stickyHead} aria-hidden className="sticky top-(--page-header-h) z-10 flex items-center gap-3 rounded-t-lg border-b border-divider bg-surface px-4 py-2 text-caption font-medium text-ink-3">
             <span className="w-4 shrink-0" />
             <span className="min-w-0 flex-1">{t("名称")}</span>
             <span className="hidden w-28 shrink-0 min-[1100px]:block">{t("所有者")}</span>
@@ -322,7 +324,7 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
             const time = trashed ? item.deletedAt! : item.updatedAt;
             const noCandidates = !!people && transferCandidates(people, item.ownerId).length === 0;
             return (
-              <li key={item.id} data-row {...virtual.focusProps(index)} className="flex scroll-mt-9 items-center gap-3 border-b border-divider px-4 py-2.5 last:border-b-0">
+              <li key={item.id} data-row {...virtual.focusProps(index)} className="flex items-center gap-3 border-b border-divider px-4 py-2.5 last:border-b-0">
                 <Icon aria-hidden className="size-4 shrink-0 text-ink-3" />
                 <span className="flex min-w-0 flex-1 flex-col">
                   {trashed ? (

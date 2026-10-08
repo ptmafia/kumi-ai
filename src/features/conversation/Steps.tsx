@@ -111,7 +111,7 @@ export const StepGroup = memo(function StepGroup({ steps, live }: { steps: Step[
       stopped ? t("{n} 个未完成", { n: stopped }) : "",
     ].filter(Boolean);
     return (
-      <div data-step-group-ids={steps.map((s) => s.id).join(" ")} className="flex flex-col gap-0.5 self-start" data-step-status={sum.failed ? "error" : undefined}>
+      <div data-step-group-ids={steps.map((s) => s.id).join(" ")} className="flex max-w-full min-w-0 flex-col gap-0.5 self-start" data-step-status={sum.failed ? "error" : undefined}>
         <button
           type="button"
           aria-expanded={false}

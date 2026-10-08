@@ -214,7 +214,17 @@ function geometry() {
   if (se.scrollWidth > se.clientWidth + 1) bad.push(`页面横向滚动 ${se.scrollWidth}>${se.clientWidth}`);
   const col = document.querySelector("[data-transcript]");
   if (!col) return ["找不到会话正文列"];
-  if (col.scrollWidth > col.clientWidth + 1) bad.push(`正文列横向溢出 ${col.scrollWidth}>${col.clientWidth}`);
+  const colBox0 = col.getBoundingClientRect();
+  /** 超出正文列右边的元素（最深的几个），方便定位 */
+  const offenders = () =>
+    [...col.querySelectorAll("*")]
+      .map((el) => ({ el, right: el.getBoundingClientRect().right }))
+      .filter((x) => x.right > colBox0.right + 1)
+      .sort((a, b) => b.right - a.right)
+      .slice(0, 4)
+      .map(({ el, right }) => `${el.tagName.toLowerCase()}.${String(el.getAttribute("class") ?? "").split(" ").slice(0, 4).join(".")}「${(el.textContent || "").trim().slice(0, 24)}」→${Math.round(right)}`)
+      .join(" ; ");
+  if (col.scrollWidth > col.clientWidth + 1) bad.push(`正文列横向溢出 ${col.scrollWidth}>${col.clientWidth}：${offenders()}`);
   let scroller = col.parentElement;
   while (scroller && getComputedStyle(scroller).overflowY === "visible") scroller = scroller.parentElement;
   if (scroller && scroller.scrollWidth > scroller.clientWidth + 1) bad.push(`会话滚动区横向溢出 ${scroller.scrollWidth}>${scroller.clientWidth}`);
@@ -265,12 +275,13 @@ server.stdout.on("data", (d) => (logs += d));
 server.stderr.on("data", (d) => (logs += d));
 for (let i = 0; i < 150 && !logs.includes(base); i++) await new Promise((r) => setTimeout(r, 100));
 
-const VIEWPORTS = [
+const ALL_VIEWPORTS = [
   { name: "1280x800", width: 1280, height: 800 },
   { name: "1280x640", width: 1280, height: 640 },
   { name: "narrow", width: 390, height: 844 },
 ];
-const LOCALES = ["zh", "en", "ja"];
+const VIEWPORTS = ALL_VIEWPORTS.filter((v) => !process.env.CARDS_WALK_VIEWPORTS || process.env.CARDS_WALK_VIEWPORTS.split(",").includes(v.name));
+const LOCALES = (process.env.CARDS_WALK_LOCALES || "zh,en,ja").split(",");
 const errors = [];
 let shots = 0;
 let checks = 0;
@@ -280,7 +291,8 @@ try {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "zh-CN" });
   const page = await ctx.newPage();
   page.on("pageerror", (e) => errors.push(`[页面错误] ${e}`));
-  page.on("console", (m) => m.type() === "error" && !/status of (400|401|403|404|409)|Content Security Policy|ERR_/.test(m.text()) && errors.push(`[console] ${m.text()}`));
+  // 邮件 HTML 在无脚本的沙箱里：浏览器报「Blocked script execution」正是预期
+  page.on("console", (m) => m.type() === "error" && !/status of (400|401|403|404|409)|Content Security Policy|ERR_|Blocked script execution in 'about:srcdoc'/.test(m.text()) && errors.push(`[console] ${m.text()}`));
   const api = (method, path, body) =>
     page.evaluate(
       async ({ method, path, body }) => {
@@ -415,16 +427,28 @@ try {
   await step("卡片动作：选两版、打星、批注后点按钮", async () => {
     await page.goto(base + `/#/c/${sid}`);
     await page.reload();
+    // 先像用户一样往上滚一下，离开「贴底跟随」，再滚到对比卡片
+    await page.locator("[data-transcript]").hover();
+    await page.mouse.wheel(0, -400);
+    await page.waitForTimeout(300);
     const compare = page.locator('[data-card="compare"]');
-    await compare.scrollIntoViewIfNeeded();
+    await compare.evaluate((el) => el.scrollIntoView({ block: "start" }));
+    await page.waitForTimeout(300);
+    const act = async (what, fn) => {
+      try {
+        await fn();
+      } catch (e) {
+        throw new Error(`${what}：${e.message.split("\n")[0]}`);
+      }
+    };
     const btn = compare.getByRole("button", { name: "用选中的版本" });
     if (!(await btn.isDisabled())) throw new Error("没选时按钮应该不可点");
-    await compare.getByText("先在卡片上选择，再点「用选中的版本」").waitFor();
-    await compare.getByRole("checkbox", { name: /选择「版本 2」/ }).click();
-    await compare.getByRole("checkbox", { name: /选择「版本 3」/ }).click();
-    await compare.getByRole("radio", { name: "4 星" }).first().click();
-    await compare.getByRole("button", { name: "写批注" }).nth(1).click();
-    await compare.getByRole("textbox").first().fill("语气再强一点");
+    await act("提示没选", () => compare.getByText("先在卡片上选择，再点「用选中的版本」").waitFor({ timeout: 5000 }));
+    await act("选版本 2", () => compare.getByRole("checkbox", { name: /选择「版本 2」/ }).click({ timeout: 5000 }));
+    await act("选版本 3", () => compare.getByRole("checkbox", { name: /选择「版本 3」/ }).click({ timeout: 5000 }));
+    await act("打星", () => compare.getByRole("radio", { name: "4 星" }).nth(1).click({ timeout: 5000 }));
+    await act("写批注", () => compare.getByRole("button", { name: "写批注" }).nth(1).click({ timeout: 5000 }));
+    await act("填批注", () => compare.getByRole("textbox").first().fill("语气再强一点", { timeout: 5000 }));
     await shot("卡片动作-点之前", compare);
     const before = bodies.length;
     await btn.click();
@@ -445,7 +469,8 @@ try {
     await page.getByRole("menuitem", { name: "存到资产库" }).click();
     await page.getByText("已存到资产库", { exact: false }).first().waitFor({ timeout: 10000 });
     await page.getByRole("button", { name: "查看" }).first().click();
-    await page.locator('[data-card="kpi"]').waitFor({ timeout: 10000 });
+    await page.waitForURL(/#\/(assets|a)\//, { timeout: 10000 }).catch(() => undefined);
+    await page.locator('[data-card="kpi"]').first().waitFor({ timeout: 10000 });
     await shot("资产详情-卡片");
   });
 
@@ -464,10 +489,20 @@ try {
         const card = page.locator("[data-approval]").first();
         await card.evaluate((el) => el.scrollIntoView({ block: "start" }));
         await page.waitForTimeout(150);
-        const allow = card.getByRole("button", { name: /^(允许执行|Allow|実行を許可|许可)/ }).first();
-        const box = await allow.boundingBox();
+        const allow = card.getByRole("button", { name: /^(允许执行|Allow|許可)$/ }).first();
+        const box = await allow.boundingBox({ timeout: 5000 });
         const vh = vp.height;
         if (!box || box.y < 0 || box.y + box.height > vh + 1) errors.push(`[确认-${label}-${l}-${vp.name}] 主按钮不在视口内（${box ? Math.round(box.y) : "无"} / ${vh}）`);
+        // 也不能被别的东西盖住（例如「回到最新」浮动按钮）
+        const covered = await allow.evaluate((b) => {
+          const r = b.getBoundingClientRect();
+          for (const [x, y] of [[r.left + 4, r.top + r.height / 2], [r.right - 4, r.top + r.height / 2]]) {
+            const hit = document.elementFromPoint(x, y);
+            if (hit && !b.contains(hit)) return hit.textContent?.trim().slice(0, 20) || hit.tagName;
+          }
+          return null;
+        });
+        if (covered) errors.push(`[确认-${label}-${l}-${vp.name}] 主按钮被「${covered}」盖住`);
         await shot(`确认-${label}-${l}-${vp.name}-按钮`);
       }
     }
@@ -479,7 +514,7 @@ try {
   };
   await step("确认卡：邮件（改主题与时间后执行）", () =>
     confirm("[确认 邮件] 把召回邮件发出去", "邮件", async (card, runId) => {
-      await card.getByText("48,210").waitFor({ timeout: 10000 });
+      await card.getByText("48,210").first().waitFor({ timeout: 10000 });
       await card.getByRole("button", { name: "修改" }).click();
       await card.getByLabel("主题").fill("【秋季大促】最后 3 天 · 满 300 减 80");
       await card.getByRole("button", { name: "修改后执行" }).waitFor();
@@ -517,7 +552,7 @@ try {
     await page.goto(base + `/#/c/${s}`);
     await page.reload();
     const card = page.locator("[data-approval]").first();
-    await card.getByText("50,000").waitFor({ timeout: 10000 });
+    await card.getByText("50,000").first().waitFor({ timeout: 10000 });
     await shot("确认-预算", card);
     await card.getByRole("button", { name: "拒绝" }).click();
     await waitRun(r.body.runId);

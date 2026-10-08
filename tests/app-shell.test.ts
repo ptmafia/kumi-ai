@@ -6,7 +6,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 // src/api.ts 在模块顶层读 localStorage；Node 里没有，先给一个空实现再加载外壳组件
 (globalThis as any).localStorage ??= { getItem: () => null, setItem: () => {} };
 const { SessionList } = await import("../src/app/SessionList.tsx");
-const { UserMenu } = await import("../src/app/UserMenu.tsx");
+const { AccountMenu } = await import("../src/app/AccountMenu.tsx");
+const { TooltipProvider } = await import("../src/components/ui/tooltip.tsx");
 const { ErrorBoundary } = await import("../src/app/ErrorBoundary.tsx");
 const { SessionBadges } = await import("../src/app/SessionBadges.tsx");
 
@@ -47,9 +48,13 @@ test("侧栏会话行用 SessionBadges 显示状态（调试会话不进「最�
   assert.match(html, /待审批/);
 });
 
-test("个人菜单按钮的可访问名称包含可见的用户名", () => {
-  const html = renderToStaticMarkup(h(UserMenu, { user: { id: "u", name: "走查员", email: "w@example.com" }, onSignedOut: () => {} }));
-  assert.match(html, /aria-label="个人菜单 · 走查员"/);
+test("账号行（个人菜单）的可访问名称包含可见的用户名；第二行是当前工作空间；收起时只有头像", () => {
+  const data = { ...boot([]), user: { id: "u", name: "走查员", email: "w@example.com" }, workspaces: [{ id: "w", name: "工作空间", role: "owner" }] } as any;
+  const html = renderToStaticMarkup(h(TooltipProvider, null, h(AccountMenu, { data, refresh: noop, onSignedOut: () => {} })));
+  assert.match(html, /aria-label="个人菜单 · 走查员"[\s\S]*>走查员<[\s\S]*>工作空间</);
+  const compact = renderToStaticMarkup(h(TooltipProvider, null, h(AccountMenu, { data, refresh: noop, onSignedOut: () => {}, compact: true })));
+  assert.match(compact, /aria-label="个人菜单 · 走查员"/);
+  assert.doesNotMatch(compact, />工作空间</);
 });
 
 test("页面错误边界：路由 hash 变了就重置，没变则保留错误", () => {

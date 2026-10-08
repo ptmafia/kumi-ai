@@ -63,7 +63,7 @@ export async function saveEvalSettings(ctx: Context, b: JudgeConfig): Promise<Ev
   return evalStatus(ctx);
 }
 
-const NO_JUDGE = msg("还没有可用的评判模型：先在「设置 → 模型连接」里添加一个模型连接");
+const NO_JUDGE = msg("还没有可用的评判模型：先在「工作空间设置 → 模型连接」里添加一个模型连接");
 async function resolveJudge(ctx: Context, override?: Partial<JudgeConfig>): Promise<JudgeConfig> {
   if (override?.providerId) {
     // 指定评判模型：按调用者自己的权限读（不能借评估用到看不到的模型连接）

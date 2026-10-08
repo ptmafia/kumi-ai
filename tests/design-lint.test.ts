@@ -9,6 +9,7 @@
  *   7. 旧页面与兼容层已经删除：没有文件再引用 .legacy-page、LegacyPage、legacyNavigate、components/common、style.css
  *   9. 对话框 / 抽屉底栏不自己排版：左侧辅助操作用 DialogFooter / SheetFooter 的 start（Drawer 的 footerStart），
  *      底栏里不写 ml-auto 占位、justify-between / justify-start、w-full 包一层（docs/ui-patterns.md「按钮位置」）
+ *  10. 动效时长只用 tokens：duration-fast / base / panel（与 animation-duration-*），不写 duration-150、duration-[250ms] 这类数字
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -382,5 +383,18 @@ test("规则 9：对话框 / 抽屉底栏的左右分区只用 start / footerSta
   for (const f of code.filter((x) => x.p.endsWith(".tsx") && !x.p.startsWith("src/components/ui/"))) {
     for (const part of footerSources(f.p, f.s)) if (FOOTER_LAYOUT.test(part.text)) bad.push(`${f.p}:${part.line}`);
   }
+  assert.deepEqual(bad, []);
+});
+
+const RAW_DURATION = /^(?:duration|animation-duration|delay)-(?:\d|\[)/;
+test("规则 10 的匹配器：拦住数字时长，放过 tokens", () => {
+  for (const t of ["duration-150", "hover:duration-200", "motion-safe:duration-[250ms]", "animation-duration-300"]) assert.ok(RAW_DURATION.test(utilityOf(t)), t);
+  for (const t of ["duration-fast", "motion-safe:duration-panel", "duration-base"]) assert.ok(!RAW_DURATION.test(utilityOf(t)), t);
+});
+
+test("规则 10：动效时长只用 duration-fast / base / panel（docs/ui-patterns.md「动效」）", () => {
+  const bad: string[] = [];
+  for (const f of code)
+    for (const { text, line } of stringLiterals(f.p, f.s)) for (const token of text.split(/\s+/).filter(Boolean)) if (RAW_DURATION.test(utilityOf(token))) bad.push(`${f.p}:${line}: ${token}`);
   assert.deepEqual(bad, []);
 });

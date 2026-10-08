@@ -96,7 +96,7 @@ export function Sidebar({
         <span className="ml-auto" />
         {/* 通知是铃铛，不占主菜单一行（有未读时红点带数量）；窄屏抽屉里不放——顶部栏已经有一个 */}
         {bell && <NotificationBell unread={data.unreadNotifications ?? 0} refresh={refresh} />}
-        <Button variant="ghost" size="icon-sm" aria-label={collapseLabel} onClick={onCollapse}>
+        <Button variant="ghost" size="icon-sm" aria-label={collapseLabel} data-sidebar-toggle onClick={onCollapse}>
           <PanelLeftClose />
         </Button>
       </div>

@@ -21,7 +21,7 @@ export function SheetOverlay({ className, ...props }: React.ComponentProps<typeo
   return (
     <SheetPrimitive.Overlay
       data-slot="sheet-overlay"
-      className={cn("fixed inset-0 z-50 bg-overlay data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0", className)}
+      className={cn("fixed inset-0 z-50 bg-overlay duration-base ease-standard data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0", className)}
       {...props}
     />
   );
@@ -41,7 +41,7 @@ export function SheetContent({
       <SheetPrimitive.Content
         data-slot="sheet-content"
         className={cn(
-          "fixed inset-y-0 z-50 flex h-full w-[min(480px,100vw)] flex-col bg-surface text-ink shadow-pop outline-none duration-180 data-[state=open]:animate-in data-[state=closed]:animate-out",
+          "fixed inset-y-0 z-50 flex h-full w-[min(480px,100vw)] flex-col bg-surface text-ink shadow-pop outline-none duration-base ease-standard data-[state=open]:animate-in data-[state=closed]:animate-out",
           side === "right"
             ? "right-0 border-l border-border-soft data-[state=open]:slide-in-from-right data-[state=closed]:slide-out-to-right"
             : "left-0 border-r border-border-soft data-[state=open]:slide-in-from-left data-[state=closed]:slide-out-to-left",

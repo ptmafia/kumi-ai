@@ -17,7 +17,7 @@ export function TooltipContent({ className, sideOffset = 6, ...props }: React.Co
       <TooltipPrimitive.Content
         data-slot="tooltip-content"
         sideOffset={sideOffset}
-        className={cn("z-50 max-w-64 rounded-md bg-ink px-2 py-1 text-caption text-ink-inverse data-[state=delayed-open]:animate-in data-[state=delayed-open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0", className)}
+        className={cn("z-50 max-w-64 rounded-md bg-ink px-2 py-1 text-caption text-ink-inverse duration-base ease-standard data-[state=delayed-open]:animate-in data-[state=delayed-open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0", className)}
         {...props}
       />
     </TooltipPrimitive.Portal>

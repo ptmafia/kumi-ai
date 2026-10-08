@@ -48,7 +48,7 @@ import { cn } from "@/lib/utils";
 
 type Load = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; members: Member[]; invites: PendingInvite[] };
 
-/** Sheet 的退场动画时长（src/components/ui/sheet.tsx 的 duration-180），与 ProvidersPage.tsx 一致（F5）。 */
+/** Sheet 的退场动画时长（src/components/ui/sheet.tsx 的 duration-base（180ms）），与 ProvidersPage.tsx 一致（F5）。 */
 const DRAWER_EXIT_MS = 180;
 
 /**

@@ -23,6 +23,7 @@ export function RailButton({
   keyshortcuts,
   hint,
   active = false,
+  toggle = false,
 }: {
   label: string;
   onClick: () => void;
@@ -30,6 +31,8 @@ export function RailButton({
   keyshortcuts?: string;
   hint?: string;
   active?: boolean;
+  /** 展开 / 收起切换按钮（SidebarFrame 切换后把焦点交给它） */
+  toggle?: boolean;
 }) {
   return (
     <Tooltip>
@@ -40,6 +43,7 @@ export function RailButton({
           aria-label={label}
           aria-current={active ? "page" : undefined}
           aria-keyshortcuts={keyshortcuts}
+          data-sidebar-toggle={toggle || undefined}
           onClick={onClick}
           className={cn("relative", active && "bg-selected text-ink hover:bg-selected")}
         >
@@ -78,7 +82,7 @@ export function SidebarRail({
   const pinned = [...(data.apps?.pinned ?? [])].sort((a, b) => a.position - b.position);
   return (
     <aside className="flex h-full w-12 shrink-0 flex-col items-center gap-1 overflow-y-auto bg-surface-2 py-2.5">
-      <RailButton label={t("展开侧栏")} onClick={onExpand}>
+      <RailButton label={t("展开侧栏")} onClick={onExpand} toggle>
         <PanelLeftOpen />
       </RailButton>
       {/* 与展开时标题栏的铃铛一致：红点带数量，点开就地弹出通知面板 */}

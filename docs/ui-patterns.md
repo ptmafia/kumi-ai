@@ -64,7 +64,15 @@
 | `--transition-duration-panel` | `duration-panel` | 200ms | 侧栏展开 / 收起、会话右侧分栏、调试面板这类改变页面布局的面板 |
 | `--ease-standard` | `ease-standard` | `cubic-bezier(0.2, 0, 0, 1)` | 所有进出场（先快后慢，ease-out） |
 
-- 新代码不写 `duration-150`、`duration-[250ms]` 这类数字，用上表的类。
+- 不写 `duration-150`、`duration-[250ms]` 这类数字（design-lint 规则 10）。
 - 不加弹跳、缩放过大、视差之类的花哨动画；进场是淡入 + 小位移（对话框 95% → 100% 缩放，抽屉与侧栏平移）。
-- `prefers-reduced-motion: reduce` 时 `src/styles/base.css` 把所有过渡与动画关掉。
+- `prefers-reduced-motion: reduce` 时 `src/styles/base.css` 把所有过渡与动画关掉；页面级的过渡类同时用 `motion-safe:` 前缀，减少动态效果时直接切换。
+
+各处用法：
+
+- **侧栏展开 / 收起**（`src/app/SidebarFrame.tsx`）：外框宽度在 48px 与 252px 之间过渡（panel）；展开的侧栏固定 252px 宽、由外框裁切，像被遮罩露出 / 收起，文字不会被挤窄折行；图标栏与侧栏交叉淡入淡出（退场的先用 fast 淡出，进场的随宽度淡入），过渡期间退场的那一个 `inert`。用键盘切换时焦点交给另一形态的切换按钮。
+- **窄屏侧栏抽屉**、**右侧抽屉**：从边上滑入滑出（base）。
+- **对话框、确认框**：淡入 + 95% → 100% 缩放（base）；遮罩淡入。
+- **下拉、弹出层、提示气泡**：淡入 + 轻微缩放（base）。
+- **会话右侧的资产分栏**：从右边滑入 + 淡入（panel）；**Agent 编辑页的调试面板**（窄屏覆盖层）：从下方滑入 + 淡入（base）。两者关闭时直接收起。
 - 提示（toast，sonner）用库自带的进出场，不另外改。

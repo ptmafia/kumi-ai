@@ -24,7 +24,7 @@ import { KeyRevealDialog } from "./KeyRevealDialog";
 
 type Load = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; keys: ApiKeyRecord[] };
 
-/** Sheet 的退场动画时长（src/components/ui/sheet.tsx 的 duration-180），与 ProvidersPage.tsx 一致（F5）。 */
+/** Sheet 的退场动画时长（src/components/ui/sheet.tsx 的 duration-base（180ms）），与 ProvidersPage.tsx 一致（F5）。 */
 const DRAWER_EXIT_MS = 180;
 
 /**

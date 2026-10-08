@@ -8,6 +8,7 @@ import { BrandMark } from "./Brand";
 import { Boundary, SidebarFallback } from "@/components/Boundary";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { Sidebar } from "./Sidebar";
+import { SidebarFrame } from "./SidebarFrame";
 import { SidebarRail } from "./SidebarRail";
 import { BuilderAgentsProvider } from "./builderAgents";
 import { builderAgentIds } from "@/features/home/lastAgent";
@@ -130,11 +131,12 @@ function ShellLayout({
     );
   return (
     <div className="flex h-dvh overflow-hidden bg-canvas text-ink">
-      {collapsed ? (
-        <SidebarRail data={data} route={route} refresh={refresh} onExpand={() => set(false)} onSearch={() => setSearching(true)} />
-      ) : (
-        sidebar(false)
-      )}
+      {/* 展开 / 收起有过渡：宽度变化 + 交叉淡入淡出，展开的侧栏被裁切而不是挤窄（docs/ui-patterns.md「动效」） */}
+      <SidebarFrame
+        collapsed={collapsed}
+        full={sidebar(false)}
+        rail={<SidebarRail data={data} route={route} refresh={refresh} onExpand={() => set(false)} onSearch={() => setSearching(true)} />}
+      />
       <main className="relative flex min-w-0 flex-1 flex-col overflow-y-auto">
         <ErrorBoundary resetKey={hash}>{children}</ErrorBoundary>
       </main>

@@ -444,7 +444,7 @@ function TemplatePicker({
                 <button
                   type="button"
                   onClick={() => onBuiltin(tpl.prompt)}
-                  className="flex w-full items-start gap-2.5 rounded-md border border-border-soft bg-surface px-3 py-2 text-left outline-none transition-colors duration-120 hover:bg-hover focus-visible:shadow-focus"
+                  className="flex w-full items-start gap-2.5 rounded-md border border-border-soft bg-surface px-3 py-2 text-left outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus"
                 >
                   <Icon className="mt-0.5 size-4 shrink-0 text-ink-3" />
                   <span className="min-w-0">
@@ -470,7 +470,7 @@ function ContextOption({ checked, onSelect, title, hint }: { checked: boolean; o
       aria-checked={checked}
       onClick={onSelect}
       className={cn(
-        "flex items-start gap-2.5 rounded-md border px-3 py-2 text-left outline-none transition-colors duration-120 hover:bg-hover focus-visible:shadow-focus",
+        "flex items-start gap-2.5 rounded-md border px-3 py-2 text-left outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus",
         checked ? "border-border-strong bg-selected" : "border-border-soft",
       )}
     >
@@ -495,7 +495,7 @@ function ChoiceList({ label, items, selected, onSelect }: { label: string; items
             aria-checked={selected === it.id}
             onClick={() => onSelect(it.id)}
             className={cn(
-              "flex w-full items-center gap-2.5 px-3 py-2 text-left outline-none transition-colors duration-120 hover:bg-hover focus-visible:shadow-focus",
+              "flex w-full items-center gap-2.5 px-3 py-2 text-left outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus",
               selected === it.id && "bg-selected",
             )}
           >

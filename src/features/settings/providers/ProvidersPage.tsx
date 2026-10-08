@@ -17,7 +17,7 @@ import { SettingsHeader } from "../SettingsHeader";
 import { ProviderDrawer } from "./ProviderDrawer";
 import { providerPills, testFailureText, testSuccessText } from "./providerForm";
 
-/** Sheet 的退场动画时长（src/components/ui/sheet.tsx 的 duration-180），与 ConnectionsTab.tsx 一致（F5）。 */
+/** Sheet 的退场动画时长（src/components/ui/sheet.tsx 的 duration-base（180ms）），与 ConnectionsTab.tsx 一致（F5）。 */
 const DRAWER_EXIT_MS = 180;
 
 /**

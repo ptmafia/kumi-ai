@@ -476,7 +476,7 @@ export function Transcript(p: TranscriptProps) {
                   <button
                     type="button"
                     onClick={() => p.onStarter?.(s)}
-                    className="w-full rounded-lg border border-border-soft bg-surface px-3 py-2.5 text-left outline-none transition-colors duration-120 hover:bg-hover focus-visible:shadow-focus"
+                    className="w-full rounded-lg border border-border-soft bg-surface px-3 py-2.5 text-left outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus"
                   >
                     <span className="line-clamp-2 text-ui text-ink-2">{s}</span>
                   </button>

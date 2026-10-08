@@ -12,8 +12,12 @@ flowchart TD
   Tools --> MCP[MCP 服务]
   Tools --> HTTP[业务 API]
   Tools --> Skills[Skill 文件与记忆]
+  Tools --> Integrations[系统集成（外部 HTTP API）]
   Tools --> Sandbox[执行服务沙箱（ExecutionEnv）]
+  Tools --> AppTools[应用工具（Workers for Platforms）]
   Model --> Provider[配置的模型服务]
+  API --> Evals[评估队列（deepeval 评判）]
+  Evals --> Model
 ```
 
 界面和 API 使用同一端口；开发环境使用 Vite 中间件，构建版本直接由 Node 提供静态文件。数据库和密钥只存在服务端。前端 localStorage 仅保存上次选择的工作空间 ID；服务端独立校验该工作空间的成员身份。
@@ -22,23 +26,25 @@ flowchart TD
 
 登录产生随机会话令牌。浏览器通过 HttpOnly / SameSite=Strict cookie 发送令牌，数据库只保存令牌摘要。每次 API 请求将当前用户与工作空间成员关系绑定为可信 Context，查询同时限定资源 ID 和 workspaceId。
 
-所有者管理模型、工具、MCP、执行服务和成员。编辑者可以管理 Agent、Skills、记忆和会话并运行任务；查看者只有读取权限。
+工作空间角色有四个：所有者管理模型连接、工具、MCP、执行服务、成员、API Key、审计和工作空间设置；编辑者建和改 Agent、技能、记忆、系统集成、评估集，发布与改回草稿；成员使用已发布的 Agent 与应用（开会话、运行、处理自己会话里的确认、整理自己的产出），不能改配置；查看者只能查看。服务端判定见 `server/store.ts` 的 `requireOwner` / `requireEdit` / `requireRun`，角色与转让所有者见 `server/members.ts`。所有者身份只能转让（`transfer-owner`，自己改为编辑者），工作空间至少保留一位所有者。
+
+Agent 与系统集成有「草稿 / 已发布」两种状态（数据里是 `draft` / `ready`）。新建是草稿；「保存」只保存内容，状态只能经明确的发布 / 改回草稿操作切换（`/agents/:id/publish|unpublish`、`/integrations/:id/publish|unpublish`），发布前检查缺项，切换写审计。草稿 Agent 只有能编辑它的人能开会话调试；草稿集成可以绑定但不产生工具。
 
 **资产与权限**（[设计](superpowers/specs/2026-10-07-asset-model-design.md)）：一切可以列表、分享的对象都是资产——目录（可嵌套）、页面、文件、应用、存下来的消息、应用数据表、会话、Agent、技能、工具、MCP、模型连接、记忆。`assets` 主表冗余列表要展示的通用字段（名称、描述、类型、所有者、可见性、上级目录、摘要、大小、时间、回收站标记），明细放在每种类型自己的表里，经 `locatorId` 关联。权限只看资产（`server/assets/acl.ts`）：所有者 = 管理；工作空间所有者角色管理全部配置类资产与非私有内容，**别人的私有内容同样看不到**；其余成员按可见性（private / view / edit）与授权（view / edit / manage，目录上的授权对其中所有内容生效）取最大值，再按角色封顶（查看者最多查看，API Key 按其角色与 Agent 范围）。内容默认私有，团队配置（Agent、技能、工作空间级记忆）默认成员可编辑，带密钥的连接默认成员可查看。运行内部（`ctx.trusted`）只能免检读取配置类资产，读不到别人私有的内容；系统维护（`ctx.system`）完全免检。页面、文件、消息、会话、目录删除后进回收站，30 天后由保留期任务彻底删除。
 
-上级目录的继承靠闭包表 `asset_paths`（每个资产到自己与每一级上级目录各一行），一批资产的权限固定两次查询；资产库列表把同一套规则翻译成 SQL 在数据库里过滤、按游标分页（`server/assets/query.ts`，与内存规则逐条对照测试）。所有权可以转移；移出成员时必须指定接收人，同一事务里转移资产、撤销授权、吊销他的 API Key（API Key 每次鉴权都校验创建者仍是成员，并按成员当前角色封顶）。分享还可以用链接：空间内链接让持链接的成员获得查看权限，公开链接只读、只用于页面 / 文件 / 消息，需工作空间所有者开启。Agent 级记忆按用户隔离：运行时只读写运行者自己的，别人（包括工作空间所有者）看不到。分享给你、转给你、交接给你时有站内通知（`notifications`）。
+上级目录的继承靠闭包表 `asset_paths`（每个资产到自己与每一级上级目录各一行），一批资产的权限固定两次查询；资产库列表把同一套规则翻译成 SQL 在数据库里过滤、按游标分页（`server/assets/query.ts`，与内存规则逐条对照测试）。所有权可以转移；移出成员时必须指定接收人，同一事务里转移资产、撤销授权、吊销他的 API Key（API Key 每次鉴权都校验创建者仍是成员，并按成员当前角色封顶）。分享还可以用链接：工作空间链接让持链接的成员获得查看权限，公开链接只读、只用于页面 / 文件 / 消息，需工作空间所有者开启。Agent 级记忆按用户隔离：运行时只读写运行者自己的，别人（包括工作空间所有者）看不到。分享给你、转给你、交接给你时有站内通知（`notifications`）。
 
-外部请求只接受 HTTP(S)，默认拒绝本地与私有地址；显式主机白名单可开启内网集成。DNS 解析结果绑定到实际连接，不跟随重定向。API Key 使用服务端加密字段，不通过前端 bootstrap 返回，也不写入系统提示词。
+外部请求只接受 HTTP(S)，默认拒绝本地与私有地址；显式主机白名单可开启内网访问。DNS 解析结果绑定到实际连接，不跟随重定向。模型连接、工具、MCP、系统集成的密钥加密存储，不通过前端 bootstrap 返回，也不写入系统提示词；Kumi 的 API Key 只存哈希。
 
 ## 一次运行
 
 1. 检查用户编辑权限与资源归属，原子地设置 session.activeRun，阻止同会话并发运行。
 2. 持久化 Agent 配置快照与运行记录，读取本工作空间的模型连接和允许的工具。
-3. 建立 MCP 客户端，转换选中工具的 JSON Schema；加入 Skill 加载、记忆等工具。开启了「沙箱工具」的 Agent 在这一步打开这个会话的沙箱（`server/engine/sandbox.ts`：执行服务的 `/env/open`，key 为 `workspaceId/sessionId`），把绑定的技能包同步进去、用 harness 的 `loadSkills` 从沙箱目录加载技能，并编译 harness 内置的 `bash / read / write / edit`（沙箱打不开时工具仍在，调用返回 isError，并向会话发一条 `run_notice`）。
+3. 建立 MCP 客户端，转换选中工具的 JSON Schema；加入 Skill 加载、记忆等工具。开启了「沙箱工具」的 Agent 在后台打开这个会话的沙箱（`server/engine/sandbox.ts`：执行服务的 `/env/open`，key 为 `workspaceId/sessionId`），把绑定的技能包与已发送的附件同步进去，并编译 harness 内置的 `bash / read / write / edit`。运行最多等 `SANDBOX_PREP_WAIT_MS`（默认 1.5 秒，期间发 `run_phase`）就开始，沙箱工具第一次执行前再等它就绪；沙箱打不开时工具仍在，调用返回 isError，并向会话发一条 `run_notice`。绑定的已发布系统集成每个动作编译成一个工具（`int_<集成 id 后 8 位>_<动作名>`）。
 4. 多实例部署下先看这个会话上一次运行是否由别的实例驱动（`runs.instanceId`），是则淘汰本实例缓存的 harness 与会话内存态。然后从会话级注册表（`server/engine/registry.ts`）取得这个会话的 Pi Core `AgentHarness`：同一会话的多次运行复用同一个实例，hooks 只在构造时注册一次；每次运行 `setTools` 并把 lane 的活动工具集对齐到本次工具名；模型目录变化时重建实例。运行本身登记进运行注册表（`server/engine/run-context.ts`），harness 的 `toolContext` / `systemPrompt` 以及审批、生成参数、轮数守卫等钩子都按 Context 里的 runId 反查这次运行的配置。
 5. `before_payload` 钩子把 Agent 的 temperature / max_tokens 写进 provider 请求体；`turn_end` 计数达到 maxTurns 即中止运行。
 6. 持久化消息与工具事件，经 SSE 向页面推送。浏览器可按事件序号重连，后台任务不依赖页面存活。运行中的插话走 harness 的 steer / followUp / nextRun 队列，可取消排队项；收到插话 / 停止请求的实例若不是驱动实例，请求先写 `run_commands` 表，驱动实例每 `COMMAND_POLL_MS` 认领执行（`server/engine/commands.ts`）。每次运行的 Context 带 telemetry：`kumi.run` 根 span 与 harness 钩子 span 落进 `spans` 表（`server/engine/telemetry.ts`），会话菜单「查看运行追踪」按父子层级展示。
-7. 需要确认的工具先写操作记录，再暂停等待：先登记进程内 resolver，同时每 `APPROVAL_POLL_MS` 读一次自己的 `actions` 行——决策可以由任一实例写库（`decideApproval` 没有本地等待者时只写库、发 `approval_decided`），驱动实例在轮询里落定。确认后重新校验用户、Agent 绑定和连接配置，才发出实际请求。Agent 开了 Solo 模式（或委派链顶层运行的 Agent 开了）时，需要审批的调用直接记为 `approved / decidedBy=solo` 并放行；中断后结果未知的重调记为 `rejected / decidedBy=solo` 并把原因告诉模型，不挂起等人。
+7. 需要确认的工具先写操作记录，再暂停等待（默认等 30 分钟，Agent 的 `approvalTimeoutSeconds`；等待时间不算进运行时限，等了 1 分钟没人处理给发起人发站内通知）：先登记进程内 resolver，同时每 `APPROVAL_POLL_MS` 读一次自己的 `actions` 行——决策可以由任一实例写库（`decideApproval` 没有本地等待者时只写库、发 `approval_decided`），驱动实例在轮询里落定。确认后重新校验用户、Agent 绑定和连接配置，才发出实际请求。Agent 开了 Solo 模式（或委派链顶层运行的 Agent 开了）时，需要审批的调用直接记为 `approved / decidedBy=solo` 并放行；中断后结果未知的重调记为 `rejected / decidedBy=solo` 并把原因告诉模型，不挂起等人。
 8. 完成、失败、达到限制或取消后写最终状态（含按 pi-ai 目录价格累计的 `cost`）、清除会话锁、关闭本次运行的沙箱与 MCP 客户端；harness 释放引用，空闲 10 分钟（`HARNESS_IDLE_MS`）后关闭，会话删除、归档或进程停机时立即关闭。
 
 上下文超过阈值时由 harness 的 compaction 把早前对话压成摘要条目，原始会话仍在会话文件里。当前提示词与已加载 Skill 大小需要合理控制。
@@ -51,7 +57,25 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 
 `allowed-tools` 是保留的元数据，不会触发自动授予权限。脚本只有在配置隔离服务后才能通过专用工具请求执行；始终需要人工确认。
 
-沙箱有两种来源（`server/engine/sandbox.ts` 按工作空间设置选择）：内置 E2B（`E2bExecutionEnv`，主进程直接用 e2b SDK，按会话复用、空闲回收）或自建执行服务（`SandboxExecutionEnv`，HTTP `/env/*` 协议）。开启「沙箱工具」的 Agent 走另一条路：技能包被同步到沙箱的 `skills/<name>/`，系统提示词里的技能位置是沙箱里的真实路径，模型用内置 `read` 直接读 SKILL.md 与引用文件（`load_skill / read_skill_file` 仍可用）。`bash / write / edit` 每次都经审批，`read` 免审批。Kumi 主进程永远只向执行服务发 HTTP 请求（`SandboxExecutionEnv`，`server/engine/sandbox-env.ts`），不在宿主机上执行模型给出的命令；协议见 [SANDBOX.md](SANDBOX.md)。
+沙箱有三种来源（`server/engine/sandbox.ts` 按工作空间设置选择）：平台托管（服务端配了 `CF_SANDBOX_URL` 时，没设置过执行服务的工作空间默认用它；Cloudflare 桥接 Worker，走 HTTP `/env/*` 协议）、E2B（`E2bExecutionEnv`，主进程直接用 e2b SDK，按会话复用、空闲回收）、自建执行服务（`SandboxExecutionEnv`，HTTP `/env/*` 协议）。开启「沙箱工具」的 Agent 走另一条路：技能包被同步到沙箱的 `skills/<name>/`，系统提示词里的技能位置是沙箱里的真实路径，模型用内置 `read` 直接读 SKILL.md 与引用文件（`load_skill / read_skill_file` 仍可用）。沙箱只作用于隔离环境，`bash / write / edit` 默认免确认，Agent 打开「沙箱里的操作也要确认」（`sandboxConfirm`）后才逐次确认；`read` 始终免确认。Kumi 主进程只向执行服务（或 E2B）发请求，不在宿主机上执行模型给出的命令；协议见 [SANDBOX.md](SANDBOX.md)。
+
+## 系统集成
+
+系统集成（[设计](superpowers/specs/2026-10-07-integrations-design.md)）是配置类资产 `integration`：外部 HTTP API 的地址、认证方式（无 / API Key / Bearer / Basic / OAuth 2.0）与一组动作（方法、路径、JSON Schema 参数、读 / 写）。定义里不能放密钥；凭据另存并加密：`credentialScope=workspace` 时整个工作空间共用一份（存在 `asset_integrations.secret`，所有者填），`user` 时每人一份（`integration_credentials`，每个人连接自己的账号，从不回落到工作空间凭据）。
+
+- 调用引擎（`server/integrations/engine.ts`）：按动作拼 URL（路径参数编码，结果必须仍在 baseUrl 之下）、套上认证、经 `safeFetch` 发出（拒绝内网、绑定 DNS、不跟随重定向），时限 `INTEGRATION_TIMEOUT_MS`（默认 30 秒），响应最多读 256 KB，错误正文脱敏。OAuth 令牌到期前 60 秒刷新，401 时刷新一次重试；跨实例用凭据行锁串行刷新，刷新被拒标记「需要重新授权」。
+- OAuth（`server/integrations/oauth.ts`）：授权码 + PKCE，state 一次性、10 分钟有效，与 MCP 共用 `oauth_states`；回调地址 `/api/integrations/oauth/callback`。常见平台的 OAuth 应用由客户自己在向导里登记（Client ID / Secret）；非所有者可以「通知所有者」完成设置。
+- 使用方：Agent 绑定（`integrationIds`，最多 10 个）后每个动作是一个工具，写操作默认要确认，执行时以运行者的凭据调用；应用经 `kumi.integrations.call` 调用（[APPS.md](APPS.md)）；集成页的「试调用」。
+- 创建：集成构建助手（每个工作空间一个，`server/integrations/assistant.ts`）带内置技能 `integration-creator`，读文档、起草定义、用 `save_integration`（需确认）保存为草稿、用 `test_integration` 试读；凭据由用户在界面里填，不在会话里要；发布由人来做。
+
+## 评估
+
+评估（[设计](superpowers/specs/2026-10-07-agent-eval-design.md)）在服务进程里用 npm 包 `deepeval` 评判，评判模型是工作空间里的一个模型连接（`KumiJudge`，`server/evals/deepeval.ts`）。
+
+- 三种评估任务（`eval_runs`）：运行记录（`records`，挑已完成的运行）、评估集（`dataset`，对每条用例新开一个评估会话运行 Agent）、自动评估（`auto`，Agent 打开后按抽样比例评估完成的运行，每个 Agent 每天一个任务）。
+- 逐条结果 `eval_results` 兼作队列：各实例按条件更新认领，心跳过期的重新排队，最多试 3 次（`EVAL_CONCURRENCY` / `EVAL_STALE_MS` / `EVAL_RETRY_BACKOFF_MS`）。
+- 评估集用例记下加入时的基线分数；评估集任务与基线、上一次同评估集的任务逐项对比。结果可以存成报告（页面资产）、低分结果可以加进评估集。
+- 权限：看得到 Agent 才能看它的评估；发起评估、改评估集要编辑者以上；对 Agent 有管理权限的人评估它的全部运行，看不到的会话只显示分数。
 
 ## 子 Agent 与会话分支
 
@@ -91,10 +115,15 @@ gettext 式：中文源文案就是键——前端 `t("删除「{name}」？", {
 | sessions / messages      | 会话及完整 Pi 消息结构                     |
 | runs / events            | 运行状态、配置快照和可重放事件             |
 | actions                  | 工具参数、确认状态、执行结果               |
+| asset_integrations / integration_credentials | 系统集成定义与工作空间凭据、每个人的凭据（加密） |
+| asset_evalsets / eval_runs / eval_results / eval_policies | 评估集、评估任务、逐条结果（兼作队列）、自动评估设置 |
+| asset_paths / asset_links / notifications | 目录闭包表、分享链接、站内通知 |
+| invites / system_meta    | 一次性邀请、系统级键值（主密钥指纹）       |
+| app_installs / app_tokens / app_builds / asset_templates / store_listings | 应用安装、应用令牌、制作中的应用、团队模板、商店上架 |
 | spans                    | 每次运行的 telemetry span（脱敏属性）      |
 | run_commands             | 跨实例的插话 / 停止 / 取消排队命令与处理结果 |
 | session_meta / session_commits | `SESSION_STORE=db` 时的会话正文（提交日志，按 seq 回放） |
-| workspaces.settings.publish | 应用发布配置（Cloudflare Account ID / dispatch namespace / 地址模板 / 加密的 API 令牌）；发布的应用记为 `format: "app"` 的资产（地址、脚本名、文件数、下线时间），脚本名 `a-<工作空间哈希>-<应用名>` 按租户隔离（`server/engine/cloudflare-publish.ts`） |
+| workspaces.settings      | 执行服务、应用发布开关、公开链接开关、默认模型（`defaultProviderId`）、评判模型（`eval`）、构建助手的 Agent id。发布的应用记为 `format: "app"` 的资产（地址、脚本名、文件数、下线时间），Cloudflare 凭据来自服务端环境变量（`server/engine/cloudflare-platform.ts`） |
 | data/artifacts           | 文件资产正文（按工作空间、按 sha256 内容寻址；`asset_files` 只记文件名 / MIME / 大小 / sha / zip 清单，历史版本按 sha 读取；没有任何资产引用且超过 7 天的正文由保留期任务回收） |
 | data/uploads             | 消息附件（按工作空间 / 会话分目录，index.json 记元数据） |
 | data/sessions            | 默认（`SESSION_STORE=jsonl`）的会话正文 JSONL |

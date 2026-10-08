@@ -1,104 +1,262 @@
 # API 概览
 
-前缀 `/api`，JSON 请求与响应。认证有两种：
+前缀 `/api`，JSON 请求与响应。路由在 `server/api.ts`（手写分发），资产库在 `server/assets/api.ts`，评估在 `server/evals/routes.ts`，应用与商店在 `server/engine/apps/routes.ts`。精确字段以各处的 Zod schema 与 `shared/types.ts` 为准。
 
-- **登录 cookie**（管理界面）：工作空间请求带 `x-workspace-id`。该头只是工作空间选择，服务端必须同时验证登录用户的成员关系。
-- **API Key**（外部系统）：`Authorization: Bearer kumi_...`。Key 自带工作空间、角色与 Agent 作用域，不需要 `x-workspace-id`。限定了 Agent 的 Key 只能访问这些 Agent 的会话、运行、审批，只能修改这些 Agent 本身，不能建或改其他资源；任何 Key 都不能建工作空间。Bearer 请求跳过 Origin 校验（CSRF 只对浏览器 Cookie 有意义），但受每分钟 60 次的限流。
+认证有三种：
 
-| 方法                 | 路径                         | 用途                                     |
-| -------------------- | ---------------------------- | ---------------------------------------- |
-| GET                  | /auth/status                 | 是否需要初始化及当前用户                 |
-| POST                 | /auth/setup                  | 首次创建账户：name、email、password      |
-| POST                 | /auth/login                  | email、password                          |
-| POST                 | /auth/logout                 | 退出                                     |
-| POST                 | /auth/signup                 | 仅 ALLOW_SIGNUP=true 时开放              |
-| PATCH                | /auth/locale                 | `{ locale: "zh"|"en"|"ja" }` 保存当前用户的界面语言 |
-| GET                  | /bootstrap                   | 当前用户、工作空间、资源与最近会话、运行 |
-| POST                 | /workspaces                  | 创建工作空间：name                       |
-| GET / POST           | /members                     | 所有者读取成员 / 邀请成员：email、role，返回一次性 inviteUrl（7 天有效） |
-| GET                  | /members/invites             | 所有者查看待接受的邀请                   |
-| DELETE               | /members/invites/:id         | 所有者撤销邀请                           |
-| PATCH                | /members/:userId             | 所有者改成员角色：`{ role: "owner" \| "editor" \| "viewer" }`。不能改自己；工作空间至少保留一位所有者；降级后对方的 API Key 按新角色生效；记审计、通知对方 |
-| POST                 | /members/:userId/transfer-owner | 所有者把所有者身份转让给另一位成员：`{ confirmName }` 要与工作空间名称一致；对方成为所有者，自己改为编辑者 |
-| DELETE               | /members/:userId?transferTo= | 所有者移除成员：名下有资产时必须指定接收人（同一事务转移资产、撤销授权、吊销其 API Key）；他的会话不转移，归档并改为私有（谁都看不到，返回 archivedConversations）；他的个人 Agent 记忆删除 |
-| GET                  | /invites/:token              | 邀请信息（无需登录）                     |
-| POST                 | /invites/:token/accept       | 接受邀请：已登录（邮箱须一致）直接加入；新邮箱带 name、password 建号 |
-| PATCH                | /settings                    | 所有者配置脚本隔离服务                   |
-| GET / POST           | /resources                   | 读取 / 创建资源                          |
-| GET / PUT / DELETE   | /resources/:id               | 读取 / 更新 / 删除资源                   |
-| GET                  | /assets?parentId=&kind=&q=&scope=&flat=&cursor=&limit= | 资产库的一页：`{ items, ancestors, nextCursor }`。目录在前、其余按更新时间倒序；`nextCursor` 为 null 表示没有更多（每页默认 50、最多 200）。默认列根目录一层，`parentId` 进目录；`q`、`scope=mine|shared|trash`、`flat=1` 时不分目录；`kind` 逗号分隔，可与目录叠加。权限过滤在数据库里完成。每项带 `permission`（view / edit / manage）、`ownerName`、`visibility`、`summary` |
-| POST                 | /assets/folders              | `{ name, parentId? }` 新建目录 |
-| POST                 | /assets/messages             | `{ sessionId, entryId, name?, parentId? }` 把会话里的一条回复存成资产（默认名字取第一行文字） |
-| GET / PATCH / DELETE | /assets/:id                  | 详情 `{ asset, data, ancestors, sharing? }`；改名 / 描述 / 移动（`parentId`，防成环）；删除：页面、文件、消息、会话、目录进回收站，`?purge=1` 或其他类型彻底删除 |
-| POST                 | /assets/:id/restore          | 从回收站恢复（上级目录已不在时放回根目录） |
-| GET / PUT            | /assets/:id/sharing          | 分享设置（需要管理权限）：`{ visibility: "private"|"view"|"edit", grants: [{ userId, permission }] }`，PUT 整体替换授权 |
-| GET                  | /assets/:id/rows?offset=&limit= | 应用数据表的行（按键排序，最多 500 行一页） |
-| GET                  | /workspace/people            | 本空间成员（分享选人用，所有成员可读） |
-| POST                 | /assets/:id/transfer         | `{ toUserId, keepAccess?, includeContents? }` 转移所有权：所有者或工作空间所有者；接收人须是非查看者成员；`keepAccess`（默认 true）原所有者保留可编辑；目录可连同其中原所有者的内容；接收人已有同名应用时 409 |
-| GET / POST           | /assets/:id/links            | 分享链接（需要管理权限）：`{ audience: "workspace"|"public", expiresInDays? }`。空间内链接：本空间成员打开即获可查看；公开链接：只用于页面、文件、消息，需空间所有者开启 |
-| DELETE               | /assets/:id/links/:linkId    | 撤销链接 |
-| POST                 | /links/:token/open           | 登录用户打开空间内链接，返回 `{ workspaceId, assetId, kind }` |
-| GET                  | /public/links/:token[/file]  | 公开链接（无需登录、按 IP 限流）：内容 / 文件下载（一律 attachment） |
-| PATCH                | /settings/sharing            | `{ publicLinks }` 是否允许公开链接（工作空间所有者）；关闭后已有公开链接立即失效 |
-| GET                  | /notifications?cursor=&limit= | 站内通知（分享给你、转给你、交接给你），新的在前 |
-| GET                  | /notifications/unread-count  | 未读数（bootstrap 里也有 `unreadNotifications`） |
-| POST                 | /notifications/read          | `{ ids? }` 标为已读，不带 ids 为全部 |
-| GET                  | /members/:userId/handover    | 移出前的交接情况：名下资产（按类型）、API Key、正在运行的会话 |
-| POST                 | /skills                      | filename + base64 上传 Skill             |
-| GET                  | /skills/example              | 下载示例 SKILL.md                        |
-| GET                  | /skills/:id/content?path=…   | 读取技能文件文本                         |
-| GET                  | /skills/:id/file?path=…      | 下载技能文件                             |
-| GET                  | /skills/:id/download         | 下载完整技能 ZIP                         |
-| POST                 | /mcp/:id/discover            | 初始化 MCP、发现工具                     |
-| GET                  | /providers/catalog           | pi-ai 内置 provider 目录（所有者）：39 家 provider 的模型、上下文窗口、价格与能力，用于 `protocol: "builtin"` 的连接 |
-| POST                 | /providers/:id/test          | 对配置的模型发起小型真实请求             |
-| POST                 | /sessions                    | 用 agentId 创建会话                      |
-| GET / PATCH / DELETE | /sessions/:id                | 读取、重命名或归档、删除                 |
-| GET                  | /sessions/:id/export         | JSON 导出                                |
-| POST                 | /sessions/:id/runs           | input 字符串开始运行，返回 runId         |
-| GET                  | /runs/:id/spans              | 这次运行的遥测 span：`kumi.run` 根 span（子 Agent 为 `kumi.subagent`）与挂在其下的 harness 钩子 span；属性已脱敏 |
-| GET                  | /sessions/:id/tree           | 会话树：节点（lane 归属、预览、标签）、主分支 tip、每条用户消息的兄弟信息 |
-| POST                 | /sessions/:id/navigate       | `{ targetId }` 把主分支 tip 切到某个条目（null 回到起点）；运行中 409 |
-| POST                 | /sessions/:id/resend         | `{ entryId, input? }` 从主分支上的用户消息重发（input 缺省 = 原文，即重新生成），形成兄弟分支，返回 runId |
-| PATCH                | /sessions/:id/entries/:entryId | `{ label }` 给条目打标签，null 清除 |
-| GET                  | /runs/:id                    | 运行状态、快照、工具操作记录             |
-| GET                  | /runs/:id/events?after=…     | SSE 事件流，可按事件序号重连             |
-| POST                 | /runs/:id/cancel             | 停止运行                                 |
-| POST                 | /actions/:id/decision        | approved 布尔值确认或拒绝，可带 reason   |
-| POST                 | /agents/:id/runs             | 一步式发起运行，`?stream=1` 直接回 SSE   |
-| POST                 | /agents/:id/auto-approve     | 把工具加入或移出免审批白名单             |
-| GET / POST           | /api-keys                    | 列出、创建 API Key（明文只回一次）：`{ name, role?, agentIds?, expiresInDays? }`；`expiresInDays` 不传默认 90 天，传 `null` 长期有效 |
-| DELETE               | /api-keys/:id                | 吊销 API Key                             |
-| GET                  | /resources/:id/versions      | 列出资源修改历史                         |
-| POST                 | /resources/:id/rollback      | 回滚到指定 version                       |
-| POST                 | /mcp/:id/authorize           | 发起 MCP OAuth，返回授权跳转地址         |
-| GET                  | /mcp/oauth/callback          | OAuth 回调，用 state + code 换取 token   |
-| GET                  | /audit?limit=&before=        | 操作审计日志，仅所有者                   |
-| GET                  | /providers/openrouter/models | OpenRouter 模型目录，仅所有者            |
+- **登录 cookie**（管理界面）：工作空间请求带 `x-workspace-id`。这个头只是工作空间选择，服务端同时验证登录用户的成员关系。非 GET 请求校验 Origin（CSRF）。
+- **API Key**（外部系统）：`Authorization: Bearer kumi_...`。Key 自带工作空间、角色与 Agent 作用域，不需要 `x-workspace-id`。限定了 Agent 的 Key 只能访问这些 Agent 的会话、运行、审批、评估，只能修改这些 Agent 本身，不能建其他资源；任何 Key 都不能建工作空间。Bearer 请求跳过 Origin 校验，但每个 Key 每分钟限 60 次。下面标「仅登录」的接口不接受 API Key。
+- **应用令牌**（`Bearer app_…`，应用工具回调 Kumi 用）：只能调 `POST /apps/:ref/invoke`，其他接口一律 401。
 
-`/resources` 是资产的兼容视图（Agent、技能、工具、MCP、模型连接、记忆、页面 / 文件 / 应用统称 `artifact`），返回值多了 `assetKind`、`ownerId`、`visibility`、`parentId`、`permission`。`/bootstrap` 里的页面不带正文（`data.content` 为空），正文用 `GET /resources/:id` 取。看不到的资产一律 404，有查看权限但没有编辑 / 管理权限时 403。
+## 角色
 
-创建资源格式为 `{ "kind": "agent|tool|mcp|memory|provider", "name": "名称", "data": {…}, "secret": "可选密钥" }`。精确字段和范围以 `server/store.ts` 中的 Zod schema、`shared/types.ts` 为准。Skills 必须通过上传接口创建。
+工作空间角色从高到低：所有者（owner）、编辑者（editor）、成员（member）、查看者（viewer）。
 
-省略 secret 表示保持原密钥；显式传空字符串表示清除。读取只返回 hasSecret，不返回原文或密文。模型、工具和 MCP 的创建及修改仅允许所有者。
+| 角色 | 能做的事 |
+|---|---|
+| 所有者 | 全部，包括模型连接、工具、MCP、执行服务、成员、API Key、审计、分享设置、默认模型、评判模型 |
+| 编辑者 | 建和改 Agent、技能、记忆、系统集成、评估集，发起评估，发布 / 改回草稿 |
+| 成员 | 使用已发布的 Agent 与应用：开会话、运行、处理自己会话里的确认、整理自己的产出；不能改配置 |
+| 查看者 | 只能查看自己看得到的内容，不能运行 Agent |
 
-主要 SSE 事件包括 run_started、turn_started、assistant_started、text_delta、message_saved、tool_started、tool_finished、approval_required、approval_decided、skill_loaded、memory_saved、memory_forgotten、subagent_finished、steered、queue_updated、context_compacted、context_trimmed、run_finished。事件 id 单调递增且保存在数据库中。
+服务端的判定：`requireOwner`（所有者）、`requireEdit`（编辑者以上）、`requireRun`（成员以上）、`requireInteractive`（仅登录，不接受 API Key）；单个资产再按 view / edit / manage 判定（`server/assets/acl.ts`）。草稿 Agent 只有对它有编辑或管理权限的人能开会话（调试）；已发布的 Agent 能看到就能用。
 
-`approval_required` 带 `actionId`、`name`（展示名）、`tool`（内部工具名，用于加白名单）、`agentId` 和 `args`。
+## 账号与工作空间
 
-`context_compacted` 表示早前对话被压成摘要保留，带 `droppedMessages` 与 `summaryChars`；只有在摘要生成不可用（演示模式或模型报错）时才会退回 `context_trimmed`，即真正丢弃。
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | /auth/status | `{ setupRequired, user, allowSignup, setupTokenRequired }` |
+| POST | /auth/setup | 首次创建所有者：name、email、password；生产环境或设了 `SETUP_TOKEN` 时还要 `setupToken` |
+| POST | /auth/login | email、password |
+| POST | /auth/signup | 仅 `ALLOW_SIGNUP=true` 时开放 |
+| POST | /auth/logout | 退出 |
+| PATCH | /auth/locale | `{ locale: "zh" \| "en" \| "ja" }` 保存界面语言 |
+| PATCH | /auth/profile | 改显示名 |
+| POST | /auth/password | 改密码；其他设备上的登录失效，当前这个保留 |
+| GET | /bootstrap | 当前用户、工作空间、配置类资产、推荐 Agent、最近会话（最多 300）与运行、工作空间设置、固定的应用、是否平台管理员、未读通知数 |
+| POST | /workspaces | `{ name }` 创建工作空间（仅登录） |
 
-`GET /sessions/:id` 的每条主分支用户消息带 `siblings: { index, total, targets }`（同一位置的兄弟分支数、当前序号、切换到各分支要 `navigate` 到的叶子条目 id），带标签的消息有 `label`；`subRuns` 列出子 Agent 的运行（`runId`、`lane`、`parentRunId`、`parentToolCallId`、`agentId`、`agentName`、`status`、`messages`）。
+## 成员与邀请（所有者）
 
-图片输入：`POST /sessions/:id/runs` 与外部 `POST /agents/:id/runs` 都可以带 `images: [{ data: base64, mimeType }]`（只能配合 `input`），最多 4 张、单张 ≤ 5 MB、合计 ≤ 12 MB，类型限 png / jpeg / webp / gif；模型连接需勾选「支持图片输入」，否则 400。会话详情里的 image 内容块只回 `{ type, mimeType, size, index }`，原图用 `GET /sessions/:id/entries/:entryId/images/:index` 取。
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | /members | 成员列表 `[{ id, name, email, role }]` |
+| POST | /members | `{ email, role }` 邀请，`role` 为 `editor` / `member` / `viewer`；返回 `{ invite, inviteUrl, emailed }`，链接一次性、7 天有效。`emailed` 表示是否发了邮件（见 [DEPLOY.md](DEPLOY.md)「邀请邮件」，默认不发） |
+| GET | /members/invites | 待接受的邀请 |
+| POST | /members/invites/:id/reissue | 重新生成邀请链接，旧链接失效 |
+| DELETE | /members/invites/:id | 撤销邀请 |
+| PATCH | /members/:userId | `{ role: "owner" \| "editor" \| "member" \| "viewer" }` 改角色。不能改自己；至少保留一位所有者；对方的 API Key 按新角色生效；记审计、通知对方 |
+| POST | /members/:userId/transfer-owner | `{ confirmName }`（要与工作空间名称一致）转让所有者：对方成为所有者，自己改为编辑者 |
+| GET | /members/:userId/handover | 移出前的交接情况：名下资产（按类型）、API Key、正在运行的会话 |
+| DELETE | /members/:userId?transferTo= | 移出成员：名下有资产时必须指定接收人（同一事务转移资产、撤销授权、吊销其 API Key）；对方的会话不转移，归档并改为私有（返回 `archivedConversations`）；对方的个人 Agent 记忆删除 |
+| GET | /invites/:token | 邀请信息（无需登录） |
+| POST | /invites/:token/accept | 接受邀请：已登录（邮箱须一致）直接加入；新邮箱带 name、password 建号 |
 
-`POST /sessions/:id/runs` 的请求体有三种形态：`{ "input": "…" }` 普通对话；`{ "skill": "技能名", "input": "补充要求（可选）" }` 显式调用 Agent 已绑定的技能（harness 会把技能正文注入为这一轮的用户消息）；`{ "template": "模板名", "args": ["…"] }` 调用 Agent 配置的提示词模板（`$1`、`$ARGUMENTS` 等占位符按参数替换）。未绑定的技能或不存在的模板返回 404，不会留下运行记录。
+## 设置（所有者）
 
-`/runs/:id/steer` 的 `mode` 有三种：`steer` 在当前这步之后进入本轮，`followUp` 排到整次任务收尾之后（同一次运行里继续），`nextRun` 等本次运行彻底结束后作为新一轮开始；返回 `{ ok, mode, entryId }`。运行已结束时返回 409。排队项可用 `DELETE /runs/:id/queue/:entryId` 取消，返回 `{ ok, kind }`，`kind` 为 `cancelled`、`already_consumed` 或 `not_found`。队列每次变化都会发 `queue_updated` 事件，`items` 为 `{ entryId, kind, text }` 列表。
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| PATCH | /settings | 执行服务：`{ sandboxMode: "external" \| "e2b" \| "cloudflare", sandboxUrl?, e2bTemplate?, sandboxKey? }`。`cloudflare` 是平台托管，服务端没配时 400；`sandboxKey` 传空字符串清除。见 [SANDBOX.md](SANDBOX.md) |
+| PATCH | /settings/default-model | `{ providerId \| null }` 工作空间默认模型；null 时回到「最早建的、有密钥的连接」，都没有就是演示模型 |
+| PATCH | /settings/publish | `{ enabled }` 应用发布开关（需要平台配置了发布） |
+| GET / PATCH | /settings/sharing | `{ publicLinks }` 是否允许公开链接；关闭后已有公开链接立即失效 |
+| GET | /audit?limit=&before=&… | 操作审计（默认 100 条、最多 500），可按动作、操作人等筛选 |
+| GET | /audit/export.csv?…&tz= | 审计导出 CSV（最多 5 万行） |
+| GET / POST | /api-keys | 列出 / 创建 API Key（明文只回一次）：`{ name, role?, agentIds?, expiresInDays? }`。`role` 为 `editor`（默认）/ `member` / `viewer`；`expiresInDays` 不传默认 90 天，传 `null` 长期有效 |
+| DELETE | /api-keys/:id | 吊销 |
 
-错误返回 `{ "error": "说明" }`，说明按请求语言给出：请求头 `x-locale: zh|en|ja` 优先，其次 `Accept-Language`，都没有时是简体中文。跨空间资源返回 404，没有工作空间成员身份返回 403，未登录返回 401，并发运行和仍被引用的资源删除返回 409。工具返回的业务错误也会作为模型可见的工具结果保存。
+## 模型连接
 
-### 外部调用
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| POST | /providers/test | 测试还没保存的表单配置 `{ id?, name, data, secret? }`，不落库；界面的「测试并保存」先调它，通过才保存（所有者） |
+| POST | /providers/:id/test | 测试已保存的连接（所有者） |
+| GET | /providers/catalog | 内置模型列表：服务商、模型、上下文窗口、价格与能力，用于 `protocol: "builtin"` 的连接（所有者） |
+| GET | /providers/openrouter/models | OpenRouter 模型列表 |
+
+## 配置类资产（Agent、工具、MCP、模型连接、记忆、系统集成）
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET / POST | /resources | 读取 / 创建 |
+| GET / PUT / DELETE | /resources/:id | 读取 / 更新 / 彻底删除（需要管理权限；仍被 Agent 引用时 409） |
+| GET | /resources/:id/versions | 修改历史 |
+| POST | /resources/:id/rollback | `{ version }` 回滚 |
+| POST | /agents/:id/publish | 草稿 → 已发布。有缺项时 400，`code: "publish_blocked"` 并列出缺什么；记审计 `agent.publish`（仅登录，编辑者以上） |
+| POST | /agents/:id/unpublish | 改回草稿；记审计 `agent.unpublish`（仅登录，编辑者以上） |
+| POST | /agents/:id/auto-approve | `{ tool, enabled }` 把工具加入或移出免确认名单 |
+
+创建格式：`{ "kind": "agent|tool|mcp|memory|provider|integration", "name": "名称", "data": {…}, "secret": "可选密钥" }`。技能必须走上传接口；应用只能经发布产生。规则：
+
+- 都需要编辑者以上；模型连接、工具、MCP 只有所有者能建和改；系统集成带 `secret`（工作空间凭据）时只有所有者能写。
+- Agent 的 `data.status` 由服务端决定：新建是 `draft`，`PUT` 保留原状态，只能经 `/agents/:id/publish|unpublish` 切换。
+- 省略 `secret` 表示保持原密钥，传空字符串表示清除。读取只返回 `hasSecret`。
+- `/resources` 返回值带 `assetKind`、`ownerId`、`visibility`、`parentId`、`permission`。看不到的资产一律 404，有查看权限但没有编辑 / 管理权限时 403。
+
+## 技能与 MCP
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| POST | /skills | `{ filename, base64 }` 上传 `SKILL.md` 或 ZIP |
+| GET | /skills/example | 下载示例 SKILL.md |
+| GET | /skills/:id/content?path=… | 读技能文件文本 |
+| GET | /skills/:id/file?path=… | 下载技能文件 |
+| GET | /skills/:id/download | 下载完整技能 ZIP |
+| POST | /mcp/:id/discover | 连接 MCP、发现工具（所有者） |
+| POST | /mcp/:id/authorize | 发起 MCP OAuth，返回授权地址（所有者） |
+| GET | /mcp/oauth/callback | MCP OAuth 回调 |
+
+## 系统集成
+
+系统集成是 `kind: "integration"` 的配置类资产：一个外部 HTTP API 的地址、认证方式（`none` / `api_key` / `bearer` / `basic` / `oauth2`）和一组动作。定义的结构见 `server/integrations/schema.ts`；增删改走上面的 `/resources`。凭据按 `credentialScope` 存：`workspace` 是工作空间共用一份（所有者填），`user` 是每人连接自己的账号。
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | /integrations/connections | 能看到的每个集成的连接状态 |
+| GET | /integrations/:id/connection | 一个集成的连接状态；OAuth 集成另带 `redirectUri` |
+| PUT | /integrations/:id/credentials | `{ scope: "workspace" \| "user", credentials }` 填凭据（工作空间凭据只有所有者能填；仅登录） |
+| DELETE | /integrations/:id/credentials?scope= | 清除凭据（仅登录） |
+| PUT | /integrations/:id/oauth-app | `{ clientId, clientSecret? }` 登记 OAuth 应用；换 `clientId` 会清掉已有凭据（所有者，仅登录） |
+| POST | /integrations/:id/oauth/start | `{ scope }` 发起授权，返回 `{ authorizeUrl }`（PKCE，state 10 分钟有效；没登记 Client ID 时 409 `integration_setup_required`） |
+| GET | /integrations/oauth/callback | OAuth 回调；地址是 `KUMI_PUBLIC_URL`（没配时按请求的 Host）加 `/api/integrations/oauth/callback` |
+| POST | /integrations/:id/setup-request | 非所有者请所有者完成设置（站内通知，未读期间不重复发） |
+| POST | /integrations/:id/test | `{ action, input, confirm? }` 试调用一个动作，返回 `{ ok, status, data, truncated }`；写操作要编辑者以上并带 `confirm: true` |
+| GET | /integrations/:id/publish-check | 发布前检查：`{ problems, warnings, usage }` |
+| POST | /integrations/:id/publish | 草稿 → 已发布；有 `problems` 时 409。记审计 `integration.publish` |
+| POST | /integrations/:id/unpublish | 改回草稿 |
+| POST | /integrations/assistant | 取得（没有就建）工作空间的集成构建助手，返回 `{ agentId }`（仅登录，编辑者以上） |
+
+不能发布的情况：没有动作；OAuth 没登记 Client ID；工作空间凭据还没填；每人连接的集成还没有人连接过。从没试调用成功过只给警告。草稿集成可以绑定到 Agent，但不产生工具；应用调用草稿集成返回 409。没连接时调用返回 409 `integration_not_connected`。
+
+## 会话与运行
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| POST | /sessions | `{ agentId, name? }` 创建会话（成员以上） |
+| GET / PATCH / DELETE | /sessions/:id | 读取；`{ name?, archived? }` 重命名或归档；删除进回收站，`?purge=1` 彻底删除；运行中 409 |
+| GET | /sessions/:id/export | JSON 导出 |
+| GET | /sessions/:id/artifacts | 这个会话里产出的页面、文件、应用 |
+| POST | /sessions/:id/uploads?name= | 预上传附件：请求体是原始字节，`Content-Type` 为文件类型，单个不超过 20 MB；返回 `{ id, name, mimeType, size }`（`id` 形如 `up_…`），存为待发送 |
+| DELETE | /sessions/:id/uploads/:uploadId | 移除待发送的附件 |
+| GET | /sessions/:id/uploads/:uploadId[/preview] | 下载附件 / 图片缩略图（只内联 png、jpeg、gif、webp） |
+| POST | /sessions/:id/runs | 开始运行，返回 `runId`（见下文请求体） |
+| GET | /sessions/:id/tree | 会话树：节点（lane 归属、预览、标签）、主分支 tip、每条用户消息的兄弟信息 |
+| POST | /sessions/:id/navigate | `{ targetId }` 把主分支 tip 切到某个条目（null 回到起点）；运行中 409 |
+| POST | /sessions/:id/resend | `{ entryId, input? }` 从主分支上的用户消息重发（不带 input 即重新生成），形成兄弟分支 |
+| PATCH | /sessions/:id/entries/:entryId | `{ label }` 给条目打标签，null 清除 |
+| GET | /sessions/:id/entries/:entryId/images/:index | 取消息里的原图 |
+| GET | /runs/:id | 运行状态、快照、工具操作记录 |
+| GET | /runs/:id/events?after=… | SSE 事件流，可按事件序号或 `Last-Event-ID` 续传 |
+| GET | /runs/:id/spans | 运行追踪：`kumi.run` 根 span（子 Agent 为 `kumi.subagent`）与 harness 钩子 span；属性已脱敏 |
+| POST | /runs/:id/cancel | 停止运行 |
+| POST | /runs/:id/steer | `{ input, mode? }` 运行中插话 |
+| DELETE | /runs/:id/queue/:entryId | 取消排队的插话 |
+| POST | /actions/:id/decision | `{ approved, reason? }` 确认或拒绝一次工具调用 |
+| POST | /agents/:id/runs | 一步式发起运行（外部调用），`?stream=1` 直接回 SSE |
+
+`POST /sessions/:id/runs` 的请求体三选一：`{ "input": "…" }` 普通对话；`{ "skill": "技能名", "input": "补充要求（可选）" }` 显式调用 Agent 已绑定的技能；`{ "template": "模板名", "args": ["…"] }` 调用 Agent 的提示词模板（`$1`、`$ARGUMENTS` 等按参数替换）。未绑定的技能或不存在的模板返回 404，不留运行记录。
+
+附件：会话页先用 `POST /sessions/:id/uploads` 逐个上传，发送时在 `input` 旁带 `attachments: ["up_…"]`（最多 8 个，只能配合普通 `input`）认领。外部调用也可以直接带 `files: [{ name, mimeType, data: base64 }]`（最多 8 个）。文本类小文件内容直接交给模型；开了沙箱工具的 Agent 在 `/home/user/uploads/` 里处理其余文件。
+
+图片：`images: [{ data: base64, mimeType }]` 最多 4 张、单张 ≤ 5 MB、合计 ≤ 12 MB，类型限 png / jpeg / webp / gif；模型连接要勾选「支持图片输入」，否则 400。附件里的图片在连接支持图片时会同时作为图片内容发给模型，不支持时按普通文件处理。会话详情里的 image 内容块只回 `{ type, mimeType, size, index }`。
+
+`/runs/:id/steer` 的 `mode`：`steer` 在当前这步之后进入本轮，`followUp` 排到整次任务收尾之后，`nextRun` 等本次运行结束后作为新一轮开始；返回 `{ ok, mode, entryId }`，运行已结束时 409。取消排队返回 `{ ok, kind }`，`kind` 为 `cancelled`、`already_consumed` 或 `not_found`。
+
+`GET /sessions/:id` 的每条主分支用户消息带 `siblings: { index, total, targets }`，带标签的消息有 `label`；`subRuns` 列出子 Agent 的运行（`runId`、`lane`、`parentRunId`、`parentToolCallId`、`agentId`、`agentName`、`status`、`messages`）。没有权限看的会话返回 403（说明可以请谁分享）；所有者已被移出工作空间的会话返回 404。
+
+主要 SSE 事件：run_started、run_phase、turn_started、assistant_started、text_delta、message_saved、tool_started、tool_finished、approval_required、approval_decided、skill_loaded、memory_saved、memory_forgotten、subagent_finished、steered、queue_updated、context_compacted、context_trimmed、run_notice、run_finished。事件 id 单调递增并存在数据库里，任何实例都能续传。
+
+- `approval_required` 带 `actionId`、`name`（展示名）、`tool`（内部工具名，用于加免确认名单）、`agentId` 和 `args`。单次确认默认等 30 分钟（Agent 的 `approvalTimeoutSeconds`，30 秒到 1 小时），等待时间不算进运行时限；等了 1 分钟还没处理，给发起人发站内通知。
+- `context_compacted` 表示早前对话被压成摘要，带 `droppedMessages` 与 `summaryChars`；摘要生成不可用（演示模式或模型报错）时退回 `context_trimmed`，即真正丢弃。
+- `run_phase` 的 `phase` 为 `sandbox` 时表示正在等沙箱就绪，为 null 时结束等待；`run_notice` 是给用户看的一句提示（例如沙箱暂时不可用）。
+
+## 资产库
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | /assets?parentId=&kind=&q=&scope=&flat=&cursor=&limit= | 资产库的一页：`{ items, ancestors, nextCursor }`。目录在前，其余按更新时间倒序；每页默认 50、最多 200。默认列根目录一层，`parentId` 进目录；`q`、`scope=mine\|shared\|trash`、`flat=1` 时不分目录；`kind` 逗号分隔。每项带 `permission`（view / edit / manage）、`ownerName`、`visibility`、`grants`、`summary` |
+| POST | /assets/folders | `{ name, parentId? }` 新建目录 |
+| POST | /assets/messages | `{ sessionId, entryId, name?, parentId? }` 把会话里的一条回复存成资产 |
+| GET | /assets/messages?sessionId= | 这个会话里哪些回复已经存过 |
+| GET / PATCH / DELETE | /assets/:id | 详情 `{ asset, data, ancestors, sharing? }`；改名 / 描述 / 移动（`parentId`，防成环，`dryRun` 预览移动后的分享变化）；删除：目录、页面、文件、消息、会话进回收站，`?purge=1` 或其他类型彻底删除 |
+| POST | /assets/:id/restore | 从回收站恢复（上级目录已不在时放回根目录） |
+| GET / DELETE | /assets/trash/count、/assets/trash | 回收站里自己的条数 / 清空 |
+| GET / PUT | /assets/:id/sharing | 分享设置（需要管理权限）：`{ visibility: "private" \| "view" \| "edit", grants: [{ userId, permission }], notifyMembers? }`，PUT 整体替换授权；目录上的授权对其中所有内容生效 |
+| POST | /assets/:id/transfer | `{ toUserId, keepAccess?, includeContents? }` 转移所有权 |
+| GET / POST | /assets/:id/links | 分享链接：`{ audience: "workspace" \| "public", expiresInDays? }`。公开链接只用于页面、文件、消息，需要工作空间所有者开启 |
+| DELETE | /assets/:id/links/:linkId | 撤销链接 |
+| GET | /assets/:id/rows?offset=&limit= | 应用数据表的行 |
+| GET | /assets/:id/file?sha= | 下载文件资产（可指定历史版本） |
+| GET / POST | /assets/:id/preview | 项目预览状态 / 启动（`?restart=1` 重启） |
+| POST | /assets/:id/publish、/assets/:id/unpublish | 把 HTML 页面或项目包发布为应用 / 下线 |
+| POST | /links/:token/open | 登录用户打开工作空间链接，返回 `{ workspaceId, assetId, kind }` |
+| GET | /public/links/:token[/file] | 公开链接（无需登录、按 IP 限流）：内容 / 文件下载（一律 attachment） |
+| GET | /workspace/people | 工作空间成员（分享选人用，仅登录） |
+| GET | /notifications?cursor=&limit= | 站内通知，新的在前 |
+| GET | /notifications/unread-count | 未读数 |
+| POST | /notifications/read | `{ ids? }` 标为已读，不带 ids 为全部 |
+
+## 评估
+
+评估用 npm 包 `deepeval`（TypeScript SDK）在服务进程里评判，评判模型是工作空间里的一个模型连接。接口接受 API Key（便于 CI），按 Agent 作用域限制。
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | /evals/status | 是否可用、当前评判模型、可选的模型连接 |
+| PUT | /evals/settings | `{ providerId, model? }` 工作空间默认评判模型（所有者） |
+| GET | /evals/overview?days= | 各 Agent 的质量概览（默认 7 天；不含内置构建助手） |
+| GET | /evals/agents/:agentId/quality?days= | 一个 Agent 的质量：通过率、各指标平均分、按天趋势、评估集回归、低分记录 |
+| GET / PUT | /evals/agents/:agentId/policy | 自动评估设置 `{ enabled, samplePercent, metrics?, judge? }`（改需要对 Agent 有编辑权限） |
+| POST | /evals/sets | `{ name, description?, cases? }` 新建评估集（编辑者以上） |
+| GET / PUT | /evals/sets/:id | 读取 / 整体替换用例（最多 500 条） |
+| POST | /evals/sets/:id/cases | 追加用例 `{ cases }`，或把一条运行记录加进来 `{ fromRunId, expectedOutput? }` |
+| GET / POST | /evals/runs | 列出 / 发起评估任务：`{ kind: "records" \| "dataset", agentId, setId?, runIds?, since?, until?, limit?, metrics?, judge? }`（编辑者以上） |
+| GET / DELETE | /evals/runs/:id | 详情（逐条结果、与上一次和加入时基线的对比）/ 删除（发起人或所有者） |
+| POST | /evals/runs/:id/cancel | 取消（发起人或所有者；自动评估不能取消，要在 Agent 的评估设置里关闭） |
+| POST | /evals/runs/:id/report | `{ name? }` 存成报告（页面资产，默认私有） |
+| POST | /evals/results/:resultId/to-set | `{ setId, expectedOutput? }` 把一条结果加进评估集 |
+
+- 指标：`answer_relevancy`、`task_completion`、`correctness`、`faithfulness`、`hallucination`、`tool_correctness`、`custom`（自定义评判标准）。每项有阈值（默认 0.5）；缺少所需字段的指标记为跳过。
+- `records` 评估已完成的运行记录。对 Agent 有管理权限的人评估它的全部运行，看不到的会话只显示分数；其他人只评估自己看得到的会话。
+- `dataset` 对评估集里的每条用例新开一个会话运行 Agent 再评判；遇到需要确认的工具调用会取消这一条。结果与上一次同评估集的任务、以及用例加入时的基线逐项对比（变好 / 变差 / 持平）。
+- 自动评估：Agent 打开后，按抽样比例（默认 20%）评估完成的运行，每个 Agent 每天（UTC）一个自动任务；演示模型、评估会话、非成员（应用、公开链接）发起的运行不评。
+- 质量统计里同一条运行记录只算最近一次评分，评估集回归单独统计。
+
+## 应用与商店（仅登录）
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | /apps | 能用的应用：工作空间里的、商店里的、已安装但不可用的 |
+| GET | /apps/create/readiness | 能不能做应用、缺什么（角色、应用发布、执行服务、模型） |
+| POST | /apps/create/setup-request | 编辑者请所有者开启前置条件 |
+| POST | /apps/create | `{ mode: "describe" \| "template" \| "iterate", description, agentId?, appId?, templateId?, continueSession? }` 开始做应用（打开应用构建助手的会话） |
+| GET / DELETE | /apps/builds、/apps/builds/:sessionId | 制作中的应用 / 移除 |
+| PUT | /apps/pinned-order | `{ refs }` 侧边栏固定应用的顺序 |
+| GET | /apps/:ref | 应用详情：manifest、权限说明、安装状态 |
+| POST | /apps/:ref/address | `{ address }` 改访问地址的标识（旧地址失效，显示名不变） |
+| GET | /apps/:ref/versions | 版本历史 |
+| POST | /apps/:ref/rollback | `{ version }` 回滚 |
+| POST | /apps/:ref/template | 存为团队模板 |
+| POST / PATCH / DELETE | /apps/:ref/install | 安装（授权、插槽绑定、`pinned?`）/ 改固定、顺序、权限、给 Agent 用的工具 / 卸载 |
+| POST | /apps/:ref/invoke | `{ capability, args }` 调用 Kumi 能力（也接受应用令牌） |
+| GET | /store/listings | 商店上架列表（普通用户只看上架中的） |
+| POST | /store/listings | `{ ref }` 上架（平台管理员） |
+| POST | /store/listings/:id/update\|delist\|relist | 更新上架版本 / 下架 / 重新上架（平台管理员） |
+
+能力清单与调用链见 [APPS.md](APPS.md)。
+
+## 运维
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | /livez、/readyz | 存活 / 就绪探针，见 [DEPLOY.md](DEPLOY.md) |
+| GET | /metrics | Prometheus 指标（需要 `METRICS_TOKEN`） |
+
+## 错误
+
+错误返回 `{ "error": "说明", "code"?: "…" }`，说明按请求语言给出：请求头 `x-locale: zh|en|ja` 优先，其次 `Accept-Language`，都没有时是简体中文。跨工作空间或看不到的资源 404，没有权限 403，未登录 401，并发运行、仍被引用的资源删除、集成未连接 409，实例或工作空间的运行数满了 429（带 `Retry-After`）。工具返回的业务错误作为模型可见的工具结果保存。
+
+## 外部调用
 
 ```bash
 curl -N -X POST "http://127.0.0.1:3008/api/agents/<agentId>/runs?stream=1" \
@@ -108,8 +266,8 @@ curl -N -X POST "http://127.0.0.1:3008/api/agents/<agentId>/runs?stream=1" \
   -d '{"input":"帮我分析这周的投放数据"}'
 ```
 
-带 `Idempotency-Key` 时同一个 key 返回同一个 runId（`reused: true`），不会重复发起。去掉 `?stream=1` 返回 `{runId, sessionId}`，之后订阅 `/runs/:id/events`。
+请求体：`{ input, sessionId?, sessionName?, images?, files? }`。不带 `sessionId` 时新建一个会话。带 `Idempotency-Key`（最长 255 个字符）时同一个 key 返回同一个 runId（`reused: true`），不会重复发起。去掉 `?stream=1` 返回 `{ runId, sessionId }`，之后订阅 `/runs/:id/events`。
 
-需要审批的工具会让运行停在 `awaiting_approval`。外部调用场景下，把工具加入 Agent 的 `autoApprove` 白名单，或由你的系统调 `/actions/:id/decision`。
+需要确认的工具会让运行停在 `awaiting_approval`。外部调用时，把工具加入 Agent 的免确认名单（`/agents/:id/auto-approve`），或由你的系统调 `/actions/:id/decision`。API Key 发起的运行不带应用工具。
 
-仍未提供 CORS 与 Webhook 回调。集成现有系统时可以复用 runtime；不要把来自客户端的 tenantId 直接当作授权。
+还没有 CORS 与 Webhook 回调。集成现有系统时不要把来自客户端的 tenantId 直接当作授权。

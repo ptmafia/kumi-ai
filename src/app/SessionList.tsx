@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 import type { Role } from "./permissions";
 import { SessionBadges } from "./SessionBadges";
 import { SessionActionItems, useSessionActions } from "./sessionActions";
-import { groupSessionsByDate, sessionBadges, sessionDisplayName, type SessionAction } from "./sessions";
+import { groupSessionsByDate, recentSessions, sessionBadges, sessionDisplayName, type SessionAction } from "./sessions";
 import { go } from "./useRoute";
 import type { Route } from "./routes";
 import { t } from "@/lib/i18n";
@@ -21,7 +21,7 @@ export function SessionList({
   route: Route;
   refresh: () => Promise<void>;
 }) {
-  const groups = useMemo(() => groupSessionsByDate(data.sessions, Date.now()), [data.sessions]);
+  const groups = useMemo(() => groupSessionsByDate(recentSessions(data.sessions), Date.now()), [data.sessions]);
   const currentId = route.name === "chat" ? route.sessionId : null;
   const { run, dialogs } = useSessionActions({ data, refresh, currentSessionId: currentId });
 

@@ -14,5 +14,8 @@ const dict: Record<string, string> = {
   "清空搜索": "検索をクリア",
   "会话操作 · {name}": "会話の操作 · {name}",
   "显示最近 300 个会话。": "最新の 300 件の会話を表示しています。",
+  "sessions::会话": "会話",
+  "sessions::评估": "評価",
+  "会话类型": "会話の種類",
 };
 export default dict;

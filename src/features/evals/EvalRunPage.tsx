@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ChevronDown, ChevronRight, CircleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { api, del, post } from "@/api";
@@ -11,7 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { formatFullTime, formatListTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { MarkdownBody } from "../conversation/Messages";
-import { metricLabel, reasonLine, score2, scoreState, skippedReason } from "./model";
+import { mergeResults, metricLabel, reasonLine, runPollPath, score2, scoreState, skippedReason } from "./model";
 import { AddToSetDialog, CompareChip, ComparisonSummary, PassRate, ScoreChip } from "./parts";
 import { KIND_LABEL, STATUS_LABEL } from "./EvalsPage";
 import type { EvalResult, EvalRunDetail } from "./types";
@@ -40,9 +40,17 @@ export function EvalRunPage({ runId, canEdit, me }: { runId: string; canEdit: bo
       setSaving(false);
     }
   };
+  // 运行中的轮询只取变化的结果（规模化审查 S-52）：asOf = 上一次查询的服务端时间；结束时再全量取一次（对比、汇总）
+  const asOf = useRef<number | null>(null);
   const load = useCallback(async () => {
     try {
-      setRun(await api<EvalRunDetail>(`/evals/runs/${encodeURIComponent(runId)}`));
+      const r = await api<EvalRunDetail & { asOf?: number; partial?: boolean }>(runPollPath(runId, asOf.current));
+      asOf.current = r.status === "running" ? (r.asOf ?? null) : null;
+      if (r.partial) {
+        setRun((cur) => (cur ? { ...cur, ...r, results: mergeResults(cur.results, r.results), comparison: cur.comparison, previous: cur.previous } : r));
+        // 刚结束：再全量取一次（与上一次比较、汇总在全量里）
+        if (r.status !== "running") void load();
+      } else setRun(r);
       setError(null);
     } catch (e) {
       // 已经显示着的任务刷新失败（网络抖动）：保留页面，下一次轮询再试；只有第一次加载失败才显示错误页

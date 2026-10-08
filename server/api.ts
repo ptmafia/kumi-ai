@@ -17,8 +17,9 @@ import { resolveAppToken } from "./engine/apps/tokens";
 import { createSession } from "./engine/sessions";
 import { platformCloudflareSandbox, platformPublishConfig, platformTrustedHosts } from "./engine/cloudflare-platform";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { COMPRESS_MIN_BYTES, compress, requestEncoding } from "./compress";
 import { z } from "zod";
-import { In, IsNull, LessThan, Not, MoreThan } from "typeorm";
+import { IsNull, LessThan, Not, MoreThan } from "typeorm";
 import { repo, isUniqueViolation, getDataSource } from "./db/data-source.ts";
 import {
   Actions,
@@ -28,7 +29,6 @@ import {
   Idempotency,
   Memberships,
   Messages,
-  Runs,
   Sessions,
   Users,
   Workspaces,
@@ -104,11 +104,11 @@ import {
   type RunRequest,
 } from "./engine/wiring";
 import { openSessionStore, deleteSessionStorage } from "./engine/sessions";
-import { readSessionDetail, readEntryImage, RUN_SUMMARY_COLUMNS } from "./engine/session-read";
+import { readSessionDetail, readEntryImage, historyWindow, subRunsFor } from "./engine/session-read";
 import { builtinSkillCommands } from "./engine/builtin-skills";
 import { registerBuild } from "./engine/apps/builds";
 import { log } from "./log";
-import { getAsset, patchAsset, purgeAsset, trashAsset, visibleConversations } from "./assets/repo";
+import { getAsset, patchAsset, purgeAsset, trashAsset } from "./assets/repo";
 import "./assets/hooks";
 import { handoverSummary, removeMember } from "./assets/ownership";
 import { unreadCount } from "./assets/notifications";
@@ -140,12 +140,30 @@ export const API_KEY_DEFAULT_DAYS = 90;
 function requireAppAuthor(ctx: Context, r: { kind: string; data: any }) {
   if (r.kind === "artifact" && r.data?.format === "app" && r.data.ownerId !== ctx.userId) fail(403, "只有应用作者可以修改、下线或删除这个应用");
 }
+/**
+ * JSON 响应。≥ 1KB 且浏览器支持时按 br / gzip 压缩（server/compress.ts，规模化审查 S-80）：bootstrap 这类几百 KB 的响应
+ * 传输量降到十分之一左右。压缩在线程池里做，失败时退回不压缩。
+ */
 const send = (res: ServerResponse, data: any, status = 200) => {
-  res.writeHead(status, {
-    "Content-Type": "application/json; charset=utf-8",
-    "Cache-Control": "no-store",
-  });
-  res.end(JSON.stringify(data));
+  const body = Buffer.from(JSON.stringify(data) ?? "null");
+  const headers: Record<string, string> = { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", Vary: "Accept-Encoding" };
+  const enc = body.length >= COMPRESS_MIN_BYTES ? requestEncoding(res.req) : null;
+  if (!enc) {
+    res.writeHead(status, headers);
+    return void res.end(body);
+  }
+  compress(body, enc).then(
+    (out) => {
+      if (res.headersSent || res.destroyed) return;
+      res.writeHead(status, { ...headers, "Content-Encoding": enc, "Content-Length": String(out.length) });
+      res.end(out);
+    },
+    () => {
+      if (res.headersSent || res.destroyed) return;
+      res.writeHead(status, headers);
+      res.end(body);
+    },
+  );
 };
 async function json(req: IncomingMessage, max = 6 * 1024 * 1024) {
   let size = 0;
@@ -281,7 +299,8 @@ function messageText(m: any): string {
 async function listConfigResources(ctx: Context) {
   const { listAssets } = await import("./assets/repo");
   const { toResource } = await import("./store");
-  return withHiddenRefs(ctx, (await listAssets(ctx, { kinds: CONFIG_LIST_KINDS, withData: true, pageContent: false })).map(toResource));
+  const { summarizeResource } = await import("./resource-summary");
+  return (await withHiddenRefs(ctx, (await listAssets(ctx, { kinds: CONFIG_LIST_KINDS, withData: true, pageContent: false })).map(toResource))).map(summarizeResource);
 }
 
 async function workspaceData(ctx: Context) {
@@ -536,26 +555,10 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     if (parts[0] === "evals" && (await handleEvalsApi(req, res, ctx, parts, method!, url, { send, json }))) return;
     if (parts[0] === "bootstrap" && method === "GET") {
       const list = await workspaces(user.id);
-      // 限定了 Agent 的 API Key 只看得到这些 Agent 的会话与运行
-      const scope = ctx.agentScope?.length ? ctx.agentScope : null;
-      // 只列当前用户看得到的会话（conversation 资产权限），按最近活动取前 300 个：按批往下翻、每批只算这一批的权限，
-      // 不把整个空间的会话一次读出来（资产终审 I7）；最多翻 20 批
-      const sessionRows: SessionRow[] = [];
-      for (let page = 0; page < 20 && sessionRows.length < 300; page++) {
-        const batch = await repo(Sessions).find({
-          where: { workspaceId: ctx.workspaceId, ...(scope ? { agentId: In(scope) } : {}) },
-          select: { id: true, agentId: true, name: true, archived: true,
-            activeRun: true, createdAt: true, updatedAt: true, appRef: true },
-          order: { updatedAt: "DESC", id: "ASC" },
-          skip: page * 300,
-          take: 300,
-        });
-        if (!batch.length) break;
-        const visible = await visibleConversations(ctx, batch.map((x) => x.id));
-        sessionRows.push(...batch.filter((x) => visible.has(x.id)).slice(0, 300 - sessionRows.length));
-        if (batch.length < 300) break;
-      }
-      const sessions = sessionRows.map(wireSession);
+      // 会话不再全量下发（规模化审查 S-04 / S-05）：只带侧边栏「最近」（真实会话、未归档、最近 30 个）与运行中的会话；
+      // 全部会话、⌘K 走 GET /sessions。可见性与 API Key 的 Agent 范围在 session-list 里统一处理
+      const { listSessions, activeSessions, agentRunCounts, agentLastUsedAt } = await import("./engine/session-list");
+      const recent = await listSessions(ctx, { kinds: ["conversation"], archived: false }, { limit: 30, withTotal: false });
       // 只带配置类（Agent、技能、工具、MCP、模型连接、记忆）：页面、文件、应用可以有成千上万个，
       // 资产库分页读、会话的产出按会话读（GET /sessions/:id/artifacts）、详情页按需 GET /resources/:id
       const resources = await listConfigResources(ctx);
@@ -568,15 +571,12 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         workspaces: list,
         workspace: list.find((w) => w.id === ctx.workspaceId),
         resources,
-        // 默认推荐、首页选择器的「团队常用」「最近用过」
+        // 默认推荐、首页选择器的「团队常用」「最近用过」（只数 kind = conversation 的会话）
         ...(await agentPicks(ctx.workspaceId, user.id, new Map(resources.filter((r) => r.kind === "agent").map((r) => [r.id, { ready: (r.data as { status?: string })?.status === "ready" }])), builders)),
-        sessions,
-        runs: await repo(Runs).find({
-          where: { workspaceId: ctx.workspaceId, sessionId: In(sessionRows.length ? sessionRows.map((x) => x.id) : ["-"]) },
-          select: RUN_SUMMARY_COLUMNS,
-          order: { createdAt: "DESC" },
-          take: 100,
-        }),
+        recentSessions: recent.items,
+        activeSessions: await activeSessions(ctx),
+        agentRuns7d: await agentRunCounts(ctx, 7),
+        agentLastUsed: await agentLastUsedAt(ctx),
         settings,
         apps: { pinned: await pinnedApps(ctx) },
         isPlatformAdmin: await isPlatformAdmin(user.id),
@@ -812,6 +812,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           requireOwner(ctx);
           if (b.secret) parseCredentialEnvelope(b.secret);
         }
+        // 列表给的是摘要（server/resource-summary.ts）：拿它保存会把提示词、动作参数静默抹掉，一律拒绝
+        if (b.data && typeof b.data === "object" && (b.data as { _summary?: unknown })._summary) fail(409, "这份内容不完整，请刷新后再保存", undefined, { code: "summary_write" });
         const old =
           method === "PUT" ? (await resource(ctx, parts[1], b.kind as Kind)) : null;
         if (old) requireAppAuthor(ctx, old);
@@ -1114,12 +1116,24 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       return send(res, saved);
     }
     if (parts[0] === "sessions") {
+      // 会话列表（服务端分页 / 筛选 / 搜索，见 server/engine/session-list.ts）与运行中轮询的轻量接口
+      if (method === "GET" && parts.length === 1) {
+        const { listSessions, sessionFilterFrom } = await import("./engine/session-list");
+        const { filter, cursor, limit } = sessionFilterFrom(url);
+        return send(res, await listSessions(ctx, filter, { cursor, limit }));
+      }
+      if (method === "GET" && parts[1] === "active" && parts.length === 2) {
+        const { activeSessions } = await import("./engine/session-list");
+        return send(res, { active: await activeSessions(ctx), unreadNotifications: await unreadCount(ctx) });
+      }
       if (method === "POST" && parts.length === 1) {
         requireRun(ctx);
         const b = parse(
           z.object({
             agentId: z.string(),
             name: z.string().max(120).optional(),
+            // 会话类型：只有真实会话与调试会话能从这里建（评估、应用、外部调用由各自的流程建）
+            kind: z.enum(["conversation", "debug"]).optional(),
           }),
           await json(req, 5000),
         );
@@ -1129,7 +1143,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         if (agent.data?.status !== "ready" && agent.permission !== "edit" && agent.permission !== "manage") fail(403, "这个 Agent 还是草稿，发布后才能用它开始会话");
         return send(
           res,
-          wireSession(await createSession(ctx, b.agentId, b.name || translate(requestLocale(req), NEW_SESSION_NAME))),
+          wireSession(await createSession(ctx, b.agentId, b.name || translate(requestLocale(req), NEW_SESSION_NAME), { kind: b.kind ?? "conversation" })),
           201,
         );
       }
@@ -1210,6 +1224,16 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       if (method === "GET") {
         // 数据层在 server/engine/session-read.ts：主分支消息 + 顶层运行 + 子 Agent 运行（subRuns）。
         const detail = await readSessionDetail(ctx, s);
+        // 长会话分段（规模化审查 S-11）：?turns=N 最近 N 轮（&limit=M 消息够 M 条也停）；?before=<id> 再往前；?from=<id> 从这条起到最后
+        const turns = Number(url.searchParams.get("turns")) || 0;
+        let history: { hasMore: boolean; first: string | null; earlier: number } | undefined;
+        if (turns > 0 && parts[2] !== "export") {
+          const limit = Number(url.searchParams.get("limit")) || undefined;
+          const w = historyWindow(detail.messages, { turns: Math.min(turns, 1000), ...(limit ? { limit: Math.max(1, limit) } : {}), before: url.searchParams.get("before"), from: url.searchParams.get("from") });
+          history = { hasMore: w.hasMore, first: w.first, earlier: w.earlier };
+          detail.messages = w.messages;
+          detail.subRuns = subRunsFor(detail.subRuns, new Set(w.messages.map((m) => m.runId).filter(Boolean)));
+        }
         // 限制 F：展示层脱敏。JSONL（与 messages 表）里保留原文——那是模型下一轮要
         // 重读的记录；只有返回给浏览器的这一份遮掉密钥。只改 content/data，id 等字段不动。
         const hide = await workspaceRedactor(ctx.workspaceId);
@@ -1234,6 +1258,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           otherBranchUserMessages: otherBranchUserMessages(tree),
           // 输入框斜杠菜单：这个 Agent 现在能用的内置技能（不在 skillIds 里，前端拿不到）
           builtinSkills: await builtinSkillCommands(ctx, ((await resource(ctx, s.agentId, "agent").catch(() => null))?.data ?? {}) as AgentConfig),
+          ...(history ? { history } : {}),
         };
         if (parts[2] === "export") {
           res.setHeader(
@@ -1570,7 +1595,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       try {
         session = b.sessionId
           ? (await ownSession(ctx, b.sessionId, "edit"))
-          : (await createSession(ctx, agent.id, b.sessionName || "外部调用"));
+          : (await createSession(ctx, agent.id, b.sessionName || "外部调用", { kind: "api" }));
         // 会话必须属于这个 Agent：不能拿别的 Agent 的对话历史来跑（安全审查 C2）
         if (session.agentId !== agent.id) fail(400, "这个会话不属于当前 Agent");
         startedRunId = await dispatchRun(

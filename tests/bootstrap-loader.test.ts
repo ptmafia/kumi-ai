@@ -309,3 +309,18 @@ test("后台刷新：在途请求超过 20 秒视为过期，发新请求并让�
   assert.equal(fg.settled, true, "前台 refresh() 应随最新（第二次）请求一起 resolve");
   assert.deepEqual(last(), { status: "ready", data: boot("B") });
 });
+
+test("patch()：已进入应用时就地改数据（运行中轮询合并轻量结果），不发请求；还没进入应用时什么都不做", T, async () => {
+  const { loader, boots, states } = setup();
+  loader.patch((b) => ({ ...b, id: "never" }));
+  assert.equal(states.length, 0, "还没进入应用：忽略");
+  const done = loader.refresh();
+  boots[0].resolve(boot("b1"));
+  await done;
+  loader.patch((b) => ({ ...b, activeSessions: [{ id: "s1" }] }) as any);
+  const last = states.at(-1)!;
+  assert.equal(last.status, "ready");
+  assert.equal((last as any).data.id, "b1");
+  assert.deepEqual((last as any).data.activeSessions, [{ id: "s1" }]);
+  assert.equal(boots.length, 1, "不发请求");
+});

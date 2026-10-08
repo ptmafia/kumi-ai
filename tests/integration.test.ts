@@ -418,7 +418,8 @@ before(async () => {
   accountB = await createAccount("owner-b@example.test");
   const a = await request("/bootstrap", "GET", undefined, accountA);
   workspaceA = a.result.workspace.id;
-  demoAgent = a.result.resources.find((r: any) => r.kind === "agent");
+  // bootstrap 里是摘要（不带提示词）：拿全文来拼新 Agent
+  demoAgent = (await request(`/resources/${a.result.resources.find((r: any) => r.kind === "agent").id}`, "GET", undefined, accountA, workspaceA)).result;
   workspaceB = (await request("/bootstrap", "GET", undefined, accountB)).result
     .workspace.id;
 });

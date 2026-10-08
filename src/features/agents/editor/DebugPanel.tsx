@@ -88,7 +88,7 @@ export function DebugPanel({
     try {
       const a = preSaved ?? (needsSave ? await saveFirst(input) : agent);
       if (!a) return; // 校验没过或保存失败（已提示）；新建时则已交给重新挂载的编辑器
-      const s = await post<Session>("/sessions", { agentId: a.id, name: debugSessionName(a.name) });
+      const s = await post<Session>("/sessions", { agentId: a.id, name: debugSessionName(a.name), kind: "debug" });
       setOutbox(s.id, input);
       setDraft((v) => remainingDraft(v, input));
       setConv(EMPTY_DEBUG);

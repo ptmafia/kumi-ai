@@ -6,6 +6,8 @@ import { toast } from "sonner";
 import type { AgentConfig, Bootstrap, Resource } from "../../../../shared/types";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { EmptyState } from "@/components/EmptyState";
+import { Spinner } from "@/components/ui/spinner";
+import { useFullResource } from "@/lib/useFullResource";
 import { PermissionNote } from "@/components/PermissionNote";
 import { Button } from "@/components/ui/button";
 import { canEdit as canEditRole, canRun } from "@/app/permissions";
@@ -62,14 +64,35 @@ function focusField(field: string) {
   el.focus({ preventScroll: true });
 }
 
-/** Agent 编辑器（spec §9）：左边约 52% 是配置，右栏是调试对话（DebugPanel，查看者没有）。 */
-export function AgentEditorPage({ data, agentId, section, refresh }: { data: Bootstrap; agentId: string; section?: SectionId; refresh: () => Promise<void> }) {
+type EditorProps = { data: Bootstrap; agentId: string; section?: SectionId; refresh: () => Promise<void> };
+
+/**
+ * bootstrap 里的 Agent 是摘要（不带系统提示词，规模化审查 S-81）：编辑器要全文，先按需取回再挂表单——
+ * 表单的初始值、未保存判断、远端改动比较都以全文为准。取回之后再刷新时，新全文回来前沿用上一份（不卸载表单）。
+ */
+export function AgentEditorPage(props: EditorProps) {
+  const summary = props.data.resources.find((r) => r.id === props.agentId && r.kind === "agent") as Resource<AgentConfig> | undefined;
+  const { resource: full, error } = useFullResource(summary);
+  if (summary && !full)
+    return (
+      <div className="flex min-h-0 flex-1 items-center justify-center">
+        {error ? (
+          <EmptyState icon={Bot} title={t("没能打开这个 Agent")} description={error} action={<Button onClick={() => go({ name: "agents" })}>{t("返回 Agent 列表")}</Button>} />
+        ) : (
+          <Spinner label={t("正在加载…")} />
+        )}
+      </div>
+    );
+  return <AgentEditorView {...props} found={full} />;
+}
+
+/** Agent 编辑器（spec §9）：左边约 52% 是配置，右栏是调试对话（DebugPanel，查看者没有）。found = 全文（不存在时 undefined） */
+function AgentEditorView({ data, agentId, section, refresh, found }: EditorProps & { found: Resource<AgentConfig> | undefined }) {
   const isNew = agentId === "new";
   const canEdit = canEditRole(data.workspace.role);
   // 新建保存后交接过来的内容（裁定 M2-12，终审 Minor 1、2）：渲染时先读一份给表单和调试框做初始值，下面的 effect 再取走
   const [handoff] = useState(() => peekEditorHandoff(agentId));
   const [mountData] = useState(data);
-  const found = data.resources.find((r) => r.id === agentId && r.kind === "agent") as Resource<AgentConfig> | undefined;
   // 保存后的 bootstrap 刷新失败了（终审 Minor 2）：拿到新的 bootstrap 之前先用保存结果，不显示"Agent 不存在"
   const original = found ?? (data === mountData ? handoff?.saved : undefined);
   // 打开时还在、之后从 bootstrap 里消失：在别处被删了。保留表单内容，但不能再保存
@@ -307,7 +330,7 @@ export function AgentEditorPage({ data, agentId, section, refresh }: { data: Boo
         copyLabel={form.dirty ? t("复制已保存的配置") : t("复制")}
         onDelete={original ? () => actions.askDelete(original) : undefined}
         onShare={original?.permission === "manage" ? () => setSharing(true) : undefined}
-        deleteBlockedReason={original ? deleteBlockedReason(original.id, data.sessions) : null}
+        deleteBlockedReason={original ? deleteBlockedReason(original.id, data.activeSessions) : null}
       />
       {!canEdit && (
         <PermissionNote className="mx-5 mt-3">{data.workspace.role === "member"

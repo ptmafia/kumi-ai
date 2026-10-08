@@ -74,7 +74,7 @@ export function SidebarRail({
   onSearch: () => void;
 }) {
   const shortcut = searchShortcut();
-  const pending = pendingApprovalCount(data.sessions, data.runs);
+  const pending = pendingApprovalCount(data.activeSessions);
   const pinned = [...(data.apps?.pinned ?? [])].sort((a, b) => a.position - b.position);
   return (
     <aside className="flex h-full w-12 shrink-0 flex-col items-center gap-1 overflow-y-auto bg-surface-2 py-2.5">
@@ -97,7 +97,7 @@ export function SidebarRail({
         <RailButton
           label={t("{n} 项待确认", { n: pending })}
           onClick={() => {
-            const s = nextPendingSession(data.sessions, data.runs);
+            const s = nextPendingSession(data.activeSessions);
             if (s) go({ name: "chat", sessionId: s.id });
           }}
         >

@@ -107,7 +107,8 @@ export async function handleEvalsApi(req: IncomingMessage, res: ServerResponse, 
     if (parts.length === 2 && method === "GET") {
       const agentId = url.searchParams.get("agentId") || undefined;
       if (agentId) requireAgentScope(ctx, agentId);
-      return h.send(res, await listEvalRuns(ctx, { agentId, limit: Number(url.searchParams.get("limit")) || undefined })), true;
+      const p = url.searchParams;
+      return h.send(res, await listEvalRuns(ctx, { agentId, kind: p.get("kind") || undefined, status: p.get("status") || undefined, cursor: p.get("cursor"), limit: Number(p.get("limit")) || undefined })), true;
     }
     if (parts.length === 2 && method === "POST") {
       const b = parse(
@@ -133,7 +134,10 @@ export async function handleEvalsApi(req: IncomingMessage, res: ServerResponse, 
     }
     const id = parts[2];
     if (!id) return false;
-    if (parts.length === 3 && method === "GET") return h.send(res, await getEvalRun(ctx, id)), true;
+    if (parts.length === 3 && method === "GET") {
+      const since = Number(url.searchParams.get("changedSince"));
+      return h.send(res, await getEvalRun(ctx, id, Number.isFinite(since) && url.searchParams.has("changedSince") ? { changedSince: since } : {})), true;
+    }
     if (parts.length === 3 && method === "DELETE") {
       await deleteEvalRun(ctx, id);
       await audit(ctx, "eval.run.delete", id, {});

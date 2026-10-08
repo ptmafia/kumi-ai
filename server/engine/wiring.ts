@@ -604,7 +604,8 @@ export async function runWithHarness(
     await transaction(async () => {
       const changed = await repo(Sessions).update(
         { id: sessionId, workspaceId: ctx.workspaceId, activeRun: IsNull() },
-        { activeRun: runId, updatedAt: now() },
+        // lastPreview：最后一次提问（会话列表与搜索用，规模化审查 S-10）
+        { activeRun: runId, updatedAt: now(), lastPreview: runRequestSummary(request).replace(/\s+/g, " ").trim().slice(0, 200) || null },
       );
       if (!changed.affected)
         fail(409, "这个会话正在运行，请等待完成或停止当前任务");

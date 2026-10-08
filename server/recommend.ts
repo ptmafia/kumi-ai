@@ -1,5 +1,5 @@
 // 首页 Agent 选择器的「最近用过」「团队常用」与默认推荐（走查 K-20、规模化审查第 5 节）。
-// 只数正常会话：调试会话、评估会话、应用发起的会话不算（shared/session-kind.ts）；构建助手不推荐（它们有自己的入口）。
+// 只数 kind = conversation 的会话（调试、评估、应用发起、外部调用的不算，sessions.kind）；构建助手不推荐（它们有自己的入口）。
 // - 团队推荐 / 团队常用：最近 30 天里开过会话的人数最多的 Agent（人数相同比会话数，再相同取最近用过的）；
 //   「团队常用」只列已发布的（草稿只有能编辑的人看得到，放在选择器最后的「我的草稿」）。
 // - 最近用过：调用者本人最近 30 天发起过会话的 Agent，新的在前、去重。
@@ -7,7 +7,6 @@
 import { In, IsNull, MoreThan } from "typeorm";
 import { repo } from "./db/data-source.ts";
 import { Assets, Sessions } from "./db/entities.ts";
-import { sessionKind } from "../shared/session-kind.ts";
 
 const WINDOW_MS = 30 * 24 * 3600_000;
 const MAX_SESSIONS = 2000;
@@ -22,12 +21,12 @@ export async function agentPicks(workspaceId: string, userId: string, candidates
   const none: AgentPicks = { recommendedAgentId: null, popularAgentIds: [], recentAgentIds: [] };
   if (!candidates.size) return none;
   const rows = await repo(Sessions).find({
-    where: { workspaceId, updatedAt: MoreThan(Date.now() - WINDOW_MS), appRef: IsNull() },
-    select: { id: true, agentId: true, name: true, updatedAt: true },
+    where: { workspaceId, kind: "conversation", updatedAt: MoreThan(Date.now() - WINDOW_MS) },
+    select: { id: true, agentId: true, updatedAt: true },
     order: { updatedAt: "DESC", id: "ASC" },
     take: MAX_SESSIONS,
   });
-  const counted = rows.filter((s) => candidates.has(s.agentId) && !exclude.has(s.agentId) && sessionKind(s) === "chat");
+  const counted = rows.filter((s) => candidates.has(s.agentId) && !exclude.has(s.agentId));
   if (!counted.length) return none;
   const owners = new Map<string, string>();
   for (let i = 0; i < counted.length; i += 500) {

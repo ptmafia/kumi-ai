@@ -52,14 +52,15 @@ export function filterAssets(assets: Asset[], source: AssetSource, query: string
 }
 
 /**
- * 「来自会话 ↗」的状态（spec §11.2：会话已删除时禁用）。bootstrap 只带最近 300 个会话（含已归档）：
- * 不在其中、而且总数不满 300，才能断定已删除；满 300 时可能只是太旧，按可以打开处理（裁定 M3-7）。
+ * 「来自会话 ↗」的状态（spec §11.2：会话已删除时禁用）。found = 按 id 查会话的结果（GET /sessions?ids=，sourceSessionPath）：
+ * 查到 → 可打开；查过但没有（删了，或看不到）→ 已删除；还没查到（加载中、出错）→ 不确定，按可打开处理（裁定 M3-7）。
  */
-export function sourceSessionState(sessionId: string | undefined, sessions: Pick<Session, "id">[]): "none" | "ok" | "deleted" | "unknown" {
+export function sourceSessionState(sessionId: string | undefined, found: Pick<Session, "id">[] | null): "none" | "ok" | "deleted" | "unknown" {
   if (!sessionId) return "none";
-  if (sessions.some((s) => s.id === sessionId)) return "ok";
-  return sessions.length < 300 ? "deleted" : "unknown";
+  if (!found) return "unknown";
+  return found.some((s) => s.id === sessionId) ? "ok" : "deleted";
 }
+export const sourceSessionPath = (sessionId: string) => `/sessions?kind=all&archived=all&ids=${encodeURIComponent(sessionId)}`;
 
 /**
  * 修改描述的请求体（PUT 会生成一个新版本）。来源 Agent 已删除时把 agentId 置空：服务端校验 agentId 必须存在，

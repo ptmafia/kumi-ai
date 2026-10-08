@@ -368,5 +368,8 @@ const dict: Record<string, string> = {
   "「{name}」已放进沙箱：{path}": "Put \"{name}\" in the sandbox: {path}",
   "读取「{name}」：第 {from}–{to} 字，共 {total} 字，还有后续": "Read \"{name}\": characters {from}–{to} of {total}, more to go",
   "读取「{name}」：第 {from}–{to} 字，共 {total} 字": "Read \"{name}\": characters {from}–{to} of {total}",
+  "正在加载更早的消息…": "Loading earlier messages…",
+  "加载更早的消息失败：{error}": "Couldn't load earlier messages: {error}",
+  "加载更早的消息": "Load earlier messages",
 };
 export default dict;

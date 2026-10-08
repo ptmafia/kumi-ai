@@ -34,6 +34,8 @@ test("agents.chat 是流式能力；返回最终文本与会话，会话记下�
   const s = await findRow("sessions", { id: out.sessionId });
   assert.equal(s.appRef, ref);
   assert.equal(s.agentId, writer);
+  assert.equal(s.kind, "app", "应用发起的会话建时写入类型");
+  assert.equal(s.createdBy, a.userId, "发起人 = 使用者");
   // 续聊同一个会话
   const again: any = await invokeCapability(a, ref, "agents.chat", { slot: "writer", input: "再说一句", sessionId: out.sessionId }, () => {});
   assert.equal(again.sessionId, out.sessionId);

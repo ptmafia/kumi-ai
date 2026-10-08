@@ -137,6 +137,28 @@ export function reasonLine(m: MetricResult): string {
   return m.reason?.trim() ? t("{score}（通过线 {th}）— {reason}", { score, th: m.threshold, reason: m.reason }) : t("{score}（通过线 {th}）· 评判模型没有给出理由", { score, th: m.threshold });
 }
 
+/** 评估任务列表的一页（规模化审查 S-50）：每页 50，按 Agent、类型、状态筛选 */
+export function evalRunsPath(o: { agentId?: string; kind?: string; status?: string; cursor?: string | null }): string {
+  const p = new URLSearchParams({ limit: "50" });
+  if (o.agentId) p.set("agentId", o.agentId);
+  if (o.kind) p.set("kind", o.kind);
+  if (o.status) p.set("status", o.status);
+  if (o.cursor) p.set("cursor", o.cursor);
+  return `/evals/runs?${p}`;
+}
+
+/** 运行中的轮询（规模化审查 S-52）：第一次全量；之后只取 asOf 之后变化的（往前留 2 秒余量，按 id 合并不会重复） */
+export const runPollPath = (runId: string, asOf: number | null) =>
+  `/evals/runs/${encodeURIComponent(runId)}${asOf === null ? "" : `?changedSince=${asOf - 2000}`}`;
+
+/** 增量结果合并：按 id 替换变了的、保持原来的顺序；新出现的追加在后 */
+export function mergeResults<T extends { id: string }>(prev: T[], changed: T[]): T[] {
+  const byId = new Map(changed.map((r) => [r.id, r]));
+  const out = prev.map((r) => byId.get(r.id) ?? r);
+  const have = new Set(prev.map((r) => r.id));
+  return [...out, ...changed.filter((r) => !have.has(r.id))];
+}
+
 /** 用例页一次显示多少条（用例多时分批「再显示」） */
 export const CASE_PAGE = 50;
 

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useFullResource } from "@/lib/useFullResource";
 import { BookOpen, Download, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { del, download } from "@/api";
@@ -72,7 +73,8 @@ export function SkillsTab({ data, refresh }: { data: Bootstrap; refresh: () => P
   const lastViewed = useRef<Resource<SkillConfig> | undefined>(undefined);
   const found = slot?.id ? all.find((s) => s.id === slot.id) : undefined;
   if (found) lastViewed.current = found;
-  const viewed = found ?? (slot?.id && lastViewed.current?.id === slot.id ? lastViewed.current : undefined);
+  // 列表里是摘要（不带正文与哈希）：抽屉要全文，按需取回（规模化审查 S-81）
+  const viewed = useFullResource(found ?? (slot?.id && lastViewed.current?.id === slot.id ? lastViewed.current : undefined)).resource;
   const target = deleting ?? shown.current;
   const upload = canEdit ? (
     <Button onClick={() => setUploading(true)}>

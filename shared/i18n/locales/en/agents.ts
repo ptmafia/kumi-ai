@@ -128,7 +128,6 @@ const dict: Record<string, string> = {
   "开始会话": "Start a conversation",
   "编辑": "Edit",
   "查看配置": "View configuration",
-  "按最近 100 次运行统计，可能少算": "Based on the last 100 runs; may undercount",
   "新建 Agent": "New agent",
   "把业务经验、工具与知识组合成能执行任务的 Agent。": "Combine your expertise, tools, and knowledge into agents that get work done.",
   "搜索 Agent": "Search agents",
@@ -337,5 +336,6 @@ const dict: Record<string, string> = {
   "我的 {n}": "Mine {n}",
   "共享给我 {n}": "Shared with me {n}",
   "{n} 个结果": "{n} results",
+  "没能打开这个 Agent": "Couldn't open this agent",
 };
 export default dict;

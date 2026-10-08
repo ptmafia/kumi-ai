@@ -67,7 +67,6 @@ test("侧边栏「设置」：所有者、编辑者看得到，查看者不显�
 });
 
 const data = {
-  sessions: [],
   resources: [
     { id: "agent_1", kind: "agent", name: "周报助手", data: { description: "" } },
     { id: "int_1", kind: "integration", name: "Google Sheets", data: { description: "读写表格" } },
@@ -88,6 +87,6 @@ test("⌘K 搜索：系统集成按名字搜得到，打开它的详情", () => 
   assert.deepEqual(r.pages.find((p) => p.key === "integration:int_1")?.route, { name: "connections", tab: "integrations", id: "int_1" });
 });
 
-test("⌘K 搜索：空查询不列页面（只给最近会话与 Agent）", () => {
+test("⌘K 搜索：空查询不列页面（只给 Agent；最近会话来自 bootstrap，见 search-dialog.test.ts）", () => {
   assert.deepEqual(searchEverything(data, "", { role: "owner" }).pages, []);
 });

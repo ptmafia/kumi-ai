@@ -1,64 +1,102 @@
-import { useMemo, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MoreHorizontal } from "lucide-react";
-import type { Bootstrap } from "../../../shared/types";
+import type { Bootstrap, Session } from "../../../shared/types";
 import { EmptyState } from "@/components/EmptyState";
+import { AgentCombobox } from "@/components/AgentCombobox";
 import { PageHeader } from "@/components/PageHeader";
 import { SearchInput } from "@/components/SearchInput";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Segmented } from "@/components/ui/segmented";
+import { Spinner } from "@/components/ui/spinner";
 import { SessionActionItems, useSessionActions } from "@/app/sessionActions";
 import { SessionBadges } from "@/app/SessionBadges";
 import { sessionBadges, sessionDisplayName } from "@/app/sessions";
 import { go } from "@/app/useRoute";
+import type { SessionPageKind } from "@/app/routes";
 import { formatFullTime, formatListTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
+import { pageFooter } from "@/lib/pagedList";
+import { usePagedList } from "@/lib/usePagedList";
 import { sessionsEmptyText } from "@/features/home/SharedHome";
-import { filterSessions, sessionsOfKind, type SessionKindFilter } from "./filter";
+import { SESSION_KIND_FILTERS, sessionKindLabel, sessionListPath, type SessionKindFilter } from "./filter";
 
 /**
- * 全部会话（spec §7.8）：搜索、进行中 / 已归档切换；数据受 bootstrap 最多 300 条的限制。
- * 类型筛选（feat/sidebar）：默认只列会话（含应用发起的），调试会话、评估会话各有一个筛选项——侧边栏「最近」不列它们，在这里找。
- * 没有调试 / 评估会话时不显示类型筛选。
+ * 全部会话（spec §7.8，规模化审查 S-10）：服务端分页（滚到底自动加载下一页）+ 类型 / 进行中与已归档 / Agent 筛选 + 搜索
+ * （名称与最后一次提问）+「已显示 n / 共 m 项」。默认只列真实会话；调试、应用发起、外部调用各一项筛选，评估会话从评估页进入。
+ * 可见范围 = 自己的 + 分享给我的（工作空间所有者也看不到别人的私有会话）。q / kind 可以从 ⌘K 的「查看全部」带过来。
  */
-export function SessionsPage({ data, refresh }: { data: Bootstrap; refresh: () => Promise<void> }) {
+export function SessionsPage({ data, refresh, q: initialQ = "", kind: initialKind }: { data: Bootstrap; refresh: () => Promise<void>; q?: string; kind?: SessionPageKind }) {
   const [archived, setArchived] = useState(false);
-  const [q, setQ] = useState("");
-  const [picked, setKind] = useState<SessionKindFilter>("conversations");
-  const kinds = (["conversations", "debug", "eval"] as const).filter((k) => k === "conversations" || sessionsOfKind(data.sessions, k).length > 0);
-  const kind = kinds.includes(picked) ? picked : "conversations";
-  const list = useMemo(() => filterSessions(data.sessions, { archived, query: q, kind }), [data.sessions, archived, q, kind]);
-  const { run, dialogs } = useSessionActions({ data, refresh, currentSessionId: null });
-  const ofKind = sessionsOfKind(data.sessions, kind);
-  const active = ofKind.filter((s) => !s.archived).length;
-  const KIND_LABEL: Record<SessionKindFilter, string> = { conversations: t("sessions::会话"), debug: t("调试"), eval: t("sessions::评估") };
+  const [query, setQuery] = useState(initialQ);
+  const [q, setQ] = useState(initialQ);
+  const [kind, setKind] = useState<SessionKindFilter>(initialKind ?? "conversation");
+  const [agentId, setAgentId] = useState("");
+  // 搜索词停顿 250ms 再请求
+  useEffect(() => {
+    const timer = setTimeout(() => setQ(query), 250);
+    return () => clearTimeout(timer);
+  }, [query]);
+  const scroller = useRef<HTMLDivElement>(null);
+  const list = usePagedList<Session>((cursor) => sessionListPath({ kind, archived, agentId, q, cursor }), [kind, archived, agentId, q], scroller);
+  const reloadAll = async () => {
+    await refresh().catch(() => {});
+    await list.reload();
+  };
+  const { run, dialogs } = useSessionActions({
+    data,
+    refresh: reloadAll,
+    currentSessionId: null,
+    // 改名 / 归档：就地改这一行（归档后不再属于当前的进行中 / 已归档筛选，拿掉）
+    onChanged: (id, p) => list.update(id, (s) => (p.archived !== undefined && !!p.archived !== archived ? null : { ...s, ...p })),
+  });
+  const agents = data.resources.filter((r) => r.kind === "agent");
   const agentName = (id: string) => data.resources.find((r) => r.id === id)?.name ?? t("已删除的 Agent");
+  // 运行状态以运行中的会话（轮询更新）为准
+  const live = new Map(data.activeSessions.map((s) => [s.id, s]));
+  const st = list.state;
+  const items = st.status === "ready" ? st.items : [];
+  const searching = !!q.trim();
+  const footer = st.status === "ready" ? pageFooter(items.length, st.total, !!st.nextCursor) : null;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+    <div ref={scroller} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       <PageHeader title={t("全部会话")} description={t("搜索会话，或查看已归档的会话。")} />
       <div className="flex flex-wrap items-center gap-3 px-4 md:px-8 pb-3">
-        <SearchInput value={q} onChange={setQ} placeholder={t("搜索会话")} className="w-72" />
-        {kinds.length > 1 && <Segmented aria-label={t("会话类型")} value={kind} onChange={setKind} options={kinds.map((k) => ({ value: k, label: KIND_LABEL[k] }))} />}
+        <SearchInput value={query} onChange={setQuery} placeholder={t("搜索会话名称或提问")} className="w-72" />
+        <Segmented aria-label={t("会话类型")} value={kind} onChange={setKind} options={SESSION_KIND_FILTERS.map((k) => ({ value: k, label: sessionKindLabel(k) }))} />
         <Segmented
           aria-label={t("会话范围")}
           value={archived ? "archived" : "active"}
           onChange={(v) => setArchived(v === "archived")}
           options={[
-            { value: "active", label: t("进行中 {n}", { n: active }) },
-            { value: "archived", label: t("已归档 {n}", { n: ofKind.length - active }) },
+            { value: "active", label: t("sessions::进行中") },
+            { value: "archived", label: t("sessions::已归档") },
           ]}
         />
+        <AgentCombobox className="block w-56" label={t("按 Agent 筛选")} value={agentId} onChange={setAgentId} agents={agents} leading={[{ value: "", label: t("全部 Agent") }]} />
       </div>
-      <div className="mx-4 md:mx-8 mb-4 overflow-hidden rounded-lg border border-border-soft bg-surface">
-        {list.length === 0 ? (
+      <div className="mx-4 md:mx-8 mb-4 shrink-0 overflow-hidden rounded-lg border border-border-soft bg-surface">
+        {st.status === "loading" ? (
+          <p className="m-0 flex items-center justify-center gap-2 px-4 py-6 text-caption text-ink-3">
+            <Spinner label={t("正在加载…")} className="size-3.5" />
+            {t("正在加载…")}
+          </p>
+        ) : st.status === "error" ? (
+          <p role="alert" className="m-0 flex items-center justify-center gap-2 px-4 py-6 text-caption text-err-fg">
+            {t("加载失败：{error}", { error: st.message })}
+            <Button variant="link" size="sm" onClick={() => void list.reload()}>
+              {t("重试")}
+            </Button>
+          </p>
+        ) : items.length === 0 ? (
           <EmptyState
             compact
-            title={q.trim() ? t("没有匹配「{q}」的会话", { q: q.trim() }) : archived ? t("没有已归档的会话") : t("还没有会话")}
-            description={!q.trim() && !archived && kind === "conversations" ? sessionsEmptyText(data.workspace.role) : undefined}
+            title={searching ? t("没有匹配「{q}」的会话", { q: q.trim() }) : archived ? t("没有已归档的会话") : t("还没有会话")}
+            description={!searching && !archived && kind === "conversation" && !agentId ? sessionsEmptyText(data.workspace.role) : undefined}
             action={
-              q.trim() ? (
-                <Button variant="secondary" size="sm" onClick={() => setQ("")}>
+              searching ? (
+                <Button variant="secondary" size="sm" onClick={() => setQuery("")}>
                   {t("清空搜索")}
                 </Button>
               ) : undefined
@@ -66,20 +104,27 @@ export function SessionsPage({ data, refresh }: { data: Bootstrap; refresh: () =
           />
         ) : (
           <ul className="m-0 list-none p-0">
-            {list.map((s) => {
-              const b = sessionBadges(s, data.runs);
+            {items.map((s) => {
+              const b = sessionBadges(live.get(s.id) ?? { ...s, activeRun: null });
               return (
                 <li key={s.id} className="flex items-center gap-2 border-b border-divider px-4 py-2.5 last:border-0 hover:bg-hover">
                   <button type="button" onClick={() => go({ name: "chat", sessionId: s.id })} className="flex min-w-0 flex-1 items-center gap-3 text-left outline-none focus-visible:shadow-focus">
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-1.5">
                         <SessionBadges badges={b}>
-                          <span className="truncate text-ui font-medium text-ink">{sessionDisplayName(s)}</span>
+                          <span className="truncate text-ui font-medium text-ink" title={sessionDisplayName(s)}>
+                            {sessionDisplayName(s)}
+                          </span>
                         </SessionBadges>
                       </span>
-                      <span className="block truncate text-caption text-ink-3">{agentName(s.agentId)}</span>
+                      <span className="block truncate text-caption text-ink-3" title={s.lastPreview ?? undefined}>
+                        {agentName(s.agentId)}
+                        {s.lastPreview ? ` · ${s.lastPreview}` : ""}
+                      </span>
                     </span>
-                    <span className="shrink-0 text-caption tabular-nums text-ink-3" title={formatFullTime(s.updatedAt)}>{formatListTime(s.updatedAt)}</span>
+                    <span className="shrink-0 text-caption tabular-nums text-ink-3" title={formatFullTime(s.updatedAt)}>
+                      {formatListTime(s.updatedAt)}
+                    </span>
                   </button>
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
@@ -94,10 +139,31 @@ export function SessionsPage({ data, refresh }: { data: Bootstrap; refresh: () =
                 </li>
               );
             })}
+            {st.nextCursor && (
+              <li ref={(el) => void (list.sentinel.current = el)} className="flex items-center justify-center gap-2 px-4 py-2.5 text-caption text-ink-3">
+                {st.append.status === "loading" ? (
+                  <>
+                    <Spinner label={t("正在加载更多…")} className="size-3.5" />
+                    {t("正在加载更多…")}
+                  </>
+                ) : st.append.status === "error" ? (
+                  <span role="alert" className="flex items-center gap-2 text-err-fg">
+                    {t("加载更多失败：{error}", { error: st.append.message })}
+                    <Button variant="link" size="sm" onClick={() => void list.loadMore()}>
+                      {t("重试")}
+                    </Button>
+                  </span>
+                ) : (
+                  <Button variant="ghost" size="sm" onClick={() => void list.loadMore()}>
+                    {t("加载更多")}
+                  </Button>
+                )}
+              </li>
+            )}
           </ul>
         )}
       </div>
-      {data.sessions.length >= 300 && <p className="mx-4 md:mx-8 mt-0 mb-8 text-caption text-ink-3">{t("显示最近 300 个会话。")}</p>}
+      {footer && <p className="mx-4 md:mx-8 mt-0 mb-8 text-right text-caption tabular-nums text-ink-3">{footer}</p>}
       {dialogs}
     </div>
   );

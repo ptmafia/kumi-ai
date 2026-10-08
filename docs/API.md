@@ -8,6 +8,8 @@
 - **API Key**（外部系统）：`Authorization: Bearer kumi_...`。Key 自带工作空间、角色与 Agent 作用域，不需要 `x-workspace-id`。限定了 Agent 的 Key 只能访问这些 Agent 的会话、运行、审批、评估，只能修改这些 Agent 本身，不能建其他资源；任何 Key 都不能建工作空间。Bearer 请求跳过 Origin 校验，但每个 Key 每分钟限 60 次。下面标「仅登录」的接口不接受 API Key。
 - **应用令牌**（`Bearer app_…`，应用工具回调 Kumi 用）：只能调 `POST /apps/:ref/invoke`，其他接口一律 401。
 
+响应压缩：≥ 1KB 的 JSON 与静态资源按 `Accept-Encoding` 用 br（优先）或 gzip 压缩，带 `Vary: Accept-Encoding`；SSE 事件流不压缩（`server/compress.ts`）。
+
 ## 角色
 
 工作空间角色从高到低：所有者（owner）、编辑者（editor）、成员（member）、查看者（viewer）。
@@ -33,7 +35,7 @@
 | PATCH | /auth/locale | `{ locale: "zh" \| "en" \| "ja" }` 保存界面语言 |
 | PATCH | /auth/profile | 改显示名 |
 | POST | /auth/password | 改密码；其他设备上的登录失效，当前这个保留 |
-| GET | /bootstrap | 当前用户、工作空间、配置类资产、推荐 Agent、最近会话（最多 300）与运行、工作空间设置、固定的应用、是否平台管理员、未读通知数；首页 Agent 选择器用的 `recommendedAgentId`、`popularAgentIds`（团队常用：最近 30 天发起会话的人数最多的已发布 Agent，≤5）、`recentAgentIds`（本人最近 30 天发起会话的 Agent，新的在前，≤5）。只数正常会话，不含构建助手 |
+| GET | /bootstrap | 当前用户、工作空间、配置类资产（**摘要**，见下文）、侧边栏「最近」会话 `recentSessions`（`kind = conversation`、未归档、最近 30 个）、正在运行的会话 `activeSessions`（带 `activeRunStatus`）、近 7 天各 Agent 的顶层运行数 `agentRuns7d`（只数自己看得到的会话）、工作空间设置、固定的应用、是否平台管理员、未读通知数；首页 Agent 选择器用的 `recommendedAgentId`、`popularAgentIds`（团队常用：最近 30 天发起会话的人数最多的已发布 Agent，≤5）、`recentAgentIds`（本人最近 30 天发起会话的 Agent，新的在前，≤5）。只数 `kind = conversation` 的会话，不含构建助手。不再带会话全量与最近运行：全部会话、⌘K 走 `GET /sessions` |
 | POST | /workspaces | `{ name }` 创建工作空间（仅登录） |
 
 ## 成员与邀请（所有者）
@@ -78,8 +80,8 @@
 
 | 方法 | 路径 | 用途 |
 |---|---|---|
-| GET / POST | /resources | 读取 / 创建 |
-| GET / PUT / DELETE | /resources/:id | 读取 / 更新 / 彻底删除（需要管理权限；仍被 Agent 引用时 409） |
+| GET / POST | /resources | 读取（摘要，与 bootstrap 相同）/ 创建 |
+| GET / PUT / DELETE | /resources/:id | 读取（全文）/ 更新 / 彻底删除（需要管理权限；仍被 Agent 引用时 409）；拿摘要（`data._summary`）去 PUT / POST 返回 409 `summary_write` |
 | GET | /resources/:id/versions | 修改历史 |
 | POST | /resources/:id/rollback | `{ version }` 回滚 |
 | POST | /agents/:id/publish | 草稿 → 已发布。有缺项时 400，`code: "publish_blocked"` 并列出缺什么；记审计 `agent.publish`（仅登录，编辑者以上） |
@@ -91,6 +93,7 @@
 - 都需要编辑者以上；模型连接、工具、MCP 只有所有者能建和改；系统集成带 `secret`（工作空间凭据）时只有所有者能写。
 - Agent 的 `data.status` 由服务端决定：新建是 `draft`，`PUT` 保留原状态，只能经 `/agents/:id/publish|unpublish` 切换。
 - 省略 `secret` 表示保持原密钥，传空字符串表示清除。读取只返回 `hasSecret`。
+- bootstrap 与 `GET /resources` 的配置类资产是**摘要**（`data._summary: true`）：Agent 不带 `prompt`，技能不带 `body` 与 `digest`，系统集成的每个动作只有 `name / title / method / path / effect / approval`。编辑页、抽屉要全文时 `GET /resources/:id`。
 - `/resources` 返回值带 `assetKind`、`ownerId`、`visibility`、`parentId`、`permission`。看不到的资产一律 404，有查看权限但没有编辑 / 管理权限时 403。
 
 ## 技能与 MCP
@@ -132,8 +135,10 @@
 
 | 方法 | 路径 | 用途 |
 |---|---|---|
-| POST | /sessions | `{ agentId, name? }` 创建会话（成员以上） |
-| GET / PATCH / DELETE | /sessions/:id | 读取；`{ name?, archived? }` 重命名或归档；删除进回收站，`?purge=1` 彻底删除；运行中 409 |
+| GET | /sessions?kind=&archived=&agentId=&q=&ids=&cursor=&limit= | 会话列表（服务端分页）：`{ items, nextCursor, total? }`，按最近活动倒序；`kind` 逗号分隔或 `all`，默认 `conversation`；`archived` 为 `0`（默认）/ `1` / `all`；`q` 匹配名称与最后一次提问（`lastPreview`）；`ids` 按 id 取（逗号分隔，最多 100）；`limit` 默认 30、最多 100；`total` 只在第一页给。可见范围 = 自己的 + 分享给我的（工作空间所有者也看不到别人的私有会话）；限定了 Agent 的 API Key 只看范围内的 |
+| GET | /sessions/active | 运行中轮询的轻量接口：`{ active, unreadNotifications }`，`active` 是自己看得到的、正在运行的会话（带 `activeRunStatus`）。别的会话在运行时前端每 5 秒拉一次，有变化才再取「最近」，不再整份重拉 bootstrap |
+| POST | /sessions | `{ agentId, name?, kind? }` 创建会话（成员以上）；`kind` 只能是 `conversation`（默认）或 `debug`（调试面板）——评估、应用、外部调用的会话由各自的流程建 |
+| GET / PATCH / DELETE | /sessions/:id | 读取（支持分段，见下文「长会话」）；`{ name?, archived? }` 重命名或归档；删除进回收站，`?purge=1` 彻底删除；运行中 409 |
 | GET | /sessions/:id/export | JSON 导出 |
 | GET | /sessions/:id/artifacts | 这个会话里产出的页面、文件、应用 |
 | POST | /sessions/:id/uploads?name= | 预上传附件：请求体是原始字节，`Content-Type` 为文件类型，单个不超过 20 MB；返回 `{ id, name, mimeType, size }`（`id` 形如 `up_…`），存为待发送 |
@@ -164,6 +169,10 @@
 
 `/runs/:id/steer` 的 `mode`：`steer` 在当前这步之后进入本轮，`followUp` 排到整次任务收尾之后，`nextRun` 等本次运行结束后作为新一轮开始；返回 `{ ok, mode, entryId }`，运行已结束时 409。取消排队返回 `{ ok, kind }`，`kind` 为 `cancelled`、`already_consumed` 或 `not_found`。
 
+会话的 `kind`：`conversation`（真实会话）、`debug`（调试面板）、`eval`（评估任务为每条用例建的）、`app`（应用经 agents.chat 发起）、`api`（外部调用不带 sessionId 新建的）。建会话时写入，不看名称。会话行还带 `lastPreview`（最后一次提问的摘要，已脱敏）。
+
+长会话：`GET /sessions/:id?turns=N&limit=M` 只给最近 N 轮（一条用户提问算一轮；消息够 M 条也在一轮的开头停），返回里多一个 `history: { hasMore, first, earlier }`——`first` 是窗口第一条消息的 id，`earlier` 是窗口之前的提问数。`&before=<id>` 取这条之前的一段（往上滚），`&from=<id>` 取这条起到最后（运行结束后重拉当前窗口；这条已不在主分支上时退回最近 N 轮）。`subRuns` 只带窗口里的运行派生的子 Agent 运行。不带 `turns` 时照旧返回全部（导出用）。
+
 `GET /sessions/:id` 的每条主分支用户消息带 `siblings: { index, total, targets }`，带标签的消息有 `label`；`subRuns` 列出子 Agent 的运行（`runId`、`lane`、`parentRunId`、`parentToolCallId`、`agentId`、`agentName`、`status`、`messages`）。没有权限看的会话返回 403（说明可以请谁分享）；所有者已被移出工作空间的会话返回 404。
 
 主要 SSE 事件：run_started、run_phase、turn_started、assistant_started、text_delta、message_saved、tool_started、tool_finished、approval_required、approval_decided、skill_loaded、memory_saved、memory_forgotten、subagent_finished、steered、queue_updated、context_compacted、context_trimmed、run_notice、run_finished。事件 id 单调递增并存在数据库里，任何实例都能续传。
@@ -176,7 +185,7 @@
 
 | 方法 | 路径 | 用途 |
 |---|---|---|
-| GET | /assets?parentId=&kind=&q=&scope=&flat=&sort=&cursor=&limit= | 资产库的一页：`{ items, ancestors, nextCursor }`。目录在前；`sort=updated`（默认，更新时间倒序）/ `name`（名称 A→Z，不分大小写，按数据库排序规则）/ `size`（大的在前），翻页游标带着排序方式，换排序要从第一页重新取，其他值 400；每页默认 50、最多 200。默认列根目录一层，`parentId` 进目录；`q`、`scope=mine\|shared\|trash`、`flat=1` 时不分目录；`kind` 逗号分隔。每项带 `permission`（view / edit / manage）、`ownerName`、`visibility`、`grants`、`summary` |
+| GET | /assets?parentId=&kind=&q=&scope=&flat=&sort=&need=&publishable=&cursor=&limit= | 资产库的一页：`{ items, ancestors, nextCursor, total? }`（`total` 只在第一页给）。`need=edit` 只列我能编辑的；`publishable=1` 只列能发布成应用的素材（HTML 页面与 zip 项目包，新建应用「选素材」用）。目录在前；`sort=updated`（默认，更新时间倒序）/ `name`（名称 A→Z，不分大小写，按数据库排序规则）/ `size`（大的在前），翻页游标带着排序方式，换排序要从第一页重新取，其他值 400；每页默认 50、最多 200。默认列根目录一层，`parentId` 进目录；`q`、`scope=mine\|shared\|trash`、`flat=1` 时不分目录；`kind` 逗号分隔。每项带 `permission`（view / edit / manage）、`ownerName`、`visibility`、`grants`、`summary` |
 | POST | /assets/folders | `{ name, parentId? }` 新建目录 |
 | GET | /assets/folder-options?q= | 移动对话框的目录候选：当前用户能编辑的全部目录 `{ items: [{ id, name, parentId, path }], total, truncated }`。`path` 是从根到上级目录的名称，看不到的上级写成 `"…"`；最多 2000 个（超过时 `truncated: true`，带 `q` 按名称与路径先筛） |
 | POST | /assets/messages | `{ sessionId, entryId, name?, parentId? }` 把会话里的一条回复存成资产 |
@@ -215,8 +224,9 @@
 | POST | /evals/sets/:id/cases | 追加用例 `{ cases }`，或把一条运行记录加进来 `{ fromRunId, expectedOutput? }`；返回整个评估集 |
 | PATCH | /evals/sets/:id/cases/:caseId | 改一条用例：`{ input?, expectedOutput?, expectedTools?, context?, tags? }`，不带的字段不变，空值清除；返回 `{ case }`。用例不存在 404 |
 | DELETE | /evals/sets/:id/cases/:caseId | 删一条用例，返回 `{ count }`（剩余条数）。用例不存在 404 |
-| GET / POST | /evals/runs | 列出 / 发起评估任务：`{ kind: "records" \| "dataset", agentId, setId?, runIds?, since?, until?, limit?, metrics?, judge? }`（编辑者以上） |
-| GET / DELETE | /evals/runs/:id | 详情（逐条结果、与上一次和加入时基线的对比）/ 删除（发起人或所有者） |
+| GET | /evals/runs?agentId=&kind=&status=&cursor=&limit= | 评估任务（新的在前，游标分页）：`{ items, nextCursor, total? }`；`kind` 为 records / dataset / auto，`status` 为 running / completed / cancelled；`limit` 默认 50、最多 100 |
+| POST | /evals/runs | 发起评估任务：`{ kind: "records" \| "dataset", agentId, setId?, runIds?, since?, until?, limit?, metrics?, judge? }`（编辑者以上） |
+| GET / DELETE | /evals/runs/:id?changedSince= | 详情（逐条结果、与上一次和加入时基线的对比，带 `asOf` = 这次查询的服务端时间）/ 删除（发起人或所有者）。运行中轮询带 `changedSince=<上一次的 asOf>`：只给之后结束的与正在处理的结果（`partial: true`，不含对比），前端按 id 合并 |
 | POST | /evals/runs/:id/cancel | 取消（发起人或所有者；自动评估不能取消，要在 Agent 的评估设置里关闭） |
 | POST | /evals/runs/:id/report | `{ name? }` 存成报告（页面资产，默认私有） |
 | POST | /evals/results/:resultId/to-set | `{ setId, expectedOutput? }` 把一条结果加进评估集 |

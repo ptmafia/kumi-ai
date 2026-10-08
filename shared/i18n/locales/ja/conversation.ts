@@ -368,5 +368,8 @@ const dict: Record<string, string> = {
   "「{name}」已放进沙箱：{path}": "「{name}」をサンドボックスに置きました：{path}",
   "读取「{name}」：第 {from}–{to} 字，共 {total} 字，还有后续": "「{name}」を読み込み：{from}–{to} 文字目（全 {total} 文字、続きあり）",
   "读取「{name}」：第 {from}–{to} 字，共 {total} 字": "「{name}」を読み込み：{from}–{to} 文字目（全 {total} 文字）",
+  "正在加载更早的消息…": "以前のメッセージを読み込んでいます…",
+  "加载更早的消息失败：{error}": "以前のメッセージを読み込めませんでした：{error}",
+  "加载更早的消息": "以前のメッセージを読み込む",
 };
 export default dict;

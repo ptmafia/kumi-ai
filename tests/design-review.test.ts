@@ -103,3 +103,15 @@ test("悬停补全文：截断且没有 title 时补上；文字变了或不再�
   refreshAutoTitle(el, true);
   assert.equal(attrs.get("title"), "调用方写的");
 });
+
+test("日文界面的词组断行只管界面文案：模型 / 用户写的内容（data-content、.prose-chat）恢复普通断行（设计走查 C-06）", () => {
+  const css = readFileSync(new URL("../src/styles/base.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const rule = css.match(/:lang\(ja\)\s*:is\(\.prose-chat,\s*\[data-content\]\)\s*\{([^}]*)\}/);
+  assert.ok(rule, "base.css 里要有 :lang(ja) :is(.prose-chat, [data-content]) 的重置规则");
+  assert.match(rule![1], /word-break:\s*normal/);
+  assert.match(rule![1], /line-break:\s*auto/);
+  const card = readFileSync(new URL("../src/features/cards/CardView.tsx", import.meta.url), "utf8");
+  assert.ok((card.match(/data-content/g) ?? []).length >= 3, "卡片的标题区、正文、备注标成 data-content");
+  const msg = readFileSync(new URL("../src/features/conversation/Messages.tsx", import.meta.url), "utf8");
+  assert.match(msg, /data-content[^>]*bg-user-bubble|bg-user-bubble[^>]*data-content/, "用户消息气泡标成 data-content");
+});

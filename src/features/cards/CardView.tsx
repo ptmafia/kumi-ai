@@ -84,7 +84,7 @@ export function CardView({ details, onAction, onSave, saved }: CardViewProps) {
   return (
     <section aria-label={card.title} data-card={card.type} className="flex w-full min-w-0 flex-col rounded-lg border border-border-soft bg-surface">
       <header className="flex items-start gap-2 px-4 pt-3">
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div data-content className="flex min-w-0 flex-1 flex-col">
           <h3 className="m-0 text-ui font-semibold break-words text-ink">{card.title}</h3>
           {card.subtitle && <p className="m-0 text-caption break-words text-ink-3">{card.subtitle}</p>}
         </div>
@@ -110,7 +110,8 @@ export function CardView({ details, onAction, onSave, saved }: CardViewProps) {
           {t("这些数字没有找到出处，只按文字显示")}
         </p>
       )}
-      <div className="min-w-0 px-4 py-3">
+      {/* data-content：卡片的标题、正文、备注是模型写的内容，不套日文界面的词组断行（设计走查 C-06） */}
+      <div data-content className="min-w-0 px-4 py-3">
         <Body card={card} degraded={degraded} state={state} setState={setState} readOnly={readOnly} warnAt={warnAt} />
       </div>
       {card.warnings.length > 0 && (
@@ -123,7 +124,11 @@ export function CardView({ details, onAction, onSave, saved }: CardViewProps) {
           ))}
         </ul>
       )}
-      {card.note && <p className="m-0 px-4 pb-2 text-caption break-words text-ink-2">{card.note}</p>}
+      {card.note && (
+        <p data-content className="m-0 px-4 pb-2 text-caption break-words text-ink-2">
+          {card.note}
+        </p>
+      )}
       {(showSources || actions.length > 0) && (
         <footer className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-divider px-4 py-2.5">
           {showSources && <Sources sources={card.sources} onOpen={env.onOpenStep} />}

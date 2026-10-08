@@ -430,6 +430,19 @@ export function notConnectedKind(resultText: string | undefined): "connect" | "r
   return null;
 }
 
+/**
+ * 这一轮要挂的集成卡片（K-36）：save / test_integration 每次都带回集成，同一个集成只显示一张——挂在它最后出现的那一步后面，
+ * 用那一步的状态（最新的）。
+ */
+export function integrationCards(turn: Turn): { stepId: string; integration: IntegrationRef }[] {
+  const last = new Map<string, { stepId: string; integration: IntegrationRef }>();
+  for (const i of turn.items) if (i.type === "steps") for (const s of i.steps) if (s.integration) {
+    last.delete(s.integration.id);
+    last.set(s.integration.id, { stepId: s.id, integration: s.integration });
+  }
+  return [...last.values()];
+}
+
 export type ConnectionNeed = { stepId: string; integration: { id: string; name: string }; kind: "connect" | "reauth" };
 
 /**

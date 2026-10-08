@@ -11,7 +11,7 @@ import { EmptyState } from "@/components/EmptyState";
 import type { DetectedArtifact } from "@/lib/artifact";
 import { cn } from "@/lib/utils";
 import { ApprovalCard } from "./ApprovalCard";
-import { connectionNeeds } from "./model";
+import { connectionNeeds, integrationCards } from "./model";
 import type { ApprovalSummary } from "./approvalSummary";
 import { ArtifactCard, FileArtifactCard, PreviewCard } from "./ArtifactCard";
 import { AppPublishedCard } from "../apps/AppPublishedCard";
@@ -172,6 +172,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
   // 「重新生成」放在最后一段回复的操作行里（日文评审 #13）；这一轮没有文字回复（只有步骤）时单独一行
   const canRegen = v.isLast && !!t.user && branchOps && v.canRegenerate && t.items.some((i) => i.type === "text" || i.type === "steps");
   const needs = connectionNeeds(t);
+  const cards = integrationCards(t);
   const lastTextId = [...t.items].reverse().find((i) => i.type === "text" && !i.streaming)?.id;
   const isSaved = (content: string) => !!artifacts.loading || artifacts.sessionArtifacts.some((r) => contentOf(r) === content);
   const card = (title: string, content: string, key: string) => (
@@ -201,10 +202,10 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
                   onOpen={() => cb.openArtifact({ title: s.preview!.title, content: "", url: s.preview!.url })}
                 />
               ))}
-            {i.steps
-              .filter((s) => s.integration)
-              .map((s) => (
-                <IntegrationCard key={`${i.id}-${s.id}-integration`} integration={s.integration!} canBind={canEdit} />
+            {cards
+              .filter((c) => i.steps.some((s) => s.id === c.stepId))
+              .map((c) => (
+                <IntegrationCard key={`${i.id}-${c.stepId}-integration`} integration={c.integration} canBind={canEdit} />
               ))}
             {needs
               .filter((n) => i.steps.some((s) => s.id === n.stepId))

@@ -47,6 +47,21 @@ export function IntegrationCard({ integration, canBind = false }: { integration:
   const open = () => openIntegration(integration.id);
   // 发布由人来点（集成构建助手只保存草稿）：这里发布后按本地状态显示，卡片上的状态是工具结果的快照
   const [published, setPublished] = useState(integration.status === "ready");
+  // 状态以集成当前的为准（K-36）：工具结果只是当时的快照，之后可能已经发布或改回草稿
+  useEffect(() => {
+    let live = true;
+    const load = () =>
+      api<{ data?: { status?: string } }>(`/resources/${integration.id}`)
+        .then((r) => live && setPublished(r.data?.status === "ready"))
+        .catch(() => {});
+    load();
+    const onVisible = () => document.visibilityState === "visible" && load();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      live = false;
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [integration.id]);
   const state = integrationTags({ data: { status: published ? "ready" : "draft" } }).statusLabel;
   const live = useLiveConnection(integration.id);
   const [binding, setBinding] = useState(false);
@@ -65,8 +80,9 @@ export function IntegrationCard({ integration, canBind = false }: { integration:
           {connection && ` · ${connection}`}
         </p>
       </div>
+      {/* 没连接时「去连接」是主按钮（K-36） */}
       {status !== "connected" && (
-        <Button variant="ghost" size="sm" onClick={open}>
+        <Button size="sm" onClick={open}>
           {t("去连接")}
         </Button>
       )}
@@ -80,7 +96,7 @@ export function IntegrationCard({ integration, canBind = false }: { integration:
           {t("绑定到 Agent…")}
         </Button>
       )}
-      <Button variant="secondary" size="sm" onClick={open}>
+      <Button variant={status !== "connected" ? "ghost" : "secondary"} size="sm" onClick={open}>
         {t("打开集成")}
       </Button>
       {canBind && <BindAgentsDialog integration={integration} open={binding} onClose={() => setBinding(false)} />}

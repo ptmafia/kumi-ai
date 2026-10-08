@@ -13,7 +13,7 @@
 | POST                 | /auth/logout                 | 退出                                     |
 | POST                 | /auth/signup                 | 仅 ALLOW_SIGNUP=true 时开放              |
 | PATCH                | /auth/locale                 | `{ locale: "zh"|"en"|"ja" }` 保存当前用户的界面语言 |
-| GET                  | /bootstrap                   | 当前用户、工作空间、资源与最近会话、运行 |
+| GET                  | /bootstrap                   | 当前用户、工作空间、配置资源（摘要）、侧边栏「最近」会话、运行中的会话、近 7 天各 Agent 的运行数（见下文「bootstrap」） |
 | POST                 | /workspaces                  | 创建工作空间：name                       |
 | GET / POST           | /members                     | 所有者读取成员 / 邀请成员：email、role，返回一次性 inviteUrl（7 天有效） |
 | GET                  | /members/invites             | 所有者查看待接受的邀请                   |
@@ -24,9 +24,9 @@
 | GET                  | /invites/:token              | 邀请信息（无需登录）                     |
 | POST                 | /invites/:token/accept       | 接受邀请：已登录（邮箱须一致）直接加入；新邮箱带 name、password 建号 |
 | PATCH                | /settings                    | 所有者配置脚本隔离服务                   |
-| GET / POST           | /resources                   | 读取 / 创建资源                          |
-| GET / PUT / DELETE   | /resources/:id               | 读取 / 更新 / 删除资源                   |
-| GET                  | /assets?parentId=&kind=&q=&scope=&flat=&cursor=&limit= | 资产库的一页：`{ items, ancestors, nextCursor }`。目录在前、其余按更新时间倒序；`nextCursor` 为 null 表示没有更多（每页默认 50、最多 200）。默认列根目录一层，`parentId` 进目录；`q`、`scope=mine|shared|trash`、`flat=1` 时不分目录；`kind` 逗号分隔，可与目录叠加。权限过滤在数据库里完成。每项带 `permission`（view / edit / manage）、`ownerName`、`visibility`、`summary` |
+| GET / POST           | /resources                   | 读取配置资源列表（摘要，同 bootstrap）/ 创建资源 |
+| GET / PUT / DELETE   | /resources/:id               | 读取（全文）/ 更新 / 删除资源；拿摘要（`data._summary`）去 PUT / POST 返回 409 `summary_write` |
+| GET                  | /assets?parentId=&kind=&q=&scope=&flat=&need=&publishable=&cursor=&limit= | 资产库的一页：`{ items, ancestors, nextCursor, total? }`（`total` 只在第一页给）。`need=edit` 只列我能编辑的；`publishable=1` 只列能发布成应用的素材（HTML 页面与 zip 项目包，新建应用「选素材」用）。目录在前、其余按更新时间倒序；`nextCursor` 为 null 表示没有更多（每页默认 50、最多 200）。默认列根目录一层，`parentId` 进目录；`q`、`scope=mine|shared|trash`、`flat=1` 时不分目录；`kind` 逗号分隔，可与目录叠加。权限过滤在数据库里完成。每项带 `permission`（view / edit / manage）、`ownerName`、`visibility`、`summary` |
 | POST                 | /assets/folders              | `{ name, parentId? }` 新建目录 |
 | POST                 | /assets/messages             | `{ sessionId, entryId, name?, parentId? }` 把会话里的一条回复存成资产（默认名字取第一行文字） |
 | GET / PATCH / DELETE | /assets/:id                  | 详情 `{ asset, data, ancestors, sharing? }`；改名 / 描述 / 移动（`parentId`，防成环）；删除：页面、文件、消息、会话、目录进回收站，`?purge=1` 或其他类型彻底删除 |
@@ -52,8 +52,10 @@
 | POST                 | /mcp/:id/discover            | 初始化 MCP、发现工具                     |
 | GET                  | /providers/catalog           | pi-ai 内置 provider 目录（所有者）：39 家 provider 的模型、上下文窗口、价格与能力，用于 `protocol: "builtin"` 的连接 |
 | POST                 | /providers/:id/test          | 对配置的模型发起小型真实请求             |
-| POST                 | /sessions                    | 用 agentId 创建会话                      |
-| GET / PATCH / DELETE | /sessions/:id                | 读取、重命名或归档、删除                 |
+| GET                  | /sessions?kind=&archived=&agentId=&q=&ids=&cursor=&limit= | 会话列表（服务端分页）：`{ items, nextCursor, total? }`，按最近活动倒序；`kind` 逗号分隔或 `all`，默认 `conversation`；`archived` 为 `0`（默认）/ `1` / `all`；`q` 匹配名称与最后一次提问；`ids` 按 id 取（逗号分隔，最多 100）；`limit` 默认 30、最多 100；`total` 只在第一页给。可见范围 = 自己的 + 分享给我的（工作空间所有者也看不到别人的私有会话）；限定了 Agent 的 API Key 只看范围内的 |
+| GET                  | /sessions/active             | 运行中轮询的轻量接口：`{ active: Session[], unreadNotifications }`，`active` 是自己看得到的、正在运行的会话，带 `activeRunStatus` |
+| POST                 | /sessions                    | `{ agentId, name?, kind? }` 创建会话；`kind` 只能是 `conversation`（默认）或 `debug`（调试面板）——评估、应用、外部调用的会话由各自的流程建 |
+| GET / PATCH / DELETE | /sessions/:id                | 读取、重命名或归档、删除；读取支持分段（见下文「长会话」） |
 | GET                  | /sessions/:id/export         | JSON 导出                                |
 | POST                 | /sessions/:id/runs           | input 字符串开始运行，返回 runId         |
 | GET                  | /runs/:id/spans              | 这次运行的遥测 span：`kumi.run` 根 span（子 Agent 为 `kumi.subagent`）与挂在其下的 harness 钩子 span；属性已脱敏 |
@@ -74,7 +76,21 @@
 | POST                 | /mcp/:id/authorize           | 发起 MCP OAuth，返回授权跳转地址         |
 | GET                  | /mcp/oauth/callback          | OAuth 回调，用 state + code 换取 token   |
 | GET                  | /audit?limit=&before=        | 操作审计日志，仅所有者                   |
+| GET                  | /evals/runs?agentId=&kind=&status=&cursor=&limit= | 评估任务（新的在前，游标分页）：`{ items, nextCursor, total? }`；`kind` 为 records / dataset / auto，`status` 为 running / completed / cancelled；`limit` 默认 50、最多 100 |
+| GET                  | /evals/runs/:id?changedSince= | 评估任务与结果，带 `asOf`（这次查询的服务端时间）。运行中轮询带 `changedSince=<上一次的 asOf>`：只给之后结束的与正在处理的结果（`partial: true`，不含对比），前端按 id 合并 |
 | GET                  | /providers/openrouter/models | OpenRouter 模型目录，仅所有者            |
+
+### bootstrap、会话类型与轮询
+
+- `GET /bootstrap` 不再带会话全量与最近运行：`recentSessions` 是侧边栏「最近」（`kind = conversation`、未归档、最近 30 个），`activeSessions` 是正在运行的会话（带 `activeRunStatus`，「待确认」数据此算出），`agentRuns7d` 是近 7 天各 Agent 的顶层运行数（只数自己看得到的会话）。全部会话、⌘K 走 `GET /sessions`。
+- 配置资源是**摘要**（`data._summary: true`）：Agent 不带 `prompt`，技能不带 `body` 与 `digest`，系统集成的每个动作只有 `name / title / method / path / effect / approval`。编辑页、抽屉要全文时 `GET /resources/:id`。
+- 会话的 `kind`：`conversation`（真实会话）、`debug`（调试面板）、`eval`（评估任务为每条用例建的）、`app`（应用经 agents.chat 发起）、`api`（外部调用不带 sessionId 新建的）。建会话时写入，不看名称。会话行还带 `lastPreview`（最后一次提问的摘要，已脱敏）。
+- 别的会话在运行时，前端每 5 秒拉一次 `GET /sessions/active`，有变化才再取一次「最近」；不再整份重拉 bootstrap。
+- 响应压缩：≥ 1KB 的 JSON 与静态资源按 `Accept-Encoding` 用 br（优先）或 gzip 压缩，带 `Vary: Accept-Encoding`；SSE 事件流不压缩。
+
+### 长会话
+
+`GET /sessions/:id?turns=N&limit=M` 只给最近 N 轮（一条用户提问算一轮；消息够 M 条也在一轮的开头停），返回里多一个 `history: { hasMore, first, earlier }`——`first` 是窗口第一条消息的 id，`earlier` 是窗口之前的提问数（页头「N 轮」按整个会话算）。`&before=<id>` 取这条之前的一段（往上滚），`&from=<id>` 取这条起到最后（运行结束后重拉当前窗口；这条已不在主分支上时退回最近 N 轮）。`subRuns` 只带窗口里的运行派生的子 Agent 运行。不带 `turns` 时照旧返回全部（导出用）。
 
 `/resources` 是资产的兼容视图（Agent、技能、工具、MCP、模型连接、记忆、页面 / 文件 / 应用统称 `artifact`），返回值多了 `assetKind`、`ownerId`、`visibility`、`parentId`、`permission`。`/bootstrap` 里的页面不带正文（`data.content` 为空），正文用 `GET /resources/:id` 取。看不到的资产一律 404，有查看权限但没有编辑 / 管理权限时 403。
 

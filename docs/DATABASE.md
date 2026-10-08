@@ -71,6 +71,16 @@ esbuild 打包，glob 字符串在打包后找不到迁移文件所在目录）�
 - `1758000015000-SessionSandboxes`：`session_sandboxes` 表（会话的内置 E2B 沙箱 id，跨实例 / 跨重启重连同一个沙箱）。
 - `1758000015100-PublishLocks`：`publish_locks` 表（应用发布的跨实例互斥锁，带过期时间）。
 - `1758000027000-KumiRename`：产品改名 Kumi 后主密钥指纹的标签变了，删掉按旧标签记下的指纹；下次启动先用当前密钥试解一条已存的加密数据，通过后按新标签重新记下（解不开照样拒绝启动）。
+- `1758000028500-SessionKind`：`sessions.kind`（`conversation` / `debug` / `eval` / `app` / `api`，默认 `conversation`）与发起人
+  `sessions.createdBy`。存量会话按旧规则回填（带 `appRef` → `app`；名称以三种语言的「调试 · 」开头 → `debug`；以「[评估]」开头 → `eval`），
+  发起人取会话资产的所有者（应用会话是使用者）；只动 `createdBy` 为空的旧行，重复执行不会把新会话按名字改类型。
+  索引 `idx_sessions_kind (workspaceId, kind, archived, updatedAt)`（会话列表、侧边栏「最近」）与
+  `idx_sessions_creator (workspaceId, createdBy, kind, updatedAt)`（按发起人查）。之后类型只在建会话时写入，不再看名称。
+- `1758000028600-EvalRunsList`：索引 `idx_eval_runs_ws_created (workspaceId, createdAt)`，评估任务列表不限定 Agent 时按时间倒序翻页。
+
+会话列表（`GET /sessions`，`server/engine/session-list.ts`）是 `sessions` 连上会话资产（`assets`），可见性与资产库同一套 SQL 规则
+（自己的、授权给我的、所在目录授权给我的、对全员可见的），按 `(updatedAt, id)` 倒序做游标分页；搜索是 `LOWER(name)` / `LOWER(lastPreview)`
+的 `LIKE`（转义 `% _ !`）。`lastPreview` 在每次运行开始时写入（最后一次提问的前 200 字）。
 
 ### 存量 sqlite 升级注意事项
 

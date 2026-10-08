@@ -6,10 +6,23 @@ import { t } from "@/lib/i18n";
 
 /**
  * 按路由拆包（规模化审查 S-84）：首页随入口加载，其余页面各自一个分块，第一次打开那一页时才下载。
- * 构建产物在 dist/client/assets 下带内容哈希；部署替换版本后，旧页面去取已删掉的分块会得到 404（http-static.ts），
+ * 构建产物在 dist/client/assets 下带内容哈希；部署替换版本后，旧页面去取已删掉的分块会得到 404（http-static.ts），这时自动整页刷新一次（onChunkError）；
  * 前端的版本检查（x-app-version）会提示刷新。
  */
-const page = <K extends string>(load: () => Promise<Record<K, ComponentType<any>>>, name: K) => lazy(() => load().then((m) => ({ default: m[name] })));
+const RELOADED_KEY = "kumi-chunk-reload";
+/**
+ * 分块下载失败（多半是发布了新版本、旧分块已删掉）：整页刷新一次拿新版本；10 秒内刚刷过还失败，就交给错误边界显示原因与「重试」
+ */
+function onChunkError(e: unknown): never {
+  const last = Number(sessionStorage.getItem(RELOADED_KEY) || 0);
+  if (Date.now() - last > 10_000) {
+    sessionStorage.setItem(RELOADED_KEY, String(Date.now()));
+    window.location.reload();
+  }
+  throw e;
+}
+const page = <K extends string>(load: () => Promise<Record<K, ComponentType<any>>>, name: K) =>
+  lazy(() => load().then((m) => ({ default: m[name] }), onChunkError));
 const ConnectionsPage = page(() => import("@/features/connections/ConnectionsPage"), "ConnectionsPage");
 const ConversationPage = page(() => import("@/features/conversation/ConversationPage"), "ConversationPage");
 const AgentEditorPage = page(() => import("@/features/agents/editor/AgentEditorPage"), "AgentEditorPage");

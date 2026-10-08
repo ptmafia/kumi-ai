@@ -47,7 +47,7 @@ npm run dev
 | MCP          | Streamable HTTP / SSE；Bearer 或 OAuth 2.1 授权；连接测试；工具发现；工具白名单；实际工具调用                                                                     |
 | 外部调用     | API Key（哈希存储、Agent 作用域、限流、吊销）；一步式发起运行；SSE 流式返回；请求幂等                                                                             |
 | 记忆         | 工作空间记忆、Agent 专属记忆；手动管理；关键词检索；Agent 可写入、更新与停用（同名自动合并）                                                                      |
-| 会话         | 创建、继续、重命名、归档、删除、JSON 导出；消息持久化；运行状态恢复查看；会话树：重新生成、编辑重发、切换分支、条目标签；子 Agent 步骤刷新后仍可见             |
+| 会话         | 创建、继续、重命名、归档、删除、JSON 导出；消息持久化；运行状态恢复查看；会话树：重新生成、编辑重发、切换分支、条目标签；子 Agent 步骤刷新后仍可见；会话有类型（会话 / 调试 / 评估 / 应用发起 / 外部系统），侧边栏「最近」与 ⌘K 默认只列真实会话；全部会话页服务端分页，可按类型、Agent 筛选，按名称与最后一次提问搜索；长会话首屏只取最近一段，往上滚再加载更早的 |
 | 运行         | Pi Core AgentHarness（会话级实例复用）；流式响应；运行中插话、排队、下一轮再问与取消排队；工具结果；人工确认（可带理由、可设免审批白名单、单独超时）；子 Agent 委派（同一会话的 lane）；显式调用技能与提示词模板（`/名字 参数`）；图片输入（粘贴 / 选择，随消息发给支持图片的模型）；停止；超时；轮数上限；token 计数与按目录价格累计的费用；运行追踪（telemetry span 落库，会话菜单可查看） |
 | 文件附件     | 消息可带任意文件（pdf / Office / 表格 / 代码 / 压缩包 / 图片，单个 20 MB、最多 8 个）；文本类内容直接交给模型，开了沙箱工具的 Agent 在 `/home/user/uploads/` 里用 bash / python 处理其余文件；不支持图片的模型连接上图片按普通文件处理；附件可在会话里下载 |
 | Solo 模式    | Agent 独立跑完整个任务：工具调用不等人确认（每次都记审计，`decidedBy=solo`），委派的子 Agent 同样生效；系统提示词要求不中途提问、自行假设、做完汇报；上次中断、结果未知的调用不会被自动重复执行；最大轮数可到 200、运行时限可到 2 小时 |
@@ -202,7 +202,7 @@ Pi Core 负责模型与工具循环；本项目补上了工作空间、身份、
 
 多实例横向扩展需要同时满足：`DATABASE_URL` 指向 PostgreSQL / MySQL、`SESSION_STORE=db`（JSONL 会话文件不支持多实例）、每个实例设稳定的 `INSTANCE_ID` 并共享 `DATA_DIR` 卷。满足后审批 / 插话 / 停止从任一实例发出都能生效，运行按 `instanceId` 与心跳归属，失联实例的运行由活着的实例回收（细节见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)「多实例部署」与 [docs/DATABASE.md](docs/DATABASE.md) §3）。相关环境变量：`SESSION_STORE`（jsonl | db）、`INSTANCE_ID`、`HEARTBEAT_MS`、`INSTANCE_STALE_MS`、`APPROVAL_POLL_MS`、`COMMAND_POLL_MS`、`COMMAND_WAIT_MS`、`SANDBOX_RESPONSE_MAX_BYTES`。内置模型目录只列出实现支持受控出站、且只需 API Key 的 provider（Google / Vertex / Bedrock / Azure / Copilot / Codex / Cloudflare 不在其中，这些请用手填的 OpenAI / Anthropic 协议连接或等待上游支持）。
 
-正式 SaaS 仍需要按业务补齐：你的 SSO / 租户身份映射、密钥托管、队列与独立 Worker、每租户 token 配额与熔断（并发上限与限流目前按实例计）、审计保留与导出策略、数据保留策略及监控。工作空间当前属于应用层隔离，不是进程或容器隔离。记忆使用文本和关键词检索；尚未实现向量库或 RAG 知识库。评测（数据集、回归对比）尚未实现。跨会话搜索尚未接入。大量历史记录需要分页和上下文预算改进。
+正式 SaaS 仍需要按业务补齐：你的 SSO / 租户身份映射、密钥托管、队列与独立 Worker、每租户 token 配额与熔断（并发上限与限流目前按实例计）、审计保留与导出策略、数据保留策略及监控。工作空间当前属于应用层隔离，不是进程或容器隔离。记忆使用文本和关键词检索；尚未实现向量库或 RAG 知识库。会话搜索目前是名称与最后一次提问的 `LIKE` 匹配（不搜全文、不认拼音）。大量历史记录的上下文预算仍需改进。
 
 架构说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。API 概览见 [docs/API.md](docs/API.md)。数据库配置与三方言细节见 [docs/DATABASE.md](docs/DATABASE.md)。
 

@@ -14,6 +14,8 @@ import { DEBUG_SESSION_SOURCE, EVAL_SESSION_PREFIX } from "../../../shared/sessi
  */
 export class SessionKind1758000028500 implements MigrationInterface {
   name = "SessionKind1758000028500";
+  // pg 上建索引用 CONCURRENTLY（不锁写，docs/DEPLOY.md 第 5 节），不能放在事务里；各步都幂等，中途失败重跑即可
+  transaction = false as const;
 
   public async up(q: QueryRunner): Promise<void> {
     const d = q.connection.options.type;
@@ -39,8 +41,13 @@ export class SessionKind1758000028500 implements MigrationInterface {
 
     const index = async (name: string, cols: string[]) => {
       const on = `${Q("sessions")}(${cols.map(Q).join(",")})`;
+      // pg：上次 CONCURRENTLY 建到一半失败会留下 INVALID 索引，IF NOT EXISTS 会把它当成已建好——先删掉无效的再建
+      if (d === "postgres") {
+        const bad = await q.query(`SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname = $1 AND NOT i.indisvalid`, [name]);
+        if (bad.length) await q.query(`DROP INDEX CONCURRENTLY IF EXISTS ${name}`);
+      }
       try {
-        await q.query(d === "mysql" ? `CREATE INDEX ${name} ON ${on}` : `CREATE INDEX IF NOT EXISTS ${name} ON ${on}`);
+        await q.query(d === "mysql" ? `CREATE INDEX ${name} ON ${on}` : d === "postgres" ? `CREATE INDEX CONCURRENTLY IF NOT EXISTS ${name} ON ${on}` : `CREATE INDEX IF NOT EXISTS ${name} ON ${on}`);
       } catch (e: any) {
         // mysql 没有 IF NOT EXISTS，重复建索引报 1061，忽略即可
         if (!/1061|Duplicate key name/i.test(String(e?.message))) throw e;

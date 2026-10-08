@@ -106,6 +106,8 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 - 进程先开端口，再迁移 / 收尾：就绪前除健康检查外一律 503。启动探针给足时间（示例里 10 分钟）。
 - 负载均衡的空闲超时要小于 `KEEP_ALIVE_TIMEOUT_MS`；运行事件流（SSE）每 15 秒有心跳，**不需要会话粘滞**——任何实例都能从数据库续传。
 - 反向代理不要缓冲 `text/event-stream`（响应已带 `X-Accel-Buffering: no`）。
+- 压缩：服务端自己按 `Accept-Encoding` 对 ≥ 1KB 的 JSON 与静态资源做 br / gzip（带 `Vary: Accept-Encoding`），SSE 不压缩。代理或 CDN 不需要再压；已带 `Content-Encoding` 的响应它们不会重复压。CDN 缓存静态资源时要按 `Vary: Accept-Encoding` 区分。
+- 前端按路由拆成多个分块（`/assets/*.js`，带内容哈希、长缓存）。滚动发布期间旧页面去取已被新版本删掉的分块会得到 404，前端会自动整页刷新一次拿到新版本（src/app/RouteView.tsx）；如果前面有 CDN，旧版本的分块保留到旧页面基本关掉（一两天）再清。
 
 ## 5. 发布（零停机）
 

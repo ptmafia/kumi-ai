@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { api, post, put } from "@/api";
 import { LONG_TIMEOUT_MS } from "@/lib/apiClient";
 import { t } from "@/lib/i18n";
-import type { CatalogProvider, OpenRouterModel, Resource } from "../../../../shared/types";
+import type { Bootstrap, CatalogProvider, OpenRouterModel, Resource } from "../../../../shared/types";
 import { Drawer } from "@/components/Drawer";
 import { drawerSubject, remoteSaveReason, saveRequest } from "@/components/remoteChangeState";
 import { StatusPill } from "@/components/StatusPill";
@@ -11,16 +11,20 @@ import { useDiscardGuard } from "@/components/useDiscardGuard";
 import { useRemoteChange } from "@/components/useRemoteChange";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { ApplyModelDialog } from "./ApplyModelDialog";
 import { ProviderFields } from "./ProviderFields";
-import { PROVIDER_FIELD_DOM, canSubmitProvider, providerDraftFrom, testFailureText, testSuccessText, toProviderPayload, validateProvider } from "./providerForm";
+import { PROVIDER_FIELD_DOM, canSubmitProvider, newProviderDraft, providerDraftFrom, testThenSave, testFailureText, testSuccessText, toProviderPayload, validateProvider } from "./providerForm";
 
-type TestResult = { ok: true; text: string } | { ok: false; text: string };
+/** reply：测试时模型的回复原文（成功时放进可展开的「查看测试回复」，走查 K-04） */
+type TestResult = { ok: true; text: string; reply: string } | { ok: false; text: string; unsaved?: boolean };
 
 /**
- * 模型连接抽屉（spec §12.2）。「保存并测试」：后端只能测已保存的配置，所以先保存再测；结果留在抽屉里，同时 toast（裁定 M3-18）。
+ * 模型连接抽屉（spec §12.2）。「测试并保存」：先用表单里的配置测试（POST /providers/test），通过了才保存，失败时不留下坏连接
+ * （走查 K-32）；结果留在抽屉里，同时 toast（裁定 M3-18）。
  * 新建后第一次保存成功，抽屉就地换成这个连接（onSaved 回传 id），不关也不重新挂载，测试结果不丢。
+ * 测试成功后给下一步（走查 K-04）：页脚换成「完成」与主按钮「让 Agent 用它」（ApplyModelDialog）。
  *
- * 会发请求的入口（按 Enter、「保存」、「保存并测试」）都先过 canSubmitProvider，并用 ref 挡住重入
+ * 会发请求的入口（按 Enter、「保存」、「测试并保存」）都先过 canSubmitProvider，并用 ref 挡住重入
  * （与 connections/ConnectionDrawer.tsx 同一套写法）：只读、没有改动、忙碌中、正在关闭（open 已经是 false，
  * 调用方还在播 180ms 退场动画）这几种情况下都不能提交。禁用原因用可见文字写出来（"没有需要保存的更改"），
  * 不只放在 title 里。
@@ -32,6 +36,7 @@ type TestResult = { ok: true; text: string } | { ok: false; text: string };
  */
 export function ProviderDrawer({
   provider,
+  data,
   open,
   readOnly,
   refresh,
@@ -39,6 +44,7 @@ export function ProviderDrawer({
   onSaved,
 }: {
   provider: Resource | null;
+  data: Bootstrap;
   /** 是否处于打开状态：抽屉关闭后调用方会继续渲染这个组件播完退场动画，这时 open 已经是 false。 */
   open: boolean;
   readOnly: boolean;
@@ -46,12 +52,14 @@ export function ProviderDrawer({
   onClose: () => void;
   onSaved: (id: string) => void;
 }) {
-  const [base, setBase] = useState(() => providerDraftFrom(provider));
+  // 新建默认用常用服务商（内置列表），只要选服务商、模型、填 API Key（走查 K-29）
+  const [base, setBase] = useState(() => (provider ? providerDraftFrom(provider) : newProviderDraft()));
   const [draft, setDraft] = useState(base);
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState<"save" | "test" | null>(null);
   const [result, setResult] = useState<TestResult | null>(null);
   const [catalogue, setCatalogue] = useState<OpenRouterModel[]>([]);
+  const [applying, setApplying] = useState(false);
   // open 参与判断：关闭后（哪怕还在播退场动画）不再算"脏"，关闭确认、canSubmit 都该立刻失效
   const dirty = !readOnly && open && JSON.stringify(draft) !== JSON.stringify(base);
   const latestDraft = useRef(draft);
@@ -81,11 +89,11 @@ export function ProviderDrawer({
   const all = validateProvider(draft, { hasSecret: !!shown?.hasSecret });
   const errors = tried ? all : {};
   const canSubmit = canSubmitProvider({ deletedElsewhere, readOnly, busy: !!busy, open, hasResource: !!existing, dirty });
-  // 「保存并测试」要先保存，走 canSubmit；没有改动时的「测试」不保存，只要求抽屉开着、没在忙
+  // 「测试并保存」要先保存，走 canSubmit；没有改动时的「测试」不保存，只要求抽屉开着、没在忙
   const testSaves = !existing || dirty;
   const canRunTest = !deletedElsewhere && (testSaves ? canSubmit : open && !busy);
   const saveReason = remoteSaveReason(t("noun::模型连接"), { change: remote.change, hasResource: !!existing, dirty });
-  // 挡住重入：连按两次 Enter、按 Enter 又点「保存」、连点「保存并测试」，都不该发出两次请求
+  // 挡住重入：连按两次 Enter、按 Enter 又点「保存」、连点「测试并保存」，都不该发出两次请求
   const submitting = useRef(false);
   const testRunning = useRef(false);
 
@@ -156,26 +164,49 @@ export function ProviderDrawer({
     }
   };
 
+  /**
+   * 「测试并保存」（新建或有改动时，走查 K-32）：先测表单里的配置，通过了才保存，失败时什么都不存、草稿留着；
+   * 没有改动时的「测试」测已保存的配置。
+   */
   const saveAndTest = async () => {
     if (!canRunTest || testRunning.current) return;
     testRunning.current = true;
     try {
-      const target = testSaves ? await save() : existing;
-      if (!target) return;
+      if (testSaves) {
+        setTried(true);
+        const first = PROVIDER_FIELD_DOM.find(([f]) => all[f]);
+        if (first) {
+          const el = document.getElementById(first[1]);
+          el?.closest("details")?.setAttribute("open", "");
+          el?.focus();
+          return;
+        }
+      }
       setBusy("test");
       setResult(null);
-      try {
-        const r = await post<{ message: string }>(`/providers/${target.id}/test`, {}, { timeoutMs: LONG_TIMEOUT_MS });
-        setResult({ ok: true, text: testSuccessText(r.message) });
-        toast.success(testSuccessText(r.message));
-      } catch (e) {
-        const text = testFailureText((e as Error).message);
-        setResult({ ok: false, text });
+      const target = existing;
+      const outcome = testSaves
+        ? await testThenSave({
+            test: () => post<{ message: string }>("/providers/test", { ...toProviderPayload(draft), ...(target ? { id: target.id } : {}) }, { timeoutMs: LONG_TIMEOUT_MS }),
+            save: async () => {
+              setBusy(null);
+              return save();
+            },
+          })
+        : await post<{ message: string }>(`/providers/${target!.id}/test`, {}, { timeoutMs: LONG_TIMEOUT_MS }).then(
+            (r) => ({ ok: true as const, reply: r.message, saved: target }),
+            (e) => ({ ok: false as const, error: (e as Error).message }),
+          );
+      if (outcome.ok) {
+        setResult({ ok: true, text: testSuccessText(outcome.reply), reply: outcome.reply });
+        toast.success(testSuccessText(outcome.reply));
+      } else if (outcome.error !== null) {
+        const text = testFailureText(outcome.error);
+        setResult({ ok: false, text, unsaved: testSaves });
         toast.error(text);
-      } finally {
-        setBusy(null);
       }
     } finally {
+      setBusy(null);
       testRunning.current = false;
     }
   };
@@ -188,17 +219,32 @@ export function ProviderDrawer({
         busy={!!busy}
         eyebrow={t("模型连接")}
         title={shown?.name ?? t("添加模型连接")}
-        description={readOnly ? t("只有工作空间所有者可以修改模型连接。") : t("保存后，在 Agent 的「模型与运行」里选择它；不会自动切换已有 Agent。")}
+        description={readOnly ? t("只有工作空间所有者可以修改模型连接。") : t("测试通过并保存后，可以让现有的 Agent 改用它。")}
         footer={
           readOnly ? (
             <Button variant="secondary" className="ml-auto" onClick={onClose}>
               {t("关闭")}
             </Button>
+          ) : result?.ok && existing && !dirty && !deletedElsewhere ? (
+            // 测试通过、没有未保存的改动：给下一步，而不是停在原地（走查 K-04）
+            <div className="flex w-full items-center gap-2">
+              <Button variant="ghost" disabled={!canRunTest} onClick={() => void saveAndTest()}>
+                {busy === "test" && <Spinner label={t("测试中…")} className="size-3.5" />}
+                {t("测试")}
+              </Button>
+              <span className="ml-auto" />
+              <Button variant="secondary" disabled={!!busy} onClick={onClose}>
+                {t("完成")}
+              </Button>
+              <Button disabled={!!busy} onClick={() => setApplying(true)}>
+                {t("让 Agent 用它")}
+              </Button>
+            </div>
           ) : (
             <div className="flex w-full items-center gap-2">
               <Button variant="ghost" disabled={!canRunTest} onClick={() => void saveAndTest()}>
                 {busy === "test" && <Spinner label={t("测试中…")} className="size-3.5" />}
-                {testSaves ? t("保存并测试") : t("测试")}
+                {testSaves ? t("测试并保存") : t("测试")}
               </Button>
               <span className="ml-auto" />
               {saveReason && <span className="text-caption text-ink-3">{saveReason}</span>}
@@ -217,9 +263,22 @@ export function ProviderDrawer({
         {result && (
           <div role="status" className="mb-4">
             {result.ok ? (
-              <StatusPill tone="ok">{result.text}</StatusPill>
+              <div className="flex flex-col gap-2">
+                <StatusPill tone="ok" className="self-start">
+                  {result.text}
+                </StatusPill>
+                {result.reply && (
+                  <details className="text-caption text-ink-3">
+                    <summary className="cursor-pointer select-none">{t("查看测试回复")}</summary>
+                    <p className="mt-1.5 mb-0 max-h-40 overflow-y-auto rounded-md bg-surface-2 px-3 py-2 whitespace-pre-wrap break-words text-ink-2">{result.reply}</p>
+                  </details>
+                )}
+              </div>
             ) : (
-              <p className="m-0 rounded-md bg-err-surface px-3 py-2 text-ui text-err-fg">{result.text}</p>
+              <div className="rounded-md bg-err-surface px-3 py-2 text-ui text-err-fg">
+                <p className="m-0">{result.text}</p>
+                {result.unsaved && <p className="mt-1 mb-0 text-caption">{t("测试没通过，这次没有保存。改好后再试一次。")}</p>}
+              </div>
             )}
           </div>
         )}
@@ -238,6 +297,10 @@ export function ProviderDrawer({
       </Drawer>
       {guard.dialog}
       {remote.dialog}
+      {applying && existing && <ApplyModelDialog provider={existing} data={data} refresh={refresh} onClose={() => setApplying(false)} onDone={() => {
+        setApplying(false);
+        onClose();
+      }} />}
     </>
   );
 }

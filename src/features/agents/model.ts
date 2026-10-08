@@ -9,6 +9,7 @@
  */
 import { defaultAgent, type AgentConfig, type Resource } from "../../../shared/types";
 import { locale, t } from "@/lib/i18n";
+import { pickDefaultProvider } from "../../../shared/default-model.ts";
 
 export const NUMBER_FIELDS = {
   maxTurns: { min: 1, max: 200, step: 1, integer: true },
@@ -124,8 +125,8 @@ export const COLOR_OPTIONS = [
   { value: "violet", label: t("紫色") },
   { value: "teal", label: t("青色") },
 ] as const;
-/** 就绪 / 草稿：状态胶囊、页头、列表筛选、版本差异都从这里取 */
-export const STATUS_LABEL: Record<AgentConfig["status"], string> = { ready: t("就绪"), draft: t("草稿") };
+/** 草稿 / 已发布（数据里仍是 draft / ready）：状态胶囊、页头、列表筛选、版本差异都从这里取 */
+export const STATUS_LABEL: Record<AgentConfig["status"], string> = { ready: t("status::已发布"), draft: t("草稿") };
 
 const COLORS: readonly string[] = COLOR_OPTIONS.map((o) => o.value);
 const REASONING: AgentConfig["reasoningLevel"][] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
@@ -199,8 +200,14 @@ export function draftFromConfig(name: string, data?: Partial<AgentConfig> | null
   };
 }
 export const draftFromResource = (r: Pick<Resource<AgentConfig>, "name" | "data">): AgentDraft => draftFromConfig(r.name, r.data);
-// 默认系统提示词按界面语言（英文、日文界面不预填中文提示词）
-export const newAgentDraft = (): AgentDraft => draftFromConfig("", { ...defaultAgent, prompt: t(defaultAgent.prompt) });
+/**
+ * 新建 Agent 的初始表单：默认系统提示词按界面语言（英文、日文界面不预填中文提示词）；
+ * 模型用工作空间默认模型（走查 K-03：加了模型连接后新建的 Agent 不该还是演示模型），没有可用的连接才是演示。
+ */
+export const newAgentDraft = (o: { resources?: Resource[]; defaultProviderId?: string | null } = {}): AgentDraft => {
+  const provider = pickDefaultProvider((o.resources ?? []).filter((r) => r.kind === "provider"), o.defaultProviderId);
+  return draftFromConfig("", { ...defaultAgent, prompt: t(defaultAgent.prompt), providerId: provider?.id ?? "demo" });
+};
 
 const DECIMAL = /^(?:\d+(?:\.\d*)?|\.\d+)$/;
 /** 与服务端 agentSchema.promptTemplates[].name 同一条正则。 */

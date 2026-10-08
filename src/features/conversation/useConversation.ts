@@ -47,13 +47,14 @@ function readAsDataUrl(file: File): Promise<string> {
 /** M2：自动命名与第一次运行并行，运行先结束时隔几秒再刷新一次 bootstrap 拿新标题 */
 const TITLE_REFRESH_DELAY_MS = 4000;
 
-/** loading 骨架屏 · ready 已加载 · notFound 会话不存在（404）· error 其他加载错误（原地报错 + 重试，spec §14.2） */
-export type ConversationStatus = "loading" | "ready" | "notFound" | "error";
+/** loading 骨架屏 · ready 已加载 · notFound 会话不存在（404）· forbidden 没有权限看（403，走查 K-27）· error 其他加载错误（原地报错 + 重试，spec §14.2） */
+export type ConversationStatus = "loading" | "ready" | "notFound" | "forbidden" | "error";
 
 export function useConversation({ sessionId, data, refresh }: { sessionId: string; data: Bootstrap; refresh: () => Promise<void> }) {
   const canEdit = canEditRole(data.workspace.role);
   const [detail, setDetail] = useState<SessionDetail | null>(null);
   const [notFound, setNotFound] = useState(false);
+  const [forbidden, setForbidden] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   // F5：草稿按工作空间 + 会话持久化，刷新、重新登录后还在
   const [draft, setDraft] = usePersistentDraft(draftKey(data.workspace.id, sessionId));
@@ -218,6 +219,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
       send: doSend,
       onLoaded: setDetail,
       onNotFound: () => setNotFound(true),
+      onForbidden: setForbidden,
       onError: setLoadError,
       isStale: () => openGen.current !== gen,
     });
@@ -438,10 +440,12 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     },
     onStop: () => void stop(),
   };
-  const status: ConversationStatus = notFound ? "notFound" : loadError !== null ? "error" : detail ? "ready" : "loading";
+  const status: ConversationStatus = notFound ? "notFound" : forbidden !== null ? "forbidden" : loadError !== null ? "error" : detail ? "ready" : "loading";
 
   return {
     status,
+    /** status === "forbidden" 时服务端的说明（可以请谁分享） */
+    forbidden,
     /** status === "error" 时的错误文案 */
     loadError,
     /** 加载失败后的「重试」：重新加载，并照原规则取用 outbox */

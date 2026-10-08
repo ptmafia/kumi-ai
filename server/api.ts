@@ -550,13 +550,19 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         if (batch.length < 300) break;
       }
       const sessions = sessionRows.map(wireSession);
+      // 只带配置类（Agent、技能、工具、MCP、模型连接、记忆）：页面、文件、应用可以有成千上万个，
+      // 资产库分页读、会话的产出按会话读（GET /sessions/:id/artifacts）、详情页按需 GET /resources/:id
+      const resources = await listConfigResources(ctx);
+      const settings = await workspaceData(ctx);
+      // 首页默认 Agent 的团队推荐（走查 K-20）：构建助手不推荐
+      const builders = new Set([settings.appBuilder?.agentId, settings.integrationBuilder?.agentId].filter((x): x is string => typeof x === "string"));
+      const { recommendedAgentId } = await import("./recommend");
       return send(res, {
         user,
         workspaces: list,
         workspace: list.find((w) => w.id === ctx.workspaceId),
-        // 只带配置类（Agent、技能、工具、MCP、模型连接、记忆）：页面、文件、应用可以有成千上万个，
-        // 资产库分页读、会话的产出按会话读（GET /sessions/:id/artifacts）、详情页按需 GET /resources/:id
-        resources: await listConfigResources(ctx),
+        resources,
+        recommendedAgentId: await recommendedAgentId(ctx.workspaceId, new Set(resources.filter((r) => r.kind === "agent").map((r) => r.id)), builders),
         sessions,
         runs: await repo(Runs).find({
           where: { workspaceId: ctx.workspaceId, sessionId: In(sessionRows.length ? sessionRows.map((x) => x.id) : ["-"]) },
@@ -564,7 +570,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           order: { createdAt: "DESC" },
           take: 100,
         }),
-        settings: (await workspaceData(ctx)),
+        settings,
         apps: { pinned: await pinnedApps(ctx) },
         isPlatformAdmin: await isPlatformAdmin(user.id),
         unreadNotifications: await unreadCount(ctx),
@@ -621,6 +627,16 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       await repo(Workspaces).update({ id: ctx.workspaceId }, { settings: JSON.stringify({ ...prev, sharing: { ...(prev.sharing ?? {}), publicLinks: b.publicLinks } }) });
       await audit(ctx, "settings.sharing", ctx.workspaceId, { publicLinks: b.publicLinks, activePublicLinks: await activePublicLinkCount(ctx.workspaceId) });
       return send(res, { publicLinks: b.publicLinks });
+    }
+    // 工作空间默认模型（走查 K-03）：新建 Agent、构建助手默认用它；providerId 为 null 时清空（回到第一个有密钥的连接）
+    if (parts[0] === "settings" && parts[1] === "default-model" && parts.length === 2 && method === "PATCH") {
+      requireOwner(ctx);
+      const b = parse(z.object({ providerId: z.string().min(1).max(100).nullable() }), await json(req, 1000));
+      if (b.providerId) await resource(ctx, b.providerId, "provider");
+      const { setDefaultProviderId } = await import("./default-model");
+      await setDefaultProviderId(ctx.workspaceId, b.providerId);
+      await audit(ctx, "settings.defaultModel", b.providerId ?? ctx.workspaceId, { providerId: b.providerId });
+      return send(res, { defaultProviderId: b.providerId });
     }
     if (parts[0] === "settings" && !parts[1] && method === "PATCH") {
       requireOwner(ctx);
@@ -780,6 +796,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         // 应用资产经通用接口只能改名称与描述；地址、脚本名、作者、manifest 等由发布 / 分享 / 下线接口维护
         const input = old?.kind === "artifact" && old.data?.format === "app" ? { ...old.data, description: String(b.data?.description ?? old.data.description) } : b.data;
         const data = await validateResource(ctx, b.kind as Kind, input, old?.kind === "agent" ? new Set(agentRefIds(old.data)) : undefined);
+        // Agent 的草稿 / 已发布不经「保存」改（统一规范：发布、改回草稿是明确的操作，见 /agents/:id/publish）：新建一律草稿，保存保留原状态
+        if (b.kind === "agent") data.status = old?.kind === "agent" ? (old.data?.status === "ready" ? "ready" : "draft") : "draft";
         if (b.kind === "provider") await validateUrl(data.baseUrl);
         if ((b.kind === "tool" && data.type === "http") || b.kind === "mcp") {
           await validateUrl(data.url);
@@ -1003,9 +1021,31 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       requireOwner(ctx);
       return send(res, { providers: builtinCatalog() });
     }
+    // 先测再存（走查 K-32）：用表单里的配置测试，不落库
+    if (parts[0] === "providers" && parts[1] === "test" && parts.length === 2 && method === "POST") {
+      requireOwner(ctx);
+      const b = parse(z.object({ id: z.string().max(100).optional(), name: z.string().trim().min(1).max(80), data: z.any(), secret: z.string().max(12000).optional() }), await json(req, 150000));
+      const { testProviderDraft } = await import("./runtime");
+      return send(res, await testProviderDraft(ctx, b));
+    }
     if (parts[0] === "providers" && parts[2] === "test" && method === "POST") {
       requireOwner(ctx);
       return send(res, await testProvider(ctx, parts[1]));
+    }
+    // Agent 发布 / 改回草稿（统一规范）：要能编辑它；发布前做与前端一致的检查（shared/agent-publish.ts），缺项时 400 列出；写审计
+    if (parts[0] === "agents" && parts[1] && (parts[2] === "publish" || parts[2] === "unpublish") && parts.length === 3 && method === "POST") {
+      requireEdit(ctx);
+      requireInteractive(ctx);
+      const a = await resource(ctx, parts[1], "agent");
+      const publish = parts[2] === "publish";
+      if (publish) {
+        const { publishMissing } = await import("../shared/agent-publish.ts");
+        const missing = publishMissing(a.name, a.data, new Set((await resources(ctx, "provider")).map((p) => p.id)));
+        if (missing.length) fail(400, "还不能发布：{items}", { items: missing.map((m) => translate(requestLocale(req), m)).join(requestLocale(req) === "en" ? ", " : "、") }, { code: "publish_blocked" });
+      }
+      const saved = await updateResource(ctx, a.id, a.name, { ...a.data, status: publish ? "ready" : "draft" });
+      await audit(ctx, publish ? "agent.publish" : "agent.unpublish", a.id, { name: a.name });
+      return send(res, saved);
     }
     if (parts[0] === "sessions") {
       if (method === "POST" && parts.length === 1) {
@@ -1018,6 +1058,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           await json(req, 5000),
         );
         requireAgentScope(ctx, b.agentId);
+        // 草稿只有对它有编辑权限的人（含管理）能用它开始会话（含调试）；发布后看得到它的成员都能用
+        const agent = await resource(ctx, b.agentId, "agent");
+        if (agent.data?.status !== "ready" && agent.permission !== "edit" && agent.permission !== "manage") fail(403, "这个 Agent 还是草稿，发布后才能用它开始会话");
         return send(
           res,
           wireSession(await createSession(ctx, b.agentId, b.name || translate(requestLocale(req), NEW_SESSION_NAME))),

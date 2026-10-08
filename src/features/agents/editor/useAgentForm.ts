@@ -27,6 +27,7 @@ export function useAgentForm({
   askOverwrite,
   onInvalid,
   initialDraft,
+  defaultProviderId,
 }: {
   original: Resource<AgentConfig> | undefined;
   isNew: boolean;
@@ -38,8 +39,10 @@ export function useAgentForm({
   onInvalid: (field: string) => void;
   /** 初始草稿（新建保存后交接来的左栏内容，见 debug.ts 的 handoffDraft）；不传就是 base */
   initialDraft?: (base: AgentDraft) => AgentDraft;
+  /** 工作空间默认模型（bootstrap settings.defaultProviderId）：新建 Agent 默认用它 */
+  defaultProviderId?: string | null;
 }) {
-  const [base, setBaseState] = useState<AgentDraft>(() => (original ? draftFromResource(original) : newAgentDraft()));
+  const [base, setBaseState] = useState<AgentDraft>(() => (original ? draftFromResource(original) : newAgentDraft({ resources, defaultProviderId })));
   const [draft, setDraftState] = useState<AgentDraft>(() => initialDraft?.(base) ?? base);
   // base / draft 的同步镜像：保存编排在 await 之后要读"这一刻"的草稿（F2）。所有写入都经过下面两个 setter，镜像与 state 始终一致
   const baseRef = useRef(base);

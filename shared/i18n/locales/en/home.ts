@@ -17,10 +17,11 @@ const dict: Record<string, string> = {
   "今天想让 Agent 帮你做什么？": "What can the agent help you with today?",
   "你是查看者，无法发起会话": "You're a viewer and can't start conversations",
   "可用 {skills} 个技能、{tools} 个工具": "Skills: {skills} · Tools: {tools}",
-  "演示模式 · 未连接真实模型。": "Demo mode · not connected to a real model. ",
   "去添加模型": "Add a model",
   "演示模式 · 未连接真实模型，请联系工作空间所有者添加。": "Demo mode · not connected to a real model. Ask the workspace owner to add one.",
   "演示模式 · 这个 Agent 还没选模型。": "Demo mode · this agent has no model selected. ",
   "去选择模型": "Choose a model",
+  "现在是演示模式：回答来自固定流程，没有调用真实模型。添加模型后就能处理真实任务。": "You're in demo mode: answers follow a fixed script and no real model is called. Add a model to work on real tasks.",
+  "添加模型": "Add model",
 };
 export default dict;

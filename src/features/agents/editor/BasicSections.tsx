@@ -14,7 +14,7 @@ import type { SectionProps } from "./useAgentForm";
 
 // 字段名一律取自 FIELD_LABEL，颜色选项取自 COLOR_OPTIONS（冲突确认框、版本差异用的也是它们）
 
-/** 基本信息（spec §9.2）：名称、描述、标识颜色、开场问题。 */
+/** 基本信息（spec §9.2）：名称、描述、标识颜色、开场问题。状态不在表单里：页头「发布」/ 菜单「改回草稿」。 */
 export function BasicSection({ form, readOnly }: SectionProps) {
   const d = form.draft;
   const guard = readOnlyGuard(readOnly);

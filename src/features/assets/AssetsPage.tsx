@@ -55,6 +55,7 @@ import {
   FOLDERABLE,
 } from "./library";
 import { t } from "@/lib/i18n";
+import { assetDisplayName } from "@/features/connections/skills/builtin";
 
 const ICON: Partial<Record<AssetKind, typeof Folder>> = {
   folder: Folder,
@@ -290,11 +291,11 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
                 <span className="flex min-w-0 flex-1 flex-col">
                   {trashed ? (
                     <span className="truncate text-ui font-medium text-ink-2" title={item.name}>
-                      {item.name}
+                      {assetDisplayName(item)}
                     </span>
                   ) : (
                     <a href={toHash(openRoute(item))} className="truncate text-ui font-medium text-ink no-underline hover:underline" title={item.name}>
-                      {item.name}
+                      {assetDisplayName(item)}
                     </a>
                   )}
                   <span className="truncate text-caption text-ink-3">

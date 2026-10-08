@@ -20,8 +20,9 @@ import { metricLabel, pct, score2 } from "./model";
 import { AddToSetDialog, EvalUnavailable, LoadFailed, PassRate, ScoreChip, StartEvalDialog } from "./parts";
 import type { AgentQuality, EvalRun, EvalStatus } from "./types";
 import { t } from "@/lib/i18n";
+import { EVAL_TAB_SOURCE } from "./tabs";
 
-const TAB_LABEL: Record<EvalTab, string> = { overview: t("质量概览"), runs: t("评估任务"), sets: t("评估集") };
+const TAB_LABEL = Object.fromEntries(Object.entries(EVAL_TAB_SOURCE).map(([k, v]) => [k, t(v)])) as Record<EvalTab, string>;
 export const KIND_LABEL: Record<EvalRun["kind"], string> = { records: t("运行记录"), dataset: t("评估集"), auto: t("自动评估") };
 export const STATUS_LABEL: Record<EvalRun["status"], string> = { running: t("进行中"), completed: t("已完成"), cancelled: t("已取消"), failed: t("失败") };
 
@@ -385,7 +386,7 @@ function SetsList({ sets, error, onRetry, editable, onCreated }: { sets: SetItem
       ) : !sets.length ? (
         <EmptyState className="flex-none" icon={ListChecks} title={t("还没有评估集")} description={t("评估集是一组固定的用例（输入 + 期望输出），改 Agent 前后各跑一次，确认没有退化。可以新建后导入，也可以从运行记录里「加入评估集」。")} />
       ) : (
-        <ul aria-label={t("评估集")} className="m-0 flex list-none flex-col rounded-lg border border-border-soft bg-surface p-0">
+        <ul aria-label={t("tab::评估集")} className="m-0 flex list-none flex-col rounded-lg border border-border-soft bg-surface p-0">
           {sets.map((s) => (
             <li key={s.id} className="border-b border-divider last:border-b-0">
               <button type="button" onClick={() => go({ name: "evalSet", setId: s.id })} className="flex w-full items-center gap-3 px-4 py-3 text-left outline-none hover:bg-hover focus-visible:shadow-focus">

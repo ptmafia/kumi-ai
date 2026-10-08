@@ -7,6 +7,7 @@ import { addResource, agentSchema, fail, ownSession, parse, requireEdit, resourc
 import { createAsset, purgeAsset } from "../../assets/repo";
 import type { Resource } from "../../../shared/types.ts";
 import { lockTree } from "../../assets/paths";
+import { workspaceDefaultProvider } from "../../default-model.ts";
 import { msg, translate, type Locale } from "../../../shared/i18n/index.ts";
 import type { AgentConfig } from "../../../shared/types.ts";
 import { platformPublishConfig } from "../cloudflare-platform";
@@ -73,15 +74,14 @@ const BUILDER_STARTERS = [msg("做一个团队周报收集页"), msg("把报销�
 
 /**
  * 应用构建助手：工作空间里第一次从创建入口做应用（且没选 Agent）时建一个，id 记在工作空间设置 appBuilder.agentId，之后复用。
- * 开沙箱工具、产出资产；模型用工作空间第一个模型连接，没有就是演示模型（之后有了模型连接时自动换上）。
+ * 开沙箱工具、产出资产；模型用工作空间默认模型（server/default-model.ts），没有就是演示模型（之后有了模型连接时自动换上）。
  * 锁工作空间行：并发的两次创建不会建出两个助手。
  */
 export async function ensureBuilderAgent(ctx: Context, locale: Locale): Promise<string> {
   return transaction(async () => {
     await lockTree(ctx.workspaceId);
     const settings = await workspaceSettings(ctx.workspaceId);
-    const providers = await resources(ctx, "provider");
-    const first = providers[0] as Resource | undefined;
+    const first = await workspaceDefaultProvider(ctx);
     const existingId = builderIdOf(settings);
     if (existingId) {
       const a = await resource(ctx, existingId, "agent").catch(() => null);

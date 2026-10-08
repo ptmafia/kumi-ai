@@ -232,5 +232,8 @@ const dict: Record<string, string> = {
   "读取系统集成": "Read integration",
   "试调用「{action}」": "Test call \"{action}\"",
   "step::试调用系统集成": "Test call an integration",
+  "没有权限查看这个会话": "You don't have access to this conversation",
+  "可以请会话的所有者分享给你。": "Ask the conversation's owner to share it with you.",
+  "回到会话列表": "Back to conversations",
 };
 export default dict;

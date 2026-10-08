@@ -62,10 +62,7 @@ export function UserMenu({ user, onSignedOut }: { user: Bootstrap["user"]; onSig
           <span className="shrink-0 text-ui font-medium text-ink">{user.name}</span>
           <span className="ml-auto min-w-0 truncate text-micro">{user.email}</span>
         </DropdownMenuLabel>
-        {/* 平台管理员按用户 ID 配置（PLATFORM_ADMIN_USER_IDS），这里给出自己的 ID */}
-        <p className="m-0 truncate px-2 pb-1.5 font-mono text-micro text-ink-3" title={t("用户 ID")}>
-          ID {user.id}
-        </p>
+        {/* 账号的内部标识不在菜单里露给业务用户（走查 K-30）；平台管理员配置时到「账号设置」里复制 */}
         <DropdownMenuItem onSelect={() => setAccount(true)}>
           <UserCog />
           {t("账号设置")}

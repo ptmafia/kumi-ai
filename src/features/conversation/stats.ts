@@ -2,6 +2,7 @@ import type { Run, Session } from "../../../shared/types";
 import type { Turn } from "./types";
 import { formatTokens } from "@/lib/format";
 import { t } from "@/lib/i18n";
+import { plainTitle } from "../../../shared/session-title.ts";
 
 /**
  * 页头统计是整场会话的累计值（spec §7.1）；只有存在真实模型运行时才显示 token，不显示成本。
@@ -36,5 +37,8 @@ export function sessionStatsText(runs: Run[], turns: Pick<Turn, "user">[], other
  * staleBootName（M4）：页头就地改名成功时 bootstrap 里的旧名。改名后本地加载的那份已经就地更新；
  * bootstrap 还没刷新回来（仍是这个旧名）之前先显示本地的，不闪回旧名。
  */
-export const sessionTitle = (fromBootstrap?: Session, loaded?: Session, staleBootName?: string | null) =>
-  (fromBootstrap && fromBootstrap.name !== staleBootName ? fromBootstrap.name : loaded?.name) ?? fromBootstrap?.name ?? t("会话");
+export const sessionTitle = (fromBootstrap?: Session, loaded?: Session, staleBootName?: string | null) => {
+  const name = (fromBootstrap && fromBootstrap.name !== staleBootName ? fromBootstrap.name : loaded?.name) ?? fromBootstrap?.name;
+  // 以前存下的带 Markdown 符号的名字显示成纯文本（走查 K-41）
+  return name ? plainTitle(name) || name : t("会话");
+};

@@ -2,6 +2,10 @@ import type { Run, Session } from "../../shared/types";
 import type { Role } from "./permissions";
 import { t } from "@/lib/i18n";
 import { LOCALES, msg, translate } from "../../shared/i18n/index.ts";
+import { plainTitle } from "../../shared/session-title.ts";
+
+/** 显示用的会话名：以前存下的带 Markdown 符号的名字（「## 结论」）也显示成纯文本（走查 K-41）；去完是空的就原样 */
+export const sessionDisplayName = (s: Pick<Session, "name">): string => plainTitle(s.name) || s.name;
 
 /** 调试会话的命名约定（spec §15.3）：名称以此开头即视为调试会话。 */
 const DEBUG_SOURCE = msg("调试 · ");

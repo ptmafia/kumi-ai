@@ -474,11 +474,11 @@ try {
 
   await step("搜索弹窗", async () => {
     await page.getByRole("button", { name: "搜索", exact: true }).click();
-    await page.getByPlaceholder("搜索会话和 Agent…").fill("落地页");
+    await page.getByPlaceholder("搜索会话、Agent、页面与设置…").fill("落地页");
   });
   await page.keyboard.press("Escape");
   await step("⌘K 打开搜索", async () => {
-    const search = page.getByPlaceholder("搜索会话和 Agent…");
+    const search = page.getByPlaceholder("搜索会话、Agent、页面与设置…");
     const keys = await page.getByRole("button", { name: "搜索", exact: true }).getAttribute("aria-keyshortcuts");
     if (!/^(Meta|Control)\+K$/.test(keys ?? "")) throw new Error(`侧栏「搜索」应写明快捷键（aria-keyshortcuts），实测 ${keys}`);
     // 焦点在输入框里时不抢（输入框里的 ⌘K 可能是别的用途）

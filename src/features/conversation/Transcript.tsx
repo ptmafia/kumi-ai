@@ -89,6 +89,9 @@ export type TranscriptProps = TranscriptData & {
   /** 正在查看的资产内容（它的卡片标"正在查看"） */
   activeArtifact?: string | null;
   onOpenArtifact: (a: OpenArtifact) => void;
+  /** 空会话里显示的开场问题（走查 K-17）：点了填进输入框；不传就不显示 */
+  starters?: string[];
+  onStarter?: (text: string) => void;
 };
 
 /** 一条内容渲染不出来时（MessageBoundary 的兜底）给用户看的原文 */
@@ -394,7 +397,24 @@ export function Transcript(p: TranscriptProps) {
       {p.running && p.reconnecting && <ReconnectingLine />}
       {p.running && !p.busy && <Thinking />}
       {!turns.length && !p.running && (
-        <EmptyState compact title={agent ? tr("和{name}开始会话", { name: agent.name }) : tr("开始会话")} description={agent?.data.description || undefined} />
+        <div className="flex flex-col gap-4">
+          <EmptyState compact title={agent ? tr("和{name}开始会话", { name: agent.name }) : tr("开始会话")} description={agent?.data.description || undefined} />
+          {p.onStarter && !!p.starters?.length && (
+            <ul aria-label={tr("开场问题")} className="mx-auto my-0 grid w-full max-w-[640px] list-none grid-cols-2 gap-2 p-0">
+              {p.starters.map((s) => (
+                <li key={s} className="flex">
+                  <button
+                    type="button"
+                    onClick={() => p.onStarter?.(s)}
+                    className="w-full rounded-lg border border-border-soft bg-surface px-3 py-2.5 text-left outline-none transition-colors duration-120 hover:bg-hover focus-visible:shadow-focus"
+                  >
+                    <span className="line-clamp-2 text-ui text-ink-2">{s}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
     </div>
   );

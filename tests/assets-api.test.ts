@@ -104,7 +104,8 @@ test("会话消息存成资产；数据表的行可以查看", async () => {
   assert.deepEqual((await call(ALICE, `/assets/messages?sessionId=${s.id}`)).body, [{ entryId: reply.id, assetId: saved.body.id }], "这个会话里存过的消息");
   assert.deepEqual((await call(BOB, `/assets/messages?sessionId=${s.id}`)).body, [], "看不到的存档不列出");
   assert.equal((await call(ALICE, `/assets/${saved.body.id}`)).body.data.content, reply.content);
-  assert.equal((await call(BOB, "/assets/messages", "POST", { sessionId: s.id, entryId: reply.id })).status, 404, "看不到的会话不能存");
+  // 看不到的会话回 403（走查 K-27：说明没有权限，不再当成不存在）
+  assert.equal((await call(BOB, "/assets/messages", "POST", { sessionId: s.id, entryId: reply.id })).status, 403, "看不到的会话不能存");
 
   const { dataSet } = await import("../server/engine/apps/app-data");
   await dataSet({ appRef: "res:app_x", workspaceId: ws, userId: "u_aa_alice", ctx: alice, appName: "周报" }, "week-1", { done: 3 });

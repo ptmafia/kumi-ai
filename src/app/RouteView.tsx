@@ -40,7 +40,7 @@ export function RouteView({
     case "agents":
       return <AgentListPage data={data} refresh={refresh} />;
     case "agent":
-      return <AgentEditorPage key={route.agentId} data={data} agentId={route.agentId} refresh={refresh} />;
+      return <AgentEditorPage key={route.agentId} data={data} agentId={route.agentId} section={route.section} refresh={refresh} />;
     case "connections":
       return <ConnectionsPage key={ws} tab={route.tab} id={route.id} data={data} refresh={refresh} />;
     case "assets":
@@ -48,7 +48,7 @@ export function RouteView({
     case "asset":
       return <AssetDetailPage key={route.assetId} assetId={route.assetId} data={data} refresh={refresh} />;
     case "settings":
-      return <SettingsPage key={ws} tab={route.tab} data={data} refresh={refresh} />;
+      return <SettingsPage key={ws} tab={route.tab} add={route.add} data={data} refresh={refresh} />;
     case "apps":
       return <ExplorePage key={ws} tab={route.tab} refresh={refresh} role={data.workspace.role} />;
     case "app":

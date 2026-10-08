@@ -1,6 +1,6 @@
 // 系统集成界面走查（docs/superpowers/specs/2026-10-07-integrations-design.md §5）：在临时数据目录上启动生产构建，
 // 本地假平台（API Key 接口 + OAuth 授权 / 令牌端点 + Bearer 接口）用 ALLOW_PRIVATE_INTEGRATIONS 放行。
-// 空状态 → 用集成构建助手新建（打开集成构建助手的新会话）→ 经接口建集成（模拟 AI 的 save_integration）→ 列表 →
+// 空状态 → 用集成构建助手新建（回首页选中集成构建助手，发第一条消息才建会话）→ 经接口建集成（模拟 AI 的 save_integration）→ 列表 →
 // API Key 集成：所有者填凭据、看动作、试调读操作 → OAuth 每个人集成：假 OAuth 服务授权后连接状态变已连接（落地页自动关闭）→
 // 「让集成构建助手接着完善」→ Agent 编辑页勾选集成（未连接标出来）→ 资产库点开集成 → 日文界面。逐步截图。
 // 用法：npm run build && node scripts/integrations-walkthrough.mjs
@@ -118,10 +118,11 @@ try {
     await page.goto(base + "/#/connections/integrations");
     await page.getByText("还没有系统集成").waitFor({ timeout: 10000 });
   });
-  await step(page, "用集成构建助手新建-助手新会话", async () => {
+  await step(page, "用集成构建助手新建-首页选中助手", async () => {
     await page.getByRole("button", { name: "用集成构建助手新建" }).first().click();
-    await page.waitForURL(/#\/c\//, { timeout: 15000 });
-    await page.getByText("集成构建助手").first().waitFor({ timeout: 15000 });
+    // 不先建空会话（走查 K-17）：回首页选中助手，开场问题在输入框下面
+    await page.waitForURL(/#\/\?agent=/, { timeout: 15000 });
+    await page.getByRole("button", { name: "选择 Agent" }).filter({ hasText: "集成构建助手" }).waitFor({ timeout: 15000 });
   });
 
   // ---- 模拟 AI 的 save_integration：经接口建三个集成
@@ -239,7 +240,7 @@ try {
   await step(page, "让集成构建助手接着完善", async () => {
     await page.goto(base + `/#/connections/integrations?id=${crm.id}`);
     await page.getByRole("dialog").getByRole("button", { name: "让集成构建助手接着完善" }).click();
-    await page.waitForURL(/#\/c\//, { timeout: 15000 });
+    await page.waitForURL(/#\/\?agent=/, { timeout: 15000 });
     const box = page.locator("textarea[data-composer]");
     await box.waitFor({ timeout: 10000 });
     const v = await box.inputValue();

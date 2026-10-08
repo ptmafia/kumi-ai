@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { AgentEvalSection } from "../../evals/AgentEvalSection";
 import { Section } from "./FormField";
-import { Bot, TriangleAlert } from "lucide-react";
+import { Bot, FlaskConical, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import type { AgentConfig, Bootstrap, Resource } from "../../../../shared/types";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -13,6 +13,7 @@ import { toHash } from "@/app/routes";
 import { go, replaceRoute } from "@/app/useRoute";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { useViewport } from "@/lib/useViewport";
 import { useAgentActions } from "../agentActions";
 import { EMPTY_DEBUG, SAVE_AND_RETRY, handoffDraft, peekEditorHandoff, setEditorHandoff, takeEditorHandoff, unsavedBarState, type DebugStatus } from "../debug";
 import { deleteBlockedReason } from "../listModel";
@@ -97,6 +98,22 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
   const [discarding, setDiscarding] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  // 窄屏（< 768px）：编辑区占满宽度，调试区改成覆盖层（宽屏、中屏仍是左右两栏）
+  const narrow = useViewport() === "narrow";
+  const [debugOpen, setDebugOpen] = useState(false);
+  const debugRef = useRef<HTMLElement>(null);
+  const debugOpener = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!narrow) return setDebugOpen(false);
+  }, [narrow]);
+  useEffect(() => {
+    if (!narrow) return;
+    if (debugOpen) {
+      // 打开时焦点移到覆盖层里（「关闭」按钮），关上后回到打开它的按钮
+      debugOpener.current = document.activeElement as HTMLElement | null;
+      debugRef.current?.querySelector<HTMLElement>("[data-debug-close]")?.focus();
+    } else debugOpener.current?.focus();
+  }, [debugOpen, narrow]);
   const [debugStatus, setDebugStatus] = useState<DebugStatus>(EMPTY_DEBUG);
   const debugHandle = useRef<DebugHandle | null>(null);
   // 新建 Agent 时在调试栏发送的那条输入（裁定 M2-12）：在编辑器页取用，这个组件每次都会挂载（包括"Agent 不存在"），
@@ -274,8 +291,20 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
         </p>
       )}
       <div className="flex min-h-0 flex-1">
-        <section aria-label={t("Agent 配置")} className={cn("relative flex min-w-0 flex-col", canEdit ? "w-[52%] shrink-0" : "flex-1")}>
-          <SectionNav items={sections.map((s) => ({ id: s.id, label: sectionLabel(s.id), count: s.count }))} active={active} onJump={jump} />
+        <section aria-label={t("Agent 配置")} className={cn("relative flex min-w-0 flex-col", canEdit && !narrow ? "w-[52%] shrink-0" : "flex-1")}>
+          <SectionNav
+            items={sections.map((s) => ({ id: s.id, label: sectionLabel(s.id), count: s.count }))}
+            active={active}
+            onJump={jump}
+            trailing={
+              canEdit && narrow ? (
+                <Button variant="secondary" size="sm" aria-haspopup="dialog" aria-expanded={debugOpen} onClick={() => setDebugOpen(true)}>
+                  <FlaskConical />
+                  {t("调试")}
+                </Button>
+              ) : undefined
+            }
+          />
           <div ref={scrollRef} onScroll={onScroll} className="relative min-h-0 flex-1 overflow-y-auto px-6 pb-24">
             <div className="mx-auto w-full max-w-[680px]">
               {sections.map((s) => (
@@ -288,7 +317,22 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
           )}
         </section>
         {canEdit && (
-          <aside aria-label={t("调试会话")} className="flex min-w-0 flex-1 flex-col border-l border-border-soft bg-surface-2">
+          // 窄屏放不下两栏：调试区收成「调试」按钮打开的全屏覆盖层。一直挂着（只是隐藏），关掉再打开时调试对话还在
+          <aside
+            ref={debugRef}
+            aria-label={t("调试会话")}
+            {...(narrow ? { role: "dialog", "aria-modal": debugOpen || undefined } : {})}
+            onKeyDown={(e) => {
+              if (narrow && e.key === "Escape" && !e.defaultPrevented) {
+                e.preventDefault();
+                setDebugOpen(false);
+              }
+            }}
+            className={cn(
+              "min-w-0 flex-col bg-surface-2",
+              narrow ? (debugOpen ? "fixed inset-0 z-40 flex" : "hidden") : "flex flex-1 border-l border-border-soft",
+            )}
+          >
             <DebugPanel
               data={data}
               handoff={handoffSend}
@@ -301,6 +345,7 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
               saveFirst={saveAgent}
               onStatus={setDebugStatus}
               handleRef={debugHandle}
+              onClose={narrow ? () => setDebugOpen(false) : undefined}
             />
           </aside>
         )}

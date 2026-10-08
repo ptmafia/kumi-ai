@@ -1,5 +1,6 @@
 import type { Run, Session } from "../../../shared/types";
 import type { Turn } from "./types";
+import { formatTokens } from "@/lib/format";
 import { t } from "@/lib/i18n";
 
 /**
@@ -18,6 +19,16 @@ export function sessionStats(runs: Run[], turns: Pick<Turn, "user">[], otherBran
     /** 模型费用（美元）：按连接单价累计；只有演示运行时为 null */
     cost: live ? runs.reduce((a, r) => a + (r.cost || 0), 0) : null,
   };
+}
+
+/** 页头那一行统计的文字（宽屏在页头，窄屏在 ⋯ 菜单里） */
+export function sessionStatsText(runs: Run[], turns: Pick<Turn, "user">[], otherBranches = 0): string {
+  const stats = sessionStats(runs, turns, otherBranches);
+  return (
+    t("{turns} 轮 · {tools} 次工具调用", { turns: stats.turns, tools: stats.toolCalls }) +
+    (stats.tokens !== null ? ` · ${formatTokens(stats.tokens)} tokens` : "") +
+    (stats.cost !== null && stats.cost > 0 ? ` · $${stats.cost < 0.01 ? stats.cost.toFixed(5) : stats.cost.toFixed(3)}` : "")
+  );
 }
 
 /**

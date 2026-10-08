@@ -1,4 +1,4 @@
-import { ArrowUpRight, FlaskConical, RotateCcw } from "lucide-react";
+import { ArrowUpRight, FlaskConical, RotateCcw, X } from "lucide-react";
 import { StatusPill } from "@/components/StatusPill";
 import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
@@ -20,6 +20,8 @@ export function DebugHeader(p: {
   canRestart: boolean;
   onOpen: () => void;
   onRestart: () => void;
+  /** 窄屏：调试区是覆盖层，栏头右侧给「关闭」 */
+  onClose?: () => void;
 }) {
   return (
     <header className="flex h-11 shrink-0 items-center gap-1.5 border-b border-border-soft px-3">
@@ -54,6 +56,11 @@ export function DebugHeader(p: {
               {t("重新开始")}
             </Button>
           </span>
+        )}
+        {p.onClose && (
+          <Button variant="ghost" size="icon-sm" onClick={p.onClose} aria-label={t("关闭")} data-debug-close>
+            <X />
+          </Button>
         )}
       </div>
     </header>

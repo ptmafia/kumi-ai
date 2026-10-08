@@ -179,7 +179,8 @@ export function AuditPage({ data }: { data: Bootstrap }) {
         ))}
       {load.status === "ready" && load.entries.length > 0 && (
         <div className="mx-4 md:mx-8 mb-6 overflow-hidden rounded-lg border border-border-soft bg-surface">
-          <Table aria-label={t("审计日志")}>
+          {/* 表格有最小宽度：窄屏整体横向滚动，而不是把每列挤成一字一行 */}
+          <Table aria-label={t("审计日志")} className="min-w-[720px]">
             <TableHeader>
               <TableRow>
                 <TableHead>{t("时间")}</TableHead>
@@ -198,7 +199,7 @@ export function AuditPage({ data }: { data: Bootstrap }) {
                     <TableCell className="whitespace-nowrap text-ink-3 tabular-nums" title={formatFullTime(e.createdAt)}>
                       {auditTime(e.createdAt)}
                     </TableCell>
-                    <TableCell className={cn(who.mono && "font-mono text-caption")}>{who.text}</TableCell>
+                    <TableCell className={cn("whitespace-nowrap", who.mono && "font-mono text-caption")}>{who.text}</TableCell>
                     <TableCell>
                       <Tooltip>
                         <TooltipTrigger asChild>
@@ -211,7 +212,7 @@ export function AuditPage({ data }: { data: Bootstrap }) {
                         </TooltipContent>
                       </Tooltip>
                     </TableCell>
-                    <TableCell className={cn("break-all", target.mono && "font-mono text-caption")}>
+                    <TableCell className={cn("min-w-48", target.mono ? "break-all font-mono text-caption" : "break-words")}>
                       {open ? (
                         <button type="button" className="rounded-sm text-left text-accent-ink underline-offset-2 outline-none hover:underline focus-visible:shadow-focus" onClick={() => go(open)}>
                           {target.text}

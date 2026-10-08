@@ -50,6 +50,7 @@ export function DebugPanel({
   saveFirst,
   onStatus,
   handleRef,
+  onClose,
 }: {
   data: Bootstrap;
   /** 新建保存后交给这个页面接着发的调试输入（AgentEditorPage 取用）；没有时为 null */
@@ -68,6 +69,8 @@ export function DebugPanel({
   saveFirst: (debugInput: string | null) => Promise<Resource<AgentConfig> | null>;
   onStatus: (s: DebugStatus) => void;
   handleRef: RefObject<DebugHandle | null>;
+  /** 窄屏覆盖层的「关闭」 */
+  onClose?: () => void;
 }) {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [draft, setDraft] = useState(initialDraft ?? "");
@@ -140,6 +143,7 @@ export function DebugPanel({
       canRestart={!!sessionId && !starting}
       onOpen={() => sessionId && go({ name: "chat", sessionId })}
       onRestart={restart}
+      onClose={onClose}
     />
   );
 

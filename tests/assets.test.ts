@@ -185,10 +185,10 @@ test("AssetHeader：编辑描述时没有改动，「保存」禁用，原因用
   assert.ok(submit(changed) && !/disabled=""/.test(submit(changed)), "有改动时「保存」可以点");
 });
 
-test("AssetHeader（查看者）：没有编辑描述和 ⋯；没有来源会话时不显示「来自会话」", () => {
+test("AssetHeader（查看者）：没有编辑描述；⋯ 只在窄屏出现（装下载、新窗口）；没有来源会话时不显示「来自会话」", () => {
   const html = header({ canEdit: false, session: "none", description: "演示用" });
   assert.doesNotMatch(html, /编辑描述/);
-  assert.doesNotMatch(html, /资产操作/);
+  assert.match(html, /<button[^>]*class="[^"]*sm:hidden[^"]*"[^>]*aria-label="资产操作"/);
   assert.doesNotMatch(html, /来自会话/);
   assert.match(html, />演示用</);
 });

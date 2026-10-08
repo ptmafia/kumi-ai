@@ -2,10 +2,11 @@ import { useRef, type ReactNode } from "react";
 import { ArrowLeft, Download, ExternalLink, MoreHorizontal, Pencil, Share2 } from "lucide-react";
 import { Pick } from "@/components/Field";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { isImeComposing } from "@/lib/ime";
+import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
 
 export type VersionOption = { value: string; label: string };
@@ -89,61 +90,78 @@ export function AssetHeader({
     }
   };
   return (
-    <header aria-label={t("资产页头")} className="flex flex-col gap-2 border-b border-divider px-6 pt-4 pb-3">
+    <header aria-label={t("资产页头")} className="flex flex-col gap-2 border-b border-divider px-3 pt-4 pb-3 sm:px-6">
       <div className="flex items-center gap-2">
         <Button variant="ghost" size="icon-sm" aria-label={t("返回资产库")} onClick={onBack}>
           <ArrowLeft />
         </Button>
-        <h1 className="m-0 min-w-0 truncate font-serif text-title-sm font-semibold text-ink">{name}</h1>
-        <span className="min-w-0 truncate text-caption text-ink-3" title={meta}>
-          {meta}
-        </span>
-        {exposure && <span className="-ml-1 flex shrink-0 items-center gap-1 text-caption text-ink-3">· {exposure}</span>}
-        <span className="ml-auto" />
+        {/* 窄屏：名称独占一行，元信息换到下面；版本下拉缩窄，下载、新窗口、来自会话收进 ⋯，名称保留可读的宽度 */}
+        <div className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:gap-2">
+          <h1 className="m-0 min-w-0 truncate font-serif text-title-sm font-semibold text-ink">{name}</h1>
+          <span className="flex min-w-0 items-center gap-1 text-caption text-ink-3">
+            <span className="min-w-0 truncate" title={meta}>
+              {meta}
+            </span>
+            {exposure && <span className="flex shrink-0 items-center gap-1">· {exposure}</span>}
+          </span>
+        </div>
         {session !== "none" && (
-          <span className="flex items-center gap-1.5">
+          <span className="hidden items-center gap-1.5 sm:flex">
             <Button variant="link" size="sm" disabled={session === "deleted"} onClick={onOpenSession}>
               {t("来自会话 ↗")}
             </Button>
             {session === "deleted" && <span className="text-caption text-ink-3">{t("会话已删除")}</span>}
           </span>
         )}
-        <div className="w-52">
+        <div className="w-24 shrink-0 sm:w-52">
           <Pick label={t("查看版本")} value={versionValue} onChange={onVersion} options={versionOptions} disabled={versionsLoading} />
         </div>
         {onShare && (
-          <Button variant="ghost" size="sm" onClick={onShare}>
+          <Button variant="ghost" size="sm" onClick={onShare} aria-label={t("分享")}>
             <Share2 />
-            {t("分享")}
+            <span className="hidden sm:inline">{t("分享")}</span>
           </Button>
         )}
         {/* 下载、新窗口只放图标：英文 / 日文的按钮字更长，会把名称挤没 */}
-        <Button variant="ghost" size="icon-sm" aria-label={t("下载")} title={t("下载")} onClick={onDownload}>
+        <Button variant="ghost" size="icon-sm" className="hidden sm:inline-flex" aria-label={t("下载")} title={t("下载")} onClick={onDownload}>
           <Download />
         </Button>
-        <Button variant="ghost" size="icon-sm" aria-label={t("新窗口")} title={t("新窗口")} onClick={onOpenWindow}>
+        <Button variant="ghost" size="icon-sm" className="hidden sm:inline-flex" aria-label={t("新窗口")} title={t("新窗口")} onClick={onOpenWindow}>
           <ExternalLink />
         </Button>
-        {(canEdit || onTransfer) && (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon-sm" aria-label={t("资产操作")}>
-                <MoreHorizontal />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="min-w-[200px]">
-              {onTransfer && <DropdownMenuItem onSelect={onTransfer}>{t("转移所有权…")}</DropdownMenuItem>}
-              {canEdit && (
-                <DropdownMenuItem variant="destructive" onSelect={onDelete}>
-                  {deleteLabel}
-                </DropdownMenuItem>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
+        {/* 宽屏只在能转移或删除时有 ⋯；窄屏的 ⋯ 还装着下载、新窗口、来自会话 */}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon-sm" className={cn(!(canEdit || onTransfer) && "sm:hidden")} aria-label={t("资产操作")}>
+              <MoreHorizontal />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="min-w-[200px]">
+            <DropdownMenuItem className="sm:hidden" onSelect={onDownload}>
+              <Download />
+              {t("下载")}
+            </DropdownMenuItem>
+            <DropdownMenuItem className="sm:hidden" onSelect={onOpenWindow}>
+              <ExternalLink />
+              {t("新窗口")}
+            </DropdownMenuItem>
+            {session !== "none" && (
+              <DropdownMenuItem className="sm:hidden" disabled={session === "deleted"} onSelect={onOpenSession}>
+                {session === "deleted" ? t("会话已删除") : t("来自会话 ↗")}
+              </DropdownMenuItem>
+            )}
+            {(canEdit || onTransfer) && <DropdownMenuSeparator className="sm:hidden" />}
+            {onTransfer && <DropdownMenuItem onSelect={onTransfer}>{t("转移所有权…")}</DropdownMenuItem>}
+            {canEdit && (
+              <DropdownMenuItem variant="destructive" onSelect={onDelete}>
+                {deleteLabel}
+              </DropdownMenuItem>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
       {editing === null ? (
-        <div className="flex items-center gap-2 pl-9">
+        <div className="flex flex-wrap items-center gap-2 pl-9">
           <p className="m-0 min-w-0 text-ui text-ink-2">{description || <span className="text-ink-3">{t("没有描述")}</span>}</p>
           {canEdit && (
             <Button variant="ghost" size="sm" disabled={!!editBlockedReason} onClick={() => onEdit(description)}>

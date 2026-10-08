@@ -44,12 +44,17 @@ export function EditorHeader(p: {
   const current = STATUS_LABEL[p.status];
   const next = STATUS_LABEL[p.status === "ready" ? "draft" : "ready"];
   return (
-    <header aria-label={t("编辑器页头")} className="flex h-14 shrink-0 items-center gap-2.5 border-b border-divider px-5">
+    <header aria-label={t("编辑器页头")} className="flex h-14 shrink-0 items-center gap-1.5 border-b border-divider px-3 sm:gap-2.5 sm:px-5">
       <Button variant="ghost" size="icon-sm" aria-label={t("返回 Agent 列表")} onClick={p.onBack}>
         <ArrowLeft />
       </Button>
-      <AgentAvatar color={p.color} size="sm" />
-      <h1 className="m-0 min-w-0 truncate font-serif text-title-sm font-semibold text-ink">{p.name}</h1>
+      <span className="hidden sm:contents">
+        <AgentAvatar color={p.color} size="sm" />
+      </span>
+      {/* 窄屏也给名称留出可读的宽度：其余按钮不收缩，名称至少 5rem */}
+      <h1 className="m-0 min-w-20 truncate font-serif text-title-sm font-semibold text-ink" title={p.name}>
+        {p.name}
+      </h1>
       {p.canEdit ? (
         <button
           type="button"
@@ -63,24 +68,25 @@ export function EditorHeader(p: {
       ) : (
         <AgentStatusPill status={p.status} />
       )}
-      <span className="shrink-0 whitespace-nowrap text-caption text-ink-3">{p.savedAt ? t("上次保存 {time}", { time: formatTime(p.savedAt) }) : t("尚未保存")}</span>
+      {/* 窄屏只留名称、状态与操作：「上次保存」与禁用原因让位给名称（保存按钮的悬停提示里仍有原因） */}
+      <span className="hidden shrink-0 whitespace-nowrap text-caption text-ink-3 sm:inline">{p.savedAt ? t("上次保存 {time}", { time: formatTime(p.savedAt) }) : t("尚未保存")}</span>
       {/* 英文 / 日文的原因更长：可以截断（悬停看全文），收缩得比名称快，不把名称挤没 */}
       {p.canEdit && p.saveDisabledReason && (
-        <span className="min-w-0 shrink-4 truncate text-caption text-ink-3" title={p.saveDisabledReason}>
+        <span className="hidden min-w-0 shrink-4 truncate text-caption text-ink-3 sm:inline" title={p.saveDisabledReason}>
           {p.saveDisabledReason}
         </span>
       )}
       <span className="ml-auto" />
       {p.onHistory && (
-        <Button variant="ghost" size="sm" onClick={p.onHistory}>
+        <Button variant="ghost" size="sm" onClick={p.onHistory} aria-label={t("历史版本")}>
           <History />
-          {t("历史版本")}
+          <span className="hidden sm:inline">{t("历史版本")}</span>
         </Button>
       )}
       {p.onShare && (
-        <Button variant="ghost" size="sm" onClick={p.onShare}>
+        <Button variant="ghost" size="sm" onClick={p.onShare} aria-label={t("分享")}>
           <Share2 />
-          {t("分享")}
+          <span className="hidden sm:inline">{t("分享")}</span>
         </Button>
       )}
       {p.canEdit && (

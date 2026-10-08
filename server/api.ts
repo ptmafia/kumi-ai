@@ -102,7 +102,7 @@ import {
   type RunRequest,
 } from "./engine/wiring";
 import { openSessionStore, deleteSessionStorage } from "./engine/sessions";
-import { readSessionDetail, readEntryImage } from "./engine/session-read";
+import { readSessionDetail, readEntryImage, historyWindow, subRunsFor } from "./engine/session-read";
 import { builtinSkillCommands } from "./engine/builtin-skills";
 import { registerBuild } from "./engine/apps/builds";
 import { log } from "./log";
@@ -1212,6 +1212,16 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       if (method === "GET") {
         // 数据层在 server/engine/session-read.ts：主分支消息 + 顶层运行 + 子 Agent 运行（subRuns）。
         const detail = await readSessionDetail(ctx, s);
+        // 长会话分段（规模化审查 S-11）：?turns=N 最近 N 轮（&limit=M 消息够 M 条也停）；?before=<id> 再往前；?from=<id> 从这条起到最后
+        const turns = Number(url.searchParams.get("turns")) || 0;
+        let history: { hasMore: boolean; first: string | null; earlier: number } | undefined;
+        if (turns > 0 && parts[2] !== "export") {
+          const limit = Number(url.searchParams.get("limit")) || undefined;
+          const w = historyWindow(detail.messages, { turns: Math.min(turns, 1000), ...(limit ? { limit: Math.max(1, limit) } : {}), before: url.searchParams.get("before"), from: url.searchParams.get("from") });
+          history = { hasMore: w.hasMore, first: w.first, earlier: w.earlier };
+          detail.messages = w.messages;
+          detail.subRuns = subRunsFor(detail.subRuns, new Set(w.messages.map((m) => m.runId).filter(Boolean)));
+        }
         // 限制 F：展示层脱敏。JSONL（与 messages 表）里保留原文——那是模型下一轮要
         // 重读的记录；只有返回给浏览器的这一份遮掉密钥。只改 content/data，id 等字段不动。
         const hide = await workspaceRedactor(ctx.workspaceId);
@@ -1236,6 +1246,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           otherBranchUserMessages: otherBranchUserMessages(tree),
           // 输入框斜杠菜单：这个 Agent 现在能用的内置技能（不在 skillIds 里，前端拿不到）
           builtinSkills: await builtinSkillCommands(ctx, ((await resource(ctx, s.agentId, "agent").catch(() => null))?.data ?? {}) as AgentConfig),
+          ...(history ? { history } : {}),
         };
         if (parts[2] === "export") {
           res.setHeader(

@@ -8,8 +8,9 @@
  * 交给 reducer 判断是否过期；订阅的依赖数组包含 epoch，所以"重新连接"（重新 load() 触发 reset）
  * 即使 activeRun 没变也会重新以 after=0 订阅一次，回放期间的审批与流式文本才能被重建。
  */
+import { detailPath } from "./history";
 import type { AttachmentRef } from "../../../shared/attachments";
-import { useCallback, useEffect, useReducer, useRef } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, del, patch, post, workspaceId } from "@/api";
 import type { ChatMessage, Run, Session, SubRun } from "../../../shared/types";
@@ -29,6 +30,8 @@ export type SessionDetail = {
   builtinSkills?: { name: string; description: string }[];
   /** 当前分支之外的用户提问数（页头「N 轮」按整个会话算） */
   otherBranchUserMessages?: number;
+  /** 分段读取时：更早的还有没有、窗口第一条消息的 id（history.ts） */
+  history?: { hasMore: boolean; first: string | null; earlier: number };
 };
 export type SendResult = { ok: true } | { ok: false; status?: number; message: string };
 const NETWORK_SEND_FAILED = t("网络连接失败，消息没有发出");
@@ -45,17 +48,52 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
   const cbs = useRef(opts);
   cbs.current = opts;
 
-  /** 首次加载：以接口为准重置实时状态（activeRun 非空时会订阅事件，after=0 回放重建审批与流式文本）。 */
-  const load = useCallback(async (): Promise<SessionDetail> => {
-    const r = await api<SessionDetail>(`/sessions/${sessionId}`);
-    dispatch({ type: "reset", messages: r.messages, runId: r.session.activeRun || null });
+  /**
+   * 长会话分段（规模化审查 S-11）：首屏只取最近 HISTORY_TURNS 轮；first = 当前窗口第一条消息，之后的重拉都从它起
+   * （已经往上加载过的更早部分不丢）；hasMore = 更早的还有。
+   */
+  const first = useRef<string | null>(null);
+  const [history, setHistory] = useState<{ hasMore: boolean; earlier: number; loading: boolean; error: string | null }>({ hasMore: false, earlier: 0, loading: false, error: null });
+  useEffect(() => {
+    first.current = null;
+    setHistory({ hasMore: false, earlier: 0, loading: false, error: null });
+  }, [sessionId]);
+  const fetchWindow = useCallback(async (): Promise<SessionDetail> => {
+    const r = await api<SessionDetail>(detailPath(sessionId, first.current));
+    first.current = r.history?.first ?? r.messages[0]?.id ?? null;
+    setHistory((h) => ({ ...h, hasMore: !!r.history?.hasMore, earlier: r.history?.earlier ?? 0 }));
     return r;
   }, [sessionId]);
+  /** 首次加载：以接口为准重置实时状态（activeRun 非空时会订阅事件，after=0 回放重建审批与流式文本）。 */
+  const load = useCallback(async (): Promise<SessionDetail> => {
+    const r = await fetchWindow();
+    dispatch({ type: "reset", messages: r.messages, runId: r.session.activeRun || null });
+    return r;
+  }, [fetchWindow]);
   /** 运行结束或断线后重新拉取：只替换消息，保留错误与提示。 */
   const reload = useCallback(async (): Promise<SessionDetail> => {
-    const r = await api<SessionDetail>(`/sessions/${sessionId}`);
+    const r = await fetchWindow();
     dispatch({ type: "messages", messages: r.messages });
     return r;
+  }, [fetchWindow]);
+  /** 往上滚到顶：取窗口之前的 HISTORY_TURNS 轮，拼到前面。返回这一页（子 Agent 运行由调用方合并）；正在取或没有更早的时返回 null */
+  const loadingOlder = useRef(false);
+  const loadOlder = useCallback(async (): Promise<SessionDetail | null> => {
+    if (loadingOlder.current || !first.current) return null;
+    loadingOlder.current = true;
+    setHistory((h) => ({ ...h, loading: true, error: null }));
+    try {
+      const r = await api<SessionDetail>(detailPath(sessionId, first.current, "older"));
+      first.current = r.history?.first ?? first.current;
+      dispatch({ type: "prepend", messages: r.messages });
+      setHistory({ hasMore: !!r.history?.hasMore, earlier: r.history?.earlier ?? 0, loading: false, error: null });
+      return r;
+    } catch (e) {
+      setHistory((h) => ({ ...h, loading: false, error: (e as Error).message }));
+      return null;
+    } finally {
+      loadingOlder.current = false;
+    }
   }, [sessionId]);
 
   const runId = live.runId;
@@ -249,5 +287,5 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
   /** 审批决策提交成功后立即移除卡片（旧版同样本地先移除，approval_decided 事件随后到达，两者幂等）。 */
   const dismissApproval = useCallback((actionId: string) => dispatch({ type: "dismissApproval", actionId }), []);
 
-  return { live, load, reload, send, sendCommand, resend, navigate, setLabel, steer, cancelQueued, stop, dismissApproval };
+  return { live, load, reload, loadOlder, history, send, sendCommand, resend, navigate, setLabel, steer, cancelQueued, stop, dismissApproval };
 }

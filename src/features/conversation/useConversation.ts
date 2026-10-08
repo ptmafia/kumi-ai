@@ -556,6 +556,14 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     cancelQueued,
     setDraft,
     rename,
+    /** 长会话：更早的还有没有、正在取、出错（规模化审查 S-11） */
+    history: stream.history,
+    /** 往上滚到顶时取更早的一段；这一段的子 Agent 运行并进 detail */
+    loadOlder: async () => {
+      const page = await stream.loadOlder();
+      if (page?.subRuns?.length) setDetail((d) => (d ? { ...d, subRuns: [...page.subRuns!, ...(d.subRuns ?? []).filter((x) => !page.subRuns!.some((y) => y.runId === x.runId))] } : d));
+      return !!page;
+    },
     /** 会话菜单改名 / 归档后就地更新本页的会话（不等重新加载） */
     patchSession: (p: Partial<Pick<Session, "name" | "archived">>) => setDetail((d) => (d ? { ...d, session: { ...d.session, ...p } } : d)),
     reconnect,

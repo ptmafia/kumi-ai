@@ -60,6 +60,8 @@ export type LiveState = {
 export type LiveAction =
   | { type: "reset"; messages: ChatMessage[]; runId: string | null }
   | { type: "messages"; messages: ChatMessage[] }
+  /** 长会话往上滚取到的更早消息：拼到前面（去重），实时状态不动 */
+  | { type: "prepend"; messages: ChatMessage[] }
   | { type: "sending"; input: string; attachments?: AttachmentRef[] }
   | { type: "sent"; runId: string; input: string }
   | { type: "sendFailed"; input: string; message: string }
@@ -107,6 +109,10 @@ export function liveReducer(s: LiveState, a: LiveAction): LiveState {
       // 重新拉取（运行结束 / 断线 / 发送失败后重新同步）时，待发送的那条已经落库：不再乐观显示
       const landed = s.pendingUser !== null && lastUserText(a.messages) === s.pendingUser.trim();
       return { ...s, messages: a.messages, pendingUser: landed ? null : s.pendingUser, pendingAttachments: landed ? null : s.pendingAttachments };
+    }
+    case "prepend": {
+      const have = new Set(s.messages.map((m) => m.id));
+      return { ...s, messages: [...a.messages.filter((m) => !have.has(m.id)), ...s.messages] };
     }
     case "sending":
       // 上一次的错误与提示要清掉，否则发送期间它们会被 buildTurns 挪到 pending 轮里再显示一次

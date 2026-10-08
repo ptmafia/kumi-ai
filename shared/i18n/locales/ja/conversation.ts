@@ -326,5 +326,8 @@ const dict: Record<string, string> = {
   "{reason}（{status}）": "{reason}（{status}）",
   "{name}：{state}": "{name}：{state}",
   "进行中…": "実行中…",
+  "正在加载更早的消息…": "以前のメッセージを読み込んでいます…",
+  "加载更早的消息失败：{error}": "以前のメッセージを読み込めませんでした：{error}",
+  "加载更早的消息": "以前のメッセージを読み込む",
 };
 export default dict;

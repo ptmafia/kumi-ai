@@ -192,11 +192,18 @@ try {
   await step(page, "API-Key集成-试调读操作", async () => {
     const dlg = page.getByRole("dialog");
     await dlg.getByRole("tab", { name: "试调用" }).click();
-    const input = dlg.getByLabel("参数（JSON）");
-    if (!(await input.inputValue()).includes('"limit"')) throw new Error("没有预填必填参数");
-    await input.fill('{ "limit": 2 }');
+    // 按参数定义生成的表单（标签用 description，必填标星）；必填没填时先提示
+    const limit = dlg.getByLabel(/最多返回几条/);
     await dlg.getByRole("button", { name: "调用", exact: true }).click();
-    await dlg.getByText("状态 200").waitFor({ timeout: 15000 });
+    await dlg.getByText("请填写这一项").waitFor({ timeout: 5000 });
+    await limit.fill("2");
+    // 表单与 JSON 互切不丢值
+    await dlg.getByRole("button", { name: "编辑 JSON" }).click();
+    if (!(await dlg.getByLabel("参数（JSON）").inputValue()).includes('"limit": 2')) throw new Error("切到 JSON 后没有带上表单里的值");
+    await dlg.getByRole("button", { name: "用表单填写" }).click();
+    if ((await dlg.getByLabel(/最多返回几条/).inputValue()) !== "2") throw new Error("切回表单后值丢了");
+    await dlg.getByRole("button", { name: "调用", exact: true }).click();
+    await dlg.getByText("成功", { exact: true }).waitFor({ timeout: 15000 });
     await dlg.getByText("北辰贸易", { exact: false }).first().waitFor();
   });
   await step(page, "API-Key集成-写操作要确认", async () => {
@@ -230,7 +237,7 @@ try {
     const dlg = page.getByRole("dialog");
     await dlg.getByRole("tab", { name: "试调用" }).click();
     await dlg.getByRole("button", { name: "调用", exact: true }).click();
-    await dlg.getByText("状态 200").waitFor({ timeout: 15000 });
+    await dlg.getByText(/^成功/).waitFor({ timeout: 15000 });
   });
   await step(page, "列表-连接状态已更新", async () => {
     await page.keyboard.press("Escape");

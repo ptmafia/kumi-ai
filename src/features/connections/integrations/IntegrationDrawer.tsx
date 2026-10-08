@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowUpRight, Sparkles } from "lucide-react";
+import { ArrowUpRight, Link2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { api, put } from "@/api";
 import type { Resource } from "../../../../shared/types";
@@ -19,6 +19,7 @@ import { HistoryPanel } from "../HistoryPanel";
 import { openIntegrationAssistant } from "./api";
 import { IntegrationActionList, IntegrationTestPanel } from "./IntegrationActions";
 import { IntegrationCredentials } from "./IntegrationCredentials";
+import { BindAgentsDialog } from "./BindAgentsDialog";
 import { basicsDirty, basicsError, basicsOf, configOf, integrationAbilities, refinePrompt, type BasicsDraft, type Connection } from "./model";
 
 export type IntegrationDrawerTab = "overview" | "actions" | "test" | "history";
@@ -55,6 +56,7 @@ export function IntegrationDrawer({
   const [draft, setDraft] = useState<BasicsDraft>(base);
   const [saving, setSaving] = useState(false);
   const [opening, setOpening] = useState(false);
+  const [binding, setBinding] = useState(false);
   // OAuth 回调地址由服务端给（与发起授权时实际用的一致），不按浏览器地址自己拼
   const [redirectUri, setRedirectUri] = useState<string | undefined>(undefined);
   const dirty = can.edit && open && basicsDirty(draft, base);
@@ -124,6 +126,12 @@ export function IntegrationDrawer({
         <Button variant="ghost" disabled={opening} onClick={() => void refine()}>
           {opening ? <Spinner label={t("处理中…")} className="size-3.5" /> : <Sparkles />}
           {t("让集成构建助手接着完善")}
+        </Button>
+      )}
+      {role !== "viewer" && (
+        <Button variant="ghost" onClick={() => setBinding(true)}>
+          <Link2 />
+          {t("绑定到 Agent…")}
         </Button>
       )}
       <span className="ml-auto" />
@@ -233,6 +241,9 @@ export function IntegrationDrawer({
         </Tabs>
       </Drawer>
       {guard.dialog}
+      {role !== "viewer" && (
+        <BindAgentsDialog integration={resource} open={binding} onClose={() => setBinding(false)} onBound={() => refresh().catch(() => {})} />
+      )}
     </>
   );
 }

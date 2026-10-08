@@ -12,7 +12,8 @@ import { integrationToolName, type IntegrationConfig, type Resource } from "../.
 import type { StepKind } from "./types";
 import { t } from "@/lib/i18n";
 
-export type ToolInfo = { kind: StepKind; kindLabel: string; name: string };
+/** integration：系统集成动作所属的集成（会话里「需要连接」卡片用） */
+export type ToolInfo = { kind: StepKind; kindLabel: string; name: string; integration?: { id: string; name: string } };
 export type Labeler = (toolName: string, args: Record<string, unknown>) => ToolInfo;
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : "");
@@ -39,12 +40,19 @@ export function createLabeler(resources: Resource[], mcpNames: Map<string, strin
   const integrations = new Map(
     resources
       .filter((r) => r.kind === "integration")
-      .flatMap((r) => ((r.data as Partial<IntegrationConfig> | undefined)?.actions ?? []).map((a) => [integrationToolName(r.id, a.name), `${r.name} · ${a.title || a.name}`] as const)),
+      .flatMap((r) =>
+        ((r.data as Partial<IntegrationConfig> | undefined)?.actions ?? []).map(
+          (a) => [integrationToolName(r.id, a.name), { label: `${r.name} · ${a.title || a.name}`, integration: { id: r.id, name: r.name } }] as const,
+        ),
+      ),
   );
   return (toolName, args) => {
     const builtin = BUILTIN[toolName];
     if (builtin) return builtin(args ?? {});
-    if (toolName.startsWith("int_")) return { kind: "tool", kindLabel: t("系统集成"), name: integrations.get(toolName) ?? toolName };
+    if (toolName.startsWith("int_")) {
+      const hit = integrations.get(toolName);
+      return hit ? { kind: "tool", kindLabel: t("系统集成"), name: hit.label, integration: hit.integration } : { kind: "tool", kindLabel: t("系统集成"), name: toolName };
+    }
     if (toolName.startsWith("mcp_")) return { kind: "mcp", kindLabel: "MCP", name: mcpNames.get(toolName) ?? toolName };
     return { kind: "tool", kindLabel: t("kind::工具"), name: tools.get(toolName) ?? toolName };
   };

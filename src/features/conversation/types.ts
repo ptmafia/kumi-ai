@@ -21,6 +21,10 @@ export type Step = {
   artifactVersion?: number;
   /** save_integration / test_integration 的结果里的集成（会话里挂集成卡片：「去连接」「打开集成」） */
   integration?: IntegrationRef;
+  /** 系统集成动作的步骤：所属集成（labels.ts 按工具名还原） */
+  integrationTool?: { id: string; name: string };
+  /** 集成动作因为没连接（connect）/ 授权失效（reauth）失败：会话里挂「需要连接」卡片（K-13） */
+  needsConnection?: "connect" | "reauth";
   /** preview_app 成功后的预览地址与标题（会话里挂预览卡片） */
   preview?: { url: string; title: string };
 };

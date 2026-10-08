@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { Cable } from "lucide-react";
+import { AlertTriangle, Cable, CheckCircle2 } from "lucide-react";
 import { api } from "@/api";
 import { go } from "@/app/useRoute";
 import { useOAuthDone } from "@/features/connections/integrations/api";
+import { BindAgentsDialog } from "@/features/connections/integrations/BindAgentsDialog";
 import { connectionState, type Connection } from "@/features/connections/integrations/model";
 import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
@@ -15,22 +16,35 @@ import type { IntegrationRef } from "./types";
  * 连接状态以 GET /integrations/:id/connection 为准（显示时取一次、回到页面或授权完成时再取）：工具结果只是当时的状态，
  * 用户可能已经去连接过了；取不到（集成被删、没有权限）时退回工具结果里的。
  */
-export function IntegrationCard({ integration }: { integration: IntegrationRef }) {
-  const open = () => go({ name: "connections", tab: "integrations", id: integration.id });
-  const state = integration.status === "ready" ? t("可用") : t("草稿");
+/** 当前用户对这个集成的连接状态：显示时取一次，回到页面、OAuth 授权完成时再取 */
+function useLiveConnection(id: string): Connection | null {
   const [live, setLive] = useState<Connection | null>(null);
   const load = useCallback(() => {
-    api<Connection>(`/integrations/${integration.id}/connection`)
+    api<Connection>(`/integrations/${id}/connection`)
       .then(setLive)
       .catch(() => {});
-  }, [integration.id]);
+  }, [id]);
   useEffect(() => {
     load();
     const onVisible = () => document.visibilityState === "visible" && load();
     document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+    };
   }, [load]);
   useOAuthDone(load);
+  return live;
+}
+
+const openIntegration = (id: string) => go({ name: "connections", tab: "integrations", id });
+
+export function IntegrationCard({ integration, canBind = false }: { integration: IntegrationRef; canBind?: boolean }) {
+  const open = () => openIntegration(integration.id);
+  const state = integration.status === "ready" ? t("可用") : t("草稿");
+  const live = useLiveConnection(integration.id);
+  const [binding, setBinding] = useState(false);
   const status = live ? connectionState(live) : integration.connected === true ? "connected" : integration.connected === false ? "disconnected" : "unknown";
   const connection = status === "connected" ? t("已连接") : status === "disconnected" ? t("未连接") : status === "reauth" ? t("需要重新授权") : null;
   return (
@@ -50,9 +64,73 @@ export function IntegrationCard({ integration }: { integration: IntegrationRef }
           {t("去连接")}
         </Button>
       )}
+      {canBind && integration.status === "ready" && (
+        <Button variant="ghost" size="sm" onClick={() => setBinding(true)}>
+          {t("绑定到 Agent…")}
+        </Button>
+      )}
       <Button variant="secondary" size="sm" onClick={open}>
         {t("打开集成")}
       </Button>
+      {canBind && <BindAgentsDialog integration={integration} open={binding} onClose={() => setBinding(false)} />}
     </div>
+  );
+}
+
+/**
+ * 集成动作因为当前用户没连接 / 授权失效而失败时，会话里挂的卡片（K-13）：「去连接」打开集成详情（凭据只在那里填）；
+ * 回到页面或授权完成后按实时状态变成「已连接」，可以「重试这一步」（onRetry：让 Agent 重新执行刚才失败的那一步）；
+ * 不能重试（不是最后一轮、正在运行、查看者）时提示重新发送消息。
+ * initialConnected 只给渲染测试用：实时状态取到之前的假定值。
+ */
+export function NeedsConnectionCard({
+  integration,
+  kind,
+  onRetry,
+  initialConnected,
+}: {
+  integration: { id: string; name: string };
+  kind: "connect" | "reauth";
+  onRetry?: () => void;
+  initialConnected?: boolean;
+}) {
+  const live = useLiveConnection(integration.id);
+  const connected = live ? connectionState(live) === "connected" : initialConnected === true;
+  const title = connected
+    ? t("已连接「{name}」", { name: integration.name })
+    : kind === "reauth"
+      ? t("「{name}」的授权已失效", { name: integration.name })
+      : t("需要连接「{name}」", { name: integration.name });
+  const description = connected
+    ? onRetry
+      ? t("可以让 Agent 重试刚才没能完成的那一步。")
+      : t("已连接，重新发送消息就能继续。")
+    : kind === "reauth"
+      ? t("这一步没能执行：需要重新连接你的账号。")
+      : t("这一步没能执行：你还没有连接自己的账号。连接后可以重试。");
+  return (
+    <section
+      aria-label={title}
+      className={connected ? "flex max-w-md items-center gap-3 rounded-lg border border-border-soft bg-surface px-3 py-2.5" : "flex max-w-md items-center gap-3 rounded-lg border border-warn-border bg-warn-surface px-3 py-2.5"}
+    >
+      <span aria-hidden className={connected ? "text-ok-fg" : "text-warn-fg"}>
+        {connected ? <CheckCircle2 className="size-4" /> : <AlertTriangle className="size-4" />}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="m-0 text-ui font-medium text-ink">{title}</p>
+        <p className="m-0 text-caption text-ink-2">{description}</p>
+      </div>
+      {connected ? (
+        onRetry && (
+          <Button size="sm" onClick={onRetry}>
+            {t("重试这一步")}
+          </Button>
+        )
+      ) : (
+        <Button size="sm" onClick={() => openIntegration(integration.id)}>
+          {kind === "reauth" ? t("重新连接") : t("去连接")}
+        </Button>
+      )}
+    </section>
   );
 }

@@ -382,5 +382,17 @@ const dict: Record<string, string> = {
   "失败：找不到（{status}）": "Failed: not found ({status})",
   "失败：调用太频繁，请稍后重试（{status}）": "Failed: too many calls. Try again later ({status})",
   "失败（{status}）": "Failed ({status})",
+  "没能绑定：{error}": "Couldn't attach: {error}",
+  "把「{name}」绑定到 Agent": "Attach \"{name}\" to agents",
+  "绑定后，Agent 运行时可以调用这个集成的动作。只能选你有编辑权限的 Agent。": "Attached agents can call this integration's actions when they run. You can only pick agents you can edit.",
+  "没能读取 Agent 列表：{error}": "Couldn't load agents: {error}",
+  "先新建一个 Agent，再回来绑定。": "Create an agent first, then come back to attach it.",
+  "绑定到 {n} 个 Agent": "Attach to {n} agents",
+  "绑定": "Attach",
+  "已绑定": "Attached",
+  "没有编辑权限": "No edit access",
+  "已绑定 {n} 个系统集成，达到上限": "Already has {n} integrations (the limit)",
+  "已绑定到「{name}」": "Attached to \"{name}\"",
+  "已绑定到 {n} 个 Agent：{names}": "Attached to {n} agents: {names}",
 };
 export default dict;

@@ -301,6 +301,11 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   const retry = canEdit && retryInput && !live.running && !sending ? () => void doSend(retryInput) : undefined;
   // F8：被服务升级中断的运行，「继续」= 发一句固定的话，走普通发送
   const continueRun = canEdit && !live.running && !sending && !session?.archived ? () => void doSend(INTERRUPTED_TEXT.prompt) : undefined;
+  // K-13：连上之后「重试这一步」= 告诉 Agent 已经连接、请重新执行刚才失败的那一步（走普通发送，会话里看得到这句话）
+  const retryConnected =
+    canEdit && !live.running && !sending && !session?.archived
+      ? (name: string) => void doSend(t("我已经连接「{name}」，请重新执行刚才没能完成的那一步。", { name }))
+      : undefined;
 
   const decide = (a: PendingApproval, d: ApprovalDecision) =>
     decideApproval({ post, dismiss: dismissApproval, refreshQuietly: quietRefresh, toastError: (m) => toast.error(m) }, a, d);
@@ -352,6 +357,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     onReconnect: reconnect,
     reconnecting: live.reconnecting,
     onContinue: continueRun,
+    onRetryConnected: retryConnected,
     imageSrc,
     onDownloadFile: downloadFile,
     onDownloadAsset: (assetId: string, name: string) => downloadFileAsset(assetId, name),

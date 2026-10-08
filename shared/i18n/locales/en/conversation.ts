@@ -270,5 +270,15 @@ const dict: Record<string, string> = {
   "查看命令（{lines}）": "View command ({lines})",
   "查看内容（{lines}）": "View content ({lines})",
   "查看修改（{lines}）": "View changes ({lines})",
+  "绑定到 Agent…": "Attach to agents…",
+  "已连接「{name}」": "Connected to \"{name}\"",
+  "「{name}」的授权已失效": "Authorization for \"{name}\" has expired",
+  "需要连接「{name}」": "Connect \"{name}\" to continue",
+  "可以让 Agent 重试刚才没能完成的那一步。": "You can have the agent retry the step that didn't finish.",
+  "已连接，重新发送消息就能继续。": "Connected. Send your message again to continue.",
+  "这一步没能执行：需要重新连接你的账号。": "This step didn't run: reconnect your account.",
+  "这一步没能执行：你还没有连接自己的账号。连接后可以重试。": "This step didn't run because your account isn't connected yet. Connect it, then retry.",
+  "重试这一步": "Retry this step",
+  "我已经连接「{name}」，请重新执行刚才没能完成的那一步。": "I've connected \"{name}\". Please retry the step that didn't finish.",
 };
 export default dict;

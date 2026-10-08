@@ -157,8 +157,8 @@ function sameArgs(a: unknown, b: unknown) {
 }
 
 function makeStep(id: string, toolName: string, args: Record<string, unknown>, label: Labeler): Step {
-  const info = label(toolName, args);
-  return { id, ...info, toolName, args, argsSummary: argsSummary(toolName, args), status: "running", children: [] };
+  const { integration, ...info } = label(toolName, args);
+  return { id, ...info, ...(integration ? { integrationTool: integration } : {}), toolName, args, argsSummary: argsSummary(toolName, args), status: "running", children: [] };
 }
 
 type StepMeta = { step: Step; msgId: string; index: number; startedAt: number };
@@ -406,7 +406,46 @@ export function buildTurns(input: BuildInput): Turn[] {
     if (runError && !t.items.some((i) => i.type === "error")) t.items.push({ type: "error", id: "last-run-error", message: runError, kind: "run" });
   }
   if (running) current().running = true;
+  for (const turn of turns)
+    for (const item of turn.items) {
+      if (item.type !== "steps") continue;
+      for (const st of item.steps) {
+        const kind = st.integrationTool && st.status === "error" ? notConnectedKind(st.result) : null;
+        if (kind) st.needsConnection = kind;
+      }
+    }
   return turns;
+}
+
+/**
+ * 系统集成动作因为「没连接 / 授权失效」而失败（K-13）：认服务端写给模型的报错（server/engine/tools.ts 的集成动作工具，
+ * 写进会话的总是中文源文案）。返回 connect（还没连接）/ reauth（授权已失效），其余错误 null。
+ */
+export function notConnectedKind(resultText: string | undefined): "connect" | "reauth" | null {
+  if (!resultText) return null;
+  // i18n-ignore：匹配服务端固定输出的报错，不是界面文案
+  if (/^还没有连接「[^」]*」：/.test(resultText)) return "connect";
+  // i18n-ignore：同上
+  if (/^「[^」]*」的授权已失效：/.test(resultText)) return "reauth";
+  return null;
+}
+
+export type ConnectionNeed = { stepId: string; integration: { id: string; name: string }; kind: "connect" | "reauth" };
+
+/**
+ * 这一轮要挂的「需要连接」卡片：每个集成一张（挂在它第一次失败的步骤后面）；同一轮里这个集成之后又调用成功了就不挂。
+ */
+export function connectionNeeds(turn: Turn): ConnectionNeed[] {
+  const steps = turn.items.flatMap((i) => (i.type === "steps" ? i.steps : []));
+  const out: ConnectionNeed[] = [];
+  for (const [index, s] of steps.entries()) {
+    if (!s.needsConnection || !s.integrationTool) continue;
+    const id = s.integrationTool.id;
+    if (out.some((x) => x.integration.id === id)) continue;
+    if (steps.slice(index + 1).some((x) => x.integrationTool?.id === id && x.status === "done")) continue;
+    out.push({ stepId: s.id, integration: s.integrationTool, kind: s.needsConnection });
+  }
+  return out;
 }
 
 /**

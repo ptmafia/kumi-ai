@@ -8,7 +8,7 @@ import { canStartWith } from "@/features/agents/publish";
 import { sessionDisplayName } from "./sessions";
 import { searchItems as matchItems } from "../../shared/match.ts";
 
-/** 页面、设置项、系统集成（走查 K-06）：label 是界面上的真实名字（设置项写成「设置 → 模型连接」），keywords 是同义词 */
+/** 页面、设置项、系统集成（走查 K-06）：label 是界面上的真实名字（设置项写成「工作空间设置 → 模型连接」），keywords 是同义词 */
 export type PageHit = { key: string; label: string; route: Route; kind: "page" | "setting" | "integration" };
 /** 本地匹配的结果（会话走服务端，见 sessionSearchPath）：agentsTotal / integrationsTotal 是截断前的数量（「查看全部」用） */
 export type SearchResult = { agents: Resource[]; agentsTotal: number; pages: PageHit[]; integrationsTotal: number };

@@ -4,6 +4,7 @@ import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
 import { guardImeEscape } from "@/lib/ime";
+import { useScrollEdges } from "@/lib/useScrollEdges";
 
 export function Dialog(props: React.ComponentProps<typeof DialogPrimitive.Root>) {
   return <DialogPrimitive.Root data-slot="dialog" {...props} />;
@@ -79,10 +80,7 @@ export function DialogFooter({ className, start, children, ...props }: React.Com
   );
 }
 
-/** 滚动区上方 / 下方是否还有内容（1px 容差：缩放后 scrollTop 会是小数） */
-export function scrollEdges(el: { scrollTop: number; scrollHeight: number; clientHeight: number }): { top: boolean; bottom: boolean } {
-  return { top: el.scrollTop > 1, bottom: el.scrollTop + el.clientHeight < el.scrollHeight - 1 };
-}
+export { scrollEdges } from "@/lib/useScrollEdges";
 
 /**
  * 对话框正文：头部（标题与说明）与底部按钮栏之间唯一会滚动的区域。内容放不下时，滚动区上下各有一条分隔线，
@@ -92,25 +90,7 @@ export function scrollEdges(el: { scrollTop: number; scrollHeight: number; clien
 export function DialogBody({ className, children, ...props }: React.ComponentProps<"div">) {
   const ref = React.useRef<HTMLDivElement>(null);
   const inner = React.useRef<HTMLDivElement>(null);
-  const [edges, setEdges] = React.useState({ top: false, bottom: false });
-  React.useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const update = () =>
-      setEdges((prev) => {
-        const next = scrollEdges(el);
-        return prev.top === next.top && prev.bottom === next.bottom ? prev : next;
-      });
-    update();
-    el.addEventListener("scroll", update, { passive: true });
-    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
-    ro?.observe(el);
-    if (inner.current) ro?.observe(inner.current);
-    return () => {
-      el.removeEventListener("scroll", update);
-      ro?.disconnect();
-    };
-  }, []);
+  const edges = useScrollEdges(ref, inner);
   const scrollable = edges.top || edges.bottom;
   return (
     <div

@@ -208,7 +208,7 @@ export const PUBLIC_LINK_KINDS: AssetKind[] = ["page", "file", "message"];
 export const canOfferPublic = (kind: AssetKind | undefined, publicLinksEnabled: boolean) => publicLinksEnabled && !!kind && PUBLIC_LINK_KINDS.includes(kind);
 /** 公开链接的说明：不能公开的类型不提；类型可以但空间没开启时提示去设置里开 */
 export const publicLinkNote = (kind: AssetKind | undefined, publicLinksEnabled: boolean): string | null =>
-  !kind || !PUBLIC_LINK_KINDS.includes(kind) || publicLinksEnabled ? null : t("公开链接未开启，工作空间所有者可以在「设置 → 分享」里开启");
+  !kind || !PUBLIC_LINK_KINDS.includes(kind) || publicLinksEnabled ? null : t("公开链接未开启，工作空间所有者可以在「工作空间设置 → 分享」里开启");
 
 /** 链接地址：工作空间链接 #/l/:token，公开链接 #/s/:token */
 export const linkUrl = (audience: LinkAudience, token: string, origin: string) => `${origin}/#/${audience === "public" ? "s" : "l"}/${token}`;

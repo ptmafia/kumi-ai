@@ -123,8 +123,8 @@ const READINESS_MESSAGE: Record<CreateMissing, string> = {
   viewer: msg("你是查看者，不能这样做；需要编辑权限请联系所有者。"),
   member: msg("你是成员，可以使用 Agent，但不能修改配置；需要编辑权限请联系所有者。"),
   publish_unavailable: msg("还没有开通应用发布，请联系平台管理员"),
-  publish_disabled: msg("应用发布还没开启：在「设置 → 应用发布」里打开"),
-  sandbox_missing: msg("还没有配置执行服务：在「设置 → 执行服务」里配置后，Agent 才能在沙箱里开发应用"),
+  publish_disabled: msg("应用发布还没开启：在「工作空间设置 → 应用发布」里打开"),
+  sandbox_missing: msg("还没有配置执行服务：在「工作空间设置 → 执行服务」里配置后，Agent 才能在沙箱里开发应用"),
 };
 
 /**

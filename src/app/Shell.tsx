@@ -135,7 +135,7 @@ function ShellLayout({
       <SidebarFrame
         collapsed={collapsed}
         full={sidebar(false)}
-        rail={<SidebarRail data={data} route={route} refresh={refresh} onExpand={() => set(false)} onSearch={() => setSearching(true)} />}
+        rail={<SidebarRail data={data} route={route} refresh={refresh} onExpand={() => set(false)} onSearch={() => setSearching(true)} onSignedOut={onSignedOut} />}
       />
       <main className="relative flex min-w-0 flex-1 flex-col overflow-y-auto">
         <ErrorBoundary resetKey={hash}>{children}</ErrorBoundary>

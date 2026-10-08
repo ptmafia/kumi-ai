@@ -1,6 +1,6 @@
 import * as React from "react";
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui";
-import { Check } from "lucide-react";
+import { Check, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { guardImeEscape } from "@/lib/ime";
 
@@ -88,4 +88,35 @@ export function DropdownMenuSeparator({ className, ...props }: React.ComponentPr
 }
 export function DropdownMenuShortcut({ className, ...props }: React.ComponentProps<"span">) {
   return <span data-slot="dropdown-menu-shortcut" className={cn("ml-auto text-caption text-ink-3", className)} {...props} />;
+}
+/** 子菜单（账号菜单的「工作空间」「语言」）：→ 打开、← / Esc 返回；子菜单内容同样限高、走 Portal、不出窗口 */
+export function DropdownMenuSub(props: React.ComponentProps<typeof DropdownMenuPrimitive.Sub>) {
+  return <DropdownMenuPrimitive.Sub data-slot="dropdown-menu-sub" {...props} />;
+}
+export function DropdownMenuSubTrigger({ className, children, ...props }: React.ComponentProps<typeof DropdownMenuPrimitive.SubTrigger>) {
+  return (
+    <DropdownMenuPrimitive.SubTrigger
+      data-slot="dropdown-menu-sub-trigger"
+      className={cn(
+        "flex cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-ui outline-none data-[highlighted]:bg-hover data-[state=open]:bg-hover [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        className,
+      )}
+      {...props}
+    >
+      {children}
+      <ChevronRight aria-hidden className="ml-auto size-4 text-ink-3" />
+    </DropdownMenuPrimitive.SubTrigger>
+  );
+}
+export function DropdownMenuSubContent({ className, ...props }: React.ComponentProps<typeof DropdownMenuPrimitive.SubContent>) {
+  return (
+    <DropdownMenuPrimitive.Portal>
+      <DropdownMenuPrimitive.SubContent
+        data-slot="dropdown-menu-sub-content"
+        collisionPadding={8}
+        className={cn(MENU_CONTENT_CLASS, className)}
+        {...props}
+      />
+    </DropdownMenuPrimitive.Portal>
+  );
 }

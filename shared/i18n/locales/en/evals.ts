@@ -129,7 +129,7 @@ const dict: Record<string, string> = {
   "没有未通过的。": "No failures.",
   "还没有结果。": "No results yet.",
   "评估任务不存在": "Eval run not found",
-  "还没有可用的评判模型：先在「设置 → 模型连接」里添加一个模型连接": "No judge model available. Add a model connection in \"Settings → Model connections\" first",
+  "还没有可用的评判模型：先在「工作空间设置 → 模型连接」里添加一个模型连接": "No judge model available. Add a model connection in \"Workspace settings → Model connections\" first",
   "评估集最多 {n} 条用例": "An eval set can have at most {n} cases",
   "请选择评估集": "Choose an eval set",
   "评估集里还没有用例": "The eval set has no cases yet",

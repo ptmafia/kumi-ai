@@ -160,7 +160,7 @@ const dict: Record<string, string> = {
   "例如：列表加一个按月份筛选；导出时带上审批意见。": "e.g. Add a filter by month to the list; include approval comments in exports.",
   "由谁来做": "Built by",
   "应用构建助手（推荐）": "App builder (recommended)",
-  "还没有模型连接：构建助手会先用演示模型，做不出真正的应用。请先在「设置 → 模型连接」里添加。": "No model connection yet: the builder would use the demo model and can't build a real app. Add one in \"Settings → Model connections\" first.",
+  "还没有模型连接：构建助手会先用演示模型，做不出真正的应用。请先在「工作空间设置 → 模型连接」里添加。": "No model connection yet: the builder would use the demo model and can't build a real app. Add one in \"Workspace settings → Model connections\" first.",
   "还没有模型连接：构建助手会先用演示模型，做不出真正的应用。请联系工作空间所有者添加模型。": "No model connection yet: the builder would use the demo model and can't build a real app. Ask the workspace owner to add a model.",
   "会话标题：{title}": "Conversation title: {title}",
   "⌘ / Ctrl + Enter 发送": "⌘ / Ctrl + Enter to send",

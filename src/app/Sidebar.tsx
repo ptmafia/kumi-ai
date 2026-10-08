@@ -1,14 +1,14 @@
-import { type ComponentProps, type ReactNode } from "react";
-import { Clock, PanelLeftClose, Search, Settings } from "lucide-react";
+import { useRef, type ComponentProps, type ReactNode } from "react";
+import { Clock, PanelLeftClose, Search } from "lucide-react";
 import type { Bootstrap } from "../../shared/types";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { useScrollEdges } from "@/lib/useScrollEdges";
 import { BrandMark } from "./Brand";
 import { NewConversationButton } from "./NewConversationButton";
 import { searchShortcut } from "./search";
 import { SessionList } from "./SessionList";
-import { UserMenu } from "./UserMenu";
-import { WorkspaceMenu } from "./WorkspaceMenu";
+import { AccountMenu } from "./AccountMenu";
 import { patch, put } from "@/api";
 import { toast } from "sonner";
 import { AppSidebarSection } from "@/features/apps/AppSidebarSection";
@@ -18,7 +18,6 @@ import { nextPendingSession, pendingApprovalCount } from "./sessions";
 import { NotificationBell } from "./NotificationsPopover";
 import type { Route } from "./routes";
 import { t } from "@/lib/i18n";
-import { SETTINGS_ENTRY, settingsEntryVisible } from "@/features/settings/nav";
 import { TEAM_SECTION, teamNav } from "./sidebarNav";
 
 function NavItem({
@@ -143,20 +142,42 @@ export function Sidebar({
         }
       />
 
-      <div className="-mx-1 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-1">
+      <RecentArea>
         <SessionList data={data} route={route} refresh={refresh} />
-      </div>
+      </RecentArea>
 
-      <div className="flex flex-col gap-px border-t border-border-strong pt-2">
-        {/* 设置（走查 K-06）：之前只能从工作空间菜单进；全站文案里的路径都从这里写起：「设置 → 模型连接」 */}
-        {settingsEntryVisible(data.workspace.role, !!data.isPlatformAdmin) && (
-          <NavItem active={route.name === "settings" || route.name === "store"} onClick={() => go({ name: "settings", tab: "models" })} icon={<Settings />}>
-            {SETTINGS_ENTRY}
-          </NavItem>
-        )}
-        <WorkspaceMenu data={data} refresh={refresh} />
-        <UserMenu user={data.user} onSignedOut={onSignedOut} />
+      {/* 底部只有一行账号（像 ChatGPT）：头像、显示名、第二行当前工作空间；工作空间切换、工作空间设置、账号设置、语言、退出都在它的菜单里 */}
+      <div className="border-t border-border-strong pt-2">
+        <AccountMenu data={data} refresh={refresh} onSignedOut={onSignedOut} />
       </div>
     </aside>
+  );
+}
+
+/**
+ * 「最近」的滚动区：标题与「全部会话 ›」吸在顶部（SessionList 里的 recent-head），会话行不会滑到「探索应用」下面被切掉一半；
+ * 上下边缘的淡出只在还能往那个方向滚时出现。
+ */
+function RecentArea({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const inner = useRef<HTMLDivElement>(null);
+  const edges = useScrollEdges(ref, inner);
+  return (
+    <div className="relative -mx-1 flex min-h-0 flex-1 flex-col">
+      <div ref={ref} data-slot="recent-scroll" className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-1">
+        <div ref={inner}>{children}</div>
+      </div>
+      {/* 顶部淡出在吸顶标题下面（标题约 32px 高） */}
+      <div
+        aria-hidden
+        data-slot="recent-fade-top"
+        className={cn("pointer-events-none absolute inset-x-0 top-8 h-4 bg-linear-to-b from-surface-2 to-transparent transition-opacity duration-base", edges.top ? "opacity-100" : "opacity-0")}
+      />
+      <div
+        aria-hidden
+        data-slot="recent-fade-bottom"
+        className={cn("pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-linear-to-t from-surface-2 to-transparent transition-opacity duration-base", edges.bottom ? "opacity-100" : "opacity-0")}
+      />
+    </div>
   );
 }

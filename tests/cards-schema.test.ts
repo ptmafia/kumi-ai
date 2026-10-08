@@ -116,6 +116,6 @@ test("prepareCardArgs：字符串化的 JSON 解析回对象、去掉多余的�
   assert.deepEqual(prepareCardArgs({ card: spec }), spec);
   assert.deepEqual(prepareCardArgs(JSON.stringify(spec)), spec);
   assert.deepEqual(prepareCardArgs({ ...spec, sources: '[{"stepId":"call_1"}]', actions: "[]" }), { ...spec, sources: [{ stepId: "call_1" }], actions: [] });
-  // 解析不了的字符串原样交给 schema 去报错
-  assert.deepEqual(prepareCardArgs({ ...spec, data: "{坏的" }), { ...spec, data: "{坏的" });
+  // data 解析不了：直接说清问题和位置（真实模型常写出截断的 JSON），不再交给 schema 报「要是对象」
+  assert.throws(() => prepareCardArgs({ ...spec, data: "{坏的" }), /data 是字符串且不是合法 JSON（第 2 个字符附近），请直接传对象/);
 });

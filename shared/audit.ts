@@ -70,6 +70,7 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "skill.adhoc": msg("audit::临时使用技能"),
   "session.approvalMode": msg("audit::修改会话的确认方式"),
   "action.edit": msg("audit::修改后执行"),
+  "question.answer": msg("audit::回答 Agent 的提问"),
 };
 
 /** 带细节的说法：公开 / 工作空间链接、开关打开 / 关闭分别说清楚 */

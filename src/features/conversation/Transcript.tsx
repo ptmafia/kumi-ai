@@ -17,6 +17,7 @@ import type { ApprovalSummary } from "./approvalSummary";
 import { ArtifactCard } from "./ArtifactCard";
 import { stepCards, type StepCardEnv } from "../cards/registry";
 import { CardView } from "../cards/CardView";
+import { QuestionCard, type AnswerOutcome, type Question, type QuestionResult } from "../cards/QuestionCard";
 import { CardEnvContext, type CardEnv } from "../cards/CardImage";
 import type { CardActionState } from "../../../shared/card-action";
 import type { CardDetails } from "../../../shared/cards/types";
@@ -96,13 +97,15 @@ export type TranscriptData = {
   /** 下载保存到资产库的文件资产 */
   onDownloadAsset?: (assetId: string, name: string) => void;
   /** 把一条 Agent 回复存成资产（entryId = 会话条目 id）；undefined 时不显示 */
-  onSaveMessage?: (entryId: string) => void;
+  onSaveMessage?: (entryId: string, name?: string) => void;
   /** 评估这次回答 / 加入评估集（有编辑权限、会话页才给） */
   onEvalRun?: (runId: string, answer: string, mode: "evaluate" | "addToSet") => void;
   /** 已经存进资产库的消息：entryId → assetId（存过的显示「已保存」，点了打开它） */
   savedMessages?: ReadonlyMap<string, string>;
   /** 卡片上的 reply 按钮（交互卡片 §3.6）：把卡片状态连同按钮发给 Agent；undefined 时卡片只读 */
   onCardAction?: (stepId: string, actionId: string, state: CardActionState) => Promise<boolean>;
+  /** 回答 Agent 的提问（ask_user）；undefined 时提问卡只读 */
+  onAnswer?: (actionId: string, body: { values: Record<string, unknown> } | { skipped: true }) => Promise<AnswerOutcome>;
   /** 卡片里外链图片经服务端代取要用会话 id */
   sessionId?: string;
 };
@@ -136,6 +139,8 @@ export function rawTextOf(i: TurnItem): string {
       const d = cardDetailsOf(i.step);
       return d ? cardToMarkdown(d.card) : i.step.name;
     }
+    case "question":
+      return i.pending?.title ?? i.step?.name ?? "";
   }
 }
 
@@ -170,9 +175,10 @@ type TurnCallbacks = {
   continueRun: () => void;
   retryConnected: (integrationName: string) => void;
   retryPublish: () => void;
-  saveMessage?: (entryId: string) => void;
+  saveMessage?: (entryId: string, name?: string) => void;
   evalRun?: (runId: string, answer: string, mode: "evaluate" | "addToSet") => void;
   cardAction?: (stepId: string, actionId: string, state: CardActionState) => Promise<boolean>;
+  answer?: (actionId: string, body: { values: Record<string, unknown> } | { skipped: true }) => Promise<AnswerOutcome>;
 };
 
 type TurnViewProps = {
@@ -262,9 +268,25 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
             <CardView
               details={details}
               onAction={canEdit && cb.cardAction ? (actionId, state) => cb.cardAction!(s.id, actionId, state) : undefined}
-              onSave={cb.saveMessage && s.resultEntryId ? () => cb.saveMessage!(s.resultEntryId!) : undefined}
+              onSave={cb.saveMessage && s.resultEntryId ? (name) => cb.saveMessage!(s.resultEntryId!, name) : undefined}
               saved={!!(s.resultEntryId && v.savedMessages?.has(s.resultEntryId))}
             />
+          </div>
+        );
+      }
+      case "question": {
+        // 提问：等回答时是表单（pending 来自 input_required），回答后从工具结果的 details 收起成「你的回答」
+        const d = i.step?.details as { kind?: string; status?: QuestionResult["status"]; values?: Record<string, unknown> } | undefined;
+        const args = (i.step?.args ?? {}) as Partial<Question>;
+        const q: Question = i.pending
+          ? { actionId: i.pending.actionId, title: i.pending.title, description: i.pending.description, form: i.pending.form, submitLabel: i.pending.submitLabel, allowSkip: i.pending.allowSkip, source: i.pending.source }
+          : { title: String((d as any)?.title ?? args.title ?? ""), description: (d as any)?.description ?? args.description, form: ((d as any)?.form ?? args.form ?? { type: "object", properties: {} }) as Question["form"], allowSkip: true };
+        const result: QuestionResult | undefined = !i.pending && d?.kind === "question" && d.status && d.status !== ("awaiting_input" as never) ? { status: d.status, values: d.values as never } : undefined;
+        // 运行已结束、又没有结果（被中断）：按普通步骤显示
+        if (!i.pending && !result && i.step && i.step.status !== "running") return <StepGroup key={i.id} steps={[i.step]} live={t.running} />;
+        return (
+          <div key={i.id} {...(i.step ? { "data-step-id": i.step.id } : {})}>
+            <QuestionCard question={q} result={result} canAnswer={canEdit && !!cb.answer} onAnswer={cb.answer && q.actionId ? (body) => cb.answer!(q.actionId!, body) : undefined} />
           </div>
         );
       }
@@ -394,8 +416,9 @@ export function Transcript(p: TranscriptProps) {
       continueRun: () => latest.current.onContinue?.(),
       retryConnected: (name) => latest.current.onRetryConnected?.(name),
       retryPublish: () => latest.current.onRetryPublish?.(),
-      saveMessage: p.onSaveMessage ? (id) => latest.current.onSaveMessage?.(id) : undefined,
+      saveMessage: p.onSaveMessage ? (id, name) => latest.current.onSaveMessage?.(id, name) : undefined,
       evalRun: p.onEvalRun ? (runId, answer, mode) => latest.current.onEvalRun?.(runId, answer, mode) : undefined,
+      answer: p.onAnswer ? (actionId, body) => latest.current.onAnswer?.(actionId, body) ?? Promise.resolve({ ok: false } as AnswerOutcome) : undefined,
       cardAction: p.onCardAction ? (stepId, actionId, state) => latest.current.onCardAction?.(stepId, actionId, state) ?? Promise.resolve(false) : undefined,
     }),
     [],

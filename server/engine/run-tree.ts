@@ -1,5 +1,5 @@
 // 运行之间的父子关系。单独成文件是为了避免循环引用：approval.ts 要按它找顶层
-// 运行，而 concurrency.ts 已经 import 了 approval.ts（forceRejectPendingApprovals），
+// 运行，而 concurrency.ts 已经 import 了 approval.ts（releasePendingWaits），
 // 这张表若留在 concurrency.ts，approval.ts 反过来 import 就会成环。
 
 /** 子运行 runId -> 它的父运行 runId，只有 call_agent 派生的子运行才会在这张表里

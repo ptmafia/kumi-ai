@@ -13,7 +13,7 @@
 // 这一条在旧运行时下是天然成立的（它的 call_agent 调的是真正的 createRun，子运行
 // 自动进 liveRuns），迁移到 harness 后必须手动维护，否则就是一次静默的行为倒退。
 import { BACKGROUND_CONTEXT, type AgentLane } from "@earendil-works/pi-agent-core";
-import { forceRejectPendingApprovals } from "./approval";
+import { releasePendingWaits } from "./human-wait";
 import { cascadeParent } from "./run-tree";
 
 /** 每个实例同时在途的运行上限（顶层 + 子运行合计）。按实例规格用 MAX_CONCURRENT_RUNS 调整。 */
@@ -76,7 +76,7 @@ export { cascadeParent };
 /**
  * 级联中止：对 runId 自身（如果它此刻还挂着一条 lane）依次做 (1)
  * `lane.requestAbort()`——让*下一次*被 gate 挡住的操作真正落定为 aborted
- * outcome；(2) `forceRejectPendingApprovals(runId, "运行已终止")`——解除*当前*
+ * outcome；(2) `releasePendingWaits(runId, "运行已终止")`——解除*当前*
  * 可能正卡在审批等待里的这一次调用（问题 1 的修复，效果同时覆盖顶层运行与子
  * 运行，两者用的是同一份 approval.ts 状态机）。随后递归地对 cascadeParent 里
  * 所有以 runId 为父的子运行做同样的事——多层委派下会一路顺着父子链摁到底。
@@ -108,7 +108,7 @@ export function abortRunCascade(runId: string): void {
   runAbortControllers.get(runId)?.abort();
   const lane = cascadeLanes.get(runId);
   if (lane) void lane.requestAbort(runId, BACKGROUND_CONTEXT).catch(() => {});
-  forceRejectPendingApprovals(runId, "运行已终止");
+  releasePendingWaits(runId, "运行已终止");
   for (const [childId, parentId] of cascadeParent) {
     if (parentId === runId) abortRunCascade(childId);
   }

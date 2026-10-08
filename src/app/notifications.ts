@@ -6,7 +6,7 @@ import { ROLE_LABEL, type Role } from "./permissions";
 
 export type NotificationItem = {
   id: string;
-  kind: "share" | "transfer" | "handover" | "role" | "setup_request" | "approval_pending";
+  kind: "share" | "transfer" | "handover" | "role" | "setup_request" | "approval_pending" | "question_pending";
   actorName: string;
   assetId: string | null;
   assetAvailable: boolean;
@@ -50,6 +50,9 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
     case "approval_pending":
       // 有操作等你确认了一段时间（K-31）：点开回到那个会话
       return t("有一个操作在等你确认：{name}", { name });
+    case "question_pending":
+      // Agent 用表单问你、等了一段时间（交互卡片 ask_user）：点开回到那个会话
+      return t("有一个问题在等你回答：{name}", { name });
     case "setup_request":
       // 成员想做应用、前置条件没满足（K-38）
       if (n.data.topic === "apps") return actor ? t("{actor} 想做应用，请你开启需要的设置", { actor }) : t("有成员想做应用，请你开启需要的设置");

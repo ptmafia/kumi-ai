@@ -1752,6 +1752,24 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       const decided = await decideKumiAction(ctx, parts[1], b.approved, b.reason, b.args);
       return send(res, decided.message ? { ...decided, message: translate(requestLocale(req), decided.message) } : decided);
     }
+    if (parts[0] === "actions" && parts[2] === "answer" && method === "POST") {
+      // 回答 Agent 的提问（交互卡片 §3.3.2）：要能编辑这次运行所在的会话；只接受登录（API Key 发起的运行没有提问）
+      const act = await repo(Actions).findOne({ where: { id: parts[1], workspaceId: ctx.workspaceId }, select: { id: true, runId: true } });
+      if (!act) fail(404, "这个问题不存在");
+      await ownRun(ctx, act!.runId, "edit");
+      const b = parse(z.union([z.object({ values: z.record(z.unknown()) }).strict(), z.object({ skipped: z.literal(true) }).strict()]), await json(req, 200_000));
+      const { answerQuestion, FormAnswerError } = await import("./engine/cards/ask-user");
+      try {
+        return send(res, await answerQuestion(ctx, parts[1], b as { values?: Record<string, never>; skipped?: boolean }));
+      } catch (e) {
+        if (e instanceof FormAnswerError) {
+          const lang = requestLocale(req);
+          const fields = Object.fromEntries(Object.entries(e.fields).map(([k, v]) => [k, translate(lang, v.message, v.params)]));
+          return send(res, { error: translate(lang, "回答里有几项要改一下"), fields }, 400);
+        }
+        throw e;
+      }
+    }
     fail(404, "接口不存在");
   } catch (e) {
     if (!res.headersSent) {

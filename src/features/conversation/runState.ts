@@ -8,7 +8,7 @@
 import type { AttachmentRef } from "../../../shared/attachments";
 import { splitUserContent, type ReferenceRef } from "../../../shared/references";
 import type { ChatMessage } from "../../../shared/types";
-import type { ErrorKind, LiveNotice, LiveTool, PendingApproval, QueuedItem } from "./types";
+import type { ErrorKind, LiveNotice, LiveTool, PendingApproval, PendingQuestion, QueuedItem } from "./types";
 import { joinList, locale, t } from "@/lib/i18n";
 
 export type RunEvent = { id: number; type: string; data: any; createdAt: number };
@@ -34,6 +34,8 @@ export type LiveState = {
   partial: string;
   tools: Record<string, LiveTool>;
   approvals: PendingApproval[];
+  /** 等你回答的提问（ask_user） */
+  questions: PendingQuestion[];
   notices: LiveNotice[];
   error: string | null;
   /** 错误来源：决定会话页给"重试"（重发同一段输入）还是"重新连接"（重新加载会话） */
@@ -73,6 +75,7 @@ export type LiveAction =
   | { type: "streamLost"; message: string }
   | { type: "streamStatus"; reconnecting: boolean }
   | { type: "dismissApproval"; actionId: string }
+  | { type: "dismissQuestion"; actionId: string }
   | { type: "event"; event: RunEvent; epoch: number };
 
 export const initialLive = (messages: ChatMessage[], runId: string | null): LiveState => ({
@@ -82,6 +85,7 @@ export const initialLive = (messages: ChatMessage[], runId: string | null): Live
   partial: "",
   tools: {},
   approvals: [],
+  questions: [],
   notices: [],
   error: null,
   errorKind: null,
@@ -125,7 +129,7 @@ export function liveReducer(s: LiveState, a: LiveAction): LiveState {
       // 上一次的错误与提示要清掉，否则发送期间它们会被 buildTurns 挪到 pending 轮里再显示一次
       return { ...s, pendingUser: a.input, pendingAttachments: a.attachments?.length ? a.attachments : null, pendingReferences: a.references?.length ? a.references : null, lastReferences: a.references?.length ? a.references : null, error: null, errorKind: null, notices: [], interrupted: null, phase: null };
     case "sent":
-      return { ...s, runId: a.runId, running: true, partial: "", tools: {}, approvals: [], notices: [], queue: [], error: null, errorKind: null, lastInput: a.input, cursor: 0, epoch: s.epoch + 1, reconnecting: false, interrupted: null, replay: false };
+      return { ...s, runId: a.runId, running: true, partial: "", tools: {}, approvals: [], questions: [], notices: [], queue: [], error: null, errorKind: null, lastInput: a.input, cursor: 0, epoch: s.epoch + 1, reconnecting: false, interrupted: null, replay: false };
     case "sendFailed":
       return { ...s, running: false, error: a.message, errorKind: "send", lastInput: a.input };
     case "streamLost":
@@ -134,6 +138,8 @@ export function liveReducer(s: LiveState, a: LiveAction): LiveState {
       return s.reconnecting === a.reconnecting ? s : { ...s, reconnecting: a.reconnecting };
     case "dismissApproval":
       return { ...s, approvals: s.approvals.filter((x) => x.actionId !== a.actionId) };
+    case "dismissQuestion":
+      return { ...s, questions: s.questions.filter((x) => x.actionId !== a.actionId) };
     case "event":
       return a.epoch !== s.epoch ? s : reduceEvent({ ...s, cursor: Math.max(s.cursor, a.event.id) }, a.event);
   }
@@ -190,6 +196,10 @@ function reduceEvent(s: LiveState, e: RunEvent): LiveState {
       return s.approvals.some((x) => x.actionId === d.actionId) ? s : { ...s, approvals: [...s.approvals, d as PendingApproval] };
     case "approval_decided":
       return { ...s, approvals: s.approvals.filter((x) => x.actionId !== d.actionId) };
+    case "input_required":
+      return s.questions.some((x) => x.actionId === d.actionId) ? s : { ...s, questions: [...s.questions, d as PendingQuestion] };
+    case "input_answered":
+      return { ...s, questions: s.questions.filter((x) => x.actionId !== d.actionId) };
     case "run_phase":
       return { ...s, phase: typeof d.phase === "string" ? d.phase : null };
     case "queue_updated":
@@ -206,7 +216,7 @@ function reduceEvent(s: LiveState, e: RunEvent): LiveState {
       return addNotice(s, `notice-${e.id}`, "warn", text);
     }
     case "run_finished": {
-      const base = { ...s, running: false, partial: "", approvals: [] as PendingApproval[], pendingUser: null, pendingAttachments: null, pendingReferences: null, phase: null, queue: [] as QueuedItem[], reconnecting: false };
+      const base = { ...s, running: false, partial: "", approvals: [] as PendingApproval[], questions: [] as PendingQuestion[], pendingUser: null, pendingAttachments: null, pendingReferences: null, phase: null, queue: [] as QueuedItem[], reconnecting: false };
       if (d.status === "cancelled") return addNotice(base, `notice-${e.id}`, "info", d.error || t("已停止运行"));
       if (d.status === "interrupted") return { ...base, interrupted: interruptedText(d.error) };
       return { ...base, error: d.error || null, errorKind: d.error ? "run" : null };

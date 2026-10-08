@@ -20,6 +20,8 @@ import type { AgentConfig, Resource, SkillConfig } from "../../shared/types";
 export const SKILL_CREATOR_NAME = "skill-creator";
 export const APP_CREATOR_NAME = "app-creator";
 export const INTEGRATION_CREATOR_NAME = "integration-creator";
+/** 交互卡片的五个内置技能（docs/superpowers/specs/2026-10-08-interactive-ui-design.md §4）：Agent 的「交互卡片」开着（默认）时提供 */
+export const INTERACTIVE_SKILL_NAMES = ["kumi-cards", "marketing-dashboard", "channel-preview", "creative-review", "campaign-brief"] as const;
 export const BUILTIN_SKILLS: Record<string, Record<string, string>> = BUILTIN_SKILL_FILES;
 
 export function isBuiltinSkill(s: Pick<Resource, "name" | "data"> | undefined): boolean {
@@ -64,7 +66,7 @@ export async function ensureBuiltinSkill(ctx: Context, name: string): Promise<Re
 }
 
 /** 决定带哪些内置技能的 Agent 开关 */
-type BuiltinFlags = Pick<AgentConfig, "skillCreator" | "sandboxTools"> & Partial<Pick<AgentConfig, "integrationCreator">>;
+type BuiltinFlags = Pick<AgentConfig, "skillCreator" | "sandboxTools"> & Partial<Pick<AgentConfig, "integrationCreator" | "interactiveUi">>;
 
 /** app-creator 的提供条件：Agent 有沙箱工具，工作空间配了沙箱，平台与工作空间都开了应用发布。 */
 async function appCreatorAvailable(ctx: Context, cfg: Pick<AgentConfig, "sandboxTools">): Promise<boolean> {
@@ -76,6 +78,7 @@ export async function builtinNamesFor(ctx: Context, cfg: BuiltinFlags): Promise<
   if (cfg.skillCreator === true) names.push(SKILL_CREATOR_NAME);
   if (await appCreatorAvailable(ctx, cfg)) names.push(APP_CREATOR_NAME);
   if (cfg.integrationCreator === true) names.push(INTEGRATION_CREATOR_NAME);
+  if (cfg.interactiveUi !== false) names.push(...INTERACTIVE_SKILL_NAMES);
   return names;
 }
 

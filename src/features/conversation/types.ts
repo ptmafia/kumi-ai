@@ -59,6 +59,21 @@ export type PendingApproval = {
   preview?: import("../../../shared/cards/types").PreviewView;
 };
 
+/** Agent 用表单在等你回答（ask_user 的 input_required 事件；子 Agent 的提问转发到顶层时 name 带前缀、带 source） */
+export type PendingQuestion = {
+  actionId: string;
+  toolCallId?: string;
+  name: string;
+  agentId: string;
+  title: string;
+  description?: string;
+  form: import("../../../shared/schema-form").FormSchema;
+  submitLabel?: string;
+  allowSkip: boolean;
+  /** 子 Agent 的名字（转发来的提问） */
+  source?: string;
+};
+
 export type LiveTool = {
   callId: string;
   name: string;
@@ -86,7 +101,9 @@ export type TurnItem =
   /** 运行被服务升级 / 重启中断（F8）：提示 + 「继续」 */
   | { type: "interrupted"; id: string; text: string }
   /** 交互卡片（show_card）：作为独立块出现在这一轮回复里它所在的位置，不收进步骤列表 */
-  | { type: "card"; id: string; step: Step };
+  | { type: "card"; id: string; step: Step }
+  /** 提问（ask_user）：等你回答的表单，或回答后收起的「你的回答」。转发来的子 Agent 提问没有 step */
+  | { type: "question"; id: string; step?: Step; pending?: PendingQuestion };
 
 export type ErrorKind = "send" | "run" | "stream";
 

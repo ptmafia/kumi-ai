@@ -322,6 +322,7 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
 
   /** 审批决策提交成功后立即移除卡片（旧版同样本地先移除，approval_decided 事件随后到达，两者幂等）。 */
   const dismissApproval = useCallback((actionId: string) => dispatch({ type: "dismissApproval", actionId }), []);
+  const dismissQuestion = useCallback((actionId: string) => dispatch({ type: "dismissQuestion", actionId }), []);
 
-  return { live, load, reload, loadOlder, history, send, sendCommand, sendCardAction, resend, navigate, setLabel, steer, cancelQueued, stop, dismissApproval };
+  return { live, load, reload, loadOlder, history, send, sendCommand, sendCardAction, resend, navigate, setLabel, steer, cancelQueued, stop, dismissApproval, dismissQuestion };
 }

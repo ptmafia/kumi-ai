@@ -18,7 +18,8 @@ import type { AgentConfig } from "../shared/types";
 
 const workspaceId = "ws_app_creator";
 const { ctx } = await seedWorkspace({ workspaceId, userId: "u_ac", name: "App Creator" });
-const cfg = (o: Partial<AgentConfig>) => ({ skillIds: [], skillCreator: false, sandboxTools: false, ...o }) as AgentConfig;
+// 交互卡片的内置技能另有用例（下面「交互卡片开着时…」），这里关掉它们，只看 app-creator / skill-creator
+const cfg = (o: Partial<AgentConfig>) => ({ skillIds: [], skillCreator: false, sandboxTools: false, interactiveUi: false, ...o }) as AgentConfig;
 const setWorkspace = (settings: object) => updateRows("workspaces", { id: workspaceId }, { settings: JSON.stringify(settings), secret: encrypt("e2b-key") });
 
 test("SKILL.md 合规；模板齐全：SDK、类型、manifest（能通过发布校验）、相对路径构建", () => {
@@ -47,6 +48,21 @@ test("只有「沙箱工具 + 平台与空间都开了应用发布」时才提�
   assert.deepEqual(await names(cfg({ sandboxTools: false })), []);
   await setWorkspace({ sandboxMode: "e2b", publish: { enabled: false } });
   assert.deepEqual(await names(cfg({ sandboxTools: true })), []);
+});
+
+test("交互卡片开着时（默认）带上五个内置技能，关掉就没有；它们也是保留名", async () => {
+  const { INTERACTIVE_SKILL_NAMES } = await import("../server/engine/builtin-skills");
+  const names = async (c: AgentConfig) => (await builtinSkillsFor(ctx, c)).map((s) => s.name).sort();
+  assert.deepEqual(await names(cfg({ interactiveUi: true })), [...INTERACTIVE_SKILL_NAMES].sort());
+  assert.deepEqual(await names(cfg({ interactiveUi: undefined })), [...INTERACTIVE_SKILL_NAMES].sort(), "老数据没有这个键时按开");
+  assert.deepEqual(await names(cfg({})), []);
+  for (const n of INTERACTIVE_SKILL_NAMES) {
+    assert.ok(RESERVED_SKILL_NAMES.has(n), n);
+    const skill = parseSkill(BUILTIN_SKILLS[n]["SKILL.md"]);
+    assert.equal(skill.frontmatter.name, n);
+    assert.equal(skill.frontmatter.metadata?.builtin, "true");
+    assert.ok(String(skill.frontmatter.description).length > 20, n + " 要有写清何时使用的 description");
+  }
 });
 
 test("builtinSkillAllowed：app-creator 在可用时允许 load_skill，不可用时拒绝", async () => {

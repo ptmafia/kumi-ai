@@ -50,7 +50,7 @@ const TOOLS_JS = `export default {
   async whoami(_a, { kumi }) { return (await kumi.user.get()).user.name; },
 };`;
 const manifest = parseManifest({
-  manifestVersion: 1,
+  manifestVersion: 2,
   name: "笔记",
   permissions: ["data.user"],
   tools: [
@@ -215,4 +215,55 @@ test("审查 M14：发布地址模板必须以 / 结尾（否则工具调用会�
   } finally {
     process.env.CF_PUBLISH_URL_TEMPLATE = saved;
   }
+});
+
+// ---- manifest v2（交互卡片 §5.3）：只给界面调的工具不给 Agent；写工具的预览用本应用的读工具查数
+const BUDGET_JS = `export default {
+  async get_budget(args) { return { channel: args.channel, amount: 50000 }; },
+  async set_budget(args) { return { saved: true, amount: args.amount }; },
+  async recalc() { return { ok: true }; },
+};`;
+const budgetManifest = parseManifest({
+  manifestVersion: 2,
+  name: "预算",
+  tools: [
+    { name: "get_budget", description: "查一个渠道的日预算", parameters: { type: "object", properties: { channel: { type: "string" } } }, effect: "read" },
+    {
+      name: "set_budget",
+      description: "改一个渠道的日预算",
+      parameters: { type: "object", properties: { channel: { type: "string" }, amount: { type: "number" } }, required: ["channel", "amount"] },
+      effect: "write",
+      preview: {
+        component: "diff",
+        fields: {},
+        lookups: [{ id: "now", action: "get_budget", input: { channel: "/channel" } }],
+        impact: [
+          { label: "现在的日预算", value: "lookup:now#/amount", format: "currency" },
+          { label: "新日预算", value: "/amount", format: "currency" },
+        ],
+        editable: ["/amount"],
+      },
+    },
+    { name: "recalc", description: "重新计算预估（只给界面用）", parameters: { type: "object", properties: {} }, effect: "read", visibility: ["app"] },
+  ],
+});
+const budgetApp = await publishFilesAsApp(ctx, platformPublishConfig()!, "budget", { "/index.html": Buffer.from("<h1>预算</h1>"), "/.kumi/tools.js": Buffer.from(BUDGET_JS) }, { manifest: budgetManifest });
+const budgetRef = apps.refOf(budgetApp.id);
+await apps.autoInstallForCreator(ctx, budgetRef, {});
+
+test("v2：visibility 只有 app 的工具不给 Agent；写工具带预览：查数调本应用的读工具，影响面与可修改字段照声明", async () => {
+  await apps.updateInstall(ctx, budgetRef, { toolAgents: [agentId] });
+  const tc = tcFor(agentId);
+  const tools = await compileTools(tc);
+  const names = tools.filter((t) => /__(get_budget|set_budget|recalc)$/.test(t.name)).map((t) => t.name.split("__")[1]).sort();
+  assert.deepEqual(names, ["get_budget", "set_budget"], "只给界面调的 recalc 不出现在 Agent 的工具里");
+  const setName = tools.find((t) => t.name.endsWith("__set_budget"))!.name;
+  const preview = await tc.previews!.get(setName)!({ channel: "Meta", amount: 80000 });
+  assert.equal(preview!.component, "diff");
+  assert.deepEqual(preview!.impact, [
+    { label: "现在的日预算", value: 50000, format: "currency" },
+    { label: "新日预算", value: 80000, format: "currency" },
+  ]);
+  assert.deepEqual(preview!.editable, ["/amount"]);
+  assert.equal(preview!.lookupErrors, undefined);
 });

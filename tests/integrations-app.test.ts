@@ -115,12 +115,12 @@ await setCredential(alice, items.id, "user", { token: "alice-token-123" });
 
 test("manifest：integrations.call:<slug> 能声明；标识不合法 400；授权页文案按语言", () => {
   assert.ok(capabilityNames().includes("integrations.call"));
-  const m = parseManifest({ manifestVersion: 1, name: "x", permissions: ["integrations.call:items", "integrations.call:google-sheets"] });
+  const m = parseManifest({ manifestVersion: 2, name: "x", permissions: ["integrations.call:items", "integrations.call:google-sheets"] });
   assert.deepEqual(m.permissions, ["integrations.call:items", "integrations.call:google-sheets"]);
   assert.equal(integrationSlugOf("integrations.call:items"), "items");
   assert.equal(integrationSlugOf("agents.chat:writer"), undefined);
   for (const bad of ["integrations.call:", "integrations.call:Items", "integrations.call:1abc", "integrations.call:a", "integrations.call:a_b", "integrations.call"])
-    assert.throws(() => parseManifest({ manifestVersion: 1, name: "x", permissions: [bad] }), (e: any) => e.status === 400, bad);
+    assert.throws(() => parseManifest({ manifestVersion: 2, name: "x", permissions: [bad] }), (e: any) => e.status === 400, bad);
   assert.equal(scopeLabel("integrations.call:items", m), "以你的身份调用系统集成（items）");
   assert.equal(scopeLabel("integrations.call:items", m, "en"), "Call an integration as you (items)");
   assert.match(scopeLabel("integrations.call:items", m, "ja"), /items/);

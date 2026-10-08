@@ -61,7 +61,7 @@ import { hostBlockedHint, waitForHttp } from "./preview";
 import { uiAvailability } from "./interactive";
 import { showCardTool } from "./cards/show-card";
 import { askUserTool } from "./cards/ask-user";
-import { integrationPreview } from "./cards/preview";
+import { appToolPreview, integrationPreview } from "./cards/preview";
 import { builtinSkillAllowed, builtinSkillsFor } from "./builtin-skills";
 import { safeFetch, safeHeaders, readLimited } from "../network";
 import { createSandboxTools, openSandboxFor, parseSandboxSettings, runSkillScriptInEnv } from "./sandbox";
@@ -2376,10 +2376,18 @@ export async function compileTools(
   if (!tc.ctx.apiKeyId) {
     for (const { app, install } of await appsWithToolsFor(tc.ctx, tc.agentId)) {
       for (const spec of app.manifest.tools) {
+        // manifest v2：visibility 只有 app 的工具只给应用自己的界面调（交互卡片 §5.3）
+        if (spec.visibility && !spec.visibility.includes("model")) continue;
         const name = appToolName(app, spec.name);
         if (tools.some((t) => t.name === name)) continue;
         tc.labels.set(name, `${app.name} · ${spec.description}`);
         tc.approvalPolicy.set(name, () => spec.effect === "write" || spec.approval === true);
+        // 写工具的预览：确认卡上显示「发出去的样子」（与集成动作同一套，审批钩子在插入确认记录前调用）
+        if (spec.preview)
+          (tc.previews ??= new Map()).set(name, async (args: unknown, context?: ChordContext) => {
+            const current = (await appsWithToolsFor(tc.ctx, tc.agentId)).find((x) => x.app.ref === app.ref);
+            return current ? appToolPreview(tc.ctx, current.app, current.install, spec.name, args, context) : undefined;
+          });
         markIdempotent(tc, name, false);
         tools.push({
           name,

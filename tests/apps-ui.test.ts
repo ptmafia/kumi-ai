@@ -26,7 +26,7 @@ const detail = (o: any = {}) => ({
   pinned: false,
   mine: false,
   available: true,
-  manifest: { manifestVersion: 1, name: "周报助手", description: "", entry: "/", agents: { writer: { description: "写周报" } }, permissions: ["agents.chat:writer", "data.user"], tools: [], network: [], backend: null },
+  manifest: { manifestVersion: 2, name: "周报助手", description: "", entry: "/", agents: { writer: { description: "写周报" } }, permissions: ["agents.chat:writer", "data.user"], tools: [], network: [], backend: null },
   permissions: [
     { scope: "agents.chat:writer", label: "以你的身份调用 Agent（写周报）" },
     { scope: "data.user", label: "保存只属于你的应用数据" },

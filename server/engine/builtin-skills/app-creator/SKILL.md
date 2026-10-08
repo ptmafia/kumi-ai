@@ -49,7 +49,7 @@ metadata:
 
 ```json
 {
-  "manifestVersion": 1,
+  "manifestVersion": 2,
   "name": "周报助手",
   "description": "一句话说明",
   "icon": "icon.svg",

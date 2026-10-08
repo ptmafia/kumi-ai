@@ -1117,6 +1117,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           z.object({
             agentId: z.string(),
             name: z.string().max(120).optional(),
+            // 会话类型：只有真实会话与调试会话能从这里建（评估、应用、外部调用由各自的流程建）
+            kind: z.enum(["conversation", "debug"]).optional(),
           }),
           await json(req, 5000),
         );
@@ -1126,7 +1128,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         if (agent.data?.status !== "ready" && agent.permission !== "edit" && agent.permission !== "manage") fail(403, "这个 Agent 还是草稿，发布后才能用它开始会话");
         return send(
           res,
-          wireSession(await createSession(ctx, b.agentId, b.name || translate(requestLocale(req), NEW_SESSION_NAME))),
+          wireSession(await createSession(ctx, b.agentId, b.name || translate(requestLocale(req), NEW_SESSION_NAME), { kind: b.kind ?? "conversation" })),
           201,
         );
       }
@@ -1553,7 +1555,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       try {
         session = b.sessionId
           ? (await ownSession(ctx, b.sessionId, "edit"))
-          : (await createSession(ctx, agent.id, b.sessionName || "外部调用"));
+          : (await createSession(ctx, agent.id, b.sessionName || "外部调用", { kind: "api" }));
         // 会话必须属于这个 Agent：不能拿别的 Agent 的对话历史来跑（安全审查 C2）
         if (session.agentId !== agent.id) fail(400, "这个会话不属于当前 Agent");
         startedRunId = await dispatchRun(

@@ -55,7 +55,8 @@ test("sessionBadges：运行中、待审批、调试", () => {
   const runs = [{ id: "r1", status: "awaiting_approval" }, { id: "r2", status: "running" }] as any;
   assert.deepEqual(sessionBadges(s("a", 1, { activeRun: "r1" }), runs), { running: true, awaitingApproval: true, debug: false });
   assert.deepEqual(sessionBadges(s("b", 1, { activeRun: "r2" }), runs), { running: true, awaitingApproval: false, debug: false });
-  assert.deepEqual(sessionBadges(s("c", 1, { name: DEBUG_PREFIX + "助手" }), runs), { running: false, awaitingApproval: false, debug: true });
+  assert.deepEqual(sessionBadges(s("c", 1, { name: "改过名的", kind: "debug" }), runs), { running: false, awaitingApproval: false, debug: true }, "调试看类型，不看名字");
+  assert.equal(sessionBadges(s("e", 1, { name: DEBUG_PREFIX + "助手", kind: "conversation" }), runs).debug, false);
   // activeRun 指向的运行不在 bootstrap 最近 100 条里：只算运行中
   assert.deepEqual(sessionBadges(s("d", 1, { activeRun: "gone" }), runs), { running: true, awaitingApproval: false, debug: false });
 });

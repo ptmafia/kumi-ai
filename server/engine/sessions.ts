@@ -45,6 +45,7 @@ import {
 } from "@earendil-works/pi-agent-core";
 import { createLocalFileSystem } from "./filesystem";
 import { dataDir, id, now, ownSession, resource, transaction, type Context } from "../store";
+import type { SessionKind } from "../../shared/session-kind.ts";
 // 本文件已有局部变量 repo（JsonlSessionRepo），ORM 的 repo() 换个名字避免遮蔽
 import { repo as dbRepo, tx, isUniqueViolation } from "../db/data-source.ts";
 import { Sessions } from "../db/entities.ts";
@@ -433,10 +434,15 @@ export async function deleteSessionStorage(
   }
 }
 
-/** 新建会话（会话页 POST /sessions 与应用的 agents.chat 共用）；appRef = 由哪个应用发起。 */
-export async function createSession(ctx: Context, agentId: string, name: string, o: { appRef?: string; appUserId?: string } = {}) {
+/**
+ * 新建会话（会话页 POST /sessions、调试面板、评估、应用的 agents.chat、外部调用共用）；appRef = 由哪个应用发起。
+ * kind = 会话类型（shared/session-kind.ts）：不传时带 appRef 的是 app，其余是 conversation。发起人 = 会话资产的所有者。
+ */
+export async function createSession(ctx: Context, agentId: string, name: string, o: { appRef?: string; appUserId?: string; kind?: SessionKind } = {}) {
   const a = await resource(ctx, agentId, "agent"),
     sid = id("session");
+  const kind: SessionKind = o.kind ?? (o.appRef ? "app" : "conversation");
+  const createdBy = o.appUserId ?? ctx.userId ?? null;
   await transaction(async () => {
   await dbRepo(Sessions).insert({
     id: sid,
@@ -453,6 +459,8 @@ export async function createSession(ctx: Context, agentId: string, name: string,
     needsResume: false,
     appRef: o.appRef ?? null,
     appUserId: o.appUserId ?? null,
+    kind,
+    createdBy,
   });
   // 会话也是资产（docs/superpowers/specs/2026-10-07-asset-model-design.md）：默认私有，归创建者（应用发起的归使用者）
   await createAsset(ctx, "conversation", name, { agentId: a.id, appRef: o.appRef ?? "" }, { id: sid, locatorId: sid, ...(o.appUserId ? { ownerId: o.appUserId } : {}) });

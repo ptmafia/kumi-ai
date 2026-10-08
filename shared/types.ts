@@ -1,3 +1,4 @@
+import type { SessionKind } from "./session-kind.ts";
 import { msg } from "./i18n/index.ts";
 export type Kind =
   | "agent"
@@ -208,6 +209,10 @@ export type Session = {
   activeRun: string | null;
   /** 由应用发起的会话：res:<应用资产 id> */
   appRef?: string | null;
+  /** 会话类型（shared/session-kind.ts），建会话时写入 */
+  kind: SessionKind;
+  /** 最后一条消息的摘要（会话列表、搜索用） */
+  lastPreview?: string | null;
 };
 export type ChatMessage = {
   id: string;

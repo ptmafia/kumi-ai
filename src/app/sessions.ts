@@ -2,16 +2,16 @@ import type { Run, Session } from "../../shared/types";
 import type { Role } from "./permissions";
 import { t } from "@/lib/i18n";
 import { plainTitle } from "../../shared/session-title.ts";
-import { DEBUG_SESSION_SOURCE, isDebugSessionName, sessionKind } from "../../shared/session-kind.ts";
+import { DEBUG_SESSION_SOURCE, sessionKind } from "../../shared/session-kind.ts";
 
 /** 显示用的会话名：以前存下的带 Markdown 符号的名字（「## 结论」）也显示成纯文本（走查 K-41）；去完是空的就原样 */
 export const sessionDisplayName = (s: Pick<Session, "name">): string => plainTitle(s.name) || s.name;
 
-/** 调试会话的命名约定（spec §15.3）：名称以此开头即视为调试会话（识别见 shared/session-kind.ts，认三种语言的前缀）。 */
+/** 调试会话的默认名称前缀（只是名字；类型看 kind，见 shared/session-kind.ts）。 */
 export const DEBUG_PREFIX = t(DEBUG_SESSION_SOURCE);
 
 /** 侧边栏「最近」只列真实会话：调试、评估、应用发起的会话不列（调试会话在 Agent 编辑页的调试面板和「全部会话 → 调试」里） */
-export const recentSessions = (sessions: Session[]): Session[] => sessions.filter((s) => sessionKind(s) === "chat");
+export const recentSessions = (sessions: Session[]): Session[] => sessions.filter((s) => sessionKind(s) === "conversation");
 
 export type SessionGroup = { label: string; items: Session[] };
 
@@ -40,7 +40,7 @@ export function sessionBadges(s: Session, runs: Run[]): SessionBadges {
   return {
     running: !!s.activeRun,
     awaitingApproval: run?.status === "awaiting_approval",
-    debug: isDebugSessionName(s.name),
+    debug: sessionKind(s) === "debug",
   };
 }
 

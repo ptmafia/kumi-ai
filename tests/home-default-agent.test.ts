@@ -57,6 +57,6 @@ test("bootstrap.recommendedAgentId：最近 30 天用的人最多的 Agent（不
   await createSession(sato, team, "本周投放复盘");
   await createSession(tanaka, team, "周报");
   // 调试会话不算
-  for (const who of [owner, sato, tanaka]) await createSession(who, solo, "调试 · 落地页诊断助手");
+  for (const who of [owner, sato, tanaka]) await createSession(who, solo, "调试 · 落地页诊断助手", { kind: "debug" });
   assert.equal((await bootstrap()).recommendedAgentId, team);
 });

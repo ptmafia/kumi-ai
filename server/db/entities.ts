@@ -140,7 +140,7 @@ export type EvalResultRow = {
 export type AppBuildRow = { sessionId: string; workspaceId: string; userId: string; title: string; mode: string; appId: string | null; publishedAt: number | null; createdAt: number; updatedAt: number };
 export type TableDetailRow = { id: string; workspaceId: string; appRef: string; scope: string; userId: string };
 export type TableRowRow = { tableId: string; key: string; value: string; size: number; updatedAt: number };
-export type SessionRow = { id: string; workspaceId: string; agentId: string; name: string; archived: boolean; activeRun: string | null; createdAt: number; updatedAt: number; storagePath: string | null; activeBranch: string | null; lastPreview: string | null; needsResume: boolean; migratedAt: number | null; appRef: string | null; appUserId: string | null };
+export type SessionRow = { id: string; workspaceId: string; agentId: string; name: string; archived: boolean; activeRun: string | null; createdAt: number; updatedAt: number; storagePath: string | null; activeBranch: string | null; lastPreview: string | null; needsResume: boolean; migratedAt: number | null; appRef: string | null; appUserId: string | null; kind: string; createdBy: string | null };
 /** lane / parentRunId / parentToolCallId：子 Agent 运行（跑在父会话 harness 的 `sub:<runId>` lane 上）才有值，顶层运行为 null。 */
 export type RunRow = { id: string; workspaceId: string; sessionId: string; status: string; mode: string; snapshot: string; inputTokens: number; outputTokens: number; turns: number; toolCalls: number; error: string | null; createdAt: number; finishedAt: number | null; lane: string | null; parentRunId: string | null; parentToolCallId: string | null; cost: number; instanceId: string | null; heartbeatAt: number | null };
 export type MessageRow = { seq: number; id: string; workspaceId: string; sessionId: string; runId: string; role: string; content: string; data: string; createdAt: number };
@@ -630,10 +630,16 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       appRef: key({ nullable: true }),
       /** 由应用发起的会话属于哪个用户（续聊只能续自己的） */
       appUserId: key({ nullable: true }),
+      /** 会话类型（shared/session-kind.ts）：conversation / debug / eval / app / api，建会话时写入，名称不再作为依据 */
+      kind: key({ length: 16, nullable: false, default: "conversation" }),
+      /** 发起人（不随资产转移变化；可见性仍以会话资产的权限为准）。迁移前的旧行为空，迁移回填 */
+      createdBy: key({ length: 64, nullable: true }),
     },
     indices: [
       { name: "idx_sessions_workspace", columns: ["workspaceId", "updatedAt"] },
       { name: "idx_sessions_active_run", columns: ["activeRun"] },
+      { name: "idx_sessions_kind", columns: ["workspaceId", "kind", "archived", "updatedAt"] },
+      { name: "idx_sessions_creator", columns: ["workspaceId", "createdBy", "kind", "updatedAt"] },
     ],
   });
 

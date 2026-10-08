@@ -214,6 +214,7 @@ test("评估集重跑：每条新会话里让 Agent 真实回答再打分（评�
   }
   const s = await call(EDITOR, `/sessions/${done.body.results[0].sessionId}`);
   assert.ok(s.body.session.archived, "评估会话跑完归档");
+  assert.equal(s.body.session.kind, "eval", "评估会话建时写入类型（不靠名称前缀）");
   // 评估会话不会被自动评估（即使开了 100% 抽样）
   await call(EDITOR, `/evals/agents/${agent.id}/policy`, "PUT", { enabled: true, samplePercent: 100 });
   evals._setRandomForTests(() => 0);

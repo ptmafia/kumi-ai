@@ -7,7 +7,7 @@ export const writeLastAgent = (ws: string, id: string) => writeStorage(key(ws), 
 
 /**
  * 首页默认选中的 Agent（spec §6，走查 K-20）：?agent= 参数 → 上次用过的（按工作空间记）→ 团队推荐（bootstrap.recommendedAgentId：
- * 最近用的人最多的）→ 第一个用了真实模型的就绪 Agent → 第一个就绪的 → 第一个。
+ * 最近用的人最多的）→ 第一个用了真实模型的已发布 Agent → 第一个已发布的 → 第一个。
  * 内置构建助手（builderIds）有自己的入口，不当默认；只有路由点名、或者只剩它们时才选。
  */
 export function pickAgent(

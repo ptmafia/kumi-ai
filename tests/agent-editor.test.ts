@@ -108,13 +108,13 @@ const header = (over: any = {}) =>
     }),
   );
 
-test("EditorHeader：可编辑的用户有保存、⋯、历史版本，状态只显示（切换在「基本信息」里，走查 K-28），名称用衬线；页头带 aria-label 供脚本定位", () => {
+test("EditorHeader：可编辑的用户有保存、⋯、历史版本，状态只显示（发布 / 改回草稿是明确的操作），名称用衬线；页头带 aria-label 供脚本定位", () => {
   const html = header();
   assert.match(html, /<header[^>]*aria-label="编辑器页头"/);
   assert.match(html, />保存<\/button>/);
   assert.match(html, /aria-label="Agent 操作"/);
   assert.match(html, /历史版本/);
-  assert.match(html, /就绪/);
+  assert.match(html, /已发布/);
   assert.match(html, /上次保存 /);
   assert.match(html, /font-serif/);
 });
@@ -160,8 +160,7 @@ test("BasicSection（查看者）：输入框只读而不是禁用，颜色按�
   assert.doesNotMatch(html, /添加开场问题/);
   assert.doesNotMatch(html, /删除开场问题/);
   const radios = html.match(/<button[^>]*role="radio"[^>]*>/g) ?? [];
-  // 颜色 3 个 + 状态（草稿 / 就绪）2 个
-  assert.equal(radios.length, 5);
+  assert.equal(radios.length, 3);
   for (const r of radios) {
     assert.match(r, /aria-disabled="true"/);
     assert.doesNotMatch(r, /\sdisabled=""/);

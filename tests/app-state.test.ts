@@ -103,8 +103,8 @@ test("searchEverything：不区分大小写；会话优先未归档；Agent 按�
   const data = {
     sessions: [s("落地页诊断", 3, { archived: 1 }), s("落地页复盘", 2), s("周报", 1)],
     resources: [
-      { id: "a1", kind: "agent", name: "Landing 助手", data: { description: "" } },
-      { id: "a2", kind: "agent", name: "周报生成器", data: { description: "汇总落地页数据" } },
+      { id: "a1", kind: "agent", name: "Landing 助手", data: { description: "", status: "ready" } },
+      { id: "a2", kind: "agent", name: "周报生成器", data: { description: "汇总落地页数据", status: "ready" } },
       { id: "t1", kind: "tool", name: "落地页工具", data: {} },
     ],
   } as any;
@@ -117,11 +117,14 @@ test("searchEverything：不区分大小写；会话优先未归档；Agent 按�
 test("searchEverything：空查询返回最近 5 个未归档会话与全部 Agent（最多 6 个）", () => {
   const data = {
     sessions: Array.from({ length: 8 }, (_, i) => s("s" + i, 100 - i)),
-    resources: Array.from({ length: 9 }, (_, i) => ({ id: "a" + i, kind: "agent", name: "A" + i, data: {} })),
+    resources: Array.from({ length: 9 }, (_, i) => ({ id: "a" + i, kind: "agent", name: "A" + i, data: { status: "ready" } })),
   } as any;
   const r = searchEverything(data, "  ");
   assert.equal(r.sessions.length, 5);
   assert.equal(r.agents.length, 6);
+  // 草稿只列我有管理权限的（发布规范）
+  const drafts = { sessions: [], resources: [{ id: "d1", kind: "agent", name: "D1", permission: "edit", data: {} }, { id: "d2", kind: "agent", name: "D2", permission: "manage", data: {} }] } as any;
+  assert.deepEqual(searchEverything(drafts, "").agents.map((x) => x.id), ["d2"]);
 });
 
 test("createLatestGate：只有最后一次 begin 的 token 是最新的（防止切换工作空间后旧响应覆盖新数据）", () => {

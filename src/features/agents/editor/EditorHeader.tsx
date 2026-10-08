@@ -1,4 +1,4 @@
-import { ArrowLeft, Copy, History, MessageSquarePlus, MoreHorizontal, Share2, Trash2 } from "lucide-react";
+import { ArrowLeft, Copy, History, MessageSquarePlus, MoreHorizontal, Rocket, Share2, Trash2, Undo2 } from "lucide-react";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -15,7 +15,8 @@ import { AgentStatusPill } from "../list/AgentCard";
 
 /**
  * 编辑器页头（spec §9.1）：返回、头像、衬线名称、状态、上次保存、开始会话、历史版本、保存（墨色）、⋯（复制、删除）。
- * 状态只显示，切换在「基本信息」里的「状态」单选（写明草稿 / 就绪的含义，走查 K-28）；「开始会话」用已保存的配置开新会话。
+ * 状态（草稿 / 已发布）只显示；草稿时主按钮是「发布」（保存降为次要），已发布时 ⋯ 菜单里「改回草稿」——
+ * 都会先检查、再确认（统一规范：影响他人能否使用的状态切换用明确的操作 + 确认，不用切换控件 + 保存）。「开始会话」用已保存的配置开新会话。
  * 查看者：没有保存和 ⋯，状态只读（spec §9.7）。不用 Tooltip：要在 node 里做渲染测试。
  * 「保存」禁用时，原因在「上次保存」旁边写成看得见的小字（M3 全局约束：禁用原因不只放在 title 里）；
  * 外层 span 的 title 只作兜底：按钮带 disabled:pointer-events-none，悬停不到它自己的 title（spec §14.1 规则 2）。
@@ -35,6 +36,10 @@ export function EditorHeader(p: {
   onStart?: () => void;
   /** 有未保存的更改：「开始会话」写明用的是已保存的配置 */
   dirty?: boolean;
+  /** 草稿时的「发布」（已保存、能编辑才给） */
+  onPublish?: () => void;
+  /** 已发布时 ⋯ 菜单里的「改回草稿」 */
+  onUnpublish?: () => void;
   onHistory?: () => void;
   onCopy?: () => void;
   /** 有未保存的更改时是"复制已保存的配置"（裁定 M2-23） */
@@ -44,6 +49,8 @@ export function EditorHeader(p: {
   /** 有管理权限时给：分享（可见性与指定成员） */
   onShare?: () => void;
 }) {
+  const publishable = p.canEdit && !p.isNew && p.status === "draft" && !!p.onPublish;
+  const unpublishable = p.canEdit && !p.isNew && p.status === "ready" && !!p.onUnpublish;
   return (
     <header aria-label={t("编辑器页头")} className="flex h-14 shrink-0 items-center gap-1.5 border-b border-divider px-3 sm:gap-2.5 sm:px-5">
       <Button variant="ghost" size="icon-sm" aria-label={t("返回 Agent 列表")} onClick={p.onBack}>
@@ -86,13 +93,19 @@ export function EditorHeader(p: {
       )}
       {p.canEdit && (
         <span title={p.saveDisabledReason ?? undefined} className="inline-flex">
-          <Button size="sm" onClick={p.onSave} disabled={p.saving || !!p.saveDisabledReason}>
+          <Button size="sm" variant={publishable ? "secondary" : "primary"} onClick={p.onSave} disabled={p.saving || !!p.saveDisabledReason}>
             {p.saving && <Spinner label={t("保存中")} />}
             {t("保存")}
           </Button>
         </span>
       )}
-      {p.canEdit && (p.onCopy || p.onDelete) && (
+      {publishable && (
+        <Button size="sm" onClick={p.onPublish}>
+          <Rocket />
+          {t("发布")}
+        </Button>
+      )}
+      {p.canEdit && (p.onCopy || p.onDelete || unpublishable) && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="icon-sm" aria-label={t("Agent 操作")}>
@@ -100,6 +113,12 @@ export function EditorHeader(p: {
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-56">
+            {unpublishable && (
+              <DropdownMenuItem onSelect={p.onUnpublish}>
+                <Undo2 />
+                {t("改回草稿…")}
+              </DropdownMenuItem>
+            )}
             {p.onCopy && (
               <DropdownMenuItem onSelect={p.onCopy}>
                 <Copy />

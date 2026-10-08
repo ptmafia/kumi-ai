@@ -24,7 +24,7 @@ import {
 import { STATUS_LABEL } from "../model";
 import { AgentCard } from "./AgentCard";
 
-/** Agent 列表（spec §8）：搜索、就绪 / 草稿筛选、三列卡片。去掉了统计卡、快速开始卡、最近会话、虚线创建卡。 */
+/** Agent 列表（spec §8）：搜索、已发布 / 草稿筛选、三列卡片。去掉了统计卡、快速开始卡、最近会话、虚线创建卡。 */
 export function AgentListPage({ data, refresh }: { data: Bootstrap; refresh: () => Promise<void> }) {
   // 权限判断统一走 permissions（M1 终审 M8 之后 src 里不再直接比较 role）
   const canEdit = canEditRole(data.workspace.role);
@@ -98,7 +98,7 @@ export function AgentListPage({ data, refresh }: { data: Bootstrap; refresh: () 
             }
           />
         ) : (
-          <EmptyState compact title={status === "ready" ? t("没有就绪状态的 Agent") : t("没有草稿状态的 Agent")} />
+          <EmptyState compact title={status === "ready" ? t("没有已发布的 Agent") : t("没有草稿状态的 Agent")} />
         )
       ) : (
         <div className="grid grid-cols-1 gap-3.5 px-4 pb-8 sm:grid-cols-2 md:px-8 xl:grid-cols-3">

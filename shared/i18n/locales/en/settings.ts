@@ -414,5 +414,7 @@ const dict: Record<string, string> = {
   "工作空间的 Agent、会话、资产、上传的文件与设置都保存在 Kumi 的服务端，只有有权限的成员能看到。": "Your workspace's agents, conversations, assets, uploaded files and settings are stored on Kumi's servers, and only members with access can see them.",
   "模型连接、执行服务、MCP、工具与系统集成的密钥加密后保存；登录密码与 API Key 不保存原文，任何人都无法查看。": "Keys for model connections, the execution service, MCP servers, tools and integrations are stored encrypted. Sign-in passwords and API keys are never stored in readable form, so no one can view them.",
   "数据存在 {db} 数据库与服务端数据目录；密钥用 AES-256-GCM 加密，登录密码与 API Key 只存哈希。": "Data lives in the {db} database and the server data directory. Keys are encrypted with AES-256-GCM; sign-in passwords and API keys are stored only as hashes.",
+  "audit::发布 Agent": "Published agent",
+  "audit::把 Agent 改回草稿": "Changed agent to draft",
 };
 export default dict;

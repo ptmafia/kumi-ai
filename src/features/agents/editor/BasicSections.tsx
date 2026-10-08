@@ -7,20 +7,14 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import { COLOR_OPTIONS, FIELD_LABEL, LIMITS, STATUS_LABEL } from "../model";
+import { COLOR_OPTIONS, FIELD_LABEL, LIMITS } from "../model";
 import { fieldDomId } from "../sections";
 import { FormField, Section } from "./FormField";
 import type { SectionProps } from "./useAgentForm";
 
 // 字段名一律取自 FIELD_LABEL，颜色选项取自 COLOR_OPTIONS（冲突确认框、版本差异用的也是它们）
 
-/** 草稿 / 就绪各是什么意思（走查 K-28）：之前只是页头一个可点的徽标，看不出区别 */
-const STATUS_HINT: Record<"draft" | "ready", string> = {
-  draft: t("还在调试：同事也能用，但首页不会默认选它。"),
-  ready: t("调好了，可以给团队用：首页默认优先选就绪的 Agent。"),
-};
-
-/** 基本信息（spec §9.2）：名称、描述、状态、标识颜色、开场问题。 */
+/** 基本信息（spec §9.2）：名称、描述、标识颜色、开场问题。状态不在表单里：页头「发布」/ 菜单「改回草稿」。 */
 export function BasicSection({ form, readOnly }: SectionProps) {
   const d = form.draft;
   const guard = readOnlyGuard(readOnly);
@@ -79,34 +73,6 @@ export function BasicSection({ form, readOnly }: SectionProps) {
             );
           })}
         </div>
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <span id="agent-status-label" className="text-ui font-medium text-ink">
-          {FIELD_LABEL.status}
-        </span>
-        <div role="radiogroup" aria-labelledby="agent-status-label" className="grid grid-cols-2 gap-2">
-          {(["draft", "ready"] as const).map((s) => {
-            const on = d.status === s;
-            return (
-              <button
-                key={s}
-                type="button"
-                role="radio"
-                aria-checked={on}
-                onClick={() => form.set("status", s)}
-                {...guard}
-                className={cn(
-                  "flex flex-col gap-0.5 rounded-lg border px-3 py-2 text-left outline-none transition-colors duration-120 focus-visible:shadow-focus",
-                  on ? "border-ink bg-surface" : "border-border-soft bg-surface hover:bg-hover",
-                )}
-              >
-                <span className="text-ui font-medium text-ink">{STATUS_LABEL[s]}</span>
-                <span className="text-caption text-ink-3">{STATUS_HINT[s]}</span>
-              </button>
-            );
-          })}
-        </div>
-        <FieldDescription>{t("保存后生效。")}</FieldDescription>
       </div>
       <StartersEditor form={form} readOnly={readOnly} />
     </Section>

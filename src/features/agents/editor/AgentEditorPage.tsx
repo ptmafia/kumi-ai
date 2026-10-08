@@ -17,7 +17,9 @@ import { useViewport } from "@/lib/useViewport";
 import { useAgentActions } from "../agentActions";
 import { EMPTY_DEBUG, SAVE_AND_RETRY, handoffDraft, peekEditorHandoff, setEditorHandoff, takeEditorHandoff, unsavedBarState, type DebugStatus } from "../debug";
 import { deleteBlockedReason } from "../listModel";
-import { FIELD_LABEL, type DraftKey } from "../model";
+import { FIELD_LABEL, joinList, type DraftKey } from "../model";
+import { publishBlockers, unpublishImpact } from "../publish";
+import { post } from "@/api";
 import { activeSection, fieldBaseKey, fieldDomId, sectionDomId, sectionLabel, type SectionId } from "../sections";
 import { BasicSection, PromptSection } from "./BasicSections";
 import { ApprovalSection, CapabilitySection, SubAgentSection } from "./CapabilitySections";
@@ -101,6 +103,8 @@ export function AgentEditorPage({ data, agentId, section, refresh }: { data: Boo
   const mounted = useRef(false);
   const [discarding, setDiscarding] = useState(false);
   const [sharing, setSharing] = useState(false);
+  // 发布 / 改回草稿（统一规范：明确的操作 + 检查 + 写清影响的确认；「保存」只保存内容）
+  const [publishing, setPublishing] = useState<"publish" | "unpublish" | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   // 窄屏（< 768px）：编辑区占满宽度，调试区改成覆盖层（宽屏、中屏仍是左右两栏）
   const narrow = useViewport() === "narrow";
@@ -285,7 +289,7 @@ export function AgentEditorPage({ data, agentId, section, refresh }: { data: Boo
       <EditorHeader
         name={title}
         color={d.color}
-        status={d.status}
+        status={original?.data?.status === "ready" ? "ready" : "draft"}
         isNew={isNew}
         canEdit={canEdit}
         savedAt={lastSavedAt.current}
@@ -293,6 +297,8 @@ export function AgentEditorPage({ data, agentId, section, refresh }: { data: Boo
         saveDisabledReason={removed ? t("这个 Agent 已被删除，无法保存") : form.canSave ? null : t("没有需要保存的更改")}
         onBack={() => go({ name: "agents" })}
         onStart={original && canEdit && !removed ? () => go({ name: "home", agentId: original.id }) : undefined}
+        onPublish={original && !removed ? () => setPublishing("publish") : undefined}
+        onUnpublish={original && !removed ? () => setPublishing("unpublish") : undefined}
         dirty={form.dirty}
         onSave={() => void saveAgent()}
         onHistory={original ? () => setHistoryOpen(true) : undefined}
@@ -403,6 +409,46 @@ export function AgentEditorPage({ data, agentId, section, refresh }: { data: Boo
         confirmLabel={t("放弃更改")}
         onConfirm={async () => form.discard()}
       />
+      {original && (
+        <ConfirmDialog
+          open={publishing === "publish"}
+          onClose={() => setPublishing(null)}
+          tone="primary"
+          title={t("发布「{name}」？", { name: original.name })}
+          description={t("发布后，工作空间里能看到它的成员都能在首页选它开始会话。草稿期间只有它的所有者和有管理权限的人能用。")}
+          blockedReason={(() => {
+            const missing = publishBlockers(original, data.resources, { dirty: form.dirty });
+            return missing.length ? t("还不能发布：{items}", { items: joinList(missing) }) : null;
+          })()}
+          confirmLabel={t("发布")}
+          errorPrefix={t("发布失败：")}
+          successMessage={t("已发布「{name}」", { name: original.name })}
+          onConfirm={async () => {
+            await post(`/agents/${original.id}/publish`, {});
+            await refresh().catch(() => {});
+          }}
+        />
+      )}
+      {original && (
+        <ConfirmDialog
+          open={publishing === "unpublish"}
+          onClose={() => setPublishing(null)}
+          title={t("把「{name}」改回草稿？", { name: original.name })}
+          description={(() => {
+            const { parents } = unpublishImpact(original, data.resources);
+            const base = t("改回草稿后，除了它的所有者和有管理权限的人，其他成员不能再用它开始新会话，首页也不再显示它；已有的会话不受影响。");
+            const extra = parents === 1 ? t("另有 1 个 Agent 把它作为子 Agent，这个委派不受影响。") : parents > 1 ? t("另有 {n} 个 Agent 把它作为子 Agent，这些委派不受影响。", { n: parents }) : "";
+            return base + extra;
+          })()}
+          confirmLabel={t("改回草稿")}
+          errorPrefix={t("改回草稿失败：")}
+          successMessage={t("已把「{name}」改回草稿", { name: original.name })}
+          onConfirm={async () => {
+            await post(`/agents/${original.id}/unpublish`, {});
+            await refresh().catch(() => {});
+          }}
+        />
+      )}
       {sharing && original && <ShareDialog assetId={original.id} name={original.name} kind="agent" onClose={() => setSharing(false)} onSaved={() => void refresh().catch(() => {})} />}
     </div>
   );

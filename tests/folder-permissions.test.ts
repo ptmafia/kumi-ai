@@ -64,6 +64,10 @@ test("移动的影响（dryRun）：Agent 默认全员可编辑，移进私有�
   folderId = f.body.id;
   const a = await call(ALICE, "/resources", "POST", { kind: "agent", name: "销售助手", data: agentData() });
   agentId = a.body.id;
+  // 新建的 Agent 是草稿（发布规范）：这里测目录权限，直接把它标成已发布，别人「能用」只取决于看不看得到
+  const { updateResource, resource } = await import("../server/store");
+  const created = await resource(alice, agentId, "agent");
+  await updateResource(alice, agentId, created.name, { ...created.data, status: "ready" });
   const follow = await call(ALICE, `/assets/${agentId}`, "PATCH", { parentId: folderId, dryRun: true });
   assert.equal(follow.status, 200, JSON.stringify(follow.body));
   assert.equal(follow.body.from, "edit");

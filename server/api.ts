@@ -796,6 +796,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         // 应用资产经通用接口只能改名称与描述；地址、脚本名、作者、manifest 等由发布 / 分享 / 下线接口维护
         const input = old?.kind === "artifact" && old.data?.format === "app" ? { ...old.data, description: String(b.data?.description ?? old.data.description) } : b.data;
         const data = await validateResource(ctx, b.kind as Kind, input, old?.kind === "agent" ? new Set(agentRefIds(old.data)) : undefined);
+        // Agent 的草稿 / 已发布不经「保存」改（统一规范：发布、改回草稿是明确的操作，见 /agents/:id/publish）：新建一律草稿，保存保留原状态
+        if (b.kind === "agent") data.status = old?.kind === "agent" ? (old.data?.status === "ready" ? "ready" : "draft") : "draft";
         if (b.kind === "provider") await validateUrl(data.baseUrl);
         if ((b.kind === "tool" && data.type === "http") || b.kind === "mcp") {
           await validateUrl(data.url);
@@ -1030,6 +1032,21 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       requireOwner(ctx);
       return send(res, await testProvider(ctx, parts[1]));
     }
+    // Agent 发布 / 改回草稿（统一规范）：要能编辑它；发布前做与前端一致的检查（shared/agent-publish.ts），缺项时 400 列出；写审计
+    if (parts[0] === "agents" && parts[1] && (parts[2] === "publish" || parts[2] === "unpublish") && parts.length === 3 && method === "POST") {
+      requireEdit(ctx);
+      requireInteractive(ctx);
+      const a = await resource(ctx, parts[1], "agent");
+      const publish = parts[2] === "publish";
+      if (publish) {
+        const { publishMissing } = await import("../shared/agent-publish.ts");
+        const missing = publishMissing(a.name, a.data, new Set((await resources(ctx, "provider")).map((p) => p.id)));
+        if (missing.length) fail(400, "还不能发布：{items}", { items: missing.map((m) => translate(requestLocale(req), m)).join(requestLocale(req) === "en" ? ", " : "、") }, { code: "publish_blocked" });
+      }
+      const saved = await updateResource(ctx, a.id, a.name, { ...a.data, status: publish ? "ready" : "draft" });
+      await audit(ctx, publish ? "agent.publish" : "agent.unpublish", a.id, { name: a.name });
+      return send(res, saved);
+    }
     if (parts[0] === "sessions") {
       if (method === "POST" && parts.length === 1) {
         requireEdit(ctx);
@@ -1041,6 +1058,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           await json(req, 5000),
         );
         requireAgentScope(ctx, b.agentId);
+        // 草稿只有有管理权限的人能用它开始会话（含调试）；发布后看得到它的成员都能用
+        const agent = await resource(ctx, b.agentId, "agent");
+        if (agent.data?.status !== "ready" && agent.permission !== "manage") fail(403, "这个 Agent 还是草稿，发布后其他成员才能用它开始会话");
         return send(
           res,
           wireSession(await createSession(ctx, b.agentId, b.name || translate(requestLocale(req), NEW_SESSION_NAME))),

@@ -1,9 +1,10 @@
-import type { Bootstrap, Resource, Session } from "../../shared/types";
+import type { AgentConfig, Bootstrap, Resource, Session } from "../../shared/types";
 import { t } from "@/lib/i18n";
 import { SETTINGS_ENTRY, SETTINGS_LABEL, visibleSettingsTabs } from "@/features/settings/nav";
 import { TAB_LABEL } from "@/features/connections/model";
 import { CONNECTION_TABS, type Route, type SettingsTab } from "./routes";
 import type { Role } from "./permissions";
+import { canStartWith } from "@/features/agents/publish";
 
 /** 页面、设置项、系统集成（走查 K-06）：label 是界面上的真实名字（设置项写成「设置 → 模型连接」），keywords 是同义词 */
 export type PageHit = { key: string; label: string; route: Route; kind: "page" | "setting" | "integration" };
@@ -63,7 +64,8 @@ export function searchEverything(
   opts: { role: Role } = { role: "viewer" },
 ): SearchResult {
   const q = query.trim().toLowerCase();
-  const agents = data.resources.filter((r) => r.kind === "agent");
+  // 「Agent · 开始新会话」只列我能用的（草稿要有管理权限）
+  const agents = data.resources.filter((r) => r.kind === "agent" && canStartWith(r as Resource<AgentConfig>));
   if (!q)
     return {
       sessions: data.sessions.filter((s) => !s.archived).slice(0, 5),

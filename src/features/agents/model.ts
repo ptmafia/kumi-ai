@@ -125,8 +125,8 @@ export const COLOR_OPTIONS = [
   { value: "violet", label: t("紫色") },
   { value: "teal", label: t("青色") },
 ] as const;
-/** 就绪 / 草稿：状态胶囊、页头、列表筛选、版本差异都从这里取 */
-export const STATUS_LABEL: Record<AgentConfig["status"], string> = { ready: t("就绪"), draft: t("草稿") };
+/** 草稿 / 已发布（数据里仍是 draft / ready）：状态胶囊、页头、列表筛选、版本差异都从这里取 */
+export const STATUS_LABEL: Record<AgentConfig["status"], string> = { ready: t("status::已发布"), draft: t("草稿") };
 
 const COLORS: readonly string[] = COLOR_OPTIONS.map((o) => o.value);
 const REASONING: AgentConfig["reasoningLevel"][] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];

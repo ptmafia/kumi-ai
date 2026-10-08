@@ -16,6 +16,7 @@ import { AgentPicker } from "./AgentPicker";
 import { demoNotice } from "./demoNotice";
 import { greeting } from "./greeting";
 import { builderAgentIds, pickAgent, readLastAgent, writeLastAgent } from "./lastAgent";
+import { canStartWith } from "@/features/agents/publish";
 
 /**
  * 首页 / 新对话（spec §6）。发送 = 先建会话 → 输入放进 outbox → 跳到会话页，由会话页真正发起运行；
@@ -24,7 +25,8 @@ import { builderAgentIds, pickAgent, readLastAgent, writeLastAgent } from "./las
 export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?: string; refresh: () => Promise<void> }) {
   const ws = data.workspace.id;
   const canEdit = canEditRole(data.workspace.role);
-  const agents = data.resources.filter((r) => r.kind === "agent") as Resource<AgentConfig>[];
+  // 草稿只有有管理权限的人能用它开始会话（发布规范）：首页只列我能用的
+  const agents = data.resources.filter((r) => r.kind === "agent" && canStartWith(r as Resource<AgentConfig>)) as Resource<AgentConfig>[];
   // 没有「上次用的」时选团队推荐，构建助手不当默认（走查 K-20）
   const defaults = { recommendedAgentId: data.recommendedAgentId, builderIds: builderAgentIds(data.settings) };
   const [chosen, setChosen] = useState<string | undefined>(() => pickAgent(agents, { routeAgentId: agentId, lastAgentId: readLastAgent(ws), ...defaults })?.id);

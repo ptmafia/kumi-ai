@@ -195,7 +195,8 @@ try {
     const row = owner.getByRole("list", { name: "资产" }).getByRole("listitem").filter({ hasText: "走查页面 20" });
     await row.getByRole("button", { name: /的操作$/ }).click();
     await owner.getByRole("menuitem", { name: "转移所有权…" }).click();
-    const dlg = owner.getByRole("dialog");
+    // 按标题认对话框：选人的下拉打开时也是一个 dialog（Popover），只按角色找会同时命中两个
+    const dlg = owner.getByRole("dialog", { name: "转移所有权" });
     await dlg.getByRole("combobox", { name: "新所有者" }).click();
     await owner.getByRole("option", { name: /Bob/ }).click();
     await dlg.getByRole("button", { name: /^转移/ }).click();

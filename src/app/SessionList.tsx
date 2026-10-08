@@ -89,15 +89,14 @@ function SessionRow({
         onClick={() => go({ name: "chat", sessionId: session.id })}
         aria-current={active ? "page" : undefined}
         title={`${agentName} · ${name}`}
-        className="flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-md pr-1 pl-2 text-left outline-none focus-visible:shadow-focus"
+        className="flex h-full min-w-0 flex-1 items-center gap-1.5 overflow-hidden rounded-md pr-1 pl-2 text-left outline-none focus-visible:shadow-focus"
       >
         <AgentAvatar color={agent?.data?.color} size="2xs" />
         <SessionBadges badges={badges} dense>
-          <span className="min-w-0 flex-1 truncate">
-            {name}
-            <span className="sr-only"> · {agentName}</span>
-          </span>
+          <span className="min-w-0 flex-1 truncate">{name}</span>
         </SessionBadges>
+        {/* 放在截断的标题外面：sr-only 是绝对定位，放在长标题里面会被摆到整行文字的末尾，把侧栏撑出横向滚动 */}
+        <span className="sr-only"> · {agentName}</span>
       </button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>

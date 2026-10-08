@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Copy, MoreHorizontal, Plus, RefreshCw, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
 import { api, del, patch, post } from "@/api";
@@ -22,7 +22,26 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { LoadError, SettingsHeader } from "../SettingsHeader";
 import { RemoveMemberDialog } from "./RemoveMemberDialog";
-import { EMPTY_MEMBER, canChangeRole, canRemoveMember, canTransferTo, roleChangeCopy, transferConfirmed, validateMember, type Member, type PendingInvite } from "./members";
+import {
+  EMPTY_MEMBER,
+  MEMBER_PAGE,
+  canChangeRole,
+  canRemoveMember,
+  canTransferTo,
+  filterInvites,
+  filterMembers,
+  memberRoleOptions,
+  membersCountText,
+  roleChangeCopy,
+  transferConfirmed,
+  validateMember,
+  type Member,
+  type PendingInvite,
+  type RoleFilter,
+} from "./members";
+import { FilterChips } from "@/components/FilterChips";
+import { SearchInput } from "@/components/SearchInput";
+import { usePinyin } from "@/lib/search";
 import { formatDay } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -72,6 +91,21 @@ export function MembersPage({ data }: { data: Bootstrap }) {
     unmountTimer.current = setTimeout(() => setMounted(false), DRAWER_EXIT_MS);
   };
 
+  // 人多时：按名字 / 邮箱搜、按角色筛；200 人以内全部显示，再多时分批「再显示」
+  const [query, setQuery] = useState("");
+  const [role, setRole] = useState<RoleFilter>("all");
+  const [limit, setLimit] = useState(MEMBER_PAGE);
+  useEffect(() => setLimit(MEMBER_PAGE), [query, role]);
+  const allMembers = load.status === "ready" ? load.members : [];
+  const allInvites = load.status === "ready" ? load.invites : [];
+  // 拼音库加载完（第一次输入字母时才拉）重算一次
+  const pinyin = usePinyin(query);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- pinyin 只用来触发重算
+  const shownMembers = useMemo(() => filterMembers(allMembers, query, role), [allMembers, query, role, pinyin]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- 同上
+  const shownInvites = useMemo(() => filterInvites(allInvites, query, role), [allInvites, query, role, pinyin]);
+  const filtering = !!query.trim() || role !== "all";
+
   const [removing, setRemoving] = useState<Member | null>(null);
   const [changing, setChanging] = useState<{ member: Member; role: Member["role"] } | null>(null);
   const [transferring, setTransferring] = useState<Member | null>(null);
@@ -103,18 +137,42 @@ export function MembersPage({ data }: { data: Bootstrap }) {
       {load.status === "error" && <LoadError what={t("成员列表")} message={load.message} onRetry={() => void reload()} />}
       {load.status === "ready" && (
         <>
+          <div className="mx-4 md:mx-8 mb-3 flex flex-wrap items-center gap-3">
+            <SearchInput value={query} onChange={setQuery} placeholder={t("搜索姓名或邮箱")} className="w-60" />
+            <FilterChips aria-label={t("按角色筛选")} value={role} onChange={setRole} options={memberRoleOptions(allMembers)} />
+            <span className="ml-auto text-caption tabular-nums text-ink-3">{membersCountText(allMembers.length, allInvites.length)}</span>
+          </div>
+          {filtering && !shownMembers.length && !shownInvites.length && (
+            <div className="mx-4 md:mx-8 mb-4 rounded-lg border border-border-soft bg-surface px-4 py-6 text-center">
+              <p className="m-0 text-ui text-ink-2">{query.trim() ? t("没有匹配「{q}」的成员", { q: query.trim() }) : t("没有这个角色的成员")}</p>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="mt-1"
+                onClick={() => {
+                  setQuery("");
+                  setRole("all");
+                }}
+              >
+                {t("清空筛选")}
+              </Button>
+            </div>
+          )}
+          {shownMembers.length > 0 && (
           <ul aria-label={t("成员")} className="mx-4 md:mx-8 mt-0 mb-4 list-none overflow-hidden rounded-lg border border-border-soft bg-surface p-0">
-            {load.members.map((m) => (
+            {shownMembers.slice(0, limit).map((m) => (
               <li key={m.id} className="flex items-center gap-3 border-b border-divider px-4 py-3 last:border-0">
                 <span aria-hidden className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-selected text-ui font-medium text-ink-2">
                   {m.name.slice(0, 1)}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="m-0 truncate text-ui font-semibold text-ink">
+                  <p className="m-0 truncate text-ui font-semibold text-ink" title={m.name}>
                     {m.name}
                     {m.id === data.user.id && <span className="font-normal text-ink-3">{t("（你）")}</span>}
                   </p>
-                  <p className="m-0 truncate text-caption text-ink-3">{m.email}</p>
+                  <p className="m-0 truncate text-caption text-ink-3" title={m.email}>
+                    {m.email}
+                  </p>
                 </div>
                 <MemberRoleControl member={m} selfId={data.user.id} onPick={(role) => setChanging({ member: m, role })} />
                 {canTransferTo(m, data.user.id) ? (
@@ -149,14 +207,25 @@ export function MembersPage({ data }: { data: Bootstrap }) {
               </li>
             ))}
           </ul>
-          {load.invites.length > 0 && (
+          )}
+          {shownMembers.length > limit && (
+            <div className="mx-4 md:mx-8 -mt-2 mb-4 flex items-center gap-3 text-caption text-ink-3">
+              <span className="tabular-nums">{t("已显示 {shown} / 共 {total} 项", { shown: limit, total: shownMembers.length })}</span>
+              <Button variant="secondary" size="sm" onClick={() => setLimit((n) => n + MEMBER_PAGE)}>
+                {t("再显示 {n} 个", { n: Math.min(MEMBER_PAGE, shownMembers.length - limit) })}
+              </Button>
+            </div>
+          )}
+          {shownInvites.length > 0 && (
             <section className="mx-4 md:mx-8 mb-4">
               <h2 className="m-0 mb-2 text-ui font-semibold text-ink-2">{t("待接受的邀请")}</h2>
               <ul aria-label={t("待接受的邀请")} className="m-0 list-none overflow-hidden rounded-lg border border-border-soft bg-surface p-0">
-                {load.invites.map((i) => (
+                {shownInvites.map((i) => (
                   <li key={i.id} className="flex items-center gap-3 border-b border-divider px-4 py-3 last:border-0">
                     <div className="min-w-0 flex-1">
-                      <p className="m-0 truncate text-ui text-ink">{i.email}</p>
+                      <p className="m-0 truncate text-ui text-ink" title={i.email}>
+                        {i.email}
+                      </p>
                       <p className={cn("m-0 truncate text-caption", i.expiresAt <= Date.now() ? "text-warn-fg" : "text-ink-3")}>
                         {i.expiresAt <= Date.now() ? t("链接已过期，重新生成后再发给对方") : t("{date} 前有效", { date: formatDay(i.expiresAt) })}
                       </p>

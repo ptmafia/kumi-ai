@@ -416,5 +416,8 @@ const dict: Record<string, string> = {
   "数据存在 {db} 数据库与服务端数据目录；密钥用 AES-256-GCM 加密，登录密码与 API Key 只存哈希。": "Data lives in the {db} database and the server data directory. Keys are encrypted with AES-256-GCM; sign-in passwords and API keys are stored only as hashes.",
   "audit::发布 Agent": "Published agent",
   "audit::把 Agent 改回草稿": "Changed agent to draft",
+  "选择服务商…": "Choose a provider…",
+  "选择模型…": "Choose a model…",
+  "先选服务商": "Choose a provider first",
 };
 export default dict;

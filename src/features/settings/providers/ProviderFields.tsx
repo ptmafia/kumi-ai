@@ -57,6 +57,7 @@ export function ProviderFields({
                 {...a}
                 {...guard}
                 label={t("模型服务商")}
+                placeholder={t("选择服务商…")}
                 value={d.builtinProvider}
                 onChange={(v) => onChange(withBuiltinModel(d, v, "", builtinCatalog))}
                 options={builtinCatalog.map((p) => ({ value: p.id, label: t("{name}（{id}）", { name: p.name, id: p.id }) }))}
@@ -69,6 +70,7 @@ export function ProviderFields({
                 {...a}
                 {...guard}
                 label={t("模型")}
+                placeholder={d.builtinProvider ? t("选择模型…") : t("先选服务商")}
                 value={d.model}
                 onChange={(v) => onChange(withBuiltinModel(d, d.builtinProvider, v, builtinCatalog))}
                 options={(builtinCatalog.find((p) => p.id === d.builtinProvider)?.models ?? []).map((m) => ({ value: m.id, label: t("{name}（{id}）", { name: m.name, id: m.id }) }))}

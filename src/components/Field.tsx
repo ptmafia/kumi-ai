@@ -39,6 +39,7 @@ export function Pick({
   label,
   disabled = false,
   onOpenChange,
+  placeholder,
   ...triggerProps
 }: {
   value: string;
@@ -48,11 +49,15 @@ export function Pick({
   disabled?: boolean;
   /** 下拉展开、收起。重新选中当前值时 Radix 不调用 onChange，要知道"用户又选了一次"只能看收起（SkillDrawer 的重试用它） */
   onOpenChange?: (open: boolean) => void;
+  /** 还没选时显示的文字（不传用 label）；只在没有「空值」选项时生效 */
+  placeholder?: string;
 } & Omit<ComponentPropsWithoutRef<typeof SelectTrigger>, "value" | "children" | "className" | "disabled" | "onChange">) {
+  // 选项里没有空值时，空值就是「还没选」：交给 Radix 显示占位文字（之前映射成不存在的 "__none"，显示成空白）
+  const hasEmptyOption = options.some((o) => !o.value);
   return (
-    <Select value={value || "__none"} onValueChange={onChange} onOpenChange={onOpenChange} disabled={disabled}>
+    <Select value={value || (hasEmptyOption ? "__none" : "")} onValueChange={onChange} onOpenChange={onOpenChange} disabled={disabled}>
       <SelectTrigger className="w-full" aria-label={label} {...triggerProps}>
-        <SelectValue placeholder={label} />
+        <SelectValue placeholder={placeholder ?? label} />
       </SelectTrigger>
       <SelectContent position="popper">
         {options.map((o) => (

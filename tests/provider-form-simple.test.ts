@@ -51,3 +51,11 @@ test("ProviderFields：「高级设置」里的字段出错时自动展开", () 
   const html = renderToStaticMarkup(h(ProviderFields, { draft: newProviderDraft(), errors: { inputCost: "请输入 0 到 10000 之间的数字" }, onChange() {}, isNew: true, hasSecret: false, readOnly: false, catalogue: [] }));
   assert.match(html, /<details open=""/);
 });
+
+test("ProviderFields：服务商、模型还没选时下拉显示占位文字，不是空白", () => {
+  const html = renderToStaticMarkup(h(ProviderFields, { draft: newProviderDraft(), errors: {}, onChange() {}, isNew: true, hasSecret: false, readOnly: false, catalogue: [], builtinCatalog: catalog }));
+  assert.match(html, /选择服务商…/);
+  assert.match(html, /先选服务商/);
+  const picked = renderToStaticMarkup(h(ProviderFields, { draft: { ...newProviderDraft(), builtinProvider: "openai" }, errors: {}, onChange() {}, isNew: true, hasSecret: false, readOnly: false, catalogue: [], builtinCatalog: catalog }));
+  assert.match(picked, /选择模型…/);
+});

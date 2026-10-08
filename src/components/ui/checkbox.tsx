@@ -8,7 +8,7 @@ export function Checkbox({ className, ...props }: React.ComponentProps<typeof Ch
     <CheckboxPrimitive.Root
       data-slot="checkbox"
       className={cn(
-        "peer inline-flex size-4 shrink-0 items-center justify-center rounded-xs border border-border-strong bg-surface text-ink-inverse outline-none transition-colors focus-visible:shadow-focus disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-err-fg data-[state=checked]:border-ink data-[state=checked]:bg-ink",
+        "peer inline-flex size-4 shrink-0 items-center justify-center rounded-xs border border-border-strong bg-surface text-ink-inverse outline-none transition-colors duration-fast ease-standard focus-visible:shadow-focus disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-err-fg data-[state=checked]:border-ink data-[state=checked]:bg-ink",
         className,
       )}
       {...props}

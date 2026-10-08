@@ -109,15 +109,18 @@ export function EvalSetPage({ setId, data }: { setId: string; data: Bootstrap })
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       {/* 详情页的页头本来就是紧凑的一行（StickyPageBar）：吸顶，用例很多时返回、开始评估、添加用例仍可用 */}
-      <StickyPageBar className="flex flex-wrap items-center gap-2 px-6 py-3">
+      <StickyPageBar className="flex flex-wrap items-center gap-2 px-4 py-3 md:px-8">
         <Button variant="ghost" size="icon-sm" aria-label={t("返回评估集")} onClick={() => go({ name: "evals", tab: "sets" })}>
           <ArrowLeft />
         </Button>
-        <div className="min-w-0 flex-1">
-          <h1 className="m-0 truncate font-serif text-title-sm font-semibold text-ink">{set.name}</h1>
+        {/* 名称至少留 12rem：放不下时按钮换到下一行，而不是把名称挤成「客服…」（设计走查 C-05） */}
+        <div className="min-w-48 flex-1">
+          <h1 className="m-0 truncate font-serif text-title-sm font-semibold text-ink" title={set.name}>
+            {set.name}
+          </h1>
           <p className="m-0 text-caption text-ink-3">{t("{n} 条用例", { n: cases.length })}</p>
         </div>
-        {canEdit && cases.length > 0 && agents.length > 0 && <Button onClick={() => setRunning(true)}>{t("开始评估")}</Button>}
+        {canEdit && cases.length > 0 && agents.length > 0 && <Button size="sm" onClick={() => setRunning(true)}>{t("开始评估")}</Button>}
         {canEdit && (
           <Button variant="secondary" size="sm" onClick={() => setEditing("new")}>
             <Plus />
@@ -163,7 +166,7 @@ export function EvalSetPage({ setId, data }: { setId: string; data: Bootstrap })
           </>
         )}
       </StickyPageBar>
-      <div className="px-6 py-5">
+      <div className="px-4 py-5 md:px-8">
         {!cases.length ? (
           <EmptyState
             className="flex-none"

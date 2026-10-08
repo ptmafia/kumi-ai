@@ -438,3 +438,23 @@ test("规则 11：对话框宽度只用 DialogContent 的 size，不在 classNam
   const bad = code.filter((f) => f.p.endsWith(".tsx") && !f.p.startsWith("src/components/ui/") && !(f.p in DIALOG_WIDTH_EXEMPT)).flatMap((f) => dialogWidthViolations(f.p, f.s));
   assert.deepEqual(bad, [], "改用 <DialogContent size=\"sm|md|lg|xl\">");
 });
+
+/**
+ * 规则 12：写了过渡就写时长与缓动（设计走查 T-05）。只写 transition-colors 会悄悄用 Tailwind 默认的 150ms 与 ease，
+ * 和 tokens 的三档时长对不上。同一个字符串字面量里出现 transition / transition-* 时，必须同时有 duration-fast|base|panel。
+ */
+const TRANSITION = /(^|\s)(?:[\w-]+:)*transition(?:-(?:colors|opacity|transform|shadow|all|\[[^\]]+\]))?(?=\s|$)/;
+const TOKEN_DURATION = /(^|\s)(?:[\w-]+:)*duration-(?:fast|base|panel)(?=\s|$)/;
+test("规则 12 的匹配器", () => {
+  assert.ok(TRANSITION.test("rounded transition-colors hover:bg-hover"));
+  assert.ok(TRANSITION.test("motion-safe:transition-[width]"));
+  assert.ok(!TRANSITION.test("transition-none"));
+  assert.ok(TOKEN_DURATION.test("transition-colors duration-fast"));
+  assert.ok(TOKEN_DURATION.test("motion-safe:duration-panel"));
+});
+test("规则 12：写了 transition 的类名同时写 duration-fast / base / panel", () => {
+  const bad: string[] = [];
+  for (const f of code)
+    for (const { text, line } of stringLiterals(f.p, f.s)) if (TRANSITION.test(text) && !TOKEN_DURATION.test(text)) bad.push(`${f.p}:${line}: ${text.slice(0, 80)}`);
+  assert.deepEqual(bad, []);
+});

@@ -85,7 +85,7 @@ function SessionRow({
   return (
     <div
       className={cn(
-        "group relative flex h-8 items-center rounded-md text-ui text-ink-2 transition-colors hover:bg-selected/60 hover:text-ink",
+        "group relative flex h-8 items-center rounded-md text-ui text-ink-2 transition-colors duration-fast ease-standard hover:bg-selected/60 hover:text-ink",
         active && "bg-selected font-medium text-ink hover:bg-selected",
       )}
     >

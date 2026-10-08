@@ -200,7 +200,7 @@ export function NotificationRow({ item, onOpen }: { item: NotificationItem; onOp
       type="button"
       disabled={!target}
       onClick={onOpen}
-      className="flex w-full items-start gap-2.5 rounded-md px-2.5 py-2 text-left outline-none transition-colors hover:bg-hover focus-visible:shadow-focus disabled:cursor-default disabled:hover:bg-transparent"
+      className="flex w-full items-start gap-2.5 rounded-md px-2.5 py-2 text-left outline-none transition-colors duration-fast ease-standard hover:bg-hover focus-visible:shadow-focus disabled:cursor-default disabled:hover:bg-transparent"
     >
       <span aria-hidden className={cn("mt-1.5 size-2 shrink-0 rounded-full", item.read ? "bg-transparent" : "bg-accent-ink")} />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">

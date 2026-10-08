@@ -242,7 +242,7 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
           <FilterChips aria-label={t("范围")} value={scope} onChange={setScope} options={SCOPE_OPTIONS} />
           <span aria-hidden className="h-4 w-px bg-divider" />
           <Select value={kind} onValueChange={(v) => setKind(v as LibraryKindFilter)}>
-            <SelectTrigger size="sm" className="w-56" aria-label={t("类型")}>
+            <SelectTrigger size="sm" className="w-auto max-w-80" aria-label={t("类型")}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -254,7 +254,7 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
             </SelectContent>
           </Select>
           <Select value={sort} onValueChange={(v) => setSort(v as LibrarySort)}>
-            <SelectTrigger size="sm" className="w-40" aria-label={t("排序")}>
+            <SelectTrigger size="sm" className="w-auto max-w-80" aria-label={t("排序")}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -298,7 +298,19 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
           }
         />
       ) : items.length === 0 ? (
-        <EmptyState className="flex-none" icon={FileCode} title={emptyTitle(scope, q, !!folderId)} description={emptyDescription(scope, q)} />
+        <EmptyState
+          className="flex-none"
+          icon={FileCode}
+          title={emptyTitle(scope, q, !!folderId)}
+          description={emptyDescription(scope, q)}
+          action={
+            q ? (
+              <Button variant="secondary" size="sm" onClick={() => setQuery("")}>
+                {t("清空搜索")}
+              </Button>
+            ) : undefined
+          }
+        />
       ) : (
         <div className="mx-4 md:mx-8 mt-1 mb-8 rounded-lg border border-border-soft bg-surface">
           {/* 表头（日文评审 #24）：滚动时贴在顶部；顺序由服务端决定（目录在前、其余按更新时间倒序） */}

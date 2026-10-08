@@ -9,6 +9,10 @@
   #root {
     height: 100%;
   }
+  /* 只有浅色主题（docs/design-system.md「暗色模式」）：表单控件、滚动条不跟随系统暗色 */
+  html {
+    color-scheme: light;
+  }
   body {
     margin: 0;
     background: var(--canvas);
@@ -218,5 +222,45 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/*
+ * 横向滚动条（窄屏的设置分区、Agent 编辑器分区、页签、筛选行）边缘淡出（设计走查 C-03）：
+ * 以前右边被裁掉的项看不出还能往右滑。用滚动驱动动画按滚动位置改两端的淡出宽度：
+ * 在最左边时只有右边淡出，滑到最右边时只有左边淡出；内容放得下时滚动时间线不生效，没有淡出。
+ * 不支持滚动驱动动画的浏览器照旧（没有淡出）。
+ */
+@property --fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes scroll-fade-x {
+  0% {
+    --fade-start: 0px;
+    --fade-end: 28px;
+  }
+  8%,
+  92% {
+    --fade-start: 28px;
+    --fade-end: 28px;
+  }
+  100% {
+    --fade-start: 28px;
+    --fade-end: 0px;
+  }
+}
+@utility scroll-fade-x {
+  mask-image: linear-gradient(to right, transparent, black var(--fade-start), black calc(100% - var(--fade-end)), transparent);
+  @supports (animation-timeline: scroll()) {
+    animation: scroll-fade-x linear both;
+    animation-timeline: scroll(self inline);
+    animation-duration: auto !important;
   }
 }

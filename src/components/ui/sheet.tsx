@@ -60,7 +60,7 @@ export function SheetContent({
         {showCloseButton && (
           <SheetPrimitive.Close
             aria-label={closeLabel}
-            className="absolute top-3.5 right-3.5 inline-flex size-7 items-center justify-center rounded-sm text-ink-3 outline-none transition-colors hover:bg-hover hover:text-ink focus-visible:shadow-focus"
+            className="absolute top-3.5 right-3.5 inline-flex size-7 items-center justify-center rounded-sm text-ink-3 outline-none transition-colors duration-fast ease-standard hover:bg-hover hover:text-ink focus-visible:shadow-focus"
           >
             <X className="size-4" />
           </SheetPrimitive.Close>

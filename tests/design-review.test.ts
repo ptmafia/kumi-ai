@@ -74,3 +74,32 @@ test("「回到最新」在输入框上方自己占一行，不浮在滚动区�
     assert.doesNotMatch(s, /absolute -top-10/, f);
   }
 });
+
+const { truncatedText, refreshAutoTitle } = await import("../src/lib/autoTitle.ts");
+test("截断判断：单行省略号放不下、多行 line-clamp 放不下才算截断（D-04）", () => {
+  const box = (sw: number, cw: number, sh = 20, ch = 20) => ({ scrollWidth: sw, clientWidth: cw, scrollHeight: sh, clientHeight: ch });
+  assert.equal(truncatedText(box(200, 100), { textOverflow: "ellipsis", overflowX: "hidden", webkitLineClamp: "none" }), true);
+  assert.equal(truncatedText(box(100, 100), { textOverflow: "ellipsis", overflowX: "hidden", webkitLineClamp: "none" }), false);
+  assert.equal(truncatedText(box(100, 100, 60, 40), { textOverflow: "clip", overflowX: "hidden", webkitLineClamp: "2" }), true);
+  assert.equal(truncatedText(box(300, 100), { textOverflow: "clip", overflowX: "auto", webkitLineClamp: "none" }), false, "横向滚动的不算截断");
+});
+
+test("悬停补全文：截断且没有 title 时补上；文字变了或不再截断时更新 / 去掉自动补的 title，不碰调用方自己写的 title（D-04）", () => {
+  const attrs = new Map<string, string>();
+  const el = {
+    innerText: "很长的名称",
+    getAttribute: (k: string) => attrs.get(k) ?? null,
+    setAttribute: (k: string, v: string) => void attrs.set(k, v),
+    removeAttribute: (k: string) => void attrs.delete(k),
+  };
+  refreshAutoTitle(el, true);
+  assert.equal(attrs.get("title"), "很长的名称");
+  el.innerText = "改过的名称";
+  refreshAutoTitle(el, true);
+  assert.equal(attrs.get("title"), "改过的名称");
+  refreshAutoTitle(el, false);
+  assert.equal(attrs.has("title"), false);
+  attrs.set("title", "调用方写的");
+  refreshAutoTitle(el, true);
+  assert.equal(attrs.get("title"), "调用方写的");
+});

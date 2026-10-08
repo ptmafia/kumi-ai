@@ -472,7 +472,7 @@ export function RoleCards({ value, onChange }: { value: "editor" | "member" | "v
               aria-checked={on}
               onClick={() => onChange(r.value)}
               className={cn(
-                "flex items-start gap-2.5 rounded-lg border px-3 py-2.5 text-left outline-none transition-colors focus-visible:shadow-focus",
+                "flex items-start gap-2.5 rounded-lg border px-3 py-2.5 text-left outline-none transition-colors duration-fast ease-standard focus-visible:shadow-focus",
                 on ? "border-ink bg-selected" : "border-border-soft bg-surface hover:bg-hover",
               )}
             >

@@ -10,7 +10,7 @@
  *     （appTargetOf）；前端路由的深链接直接打开时没有 Referer，仍建议 vite build --base ./ 或改用子域名模式。地址模板填
  *     https://<本 Worker>.<子域>.workers.dev/{name}/
  *
- * 绑定：DISPATCHER（dispatch_namespaces，outbound → kumi-outbound，参数 allow）；KUMI_DISPATCH_SECRET（secret，应用工具调用验签）；
+ * 绑定：DISPATCHER（dispatch_namespaces，outbound → kumi-dispatch-outbound，参数 allow）；KUMI_DISPATCH_SECRET（secret，应用工具调用验签）；
  * 可选变量 APPS_DOMAIN。普通访问的出网白名单为空，工具调用的白名单来自 Kumi 签名的 x-kumi-allow。
  */
 /** Kumi 发布的脚本名：a-<工作空间短哈希>-<应用名>（publishScriptName），以及应用商店快照 s-<12 位 hex>（server/engine/apps/store.ts） */

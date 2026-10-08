@@ -361,7 +361,6 @@ const dict: Record<string, string> = {
   "正在加载更早的消息…": "Loading earlier messages…",
   "加载更早的消息失败：{error}": "Couldn't load earlier messages: {error}",
   "加载更早的消息": "Load earlier messages",
-  "这个会话由「{name}」回答": "\"{name}\" answers in this conversation",
   "按顺序填写参数，或点标签上的「填写参数」": "Enter arguments in order, or click \"Fill in arguments\" on the tag",
   "回车发送模板": "Press Enter to send the template",
   "逐次确认": "Ask every time",

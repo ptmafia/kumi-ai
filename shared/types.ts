@@ -266,6 +266,9 @@ export type Run = {
   finishedAt: number | null;
   /** 模型费用（美元），按连接单价与 usage 累计；老数据没有这个键 */
   cost?: number;
+  /** 这次运行实际回答的 Agent（会话里 @ 点名时不是会话的主 Agent）与它在运行快照里的名字 */
+  agentId?: string;
+  agentName?: string;
 };
 export type Workspace = {
   id: string;

@@ -40,8 +40,12 @@ import { summarizeApproval } from "./approvalSummary";
 import { t } from "@/lib/i18n";
 import { effectiveApprovalMode, type ApprovalMode } from "../../../shared/approval-mode";
 import { COMPOSER_PLACEHOLDER } from "./composerMode";
-import { AgentBadge } from "./AgentBadge";
 import { APPROVAL_MODE_LABEL } from "./Composer";
+import { agentGroup, mentionableAgents, readRecentMentions, rememberMention, responderOf } from "./mentionAgents";
+import { builderAgentIds } from "@/features/home/lastAgent";
+import { locale } from "@/lib/i18n";
+import type { MentionRef } from "../../../shared/mention";
+import type { Turn as TurnT } from "./types";
 
 const contentOf = (r: Resource) => (r.data as { content: string }).content;
 /** 附件上限（与 server/engine/uploads.ts 的 FILE_MAX_COUNT / FILE_MAX_BYTES 同值，这里只是先一步提示） */
@@ -82,6 +86,11 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   const outboxExtras = useRef<OutboxExtras | null>(null);
   /** 这一条消息的推理深度（null = 跟随 Agent）；发出去后恢复 */
   const [reasoning, setReasoning] = useState<AgentConfig["reasoningLevel"] | null>(null);
+  /**
+   * 谁来回答（会话里 @ 点名 Agent，docs/superpowers/specs/2026-10-08-at-agent-design.md §2.2）：null = 会话的主 Agent。
+   * 发送后保持选中（连续追问不用再 @）；离开会话或刷新后回到主 Agent——服务端不记，每条消息自己带。
+   */
+  const [responderId, setResponderId] = useState<string | null>(null);
   /** 页头「本会话引用」 */
   const [scope, setScope] = useState<ScopeItem[]>([]);
   const loadScope = useCallback(() => {
@@ -174,6 +183,13 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   });
   const { live, send, sendCommand, sendCardAction, resend, navigate, setLabel, load, steer, cancelQueued, stop, dismissApproval } = stream;
 
+  /** 点名的 Agent 不能用了（删除、取消分享、改回草稿）：底栏回到主 Agent，按名字说明原因 */
+  const mentionFailed = useCallback((r: { code?: string }, m: MentionRef) => {
+    if (r.code === "agent_unavailable") toast.error(t("你没有使用「{name}」的权限，或它已被删除", { name: m.name }));
+    else if (r.code === "agent_draft") toast.error(t("「{name}」还是草稿，发布后才能请它回答", { name: m.name }));
+    else return;
+    setResponderId(null);
+  }, []);
   /** 发一条输入：opts.command 是解析好的 / 技能或模板（与引用、附件可以同用），reasoningLevel 是这一条的推理深度 */
   const doSend = useCallback(
     (input: string, sent?: ComposerAttachment[], sentRefs?: ReferenceRef[], opts: OutboxExtras = {}) =>
@@ -184,9 +200,11 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
               ? sent.map((a) => ({ id: a.uploadId!, name: a.name, mimeType: a.mimeType, size: a.size }))
               : undefined;
             const r = opts.command
-              ? await sendCommand(opts.command, text, { attachments: refs, references: sentRefs, reasoningLevel: opts.reasoningLevel })
-              : await send(text, refs, sentRefs, opts.reasoningLevel);
+              ? await sendCommand(opts.command, text, { attachments: refs, references: sentRefs, reasoningLevel: opts.reasoningLevel, mention: opts.mention })
+              : await send(text, refs, sentRefs, opts.reasoningLevel, opts.mention);
             if (r.ok && opts.reasoningLevel !== undefined) setReasoning(null);
+            if (r.ok && opts.mention) rememberMention(workspaceId, opts.mention.id, { read: readStorage, write: writeStorage });
+            if (!r.ok && opts.mention) mentionFailed(r, opts.mention);
             if (sentRefs?.length) {
               if (r.ok) {
                 // 发出去了：引用进了会话的引用范围，输入框里的标签清掉，记进「最近使用」
@@ -227,7 +245,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
         },
         input,
       ),
-    [send, sendCommand, load, quietRefresh, loadScope],
+    [send, sendCommand, load, quietRefresh, loadScope, mentionFailed],
   );
   const addRef = useCallback((r: ReferenceRef) => {
     setReferences((cur) => {
@@ -458,6 +476,17 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   const session: Session | null = detail ? { ...detail.session, ...(bootSession ? { archived: bootSession.archived } : {}), name: title } : null;
   const agentOf = (id: string) => data.resources.find((r) => r.id === id) as Resource<AgentConfig> | undefined;
   const agent = detail ? agentOf(detail.session.agentId) : undefined;
+  // 能点名的 Agent：普通会话、能发消息的人；规则与服务端一致（server/engine/mention.ts）
+  const builders = useMemo(() => builderAgentIds(data.settings ?? {}), [data.settings]);
+  const mentionable = useMemo(
+    () => (detail && canEdit && (detail.session.kind ?? "conversation") === "conversation" ? mentionableAgents(data.resources, { mainAgentId: detail.session.agentId, builderIds: builders }) : []),
+    [detail?.session.agentId, detail?.session.kind, canEdit, data.resources, builders],
+  );
+  const responderAgent = responderId ? (mentionable.find((a) => a.id === responderId) ?? null) : null;
+  /** 这条消息由谁回答：点名的 Agent，或会话的主 Agent */
+  const answering = responderAgent ?? agent;
+  const recentMentions = useMemo(() => readRecentMentions(workspaceId, { read: readStorage, write: writeStorage }), [responderId]);
+  const mentionOf = (a: Resource<AgentConfig> | null | undefined): MentionRef | null => (a ? { id: a.id, name: a.name } : null);
 
   const last = turns.at(-1);
   const busy =
@@ -467,7 +496,8 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   const retryInput = retryInputFor(live.lastInput, lastRun, live.messages);
   // 重试时带上原来的引用（不只发文字）
   const retryRefs = retryReferencesFor(live.lastInput, live.lastReferences, lastRun, live.messages);
-  const retry = canEdit && retryInput && !live.running && !sending ? () => void doSend(retryInput, undefined, retryRefs) : undefined;
+  // 重试由原来点名的 Agent 回答（重试的是同一条消息）
+  const retry = canEdit && retryInput && !live.running && !sending ? () => void doSend(retryInput, undefined, retryRefs, live.lastMention ? { mention: live.lastMention } : {}) : undefined;
   // F8：被服务升级中断的运行，「继续」= 发一句固定的话，走普通发送
   const continueRun = canEdit && !live.running && !sending && !session?.archived ? () => void doSend(INTERRUPTED_TEXT.prompt) : undefined;
   // K-13：连上之后「重试这一步」= 告诉 Agent 已经连接、请重新执行刚才失败的那一步（走普通发送，会话里看得到这句话）
@@ -511,9 +541,24 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     }
   };
 
+  // 每一轮由谁回答（会话里 @ 点名）：运行行里的 agentId → 正在跑的这次（run_started）→ 消息里的点名块 → 主 Agent
+  const runAgents = useMemo(() => new Map((detail?.runs ?? []).map((r) => [r.id, r] as const)), [detail?.runs]);
+  const findAgent = useCallback((id: string) => data.resources.find((r) => r.kind === "agent" && r.id === id) as Resource<AgentConfig> | undefined, [data.resources]);
+  const bylineOf = (turn: TurnT) => {
+    const run = turn.runId ? runAgents.get(turn.runId) : undefined;
+    const liveRun = live.runAgent && (turn.runId ? turn.runId === live.runAgent.runId : turn === turns.at(-1)) ? live.runAgent : null;
+    return responderOf({ runAgent: run?.agentId ? run : liveRun, mention: turn.user?.mention, main: agent, find: findAgent });
+  };
+  const mentionView = (m: MentionRef) => {
+    const a = findAgent(m.id);
+    return a ? { name: a.name, ...(a.data?.color ? { color: a.data.color } : {}) } : { name: m.name, gone: true };
+  };
+
   const transcript: TranscriptData = {
     turns,
     agent,
+    bylineOf,
+    mentionView,
     canEdit,
     canConfigure,
     archived: !!session?.archived,
@@ -551,19 +596,39 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
         : undefined,
     // 分支操作（spec Phase 5）：重新生成 = 原文重发；编辑重发 = 把原文放进输入框、发送时走 resend；
     // 切换分支 = navigate 到目标叶子后重新拉取；标签用浏览器的 prompt 收一行文本。
-    onRegenerate: (t) => {
-      if (!t.user || sending) return;
+    // 重新生成沿用原来的回答者（点名块里的 Agent，服务端判定）；它不能用了 → 409 agent_unavailable，给「改由主 Agent 回答」
+    onRegenerate: (turn) => {
+      if (!turn.user || sending) return;
+      const u = turn.user;
       setSending(true);
-      void resend(t.user.id, undefined, t.user.text)
+      void resend(u.id, undefined, u.text, { mention: u.mention ?? null })
         .then((r) => {
-          if (!r.ok) toast.error(r.message);
+          if (r.ok) return;
+          if (r.code === "agent_unavailable" && u.mention && agent) {
+            const main = agent;
+            toast.error(t("你没有使用「{name}」的权限，或它已被删除", { name: u.mention.name }), {
+              action: {
+                label: t("改由「{name}」回答", { name: main.name }),
+                onClick: () => {
+                  setSending(true);
+                  void resend(u.id, undefined, u.text, { agentId: null })
+                    .then((x) => {
+                      if (!x.ok) toast.error(x.message);
+                    })
+                    .finally(() => setSending(false));
+                },
+              },
+            });
+          } else toast.error(r.message);
         })
         .finally(() => setSending(false));
     },
-    onEditResend: (t) => {
-      if (!t.user) return;
-      setEditing({ entryId: t.user.id, text: t.user.text });
-      setDraft(t.user.text);
+    // 编辑重发：底栏显示原来的回答者，可以换或 × 掉（发送时带 agentId，null = 主 Agent）
+    onEditResend: (turn) => {
+      if (!turn.user) return;
+      setEditing({ entryId: turn.user.id, text: turn.user.text });
+      setDraft(turn.user.text);
+      setResponderId(turn.user.mention && mentionable.some((a) => a.id === turn.user!.mention!.id) ? turn.user.mention.id : null);
     },
     onSwitchBranch: (targetId) => {
       void navigate(targetId)
@@ -579,11 +644,20 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
         .catch((e) => toast.error((e as Error).message));
     },
   };
-  const commands = useMemo(() => commandsFor(agent, data.resources, detail?.builtinSkills), [agent, data.resources, detail?.builtinSkills]);
-  // 推理深度：只在模型支持推理时显示（演示模型、看不到的连接不显示）
-  const reasoningSupported = !!agent && agent.data.providerId !== "demo" && !!(data.resources.find((r) => r.kind === "provider" && r.id === agent.data.providerId)?.data as { supportsReasoning?: boolean } | undefined)?.supportsReasoning;
-  // 确认方式：作用于这个会话；能改的是对这个 Agent 有编辑权限的人（工作空间编辑者以上 + Agent 的编辑权限）
-  const approvalMode = detail?.session.effectiveApprovalMode ?? effectiveApprovalMode(detail?.session.approvalMode, agent?.data ?? {});
+  // `/` 的列表跟着回答者走：点名后列它的模板与已绑定技能（bootstrap 的 Agent 摘要只去掉了提示词，模板与技能都在）；
+  // 按开关提供的内置技能只有主 Agent 的（会话详情带回来）
+  const commands = useMemo(
+    () => commandsFor(answering, data.resources, responderAgent ? undefined : detail?.builtinSkills),
+    [answering, responderAgent, data.resources, detail?.builtinSkills],
+  );
+  // 推理深度：按回答者的模型，只在支持推理时显示（演示模型、看不到的连接不显示）
+  const reasoningSupported = !!answering && answering.data.providerId !== "demo" && !!(data.resources.find((r) => r.kind === "provider" && r.id === answering.data.providerId)?.data as { supportsReasoning?: boolean } | undefined)?.supportsReasoning;
+  // 确认方式：作用于这个会话；能改的是对这个 Agent 有编辑权限的人（工作空间编辑者以上 + Agent 的编辑权限）。
+  // 会话没设置时跟随「这次运行的 Agent」：点名了别的 Agent 就显示它的实际值，悬停说明（at-agent 设计 §3.4）
+  const sessionMode = detail?.session.effectiveApprovalMode ?? effectiveApprovalMode(detail?.session.approvalMode, agent?.data ?? {});
+  const responderMode = responderAgent && !detail?.session.approvalMode ? effectiveApprovalMode(null, responderAgent.data) : null;
+  const approvalMode = responderMode ?? sessionMode;
+  const approvalNote = responderAgent && responderMode && responderMode !== sessionMode ? t("这条按「{name}」的设置：{mode}", { name: responderAgent.name, mode: APPROVAL_MODE_LABEL[responderMode] }) : undefined;
   const canChangeApproval = canConfigure && !!agent && (agent.permission === undefined || agent.permission === "edit" || agent.permission === "manage");
   const changeApproval = (mode: ApprovalMode) => {
     const prev = detail?.session;
@@ -602,7 +676,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     value: draft,
     onChange: setDraft,
     mode: composerMode({ draft, running: live.running, sending, archived: !!session?.archived, canEdit }),
-    placeholder: live.running ? t("Agent 运行中，可以补充要求…") : COMPOSER_PLACEHOLDER,
+    placeholder: live.running ? t("Agent 运行中，可以补充要求…") : responderAgent ? t("给 {name} 发消息，@ 引用资产，/ 使用技能或模板", { name: responderAgent.name }) : COMPOSER_PLACEHOLDER,
     readonlyText: t("你是查看者，无法发送消息"),
     commands,
     editing: editing ? { text: editing.text, onCancel: () => { setEditing(null); setDraft(""); } } : null,
@@ -614,14 +688,31 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     onAddReference: canEdit ? addRef : undefined,
     onRemoveReference: removeRef,
     unavailableReferences: unavailableRefs,
-    agent: agent ? createElement(AgentBadge, { agent }) : undefined,
-    reasoning: reasoningSupported && agent ? { value: reasoning, agentLevel: agent.data.reasoningLevel ?? "off", onChange: setReasoning } : undefined,
-    approval: detail && agent ? { value: approvalMode, canChange: canChangeApproval && canEdit, onChange: changeApproval } : undefined,
+    responder: agent
+      ? {
+          main: agent,
+          current: responderAgent,
+          options: mentionable,
+          recentIds: recentMentions,
+          popularIds: data.popularAgentIds ?? [],
+          onChange: (id: string | null) => setResponderId(id),
+          locked: live.running ? t("当前运行结束后再请其他 Agent 回答") : null,
+        }
+      : undefined,
+    agentGroup: mentionable.length
+      ? {
+          forQuery: (q: string) => agentGroup(mentionable, { query: q, recentIds: recentMentions, popularIds: data.popularAgentIds ?? [], locale: locale() }),
+          onPick: (a: Resource<AgentConfig>) => setResponderId(a.id),
+          currentId: responderId,
+        }
+      : undefined,
+    reasoning: reasoningSupported && answering ? { value: reasoning, agentLevel: answering.data.reasoningLevel ?? "off", onChange: setReasoning } : undefined,
+    approval: detail && agent ? { value: approvalMode, canChange: canChangeApproval && canEdit, onChange: changeApproval, ...(approvalNote ? { note: approvalNote } : {}) } : undefined,
     onSend: () => {
       const text = draft.trim();
       if (editing) {
         setSending(true);
-        void resend(editing.entryId, text, text)
+        void resend(editing.entryId, text, text, { agentId: responderAgent?.id ?? null, mention: mentionOf(responderAgent) })
           .then((r) => {
             if (r.ok) {
               setDraft("");
@@ -644,6 +735,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
       void doSend(text, attachments.length ? attachments : undefined, references.length ? references : undefined, {
         ...(cmd ? { command: cmd } : {}),
         reasoningLevel: reasoning,
+        mention: mentionOf(responderAgent),
       });
     },
     onSteer: async (m: "steer" | "followUp" | "nextRun") => {

@@ -50,6 +50,10 @@ export type ApprovalView = { source: string | null; label: string; timeoutSecond
 export type TranscriptData = {
   turns: Turn[];
   agent?: Resource<AgentConfig>;
+  /** 每一轮由谁回答（会话里 @ 点名时按运行的 Agent，见 mentionAgents.ts 的 responderOf）；不给时用 agent */
+  bylineOf?: (turn: Turn) => { name: string; color?: string; mentioned: boolean } | null;
+  /** 用户气泡上「@ Y」的显示：Agent 现在的名字与颜色、是否已经看不到 */
+  mentionView?: (m: { id: string; name: string }) => { name: string; color?: string; gone?: boolean };
   canEdit: boolean;
   /** 能改 Agent 配置（审批卡的「以后自动允许」）；成员能运行但不能改配置（K-23） */
   canConfigure?: boolean;
@@ -179,6 +183,14 @@ type TurnViewProps = {
   turn: Turn;
   isLast: boolean;
   agent?: Resource<AgentConfig>;
+  /** 这一轮的署名（基本类型，保持 memo 有效） */
+  bylineName?: string;
+  bylineColor?: string;
+  bylineMentioned?: boolean;
+  /** 用户气泡上「@ Y」 */
+  mentionName?: string;
+  mentionColor?: string;
+  mentionGone?: boolean;
   canEdit: boolean;
   canConfigure: boolean;
   branchOps: boolean;
@@ -346,10 +358,11 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
             references={t.user.references}
             referenceAvailable={v.referenceAvailable}
             onOpenReference={v.canOpenReference ? cb.openReference : undefined}
+            mention={v.mentionName ? { name: v.mentionName, ...(v.mentionColor ? { color: v.mentionColor } : {}), ...(v.mentionGone ? { gone: true } : {}) } : undefined}
           />
         </MessageBoundary>
       )}
-      {t.items.length > 0 && agent && <AgentByline name={agent.name} color={agent.data.color} />}
+      {t.items.length > 0 && (v.bylineName ? <AgentByline name={v.bylineName} color={v.bylineColor} mentioned={v.bylineMentioned} /> : agent && <AgentByline name={agent.name} color={agent.data.color} />)}
       {t.items.map((i) => (
         <MessageBoundary key={i.id} raw={rawTextOf(i)}>
           {renderItem(i)}
@@ -407,12 +420,21 @@ export function Transcript(p: TranscriptProps) {
   return (
     <CardEnvContext.Provider value={cardEnv}>
     <div className={cn("flex flex-col", LAYOUT[p.variant])} data-transcript={p.variant}>
-      {turns.map((t) => (
+      {turns.map((t) => {
+        const by = p.bylineOf?.(t);
+        const mv = t.user?.mention ? (p.mentionView?.(t.user.mention) ?? { name: t.user.mention.name }) : null;
+        return (
         <TurnView
           key={t.id}
           turn={t}
           isLast={t === last}
           agent={agent}
+          bylineName={by?.name}
+          bylineColor={by?.color}
+          bylineMentioned={by?.mentioned}
+          mentionName={mv?.name}
+          mentionColor={mv?.color}
+          mentionGone={mv?.gone}
           canEdit={canEdit}
           canConfigure={p.canConfigure ?? canEdit}
           branchOps={branchOps}
@@ -435,7 +457,8 @@ export function Transcript(p: TranscriptProps) {
           savedMessages={p.savedMessages}
           cb={cb}
         />
-      ))}
+        );
+      })}
       {artifacts.orphans.map((r) => (
         <ArtifactCard
           key={r.id}

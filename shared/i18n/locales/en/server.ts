@@ -509,5 +509,12 @@ const dict: Record<string, string> = {
   "界面发来的消息是空的": "The message from the app view is empty",
   "应用界面发消息太频繁（每分钟最多 {n} 条），请稍后再试": "The app view is sending messages too often (up to {n} per minute). Try again later",
   "工具「{tool}」的界面 {entry} 不在构建产物里：先构建，确认多页面构建配置把它打进了产物目录": "The view {entry} of tool \"{tool}\" isn't in the build output. Build first, and check that the multi-page build config puts it in the output folder",
+  "这个会话的 Agent 已经不能用这个 MCP 服务的界面": "The agent in this conversation can no longer use this MCP server's views",
+  "平台没有配置 MCP 界面的沙箱域名，暂时不能开启，请联系平台管理员": "The platform hasn't configured a sandbox domain for MCP views, so this can't be turned on yet. Contact your platform admin",
+  "外部界面的调用必须在会话里": "Calls from external views must come from a conversation",
+  "MCP 服务「{name}」没有启用工具 {tool}": "MCP server \"{name}\" doesn't have tool {tool} enabled",
+  "MCP 服务「{name}」现在没有工具 {tool}": "MCP server \"{name}\" doesn't currently have tool {tool}",
+  "平台没有配置 MCP 界面的沙箱域名，请联系平台管理员": "The platform hasn't configured a sandbox domain for MCP views. Contact your platform admin",
+  "这个界面已经不在了": "This view is no longer available",
 };
 export default dict;

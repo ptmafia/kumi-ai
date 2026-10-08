@@ -7,7 +7,7 @@ import type { AgentMessage, HookHandler } from "@earendil-works/pi-agent-core";
 import { z } from "zod";
 import { repo } from "../../db/data-source.ts";
 import { SessionUiContext, type SessionUiContextRow } from "../../db/entities.ts";
-import { audit, fail, now, ownSession, type Context } from "../../store";
+import { audit, fail, now, ownSession, parse, resource, type Context } from "../../store";
 import { appsWithToolsFor, loadApp, type AppRef } from "../apps/installs";
 import { runOf } from "../run-context";
 import { UI_CONTEXT_BLOCK_START, UI_CONTEXT_BLOCK_END } from "../../../shared/ui-context.ts";
@@ -19,11 +19,14 @@ export const uiContextSchema = z
   .object({
     sessionId: z.string().min(1).max(100),
     stepId: z.string().min(1).max(200),
-    appRef: z.string().regex(/^(res|store):[A-Za-z0-9_-]{1,100}$/),
+    appRef: z.string().regex(/^(res|store):[A-Za-z0-9_-]{1,100}$/).optional(),
+    /** 外部 MCP 的界面：状态外面包一层「不是用户的指令」 */
+    mcpId: z.string().min(1).max(100).optional(),
     content: z.array(z.object({ type: z.string() }).passthrough()).max(20).optional(),
     structuredContent: z.record(z.unknown()).optional(),
   })
-  .strict();
+  .strict()
+  .refine((v) => !!v.appRef !== !!v.mcpId, { message: "appRef 与 mcpId 只能给一个" });
 
 /** MCP 的 content 块 / structuredContent → 一段文本 */
 export function uiContextText(p: { content?: { type: string; text?: unknown }[]; structuredContent?: Record<string, unknown> }): string {
@@ -48,19 +51,29 @@ const lastAudit = new Map<string, number>();
 
 /** PUT /api/ui/context：Kumi 应用的工具界面（应用仍可用、会话的 Agent 仍开着这个应用的工具、对会话有编辑权限） */
 export async function putUiContext(ctx: Context, raw: unknown): Promise<{ ok: true }> {
-  const b = uiContextSchema.parse(raw);
+  const b = parse(uiContextSchema, raw);
   const s = await ownSession(ctx, b.sessionId, "edit");
-  const app = await loadApp(ctx, b.appRef as AppRef);
-  if (!app.available) fail(403, app.unavailableReason!);
-  if (!(await appsWithToolsFor(ctx, s.agentId)).some((x) => x.app.ref === app.ref)) fail(403, "这个会话的 Agent 已经不能用这个应用的工具");
+  let source: { viewKind: "app" | "mcp"; id: string; label: string };
+  if (b.mcpId) {
+    // 外部 MCP 界面：资源仍开着界面、会话的 Agent 仍绑着它
+    const r = await resource(ctx, b.mcpId, "mcp");
+    const agent = (await resource(ctx, s.agentId, "agent")).data as { mcpIds?: string[] };
+    if (!r.data.uiEnabled || !(agent.mcpIds ?? []).includes(r.id)) fail(403, "这个会话的 Agent 已经不能用这个 MCP 服务的界面");
+    source = { viewKind: "mcp", id: r.id, label: r.name };
+  } else {
+    const app = await loadApp(ctx, b.appRef as AppRef);
+    if (!app.available) fail(403, app.unavailableReason!);
+    if (!(await appsWithToolsFor(ctx, s.agentId)).some((x) => x.app.ref === app.ref)) fail(403, "这个会话的 Agent 已经不能用这个应用的工具");
+    source = { viewKind: "app", id: app.ref, label: app.name };
+  }
   const content = uiContextText(b);
-  await saveUiContext(ctx, { sessionId: b.sessionId, viewId: b.stepId, viewKind: "app", source: app.ref, label: app.name, content });
+  await saveUiContext(ctx, { sessionId: b.sessionId, viewId: b.stepId, viewKind: source.viewKind, source: source.id, label: source.label, content });
   const key = `${b.sessionId}\0${b.stepId}`;
   const t = Date.now();
   if (t - (lastAudit.get(key) ?? 0) >= 60_000) {
     lastAudit.set(key, t);
     if (lastAudit.size > 5000) for (const [k, v] of lastAudit) if (t - v >= 60_000) lastAudit.delete(k);
-    await audit(ctx, "ui.model_context", app.ref, { viewKind: "app", appRef: app.ref, sessionId: b.sessionId, stepId: b.stepId, method: "ui/update-model-context", ok: true });
+    await audit(ctx, "ui.model_context", source.id, { viewKind: source.viewKind, [source.viewKind === "app" ? "appRef" : "mcpId"]: source.id, sessionId: b.sessionId, stepId: b.stepId, method: "ui/update-model-context", ok: true });
   }
   return { ok: true };
 }

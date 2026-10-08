@@ -594,6 +594,21 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       });
       return send(res, await uiToolCall(ctx, await json(req, 2 * 1024 * 1024), ac.signal));
     }
+    // 外部 MCP 界面的 HTML（交互卡片 §5.7）：要能看这个会话、会话的 Agent 绑着这个 MCP 且资源开着界面；给 HTML、CSP、沙箱代理的源
+    if (parts[0] === "ui" && parts[1] === "mcp-resource" && parts.length === 2 && method === "GET") {
+      if (ctx.apiKeyId) fail(403, "界面调用需要登录使用，不接受 API Key");
+      const { readUiResource, mcpProxyOrigin } = await import("./engine/ui/mcp");
+      const { cspFor } = await import("./engine/ui/csp");
+      const mcpId = url.searchParams.get("mcpId") ?? "";
+      const sha = url.searchParams.get("sha") ?? "";
+      const s = await ownSession(ctx, url.searchParams.get("sessionId") ?? "", "view");
+      const r = await resource(ctx, mcpId, "mcp");
+      const agent = (await resource(ctx, s.agentId, "agent")).data as { mcpIds?: string[] };
+      if (!r.data.uiEnabled || !(agent.mcpIds ?? []).includes(r.id)) fail(403, "这个会话的 Agent 已经不能用这个 MCP 服务的界面");
+      const row = await readUiResource(ctx, r.id, sha);
+      const meta = JSON.parse(row.meta || "{}") as { csp?: unknown; prefersBorder?: boolean };
+      return send(res, { uri: row.uri, html: row.html, csp: cspFor(meta.csp as never), prefersBorder: meta.prefersBorder ?? null, proxyOrigin: mcpProxyOrigin(ctx.workspaceId, r.id), name: r.name });
+    }
     // 界面告诉 Agent 的状态（交互卡片 §5.6，ui/update-model-context）
     if (parts[0] === "ui" && parts[1] === "context" && parts.length === 2 && method === "PUT") {
       if (ctx.apiKeyId) fail(403, "界面调用需要登录使用，不接受 API Key");
@@ -885,6 +900,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             fail(400, "敏感认证信息请填写到单独的密钥栏，不要放入自定义请求头");
         }
         if (b.kind === "mcp") {
+          // 外部界面要沙箱代理域名（交互卡片 §5.7）：平台没配时不能开
+          if (data.uiEnabled && !old?.data.uiEnabled && !process.env.MCP_APPS_SANDBOX_DOMAIN?.trim()) fail(400, "平台没有配置 MCP 界面的沙箱域名，暂时不能开启，请联系平台管理员");
           data.tools = old?.data.tools || [];
           data.status =
             old?.data.url === data.url
@@ -918,6 +935,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           saved.id,
           { kind: b.kind, name: b.name },
         );
+        if (b.kind === "mcp" && !!data.uiEnabled !== !!old?.data.uiEnabled) await audit(ctx, "mcp.ui_enable", saved.id, { enabled: !!data.uiEnabled });
         return send(res, saved, method === "POST" ? 201 : 200);
       }
       if (method === "DELETE") {
@@ -1104,6 +1122,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           description: t.description || "",
           inputSchema: t.inputSchema,
           annotations: t.annotations,
+          // 界面元数据（MCP Apps）：资源 URI 与可见范围，详情页标出「带界面」「只给界面用」
+          ...(t._meta?.ui ? { _meta: { ui: t._meta.ui } } : {}),
         }));
         await c.close();
         const kept = (r.data.enabledTools || []).filter((n: string) =>

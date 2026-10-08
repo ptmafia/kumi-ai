@@ -536,6 +536,8 @@ export const mcpSchema = z.object({
   tools: z.array(z.any()).max(200).default([]),
   enabledTools: z.array(z.string()).max(60).default([]),
   approval: z.boolean().default(true),
+  /** 在会话里显示这个 MCP 服务自带的界面（MCP Apps，交互卡片 §5.7）；平台要配了 MCP_APPS_SANDBOX_DOMAIN 才能开 */
+  uiEnabled: z.boolean().default(false),
   status: z.enum(["unverified", "connected", "error"]).default("unverified"),
   lastChecked: z.number().optional(),
 });

@@ -500,3 +500,20 @@ test("发布前检查：必填的额外请求头没填不能发布；共享头�
   c = await call(OWNER, `/integrations/${user.id}/publish-check`);
   assert.deepEqual(c.body.problems, []);
 });
+
+test("集成构建助手的参考：SES 与 Google Ads 的完整例子都能通过定义校验；不再说要经中转服务", async () => {
+  const { readFileSync } = await import("node:fs");
+  const dir = new URL("../server/engine/builtin-skills/integration-creator/", import.meta.url).pathname;
+  const examples = (file: string) =>
+    [...readFileSync(dir + file, "utf8").matchAll(/```json\n([\s\S]*?)```/g)].map((m) => m[1]).filter((b) => b.trimStart().startsWith("{") && b.includes('"baseUrl"')).map((b) => JSON.parse(b));
+  const ses = examples("references/email.md").find((e) => e.slug === "amazon-ses");
+  const ads = examples("references/google.md").find((e) => e.slug === "google-ads");
+  assert.ok(ses && ads);
+  for (const e of [ses, ads]) {
+    const { name: _n, ...def } = e;
+    assert.doesNotThrow(() => assertIntegrationRules(integrationSchema.parse(def) as any), e.slug);
+  }
+  assert.equal(ses.auth.type, "aws_sigv4");
+  assert.deepEqual(ads.secretHeaders.map((h: any) => h.name), ["developer-token"]);
+  for (const f of ["SKILL.md", "references/email.md", "references/google.md"]) assert.doesNotMatch(readFileSync(dir + f, "utf8"), /不支持这种认证|中转服务/, f);
+});

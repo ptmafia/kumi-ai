@@ -40,7 +40,8 @@ const model = createHttp((req, res) => {
       let r = {};
       try {
         // 工具结果开头的步骤标记 [step:<id>]（交互卡片引用出处用）不是工具正文
-        r = JSON.parse(textOf(last).replace(/\[step:[^\]\s]+\]\n?/g, ""));
+        // 末尾的回复语言提醒（server/engine/language-reminder.ts，只在请求里）也不是工具正文
+        r = JSON.parse(textOf(last).replace(/\[step:[^\]\s]+\]\n?/g, "").replace(/\n?(（提醒：[^）]*）|\(Reminder: [^)]*\)|（リマインダー：[^）]*）)\s*$/, ""));
       } catch {
         r = { error: textOf(last) };
       }

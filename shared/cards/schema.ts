@@ -1,5 +1,6 @@
 // show_card 参数的结构校验（spec §3.4.1、§3.4.3）。错误写成给模型看的中文（字段路径 + 原因），模型据此改了再调。
 // 结构之外的数据核对（数字有没有出处）在 resolve.ts。
+import { parseJsonString } from "../tool-args.ts";
 import { z } from "zod";
 import { CALC_OPS, CARD_TYPES, META_CTAS, type CardSpec } from "./types.ts";
 import { CALC_ARITY, MAX_CALC_DEPTH, REF_PATTERN, calcDepth, isCalc, isObject, isPointer, parseNumberLike } from "./values.ts";
@@ -349,7 +350,7 @@ const tryJson = (v: unknown): unknown => {
  * 被写成了 JSON 字符串、外面多包了一层 { card: … } / { arguments: … }。不认识的形状原样返回，交给 schema 报错。
  */
 export function prepareCardArgs(raw: unknown): unknown {
-  let v = tryJson(raw);
+  let v = typeof raw === "string" ? parseJsonString("参数", raw) : raw;
   if (isObject(v) && !("type" in v)) {
     const keys = Object.keys(v);
     if (keys.length === 1) {
@@ -359,18 +360,7 @@ export function prepareCardArgs(raw: unknown): unknown {
   }
   if (!isObject(v)) return v;
   const out: Record<string, unknown> = { ...v };
-  for (const k of ["sources", "actions"]) if (k in out) out[k] = tryJson(out[k]);
-  if (typeof out.data === "string") out.data = parseDataString(out.data);
+  if (typeof out.data === "string") out.data = parseJsonString("data", out.data);
+  for (const k of ["sources", "actions"]) if (typeof out[k] === "string") out[k] = parseJsonString(k, out[k] as string, "array");
   return out;
-}
-
-/** data 被模型序列化成字符串：合法 JSON 就解析回来；不合法时直接说清是什么问题、在哪（真实模型常写出截断或多逗号的 JSON）。 */
-function parseDataString(s: string): unknown {
-  try {
-    return JSON.parse(s.trim());
-  } catch (e) {
-    const m = /position (\d+)/.exec((e as Error).message);
-    const at = m ? Number(m[1]) + 1 : s.trim().length;
-    throw new Error(`data 是字符串且不是合法 JSON（第 ${at} 个字符附近），请直接传对象`);
-  }
 }

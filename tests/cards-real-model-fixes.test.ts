@@ -52,7 +52,7 @@ test("2. show_card 的说明写清 compare、unit、select / score、sources 的
   assert.match(d, /让用户挑版本用 select: single[^\n]*打分用 score: stars/);
   assert.match(d, /requires: selection 的按钮[^\n]*必须设 select/);
   assert.match(d, /sources 的 stepId 只能取工具结果开头 \[step:…\] 里的 id，不能用 show_card 自己的 id 或附件 id/);
-  assert.match(d, /用户上传的数据文件[^\n]*先用工具读出来/);
+  assert.match(d, /用户上传的数据文件[^\n]*本身不算出处：附件先用 read_attachment 读成行（引用的资产用 read_reference）/);
   assert.match(d, /卡片里已经有的数字，回复里不要再列成表/);
 });
 

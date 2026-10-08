@@ -113,11 +113,11 @@ test("侧栏「搜索」在 aria-keyshortcuts 里写明快捷键，提示不拼�
   assert.match(viewer, new RegExp(`<span id="${describedBy}" hidden="">你是查看者，无法发起会话</span>`));
 });
 
-test("K-31：有会话在等人确认时，浏览器标签标题前面写「（N 项待确认）」", async () => {
+test("K-31：有等你处理的确认或提问时，浏览器标签标题前面写「（N 项等你处理）」", async () => {
   const { pendingApprovalCount, titleWithPending } = await import("../src/app/sessions.ts");
   const active = [{ id: "a", activeRun: "r1", activeRunStatus: "awaiting_approval" }, { id: "b", activeRun: "r2", activeRunStatus: "running" }] as any;
   assert.equal(pendingApprovalCount(active), 1);
-  assert.equal(titleWithPending("Kumi", 1), "（1 项待确认）Kumi");
+  assert.equal(titleWithPending("Kumi", 1), "（1 项等你处理）Kumi");
   assert.equal(titleWithPending("Kumi", 0), "Kumi");
 });
 

@@ -122,36 +122,38 @@ test("收起的侧栏（图标栏）与展开时同一套分组：团队的四�
 });
 
 // —— 4. 计数只在需要处理时出现 ——
-test("侧栏不显示 Agent 总数；没有待确认时不出现「待确认」", async () => {
+test("侧栏不显示 Agent 总数；没有等你处理的事时不出现「等你处理」", async () => {
   const { Sidebar } = await import("../src/app/Sidebar.tsx");
   const html = renderToStaticMarkup(tip(h(Sidebar, { data: fullBoot("owner"), route: { name: "home" }, refresh: noop, onCollapse: () => {}, onSignedOut: () => {}, onSearch: () => {} })));
   assert.doesNotMatch(html, /Agent<\/span><span class="text-micro text-ink-3">5</);
   assert.doesNotMatch(html, />5</);
-  assert.doesNotMatch(html, /待确认/);
+  assert.doesNotMatch(html, /待确认|等你处理/);
 });
 
-test("有等你确认的会话时：侧栏顶部「待确认」带数量（与标签页标题「（N 项待确认）」同一个数，含调试会话），图标栏也有", async () => {
+test("有等你处理的会话时：侧栏顶部「等你处理」带数量——确认与提问的总数（与标签页标题、会话里运行状态条「N 项等你处理」同一个口径，含调试会话），图标栏也有", async () => {
   const { Sidebar } = await import("../src/app/Sidebar.tsx");
   const { SidebarRail } = await import("../src/app/SidebarRail.tsx");
   const { pendingApprovalCount } = await import("../src/app/sessions.ts");
   const data = fullBoot("member", {
     activeSessions: [
-      session("s1", { name: "真实会话", activeRun: "r1", activeRunStatus: "awaiting_approval" }),
+      // 一个确认 + 一个提问在等：算 2 项；服务端还没给出数的按 1 项
+      session("s1", { name: "真实会话", activeRun: "r1", activeRunStatus: "awaiting_approval", pendingCount: 2 }),
       session("s2", { name: "x", kind: "debug", activeRun: "r2", activeRunStatus: "awaiting_approval" }),
       session("s3", { name: "跑着", activeRun: "r3", activeRunStatus: "running" }),
     ],
   });
-  assert.equal(pendingApprovalCount(data.activeSessions), 2);
+  assert.equal(pendingApprovalCount(data.activeSessions), 3);
   const html = renderToStaticMarkup(tip(h(Sidebar, { data, route: { name: "home" }, refresh: noop, onCollapse: () => {}, onSignedOut: () => {}, onSearch: () => {} })));
-  order(html, ['aria-label="通知"', "新会话", "搜索", 'aria-label="2 项待确认"', ">团队<"]);
+  order(html, ['aria-label="通知"', "新会话", "搜索", 'aria-label="3 项等你处理"', ">等你处理<", ">团队<"]);
+  assert.doesNotMatch(html, /待确认/);
   const rail = renderToStaticMarkup(tip(h(SidebarRail, { data, route: { name: "home" }, refresh: noop, onExpand: () => {}, onSearch: () => {} })));
-  order(rail, ['aria-label="展开侧栏"', 'aria-label="通知"', 'aria-label="新会话"', 'aria-label="2 项待确认"', 'aria-label="Agent"']);
+  order(rail, ['aria-label="展开侧栏"', 'aria-label="通知"', 'aria-label="新会话"', 'aria-label="3 项等你处理"', 'aria-label="Agent"']);
   // 图标栏的铃铛与展开时一样有数量红点
   const unread = renderToStaticMarkup(tip(h(SidebarRail, { data: { ...data, unreadNotifications: 4 }, route: { name: "home" }, refresh: noop, onExpand: () => {}, onSearch: () => {} })));
   assert.match(unread, /aria-label="通知（4 条未读）"[\s\S]*?data-slot="bell-badge"[^>]*>4</);
 });
 
-test("「待确认」点了去最近一个在等确认的会话", async () => {
+test("「等你处理」点了去最近一个在等人的会话", async () => {
   const { nextPendingSession } = await import("../src/app/sessions.ts");
   const active = [
     session("old", { activeRun: "r1", activeRunStatus: "awaiting_approval", updatedAt: 1 }),

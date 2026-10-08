@@ -2,6 +2,7 @@
  * 会话里 @ 资产（server/engine/references.ts）：发送人权限校验、内容转成给模型看的文本（页面转 Markdown、内联上限与截断、
  * 目录清单）、引用块与前端解析、引用范围持久化、范围内读取 / 搜索（每次用当前用户权限复查）、子 Agent 继承。
  */
+import { stripReminder } from "./helpers/scripted-model.ts";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -321,7 +322,7 @@ const userText = (body: any) => {
 const toolText = (body: any) =>
   body.messages
     .filter((m: any) => m.role === "tool")
-    .map((m: any) => (typeof m.content === "string" ? m.content : m.content.map((c: any) => c.text ?? "").join("")).replace(/\[step:[^\]\s]+\]\n?/g, ""))
+    .map((m: any) => stripReminder((typeof m.content === "string" ? m.content : m.content.map((c: any) => c.text ?? "").join("")).replace(/\[step:[^\]\s]+\]\n?/g, "")))
     .join("\n");
 
 test("端到端：@ 页面与目录后提问——模型请求里有页面内容与目录清单；模型用 search_references / read_reference 读到目录里的文件；引用写进会话范围", async () => {
@@ -352,7 +353,8 @@ test("端到端：@ 页面与目录后提问——模型请求里有页面内容
     const names = first.tools.map((t: any) => t.function.name);
     assert.ok(names.includes("read_reference") && names.includes("search_references"));
     assert.equal(found, csv.id);
-    assert.match(toolText(chat.bodies[2]), /搜索,3\.2%/);
+    // 表格文件读成结构化的行（交互卡片 §16.1 第 8 条）
+    assert.match(toolText(chat.bodies[2]), /"rows": \[\s*\{\s*"渠道": "搜索",\s*"转化率": "3\.2%"\s*\}\s*\]/);
     assert.deepEqual((await findRows("session_references", { sessionId: sid })).map((r: any) => r.assetId).sort(), [p.id, dir.id].sort());
   } finally {
     await chat.close();

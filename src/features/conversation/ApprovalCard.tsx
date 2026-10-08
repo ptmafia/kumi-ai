@@ -1,5 +1,6 @@
 import { Fragment, useState } from "react";
-import { AlertTriangle, ChevronDown, ChevronRight, Plus } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronRight, Pencil, Plus } from "lucide-react";
+import { PreviewPanel } from "../cards/PreviewPanel";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -82,11 +83,18 @@ export function ApprovalCard({
   const [always, setAlways] = useState(false);
   const [busy, setBusy] = useState<null | "allow" | "deny">(null);
   const entries = isPlainObject(approval.args) ? Object.entries(approval.args) : null;
+  // 修改后执行（交互卡片 §3.7.3）：预览声明了可修改的参数时，确认前可以改
+  const preview = approval.preview;
+  const canModify = !!preview?.editable.length && !retry && canEdit;
+  const [editing, setEditing] = useState(false);
+  const original = isPlainObject(approval.args) ? approval.args : {};
+  const [edited, setEdited] = useState<Record<string, unknown>>(original);
+  const changed = canModify && JSON.stringify(edited) !== JSON.stringify(original);
 
   const decide = async (approved: boolean) => {
     setBusy(approved ? "allow" : "deny");
     try {
-      await onDecide({ approved, reason: reason.trim(), alwaysAllow: approved && always && !retry && !!approval.tool });
+      await onDecide({ approved, reason: reason.trim(), alwaysAllow: approved && always && !retry && !!approval.tool && !changed, ...(approved && changed ? { args: edited } : {}) });
     } finally {
       setBusy(null);
     }
@@ -147,18 +155,20 @@ export function ApprovalCard({
           <p className="m-0 text-ui text-ink-2">{name}</p>
         </>
       )}
+      {preview && <PreviewPanel preview={preview} args={edited} editing={editing} onArgs={setEdited} />}
       {summary ? (
         <>
           <div className="flex flex-col gap-1.5 rounded-md border border-warn-border bg-surface px-3 py-2">
             <p className="m-0 text-ui break-words text-ink">{summary.title}</p>
-            {summary.facts.length > 0 && (
+            {/* 有预览时参数已经以「发出去的样子」显示，不再逐条列一遍（原始参数仍在「查看详情」里） */}
+            {!preview && summary.facts.length > 0 && (
               <ul className="m-0 flex list-none flex-col gap-0.5 p-0 text-caption break-words text-ink-2">
                 {summary.facts.map((f, i) => (
                   <li key={i}>{f}</li>
                 ))}
               </ul>
             )}
-            {summary.code.map((c, i) => (
+            {!preview && summary.code.map((c, i) => (
               <CodeBlock key={i} code={c} />
             ))}
           </div>
@@ -189,8 +199,19 @@ export function ApprovalCard({
               {t("附上理由（模型会看到）")}
             </Button>
           )}
-          <div className="flex flex-wrap items-center gap-2">
-            {approval.tool && !retry && canAutoApprove && (
+          <div className="sticky bottom-0 -mx-4 -mb-3 flex flex-wrap items-center gap-2 rounded-b-lg bg-warn-surface px-4 pt-2 pb-3">
+            {canModify && (
+              <Button variant="ghost" size="sm" aria-pressed={editing} onClick={() => setEditing(!editing)}>
+                <Pencil />
+                {editing ? t("收起修改") : t("修改")}
+              </Button>
+            )}
+            {changed && (
+              <Button variant="ghost" size="sm" onClick={() => setEdited(original)}>
+                {t("撤销修改")}
+              </Button>
+            )}
+            {approval.tool && !retry && canAutoApprove && !changed && (
               <label className="flex items-center gap-2 text-caption text-ink-2">
                 <Checkbox checked={always} onCheckedChange={(v) => setAlways(!!v)} />
                 {t("以后自动允许「{name}」", { name })}
@@ -203,7 +224,7 @@ export function ApprovalCard({
             </Button>
             <Button size="sm" disabled={!!busy} onClick={() => void decide(true)}>
               {busy === "allow" && <Spinner label={t("处理中…")} />}
-              {retry ? t("确认再执行一次") : t("允许执行")}
+              {retry ? t("确认再执行一次") : changed ? t("修改后执行") : t("允许执行")}
             </Button>
           </div>
         </>

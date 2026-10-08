@@ -7,6 +7,7 @@
  */
 import { downloadFileAsset } from "../assets/FileAssetPreview";
 import { createElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { CardDetails } from "../../../shared/cards/types";
 import { toast } from "sonner";
 import { api, apiFetch, del, patch, post, workspaceId } from "@/api";
 import { isPreviewImage, type AttachmentRef } from "../../../shared/attachments";
@@ -171,7 +172,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     },
     onArtifactCreated: quietRefresh,
   });
-  const { live, send, sendCommand, resend, navigate, setLabel, load, steer, cancelQueued, stop, dismissApproval } = stream;
+  const { live, send, sendCommand, sendCardAction, resend, navigate, setLabel, load, steer, cancelQueued, stop, dismissApproval } = stream;
 
   /** 发一条输入：opts.command 是解析好的 / 技能或模板（与引用、附件可以同用），reasoningLevel 是这一条的推理深度 */
   const doSend = useCallback(
@@ -537,6 +538,17 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     onDownloadAsset: (assetId: string, name: string) => downloadFileAsset(assetId, name),
     onSaveMessage: canEdit ? saveMessage : undefined,
     savedMessages,
+    sessionId,
+    onCardAction:
+      canEdit && !session?.archived
+        ? async (stepId, actionId, state) => {
+            const step = turns.flatMap((x) => x.items).find((i) => i.type === "card" && i.step.id === stepId);
+            const label = step?.type === "card" ? ((step.step.details as CardDetails | undefined)?.card.actions.find((a) => a.id === actionId)?.label ?? "") : "";
+            const r = await sendCardAction({ stepId, actionId, state }, t("点了「{label}」", { label }));
+            if (!r.ok && r.message) toast.error(r.message);
+            return r.ok;
+          }
+        : undefined,
     // 分支操作（spec Phase 5）：重新生成 = 原文重发；编辑重发 = 把原文放进输入框、发送时走 resend；
     // 切换分支 = navigate 到目标叶子后重新拉取；标签用浏览器的 prompt 收一行文本。
     onRegenerate: (t) => {

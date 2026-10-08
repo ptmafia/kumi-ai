@@ -317,7 +317,12 @@ const userText = (body: any) => {
   const u = [...body.messages].reverse().find((m: any) => m.role === "user");
   return typeof u.content === "string" ? u.content : u.content.map((c: any) => c.text ?? "").join("");
 };
-const toolText = (body: any) => body.messages.filter((m: any) => m.role === "tool").map((m: any) => (typeof m.content === "string" ? m.content : m.content.map((c: any) => c.text ?? "").join(""))).join("\n");
+// 工具结果开头的步骤标记 [step:<id>]（交互卡片引用出处用，after_tool 钩子加的）不是工具正文
+const toolText = (body: any) =>
+  body.messages
+    .filter((m: any) => m.role === "tool")
+    .map((m: any) => (typeof m.content === "string" ? m.content : m.content.map((c: any) => c.text ?? "").join("")).replace(/\[step:[^\]\s]+\]\n?/g, ""))
+    .join("\n");
 
 test("端到端：@ 页面与目录后提问——模型请求里有页面内容与目录清单；模型用 search_references / read_reference 读到目录里的文件；引用写进会话范围", async () => {
   const dir = await folder(alice, "季度资料");

@@ -58,6 +58,9 @@ import { captureSource, NOTES_FILE, openProject } from "./apps/project";
 import { markBuildPublished } from "./apps/builds";
 import { appToolName, callAppTool } from "./apps/app-tools";
 import { hostBlockedHint, waitForHttp } from "./preview";
+import { uiAvailability } from "./interactive";
+import { showCardTool } from "./cards/show-card";
+import { integrationPreview } from "./cards/preview";
 import { builtinSkillAllowed, builtinSkillsFor } from "./builtin-skills";
 import { safeFetch, safeHeaders, readLimited } from "../network";
 import { createSandboxTools, openSandboxFor, parseSandboxSettings, runSkillScriptInEnv } from "./sandbox";
@@ -213,6 +216,11 @@ export type ToolContext = {
    * （安全默认值，见该函数实现）。
    */
   approvalPolicy: Map<string, (args?: unknown) => boolean | Promise<boolean>>;
+  /**
+   * 工具名 -> 这次调用的写操作预览（交互卡片 §3.7.2）。与 approvalPolicy 同一模式：边编译边登记，每次现读最新定义；
+   * 审批钩子在插入确认记录前调用它。没有预览声明的工具不登记。
+   */
+  previews?: Map<string, (args: unknown, context?: ChordContext) => Promise<import("../../shared/cards/types.ts").PreviewView | undefined>>;
   /** Phase 9：这次运行打开的沙箱（自建执行服务或内置 E2B）；没开起来就是 undefined，内置工具会返回 isError。 */
   env?: import("./sandbox").SandboxEnv;
   /**
@@ -412,6 +420,7 @@ const IDEMPOTENT_BUILTINS = new Set([
   "remember",
   "update_memory",
   "forget_memory",
+  "show_card",
 ]);
 const NON_IDEMPOTENT_BUILTINS = new Set(["create_artifact", "run_skill_script", "call_agent"]);
 
@@ -1229,6 +1238,15 @@ export async function compileTools(
     tools.push(createArtifact);
   }
 
+  // 交互卡片（docs/superpowers/specs/2026-10-08-interactive-ui-design.md §3.4）：show_card 纯展示，不需要确认、幂等。
+  // 按运行的可用性提供（API Key、应用发起的运行没有；Agent 关了「交互卡片」也没有，server/engine/interactive.ts）。
+  if ((await uiAvailability(tc, memoryCfg)).showCard) {
+    tc.labels.set("show_card", "展示卡片");
+    tc.approvalPolicy.set("show_card", () => false);
+    markIdempotent(tc, "show_card", true);
+    tools.push(showCardTool() as unknown as AgentHarnessTool<ToolContext>);
+  }
+
   for (const tid of memoryCfg.toolIds || []) {
     const r = (await resource(tc.ctx, tid, "tool")) as Resource<ToolConfig>;
     if (!r.data.enabled) continue;
@@ -1361,6 +1379,8 @@ export async function compileTools(
       });
       // 只把 GET 当作幂等（远端是否真的幂等无从核实，与 HTTP 自定义工具一致）
       markIdempotent(tc, name, action.method === "GET");
+      // 写操作的预览：按最新定义现算（定义里没有 preview 时返回 undefined）
+      (tc.previews ??= new Map()).set(name, (args: unknown, context?: ChordContext) => integrationPreview(tc.ctx, iid, action.name, args, context));
       tools.push({
         name,
         label,

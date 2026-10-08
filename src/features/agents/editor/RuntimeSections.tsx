@@ -60,6 +60,9 @@ export function MemorySection({ form, readOnly }: SectionProps) {
         >
           <Switch checked={d.artifactEnabled} onCheckedChange={(v) => form.set("artifactEnabled", v)} aria-label={FIELD_LABEL.artifactEnabled} {...guard} />
         </SwitchRow>
+        <SwitchRow title={FIELD_LABEL.interactiveUi} description={t("打开后，Agent 可以用卡片展示数据和选项，也可以用表单向你提问。")}>
+          <Switch checked={d.interactiveUi !== false} onCheckedChange={(v) => form.set("interactiveUi", v)} aria-label={FIELD_LABEL.interactiveUi} {...guard} />
+        </SwitchRow>
         <SwitchRow
           title={FIELD_LABEL.sandboxTools}
           description={t("给 Agent 加上执行命令、读文件、写文件、编辑文件四个工具，在「工作空间设置 → 执行服务」的隔离沙箱里运行，默认不用你逐次确认（每一步都能在会话里查看）；发布应用、写外部系统仍然要确认。没配置执行服务时不生效。")}

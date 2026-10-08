@@ -1,6 +1,7 @@
 // 运行记录 → 评估输入（docs/superpowers/specs/2026-10-07-agent-eval-design.md §1）：一次顶层运行的用户输入、最终回答、
 // 调用的工具（名字与参数）、工具返回的内容（作为检索上下文）直接组成 deepeval 的测试用例。
 import { repo } from "../db/data-source.ts";
+import { resultText } from "../../shared/step-marker.ts";
 import { Runs } from "../db/entities.ts";
 import { fail, type Context } from "../store";
 import { readSessionDetail } from "../engine/session-read";
@@ -38,7 +39,8 @@ export function caseFromMessages(messages: ChatMessage[]): EvalCase {
   );
   const retrievalContext = messages
     .filter((m) => m.role === "toolResult" && !m.data?.isError)
-    .map((m) => textOf(m).slice(0, TOOL_RESULT_MAX))
+    // 步骤标记（[step:id]）与修改说明是给模型的约定，不算检索到的内容
+    .map((m) => (Array.isArray(m.data?.content) ? resultText(m.data.content) : textOf(m)).slice(0, TOOL_RESULT_MAX))
     .filter(Boolean)
     .slice(0, TOOL_RESULTS_MAX);
   return {

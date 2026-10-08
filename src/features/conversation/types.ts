@@ -29,6 +29,10 @@ export type Step = {
   needsConnection?: "connect" | "reauth";
   /** preview_app 成功后的预览地址与标题（会话里挂预览卡片） */
   preview?: { url: string; title: string };
+  /** 工具结果的 details（只给界面：show_card 的卡片规格与核对结果等） */
+  details?: unknown;
+  /** 工具结果在会话里的条目 id（已落库后才有）：卡片「存到资产库」按它存 */
+  resultEntryId?: string;
 };
 
 /** 集成卡片要的信息：只取结果里的公开字段（不含凭据——工具本来也不返回） */
@@ -51,6 +55,8 @@ export type PendingApproval = {
   /** "retry_after_interrupt"：上次执行到一半服务中断、结果未知的重试确认（并行分支 feat/orm-multi-database 引入） */
   reason?: string;
   interruptedAt?: number;
+  /** 写操作的预览（交互卡片 §3.7）：发出去的样子、影响面、允许修改的参数 */
+  preview?: import("../../../shared/cards/types").PreviewView;
 };
 
 export type LiveTool = {
@@ -78,7 +84,9 @@ export type TurnItem =
   /** kind：send 发送失败 · run 运行失败（可用同一段输入重试）· stream 事件连接中断（应"重新连接"，不能重发输入） */
   | { type: "error"; id: string; message: string; kind?: ErrorKind }
   /** 运行被服务升级 / 重启中断（F8）：提示 + 「继续」 */
-  | { type: "interrupted"; id: string; text: string };
+  | { type: "interrupted"; id: string; text: string }
+  /** 交互卡片（show_card）：作为独立块出现在这一轮回复里它所在的位置，不收进步骤列表 */
+  | { type: "card"; id: string; step: Step };
 
 export type ErrorKind = "send" | "run" | "stream";
 

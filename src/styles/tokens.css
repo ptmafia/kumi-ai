@@ -59,6 +59,17 @@
   --agent-teal-bg: #e1efec;
   --agent-teal-fg: #2d6b62;
 
+  /* 数据色（交互卡片的图表系列，按顺序分配、不循环）：8 个色相，相邻两色在色觉障碍模拟下 ΔE ≥ 9（OKLab×100）、
+     正常视觉 ≥ 19.6，已用 dataviz 校验脚本对白色卡片底验证。3、4、5 号对白底不足 3:1，所以图表一律带图例与「表格」视图。 */
+  --data-1: #2a78d6;
+  --data-2: #eb6834;
+  --data-3: #1baf7a;
+  --data-4: #eda100;
+  --data-5: #e87ba4;
+  --data-6: #008300;
+  --data-7: #4a3aa7;
+  --data-8: #e34948;
+
   /* 字体栈按界面语言（日文设计评审 #1）：中文保持原样；日文不能落到中文字体上（字形与标点不同），
      标题也不用衬线（明朝体在界面里显得生硬）；英文先用拉丁字体，中日文字体只做回落。
      @theme inline 里的 --font-* 引用这几个变量，font-sans / font-serif 类因此跟着 <html lang> 走。 */
@@ -118,6 +129,14 @@
   --color-agent-violet-fg: var(--agent-violet-fg);
   --color-agent-teal-bg: var(--agent-teal-bg);
   --color-agent-teal-fg: var(--agent-teal-fg);
+  --color-data-1: var(--data-1);
+  --color-data-2: var(--data-2);
+  --color-data-3: var(--data-3);
+  --color-data-4: var(--data-4);
+  --color-data-5: var(--data-5);
+  --color-data-6: var(--data-6);
+  --color-data-7: var(--data-7);
+  --color-data-8: var(--data-8);
 
   --font-sans: var(--app-font-sans);
   --font-serif: var(--app-font-serif);

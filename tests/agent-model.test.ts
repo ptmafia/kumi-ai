@@ -48,6 +48,7 @@ test("normalizeAgent：缺省字段补成与服务端 agentSchema 相同的默�
     skillCreator: false,
     integrationCreator: false,
     soloMode: false,
+    interactiveUi: true,
     maxTurns: 12,
     maxTokens: 4096,
     timeoutSeconds: 180,

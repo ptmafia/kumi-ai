@@ -4,7 +4,7 @@
  *   2. 不能用任意字号 text-[Npx]，只能用字阶里的类
  *   3. 不能再 import @ptengine/design-components，也不能再依赖 next-themes（M0 移除，M3 起连 lockfile 一起守）
  *   4. 带 danger 按钮的文件必须 import ConfirmDialog（启发式，可以逐项豁免）
- *   5. <iframe 只能出现在资产组件里，必须 sandbox="allow-scripts"，不能出现 allow-same-origin
+ *   5. <iframe 只能出现在资产组件里，必须 sandbox="allow-scripts"（AssetFrame 的无脚本模式是 sandbox=""），不能出现 allow-same-origin
  *   6. 整个 src 只用设计 tokens：不用 Tailwind 自带的调色板、字号、阴影，圆角只用刻度里的几档，也不用 M3 删掉的旧别名
  *   7. 旧页面与兼容层已经删除：没有文件再引用 .legacy-page、LegacyPage、legacyNavigate、components/common、style.css
  *   9. 对话框 / 抽屉底栏不自己排版：左侧辅助操作用 DialogFooter / SheetFooter 的 start（Drawer 的 footerStart），
@@ -185,7 +185,9 @@ function rule5Violations(path: string, source: string): string[] {
   // 逐个匹配而不是整份文件"有没有出现过"：文件里有多个 <iframe 时，少写一次
   // sandbox="allow-scripts" 也会被前一种写法放过。
   const iframeCount = (stripped.match(/<iframe\b/g) ?? []).length;
-  const sandboxCount = (stripped.match(/sandbox="allow-scripts"/g) ?? []).length;
+  // AssetFrame 的无脚本模式（交互卡片里的邮件 HTML）用空的 sandbox：比 allow-scripts 更严，只在这一个文件里允许
+  const sandboxCount =
+    (stripped.match(/sandbox="allow-scripts"/g) ?? []).length + (path === "src/components/AssetFrame.tsx" ? (stripped.match(/sandbox=""/g) ?? []).length : 0);
   if (iframeCount !== sandboxCount) bad.push(`${path}: ${iframeCount} 个 <iframe，只有 ${sandboxCount} 个带 sandbox="allow-scripts"`);
   return bad;
 }
@@ -232,6 +234,11 @@ test("规则 5 的匹配器：URL 里的 // 不算注释，注释里提到的不
   assert.deepEqual(rule5Violations("src/styles/x.css", 'a { background: url(https://example.com/a.png); } b::after { content: "allow-same-origin"; }'), [
     "src/styles/x.css: 出现 allow-same-origin",
   ]);
+});
+
+test("规则 5：AssetFrame 的无脚本模式可以是空 sandbox，别的文件不行", () => {
+  assert.deepEqual(rule5Violations("src/components/AssetFrame.tsx", 'export const A = () => <iframe sandbox="" srcDoc={x} />;'), []);
+  assert.equal(rule5Violations("src/components/AssetFrame.tsx", 'export const A = () => <iframe sandbox="allow-forms" srcDoc={x} />;').length, 1);
 });
 
 test("规则 5：iframe 只能出现在资产组件里，只给 allow-scripts", () => {

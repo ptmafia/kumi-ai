@@ -1,4 +1,4 @@
-# Google（Sheets、Drive、Calendar、Gmail）
+# Google（Sheets、Drive、Calendar、Gmail、Google Ads）
 
 官方文档：https://developers.google.com/identity/protocols/oauth2/web-server
 
@@ -84,3 +84,30 @@ Google 的用户数据接口要用 OAuth 2.0（API Key 只能访问公开数据�
 
 - 响应可能很大：读接口尽量带 `fields` 参数只取需要的字段，列表接口带 `pageSize` / `maxResults`。
 - 错误体形如 `{ "error": { "code": 403, "message": "...", "status": "PERMISSION_DENIED" } }`，`message` 一般能直接告诉用户缺了什么。
+
+## Google Ads
+
+- 基础地址：`https://googleads.googleapis.com/v{版本}`（文档：https://developers.google.com/google-ads/api/rest/overview）；版本约一年下线，建之前确认当前版本。
+- 认证：OAuth（scope `https://www.googleapis.com/auth/adwords`，`authParams` 带 `access_type: offline` 与 `prompt: consent`）。
+- **限制**：每个请求还要带 `developer-token` 请求头（经理账户调用时还要 `login-customer-id`）。developer token 是密钥，不能写进集成定义的 `headers`，而集成目前只支持一种凭据。在 Kumi 支持「额外的密钥请求头」之前，Google Ads 需要经客户自己的中转服务（由中转服务加 developer token）或 MCP 服务接入；先和用户确认用哪种。
+- 查数：`POST /customers/{customer_id}/googleAds:search`，请求体 `{ "query": "SELECT campaign.id, campaign.name, metrics.cost_micros FROM campaign WHERE segments.date DURING LAST_7_DAYS" }`（GAQL；这是读操作，`effect: "read"`）。金额单位是 micros（百万分之一）。
+
+**新建自适应搜索广告**（`POST /customers/{customer_id}/adGroupAds:mutate`）的预览：
+
+```json
+"preview": {
+  "component": "google_ad",
+  "fields": {
+    "headlines": "/operations/0/create/ad/responsiveSearchAd/headlines",
+    "descriptions": "/operations/0/create/ad/responsiveSearchAd/descriptions",
+    "finalUrl": "/operations/0/create/ad/finalUrls/0",
+    "path1": "/operations/0/create/ad/responsiveSearchAd/path1",
+    "path2": "/operations/0/create/ad/responsiveSearchAd/path2"
+  },
+  "editable": ["/operations/0/create/ad/responsiveSearchAd/headlines", "/operations/0/create/ad/responsiveSearchAd/descriptions"]
+}
+```
+
+`headlines` / `descriptions` 是 `[{ "text": "…" }]` 数组，预览会取每项的 `text`。标题 3–15 条、描述 2–4 条；标题超过 30、描述超过 90（中日韩文字按 2 计）时确认卡会提示。
+
+**改预算**（`POST /customers/{customer_id}/campaignBudgets:mutate`，`operations[0].update.amountMicros`）：先加读操作查当前预算（`googleAds:search`，`SELECT campaign_budget.amount_micros FROM campaign_budget WHERE campaign_budget.resource_name = '…'`），影响面写当前值与新值，`editable` 只放 `/operations/0/update/amountMicros`。

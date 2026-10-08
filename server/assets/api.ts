@@ -254,10 +254,14 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
     const detail = await readSessionDetail(ctx, s);
     const m = detail.messages.find((x) => x.id === b.entryId);
     if (!m) fail(404, "找不到这条消息");
-    const content = String(m!.content || "").trim();
+    // 交互卡片（show_card 的结果条目）：正文存卡片的文字版，卡片本身存进 card，资产详情用同一套卡片组件渲染
+    const { cardDetailsOf } = await import("../engine/cards/actions");
+    const card = cardDetailsOf(m);
+    const { cardToMarkdown } = await import("../../shared/cards/text.ts");
+    const content = card ? cardToMarkdown(card.card) : String(m!.content || "").trim();
     if (!content) fail(400, "这条消息没有文字内容");
-    const name = b.name || messageAssetName(s.name, content, Date.now()) || "保存的消息";
-    const a = await createAsset(ctx, "message", name, { content, sessionId: s.id, entryId: b.entryId, agentId: s.agentId }, { parentId: b.parentId ?? null });
+    const name = b.name || (card ? card.card.title : messageAssetName(s.name, content, Date.now())) || "保存的消息";
+    const a = await createAsset(ctx, "message", name, { content, sessionId: s.id, entryId: b.entryId, agentId: s.agentId, ...(card ? { card: { card: card.card, verification: card.verification } } : {}) }, { parentId: b.parentId ?? null });
     await audit(ctx, "asset.message.save", a.id, { sessionId: s.id });
     h.send(res, await presentOne(ctx, a), 201);
     return true;

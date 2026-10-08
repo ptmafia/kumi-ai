@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useActionCardInView } from "./useActionCardInView";
 import { Activity, ArrowDown, CircleAlert, Lock, MessageSquareOff, MoreHorizontal, Share2 } from "lucide-react";
 import type { Bootstrap } from "../../../shared/types";
 import { EmptyState } from "@/components/EmptyState";
@@ -44,6 +45,8 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
   // M9：稳定引用，资产分栏的 Esc 监听不随每个流式 token 重新注册
   const closeArtifact = useCallback(() => setOpen(null), []);
   const { atBottom, scrollToBottom } = useStickToBottom(scrollEl);
+  // 确认卡 / 提问卡的按钮栏吸在底部时，不让「回到最新」盖住它
+  const actionCardInView = useActionCardInView(scrollEl);
 
   if (c.status === "notFound")
     return (
@@ -154,7 +157,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
           />
         </div>
         <div className="relative shrink-0 px-6 pb-4">
-          {!atBottom && (
+          {!atBottom && !actionCardInView && (
             <Button variant="secondary" size="sm" className="absolute -top-10 left-1/2 -translate-x-1/2" onClick={scrollToBottom}>
               <ArrowDown />
               {t("回到最新")}

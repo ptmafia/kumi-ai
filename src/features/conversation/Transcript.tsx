@@ -12,18 +12,20 @@ import type { DetectedArtifact } from "@/lib/artifact";
 import { cn } from "@/lib/utils";
 import { CircleAlert } from "lucide-react";
 import { ApprovalCard } from "./ApprovalCard";
-import { connectionNeeds, failedPublishes, failureNotice, firstSentence, integrationCards } from "./model";
+import { connectionNeeds, failureNotice, integrationCards } from "./model";
 import type { ApprovalSummary } from "./approvalSummary";
-import { ArtifactCard, FileArtifactCard, PreviewCard } from "./ArtifactCard";
-import { AppPublishedCard } from "../apps/AppPublishedCard";
-import { IntegrationCard, NeedsConnectionCard } from "./IntegrationCard";
-import { go } from "@/app/useRoute";
-import { ASSET_KIND_LABEL, assetKind, type Asset } from "../assets/model";
+import { ArtifactCard } from "./ArtifactCard";
+import { stepCards, type StepCardEnv } from "../cards/registry";
+import { CardView } from "../cards/CardView";
+import { CardEnvContext, type CardEnv } from "../cards/CardImage";
+import type { CardActionState } from "../../../shared/card-action";
+import type { CardDetails } from "../../../shared/cards/types";
+import { cardToMarkdown } from "../../../shared/cards/text";
 import type { OpenArtifact } from "./ArtifactSplit";
 import type { ApprovalDecision } from "./flows";
 import type { ReferenceRef } from "./references";
 import { AgentByline, AssistantText, Thinking, UserMessage } from "./Messages";
-import { InterruptedItem, NoticeLine, PublishFailedCard, ReconnectingLine, RunErrorItem } from "./Notices";
+import { InterruptedItem, NoticeLine, ReconnectingLine, RunErrorItem } from "./Notices";
 import { StepGroup } from "./Steps";
 import type { PendingApproval, Turn, TurnItem } from "./types";
 import { MessageBoundary } from "@/components/Boundary";
@@ -99,6 +101,10 @@ export type TranscriptData = {
   onEvalRun?: (runId: string, answer: string, mode: "evaluate" | "addToSet") => void;
   /** 已经存进资产库的消息：entryId → assetId（存过的显示「已保存」，点了打开它） */
   savedMessages?: ReadonlyMap<string, string>;
+  /** 卡片上的 reply 按钮（交互卡片 §3.6）：把卡片状态连同按钮发给 Agent；undefined 时卡片只读 */
+  onCardAction?: (stepId: string, actionId: string, state: CardActionState) => Promise<boolean>;
+  /** 卡片里外链图片经服务端代取要用会话 id */
+  sessionId?: string;
 };
 
 export type TranscriptProps = TranscriptData & {
@@ -126,7 +132,17 @@ export function rawTextOf(i: TurnItem): string {
       return i.steps.map((s) => `${s.name}${s.argsSummary ? ` · ${s.argsSummary}` : ""}`).join("\n");
     case "approvals":
       return i.approvals.map((a) => `${a.name} ${JSON.stringify(a.args ?? {})}`).join("\n");
+    case "card": {
+      const d = cardDetailsOf(i.step);
+      return d ? cardToMarkdown(d.card) : i.step.name;
+    }
   }
+}
+
+/** show_card 步骤的卡片（details.kind=card 且没出错）；没有就返回 null */
+export function cardDetailsOf(s: { status: string; details?: unknown }): CardDetails | null {
+  const d = s.details as CardDetails | undefined;
+  return s.status === "done" && d && d.kind === "card" && d.card ? d : null;
 }
 
 const bytesOf = (s: string) => new Blob([s]).size;
@@ -156,6 +172,7 @@ type TurnCallbacks = {
   retryPublish: () => void;
   saveMessage?: (entryId: string) => void;
   evalRun?: (runId: string, answer: string, mode: "evaluate" | "addToSet") => void;
+  cardAction?: (stepId: string, actionId: string, state: CardActionState) => Promise<boolean>;
 };
 
 type TurnViewProps = {
@@ -197,7 +214,6 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
   const needs = connectionNeeds(t);
   const cards = integrationCards(t);
   const failNote = failureNotice(t);
-  const publishFails = failedPublishes(t);
   const lastTextId = [...t.items].reverse().find((i) => i.type === "text" && !i.streaming)?.id;
   const isSaved = (content: string) => !!artifacts.loading || artifacts.sessionArtifacts.some((r) => contentOf(r) === content);
   const card = (title: string, content: string, key: string) => (
@@ -210,85 +226,48 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
       onOpen={() => cb.openArtifact({ title, content })}
     />
   );
+  const stepEnv: StepCardEnv = {
+    isLast: v.isLast,
+    turnRunning: t.running,
+    running: v.running,
+    canEdit,
+    canConfigure: v.canConfigure,
+    canRetry: v.canRetryConnected,
+    activeArtifact: v.activeArtifact,
+    artifacts,
+    liveStepIds: v.liveStepIds,
+    integrations: cards,
+    needs,
+    openArtifact: cb.openArtifact,
+    downloadAsset: cb.downloadAsset,
+    retryConnected: cb.retryConnected,
+    retryPublish: cb.retryPublish,
+  };
   const renderItem = (i: TurnItem) => {
     switch (i.type) {
       case "steps":
         return (
           <Fragment key={i.id}>
             <StepGroup steps={i.steps} live={t.running} />
-            {i.steps
-              .filter((s) => s.preview)
-              .map((s) => (
-                <PreviewCard
-                  key={`${i.id}-${s.id}-preview`}
-                  title={s.preview!.title}
-                  url={s.preview!.url}
-                  active={v.activeArtifact === s.preview!.url}
-                  onOpen={() => cb.openArtifact({ title: s.preview!.title, content: "", url: s.preview!.url })}
-                />
-              ))}
-            {cards
-              .filter((c) => i.steps.some((s) => s.id === c.stepId))
-              .map((c) => (
-                // 「发布…」「绑定到 Agent…」改的是配置：成员（K-23）能运行会话但不能改配置，不显示
-                <IntegrationCard key={`${i.id}-${c.stepId}-integration`} integration={c.integration} canBind={canEdit && v.canConfigure} />
-              ))}
-            {publishFails
-              .filter((f) => i.steps.some((s) => s.id === f.id))
-              .map((f) => (
-                <PublishFailedCard
-                  key={`${i.id}-${f.id}-publish-failed`}
-                  reason={firstSentence(f.result)}
-                  onRetry={v.isLast && v.canRetryConnected && !t.running ? () => cb.retryPublish() : undefined}
-                />
-              ))}
-            {needs
-              .filter((n) => i.steps.some((s) => s.id === n.stepId))
-              .map((n) => (
-                <NeedsConnectionCard
-                  key={`${i.id}-${n.stepId}-needs`}
-                  integration={n.integration}
-                  kind={n.kind}
-                  onRetry={v.isLast && v.canRetryConnected && !t.running ? () => cb.retryConnected(n.integration.name) : undefined}
-                />
-              ))}
-            {i.steps
-              .filter((s) => s.artifactId)
-              .map((s) => {
-                const r = artifacts.byId.get(s.artifactId!);
-                if (r && (r.data as ArtifactConfig).format === "app")
-                  return (
-                    <AppPublishedCard
-                      key={`${i.id}-${s.id}`}
-                      assetId={r.id}
-                      name={r.name}
-                      url={(r.data as ArtifactConfig).url ?? ""}
-                      version={s.artifactVersion}
-                      canEdit={canEdit}
-                    />
-                  );
-                if (r && (r.data as ArtifactConfig).format === "file")
-                  return (
-                    <FileArtifactCard
-                      key={`${i.id}-${s.id}`}
-                      name={r.name}
-                      kindLabel={ASSET_KIND_LABEL[assetKind(r as Asset)]}
-                      size={(r.data as ArtifactConfig).size ?? 0}
-                      onOpen={() => go({ name: "asset", assetId: r.id })}
-                      onDownload={() => cb.downloadAsset(r.id, (r.data as ArtifactConfig).fileName ?? r.name)}
-                    />
-                  );
-                if (r) return card(r.name, contentOf(r), `${i.id}-${s.id}`);
-                // M5：运行中、刚在本页创建的、或会话的产出还没读回来——正在载入；其余情况是资产已经不在了
-                const loading = v.running || v.liveStepIds.has(s.id) || !!artifacts.loading;
-                return (
-                  <p key={`${i.id}-${s.id}`} className="m-0 text-caption text-ink-3">
-                    {loading ? tr("资产已创建，正在载入…") : tr("资产已删除或不可用")}
-                  </p>
-                );
-              })}
+            {stepCards(i.steps, stepEnv)}
           </Fragment>
         );
+      case "card": {
+        const s = i.step;
+        const details = cardDetailsOf(s);
+        // 卡片还没出结果、出错或被停止：按普通步骤显示（失败原因在步骤里）
+        if (!details) return <StepGroup key={i.id} steps={[s]} live={t.running} />;
+        return (
+          <div key={i.id} data-step-id={s.id}>
+            <CardView
+              details={details}
+              onAction={canEdit && cb.cardAction ? (actionId, state) => cb.cardAction!(s.id, actionId, state) : undefined}
+              onSave={cb.saveMessage && s.resultEntryId ? () => cb.saveMessage!(s.resultEntryId!) : undefined}
+              saved={!!(s.resultEntryId && v.savedMessages?.has(s.resultEntryId))}
+            />
+          </div>
+        );
+      }
       case "text": {
         const art = i.streaming ? null : (artifacts.inText.get(i.id) ?? null);
         return (
@@ -417,14 +396,17 @@ export function Transcript(p: TranscriptProps) {
       retryPublish: () => latest.current.onRetryPublish?.(),
       saveMessage: p.onSaveMessage ? (id) => latest.current.onSaveMessage?.(id) : undefined,
       evalRun: p.onEvalRun ? (runId, answer, mode) => latest.current.onEvalRun?.(runId, answer, mode) : undefined,
+      cardAction: p.onCardAction ? (stepId, actionId, state) => latest.current.onCardAction?.(stepId, actionId, state) ?? Promise.resolve(false) : undefined,
     }),
     [],
   );
   const isSaved = (content: string) => !!artifacts.loading || artifacts.sessionArtifacts.some((r) => contentOf(r) === content);
   const branchOps = canEdit && !p.running && !p.archived;
 
+  const cardEnv = useMemo<CardEnv>(() => ({ sessionId: p.sessionId, readOnly: !canEdit || !!p.archived, onOpenStep: openStep }), [p.sessionId, canEdit, p.archived]);
   return (
-    <div className={cn("flex flex-col", LAYOUT[p.variant])}>
+    <CardEnvContext.Provider value={cardEnv}>
+    <div className={cn("flex flex-col", LAYOUT[p.variant])} data-transcript={p.variant}>
       {turns.map((t) => (
         <TurnView
           key={t.id}
@@ -487,5 +469,12 @@ export function Transcript(p: TranscriptProps) {
         </div>
       )}
     </div>
+    </CardEnvContext.Provider>
   );
+}
+
+/** 卡片底部的出处：滚到会话里那一步（步骤在折叠的步骤组里时滚到这一组） */
+function openStep(stepId: string) {
+  const el = document.querySelector(`[data-step-id="${CSS.escape(stepId)}"]`) ?? document.querySelector(`[data-step-group-ids~="${CSS.escape(stepId)}"]`);
+  el?.scrollIntoView({ behavior: "smooth", block: "center" });
 }

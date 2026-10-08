@@ -105,6 +105,7 @@ import {
 } from "./engine/wiring";
 import { openSessionStore, deleteSessionStorage } from "./engine/sessions";
 import { readSessionDetail, readEntryImage, historyWindow, subRunsFor } from "./engine/session-read";
+import { cardActionInput } from "./engine/cards/actions";
 import { builtinSkillCommands } from "./engine/builtin-skills";
 import { registerBuild } from "./engine/apps/builds";
 import { log } from "./log";
@@ -362,6 +363,23 @@ async function activePublicLinkCount(workspaceId: string): Promise<number> {
 
 /** 系统集成的 OAuth 回调地址：发起授权与界面显示都用它（KUMI_PUBLIC_URL 优先，否则按请求的 Host） */
 const integrationRedirectUri = (req: IncomingMessage) => `${publicBaseUrl(req)}/api/integrations/oauth/callback`;
+
+/** 卡片动作的请求体（shared/card-action.ts）：状态里的 id 由服务端按卡片校验 */
+const cardActionSchema = z
+  .object({
+    stepId: z.string().min(1).max(200),
+    actionId: z.string().min(1).max(64),
+    state: z
+      .object({
+        selected: z.array(z.string().max(64)).max(200).optional(),
+        scores: z.record(z.number()).optional(),
+        comments: z.record(z.string().max(2000)).optional(),
+        decisions: z.record(z.enum(["accept", "ignore"])).optional(),
+      })
+      .strict()
+      .default({}),
+  })
+  .strict();
 
 export async function handleApi(req: IncomingMessage, res: ServerResponse) {
   try {
@@ -1220,6 +1238,19 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         res.end(bytes);
         return;
       }
+      // 卡片与确认卡里的外链图片：服务端代取本会话出现过的 https 图片（server/engine/cards/images.ts）
+      if (method === "GET" && parts[2] === "card-image" && parts.length === 3) {
+        const { fetchCardImage } = await import("./engine/cards/images");
+        const img = await fetchCardImage(ctx, s.id, url.searchParams.get("url") || "");
+        res.writeHead(200, {
+          "Content-Type": img.mimeType,
+          "Content-Length": img.bytes.byteLength,
+          "Cache-Control": "private, max-age=3600",
+          "Content-Security-Policy": "sandbox; default-src 'none'",
+        });
+        res.end(img.bytes);
+        return;
+      }
       if (method === "GET" && parts[2] === "entries" && parts[3] && parts[4] === "images" && parts[5]) {
         const idx = Number(parts[5]);
         if (!Number.isInteger(idx) || idx < 0) fail(400, "图片序号无效");
@@ -1362,8 +1393,10 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
               references: z.array(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)).max(REFERENCE_MAX_COUNT).optional(),
               // 这一条消息的推理深度（覆盖 Agent 的设置；模型连接不支持推理时忽略）
               reasoningLevel: z.enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"]).optional(),
+              // 卡片动作（交互卡片 §3.6）：用户在卡片上的选择连同按钮发给 Agent；input 可以补一句话
+              cardAction: cardActionSchema.optional(),
             })
-            .refine((v) => [v.input, v.skill, v.template].filter((x) => x !== undefined).length >= 1, {
+            .refine((v) => [v.input, v.skill, v.template, v.cardAction].filter((x) => x !== undefined).length >= 1, {
               message: msg("需要 input、skill 或 template 之一"),
             })
             .refine((v) => !(v.skill && v.template) && !(v.input && v.template), {
@@ -1375,6 +1408,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             // 预上传的附件（attachments）与引用（references）三种形态都能带；base64 的 images / files 只能配合普通消息
             .refine((v) => (!v.images?.length && !v.files?.length) || (v.input !== undefined && !v.skill && !v.template), {
               message: msg("images / files 只能配合 input 使用"),
+            })
+            .refine((v) => !v.cardAction || (!v.skill && !v.template && !v.images?.length && !v.files?.length && !v.attachments?.length && !v.references?.length), {
+              message: msg("卡片动作只能单独发送，或带一句补充说明"),
             }),
           // 附件合计上限 40 MB，base64 膨胀后约 54 MB
           await json(req, 60 * 1024 * 1024),
@@ -1384,7 +1420,10 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           ...(b.references?.length ? { referenceIds: b.references } : {}),
           ...(b.reasoningLevel ? { reasoningLevel: b.reasoningLevel } : {}),
         };
-        const request: RunRequest = b.template
+        const cardText = b.cardAction ? await cardActionInput(ctx, s.id, b.cardAction, b.input, requestLocale(req)) : null;
+        const request: RunRequest = cardText !== null
+          ? { kind: "prompt", text: cardText, ...extras }
+          : b.template
           ? { kind: "template", name: b.template, ...(b.args ? { args: b.args } : {}), ...extras }
           : b.skill
             ? { kind: "skill", name: b.skill, ...(b.input ? { additionalInstructions: b.input } : {}), ...extras }
@@ -1424,15 +1463,23 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         return send(res, (await cancelKumiRun(ctx, r.id)));
       if (method === "POST" && parts[2] === "steer") {
         const b = parse(
-          z.object({
-            input: z.string().trim().min(1).max(4000),
-            mode: z.enum(["steer", "followUp", "nextRun"]).optional(),
-          }),
+          z
+            .object({
+              input: z.string().trim().min(1).max(4000).optional(),
+              mode: z.enum(["steer", "followUp", "nextRun"]).optional(),
+              // 运行中点了卡片按钮：排进 nextRun（本次运行结束后作为新一轮开始）
+              cardAction: cardActionSchema.optional(),
+            })
+            .refine((v) => v.input !== undefined || v.cardAction !== undefined, { message: msg("需要 input 或 cardAction") }),
           await json(req, 20000),
         );
+        if (b.cardAction) {
+          const text = await cardActionInput(ctx, r.sessionId, b.cardAction, b.input, requestLocale(req));
+          return send(res, await steerKumiRun(ctx, r.id, text, "nextRun"));
+        }
         return send(
           res,
-          await steerKumiRun(ctx, r.id, b.input, b.mode ?? "steer"),
+          await steerKumiRun(ctx, r.id, b.input!, b.mode ?? "steer"),
         );
       }
       if (method === "GET" && parts[2] === "spans") return send(res, { spans: await readSpans(ctx, r.id) });
@@ -1463,6 +1510,10 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             ...a,
             args: hide(JSON.parse(a.args)),
             result: a.result ? hide(JSON.parse(a.result)) : null,
+            // 交互卡片：预览快照（写入时已脱敏）、修改后执行的参数、问题的回答
+            preview: a.preview ? JSON.parse(a.preview) : null,
+            editedArgs: a.editedArgs ? hide(JSON.parse(a.editedArgs)) : null,
+            answer: a.answer ? hide(JSON.parse(a.answer)) : null,
           })),
         });
       }
@@ -1684,10 +1735,12 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         z.object({
           approved: z.boolean(),
           reason: z.string().max(500).default(""),
+          // 修改后执行（交互卡片 §3.7.3）：用户在确认卡上改过的参数，只在 approved 时有效
+          args: z.record(z.unknown()).optional(),
         }),
-        await json(req, 5000),
+        await json(req, 2 * 1024 * 1024),
       );
-      const decided = await decideKumiAction(ctx, parts[1], b.approved, b.reason);
+      const decided = await decideKumiAction(ctx, parts[1], b.approved, b.reason, b.args);
       return send(res, decided.message ? { ...decided, message: translate(requestLocale(req), decided.message) } : decided);
     }
     fail(404, "接口不存在");

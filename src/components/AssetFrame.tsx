@@ -13,11 +13,20 @@ import { cn } from "@/lib/utils";
  * 资产在外壳里那层 iframe，自我导航按外壳的 frame-src 检查，任何外部地址（含 E2B）都去不了。
  * 两处都由 tests/artifact-sandbox.test.ts 在真实 Chrome 里守着。
  */
-export function AssetFrame({ title, content, className }: { title: string; content: string; className?: string }) {
+export function AssetFrame({ title, content, className, scripts = true }: { title: string; content: string; className?: string; scripts?: boolean }) {
+  // 无脚本模式（交互卡片里的邮件 HTML，spec 2026-10-08-interactive-ui-design §3.4.3）：sandbox 不带 allow-scripts，
+  // 邮件里的脚本不执行、表单不能提交、不能导航顶层；CSP 只放行内联样式与 data: 图片（外部图片由调用方换成 data: 后才显示）。
+  if (!scripts) return <iframe title={title} sandbox="" srcDoc={staticDocHtml(content)} className={cn("block size-full border-0 bg-surface", className)} />;
   // 外壳：srcdoc 是 assetWindowHtml（自带 frame-src 'none'、零脚本），资产在它里面那层 iframe。
   // 主应用的 frame-src 放行了 E2B 预览域名（项目预览要内嵌），资产的自我导航因此改由外壳的 frame-src 挡；
   // 外层也只给 allow-scripts（沙箱标志会传给内层，不给的话内层脚本也跑不了）。
   return <iframe title={title} sandbox="allow-scripts" srcDoc={assetWindowHtml(title, content)} className={cn("block size-full border-0 bg-surface", className)} />;
+}
+
+/** 无脚本模式的文档：最前面插一条 CSP（不加载任何外部资源、不执行脚本、不提交表单） */
+export function staticDocHtml(content: string): string {
+  const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'">`;
+  return /<head[^>]*>/i.test(content) ? content.replace(/<head[^>]*>/i, (m) => m + csp) : `<!doctype html><html><head><meta charset="utf-8">${csp}</head><body>${content}</body></html>`;
 }
 
 const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");

@@ -8,6 +8,9 @@ import {
   sessionActionDisabledReason,
   sessionMenuReasons,
   DEBUG_PREFIX,
+  activityChanged,
+  pendingApprovalCount,
+  nextPendingSession,
 } from "../src/app/sessions.ts";
 import { searchEverything } from "../src/app/search.ts";
 import { createLatestGate } from "../src/app/gate.ts";
@@ -51,21 +54,40 @@ test("groupSessionsByDate 按 limit 截断总条数", () => {
   assert.equal(groupSessionsByDate(many, NOW, 30).flatMap((g) => g.items).length, 30);
 });
 
-test("sessionBadges：运行中、待审批、调试", () => {
-  const runs = [{ id: "r1", status: "awaiting_approval" }, { id: "r2", status: "running" }] as any;
-  assert.deepEqual(sessionBadges(s("a", 1, { activeRun: "r1" }), runs), { running: true, awaitingApproval: true, debug: false });
-  assert.deepEqual(sessionBadges(s("b", 1, { activeRun: "r2" }), runs), { running: true, awaitingApproval: false, debug: false });
-  assert.deepEqual(sessionBadges(s("c", 1, { name: "改过名的", kind: "debug" }), runs), { running: false, awaitingApproval: false, debug: true }, "调试看类型，不看名字");
-  assert.equal(sessionBadges(s("e", 1, { name: DEBUG_PREFIX + "助手", kind: "conversation" }), runs).debug, false);
-  // activeRun 指向的运行不在 bootstrap 最近 100 条里：只算运行中
-  assert.deepEqual(sessionBadges(s("d", 1, { activeRun: "gone" }), runs), { running: true, awaitingApproval: false, debug: false });
+test("sessionBadges：运行中、待审批（看列表给的运行状态）、调试（看类型）", () => {
+  assert.deepEqual(sessionBadges(s("a", 1, { activeRun: "r1", activeRunStatus: "awaiting_approval" })), { running: true, awaitingApproval: true, debug: false });
+  assert.deepEqual(sessionBadges(s("b", 1, { activeRun: "r2", activeRunStatus: "running" })), { running: true, awaitingApproval: false, debug: false });
+  assert.deepEqual(sessionBadges(s("c", 1, { name: "改过名的", kind: "debug" })), { running: false, awaitingApproval: false, debug: true }, "调试看类型，不看名字");
+  assert.equal(sessionBadges(s("e", 1, { name: DEBUG_PREFIX + "助手", kind: "conversation" })).debug, false);
+  // 运行状态没给（刚开始运行、列表还没刷新）：只算运行中
+  assert.deepEqual(sessionBadges(s("d", 1, { activeRun: "gone" })), { running: true, awaitingApproval: false, debug: false });
 });
 
-test("shouldPoll：只有「当前没在看的会话」有运行时才轮询", () => {
+test("shouldPoll：只有「当前没在看的会话」有运行时才轮询（看运行中的会话列表）", () => {
   assert.equal(shouldPoll([s("a", 1, { activeRun: "r" })], "a"), false);
   assert.equal(shouldPoll([s("a", 1, { activeRun: "r" })], null), true);
-  assert.equal(shouldPoll([s("a", 1), s("b", 1, { activeRun: "r" })], "a"), true);
-  assert.equal(shouldPoll([s("a", 1)], null), false);
+  assert.equal(shouldPoll([s("a", 1, { activeRun: "r" }), s("b", 1, { activeRun: "r2" })], "a"), true);
+  assert.equal(shouldPoll([], null), false);
+});
+
+test("activityChanged：运行中的会话增减、运行换了、状态变了才算变化（这时再刷新「最近」）", () => {
+  const a = [s("a", 1, { activeRun: "r1", activeRunStatus: "running" })];
+  assert.equal(activityChanged(a, [s("a", 1, { activeRun: "r1", activeRunStatus: "running" })]), false);
+  assert.equal(activityChanged(a, [s("a", 1, { activeRun: "r1", activeRunStatus: "awaiting_approval" })]), true);
+  assert.equal(activityChanged(a, [s("a", 1, { activeRun: "r2", activeRunStatus: "running" })]), true);
+  assert.equal(activityChanged(a, []), true);
+  assert.equal(activityChanged([], []), false);
+});
+
+test("待确认：数量与「点了去哪」都看运行中会话的运行状态", () => {
+  const active = [
+    s("old", 1, { activeRun: "r1", activeRunStatus: "awaiting_approval" }),
+    s("new", 5, { activeRun: "r2", activeRunStatus: "awaiting_approval" }),
+    s("run", 9, { activeRun: "r3", activeRunStatus: "running" }),
+  ];
+  assert.equal(pendingApprovalCount(active), 2);
+  assert.equal(nextPendingSession(active)?.id, "new");
+  assert.equal(nextPendingSession([]), null);
 });
 
 test("sessionMenuActions：查看者只能导出；已归档的显示取消归档", () => {
@@ -100,31 +122,23 @@ test("sessionMenuReasons：同一句禁用原因只在最后一个用到它的�
   assert.ok(sessionMenuReasons(["rename", "export", "archive", "delete"], s("b", 1)).every((r) => r.reason === null && r.noteUnder === null));
 });
 
-test("searchEverything：不区分大小写；会话优先未归档；Agent 按名称或描述匹配", () => {
+test("searchEverything：不区分大小写；Agent 按名称或描述匹配（会话走服务端搜索，见 search-dialog.test.ts）", () => {
   const data = {
-    sessions: [s("落地页诊断", 3, { archived: 1 }), s("落地页复盘", 2), s("周报", 1)],
     resources: [
       { id: "a1", kind: "agent", name: "Landing 助手", data: { description: "", status: "ready" } },
       { id: "a2", kind: "agent", name: "周报生成器", data: { description: "汇总落地页数据", status: "ready" } },
       { id: "t1", kind: "tool", name: "落地页工具", data: {} },
     ],
   } as any;
-  const r = searchEverything(data, "落地页");
-  assert.deepEqual(r.sessions.map((x) => x.id), ["落地页复盘", "落地页诊断"]);
-  assert.deepEqual(r.agents.map((x) => x.id), ["a2"]);
+  assert.deepEqual(searchEverything(data, "落地页").agents.map((x) => x.id), ["a2"]);
   assert.deepEqual(searchEverything(data, "landing").agents.map((x) => x.id), ["a1"]);
 });
 
-test("searchEverything：空查询返回最近 5 个未归档会话与全部 Agent（最多 6 个）", () => {
-  const data = {
-    sessions: Array.from({ length: 8 }, (_, i) => s("s" + i, 100 - i)),
-    resources: Array.from({ length: 9 }, (_, i) => ({ id: "a" + i, kind: "agent", name: "A" + i, data: { status: "ready" } })),
-  } as any;
-  const r = searchEverything(data, "  ");
-  assert.equal(r.sessions.length, 5);
-  assert.equal(r.agents.length, 6);
+test("searchEverything：空查询给 Agent（最多 6 个）；草稿只列我能编辑的", () => {
+  const data = { resources: Array.from({ length: 9 }, (_, i) => ({ id: "a" + i, kind: "agent", name: "A" + i, data: { status: "ready" } })) } as any;
+  assert.equal(searchEverything(data, "  ").agents.length, 6);
   // 草稿只列我能编辑的（发布规范）：只能查看的看不到草稿
-  const drafts = { sessions: [], resources: [{ id: "d1", kind: "agent", name: "D1", permission: "view", data: {} }, { id: "d2", kind: "agent", name: "D2", permission: "edit", data: {} }] } as any;
+  const drafts = { resources: [{ id: "d1", kind: "agent", name: "D1", permission: "view", data: {} }, { id: "d2", kind: "agent", name: "D2", permission: "edit", data: {} }] } as any;
   assert.deepEqual(searchEverything(drafts, "").agents.map((x) => x.id), ["d2"]);
 });
 

@@ -211,9 +211,13 @@ export type Session = {
   appRef?: string | null;
   /** 会话类型（shared/session-kind.ts），建会话时写入 */
   kind: SessionKind;
-  /** 最后一条消息的摘要（会话列表、搜索用） */
+  /** 最后一次提问的摘要（会话列表、搜索用） */
   lastPreview?: string | null;
+  /** 运行中的会话：当前运行的状态（awaiting_approval = 等人确认）；列表接口与 bootstrap 给出 */
+  activeRunStatus?: string | null;
 };
+/** GET /sessions 的一页 */
+export type SessionPage = { items: Session[]; nextCursor: string | null; total?: number };
 export type ChatMessage = {
   id: string;
   role: string;
@@ -264,8 +268,15 @@ export type Bootstrap = {
   workspaces: Workspace[];
   workspace: Workspace;
   resources: Resource[];
-  sessions: Session[];
-  runs: Run[];
+  /**
+   * 侧边栏「最近」：真实会话（kind = conversation）、未归档、按最近活动取 30 个（规模化审查 S-04）。
+   * 会话不再全量下发：全部会话、⌘K 走 GET /sessions（服务端分页、筛选、搜索）。
+   */
+  recentSessions: Session[];
+  /** 正在运行的会话（任何类型，自己看得到的），带 activeRunStatus：待确认数、轮询、Agent 能否删除据此判断 */
+  activeSessions: Session[];
+  /** 近 7 天每个 Agent 的顶层运行次数（只数自己看得到的会话）：Agent 列表的「近 7 天 n 次运行」 */
+  agentRuns7d: Record<string, number>;
   settings: {
     /** 执行服务模式：external = 自建执行服务（URL + Token）；e2b = 内置 E2B（API Key + 模板）；cloudflare = 平台内置的 Cloudflare 沙箱 */
     sandboxMode: "external" | "e2b" | "cloudflare";

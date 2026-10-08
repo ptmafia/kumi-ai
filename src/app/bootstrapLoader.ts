@@ -56,8 +56,10 @@ export function createBootstrapLoader(deps: BootstrapLoaderDeps) {
   let inFlightSince = 0;
   let waiters: Waiter[] = [];
   let ready = false;
+  let current: Bootstrap | null = null;
   const setState = (st: AppState) => {
     ready = st.status === "ready";
+    current = st.status === "ready" ? st.data : null;
     deps.onState(st);
   };
 
@@ -140,5 +142,14 @@ export function createBootstrapLoader(deps: BootstrapLoaderDeps) {
     }
   }
 
-  return { refresh, init };
+  /**
+   * 5. patch(fn)：已进入应用时就地改数据，不发请求（运行中轮询合并 GET /sessions/active 的轻量结果）；
+   *    还没进入应用时什么都不做。在途请求晚到时照常覆盖（那是更完整的数据）。
+   */
+  function patch(fn: (b: Bootstrap) => Bootstrap): void {
+    if (current) setState({ status: "ready", data: fn(current) });
+  }
+  const data = () => current;
+
+  return { refresh, init, patch, data };
 }

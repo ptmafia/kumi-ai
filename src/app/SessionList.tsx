@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import type { Role } from "./permissions";
 import { SessionBadges } from "./SessionBadges";
 import { SessionActionItems, useSessionActions } from "./sessionActions";
-import { groupSessionsByDate, recentSessions, sessionBadges, sessionDisplayName, type SessionAction } from "./sessions";
+import { groupSessionsByDate, sessionBadges, sessionDisplayName, type SessionAction } from "./sessions";
 import { go } from "./useRoute";
 import type { Route } from "./routes";
 import { t } from "@/lib/i18n";
@@ -22,9 +22,13 @@ export function SessionList({
   route: Route;
   refresh: () => Promise<void>;
 }) {
-  const groups = useMemo(() => groupSessionsByDate(recentSessions(data.sessions), Date.now()), [data.sessions]);
+  // 「最近」= bootstrap 的 recentSessions：服务端按类型取的真实会话（未归档、最近 30 个），评估 / 调试会话再多也挤不掉
+  const groups = useMemo(() => groupSessionsByDate(data.recentSessions, Date.now()), [data.recentSessions]);
   const currentId = route.name === "chat" ? route.sessionId : null;
   const { run, dialogs } = useSessionActions({ data, refresh, currentSessionId: currentId });
+  // 运行状态以运行中的会话（轮询更新）为准：「最近」只在运行开始 / 结束时刷新
+  const active = useMemo(() => new Map(data.activeSessions.map((s) => [s.id, s])), [data.activeSessions]);
+  const liveOf = (s: Session): Session => active.get(s.id) ?? { ...s, activeRun: null };
   const agents = useMemo(() => new Map(data.resources.filter((r) => r.kind === "agent").map((r) => [r.id, r as Resource<AgentConfig>])), [data.resources]);
 
   return (
@@ -46,7 +50,7 @@ export function SessionList({
               session={s}
               agent={agents.get(s.agentId)}
               active={s.id === currentId}
-              badges={sessionBadges(s, data.runs)}
+              badges={sessionBadges(liveOf(s))}
               role={data.workspace.role}
               onAction={(a) => run(a, s)}
             />

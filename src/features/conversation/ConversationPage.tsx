@@ -38,7 +38,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
   /** 会话也是资产：分享给成员查看或一起继续 */
   const [sharing, setSharing] = useState(false);
   const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
-  const actions = useSessionActions({ data, refresh, currentSessionId: sessionId });
+  const actions = useSessionActions({ data, refresh, currentSessionId: sessionId, onChanged: (id, p) => id === sessionId && c.patchSession(p) });
   // M9：稳定引用，资产分栏的 Esc 监听不随每个流式 token 重新注册
   const closeArtifact = useCallback(() => setOpen(null), []);
   const { atBottom, scrollToBottom } = useStickToBottom(scrollEl);

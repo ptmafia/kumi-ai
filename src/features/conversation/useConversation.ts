@@ -356,7 +356,8 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   const imageSrc = useEntryImages(sessionId, turns);
   const fileSrc = useUploadPreviews(sessionId, turns, localPreviews);
 
-  const bootSession = data.sessions.find((s) => s.id === sessionId);
+  // bootstrap 只带「最近」与运行中的会话：不在里面的（更早的、调试会话）以本页加载的那份为准，改名 / 归档经 patchSession 就地更新
+  const bootSession = data.activeSessions.find((s) => s.id === sessionId) ?? data.recentSessions.find((s) => s.id === sessionId);
   const bootName = bootSession?.name;
   useEffect(() => {
     if (staleBootName !== null && bootName !== staleBootName) setStaleBootName(null);
@@ -555,6 +556,8 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     cancelQueued,
     setDraft,
     rename,
+    /** 会话菜单改名 / 归档后就地更新本页的会话（不等重新加载） */
+    patchSession: (p: Partial<Pick<Session, "name" | "archived">>) => setDetail((d) => (d ? { ...d, session: { ...d.session, ...p } } : d)),
     reconnect,
   };
 }

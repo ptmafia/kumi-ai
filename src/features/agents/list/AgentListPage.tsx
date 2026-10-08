@@ -25,17 +25,15 @@ import { STATUS_LABEL } from "../model";
 import { AgentCard } from "./AgentCard";
 
 /** Agent 列表（spec §8）：搜索、已发布 / 草稿筛选、三列卡片。去掉了统计卡、快速开始卡、最近会话、虚线创建卡。 */
-export function AgentListPage({ data, refresh }: { data: Bootstrap; refresh: () => Promise<void> }) {
+export function AgentListPage({ data, refresh, q = "" }: { data: Bootstrap; refresh: () => Promise<void>; q?: string }) {
   // 权限判断统一走 permissions（M1 终审 M8 之后 src 里不再直接比较 role）
   const canEdit = canEditRole(data.workspace.role);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(q);
   const [status, setStatus] = useState<StatusFilter>("all");
   const agents = useMemo(() => data.resources.filter((r) => r.kind === "agent") as AgentResource[], [data.resources]);
   const counts = statusCounts(agents);
   const list = filterAgents(agents, { query, status });
   const actions = useAgentActions({ data, refresh });
-  const now = Date.now();
-  const runsTitle = data.runs.length >= 100 ? t("按最近 100 次运行统计，可能少算") : undefined;
   const create = canEdit ? (
     <Button onClick={() => go({ name: "agent", agentId: "new" })}>
       <Plus />
@@ -111,11 +109,10 @@ export function AgentListPage({ data, refresh }: { data: Bootstrap; refresh: () 
               key={a.id}
               agent={a}
               meta={agentMetaLine(a, data.resources)}
-              runsText={recentRunsText(recentRunCount(a.id, data.sessions, data.runs, now))}
-              runsTitle={runsTitle}
+              runsText={recentRunsText(recentRunCount(a.id, data.agentRuns7d ?? {}))}
               canEdit={canEdit}
               canStart={canRun(data.workspace.role)}
-              deleteBlockedReason={deleteBlockedReason(a.id, data.sessions)}
+              deleteBlockedReason={deleteBlockedReason(a.id, data.activeSessions)}
               onStart={() => go({ name: "home", agentId: a.id })}
               onOpen={() => go({ name: "agent", agentId: a.id })}
               onCopy={() => void actions.copy(a)}

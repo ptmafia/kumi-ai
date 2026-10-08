@@ -307,7 +307,7 @@ export function AgentEditorPage({ data, agentId, section, refresh }: { data: Boo
         copyLabel={form.dirty ? t("复制已保存的配置") : t("复制")}
         onDelete={original ? () => actions.askDelete(original) : undefined}
         onShare={original?.permission === "manage" ? () => setSharing(true) : undefined}
-        deleteBlockedReason={original ? deleteBlockedReason(original.id, data.sessions) : null}
+        deleteBlockedReason={original ? deleteBlockedReason(original.id, data.activeSessions) : null}
       />
       {!canEdit && (
         <PermissionNote className="mx-5 mt-3">{data.workspace.role === "member"

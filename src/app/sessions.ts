@@ -1,4 +1,4 @@
-import type { Run, Session } from "../../shared/types";
+import type { Session } from "../../shared/types";
 import type { Role } from "./permissions";
 import { t } from "@/lib/i18n";
 import { plainTitle } from "../../shared/session-title.ts";
@@ -9,9 +9,6 @@ export const sessionDisplayName = (s: Pick<Session, "name">): string => plainTit
 
 /** 调试会话的默认名称前缀（只是名字；类型看 kind，见 shared/session-kind.ts）。 */
 export const DEBUG_PREFIX = t(DEBUG_SESSION_SOURCE);
-
-/** 侧边栏「最近」只列真实会话：调试、评估、应用发起的会话不列（调试会话在 Agent 编辑页的调试面板和「全部会话 → 调试」里） */
-export const recentSessions = (sessions: Session[]): Session[] => sessions.filter((s) => sessionKind(s) === "conversation");
 
 export type SessionGroup = { label: string; items: Session[] };
 
@@ -35,28 +32,33 @@ export function groupSessionsByDate(sessions: Session[], now: number, limit = 30
 
 export type SessionBadges = { running: boolean; awaitingApproval: boolean; debug: boolean };
 
-export function sessionBadges(s: Session, runs: Run[]): SessionBadges {
-  const run = s.activeRun ? runs.find((r) => r.id === s.activeRun) : undefined;
+/** 运行中 / 等人确认看列表接口给的运行状态（activeRunStatus），调试看类型 */
+export function sessionBadges(s: Session): SessionBadges {
   return {
     running: !!s.activeRun,
-    awaitingApproval: run?.status === "awaiting_approval",
+    awaitingApproval: !!s.activeRun && s.activeRunStatus === "awaiting_approval",
     debug: sessionKind(s) === "debug",
   };
 }
 
-/** 正在等人确认的会话数（K-31：浏览器标签标题上提醒，离开页面也看得到） */
-export const pendingApprovalCount = (sessions: Pick<Session, "activeRun">[], runs: Pick<Run, "id" | "status">[]) =>
-  sessions.filter((s) => s.activeRun && runs.find((r) => r.id === s.activeRun)?.status === "awaiting_approval").length;
+const waiting = (s: Pick<Session, "activeRun" | "activeRunStatus">) => !!s.activeRun && s.activeRunStatus === "awaiting_approval";
+/** 正在等人确认的会话数（K-31：浏览器标签标题上提醒，离开页面也看得到）；active = bootstrap / 轮询给的运行中会话 */
+export const pendingApprovalCount = (active: Pick<Session, "activeRun" | "activeRunStatus">[]) => active.filter(waiting).length;
 /** 「待确认」点了去哪：最近一个在等人确认的会话（调试会话也算——它不在「最近」里，更需要这个入口） */
-export function nextPendingSession(sessions: Session[], runs: Pick<Run, "id" | "status">[]): Session | null {
-  const waiting = sessions.filter((s) => s.activeRun && runs.find((r) => r.id === s.activeRun)?.status === "awaiting_approval");
-  return waiting.sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? null;
+export function nextPendingSession(active: Session[]): Session | null {
+  return active.filter(waiting).sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? null;
 }
 export const titleWithPending = (base: string, n: number) => (n > 0 ? t("（{n} 项待确认）", { n }) + base : base);
 
-/** 当前正在看的会话走 SSE；只有别的会话有运行时，才需要靠轮询 bootstrap 更新侧栏状态（spec §5.4）。 */
-export function shouldPoll(sessions: Session[], currentSessionId: string | null): boolean {
-  return sessions.some((s) => !!s.activeRun && s.id !== currentSessionId);
+/** 当前正在看的会话走 SSE；只有别的会话有运行时，才需要轮询运行状态（spec §5.4，轻量接口 GET /sessions/active）。 */
+export function shouldPoll(active: Pick<Session, "id" | "activeRun">[], currentSessionId: string | null): boolean {
+  return active.some((s) => !!s.activeRun && s.id !== currentSessionId);
+}
+
+/** 两次轮询之间运行中的会话有没有变化（增减、换了运行、状态变了）：变了才刷新「最近」等 */
+export function activityChanged(prev: Pick<Session, "id" | "activeRun" | "activeRunStatus">[], next: Pick<Session, "id" | "activeRun" | "activeRunStatus">[]): boolean {
+  const key = (l: typeof prev) => l.map((s) => `${s.id}:${s.activeRun ?? ""}:${s.activeRunStatus ?? ""}`).sort().join("|");
+  return key(prev) !== key(next);
 }
 
 export type SessionAction = "rename" | "export" | "archive" | "unarchive" | "delete";

@@ -10,14 +10,14 @@ const { UserMenu } = await import("../src/app/UserMenu.tsx");
 const { ErrorBoundary } = await import("../src/app/ErrorBoundary.tsx");
 const { SessionBadges } = await import("../src/app/SessionBadges.tsx");
 
-const boot = (sessions: any[]) =>
-  ({ sessions, runs: [], resources: [], workspace: { id: "w", name: "工作空间", role: "owner" } }) as any;
+const boot = (recentSessions: any[], activeSessions: any[] = []) =>
+  ({ recentSessions, activeSessions, agentRuns7d: {}, resources: [], workspace: { id: "w", name: "工作空间", role: "owner" } }) as any;
 const session = (id: string, extra: any = {}) =>
   ({ id, agentId: "a", name: "会话 " + id, archived: 0, createdAt: 1, updatedAt: Date.now(), activeRun: null, ...extra }) as any;
 const noop = async () => {};
 
-test("侧栏会话列表：会话全部归档、分组为空时，「全部会话 ›」入口仍然在", () => {
-  const html = renderToStaticMarkup(h(SessionList, { data: boot([session("s1", { archived: 1 })]), route: { name: "home" }, refresh: noop }));
+test("侧栏会话列表：没有最近会话（全部归档了）、分组为空时，「全部会话 ›」入口仍然在", () => {
+  const html = renderToStaticMarkup(h(SessionList, { data: boot([]), route: { name: "home" }, refresh: noop }));
   assert.match(html, /全部会话 ›/);
   assert.match(html, /还没有会话/);
 });
@@ -41,7 +41,7 @@ test("SessionBadges（M8）：运行中转圈在名字前，待审批、调试�
 
 test("侧栏会话行用 SessionBadges 显示状态（调试会话不进「最近」，调试标签只在全部会话页出现）", () => {
   const html = renderToStaticMarkup(
-    h(SessionList, { data: { ...boot([session("s1", { activeRun: "r1", name: "周报" })]), runs: [{ id: "r1", status: "awaiting_approval" }] }, route: { name: "home" }, refresh: noop }),
+    h(SessionList, { data: boot([session("s1", { activeRun: "r1", name: "周报" })], [session("s1", { activeRun: "r1", activeRunStatus: "awaiting_approval", name: "周报" })]), route: { name: "home" }, refresh: noop }),
   );
   assert.match(html, /aria-label="运行中"/);
   assert.match(html, /待审批/);
@@ -94,7 +94,7 @@ test("侧栏「搜索」在 aria-keyshortcuts 里写明快捷键，提示不拼�
   const { Sidebar } = await import("../src/app/Sidebar.tsx");
   const { TooltipProvider } = await import("../src/components/ui/tooltip.tsx");
   const data = (role: string) =>
-    ({ user: { id: "u", name: "小王", email: "w@example.com" }, workspaces: [], workspace: { id: "w", name: "工作空间", role }, resources: [], sessions: [], runs: [], settings: {} }) as any;
+    ({ user: { id: "u", name: "小王", email: "w@example.com" }, workspaces: [], workspace: { id: "w", name: "工作空间", role }, resources: [], recentSessions: [], activeSessions: [], agentRuns7d: {}, settings: {} }) as any;
   const render = (role: string) =>
     renderToStaticMarkup(h(TooltipProvider, null, h(Sidebar, { data: data(role), route: { name: "home" }, refresh: noop, onCollapse: () => {}, onSignedOut: () => {}, onSearch: () => {} })));
   const owner = render("owner");
@@ -110,9 +110,8 @@ test("侧栏「搜索」在 aria-keyshortcuts 里写明快捷键，提示不拼�
 
 test("K-31：有会话在等人确认时，浏览器标签标题前面写「（N 项待确认）」", async () => {
   const { pendingApprovalCount, titleWithPending } = await import("../src/app/sessions.ts");
-  const sessions = [{ id: "a", activeRun: "r1" }, { id: "b", activeRun: "r2" }, { id: "c" }] as any;
-  const runs = [{ id: "r1", status: "awaiting_approval" }, { id: "r2", status: "running" }] as any;
-  assert.equal(pendingApprovalCount(sessions, runs), 1);
+  const active = [{ id: "a", activeRun: "r1", activeRunStatus: "awaiting_approval" }, { id: "b", activeRun: "r2", activeRunStatus: "running" }] as any;
+  assert.equal(pendingApprovalCount(active), 1);
   assert.equal(titleWithPending("Kumi", 1), "（1 项待确认）Kumi");
   assert.equal(titleWithPending("Kumi", 0), "Kumi");
 });

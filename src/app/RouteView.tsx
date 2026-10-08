@@ -34,15 +34,15 @@ export function RouteView({
     case "home":
       return <HomePage key={ws} data={data} agentId={route.agentId} refresh={refresh} />;
     case "sessions":
-      return <SessionsPage data={data} refresh={refresh} />;
+      return <SessionsPage key={`${route.q ?? ""}/${route.kind ?? ""}`} data={data} refresh={refresh} q={route.q} kind={route.kind} />;
     case "chat":
       return <ConversationPage key={route.sessionId} data={data} sessionId={route.sessionId} refresh={refresh} />;
     case "agents":
-      return <AgentListPage data={data} refresh={refresh} />;
+      return <AgentListPage key={route.q ?? ""} data={data} refresh={refresh} q={route.q} />;
     case "agent":
       return <AgentEditorPage key={route.agentId} data={data} agentId={route.agentId} section={route.section} refresh={refresh} />;
     case "connections":
-      return <ConnectionsPage key={ws} tab={route.tab} id={route.id} data={data} refresh={refresh} />;
+      return <ConnectionsPage key={`${ws}/${route.q ?? ""}`} tab={route.tab} id={route.id} q={route.q} data={data} refresh={refresh} />;
     case "assets":
       return <AssetsPage key={route.folderId ?? "root"} data={data} folderId={route.folderId} refresh={refresh} />;
     case "asset":

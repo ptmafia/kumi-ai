@@ -16,7 +16,7 @@ import { createSession } from "./engine/sessions";
 import { platformCloudflareSandbox, platformPublishConfig, platformTrustedHosts } from "./engine/cloudflare-platform";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
-import { In, IsNull, LessThan, Not, MoreThan } from "typeorm";
+import { IsNull, LessThan, Not, MoreThan } from "typeorm";
 import { repo, isUniqueViolation, getDataSource } from "./db/data-source.ts";
 import {
   Actions,
@@ -26,7 +26,6 @@ import {
   Idempotency,
   Memberships,
   Messages,
-  Runs,
   Sessions,
   Users,
   Workspaces,
@@ -102,11 +101,11 @@ import {
   type RunRequest,
 } from "./engine/wiring";
 import { openSessionStore, deleteSessionStorage } from "./engine/sessions";
-import { readSessionDetail, readEntryImage, RUN_SUMMARY_COLUMNS } from "./engine/session-read";
+import { readSessionDetail, readEntryImage } from "./engine/session-read";
 import { builtinSkillCommands } from "./engine/builtin-skills";
 import { registerBuild } from "./engine/apps/builds";
 import { log } from "./log";
-import { getAsset, patchAsset, purgeAsset, trashAsset, visibleConversations } from "./assets/repo";
+import { getAsset, patchAsset, purgeAsset, trashAsset } from "./assets/repo";
 import "./assets/hooks";
 import { handoverSummary, removeMember } from "./assets/ownership";
 import { unreadCount } from "./assets/notifications";
@@ -534,26 +533,10 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     if (parts[0] === "evals" && (await handleEvalsApi(req, res, ctx, parts, method!, url, { send, json }))) return;
     if (parts[0] === "bootstrap" && method === "GET") {
       const list = await workspaces(user.id);
-      // 限定了 Agent 的 API Key 只看得到这些 Agent 的会话与运行
-      const scope = ctx.agentScope?.length ? ctx.agentScope : null;
-      // 只列当前用户看得到的会话（conversation 资产权限），按最近活动取前 300 个：按批往下翻、每批只算这一批的权限，
-      // 不把整个空间的会话一次读出来（资产终审 I7）；最多翻 20 批
-      const sessionRows: SessionRow[] = [];
-      for (let page = 0; page < 20 && sessionRows.length < 300; page++) {
-        const batch = await repo(Sessions).find({
-          where: { workspaceId: ctx.workspaceId, ...(scope ? { agentId: In(scope) } : {}) },
-          select: { id: true, agentId: true, name: true, archived: true,
-            activeRun: true, createdAt: true, updatedAt: true, appRef: true },
-          order: { updatedAt: "DESC", id: "ASC" },
-          skip: page * 300,
-          take: 300,
-        });
-        if (!batch.length) break;
-        const visible = await visibleConversations(ctx, batch.map((x) => x.id));
-        sessionRows.push(...batch.filter((x) => visible.has(x.id)).slice(0, 300 - sessionRows.length));
-        if (batch.length < 300) break;
-      }
-      const sessions = sessionRows.map(wireSession);
+      // 会话不再全量下发（规模化审查 S-04 / S-05）：只带侧边栏「最近」（真实会话、未归档、最近 30 个）与运行中的会话；
+      // 全部会话、⌘K 走 GET /sessions。可见性与 API Key 的 Agent 范围在 session-list 里统一处理
+      const { listSessions, activeSessions, agentRunCounts } = await import("./engine/session-list");
+      const recent = await listSessions(ctx, { kinds: ["conversation"], archived: false }, { limit: 30, withTotal: false });
       // 只带配置类（Agent、技能、工具、MCP、模型连接、记忆）：页面、文件、应用可以有成千上万个，
       // 资产库分页读、会话的产出按会话读（GET /sessions/:id/artifacts）、详情页按需 GET /resources/:id
       const resources = await listConfigResources(ctx);
@@ -567,13 +550,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         workspace: list.find((w) => w.id === ctx.workspaceId),
         resources,
         recommendedAgentId: await recommendedAgentId(ctx.workspaceId, new Set(resources.filter((r) => r.kind === "agent").map((r) => r.id)), builders),
-        sessions,
-        runs: await repo(Runs).find({
-          where: { workspaceId: ctx.workspaceId, sessionId: In(sessionRows.length ? sessionRows.map((x) => x.id) : ["-"]) },
-          select: RUN_SUMMARY_COLUMNS,
-          order: { createdAt: "DESC" },
-          take: 100,
-        }),
+        recentSessions: recent.items,
+        activeSessions: await activeSessions(ctx),
+        agentRuns7d: await agentRunCounts(ctx, 7),
         settings,
         apps: { pinned: await pinnedApps(ctx) },
         isPlatformAdmin: await isPlatformAdmin(user.id),
@@ -1111,6 +1090,16 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       return send(res, saved);
     }
     if (parts[0] === "sessions") {
+      // 会话列表（服务端分页 / 筛选 / 搜索，见 server/engine/session-list.ts）与运行中轮询的轻量接口
+      if (method === "GET" && parts.length === 1) {
+        const { listSessions, sessionFilterFrom } = await import("./engine/session-list");
+        const { filter, cursor, limit } = sessionFilterFrom(url);
+        return send(res, await listSessions(ctx, filter, { cursor, limit }));
+      }
+      if (method === "GET" && parts[1] === "active" && parts.length === 2) {
+        const { activeSessions } = await import("./engine/session-list");
+        return send(res, { active: await activeSessions(ctx), unreadNotifications: await unreadCount(ctx) });
+      }
       if (method === "POST" && parts.length === 1) {
         requireRun(ctx);
         const b = parse(

@@ -31,8 +31,10 @@ export function useSessionActions(opts: {
   data: Bootstrap;
   refresh: () => Promise<void>;
   currentSessionId: string | null;
+  /** 改名 / 归档成功后告诉调用方（会话不一定在 bootstrap 的「最近」里：会话页、全部会话页就地更新自己那一份） */
+  onChanged?: (id: string, patch: Partial<Pick<Session, "name" | "archived">>) => void;
 }): { run: (action: SessionAction, s: Session) => void; dialogs: ReactNode } {
-  const { refresh, currentSessionId } = opts;
+  const { refresh, currentSessionId, onChanged } = opts;
   const [renaming, setRenaming] = useState<Session | null>(null);
 
   const run = async (action: SessionAction, s: Session) => {
@@ -49,6 +51,7 @@ export function useSessionActions(opts: {
         await download(`/sessions/${s.id}/export`, `conversation-${s.id.slice(-6)}.json`);
       else {
         await patch(`/sessions/${s.id}`, { archived: action === "archive" });
+        onChanged?.(s.id, { archived: action === "archive" ? 1 : 0 });
         await refresh();
         toast.success(action === "archive" ? t("已归档") : t("已取消归档"));
       }
@@ -62,7 +65,8 @@ export function useSessionActions(opts: {
       <RenameDialog
         session={renaming}
         onClose={() => setRenaming(null)}
-        onSaved={async () => {
+        onSaved={async (name) => {
+          if (renaming) onChanged?.(renaming.id, { name });
           setRenaming(null);
           await refresh();
         }}
@@ -122,7 +126,7 @@ function RenameDialog({
 }: {
   session: Session | null;
   onClose: () => void;
-  onSaved: () => Promise<void>;
+  onSaved: (name: string) => Promise<void>;
 }) {
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -149,7 +153,7 @@ function RenameDialog({
             setBusy(true);
             try {
               await patch(`/sessions/${session!.id}`, { name });
-              await onSaved();
+              await onSaved(name);
             } catch (err) {
               toast.error((err as Error).message);
             } finally {

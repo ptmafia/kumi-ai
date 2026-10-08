@@ -30,7 +30,6 @@ export function AgentCard({
   agent,
   meta,
   runsText,
-  runsTitle,
   canEdit,
   canStart = canEdit,
   deleteBlockedReason,
@@ -42,7 +41,6 @@ export function AgentCard({
   agent: AgentResource;
   meta: string;
   runsText: string;
-  runsTitle?: string;
   canEdit: boolean;
   /** 能开始会话（成员也能，K-23）；默认同 canEdit */
   canStart?: boolean;
@@ -102,7 +100,7 @@ export function AgentCard({
           {canEdit ? t("编辑") : t("查看配置")}
         </Button>
         {/* 英文 / 日文更长：截断（悬停看全文），不换行，卡片高度保持一致 */}
-        <span className="ml-auto min-w-0 truncate text-micro text-ink-3" title={runsTitle ?? runsText}>
+        <span className="ml-auto min-w-0 truncate text-micro text-ink-3" title={runsText}>
           {runsText}
         </span>
       </div>

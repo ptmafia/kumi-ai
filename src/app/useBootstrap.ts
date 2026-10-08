@@ -2,7 +2,8 @@ import { adoptAccountLocale, locale } from "@/lib/i18n";
 import { localizeExamples } from "../../shared/example-content.ts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, patch, setWorkspace, workspaceId } from "@/api";
-import type { Bootstrap } from "../../shared/types";
+import type { Bootstrap, SessionPage } from "../../shared/types";
+import { pollActivity, RECENT_PATH, type Activity } from "./activity";
 import { createBootstrapLoader, type AppState } from "./bootstrapLoader";
 import { REFRESH_EVENT } from "./AccountDialog";
 import { shouldPoll } from "./sessions";
@@ -15,7 +16,8 @@ const POLL_MS = 5000;
 /**
  * bootstrapLoader 的 React 薄封装。加载与刷新的语义都在 bootstrapLoader.ts 里。
  * - refresh()：前台刷新，写操作之后调用；`await refresh()` 返回时 data 一定已是最新；
- * - 条件轮询：只有别的会话有运行时，才每 5 秒做一次后台刷新（spec §5.4），标签页在后台时跳过；
+ * - 条件轮询：只有别的会话有运行时，才每 5 秒拉一次轻量的运行状态（GET /sessions/active，spec §5.4、规模化审查 S-82），
+ *   有变化时再取一次「最近」；不再整份重拉 bootstrap。标签页在后台时跳过；
  * - 窗口重新获得焦点时做一次后台刷新。
  */
 export function useBootstrap(currentSessionId: string | null) {
@@ -51,12 +53,21 @@ export function useBootstrap(currentSessionId: string | null) {
     return () => window.removeEventListener(REFRESH_EVENT, onRefresh);
   }, [loader]);
 
-  const polling = state.status === "ready" && shouldPoll(state.data.sessions, currentSessionId);
+  const polling = state.status === "ready" && shouldPoll(state.data.activeSessions, currentSessionId);
   useEffect(() => {
     if (!polling) return;
+    let busy = false;
     const t = setInterval(() => {
-      if (document.visibilityState === "hidden") return;
-      void loader.refresh({ background: true });
+      if (document.visibilityState === "hidden" || busy) return;
+      busy = true;
+      pollActivity({
+        current: loader.data,
+        fetchActive: () => api<Activity>("/sessions/active"),
+        fetchRecent: () => api<SessionPage>(RECENT_PATH),
+        patch: loader.patch,
+      })
+        .catch((e) => console.warn("运行状态轮询失败：", e)) // i18n-ignore：开发者日志
+        .finally(() => (busy = false));
     }, POLL_MS);
     return () => clearInterval(t);
   }, [polling, loader]);

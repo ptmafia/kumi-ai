@@ -1,5 +1,5 @@
 /** Agent 列表（spec §8）的纯函数：筛选、计数、元信息行、子 Agent 引用、近 7 天运行、复制与删除的文案。 */
-import type { AgentConfig, Resource, Run, Session } from "../../../shared/types";
+import type { AgentConfig, Resource, Session } from "../../../shared/types";
 import { agentCapabilities, agentModelLabel } from "@/app/agentInfo";
 import { locale, t } from "@/lib/i18n";
 import { LIMITS, normalizeAgent, stripDangling } from "./model";
@@ -42,12 +42,8 @@ export function agentMetaLine(agent: AgentResource, resources: Resource[]): stri
   return parts.join(" · ");
 }
 
-const WEEK = 7 * 86400000;
-/** 近 7 天的运行次数。bootstrap 只带最近 100 条运行，会少算（spec §8，裁定 M2-20）。 */
-export function recentRunCount(agentId: string, sessions: Session[], runs: Run[], now: number): number {
-  const ids = new Set(sessions.filter((s) => s.agentId === agentId).map((s) => s.id));
-  return runs.filter((r) => ids.has(r.sessionId) && r.createdAt >= now - WEEK).length;
-}
+/** 近 7 天的运行次数：服务端按自己看得到的会话聚合好（bootstrap.agentRuns7d，规模化审查 S-81） */
+export const recentRunCount = (agentId: string, counts: Record<string, number>): number => counts[agentId] ?? 0;
 export const recentRunsText = (n: number): string => (!n ? t("近 7 天未运行") : n === 1 ? t("近 7 天 1 次运行") : t("近 7 天 {n} 次运行", { n }));
 
 export const copyName = (name: string): string => {
@@ -67,8 +63,8 @@ export function copyPayload(agent: AgentResource, resources: Resource[]): { kind
   };
 }
 
-/** 服务端对有运行中会话的 Agent 删除返回 409（m2-facts §3）：提前禁用并说明原因。 */
-export function deleteBlockedReason(agentId: string, sessions: Session[]): string | null {
+/** 服务端对有运行中会话的 Agent 删除返回 409（m2-facts §3）：提前禁用并说明原因。sessions = 运行中的会话（bootstrap.activeSessions） */
+export function deleteBlockedReason(agentId: string, sessions: Pick<Session, "agentId" | "activeRun">[]): string | null {
   return sessions.some((s) => s.agentId === agentId && s.activeRun) ? t("这个 Agent 有会话正在运行，请先停止运行") : null;
 }
 
